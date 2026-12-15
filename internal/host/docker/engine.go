@@ -102,7 +102,7 @@ func negotiate(api, min string) (string, error) {
 		return "", fault.New(fault.ServiceFailed, "docker engine: unreadable ApiVersion %q", api)
 	}
 	if older(api, target) {
-		return "", fault.New(fault.ServiceFailed, "docker engine API %s is older than API %s airctl needs", api, target)
+		return "", fault.New(fault.ServiceFailed, "docker engine API %s is older than API %s AirCreach needs", api, target)
 	}
 	return target, nil
 }

@@ -45,10 +45,10 @@ type AuditChain interface {
 	PlanSeq(ctx context.Context, opID string) (int64, error)
 }
 
-// LinkCert is a TCP link's certificate as the module reports it: its
+// ChannelCert is a TCP link's certificate as the module reports it: its
 // generation counts the certificates the link CA has issued the link
 // (implemented by app/linkca).
-type LinkCert interface {
+type ChannelCert interface {
 	Generation() int
 }
 
@@ -62,9 +62,9 @@ type Module struct {
 	Plans    PlanLookup
 	Audit    AuditChain
 	AptGet   string // /usr/bin/apt-get
-	// Links are the TCP links' certificates by name (api.LinkCTL, api.LinkRemote);
+	// Links are the TCP links' certificates by name (api.ChannelCTL, api.ChannelRemote);
 	// a link that is not configured is absent.
-	Links map[string]LinkCert
+	Links map[string]ChannelCert
 	// CTL is the control service's unit.
 	CTL CTLService
 	// Settings are the host agent's configured settings (read at start).
@@ -96,7 +96,7 @@ type SiteKeys interface {
 // LinkCA reads the link CA's certificates and checks a presented remote
 // CLI certificate (app/linkca).
 type LinkCA interface {
-	LinkCerts() ([]api.LinkCert, error)
+	ChannelCerts() ([]api.ChannelCert, error)
 	VerifyRemote(serial, commonName string) (string, error)
 }
 
@@ -118,7 +118,7 @@ func (m *Module) Ops() []module.OpDef {
 			Recover: journal.Recoverer{}},
 		{Op: api.OpSystemControlRekeyPromote, Class: access.Internal, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRekeyPromote,
 			Recover: journal.Recoverer{}},
-		{Op: api.OpSystemLinkCerts, Class: access.Internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.linkCerts},
+		{Op: api.OpSystemChannelCerts, Class: access.Internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.channelCerts},
 		{Op: api.OpSystemCertKeygen, Class: access.Internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.certKeygen},
 		{Op: api.OpSystemCertPlace, Class: access.Internal, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.certPlace, Recover: placedRecoverer},
 		{Op: api.OpSystemCertPrune, Class: access.Internal, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.certPrune, Recover: placedRecoverer},
@@ -239,10 +239,10 @@ func (m *Module) daemonSettings(c *module.Call) (any, error) {
 	if u := c.Subject.User; u != access.Root && u != access.CTLService {
 		return nil, fault.New(fault.Denied, "only the control service and local root read the host agent's settings")
 	}
-	res := api.AgentSettingsResult{Daemon: m.Settings, Links: []api.ChannelSummary{}}
-	for _, name := range []string{api.LinkCTL, api.LinkRemote} {
+	res := api.AgentSettingsResult{Agent: m.Settings, Channels: []api.ChannelSummary{}}
+	for _, name := range []string{api.ChannelCTL, api.ChannelRemote} {
 		if k, ok := m.Links[name]; ok {
-			res.Links = append(res.Links, api.ChannelSummary{Link: name, Current: k.Generation()})
+			res.Channels = append(res.Channels, api.ChannelSummary{Channel: name, Current: k.Generation()})
 		}
 	}
 	return res, nil
@@ -255,15 +255,15 @@ func (m *Module) linkCA() (LinkCA, error) {
 	return m.LinkCA, nil
 }
 
-// linkCerts is the record of every link CA certificate (the control service's
+// channelCerts is the record of every link CA certificate (the control service's
 // cert module reads it).
-func (m *Module) linkCerts(*module.Call) (any, error) {
+func (m *Module) channelCerts(*module.Call) (any, error) {
 	r, err := m.linkCA()
 	if err != nil {
 		return nil, err
 	}
-	certs, err := r.LinkCerts()
-	return api.LinkCertsResult{Certs: certs}, err
+	certs, err := r.ChannelCerts()
+	return api.ChannelCertsResult{Certs: certs}, err
 }
 
 // remoteVerify admits a presented remote CLI certificate (the control

@@ -31,7 +31,7 @@ type Account struct {
 	Disabled     bool
 	Note         string
 	Hash         string
-	TOTPSecret   []byte // sealed (port.Sealer, (identity_accounts, user, totp)); nil = no second factor
+	TOTPSecret   []byte // sealed (port.Sealer, (identity_accounts, account, totp)); nil = no second factor
 	TOTPPending  []byte // sealed like TOTPSecret: the secret being bound, until its first code is verified
 	TOTPLastStep uint64
 	Failures     int
@@ -41,7 +41,7 @@ type Account struct {
 }
 
 // IdentityRepo stores the own account store, the roles assigned to each
-// account (policy_assignments) and the delegation sessions.
+// account (access_assignments) and the delegation sessions.
 // Owned by app/identity.
 type IdentityRepo interface {
 	// Account returns an account (ErrNotFound if none).

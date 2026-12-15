@@ -25,17 +25,17 @@ func (m *Module) phaseSince(ctx context.Context) (map[string]int64, error) {
 	return out, err
 }
 
-// records reads every record and its approvals.
-func (m *Module) records(ctx context.Context) ([]svc.Record, map[string]svc.Approvals, error) {
+// records reads every record and its grants.
+func (m *Module) records(ctx context.Context) ([]svc.Record, map[string]svc.Grants, error) {
 	var recs []svc.Record
-	apps := map[string]svc.Approvals{}
+	apps := map[string]svc.Grants{}
 	err := m.Store.Read(ctx, func(tx Repo) error {
 		var err error
 		if recs, err = tx.ListServices(); err != nil {
 			return err
 		}
 		for _, r := range recs {
-			a, err := tx.Approvals(r.Name())
+			a, err := tx.Grants(r.Name())
 			if err != nil {
 				return err
 			}
@@ -59,7 +59,7 @@ func (m *Module) observed(ctx context.Context, names ...string) (map[string]api.
 
 // info builds the API view of a record with its live state (ok false: the
 // host agent could not be asked).
-func (m *Module) info(r svc.Record, apps svc.Approvals, ops svc.Identity, root string, o api.ServiceObservation, ok bool, phaseSince int64) api.ServiceInfo {
+func (m *Module) info(r svc.Record, apps svc.Grants, ops svc.Identity, root string, o api.ServiceObservation, ok bool, phaseSince int64) api.ServiceInfo {
 	s := r.Spec
 	si := api.ServiceInfo{Name: s.Name, Kind: s.Kind, Origin: string(r.Origin), Runtime: string(s.Runtime.Kind), Ref: wireRef(s),
 		Installed: r.Installed, Revision: r.Revision, ChangedAt: max(r.UpdatedAt, phaseSince), Privileged: !svc.Classify(r, apps.Kinds(), ops).Plain, Note: r.Note,
@@ -136,7 +136,7 @@ func (m *Module) ServiceShow(ctx context.Context, name string) (api.ServiceShowR
 }
 
 // one builds the API view of one record.
-func (m *Module) one(ctx context.Context, rec svc.Record, apps svc.Approvals) (api.ServiceInfo, api.ServiceObservation, error) {
+func (m *Module) one(ctx context.Context, rec svc.Record, apps svc.Grants) (api.ServiceInfo, api.ServiceObservation, error) {
 	ops, h, err := m.ops(ctx)
 	if err != nil {
 		return api.ServiceInfo{}, api.ServiceObservation{}, err
@@ -175,7 +175,7 @@ func (m *Module) show(c *module.Call) (any, error) {
 		return nil, err
 	}
 	f := svc.Classify(rec, apps.Kinds(), ops)
-	res := api.ServiceShowResult{Info: si, Spec: SpecToAPI(rec.Spec), Plain: f.Plain, Approvals: f.Approvals,
+	res := api.ServiceShowResult{Info: si, Spec: SpecToAPI(rec.Spec), Plain: f.Plain, Grants: f.Grants,
 		Expected: expected(rec, h, o)}
 	if rec.Renders() {
 		if art, _, err := m.render(c.Ctx, rec.Spec); err == nil {
@@ -296,7 +296,7 @@ func (m *Module) unit(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if o.Artifact == "" {
-		return nil, fault.New(fault.NotFound, "service %s has no airctl drop-in (not installed)", name)
+		return nil, fault.New(fault.NotFound, "service %s has no AirCreach drop-in (not installed)", name)
 	}
 	return api.UnitTextResult{Unit: rec.UnitName(), Text: o.Artifact}, nil
 }

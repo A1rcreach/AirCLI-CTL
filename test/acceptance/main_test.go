@@ -109,7 +109,7 @@ func setup() {
 		"apt_get": fakeApt, "socket": "/run/airctl/api.sock",
 		"placement": map[string]any{"root": gwPlaced},
 		"web": map[string]any{"delegate_user": linkUser,
-			"link":           map[string]any{"mode": "tcp", "listen": linkListen, "cert_file": linkBundle},
+			"channel":        map[string]any{"mode": "tcp", "listen": linkListen, "cert_file": linkBundle},
 			"gateway_listen": map[string]any{"http": fakecaddy.HTTPAddr, "https": fakecaddy.TLSAddr}}}
 	cfg["remote_cli"] = map[string]any{"cert_file": remoteBundle}
 	cfg["runtimes"] = map[string]any{"docker": map[string]any{"socket": dockerSocket},

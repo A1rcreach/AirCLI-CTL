@@ -20,7 +20,7 @@ type Origin string
 const (
 	OriginManaged    Origin = "managed"    // airctl renders and owns the artifact (unit)
 	OriginAdopted    Origin = "adopted"    // external unit taken over by airctl's drop-in; then like managed
-	OriginRegistered Origin = "registered" // only recorded and supervised; airctl never changes it
+	OriginRegistered Origin = "registered" // only recorded and supervised; AirCreach never changes it
 )
 
 // RuntimeKind names the runtime a service lives in.
@@ -42,7 +42,7 @@ var Restarts = map[string]bool{"on-failure": true, "always": true, "no": true}
 // Hardening levels.
 const (
 	HardeningStrict  = "strict"
-	HardeningRelaxed = "relaxed" // needs a sandbox approval; only NoNewPrivileges is relaxed
+	HardeningRelaxed = "relaxed" // needs a sandbox grant; only NoNewPrivileges is relaxed
 )
 
 // EnvPathKeys may point at directories inside the service directory.
@@ -210,36 +210,36 @@ func (s Spec) Credentials() []Credential {
 	return s.Runtime.Systemd.Credentials
 }
 
-// Approval kinds.
+// Grant kinds.
 const (
-	ApprovalRunAs   = "run_as"
-	ApprovalSandbox = "sandbox"
+	GrantRunAs   = "run_as"
+	GrantSandbox = "sandbox"
 )
 
-// Approval is an admin decision bound to one spec digest.
-type Approval struct {
+// Grant is an admin decision bound to one spec digest.
+type Grant struct {
 	Service    string
 	Kind       string
 	SpecDigest string
 	Reason     string
-	ApprovedBy string
+	GrantedBy  string
 	CreatedAt  int64
 }
 
-// ApprovalKinds lists every approval kind.
-var ApprovalKinds = []string{ApprovalRunAs, ApprovalSandbox}
+// GrantKinds lists every grant kind.
+var GrantKinds = []string{GrantRunAs, GrantSandbox}
 
-// Approvals are one service's approvals by kind.
-type Approvals map[string]Approval
+// Grants are one service's grants by kind.
+type Grants map[string]Grant
 
 // Kinds lists the kinds held, sorted.
-func (a Approvals) Kinds() []string {
+func (a Grants) Kinds() []string {
 	return slices.Sorted(maps.Keys(a))
 }
 
-// Bound reports whether an approval of kind exists and whether it is bound
-// to s (approved for exactly this contract).
-func (a Approvals) Bound(kind string, s Spec) (has, valid bool) {
+// Bound reports whether an grant of kind exists and whether it is bound
+// to s (granted for exactly this contract).
+func (a Grants) Bound(kind string, s Spec) (has, valid bool) {
 	ap, ok := a[kind]
 	return ok, ok && ap.SpecDigest == Digest(s)
 }
@@ -248,7 +248,7 @@ func (a Approvals) Bound(kind string, s Spec) (has, valid bool) {
 func UnitName(name string) string { return name + ".service" }
 
 // Normalize fills the defaults of a spec stored with origin; ops is the
-// identity a service runs as unless an approved identity is given.
+// identity a service runs as unless an granted identity is given.
 func (s *Spec) Normalize(origin Origin, ops Identity) {
 	if s.DependsOn == nil {
 		s.DependsOn = []string{}
@@ -330,9 +330,9 @@ func (m *MonitorScope) normalize() {
 
 // Digest is the sha256 of the canonical JSON of the parts of a spec that
 // decide what runs and as whom (the runtime branch plus the identifying
-// name and kind). Approvals are bound to it; desired
+// name and kind). Grants are bound to it; desired
 // state, monitor scope, depends_on and description can change without
-// re-approval.
+// re-grant.
 func Digest(s Spec) string {
 	s.Description = ""
 	s.Desired = Desired{}

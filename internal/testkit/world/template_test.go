@@ -144,7 +144,7 @@ func TestTemplateAdoptedByReset(t *testing.T) {
 	}
 	// a crash after a decision committed, before its notification ended:
 	// the next start ends it
-	key := "access.template.user:" + d
+	key := "access.template.member:" + d
 	if err := w.CTL.Notify.Notify(ctx, dn.Draft{Topic: "access.template_changed", Severity: dn.Info, Subject: "member", Title: dn.T("notify.access.template_changed.title", "role", "member"),
 		Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: key}, ""); err != nil {
 		t.Fatal(err)

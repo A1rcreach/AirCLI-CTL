@@ -109,8 +109,8 @@ func (p *Policy) Snapshot(ctx context.Context, c module.Caller) Snapshot {
 		return Snapshot{revision: rev, refused: &policy.Decision{Rule: "builtin/deny", Detail: why, ReasonCode: code, Revision: rev},
 			trace: []policy.Step{policy.NewStep(step, "account", s.User)}}
 	case err != nil:
-		return Snapshot{refused: &policy.Decision{Rule: "builtin/deny", Detail: "authorization data unreadable", ReasonCode: policy.ReasonPolicyUnavailable},
-			trace: []policy.Step{policy.NewStep("trace.policy_unavailable")}}
+		return Snapshot{refused: &policy.Decision{Rule: "builtin/deny", Detail: "authorization data unreadable", ReasonCode: policy.ReasonAuthzUnavailable},
+			trace: []policy.Step{policy.NewStep("trace.authz_unavailable")}}
 	}
 	return Snapshot{subject: s, versions: versions, revision: rev}
 }

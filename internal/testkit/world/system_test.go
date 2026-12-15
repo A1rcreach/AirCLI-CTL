@@ -29,16 +29,16 @@ func TestCTLReceiptFirst(t *testing.T) {
 	if err := w.As("bob", api.OpSystemControlRestart, api.Empty{}, &r); err == nil {
 		t.Fatal("an account of the user role restarted the control service")
 	}
-	if err := w.UnitFiles.FS.WriteFile("/etc/systemd/system/"+CTLUnit, []byte("[Service]\nExecStart=/usr/local/bin/airctl ctl-service\n"), 0o644, 0, 0); err != nil {
+	if err := w.UnitFiles.FS.WriteFile("/etc/systemd/system/"+ControlUnit, []byte("[Service]\nExecStart=/usr/local/bin/airctl ctl-service\n"), 0o644, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 	w.Must("alice", api.OpSystemControlRestart, api.Empty{}, &r)
-	if r.OpID == "" || r.Unit != CTLUnit {
+	if r.OpID == "" || r.Unit != ControlUnit {
 		t.Fatalf("receipt %+v", r)
 	}
-	waitFor(t, "the restart", func() bool { return slices.Contains(w.Units.CallLog(), "restart "+CTLUnit) })
+	waitFor(t, "the restart", func() bool { return slices.Contains(w.Units.CallLog(), "restart "+ControlUnit) })
 
-	w.Units.FailOn[CTLUnit] = true
+	w.Units.FailOn[ControlUnit] = true
 	w.Must("alice", api.OpSystemControlRestart, api.Empty{}, &r)
 	waitFor(t, "the failure notification", func() bool {
 		for _, n := range list(t, w, "alice") {

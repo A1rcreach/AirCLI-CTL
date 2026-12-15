@@ -62,7 +62,7 @@ func TestSettings(t *testing.T) {
 	w(func(tx port.Tx) error { return tx.DeleteAccount("bob") })
 	var n int
 	if err := s.Read(ctx, func(tx port.Tx) error {
-		return tx.(*txn).tx.QueryRow("SELECT count(*) FROM user_settings").Scan(&n)
+		return tx.(*txn).tx.QueryRow("SELECT count(*) FROM account_settings").Scan(&n)
 	}); err != nil || n != 0 {
 		t.Fatalf("values outlived their account: %d %v", n, err)
 	}

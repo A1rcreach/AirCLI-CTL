@@ -467,7 +467,7 @@ func hostCaller(pkg string, isTest bool) bool {
 // spiBusiness are words of the business model the SPI must not name: it
 // knows files, units, processes, ports, host accounts and ciphertext,
 // not what airctl makes of them.
-var spiBusiness = []string{"Service", "Gateway", "Secret", "Policy", "Role", "Approval", "Site", "Cert", "Notif", "Audit",
+var spiBusiness = []string{"Service", "Gateway", "Secret", "Policy", "Role", "Grant", "Site", "Cert", "Notif", "Audit",
 	"Monitor", "Finding", "Spec", "Revision", "Session", "Identity", "Tenant", "Airctl", "Business"}
 
 func businessWord(name string) string {

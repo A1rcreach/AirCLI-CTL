@@ -37,7 +37,7 @@ func ctlSealed(t *testing.T) (string, map[string][]byte) {
 	if err := d.QueryRow("SELECT value FROM meta WHERE key='master_key_id'").Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := d.Query("SELECT id, sealed FROM identity_oidc_keys UNION ALL SELECT 'totp:' || user, totp_secret FROM identity_accounts WHERE totp_secret IS NOT NULL")
+	rows, err := d.Query("SELECT id, sealed FROM identity_oidc_keys UNION ALL SELECT 'totp:' || account, totp_secret FROM identity_accounts WHERE totp_secret IS NOT NULL")
 	if err != nil {
 		t.Fatal(err)
 	}

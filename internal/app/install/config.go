@@ -98,8 +98,8 @@ type PlacementConfig struct {
 }
 
 // WebConfig is the web section: the control service's account, the session
-// lifetime and the read-only switch. Every field but ctl_unit (default
-// DefaultCTLUnit) is required when the section is present. Any enabled account of the account store with a
+// lifetime and the read-only switch. Every field but control_unit (default
+// DefaultControlUnit) is required when the section is present. Any enabled account of the account store with a
 // password may sign in on the web; root is not an account.
 type WebConfig struct {
 	// DelegateUser is the account the control service runs as: the host agent
@@ -108,10 +108,10 @@ type WebConfig struct {
 	// service's own configuration).
 	DelegateUser string `json:"delegate_user"`
 	// Link is how the control service reaches the host agent.
-	Link LinkConfig `json:"link"`
-	// CTLUnit is the systemd unit the control service runs as (system ctl
-	// restart restarts it); default DefaultCTLUnit.
-	CTLUnit string `json:"ctl_unit"`
+	Channel ChannelConfig `json:"channel"`
+	// ControlUnit is the systemd unit the control service runs as (system ctl
+	// restart restarts it); default DefaultControlUnit.
+	ControlUnit string `json:"control_unit"`
 	// GatewayListen is where the control service's gateway child listens
 	// (absent: no gateway): admin install writes a socket unit for each
 	// address, which the control service's unit requires; systemd binds them
@@ -128,18 +128,18 @@ type GatewayListen struct {
 
 // Link modes and trust strategies.
 const (
-	// LinkUnix (default): the control service dials api.sock; SO_PEERCRED
+	// ChannelUnix (default): the control service dials api.sock; SO_PEERCRED
 	// identifies its account.
-	LinkUnix = "unix"
-	// LinkTCP (alternative): the host agent also listens on TCP, on any
+	ChannelUnix = "unix"
+	// ChannelTCP (alternative): the host agent also listens on TCP, on any
 	// address, and admits a connection by its TLS handshake: the host agent's
 	// link CA issues the control service a client certificate (the bundle at
 	// cert_file).
-	LinkTCP = "tcp"
+	ChannelTCP = "tcp"
 )
 
-// LinkConfig is the control service → daemon link. The mode has no default.
-type LinkConfig struct {
+// ChannelConfig is the control service → daemon link. The mode has no default.
+type ChannelConfig struct {
 	Mode   string `json:"mode"`
 	Listen string `json:"listen,omitempty"`
 	// CertFile is where the link CA writes the control service's bundle (mode
@@ -156,9 +156,9 @@ type LogConfig struct {
 // LogLevels are the accepted log levels.
 var LogLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
 
-// DefaultCTLUnit is the control service's default unit name (the host agent's
+// DefaultControlUnit is the control service's default unit name (the host agent's
 // own are fixed: SocketUnit, ServiceUnit).
-const DefaultCTLUnit = "airctl.service"
+const DefaultControlUnit = "airctl.service"
 
 // DefaultConfig is used by admin install for a fresh configuration.
 func DefaultConfig() Config {
@@ -209,24 +209,24 @@ func (c Config) Validate() error {
 				bad("web.gateway_listen", fmt.Errorf("http and https need two addresses"))
 			}
 		}
-		bad("web.ctl_unit", validate.UnitName(w.CTLUnit))
-		l := w.Link
+		bad("web.control_unit", validate.UnitName(w.ControlUnit))
+		l := w.Channel
 		switch l.Mode {
-		case LinkUnix:
+		case ChannelUnix:
 			if l.Listen != "" || l.CertFile != "" {
-				bad("web.link", fmt.Errorf("mode unix takes no listen or cert_file"))
+				bad("web.channel", fmt.Errorf("mode unix takes no listen or cert_file"))
 			}
-		case LinkTCP:
+		case ChannelTCP:
 			ap, err := netip.ParseAddrPort(l.Listen)
 			if err != nil || ap.Port() == 0 {
-				bad("web.link.listen", fmt.Errorf("want address:port"))
+				bad("web.channel.listen", fmt.Errorf("want address:port"))
 			}
-			bad("web.link.cert_file", validate.AbsPath(l.CertFile))
+			bad("web.channel.cert_file", validate.AbsPath(l.CertFile))
 			if !validate.Within(EtcDir, l.CertFile) || l.CertFile == EtcDir {
-				bad("web.link.cert_file", fmt.Errorf("want a file under %s", EtcDir))
+				bad("web.channel.cert_file", fmt.Errorf("want a file under %s", EtcDir))
 			}
 		default:
-			bad("web.link.mode", fmt.Errorf("required: unix or tcp (no default)"))
+			bad("web.channel.mode", fmt.Errorf("required: unix or tcp (no default)"))
 		}
 	}
 	if r := c.RemoteCLI; r != nil {
@@ -307,8 +307,8 @@ func ParseConfig(b []byte) (Config, error) {
 	if err := dec.Decode(&c); err != nil {
 		return c, err
 	}
-	if c.Web != nil && c.Web.CTLUnit == "" {
-		c.Web.CTLUnit = DefaultCTLUnit
+	if c.Web != nil && c.Web.ControlUnit == "" {
+		c.Web.ControlUnit = DefaultControlUnit
 	}
 	return c, c.Validate()
 }

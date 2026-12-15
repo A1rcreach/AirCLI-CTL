@@ -11,12 +11,12 @@ import (
 // not a unit); the gateway module shows its process.
 func TestBuiltinServices(t *testing.T) {
 	w := New(t)
-	if err := w.UnitFiles.FS.WriteFile("/etc/systemd/system/"+CTLUnit, []byte("[Service]\nExecStart=/bin/true\n"), 0o644, 0, 0); err != nil {
+	if err := w.UnitFiles.FS.WriteFile("/etc/systemd/system/"+ControlUnit, []byte("[Service]\nExecStart=/bin/true\n"), 0o644, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 	var l api.BuiltinListResult
 	w.Must("bob", api.OpServiceBuiltinList, api.Empty{}, &l)
-	if len(l.Services) != 1 || l.Services[0].Unit != CTLUnit || l.Services[0].Manage != "airctl system control restart" {
+	if len(l.Services) != 1 || l.Services[0].Unit != ControlUnit || l.Services[0].Manage != "airctl system control restart" {
 		t.Fatalf("builtins %+v", l.Services)
 	}
 	var st api.GatewayStatusResult

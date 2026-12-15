@@ -37,8 +37,8 @@ func (e *env) certCmd() *cobra.Command {
 	request.Flags().StringVar(&keyFile, "key", "", "your private key file (made with mode 0600 if absent; it never leaves this host)")
 	list := &cobra.Command{Use: "list", Short: "remote CLI certificates (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			var r api.LinkCertsResult
-			return e.call(api.OpCertRemoteCLIList, api.Empty{}, &r, func() { e.printLinkCerts(r) })
+			var r api.ChannelCertsResult
+			return e.call(api.OpCertRemoteCLIList, api.Empty{}, &r, func() { e.printChannelCerts(r) })
 		}}
 	var csrFile, out string
 	issue := e.yesFlag(&cobra.Command{Use: "issue NAME", Short: "sign a remote host's certificate request with the internal CA; the one before is revoked (admin)", Args: cobra.ExactArgs(1),
@@ -60,7 +60,7 @@ func (e *env) certCmd() *cobra.Command {
 						fmt.Fprintln(e.out, "write", out+":", err)
 						return
 					}
-					fmt.Fprintf(e.out, "certificate %s (serial %s) written to %s\n", strings.TrimPrefix(r.Cert.Link, api.LinkRemotePrefix), r.Cert.Serial, out)
+					fmt.Fprintf(e.out, "certificate %s (serial %s) written to %s\n", strings.TrimPrefix(r.Cert.Channel, api.ChannelRemotePrefix), r.Cert.Serial, out)
 					return
 				}
 				fmt.Fprint(e.out, r.Cert.Certificate)
@@ -87,8 +87,8 @@ func (e *env) certCmd() *cobra.Command {
 func (e *env) certLinkCmd() *cobra.Command {
 	list := &cobra.Command{Use: "list", Short: "the internal channel certificates (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			var r api.LinkCertsResult
-			return e.call(api.OpCertChannelList, api.Empty{}, &r, func() { e.printLinkCerts(r) })
+			var r api.ChannelCertsResult
+			return e.call(api.OpCertChannelList, api.Empty{}, &r, func() { e.printChannelCerts(r) })
 		}}
 	var serial, reason string
 	revoke := e.yesFlag(&cobra.Command{Use: "revoke CHANNEL", Short: "revoke the internal channel's current certificate; the host agent issues the next one at once (admin)", Args: cobra.ExactArgs(1),
@@ -99,9 +99,9 @@ func (e *env) certLinkCmd() *cobra.Command {
 			if err := e.confirm(fmt.Sprintf("revoke internal channel certificate %s (serial %s)? The host agent issues the next one; a connection still using it is dropped at its next request.", a[0], serial)); err != nil {
 				return err
 			}
-			var r api.CertLinkRevokeResult
-			return e.call(api.OpCertChannelRevoke, api.CertLinkRevokeParams{Link: a[0], Serial: serial, Reason: reason}, &r, func() {
-				fmt.Fprintf(e.out, "revoked %s gen %d %s; current gen %d %s (fingerprint %s), op %s\n", r.Revoked.Link, r.Revoked.Generation, r.Revoked.Serial,
+			var r api.CertChannelRevokeResult
+			return e.call(api.OpCertChannelRevoke, api.CertChannelRevokeParams{Channel: a[0], Serial: serial, Reason: reason}, &r, func() {
+				fmt.Fprintf(e.out, "revoked %s gen %d %s; current gen %d %s (fingerprint %s), op %s\n", r.Revoked.Channel, r.Revoked.Generation, r.Revoked.Serial,
 					r.Current.Generation, r.Current.Serial, r.Current.Fingerprint, r.OpID)
 			})
 		}})
@@ -110,14 +110,14 @@ func (e *env) certLinkCmd() *cobra.Command {
 	return group("channel", "the internal channel certificates (control service to host agent)", list, revoke)
 }
 
-// printLinkCerts prints link CA certificates, one per line.
-func (e *env) printLinkCerts(r api.LinkCertsResult) {
+// printChannelCerts prints link CA certificates, one per line.
+func (e *env) printChannelCerts(r api.ChannelCertsResult) {
 	for _, c := range r.Certs {
 		state := "current"
 		if c.RevokedAt != 0 {
 			state = "revoked " + time.Unix(c.RevokedAt, 0).UTC().Format(time.RFC3339)
 		}
-		fmt.Fprintf(e.out, "%-24s gen %-3d %s  until %s  %s  sha256:%s\n", strings.TrimPrefix(c.Link, api.LinkRemotePrefix), c.Generation, c.Serial,
+		fmt.Fprintf(e.out, "%-24s gen %-3d %s  until %s  %s  sha256:%s\n", strings.TrimPrefix(c.Channel, api.ChannelRemotePrefix), c.Generation, c.Serial,
 			time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339), state, c.Fingerprint)
 	}
 }

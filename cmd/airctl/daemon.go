@@ -73,8 +73,8 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		allowed = append(allowed, cfg.Placement.Root)
 	}
 	// the bundles the link CA issues: exactly these files under /etc/airctl
-	if w := cfg.Web; w != nil && w.Link.CertFile != "" {
-		allowed = append(allowed, w.Link.CertFile)
+	if w := cfg.Web; w != nil && w.Channel.CertFile != "" {
+		allowed = append(allowed, w.Channel.CertFile)
 	}
 	if r := cfg.RemoteCLI; r != nil && r.CertFile != "" {
 		allowed = append(allowed, r.CertFile)
@@ -123,7 +123,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Sink:     &journald.Sink{},
 		Sshd:     &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig, DropIn: dsshd.DropInName},
 		SshUnit:  cfg.SshUnit, AptGet: cfg.AptGet,
-		Creds: creds, CTLUnit: ctlUnit(cfg), MasterKeyDropIn: install.MasterKeyDropIn(cfg), DaemonUnit: install.ServiceUnit,
+		Creds: creds, ControlUnit: ctlUnit(cfg), MasterKeyDropIn: install.MasterKeyDropIn(cfg), DaemonUnit: install.ServiceUnit,
 		CredExec: install.BinLink,
 		CTLUID:   ctlUID, CTLUser: ctlUser, AgentSettings: daemonSettings(cfg),
 	}
@@ -143,10 +143,10 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	}
 	deps.Links = map[string]*linkca.Link{}
 	if link != nil {
-		deps.Links[api.LinkCTL] = link.cert
+		deps.Links[api.ChannelCTL] = link.cert
 	}
 	if remote != nil {
-		deps.Links[api.LinkRemote] = remote.cert
+		deps.Links[api.ChannelRemote] = remote.cert
 	}
 	if p := cfg.Placement; p != nil {
 		deps.PlacementRoot, deps.PlacementUser = p.Root, cfg.Web.DelegateUser
@@ -244,7 +244,7 @@ func ctlUnit(cfg install.Config) string {
 	if cfg.Web == nil {
 		return ""
 	}
-	return cfg.Web.CTLUnit
+	return cfg.Web.ControlUnit
 }
 
 // ctlAccount is the control service's host account (web.delegate_user): its
@@ -263,7 +263,7 @@ func ctlAccount(cfg install.Config) (uint32, string, error) {
 // openCA opens the host agent's link CA (<state>/linkca) when the web section
 // chooses the TCP link or a remote CLI entry is configured (nil otherwise).
 func openCA(ctx context.Context, cfg install.Config, fs spi.Files, creds spi.Creds, l layout.Layout, ids ids.IDs) (*linkca.CA, error) {
-	if !(cfg.Web != nil && cfg.Web.Link.Mode == install.LinkTCP) && cfg.RemoteCLI == nil {
+	if !(cfg.Web != nil && cfg.Web.Channel.Mode == install.ChannelTCP) && cfg.RemoteCLI == nil {
 		return nil, nil
 	}
 	ca := &linkca.CA{Creds: creds, Files: fs, Clock: clock.System{}, IDs: ids, Dir: l.LinkCA()}
@@ -286,18 +286,18 @@ type linkEnd struct {
 // the host agent's link CA (<state>/linkca) issues the control service's bundle
 // (root:<CTL group> 0640) when it has none or it nears expiry.
 func linkEnds(cfg install.Config, ca *linkca.CA, log *slog.Logger) (*linkEnd, error) {
-	if cfg.Web == nil || cfg.Web.Link.Mode != install.LinkTCP {
+	if cfg.Web == nil || cfg.Web.Channel.Mode != install.ChannelTCP {
 		return nil, nil
 	}
 	u, err := (&passwd.System{}).User(cfg.Web.DelegateUser)
 	if err != nil {
 		return nil, fmt.Errorf("web.delegate_user: %w", err)
 	}
-	link := &linkca.Link{CA: ca, Name: api.LinkCTL, File: cfg.Web.Link.CertFile, GID: int(u.GID)}
+	link := &linkca.Link{CA: ca, Name: api.ChannelCTL, File: cfg.Web.Channel.CertFile, GID: int(u.GID)}
 	if err := link.Ensure(); err != nil {
-		return nil, fmt.Errorf("web.link.cert_file: %w", err)
+		return nil, fmt.Errorf("web.channel.cert_file: %w", err)
 	}
-	return &linkEnd{cert: link, admit: daemon.MutualTLSAdmission{Config: ca.ServerConfig(api.LinkCTL), Link: api.LinkCTL, Peer: access.Peer{UID: u.UID, GID: u.GID}, Clock: clock.System{}},
+	return &linkEnd{cert: link, admit: daemon.MutualTLSAdmission{Config: ca.ServerConfig(api.ChannelCTL), Link: api.ChannelCTL, Peer: access.Peer{UID: u.UID, GID: u.GID}, Clock: clock.System{}},
 		run: func(ctx context.Context) {
 			link.Renewals(ctx, func(err error) { log.Error("ctl link certificate renewal", "err", err) })
 		}}, nil
@@ -320,7 +320,7 @@ func remoteEnds(cfg install.Config, ca *linkca.CA, log *slog.Logger) (*remoteEnd
 	if err != nil {
 		return nil, fmt.Errorf("web.delegate_user: %w", err)
 	}
-	link := &linkca.Link{CA: ca, Name: api.LinkRemote, File: cfg.RemoteCLI.CertFile, GID: int(u.GID), Server: true, ServerName: api.RemoteServerName}
+	link := &linkca.Link{CA: ca, Name: api.ChannelRemote, File: cfg.RemoteCLI.CertFile, GID: int(u.GID), Server: true, ServerName: api.RemoteServerName}
 	if err := link.Ensure(); err != nil {
 		return nil, fmt.Errorf("remote_cli.cert_file: %w", err)
 	}
@@ -339,7 +339,7 @@ func serveLink(ctx context.Context, a *app, cfg install.Config, log *slog.Logger
 	if a.link == nil {
 		return nil
 	}
-	tl, err := net.Listen("tcp", cfg.Web.Link.Listen)
+	tl, err := net.Listen("tcp", cfg.Web.Channel.Listen)
 	if err != nil {
 		return err
 	}
@@ -356,7 +356,7 @@ func serveLink(ctx context.Context, a *app, cfg install.Config, log *slog.Logger
 func daemonSettings(cfg install.Config) api.AgentSettings {
 	s := api.AgentSettings{Root: cfg.Root, Socket: cfg.Socket, UnitDir: cfg.UnitDir}
 	if w := cfg.Web; w != nil {
-		s.CTLUnit, s.CTLUser = w.CTLUnit, w.DelegateUser
+		s.ControlUnit, s.CTLUser = w.ControlUnit, w.DelegateUser
 	}
 	return s
 }

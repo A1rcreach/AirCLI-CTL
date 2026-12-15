@@ -45,7 +45,7 @@ const undoCTLReload = "system.control.daemon-reload"
 func (m *Module) ctlRekey(c *module.Call) (any, error) {
 	k, unit := m.CTL.Key, m.CTL.Unit
 	if unit == "" || k.DropIn == "" {
-		return nil, fault.New(fault.Unsupported, "no control service is configured (web.ctl_unit)")
+		return nil, fault.New(fault.Unsupported, "no control service is configured (web.control_unit)")
 	}
 	if ok, err := k.Files.Exists(k.Next); err != nil {
 		return nil, err
@@ -83,7 +83,7 @@ func (m *Module) ctlRekey(c *module.Call) (any, error) {
 func (m *Module) ctlRekeyPromote(c *module.Call) (any, error) {
 	k, unit := m.CTL.Key, m.CTL.Unit
 	if unit == "" || k.DropIn == "" {
-		return nil, fault.New(fault.Unsupported, "no control service is configured (web.ctl_unit)")
+		return nil, fault.New(fault.Unsupported, "no control service is configured (web.control_unit)")
 	}
 	ok, err := k.Files.Exists(k.Next)
 	if err != nil {

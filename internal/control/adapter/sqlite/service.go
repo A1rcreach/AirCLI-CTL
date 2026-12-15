@@ -137,16 +137,16 @@ func (t *txn) DeleteService(name string, expect int64) error {
 	return nil
 }
 
-func (t *txn) Approvals(name string) (service.Approvals, error) {
-	rows, err := t.tx.Query(`SELECT service,kind,spec_digest,reason,approved_by,created_at FROM approvals WHERE service=?`, name)
+func (t *txn) Grants(name string) (service.Grants, error) {
+	rows, err := t.tx.Query(`SELECT service,kind,spec_digest,reason,granted_by,created_at FROM service_grants WHERE service=?`, name)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := service.Approvals{}
+	out := service.Grants{}
 	for rows.Next() {
-		var a service.Approval
-		if err := rows.Scan(&a.Service, &a.Kind, &a.SpecDigest, &a.Reason, &a.ApprovedBy, &a.CreatedAt); err != nil {
+		var a service.Grant
+		if err := rows.Scan(&a.Service, &a.Kind, &a.SpecDigest, &a.Reason, &a.GrantedBy, &a.CreatedAt); err != nil {
 			return nil, err
 		}
 		out[a.Kind] = a
@@ -154,14 +154,14 @@ func (t *txn) Approvals(name string) (service.Approvals, error) {
 	return out, rows.Err()
 }
 
-func (t *txn) PutApproval(a service.Approval) error {
-	_, err := t.exec(`INSERT INTO approvals(service,kind,spec_digest,reason,approved_by,created_at) VALUES(?,?,?,?,?,?)
-ON CONFLICT(service,kind) DO UPDATE SET spec_digest=excluded.spec_digest,reason=excluded.reason,approved_by=excluded.approved_by,created_at=excluded.created_at`,
-		a.Service, a.Kind, a.SpecDigest, a.Reason, a.ApprovedBy, a.CreatedAt)
+func (t *txn) PutGrant(a service.Grant) error {
+	_, err := t.exec(`INSERT INTO service_grants(service,kind,spec_digest,reason,granted_by,created_at) VALUES(?,?,?,?,?,?)
+ON CONFLICT(service,kind) DO UPDATE SET spec_digest=excluded.spec_digest,reason=excluded.reason,granted_by=excluded.granted_by,created_at=excluded.created_at`,
+		a.Service, a.Kind, a.SpecDigest, a.Reason, a.GrantedBy, a.CreatedAt)
 	return err
 }
 
-func (t *txn) DeleteApproval(svc, kind string) error {
-	_, err := t.exec(`DELETE FROM approvals WHERE service=? AND kind=?`, svc, kind)
+func (t *txn) DeleteGrant(svc, kind string) error {
+	_, err := t.exec(`DELETE FROM service_grants WHERE service=? AND kind=?`, svc, kind)
 	return err
 }

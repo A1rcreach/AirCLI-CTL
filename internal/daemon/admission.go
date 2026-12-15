@@ -40,7 +40,7 @@ func (PeerCredAdmission) Admit(c net.Conn) (net.Conn, access.Peer, error) {
 // Server checks again at every frame); it is served over TLS.
 type MutualTLSAdmission struct {
 	Config *tls.Config
-	Link   string // api.LinkCTL
+	Link   string // api.ChannelCTL
 	Peer   access.Peer
 	Clock  clock.Clock
 	// Timeout bounds the handshake (0 = 5s).

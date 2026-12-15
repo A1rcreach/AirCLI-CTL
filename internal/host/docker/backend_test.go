@@ -143,7 +143,7 @@ func TestProbeFourStates(t *testing.T) {
 		t.Fatalf("authorization plugin: %+v", st)
 	}
 	old, _, _ := serveEngine(t, fakedocker.Options{APIVersion: "1.40", MinAPIVersion: "1.24"})
-	if st := old.Probe(ctx); st.State != spi.RuntimeUnreachable || st.Reason != "docker engine API 1.40 is older than API 1.41 airctl needs" {
+	if st := old.Probe(ctx); st.State != spi.RuntimeUnreachable || st.Reason != "docker engine API 1.40 is older than API 1.41 AirCreach needs" {
 		t.Fatalf("old engine: %+v", st)
 	}
 	ready, e, _ := serveEngine(t, fakedocker.Options{})

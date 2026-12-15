@@ -104,8 +104,8 @@ func NewRoot(out io.Writer, in io.Reader, lang string) *cobra.Command {
 	root.PersistentFlags().StringVar(&e.socket, "socket", "", "socket to use (default: the control service's "+apiclient.CTLSocket+"; root's machine-side requests: the host agent's "+apiclient.DefaultSocket+")")
 	root.PersistentFlags().BoolVar(&e.json, "json", false, "print the raw API result as JSON")
 	root.PersistentFlags().StringVar(&e.remote.addr, "remote", os.Getenv("AIRCTL_REMOTE"), "remote control service's CLI entry host:port (default AIRCTL_REMOTE; usually an SSH tunnel)")
-	root.PersistentFlags().StringVar(&e.remote.certFile, "link-cert", os.Getenv("AIRCTL_LINK_CERT"), "--remote credential: your remote CLI certificate (from cert remote-cli issue; default AIRCTL_LINK_CERT)")
-	root.PersistentFlags().StringVar(&e.remote.certKeyFile, "link-cert-key", os.Getenv("AIRCTL_LINK_CERT_KEY"), "--remote credential: the private key of your remote CLI certificate (default AIRCTL_LINK_CERT_KEY; yours, mode 0600)")
+	root.PersistentFlags().StringVar(&e.remote.certFile, "remote-cert", os.Getenv("AIRCTL_REMOTE_CERT"), "--remote credential: your remote CLI certificate (from cert remote-cli issue; default AIRCTL_REMOTE_CERT)")
+	root.PersistentFlags().StringVar(&e.remote.certKeyFile, "remote-cert-key", os.Getenv("AIRCTL_REMOTE_CERT_KEY"), "--remote credential: the private key of your remote CLI certificate (default AIRCTL_REMOTE_CERT_KEY; yours, mode 0600)")
 	root.PersistentFlags().StringVar(&e.remote.sessionFile, "session-file", defaultSessionFile(), "where identity login keeps the remote session token")
 	root.PersistentFlags().String(LangFlag, lang, "message language ("+strings.Join(i18n.Locales(), ", ")+"; default from AIRCTL_LANG, LC_ALL, LC_MESSAGES, LANG)")
 	root.AddCommand(

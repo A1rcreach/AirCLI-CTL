@@ -42,7 +42,7 @@ func extRefusal(rec svc.Record, d api.ExtDescriptor) string {
 		return why
 	}
 	if rec.Origin == svc.OriginManaged && d.Replaces {
-		return "service " + rec.Name() + " is managed by airctl: service uninstall removes its container, service install creates it"
+		return "service " + rec.Name() + " is managed by AirCreach: service uninstall removes its container, service install creates it"
 	}
 	return ""
 }

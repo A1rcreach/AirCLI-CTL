@@ -35,7 +35,7 @@ type Config struct {
 	// Listen is where the gateway module reaches the service.
 	Listen ListenConfig `json:"listen"`
 	// Daemon is the link to the host agent.
-	Daemon LinkConfig `json:"daemon"`
+	Agent ChannelConfig `json:"agent"`
 	// LocalSocket is the socket of the local CLI (default LocalSocket).
 	LocalSocket string `json:"local_socket,omitempty"`
 	// Database is the control service's database (default DatabasePath).
@@ -157,10 +157,10 @@ type ListenConfig struct {
 	Addr string `json:"addr,omitempty"`
 }
 
-// LinkConfig is the host agent link: api.sock (default) or TCP with mutual TLS
+// ChannelConfig is the host agent link: api.sock (default) or TCP with mutual TLS
 // (cert_file is the bundle the host agent's link CA issues: client
 // certificate, key and CA certificate).
-type LinkConfig struct {
+type ChannelConfig struct {
 	Mode     string `json:"mode"`
 	Socket   string `json:"socket,omitempty"`
 	Addr     string `json:"addr,omitempty"`
@@ -241,26 +241,26 @@ func (c Config) Validate() error {
 	default:
 		bad("listen.mode", "choose unix or tcp (no default)")
 	}
-	switch d := c.Daemon; d.Mode {
+	switch d := c.Agent; d.Mode {
 	case ModeUnix:
 		if !absPath(d.Socket) {
-			bad("daemon.socket", "want an absolute clean path")
+			bad("agent.socket", "want an absolute clean path")
 		}
 		if d.Addr != "" || d.CertFile != "" {
-			bad("daemon", "addr and cert_file are set only with mode tcp")
+			bad("agent", "addr and cert_file are set only with mode tcp")
 		}
 	case ModeTCP:
 		if d.Socket != "" {
-			bad("daemon.socket", "set only with mode unix")
+			bad("agent.socket", "set only with mode unix")
 		}
 		if h, p, err := net.SplitHostPort(d.Addr); err != nil || h == "" || p == "" || p == "0" {
-			bad("daemon.addr", "want host:port")
+			bad("agent.addr", "want host:port")
 		}
 		if !absPath(d.CertFile) {
-			bad("daemon.cert_file", "want an absolute clean path")
+			bad("agent.cert_file", "want an absolute clean path")
 		}
 	default:
-		bad("daemon.mode", "choose unix or tcp (no default)")
+		bad("agent.mode", "choose unix or tcp (no default)")
 	}
 	if c.LocalSocket != "" && !absPath(c.LocalSocket) {
 		bad("local_socket", "want an absolute clean path")

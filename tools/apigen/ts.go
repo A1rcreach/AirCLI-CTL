@@ -8,6 +8,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 )
 
 // fingerprint is the hex sha256 of contract.json, as internal/contract
@@ -59,6 +61,7 @@ func typescript(doc Doc, fp string) []byte {
 		msgKeys = append(msgKeys, m.Key)
 	}
 	union(&b, "MessageKey", msgKeys)
+	union(&b, "MessageParamKind", i18n.Kinds)
 	msgs, _ := json.MarshalIndent(doc.Messages, "", "  ")
 	fmt.Fprintf(&b, "export const messages = %s as const;\n", msgs)
 	exts, _ := json.MarshalIndent(doc.Extensions, "", "  ")

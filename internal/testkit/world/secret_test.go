@@ -287,7 +287,7 @@ func TestServiceAccountWithCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = w.Files.SetOwnerMode("/aircreach/agents/komari-agent", 0o755, 0, 0)
-	w.Must("alice", api.OpServiceRunAsGrant, api.ApproveRunAsParams{Name: "komari-agent", User: "komari-agent", Group: "komari-agent", Reason: "agent"}, nil)
+	w.Must("alice", api.OpServiceRunAsGrant, api.GrantRunAsParams{Name: "komari-agent", User: "komari-agent", Group: "komari-agent", Reason: "agent"}, nil)
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "komari-agent"}, nil)
 	unit, _, _ := w.UnitFiles.Read("komari-agent.service")
 	for _, want := range []string{"User=komari-agent", "LoadCredentialEncrypted=token:", `"--env" "AGENT_TOKEN=token"`} {

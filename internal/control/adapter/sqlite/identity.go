@@ -14,7 +14,7 @@ import (
 
 // ---- identity ----
 
-const accountCols = `user,host_user,host_uid,disabled,note,hash,totp_secret,totp_pending,totp_last_step,failures,locked_until,created_at,updated_at`
+const accountCols = `account,host_user,host_uid,disabled,note,hash,totp_secret,totp_pending,totp_last_step,failures,locked_until,created_at,updated_at`
 
 func scanAccount(sc interface{ Scan(...any) error }) (port.Account, error) {
 	var a port.Account
@@ -27,7 +27,7 @@ func scanAccount(sc interface{ Scan(...any) error }) (port.Account, error) {
 }
 
 func (t *txn) Account(user string) (port.Account, error) {
-	a, err := scanAccount(t.tx.QueryRow(`SELECT `+accountCols+` FROM identity_accounts WHERE user=?`, user))
+	a, err := scanAccount(t.tx.QueryRow(`SELECT `+accountCols+` FROM identity_accounts WHERE account=?`, user))
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, fmt.Errorf("account %s: %w", user, fault.NotFound)
 	}
@@ -43,7 +43,7 @@ func (t *txn) AccountByHostUID(uid uint32) (port.Account, error) {
 }
 
 func (t *txn) ListAccounts() ([]port.Account, error) {
-	rows, err := t.tx.Query(`SELECT ` + accountCols + ` FROM identity_accounts ORDER BY user`)
+	rows, err := t.tx.Query(`SELECT ` + accountCols + ` FROM identity_accounts ORDER BY account`)
 	if err != nil {
 		return nil, err
 	}
@@ -65,7 +65,7 @@ func (t *txn) PutAccount(a port.Account) error {
 		hu, huid = a.HostUser, int64(a.HostUID)
 	}
 	_, err := t.exec(`INSERT INTO identity_accounts(`+accountCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
-		ON CONFLICT(user) DO UPDATE SET host_user=excluded.host_user, host_uid=excluded.host_uid,
+		ON CONFLICT(account) DO UPDATE SET host_user=excluded.host_user, host_uid=excluded.host_uid,
 		disabled=excluded.disabled, note=excluded.note, hash=excluded.hash, totp_secret=excluded.totp_secret,
 		totp_pending=excluded.totp_pending, totp_last_step=excluded.totp_last_step, failures=excluded.failures,
 		locked_until=excluded.locked_until, updated_at=excluded.updated_at`,
@@ -77,7 +77,7 @@ func (t *txn) PutAccount(a port.Account) error {
 }
 
 func (t *txn) DeleteAccount(user string) error {
-	_, err := t.exec(`DELETE FROM identity_accounts WHERE user=?`, user)
+	_, err := t.exec(`DELETE FROM identity_accounts WHERE account=?`, user)
 	return err
 }
 
@@ -100,15 +100,15 @@ func (t *txn) column(q string, a ...any) ([]string, error) {
 }
 
 func (t *txn) RolesOf(user string) ([]string, error) {
-	return t.column(`SELECT role FROM policy_assignments WHERE account=? ORDER BY role`, user)
+	return t.column(`SELECT role FROM access_assignments WHERE account=? ORDER BY role`, user)
 }
 
 func (t *txn) RoleHolders(role string) ([]string, error) {
-	return t.column(`SELECT account FROM policy_assignments WHERE role=? ORDER BY account`, role)
+	return t.column(`SELECT account FROM access_assignments WHERE role=? ORDER BY account`, role)
 }
 
 func (t *txn) Assignments() (map[string][]string, error) {
-	rows, err := t.tx.Query(`SELECT account,role FROM policy_assignments ORDER BY account,role`)
+	rows, err := t.tx.Query(`SELECT account,role FROM access_assignments ORDER BY account,role`)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +125,7 @@ func (t *txn) Assignments() (map[string][]string, error) {
 }
 
 func (t *txn) Assign(user, role string) error {
-	n, err := t.exec(`INSERT INTO policy_assignments(account,role) VALUES(?,?) ON CONFLICT DO NOTHING`, user, role)
+	n, err := t.exec(`INSERT INTO access_assignments(account,role) VALUES(?,?) ON CONFLICT DO NOTHING`, user, role)
 	if err != nil {
 		return err
 	}
@@ -136,7 +136,7 @@ func (t *txn) Assign(user, role string) error {
 }
 
 func (t *txn) Unassign(user, role string) error {
-	n, err := t.exec(`DELETE FROM policy_assignments WHERE account=? AND role=?`, user, role)
+	n, err := t.exec(`DELETE FROM access_assignments WHERE account=? AND role=?`, user, role)
 	if err != nil {
 		return err
 	}
@@ -146,7 +146,7 @@ func (t *txn) Unassign(user, role string) error {
 	return nil
 }
 
-const sessionCols = `token_sha256,id,user,via,created_at,last_seen_at,expires_at`
+const sessionCols = `token_sha256,id,account,via,created_at,last_seen_at,expires_at`
 
 func scanSession(row interface{ Scan(...any) error }) (port.Session, error) {
 	var s port.Session
@@ -155,7 +155,7 @@ func scanSession(row interface{ Scan(...any) error }) (port.Session, error) {
 }
 
 func (t *txn) ListSessions(user string) ([]port.Session, error) {
-	rows, err := t.tx.Query(`SELECT `+sessionCols+` FROM identity_sessions WHERE user=? ORDER BY created_at DESC, id `, user)
+	rows, err := t.tx.Query(`SELECT `+sessionCols+` FROM identity_sessions WHERE account=? ORDER BY created_at DESC, id `, user)
 	if err != nil {
 		return nil, err
 	}
@@ -210,7 +210,7 @@ func (t *txn) TouchSession(tokenSHA256 string, at int64) error {
 }
 
 func (t *txn) DeleteSessionsOf(user string) (int64, error) {
-	return t.exec(`DELETE FROM identity_sessions WHERE user=?`, user)
+	return t.exec(`DELETE FROM identity_sessions WHERE account=?`, user)
 }
 
 func (t *txn) PruneSessions(now int64) (int64, error) {
@@ -340,10 +340,10 @@ func (t *txn) PruneOIDC(now, graceSeconds int64) (int64, error) {
 // builtinRoles presets the built-in roles of a fresh database: admin
 // (locked, no version) and member at version 1, its managed template.
 func builtinRoles(t *txn) error {
-	if _, err := t.exec(`INSERT INTO policy_roles(name,builtin,note,current_version,created_by,created_at) VALUES(?,1,'everything',NULL,'airctl',0)`, policy.RoleAdmin); err != nil {
+	if _, err := t.exec(`INSERT INTO access_roles(name,builtin,note,current_version,created_by,created_at) VALUES(?,1,'everything',NULL,'airctl',0)`, policy.RoleAdmin); err != nil {
 		return err
 	}
-	if _, err := t.exec(`INSERT INTO policy_roles(name,builtin,note,current_version,created_by,created_at) VALUES(?,1,'the default role: everyday reads',1,'airctl',0)`, policy.RoleMember); err != nil {
+	if _, err := t.exec(`INSERT INTO access_roles(name,builtin,note,current_version,created_by,created_at) VALUES(?,1,'the default role: everyday reads',1,'airctl',0)`, policy.RoleMember); err != nil {
 		return err
 	}
 	rules := policy.MemberTemplate()
@@ -363,7 +363,7 @@ func scanRole(row interface{ Scan(...any) error }) (policy.Role, error) {
 }
 
 func (t *txn) ListRoles() ([]policy.Role, error) {
-	rows, err := t.tx.Query(`SELECT ` + roleCols + ` FROM policy_roles ORDER BY builtin DESC, name`)
+	rows, err := t.tx.Query(`SELECT ` + roleCols + ` FROM access_roles ORDER BY builtin DESC, name`)
 	if err != nil {
 		return nil, err
 	}
@@ -380,7 +380,7 @@ func (t *txn) ListRoles() ([]policy.Role, error) {
 }
 
 func (t *txn) Role(name string) (policy.Role, error) {
-	r, err := scanRole(t.tx.QueryRow(`SELECT `+roleCols+` FROM policy_roles WHERE name=?`, name))
+	r, err := scanRole(t.tx.QueryRow(`SELECT `+roleCols+` FROM access_roles WHERE name=?`, name))
 	if errors.Is(err, sql.ErrNoRows) {
 		return r, fault.New(fault.NotFound, "role %s does not exist", name)
 	}
@@ -388,7 +388,7 @@ func (t *txn) Role(name string) (policy.Role, error) {
 }
 
 func (t *txn) CreateRole(r policy.Role, v policy.Version) error {
-	n, err := t.exec(`INSERT INTO policy_roles(name,builtin,note,current_version,created_by,created_at) VALUES(?,0,?,?,?,?) ON CONFLICT DO NOTHING`,
+	n, err := t.exec(`INSERT INTO access_roles(name,builtin,note,current_version,created_by,created_at) VALUES(?,0,?,?,?,?) ON CONFLICT DO NOTHING`,
 		r.Name, r.Note, v.Version, r.CreatedBy, r.CreatedAt)
 	if err != nil {
 		return err
@@ -400,7 +400,7 @@ func (t *txn) CreateRole(r policy.Role, v policy.Version) error {
 }
 
 func (t *txn) DeleteRole(name string) error {
-	n, err := t.exec(`DELETE FROM policy_roles WHERE name=? AND builtin=0`, name)
+	n, err := t.exec(`DELETE FROM access_roles WHERE name=? AND builtin=0`, name)
 	if err != nil {
 		return err
 	}
@@ -414,7 +414,7 @@ func (t *txn) AddVersion(v policy.Version) error {
 	if err := t.insertVersion(v); err != nil {
 		return err
 	}
-	n, err := t.exec(`UPDATE policy_roles SET current_version=? WHERE name=? AND current_version IS NOT NULL`, v.Version, v.Role)
+	n, err := t.exec(`UPDATE access_roles SET current_version=? WHERE name=? AND current_version IS NOT NULL`, v.Version, v.Role)
 	if err != nil {
 		return err
 	}
@@ -429,7 +429,7 @@ func (t *txn) insertVersion(v policy.Version) error {
 	if err != nil {
 		return err
 	}
-	_, err = t.exec(`INSERT INTO policy_role_versions(role,version,rules,digest,source,template_digest,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
+	_, err = t.exec(`INSERT INTO access_role_versions(role,version,rules,digest,source,template_digest,created_by,created_at) VALUES(?,?,?,?,?,?,?,?)`,
 		v.Role, v.Version, string(rules), v.Digest, v.Source, v.TemplateDigest, v.CreatedBy, v.CreatedAt)
 	return err
 }
@@ -437,7 +437,7 @@ func (t *txn) insertVersion(v policy.Version) error {
 const versionCols = `role,version,rules,digest,source,template_digest,created_by,created_at`
 
 func (t *txn) versions(where string, args ...any) ([]policy.Version, error) {
-	rows, err := t.tx.Query(`SELECT `+versionCols+` FROM policy_role_versions `+where, args...)
+	rows, err := t.tx.Query(`SELECT `+versionCols+` FROM access_role_versions `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -481,7 +481,7 @@ func (t *txn) AuthzRevision() (int64, error) {
 func (t *txn) TemplateNotice() (policy.TemplateNotice, error) {
 	var n policy.TemplateNotice
 	var added, dropped string
-	err := t.tx.QueryRow(`SELECT digest,version,added,dropped,state,decided_by,decided_at FROM policy_template WHERE role='member'`).
+	err := t.tx.QueryRow(`SELECT digest,version,added,dropped,state,decided_by,decided_at FROM access_template WHERE role='member'`).
 		Scan(&n.Digest, &n.Version, &added, &dropped, &n.State, &n.DecidedBy, &n.DecidedAt)
 	if err != nil {
 		return n, err
@@ -495,7 +495,7 @@ func (t *txn) TemplateNotice() (policy.TemplateNotice, error) {
 func (t *txn) PutTemplateNotice(n policy.TemplateNotice) error {
 	added, _ := json.Marshal(append([]string{}, n.Added...))
 	dropped, _ := json.Marshal(append([]string{}, n.Dropped...))
-	_, err := t.exec(`INSERT INTO policy_template(role,digest,version,added,dropped,state,decided_by,decided_at) VALUES('member',?,?,?,?,?,?,?)
+	_, err := t.exec(`INSERT INTO access_template(role,digest,version,added,dropped,state,decided_by,decided_at) VALUES('member',?,?,?,?,?,?,?)
   ON CONFLICT(role) DO UPDATE SET digest=excluded.digest, version=excluded.version, added=excluded.added, dropped=excluded.dropped,
   state=excluded.state, decided_by=excluded.decided_by, decided_at=excluded.decided_at `, n.Digest, n.Version, string(added), string(dropped), n.State, n.DecidedBy, n.DecidedAt)
 	return err
@@ -504,7 +504,7 @@ func (t *txn) PutTemplateNotice(n policy.TemplateNotice) error {
 func (t *txn) Current(roles []string) ([]policy.Version, error) {
 	out := []policy.Version{}
 	for _, r := range roles {
-		vs, err := t.versions(`WHERE role=? AND version=(SELECT current_version FROM policy_roles WHERE name=?)`, r, r)
+		vs, err := t.versions(`WHERE role=? AND version=(SELECT current_version FROM access_roles WHERE name=?)`, r, r)
 		if err != nil {
 			return nil, err
 		}

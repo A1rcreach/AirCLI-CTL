@@ -30,7 +30,7 @@ func (r *Root) check(abs string) error {
 			return nil
 		}
 	}
-	return &fsx.UnsafeError{Path: abs, Msg: "outside the locations airctl manages"}
+	return &fsx.UnsafeError{Path: abs, Msg: "outside the locations AirCreach manages"}
 }
 
 func info(st fsx.Stat) spi.FileInfo {

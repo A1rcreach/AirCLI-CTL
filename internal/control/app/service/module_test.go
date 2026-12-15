@@ -24,11 +24,11 @@ type trace []string
 
 func (t *trace) add(f string, a ...any) { *t = append(*t, fmt.Sprintf(f, a...)) }
 
-// repo is ctl.db in memory: service records, approvals, pending changes.
+// repo is ctl.db in memory: service records, grants, pending changes.
 type repo struct {
 	log      *trace
 	services map[string]svc.Record
-	apps     map[string]svc.Approvals
+	apps     map[string]svc.Grants
 	pending  map[string]port.Pending
 	queue    map[port.Redelivery]bool // CreatedAt 0
 }
@@ -64,20 +64,20 @@ func (r *repo) DeleteService(name string, expect int64) error {
 	r.log.add("delete %s", name)
 	return nil
 }
-func (r *repo) Approvals(name string) (svc.Approvals, error) {
+func (r *repo) Grants(name string) (svc.Grants, error) {
 	if a, ok := r.apps[name]; ok {
 		return a, nil
 	}
-	return svc.Approvals{}, nil
+	return svc.Grants{}, nil
 }
-func (r *repo) PutApproval(a svc.Approval) error {
+func (r *repo) PutGrant(a svc.Grant) error {
 	if r.apps[a.Service] == nil {
-		r.apps[a.Service] = svc.Approvals{}
+		r.apps[a.Service] = svc.Grants{}
 	}
 	r.apps[a.Service][a.Kind] = a
 	return nil
 }
-func (r *repo) DeleteApproval(name, kind string) error { delete(r.apps[name], kind); return nil }
+func (r *repo) DeleteGrant(name, kind string) error { delete(r.apps[name], kind); return nil }
 func (r *repo) PutPending(p port.Pending) error {
 	r.pending[p.RequestID] = p
 	r.log.add("pending %s", p.RequestID)
@@ -263,7 +263,7 @@ type world struct {
 
 func newWorld(t *testing.T) *world {
 	log := &trace{}
-	st := &repo{log: log, services: map[string]svc.Record{}, apps: map[string]svc.Approvals{}, pending: map[string]port.Pending{}}
+	st := &repo{log: log, services: map[string]svc.Record{}, apps: map[string]svc.Grants{}, pending: map[string]port.Pending{}}
 	pl := &planner{store: st, log: log}
 	ma := &machine{obs: map[string]api.ServiceObservation{}, units: map[string]bool{}}
 	m := &Module{Env: module.Env{Clock: clock{}, IDs: &ids{}}, Store: st, Planner: pl, Machine: ma, Events: events{log}}
@@ -416,7 +416,7 @@ func TestRolledBackPlanWritesNothing(t *testing.T) {
 	}
 }
 
-// install refuses an exception whose approval no longer matches the
+// install refuses an exception whose grant no longer matches the
 // contract, and sends nothing to the host agent.
 func TestInstallRefusesStaleApproval(t *testing.T) {
 	w := newWorld(t)
@@ -424,20 +424,20 @@ func TestInstallRefusesStaleApproval(t *testing.T) {
 	s.Runtime.Systemd.Run = svc.RunIdentity{User: "web", Group: "web"}
 	w.put(svc.Record{Spec: s, Origin: svc.OriginManaged})
 	if _, err := w.call(api.OpServiceInstall, &api.NameParams{Name: "web"}); fault.KindOf(err) != fault.Denied {
-		t.Fatalf("install without approval: %v", err)
+		t.Fatalf("install without grant: %v", err)
 	}
-	_ = w.store.PutApproval(svc.Approval{Service: "web", Kind: svc.ApprovalRunAs, SpecDigest: "stale"})
+	_ = w.store.PutGrant(svc.Grant{Service: "web", Kind: svc.GrantRunAs, SpecDigest: "stale"})
 	_, err := w.call(api.OpServiceInstall, &api.NameParams{Name: "web"})
 	if fault.KindOf(err) != fault.Denied || !strings.Contains(err.Error(), "does not match") {
-		t.Fatalf("install with a stale approval: %v", err)
+		t.Fatalf("install with a stale grant: %v", err)
 	}
 	if len(w.plans.plans) != 0 {
 		t.Fatalf("a plan was sent: %v", w.plans.plans)
 	}
-	_ = w.store.PutApproval(svc.Approval{Service: "web", Kind: svc.ApprovalRunAs, SpecDigest: svc.Digest(s)})
+	_ = w.store.PutGrant(svc.Grant{Service: "web", Kind: svc.GrantRunAs, SpecDigest: svc.Digest(s)})
 	w.must(api.OpServiceInstall, &api.NameParams{Name: "web"})
 	if !w.record("web").Installed {
-		t.Fatal("install with a matching approval did not install")
+		t.Fatal("install with a matching grant did not install")
 	}
 }
 

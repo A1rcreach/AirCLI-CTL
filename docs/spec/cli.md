@@ -10,14 +10,14 @@
 
 ## 命令树
 
-下表由命令树生成（`TestCLIDocMatchesCommands` 校验，`AIRCTL_WRITE_DOC=1 go test ./cmd/airctl -run TestCLIDocMatchesCommands` 重新生成；只列可见的叶子命令与其自身选项）。全局选项 `--remote HOST:PORT`、`--link-cert FILE`、`--link-cert-key FILE`、`--session-file FILE`（默认取 `AIRCTL_REMOTE`、`AIRCTL_LINK_CERT`、`AIRCTL_LINK_CERT_KEY`、`~/.config/airctl/session`）让命令发往控制服务的远程 CLI 入口（控制服务配置 `remote_cli` 段的监听，双向 TLS，可以是任意地址），并带上 `identity login` 保存的会话令牌；不给 `--remote` 时走本机 socket（见上文 `--socket`）。
+下表由命令树生成（`TestCLIDocMatchesCommands` 校验，`AIRCTL_WRITE_DOC=1 go test ./cmd/airctl -run TestCLIDocMatchesCommands` 重新生成；只列可见的叶子命令与其自身选项）。全局选项 `--remote HOST:PORT`、`--remote-cert FILE`、`--remote-cert-key FILE`、`--session-file FILE`（默认取 `AIRCTL_REMOTE`、`AIRCTL_REMOTE_CERT`、`AIRCTL_REMOTE_CERT_KEY`、`~/.config/airctl/session`）让命令发往控制服务的远程 CLI 入口（控制服务配置 `remote_cli` 段的监听，双向 TLS，可以是任意地址），并带上 `identity login` 保存的会话令牌；不给 `--remote` 时走本机 socket（见上文 `--socket`）。
 
 <!-- cli:begin -->
 | 命令 | 选项 | 说明 |
 |---|---|---|
 | `airctl access capabilities [flags]` |  | what you may do: the verdict of every operation on no particular resource |
 | `airctl access check OP[=RESOURCE]... [flags]` |  | whether you may run operations on resources (at most 200) |
-| `airctl access explain OP [RESOURCE] [flags]` | --subject | show how policy decides an operation |
+| `airctl access explain OP [RESOURCE] [flags]` | --account | show how policy decides an operation |
 | `airctl access role create NAME [flags]` | --note --rules --yes | create a custom role; --rules is its version 1 (admin) |
 | `airctl access role delete NAME [flags]` | --yes | delete a custom role and its versions; refused while an account holds it (admin) |
 | `airctl access role edit NAME --expect-version N --rules FILE|- [flags]` | --dry-run --expect-version --rules --yes | replace a role's rules with a new version (admin) |
@@ -32,10 +32,10 @@
 | `airctl admin rollback [flags]` | --snapshot | go back to the previous release (or uninstalled, after a first install) |
 | `airctl admin uninstall [flags]` |  | stop and remove the units and command link; keep data |
 | `airctl apt install PACKAGE [flags]` | --yes | install a Debian package in a transient unit (admin) |
-| `airctl audit authz list [flags]` | --cursor --kind --limit --op --outcome --request-id --since --subject --target --until --via | records of the authorization audit, newest first (admin) |
+| `airctl audit authz list [flags]` | --account --cursor --kind --limit --op --outcome --request-id --since --target --until --via | records of the authorization audit, newest first (admin) |
 | `airctl audit authz verify [flags]` |  | verify the authorization audit hash chain (admin) |
 | `airctl audit exec flush [flags]` |  | send the unsent exec_log records to journald now (admin) |
-| `airctl audit exec list [flags]` | --cursor --kind --limit --op --outcome --request-id --since --subject --target --until --via | records of the host agent's execution audit, newest first (admin) |
+| `airctl audit exec list [flags]` | --account --cursor --kind --limit --op --outcome --request-id --since --target --until --via | records of the host agent's execution audit, newest first (admin) |
 | `airctl audit exec verify [flags]` |  | verify the host agent's execution audit hash chain (admin) |
 | `airctl cert acme NAME [flags]` | --domain --yes | order a site certificate from the configured ACME directory; the host agent makes and keeps the key (admin) |
 | `airctl cert channel list [flags]` |  | the internal channel certificates (admin) |
@@ -85,7 +85,7 @@
 | `airctl identity oidc key list [flags]` | --alg | list the signing keys that verify now (admin) |
 | `airctl identity oidc key rotate [flags]` | --alg --yes | make a new signing key of one algorithm current; the old one keeps verifying for the grace period (admin) |
 | `airctl identity passwd [ACCOUNT] [flags]` | --from-stdin | set an account password (argon2id; signs the account out everywhere) |
-| `airctl identity session list [flags]` | --account | login sessions (yours; an administrator's --user anyone's) |
+| `airctl identity session list [flags]` | --account | login sessions (yours; an administrator's --account anyone's) |
 | `airctl identity session revoke ID [flags]` | --yes | end a session: its token is refused from the next request on |
 | `airctl identity session revoke-all ACCOUNT [flags]` | --yes | end every session of an account (admin) |
 | `airctl identity totp begin [flags]` | --yes | start binding a TOTP second factor to your own account (shows the secret once) |

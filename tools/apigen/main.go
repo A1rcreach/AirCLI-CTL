@@ -17,7 +17,6 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
-	"regexp"
 	"slices"
 	"sort"
 	"strings"
@@ -80,11 +79,9 @@ var MessagePrefixes = []string{"notify.", "reason.", "trace."}
 // codes) name: its key, its placeholders and its text in every locale.
 type Message struct {
 	Key    string            `json:"key"`
-	Params []string          `json:"params"`
+	Params []i18n.Param      `json:"params"`
 	Text   map[string]string `json:"text"`
 }
-
-var placeholder = regexp.MustCompile(`\{([a-z_]+)\}`)
 
 // messages reads the backend's texts from the catalog.
 func messages() []Message {
@@ -93,17 +90,15 @@ func messages() []Message {
 		if !slices.ContainsFunc(MessagePrefixes, func(p string) bool { return strings.HasPrefix(k, p) }) {
 			continue
 		}
-		m := Message{Key: k, Params: []string{}, Text: map[string]string{}}
+		m := Message{Key: k, Text: map[string]string{}}
 		for _, l := range i18n.Locales() {
 			s, _ := i18n.For(l).Lookup(k)
 			m.Text[l] = s
 		}
-		for _, p := range placeholder.FindAllStringSubmatch(m.Text["en"], -1) {
-			if !slices.Contains(m.Params, p[1]) {
-				m.Params = append(m.Params, p[1])
-			}
+		m.Params = i18n.Params(m.Text["en"])
+		if m.Params == nil {
+			m.Params = []i18n.Param{}
 		}
-		slices.Sort(m.Params)
 		out = append(out, m)
 	}
 	return out

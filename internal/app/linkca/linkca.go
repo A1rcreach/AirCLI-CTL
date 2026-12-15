@@ -66,9 +66,9 @@ const (
 )
 
 // Issued is one certificate the CA issued. Link is the link a link
-// client certificate belongs to (api.LinkCTL), the remote CLI entry's
-// server certificate (api.LinkRemote) or a remote CLI certificate
-// ("remote/<name>", api.LinkRemotePrefix).
+// client certificate belongs to (api.ChannelCTL), the remote CLI entry's
+// server certificate (api.ChannelRemote) or a remote CLI certificate
+// ("remote/<name>", api.ChannelRemotePrefix).
 type Issued struct {
 	Link       string `json:"link"`
 	Generation int    `json:"generation"`
@@ -337,7 +337,7 @@ func (c *CA) signRemote(name, csrPEM string) (Issued, error) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	rec, _, err := c.sign(api.LinkRemotePrefix+name, &x509.Certificate{Subject: pkix.Name{CommonName: RemoteName(name)},
+	rec, _, err := c.sign(api.ChannelRemotePrefix+name, &x509.Certificate{Subject: pkix.Name{CommonName: RemoteName(name)},
 		ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}, req.PublicKey, clientLifetime)
 	return rec, err
 }
@@ -408,7 +408,7 @@ func (c *CA) Valid(link, serial string) bool {
 // certificate whose serial is current. It returns the remote name.
 func (c *CA) VerifyRemote(serial, commonName string) (string, error) {
 	name, ok := strings.CutPrefix(commonName, "airctl-remote-")
-	if !ok || !api.RemoteName.MatchString(name) || !c.Valid(api.LinkRemotePrefix+name, serial) {
+	if !ok || !api.RemoteName.MatchString(name) || !c.Valid(api.ChannelRemotePrefix+name, serial) {
 		return "", fault.New(fault.Denied, "remote certificate %s (%s) is not valid", serial, commonName)
 	}
 	return name, nil
@@ -468,14 +468,14 @@ func (c *CA) CurrentSerial(link string) string {
 	return cur.Serial
 }
 
-// LinkCerts are every certificate the CA issued (the CTL link's, the
+// ChannelCerts are every certificate the CA issued (the CTL link's, the
 // remote CLI entry's and the remote CLI certificates), oldest first, each
 // with its fingerprint and the CA certificate after it.
-func (c *CA) LinkCerts() ([]api.LinkCert, error) {
+func (c *CA) ChannelCerts() ([]api.ChannelCert, error) {
 	recs, err := c.Records("")
-	out := []api.LinkCert{}
+	out := []api.ChannelCert{}
 	for _, r := range recs {
-		out = append(out, api.LinkCert{Link: r.Link, Generation: r.Generation, Serial: r.Serial, NotAfter: r.NotAfter,
+		out = append(out, api.ChannelCert{Channel: r.Link, Generation: r.Generation, Serial: r.Serial, NotAfter: r.NotAfter,
 			RevokedAt: r.RevokedAt, Fingerprint: Fingerprint(r.Cert), Certificate: r.Cert + c.CAPEM()})
 	}
 	return out, err

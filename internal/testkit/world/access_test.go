@@ -238,7 +238,7 @@ func TestCheckLimits(t *testing.T) {
 // resolves to.
 func login(t *testing.T, w *World, user, password string) (string, ctlmodule.Caller) {
 	t.Helper()
-	raw, _ := json.Marshal(api.LoginParams{User: user, Password: password})
+	raw, _ := json.Marshal(api.LoginParams{Account: user, Password: password})
 	var last api.Response
 	w.CTL.Dispatcher.Dispatch(context.Background(), ctlmodule.Caller{Via: "web"}, "login", api.Request{ID: "1", Op: api.OpIdentityLogin, Params: raw}, func(r api.Response) bool {
 		last = r
@@ -281,8 +281,8 @@ func webCall(w *World, c ctlmodule.Caller, op api.Op, params, out any) *api.Erro
 func TestSessions(t *testing.T) {
 	w := New(t)
 	const pw = "a long enough password"
-	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{User: "bob", Password: pw}, nil)
-	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{User: "alice", Password: pw}, nil)
+	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "bob", Password: pw}, nil)
+	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "alice", Password: pw}, nil)
 	tok1, b1 := login(t, w, "bob", pw)
 	_, b2 := login(t, w, "bob", pw)
 	_, a1 := login(t, w, "alice", pw)
@@ -294,17 +294,17 @@ func TestSessions(t *testing.T) {
 		t.Fatalf("bob's sessions: %+v", l.Sessions)
 	}
 	for _, s := range l.Sessions {
-		if s.User != "bob" || s.Via != "web" || s.ID == "" || s.ExpiresAt <= s.CreatedAt || s.Current != (s.ID == b1.Session) {
+		if s.Account != "bob" || s.Via != "web" || s.ID == "" || s.ExpiresAt <= s.CreatedAt || s.Current != (s.ID == b1.Session) {
 			t.Errorf("session %+v (current %s)", s, b1.Session)
 		}
 		if b, _ := json.Marshal(s); strings.Contains(string(b), tok1) {
 			t.Error("the list carries a token")
 		}
 	}
-	if e := webCall(w, b1, api.OpIdentitySessionList, api.SessionListParams{User: "alice"}, nil); e == nil || e.Code != api.CodeDenied {
+	if e := webCall(w, b1, api.OpIdentitySessionList, api.SessionListParams{Account: "alice"}, nil); e == nil || e.Code != api.CodeDenied {
 		t.Fatalf("bob lists alice's sessions: %v", e)
 	}
-	if e := webCall(w, a1, api.OpIdentitySessionList, api.SessionListParams{User: "bob"}, &l); e != nil || len(l.Sessions) != 2 {
+	if e := webCall(w, a1, api.OpIdentitySessionList, api.SessionListParams{Account: "bob"}, &l); e != nil || len(l.Sessions) != 2 {
 		t.Fatalf("the admin lists bob's: %v %+v", e, l.Sessions)
 	}
 	if e := webCall(w, b1, api.OpIdentitySessionRevoke, api.SessionRevokeParams{ID: a1.Session}, nil); e == nil || e.Code != api.CodeDenied {

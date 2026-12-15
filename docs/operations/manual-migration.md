@@ -274,11 +274,11 @@ CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <
 
 ### 7.7 远程 CLI（可选，无 schema 变更）
 
-要让其他机器上的 airctl 接入：主机代理配置 `/etc/airctl/config.json` 加 `"remote_cli": {"cert_file": "/etc/airctl/remote.pem"}`，控制服务配置加 `"remote_cli": {"listen": "0.0.0.0:7445", "cert_file": "/etc/airctl/remote.pem", "session_ttl_seconds": 28800}`，重启两者；入口的证书包由主机代理生成。每台远端主机生成私钥与证书请求（`airctl cert remote-cli-cli request --key ~/.config/airctl/remote.key > req.csr`），管理员签发（`airctl cert remote-cli-cli issue <名字> --csr req.csr --out remote.crt`）后，远程用户执行 `airctl --remote <地址>:7445 --link-cert remote.crt --link-cert-key ~/.config/airctl/remote.key identity login 账号`。账号须先有口令（`airctl identity passwd 账号`）。
+要让其他机器上的 airctl 接入：主机代理配置 `/etc/airctl/config.json` 加 `"remote_cli": {"cert_file": "/etc/airctl/remote.pem"}`，控制服务配置加 `"remote_cli": {"listen": "0.0.0.0:7445", "cert_file": "/etc/airctl/remote.pem", "session_ttl_seconds": 28800}`，重启两者；入口的证书包由主机代理生成。每台远端主机生成私钥与证书请求（`airctl cert remote-cli-cli request --key ~/.config/airctl/remote.key > req.csr`），管理员签发（`airctl cert remote-cli-cli issue <名字> --csr req.csr --out remote.crt`）后，远程用户执行 `airctl --remote <地址>:7445 --remote-cert remote.crt --remote-cert-key ~/.config/airctl/remote.key identity login 账号`。账号须先有口令（`airctl identity passwd 账号`）。
 
-### 7.8 `web.ctl_unit` 有默认值 `airctl.service`
+### 7.8 `web.control_unit` 有默认值 `airctl.service`
 
-控制服务的 unit 名默认 `airctl.service`；用别的名字时在 `web` 段写 `"ctl_unit": "<unit 名>"`。`airctl system control restart` 重启的就是这个 unit。
+控制服务的 unit 名默认 `airctl.service`；用别的名字时在 `web` 段写 `"control_unit": "<unit 名>"`。`airctl system control restart` 重启的就是这个 unit。
 
 ### 7.9 网关改为控制服务的子进程
 
@@ -296,11 +296,11 @@ airctl 不做改名迁移。升级前手工停用并删除旧的 `/etc/systemd/s
 
 ### 7.11 控制服务内部通道用双向 TLS（可选，无 schema 变更）
 
-要让控制服务经非回环地址连到主机代理：主机代理配置 `web.link` 写 `{"mode":"tcp","listen":"<地址:端口>","cert_file":"/etc/airctl/link.pem"}`，控制服务配置 `daemon` 写 `{"mode":"tcp","addr":"<主机代理主机:端口>","cert_file":"/etc/airctl/link.pem"}`（两份配置都没有 `trust` 与 `key_file`）。不需要手工生成任何东西：主机代理启动时在 `<state>/linkca/` 建内部通道 CA（私钥经 systemd-creds 封存），并把控制服务的证书包写到 `cert_file`（root:<控制服务账号主组> 0640），到期前自动换新。控制服务在另一台机器时，把这个文件原样复制到那台机器的同一路径、同样属主与模式；证书换新后要重新复制，管理员用 `airctl cert channel revoke ctl --serial <当前序列号> --reason <原因>` 吊销并换发之后也要重新复制。
+要让控制服务经非回环地址连到主机代理：主机代理配置 `web.channel` 写 `{"mode":"tcp","listen":"<地址:端口>","cert_file":"/etc/airctl/link.pem"}`，控制服务配置 `agent` 写 `{"mode":"tcp","addr":"<主机代理主机:端口>","cert_file":"/etc/airctl/link.pem"}`（两份配置都没有 `trust` 与 `key_file`）。不需要手工生成任何东西：主机代理启动时在 `<state>/linkca/` 建内部通道 CA（私钥经 systemd-creds 封存），并把控制服务的证书包写到 `cert_file`（root:<控制服务账号主组> 0640），到期前自动换新。控制服务在另一台机器时，把这个文件原样复制到那台机器的同一路径、同样属主与模式；证书换新后要重新复制，管理员用 `airctl cert channel revoke ctl --serial <当前序列号> --reason <原因>` 吊销并换发之后也要重新复制。
 
 ### 7.12 远程 CLI 只用双向 TLS（无 schema 变更）
 
-两份配置的 `remote_cli` 都不再有 `trust` 与 `key_file`，认证只有双向 TLS（带着这两个字段启动会被拒绝）：主机代理配置 `"remote_cli":{"cert_file":"/etc/airctl/remote.pem"}`，控制服务配置 `"remote_cli":{"listen":"<地址:端口>","cert_file":"/etc/airctl/remote.pem","session_ttl_seconds":...}`，重启主机代理再重启控制服务；入口的证书包由主机代理生成。每台远端主机：`airctl cert remote-cli-cli request --key ~/.config/airctl/remote.key > req.csr`，把 req.csr 交给管理员；管理员 `airctl cert remote-cli-cli issue <名字> --csr req.csr --out remote.crt`，把 remote.crt（只含证书与 CA 证书，不含私钥）交回；远端以后用 `--remote <地址:端口> --link-cert-key ~/.config/airctl/remote.key --link-cert remote.crt`（或 `AIRCTL_LINK_CERT_KEY`/`AIRCTL_LINK_CERT`）。早先的共享内部通道密钥文件（`/etc/airctl/remote.key`、`link.key`）不再使用，可以删掉。
+两份配置的 `remote_cli` 都不再有 `trust` 与 `key_file`，认证只有双向 TLS（带着这两个字段启动会被拒绝）：主机代理配置 `"remote_cli":{"cert_file":"/etc/airctl/remote.pem"}`，控制服务配置 `"remote_cli":{"listen":"<地址:端口>","cert_file":"/etc/airctl/remote.pem","session_ttl_seconds":...}`，重启主机代理再重启控制服务；入口的证书包由主机代理生成。每台远端主机：`airctl cert remote-cli-cli request --key ~/.config/airctl/remote.key > req.csr`，把 req.csr 交给管理员；管理员 `airctl cert remote-cli-cli issue <名字> --csr req.csr --out remote.crt`，把 remote.crt（只含证书与 CA 证书，不含私钥）交回；远端以后用 `--remote <地址:端口> --remote-cert-key ~/.config/airctl/remote.key --remote-cert remote.crt`（或 `AIRCTL_REMOTE_CERT_KEY`/`AIRCTL_REMOTE_CERT`）。早先的共享内部通道密钥文件（`/etc/airctl/remote.key`、`link.key`）不再使用，可以删掉。
 
 ### 7.13 服务的运行时变体（S1）：重建两边的 `services` 表
 
@@ -666,3 +666,51 @@ COMMIT;
    - 站点与证书操作的审计 `target` 记具体对象：`site:<站点名>`、`cert:<证书名>`、`channel_cert:<链路>`、`remote_cli_cert:<远端名>`（列表类只记种类）。
    - 通知的 `title`/`body` 是 `{key, args}`，文本见契约 `messages`；严重级别 `info`/`warning`/`error`；事件流来源 `agent`/`control`。
    - 扩展参数可带 `max` 与 `from`（取值来源）：`service.ext.kube.scale` 的 `replicas` 为 1–1000，`service.ext.kube.rollout.undo` 的 `revision` 取自 `history` 结果的 `revisions[].revision`。
+
+### 7.20 名字收尾（N-2）：通道、账号、授予、访问；表与列改名，配置键改名
+
+N-2 把还留在契约、API、文档里的旧名字统一了：内部通道证书的字段 `link`→`channel`、审计查询与 `access.explain` 的参数 `subject`→`account`、服务例外 `approvals`→`grants`、会话与账号表的 `user` 列→`account`、`policy_*` 表→`access_*`。没有兼容层：旧配置键、旧命令参数、旧环境变量一律被拒绝。库里的改名用 `ALTER TABLE … RENAME` 完成，数据原样保留（SQLite 3.26 以上；审计链的哈希不覆盖表名和列名，链不受影响，不需要归档）。预置模板提示表 `policy_template` 同样只改名，不清空：清空后控制服务启动会重新记一条待定提示并通知管理员，没有必要。
+
+1. 升级前确认没有未结束的请求：`airctl health` 的 `unfinished` 为 0。
+2. 停控制服务和主机代理，备份两边数据库：`cp /aircreach/.system/state/ctl.db /root/migration/ctl.db.before-n2`，`cp /aircreach/.system/state/airctl.db /root/migration/airctl.db.before-n2`。
+3. 控制服务的 `ctl.db`（改名；旧的内部通道证书事件的 `link` 键改成 `channel`，待定的预置模板通知的去重键 `access.template.user:` 改成 `access.template.member:`）：
+```sql
+PRAGMA foreign_keys=OFF;
+BEGIN;
+ALTER TABLE identity_accounts RENAME COLUMN user TO account;
+ALTER TABLE identity_sessions RENAME COLUMN user TO account;
+DROP INDEX identity_sessions_user;
+CREATE INDEX identity_sessions_account ON identity_sessions(account);
+ALTER TABLE sshkeys RENAME COLUMN user TO host_user;
+DROP TRIGGER policy_role_versions_immutable;
+DROP INDEX policy_assignments_role;
+ALTER TABLE policy_roles RENAME TO access_roles;
+ALTER TABLE policy_role_versions RENAME TO access_role_versions;
+ALTER TABLE policy_assignments RENAME TO access_assignments;
+ALTER TABLE policy_template RENAME TO access_template;
+CREATE TRIGGER access_role_versions_immutable BEFORE UPDATE ON access_role_versions
+  BEGIN SELECT RAISE(ABORT, 'role versions are immutable'); END;
+CREATE INDEX access_assignments_role ON access_assignments(role);
+ALTER TABLE approvals RENAME TO service_grants;
+ALTER TABLE service_grants RENAME COLUMN approved_by TO granted_by;
+ALTER TABLE user_settings RENAME TO account_settings;
+UPDATE notifications SET dedupe_key = 'access.template.member:' || substr(dedupe_key, length('access.template.user:') + 1)
+  WHERE dedupe_key LIKE 'access.template.user:%';
+UPDATE event_stream SET data = replace(data, '"link":', '"channel":')
+  WHERE kind IN ('cert.channel_revoked', 'cert.channel_revoke_failed', 'cert.remote_cli_revoked');
+COMMIT;
+PRAGMA foreign_keys=ON;
+PRAGMA foreign_key_check;
+```
+   `foreign_key_check` 必须没有输出。
+4. 主机代理的 `airctl.db`（只有事件里的旧键；表结构不变，主机代理的 `operations.subject`、`events.subject` 是“操作对象”，不是账号，保留）：
+```sql
+UPDATE events SET data = replace(data, '"link":', '"channel":')
+  WHERE kind IN ('cert.channel_revoked', 'cert.channel_revoke_failed', 'cert.remote_cli_revoked');
+```
+5. 配置键直接改名，不留别名（带旧键启动会被严格解码拒绝）：
+   - 主机代理 `/etc/airctl/config.json`：`web.link` → `web.channel`（内容不变：`{"mode":"unix"}` 或 `{"mode":"tcp","listen":"…","cert_file":"…"}`），`web.ctl_unit` → `web.control_unit`。
+   - 控制服务 `/etc/airctl/ctl-service.json`：`daemon` → `agent`（内容不变）。
+   - 证书文件名 `/etc/airctl/link.pem`、`<state>/linkca/` 目录和 `issued.json` 的内容不变，不需要动。
+6. 远程 CLI 的调用方：命令行参数 `--link-cert`、`--link-cert-key` 改为 `--remote-cert`、`--remote-cert-key`，环境变量 `AIRCTL_LINK_CERT`、`AIRCTL_LINK_CERT_KEY` 改为 `AIRCTL_REMOTE_CERT`、`AIRCTL_REMOTE_CERT_KEY`；审计查询参数 `--subject` 改为 `--account`（`airctl audit authz list|exec list`、`airctl access explain`）。旧脚本和远程机器的环境文件要同步改。
+7. 起主机代理与控制服务后核对：`airctl system config show` 的 `channels` 有内部通道的证书代数；`airctl cert channel list` 能列出 `ctl`；`airctl access role list` 与升级前一致；`airctl identity session list`、`airctl sshkey list` 不报错；`airctl service show <名字>` 的 `grants` 与升级前的例外一致。

@@ -25,7 +25,7 @@ import (
 
 // Machine reads the link CA's certificates.
 type Machine interface {
-	LinkCerts(ctx context.Context) (api.LinkCertsResult, error)
+	ChannelCerts(ctx context.Context) (api.ChannelCertsResult, error)
 	// CertKeygen has the host agent make an ACME order's key (kept there in
 	// memory) and returns its PEM certificate request.
 	CertKeygen(ctx context.Context, name string, domains []string) (api.CertKeygenResult, error)
@@ -101,7 +101,7 @@ var certName = module.Named(policy.Cert, func(p *api.NameParams) string { return
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpCertChannelList, Class: policy.AdminOnly, Effect: module.Read, Resource: module.Kind(policy.ChannelCert), Handler: m.linkList},
-		{Op: api.OpCertChannelRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(policy.ChannelCert, func(p *api.CertLinkRevokeParams) string { return p.Link }), Handler: m.linkRevoke},
+		{Op: api.OpCertChannelRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(policy.ChannelCert, func(p *api.CertChannelRevokeParams) string { return p.Channel }), Handler: m.linkRevoke},
 		{Op: api.OpCertRemoteCLIList, Class: policy.AdminOnly, Effect: module.Read, Resource: module.Kind(policy.RemoteCLICert), Handler: m.remoteList},
 		{Op: api.OpCertRemoteCLIIssue, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(policy.RemoteCLICert, func(p *api.CertRemoteIssueParams) string { return p.Name }), Handler: m.remoteIssue},
 		{Op: api.OpCertRemoteCLIRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(policy.RemoteCLICert, func(p *api.CertRemoteRevokeParams) string { return p.Name }), Handler: m.remoteRevoke},

@@ -59,7 +59,7 @@ func TestStateServiceNoBusinessFields(t *testing.T) {
 		}
 	}
 	for _, n := range names {
-		for _, word := range []string{"desired", "policy", "monitor", "approval", "spec", "expect", "revision", "origin", "plain"} {
+		for _, word := range []string{"desired", "policy", "monitor", "grant", "spec", "expect", "revision", "origin", "plain"} {
 			if strings.Contains(n, word) {
 				t.Errorf("state.service field %q carries %q", n, word)
 			}

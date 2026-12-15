@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 18,
-      "loc": 7852
+      "loc": 7850
     },
     {
       "level": 0,
@@ -28,7 +28,7 @@
       ],
       "z": 0,
       "packages": 12,
-      "loc": 5851
+      "loc": 5924
     },
     {
       "level": 1,
@@ -82,7 +82,7 @@
       ],
       "z": 360,
       "packages": 41,
-      "loc": 24007
+      "loc": 24000
     },
     {
       "level": 5,
@@ -260,7 +260,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 4652,
+      "loc": 4671,
       "testLoc": 201,
       "files": [
         {
@@ -341,7 +341,7 @@
         },
         {
           "name": "text.go",
-          "loc": 29
+          "loc": 48
         },
         {
           "name": "wire.go",
@@ -1254,7 +1254,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/adapter",
-      "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, approvals, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
+      "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
       "loc": 2286,
       "testLoc": 751,
       "files": [
@@ -1736,12 +1736,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package policy owns the access policy: the roles and their immutable versions (access.show, access.role.show/history, access.role.create/ edit/reset/rollback/delete).",
-      "loc": 556,
+      "loc": 549,
       "testLoc": 0,
       "files": [
         {
           "name": "policy.go",
-          "loc": 386
+          "loc": 379
         },
         {
           "name": "template.go",
@@ -1867,14 +1867,10 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package service is the control service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege approvals, kept in ctl.db.",
+      "doc": "Package service is the control service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege grants, kept in ctl.db.",
       "loc": 2987,
       "testLoc": 677,
       "files": [
-        {
-          "name": "approval.go",
-          "loc": 140
-        },
         {
           "name": "change.go",
           "loc": 277
@@ -1890,6 +1886,10 @@
         {
           "name": "ext.go",
           "loc": 125
+        },
+        {
+          "name": "grant.go",
+          "loc": 140
         },
         {
           "name": "lifecycle.go",
@@ -3044,12 +3044,12 @@
       "group": "i18n",
       "module": "i18n",
       "doc": "Package i18n is the message catalog shared by the CLI, the local web page and notification rendering: one embedded JSON file per locale (catalog/\u003clocale\u003e.json, a flat key → text map).",
-      "loc": 146,
-      "testLoc": 55,
+      "loc": 200,
+      "testLoc": 72,
       "files": [
         {
           "name": "i18n.go",
-          "loc": 146
+          "loc": 200
         }
       ],
       "imports": 0,
@@ -4109,16 +4109,16 @@
       "group": "tools",
       "module": "tools/apigen",
       "doc": "Command apigen generates the API contract from the code: every operation's name, policy class, effect, confirmation tier, resource, framing, params and result structure, the error codes, the reason words and the setting items.",
-      "loc": 487,
+      "loc": 485,
       "testLoc": 129,
       "files": [
         {
           "name": "main.go",
-          "loc": 373
+          "loc": 368
         },
         {
           "name": "ts.go",
-          "loc": 114
+          "loc": 117
         }
       ],
       "imports": 8,
@@ -6690,8 +6690,8 @@
   ],
   "stats": {
     "packages": 139,
-    "loc": 65780,
-    "testLoc": 23778,
+    "loc": 65844,
+    "testLoc": 23795,
     "edges": 622,
     "violations": 0,
     "unassigned": 0

@@ -116,7 +116,7 @@ func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
 		c := spi.Candidate{Source: spi.SourceUnit, Ref: spi.Ref{Kind: spi.RuntimeSystemd, Systemd: &spi.SystemdRef{Unit: u.Name}},
 			Summary: u.ActiveState + "/" + u.SubState + " (" + u.FileState + ")"}
 		if slices.Contains(b.Protected, u.Name) {
-			c.Blocked = "airctl's own unit"
+			c.Blocked = "AirCreach's own unit"
 		}
 		out = append(out, c)
 	}

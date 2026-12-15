@@ -27,7 +27,7 @@ func (d *Dispatcher) acting(conn access.Subject, s *Session, req api.Request) (a
 		return conn, api.Errorf(api.CodeInvalid, "a forwarded request carries no token")
 	}
 	a := req.Acting
-	if err := validate.UserName(a.User, "acting.user"); err != nil {
+	if err := validate.UserName(a.Account, "acting.user"); err != nil {
 		return conn, api.AsError(err)
 	}
 	if a.Host != "" {
@@ -35,7 +35,7 @@ func (d *Dispatcher) acting(conn access.Subject, s *Session, req api.Request) (a
 			return conn, api.AsError(err)
 		}
 	}
-	subj := access.Subject{UID: a.UID, PID: conn.PID, User: a.User, Host: a.Host, Delegate: access.CTLService}
+	subj := access.Subject{UID: a.UID, PID: conn.PID, User: a.Account, Host: a.Host, Delegate: access.CTLService}
 	if a.Via == "" {
 		return conn, api.Errorf(api.CodeInvalid, "a forwarded request must name its channel (acting.via)")
 	}

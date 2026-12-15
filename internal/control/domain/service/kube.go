@@ -39,7 +39,7 @@ func (k *KubeSpec) normalize() {
 // and identified.
 func (k KubeSpec) validate(origin Origin) error {
 	if origin == OriginManaged {
-		return validate.Invalid("airctl adopts or registers Kubernetes workloads, it never creates them")
+		return validate.Invalid("AirCreach adopts or registers Kubernetes workloads, it never creates them")
 	}
 	if err := validate.KubeName(k.Namespace, "namespace"); err != nil {
 		return err

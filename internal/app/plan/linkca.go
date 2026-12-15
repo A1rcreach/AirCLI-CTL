@@ -63,9 +63,9 @@ func (l *LinkCA) Intents() []api.Intent {
 }
 
 func remoteTarget(t string) (string, error) {
-	name, ok := strings.CutPrefix(t, api.LinkRemotePrefix)
+	name, ok := strings.CutPrefix(t, api.ChannelRemotePrefix)
 	if !ok || !api.RemoteName.MatchString(name) {
-		return "", fmt.Errorf("the target must be %s or remote/<name> (lower-case letters, digits and -)", api.LinkCTL)
+		return "", fmt.Errorf("the target must be %s or remote/<name> (lower-case letters, digits and -)", api.ChannelCTL)
 	}
 	return name, nil
 }
@@ -77,10 +77,10 @@ func (l *LinkCA) Check(s api.Step) error {
 	if l.CA == nil {
 		return fmt.Errorf("%s: no link CA (neither the TCP link nor a mutual_tls remote CLI entry)", s.Intent)
 	}
-	if s.Target == api.LinkCTL {
+	if s.Target == api.ChannelCTL {
 		switch {
 		case l.CTL == nil:
-			return fmt.Errorf("%s: the CTL link is not configured (web.link is not tcp)", s.Intent)
+			return fmt.Errorf("%s: the CTL link is not configured (web.channel is not tcp)", s.Intent)
 		case s.Intent != api.IntentLinkCAIssue:
 			return fmt.Errorf("%s: the CTL link's certificate is only revoked by issuing the next one (linkca.issue)", s.Intent)
 		case len(s.Payload) != 0:
@@ -111,7 +111,7 @@ func (l *LinkCA) Check(s api.Step) error {
 // Run compares the current serial with the plan's, records the undo and
 // signs, revokes or (ctl) rotates.
 func (l *LinkCA) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
-	if s.Target == api.LinkCTL {
+	if s.Target == api.ChannelCTL {
 		if l.CTL == nil {
 			return nil, fault.New(fault.Unsupported, "the CTL link is not configured")
 		}

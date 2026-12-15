@@ -18,14 +18,14 @@ func TestRemoteCLI(t *testing.T) {
 	m, _ := newModule(t)
 	ctx := context.Background()
 	remote := module.Caller{Delegate: did.RemoteCLI, Via: ViaRemote}
-	if _, err := m.passwd(named(ctx, "bob", &api.PasswdParams{User: "bob", Password: "a long remote password"})); err != nil {
+	if _, err := m.passwd(named(ctx, "bob", &api.PasswdParams{Account: "bob", Password: "a long remote password"})); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.login(call(ctx, remote, &api.LoginParams{User: "bob", Password: "a long remote password"})); fault.KindOf(err) != fault.Denied {
+	if _, err := m.login(call(ctx, remote, &api.LoginParams{Account: "bob", Password: "a long remote password"})); fault.KindOf(err) != fault.Denied {
 		t.Fatalf("remote login without a remote listener: %v", err)
 	}
 	m.Sessions.RemoteTTL = 2 * time.Hour
-	res, err := m.login(call(ctx, remote, &api.LoginParams{User: "bob", Password: "a long remote password"}))
+	res, err := m.login(call(ctx, remote, &api.LoginParams{Account: "bob", Password: "a long remote password"}))
 	if err != nil {
 		t.Fatal(err)
 	}

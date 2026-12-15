@@ -22,7 +22,7 @@ type CTLService struct {
 func (m *Module) ctlRestart(c *module.Call) (any, error) {
 	unit := m.CTL.Unit
 	if unit == "" {
-		return nil, fault.New(fault.Unsupported, "no control service is configured (web.ctl_unit)")
+		return nil, fault.New(fault.Unsupported, "no control service is configured (web.control_unit)")
 	}
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemControlRestart), unit, c.Subject.UID, map[string]string{"unit": unit}, nil)
 	if err != nil {

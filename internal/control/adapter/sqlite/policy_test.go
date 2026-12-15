@@ -91,7 +91,7 @@ func TestVersionsImmutable(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := s.Write(ctx, func(tx port.Tx) error {
-		_, err := tx.(*txn).exec(`UPDATE policy_role_versions SET rules='[]' WHERE role='ops' AND version=1`)
+		_, err := tx.(*txn).exec(`UPDATE access_role_versions SET rules='[]' WHERE role='ops' AND version=1`)
 		return err
 	}); err == nil || !strings.Contains(err.Error(), "immutable") {
 		t.Errorf("update of a version: %v", err)

@@ -24,8 +24,8 @@ func TestCapabilitiesFoldOrigin(t *testing.T) {
 		rec svc.Record
 		why string
 	}{
-		{rec("minio", svc.OriginRegistered, svc.RuntimeDocker, false), "service minio is registered; airctl never changes it"},
-		{rec("ext", svc.OriginRegistered, svc.RuntimeSystemd, false), "service ext is registered; airctl never changes it"},
+		{rec("minio", svc.OriginRegistered, svc.RuntimeDocker, false), "service minio is registered; AirCreach never changes it"},
+		{rec("ext", svc.OriginRegistered, svc.RuntimeSystemd, false), "service ext is registered; AirCreach never changes it"},
 		{rec("draft", svc.OriginManaged, svc.RuntimeSystemd, false), "service draft is not installed"},
 	} {
 		got := capabilities(c.rec, runtime)

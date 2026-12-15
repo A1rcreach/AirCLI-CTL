@@ -99,7 +99,7 @@ type Facts struct {
 	RunUser   string
 	RunGroup  string
 	Hardening string
-	Approvals []string
+	Grants    []string
 	Plain     bool
 }
 
@@ -178,7 +178,7 @@ const (
 	ReasonNoRule                 = "no-rule"
 	ReasonAccountDisabled        = "account-disabled"
 	ReasonAccountDeleted         = "account-deleted"
-	ReasonPolicyUnavailable      = "policy-unavailable"
+	ReasonAuthzUnavailable       = "authz-unavailable"
 	ReasonAutoRenew              = "auto-renew"
 	ReasonAutoCorrect            = "auto-correct"
 	ReasonSecretRotated          = "secret-rotated"
@@ -186,7 +186,7 @@ const (
 )
 
 // ReasonCodes are all the fixed reason words.
-var ReasonCodes = []string{ReasonAnonymous, ReasonSelf, ReasonAdmin, ReasonOwner, ReasonRole, ReasonUnknownOp, ReasonInternalOnly, ReasonNoAccount, ReasonNotOwner, ReasonNoRole, ReasonOutOfScope, ReasonAdminRequired, ReasonServiceInfoUnavailable, ReasonNoRule, ReasonAccountDisabled, ReasonAccountDeleted, ReasonPolicyUnavailable, ReasonAutoRenew, ReasonAutoCorrect, ReasonSecretRotated, ReasonInternalOp}
+var ReasonCodes = []string{ReasonAnonymous, ReasonSelf, ReasonAdmin, ReasonOwner, ReasonRole, ReasonUnknownOp, ReasonInternalOnly, ReasonNoAccount, ReasonNotOwner, ReasonNoRole, ReasonOutOfScope, ReasonAdminRequired, ReasonServiceInfoUnavailable, ReasonNoRule, ReasonAccountDisabled, ReasonAccountDeleted, ReasonAuthzUnavailable, ReasonAutoRenew, ReasonAutoCorrect, ReasonSecretRotated, ReasonInternalOp}
 
 // ServiceSelector selects the services a rule covers.
 type ServiceSelector struct {
@@ -232,8 +232,8 @@ func (s ServiceSelector) Selects(f Facts) (bool, Step) {
 // notPlain says why a service is not plain.
 func notPlain(f Facts) Step {
 	switch {
-	case len(f.Approvals) > 0:
-		return NewStep("trace.not_plain.grants", "service", f.Name, "grants", strings.Join(f.Approvals, ", "))
+	case len(f.Grants) > 0:
+		return NewStep("trace.not_plain.grants", "service", f.Name, "grants", strings.Join(f.Grants, ", "))
 	case f.Origin != "managed":
 		return NewStep("trace.not_plain.origin", "service", f.Name, "origin", f.Origin)
 	case f.Kind == "system":

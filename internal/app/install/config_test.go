@@ -61,23 +61,23 @@ func TestWebSection(t *testing.T) {
 	full := `{"root":"/aircreach","ops_user":"ops","ops_group":"ops","unit_dir":"/etc/systemd/system",
 "sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
 "apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","web":`
-	unix := `{"delegate_user":"airctl-ctl","link":{"mode":"unix"}}`
-	tcp := `{"delegate_user":"airctl-ctl","ctl_unit":"airctl-ctl.service","link":{"mode":"tcp","listen":"0.0.0.0:7443","cert_file":"/etc/airctl/link.pem"}}`
+	unix := `{"delegate_user":"airctl-ctl","channel":{"mode":"unix"}}`
+	tcp := `{"delegate_user":"airctl-ctl","control_unit":"airctl-ctl.service","channel":{"mode":"tcp","listen":"0.0.0.0:7443","cert_file":"/etc/airctl/link.pem"}}`
 	if c, err := ParseConfig([]byte(full + tcp + "}")); err != nil {
 		t.Errorf("tcp link refused: %v", err)
-	} else if c.Web.Link.CertFile != "/etc/airctl/link.pem" {
-		t.Errorf("cert_file %q", c.Web.Link.CertFile)
+	} else if c.Web.Channel.CertFile != "/etc/airctl/link.pem" {
+		t.Errorf("cert_file %q", c.Web.Channel.CertFile)
 	}
-	for w, unit := range map[string]string{unix: DefaultCTLUnit, tcp: "airctl-ctl.service"} {
+	for w, unit := range map[string]string{unix: DefaultControlUnit, tcp: "airctl-ctl.service"} {
 		c, err := ParseConfig([]byte(full + w + "}"))
 		if err != nil {
 			t.Errorf("valid web section refused: %v", err)
-		} else if c.Web.CTLUnit != unit {
-			t.Errorf("ctl_unit %q, want %q", c.Web.CTLUnit, unit)
+		} else if c.Web.ControlUnit != unit {
+			t.Errorf("control_unit %q, want %q", c.Web.ControlUnit, unit)
 		}
 	}
-	if DefaultCTLUnit != "airctl.service" || ServiceUnit != "airctld.service" || SocketUnit != "airctld.socket" {
-		t.Errorf("unit names %s %s %s", DefaultCTLUnit, ServiceUnit, SocketUnit)
+	if DefaultControlUnit != "airctl.service" || ServiceUnit != "airctld.service" || SocketUnit != "airctld.socket" {
+		t.Errorf("unit names %s %s %s", DefaultControlUnit, ServiceUnit, SocketUnit)
 	}
 	for name, w := range map[string]string{
 		"tcp without cert": strings.Replace(tcp, `,"cert_file":"/etc/airctl/link.pem"`, "", 1),
@@ -89,7 +89,7 @@ func TestWebSection(t *testing.T) {
 		"no link mode":     strings.Replace(unix, `"mode":"unix"`, "", 1),
 		"delegate is root": strings.Replace(unix, "airctl-ctl", "root", 1),
 		"delegate is ops":  strings.Replace(unix, "airctl-ctl", "ops", 1),
-		"session ttl here": strings.Replace(unix, `"link"`, `"session_ttl_seconds":3600,"link"`, 1), // the control service's own setting
+		"session ttl here": strings.Replace(unix, `"channel"`, `"session_ttl_seconds":3600,"channel"`, 1), // the control service's own setting
 	} {
 		if _, err := ParseConfig([]byte(full + w + "}")); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -100,7 +100,7 @@ func TestWebSection(t *testing.T) {
 // web.gateway_listen names the two addresses the gateway socket units
 // bind (host:port each, two different ones).
 func TestGatewayListen(t *testing.T) {
-	full := strings.TrimSuffix(validConfig, "}") + `,"web":{"delegate_user":"airctl-ctl","link":{"mode":"unix"},"gateway_listen":`
+	full := strings.TrimSuffix(validConfig, "}") + `,"web":{"delegate_user":"airctl-ctl","channel":{"mode":"unix"},"gateway_listen":`
 	ok := `{"http":"0.0.0.0:80","https":"0.0.0.0:443"}`
 	c, err := ParseConfig([]byte(full + ok + "}}"))
 	if err != nil || c.Web.GatewayListen.HTTP != "0.0.0.0:80" || c.Web.GatewayListen.HTTPS != "0.0.0.0:443" {
@@ -124,7 +124,7 @@ ExecStart=/bin/x","https":"0.0.0.0:443"}`,
 // placement.root is one tmpfs directory /run/<dir>/<name>; the placed
 // files belong to the control service's account, so the section needs web.
 func TestPlacementSection(t *testing.T) {
-	web := `,"web":{"delegate_user":"airctl-ctl","link":{"mode":"unix"}}`
+	web := `,"web":{"delegate_user":"airctl-ctl","channel":{"mode":"unix"}}`
 	full := strings.TrimSuffix(validConfig, "}") + web + `,"placement":`
 	ok := `{"root":"/run/airctl-ctl/certs"}`
 	c, err := ParseConfig([]byte(full + ok + "}"))

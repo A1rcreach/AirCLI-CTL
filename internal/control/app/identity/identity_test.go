@@ -160,22 +160,22 @@ func TestLoginAndRepresent(t *testing.T) {
 	ctl := module.Caller{Via: ViaWeb}
 	alice, _ := m.ResolveUID(ctx, 1000)
 	for _, u := range []string{"alice", "carol"} {
-		if _, err := m.passwd(call(ctx, alice, &api.PasswdParams{User: u, Password: "long enough password"})); err != nil {
+		if _, err := m.passwd(call(ctx, alice, &api.PasswdParams{Account: u, Password: "long enough password"})); err != nil {
 			t.Fatalf("passwd %s: %v", u, err)
 		}
 	}
-	if _, err := m.passwd(call(ctx, alice, &api.PasswdParams{User: "mallory", Password: "long enough password"})); fault.KindOf(err) != fault.NotFound {
+	if _, err := m.passwd(call(ctx, alice, &api.PasswdParams{Account: "mallory", Password: "long enough password"})); fault.KindOf(err) != fault.NotFound {
 		t.Fatalf("passwd for no account: %v", err)
 	}
-	if _, err := m.login(call(ctx, alice, &api.LoginParams{User: "alice", Password: "long enough password"})); fault.KindOf(err) != fault.Denied {
+	if _, err := m.login(call(ctx, alice, &api.LoginParams{Account: "alice", Password: "long enough password"})); fault.KindOf(err) != fault.Denied {
 		t.Fatalf("login from a user connection: %v", err)
 	}
 	for _, c := range []struct{ user, pw string }{{"alice", "wrong"}, {"bob", "long enough password"}, {"root", "x"}, {"mallory", "x"}} {
-		if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: c.user, Password: c.pw})); fault.KindOf(err) != fault.Denied {
+		if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: c.user, Password: c.pw})); fault.KindOf(err) != fault.Denied {
 			t.Errorf("login %s: %v", c.user, err)
 		}
 	}
-	res, err := m.login(call(ctx, ctl, &api.LoginParams{User: "carol", Password: "long enough password"}))
+	res, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "carol", Password: "long enough password"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,7 +184,7 @@ func TestLoginAndRepresent(t *testing.T) {
 	if err != nil || s.User != "carol" || !slices.Equal(s.Roles, []string{"deployer"}) || s.Delegate != did.CTLService || s.Via != "web" {
 		t.Fatalf("represent: %+v %v", s, err)
 	}
-	if _, err := m.login(call(ctx, module.Caller{Via: ViaCLI}, &api.LoginParams{User: "carol", Password: "long enough password"})); fault.KindOf(err) != fault.Denied {
+	if _, err := m.login(call(ctx, module.Caller{Via: ViaCLI}, &api.LoginParams{Account: "carol", Password: "long enough password"})); fault.KindOf(err) != fault.Denied {
 		t.Errorf("login on ctl.sock: %v", err)
 	}
 	if _, err := m.Bearer(ctx, "forged", did.CTLService, "web"); fault.KindOf(err) != fault.Denied {
@@ -208,8 +208,8 @@ func TestAccountChangesRevokeSessions(t *testing.T) {
 		ctx := context.Background()
 		ctl := module.Caller{Via: ViaWeb}
 		alice, _ := m.ResolveUID(ctx, 1000)
-		_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "carol", Password: "long enough password"}))
-		res, err := m.login(call(ctx, ctl, &api.LoginParams{User: "carol", Password: "long enough password"}))
+		_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{Account: "carol", Password: "long enough password"}))
+		res, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "carol", Password: "long enough password"}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -246,7 +246,7 @@ func TestTOTPBindLoginAndRemove(t *testing.T) {
 	if _, err := m.totpBegin(call(ctx, RootCaller(), &api.Empty{})); fault.KindOf(err) != fault.Conflict {
 		t.Fatalf("root has no account: %v", err)
 	}
-	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: pw}))
+	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{Account: "alice", Password: pw}))
 	res, err := m.totpBegin(call(ctx, alice, &api.Empty{}))
 	if err != nil {
 		t.Fatal(err)
@@ -254,7 +254,7 @@ func TestTOTPBindLoginAndRemove(t *testing.T) {
 	secret, _ := did.DecodeSecret(res.(api.TOTPBeginResult).Secret)
 	code := func() string { return did.Code(secret, did.Step(clk.Now())) }
 	// pending: login still works without a code
-	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); err != nil {
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: pw})); err != nil {
 		t.Fatalf("pending factor enforced: %v", err)
 	}
 	if _, err := m.totpConfirm(call(ctx, alice, &api.TOTPCodeParams{Code: "000000"})); fault.KindOf(err) != fault.Invalid && code() != "000000" {
@@ -263,27 +263,27 @@ func TestTOTPBindLoginAndRemove(t *testing.T) {
 	if _, err := m.totpConfirm(call(ctx, alice, &api.TOTPCodeParams{Code: code()})); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); fault.KindOf(err) != fault.Denied {
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: pw})); fault.KindOf(err) != fault.Denied {
 		t.Fatalf("login without code: %v", err)
 	}
 	clk.Advance(30 * time.Second)
 	c := code()
-	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw, TOTP: c})); err != nil {
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: pw, TOTP: c})); err != nil {
 		t.Fatalf("login with code: %v", err)
 	}
-	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw, TOTP: c})); fault.KindOf(err) != fault.Denied {
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: pw, TOTP: c})); fault.KindOf(err) != fault.Denied {
 		t.Fatalf("code replayed: %v", err)
 	}
-	self := &module.Call{Ctx: ctx, Caller: alice, Params: &api.TOTPDisableParams{User: "alice"}}
+	self := &module.Call{Ctx: ctx, Caller: alice, Params: &api.TOTPDisableParams{Account: "alice"}}
 	if _, err := m.totpDisable(self); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("removed without code: %v", err)
 	}
-	admin := &module.Call{Ctx: ctx, Caller: alice, Params: &api.TOTPDisableParams{User: "alice"},
+	admin := &module.Call{Ctx: ctx, Caller: alice, Params: &api.TOTPDisableParams{Account: "alice"},
 		Grant: module.Grant{Decision: policy.Decision{Allow: true, Scope: policy.ScopeFull}}}
 	if _, err := m.totpDisable(admin); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); err != nil {
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: pw})); err != nil {
 		t.Fatalf("login after removal: %v", err)
 	}
 }
@@ -298,26 +298,26 @@ func TestLockoutDefaults(t *testing.T) {
 	ctl := module.Caller{Via: ViaWeb}
 	alice, _ := m.ResolveUID(ctx, 1000)
 	pw := "long enough password"
-	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: pw}))
+	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{Account: "alice", Password: pw}))
 	for i := 0; i < 5; i++ {
-		_, _ = m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: "wrong"}))
+		_, _ = m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: "wrong"}))
 	}
-	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); fault.KindOf(err) != fault.Denied {
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: pw})); fault.KindOf(err) != fault.Denied {
 		t.Fatalf("locked account signed in: %v", err)
 	}
 	clk.Advance(15*time.Minute - time.Second)
-	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); fault.KindOf(err) != fault.Denied {
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: pw})); fault.KindOf(err) != fault.Denied {
 		t.Fatalf("lock shorter than 15 minutes: %v", err)
 	}
 	clk.Advance(time.Second)
-	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); err != nil {
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: pw})); err != nil {
 		t.Fatalf("lock did not expire: %v", err)
 	}
 	for i := 0; i < 5; i++ {
-		_, _ = m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: "wrong"}))
+		_, _ = m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: "wrong"}))
 	}
-	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: pw}))
-	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); err != nil {
+	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{Account: "alice", Password: pw}))
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: pw})); err != nil {
 		t.Fatalf("new password did not lift the lock: %v", err)
 	}
 }
@@ -335,24 +335,24 @@ func TestLockoutHotReload(t *testing.T) {
 	ctl := module.Caller{Via: ViaWeb}
 	alice, _ := m.ResolveUID(ctx, 1000)
 	pw := "long enough password"
-	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: pw}))
+	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{Account: "alice", Password: pw}))
 	set := m.Values.(*testSettings)
 	set.set(LoginMaxFailures, 3)
 	set.set(LoginLockSeconds, 60)
 	for i := 0; i < 2; i++ {
-		_, _ = m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: "wrong"}))
+		_, _ = m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: "wrong"}))
 	}
-	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); err != nil {
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: pw})); err != nil {
 		t.Fatalf("locked before the third failure: %v", err)
 	}
 	for i := 0; i < 3; i++ {
-		_, _ = m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: "wrong"}))
+		_, _ = m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: "wrong"}))
 	}
-	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); fault.KindOf(err) != fault.Denied {
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: pw})); fault.KindOf(err) != fault.Denied {
 		t.Fatalf("three failures did not lock: %v", err)
 	}
 	clk.Advance(time.Minute)
-	if _, err := m.login(call(ctx, ctl, &api.LoginParams{User: "alice", Password: pw})); err != nil {
+	if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: pw})); err != nil {
 		t.Fatalf("a 60 s lock did not expire: %v", err)
 	}
 }
@@ -385,7 +385,7 @@ func TestTOTPSecretEncryptedAtRest(t *testing.T) {
 	clk.Set(time.Unix(1_700_000_000, 0))
 	ctx := context.Background()
 	alice, _ := m.ResolveUID(ctx, 1000)
-	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: "long enough password"}))
+	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{Account: "alice", Password: "long enough password"}))
 	res, err := m.totpBegin(call(ctx, alice, &api.Empty{}))
 	if err != nil {
 		t.Fatal(err)
@@ -443,8 +443,8 @@ func TestLoginFailureIndistinguishable(t *testing.T) {
 	alice, _ := m.ResolveUID(ctx, 1000)
 	bob, _ := m.ResolveUID(ctx, 1001)
 	pw := "long enough password"
-	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{User: "alice", Password: pw}))
-	_, _ = m.passwd(call(ctx, bob, &api.PasswdParams{User: "bob", Password: pw}))
+	_, _ = m.passwd(call(ctx, alice, &api.PasswdParams{Account: "alice", Password: pw}))
+	_, _ = m.passwd(call(ctx, bob, &api.PasswdParams{Account: "bob", Password: pw}))
 	res, err := m.totpBegin(call(ctx, alice, &api.Empty{}))
 	if err != nil {
 		t.Fatal(err)
@@ -459,17 +459,17 @@ func TestLoginFailureIndistinguishable(t *testing.T) {
 	// the start)
 	hashed := pws.hashed
 	for i := 0; i < 5; i++ {
-		_, _ = m.login(call(ctx, ctl, &api.LoginParams{User: "bob", Password: "wrong"}))
+		_, _ = m.login(call(ctx, ctl, &api.LoginParams{Account: "bob", Password: "wrong"}))
 	}
 	cases := []struct {
 		name, reason string
 		p            api.LoginParams
 	}{
-		{"wrong password", LoginBadPassword, api.LoginParams{User: "alice", Password: "wrong", TOTP: wrongCode}},
-		{"wrong code", LoginBadCode, api.LoginParams{User: "alice", Password: pw, TOTP: wrongCode}},
-		{"unknown account", LoginNoAccount, api.LoginParams{User: "nobody", Password: pw}},
-		{"malformed account", LoginNoAccount, api.LoginParams{User: "Not A Name", Password: pw}},
-		{"locked account", LoginLocked, api.LoginParams{User: "bob", Password: pw}},
+		{"wrong password", LoginBadPassword, api.LoginParams{Account: "alice", Password: "wrong", TOTP: wrongCode}},
+		{"wrong code", LoginBadCode, api.LoginParams{Account: "alice", Password: pw, TOTP: wrongCode}},
+		{"unknown account", LoginNoAccount, api.LoginParams{Account: "nobody", Password: pw}},
+		{"malformed account", LoginNoAccount, api.LoginParams{Account: "Not A Name", Password: pw}},
+		{"locked account", LoginLocked, api.LoginParams{Account: "bob", Password: pw}},
 	}
 	var first *api.Error
 	for _, c := range cases {

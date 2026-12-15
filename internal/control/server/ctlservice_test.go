@@ -34,7 +34,7 @@ func (d *fakeDaemon) dispatch(_ context.Context, c module.Caller, _ string, req 
 	}
 	var res any = map[string]string{"user": "alice"}
 	if req.Op == api.OpIdentityLogin {
-		res = api.LoginResult{User: "alice", Token: "tok-1", ExpiresAt: 2000000000}
+		res = api.LoginResult{Account: "alice", Token: "tok-1", ExpiresAt: 2000000000}
 	}
 	b, _ := json.Marshal(res)
 	send(api.Response{ID: req.ID, OK: true, Result: b})
@@ -163,13 +163,13 @@ func TestErrorMapping(t *testing.T) {
 // The link the configuration selects: api.sock for mode unix, mutual TLS
 // for mode tcp, nothing for another mode.
 func TestNewLink(t *testing.T) {
-	if l, err := NewLink(LinkConfig{Mode: ModeUnix, Socket: "/run/airctl/api.sock"}); err != nil || !l.Private() {
+	if l, err := NewLink(ChannelConfig{Mode: ModeUnix, Socket: "/run/airctl/api.sock"}); err != nil || !l.Private() {
 		t.Errorf("unix link: %v %v", l, err)
 	}
-	if l, err := NewLink(LinkConfig{Mode: ModeTCP, Addr: "10.0.0.5:7443", CertFile: "/etc/airctl/link.pem"}); err != nil || l.Private() {
+	if l, err := NewLink(ChannelConfig{Mode: ModeTCP, Addr: "10.0.0.5:7443", CertFile: "/etc/airctl/link.pem"}); err != nil || l.Private() {
 		t.Errorf("tcp link: %v %v", l, err)
 	}
-	if _, err := NewLink(LinkConfig{Mode: "pipe"}); err == nil {
+	if _, err := NewLink(ChannelConfig{Mode: "pipe"}); err == nil {
 		t.Error("an unknown mode was accepted")
 	}
 }

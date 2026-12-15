@@ -67,8 +67,8 @@ import (
 // Root is the managed root inside the fake filesystem.
 const Root = "/aircreach"
 
-// CTLUnit is the control service unit of the world's daemon.
-const CTLUnit = install.DefaultCTLUnit
+// ControlUnit is the control service unit of the world's daemon.
+const ControlUnit = install.DefaultControlUnit
 
 // World is one in-process daemon.
 type World struct {
@@ -245,22 +245,22 @@ func (w *World) start() {
 	}
 	links := map[string]*linkca.Link{}
 	if w.LinkCA != nil && w.Opts.TCPLink {
-		w.CTLLink = &linkca.Link{CA: w.LinkCA, Name: api.LinkCTL, File: path.Join(w.Layout.LinkCA(), "ctl-bundle.pem"), GID: int(w.ctl.GID)}
+		w.CTLLink = &linkca.Link{CA: w.LinkCA, Name: api.ChannelCTL, File: path.Join(w.Layout.LinkCA(), "ctl-bundle.pem"), GID: int(w.ctl.GID)}
 		if err := w.CTLLink.Ensure(); err != nil {
 			t.Fatal(err)
 		}
-		links[api.LinkCTL] = w.CTLLink
+		links[api.ChannelCTL] = w.CTLLink
 	}
 	app, err := wiring.Build(wiring.Deps{
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts, UnitFiles: w.UnitFiles,
-		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles, Protected: []string{install.ServiceUnit, CTLUnit}, Clock: clock.System{}},
+		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles, Protected: []string{install.ServiceUnit, ControlUnit}, Clock: clock.System{}},
 			&docker.Backend{Socket: w.DockerSocket, Units: w.Units, Clock: clock.System{}},
 			&kube.Backend{Kubeconfig: w.Kubeconfig, Clock: clock.System{}}),
 		Dropped: w.Dropped, KeyGen: &hostfake.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Signal: w.Procs,
 		Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Sink: &hostfake.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
-		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, DaemonUnit: install.ServiceUnit, CredExec: "/usr/local/bin/airctl",
+		AptGet: "/usr/bin/apt-get", Creds: w.Creds, ControlUnit: ControlUnit, DaemonUnit: install.ServiceUnit, CredExec: "/usr/local/bin/airctl",
 		CTLUID: w.ctlUID, CTLUser: w.ctl.Name,
 		PlacementRoot: PlacementRoot, PlacementUser: w.ctl.Name,
 		PrivilegedServices: w.Opts.PrivilegedServices, LinkCA: w.LinkCA, Links: links,
@@ -298,7 +298,7 @@ func (w *World) start() {
 // worldLinkCertID is the certificate the world's TCP link (Opts.TCPLink
 // without a link CA) is admitted with, without a handshake; worldLinkCert
 // keeps it valid.
-var worldLinkCertID = access.Cert{Link: api.LinkCTL, Serial: "11"}
+var worldLinkCertID = access.Cert{Link: api.ChannelCTL, Serial: "11"}
 
 type worldLinkCert struct{}
 
@@ -335,7 +335,7 @@ func (w *World) startCTL() {
 		Sealer: w.MasterKey, KeyGen: hostfake.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, Channels: w.Opts.Channels,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ServiceUID: w.ctl.UID, Sessions: identity.Sessions{TTL: time.Hour, RemoteTTL: time.Hour},
 		OIDCIssuer: OIDCIssuer, Console: dgateway.Console{Socket: ConsoleSocket},
-		Gateway: &ctlcaddy.Runtime{Attempts: 3, Pause: 20 * time.Millisecond}, GatewayProcess: w.Gateway, ACME: acme, ACMEDirectory: acmeDir, CTL: api.ControlSettings{Configured: true, SessionTTLSeconds: 3600, LinkMode: "unix", OIDCIssuer: OIDCIssuer}})
+		Gateway: &ctlcaddy.Runtime{Attempts: 3, Pause: 20 * time.Millisecond}, GatewayProcess: w.Gateway, ACME: acme, ACMEDirectory: acmeDir, CTL: api.ControlSettings{Configured: true, SessionTTLSeconds: 3600, ChannelMode: "unix", OIDCIssuer: OIDCIssuer}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -435,7 +435,7 @@ func (a linkAdmission) Admit(c net.Conn) (net.Conn, access.Peer, error) {
 	p := access.Peer{UID: w.ctlUID, GID: w.ctl.GID}
 	switch {
 	case w.CTLLink != nil:
-		p.Cert = access.Cert{Link: api.LinkCTL, Serial: w.LinkCA.CurrentSerial(api.LinkCTL)}
+		p.Cert = access.Cert{Link: api.ChannelCTL, Serial: w.LinkCA.CurrentSerial(api.ChannelCTL)}
 	case w.Opts.TCPLink:
 		p.Cert = worldLinkCertID
 	}

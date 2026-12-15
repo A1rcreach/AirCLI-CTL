@@ -12,12 +12,12 @@
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);           -- instance_id
 
 -- 策略 ------------------------------------------------------------------
-CREATE TABLE policy_roles(name TEXT PRIMARY KEY, builtin INTEGER NOT NULL DEFAULT 0 CHECK(builtin IN (0,1)),
+CREATE TABLE access_roles(name TEXT PRIMARY KEY, builtin INTEGER NOT NULL DEFAULT 0 CHECK(builtin IN (0,1)),
   note TEXT NOT NULL DEFAULT '', current_version INTEGER,
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   CHECK((name = 'admin') = (current_version IS NULL)));               -- 建库插入 admin、member
-CREATE TABLE policy_role_versions(
-  role TEXT NOT NULL REFERENCES policy_roles(name) ON DELETE CASCADE,
+CREATE TABLE access_role_versions(
+  role TEXT NOT NULL REFERENCES access_roles(name) ON DELETE CASCADE,
   version INTEGER NOT NULL CHECK(version > 0),
   rules TEXT NOT NULL, digest TEXT NOT NULL,
   source TEXT NOT NULL CHECK(source IN ('managed','edit','reset','rollback')),
@@ -37,12 +37,12 @@ CREATE TABLE services(
   artifact_digest TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE approvals(
+CREATE TABLE service_grants(
   service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK(kind IN ('run_as','sandbox')),
   spec_digest TEXT NOT NULL,
   reason TEXT NOT NULL,
-  approved_by_uid INTEGER NOT NULL, approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  granted_by_uid INTEGER NOT NULL, granted_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(service, kind));
 CREATE TABLE drift_state(
   service TEXT PRIMARY KEY REFERENCES services(name) ON DELETE CASCADE,
@@ -154,7 +154,7 @@ CREATE INDEX identity_accounts_role ON identity_accounts(role);
 CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, user TEXT NOT NULL,
   created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
                                    -- 只存令牌 sha256；账号删除/停用、改口令、退出时删除；过期由清扫删除
-CREATE INDEX identity_sessions_user ON identity_sessions(user);
+CREATE INDEX identity_sessions_account ON identity_sessions(user);
 CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')),
   sealed BLOB NOT NULL, public BLOB NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NOT NULL DEFAULT 0);
                                    -- sealed：PKCS #8 私钥经 systemd-creds 加密；public：PKIX 公钥
@@ -180,7 +180,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 
 ### 1.x 控制服务自有库 `ctl.db`
 
-控制服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/adapter/sqlite`）。目录由 `airctl.service` 的 `StateDirectory=airctl` 建立，必须是 0700，库文件 0600，否则拒绝打开（`AIR-SAFETY-CHECK`）。打开参数与主机代理库相同（WAL、`synchronous(FULL)`、外键、单连接写），没有 schema 版本和迁移。表：`meta`、`identity_accounts`（不再有 `role` 列；`settings_revision` 个人设置修订号）、`identity_sessions`、`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`、`policy_roles`（`builtin`、`current_version`）、`policy_role_versions`（角色规则的不可变版本）、`policy_assignments`（账号 × 角色）、`services`（完整规格）、`approvals`、`secrets`、`secret_versions`、`secret_bindings`、`host_users`、`host_groups`（主机账号与组的业务标签）、`sshkeys`、`gateway_sites`、`monitor_findings`、`policy_template`（user 预置模板的提示与决定）、`notifications`（`resolved_at`：提示已结束）、`notification_reads`、`notification_deliveries`、`settings`（系统值，规范 JSON）、`user_settings`（个人值，账号删除时级联）、`setting_policies`（锁定与底线）、`audit`（每个请求一条 `intent` 与一条 `result`，`exec_seq` 对上主机代理的 `exec_log`）、`event_cursor`（从主机代理发件箱取件的游标）。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
+控制服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/adapter/sqlite`）。目录由 `airctl.service` 的 `StateDirectory=airctl` 建立，必须是 0700，库文件 0600，否则拒绝打开（`AIR-SAFETY-CHECK`）。打开参数与主机代理库相同（WAL、`synchronous(FULL)`、外键、单连接写），没有 schema 版本和迁移。表：`meta`、`identity_accounts`（不再有 `role` 列；`settings_revision` 个人设置修订号）、`identity_sessions`、`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`、`access_roles`（`builtin`、`current_version`）、`access_role_versions`（角色规则的不可变版本）、`access_assignments`（账号 × 角色）、`services`（完整规格）、`service_grants`、`secrets`、`secret_versions`、`secret_bindings`、`host_users`、`host_groups`（主机账号与组的业务标签）、`sshkeys`、`gateway_sites`、`monitor_findings`、`access_template`（user 预置模板的提示与决定）、`notifications`（`resolved_at`：提示已结束）、`notification_reads`、`notification_deliveries`、`settings`（系统值，规范 JSON）、`account_settings`（个人值，账号删除时级联）、`setting_policies`（锁定与底线）、`audit`（每个请求一条 `intent` 与一条 `result`，`exec_seq` 对上主机代理的 `exec_log`）、`event_cursor`（从主机代理发件箱取件的游标）。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
 
 ## 2. API op 表
 
@@ -196,7 +196,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 | service.unit | AdminOnly | | | service |
 | service.backup | ServiceOp | W | | service |
 | service.adopt / register | AdminOnly（不可下放） | W | | service |
-| service.run_as.grant / run_as.revoke / sandbox.approve / sandbox.revoke（`control/app/service`） | AdminOnly（不可下放） | W | | service |
+| service.run_as.grant / run_as.revoke / sandbox.grant / sandbox.revoke（`control/app/service`） | AdminOnly（不可下放） | W | | service |
 | service.desired_state.set | ServiceOp（Proposed 的 policy=auto 要求 Plain） | W | | service |
 | reconcile.plan | RoleRead（只有能 apply 的主体拿到 plan id） | | | none/service |
 | reconcile.apply | ServiceOp（对计划里每个服务都要命中） | W | | 计划内服务集合 |
@@ -255,7 +255,7 @@ airctl host-user create NAME --kind human|bot|system
 
 ### 4.1 表改名：`ssh_keys` → `sshkeys`
 
-术语表（`architecture.md` §8）里这个概念叫 `sshkey`（包、op 前缀、CLI、资源种类），表名却是 `ssh_keys`，是唯一没跟上的地方。改名为 `sshkeys`（表名保持"复数名词"的写法，与 `services`、`secrets`、`approvals` 一致）。列、主键、语义不变；`docs/spec/schema.md`、`docs/operations/manual-migration.md` 与 `adapter/sqlite` 里的 SQL 一并改。**已完成**（代码与本文 §1 的 DDL 都已是 `sshkeys`；已有库的手动 SQL 见 `manual-migration.md` §7.3）。
+术语表（`architecture.md` §8）里这个概念叫 `sshkey`（包、op 前缀、CLI、资源种类），表名却是 `ssh_keys`，是唯一没跟上的地方。改名为 `sshkeys`（表名保持"复数名词"的写法，与 `services`、`secrets`、`service_grants` 一致）。列、主键、语义不变；`docs/spec/schema.md`、`docs/operations/manual-migration.md` 与 `adapter/sqlite` 里的 SQL 一并改。**已完成**（代码与本文 §1 的 DDL 都已是 `sshkeys`；已有库的手动 SQL 见 `manual-migration.md` §7.3）。
 
 ### 4.2 `audit` 表（详见 `modules.md` §9.4）
 

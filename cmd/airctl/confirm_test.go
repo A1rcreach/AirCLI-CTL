@@ -68,7 +68,7 @@ func TestEveryWriteOpPromptsYN(t *testing.T) {
 		if noQuestion[name] || fileInputs[name] {
 			continue
 		}
-		for _, mode := range [][]string{nil, {"--remote", "127.0.0.1:1", "--link-cert", "/nonexistent", "--link-cert-key", "/nonexistent"}} {
+		for _, mode := range [][]string{nil, {"--remote", "127.0.0.1:1", "--remote-cert", "/nonexistent", "--remote-cert-key", "/nonexistent"}} {
 			pos := placeholders(t, path)
 			args := append(append(append([]string{}, path...), pos...), append(writeInputs[name], mode...)...)
 			var out bytes.Buffer

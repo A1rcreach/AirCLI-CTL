@@ -115,7 +115,7 @@ func TestCR_CTLLinkRevokeCrash(t *testing.T) {
 		for _, point := range []string{"before", "after", "commit"} {
 			t.Run("cert.channel.revoke/"+point, func(t *testing.T) {
 				committed := point != "before"
-				from := linkSerial(api.LinkCTL)
+				from := linkSerial(api.ChannelCTL)
 				head := auditHead(t)
 				if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point), 0o644); err != nil {
 					t.Fatal(err)
@@ -129,7 +129,7 @@ func TestCR_CTLLinkRevokeCrash(t *testing.T) {
 				checkSettled(t, settledResult(t, head, func(d api.DecisionRecord) bool {
 					return d.Op == string(api.OpCertChannelRevoke) && d.Account == "adm1"
 				}), committed)
-				if changed := linkSerial(api.LinkCTL) != from; changed != committed {
+				if changed := linkSerial(api.ChannelCTL) != from; changed != committed {
 					t.Fatalf("ctl link certificate changed=%v, committed=%v", changed, committed)
 				}
 				evs := decode[[]api.Event](t, ok(t, "adm1", "events", "-n", "1000"))
@@ -137,7 +137,7 @@ func TestCR_CTLLinkRevokeCrash(t *testing.T) {
 				for _, ev := range evs {
 					var d api.CertRevoked
 					if ev.Kind == api.EventCertChannelRevoked && json.Unmarshal([]byte(ev.Data), &d) == nil && d.Serial == from {
-						found = d.NewSerial == linkSerial(api.LinkCTL) && d.Reason == "crash "+point
+						found = d.NewSerial == linkSerial(api.ChannelCTL) && d.Reason == "crash "+point
 					}
 				}
 				if found != committed {

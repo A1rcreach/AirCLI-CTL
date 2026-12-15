@@ -198,7 +198,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	http.SetCookie(w, &http.Cookie{Name: SessionCookie, Value: res.Token, Path: "/", HttpOnly: true, Secure: true,
 		SameSite: http.SameSiteStrictMode, Expires: time.Unix(res.ExpiresAt, 0)})
-	s.result(w, r, map[string]any{"account": res.User, "expires_at": res.ExpiresAt})
+	s.result(w, r, map[string]any{"account": res.Account, "expires_at": res.ExpiresAt})
 }
 
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {

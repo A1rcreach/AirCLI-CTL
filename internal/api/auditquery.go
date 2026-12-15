@@ -18,7 +18,7 @@ const (
 // AuditQuery filters the records of one audit layer (audit.authz.list:
 // the control service's authorization chain; audit.exec.list: the host agent's
 // execution chain), newest first, one page at a time. Every filter is
-// optional: Kind is the record's phase (intent, result); Subject the
+// optional: Kind is the record's phase (intent, result); Account the
 // account; Op an operation, or every operation under a prefix ending in
 // "."; Outcome an intent's decision (allow, deny, invalid) or a result's
 // outcome (ok, error, ...); Target the resource a request was about
@@ -29,7 +29,7 @@ const (
 // previous page, valid only with the same filters.
 type AuditQuery struct {
 	Kind    string `json:"kind"`
-	Subject string `json:"subject"`
+	Account string `json:"account"`
 	Op      string `json:"op"`
 	Outcome string `json:"outcome"`
 	Target  string `json:"target"`

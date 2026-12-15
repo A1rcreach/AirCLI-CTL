@@ -396,7 +396,7 @@
    },
    "result": {
     "kind": "ref",
-    "ref": "LinkCertsResult"
+    "ref": "ChannelCertsResult"
    }
   },
   "cert.channel.revoke": {
@@ -407,15 +407,15 @@
    "sensitive": false,
    "resource": {
     "kind": "channel_cert",
-    "field": "link"
+    "field": "channel"
    },
    "params": {
     "kind": "ref",
-    "ref": "CertLinkRevokeParams"
+    "ref": "CertChannelRevokeParams"
    },
    "result": {
     "kind": "ref",
-    "ref": "CertLinkRevokeResult"
+    "ref": "CertChannelRevokeResult"
    }
   },
   "cert.delete": {
@@ -510,7 +510,7 @@
    },
    "result": {
     "kind": "ref",
-    "ref": "LinkCertsResult"
+    "ref": "ChannelCertsResult"
    }
   },
   "cert.remote_cli.revoke": {
@@ -2709,7 +2709,7 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "ApproveRunAsParams"
+    "ref": "GrantRunAsParams"
    },
    "result": {
     "kind": "ref",
@@ -2747,7 +2747,7 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "ApproveSandboxParams"
+    "ref": "GrantSandboxParams"
    },
    "result": {
     "kind": "ref",
@@ -3688,6 +3688,25 @@
     "ref": "CertPruneResult"
    }
   },
+  "system.channel.certs": {
+   "class": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ChannelCertsResult"
+   }
+  },
   "system.config.show": {
    "class": "admin-only",
    "effect": "read",
@@ -3803,25 +3822,6 @@
    "result": {
     "kind": "ref",
     "ref": "HealthResult"
-   }
-  },
-  "system.link.certs": {
-   "class": "internal",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "Empty"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "LinkCertsResult"
    }
   },
   "system.remote.verify": {
@@ -4308,7 +4308,7 @@
   ],
   "AccessExplainParams": [
    {
-    "name": "subject",
+    "name": "account",
     "type": {
      "kind": "string"
     },
@@ -4331,7 +4331,7 @@
   ],
   "AccessExplainResult": [
    {
-    "name": "subject",
+    "name": "account",
     "type": {
      "kind": "string"
     },
@@ -4903,52 +4903,6 @@
     "optional": false
    }
   ],
-  "ApproveRunAsParams": [
-   {
-    "name": "name",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "user",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "group",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "reason",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   }
-  ],
-  "ApproveSandboxParams": [
-   {
-    "name": "name",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "reason",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   }
-  ],
   "AptInstallParams": [
    {
     "name": "package",
@@ -5007,7 +4961,7 @@
     "optional": false
    },
    {
-    "name": "subject",
+    "name": "account",
     "type": {
      "kind": "string"
     },
@@ -5534,6 +5488,54 @@
     "optional": false
    }
   ],
+  "CertChannelRevokeParams": [
+   {
+    "name": "channel",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "serial",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "CertChannelRevokeResult": [
+   {
+    "name": "op_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "revoked",
+    "type": {
+     "kind": "ref",
+     "ref": "ChannelCert"
+    },
+    "optional": false
+   },
+   {
+    "name": "current",
+    "type": {
+     "kind": "ref",
+     "ref": "ChannelCert"
+    },
+    "optional": false
+   }
+  ],
   "CertImportParams": [
    {
     "name": "name",
@@ -5595,54 +5597,6 @@
     "name": "fingerprint",
     "type": {
      "kind": "string"
-    },
-    "optional": false
-   }
-  ],
-  "CertLinkRevokeParams": [
-   {
-    "name": "link",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "serial",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "reason",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   }
-  ],
-  "CertLinkRevokeResult": [
-   {
-    "name": "op_id",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "revoked",
-    "type": {
-     "kind": "ref",
-     "ref": "LinkCert"
-    },
-    "optional": false
-   },
-   {
-    "name": "current",
-    "type": {
-     "kind": "ref",
-     "ref": "LinkCert"
     },
     "optional": false
    }
@@ -5759,7 +5713,7 @@
     "name": "cert",
     "type": {
      "kind": "ref",
-     "ref": "LinkCert"
+     "ref": "ChannelCert"
     },
     "optional": false
    }
@@ -5793,6 +5747,70 @@
     "type": {
      "kind": "ref",
      "ref": "SiteCert"
+    },
+    "optional": false
+   }
+  ],
+  "ChannelCert": [
+   {
+    "name": "channel",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "generation",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "serial",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "not_after",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "revoked_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "certificate",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ChannelCertsResult": [
+   {
+    "name": "certs",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ChannelCert"
+     }
     },
     "optional": false
    }
@@ -7397,6 +7415,52 @@
     "optional": false
    }
   ],
+  "GrantRunAsParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "GrantSandboxParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
   "GroupInfo": [
    {
     "name": "name",
@@ -7932,70 +7996,6 @@
     "name": "replicas",
     "type": {
      "kind": "integer"
-    },
-    "optional": false
-   }
-  ],
-  "LinkCert": [
-   {
-    "name": "link",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "generation",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "serial",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "not_after",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "revoked_at",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": true
-   },
-   {
-    "name": "fingerprint",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "certificate",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   }
-  ],
-  "LinkCertsResult": [
-   {
-    "name": "certs",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "LinkCert"
-     }
     },
     "optional": false
    }
@@ -11231,7 +11231,7 @@
     "optional": false
    },
    {
-    "name": "approvals",
+    "name": "grants",
     "type": {
      "kind": "array",
      "elem": {
@@ -12994,6 +12994,7 @@
   "admin",
   "admin-required",
   "anonymous",
+  "authz-unavailable",
   "auto-correct",
   "auto-renew",
   "bad-envelope",
@@ -13012,7 +13013,6 @@
   "out-of-scope",
   "owner",
   "plaintext-over-tcp",
-  "policy-unavailable",
   "role",
   "secret-rotated",
   "self",
@@ -13448,11 +13448,26 @@
   {
    "key": "notify.access.template_changed.body",
    "params": [
-    "added",
-    "digest",
-    "dropped",
-    "role",
-    "version"
+    {
+     "name": "added",
+     "kind": "text"
+    },
+    {
+     "name": "digest",
+     "kind": "text"
+    },
+    {
+     "name": "dropped",
+     "kind": "text"
+    },
+    {
+     "name": "role",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Version {version} of role {role} is still in effect. A reset to the new template adds: {added}; drops: {dropped}.\nReview with: airctl access template show\nAdopt with: airctl access role reset {role} --expect-version {version}\nIgnore with: airctl access template dismiss {digest}",
@@ -13462,7 +13477,10 @@
   {
    "key": "notify.access.template_changed.title",
    "params": [
-    "role"
+    {
+     "name": "role",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "The managed template of role {role} changed",
@@ -13472,8 +13490,14 @@
   {
    "key": "notify.cert.channel_revoked.body",
    "params": [
-    "by",
-    "reason"
+    {
+     "name": "by",
+     "kind": "text"
+    },
+    {
+     "name": "reason",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Revoked by {by}: {reason}",
@@ -13483,7 +13507,10 @@
   {
    "key": "notify.cert.channel_revoked.title",
    "params": [
-    "serial"
+    {
+     "name": "serial",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Internal channel certificate revoked: {serial}",
@@ -13493,8 +13520,14 @@
   {
    "key": "notify.cert.expiring.body",
    "params": [
-    "domains",
-    "source"
+    {
+     "name": "domains",
+     "kind": "text"
+    },
+    {
+     "name": "source",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Names: {domains}; source: {source}.",
@@ -13504,30 +13537,48 @@
   {
    "key": "notify.cert.expiring.title",
    "params": [
-    "name",
-    "not_after"
+    {
+     "name": "name",
+     "kind": "text"
+    },
+    {
+     "name": "not_after",
+     "kind": "time"
+    }
    ],
    "text": {
-    "en": "Certificate {name} expires {not_after}",
-    "zh-CN": "证书 {name} 将于 {not_after} 过期"
+    "en": "Certificate {name} expires {not_after:time}",
+    "zh-CN": "证书 {name} 将于 {not_after:time} 过期"
    }
   },
   {
    "key": "notify.cert.renewal_failed.body",
    "params": [
-    "error",
-    "next",
-    "not_after"
+    {
+     "name": "error",
+     "kind": "text"
+    },
+    {
+     "name": "next",
+     "kind": "time"
+    },
+    {
+     "name": "not_after",
+     "kind": "time"
+    }
    ],
    "text": {
-    "en": "{error}. It expires {not_after}; the next try is after {next}.",
-    "zh-CN": "{error}。证书将于 {not_after} 过期，下次尝试在 {next} 之后。"
+    "en": "{error}. It expires {not_after:time}; the next try is after {next:time}.",
+    "zh-CN": "{error}。证书将于 {not_after:time} 过期，下次尝试在 {next:time} 之后。"
    }
   },
   {
    "key": "notify.cert.renewal_failed.title",
    "params": [
-    "name"
+    {
+     "name": "name",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Certificate {name} was not renewed",
@@ -13537,9 +13588,18 @@
   {
    "key": "notify.control.restart_failed.body",
    "params": [
-    "op",
-    "reason",
-    "unit"
+    {
+     "name": "op",
+     "kind": "text"
+    },
+    {
+     "name": "reason",
+     "kind": "text"
+    },
+    {
+     "name": "unit",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Restart of {unit} (operation {op}) failed: {reason}",
@@ -13549,9 +13609,18 @@
   {
    "key": "notify.control.restart_failed.body_interrupted",
    "params": [
-    "op",
-    "retry",
-    "unit"
+    {
+     "name": "op",
+     "kind": "text"
+    },
+    {
+     "name": "retry",
+     "kind": "text"
+    },
+    {
+     "name": "unit",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Restart of {unit} (operation {op}) did not run: the host agent stopped before carrying it out. Nothing was changed; {unit} keeps running as it was. Restart it with: {retry}",
@@ -13561,9 +13630,18 @@
   {
    "key": "notify.control.restart_failed.body_rekey",
    "params": [
-    "op",
-    "retry",
-    "unit"
+    {
+     "name": "op",
+     "kind": "text"
+    },
+    {
+     "name": "retry",
+     "kind": "text"
+    },
+    {
+     "name": "unit",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Restart of {unit} (operation {op}) did not run: the host agent stopped before carrying it out. The master key rotation is not finished; it completes only once {unit} restarts. Restart it with: {retry}",
@@ -13573,7 +13651,10 @@
   {
    "key": "notify.control.restart_failed.title",
    "params": [
-    "unit"
+    {
+     "name": "unit",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Control service restart failed: {unit}",
@@ -13583,8 +13664,14 @@
   {
    "key": "notify.gateway.load_failed.body",
    "params": [
-    "error",
-    "root"
+    {
+     "name": "error",
+     "kind": "text"
+    },
+    {
+     "name": "root",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{error}. This is the configuration that last passed; there is nothing older to roll back to. Repair by hand: check airctl gateway status and the gateway log (journalctl -u on the control service unit), fix the site or certificate, then run airctl gateway apply. The placed files are under {root}.",
@@ -13602,12 +13689,18 @@
   {
    "key": "notify.gateway.placement_failed.body",
    "params": [
-    "backoff_max",
-    "error"
+    {
+     "name": "backoff_max",
+     "kind": "duration"
+    },
+    {
+     "name": "error",
+     "kind": "text"
+    }
    ],
    "text": {
-    "en": "{error}. The placement is retried on the next generation or certificate change (backoff up to {backoff_max}).",
-    "zh-CN": "{error}。下一代网关或证书变化时会重试放置（退避最长 {backoff_max}）。"
+    "en": "{error}. The placement is retried on the next generation or certificate change (backoff up to {backoff_max:duration}).",
+    "zh-CN": "{error}。下一代网关或证书变化时会重试放置（退避最长 {backoff_max:duration}）。"
    }
   },
   {
@@ -13621,15 +13714,30 @@
   {
    "key": "notify.gateway.process_exited.body",
    "params": [
-    "backoff_max",
-    "backoff_min",
-    "generation",
-    "pid",
-    "status"
+    {
+     "name": "backoff_max",
+     "kind": "duration"
+    },
+    {
+     "name": "backoff_min",
+     "kind": "duration"
+    },
+    {
+     "name": "generation",
+     "kind": "text"
+    },
+    {
+     "name": "pid",
+     "kind": "text"
+    },
+    {
+     "name": "status",
+     "kind": "text"
+    }
    ],
    "text": {
-    "en": "Generation {generation} (pid {pid}) {status}. It is started again automatically (backoff {backoff_min} up to {backoff_max}).",
-    "zh-CN": "第 {generation} 代（pid {pid}）{status}。会自动重新启动（退避 {backoff_min}，最长 {backoff_max}）。"
+    "en": "Generation {generation} (pid {pid}) {status}. It is started again automatically (backoff {backoff_min:duration} up to {backoff_max:duration}).",
+    "zh-CN": "第 {generation} 代（pid {pid}）{status}。会自动重新启动（退避 {backoff_min:duration}，最长 {backoff_max:duration}）。"
    }
   },
   {
@@ -13643,12 +13751,18 @@
   {
    "key": "notify.gateway.process_failed.body",
    "params": [
-    "error",
-    "retry"
+    {
+     "name": "error",
+     "kind": "text"
+    },
+    {
+     "name": "retry",
+     "kind": "duration"
+    }
    ],
    "text": {
-    "en": "{error}. The next attempt is in {retry}.",
-    "zh-CN": "{error}。{retry} 后再次尝试。"
+    "en": "{error}. The next attempt is in {retry:duration}.",
+    "zh-CN": "{error}。{retry:duration} 后再次尝试。"
    }
   },
   {
@@ -13662,9 +13776,18 @@
   {
    "key": "notify.gateway.rollback_failed.body",
    "params": [
-    "error",
-    "rollback_error",
-    "root"
+    {
+     "name": "error",
+     "kind": "text"
+    },
+    {
+     "name": "rollback_error",
+     "kind": "text"
+    },
+    {
+     "name": "root",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Load: {error}; rollback: {rollback_error}. Repair by hand: check airctl gateway status and the gateway log (journalctl -u on the control service unit), fix the site or certificate, then run airctl gateway apply. The placed files are under {root}.",
@@ -13682,7 +13805,10 @@
   {
    "key": "notify.gateway.rolled_back.body",
    "params": [
-    "error"
+    {
+     "name": "error",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{error}. The gateway runs the configuration that last passed again (its health check passed).",
@@ -13700,8 +13826,14 @@
   {
    "key": "notify.gateway.upgrade_failed.body",
    "params": [
-    "error",
-    "old"
+    {
+     "name": "error",
+     "kind": "text"
+    },
+    {
+     "name": "old",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "The replaced gateway program did not take over: {error}. Generation {old} keeps serving. Fix or put back the program file: a change of it is tried again.",
@@ -13719,9 +13851,18 @@
   {
    "key": "notify.gateway.upgraded.body",
    "params": [
-    "generation",
-    "old",
-    "pid"
+    {
+     "name": "generation",
+     "kind": "text"
+    },
+    {
+     "name": "old",
+     "kind": "text"
+    },
+    {
+     "name": "pid",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "The replaced gateway program took over: generation {generation} (pid {pid}) serves instead of generation {old}.",
@@ -13739,9 +13880,18 @@
   {
    "key": "notify.journal.recovered.body",
    "params": [
-    "committed",
-    "failed",
-    "rolled_back"
+    {
+     "name": "committed",
+     "kind": "text"
+    },
+    {
+     "name": "failed",
+     "kind": "text"
+    },
+    {
+     "name": "rolled_back",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Committed {committed}, rolled back {rolled_back}, failed {failed}.",
@@ -13759,7 +13909,10 @@
   {
    "key": "notify.monitor.external.title",
    "params": [
-    "subject"
+    {
+     "name": "subject",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Item no service covers: {subject}",
@@ -13769,7 +13922,10 @@
   {
    "key": "notify.monitor.external_dep.title",
    "params": [
-    "subject"
+    {
+     "name": "subject",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "External dependency: {subject}",
@@ -13779,7 +13935,10 @@
   {
    "key": "notify.monitor.external_unit.title",
    "params": [
-    "subject"
+    {
+     "name": "subject",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Unit outside the services: {subject}",
@@ -13789,7 +13948,10 @@
   {
    "key": "notify.monitor.finding.body",
    "params": [
-    "detail"
+    {
+     "name": "detail",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{detail}",
@@ -13799,7 +13961,10 @@
   {
    "key": "notify.monitor.owner_mismatch.title",
    "params": [
-    "subject"
+    {
+     "name": "subject",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Owner mismatch: {subject}",
@@ -13809,7 +13974,10 @@
   {
    "key": "notify.monitor.path_missing.title",
    "params": [
-    "subject"
+    {
+     "name": "subject",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Declared path missing: {subject}",
@@ -13827,7 +13995,10 @@
   {
    "key": "notify.monitor.scan_incomplete.body",
    "params": [
-    "entries"
+    {
+     "name": "entries",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{entries} entries seen; part of the tree was not scanned.",
@@ -13845,7 +14016,10 @@
   {
    "key": "notify.monitor.symlink_escape.title",
    "params": [
-    "subject"
+    {
+     "name": "subject",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Symlink leaves its directory: {subject}",
@@ -13855,7 +14029,10 @@
   {
    "key": "notify.monitor.world_writable.title",
    "params": [
-    "subject"
+    {
+     "name": "subject",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "World-writable path: {subject}",
@@ -13865,7 +14042,10 @@
   {
    "key": "notify.secret.rotated.body",
    "params": [
-    "services"
+    {
+     "name": "services",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Bound services: {services}",
@@ -13875,8 +14055,14 @@
   {
    "key": "notify.secret.rotated.title",
    "params": [
-    "name",
-    "version"
+    {
+     "name": "name",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Secret {name} rotated to version {version}",
@@ -13886,7 +14072,10 @@
   {
    "key": "notify.service.converged.title",
    "params": [
-    "service"
+    {
+     "name": "service",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{service} is back in its desired state",
@@ -13896,7 +14085,10 @@
   {
    "key": "notify.service.drifted.body",
    "params": [
-    "drift"
+    {
+     "name": "drift",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{drift}",
@@ -13906,7 +14098,10 @@
   {
    "key": "notify.service.drifted.title",
    "params": [
-    "service"
+    {
+     "name": "service",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{service} drifted from its desired state",
@@ -13916,20 +14111,35 @@
   {
    "key": "notify.service.redelivery_failed.body",
    "params": [
-    "error",
-    "every"
+    {
+     "name": "error",
+     "kind": "text"
+    },
+    {
+     "name": "every",
+     "kind": "duration"
+    }
    ],
    "text": {
-    "en": "{error}. The service keeps the previous version; the re-delivery is retried (every {every} at the latest).",
-    "zh-CN": "{error}。服务继续使用上一版，稍后会重试（最长间隔 {every}）。"
+    "en": "{error}. The service keeps the previous version; the re-delivery is retried (every {every:duration} at the latest).",
+    "zh-CN": "{error}。服务继续使用上一版，稍后会重试（最长间隔 {every:duration}）。"
    }
   },
   {
    "key": "notify.service.redelivery_failed.title",
    "params": [
-    "secret",
-    "service",
-    "version"
+    {
+     "name": "secret",
+     "kind": "text"
+    },
+    {
+     "name": "service",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Re-delivering secret {secret} version {version} to service {service} failed",
@@ -13974,6 +14184,14 @@
    "text": {
     "en": "An entry form, before an account is known",
     "zh-CN": "登录前的入口表单，此时还不知道账号"
+   }
+  },
+  {
+   "key": "reason.authz-unavailable",
+   "params": [],
+   "text": {
+    "en": "The authorization data could not be read",
+    "zh-CN": "无法读取授权数据"
    }
   },
   {
@@ -14121,14 +14339,6 @@
    }
   },
   {
-   "key": "reason.policy-unavailable",
-   "params": [],
-   "text": {
-    "en": "The authorization data could not be read",
-    "zh-CN": "无法读取授权数据"
-   }
-  },
-  {
    "key": "reason.role",
    "params": [],
    "text": {
@@ -14171,7 +14381,10 @@
   {
    "key": "trace.account_deleted",
    "params": [
-    "account"
+    {
+     "name": "account",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Account {account} no longer exists",
@@ -14181,7 +14394,10 @@
   {
    "key": "trace.account_disabled",
    "params": [
-    "account"
+    {
+     "name": "account",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Account {account} is disabled",
@@ -14197,9 +14413,20 @@
    }
   },
   {
+   "key": "trace.authz_unavailable",
+   "params": [],
+   "text": {
+    "en": "The authorization data could not be read",
+    "zh-CN": "无法读取授权数据"
+   }
+  },
+  {
    "key": "trace.class",
    "params": [
-    "class"
+    {
+     "name": "class",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Class {class}",
@@ -14209,8 +14436,14 @@
   {
    "key": "trace.internal_allowed",
    "params": [
-    "op",
-    "principal"
+    {
+     "name": "op",
+     "kind": "text"
+    },
+    {
+     "name": "principal",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Internal task {principal} runs {op}",
@@ -14220,8 +14453,14 @@
   {
    "key": "trace.internal_refused",
    "params": [
-    "op",
-    "principal"
+    {
+     "name": "op",
+     "kind": "text"
+    },
+    {
+     "name": "principal",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Internal task {principal} may not run {op}",
@@ -14231,10 +14470,22 @@
   {
    "key": "trace.kind_not_selected",
    "params": [
-    "kind",
-    "rule",
-    "service",
-    "version"
+    {
+     "name": "kind",
+     "kind": "text"
+    },
+    {
+     "name": "rule",
+     "kind": "text"
+    },
+    {
+     "name": "service",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{version} rule {rule} does not apply: kind {kind} of service {service} is not selected",
@@ -14244,8 +14495,14 @@
   {
    "key": "trace.listed",
    "params": [
-    "op",
-    "version"
+    {
+     "name": "op",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{version} lists {op}",
@@ -14255,9 +14512,18 @@
   {
    "key": "trace.name_not_selected",
    "params": [
-    "rule",
-    "service",
-    "version"
+    {
+     "name": "rule",
+     "kind": "text"
+    },
+    {
+     "name": "service",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{version} rule {rule} does not apply: service {service} is not selected",
@@ -14275,7 +14541,10 @@
   {
    "key": "trace.no_role",
    "params": [
-    "account"
+    {
+     "name": "account",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Account {account} holds no role",
@@ -14285,10 +14554,22 @@
   {
    "key": "trace.not_plain.grants",
    "params": [
-    "grants",
-    "rule",
-    "service",
-    "version"
+    {
+     "name": "grants",
+     "kind": "text"
+    },
+    {
+     "name": "rule",
+     "kind": "text"
+    },
+    {
+     "name": "service",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{version} rule {rule} does not apply: service {service} is not plain (it has the grants {grants})",
@@ -14298,10 +14579,22 @@
   {
    "key": "trace.not_plain.hardening",
    "params": [
-    "hardening",
-    "rule",
-    "service",
-    "version"
+    {
+     "name": "hardening",
+     "kind": "text"
+    },
+    {
+     "name": "rule",
+     "kind": "text"
+    },
+    {
+     "name": "service",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{version} rule {rule} does not apply: service {service} is not plain (hardening {hardening})",
@@ -14311,10 +14604,22 @@
   {
    "key": "trace.not_plain.origin",
    "params": [
-    "origin",
-    "rule",
-    "service",
-    "version"
+    {
+     "name": "origin",
+     "kind": "text"
+    },
+    {
+     "name": "rule",
+     "kind": "text"
+    },
+    {
+     "name": "service",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{version} rule {rule} does not apply: service {service} is not plain (origin {origin})",
@@ -14324,11 +14629,26 @@
   {
    "key": "trace.not_plain.run_as",
    "params": [
-    "group",
-    "rule",
-    "service",
-    "user",
-    "version"
+    {
+     "name": "group",
+     "kind": "text"
+    },
+    {
+     "name": "rule",
+     "kind": "text"
+    },
+    {
+     "name": "service",
+     "kind": "text"
+    },
+    {
+     "name": "user",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{version} rule {rule} does not apply: service {service} is not plain (runs as {user}:{group})",
@@ -14338,10 +14658,22 @@
   {
    "key": "trace.not_plain.runtime",
    "params": [
-    "rule",
-    "runtime",
-    "service",
-    "version"
+    {
+     "name": "rule",
+     "kind": "text"
+    },
+    {
+     "name": "runtime",
+     "kind": "text"
+    },
+    {
+     "name": "service",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{version} rule {rule} does not apply: service {service} is not plain (runtime {runtime})",
@@ -14351,9 +14683,18 @@
   {
    "key": "trace.not_plain.system",
    "params": [
-    "rule",
-    "service",
-    "version"
+    {
+     "name": "rule",
+     "kind": "text"
+    },
+    {
+     "name": "service",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{version} rule {rule} does not apply: service {service} is not plain (kind system)",
@@ -14363,7 +14704,10 @@
   {
    "key": "trace.owner",
    "params": [
-    "owner"
+    {
+     "name": "owner",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "The resource owner {owner} is the caller",
@@ -14371,17 +14715,12 @@
    }
   },
   {
-   "key": "trace.policy_unavailable",
-   "params": [],
-   "text": {
-    "en": "The authorization data could not be read",
-    "zh-CN": "无法读取授权数据"
-   }
-  },
-  {
    "key": "trace.roles",
    "params": [
-    "roles"
+    {
+     "name": "roles",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Roles {roles}, not admin",
@@ -14391,8 +14730,14 @@
   {
    "key": "trace.rule_matches",
    "params": [
-    "rule",
-    "version"
+    {
+     "name": "rule",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{version} rule {rule} matches",
@@ -14402,9 +14747,18 @@
   {
    "key": "trace.rule_not_covering",
    "params": [
-    "op",
-    "rule",
-    "version"
+    {
+     "name": "op",
+     "kind": "text"
+    },
+    {
+     "name": "rule",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{version} rule {rule} does not apply: it does not cover {op}",
@@ -14414,9 +14768,18 @@
   {
    "key": "trace.rule_not_listing",
    "params": [
-    "op",
-    "rule",
-    "version"
+    {
+     "name": "op",
+     "kind": "text"
+    },
+    {
+     "name": "rule",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{version} rule {rule} does not apply: it does not list {op}",
@@ -14426,7 +14789,10 @@
   {
    "key": "trace.self",
    "params": [
-    "account"
+    {
+     "name": "account",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "Acts on the calling account {account}",
@@ -14436,7 +14802,10 @@
   {
    "key": "trace.unknown_op",
    "params": [
-    "op"
+    {
+     "name": "op",
+     "kind": "text"
+    }
    ],
    "text": {
     "en": "{op} has no built-in class",

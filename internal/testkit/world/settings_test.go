@@ -22,8 +22,8 @@ func TestSystemConfig(t *testing.T) {
 		t.Fatal("an account of the user role read the System section")
 	}
 	w.Must("alice", api.OpSystemConfigShow, api.Empty{}, &s)
-	if len(s.Links) != 0 {
-		t.Fatalf("links of a world without TCP links: %+v", s.Links)
+	if len(s.Channels) != 0 {
+		t.Fatalf("links of a world without TCP links: %+v", s.Channels)
 	}
 }
 

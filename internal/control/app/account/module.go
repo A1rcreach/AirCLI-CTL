@@ -183,7 +183,7 @@ func (m *Module) managedUser(c *module.Call, f facts, name string) (api.HostUser
 	var rec port.HostAccount
 	err = m.Store.Read(c.Ctx, func(tx Repo) error { var err error; rec, err = tx.GetHostAccount(name); return err })
 	if errors.Is(err, fault.NotFound) {
-		return api.HostUserFact{}, rec, fault.New(fault.Denied, "user %s is not managed by airctl", name)
+		return api.HostUserFact{}, rec, fault.New(fault.Denied, "user %s is not managed by AirCreach", name)
 	}
 	if err != nil {
 		return api.HostUserFact{}, rec, err
@@ -214,14 +214,14 @@ func (m *Module) managedGroup(ctx context.Context, name string) error {
 		return err
 	}
 	if validate.PrivilegedGroups[name] {
-		return fault.New(fault.SafetyCheck, "group %s is privileged and never managed through airctl", name)
+		return fault.New(fault.SafetyCheck, "group %s is privileged and never managed through AirCreach", name)
 	}
 	var ok bool
 	if err := m.Store.Read(ctx, func(tx Repo) error { var err error; ok, err = tx.HasHostGroup(name); return err }); err != nil {
 		return err
 	}
 	if !ok {
-		return fault.New(fault.Denied, "group %s was not created by airctl", name)
+		return fault.New(fault.Denied, "group %s was not created by AirCreach", name)
 	}
 	return nil
 }

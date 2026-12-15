@@ -90,7 +90,7 @@ func (h *Hosts) Check(s api.Step) error {
 			return fmt.Errorf("host.user.ensure: unknown kind %q", p.Kind)
 		}
 		if p.Shell != "" && p.Shell != validate.LoginShell && p.Shell != validate.NoLoginShell {
-			return fmt.Errorf("host.user.ensure: shell %q is not one airctl sets", p.Shell)
+			return fmt.Errorf("host.user.ensure: shell %q is not one AirCreach sets", p.Shell)
 		}
 		if p.Kind == validate.KindSystem && p.Shell == validate.LoginShell {
 			return fmt.Errorf("host.user.ensure: a service account never logs in")

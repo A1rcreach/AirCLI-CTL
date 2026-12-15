@@ -30,12 +30,12 @@ type Events interface {
 }
 
 // templateKey is the event and dedupe key of a template's notification.
-func templateKey(digest string) string { return "access.template.user:" + digest }
+func templateKey(digest string) string { return "access.template.member:" + digest }
 
 // CheckTemplate runs at startup. A managed template of user the notice
 // does not hold yet (an upgrade changed it) becomes a pending notice: the
 // administrators are notified once (event and dedupe key
-// access.template.user:<digest>, the ops a reset would add and drop) and
+// access.template.member:<digest>, the ops a reset would add and drop) and
 // access.template_changed is published. It never changes user's version in
 // effect: adopting the template is an administrator's reset. The
 // notification is stored before the notice, so a crash in between repeats

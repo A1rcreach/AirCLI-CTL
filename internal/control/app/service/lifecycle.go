@@ -85,29 +85,29 @@ func capable(name, action string, o api.ServiceObservation) error {
 	return nil
 }
 
-// approved enforces the approvals a contract needs: an exception (another
-// run account, relaxed hardening) needs an approval bound to the current
+// granted enforces the grants a contract needs: an exception (another
+// run account, relaxed hardening) needs an grant bound to the current
 // contract. The host agent's drop-in floor sees the exception in the drop-in
 // itself and then checks the sealed program chain and the service
 // directory.
-func approved(rec svc.Record, apps svc.Approvals, ops svc.Identity) error {
+func granted(rec svc.Record, apps svc.Grants, ops svc.Identity) error {
 	s, name := rec.Spec, rec.Name()
 	if s.Runtime.Systemd.Run.User != ops.User || s.Runtime.Systemd.Run.Group != ops.Group {
-		has, valid := apps.Bound(svc.ApprovalRunAs, s)
+		has, valid := apps.Bound(svc.GrantRunAs, s)
 		if !has {
-			return fault.New(fault.Denied, "service %s runs as %s:%s without a run-as approval", name, s.Runtime.Systemd.Run.User, s.Runtime.Systemd.Run.Group)
+			return fault.New(fault.Denied, "service %s runs as %s:%s without a run-as grant", name, s.Runtime.Systemd.Run.User, s.Runtime.Systemd.Run.Group)
 		}
 		if !valid {
-			return fault.New(fault.Denied, "run-as approval of %s does not match the current contract (changed after approval); re-approve", name)
+			return fault.New(fault.Denied, "run-as grant of %s does not match the current contract (changed after grant); re-grant", name)
 		}
 	}
 	if s.Runtime.Systemd.Unit.Hardening == svc.HardeningRelaxed {
-		has, valid := apps.Bound(svc.ApprovalSandbox, s)
+		has, valid := apps.Bound(svc.GrantSandbox, s)
 		if !has {
-			return fault.New(fault.Denied, "service %s has relaxed hardening without a sandbox approval", name)
+			return fault.New(fault.Denied, "service %s has relaxed hardening without a sandbox grant", name)
 		}
 		if !valid {
-			return fault.New(fault.Denied, "sandbox approval of %s does not match the current contract; re-approve", name)
+			return fault.New(fault.Denied, "sandbox grant of %s does not match the current contract; re-grant", name)
 		}
 	}
 	return nil
@@ -131,7 +131,7 @@ func (m *Module) install(c *module.Call) (any, error) {
 	case managedContainer(rec):
 		return m.installContainer(c, rec)
 	case !rec.Renders():
-		return nil, fault.New(fault.Conflict, "service %s is a container: airctl installs nothing on it", name)
+		return nil, fault.New(fault.Conflict, "service %s is a container: AirCreach installs nothing on it", name)
 	}
 	if err := safe(rec); err != nil {
 		return nil, err
@@ -140,7 +140,7 @@ func (m *Module) install(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := approved(rec, apps, ops); err != nil {
+	if err := granted(rec, apps, ops); err != nil {
 		return nil, err
 	}
 	art, delivered, err := m.render(c.Ctx, rec.Spec)
@@ -202,7 +202,7 @@ var lifecycleEvent = map[api.Op]string{
 func lifecycleRefusal(rec svc.Record) string {
 	switch {
 	case rec.Origin == svc.OriginRegistered:
-		return "service " + rec.Name() + " is registered; airctl never changes it"
+		return "service " + rec.Name() + " is registered; AirCreach never changes it"
 	case rec.Origin == svc.OriginManaged && !rec.Installed:
 		return "service " + rec.Name() + " is not installed"
 	}
@@ -330,11 +330,11 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 		return m.uninstallContainer(c, rec, p)
 	}
 	if !rec.Renders() && rec.Origin == svc.OriginAdopted {
-		return nil, fault.New(fault.Conflict, "service %s is a container: airctl installed nothing on it; service delete releases it (the container stays)", name)
+		return nil, fault.New(fault.Conflict, "service %s is a container: AirCreach installed nothing on it; service delete releases it (the container stays)", name)
 	}
 	adopted := rec.Origin == svc.OriginAdopted
 	if !adopted && rec.Origin != svc.OriginManaged {
-		return nil, fault.New(fault.Conflict, "service %s is %s and has no airctl unit", name, rec.Origin)
+		return nil, fault.New(fault.Conflict, "service %s is %s and has no AirCreach unit", name, rec.Origin)
 	}
 	if !rec.Installed {
 		return nil, fault.New(fault.Conflict, "service %s is not installed", name)
@@ -374,7 +374,7 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	}
 	msg := "service " + name + " uninstalled (record and data kept)"
 	if adopted && !*p.Restart && active(before) {
-		msg += "; the running process keeps airctl's settings until its next restart"
+		msg += "; the running process keeps AirCreach's settings until its next restart"
 	}
 	return result(st, msg), nil
 }

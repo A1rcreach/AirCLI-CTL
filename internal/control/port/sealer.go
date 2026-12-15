@@ -48,8 +48,8 @@ type SealedColumn struct {
 // use cannot escape the rotation.
 var SealedColumns = []SealedColumn{
 	{Table: "identity_oidc_keys", Key: "id", Column: "sealed", PurposeColumn: "alg"},
-	{Table: "identity_accounts", Key: "user", Column: "totp_secret", Purpose: "totp"},
-	{Table: "identity_accounts", Key: "user", Column: "totp_pending", Purpose: "totp"},
+	{Table: "identity_accounts", Key: "account", Column: "totp_secret", Purpose: "totp"},
+	{Table: "identity_accounts", Key: "account", Column: "totp_pending", Purpose: "totp"},
 	{Table: "acme_accounts", Key: "directory", Column: "sealed", Purpose: "acme-account"},
 }
 

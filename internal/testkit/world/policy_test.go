@@ -19,7 +19,7 @@ func installPlain(t *testing.T, w *World, name string) {
 func explain(t *testing.T, w *World, as, user, op, res string) api.AccessExplainResult {
 	t.Helper()
 	var r api.AccessExplainResult
-	w.Must(as, api.OpAccessExplain, api.AccessExplainParams{Subject: user, Op: op, Resource: res}, &r)
+	w.Must(as, api.OpAccessExplain, api.AccessExplainParams{Account: user, Op: op, Resource: res}, &r)
 	return r
 }
 
@@ -32,7 +32,7 @@ func TestPolicyMatrix(t *testing.T) {
 	if err := create(w, "alice", "priv", func(s *api.ServiceSpec) { s.Runtime.Systemd.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }); err != nil {
 		t.Fatal(err)
 	}
-	w.Must("alice", api.OpServiceRunAsGrant, api.ApproveRunAsParams{Name: "priv", User: "svcuser", Group: "svcuser", Reason: "own uid"}, nil)
+	w.Must("alice", api.OpServiceRunAsGrant, api.GrantRunAsParams{Name: "priv", User: "svcuser", Group: "svcuser", Reason: "own uid"}, nil)
 	// ops operates plain services through a custom role an administrator
 	// created (no role is preset)
 	w.Permit("deployer", "service.start", "service.stop", "service.restart", "service.backup", "monitor.check")
@@ -121,11 +121,11 @@ func TestPolicyRuleValidation(t *testing.T) {
 		t.Errorf("non-admin edited: %v", err)
 	}
 	// explaining someone else's decisions requires admin
-	if err := w.As("bob", api.OpAccessExplain, api.AccessExplainParams{Subject: "ops", Op: "service.stop"}, nil); Code(err) != api.CodeDenied {
+	if err := w.As("bob", api.OpAccessExplain, api.AccessExplainParams{Account: "ops", Op: "service.stop"}, nil); Code(err) != api.CodeDenied {
 		t.Errorf("bob explained ops: %v", err)
 	}
 	ex := explain(t, w, "bob", "", "service.create", "x")
-	if ex.Decision.Allow || ex.Subject != "bob" || len(ex.Trace) == 0 {
+	if ex.Decision.Allow || ex.Account != "bob" || len(ex.Trace) == 0 {
 		t.Errorf("self explain: %+v", ex)
 	}
 	var pol api.AccessResult

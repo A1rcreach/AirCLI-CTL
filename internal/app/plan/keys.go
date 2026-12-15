@@ -64,7 +64,7 @@ func (k *Keys) Check(s api.Step) error {
 		return err
 	}
 	if validate.ReservedUsers[s.Target] {
-		return fault.New(fault.SafetyCheck, "keys of %s are not managed by airctl", s.Target)
+		return fault.New(fault.SafetyCheck, "keys of %s are not managed by AirCreach", s.Target)
 	}
 	switch s.Intent {
 	case api.IntentSSHKeysApply:
@@ -108,7 +108,7 @@ func (k *Keys) user(name string) (spi.User, error) {
 		return u, fault.New(fault.NotFound, "user %s does not exist", name)
 	}
 	if u.UID == 0 || (u.UID < 1000 && name != k.OpsUser) {
-		return u, fault.New(fault.SafetyCheck, "keys of system account %s are not managed by airctl", name)
+		return u, fault.New(fault.SafetyCheck, "keys of system account %s are not managed by AirCreach", name)
 	}
 	if u.Home == "" || !strings.HasPrefix(u.Home, "/") {
 		return u, fault.New(fault.SafetyCheck, "user %s has no absolute home directory", name)

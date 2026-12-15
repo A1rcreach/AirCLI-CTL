@@ -85,7 +85,7 @@ func (d *DockerSpec) normalize(name string, origin Origin) {
 func (d DockerSpec) validate(name string, origin Origin) error {
 	if origin != OriginManaged {
 		if d.Created() {
-			return validate.Invalid("a registered or adopted container has no image, command, env, user, ports or mounts: airctl did not create it")
+			return validate.Invalid("a registered or adopted container has no image, command, env, user, ports or mounts: AirCreach did not create it")
 		}
 		return nil
 	}

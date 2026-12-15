@@ -30,7 +30,7 @@ const RedeliverEvery = 5 * time.Minute
 // restart when the service runs; the entry goes in the transaction
 // recording the service on the new version, so one cut short by a crash
 // stays queued. A service already on the current version, no longer
-// referencing the secret, or no longer covered by its approval only loses
+// referencing the secret, or no longer covered by its grant only loses
 // its entry (reconcile reports a stale drop-in of the last).
 
 func (m *Module) wakes() chan struct{} {
@@ -120,7 +120,7 @@ func (m *Module) failed(ctx context.Context, r port.Redelivery, err error) {
 	}
 	_ = m.Notifier.Notify(ctx, dn.Draft{Topic: api.EventServiceRedeliveryFailed, Severity: dn.Warn, Subject: r.Service,
 		Title:    dn.T(api.NotifyTitle(api.EventServiceRedeliveryFailed), "secret", r.Secret, "version", fmt.Sprint(r.Version), "service", r.Service),
-		Body:     dn.T(api.NotifyBody(api.EventServiceRedeliveryFailed), "error", err.Error(), "every", RedeliverEvery.String()),
+		Body:     dn.T(api.NotifyBody(api.EventServiceRedeliveryFailed), "error", err.Error(), "every", api.DurationArg(RedeliverEvery)),
 		Audience: dn.Audience{Kind: dn.Admins}}, fmt.Sprintf("secret-redeliver-failed:%s:%s:%d", r.Service, r.Secret, r.Version))
 }
 
@@ -128,7 +128,7 @@ func (m *Module) failed(ctx context.Context, r port.Redelivery, err error) {
 // only): the queued entry's service gets the drop-in rendered on the
 // secret's current version in one plan, or, with nothing to do (not
 // installed, registered, no longer referencing the secret, no longer
-// approved, already current), only loses the entry.
+// granted, already current), only loses the entry.
 func (m *Module) redeliverOne(c *module.Call) (any, error) {
 	p := c.Params.(*api.ServiceRedeliverParams)
 	var rows []port.Redelivery
@@ -157,7 +157,7 @@ func (m *Module) redeliverOne(c *module.Call) (any, error) {
 		return m.drop(c, r)
 	}
 	rec := recs[ri]
-	if !rec.Installed || rec.Origin == svc.OriginRegistered || !references(rec.Spec, r.Secret) || approved(rec, apps[rec.Name()], ops) != nil {
+	if !rec.Installed || rec.Origin == svc.OriginRegistered || !references(rec.Spec, r.Secret) || granted(rec, apps[rec.Name()], ops) != nil {
 		return m.drop(c, r)
 	}
 	return m.redeliver(c, rec, r)

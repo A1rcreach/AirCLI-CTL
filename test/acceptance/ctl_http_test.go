@@ -48,7 +48,7 @@ func ctlHTTP(t *testing.T, method, path, contentType string, body []byte, bearer
 // /api/login), the way the browser does.
 func ctlLogin(t *testing.T, user, password, code string) error {
 	t.Helper()
-	b, _ := json.Marshal(api.LoginParams{User: user, Password: password, TOTP: code})
+	b, _ := json.Marshal(api.LoginParams{Account: user, Password: password, TOTP: code})
 	status, out := ctlHTTP(t, http.MethodPost, "/api/login", "application/json", b, "")
 	if status != http.StatusOK {
 		return fmt.Errorf("login %d: %s", status, out)

@@ -19,7 +19,7 @@ import (
 // session token (the cookie the browser keeps).
 func ctlSession(t *testing.T, user, password string) string {
 	t.Helper()
-	b, _ := json.Marshal(api.LoginParams{User: user, Password: password})
+	b, _ := json.Marshal(api.LoginParams{Account: user, Password: password})
 	req, _ := http.NewRequest(http.MethodPost, "http://"+ctlHTTPAddr+"/api/login", bytes.NewReader(b))
 	req.Host = "ctl.test"
 	req.Header.Set("Content-Type", "application/json")
@@ -118,7 +118,7 @@ func TestC_Settings(t *testing.T) {
 	}
 	// the configured part of the System section
 	cfg := decode[api.SystemConfigResult](t, ok(t, "adm1", "system", "config", "show"))
-	if !cfg.CTL.Configured || cfg.Daemon.Socket == "" {
+	if !cfg.Control.Configured || cfg.Agent.Socket == "" {
 		t.Fatalf("system config %+v", cfg)
 	}
 	deny(t, api.CodeDenied, "bob", "system", "config", "show")

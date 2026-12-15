@@ -26,7 +26,7 @@ func TestWebEntryFormsNeedNoConfirmation(t *testing.T) {
 		return last.Error
 	}
 	// a wrong password: refused by the login itself, not for a missing confirmation
-	if e := call(ctlmodule.Caller{Via: "web"}, api.OpIdentityLogin, api.LoginParams{User: "alice", Password: "not the password"}); e == nil || e.Code != api.CodeDenied {
+	if e := call(ctlmodule.Caller{Via: "web"}, api.OpIdentityLogin, api.LoginParams{Account: "alice", Password: "not the password"}); e == nil || e.Code != api.CodeDenied {
 		t.Fatalf("anonymous web login: %+v", e)
 	}
 	if e := call(ctlmodule.Caller{User: "alice", Roles: []string{"admin"}, Via: "web"}, api.OpSettingSystemSet, api.SettingSetParams{Key: "cert.notice_days", Value: []byte("30")}); e == nil || e.Code != api.CodeInvalid {
@@ -39,7 +39,7 @@ func TestWebEntryFormsNeedNoConfirmation(t *testing.T) {
 func TestLoginFailureAuditedWithReason(t *testing.T) {
 	w := New(t)
 	login := func(user, password string) *api.Error {
-		raw, _ := json.Marshal(api.LoginParams{User: user, Password: password})
+		raw, _ := json.Marshal(api.LoginParams{Account: user, Password: password})
 		var last api.Response
 		w.CTL.Dispatcher.Dispatch(context.Background(), ctlmodule.Caller{Via: "web"}, "rid-"+user, api.Request{ID: "1", Op: api.OpIdentityLogin, Params: raw}, func(r api.Response) bool {
 			last = r
@@ -60,7 +60,7 @@ func TestLoginFailureAuditedWithReason(t *testing.T) {
 		}
 		return rc
 	}
-	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{User: "alice", Password: "a long enough password"}, nil)
+	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "alice", Password: "a long enough password"}, nil)
 	a := login("nobody", "a password")
 	if got := reason(); got != identity.LoginNoAccount {
 		t.Fatalf("unknown account audited as %q", got)

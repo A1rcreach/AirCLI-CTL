@@ -17,7 +17,7 @@ type Peer struct {
 	Cert Cert
 }
 
-// Cert names a link client certificate: its link (api.LinkCTL) and its
+// Cert names a link client certificate: its link (api.ChannelCTL) and its
 // serial (lower-case hexadecimal).
 type Cert struct {
 	Link   string

@@ -2,16 +2,20 @@
 // page and notification rendering: one embedded JSON file per locale
 // (catalog/<locale>.json, a flat key → text map). Key spaces: err.* (one
 // per API error code), cli.*, notify.* (by notification topic), web.*.
-// Texts use named placeholders, {name}, filled from a map, so each
-// language may order them freely. Standard library only.
+// Texts use named placeholders, {name} or {name:kind}, filled from a map,
+// so each language may order them freely; the kind says what the value is
+// (see the Kind constants) so a reader can localize it. Standard library only.
 package i18n
 
 import (
 	"embed"
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 )
 
 //go:embed catalog/*.json
@@ -132,15 +136,65 @@ func (c *Catalog) Lookup(key string) (string, bool) {
 	return "", false
 }
 
-// T renders key with its {name} placeholders filled from params. A key
-// missing everywhere renders as the key itself, so it is visible.
+// Kinds of a placeholder's value. {name} is text; {name:time} is a point in
+// time, an RFC3339 string in UTC (api.TimeArg); {name:duration} is a span, a
+// whole number of seconds (api.DurationArg). A reader that can localize
+// formats time values in its user's time zone and durations in its language;
+// the catalog's own renderer (T) shows the time as given and the duration
+// the way Go prints it.
+const (
+	KindText     = "text"
+	KindTime     = "time"
+	KindDuration = "duration"
+)
+
+// Kinds lists every placeholder kind.
+var Kinds = []string{KindText, KindTime, KindDuration}
+
+// Param is one placeholder of a text: its name and kind.
+type Param struct {
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+var placeholder = regexp.MustCompile(`\{([a-z_]+)(?::([a-z]+))?\}`)
+
+// Params lists the placeholders of a text, sorted by name, once each. A
+// placeholder written with two kinds yields both.
+func Params(text string) []Param {
+	var out []Param
+	for _, m := range placeholder.FindAllStringSubmatch(text, -1) {
+		p := Param{Name: m[1], Kind: m[2]}
+		if p.Kind == "" {
+			p.Kind = KindText
+		}
+		if !slices.Contains(out, p) {
+			out = append(out, p)
+		}
+	}
+	slices.SortFunc(out, func(a, b Param) int { return strings.Compare(a.Name+":"+a.Kind, b.Name+":"+b.Kind) })
+	return out
+}
+
+// T renders key with its placeholders filled from params. A key missing
+// everywhere renders as the key itself, so it is visible; a placeholder
+// without a value stays as written.
 func (c *Catalog) T(key string, params map[string]string) string {
 	s, ok := c.Lookup(key)
 	if !ok {
 		return key
 	}
-	for k, v := range params {
-		s = strings.ReplaceAll(s, "{"+k+"}", v)
-	}
-	return s
+	return placeholder.ReplaceAllStringFunc(s, func(m string) string {
+		g := placeholder.FindStringSubmatch(m)
+		v, ok := params[g[1]]
+		if !ok {
+			return m
+		}
+		if g[2] == KindDuration {
+			if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+				return (time.Duration(n) * time.Second).String()
+			}
+		}
+		return v
+	})
 }

@@ -90,14 +90,14 @@
 | `events` | 主机代理（发件箱） | 控制服务不再有事件总线以外的事件表 |
 | `monitor_items` | 主机代理，改名 `fs_items` | `category`、`service` 这类业务归类搬到控制服务的监控结论里算，主机代理只存机器事实 |
 | `monitor_scans` | 主机代理，改名 `fs_scans` | |
-| `identity_accounts` | 控制服务 | 删掉 `role` 列（改由 `policy_assignments` 表示，见第 3 章） |
+| `identity_accounts` | 控制服务 | 删掉 `role` 列（改由 `access_assignments` 表示，见第 3 章） |
 | `identity_sessions` | 控制服务 | |
 | `identity_oidc_keys` | 控制服务 | 带 `alg` 列，私钥密文由控制服务主密钥加密（第 4 章） |
 | `identity_oidc_clients` | 控制服务 | 带 `sign_alg` |
 | `identity_oidc_codes` | 控制服务 | |
-| `policy_roles` | 控制服务，重建 | 加 `builtin`、`current_version` |
-| `policy_permissions` | **删除**，由控制服务的 `policy_role_versions` 取代 | 规则按不可变版本整体保存 |
-| `approvals` | 控制服务 | |
+| `access_roles` | 控制服务，重建 | 加 `builtin`、`current_version` |
+| `policy_permissions` | **删除**，由控制服务的 `access_role_versions` 取代 | 规则按不可变版本整体保存 |
+| `service_grants` | 控制服务 | |
 | `secrets`、`secret_versions`、`secret_bindings` | 控制服务（只存元数据） | 密文文件在机器上，由主机代理写，进 owned `cred-file` |
 | `sshkeys` | 控制服务（元数据） | 机器上只有 authorized_keys 的托管块 |
 | `gateway_sites` | 控制服务 | |
@@ -108,13 +108,13 @@
 | `users`、`groups` | 拆分：机器上的存在由主机代理 owned（`host-user`、`host-group`）记；`kind`（human/bot/system）这类业务标签进控制服务的 `host_users`、`host_groups` | |
 | `drift_state` | **删除** | 偏差由 owned 的偏差状态表示；“要不要纠正”由控制服务按服务配置决定 |
 
-用户列出的“上移 20 张”是：`identity_*` 5 张、`policy_*` 2 张、完整 `services` 规格、`approvals`、`secrets*` 3 张、`sshkeys`、`gateway_sites`、`monitor_findings`、`notifications*` 3 张、`audit`、控制服务自己的 `meta`。核实代码后另有 `settings`、`users`、`groups` 三张也归控制服务（部分），`drift_state` 删除，归属如上表。
+用户列出的“上移 20 张”是：`identity_*` 5 张、`policy_*` 2 张、完整 `services` 规格、`service_grants`、`secrets*` 3 张、`sshkeys`、`gateway_sites`、`monitor_findings`、`notifications*` 3 张、`audit`、控制服务自己的 `meta`。核实代码后另有 `settings`、`users`、`groups` 三张也归控制服务（部分），`drift_state` 删除，归属如上表。
 
 ### 2.3 控制服务自有库
 
 - 路径 `/var/lib/airctl/ctl.db`，由 `airctl.service` 的 `StateDirectory=airctl` 建目录（0700，属主控制服务账号），库文件 0600。WAL、`synchronous(FULL)`、单连接写，与主机代理库相同的打开参数。
 - 没有 schema 版本、没有迁移：新库按 DDL 直接建，旧库部署时手工处理。
-- 新表（除上面上移的以外）：`policy_role_versions`、`policy_assignments`、`host_users`、`host_groups`、`event_cursor`（取件游标）、证书模块的 `certs`。
+- 新表（除上面上移的以外）：`access_role_versions`、`access_assignments`、`host_users`、`host_groups`、`event_cursor`（取件游标）、证书模块的 `certs`。
 
 ---
 
@@ -142,7 +142,7 @@
 |---|---|---|---|
 | 只有允许规则，多绑定取并集 | K8s RBAC、GCP IAM、Vault | 账号可挂多个角色，权限取并集；不做用户可配置的 deny | `T-20` |
 | 默认角色由代码定义 | K8s RBAC（程序内默认）、AWS 托管策略、GCP 预定义角色 | `member` 的预置模板嵌入代码、只读；`admin` 完全在代码里、锁死 | `T-21`、`T-25` |
-| 不可变版本 + 指针，“设为默认版本”即回滚 | AWS 客户托管策略版本、OpenFGA 不可变模型 ID | `policy_role_versions` 只追加，`policy_roles.current_version` 是指针 | `T-22` |
+| 不可变版本 + 指针，“设为默认版本”即回滚 | AWS 客户托管策略版本、OpenFGA 不可变模型 ID | `access_role_versions` 只追加，`access_roles.current_version` 是指针 | `T-22` |
 | 写入带版本号，对不上就拒绝 | GCP etag | 修改、重置、回滚都必须带 `--expect-version` | `T-22` |
 | 默认变化时不偷偷改用户的配置 | Vault 永不覆盖（对照 K8s 启动补齐） | 升级带来新预置默认时只通知、不自动补 | `T-23` |
 | 防提权：不能授出自己没有的权限 | K8s RBAC escalate 检查 | 改角色、分配角色前检查操作者自己是否持有这些权限 | `T-27` |
@@ -182,12 +182,12 @@
 
 | 角色 | 是什么 | 可改 | 可删 | 存在哪 |
 |---|---|---|---|---|
-| `admin` | 全部权限 | 否（锁死） | 否 | 只在代码里；库里 `policy_roles` 有一行 `builtin=1` 只为外键和分配，没有版本行 |
-| `user`（原 `member`） | 默认角色：预置内容是公开读和本人资源 | 是（按版本） | 否 | 预置模板在代码里；生效内容在 `policy_role_versions` |
-| 自定义角色 | 管理员自由创建 | 是（按版本） | 是（还有分配时拒绝） | `policy_role_versions` |
+| `admin` | 全部权限 | 否（锁死） | 否 | 只在代码里；库里 `access_roles` 有一行 `builtin=1` 只为外键和分配，没有版本行 |
+| `user`（原 `member`） | 默认角色：预置内容是公开读和本人资源 | 是（按版本） | 否 | 预置模板在代码里；生效内容在 `access_role_versions` |
+| 自定义角色 | 管理员自由创建 | 是（按版本） | 是（还有分配时拒绝） | `access_role_versions` |
 
 - **删除 `operator` 预置预置**：建库时不再种任何自定义角色。需要运维角色时管理员自己建。
-- **多角色并集**（第 12 章决定 2）：`policy_assignments(account, role)`；一个账号可以挂多个角色，权限是它们当前生效版本的并集。没有任何角色的账号只有“本人资源”（`OwnerOrAdmin` 类的本人部分）。
+- **多角色并集**（第 12 章决定 2）：`access_assignments(account, role)`；一个账号可以挂多个角色，权限是它们当前生效版本的并集。没有任何角色的账号只有“本人资源”（`OwnerOrAdmin` 类的本人部分）。
 - **操作类别**：`AdminOnly`（只有 `admin` 能做，任何其他角色——包括 `user` 和自定义角色——都不能加进去）、`Internal`（只由控制服务经内部通道使用，任何角色都不能加）、`ServiceOp`、`OwnerOrAdmin`、`Public`。往非 admin 角色里加 `AdminOnly` 或 `Internal` 操作的请求，直接以 `AIR-INVALID` 拒绝，代码里写死。
 - **选择器只做精确匹配**：服务名列表、服务种类列表、`plain_only`；不支持通配符和正则。
 - **不做用户可配置的 deny 规则。**
@@ -197,8 +197,8 @@
 （第 12 章决定 3；任务 `T-21`、`T-22`。）
 
 - **预置模板只读嵌入代码**：`control/domain/policy` 里定义 `user` 的预置规则和它的内容摘要（规则规范化 JSON 的 sha256）。不进数据库，不能被改。
-- **数据库不可变版本**：`policy_role_versions(role, version, rules, digest, source, template_digest, created_by, created_at)`，主键 `(role, version)`，只插入、从不更新或删除。`source` 取 `factory`（建库时）、`edit`、`reset`、`rollback`。
-- **当前生效指针**：`policy_roles.current_version`。
+- **数据库不可变版本**：`access_role_versions(role, version, rules, digest, source, template_digest, created_by, created_at)`，主键 `(role, version)`，只插入、从不更新或删除。`source` 取 `factory`（建库时）、`edit`、`reset`、`rollback`。
+- **当前生效指针**：`access_roles.current_version`。
 - **修改** = 追加一个新版本并把指针指过去；**重置** = 把预置内容发布为一个新版本（`source=reset`）；**回滚** = 把指针指回某个旧版本（同时追加一条 `source=rollback` 的版本记录，内容复制旧版本，保证“指针变化”本身也在版本历史里可见）。
 - **并发**：修改、重置、回滚都必须带 `expect_version`（CLI `--expect-version N`，网页自动带上页面加载时的版本），和当前指针不符就 `AIR-CONFLICT`。
 - 三种动作都增加 `authz_revision`，都写审计（旧版本号与摘要、新版本号与摘要、来源）。
@@ -208,7 +208,7 @@
 
 （第 12 章决定 3；任务 `T-23`。）
 
-- 控制服务启动时比较代码里 `user` 预置模板的摘要和 `policy_template` 记下的摘要。不同就记一条待定提示并发一条通知（受众 `admins`，去重键 `access.template.user:<新摘要>`），内容是预置规则的差异（多了哪些操作、少了哪些操作），并提示可以用 `access role reset user` 采用新默认或 `access template dismiss` 忽略。
+- 控制服务启动时比较代码里 `user` 预置模板的摘要和 `access_template` 记下的摘要。不同就记一条待定提示并发一条通知（受众 `admins`，去重键 `access.template.user:<新摘要>`），内容是预置规则的差异（多了哪些操作、少了哪些操作），并提示可以用 `access role reset user` 采用新默认或 `access template dismiss` 忽略。
 - **无论 `user` 当前是不是预置内容，都不自动改动生效版本。**
 - 为什么不学 K8s 的启动补齐：K8s 补齐的前提是“默认角色的规则归系统管”，用户扩展走聚合的另一个角色；而 airctl 明确让管理员改 `user` 本身，自动补齐会悄悄放大权限（新操作在管理员不知情时进入所有账号），而且只补不删，管理员收紧过的权限也可能被补回来。
 - 为什么不完全学 Vault 的永不覆盖：Vault 不告诉用户默认变了，管理员只能自己去比对。airctl 保留“永不覆盖”，再加上通知和差异，加上一键重置。
@@ -260,7 +260,7 @@
 **D-6　OIDC 私钥和 TOTP 密钥用控制服务主密钥加密入库；主密钥是 systemd-creds 密文，启动时经 `LoadCredentialEncrypted` 解密交给控制服务。**
 
 - 问题：OIDC 私钥和 TOTP 密钥上移到非 root 的控制服务后，控制服务不能直接用主机密钥做 systemd-creds 加解密（主机密钥只有 root 能读）；daemon-spi.md 也规定 `Creds.Open` 只给内部通道 CA 用。
-- 方案：安装时主机代理生成 32 字节主密钥，经 `cred.seal` 意图（generate 来源，方案见 [15.12](#t-credseal)）封存为 `/aircreach/.system/state/creds/airctl/ctl-master.cred`（owned `cred-file`）；控制服务 unit（`web.ctl_unit`）的 drop-in `airctl-master-key.conf` 写 `LoadCredentialEncrypted=ctl-master:<该路径>`。systemd 在启动控制服务时解密，明文只出现在 `$CREDENTIALS_DIRECTORY`（只有该服务可读的内存文件系统）。
+- 方案：安装时主机代理生成 32 字节主密钥，经 `cred.seal` 意图（generate 来源，方案见 [15.12](#t-credseal)）封存为 `/aircreach/.system/state/creds/airctl/ctl-master.cred`（owned `cred-file`）；控制服务 unit（`web.control_unit`）的 drop-in `airctl-master-key.conf` 写 `LoadCredentialEncrypted=ctl-master:<该路径>`。systemd 在启动控制服务时解密，明文只出现在 `$CREDENTIALS_DIRECTORY`（只有该服务可读的内存文件系统）。
 - 控制服务用主密钥做 AES-256-GCM 加密每条记录，附加数据是“表名 + 主键 + 算法”，防止把一条密文挪到另一行。
 - 效果：只拿到 `ctl.db` 文件的人（包括备份泄露）解不开；本机 root 仍可用主机密钥解出主密钥——这是 systemd-creds 本身的边界，文档和验收里如实写明。
 - 主密钥轮换 `airctl system control rekey`（管理员）分三步，每步可单独崩溃恢复：
@@ -320,12 +320,12 @@
 | 角色 | 默认 unit | 配置项 | 说明 |
 |---|---|---|---|
 | 主机代理 | `airctld.socket`、`airctld.service` | 无（由 `admin install` 写入，固定名） | 由 `airctld.socket`/`airctl.service` 改名；与 README、代码注释里已经在用的进程名 `airctld` 一致 |
-| 控制服务 | `airctl.service` | `web.ctl_unit`（默认 `airctl.service`） | 改名后不再与主机代理重名 |
+| 控制服务 | `airctl.service` | `web.control_unit`（默认 `airctl.service`） | 改名后不再与主机代理重名 |
 | 网关 | `gateway-caddy.service` | `gateway.unit`（默认 `gateway-caddy.service`） | 按三统一：系统里没有这个名字的厂商原件，所以 airctl 写底座 unit（运行发行版的 caddy 程序，配置文件路径来自 `gateway.config`）再加 drop-in；发行版自带的 `caddy.service` 部署时手工停用 |
 
 - 核实：`internal/app/install/units.go` 里 `SocketUnit = "airctld.socket"`、`ServiceUnit = "airctl.service"`，验收测试 `test/acceptance/a_release_test.go` 等直接写 `/etc/systemd/system/airctl.service`。若控制服务默认也叫 `airctl.service` 而主机代理不改名，两者冲突。按用户口径解读并已确认：主机代理改名为 `airctld`。
-- `web.ctl_unit`、`gateway.unit` 从“必填、无默认、缺了拒绝启动”改为“有默认值”。
-- 已实现（T-61、T-62）：`install.SocketUnit`/`ServiceUnit` 为 `airctld.socket`/`airctld.service`；`install.DefaultCTLUnit`、`DefaultGatewayUnit` 在解析配置时补到缺省的 `web.ctl_unit`、`gateway.unit`；代码、harness、文档里的旧名全部替换，不留别名、不写迁移（manual-migration 7.10 只写手工步骤）。harness 配置不再写这两个字段，按默认名运行。
+- `web.control_unit`、`gateway.unit` 从“必填、无默认、缺了拒绝启动”改为“有默认值”。
+- 已实现（T-61、T-62）：`install.SocketUnit`/`ServiceUnit` 为 `airctld.socket`/`airctld.service`；`install.DefaultControlUnit`、`DefaultGatewayUnit` 在解析配置时补到缺省的 `web.control_unit`、`gateway.unit`；代码、harness、文档里的旧名全部替换，不留别名、不写迁移（manual-migration 7.10 只写手工步骤）。harness 配置不再写这两个字段，按默认名运行。
 - 已实现（T-63）：网关是主机代理托管的固定组件，不是登记服务。配置项 `gateway.program`（默认 `/usr/bin/caddy`）与 `gateway.user`（默认 `caddy`）；底座 unit 由主机代理按本地配置渲染，ExecStart 在底座里；网关 drop-in 走 `machine.CheckGatewayDropIn`（只许加固项），通用 `CheckDropIn` 不变；程序可信性 `machine.CheckTrustedProgram`（整条目录链 root 所有、组和其他人不可写，符号链接解析后同样检查），主机代理启动时和每次写底座前检查。`gateway.install` 一个计划三步（`gateway.register`、`gateway.base`、`gateway.dropin`）；`gateway apply` 网关未安装时拒绝，第一次 apply 启动网关；`gateway restart` 是 `gateway.restart` 计划，主机代理沿用 `SelfRestart` 先回执再重启，回执格式同 `system control restart`。fakecaddy 是独立程序 `airctl-fakecaddy`，harness 把 `gateway.program` 指向它，由底座 unit 运行；测试经 Caddy 管理接口读当前配置。卸载留到第⑥步。（COD-37 把这一套整体删除：网关改为控制服务的子进程，见下面“gateway-child 批次”。）
 
 ---
@@ -412,7 +412,7 @@
 | sshd 片段 | 独立片段文件 | 不改 `sshd_config` 主文件 |
 | sudoers | `/etc/sudoers.d/` 下独立文件 | 不改主文件 |
 | 网关与 Caddy 不持凭证 | 站点只按名字引用证书；私钥经 `LoadCredentialEncrypted` 交付 | 网关配置泄露不等于私钥泄露 |
-| unit 名配置注入 | `web.ctl_unit`、`gateway.unit` 有默认值、可覆盖 | 代码里不写死部署细节 |
+| unit 名配置注入 | `web.control_unit`、`gateway.unit` 有默认值、可覆盖 | 代码里不写死部署细节 |
 | SPI 实现的选择 | 组合根编译期组装；后端按配置名从已编译实现中选 | 业务代码不知道具体实现 |
 | 机器安全底线 | `domain/machine` 的白名单，不依赖业务 | 控制服务怎么变，主机代理的底线不变 |
 | 模块之间 | 端口接口 + 模块契约（拥有的仓库、提供、订阅） | 模块之间不 import 彼此 |
@@ -457,7 +457,7 @@
 | 10 | TOTP 密钥只靠数据库文件权限保护，5 次锁 15 分钟（`fe17636`） | **改为** systemd-creds 体系加密（4.3），锁定规则可配，提示模糊 | [4.4](#d4-4) | `T-50`～`T-52` |
 | 11 | 原生服务给最小底座 unit（`48d30ce`） | **纳入** systemd 三统一 | [6.1](#d6) | `T-60` |
 | 12 | 卸载收编服务总是重启（`48d30ce`、`5d10c47`） | **改为**勾选式确认是否重启 | [7.1](#d7) | `T-70` |
-| 13 | `web.ctl_unit`、`gateway.unit` 必填无默认（`c93f1a7`、`4a0c221`） | **改为**有默认值：主机代理 `airctld.service`、控制服务 `airctl.service`、网关 `gateway-caddy.service`（按用户口径解读，用户已确认） | [6.2](#d6) | `T-61`～`T-63` |
+| 13 | `web.control_unit`、`gateway.unit` 必填无默认（`c93f1a7`、`4a0c221`） | **改为**有默认值：主机代理 `airctld.service`、控制服务 `airctl.service`、网关 `gateway-caddy.service`（按用户口径解读，用户已确认） | [6.2](#d6) | `T-61`～`T-63` |
 | 14 | 34 个结构性跳过没有逐条核对，修补单独提交（`7e6c72a`） | **改为**逐条核对，并 fixup 合回原提交 | [15.8](#t-skip) | `T-100`、`T-101` |
 
 授权章节的反向引用：3.2 的并集 ← 条目 2；3.4、3.5、3.6 ← 条目 3；3.9 ← 条目 1、4、5；3.3 的 zookie 借鉴服务于条目 1（授权迁到控制服务之后的一致性）。
@@ -553,7 +553,7 @@ flowchart TD
 | 任务 | 来源 | 范围 | 删除 | 验收 |
 |---|---|---|---|---|
 | `T-01` 控制面代码树与层规则 | D-1、D-16 | 新增 `internal/control/{domain,port,app,adapter/sqlite,server}`；`internal/archtest/layers.go`、`archtest.go` 加规则 `control-imports`（控制面不能 import `internal/app/**`、`internal/spi`、`internal/host/**`、`internal/daemon`）与 `daemon-imports`（数据面不能 import `internal/control/**`） | — | `TestLayerTable`、`TestRepositoryFollowsArchitecture`；`TestCheckerCatchesViolations` 新增正反例 |
-| `T-02` 控制服务自有库 | D-2 | 新增 `internal/control/adapter/sqlite`（第 2.2 节归控制服务的表 + `policy_role_versions`、`policy_assignments`、`host_users`、`host_groups`、`event_cursor`）；`airctl.service` 的 `StateDirectory=airctl` | — | 新增 `TestCTLSchemaFresh`（新库建表、重开不重建）；库文件 0600、目录 0700 的检查 |
+| `T-02` 控制服务自有库 | D-2 | 新增 `internal/control/adapter/sqlite`（第 2.2 节归控制服务的表 + `access_role_versions`、`access_assignments`、`host_users`、`host_groups`、`event_cursor`）；`airctl.service` 的 `StateDirectory=airctl` | — | 新增 `TestCTLSchemaFresh`（新库建表、重开不重建）；库文件 0600、目录 0700 的检查 |
 | `T-03` 主机代理 8 张表 | D-2 | `internal/adapter/sqlite/sqlite.go`、`sqlite_test.go`、`busy_test.go`；`internal/port/*` | 删除 `identity_*`、`policy_*`、`approvals`、`drift_state`、`secret*`、`groups`、`users`、`sshkeys`、`gateway_sites`、`monitor_findings`、`notification*`、`audit`、`settings` 的 DDL 与仓库代码；`monitor_items`/`monitor_scans` 改名 `fs_items`/`fs_scans` | 新增 `TestDaemonSchemaTables` 断言恰好 8 张表；`rg 'CREATE TABLE' internal/adapter/sqlite` 只出现这 8 个名字 |
 | `T-04` 内部通道意图协议 | D-1、D-16 | `internal/api/plan.go`（plan：一组意图 + 幂等键 + 每步期望摘要，严格解码）、`ops.go`；`operations.idem_key` 与 `journal.BeginKeyed`；内部通道操作 `plan.query`（按幂等键查结果，daemon-spi.md 第 7 节） | 主机代理上的业务操作名（`service.*`、`identity.*`、`policy.*` 等）随模块搬迁从主机代理的操作表删除 | `TestIntentEnvelopeStrict`（未知字段、未知意图、读意图、坏键拒绝）；`TestIdempotencyKey`（同键只建一个操作）；`TestPlanQuery` |
 | `T-05` 业务模块搬到控制面 | 条目 1、D-1 | `internal/app/{identity,policy,authz,notify,audit,secret,service/approval,gateway,monitor,account,sshkey,settings}`、`internal/domain/{account,identity,oidc,notify,secretref,sshkey,service,gateway,monitor,audit,access}` → `internal/control/...`；`internal/adapter/{argon2id,channel,sshkeygen}` → 控制面 | 主机代理侧这些包整体删除；`domain/access` 缩成 `domain/machine.Caller` | `rg -l 'app/identity|app/policy|app/authz' internal/app internal/daemon cmd/airctl/daemon.go` 为空；`internal/testkit/world` 的对应用例迁到控制面后全部通过 |
@@ -572,8 +572,8 @@ flowchart TD
 
 | 任务 | 来源 | 范围 | 删除 | 验收 |
 |---|---|---|---|---|
-| `T-20` 多角色并集 | 条目 2；3.4 | `internal/control/app/policy`、`control/app/authz`、`control/app/identity/accounts.go`；表 `policy_assignments`；CLI `identity account role add/remove` | `identity_accounts.role` 列与索引；`identity account set-role` 命令 | 新增 `TestRoleUnionOfAssignments`、`TestNoRoleOnlySelf` |
-| `T-21` `user` 预置模板与版本表 | 条目 3；3.5 | `internal/control/domain/policy`（预置模板与摘要）；表 `policy_role_versions`、`policy_roles.current_version` | `policy_permissions` 表与代码 | 新增 `TestManagedTemplateDigestStable`、`TestVersionsImmutable`（仓库没有更新、删除版本的方法） |
+| `T-20` 多角色并集 | 条目 2；3.4 | `internal/control/app/policy`、`control/app/authz`、`control/app/identity/accounts.go`；表 `access_assignments`；CLI `identity account role add/remove` | `identity_accounts.role` 列与索引；`identity account set-role` 命令 | 新增 `TestRoleUnionOfAssignments`、`TestNoRoleOnlySelf` |
+| `T-21` `user` 预置模板与版本表 | 条目 3；3.5 | `internal/control/domain/policy`（预置模板与摘要）；表 `access_role_versions`、`access_roles.current_version` | `policy_permissions` 表与代码 | 新增 `TestManagedTemplateDigestStable`、`TestVersionsImmutable`（仓库没有更新、删除版本的方法） |
 | `T-22` 修改、重置、回滚 | 条目 3；3.5 | `control/app/policy`；CLI `access role show/history/edit/reset/rollback`；`--expect-version` | `policy grant/revoke` 命令（由 `access role edit` 取代） | 新增 `TestResetPublishesTemplateAsNewVersion`、`TestRollbackMovesPointer`、`TestEditStaleVersionConflict`（`AIR-CONFLICT`） |
 | `T-23` 新预置默认只提示 | 条目 3；3.6 | `control/app/policy` 启动检查、`control/app/notify` | — | 新增 `TestTemplateChangeNotifiesOnly`（生效版本不变、恰好一条去重通知、差异正确） |
 | `T-24` 删除 `operator` 预置（已在第①步随控制面搬迁完成：ctl.db 不种任何自定义角色） | 条目 3 | `cmd/airctl/daemon.go`（`sqlite.Seed{Role: install.OperatorRole, Ops: install.OperatorOps}`）、`internal/app/install/config.go`（`OperatorRole`、`OperatorOps`）、`internal/adapter/sqlite/sqlite.go`（`Seed` 与 `create` 里的种子）、`sqlite_test.go`、`internal/testkit/teststore/teststore.go`、`internal/testkit/world/world.go`、`world/policy_test.go`、`internal/app/authz/authz_test.go`、`internal/app/identity/identity_test.go`、`test/acceptance/{main_test.go,p_policy_test.go,security_test.go}`；文档 `architecture.md`、`modules.md`、`graph/*`、`manual-migration.md`；i18n：`internal/i18n/catalog/*.json` 现在没有 `operator` 文案（已核实），保持为空 | `OperatorRole`、`OperatorOps`、`Seed` 类型及其参数 | `rg -n -i operator --glob '!docs/archive/**'` 只剩自定义角色示例里的说明性文字或为空；新增 `TestFreshDBHasNoCustomRoles` |
@@ -607,7 +607,7 @@ flowchart TD
 |---|---|---|---|---|
 | `T-60` 三统一 | 条目 11；6.1 | `internal/adapter/unitfile`、`systemdbus`（后续 `host/systemd`）、`internal/domain/unit` 的渲染 → 控制面 | 任何写整份厂商 unit 的代码（若残留） | `TestVendorUnitUntouched`、`TestBaseUnitMarkerAndInstall`、`TestDropInOnlyPath`、`TestNoExecReloadInDropIn`；harness：systemd 257 上底座 + drop-in 能加载 |
 | `T-61` 主机代理改名 `airctld` | 条目 13；6.2 | `internal/app/install/units.go`（`SocketUnit`、`ServiceUnit`）、`internal/daemon/transport.go`、`test/acceptance/{a_release_test.go,functional_test.go,security_test.go,zz_crash_test.go}`、README、`docs/spec/*` | `airctld.socket`/`airctl.service` 作为主机代理名的一切出现 | `rg -n 'airctl\.socket'` 为空；harness：`admin install` 后 `airctld.service` active |
-| `T-62` 内置 unit 默认值 | 条目 13 | `internal/app/install/config.go`（`WebConfig.CTLUnit`、`GatewayConfig.Unit`）→ 新配置位置；`internal/app/service/builtin.go` | “缺了拒绝启动”的校验 | `TestWebSection`、`TestGatewaySection` 改为断言默认 `airctl.service`、`gateway-caddy.service` |
+| `T-62` 内置 unit 默认值 | 条目 13 | `internal/app/install/config.go`（`WebConfig.ControlUnit`、`GatewayConfig.Unit`）→ 新配置位置；`internal/app/service/builtin.go` | “缺了拒绝启动”的校验 | `TestWebSection`、`TestGatewaySection` 改为断言默认 `airctl.service`、`gateway-caddy.service` |
 | `T-63` 网关底座 unit | 6.2 | `internal/app/gateway/unit.go` → 控制面渲染 + 意图 `unit.dropin.apply`（带底座） | — | `TestGatewayBaseUnitRender`；harness：`gateway.restart` 先回执再重启 |
 
 ### 15.6 卸载与确认（排期 ⑥）
@@ -625,8 +625,8 @@ flowchart TD
 | 任务 | 来源 | 范围 | 删除 | 验收 |
 |---|---|---|---|---|
 | `T-80` 内部通道 CA 与双向 TLS 准入 | D-13 | 新增 `internal/app/linkca`；`internal/daemon` 加 `MutualTLSAdmission`；控制面 `Link` 加双向 TLS 实现 | 配置里“写 `mutual_tls` 即拒绝”的占位校验 | `TestMutualTLSAdmission`（无证书、吊销证书、他 CA 证书被拒）；`creds-open` 只允许 `app/linkca` | 已完成（见 modules.md“内部通道 CA”） |
-| `T-80b` 远程 CLI 双向 TLS | D-13、条目 9 | `control/app/cert`（`cert.remote_cli.*`）、意图 `linkca.issue`/`linkca.revoke`、主机代理 `system.link.certs`/`system.remote.verify`、`server.TLSAdmission`、CLI `--link-cert` 与 `cert remote-cli request` | 远程 CLI “只能回环”的校验（mutual_tls 下） | `TestCertRemoteIssueRevoke`、`TestRemoteEntryMutualTLS`；harness：控制服务内部通道与远程 CLI 全走双向 TLS，崩溃帧覆盖两个新意图 | 已完成 |
-| `L-1` 控制服务内部通道证书吊销 | D-13 | `cert.channel.list`/`cert.channel.revoke`（意图 `linkca.issue` 目标 `ctl`，吊销即换发）、`Link.Rotate` 加锁作为续期与吊销的唯一入口、主机代理每帧复查 `CA.Valid`、远程 CLI 入口每个请求复查 `system.remote.verify`、`issued.json` 按文件身份缓存、`system.link.certs` 与 `api.LinkCert`、`cert.remote_cli.revoke` 带 reason 并经 `Planner.Change`、事件 `cert.channel_revoked`/`cert.channel_revoke_failed`/`cert.remote_cli_revoked` | 旧的远程证书记录 op 与结果类型、“吊销从下一个连接起生效” | `TestCertLinkRevoke`、`TestLinkCACheck`、`TestRecordCacheFollowsTheFile`、`TestRemoteEntry`；harness：`TestS_LinkCertRevoke`、崩溃帧 linkca-issue-ctl、`TestCR_CTLLinkRevokeCrash` | 已完成 |
+| `T-80b` 远程 CLI 双向 TLS | D-13、条目 9 | `control/app/cert`（`cert.remote_cli.*`）、意图 `linkca.issue`/`linkca.revoke`、主机代理 `system.channel.certs`/`system.remote.verify`、`server.TLSAdmission`、CLI `--remote-cert` 与 `cert remote-cli request` | 远程 CLI “只能回环”的校验（mutual_tls 下） | `TestCertRemoteIssueRevoke`、`TestRemoteEntryMutualTLS`；harness：控制服务内部通道与远程 CLI 全走双向 TLS，崩溃帧覆盖两个新意图 | 已完成 |
+| `L-1` 控制服务内部通道证书吊销 | D-13 | `cert.channel.list`/`cert.channel.revoke`（意图 `linkca.issue` 目标 `ctl`，吊销即换发）、`Link.Rotate` 加锁作为续期与吊销的唯一入口、主机代理每帧复查 `CA.Valid`、远程 CLI 入口每个请求复查 `system.remote.verify`、`issued.json` 按文件身份缓存、`system.channel.certs` 与 `api.ChannelCert`、`cert.remote_cli.revoke` 带 reason 并经 `Planner.Change`、事件 `cert.channel_revoked`/`cert.channel_revoke_failed`/`cert.remote_cli_revoked` | 旧的远程证书记录 op 与结果类型、“吊销从下一个连接起生效” | `TestCertLinkRevoke`、`TestLinkCACheck`、`TestRecordCacheFollowsTheFile`、`TestRemoteEntry`；harness：`TestS_LinkCertRevoke`、崩溃帧 linkca-issue-ctl、`TestCR_CTLLinkRevokeCrash` | 已完成 |
 | `T-81` 站点证书、ACME、到期提醒 | D-13 | 新增 `internal/control/{domain,app}/cert`、表 `certs`（只存公开信息）与 `acme_accounts`（账号私钥 `port.Sealer` 封存、`SealedColumns`、rekey）、`control/adapter/acme`（唯一可引入 `x/crypto/acme`）、主机代理只读请求 `system.cert.keygen` 与意图 `cert.key.import`/`cert.install`/`cert.remove`；测试用自写的假 ACME 服务器，不连外网 | — | `TestCertPrivateKeyNeverStored`、`TestExpiryNotice`（用 `Clock`）、删除仍被站点引用的证书被拒；崩溃帧覆盖三个新意图 | 分批：主机代理意图已完成（`TestSiteCertIntents`，崩溃帧 `cert-*` 与导入私钥的明文扫描）；手工导入、列表、删除已完成（`TestCertImportListDelete`、harness `TestCERT_ImportListDelete`）；ACME 已完成（`TestCertACMEIssue`、`TestACMEChallengeRoute`、`TestIssueAgainstFakeServer`）；到期提醒与自动续期已完成（`TestExpiryNotice`、`TestCertAutoRenew`、`TestCertRenewBackoff`、`TestRenewPrincipalOnlyRenews`，harness `TestCR_CTLCertCrash`）|
 | `T-82` 证书落位与网关加载 | D-13、条目 9 | 控制服务编排（`control/app/gateway`）：请主机代理把被引用证书落位到网关运行目录（tmpfs）下的落位根目录（内部通道请求 `system.cert.place`，目标 `<root>/<证书名>-<链摘要前 16 位>`，私钥由主机代理解封），再经网关端口 `Load`（只加载从 `gateway.Config` 渲染的配置，落位根目录只许出现在 tls 行）和 `Verify`（SNI 握手比对叶子指纹、`/config/`）；失败回滚到 ctl.db `gateway_applied` / `gateway_placed` 记录的上次通过的配置，发 `gateway.load_failed`、`gateway.rolled_back` 或 `gateway.rollback_failed` 并通知管理员；成功后 `system.cert.prune` 只留生效目标。网关 unit 变为 active（按 MainPID 判重）、证书安装时由控制服务循环重新落位并加载，防抖 1 秒、同一时间只跑一次、失败退避；失败发 `gateway.placement_failed` 并通知管理员，恢复发 `gateway.placement_recovered`。站点引用检查只在控制服务 `cert.delete` | 网关渲染里的 `$CREDENTIALS_DIRECTORY` 证书路径；主机代理里的网关程序适配器与站点配置存档（archtest `no-caddy`） | `TestCheckAdaptedRefusesOtherUsesOfThePlacementRoot`、`TestRuntimeLoadsAndVerifiesThePlacedLeaf`；`app/placement` 的 `TestPlace*`、`TestPruneKeepsOnlyTheNamedTargets`；world `TestGatewayPlacesCertificates`、`TestGatewayLoadFailureRollsBack`、`TestPlacement*`、`TestCertDeleteRefusedWhileASiteReferences`；harness `TestG_GatewayServesImportedCertificate`（导入自签名证书、apply 后网关用落位文件提供 TLS，核对证书指纹）、`TestCR_CTLGatewayConverges`（落位后、加载后崩溃，重启收敛）、`TestSYS_BuiltinServices`（重启后站点自动重新加载） | 已完成 |
 
@@ -759,7 +759,7 @@ flowchart TD
 
 ### 15.20 T-20/T-24：多角色并集、Self 类与无种子角色 <a id="t-20-24"></a>
 
-- 数据：`identity_accounts` 删掉 `role` 列与索引（直接重建，不做迁移）；新表 `policy_assignments(account, role)`，主键 `(account, role)`，账号删除级联删除。角色外键留到 T-21（届时 `policy_roles` 有内置角色行），T-20 在应用层校验角色存在。
+- 数据：`identity_accounts` 删掉 `role` 列与索引（直接重建，不做迁移）；新表 `access_assignments(account, role)`，主键 `(account, role)`，账号删除级联删除。角色外键留到 T-21（届时 `access_roles` 有内置角色行），T-20 在应用层校验角色存在。
 - 接口：`identity.account.set_role` 与 CLI `set-role` 删除，换成 `identity.account.role.add` / `identity.account.role.remove`（AdminOnly，按住确认；CLI `identity account role add|remove NAME ROLE`）；`identity account create` 的 `--role` 可重复、可省略（省略即无角色）。`whoami` 与 `identity.account.list` 的 `role` 字段换成 `roles` 数组；OIDC 令牌删掉 `role` 声明（令牌只放 `sub`，每次按 `sub` 重新判断）。
 - 求值：`policy.Subject.Roles`；任一角色是 `admin` 即全权；ServiceOp 匹配所有角色权限的并集。还有人持有的自定义角色不能删除（`AIR-CONFLICT`），原来"删除角色时持有者改回 member"的逻辑删掉。
 - 新类别：`Entry`（入口在认出账号之前的表单，匿名可做：login、logout、OIDC discovery/jwks/token）与 `Self`（只作用于调用者自己，任何已登录账号可做：whoami、TOTP begin/confirm、OIDC authorize、notify list/count、policy explain）。`RoleRead` 改为"持有任一角色"；没有角色的账号只剩 `Self` 和本人资源上的 `OwnerOrAdmin`，其余以 `no-role` 拒绝。`Self` 永远不能放进角色：`policy.CheckDelegable` 拒绝（`AIR-INVALID`），archtest `TestSelfOpsNeverInRoles` 对整张控制面操作表检查。
@@ -770,7 +770,7 @@ flowchart TD
 
 - 内置默认角色直接改名 `user`（`policy.RoleUser`），不留别名、不做迁移代码；主机代理 `internal/domain/access` 里不再有任何角色（删掉 `RoleAdmin`/`RoleMember`/`BuiltinRole` 和 `Subject.Role`：主机代理只认内部通道调用方）。角色只存在于控制面 `control/domain/policy`。
 - `admin` 锁死：以它为名的创建、删除、加规则一律 `AIR-INVALID`，root 也一样（`TestAdminImmutable`）。`user` 的可改、可重置、版本表在 T-21/T-22。
-- `rg -n '"member"' internal` 为空；CLI、i18n、测试夹具、文档同步改名；`access role delete` 的帮助改成"仍有账号持有时拒绝"（随 T-20 的语义）。手工迁移文档的 SQL 同步到无 `role` 列 + `policy_assignments`。
+- `rg -n '"member"' internal` 为空；CLI、i18n、测试夹具、文档同步改名；`access role delete` 的帮助改成"仍有账号持有时拒绝"（随 T-20 的语义）。手工迁移文档的 SQL 同步到无 `role` 列 + `access_assignments`。
 
 ### 15.22 控制服务本地写崩溃后的结算 <a id="local-commit-settle"></a>
 
@@ -787,21 +787,21 @@ flowchart TD
 - 模型（`control/domain/policy`）：角色 `Role{Name, Builtin, Note, Current}`；规则 `Rule{Ops, Selector}`；版本 `Version{Role, Version, Rules, Digest, Source, TemplateDigest}`。`Canonical` 把规则规范化（列表排序去重，规则按 JSON 排序去重），`Digest` 是规范化 JSON 的 sha256。`MemberTemplate` 是 user 的预置模板：全部公开读的显式列表，archtest `TestMemberTemplateIsThePublicReads` 对照主机代理与控制服务两张操作表，`TestManagedTemplateDigestStable` 钉住摘要常量。
 - 类别：`Class.Delegable` = role-read + service-op。`CheckRules`：op 必须存在且可委派；Self 类单独报"never part of a role"；通配符（`service.*`）只选 service-op，至少选中一个；带选择器的规则不能列公开读。违反一律 `AIR-INVALID`。
 - 求值：role-read 由"持有任一角色"收紧为"某个所持角色的生效版本按名字列出该 op"；service-op 按所有角色生效版本的规则并集匹配选择器。决定的规则写 `role/<名字>@<版本>`，取代 `builtin/role-read` 与 `permission:<id>`。`authz` 只在可委派类别、非 admin、有角色时，用一个读事务取所有角色的生效版本。
-- 表：`policy_roles` 加 `builtin`、`current_version`（CHECK：只有 admin 为 NULL），建库插入内置行 admin 与 user（user 第 1 版 source=factory，`created_by=airctl`，`created_at=0`：适配器不读时钟）；新表 `policy_role_versions`（主键 `(role, version)`，外键级联，`source` CHECK，UPDATE 触发器拒绝）；`policy_assignments.role` 外键到 `policy_roles`；`policy_permissions` 删除。旧库不迁移，直接重建。
+- 表：`access_roles` 加 `builtin`、`current_version`（CHECK：只有 admin 为 NULL），建库插入内置行 admin 与 user（user 第 1 版 source=factory，`created_by=airctl`，`created_at=0`：适配器不读时钟）；新表 `access_role_versions`（主键 `(role, version)`，外键级联，`source` CHECK，UPDATE 触发器拒绝）；`access_assignments.role` 外键到 `access_roles`；`policy_permissions` 删除。旧库不迁移，直接重建。
 - 操作：`access.role.show/history`（AdminOnly 读）；`access.role.create`（角色行 + 第 1 版，standard）；`access.role.edit/reset/rollback`（critical，都带 `expect_version`，生效版本不符 `AIR-CONFLICT`，admin `AIR-INVALID`，reset 只对 user，rollback 追加 source=rollback 的副本）；`access.role.delete` 级联删版本。`policy.grant`、`policy.revoke` 及其参数、结果、CLI 命令删除；`access.show` 只返回角色与生效版本号。CLI `--rules FILE|-` 读 JSON 规则数组（`-` 需要 `--yes`）。
 - 事务：每个写是一个 ctl.db 事务（读指针、比较、追加版本、移动指针都在里面），崩溃点 `ctl.policy:before-commit`（事务内）与 `ctl.policy:after`（提交后）。策略模块不发业务事件。
 - 测试：`TestCheckRules`、`TestCanonicalDigest`、`TestPublicReadNeedsListing`、`TestManagedTemplateDigestStable`（domain）；`TestFreshDBHasNoCustomRoles`、`TestVersionsImmutable`（ctl.db）；`TestMemberTemplateIsThePublicReads`、`TestSelfOpsNeverInRoles`（archtest）；`TestEditStaleVersionConflict`、`TestResetPublishesTemplateAsNewVersion`、`TestRollbackMovesPointer`、`TestPolicyRuleValidation`（world）；验收 `TestP_PolicyRoles` 与崩溃 `TestCR_CTLPolicyCrash`（create/edit/rollback/reset/delete × 两个崩溃点）。夹具：ops 持有 deployer 与 user，alice 持有 alice 与 user。
 
 ### 15.24 预置默认变化只提示（T-23） <a id="factory-notice"></a>
 
-- 建库时 `policy_template` 记下 user 预置模板的摘要（状态 `adopted`，与内置行同一个事务）。
+- 建库时 `access_template` 记下 user 预置模板的摘要（状态 `adopted`，与内置行同一个事务）。
 - 控制服务启动时（账号清扫之后、开始服务之前）`policy.Module.CheckTemplate` 比较 `policy.MemberTemplate` 的摘要与记下的摘要：相同什么都不做；不同则给管理员发一条通知（主题 `access.template_changed`，事件键与去重键都是 `access.template.user:<新摘要>`，正文列出重置到新模板会增加和去掉的 op、当前生效版本号和 `reset --expect-version` 命令），再记下新摘要。user 的生效版本从不自动改变，采纳新模板是管理员的 `access role reset`。
 - 先存通知后记摘要：两步之间崩溃，下次启动会再检查一次，事件键保证通知只有一条。两步都不在请求里，不受"一个请求一个写事务"约束。
 - 测试：`TestTemplateChangeNotifiesOnly`（world：模板未变不提示；模拟升级后只通知管理员一次、重复检查不重复、user 仍是管理员编辑的版本；记下后再次启动无新通知）。
 
 ### 15.25 授权版本号（T-26） <a id="authz-revision"></a>
 
-- 存储：建库时 `meta` 写入 `authz_revision=0`；七个触发器（`policy_roles` 插入与删除、`policy_role_versions` 插入、`policy_assignments` 插入与删除、`identity_accounts` 的 `disabled` 或 `host_user` 变化、账号删除）在同一事务里加一。失败登录计数等其他账号字段的更新不动它。
+- 存储：建库时 `meta` 写入 `authz_revision=0`；七个触发器（`access_roles` 插入与删除、`access_role_versions` 插入、`access_assignments` 插入与删除、`identity_accounts` 的 `disabled` 或 `host_user` 变化、账号删除）在同一事务里加一。失败登录计数等其他账号字段的更新不动它。
 - 判断：`authz.Policy` 的仓库视图是 `authz.Repo`（`AuthzRevision`、`Account`、`RolesOf`、`Current`），一次判断只开一个读事务；`policy.Decision.Revision` 记下所用的版本号。账号在快照里不存在或已停用 → `builtin/deny`。
 - 回复：`api.Response.authz_revision`（见 api.md）。
 - 长连接：分发器在每条流式消息（本地 `system.events` 跟随与转发给主机代理的流）发出前读当前版本号，和上次放行时的不同就用同一资源重新判断；不再允许 → 流以 `AIR-DENIED` 结束（"the permission was withdrawn"），审计 result 记为该错误。空闲的事件流每 30 秒发一次心跳，撤销最迟在下一条消息或心跳时生效。
@@ -843,7 +843,7 @@ flowchart TD
 - 实现 `control/adapter/masterkey`：标准库 AES-256-GCM，随机数来自 `port.IDs`；主密钥由 `fsx.ReadCredential` 从 `$CREDENTIALS_DIRECTORY/ctl-master` 读出（不跟随符号链接、必须恰好 32 字节），缺失或长度不对拒绝启动。
 - 主机代理侧的 `Unseal`（原 `port.Unsealer`）已删除，`Creds` 只剩封存与校验。
 - 意图 `cred.seal`（generate 来源）已实现：执行器 `app/plan.Credentials`，路径 `<state>/creds/<owner>/<name>.cred`，随机值经 `port.IDs.Secret` 取得、封存后立即清零；expect 空表示新建，非空表示替换该摘要的密文；撤销是删除新密文或恢复旧密文，登记为 owned `cred-file`。inline 来源仍随 T-82。
-- 安装：`airctl admin install` 在有 web 段时写控制服务 unit 的 drop-in `<unit_dir>/<web.ctl_unit>.d/airctl-master-key.conf`（`LoadCredentialEncrypted=ctl-master:/aircreach/.system/state/creds/airctl/ctl-master.cred`），经 D-Bus `DaemonReload`；主机代理起来后，若密文不存在，以本机 root 发一个 `cred.seal` generate plan（键 `install:ctl-master:<id>`）由主机代理生成并封存主密钥；已存在则保留（库里的行仍用它加密）。drop-in 计入安装快照，回滚一并还原，卸载时删除；主密钥密文属于数据，卸载保留。
+- 安装：`airctl admin install` 在有 web 段时写控制服务 unit 的 drop-in `<unit_dir>/<web.control_unit>.d/airctl-master-key.conf`（`LoadCredentialEncrypted=ctl-master:/aircreach/.system/state/creds/airctl/ctl-master.cred`），经 D-Bus `DaemonReload`；主机代理起来后，若密文不存在，以本机 root 发一个 `cred.seal` generate plan（键 `install:ctl-master:<id>`）由主机代理生成并封存主密钥；已存在则保留（库里的行仍用它加密）。drop-in 计入安装快照，回滚一并还原，卸载时删除；主密钥密文属于数据，卸载保留。
 - 轮换已实现（见 4.3）：`identity.MasterKeys`（启动时核对 ID、重新封存、审计）、`port.SealedColumns` 登记表与 `SealedRepo`、主机代理 `system.control.rekey` 与 `system.control.rekey.promote`；archtest 规则 sealed：生产代码里每个 `Binding` 的表名必须是登记过的字符串字面量，新增封存用途不登记就编译期之外的检查失败。测试：`TestRekeyResealsEveryRow`（world：全部行换钥、旧钥一行也解不开、审计意图与结果、转正前重启只请求转正、转正后正常、未知钥拒绝启动）、`TestKeyIDDerived`、崩溃套件 `system.control.rekey` 与 `system.control.rekey.promote` 各三个崩溃点、harness `TestSYS_CTLRekey`（轮换后 drop-in 一行、正式密文已换、每行密文都变了、审计两条、用户能登录、OIDC 能签发）。
 - 测试与 harness：`TestCredSealGenerate`（world：新建、无 expect 覆盖被拒、按摘要替换、失败 plan 回滚删除新文件与目录、非法 target 与字节数被拒）；崩溃套件新增 `cred-seal`（planned/prepared/applied 三点，提交与否和文件是否存在一致）；harness `TestCTLServiceMasterKeyFromInstall`（主密钥由安装经主机代理封存、root 0600、owned 登记；drop-in 内容正确；拿掉 drop-in 后控制服务拒绝启动并在 journal 写明原因，放回后恢复）；`TestS_CredSealLeavesNoPlaintext`（以 root 解开探针凭据，值不在 `airctl.db`、`ctl.db`、journal 备份、临时目录、journald 和回复里）。harness 不再生成主密钥，所有外部进程（含后台进程）都经 `execx`（新增 `execx.Start`），archtest 规则 exec 对测试与测试支撑同样适用。
 - 验收：`TestSealedRowBoundToKey`（换行、换表、换算法、换成 TOTP 用途都解不开）；`TestCTLDBHoldsNoPlaintextPrivateKey`（三种算法各建密钥并轮换一次后，`ctl.db`、WAL、共享内存里找不到任何私钥的 DER 或私钥标量）。

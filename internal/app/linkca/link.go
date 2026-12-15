@@ -18,7 +18,7 @@ import (
 // drops a connection still on the revoked certificate at its next frame.
 type Link struct {
 	CA   *CA
-	Name string // api.LinkCTL, api.LinkRemote
+	Name string // api.ChannelCTL, api.ChannelRemote
 	File string // the holder's bundle
 	GID  int    // the holder account's group (reads the bundle)
 	// Server makes a server certificate named ServerName.

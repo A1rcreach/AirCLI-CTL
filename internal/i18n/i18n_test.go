@@ -1,8 +1,8 @@
 package i18n
 
 import (
-	"regexp"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -11,7 +11,6 @@ func TestCatalogsComplete(t *testing.T) {
 	if !slices.Contains(Locales(), "zh-CN") || !slices.Contains(Locales(), "en") {
 		t.Fatalf("locales %v", Locales())
 	}
-	ph := regexp.MustCompile(`\{[a-z_]+\}`)
 	en := For("en")
 	for _, l := range Locales() {
 		c := For(l)
@@ -22,11 +21,17 @@ func TestCatalogsComplete(t *testing.T) {
 			}
 			a, _ := en.Lookup(k)
 			b, _ := c.Lookup(k)
-			pa, pb := ph.FindAllString(a, -1), ph.FindAllString(b, -1)
-			slices.Sort(pa)
-			slices.Sort(pb)
+			pa, pb := Params(a), Params(b)
 			if !slices.Equal(pa, pb) {
 				t.Errorf("%s %s: placeholders %v, en has %v", l, k, pb, pa)
+			}
+			for _, p := range pa {
+				if !slices.Contains(Kinds, p.Kind) {
+					t.Errorf("%s: placeholder %s has the unknown kind %q", k, p.Name, p.Kind)
+				}
+			}
+			if strings.Count(a, "{") != len(placeholder.FindAllString(a, -1)) {
+				t.Errorf("%s: a brace that is no {name} or {name:kind} placeholder", k)
 			}
 		}
 		for _, k := range c.Keys() {
@@ -51,5 +56,17 @@ func TestResolveAndRender(t *testing.T) {
 	}
 	if got := For("zh-CN").T("no.such.key", nil); got != "no.such.key" {
 		t.Errorf("missing key %q", got)
+	}
+}
+
+// Kinds of placeholders render for the CLI: a time as given, a duration of
+// seconds the way Go prints it.
+func TestPlaceholderKinds(t *testing.T) {
+	c := For("en")
+	if got := c.T("notify.gateway.process_failed.body", map[string]string{"error": "boom", "retry": "90"}); got != "boom. The next attempt is in 1m30s." {
+		t.Errorf("duration %q", got)
+	}
+	if got := Params("a {x:time} {y} {x:time} {z:duration}"); !slices.Equal(got, []Param{{"x", KindTime}, {"y", KindText}, {"z", KindDuration}}) {
+		t.Errorf("params %v", got)
 	}
 }

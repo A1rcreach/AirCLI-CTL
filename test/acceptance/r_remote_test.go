@@ -49,7 +49,7 @@ func issueRemoteCert(name, key, cert string) {
 }
 
 func remote(args ...string) []string {
-	return append([]string{"--remote", remoteAddr, "--link-cert-key", remoteClientKey, "--link-cert", remoteClientCert, "--session-file", remoteSession}, args...)
+	return append([]string{"--remote", remoteAddr, "--remote-cert-key", remoteClientKey, "--remote-cert", remoteClientCert, "--session-file", remoteSession}, args...)
 }
 
 // R-CLI: a remote airctl reaches the control service's remote CLI entry with
@@ -79,7 +79,7 @@ func TestR_RemoteCLI(t *testing.T) {
 	// a certificate with another key is refused before any request
 	other := "/root/.config/airctl/other.key"
 	must("/usr/local/bin/airctl", "cert", "remote-cli", "request", "--key", other)
-	if r := as("root", "--remote", remoteAddr, "--link-cert-key", other, "--link-cert", remoteClientCert, "--session-file", remoteSession, "identity", "whoami"); r.Code == 0 {
+	if r := as("root", "--remote", remoteAddr, "--remote-cert-key", other, "--remote-cert", remoteClientCert, "--session-file", remoteSession, "identity", "whoami"); r.Code == 0 {
 		t.Fatal("a certificate with another key admitted")
 	}
 	ok(t, "root", remote("identity", "logout")...)
@@ -100,7 +100,7 @@ func TestR_RemoteCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	tmp := func(args ...string) []string {
-		return append([]string{"--remote", remoteAddr, "--link-cert-key", tmpKey, "--link-cert", tmpCert, "--session-file", tmpSession}, args...)
+		return append([]string{"--remote", remoteAddr, "--remote-cert-key", tmpKey, "--remote-cert", tmpCert, "--session-file", tmpSession}, args...)
 	}
 	if r := asIn("root", pw+"\n", tmp("identity", "login", "bob", "--from-stdin")...); r.Code != 0 {
 		t.Fatalf("login with the second certificate: %s", r)
@@ -123,10 +123,10 @@ func TestR_RemoteCLI(t *testing.T) {
 	if r := as("root", tmp("identity", "whoami")...); r.Code == 0 {
 		t.Fatal("a revoked certificate admitted")
 	}
-	list := decode[api.LinkCertsResult](t, ok(t, "adm1", "cert", "remote-cli", "list"))
+	list := decode[api.ChannelCertsResult](t, ok(t, "adm1", "cert", "remote-cli", "list"))
 	var revoked bool
 	for _, c := range list.Certs {
-		if c.Link == "remote/tmp" && c.Serial == issued.Cert.Serial {
+		if c.Channel == "remote/tmp" && c.Serial == issued.Cert.Serial {
 			revoked = c.RevokedAt != 0
 		}
 	}

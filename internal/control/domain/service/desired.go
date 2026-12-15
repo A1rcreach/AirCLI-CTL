@@ -70,10 +70,10 @@ func (d Desired) Validate(origin Origin, rt RuntimeKind) error {
 		return validate.Invalid("invalid policy %q (report|apply|auto)", d.Policy)
 	}
 	if origin == OriginRegistered && d.Policy != PolicyReport {
-		return validate.Invalid("registered services are never changed by airctl: policy must be report")
+		return validate.Invalid("registered services are never changed by AirCreach: policy must be report")
 	}
 	if d.Policy == PolicyAuto && origin != OriginManaged {
-		return validate.Invalid("policy auto is only for services airctl renders itself (origin managed)")
+		return validate.Invalid("policy auto is only for services AirCreach renders itself (origin managed)")
 	}
 	return nil
 }

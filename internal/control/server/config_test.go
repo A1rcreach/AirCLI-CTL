@@ -7,8 +7,8 @@ import (
 )
 
 func TestConfigChoosesTheLinkExplicitly(t *testing.T) {
-	unix := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"unix","path":"/run/airctl-ctl/http.sock"},"daemon":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false}`
-	tcp := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"daemon":{"mode":"tcp","addr":"10.0.0.5:7443","cert_file":"/etc/airctl/link.pem"},"session_ttl_seconds":3600,"read_only":false}`
+	unix := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"unix","path":"/run/airctl-ctl/http.sock"},"agent":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false}`
+	tcp := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"agent":{"mode":"tcp","addr":"10.0.0.5:7443","cert_file":"/etc/airctl/link.pem"},"session_ttl_seconds":3600,"read_only":false}`
 	for _, ok := range []string{unix, tcp} {
 		if _, err := Parse([]byte(ok)); err != nil {
 			t.Errorf("valid config refused: %v", err)
@@ -36,7 +36,7 @@ func TestConfigChoosesTheLinkExplicitly(t *testing.T) {
 // server bundle.
 func TestRemoteListen(t *testing.T) {
 	cfg := func(remote string) string {
-		return `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"daemon":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false,"remote_cli":{` + remote + `,"session_ttl_seconds":3600}}`
+		return `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"agent":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false,"remote_cli":{` + remote + `,"session_ttl_seconds":3600}}`
 	}
 	mtls := func(listen string) string {
 		return cfg(`"listen":"` + listen + `","cert_file":"/etc/airctl/remote.pem"`)
@@ -62,7 +62,7 @@ func TestRemoteListen(t *testing.T) {
 // to DefaultGatewayDir, grace_seconds (1-300) to DefaultGatewayGrace.
 func TestGatewayConfig(t *testing.T) {
 	cfg := func(gw string) string {
-		c := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"daemon":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false`
+		c := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"agent":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false`
 		if gw != "" {
 			c += `,"gateway":{` + gw + `}`
 		}

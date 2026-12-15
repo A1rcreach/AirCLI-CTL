@@ -10,7 +10,7 @@
 - **记账不在 SPI 里。** `exec_log`、`operations`、`owned`、`events` 由 SPI 之上的模块写，SPI 实现不碰数据库。换掉一个实现，记账照样发生。
 - **渲染在控制服务。** 控制服务把业务 spec 渲染成机器意图，例如“把这段内容写成 `web-api.service` 的 drop-in 并重新加载”。主机代理不懂业务 spec，但用一条固定的机器安全底线检查渲染结果（7.3）。
 - **只接两种调用方**：经内部通道准入的控制服务（`control-service`），以及本机 root（`local-root`，应急通道）。授权只在控制服务判断。内部通道 CA 和准入判断在主机代理。
-- **unit 名**：主机代理是 `airctld.socket`（socket 激活）与 `airctld.service`；控制服务是 `airctl.service`（主机代理配置 `web.ctl_unit` 的默认值）。网关不是 unit：它是控制服务的子进程（控制服务配置 `gateway.program`），公网的两个端口由 `airctl-http.socket`、`airctl-https.socket` 绑定并交给控制服务（主机代理配置 `web.gateway_listen`，`admin install` 写这两个 socket unit 和控制服务 unit 的 drop-in `airctl-gateway.conf`）。
+- **unit 名**：主机代理是 `airctld.socket`（socket 激活）与 `airctld.service`；控制服务是 `airctl.service`（主机代理配置 `web.control_unit` 的默认值）。网关不是 unit：它是控制服务的子进程（控制服务配置 `gateway.program`），公网的两个端口由 `airctl-http.socket`、`airctl-https.socket` 绑定并交给控制服务（主机代理配置 `web.gateway_listen`，`admin install` 写这两个 socket unit 和控制服务 unit 的 drop-in `airctl-gateway.conf`）。
 
 ---
 
@@ -71,7 +71,7 @@ flowchart TD
 archtest（`internal/archtest`）的规则，每条在 `testdata/bad` 有反例、在 `testdata/good` 有正例（`TestCheckerCatchesViolations`、`TestCheckerAllowsPermitted`）：
 
 1. **`spi-imports`**：`internal/spi` 只 import `internal/fault` 和 `internal/primitive/*`；层表另外限定 `internal/host/*` 只 import `spi`、`primitive/*`、`fault` 和 `validate`。
-2. **`spi-neutral`**：`internal/spi` 声明的名字（类型、字段、方法、函数、常量、变量）不得含业务词：`Service`、`Gateway`、`Secret`、`Policy`、`Role`、`Approval`、`Site`、`Cert`、`Notif`、`Audit`、`Monitor`、`Finding`、`Spec`、`Revision`、`Session`、`Identity`、`Tenant`、`Airctl`、`Business`。
+2. **`spi-neutral`**：`internal/spi` 声明的名字（类型、字段、方法、函数、常量、变量）不得含业务词：`Service`、`Gateway`、`Secret`、`Policy`、`Role`、`Grant`、`Site`、`Cert`、`Notif`、`Audit`、`Monitor`、`Finding`、`Spec`、`Revision`、`Session`、`Identity`、`Tenant`、`Airctl`、`Business`。
 3. **`spi-callers`**：只有组合根 `cmd`、测试世界 `internal/testkit/world`、验收测试 `test` 和 `host` 包自己的测试能 import `internal/host/*`；其余代码只经 `internal/spi` 的接口用机器。
 4. **`creds-open`**：`Creds.Open` 只能在内部通道 CA（`app/linkca`）、证书落位（`app/placement`）、`host/creds` 与 `testkit/hostfake` 里调用。
 5. **评审口径**：要往 SPI 加原语时，先回答 2.1 的判断标准；答不上来就放到控制服务。
@@ -274,7 +274,7 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 | `cert.install` | 换上证书链。载荷 {chain: PEM，叶子在前，≤64 KiB；handle}；带 handle 时私钥取自只读请求 `system.cert.keygen`（只接受控制服务内部通道，{name, domains} → {csr, handle, fingerprint}：生成 P-256 私钥只留在主机代理内存，TTL 1 小时、最多 16 条，写一条只含名字与公钥指纹的 journal）暂存的那把，取到即删：handle 不存在（用过、过期、被挤出、主机代理重启）为 `AIR-NOT-FOUND`，属于别的证书名为 `AIR-INVALID`，叶子公钥必须等于它，封存为 `key.cred`（写后 `Check`）并写 `key.pub`、删掉 `next.*`，之后从内存删掉；不是 generated 时expect 为当前 `chain.pem` 的 sha256（空表示没有）。叶子证书的公钥必须等于 `next.pub`（否则 `AIR-INVALID`），然后 `next.cred`/`next.pub` 改名为 `key.cred`/`key.pub`、写 `chain.pem`；撤销恢复全部文件。登记 owned `cred-file`（`key.cred`）与 `cert-file`（`chain.pem`） |
 | `cert.remove` | 删除证书目录（不存在为 `AIR-NOT-FOUND`）；撤销恢复全部文件。主机代理不认识网关站点，不做引用检查：控制服务 `cert.delete` 在记录删除的写事务里检查站点引用，以它为准 |
 | `secret.version.seal`、`secret.version.remove` | 控制服务的 secret 版本文件。target 是 secret 名（secretref 规则），路径由主机代理按 `secretref.VersionPath(<state>, name, version)` 推出，不接受任意路径；不带 expect。seal 载荷 {version ≥1, value（1..64 KiB）}：文件已存在即冲突；先登记撤销（删文件、删新建的目录）再 `systemd-creds encrypt` 写 0600 密文并解密核对；value 在写 `operations`、审计之前由 `Plan.Redacted` 去掉（`plan.apply` 标为 Sensitive），错误信息不含 value；只在 unix 内部通道上接受（TCP 内部通道 `AIR-SAFETY-CHECK`）；版本文件登记为 owned `cred-file`，只记密文 sha256，remove 让它出账。remove 载荷 {version}：文件不在是空操作；底线检查扫描 unit 目录下所有 `*.d/*.conf`，被任何 drop-in 引用的文件以 `AIR-CONFLICT` 拒绝；删除前把密文存进 journal 备份，撤销按原路径写回，所以可回滚、不需要 Finality |
-| `linkca.issue`、`linkca.revoke` | 内部通道 CA 的证书，记录只在 `<state>/linkca/issued.json`。target `remote/<名字>`：issue 载荷是远端主机的证书请求（ECDSA P-256，签名校验通过），签发并吊销同名之前的证书；revoke 不带载荷，吊销当前那张。target `ctl`（只在 `web.link` 为 tcp 时接受）：只接受 issue 且不得带载荷，吊销当前证书并以主机代理新生成的私钥换发下一张、原子写证书包，经 `Link.Rotate` 与每小时续期互斥；revoke 对 ctl 一律拒绝（单独吊销等于切断控制服务内部通道）。expect 是控制服务看到的当前序列号，不一致为 `AIR-CONFLICT`；先登记撤销（`issued.json`，ctl 另加证书包）再写，回滚恢复到字节一致 |
+| `linkca.issue`、`linkca.revoke` | 内部通道 CA 的证书，记录只在 `<state>/linkca/issued.json`。target `remote/<名字>`：issue 载荷是远端主机的证书请求（ECDSA P-256，签名校验通过），签发并吊销同名之前的证书；revoke 不带载荷，吊销当前那张。target `ctl`（只在 `web.channel` 为 tcp 时接受）：只接受 issue 且不得带载荷，吊销当前证书并以主机代理新生成的私钥换发下一张、原子写证书包，经 `Link.Rotate` 与每小时续期互斥；revoke 对 ctl 一律拒绝（单独吊销等于切断控制服务内部通道）。expect 是控制服务看到的当前序列号，不一致为 `AIR-CONFLICT`；先登记撤销（`issued.json`，ctl 另加证书包）再写，回滚恢复到字节一致 |
 | `host.user.ensure`、`host.user.remove`、`host.group.ensure`、`host.group.remove`、`host.group.member`、`host.sudoers.put` | 主机用户、组和 sudoers。ensure：不存在就按种类建（建后核对 uid 范围、shell、不在特权组），再按载荷设 shell；member 载荷 {user, present}；sudoers 载荷 {present}，内容由主机代理按固定一行渲染。底线：保留账号、特权组（sudo 除外，且只给普通登录账号）、ops 账号/组、uid 0 一律不动；member 只给普通登录账号（ops 账号可入 sudo 以外的组），别的系统账号一律拒绝（`AIR-SAFETY-CHECK`）；删除 uid<1000 的账号只允许 nologin 且同名主组的服务账号。删除用户（连同家目录）和删除组无法撤销：这类步骤必须独占一个 plan，崩溃恢复时现场核对，账号已不在就前滚提交（`plan.Finality`） |
 | `ssh.keys.apply`、`ssh.keys.generate`、`ssh.keys.cleanup` | 用户的 SSH 密钥，以该用户身份读写 authorized_keys，旧内容存备份作撤销。apply 载荷 {add（公钥行）, enable, disable, remove（指纹）}，expect 是读到的 authorized_keys 摘要（空文件为空串），不一致即冲突；改后的有效密钥集合必须恰好等于声明的增删（C5）。generate 载荷 {file, comment}：主机代理生成密钥对，私钥留在 root 的 `state/generated-keys/<user>/<file>`（不经内部通道传私钥），公钥加进 authorized_keys；撤销删掉这对文件并还原 authorized_keys。cleanup 删掉该用户生成的私钥目录，不可撤销（独占一个 plan，崩溃恢复时目录已不在就前滚）。底线：合法用户名、非保留用户；执行时再核对 uid≠0、uid≥1000 或运维用户、家目录为绝对路径；generate 的 comment 必须是 `<target>@airctl-<name>`。内部通道只读 `state.authkeys`{user} 返回摘要、条目（指纹、类型、注释、是否停用）与已生成密钥的公钥 |
 | `sshd.fragment.apply` | 写 sshd 片段、校验、重新加载 |
@@ -315,7 +315,7 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 授权全部在控制服务判定；主机代理只认两种调用方：经内部通道认证的控制服务（`control-service`）和本机 root（`local-root`），不认具体账号。控制服务处理主机代理的操作分两步：
 
 1. **取事实**：控制服务发 `state.target`（`{op, params}`，请求带 `acting` 说明为哪个账号问），主机代理用该操作的资源加载器读出策略要的事实（资源种类、名字、属主、服务事实、修订号）原样返回，不做判断。只有控制服务内部通道能调用；这一问本身记一条审计（规则 `builtin/control-service`）。
-2. **判定并转发**：控制服务用自己的授权求值得出决定，允许时把原请求转发给主机代理，请求带 `acting{user, uid, host, via, grant{rule, reason, scope, revision}}`。主机代理只检查连接是控制服务内部通道、`scope` 是 `full / own / public` 之一，然后用这个授权运行处理函数：读操作按 `scope` 裁剪输出，写操作把目标当前修订号和 `grant.revision` 比较，不一致回 `AIR-CONFLICT`（取事实到执行之间目标被改过）。主机代理的审计记下账号和 `ctl:<规则>`，exec_log 记下账号的 uid。
+2. **判定并转发**：控制服务用自己的授权求值得出决定，允许时把原请求转发给主机代理，请求带 `acting{account, uid, host, via, grant{rule, reason, scope, revision}}`。主机代理只检查连接是控制服务内部通道、`scope` 是 `full / own / public` 之一，然后用这个授权运行处理函数：读操作按 `scope` 裁剪输出，写操作把目标当前修订号和 `grant.revision` 比较，不一致回 `AIR-CONFLICT`（取事实到执行之间目标被改过）。主机代理的审计记下账号和 `ctl:<规则>`，exec_log 记下账号的 uid。
 
 3. **类别表**：控制服务每次连上主机代理时发一次 `state.classes`（无参数），主机代理返回全部主机代理操作的类别（`{classes: {op: class}}`），控制服务缓存它，用于校验角色规则（`access.role.create/edit` 只接受 RoleRead 与 ServiceOp 类的操作）、archtest 对照 user 预置模板与 `policy explain`。同样只有控制服务内部通道能调用。
 

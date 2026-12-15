@@ -175,7 +175,7 @@ func Diff(t Target, o Observed) []Drift {
 		case o.UnitFile == FileUnreadable:
 			add("unit.file", "present", "unreadable", ActInvestigate, RiskHigh)
 		case o.UnitDigest != t.UnitDigest:
-			add("unit.file", "sha256:"+short(t.UnitDigest), "sha256:"+short(o.UnitDigest)+" (modified outside airctl)", ActReinstall, RiskHigh)
+			add("unit.file", "sha256:"+short(t.UnitDigest), "sha256:"+short(o.UnitDigest)+" (modified outside AirCreach)", ActReinstall, RiskHigh)
 		// the installed drop-in is airctl's but no longer what the record
 		// renders to: the contract changed since install, or a secret was
 		// rotated and its re-delivery did not happen (yet)

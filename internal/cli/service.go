@@ -180,11 +180,11 @@ func (e *env) serviceCreate() *cobra.Command {
 	f.StringVar(&sd.Exec.WorkingDir, "workdir", "", "working directory relative to the service dir")
 	f.StringArrayVar(&envs, "env", nil, "KEY=VALUE environment variable (repeatable; no secrets)")
 	f.StringArrayVar(&envPaths, "env-path", nil, "KEY=REL environment path (repeatable)")
-	f.StringVar(&sd.Run.User, "run-user", "", "run-as user (default: the ops identity; needs a run-as approval)")
+	f.StringVar(&sd.Run.User, "run-user", "", "run-as user (default: the ops identity; needs a run-as grant)")
 	f.StringVar(&sd.Run.Group, "run-group", "", "run-as group")
 	f.StringVar(&sd.Unit.Restart, "restart", "", "on-failure|always|no")
 	f.StringArrayVar(&sd.Unit.ReadWritePaths, "rw-path", nil, "writable directory relative to the service dir (repeatable)")
-	f.StringVar(&sd.Unit.Hardening, "hardening", "", "strict (default) | relaxed (needs a sandbox approval)")
+	f.StringVar(&sd.Unit.Hardening, "hardening", "", "strict (default) | relaxed (needs a sandbox grant)")
 	f.StringArrayVar(&creds, "credential", nil, "NAME=REF[,deliver=file|env:KEY|arg:N]: deliver the referenced secret (repeatable)")
 	f.StringVar(&runtime, "runtime", "systemd", "systemd | docker (a container airctl creates)")
 	f.StringVar(&dk.Image, "image", "", "docker: the image (present on the engine: runtime ext docker image pull)")
@@ -278,7 +278,7 @@ func (e *env) serviceShow() *cobra.Command {
 			return e.call(api.OpServiceShow, api.NameParams{Name: a[0]}, &r, func() {
 				e.renderServices([]api.ServiceInfo{r.Info})
 				b, _ := json.MarshalIndent(r.Spec, "", "  ")
-				fmt.Fprintf(e.out, "revision: %d  plain: %t  approvals: %s\n", r.Info.Revision, r.Plain, strings.Join(r.Approvals, ","))
+				fmt.Fprintf(e.out, "revision: %d  plain: %t  grants: %s\n", r.Info.Revision, r.Plain, strings.Join(r.Grants, ","))
 				if r.Stale {
 					fmt.Fprintln(e.out, "the installed unit is behind the contract: run service install to apply it")
 				}
@@ -512,7 +512,7 @@ func (e *env) serviceCmd() *cobra.Command {
 	rf.StringArrayVar(&rp.ExternalDeps, "external-dep", nil, "external dependency path (repeatable)")
 	rf.StringVar(&rp.Note, "note", "", "note")
 
-	var ra api.ApproveRunAsParams
+	var ra api.GrantRunAsParams
 	raGrant := e.yesFlag(&cobra.Command{Use: "grant NAME", Short: "grant the contract's run-as identity (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := ra
@@ -522,7 +522,7 @@ func (e *env) serviceCmd() *cobra.Command {
 	raGrant.Flags().StringVar(&ra.User, "user", "", "run-as user (must be the contract's)")
 	raGrant.Flags().StringVar(&ra.Group, "group", "", "run-as group (must be the contract's)")
 	raGrant.Flags().StringVar(&ra.Reason, "reason", "", "reason")
-	var sb api.ApproveSandboxParams
+	var sb api.GrantSandboxParams
 	sbGrant := e.yesFlag(&cobra.Command{Use: "grant NAME", Short: "grant the contract's relaxed hardening (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := sb

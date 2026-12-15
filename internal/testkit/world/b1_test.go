@@ -21,7 +21,7 @@ func TestAuditTargetViaRequestID(t *testing.T) {
 	w.Permit("bob", "service.*")
 	installed(t, w, "web")
 	const pw = "a long enough password"
-	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{User: "bob", Password: pw}, nil)
+	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "bob", Password: pw}, nil)
 	_, b := login(t, w, "bob", pw)
 	if e := webCall(w, b, api.OpServiceRestart, api.NameParams{Name: "web"}, nil); e != nil {
 		t.Fatal(e)
@@ -110,19 +110,19 @@ func TestAuditTargetViaRequestID(t *testing.T) {
 func TestSessionRevokeAll(t *testing.T) {
 	w := New(t)
 	const pw = "a long enough password"
-	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{User: "bob", Password: pw}, nil)
-	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{User: "alice", Password: pw}, nil)
+	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "bob", Password: pw}, nil)
+	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "alice", Password: pw}, nil)
 	tok1, b1 := login(t, w, "bob", pw)
 	tok2, _ := login(t, w, "bob", pw)
 	_, a1 := login(t, w, "alice", pw)
 	if d := w.CTL.Dispatcher.Ops[api.OpIdentitySessionRevokeAll]; d.Confirm != api.ConfirmCritical {
 		t.Fatalf("confirm %s", d.Confirm)
 	}
-	if e := webCall(w, b1, api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{User: "bob"}, nil); e == nil || e.Code != api.CodeDenied {
+	if e := webCall(w, b1, api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{Account: "bob"}, nil); e == nil || e.Code != api.CodeDenied {
 		t.Fatalf("bob revoked his own sessions: %v", e)
 	}
 	var res api.OpResult
-	if e := webCall(w, a1, api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{User: "bob"}, &res); e != nil {
+	if e := webCall(w, a1, api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{Account: "bob"}, &res); e != nil {
 		t.Fatal(e)
 	}
 	if !strings.HasPrefix(res.Message, "2 sessions of bob") {
@@ -137,7 +137,7 @@ func TestSessionRevokeAll(t *testing.T) {
 	if e := webCall(w, a1, api.OpIdentitySessionList, api.SessionListParams{}, &l); e != nil || len(l.Sessions) != 1 {
 		t.Fatalf("alice's own session: %v %+v", e, l)
 	}
-	if e := webCall(w, a1, api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{User: "nobody"}, nil); e == nil || e.Code != api.CodeNotFound {
+	if e := webCall(w, a1, api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{Account: "nobody"}, nil); e == nil || e.Code != api.CodeNotFound {
 		t.Fatalf("an unknown account: %v", e)
 	}
 	if e := webCall(w, a1, api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{}, nil); e == nil || e.Code != api.CodeInvalid {
@@ -151,7 +151,7 @@ func TestSessionRevokeAll(t *testing.T) {
 func TestServiceCreateFromWeb(t *testing.T) {
 	w := New(t)
 	const pw = "a long enough password"
-	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{User: "bob", Password: pw}, nil)
+	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "bob", Password: pw}, nil)
 	_, b := login(t, w, "bob", pw)
 	spec := api.ServiceSpec{Name: "site", Kind: "server",
 		Runtime: api.RuntimeSpec{Kind: "systemd", Systemd: &api.SystemdSpec{Exec: api.ServiceExec{Argv: []string{"/aircreach/server/site/run"}}}}}
@@ -241,7 +241,7 @@ func TestContractCodes(t *testing.T) {
 	}
 	w := New(t)
 	const pw = "a long enough password"
-	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{User: "bob", Password: pw}, nil)
+	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "bob", Password: pw}, nil)
 	_, b := login(t, w, "bob", pw)
 	var last api.Response
 	w.CTL.Dispatcher.Dispatch(context.Background(), b, "web-old", api.Request{ID: "1", Op: api.OpIdentityWhoami, Params: json.RawMessage("{}"), Contract: "old"}, func(r api.Response) bool {

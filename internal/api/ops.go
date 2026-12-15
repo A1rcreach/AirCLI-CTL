@@ -287,9 +287,9 @@ var Ops = withExtensions(map[Op]Spec{
 	OpRuntimeExtTask:         {New: p[ExtTaskParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtTaskResult]()},
 	OpServiceExport:          {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceExportResult]()},
 	OpServiceRegister:        {New: p[ServiceRegisterParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceRunAsGrant:      {New: p[ApproveRunAsParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceRunAsGrant:      {New: p[GrantRunAsParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceRunAsRevoke:     {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceSandboxGrant:    {New: p[ApproveSandboxParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceSandboxGrant:    {New: p[GrantSandboxParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceSandboxRevoke:   {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceDesiredStateSet: {New: p[ServiceSetDesiredParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 
@@ -382,15 +382,15 @@ var Ops = withExtensions(map[Op]Spec{
 	OpSettingLockSet:            {New: p[SettingLockSetParams](), Resource: Target{Kind: ResourceSetting, Field: "key"}, Result: res[SettingLockResult]()},
 	OpSettingLockClear:          {New: p[SettingKeyParams](), Resource: Target{Kind: ResourceSetting, Field: "key"}, Result: res[OpResult]()},
 	OpSystemAgentSettings:       {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[AgentSettingsResult]()},
-	OpSystemLinkCerts:           {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[LinkCertsResult]()},
+	OpSystemChannelCerts:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[ChannelCertsResult]()},
 	OpSystemCertKeygen:          {New: p[CertKeygenParams](), Resource: Target{Kind: ResourceSystem}, Result: res[CertKeygenResult]()},
 	OpSystemCertPlace:           {New: p[CertPlaceParams](), Resource: Target{Kind: ResourceSystem}, Result: res[CertPlaceResult]()},
 	OpSystemCertPrune:           {New: p[CertPruneParams](), Resource: Target{Kind: ResourceSystem}, Result: res[CertPruneResult]()},
 	OpSystemRemoteVerify:        {New: p[RemoteVerifyParams](), Resource: Target{Kind: ResourceSystem}, Result: res[RemoteVerifyResult]()},
 
-	OpCertChannelList:     {New: p[Empty](), Resource: Target{Kind: ResourceChannelCert}, Result: res[LinkCertsResult]()},
-	OpCertChannelRevoke:   {New: p[CertLinkRevokeParams](), Resource: Target{Kind: ResourceChannelCert, Field: "link"}, Result: res[CertLinkRevokeResult]()},
-	OpCertRemoteCLIList:   {New: p[Empty](), Resource: Target{Kind: ResourceRemoteCLICert}, Result: res[LinkCertsResult]()},
+	OpCertChannelList:     {New: p[Empty](), Resource: Target{Kind: ResourceChannelCert}, Result: res[ChannelCertsResult]()},
+	OpCertChannelRevoke:   {New: p[CertChannelRevokeParams](), Resource: Target{Kind: ResourceChannelCert, Field: "channel"}, Result: res[CertChannelRevokeResult]()},
+	OpCertRemoteCLIList:   {New: p[Empty](), Resource: Target{Kind: ResourceRemoteCLICert}, Result: res[ChannelCertsResult]()},
 	OpCertRemoteCLIIssue:  {New: p[CertRemoteIssueParams](), Resource: Target{Kind: ResourceRemoteCLICert, Field: "name"}, Result: res[CertRemoteIssueResult]()},
 	OpCertRemoteCLIRevoke: {New: p[CertRemoteRevokeParams](), Resource: Target{Kind: ResourceRemoteCLICert, Field: "name"}, Result: res[OpResult]()},
 	OpCertImport:          {New: p[CertImportParams](), Sensitive: true, Resource: Target{Kind: ResourceCert, Field: "name"}, Result: res[CertResult]()},
@@ -707,14 +707,14 @@ type ServiceRedeliverParams struct {
 	Secret  string `json:"secret"`
 }
 
-type ApproveRunAsParams struct {
+type GrantRunAsParams struct {
 	Name   string `json:"name"`
 	User   string `json:"user"`
 	Group  string `json:"group"`
 	Reason string `json:"reason"`
 }
 
-type ApproveSandboxParams struct {
+type GrantSandboxParams struct {
 	Name   string `json:"name"`
 	Reason string `json:"reason"`
 }
@@ -854,11 +854,11 @@ type AccessRoleRollbackParams struct {
 	DryRun        bool   `json:"dry_run,omitempty"`
 }
 
-// AccessExplainParams asks how policy decides op for a subject (another
+// AccessExplainParams asks how policy decides op for an account (another
 // account, admin only; empty = the caller) on a resource (a service,
-// user or key owner name, depending on the op).
+// account or key owner name, depending on the op).
 type AccessExplainParams struct {
-	Subject  string `json:"subject"`
+	Account  string `json:"account"`
 	Op       string `json:"op"`
 	Resource string `json:"resource"`
 }
@@ -917,10 +917,10 @@ type ServiceInfo struct {
 
 // ServiceShowResult is a service's contract, facts and live summary.
 type ServiceShowResult struct {
-	Info      ServiceInfo `json:"info"`
-	Spec      ServiceSpec `json:"spec"`
-	Plain     bool        `json:"plain"`
-	Approvals []string    `json:"approvals"`
+	Info   ServiceInfo `json:"info"`
+	Spec   ServiceSpec `json:"spec"`
+	Plain  bool        `json:"plain"`
+	Grants []string    `json:"grants"`
 	// Artifact is what install would write now; Stale says it differs
 	// from the installed one (re-run install to apply).
 	ArtifactDigest string `json:"artifact_digest,omitempty"`
@@ -1681,7 +1681,7 @@ type AccessDecision struct {
 }
 
 type AccessExplainResult struct {
-	Subject  string         `json:"subject"`
+	Account  string         `json:"account"`
 	Op       string         `json:"op"`
 	Resource string         `json:"resource"`
 	Decision AccessDecision `json:"decision"`

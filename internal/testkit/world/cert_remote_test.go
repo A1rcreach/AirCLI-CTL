@@ -42,7 +42,7 @@ func TestCertRemoteIssueRevoke(t *testing.T) {
 	}
 	var first api.CertRemoteIssueResult
 	w.Must("alice", api.OpCertRemoteCLIIssue, api.CertRemoteIssueParams{Name: "r1", CSR: csr}, &first)
-	if first.OpID == "" || first.Cert.Link != "remote/r1" || first.Cert.Fingerprint == "" || first.Cert.Generation != 1 || strings.Count(first.Cert.Certificate, "BEGIN CERTIFICATE") != 2 {
+	if first.OpID == "" || first.Cert.Channel != "remote/r1" || first.Cert.Fingerprint == "" || first.Cert.Generation != 1 || strings.Count(first.Cert.Certificate, "BEGIN CERTIFICATE") != 2 {
 		t.Fatalf("issued %+v", first)
 	}
 	if name, err := w.LinkCA.VerifyRemote(first.Cert.Serial, "airctl-remote-r1"); err != nil || name != "r1" {
@@ -56,7 +56,7 @@ func TestCertRemoteIssueRevoke(t *testing.T) {
 	if _, err := w.LinkCA.VerifyRemote(first.Cert.Serial, "airctl-remote-r1"); err == nil {
 		t.Fatal("the certificate before is still admitted")
 	}
-	var list api.LinkCertsResult
+	var list api.ChannelCertsResult
 	w.Must("alice", api.OpCertRemoteCLIList, api.Empty{}, &list)
 	if len(list.Certs) != 2 || list.Certs[0].RevokedAt == 0 || list.Certs[1].Serial != second.Cert.Serial || list.Certs[1].RevokedAt != 0 {
 		t.Fatalf("list %+v", list.Certs)
@@ -71,7 +71,7 @@ func TestCertRemoteIssueRevoke(t *testing.T) {
 		t.Fatalf("revoke without a reason: %v", err)
 	}
 	w.Must("alice", api.OpCertRemoteCLIRevoke, api.CertRemoteRevokeParams{Name: "r1", Reason: "laptop lost"}, nil)
-	if ev := ctlEvents(t, w, api.EventCertRemoteCLIRevoked); len(ev) != 1 || ev[0].Link != "remote/r1" || ev[0].Serial != second.Cert.Serial ||
+	if ev := ctlEvents(t, w, api.EventCertRemoteCLIRevoked); len(ev) != 1 || ev[0].Channel != "remote/r1" || ev[0].Serial != second.Cert.Serial ||
 		ev[0].Reason != "laptop lost" || ev[0].By != "alice" || ev[0].OpID == "" || ev[0].NewSerial != "" {
 		t.Fatalf("cert.remote_cli_revoked events %+v", ev)
 	}
@@ -131,9 +131,9 @@ func ctlEvents(t *testing.T, w *World, kind string) []api.CertRevoked {
 // serial is a conflict, remote is refused, and bob may do neither.
 func TestCertLinkRevoke(t *testing.T) {
 	w := NewWith(t, Options{LinkCA: true, TCPLink: true})
-	var list api.LinkCertsResult
+	var list api.ChannelCertsResult
 	w.Must("alice", api.OpCertChannelList, api.Empty{}, &list)
-	if len(list.Certs) != 1 || list.Certs[0].Link != api.LinkCTL || list.Certs[0].Fingerprint == "" || list.Certs[0].RevokedAt != 0 {
+	if len(list.Certs) != 1 || list.Certs[0].Channel != api.ChannelCTL || list.Certs[0].Fingerprint == "" || list.Certs[0].RevokedAt != 0 {
 		t.Fatalf("list %+v", list.Certs)
 	}
 	old := list.Certs[0]
@@ -144,22 +144,22 @@ func TestCertLinkRevoke(t *testing.T) {
 	if err := w.As("bob", api.OpCertChannelList, api.Empty{}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob listed: %v", err)
 	}
-	if err := w.As("bob", api.OpCertChannelRevoke, api.CertLinkRevokeParams{Link: "ctl", Serial: old.Serial, Reason: "x"}, nil); Code(err) != api.CodeDenied {
+	if err := w.As("bob", api.OpCertChannelRevoke, api.CertChannelRevokeParams{Channel: "ctl", Serial: old.Serial, Reason: "x"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob revoked: %v", err)
 	}
-	for name, p := range map[string]api.CertLinkRevokeParams{
-		"remote":      {Link: "remote", Serial: old.Serial, Reason: "x"},
-		"other link":  {Link: "web", Serial: old.Serial, Reason: "x"},
-		"no reason":   {Link: "ctl", Serial: old.Serial},
-		"long reason": {Link: "ctl", Serial: old.Serial, Reason: strings.Repeat("x", 201)},
-		"control":     {Link: "ctl", Serial: old.Serial, Reason: "a\nb"},
-		"bad serial":  {Link: "ctl", Serial: "XYZ", Reason: "x"},
+	for name, p := range map[string]api.CertChannelRevokeParams{
+		"remote":      {Channel: "remote", Serial: old.Serial, Reason: "x"},
+		"other link":  {Channel: "web", Serial: old.Serial, Reason: "x"},
+		"no reason":   {Channel: "ctl", Serial: old.Serial},
+		"long reason": {Channel: "ctl", Serial: old.Serial, Reason: strings.Repeat("x", 201)},
+		"control":     {Channel: "ctl", Serial: old.Serial, Reason: "a\nb"},
+		"bad serial":  {Channel: "ctl", Serial: "XYZ", Reason: "x"},
 	} {
 		if err := w.As("alice", api.OpCertChannelRevoke, p, nil); Code(err) != api.CodeInvalid {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	if err := w.As("alice", api.OpCertChannelRevoke, api.CertLinkRevokeParams{Link: "ctl", Serial: "abc", Reason: "x"}, nil); Code(err) != api.CodeConflict {
+	if err := w.As("alice", api.OpCertChannelRevoke, api.CertChannelRevokeParams{Channel: "ctl", Serial: "abc", Reason: "x"}, nil); Code(err) != api.CodeConflict {
 		t.Fatalf("stale serial: %v", err)
 	}
 	if ev := ctlEvents(t, w, api.EventCertChannelRevokeFailed); len(ev) != 1 || ev[0].Serial != "abc" || ev[0].Code != string(api.CodeConflict) || ev[0].By != "alice" {
@@ -174,13 +174,13 @@ func TestCertLinkRevoke(t *testing.T) {
 	if r := linkRoundTrip(t, held, health); !r.OK {
 		t.Fatalf("link before the revocation: %+v", r)
 	}
-	var res api.CertLinkRevokeResult
-	w.Must("alice", api.OpCertChannelRevoke, api.CertLinkRevokeParams{Link: "ctl", Serial: old.Serial, Reason: "bundle copied"}, &res)
+	var res api.CertChannelRevokeResult
+	w.Must("alice", api.OpCertChannelRevoke, api.CertChannelRevokeParams{Channel: "ctl", Serial: old.Serial, Reason: "bundle copied"}, &res)
 	if res.OpID == "" || res.Revoked.Serial != old.Serial || res.Revoked.RevokedAt == 0 || res.Current.Serial == old.Serial ||
 		res.Current.Generation != old.Generation+1 || res.Current.RevokedAt != 0 || strings.Contains(res.Current.Certificate, "PRIVATE KEY") {
 		t.Fatalf("result %+v", res)
 	}
-	if w.LinkCA.Valid(api.LinkCTL, old.Serial) || !w.LinkCA.Valid(api.LinkCTL, res.Current.Serial) {
+	if w.LinkCA.Valid(api.ChannelCTL, old.Serial) || !w.LinkCA.Valid(api.ChannelCTL, res.Current.Serial) {
 		t.Fatal("the link CA still admits the revoked certificate, or not the new one")
 	}
 	// the connection made with the revoked certificate is refused at its
@@ -219,7 +219,7 @@ func TestCertLinkRevoke(t *testing.T) {
 		t.Fatalf("no notification: %+v", notes.Notifications)
 	}
 	// the old serial again: the certificate changed
-	if err := w.As("alice", api.OpCertChannelRevoke, api.CertLinkRevokeParams{Link: "ctl", Serial: old.Serial, Reason: "again"}, nil); Code(err) != api.CodeConflict {
+	if err := w.As("alice", api.OpCertChannelRevoke, api.CertChannelRevokeParams{Channel: "ctl", Serial: old.Serial, Reason: "again"}, nil); Code(err) != api.CodeConflict {
 		t.Fatalf("revoked serial again: %v", err)
 	}
 	if ev := ctlEvents(t, w, api.EventCertChannelRevokeFailed); len(ev) != 2 {
@@ -239,7 +239,7 @@ func TestCertLinkRevoke(t *testing.T) {
 // Without the TCP link the CTL link has no certificate to revoke.
 func TestCertLinkRevokeUnconfigured(t *testing.T) {
 	w := NewWith(t, Options{LinkCA: true})
-	if err := w.As("alice", api.OpCertChannelRevoke, api.CertLinkRevokeParams{Link: "ctl", Serial: "ab", Reason: "x"}, nil); Code(err) != api.CodeNotFound {
+	if err := w.As("alice", api.OpCertChannelRevoke, api.CertChannelRevokeParams{Channel: "ctl", Serial: "ab", Reason: "x"}, nil); Code(err) != api.CodeNotFound {
 		t.Fatalf("revoke without the TCP link: %v", err)
 	}
 }

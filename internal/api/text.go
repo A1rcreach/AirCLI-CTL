@@ -1,5 +1,10 @@
 package api
 
+import (
+	"strconv"
+	"time"
+)
+
 // Text is user-visible text the backend produces (a notification's title
 // and body, a step of an access explanation): a key of the message
 // catalog (internal/i18n, listed with its placeholders in the contract's
@@ -20,6 +25,20 @@ func T(key string, kv ...string) Text {
 		}
 	}
 	return t
+}
+
+// TimeArg is the value of a {name:time} placeholder: the instant in UTC,
+// RFC3339, whole seconds. A reader shows it in its user's time zone.
+func TimeArg(t time.Time) string { return t.UTC().Truncate(time.Second).Format(time.RFC3339) }
+
+// DurationArg is the value of a {name:duration} placeholder: the span in
+// whole seconds (at least 1 for a non-zero span).
+func DurationArg(d time.Duration) string {
+	n := int64(d / time.Second)
+	if n == 0 && d > 0 {
+		n = 1
+	}
+	return strconv.FormatInt(n, 10)
 }
 
 // NotifyTitle is the title key of a notification topic.

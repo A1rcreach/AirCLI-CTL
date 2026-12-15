@@ -20,7 +20,7 @@ var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
 	api.OpStateClasses: true, api.OpSystemAgentSettings: true,
 	// the control service's cert module reads the link CA's record, and its
 	// remote CLI entry checks every client certificate
-	api.OpSystemLinkCerts: true, api.OpSystemRemoteVerify: true,
+	api.OpSystemChannelCerts: true, api.OpSystemRemoteVerify: true,
 	// the control service's ACME order asks the host agent for a key and its CSR
 	api.OpSystemCertKeygen: true,
 	api.OpSystemCertPlace:  true,

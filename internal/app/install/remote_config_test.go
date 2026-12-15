@@ -8,7 +8,7 @@ func TestRemoteCLISection(t *testing.T) {
 	cfg := func(remote string) string {
 		return `{"root":"/aircreach","ops_user":"ops","ops_group":"ops","unit_dir":"/etc/systemd/system",
 "sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
-"apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","web":{"delegate_user":"airctl-ctl","link":{"mode":"unix"}},"remote_cli":` + remote + "}"
+"apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","web":{"delegate_user":"airctl-ctl","channel":{"mode":"unix"}},"remote_cli":` + remote + "}"
 	}
 	for _, ok := range []string{`{"cert_file":"/etc/airctl/remote.pem"}`} {
 		if _, err := ParseConfig([]byte(cfg(ok))); err != nil {

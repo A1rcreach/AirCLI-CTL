@@ -41,7 +41,7 @@ func TestRemoteEntryCertificateIsShortLived(t *testing.T) {
 	if err := ca.Open(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	entry := &linkca.Link{CA: ca, Name: api.LinkRemote, File: "/etc/airctl/remote.pem", GID: 900, Server: true, ServerName: api.RemoteServerName}
+	entry := &linkca.Link{CA: ca, Name: api.ChannelRemote, File: "/etc/airctl/remote.pem", GID: 900, Server: true, ServerName: api.RemoteServerName}
 	if err := entry.Ensure(); err != nil {
 		t.Fatal(err)
 	}
@@ -64,13 +64,13 @@ func TestRemoteEntryCertificateIsShortLived(t *testing.T) {
 	if second.SerialNumber.Cmp(first.SerialNumber) == 0 || second.NotAfter.Sub(clk.Now()) != 24*time.Hour {
 		t.Fatalf("not renewed with fewer than 12 hours left: %v", second.NotAfter)
 	}
-	if err := entry.Rotate(ca.CurrentSerial(api.LinkRemote), nil); err != nil {
+	if err := entry.Rotate(ca.CurrentSerial(api.ChannelRemote), nil); err != nil {
 		t.Fatal(err)
 	}
 	if leafOf(t, fs, entry.File).SerialNumber.Cmp(second.SerialNumber) == 0 {
 		t.Fatal("a rotation kept the certificate")
 	}
-	ctl := &linkca.Link{CA: ca, Name: api.LinkCTL, File: "/etc/airctl/ctl.pem", GID: 900}
+	ctl := &linkca.Link{CA: ca, Name: api.ChannelCTL, File: "/etc/airctl/ctl.pem", GID: 900}
 	if err := ctl.Ensure(); err != nil {
 		t.Fatal(err)
 	}

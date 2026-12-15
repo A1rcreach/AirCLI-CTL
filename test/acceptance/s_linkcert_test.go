@@ -106,8 +106,8 @@ func TestS_LinkBundleAdmission(t *testing.T) {
 func TestS_SystemConfigListsLinks(t *testing.T) {
 	deny(t, api.CodeDenied, "bob", "system", "config", "show")
 	s := decode[api.SystemConfigResult](t, ok(t, "adm1", "system", "config", "show"))
-	if s.CTL.RemoteCLIListen != remoteListen || !s.CTL.Configured || s.Daemon.CTLUnit != ctlServiceUnit || len(s.Links) != 2 ||
-		s.Links[0].Link != api.LinkCTL || s.Links[1].Link != api.LinkRemote || s.Links[0].Current < 1 || s.Links[1].Current < 1 {
+	if s.Control.RemoteCLIListen != remoteListen || !s.Control.Configured || s.Agent.ControlUnit != ctlServiceUnit || len(s.Channels) != 2 ||
+		s.Channels[0].Channel != api.ChannelCTL || s.Channels[1].Channel != api.ChannelRemote || s.Channels[0].Current < 1 || s.Channels[1].Current < 1 {
 		t.Fatalf("system config %+v", s)
 	}
 }
@@ -128,11 +128,11 @@ func linkGID() int {
 // passes the handshake, the new bundle (rewritten in place,
 // root:<CTL group> 0640) is admitted, and the event names both.
 func TestS_LinkCertRevoke(t *testing.T) {
-	list := decode[api.LinkCertsResult](t, ok(t, "adm1", "cert", "channel", "list"))
-	var cur api.LinkCert
+	list := decode[api.ChannelCertsResult](t, ok(t, "adm1", "cert", "channel", "list"))
+	var cur api.ChannelCert
 	for _, c := range list.Certs {
-		if c.Link != api.LinkCTL {
-			t.Fatalf("cert channel list shows %s", c.Link)
+		if c.Channel != api.ChannelCTL {
+			t.Fatalf("cert channel list shows %s", c.Channel)
 		}
 		if c.RevokedAt == 0 {
 			cur = c
@@ -151,7 +151,7 @@ func TestS_LinkCertRevoke(t *testing.T) {
 		t.Fatal("the current certificate refused")
 	}
 	defer held.Close()
-	res := decode[api.CertLinkRevokeResult](t, ok(t, "adm1", "cert", "channel", "revoke", "ctl", "--serial", cur.Serial, "--reason", "acceptance", "--yes"))
+	res := decode[api.CertChannelRevokeResult](t, ok(t, "adm1", "cert", "channel", "revoke", "ctl", "--serial", cur.Serial, "--reason", "acceptance", "--yes"))
 	if res.Revoked.Serial != cur.Serial || res.Revoked.RevokedAt == 0 || res.Current.Serial == cur.Serial || res.Current.Generation != cur.Generation+1 ||
 		strings.Contains(res.Current.Certificate, "PRIVATE") {
 		t.Fatalf("revoke result %+v", res)

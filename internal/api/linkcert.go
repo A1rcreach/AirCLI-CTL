@@ -3,10 +3,10 @@ package api
 import "regexp"
 
 // Link names the TCP links the host agent's link CA keeps a certificate for:
-// the control service's (web.link) and the remote CLI entry's (remote_cli).
+// the control service's (web.channel) and the remote CLI entry's (remote_cli).
 const (
-	LinkCTL    = "ctl"
-	LinkRemote = "remote"
+	ChannelCTL    = "ctl"
+	ChannelRemote = "remote"
 )
 
 // Link CA certificates (the host agent's link CA, app/linkca): the CTL
@@ -16,7 +16,7 @@ const (
 // request). Signing and revocation are plans (linkca.issue,
 // linkca.revoke) the control service's cert module sends (cert.channel.*,
 // cert.remote_cli.*); the host agent answers its link with the record and the
-// remote admission check (system.link.certs, system.remote.verify).
+// remote admission check (system.channel.certs, system.remote.verify).
 const (
 	// OpCertChannelList lists the CTL link's certificates.
 	OpCertChannelList Op = "cert.channel.list"
@@ -29,16 +29,16 @@ const (
 	OpCertRemoteCLIIssue Op = "cert.remote_cli.issue"
 	// OpCertRemoteCLIRevoke revokes a remote host's certificate.
 	OpCertRemoteCLIRevoke Op = "cert.remote_cli.revoke"
-	// OpSystemLinkCerts is the host agent's record of every link CA
+	// OpSystemChannelCerts is the host agent's record of every link CA
 	// certificate (the control service's link only).
-	OpSystemLinkCerts Op = "system.link.certs"
+	OpSystemChannelCerts Op = "system.channel.certs"
 	// OpSystemRemoteVerify checks a presented remote CLI certificate
 	// (the control service's link only, for every remote request).
 	OpSystemRemoteVerify Op = "system.remote.verify"
 )
 
-// LinkRemotePrefix starts the link of a remote CLI certificate.
-const LinkRemotePrefix = "remote/"
+// ChannelRemotePrefix starts the link of a remote CLI certificate.
+const ChannelRemotePrefix = "remote/"
 
 // RemoteServerName is the name in the remote CLI entry's server
 // certificate: the remote CLI verifies the entry by it, whatever address
@@ -49,10 +49,10 @@ const RemoteServerName = "airctl-remote"
 // person).
 var RemoteName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,31}$`)
 
-// LinkCert is one certificate as the link CA records it.
-type LinkCert struct {
-	// Link is ctl, remote or remote/<name> (LinkRemotePrefix).
-	Link       string `json:"link"`
+// ChannelCert is one certificate as the link CA records it.
+type ChannelCert struct {
+	// Channel is ctl, remote or remote/<name> (ChannelRemotePrefix).
+	Channel    string `json:"channel"`
 	Generation int    `json:"generation"`
 	// Serial is lower-case hexadecimal.
 	Serial    string `json:"serial"`
@@ -64,26 +64,26 @@ type LinkCert struct {
 	Certificate string `json:"certificate"`
 }
 
-// LinkCertsResult lists certificates, oldest first.
-type LinkCertsResult struct {
-	Certs []LinkCert `json:"certs"`
+// ChannelCertsResult lists certificates, oldest first.
+type ChannelCertsResult struct {
+	Certs []ChannelCert `json:"certs"`
 }
 
-// CertLinkRevokeParams names the certificate to revoke: Serial must be
+// CertChannelRevokeParams names the certificate to revoke: Serial must be
 // the link's current one (a renewal in between is a conflict). Reason is
 // required (1 to 200 characters, no control characters).
-type CertLinkRevokeParams struct {
-	Link   string `json:"link"`
-	Serial string `json:"serial"`
-	Reason string `json:"reason"`
+type CertChannelRevokeParams struct {
+	Channel string `json:"channel"`
+	Serial  string `json:"serial"`
+	Reason  string `json:"reason"`
 }
 
-// CertLinkRevokeResult is the revoked certificate and the one issued in
+// CertChannelRevokeResult is the revoked certificate and the one issued in
 // its place (never a private key).
-type CertLinkRevokeResult struct {
-	OpID    string   `json:"op_id"`
-	Revoked LinkCert `json:"revoked"`
-	Current LinkCert `json:"current"`
+type CertChannelRevokeResult struct {
+	OpID    string      `json:"op_id"`
+	Revoked ChannelCert `json:"revoked"`
+	Current ChannelCert `json:"current"`
 }
 
 // CertRemoteRevokeParams names a remote CLI certificate to revoke and
@@ -102,7 +102,7 @@ type CertRevoked struct {
 	OpID           string `json:"op_id,omitempty"`
 	By             string `json:"by"`
 	Via            string `json:"via,omitempty"`
-	Link           string `json:"link"`
+	Channel        string `json:"channel"`
 	Serial         string `json:"serial"`
 	Fingerprint    string `json:"fingerprint"`
 	Generation     int    `json:"generation"`
@@ -132,8 +132,8 @@ type CertRemoteIssueParams struct {
 
 // CertRemoteIssueResult is the issued certificate.
 type CertRemoteIssueResult struct {
-	OpID string   `json:"op_id"`
-	Cert LinkCert `json:"cert"`
+	OpID string      `json:"op_id"`
+	Cert ChannelCert `json:"cert"`
 }
 
 // LinkCAIssue is the payload of linkca.issue for a remote/<name> target:

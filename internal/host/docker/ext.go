@@ -93,7 +93,7 @@ func describeExt(o spi.Observation) map[string]spi.Support {
 	out[extKill] = when(notStatus+st, slices.Contains([]string{"running", "paused", "restarting"}, st))
 	out[extTop] = when("the container is not running", st == "running")
 	out[extLogsExport] = yes
-	out[extLogsClear] = when("the container logs to "+n.LogDriver+", not a json-file airctl can clear", n.LogDriver == "json-file")
+	out[extLogsClear] = when("the container logs to "+n.LogDriver+", not a json-file AirCreach can clear", n.LogDriver == "json-file")
 	out[extRemove] = when(notStatus+st, st != "removing")
 	out[extPurge] = out[extRemove]
 	out[extRecreate] = when(notStatus+st, st != "removing" && st != "dead")
@@ -455,7 +455,7 @@ func (b *Backend) clearLog(ctx context.Context, id string) error {
 		return err
 	}
 	if a.HostConfig.LogConfig.Type != "json-file" {
-		return fault.New(fault.Unsupported, "the container logs to %s, not a json-file airctl can clear", a.HostConfig.LogConfig.Type)
+		return fault.New(fault.Unsupported, "the container logs to %s, not a json-file AirCreach can clear", a.HostConfig.LogConfig.Type)
 	}
 	var info struct{ DockerRootDir string }
 	if err := b.api().get(ctx, "/info", 1<<20, &info); err != nil {
@@ -515,7 +515,7 @@ func (b *Backend) ExtUndo(ctx context.Context, r *spi.Ref, name string, undo []b
 			return err
 		}
 		if a.Config.Labels[LabelService] != u.Service || u.Service == "" {
-			return fault.New(fault.SafetyCheck, "container %s is not the one airctl created for service %s; it stays", u.Name, u.Service)
+			return fault.New(fault.SafetyCheck, "container %s is not the one AirCreach created for service %s; it stays", u.Name, u.Service)
 		}
 		return e.call(ctx, http.MethodDelete, idPath(a.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
 	}

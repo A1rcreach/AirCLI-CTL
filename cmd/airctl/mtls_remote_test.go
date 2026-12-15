@@ -29,7 +29,7 @@ import (
 func TestRemoteEntryMutualTLS(t *testing.T) {
 	fs := hostfake.NewFiles("/state", "/etc/airctl")
 	ca := newCA(t, fs, "/state/linkca")
-	entry := &linkca.Link{CA: ca, Name: api.LinkRemote, File: "/etc/airctl/remote.pem", GID: 900, Server: true, ServerName: api.RemoteServerName}
+	entry := &linkca.Link{CA: ca, Name: api.ChannelRemote, File: "/etc/airctl/remote.pem", GID: 900, Server: true, ServerName: api.RemoteServerName}
 	if err := entry.Ensure(); err != nil {
 		t.Fatal(err)
 	}
@@ -54,10 +54,10 @@ func TestRemoteEntryMutualTLS(t *testing.T) {
 	if err := ca.SignRemote("r1", string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE REQUEST", Bytes: csr}))); err != nil {
 		t.Fatal(err)
 	}
-	all, err := ca.LinkCerts()
-	var certs []api.LinkCert
+	all, err := ca.ChannelCerts()
+	var certs []api.ChannelCert
 	for _, c := range all {
-		if c.Link == api.LinkRemotePrefix+"r1" {
+		if c.Channel == api.ChannelRemotePrefix+"r1" {
 			certs = append(certs, c)
 		}
 	}
@@ -99,7 +99,7 @@ func TestRemoteEntryMutualTLS(t *testing.T) {
 	if err := admit(none); err == nil {
 		t.Fatal("no certificate admitted")
 	}
-	if ok, err := ca.Revoke(api.LinkRemotePrefix + "r1"); !ok || err != nil {
+	if ok, err := ca.Revoke(api.ChannelRemotePrefix + "r1"); !ok || err != nil {
 		t.Fatalf("revoke: %v %v", ok, err)
 	}
 	if err := adm.Recheck(context.Background(), admitted); err == nil {

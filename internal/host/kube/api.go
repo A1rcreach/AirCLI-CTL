@@ -155,7 +155,7 @@ func status(code int, body []byte) error {
 	case http.StatusGone:
 		return errGone
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fault.New(fault.ServiceFailed, "kubernetes API refuses airctl's credentials: %d %s", code, msg)
+		return fault.New(fault.ServiceFailed, "kubernetes API refuses AirCreach's credentials: %d %s", code, msg)
 	}
 	return fault.New(fault.ServiceFailed, "kubernetes API: %d %s", code, msg)
 }

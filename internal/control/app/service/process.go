@@ -20,7 +20,7 @@ import (
 // and arguments, its directory inside the service directory, its account
 // and the environment variables the admin keeps), or a created, not yet
 // installed one whose contract already runs exactly that (the way for a
-// contract that needs an approval first). One plan registers the
+// contract that needs an grant first). One plan registers the
 // service, writes its unit, enables it, stops the process tree
 // (process.stop, which expects the process's start time) and starts the
 // unit; when anything fails the host agent rolls back and starts the process
@@ -62,7 +62,7 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 	}
 	run := svc.RunIdentity{User: snap.User, Group: snap.Group}
 	var next svc.Record
-	var apps svc.Approvals
+	var apps svc.Grants
 	if c.Grant.Resource.Service != nil {
 		rec, a, err := m.load(c.Ctx, p.Name)
 		if err != nil {
@@ -100,14 +100,14 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 		return nil, err
 	}
 	var notes []string
-	if err := approved(next, apps, ops); err != nil {
+	if err := granted(next, apps, ops); err != nil {
 		if !p.DryRun {
 			if c.Grant.Resource.Service == nil {
-				return nil, fault.New(fault.Denied, "%v: create %s with this contract first (service create --from-file), approve it, then adopt the process into it", err, p.Name)
+				return nil, fault.New(fault.Denied, "%v: create %s with this contract first (service create --from-file), grant it, then adopt the process into it", err, p.Name)
 			}
 			return nil, err
 		}
-		notes = append(notes, fmt.Sprintf("%v: create the service with this contract, approve it, then adopt the process into it", err))
+		notes = append(notes, fmt.Sprintf("%v: create the service with this contract, grant it, then adopt the process into it", err))
 	}
 	art, delivered, err := m.render(c.Ctx, next.Spec)
 	if err != nil {

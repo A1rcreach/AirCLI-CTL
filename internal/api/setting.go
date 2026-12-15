@@ -166,16 +166,16 @@ type SettingKeyParams struct {
 
 // AgentSettingsResult is the host agent's part of the System section.
 type AgentSettingsResult struct {
-	Daemon AgentSettings    `json:"agent"`
-	Links  []ChannelSummary `json:"channels"`
+	Agent    AgentSettings    `json:"agent"`
+	Channels []ChannelSummary `json:"channels"`
 }
 
 // SystemConfigResult is the System section's configured part. It carries
 // no key material: a channel's certificate is named only by its generation.
 type SystemConfigResult struct {
-	Daemon AgentSettings    `json:"agent"`
-	CTL    ControlSettings  `json:"control"`
-	Links  []ChannelSummary `json:"channels"`
+	Agent    AgentSettings    `json:"agent"`
+	Control  ControlSettings  `json:"control"`
+	Channels []ChannelSummary `json:"channels"`
 }
 
 // AgentSettings are the host agent's own settings.
@@ -183,10 +183,10 @@ type AgentSettings struct {
 	Root    string `json:"root"`
 	Socket  string `json:"socket"`
 	UnitDir string `json:"unit_dir"`
-	// CTLUnit and CTLUser are the host agent's view of the control service
-	// (web.ctl_unit, web.delegate_user; "" without a web section).
-	CTLUnit string `json:"control_unit"`
-	CTLUser string `json:"control_user"`
+	// ControlUnit and CTLUser are the host agent's view of the control service
+	// (web.control_unit, web.delegate_user; "" without a web section).
+	ControlUnit string `json:"control_unit"`
+	CTLUser     string `json:"control_user"`
 }
 
 // ControlSettings are the control service's settings (Configured false:
@@ -195,8 +195,8 @@ type ControlSettings struct {
 	Configured        bool   `json:"configured"`
 	SessionTTLSeconds int    `json:"session_ttl_seconds"`
 	ReadOnly          bool   `json:"read_only"`
-	LinkMode          string `json:"channel_mode"`
-	LinkListen        string `json:"channel_listen"`
+	ChannelMode       string `json:"channel_mode"`
+	ChannelListen     string `json:"channel_listen"`
 	OIDCIssuer        string `json:"oidc_issuer"`
 	// RemoteCLIListen is the remote CLI entry's loopback listener ("":
 	// none), RemoteCLISessionTTL the lifetime of its sessions.
@@ -207,6 +207,6 @@ type ControlSettings struct {
 // ChannelSummary is one configured internal channel's current
 // certificate generation.
 type ChannelSummary struct {
-	Link    string `json:"channel"`
+	Channel string `json:"channel"`
 	Current int    `json:"current"`
 }

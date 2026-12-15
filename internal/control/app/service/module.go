@@ -1,6 +1,6 @@
 // Package service is the control service's service module: the contracts of
 // managed services, adoptions of external units and registrations, with
-// their privilege approvals, kept in ctl.db. A change to the machine is
+// their privilege grants, kept in ctl.db. A change to the machine is
 // rendered here (control/domain/unit) and sent to the host agent as one plan
 // per request; every write also re-registers the service's machine facts
 // (service.register / service.forget), so the host agent's registry follows
@@ -26,7 +26,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-// Repo is what the module persists: service records and approvals, and
+// Repo is what the module persists: service records and grants, and
 // the pending changes it finishes.
 type Repo interface {
 	port.ServiceRepo
@@ -141,10 +141,10 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpServiceUnit, Class: admin, Effect: r, Resource: one, Handler: m.unit},
 		{Op: api.OpServiceAdopt, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.adopt},
 		{Op: api.OpServiceRegister, Class: admin, Effect: w, Confirm: standard, Resource: one, Handler: m.register},
-		{Op: api.OpServiceRunAsGrant, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.approveRunAs},
-		{Op: api.OpServiceRunAsRevoke, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.revoke(svc.ApprovalRunAs)},
-		{Op: api.OpServiceSandboxGrant, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.approveSandbox},
-		{Op: api.OpServiceSandboxRevoke, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.revoke(svc.ApprovalSandbox)},
+		{Op: api.OpServiceRunAsGrant, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.grantRunAs},
+		{Op: api.OpServiceRunAsRevoke, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.revoke(svc.GrantRunAs)},
+		{Op: api.OpServiceSandboxGrant, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.grantSandbox},
+		{Op: api.OpServiceSandboxRevoke, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.revoke(svc.GrantSandbox)},
 		{Op: api.OpSystemStatus, Class: pub, Effect: r, Resource: none, Handler: m.statusAll},
 	}, m.extOps()...)
 }
@@ -176,9 +176,9 @@ func targetName(params any) string {
 		return p.Name
 	case *api.ServiceSetDesiredParams:
 		return p.Name
-	case *api.ApproveRunAsParams:
+	case *api.GrantRunAsParams:
 		return p.Name
-	case *api.ApproveSandboxParams:
+	case *api.GrantSandboxParams:
 		return p.Name
 	}
 	return ""
@@ -207,13 +207,13 @@ func (m *Module) facts(ctx context.Context, name string) (policy.Resource, error
 		return r, err
 	}
 	var rec svc.Record
-	var apps svc.Approvals
+	var apps svc.Grants
 	err := m.Store.Read(ctx, func(tx Repo) error {
 		var err error
 		if rec, err = tx.GetService(name); err != nil {
 			return err
 		}
-		apps, err = tx.Approvals(name)
+		apps, err = tx.Grants(name)
 		return err
 	})
 	if errors.Is(err, fault.NotFound) {
@@ -256,7 +256,7 @@ func (m *Module) createResource(ctx context.Context, _ module.Caller, params any
 	return r, nil
 }
 
-// updateResource adds the facts of the replacement contract (approvals
+// updateResource adds the facts of the replacement contract (grants
 // carried over: the policy sees whether the result is still plain).
 func (m *Module) updateResource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
 	p := params.(*api.ServiceUpdateParams)
@@ -274,24 +274,24 @@ func (m *Module) updateResource(ctx context.Context, _ module.Caller, params any
 	}
 	origin := svc.Origin(r.Service.Origin)
 	s.Normalize(origin, ops)
-	f := svc.Proposed(s, origin, r.Service.Approvals, ops)
+	f := svc.Proposed(s, origin, r.Service.Grants, ops)
 	r.Proposed = &f
 	return r, nil
 }
 
-// load reads a record and its approvals.
-func (m *Module) load(ctx context.Context, name string) (svc.Record, svc.Approvals, error) {
+// load reads a record and its grants.
+func (m *Module) load(ctx context.Context, name string) (svc.Record, svc.Grants, error) {
 	if err := validate.ServiceName(name); err != nil {
 		return svc.Record{}, nil, err
 	}
 	var rec svc.Record
-	var apps svc.Approvals
+	var apps svc.Grants
 	err := m.Store.Read(ctx, func(tx Repo) error {
 		var err error
 		if rec, err = tx.GetService(name); err != nil {
 			return err
 		}
-		apps, err = tx.Approvals(name)
+		apps, err = tx.Grants(name)
 		return err
 	})
 	if errors.Is(err, fault.NotFound) {

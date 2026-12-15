@@ -29,10 +29,10 @@ type ClassesResult struct {
 // Acting is the account a forwarded request runs for and the grant the
 // control service decided on. Only the control service's link may send one.
 type Acting struct {
-	// User is the account; UID its host uid (0 when unbound), for the
+	// Account is the account; UID its host uid (0 when unbound), for the
 	// journal and the audit record.
-	User string `json:"account"`
-	UID  uint32 `json:"uid,omitempty"`
+	Account string `json:"account"`
+	UID     uint32 `json:"uid,omitempty"`
 	// Host is the host user bound to the account (empty when unbound).
 	Host string `json:"host,omitempty"`
 	// Via names the channel the account came in on ("cli", "web").

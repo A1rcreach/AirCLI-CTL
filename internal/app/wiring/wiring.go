@@ -67,7 +67,7 @@ type Deps struct {
 	Sshd               spi.Sshd
 	SshUnit            string
 	AptGet             string
-	// Links are the TCP links' certificates by name (api.LinkCTL, api.LinkRemote;
+	// Links are the TCP links' certificates by name (api.ChannelCTL, api.ChannelRemote;
 	// absent: not configured); system.config.show reports their generation.
 	Links map[string]*linkca.Link
 	// LinkCA is the host agent's link CA (nil: neither the TCP link nor a remote CLI entry
@@ -84,8 +84,8 @@ type Deps struct {
 	WebReadOnly bool
 	// AgentSettings are the host agent's configured settings (system.agent.settings).
 	AgentSettings api.AgentSettings
-	// CTLUnit is the control service's unit ("" = no control service).
-	CTLUnit string
+	// ControlUnit is the control service's unit ("" = no control service).
+	ControlUnit string
 	// MasterKeyDropIn is the CTL unit's drop-in loading its master key
 	// ("" = no control service).
 	MasterKeyDropIn string
@@ -158,7 +158,7 @@ func Build(d Deps) (*App, error) {
 			return &observe.Module{Env: env(observe.Contract, r), Root: d.Layout.Root, Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
 				Procs: d.Procs, Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, Creds: d.Creds,
 				Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
-					Backups: d.Layout.Archives(), Keys: d.Layout.Keys(), State: d.Layout.State(), Units: map[string]string{"control": d.CTLUnit},
+					Backups: d.Layout.Archives(), Keys: d.Layout.Keys(), State: d.Layout.State(), Units: map[string]string{"control": d.ControlUnit},
 					PlacementRoot: d.PlacementRoot}}
 		}},
 		{outbox.Contract, func(r *registry) any {
@@ -181,9 +181,9 @@ func Build(d Deps) (*App, error) {
 					siteCerts,
 					&plan.Keys{Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen, Layout: d.Layout, OpsUser: d.OpsUser},
 					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
-					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.CTLUnit), Privileged: d.PrivilegedServices},
+					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.ControlUnit), Privileged: d.PrivilegedServices},
 					&plan.Services{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Files: d.Files, Dropped: d.Dropped,
-						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, Privileged: d.PrivilegedServices, Protected: protected(d.DaemonUnit, d.CTLUnit)},
+						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, Privileged: d.PrivilegedServices, Protected: protected(d.DaemonUnit, d.ControlUnit)},
 					sshdMachine}}
 			return m
 		}},
@@ -193,8 +193,8 @@ func Build(d Deps) (*App, error) {
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
 				Packages: d.Packages, Stats: need[system.OpStats](r, "journal.stats"), Plans: need[system.PlanLookup](r, "journal.stats"), Audit: need[system.AuditChain](r, "audit.chain"),
-				AptGet: d.AptGet, Links: linkCerts(d.Links), LinkCA: systemLinkCA(d.LinkCA), SiteKeys: siteCerts, Placement: placer,
-				CTL: system.CTLService{Unit: d.CTLUnit, Units: d.Units, Key: system.MasterKey{Seal: &plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
+				AptGet: d.AptGet, Links: channelCerts(d.Links), LinkCA: systemLinkCA(d.LinkCA), SiteKeys: siteCerts, Placement: placer,
+				CTL: system.CTLService{Unit: d.ControlUnit, Units: d.Units, Key: system.MasterKey{Seal: &plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
 					Files: d.Files, Owned: need[system.Ledger](r, "owned.ledger"), DropIn: d.MasterKeyDropIn,
 					Current: d.Layout.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKey), Next: d.Layout.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKeyNext)}},
 				Settings: d.AgentSettings}
@@ -418,15 +418,15 @@ func systemLinkCA(ca *linkca.CA) system.LinkCA {
 }
 
 func ctlLink(links map[string]*linkca.Link) plan.LinkRotator {
-	if l, ok := links[api.LinkCTL]; ok {
+	if l, ok := links[api.ChannelCTL]; ok {
 		return l
 	}
 	return nil
 }
 
-// linkCerts is the system module's view of the links' certificates.
-func linkCerts(links map[string]*linkca.Link) map[string]system.LinkCert {
-	out := map[string]system.LinkCert{}
+// channelCerts is the system module's view of the links' certificates.
+func channelCerts(links map[string]*linkca.Link) map[string]system.ChannelCert {
+	out := map[string]system.ChannelCert{}
 	for name, l := range links {
 		out[name] = l
 	}

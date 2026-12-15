@@ -79,19 +79,19 @@ type AccountInfo struct {
 
 // LoginParams is a login attempt.
 type LoginParams struct {
-	User     string `json:"account"`
+	Account  string `json:"account"`
 	Password string `json:"password"`
 	// TOTP is the current code when the account has a second factor.
 	TOTP string `json:"totp,omitempty"`
 }
 
 // Redacted drops the password and the code.
-func (p *LoginParams) Redacted() any { return LoginParams{User: p.User} }
+func (p *LoginParams) Redacted() any { return LoginParams{Account: p.Account} }
 
 // LoginResult is an opened session: the delegation token the control service
 // presents on the user's requests, bound to the user and its expiry.
 type LoginResult struct {
-	User      string `json:"account"`
+	Account   string `json:"account"`
 	Token     string `json:"token"`
 	ExpiresAt int64  `json:"expires_at"`
 }
@@ -106,19 +106,19 @@ func (p *LogoutParams) Redacted() any { return LogoutParams{} }
 
 // PasswdParams sets a password.
 type PasswdParams struct {
-	User     string `json:"account"`
+	Account  string `json:"account"`
 	Password string `json:"password"`
 }
 
 // Redacted drops the password.
-func (p *PasswdParams) Redacted() any { return PasswdParams{User: p.User} }
+func (p *PasswdParams) Redacted() any { return PasswdParams{Account: p.Account} }
 
 // TOTPBeginResult is the secret being bound, shown once: base32 for manual
 // entry and the otpauth:// URI for a QR code.
 type TOTPBeginResult struct {
-	User   string `json:"account"`
-	Secret string `json:"secret"`
-	URI    string `json:"uri"`
+	Account string `json:"account"`
+	Secret  string `json:"secret"`
+	URI     string `json:"uri"`
 }
 
 // TOTPCodeParams carries a code (confirm).
@@ -132,17 +132,17 @@ func (p *TOTPCodeParams) Redacted() any { return TOTPCodeParams{} }
 // TOTPDisableParams removes a second factor; Code is required on one's
 // own account unless the caller is an administrator.
 type TOTPDisableParams struct {
-	User string `json:"account"`
-	Code string `json:"code,omitempty"`
+	Account string `json:"account"`
+	Code    string `json:"code,omitempty"`
 }
 
 // Redacted drops the code.
-func (p *TOTPDisableParams) Redacted() any { return TOTPDisableParams{User: p.User} }
+func (p *TOTPDisableParams) Redacted() any { return TOTPDisableParams{Account: p.Account} }
 
 // SessionListParams names the account whose sessions to list (empty: the
 // caller's).
 type SessionListParams struct {
-	User string `json:"account"`
+	Account string `json:"account"`
 }
 
 // SessionRevokeParams names a session by its id.
@@ -152,14 +152,14 @@ type SessionRevokeParams struct {
 
 // SessionRevokeAllParams names the account whose sessions all end.
 type SessionRevokeAllParams struct {
-	User string `json:"account"`
+	Account string `json:"account"`
 }
 
 // SessionInfo is one login session; the token never leaves the control
 // service (only its sha256 is stored).
 type SessionInfo struct {
 	ID         string `json:"id"`
-	User       string `json:"account"`
+	Account    string `json:"account"`
 	Via        string `json:"via"`
 	CreatedAt  int64  `json:"created_at"`
 	LastSeenAt int64  `json:"last_seen_at"`

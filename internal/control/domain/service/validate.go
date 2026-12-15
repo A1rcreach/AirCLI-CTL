@@ -132,16 +132,16 @@ func (s *SystemdSpec) validate(name string, origin Origin) error {
 			}
 		}
 		if len(s.Exec.Argv) > 0 || len(s.Exec.Env) > 0 || len(s.Exec.EnvPaths) > 0 || (s.Exec.WorkingDir != "" && s.Exec.WorkingDir != ".") {
-			return validate.Invalid("a registered service has no exec: airctl does not start it")
+			return validate.Invalid("a registered service has no exec: AirCreach does not start it")
 		}
 		if err := validate.UnitName(s.Unit.Name); err != nil {
 			return err
 		}
 		if s.Unit.Restart != "" || s.Unit.RestartSec != 0 || s.Unit.Hardening != "" || len(s.Unit.ReadWritePaths) > 0 {
-			return validate.Invalid("a registered service has no unit configuration: airctl does not render it")
+			return validate.Invalid("a registered service has no unit configuration: AirCreach does not render it")
 		}
 		if len(s.Credentials) > 0 {
-			return validate.Invalid("a registered service cannot receive credentials: airctl does not deliver to what it does not run")
+			return validate.Invalid("a registered service cannot receive credentials: AirCreach does not deliver to what it does not run")
 		}
 	}
 	return nil

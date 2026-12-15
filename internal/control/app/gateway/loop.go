@@ -68,7 +68,7 @@ func (m *Module) Exited(gen uint64, pid int, status string) {
 	m.publish(ctx, api.EventGatewayProcessExited, "gateway", status)
 	m.logger().Error("gateway process ended", "generation", gen, "pid", pid, "status", status)
 	m.notify(ctx, api.EventGatewayProcessExited, dn.Error, "generation", strconv.FormatInt(int64(gen), 10), "pid", strconv.Itoa(pid), "status", status,
-		"backoff_min", time.Second.String(), "backoff_max", MaxFailBackoff.String())
+		"backoff_min", api.DurationArg(time.Second), "backoff_max", api.DurationArg(MaxFailBackoff))
 }
 
 // Failed is the supervisor's report that generation gen could not be
@@ -79,7 +79,7 @@ func (m *Module) Failed(gen uint64, err error, retry time.Duration) {
 	ctx := context.Background()
 	m.publish(ctx, api.EventGatewayProcessFailed, "gateway", kindOf(err))
 	m.logger().Error("gateway process failed", "generation", gen, "err", err, "retry_after", retry)
-	m.notify(ctx, api.EventGatewayProcessFailed, dn.Error, "error", err.Error(), "retry", retry.String())
+	m.notify(ctx, api.EventGatewayProcessFailed, dn.Error, "error", err.Error(), "retry", api.DurationArg(retry))
 }
 
 // CertChanged asks for a pass, even for the process placed last, after

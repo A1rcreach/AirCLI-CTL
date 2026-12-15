@@ -147,7 +147,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	f := port.AuditFilter{Phase: q.Kind, User: q.Subject, Op: q.Op, OpPrefix: q.OpPrefix(), Outcome: q.Outcome,
+	f := port.AuditFilter{Phase: q.Kind, User: q.Account, Op: q.Op, OpPrefix: q.OpPrefix(), Outcome: q.Outcome,
 		Target: q.Target, Via: q.Via, RequestID: q.RequestID, Since: q.Since, Until: q.Until,
 		Before: before, Limit: limit + 1}
 	var es []audit.Entry

@@ -14,7 +14,7 @@ import (
 
 // highRisk is the reviewed list of operations a web request must
 // confirm by press-and-hold (api.ConfirmCritical): privilege changes,
-// approvals, sshd and removals. Every other write is click-confirmed.
+// grants, sshd and removals. Every other write is click-confirmed.
 var highRisk = []string{
 	"cert.delete", "cert.channel.revoke", "cert.remote_cli.revoke", "gateway.apply", "gateway.site.delete",
 	"group.delete", "group.member.remove",
@@ -37,7 +37,7 @@ func TestConfirmTable(t *testing.T) {
 		if hold {
 			got = append(got, op)
 		}
-		if (strings.HasSuffix(op, ".delete") || strings.HasSuffix(op, ".approve") || strings.HasPrefix(op, "host_user.sudo.")) && !hold {
+		if (strings.HasSuffix(op, ".delete") || strings.HasSuffix(op, ".grant") || strings.HasPrefix(op, "host_user.sudo.")) && !hold {
 			t.Errorf("%s must be hold-confirmed on the web", op)
 		}
 		if write != confirmed {

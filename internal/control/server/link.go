@@ -65,14 +65,14 @@ func (l MutualTLSLink) Dial() (*apiclient.Client, error) {
 }
 
 // NewLink builds the link the configuration selects (factory).
-func NewLink(c LinkConfig) (Link, error) {
+func NewLink(c ChannelConfig) (Link, error) {
 	switch c.Mode {
 	case ModeUnix:
 		return UnixLink{Socket: c.Socket}, nil
 	case ModeTCP:
 		return MutualTLSLink{Addr: c.Addr, Bundle: c.CertFile}, nil
 	}
-	return nil, fmt.Errorf("daemon.mode %q", c.Mode)
+	return nil, fmt.Errorf("agent.mode %q", c.Mode)
 }
 
 // Listen opens the gateway-facing listener: a unix socket with mode 0600

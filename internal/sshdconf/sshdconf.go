@@ -44,7 +44,7 @@ func Normalize(key, value string) (string, string, error) {
 	k := strings.ToLower(key)
 	a, ok := Allowed[k]
 	if !ok {
-		return "", "", fault.New(fault.Invalid, "sshd key %q is not managed by airctl", key)
+		return "", "", fault.New(fault.Invalid, "sshd key %q is not managed by AirCreach", key)
 	}
 	v := strings.ToLower(strings.TrimSpace(value))
 	if !a.Re.MatchString(v) {

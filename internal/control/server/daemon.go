@@ -25,7 +25,7 @@ type Daemon struct {
 }
 
 func acting(c module.Caller, g api.Grant) *api.Acting {
-	return &api.Acting{User: c.User, UID: c.UID, Host: c.Host, Via: c.Via, Grant: g}
+	return &api.Acting{Account: c.User, UID: c.UID, Host: c.Host, Via: c.Via, Grant: g}
 }
 
 // Describe asks the host agent for the class of op and the facts of its target.
@@ -359,10 +359,10 @@ func (d *Daemon) CertPrune(_ context.Context, keep []string) (api.CertPruneResul
 	return out, d.own(api.OpSystemCertPrune, api.CertPruneParams{Keep: keep}, &out)
 }
 
-// LinkCerts reads every link CA certificate (system.link.certs).
-func (d *Daemon) LinkCerts(_ context.Context) (api.LinkCertsResult, error) {
-	var out api.LinkCertsResult
-	return out, d.own(api.OpSystemLinkCerts, api.Empty{}, &out)
+// ChannelCerts reads every link CA certificate (system.channel.certs).
+func (d *Daemon) ChannelCerts(_ context.Context) (api.ChannelCertsResult, error) {
+	var out api.ChannelCertsResult
+	return out, d.own(api.OpSystemChannelCerts, api.Empty{}, &out)
 }
 
 // VerifyRemote asks the link CA whether a presented remote CLI

@@ -58,7 +58,7 @@
 |---|---|---|---|
 | `apt.install` | admin-only | 写（journal） | `{package}` |
 | `audit.exec.flush` | admin-only |  | `{}` |
-| `audit.exec.list` | admin-only |  | `{kind, subject, op, outcome, target, via, request_id, since, until, cursor, limit}` |
+| `audit.exec.list` | admin-only |  | `{kind, account, op, outcome, target, via, request_id, since, until, cursor, limit}` |
 | `audit.exec.verify` | admin-only |  | `{}` |
 | `events.ack` | internal | 本地写 | `{through}` |
 | `events.fetch` | internal |  | `{since, limit, wait_ms}` |
@@ -88,11 +88,11 @@
 | `system.cert.keygen` | internal |  | `{name, domains}` |
 | `system.cert.place` | internal | 写（journal） | `{target, chain, key}` |
 | `system.cert.prune` | internal | 写（journal） | `{keep}` |
+| `system.channel.certs` | internal |  | `{}` |
 | `system.control.rekey` | admin-only | 写（journal） | `{}` |
 | `system.control.rekey.promote` | internal | 写（journal） | `{}` |
 | `system.control.restart` | admin-only | 写（journal） | `{}` |
 | `system.health` | role-read |  | `{}` |
-| `system.link.certs` | internal |  | `{}` |
 | `system.remote.verify` | internal |  | `{serial, common_name}` |
 <!-- ops:end -->
 
@@ -107,7 +107,7 @@
 |---|---|---|---|
 | `access.capabilities` | self |  | `{}` |
 | `access.check` | self |  | `{items}` |
-| `access.explain` | self |  | `{subject, op, resource}` |
+| `access.explain` | self |  | `{account, op, resource}` |
 | `access.role.create` | admin-only | 写 | `{name, note, rules}` |
 | `access.role.delete` | admin-only | 写 | `{name}` |
 | `access.role.edit` | admin-only | 写 | `{name, expect_version, rules, dry_run}` |
@@ -118,11 +118,11 @@
 | `access.show` | admin-only |  | `{}` |
 | `access.template.dismiss` | admin-only | 写 | `{digest}` |
 | `access.template.show` | admin-only |  | `{}` |
-| `audit.authz.list` | admin-only |  | `{kind, subject, op, outcome, target, via, request_id, since, until, cursor, limit}` |
+| `audit.authz.list` | admin-only |  | `{kind, account, op, outcome, target, via, request_id, since, until, cursor, limit}` |
 | `audit.authz.verify` | admin-only |  | `{}` |
 | `cert.acme` | admin-only | 写 | `{name, domains}` |
 | `cert.channel.list` | admin-only |  | `{}` |
-| `cert.channel.revoke` | admin-only | 写 | `{link, serial, reason}` |
+| `cert.channel.revoke` | admin-only | 写 | `{channel, serial, reason}` |
 | `cert.delete` | admin-only | 写 | `{name}` |
 | `cert.import` | admin-only | 写 敏感 | `{name, chain, key}` |
 | `cert.list` | role-read |  | `{}` |
@@ -275,15 +275,15 @@
 
 | op | 参数 | 结果 |
 |---|---|---|
-| `setting.catalog` | `{digest?}` | `{digest, unchanged, items?, categories?}`；`digest` 与客户端持有的相同时 `unchanged=true` 且不带目录。`items` 每项 `{key, scope(user/system), kind(int/bool/enum/list), default, min?, max?, step?, values?, pattern?, max_items?, category, order, security, lockable, floor, public, text{locale:{title, help, values?}}}`；`categories` 为 `{分类:{locale:名称}}` |
+| `setting.catalog` | `{digest?}` | `{digest, unchanged, items?, categories?}`；`digest` 与客户端持有的相同时 `unchanged=true` 且不带目录。`items` 每项 `{key, scope(account/system), kind(int/bool/enum/list), default, min?, max?, step?, values?, pattern?, max_items?, category, order, security, lockable, floor, public, text{locale:{title, help, values?}}}`；`categories` 为 `{分类:{locale:名称}}` |
 | `setting.show` | `{}` | `{account, catalog_digest, revision, values, policies{key:{lock?, floor?, updated_by, updated_at}}, effective, system_effective}`；`revision` 是账号的设置修订号，每次自助操作加一 |
-| `setting.set` | `{key, value}` | `{revision, effective}`；只接受 user 范围的项，锁定的项与低于底线的值 `AIR-INVALID`；没有账号的调用者（本机 root）`AIR-INVALID` |
+| `setting.set` | `{key, value}` | `{revision, effective}`；只接受 account 范围的项，锁定的项与低于底线的值 `AIR-INVALID`；没有账号的调用者（本机 root）`AIR-INVALID` |
 | `setting.reset` | `{keys}` | 同 `setting.set`；`keys` 为空即全部重置 |
 | `setting.system.show` | `{}` | `{items:[{key, current, default, updated_by?, updated_at?}]}` |
 | `setting.system.set` | `{key, value}` | 一项 `items` 元素；网页上按住确认 |
 | `setting.lock.set` | `{key, lock?, floor?}` | `{key, lock?, floor?, updated_by, updated_at}`；只对 `lockable`/`floor` 的项；网页上按住确认 |
 | `setting.lock.clear` | `{key}` | 去掉该项的策略；网页上按住确认 |
-| `system.config.show` | `{}` | `{daemon, ctl, links}`：主机代理与控制服务来自配置文件的设置和各内部通道证书代数，不含密钥材料 |
+| `system.config.show` | `{}` | `{agent, control, channels}`：主机代理与控制服务来自配置文件的设置和各内部通道证书代数，不含密钥材料 |
 
 `list` 项要么有 `values`（元素取自其中，不重复），要么有 `pattern`（每个元素整体匹配的正则，不重复），并有 `max_items`。插件项由 `plugin` 模块声明（类别 `plugins`，两个范围都有）：个人项 `plugin.risk_detail`、`plugin.notify_events`，系统项 `plugin.allow_forms`/`allow_popups`/`allow_external_origins`/`allow_inspector`（Public，每个账号的 `system_effective` 都带）与 `plugin.rules`。
 
@@ -308,18 +308,18 @@
 
 | op | 参数 | 结果 |
 |---|---|---|
-| `identity.session.list` | `{user?}` | `{sessions:[{id, user, via, created_at, last_seen_at, expires_at, current}]}`，新的在前；`user` 空即自己，看别人的要 admin；结果里没有令牌 |
+| `identity.session.list` | `{account?}` | `{sessions:[{id, account, via, created_at, last_seen_at, expires_at, current}]}`，新的在前；`account` 空即自己，看别人的要 admin；结果里没有令牌 |
 | `identity.session.revoke` | `{id}` | 结束该会话：它的令牌从下一个请求起被拒（HTTP 401）；自己的或 admin；网页上点击确认；不存在 → `AIR-NOT-FOUND` |
 
 `last_seen_at` 至多每 60 秒更新一次。删除账号同时结束它的全部会话。
 
 #### 审计查询（`audit.authz.list` / `audit.exec.list`）
 
-两层审计用同一个查询 `{kind?, subject?, op?, outcome?, since?, until?, cursor?, limit?}`，在服务端过滤，新的在前：`kind` 为 `intent`/`result`（阶段）；`subject` 是账号；`op` 以 `.` 结尾时按前缀匹配，否则精确匹配；`outcome` 匹配 decision 或 outcome；时间为 unix 秒，`since <= ts < until`。`limit` 为 1..500，缺省 100。结果为 `{records, next_cursor?}`；带 `next_cursor` 取下一页，翻页期间新写入的记录不会混进来，也不会重复；游标只对产生它的那组过滤条件有效，换条件或游标损坏 → `AIR-INVALID`（去掉游标重新开始）。查询哪一层由 op 决定，没有 `layer` 参数。
+两层审计用同一个查询 `{kind?, account?, op?, outcome?, since?, until?, cursor?, limit?}`，在服务端过滤，新的在前：`kind` 为 `intent`/`result`（阶段）；`account` 是账号；`op` 以 `.` 结尾时按前缀匹配，否则精确匹配；`outcome` 匹配 decision 或 outcome；时间为 unix 秒，`since <= ts < until`。`limit` 为 1..500，缺省 100。结果为 `{records, next_cursor?}`；带 `next_cursor` 取下一页，翻页期间新写入的记录不会混进来，也不会重复；游标只对产生它的那组过滤条件有效，换条件或游标损坏 → `AIR-INVALID`（去掉游标重新开始）。查询哪一层由 op 决定，没有 `layer` 参数。
 
 #### 预置模板变化（`access.template.*`）
 
-控制服务启动时发现 `user` 预置模板的摘要与 `policy_template` 记下的不同，就记一条待定提示（`pending`）并给管理员发去重通知（键 `access.template.user:<摘要>`），写事件 `access.template_changed`（`{digest, state, by}`）。`access.template.show` 返回 `{digest, version, current_version, added, dropped, state, decided_by?, decided_at?}`；`access.template.dismiss` `{digest}` 忽略（`dismissed`），`access role reset user` 采用（`adopted`，与重置同一个事务）。决定后通知随即结束（`resolved_at`）；决定已提交而通知未结束时，下一次启动补上。
+控制服务启动时发现 `member` 预置模板的摘要与 `access_template` 记下的不同，就记一条待定提示（`pending`）并给管理员发去重通知（键 `access.template.member:<摘要>`），写事件 `access.template_changed`（`{digest, state, by}`）。`access.template.show` 返回 `{digest, version, current_version, added, dropped, state, decided_by?, decided_at?}`；`access.template.dismiss` `{digest}` 忽略（`dismissed`），`access role reset member` 采用（`adopted`，与重置同一个事务）。决定后通知随即结束（`resolved_at`）；决定已提交而通知未结束时，下一次启动补上。
 
 敏感参数（`secret.set`/`secret.rotate` 的值）实现 `Redactor`，只有脱敏后的形式会被哈希、记日志或写入 journal。
 
@@ -342,13 +342,13 @@
 主机代理不可用时 CLI 退出码为 6。每个请求（包括解析失败、拒绝）都写一条审计。
 
 
-## 内部通道证书：`cert.channel.*` / `cert.remote_cli.*` / `system.link.certs`
+## 内部通道证书：`cert.channel.*` / `cert.remote_cli.*` / `system.channel.certs`
 
-- `LinkCert`：`{link, generation, serial, not_after, revoked_at?, fingerprint, certificate}`。link 为 `ctl`、`remote`（远程入口的服务端证书）或 `remote/<名字>`；serial 是小写十六进制；fingerprint 是证书 DER 的 SHA-256；certificate 是证书加 CA 证书（PEM），从不含私钥。
-- `system.link.certs`（主机代理，仅内部通道）返回内部通道 CA 的全部记录 `{certs:[LinkCert]}`；控制服务的 `cert.channel.list` 只留 ctl，`cert.remote_cli.list` 只留 `remote/<名字>`。
-- `cert.channel.revoke` `{link, serial, reason}` → `{op_id, revoked: LinkCert, current: LinkCert}`：按住确认；link 只接受 `ctl`（`remote` 为 AIR-INVALID 并说明原因：客户端不查服务端证书吊销，入口证书只活 24 小时），ctl 内部通道未配置为 AIR-NOT-FOUND，serial 不是当前那张为 AIR-CONFLICT，reason 1..200 字符且无控制字符。吊销与换发是同一计划步骤（意图 `linkca.issue`，目标 `ctl`）。
+- `ChannelCert`：`{channel, generation, serial, not_after, revoked_at?, fingerprint, certificate}`。channel 为 `ctl`、`remote`（远程入口的服务端证书）或 `remote/<名字>`；serial 是小写十六进制；fingerprint 是证书 DER 的 SHA-256；certificate 是证书加 CA 证书（PEM），从不含私钥。
+- `system.channel.certs`（主机代理，仅内部通道）返回内部通道 CA 的全部记录 `{certs:[ChannelCert]}`；控制服务的 `cert.channel.list` 只留 ctl，`cert.remote_cli.list` 只留 `remote/<名字>`。
+- `cert.channel.revoke` `{channel, serial, reason}` → `{op_id, revoked: ChannelCert, current: ChannelCert}`：按住确认；channel 只接受 `ctl`（`remote` 为 AIR-INVALID 并说明原因：客户端不查服务端证书吊销，入口证书只活 24 小时），ctl 内部通道未配置为 AIR-NOT-FOUND，serial 不是当前那张为 AIR-CONFLICT，reason 1..200 字符且无控制字符。吊销与换发是同一计划步骤（意图 `linkca.issue`，目标 `ctl`）。
 - `cert.remote_cli.revoke` `{name, reason}`：按住确认，提交后写 `cert.remote_cli_revoked`。
-- 事件 `cert.channel_revoked` / `cert.channel_revoke_failed` / `cert.remote_cli_revoked` 的 data 都是 `{request_id, op_id?, by, via?, link, serial, fingerprint, generation, new_serial?, new_fingerprint?, new_generation?, reason, code?}`；new_* 只在 `cert.channel_revoked`，code 只在 `cert.channel_revoke_failed`。成功吊销 ctl 证书还会通知所有管理员（topic `cert.channel_revoked`）。
+- 事件 `cert.channel_revoked` / `cert.channel_revoke_failed` / `cert.remote_cli_revoked` 的 data 都是 `{request_id, op_id?, by, via?, channel, serial, fingerprint, generation, new_serial?, new_fingerprint?, new_generation?, reason, code?}`；new_* 只在 `cert.channel_revoked`，code 只在 `cert.channel_revoke_failed`。成功吊销 ctl 证书还会通知所有管理员（topic `cert.channel_revoked`）。
 - 吊销立即生效：主机代理对用该证书建立的内部通道连接在下一个请求帧（或流式中间帧）前复查，回 AIR-DENIED（certificate revoked）并断开；远程 CLI 入口每个请求前复查 `system.remote.verify`。
 
 ## 证书落位：`system.cert.place` / `system.cert.prune`

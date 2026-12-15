@@ -197,7 +197,7 @@ func TestClassifyPlain(t *testing.T) {
 			t.Errorf("plain: %+v", c)
 		}
 	}
-	if Classify(r, []string{ApprovalSandbox}, ops).Plain {
-		t.Error("approval keeps plain")
+	if Classify(r, []string{GrantSandbox}, ops).Plain {
+		t.Error("grant keeps plain")
 	}
 }

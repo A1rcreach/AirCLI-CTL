@@ -177,7 +177,7 @@ func TestProcessHandoverRollback(t *testing.T) {
 	nohup(w, 7000, Root+"/server/pcarol", carol.UID, carol.GID, 8083)
 	p = api.ServiceAdoptParams{Source: "process", Process: &api.ProcessRef{PID: 7000}, Name: "pcarol", Kind: "server", DryRun: true}
 	w.Must("alice", api.OpServiceAdopt, p, &dry)
-	if !strings.Contains(fmt.Sprint(dry.Notes), "run-as approval") {
+	if !strings.Contains(fmt.Sprint(dry.Notes), "run-as grant") {
 		t.Fatalf("dry run notes: %v", dry.Notes)
 	}
 	if _, err := adoptProcess(w, "alice", 7000, "pcarol"); Code(err) != api.CodeDenied {

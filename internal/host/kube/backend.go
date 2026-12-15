@@ -359,7 +359,7 @@ func (b *Backend) pods(ctx context.Context, c *client, ns, sel string) ([]pod, e
 // Reasons Describe gives.
 const (
 	NoObject   = "the workload does not exist"
-	NoReplicas = "a DaemonSet runs one pod per node and has no replica count (airctl does not fake a stop through node selectors)"
+	NoReplicas = "a DaemonSet runs one pod per node and has no replica count (AirCreach does not fake a stop through node selectors)"
 	NoReload   = "Kubernetes has no reload; restart rolls the pods"
 	NoEnable   = "Kubernetes runs a workload as long as it exists; there is nothing to enable or disable"
 	byHPA      = "HorizontalPodAutoscaler %s sets its replicas"

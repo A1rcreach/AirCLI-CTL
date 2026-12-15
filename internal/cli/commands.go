@@ -60,7 +60,7 @@ func (e *env) passwd() *cobra.Command {
 				return err
 			}
 			var r api.OpResult
-			return e.call(api.OpIdentityPasswd, api.PasswdParams{User: user, Password: string(pw)}, &r, func() { fmt.Fprintln(e.out, r.Message) })
+			return e.call(api.OpIdentityPasswd, api.PasswdParams{Account: user, Password: string(pw)}, &r, func() { fmt.Fprintln(e.out, r.Message) })
 		}}
 	c.Flags().BoolVar(&fromStdin, "from-stdin", false, "read the password from stdin")
 	return c
@@ -544,10 +544,10 @@ func (e *env) policyCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			return e.write(api.OpAccessRoleDelete, api.NameParams{Name: a[0]}, fmt.Sprintf("delete role %s?", a[0]))
 		}})
-	var subject string
+	var account string
 	explain := &cobra.Command{Use: "explain OP [RESOURCE]", Short: "show how policy decides an operation", Args: cobra.RangeArgs(1, 2),
 		RunE: func(_ *cobra.Command, a []string) error {
-			q := api.AccessExplainParams{Subject: subject, Op: a[0]}
+			q := api.AccessExplainParams{Account: account, Op: a[0]}
 			if len(a) == 2 {
 				q.Resource = a[1]
 			}
@@ -557,13 +557,13 @@ func (e *env) policyCmd() *cobra.Command {
 				if r.Decision.Allow {
 					verdict = "ALLOW"
 				}
-				fmt.Fprintf(e.out, "%s %s %s: %s by %s (%s)\n", r.Subject, r.Op, r.Resource, verdict, r.Decision.Rule, e.cat.T("reason."+r.Decision.ReasonCode, nil))
+				fmt.Fprintf(e.out, "%s %s %s: %s by %s (%s)\n", r.Account, r.Op, r.Resource, verdict, r.Decision.Rule, e.cat.T("reason."+r.Decision.ReasonCode, nil))
 				for _, s := range r.Trace {
 					fmt.Fprintln(e.out, "  -", e.text(s))
 				}
 			})
 		}}
-	explain.Flags().StringVar(&subject, "subject", "", "explain for another account (admin)")
+	explain.Flags().StringVar(&account, "account", "", "explain for another account (admin)")
 	templateShow := &cobra.Command{Use: "show", Short: "the notice of role member's new managed template: what a reset adds and drops, and its decision (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.AccessTemplateResult
@@ -724,17 +724,17 @@ func (e *env) systemCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			var r api.SystemConfigResult
 			return e.call(api.OpSystemConfigShow, api.Empty{}, &r, func() {
-				d, c := r.Daemon, r.CTL
+				d, c := r.Agent, r.Control
 				rows := [][]string{{"agent", "root", d.Root}, {"agent", "socket", d.Socket}, {"agent", "unit_dir", d.UnitDir},
-					{"agent", "control_unit", d.CTLUnit}, {"agent", "control_user", d.CTLUser},
+					{"agent", "control_unit", d.ControlUnit}, {"agent", "control_user", d.CTLUser},
 					{"control", "configured", fmt.Sprint(c.Configured)}}
 				if c.Configured {
 					rows = append(rows, []string{"control", "session_ttl_seconds", fmt.Sprint(c.SessionTTLSeconds)}, []string{"control", "read_only", fmt.Sprint(c.ReadOnly)},
-						[]string{"control", "channel_mode", c.LinkMode}, []string{"control", "channel_listen", c.LinkListen}, []string{"control", "oidc_issuer", c.OIDCIssuer},
+						[]string{"control", "channel_mode", c.ChannelMode}, []string{"control", "channel_listen", c.ChannelListen}, []string{"control", "oidc_issuer", c.OIDCIssuer},
 						[]string{"control", "remote_cli_listen", c.RemoteCLIListen}, []string{"control", "remote_cli_session_ttl_seconds", fmt.Sprint(c.RemoteCLISessionTTL)})
 				}
-				for _, l := range r.Links {
-					rows = append(rows, []string{"channel", l.Link, fmt.Sprintf("generation %d", l.Current)})
+				for _, l := range r.Channels {
+					rows = append(rows, []string{"channel", l.Channel, fmt.Sprintf("generation %d", l.Current)})
 				}
 				e.table("SECTION	SETTING	VALUE", rows)
 			})
@@ -789,7 +789,7 @@ func (e *env) totpCmd() *cobra.Command {
 				}
 				user = who.Account
 			}
-			return e.write(api.OpIdentityTOTPDisable, api.TOTPDisableParams{User: user, Code: code}, fmt.Sprintf("remove the second factor of %s?", user))
+			return e.write(api.OpIdentityTOTPDisable, api.TOTPDisableParams{Account: user, Code: code}, fmt.Sprintf("remove the second factor of %s?", user))
 		}}
 	disable.Flags().StringVar(&code, "code", "", "a current code (required for your own account unless you are an administrator)")
 	return group("totp", "TOTP second factor of accounts", e.yesFlag(begin), e.yesFlag(confirm), e.yesFlag(disable))
@@ -840,7 +840,7 @@ type auditFilter struct {
 func (f *auditFilter) flags(c *cobra.Command) {
 	fl := c.Flags()
 	fl.StringVar(&f.q.Kind, "kind", "", "intent or result")
-	fl.StringVar(&f.q.Subject, "subject", "", "the account")
+	fl.StringVar(&f.q.Account, "account", "", "the account")
 	fl.StringVar(&f.q.Op, "op", "", "an operation, or every operation under a prefix ending in \".\"")
 	fl.StringVar(&f.q.Outcome, "outcome", "", "an intent's decision (allow, deny, invalid) or a result's outcome (ok, error)")
 	fl.StringVar(&f.q.Target, "target", "", "the resource a request was about (kind:name, e.g. service:web)")

@@ -16,7 +16,7 @@ import (
 )
 
 // The link CA's certificates (the host agent's record, read over the link as
-// system.link.certs): the CTL link's client certificate (cert.channel.*) and
+// system.channel.certs): the CTL link's client certificate (cert.channel.*) and
 // the remote CLI certificates (cert.remote_cli.*).
 
 // KindRevoke is the pending change kind of a certificate revocation: its
@@ -31,52 +31,52 @@ func checkReason(r string) error {
 	return validate.Text(r, "reason", 200)
 }
 
-// linkCerts are the host agent's certificates of the links keep accepts.
-func (m *Module) linkCerts(ctx context.Context, keep func(link string) bool) (api.LinkCertsResult, error) {
-	all, err := m.Machine.LinkCerts(ctx)
-	out := api.LinkCertsResult{Certs: []api.LinkCert{}}
+// channelCerts are the host agent's certificates of the links keep accepts.
+func (m *Module) channelCerts(ctx context.Context, keep func(link string) bool) (api.ChannelCertsResult, error) {
+	all, err := m.Machine.ChannelCerts(ctx)
+	out := api.ChannelCertsResult{Certs: []api.ChannelCert{}}
 	for _, c := range all.Certs {
-		if keep(c.Link) {
+		if keep(c.Channel) {
 			out.Certs = append(out.Certs, c)
 		}
 	}
 	return out, err
 }
 
-func isCTL(link string) bool    { return link == api.LinkCTL }
-func isRemote(link string) bool { return strings.HasPrefix(link, api.LinkRemotePrefix) }
+func isCTL(link string) bool    { return link == api.ChannelCTL }
+func isRemote(link string) bool { return strings.HasPrefix(link, api.ChannelRemotePrefix) }
 
 // current is link's current certificate (ok false: none).
-func (m *Module) current(ctx context.Context, link string) (api.LinkCert, bool, error) {
-	all, err := m.linkCerts(ctx, func(l string) bool { return l == link })
+func (m *Module) current(ctx context.Context, link string) (api.ChannelCert, bool, error) {
+	all, err := m.channelCerts(ctx, func(l string) bool { return l == link })
 	if err != nil {
-		return api.LinkCert{}, false, err
+		return api.ChannelCert{}, false, err
 	}
 	for _, rc := range slices.Backward(all.Certs) {
 		if rc.RevokedAt == 0 {
 			return rc, true, nil
 		}
 	}
-	return api.LinkCert{}, false, nil
+	return api.ChannelCert{}, false, nil
 }
 
 // bySerial is link's certificate with serial (ok false: none).
-func (m *Module) bySerial(ctx context.Context, link, serial string) (api.LinkCert, bool, error) {
-	all, err := m.linkCerts(ctx, func(l string) bool { return l == link })
+func (m *Module) bySerial(ctx context.Context, link, serial string) (api.ChannelCert, bool, error) {
+	all, err := m.channelCerts(ctx, func(l string) bool { return l == link })
 	for _, rc := range all.Certs {
 		if rc.Serial == serial {
 			return rc, true, err
 		}
 	}
-	return api.LinkCert{}, false, err
+	return api.ChannelCert{}, false, err
 }
 
 func (m *Module) linkList(c *module.Call) (any, error) {
-	return m.linkCerts(c.Ctx, isCTL)
+	return m.channelCerts(c.Ctx, isCTL)
 }
 
 func (m *Module) remoteList(c *module.Call) (any, error) {
-	return m.linkCerts(c.Ctx, isRemote)
+	return m.channelCerts(c.Ctx, isRemote)
 }
 
 func checkName(name string) error {
@@ -93,7 +93,7 @@ func (m *Module) remoteIssue(c *module.Call) (any, error) {
 	if err := checkName(p.Name); err != nil {
 		return nil, err
 	}
-	link := api.LinkRemotePrefix + p.Name
+	link := api.ChannelRemotePrefix + p.Name
 	cur, _, err := m.current(c.Ctx, link)
 	if err != nil {
 		return nil, err
@@ -117,8 +117,8 @@ func (m *Module) remoteIssue(c *module.Call) (any, error) {
 }
 
 // revocation is the event data of revoking cur.
-func revocation(c *module.Call, cur api.LinkCert, reason string) api.CertRevoked {
-	return api.CertRevoked{RequestID: c.RequestID, By: c.Caller.User, Via: c.Caller.Via, Link: cur.Link, Serial: cur.Serial,
+func revocation(c *module.Call, cur api.ChannelCert, reason string) api.CertRevoked {
+	return api.CertRevoked{RequestID: c.RequestID, By: c.Caller.User, Via: c.Caller.Via, Channel: cur.Channel, Serial: cur.Serial,
 		Fingerprint: cur.Fingerprint, Generation: cur.Generation, Reason: reason}
 }
 
@@ -132,7 +132,7 @@ func (m *Module) remoteRevoke(c *module.Call) (any, error) {
 	if err := checkReason(p.Reason); err != nil {
 		return nil, err
 	}
-	link := api.LinkRemotePrefix + p.Name
+	link := api.ChannelRemotePrefix + p.Name
 	cur, ok, err := m.current(c.Ctx, link)
 	if err != nil {
 		return nil, err
@@ -157,13 +157,13 @@ func (m *Module) remoteRevoke(c *module.Call) (any, error) {
 // service reads the new bundle at its next dial, and a connection still
 // on the revoked certificate is dropped at its next frame.
 func (m *Module) linkRevoke(c *module.Call) (any, error) {
-	p := c.Params.(*api.CertLinkRevokeParams)
-	switch p.Link {
-	case api.LinkCTL:
-	case api.LinkRemote:
+	p := c.Params.(*api.CertChannelRevokeParams)
+	switch p.Channel {
+	case api.ChannelCTL:
+	case api.ChannelRemote:
 		return nil, fault.New(fault.Invalid, "the remote CLI entry's server certificate is not revoked: clients do not check a server certificate's revocation, it lives %s instead", "24 hours")
 	default:
-		return nil, fault.New(fault.Invalid, "link %q: only %s can be revoked", p.Link, api.LinkCTL)
+		return nil, fault.New(fault.Invalid, "link %q: only %s can be revoked", p.Channel, api.ChannelCTL)
 	}
 	if !serialPattern.MatchString(p.Serial) {
 		return nil, fault.New(fault.Invalid, "serial %q: lower-case hexadecimal, as cert channel list shows it", p.Serial)
@@ -173,7 +173,7 @@ func (m *Module) linkRevoke(c *module.Call) (any, error) {
 	}
 	// from here on a failure is recorded (cert.channel_revoke_failed): the
 	// request was well-formed and the revocation did not happen
-	ev := api.CertRevoked{RequestID: c.RequestID, By: c.Caller.User, Via: c.Caller.Via, Link: api.LinkCTL, Serial: p.Serial, Reason: p.Reason}
+	ev := api.CertRevoked{RequestID: c.RequestID, By: c.Caller.User, Via: c.Caller.Via, Channel: api.ChannelCTL, Serial: p.Serial, Reason: p.Reason}
 	res, err := m.linkRevokeRun(c, &ev)
 	if err != nil {
 		ev.Code = string(module.Code(err))
@@ -185,38 +185,38 @@ func (m *Module) linkRevoke(c *module.Call) (any, error) {
 
 // linkRevokeRun checks that ev's serial is the current certificate and
 // sends the plan; ev gains the certificate's details.
-func (m *Module) linkRevokeRun(c *module.Call, ev *api.CertRevoked) (api.CertLinkRevokeResult, error) {
-	cur, ok, err := m.current(c.Ctx, api.LinkCTL)
+func (m *Module) linkRevokeRun(c *module.Call, ev *api.CertRevoked) (api.CertChannelRevokeResult, error) {
+	cur, ok, err := m.current(c.Ctx, api.ChannelCTL)
 	if err != nil {
-		return api.CertLinkRevokeResult{}, err
+		return api.CertChannelRevokeResult{}, err
 	}
 	if !ok {
-		return api.CertLinkRevokeResult{}, fault.New(fault.NotFound, "the CTL link has no certificate (web.link is not tcp)")
+		return api.CertChannelRevokeResult{}, fault.New(fault.NotFound, "the CTL link has no certificate (web.channel is not tcp)")
 	}
 	if cur.Serial != ev.Serial {
-		return api.CertLinkRevokeResult{}, fault.New(fault.Conflict, "the CTL link's current certificate is %s, not %s (renewed since?)", cur.Serial, ev.Serial)
+		return api.CertChannelRevokeResult{}, fault.New(fault.Conflict, "the CTL link's current certificate is %s, not %s (renewed since?)", cur.Serial, ev.Serial)
 	}
 	ev.Fingerprint, ev.Generation = cur.Fingerprint, cur.Generation
 	data, err := json.Marshal(ev)
 	if err != nil {
-		return api.CertLinkRevokeResult{}, err
+		return api.CertChannelRevokeResult{}, err
 	}
-	st, err := m.Planner.Change(c, Revocations{m}, KindRevoke, data, api.LinkCTL, 0, api.Step{Intent: api.IntentLinkCAIssue, Target: api.LinkCTL, Expect: cur.Serial})
+	st, err := m.Planner.Change(c, Revocations{m}, KindRevoke, data, api.ChannelCTL, 0, api.Step{Intent: api.IntentLinkCAIssue, Target: api.ChannelCTL, Expect: cur.Serial})
 	if err != nil {
-		return api.CertLinkRevokeResult{}, err
+		return api.CertChannelRevokeResult{}, err
 	}
-	revoked, _, err := m.bySerial(c.Ctx, api.LinkCTL, cur.Serial)
+	revoked, _, err := m.bySerial(c.Ctx, api.ChannelCTL, cur.Serial)
 	if err != nil {
-		return api.CertLinkRevokeResult{}, err
+		return api.CertChannelRevokeResult{}, err
 	}
-	next, ok, err := m.current(c.Ctx, api.LinkCTL)
+	next, ok, err := m.current(c.Ctx, api.ChannelCTL)
 	if err != nil {
-		return api.CertLinkRevokeResult{}, err
+		return api.CertChannelRevokeResult{}, err
 	}
 	if !ok {
-		return api.CertLinkRevokeResult{}, fault.New(fault.Internal, "the CTL link has no current certificate after the revocation")
+		return api.CertChannelRevokeResult{}, fault.New(fault.Internal, "the CTL link has no current certificate after the revocation")
 	}
-	return api.CertLinkRevokeResult{OpID: st.OpID, Revoked: revoked, Current: next}, nil
+	return api.CertChannelRevokeResult{OpID: st.OpID, Revoked: revoked, Current: next}, nil
 }
 
 // publish records an event outside a transaction (a failure: nothing
@@ -226,12 +226,12 @@ func (m *Module) publish(ctx context.Context, kind string, ev api.CertRevoked) {
 	if err != nil {
 		return
 	}
-	m.Events.Publish(ctx, kind, subjectOf(ev.Link), string(raw))
+	m.Events.Publish(ctx, kind, subjectOf(ev.Channel), string(raw))
 }
 
 // subjectOf is an event's subject: ctl, or the remote CLI name.
 func subjectOf(link string) string {
-	return strings.TrimPrefix(link, api.LinkRemotePrefix)
+	return strings.TrimPrefix(link, api.ChannelRemotePrefix)
 }
 
 // Revocations finishes a revocation whose plan committed: it writes the
@@ -263,9 +263,9 @@ func (f Revocations) Finish(ctx context.Context, requestID string, data []byte) 
 	}
 	ev.OpID = st.OpID
 	kind := api.EventCertRemoteCLIRevoked
-	if ev.Link == api.LinkCTL {
+	if ev.Channel == api.ChannelCTL {
 		kind = api.EventCertChannelRevoked
-		all, err := m.linkCerts(ctx, isCTL)
+		all, err := m.channelCerts(ctx, isCTL)
 		if err != nil {
 			return err
 		}
@@ -274,7 +274,7 @@ func (f Revocations) Finish(ctx context.Context, requestID string, data []byte) 
 				ev.NewSerial, ev.NewFingerprint, ev.NewGeneration = c.Serial, c.Fingerprint, c.Generation
 			}
 		}
-		if err := m.Notifier.Notify(ctx, dn.Draft{Topic: api.EventCertChannelRevoked, Severity: dn.Warn, Subject: api.LinkCTL,
+		if err := m.Notifier.Notify(ctx, dn.Draft{Topic: api.EventCertChannelRevoked, Severity: dn.Warn, Subject: api.ChannelCTL,
 			Title: dn.T(api.NotifyTitle(api.EventCertChannelRevoked), "serial", ev.Serial), Body: dn.T(api.NotifyBody(api.EventCertChannelRevoked), "by", ev.By, "reason", ev.Reason),
 			Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: api.EventCertChannelRevoked + ":" + ev.Serial}, ""); err != nil {
 			return err
@@ -290,7 +290,7 @@ func (f Revocations) Finish(ctx context.Context, requestID string, data []byte) 
 		} else if err != nil {
 			return err
 		}
-		if err := m.Events.Append(r, kind, subjectOf(ev.Link), string(raw)); err != nil {
+		if err := m.Events.Append(r, kind, subjectOf(ev.Channel), string(raw)); err != nil {
 			return err
 		}
 		return r.DeletePending(requestID)

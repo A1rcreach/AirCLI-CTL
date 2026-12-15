@@ -44,11 +44,11 @@ func SpecToAPI(s svc.Spec) api.ServiceSpec {
 
 // checkSpec validates a normalized contract for origin. Whether the run
 // identity exists and may be used is the host agent's floor (service.register).
-func checkSpec(s svc.Spec, origin svc.Origin, approvals []string, ops svc.Identity) error {
+func checkSpec(s svc.Spec, origin svc.Origin, grants []string, ops svc.Identity) error {
 	if err := s.Validate(origin); err != nil {
 		return err
 	}
-	if s.Desired.Policy == svc.PolicyAuto && !svc.Proposed(s, origin, approvals, ops).Plain {
+	if s.Desired.Policy == svc.PolicyAuto && !svc.Proposed(s, origin, grants, ops).Plain {
 		return fault.New(fault.Denied, "policy auto is only for plain managed services (ops identity, strict hardening, no exceptions, not kind system)")
 	}
 	return nil
@@ -234,7 +234,7 @@ func (m *Module) update(c *module.Call) (any, error) {
 	msg := "service " + s.Name + " contract updated"
 	if svc.Digest(s) != svc.Digest(old) {
 		if len(apps) > 0 {
-			msg += "; its approvals no longer match and must be renewed"
+			msg += "; its grants no longer match and must be renewed"
 		}
 		switch {
 		case rec.Installed && managedContainer(rec):
@@ -461,7 +461,7 @@ func (m *Module) adoptUnit(c *module.Call, p *api.ServiceAdoptParams) (any, erro
 	if err != nil || p.DryRun {
 		return res, err
 	}
-	res.Message = "unit " + unit + " adopted by " + p.Name + ". Run service install to add airctl's drop-in; service uninstall removes it again."
+	res.Message = "unit " + unit + " adopted by " + p.Name + ". Run service install to add AirCreach's drop-in; service uninstall removes it again."
 	return res, nil
 }
 

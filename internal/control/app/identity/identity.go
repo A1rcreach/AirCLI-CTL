@@ -323,11 +323,11 @@ func (m *Module) Name() string { return "identity" }
 func (m *Module) Ops() []module.OpDef {
 	user := func(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
 		p := params.(*api.PasswdParams)
-		return policy.Resource{Kind: policy.Account, Name: p.User, Owner: p.User}, nil
+		return policy.Resource{Kind: policy.Account, Name: p.Account, Owner: p.Account}, nil
 	}
 	totpUser := func(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
 		p := params.(*api.TOTPDisableParams)
-		return policy.Resource{Kind: policy.Account, Name: p.User, Owner: p.User}, nil
+		return policy.Resource{Kind: policy.Account, Name: p.Account, Owner: p.Account}, nil
 	}
 	local := module.Write
 	ops := []module.OpDef{
@@ -366,9 +366,9 @@ func (m *Module) login(c *module.Call) (any, error) {
 	}
 	p := c.Params.(*api.LoginParams)
 	var a port.Account
-	err := did.ValidName(p.User, "account")
+	err := did.ValidName(p.Account, "account")
 	if err == nil {
-		a, err = m.usable(c.Ctx, p.User)
+		a, err = m.usable(c.Ctx, p.Account)
 	}
 	if err != nil || a.Hash == "" {
 		// the same password check a real account costs
@@ -420,7 +420,7 @@ func (m *Module) login(c *module.Call) (any, error) {
 	if ttl <= 0 {
 		return nil, fault.New(fault.Denied, "sessions are off for %s", c.Caller.Via)
 	}
-	s := port.Session{TokenSHA256: tokenHash(token), ID: m.Env.IDs.New(), User: p.User, Via: c.Caller.Via, CreatedAt: now.Unix(), LastSeenAt: now.Unix(),
+	s := port.Session{TokenSHA256: tokenHash(token), ID: m.Env.IDs.New(), User: p.Account, Via: c.Caller.Via, CreatedAt: now.Unix(), LastSeenAt: now.Unix(),
 		ExpiresAt: now.Unix() + int64(ttl/time.Second)}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
 		if err := r.PutAccount(a); err != nil {
@@ -430,7 +430,7 @@ func (m *Module) login(c *module.Call) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
-	return api.LoginResult{User: p.User, Token: token, ExpiresAt: s.ExpiresAt}, nil
+	return api.LoginResult{Account: p.Account, Token: token, ExpiresAt: s.ExpiresAt}, nil
 }
 
 // TOTPIssuer names airctl in authenticator apps.
@@ -498,7 +498,7 @@ func (m *Module) totpBegin(c *module.Call) (any, error) {
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutAccount(a) }); err != nil {
 		return nil, err
 	}
-	return api.TOTPBeginResult{User: a.User, Secret: did.EncodeSecret(secret), URI: did.URI(TOTPIssuer, a.User, secret)}, nil
+	return api.TOTPBeginResult{Account: a.User, Secret: did.EncodeSecret(secret), URI: did.URI(TOTPIssuer, a.User, secret)}, nil
 }
 
 // totpConfirm binds the pending secret after verifying one code with it.
@@ -535,15 +535,15 @@ func (m *Module) totpConfirm(c *module.Call) (any, error) {
 func (m *Module) totpDisable(c *module.Call) (any, error) {
 	p := c.Params.(*api.TOTPDisableParams)
 	var a port.Account
-	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(p.User); return err })
+	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(p.Account); return err })
 	if errors.Is(err, fault.NotFound) {
-		return nil, fault.New(fault.NotFound, "account %s does not exist", p.User)
+		return nil, fault.New(fault.NotFound, "account %s does not exist", p.Account)
 	}
 	if err != nil {
 		return nil, err
 	}
 	if a.TOTPSecret == nil && a.TOTPPending == nil {
-		return nil, fault.New(fault.Conflict, "%s has no second factor", p.User)
+		return nil, fault.New(fault.Conflict, "%s has no second factor", p.Account)
 	}
 	if !c.Grant.Full() && a.TOTPSecret != nil {
 		secret, err := m.openTOTP(a.User, a.TOTPSecret)
@@ -583,7 +583,7 @@ const MinPassword = 12
 // lifted.
 func (m *Module) passwd(c *module.Call) (any, error) {
 	p := c.Params.(*api.PasswdParams)
-	if err := did.ValidName(p.User, "account"); err != nil {
+	if err := did.ValidName(p.Account, "account"); err != nil {
 		return nil, err
 	}
 	if len(p.Password) < MinPassword || len(p.Password) > 1024 {
@@ -594,9 +594,9 @@ func (m *Module) passwd(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
-		a, err := r.Account(p.User)
+		a, err := r.Account(p.Account)
 		if errors.Is(err, fault.NotFound) {
-			return fault.New(fault.NotFound, "account %s does not exist", p.User)
+			return fault.New(fault.NotFound, "account %s does not exist", p.Account)
 		}
 		if err != nil {
 			return err
@@ -605,10 +605,10 @@ func (m *Module) passwd(c *module.Call) (any, error) {
 		if err := r.PutAccount(a); err != nil {
 			return err
 		}
-		_, err = r.DeleteSessionsOf(p.User)
+		_, err = r.DeleteSessionsOf(p.Account)
 		return err
 	}); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "password set for " + p.User}, nil
+	return api.OpResult{Message: "password set for " + p.Account}, nil
 }

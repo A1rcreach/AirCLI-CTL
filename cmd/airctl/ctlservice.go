@@ -38,7 +38,7 @@ func ctlServiceCmd() *cobra.Command {
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-			link, err := ctlserver.NewLink(cfg.Daemon)
+			link, err := ctlserver.NewLink(cfg.Agent)
 			if err != nil {
 				return err
 			}
@@ -118,7 +118,7 @@ func ctlServiceCmd() *cobra.Command {
 				NewID: ids.Random{Clock: clock.System{}}.New, Challenge: ctl.Challenges.Answer, Site: webui.Site()}
 			hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
 			go func() { <-ctx.Done(); _ = hs.Close() }()
-			fmt.Fprintf(cmd.OutOrStdout(), "airctl ctl-service: listening (%s), daemon link %s\n", cfg.Listen.Mode, cfg.Daemon.Mode)
+			fmt.Fprintf(cmd.OutOrStdout(), "airctl ctl-service: listening (%s), daemon link %s\n", cfg.Listen.Mode, cfg.Agent.Mode)
 			if err := hs.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				return err
 			}

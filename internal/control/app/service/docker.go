@@ -172,7 +172,7 @@ func (m *Module) export(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if !managedContainer(rec) {
-		return nil, fault.New(fault.Conflict, "service %s is not a container airctl creates (a managed docker service)", name)
+		return nil, fault.New(fault.Conflict, "service %s is not a container AirCreach creates (a managed docker service)", name)
 	}
 	h, err := m.Machine.Host(c.Ctx)
 	if err != nil {

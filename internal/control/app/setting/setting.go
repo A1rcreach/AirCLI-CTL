@@ -442,7 +442,7 @@ func (m *Module) configShow(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return api.SystemConfigResult{Daemon: d.Daemon, CTL: m.CTL, Links: d.Links}, nil
+	return api.SystemConfigResult{Agent: d.Agent, Control: m.CTL, Channels: d.Channels}, nil
 }
 
 // Settings declares the interface items no other module owns (owner ui).

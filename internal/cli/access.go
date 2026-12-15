@@ -71,17 +71,17 @@ func (e *env) checkCmd() *cobra.Command {
 // sessionCmd lists and revokes login sessions.
 func (e *env) sessionCmd() *cobra.Command {
 	var user string
-	list := &cobra.Command{Use: "list", Short: "login sessions (yours; an administrator's --user anyone's)", Args: cobra.NoArgs,
+	list := &cobra.Command{Use: "list", Short: "login sessions (yours; an administrator's --account anyone's)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.SessionListResult
-			return e.call(api.OpIdentitySessionList, api.SessionListParams{User: user}, &r, func() {
+			return e.call(api.OpIdentitySessionList, api.SessionListParams{Account: user}, &r, func() {
 				var rows [][]string
 				for _, s := range r.Sessions {
 					cur := ""
 					if s.Current {
 						cur = "*"
 					}
-					rows = append(rows, []string{s.ID + cur, s.User, s.Via, time.Unix(s.CreatedAt, 0).Format(time.RFC3339),
+					rows = append(rows, []string{s.ID + cur, s.Account, s.Via, time.Unix(s.CreatedAt, 0).Format(time.RFC3339),
 						time.Unix(s.LastSeenAt, 0).Format(time.RFC3339), time.Unix(s.ExpiresAt, 0).Format(time.RFC3339)})
 				}
 				e.table("ID\tACCOUNT\tVIA\tCREATED\tLAST SEEN\tEXPIRES", rows)
@@ -94,7 +94,7 @@ func (e *env) sessionCmd() *cobra.Command {
 		}})
 	revokeAll := e.yesFlag(&cobra.Command{Use: "revoke-all ACCOUNT", Short: "end every session of an account (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{User: a[0]}, "revoke every session of "+a[0]+"?")
+			return e.write(api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{Account: a[0]}, "revoke every session of "+a[0]+"?")
 		}})
 	return group("session", "login sessions of the web console and the remote CLI", list, revoke, revokeAll)
 }

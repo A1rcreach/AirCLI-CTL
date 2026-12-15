@@ -82,7 +82,7 @@ func TestPlanDropInFloor(t *testing.T) {
 	before, _, _ := w.UnitFiles.Read("planweb.service")
 	for name, s := range map[string]api.Step{
 		"root":      dropInStep(w, "planweb.service", "[Service]\nUser=root\n"),
-		"protected": dropInStep(w, CTLUnit, goodDropIn),
+		"protected": dropInStep(w, ControlUnit, goodDropIn),
 		"timer":     dropInStep(w, "planweb.timer", goodDropIn),
 		"payload":   {Intent: api.IntentUnitDropinRemove, Target: "planweb.service", Payload: json.RawMessage(`{}`)},
 		// systemd runs ExecReload= on every reload: a drop-in never sets it

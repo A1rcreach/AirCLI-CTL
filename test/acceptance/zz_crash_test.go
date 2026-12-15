@@ -804,7 +804,7 @@ func crashCases(t *testing.T) []crashCase {
 		// exactly when the plan committed (the undo restores both files)
 		{api.OpPlanApply, func(t *testing.T) { recordCTLLink() }, []string{"%raw", "linkca-issue-ctl"}, func(t *testing.T, c bool) {
 			now, _ := os.ReadFile(linkBundle)
-			if changed := linkSerial(api.LinkCTL) != crashCTLFrom; changed != c {
+			if changed := linkSerial(api.ChannelCTL) != crashCTLFrom; changed != c {
 				t.Errorf("ctl link certificate changed=%v, committed=%v", changed, c)
 			}
 			if changed := !bytes.Equal(now, crashCTLBundle); changed != c {

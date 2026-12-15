@@ -109,7 +109,7 @@ func (m *Module) target(ctx context.Context, name string) error {
 		return err
 	}
 	if validate.ReservedUsers[name] {
-		return fault.New(fault.Denied, "keys of %s are not managed by airctl", name)
+		return fault.New(fault.Denied, "keys of %s are not managed by AirCreach", name)
 	}
 	acc, err := m.Machine.Accounts(ctx)
 	if err != nil {
@@ -124,7 +124,7 @@ func (m *Module) target(ctx context.Context, name string) error {
 			continue
 		}
 		if u.UID == 0 || (u.UID < 1000 && name != h.OpsUser) {
-			return fault.New(fault.Denied, "keys of system account %s are not managed by airctl", name)
+			return fault.New(fault.Denied, "keys of system account %s are not managed by AirCreach", name)
 		}
 		if !strings.HasPrefix(u.Home, "/") {
 			return fault.New(fault.SafetyCheck, "user %s has no absolute home directory", name)
@@ -242,7 +242,7 @@ func (m *Module) managedKey(ctx context.Context, user, fp string) (port.SSHKey, 
 	var k port.SSHKey
 	err := m.Store.Read(ctx, func(tx Repo) error { var err error; k, err = tx.GetKey(user, fp); return err })
 	if errors.Is(err, fault.NotFound) {
-		return k, fault.New(fault.Denied, "key %s of %s was not added through airctl (external keys are read-only)", fp, user)
+		return k, fault.New(fault.Denied, "key %s of %s was not added through AirCreach (external keys are read-only)", fp, user)
 	}
 	return k, err
 }

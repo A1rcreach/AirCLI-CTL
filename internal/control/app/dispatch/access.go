@@ -160,11 +160,11 @@ func (m *AccessModule) decideTarget(ctx context.Context, caller module.Caller, o
 func (m *AccessModule) explain(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccessExplainParams)
 	subj := c.Caller
-	if p.Subject != "" && p.Subject != subj.User {
+	if p.Account != "" && p.Account != subj.User {
 		if !c.Caller.Subject().Admin() {
 			return nil, fault.New(fault.Denied, "explaining another user's decisions requires admin")
 		}
-		s, err := m.Lookup(c.Ctx, p.Subject)
+		s, err := m.Lookup(c.Ctx, p.Account)
 		if err != nil {
 			return nil, err
 		}
@@ -177,7 +177,7 @@ func (m *AccessModule) explain(c *module.Call) (any, error) {
 		return nil, err
 	}
 	dec, trace := m.Snapshots(ctx, subj).Decide(api.Op(p.Op), class, res)
-	return api.AccessExplainResult{Subject: subj.User, Op: p.Op, Resource: p.Resource,
+	return api.AccessExplainResult{Account: subj.User, Op: p.Op, Resource: p.Resource,
 		Decision: api.AccessDecision{Allow: dec.Allow, Rule: dec.Rule, Detail: dec.Detail, ReasonCode: dec.ReasonCode, Scope: string(dec.Scope),
 			Roles: dec.Roles, AuthzRevision: dec.Revision},
 		Trace: steps(trace)}, nil

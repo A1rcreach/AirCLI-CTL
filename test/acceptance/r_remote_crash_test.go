@@ -28,7 +28,7 @@ var crashRemoteFrom string
 
 // remoteSerial is the current serial of the remote certificate name in
 // the link CA's record ("" none).
-func remoteSerial(name string) string { return linkSerial(api.LinkRemotePrefix + name) }
+func remoteSerial(name string) string { return linkSerial(api.ChannelRemotePrefix + name) }
 
 // linkSerial is the current serial of link in the link CA's record (""
 // none).
@@ -91,7 +91,7 @@ var (
 
 // recordCTLLink records the CTL link's certificate before a crash frame.
 func recordCTLLink() {
-	crashCTLFrom = linkSerial(api.LinkCTL)
+	crashCTLFrom = linkSerial(api.ChannelCTL)
 	b, err := os.ReadFile(linkBundle)
 	if err != nil {
 		panic(err)
@@ -100,5 +100,5 @@ func recordCTLLink() {
 }
 
 func linkCAIssueCTLFrame(state string) string {
-	return rawPlan(state, "crctllink", api.Step{Intent: api.IntentLinkCAIssue, Target: api.LinkCTL, Expect: crashCTLFrom})
+	return rawPlan(state, "crctllink", api.Step{Intent: api.IntentLinkCAIssue, Target: api.ChannelCTL, Expect: crashCTLFrom})
 }

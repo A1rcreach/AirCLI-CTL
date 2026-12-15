@@ -44,7 +44,7 @@ func (r *Runtimes) starter(kind spi.RuntimeKind) (spi.Backend, spi.Starter, erro
 	}
 	st, ok := b.(spi.Starter)
 	if !ok {
-		return nil, nil, fault.New(fault.Unsupported, "the %s runtime cannot be started by airctl", kind)
+		return nil, nil, fault.New(fault.Unsupported, "the %s runtime cannot be started by AirCreach", kind)
 	}
 	return b, st, nil
 }

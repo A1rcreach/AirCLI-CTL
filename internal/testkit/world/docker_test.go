@@ -141,7 +141,7 @@ func TestDockerServiceObserved(t *testing.T) {
 	}
 	// a registration: no lifecycle operation, whatever the container could do
 	for _, op := range []string{"start", "stop", "restart", "reload", "enable", "disable"} {
-		if c := info.Capabilities.Ops[op]; c.OK || c.Reason != "service web is registered; airctl never changes it" {
+		if c := info.Capabilities.Ops[op]; c.OK || c.Reason != "service web is registered; AirCreach never changes it" {
 			t.Fatalf("%s of a registered container: %+v", op, c)
 		}
 	}

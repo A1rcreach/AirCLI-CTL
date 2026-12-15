@@ -93,7 +93,7 @@ func contains(xs []string, x string) bool {
 func TestInstallSocketGroup(t *testing.T) {
 	setup := func(t *testing.T) (*Installer, *hostfake.Accounts, *hostfake.Files) {
 		cfg := DefaultConfig()
-		cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", CTLUnit: DefaultCTLUnit, Link: LinkConfig{Mode: LinkUnix}}
+		cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", ControlUnit: DefaultControlUnit, Channel: ChannelConfig{Mode: ChannelUnix}}
 		fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
 		acc := hostfake.NewAccounts(fs)
 		var out bytes.Buffer
@@ -150,7 +150,7 @@ func TestInstallSocketGroup(t *testing.T) {
 // sockets are enabled, started by the CTL unit; uninstall removes them.
 func TestInstallGatewaySockets(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", CTLUnit: "airctl-ctl.service", Link: LinkConfig{Mode: LinkUnix},
+	cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", ControlUnit: "airctl-ctl.service", Channel: ChannelConfig{Mode: ChannelUnix},
 		GatewayListen: &GatewayListen{HTTP: "0.0.0.0:80", HTTPS: "[::]:443"}}
 	fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
 	acc := hostfake.NewAccounts(fs)

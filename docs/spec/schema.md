@@ -69,12 +69,12 @@ spec JSON 里的期望状态：
 
 ## 控制服务库 `ctl.db`
 
-位置 `/var/lib/airctl/ctl.db`（控制服务配置 `database` 可改），属主是控制服务账号、0600，所在目录由 unit 的 `StateDirectory=airctl`（0700）建立，只有控制服务打开。OIDC 签名私钥用控制服务主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master:<密文路径>` 交付）逐条 AES-256-GCM 加密后存 `identity_oidc_keys.sealed`，附加数据是表名、主键（kid）与算法，挪到别的行解不开；会话、授权码、客户端密钥只存 sha256。`event_cursor` 记控制服务读到主机代理发件箱的位置（流 `daemon.events`，经内部通道 `events.fetch` 长轮询取件）；`event_stream` 是合并后的事件流：主机代理的机器事件按原序号复制进来（`source=daemon`，`source_seq` 唯一，复制与游标前移在同一事务，重放不会重复），控制服务业务事件在业务操作提交后追加（`source=ctl`，如 `sshd.updated`）；`system.events` 与 `airctl events --follow` 读它。`services`、`approvals`、`secrets`/`secret_versions`/`secret_bindings`、`host_users`、`host_groups`、`sshkeys`、`gateway_sites`、`monitor_findings` 是控制服务各业务模块的表。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
+位置 `/var/lib/airctl/ctl.db`（控制服务配置 `database` 可改），属主是控制服务账号、0600，所在目录由 unit 的 `StateDirectory=airctl`（0700）建立，只有控制服务打开。OIDC 签名私钥用控制服务主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master:<密文路径>` 交付）逐条 AES-256-GCM 加密后存 `identity_oidc_keys.sealed`，附加数据是表名、主键（kid）与算法，挪到别的行解不开；会话、授权码、客户端密钥只存 sha256。`event_cursor` 记控制服务读到主机代理发件箱的位置（流 `daemon.events`，经内部通道 `events.fetch` 长轮询取件）；`event_stream` 是合并后的事件流：主机代理的机器事件按原序号复制进来（`source=daemon`，`source_seq` 唯一，复制与游标前移在同一事务，重放不会重复），控制服务业务事件在业务操作提交后追加（`source=ctl`，如 `sshd.updated`）；`system.events` 与 `airctl events --follow` 读它。`services`、`service_grants`、`secrets`/`secret_versions`/`secret_bindings`、`host_users`、`host_groups`、`sshkeys`、`gateway_sites`、`monitor_findings` 是控制服务各业务模块的表。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
 
 <!-- schema:ctl:begin -->
 ```sql
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
-CREATE TABLE identity_accounts(user TEXT PRIMARY KEY,
+CREATE TABLE identity_accounts(account TEXT PRIMARY KEY,
   host_user TEXT, host_uid INTEGER UNIQUE, disabled INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
   hash TEXT NOT NULL DEFAULT '',
   totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
@@ -82,9 +82,9 @@ CREATE TABLE identity_accounts(user TEXT PRIMARY KEY,
   settings_revision INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   CHECK((host_user IS NULL) = (host_uid IS NULL)));
-CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, user TEXT NOT NULL,
+CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, account TEXT NOT NULL,
   via TEXT NOT NULL, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
-CREATE INDEX identity_sessions_user ON identity_sessions(user);
+CREATE INDEX identity_sessions_account ON identity_sessions(account);
 CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')),
   sealed BLOB NOT NULL, public BLOB NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, sign_alg TEXT NOT NULL DEFAULT 'EdDSA' CHECK(sign_alg IN ('EdDSA','ES256','RS256')),
@@ -94,12 +94,12 @@ CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, sign_alg TEXT NOT NULL D
 CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT NULL, account TEXT NOT NULL,
   redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL,
   expires_at INTEGER NOT NULL);
-CREATE TABLE policy_roles(name TEXT PRIMARY KEY, builtin INTEGER NOT NULL DEFAULT 0 CHECK(builtin IN (0,1)),
+CREATE TABLE access_roles(name TEXT PRIMARY KEY, builtin INTEGER NOT NULL DEFAULT 0 CHECK(builtin IN (0,1)),
   note TEXT NOT NULL DEFAULT '', current_version INTEGER,
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   CHECK((name = 'admin') = (current_version IS NULL)));
-CREATE TABLE policy_role_versions(
-  role TEXT NOT NULL REFERENCES policy_roles(name) ON DELETE CASCADE,
+CREATE TABLE access_role_versions(
+  role TEXT NOT NULL REFERENCES access_roles(name) ON DELETE CASCADE,
   version INTEGER NOT NULL CHECK(version > 0),
   rules TEXT NOT NULL,
   digest TEXT NOT NULL,
@@ -107,23 +107,23 @@ CREATE TABLE policy_role_versions(
   template_digest TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(role, version));
-CREATE TRIGGER policy_role_versions_immutable BEFORE UPDATE ON policy_role_versions
+CREATE TRIGGER access_role_versions_immutable BEFORE UPDATE ON access_role_versions
   BEGIN SELECT RAISE(ABORT, 'role versions are immutable'); END;
-CREATE TABLE policy_assignments(
-  account TEXT NOT NULL REFERENCES identity_accounts(user) ON DELETE CASCADE,
-  role TEXT NOT NULL REFERENCES policy_roles(name),
+CREATE TABLE access_assignments(
+  account TEXT NOT NULL REFERENCES identity_accounts(account) ON DELETE CASCADE,
+  role TEXT NOT NULL REFERENCES access_roles(name),
   PRIMARY KEY(account, role));
-CREATE INDEX policy_assignments_role ON policy_assignments(role);
+CREATE INDEX access_assignments_role ON access_assignments(role);
 INSERT INTO meta(key,value) VALUES('authz_revision','0');
-CREATE TRIGGER authz_role_created AFTER INSERT ON policy_roles
+CREATE TRIGGER authz_role_created AFTER INSERT ON access_roles
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
-CREATE TRIGGER authz_role_deleted AFTER DELETE ON policy_roles
+CREATE TRIGGER authz_role_deleted AFTER DELETE ON access_roles
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
-CREATE TRIGGER authz_version_published AFTER INSERT ON policy_role_versions
+CREATE TRIGGER authz_version_published AFTER INSERT ON access_role_versions
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
-CREATE TRIGGER authz_assigned AFTER INSERT ON policy_assignments
+CREATE TRIGGER authz_assigned AFTER INSERT ON access_assignments
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
-CREATE TRIGGER authz_unassigned AFTER DELETE ON policy_assignments
+CREATE TRIGGER authz_unassigned AFTER DELETE ON access_assignments
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TRIGGER authz_account_changed AFTER UPDATE ON identity_accounts
   WHEN OLD.disabled IS NOT NEW.disabled OR OLD.host_user IS NOT NEW.host_user
@@ -141,12 +141,12 @@ CREATE TABLE services(
   artifact_digest TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE approvals(
+CREATE TABLE service_grants(
   service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK(kind IN ('run_as','sandbox')),
   spec_digest TEXT NOT NULL,
   reason TEXT NOT NULL,
-  approved_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  granted_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(service, kind));
 CREATE TABLE secrets(
   name TEXT PRIMARY KEY,
@@ -174,9 +174,9 @@ CREATE TABLE secret_redeliveries(
   PRIMARY KEY(secret, service));
 CREATE TABLE host_users(name TEXT PRIMARY KEY, kind TEXT NOT NULL CHECK(kind IN ('human','bot','system')), created_at INTEGER NOT NULL);
 CREATE TABLE host_groups(name TEXT PRIMARY KEY, created_at INTEGER NOT NULL);
-CREATE TABLE sshkeys(user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
+CREATE TABLE sshkeys(host_user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
   public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(user, fingerprint));
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(host_user, fingerprint));
 CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE gateway_applied(id INTEGER PRIMARY KEY CHECK(id=1), sites TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE gateway_placed(name TEXT PRIMARY KEY, target TEXT NOT NULL, chain TEXT NOT NULL, key_fp TEXT NOT NULL, leaf_fp TEXT NOT NULL,
@@ -195,7 +195,7 @@ CREATE TABLE monitor_findings(
   first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
   resolved_at INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
-CREATE TABLE policy_template(role TEXT PRIMARY KEY CHECK(role='member'), digest TEXT NOT NULL, version INTEGER NOT NULL,
+CREATE TABLE access_template(role TEXT PRIMARY KEY CHECK(role='member'), digest TEXT NOT NULL, version INTEGER NOT NULL,
   added TEXT NOT NULL, dropped TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','dismissed','adopted')),
   decided_by TEXT NOT NULL DEFAULT '', decided_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE notifications(
@@ -224,7 +224,7 @@ CREATE TABLE notification_deliveries(
   channel TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,
   PRIMARY KEY(notification_id, channel));
 CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE user_settings(account TEXT NOT NULL REFERENCES identity_accounts(user) ON DELETE CASCADE,
+CREATE TABLE account_settings(account TEXT NOT NULL REFERENCES identity_accounts(account) ON DELETE CASCADE,
   key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(account, key));
 CREATE TABLE setting_policies(key TEXT PRIMARY KEY, lock TEXT, floor INTEGER,
   updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL, CHECK(lock IS NOT NULL OR floor IS NOT NULL));

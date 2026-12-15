@@ -16,7 +16,7 @@ func TestForwardedGrant(t *testing.T) {
 	ctl := w.ctl.Name
 	alice, _ := w.Accounts.User("alice")
 	acting := func(g api.Grant) apiclient.Envelope {
-		return apiclient.Envelope{Acting: &api.Acting{User: "alice", UID: alice.UID, Host: "alice", Via: "cli", Grant: g}}
+		return apiclient.Envelope{Acting: &api.Acting{Account: "alice", UID: alice.UID, Host: "alice", Via: "cli", Grant: g}}
 	}
 	create := api.AptInstallParams{Package: "jq"}
 	params, _ := json.Marshal(create)

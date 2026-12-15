@@ -36,11 +36,11 @@ func TestP_PolicyRoles(t *testing.T) {
 	ok(t, "ops", "service", "start", "pg1", "--yes")
 	deny(t, api.CodeDenied, "ops", "service", "uninstall", "pg1", "--yes")
 
-	ex := decode[api.AccessExplainResult](t, ok(t, "adm1", "access", "explain", "--subject", "ops", "service.stop", "pg1"))
+	ex := decode[api.AccessExplainResult](t, ok(t, "adm1", "access", "explain", "--account", "ops", "service.stop", "pg1"))
 	if !ex.Decision.Allow || ex.Decision.Rule != "role/"+deployerRole+"@1" || len(ex.Trace) == 0 {
 		t.Fatalf("explain: %+v", ex)
 	}
-	deny(t, api.CodeDenied, "bob", "access", "explain", "--subject", "ops", "service.stop", "pg1")
+	deny(t, api.CodeDenied, "bob", "access", "explain", "--account", "ops", "service.stop", "pg1")
 	if ex := decode[api.AccessExplainResult](t, ok(t, "bob", "access", "explain", "service.stop", "pg1")); ex.Decision.Allow {
 		t.Fatalf("bob explain: %+v", ex)
 	}

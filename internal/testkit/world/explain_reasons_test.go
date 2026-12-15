@@ -35,7 +35,7 @@ func TestAuditRecordsRoleVersions(t *testing.T) {
 		}
 	}
 	var ex api.AccessExplainResult
-	w.Must("alice", api.OpAccessExplain, api.AccessExplainParams{Subject: "bob", Op: "access.show"}, &ex)
+	w.Must("alice", api.OpAccessExplain, api.AccessExplainParams{Account: "bob", Op: "access.show"}, &ex)
 	slices.Sort(ex.Decision.Roles)
 	if ex.Decision.ReasonCode != "admin-required" || !slices.Equal(ex.Decision.Roles, held) || ex.Decision.AuthzRevision != rev {
 		t.Fatalf("explain %+v", ex.Decision)

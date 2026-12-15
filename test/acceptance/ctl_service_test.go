@@ -42,7 +42,7 @@ func startCTLService() {
 		// the control service reaches the host agent on api.sock: plans carrying
 		// secret plaintext travel only on the unix link. The host agent still
 		// serves the mutual TLS link (the link tests dial it directly).
-		"daemon":       map[string]any{"mode": "unix", "socket": apiclient.DefaultSocket},
+		"agent":        map[string]any{"mode": "unix", "socket": apiclient.DefaultSocket},
 		"local_socket": ctlSock, "database": ctlDB,
 		"session_ttl_seconds": 3600, "read_only": false, "oidc_issuer": "https://ctl.test",
 		"remote_cli": map[string]any{"listen": remoteListen, "cert_file": remoteBundle, "session_ttl_seconds": 3600}}

@@ -16,7 +16,7 @@ import (
 // administrator anyone's, and every session of one account at once.
 func (m *Module) sessionOps() []module.OpDef {
 	owner := func(_ context.Context, c module.Caller, params any) (policy.Resource, error) {
-		u := params.(*api.SessionListParams).User
+		u := params.(*api.SessionListParams).Account
 		if u == "" {
 			u = c.User
 		}
@@ -37,7 +37,7 @@ func (m *Module) sessionOps() []module.OpDef {
 		return r, err
 	}
 	all := func(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
-		u := params.(*api.SessionRevokeAllParams).User
+		u := params.(*api.SessionRevokeAllParams).Account
 		return policy.Resource{Kind: policy.Session, Name: u, Owner: u}, nil
 	}
 	return []module.OpDef{
@@ -48,7 +48,7 @@ func (m *Module) sessionOps() []module.OpDef {
 }
 
 func (m *Module) sessionList(c *module.Call) (any, error) {
-	u := c.Params.(*api.SessionListParams).User
+	u := c.Params.(*api.SessionListParams).Account
 	if u == "" {
 		u = c.Caller.User
 	}
@@ -69,7 +69,7 @@ func (m *Module) sessionList(c *module.Call) (any, error) {
 		if s.ExpiresAt <= now {
 			continue
 		}
-		out.Sessions = append(out.Sessions, api.SessionInfo{ID: s.ID, User: s.User, Via: s.Via, CreatedAt: s.CreatedAt, LastSeenAt: s.LastSeenAt,
+		out.Sessions = append(out.Sessions, api.SessionInfo{ID: s.ID, Account: s.User, Via: s.Via, CreatedAt: s.CreatedAt, LastSeenAt: s.LastSeenAt,
 			ExpiresAt: s.ExpiresAt, Current: s.ID == c.Caller.Session})
 	}
 	return out, nil
@@ -92,7 +92,7 @@ func (m *Module) sessionRevoke(c *module.Call) (any, error) {
 // answer to a lost device or a leaked cookie): each token is refused from
 // the next request on; the account itself stays as it is.
 func (m *Module) sessionRevokeAll(c *module.Call) (any, error) {
-	u := c.Params.(*api.SessionRevokeAllParams).User
+	u := c.Params.(*api.SessionRevokeAllParams).Account
 	if u == "" {
 		return nil, fault.New(fault.Invalid, "name the account (user)")
 	}

@@ -84,7 +84,7 @@ func MasterKeyDropIn(cfg Config) string {
 	if cfg.Web == nil {
 		return ""
 	}
-	return path.Join(cfg.UnitDir, cfg.Web.CTLUnit+".d", "airctl-master-key.conf")
+	return path.Join(cfg.UnitDir, cfg.Web.ControlUnit+".d", "airctl-master-key.conf")
 }
 
 // MasterKeyPlan is the plan that seals a fresh master key (key: a
@@ -102,7 +102,7 @@ func GatewayDropIn(cfg Config) string {
 	if cfg.Web == nil || cfg.Web.GatewayListen == nil {
 		return ""
 	}
-	return path.Join(cfg.UnitDir, cfg.Web.CTLUnit+".d", "airctl-gateway.conf")
+	return path.Join(cfg.UnitDir, cfg.Web.ControlUnit+".d", "airctl-gateway.conf")
 }
 
 // gatewayUnits are the gateway socket units (none without
@@ -252,7 +252,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 		}
 	}
 	if d := GatewayDropIn(in.Config); d != "" {
-		l, unit := in.Config.Web.GatewayListen, in.Config.Web.CTLUnit
+		l, unit := in.Config.Web.GatewayListen, in.Config.Web.ControlUnit
 		for _, s := range []struct{ unit, name, addr string }{{GatewayHTTPSocket, "http", l.HTTP}, {GatewayHTTPSSocket, "https", l.HTTPS}} {
 			if err := in.Files.WriteFile(in.unitPath(s.unit), []byte(RenderGatewaySocket(s.name, s.addr, unit)), 0o644, 0, 0); err != nil {
 				return m, err
@@ -280,7 +280,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	if _, err := in.Units.Restart(ctx, ServiceUnit); err != nil {
 		return m, fmt.Errorf("%s did not start (see journalctl -u %s): %w", ServiceUnit, ServiceUnit, err)
 	}
-	in.say("installed airctl %s; %s and %s enabled and running", in.Release, SocketUnit, ServiceUnit)
+	in.say("installed AirCreach %s; %s and %s enabled and running", in.Release, SocketUnit, ServiceUnit)
 	return m, nil
 }
 
@@ -367,7 +367,7 @@ func (in *Installer) Uninstall(ctx context.Context) error {
 	if err := in.Units.DaemonReload(ctx); err != nil {
 		return err
 	}
-	in.say("airctl units and %s removed; data in %s kept", BinLink, in.Config.Root)
+	in.say("AirCreach units and %s removed; data in %s kept", BinLink, in.Config.Root)
 	return nil
 }
 

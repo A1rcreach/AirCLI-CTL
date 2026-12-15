@@ -44,7 +44,7 @@ func defaultSessionFile() string {
 // its name (api.RemoteServerName) against the CA in the certificate file.
 func (r remote) dial() (*apiclient.Client, error) {
 	if r.certFile == "" || r.certKeyFile == "" {
-		return nil, usagef("--remote needs --link-cert and --link-cert-key (or AIRCTL_LINK_CERT and AIRCTL_LINK_CERT_KEY)")
+		return nil, usagef("--remote needs --remote-cert and --remote-cert-key (or AIRCTL_REMOTE_CERT and AIRCTL_REMOTE_CERT_KEY)")
 	}
 	return r.dialTLS()
 }
@@ -113,7 +113,7 @@ func (e *env) login() *cobra.Command {
 			}
 			defer conn.Close()
 			var r api.LoginResult
-			if err := conn.CallAs(env, api.OpIdentityLogin, api.LoginParams{User: a[0], Password: string(pw), TOTP: code}, &r); err != nil {
+			if err := conn.CallAs(env, api.OpIdentityLogin, api.LoginParams{Account: a[0], Password: string(pw), TOTP: code}, &r); err != nil {
 				return err
 			}
 			if err := os.MkdirAll(filepath.Dir(e.remote.sessionFile), 0o700); err != nil {
@@ -122,7 +122,7 @@ func (e *env) login() *cobra.Command {
 			if err := os.WriteFile(e.remote.sessionFile, []byte(r.Token+"\n"), 0o600); err != nil {
 				return err
 			}
-			fmt.Fprintf(e.out, "signed in as %s until %s\n", r.User, time.Unix(r.ExpiresAt, 0).UTC().Format(time.RFC3339))
+			fmt.Fprintf(e.out, "signed in as %s until %s\n", r.Account, time.Unix(r.ExpiresAt, 0).UTC().Format(time.RFC3339))
 			return nil
 		}}
 	c.Flags().StringVar(&code, "totp", "", "current TOTP code (accounts with a second factor)")
@@ -173,7 +173,7 @@ func (r remote) dialTLS() (*apiclient.Client, error) {
 	cfg, err := tlsbundle.ClientConfig(bundle, api.RemoteServerName)
 	clear(bundle)
 	if err != nil {
-		return nil, fmt.Errorf("--link-cert %s with --link-cert-key: %w", r.certFile, err)
+		return nil, fmt.Errorf("--remote-cert %s with --remote-cert-key: %w", r.certFile, err)
 	}
 	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", r.addr, cfg)
 	if err != nil {

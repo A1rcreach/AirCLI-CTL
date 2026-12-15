@@ -30,8 +30,8 @@ func actions(ds []dr.Drift, level string) []string {
 	return append(files, states...)
 }
 
-var intents = map[string]api.Intent{dr.ActStart: api.IntentUnitStart, dr.ActStop: api.IntentUnitStop,
-	dr.ActEnable: api.IntentUnitEnable, dr.ActDisable: api.IntentUnitDisable}
+var intents = map[string]api.Intent{dr.ActStart: api.IntentServiceStart, dr.ActStop: api.IntentServiceStop,
+	dr.ActEnable: api.IntentServiceEnable, dr.ActDisable: api.IntentServiceDisable}
 
 // apply implements reconcile.apply (admin): the plan must still describe
 // the actual state — every service fingerprint is recomputed and compared.
@@ -91,7 +91,7 @@ func (m *Module) correct(c *module.Call, reason string, fs ...fix) (string, erro
 	for _, f := range fs {
 		names = append(names, f.s.rec.Name)
 		for _, a := range f.acts {
-			steps = append(steps, api.Step{Intent: intents[a], Target: f.s.rec.Unit})
+			steps = append(steps, api.Step{Intent: intents[a], Target: f.s.rec.Name})
 		}
 	}
 	subject := "reconcile " + strings.Join(names, ",")
@@ -114,7 +114,7 @@ func (m *Module) correct(c *module.Call, reason string, fs ...fix) (string, erro
 		o := obs[f.s.rec.Name]
 		for _, a := range f.acts {
 			if !verify(o, a) {
-				err := fault.New(fault.Unit, "%s %s did not converge: %s/%s (%s)", a, f.s.rec.Unit, o.ActiveState, o.SubState, o.UnitFileState)
+				err := fault.New(fault.Unit, "%s %s did not converge: %s", a, f.s.rec.Name, describe(o))
 				m.publish(c.Ctx, "reconcile.failed", f.s.rec.Name, err.Error())
 				return st.OpID, err
 			}
@@ -124,17 +124,31 @@ func (m *Module) correct(c *module.Call, reason string, fs ...fix) (string, erro
 	return st.OpID, nil
 }
 
+// verify: a start leaves the service running or starting, a stop
+// stopped or failed, enable and disable the unit file state.
 func verify(o api.ServiceObservation, action string) bool {
+	file := ""
+	if n := o.Native.Systemd; n != nil {
+		file = n.UnitFileState
+	}
 	switch action {
 	case dr.ActStart:
-		return o.ActiveState == "active" || o.ActiveState == "activating"
+		return o.Phase == "running" || o.Phase == "starting"
 	case dr.ActStop:
-		return o.ActiveState == "inactive" || o.ActiveState == "failed"
+		return o.Phase == "stopped" || o.Phase == "failed"
 	case dr.ActEnable:
-		return o.UnitFileState == "enabled"
+		return file == "enabled"
 	default:
-		return o.UnitFileState == "disabled"
+		return file == "disabled"
 	}
+}
+
+// describe is the observed state in an error message.
+func describe(o api.ServiceObservation) string {
+	if n := o.Native.Systemd; n != nil {
+		return o.Phase + " (" + n.ActiveState + "/" + n.SubState + ", " + n.UnitFileState + ")"
+	}
+	return o.Phase
 }
 
 // autoCorrect implements reconcile.correct (the reconciler's principal

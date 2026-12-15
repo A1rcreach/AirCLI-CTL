@@ -183,7 +183,7 @@ func TestSEC_H1_RunAsApprovals(t *testing.T) {
 	deny(t, api.CodeConflict, "adm1", "service", "run-as", "approve", "h1", "--user", "svch1", "--group", "svch1", "--reason", "x", "--yes")
 	ok(t, "adm1", "service", "run-as", "approve", "h1", "--user", "svch1", "--group", "ops", "--reason", "own uid", "--yes")
 	// H1b: changing what runs after approval invalidates it
-	if r := updateSpec(t, "adm1", "h1", func(s *api.ServiceSpec) { s.Exec.Argv = []string{"/usr/bin/sleep", "1000"} }); r.Code != 0 {
+	if r := updateSpec(t, "adm1", "h1", func(s *api.ServiceSpec) { s.Runtime.Systemd.Exec.Argv = []string{"/usr/bin/sleep", "1000"} }); r.Code != 0 {
 		t.Fatalf("update: %s", r)
 	}
 	must("chown", "root:root", root+"/server/h1")
@@ -256,12 +256,12 @@ func TestSEC_M3_SecretsInUnitsAndLogs(t *testing.T) {
 	var logs api.LogsResult
 	for i := 0; i < 50; i++ {
 		logs = decode[api.LogsResult](t, ok(t, "alice", "service", "logs", "m3"))
-		if strings.Contains(strings.Join(logs.Lines, "\n"), "***") {
+		if strings.Contains(logText(logs), "***") {
 			break
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
-	all := strings.Join(logs.Lines, "\n")
+	all := logText(logs)
 	if strings.Contains(all, "s3cr3t") || !strings.Contains(all, "***") {
 		t.Fatalf("logs not redacted: %q", all)
 	}

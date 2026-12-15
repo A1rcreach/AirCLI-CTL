@@ -1779,7 +1779,7 @@
    },
    "result": {
     "kind": "ref",
-    "ref": "OpResult"
+    "ref": "ServiceAdoptResult"
    }
   },
   "service.backup": {
@@ -1818,6 +1818,25 @@
    "result": {
     "kind": "ref",
     "ref": "BuiltinListResult"
+   }
+  },
+  "service.candidates": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "CandidatesResult"
    }
   },
   "service.create": {
@@ -1927,7 +1946,7 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "ServiceListParams"
+    "ref": "Empty"
    },
    "result": {
     "kind": "ref",
@@ -1985,6 +2004,25 @@
    "params": {
     "kind": "ref",
     "ref": "ServiceRegisterParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.reload": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "click",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
    },
    "result": {
     "kind": "ref",
@@ -2141,6 +2179,25 @@
    "result": {
     "kind": "ref",
     "ref": "OpResult"
+   }
+  },
+  "service.stats": {
+   "class": "public-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "Sample"
    }
   },
   "service.status": {
@@ -2621,6 +2678,25 @@
     "ref": "StateAuthKeysResult"
    }
   },
+  "state.candidates": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "CandidatesResult"
+   }
+  },
   "state.host": {
    "class": "link-only",
    "effect": "read",
@@ -2656,7 +2732,7 @@
    },
    "result": {
     "kind": "ref",
-    "ref": "StateLogsResult"
+    "ref": "LogsResult"
    }
   },
   "state.owned": {
@@ -2714,6 +2790,25 @@
    "result": {
     "kind": "ref",
     "ref": "SshdResult"
+   }
+  },
+  "state.stats": {
+   "class": "link-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "StateStatsParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "Sample"
    }
   },
   "state.units": {
@@ -3806,6 +3901,74 @@
     "name": "remote_cli_session_ttl_seconds",
     "type": {
      "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "Candidate": [
+   {
+    "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ref",
+    "type": {
+     "kind": "ref",
+     "ref": "RuntimeRef"
+    },
+    "optional": false
+   },
+   {
+    "name": "summary",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "blocked",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "CandidatesResult": [
+   {
+    "name": "candidates",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "Candidate"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "Capabilities": [
+   {
+    "name": "ops",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "ref",
+      "ref": "Support"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "read",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "ref",
+      "ref": "Support"
+     }
     },
     "optional": false
    }
@@ -5170,6 +5333,22 @@
     "optional": true
    }
   ],
+  "LogLine": [
+   {
+    "name": "at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "text",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
   "LoginParams": [
    {
     "name": "user",
@@ -5231,8 +5410,23 @@
     "type": {
      "kind": "array",
      "elem": {
-      "kind": "string"
+      "kind": "ref",
+      "ref": "LogLine"
      }
+    },
+    "optional": false
+   },
+   {
+    "name": "cursor",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "cut",
+    "type": {
+     "kind": "boolean"
     },
     "optional": false
    }
@@ -7221,6 +7415,70 @@
     "optional": false
    }
   ],
+  "RuntimeRef": [
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "systemd",
+    "type": {
+     "kind": "ref",
+     "ref": "SystemdRef"
+    },
+    "optional": true
+   }
+  ],
+  "RuntimeSpec": [
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "systemd",
+    "type": {
+     "kind": "ref",
+     "ref": "SystemdSpec"
+    },
+    "optional": true
+   }
+  ],
+  "RuntimeStatus": [
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "version",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "endpoint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
   "SSHKeyAddParams": [
    {
     "name": "user",
@@ -7389,6 +7647,71 @@
     "optional": false
    }
   ],
+  "Sample": [
+   {
+    "name": "cpu_ns",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "mem_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "mem_limit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "pids",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "io_read",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "io_write",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "net_rx",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "net_tx",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
   "SealedKeyRef": [
    {
     "name": "cert",
@@ -7552,9 +7875,17 @@
   ],
   "ServiceAdoptParams": [
    {
-    "name": "unit",
+    "name": "source",
     "type": {
      "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ref",
+    "type": {
+     "kind": "ref",
+     "ref": "RuntimeRef"
     },
     "optional": false
    },
@@ -7569,6 +7900,51 @@
     "name": "kind",
     "type": {
      "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "dry_run",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "preview",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceAdoptResult": [
+   {
+    "name": "op_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "message",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "preview",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "spec",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceSpec"
     },
     "optional": false
    }
@@ -7596,44 +7972,10 @@
     "optional": false
    },
    {
-    "name": "backend",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "run",
+    "name": "runtime",
     "type": {
      "kind": "ref",
-     "ref": "RunIdentity"
-    },
-    "optional": false
-   },
-   {
-    "name": "exec",
-    "type": {
-     "kind": "ref",
-     "ref": "ServiceExec"
-    },
-    "optional": false
-   },
-   {
-    "name": "unit",
-    "type": {
-     "kind": "ref",
-     "ref": "ServiceUnit"
-    },
-    "optional": false
-   },
-   {
-    "name": "credentials",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "ServiceCredential"
-     }
+     "ref": "RuntimeSpec"
     },
     "optional": false
    },
@@ -7782,16 +8124,17 @@
     "optional": false
    },
    {
-    "name": "backend",
+    "name": "runtime",
     "type": {
      "kind": "string"
     },
     "optional": false
    },
    {
-    "name": "unit",
+    "name": "ref",
     "type": {
-     "kind": "string"
+     "kind": "ref",
+     "ref": "RuntimeRef"
     },
     "optional": false
    },
@@ -7824,30 +8167,32 @@
     "optional": false
    },
    {
-    "name": "active_state",
+    "name": "phase",
     "type": {
      "kind": "string"
     },
     "optional": true
    },
    {
-    "name": "sub_state",
+    "name": "reason",
     "type": {
      "kind": "string"
     },
     "optional": true
    },
    {
-    "name": "unit_file_state",
+    "name": "native",
     "type": {
-     "kind": "string"
+     "kind": "ref",
+     "ref": "ServiceNative"
     },
     "optional": true
    },
    {
-    "name": "n_restarts",
+    "name": "capabilities",
     "type": {
-     "kind": "integer"
+     "kind": "ref",
+     "ref": "Capabilities"
     },
     "optional": true
    },
@@ -7894,15 +8239,6 @@
     "optional": true
    }
   ],
-  "ServiceListParams": [
-   {
-    "name": "all",
-    "type": {
-     "kind": "boolean"
-    },
-    "optional": false
-   }
-  ],
   "ServiceListResult": [
    {
     "name": "services",
@@ -7914,17 +8250,6 @@
      }
     },
     "optional": false
-   },
-   {
-    "name": "units",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "UnitInfo"
-     }
-    },
-    "optional": true
    }
   ],
   "ServiceLogsParams": [
@@ -7936,9 +8261,23 @@
     "optional": false
    },
    {
-    "name": "lines",
+    "name": "tail",
     "type": {
      "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "since",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "cursor",
+    "type": {
+     "kind": "string"
     },
     "optional": false
    }
@@ -7985,6 +8324,16 @@
     "optional": false
    }
   ],
+  "ServiceNative": [
+   {
+    "name": "systemd",
+    "type": {
+     "kind": "ref",
+     "ref": "SystemdNative"
+    },
+    "optional": true
+   }
+  ],
   "ServiceObservation": [
    {
     "name": "name",
@@ -7994,14 +8343,29 @@
     "optional": false
    },
    {
-    "name": "backend",
+    "name": "runtime",
     "type": {
      "kind": "string"
     },
     "optional": false
    },
    {
-    "name": "unit",
+    "name": "ref",
+    "type": {
+     "kind": "ref",
+     "ref": "RuntimeRef"
+    },
+    "optional": false
+   },
+   {
+    "name": "phase",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
     "type": {
      "kind": "string"
     },
@@ -8015,28 +8379,23 @@
     "optional": false
    },
    {
-    "name": "load_state",
+    "name": "native",
     "type": {
-     "kind": "string"
+     "kind": "ref",
+     "ref": "ServiceNative"
     },
-    "optional": true
+    "optional": false
    },
    {
-    "name": "active_state",
+    "name": "capabilities",
     "type": {
-     "kind": "string"
+     "kind": "ref",
+     "ref": "Capabilities"
     },
-    "optional": true
+    "optional": false
    },
    {
-    "name": "sub_state",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "unit_file_state",
+    "name": "run_user",
     "type": {
      "kind": "string"
     },
@@ -8044,40 +8403,6 @@
    },
    {
     "name": "artifact_digest",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "drop_ins",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": true
-   },
-   {
-    "name": "exec_start",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": true
-   },
-   {
-    "name": "user",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "group",
     "type": {
      "kind": "string"
     },
@@ -8096,20 +8421,6 @@
      "kind": "integer"
     },
     "optional": false
-   },
-   {
-    "name": "main_pid",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": true
-   },
-   {
-    "name": "n_restarts",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": true
    },
    {
     "name": "process",
@@ -8207,16 +8518,10 @@
     "optional": false
    },
    {
-    "name": "backend",
+    "name": "ref",
     "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "unit",
-    "type": {
-     "kind": "string"
+     "kind": "ref",
+     "ref": "RuntimeRef"
     },
     "optional": false
    },
@@ -8402,44 +8707,10 @@
     "optional": false
    },
    {
-    "name": "backend",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "run",
+    "name": "runtime",
     "type": {
      "kind": "ref",
-     "ref": "RunIdentity"
-    },
-    "optional": false
-   },
-   {
-    "name": "exec",
-    "type": {
-     "kind": "ref",
-     "ref": "ServiceExec"
-    },
-    "optional": false
-   },
-   {
-    "name": "unit",
-    "type": {
-     "kind": "ref",
-     "ref": "ServiceUnit"
-    },
-    "optional": false
-   },
-   {
-    "name": "credentials",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "ServiceCredential"
-     }
+     "ref": "RuntimeSpec"
     },
     "optional": false
    },
@@ -9271,32 +9542,45 @@
      "kind": "string"
     },
     "optional": true
+   },
+   {
+    "name": "runtimes",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "ref",
+      "ref": "RuntimeStatus"
+     }
+    },
+    "optional": false
    }
   ],
   "StateLogsParams": [
    {
-    "name": "unit",
+    "name": "service",
     "type": {
      "kind": "string"
     },
     "optional": false
    },
    {
-    "name": "lines",
+    "name": "tail",
     "type": {
      "kind": "integer"
     },
     "optional": false
-   }
-  ],
-  "StateLogsResult": [
+   },
    {
-    "name": "lines",
+    "name": "since",
     "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "cursor",
+    "type": {
+     "kind": "string"
     },
     "optional": false
    }
@@ -9354,6 +9638,15 @@
     "optional": false
    }
   ],
+  "StateStatsParams": [
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
   "StateUnitsParams": [
    {
     "name": "units",
@@ -9362,13 +9655,6 @@
      "elem": {
       "kind": "string"
      }
-    },
-    "optional": true
-   },
-   {
-    "name": "all",
-    "type": {
-     "kind": "boolean"
     },
     "optional": true
    }
@@ -9465,6 +9751,22 @@
     "optional": true
    }
   ],
+  "Support": [
+   {
+    "name": "ok",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
   "SystemConfigResult": [
    {
     "name": "daemon",
@@ -9529,6 +9831,165 @@
      "kind": "integer"
     },
     "optional": true
+   }
+  ],
+  "SystemdNative": [
+   {
+    "name": "load_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "load_error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "active_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "sub_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit_file_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "fragment_path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "drop_ins",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "exec_start",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "working_dir",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "main_pid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "n_restarts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "exec_main_status",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "can_reload",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "SystemdRef": [
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SystemdSpec": [
+   {
+    "name": "run",
+    "type": {
+     "kind": "ref",
+     "ref": "RunIdentity"
+    },
+    "optional": false
+   },
+   {
+    "name": "exec",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceExec"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceUnit"
+    },
+    "optional": false
+   },
+   {
+    "name": "credentials",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ServiceCredential"
+     }
+    },
+    "optional": false
    }
   ],
   "TOTPBeginResult": [
@@ -9628,43 +10089,6 @@
      "kind": "integer"
     },
     "optional": true
-   }
-  ],
-  "UnitInfo": [
-   {
-    "name": "name",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "class",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "active_state",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "sub_state",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "unit_file_state",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
    }
   ],
   "UnitTextResult": [

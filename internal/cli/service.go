@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/spf13/cobra"
 
@@ -14,9 +15,9 @@ import (
 func (e *env) renderServices(ss []api.ServiceInfo) {
 	var rows [][]string
 	for _, s := range ss {
-		live := s.ActiveState
-		if s.SubState != "" {
-			live += "/" + s.SubState
+		live := s.Phase
+		if s.Native != nil && s.Native.Systemd != nil {
+			live += " (" + s.Native.Systemd.ActiveState + "/" + s.Native.Systemd.SubState + ")"
 		}
 		state := "prepared"
 		switch {
@@ -25,9 +26,17 @@ func (e *env) renderServices(ss []api.ServiceInfo) {
 		case s.Installed:
 			state = "installed"
 		}
-		rows = append(rows, []string{s.Name, s.Kind, s.Origin, state, s.Unit, live, s.RunAs})
+		rows = append(rows, []string{s.Name, s.Kind, s.Origin, state, refString(s.Ref), live, s.RunAs})
 	}
-	e.table("NAME\tKIND\tORIGIN\tSTATE\tUNIT\tLIVE\tRUN-AS", rows)
+	e.table("NAME\tKIND\tORIGIN\tSTATE\tOBJECT\tLIVE\tRUN-AS", rows)
+}
+
+// refString shows a runtime object (systemd: the unit).
+func refString(r api.RuntimeRef) string {
+	if r.Systemd != nil {
+		return r.Systemd.Unit
+	}
+	return r.Kind
 }
 
 func kv(list []string, flag string) (map[string]string, error) {
@@ -81,31 +90,37 @@ func readSpec(file string) (api.ServiceSpec, error) {
 
 func (e *env) serviceCreate() *cobra.Command {
 	var s api.ServiceSpec
+	var sd api.SystemdSpec
 	var envs, envPaths, creds []string
 	var fromFile string
-	c := e.yesFlag(&cobra.Command{Use: "create NAME", Short: "create a managed service from its contract", Args: cobra.ExactArgs(1),
+	c := e.yesFlag(&cobra.Command{Use: "create NAME", Short: "create a managed systemd service from its contract", Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, a []string) error {
 			req := s
+			unitCfg := sd
+			req.Runtime = api.RuntimeSpec{Kind: "systemd", Systemd: &unitCfg}
 			if fromFile != "" {
 				var err error
 				if req, err = readSpec(fromFile); err != nil {
 					return err
 				}
+				if req.Runtime.Systemd == nil {
+					return usagef("%s: the contract has no systemd part", fromFile)
+				}
 			}
 			req.Name = a[0]
 			var err error
 			if len(envs) > 0 {
-				if req.Exec.Env, err = kv(envs, "env"); err != nil {
+				if req.Runtime.Systemd.Exec.Env, err = kv(envs, "env"); err != nil {
 					return err
 				}
 			}
 			if len(envPaths) > 0 {
-				if req.Exec.EnvPaths, err = kv(envPaths, "env-path"); err != nil {
+				if req.Runtime.Systemd.Exec.EnvPaths, err = kv(envPaths, "env-path"); err != nil {
 					return err
 				}
 			}
 			if len(creds) > 0 {
-				if req.Credentials, err = credentials(creds); err != nil {
+				if req.Runtime.Systemd.Credentials, err = credentials(creds); err != nil {
 					return err
 				}
 			}
@@ -113,17 +128,16 @@ func (e *env) serviceCreate() *cobra.Command {
 		}})
 	f := c.Flags()
 	f.StringVar(&s.Kind, "kind", "", "server|workspace|agents|container|system")
-	f.StringVar(&s.Backend, "backend", "", "systemd (default)")
 	f.StringVar(&s.Description, "description", "", "description")
-	f.StringArrayVar(&s.Exec.Argv, "exec", nil, "argv element (repeat for each argument; argv[0] absolute or relative to the service dir)")
-	f.StringVar(&s.Exec.WorkingDir, "workdir", "", "working directory relative to the service dir")
+	f.StringArrayVar(&sd.Exec.Argv, "exec", nil, "argv element (repeat for each argument; argv[0] absolute or relative to the service dir)")
+	f.StringVar(&sd.Exec.WorkingDir, "workdir", "", "working directory relative to the service dir")
 	f.StringArrayVar(&envs, "env", nil, "KEY=VALUE environment variable (repeatable; no secrets)")
 	f.StringArrayVar(&envPaths, "env-path", nil, "KEY=REL environment path (repeatable)")
-	f.StringVar(&s.Run.User, "run-user", "", "run-as user (default: the ops identity; needs a run-as approval)")
-	f.StringVar(&s.Run.Group, "run-group", "", "run-as group")
-	f.StringVar(&s.Unit.Restart, "restart", "", "on-failure|always|no")
-	f.StringArrayVar(&s.Unit.ReadWritePaths, "rw-path", nil, "writable directory relative to the service dir (repeatable)")
-	f.StringVar(&s.Unit.Hardening, "hardening", "", "strict (default) | relaxed (needs a sandbox approval)")
+	f.StringVar(&sd.Run.User, "run-user", "", "run-as user (default: the ops identity; needs a run-as approval)")
+	f.StringVar(&sd.Run.Group, "run-group", "", "run-as group")
+	f.StringVar(&sd.Unit.Restart, "restart", "", "on-failure|always|no")
+	f.StringArrayVar(&sd.Unit.ReadWritePaths, "rw-path", nil, "writable directory relative to the service dir (repeatable)")
+	f.StringVar(&sd.Unit.Hardening, "hardening", "", "strict (default) | relaxed (needs a sandbox approval)")
 	f.StringArrayVar(&creds, "credential", nil, "NAME=REF[,deliver=file|env:KEY|arg:N]: deliver the referenced secret (repeatable)")
 	f.StringArrayVar(&s.Monitor.Paths, "monitor-path", nil, "absolute path attributed to the service (repeatable)")
 	f.IntSliceVar(&s.Monitor.Ports, "port", nil, "TCP port the service must listen on (repeatable)")
@@ -256,71 +270,108 @@ func (e *env) serviceCmd() *cobra.Command {
 				return e.write(op, api.NameParams{Name: a[0]}, fmt.Sprintf("%s service %s?", verb, a[0]))
 			}})
 	}
-	var all bool
 	list := &cobra.Command{Use: "list", Short: "list managed and registered services", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.ServiceListResult
-			return e.call(api.OpServiceList, api.ServiceListParams{All: all}, &r, func() {
-				e.renderServices(r.Services)
-				if all {
-					fmt.Fprintln(e.out)
-					var rows [][]string
-					for _, u := range r.Units {
-						rows = append(rows, []string{u.Name, u.Class, u.ActiveState + "/" + u.SubState, u.FileState})
-					}
-					e.table("UNIT\tCLASS\tLIVE\tFILE", rows)
-				}
-			})
+			return e.call(api.OpServiceList, api.Empty{}, &r, func() { e.renderServices(r.Services) })
 		}}
-	list.Flags().BoolVar(&all, "all", false, "also list every systemd service unit with its class")
 
 	statusCmd := &cobra.Command{Use: "status NAME", Short: "service record and live state", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			var s api.ServiceInfo
 			return e.call(api.OpServiceStatus, api.NameParams{Name: a[0]}, &s, func() {
 				e.renderServices([]api.ServiceInfo{s})
-				fmt.Fprintf(e.out, "target: %s  restarts: %d  unit file: %s\ndesired: %s\n", s.Target, s.NRestarts, s.FileState, desiredString(s.Desired))
+				fmt.Fprintf(e.out, "target: %s\ndesired: %s\n", s.Target, desiredString(s.Desired))
+				if s.Reason != "" {
+					fmt.Fprintf(e.out, "reason: %s\n", s.Reason)
+				}
+				if s.Native != nil && s.Native.Systemd != nil {
+					fmt.Fprintf(e.out, "restarts: %d  unit file: %s\n", s.Native.Systemd.NRestarts, s.Native.Systemd.UnitFileState)
+				}
 				if len(s.Ports) > 0 || len(s.DependsOn) > 0 {
 					fmt.Fprintf(e.out, "ports: %v  depends_on (not enforced): %s\n", s.Ports, strings.Join(s.DependsOn, ","))
 				}
 			})
 		}}
-	var lines int
-	logs := &cobra.Command{Use: "logs NAME", Short: "recent journal lines (secrets redacted)", Args: cobra.ExactArgs(1),
+	var lp api.ServiceLogsParams
+	var follow bool
+	logs := &cobra.Command{Use: "logs NAME", Short: "the service's logs (secrets redacted); --follow polls for new lines", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			var r api.LogsResult
-			return e.call(api.OpServiceLogs, api.ServiceLogsParams{Name: a[0], Lines: lines}, &r, func() {
-				for _, l := range r.Lines {
-					fmt.Fprintln(e.out, l)
+			req := lp
+			req.Name = a[0]
+			for {
+				var r api.LogsResult
+				if err := e.call(api.OpServiceLogs, req, &r, func() {
+					for _, l := range r.Lines {
+						fmt.Fprintln(e.out, l.Text)
+					}
+					if r.Cut {
+						fmt.Fprintln(e.out, "(cut at the size limit)")
+					}
+				}); err != nil || !follow {
+					return err
 				}
+				req.Cursor = r.Cursor
+				time.Sleep(time.Second)
+			}
+		}}
+	logs.Flags().IntVarP(&lp.Tail, "lines", "n", 100, "number of last lines")
+	logs.Flags().Int64Var(&lp.Since, "since", 0, "lines since this unix time instead")
+	logs.Flags().StringVar(&lp.Cursor, "cursor", "", "lines after this cursor (from an earlier answer)")
+	logs.Flags().BoolVarP(&follow, "follow", "f", false, "keep polling for new lines")
+	stats := &cobra.Command{Use: "stats NAME", Short: "a resource sample of the service", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			var r api.Sample
+			return e.call(api.OpServiceStats, api.NameParams{Name: a[0]}, &r, func() {
+				fmt.Fprintf(e.out, "cpu_ns: %d  mem: %d (limit %d)  tasks: %d  io read/write: %d/%d  net rx/tx: %d/%d  at: %d\n",
+					r.CPUNanos, r.MemBytes, r.MemLimit, r.Pids, r.IORead, r.IOWrite, r.NetRx, r.NetTx, r.At)
 			})
 		}}
-	logs.Flags().IntVarP(&lines, "lines", "n", 100, "number of lines")
+	candidates := &cobra.Command{Use: "candidates", Short: "objects of the runtimes no service records (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.CandidatesResult
+			return e.call(api.OpServiceCandidates, api.Empty{}, &r, func() {
+				var rows [][]string
+				for _, x := range r.Candidates {
+					rows = append(rows, []string{x.Source, refString(x.Ref), x.Summary, x.Blocked})
+				}
+				e.table("SOURCE\tOBJECT\tSTATE\tBLOCKED", rows)
+			})
+		}}
 	unit := &cobra.Command{Use: "unit NAME", Short: "full unit text (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.UnitTextResult
 			return e.call(api.OpServiceUnit, api.NameParams{Name: a[0]}, &r, func() { fmt.Fprint(e.out, r.Text) })
 		}}
 	var ap api.ServiceAdoptParams
-	adopt := e.yesFlag(&cobra.Command{Use: "adopt UNIT", Short: "take over an external unit (admin)", Args: cobra.ExactArgs(1),
+	var adoptDry bool
+	adopt := e.yesFlag(&cobra.Command{Use: "adopt UNIT", Short: "take over an external unit (admin): shows what is recorded, then asks", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := ap
-			req.Unit = a[0]
-			return e.write(api.OpServiceAdopt, req, fmt.Sprintf("adopt unit %s as %s?", a[0], ap.Name))
+			req.Source, req.Ref = "unit", api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: a[0]}}
+			var r api.ServiceAdoptResult
+			return e.previewed(api.OpServiceAdopt, &req, &adoptDry, fmt.Sprintf("adopt unit %s as %s?", a[0], ap.Name), func(dry bool) {
+				fmt.Fprintln(e.out, r.Message)
+				if !dry && r.OpID != "" {
+					fmt.Fprintln(e.out, "op:", r.OpID)
+				}
+			}, &r)
 		}})
 	adopt.Flags().StringVar(&ap.Name, "name", "", "service name")
 	adopt.Flags().StringVar(&ap.Kind, "kind", "", "kind")
+	adopt.Flags().BoolVar(&adoptDry, "dry-run", false, "only show what would be recorded")
 	var rp api.ServiceRegisterParams
+	var regUnit string
 	register := e.yesFlag(&cobra.Command{Use: "register NAME", Short: "record a service airctl only supervises (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := rp
 			req.Name = a[0]
+			req.Ref = api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: regUnit}}
 			return e.write(api.OpServiceRegister, req, fmt.Sprintf("register %s?", a[0]))
 		}})
 	rf := register.Flags()
 	rf.StringVar(&rp.Kind, "kind", "", "kind")
-	rf.StringVar(&rp.Backend, "backend", "", "systemd (default) | nohup (observe-only)")
-	rf.StringVar(&rp.Unit, "unit", "", "existing unit name")
+	rf.StringVar(&regUnit, "unit", "", "existing unit name")
 	rf.StringVar(&rp.Run.User, "run-user", "", "expected run-as user (checked, never changed)")
 	rf.StringVar(&rp.Run.Group, "run-group", "", "expected run-as group")
 	rf.IntSliceVar(&rp.Ports, "port", nil, "port the service must be listening on (repeatable; reported only)")
@@ -366,11 +417,12 @@ func (e *env) serviceCmd() *cobra.Command {
 		name(api.OpServiceStart, "start", "start the unit", "start"),
 		name(api.OpServiceStop, "stop", "stop the unit", "stop"),
 		name(api.OpServiceRestart, "restart", "restart the unit", "restart"),
+		name(api.OpServiceReload, "reload", "reload the unit (its reload command)", "reload"),
 		name(api.OpServiceEnable, "enable", "enable the unit", "enable"),
 		name(api.OpServiceDisable, "disable", "disable the unit", "disable"),
 		e.serviceUninstall(),
 		name(api.OpServiceDelete, "delete", "delete the record (unit must be uninstalled; data kept)", "delete"),
-		list, statusCmd, logs, unit,
+		list, statusCmd, logs, stats, candidates, unit,
 		name(api.OpServiceBackup, "backup", "archive the service directory as the service user", "back up"),
 		adopt,
 		register,

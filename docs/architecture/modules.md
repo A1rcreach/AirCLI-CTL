@@ -47,30 +47,37 @@
 |---|---|
 | `internal/control/domain/service`、`internal/control/domain/unit` | 控制面 L1 |
 | `internal/control/app/service`（含批准） | 控制面 L4.1 |
-| `internal/app/plan`（`DropIns`、`Units`、`Services` 执行器）、`internal/app/observe`、`internal/app/registry` | 守护进程 L4.1 |
-| `internal/domain/machine`（安全底线） | 守护进程 L1 |
-| `internal/spi`（`Backend`、`Backends`、`UnitFiles`、`Units`） | SPI |
-| `internal/host/systemd`、`internal/host/nohup` | host |
+| `internal/app/plan`（`DropIns`、`Lifecycle`、`Services` 执行器）、`internal/app/observe`、`internal/app/registry` | 守护进程 L4.1 |
+| `internal/domain/machine`（安全底线、相位映射 `phase.go`） | 守护进程 L1 |
+| `internal/spi`（`Backend`、`Stats`、`Backends`、`UnitFiles`、`Units`） | SPI |
+| `internal/host/systemd` | host |
 
 ### 1.3 契约（`control/domain/service`）
 
 ```go
 type Origin string      // "managed" | "adopted" | "registered"
-type BackendKind string // "systemd" | "nohup"
+type RuntimeKind string // "systemd"（S2 起加 docker 等）
 
 type Spec struct {
-	Name        string      `json:"name"`    // [a-z][a-z0-9-]{0,47}，不得为 airctl / airctl-*
-	Kind        string      `json:"kind"`    // server|workspace|agents|container|system（/aircreach 下的分类目录）
-	Description string      `json:"description"`
-	Backend     BackendKind `json:"backend"`
+	Name        string       `json:"name"`    // [a-z][a-z0-9-]{0,47}，不得为 airctl / airctl-*
+	Kind        string       `json:"kind"`    // server|workspace|agents|container|system（/aircreach 下的分类目录）
+	Description string       `json:"description"`
+	Runtime     RuntimeSpec  `json:"runtime"` // 运行时变体：kind + 该运行时的字段
+	Monitor     MonitorScope `json:"monitor"`
+	Desired     Desired      `json:"desired"`    // reconcile 的期望状态，见 §4
+	DependsOn   []string     `json:"depends_on"` // 只存储、校验格式、展示；不排序、不参与漂移
+}
 
+type RuntimeSpec struct {
+	Kind    RuntimeKind  `json:"kind"`
+	Systemd *SystemdSpec `json:"systemd,omitempty"` // kind=systemd 时必填
+}
+
+type SystemdSpec struct {
 	Run         RunIdentity  `json:"run"`
 	Exec        Exec         `json:"exec"`        // registered 为空
 	Unit        UnitConfig   `json:"unit"`
 	Credentials []Credential `json:"credentials"` // 只含 secret:// 引用，见 §5
-	Monitor     MonitorScope `json:"monitor"`
-	Desired     Desired      `json:"desired"`     // reconcile 的期望状态，见 §4
-	DependsOn   []string     `json:"depends_on"`  // 只存储、校验格式、展示；不排序、不参与漂移
 }
 
 type RunIdentity struct{ User, Group string }  // 渲染固定 SupplementaryGroups=（空）
@@ -83,7 +90,7 @@ type Exec struct {
 }
 
 type UnitConfig struct {
-	Name           string   // managed：<name>.service；adopted/registered：外部 unit（registered 可空）
+	Name           string   // managed：<name>.service；adopted/registered：外部 unit（必填）
 	Restart        string   // on-failure|always|no
 	RestartSec     int      // 1..600，默认 3
 	Hardening      string   // strict（默认）| relaxed（需要 sandbox 批准，只放开 NoNewPrivileges）
@@ -104,7 +111,7 @@ type Credential struct {
 }
 
 type Desired struct {
-	State   string // running|stopped；无 unit 的登记为 ""
+	State   string // running|stopped（默认 running）
 	Enabled *bool  // nil = 不核对（登记）
 	Policy  string // report|apply|auto
 }
@@ -122,7 +129,7 @@ type Record struct {
 ```
 
 - `Classify(r, approvals, ops)` / `Proposed(spec, origin, approvals, ops)` 得出 `policy.Facts`；**Plain** = managed、systemd、以 ops 身份运行、kind 不是 system、hardening=strict、没有批准。只有 Plain 服务能被 `plain_only` 的角色规则委托、能被自动纠正。
-- `Digest(spec)`：Run、Exec、Unit、Credentials 加上 name、kind、backend 的规范 JSON 的 sha256。批准（`service.run_as.approve`、`service.sandbox.approve`）绑定它；改 Desired、Monitor、DependsOn、Description 不需要重新批准。
+- `Digest(spec)`：去掉 Description、Desired、Monitor、DependsOn 之后的规范 JSON（即 name、kind 与整个 runtime 变体）的 sha256。批准（`service.run_as.approve`、`service.sandbox.approve`）绑定它；改 Desired、Monitor、DependsOn、Description 不需要重新批准。
 - 其余：`TargetDir`（`/aircreach/<kind>/<name>`）、`BinaryPath`、`UnitName`、`LaunchArgv`（env:/arg: 交付时的 `__credexec` 启动行）。
 
 校验矩阵（`Validate`）：
@@ -131,12 +138,12 @@ type Record struct {
 |---|---|---|
 | `Run` | 必填 | 选填（填了就被 reconcile 核对） |
 | `Exec` | 必填 | 必须为空 |
-| `Unit.Name` | managed 自动生成；adopted 必填 | 选填 |
+| `Unit.Name` | managed 自动生成；adopted 必填 | 必填 |
 | `Unit` 其它 | 选填（有默认） | 必须为空 |
 | `Credentials` | 选填 | 必须为空 |
 | `Monitor` | 选填 | 选填 |
 | `Desired.Policy` | report/apply/auto（auto 仅 Plain） | 只能 report |
-| `Backend` | systemd | systemd 或 nohup |
+| `Runtime.Kind` | systemd | systemd |
 
 秘密拒绝：`Exec.Env` 的键匹配 `(?i)token|secret|passw|apikey|api_key|auth|credential|private`，或 `Exec.Argv[1:]` 里有这类名字的选项（`--token=…`、`--api-key` 后跟值）→ `AIR-UNSAFE`，错误信息不含值。
 
@@ -163,16 +170,18 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 
 | op | 类别 | 效果 / 确认 | plan |
 |---|---|---|---|
-| `service.create`、`service.update`（整份替换，CAS）、`service.set_desired` | service-op | 写 / click | 有 unit 名时 `service.register`（登记交给守护进程） |
+| `service.create`、`service.update`（整份替换，CAS；runtime kind 与 unit 不可改）、`service.set_desired` | service-op | 写 / click | `service.register`（登记交给守护进程，带 `ref`） |
 | `service.delete` | service-op | 写 / hold | 已安装为 `AIR-CONFLICT`；`service.forget` |
-| `service.install` | service-op | 写 / click | `unit.dropin.apply`（expect = 当前 drop-in 摘要）→ `unit.enable` → `unit.start`（运行中则 `unit.restart`）；启动后不在运行，整组回滚 |
-| `service.start/stop/restart/enable/disable` | service-op | 写 / click | 对应的 `unit.*` 一步 |
-| `service.uninstall` | service-op | 写 / click | managed：`unit.stop` → `unit.disable` → `unit.dropin.remove`；adopted：`unit.dropin.remove`（`restart: true` 时接 `unit.restart`），并解除收编 |
+| `service.install` | service-op | 写 / click | `unit.dropin.apply`（expect = 当前 drop-in 摘要）→ `service.enable` → `service.start`（运行中则 `service.restart`）；启动后不是 running/starting，整组回滚 |
+| `service.start/stop/restart/reload/enable/disable` | service-op | 写 / click | 先看守护进程报告的 `capabilities`（已按相位收紧：start ← stopped/failed，stop ← running/starting/degraded/paused，restart ← running/degraded/failed，reload ← running 且 unit 有 ExecReload=），不支持为 `AIR-UNSUPPORTED`（带原因，不发 plan）；支持则对应的 `service.*` 意图一步 |
+| `service.uninstall` | service-op | 写 / click | managed：`service.stop`（在运行时）→ `service.disable` → `unit.dropin.remove`；adopted：`unit.dropin.remove`（`restart: true` 时接 `service.restart`），并解除收编 |
 | `service.backup` | service-op | 写 / click | `service.backup`：守护进程以登记的运行身份打包服务目录 |
-| `service.adopt`、`service.register` | admin-only | 写 / click | `service.register` |
+| `service.adopt` | admin-only | 写 / click | 把已 create、未 install 的 managed 记录绑到一个候选 unit（`source=unit`、`ref`）：先 `dry_run` 得到将记录的契约与 `preview` 摘要（sha256(Digest + origin + revision)），再带 `preview` 提交；没有 preview 为 `AIR-INVALID`，摘要不符（记录或 unit 变了）为 `AIR-CONFLICT`；候选被排除（airctl 自己的 unit）为 `AIR-UNSAFE`；只改 ctl.db，登记随 install |
+| `service.register` | admin-only | 写 / click | `service.register`（`ref` 必填） |
+| `service.candidates` | admin-only | 读 | 读 `state.candidates`：各运行时里还没有服务记录的对象（systemd：非模板的 .service），带不可收养原因 |
 | `service.run_as.approve/revoke`、`service.sandbox.approve/revoke` | admin-only | 写 / hold | 只改 ctl.db |
 | `service.redeliver` | link-only | 写 / click | 见 §4.4 的重投递 |
-| `service.list/show/status/logs/builtin.list`、`system.status` | public-read | 读 | 读 `state.service`、`state.logs`、`state.host` |
+| `service.list/show/status/logs/stats/builtin.list`、`system.status` | public-read | 读 | 读 `state.service`、`state.logs`（游标 → 起始时间 → 末尾行数，最多 2000 行、1 MiB，`cut` 表示截断）、`state.stats`（资源采样，不支持的计数为 -1）、`state.host`（含各运行时 `runtimes`） |
 | `service.unit` | admin-only | 读 | 读 `state.units` |
 
 - 每个写请求一个 ctl.db 事务；需要改机器的在 plan 提交后才落库（`Finish` 结算）。业务事件 `service.*`（`reconcile.BusinessKinds`）在提交后发出。
@@ -184,8 +193,8 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 - `app/plan.DropIns`（`unit.dropin.apply/remove`）：drop-in 写在 `/etc/systemd/system/<unit>.d/50-airctl.conf`，root 0644，原子写。底线（`domain/machine`）：unit 必须属于已登记的服务，drop-in 写的运行账号就是登记的账号；只有登记为特权的服务能以 root 运行；例外运行（非 ops 账号、root、relaxed）要求程序链封死、服务目录 root 所有且组和其他人不可写；drop-in 叠在它扩展的主 unit 上校验，reload 后 unit 必须能加载。
 - **底座**：systemd 不加载只有 drop-in、没有主 unit 的单元（`LoadState=not-found`），所以没有厂商 unit 时执行器在 `/etc/systemd/system/<unit>` 写最小底座（首行 airctl 标识注释、`[Unit] Description`、`[Install] WantedBy=multi-user.target`），覆盖字段仍全在 drop-in 里。已经有 unit 文件时从不写底座；卸载时底座只在首行是 airctl 标识时删除。其他管理员的 drop-in 不动。
 - 执行器先备份 drop-in 与底座、记下撤销步骤，再写文件、经 D-Bus `Reload`、核对 `LoadState=loaded`；撤销时先还原文件再 reload。
-- `app/plan.Units`（`unit.start/stop/restart/enable/disable`）：每步先记相反动作为撤销；start/restart 后不在运行即失败；守护进程和 CTL 服务自己的 unit 被底线拒绝。
-- 观测：`spi.Backend.Observe(Target)` 返回 `Observation`（Present、LoadState、ActiveState、SubState、UnitFileState、FragmentPath、Artifact、DropIns、ExecStart、User、Group、WorkingDir、MainPID、NRestarts、ExecMainStatus）。`host/systemd.Backend` 读 D-Bus 属性，`DropIns` 不含 airctl 自己的片段，`Artifact` 是 airctl 的 drop-in 原文；`host/nohup.Backend` 经 `/proc` 按 Target 的程序与目录找进程，只报告 Present、MainPID 与身份。Backend 只观测，改机器的只有 plan 执行器。
+- `app/plan.Lifecycle`（`service.start/stop/restart/reload/enable/disable`，target 是服务名）：按登记的 `ref` 选后端，`Describe` 复核对象级能力（unit 不存在、masked、没有 ExecReload=），记 `spi.Inverse` 的撤销步骤（journal kind `plan.service.<action>`，载荷是 `spi.Ref`）后 `Act`；start/restart 后不是 running/starting 即失败。相位门槛只在 CTL 检查（计划发出时的快照），守护进程不重复。守护进程和 CTL 服务自己的 unit 由 `service.register` 的底线拒绝登记。
+- 观测：`spi.Backend.Observe(Ref)` 返回 `Observation`（Present、`Native.Systemd`：LoadState、LoadError、ActiveState、SubState、UnitFileState、FragmentPath、DropIns、ExecStart、User、Group、WorkingDir、MainPID、NRestarts、ExecMainStatus、CanReload；Artifact）。`host/systemd.Backend` 读 D-Bus 属性，`DropIns` 不含 airctl 自己的片段，`Artifact` 是 airctl 的 drop-in 原文。`app/observe` 用 `machine.SystemdPhase` 得出相位，把 `Describe` 的能力按相位收紧后放进 `state.service`；它每 `ProbeEvery` 探测一次各运行时，状态变化时发 `host.runtime_changed`。Backend 的写只有 `Act`，只由生命周期执行器调用。
 
 ### 1.7 依赖规则
 
@@ -197,10 +206,10 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 1. `Validate` 表驱动测试覆盖 §1.3 矩阵每一格。
 2. `Exec.Env{"API_TOKEN":"x"}`、`Argv` 含 `--token=abc` → `AIR-UNSAFE`，错误信息不含值。
 3. `Render` golden 测试：同一输入两次渲染字节相同；含凭据时出现 `LoadCredentialEncrypted=` 且不出现凭据值。
-4. `Digest` 只随 Run/Exec/Unit/Credentials（及名字、kind、后端）变化：改 Desired、Monitor、DependsOn 后批准仍有效；改 `Run.User` 后批准失效。
+4. `Digest` 只随 runtime 变体（及名字、kind）变化：改 Desired、Monitor、DependsOn 后批准仍有效；改 `Run.User` 后批准失效。
 5. `depends_on` 写一个不存在的服务名：create 成功、`service show` 原样显示、reconcile 不产生相关漂移、drop-in 里没有来自它的依赖。
-6. `[harness]` install → start → 观测 active → stop → uninstall，drop-in 与底座消失、reload 后 `LoadState=not-found`；收编的厂商 unit 卸载后回到厂商设置（F-SVC 系列）。
-7. nohup 后端的服务不能 install（`AIR-UNSUPPORTED`），观测能找到测试进程。
+6. `[harness]` install → 观测 running → 运行中 start 为 `AIR-UNSUPPORTED` → stop → start → uninstall，drop-in 与底座消失、reload 后 `LoadState=not-found`；收编的厂商 unit 卸载后回到厂商设置（F-SVC 系列）。
+7. 能力：没有 ExecReload= 的 unit reload 为 `AIR-UNSUPPORTED`；日志游标翻页不重不漏；候选列表排除已登记的 unit，airctl 自己的 unit 不可收养；收编必须先 dry_run，过期的 preview 被拒（world `runtime_test.go`、harness `TestF_SVC_9_Capabilities`、`TestF_SVC_4_Candidates`）。
 8. 安全底线：drop-in 写别的账号、非特权服务以 root 运行、例外运行而目录可写 → plan 被拒，什么都不写（world 与崩溃套件）。
 
 ---
@@ -416,10 +425,10 @@ reconcile 是 CTL 服务的模块（`internal/control/app/reconcile`，纯规则
 |---|---|
 | `Services`：服务记录 → `control/domain/reconcile` 的目标与策略事实 | `RecordServices`：读服务模块的记录（`ServiceList`、`ServiceShow`，ctl.db），给出已安装产物摘要、渲染出的 ExecStart、运行身份与策略事实 |
 | `Machine`：机器事实 | 链路只读 `state.service` |
-| `Plans`：纠正 | `control/app/machine.Planner` 发 plan（`unit.enable/disable/start/stop`） |
+| `Plans`：纠正 | `control/app/machine.Planner` 发 plan（`service.enable/disable/start/stop`） |
 | `Settings`、`Notifier`、`Events` | 运行时设置、收件箱、CTL 业务事件 |
 
-`TargetFrom(Record)`：已安装的 managed/adopted 服务（Rendered）比对产物摘要、ExecStart 与运行身份；registered 只比对它声明的身份；nohup 后端缺进程即漂移。
+`TargetFrom(Record)`：已安装的 managed/adopted 服务（Rendered）比对产物摘要、ExecStart 与运行身份；registered 只比对它声明的身份。运行态按相位比较（running 即在运行）。
 
 ### 4.4 触发与节奏
 
@@ -816,7 +825,6 @@ airctl 自带的服务分两层管理：
 | `adapter/sqlite` | 守护进程的全部仓库与 `port.Store` |
 | `adapter/snapshot` | `port.Snapshots`（安装/回滚用，不是备份） |
 | `host/systemd` | `spi.Units`（控制、观测、临时单元）、`spi.UnitFiles`、`spi.Backend`（systemd） |
-| `host/nohup` | `spi.Backend`（nohup，只观测） |
 | `host/creds` | `spi.Creds` |
 | `host/files` | `spi.Files` |
 | `host/passwd` | `spi.Accounts`（`Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`） |
@@ -1051,7 +1059,7 @@ airctl admin restore (ID | --file PATH) [--force] [--discard-unfinished] [--star
 | `airctl_request_errors_total` | counter | `op`、`kind`（`fault.Kind` 名，如 `not_found`、`conflict`、`internal`） | 分派器推送 | 失败请求按错误种类计数 |
 | `airctl_request_duration_seconds` | histogram | `op` | 分派器推送 | 从解码到响应的耗时 |
 | `airctl_services` | gauge | `origin` | `service.catalog` | 已登记服务数 |
-| `airctl_service_up` | gauge | `service` | 目录 + 一次批量 unit 观测 | 1 = 运行中（nohup 后端按进程/端口观测） |
+| `airctl_service_up` | gauge | `service` | 目录 + 一次批量 unit 观测 | 1 = 运行中（相位 running） |
 | `airctl_service_drifted` | gauge | `service` | CTL `reconcile_drift` | 1 = 有未收敛的偏差 |
 | `airctl_reconcile_drifted_services` | gauge | — | CTL `reconcile_drift` | 有偏差的服务数（CTL `reconcile.status` 的 `drifted`） |
 | `airctl_reconcile_last_pass_timestamp_seconds` | gauge | — | reconcile 状态 | 最近一次 pass 完成时刻 |

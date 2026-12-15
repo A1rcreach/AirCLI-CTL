@@ -331,3 +331,12 @@ func raw(t *testing.T, user, frame string) api.Response {
 	}
 	return r
 }
+
+// logText is a log page's lines joined by newlines.
+func logText(l api.LogsResult) string {
+	var b strings.Builder
+	for _, x := range l.Lines {
+		b.WriteString(x.Text + "\n")
+	}
+	return b.String()
+}

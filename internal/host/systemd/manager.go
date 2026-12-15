@@ -135,6 +135,13 @@ func (m *Manager) Restart(ctx context.Context, unit string) (spi.JobResult, erro
 	return job(r, err)
 }
 
+// Reload reloads a unit and waits for the job.
+func (m *Manager) Reload(ctx context.Context, unit string) (spi.JobResult, error) {
+	var r dbusx.JobResult
+	err := m.call(ctx, false, func(c *dbusx.Conn) (err error) { r, err = c.ReloadUnit(ctx, unit); return err })
+	return job(r, err)
+}
+
 // ReloadOrRestart reloads or restarts a unit and waits for the job.
 func (m *Manager) ReloadOrRestart(ctx context.Context, unit string) (spi.JobResult, error) {
 	var r dbusx.JobResult

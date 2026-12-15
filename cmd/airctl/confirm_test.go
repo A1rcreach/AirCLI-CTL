@@ -35,7 +35,7 @@ var noQuestion = map[string]bool{"identity login": true, "identity logout": true
 var readsFirst = map[string]bool{"identity account role add": true, "identity account role remove": true, "identity passwd": true, "identity totp disable": true,
 	"service set-desired": true, "service uninstall": true,
 	// the previewed writes ask for the change with dry_run first and show it
-	"policy role reset": true, "policy role rollback": true}
+	"policy role reset": true, "policy role rollback": true, "service adopt": true}
 
 // fileInputs are the commands that read their input from files before
 // the question; the test leaves their file checks to their own tests.

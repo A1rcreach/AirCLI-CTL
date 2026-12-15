@@ -65,7 +65,7 @@ const (
 	CodeUnit     Code = "AIR-UNIT"
 	CodeExec     Code = "AIR-EXEC"
 	CodeInternal Code = "AIR-INTERNAL"
-	// CodeUnsupported: the service's backend cannot do this (nohup is observe-only).
+	// CodeUnsupported: the service's runtime cannot do this now (its capabilities say why).
 	CodeUnsupported Code = "AIR-UNSUPPORTED"
 	// CodeUnavailable: the CTL service cannot reach the daemon.
 	CodeUnavailable Code = "AIR-UNAVAILABLE"

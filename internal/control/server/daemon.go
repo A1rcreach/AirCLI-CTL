@@ -249,10 +249,22 @@ func (d *Daemon) UnitState(_ context.Context, p api.StateUnitsParams) (api.State
 	return out, d.own(api.OpStateUnits, p, &out)
 }
 
-// UnitLogs reads the last journal lines of a unit (state.logs).
-func (d *Daemon) UnitLogs(_ context.Context, unit string, lines int) ([]string, error) {
-	var out api.StateLogsResult
-	return out.Lines, d.own(api.OpStateLogs, api.StateLogsParams{Unit: unit, Lines: lines}, &out)
+// Logs reads a registered service's logs by cursor (state.logs).
+func (d *Daemon) Logs(_ context.Context, p api.StateLogsParams) (api.LogsResult, error) {
+	var out api.LogsResult
+	return out, d.own(api.OpStateLogs, p, &out)
+}
+
+// Stats samples a registered service's resources (state.stats).
+func (d *Daemon) Stats(_ context.Context, p api.StateStatsParams) (api.Sample, error) {
+	var out api.Sample
+	return out, d.own(api.OpStateStats, p, &out)
+}
+
+// Candidates lists what the runtimes have (state.candidates).
+func (d *Daemon) Candidates(context.Context) (api.CandidatesResult, error) {
+	var out api.CandidatesResult
+	return out, d.own(api.OpStateCandidates, api.Empty{}, &out)
 }
 
 // Host reads the machine layout once (state.host).

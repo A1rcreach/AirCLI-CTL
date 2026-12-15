@@ -254,7 +254,7 @@ func TestSetDesiredRules(t *testing.T) {
 	// A system-kind service is not plain: no auto, and only admins.
 	if err := create(w, "alice", "sys", func(s *api.ServiceSpec) {
 		s.Kind = "system"
-		s.Exec.Argv = []string{"/aircreach/system/sys/run"}
+		s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/system/sys/run"}
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -268,7 +268,7 @@ func TestSetDesiredRules(t *testing.T) {
 	if err := w.As("bob", api.OpServiceSetDesired, api.ServiceSetDesiredParams{Name: "sys"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob on privileged: %v", err)
 	}
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "ext", Kind: "server", Paths: []string{"/opt/ext"}, Unit: "ext.service", Ports: []int{9000}}, nil)
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "ext", Kind: "server", Paths: []string{"/opt/ext"}, Ref: sdRef("ext.service"), Ports: []int{9000}}, nil)
 	if err := desired(t, w, "alice", "ext", func(d *api.DesiredState) { d.Policy = "apply" }); Code(err) != api.CodeInvalid {
 		t.Fatalf("registration policy apply: %v", err)
 	}
@@ -336,16 +336,5 @@ func TestDriftStatePersistedAndReportedOnce(t *testing.T) {
 	w.Must("bob", api.OpReconcileStatus, api.ReconcilePlanParams{}, &st)
 	if len(st.Services) != 0 {
 		t.Fatalf("drift outlived the service: %+v", st)
-	}
-}
-
-// A nohup registration is observed (report only): no matching process is
-// drift; reconcile never acts on it.
-func TestReconcileObservesNohup(t *testing.T) {
-	w := New(t)
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "loop", Kind: "workspace", Backend: "nohup", Paths: []string{"/opt/loop"}}, nil)
-	d := fields(plan(t, w, "alice", "loop"), "loop")
-	if d["process"].Actual != "not found" || d["process"].Permit != "report" || len(d) != 1 {
-		t.Fatalf("nohup drift %+v", d)
 	}
 }

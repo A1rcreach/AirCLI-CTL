@@ -172,7 +172,7 @@ func TestAdoptOverridesWithDropIn(t *testing.T) { // SEC-C2
 	if err := create(w, "alice", "legacy", nil); err != nil {
 		t.Fatal(err)
 	}
-	w.Must("alice", api.OpServiceAdopt, api.ServiceAdoptParams{Unit: "legacy.service", Name: "legacy", Kind: "server"}, nil)
+	adopt(t, w, "legacy.service", "legacy", "server")
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "legacy"}, nil)
 	if got, _ := w.UnitFiles.Fragment("legacy.service"); string(got) != orig {
 		t.Fatalf("install changed the vendor unit: %q", got)
@@ -207,7 +207,7 @@ func TestUninstallAdoptedRestartChoice(t *testing.T) {
 		if err := create(w, "alice", n, nil); err != nil {
 			t.Fatal(err)
 		}
-		w.Must("alice", api.OpServiceAdopt, api.ServiceAdoptParams{Unit: n + ".service", Name: n, Kind: "server"}, nil)
+		adopt(t, w, n+".service", n, "server")
 		w.Must("alice", api.OpServiceInstall, api.NameParams{Name: n}, nil)
 		if _, err := w.Units.Start(context.Background(), n+".service"); err != nil {
 			t.Fatal(err)
@@ -262,4 +262,15 @@ func TestInstallNeverOverwritesForeignUnit(t *testing.T) {
 	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "foreign"}, nil); Code(err) != api.CodeConflict {
 		t.Fatalf("install over unadopted unit: %v", err)
 	}
+}
+
+// adopt binds unit to the created service name as alice: a dry run, then
+// the adoption with its preview.
+func adopt(t *testing.T, w *World, unit, name, kind string) {
+	t.Helper()
+	p := api.ServiceAdoptParams{Source: "unit", Ref: sdRef(unit), Name: name, Kind: kind, DryRun: true}
+	var dry api.ServiceAdoptResult
+	w.Must("alice", api.OpServiceAdopt, p, &dry)
+	p.DryRun, p.Preview = false, dry.Preview
+	w.Must("alice", api.OpServiceAdopt, p, nil)
 }

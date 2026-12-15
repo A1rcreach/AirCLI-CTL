@@ -27,12 +27,12 @@ func TestStateServiceMachineFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Services) != 1 || res.Services[0].Unit != "web.service" || res.Services[0].ActiveState != "active" || !res.Services[0].Present {
+	if len(res.Services) != 1 || res.Services[0].Ref.Systemd.Unit != "web.service" || res.Services[0].Phase != "running" || !res.Services[0].Present {
 		t.Fatalf("installed web: %+v", res.Services)
 	}
 	_, _ = w.Units.Stop(context.Background(), "web.service")
 	res, _ = observeService(t, w, "web")
-	if res.Services[0].ActiveState != "inactive" {
+	if res.Services[0].Phase != "stopped" {
 		t.Fatalf("after a stop: %+v", res.Services[0])
 	}
 	if err := create(w, "bob", "prep", nil); err != nil {

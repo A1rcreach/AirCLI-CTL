@@ -13,11 +13,10 @@ import (
 // (service.register). It carries no contract; the daemon watches,
 // observes, backs up and enforces its floor from these facts only.
 type Service struct {
-	Name    string
-	Kind    string // the directory root/<kind>/<name>
-	Origin  string // managed|adopted|registered
-	Backend string // systemd|nohup
-	Unit    string // "" for a registration without a unit
+	Name   string
+	Kind   string // the directory root/<kind>/<name>
+	Origin string // managed|adopted|registered
+	Ref    Ref    // the object in its runtime
 	// Installed is whether airctl's artifact is on the unit.
 	Installed bool
 	Revision  int64 // the CTL service's revision (stored, never interpreted)
@@ -28,6 +27,41 @@ type Service struct {
 	// Dirs are subdirectories of the service directory (relative).
 	Dirs      []string
 	UpdatedAt int64
+}
+
+// RuntimeSystemd is the systemd runtime.
+const RuntimeSystemd = "systemd"
+
+// Ref is the object a service is in its runtime: exactly the branch of
+// Kind is set.
+type Ref struct {
+	Kind    string      `json:"kind"`
+	Systemd *SystemdRef `json:"systemd,omitempty"`
+}
+
+// SystemdRef is a systemd unit.
+type SystemdRef struct {
+	Unit string `json:"unit"`
+}
+
+// Unit is the unit of a systemd service ("" for another runtime).
+func (r Ref) Unit() string {
+	if r.Systemd == nil {
+		return ""
+	}
+	return r.Systemd.Unit
+}
+
+// Check validates the variant.
+func (r Ref) Check() error {
+	switch r.Kind {
+	case RuntimeSystemd:
+		if r.Systemd == nil {
+			return fmt.Errorf("a systemd reference needs a unit")
+		}
+		return validate.UnitName(r.Systemd.Unit)
+	}
+	return fmt.Errorf("unknown runtime %q", r.Kind)
 }
 
 // Monitor is what the monitor attributes to a service.
@@ -56,9 +90,6 @@ func (s Service) HasDir() bool { return s.Origin != OriginRegistered }
 // Dir is the service directory.
 func (s Service) Dir(root string) string { return path.Join(root, s.Kind, s.Name) }
 
-// OnMachine reports whether the service has a unit the daemon watches.
-func (s Service) OnMachine() bool { return s.Unit != "" && s.Backend == "systemd" }
-
 // Check validates a registration: the structure only; whether the run
 // identity may be used is checked against the host by the executor.
 func (s Service) Check() error {
@@ -73,16 +104,8 @@ func (s Service) Check() error {
 	default:
 		return fmt.Errorf("service %s: unknown origin %q", s.Name, s.Origin)
 	}
-	if s.Backend != "systemd" && s.Backend != "nohup" {
-		return fmt.Errorf("service %s: unknown backend %q", s.Name, s.Backend)
-	}
-	if s.Unit != "" {
-		if err := validate.UnitName(s.Unit); err != nil {
-			return err
-		}
-	}
-	if s.Origin != OriginRegistered && s.Unit == "" {
-		return fmt.Errorf("service %s: a %s service needs a unit", s.Name, s.Origin)
+	if err := s.Ref.Check(); err != nil {
+		return fmt.Errorf("service %s: %w", s.Name, err)
 	}
 	if s.Program != "" && (!path.IsAbs(s.Program) || path.Clean(s.Program) != s.Program) {
 		return fmt.Errorf("service %s: program %q is not a clean absolute path", s.Name, s.Program)

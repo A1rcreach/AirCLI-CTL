@@ -3,6 +3,7 @@ package systemd
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 
@@ -172,5 +173,35 @@ func TestReconnectsAfterDrop(t *testing.T) {
 	_ = m.c.Close()
 	if r, err := m.Start(ctx, "demo.service"); err != nil || r != "done" {
 		t.Fatalf("start after drop: %v %v", r, err)
+	}
+}
+
+// Reload, CanReload, LoadError and the service counters travel over
+// D-Bus: a unit without a reload command refuses the job, a stopped
+// service keeps no counters (math.MaxUint64).
+func TestReloadAndCounters(t *testing.T) {
+	f, m := setup(t)
+	ctx := context.Background()
+	f.Add(&fakesystemd.Unit{Name: "r.service", CanReload: true})
+	f.Add(&fakesystemd.Unit{Name: "plain.service", LoadError: "bad ExecStart="})
+	st, err := m.Status(ctx, "r.service")
+	if err != nil || !st.CanReload || st.LoadError != "" || st.CPUUsageNSec != math.MaxUint64 || st.MemoryMax != math.MaxUint64 {
+		t.Fatalf("stopped r: %+v %v", st, err)
+	}
+	if _, err := m.Start(ctx, "r.service"); err != nil {
+		t.Fatal(err)
+	}
+	if r, err := m.Reload(ctx, "r.service"); err != nil || r != "done" {
+		t.Fatalf("reload %v %v", r, err)
+	}
+	st, _ = m.Status(ctx, "r.service")
+	if st.CPUUsageNSec != 2_000_000_000 || st.MemoryCurrent != 16<<20 || st.TasksCurrent != 2 || st.IOReadBytes != 8192 || st.IOWriteBytes != 1024 {
+		t.Fatalf("running r: %+v", st)
+	}
+	if _, err := m.Reload(ctx, "plain.service"); err == nil {
+		t.Fatal("reload of a unit without ExecReload= succeeded")
+	}
+	if st, _ := m.Status(ctx, "plain.service"); st.CanReload || st.LoadError != "bad ExecStart=" {
+		t.Fatalf("plain: %+v", st)
 	}
 }

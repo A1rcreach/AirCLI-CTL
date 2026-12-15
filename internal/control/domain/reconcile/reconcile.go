@@ -95,9 +95,6 @@ type Target struct {
 	Containers  []string
 	// Plain: plain managed ops service (the only kind auto may correct).
 	Plain bool
-	// Process: the service is a bare process (nohup backend); a missing
-	// process is drift.
-	Process bool
 }
 
 // Process is a live process.
@@ -240,9 +237,6 @@ func Diff(t Target, o Observed) []Drift {
 			add("enabled", "disabled", fs, ActDisable, RiskLow)
 		}
 	}
-	if t.Process && o.Process == nil {
-		add("process", "running", "not found", ActInvestigate, RiskMedium)
-	}
 	ports := append([]int(nil), t.Ports...)
 	sort.Ints(ports)
 	for _, p := range ports {
@@ -377,22 +371,19 @@ func Summary(ds []Drift) string {
 // artifact), its desired state and policy, the monitored scope, and
 // whether it is a plain managed ops service (the only kind auto corrects).
 type Record struct {
-	Name, Origin, Backend, Unit string
-	Revision                    int64
-	Installed                   bool
-	InstalledDigest             string
-	RenderDigest                string
-	ExecStart                   []string
-	User, Group                 string
-	UID, GID                    int64
-	Desired                     Desired
-	Ports                       []int
-	Containers                  []string
-	Plain                       bool
+	Name, Origin, Unit string
+	Revision           int64
+	Installed          bool
+	InstalledDigest    string
+	RenderDigest       string
+	ExecStart          []string
+	User, Group        string
+	UID, GID           int64
+	Desired            Desired
+	Ports              []int
+	Containers         []string
+	Plain              bool
 }
-
-// BackendNohup is the bare-process backend (a missing process is drift).
-const BackendNohup = "nohup"
 
 // TargetFrom builds the desired side of a service. Installed managed or
 // adopted services are Rendered: their artifact digest, argv and identity
@@ -407,7 +398,6 @@ func TargetFrom(r Record) Target {
 	if r.User != "" && (t.Rendered || r.Origin == OriginRegistered) {
 		t.User, t.Group, t.UID, t.GID = r.User, r.Group, r.UID, r.GID
 	}
-	t.Process = r.Backend == BackendNohup
 	return t
 }
 

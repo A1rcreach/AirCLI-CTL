@@ -7,6 +7,7 @@ package fakesystemd
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,6 +35,8 @@ type Unit struct {
 	FailStart   bool // StartUnit job result "failed"
 	User, Group string
 	DropIns     []string
+	CanReload   bool   // the unit has ExecReload=
+	LoadError   string // why the unit failed to load ("" = it loaded)
 }
 
 // Fake is the fake manager.
@@ -204,6 +207,19 @@ func (m *manager) RestartUnit(name, mode string) (dbus.ObjectPath, *dbus.Error) 
 	return m.jobFor("RestartUnit", name, start)
 }
 
+// ReloadUnit reloads a unit that has a reload command; others answer
+// systemd's JobTypeNotApplicable.
+func (m *manager) ReloadUnit(name, mode string) (dbus.ObjectPath, *dbus.Error) {
+	m.f.mu.Lock()
+	u, ok := m.f.Units[name]
+	can := ok && u.CanReload
+	m.f.mu.Unlock()
+	if ok && !can {
+		return "", dbus.NewError("org.freedesktop.systemd1.JobTypeNotApplicable", []any{"Job type reload is not applicable for unit " + name + "."})
+	}
+	return m.jobFor("ReloadUnit", name, func(u *Unit) string { return "done" })
+}
+
 func (m *manager) ReloadOrRestartUnit(name, mode string) (dbus.ObjectPath, *dbus.Error) {
 	return m.jobFor("ReloadOrRestartUnit", name, start)
 }
@@ -340,6 +356,17 @@ func (m *manager) StartTransientUnit(name, mode string, props []tprop, aux []aux
 	})
 }
 
+// loadError is systemd's LoadError property, (ss): an error name and
+// its message, both empty for a loaded unit.
+type loadError struct{ Name, Message string }
+
+func loadErrorName(msg string) string {
+	if msg == "" {
+		return ""
+	}
+	return "org.freedesktop.systemd1.BadSetting"
+}
+
 type props struct {
 	f    *Fake
 	name string
@@ -363,6 +390,8 @@ func (p *props) GetAll(iface string) (map[string]dbus.Variant, *dbus.Error) {
 			"ActiveState": dbus.MakeVariant(u.Active), "SubState": dbus.MakeVariant(u.Sub),
 			"UnitFileState": dbus.MakeVariant(u.FileState), "FragmentPath": dbus.MakeVariant("/etc/systemd/system/" + u.Name),
 			"DropInPaths": dbus.MakeVariant(append([]string{}, u.DropIns...)),
+			"CanReload":   dbus.MakeVariant(u.CanReload),
+			"LoadError":   dbus.MakeVariant(loadError{Name: loadErrorName(u.LoadError), Message: u.LoadError}),
 		}, nil
 	case "org.freedesktop.systemd1.Service":
 		type execRow struct {
@@ -373,7 +402,15 @@ func (p *props) GetAll(iface string) (map[string]dbus.Variant, *dbus.Error) {
 			PID            uint32
 			Code, Status   int32
 		}
+		// the counters of a running service (systemd's "not kept" is
+		// the maximal value)
+		cpu, mem, tasks, rd, wr := uint64(math.MaxUint64), uint64(math.MaxUint64), uint64(math.MaxUint64), uint64(math.MaxUint64), uint64(math.MaxUint64)
+		if u.Active == "active" {
+			cpu, mem, tasks, rd, wr = 2_000_000_000, 16<<20, 2, 8192, 1024
+		}
 		return map[string]dbus.Variant{
+			"CPUUsageNSec": dbus.MakeVariant(cpu), "MemoryCurrent": dbus.MakeVariant(mem), "MemoryMax": dbus.MakeVariant(uint64(math.MaxUint64)),
+			"TasksCurrent": dbus.MakeVariant(tasks), "IOReadBytes": dbus.MakeVariant(rd), "IOWriteBytes": dbus.MakeVariant(wr),
 			"MainPID": dbus.MakeVariant(uint32(0)), "NRestarts": dbus.MakeVariant(uint32(0)),
 			"ExecMainStatus": dbus.MakeVariant(u.ExecStatus), "User": dbus.MakeVariant(u.User), "Group": dbus.MakeVariant(u.Group),
 			"WorkingDirectory": dbus.MakeVariant(""),

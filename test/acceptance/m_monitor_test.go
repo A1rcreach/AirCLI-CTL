@@ -65,7 +65,6 @@ func TestM_1_MonitorItemsFindingsAndCheck(t *testing.T) {
 	// health check: pass when running and listening (exit 0), fail when
 	// stopped (exit 2)
 	ok(t, "alice", "service", "install", "m1", "--yes")
-	ok(t, "alice", "service", "start", "m1", "--yes")
 	var last result
 	waitOr(t, "m1 healthy", func() bool { last = as("adm1", "monitor", "check", "m1", "--window", "2"); return last.Code == 0 },
 		func() string { return last.String() })

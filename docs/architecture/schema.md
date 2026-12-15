@@ -30,7 +30,7 @@ CREATE TABLE services(
   name TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
-  backend TEXT NOT NULL CHECK(backend IN ('systemd','nohup')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd')),
   spec TEXT NOT NULL,                -- spec 契约 JSON；不可能含秘密（只有 secret:// 引用）
   revision INTEGER NOT NULL,         -- CAS，不是版本号
   installed INTEGER NOT NULL DEFAULT 0,
@@ -231,7 +231,7 @@ CTL 服务（控制面）的库在 `/var/lib/airctl/ctl.db`（`internal/control/
 ## 3. CLI 命令面（新增/变化部分）
 
 ```
-airctl service create NAME --kind K [--backend systemd] --exec ARG... [--workdir D] [--env K=V]... [--env-path K=REL]...
+airctl service create NAME --kind K --exec ARG... [--workdir D] [--env K=V]... [--env-path K=REL]...
                            [--run-user U --run-group G] [--restart R] [--rw-path REL]... [--hardening strict|relaxed]
                            [--credential NAME=secret://REF[,deliver=file|env:KEY|arg:N]]...
                            [--monitor-path P]... [--port N]... [--container C]... [--external-dep P]...

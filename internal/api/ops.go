@@ -20,6 +20,9 @@ const (
 	OpServiceStart          Op = "service.start"
 	OpServiceStop           Op = "service.stop"
 	OpServiceRestart        Op = "service.restart"
+	OpServiceReload         Op = "service.reload"
+	OpServiceStats          Op = "service.stats"
+	OpServiceCandidates     Op = "service.candidates"
 	OpServiceDisable        Op = "service.disable"
 	OpServiceUninstall      Op = "service.uninstall"
 	OpServiceList           Op = "service.list"
@@ -103,8 +106,13 @@ const (
 	// service or not (built-in services; a unit name before a create)
 	// (link-only).
 	OpStateUnits Op = "state.units"
-	// OpStateLogs reads the last journal lines of a unit (link-only).
+	// OpStateLogs reads a registered service's logs by cursor (link-only).
 	OpStateLogs Op = "state.logs"
+	// OpStateStats samples a registered service's resources (link-only).
+	OpStateStats Op = "state.stats"
+	// OpStateCandidates lists the objects of every runtime a service
+	// could adopt (link-only).
+	OpStateCandidates Op = "state.candidates"
 	// OpStateHost reads the machine layout the CTL service renders for:
 	// the managed root, the ops identity and the credential launcher
 	// (link-only).
@@ -223,15 +231,18 @@ var Ops = map[Op]Spec{
 	OpServiceStart:          {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceStop:           {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceRestart:        {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceReload:         {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceStats:          {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[Sample]()},
+	OpServiceCandidates:     {New: p[Empty](), Result: res[CandidatesResult]()},
 	OpServiceDisable:        {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceUninstall:      {New: p[ServiceUninstallParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceList:           {New: p[ServiceListParams](), Result: res[ServiceListResult]()},
+	OpServiceList:           {New: p[Empty](), Result: res[ServiceListResult]()},
 	OpServiceStatus:         {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceInfo]()},
 	OpServiceLogs:           {New: p[ServiceLogsParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[LogsResult]()},
 	OpServiceBuiltinList:    {New: p[Empty](), Result: res[BuiltinListResult]()},
 	OpServiceUnit:           {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[UnitTextResult]()},
 	OpServiceBackup:         {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
-	OpServiceAdopt:          {New: p[ServiceAdoptParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
+	OpServiceAdopt:          {New: p[ServiceAdoptParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceAdoptResult]()},
 	OpServiceRegister:       {New: p[ServiceRegisterParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceRunAsApprove:   {New: p[ApproveRunAsParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceRunAsRevoke:    {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
@@ -287,18 +298,20 @@ var Ops = map[Op]Spec{
 	OpSSHKeyGenerate: {New: p[SSHKeyGenerateParams](), Resource: Target{Kind: ResourceSSHKey, Field: "user"}, Result: res[SSHKeyGenerateResult]()},
 	OpSSHKeyCleanup:  {New: p[UserParams](), Resource: Target{Kind: ResourceSSHKey, Field: "user"}, Result: res[OpResult]()},
 
-	OpSshdShow:      {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
-	OpSshdSet:       {New: p[SshdSetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpStateSshd:     {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
-	OpStateOwned:    {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[OwnedResult]()},
-	OpStateService:  {New: p[StateServiceParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateServiceResult]()},
-	OpStateUnits:    {New: p[StateUnitsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateUnitsResult]()},
-	OpStateLogs:     {New: p[StateLogsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateLogsResult]()},
-	OpStateHost:     {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
-	OpStateAccounts: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAccountsResult]()},
-	OpStateAuthKeys: {New: p[UserParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAuthKeysResult]()},
-	OpEventsFetch:   {New: p[EventsFetchParams](), Resource: Target{Kind: ResourceSystem}, Result: res[[]Event]()},
-	OpEventsAck:     {New: p[EventsAckParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Empty]()},
+	OpSshdShow:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
+	OpSshdSet:         {New: p[SshdSetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpStateSshd:       {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
+	OpStateOwned:      {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[OwnedResult]()},
+	OpStateService:    {New: p[StateServiceParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateServiceResult]()},
+	OpStateUnits:      {New: p[StateUnitsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateUnitsResult]()},
+	OpStateLogs:       {New: p[StateLogsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[LogsResult]()},
+	OpStateStats:      {New: p[StateStatsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Sample]()},
+	OpStateCandidates: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[CandidatesResult]()},
+	OpStateHost:       {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
+	OpStateAccounts:   {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAccountsResult]()},
+	OpStateAuthKeys:   {New: p[UserParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAuthKeysResult]()},
+	OpEventsFetch:     {New: p[EventsFetchParams](), Resource: Target{Kind: ResourceSystem}, Result: res[[]Event]()},
+	OpEventsAck:       {New: p[EventsAckParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Empty]()},
 
 	OpGatewaySiteList:   {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[GatewaySiteListResult]()},
 	OpGatewaySiteSet:    {New: p[GatewaySiteSetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
@@ -415,17 +428,29 @@ type EventsParams struct {
 // ServiceSpec is the service contract (docs/architecture/modules.md §1.3);
 // it carries only secret:// references, never secret values.
 type ServiceSpec struct {
-	Name        string              `json:"name"`
-	Kind        string              `json:"kind"`
-	Description string              `json:"description"`
-	Backend     string              `json:"backend"` // systemd (default) | nohup (registered only)
+	Name        string         `json:"name"`
+	Kind        string         `json:"kind"`
+	Description string         `json:"description"`
+	Runtime     RuntimeSpec    `json:"runtime"`
+	Monitor     ServiceMonitor `json:"monitor"`
+	Desired     DesiredState   `json:"desired"`
+	DependsOn   []string       `json:"depends_on"` // a note: stored and shown, never enforced
+}
+
+// RuntimeSpec is the runtime part of a contract: exactly the branch of
+// Kind is set.
+type RuntimeSpec struct {
+	Kind    string       `json:"kind"` // systemd
+	Systemd *SystemdSpec `json:"systemd,omitempty"`
+}
+
+// SystemdSpec is how a systemd service runs: its identity, command, unit
+// settings and credentials.
+type SystemdSpec struct {
 	Run         RunIdentity         `json:"run"`
 	Exec        ServiceExec         `json:"exec"`
 	Unit        ServiceUnit         `json:"unit"`
 	Credentials []ServiceCredential `json:"credentials"`
-	Monitor     ServiceMonitor      `json:"monitor"`
-	Desired     DesiredState        `json:"desired"`
-	DependsOn   []string            `json:"depends_on"` // a note: stored and shown, never enforced
 }
 
 type RunIdentity struct {
@@ -473,26 +498,42 @@ type ServiceUpdateParams struct {
 	Revision int64       `json:"revision"`
 }
 
-type ServiceListParams struct {
-	All bool `json:"all"`
-}
-
+// ServiceLogsParams asks for a service's logs: those after Cursor (a
+// follow, from the cursor of the last answer), else those since Since
+// (unix seconds), else the last Tail lines (default 100).
 type ServiceLogsParams struct {
-	Name  string `json:"name"`
-	Lines int    `json:"lines"`
+	Name   string `json:"name"`
+	Tail   int    `json:"tail"`
+	Since  int64  `json:"since"`
+	Cursor string `json:"cursor"`
 }
 
+// ServiceAdoptParams adopts an existing object as a service. A dry run
+// answers the contract the adoption would record and its preview digest;
+// the real run must carry that digest as Preview (the object has not
+// changed since it was shown).
 type ServiceAdoptParams struct {
-	Unit string `json:"unit"`
-	Name string `json:"name"`
-	Kind string `json:"kind"`
+	Source  string     `json:"source"` // unit
+	Ref     RuntimeRef `json:"ref"`
+	Name    string     `json:"name"`
+	Kind    string     `json:"kind"`
+	DryRun  bool       `json:"dry_run,omitempty"`
+	Preview string     `json:"preview"`
+}
+
+// ServiceAdoptResult is the contract an adoption records (or, in a dry
+// run, would record) and its preview digest.
+type ServiceAdoptResult struct {
+	OpID    string      `json:"op_id,omitempty"`
+	Message string      `json:"message"`
+	Preview string      `json:"preview"`
+	Spec    ServiceSpec `json:"spec"`
 }
 
 type ServiceRegisterParams struct {
 	Name         string      `json:"name"`
 	Kind         string      `json:"kind"`
-	Backend      string      `json:"backend"` // systemd (default) | nohup
-	Unit         string      `json:"unit"`
+	Ref          RuntimeRef  `json:"ref"`
 	Run          RunIdentity `json:"run"` // optional; checked by reconcile when set
 	Ports        []int       `json:"ports"`
 	Paths        []string    `json:"paths"`
@@ -662,6 +703,7 @@ func (p *PolicyRoleEditParams) Dry() bool     { return p.DryRun }
 func (p *PolicyRoleResetParams) Dry() bool    { return p.DryRun }
 func (p *PolicyRoleRollbackParams) Dry() bool { return p.DryRun }
 func (p *AccountRoleParams) Dry() bool        { return p.DryRun }
+func (p *ServiceAdoptParams) Dry() bool       { return p.DryRun }
 
 // PolicyRoleResetParams publishes the factory template of the built-in
 // role user as its new version.
@@ -712,24 +754,26 @@ type HealthResult struct {
 }
 
 type ServiceInfo struct {
-	Name        string        `json:"name"`
-	Kind        string        `json:"kind"`
-	Origin      string        `json:"origin"`
-	Backend     string        `json:"backend"`
-	Unit        string        `json:"unit"`
-	Installed   bool          `json:"installed"`
-	Revision    int64         `json:"revision"`
-	RunAs       string        `json:"run_as"`
-	Privileged  bool          `json:"privileged"`
-	ActiveState string        `json:"active_state,omitempty"`
-	SubState    string        `json:"sub_state,omitempty"`
-	FileState   string        `json:"unit_file_state,omitempty"`
-	NRestarts   uint32        `json:"n_restarts,omitempty"`
-	Desired     *DesiredState `json:"desired,omitempty"`
-	Ports       []int         `json:"ports,omitempty"`
-	DependsOn   []string      `json:"depends_on,omitempty"`
-	Target      string        `json:"target,omitempty"`
-	Note        string        `json:"note,omitempty"`
+	Name       string     `json:"name"`
+	Kind       string     `json:"kind"`
+	Origin     string     `json:"origin"`
+	Runtime    string     `json:"runtime"`
+	Ref        RuntimeRef `json:"ref"`
+	Installed  bool       `json:"installed"`
+	Revision   int64      `json:"revision"`
+	RunAs      string     `json:"run_as"`
+	Privileged bool       `json:"privileged"`
+	// Phase, Reason, Native and Capabilities are the live observation
+	// (absent when the daemon could not be asked).
+	Phase        string         `json:"phase,omitempty"`
+	Reason       string         `json:"reason,omitempty"`
+	Native       *ServiceNative `json:"native,omitempty"`
+	Capabilities *Capabilities  `json:"capabilities,omitempty"`
+	Desired      *DesiredState  `json:"desired,omitempty"`
+	Ports        []int          `json:"ports,omitempty"`
+	DependsOn    []string       `json:"depends_on,omitempty"`
+	Target       string         `json:"target,omitempty"`
+	Note         string         `json:"note,omitempty"`
 }
 
 // ServiceShowResult is a service's contract, facts and live summary.
@@ -861,17 +905,8 @@ type ApplyResult struct {
 	Message string       `json:"message"`
 }
 
-type UnitInfo struct {
-	Name        string `json:"name"`
-	Class       string `json:"class"` // managed|adopted|registered|external
-	ActiveState string `json:"active_state"`
-	SubState    string `json:"sub_state"`
-	FileState   string `json:"unit_file_state"`
-}
-
 type ServiceListResult struct {
 	Services []ServiceInfo `json:"services"`
-	Units    []UnitInfo    `json:"units,omitempty"`
 }
 
 type StatusResult struct {
@@ -885,8 +920,49 @@ type OpResult struct {
 	Detail  any    `json:"detail,omitempty"`
 }
 
+// LogsResult is one chunk of logs: the lines, the cursor to follow from
+// and whether a size limit cut the chunk.
 type LogsResult struct {
-	Lines []string `json:"lines"`
+	Lines  []LogLine `json:"lines"`
+	Cursor string    `json:"cursor"`
+	Cut    bool      `json:"cut"`
+}
+
+// LogLine is one log line, redacted, and when it was written (unix
+// seconds).
+type LogLine struct {
+	At   int64  `json:"at"`
+	Text string `json:"text"`
+}
+
+// Sample is a resource sample: cumulative CPU nanoseconds, memory in use
+// and its limit (0 = none), tasks, bytes read and written, network bytes
+// received and sent, and when it was taken (unix seconds). A counter the
+// runtime does not keep is -1.
+type Sample struct {
+	CPUNanos int64 `json:"cpu_ns"`
+	MemBytes int64 `json:"mem_bytes"`
+	MemLimit int64 `json:"mem_limit"`
+	Pids     int64 `json:"pids"`
+	IORead   int64 `json:"io_read"`
+	IOWrite  int64 `json:"io_write"`
+	NetRx    int64 `json:"net_rx"`
+	NetTx    int64 `json:"net_tx"`
+	At       int64 `json:"at"`
+}
+
+// CandidatesResult lists the objects a service could adopt.
+type CandidatesResult struct {
+	Candidates []Candidate `json:"candidates"`
+}
+
+// Candidate is an object of a runtime; Blocked says why it cannot be
+// adopted ("" = it can).
+type Candidate struct {
+	Source  string     `json:"source"` // unit
+	Ref     RuntimeRef `json:"ref"`
+	Summary string     `json:"summary"`
+	Blocked string     `json:"blocked,omitempty"`
 }
 
 type UnitTextResult struct {
@@ -952,8 +1028,6 @@ type StateServiceParams struct {
 // StateUnitsParams names the units to read.
 type StateUnitsParams struct {
 	Units []string `json:"units,omitempty"`
-	// All lists every .service unit systemd knows instead.
-	All bool `json:"all,omitempty"`
 }
 
 // StateUnitsResult is the state of each unit asked for, in order.
@@ -973,15 +1047,18 @@ type UnitFact struct {
 	MainPID       uint32 `json:"main_pid,omitempty"`
 }
 
-// StateLogsParams names the unit and how many journal lines to read.
+// StateLogsParams asks for a registered service's logs (as
+// ServiceLogsParams; Tail at most 2000).
 type StateLogsParams struct {
-	Unit  string `json:"unit"`
-	Lines int    `json:"lines"`
+	Service string `json:"service"`
+	Tail    int    `json:"tail"`
+	Since   int64  `json:"since"`
+	Cursor  string `json:"cursor"`
 }
 
-// StateLogsResult is the unit's last journal lines.
-type StateLogsResult struct {
-	Lines []string `json:"lines"`
+// StateStatsParams names the registered service to sample.
+type StateStatsParams struct {
+	Service string `json:"service"`
 }
 
 // StateHostResult is the machine layout: the managed root services live
@@ -1006,6 +1083,18 @@ type StateHostResult struct {
 	// PlacementRoot is the directory system.cert.place writes under (""
 	// when placement is not configured).
 	PlacementRoot string `json:"placement_root,omitempty"`
+	// Runtimes is the availability of each runtime the daemon has, by
+	// kind.
+	Runtimes map[string]RuntimeStatus `json:"runtimes"`
+}
+
+// RuntimeStatus is a runtime's availability: not_installed, stopped,
+// unreachable or ready.
+type RuntimeStatus struct {
+	State    string `json:"state"`
+	Version  string `json:"version,omitempty"`
+	Endpoint string `json:"endpoint,omitempty"`
+	Reason   string `json:"reason,omitempty"`
 }
 
 // StateServiceResult is what the machine reports: per service, and the
@@ -1020,29 +1109,78 @@ type StateServiceResult struct {
 // ExecStart (as systemd reports them), the main process and its identity,
 // the unit's drop-ins and the digest of airctl's artifact on disk.
 type ServiceObservation struct {
-	Name           string   `json:"name"`
-	Backend        string   `json:"backend"`
-	Unit           string   `json:"unit,omitempty"`
-	Present        bool     `json:"present"`
-	LoadState      string   `json:"load_state,omitempty"`
-	ActiveState    string   `json:"active_state,omitempty"`
-	SubState       string   `json:"sub_state,omitempty"`
-	UnitFileState  string   `json:"unit_file_state,omitempty"`
-	ArtifactDigest string   `json:"artifact_digest,omitempty"`
+	Name    string     `json:"name"`
+	Runtime string     `json:"runtime"`
+	Ref     RuntimeRef `json:"ref"`
+	// Phase is the runtime-independent phase (absent, stopped, starting,
+	// running, degraded, paused, stopping, failed, unknown) and Reason
+	// what the phase alone does not say.
+	Phase          string        `json:"phase"`
+	Reason         string        `json:"reason,omitempty"`
+	Present        bool          `json:"present"`
+	Native         ServiceNative `json:"native"`
+	Capabilities   Capabilities  `json:"capabilities"`
+	RunUser        string        `json:"run_user,omitempty"`
+	ArtifactDigest string        `json:"artifact_digest,omitempty"`
+	// RunUID/RunGID resolve the registered run identity on this host (-1
+	// when it does not resolve).
+	RunUID  int64        `json:"run_uid"`
+	RunGID  int64        `json:"run_gid"`
+	Process *ProcessFact `json:"process,omitempty"`
+	// Artifact is the text of airctl's artifact (when asked for).
+	Artifact string `json:"artifact,omitempty"`
+	Error    string `json:"error,omitempty"`
+}
+
+// RuntimeRef is the object a service is in its runtime: exactly the
+// branch of Kind is set.
+type RuntimeRef struct {
+	Kind    string      `json:"kind"` // systemd
+	Systemd *SystemdRef `json:"systemd,omitempty"`
+}
+
+// SystemdRef is a systemd unit.
+type SystemdRef struct {
+	Unit string `json:"unit"`
+}
+
+// ServiceNative is what the runtime itself reports of the object (the
+// branch of the service's runtime).
+type ServiceNative struct {
+	Systemd *SystemdNative `json:"systemd,omitempty"`
+}
+
+// SystemdNative is the unit as systemd reports it.
+type SystemdNative struct {
+	LoadState      string   `json:"load_state"`
+	LoadError      string   `json:"load_error,omitempty"`
+	ActiveState    string   `json:"active_state"`
+	SubState       string   `json:"sub_state"`
+	UnitFileState  string   `json:"unit_file_state"`
+	FragmentPath   string   `json:"fragment_path,omitempty"`
 	DropIns        []string `json:"drop_ins,omitempty"`
 	ExecStart      []string `json:"exec_start,omitempty"`
 	User           string   `json:"user,omitempty"`
 	Group          string   `json:"group,omitempty"`
-	// RunUID/RunGID resolve the registered run identity on this host (-1
-	// when it does not resolve).
-	RunUID    int64        `json:"run_uid"`
-	RunGID    int64        `json:"run_gid"`
-	MainPID   uint32       `json:"main_pid,omitempty"`
-	NRestarts uint32       `json:"n_restarts,omitempty"`
-	Process   *ProcessFact `json:"process,omitempty"`
-	// Artifact is the text of airctl's artifact (when asked for).
-	Artifact string `json:"artifact,omitempty"`
-	Error    string `json:"error,omitempty"`
+	WorkingDir     string   `json:"working_dir,omitempty"`
+	MainPID        uint32   `json:"main_pid,omitempty"`
+	NRestarts      uint32   `json:"n_restarts,omitempty"`
+	ExecMainStatus int32    `json:"exec_main_status,omitempty"`
+	CanReload      bool     `json:"can_reload"`
+}
+
+// Capabilities is what can be done with a service now: each lifecycle
+// action (start, stop, restart, reload, enable, disable) and each generic
+// read (logs, logs.follow, stats).
+type Capabilities struct {
+	Ops  map[string]Support `json:"ops"`
+	Read map[string]Support `json:"read"`
+}
+
+// Support is whether one operation is possible now; Reason says why not.
+type Support struct {
+	OK     bool   `json:"ok"`
+	Reason string `json:"reason,omitempty"`
 }
 
 type ProcessFact struct {

@@ -29,6 +29,10 @@ const (
 	EventUnitJob   = "unit.job_finished"
 	EventUnitFiles = "unit.files_changed"
 
+	// a runtime's availability changed (app/observe's probe loop; subject
+	// "runtimes", data the api.StateHostResult runtimes JSON)
+	EventHostRuntimeChanged = "host.runtime_changed"
+
 	// an airctl-owned machine object drifted (app/owned)
 	EventOwnedDrift = "owned.drifted"
 	// a plan was committed (app/plan)
@@ -47,6 +51,7 @@ const (
 	EventServiceStarted     = "service.started"
 	EventServiceStopped     = "service.stopped"
 	EventServiceRestarted   = "service.restarted"
+	EventServiceReloaded    = "service.reloaded"
 	EventServiceEnabled     = "service.enabled"
 	EventServiceDisabled    = "service.disabled"
 	EventServiceBackedUp    = "service.backed_up"

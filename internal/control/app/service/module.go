@@ -44,7 +44,9 @@ type Repo interface {
 type Machine interface {
 	ServiceState(ctx context.Context, p api.StateServiceParams) (api.StateServiceResult, error)
 	UnitState(ctx context.Context, p api.StateUnitsParams) (api.StateUnitsResult, error)
-	UnitLogs(ctx context.Context, unit string, lines int) ([]string, error)
+	Logs(ctx context.Context, p api.StateLogsParams) (api.LogsResult, error)
+	Stats(ctx context.Context, p api.StateStatsParams) (api.Sample, error)
+	Candidates(ctx context.Context) (api.CandidatesResult, error)
 	Host(ctx context.Context) (api.StateHostResult, error)
 }
 
@@ -115,6 +117,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpServiceStart, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceStart)},
 		{Op: api.OpServiceStop, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceStop)},
 		{Op: api.OpServiceRestart, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceRestart)},
+		{Op: api.OpServiceReload, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceReload)},
 		{Op: api.OpServiceEnable, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceEnable)},
 		{Op: api.OpServiceDisable, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.lifecycle(api.OpServiceDisable)},
 		{Op: api.OpServiceUninstall, Class: svcOp, Effect: w, Confirm: click, Resource: one, Handler: m.uninstall},
@@ -123,6 +126,8 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpServiceShow, Class: pub, Effect: r, Resource: one, Handler: m.show},
 		{Op: api.OpServiceStatus, Class: pub, Effect: r, Resource: one, Handler: m.status},
 		{Op: api.OpServiceLogs, Class: pub, Effect: r, Resource: one, Handler: m.logs},
+		{Op: api.OpServiceStats, Class: pub, Effect: r, Resource: one, Handler: m.stats},
+		{Op: api.OpServiceCandidates, Class: admin, Effect: r, Resource: none, Handler: m.candidates},
 		{Op: api.OpServiceBuiltinList, Class: pub, Effect: r, Resource: none, Handler: m.builtinList},
 		{Op: api.OpServiceUnit, Class: admin, Effect: r, Resource: one, Handler: m.unit},
 		{Op: api.OpServiceAdopt, Class: admin, Effect: w, Confirm: click, Resource: one, Handler: m.adopt},

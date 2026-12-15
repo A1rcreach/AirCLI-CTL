@@ -31,7 +31,7 @@ func TestOwnedCommitSameTx(t *testing.T) {
 	addUnit(t, w, "planweb.service")
 	path := w.UnitFiles.DropInPath("planweb.service")
 	p := unitPlan("ctl:own-1", dropInStep(w, "planweb.service", goodDropIn),
-		api.Step{Intent: api.IntentUnitStart, Target: "missing.service"})
+		api.Step{Intent: api.IntentServiceStart, Target: "missing"})
 	if err := w.Daemon(api.OpPlanApply, p, nil); err == nil {
 		t.Fatal("plan with a missing unit succeeded")
 	}

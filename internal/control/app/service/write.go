@@ -5,12 +5,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -107,7 +110,7 @@ func (m *Module) create(c *module.Call) (any, error) {
 	// An existing unit of the same name is only acceptable to an admin, who
 	// adopts it before install; install checks again either way.
 	if !c.Grant.Full() {
-		if err := m.unitFree(c.Ctx, s.Unit.Name); err != nil {
+		if err := m.unitFree(c.Ctx, s.Runtime.Systemd.Unit.Name); err != nil {
 			return nil, err
 		}
 	}
@@ -147,10 +150,10 @@ func (m *Module) update(c *module.Call) (any, error) {
 	switch {
 	case s.Kind != old.Kind:
 		return nil, fault.New(fault.Conflict, "service %s has kind %s; the kind cannot change", s.Name, old.Kind)
-	case s.Backend != old.Backend:
-		return nil, fault.New(fault.Conflict, "service %s has backend %s; the backend cannot change", s.Name, old.Backend)
-	case s.Unit.Name != old.Unit.Name:
-		return nil, fault.New(fault.Conflict, "service %s has unit %q; the unit cannot change", s.Name, old.Unit.Name)
+	case s.Runtime.Kind != old.Runtime.Kind:
+		return nil, fault.New(fault.Conflict, "service %s runs on %s; the runtime cannot change", s.Name, old.Runtime.Kind)
+	case s.UnitName() != old.UnitName():
+		return nil, fault.New(fault.Conflict, "service %s has unit %q; the unit cannot change", s.Name, old.UnitName())
 	}
 	if err := checkSpec(s, rec.Origin, apps.Kinds(), ops); err != nil {
 		return nil, err
@@ -241,15 +244,16 @@ func (m *Module) register(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := svc.Spec{Name: p.Name, Kind: p.Kind, Backend: svc.BackendKind(p.Backend),
-		Run:     svc.RunIdentity{User: p.Run.User, Group: p.Run.Group},
-		Unit:    svc.UnitConfig{Name: p.Unit},
+	s := svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeKind(p.Ref.Kind)},
 		Monitor: svc.MonitorScope{Paths: p.Paths, Ports: p.Ports, Containers: p.Containers, ExternalDeps: p.ExternalDeps}}
+	if p.Ref.Systemd != nil {
+		s.Runtime.Systemd = &svc.SystemdSpec{Run: svc.RunIdentity{User: p.Run.User, Group: p.Run.Group}, Unit: svc.UnitConfig{Name: p.Ref.Systemd.Unit}}
+	}
 	s.Normalize(svc.OriginRegistered, ops)
 	if err := checkSpec(s, svc.OriginRegistered, nil, ops); err != nil {
 		return nil, err
 	}
-	if err := m.unitUnclaimed(c.Ctx, p.Unit, p.Name); err != nil {
+	if err := m.unitUnclaimed(c.Ctx, s.UnitName(), p.Name); err != nil {
 		return nil, err
 	}
 	rec := svc.Record{Spec: s, Origin: svc.OriginRegistered, Note: p.Note}
@@ -263,16 +267,26 @@ func (m *Module) register(c *module.Call) (any, error) {
 	return result(st, "service "+p.Name+" registered"), nil
 }
 
-// adopt binds an existing external unit to a created, not yet installed
-// managed service. Nothing on disk changes: install later adds airctl's
-// drop-in on top of the unit, and uninstall removes it, which leaves the
-// unit exactly as its vendor shipped it.
+// adopt binds an existing object of a runtime to a created, not yet
+// installed managed service. Source unit: an external systemd unit that
+// state.candidates offers. Nothing on disk changes: install later adds
+// airctl's drop-in on top of the unit, and uninstall removes it, which
+// leaves the unit exactly as its vendor shipped it. A dry run answers the
+// contract the adoption records and its preview digest; the real run
+// must carry that digest (nothing changed since it was shown).
 func (m *Module) adopt(c *module.Call) (any, error) {
 	p := c.Params.(*api.ServiceAdoptParams)
-	if err := validate.UnitName(p.Unit); err != nil {
+	if p.Source != "unit" {
+		return nil, fault.New(fault.Invalid, "invalid adoption source %q (unit)", p.Source)
+	}
+	if p.Ref.Kind != string(svc.RuntimeSystemd) || p.Ref.Systemd == nil {
+		return nil, fault.New(fault.Invalid, "a unit adoption names a systemd unit")
+	}
+	unit := p.Ref.Systemd.Unit
+	if err := validate.UnitName(unit); err != nil {
 		return nil, err
 	}
-	if !strings.HasSuffix(p.Unit, ".service") || strings.HasPrefix(p.Unit, "airctl") {
+	if !strings.HasSuffix(unit, ".service") || strings.HasPrefix(unit, "airctl") {
 		return nil, fault.New(fault.Invalid, "only non-airctl .service units can be adopted")
 	}
 	rec, _, err := m.load(c.Ctx, p.Name)
@@ -291,25 +305,42 @@ func (m *Module) adopt(c *module.Call) (any, error) {
 	if err := safe(rec); err != nil {
 		return nil, err
 	}
-	us, err := m.Machine.UnitState(c.Ctx, api.StateUnitsParams{Units: []string{p.Unit}})
+	cands, err := m.Machine.Candidates(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	if len(us.Units) != 1 || !us.Units[0].Present {
-		return nil, fault.New(fault.NotFound, "unit %s does not exist", p.Unit)
+	i := slices.IndexFunc(cands.Candidates, func(x api.Candidate) bool { return x.Source == p.Source && refKey(x.Ref) == refKey(p.Ref) })
+	if i < 0 {
+		return nil, fault.New(fault.NotFound, "unit %s does not exist", unit)
 	}
-	if err := m.unitUnclaimed(c.Ctx, p.Unit, p.Name); err != nil {
+	if why := cands.Candidates[i].Blocked; why != "" {
+		return nil, fault.New(fault.Unsafe, "unit %s cannot be adopted: %s", unit, why)
+	}
+	if err := m.unitUnclaimed(c.Ctx, unit, p.Name); err != nil {
 		return nil, err
 	}
 	next := rec
 	next.Origin = svc.OriginAdopted
-	next.Spec.Unit.Name = p.Unit
+	next.Spec.Runtime.Systemd.Unit.Name = unit
 	if next.Spec.Desired.Policy == svc.PolicyAuto {
 		next.Spec.Desired.Policy = svc.PolicyApply // auto is for units airctl renders from scratch
 	}
-	st, err := m.put(c, next, rec.Revision, event{api.EventServiceAdopted, p.Name, p.Unit}, nil, nil)
+	preview := sha256hex.Sum([]byte(svc.Digest(next.Spec) + ":" + string(next.Origin) + ":" + strconv.FormatInt(rec.Revision, 10)))
+	res := api.ServiceAdoptResult{Preview: preview, Spec: SpecToAPI(next.Spec)}
+	switch {
+	case p.DryRun:
+		res.Message = "unit " + unit + " would be adopted by " + p.Name + "; adopt again with this preview to record it"
+		return res, nil
+	case p.Preview == "":
+		return nil, fault.New(fault.Invalid, "adopt with dry_run first and send back its preview")
+	case p.Preview != preview:
+		return nil, fault.New(fault.Conflict, "service %s or unit %s changed since the preview; preview again", p.Name, unit)
+	}
+	st, err := m.put(c, next, rec.Revision, event{api.EventServiceAdopted, p.Name, unit}, nil, nil)
 	if err != nil {
 		return nil, err
 	}
-	return result(st, "unit "+p.Unit+" adopted by "+p.Name+". Run service install to add airctl's drop-in; service uninstall removes it again."), nil
+	res.OpID = st.OpID
+	res.Message = "unit " + unit + " adopted by " + p.Name + ". Run service install to add airctl's drop-in; service uninstall removes it again."
+	return res, nil
 }

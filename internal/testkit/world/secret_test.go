@@ -85,8 +85,8 @@ func TestSecretLifecycleNeverLeaksTheValue(t *testing.T) {
 		t.Fatalf("secret dir %+v %v", fi, err)
 	}
 	if err := create(w, "alice", "agent", func(s *api.ServiceSpec) {
-		s.Exec.Argv = []string{"/aircreach/server/agent/run", "-e", "https://panel"}
-		s.Credentials = []api.ServiceCredential{{Name: "token", Ref: "secret://agent/token", Deliver: "env:AGENT_TOKEN"}}
+		s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/server/agent/run", "-e", "https://panel"}
+		s.Runtime.Systemd.Credentials = []api.ServiceCredential{{Name: "token", Ref: "secret://agent/token", Deliver: "env:AGENT_TOKEN"}}
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -206,7 +206,7 @@ func TestSecretRules(t *testing.T) {
 		t.Fatalf("rotate missing: %v", err)
 	}
 	if err := create(w, "alice", "svc", func(s *api.ServiceSpec) {
-		s.Credentials = []api.ServiceCredential{{Name: "c", Ref: "secret://missing"}}
+		s.Runtime.Systemd.Credentials = []api.ServiceCredential{{Name: "c", Ref: "secret://missing"}}
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +243,7 @@ func TestStoredPlaintextSecretRefused(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		r.Spec.Exec.Env = map[string]string{"API_TOKEN": "plaintext-in-the-db"}
+		r.Spec.Runtime.Systemd.Exec.Env = map[string]string{"API_TOKEN": "plaintext-in-the-db"}
 		return tx.PutService(r, r.Revision)
 	}); err != nil {
 		t.Fatal(err)
@@ -254,7 +254,7 @@ func TestStoredPlaintextSecretRefused(t *testing.T) {
 		t.Fatalf("install of an unsafe record: %v", err)
 	}
 	var list api.ServiceListResult
-	w.Must("alice", api.OpServiceList, api.ServiceListParams{}, &list)
+	w.Must("alice", api.OpServiceList, api.Empty{}, &list)
 	if len(list.Services) != 2 {
 		t.Fatalf("list with an unsafe record: %+v", list)
 	}
@@ -280,9 +280,9 @@ func TestServiceAccountWithCredential(t *testing.T) {
 	}
 	if err := create(w, "alice", "komari-agent", func(s *api.ServiceSpec) {
 		s.Kind = "agents"
-		s.Exec.Argv = []string{"/aircreach/agents/komari-agent/komari-agent", "-e", "https://panel"}
-		s.Run = api.RunIdentity{User: "komari-agent", Group: "komari-agent"}
-		s.Credentials = []api.ServiceCredential{{Name: "token", Ref: "secret://komari-agent/token", Deliver: "env:AGENT_TOKEN"}}
+		s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/agents/komari-agent/komari-agent", "-e", "https://panel"}
+		s.Runtime.Systemd.Run = api.RunIdentity{User: "komari-agent", Group: "komari-agent"}
+		s.Runtime.Systemd.Credentials = []api.ServiceCredential{{Name: "token", Ref: "secret://komari-agent/token", Deliver: "env:AGENT_TOKEN"}}
 	}); err != nil {
 		t.Fatal(err)
 	}

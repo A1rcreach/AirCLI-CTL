@@ -27,6 +27,13 @@ type UnitStatus struct {
 	// newest start time over all its ExecReload= commands (realtime
 	// microseconds, 0 = never reloaded).
 	ReloadedUsec uint64
+	// LoadError is why the unit failed to load ("" when it loaded).
+	LoadError string
+	// CanReload says the unit has a reload command.
+	CanReload bool
+	// Resource counters of a service (math.MaxUint64 = not kept: resource
+	// accounting is off or the service has no cgroup yet).
+	CPUUsageNSec, MemoryCurrent, MemoryMax, TasksCurrent, IOReadBytes, IOWriteBytes uint64
 }
 
 // UnitEvent kinds.
@@ -63,6 +70,7 @@ type UnitControl interface {
 	Stop(ctx context.Context, unit string) (JobResult, error)
 	Restart(ctx context.Context, unit string) (JobResult, error)
 	ReloadOrRestart(ctx context.Context, unit string) (JobResult, error)
+	Reload(ctx context.Context, unit string) (JobResult, error)
 	Enable(ctx context.Context, unit string) error
 	Disable(ctx context.Context, unit string) error
 	Status(ctx context.Context, unit string) (UnitStatus, error)
@@ -111,5 +119,6 @@ type UnitFiles interface {
 	// Verify checks the fragment at fragment ("" = airctl's base unit or
 	// the admin unit file already there) together with dropIn.
 	Verify(ctx context.Context, unit, fragment string, dropIn []byte) error
-	Logs(ctx context.Context, unit string, lines int) ([]string, error)
+	// Logs reads the unit's journal.
+	Logs(ctx context.Context, unit string, q LogQuery) (LogChunk, error)
 }

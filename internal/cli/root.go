@@ -239,7 +239,16 @@ func (e *env) previewed(op api.Op, params api.DryRunner, dryRun *bool, prompt st
 		return err
 	}
 	setDry(params, false)
+	carryPreview(params, out)
 	return e.call(op, params, out, func() { show(false) })
+}
+
+// carryPreview puts the preview digest a dry run answered into the
+// params of the real run, for the writes that bind to it.
+func carryPreview(p api.DryRunner, out any) {
+	if a, ok := p.(*api.ServiceAdoptParams); ok {
+		a.Preview = out.(*api.ServiceAdoptResult).Preview
+	}
 }
 
 // setDry sets the dry_run field of previewable params.
@@ -252,6 +261,8 @@ func setDry(p api.DryRunner, dry bool) {
 	case *api.PolicyRoleRollbackParams:
 		p.DryRun = dry
 	case *api.AccountRoleParams:
+		p.DryRun = dry
+	case *api.ServiceAdoptParams:
 		p.DryRun = dry
 	}
 }

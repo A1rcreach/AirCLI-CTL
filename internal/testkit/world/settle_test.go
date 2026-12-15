@@ -16,7 +16,7 @@ func TestPlannerAppliesUnderRequestKey(t *testing.T) {
 	w := New(t)
 	addUnit(t, w, "planweb.service")
 	c := &module.Call{Ctx: context.Background(), RequestID: "20261212T0640-planner"}
-	st, err := w.CTL.Planner.Apply(c, "planweb", 0, api.Step{Intent: api.IntentUnitStart, Target: "planweb.service"})
+	st, err := w.CTL.Planner.Apply(c, "planweb", 0, api.Step{Intent: api.IntentServiceStart, Target: "planweb"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +41,7 @@ func TestSettleOpenRequests(t *testing.T) {
 	intent("20261212T0641-sent")
 	var st api.PlanStatus
 	if err := w.Daemon(api.OpPlanApply, api.Plan{RequestID: "20261212T0641-sent", Key: machine.Key("20261212T0641-sent"), Subject: "planweb",
-		Steps: []api.Step{{Intent: api.IntentUnitStart, Target: "planweb.service"}}}, &st); err != nil {
+		Steps: []api.Step{{Intent: api.IntentServiceStart, Target: "planweb"}}}, &st); err != nil {
 		t.Fatal(err)
 	}
 	intent("20261212T0642-lost")
@@ -82,7 +82,7 @@ func TestSettleOpenRequests(t *testing.T) {
 // not even an administrator.
 func TestPlanApplyLinkOnly(t *testing.T) {
 	w := New(t)
-	p := unitPlan("ctl:plan-acct", api.Step{Intent: api.IntentUnitStart, Target: "x.service"})
+	p := unitPlan("ctl:plan-acct", api.Step{Intent: api.IntentServiceStart, Target: "x"})
 	if got := Code(w.As("alice", api.OpPlanApply, p, nil)); got != api.CodeDenied {
 		t.Fatalf("an administrator sent a plan through the CTL service: %s", got)
 	}

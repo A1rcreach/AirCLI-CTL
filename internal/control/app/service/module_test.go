@@ -171,7 +171,7 @@ func (m *machine) ServiceState(_ context.Context, p api.StateServiceParams) (api
 	for _, n := range p.Names {
 		o, ok := m.obs[n]
 		if !ok {
-			o = api.ServiceObservation{ActiveState: "inactive"}
+			o = observed("absent", "")
 		}
 		o.Name = n
 		out.Services = append(out.Services, o)
@@ -185,7 +185,49 @@ func (m *machine) UnitState(_ context.Context, p api.StateUnitsParams) (api.Stat
 	}
 	return out, nil
 }
-func (m *machine) UnitLogs(context.Context, string, int) ([]string, error) { return nil, nil }
+func (m *machine) Logs(context.Context, api.StateLogsParams) (api.LogsResult, error) {
+	return api.LogsResult{Lines: []api.LogLine{}}, nil
+}
+func (m *machine) Stats(context.Context, api.StateStatsParams) (api.Sample, error) {
+	return api.Sample{}, nil
+}
+
+// Candidates offers every unit in units.
+func (m *machine) Candidates(context.Context) (api.CandidatesResult, error) {
+	out := api.CandidatesResult{Candidates: []api.Candidate{}}
+	for u := range m.units {
+		out.Candidates = append(out.Candidates, api.Candidate{Source: "unit", Ref: api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: u}}})
+	}
+	return out, nil
+}
+
+// observed is a systemd service in phase (absent: no unit yet) with what the daemon
+// allows in that phase.
+func observed(phase, digest string) api.ServiceObservation {
+	allowed := map[string][]string{"start": {"stopped", "failed"}, "stop": {"running", "starting"}, "restart": {"running", "failed"},
+		"reload": {"running"}, "enable": {phase}, "disable": {phase}}
+	caps := api.Capabilities{Ops: map[string]api.Support{}, Read: map[string]api.Support{"logs": {OK: true}}}
+	for a, in := range allowed {
+		caps.Ops[a] = api.Support{OK: slices.Contains(in, phase), Reason: "not while the service is " + phase}
+		if caps.Ops[a].OK {
+			caps.Ops[a] = api.Support{OK: true}
+		}
+	}
+	return api.ServiceObservation{Present: phase != "absent", Runtime: "systemd", Phase: phase, ArtifactDigest: digest, Capabilities: caps,
+		Native: api.ServiceNative{Systemd: &api.SystemdNative{LoadState: "loaded"}}}
+}
+
+// adopt adopts unit as name: a dry run, then the run with its preview.
+func (w *world) adopt(name, unit string) error {
+	p := &api.ServiceAdoptParams{Source: "unit", Ref: api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: unit}}, Name: name, Kind: "server", DryRun: true}
+	r, err := w.call(api.OpServiceAdopt, p)
+	if err != nil {
+		return err
+	}
+	p.DryRun, p.Preview = false, r.(api.ServiceAdoptResult).Preview
+	_, err = w.call(api.OpServiceAdopt, p)
+	return err
+}
 func (m *machine) Host(context.Context) (api.StateHostResult, error) {
 	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", Backups: "/var/backups/airctl", State: "/aircreach/.system/state"}, nil
 }
@@ -236,7 +278,7 @@ func (w *world) must(op api.Op, params any) {
 var ops = svc.Identity{User: "ops", Group: "ops"}
 
 func spec(name string) svc.Spec {
-	s := svc.Spec{Name: name, Kind: "server", Exec: svc.Exec{Argv: []string{"bin/" + name, "--port", "8080"}}}
+	s := svc.Spec{Name: name, Kind: "server", Runtime: svc.RuntimeSpec{Kind: svc.RuntimeSystemd, Systemd: &svc.SystemdSpec{Exec: svc.Exec{Argv: []string{"bin/" + name, "--port", "8080"}}}}}
 	s.Normalize(svc.OriginManaged, ops)
 	return s
 }
@@ -274,32 +316,34 @@ func TestWritePlanStepOrder(t *testing.T) {
 	w.must(api.OpServiceCreate, &api.ServiceCreateParams{ServiceSpec: SpecToAPI(spec("web"))})
 	expectSteps(t, "create", w.plans.last(), reg)
 	up := spec("web")
-	up.Exec.Argv = []string{"bin/web", "--port", "9090"}
+	up.Runtime.Systemd.Exec.Argv = []string{"bin/web", "--port", "9090"}
 	w.must(api.OpServiceUpdate, &api.ServiceUpdateParams{Spec: SpecToAPI(up)})
 	expectSteps(t, "update", w.plans.last(), reg)
 	w.must(api.OpServiceSetDesired, &api.ServiceSetDesiredParams{Name: "web", Desired: api.DesiredState{State: svc.RunStopped, Enabled: svc.Bool(true), Policy: svc.PolicyReport}})
 	expectSteps(t, "set-desired", w.plans.last(), reg)
 	w.must(api.OpServiceInstall, &api.NameParams{Name: "web"})
-	expectSteps(t, "install", w.plans.last(), reg, string(api.IntentUnitDropinApply), string(api.IntentUnitEnable), string(api.IntentUnitStart))
-	w.mach.obs["web"] = api.ServiceObservation{Present: true, ActiveState: "active", ArtifactDigest: w.record("web").ArtifactDigest}
+	expectSteps(t, "install", w.plans.last(), reg, string(api.IntentUnitDropinApply), string(api.IntentServiceEnable), string(api.IntentServiceStart))
+	w.mach.obs["web"] = observed("running", w.record("web").ArtifactDigest)
 	w.must(api.OpServiceInstall, &api.NameParams{Name: "web"})
-	expectSteps(t, "reinstall of a running unit", w.plans.last(), reg, string(api.IntentUnitDropinApply), string(api.IntentUnitEnable), string(api.IntentUnitRestart))
+	expectSteps(t, "reinstall of a running unit", w.plans.last(), reg, string(api.IntentUnitDropinApply), string(api.IntentServiceEnable), string(api.IntentServiceRestart))
 	w.must(api.OpServiceRestart, &api.NameParams{Name: "web"})
-	expectSteps(t, "restart (desired unchanged)", w.plans.last(), reg, string(api.IntentUnitRestart))
+	expectSteps(t, "restart (desired unchanged)", w.plans.last(), reg, string(api.IntentServiceRestart))
 	w.must(api.OpServiceStop, &api.NameParams{Name: "web"})
-	expectSteps(t, "stop (desired changes)", w.plans.last(), reg, string(api.IntentUnitStop))
+	expectSteps(t, "stop (desired changes)", w.plans.last(), reg, string(api.IntentServiceStop))
 	w.must(api.OpServiceBackup, &api.NameParams{Name: "web"})
 	expectSteps(t, "backup", w.plans.last(), reg, string(api.IntentServiceBackup))
-	w.mach.obs["web"] = api.ServiceObservation{Present: true, ActiveState: "inactive", ArtifactDigest: w.record("web").ArtifactDigest}
+	w.mach.obs["web"] = observed("stopped", w.record("web").ArtifactDigest)
 	w.must(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "web"})
-	expectSteps(t, "uninstall", w.plans.last(), string(api.IntentUnitStop), string(api.IntentUnitDisable), string(api.IntentUnitDropinRemove), reg)
+	expectSteps(t, "uninstall", w.plans.last(), string(api.IntentServiceStop), string(api.IntentServiceDisable), string(api.IntentUnitDropinRemove), reg)
 	w.must(api.OpServiceDelete, &api.NameParams{Name: "web"})
 	expectSteps(t, "delete", w.plans.last(), forget)
-	w.must(api.OpServiceRegister, &api.ServiceRegisterParams{Name: "ext", Kind: "server", Paths: []string{"/opt/ext"}})
+	w.must(api.OpServiceRegister, &api.ServiceRegisterParams{Name: "ext", Kind: "server", Ref: api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: "ext.service"}}, Paths: []string{"/opt/ext"}})
 	expectSteps(t, "register", w.plans.last(), reg)
 	w.must(api.OpServiceCreate, &api.ServiceCreateParams{ServiceSpec: SpecToAPI(spec("app"))})
 	w.mach.units["vendor.service"] = true
-	w.must(api.OpServiceAdopt, &api.ServiceAdoptParams{Name: "app", Kind: "server", Unit: "vendor.service"})
+	if err := w.adopt("app", "vendor.service"); err != nil {
+		t.Fatal(err)
+	}
 	expectSteps(t, "adopt", w.plans.last(), reg)
 	for i, p := range w.plans.plans {
 		if !slices.ContainsFunc(p, func(s api.Step) bool {
@@ -362,7 +406,7 @@ func TestRolledBackPlanWritesNothing(t *testing.T) {
 func TestInstallRefusesStaleApproval(t *testing.T) {
 	w := newWorld(t)
 	s := spec("web")
-	s.Run = svc.RunIdentity{User: "web", Group: "web"}
+	s.Runtime.Systemd.Run = svc.RunIdentity{User: "web", Group: "web"}
 	w.put(svc.Record{Spec: s, Origin: svc.OriginManaged})
 	if _, err := w.call(api.OpServiceInstall, &api.NameParams{Name: "web"}); fault.KindOf(err) != fault.Denied {
 		t.Fatalf("install without approval: %v", err)
@@ -386,20 +430,20 @@ func TestInstallRefusesStaleApproval(t *testing.T) {
 func TestUnsafeContractRefusedOnWriteNotRead(t *testing.T) {
 	w := newWorld(t)
 	s := spec("web")
-	s.Exec.Env = map[string]string{"API_TOKEN": "plaintext"}
+	s.Runtime.Systemd.Exec.Env = map[string]string{"API_TOKEN": "plaintext"}
 	w.put(svc.Record{Spec: s, Origin: svc.OriginManaged})
 	w.put(svc.Record{Spec: spec("ok"), Origin: svc.OriginManaged})
 	if _, err := w.call(api.OpServiceInstall, &api.NameParams{Name: "web"}); fault.KindOf(err) != fault.Unsafe {
 		t.Fatalf("install of an unsafe contract: %v", err)
 	}
 	w.mach.units["vendor.service"] = true
-	if _, err := w.call(api.OpServiceAdopt, &api.ServiceAdoptParams{Name: "web", Kind: "server", Unit: "vendor.service"}); fault.KindOf(err) != fault.Unsafe {
+	if err := w.adopt("web", "vendor.service"); fault.KindOf(err) != fault.Unsafe {
 		t.Fatalf("adopt onto an unsafe contract: %v", err)
 	}
 	if _, err := w.call(api.OpServiceUpdate, &api.ServiceUpdateParams{Spec: SpecToAPI(s)}); err == nil {
 		t.Fatal("update kept an unsafe contract")
 	}
-	res, err := w.call(api.OpServiceList, &api.ServiceListParams{})
+	res, err := w.call(api.OpServiceList, &api.Empty{})
 	if err != nil || len(res.(api.ServiceListResult).Services) != 2 {
 		t.Fatalf("list with an unsafe record: %v %+v", err, res)
 	}
@@ -414,9 +458,9 @@ func TestUnsafeContractRefusedOnWriteNotRead(t *testing.T) {
 func TestUninstallManagedAndAdopted(t *testing.T) {
 	w := newWorld(t)
 	w.put(svc.Record{Spec: spec("web"), Origin: svc.OriginManaged, Installed: true, ArtifactDigest: "d1"})
-	w.mach.obs["web"] = api.ServiceObservation{Present: true, ActiveState: "active", ArtifactDigest: "d1"}
+	w.mach.obs["web"] = observed("running", "d1")
 	w.must(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "web"})
-	expectSteps(t, "managed", w.plans.last(), string(api.IntentUnitStop), string(api.IntentUnitDisable), string(api.IntentUnitDropinRemove), string(api.IntentServiceRegister))
+	expectSteps(t, "managed", w.plans.last(), string(api.IntentServiceStop), string(api.IntentServiceDisable), string(api.IntentUnitDropinRemove), string(api.IntentServiceRegister))
 	if p := w.plans.plans[0]; p[2].Expect != "d1" {
 		t.Fatalf("drop-in removal does not expect the installed digest: %+v", p[2])
 	}
@@ -425,21 +469,21 @@ func TestUninstallManagedAndAdopted(t *testing.T) {
 	}
 
 	a := spec("app")
-	a.Unit.Name = "vendor.service"
+	a.Runtime.Systemd.Unit.Name = "vendor.service"
 	w.put(svc.Record{Spec: a, Origin: svc.OriginAdopted, Installed: true, ArtifactDigest: "d2"})
-	w.mach.obs["app"] = api.ServiceObservation{Present: true, ActiveState: "active", ArtifactDigest: "d2"}
+	w.mach.obs["app"] = observed("running", "d2")
 	yes := true
 	w.must(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "app", Restart: &yes})
-	expectSteps(t, "adopted, running", w.plans.last(), string(api.IntentUnitDropinRemove), string(api.IntentUnitRestart), string(api.IntentServiceRegister))
+	expectSteps(t, "adopted, running", w.plans.last(), string(api.IntentUnitDropinRemove), string(api.IntentServiceRestart), string(api.IntentServiceRegister))
 	r := w.record("app")
 	if r.Installed || r.Origin != svc.OriginManaged || r.UnitName() != "app.service" {
 		t.Fatalf("adopted after uninstall: %+v", r)
 	}
 
 	b := spec("idle")
-	b.Unit.Name = "idle-vendor.service"
+	b.Runtime.Systemd.Unit.Name = "idle-vendor.service"
 	w.put(svc.Record{Spec: b, Origin: svc.OriginAdopted, Installed: true, ArtifactDigest: "d3"})
-	w.mach.obs["idle"] = api.ServiceObservation{Present: true, ActiveState: "inactive", ArtifactDigest: "d3"}
+	w.mach.obs["idle"] = observed("stopped", "d3")
 	w.must(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "idle", Restart: &yes})
 	expectSteps(t, "adopted, stopped", w.plans.last(), string(api.IntentUnitDropinRemove), string(api.IntentServiceRegister))
 
@@ -452,9 +496,9 @@ func TestUninstallRestartChoice(t *testing.T) {
 	w := newWorld(t)
 	yes, no := true, false
 	a := spec("app")
-	a.Unit.Name = "vendor.service"
+	a.Runtime.Systemd.Unit.Name = "vendor.service"
 	w.put(svc.Record{Spec: a, Origin: svc.OriginAdopted, Installed: true, ArtifactDigest: "d2"})
-	w.mach.obs["app"] = api.ServiceObservation{Present: true, ActiveState: "active", ArtifactDigest: "d2"}
+	w.mach.obs["app"] = observed("running", "d2")
 	n := len(w.plans.plans)
 	if _, err := w.call(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "app"}); fault.KindOf(err) != fault.Invalid || len(w.plans.plans) != n {
 		t.Fatalf("adopted without a choice: %v", err)
@@ -462,7 +506,7 @@ func TestUninstallRestartChoice(t *testing.T) {
 	w.must(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "app", Restart: &no})
 	expectSteps(t, "adopted, running, no restart", w.plans.last(), string(api.IntentUnitDropinRemove), string(api.IntentServiceRegister))
 	w.put(svc.Record{Spec: spec("web"), Origin: svc.OriginManaged, Installed: true, ArtifactDigest: "d1"})
-	w.mach.obs["web"] = api.ServiceObservation{Present: true, ActiveState: "active", ArtifactDigest: "d1"}
+	w.mach.obs["web"] = observed("running", "d1")
 	if _, err := w.call(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "web", Restart: &yes}); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("managed with restart: %v", err)
 	}
@@ -477,10 +521,10 @@ func TestRedeliverRotatedSecret(t *testing.T) {
 	w := newWorld(t)
 	w.m.Requests = direct{t, w.m}
 	s := spec("web")
-	s.Credentials = []svc.Credential{{Name: "tok", Ref: "secret://tok", Deliver: "file"}}
+	s.Runtime.Systemd.Credentials = []svc.Credential{{Name: "tok", Ref: "secret://tok", Deliver: "file"}}
 	w.put(svc.Record{Spec: s, Origin: svc.OriginManaged, Installed: true, ArtifactDigest: "old"})
 	w.put(svc.Record{Spec: spec("other"), Origin: svc.OriginManaged, Installed: true, ArtifactDigest: "x"})
-	w.mach.obs["web"] = api.ServiceObservation{Present: true, ActiveState: "active", ArtifactDigest: "old"}
+	w.mach.obs["web"] = observed("running", "old")
 	w.store.queue = map[port.Redelivery]bool{{Secret: "tok", Service: "web"}: true, {Secret: "tok", Service: "other"}: true, {Secret: "else", Service: "web"}: true}
 	if err := w.m.Resume(context.Background()); err != nil {
 		t.Fatal(err)
@@ -488,7 +532,7 @@ func TestRedeliverRotatedSecret(t *testing.T) {
 	if len(w.plans.plans) != 1 {
 		t.Fatalf("plans %d, want 1 (only web uses tok)", len(w.plans.plans))
 	}
-	expectSteps(t, "redeliver", w.plans.last(), string(api.IntentServiceRegister), string(api.IntentUnitDropinApply), string(api.IntentUnitRestart))
+	expectSteps(t, "redeliver", w.plans.last(), string(api.IntentServiceRegister), string(api.IntentUnitDropinApply), string(api.IntentServiceRestart))
 	if p := w.plans.plans[0]; p[1].Expect != "old" {
 		t.Fatalf("drop-in apply does not expect the installed digest: %+v", p[1])
 	}

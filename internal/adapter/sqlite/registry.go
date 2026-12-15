@@ -14,8 +14,8 @@ const registryDDL = `CREATE TABLE services(
   name TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
-  backend TEXT NOT NULL CHECK(backend IN ('systemd','nohup')),
-  unit TEXT NOT NULL DEFAULT '',
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd')),
+  ref TEXT NOT NULL,
   installed INTEGER NOT NULL DEFAULT 0,
   revision INTEGER NOT NULL,
   run_user TEXT NOT NULL DEFAULT '', run_group TEXT NOT NULL DEFAULT '',
@@ -24,13 +24,16 @@ const registryDDL = `CREATE TABLE services(
   dirs TEXT NOT NULL,
   updated_at INTEGER NOT NULL);`
 
-const regCols = `name,kind,origin,backend,unit,installed,revision,run_user,run_group,program,monitor,dirs,updated_at`
+const regCols = `name,kind,origin,runtime,ref,installed,revision,run_user,run_group,program,monitor,dirs,updated_at`
 
 func scanRegistration(sc interface{ Scan(...any) error }) (machine.Service, error) {
 	var s machine.Service
-	var mon, dirs string
-	if err := sc.Scan(&s.Name, &s.Kind, &s.Origin, &s.Backend, &s.Unit, &s.Installed, &s.Revision, &s.RunUser, &s.RunGroup, &s.Program, &mon, &dirs, &s.UpdatedAt); err != nil {
+	var runtime, ref, mon, dirs string
+	if err := sc.Scan(&s.Name, &s.Kind, &s.Origin, &runtime, &ref, &s.Installed, &s.Revision, &s.RunUser, &s.RunGroup, &s.Program, &mon, &dirs, &s.UpdatedAt); err != nil {
 		return s, notFound(err)
+	}
+	if err := json.Unmarshal([]byte(ref), &s.Ref); err != nil || s.Ref.Kind != runtime {
+		return s, fmt.Errorf("corrupt runtime reference of service %s", s.Name)
 	}
 	if err := json.Unmarshal([]byte(mon), &s.Monitor); err != nil {
 		return s, fmt.Errorf("corrupt monitor of service %s: %w", s.Name, err)
@@ -75,11 +78,15 @@ func (t *txn) PutRegistration(s machine.Service) error {
 	if err != nil {
 		return err
 	}
+	ref, err := json.Marshal(s.Ref)
+	if err != nil {
+		return err
+	}
 	if _, err := t.exec(`INSERT INTO services(`+regCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
-ON CONFLICT(name) DO UPDATE SET kind=excluded.kind,origin=excluded.origin,backend=excluded.backend,unit=excluded.unit,installed=excluded.installed,
+ON CONFLICT(name) DO UPDATE SET kind=excluded.kind,origin=excluded.origin,runtime=excluded.runtime,ref=excluded.ref,installed=excluded.installed,
 revision=excluded.revision,run_user=excluded.run_user,run_group=excluded.run_group,program=excluded.program,
 monitor=excluded.monitor,dirs=excluded.dirs,updated_at=excluded.updated_at`,
-		s.Name, s.Kind, s.Origin, s.Backend, s.Unit, s.Installed, s.Revision, s.RunUser, s.RunGroup, s.Program, string(mon), string(dirs), s.UpdatedAt); err != nil {
+		s.Name, s.Kind, s.Origin, s.Ref.Kind, string(ref), s.Installed, s.Revision, s.RunUser, s.RunGroup, s.Program, string(mon), string(dirs), s.UpdatedAt); err != nil {
 		return err
 	}
 	return nil

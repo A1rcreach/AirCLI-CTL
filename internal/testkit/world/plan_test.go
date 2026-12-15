@@ -21,13 +21,23 @@ func addUnit(t *testing.T, w *World, unit string) {
 // registerUnit registers the service planweb with unit (no unit file).
 func registerUnit(t *testing.T, w *World, unit string) {
 	t.Helper()
-	reg, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "managed", Backend: "systemd", Unit: unit,
-		RunUser: "ops", RunGroup: "ops", Program: "/usr/bin/sleep", Dirs: []string{}})
 	p := api.Plan{RequestID: "req-reg-" + unit, Key: "ctl:reg-" + unit, Subject: "planweb",
-		Steps: []api.Step{{Intent: api.IntentServiceRegister, Target: "planweb", Payload: reg}}}
+		Steps: []api.Step{{Intent: api.IntentServiceRegister, Target: "planweb", Payload: registration(unit)}}}
 	if err := w.Daemon(api.OpPlanApply, p, nil); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// sdRef names a systemd unit as a service's runtime object.
+func sdRef(unit string) api.RuntimeRef {
+	return api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: unit}}
+}
+
+// registration is the payload of a managed service.register step on unit.
+func registration(unit string) json.RawMessage {
+	reg, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "managed", Ref: sdRef(unit),
+		RunUser: "ops", RunGroup: "ops", Program: "/usr/bin/sleep", Dirs: []string{}})
+	return reg
 }
 
 func unitActive(w *World, unit string) string {
@@ -46,8 +56,8 @@ func unitPlan(key string, steps ...api.Step) api.Plan {
 func TestPlanApplyUnitsIdempotent(t *testing.T) {
 	w := New(t)
 	addUnit(t, w, "planweb.service")
-	p := unitPlan("ctl:plan-0001", api.Step{Intent: api.IntentUnitEnable, Target: "planweb.service"},
-		api.Step{Intent: api.IntentUnitStart, Target: "planweb.service"})
+	p := unitPlan("ctl:plan-0001", api.Step{Intent: api.IntentServiceEnable, Target: "planweb"},
+		api.Step{Intent: api.IntentServiceStart, Target: "planweb"})
 	var first, again api.PlanStatus
 	if err := w.Daemon(api.OpPlanApply, p, &first); err != nil {
 		t.Fatal(err)
@@ -123,8 +133,8 @@ func TestSshdSetExecSeqTiesAudits(t *testing.T) {
 func TestPlanApplyRollsBackWhole(t *testing.T) {
 	w := New(t)
 	addUnit(t, w, "planweb.service")
-	p := unitPlan("ctl:plan-0002", api.Step{Intent: api.IntentUnitStart, Target: "planweb.service"},
-		api.Step{Intent: api.IntentUnitStart, Target: "missing.service"})
+	p := unitPlan("ctl:plan-0002", api.Step{Intent: api.IntentServiceStart, Target: "planweb"},
+		api.Step{Intent: api.IntentServiceStart, Target: "missing"})
 	err := w.Daemon(api.OpPlanApply, p, nil)
 	if err == nil {
 		t.Fatal("a plan with a failing step succeeded")
@@ -141,17 +151,18 @@ func TestPlanApplyRollsBackWhole(t *testing.T) {
 	}
 }
 
-// The safety floor refuses before anything runs: protected units, a
-// unit step with an expect digest.
+// The safety floor refuses before anything runs: a service on a
+// protected unit (the daemon's, the CTL service's), a lifecycle step
+// with an expect digest.
 func TestPlanApplySafetyFloor(t *testing.T) {
 	w := New(t)
 	for _, c := range []struct {
 		step api.Step
 		code api.Code
 	}{
-		{api.Step{Intent: api.IntentUnitStop, Target: "airctld.service"}, api.CodeUnsafe},
-		{api.Step{Intent: api.IntentUnitStop, Target: CTLUnit}, api.CodeUnsafe},
-		{api.Step{Intent: api.IntentUnitStart, Target: "x.service", Expect: "abc"}, api.CodeUnsafe},
+		{api.Step{Intent: api.IntentServiceRegister, Target: "own", Payload: registration("airctld.service")}, api.CodeUnsafe},
+		{api.Step{Intent: api.IntentServiceRegister, Target: "ctl", Payload: registration(CTLUnit)}, api.CodeUnsafe},
+		{api.Step{Intent: api.IntentServiceStart, Target: "x", Expect: "abc"}, api.CodeUnsafe},
 	} {
 		if got := Code(w.Daemon(api.OpPlanApply, unitPlan("ctl:plan-floor", c.step), nil)); got != c.code {
 			t.Errorf("%+v: %s, want %s", c.step, got, c.code)

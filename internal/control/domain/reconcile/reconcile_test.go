@@ -172,7 +172,7 @@ func TestExecutableAndSummary(t *testing.T) {
 }
 
 func TestTargetFrom(t *testing.T) {
-	r := Record{Name: "web", Origin: OriginManaged, Installed: true, Revision: 4, InstalledDigest: "d", Backend: "systemd",
+	r := Record{Name: "web", Origin: OriginManaged, Installed: true, Revision: 4, InstalledDigest: "d",
 		Unit: "web.service", User: "ops", Group: "ops", UID: 7, GID: 8, ExecStart: []string{"/aircreach/server/web/run", "-v"},
 		Ports: []int{80}, Containers: []string{"c"}, Desired: Desired{State: RunRunning, Policy: PolicyAuto}, Plain: true}
 	tg := TargetFrom(r)
@@ -183,18 +183,6 @@ func TestTargetFrom(t *testing.T) {
 	r.Origin, r.Installed = OriginRegistered, false
 	if tg := TargetFrom(r); tg.Rendered || tg.ExecStart != nil || tg.UID != 7 || tg.User != "ops" {
 		t.Fatalf("registered: %+v", tg)
-	}
-	r.Backend, r.Unit, r.User, r.Group, r.Ports, r.Containers = BackendNohup, "", "", "", nil, nil
-	tg = TargetFrom(r)
-	if !tg.Process || tg.User != "" {
-		t.Fatalf("nohup: %+v", tg)
-	}
-	ds := Diff(tg, Observed{})
-	if len(ds) != 1 || ds[0].Field != "process" || ds[0].Permit != PermitReport {
-		t.Fatalf("nohup without process: %+v", ds)
-	}
-	if ds := Diff(tg, Observed{Process: &Process{PID: 3}}); len(ds) != 0 {
-		t.Fatalf("nohup with process: %+v", ds)
 	}
 }
 

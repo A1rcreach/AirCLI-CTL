@@ -54,20 +54,23 @@ type crashFrame struct {
 }
 
 var crashFrames = map[string]crashFrame{
-	"units": {api.IntentUnitStart, func(state string) string {
-		return rawPlan(state, "crplan", api.Step{Intent: api.IntentUnitStart, Target: "crplan.service"})
+	"units": {api.IntentServiceStart, func(state string) string {
+		return rawPlan(state, "crplan", api.Step{Intent: api.IntentServiceStart, Target: "crplan"})
 	}},
-	"stop": {api.IntentUnitStop, func(state string) string {
-		return rawPlan(state, "crplan", api.Step{Intent: api.IntentUnitStop, Target: "crplan.service"})
+	"stop": {api.IntentServiceStop, func(state string) string {
+		return rawPlan(state, "crplan", api.Step{Intent: api.IntentServiceStop, Target: "crplan"})
 	}},
-	"restart": {api.IntentUnitRestart, func(state string) string {
-		return rawPlan(state, "crplan", api.Step{Intent: api.IntentUnitRestart, Target: "crplan.service"})
+	"restart": {api.IntentServiceRestart, func(state string) string {
+		return rawPlan(state, "crplan", api.Step{Intent: api.IntentServiceRestart, Target: "crplan"})
 	}},
-	"enable": {api.IntentUnitEnable, func(state string) string {
-		return rawPlan(state, "crplan", api.Step{Intent: api.IntentUnitEnable, Target: "crplan.service"})
+	"enable": {api.IntentServiceEnable, func(state string) string {
+		return rawPlan(state, "crplan", api.Step{Intent: api.IntentServiceEnable, Target: "crplan"})
 	}},
-	"disable": {api.IntentUnitDisable, func(state string) string {
-		return rawPlan(state, "crplan", api.Step{Intent: api.IntentUnitDisable, Target: "crplan.service"})
+	"disable": {api.IntentServiceDisable, func(state string) string {
+		return rawPlan(state, "crplan", api.Step{Intent: api.IntentServiceDisable, Target: "crplan"})
+	}},
+	"reload": {api.IntentServiceReload, func(state string) string {
+		return rawPlan(state, "crreload", api.Step{Intent: api.IntentServiceReload, Target: "crreload"})
 	}},
 	"dropin": {api.IntentUnitDropinApply, func(state string) string {
 		b, _ := json.Marshal(api.UnitDropin{Content: crashDropIn})
@@ -236,13 +239,39 @@ var (
 	restartPID   uint32
 )
 
-// crregStep registers crreg, a registration-only service (no unit, no
-// directory) that exists only in the daemon's registry.
+// crregStep registers crreg, a registration-only service (its unit does
+// not exist, no directory) that exists only in the daemon's registry.
 func crregStep() api.Step {
-	b, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "registered", Backend: "systemd",
+	b, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "registered",
+		Ref:     api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: "crreg.service"}},
 		Monitor: api.MonitorTargets{Paths: []string{"/opt"}, Ports: []int{}, Containers: []string{}, ExternalDeps: []string{}},
 		Dirs:    []string{}})
 	return api.Step{Intent: api.IntentServiceRegister, Target: "crreg", Payload: b}
+}
+
+// crreloadUnit is a vendor unit with a reload command, registered as
+// the registration-only service crreload (no airctl service renders a
+// reload command).
+const crreloadUnit = "crreload.service"
+
+// crreloadUp writes, starts and registers crreload once.
+func crreloadUp(t *testing.T) {
+	t.Helper()
+	if !exists("/etc/systemd/system/" + crreloadUnit) {
+		writeUnit(t, crreloadUnit, "[Service]\nExecStart=/usr/bin/sleep infinity\nExecReload=/bin/true\n")
+	}
+	if a, _ := unitState(t, crreloadUnit); a != "active" {
+		if _, err := units(t).Start(context.Background(), crreloadUnit); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if !registered(t, "crreload") {
+		b, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "registered",
+			Ref:     api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: crreloadUnit}},
+			Monitor: api.MonitorTargets{Paths: []string{"/opt"}, Ports: []int{}, Containers: []string{}, ExternalDeps: []string{}},
+			Dirs:    []string{}})
+		rawOK(t, rawPlan("setup", "crreload", api.Step{Intent: api.IntentServiceRegister, Target: "crreload", Payload: b}))
+	}
 }
 
 // fileDigest is the sha256 of a file ("" = none), the expect of a drop-in step.
@@ -369,7 +398,9 @@ func crashCases(t *testing.T) []crashCase {
 		reset("crplan.service")
 		q("service", "create", "crplan", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 		q("service", "install", "crplan")
-		q("service", "start", "crplan")
+		if a, _ := unitState(t, "crplan.service"); a != "active" {
+			q("service", "start", "crplan")
+		}
 	}
 	crdropUp := func() {
 		reset("crdrop.service")
@@ -457,6 +488,14 @@ func crashCases(t *testing.T) []crashCase {
 			func(t *testing.T, c bool) {
 				if _, f := unitState(t, "crplan.service"); (f == "enabled") == c {
 					t.Errorf("crplan.service %s, committed=%v", f, c)
+				}
+			}},
+		// service.reload has no undo: whatever the crash point, the unit
+		// keeps running with the same process.
+		{api.OpPlanApply, func(t *testing.T) { crreloadUp(t); restartPID = mainPID(t, crreloadUnit) }, []string{"%raw", "reload"},
+			func(t *testing.T, c bool) {
+				if a, _ := unitState(t, crreloadUnit); a != "active" || mainPID(t, crreloadUnit) != restartPID {
+					t.Errorf("%s %s, pid %d → %d, committed=%v", crreloadUnit, a, restartPID, mainPID(t, crreloadUnit), c)
 				}
 			}},
 		// unit.dropin.apply: a crashed plan leaves install's drop-in.
@@ -898,7 +937,6 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 	_ = m.ResetFailed(ctx, "crapply.service")
 	q("service", "create", "crapply", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 	q("service", "install", "crapply")
-	q("service", "start", "crapply")
 	q("service", "set-desired", "crapply", "--policy", "apply")
 	defer func() {
 		q("service", "uninstall", "crapply")
@@ -962,7 +1000,6 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 	_ = m.ResetFailed(ctx, "crauto.service")
 	q("service", "create", "crauto", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 	q("service", "install", "crauto")
-	q("service", "start", "crauto")
 	q("service", "set-desired", "crauto", "--policy", "auto")
 	defer func() {
 		_ = as("adm1", "service", "set-desired", "crauto", "--policy", "report", "--yes")

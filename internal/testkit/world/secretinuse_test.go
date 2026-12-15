@@ -20,12 +20,11 @@ func agentWithSecret(t *testing.T, w *World) {
 		t.Fatal(err)
 	}
 	if err := create(w, "alice", "agent", func(s *api.ServiceSpec) {
-		s.Credentials = []api.ServiceCredential{{Name: "token", Ref: "secret://agent/token", Deliver: "env:AGENT_TOKEN"}}
+		s.Runtime.Systemd.Credentials = []api.ServiceCredential{{Name: "token", Ref: "secret://agent/token", Deliver: "env:AGENT_TOKEN"}}
 	}); err != nil {
 		t.Fatal(err)
 	}
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "agent"}, nil)
-	w.Must("alice", api.OpServiceStart, api.NameParams{Name: "agent"}, nil)
 }
 
 const firstCred = "/aircreach/.system/state/secrets/agent/token/1.cred"

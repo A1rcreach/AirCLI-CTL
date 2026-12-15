@@ -10,8 +10,7 @@ import (
 
 func create(w *World, user, name string, mut func(*api.ServiceSpec)) error {
 	s := api.ServiceSpec{Name: name, Kind: "server",
-		Exec: api.ServiceExec{Argv: []string{"/aircreach/server/" + name + "/run"}},
-		Unit: api.ServiceUnit{ReadWritePaths: []string{"data"}}}
+		Runtime: api.RuntimeSpec{Kind: "systemd", Systemd: &api.SystemdSpec{Exec: api.ServiceExec{Argv: []string{"/aircreach/server/" + name + "/run"}}, Unit: api.ServiceUnit{ReadWritePaths: []string{"data"}}}}}
 	if mut != nil {
 		mut(&s)
 	}
@@ -70,17 +69,17 @@ func TestServiceLifecycle(t *testing.T) {
 	}
 	var info api.ServiceInfo
 	w.Must("bob", api.OpServiceStatus, api.NameParams{Name: "web"}, &info)
-	if info.ActiveState != "active" || !info.Installed || info.Backend != "systemd" {
+	if info.Phase != "running" || !info.Installed || info.Runtime != "systemd" {
 		t.Fatalf("%+v", info)
 	}
 	w.Must("bob", api.OpServiceStop, api.NameParams{Name: "web"}, nil)
 	w.Must("bob", api.OpServiceStart, api.NameParams{Name: "web"}, nil)
 	w.Must("bob", api.OpServiceDisable, api.NameParams{Name: "web"}, nil)
-	if r := show(t, w, "bob", "web"); *r.Spec.Desired.Enabled || r.Info.FileState != "disabled" {
+	if r := show(t, w, "bob", "web"); *r.Spec.Desired.Enabled || fileState(r.Info) != "disabled" {
 		t.Fatalf("after disable: %+v", r.Info)
 	}
 	w.Must("bob", api.OpServiceEnable, api.NameParams{Name: "web"}, nil)
-	if r := show(t, w, "bob", "web"); !*r.Spec.Desired.Enabled || r.Info.FileState != "enabled" || !r.Plain || r.Stale {
+	if r := show(t, w, "bob", "web"); !*r.Spec.Desired.Enabled || fileState(r.Info) != "enabled" || !r.Plain || r.Stale {
 		t.Fatalf("after enable: %+v", r)
 	}
 	w.Must("bob", api.OpServiceUninstall, api.ServiceUninstallParams{Name: "web"}, nil)
@@ -89,7 +88,7 @@ func TestServiceLifecycle(t *testing.T) {
 	}
 	w.Must("bob", api.OpServiceDelete, api.NameParams{Name: "web"}, nil)
 	var list api.ServiceListResult
-	w.Must("bob", api.OpServiceList, api.ServiceListParams{}, &list)
+	w.Must("bob", api.OpServiceList, api.Empty{}, &list)
 	if len(list.Services) != 0 {
 		t.Fatalf("%+v", list)
 	}
@@ -108,11 +107,13 @@ func TestServiceUpdate(t *testing.T) {
 	}
 	w.Must("bob", api.OpServiceInstall, api.NameParams{Name: "web"}, nil)
 	// an installed service keeps its unit until the next install
-	if err := update(t, w, "bob", "web", func(s *api.ServiceSpec) { s.Exec.Argv = append(s.Exec.Argv, "--verbose") }); err != nil {
+	if err := update(t, w, "bob", "web", func(s *api.ServiceSpec) {
+		s.Runtime.Systemd.Exec.Argv = append(s.Runtime.Systemd.Exec.Argv, "--verbose")
+	}); err != nil {
 		t.Fatal(err)
 	}
 	r := show(t, w, "bob", "web")
-	if !r.Stale || len(r.Spec.Exec.Argv) != 2 {
+	if !r.Stale || len(r.Spec.Runtime.Systemd.Exec.Argv) != 2 {
 		t.Fatalf("after update: %+v", r)
 	}
 	w.Must("bob", api.OpServiceInstall, api.NameParams{Name: "web"}, nil)
@@ -123,8 +124,7 @@ func TestServiceUpdate(t *testing.T) {
 	// fixed fields
 	for _, mut := range []func(*api.ServiceSpec){
 		func(s *api.ServiceSpec) { s.Kind = "workspace" },
-		func(s *api.ServiceSpec) { s.Unit.Name = "other.service" },
-		func(s *api.ServiceSpec) { s.Backend = "nohup" },
+		func(s *api.ServiceSpec) { s.Runtime.Systemd.Unit.Name = "other.service" },
 	} {
 		if err := update(t, w, "alice", "web", mut); Code(err) != api.CodeConflict {
 			t.Errorf("fixed field changed: %v", err)
@@ -136,11 +136,11 @@ func TestServiceUpdate(t *testing.T) {
 		t.Fatalf("stale revision accepted: %v", err)
 	}
 	// a privileged result needs a grant that allows privileged services
-	if err := update(t, w, "bob", "web", func(s *api.ServiceSpec) { s.Kind = "server"; s.Unit.Hardening = "relaxed" }); Code(err) != api.CodeDenied {
+	if err := update(t, w, "bob", "web", func(s *api.ServiceSpec) { s.Kind = "server"; s.Runtime.Systemd.Unit.Hardening = "relaxed" }); Code(err) != api.CodeDenied {
 		t.Fatalf("bob made the service privileged: %v", err)
 	}
 	// secrets never enter the contract
-	err := update(t, w, "bob", "web", func(s *api.ServiceSpec) { s.Exec.Env = map[string]string{"API_TOKEN": "hunter2"} })
+	err := update(t, w, "bob", "web", func(s *api.ServiceSpec) { s.Runtime.Systemd.Exec.Env = map[string]string{"API_TOKEN": "hunter2"} })
 	if Code(err) != api.CodeUnsafe || strings.Contains(err.Error(), "hunter2") {
 		t.Fatalf("secret env accepted or echoed: %v", err)
 	}
@@ -171,10 +171,10 @@ func TestRunAsNeedsAdminApprovalBoundToSpec(t *testing.T) { // SEC-H1
 	w := New(t)
 	w.Permit("bob", "service.*")
 	w.Accounts.AddUser("svcuser")
-	if err := create(w, "bob", "api", func(s *api.ServiceSpec) { s.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }); Code(err) != api.CodeDenied {
+	if err := create(w, "bob", "api", func(s *api.ServiceSpec) { s.Runtime.Systemd.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }); Code(err) != api.CodeDenied {
 		t.Fatalf("bob created a privileged service: %v", err)
 	}
-	if err := create(w, "alice", "api", func(s *api.ServiceSpec) { s.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }); err != nil {
+	if err := create(w, "alice", "api", func(s *api.ServiceSpec) { s.Runtime.Systemd.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeDenied {
@@ -188,14 +188,14 @@ func TestRunAsNeedsAdminApprovalBoundToSpec(t *testing.T) { // SEC-H1
 	}
 	w.Must("alice", api.OpServiceRunAsApprove, api.ApproveRunAsParams{Name: "api", User: "svcuser", Group: "svcuser", Reason: "needs own uid"}, nil)
 	// changing what runs after approval invalidates it
-	if err := update(t, w, "alice", "api", func(s *api.ServiceSpec) { s.Exec.Argv = []string{"/bin/other"} }); err != nil {
+	if err := update(t, w, "alice", "api", func(s *api.ServiceSpec) { s.Runtime.Systemd.Exec.Argv = []string{"/bin/other"} }); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("install with stale approval: %v", err)
 	}
 	// changing what is only watched does not
-	if err := update(t, w, "alice", "api", func(s *api.ServiceSpec) { s.Exec.Argv = []string{"/aircreach/server/api/run"} }); err != nil {
+	if err := update(t, w, "alice", "api", func(s *api.ServiceSpec) { s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/server/api/run"} }); err != nil {
 		t.Fatal(err)
 	}
 	w.Must("alice", api.OpServiceRunAsApprove, api.ApproveRunAsParams{Name: "api", User: "svcuser", Group: "svcuser", Reason: "again"}, nil)
@@ -225,7 +225,7 @@ func TestRunAsNeedsAdminApprovalBoundToSpec(t *testing.T) { // SEC-H1
 func TestDeleteForgetsApprovals(t *testing.T) {
 	w := New(t)
 	w.Accounts.AddUser("svcuser")
-	runAs := func(s *api.ServiceSpec) { s.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }
+	runAs := func(s *api.ServiceSpec) { s.Runtime.Systemd.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }
 	if err := create(w, "alice", "api", runAs); err != nil {
 		t.Fatal(err)
 	}
@@ -245,7 +245,7 @@ func TestDeleteForgetsApprovals(t *testing.T) {
 func TestRunAsRefusesPrivilegedIdentities(t *testing.T) {
 	w := New(t)
 	for _, c := range []struct{ u, g string }{{"root", "root"}, {"alice", "alice"}, {"ops", "sudo"}, {"ops", "docker"}} {
-		err := create(w, "alice", "x", func(s *api.ServiceSpec) { s.Run = api.RunIdentity{User: c.u, Group: c.g} })
+		err := create(w, "alice", "x", func(s *api.ServiceSpec) { s.Runtime.Systemd.Run = api.RunIdentity{User: c.u, Group: c.g} })
 		if Code(err) != api.CodeUnsafe && Code(err) != api.CodeInvalid {
 			t.Errorf("run-as %s:%s accepted: %v", c.u, c.g, err)
 		}
@@ -260,7 +260,7 @@ func TestRelaxedHardeningNeedsSandboxApproval(t *testing.T) {
 	if err := w.As("alice", api.OpServiceSandboxApprove, api.ApproveSandboxParams{Name: "jit", Reason: "jit"}, nil); Code(err) != api.CodeInvalid {
 		t.Fatalf("approved strict hardening: %v", err)
 	}
-	if err := update(t, w, "alice", "jit", func(s *api.ServiceSpec) { s.Unit.Hardening = "relaxed" }); err != nil {
+	if err := update(t, w, "alice", "jit", func(s *api.ServiceSpec) { s.Runtime.Systemd.Unit.Hardening = "relaxed" }); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "jit"}, nil); Code(err) != api.CodeDenied {
@@ -297,20 +297,22 @@ func TestDependsOnIsStoredNotEnforced(t *testing.T) {
 
 func TestRegisteredServicesAreNeverChanged(t *testing.T) {
 	w := New(t)
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "ext", Kind: "server", Unit: "ext.service", Paths: []string{"/opt/ext"}}, nil)
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "ext", Kind: "server", Ref: sdRef("ext.service"), Paths: []string{"/opt/ext"}}, nil)
 	for _, op := range []api.Op{api.OpServiceStart, api.OpServiceStop, api.OpServiceInstall, api.OpServiceEnable} {
 		if err := w.As("alice", op, api.NameParams{Name: "ext"}, nil); Code(err) != api.CodeConflict {
 			t.Errorf("%s on a registration: %v", op, err)
 		}
 	}
-	// nohup: observe-only, no unit
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "loop", Kind: "workspace", Backend: "nohup", Paths: []string{"/opt/loop"}}, nil)
-	var info api.ServiceInfo
-	w.Must("alice", api.OpServiceStatus, api.NameParams{Name: "loop"}, &info)
-	if info.Backend != "nohup" || info.ActiveState != "inactive" || info.Target != "/opt/loop" {
-		t.Fatalf("%+v", info)
+	// a registration names its runtime object
+	if err := w.As("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "bad", Kind: "server", Paths: []string{"/opt/bad"}}, nil); Code(err) != api.CodeInvalid {
+		t.Fatalf("registration without a unit: %v", err)
 	}
-	if err := w.As("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "bad", Kind: "server", Backend: "nohup", Unit: "bad.service"}, nil); Code(err) != api.CodeInvalid {
-		t.Fatalf("nohup with a unit: %v", err)
+}
+
+// fileState is the unit file state a status reports.
+func fileState(info api.ServiceInfo) string {
+	if info.Native == nil || info.Native.Systemd == nil {
+		return ""
 	}
+	return info.Native.Systemd.UnitFileState
 }

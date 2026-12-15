@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 14,
-      "loc": 5497
+      "loc": 5633
     },
     {
       "level": 0,
@@ -28,7 +28,7 @@
       ],
       "z": 0,
       "packages": 12,
-      "loc": 4662
+      "loc": 4805
     },
     {
       "level": 1,
@@ -39,7 +39,7 @@
       ],
       "z": 90,
       "packages": 18,
-      "loc": 4419
+      "loc": 4546
     },
     {
       "level": 2,
@@ -51,7 +51,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 1741
+      "loc": 1897
     },
     {
       "level": 3,
@@ -64,8 +64,8 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 38,
-      "loc": 9028
+      "packages": 37,
+      "loc": 9169
     },
     {
       "level": 4,
@@ -82,7 +82,7 @@
       ],
       "z": 360,
       "packages": 39,
-      "loc": 20986
+      "loc": 21265
     },
     {
       "level": 5,
@@ -104,7 +104,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 4443
+      "loc": 4513
     },
     {
       "level": 7,
@@ -114,7 +114,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1165
+      "loc": 1163
     }
   ],
   "nodes": [
@@ -126,7 +126,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 1020,
+      "loc": 1018,
       "testLoc": 604,
       "files": [
         {
@@ -147,7 +147,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 363
+          "loc": 361
         },
         {
           "name": "gatewayproc.go",
@@ -169,7 +169,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 55,
+      "imports": 54,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -215,8 +215,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 241.3,
-      "y": 102,
+      "x": 237.6,
+      "y": 100.5,
       "z": 282
     },
     {
@@ -227,7 +227,7 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 618,
+      "loc": 625,
       "testLoc": 189,
       "files": [
         {
@@ -236,7 +236,7 @@
         },
         {
           "name": "registry.go",
-          "loc": 92
+          "loc": 99
         },
         {
           "name": "sqlite.go",
@@ -248,8 +248,8 @@
       ],
       "imports": 8,
       "importedBy": 3,
-      "x": -22.5,
-      "y": 261,
+      "x": -22.1,
+      "y": 257.1,
       "z": 282
     },
     {
@@ -260,7 +260,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 3558,
+      "loc": 3701,
       "testLoc": 144,
       "files": [
         {
@@ -281,7 +281,7 @@
         },
         {
           "name": "events.go",
-          "loc": 181
+          "loc": 186
         },
         {
           "name": "forward.go",
@@ -309,7 +309,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 1404
+          "loc": 1542
         },
         {
           "name": "plan.go",
@@ -547,7 +547,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 418,
+      "loc": 453,
       "testLoc": 22,
       "files": [
         {
@@ -577,9 +577,13 @@
         {
           "name": "restart.go",
           "loc": 73
+        },
+        {
+          "name": "runtime.go",
+          "loc": 35
         }
       ],
-      "imports": 10,
+      "imports": 11,
       "importedBy": 12,
       "x": -38,
       "y": 0,
@@ -626,8 +630,8 @@
       "sub": 1,
       "group": "app",
       "module": "app/observe",
-      "doc": "Package observe answers the CTL service's machine reads over the link: state.service (what the machine reports for the registered services — unit state, the unit's configured identity and ExecStart, the main process's identity, drop-ins and the artifact digest — plus the host's listening sockets and running containers), state.units (any unit by name: built-in services, a unit name before a create), state.logs (a unit's journal, redacted), state.host (the machine layout) and state.accounts (passwd and group).",
-      "loc": 319,
+      "doc": "Package observe answers the CTL service's machine reads over the link: state.service (what each registered service's runtime reports: its phase, the runtime's native view, what can be done with it now, the main process's identity and the artifact digest, plus the host's listening sockets and running containers), state.units (any unit by name), state.logs (a service's logs by cursor, redacted), state.stats (a resource sample), state.candidates (what could be adopted), state.host (the machine layout and the runtimes' availability) and state.accounts (passwd and group).",
+      "loc": 449,
       "testLoc": 0,
       "files": [
         {
@@ -636,7 +640,7 @@
         },
         {
           "name": "observe.go",
-          "loc": 261
+          "loc": 391
         }
       ],
       "imports": 10,
@@ -719,7 +723,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the CTL service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 2660,
+      "loc": 2696,
       "testLoc": 175,
       "files": [
         {
@@ -739,6 +743,10 @@
           "loc": 240
         },
         {
+          "name": "lifecycle.go",
+          "loc": 137
+        },
+        {
           "name": "linkca.go",
           "loc": 162
         },
@@ -752,15 +760,11 @@
         },
         {
           "name": "services.go",
-          "loc": 309
+          "loc": 318
         },
         {
           "name": "sitecerts.go",
           "loc": 632
-        },
-        {
-          "name": "units.go",
-          "loc": 110
         }
       ],
       "imports": 17,
@@ -851,7 +855,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 635,
+      "loc": 638,
       "testLoc": 313,
       "files": [
         {
@@ -860,7 +864,7 @@
         },
         {
           "name": "scheduler.go",
-          "loc": 77
+          "loc": 80
         },
         {
           "name": "wiring.go",
@@ -933,7 +937,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 2818,
+      "loc": 2876,
       "testLoc": 144,
       "files": [
         {
@@ -970,7 +974,7 @@
         },
         {
           "name": "root.go",
-          "loc": 320
+          "loc": 322
         },
         {
           "name": "secret.go",
@@ -978,7 +982,7 @@
         },
         {
           "name": "service.go",
-          "loc": 381
+          "loc": 437
         },
         {
           "name": "setting.go",
@@ -1038,8 +1042,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -217.2,
-      "y": 59.3,
+      "x": -213.3,
+      "y": 58.4,
       "z": 282
     },
     {
@@ -1063,8 +1067,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -231.5,
-      "y": 89,
+      "x": -227.6,
+      "y": 88.1,
       "z": 282
     },
     {
@@ -1089,8 +1093,8 @@
       ],
       "imports": 6,
       "importedBy": 2,
-      "x": -263.7,
-      "y": 96.3,
+      "x": -259.8,
+      "y": 95.4,
       "z": 282
     },
     {
@@ -1111,8 +1115,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -135.3,
-      "y": -224.4,
+      "x": -133.2,
+      "y": -221,
       "z": 282
     },
     {
@@ -1133,8 +1137,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": -289.4,
-      "y": 75.8,
+      "x": -285.5,
+      "y": 74.9,
       "z": 282
     },
     {
@@ -1155,8 +1159,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -289.4,
-      "y": 42.8,
+      "x": -285.5,
+      "y": 41.9,
       "z": 282
     },
     {
@@ -1177,8 +1181,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -263.7,
-      "y": 22.3,
+      "x": -259.8,
+      "y": 21.3,
       "z": 282
     },
     {
@@ -1254,8 +1258,8 @@
       ],
       "imports": 11,
       "importedBy": 3,
-      "x": -231.5,
-      "y": 29.6,
+      "x": -227.6,
+      "y": 28.7,
       "z": 282
     },
     {
@@ -1692,12 +1696,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package reconcile is the CTL service's desired-vs-actual use case: it compares the service records (Services) with the machine facts the daemon reports (state.service), keeps the drift of the last pass in ctl.db (reconcile_drift), announces only changed drift, offers admin plans bound to the observed state (reconcile.plan / reconcile.apply) and issues the corrections the auto policy permits as plans of unit intents (plan.apply).",
-      "loc": 936,
+      "loc": 949,
       "testLoc": 0,
       "files": [
         {
           "name": "apply.go",
-          "loc": 161
+          "loc": 175
         },
         {
           "name": "loop.go",
@@ -1709,7 +1713,7 @@
         },
         {
           "name": "observe.go",
-          "loc": 168
+          "loc": 167
         },
         {
           "name": "plan.go",
@@ -1772,8 +1776,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the CTL service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege approvals, kept in ctl.db.",
-      "loc": 1853,
-      "testLoc": 533,
+      "loc": 1915,
+      "testLoc": 577,
       "files": [
         {
           "name": "approval.go",
@@ -1781,7 +1785,7 @@
         },
         {
           "name": "change.go",
-          "loc": 208
+          "loc": 217
         },
         {
           "name": "credentials.go",
@@ -1789,15 +1793,15 @@
         },
         {
           "name": "lifecycle.go",
-          "loc": 336
+          "loc": 349
         },
         {
           "name": "module.go",
-          "loc": 316
+          "loc": 321
         },
         {
           "name": "query.go",
-          "loc": 301
+          "loc": 305
         },
         {
           "name": "settings.go",
@@ -1805,10 +1809,10 @@
         },
         {
           "name": "write.go",
-          "loc": 315
+          "loc": 346
         }
       ],
-      "imports": 11,
+      "imports": 12,
       "importedBy": 1,
       "x": 186.6,
       "y": -118.5,
@@ -2104,12 +2108,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package reconcile compares the desired state of a service (the CTL service's records) with what the daemon reports of the machine (state.service, state.owned) and returns the drift.",
-      "loc": 431,
-      "testLoc": 201,
+      "loc": 421,
+      "testLoc": 189,
       "files": [
         {
           "name": "reconcile.go",
-          "loc": 431
+          "loc": 421
         }
       ],
       "imports": 1,
@@ -2148,24 +2152,24 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package service is the service contract: who a service is, as whom and how it runs, what airctl watches about it and which state it should be in.",
-      "loc": 659,
-      "testLoc": 188,
+      "loc": 694,
+      "testLoc": 203,
       "files": [
         {
           "name": "desired.go",
-          "loc": 71
+          "loc": 67
         },
         {
           "name": "facts.go",
-          "loc": 30
+          "loc": 31
         },
         {
           "name": "spec.go",
-          "loc": 298
+          "loc": 319
         },
         {
           "name": "validate.go",
-          "loc": 260
+          "loc": 277
         }
       ],
       "imports": 4,
@@ -2205,7 +2209,7 @@
       "module": "control/domain",
       "doc": "Package unit translates a service contract into the systemd settings airctl overrides for it.",
       "loc": 205,
-      "testLoc": 120,
+      "testLoc": 119,
       "files": [
         {
           "name": "render.go",
@@ -2320,7 +2324,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the CTL service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 1450,
+      "loc": 1462,
       "testLoc": 677,
       "files": [
         {
@@ -2329,7 +2333,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 318
+          "loc": 330
         },
         {
           "name": "link.go",
@@ -2496,8 +2500,8 @@
       "group": "domain",
       "module": "domain/machine",
       "doc": "Package machine is the daemon's safety floor for machine intents: rules that hold whatever the CTL service renders, so a compromised CTL service can change services only within them and never gains root (daemon-spi §7.3).",
-      "loc": 427,
-      "testLoc": 156,
+      "loc": 529,
+      "testLoc": 212,
       "files": [
         {
           "name": "baseunit.go",
@@ -2516,12 +2520,16 @@
           "loc": 71
         },
         {
+          "name": "phase.go",
+          "loc": 79
+        },
+        {
           "name": "service.go",
-          "loc": 101
+          "loc": 124
         }
       ],
       "imports": 4,
-      "importedBy": 13,
+      "importedBy": 14,
       "x": 15.4,
       "y": -86.6,
       "z": 102
@@ -2535,7 +2543,7 @@
       "module": "domain/monitor",
       "doc": "Package monitor is the pure model of the /aircreach monitor: it classifies top-level entries against the service registry, decides which observed paths are external dependencies of an entry, turns observations into deduplicated findings, and judges a post-deploy health check.",
       "loc": 489,
-      "testLoc": 119,
+      "testLoc": 121,
       "files": [
         {
           "name": "check.go",
@@ -2569,7 +2577,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 51,
+      "importedBy": 50,
       "x": 38,
       "y": 0,
       "z": 0
@@ -2592,8 +2600,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 233.6,
-      "y": -198,
+      "x": 227,
+      "y": -195,
       "z": 282
     },
     {
@@ -2614,8 +2622,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 226.5,
-      "y": -169.2,
+      "x": 219.2,
+      "y": -166,
       "z": 282
     },
     {
@@ -2636,8 +2644,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 206.8,
-      "y": -147,
+      "x": 198,
+      "y": -144.7,
       "z": 282
     },
     {
@@ -2662,8 +2670,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 179.1,
-      "y": -136.4,
+      "x": 169,
+      "y": -137,
       "z": 282
     },
     {
@@ -2684,30 +2692,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 149.6,
-      "y": -140,
-      "z": 282
-    },
-    {
-      "id": "internal/host/nohup",
-      "layer": "L3b SPI 默认实现",
-      "level": 3,
-      "sub": 1,
-      "group": "host",
-      "module": "host",
-      "doc": "Package nohup is the observe-only backend for processes started outside any service manager (nohup, screen, a shell loop).",
-      "loc": 73,
-      "testLoc": 43,
-      "files": [
-        {
-          "name": "nohup.go",
-          "loc": 73
-        }
-      ],
-      "imports": 3,
-      "importedBy": 2,
-      "x": 125.2,
-      "y": -156.9,
+      "x": 140,
+      "y": -144.7,
       "z": 282
     },
     {
@@ -2728,8 +2714,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 111.4,
-      "y": -183.1,
+      "x": 118.8,
+      "y": -166,
       "z": 282
     },
     {
@@ -2750,8 +2736,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 111.4,
-      "y": -212.8,
+      "x": 111,
+      "y": -195,
       "z": 282
     },
     {
@@ -2772,8 +2758,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 125.2,
-      "y": -239.1,
+      "x": 118.8,
+      "y": -224,
       "z": 282
     },
     {
@@ -2794,8 +2780,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 149.6,
-      "y": -255.9,
+      "x": 140,
+      "y": -245.2,
       "z": 282
     },
     {
@@ -2816,8 +2802,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 179.1,
-      "y": -259.5,
+      "x": 169,
+      "y": -253,
       "z": 282
     },
     {
@@ -2827,27 +2813,27 @@
       "sub": 1,
       "group": "host",
       "module": "host",
-      "doc": "Package systemd is the systemd service backend: it reports a registered service's unit through the Units (D-Bus) and UnitFiles ports it is given.",
-      "loc": 501,
-      "testLoc": 191,
+      "doc": "Package systemd is the systemd runtime: it reads and acts on a registered service's unit through the Units (D-Bus) and UnitFiles ports it is given.",
+      "loc": 684,
+      "testLoc": 401,
       "files": [
         {
           "name": "backend.go",
-          "loc": 63
+          "loc": 202
         },
         {
           "name": "manager.go",
-          "loc": 209
+          "loc": 216
         },
         {
           "name": "unitfile.go",
-          "loc": 229
+          "loc": 266
         }
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 2,
-      "x": 206.8,
-      "y": -249,
+      "x": 198,
+      "y": -245.2,
       "z": 282
     },
     {
@@ -2868,8 +2854,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 226.5,
-      "y": -226.8,
+      "x": 219.2,
+      "y": -224,
       "z": 282
     },
     {
@@ -2974,7 +2960,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 19,
+      "importedBy": 20,
       "x": 155.5,
       "y": 28.6,
       "z": 270
@@ -2987,12 +2973,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package dbusx is the system-bus primitive for systemd (org.freedesktop.systemd1): connection, Subscribe, job correlation through JobRemoved (subscribed before the call), PropertiesChanged delivery on exact unit object paths, and typed property reads.",
-      "loc": 573,
+      "loc": 597,
       "testLoc": 40,
       "files": [
         {
           "name": "dbusx.go",
-          "loc": 573
+          "loc": 597
         }
       ],
       "external": [
@@ -3217,7 +3203,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 3,
+      "importedBy": 1,
       "x": 81.3,
       "y": -64.3,
       "z": 270
@@ -3283,7 +3269,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 23,
+      "importedBy": 24,
       "x": 52.1,
       "y": 143.1,
       "z": 36
@@ -3395,7 +3381,7 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the daemon's service provider interface: the only way it touches the machine.",
-      "loc": 526,
+      "loc": 682,
       "testLoc": 0,
       "files": [
         {
@@ -3408,7 +3394,7 @@
         },
         {
           "name": "backend.go",
-          "loc": 75
+          "loc": 222
         },
         {
           "name": "creds.go",
@@ -3432,7 +3418,7 @@
         },
         {
           "name": "units.go",
-          "loc": 115
+          "loc": 124
         },
         {
           "name": "watch.go",
@@ -3440,7 +3426,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 29,
+      "importedBy": 28,
       "x": -15,
       "y": -26,
       "z": 180
@@ -3453,9 +3439,13 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spitest is the SPI's contract: suites every implementation of an interface passes, the default ones (internal/host/*) and the test doubles (internal/testkit/hostfake) alike, so a test that runs on the fake means the same on the machine.",
-      "loc": 167,
+      "loc": 225,
       "testLoc": 0,
       "files": [
+        {
+          "name": "backend.go",
+          "loc": 58
+        },
         {
           "name": "spitest.go",
           "loc": 167
@@ -3585,12 +3575,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakesystemd runs a private dbus-daemon and exports a fake org.freedesktop.systemd1 with the subset of the Manager API airctl uses.",
-      "loc": 392,
+      "loc": 429,
       "testLoc": 0,
       "files": [
         {
           "name": "fake.go",
-          "loc": 392
+          "loc": 429
         }
       ],
       "external": [
@@ -3610,7 +3600,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1515,
+      "loc": 1561,
       "testLoc": 21,
       "files": [
         {
@@ -3651,7 +3641,7 @@
         },
         {
           "name": "units.go",
-          "loc": 446
+          "loc": 492
         }
       ],
       "imports": 6,
@@ -3690,8 +3680,8 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the daemon (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the CTL service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 844,
-      "testLoc": 7218,
+      "loc": 839,
+      "testLoc": 7387,
       "files": [
         {
           "name": "audit.go",
@@ -3703,10 +3693,10 @@
         },
         {
           "name": "world.go",
-          "loc": 628
+          "loc": 623
         }
       ],
-      "imports": 31,
+      "imports": 29,
       "importedBy": 0,
       "x": 23.7,
       "y": 41,
@@ -4030,10 +4020,6 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/host/nohup"
-    },
-    {
-      "from": "cmd/airctl",
       "to": "internal/host/packages"
     },
     {
@@ -4335,6 +4321,10 @@
     {
       "from": "internal/app/module",
       "to": "internal/domain/layout"
+    },
+    {
+      "from": "internal/app/module",
+      "to": "internal/domain/machine"
     },
     {
       "from": "internal/app/module",
@@ -5414,6 +5404,10 @@
     },
     {
       "from": "internal/control/app/service",
+      "to": "internal/primitive/sha256hex"
+    },
+    {
+      "from": "internal/control/app/service",
       "to": "internal/secretref"
     },
     {
@@ -5853,18 +5847,6 @@
       "to": "internal/spi"
     },
     {
-      "from": "internal/host/nohup",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/host/nohup",
-      "to": "internal/primitive/procfs"
-    },
-    {
-      "from": "internal/host/nohup",
-      "to": "internal/spi"
-    },
-    {
       "from": "internal/host/packages",
       "to": "internal/primitive/execx"
     },
@@ -5919,6 +5901,10 @@
     {
       "from": "internal/host/systemd",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/host/systemd",
+      "to": "internal/primitive/clock"
     },
     {
       "from": "internal/host/systemd",
@@ -6142,10 +6128,6 @@
     },
     {
       "from": "internal/testkit/world",
-      "to": "internal/host/nohup"
-    },
-    {
-      "from": "internal/testkit/world",
       "to": "internal/host/systemd"
     },
     {
@@ -6155,10 +6137,6 @@
     {
       "from": "internal/testkit/world",
       "to": "internal/primitive/ids"
-    },
-    {
-      "from": "internal/testkit/world",
-      "to": "internal/primitive/procfs"
     },
     {
       "from": "internal/testkit/world",
@@ -6218,10 +6196,10 @@
     }
   ],
   "stats": {
-    "packages": 131,
-    "loc": 52344,
-    "testLoc": 19786,
-    "edges": 584,
+    "packages": 130,
+    "loc": 53394,
+    "testLoc": 20226,
+    "edges": 581,
     "violations": 0,
     "unassigned": 0
   }

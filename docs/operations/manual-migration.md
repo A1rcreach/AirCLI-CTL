@@ -38,13 +38,13 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 
 | 旧 `type` / 状态 | 新做法 |
 |---|---|
-| 普通托管服务（type 不以 `-manual` 结尾，unit = `<name>.service`，由旧版生成） | `airctl service create NAME --kind K --exec …（逐个参数）--rw-path … --workdir … --env-path K=REL … --restart … [--port P]… [--monitor-path P]…`（也可写成 JSON 契约用 `--from-file`），然后 `airctl service install NAME`。因为 unit 已存在，create 需要管理员执行；install 会因"unit 已存在且未收编"被拒——先 `airctl service adopt NAME.service --name NAME --kind K` 再 install。安装后对比新旧 unit（`airctl service unit NAME`）确认差异只在加固项。 |
+| 普通托管服务（type 不以 `-manual` 结尾，unit = `<name>.service`，由旧版生成） | `airctl service create NAME --kind K --exec …（逐个参数）--rw-path … --workdir … --env-path K=REL … --restart … [--port P]… [--monitor-path P]…`（也可写成 JSON 契约用 `--from-file`），然后 `airctl service install NAME`。因为 unit 已存在，create 需要管理员执行；install 会因"unit 已存在且未收编"被拒——先 `airctl service adopt NAME.service --name NAME --kind K`（先显示将记录的契约再确认；`--dry-run` 只显示）再 install。安装后对比新旧 unit（`airctl service unit NAME`）确认差异只在加固项。 |
 | 有运行身份 / 沙箱例外的服务 | 运行身份写进契约：create 时加 `--run-user U --run-group G`（沙箱例外：`--hardening relaxed`）；这样的契约不是普通服务，只有管理员或带 `--allow-privileged` 授权的组能创建。install 前：把服务目录改为 root 所有、组/他人不可写（M2），然后 `airctl service run-as approve NAME --user U --group G --reason …`（身份必须与契约一致）或 `sandbox approve NAME --reason …`。旧批准不沿用。 |
 | 旧 spec 的 `environment` 里有密钥（token/password 等）的服务 | 新契约拒绝明文密钥（AIR-UNSAFE，且不回显值）。先把密钥存成 secret：`airctl secret set NAME`（终端无回显输入；脚本用 `--from-stdin --yes`（stdin 承载值，确认只能用 `--yes`），绝不放命令行参数），再在 create 时去掉这些变量、改为 `--credential CRED=<secret 引用>,deliver=env:KEY`（或 `file` / `arg:N`）。install 时 unit 只写 `LoadCredentialEncrypted=`，值由 systemd 解密进服务私有的 `$CREDENTIALS_DIRECTORY`；env/arg 交付经 `airctl __credexec` 启动器注入（无 shell）。轮换：`airctl secret rotate NAME`（自动重渲染并重启所有绑定且已安装的服务），确认后 `airctl secret prune NAME` 删除旧版本。 |
-| `*-manual`（手工部署，如 komari compose、komari-agent 二进制） | `airctl service register NAME --kind K [--unit U] [--backend nohup] [--port P]… --monitor-path PATH… [--container C]… [--external-dep P]… [--run-user U --run-group G] --note "…"`（只登记不管理；旧 `target` 写成第一个 `--monitor-path`；没有 unit、靠 nohup/screen 跑的进程用 `--backend nohup`，按可执行文件路径观测，永不启停） |
+| `*-manual`（手工部署，如 komari compose、komari-agent 二进制） | `airctl service register NAME --kind K --unit U [--port P]… --monitor-path PATH… [--container C]… [--external-dep P]… [--run-user U --run-group G] --note "…"`（只登记不管理；旧 `target` 写成第一个 `--monitor-path`；每个登记都要有 unit：靠 nohup/screen 跑、没有 unit 的进程先写成一个 unit 再登记，或不登记、只靠监控模块的路径与端口扫描） |
 | 旧版收编过的外部 unit（`unit_origin = adopted`） | 新版没有旧备份：先用旧副本里的 `state/backups/<b>/<unit>.orig` 手工还原原文（`cp` + `daemon-reload`），再走"普通托管服务"那一行的 adopt 流程，让新版重新备份原文 |
 
-每个服务做完后：`airctl service status NAME` 无 drift（`airctl reconcile plan NAME` 没有偏差项；`airctl reconcile status` 显示守护进程循环最近一次保存的漂移，表 `drift_state` 无需迁移，首轮循环自动写入）；需要的话用 `airctl service set-desired NAME --policy apply|auto` 补上策略（默认 report；`auto` 只对普通服务有效，否则 AIR-INVALID）；端口等监控范围属于契约，用 `airctl service show NAME --json` 取出 `spec`、修改后 `airctl service update NAME --from-file spec.json`；`airctl service list --all` 里旧 unit 的分类正确。
+每个服务做完后：`airctl service status NAME` 无 drift（`airctl reconcile plan NAME` 没有偏差项；`airctl reconcile status` 显示守护进程循环最近一次保存的漂移，表 `drift_state` 无需迁移，首轮循环自动写入）；需要的话用 `airctl service set-desired NAME --policy apply|auto` 补上策略（默认 report；`auto` 只对普通服务有效，否则 AIR-INVALID）；端口等监控范围属于契约，用 `airctl service show NAME --json` 取出 `spec`、修改后 `airctl service update NAME --from-file spec.json`；`airctl service candidates` 里不再出现已登记的旧 unit。
 
 ### 3.1 服务操作授权（策略收紧）
 
@@ -301,3 +301,58 @@ airctl 不做改名迁移。升级前手工停用并删除旧的 `/etc/systemd/s
 ### 7.12 远程 CLI 只用双向 TLS（无 schema 变更）
 
 两份配置的 `remote_cli` 都不再有 `trust` 与 `key_file`，认证只有双向 TLS（带着这两个字段启动会被拒绝）：守护进程配置 `"remote_cli":{"cert_file":"/etc/airctl/remote.pem"}`，CTL 配置 `"remote_cli":{"listen":"<地址:端口>","cert_file":"/etc/airctl/remote.pem","session_ttl_seconds":...}`，重启守护进程再重启 CTL 服务；入口的证书包由守护进程生成。每台远端主机：`airctl cert remote request --key ~/.config/airctl/remote.key > req.csr`，把 req.csr 交给管理员；管理员 `airctl cert remote issue <名字> --csr req.csr --out remote.crt`，把 remote.crt（只含证书与 CA 证书，不含私钥）交回；远端以后用 `--remote <地址:端口> --link-cert-key ~/.config/airctl/remote.key --link-cert remote.crt`（或 `AIRCTL_LINK_CERT_KEY`/`AIRCTL_LINK_CERT`）。早先的共享链路密钥文件（`/etc/airctl/remote.key`、`link.key`）不再使用，可以删掉。
+
+### 7.13 服务的运行时变体（S1）：重建两边的 `services` 表
+
+服务契约的 `backend`、`run`、`exec`、`unit`、`credentials` 并进 `runtime` 变体（`{"kind":"systemd","systemd":{run, exec, unit, credentials}}`），nohup 后端删除，每个服务都要有 unit。airctl 不做迁移，升级前停掉 CTL 服务和守护进程，按下面手工重建（root）：
+
+1. 先处理没有 unit 的服务：旧版用 `--backend nohup` 或不带 `--unit` 登记的服务在新版不存在了。记下它们（`sqlite3 /aircreach/.system/state/ctl.db "SELECT name FROM services WHERE backend='nohup' OR json_extract(spec,'$.unit.name')='';"`），删掉（旧版 `airctl service delete NAME`），升级后需要的话给它写一个 unit 再 `service register --unit`。
+2. CTL 服务的 `ctl.db`：
+```sql
+BEGIN;
+CREATE TABLE services_new(
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd')),
+  spec TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  installed INTEGER NOT NULL DEFAULT 0,
+  artifact_digest TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+INSERT INTO services_new SELECT name, kind, origin, 'systemd',
+  json_set(json_remove(spec, '$.backend', '$.run', '$.exec', '$.unit', '$.credentials'), '$.runtime',
+    json_object('kind', 'systemd', 'systemd', json_object(
+      'run', json(json_extract(spec, '$.run')), 'exec', json(json_extract(spec, '$.exec')),
+      'unit', json(json_extract(spec, '$.unit')), 'credentials', json(json_extract(spec, '$.credentials'))))),
+  revision, installed, artifact_digest, note, created_at, updated_at FROM services;
+DROP TABLE services;
+ALTER TABLE services_new RENAME TO services;
+UPDATE services SET spec = json_set(spec, '$.desired.state', 'running') WHERE json_extract(spec, '$.desired.state') = '';
+COMMIT;
+```
+3. 守护进程的 `airctl.db`：
+```sql
+BEGIN;
+CREATE TABLE services_new(
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd')),
+  ref TEXT NOT NULL,
+  installed INTEGER NOT NULL DEFAULT 0,
+  revision INTEGER NOT NULL,
+  run_user TEXT NOT NULL DEFAULT '', run_group TEXT NOT NULL DEFAULT '',
+  program TEXT NOT NULL DEFAULT '',
+  monitor TEXT NOT NULL,
+  dirs TEXT NOT NULL,
+  updated_at INTEGER NOT NULL);
+INSERT INTO services_new SELECT name, kind, origin, 'systemd', json_object('kind', 'systemd', 'systemd', json_object('unit', unit)),
+  installed, revision, run_user, run_group, program, monitor, dirs, updated_at FROM services WHERE backend = 'systemd' AND unit != '';
+DROP TABLE services;
+ALTER TABLE services_new RENAME TO services;
+COMMIT;
+```
+4. 启动守护进程和 CTL 服务。契约摘要（`Digest`）的输入换了形状，旧的运行身份与沙箱批准全部失效：对每个有批准的服务重新 `airctl service run-as approve` / `sandbox approve`，再 `service install`。
+5. 链路与 API 的变化（脚本要改）：生命周期意图从 `unit.start/stop/restart/enable/disable`（target 是 unit）换成 `service.start/stop/restart/reload/enable/disable`（target 是服务名）；`service list --all` 与 `state.units` 的 `all` 删除，改用 `service candidates`；`service create` 没有 `--backend`；`service register` 的 `--unit` 必填；`service adopt` 先 dry-run 再带 preview 提交（CLI 自动完成）；`service status` 的 `active_state/sub_state/file_state/n_restarts/backend/unit` 换成 `runtime/ref/phase/reason/native/capabilities`；`service logs` 返回 `{lines:[{at,text}], cursor, cut}`，带 `--cursor`/`--since` 翻页。

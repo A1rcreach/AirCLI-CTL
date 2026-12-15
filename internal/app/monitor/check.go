@@ -46,7 +46,7 @@ func (m *Module) check(c *module.Call) (any, error) {
 		return nil, err
 	}
 	in := dm.CheckInput{Service: p.Name, Ports: rec.Monitor.Ports, Window: window.String(), Listening: map[int]bool{}}
-	unit := rec.Unit
+	unit := rec.Ref.Unit()
 	if unit != "" && m.Units != nil {
 		before, err := m.Units.Status(c.Ctx, unit)
 		if err == nil && before.LoadState == "loaded" {

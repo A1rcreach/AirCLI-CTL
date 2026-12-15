@@ -177,7 +177,7 @@ func (m *Module) dequeue(ctx context.Context, r port.Redelivery) error {
 }
 
 func references(s svc.Spec, secret string) bool {
-	for _, c := range s.Credentials {
+	for _, c := range s.Runtime.Systemd.Credentials {
 		if ref, err := secretref.Parse(c.Ref); err == nil && ref.Name == secret {
 			return true
 		}
@@ -205,7 +205,7 @@ func (m *Module) redeliver(c *module.Call, rec svc.Record, r port.Redelivery) (a
 		}
 		after := []api.Step{dropin}
 		if active(before) {
-			after = append(after, api.Step{Intent: api.IntentUnitRestart, Target: art.Unit})
+			after = append(after, api.Step{Intent: api.IntentServiceRestart, Target: rec.Name()})
 		}
 		next := rec
 		next.ArtifactDigest = art.Digest

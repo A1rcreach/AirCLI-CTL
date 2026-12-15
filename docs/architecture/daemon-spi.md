@@ -88,7 +88,7 @@ archtest（`internal/archtest`）的规则，每条在 `testdata/bad` 有反例�
 | `Conflict` | 前置条件不满足：现有内容与期望不符，或对象已存在且不归 AirCreach 管 | `AIR-CONFLICT` |
 | `Unit` | systemd 作业失败或超时 | `AIR-UNIT` |
 | `Exec` | 外部程序非零退出或超时 | `AIR-EXEC` |
-| `Unsupported` | 这个实现不提供该原语（例如 nohup 后端不能启停） | `AIR-UNSUPPORTED` |
+| `Unsupported` | 这个实现或对象现在不提供该原语（例如 unit 没有 ExecReload= 时的 reload、停着的服务没有资源计数） | `AIR-UNSUPPORTED` |
 | 不带种类 | 内部错误 | `AIR-INTERNAL` |
 
 ---
@@ -101,9 +101,9 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 |---|---|---|---|
 | `Files` | `ReadFile`、`Stat`、`WriteFile`、`CreateExcl`、`OpenCreate`、`Rename`、`SetOwnerMode`、`Remove`、`RemoveEmptyDir`、`RemoveTree`、`EnsureDir`、`Exists`、`List`、`Symlink`、`Lstat`、`AssertSealedChain`、`AssertSealedTree`：原子写，带属主和模式，路径上不跟随符号链接，只改允许的根 | `host/files` | 写和删前模块先记撤销步骤（operations），提交时更新 owned |
 | `Dropped` | `ReadKeys`、`WriteKeys`、`Tar`：降权到目标用户读写 authorized_keys、打包服务目录 | `host/useras` | `ssh.keys.*` 记撤销步骤；`service.backup` 只读 |
-| `Units` = `UnitControl` + `UnitObserver` + `TransientRunner` | 经 D-Bus 启停、重启、启用、禁用、`DaemonReload`、查状态、列出、监视；`RunTransient` 跑临时单元 | `host/systemd` | 启停、重启记撤销步骤 |
-| `UnitFiles` | `Dir`、`DropInPath`、`Read`、`Write`、`Remove`、`Verify`、`Logs`：airctl 的 drop-in 与底座 unit | `host/systemd` | 撤销步骤 + owned |
-| `Backends` / `Backend` | `For(kind)`；`Kind`、`Observe(Target)`、`Logs`：服务后端的观测；集合是 `spi.BackendSet` | `host/systemd`（`systemd`）、`host/nohup`（`nohup`） | 只读 |
+| `Units` = `UnitControl` + `UnitObserver` + `TransientRunner` | 经 D-Bus 启停、重启、重新加载（`Reload`）、启用、禁用、`DaemonReload`、查状态（含 `CanReload`、`LoadError` 与资源计数）、列出、监视；`RunTransient` 跑临时单元 | `host/systemd` | 由用到它的执行器记撤销步骤 |
+| `UnitFiles` | `Dir`、`DropInPath`、`Read`、`Write`、`Remove`、`Verify`、`Logs(unit, LogQuery)`：airctl 的 drop-in 与底座 unit；日志按游标、起始时间或末尾行数读（`journalctl -o json`，有行数与字节上限） | `host/systemd` | 撤销步骤 + owned |
+| `Backends` / `Backend`（+ 可选 `Stats`） | `For(kind)`、`All`；`Kind`、`Probe`（运行时状态）、`Observe(Ref)`（原生状态）、`Describe`（每个动作与读取现在能不能做、为什么不能）、`Discover`（可收养的对象）、`Logs`、`Act(Ref, Action)`；`spi.Inverse` 给出动作的撤销动作；集合是 `spi.BackendSet` | `host/systemd`（`systemd`） | `Act` 由 `service.*` 生命周期执行器先记撤销步骤再调用；其余只读 |
 | `Processes`、`Ports` | `Process`、`Listeners`、`All`、`Paths`；`Listening` | `host/proc` | 只读 |
 | `Accounts` = `Directory` + `UserAdmin` + `GroupAdmin` + `Sudoers` | 查 passwd 和 group，建删主机用户和组，改 shell，增减组成员，写删 sudoers drop-in | `host/passwd` | 撤销步骤 + owned |
 | `Creds` | `Encrypt`、`Check`、`Open`、`KeyMode`：systemd-creds，明文只走 stdin 和 stdout | `host/creds` | 密文文件经 `Files` 记 |
@@ -130,8 +130,7 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 |---|---|---|
 | `host/files` | `Files` | 允许修改的根由组合根按配置给 |
 | `host/useras` | `Dropped` | `__privdrop` 子进程入口 |
-| `host/systemd` | `Units`、`UnitFiles`、systemd 后端 | D-Bus 客户端、unit 文件与 drop-in、`systemd-analyze verify`；底座 unit 的渲染和识别由组合根注入 |
-| `host/nohup` | nohup 后端 | |
+| `host/systemd` | `Units`、`UnitFiles`、systemd 后端 | D-Bus 客户端、unit 文件与 drop-in、`systemd-analyze verify`；底座 unit 的渲染和识别由组合根注入；后端的 `Protected`（airctl 自己的 unit）在候选里标为不可收养 |
 | `host/proc` | `Processes`、`Ports` | |
 | `host/passwd` | `Accounts` | |
 | `host/creds` | `Creds` | |
@@ -151,7 +150,7 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 ### 5.1 替换发生在哪里
 
 1. **编译时组装**：`cmd/airctl` 是唯一构造 SPI 实现并填进 `app/wiring.Deps` 的地方。要换一个实现，就是在组合根里换一个构造函数再编译。
-2. **服务后端按登记选择**：每个登记服务记着后端名（`systemd` 或 `nohup`），`spi.Backends.For` 只从编译进二进制的 `spi.BackendSet` 里取，名字不存在就报错。
+2. **服务后端按登记选择**：每个登记服务记着运行时对象引用 `ref`（`{kind, systemd:{unit}}`，现在只有 `systemd`），`spi.Backends.For(kind)` 只从编译进二进制的 `spi.BackendSet` 里取，名字不存在就报错。原生状态到统一相位（absent/stopped/starting/running/degraded/paused/stopping/failed/unknown）的映射是纯函数 `internal/domain/machine/phase.go`，由守护进程的 app 层套用，SPI 不 import domain。
 3. **不支持运行时加载**：不读插件目录，不用 Go plugin，不 dlopen。
 
 ### 5.2 硬约束
@@ -172,7 +171,7 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `meta` | `app/wiring`（库结构标识、机器 ID、链路 CA 的公开证书指纹） | 不碰 |
 | `operations` | `app/journal`：每个改动先写计划，每个副作用之前先写撤销步骤，最后提交或回滚；启动时恢复没完成的 | 不碰 |
 | `owned` | `app/owned`，和 `operations` 的提交在同一个事务里；后台比较实际内容，写偏差状态 | 不碰 |
-| `services` | `app/plan` 的 `service.register`、`service.forget`：名字、后端、unit 名或程序、收编还是自管、生效的版本号；`app/registry` 读 | 不碰 |
+| `services` | `app/plan` 的 `service.register`、`service.forget`：名字、运行时对象引用 `ref`（运行时 kind 与 unit）、收编还是自管、生效的版本号；`app/registry` 读 | 不碰 |
 | `exec_log` | `app/dispatch` 调 `app/audit`：执行前写意图，写不进就拒绝；执行后写结果；带哈希链，链头定期经 `Anchor` 写进 journald | 不碰 |
 | `events` | `app/event` 记录、`app/outbox` 交给 CTL 服务：操作提交、unit 状态变化、owned 偏差、扫描发现的变化；CTL 服务带游标来取，确认后游标前移 | 不碰 |
 | `fs_items`、`fs_scans` | `app/monitor`，数据来自 `TreeWatcher`、`TreeScanner`、`Containers` | 不碰 |
@@ -225,7 +224,7 @@ sequenceDiagram
   - 补提交靠 ctl.db 的 `plan_pending`：同时改业务数据的请求，先把要提交的业务变更（按模块自己的编码）写成一行 pending（键是请求 ID），再发 plan（CTL 的 `control/app/machine` 里的 `Planner.Change`）；plan 提交后，模块的 Finisher 在一个事务里提交业务变更并删掉这一行；plan 回滚就删掉这一行；链路出错、不知道 plan 是否执行时保留，交给重启后的 Settle。
   - Settle 对每个悬空请求：plan 已提交且有 pending，调该模块的 Finisher 补提交，审计 result 为 ok 并带 `exec_seq`；已回滚或没到达，删掉 pending，result 为 `AIR-INTERRUPTED`。补提交幂等：Finisher 在同一事务里删 pending，result 写过的请求不再处理，Settle 执行多少次结果都一样（`TestSettlePendingIdempotent`）。
   - CTL 的崩溃点有三个：`ctl.plan:before`（pending 已写、plan 未发）、`ctl.plan:after`（plan 已提交、Finisher 未调）、`ctl.plan:commit`（plan 已提交、业务数据未写）。harness 对 `sshd.set`、`reconcile.apply`、`reconcile.correct`、`service.set_desired`、`service.install`（多步 plan）和密钥轮换重投递（CTL 内部请求 `service.redeliver`）验证：重启后 before 为 `AIR-INTERRUPTED`、业务数据和机器都没变；after/commit 为 ok 带 `exec_seq`、业务数据被补写一次、机器状态与之一致（`TestCR_CTLSettlesInterrupted`、`TestCR_CTLFinishesPendingAtCommit`、`TestCR_CTLInstallCrash`、`TestCR_CTLRedeliverCrash`）。网关编排另有两个崩溃点：`ctl.gateway:placed`（证书已落位、网关未加载）与 `ctl.gateway:loaded`（已加载并通过健康检查、ctl.db 未记录）；重启后 gateway.apply 结算为 `AIR-INTERRUPTED`，放置循环收敛到 ctl.db 记录的生效配置并清掉多余的落位文件（`TestCR_CTLGatewayConverges`）。
-- 守护进程的崩溃覆盖按意图：plan 执行器登记的每种意图在 `TestCR_CrashRecoveryEveryWriteOp` 里都有 planned/prepared/applied 三阶段用例，完整性检查读 `wiring.App.Intents`，缺一种即失败；`unit.start`/`unit.restart` 之后 unit 没在运行时整组回滚（含之前写的 drop-in）由 `TestCR_PlanStartCheckRollsBack` 覆盖。
+- 守护进程的崩溃覆盖按意图：plan 执行器登记的每种意图在 `TestCR_CrashRecoveryEveryWriteOp` 里都有 planned/prepared/applied 三阶段用例，完整性检查读 `wiring.App.Intents`，缺一种即失败；`service.start`/`service.restart` 之后服务不是 running/starting 时整组回滚（含之前写的 drop-in）由 `TestCR_PlanStartCheckRollsBack` 覆盖。
 
 ---
 
@@ -243,12 +242,12 @@ CTL 服务把一次业务修改渲染成一个 plan，经链路操作 `plan.appl
   "revision": 42,
   "steps": [
     {"intent": "unit.dropin.apply", "target": "web-api.service", "expect": "", "payload": {"content": "[Service]\nUser=web\n…"}},
-    {"intent": "unit.restart", "target": "web-api.service"}
+    {"intent": "service.restart", "target": "web-api"}
   ]
 }
 ```
 
-- **整组原子。** 守护进程把整个 plan 当成一个 journal 操作执行：逐个意图先记撤销步骤再动机器；任何一步失败，按撤销步骤倒序把已做的全部撤回，整个 plan 回滚。补偿逻辑只在守护进程的 journal 里，CTL 服务不做补偿。细粒度意图（`unit.dropin.apply`、`service.register`、`unit.start` 等，见 7.2）只作为 plan 的步骤出现，不单独发送。
+- **整组原子。** 守护进程把整个 plan 当成一个 journal 操作执行：逐个意图先记撤销步骤再动机器；任何一步失败，按撤销步骤倒序把已做的全部撤回，整个 plan 回滚。补偿逻辑只在守护进程的 journal 里，CTL 服务不做补偿。细粒度意图（`unit.dropin.apply`、`service.register`、`service.start` 等，见 7.2）只作为 plan 的步骤出现，不单独发送。
 - **严格解码。** 未知字段、未知意图、空 plan、超过 64 步、缺 `target` 一律拒绝（`api.DecodeStrict` 后 `Plan.Check`）；每一步的 `payload` 由该意图的处理器再严格解码一次，并过机器安全底线（7.3）。
 - **不带账号和角色。** 调用方由链路准入认出来，只有 `ctl-link` 和 `local-root` 两种。`request_id` 是 CTL 服务自己的请求 ID，守护进程原样写进 `exec_log`，两层审计靠它对上。
 - **幂等键**：守护进程把键存进 `operations.idem_key`（唯一）。查键和建操作在同一事务里，同一个键重复提交不会再执行，直接返回第一次的操作和状态。`plan.query`（参数只有幂等键）返回这个键对应的操作 ID、状态（`planned` … `committed`、`rolled_back`）和 `exec_seq`：守护进程审计里运行这个 plan 的那次 `plan.apply` 请求的记录 seq（`plan.apply` 的回复同样带它，重复提交同一个键回第一次的 seq）。CTL 服务把它写进业务请求的授权审计 result，两层审计按它对上。守护进程执行后写审计，取的就是那条记录。没有这个键返回 `AIR-NOTFOUND`。
@@ -263,10 +262,10 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 
 | 意图 | 作用 |
 |---|---|
-| `service.register`、`service.forget` | 在 `services` 里登记或删除一个服务的机器事实（种类、来源、后端、unit、运行身份、程序、监控范围、凭据引用、子目录）；登记时补建缺失的目录，已有目录不改 |
+| `service.register`、`service.forget` | 在 `services` 里登记或删除一个服务的机器事实（种类、来源、运行时对象引用 `ref`、运行身份、程序、监控范围、凭据引用、子目录）；每个登记都要指明 unit，且不能是守护进程或 CTL 服务自己的 unit（`Check` 底线，plan 不会开始）；登记时补建缺失的目录，已有目录不改 |
 | `service.backup` | 以登记的运行身份读服务目录，归档到备份目录 |
-| `unit.dropin.apply`、`unit.dropin.remove` | 写或删登记服务的 drop-in（需要时写或删底座 unit），先核对 expect 摘要；apply 的底线：unit 属于已登记服务且运行身份一致，例外要求程序链封存、服务目录 root 所有且组/其他不可写，按片段 verify，daemon-reload 后 unit 必须已加载；remove 不带 payload，也不重启：卸载接管的 unit 时，操作者选择是否随后按厂商设置重启（`service.uninstall` 的 `restart`，必填），选了且 unit 在运行，CTL 服务就在同一计划里接一步 `unit.restart`；自管的 unit 先 `unit.stop`、`unit.disable` 再删 |
-| `unit.start`、`unit.stop`、`unit.restart`、`unit.enable`、`unit.disable` | 不能动守护进程和 CTL 服务自己的 unit；start/restart 之后 unit 没在运行则整组回滚。restart 没有撤销步骤：整组回滚（包括 applied 阶段崩溃后的回滚）后 unit 保持重启后的新进程，不会再重启一次去“还原” |
+| `unit.dropin.apply`、`unit.dropin.remove` | 写或删登记服务的 drop-in（需要时写或删底座 unit），先核对 expect 摘要；apply 的底线：unit 属于已登记服务且运行身份一致，例外要求程序链封存、服务目录 root 所有且组/其他不可写，按片段 verify，daemon-reload 后 unit 必须已加载；remove 不带 payload，也不重启：卸载接管的 unit 时，操作者选择是否随后按厂商设置重启（`service.uninstall` 的 `restart`，必填），选了且 unit 在运行，CTL 服务就在同一计划里接一步 `service.restart`；自管的 unit 先 `service.stop`、`service.disable` 再删 |
+| `service.start`、`service.stop`、`service.restart`、`service.reload`、`service.enable`、`service.disable` | target 是登记服务名，不带 expect 与 payload；按登记的 `ref` 选后端，先用 `Describe` 核对对象现在支持该动作（不支持 `AIR-UNSUPPORTED`），再记撤销步骤（`spi.Inverse`：start↔stop、enable↔disable）后 `Act`；start/restart 之后服务不是 running/starting 则整组回滚。restart 与 reload 没有撤销步骤（也不算不可撤销：不改变任何要还原的东西）：整组回滚（包括 applied 阶段崩溃后的回滚）后 unit 保持新进程，不会再重启一次去“还原”。守护进程和 CTL 服务自己的 unit 不能被登记（`service.register` 的底线），所以这些意图碰不到它们 |
 | `cred.seal` | 封存一段凭据。target 是 `<owner>/<name>`（每段小写字母、数字、`-`，1..32 个字符），文件由守护进程按布局推出：`<state>/creds/<owner>/<name>.cred`（root 0600，所在目录 0700），不接受任意路径。载荷只有 generate 来源 {generate: {bytes: 16..64}}：守护进程经 `ids.IDs.Secret`（crypto/rand）取随机值，立刻 `systemd-creds encrypt`，用完清零，明文不出守护进程、不进任何记录。expect 为空时文件必须不存在，否则必须等于现有密文的 sha256（换钥用）；先登记撤销（删新建目录、journal 文件备份：恢复旧密文或删除新密文），写后 `Check` 证明能解密；登记为 owned `cred-file`，只记密文摘要 |
 | `cert.key.import` | 手工导入站点私钥（D-13）。target 是证书名（`[a-z][a-z0-9-]{0,26}`），文件由守护进程按布局推出：`<state>/certs/<name>/`（root，目录 0700、文件 0600）。载荷 {key: PEM}（PKCS#8、SEC 1 或 PKCS#1；ECDSA P-256/P-384、RSA ≥2048、Ed25519），带明文：`Plan.CarriesPlaintext`，只在 unix 链路上接受，持久化与审计哈希前由 `Plan.Redacted` 去掉；经 `systemd-creds encrypt` 封存为 `next.cred`（写后 `Check`）与 `next.pub`。先登记撤销（删新建目录、该目录每个文件的 journal 备份）；登记 owned `cred-file`，只记密文摘要 |
 | `cert.install` | 换上证书链。载荷 {chain: PEM，叶子在前，≤64 KiB；handle}；带 handle 时私钥取自只读请求 `system.cert.keygen`（只接受 CTL 链路，{name, domains} → {csr, handle, fingerprint}：生成 P-256 私钥只留在守护进程内存，TTL 1 小时、最多 16 条，写一条只含名字与公钥指纹的 journal）暂存的那把，取到即删：handle 不存在（用过、过期、被挤出、守护进程重启）为 `AIR-NOTFOUND`，属于别的证书名为 `AIR-INVALID`，叶子公钥必须等于它，封存为 `key.cred`（写后 `Check`）并写 `key.pub`、删掉 `next.*`，之后从内存删掉；不是 generated 时expect 为当前 `chain.pem` 的 sha256（空表示没有）。叶子证书的公钥必须等于 `next.pub`（否则 `AIR-INVALID`），然后 `next.cred`/`next.pub` 改名为 `key.cred`/`key.pub`、写 `chain.pem`；撤销恢复全部文件。登记 owned `cred-file`（`key.cred`）与 `cert-file`（`chain.pem`） |
@@ -323,7 +322,7 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 
 `state.service`（类别 `link-only`，只读）按名字（不给则全部已登记的服务）返回守护进程看到的机器事实，供 CTL 服务的 reconcile 比较：
 
-- 每个服务：后端、unit、是否存在、`LoadState/ActiveState/SubState/UnitFileState`、systemd 报告的 ExecStart 与 `User/Group`、主进程及其 uid/gid、unit 的 drop-in 列表、磁盘上 airctl 产物的摘要；读失败的服务带 `error`，不拖垮整次读取；
+- 每个服务：`runtime`、`ref`、统一相位 `phase` 与原因 `reason`、是否存在、原生状态 `native.systemd`（`load_state/load_error/active_state/sub_state/unit_file_state`、ExecStart、`user/group`、主进程等）、`capabilities`（每个动作与读取现在能否做，已按相位收紧）、主进程及其 uid/gid、unit 的 drop-in 列表、磁盘上 airctl 产物的摘要；读失败的服务带 `error`，不拖垮整次读取；
 - 主机：监听中的 TCP 端口及持有进程，运行中的容器。
 
 它**只返回机器事实**：不带期望运行态、策略、监控意图、批准、spec、修订号、来源等任何业务字段（world 测试 `TestStateServiceNoBusinessFields` 按字段名和 JSON 名检查）。只登记过的服务可读，未知名字回 `AIR-NOTFOUND`。

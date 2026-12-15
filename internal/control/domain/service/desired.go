@@ -22,7 +22,7 @@ var Policies = map[string]bool{PolicyReport: true, PolicyApply: true, PolicyAuto
 
 // Desired is the runtime state reconcile converges to.
 type Desired struct {
-	State   string `json:"state"`   // running|stopped; "" only for a registration without a unit
+	State   string `json:"state"`   // running|stopped
 	Enabled *bool  `json:"enabled"` // nil = not checked (registrations)
 	Policy  string `json:"policy"`  // report|apply|auto
 }
@@ -30,12 +30,9 @@ type Desired struct {
 // Bool returns a pointer to b (for Desired.Enabled).
 func Bool(b bool) *bool { return &b }
 
-func (d *Desired) normalize(origin Origin, hasUnit bool) {
+func (d *Desired) normalize(origin Origin) {
 	if d.Policy == "" {
 		d.Policy = PolicyReport
-	}
-	if origin == OriginRegistered && !hasUnit {
-		return
 	}
 	if d.State == "" {
 		d.State = RunRunning
@@ -51,7 +48,6 @@ func (d *Desired) normalize(origin Origin, hasUnit bool) {
 func (d Desired) Validate(origin Origin) error {
 	switch {
 	case d.State == RunRunning || d.State == RunStopped:
-	case d.State == "" && origin == OriginRegistered:
 	default:
 		return validate.Invalid("invalid desired state %q (running|stopped)", d.State)
 	}

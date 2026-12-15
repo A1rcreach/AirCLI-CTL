@@ -11,6 +11,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/observe"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/owned"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
@@ -25,6 +26,7 @@ type Scheduler struct {
 	Watched func(context.Context) ([]string, error)
 	Owned   *owned.Module
 	Monitor *monitor.Module
+	Observe *observe.Module
 	Notify  module.Notifier
 	// Events published by the scheduler itself (daemon.*).
 	Daemon event.Publisher
@@ -65,6 +67,7 @@ func (s *Scheduler) Start(ctx context.Context) {
 	go s.Events.WatchUnits(ctx, s.Units, s.Watched, event.UnitKinds{State: api.EventUnitState, Job: api.EventUnitJob, Files: api.EventUnitFiles})
 	go s.Owned.Run(ctx, owned.ScanEvery, func(err error) { s.Log.Error("owned scan", "err", err) })
 	go s.Monitor.Run(ctx)
+	go s.Observe.Run(ctx, observe.ProbeEvery)
 }
 
 // Flush sends the exec_log records journald has not seen (at start and at

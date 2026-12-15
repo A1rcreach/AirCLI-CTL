@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +42,13 @@ type UnitStatus struct {
 	// newest start time over all its ExecReload= commands (realtime
 	// microseconds, 0 = never reloaded).
 	ReloadedUsec uint64
+	// LoadError is why the unit failed to load ("" when it loaded).
+	LoadError string
+	// CanReload says the unit has a reload command.
+	CanReload bool
+	// Resource counters of a service (math.MaxUint64 = not kept: resource
+	// accounting is off or the service has no cgroup yet).
+	CPUUsageNSec, MemoryCurrent, MemoryMax, TasksCurrent, IOReadBytes, IOWriteBytes uint64
 }
 
 // Event kinds.
@@ -340,6 +348,11 @@ func (m *Conn) Restart(ctx context.Context, unit string) (JobResult, error) {
 	return m.job(ctx, "RestartUnit", unit, "replace")
 }
 
+// ReloadUnit reloads a unit (its ExecReload=) and waits for the job.
+func (m *Conn) ReloadUnit(ctx context.Context, unit string) (JobResult, error) {
+	return m.job(ctx, "ReloadUnit", unit, "replace")
+}
+
 // ReloadOrRestart reloads or restarts a unit and waits for the job.
 func (m *Conn) ReloadOrRestart(ctx context.Context, unit string) (JobResult, error) {
 	return m.job(ctx, "ReloadOrRestartUnit", unit, "replace")
@@ -391,6 +404,10 @@ func (m *Conn) Status(ctx context.Context, unit string) (UnitStatus, error) {
 	st := UnitStatus{Name: unit, LoadState: str(up, "LoadState"), ActiveState: str(up, "ActiveState"),
 		SubState: str(up, "SubState"), UnitFileState: str(up, "UnitFileState"), FragmentPath: str(up, "FragmentPath")}
 	st.DropInPaths, _ = up["DropInPaths"].Value().([]string)
+	st.CanReload, _ = up["CanReload"].Value().(bool)
+	if le, ok := up["LoadError"].Value().([]any); ok && len(le) == 2 {
+		st.LoadError, _ = le[1].(string)
+	}
 	if st.LoadState == "not-found" {
 		return st, &UnitError{NotFound, "unit " + unit + " not found"}
 	}
@@ -405,6 +422,13 @@ func (m *Conn) Status(ctx context.Context, unit string) (UnitStatus, error) {
 			st.WorkingDir = str(sp, "WorkingDirectory")
 			st.ExecStart = execStart(sp["ExecStart"])
 			st.ReloadedUsec = execStarted(sp["ExecReload"])
+			for k, v := range map[string]*uint64{"CPUUsageNSec": &st.CPUUsageNSec, "MemoryCurrent": &st.MemoryCurrent, "MemoryMax": &st.MemoryMax,
+				"TasksCurrent": &st.TasksCurrent, "IOReadBytes": &st.IOReadBytes, "IOWriteBytes": &st.IOWriteBytes} {
+				*v = math.MaxUint64
+				if n, ok := sp[k].Value().(uint64); ok {
+					*v = n
+				}
+			}
 		}
 	}
 	return st, nil

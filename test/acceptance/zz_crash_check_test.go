@@ -47,25 +47,27 @@ func TestCR_PlanStartCheckRollsBack(t *testing.T) {
 		_ = m.ResetFailed(ctx, unit)
 		q("service", "create", "crfail", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 		q("service", "install", "crfail")
-		q("service", "start", "crfail")
+		if a, _ := unitState(t, unit); a != "active" {
+			q("service", "start", "crfail")
+		}
 	}
 	defer func() {
 		q("service", "uninstall", "crfail")
 		q("service", "delete", "crfail")
 		_ = m.ResetFailed(ctx, unit)
 	}()
-	for _, intent := range []api.Intent{api.IntentUnitStart, api.IntentUnitRestart} {
+	for _, intent := range []api.Intent{api.IntentServiceStart, api.IntentServiceRestart} {
 		for _, state := range []string{"planned", "prepared", "applied"} {
 			t.Run(string(intent)+"/"+state, func(t *testing.T) {
 				up()
-				if intent == api.IntentUnitStart {
+				if intent == api.IntentServiceStart {
 					q("service", "stop", "crfail")
 				}
 				before := readFile(t, file)
 				b, _ := json.Marshal(api.UnitDropin{Content: deadDropIn(before)})
 				frame := rawPlan(state, "crfail",
 					api.Step{Intent: api.IntentUnitDropinApply, Target: unit, Payload: b, Expect: fileDigest(file)},
-					api.Step{Intent: intent, Target: unit})
+					api.Step{Intent: intent, Target: "crfail"})
 				if err := os.WriteFile(crashFile, []byte(string(api.OpPlanApply)+":"+state), 0o644); err != nil {
 					t.Fatal(err)
 				}
@@ -91,9 +93,9 @@ func TestCR_PlanStartCheckRollsBack(t *testing.T) {
 				}
 				a, _ := unitState(t, unit)
 				switch {
-				case intent == api.IntentUnitStart && a == "active":
+				case intent == api.IntentServiceStart && a == "active":
 					t.Fatalf("the rolled-back start left %s active", unit)
-				case intent == api.IntentUnitRestart && crashed && a != "active":
+				case intent == api.IntentServiceRestart && crashed && a != "active":
 					t.Fatalf("nothing ran but %s is %s", unit, a)
 				}
 				var h api.HealthResult

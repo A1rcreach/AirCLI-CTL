@@ -189,16 +189,35 @@ func (s *Store) Verify(ctx context.Context, unit, fragment string, dropIn []byte
 	return nil
 }
 
-// Logs returns the last lines of the unit's journal (MESSAGE fields).
-func (s *Store) Logs(ctx context.Context, unit string, lines int) ([]string, error) {
+// MaxLogLines bounds one journal read.
+const MaxLogLines = 2000
+
+// Logs reads the unit's journal as JSON: the last q.Tail entries, the
+// entries since q.Since, or the entries after q.Cursor. The chunk is cut
+// at MaxLogLines or q.MaxBytes; its Cursor is the last delivered entry's,
+// so the next read goes on from there.
+func (s *Store) Logs(ctx context.Context, unit string, q spi.LogQuery) (spi.LogChunk, error) {
 	if err := validate.UnitName(unit); err != nil {
-		return nil, err
+		return spi.LogChunk{}, err
 	}
-	res, err := execx.Run(ctx, []string{"/usr/bin/journalctl", "-u", unit, "-o", "json", "--no-pager", "-n", strconv.Itoa(lines)}, execx.Options{Timeout: time.Minute})
+	argv := []string{"/usr/bin/journalctl", "-u", unit, "-o", "json", "--no-pager"}
+	switch {
+	case q.Cursor != "":
+		if len(q.Cursor) > 512 || strings.ContainsAny(q.Cursor, " \n\x00") {
+			return spi.LogChunk{}, fault.New(fault.Invalid, "malformed journal cursor")
+		}
+		argv = append(argv, "--after-cursor="+q.Cursor)
+	case q.Since > 0:
+		argv = append(argv, "--since=@"+strconv.FormatInt(q.Since, 10))
+	default:
+		argv = append(argv, "-n", strconv.Itoa(min(max(q.Tail, 1), MaxLogLines)))
+	}
+	res, err := execx.Run(ctx, argv, execx.Options{Timeout: time.Minute})
 	if err != nil && len(res.Stdout) == 0 {
-		return nil, err
+		return spi.LogChunk{}, err
 	}
-	var out []string
+	var out spi.LogChunk
+	size := 0
 	sc := bufio.NewScanner(bytes.NewReader(res.Stdout))
 	sc.Buffer(make([]byte, 1<<20), 4<<20)
 	for sc.Scan() {
@@ -206,7 +225,25 @@ func (s *Store) Logs(ctx context.Context, unit string, lines int) ([]string, err
 		if json.Unmarshal(sc.Bytes(), &rec) != nil {
 			continue
 		}
-		out = append(out, message(rec["MESSAGE"]))
+		line := spi.LogLine{Text: message(rec["MESSAGE"])}
+		var ts, cur string
+		_ = json.Unmarshal(rec["__REALTIME_TIMESTAMP"], &ts)
+		_ = json.Unmarshal(rec["__CURSOR"], &cur)
+		if us, err := strconv.ParseInt(ts, 10, 64); err == nil {
+			line.At = us / 1_000_000
+		}
+		size += len(line.Text)
+		if len(out.Lines) == MaxLogLines || (q.MaxBytes > 0 && size > q.MaxBytes) {
+			out.Cut = true
+			break
+		}
+		out.Lines = append(out.Lines, line)
+		if cur != "" {
+			out.Cursor = cur
+		}
+	}
+	if out.Cursor == "" {
+		out.Cursor = q.Cursor
 	}
 	return out, nil
 }

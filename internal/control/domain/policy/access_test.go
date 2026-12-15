@@ -49,7 +49,7 @@ func TestClassNames(t *testing.T) {
 // the rules of the roles' versions in effect.
 func TestEvaluateMatrix(t *testing.T) {
 	plain := &Facts{Name: "web", Kind: "server", Plain: true}
-	priv := &Facts{Name: "db", Kind: "server", RunUser: "pg", Origin: "managed", Backend: "systemd", Hardening: "strict"}
+	priv := &Facts{Name: "db", Kind: "server", RunUser: "pg", Origin: "managed", Runtime: "systemd", Hardening: "strict"}
 	perms := []Version{
 		{Role: "deployer", Version: 7, Rules: []Rule{{Ops: []string{"service.start", "service.stop"}, Selector: ServiceSelector{PlainOnly: true}}}},
 		{Role: RoleUser, Version: 2, Rules: UserFactory()},

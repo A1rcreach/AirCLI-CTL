@@ -68,8 +68,8 @@ func (r *Registry) WatchedUnits(ctx context.Context) ([]string, error) {
 	}
 	var out []string
 	for _, s := range all {
-		if s.OnMachine() && (s.Installed || s.Origin != machine.OriginManaged) {
-			out = append(out, s.Unit)
+		if s.Ref.Kind == machine.RuntimeSystemd && (s.Installed || s.Origin != machine.OriginManaged) {
+			out = append(out, s.Ref.Unit())
 		}
 	}
 	sort.Strings(out)

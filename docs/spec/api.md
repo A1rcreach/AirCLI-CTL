@@ -68,12 +68,14 @@
 | `plan.query` | admin-only |  | `{idempotency_key}` |
 | `state.accounts` | link-only |  | `{}` |
 | `state.authkeys` | link-only |  | `{user}` |
+| `state.candidates` | link-only |  | `{}` |
 | `state.host` | link-only |  | `{}` |
-| `state.logs` | link-only |  | `{unit, lines}` |
+| `state.logs` | link-only |  | `{service, tail, since, cursor}` |
 | `state.owned` | link-only |  | `{}` |
 | `state.service` | link-only |  | `{names, artifacts}` |
 | `state.sshd` | link-only |  | `{}` |
-| `state.units` | link-only |  | `{units, all}` |
+| `state.stats` | link-only |  | `{service}` |
+| `state.units` | link-only |  | `{units}` |
 | `system.cert.keygen` | link-only |  | `{name, domains}` |
 | `system.cert.place` | link-only | 写（journal） | `{target, chain, key}` |
 | `system.cert.prune` | link-only | 写（journal） | `{keep}` |
@@ -174,18 +176,20 @@
 | `secret.rotate` | admin-only | 写 敏感 | `{name, value, note}` |
 | `secret.set` | admin-only | 写 敏感 | `{name, value, note}` |
 | `secret.show` | admin-only |  | `{name}` |
-| `service.adopt` | admin-only | 写 | `{unit, name, kind}` |
+| `service.adopt` | admin-only | 写 | `{source, ref, name, kind, dry_run, preview}` |
 | `service.backup` | service-op | 写 | `{name}` |
 | `service.builtin.list` | public-read |  | `{}` |
-| `service.create` | service-op | 写 | `{name, kind, description, backend, run, exec, unit, credentials, monitor, desired, depends_on}` |
+| `service.candidates` | admin-only |  | `{}` |
+| `service.create` | service-op | 写 | `{name, kind, description, runtime, monitor, desired, depends_on}` |
 | `service.delete` | service-op | 写 | `{name}` |
 | `service.disable` | service-op | 写 | `{name}` |
 | `service.enable` | service-op | 写 | `{name}` |
 | `service.install` | service-op | 写 | `{name}` |
-| `service.list` | public-read |  | `{all}` |
-| `service.logs` | public-read |  | `{name, lines}` |
+| `service.list` | public-read |  | `{}` |
+| `service.logs` | public-read |  | `{name, tail, since, cursor}` |
 | `service.redeliver` | link-only | 写 | `{service, secret}` |
-| `service.register` | admin-only | 写 | `{name, kind, backend, unit, run, ports, paths, containers, external_deps, note}` |
+| `service.register` | admin-only | 写 | `{name, kind, ref, run, ports, paths, containers, external_deps, note}` |
+| `service.reload` | service-op | 写 | `{name}` |
 | `service.restart` | service-op | 写 | `{name}` |
 | `service.run_as.approve` | admin-only | 写 | `{name, user, group, reason}` |
 | `service.run_as.revoke` | admin-only | 写 | `{name}` |
@@ -194,6 +198,7 @@
 | `service.set_desired` | service-op | 写 | `{name, desired}` |
 | `service.show` | public-read |  | `{name}` |
 | `service.start` | service-op | 写 | `{name}` |
+| `service.stats` | public-read |  | `{name}` |
 | `service.status` | public-read |  | `{name}` |
 | `service.stop` | service-op | 写 | `{name}` |
 | `service.uninstall` | service-op | 写 | `{name, restart}` |
@@ -295,7 +300,7 @@ CTL 服务启动时发现 `user` 出厂模板的摘要与 `policy_factory` 记�
 | `AIR-CONFLICT` | 已存在、revision 过期、状态不允许 | 5 |
 | `AIR-UNIT` | systemd job 失败（附 job result） | 1 |
 | `AIR-EXEC` | 外部命令失败 | 1 |
-| `AIR-UNSUPPORTED` | 后端不支持该动作（如 nohup 后端只观测） | 1 |
+| `AIR-UNSUPPORTED` | 服务现在不支持该动作（相位不允许、unit 没有 ExecReload=、没有资源计数；消息带原因） | 1 |
 | `AIR-UNAVAILABLE` | CTL 服务连不上守护进程（Web 返回 503） | 6 |
 | `AIR-INTERRUPTED` | 请求执行中 CTL 服务停止；重启后补写的审计结果用它（plan 已回滚或没送到守护进程），客户端不会收到（Web 若收到按 500） | 1 |
 | `AIR-INTERNAL` | 其他 | 1 |

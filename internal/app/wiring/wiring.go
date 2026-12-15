@@ -155,7 +155,7 @@ func Build(d Deps) (*App, error) {
 				Watcher:  d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Mounts: d.Mounts, Units: d.Units, Log: d.Log}
 		}},
 		{observe.Contract, func(r *registry) any {
-			return &observe.Module{Root: d.Layout.Root, Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
+			return &observe.Module{Env: env(observe.Contract, r), Root: d.Layout.Root, Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
 				Procs: d.Procs, Containers: d.Containers, Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, Creds: d.Creds,
 				Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
 					Backups: d.Layout.Archives(), Keys: d.Layout.Keys(), State: d.Layout.State(), Units: map[string]string{"ctl": d.CTLUnit},
@@ -170,7 +170,7 @@ func Build(d Deps) (*App, error) {
 		}},
 		{plan.Contract, func(r *registry) any {
 			m := &plan.Module{Env: env(plan.Contract, r), Journal: journal.NewScope(j, nothing), Owned: need[plan.Ledger](r, "owned.ledger"), Audit: need[plan.PlanAudit](r, "audit.chain"),
-				Executors: []plan.Executor{&plan.Units{Units: d.Units, Protected: protected(d.DaemonUnit, d.CTLUnit)},
+				Executors: []plan.Executor{&plan.Lifecycle{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Backends: d.Backends},
 					&plan.Secrets{Creds: d.Creds, Files: d.Files, UnitFiles: d.UnitFiles, Layout: d.Layout},
 					&plan.Credentials{Creds: d.Creds, Files: d.Files, Layout: d.Layout, IDs: d.IDs},
 					&plan.LinkCA{CA: certAuthority(d.LinkCA), CTL: ctlLink(d.Links)},
@@ -179,7 +179,7 @@ func Build(d Deps) (*App, error) {
 					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
 					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.CTLUnit), Privileged: d.PrivilegedServices},
 					&plan.Services{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Files: d.Files, Dropped: d.Dropped,
-						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, Privileged: d.PrivilegedServices},
+						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, Privileged: d.PrivilegedServices, Protected: protected(d.DaemonUnit, d.CTLUnit)},
 					sshdMachine}}
 			return m
 		}},
@@ -230,7 +230,7 @@ func Build(d Deps) (*App, error) {
 	reg := built["registry"].(*svcregistry.Registry)
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
 		Watched: reg.WatchedUnits, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
-		Daemon: bus.For("daemon"), Owned: built["owned"].(*owned.Module)}
+		Daemon: bus.For("daemon"), Owned: built["owned"].(*owned.Module), Observe: built["observe"].(*observe.Module)}
 	return &App{Ops: defs, Dispatcher: disp, Scheduler: sched, Journal: j, Intents: built["plan"].(*plan.Module).Intents()}, nil
 }
 

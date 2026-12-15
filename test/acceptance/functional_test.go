@@ -39,7 +39,7 @@ func TestF_SVC_1to3_Lifecycle(t *testing.T) {
 	ok(t, "alice", "service", "start", "demo", "--yes")
 	ok(t, "alice", "service", "restart", "demo", "--yes")
 	st := decode[api.ServiceInfo](t, ok(t, "bob", "service", "status", "demo"))
-	if st.ActiveState != "active" || !st.Installed {
+	if st.Phase != "running" || !st.Installed {
 		t.Fatalf("%+v", st)
 	}
 	// F-SVC-3
@@ -67,7 +67,7 @@ func TestF_SVC_8_Contract(t *testing.T) {
 	createDemo(t, "ct")
 	deny(t, api.CodeConflict, "alice", "service", "create", "ct", "--kind", "server", "--exec", "/usr/bin/true", "--yes")
 	ok(t, "alice", "service", "install", "ct", "--yes")
-	if r := updateSpec(t, "alice", "ct", func(s *api.ServiceSpec) { s.Exec.Argv = []string{"/usr/bin/sleep", "1001"} }); r.Code != 0 {
+	if r := updateSpec(t, "alice", "ct", func(s *api.ServiceSpec) { s.Runtime.Systemd.Exec.Argv = []string{"/usr/bin/sleep", "1001"} }); r.Code != 0 {
 		t.Fatalf("update: %s", r)
 	}
 	if sh := decode[api.ServiceShowResult](t, ok(t, "bob", "service", "show", "ct")); !sh.Stale || !sh.Plain {
@@ -113,41 +113,41 @@ func TestF_SVC_8_Contract(t *testing.T) {
 	ok(t, "alice", "service", "delete", "ct", "--yes")
 }
 
-// A nohup service is observed by its executable path and never changed.
-func TestF_SVC_9_NohupObserveOnly(t *testing.T) {
-	dir := "/opt/nohup-acc"
-	must("mkdir", "-p", dir)
-	must("cp", "/usr/bin/sleep", dir+"/loop")
-	loop, err := execx.Start(context.Background(), []string{dir + "/loop", "300"}, execx.Options{})
-	if err != nil {
-		t.Fatal(err)
+// What a service cannot do now is refused with AIR-UNSUPPORTED and the
+// reason status reports: start while running, reload without
+// ExecReload=; stats samples the running service.
+func TestF_SVC_9_Capabilities(t *testing.T) {
+	createDemo(t, "cap")
+	ok(t, "alice", "service", "install", "cap", "--yes")
+	st := decode[api.ServiceInfo](t, ok(t, "bob", "service", "status", "cap"))
+	if st.Phase != "running" || st.Capabilities == nil || st.Capabilities.Ops["start"].OK || st.Capabilities.Ops["reload"].OK || !st.Capabilities.Ops["stop"].OK {
+		t.Fatalf("status: %+v", st)
 	}
-	t.Cleanup(func() { loop.Stop(); _ = os.RemoveAll(dir) })
-	ok(t, "adm1", "service", "register", "nh", "--kind", "workspace", "--backend", "nohup", "--monitor-path", dir, "--yes")
-	st := decode[api.ServiceInfo](t, ok(t, "bob", "service", "status", "nh"))
-	if st.Backend != "nohup" || st.ActiveState != "active" {
-		t.Fatalf("nohup status: %+v", st)
+	deny(t, api.CodeUnsupported, "alice", "service", "start", "cap", "--yes")
+	deny(t, api.CodeUnsupported, "alice", "service", "reload", "cap", "--yes")
+	s := decode[api.Sample](t, ok(t, "bob", "service", "stats", "cap"))
+	if s.At <= 0 || s.CPUNanos == 0 || s.NetRx != -1 || s.NetTx != -1 {
+		t.Fatalf("stats: %+v", s)
 	}
-	deny(t, api.CodeConflict, "adm1", "service", "stop", "nh", "--yes")
-	loop.Stop()
-	if st := decode[api.ServiceInfo](t, ok(t, "bob", "service", "status", "nh")); st.ActiveState != "inactive" {
-		t.Fatalf("after kill: %+v", st)
-	}
-	ok(t, "adm1", "service", "delete", "nh", "--yes")
+	ok(t, "alice", "service", "uninstall", "cap", "--yes")
+	ok(t, "alice", "service", "delete", "cap", "--yes")
 }
 
-func TestF_SVC_4_ListAllClassifies(t *testing.T) {
-	r := decode[api.ServiceListResult](t, ok(t, "bob", "service", "list", "--all"))
-	class := map[string]string{}
-	for _, u := range r.Units {
-		class[u.Name] = u.Class
+// service.candidates lists the units no service records; airctl's own
+// unit is blocked.
+func TestF_SVC_4_Candidates(t *testing.T) {
+	r := decode[api.CandidatesResult](t, ok(t, "adm1", "service", "candidates"))
+	blocked := map[string]string{}
+	for _, c := range r.Candidates {
+		blocked[c.Ref.Systemd.Unit] = c.Blocked
 	}
-	if class["dbus.service"] != "external" {
-		t.Fatalf("dbus.service class %q", class["dbus.service"])
+	if b, ok := blocked["dbus.service"]; !ok || b != "" {
+		t.Fatalf("dbus.service: %q (listed %v)", b, ok)
 	}
-	if class["airctld.service"] == "managed" {
-		t.Fatal("the daemon itself listed as managed")
+	if blocked["airctld.service"] == "" {
+		t.Fatal("the daemon's own unit is adoptable")
 	}
+	deny(t, api.CodeDenied, "bob", "service", "candidates")
 }
 
 // An adopted vendor unit is overridden by airctl's drop-in only: the
@@ -169,7 +169,6 @@ func TestF_SVC_5_AdoptOverridesWithDropIn(t *testing.T) {
 	if !strings.Contains(drop, "ExecStart=\nExecStart=") || !strings.Contains(drop, "Environment=\n") {
 		t.Fatalf("drop-in does not reset list settings:\n%s", drop)
 	}
-	ok(t, "adm1", "service", "start", "ext5", "--yes")
 	if st, err := units(t).Status(context.Background(), "ext5.service"); err != nil || strings.Join(st.ExecStart, " ") != "/usr/bin/sleep 1000" {
 		t.Fatalf("drop-in ExecStart not in effect: %v %v", st.ExecStart, err)
 	}
@@ -233,7 +232,7 @@ func TestF_SVC_7_Logs(t *testing.T) {
 	ok(t, "alice", "service", "install", "lg", "--yes")
 	for i := 0; i < 50; i++ {
 		l := decode[api.LogsResult](t, ok(t, "bob", "service", "logs", "lg"))
-		if strings.Contains(strings.Join(l.Lines, "\n"), "hello-from-lg") {
+		if strings.Contains(logText(l), "hello-from-lg") {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)

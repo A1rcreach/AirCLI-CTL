@@ -106,28 +106,27 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, error
 	return out, nil
 }
 
-// observed converts the daemon's machine facts into the domain's.
-// Services without a unit or process to watch have only their monitor
-// scope observed.
+// observed converts the daemon's machine facts into the domain's. A
+// failed observation (no native view) leaves only the monitor scope
+// observed.
 func observed(r dr.Record, t dr.Target, ob api.ServiceObservation) dr.Observed {
 	var o dr.Observed
-	if r.Unit == "" && !t.Process {
+	n := ob.Native.Systemd
+	if n == nil {
 		return o
 	}
-	o.ActiveState, o.SubState, o.UnitFileState = ob.ActiveState, ob.SubState, ob.UnitFileState
-	o.ExecStart, o.User, o.Group, o.MainPID = ob.ExecStart, ob.User, ob.Group, ob.MainPID
-	if r.Unit != "" {
-		o.LoadState = ob.LoadState
-		if !ob.Present {
-			o.LoadState = "not-found"
-		}
-		o.DropIns = unitDropIns(r.Unit, ob.DropIns)
-		if t.Rendered {
-			if ob.ArtifactDigest != "" {
-				o.UnitFile, o.UnitDigest = dr.FilePresent, ob.ArtifactDigest
-			} else {
-				o.UnitFile = dr.FileMissing
-			}
+	o.ActiveState, o.SubState, o.UnitFileState = n.ActiveState, n.SubState, n.UnitFileState
+	o.ExecStart, o.User, o.Group, o.MainPID = n.ExecStart, n.User, n.Group, n.MainPID
+	o.LoadState = n.LoadState
+	if !ob.Present {
+		o.LoadState = "not-found"
+	}
+	o.DropIns = unitDropIns(r.Unit, n.DropIns)
+	if t.Rendered {
+		if ob.ArtifactDigest != "" {
+			o.UnitFile, o.UnitDigest = dr.FilePresent, ob.ArtifactDigest
+		} else {
+			o.UnitFile = dr.FileMissing
 		}
 	}
 	if p := ob.Process; p != nil {

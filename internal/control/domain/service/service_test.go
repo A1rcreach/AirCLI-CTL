@@ -8,26 +8,27 @@ import (
 var ops = Identity{User: "ops", Group: "ops"}
 
 func managed() Spec {
-	s := Spec{Name: "web", Kind: "server", Exec: Exec{Argv: []string{"bin/web", "--port", "8080"}}}
+	s := Spec{Name: "web", Kind: "server", Runtime: RuntimeSpec{Kind: RuntimeSystemd, Systemd: &SystemdSpec{Exec: Exec{Argv: []string{"bin/web", "--port", "8080"}}}}}
 	s.Normalize(OriginManaged, ops)
 	return s
 }
 
 func registered() Spec {
-	s := Spec{Name: "ext", Kind: "server", Monitor: MonitorScope{Paths: []string{"/opt/ext"}, Ports: []int{9000}}}
+	s := Spec{Name: "ext", Kind: "server", Runtime: RuntimeSpec{Kind: RuntimeSystemd, Systemd: &SystemdSpec{Unit: UnitConfig{Name: "ext.service"}}},
+		Monitor: MonitorScope{Paths: []string{"/opt/ext"}, Ports: []int{9000}}}
 	s.Normalize(OriginRegistered, ops)
 	return s
 }
 
 func TestNormalizeDefaults(t *testing.T) {
 	s := managed()
-	if s.Backend != BackendSystemd || s.Run != (RunIdentity{"ops", "ops"}) || s.Unit.Name != "web.service" ||
-		s.Unit.Restart != "on-failure" || s.Unit.RestartSec != 3 || s.Unit.Hardening != HardeningStrict ||
-		s.Exec.WorkingDir != "." || s.Desired.State != RunRunning || !*s.Desired.Enabled || s.Desired.Policy != PolicyReport {
+	if s.Runtime.Kind != RuntimeSystemd || s.Runtime.Systemd.Run != (RunIdentity{"ops", "ops"}) || s.Runtime.Systemd.Unit.Name != "web.service" ||
+		s.Runtime.Systemd.Unit.Restart != "on-failure" || s.Runtime.Systemd.Unit.RestartSec != 3 || s.Runtime.Systemd.Unit.Hardening != HardeningStrict ||
+		s.Runtime.Systemd.Exec.WorkingDir != "." || s.Desired.State != RunRunning || !*s.Desired.Enabled || s.Desired.Policy != PolicyReport {
 		t.Fatalf("%+v", s)
 	}
 	r := registered()
-	if r.Desired.State != "" || r.Desired.Enabled != nil || r.Run != (RunIdentity{}) {
+	if r.Desired.State != RunRunning || r.Desired.Enabled != nil || r.Runtime.Systemd.Run != (RunIdentity{}) {
 		t.Fatalf("registered %+v", r)
 	}
 }
@@ -44,7 +45,7 @@ func TestValidateMatrix(t *testing.T) {
 	base := map[Origin]func() Spec{
 		OriginManaged: managed,
 		OriginAdopted: func() Spec {
-			s := Spec{Name: "web", Kind: "server", Exec: Exec{Argv: []string{"/usr/bin/web"}}, Unit: UnitConfig{Name: "legacy.service"}}
+			s := Spec{Name: "web", Kind: "server", Runtime: RuntimeSpec{Kind: RuntimeSystemd, Systemd: &SystemdSpec{Exec: Exec{Argv: []string{"/usr/bin/web"}}, Unit: UnitConfig{Name: "legacy.service"}}}}
 			s.Normalize(OriginAdopted, ops)
 			return s
 		},
@@ -53,35 +54,47 @@ func TestValidateMatrix(t *testing.T) {
 	cases := []tc{
 		// Run
 		{"run ok", OriginManaged, nil, true},
-		{"run bad user", OriginManaged, func(s *Spec) { s.Run.User = "Bad User" }, false},
+		{"run bad user", OriginManaged, func(s *Spec) { s.Runtime.Systemd.Run.User = "Bad User" }, false},
 		{"registered run optional", OriginRegistered, nil, true},
-		{"registered run checked", OriginRegistered, func(s *Spec) { s.Run = RunIdentity{User: "x"} }, false},
+		{"registered run checked", OriginRegistered, func(s *Spec) { s.Runtime.Systemd.Run = RunIdentity{User: "x"} }, false},
 		// Exec
-		{"exec missing", OriginManaged, func(s *Spec) { s.Exec.Argv = nil }, false},
-		{"exec relative escape", OriginManaged, func(s *Spec) { s.Exec.Argv = []string{"../x"} }, false},
-		{"exec control char", OriginManaged, func(s *Spec) { s.Exec.Argv = []string{"/bin/x", "a\nb"} }, false},
-		{"registered no exec", OriginRegistered, func(s *Spec) { s.Exec.Argv = []string{"/bin/x"} }, false},
-		{"env ok", OriginManaged, func(s *Spec) { s.Exec.Env = map[string]string{"MODE": "prod"} }, true},
-		{"env path bad key", OriginManaged, func(s *Spec) { s.Exec.EnvPaths = map[string]string{"PATH": "x"} }, false},
+		{"exec missing", OriginManaged, func(s *Spec) { s.Runtime.Systemd.Exec.Argv = nil }, false},
+		{"exec relative escape", OriginManaged, func(s *Spec) { s.Runtime.Systemd.Exec.Argv = []string{"../x"} }, false},
+		{"exec control char", OriginManaged, func(s *Spec) { s.Runtime.Systemd.Exec.Argv = []string{"/bin/x", "a\nb"} }, false},
+		{"registered no exec", OriginRegistered, func(s *Spec) { s.Runtime.Systemd.Exec.Argv = []string{"/bin/x"} }, false},
+		{"env ok", OriginManaged, func(s *Spec) { s.Runtime.Systemd.Exec.Env = map[string]string{"MODE": "prod"} }, true},
+		{"env path bad key", OriginManaged, func(s *Spec) { s.Runtime.Systemd.Exec.EnvPaths = map[string]string{"PATH": "x"} }, false},
 		// Unit
-		{"managed unit name fixed", OriginManaged, func(s *Spec) { s.Unit.Name = "other.service" }, false},
-		{"adopted unit required", OriginAdopted, func(s *Spec) { s.Unit.Name = "" }, false},
+		{"managed unit name fixed", OriginManaged, func(s *Spec) { s.Runtime.Systemd.Unit.Name = "other.service" }, false},
+		{"adopted unit required", OriginAdopted, func(s *Spec) { s.Runtime.Systemd.Unit.Name = "" }, false},
 		{"adopted unit ok", OriginAdopted, nil, true},
-		{"restart bad", OriginManaged, func(s *Spec) { s.Unit.Restart = "sometimes" }, false},
-		{"restart_sec range", OriginManaged, func(s *Spec) { s.Unit.RestartSec = 601 }, false},
-		{"hardening relaxed", OriginManaged, func(s *Spec) { s.Unit.Hardening = HardeningRelaxed }, true},
-		{"hardening bad", OriginManaged, func(s *Spec) { s.Unit.Hardening = "off" }, false},
-		{"rw path ok", OriginManaged, func(s *Spec) { s.Unit.ReadWritePaths = []string{"data"} }, true},
-		{"rw path abs", OriginManaged, func(s *Spec) { s.Unit.ReadWritePaths = []string{"/etc"} }, false},
-		{"registered unit name optional", OriginRegistered, func(s *Spec) { s.Unit.Name = "ext.service" }, true},
-		{"registered no unit config", OriginRegistered, func(s *Spec) { s.Unit.Restart = "always" }, false},
+		{"restart bad", OriginManaged, func(s *Spec) { s.Runtime.Systemd.Unit.Restart = "sometimes" }, false},
+		{"restart_sec range", OriginManaged, func(s *Spec) { s.Runtime.Systemd.Unit.RestartSec = 601 }, false},
+		{"hardening relaxed", OriginManaged, func(s *Spec) { s.Runtime.Systemd.Unit.Hardening = HardeningRelaxed }, true},
+		{"hardening bad", OriginManaged, func(s *Spec) { s.Runtime.Systemd.Unit.Hardening = "off" }, false},
+		{"rw path ok", OriginManaged, func(s *Spec) { s.Runtime.Systemd.Unit.ReadWritePaths = []string{"data"} }, true},
+		{"rw path abs", OriginManaged, func(s *Spec) { s.Runtime.Systemd.Unit.ReadWritePaths = []string{"/etc"} }, false},
+		{"registered unit name optional", OriginRegistered, func(s *Spec) { s.Runtime.Systemd.Unit.Name = "ext.service" }, true},
+		{"registered no unit config", OriginRegistered, func(s *Spec) { s.Runtime.Systemd.Unit.Restart = "always" }, false},
 		// Credentials
-		{"credential file", OriginManaged, func(s *Spec) { s.Credentials = []Credential{{Name: "tok", Ref: "secret://tok", Deliver: "file"}} }, true},
-		{"credential env", OriginManaged, func(s *Spec) { s.Credentials = []Credential{{Name: "tok", Ref: "secret://tok", Deliver: "env:TOKEN"}} }, true},
-		{"credential arg", OriginManaged, func(s *Spec) { s.Credentials = []Credential{{Name: "tok", Ref: "secret://tok", Deliver: "arg:2"}} }, true},
-		{"credential arg out of range", OriginManaged, func(s *Spec) { s.Credentials = []Credential{{Name: "tok", Ref: "secret://tok", Deliver: "arg:9"}} }, false},
-		{"credential bad ref", OriginManaged, func(s *Spec) { s.Credentials = []Credential{{Name: "tok", Ref: "file:///x", Deliver: "file"}} }, false},
-		{"registered no credentials", OriginRegistered, func(s *Spec) { s.Credentials = []Credential{{Name: "tok", Ref: "secret://tok", Deliver: "file"}} }, false},
+		{"credential file", OriginManaged, func(s *Spec) {
+			s.Runtime.Systemd.Credentials = []Credential{{Name: "tok", Ref: "secret://tok", Deliver: "file"}}
+		}, true},
+		{"credential env", OriginManaged, func(s *Spec) {
+			s.Runtime.Systemd.Credentials = []Credential{{Name: "tok", Ref: "secret://tok", Deliver: "env:TOKEN"}}
+		}, true},
+		{"credential arg", OriginManaged, func(s *Spec) {
+			s.Runtime.Systemd.Credentials = []Credential{{Name: "tok", Ref: "secret://tok", Deliver: "arg:2"}}
+		}, true},
+		{"credential arg out of range", OriginManaged, func(s *Spec) {
+			s.Runtime.Systemd.Credentials = []Credential{{Name: "tok", Ref: "secret://tok", Deliver: "arg:9"}}
+		}, false},
+		{"credential bad ref", OriginManaged, func(s *Spec) {
+			s.Runtime.Systemd.Credentials = []Credential{{Name: "tok", Ref: "file:///x", Deliver: "file"}}
+		}, false},
+		{"registered no credentials", OriginRegistered, func(s *Spec) {
+			s.Runtime.Systemd.Credentials = []Credential{{Name: "tok", Ref: "secret://tok", Deliver: "file"}}
+		}, false},
 		// Monitor
 		{"monitor ok", OriginManaged, func(s *Spec) { s.Monitor.Ports = []int{80}; s.Monitor.Paths = []string{"/srv/x"} }, true},
 		{"monitor bad port", OriginRegistered, func(s *Spec) { s.Monitor.Ports = []int{0} }, false},
@@ -91,10 +104,10 @@ func TestValidateMatrix(t *testing.T) {
 		{"auto adopted", OriginAdopted, func(s *Spec) { s.Desired.Policy = PolicyAuto }, false},
 		{"registered apply", OriginRegistered, func(s *Spec) { s.Desired.Policy = PolicyApply }, false},
 		{"bad state", OriginManaged, func(s *Spec) { s.Desired.State = "paused" }, false},
-		// Backend
-		{"managed nohup", OriginManaged, func(s *Spec) { s.Backend = BackendNohup }, false},
-		{"registered nohup", OriginRegistered, func(s *Spec) { s.Backend = BackendNohup }, true},
-		{"nohup has no unit", OriginRegistered, func(s *Spec) { s.Backend = BackendNohup; s.Unit.Name = "x.service" }, false},
+		// Runtime
+		{"unknown runtime", OriginManaged, func(s *Spec) { s.Runtime.Kind = "nohup" }, false},
+		{"systemd part missing", OriginRegistered, func(s *Spec) { s.Runtime.Systemd = nil }, false},
+		{"registered needs a unit", OriginRegistered, func(s *Spec) { s.Runtime.Systemd.Unit.Name = "" }, false},
 		// Name
 		{"reserved name", OriginManaged, func(s *Spec) { s.Name = "airctl-x" }, false},
 		{"bad kind", OriginManaged, func(s *Spec) { s.Kind = "home" }, false},
@@ -113,23 +126,23 @@ func TestValidateMatrix(t *testing.T) {
 
 func TestSecretsRefusedWithoutEcho(t *testing.T) {
 	for _, mut := range []func(*Spec){
-		func(s *Spec) { s.Exec.Env = map[string]string{"API_TOKEN": "hunter2-value"} },
-		func(s *Spec) { s.Exec.Argv = []string{"/bin/agent", "--token=hunter2-value"} },
-		func(s *Spec) { s.Exec.Argv = []string{"/bin/agent", "--api-key", "hunter2-value"} },
-		func(s *Spec) { s.Exec.Argv = []string{"/bin/agent", "-t", "hunter2-value"} },
+		func(s *Spec) { s.Runtime.Systemd.Exec.Env = map[string]string{"API_TOKEN": "hunter2-value"} },
+		func(s *Spec) { s.Runtime.Systemd.Exec.Argv = []string{"/bin/agent", "--token=hunter2-value"} },
+		func(s *Spec) { s.Runtime.Systemd.Exec.Argv = []string{"/bin/agent", "--api-key", "hunter2-value"} },
+		func(s *Spec) { s.Runtime.Systemd.Exec.Argv = []string{"/bin/agent", "-t", "hunter2-value"} },
 	} {
 		s := managed()
 		mut(&s)
 		err := s.Validate(OriginManaged)
 		if err == nil || !strings.Contains(err.Error(), "credentials") || strings.Contains(err.Error(), "hunter2") {
-			t.Errorf("%+v: %v", s.Exec, err)
+			t.Errorf("%+v: %v", s.Runtime.Systemd.Exec, err)
 		}
 		if ve, ok := err.(interface{ Error() string }); !ok || ve == nil {
 			t.Fatal("no error")
 		}
 	}
 	s := managed()
-	s.Exec.Argv = []string{"/bin/agent", "-v", "--port", "1"}
+	s.Runtime.Systemd.Exec.Argv = []string{"/bin/agent", "-v", "--port", "1"}
 	if err := s.Validate(OriginManaged); err != nil {
 		t.Fatal(err)
 	}
@@ -151,13 +164,15 @@ func TestDigestScope(t *testing.T) {
 		}
 	}
 	for _, mut := range []func(*Spec){
-		func(s *Spec) { s.Run.User = "svc" },
-		func(s *Spec) { s.Exec.Argv = []string{"/bin/other"} },
-		func(s *Spec) { s.Unit.Hardening = HardeningRelaxed },
-		func(s *Spec) { s.Credentials = []Credential{{Name: "a", Ref: "secret://a", Deliver: "file"}} },
+		func(s *Spec) { s.Runtime.Systemd.Run.User = "svc" },
+		func(s *Spec) { s.Runtime.Systemd.Exec.Argv = []string{"/bin/other"} },
+		func(s *Spec) { s.Runtime.Systemd.Unit.Hardening = HardeningRelaxed },
+		func(s *Spec) {
+			s.Runtime.Systemd.Credentials = []Credential{{Name: "a", Ref: "secret://a", Deliver: "file"}}
+		},
 	} {
 		c := s
-		c.Exec.Argv = append([]string{}, s.Exec.Argv...)
+		c.Runtime.Systemd.Exec.Argv = append([]string{}, s.Runtime.Systemd.Exec.Argv...)
 		mut(&c)
 		if Digest(c) == d {
 			t.Errorf("digest unchanged by an identity field: %+v", c)
@@ -171,9 +186,9 @@ func TestClassifyPlain(t *testing.T) {
 		t.Fatal("managed ops service not plain")
 	}
 	for _, mut := range []func(*Record){
-		func(r *Record) { r.Spec.Run.User = "svc" },
+		func(r *Record) { r.Spec.Runtime.Systemd.Run.User = "svc" },
 		func(r *Record) { r.Spec.Kind = "system" },
-		func(r *Record) { r.Spec.Unit.Hardening = HardeningRelaxed },
+		func(r *Record) { r.Spec.Runtime.Systemd.Unit.Hardening = HardeningRelaxed },
 		func(r *Record) { r.Origin = OriginAdopted },
 	} {
 		c := r

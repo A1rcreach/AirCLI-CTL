@@ -1,44 +1,73 @@
-// Package systemd is the systemd service backend: it reports a
+// Package systemd is the systemd runtime: it reads and acts on a
 // registered service's unit through the Units (D-Bus) and UnitFiles
-// ports it is given. The plan executors change units; this backend only
-// observes them.
+// ports it is given.
 package systemd
 
 import (
 	"context"
 	"errors"
+	"math"
+	"slices"
+	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
-// Backend implements spi.Backend over systemd.
+// Backend implements spi.Backend and spi.Stats over systemd.
 type Backend struct {
-	Units     spi.UnitControl
+	Units     spi.Units
 	UnitFiles spi.UnitFiles
+	// Protected are units no service may name (airctl's own).
+	Protected []string
+	// Clock is the unix time samples are stamped with.
+	Clock clock.Clock
 }
 
-var _ spi.Backend = (*Backend)(nil)
+var (
+	_ spi.Backend = (*Backend)(nil)
+	_ spi.Stats   = (*Backend)(nil)
+)
 
-func (b *Backend) Kind() string { return "systemd" }
+func (b *Backend) Kind() spi.RuntimeKind { return spi.RuntimeSystemd }
 
-// Observe reads the unit's D-Bus properties and the digest of airctl's
-// drop-in; DropIns lists the other drop-ins (airctl's own is not drift).
-func (b *Backend) Observe(ctx context.Context, t spi.Target) (spi.Observation, error) {
-	if t.Unit == "" {
-		return spi.Observation{}, nil
+// Probe: systemd is always ready (without D-Bus the daemon itself is
+// not healthy).
+func (b *Backend) Probe(context.Context) spi.RuntimeStatus {
+	return spi.RuntimeStatus{Kind: spi.RuntimeSystemd, State: spi.RuntimeReady, Endpoint: "system bus"}
+}
+
+func unitOf(r spi.Ref) (string, error) {
+	if r.Kind != spi.RuntimeSystemd || r.Systemd == nil || r.Systemd.Unit == "" {
+		return "", fault.New(fault.Invalid, "not a systemd unit reference")
 	}
-	st, err := b.Units.Status(ctx, t.Unit)
+	return r.Systemd.Unit, nil
+}
+
+// Observe reads the unit's D-Bus properties and airctl's drop-in;
+// DropIns lists the other drop-ins (airctl's own is not drift).
+func (b *Backend) Observe(ctx context.Context, r spi.Ref) (spi.Observation, error) {
+	unit, err := unitOf(r)
+	if err != nil {
+		return spi.Observation{}, err
+	}
+	st, err := b.Units.Status(ctx, unit)
 	if err != nil && !errors.Is(err, fault.NotFound) {
 		return spi.Observation{}, err
 	}
-	o := spi.Observation{
-		Present:   err == nil && st.LoadState != "" && st.LoadState != "not-found",
-		LoadState: st.LoadState, ActiveState: st.ActiveState, SubState: st.SubState, UnitFileState: st.UnitFileState,
-		FragmentPath: st.FragmentPath, DropIns: b.foreign(t.Unit, st.DropInPaths), ExecStart: st.ExecStart, User: st.User, Group: st.Group,
-		WorkingDir: st.WorkingDir, MainPID: st.MainPID, NRestarts: st.NRestarts, ExecMainStatus: st.ExecMainStatus,
+	if st.LoadState == "" && errors.Is(err, fault.NotFound) {
+		st.LoadState = "not-found"
 	}
-	if text, _, err := b.UnitFiles.Read(t.Unit); err == nil {
+	o := spi.Observation{
+		Present: err == nil && st.LoadState != "not-found",
+		Native: spi.Native{Systemd: &spi.SystemdNative{LoadState: st.LoadState, LoadError: st.LoadError, ActiveState: st.ActiveState, SubState: st.SubState,
+			UnitFileState: st.UnitFileState, FragmentPath: st.FragmentPath, DropIns: b.foreign(unit, st.DropInPaths), ExecStart: st.ExecStart,
+			User: st.User, Group: st.Group, WorkingDir: st.WorkingDir, MainPID: st.MainPID, NRestarts: st.NRestarts, ExecMainStatus: st.ExecMainStatus,
+			CanReload: st.CanReload}},
+		RunUser: st.User,
+	}
+	if text, _, err := b.UnitFiles.Read(unit); err == nil {
 		o.Artifact = text
 	} else if !errors.Is(err, fault.NotFound) {
 		return o, err
@@ -46,8 +75,118 @@ func (b *Backend) Observe(ctx context.Context, t spi.Target) (spi.Observation, e
 	return o, nil
 }
 
-func (b *Backend) Logs(ctx context.Context, unit string, lines int) ([]string, error) {
-	return b.UnitFiles.Logs(ctx, unit, lines)
+// Describe: every action needs the unit loaded; a masked unit cannot be
+// started; reload needs ExecReload=; stats only for a .service unit.
+func (b *Backend) Describe(_ context.Context, r spi.Ref, o spi.Observation) spi.Capabilities {
+	yes := spi.Support{OK: true}
+	no := func(why string) spi.Support { return spi.Support{Reason: why} }
+	c := spi.Capabilities{Ops: map[spi.Action]spi.Support{}, Read: map[string]spi.Support{spi.ReadLogs: yes, spi.ReadLogsFollow: yes, spi.ReadStats: yes}}
+	unit, _ := unitOf(r)
+	if !strings.HasSuffix(unit, ".service") {
+		c.Read[spi.ReadStats] = no("resource samples exist only for .service units")
+	}
+	n := o.Native.Systemd
+	for _, a := range spi.Actions {
+		switch {
+		case !o.Present || n == nil:
+			c.Ops[a] = no("the unit does not exist")
+		case n.LoadState == "masked" && a != spi.ActStop:
+			c.Ops[a] = no("the unit is masked")
+		case a == spi.ActReload && !n.CanReload:
+			c.Ops[a] = no("the unit has no reload command (ExecReload=)")
+		default:
+			c.Ops[a] = yes
+		}
+	}
+	return c
+}
+
+// Discover lists the .service units systemd knows; airctl's own units
+// are blocked, template instances are not offered.
+func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
+	list, err := b.Units.List(ctx, "*.service")
+	if err != nil {
+		return nil, err
+	}
+	var out []spi.Candidate
+	for _, u := range list {
+		if strings.Contains(u.Name, "@") {
+			continue
+		}
+		c := spi.Candidate{Source: spi.SourceUnit, Ref: spi.Ref{Kind: spi.RuntimeSystemd, Systemd: &spi.SystemdRef{Unit: u.Name}},
+			Summary: u.ActiveState + "/" + u.SubState + " (" + u.FileState + ")"}
+		if slices.Contains(b.Protected, u.Name) {
+			c.Blocked = "airctl's own unit"
+		}
+		out = append(out, c)
+	}
+	slices.SortFunc(out, func(x, y spi.Candidate) int { return strings.Compare(x.Ref.Systemd.Unit, y.Ref.Systemd.Unit) })
+	return out, nil
+}
+
+// Logs reads the unit's journal.
+func (b *Backend) Logs(ctx context.Context, r spi.Ref, q spi.LogQuery) (spi.LogChunk, error) {
+	unit, err := unitOf(r)
+	if err != nil {
+		return spi.LogChunk{}, err
+	}
+	return b.UnitFiles.Logs(ctx, unit, q)
+}
+
+// Act runs the action's job.
+func (b *Backend) Act(ctx context.Context, r spi.Ref, a spi.Action) error {
+	unit, err := unitOf(r)
+	if err != nil {
+		return err
+	}
+	switch a {
+	case spi.ActStart:
+		_, err = b.Units.Start(ctx, unit)
+	case spi.ActStop:
+		_, err = b.Units.Stop(ctx, unit)
+	case spi.ActRestart:
+		_, err = b.Units.Restart(ctx, unit)
+	case spi.ActReload:
+		_, err = b.Units.Reload(ctx, unit)
+	case spi.ActEnable:
+		err = b.Units.Enable(ctx, unit)
+	case spi.ActDisable:
+		err = b.Units.Disable(ctx, unit)
+	default:
+		err = fault.New(fault.Unsupported, "systemd has no action %q", a)
+	}
+	return err
+}
+
+// Stats reads the service's resource counters; systemd keeps no network
+// counters per unit.
+func (b *Backend) Stats(ctx context.Context, r spi.Ref) (spi.Sample, error) {
+	unit, err := unitOf(r)
+	if err != nil {
+		return spi.Sample{}, err
+	}
+	if !strings.HasSuffix(unit, ".service") {
+		return spi.Sample{}, fault.New(fault.Unsupported, "resource samples exist only for .service units")
+	}
+	st, err := b.Units.Status(ctx, unit)
+	if err != nil {
+		return spi.Sample{}, err
+	}
+	if st.CPUUsageNSec == math.MaxUint64 && st.MemoryCurrent == math.MaxUint64 && st.TasksCurrent == math.MaxUint64 {
+		return spi.Sample{}, fault.New(fault.Unsupported, "unit %s keeps no resource counters (resource accounting is off or it is not running)", unit)
+	}
+	n := func(v uint64) int64 {
+		if v == math.MaxUint64 {
+			return -1
+		}
+		return int64(v)
+	}
+	limit := n(st.MemoryMax)
+	if limit < 0 {
+		limit = 0
+	}
+	return spi.Sample{CPUNanos: n(st.CPUUsageNSec), MemBytes: n(st.MemoryCurrent), MemLimit: limit, Pids: n(st.TasksCurrent),
+		IORead: n(st.IOReadBytes), IOWrite: n(st.IOWriteBytes), NetRx: -1, NetTx: -1, At: b.Clock.Now().Unix()}, nil
 }
 
 // foreign drops airctl's own drop-in from the unit's drop-in paths.

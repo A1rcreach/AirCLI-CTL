@@ -100,17 +100,19 @@
 | `airctl secret rotate NAME [flags]` | --from-stdin --note --yes | store a new version and restart every installed service using it |
 | `airctl secret set NAME [flags]` | --from-stdin --note --yes | store a new secret (value from the terminal or --from-stdin, never an argument) |
 | `airctl secret show NAME [flags]` |  | one secret's metadata and versions |
-| `airctl service adopt UNIT [flags]` | --kind --name --yes | take over an external unit (admin) |
+| `airctl service adopt UNIT [flags]` | --dry-run --kind --name --yes | take over an external unit (admin): shows what is recorded, then asks |
 | `airctl service backup NAME [flags]` | --yes | archive the service directory as the service user |
 | `airctl service builtin list [flags]` |  | airctl's own services (the CTL service) and the commands that manage them |
-| `airctl service create NAME [flags]` | --backend --container --credential --depends-on --description --env --env-path --exec --external-dep --from-file --hardening --kind --monitor-path --port --restart --run-group --run-user --rw-path --workdir --yes | create a managed service from its contract |
+| `airctl service candidates [flags]` |  | objects of the runtimes no service records (admin) |
+| `airctl service create NAME [flags]` | --container --credential --depends-on --description --env --env-path --exec --external-dep --from-file --hardening --kind --monitor-path --port --restart --run-group --run-user --rw-path --workdir --yes | create a managed systemd service from its contract |
 | `airctl service delete NAME [flags]` | --yes | delete the record (unit must be uninstalled; data kept) |
 | `airctl service disable NAME [flags]` | --yes | disable the unit |
 | `airctl service enable NAME [flags]` | --yes | enable the unit |
 | `airctl service install NAME [flags]` | --yes | render, write, enable and start the unit |
-| `airctl service list [flags]` | --all | list managed and registered services |
-| `airctl service logs NAME [flags]` | --lines | recent journal lines (secrets redacted) |
-| `airctl service register NAME [flags]` | --backend --container --external-dep --kind --monitor-path --note --port --run-group --run-user --unit --yes | record a service airctl only supervises (admin) |
+| `airctl service list [flags]` |  | list managed and registered services |
+| `airctl service logs NAME [flags]` | --cursor --follow --lines --since | the service's logs (secrets redacted); --follow polls for new lines |
+| `airctl service register NAME [flags]` | --container --external-dep --kind --monitor-path --note --port --run-group --run-user --unit --yes | record a service airctl only supervises (admin) |
+| `airctl service reload NAME [flags]` | --yes | reload the unit (its reload command) |
 | `airctl service restart NAME [flags]` | --yes | restart the unit |
 | `airctl service run-as approve NAME [flags]` | --group --reason --user --yes | approve the contract's run-as identity (admin) |
 | `airctl service run-as revoke NAME [flags]` | --yes | revoke the run-as exception |
@@ -119,6 +121,7 @@
 | `airctl service set-desired NAME [flags]` | --enabled --policy --state --yes | set the desired state reconcile converges to |
 | `airctl service show NAME [flags]` |  | contract, facts and drift summary |
 | `airctl service start NAME [flags]` | --yes | start the unit |
+| `airctl service stats NAME [flags]` |  | a resource sample of the service |
 | `airctl service status NAME [flags]` |  | service record and live state |
 | `airctl service stop NAME [flags]` | --yes | stop the unit |
 | `airctl service uninstall NAME [flags]` | --no-restart --restart --yes | remove airctl's drop-in: a managed unit is stopped, disabled and removed; an adopted unit is released, restarted with its vendor settings only if chosen (--restart/--no-restart; record kept) |

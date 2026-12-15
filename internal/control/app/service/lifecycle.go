@@ -26,10 +26,10 @@ func (m *Module) render(ctx context.Context, s svc.Spec) (unit.DropIn, map[strin
 	}
 	o := unit.Options{Root: h.Root, CredExec: h.CredExec}
 	delivered := map[string]int{}
-	if len(s.Credentials) > 0 {
+	if len(s.Runtime.Systemd.Credentials) > 0 {
 		o.CredentialPaths = map[string]string{}
 		err := m.Store.Read(ctx, func(tx Repo) error {
-			for _, c := range s.Credentials {
+			for _, c := range s.Runtime.Systemd.Credentials {
 				ref, err := secretref.Parse(c.Ref)
 				if err != nil {
 					return err
@@ -71,8 +71,18 @@ func (m *Module) observe(ctx context.Context, name string, artifact bool) (api.S
 	return api.ServiceObservation{}, fault.New(fault.NotFound, "the daemon has no registration of service %s", name)
 }
 
+// active: the service runs or is starting.
 func active(o api.ServiceObservation) bool {
-	return o.ActiveState == "active" || o.ActiveState == "activating" || o.ActiveState == "reloading"
+	return o.Phase == "running" || o.Phase == "starting"
+}
+
+// capable refuses an action the service's observation says is not
+// possible now (the runtime cannot, or not in this phase).
+func capable(name, action string, o api.ServiceObservation) error {
+	if c := o.Capabilities.Ops[action]; !c.OK {
+		return fault.New(fault.Unsupported, "%s of service %s: %s", action, name, c.Reason)
+	}
+	return nil
 }
 
 // approved enforces the approvals a contract needs: an exception (another
@@ -82,16 +92,16 @@ func active(o api.ServiceObservation) bool {
 // directory.
 func approved(rec svc.Record, apps svc.Approvals, ops svc.Identity) error {
 	s, name := rec.Spec, rec.Name()
-	if s.Run.User != ops.User || s.Run.Group != ops.Group {
+	if s.Runtime.Systemd.Run.User != ops.User || s.Runtime.Systemd.Run.Group != ops.Group {
 		has, valid := apps.Bound(svc.ApprovalRunAs, s)
 		if !has {
-			return fault.New(fault.Denied, "service %s runs as %s:%s without a run-as approval", name, s.Run.User, s.Run.Group)
+			return fault.New(fault.Denied, "service %s runs as %s:%s without a run-as approval", name, s.Runtime.Systemd.Run.User, s.Runtime.Systemd.Run.Group)
 		}
 		if !valid {
 			return fault.New(fault.Denied, "run-as approval of %s does not match the current contract (changed after approval); re-approve", name)
 		}
 	}
-	if s.Unit.Hardening == svc.HardeningRelaxed {
+	if s.Runtime.Systemd.Unit.Hardening == svc.HardeningRelaxed {
 		has, valid := apps.Bound(svc.ApprovalSandbox, s)
 		if !has {
 			return fault.New(fault.Denied, "service %s has relaxed hardening without a sandbox approval", name)
@@ -128,9 +138,6 @@ func (m *Module) install(c *module.Call) (any, error) {
 	if err := approved(rec, apps, ops); err != nil {
 		return nil, err
 	}
-	if rec.Spec.Backend != svc.BackendSystemd {
-		return nil, fault.New(fault.Unsupported, "backend %s cannot install", rec.Spec.Backend)
-	}
 	art, delivered, err := m.render(c.Ctx, rec.Spec)
 	if err != nil {
 		return nil, err
@@ -146,9 +153,9 @@ func (m *Module) install(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	run := api.IntentUnitStart
+	run := api.IntentServiceStart
 	if active(before) {
-		run = api.IntentUnitRestart
+		run = api.IntentServiceRestart
 	}
 	next := rec
 	next.Installed = true
@@ -156,28 +163,30 @@ func (m *Module) install(c *module.Call) (any, error) {
 	next.Delivered = delivered
 	next.Spec.Desired.State, next.Spec.Desired.Enabled = svc.RunRunning, svc.Bool(true)
 	st, err := m.put(c, next, rec.Revision, event{api.EventServiceInstalled, name, art.Unit}, nil,
-		[]api.Step{dropin, {Intent: api.IntentUnitEnable, Target: art.Unit}, {Intent: run, Target: art.Unit}})
+		[]api.Step{dropin, {Intent: api.IntentServiceEnable, Target: name}, {Intent: run, Target: name}})
 	if err != nil {
 		return nil, err
 	}
 	after, _ := m.observe(c.Ctx, name, false)
-	return result(st, fmt.Sprintf("service %s installed (%s %s)", name, art.Unit, after.ActiveState)), nil
+	return result(st, fmt.Sprintf("service %s installed (%s %s)", name, art.Unit, after.Phase)), nil
 }
 
 // lifecycleIntent is the machine intent of each lifecycle operation, and
 // lifecycleEvent the event it publishes.
 var lifecycleIntent = map[api.Op]api.Intent{
-	api.OpServiceStart:   api.IntentUnitStart,
-	api.OpServiceStop:    api.IntentUnitStop,
-	api.OpServiceRestart: api.IntentUnitRestart,
-	api.OpServiceEnable:  api.IntentUnitEnable,
-	api.OpServiceDisable: api.IntentUnitDisable,
+	api.OpServiceStart:   api.IntentServiceStart,
+	api.OpServiceStop:    api.IntentServiceStop,
+	api.OpServiceRestart: api.IntentServiceRestart,
+	api.OpServiceReload:  api.IntentServiceReload,
+	api.OpServiceEnable:  api.IntentServiceEnable,
+	api.OpServiceDisable: api.IntentServiceDisable,
 }
 
 var lifecycleEvent = map[api.Op]string{
 	api.OpServiceStart:   api.EventServiceStarted,
 	api.OpServiceStop:    api.EventServiceStopped,
 	api.OpServiceRestart: api.EventServiceRestarted,
+	api.OpServiceReload:  api.EventServiceReloaded,
 	api.OpServiceEnable:  api.EventServiceEnabled,
 	api.OpServiceDisable: api.EventServiceDisabled,
 }
@@ -192,17 +201,22 @@ func (m *Module) lifecycle(which api.Op) module.Handler {
 		if err := stale(c, rec); err != nil {
 			return nil, err
 		}
-		unitName := rec.UnitName()
 		switch {
 		case rec.Origin == svc.OriginRegistered:
 			return nil, fault.New(fault.Conflict, "service %s is registered; airctl never changes it", name)
-		case unitName == "":
-			return nil, fault.New(fault.Conflict, "service %s has no unit", name)
 		case rec.Origin == svc.OriginManaged && !rec.Installed:
 			return nil, fault.New(fault.Conflict, "service %s is not installed", name)
 		}
+		verb := strings.TrimPrefix(string(which), "service.")
+		before, err := m.observe(c.Ctx, name, false)
+		if err != nil {
+			return nil, err
+		}
+		if err := capable(name, verb, before); err != nil {
+			return nil, err
+		}
 		ev := event{kind: lifecycleEvent[which], subject: name}
-		act := api.Step{Intent: lifecycleIntent[which], Target: unitName}
+		act := api.Step{Intent: lifecycleIntent[which], Target: name}
 		var st api.PlanStatus
 		if d, changed := intent(rec.Spec.Desired, which); changed {
 			next := rec
@@ -215,8 +229,7 @@ func (m *Module) lifecycle(which api.Op) module.Handler {
 			return nil, err
 		}
 		after, _ := m.observe(c.Ctx, name, false)
-		verb := strings.TrimPrefix(string(which), "service.")
-		return result(st, fmt.Sprintf("%s %s: %s/%s (%s)", verb, unitName, after.ActiveState, after.SubState, after.UnitFileState)), nil
+		return result(st, fmt.Sprintf("%s %s: %s", verb, name, after.Phase)), nil
 	}
 }
 
@@ -279,10 +292,10 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	if adopted {
 		steps = append(steps, remove)
 		if *p.Restart && active(before) {
-			steps = append(steps, api.Step{Intent: api.IntentUnitRestart, Target: unitName})
+			steps = append(steps, api.Step{Intent: api.IntentServiceRestart, Target: name})
 		}
 	} else {
-		steps = append(steps, api.Step{Intent: api.IntentUnitStop, Target: unitName}, api.Step{Intent: api.IntentUnitDisable, Target: unitName}, remove)
+		steps = append(steps, api.Step{Intent: api.IntentServiceStop, Target: name}, api.Step{Intent: api.IntentServiceDisable, Target: name}, remove)
 	}
 	next := rec
 	next.Installed = false
@@ -290,7 +303,7 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	next.Delivered = nil
 	if adopted {
 		next.Origin = svc.OriginManaged
-		next.Spec.Unit.Name = svc.UnitName(name)
+		next.Spec.Runtime.Systemd.Unit.Name = svc.UnitName(name)
 	}
 	st, err := m.put(c, next, rec.Revision, event{api.EventServiceUninstalled, name, unitName}, steps, nil)
 	if err != nil {

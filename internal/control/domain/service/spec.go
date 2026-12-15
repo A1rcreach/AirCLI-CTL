@@ -23,13 +23,12 @@ const (
 	OriginRegistered Origin = "registered" // only recorded and supervised; airctl never changes it
 )
 
-// BackendKind names the runtime a service lives in.
-type BackendKind string
+// RuntimeKind names the runtime a service lives in.
+type RuntimeKind string
 
-// Backends.
+// Runtimes.
 const (
-	BackendSystemd BackendKind = "systemd"
-	BackendNohup   BackendKind = "nohup" // observe-only
+	RuntimeSystemd RuntimeKind = "systemd"
 )
 
 // Kinds are the top-level directories a service may live in.
@@ -56,23 +55,34 @@ type Identity struct {
 	Group string
 }
 
-// Spec is the declared contract of one service. Which groups are required
-// depends on the origin (see Validate).
+// Spec is the declared contract of one service: the runtime-independent
+// part and the branch of its runtime. Which groups are required depends
+// on the origin (see Validate).
 type Spec struct {
-	Name        string      `json:"name"`
-	Kind        string      `json:"kind"`
-	Description string      `json:"description"`
-	Backend     BackendKind `json:"backend"`
-
-	Run         RunIdentity  `json:"run"`
-	Exec        Exec         `json:"exec"`
-	Unit        UnitConfig   `json:"unit"`
-	Credentials []Credential `json:"credentials"`
+	Name        string       `json:"name"`
+	Kind        string       `json:"kind"`
+	Description string       `json:"description"`
+	Runtime     RuntimeSpec  `json:"runtime"`
 	Monitor     MonitorScope `json:"monitor"`
 	Desired     Desired      `json:"desired"`
 	// DependsOn is a note: stored, format-checked and shown; never
 	// enforced, ordered or compared.
 	DependsOn []string `json:"depends_on"`
+}
+
+// RuntimeSpec is the runtime part of a spec: exactly the branch of Kind
+// is set (Validate).
+type RuntimeSpec struct {
+	Kind    RuntimeKind  `json:"kind"`
+	Systemd *SystemdSpec `json:"systemd,omitempty"`
+}
+
+// SystemdSpec is how a systemd service runs.
+type SystemdSpec struct {
+	Run         RunIdentity  `json:"run"`
+	Exec        Exec         `json:"exec"`
+	Unit        UnitConfig   `json:"unit"`
+	Credentials []Credential `json:"credentials"`
 }
 
 // RunIdentity is who the service runs as. There are no supplementary
@@ -92,7 +102,7 @@ type Exec struct {
 
 // UnitConfig is the backend-neutral unit configuration.
 type UnitConfig struct {
-	Name           string   `json:"name"` // managed: <name>.service; adopted/registered: the external unit ("" = none)
+	Name           string   `json:"name"` // managed: <name>.service; adopted/registered: the external unit
 	Restart        string   `json:"restart"`
 	RestartSec     int      `json:"restart_sec"`
 	Hardening      string   `json:"hardening"`
@@ -133,7 +143,15 @@ type Record struct {
 // Name, Kind and UnitName are shorthands for the spec's.
 func (r Record) Name() string     { return r.Spec.Name }
 func (r Record) Kind() string     { return r.Spec.Kind }
-func (r Record) UnitName() string { return r.Spec.Unit.Name }
+func (r Record) UnitName() string { return r.Spec.UnitName() }
+
+// UnitName is the unit of a systemd service ("" for another runtime).
+func (s Spec) UnitName() string {
+	if s.Runtime.Systemd == nil {
+		return ""
+	}
+	return s.Runtime.Systemd.Unit.Name
+}
 
 // Approval kinds.
 const (
@@ -175,9 +193,17 @@ func UnitName(name string) string { return name + ".service" }
 // Normalize fills the defaults of a spec stored with origin; ops is the
 // identity a service runs as unless an approved identity is given.
 func (s *Spec) Normalize(origin Origin, ops Identity) {
-	if s.Backend == "" {
-		s.Backend = BackendSystemd
+	if s.DependsOn == nil {
+		s.DependsOn = []string{}
 	}
+	s.Monitor.normalize()
+	s.Desired.normalize(origin)
+	if sd := s.Runtime.Systemd; sd != nil {
+		sd.normalize(s.Name, origin, ops)
+	}
+}
+
+func (s *SystemdSpec) normalize(name string, origin Origin, ops Identity) {
 	if s.Credentials == nil {
 		s.Credentials = []Credential{}
 	}
@@ -186,10 +212,6 @@ func (s *Spec) Normalize(origin Origin, ops Identity) {
 			s.Credentials[i].Deliver = "file"
 		}
 	}
-	if s.DependsOn == nil {
-		s.DependsOn = []string{}
-	}
-	s.Monitor.normalize()
 	if origin == OriginRegistered {
 		if s.Exec.Env == nil && s.Exec.EnvPaths == nil && len(s.Exec.Argv) == 0 {
 			s.Exec = Exec{}
@@ -197,7 +219,6 @@ func (s *Spec) Normalize(origin Origin, ops Identity) {
 		if s.Unit.ReadWritePaths == nil {
 			s.Unit.ReadWritePaths = []string{}
 		}
-		s.Desired.normalize(origin, s.Unit.Name != "")
 		return
 	}
 	if s.Run.User == "" {
@@ -216,7 +237,7 @@ func (s *Spec) Normalize(origin Origin, ops Identity) {
 		s.Exec.EnvPaths = map[string]string{}
 	}
 	if origin == OriginManaged && s.Unit.Name == "" {
-		s.Unit.Name = UnitName(s.Name)
+		s.Unit.Name = UnitName(name)
 	}
 	if s.Unit.Restart == "" {
 		s.Unit.Restart = "on-failure"
@@ -230,7 +251,6 @@ func (s *Spec) Normalize(origin Origin, ops Identity) {
 	if s.Unit.ReadWritePaths == nil {
 		s.Unit.ReadWritePaths = []string{}
 	}
-	s.Desired.normalize(origin, true)
 }
 
 func (m *MonitorScope) normalize() {
@@ -249,8 +269,8 @@ func (m *MonitorScope) normalize() {
 }
 
 // Digest is the sha256 of the canonical JSON of the parts of a spec that
-// decide what runs and as whom (Run, Exec, Unit, Credentials, plus the
-// identifying name, kind and backend). Approvals are bound to it; desired
+// decide what runs and as whom (the runtime branch plus the identifying
+// name and kind). Approvals are bound to it; desired
 // state, monitor scope, depends_on and description can change without
 // re-approval.
 func Digest(s Spec) string {
@@ -267,7 +287,7 @@ func TargetDir(root string, s Spec) string { return path.Join(root, s.Kind, s.Na
 
 // BinaryPath resolves argv[0] against the service directory.
 func BinaryPath(root string, s Spec) string {
-	bin := s.Exec.Argv[0]
+	bin := s.Runtime.Systemd.Exec.Argv[0]
 	if strings.HasPrefix(bin, "/") {
 		return bin
 	}
@@ -278,9 +298,10 @@ func BinaryPath(root string, s Spec) string {
 // resolved binary and its arguments, behind the credential launcher
 // when a credential is delivered as an environment variable or argument.
 func LaunchArgv(root, credExec string, s Spec) []string {
-	argv := append([]string{BinaryPath(root, s)}, s.Exec.Argv[1:]...)
+	sd := s.Runtime.Systemd
+	argv := append([]string{BinaryPath(root, s)}, sd.Exec.Argv[1:]...)
 	var launch []string
-	for _, c := range s.Credentials {
+	for _, c := range sd.Credentials {
 		switch {
 		case strings.HasPrefix(c.Deliver, "env:"):
 			launch = append(launch, "--env", strings.TrimPrefix(c.Deliver, "env:")+"="+c.Name)

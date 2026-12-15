@@ -33,11 +33,12 @@ const (
 	IntentServiceBackup    Intent = "service.backup"
 	IntentUnitDropinApply  Intent = "unit.dropin.apply"
 	IntentUnitDropinRemove Intent = "unit.dropin.remove"
-	IntentUnitStart        Intent = "unit.start"
-	IntentUnitStop         Intent = "unit.stop"
-	IntentUnitRestart      Intent = "unit.restart"
-	IntentUnitEnable       Intent = "unit.enable"
-	IntentUnitDisable      Intent = "unit.disable"
+	IntentServiceStart     Intent = "service.start"
+	IntentServiceStop      Intent = "service.stop"
+	IntentServiceRestart   Intent = "service.restart"
+	IntentServiceReload    Intent = "service.reload"
+	IntentServiceEnable    Intent = "service.enable"
+	IntentServiceDisable   Intent = "service.disable"
 	IntentHostUserEnsure   Intent = "host.user.ensure"
 	IntentHostUserRemove   Intent = "host.user.remove"
 	IntentHostGroupEnsure  Intent = "host.group.ensure"
@@ -61,7 +62,7 @@ const (
 // Intents are the intents a plan may hold, in the order of the list in
 // daemon-spi.md §7.2.
 var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentServiceBackup, IntentUnitDropinApply, IntentUnitDropinRemove,
-	IntentUnitStart, IntentUnitStop, IntentUnitRestart, IntentUnitEnable, IntentUnitDisable, IntentHostUserEnsure, IntentHostUserRemove,
+	IntentServiceStart, IntentServiceStop, IntentServiceRestart, IntentServiceReload, IntentServiceEnable, IntentServiceDisable, IntentHostUserEnsure, IntentHostUserRemove,
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
 	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment,
 	IntentLinkCAIssue, IntentLinkCARevoke,
@@ -226,16 +227,15 @@ type UnitDropin struct {
 // the directories to ensure. It carries no contract: the daemon watches,
 // observes and backs up from these facts only.
 type ServiceRegistration struct {
-	Kind    string `json:"kind"`    // server|workspace|agents|container|system: the directory root/<kind>/<name>
-	Origin  string `json:"origin"`  // managed|adopted|registered
-	Backend string `json:"backend"` // systemd|nohup
-	Unit    string `json:"unit"`    // the unit, or "" (a registration without one)
+	Kind   string     `json:"kind"`   // server|workspace|agents|container|system: the directory root/<kind>/<name>
+	Origin string     `json:"origin"` // managed|adopted|registered
+	Ref    RuntimeRef `json:"ref"`    // the object in its runtime
 	// Installed is whether the CTL service has installed airctl's
 	// artifact on the unit (the daemon watches installed units).
 	Installed bool  `json:"installed"`
 	Revision  int64 `json:"revision"` // the CTL service's revision of the service (stored, never interpreted)
 	// RunUser/RunGroup is the account the service runs as (backups are
-	// taken as it); "" for a registration without a unit.
+	// taken as it); "" when the CTL service does not know it.
 	RunUser  string `json:"run_user"`
 	RunGroup string `json:"run_group"`
 	// Program is the absolute program the unit runs ("" if none).

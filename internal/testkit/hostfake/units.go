@@ -3,9 +3,11 @@ package hostfake
 import (
 	"context"
 	"errors"
+	"math"
 	"os"
 	"path"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -230,6 +232,18 @@ func (u *Units) ReloadOrRestart(ctx context.Context, unit string) (spi.JobResult
 	})
 }
 
+// Reload runs the unit's reload command (a unit without ExecReload=
+// fails, as systemd refuses the job).
+func (u *Units) Reload(ctx context.Context, unit string) (spi.JobResult, error) {
+	if !strings.Contains(u.text(unit), "\nExecReload=") && u.has(unit) {
+		u.mu.Lock()
+		u.Calls = append(u.Calls, "reload "+unit)
+		u.mu.Unlock()
+		return "", fault.New(fault.Unit, "%s", "reload "+unit+": unit cannot be reloaded")
+	}
+	return u.job("reload", unit, func(*spi.UnitStatus) {})
+}
+
 // Enable enables.
 func (u *Units) Enable(ctx context.Context, unit string) error {
 	_, err := u.job("enable", unit, func(s *spi.UnitStatus) { s.UnitFileState = "enabled" })
@@ -259,6 +273,11 @@ func (u *Units) Status(ctx context.Context, unit string) (spi.UnitStatus, error)
 	s.LoadState = "loaded"
 	s.User, s.Group, s.ExecStart = unitConfig(u.text(unit))
 	s.FragmentPath, _, _ = u.Files.fragment(unit)
+	s.CanReload = strings.Contains(u.text(unit), "\nExecReload=")
+	s.CPUUsageNSec, s.MemoryCurrent, s.MemoryMax, s.TasksCurrent, s.IOReadBytes, s.IOWriteBytes = math.MaxUint64, math.MaxUint64, math.MaxUint64, math.MaxUint64, math.MaxUint64, math.MaxUint64
+	if s.ActiveState == "active" {
+		s.CPUUsageNSec, s.MemoryCurrent, s.TasksCurrent, s.IOReadBytes, s.IOWriteBytes = 1_000_000_000, 8<<20, 1, 4096, 0
+	}
 	s.DropInPaths = nil
 	if _, _, err := u.Files.Read(unit); err == nil {
 		s.DropInPaths = []string{u.Files.DropInPath(unit)}
@@ -433,9 +452,36 @@ func (uf *UnitFiles) Verify(ctx context.Context, unit, fragment string, dropIn [
 	return nil
 }
 
-// Logs returns canned journal lines.
-func (uf *UnitFiles) Logs(ctx context.Context, unit string, lines int) ([]string, error) {
-	return uf.Journal[unit], nil
+// Logs reads the canned journal: entry i is stamped at unix second i+1
+// and its cursor is "c<i>".
+func (uf *UnitFiles) Logs(ctx context.Context, unit string, q spi.LogQuery) (spi.LogChunk, error) {
+	all := uf.Journal[unit]
+	from := 0
+	switch {
+	case q.Cursor != "":
+		n, err := strconv.Atoi(strings.TrimPrefix(q.Cursor, "c"))
+		if err != nil || !strings.HasPrefix(q.Cursor, "c") {
+			return spi.LogChunk{}, fault.New(fault.Invalid, "malformed journal cursor")
+		}
+		from = n + 1
+	case q.Since > 0:
+		from = int(q.Since) - 1
+	default:
+		from = len(all) - max(q.Tail, 1)
+	}
+	from = min(max(from, 0), len(all))
+	out := spi.LogChunk{Cursor: q.Cursor}
+	size := 0
+	for i := from; i < len(all); i++ {
+		size += len(all[i])
+		if q.MaxBytes > 0 && size > q.MaxBytes {
+			out.Cut = true
+			break
+		}
+		out.Lines = append(out.Lines, spi.LogLine{At: int64(i + 1), Text: all[i]})
+		out.Cursor = "c" + strconv.Itoa(i)
+	}
+	return out, nil
 }
 
 // CallLog returns the calls received so far.

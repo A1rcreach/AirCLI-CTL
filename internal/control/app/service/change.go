@@ -128,6 +128,15 @@ func step(intent api.Intent, target, expect string, payload any) (api.Step, erro
 	return s, nil
 }
 
+// wireRef is the runtime object of a spec on the wire.
+func wireRef(s svc.Spec) api.RuntimeRef {
+	r := api.RuntimeRef{Kind: string(s.Runtime.Kind)}
+	if s.Runtime.Systemd != nil {
+		r.Systemd = &api.SystemdRef{Unit: s.Runtime.Systemd.Unit.Name}
+	}
+	return r
+}
+
 // registerStep renders the machine facts of rec (service.register).
 func (m *Module) registerStep(ctx context.Context, rec svc.Record) (api.Step, error) {
 	h, err := m.Machine.Host(ctx)
@@ -135,8 +144,8 @@ func (m *Module) registerStep(ctx context.Context, rec svc.Record) (api.Step, er
 		return api.Step{}, err
 	}
 	s := rec.Spec
-	reg := api.ServiceRegistration{Kind: s.Kind, Origin: string(rec.Origin), Backend: string(s.Backend), Unit: s.Unit.Name, Installed: rec.Installed,
-		Revision: rec.Revision, RunUser: s.Run.User, RunGroup: s.Run.Group,
+	reg := api.ServiceRegistration{Kind: s.Kind, Origin: string(rec.Origin), Ref: wireRef(s), Installed: rec.Installed,
+		Revision: rec.Revision, RunUser: s.Runtime.Systemd.Run.User, RunGroup: s.Runtime.Systemd.Run.Group,
 		Monitor: api.MonitorTargets{Paths: nonNil(s.Monitor.Paths), Ports: nonNilInts(s.Monitor.Ports),
 			Containers: nonNil(s.Monitor.Containers), ExternalDeps: nonNil(s.Monitor.ExternalDeps)},
 		Dirs: []string{}}
@@ -183,11 +192,11 @@ func subDirs(s svc.Spec) []string {
 			set[cur] = true
 		}
 	}
-	for _, d := range s.Unit.ReadWritePaths {
+	for _, d := range s.Runtime.Systemd.Unit.ReadWritePaths {
 		add(d)
 	}
-	add(s.Exec.WorkingDir)
-	for _, v := range s.Exec.EnvPaths {
+	add(s.Runtime.Systemd.Exec.WorkingDir)
+	for _, v := range s.Runtime.Systemd.Exec.EnvPaths {
 		add(v)
 	}
 	out := make([]string, 0, len(set))

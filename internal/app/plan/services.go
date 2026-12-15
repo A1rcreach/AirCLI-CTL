@@ -38,6 +38,10 @@ type Services struct {
 	// Privileged names the services that may be registered to run as
 	// root:root (the daemon configuration's privileged_services).
 	Privileged []string
+	// Protected are the units no service may name (the daemon's and the
+	// CTL service's own): the one place that keeps airctl from acting on
+	// itself through a service.
+	Protected []string
 }
 
 const undoRegistration = "plan.service.restore"
@@ -66,7 +70,7 @@ func registration(s api.Step) (machine.Service, error) {
 	if err := decodeStrict(s.Payload, &p); err != nil {
 		return machine.Service{}, fmt.Errorf("service.register: %w", err)
 	}
-	r := machine.Service{Name: s.Target, Kind: p.Kind, Origin: p.Origin, Backend: p.Backend, Unit: p.Unit, Installed: p.Installed, Revision: p.Revision,
+	r := machine.Service{Name: s.Target, Kind: p.Kind, Origin: p.Origin, Ref: module.DomainRef(p.Ref), Installed: p.Installed, Revision: p.Revision,
 		RunUser: p.RunUser, RunGroup: p.RunGroup, Program: p.Program, Dirs: p.Dirs,
 		Monitor: machine.Monitor{Paths: p.Monitor.Paths, Ports: p.Monitor.Ports, Containers: p.Monitor.Containers, ExternalDeps: p.Monitor.ExternalDeps}}
 	return r, r.Check()
@@ -82,8 +86,13 @@ func (m *Services) Check(s api.Step) error {
 	}
 	switch s.Intent {
 	case api.IntentServiceRegister:
-		_, err := registration(s)
-		return err
+		r, err := registration(s)
+		if err != nil {
+			return err
+		}
+		if u := r.Ref.Unit(); slices.Contains(m.Protected, u) {
+			return fmt.Errorf("%s is protected", u)
+		}
 	case api.IntentServiceForget:
 		if len(s.Payload) > 0 {
 			return fmt.Errorf("service.forget carries no payload")

@@ -24,7 +24,7 @@ func Render(s service.Spec, o Options) (DropIn, error) {
 		return DropIn{}, err
 	}
 	text := Text(fields)
-	return DropIn{Unit: s.Unit.Name, Text: text, Digest: sha256hex.Sum([]byte(text))}, nil
+	return DropIn{Unit: s.Runtime.Systemd.Unit.Name, Text: text, Digest: sha256hex.Sum([]byte(text))}, nil
 }
 
 // Text renders fields as drop-in text, one section after the other in

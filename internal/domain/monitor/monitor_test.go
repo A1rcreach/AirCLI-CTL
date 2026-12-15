@@ -73,7 +73,9 @@ func TestEntryFindingsAndKeys(t *testing.T) {
 }
 
 func TestUnitAndListenerFindings(t *testing.T) {
-	recs := []machine.Service{rec("server", "a", func(s *machine.Service) { s.Unit = "a.service" })}
+	recs := []machine.Service{rec("server", "a", func(s *machine.Service) {
+		s.Ref = machine.Ref{Kind: machine.RuntimeSystemd, Systemd: &machine.SystemdRef{Unit: "a.service"}}
+	})}
 	fs := UnitFindings([]UnitRef{
 		{Name: "a.service", WorkingDir: "/r/server/a"},
 		{Name: "rogue.service", ExecStart: []string{"/r/workspace/z/run"}},

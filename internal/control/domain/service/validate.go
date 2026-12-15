@@ -36,19 +36,52 @@ func (s Spec) Validate(origin Origin) error {
 			return err
 		}
 	}
+	if err := s.Runtime.validate(); err != nil {
+		return err
+	}
+	if !Origins[origin] {
+		return validate.Invalid("invalid origin %q", origin)
+	}
+	if err := s.Runtime.Systemd.validate(s.Name, origin); err != nil {
+		return err
+	}
+	if err := s.Monitor.validate(); err != nil {
+		return err
+	}
+	if err := s.Desired.Validate(origin); err != nil {
+		return err
+	}
+	return validateDependsOn(s.DependsOn)
+}
+
+// Origins lists the valid origins.
+var Origins = map[Origin]bool{OriginManaged: true, OriginAdopted: true, OriginRegistered: true}
+
+// validate checks exactly the branch of Kind is set.
+func (r RuntimeSpec) validate() error {
+	switch r.Kind {
+	case RuntimeSystemd:
+		if r.Systemd == nil {
+			return validate.Invalid("a systemd service needs its systemd part")
+		}
+		return nil
+	}
+	return validate.Invalid("invalid runtime %q (systemd)", r.Kind)
+}
+
+// validate checks a systemd service for origin (the matrix of
+// docs/architecture/modules.md §1.3): every service names its unit.
+func (s *SystemdSpec) validate(name string, origin Origin) error {
 	switch origin {
 	case OriginManaged, OriginAdopted:
-		if s.Backend != BackendSystemd {
-			return validate.Invalid("backend %q cannot run a %s service (only systemd)", s.Backend, origin)
-		}
 		if err := s.Run.validate(); err != nil {
 			return err
 		}
 		if err := s.Exec.validate(); err != nil {
 			return err
 		}
-		if origin == OriginManaged && s.Unit.Name != UnitName(s.Name) {
-			return validate.Invalid("a managed service's unit is %s", UnitName(s.Name))
+		if origin == OriginManaged && s.Unit.Name != UnitName(name) {
+			return validate.Invalid("a managed service's unit is %s", UnitName(name))
 		}
 		if origin == OriginAdopted {
 			if err := validate.UnitName(s.Unit.Name); err != nil {
@@ -62,9 +95,6 @@ func (s Spec) Validate(origin Origin) error {
 			return err
 		}
 	case OriginRegistered:
-		if s.Backend != BackendSystemd && s.Backend != BackendNohup {
-			return validate.Invalid("invalid backend %q (systemd|nohup)", s.Backend)
-		}
 		if s.Run != (RunIdentity{}) {
 			if err := s.Run.validate(); err != nil {
 				return err
@@ -73,13 +103,8 @@ func (s Spec) Validate(origin Origin) error {
 		if len(s.Exec.Argv) > 0 || len(s.Exec.Env) > 0 || len(s.Exec.EnvPaths) > 0 || (s.Exec.WorkingDir != "" && s.Exec.WorkingDir != ".") {
 			return validate.Invalid("a registered service has no exec: airctl does not start it")
 		}
-		if s.Unit.Name != "" {
-			if err := validate.UnitName(s.Unit.Name); err != nil {
-				return err
-			}
-			if s.Backend == BackendNohup {
-				return validate.Invalid("a nohup service has no unit")
-			}
+		if err := validate.UnitName(s.Unit.Name); err != nil {
+			return err
 		}
 		if s.Unit.Restart != "" || s.Unit.RestartSec != 0 || s.Unit.Hardening != "" || len(s.Unit.ReadWritePaths) > 0 {
 			return validate.Invalid("a registered service has no unit configuration: airctl does not render it")
@@ -87,16 +112,8 @@ func (s Spec) Validate(origin Origin) error {
 		if len(s.Credentials) > 0 {
 			return validate.Invalid("a registered service cannot receive credentials: airctl does not deliver to what it does not run")
 		}
-	default:
-		return validate.Invalid("invalid origin %q", origin)
 	}
-	if err := s.Monitor.validate(); err != nil {
-		return err
-	}
-	if err := s.Desired.Validate(origin); err != nil {
-		return err
-	}
-	return validateDependsOn(s.DependsOn)
+	return nil
 }
 
 func (r RunIdentity) validate() error {

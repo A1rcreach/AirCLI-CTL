@@ -1,20 +1,24 @@
 // Package observe answers the CTL service's machine reads over the link:
-// state.service (what the machine reports for the registered services —
-// unit state, the unit's configured identity and ExecStart, the main
-// process's identity, drop-ins and the artifact digest — plus the host's
+// state.service (what each registered service's runtime reports: its
+// phase, the runtime's native view, what can be done with it now, the
+// main process's identity and the artifact digest, plus the host's
 // listening sockets and running containers), state.units (any unit by
-// name: built-in services, a unit name before a create), state.logs (a
-// unit's journal, redacted), state.host (the machine layout) and
-// state.accounts (passwd and group). Machine
-// facts only, never a business expectation: the CTL service compares them
-// with its own records.
+// name), state.logs (a service's logs by cursor, redacted), state.stats
+// (a resource sample), state.candidates (what could be adopted),
+// state.host (the machine layout and the runtimes' availability) and
+// state.accounts (passwd and group). Machine facts only, never a business
+// expectation: the CTL service compares them with its own records.
 package observe
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"sort"
+	"sync"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
@@ -27,7 +31,18 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-var Contract = module.Contract{Module: "observe", Requires: []module.Name{"service.registry"}}
+var Contract = module.Contract{Module: "observe", Requires: []module.Name{"service.registry"}, Emits: []string{"host"}}
+
+// ProbeEvery is how often the runtimes' availability is probed.
+const ProbeEvery = time.Minute
+
+// Log bounds: one answer carries at most MaxLogLines lines and
+// MaxLogBytes of text; without a tail DefaultLogLines are read.
+const (
+	MaxLogLines     = 2000
+	MaxLogBytes     = 1 << 20
+	DefaultLogLines = 100
+)
 
 // Registry lists the daemon's service registrations.
 type Registry interface {
@@ -49,6 +64,7 @@ type Host struct {
 }
 
 type Module struct {
+	Env module.Env
 	// Root is the managed root: a service's directory lies below it.
 	Root       string
 	Registry   Registry
@@ -61,6 +77,9 @@ type Module struct {
 	Files      spi.Files
 	Creds      spi.Creds
 	Host       Host
+
+	mu       sync.Mutex
+	runtimes map[string]api.RuntimeStatus // the last probe (nil before the first)
 }
 
 func (m *Module) Ops() []module.OpDef {
@@ -69,6 +88,8 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateService, Class: link, Effect: r, Resource: sys, Handler: m.state},
 		{Op: api.OpStateUnits, Class: link, Effect: r, Resource: sys, Handler: m.units},
 		{Op: api.OpStateLogs, Class: link, Effect: r, Resource: sys, Handler: m.logs},
+		{Op: api.OpStateStats, Class: link, Effect: r, Resource: sys, Handler: m.stats},
+		{Op: api.OpStateCandidates, Class: link, Effect: r, Resource: sys, Handler: m.candidates},
 		{Op: api.OpStateHost, Class: link, Effect: r, Resource: sys, Handler: m.host},
 		{Op: api.OpStateAccounts, Class: link, Effect: r, Resource: sys, Handler: m.accounts},
 		{Op: api.OpStateAuthKeys, Class: link, Effect: r, Resource: sys, Handler: m.authKeys},
@@ -114,9 +135,11 @@ func (m *Module) state(c *module.Call) (any, error) {
 	return res, nil
 }
 
-// observe asks the service's backend; a failure is reported in the entry.
+// observe asks the service's backend; a failure is the phase unknown
+// with the error as reason.
 func (m *Module) observe(ctx context.Context, s machine.Service, artifact bool) api.ServiceObservation {
-	o := api.ServiceObservation{Name: s.Name, Backend: s.Backend, Unit: s.Unit, RunUID: -1, RunGID: -1}
+	o := api.ServiceObservation{Name: s.Name, Runtime: s.Ref.Kind, Ref: module.WireRef(s.Ref), Phase: string(machine.PhaseUnknown), RunUID: -1, RunGID: -1,
+		Capabilities: api.Capabilities{Ops: map[string]api.Support{}, Read: map[string]api.Support{}}}
 	if s.RunUser != "" && m.Directory != nil {
 		if u, err := m.Directory.User(s.RunUser); err == nil {
 			o.RunUID = int64(u.UID)
@@ -125,52 +148,65 @@ func (m *Module) observe(ctx context.Context, s machine.Service, artifact bool) 
 			o.RunGID = int64(g.GID)
 		}
 	}
-	b, err := m.Backends.For(s.Backend)
-	if err != nil {
-		o.Error = err.Error()
+	fail := func(err error) api.ServiceObservation {
+		o.Reason, o.Error = err.Error(), err.Error()
 		return o
 	}
-	ob, err := b.Observe(ctx, spi.Target{Unit: s.Unit, Program: s.Program, Dirs: append([]string{s.Dir(m.Root)}, s.Monitor.Paths...)})
+	b, err := m.Backends.For(spi.RuntimeKind(s.Ref.Kind))
 	if err != nil {
-		o.Error = err.Error()
-		return o
+		return fail(err)
 	}
-	o.Present, o.LoadState, o.ActiveState, o.SubState, o.UnitFileState = ob.Present, ob.LoadState, ob.ActiveState, ob.SubState, ob.UnitFileState
-	o.DropIns, o.ExecStart = ob.DropIns, ob.ExecStart
-	if ob.Artifact != nil {
-		o.ArtifactDigest = sha256hex.Sum(ob.Artifact)
+	ref := module.BackendRef(s.Ref)
+	ob, err := b.Observe(ctx, ref)
+	if err != nil {
+		return fail(err)
 	}
-	o.User, o.Group, o.MainPID, o.NRestarts = ob.User, ob.Group, ob.MainPID, ob.NRestarts
-	if ob.MainPID > 0 && m.Procs != nil {
-		if pi, err := m.Procs.Process(ob.MainPID); err == nil {
-			o.Process = &api.ProcessFact{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}
+	o.Present, o.RunUser = ob.Present, ob.RunUser
+	if n := ob.Native.Systemd; n != nil {
+		o.Native.Systemd = &api.SystemdNative{LoadState: n.LoadState, LoadError: n.LoadError, ActiveState: n.ActiveState, SubState: n.SubState,
+			UnitFileState: n.UnitFileState, FragmentPath: n.FragmentPath, DropIns: n.DropIns, ExecStart: n.ExecStart, User: n.User, Group: n.Group,
+			WorkingDir: n.WorkingDir, MainPID: n.MainPID, NRestarts: n.NRestarts, ExecMainStatus: n.ExecMainStatus, CanReload: n.CanReload}
+		ph, why := machine.SystemdPhase(machine.SystemdState{LoadState: n.LoadState, LoadError: n.LoadError, ActiveState: n.ActiveState})
+		o.Phase, o.Reason = string(ph), why
+		if n.MainPID > 0 && m.Procs != nil {
+			if pi, err := m.Procs.Process(n.MainPID); err == nil {
+				o.Process = &api.ProcessFact{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}
+			}
 		}
 	}
-	if artifact && s.Unit != "" && ob.Artifact != nil {
-		o.Artifact = string(ob.Artifact)
+	o.Capabilities = WireCapabilities(b.Describe(ctx, ref, ob))
+	if ph := machine.Phase(o.Phase); ob.Native.Systemd != nil {
+		for a, s := range o.Capabilities.Ops {
+			if s.OK && !ph.Allows(a) {
+				o.Capabilities.Ops[a] = api.Support{Reason: "not while the service is " + o.Phase}
+			}
+		}
+	}
+	if ob.Artifact != nil {
+		o.ArtifactDigest = sha256hex.Sum(ob.Artifact)
+		if artifact {
+			o.Artifact = string(ob.Artifact)
+		}
 	}
 	return o
 }
 
-// units reads units by name, or every .service unit.
+// WireCapabilities is a backend's capability descriptor on the wire.
+func WireCapabilities(c spi.Capabilities) api.Capabilities {
+	out := api.Capabilities{Ops: map[string]api.Support{}, Read: map[string]api.Support{}}
+	for a, s := range c.Ops {
+		out.Ops[string(a)] = api.Support{OK: s.OK, Reason: s.Reason}
+	}
+	for k, s := range c.Read {
+		out.Read[k] = api.Support{OK: s.OK, Reason: s.Reason}
+	}
+	return out
+}
+
+// units reads units by name.
 func (m *Module) units(c *module.Call) (any, error) {
 	p := c.Params.(*api.StateUnitsParams)
 	res := api.StateUnitsResult{Units: []api.UnitFact{}}
-	if p.All {
-		if len(p.Units) > 0 {
-			return nil, fault.New(fault.Invalid, "state.units takes units or all, not both")
-		}
-		list, err := m.Units.List(c.Ctx, "*.service")
-		if err != nil {
-			return nil, err
-		}
-		for _, u := range list {
-			res.Units = append(res.Units, api.UnitFact{Unit: u.Name, Present: true, LoadState: "loaded",
-				ActiveState: u.ActiveState, SubState: u.SubState, UnitFileState: u.FileState})
-		}
-		sort.Slice(res.Units, func(i, j int) bool { return res.Units[i].Unit < res.Units[j].Unit })
-		return res, nil
-	}
 	if len(p.Units) > 64 {
 		return nil, fault.New(fault.Invalid, "at most 64 units")
 	}
@@ -189,41 +225,135 @@ func (m *Module) units(c *module.Call) (any, error) {
 	return res, nil
 }
 
-// logs reads the last journal lines of a registered service's unit,
-// redacted.
-func (m *Module) logs(c *module.Call) (any, error) {
-	p := c.Params.(*api.StateLogsParams)
-	if err := validate.UnitName(p.Unit); err != nil {
-		return nil, err
+// registered finds a registration and its backend.
+func (m *Module) registered(ctx context.Context, name string) (machine.Service, spi.Backend, error) {
+	if err := validate.ServiceName(name); err != nil {
+		return machine.Service{}, nil, err
 	}
-	n := p.Lines
-	if n <= 0 || n > 5000 {
-		n = 100
-	}
-	regs, err := m.Registry.All(c.Ctx)
+	regs, err := m.Registry.All(ctx)
 	if err != nil {
-		return nil, err
+		return machine.Service{}, nil, err
 	}
-	i := slices.IndexFunc(regs, func(s machine.Service) bool { return s.Unit == p.Unit })
+	i := slices.IndexFunc(regs, func(s machine.Service) bool { return s.Name == name })
 	if i < 0 {
-		return nil, fault.New(fault.NotFound, "unit %s belongs to no registered service", p.Unit)
+		return machine.Service{}, nil, fault.New(fault.NotFound, "service %s is not registered", name)
 	}
-	b, err := m.Backends.For(regs[i].Backend)
-	if err != nil {
-		return nil, err
-	}
-	lines, err := b.Logs(c.Ctx, p.Unit, n)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]string, 0, len(lines))
-	for _, l := range lines {
-		out = append(out, redact.Line(l))
-	}
-	return api.StateLogsResult{Lines: out}, nil
+	b, err := m.Backends.For(spi.RuntimeKind(regs[i].Ref.Kind))
+	return regs[i], b, err
 }
 
-func (m *Module) host(*module.Call) (any, error) {
+// logs reads a registered service's logs by cursor, redacted.
+func (m *Module) logs(c *module.Call) (any, error) {
+	p := c.Params.(*api.StateLogsParams)
+	if p.Tail < 0 || p.Tail > MaxLogLines || p.Since < 0 {
+		return nil, fault.New(fault.Invalid, "tail is 0 to %d lines, since a unix time", MaxLogLines)
+	}
+	s, b, err := m.registered(c.Ctx, p.Service)
+	if err != nil {
+		return nil, err
+	}
+	tail := p.Tail
+	if tail == 0 {
+		tail = DefaultLogLines
+	}
+	ch, err := b.Logs(c.Ctx, module.BackendRef(s.Ref), spi.LogQuery{Tail: tail, Since: p.Since, Cursor: p.Cursor, MaxBytes: MaxLogBytes})
+	if err != nil {
+		return nil, err
+	}
+	out := api.LogsResult{Lines: make([]api.LogLine, 0, len(ch.Lines)), Cursor: ch.Cursor, Cut: ch.Cut}
+	for _, l := range ch.Lines {
+		out.Lines = append(out.Lines, api.LogLine{At: l.At, Text: redact.Line(l.Text)})
+	}
+	return out, nil
+}
+
+// stats samples a registered service's resources.
+func (m *Module) stats(c *module.Call) (any, error) {
+	p := c.Params.(*api.StateStatsParams)
+	s, b, err := m.registered(c.Ctx, p.Service)
+	if err != nil {
+		return nil, err
+	}
+	st, ok := b.(spi.Stats)
+	if !ok {
+		return nil, fault.New(fault.Unsupported, "the %s runtime takes no resource samples", s.Ref.Kind)
+	}
+	x, err := st.Stats(c.Ctx, module.BackendRef(s.Ref))
+	if err != nil {
+		return nil, err
+	}
+	return api.Sample{CPUNanos: x.CPUNanos, MemBytes: x.MemBytes, MemLimit: x.MemLimit, Pids: x.Pids, IORead: x.IORead, IOWrite: x.IOWrite,
+		NetRx: x.NetRx, NetTx: x.NetTx, At: x.At}, nil
+}
+
+// candidates lists every runtime's objects (registered ones too: the
+// CTL service filters by its records).
+func (m *Module) candidates(c *module.Call) (any, error) {
+	res := api.CandidatesResult{Candidates: []api.Candidate{}}
+	for _, b := range m.Backends.All() {
+		cs, err := b.Discover(c.Ctx)
+		if err != nil {
+			return nil, err
+		}
+		for _, x := range cs {
+			ref := api.RuntimeRef{Kind: string(x.Ref.Kind)}
+			if x.Ref.Systemd != nil {
+				ref.Systemd = &api.SystemdRef{Unit: x.Ref.Systemd.Unit}
+			}
+			res.Candidates = append(res.Candidates, api.Candidate{Source: x.Source, Ref: ref, Summary: x.Summary, Blocked: x.Blocked})
+		}
+	}
+	return res, nil
+}
+
+// Probe asks every runtime for its availability and reports whether it
+// changed since the last probe (the first probe is no change).
+func (m *Module) Probe(ctx context.Context) bool {
+	now := map[string]api.RuntimeStatus{}
+	for _, b := range m.Backends.All() {
+		st := b.Probe(ctx)
+		now[string(st.Kind)] = api.RuntimeStatus{State: st.State, Version: st.Version, Endpoint: st.Endpoint, Reason: st.Reason}
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	changed := m.runtimes != nil && !maps.Equal(m.runtimes, now)
+	m.runtimes = now
+	return changed
+}
+
+// Runtimes is the last probe (probing first if there was none).
+func (m *Module) Runtimes(ctx context.Context) map[string]api.RuntimeStatus {
+	m.mu.Lock()
+	rt := m.runtimes
+	m.mu.Unlock()
+	if rt == nil {
+		m.Probe(ctx)
+		m.mu.Lock()
+		rt = m.runtimes
+		m.mu.Unlock()
+	}
+	return maps.Clone(rt)
+}
+
+// Run probes the runtimes every period until ctx ends and publishes
+// host.runtime_changed when their availability changed.
+func (m *Module) Run(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
+	defer t.Stop()
+	for {
+		if m.Probe(ctx) {
+			data, _ := json.Marshal(m.Runtimes(ctx))
+			m.Env.Events.Publish(ctx, api.EventHostRuntimeChanged, "runtimes", string(data))
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (m *Module) host(c *module.Call) (any, error) {
 	h := m.Host
 	units := map[string]string{}
 	for k, v := range h.Units {
@@ -232,7 +362,7 @@ func (m *Module) host(*module.Call) (any, error) {
 		}
 	}
 	return api.StateHostResult{Root: h.Root, OpsUser: h.OpsUser, OpsGroup: h.OpsGroup, CredExec: h.CredExec, Backups: h.Backups, State: h.State, KeyMode: m.Creds.KeyMode(), Units: units,
-		PlacementRoot: h.PlacementRoot}, nil
+		PlacementRoot: h.PlacementRoot, Runtimes: m.Runtimes(c.Ctx)}, nil
 }
 
 func (m *Module) accounts(*module.Call) (any, error) {

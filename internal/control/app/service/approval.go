@@ -63,14 +63,14 @@ func (m *Module) approveRunAs(c *module.Call) (any, error) {
 	if rec.Origin != svc.OriginManaged {
 		return nil, fault.New(fault.Conflict, "run-as exceptions apply to managed services only")
 	}
-	if s.Run.User != p.User || s.Run.Group != p.Group {
-		return nil, fault.New(fault.Conflict, "service %s runs as %s:%s; update its contract before approving %s:%s", p.Name, s.Run.User, s.Run.Group, p.User, p.Group)
+	if s.Runtime.Systemd.Run.User != p.User || s.Runtime.Systemd.Run.Group != p.Group {
+		return nil, fault.New(fault.Conflict, "service %s runs as %s:%s; update its contract before approving %s:%s", p.Name, s.Runtime.Systemd.Run.User, s.Runtime.Systemd.Run.Group, p.User, p.Group)
 	}
 	ops, _, err := m.ops(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	if s.Run.User == ops.User && s.Run.Group == ops.Group {
+	if s.Runtime.Systemd.Run.User == ops.User && s.Runtime.Systemd.Run.Group == ops.Group {
 		return nil, fault.New(fault.Invalid, "service %s runs as the ops identity; there is nothing to approve", p.Name)
 	}
 	if err := m.approve(c, rec, svc.ApprovalRunAs, p.Reason, event{api.EventServiceRunAsApproved, p.Name, p.User + ":" + p.Group}); err != nil {
@@ -95,7 +95,7 @@ func (m *Module) approveSandbox(c *module.Call) (any, error) {
 	if rec.Origin != svc.OriginManaged {
 		return nil, fault.New(fault.Conflict, "sandbox exceptions apply to managed services only")
 	}
-	if rec.Spec.Unit.Hardening != svc.HardeningRelaxed {
+	if rec.Spec.Runtime.Systemd.Unit.Hardening != svc.HardeningRelaxed {
 		return nil, fault.New(fault.Invalid, "service %s has strict hardening; there is nothing to approve", p.Name)
 	}
 	if err := m.approve(c, rec, svc.ApprovalSandbox, p.Reason, event{api.EventServiceSandboxApproved, p.Name, ""}); err != nil {

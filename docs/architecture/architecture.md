@@ -44,7 +44,7 @@ root（机器侧请求）── airctl ─────────────�
                  L5 daemon：帧、严格解码（DisallowUnknownFields）、op 白名单、限流
                  L4 app/dispatch：Resolver 认调用方（local-root / ctl-link）→ OpDef.Resource 载入资源 → Decide（root 与链路全权；账号请求用 CTL 的 acting.grant）→ exec_log 意图 → 处理函数 → exec_log 结果
                  L4 机器模块：plan（plan.apply 执行器：units、secrets、keys、hosts、dropins、services、sitecerts、sshd）· placement（证书落位）· owned · outbox · registry · observe · monitor（机器侧扫描）· sshd · system · audit（exec_log）
-                 L3b：adapter/{sqlite, snapshot}；SPI 默认实现 host/{systemd, nohup, files, useras, passwd, proc, creds, sshd, fswatch, docker, packages, journald, sshkeygen}
+                 L3b：adapter/{sqlite, snapshot}；SPI 默认实现 host/{systemd, files, useras, passwd, proc, creds, sshd, fswatch, docker, packages, journald, sshkeygen}
 ```
 
 不变的既定事实：
@@ -279,7 +279,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 ## 7. 默认行为（可由用户改变的决定）
 
 1. **通知前端形态**：通知在 CLI（`airctl notify …`）和经 CTL 服务的网页控制台里读写；网页只由 CTL 服务提供。
-2. **nohup 后端能力**：默认只观测（登记 + 进程/端口/路径监管），不负责启停；如需启停，另行设计（需要 pidfd、降权、日志去向）。
+2. **运行时后端**：S1 起只有 systemd 一个运行时（nohup 后端已删除）；服务的运行时对象由 `ref` 指明，生命周期是通用的 `service.*` 意图，能做什么由后端的 `Describe` 与统一相位决定（`AIR-UNSUPPORTED` 带原因）。
 3. **"普通服务"由谁操作**：默认只有 admin；管理员可以用自定义角色（service-op 规则，可限 `plain_only`）委托给其他账号。
 4. **komari-agent 专用账号的影响**：面板终端以 `komari-agent`（nologin）身份运行，没有登录用户的终端能力。
 5. **ops sudoers 规则**：不装。
@@ -310,7 +310,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 操作日志（journal） | `app/journal` | `journal.Op`、`journal.Scope`、`journal.Change`、`journal.Step` | — | — | — |
 | 事件 | `app/event` | `event.Bus`、`event.Kind`、`event.Publisher` | `system.events` | `airctl events` | — |
 | 模块契约 | `app/module` | `module.Contract`、`module.OpDef`、`module.Effect` | — | — | — |
-| 后端（运行时策略） | `internal/spi`、`host/systemd`、`host/nohup` | `spi.Backend`、`spi.BackendSet` | — | — | — |
+| 后端（运行时策略） | `internal/spi`、`host/systemd` | `spi.Backend`、`spi.Stats`、`spi.BackendSet` | — | — | — |
 | 错误种类 / 错误码 | `fault` / `api` | `fault.Kind` / `api.Code` | — | — | — |
 
 说明：`service.backup`（打包某个服务目录）与 `backup.*`（airctl 控制面的备份）是两个概念：前者属于服务，后者是独立模块，名字上用 op 前缀区分，不互为别名。
@@ -350,7 +350,7 @@ internal/
     activation/ clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ peercred/ periodic/ procfs/ redact/ retry/ sha256hex/ tlsbundle/
   sandbox/                  L3a 沙箱（Landlock；airctl sandbox-exec）
   host/                     L3b SPI 默认实现（按技术命名）
-    creds/ docker/ files/ fswatch/ journald/ nohup/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
+    creds/ docker/ files/ fswatch/ journald/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
   adapter/                  L3b 存储适配器：snapshot/ sqlite/
   app/                      L4 守护进程应用（机器侧）
     module/ journal/ event/ placement/                              L4.0 底座

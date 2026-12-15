@@ -30,7 +30,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/files"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/fswatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/journald"
-	"github.com/A1rcreach/AirCLI-CTL/internal/host/nohup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/packages"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/proc"
@@ -104,8 +103,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	unitFiles := &systemd.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch(), IDs: gen,
 		Base: func(unit string) []byte { return machine.BaseUnit(unit, systemd.DropIn) }, IsBase: machine.IsBaseUnit}
 	backends := spi.NewBackendSet(
-		&systemd.Backend{Units: units, UnitFiles: unitFiles},
-		&nohup.Backend{},
+		&systemd.Backend{Units: units, UnitFiles: unitFiles, Protected: []string{install.ServiceUnit, ctlUnit(cfg)}, Clock: clk},
 	)
 	creds := &creds.SystemdCreds{Binary: "/usr/bin/systemd-creds"}
 	deps := wiring.Deps{

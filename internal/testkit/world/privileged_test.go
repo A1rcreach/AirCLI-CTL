@@ -17,7 +17,7 @@ func registerAs(w *World, unit, user, group string) error {
 	if err := w.UnitFiles.Write(unit, []byte("[Service]\nExecStart=/usr/bin/sleep infinity\n"), true); err != nil {
 		return err
 	}
-	reg, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "managed", Backend: "systemd", Unit: unit,
+	reg, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "managed", Ref: sdRef(unit),
 		RunUser: user, RunGroup: group, Program: "/usr/bin/sleep", Dirs: []string{}})
 	return w.Daemon(api.OpPlanApply, api.Plan{RequestID: "req-reg-" + user, Key: "ctl:reg-" + user, Subject: "planweb",
 		Steps: []api.Step{{Intent: api.IntentServiceRegister, Target: "planweb", Payload: reg}}}, nil)

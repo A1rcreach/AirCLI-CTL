@@ -212,7 +212,6 @@ func TestMonitorCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	w.Must("bob", api.OpServiceInstall, api.NameParams{Name: "web"}, nil)
-	w.Must("bob", api.OpServiceStart, api.NameParams{Name: "web"}, nil)
 	check := func() api.MonitorCheckResult {
 		t.Helper()
 		var r api.MonitorCheckResult

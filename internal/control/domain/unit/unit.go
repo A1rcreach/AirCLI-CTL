@@ -46,24 +46,24 @@ func list(section, key string, v ...string) Field {
 // Overrides returns the settings airctl sets for a managed or adopted
 // spec. Values are already in systemd syntax (quoted where needed).
 func Overrides(s service.Spec, o Options) ([]Field, error) {
-	if len(s.Exec.Argv) == 0 {
+	if len(s.Runtime.Systemd.Exec.Argv) == 0 {
 		return nil, fmt.Errorf("service %s has no exec", s.Name)
 	}
 	target := service.TargetDir(o.Root, s)
 	work := target
-	if s.Exec.WorkingDir != "" && s.Exec.WorkingDir != "." {
-		work = path.Join(target, s.Exec.WorkingDir)
+	if s.Runtime.Systemd.Exec.WorkingDir != "" && s.Runtime.Systemd.Exec.WorkingDir != "." {
+		work = path.Join(target, s.Runtime.Systemd.Exec.WorkingDir)
 	}
 	env := map[string]string{"HOME": target, "TMPDIR": target}
-	for k, v := range s.Exec.EnvPaths {
+	for k, v := range s.Runtime.Systemd.Exec.EnvPaths {
 		env[k] = path.Join(target, v)
 	}
-	for k, v := range s.Exec.Env {
+	for k, v := range s.Runtime.Systemd.Exec.Env {
 		env[k] = v
 	}
 	var creds []string
 	launcher := false
-	for _, c := range s.Credentials {
+	for _, c := range s.Runtime.Systemd.Credentials {
 		p, ok := o.CredentialPaths[c.Name]
 		if !ok || !strings.HasPrefix(p, "/") {
 			return nil, fmt.Errorf("credential %s of %s is not resolved", c.Name, s.Name)
@@ -80,7 +80,7 @@ func Overrides(s service.Spec, o Options) ([]Field, error) {
 		quoted[i] = Quote(a)
 	}
 	rw := []string{target}
-	for _, p := range s.Unit.ReadWritePaths {
+	for _, p := range s.Runtime.Systemd.Unit.ReadWritePaths {
 		rw = append(rw, path.Join(target, p))
 	}
 	desc := s.Description
@@ -88,10 +88,10 @@ func Overrides(s service.Spec, o Options) ([]Field, error) {
 		desc = "airctl managed service " + s.Name
 	}
 	nnp := "yes"
-	if s.Unit.Hardening == service.HardeningRelaxed {
+	if s.Runtime.Systemd.Unit.Hardening == service.HardeningRelaxed {
 		nnp = "no"
 	}
-	restartSec := s.Unit.RestartSec
+	restartSec := s.Runtime.Systemd.Unit.RestartSec
 	if restartSec == 0 {
 		restartSec = 3
 	}
@@ -103,14 +103,14 @@ func Overrides(s service.Spec, o Options) ([]Field, error) {
 		one("Unit", "Description", oneLine(desc)),
 		one("Unit", "After", "network.target"),
 		one("Service", "Type", "simple"),
-		one("Service", "User", s.Run.User),
-		one("Service", "Group", s.Run.Group),
+		one("Service", "User", s.Runtime.Systemd.Run.User),
+		one("Service", "Group", s.Runtime.Systemd.Run.Group),
 		list("Service", "SupplementaryGroups"),
 		list("Service", "Environment", envs...),
 		list("Service", "LoadCredentialEncrypted", creds...),
 		one("Service", "WorkingDirectory", work),
 		list("Service", "ExecStart", strings.Join(quoted, " ")),
-		one("Service", "Restart", s.Unit.Restart),
+		one("Service", "Restart", s.Runtime.Systemd.Unit.Restart),
 		one("Service", "RestartSec", fmt.Sprintf("%ds", restartSec)),
 		one("Service", "UMask", "0007"),
 		one("Service", "NoNewPrivileges", nnp),

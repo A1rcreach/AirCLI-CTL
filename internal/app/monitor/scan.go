@@ -154,7 +154,7 @@ func (m *Module) observe(ctx context.Context, items []dm.Item, recs []machine.Se
 	for i := range recs {
 		r := &recs[i]
 		specOf[r.Name] = r
-		if u := r.Unit; u != "" {
+		if u := r.Ref.Unit(); u != "" {
 			unitOf[u] = r.Name
 		}
 		dir := r.Dir(root)

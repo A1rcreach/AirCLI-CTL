@@ -53,11 +53,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
-	"github.com/A1rcreach/AirCLI-CTL/internal/host/nohup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/teststore"
 )
@@ -70,11 +68,10 @@ const CTLUnit = install.DefaultCTLUnit
 
 // World is one in-process daemon.
 type World struct {
-	T        *testing.T
-	Layout   layout.Layout
-	DB       *sqlite.DB
-	DBPath   string
-	ProcRoot string // the /proc the nohup backend reads
+	T      *testing.T
+	Layout layout.Layout
+	DB     *sqlite.DB
+	DBPath string
 	// Gateway is the CTL service's gateway process (its generations).
 	Gateway *Gateway
 	Creds   *hostfake.Creds
@@ -212,7 +209,6 @@ func NewWith(t *testing.T, o Options) *World {
 	w.Packages = &hostfake.Packages{Installed_: map[string]bool{}}
 	w.Sshd = &hostfake.Sshd{Path: "/etc/ssh/sshd_config.d/10-airctl.conf"}
 	dir := t.TempDir()
-	w.ProcRoot = t.TempDir() // an empty /proc: no nohup process runs
 	w.Creds = &hostfake.Creds{}
 	w.DBPath = filepath.Join(dir, "airctl.db")
 	w.sock = filepath.Join(dir, "api.sock")
@@ -248,9 +244,8 @@ func (w *World) start() {
 	app, err := wiring.Build(wiring.Deps{
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts, UnitFiles: w.UnitFiles,
-		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles},
-			&nohup.Backend{Proc: procfs.Proc{Root: w.ProcRoot}}),
-		Dropped: w.Dropped, KeyGen: &hostfake.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
+		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles, Protected: []string{install.ServiceUnit, CTLUnit}, Clock: clock.System{}}),
+		Dropped:  w.Dropped, KeyGen: &hostfake.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Containers: w.Containers,
 		Mounts: w.Mounts, Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Sink: &hostfake.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Creds: w.Creds, CTLUnit: CTLUnit, DaemonUnit: install.ServiceUnit, CredExec: "/usr/local/bin/airctl",

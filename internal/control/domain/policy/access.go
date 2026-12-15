@@ -91,7 +91,7 @@ type Facts struct {
 	Name      string
 	Kind      string
 	Origin    string
-	Backend   string
+	Runtime   string
 	RunUser   string
 	RunGroup  string
 	Hardening string
@@ -203,8 +203,8 @@ func notPlainWhy(f Facts) string {
 		return ": origin " + f.Origin
 	case f.Kind == "system":
 		return ": kind system"
-	case f.Backend != "systemd":
-		return ": backend " + f.Backend
+	case f.Runtime != "systemd":
+		return ": runtime " + f.Runtime
 	case f.Hardening != "strict":
 		return ": hardening " + f.Hardening
 	default:

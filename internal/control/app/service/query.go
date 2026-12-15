@@ -47,7 +47,7 @@ func (m *Module) observed(ctx context.Context, names ...string) (map[string]api.
 // daemon could not be asked).
 func (m *Module) info(r svc.Record, apps svc.Approvals, ops svc.Identity, root string, o api.ServiceObservation, ok bool) api.ServiceInfo {
 	s := r.Spec
-	si := api.ServiceInfo{Name: s.Name, Kind: s.Kind, Origin: string(r.Origin), Backend: string(s.Backend), Unit: s.Unit.Name,
+	si := api.ServiceInfo{Name: s.Name, Kind: s.Kind, Origin: string(r.Origin), Runtime: string(s.Runtime.Kind), Ref: wireRef(s),
 		Installed: r.Installed, Revision: r.Revision, Privileged: !svc.Classify(r, apps.Kinds(), ops).Plain, Note: r.Note,
 		Ports: s.Monitor.Ports, DependsOn: s.DependsOn}
 	if r.Origin == svc.OriginRegistered {
@@ -57,16 +57,16 @@ func (m *Module) info(r svc.Record, apps svc.Approvals, ops svc.Identity, root s
 	}
 	d := desiredToAPI(s.Desired)
 	si.Desired = &d
-	if s.Run.User != "" {
-		si.RunAs = s.Run.User + ":" + s.Run.Group
+	if sd := s.Runtime.Systemd; sd != nil && sd.Run.User != "" {
+		si.RunAs = sd.Run.User + ":" + sd.Run.Group
 	}
 	switch {
-	case !ok || o.Error != "":
-		si.ActiveState = "unknown"
-	case s.Unit.Name != "" && !o.Present:
-		si.ActiveState = "not-found"
+	case !ok:
+		si.Phase, si.Reason = "unknown", "the daemon could not be asked"
+	case o.Error != "":
+		si.Phase, si.Reason = "unknown", o.Error
 	default:
-		si.ActiveState, si.SubState, si.FileState, si.NRestarts = o.ActiveState, o.SubState, o.UnitFileState, o.NRestarts
+		si.Phase, si.Reason, si.Native, si.Capabilities = o.Phase, o.Reason, &o.Native, &o.Capabilities
 	}
 	return si
 }
@@ -91,39 +91,17 @@ func (m *Module) infos(ctx context.Context) ([]api.ServiceInfo, []svc.Record, ap
 }
 
 func (m *Module) list(c *module.Call) (any, error) {
-	p := c.Params.(*api.ServiceListParams)
-	infos, recs, _, err := m.infos(c.Ctx)
+	infos, _, _, err := m.infos(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := api.ServiceListResult{Services: infos}
-	if p.All {
-		byUnit := map[string]string{}
-		for _, r := range recs {
-			if r.UnitName() != "" {
-				byUnit[r.UnitName()] = string(r.Origin)
-			}
-		}
-		us, err := m.Machine.UnitState(c.Ctx, api.StateUnitsParams{All: true})
-		if err != nil {
-			return nil, err
-		}
-		sort.Slice(us.Units, func(i, j int) bool { return us.Units[i].Unit < us.Units[j].Unit })
-		for _, u := range us.Units {
-			class := byUnit[u.Unit]
-			if class == "" {
-				class = "external"
-			}
-			out.Units = append(out.Units, api.UnitInfo{Name: u.Unit, Class: class, ActiveState: u.ActiveState, SubState: u.SubState, FileState: u.UnitFileState})
-		}
-	}
-	return out, nil
+	return api.ServiceListResult{Services: infos}, nil
 }
 
 // ServiceList and ServiceShow are the list and show views read by the
 // control plane itself (control/app/reconcile), without a caller.
 func (m *Module) ServiceList(ctx context.Context) (api.ServiceListResult, error) {
-	r, err := m.list(&module.Call{Ctx: ctx, Params: &api.ServiceListParams{}})
+	r, err := m.list(&module.Call{Ctx: ctx, Params: &api.Empty{}})
 	if err != nil {
 		return api.ServiceListResult{}, err
 	}
@@ -194,7 +172,7 @@ func expected(rec svc.Record, h api.StateHostResult, o api.ServiceObservation) a
 			e.ExecStart = svc.LaunchArgv(h.Root, h.CredExec, rec.Spec)
 		}
 	}
-	if rec.Spec.Run.User != "" && o.Name != "" {
+	if rec.Spec.Runtime.Systemd.Run.User != "" && o.Name != "" {
 		e.UID, e.GID = o.RunUID, o.RunGID
 	}
 	return e
@@ -219,21 +197,47 @@ func (m *Module) logs(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if rec.UnitName() == "" {
-		return nil, fault.New(fault.Conflict, "service %s has no unit", p.Name)
-	}
-	n := p.Lines
-	if n <= 0 || n > 5000 {
-		n = 100
-	}
-	lines, err := m.Machine.UnitLogs(c.Ctx, rec.UnitName(), n)
+	return m.Machine.Logs(c.Ctx, api.StateLogsParams{Service: rec.Name(), Tail: p.Tail, Since: p.Since, Cursor: p.Cursor})
+}
+
+// stats samples the service's resources.
+func (m *Module) stats(c *module.Call) (any, error) {
+	rec, _, err := m.load(c.Ctx, c.Params.(*api.NameParams).Name)
 	if err != nil {
 		return nil, err
 	}
-	if lines == nil {
-		lines = []string{}
+	return m.Machine.Stats(c.Ctx, api.StateStatsParams{Service: rec.Name()})
+}
+
+// candidates lists what the runtimes have that no service records.
+func (m *Module) candidates(c *module.Call) (any, error) {
+	recs, _, err := m.records(c.Ctx)
+	if err != nil {
+		return nil, err
 	}
-	return api.LogsResult{Lines: lines}, nil
+	recorded := map[string]bool{}
+	for _, r := range recs {
+		recorded[refKey(wireRef(r.Spec))] = true
+	}
+	all, err := m.Machine.Candidates(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := api.CandidatesResult{Candidates: []api.Candidate{}}
+	for _, x := range all.Candidates {
+		if !recorded[refKey(x.Ref)] {
+			out.Candidates = append(out.Candidates, x)
+		}
+	}
+	return out, nil
+}
+
+// refKey identifies a runtime object.
+func refKey(r api.RuntimeRef) string {
+	if r.Systemd != nil {
+		return r.Kind + "/" + r.Systemd.Unit
+	}
+	return r.Kind
 }
 
 func (m *Module) unit(c *module.Call) (any, error) {

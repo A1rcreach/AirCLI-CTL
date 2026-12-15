@@ -29,7 +29,7 @@ func TestPolicyMatrix(t *testing.T) {
 	w.Accounts.AddUser("svcuser")
 	installPlain(t, w, "web")
 	// a privileged (run-as) service
-	if err := create(w, "alice", "priv", func(s *api.ServiceSpec) { s.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }); err != nil {
+	if err := create(w, "alice", "priv", func(s *api.ServiceSpec) { s.Runtime.Systemd.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }); err != nil {
 		t.Fatal(err)
 	}
 	w.Must("alice", api.OpServiceRunAsApprove, api.ApproveRunAsParams{Name: "priv", User: "svcuser", Group: "svcuser", Reason: "own uid"}, nil)
@@ -148,11 +148,11 @@ func TestRuleCoversProposedService(t *testing.T) {
 	}
 	if err := create(w, "bob", "ws", func(s *api.ServiceSpec) {
 		s.Kind = "workspace"
-		s.Exec.Argv = []string{"/aircreach/workspace/ws/run"}
+		s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/workspace/ws/run"}
 	}); Code(err) != api.CodeDenied {
 		t.Fatalf("create outside the permitted kinds: %v", err)
 	}
-	if err := create(w, "bob", "relaxed", func(s *api.ServiceSpec) { s.Unit.Hardening = "relaxed" }); Code(err) != api.CodeDenied {
+	if err := create(w, "bob", "relaxed", func(s *api.ServiceSpec) { s.Runtime.Systemd.Unit.Hardening = "relaxed" }); Code(err) != api.CodeDenied {
 		t.Fatalf("create outside the permitted kinds: %v", err)
 	}
 }

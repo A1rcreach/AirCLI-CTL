@@ -212,7 +212,7 @@ func (d *DropIns) registration(ctx context.Context, unit string) (machine.Servic
 		return machine.Service{}, err
 	}
 	for _, r := range regs {
-		if r.Unit == unit && r.HasDir() {
+		if r.Ref.Unit() == unit && r.HasDir() {
 			return r, nil
 		}
 	}

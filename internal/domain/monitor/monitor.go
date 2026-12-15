@@ -299,7 +299,7 @@ type UnitRef struct {
 func UnitFindings(units []UnitRef, services []machine.Service, root string) []Finding {
 	claimed := map[string]bool{}
 	for _, r := range services {
-		if n := r.Unit; n != "" {
+		if n := r.Ref.Unit(); n != "" {
 			claimed[n] = true
 		}
 	}

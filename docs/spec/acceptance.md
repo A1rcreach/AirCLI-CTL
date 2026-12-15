@@ -36,10 +36,10 @@
 | F-SVC-1 | alice `service create demo` → 目录 root:ops 2770；`service install demo` → unit 写入、enabled、active |
 | F-SVC-2 | stop/start/restart 走 D-Bus，状态在 `service status` 与 `events` 中可见 |
 | F-SVC-3 | `service uninstall` → unit 删除，记录保留；`service delete` → 记录删除 |
-| F-SVC-4 | `service list --all` 列出外部单元并分类（managed/adopted/registered/external） |
-| F-SVC-5 | 管理员 `service adopt` 外部单元 → `install` 只写 `<unit>.d/50-airctl.conf`（ExecStart=、Environment= 等先清空再赋值），厂商 unit 不变；`uninstall` 删掉 drop-in，厂商设置恢复生效（原来在运行则重启回厂商配置） |
+| F-SVC-4 | 管理员 `service candidates` 列出还没有服务记录的 unit，airctl 自己的 unit 标为不可收养；非管理员 `AIR-DENIED`（`TestF_SVC_4_Candidates`） |
+| F-SVC-5 | 管理员 `service adopt` 外部单元（先 dry-run 看将记录的契约，再带 preview 提交）→ `install` 只写 `<unit>.d/50-airctl.conf`（ExecStart=、Environment= 等先清空再赋值），厂商 unit 不变；`uninstall` 删掉 drop-in，厂商设置恢复生效（原来在运行则重启回厂商配置） |
 | F-SVC-6 | `service backup demo` → `<root>/backups/demo/*.tar.gz`，root:ops 0640 |
-| F-SVC-7 | `service logs` 读出 JSON 日志 |
+| F-SVC-7 | `service logs` 读出日志行（带时间与游标，`--cursor` 只读新行） |
 | F-USR-1 | 管理员 create/disable/enable/delete 用户；`--kind bot` 进 bots 组 |
 | F-USR-2 | 管理员 sudo grant/revoke：sudo 组 + sudoers drop-in（visudo 校验） |
 | F-GRP-1 | 管理员建组、加减成员、删组 |
@@ -88,7 +88,7 @@
 | ID | 场景 |
 |---|---|
 | F-SVC-8 | 服务契约（spec）字段、依赖与端口在 `service show` 中如实反映（`TestF_SVC_8_Contract`） |
-| F-SVC-9 | nohup 后端只观测：状态可读，start/stop 返回 AIR-UNSUPPORTED（`TestF_SVC_9_NohupObserveOnly`） |
+| F-SVC-9 | 能力：运行中 start、没有 ExecReload= 的 reload 返回 `AIR-UNSUPPORTED`，status 的 `capabilities` 给出同样的原因；`service stats` 给出资源采样（网络计数 -1）（`TestF_SVC_9_Capabilities`） |
 | F-SVC-10 | 原生服务没有厂商 unit：install 写最小底座 unit（只有 airctl 标识、Description、[Install]）+ drop-in；D-Bus 显示 FragmentPath 为底座、DropInPaths 含 airctl 片段 |
 | P-1 | 角色与版本：夹具的 ops 同时持有 deployer 与 user，对普通服务可 start/stop，对带例外的服务被拒；只持有 user 的 bob 能做公开读、不能停服务；`policy role edit` 下一个请求即生效，过期的 `--expect-version` 返回 AIR-CONFLICT，规则里写非委派 op 或给公开读带选择器返回 AIR-INVALID，`rollback` 追加副本并恢复权限；explain 与 CTL 审计的规则写 `role:<名字>`<版本>`（`TestP_PolicyRoles`） |
 | CR-POLICY | 角色的 create/edit/rollback/reset/delete 在 `ctl.policy:before-commit` 崩溃 → 结算 AIR-INTERRUPTED、版本与指针不变；在 `ctl.policy:after` 崩溃 → 结算 ok（无 exec_seq），新版本与指针都在（`TestCR_CTLPolicyCrash`） |

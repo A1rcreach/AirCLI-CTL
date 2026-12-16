@@ -31,6 +31,7 @@ var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
 	api.OpReconcileCorrect: true,
 	// the re-delivery after a secret rotation (principal system:secret-rotation)
 	api.OpServiceRedeliver: true,
+	api.OpNodeHeartbeat: true, api.OpNodeInventoryReport: true, api.OpNodeDesiredGet: true, api.OpNodeDesiredAck: true,
 	// the control service asks for the promotion after resealing at its start
 	api.OpSystemControlRekeyPromote: true}
 

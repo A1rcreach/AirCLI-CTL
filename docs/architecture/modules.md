@@ -1673,3 +1673,7 @@ docs/architecture/
 | 内嵌进 airctl 的网页前端（`/docs`） | 一个入口 | 二进制变大，文档与产品发布绑定，不推荐 |
 
 ---
+
+## 多节点（node）
+
+控制面模块 control/app/node：Hub 启停、join token、名录、签名期望状态、同步任务与异地恢复任务。操作面见 docs/spec/api.md 的 node.*；表见 schema.md / ctl DDL。

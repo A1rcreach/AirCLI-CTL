@@ -29,6 +29,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/plugin"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/policy"
@@ -212,7 +213,8 @@ func Build(d Deps) (*App, error) {
 	sshdModule := &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}
 	runtimeModule := &runtimes.Module{Machine: d.Daemon, Ext: d.Daemon, Secrets: View(d.Store, func(tx port.Tx) port.SecretRepo { return tx }), Planner: planner, Events: evlog}
 	pluginModule := &plugin.Module{}
-	modules := []module.Module{id, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule}
+	nodeMod := &node.Module{Env: env, Store: View(d.Store, func(tx port.Tx) port.NodeRepo { return tx })}
+	modules := []module.Module{id, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod}
 	ops, err := Ops(modules...)
 	if err != nil {
 		return nil, err

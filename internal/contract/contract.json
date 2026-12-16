@@ -1519,6 +1519,500 @@
     "ref": "WhoamiResult"
    }
   },
+  "node.desired.ack": {
+   "class": "internal",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeDesiredAckParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "node.desired.get": {
+   "class": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeDesiredGetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeDesiredGetResult"
+   }
+  },
+  "node.desired.submit": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeDesiredSubmitParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeDesiredSubmitResult"
+   }
+  },
+  "node.hub.disable": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeHubStatusResult"
+   }
+  },
+  "node.hub.enable": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeHubEnableParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeHubStatusResult"
+   }
+  },
+  "node.hub.status": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeHubStatusResult"
+   }
+  },
+  "node.inventory.report": {
+   "class": "internal",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeInventoryReportParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "node.join": {
+   "class": "anonymous",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeJoinParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeJoinResult"
+   }
+  },
+  "node.labels.set": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeLabelsSetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "node.leave": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeLeaveParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "node.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeListResult"
+   }
+  },
+  "node.rename": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeRenameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "node.restore.cancel": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeRestoreCancelParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "node.restore.create": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeRestoreCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeRestoreCreateResult"
+   }
+  },
+  "node.restore.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeRestoreListResult"
+   }
+  },
+  "node.restore.show": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeRestoreShowParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeRestoreJob"
+   }
+  },
+  "node.revoke": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeRevokeParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "node.session.heartbeat": {
+   "class": "internal",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeHeartbeatParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeHeartbeatResult"
+   }
+  },
+  "node.show": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeShowParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeShowResult"
+   }
+  },
+  "node.sync.cancel": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeSyncCancelParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "node.sync.create": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeSyncCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeSyncCreateResult"
+   }
+  },
+  "node.sync.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeSyncListResult"
+   }
+  },
+  "node.sync.show": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeSyncShowParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeSyncJob"
+   }
+  },
+  "node.token.create": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeTokenCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeTokenCreateResult"
+   }
+  },
+  "node.token.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeTokenListResult"
+   }
+  },
+  "node.token.revoke": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeTokenRevokeParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "notify.count": {
    "class": "self",
    "effect": "read",
@@ -10583,6 +11077,1075 @@
   "NameParams": [
    {
     "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeDesiredAckParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "generation",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "ok",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeDesiredEnvelope": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "generation",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "issued_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "expires_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "intents_json",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "signature",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeDesiredGetParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeDesiredGetResult": [
+   {
+    "name": "present",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "envelope",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeDesiredEnvelope"
+    },
+    "optional": false
+   }
+  ],
+  "NodeDesiredSubmitParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "intents_json",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ttl_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NodeDesiredSubmitResult": [
+   {
+    "name": "envelope",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeDesiredEnvelope"
+    },
+    "optional": false
+   }
+  ],
+  "NodeHeartbeatParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "applied_generation",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "capabilities",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NodeHeartbeatResult": [
+   {
+    "name": "pending_generation",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "offline_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NodeHubEnableParams": [
+   {
+    "name": "heartbeat_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "offline_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NodeHubStatusResult": [
+   {
+    "name": "mode",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "hub_endpoint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "heartbeat_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "offline_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "ca_fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "labels",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "cert_fp",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "joined_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "last_seen",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "applied_generation",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "pending_generation",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "inventory_as_of",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "inventory_stale",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "capabilities",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NodeInventoryReportParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "inventory_json",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeJoinParams": [
+   {
+    "name": "token",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "public_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "labels",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NodeJoinResult": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ca_cert_pem",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "node_cert_pem",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "hub_endpoint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "heartbeat_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "offline_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NodeLabelsSetParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "labels",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NodeLeaveParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeListResult": [
+   {
+    "name": "nodes",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NodeRenameParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeRestoreCancelParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeRestoreCreateParams": [
+   {
+    "name": "source_node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target_node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "service_name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "archive",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "content_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "remaps",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeRestoreRemap"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NodeRestoreCreateResult": [
+   {
+    "name": "job",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeRestoreJob"
+    },
+    "optional": false
+   }
+  ],
+  "NodeRestoreJob": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "source_node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target_node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "service_name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "archive",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "content_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "remaps",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeRestoreRemap"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "phase",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NodeRestoreListResult": [
+   {
+    "name": "jobs",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeRestoreJob"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NodeRestoreRemap": [
+   {
+    "name": "run_as_user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "run_as_group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "path_from",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "path_to",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "port_from",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "port_to",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NodeRestoreShowParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeRevokeParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeShowParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeShowResult": [
+   {
+    "name": "node",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeInfo"
+    },
+    "optional": false
+   },
+   {
+    "name": "inventory_json",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeSyncCancelParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeSyncCreateParams": [
+   {
+    "name": "source_node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "targets",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "objects",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeSyncObjectRef"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "conflict",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeSyncCreateResult": [
+   {
+    "name": "job",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeSyncJob"
+    },
+    "optional": false
+   }
+  ],
+  "NodeSyncJob": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "source_node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "targets",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "objects",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeSyncObjectRef"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "conflict",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "phase",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "payload_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeSyncListResult": [
+   {
+    "name": "jobs",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeSyncJob"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NodeSyncObjectRef": [
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeSyncShowParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeTokenCreateParams": [
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "label",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expires_in",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "uses",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NodeTokenCreateResult": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "token",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "label",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expires_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "uses_left",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NodeTokenInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "label",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expires_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "uses_left",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "revoked_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NodeTokenListResult": [
+   {
+    "name": "tokens",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTokenInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NodeTokenRevokeParams": [
+   {
+    "name": "id",
     "type": {
      "kind": "string"
     },

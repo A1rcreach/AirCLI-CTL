@@ -26,6 +26,7 @@ const (
 	ResourceCert          ResourceKind = "cert"            // a site certificate, by name
 	ResourceChannelCert   ResourceKind = "channel_cert"    // an internal channel certificate, by link
 	ResourceRemoteCLICert ResourceKind = "remote_cli_cert" // a remote CLI certificate, by remote host
+	ResourceNode          ResourceKind = "node"            // a managed node, by id
 )
 
 // Target is what an operation acts on: the kind of resource and the

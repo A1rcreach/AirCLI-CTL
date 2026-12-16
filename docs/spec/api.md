@@ -183,6 +183,32 @@
 | `identity.totp.confirm` | self | 写 敏感 | `{code}` |
 | `identity.totp.disable` | owner-or-admin | 写 敏感 | `{account, code}` |
 | `identity.whoami` | self |  | `{}` |
+| `node.desired.ack` | internal | 写 | `{node_id, generation, ok, error}` |
+| `node.desired.get` | internal |  | `{node_id}` |
+| `node.desired.submit` | admin-only | 写 | `{node_id, intents_json, ttl_sec}` |
+| `node.hub.disable` | admin-only | 写 | `{}` |
+| `node.hub.enable` | admin-only | 写 | `{heartbeat_sec, offline_sec}` |
+| `node.hub.status` | admin-only |  | `{}` |
+| `node.inventory.report` | internal | 写 | `{node_id, inventory_json}` |
+| `node.join` | anonymous | 写 | `{token, name, public_key, labels}` |
+| `node.labels.set` | admin-only | 写 | `{id, labels}` |
+| `node.leave` | admin-only | 写 | `{id}` |
+| `node.list` | admin-only |  | `{}` |
+| `node.rename` | admin-only | 写 | `{id, name}` |
+| `node.restore.cancel` | admin-only | 写 | `{id}` |
+| `node.restore.create` | admin-only | 写 | `{source_node_id, target_node_id, service_name, archive, content_sha256, remaps}` |
+| `node.restore.list` | admin-only |  | `{}` |
+| `node.restore.show` | admin-only |  | `{id}` |
+| `node.revoke` | admin-only | 写 | `{id}` |
+| `node.session.heartbeat` | internal | 写 | `{node_id, applied_generation, capabilities}` |
+| `node.show` | admin-only |  | `{id}` |
+| `node.sync.cancel` | admin-only | 写 | `{id}` |
+| `node.sync.create` | admin-only | 写 | `{source_node_id, targets, objects, conflict}` |
+| `node.sync.list` | admin-only |  | `{}` |
+| `node.sync.show` | admin-only |  | `{id}` |
+| `node.token.create` | admin-only | 写 | `{kind, label, expires_in, uses}` |
+| `node.token.list` | admin-only |  | `{}` |
+| `node.token.revoke` | admin-only | 写 | `{id}` |
 | `notify.count` | self |  | `{}` |
 | `notify.list` | self |  | `{unread_only, topic, severity, before_id, limit}` |
 | `notify.read` | owner-or-admin | 自助 | `{ids}` |

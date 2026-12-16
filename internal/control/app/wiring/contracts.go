@@ -31,6 +31,7 @@ func controlContracts() []module.Contract {
 		{Name: "runtime", Provides: []string{"runtime.operations"}, Requires: []string{"control.store", "machine.link", "secret.metadata", "events.publisher"}},
 		{Name: "gateway", Owns: []string{"gateway.sites", "gateway.applied-state"}, Provides: []string{"gateway.operations", "gateway.changed"}, Requires: []string{"control.store", "clock", "machine.link", "gateway.adapter", "cert.metadata", "notifications.send", "events.publisher"}},
 		{Name: "cert", Owns: []string{"cert.acme-orders", "cert.remote-cli-flow"}, Provides: []string{"cert.operations"}, Requires: []string{"control.store", "clock", "machine.link", "acme.client", "cert.metadata", "gateway.changed", "notifications.send", "events.publisher", "setting.values"}},
+		{Name: "node", Owns: []string{"node.directory", "node.tokens", "node.desired", "node.sync-jobs", "node.restore-jobs", "node.platform-keys"}, Provides: []string{"node.operations"}, Requires: []string{"control.store", "clock", "ids"}},
 		{Name: "plugin", Provides: []string{"plugin.configuration"}, Requires: []string{"control.store"}},
 	}
 }

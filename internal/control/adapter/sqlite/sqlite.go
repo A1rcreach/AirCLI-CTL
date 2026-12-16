@@ -236,13 +236,84 @@ CREATE TABLE reconcile_drift(
   fingerprint TEXT NOT NULL,
   drift TEXT NOT NULL,
   since INTEGER NOT NULL, checked_at INTEGER NOT NULL,
-  phase TEXT NOT NULL, phase_since INTEGER NOT NULL);`
+  phase TEXT NOT NULL, phase_since INTEGER NOT NULL);
+CREATE TABLE node_hub(
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  mode TEXT NOT NULL CHECK(mode IN ('off','on')),
+  node_id TEXT NOT NULL DEFAULT '',
+  hub_endpoint TEXT NOT NULL DEFAULT '',
+  ca_cert_pem TEXT NOT NULL DEFAULT '',
+  heartbeat_sec INTEGER NOT NULL,
+  offline_sec INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE TABLE node_platform_keys(
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  priv_hex TEXT NOT NULL,
+  ca_cert_pem TEXT NOT NULL);
+CREATE TABLE nodes(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  labels TEXT NOT NULL,
+  status TEXT NOT NULL CHECK(status IN ('joining','online','offline','revoked')),
+  cert_fp TEXT NOT NULL DEFAULT '',
+  public_key TEXT NOT NULL DEFAULT '',
+  joined_at INTEGER NOT NULL,
+  last_seen INTEGER NOT NULL DEFAULT 0,
+  offline_after INTEGER NOT NULL DEFAULT 0,
+  applied_gen INTEGER NOT NULL DEFAULT 0,
+  pending_gen INTEGER NOT NULL DEFAULT 0,
+  inventory_json TEXT NOT NULL DEFAULT '',
+  inventory_as_of INTEGER NOT NULL DEFAULT 0,
+  capabilities TEXT NOT NULL DEFAULT '[]');
+CREATE TABLE node_tokens(
+  id TEXT PRIMARY KEY,
+  kind TEXT NOT NULL CHECK(kind IN ('once','reusable')),
+  label TEXT NOT NULL DEFAULT '',
+  hash TEXT NOT NULL UNIQUE,
+  expires_at INTEGER NOT NULL DEFAULT 0,
+  uses_left INTEGER NOT NULL,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  revoked_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE node_desired(
+  node_id TEXT PRIMARY KEY,
+  generation INTEGER NOT NULL,
+  issued_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  intents_json TEXT NOT NULL,
+  signature TEXT NOT NULL);
+CREATE TABLE node_sync_jobs(
+  id TEXT PRIMARY KEY,
+  source_node_id TEXT NOT NULL DEFAULT '',
+  targets TEXT NOT NULL,
+  objects TEXT NOT NULL,
+  conflict TEXT NOT NULL CHECK(conflict IN ('reject','source_wins')),
+  phase TEXT NOT NULL,
+  error TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  payload_sha256 TEXT NOT NULL DEFAULT '');
+CREATE TABLE node_restore_jobs(
+  id TEXT PRIMARY KEY,
+  source_node_id TEXT NOT NULL,
+  target_node_id TEXT NOT NULL,
+  service_name TEXT NOT NULL,
+  archive TEXT NOT NULL,
+  content_sha256 TEXT NOT NULL,
+  remaps TEXT NOT NULL,
+  phase TEXT NOT NULL,
+  error TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+`
 
 // Tables are the tables of a fresh CTL database, in creation order.
 var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_oidc_keys", "identity_oidc_clients",
 	"identity_oidc_codes", "access_roles", "access_role_versions", "access_assignments", "services", "service_grants", "compose_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
-	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_history", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift"}
+	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_history", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs"}
 
 // DB is the control service's database.
 type DB struct{ db *sql.DB }

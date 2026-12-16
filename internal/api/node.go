@@ -1,0 +1,332 @@
+package api
+
+// Node operations: hub directory, join tokens, desired envelopes, sync and
+// cross-node restore. Inventory authority stays on each node; the hub
+// aggregates directory rows and orchestrates jobs.
+const (
+	OpNodeHubStatus  Op = "node.hub.status"
+	OpNodeHubEnable  Op = "node.hub.enable"
+	OpNodeHubDisable Op = "node.hub.disable"
+
+	OpNodeTokenCreate Op = "node.token.create"
+	OpNodeTokenList   Op = "node.token.list"
+	OpNodeTokenRevoke Op = "node.token.revoke"
+
+	OpNodeJoin      Op = "node.join"
+	OpNodeLeave     Op = "node.leave"
+	OpNodeList      Op = "node.list"
+	OpNodeShow      Op = "node.show"
+	OpNodeRename    Op = "node.rename"
+	OpNodeLabelsSet Op = "node.labels.set"
+	OpNodeRevoke    Op = "node.revoke"
+
+	OpNodeHeartbeat       Op = "node.session.heartbeat"
+	OpNodeInventoryReport Op = "node.inventory.report"
+
+	OpNodeDesiredSubmit Op = "node.desired.submit"
+	OpNodeDesiredGet    Op = "node.desired.get"
+	OpNodeDesiredAck    Op = "node.desired.ack"
+
+	OpNodeSyncCreate Op = "node.sync.create"
+	OpNodeSyncShow   Op = "node.sync.show"
+	OpNodeSyncList   Op = "node.sync.list"
+	OpNodeSyncCancel Op = "node.sync.cancel"
+
+	OpNodeRestoreCreate Op = "node.restore.create"
+	OpNodeRestoreShow   Op = "node.restore.show"
+	OpNodeRestoreList   Op = "node.restore.list"
+	OpNodeRestoreCancel Op = "node.restore.cancel"
+)
+
+// NodeInfo is one directory row as the hub sees it (summary cache, not authority).
+type NodeInfo struct {
+	ID             string            `json:"id"`
+	Name           string            `json:"name"`
+	Labels         map[string]string `json:"labels"`
+	Status         string            `json:"status"`
+	CertFP         string            `json:"cert_fp"`
+	JoinedAt       int64             `json:"joined_at"`
+	LastSeen       int64             `json:"last_seen"`
+	AppliedGen     int64             `json:"applied_generation"`
+	PendingGen     int64             `json:"pending_generation"`
+	InventoryAsOf  int64             `json:"inventory_as_of"`
+	InventoryStale bool              `json:"inventory_stale"`
+	Capabilities   []string          `json:"capabilities"`
+}
+
+// NodeListResult lists directory rows.
+type NodeListResult struct {
+	Nodes []NodeInfo `json:"nodes"`
+}
+
+// NodeShowParams selects a node by id.
+type NodeShowParams struct {
+	ID string `json:"id"`
+}
+
+// NodeShowResult is one node plus its last inventory JSON (opaque summary).
+type NodeShowResult struct {
+	Node          NodeInfo `json:"node"`
+	InventoryJSON string   `json:"inventory_json"`
+}
+
+// NodeRenameParams renames a node.
+type NodeRenameParams struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+}
+
+// NodeLabelsSetParams replaces labels.
+type NodeLabelsSetParams struct {
+	ID     string            `json:"id"`
+	Labels map[string]string `json:"labels"`
+}
+
+// NodeRevokeParams revokes a node's certificate and marks it revoked.
+type NodeRevokeParams struct {
+	ID string `json:"id"`
+}
+
+// NodeHubStatusResult reports whether this control service is a hub and its local enrollment.
+type NodeHubStatusResult struct {
+	Mode          string `json:"mode"`
+	NodeID        string `json:"node_id"`
+	HubEndpoint   string `json:"hub_endpoint"`
+	HeartbeatSec  int    `json:"heartbeat_sec"`
+	OfflineSec    int    `json:"offline_sec"`
+	CAFingerprint string `json:"ca_fingerprint"`
+}
+
+// NodeHubEnableParams turns this control service into a hub (creates platform CA if absent).
+type NodeHubEnableParams struct {
+	HeartbeatSec int `json:"heartbeat_sec"`
+	OfflineSec   int `json:"offline_sec"`
+}
+
+// NodeTokenCreateParams issues a join token.
+type NodeTokenCreateParams struct {
+	Kind      string `json:"kind"` // once|reusable
+	Label     string `json:"label"`
+	ExpiresIn int    `json:"expires_in"` // seconds; 0 = never
+	Uses      int    `json:"uses"`       // reusable only; 0 = unlimited
+}
+
+// NodeTokenCreateResult returns the secret once.
+type NodeTokenCreateResult struct {
+	ID        string `json:"id"`
+	Token     string `json:"token"`
+	Kind      string `json:"kind"`
+	Label     string `json:"label"`
+	ExpiresAt int64  `json:"expires_at"`
+	UsesLeft  int    `json:"uses_left"`
+}
+
+// NodeTokenInfo is a token without its secret.
+type NodeTokenInfo struct {
+	ID        string `json:"id"`
+	Kind      string `json:"kind"`
+	Label     string `json:"label"`
+	ExpiresAt int64  `json:"expires_at"`
+	UsesLeft  int    `json:"uses_left"`
+	CreatedBy string `json:"created_by"`
+	CreatedAt int64  `json:"created_at"`
+	RevokedAt int64  `json:"revoked_at"`
+}
+
+// NodeTokenListResult lists tokens.
+type NodeTokenListResult struct {
+	Tokens []NodeTokenInfo `json:"tokens"`
+}
+
+// NodeTokenRevokeParams revokes by id.
+type NodeTokenRevokeParams struct {
+	ID string `json:"id"`
+}
+
+// NodeJoinParams is presented by a joining node (or by an admin bootstrapping locally).
+type NodeJoinParams struct {
+	Token     string            `json:"token"`
+	Name      string            `json:"name"`
+	PublicKey string            `json:"public_key"` // PEM or raw hex ed25519; hub stores and binds
+	Labels    map[string]string `json:"labels"`
+}
+
+// NodeJoinResult returns the assigned identity material.
+type NodeJoinResult struct {
+	NodeID       string `json:"node_id"`
+	CACertPEM    string `json:"ca_cert_pem"`
+	NodeCertPEM  string `json:"node_cert_pem"`
+	HubEndpoint  string `json:"hub_endpoint"`
+	HeartbeatSec int    `json:"heartbeat_sec"`
+	OfflineSec   int    `json:"offline_sec"`
+}
+
+// NodeLeaveParams leaves the hub (spoke side) or removes self enrollment.
+type NodeLeaveParams struct {
+	ID string `json:"id"` // optional; empty = this node's enrollment
+}
+
+// NodeHeartbeatParams is the spoke keepalive.
+type NodeHeartbeatParams struct {
+	NodeID       string   `json:"node_id"`
+	AppliedGen   int64    `json:"applied_generation"`
+	Capabilities []string `json:"capabilities"`
+}
+
+// NodeHeartbeatResult may carry a pending desired generation hint.
+type NodeHeartbeatResult struct {
+	PendingGen int64 `json:"pending_generation"`
+	OfflineSec int   `json:"offline_sec"`
+}
+
+// NodeInventoryReportParams pushes a non-authoritative summary snapshot.
+type NodeInventoryReportParams struct {
+	NodeID        string `json:"node_id"`
+	InventoryJSON string `json:"inventory_json"`
+}
+
+// NodeDesiredSubmitParams issues a new signed envelope for a node.
+type NodeDesiredSubmitParams struct {
+	NodeID      string `json:"node_id"`
+	IntentsJSON string `json:"intents_json"`
+	TTLSec      int    `json:"ttl_sec"` // 0 = default
+}
+
+// NodeDesiredSubmitResult returns the envelope the hub stored and signed.
+type NodeDesiredSubmitResult struct {
+	Envelope NodeDesiredEnvelope `json:"envelope"`
+}
+
+// NodeDesiredEnvelope is the wire form of a signed desired state.
+type NodeDesiredEnvelope struct {
+	NodeID      string `json:"node_id"`
+	Generation  int64  `json:"generation"`
+	IssuedAt    int64  `json:"issued_at"`
+	ExpiresAt   int64  `json:"expires_at"`
+	IntentsJSON string `json:"intents_json"`
+	Signature   string `json:"signature"`
+}
+
+// NodeDesiredGetParams fetches the pending envelope for a node (spoke pull).
+type NodeDesiredGetParams struct {
+	NodeID string `json:"node_id"`
+}
+
+// NodeDesiredGetResult is empty when nothing is pending above applied.
+type NodeDesiredGetResult struct {
+	Present  bool                `json:"present"`
+	Envelope NodeDesiredEnvelope `json:"envelope"`
+}
+
+// NodeDesiredAckParams acknowledges apply result.
+type NodeDesiredAckParams struct {
+	NodeID     string `json:"node_id"`
+	Generation int64  `json:"generation"`
+	OK         bool   `json:"ok"`
+	Error      string `json:"error"`
+}
+
+// NodeSyncObjectRef names a portable object.
+type NodeSyncObjectRef struct {
+	Kind string `json:"kind"`
+	Name string `json:"name"`
+}
+
+// NodeSyncCreateParams starts a sync job.
+type NodeSyncCreateParams struct {
+	SourceNodeID string              `json:"source_node_id"`
+	Targets      []string            `json:"targets"`
+	Objects      []NodeSyncObjectRef `json:"objects"`
+	Conflict     string              `json:"conflict"` // reject|source_wins
+}
+
+// NodeSyncJob is the job as returned to clients.
+type NodeSyncJob struct {
+	ID            string              `json:"id"`
+	SourceNodeID  string              `json:"source_node_id"`
+	Targets       []string            `json:"targets"`
+	Objects       []NodeSyncObjectRef `json:"objects"`
+	Conflict      string              `json:"conflict"`
+	Phase         string              `json:"phase"`
+	Error         string              `json:"error"`
+	CreatedBy     string              `json:"created_by"`
+	CreatedAt     int64               `json:"created_at"`
+	UpdatedAt     int64               `json:"updated_at"`
+	PayloadSHA256 string              `json:"payload_sha256"`
+}
+
+// NodeSyncCreateResult returns the new job.
+type NodeSyncCreateResult struct {
+	Job NodeSyncJob `json:"job"`
+}
+
+// NodeSyncShowParams selects a job.
+type NodeSyncShowParams struct {
+	ID string `json:"id"`
+}
+
+// NodeSyncListResult lists jobs newest first.
+type NodeSyncListResult struct {
+	Jobs []NodeSyncJob `json:"jobs"`
+}
+
+// NodeSyncCancelParams cancels a job that is not terminal.
+type NodeSyncCancelParams struct {
+	ID string `json:"id"`
+}
+
+// NodeRestoreRemap is one remap entry.
+type NodeRestoreRemap struct {
+	RunAsUser  string `json:"run_as_user"`
+	RunAsGroup string `json:"run_as_group"`
+	PathFrom   string `json:"path_from"`
+	PathTo     string `json:"path_to"`
+	PortFrom   int    `json:"port_from"`
+	PortTo     int    `json:"port_to"`
+}
+
+// NodeRestoreCreateParams starts a cross-node restore.
+type NodeRestoreCreateParams struct {
+	SourceNodeID  string             `json:"source_node_id"`
+	TargetNodeID  string             `json:"target_node_id"`
+	ServiceName   string             `json:"service_name"`
+	Archive       string             `json:"archive"`
+	ContentSHA256 string             `json:"content_sha256"`
+	Remaps        []NodeRestoreRemap `json:"remaps"`
+}
+
+// NodeRestoreJob is returned to clients.
+type NodeRestoreJob struct {
+	ID            string             `json:"id"`
+	SourceNodeID  string             `json:"source_node_id"`
+	TargetNodeID  string             `json:"target_node_id"`
+	ServiceName   string             `json:"service_name"`
+	Archive       string             `json:"archive"`
+	ContentSHA256 string             `json:"content_sha256"`
+	Remaps        []NodeRestoreRemap `json:"remaps"`
+	Phase         string             `json:"phase"`
+	Error         string             `json:"error"`
+	CreatedBy     string             `json:"created_by"`
+	CreatedAt     int64              `json:"created_at"`
+	UpdatedAt     int64              `json:"updated_at"`
+}
+
+// NodeRestoreCreateResult returns the new job.
+type NodeRestoreCreateResult struct {
+	Job NodeRestoreJob `json:"job"`
+}
+
+// NodeRestoreShowParams selects a job.
+type NodeRestoreShowParams struct {
+	ID string `json:"id"`
+}
+
+// NodeRestoreListResult lists jobs.
+type NodeRestoreListResult struct {
+	Jobs []NodeRestoreJob `json:"jobs"`
+}
+
+// NodeRestoreCancelParams cancels a non-terminal job.
+type NodeRestoreCancelParams struct {
+	ID string `json:"id"`
+}

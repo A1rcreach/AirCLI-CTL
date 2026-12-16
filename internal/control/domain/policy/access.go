@@ -88,6 +88,7 @@ const (
 	Cert          = "cert"
 	ChannelCert   = "channel_cert"
 	RemoteCLICert = "remote_cli_cert"
+	Node          = "node"
 )
 
 // Facts are the facts of a service a selector selects on.

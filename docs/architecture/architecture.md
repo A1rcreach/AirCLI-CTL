@@ -494,3 +494,15 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 - 沙箱：子进程经 `airctl sandbox-exec` 进入 Landlock（`internal/sandbox`）：只能执行网关程序、只读系统证书与解析文件和落位根目录、只写本代目录、不能自己绑定 TCP 端口；内核不支持 Landlock 时拒绝启动（fail closed），不会不受限地运行。程序路径由 `trustpath.Check` 核对整条链只归 root。
 - 私钥：主机代理封存，落位时自己解封，明文只写到控制服务运行目录（tmpfs）下的落位根目录（`placement.root`，默认 `/run/airctl-ctl/certs`；0700，文件 0600，属控制服务账号），从不经过内部通道、从不落持久盘。
 - 威胁模型：被攻破的控制服务本来就掌握网关管理接口，能让网关加载任意配置，包括读取落位根目录下的私钥文件；主机代理不再兜底这一层（不再检查站点配置）。接受这一残余风险，在控制服务侧收紧：适配器的 `Load` 只加载自己从结构化 `gateway.Config` 渲染的配置，不接受外部配置字节；站点模型没有 `root`、`file_server` 这类能指向任意目录的指令；渲染文本和 `/adapt` 返回的 JSON 里，引用落位根目录的只能是已落位文件的 `tls` 用法，其余一律拒绝。主机代理守住的是：明文私钥不离开本机进程边界、只写到配置的落位根目录下、属主与权限由它自己的配置决定。
+
+## 多节点（当前实现）
+
+一个平台（Hub）汇总多台机器；每个节点的服务清单仍是本机权威，Hub 只保存名录与非权威的库存摘要快照。
+
+- 登记：Hub 发 join token（once/reusable）；节点出示 token 与 ed25519 公钥，换取 node_id、平台 CA 与节点证书。平台 CA 与本机链路 CA（linkca）分离。
+- 连接：默认节点出站连 Hub；当前实现把 join/心跳/上报/期望拉取落在控制面 node.* API。持续出站会话与远程投递循环按设计接入。
+- 期望状态：node.desired.submit 签发带 generation 的 Ed25519 签名信封；节点 get/ack；严格 CAS。不做自动 GitOps reconcile。
+- 可选同步：node.sync.* 两阶段任务，对象限于可移植种类（角色模板、setting policy、网关站点定义）；默认冲突 reject。
+- 异地恢复：node.restore.* 编排服务归档跨节点；要求 content sha256 与 remap；不做整库克隆或自动故障转移。
+- 包：control/domain/node、control/app/node、control/port.NodeRepo、adapter/sqlite 表、primitive/platsign。
+

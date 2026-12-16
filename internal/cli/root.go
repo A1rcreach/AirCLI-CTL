@@ -110,7 +110,7 @@ func NewRoot(out io.Writer, in io.Reader, lang string) *cobra.Command {
 	root.PersistentFlags().String(LangFlag, lang, "message language ("+strings.Join(i18n.Locales(), ", ")+"; default from AIRCTL_LANG, LC_ALL, LC_MESSAGES, LANG)")
 	root.AddCommand(
 		group("identity", "accounts and who is asking", e.whoami(), e.login(), e.logout(), e.passwd(), e.totpCmd(), e.sessionCmd(), e.accountCmd(), e.oidcCmd()), e.status(), e.health(), e.events(),
-		e.serviceCmd(), e.userCmd(), e.groupCmd(), e.keyCmd(), e.sshdCmd(), e.gatewayCmd(), e.certCmd(), e.settingCmd(), e.systemCmd(),
+		e.serviceCmd(), e.userCmd(), e.groupCmd(), e.keyCmd(), e.sshdCmd(), e.gatewayCmd(), e.certCmd(), e.nodeCmd(), e.settingCmd(), e.systemCmd(),
 		e.aptCmd(), e.auditCmd(), e.policyCmd(), e.reconcileCmd(), e.secretCmd(), e.notifyCmd(), e.runtimeCmd(),
 	)
 	return root

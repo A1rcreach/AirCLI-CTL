@@ -54,6 +54,8 @@ func (m *Module) ext(c *module.Call) (any, error) {
 		ref = &r
 	} else if st := b.Probe(c.Ctx); st.State != spi.RuntimeReady {
 		return nil, fault.New(fault.Unsupported, "runtime %s is %s: %s", p.Runtime, st.State, st.Reason)
+	} else if why, off := st.Unsupported[d.Name]; off {
+		return nil, fault.New(fault.Unsupported, "%s of runtime %s: %s", d.Name, p.Runtime, why)
 	}
 	raw, err := x.ExtRead(c.Ctx, ref, d.Name, p.Params)
 	if err != nil {

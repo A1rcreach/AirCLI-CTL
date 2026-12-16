@@ -20,9 +20,25 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/unixhttp"
 )
 
-// MinAPI is the oldest Engine API version airctl speaks: the client's
-// types are checked against API 1.41 (the first with one-shot stats).
-const MinAPI = "1.41"
+// MinAPI is the oldest Engine API version airctl speaks to Docker: the
+// client's types are checked against API 1.41 (the first with one-shot
+// stats). MinAPIPodman is Podman's: its compatibility layer promises the
+// Docker API 1.40 (and answers one-shot stats there too; measured on
+// Podman 5.4.2, docs/spec/acceptance.md).
+const (
+	MinAPI       = "1.41"
+	MinAPIPodman = "1.40"
+)
+
+// Engine flavors: the engine behind the API, told by /version.
+const (
+	FlavorDocker = "docker"
+	FlavorPodman = "podman"
+)
+
+// PodmanComponent is the name of Podman's entry in /version Components
+// (Docker's is "Engine").
+const PodmanComponent = "Podman Engine"
 
 // engine is the Engine API client: it negotiates the version once (the
 // path prefix /v<T>) and again after a transport failure.
@@ -30,6 +46,7 @@ type engine struct {
 	socket string
 	mu     sync.Mutex
 	prefix string // "/v1.44" once negotiated
+	flavor string // FlavorDocker or FlavorPodman once /version answered
 }
 
 // versionInfo is the engine's /version answer (the fields airctl reads).
@@ -37,6 +54,18 @@ type versionInfo struct {
 	Version       string
 	APIVersion    string `json:"ApiVersion"`
 	MinAPIVersion string
+	Components    []struct{ Name string }
+}
+
+// flavor tells Podman's compatibility layer from Docker by its
+// /version Components.
+func (v versionInfo) flavor() string {
+	for _, c := range v.Components {
+		if c.Name == PodmanComponent {
+			return FlavorPodman
+		}
+	}
+	return FlavorDocker
 }
 
 func (e *engine) client(limit int64) unixhttp.Client {
@@ -68,8 +97,9 @@ func (e *engine) ping(ctx context.Context) error {
 	return status(res.Status, res.Body)
 }
 
-// version reads /version (unversioned) and the target version
-// T = max(MinAPI, MinAPIVersion); T above ApiVersion is an engine too old.
+// version reads /version (unversioned), the engine's flavor and the
+// target version T = max(MinAPI or MinAPIPodman, MinAPIVersion); T above
+// ApiVersion is an engine too old.
 func (e *engine) version(ctx context.Context) (versionInfo, string, error) {
 	var v versionInfo
 	res, err := e.client(64<<10).Do(ctx, http.MethodGet, "/version", "", nil)
@@ -82,14 +112,21 @@ func (e *engine) version(ctx context.Context) (versionInfo, string, error) {
 	if err := json.Unmarshal(res.Body, &v); err != nil {
 		return v, "", fault.New(fault.ServiceFailed, "docker engine: unreadable /version: %v", err)
 	}
-	target, err := negotiate(v.APIVersion, v.MinAPIVersion)
+	base := MinAPI
+	if v.flavor() == FlavorPodman {
+		base = MinAPIPodman
+	}
+	e.mu.Lock()
+	e.flavor = v.flavor()
+	e.mu.Unlock()
+	target, err := negotiate(v.APIVersion, v.MinAPIVersion, base)
 	return v, target, err
 }
 
-// negotiate picks the API version to speak: max(MinAPI, min), refused
+// negotiate picks the API version to speak: max(base, min), refused
 // when the engine's highest version (api) is below it.
-func negotiate(api, min string) (string, error) {
-	target := MinAPI
+func negotiate(api, min, base string) (string, error) {
+	target := base
 	if min != "" {
 		if _, ok := parseAPI(min); !ok {
 			return "", fault.New(fault.ServiceFailed, "docker engine: unreadable MinAPIVersion %q", min)
@@ -240,6 +277,20 @@ func (e *engine) streamWith(ctx context.Context, method, path string, header htt
 		return nil, status(res.StatusCode, b[:n])
 	}
 	return res, nil
+}
+
+// forget drops the negotiated version (the engine restarted).
+func (e *engine) forget() {
+	e.mu.Lock()
+	e.prefix = ""
+	e.mu.Unlock()
+}
+
+// currentFlavor is the flavor the last /version told ("" before one).
+func (e *engine) currentFlavor() string {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.flavor
 }
 
 func idPath(id, rest string) string { return fmt.Sprintf("/containers/%s%s", id, rest) }

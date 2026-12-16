@@ -32,7 +32,7 @@ func TestExtParamsMatchTypes(t *testing.T) {
 		for _, p := range d.Params {
 			declared = append(declared, p.Name)
 			want := map[string]reflect.Kind{ExtParamString: reflect.String, ExtParamEnum: reflect.String, ExtParamSecretRef: reflect.String,
-				ExtParamBool: reflect.Bool, ExtParamInt: reflect.Int}[p.Kind]
+				ExtParamBool: reflect.Bool, ExtParamInt: reflect.Int, ExtParamList: reflect.Slice}[p.Kind]
 			got := kinds[p.Name]
 			if got == reflect.Int64 {
 				got = reflect.Int

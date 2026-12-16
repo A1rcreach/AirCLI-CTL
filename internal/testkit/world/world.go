@@ -100,7 +100,9 @@ type World struct {
 	// DockerSocket is where the host agent's docker backend dials; nothing
 	// listens there until StartDocker (the runtime is not_installed).
 	DockerSocket string
-	Docker       *fakedocker.Engine
+	// DaemonJSON is the engine's configuration file engine.set writes.
+	DaemonJSON string
+	Docker     *fakedocker.Engine
 	// Kubeconfig is the kubeconfig the host agent's kube backend reads;
 	// nothing is there until StartKube (the runtime is not_installed).
 	Kubeconfig string
@@ -218,6 +220,7 @@ func NewWith(t *testing.T, o Options) *World {
 	w.Sshd = &hostfake.Sshd{Path: "/etc/ssh/sshd_config.d/10-airctl.conf"}
 	dir := t.TempDir()
 	w.DockerSocket = filepath.Join(dir, "docker.sock")
+	w.DaemonJSON = filepath.Join(dir, "daemon.json")
 	w.Kubeconfig = filepath.Join(dir, "kubeconfig")
 	w.Creds = &hostfake.Creds{}
 	w.DBPath = filepath.Join(dir, "airctl.db")
@@ -255,7 +258,7 @@ func (w *World) start() {
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts, UnitFiles: w.UnitFiles,
 		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles, Protected: []string{install.ServiceUnit, ControlUnit}, Clock: clock.System{}},
-			&docker.Backend{Socket: w.DockerSocket, Units: w.Units, Clock: clock.System{}},
+			&docker.Backend{Socket: w.DockerSocket, DaemonJSON: w.DaemonJSON, Units: w.Units, Clock: clock.System{}},
 			&kube.Backend{Kubeconfig: w.Kubeconfig, Clock: clock.System{}}),
 		Dropped: w.Dropped, KeyGen: &hostfake.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Signal: w.Procs,
 		Watcher: w.Watcher, Scanner: w.Tree,

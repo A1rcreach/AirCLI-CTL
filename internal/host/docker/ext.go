@@ -43,7 +43,8 @@ const (
 )
 
 // ObjectExtensions are the object-scope extensions Describe reports.
-var ObjectExtensions = []string{extPause, extUnpause, extKill, extTop, extLogsExport, extLogsClear, extRemove, extPurge, extRecreate, extCreate}
+var ObjectExtensions = []string{extPause, extUnpause, extKill, extTop, extLogsExport, extLogsClear, extRemove, extPurge, extRecreate, extCreate,
+	extNetworkConnect, extNetworkDisconnect}
 
 // ExportLimit bounds a log export (bytes of text).
 const ExportLimit = 8 << 20
@@ -98,6 +99,8 @@ func describeExt(o spi.Observation) map[string]spi.Support {
 	out[extPurge] = out[extRemove]
 	out[extRecreate] = when(notStatus+st, st != "removing" && st != "dead")
 	out[extCreate] = no("the container exists")
+	out[extNetworkConnect] = when(notStatus+st, st != "removing" && st != "dead")
+	out[extNetworkDisconnect] = out[extNetworkConnect]
 	return out
 }
 
@@ -167,6 +170,8 @@ func (b *Backend) ExtRead(ctx context.Context, r *spi.Ref, name string, params [
 		return json.Marshal(map[string]any{"text": sb.String(), "cut": ch.Cut})
 	case extDF:
 		return b.df(ctx)
+	case extEngineShow, extEnginePreview:
+		return b.engineRead(name, params)
 	}
 	return nil, unknown(name)
 }
@@ -313,6 +318,10 @@ func (b *Backend) ExtUndoOf(ctx context.Context, r *spi.Ref, name string, params
 			return nil, err
 		}
 		return json.Marshal(p)
+	case extNetworkCreate, extVolumeCreate, extNetworkConnect, extNetworkDisconnect:
+		return b.objUndoOf(ctx, r, name, params)
+	case extEngineSet:
+		return b.engineUndoOf(params)
 	}
 	return nil, nil
 }
@@ -360,6 +369,10 @@ func (b *Backend) ExtAct(ctx context.Context, r *spi.Ref, name string, params []
 		}
 		f := url.Values{"filters": {`{"dangling":["true"]}`}}
 		return nil, b.api().call(ctx, http.MethodPost, "/images/prune?"+f.Encode(), nil, nil, ActTimeout, 4<<20, nil)
+	case extNetworkCreate, extNetworkRemove, extVolumeCreate, extVolumeRemove, extNetworkConnect, extNetworkDisconnect:
+		return nil, b.objAct(ctx, r, name, params)
+	case extEngineSet:
+		return nil, b.engineSet(ctx, params)
 	}
 	return nil, unknown(name)
 }
@@ -518,6 +531,10 @@ func (b *Backend) ExtUndo(ctx context.Context, r *spi.Ref, name string, undo []b
 			return fault.New(fault.SafetyCheck, "container %s is not the one AirCreach created for service %s; it stays", u.Name, u.Service)
 		}
 		return e.call(ctx, http.MethodDelete, idPath(a.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
+	case extNetworkCreate, extVolumeCreate, extNetworkConnect, extNetworkDisconnect:
+		return b.objUndo(ctx, r, name, undo)
+	case extEngineSet:
+		return b.engineUndo(ctx, undo)
 	}
 	return unknown(name)
 }
@@ -570,6 +587,8 @@ func (b *Backend) ExtDone(ctx context.Context, r *spi.Ref, name string, params [
 			return false, err
 		}
 		return gone(imagePath(p.Image, "/json"))
+	case extNetworkRemove, extVolumeRemove:
+		return b.objDone(ctx, name, params)
 	}
 	return false, nil
 }

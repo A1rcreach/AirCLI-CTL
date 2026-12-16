@@ -105,10 +105,17 @@
 | `airctl reconcile status [NAME...] [flags]` |  | drift found by the convergence loop's last pass (no new observation) |
 | `airctl runtime docker inventory [flags]` |  | the engine's images, networks and volumes (admin) |
 | `airctl runtime ext docker df [flags]` | --params | docker df |
+| `airctl runtime ext docker engine preview [flags]` | --params | docker engine.preview |
+| `airctl runtime ext docker engine set [flags]` | --params --yes | docker engine.set |
+| `airctl runtime ext docker engine show [flags]` | --params | docker engine.show |
 | `airctl runtime ext docker image prune [flags]` | --params --yes | docker image.prune |
 | `airctl runtime ext docker image pull [flags]` | --params --yes | docker image.pull |
 | `airctl runtime ext docker image remove [flags]` | --params --yes | docker image.remove |
 | `airctl runtime ext docker image tag [flags]` | --params --yes | docker image.tag |
+| `airctl runtime ext docker network create [flags]` | --params --yes | docker network.create |
+| `airctl runtime ext docker network remove [flags]` | --params --yes | docker network.remove |
+| `airctl runtime ext docker volume create [flags]` | --params --yes | docker volume.create |
+| `airctl runtime ext docker volume remove [flags]` | --params --yes | docker volume.remove |
 | `airctl runtime ext task OPID [flags]` |  | a long task's state and log (admin) |
 | `airctl runtime list [flags]` |  | every runtime's availability |
 | `airctl runtime start RUNTIME [flags]` | --yes | start a stopped runtime's engine (admin) |
@@ -131,6 +138,8 @@
 | `airctl service ext docker kill NAME [flags]` | --params --yes | docker kill |
 | `airctl service ext docker logs clear NAME [flags]` | --params --yes | docker logs.clear |
 | `airctl service ext docker logs export NAME [flags]` | --params | docker logs.export |
+| `airctl service ext docker network connect NAME [flags]` | --params --yes | docker network.connect |
+| `airctl service ext docker network disconnect NAME [flags]` | --params --yes | docker network.disconnect |
 | `airctl service ext docker pause NAME [flags]` | --params --yes | docker pause |
 | `airctl service ext docker purge NAME [flags]` | --params --yes | docker purge |
 | `airctl service ext docker recreate NAME [flags]` | --params --yes | docker recreate |

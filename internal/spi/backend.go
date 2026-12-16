@@ -45,6 +45,12 @@ type RuntimeStatus struct {
 	Version  string
 	Endpoint string // socket or API address, never a credential
 	Reason   string
+	// Flavor is the engine behind a runtime's API when more than one
+	// speaks it (docker: docker or podman; "" for the others).
+	Flavor string
+	// Unsupported are the runtime-scope extensions this engine cannot do,
+	// each with why (its flavor lacks them).
+	Unsupported map[string]string
 }
 
 // Native is the runtime's own report of an object: a tagged variant.

@@ -164,6 +164,10 @@ func targetName(params any) string {
 		return p.Name
 	case *api.ExtKubeScaleParams:
 		return p.Name
+	case *api.ExtNetworkConnectParams:
+		return p.Name
+	case *api.ExtNetworkDisconnectParams:
+		return p.Name
 	case *api.ExtKubeRollbackParams:
 		return p.Name
 	case *api.ServiceUninstallParams:

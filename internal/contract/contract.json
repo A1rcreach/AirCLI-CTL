@@ -1842,6 +1842,63 @@
     "ref": "ExtDFResult"
    }
   },
+  "runtime.ext.docker.engine.preview": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtEngineConfig"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtEnginePreviewResult"
+   }
+  },
+  "runtime.ext.docker.engine.set": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtEngineConfig"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "runtime.ext.docker.engine.show": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtEngineShowResult"
+   }
+  },
   "runtime.ext.docker.image.prune": {
    "class": "admin-only",
    "effect": "write",
@@ -1912,6 +1969,82 @@
    "params": {
     "kind": "ref",
     "ref": "ExtImageTagParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "runtime.ext.docker.network.create": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtNetworkCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "runtime.ext.docker.network.remove": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtNetworkParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "runtime.ext.docker.volume.create": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtVolumeParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "runtime.ext.docker.volume.remove": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtVolumeParams"
    },
    "result": {
     "kind": "ref",
@@ -2334,6 +2467,44 @@
    "result": {
     "kind": "ref",
     "ref": "ExtLogsExportResult"
+   }
+  },
+  "service.ext.docker.network.connect": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtNetworkConnectParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.ext.docker.network.disconnect": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtNetworkDisconnectParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
    }
   },
   "service.ext.docker.pause": {
@@ -3874,6 +4045,165 @@
    "params": []
   },
   {
+   "op": "runtime.ext.docker.engine.preview",
+   "runtime": "docker",
+   "name": "engine.preview",
+   "scope": "runtime",
+   "effect": "read",
+   "params": [
+    {
+     "name": "live_restore",
+     "kind": "bool",
+     "required": false,
+     "default": false
+    },
+    {
+     "name": "log_driver",
+     "kind": "enum",
+     "required": false,
+     "values": [
+      "json-file",
+      "local",
+      "journald"
+     ]
+    },
+    {
+     "name": "log_max_size",
+     "kind": "string",
+     "required": false
+    },
+    {
+     "name": "log_max_file",
+     "kind": "int",
+     "required": false,
+     "min": 1,
+     "max": 100
+    },
+    {
+     "name": "max_concurrent_downloads",
+     "kind": "int",
+     "required": false,
+     "min": 1,
+     "max": 64
+    },
+    {
+     "name": "max_concurrent_uploads",
+     "kind": "int",
+     "required": false,
+     "min": 1,
+     "max": 64
+    },
+    {
+     "name": "shutdown_timeout",
+     "kind": "int",
+     "required": false,
+     "min": 1,
+     "max": 3600
+    },
+    {
+     "name": "registry_mirrors",
+     "kind": "list",
+     "required": false
+    },
+    {
+     "name": "dns",
+     "kind": "list",
+     "required": false
+    },
+    {
+     "name": "debug",
+     "kind": "bool",
+     "required": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "op": "runtime.ext.docker.engine.set",
+   "runtime": "docker",
+   "name": "engine.set",
+   "scope": "runtime",
+   "effect": "write",
+   "danger": "high",
+   "undo": "reversible",
+   "params": [
+    {
+     "name": "live_restore",
+     "kind": "bool",
+     "required": false,
+     "default": false
+    },
+    {
+     "name": "log_driver",
+     "kind": "enum",
+     "required": false,
+     "values": [
+      "json-file",
+      "local",
+      "journald"
+     ]
+    },
+    {
+     "name": "log_max_size",
+     "kind": "string",
+     "required": false
+    },
+    {
+     "name": "log_max_file",
+     "kind": "int",
+     "required": false,
+     "min": 1,
+     "max": 100
+    },
+    {
+     "name": "max_concurrent_downloads",
+     "kind": "int",
+     "required": false,
+     "min": 1,
+     "max": 64
+    },
+    {
+     "name": "max_concurrent_uploads",
+     "kind": "int",
+     "required": false,
+     "min": 1,
+     "max": 64
+    },
+    {
+     "name": "shutdown_timeout",
+     "kind": "int",
+     "required": false,
+     "min": 1,
+     "max": 3600
+    },
+    {
+     "name": "registry_mirrors",
+     "kind": "list",
+     "required": false
+    },
+    {
+     "name": "dns",
+     "kind": "list",
+     "required": false
+    },
+    {
+     "name": "debug",
+     "kind": "bool",
+     "required": false,
+     "default": false
+    }
+   ]
+  },
+  {
+   "op": "runtime.ext.docker.engine.show",
+   "runtime": "docker",
+   "name": "engine.show",
+   "scope": "runtime",
+   "effect": "read",
+   "panel": "docker.engine",
+   "params": []
+  },
+  {
    "op": "runtime.ext.docker.image.prune",
    "runtime": "docker",
    "name": "image.prune",
@@ -3948,6 +4278,102 @@
    ]
   },
   {
+   "op": "runtime.ext.docker.network.create",
+   "runtime": "docker",
+   "name": "network.create",
+   "scope": "runtime",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "reversible",
+   "params": [
+    {
+     "name": "network",
+     "kind": "string",
+     "required": true
+    },
+    {
+     "name": "driver",
+     "kind": "enum",
+     "required": false,
+     "values": [
+      "bridge",
+      "macvlan",
+      "ipvlan"
+     ],
+     "default": "bridge"
+    },
+    {
+     "name": "internal",
+     "kind": "bool",
+     "required": false,
+     "default": false
+    },
+    {
+     "name": "subnet",
+     "kind": "string",
+     "required": false
+    },
+    {
+     "name": "gateway",
+     "kind": "string",
+     "required": false
+    },
+    {
+     "name": "parent",
+     "kind": "string",
+     "required": false
+    }
+   ]
+  },
+  {
+   "op": "runtime.ext.docker.network.remove",
+   "runtime": "docker",
+   "name": "network.remove",
+   "scope": "runtime",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "final",
+   "params": [
+    {
+     "name": "network",
+     "kind": "string",
+     "required": true
+    }
+   ]
+  },
+  {
+   "op": "runtime.ext.docker.volume.create",
+   "runtime": "docker",
+   "name": "volume.create",
+   "scope": "runtime",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "reversible",
+   "params": [
+    {
+     "name": "volume",
+     "kind": "string",
+     "required": true
+    }
+   ]
+  },
+  {
+   "op": "runtime.ext.docker.volume.remove",
+   "runtime": "docker",
+   "name": "volume.remove",
+   "scope": "runtime",
+   "effect": "write",
+   "danger": "high",
+   "undo": "final",
+   "params": [
+    {
+     "name": "volume",
+     "kind": "string",
+     "required": true
+    }
+   ]
+  },
+  {
    "op": "service.ext.docker.kill",
    "runtime": "docker",
    "name": "kill",
@@ -3991,6 +4417,43 @@
    "effect": "read",
    "panel": "docker.logs",
    "params": []
+  },
+  {
+   "op": "service.ext.docker.network.connect",
+   "runtime": "docker",
+   "name": "network.connect",
+   "scope": "service",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "reversible",
+   "params": [
+    {
+     "name": "network",
+     "kind": "string",
+     "required": true
+    },
+    {
+     "name": "aliases",
+     "kind": "list",
+     "required": false
+    }
+   ]
+  },
+  {
+   "op": "service.ext.docker.network.disconnect",
+   "runtime": "docker",
+   "name": "network.disconnect",
+   "scope": "service",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "reversible",
+   "params": [
+    {
+     "name": "network",
+     "kind": "string",
+     "required": true
+    }
+   ]
   },
   {
    "op": "service.ext.docker.pause",
@@ -4158,6 +4621,13 @@
    "title": "panel.docker.disk",
    "kind": "kv",
    "read": "df"
+  },
+  {
+   "id": "docker.engine",
+   "runtime": "docker",
+   "title": "panel.docker.engine",
+   "kind": "kv",
+   "read": "engine.show"
   },
   {
    "id": "docker.logs",
@@ -6888,6 +7358,169 @@
     "optional": false
    }
   ],
+  "ExtEngineChange": [
+   {
+    "name": "field",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "from",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "to",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ExtEngineConfig": [
+   {
+    "name": "live_restore",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "log_driver",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "log_max_size",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "log_max_file",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "max_concurrent_downloads",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "max_concurrent_uploads",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "shutdown_timeout",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "registry_mirrors",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "dns",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "debug",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "ExtEnginePreviewResult": [
+   {
+    "name": "changes",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ExtEngineChange"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "restart",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "warning",
+    "type": {
+     "kind": "ref",
+     "ref": "Text"
+    },
+    "optional": true
+   }
+  ],
+  "ExtEngineShowResult": [
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "exists",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "config",
+    "type": {
+     "kind": "ref",
+     "ref": "ExtEngineConfig"
+    },
+    "optional": false
+   },
+   {
+    "name": "other",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
   "ExtImagePullParams": [
    {
     "name": "image",
@@ -7109,6 +7742,101 @@
     "optional": false
    }
   ],
+  "ExtNetworkConnectParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "network",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "aliases",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "ExtNetworkCreateParams": [
+   {
+    "name": "network",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "driver",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "internal",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "subnet",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "gateway",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "parent",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "ExtNetworkDisconnectParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "network",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ExtNetworkParams": [
+   {
+    "name": "network",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
   "ExtRecreateParams": [
    {
     "name": "name",
@@ -7206,6 +7934,15 @@
        "kind": "string"
       }
      }
+    },
+    "optional": false
+   }
+  ],
+  "ExtVolumeParams": [
+   {
+    "name": "volume",
+    "type": {
+     "kind": "string"
     },
     "optional": false
    }
@@ -9952,6 +10689,23 @@
     "name": "reason",
     "type": {
      "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "flavor",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "unsupported",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
     },
     "optional": true
    }
@@ -14280,6 +15034,32 @@
    "text": {
     "en": "Acting for another account is refused on this channel",
     "zh-CN": "这个通道不允许代表其他账号操作"
+   }
+  },
+  {
+   "key": "reason.docker.engine_restart",
+   "params": [
+    {
+     "name": "unit",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "This restarts Docker ({unit}); without live-restore every container stops",
+    "zh-CN": "会重启 Docker（{unit}），未开 live-restore 时所有容器会中断"
+   }
+  },
+  {
+   "key": "reason.docker.engine_restart_live",
+   "params": [
+    {
+     "name": "unit",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "This restarts Docker ({unit}); live-restore is on, so containers keep running",
+    "zh-CN": "会重启 Docker（{unit}）；已开 live-restore，容器继续运行"
    }
   },
   {

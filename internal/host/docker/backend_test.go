@@ -81,7 +81,7 @@ func serveEngine(t *testing.T, o fakedocker.Options) (*Backend, *fakedocker.Engi
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = e.Close() })
-	u := &units{state: map[string]string{EngineUnit: "active", SocketUnit: "active"}}
+	u := &units{state: map[string]string{DefaultEngineUnit: "active", DefaultSocketUnit: "active"}}
 	return &Backend{Socket: sock, Units: u, Clock: fixed{}}, e, u
 }
 
@@ -100,7 +100,7 @@ func TestNegotiate(t *testing.T) {
 		{"x", "1.24", "", "unreadable"}, // garbage
 		{"1.47", "1.x", "", "unreadable"},
 	} {
-		got, err := negotiate(c.api, c.min)
+		got, err := negotiate(c.api, c.min, MinAPI)
 		if got != c.want || (c.err == "") != (err == nil) || err != nil && !strings.Contains(err.Error(), c.err) {
 			t.Errorf("negotiate(%s, %s) = %q, %v", c.api, c.min, got, err)
 		}
@@ -114,11 +114,11 @@ func TestProbeFourStates(t *testing.T) {
 	if st := b.Probe(ctx); st.State != spi.RuntimeNotInstalled || !strings.Contains(st.Reason, "no socket") {
 		t.Fatalf("no socket, no unit: %+v", st)
 	}
-	b = &Backend{Socket: absent, Units: &units{state: map[string]string{EngineUnit: "inactive"}}}
+	b = &Backend{Socket: absent, Units: &units{state: map[string]string{DefaultEngineUnit: "inactive"}}}
 	if st := b.Probe(ctx); st.State != spi.RuntimeStopped || st.Reason != "docker.service is inactive" {
 		t.Fatalf("unit inactive: %+v", st)
 	}
-	b = &Backend{Socket: absent, Units: &units{state: map[string]string{SocketUnit: "failed"}}}
+	b = &Backend{Socket: absent, Units: &units{state: map[string]string{DefaultSocketUnit: "failed"}}}
 	if st := b.Probe(ctx); st.State != spi.RuntimeStopped || st.Reason != "docker.socket is failed" {
 		t.Fatalf("socket unit failed: %+v", st)
 	}
@@ -130,11 +130,11 @@ func TestProbeFourStates(t *testing.T) {
 	}
 	l.(*net.UnixListener).SetUnlinkOnClose(false)
 	l.Close()
-	b = &Backend{Socket: stale, Units: &units{state: map[string]string{EngineUnit: "active"}}}
+	b = &Backend{Socket: stale, Units: &units{state: map[string]string{DefaultEngineUnit: "active"}}}
 	if st := b.Probe(ctx); st.State != spi.RuntimeUnreachable || !strings.Contains(st.Reason, "nothing listens") {
 		t.Fatalf("stale socket, unit active: %+v", st)
 	}
-	b.Units = &units{state: map[string]string{EngineUnit: "failed"}}
+	b.Units = &units{state: map[string]string{DefaultEngineUnit: "failed"}}
 	if st := b.Probe(ctx); st.State != spi.RuntimeStopped {
 		t.Fatalf("stale socket, unit failed: %+v", st)
 	}
@@ -454,7 +454,7 @@ func TestWatch(t *testing.T) {
 
 func TestStartStop(t *testing.T) {
 	ctx := context.Background()
-	u := &units{state: map[string]string{EngineUnit: "inactive"}}
+	u := &units{state: map[string]string{DefaultEngineUnit: "inactive"}}
 	b := &Backend{Socket: filepath.Join(t.TempDir(), "s"), Units: u}
 	// the unit comes up but the engine never answers
 	settle := StartSettle
@@ -469,13 +469,13 @@ func TestStartStop(t *testing.T) {
 	}
 	defer e.Close()
 	u.calls = nil
-	if err := b.Start(ctx); err != nil || u.state[EngineUnit] != "active" {
+	if err := b.Start(ctx); err != nil || u.state[DefaultEngineUnit] != "active" {
 		t.Fatal(err)
 	}
 	if err := b.Stop(ctx); err != nil || strings.Join(u.calls, ",") != "start docker.service,stop docker.service" {
 		t.Fatal(err, u.calls)
 	}
-	b.Units = &units{state: map[string]string{SocketUnit: "inactive"}}
+	b.Units = &units{state: map[string]string{DefaultSocketUnit: "inactive"}}
 	if err := b.Start(ctx); !errors.Is(err, fault.Unsupported) {
 		t.Fatalf("no engine unit: %v", err)
 	}

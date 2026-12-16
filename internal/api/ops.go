@@ -1299,6 +1299,12 @@ type RuntimeStatus struct {
 	Version  string `json:"version,omitempty"`
 	Endpoint string `json:"endpoint,omitempty"`
 	Reason   string `json:"reason,omitempty"`
+	// Flavor is the engine behind the docker runtime's API (docker or
+	// podman; "" for the other runtimes).
+	Flavor string `json:"flavor,omitempty"`
+	// Unsupported are the runtime-scope extensions the engine cannot do,
+	// by name, each with why.
+	Unsupported map[string]string `json:"unsupported,omitempty"`
 }
 
 // RuntimeListResult is every runtime's availability, by kind

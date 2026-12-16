@@ -72,10 +72,17 @@ type KubeRuntimeConfig struct {
 	AllowRemote bool     `json:"allow_remote,omitempty"`
 }
 
-// DockerRuntimeConfig is where the Docker engine's API listens (rootful
-// Docker; default dockerd's /var/run/docker.sock).
+// DockerRuntimeConfig is where the engine's API listens (rootful; default
+// dockerd's /var/run/docker.sock; Podman's API service is
+// /run/podman/podman.sock), the engine's units on D-Bus (default
+// docker.service and docker.socket; Podman: podman.service and
+// podman.socket) and the engine's configuration file (default
+// /etc/docker/daemon.json).
 type DockerRuntimeConfig struct {
-	Socket string `json:"socket"`
+	Socket     string `json:"socket"`
+	EngineUnit string `json:"engine_unit,omitempty"`
+	SocketUnit string `json:"socket_unit,omitempty"`
+	DaemonJSON string `json:"daemon_json,omitempty"`
 }
 
 // RemoteCLIConfig is the remote CLI section of the host agent: the entry's
@@ -165,7 +172,8 @@ func DefaultConfig() Config {
 	return Config{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", UnitDir: "/etc/systemd/system",
 		SshdConfig: "/etc/ssh/sshd_config.d", SshdBinary: "/usr/sbin/sshd", SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Socket: "/run/airctl/api.sock", Log: LogConfig{Level: "info"},
-		Runtimes: RuntimesConfig{Docker: DockerRuntimeConfig{Socket: "/var/run/docker.sock"}}}
+		Runtimes: RuntimesConfig{Docker: DockerRuntimeConfig{Socket: "/var/run/docker.sock", EngineUnit: "docker.service", SocketUnit: "docker.socket",
+			DaemonJSON: "/etc/docker/daemon.json"}}}
 }
 
 // required are the fields a configuration file must set explicitly: a
@@ -185,6 +193,15 @@ func (c Config) Validate() error {
 	for field, p := range map[string]string{"root": c.Root, "unit_dir": c.UnitDir, "sshd_config_dir": c.SshdConfig,
 		"sshd": c.SshdBinary, "apt_get": c.AptGet, "socket": c.Socket, "runtimes.docker.socket": c.Runtimes.Docker.Socket} {
 		bad(field, validate.AbsPath(p))
+	}
+	if d := c.Runtimes.Docker; d.DaemonJSON != "" {
+		bad("runtimes.docker.daemon_json", validate.AbsPath(d.DaemonJSON))
+	}
+	if u := c.Runtimes.Docker.EngineUnit; u != "" {
+		bad("runtimes.docker.engine_unit", validate.UnitName(u))
+	}
+	if u := c.Runtimes.Docker.SocketUnit; u != "" {
+		bad("runtimes.docker.socket_unit", validate.SocketUnitName(u))
 	}
 	if k := c.Runtimes.Kube; k.Kubeconfig != "" {
 		bad("runtimes.kube.kubeconfig", validate.AbsPath(k.Kubeconfig))

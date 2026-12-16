@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"errors"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -20,10 +21,12 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-// EngineUnit is the engine's service unit; SocketUnit its socket unit.
+// The engine's units and configuration file unless the configuration
+// names others (Podman's units are podman.service and podman.socket).
 const (
-	EngineUnit = "docker.service"
-	SocketUnit = "docker.socket"
+	DefaultEngineUnit = "docker.service"
+	DefaultSocketUnit = "docker.socket"
+	DefaultDaemonJSON = "/etc/docker/daemon.json"
 )
 
 // Backend implements spi.Backend, spi.Stats, spi.Watcher, spi.Starter,
@@ -33,6 +36,10 @@ const (
 // containers and pull, tag and remove images (ext.go).
 type Backend struct {
 	Socket string // the engine's socket (the host agent configuration's runtimes.docker.socket)
+	// EngineUnit, SocketUnit and DaemonJSON are the engine's units and
+	// configuration file ("" = DefaultEngineUnit, DefaultSocketUnit,
+	// DefaultDaemonJSON).
+	EngineUnit, SocketUnit, DaemonJSON string
 	// Units tells whether the engine is installed (its units) and starts
 	// and stops it (D-Bus).
 	Units spi.UnitControl
@@ -53,6 +60,17 @@ var (
 
 func (b *Backend) Kind() spi.RuntimeKind { return spi.RuntimeDocker }
 
+func or(s, def string) string {
+	if s == "" {
+		return def
+	}
+	return s
+}
+
+func (b *Backend) engineUnit() string { return or(b.EngineUnit, DefaultEngineUnit) }
+func (b *Backend) socketUnit() string { return or(b.SocketUnit, DefaultSocketUnit) }
+func (b *Backend) daemonJSON() string { return or(b.DaemonJSON, DefaultDaemonJSON) }
+
 func (b *Backend) api() *engine {
 	b.once.Do(func() { b.engine = &engine{socket: b.Socket} })
 	return b.engine
@@ -61,7 +79,7 @@ func (b *Backend) api() *engine {
 // units reports the engine's units that exist, with their active state.
 func (b *Backend) units(ctx context.Context) map[string]string {
 	out := map[string]string{}
-	for _, u := range []string{EngineUnit, SocketUnit} {
+	for _, u := range []string{b.engineUnit(), b.socketUnit()} {
 		st, err := b.Units.Status(ctx, u)
 		if err == nil && st.LoadState != "" && st.LoadState != "not-found" {
 			out[u] = st.ActiveState
@@ -80,17 +98,17 @@ func (b *Backend) Probe(ctx context.Context) spi.RuntimeStatus {
 	units := b.units(ctx)
 	stopped := func() spi.RuntimeStatus {
 		st.State = spi.RuntimeStopped
-		if s, ok := units[EngineUnit]; ok {
-			st.Reason = EngineUnit + " is " + s
+		if s, ok := units[b.engineUnit()]; ok {
+			st.Reason = b.engineUnit() + " is " + s
 		} else {
-			st.Reason = SocketUnit + " is " + units[SocketUnit]
+			st.Reason = b.socketUnit() + " is " + units[b.socketUnit()]
 		}
 		return st
 	}
-	active := units[EngineUnit] == "active" || units[SocketUnit] == "active"
+	active := units[b.engineUnit()] == "active" || units[b.socketUnit()] == "active"
 	if _, err := os.Stat(b.Socket); err != nil {
 		if len(units) == 0 {
-			st.State, st.Reason = spi.RuntimeNotInstalled, "no socket at "+b.Socket+" and no "+EngineUnit+" or "+SocketUnit
+			st.State, st.Reason = spi.RuntimeNotInstalled, "no socket at "+b.Socket+" and no "+b.engineUnit()+" or "+b.socketUnit()
 			return st
 		}
 		if !active {
@@ -109,7 +127,10 @@ func (b *Backend) Probe(ctx context.Context) spi.RuntimeStatus {
 		st.State, st.Reason = spi.RuntimeUnreachable, err.Error()
 		return st
 	}
-	st.State, st.Version = spi.RuntimeReady, v.Version+" (API "+target+")"
+	st.State, st.Version, st.Flavor = spi.RuntimeReady, v.Version+" (API "+target+")", v.flavor()
+	if st.Flavor == FlavorPodman {
+		st.Unsupported = maps.Clone(PodmanRuntimeOff)
+	}
 	return st
 }
 
@@ -124,24 +145,20 @@ func (b *Backend) Start(ctx context.Context) error {
 	if err := b.job(ctx, true); err != nil {
 		return err
 	}
-	err := retry.Do(ctx, StartSettle, func(error) bool { return true }, func() error { return b.api().ping(ctx) })
-	if err != nil {
-		return fault.New(fault.ServiceFailed, "%s is active but the engine does not answer: %v", EngineUnit, err)
-	}
-	return nil
+	return b.settle(ctx)
 }
 
 func (b *Backend) Stop(ctx context.Context) error { return b.job(ctx, false) }
 
 func (b *Backend) job(ctx context.Context, start bool) error {
-	if _, ok := b.units(ctx)[EngineUnit]; !ok {
-		return fault.New(fault.Unsupported, "%s is not installed", EngineUnit)
+	if _, ok := b.units(ctx)[b.engineUnit()]; !ok {
+		return fault.New(fault.Unsupported, "%s is not installed", b.engineUnit())
 	}
 	var err error
 	if start {
-		_, err = b.Units.Start(ctx, EngineUnit)
+		_, err = b.Units.Start(ctx, b.engineUnit())
 	} else {
-		_, err = b.Units.Stop(ctx, EngineUnit)
+		_, err = b.Units.Stop(ctx, b.engineUnit())
 	}
 	return err
 }
@@ -300,6 +317,13 @@ func (b *Backend) Describe(_ context.Context, _ spi.Ref, o spi.Observation) spi.
 	no := func(why string) spi.Support { return spi.Support{Reason: why} }
 	c := spi.Capabilities{Ops: map[spi.Action]spi.Support{spi.ActReload: no(NoReload)},
 		Read: map[string]spi.Support{spi.ReadLogs: yes, spi.ReadLogsFollow: yes, spi.ReadStats: yes}, Ext: describeExt(o)}
+	if b.api().currentFlavor() == FlavorPodman {
+		for name, why := range PodmanServiceOff {
+			if _, ok := c.Ext[name]; ok {
+				c.Ext[name] = no(why)
+			}
+		}
+	}
 	n := o.Native.Docker
 	if !o.Present || n == nil {
 		for a := range actStatuses {

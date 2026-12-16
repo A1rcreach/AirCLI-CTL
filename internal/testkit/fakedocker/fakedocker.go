@@ -2,7 +2,8 @@
 // of the Engine API airctl uses (_ping, version, info, containers/json,
 // inspect, logs, stats, top, start, stop, restart, pause, unpause, kill,
 // update, rename, create, delete, events, images with pull, tag, delete
-// and prune, networks, volumes, system/df) on a unix socket, with
+// and prune, networks and volumes with their writes, system/df) on a
+// unix socket, as Docker or as Podman's compatibility layer, with
 // version negotiation, an authorization denial, a failing start, a
 // registry needing a credential and a container recreated under its name
 // injectable. No container ever runs: an action only changes its state.
@@ -102,11 +103,14 @@ type State struct {
 // API 1.52, minimum 1.44), its root directory (DockerRootDir; default
 // /var/lib/docker: a container's json-file log is under it) and Deny,
 // which refuses every request the way an authorization plugin does
-// (403).
+// (403); Flavor podman answers as Podman does.
 type Options struct {
 	Version, APIVersion, MinAPIVersion string
 	RootDir                            string
 	Deny                               bool
+	// Flavor "podman" answers /version as Podman's compatibility layer
+	// does (its Components name Podman Engine); "" is Docker.
+	Flavor string
 }
 
 // Engine is a running fake engine.
@@ -311,7 +315,7 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Api-Version", o.APIVersion)
 		_, _ = w.Write([]byte("OK"))
 	case path == "/version":
-		answer(w, map[string]string{"Version": o.Version, "ApiVersion": o.APIVersion, "MinAPIVersion": o.MinAPIVersion, "Os": "linux"})
+		answer(w, versionAnswer(o))
 	case path == "/containers/json":
 		e.list(w, r.URL.Query().Get("all") == "1")
 	case strings.HasPrefix(path, "/containers/"):
@@ -416,8 +420,12 @@ func (e *Engine) list(w http.ResponseWriter, all bool) {
 		if !all && c.Status != "running" {
 			continue
 		}
+		mounts := []map[string]any{}
+		for _, m := range c.Mounts {
+			mounts = append(mounts, map[string]any{"Type": m.Type, "Name": m.Name, "Source": m.Source, "Destination": m.Destination})
+		}
 		out = append(out, map[string]any{"Id": c.ID, "Names": []string{"/" + c.Name}, "Image": c.Image, "ImageID": c.ImageID,
-			"State": c.Status, "Status": c.Status})
+			"State": c.Status, "Status": c.Status, "Labels": c.Labels, "Mounts": mounts})
 	}
 	e.mu.Unlock()
 	answer(w, out)
@@ -435,7 +443,7 @@ func inspect(c Container, root string) map[string]any {
 	}
 	nets := map[string]any{}
 	for _, n := range c.Networks {
-		nets[n] = map[string]any{"NetworkID": ID(n)}
+		nets[n] = map[string]any{"NetworkID": ID(n), "Aliases": []string{c.ID[:12]}}
 	}
 	mounts := []map[string]any{}
 	for _, m := range c.Mounts {
@@ -615,6 +623,8 @@ func Run(args []string) error {
 			o.MinAPIVersion, err = arg()
 		case "--deny":
 			o.Deny = true
+		case "--flavor":
+			o.Flavor, err = arg()
 		default:
 			err = errors.New("unknown argument " + args[i])
 		}
@@ -623,7 +633,7 @@ func Run(args []string) error {
 		}
 	}
 	if socket == "" {
-		return errors.New("usage: airctl-fakedocker --socket S [--state FILE] [--api V] [--min V] [--deny]")
+		return errors.New("usage: airctl-fakedocker --socket S [--state FILE] [--api V] [--min V] [--deny] [--flavor podman]")
 	}
 	var st State
 	if state != "" {

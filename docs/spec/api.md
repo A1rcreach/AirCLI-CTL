@@ -189,10 +189,17 @@
 | `reconcile.status` | role-read |  | `{services}` |
 | `runtime.docker.inventory` | admin-only |  | `{}` |
 | `runtime.ext.docker.df` | admin-only |  | `{}` |
+| `runtime.ext.docker.engine.preview` | admin-only |  | `{live_restore, log_driver, log_max_size, log_max_file, max_concurrent_downloads, max_concurrent_uploads, shutdown_timeout, registry_mirrors, dns, debug}` |
+| `runtime.ext.docker.engine.set` | admin-only | 写 | `{live_restore, log_driver, log_max_size, log_max_file, max_concurrent_downloads, max_concurrent_uploads, shutdown_timeout, registry_mirrors, dns, debug}` |
+| `runtime.ext.docker.engine.show` | admin-only |  | `{}` |
 | `runtime.ext.docker.image.prune` | admin-only | 写 | `{}` |
 | `runtime.ext.docker.image.pull` | admin-only | 写 | `{image, auth}` |
 | `runtime.ext.docker.image.remove` | admin-only | 写 | `{image, force}` |
 | `runtime.ext.docker.image.tag` | admin-only | 写 | `{image, tag}` |
+| `runtime.ext.docker.network.create` | admin-only | 写 | `{network, driver, internal, subnet, gateway, parent}` |
+| `runtime.ext.docker.network.remove` | admin-only | 写 | `{network}` |
+| `runtime.ext.docker.volume.create` | admin-only | 写 | `{volume}` |
+| `runtime.ext.docker.volume.remove` | admin-only | 写 | `{volume}` |
 | `runtime.ext.task` | admin-only |  | `{op_id}` |
 | `runtime.list` | role-read |  | `{}` |
 | `runtime.start` | admin-only | 写 | `{runtime}` |
@@ -215,6 +222,8 @@
 | `service.ext.docker.kill` | service-op | 写 | `{name, signal}` |
 | `service.ext.docker.logs.clear` | service-op | 写 | `{name}` |
 | `service.ext.docker.logs.export` | role-read |  | `{name}` |
+| `service.ext.docker.network.connect` | service-op | 写 | `{name, network, aliases}` |
+| `service.ext.docker.network.disconnect` | service-op | 写 | `{name, network}` |
 | `service.ext.docker.pause` | service-op | 写 | `{name}` |
 | `service.ext.docker.purge` | admin-only | 写 | `{name, force}` |
 | `service.ext.docker.recreate` | service-op | 写 | `{name, image}` |

@@ -174,7 +174,7 @@ func TestExtRemove(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = e.Close() })
-	b := &Backend{Socket: sock, Units: &units{state: map[string]string{EngineUnit: "active"}}, Clock: fixed{}}
+	b := &Backend{Socket: sock, Units: &units{state: map[string]string{DefaultEngineUnit: "active"}}, Clock: fixed{}}
 	web, job := ref("web"), ref("job")
 	if _, _, err := act(t, b, &web, extRemove, `{"name":"web"}`); err == nil {
 		t.Fatal("a running container removed without force")
@@ -213,7 +213,7 @@ func TestExtRecreate(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = e.Close() })
-	b := &Backend{Socket: sock, Units: &units{state: map[string]string{EngineUnit: "active"}}, Clock: fixed{}}
+	b := &Backend{Socket: sock, Units: &units{state: map[string]string{DefaultEngineUnit: "active"}}, Clock: fixed{}}
 	web := ref("web")
 	if _, _, err := act(t, b, &web, extRecreate, `{"name":"web","image":"nginx:9"}`); !errors.Is(err, fault.Invalid) || !strings.Contains(err.Error(), "pull it first") {
 		t.Fatalf("missing image: %v", err)
@@ -342,7 +342,7 @@ func TestExtImages(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = e.Close() })
-	b := &Backend{Socket: sock, Units: &units{state: map[string]string{EngineUnit: "active"}}, Clock: fixed{}}
+	b := &Backend{Socket: sock, Units: &units{state: map[string]string{DefaultEngineUnit: "active"}}, Clock: fixed{}}
 	undo, _, err := act(t, b, nil, extImageTag, `{"image":"nginx:1.27","tag":"mirror/nginx:stable"}`)
 	if err != nil {
 		t.Fatal(err)

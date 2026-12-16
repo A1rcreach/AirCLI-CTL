@@ -13,6 +13,9 @@ import (
 // serveMore answers the writes beyond start, stop and restart and the
 // image and disk endpoints; false: not one of them.
 func (e *Engine) serveMore(w http.ResponseWriter, r *http.Request, path string) bool {
+	if e.serveObjects(w, r, path) {
+		return true
+	}
 	q := r.URL.Query()
 	switch {
 	case path == "/info":

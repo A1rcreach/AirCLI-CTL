@@ -74,6 +74,7 @@ const (
 	ExtParamInt       = "int"
 	ExtParamEnum      = "enum"       // one of Values
 	ExtParamSecretRef = "secret_ref" // a secret:// reference
+	ExtParamList      = "list"       // a list of strings
 )
 
 // ExtParam declares one parameter of an extension operation.
@@ -147,22 +148,45 @@ func replacing(d ExtDescriptor) ExtDescriptor {
 
 // Docker extension names.
 const (
-	ExtDockerPause       = "pause"
-	ExtDockerUnpause     = "unpause"
-	ExtDockerKill        = "kill"
-	ExtDockerTop         = "top"
-	ExtDockerLogsExport  = "logs.export"
-	ExtDockerLogsClear   = "logs.clear"
-	ExtDockerRemove      = "remove"
-	ExtDockerPurge       = "purge"
-	ExtDockerRecreate    = "recreate"
-	ExtDockerCreate      = "create"
-	ExtDockerDF          = "df"
-	ExtDockerImagePull   = "image.pull"
-	ExtDockerImageTag    = "image.tag"
-	ExtDockerImageRemove = "image.remove"
-	ExtDockerImagePrune  = "image.prune"
+	ExtDockerPause             = "pause"
+	ExtDockerUnpause           = "unpause"
+	ExtDockerKill              = "kill"
+	ExtDockerTop               = "top"
+	ExtDockerLogsExport        = "logs.export"
+	ExtDockerLogsClear         = "logs.clear"
+	ExtDockerRemove            = "remove"
+	ExtDockerPurge             = "purge"
+	ExtDockerRecreate          = "recreate"
+	ExtDockerCreate            = "create"
+	ExtDockerDF                = "df"
+	ExtDockerImagePull         = "image.pull"
+	ExtDockerImageTag          = "image.tag"
+	ExtDockerImageRemove       = "image.remove"
+	ExtDockerImagePrune        = "image.prune"
+	ExtDockerNetworkCreate     = "network.create"
+	ExtDockerNetworkRemove     = "network.remove"
+	ExtDockerNetworkConnect    = "network.connect"
+	ExtDockerNetworkDisconnect = "network.disconnect"
+	ExtDockerVolumeCreate      = "volume.create"
+	ExtDockerVolumeRemove      = "volume.remove"
+	ExtDockerEngineShow        = "engine.show"
+	ExtDockerEnginePreview     = "engine.preview"
+	ExtDockerEngineSet         = "engine.set"
 )
+
+// engineParams are the fields of the engine configuration (ExtEngineConfig).
+var engineParams = []ExtParam{
+	{Name: "live_restore", Kind: ExtParamBool, Default: false},
+	{Name: "log_driver", Kind: ExtParamEnum, Values: ExtEngineLogDrivers},
+	{Name: "log_max_size", Kind: ExtParamString},
+	{Name: "log_max_file", Kind: ExtParamInt, Min: bound(1), Max: bound(EngineMaxLogFiles)},
+	{Name: "max_concurrent_downloads", Kind: ExtParamInt, Min: bound(1), Max: bound(EngineMaxTransfers)},
+	{Name: "max_concurrent_uploads", Kind: ExtParamInt, Min: bound(1), Max: bound(EngineMaxTransfers)},
+	{Name: "shutdown_timeout", Kind: ExtParamInt, Min: bound(1), Max: bound(EngineMaxShutdown)},
+	{Name: "registry_mirrors", Kind: ExtParamList},
+	{Name: "dns", Kind: ExtParamList},
+	{Name: "debug", Kind: ExtParamBool, Default: false},
+}
 
 // Kubernetes extension names.
 const (
@@ -200,6 +224,23 @@ var Extensions = []ExtDescriptor{
 	withParams(extWrite[ExtImageRemoveParams]("docker", ExtDockerImageRemove, ExtScopeRuntime, DangerHigh, UndoFinal),
 		ExtParam{Name: "image", Kind: ExtParamString, Required: true}, ExtParam{Name: "force", Kind: ExtParamBool, Default: false}),
 	extWrite[Empty]("docker", ExtDockerImagePrune, ExtScopeRuntime, DangerHigh, UndoFinal),
+	withParams(extWrite[ExtNetworkCreateParams]("docker", ExtDockerNetworkCreate, ExtScopeRuntime, DangerNormal, UndoReversible),
+		ExtParam{Name: "network", Kind: ExtParamString, Required: true}, ExtParam{Name: "driver", Kind: ExtParamEnum, Values: ExtNetworkDrivers, Default: "bridge"},
+		ExtParam{Name: "internal", Kind: ExtParamBool, Default: false}, ExtParam{Name: "subnet", Kind: ExtParamString},
+		ExtParam{Name: "gateway", Kind: ExtParamString}, ExtParam{Name: "parent", Kind: ExtParamString}),
+	withParams(extWrite[ExtNetworkParams]("docker", ExtDockerNetworkRemove, ExtScopeRuntime, DangerNormal, UndoFinal),
+		ExtParam{Name: "network", Kind: ExtParamString, Required: true}),
+	withParams(extWrite[ExtNetworkConnectParams]("docker", ExtDockerNetworkConnect, ExtScopeService, DangerNormal, UndoReversible),
+		ExtParam{Name: "network", Kind: ExtParamString, Required: true}, ExtParam{Name: "aliases", Kind: ExtParamList}),
+	withParams(extWrite[ExtNetworkDisconnectParams]("docker", ExtDockerNetworkDisconnect, ExtScopeService, DangerNormal, UndoReversible),
+		ExtParam{Name: "network", Kind: ExtParamString, Required: true}),
+	withParams(extWrite[ExtVolumeParams]("docker", ExtDockerVolumeCreate, ExtScopeRuntime, DangerNormal, UndoReversible),
+		ExtParam{Name: "volume", Kind: ExtParamString, Required: true}),
+	withParams(extWrite[ExtVolumeParams]("docker", ExtDockerVolumeRemove, ExtScopeRuntime, DangerHigh, UndoFinal),
+		ExtParam{Name: "volume", Kind: ExtParamString, Required: true}),
+	extRead[Empty, ExtEngineShowResult]("docker", ExtDockerEngineShow, ExtScopeRuntime, "docker.engine"),
+	withParams(extRead[ExtEngineConfig, ExtEnginePreviewResult]("docker", ExtDockerEnginePreview, ExtScopeRuntime, ""), engineParams...),
+	withParams(extWrite[ExtEngineConfig]("docker", ExtDockerEngineSet, ExtScopeRuntime, DangerHigh, UndoReversible), engineParams...),
 	withParams(extWrite[ExtKubeScaleParams]("kube", ExtKubeScale, ExtScopeService, DangerNormal, UndoReversible),
 		ExtParam{Name: "replicas", Kind: ExtParamInt, Required: true, Min: bound(1), Max: bound(KubeMaxReplicas)}),
 	extRead[ExtServiceParams, ExtKubePodsResult]("kube", ExtKubePods, ExtScopeService, "kube.pods"),
@@ -216,6 +257,7 @@ var Panels = []PanelDescriptor{
 	{ID: "docker.top", Runtime: "docker", Title: "panel.docker.top", Kind: "table", Read: ExtDockerTop},
 	{ID: "docker.logs", Runtime: "docker", Title: "panel.docker.logs", Kind: "logs", Read: ExtDockerLogsExport},
 	{ID: "docker.disk", Runtime: "docker", Title: "panel.docker.disk", Kind: "kv", Read: ExtDockerDF},
+	{ID: "docker.engine", Runtime: "docker", Title: "panel.docker.engine", Kind: "kv", Read: ExtDockerEngineShow},
 	{ID: "kube.pods", Runtime: "kube", Title: "panel.kube.pods", Kind: "table", Read: ExtKubePods},
 	{ID: "kube.related", Runtime: "kube", Title: "panel.kube.related", Kind: "table", Read: ExtKubeRelated},
 	{ID: "kube.hpa", Runtime: "kube", Title: "panel.kube.hpa", Kind: "kv", Read: ExtKubeHPA},

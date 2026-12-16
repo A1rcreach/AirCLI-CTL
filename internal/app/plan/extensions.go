@@ -166,6 +166,8 @@ func (x *Extensions) Run(ctx context.Context, op *journal.Op, s api.Step) ([]mac
 		}
 	} else if st := b.Probe(ctx); st.State != spi.RuntimeReady {
 		return nil, fault.New(fault.Unsupported, "runtime %s is %s: %s", d.Runtime, st.State, st.Reason)
+	} else if why, off := st.Unsupported[d.Name]; off {
+		return nil, fault.New(fault.Unsupported, "%s of runtime %s: %s", d.Name, d.Runtime, why)
 	}
 	undo, err := ex.ExtUndoOf(ctx, ref, d.Name, p.Params)
 	if err != nil {

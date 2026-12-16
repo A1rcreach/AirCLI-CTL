@@ -375,11 +375,15 @@ func (m *Module) Probe(ctx context.Context) bool {
 	now := map[string]api.RuntimeStatus{}
 	for _, b := range m.Backends.All() {
 		st := b.Probe(ctx)
-		now[string(st.Kind)] = api.RuntimeStatus{State: st.State, Version: st.Version, Endpoint: st.Endpoint, Reason: st.Reason}
+		now[string(st.Kind)] = api.RuntimeStatus{State: st.State, Version: st.Version, Endpoint: st.Endpoint, Reason: st.Reason,
+			Flavor: st.Flavor, Unsupported: st.Unsupported}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	changed := m.runtimes != nil && !maps.Equal(m.runtimes, now)
+	changed := m.runtimes != nil && !maps.EqualFunc(m.runtimes, now, func(a, b api.RuntimeStatus) bool {
+		return a.State == b.State && a.Version == b.Version && a.Endpoint == b.Endpoint && a.Reason == b.Reason && a.Flavor == b.Flavor &&
+			maps.Equal(a.Unsupported, b.Unsupported)
+	})
 	m.runtimes = now
 	return changed
 }

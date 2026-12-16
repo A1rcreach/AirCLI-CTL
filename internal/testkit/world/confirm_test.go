@@ -21,7 +21,7 @@ var highRisk = []string{
 	"identity.account.bind", "identity.account.delete", "identity.account.disable", "identity.account.role.add", "identity.account.role.remove", "identity.account.unbind",
 	"identity.oidc.client.create", "identity.oidc.client.delete", "identity.oidc.key.rotate", "identity.session.revoke_all",
 	"access.role.delete", "access.role.edit", "access.role.reset", "access.role.rollback",
-	"runtime.ext.docker.image.prune", "runtime.ext.docker.image.remove",
+	"runtime.ext.docker.engine.set", "runtime.ext.docker.image.prune", "runtime.ext.docker.image.remove", "runtime.ext.docker.volume.remove",
 	"secret.delete", "secret.prune",
 	"service.adopt", "service.delete", "service.ext.docker.purge", "service.ext.kube.rollout.undo",
 	"service.run_as.grant", "service.run_as.revoke", "service.sandbox.grant", "service.sandbox.revoke",

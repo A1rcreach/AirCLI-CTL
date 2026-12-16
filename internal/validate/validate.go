@@ -71,10 +71,27 @@ func UnitName(s string) error {
 	return nil
 }
 
+// SocketUnitName validates a systemd socket unit name.
+func SocketUnitName(s string) error {
+	if !strings.HasSuffix(s, ".socket") || UnitName(strings.TrimSuffix(s, ".socket")+".service") != nil {
+		return Invalid("invalid socket unit name %q", s)
+	}
+	return nil
+}
+
 // ContainerName validates a Docker container name.
 func ContainerName(s string) error {
 	if !containerRe.MatchString(s) {
 		return Invalid("invalid container name %q", s)
+	}
+	return nil
+}
+
+// EngineObjectName validates the name of a Docker network, volume or
+// network alias (what names it), which follows a container name's rules.
+func EngineObjectName(what, s string) error {
+	if !containerRe.MatchString(s) {
+		return Invalid("invalid %s name %q", what, s)
 	}
 	return nil
 }

@@ -45,7 +45,10 @@ func (m *Module) ReportRestoreConfirm(ctx context.Context, jobID, service, archi
 		OK: ok, Error: errMsg, UpdatedAt: m.now(),
 	}
 	if mode == dn.HubOn {
-		pending.NodeID = ""
+		if nodeID == "" {
+			return fault.New(fault.Conflict, "hub local node_id missing; cannot report restore confirm")
+		}
+		pending.NodeID = nodeID
 	} else {
 		if nodeID == "" {
 			return fault.New(fault.Conflict, "not enrolled; cannot report restore confirm")

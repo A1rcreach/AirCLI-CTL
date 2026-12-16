@@ -172,7 +172,7 @@ func TestRestoreRequiresRemapsAndTargetResult(t *testing.T) {
 		t.Fatalf("staged %+v", archDst.Staged)
 	}
 
-	if err := hub.ReportRestoreConfirm(context.Background(), job.ID, "web", "web-1.tgz", sum, false, "remap conflict"); err != nil {
+	if err := peerWorkReportConfirm(t, hub, dstID, job.ID, false, "remap conflict"); err != nil {
 		t.Fatal(err)
 	}
 	showFail, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: job.ID})
@@ -190,7 +190,7 @@ func TestRestoreRequiresRemapsAndTargetResult(t *testing.T) {
 		t.Fatal("want error retained after confirm fail")
 	}
 
-	if err := hub.ReportRestoreConfirm(context.Background(), job.ID, "web", "web-1.tgz", sum, true, ""); err != nil {
+	if err := peerWorkReportConfirm(t, hub, dstID, job.ID, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	showOK, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: job.ID})
@@ -359,7 +359,7 @@ func TestRestoreCancelAbortsStagedAndIgnoresConfirm(t *testing.T) {
 	if len(got.TargetResults) != 1 || got.TargetResults[0].Phase != "failed" {
 		t.Fatalf("want target failed after abort %+v", got.TargetResults)
 	}
-	if err := hub.ReportRestoreConfirm(context.Background(), jobID, "web", "web-1.tgz", sum, true, ""); err != nil {
+	if err := peerWorkReportConfirm(t, hub, dstID, jobID, true, ""); err != nil {
 		t.Fatal(err)
 	}
 	show2, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: jobID})
@@ -543,6 +543,15 @@ func TestRestoreCancelAbortClearsPartialAndLateApplyRearms(t *testing.T) {
 	}
 }
 
+
+func peerWorkReportConfirm(t *testing.T, hub *nodemod.Module, nodeID, jobID string, ok bool, errMsg string) error {
+	t.Helper()
+	_, err := hub.SessionCall(context.Background(), nodeID, api.OpNodeWorkReport, &api.NodeWorkReportParams{
+		NodeID: nodeID, WorkID: jobID + ":confirm:" + nodeID, OK: ok, Error: errMsg,
+	})
+	return err
+}
+
 func peerWorkReportApply(t *testing.T, hub *nodemod.Module, nodeID, jobID string) error {
 	t.Helper()
 	_, err := hub.SessionCall(context.Background(), nodeID, api.OpNodeWorkReport, &api.NodeWorkReportParams{
@@ -578,7 +587,14 @@ func TestDesiredVerifyAndPlanApply(t *testing.T) {
 	}
 	list, _ := call(api.OpNodeList, "admin", &api.Empty{})
 	nodes := list.(api.NodeListResult).Nodes
-	if len(nodes) != 1 || nodes[0].AppliedGen != 1 {
+	var edge *api.NodeInfo
+	for i := range nodes {
+		if nodes[i].ID == nodeID {
+			edge = &nodes[i]
+			break
+		}
+	}
+	if edge == nil || edge.AppliedGen != 1 {
 		t.Fatalf("nodes %+v", nodes)
 	}
 }

@@ -79,8 +79,15 @@ func TestHubJoinDesired(t *testing.T) {
 		t.Fatal(err)
 	}
 	nodes := list.(api.NodeListResult).Nodes
-	if len(nodes) != 1 || nodes[0].Status != "online" {
-		t.Fatalf("nodes %+v", nodes)
+	var edge *api.NodeInfo
+	for i := range nodes {
+		if nodes[i].ID == nodeID {
+			edge = &nodes[i]
+			break
+		}
+	}
+	if edge == nil || edge.Status != "online" || len(nodes) < 2 {
+		t.Fatalf("nodes %+v (want hub localhost + edge online)", nodes)
 	}
 
 	sub, err := call(api.OpNodeDesiredSubmit, "admin", &api.NodeDesiredSubmitParams{NodeID: nodeID, IntentsJSON: "[]"})

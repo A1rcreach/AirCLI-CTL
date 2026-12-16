@@ -146,11 +146,17 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 		if err != nil {
 			return err
 		}
+		if spokeEnrolled(st) {
+			return fault.New(fault.Conflict, "this host is enrolled to a remote hub; leave before enabling local hub")
+		}
 		if st.Mode == dn.HubOn {
 			st.HeartbeatSec, st.OfflineSec, st.UpdatedAt = hb, off, now
 			if p.Listen != "" {
 				st.Listen = p.Listen
 				st.HubEndpoint = p.Listen
+			}
+			if err := m.ensureLocalHubNode(r, &st, now); err != nil {
+				return err
 			}
 			return r.HubPut(st)
 		}
@@ -172,7 +178,11 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 		}
 		listen := p.Listen
 		endpoint := listen
-		return r.HubPut(dn.HubState{Mode: dn.HubOn, CACertPEM: caPEM, HeartbeatSec: hb, OfflineSec: off, UpdatedAt: now, Listen: listen, HubEndpoint: endpoint, HubServerCertPEM: srvCert, HubServerKeyPEM: srvKey})
+		st = dn.HubState{Mode: dn.HubOn, CACertPEM: caPEM, HeartbeatSec: hb, OfflineSec: off, UpdatedAt: now, Listen: listen, HubEndpoint: endpoint, HubServerCertPEM: srvCert, HubServerKeyPEM: srvKey}
+		if err := m.ensureLocalHubNode(r, &st, now); err != nil {
+			return err
+		}
+		return r.HubPut(st)
 	})
 	if err != nil {
 		return nil, err
@@ -187,7 +197,20 @@ func (m *Module) hubDisable(c *module.Call) (any, error) {
 		if err != nil {
 			return err
 		}
+		if st.NodeID != "" {
+			_ = r.DesiredDelete(st.NodeID)
+			if err := r.NodeDelete(st.NodeID); err != nil {
+				return err
+			}
+		}
 		st.Mode = dn.HubOff
+		st.NodeID = ""
+		st.NodeCertPEM = ""
+		st.NodeKeyPEM = ""
+		st.HubServerCertPEM = ""
+		st.HubServerKeyPEM = ""
+		st.Listen = ""
+		st.HubEndpoint = ""
 		st.UpdatedAt = now
 		return r.HubPut(st)
 	})
@@ -657,16 +680,25 @@ func (m *Module) syncCreate(c *module.Call) (any, error) {
 	id := m.Env.IDs.New()
 	job := dn.SyncJob{ID: id, SourceNodeID: p.SourceNodeID, Targets: append([]string(nil), p.Targets...), Objects: objs, Conflict: conflict, Phase: dn.PhasePending, CreatedBy: c.Caller.User, CreatedAt: now, UpdatedAt: now}
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
-		if _, err := m.requireHub(r); err != nil {
+		st, err := m.requireHub(r)
+		if err != nil {
 			return err
 		}
-		for _, tid := range p.Targets {
-			n, ok, err := r.NodeGet(tid)
+		src := p.SourceNodeID
+		if src == "" {
+			src = st.NodeID
+		}
+		if src == "" {
+			return fault.New(fault.Invalid, "source node required")
+		}
+		job.SourceNodeID = src
+		for _, nid := range append([]string{src}, p.Targets...) {
+			n, ok, err := r.NodeGet(nid)
 			if err != nil {
 				return err
 			}
 			if !ok || n.Status == dn.StatusRevoked {
-				return fault.New(fault.NotFound, "target node %s not found", tid)
+				return fault.New(fault.NotFound, "node %s not found", nid)
 			}
 		}
 		// Two-phase: mark preparing then prepared with payload digest of object list.

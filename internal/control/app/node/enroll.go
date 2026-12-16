@@ -13,6 +13,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/platsign"
 )
@@ -68,6 +69,18 @@ func (m *Module) enroll(c *module.Call) (any, error) {
 	}
 	if m.EnrollDial == nil {
 		return nil, fault.New(fault.Internal, "enroll dialer not configured")
+	}
+	if err := m.Store.Read(c.Ctx, func(r Repo) error {
+		st, err := r.HubGet()
+		if err != nil {
+			return err
+		}
+		if st.Mode == dn.HubOn {
+			return fault.New(fault.Conflict, "local hub is enabled; disable hub before enrolling to a remote hub")
+		}
+		return nil
+	}); err != nil {
+		return nil, err
 	}
 	pub, priv, err := platsign.Generate(m.rand())
 	if err != nil {

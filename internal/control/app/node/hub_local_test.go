@@ -1,0 +1,321 @@
+package node_test
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	nodemod "github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
+)
+
+func TestHubLocalNodeInDirectory(t *testing.T) {
+	hubStore := newMem()
+	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
+	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore}
+	call := hubCaller(t, hub)
+	st0, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{Listen: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	status := st0.(api.NodeHubStatusResult)
+	if status.NodeID == "" {
+		t.Fatal("hub status missing node_id")
+	}
+	list, err := call(api.OpNodeList, "admin", &api.Empty{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodes := list.(api.NodeListResult).Nodes
+	if len(nodes) != 1 || nodes[0].ID != status.NodeID || nodes[0].Name != dn.LocalHubNodeName {
+		t.Fatalf("want localhost node got %+v", nodes)
+	}
+	st1, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{HeartbeatSec: 20, OfflineSec: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st1.(api.NodeHubStatusResult).NodeID != status.NodeID {
+		t.Fatalf("node_id must stay stable: %s vs %s", status.NodeID, st1.(api.NodeHubStatusResult).NodeID)
+	}
+	if _, err := call(api.OpNodeHubDisable, "admin", &api.Empty{}); err != nil {
+		t.Fatal(err)
+	}
+	list2, _ := call(api.OpNodeList, "admin", &api.Empty{})
+	if len(list2.(api.NodeListResult).Nodes) != 0 {
+		t.Fatalf("disable must remove local hub node, got %+v", list2)
+	}
+	stOff := mustHubStatus(t, call)
+	if stOff.Mode != "off" || stOff.NodeID != "" {
+		t.Fatalf("after disable %+v", stOff)
+	}
+}
+
+func TestHubLocalRestoreTargetConfirm(t *testing.T) {
+	hubStore := newMem()
+	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
+	raw := []byte("hub-target-archive")
+	sum := sha256hex.Sum(raw)
+	archSrc := &nodemod.MemArchive{ByName: map[string][]byte{"web/web-1.tgz": raw}}
+	archHub := &nodemod.MemArchive{}
+	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Archives: archHub}
+	call := hubCaller(t, hub)
+	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
+		t.Fatal(err)
+	}
+	hubID := mustHubStatus(t, call).NodeID
+	tok, err := call(api.OpNodeTokenCreate, "admin", &api.NodeTokenCreateParams{Kind: "reusable", Uses: 3})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srcID := joinNode(t, call, idgen, tok.(api.NodeTokenCreateResult).Token, "edge-src")
+	_, _ = hub.SessionCall(context.Background(), srcID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: srcID})
+	_, _ = hub.SessionCall(context.Background(), hubID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: hubID})
+
+	created, err := call(api.OpNodeRestoreCreate, "admin", &api.NodeRestoreCreateParams{
+		SourceNodeID: srcID, TargetNodeID: hubID, ServiceName: "web", Archive: "web-1.tgz", ContentSHA256: sum,
+		Remaps: []api.NodeRestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID := created.(api.NodeRestoreCreateResult).Job.ID
+	srcMod := &nodemod.Module{Env: hub.Env, Store: hubStore, Archives: archSrc}
+	if err := driveNode(t, hub, srcMod, srcID); err != nil {
+		t.Fatal(err)
+	}
+	if err := driveNode(t, hub, hub, hubID); err != nil {
+		t.Fatal(err)
+	}
+	show, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: jobID})
+	job := show.(api.NodeRestoreJob)
+	if job.Phase != "committing" || len(job.TargetResults) != 1 || job.TargetResults[0].Phase != "staged" {
+		t.Fatalf("want committing/staged got %+v", job)
+	}
+	if err := hub.ReportRestoreConfirm(context.Background(), jobID, "web", "web-1.tgz", sum, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	showOK, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: jobID})
+	okJob := showOK.(api.NodeRestoreJob)
+	if okJob.Phase != "succeeded" || okJob.TargetResults[0].Phase != "applied" {
+		t.Fatalf("want succeeded/applied got %+v", okJob)
+	}
+}
+
+func TestHubLocalRestoreSource(t *testing.T) {
+	hubStore := newMem()
+	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
+	raw := []byte("hub-source-archive")
+	sum := sha256hex.Sum(raw)
+	archHub := &nodemod.MemArchive{ByName: map[string][]byte{"api/api-1.tgz": raw}}
+	archDst := &nodemod.MemArchive{}
+	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Archives: archHub}
+	call := hubCaller(t, hub)
+	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
+		t.Fatal(err)
+	}
+	hubID := mustHubStatus(t, call).NodeID
+	tok, _ := call(api.OpNodeTokenCreate, "admin", &api.NodeTokenCreateParams{Kind: "reusable", Uses: 3})
+	dstID := joinNode(t, call, idgen, tok.(api.NodeTokenCreateResult).Token, "edge-dst")
+	_, _ = hub.SessionCall(context.Background(), hubID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: hubID})
+	_, _ = hub.SessionCall(context.Background(), dstID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: dstID})
+
+	dstStore := newMem()
+	dstMod := &nodemod.Module{Env: hub.Env, Store: dstStore, Archives: archDst}
+	enrollSpokeAs(t, hub, dstMod, dstID)
+
+	created, err := call(api.OpNodeRestoreCreate, "admin", &api.NodeRestoreCreateParams{
+		SourceNodeID: hubID, TargetNodeID: dstID, ServiceName: "api", Archive: "api-1.tgz", ContentSHA256: sum,
+		Remaps: []api.NodeRestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID := created.(api.NodeRestoreCreateResult).Job.ID
+	if err := driveNode(t, hub, hub, hubID); err != nil {
+		t.Fatal(err)
+	}
+	if err := driveNode(t, hub, dstMod, dstID); err != nil {
+		t.Fatal(err)
+	}
+	show, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: jobID})
+	job := show.(api.NodeRestoreJob)
+	if len(job.TargetResults) != 1 || job.TargetResults[0].Phase != "staged" {
+		t.Fatalf("want staged got %+v", job)
+	}
+	if err := peerWorkReportConfirm(t, hub, dstID, jobID, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	showOK, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: jobID})
+	if showOK.(api.NodeRestoreJob).Phase != "succeeded" {
+		t.Fatalf("want succeeded got %+v", showOK)
+	}
+}
+
+func TestHubLocalSyncSourceAndTarget(t *testing.T) {
+	hubStore := newMem()
+	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
+	body := json.RawMessage([]byte("{\"rules\":[]}"))
+	portHub := &nodemod.MemPortable{Objects: map[string]json.RawMessage{"role_template/member": body}}
+	portEdge := &nodemod.MemPortable{Objects: map[string]json.RawMessage{}}
+	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Portable: portHub}
+	call := hubCaller(t, hub)
+	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
+		t.Fatal(err)
+	}
+	hubID := mustHubStatus(t, call).NodeID
+	tok, _ := call(api.OpNodeTokenCreate, "admin", &api.NodeTokenCreateParams{Kind: "reusable", Uses: 5})
+	edgeID := joinNode(t, call, idgen, tok.(api.NodeTokenCreateResult).Token, "edge")
+	_, _ = hub.SessionCall(context.Background(), hubID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: hubID})
+	_, _ = hub.SessionCall(context.Background(), edgeID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: edgeID})
+
+	edgeStore := newMem()
+	edge := &nodemod.Module{Env: hub.Env, Store: edgeStore, Portable: portEdge}
+	enrollSpokeAs(t, hub, edge, edgeID)
+
+	// Hub as source → edge target
+	created, err := call(api.OpNodeSyncCreate, "admin", &api.NodeSyncCreateParams{
+		SourceNodeID: hubID, Targets: []string{edgeID},
+		Objects: []api.NodeSyncObjectRef{{Kind: "role_template", Name: "member"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID := created.(api.NodeSyncCreateResult).Job.ID
+	if err := driveNode(t, hub, hub, hubID); err != nil {
+		t.Fatal(err)
+	}
+	if err := driveNode(t, hub, edge, edgeID); err != nil {
+		t.Fatal(err)
+	}
+	show, _ := call(api.OpNodeSyncShow, "admin", &api.NodeSyncShowParams{ID: jobID})
+	if show.(api.NodeSyncJob).Phase != "succeeded" {
+		t.Fatalf("hub→edge want succeeded got %+v", show)
+	}
+	if _, ok := portEdge.Objects["role_template/member"]; !ok {
+		t.Fatal("edge missing object")
+	}
+
+	// Edge as source → hub target
+	portEdge.Objects["role_template/ops"] = json.RawMessage([]byte("{\"rules\":[1]}"))
+	created2, err := call(api.OpNodeSyncCreate, "admin", &api.NodeSyncCreateParams{
+		SourceNodeID: edgeID, Targets: []string{hubID},
+		Objects: []api.NodeSyncObjectRef{{Kind: "role_template", Name: "ops"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job2 := created2.(api.NodeSyncCreateResult).Job.ID
+	if err := driveNode(t, hub, edge, edgeID); err != nil {
+		t.Fatal(err)
+	}
+	if err := driveNode(t, hub, hub, hubID); err != nil {
+		t.Fatal(err)
+	}
+	show2, _ := call(api.OpNodeSyncShow, "admin", &api.NodeSyncShowParams{ID: job2})
+	if show2.(api.NodeSyncJob).Phase != "succeeded" {
+		t.Fatalf("edge→hub want succeeded got %+v", show2)
+	}
+	if _, ok := portHub.Objects["role_template/ops"]; !ok {
+		t.Fatal("hub missing object")
+	}
+}
+
+func TestHubLocalRestoreCancelCleansStage(t *testing.T) {
+	hubStore := newMem()
+	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
+	raw := []byte("cancel-hub-archive")
+	sum := sha256hex.Sum(raw)
+	archSrc := &nodemod.MemArchive{ByName: map[string][]byte{"web/web-1.tgz": raw}}
+	archHub := &nodemod.MemArchive{}
+	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Archives: archHub}
+	call := hubCaller(t, hub)
+	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
+		t.Fatal(err)
+	}
+	hubID := mustHubStatus(t, call).NodeID
+	tok, _ := call(api.OpNodeTokenCreate, "admin", &api.NodeTokenCreateParams{Kind: "reusable", Uses: 3})
+	srcID := joinNode(t, call, idgen, tok.(api.NodeTokenCreateResult).Token, "src")
+	_, _ = hub.SessionCall(context.Background(), srcID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: srcID})
+	_, _ = hub.SessionCall(context.Background(), hubID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: hubID})
+
+	created, err := call(api.OpNodeRestoreCreate, "admin", &api.NodeRestoreCreateParams{
+		SourceNodeID: srcID, TargetNodeID: hubID, ServiceName: "web", Archive: "web-1.tgz", ContentSHA256: sum,
+		Remaps: []api.NodeRestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID := created.(api.NodeRestoreCreateResult).Job.ID
+	srcMod := &nodemod.Module{Env: hub.Env, Store: hubStore, Archives: archSrc}
+	if err := driveNode(t, hub, srcMod, srcID); err != nil {
+		t.Fatal(err)
+	}
+	if err := driveNode(t, hub, hub, hubID); err != nil {
+		t.Fatal(err)
+	}
+	if len(archHub.Staged) == 0 {
+		t.Fatal("expected staged archive on hub")
+	}
+	if _, err := call(api.OpNodeRestoreCancel, "admin", &api.NodeRestoreCancelParams{ID: jobID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := driveNode(t, hub, hub, hubID); err != nil {
+		t.Fatal(err)
+	}
+	if len(archHub.Staged) != 0 {
+		t.Fatalf("cancel abort must clear hub staged %+v", archHub.Staged)
+	}
+}
+
+
+func mustHubStatus(t *testing.T, call func(api.Op, string, any) (any, error)) api.NodeHubStatusResult {
+	t.Helper()
+	st, err := call(api.OpNodeHubStatus, "admin", &api.Empty{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st.(api.NodeHubStatusResult)
+}
+
+func TestHubEnableRefusesWhenEnrolled(t *testing.T) {
+	store := newMem()
+	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
+	mod := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: store}
+	_ = store.Write(context.Background(), func(r port.NodeRepo) error {
+		return r.HubPut(dn.HubState{
+			Mode: dn.HubOff, NodeID: "remote-node", HubEndpoint: "192.0.2.1:7443",
+			CACertPEM: "ca", NodeCertPEM: "cert", NodeKeyPEM: "key", HeartbeatSec: 30, OfflineSec: 90,
+		})
+	})
+	call := hubCaller(t, mod)
+	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err == nil {
+		t.Fatal("expected conflict when enrolled")
+	}
+}
+
+func TestEnrollRefusesWhenHubOn(t *testing.T) {
+	store := newMem()
+	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
+	mod := &nodemod.Module{
+		Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: store,
+		EnrollDial: func(context.Context, string, string, api.NodeJoinParams) (api.NodeJoinResult, error) {
+			t.Fatal("must not dial")
+			return api.NodeJoinResult{}, nil
+		},
+	}
+	call := hubCaller(t, mod)
+	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := call(api.OpNodeEnroll, "admin", &api.NodeEnrollParams{
+		HubEndpoint: "192.0.2.9:7443", CAFingerprint: "ab", Token: "t", Name: "x",
+	}); err == nil {
+		t.Fatal("expected conflict when hub on")
+	}
+}

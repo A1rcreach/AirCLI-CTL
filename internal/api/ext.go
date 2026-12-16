@@ -58,6 +58,9 @@ type ExtDescriptor struct {
 	// extension's name is the service, never listed): what a form
 	// offers. Every field of the params type but that name is one.
 	Params []ExtParam `json:"params"`
+	// Session: an interactive session (exec), not a plan step: its
+	// operation streams both ways on its connection (session.go).
+	Session bool `json:"session,omitempty"`
 	// PlanOnly: a step airctl's own plans send (a managed container's
 	// install), not an operation of its own.
 	PlanOnly bool `json:"-"`
@@ -172,6 +175,7 @@ const (
 	ExtDockerEngineShow        = "engine.show"
 	ExtDockerEnginePreview     = "engine.preview"
 	ExtDockerEngineSet         = "engine.set"
+	ExtDockerExec              = "exec"
 )
 
 // engineParams are the fields of the engine configuration (ExtEngineConfig).
@@ -205,6 +209,10 @@ var Extensions = []ExtDescriptor{
 	withParams(extWrite[ExtKillParams]("docker", ExtDockerKill, ExtScopeService, DangerNormal, UndoFinal),
 		ExtParam{Name: "signal", Kind: ExtParamEnum, Values: ExtKillSignals, Default: "KILL"}),
 	extRead[ExtServiceParams, ExtTopResult]("docker", ExtDockerTop, ExtScopeService, "docker.top"),
+	{Runtime: "docker", Name: ExtDockerExec, Scope: ExtScopeService, Effect: ExtEffectWrite, Danger: DangerHigh, Session: true, Panel: "docker.terminal",
+		New: p[ExecParams](), Result: res[ExecFrame](),
+		Params: []ExtParam{{Name: "cmd", Kind: ExtParamList, Required: true}, {Name: "user", Kind: ExtParamString}, {Name: "tty", Kind: ExtParamBool, Default: true},
+			{Name: "rows", Kind: ExtParamInt, Min: bound(1), Max: bound(ExecMaxSize)}, {Name: "cols", Kind: ExtParamInt, Min: bound(1), Max: bound(ExecMaxSize)}}},
 	extRead[ExtServiceParams, ExtLogsExportResult]("docker", ExtDockerLogsExport, ExtScopeService, "docker.logs"),
 	extWrite[ExtServiceParams]("docker", ExtDockerLogsClear, ExtScopeService, DangerNormal, UndoFinal),
 	withParams(replacing(extWrite[ExtRemoveParams]("docker", ExtDockerRemove, ExtScopeService, DangerNormal, UndoFinal)),
@@ -255,6 +263,7 @@ var Extensions = []ExtDescriptor{
 // Panels is the complete set of runtime panels.
 var Panels = []PanelDescriptor{
 	{ID: "docker.top", Runtime: "docker", Title: "panel.docker.top", Kind: "table", Read: ExtDockerTop},
+	{ID: "docker.terminal", Runtime: "docker", Title: "panel.docker.terminal", Kind: "terminal", Read: ExtDockerExec},
 	{ID: "docker.logs", Runtime: "docker", Title: "panel.docker.logs", Kind: "logs", Read: ExtDockerLogsExport},
 	{ID: "docker.disk", Runtime: "docker", Title: "panel.docker.disk", Kind: "kv", Read: ExtDockerDF},
 	{ID: "docker.engine", Runtime: "docker", Title: "panel.docker.engine", Kind: "kv", Read: ExtDockerEngineShow},
@@ -304,7 +313,7 @@ func withExtensions(ops map[Op]Spec) map[Op]Spec {
 		if d.PlanOnly {
 			continue
 		}
-		s := Spec{New: d.New, Result: d.Result, Resource: Target{Kind: ResourceSystem}}
+		s := Spec{New: d.New, Result: d.Result, Resource: Target{Kind: ResourceSystem}, Stream: d.Session, Session: d.Session}
 		if d.Scope == ExtScopeService {
 			s.Resource = Target{Kind: ResourceService, Field: "name"}
 		}

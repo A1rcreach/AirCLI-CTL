@@ -580,6 +580,26 @@ func (w *World) Follow(user string, op api.Op, params any) (json.RawMessage, <-c
 	return first, msgs, done
 }
 
+// Session runs a session operation (api.Spec.Session) as user on a
+// ctl.sock connection of its own: source gives the input, fn takes each
+// response (apiclient.SessionAs).
+func (w *World) Session(user string, op api.Op, params any, source func() (api.SessionInput, error), fn func(raw json.RawMessage, more bool) error) error {
+	w.T.Helper()
+	u, err := w.Accounts.User(user)
+	if err != nil {
+		w.T.Fatalf("no user %s", user)
+	}
+	w.call.Lock()
+	defer w.call.Unlock()
+	w.uid.Store(u.UID)
+	c, err := apiclient.Dial(w.ctlSock)
+	if err != nil {
+		w.T.Fatal(err)
+	}
+	defer c.Close()
+	return c.SessionAs(apiclient.Envelope{}, op, params, source, fn)
+}
+
 // Daemon calls op on the host agent's own socket as local root (the machine
 // side: what root's CLI sends to api.sock directly).
 func (w *World) Daemon(op api.Op, params, out any) error {

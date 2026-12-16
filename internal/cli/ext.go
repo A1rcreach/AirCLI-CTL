@@ -38,6 +38,10 @@ func (e *env) extCmd(scope api.ExtScope, extra ...*cobra.Command) *cobra.Command
 			}
 			parent = next
 		}
+		if d.Session {
+			parent.AddCommand(e.execCmd(d, parts[len(parts)-1]))
+			continue
+		}
 		parent.AddCommand(e.extLeaf(d, parts[len(parts)-1]))
 	}
 	children := append([]*cobra.Command{}, extra...)

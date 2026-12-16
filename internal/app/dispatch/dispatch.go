@@ -27,7 +27,14 @@ type Session struct {
 	peer     access.Peer
 	opened   access.Subject // the peer as resolved at open (frames that fail before a request is read)
 	delegate bool
+	// inbound reads the connection's next frame (a session operation's
+	// session.input frames); nil: the connection carries no session.
+	inbound func() ([]byte, error)
 }
+
+// Inbound sets how a session operation reads the connection's next
+// frames.
+func (s *Session) Inbound(next func() ([]byte, error)) { s.inbound = next }
 
 // Delegate reports whether the connection is the delegate account (the
 // host agent gives such connections their own limit).
@@ -186,6 +193,10 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	if req.Op == api.OpStateTarget {
 		return d.describe(ctx, s, subj, req, raw, send)
 	}
+	if req.Op == api.OpSessionInput {
+		e := api.Errorf(api.CodeDenied, "%s outside a session: no session operation runs on this connection", req.Op)
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, nil, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonOutsideSession, Detail: "input outside a session"}, "deny", e, "")})
+	}
 	if req.Op == api.OpStateClasses {
 		return d.classes(ctx, subj, req, raw, send)
 	}
@@ -236,7 +247,24 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	if req.Acting != nil {
 		grant = &req.Acting.Grant
 	}
-	res, err := d.run(ctx, subj, req.Op, params, raw, emit, grant)
+	var recv func() (api.SessionInput, error)
+	if spec.Session {
+		recv = func() (api.SessionInput, error) {
+			if s.inbound == nil {
+				return api.SessionInput{}, api.Errorf(api.CodeInvalid, "this connection carries no session")
+			}
+			raw, err := s.inbound()
+			if err != nil {
+				return api.SessionInput{}, err
+			}
+			return api.ReadSessionInput(raw)
+		}
+	}
+	if spec.Session {
+		// a session owns its connection: it closes when the session ends
+		defer func() { alive = false }()
+	}
+	res, err := d.run(ctx, subj, req.Op, params, raw, emit, recv, grant)
 	if err != nil {
 		return send(api.Response{Error: api.AsError(err)}) && alive
 	}
@@ -307,7 +335,7 @@ func Decide(r access.Request) access.Decision {
 	return deny(access.ReasonNotReachable, "only local root and the control service's channel reach the host agent")
 }
 
-func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, params any, raw []byte, emit func(any) error, grant *api.Grant) (any, error) {
+func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, params any, raw []byte, emit func(any) error, recv func() (api.SessionInput, error), grant *api.Grant) (any, error) {
 	def, ok := d.defs[op]
 	if !ok {
 		return nil, api.Errorf(api.CodeInvalid, "unknown operation %q", op)
@@ -335,7 +363,7 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 	if def.Effect != module.Read {
 		runCtx = context.WithoutCancel(ctx)
 	}
-	call := &module.Call{Ctx: runCtx, Subject: s, Grant: access.Grant{Decision: dec, Resource: r.Resource}, Params: params, Emit: emit}
+	call := &module.Call{Ctx: runCtx, Subject: s, Grant: access.Grant{Decision: dec, Resource: r.Resource}, Params: params, Emit: emit, Recv: recv}
 	// the intent is written before anything runs: no record, no request
 	intent := d.entry(ctx, s, op, raw, dec, "allow", nil, "")
 	intent.Phase = audit.Intent

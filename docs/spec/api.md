@@ -9,6 +9,7 @@
 - 远程 CLI 入口在控制服务（`remote_cli` 段：监听地址、入口证书包 `root:<控制服务组> 0640`、会话有效期；准入是双向 TLS）。
 - 身份：两个进程都对每条连接取 `SO_PEERCRED`（uid、gid、pid）。控制服务按 uid 认出账号；主机代理只认本机 root 与控制服务（内部通道），账号请求的身份与授权结果由控制服务带来（`acting`）。请求里**没有**身份、根目录、确认字段。
 - 帧：4 字节大端长度 + UTF-8 JSON；超限或非法 JSON 直接关闭连接并审计。
+- 会话（操作表里标 Session 的 op，目前只有 `service.ext.docker.exec` 与链路上的 `session.exec`）：请求之后，客户端在同一条连接上发 `{"id","op":"session.input","params":{"data","rows","cols","eof"}}` 帧（`data` 是 base64，单帧最多 32 KiB；`rows`/`cols` 改终端大小；`eof` 关闭标准输入），服务端以 `"more":true` 的响应送 `ExecFrame`（第一条带 `container`，之后是 `data`/`stderr`），最后一条 `"more":false` 带 `ended`（exited|client|idle|limit）、`exit` 与双向字节数。会话里出现别的 op 或连接断开即结束（client）；会话独占连接，结束后服务端关闭它。会话之外的 `session.input` 是 `AIR-DENIED`（原因词 `outside-session`，审计 deny）。只有 CLI 的本地与远程入口承载会话；HTTP 入口拒绝流式 op。
 - 一条连接可发多条请求，串行处理；空闲 60 秒关闭；对端挂断时，进行中的读（如 events.fetch 的长等待、流）立即结束并让出连接名额，写照常做完；每个 uid 同时最多 16 条连接。
 
 ```json
@@ -68,6 +69,7 @@
 | `monitor.scan` | admin-only | 本地写 | `{}` |
 | `plan.apply` | internal | 写（journal） 敏感 | `{request_id, idempotency_key, subject, target, revision, steps}` |
 | `plan.query` | admin-only |  | `{idempotency_key}` |
+| `session.exec` | internal | 流式 | `{session, service, cmd, user, tty, rows, cols}` |
 | `state.accounts` | internal |  | `{}` |
 | `state.authkeys` | internal |  | `{host_user}` |
 | `state.candidates` | internal |  | `{}` |
@@ -219,6 +221,7 @@
 | `service.disable` | service-op | 写 | `{name}` |
 | `service.enable` | service-op | 写 | `{name}` |
 | `service.export` | role-read |  | `{name}` |
+| `service.ext.docker.exec` | admin-only | 写 流式 | `{name, cmd, user, tty, rows, cols}` |
 | `service.ext.docker.kill` | service-op | 写 | `{name, signal}` |
 | `service.ext.docker.logs.clear` | service-op | 写 | `{name}` |
 | `service.ext.docker.logs.export` | role-read |  | `{name}` |

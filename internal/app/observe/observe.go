@@ -97,6 +97,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateObject, Class: link, Effect: r, Resource: sys, Handler: m.object},
 		{Op: api.OpStateProcess, Class: link, Effect: r, Resource: sys, Handler: m.process},
 		{Op: api.OpStateExt, Class: link, Effect: r, Resource: sys, Handler: m.ext},
+		{Op: api.OpSessionExec, Class: link, Effect: r, Resource: sys, Handler: m.exec},
 		{Op: api.OpStateHost, Class: link, Effect: r, Resource: sys, Handler: m.host},
 		{Op: api.OpStateRuntimes, Class: link, Effect: r, Resource: sys, Handler: m.runtimesNow},
 		{Op: api.OpStateDockerInventory, Class: link, Effect: r, Resource: sys, Handler: m.dockerInventory},

@@ -135,6 +135,7 @@
 | `airctl service disable NAME [flags]` | --yes | disable the unit |
 | `airctl service enable NAME [flags]` | --yes | enable the unit |
 | `airctl service export NAME [flags]` |  | a managed container as docker run and compose (read only) |
+| `airctl service ext docker exec NAME -- CMD [ARG...] [flags]` | --no-tty --user --yes | run a command in a docker service's container (an audited session) |
 | `airctl service ext docker kill NAME [flags]` | --params --yes | docker kill |
 | `airctl service ext docker logs clear NAME [flags]` | --params --yes | docker logs.clear |
 | `airctl service ext docker logs export NAME [flags]` | --params | docker logs.export |

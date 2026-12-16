@@ -195,6 +195,9 @@ const (
 type Spec struct {
 	New    func() any // returns a pointer to a zero params value
 	Stream bool       // may send several responses
+	// Session: the operation owns its connection until its final
+	// response and reads session.input frames from it (session.go).
+	Session bool
 	// Sensitive params carry a secret value: they implement Redactor and
 	// only their redacted form is ever hashed, logged or journaled.
 	Sensitive bool
@@ -353,6 +356,7 @@ var Ops = withExtensions(map[Op]Spec{
 	OpStateObject:          {New: p[StateObjectParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateObjectResult]()},
 	OpStateProcess:         {New: p[StateProcessParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ProcessSnapshot]()},
 	OpStateExt:             {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtAnswer]()},
+	OpSessionExec:          {New: p[ExecCall](), Stream: true, Session: true, Resource: Target{Kind: ResourceSystem}, Result: res[ExecFrame]()},
 	OpExtStart:             {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
 	OpStateExtTask:         {New: p[ExtTaskParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtTaskResult]()},
 	OpStateHost:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},

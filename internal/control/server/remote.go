@@ -157,12 +157,18 @@ func (s *Remote) conn(ctx context.Context, raw net.Conn) {
 		}
 		req.Token, req.Via = "", ""
 		alive := true
-		s.Dispatch(ctx, caller, s.NewID(), req, func(r api.Response) bool {
+		// a session operation reads its input frames off this connection
+		// and owns it: the connection closes when the session ends
+		rctx := module.WithInbound(ctx, func() ([]byte, error) { return api.ReadFrame(c) })
+		s.Dispatch(rctx, caller, s.NewID(), req, func(r api.Response) bool {
 			if alive && api.WriteFrame(c, r) != nil {
 				alive = false
 			}
 			return alive
 		})
+		if api.Ops[req.Op].Session {
+			return
+		}
 		if !alive {
 			return
 		}

@@ -62,6 +62,10 @@ func (m *Module) ext(d api.ExtDescriptor) module.Handler {
 		if string(rec.Spec.Runtime.Kind) != d.Runtime {
 			return nil, fault.New(fault.Unsupported, "service %s is a %s service; %s is an extension of %s", name, rec.Spec.Runtime.Kind, d.Name, d.Runtime)
 		}
+		if d.Session {
+			// a session changes no spec: drift or adoption state do not hold it
+			return m.session(c, name)
+		}
 		if why := extRefusal(rec, d); why != "" {
 			return nil, fault.New(fault.Conflict, "%s", why)
 		}

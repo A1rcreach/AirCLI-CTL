@@ -83,6 +83,19 @@ func (c *Client) CallAs(env Envelope, op api.Op, params any, out any) error {
 
 // StreamAs is Stream with an envelope.
 func (c *Client) StreamAs(env Envelope, op api.Op, params any, fn func(raw json.RawMessage, more bool) error) error {
+	return c.exchange(env, op, params, nil, fn)
+}
+
+// SessionAs runs a session operation (api.Spec.Session) on this
+// connection, which it owns: after the request each input source gives
+// goes out as a session.input frame while fn takes the responses, up to
+// the final one. A source error ends the session: the connection closes
+// and the host side sees the hang-up.
+func (c *Client) SessionAs(env Envelope, op api.Op, params any, source func() (api.SessionInput, error), fn func(raw json.RawMessage, more bool) error) error {
+	return c.exchange(env, op, params, source, fn)
+}
+
+func (c *Client) exchange(env Envelope, op api.Op, params any, source func() (api.SessionInput, error), fn func(raw json.RawMessage, more bool) error) error {
 	if params == nil {
 		params = api.Empty{}
 	}
@@ -93,6 +106,20 @@ func (c *Client) StreamAs(env Envelope, op api.Op, params any, fn func(raw json.
 	id := strconv.FormatInt(c.seq.Add(1), 10)
 	if err := api.WriteFrame(c.c, api.Request{ID: id, Op: op, Params: pb, Token: env.Token, Via: env.Via, Acting: env.Acting}); err != nil {
 		return &UnavailableError{err}
+	}
+	if source != nil {
+		go func() {
+			for {
+				in, err := source()
+				if err != nil {
+					_ = c.c.Close()
+					return
+				}
+				if api.WriteFrame(c.c, api.SessionInputFrame(id, in)) != nil {
+					return
+				}
+			}
+		}()
 	}
 	for {
 		raw, err := api.ReadFrame(c.c)

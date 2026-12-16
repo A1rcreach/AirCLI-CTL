@@ -149,6 +149,52 @@ func (d *Daemon) own(op api.Op, params, out any) error {
 	return nil
 }
 
+// Exec runs an exec session on a link connection of its own (session.exec
+// as this service): the input recv gives goes out as session.input
+// frames and each streamed frame to emit; it answers the final frame.
+// When recv fails (the client hung up or sent another request) the
+// connection closes, the host agent ends the session, and the final
+// frame says the client ended it.
+func (d *Daemon) Exec(_ context.Context, call api.ExecCall, recv func() (api.SessionInput, error), emit func(api.ExecFrame) error) (api.ExecFrame, error) {
+	var fin api.ExecFrame
+	cl, err := d.Link.Dial()
+	if err != nil {
+		return fin, unavailable(err)
+	}
+	defer cl.Close()
+	var mu sync.Mutex
+	gone := false
+	source := func() (api.SessionInput, error) {
+		in, err := recv()
+		if err != nil {
+			mu.Lock()
+			gone = true
+			mu.Unlock()
+		}
+		return in, err
+	}
+	err = cl.SessionAs(apiclient.Envelope{}, api.OpSessionExec, call, source, func(raw json.RawMessage, more bool) error {
+		var f api.ExecFrame
+		if err := json.Unmarshal(raw, &f); err != nil {
+			return err
+		}
+		if more {
+			return emit(f)
+		}
+		fin = f
+		return nil
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if err != nil && gone {
+		return api.ExecFrame{Ended: api.SessionClient}, nil
+	}
+	if err != nil {
+		return fin, unavailable(err)
+	}
+	return fin, nil
+}
+
 // PromoteMasterKey asks the host agent to make the next master key current
 // (system.control.rekey.promote); the host agent restarts this service after the
 // receipt.

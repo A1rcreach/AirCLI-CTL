@@ -146,11 +146,12 @@ const (
 	ReasonDelegationRefused = "delegation-refused"
 	ReasonDelegateLimit     = "delegate-limit"
 	ReasonPlaintext         = "plaintext-over-tcp"
+	ReasonOutsideSession    = "outside-session"
 )
 
 // ReasonCodes are all the fixed words of a daemon decision.
 var ReasonCodes = []string{ReasonLocalRoot, ReasonControlService, ReasonUnknownOp, ReasonInternalOnly, ReasonNotReachable,
-	ReasonInvalidRequest, ReasonBadEnvelope, ReasonDelegationRefused, ReasonDelegateLimit, ReasonPlaintext}
+	ReasonInvalidRequest, ReasonBadEnvelope, ReasonDelegationRefused, ReasonDelegateLimit, ReasonPlaintext, ReasonOutsideSession}
 
 // Grant is handed to the use case; it is the only proof of authorization.
 type Grant struct {

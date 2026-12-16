@@ -247,6 +247,32 @@ func (m *machine) Host(context.Context) (api.StateHostResult, error) {
 	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", Backups: "/var/backups/airctl", State: "/aircreach/.system/state"}, nil
 }
 
+// Exec echoes the session's input until EOF, then exits 0.
+func (m *machine) Exec(_ context.Context, call api.ExecCall, recv func() (api.SessionInput, error), emit func(api.ExecFrame) error) (api.ExecFrame, error) {
+	fin := api.ExecFrame{Ended: api.SessionExited}
+	if err := emit(api.ExecFrame{Container: "c-" + call.Service}); err != nil {
+		return fin, err
+	}
+	for {
+		in, err := recv()
+		if err != nil {
+			return api.ExecFrame{Ended: api.SessionClient}, nil
+		}
+		if len(in.Data) > 0 {
+			fin.BytesIn += int64(len(in.Data))
+			fin.BytesOut += int64(len(in.Data))
+			if err := emit(api.ExecFrame{Data: in.Data}); err != nil {
+				return fin, err
+			}
+		}
+		if in.EOF {
+			zero := 0
+			fin.Exit = &zero
+			return fin, nil
+		}
+	}
+}
+
 type clock struct{}
 
 func (clock) Now() time.Time { return time.Unix(1_800_000_000, 0) }

@@ -121,6 +121,7 @@ type Engine struct {
 	st       State
 	opts     Options
 	subs     map[chan []byte]bool
+	execs    map[string]*Exec
 	requests []string
 	srv      *http.Server
 	done     chan error

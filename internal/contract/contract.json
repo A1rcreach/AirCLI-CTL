@@ -2412,6 +2412,25 @@
     "ref": "ServiceExportResult"
    }
   },
+  "service.ext.docker.exec": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": true,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExecParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExecFrame"
+   }
+  },
   "service.ext.docker.kill": {
    "class": "service-op",
    "effect": "write",
@@ -3094,6 +3113,25 @@
    "result": {
     "kind": "ref",
     "ref": "OpResult"
+   }
+  },
+  "session.exec": {
+   "class": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": true,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExecCall"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExecFrame"
    }
   },
   "setting.catalog": {
@@ -4374,6 +4412,48 @@
    ]
   },
   {
+   "op": "service.ext.docker.exec",
+   "runtime": "docker",
+   "name": "exec",
+   "scope": "service",
+   "effect": "write",
+   "danger": "high",
+   "panel": "docker.terminal",
+   "params": [
+    {
+     "name": "cmd",
+     "kind": "list",
+     "required": true
+    },
+    {
+     "name": "user",
+     "kind": "string",
+     "required": false
+    },
+    {
+     "name": "tty",
+     "kind": "bool",
+     "required": false,
+     "default": true
+    },
+    {
+     "name": "rows",
+     "kind": "int",
+     "required": false,
+     "min": 1,
+     "max": 1000
+    },
+    {
+     "name": "cols",
+     "kind": "int",
+     "required": false,
+     "min": 1,
+     "max": 1000
+    }
+   ],
+   "session": true
+  },
+  {
    "op": "service.ext.docker.kill",
    "runtime": "docker",
    "name": "kill",
@@ -4635,6 +4715,13 @@
    "title": "panel.docker.logs",
    "kind": "logs",
    "read": "logs.export"
+  },
+  {
+   "id": "docker.terminal",
+   "runtime": "docker",
+   "title": "panel.docker.terminal",
+   "kind": "terminal",
+   "read": "exec"
   },
   {
    "id": "docker.top",
@@ -7245,6 +7332,158 @@
      "kind": "boolean"
     },
     "optional": false
+   }
+  ],
+  "ExecCall": [
+   {
+    "name": "session",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "cmd",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "tty",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "rows",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "cols",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "ExecFrame": [
+   {
+    "name": "container",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "data",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "stderr",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "ended",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "exit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "bytes_in",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "bytes_out",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "ExecParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "cmd",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "tty",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "rows",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "cols",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
    }
   ],
   "ExtAnswer": [
@@ -13805,6 +14044,7 @@
   "not-owner",
   "not-reachable",
   "out-of-scope",
+  "outside-session",
   "owner",
   "plaintext-over-tcp",
   "role",
@@ -15140,6 +15380,14 @@
    "text": {
     "en": "No rule of the account's roles covers this operation on this resource",
     "zh-CN": "账号所持角色的规则都不覆盖对这个资源的这项操作"
+   }
+  },
+  {
+   "key": "reason.outside-session",
+   "params": [],
+   "text": {
+    "en": "Session input outside a session",
+    "zh-CN": "会话之外的会话输入"
    }
   },
   {

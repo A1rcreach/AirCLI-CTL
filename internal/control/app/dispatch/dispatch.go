@@ -148,6 +148,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 	var decideErr error
 	write := false
 	switch {
+	case req.Op == api.OpSessionInput:
+		intent.Decision, intent.Rule, intent.ReasonCode, intent.Detail = "deny", "builtin/deny", "outside-session", "input outside a session"
+		decideErr = api.Errorf(api.CodeDenied, "%s outside a session: no session operation runs on this connection", req.Op)
 	case !known:
 		intent.Decision, decideErr = "invalid", api.Errorf(api.CodeInvalid, "unknown operation %s", req.Op)
 	case web(caller.Via) && caller.User != "" && req.Contract != d.Contract:
@@ -207,7 +210,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		fail(api.Errorf(api.CodeInternal, "audit unavailable: request refused"))
 		return
 	}
-	d.result(ctx, intent, "", 0, decideErr)
+	d.result(ctx, intent, "", "", 0, decideErr)
 	fail(decideErr)
 }
 
@@ -251,7 +254,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		case err == nil && last.Error != nil:
 			err = last.Error
 		}
-		if aerr := d.result(ctx, intent, "", 0, err); aerr != nil && err == nil {
+		if aerr := d.result(ctx, intent, "", "", 0, err); aerr != nil && err == nil {
 			err = aerr
 		}
 		if err != nil {
@@ -280,7 +283,20 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		return nil
 	}
 	call := &module.Call{Ctx: port.WithRequest(ctx, requestID), Caller: caller, Grant: grant, RequestID: requestID, Params: params, Emit: emit}
+	if next := module.InboundOf(ctx); next != nil && api.Ops[req.Op].Session {
+		call.Recv = func() (api.SessionInput, error) {
+			raw, err := next()
+			if err != nil {
+				return api.SessionInput{}, err
+			}
+			return api.ReadSessionInput(raw)
+		}
+	}
 	res, err := safe(def.Handler, call)
+	detail := ""
+	if a, ok := res.(module.Audited); ok {
+		res, detail = a.Result, a.Detail
+	}
 	if err == nil {
 		err = api.Ops[req.Op].Conforms(req.Op, res)
 	}
@@ -288,7 +304,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 	if dr, ok := params.(api.DryRunner); ok && dr.Dry() {
 		outcome = "dry-run"
 	}
-	if aerr := d.result(ctx, intent, outcome, call.ExecSeq, err); aerr != nil && err == nil {
+	if aerr := d.result(ctx, intent, outcome, detail, call.ExecSeq, err); aerr != nil && err == nil {
 		err = aerr
 	}
 	if err != nil {
@@ -318,13 +334,13 @@ func safe(h module.Handler, c *module.Call) (res any, err error) {
 
 // result writes the audit result of a request (outcome ok, or the
 // outcome given: dry-run for a preview); a failure after a successful run
-// is reported to the caller.
-func (d *Dispatcher) result(ctx context.Context, intent audit.Record, outcome string, execSeq int64, err error) error {
+// is reported to the caller. Detail is a handler's summary (module.Audited).
+func (d *Dispatcher) result(ctx context.Context, intent audit.Record, outcome, detail string, execSeq int64, err error) error {
 	if outcome == "" {
 		outcome = "ok"
 	}
 	r := audit.Record{Phase: audit.Result, RequestID: intent.RequestID, Account: intent.Account, Via: intent.Via, Op: intent.Op,
-		Target: intent.Target, Request: intent.Request, Outcome: outcome, ExecSeq: execSeq}
+		Target: intent.Target, Request: intent.Request, Outcome: outcome, ExecSeq: execSeq, Detail: detail}
 	if err != nil {
 		// the real reason of a failure the caller is not told (a failed
 		// login) is recorded here only

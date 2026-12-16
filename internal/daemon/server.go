@@ -145,6 +145,14 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 	conCtx, hangUp := context.WithCancel(ctx)
 	defer hangUp()
 	frames := make(chan frame)
+	sess.Inbound(func() ([]byte, error) {
+		select {
+		case f := <-frames:
+			return f.raw, f.err
+		case <-conCtx.Done():
+			return nil, conCtx.Err()
+		}
+	})
 	_ = c.SetReadDeadline(s.Clock.Now().Add(s.IdleTimeout))
 	go func() {
 		for {

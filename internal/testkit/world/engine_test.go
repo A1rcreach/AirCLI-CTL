@@ -21,6 +21,9 @@ func TestEngineContract(t *testing.T) {
 	if docker.ReasonEngineRestart != api.ReasonEngineRestart || docker.ReasonEngineRestartLive != api.ReasonEngineRestartLive {
 		t.Fatal("restart warning keys differ")
 	}
+	if docker.ExecMaxArgs != api.ExecMaxArgs || docker.ExecMaxSize != api.ExecMaxSize {
+		t.Fatal("exec bounds differ")
+	}
 }
 
 // Networks and volumes through the control service: an admin creates

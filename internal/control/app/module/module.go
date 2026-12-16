@@ -104,6 +104,31 @@ type Call struct {
 	// Emit sends one streamed result before the final one (streamed
 	// operations only).
 	Emit func(res any) error
+	// Recv reads the next session.input frame (session operations on a
+	// CLI connection only, api.Spec.Session).
+	Recv func() (api.SessionInput, error)
+}
+
+// Audited is a handler's result whose audit result record carries
+// Detail (a session's summary); the caller gets Result.
+type Audited struct {
+	Result any
+	Detail string
+}
+
+type inboundKey struct{}
+
+// WithInbound gives a request's context the reader of the next frame on
+// its connection: a session operation reads its session.input frames
+// with it (the CLI servers; the web and internal requests have none).
+func WithInbound(ctx context.Context, next func() ([]byte, error)) context.Context {
+	return context.WithValue(ctx, inboundKey{}, next)
+}
+
+// InboundOf is the frame reader WithInbound gave ctx, or nil.
+func InboundOf(ctx context.Context) func() ([]byte, error) {
+	next, _ := ctx.Value(inboundKey{}).(func() ([]byte, error))
+	return next
 }
 
 // Handler runs an operation.

@@ -40,11 +40,12 @@ const (
 	extImageTag    = "image.tag"
 	extImageRemove = "image.remove"
 	extImagePrune  = "image.prune"
+	extExec        = "exec"
 )
 
 // ObjectExtensions are the object-scope extensions Describe reports.
 var ObjectExtensions = []string{extPause, extUnpause, extKill, extTop, extLogsExport, extLogsClear, extRemove, extPurge, extRecreate, extCreate,
-	extNetworkConnect, extNetworkDisconnect}
+	extNetworkConnect, extNetworkDisconnect, extExec}
 
 // ExportLimit bounds a log export (bytes of text).
 const ExportLimit = 8 << 20
@@ -101,6 +102,7 @@ func describeExt(o spi.Observation) map[string]spi.Support {
 	out[extCreate] = no("the container exists")
 	out[extNetworkConnect] = when(notStatus+st, st != "removing" && st != "dead")
 	out[extNetworkDisconnect] = out[extNetworkConnect]
+	out[extExec] = when("the container is not running", st == "running")
 	return out
 }
 

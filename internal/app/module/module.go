@@ -26,6 +26,9 @@ type Call struct {
 	Params  any
 	// Emit sends an intermediate result on streaming operations.
 	Emit func(v any) error
+	// Recv reads the next session.input frame of a session operation
+	// (an error once the client hung up or sent another frame).
+	Recv func() (api.SessionInput, error)
 	// OpID is set by write handlers so the audit record can reference it.
 	OpID string
 }

@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"path"
 	"strings"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -218,8 +220,20 @@ func (m *Module) backupRemove(c *module.Call) (any, error) {
 	if m.Files == nil {
 		return nil, fault.New(fault.Internal, "files not configured")
 	}
-	_ = m.Files.Remove(abs)
-	_ = m.Files.Remove(abs + ".remaps.json")
-	_ = m.Files.Remove(path.Join(path.Dir(abs), partialName(p.Archive)))
+	partial := path.Join(path.Dir(abs), partialName(p.Archive))
+	for _, f := range []string{abs, abs + ".remaps.json", partial} {
+		if err := m.Files.Remove(f); err != nil && !fsx.IsNotExist(err) && !errors.Is(err, fault.NotFound) {
+			return nil, err
+		}
+	}
+	for _, f := range []string{abs, abs + ".remaps.json", partial} {
+		ok, err := m.Files.Exists(f)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			return nil, fault.New(fault.Internal, "staged archive still present after remove: %s", f)
+		}
+	}
 	return api.OpResult{}, nil
 }

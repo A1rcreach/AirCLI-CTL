@@ -107,6 +107,15 @@ func (m *Module) onRestoreFetchReport(r Repo, jobID string, p *api.NodeWorkRepor
 }
 
 func (m *Module) onRestoreApplyReport(r Repo, j dn.RestoreJob, p *api.NodeWorkReportParams, now int64) error {
+	if j.Phase == dn.PhaseCancelled {
+		if p.OK {
+			// Late apply rewrote staged material after cancel — re-arm abort cleanup.
+			j.TargetResults = dn.UpsertTargetResult(j.TargetResults, dn.TargetResult{NodeID: p.NodeID, Phase: dn.TargetStaged, UpdatedAt: now})
+			j.UpdatedAt = now
+			return r.RestorePut(j)
+		}
+		return nil
+	}
 	if terminal(j.Phase) {
 		return nil
 	}

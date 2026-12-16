@@ -15,8 +15,9 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	nodemod "github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // NodeSession is the hub listener for node mTLS sessions (and bootstrap join).
@@ -101,11 +102,11 @@ func (s *NodeSession) dispatch(ctx context.Context, nodeID string, req api.Reque
 		}
 		var p api.NodeJoinParams
 		if err := api.DecodeStrict(req.Params, &p); err != nil {
-			return api.Response{ID: req.ID, Error: api.AsError(err)}
+			return api.Response{ID: req.ID, Error: module.APIError(err)}
 		}
 		out, err := s.Module.SessionCall(ctx, "bootstrap", api.OpNodeJoin, &p)
 		if err != nil {
-			return api.Response{ID: req.ID, Error: api.AsError(err)}
+			return api.Response{ID: req.ID, Error: module.APIError(err)}
 		}
 		b, _ := json.Marshal(out)
 		return api.Response{ID: req.ID, OK: true, Result: b}
@@ -115,11 +116,11 @@ func (s *NodeSession) dispatch(ctx context.Context, nodeID string, req api.Reque
 		}
 		params, err := newParams(req.Op, req.Params)
 		if err != nil {
-			return api.Response{ID: req.ID, Error: api.AsError(err)}
+			return api.Response{ID: req.ID, Error: module.APIError(err)}
 		}
 		out, err := s.Module.SessionCall(ctx, nodeID, req.Op, params)
 		if err != nil {
-			return api.Response{ID: req.ID, Error: api.AsError(err)}
+			return api.Response{ID: req.ID, Error: module.APIError(err)}
 		}
 		b, _ := json.Marshal(out)
 		return api.Response{ID: req.ID, OK: true, Result: b}

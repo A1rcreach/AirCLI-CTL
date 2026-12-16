@@ -3,8 +3,10 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"errors"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
@@ -43,7 +45,7 @@ func (m *Module) ReportRestoreConfirm(ctx context.Context, jobID, service, archi
 		OK: ok, Error: errMsg, UpdatedAt: m.now(),
 	}
 	if mode == dn.HubOn {
-		pending.NodeID = "" // filled from job on deliver
+		pending.NodeID = ""
 	} else {
 		if nodeID == "" {
 			return fault.New(fault.Conflict, "not enrolled; cannot report restore confirm")
@@ -54,6 +56,10 @@ func (m *Module) ReportRestoreConfirm(ctx context.Context, jobID, service, archi
 		return err
 	}
 	if err := m.deliverConfirm(ctx, pending, nil); err != nil {
+		hubReject, temporary := classifyConfirmDeliverErr(err)
+		if hubReject && !temporary {
+			_ = m.deleteConfirm(ctx, jobID)
+		}
 		return err
 	}
 	return m.deleteConfirm(ctx, jobID)
@@ -90,7 +96,6 @@ func (m *Module) deliverConfirm(ctx context.Context, p dn.PendingRestoreConfirm,
 				return err
 			}
 			if !found {
-				// Job gone — drop pending by succeeding deliver.
 				return nil
 			}
 			reportNode := j.TargetNodeID
@@ -145,8 +150,44 @@ func (m *Module) sendWorkReport(ctx context.Context, rep api.NodeWorkReportParam
 	return peer.WorkReport(ctx, rep)
 }
 
-// FlushPendingConfirms retries persisted confirm reports until the hub accepts
-// them. peer is the current spoke session when non-nil; hub mode applies locally.
+// classifyConfirmDeliverErr separates Hub business answers from transport
+// failures. hubReject means the Hub processed the request and answered with
+// a typed error (or in-process fault). temporary means the same confirm may
+// succeed later (e.g. target not staged yet) and must stay queued without
+// blocking the session. permanent hub rejects are dropped from the queue.
+func classifyConfirmDeliverErr(err error) (hubReject, temporary bool) {
+	if err == nil {
+		return false, false
+	}
+	code := module.Code(err)
+	var ae *api.Error
+	hasAPI := errors.As(err, &ae)
+	kind := fault.KindOf(err)
+	if !hasAPI && kind == "" && code == api.CodeInternal {
+		// Plain dial/IO error — not a Hub business answer.
+		return false, false
+	}
+	if hasAPI || kind != "" {
+		switch {
+		case code == api.CodeConflict || kind == fault.Conflict:
+			// e.g. "not staged for confirm" — retry after stage catches up.
+			return true, true
+		case code == api.CodeDenied || code == api.CodeNotFound || code == api.CodeInvalid ||
+			kind == fault.Denied || kind == fault.NotFound || kind == fault.Invalid:
+			return true, false
+		case code == api.CodeUnavailable:
+			return false, false
+		default:
+			// Structured Hub answer we do not treat as permanent.
+			return true, true
+		}
+	}
+	return false, false
+}
+
+// FlushPendingConfirms retries persisted confirm reports. Hub rejects never
+// abort the flush or the spoke session: temporary ones stay queued, permanent
+// ones are deleted. Only a transport failure is returned (caller may reconnect).
 func (m *Module) FlushPendingConfirms(ctx context.Context, peer SessionPeer) error {
 	var list []dn.PendingRestoreConfirm
 	if err := m.Store.Read(ctx, func(r Repo) error {
@@ -156,13 +197,23 @@ func (m *Module) FlushPendingConfirms(ctx context.Context, peer SessionPeer) err
 	}); err != nil {
 		return err
 	}
+	var firstTransport error
 	for _, p := range list {
-		if err := m.deliverConfirm(ctx, p, peer); err != nil {
-			return err
+		err := m.deliverConfirm(ctx, p, peer)
+		if err == nil {
+			_ = m.deleteConfirm(ctx, p.JobID)
+			continue
 		}
-		if err := m.deleteConfirm(ctx, p.JobID); err != nil {
-			return err
+		hubReject, temporary := classifyConfirmDeliverErr(err)
+		if hubReject {
+			if !temporary {
+				_ = m.deleteConfirm(ctx, p.JobID)
+			}
+			continue
+		}
+		if firstTransport == nil {
+			firstTransport = err
 		}
 	}
-	return nil
+	return firstTransport
 }

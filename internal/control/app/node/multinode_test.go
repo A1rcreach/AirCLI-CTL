@@ -368,6 +368,189 @@ func TestRestoreCancelAbortsStagedAndIgnoresConfirm(t *testing.T) {
 	}
 }
 
+func TestFlushConfirmHubRejectDoesNotBlockSessionOrOthers(t *testing.T) {
+	hubStore := newMem()
+	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
+	raw := []byte("archive-bytes")
+	sum := sha256hex.Sum(raw)
+	archSrc := &nodemod.MemArchive{ByName: map[string][]byte{"web/web-1.tgz": raw}}
+	archDst := &nodemod.MemArchive{}
+	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Archives: archSrc}
+	call := hubCaller(t, hub)
+	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := call(api.OpNodeTokenCreate, "admin", &api.NodeTokenCreateParams{Kind: "reusable", Uses: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := tok.(api.NodeTokenCreateResult).Token
+	srcID := joinNode(t, call, idgen, secret, "src")
+	dstID := joinNode(t, call, idgen, secret, "dst")
+	_, _ = hub.SessionCall(context.Background(), srcID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: srcID})
+	_, _ = hub.SessionCall(context.Background(), dstID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: dstID})
+
+	early, err := call(api.OpNodeRestoreCreate, "admin", &api.NodeRestoreCreateParams{
+		SourceNodeID: srcID, TargetNodeID: dstID, ServiceName: "web", Archive: "web-1.tgz", ContentSHA256: sum,
+		Remaps: []api.NodeRestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	earlyID := early.(api.NodeRestoreCreateResult).Job.ID
+
+	okCreated, err := call(api.OpNodeRestoreCreate, "admin", &api.NodeRestoreCreateParams{
+		SourceNodeID: srcID, TargetNodeID: dstID, ServiceName: "web", Archive: "web-1.tgz", ContentSHA256: sum,
+		Remaps: []api.NodeRestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	okID := okCreated.(api.NodeRestoreCreateResult).Job.ID
+
+	srcMod := &nodemod.Module{Env: hub.Env, Store: hubStore, Archives: archSrc}
+	dstStore := newMem()
+	dstMod := &nodemod.Module{Env: hub.Env, Store: dstStore, Archives: archDst}
+	enrollSpokeAs(t, hub, dstMod, dstID)
+
+	// Stage only okID: drive until okID is staged, but cancel earlyID first so it never stages.
+	if _, err := call(api.OpNodeRestoreCancel, "admin", &api.NodeRestoreCancelParams{ID: earlyID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := driveNode(t, hub, srcMod, srcID); err != nil {
+		t.Fatal(err)
+	}
+	if err := driveNode(t, hub, dstMod, dstID); err != nil {
+		t.Fatal(err)
+	}
+	showOK, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: okID})
+	if showOK.(api.NodeRestoreJob).Phase == "succeeded" || len(showOK.(api.NodeRestoreJob).TargetResults) == 0 || showOK.(api.NodeRestoreJob).TargetResults[0].Phase != "staged" {
+		t.Fatalf("want okID staged got %+v", showOK)
+	}
+
+	// Queue: temporary reject (confirm before stage on a fresh job) + confirm for staged okID + permanent NotFound.
+	fresh, err := call(api.OpNodeRestoreCreate, "admin", &api.NodeRestoreCreateParams{
+		SourceNodeID: srcID, TargetNodeID: dstID, ServiceName: "web", Archive: "web-1.tgz", ContentSHA256: sum,
+		Remaps: []api.NodeRestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	freshID := fresh.(api.NodeRestoreCreateResult).Job.ID
+
+	_ = dstStore.Write(context.Background(), func(r port.NodeRepo) error {
+		_ = r.PendingConfirmPut(dn.PendingRestoreConfirm{JobID: freshID, Service: "web", Archive: "web-1.tgz", ContentSHA256: sum, NodeID: dstID, OK: true, UpdatedAt: 1})
+		_ = r.PendingConfirmPut(dn.PendingRestoreConfirm{JobID: "missing-job", Service: "web", Archive: "web-1.tgz", ContentSHA256: sum, NodeID: dstID, OK: true, UpdatedAt: 2})
+		return r.PendingConfirmPut(dn.PendingRestoreConfirm{JobID: okID, Service: "web", Archive: "web-1.tgz", ContentSHA256: sum, NodeID: dstID, OK: true, UpdatedAt: 3})
+	})
+
+	peer := &nodemod.InprocPeer{Hub: hub, NodeID: dstID}
+	if err := dstMod.FlushPendingConfirms(context.Background(), peer); err != nil {
+		t.Fatalf("hub rejects must not fail flush: %v", err)
+	}
+
+	var left []string
+	_ = dstStore.Read(context.Background(), func(r port.NodeRepo) error {
+		list, err := r.PendingConfirmList()
+		for _, p := range list {
+			left = append(left, p.JobID)
+		}
+		return err
+	})
+	if len(left) != 1 || left[0] != freshID {
+		t.Fatalf("want only freshID pending (temporary not-staged), got %v", left)
+	}
+	showDone, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: okID})
+	if showDone.(api.NodeRestoreJob).Phase != "succeeded" {
+		t.Fatalf("okID should succeed despite earlier rejects: %+v", showDone)
+	}
+
+	// Session still works: heartbeat/work.
+	if _, err := peer.Heartbeat(context.Background(), api.NodeHeartbeatParams{NodeID: dstID}); err != nil {
+		t.Fatalf("heartbeat after reject: %v", err)
+	}
+}
+
+func TestRestoreCancelAbortClearsPartialAndLateApplyRearms(t *testing.T) {
+	hubStore := newMem()
+	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
+	raw := []byte("archive-bytes")
+	sum := sha256hex.Sum(raw)
+	archSrc := &nodemod.MemArchive{ByName: map[string][]byte{"web/web-1.tgz": raw}}
+	archDst := &nodemod.MemArchive{}
+	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Archives: archSrc}
+	call := hubCaller(t, hub)
+	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
+		t.Fatal(err)
+	}
+	tok, _ := call(api.OpNodeTokenCreate, "admin", &api.NodeTokenCreateParams{Kind: "reusable", Uses: 5})
+	secret := tok.(api.NodeTokenCreateResult).Token
+	srcID := joinNode(t, call, idgen, secret, "src")
+	dstID := joinNode(t, call, idgen, secret, "dst")
+	_, _ = hub.SessionCall(context.Background(), srcID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: srcID})
+	_, _ = hub.SessionCall(context.Background(), dstID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: dstID})
+	created, err := call(api.OpNodeRestoreCreate, "admin", &api.NodeRestoreCreateParams{
+		SourceNodeID: srcID, TargetNodeID: dstID, ServiceName: "web", Archive: "web-1.tgz", ContentSHA256: sum,
+		Remaps: []api.NodeRestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	jobID := created.(api.NodeRestoreCreateResult).Job.ID
+	srcMod := &nodemod.Module{Env: hub.Env, Store: hubStore, Archives: archSrc}
+	dstMod := &nodemod.Module{Env: hub.Env, Store: newMem(), Archives: archDst}
+	enrollSpokeAs(t, hub, dstMod, dstID)
+	if err := driveNode(t, hub, srcMod, srcID); err != nil {
+		t.Fatal(err)
+	}
+	// Simulate in-flight partial before cancel: write partial-like staged entry then cancel+abort.
+	archDst.ByName = map[string][]byte{"web/web-1.tgz.partial": []byte("partial")}
+	if _, err := call(api.OpNodeRestoreCancel, "admin", &api.NodeRestoreCancelParams{ID: jobID}); err != nil {
+		t.Fatal(err)
+	}
+	// Target still pending — abort work offered.
+	if err := driveNode(t, hub, dstMod, dstID); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := archDst.ByName["web/web-1.tgz.partial"]; ok {
+		t.Fatal("abort must remove partial")
+	}
+	show, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: jobID})
+	got := show.(api.NodeRestoreJob)
+	if got.Phase != "cancelled" {
+		t.Fatalf("want cancelled %+v", got)
+	}
+	// Late apply after abort: restage then report apply; hub must re-arm abort.
+	if err := archDst.StageRestore(context.Background(), "web", "web-1.tgz", raw, []dn.RestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}}, jobID); err != nil {
+		t.Fatal(err)
+	}
+	if err := peerWorkReportApply(t, hub, dstID, jobID); err != nil {
+		t.Fatal(err)
+	}
+	show2, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: jobID})
+	got2 := show2.(api.NodeRestoreJob)
+	if got2.Phase != "cancelled" {
+		t.Fatalf("still cancelled %+v", got2)
+	}
+	if len(got2.TargetResults) != 1 || got2.TargetResults[0].Phase != "staged" {
+		t.Fatalf("late apply must re-arm staged for abort %+v", got2.TargetResults)
+	}
+	if err := driveNode(t, hub, dstMod, dstID); err != nil {
+		t.Fatal(err)
+	}
+	if len(archDst.Staged) != 0 {
+		t.Fatalf("second abort must clear restaged %+v", archDst.Staged)
+	}
+}
+
+func peerWorkReportApply(t *testing.T, hub *nodemod.Module, nodeID, jobID string) error {
+	t.Helper()
+	_, err := hub.SessionCall(context.Background(), nodeID, api.OpNodeWorkReport, &api.NodeWorkReportParams{
+		NodeID: nodeID, WorkID: jobID + ":apply:" + nodeID, OK: true, ChunkIndex: 0, ChunkTotal: 1,
+	})
+	return err
+}
+
 func TestDesiredVerifyAndPlanApply(t *testing.T) {
 	hubStore := newMem()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}

@@ -145,7 +145,7 @@ func (m *Module) ExecuteWork(ctx context.Context, item api.NodeWorkItem) (ok boo
 			return false, "", "", "content hash mismatch"
 		}
 		// Stage only — do not start the service.
-		if err := m.Archives.StageRestore(ctx, meta.ServiceName, meta.Archive, raw, meta.Remaps); err != nil {
+		if err := m.Archives.StageRestore(ctx, meta.ServiceName, meta.Archive, raw, meta.Remaps, firstNonEmpty(meta.JobID, item.JobID)); err != nil {
 			return false, "", "", err.Error()
 		}
 		return true, "", "", ""

@@ -111,11 +111,13 @@ func (m *Module) onRestoreApplyReport(r Repo, j dn.RestoreJob, p *api.NodeWorkRe
 		return nil
 	}
 	if !p.OK {
+		// Staging failed: terminal for this attempt. Archive/sidecar on the target
+		// are removed by the host abort path; hub drops transfer chunks.
 		j.TargetResults = dn.UpsertTargetResult(j.TargetResults, dn.TargetResult{NodeID: p.NodeID, Phase: dn.TargetFailed, Error: p.Error, UpdatedAt: now})
 		j.Phase = dn.PhaseFailed
 		j.Error = p.Error
 		if j.Error == "" {
-			j.Error = "target restore failed"
+			j.Error = "target stage failed"
 		}
 		j.UpdatedAt = now
 		_ = r.DeleteRestoreChunks(j.ID)
@@ -123,24 +125,21 @@ func (m *Module) onRestoreApplyReport(r Repo, j dn.RestoreJob, p *api.NodeWorkRe
 	}
 	total := p.ChunkTotal
 	next := p.ChunkIndex + 1
-	if total <= 0 {
-		// single-shot apply completed
-		j.TargetResults = dn.UpsertTargetResult(j.TargetResults, dn.TargetResult{NodeID: p.NodeID, Phase: dn.TargetApplied, UpdatedAt: now})
-		j.Phase = dn.PhaseSucceeded
+	staged := func() error {
+		// Archive + remaps sidecar are on the target; wait for service.restore confirm.
+		j.TargetResults = dn.UpsertTargetResult(j.TargetResults, dn.TargetResult{NodeID: p.NodeID, Phase: dn.TargetStaged, UpdatedAt: now})
+		j.Phase = dn.PhaseCommitting
 		j.Error = ""
 		j.PayloadJSON = ""
 		j.UpdatedAt = now
 		_ = r.DeleteRestoreChunks(j.ID)
 		return r.RestorePut(j)
 	}
+	if total <= 0 {
+		return staged()
+	}
 	if next >= total {
-		j.TargetResults = dn.UpsertTargetResult(j.TargetResults, dn.TargetResult{NodeID: p.NodeID, Phase: dn.TargetApplied, UpdatedAt: now})
-		j.Phase = dn.PhaseSucceeded
-		j.Error = ""
-		j.PayloadJSON = ""
-		j.UpdatedAt = now
-		_ = r.DeleteRestoreChunks(j.ID)
-		return r.RestorePut(j)
+		return staged()
 	}
 	j.TargetResults = dn.UpsertTargetResult(j.TargetResults, dn.TargetResult{
 		NodeID: p.NodeID, Phase: dn.TargetPending, Error: fmt.Sprintf("next:%d", next), UpdatedAt: now,
@@ -150,8 +149,55 @@ func (m *Module) onRestoreApplyReport(r Repo, j dn.RestoreJob, p *api.NodeWorkRe
 	return r.RestorePut(j)
 }
 
+// onRestoreConfirmReport records admin service.restore (with staged remaps sidecar)
+// on the target. Success → applied / maybe succeeded. Failure keeps staged so the
+// admin can retry; archive and remaps sidecar remain on the target.
+func (m *Module) onRestoreConfirmReport(r Repo, j dn.RestoreJob, p *api.NodeWorkReportParams, now int64) error {
+	if terminal(j.Phase) {
+		return nil
+	}
+	if p.NodeID != j.TargetNodeID {
+		return fault.New(fault.Denied, "confirm node_id is not the restore target")
+	}
+	var cur dn.TargetPhase
+	for _, tr := range j.TargetResults {
+		if tr.NodeID == p.NodeID {
+			cur = tr.Phase
+			break
+		}
+	}
+	if cur != dn.TargetStaged {
+		// Already applied/failed, or never staged — ignore duplicate confirms.
+		if cur == dn.TargetApplied {
+			return nil
+		}
+		return fault.New(fault.Conflict, "restore target is not staged for confirm")
+	}
+	if !p.OK {
+		j.TargetResults = dn.UpsertTargetResult(j.TargetResults, dn.TargetResult{
+			NodeID: p.NodeID, Phase: dn.TargetStaged, Error: p.Error, UpdatedAt: now,
+		})
+		j.Phase = dn.PhaseCommitting
+		j.Error = p.Error
+		if j.Error == "" {
+			j.Error = "restore confirm failed"
+		}
+		j.UpdatedAt = now
+		return r.RestorePut(j)
+	}
+	j.TargetResults = dn.UpsertTargetResult(j.TargetResults, dn.TargetResult{NodeID: p.NodeID, Phase: dn.TargetApplied, UpdatedAt: now})
+	j.UpdatedAt = now
+	j.Error = ""
+	if dn.AllTargetsApplied([]string{j.TargetNodeID}, j.TargetResults) {
+		j.Phase = dn.PhaseSucceeded
+	} else {
+		j.Phase = dn.PhaseCommitting
+	}
+	return r.RestorePut(j)
+}
+
 func applyNextIndex(tr dn.TargetResult) int {
-	if tr.Phase == dn.TargetApplied || tr.Phase == dn.TargetFailed {
+	if tr.Phase == dn.TargetApplied || tr.Phase == dn.TargetFailed || tr.Phase == dn.TargetStaged {
 		return -1
 	}
 	if strings.HasPrefix(tr.Error, "next:") {

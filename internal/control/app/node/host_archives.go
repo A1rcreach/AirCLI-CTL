@@ -45,20 +45,19 @@ func (h *HostArchives) ReadArchive(ctx context.Context, service, archive string)
 // StageRestore writes the archive under backups/<service>/ in chunks and
 // stores remaps as a sidecar for service.restore. Does not start the service.
 // On failure the host deletes the partial (no half archive left behind).
-func (h *HostArchives) StageRestore(ctx context.Context, service, archive string, data []byte, remaps []dn.RestoreRemap) error {
+func (h *HostArchives) StageRestore(ctx context.Context, service, archive string, data []byte, remaps []dn.RestoreRemap, jobID string) error {
 	if h == nil || h.Link == nil {
 		return faultInvalid("archive store not configured")
 	}
 	if err := dn.RequireRestoreRemaps(remaps); err != nil {
 		return faultInvalid("%s", err.Error())
 	}
-	var remapsJSON []byte
-	var err error
-	remapsJSON, err = json.Marshal(remaps)
+	side := dn.RemapsSidecar{JobID: jobID, ContentSHA256: sha256hex.Sum(data), Remaps: remaps}
+	remapsJSON, err := json.Marshal(side)
 	if err != nil {
 		return err
 	}
-	sum := sha256hex.Sum(data)
+	sum := side.ContentSHA256
 	total := (len(data) + api.ArchiveChunkBytes - 1) / api.ArchiveChunkBytes
 	if total == 0 {
 		total = 1
@@ -84,14 +83,15 @@ func (h *HostArchives) StageRestore(ctx context.Context, service, archive string
 	return nil
 }
 
-func (h *HostArchives) StageRestoreChunk(ctx context.Context, service, archive string, index, total int, data []byte, remaps []dn.RestoreRemap, contentSHA256 string) error {
+func (h *HostArchives) StageRestoreChunk(ctx context.Context, service, archive string, index, total int, data []byte, remaps []dn.RestoreRemap, contentSHA256, jobID string) error {
 	if h == nil || h.Link == nil {
 		return faultInvalid("archive store not configured")
 	}
 	var rj []byte
-	var err error
-	if index == 0 && len(remaps) > 0 {
-		rj, err = json.Marshal(remaps)
+	if index == 0 && (len(remaps) > 0 || jobID != "" || contentSHA256 != "") {
+		side := dn.RemapsSidecar{JobID: jobID, ContentSHA256: contentSHA256, Remaps: remaps}
+		var err error
+		rj, err = json.Marshal(side)
 		if err != nil {
 			return err
 		}

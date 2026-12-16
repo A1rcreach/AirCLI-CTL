@@ -137,12 +137,12 @@ type SyncJob struct {
 
 // RestoreRemap tells the target how to adapt source-local facts.
 type RestoreRemap struct {
-	RunAsUser  string
-	RunAsGroup string
-	PathFrom   string
-	PathTo     string
-	PortFrom   int
-	PortTo     int
+	RunAsUser  string `json:"run_as_user"`
+	RunAsGroup string `json:"run_as_group"`
+	PathFrom   string `json:"path_from"`
+	PathTo     string `json:"path_to"`
+	PortFrom   int    `json:"port_from"`
+	PortTo     int    `json:"port_to"`
 }
 
 // RestoreJob moves one service archive from a source node to a target node.

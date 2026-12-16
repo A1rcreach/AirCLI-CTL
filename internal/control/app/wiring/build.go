@@ -125,10 +125,10 @@ type App struct {
 	// Services lists service records (history sampler).
 	Services *service.Module
 	// Node is multi-node hub/spoke.
-	Node *node.Module
-	link         machine.Link
-	finish       map[string]module.Finisher // the Finisher of each pending change kind
-	log          *slog.Logger
+	Node   *node.Module
+	link   machine.Link
+	finish map[string]module.Finisher // the Finisher of each pending change kind
+	log    *slog.Logger
 }
 
 // Head is the newest seq of the audit chain (0 when empty).
@@ -221,6 +221,7 @@ func Build(d Deps) (*App, error) {
 			Setting: View(d.Store, func(tx port.Tx) port.SettingRepo { return tx }),
 			Gateway: View(d.Store, func(tx port.Tx) port.GatewayRepo { return tx }),
 		}}
+	svcs.RestoreConfirm = nodeMod
 	modules := []module.Module{id, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod}
 	ops, err := Ops(modules...)
 	if err != nil {

@@ -91,7 +91,7 @@ func (m *Module) execRestoreApplyChunk(ctx context.Context, item api.NodeWorkIte
 		if sha256hex.Sum(raw) != meta.ContentSHA256 {
 			return WorkReport{Error: "content hash mismatch"}
 		}
-		if err := m.Archives.StageRestore(ctx, meta.ServiceName, meta.Archive, raw, meta.Remaps); err != nil {
+		if err := m.Archives.StageRestore(ctx, meta.ServiceName, meta.Archive, raw, meta.Remaps, firstNonEmpty(meta.JobID, item.JobID)); err != nil {
 			return WorkReport{Error: err.Error()}
 		}
 		return WorkReport{OK: true}
@@ -100,8 +100,16 @@ func (m *Module) execRestoreApplyChunk(ctx context.Context, item api.NodeWorkIte
 	if index == total-1 {
 		sha = meta.ContentSHA256
 	}
-	if err := m.Archives.StageRestoreChunk(ctx, meta.ServiceName, meta.Archive, index, total, raw, meta.Remaps, sha); err != nil {
+	if err := m.Archives.StageRestoreChunk(ctx, meta.ServiceName, meta.Archive, index, total, raw, meta.Remaps, sha, firstNonEmpty(meta.JobID, item.JobID)); err != nil {
 		return WorkReport{Error: err.Error()}
 	}
 	return WorkReport{OK: true, ChunkIndex: index, ChunkTotal: total}
+}
+
+
+func firstNonEmpty(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
 }

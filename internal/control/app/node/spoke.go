@@ -109,6 +109,9 @@ func (s *SpokeLoop) sessionOnce(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		if err := s.Module.FlushPendingConfirms(ctx, peer); err != nil {
+			return err
+		}
 		hb, err := peer.Heartbeat(ctx, api.NodeHeartbeatParams{NodeID: st.nodeID, AppliedGen: st.appliedGen, Capabilities: s.Caps})
 		if err != nil {
 			return err

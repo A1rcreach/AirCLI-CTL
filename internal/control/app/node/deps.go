@@ -25,8 +25,8 @@ type PlanApplier interface {
 // without starting the service (admin confirm is separate).
 type ArchiveStore interface {
 	ReadArchive(ctx context.Context, service, archive string) ([]byte, error)
-	StageRestore(ctx context.Context, service, archive string, data []byte, remaps []dn.RestoreRemap) error
-	StageRestoreChunk(ctx context.Context, service, archive string, index, total int, data []byte, remaps []dn.RestoreRemap, contentSHA256 string) error
+	StageRestore(ctx context.Context, service, archive string, data []byte, remaps []dn.RestoreRemap, jobID string) error
+	StageRestoreChunk(ctx context.Context, service, archive string, index, total int, data []byte, remaps []dn.RestoreRemap, contentSHA256, jobID string) error
 }
 
 // MemPortable is an in-memory Portable for tests.
@@ -105,6 +105,7 @@ type StagedRestore struct {
 	Archive string
 	Data    []byte
 	Remaps  []dn.RestoreRemap
+	JobID   string
 }
 
 func (m *MemArchive) key(service, archive string) string { return service + "/" + archive }
@@ -120,18 +121,18 @@ func (m *MemArchive) ReadArchive(_ context.Context, service, archive string) ([]
 	return append([]byte(nil), b...), nil
 }
 
-func (m *MemArchive) StageRestore(_ context.Context, service, archive string, data []byte, remaps []dn.RestoreRemap) error {
+func (m *MemArchive) StageRestore(_ context.Context, service, archive string, data []byte, remaps []dn.RestoreRemap, jobID string) error {
 	if m.FailStage {
 		return faultInvalid("stage restore refused")
 	}
 	m.Staged = append(m.Staged, StagedRestore{
 		Service: service, Archive: archive, Data: append([]byte(nil), data...),
-		Remaps: append([]dn.RestoreRemap(nil), remaps...),
+		Remaps: append([]dn.RestoreRemap(nil), remaps...), JobID: jobID,
 	})
 	return nil
 }
 
-func (m *MemArchive) StageRestoreChunk(ctx context.Context, service, archive string, index, total int, data []byte, remaps []dn.RestoreRemap, contentSHA256 string) error {
+func (m *MemArchive) StageRestoreChunk(ctx context.Context, service, archive string, index, total int, data []byte, remaps []dn.RestoreRemap, contentSHA256, jobID string) error {
 	_ = contentSHA256
 	if m.FailStage {
 		return faultInvalid("stage restore refused")
@@ -150,5 +151,5 @@ func (m *MemArchive) StageRestoreChunk(ctx context.Context, service, archive str
 	}
 	raw := m.ByName[k]
 	delete(m.ByName, k)
-	return m.StageRestore(ctx, service, archive, raw, remaps)
+	return m.StageRestore(ctx, service, archive, raw, remaps, jobID)
 }

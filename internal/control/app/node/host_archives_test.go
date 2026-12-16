@@ -2,6 +2,7 @@ package node_test
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -74,7 +75,7 @@ func TestHostArchivesRoundTrip(t *testing.T) {
 	if err != nil || string(raw) != "from-disk" || link.reads != 1 {
 		t.Fatalf("read %q %v reads=%d", raw, err, link.reads)
 	}
-	if err := store.StageRestore(context.Background(), "svc", "b.tar.gz", []byte("staged"), []dn.RestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}}); err != nil {
+	if err := store.StageRestore(context.Background(), "svc", "b.tar.gz", []byte("staged"), []dn.RestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}}, "job-1"); err != nil {
 		t.Fatal(err)
 	}
 	if string(link.files["svc/b.tar.gz"]) != "staged" {
@@ -82,6 +83,10 @@ func TestHostArchivesRoundTrip(t *testing.T) {
 	}
 	if link.files["svc/b.tar.gz.remaps.json"] == nil {
 		t.Fatal("expected remaps sidecar")
+	}
+	var side dn.RemapsSidecar
+	if err := json.Unmarshal(link.files["svc/b.tar.gz.remaps.json"], &side); err != nil || side.JobID != "job-1" || len(side.Remaps) != 1 {
+		t.Fatalf("sidecar %+v err=%v", side, err)
 	}
 }
 
@@ -93,7 +98,7 @@ func TestHostArchivesLargeChunked(t *testing.T) {
 	for i := range raw {
 		raw[i] = byte(i)
 	}
-	if err := store.StageRestore(context.Background(), "svc", "big.tar.gz", raw, []dn.RestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}}); err != nil {
+	if err := store.StageRestore(context.Background(), "svc", "big.tar.gz", raw, []dn.RestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}}, "job-1"); err != nil {
 		t.Fatal(err)
 	}
 	got, err := store.ReadArchive(context.Background(), "svc", "big.tar.gz")
@@ -115,7 +120,7 @@ func TestProductionArchivesWiringShape(t *testing.T) {
 	if mod.Archives == nil {
 		t.Fatal("Archives must be set for production restore")
 	}
-	if err := mod.Archives.StageRestore(context.Background(), "svc", "x.tar.gz", []byte("x"), []dn.RestoreRemap{{RunAsUser: "u", RunAsGroup: "g"}}); err != nil {
+	if err := mod.Archives.StageRestore(context.Background(), "svc", "x.tar.gz", []byte("x"), []dn.RestoreRemap{{RunAsUser: "u", RunAsGroup: "g"}}, "job-3"); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := mod.Archives.ReadArchive(context.Background(), "svc", "x.tar.gz")

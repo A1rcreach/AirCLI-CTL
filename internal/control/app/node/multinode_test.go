@@ -157,11 +157,48 @@ func TestRestoreRequiresRemapsAndTargetResult(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if show.(api.NodeRestoreJob).Phase != "succeeded" {
-		t.Fatalf("want succeeded %+v", show)
+	got := show.(api.NodeRestoreJob)
+	if got.Phase == "succeeded" {
+		t.Fatalf("staging must not succeed the job: %+v", got)
+	}
+	if got.Phase != "committing" {
+		t.Fatalf("want committing after stage got %+v", got)
+	}
+	if len(got.TargetResults) != 1 || got.TargetResults[0].Phase != "staged" {
+		t.Fatalf("want target staged got %+v", got.TargetResults)
 	}
 	if len(archDst.Staged) != 1 {
 		t.Fatalf("staged %+v", archDst.Staged)
+	}
+
+	if err := hub.ReportRestoreConfirm(context.Background(), job.ID, "web", "web-1.tgz", sum, false, "remap conflict"); err != nil {
+		t.Fatal(err)
+	}
+	showFail, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: job.ID})
+	failJob := showFail.(api.NodeRestoreJob)
+	if failJob.Phase == "succeeded" {
+		t.Fatalf("confirm failure must not succeed: %+v", failJob)
+	}
+	if failJob.Phase != "committing" {
+		t.Fatalf("want committing after confirm fail got %+v", failJob)
+	}
+	if len(failJob.TargetResults) != 1 || failJob.TargetResults[0].Phase != "staged" {
+		t.Fatalf("want still staged after confirm fail %+v", failJob.TargetResults)
+	}
+	if failJob.Error == "" {
+		t.Fatal("want error retained after confirm fail")
+	}
+
+	if err := hub.ReportRestoreConfirm(context.Background(), job.ID, "web", "web-1.tgz", sum, true, ""); err != nil {
+		t.Fatal(err)
+	}
+	showOK, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: job.ID})
+	okJob := showOK.(api.NodeRestoreJob)
+	if okJob.Phase != "succeeded" {
+		t.Fatalf("want succeeded after confirm ok got %+v", okJob)
+	}
+	if len(okJob.TargetResults) != 1 || okJob.TargetResults[0].Phase != "applied" {
+		t.Fatalf("want applied %+v", okJob.TargetResults)
 	}
 
 	archDst.FailStage = true

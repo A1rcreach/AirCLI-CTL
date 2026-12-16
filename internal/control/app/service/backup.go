@@ -77,17 +77,21 @@ func (m *Module) restore(c *module.Call) (any, error) {
 	if len(p.Mounts) > api.BackupMaxMounts {
 		return nil, fault.New(fault.Invalid, "at most %d mounts", api.BackupMaxMounts)
 	}
+	// Always load the cross-node sidecar for job_id binding; remaps in params win for apply.
+	side, err := m.loadRemapsSidecar(c.Ctx, p.Name, p.Archive)
+	if err != nil {
+		return nil, err
+	}
 	remaps := p.Remaps
 	if len(remaps) == 0 {
-		loaded, err := m.loadRemapsSidecar(c.Ctx, p.Name, p.Archive)
-		if err != nil {
-			return nil, err
-		}
-		remaps = loaded
+		remaps = side.Remaps
 	}
 	if len(remaps) > 0 {
-		return m.restoreRemapped(c, rec, p, remaps)
+		res, rerr := m.restoreRemapped(c, rec, p, remaps)
+		m.reportRestoreConfirm(c.Ctx, side, p.Name, p.Archive, rerr)
+		return res, rerr
 	}
+	// Local restore (no remaps) is not a cross-node confirm.
 	return m.restoreLocal(c, rec, p)
 }
 

@@ -14,14 +14,22 @@ type PortablePayload struct {
 	Objects []PortableObject `json:"objects"`
 }
 
-// RestoreMeta is attached to restore work items.
+// RestoreMeta is attached to restore work items (fetch/apply).
 type RestoreMeta struct {
+	JobID         string         `json:"job_id"`
 	ServiceName   string         `json:"service_name"`
 	Archive       string         `json:"archive"`
 	ContentSHA256 string         `json:"content_sha256"`
 	Remaps        []RestoreRemap `json:"remaps"`
-	// StartAfterConfirm is always true: restore must not start the service.
-	StartAfterConfirm bool `json:"start_after_confirm"`
+}
+
+// RemapsSidecar is written next to a staged cross-node archive. service.restore
+// reads remaps from it; job_id + content_sha256 bind the confirm report to the
+// hub restore job. A restore without this sidecar is not a cross-node confirm.
+type RemapsSidecar struct {
+	JobID         string         `json:"job_id"`
+	ContentSHA256 string         `json:"content_sha256"`
+	Remaps        []RestoreRemap `json:"remaps"`
 }
 
 // SyncMeta is attached to sync.extract / sync.apply work.

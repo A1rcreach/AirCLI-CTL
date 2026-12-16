@@ -56,17 +56,16 @@ func serveNodeHub(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App,
 		}()
 		log.Info("node hub listening", "addr", cfg.NodeHub.Listen)
 	}
-	go func() {
-		loop := &nodemod.SpokeLoop{
-			Module: ctl.Node,
-			Dial: func(ctx context.Context, endpoint, caPEM, certPEM, keyPEM string) (nodemod.SessionPeer, error) {
-				c, err := ctlserver.DialNodeSession(ctx, endpoint, caPEM, certPEM, keyPEM)
-				if err != nil {
-					return nil, err
-				}
-				return &ctlserver.TLSSessionPeer{Conn: c, NextID: ids.Random{Clock: clock.System{}}.New}, nil
-			},
+	dial := func(ctx context.Context, endpoint, caPEM, certPEM, keyPEM string) (nodemod.SessionPeer, error) {
+		c, err := ctlserver.DialNodeSession(ctx, endpoint, caPEM, certPEM, keyPEM)
+		if err != nil {
+			return nil, err
 		}
+		return &ctlserver.TLSSessionPeer{Conn: c, NextID: ids.Random{Clock: clock.System{}}.New}, nil
+	}
+	ctl.Node.OutboundDial = dial
+	go func() {
+		loop := &nodemod.SpokeLoop{Module: ctl.Node, Dial: dial}
 		if err := loop.Run(ctx); err != nil && ctx.Err() == nil {
 			log.Error("node spoke loop", "err", err)
 		}

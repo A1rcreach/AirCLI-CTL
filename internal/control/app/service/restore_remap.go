@@ -6,6 +6,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
@@ -22,27 +23,62 @@ func apiRemapsToDomain(in []api.NodeRestoreRemap) []svc.RestoreRemap {
 	return out
 }
 
-func (m *Module) loadRemapsSidecar(ctx context.Context, service, archive string) ([]api.NodeRestoreRemap, error) {
+func domainRemapsToAPI(in []dn.RestoreRemap) []api.NodeRestoreRemap {
+	out := make([]api.NodeRestoreRemap, 0, len(in))
+	for _, r := range in {
+		out = append(out, api.NodeRestoreRemap{
+			RunAsUser: r.RunAsUser, RunAsGroup: r.RunAsGroup,
+			PathFrom: r.PathFrom, PathTo: r.PathTo,
+			PortFrom: r.PortFrom, PortTo: r.PortTo,
+		})
+	}
+	return out
+}
+
+// remapsSidecarInfo is the cross-node sidecar next to a staged archive.
+type remapsSidecarInfo struct {
+	JobID         string
+	ContentSHA256 string
+	Remaps        []api.NodeRestoreRemap
+}
+
+func (m *Module) loadRemapsSidecar(ctx context.Context, service, archive string) (remapsSidecarInfo, error) {
+	var empty remapsSidecarInfo
 	if m.Machine == nil {
-		return nil, nil
+		return empty, nil
 	}
 	name := archive + ".remaps.json"
 	raw, size, err := m.Machine.BackupReadRange(ctx, service, name, 0, api.ArchiveChunkBytes)
 	if err != nil {
 		// No sidecar is fine — local restore without cross-node remaps.
-		return nil, nil
+		return empty, nil
 	}
 	if size == 0 || len(raw) == 0 {
-		return nil, nil
+		return empty, nil
 	}
 	if int64(len(raw)) < size {
-		return nil, fault.New(fault.Internal, "remaps sidecar larger than one chunk")
+		return empty, fault.New(fault.Internal, "remaps sidecar larger than one chunk")
 	}
-	var remaps []api.NodeRestoreRemap
-	if err := json.Unmarshal(raw, &remaps); err != nil {
-		return nil, fault.New(fault.Invalid, "remaps sidecar: %v", err)
+	var side dn.RemapsSidecar
+	if err := json.Unmarshal(raw, &side); err != nil {
+		return empty, fault.New(fault.Invalid, "remaps sidecar: %v", err)
 	}
-	return remaps, nil
+	return remapsSidecarInfo{
+		JobID: side.JobID, ContentSHA256: side.ContentSHA256,
+		Remaps: domainRemapsToAPI(side.Remaps),
+	}, nil
+}
+
+func (m *Module) reportRestoreConfirm(ctx context.Context, side remapsSidecarInfo, service, archive string, restoreErr error) {
+	if side.JobID == "" || m.RestoreConfirm == nil {
+		return
+	}
+	ok := restoreErr == nil
+	errMsg := ""
+	if restoreErr != nil {
+		errMsg = restoreErr.Error()
+	}
+	_ = m.RestoreConfirm.ReportRestoreConfirm(ctx, side.JobID, service, archive, side.ContentSHA256, ok, errMsg)
 }
 
 func (m *Module) applyRemapsToRecord(c *module.Call, rec svc.Record, remaps []api.NodeRestoreRemap) (svc.Record, error) {

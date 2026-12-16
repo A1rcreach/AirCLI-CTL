@@ -195,7 +195,7 @@ func TestDockerRemappedRestoreRebuildsContainer(t *testing.T) {
 		PortFrom: 6379, PortTo: 16379,
 	}}
 	side := filepath.Join(w.DockerArchives, "cache", archive+".remaps.json")
-	if err := os.WriteFile(side, []byte(`[{"run_as_user":"app","run_as_group":"app"}]`), 0o600); err != nil {
+	if err := os.WriteFile(side, []byte(`{"job_id":"","content_sha256":"","remaps":[{"run_as_user":"app","run_as_group":"app"}]}`), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	before := len(e.Requests())

@@ -70,6 +70,12 @@ type Plans interface {
 // Events publishes business events after a change committed.
 type Events = module.TransactionalEvents
 
+// RestoreConfirmReporter tells the hub that a remapped service.restore finished
+// for a staged cross-node archive (node.ReportRestoreConfirm).
+type RestoreConfirmReporter interface {
+	ReportRestoreConfirm(ctx context.Context, jobID, service, archive, contentSHA string, ok bool, errMsg string) error
+}
+
 // Builtin is one of airctl's own services (service.builtin.list): the
 // catalogue is business data; its unit is the one the host agent is
 // configured with (state.host).
@@ -96,6 +102,8 @@ type Module struct {
 	// Requests runs the module's own re-deliveries (service.redeliver as
 	// the rotation's principal).
 	Requests module.Requests
+	// RestoreConfirm reports cross-node restore confirm to the node hub.
+	RestoreConfirm RestoreConfirmReporter
 	// wake asks the re-delivery loop (Run) for a pass
 	once sync.Once
 	wake chan struct{}

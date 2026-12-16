@@ -148,7 +148,7 @@ func (m *Module) collectWork(r Repo, nodeID string, st dn.HubState) ([]api.NodeW
 		if terminal(j.Phase) {
 			continue
 		}
-		meta, _ := json.Marshal(dn.RestoreMeta{ServiceName: j.ServiceName, Archive: j.Archive, ContentSHA256: j.ContentSHA256, Remaps: j.Remaps, StartAfterConfirm: true})
+		meta, _ := json.Marshal(dn.RestoreMeta{JobID: j.ID, ServiceName: j.ServiceName, Archive: j.Archive, ContentSHA256: j.ContentSHA256, Remaps: j.Remaps})
 		ready, parts, err := restoreChunksReady(r, j.ID)
 		if err != nil {
 			return nil, err
@@ -161,7 +161,7 @@ func (m *Module) collectWork(r Repo, nodeID string, st dn.HubState) ([]api.NodeW
 			continue
 		}
 		for _, tr := range j.TargetResults {
-			if tr.NodeID != nodeID || tr.Phase == dn.TargetApplied || tr.Phase == dn.TargetFailed {
+			if tr.NodeID != nodeID || tr.Phase == dn.TargetApplied || tr.Phase == dn.TargetFailed || tr.Phase == dn.TargetStaged {
 				continue
 			}
 			idx := applyNextIndex(tr)
@@ -238,6 +238,15 @@ func (m *Module) workReport(c *module.Call) (any, error) {
 				return m.onRestoreApplyReport(r, job, p, now)
 			}
 			return fault.New(fault.NotFound, "job %s not found", jobID)
+		case "confirm":
+			job, ok, err := r.RestoreGet(jobID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return fault.New(fault.NotFound, "restore %s not found", jobID)
+			}
+			return m.onRestoreConfirmReport(r, job, p, now)
 		default:
 			return fault.New(fault.Invalid, "unknown work kind %s", kind)
 		}

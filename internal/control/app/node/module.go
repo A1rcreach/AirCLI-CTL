@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math/big"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -34,6 +35,11 @@ type Module struct {
 	Plans      PlanApplier
 	Archives   ArchiveStore
 	EnrollDial EnrollDialer
+	// OutboundDial opens a hub session for spoke-side confirm reports.
+	OutboundDial DialFunc
+
+	confirmMu       sync.Mutex
+	pendingConfirms []pendingConfirm
 }
 
 // Name is the module name.

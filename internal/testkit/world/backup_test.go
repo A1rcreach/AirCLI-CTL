@@ -20,7 +20,7 @@ func detail(r api.OpResult, key string) string {
 }
 
 // A docker service's archive holds its container's configuration and
-// the data of its mounts; restore (admin, critical, alone in its plan)
+// the data of its mounts; restore (admin, critical)
 // puts chosen mounts back, the container stopped meanwhile; an archive
 // of another image is refused; a registered container is archived but
 // never restored into.
@@ -154,5 +154,92 @@ func TestServiceTemplates(t *testing.T) {
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "t-nginx"}, nil)
 	if c, ok := w.Docker.ContainerByName("t-nginx"); !ok || c.Status != "running" || c.Image != "nginx:1.27" {
 		t.Fatalf("t-nginx: %+v", c)
+	}
+}
+
+// Remapped restore rebuilds the managed container from the remapped Spec
+// (run identity, bind path, host port), writes archive data into the new
+// bind, and leaves the service stopped for an explicit service.start.
+func TestDockerRemappedRestoreRebuildsContainer(t *testing.T) {
+	w := New(t)
+	st := dockerState()
+	st.Images = append(st.Images, fakedocker.Image{ID: "sha256:" + strings.Repeat("d", 64), Tags: []string{"redis:7"}, Size: 1 << 20, Created: 1796000000})
+	w.StartDocker(st, fakedocker.Options{})
+	var list api.ServiceTemplateListResult
+	w.Must("bob", api.OpServiceTemplateList, api.Empty{}, &list)
+	var spec api.ServiceSpec
+	for _, tpl := range list.Templates {
+		if tpl.ID == "redis" {
+			spec = tpl.Spec
+			break
+		}
+	}
+	spec.Name = "cache"
+	spec.Runtime.Docker.User = "999:999"
+	w.Must("alice", api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: spec}, nil)
+	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "cache"}, nil)
+	c, ok := w.Docker.ContainerByName("cache")
+	if !ok || c.Status != "running" || c.User != "999:999" {
+		t.Fatalf("installed: %+v", c)
+	}
+	bind := "/aircreach/container/cache/data"
+	e := w.Docker
+	e.SetData("bind:"+bind, map[string]string{"dump.rdb": "v1"})
+	var res api.OpResult
+	w.Must("alice", api.OpServiceBackup, api.ServiceBackupParams{Name: "cache"}, &res)
+	archive := detail(res, "archive")
+	e.SetData("bind:"+bind, map[string]string{"dump.rdb": "changed"})
+	remaps := []api.NodeRestoreRemap{{
+		RunAsUser: "app", RunAsGroup: "app",
+		PathFrom: "data", PathTo: "data-b",
+		PortFrom: 6379, PortTo: 16379,
+	}}
+	w.Must("alice", api.OpServiceRestore, api.ServiceRestoreParams{Name: "cache", Archive: archive, Remaps: remaps}, nil)
+	c, ok = w.Docker.ContainerByName("cache")
+	if !ok {
+		t.Fatal("container missing after remapped restore")
+	}
+	if c.User != "app:app" {
+		t.Fatalf("user not remapped on container: %q", c.User)
+	}
+	if c.Status == "running" {
+		t.Fatalf("remapped restore must leave container stopped, got %s", c.Status)
+	}
+	newBind := "/aircreach/container/cache/data-b"
+	foundNew := false
+	for _, m := range c.Mounts {
+		if m.Type == "bind" && m.Source == newBind && m.Destination == "/data" {
+			foundNew = true
+		}
+		if m.Type == "bind" && m.Source == bind {
+			t.Fatalf("old bind still present: %+v", c.Mounts)
+		}
+	}
+	if !foundNew {
+		t.Fatalf("new bind missing: %+v", c.Mounts)
+	}
+	portOK := false
+	for _, p := range c.Ports {
+		if p.ContainerPort == 6379 && p.HostPort == 16379 {
+			portOK = true
+		}
+		if p.HostPort == 6379 {
+			t.Fatalf("old host port still published: %+v", c.Ports)
+		}
+	}
+	if !portOK {
+		t.Fatalf("port not remapped: %+v", c.Ports)
+	}
+	if d := e.Data("bind:" + newBind); d["dump.rdb"] != "v1" {
+		t.Fatalf("data not on remapped path: %v", d)
+	}
+	var info api.ServiceInfo
+	w.Must("alice", api.OpServiceStatus, api.NameParams{Name: "cache"}, &info)
+	if info.Desired.State != "stopped" {
+		t.Fatalf("desired after remapped restore: %+v", info.Desired)
+	}
+	adoptContainer(t, w, "web")
+	if err := w.As("alice", api.OpServiceRestore, api.ServiceRestoreParams{Name: "web", Archive: "x.tar.gz", Remaps: remaps}, nil); Code(err) != api.CodeConflict {
+		t.Fatalf("adopted remapped restore: %v", err)
 	}
 }

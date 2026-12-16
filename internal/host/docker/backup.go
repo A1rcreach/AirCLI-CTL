@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"path"
@@ -46,9 +47,11 @@ const (
 
 // backupParams is the payload of backup and restore.
 type backupParams struct {
-	Name    string   `json:"name"`
-	Archive string   `json:"archive"`
-	Mounts  []string `json:"mounts,omitempty"`
+	Name         string        `json:"name"`
+	Archive      string        `json:"archive"`
+	Mounts       []string      `json:"mounts,omitempty"`
+	Create       *createParams `json:"create,omitempty"`
+	LeaveStopped bool          `json:"leave_stopped,omitempty"`
 }
 
 // backupHead is container.json: the container as it was (its inspect
@@ -463,24 +466,33 @@ func (b *Backend) restoreArchiveTarget(ctx context.Context, r *spi.Ref, params [
 	return c, p, a, pick, nil
 }
 
-// restoreArchive stops the container (when it runs), puts each mount's data
-// back (PUT /containers/{id}/archive into the mount's parent: files of
-// the archive replace those of the same name, others stay) and starts it
-// again when it ran.
-func (b *Backend) restoreArchive(ctx context.Context, r *spi.Ref, params []byte) error {
-	c, p, a, pick, err := b.restoreArchiveTarget(ctx, r, params)
+// restoreArchive puts each mount data back. Without Create it stops the
+// existing container while writing and starts it again when it ran (local
+// restore). With Create it removes the old container, creates one from the
+// remapped contract, writes mounts into it, and leaves it stopped when
+// LeaveStopped is set (cross-node remapped restore); the new Ref is returned
+// so the host agent registration follows the container.
+func (b *Backend) restoreArchive(ctx context.Context, r *spi.Ref, params []byte) (*spi.Ref, error) {
+	p, err := b.decodeBackup(params)
 	if err != nil {
-		return err
+		return nil, err
+	}
+	if p.Create != nil {
+		return b.restoreArchiveRemapped(ctx, r, p)
+	}
+	c, _, a, pick, err := b.restoreArchiveTarget(ctx, r, params)
+	if err != nil {
+		return nil, err
 	}
 	tr, _, done, err := b.openArchive(p.Name, p.Archive)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer done()
 	wasRunning := running(a.State.Status)
 	if wasRunning {
 		if err := b.api().post(ctx, idPath(c.ID, "/stop")); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	rerr := b.putMounts(ctx, tr, c.ID, pick)
@@ -489,7 +501,66 @@ func (b *Backend) restoreArchive(ctx context.Context, r *spi.Ref, params []byte)
 			rerr = err
 		}
 	}
-	return rerr
+	return nil, rerr
+}
+
+// restoreArchiveRemapped rebuilds the managed container from Create, writes
+// archive mount data into the new container, and leaves it stopped when
+// LeaveStopped is set.
+func (b *Backend) restoreArchiveRemapped(ctx context.Context, r *spi.Ref, p backupParams) (*spi.Ref, error) {
+	create := *p.Create
+	if err := checkImages(create.Image); err != nil {
+		return nil, err
+	}
+	tr, head, done, err := b.openArchive(p.Name, p.Archive)
+	if err != nil {
+		return nil, err
+	}
+	defer done()
+	if create.Image != head.Image {
+		return nil, fault.New(fault.Conflict, "archive %s was made from image %s; create uses %s", p.Archive, head.Image, create.Image)
+	}
+	var pick []backupMount
+	for _, m := range head.Mounts {
+		if len(p.Mounts) == 0 || slices.Contains(p.Mounts, m.Target) {
+			pick = append(pick, m)
+		}
+	}
+	for _, n := range p.Mounts {
+		if !slices.ContainsFunc(pick, func(m backupMount) bool { return m.Target == n }) {
+			return nil, fault.New(fault.Invalid, "archive %s holds no data for %s", p.Archive, n)
+		}
+	}
+	if len(pick) == 0 {
+		return nil, fault.New(fault.Invalid, "archive %s holds no mount data", p.Archive)
+	}
+	for _, m := range pick {
+		if !slices.ContainsFunc(create.Mounts, func(x mountSpec) bool { return x.Target == m.Target }) {
+			return nil, fault.New(fault.Conflict, "create has no mount at %s for archive data", m.Target)
+		}
+	}
+	if c, err := object(r, extRestore); err == nil {
+		_ = b.api().post(ctx, idPath(c.ID, "/stop"))
+		if err := b.api().call(ctx, http.MethodDelete, idPath(c.ID, "?force=true&v=false"), nil, nil, ActTimeout, 64<<10, nil); err != nil {
+			return nil, err
+		}
+	} else if !errors.Is(err, fault.NotFound) {
+		return nil, err
+	}
+	ref, err := b.create(ctx, create)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.putMounts(ctx, tr, ref.Docker.ID, pick); err != nil {
+		_ = b.api().call(ctx, http.MethodDelete, idPath(ref.Docker.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
+		return nil, err
+	}
+	if p.LeaveStopped {
+		if err := b.api().post(ctx, idPath(ref.Docker.ID, "/stop")); err != nil {
+			return nil, err
+		}
+	}
+	return ref, nil
 }
 
 func (b *Backend) putMounts(ctx context.Context, tr *tar.Reader, id string, pick []backupMount) error {

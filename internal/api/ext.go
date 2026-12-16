@@ -227,7 +227,7 @@ var Extensions = []ExtDescriptor{
 	extWrite[ExtServiceParams]("docker", ExtDockerComposeRebuild, ExtScopeService, DangerNormal, UndoFinal),
 	{Runtime: "docker", Name: ExtDockerBackup, Scope: ExtScopeService, Effect: ExtEffectWrite, Danger: DangerNormal, Undo: UndoReversible,
 		PlanOnly: true, New: p[ExtBackupParams](), Result: res[OpResult]()},
-	{Runtime: "docker", Name: ExtDockerRestore, Scope: ExtScopeService, Effect: ExtEffectWrite, Danger: DangerHigh, Undo: UndoFinal,
+	{Runtime: "docker", Name: ExtDockerRestore, Scope: ExtScopeService, Effect: ExtEffectWrite, Danger: DangerHigh, Undo: UndoReversible,
 		PlanOnly: true, New: p[ExtBackupParams](), Result: res[OpResult]()},
 	extRead[ExtServiceParams, ExtBackupsResult]("docker", ExtDockerBackups, ExtScopeService, ""),
 	extRead[ExtServiceParams, ExtImageCheckResult]("docker", ExtDockerImageCheck, ExtScopeService, ""),

@@ -56,10 +56,12 @@ func (m *Module) backupContainer(c *module.Call, rec svc.Record, mounts []string
 }
 
 // restore puts an archive's mount data back into a docker service's
-// container (adopted, or managed and installed): the container is
-// stopped while it is written and started again when it ran. Final and
-// alone in its plan; the archive must come from the image the container
-// runs (service.restore).
+// container. Without remaps (local restore) the existing container is
+// stopped while mounts are written and started again when it ran. With
+// remaps (cross-node) the managed container is rebuilt from the remapped
+// Spec, archive data is written into the new mounts, and the service is
+// left stopped for an explicit service.start. Final and alone in its plan
+// (service.restore).
 func (m *Module) restore(c *module.Call) (any, error) {
 	p := c.Params.(*api.ServiceRestoreParams)
 	rec, _, err := m.load(c.Ctx, p.Name)
@@ -68,12 +70,6 @@ func (m *Module) restore(c *module.Call) (any, error) {
 	}
 	if err := stale(c, rec); err != nil {
 		return nil, err
-	}
-	if err := dockerContainer(rec); err != nil {
-		return nil, err
-	}
-	if why := lifecycleRefusal(rec); why != "" {
-		return nil, fault.New(fault.Conflict, "%s", why)
 	}
 	if p.Archive == "" || path.Base(p.Archive) != p.Archive {
 		return nil, fault.New(fault.Invalid, "%q is not an archive file name (service ext docker backup list)", p.Archive)
@@ -90,16 +86,19 @@ func (m *Module) restore(c *module.Call) (any, error) {
 		remaps = loaded
 	}
 	if len(remaps) > 0 {
-		next, err := m.applyRemapsToRecord(c, rec, remaps)
-		if err != nil {
-			return nil, err
-		}
-		if svc.Digest(next.Spec) != svc.Digest(rec.Spec) {
-			if _, err := m.put(c, next, rec.Revision, event{api.EventServiceUpdated, p.Name, "restore remaps"}, nil, nil); err != nil {
-				return nil, err
-			}
-			rec = next
-		}
+		return m.restoreRemapped(c, rec, p, remaps)
+	}
+	return m.restoreLocal(c, rec, p)
+}
+
+// restoreLocal is the in-place mount restore (no remaps): same container,
+// started again when it ran.
+func (m *Module) restoreLocal(c *module.Call, rec svc.Record, p *api.ServiceRestoreParams) (any, error) {
+	if err := dockerContainer(rec); err != nil {
+		return nil, err
+	}
+	if why := lifecycleRefusal(rec); why != "" {
+		return nil, fault.New(fault.Conflict, "%s", why)
 	}
 	before, err := m.observe(c.Ctx, p.Name, false)
 	if err != nil {
@@ -117,6 +116,54 @@ func (m *Module) restore(c *module.Call) (any, error) {
 		return nil, err
 	}
 	return result(st, fmt.Sprintf("archive %s restored into service %s", p.Archive, p.Name)), nil
+}
+
+// restoreRemapped rebuilds an installed managed docker container from the
+// remapped Spec, writes archive data into the new mounts, and leaves the
+// service stopped. The service record must already exist on the target;
+// remapped restore does not invent a Spec from an archive alone.
+func (m *Module) restoreRemapped(c *module.Call, rec svc.Record, p *api.ServiceRestoreParams, remaps []api.NodeRestoreRemap) (any, error) {
+	if !managedContainer(rec) {
+		return nil, fault.New(fault.Conflict, "remapped restore rebuilds the container from Spec; service %s must be a managed docker service (create and install it on the target first)", p.Name)
+	}
+	if !rec.Installed {
+		return nil, fault.New(fault.Conflict, "remapped restore requires service %s installed on the target (service.install), then confirm restore so the remapped Spec can replace the container", p.Name)
+	}
+	if why := lifecycleRefusal(rec); why != "" {
+		return nil, fault.New(fault.Conflict, "%s", why)
+	}
+	next, err := m.applyRemapsToRecord(c, rec, remaps)
+	if err != nil {
+		return nil, err
+	}
+	next.Installed = true
+	next.Spec.Desired.State = svc.RunStopped
+	next.Spec.Runtime.Docker = cloneDocker(next.Spec.Runtime.Docker)
+	// keep Docker.ID so register and restore Expect still name the container being replaced; Bind updates it after create
+	h, err := m.Machine.Host(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	create := dockerCreate(h.Root, next.Spec)
+	before, err := m.observe(c.Ctx, p.Name, false)
+	if err != nil {
+		return nil, err
+	}
+	if sup := before.Capabilities.Ext[api.ExtDockerRestore]; !sup.OK {
+		return nil, fault.New(fault.Unsupported, "restore of service %s: %s", p.Name, sup.Reason)
+	}
+	act, err := extStep(p.Name, api.ExtDockerRestore, rec.Spec.Identity(), api.ExtBackupParams{
+		Name: p.Name, Archive: p.Archive, Mounts: p.Mounts,
+		Create: &create, LeaveStopped: true,
+	})
+	if err != nil {
+		return nil, err
+	}
+	st, err := m.put(c, next, rec.Revision, event{api.EventServiceExtApplied, p.Name, api.ExtDockerRestore}, nil, []api.Step{act})
+	if err != nil {
+		return nil, err
+	}
+	return result(st, fmt.Sprintf("archive %s restored into remapped service %s (stopped; service.start to run)", p.Archive, p.Name)), nil
 }
 
 func (m *Module) templateList(*module.Call) (any, error) {

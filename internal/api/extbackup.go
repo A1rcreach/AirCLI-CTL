@@ -1,20 +1,19 @@
 package api
 
-// Backup and restore of a docker service (its container's configuration
+// Backup and restore of a docker service (its container configuration
 // with the data of chosen mounts), and the image update hint.
+// Backup and restore cover Docker services only (not systemd).
 const (
 	ExtDockerBackup     = "backup"      // plan step of service.backup
 	ExtDockerRestore    = "restore"     // plan step of service.restore
-	ExtDockerBackups    = "backup.list" // the service's archives
-	ExtDockerImageCheck = "image.check" // is the registry's image newer
+	ExtDockerBackups    = "backup.list" // the service archives
+	ExtDockerImageCheck = "image.check" // is the registry image newer
 )
 
 // OpServiceRestore puts the data of an archive service.backup made back
-// into a docker service's container.
+// into a docker service container.
 const OpServiceRestore Op = "service.restore"
 
-// BackupMaxMount bounds the data of one mount in an archive; BackupMaxMounts
-// the mounts of one; BackupMaxList the archives backup.list reports.
 const (
 	BackupMaxMount  = 4 << 30
 	BackupMaxMounts = 16
@@ -22,8 +21,7 @@ const (
 )
 
 // ServiceBackupParams: Mounts are the container paths (mount targets) a
-// docker service's archive holds (none: every bind and volume mount); a
-// systemd service's archive is its service directory (no Mounts).
+// docker service archive holds (none: every bind and volume mount).
 type ServiceBackupParams struct {
 	Name   string   `json:"name"`
 	Mounts []string `json:"mounts,omitempty"`
@@ -33,6 +31,8 @@ type ServiceBackupParams struct {
 // the ones of it to restore (none: all it holds). Remaps adapt run identity,
 // bind paths and host ports for cross-node restore (optional: when empty,
 // service.restore loads the remaps sidecar staged next to the archive).
+// With remaps, restore rebuilds the managed container from the remapped
+// Spec then writes archive data; the service is left stopped.
 type ServiceRestoreParams struct {
 	Name    string             `json:"name"`
 	Archive string             `json:"archive"`
@@ -41,19 +41,22 @@ type ServiceRestoreParams struct {
 }
 
 // ExtBackupParams is the payload of the plan steps backup and restore.
+// Create, when set, rebuilds the managed container from that contract
+// before writing mount data (cross-node remapped restore). LeaveStopped
+// leaves the container stopped after restore (remapped restore always
+// sets it; local restore omits Create and keeps prior start-if-was-running).
 type ExtBackupParams struct {
-	Name    string   `json:"name"`
-	Archive string   `json:"archive"`
-	Mounts  []string `json:"mounts,omitempty"`
+	Name         string        `json:"name"`
+	Archive      string        `json:"archive"`
+	Mounts       []string      `json:"mounts,omitempty"`
+	Create       *DockerCreate `json:"create,omitempty"`
+	LeaveStopped bool          `json:"leave_stopped,omitempty"`
 }
 
-// ExtBackupsResult lists a service's archives, newest first.
 type ExtBackupsResult struct {
 	Archives []BackupArchive `json:"archives"`
 }
 
-// BackupArchive is one archive: when it was made, from which container
-// and image, and the mounts it holds.
 type BackupArchive struct {
 	Archive   string   `json:"archive"`
 	Size      int64    `json:"size"`
@@ -63,9 +66,6 @@ type BackupArchive struct {
 	Mounts    []string `json:"mounts"`
 }
 
-// ExtImageCheckResult compares the container's image with the registry:
-// Local are the digests the engine has for it, Remote the registry's
-// for its tag; Update says the registry has another one.
 type ExtImageCheckResult struct {
 	Image  string   `json:"image"`
 	Local  []string `json:"local"`
@@ -73,18 +73,15 @@ type ExtImageCheckResult struct {
 	Update bool     `json:"update"`
 }
 
-// ServiceTemplate is a built-in contract of a managed container: a
-// service.create fills in its name (and may change anything else).
 type ServiceTemplate struct {
 	ID          string      `json:"id"`
 	Description string      `json:"description"`
 	Spec        ServiceSpec `json:"spec"`
 }
 
-// OpServiceTemplateList lists the built-in templates.
 const OpServiceTemplateList Op = "service.template.list"
 
-// ServiceTemplateListResult lists the built-in templates by ID.
 type ServiceTemplateListResult struct {
 	Templates []ServiceTemplate `json:"templates"`
 }
+

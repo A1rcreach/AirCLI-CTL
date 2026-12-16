@@ -327,10 +327,28 @@ func (b *Backend) ExtUndoOf(ctx context.Context, r *spi.Ref, name string, params
 	case extBackup:
 		return b.backupUndoOf(r, params)
 	case extRestore:
+		p, err := b.decodeBackup(params)
+		if err != nil {
+			return nil, err
+		}
+		if p.Create != nil {
+			if err := checkImages(p.Create.Image); err != nil {
+				return nil, err
+			}
+			_, head, done, err := b.openArchive(p.Name, p.Archive)
+			if err != nil {
+				return nil, err
+			}
+			done()
+			if p.Create.Image != head.Image {
+				return nil, fault.New(fault.Conflict, "archive %s was made from image %s; create uses %s", p.Archive, head.Image, p.Create.Image)
+			}
+			return nil, nil
+		}
 		if _, _, _, _, err := b.restoreArchiveTarget(ctx, r, params); err != nil {
 			return nil, err
 		}
-		return []byte("{}"), nil
+		return nil, nil
 	case extRecreate:
 		c, err := object(r, name)
 		if err != nil {
@@ -378,7 +396,7 @@ func (b *Backend) ExtAct(ctx context.Context, r *spi.Ref, name string, params []
 	case extBackup:
 		return nil, b.backup(ctx, r, params)
 	case extRestore:
-		return nil, b.restoreArchive(ctx, r, params)
+		return b.restoreArchive(ctx, r, params)
 	case extComposeWrite, extComposeRebuild:
 		p, err := composeRef(r)
 		if err != nil {

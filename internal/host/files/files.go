@@ -195,6 +195,11 @@ func (r *Root) List(abs string) ([]string, error) {
 // AssertSealedChain verifies only root controls abs.
 func (r *Root) AssertSealedChain(abs string) error { return fsx.AssertSealedChain(abs) }
 
+// AssertSealedStableLink verifies a whitelist symlink and its sealed target.
+func (r *Root) AssertSealedStableLink(abs string) error {
+	return fsx.AssertSealedStableLink(abs)
+}
+
 // AssertSealedTree verifies a whole tree is root-controlled.
 func (r *Root) AssertSealedTree(abs string) error { return fsx.AssertSealedTree(abs) }
 

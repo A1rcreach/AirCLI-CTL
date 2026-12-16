@@ -25,7 +25,7 @@ import (
 // (present after a committed import, gone after a committed delete).
 func TestCR_CTLCertCrash(t *testing.T) {
 	const name = "crctlc"
-	dir := root + "/.system/state/certs/" + name
+	dir := root + "/.airctl/state/certs/" + name
 	k, _ := ecdsa.GenerateKey(elliptic.P256(), nil)
 	der, _ := x509.MarshalPKCS8PrivateKey(k)
 	ca, _ := ecdsa.GenerateKey(elliptic.P256(), nil)

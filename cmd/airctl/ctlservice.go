@@ -24,7 +24,7 @@ import (
 // ctlServiceCmd runs the control service (systemd runs it as its own account
 // behind the gateway module).
 func ctlServiceCmd() *cobra.Command {
-	var config string
+	var config, database string
 	c := &cobra.Command{Use: "ctl-service", Short: "control service: the HTTP service of the web console (run by systemd)", Hidden: true, Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			b, err := os.ReadFile(config)
@@ -34,6 +34,10 @@ func ctlServiceCmd() *cobra.Command {
 			cfg, err := ctlserver.Parse(b)
 			if err != nil {
 				return err
+			}
+			dbPath := ctlserver.DatabasePath
+			if database != "" {
+				dbPath = database
 			}
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
@@ -47,7 +51,7 @@ func ctlServiceCmd() *cobra.Command {
 				return err
 			}
 			// a fresh ctl.db records the current key's ID with its schema
-			db, err := ctlsqlite.Open(cfg.DatabaseFile(), cur.ID())
+			db, err := ctlsqlite.Open(dbPath, cur.ID())
 			if err != nil {
 				return err
 			}
@@ -124,6 +128,7 @@ func ctlServiceCmd() *cobra.Command {
 			}
 			return nil
 		}}
+	c.Flags().StringVar(&database, "database", "", "control database path (layout-derived; set by the unit)")
 	c.Flags().StringVar(&config, "config", ctlserver.ConfigPath, "control service configuration")
 	return c
 }

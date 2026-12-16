@@ -125,7 +125,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Sshd:     &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig, DropIn: dsshd.DropInName},
 		SshUnit:  cfg.SshUnit, AptGet: cfg.AptGet,
 		Creds: creds, ControlUnit: ctlUnit(cfg), MasterKeyDropIn: install.MasterKeyDropIn(cfg), DaemonUnit: install.ServiceUnit,
-		CredExec: install.BinLink,
+		CredExec: layout.BinLink,
 		CTLUID:   ctlUID, CTLUser: ctlUser, AgentSettings: daemonSettings(cfg),
 	}
 	// the watch lives as long as the process

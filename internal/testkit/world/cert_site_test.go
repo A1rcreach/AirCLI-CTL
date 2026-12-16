@@ -61,7 +61,7 @@ func pemKey(k *ecdsa.PrivateKey) []byte {
 func TestSiteCertIntents(t *testing.T) {
 	w := New(t)
 	rd := func(p string) []byte { b, _, _ := w.Files.ReadFile(p, 1<<20); return b }
-	const d = "/aircreach/.system/state/certs/www/"
+	const d = "/aircreach/.airctl/state/certs/www/"
 	domains := []string{"www.example.org", "example.org"}
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), nil)
 	p := sitePlan("ctl:site-1", siteStep(api.IntentCertKeyImport, "www", "", api.CertKeyImport{Key: pemKey(key)}))

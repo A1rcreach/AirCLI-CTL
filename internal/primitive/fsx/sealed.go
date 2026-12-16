@@ -133,3 +133,86 @@ func sealedEntry(d *Dir, name, p string, depth int) error {
 	}
 	return nil
 }
+
+
+// AssertSealedStableLink verifies a whitelist symlink used as a stable
+// program entry (for example /usr/local/bin/airctl). Only abs itself may be
+// a symlink and must be root-owned. Every ancestor of abs, and the resolved
+// target plus its ancestors, must be sealed (root-owned directories; the
+// target a regular file not group/other-writable). Further symlinks are
+// refused. Callers decide which paths may use this check.
+func AssertSealedStableLink(abs string) error {
+	if !strings.HasPrefix(abs, "/") || path.Clean(abs) != abs {
+		return unsafe(abs, "not a normalized absolute path")
+	}
+	if err := assertAncestorsSealed(path.Dir(abs)); err != nil {
+		return err
+	}
+	parent, name, err := OpenParent(abs)
+	if err != nil {
+		return err
+	}
+	defer parent.Close()
+	st, err := parent.Lstat(name)
+	if err != nil {
+		return err
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFLNK {
+		return unsafe(abs, "not a symlink")
+	}
+	if st.Uid != 0 {
+		return unsafe(abs, "symlink not owned by root (uid %d)", st.Uid)
+	}
+	target, err := parent.Readlink(name)
+	if err != nil {
+		return err
+	}
+	if !path.IsAbs(target) {
+		target = path.Join(path.Dir(abs), target)
+	}
+	return AssertSealedChain(path.Clean(target))
+}
+
+// assertAncestorsSealed checks every directory from / through abs is a
+// sealed directory with no symlinks on the path. abs must name a directory.
+func assertAncestorsSealed(abs string) error {
+	if !strings.HasPrefix(abs, "/") || path.Clean(abs) != abs {
+		return unsafe(abs, "not a normalized absolute path")
+	}
+	cur, err := OpenDir("/")
+	if err != nil {
+		return err
+	}
+	defer func() { cur.Close() }()
+	if err := checkAncestor("/", cur); err != nil {
+		return err
+	}
+	if abs == "/" {
+		return nil
+	}
+	parts := strings.Split(strings.TrimPrefix(abs, "/"), "/")
+	sofar := "/"
+	for _, c := range parts {
+		if c == "" {
+			continue
+		}
+		sofar = path.Join(sofar, c)
+		st, err := cur.Lstat(c)
+		if err != nil {
+			return err
+		}
+		if st.Mode&unix.S_IFMT == unix.S_IFLNK {
+			return unsafe(sofar, "symlink")
+		}
+		next, err := cur.OpenDir(c)
+		if err != nil {
+			return err
+		}
+		cur.Close()
+		cur = next
+		if err := checkAncestor(sofar, cur); err != nil {
+			return err
+		}
+	}
+	return nil
+}

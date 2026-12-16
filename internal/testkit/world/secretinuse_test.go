@@ -27,7 +27,7 @@ func agentWithSecret(t *testing.T, w *World) {
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "agent"}, nil)
 }
 
-const firstCred = "/aircreach/.system/state/secrets/agent/token/1.cred"
+const firstCred = "/aircreach/.airctl/state/secrets/agent/token/1.cred"
 
 // CTL layer: when re-delivering a rotated secret fails, the binding still
 // records version 1 as delivered and prune refuses to remove it; the
@@ -132,7 +132,7 @@ func TestSecretVersionOwnedDigest(t *testing.T) {
 	if err := secretSet(w, "alice", "x", []byte("owned-value")); err != nil {
 		t.Fatal(err)
 	}
-	f := "/aircreach/.system/state/secrets/x/1.cred"
+	f := "/aircreach/.airctl/state/secrets/x/1.cred"
 	cipher, _, err := w.Files.ReadFile(f, 1<<20)
 	if err != nil {
 		t.Fatal(err)

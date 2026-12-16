@@ -76,12 +76,12 @@ func TestSecretLifecycleNeverLeaksTheValue(t *testing.T) {
 	if err := secretSet(w, "alice", "agent/token", first); err != nil {
 		t.Fatal(err)
 	}
-	cred := "/aircreach/.system/state/secrets/agent/token/1.cred"
+	cred := "/aircreach/.airctl/state/secrets/agent/token/1.cred"
 	data, fi, err := w.Files.ReadFile(cred, 1<<20)
 	if err != nil || fi.Mode != 0o600 || fi.UID != 0 || !bytes.Equal(w.Creds.Decrypt(data), first) {
 		t.Fatalf("version file %+v %v", fi, err)
 	}
-	if fi, err := w.Files.Stat("/aircreach/.system/state/secrets/agent"); err != nil || fi.Mode != 0o700 {
+	if fi, err := w.Files.Stat("/aircreach/.airctl/state/secrets/agent"); err != nil || fi.Mode != 0o700 {
 		t.Fatalf("secret dir %+v %v", fi, err)
 	}
 	if err := create(w, "alice", "agent", func(s *api.ServiceSpec) {
@@ -140,7 +140,7 @@ func TestSecretLifecycleNeverLeaksTheValue(t *testing.T) {
 	w.Must("alice", api.OpServiceDelete, api.NameParams{Name: "agent"}, nil)
 	w.Must("alice", api.OpSecretDelete, api.NameParams{Name: "agent/token"}, nil)
 	for p := range w.Files.M {
-		if strings.HasPrefix(p, "/aircreach/.system/state/secrets/") {
+		if strings.HasPrefix(p, "/aircreach/.airctl/state/secrets/") {
 			t.Fatalf("left behind: %s", p)
 		}
 	}
@@ -219,7 +219,7 @@ func TestSecretRules(t *testing.T) {
 		t.Fatal("rotation with an undecryptable version succeeded")
 	}
 	w.Creds.FailCheck = false
-	if w.Files.M["/aircreach/.system/state/secrets/x/2.cred"] != nil {
+	if w.Files.M["/aircreach/.airctl/state/secrets/x/2.cred"] != nil {
 		t.Fatal("failed version file kept")
 	}
 	var info api.SecretInfo

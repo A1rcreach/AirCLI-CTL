@@ -216,11 +216,12 @@ func (s *Store) Restore(m *port.Manifest, e port.SnapshotEntry) error {
 	isDir := exists && cur.Mode&fsx.TypeMask == fsx.TypeDir
 	switch e.Kind {
 	case port.SnapAbsent:
-		if !exists {
+		// A path that did not exist at snapshot time must not be wiped on
+		// rollback: install may have created a directory tree with live
+		// data underneath. Leave directories in place; only remove a plain
+		// file or symlink that install created in that slot.
+		if !exists || isDir {
 			return nil
-		}
-		if isDir {
-			return d.RemoveTree(name)
 		}
 		return d.Remove(name)
 	case port.SnapDir:

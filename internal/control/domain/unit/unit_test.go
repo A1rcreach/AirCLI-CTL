@@ -72,12 +72,12 @@ func TestOverridesCredentials(t *testing.T) {
 		{Name: "cfg", Ref: "secret://cfg", Deliver: "file"}}
 	s.Runtime.Systemd.Unit.Hardening = service.HardeningRelaxed
 	o := Options{Root: "/aircreach", CredExec: "/usr/local/bin/airctl",
-		CredentialPaths: map[string]string{"tok": "/aircreach/.system/state/secrets/agent-token/1.cred", "cfg": "/aircreach/.system/state/secrets/cfg/3.cred"}}
+		CredentialPaths: map[string]string{"tok": "/aircreach/.airctl/state/secrets/agent-token/1.cred", "cfg": "/aircreach/.airctl/state/secrets/cfg/3.cred"}}
 	got, err := Overrides(s, o)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c, _ := field(got, "LoadCredentialEncrypted"); !slices.Equal(c.Values, []string{"tok:/aircreach/.system/state/secrets/agent-token/1.cred", "cfg:/aircreach/.system/state/secrets/cfg/3.cred"}) {
+	if c, _ := field(got, "LoadCredentialEncrypted"); !slices.Equal(c.Values, []string{"tok:/aircreach/.airctl/state/secrets/agent-token/1.cred", "cfg:/aircreach/.airctl/state/secrets/cfg/3.cred"}) {
 		t.Fatalf("credentials %+v", c)
 	}
 	if n, _ := field(got, "NoNewPrivileges"); n.Values[0] != "no" {
@@ -107,7 +107,7 @@ func TestDependsOnNotRendered(t *testing.T) {
 // (systemd would run it on every reload); the host agent's floor refuses one
 // (TestPlanDropInFloor, "exec-reload").
 func TestNoExecReloadInDropIn(t *testing.T) {
-	for _, o := range []Options{{Root: "/aircreach"}, {Root: "/aircreach", CredentialPaths: map[string]string{"token": "/aircreach/.system/state/creds/web/token.cred"}, CredExec: "/usr/local/bin/airctl"}} {
+	for _, o := range []Options{{Root: "/aircreach"}, {Root: "/aircreach", CredentialPaths: map[string]string{"token": "/aircreach/.airctl/state/creds/web/token.cred"}, CredExec: "/usr/local/bin/airctl"}} {
 		fs, err := Overrides(spec(), o)
 		if err != nil {
 			t.Fatal(err)

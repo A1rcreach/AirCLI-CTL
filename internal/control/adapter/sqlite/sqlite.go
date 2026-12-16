@@ -2,8 +2,8 @@
 // pure Go): every business table — accounts, sessions, roles and their
 // versions, OIDC, audit, full service specs, grants, credential and SSH
 // key metadata, gateway sites, monitor findings, notifications, settings
-// and the event cursor. It lives at /var/lib/airctl/ctl.db, in the state
-// directory systemd makes for airctl.service (StateDirectory=airctl, mode
+// and the event cursor. It lives at <root>/.airctl/control/data/ctl.db, in the state
+// directory systemd makes for airctl.service (install layout (.airctl/control/data).
 // 0700, owned by the control service account); the file is 0600. The host agent's
 // database is a different file with eight machine tables only.
 package sqlite

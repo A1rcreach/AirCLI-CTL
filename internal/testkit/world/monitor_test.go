@@ -84,7 +84,7 @@ func TestMonitorItemsAndFindings(t *testing.T) {
 		t.Fatalf("scan %+v", r)
 	}
 	it := items(t, w)
-	if paths(it.Service) != "server/a" || paths(it.External) != "server/b,stray.txt" || !strings.Contains(paths(it.System), ".system") {
+	if paths(it.Service) != "server/a" || paths(it.External) != "server/b,stray.txt" || !strings.Contains(paths(it.System), ".airctl") {
 		t.Fatalf("columns: registered=%s unregistered=%s system=%s", paths(it.Service), paths(it.External), paths(it.System))
 	}
 	var bob api.MonitorItemsResult

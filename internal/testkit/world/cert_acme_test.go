@@ -36,7 +36,7 @@ func TestCertACMEIssue(t *testing.T) {
 	if res.OpID == "" || res.Cert.Source != "acme" || res.Cert.Issuer != "fake acme ca" || len(res.Cert.Domains) != 2 {
 		t.Fatalf("issued %+v", res)
 	}
-	cred, _, err := w.Files.ReadFile("/aircreach/.system/state/certs/web/key.cred", 1<<20)
+	cred, _, err := w.Files.ReadFile("/aircreach/.airctl/state/certs/web/key.cred", 1<<20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestCertACMEIssue(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	chain, _, _ := w.Files.ReadFile("/aircreach/.system/state/certs/web/chain.pem", 1<<20)
+	chain, _, _ := w.Files.ReadFile("/aircreach/.airctl/state/certs/web/chain.pem", 1<<20)
 	if leafKeyOf(t, string(chain)) != pubOf(t, k) {
 		t.Fatal("the installed chain does not certify the sealed key")
 	}

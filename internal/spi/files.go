@@ -54,4 +54,6 @@ type Files interface {
 	Symlink(target, link string) error
 	AssertSealedChain(abs string) error
 	AssertSealedTree(abs string) error
+	// AssertSealedStableLink checks a whitelist symlink then its sealed target.
+	AssertSealedStableLink(abs string) error
 }

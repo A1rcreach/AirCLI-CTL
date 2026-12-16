@@ -233,7 +233,7 @@ func hostSetup(t *testing.T, user, group bool) {
 // crhKeys is crh's authorized_keys; crhGenerated its generated keys.
 const (
 	crhKeys      = "/home/crh/.ssh/authorized_keys"
-	crhGenerated = root + "/.system/state/generated-keys/crh"
+	crhGenerated = root + "/.airctl/state/generated-keys/crh"
 )
 
 // crashKeyFile is the key pair the last generate frame asked for.
@@ -360,7 +360,7 @@ const crashDropIn = "[Unit]\nDescription=crash-dropin\n[Service]\nUser=ops\nGrou
 // removes and crashSecretValue the value it seals.
 const (
 	crs    = "crs"
-	crsDir = root + "/.system/state/secrets/" + crs
+	crsDir = root + "/.airctl/state/secrets/" + crs
 )
 
 var (
@@ -397,7 +397,7 @@ func digestOf(t *testing.T, p string) string {
 	return sha256hex.Sum(b)
 }
 
-func crashCredFile() string { return root + "/.system/state/creds/crash/" + crashCredName + ".cred" }
+func crashCredFile() string { return root + "/.airctl/state/creds/crash/" + crashCredName + ".cred" }
 
 func crsFile() string { return fmt.Sprintf("%s/%d.cred", crsDir, crashSecretVersion) }
 

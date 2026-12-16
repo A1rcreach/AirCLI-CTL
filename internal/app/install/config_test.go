@@ -19,10 +19,10 @@ func TestConfigValidate(t *testing.T) {
 }
 
 func TestRenderServiceRejectsUnsafePaths(t *testing.T) {
-	if _, err := RenderService("/usr/local/lib/airctl/airctl-1 ; rm", ConfigPath); err == nil {
+	if _, err := RenderService("/aircreach/.airctl/bin/airctl-1 ; rm", ConfigPath); err == nil {
 		t.Fatal("unsafe binary path accepted")
 	}
-	s, err := RenderService("/usr/local/lib/airctl/airctl-1.0.0", ConfigPath)
+	s, err := RenderService("/aircreach/.airctl/bin/airctl-1.0.0", ConfigPath)
 	if err != nil || s == "" {
 		t.Fatal(err)
 	}

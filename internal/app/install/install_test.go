@@ -55,10 +55,10 @@ func TestInstallLayoutAndRollback(t *testing.T) {
 	if err != nil || !st.IsDir || st.Mode != 0o700 || st.UID != 0 {
 		t.Fatalf("secrets dir: %+v %v", st, err)
 	}
-	if b, _, err := fs.ReadFile(BinaryPath("1.2.3"), 1<<10); err != nil || string(b) != "ELF" {
+	if b, _, err := fs.ReadFile(BinaryPath(cfg, "1.2.3"), 1<<10); err != nil || string(b) != "ELF" {
 		t.Fatalf("binary: %q %v", b, err)
 	}
-	if b, _, _ := fs.ReadFile(BinLink, 1<<10); string(b) != "symlink:"+BinaryPath("1.2.3") {
+	if b, _, _ := fs.ReadFile(BinLink, 1<<10); string(b) != "symlink:"+BinaryPath(cfg, "1.2.3") {
 		t.Fatalf("link: %q", b)
 	}
 	if !contains(sn.taken, l.Secrets()) || !contains(sn.taken, BinLink) {

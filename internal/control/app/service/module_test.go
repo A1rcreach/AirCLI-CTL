@@ -274,7 +274,7 @@ func (m *machine) Object(context.Context, api.StateObjectParams) (api.StateObjec
 }
 
 func (m *machine) Host(context.Context) (api.StateHostResult, error) {
-	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", Backups: "/var/backups/airctl", State: "/aircreach/.system/state"}, nil
+	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", Backups: "/var/backups/airctl", State: "/aircreach/.airctl/state"}, nil
 }
 
 // Exec echoes the session's input until EOF, then exits 0.

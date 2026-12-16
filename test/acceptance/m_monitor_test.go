@@ -52,7 +52,7 @@ func TestM_1_MonitorItemsFindingsAndCheck(t *testing.T) {
 	}
 	ok(t, "adm1", "monitor", "scan")
 	it := monitorItems(t)
-	if !hasItem(it.Service, root+"/server/m1") || !hasItem(it.System, root+"/.system") {
+	if !hasItem(it.Service, root+"/server/m1") || !hasItem(it.System, root+"/.airctl") {
 		t.Fatalf("columns: %+v", it)
 	}
 	// the findings are the control service's: it reads the scan report from

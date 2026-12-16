@@ -30,25 +30,28 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-// Fixed host paths.
+// Fixed host paths outside the install root.
 const (
-	LibDir  = "/usr/local/lib/airctl"
-	BinLink = "/usr/local/bin/airctl"
-	EtcDir  = "/etc/airctl"
+	BinLink              = layout.BinLink
+	EtcDir               = "/etc/airctl"
+	CTLServiceConfigPath = "/etc/airctl/ctl-service.json"
 )
 
-// BinaryPath is where a release is installed.
-func BinaryPath(release string) string { return path.Join(LibDir, "airctl-"+release) }
+// BinaryPath is where a release is installed under .airctl/bin.
+func BinaryPath(cfg Config, release string) string {
+	return layout.Layout{Root: cfg.Root}.Binary(release)
+}
 
 // Allowed are the locations an installer for cfg (kept at configPath)
 // may modify.
 func Allowed(cfg Config, configPath string) []string {
-	return []string{cfg.Root, cfg.UnitDir, LibDir, EtcDir, path.Dir(BinLink), path.Dir(configPath)}
+	l := layout.Layout{Root: cfg.Root}
+	return []string{cfg.Root, cfg.UnitDir, l.Bin(), EtcDir, path.Dir(BinLink), path.Dir(configPath), l.Control()}
 }
 
 // SnapshotDir is where release snapshots are kept.
 func SnapshotDir(cfg Config) string {
-	return path.Join(layout.Layout{Root: cfg.Root}.State(), "releases")
+	return layout.Layout{Root: cfg.Root}.Releases()
 }
 
 // Installer performs host-level release operations.
@@ -116,7 +119,7 @@ func (in *Installer) gatewayUnits() []string {
 
 // touched lists every file the install may replace or create.
 func (in *Installer) touched() (files, dirs []string) {
-	files = append(files, in.unitPath(SocketUnit), in.unitPath(ServiceUnit), BinLink, in.ConfigPath, BinaryPath(in.Release))
+	files = append(files, in.unitPath(SocketUnit), in.unitPath(ServiceUnit), BinLink, in.ConfigPath, BinaryPath(in.Config, in.Release))
 	if d := MasterKeyDropIn(in.Config); d != "" {
 		files = append(files, d)
 	}
@@ -126,12 +129,23 @@ func (in *Installer) touched() (files, dirs []string) {
 			files = append(files, in.unitPath(u))
 		}
 	}
+	if u := in.controlUnitPath(); u != "" {
+		files = append(files, u)
+	}
 	l := in.layout()
-	dirs = []string{l.Root, l.System(), l.State(), l.Secrets(), l.Creds(), l.Archives(), LibDir, EtcDir}
+	dirs = []string{l.Root, l.Airctl(), l.Bin(), l.State(), l.Control(), l.ControlData(), l.ControlChannels(), l.Secrets(), l.Creds(), l.Archives(), EtcDir}
 	for _, k := range kinds() {
 		dirs = append(dirs, l.Kind(k))
 	}
 	return files, dirs
+}
+
+// controlUnitPath is the control service unit file when web is enabled.
+func (in *Installer) controlUnitPath() string {
+	if in.Config.Web == nil {
+		return ""
+	}
+	return in.unitPath(in.Config.Web.ControlUnit)
 }
 
 // kinds are the service kind directories, sorted.
@@ -178,6 +192,9 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	if err := in.loadConfig(); err != nil {
 		return nil, err
 	}
+	if err := in.refuseOldLayout(); err != nil {
+		return nil, err
+	}
 	opsGroup, err := in.ensureOps(ctx)
 	if err != nil {
 		return nil, err
@@ -193,7 +210,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	for _, d := range []struct {
 		p    string
 		mode uint32
-	}{{l.Root, layout.RootMode}, {l.System(), layout.SystemMode}, {l.State(), layout.StateMode}} {
+	}{{l.Root, layout.RootMode}, {l.Airctl(), layout.AirctlMode}, {l.State(), layout.StateMode}} {
 		if ok, _ := in.Files.Exists(d.p); !ok {
 			if err := in.ensureDir(d.p, d.mode, 0); err != nil {
 				return nil, err
@@ -213,11 +230,11 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	}
 
 	// 3. binary, link, configuration
-	if err := in.ensureDir(LibDir, 0o755, 0); err != nil {
+	if err := in.ensureDir(in.layout().Bin(), layout.BinMode, 0); err != nil {
 		return m, err
 	}
-	bin := BinaryPath(in.Release)
-	if err := in.Files.WriteFile(bin, in.Binary, 0o755, 0, 0); err != nil {
+	bin := BinaryPath(in.Config, in.Release)
+	if err := in.Files.WriteFile(bin, in.Binary, layout.BinaryFileMode, 0, 0); err != nil {
 		return m, err
 	}
 	in.say("binary %s sha256 %s", bin, sha256hex.Sum(in.Binary))
@@ -242,6 +259,17 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	}
 	if err := in.Files.WriteFile(in.unitPath(ServiceUnit), []byte(svc), 0o644, 0, 0); err != nil {
 		return m, err
+	}
+	if in.Config.Web != nil {
+		l := in.layout()
+		u := in.Config.Web.DelegateUser
+		ctlUnit, err := RenderControlService(bin, CTLServiceConfigPath, l.ControlDB(), u, socketGroup, l.ControlData(), l.ControlChannels())
+		if err != nil {
+			return m, err
+		}
+		if err := in.Files.WriteFile(in.controlUnitPath(), []byte(ctlUnit), 0o644, 0, 0); err != nil {
+			return m, err
+		}
 	}
 	if d := MasterKeyDropIn(in.Config); d != "" {
 		if err := in.ensureDir(path.Dir(d), 0o755, 0); err != nil {
@@ -268,7 +296,11 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	if err := in.Units.DaemonReload(ctx); err != nil {
 		return m, err
 	}
-	for _, u := range append([]string{SocketUnit, ServiceUnit}, in.gatewayUnits()...) {
+	enable := append([]string{SocketUnit, ServiceUnit}, in.gatewayUnits()...)
+	if in.Config.Web != nil {
+		enable = append(enable, in.Config.Web.ControlUnit)
+	}
+	for _, u := range enable {
 		if err := in.Units.Enable(ctx, u); err != nil {
 			return m, err
 		}
@@ -279,6 +311,11 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	}
 	if _, err := in.Units.Restart(ctx, ServiceUnit); err != nil {
 		return m, fmt.Errorf("%s did not start (see journalctl -u %s): %w", ServiceUnit, ServiceUnit, err)
+	}
+	if in.Config.Web != nil {
+		if _, err := in.Units.Restart(ctx, in.Config.Web.ControlUnit); err != nil {
+			return m, fmt.Errorf("%s did not start (see journalctl -u %s): %w", in.Config.Web.ControlUnit, in.Config.Web.ControlUnit, err)
+		}
 	}
 	in.say("installed AirCreach %s; %s and %s enabled and running", in.Release, SocketUnit, ServiceUnit)
 	return m, nil
@@ -322,17 +359,62 @@ func (in *Installer) ensureLayout(opsGID int) error {
 	type step struct {
 		p    string
 		mode uint32
+		uid  int
 		gid  int
 	}
-	steps := []step{{l.Root, layout.RootMode, opsGID}, {l.System(), layout.SystemMode, 0}, {l.State(), layout.StateMode, 0},
-		{l.Secrets(), layout.StateMode, 0}, {l.Creds(), layout.StateMode, 0}, {l.Archives(), layout.BackupsMode, opsGID}}
+	steps := []step{
+		{l.Root, layout.RootMode, 0, 0},
+		{l.Airctl(), layout.AirctlMode, 0, 0},
+		{l.Bin(), layout.BinMode, 0, 0},
+		{l.State(), layout.StateMode, 0, 0},
+		{l.Secrets(), layout.StateMode, 0, 0},
+		{l.Creds(), layout.StateMode, 0, 0},
+		{l.Control(), layout.ControlMode, 0, 0},
+		{l.Archives(), layout.BackupsMode, 0, opsGID},
+	}
 	for _, k := range kinds() {
-		steps = append(steps, step{l.Kind(k), layout.KindMode, opsGID})
+		steps = append(steps, step{l.Kind(k), layout.KindMode, 0, opsGID})
 	}
 	for _, s := range steps {
-		if err := in.ensureDir(s.p, s.mode, s.gid); err != nil {
+		if err := in.Files.EnsureDir(s.p, s.mode, s.uid, s.gid); err != nil {
 			return err
 		}
+		if err := in.Files.SetOwnerMode(s.p, s.mode, s.uid, s.gid); err != nil {
+			return err
+		}
+	}
+	// control data and channels: ownership depends on the control-service account when web is enabled
+	ctlUID, ctlGID := 0, 0
+	if in.Config.Web != nil {
+		u, err := in.Directory.User(in.Config.Web.DelegateUser)
+		if err != nil {
+			return fmt.Errorf("web.delegate_user %q: %w", in.Config.Web.DelegateUser, err)
+		}
+		ctlUID, ctlGID = int(u.UID), int(u.GID)
+	}
+	for _, s := range []step{
+		{l.ControlData(), layout.ControlDataMode, ctlUID, ctlGID},
+		{l.ControlChannels(), layout.ControlChannelsMode, 0, ctlGID},
+	} {
+		if err := in.Files.EnsureDir(s.p, s.mode, s.uid, s.gid); err != nil {
+			return err
+		}
+		if err := in.Files.SetOwnerMode(s.p, s.mode, s.uid, s.gid); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// refuseOldLayout rejects hosts that still have the pre-.airctl layout or
+// the old binary library directory. Development installs do not migrate.
+func (in *Installer) refuseOldLayout() error {
+	l := in.layout()
+	if ok, _ := in.Files.Exists(l.LegacySystem()); ok {
+		return fmt.Errorf("refusing to modify host: legacy layout %s exists; remove it and install on a clean root (no automatic migration)", l.LegacySystem())
+	}
+	if ok, _ := in.Files.Exists(layout.LegacyLibDir); ok {
+		return fmt.Errorf("refusing to modify host: legacy binary directory %s exists; remove it before installing under .airctl/bin", layout.LegacyLibDir)
 	}
 	return nil
 }
@@ -340,7 +422,17 @@ func (in *Installer) ensureLayout(opsGID int) error {
 // Uninstall stops and removes airctl's units and command link. Data,
 // configuration, installed releases and snapshots stay.
 func (in *Installer) Uninstall(ctx context.Context) error {
-	for _, u := range append(in.gatewayUnits(), ServiceUnit, SocketUnit) {
+	if err := in.loadConfig(); err != nil {
+		return err
+	}
+	if err := in.refuseOldLayout(); err != nil {
+		return err
+	}
+	units := append(in.gatewayUnits(), ServiceUnit, SocketUnit)
+	if in.Config.Web != nil {
+		units = append([]string{in.Config.Web.ControlUnit}, units...)
+	}
+	for _, u := range units {
 		if st, err := in.Units.Status(ctx, u); err == nil && st.LoadState != "not-found" {
 			if _, err := in.Units.Stop(ctx, u); err != nil {
 				return err
@@ -376,6 +468,9 @@ func (in *Installer) Uninstall(ctx context.Context) error {
 // install. Data and the database are never touched.
 func (in *Installer) Rollback(ctx context.Context, id string) (*port.Manifest, error) {
 	_ = in.loadConfig()
+	if err := in.refuseOldLayout(); err != nil {
+		return nil, err
+	}
 	m, err := in.Snapshots.Load(id)
 	if err != nil {
 		return nil, err

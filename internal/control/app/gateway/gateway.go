@@ -6,7 +6,7 @@
 // is driven through port.Gateway (control/adapter/caddy is the one
 // implementation) on the generation's management socket. The host agent
 // knows no gateway program: it only places certificate files
-// (system.cert.place / system.cert.prune). gateway apply places the
+// (system.cert.place /.airctl.cert.prune). gateway apply places the
 // certificates the sites name, loads, health-checks, and rolls back to
 // what last passed (gateway_applied, gateway_placed in ctl.db) with an
 // event and a notification on failure; the placement loop (Run) does the

@@ -34,7 +34,7 @@ func TestCertImportListDelete(t *testing.T) {
 	if res.OpID == "" || res.Cert.Source != "import" || res.Cert.Kind != "ecdsa-p256" || strings.Join(res.Cert.Domains, ",") != "site.example.org" || res.Cert.Issuer != "test ca" || len(res.Cert.Fingerprint) != 64 {
 		t.Fatalf("imported %+v", res)
 	}
-	got, _, _ := w.Files.ReadFile("/aircreach/.system/state/certs/site/key.cred", 1<<20)
+	got, _, _ := w.Files.ReadFile("/aircreach/.airctl/state/certs/site/key.cred", 1<<20)
 	if pk, err := x509.ParsePKCS8PrivateKey(w.Creds.Decrypt(got)); err != nil || !pk.(*ecdsa.PrivateKey).Equal(k) {
 		t.Fatalf("sealed key %v", err)
 	}
@@ -69,7 +69,7 @@ func TestCertImportListDelete(t *testing.T) {
 	}
 	w.Must("alice", api.OpGatewaySiteDelete, api.NameParams{Name: "s1"}, nil)
 	w.Must("alice", api.OpCertDelete, api.NameParams{Name: "site"}, nil)
-	if w.Files.M["/aircreach/.system/state/certs/site"] != nil {
+	if w.Files.M["/aircreach/.airctl/state/certs/site"] != nil {
 		t.Fatal("delete left the host agent's files")
 	}
 	if err := w.As("bob", api.OpCertShow, api.NameParams{Name: "site"}, nil); Code(err) != api.CodeNotFound {

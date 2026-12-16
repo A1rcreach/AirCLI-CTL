@@ -29,7 +29,7 @@ import (
 
 const (
 	root    = "/aircreach"
-	dbPath  = root + "/.system/state/airctl.db"
+	dbPath  = root + "/.airctl/state/airctl.db"
 	aptLog  = "/run/fake-apt.log"
 	fakeApt = "/usr/local/sbin/fake-apt-get"
 )

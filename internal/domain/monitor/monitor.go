@@ -22,7 +22,7 @@ type Category string
 const (
 	Service  Category = "service"  // belongs to a service airctl records
 	External Category = "external" // no service covers it
-	System   Category = "system"   // airctl's own directories (.system, backups)
+	System   Category = "system"   // airctl's own directories (.airctl, backups)
 	Ignored  Category = "ignored"  // the kind directories themselves
 )
 
@@ -127,7 +127,7 @@ func Key(k FindingKind, subject, detail string) string {
 }
 
 // Own names airctl's own top-level directories.
-var Own = map[string]bool{".system": true, "backups": true}
+var Own = map[string]bool{".airctl": true, "backups": true}
 
 // Covering returns the registered service whose directory or
 // Monitor.Paths covers p ("" when none).
@@ -191,7 +191,7 @@ func allowed(p string) bool {
 
 // ExternalDeps decides which observed paths are external to an item: not
 // below its directory, not below the owning spec's Monitor.Paths, not a
-// system path. Declared marks paths below Monitor.ExternalDeps.
+// .airctl path. Declared marks paths below Monitor.ExternalDeps.
 func ExternalDeps(item Item, observed []ObservedPath, spec *machine.Service) []ExternalDep {
 	seen := map[string]bool{}
 	var out []ExternalDep

@@ -198,11 +198,19 @@ func (m *Module) apt(c *module.Call) (any, error) {
 }
 
 // SelfCheck verifies the control plane before the host agent serves (C6):
-// the executable and configuration are sealed, the root keeps its sticky
-// bit, and the state directory and database are root-only.
+// the executable and configuration are sealed, the install root is root:root
+// and not group/other-writable, and the state directory and database are
+// root-only. The stable link layout.BinLink is checked via the whitelist
+// symlink rule; every other path refuses symlinks.
 func SelfCheck(files spi.Files, l layout.Layout, executable, config string) error {
+	check := func(p string) error {
+		if p == layout.BinLink {
+			return files.AssertSealedStableLink(p)
+		}
+		return files.AssertSealedChain(p)
+	}
 	for _, p := range []string{executable, config} {
-		if err := files.AssertSealedChain(p); err != nil {
+		if err := check(p); err != nil {
 			return fmt.Errorf("control plane not sealed: %w", err)
 		}
 	}
@@ -210,10 +218,10 @@ func SelfCheck(files spi.Files, l layout.Layout, executable, config string) erro
 	if err != nil {
 		return err
 	}
-	if fi.UID != 0 || fi.Mode&0o1000 == 0 || fi.Mode&0o002 != 0 {
-		return fmt.Errorf("root %s must be root-owned, sticky and not world-writable (mode %o uid %d)", l.Root, fi.Mode, fi.UID)
+	if fi.UID != 0 || fi.Mode&0o022 != 0 {
+		return fmt.Errorf("root %s must be root-owned and not group/other-writable (mode %o uid %d)", l.Root, fi.Mode, fi.UID)
 	}
-	for _, p := range []string{l.System(), l.State()} {
+	for _, p := range []string{l.Airctl(), l.State()} {
 		if err := files.AssertSealedChain(p); err != nil {
 			return fmt.Errorf("control plane not sealed: %w", err)
 		}

@@ -101,3 +101,46 @@ func RenderGatewayDropIn() string {
 		"Sockets=" + both + "\n" +
 		"KillMode=control-group\n"
 }
+
+// RenderControlService renders the control service unit. binary is the
+// versioned airctl file; database is the layout-derived ctl.db path;
+// ReadWritePaths covers control data and channels only.
+func RenderControlService(binary, config, database, user, group, dataDir, channelsDir string) (string, error) {
+	for _, p := range []string{binary, config, database, dataDir, channelsDir} {
+		if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, " \t\n\"'\\%$;") {
+			return "", fmt.Errorf("unsafe path for unit: %q", p)
+		}
+	}
+	if user == "" || group == "" {
+		return "", fmt.Errorf("control service user and group required")
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "[Unit]\n")
+	fmt.Fprintf(&b, "Description=airctl control service\n")
+	fmt.Fprintf(&b, "After=network.target %s\n", ServiceUnit)
+	fmt.Fprintf(&b, "Requires=%s\n\n", ServiceUnit)
+	fmt.Fprintf(&b, "[Service]\n")
+	fmt.Fprintf(&b, "Type=simple\n")
+	fmt.Fprintf(&b, "User=%s\n", user)
+	fmt.Fprintf(&b, "Group=%s\n", group)
+	fmt.Fprintf(&b, "ExecStart=%s ctl-service --config %s --database %s\n", binary, config, database)
+	fmt.Fprintf(&b, "ReadWritePaths=%s %s\n", dataDir, channelsDir)
+	fmt.Fprintf(&b, "Restart=on-failure\n")
+	fmt.Fprintf(&b, "RestartSec=2s\n")
+	fmt.Fprintf(&b, "UMask=0077\n")
+	fmt.Fprintf(&b, "LimitCORE=0\n")
+	fmt.Fprintf(&b, "NoNewPrivileges=yes\n")
+	fmt.Fprintf(&b, "PrivateTmp=yes\n")
+	fmt.Fprintf(&b, "ProtectSystem=strict\n")
+	fmt.Fprintf(&b, "ProtectHome=yes\n")
+	fmt.Fprintf(&b, "ProtectKernelModules=yes\n")
+	fmt.Fprintf(&b, "ProtectKernelTunables=yes\n")
+	fmt.Fprintf(&b, "ProtectControlGroups=yes\n")
+	fmt.Fprintf(&b, "ProtectClock=yes\n")
+	fmt.Fprintf(&b, "LockPersonality=yes\n")
+	fmt.Fprintf(&b, "RestrictRealtime=yes\n")
+	fmt.Fprintf(&b, "SystemCallArchitectures=native\n\n")
+	fmt.Fprintf(&b, "[Install]\n")
+	fmt.Fprintf(&b, "WantedBy=multi-user.target\n")
+	return b.String(), nil
+}

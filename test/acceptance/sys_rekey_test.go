@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	ctlKeyFile  = root + "/.system/state/creds/airctl/ctl-master.cred"
-	ctlNextFile = root + "/.system/state/creds/airctl/ctl-master-next.cred"
+	ctlKeyFile  = root + "/.airctl/state/creds/airctl/ctl-master.cred"
+	ctlNextFile = root + "/.airctl/state/creds/airctl/ctl-master-next.cred"
 	ctlKeyDrop  = "/etc/systemd/system/" + ctlServiceUnit + ".d/airctl-master-key.conf"
 )
 

@@ -161,11 +161,11 @@ func TestSEC_C6a_SelfCheckRefusesUnsealedRoot(t *testing.T) {
 
 func TestSEC_C6b_OpsCannotReplaceSystemDir(t *testing.T) {
 	for _, u := range []string{"ops", "alice"} {
-		if out, err := sh("runuser", "-u", u, "--", "mv", root+"/.system", root+"/x"); err == nil {
-			t.Fatalf("%s renamed .system: %s", u, out)
+		if out, err := sh("runuser", "-u", u, "--", "mv", root+"/.airctl", root+"/x"); err == nil {
+			t.Fatalf("%s renamed .airctl: %s", u, out)
 		}
-		if out, err := sh("runuser", "-u", u, "--", "mkdir", root+"/.system/x"); err == nil {
-			t.Fatalf("%s wrote into .system: %s", u, out)
+		if out, err := sh("runuser", "-u", u, "--", "mkdir", root+"/.airctl/x"); err == nil {
+			t.Fatalf("%s wrote into .airctl: %s", u, out)
 		}
 	}
 }
@@ -209,7 +209,7 @@ func TestSEC_H2_DatabaseIsRootOnly(t *testing.T) {
 	if m, o := stat(t, dbPath); m != 0o600 || o != "root:root" {
 		t.Fatalf("db %o %s", m, o)
 	}
-	if m, _ := stat(t, root+"/.system/state"); m != 0o700 {
+	if m, _ := stat(t, root+"/.airctl/state"); m != 0o700 {
 		t.Fatalf("state %o", m)
 	}
 	for _, u := range []string{"ops", "alice"} {
@@ -280,7 +280,7 @@ func TestSEC_L1_BackupStagingAndPrivdrop(t *testing.T) {
 	}
 	must("chmod", "640", root+"/server/l1/data/f")
 	ok(t, "alice", "service", "backup", "l1", "--yes")
-	if m, _ := stat(t, root+"/.system/state/scratch"); m != 0o700 {
+	if m, _ := stat(t, root+"/.airctl/state/scratch"); m != 0o700 {
 		t.Fatalf("scratch %o", m)
 	}
 }

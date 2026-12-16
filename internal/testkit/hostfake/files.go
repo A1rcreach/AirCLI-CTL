@@ -247,6 +247,8 @@ func (f *Files) AssertSealedChain(abs string) error {
 // AssertSealedTree fails for paths in Unsealed.
 func (f *Files) AssertSealedTree(abs string) error { return f.AssertSealedChain(abs) }
 
+func (f *Files) AssertSealedStableLink(abs string) error { return f.AssertSealedChain(abs) }
+
 // Symlink records a link as a file whose content names the target.
 func (f *Files) Symlink(target, link string) error {
 	f.mu.Lock()

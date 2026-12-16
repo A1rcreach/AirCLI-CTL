@@ -38,8 +38,6 @@ type Config struct {
 	Agent ChannelConfig `json:"agent"`
 	// LocalSocket is the socket of the local CLI (default LocalSocket).
 	LocalSocket string `json:"local_socket,omitempty"`
-	// Database is the control service's database (default DatabasePath).
-	Database string `json:"database,omitempty"`
 	// SessionTTL is a web session's lifetime in seconds.
 	SessionTTL int `json:"session_ttl_seconds"`
 	// ReadOnly refuses every write that comes in over the web (required).
@@ -122,9 +120,10 @@ func (c Config) SessionTTLs() (web, remote time.Duration) {
 	return web, remote
 }
 
-// DatabasePath is where the control service keeps its database by default:
-// the state directory systemd makes for airctl.service.
-const DatabasePath = "/var/lib/airctl/ctl.db"
+// DatabasePath is where the control service keeps its database:
+// <root>/.airctl/control/data/ctl.db. The path is derived from the install
+// layout; ctl-service.json does not override it.
+const DatabasePath = "/aircreach/.airctl/control/data/ctl.db"
 
 // LocalSocketPath is the local socket in force.
 func (c Config) LocalSocketPath() string {
@@ -134,12 +133,9 @@ func (c Config) LocalSocketPath() string {
 	return c.LocalSocket
 }
 
-// DatabaseFile is the database in force.
+// DatabaseFile is the database path (fixed layout; no config override).
 func (c Config) DatabaseFile() string {
-	if c.Database == "" {
-		return DatabasePath
-	}
-	return c.Database
+	return DatabasePath
 }
 
 // Link and listener modes.
@@ -264,9 +260,6 @@ func (c Config) Validate() error {
 	}
 	if c.LocalSocket != "" && !absPath(c.LocalSocket) {
 		bad("local_socket", "want an absolute clean path")
-	}
-	if c.Database != "" && !absPath(c.Database) {
-		bad("database", "want an absolute clean path")
 	}
 	if c.SessionTTL < 300 || c.SessionTTL > 7*86400 {
 		bad("session_ttl_seconds", fmt.Sprintf("%d is out of range 300..604800", c.SessionTTL))

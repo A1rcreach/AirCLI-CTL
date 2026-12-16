@@ -18,13 +18,13 @@ func TestClassify(t *testing.T) {
 	recs := []machine.Service{rec("server", "a", nil), rec("server", "x", func(s *machine.Service) { s.Monitor.Paths = []string{"/r/workspace/shared"} })}
 	got := Classify([]Item{
 		{Path: "/r/server", Name: "server", IsDir: true},
-		{Path: "/r/.system", Name: ".system", IsDir: true},
+		{Path: "/r/.airctl", Name: ".airctl", IsDir: true},
 		{Path: "/r/stray", Name: "stray"},
 		{Path: "/r/server/a", Kind: "server", Name: "a", IsDir: true},
 		{Path: "/r/server/b", Kind: "server", Name: "b", IsDir: true},
 		{Path: "/r/workspace/shared", Kind: "workspace", Name: "shared", IsDir: true},
 	}, recs, "/r")
-	want := map[string]Category{"/r/server": Ignored, "/r/.system": System, "/r/stray": External,
+	want := map[string]Category{"/r/server": Ignored, "/r/.airctl": System, "/r/stray": External,
 		"/r/server/a": Service, "/r/server/b": External, "/r/workspace/shared": Service}
 	for _, it := range got {
 		if want[it.Path] != it.Category {

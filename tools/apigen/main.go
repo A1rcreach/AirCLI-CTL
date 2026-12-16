@@ -56,7 +56,7 @@ func main() {
 type Op struct {
 	Class    string
 	Effect   string // read | write | self_service
-	Confirm  string // none | click | hold
+	Confirm  string // none | standard | critical
 	Spec     api.Spec
 	Resource api.Target
 }
@@ -127,16 +127,16 @@ func collect() (Input, error) {
 		o := Op{Spec: spec, Resource: spec.Resource}
 		if d, ok := ctl.Dispatcher.Ops[op]; ok {
 			o.Class, o.Confirm = d.Class.String(), d.Confirm.String()
-			o.Effect = map[ctlmodule.Effect]string{ctlmodule.Read: api.EffectRead, ctlmodule.Write: api.EffectWrite, ctlmodule.SelfService: api.EffectSelfService}[d.Effect]
+			o.Effect = map[ctlmodule.Effect]string{ctlmodule.Read: string(api.EffectRead), ctlmodule.Write: string(api.EffectWrite), ctlmodule.SelfService: string(api.EffectSelfService)}[d.Effect]
 		} else {
 			// a daemon operation: the web rule the control service applies to
 			// what it forwards (a confirmation tier makes it a write)
-			o.Class, o.Confirm, o.Effect = policy.Internal.String(), spec.Confirm.String(), api.EffectRead
+			o.Class, o.Confirm, o.Effect = policy.Internal.String(), spec.Confirm.String(), string(api.EffectRead)
 			if d, ok := daemon.Ops[op]; ok {
 				o.Class = d.Class.String()
 			}
 			if spec.Confirm != api.ConfirmNone {
-				o.Effect = api.EffectWrite
+				o.Effect = string(api.EffectWrite)
 			}
 		}
 		in.Ops[op] = o
@@ -153,10 +153,11 @@ func collect() (Input, error) {
 
 // Type is the structure of a JSON value.
 type Type struct {
-	Kind   string  `json:"kind"` // string | integer | number | boolean | unknown | array | map | ref | object
-	Elem   *Type   `json:"elem,omitempty"`
-	Ref    string  `json:"ref,omitempty"`
-	Fields []Field `json:"fields,omitempty"`
+	Kind   string   `json:"kind"` // string | integer | number | boolean | unknown | array | map | ref | object | enum
+	Elem   *Type    `json:"elem,omitempty"`
+	Ref    string   `json:"ref,omitempty"`
+	Fields []Field  `json:"fields,omitempty"`
+	Values []string `json:"values,omitempty"` // kind=enum: also listed in Doc.Enums under Ref
 }
 
 // Field is one member of an object.
@@ -212,6 +213,12 @@ type Doc struct {
 	Extensions []ExtDoc              `json:"extensions"`
 	Panels     []api.PanelDescriptor `json:"panels"`
 	Types      map[string][]Field    `json:"types"`
+	// Enums are the named closed string sets wire fields use (Effect,
+	// ConfirmTier, ExtScope, Danger, Undo).
+	Enums map[string][]string `json:"enums"`
+	// Constants are named string values the wire and the console share
+	// (channel names for cert.channel.*).
+	Constants map[string]string `json:"constants"`
 	// ServiceKinds are the kinds a service contract names (ServiceSpec.Kind).
 	ServiceKinds []string  `json:"service_kinds"`
 	ErrorCodes   []string  `json:"error_codes"`
@@ -225,9 +232,19 @@ type Doc struct {
 // Generate renders the contract: contract.json (sorted keys and lists,
 // so the same input gives the same bytes) and contract.ts.
 func Generate(in Input) ([]byte, []byte, error) {
-	doc := Doc{Ops: map[string]OpDoc{}, Types: map[string][]Field{}, ErrorCodes: sorted(in.ErrorCodes), ReasonCodes: sorted(in.ReasonCodes),
+	doc := Doc{Ops: map[string]OpDoc{}, Types: map[string][]Field{}, Enums: map[string][]string{},
+		Constants: map[string]string{
+			"ChannelCTL":    api.ChannelCTL,
+			"ChannelRemote": api.ChannelRemote,
+		},
+		ErrorCodes: sorted(in.ErrorCodes), ReasonCodes: sorted(in.ReasonCodes),
 		ServiceKinds: slices.Sorted(maps.Keys(svc.Kinds))}
-	tr := &translator{types: doc.Types}
+	tr := &translator{types: doc.Types, enums: doc.Enums}
+	// Extensions are marshaled as their own table, not through Types; still
+	// export the closed sets their fields use.
+	for typ, vals := range stringEnums {
+		doc.Enums[typ.Name()] = slices.Clone(vals)
+	}
 	for op, o := range in.Ops {
 		if o.Spec.New == nil || o.Spec.Result == nil {
 			return nil, nil, fmt.Errorf("%s: no params or result type", op)
@@ -279,6 +296,16 @@ func sorted(s []string) []string {
 // once in types.
 type translator struct {
 	types map[string][]Field
+	enums map[string][]string
+}
+
+// stringEnums are the named string types whose values the contract exports.
+var stringEnums = map[reflect.Type][]string{
+	reflect.TypeFor[api.Effect]():      {string(api.EffectRead), string(api.EffectWrite), string(api.EffectSelfService)},
+	reflect.TypeFor[api.ConfirmTier](): {string(api.ConfirmTierNone), string(api.ConfirmTierStandard), string(api.ConfirmTierCritical)},
+	reflect.TypeFor[api.ExtScope]():    {string(api.ExtScopeService), string(api.ExtScopeRuntime)},
+	reflect.TypeFor[api.Danger]():      {string(api.DangerNormal), string(api.DangerHigh)},
+	reflect.TypeFor[api.Undo]():        {string(api.UndoReversible), string(api.UndoFinal)},
 }
 
 var rawMessage = reflect.TypeFor[json.RawMessage]()
@@ -294,6 +321,10 @@ func (tr *translator) of(t reflect.Type) (Type, error) {
 	case reflect.Pointer:
 		return tr.of(t.Elem())
 	case reflect.String:
+		if vals, ok := stringEnums[t]; ok {
+			tr.enums[t.Name()] = slices.Clone(vals)
+			return Type{Kind: "enum", Ref: t.Name(), Values: slices.Clone(vals)}, nil
+		}
 		return Type{Kind: "string"}, nil
 	case reflect.Bool:
 		return Type{Kind: "boolean"}, nil

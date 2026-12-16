@@ -16,7 +16,7 @@ import (
 // path). A service-scope command takes the service; any other params are
 // one JSON object (--params). A read prints its result as JSON, a write
 // asks first.
-func (e *env) extCmd(scope string, extra ...*cobra.Command) *cobra.Command {
+func (e *env) extCmd(scope api.ExtScope, extra ...*cobra.Command) *cobra.Command {
 	runtimes := map[string]*cobra.Command{}
 	var order []string
 	for _, d := range api.Extensions {

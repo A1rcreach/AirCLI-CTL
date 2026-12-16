@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 18,
-      "loc": 7850
+      "loc": 7892
     },
     {
       "level": 0,
@@ -28,7 +28,7 @@
       ],
       "z": 0,
       "packages": 12,
-      "loc": 5924
+      "loc": 5954
     },
     {
       "level": 1,
@@ -260,12 +260,12 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 4671,
+      "loc": 4701,
       "testLoc": 201,
       "files": [
         {
           "name": "access.go",
-          "loc": 67
+          "loc": 79
         },
         {
           "name": "accesstemplate.go",
@@ -281,7 +281,7 @@
         },
         {
           "name": "confirm.go",
-          "loc": 43
+          "loc": 46
         },
         {
           "name": "events.go",
@@ -289,7 +289,7 @@
         },
         {
           "name": "ext.go",
-          "loc": 472
+          "loc": 487
         },
         {
           "name": "forward.go",
@@ -4109,16 +4109,16 @@
       "group": "tools",
       "module": "tools/apigen",
       "doc": "Command apigen generates the API contract from the code: every operation's name, policy class, effect, confirmation tier, resource, framing, params and result structure, the error codes, the reason words and the setting items.",
-      "loc": 485,
+      "loc": 527,
       "testLoc": 129,
       "files": [
         {
           "name": "main.go",
-          "loc": 368
+          "loc": 399
         },
         {
           "name": "ts.go",
-          "loc": 117
+          "loc": 128
         }
       ],
       "imports": 8,
@@ -6690,7 +6690,7 @@
   ],
   "stats": {
     "packages": 139,
-    "loc": 65844,
+    "loc": 65916,
     "testLoc": 23795,
     "edges": 622,
     "violations": 0,

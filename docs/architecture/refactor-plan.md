@@ -325,7 +325,7 @@
 
 - 核实：`internal/app/install/units.go` 里 `SocketUnit = "airctld.socket"`、`ServiceUnit = "airctl.service"`，验收测试 `test/acceptance/a_release_test.go` 等直接写 `/etc/systemd/system/airctl.service`。若控制服务默认也叫 `airctl.service` 而主机代理不改名，两者冲突。按用户口径解读并已确认：主机代理改名为 `airctld`。
 - `web.control_unit`、`gateway.unit` 从“必填、无默认、缺了拒绝启动”改为“有默认值”。
-- 已实现（T-61、T-62）：`install.SocketUnit`/`ServiceUnit` 为 `airctld.socket`/`airctld.service`；`install.DefaultControlUnit`、`DefaultGatewayUnit` 在解析配置时补到缺省的 `web.control_unit`、`gateway.unit`；代码、harness、文档里的旧名全部替换，不留别名、不写迁移（manual-migration 7.8 只写手工步骤）。harness 配置不再写这两个字段，按默认名运行。
+- 已实现（T-61、T-62）：`install.SocketUnit`/`ServiceUnit` 为 `airctld.socket`/`airctld.service`；`install.DefaultControlUnit`、`DefaultGatewayUnit` 在解析配置时补到缺省的 `web.control_unit`、`gateway.unit`；代码、harness、文档里的旧名全部替换，不留别名、不写迁移（manual-migration 7.6 只写手工步骤）。harness 配置不再写这两个字段，按默认名运行。
 - 已实现（T-63）：网关是主机代理托管的固定组件，不是登记服务。配置项 `gateway.program`（默认 `/usr/bin/caddy`）与 `gateway.user`（默认 `caddy`）；底座 unit 由主机代理按本地配置渲染，ExecStart 在底座里；网关 drop-in 走 `machine.CheckGatewayDropIn`（只许加固项），通用 `CheckDropIn` 不变；程序可信性 `machine.CheckTrustedProgram`（整条目录链 root 所有、组和其他人不可写，符号链接解析后同样检查），主机代理启动时和每次写底座前检查。`gateway.install` 一个计划三步（`gateway.register`、`gateway.base`、`gateway.dropin`）；`gateway apply` 网关未安装时拒绝，第一次 apply 启动网关；`gateway restart` 是 `gateway.restart` 计划，主机代理沿用 `SelfRestart` 先回执再重启，回执格式同 `system control restart`。fakecaddy 是独立程序 `airctl-fakecaddy`，harness 把 `gateway.program` 指向它，由底座 unit 运行；测试经 Caddy 管理接口读当前配置。卸载留到第⑥步。（COD-37 把这一套整体删除：网关改为控制服务的子进程，见下面“gateway-child 批次”。）
 
 ---

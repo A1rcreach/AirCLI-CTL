@@ -87,7 +87,7 @@ func TestContractAgreesWithCapabilities(t *testing.T) {
 	}
 	for op, spec := range api.Ops {
 		c, v := doc.Ops[string(op)], caps.Ops[string(op)]
-		if c.Effect != v.Effect || c.Confirm != v.Confirm {
+		if c.Effect != string(v.Effect) || c.Confirm != string(v.Confirm) {
 			t.Errorf("%s: contract %s/%s, capabilities %s/%s", op, c.Effect, c.Confirm, v.Effect, v.Confirm)
 		}
 		if c.Resource.Kind != string(spec.Resource.Of()) || c.Resource.Field != spec.Resource.Field || c.Stream != spec.Stream || c.Sensitive != spec.Sensitive {

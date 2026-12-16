@@ -255,7 +255,7 @@ airctl host-user create NAME --kind human|bot|system
 
 ### 4.1 表改名：`ssh_keys` → `sshkeys`
 
-术语表（`architecture.md` §8）里这个概念叫 `sshkey`（包、op 前缀、CLI、资源种类），表名却是 `ssh_keys`，是唯一没跟上的地方。改名为 `sshkeys`（表名保持"复数名词"的写法，与 `services`、`secrets`、`service_grants` 一致）。列、主键、语义不变；`docs/spec/schema.md`、`docs/operations/manual-migration.md` 与 `adapter/sqlite` 里的 SQL 一并改。**已完成**（代码与本文 §1 的 DDL 都已是 `sshkeys`；已有库在 `manual-migration.md` §7.18 删表、按新 DDL 重建）。
+术语表（`architecture.md` §8）里这个概念叫 `sshkey`（包、op 前缀、CLI、资源种类），表名却是 `ssh_keys`，是唯一没跟上的地方。改名为 `sshkeys`（表名保持"复数名词"的写法，与 `services`、`secrets`、`service_grants` 一致）。列、主键、语义不变；`docs/spec/schema.md`、`docs/operations/manual-migration.md` 与 `adapter/sqlite` 里的 SQL 一并改。**已完成**（代码与本文 §1 的 DDL 都已是 `sshkeys`；已有库在 `manual-migration.md` §7.16 删表、按新 DDL 重建）。
 
 ### 4.2 `audit` 表（详见 `modules.md` §9.4）
 

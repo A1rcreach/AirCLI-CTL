@@ -53,7 +53,7 @@ func (m *AccessModule) Ops() []module.OpDef {
 // verdict is the client's form of a decision on op.
 func (m *AccessModule) verdict(op api.Op, d policy.Decision) api.Verdict {
 	tier, write := m.D.rule(op)
-	v := api.Verdict{Allow: d.Allow, Effect: api.EffectRead, Confirm: tier.String()}
+	v := api.Verdict{Allow: d.Allow, Effect: api.EffectRead, Confirm: tier.Tier()}
 	switch {
 	case write:
 		v.Effect = api.EffectWrite

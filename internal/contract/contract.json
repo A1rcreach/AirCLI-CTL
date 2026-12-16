@@ -12900,14 +12900,26 @@
    {
     "name": "effect",
     "type": {
-     "kind": "string"
+     "kind": "enum",
+     "ref": "Effect",
+     "values": [
+      "read",
+      "write",
+      "self_service"
+     ]
     },
     "optional": false
    },
    {
     "name": "confirm",
     "type": {
-     "kind": "string"
+     "kind": "enum",
+     "ref": "ConfirmTier",
+     "values": [
+      "none",
+      "standard",
+      "critical"
+     ]
     },
     "optional": false
    }
@@ -12966,6 +12978,34 @@
     "optional": true
    }
   ]
+ },
+ "enums": {
+  "ConfirmTier": [
+   "none",
+   "standard",
+   "critical"
+  ],
+  "Danger": [
+   "normal",
+   "high"
+  ],
+  "Effect": [
+   "read",
+   "write",
+   "self_service"
+  ],
+  "ExtScope": [
+   "service",
+   "runtime"
+  ],
+  "Undo": [
+   "reversible",
+   "final"
+  ]
+ },
+ "constants": {
+  "ChannelCTL": "ctl",
+  "ChannelRemote": "remote"
  },
  "service_kinds": [
   "agents",
@@ -13548,7 +13588,7 @@
    ],
    "text": {
     "en": "Certificate {name} expires {not_after:time}",
-    "zh-CN": "证书 {name} 将于 {not_after:time} 过期"
+    "zh-CN": "证书 {name} 将于{not_after:time}过期"
    }
   },
   {
@@ -13569,7 +13609,7 @@
    ],
    "text": {
     "en": "{error}. It expires {not_after:time}; the next try is after {next:time}.",
-    "zh-CN": "{error}。证书将于 {not_after:time} 过期，下次尝试在 {next:time} 之后。"
+    "zh-CN": "{error}。证书将于{not_after:time}过期，下次尝试在{next:time}之后。"
    }
   },
   {
@@ -13700,7 +13740,7 @@
    ],
    "text": {
     "en": "{error}. The placement is retried on the next generation or certificate change (backoff up to {backoff_max:duration}).",
-    "zh-CN": "{error}。下一代网关或证书变化时会重试放置（退避最长 {backoff_max:duration}）。"
+    "zh-CN": "{error}。下一代网关或证书变化时会重试放置（退避最长{backoff_max:duration}）。"
    }
   },
   {
@@ -13737,7 +13777,7 @@
    ],
    "text": {
     "en": "Generation {generation} (pid {pid}) {status}. It is started again automatically (backoff {backoff_min:duration} up to {backoff_max:duration}).",
-    "zh-CN": "第 {generation} 代（pid {pid}）{status}。会自动重新启动（退避 {backoff_min:duration}，最长 {backoff_max:duration}）。"
+    "zh-CN": "第 {generation} 代（pid {pid}）{status}。会自动重新启动（退避{backoff_min:duration}，最长{backoff_max:duration}）。"
    }
   },
   {
@@ -13762,7 +13802,7 @@
    ],
    "text": {
     "en": "{error}. The next attempt is in {retry:duration}.",
-    "zh-CN": "{error}。{retry:duration} 后再次尝试。"
+    "zh-CN": "{error}。{retry:duration}后再次尝试。"
    }
   },
   {
@@ -14122,7 +14162,7 @@
    ],
    "text": {
     "en": "{error}. The service keeps the previous version; the re-delivery is retried (every {every:duration} at the latest).",
-    "zh-CN": "{error}。服务继续使用上一版，稍后会重试（最长间隔 {every:duration}）。"
+    "zh-CN": "{error}。服务继续使用上一版，稍后会重试（最长间隔{every:duration}）。"
    }
   },
   {

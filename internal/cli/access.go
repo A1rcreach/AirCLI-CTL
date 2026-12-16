@@ -16,7 +16,7 @@ func verdictRow(op, resource string, v api.Verdict) []string {
 	if v.Allow {
 		allow = "allow"
 	}
-	return []string{op, resource, allow, v.ReasonCode, v.Effect, v.Confirm}
+	return []string{op, resource, allow, v.ReasonCode, string(v.Effect), string(v.Confirm)}
 }
 
 // capabilitiesCmd shows what the caller may do: every operation on no

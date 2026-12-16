@@ -15,20 +15,32 @@ const AccessCheckMax = 200
 // mode refuses it); self_service changes only the caller's own interface
 // settings or reading state (no confirmation, the read-only mode lets it
 // through).
+type Effect string
+
 const (
-	EffectRead        = "read"
-	EffectWrite       = "write"
-	EffectSelfService = "self_service"
+	EffectRead        Effect = "read"
+	EffectWrite       Effect = "write"
+	EffectSelfService Effect = "self_service"
+)
+
+// ConfirmTier is the wire form of a confirmation tier (Confirm.String):
+// none, standard or critical.
+type ConfirmTier string
+
+const (
+	ConfirmTierNone     ConfirmTier = "none"
+	ConfirmTierStandard ConfirmTier = "standard"
+	ConfirmTierCritical ConfirmTier = "critical"
 )
 
 // Verdict is how policy decides one operation for the caller: allowed or
 // not (with the reason code of a denial, one of the policy's reason
 // codes), the effect and the web confirmation tier (none, standard, critical).
 type Verdict struct {
-	Allow      bool   `json:"allow"`
-	ReasonCode string `json:"reason_code,omitempty"`
-	Effect     string `json:"effect"`
-	Confirm    string `json:"confirm"`
+	Allow      bool        `json:"allow"`
+	ReasonCode string      `json:"reason_code,omitempty"`
+	Effect     Effect      `json:"effect"`
+	Confirm    ConfirmTier `json:"confirm"`
 }
 
 // CapabilityCaller is the account a capabilities snapshot is about (the caller).

@@ -36,6 +36,15 @@ func typescript(doc Doc, fp string) []byte {
 	union(&b, "SettingKey", keys)
 	ops := slices.Sorted(maps.Keys(doc.Ops))
 	union(&b, "OpName", ops)
+	for _, name := range slices.Sorted(maps.Keys(doc.Enums)) {
+		union(&b, name, doc.Enums[name])
+	}
+	for _, name := range slices.Sorted(maps.Keys(doc.Constants)) {
+		fmt.Fprintf(&b, "export const %s = %q;\n", name, doc.Constants[name])
+	}
+	if len(doc.Constants) > 0 {
+		b.WriteString("\n")
+	}
 	for _, name := range slices.Sorted(maps.Keys(doc.Types)) {
 		fmt.Fprintf(&b, "export interface %s %s\n\n", name, object(doc.Types[name], ""))
 	}
@@ -92,6 +101,8 @@ func tsType(t Type, indent string) string {
 	case "map":
 		return "Record<string, " + tsType(*t.Elem, indent) + ">"
 	case "ref":
+		return t.Ref
+	case "enum":
 		return t.Ref
 	case "object":
 		return object(t.Fields, indent)

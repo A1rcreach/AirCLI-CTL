@@ -6,18 +6,33 @@ import (
 )
 
 // Extension scopes, effects, dangers and undo kinds (ExtDescriptor).
+type ExtScope string
+
 const (
-	ExtScopeService = "service" // acts on one service's runtime object (params name the service)
-	ExtScopeRuntime = "runtime" // acts on the runtime itself (its engine's images, its disk use)
+	ExtScopeService ExtScope = "service" // acts on one service's runtime object (params name the service)
+	ExtScopeRuntime ExtScope = "runtime" // acts on the runtime itself (its engine's images, its disk use)
+)
 
-	ExtEffectRead  = "read"
-	ExtEffectWrite = "write"
+// ExtEffect is an extension's effect: read or write (never self_service).
+type ExtEffect = Effect
 
-	DangerNormal = "normal"
-	DangerHigh   = "high" // held confirmation, admin only
+const (
+	ExtEffectRead  = EffectRead
+	ExtEffectWrite = EffectWrite
+)
 
-	UndoReversible = "reversible"
-	UndoFinal      = "final" // the plan holds the step alone (plan.Finality)
+type Danger string
+
+const (
+	DangerNormal Danger = "normal"
+	DangerHigh   Danger = "high" // held confirmation, admin only
+)
+
+type Undo string
+
+const (
+	UndoReversible Undo = "reversible"
+	UndoFinal      Undo = "final" // the plan holds the step alone (plan.Finality)
 )
 
 // ExtDescriptor declares one extension operation: an operation only one
@@ -26,13 +41,13 @@ const (
 // of the table (ExtOp names it), and the runtime negotiates only
 // whether it is possible now (Capabilities.Ext), never new ones.
 type ExtDescriptor struct {
-	Runtime string `json:"runtime"`
-	Name    string `json:"name"` // unique within the runtime: [a-z][a-z0-9_.]*
-	Scope   string `json:"scope"`
-	Effect  string `json:"effect"`
-	Danger  string `json:"danger,omitempty"` // a write's: normal|high
-	Undo    string `json:"undo,omitempty"`   // a write's: reversible|final
-	Panel   string `json:"panel,omitempty"`  // the panel it belongs to (PanelDescriptor.ID)
+	Runtime string   `json:"runtime"`
+	Name    string   `json:"name"` // unique within the runtime: [a-z][a-z0-9_.]*
+	Scope   ExtScope `json:"scope"`
+	Effect  Effect   `json:"effect"`
+	Danger  Danger   `json:"danger,omitempty"` // a write's: normal|high
+	Undo    Undo     `json:"undo,omitempty"`   // a write's: reversible|final
+	Panel   string   `json:"panel,omitempty"`  // the panel it belongs to (PanelDescriptor.ID)
 	// Long: a background task of the host agent, not a plan step: a receipt
 	// first, the outcome as an event, the log kept for its operation id.
 	Long bool `json:"long,omitempty"`
@@ -101,7 +116,7 @@ func withParams(d ExtDescriptor, ps ...ExtParam) ExtDescriptor {
 
 // Op is the operation of the extension: service.ext.<runtime>.<name> or
 // runtime.ext.<runtime>.<name>.
-func (d ExtDescriptor) Op() Op { return Op(d.Scope + ".ext." + d.Runtime + "." + d.Name) }
+func (d ExtDescriptor) Op() Op { return Op(string(d.Scope) + ".ext." + d.Runtime + "." + d.Name) }
 
 // Write reports whether the extension changes something.
 func (d ExtDescriptor) Write() bool { return d.Effect == ExtEffectWrite }
@@ -117,11 +132,11 @@ type PanelDescriptor struct {
 	Read    string `json:"read"`  // the extension read of the same runtime
 }
 
-func extRead[P, R any](rt, name, scope, panel string) ExtDescriptor {
+func extRead[P, R any](rt, name string, scope ExtScope, panel string) ExtDescriptor {
 	return ExtDescriptor{Runtime: rt, Name: name, Scope: scope, Effect: ExtEffectRead, Panel: panel, New: p[P](), Result: res[R]()}
 }
 
-func extWrite[P any](rt, name, scope, danger, undo string) ExtDescriptor {
+func extWrite[P any](rt, name string, scope ExtScope, danger Danger, undo Undo) ExtDescriptor {
 	return ExtDescriptor{Runtime: rt, Name: name, Scope: scope, Effect: ExtEffectWrite, Danger: danger, Undo: undo, New: p[P](), Result: res[OpResult]()}
 }
 

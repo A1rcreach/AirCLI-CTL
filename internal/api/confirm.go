@@ -21,16 +21,19 @@ const (
 	ConfirmCritical
 )
 
-func (c Confirm) String() string {
+func (c Confirm) String() string { return string(c.Tier()) }
+
+// Tier is the wire form of this confirmation tier.
+func (c Confirm) Tier() ConfirmTier {
 	switch c {
 	case ConfirmNone:
-		return "none"
+		return ConfirmTierNone
 	case ConfirmStandard:
-		return "standard"
+		return ConfirmTierStandard
 	case ConfirmCritical:
-		return "critical"
+		return ConfirmTierCritical
 	}
-	return "invalid"
+	return ConfirmTier("invalid")
 }
 
 // Token is what a web request sends as confirm: "<tier>:<op>" ("" for

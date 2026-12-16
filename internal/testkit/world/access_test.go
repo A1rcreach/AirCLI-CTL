@@ -17,21 +17,21 @@ import (
 // wantRule is the effect and confirmation tier the operation tables give
 // an operation: the definition's for the control service's, the operation
 // table's for the host agent's.
-func wantRule(w *World, op api.Op) (string, string) {
+func wantRule(w *World, op api.Op) (api.Effect, api.ConfirmTier) {
 	if d, ok := w.CTL.Dispatcher.Ops[op]; ok {
 		switch d.Effect {
 		case ctlmodule.Write:
-			return api.EffectWrite, d.Confirm.String()
+			return api.EffectWrite, d.Confirm.Tier()
 		case ctlmodule.SelfService:
-			return api.EffectSelfService, d.Confirm.String()
+			return api.EffectSelfService, d.Confirm.Tier()
 		}
-		return api.EffectRead, d.Confirm.String()
+		return api.EffectRead, d.Confirm.Tier()
 	}
 	c := api.Ops[op].Confirm
 	if c != api.ConfirmNone {
-		return api.EffectWrite, c.String()
+		return api.EffectWrite, c.Tier()
 	}
-	return api.EffectRead, c.String()
+	return api.EffectRead, c.Tier()
 }
 
 func capabilities(t *testing.T, w *World, user string) api.CapabilitiesResult {
@@ -70,7 +70,7 @@ func TestCapabilities(t *testing.T) {
 		}
 	}
 	for _, op := range []api.Op{api.OpSettingSet, api.OpSettingReset} {
-		if v := admin.Ops[string(op)]; v.Effect != api.EffectSelfService || v.Confirm != "none" {
+		if v := admin.Ops[string(op)]; v.Effect != api.EffectSelfService || v.Confirm != api.ConfirmTierNone {
 			t.Errorf("%s: %+v", op, v)
 		}
 	}

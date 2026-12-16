@@ -488,13 +488,13 @@ type EventsParams struct {
 // ServiceSpec is the service contract (docs/architecture/modules.md §1.3);
 // it carries only secret:// references, never secret values.
 type ServiceSpec struct {
-	Name        string         `json:"name"`
-	Kind        string         `json:"kind"`
-	Description string         `json:"description"`
-	Runtime     RuntimeSpec    `json:"runtime"`
-	Monitor     ServiceMonitor `json:"monitor"`
-	Desired     DesiredState   `json:"desired"`
-	DependsOn   []string       `json:"depends_on"` // a note: stored and shown, never enforced
+	Name        string       `json:"name"`
+	Kind        string       `json:"kind"`
+	Description string       `json:"description"`
+	Runtime     RuntimeSpec  `json:"runtime"`
+	ListenPorts []int        `json:"listen_ports"` // runtime contract; reconcile+monitor read independently
+	Desired     DesiredState `json:"desired"`
+	DependsOn   []string     `json:"depends_on"` // a note: stored and shown, never enforced
 }
 
 // RuntimeSpec is the runtime part of a contract: exactly the branch of
@@ -600,22 +600,26 @@ type ServiceCredential struct {
 	Deliver string `json:"deliver"`
 }
 
-type ServiceMonitor struct {
+// ServiceMonitorConfig is initial/updated behavior-monitor settings
+// (not the runtime contract). Ports belong on ServiceSpec.ListenPorts.
+type ServiceMonitorConfig struct {
+	Enabled      *bool    `json:"enabled,omitempty"`
 	Paths        []string `json:"paths"`
-	Ports        []int    `json:"ports"`
 	ExternalDeps []string `json:"external_deps"`
 }
 
 // ServiceCreateParams creates a managed service from a contract.
 type ServiceCreateParams struct {
 	ServiceSpec
+	Monitor ServiceMonitorConfig `json:"monitor"` // initial monitor config; omitted fields use kind defaults
 }
 
 // ServiceUpdateParams replaces the contract of a managed or adopted
 // service. Revision, when set, must be the current one (CAS).
 type ServiceUpdateParams struct {
-	Spec     ServiceSpec `json:"spec"`
-	Revision int64       `json:"revision"`
+	Spec     ServiceSpec           `json:"spec"`
+	Monitor  *ServiceMonitorConfig `json:"monitor,omitempty"`
+	Revision int64                 `json:"revision"`
 }
 
 // ServiceLogsParams asks for a service's logs: those after Cursor (a
@@ -931,10 +935,12 @@ type ServiceInfo struct {
 
 // ServiceShowResult is a service's contract, facts and live summary.
 type ServiceShowResult struct {
-	Info   ServiceInfo `json:"info"`
-	Spec   ServiceSpec `json:"spec"`
-	Plain  bool        `json:"plain"`
-	Grants []string    `json:"grants"`
+	ID      string               `json:"id"`
+	Info    ServiceInfo          `json:"info"`
+	Spec    ServiceSpec          `json:"spec"`
+	Monitor ServiceMonitorConfig `json:"monitor"`
+	Plain   bool                 `json:"plain"`
+	Grants  []string             `json:"grants"`
 	// Artifact is what install would write now; Stale says it differs
 	// from the installed one (re-run install to apply).
 	ArtifactDigest string `json:"artifact_digest,omitempty"`

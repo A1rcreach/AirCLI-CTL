@@ -110,6 +110,7 @@ func readSpec(file string) (api.ServiceSpec, error) {
 
 func (e *env) serviceCreate() *cobra.Command {
 	var s api.ServiceSpec
+	var mon api.ServiceMonitorConfig
 	var sd api.SystemdSpec
 	var envs, envPaths, creds, ports, mounts []string
 	var fromFile, runtime string
@@ -147,14 +148,14 @@ func (e *env) serviceCreate() *cobra.Command {
 					return err
 				}
 				req.Runtime = api.RuntimeSpec{Kind: "docker", Docker: &d}
-				return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req}, fmt.Sprintf("create service %s?", a[0]))
+				return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req, Monitor: mon}, fmt.Sprintf("create service %s?", a[0]))
 			case runtime != "systemd" && runtime != "docker":
 				return usagef("--runtime is systemd or docker")
 			case dk.Image != "" || len(dk.Command) > 0 || dk.User != "" || len(ports) > 0 || len(mounts) > 0:
 				return usagef("--image, --cmd, --container-user, --publish and --mount are for --runtime docker")
 			}
 			if req.Runtime.Systemd == nil {
-				return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req}, fmt.Sprintf("create service %s?", a[0]))
+				return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req, Monitor: mon}, fmt.Sprintf("create service %s?", a[0]))
 			}
 			if len(envs) > 0 {
 				if req.Runtime.Systemd.Exec.Env, err = kv(envs, "env"); err != nil {
@@ -171,7 +172,7 @@ func (e *env) serviceCreate() *cobra.Command {
 					return err
 				}
 			}
-			return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req}, fmt.Sprintf("create service %s?", a[0]))
+			return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req, Monitor: mon}, fmt.Sprintf("create service %s?", a[0]))
 		}})
 	f := c.Flags()
 	f.StringVar(&s.Kind, "kind", "", "server|workspace|agents|container|system")
@@ -192,9 +193,9 @@ func (e *env) serviceCreate() *cobra.Command {
 	f.StringVar(&dk.User, "container-user", "", "docker: the user inside the container")
 	f.StringArrayVar(&ports, "publish", nil, "docker: publish [IP:]HOST:CONTAINER[/tcp|udp] (repeatable)")
 	f.StringArrayVar(&mounts, "mount", nil, "docker: bind:SOURCE:TARGET[:ro] (SOURCE relative to the service dir) or volume:NAME:TARGET[:ro] (repeatable)")
-	f.StringArrayVar(&s.Monitor.Paths, "monitor-path", nil, "absolute path attributed to the service (repeatable)")
-	f.IntSliceVar(&s.Monitor.Ports, "port", nil, "TCP port the service must listen on (repeatable)")
-	f.StringArrayVar(&s.Monitor.ExternalDeps, "external-dep", nil, "external dependency path (repeatable)")
+	f.StringArrayVar(&mon.Paths, "monitor-path", nil, "absolute path attributed to the service for monitoring (repeatable)")
+	f.IntSliceVar(&s.ListenPorts, "port", nil, "TCP port the service must listen on (repeatable; runtime contract)")
+	f.StringArrayVar(&mon.ExternalDeps, "external-dep", nil, "external dependency path (repeatable)")
 	f.StringArrayVar(&s.DependsOn, "depends-on", nil, "dependency note (repeatable; stored and shown, never enforced)")
 	f.StringVar(&fromFile, "from-file", "", "read the whole contract from a JSON file (flags then override)")
 	return c

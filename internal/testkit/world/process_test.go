@@ -67,7 +67,7 @@ func TestProcessAdopt(t *testing.T) {
 	w.Must("alice", api.OpServiceAdopt, p, &dry)
 	sd := dry.Spec.Runtime.Systemd
 	if sd == nil || !slices.Equal(sd.Exec.Argv, []string{"/usr/bin/sleep", "infinity"}) || sd.Exec.Env["APP_MODE"] != api.RedactedValue || len(sd.Exec.Env) != 1 ||
-		sd.Run.User != "ops" || sd.Unit.Name != "papp.service" || !slices.Equal(dry.Spec.Monitor.Ports, []int{8080}) ||
+		sd.Run.User != "ops" || sd.Unit.Name != "papp.service" || !slices.Equal(dry.Spec.ListenPorts, []int{8080}) ||
 		dry.Process.Process.Start != 4700 || dry.Unit == "" || len(dry.Notes) != 3 || !strings.Contains(dry.Notes[1], dir+"/nohup.out") {
 		t.Fatalf("dry run: %+v\n%+v", dry, sd)
 	}

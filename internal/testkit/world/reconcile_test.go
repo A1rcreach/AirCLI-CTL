@@ -221,7 +221,7 @@ func TestReconcilePorts(t *testing.T) {
 	w := New(t)
 	w.Permit("bob", "service.*")
 	installed(t, w, "net")
-	if err := update(t, w, "bob", "net", func(s *api.ServiceSpec) { s.Monitor.Ports = []int{8080, 8081}; s.DependsOn = []string{"db.service"} }); err != nil {
+	if err := update(t, w, "bob", "net", func(s *api.ServiceSpec) { s.ListenPorts = []int{8080, 8081}; s.DependsOn = []string{"db.service"} }); err != nil {
 		t.Fatal(err)
 	}
 	w.Procs.Listen = []spi.Listener{{Port: 8080, PID: 9, UID: 1001, Unit: "net.service"}, {Port: 8081, PID: 77, UID: 0, Unit: "squat.service"}}
@@ -248,7 +248,7 @@ func TestSetDesiredRules(t *testing.T) {
 	if err := desired(t, w, "bob", "plain", func(d *api.DesiredState) { d.State = "paused" }); Code(err) != api.CodeInvalid {
 		t.Fatalf("bad state: %v", err)
 	}
-	if err := update(t, w, "bob", "plain", func(s *api.ServiceSpec) { s.Monitor.Ports = []int{70000} }); Code(err) != api.CodeInvalid {
+	if err := update(t, w, "bob", "plain", func(s *api.ServiceSpec) { s.ListenPorts = []int{70000} }); Code(err) != api.CodeInvalid {
 		t.Fatalf("bad port: %v", err)
 	}
 	// A system-kind service is not plain: no auto, and only admins.

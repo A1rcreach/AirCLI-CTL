@@ -211,8 +211,8 @@ func (m *Module) registerStep(ctx context.Context, rec svc.Record) (api.Step, er
 	s := rec.Spec
 	reg := api.ServiceRegistration{Kind: s.Kind, Origin: string(rec.Origin), Ref: wireRef(s), Installed: rec.Installed,
 		Revision: rec.Revision, RunUser: s.RunAs().User, RunGroup: s.RunAs().Group,
-		Monitor: api.MonitorTargets{Paths: nonNil(s.Monitor.Paths), Ports: nonNilInts(s.Monitor.Ports),
-			ExternalDeps: nonNil(s.Monitor.ExternalDeps)},
+		Monitor: api.MonitorTargets{Paths: nonNil(rec.Monitor.Paths), Ports: nonNilInts(s.ListenPorts),
+			ExternalDeps: nonNil(rec.Monitor.ExternalDeps)},
 		Dirs: []string{}}
 	switch {
 	case rec.Renders():

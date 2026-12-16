@@ -45,7 +45,7 @@ func FromShow(sh api.ServiceShowResult) Service {
 		Installed: in.Installed, InstalledDigest: sh.Expected.InstalledDigest, RenderDigest: sh.ArtifactDigest, ExecStart: sh.Expected.ExecStart,
 		UID: sh.Expected.UID, GID: sh.Expected.GID,
 		Desired: dr.Desired{State: sp.Desired.State, Enabled: sp.Desired.Enabled, Policy: sp.Desired.Policy},
-		Ports:   sp.Monitor.Ports, Plain: sh.Plain}
+		Ports:   sp.ListenPorts, Plain: sh.Plain}
 	f := policy.Facts{Name: in.Name, Kind: in.Kind, Origin: in.Origin, Runtime: in.Runtime, Grants: sh.Grants, Plain: sh.Plain}
 	if sd := sp.Runtime.Systemd; sd != nil {
 		r.Unit, r.User, r.Group = sd.Unit.Name, sd.Run.User, sd.Run.Group

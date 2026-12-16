@@ -63,11 +63,11 @@ func (m *Module) info(r svc.Record, apps svc.Grants, ops svc.Identity, root stri
 	s := r.Spec
 	si := api.ServiceInfo{Name: s.Name, Kind: s.Kind, Origin: string(r.Origin), Runtime: string(s.Runtime.Kind), Ref: wireRef(s),
 		Installed: r.Installed, Revision: r.Revision, ChangedAt: max(r.UpdatedAt, phaseSince), Privileged: !svc.Classify(r, apps.Kinds(), ops).Plain, Note: r.Note,
-		Ports: s.Monitor.Ports, DependsOn: s.DependsOn}
+		Ports: s.ListenPorts, DependsOn: s.DependsOn}
 	if r.Renders() {
 		si.Target = svc.TargetDir(root, s)
 	} else {
-		si.Target = strings.Join(s.Monitor.Paths, ",")
+		si.Target = strings.Join(r.Monitor.Paths, ",")
 	}
 	d := desiredToAPI(s.Desired)
 	si.Desired = &d
@@ -175,7 +175,7 @@ func (m *Module) show(c *module.Call) (any, error) {
 		return nil, err
 	}
 	f := svc.Classify(rec, apps.Kinds(), ops)
-	res := api.ServiceShowResult{Info: si, Spec: SpecToAPI(rec.Spec), Plain: f.Plain, Grants: f.Grants,
+	res := api.ServiceShowResult{ID: rec.ID, Info: si, Spec: SpecToAPI(rec.Spec), Monitor: monitorToAPI(rec.Monitor), Plain: f.Plain, Grants: f.Grants,
 		Expected: expected(rec, h, o)}
 	if rec.Renders() {
 		if art, _, err := m.render(c.Ctx, rec.Spec); err == nil {

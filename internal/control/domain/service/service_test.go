@@ -15,7 +15,7 @@ func managed() Spec {
 
 func registered() Spec {
 	s := Spec{Name: "ext", Kind: "server", Runtime: RuntimeSpec{Kind: RuntimeSystemd, Systemd: &SystemdSpec{Unit: UnitConfig{Name: "ext.service"}}},
-		Monitor: MonitorScope{Paths: []string{"/opt/ext"}, Ports: []int{9000}}}
+		ListenPorts: []int{9000}}
 	s.Normalize(OriginRegistered, ops)
 	return s
 }
@@ -96,9 +96,9 @@ func TestValidateMatrix(t *testing.T) {
 			s.Runtime.Systemd.Credentials = []Credential{{Name: "tok", Ref: "secret://tok", Deliver: "file"}}
 		}, false},
 		// Monitor
-		{"monitor ok", OriginManaged, func(s *Spec) { s.Monitor.Ports = []int{80}; s.Monitor.Paths = []string{"/srv/x"} }, true},
-		{"monitor bad port", OriginRegistered, func(s *Spec) { s.Monitor.Ports = []int{0} }, false},
-		{"monitor relative path", OriginRegistered, func(s *Spec) { s.Monitor.Paths = []string{"rel"} }, false},
+		{"listen ports ok", OriginManaged, func(s *Spec) { s.ListenPorts = []int{80} }, true},
+		{"listen ports bad", OriginRegistered, func(s *Spec) { s.ListenPorts = []int{0} }, false},
+		
 		// Desired
 		{"auto managed", OriginManaged, func(s *Spec) { s.Desired.Policy = PolicyAuto }, true},
 		{"auto adopted", OriginAdopted, func(s *Spec) { s.Desired.Policy = PolicyAuto }, false},
@@ -153,7 +153,7 @@ func TestDigestScope(t *testing.T) {
 	d := Digest(s)
 	for _, mut := range []func(*Spec){
 		func(s *Spec) { s.Desired.Policy = PolicyAuto },
-		func(s *Spec) { s.Monitor.Ports = []int{1} },
+		func(s *Spec) { s.ListenPorts = []int{1} },
 		func(s *Spec) { s.DependsOn = []string{"db"} },
 		func(s *Spec) { s.Description = "x" },
 	} {

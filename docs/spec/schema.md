@@ -131,11 +131,13 @@ CREATE TRIGGER authz_account_changed AFTER UPDATE ON identity_accounts
 CREATE TRIGGER authz_account_deleted AFTER DELETE ON identity_accounts
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TABLE services(
+  id TEXT NOT NULL UNIQUE,
   name TEXT PRIMARY KEY,
   kind TEXT NOT NULL,
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
   runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker','kube')),
   spec TEXT NOT NULL,
+  monitor TEXT NOT NULL DEFAULT '{}',
   revision INTEGER NOT NULL,
   installed INTEGER NOT NULL DEFAULT 0,
   artifact_digest TEXT NOT NULL DEFAULT '',

@@ -29,8 +29,16 @@ func (s Spec) Validate(origin Origin) error {
 	if s.Name == "airctl" || strings.HasPrefix(s.Name, "airctl-") {
 		return validate.Invalid("service names airctl and airctl-* are reserved")
 	}
-	if !Kinds[s.Kind] {
+	if _, ok := Kinds[s.Kind]; !ok {
 		return validate.Invalid("invalid kind %q", s.Kind)
+	}
+	if len(s.ListenPorts) > 32 {
+		return validate.Invalid("too many listen_ports")
+	}
+	for _, p := range s.ListenPorts {
+		if p < 1 || p > 65535 {
+			return validate.Invalid("listen_ports: invalid port %d", p)
+		}
 	}
 	if s.Description != "" {
 		if err := validate.Text(s.Description, "description", 200); err != nil {
@@ -56,9 +64,6 @@ func (s Spec) Validate(origin Origin) error {
 		if err := s.Runtime.Kube.validate(origin); err != nil {
 			return err
 		}
-	}
-	if err := s.Monitor.validate(); err != nil {
-		return err
 	}
 	if err := s.Desired.Validate(origin, s.Runtime.Kind); err != nil {
 		return err
@@ -268,27 +273,6 @@ func validateCredentials(cs []Credential, argc int) error {
 	return nil
 }
 
-func (m MonitorScope) validate() error {
-	if len(m.Paths) > 64 || len(m.ExternalDeps) > 64 {
-		return validate.Invalid("at most 64 monitor paths and 64 external deps")
-	}
-	for _, p := range append(append([]string{}, m.Paths...), m.ExternalDeps...) {
-		if err := validate.AbsPath(p); err != nil {
-			return err
-		}
-	}
-	if len(m.Ports) > 32 {
-		return validate.Invalid("at most 32 ports")
-	}
-	seen := map[int]bool{}
-	for _, p := range m.Ports {
-		if p < 1 || p > 65535 || seen[p] {
-			return validate.Invalid("invalid or duplicate port %d", p)
-		}
-		seen[p] = true
-	}
-	return nil
-}
 
 func validateDependsOn(ds []string) error {
 	if len(ds) > 16 {

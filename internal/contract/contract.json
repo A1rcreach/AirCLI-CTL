@@ -12529,10 +12529,12 @@
     "optional": false
    },
    {
-    "name": "monitor",
+    "name": "listen_ports",
     "type": {
-     "kind": "ref",
-     "ref": "ServiceMonitor"
+     "kind": "array",
+     "elem": {
+      "kind": "integer"
+     }
     },
     "optional": false
    },
@@ -12551,6 +12553,14 @@
      "elem": {
       "kind": "string"
      }
+    },
+    "optional": false
+   },
+   {
+    "name": "monitor",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceMonitorConfig"
     },
     "optional": false
    }
@@ -12854,23 +12864,20 @@
     "optional": false
    }
   ],
-  "ServiceMonitor": [
+  "ServiceMonitorConfig": [
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
    {
     "name": "paths",
     "type": {
      "kind": "array",
      "elem": {
       "kind": "string"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "ports",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "integer"
      }
     },
     "optional": false
@@ -13238,6 +13245,13 @@
   ],
   "ServiceShowResult": [
    {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
     "name": "info",
     "type": {
      "kind": "ref",
@@ -13250,6 +13264,14 @@
     "type": {
      "kind": "ref",
      "ref": "ServiceSpec"
+    },
+    "optional": false
+   },
+   {
+    "name": "monitor",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceMonitorConfig"
     },
     "optional": false
    },
@@ -13324,10 +13346,12 @@
     "optional": false
    },
    {
-    "name": "monitor",
+    "name": "listen_ports",
     "type": {
-     "kind": "ref",
-     "ref": "ServiceMonitor"
+     "kind": "array",
+     "elem": {
+      "kind": "integer"
+     }
     },
     "optional": false
    },
@@ -13451,6 +13475,14 @@
      "ref": "ServiceSpec"
     },
     "optional": false
+   },
+   {
+    "name": "monitor",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceMonitorConfig"
+    },
+    "optional": true
    },
    {
     "name": "revision",

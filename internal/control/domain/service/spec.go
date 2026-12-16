@@ -33,9 +33,6 @@ const (
 	RuntimeKube    RuntimeKind = "kube"
 )
 
-// Kinds are the top-level directories a service may live in.
-var Kinds = map[string]bool{"server": true, "workspace": true, "agents": true, "container": true, "system": true}
-
 // Restart policies.
 var Restarts = map[string]bool{"on-failure": true, "always": true, "no": true}
 
@@ -65,7 +62,10 @@ type Spec struct {
 	Kind        string       `json:"kind"`
 	Description string       `json:"description"`
 	Runtime     RuntimeSpec  `json:"runtime"`
-	Monitor     MonitorScope `json:"monitor"`
+	// ListenPorts are TCP ports the service must listen on (runtime contract).
+	// Reconcile and Monitor read them independently; conflict protection
+	// cannot be disabled by turning monitoring off.
+	ListenPorts []int   `json:"listen_ports"`
 	Desired     Desired      `json:"desired"`
 	// DependsOn is a note: stored, format-checked and shown; never
 	// enforced, ordered or compared.
@@ -134,13 +134,6 @@ type UnitConfig struct {
 	ReadWritePaths []string `json:"read_write_paths"` // relative; created at create; the service directory is always writable
 }
 
-// MonitorScope is what the monitor attributes to the service.
-type MonitorScope struct {
-	Paths        []string `json:"paths"`
-	Ports        []int    `json:"ports"`
-	ExternalDeps []string `json:"external_deps"`
-}
-
 // Credential delivers one secret to the service by reference.
 type Credential struct {
 	Name    string `json:"name"`
@@ -148,9 +141,22 @@ type Credential struct {
 	Deliver string `json:"deliver"` // file (default) | env:<KEY> | arg:<index>
 }
 
+// MonitorConfig is behavior-monitor settings for one service. It is not
+// part of the runtime contract (listen ports are on Spec); service edit
+// does not overwrite it unless an explicit monitor write is used.
+type MonitorConfig struct {
+	Enabled      bool
+	Paths        []string
+	ExternalDeps []string
+}
+
 // Record is a stored service.
 type Record struct {
+	// ID is the stable service identity (UUID). Name is the current handle;
+	// history and findings key by ID for multi-node readiness.
+	ID             string
 	Spec           Spec
+	Monitor        MonitorConfig
 	Origin         Origin
 	Revision       int64 // compare-and-swap counter
 	Installed      bool
@@ -256,7 +262,9 @@ func (s *Spec) Normalize(origin Origin, ops Identity) {
 	if s.DependsOn == nil {
 		s.DependsOn = []string{}
 	}
-	s.Monitor.normalize()
+	if s.ListenPorts == nil {
+		s.ListenPorts = []int{}
+	}
 	s.Desired.normalize(origin, s.Runtime.Kind)
 	if sd := s.Runtime.Systemd; sd != nil {
 		sd.normalize(s.Name, origin, ops)
@@ -319,28 +327,16 @@ func (s *SystemdSpec) normalize(name string, origin Origin, ops Identity) {
 	}
 }
 
-func (m *MonitorScope) normalize() {
-	if m.Paths == nil {
-		m.Paths = []string{}
-	}
-	if m.Ports == nil {
-		m.Ports = []int{}
-	}
-	if m.ExternalDeps == nil {
-		m.ExternalDeps = []string{}
-	}
-}
 
 // Digest is the sha256 of the canonical JSON of the parts of a spec that
 // decide what runs and as whom (the runtime branch plus the identifying
-// name and kind). Grants are bound to it; desired
-// state, monitor scope, depends_on and description can change without
-// re-grant.
+// name and kind). Grants are bound to it; desired state, listen_ports,
+// depends_on and description can change without re-grant.
 func Digest(s Spec) string {
 	s.Description = ""
 	s.Desired = Desired{}
-	s.Monitor = MonitorScope{}
 	s.DependsOn = nil
+	s.ListenPorts = nil
 	b, _ := json.Marshal(s)
 	return sha256hex.Sum(b)
 }

@@ -193,7 +193,7 @@ func TestMonitorExternalDependency(t *testing.T) {
 			t.Fatalf("system path reported: %+v", x)
 		}
 	}
-	if err := update(t, w, "alice", "a", func(s *api.ServiceSpec) { s.Monitor.ExternalDeps = []string{"/srv/data"} }); err != nil {
+	if err := updateMon(t, w, "alice", "a", api.ServiceMonitorConfig{Paths: nil, ExternalDeps: []string{"/srv/data"}}); err != nil {
 		t.Fatal(err)
 	}
 	scan(t, w)
@@ -208,7 +208,7 @@ func TestMonitorCheck(t *testing.T) {
 	w := New(t)
 	w.App.Scheduler.Monitor.Sleep = func(context.Context, time.Duration) error { return nil }
 	w.Permit("bob", "service.*", "monitor.check")
-	if err := create(w, "bob", "web", func(s *api.ServiceSpec) { s.Monitor.Ports = []int{8080} }); err != nil {
+	if err := create(w, "bob", "web", func(s *api.ServiceSpec) { s.ListenPorts = []int{8080} }); err != nil {
 		t.Fatal(err)
 	}
 	w.Must("bob", api.OpServiceInstall, api.NameParams{Name: "web"}, nil)

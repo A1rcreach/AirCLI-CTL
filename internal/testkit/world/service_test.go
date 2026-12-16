@@ -17,6 +17,15 @@ func create(w *World, user, name string, mut func(*api.ServiceSpec)) error {
 	return w.As(user, api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: s}, nil)
 }
 
+func createMon(w *World, user, name string, mut func(*api.ServiceSpec), mon api.ServiceMonitorConfig) error {
+	s := api.ServiceSpec{Name: name, Kind: "server",
+		Runtime: api.RuntimeSpec{Kind: "systemd", Systemd: &api.SystemdSpec{Exec: api.ServiceExec{Argv: []string{"/aircreach/server/" + name + "/run"}}, Unit: api.ServiceUnit{ReadWritePaths: []string{"data"}}}}}
+	if mut != nil {
+		mut(&s)
+	}
+	return w.As(user, api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: s, Monitor: mon}, nil)
+}
+
 func show(t *testing.T, w *World, user, name string) api.ServiceShowResult {
 	t.Helper()
 	var r api.ServiceShowResult
@@ -30,6 +39,12 @@ func update(t *testing.T, w *World, user, name string, mut func(*api.ServiceSpec
 	r := show(t, w, "alice", name)
 	mut(&r.Spec)
 	return w.As(user, api.OpServiceUpdate, api.ServiceUpdateParams{Spec: r.Spec, Revision: r.Info.Revision}, nil)
+}
+
+func updateMon(t *testing.T, w *World, user, name string, mon api.ServiceMonitorConfig) error {
+	t.Helper()
+	r := show(t, w, "alice", name)
+	return w.As(user, api.OpServiceUpdate, api.ServiceUpdateParams{Spec: r.Spec, Monitor: &mon, Revision: r.Info.Revision}, nil)
 }
 
 func TestWhoami(t *testing.T) {
@@ -199,7 +214,7 @@ func TestRunAsNeedsAdminApprovalBoundToSpec(t *testing.T) { // SEC-H1
 		t.Fatal(err)
 	}
 	w.Must("alice", api.OpServiceRunAsGrant, api.GrantRunAsParams{Name: "api", User: "svcuser", Group: "svcuser", Reason: "again"}, nil)
-	if err := update(t, w, "alice", "api", func(s *api.ServiceSpec) { s.Monitor.Ports = []int{8080}; s.Description = "api" }); err != nil {
+	if err := update(t, w, "alice", "api", func(s *api.ServiceSpec) { s.ListenPorts = []int{8080}; s.Description = "api" }); err != nil {
 		t.Fatal(err)
 	}
 	// SEC-M2: an exception service's tree must not be writable by ops

@@ -90,7 +90,7 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 	} else {
 		next = svc.Record{Origin: svc.OriginManaged, Spec: svc.Spec{Name: p.Name, Kind: p.Kind,
 			Runtime: svc.RuntimeSpec{Kind: svc.RuntimeSystemd, Systemd: &svc.SystemdSpec{Run: run, Exec: exec}},
-			Monitor: svc.MonitorScope{Ports: snap.Ports}}}
+			ListenPorts: snap.Ports}}
 		next.Spec.Normalize(svc.OriginManaged, ops)
 		if err := checkSpec(next.Spec, svc.OriginManaged, nil, ops); err != nil {
 			return nil, err

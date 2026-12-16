@@ -116,7 +116,7 @@ func RenderControlService(binary, config, database, user, group, dataDir, channe
 	}
 	var b strings.Builder
 	fmt.Fprintf(&b, "[Unit]\n")
-	fmt.Fprintf(&b, "Description=airctl control service\n")
+	fmt.Fprintf(&b, "Description=AirCreach control plane\n")
 	fmt.Fprintf(&b, "After=network.target %s\n", ServiceUnit)
 	fmt.Fprintf(&b, "Requires=%s\n\n", ServiceUnit)
 	fmt.Fprintf(&b, "[Service]\n")

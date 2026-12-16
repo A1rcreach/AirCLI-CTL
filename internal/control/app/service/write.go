@@ -3,6 +3,8 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -40,6 +42,35 @@ func SpecToAPI(s svc.Spec) api.ServiceSpec {
 	var a api.ServiceSpec
 	_ = json.Unmarshal(b, &a)
 	return a
+}
+
+func newServiceID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+func monitorFromAPI(c api.ServiceMonitorConfig, kind string) svc.MonitorConfig {
+	enabled := true
+	if k, ok := svc.Kinds[kind]; ok {
+		enabled = k.MonitorByDefault
+	}
+	if c.Enabled != nil {
+		enabled = *c.Enabled
+	}
+	paths, deps := c.Paths, c.ExternalDeps
+	if paths == nil {
+		paths = []string{}
+	}
+	if deps == nil {
+		deps = []string{}
+	}
+	return svc.MonitorConfig{Enabled: enabled, Paths: paths, ExternalDeps: deps}
+}
+
+func monitorToAPI(m svc.MonitorConfig) api.ServiceMonitorConfig {
+	en := m.Enabled
+	return api.ServiceMonitorConfig{Enabled: &en, Paths: m.Paths, ExternalDeps: m.ExternalDeps}
 }
 
 // checkSpec validates a normalized contract for origin. Whether the run
@@ -138,7 +169,7 @@ func (m *Module) adoptProject(c *module.Call, p *api.ServiceAdoptParams) (any, e
 		if rec.Kind() != p.Kind {
 			return nil, fault.New(fault.Conflict, "service %s has kind %s", p.Name, rec.Kind())
 		}
-		next.Revision, next.Note, next.Spec.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.Revision, rec.Note, rec.Spec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
+		next.Revision, next.Note, next.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.Revision, rec.Note, rec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
 		next.Spec.Desired.Policy = rec.Spec.Desired.Policy
 	}
 	ds, o, err := m.project(c.Ctx, name)
@@ -250,6 +281,9 @@ func (m *Module) create(c *module.Call) (any, error) {
 		return nil, err
 	}
 	s.Normalize(svc.OriginManaged, ops)
+	if k, ok := svc.Kinds[s.Kind]; ok && !k.Creatable {
+		return nil, fault.New(fault.Denied, "kind %s does not allow creating new services", s.Kind)
+	}
 	if err := checkSpec(s, svc.OriginManaged, nil, ops); err != nil {
 		return nil, err
 	}
@@ -264,7 +298,8 @@ func (m *Module) create(c *module.Call) (any, error) {
 		}
 	}
 	target := svc.TargetDir(h.Root, s)
-	st, err := m.put(c, svc.Record{Spec: s, Origin: svc.OriginManaged}, 0, event{api.EventServiceCreated, s.Name, target}, nil, nil)
+	rec := svc.Record{ID: newServiceID(), Spec: s, Monitor: monitorFromAPI(p.Monitor, s.Kind), Origin: svc.OriginManaged}
+	st, err := m.put(c, rec, 0, event{api.EventServiceCreated, s.Name, target}, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -312,6 +347,9 @@ func (m *Module) update(c *module.Call) (any, error) {
 	}
 	next := rec
 	next.Spec = s
+	if p.Monitor != nil {
+		next.Monitor = monitorFromAPI(*p.Monitor, s.Kind)
+	}
 	st, err := m.put(c, next, rec.Revision, event{api.EventServiceUpdated, s.Name, ""}, nil, nil)
 	if err != nil {
 		return nil, err
@@ -397,7 +435,8 @@ func (m *Module) register(c *module.Call) (any, error) {
 		return nil, err
 	}
 	s := svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeKind(p.Ref.Kind)},
-		Monitor: svc.MonitorScope{Paths: p.Paths, Ports: p.Ports, ExternalDeps: p.ExternalDeps}}
+		ListenPorts: p.Ports}
+	mon := svc.MonitorConfig{Enabled: true, Paths: p.Paths, ExternalDeps: p.ExternalDeps}
 	if p.Ref.Systemd != nil {
 		s.Runtime.Systemd = &svc.SystemdSpec{Run: svc.RunIdentity{User: p.Run.User, Group: p.Run.Group}, Unit: svc.UnitConfig{Name: p.Ref.Systemd.Unit}}
 	}
@@ -432,8 +471,8 @@ func (m *Module) register(c *module.Call) (any, error) {
 	if err := m.unclaimed(c.Ctx, wireRef(s), p.Name); err != nil {
 		return nil, err
 	}
-	rec := svc.Record{Spec: s, Origin: svc.OriginRegistered, Note: p.Note}
-	st, err := m.put(c, rec, 0, event{api.EventServiceRegistered, p.Name, strings.Join(s.Monitor.Paths, ",")}, nil, nil)
+	rec := svc.Record{ID: newServiceID(), Spec: s, Monitor: mon, Origin: svc.OriginRegistered, Note: p.Note}
+	st, err := m.put(c, rec, 0, event{api.EventServiceRegistered, p.Name, strings.Join(mon.Paths, ",")}, nil, nil)
 	if errors.Is(err, fault.Conflict) {
 		return nil, fault.New(fault.Conflict, "service %s already exists", p.Name)
 	}
@@ -584,7 +623,7 @@ func (m *Module) adoptContainer(c *module.Call, p *api.ServiceAdoptParams) (any,
 		if rec.Kind() != p.Kind {
 			return nil, fault.New(fault.Conflict, "service %s has kind %s", p.Name, rec.Kind())
 		}
-		next.Revision, next.Note, next.Spec.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.Revision, rec.Note, rec.Spec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
+		next.Revision, next.Note, next.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.Revision, rec.Note, rec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
 		next.Spec.Desired.Policy = rec.Spec.Desired.Policy
 	}
 	ds, o, err := m.container(c.Ctx, name)
@@ -651,7 +690,7 @@ func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, 
 		if rec.Kind() != p.Kind {
 			return nil, fault.New(fault.Conflict, "service %s has kind %s", p.Name, rec.Kind())
 		}
-		next.Revision, next.Note, next.Spec.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.Revision, rec.Note, rec.Spec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
+		next.Revision, next.Note, next.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.Revision, rec.Note, rec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
 		next.Spec.Desired.Policy = rec.Spec.Desired.Policy
 	}
 	ks, o, observed, err := m.workload(c.Ctx, r)

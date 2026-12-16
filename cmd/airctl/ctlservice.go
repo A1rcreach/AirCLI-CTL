@@ -115,6 +115,9 @@ func ctlServiceCmd() *cobra.Command {
 			if err := serveRemote(ctx, cfg, ctl, daemon, log); err != nil {
 				return err
 			}
+			if err := serveNodeHub(ctx, cfg, ctl, daemon, log); err != nil {
+				return err
+			}
 			l, err := ctlserver.Listen(cfg.Listen)
 			if err != nil {
 				return err

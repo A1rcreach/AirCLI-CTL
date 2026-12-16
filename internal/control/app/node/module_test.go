@@ -122,7 +122,7 @@ func TestHubJoinDesired(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sync.(api.NodeSyncCreateResult).Job.Phase != "succeeded" {
+	if sync.(api.NodeSyncCreateResult).Job.Phase != "prepared" {
 		t.Fatalf("sync %+v", sync)
 	}
 
@@ -136,14 +136,21 @@ func TestHubJoinDesired(t *testing.T) {
 		t.Fatal(err)
 	}
 	target := join2.(api.NodeJoinResult).NodeID
+	if _, err := call(api.OpNodeRestoreCreate, "admin", &api.NodeRestoreCreateParams{
+		SourceNodeID: nodeID, TargetNodeID: target, ServiceName: "web", Archive: "web-1.tgz",
+		ContentSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	}); err == nil {
+		t.Fatal("expected restore without remaps to fail")
+	}
 	rest, err := call(api.OpNodeRestoreCreate, "admin", &api.NodeRestoreCreateParams{
 		SourceNodeID: nodeID, TargetNodeID: target, ServiceName: "web", Archive: "web-1.tgz",
 		ContentSHA256: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+		Remaps: []api.NodeRestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if rest.(api.NodeRestoreCreateResult).Job.Phase != "succeeded" {
+	if rest.(api.NodeRestoreCreateResult).Job.Phase != "prepared" {
 		t.Fatalf("restore %+v", rest)
 	}
 }

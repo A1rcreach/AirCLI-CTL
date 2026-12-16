@@ -1576,6 +1576,25 @@
     "ref": "NodeDesiredSubmitResult"
    }
   },
+  "node.enroll": {
+   "class": "anonymous",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeEnrollParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeEnrollResult"
+   }
+  },
   "node.hub.disable": {
    "class": "admin-only",
    "effect": "write",
@@ -1859,6 +1878,25 @@
    "result": {
     "kind": "ref",
     "ref": "NodeHeartbeatResult"
+   }
+  },
+  "node.session.work.report": {
+   "class": "internal",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeWorkReportParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
    }
   },
   "node.show": {
@@ -11216,6 +11254,69 @@
     "optional": false
    }
   ],
+  "NodeEnrollParams": [
+   {
+    "name": "hub_endpoint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "token",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "labels",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NodeEnrollResult": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "hub_endpoint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "heartbeat_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "offline_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
   "NodeHeartbeatParams": [
    {
     "name": "node_id",
@@ -11256,6 +11357,25 @@
      "kind": "integer"
     },
     "optional": false
+   },
+   {
+    "name": "desired",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeDesiredEnvelope"
+    },
+    "optional": true
+   },
+   {
+    "name": "work",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeWorkItem"
+     }
+    },
+    "optional": true
    }
   ],
   "NodeHubEnableParams": [
@@ -11270,6 +11390,13 @@
     "name": "offline_sec",
     "type": {
      "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "listen",
+    "type": {
+     "kind": "string"
     },
     "optional": false
    }
@@ -11715,6 +11842,17 @@
      "kind": "integer"
     },
     "optional": false
+   },
+   {
+    "name": "target_results",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTargetResult"
+     }
+    },
+    "optional": false
    }
   ],
   "NodeRestoreListResult": [
@@ -11958,6 +12096,17 @@
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "target_results",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTargetResult"
+     }
+    },
+    "optional": false
    }
   ],
   "NodeSyncListResult": [
@@ -11994,6 +12143,36 @@
     "name": "id",
     "type": {
      "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeTargetResult": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "phase",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
     },
     "optional": false
    }
@@ -12148,6 +12327,98 @@
     "name": "id",
     "type": {
      "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeWorkItem": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "job_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "payload_json",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "meta_json",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeWorkReportParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "work_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ok",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "payload_json",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "payload_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target_results",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTargetResult"
+     }
     },
     "optional": false
    }

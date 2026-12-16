@@ -1,0 +1,106 @@
+package node
+
+import (
+	"context"
+	"crypto/ed25519"
+	"crypto/x509"
+	"crypto/x509/pkix"
+	"encoding/hex"
+	"encoding/pem"
+	"math/big"
+	"net"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/platsign"
+)
+
+func issueHubServerCert(rnd interface{ Read([]byte) (int, error) }, caPriv ed25519.PrivateKey, caPEM string, now int64) (certPEM, keyPEM string, err error) {
+	block, _ := pem.Decode([]byte(caPEM))
+	if block == nil {
+		return "", "", fault.New(fault.Internal, "bad ca pem")
+	}
+	caCert, err := x509.ParseCertificate(block.Bytes)
+	if err != nil {
+		return "", "", err
+	}
+	pub, priv, err := platsign.Generate(rnd)
+	if err != nil {
+		return "", "", err
+	}
+	tmpl := &x509.Certificate{
+		SerialNumber: big.NewInt(2),
+		Subject:      pkix.Name{CommonName: "AirCreach Hub"},
+		DNSNames:     []string{"AirCreach Hub", "localhost"},
+		IPAddresses:  []net.IP{net.IPv4(127, 0, 0, 1), net.IPv6loopback},
+		NotBefore:    time.Unix(now-60, 0),
+		NotAfter:     time.Unix(now, 0).Add(10 * 365 * 24 * time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(rnd, tmpl, caCert, ed25519.PublicKey(pub), caPriv)
+	if err != nil {
+		return "", "", err
+	}
+	certPEM = string(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: der}))
+	keyDER, err := x509.MarshalPKCS8PrivateKey(ed25519.PrivateKey(priv))
+	if err != nil {
+		return "", "", err
+	}
+	keyPEM = string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
+	return certPEM, keyPEM, nil
+}
+
+// EnrollDialer joins a hub over the node-session bootstrap (no client cert yet).
+type EnrollDialer func(ctx context.Context, hubEndpoint string, p api.NodeJoinParams) (api.NodeJoinResult, error)
+
+// enroll stores spoke credentials locally after a successful remote join.
+func (m *Module) enroll(c *module.Call) (any, error) {
+	p := c.Params.(*api.NodeEnrollParams)
+	if p.HubEndpoint == "" || p.Token == "" || p.Name == "" {
+		return nil, fault.New(fault.Invalid, "hub_endpoint, token and name required")
+	}
+	if m.EnrollDial == nil {
+		return nil, fault.New(fault.Internal, "enroll dialer not configured")
+	}
+	pub, priv, err := platsign.Generate(m.rand())
+	if err != nil {
+		return nil, err
+	}
+	join, err := m.EnrollDial(c.Ctx, p.HubEndpoint, api.NodeJoinParams{
+		Token: p.Token, Name: p.Name, PublicKey: hex.EncodeToString(pub), Labels: p.Labels,
+	})
+	if err != nil {
+		return nil, err
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(ed25519.PrivateKey(priv))
+	if err != nil {
+		return nil, err
+	}
+	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
+	now := m.now()
+	err = m.Store.Write(c.Ctx, func(r Repo) error {
+		st, err := r.HubGet()
+		if err != nil {
+			return err
+		}
+		st.NodeID = join.NodeID
+		st.HubEndpoint = join.HubEndpoint
+		if st.HubEndpoint == "" {
+			st.HubEndpoint = p.HubEndpoint
+		}
+		st.CACertPEM = join.CACertPEM
+		st.NodeCertPEM = join.NodeCertPEM
+		st.NodeKeyPEM = keyPEM
+		st.HeartbeatSec = join.HeartbeatSec
+		st.OfflineSec = join.OfflineSec
+		st.UpdatedAt = now
+		return r.HubPut(st)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return api.NodeEnrollResult{NodeID: join.NodeID, HubEndpoint: join.HubEndpoint, HeartbeatSec: join.HeartbeatSec, OfflineSec: join.OfflineSec}, nil
+}

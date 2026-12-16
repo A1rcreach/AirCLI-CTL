@@ -53,6 +53,8 @@ type Config struct {
 	// ACME is where site certificates are ordered (absent: cert acme
 	// issue is refused).
 	ACME *ACMEConfig `json:"acme,omitempty"`
+	// NodeHub is the multi-node session listener (absent: hub listen off).
+	NodeHub *NodeHubConfig `json:"node_hub,omitempty"`
 	// Gateway is the gateway program this service runs as its child
 	// (absent: no gateway; the sockets of web.gateway_listen are then
 	// not passed either).
@@ -109,6 +111,11 @@ type RemoteCLIConfig struct {
 	Listen     string `json:"listen"`
 	CertFile   string `json:"cert_file"`
 	SessionTTL int    `json:"session_ttl_seconds"`
+}
+
+// NodeHubConfig is the hub node-session TCP listen address (mTLS).
+type NodeHubConfig struct {
+	Listen string `json:"listen"`
 }
 
 // SessionTTLs are the session lifetimes the entries open.
@@ -281,6 +288,11 @@ func (c Config) Validate() error {
 		}
 		if r.SessionTTL < 300 || r.SessionTTL > 7*86400 {
 			bad("remote_cli.session_ttl_seconds", fmt.Sprintf("%d is out of range 300..604800", r.SessionTTL))
+		}
+	}
+	if n := c.NodeHub; n != nil {
+		if h, p, err := net.SplitHostPort(n.Listen); err != nil || p == "" || p == "0" || (h != "" && net.ParseIP(h) == nil) {
+			bad("node_hub.listen", "want address:port")
 		}
 	}
 	if len(errs) == 0 {

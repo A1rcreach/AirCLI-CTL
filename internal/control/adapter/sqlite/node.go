@@ -13,20 +13,26 @@ func (t *txn) HubGet() (node.HubState, error) {
 	var mode, nodeID, endpoint, ca string
 	var hb, off int
 	var updated int64
-	err := t.tx.QueryRow("SELECT mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at FROM node_hub WHERE id=1").Scan(
-		&mode, &nodeID, &endpoint, &ca, &hb, &off, &updated)
+	var nodeCert, nodeKey, srvCert, srvKey, listen string
+	err := t.tx.QueryRow("SELECT mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at, node_cert_pem, node_key_pem, hub_server_cert_pem, hub_server_key_pem, listen FROM node_hub WHERE id=1").Scan(
+		&mode, &nodeID, &endpoint, &ca, &hb, &off, &updated, &nodeCert, &nodeKey, &srvCert, &srvKey, &listen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return node.HubState{Mode: node.HubOff, HeartbeatSec: node.DefaultHeartbeatSec, OfflineSec: node.DefaultOfflineSec}, nil
 	}
 	if err != nil {
 		return node.HubState{}, err
 	}
-	return node.HubState{Mode: node.HubMode(mode), NodeID: nodeID, HubEndpoint: endpoint, CACertPEM: ca, HeartbeatSec: hb, OfflineSec: off, UpdatedAt: updated}, nil
+	return node.HubState{
+		Mode: node.HubMode(mode), NodeID: nodeID, HubEndpoint: endpoint, CACertPEM: ca,
+		HeartbeatSec: hb, OfflineSec: off, UpdatedAt: updated,
+		NodeCertPEM: nodeCert, NodeKeyPEM: nodeKey, HubServerCertPEM: srvCert, HubServerKeyPEM: srvKey, Listen: listen,
+	}, nil
 }
 
 func (t *txn) HubPut(s node.HubState) error {
-	_, err := t.tx.Exec("INSERT INTO node_hub(id, mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at) VALUES(1,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode, node_id=excluded.node_id, hub_endpoint=excluded.hub_endpoint, ca_cert_pem=excluded.ca_cert_pem, heartbeat_sec=excluded.heartbeat_sec, offline_sec=excluded.offline_sec, updated_at=excluded.updated_at",
-		string(s.Mode), s.NodeID, s.HubEndpoint, s.CACertPEM, s.HeartbeatSec, s.OfflineSec, s.UpdatedAt)
+	_, err := t.tx.Exec("INSERT INTO node_hub(id, mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at, node_cert_pem, node_key_pem, hub_server_cert_pem, hub_server_key_pem, listen) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode, node_id=excluded.node_id, hub_endpoint=excluded.hub_endpoint, ca_cert_pem=excluded.ca_cert_pem, heartbeat_sec=excluded.heartbeat_sec, offline_sec=excluded.offline_sec, updated_at=excluded.updated_at, node_cert_pem=excluded.node_cert_pem, node_key_pem=excluded.node_key_pem, hub_server_cert_pem=excluded.hub_server_cert_pem, hub_server_key_pem=excluded.hub_server_key_pem, listen=excluded.listen",
+		string(s.Mode), s.NodeID, s.HubEndpoint, s.CACertPEM, s.HeartbeatSec, s.OfflineSec, s.UpdatedAt,
+		s.NodeCertPEM, s.NodeKeyPEM, s.HubServerCertPEM, s.HubServerKeyPEM, s.Listen)
 	return err
 }
 
@@ -240,11 +246,27 @@ func parseTargets(raw string) ([]string, error) {
 	return out, json.Unmarshal([]byte(raw), &out)
 }
 
+func targetResultsJSON(r []node.TargetResult) (string, error) {
+	if r == nil {
+		r = []node.TargetResult{}
+	}
+	b, err := json.Marshal(r)
+	return string(b), err
+}
+
+func parseTargetResults(raw string) ([]node.TargetResult, error) {
+	var out []node.TargetResult
+	if raw == "" || raw == "[]" {
+		return out, nil
+	}
+	return out, json.Unmarshal([]byte(raw), &out)
+}
+
 func (t *txn) SyncGet(id string) (node.SyncJob, bool, error) {
 	var j node.SyncJob
-	var targets, objects, conflict, phase string
-	err := t.tx.QueryRow("SELECT id, source_node_id, targets, objects, conflict, phase, error, created_by, created_at, updated_at, payload_sha256 FROM node_sync_jobs WHERE id=?", id).
-		Scan(&j.ID, &j.SourceNodeID, &targets, &objects, &conflict, &phase, &j.Error, &j.CreatedBy, &j.CreatedAt, &j.UpdatedAt, &j.PayloadSHA256)
+	var targets, objects, conflict, phase, results string
+	err := t.tx.QueryRow("SELECT id, source_node_id, targets, objects, conflict, phase, error, created_by, created_at, updated_at, payload_sha256, payload_json, target_results FROM node_sync_jobs WHERE id=?", id).
+		Scan(&j.ID, &j.SourceNodeID, &targets, &objects, &conflict, &phase, &j.Error, &j.CreatedBy, &j.CreatedAt, &j.UpdatedAt, &j.PayloadSHA256, &j.PayloadJSON, &results)
 	if errors.Is(err, sql.ErrNoRows) {
 		return node.SyncJob{}, false, nil
 	}
@@ -259,6 +281,9 @@ func (t *txn) SyncGet(id string) (node.SyncJob, bool, error) {
 	if j.Objects, err = parseSyncObjects(objects); err != nil {
 		return node.SyncJob{}, false, err
 	}
+	if j.TargetResults, err = parseTargetResults(results); err != nil {
+		return node.SyncJob{}, false, err
+	}
 	return j, true, nil
 }
 
@@ -271,13 +296,17 @@ func (t *txn) SyncPut(j node.SyncJob) error {
 	if err != nil {
 		return err
 	}
-	_, err = t.tx.Exec("INSERT INTO node_sync_jobs(id, source_node_id, targets, objects, conflict, phase, error, created_by, created_at, updated_at, payload_sha256) VALUES(?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET source_node_id=excluded.source_node_id, targets=excluded.targets, objects=excluded.objects, conflict=excluded.conflict, phase=excluded.phase, error=excluded.error, created_by=excluded.created_by, created_at=excluded.created_at, updated_at=excluded.updated_at, payload_sha256=excluded.payload_sha256",
-		j.ID, j.SourceNodeID, targets, objects, string(j.Conflict), string(j.Phase), j.Error, j.CreatedBy, j.CreatedAt, j.UpdatedAt, j.PayloadSHA256)
+	results, err := targetResultsJSON(j.TargetResults)
+	if err != nil {
+		return err
+	}
+	_, err = t.tx.Exec("INSERT INTO node_sync_jobs(id, source_node_id, targets, objects, conflict, phase, error, created_by, created_at, updated_at, payload_sha256, payload_json, target_results) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET source_node_id=excluded.source_node_id, targets=excluded.targets, objects=excluded.objects, conflict=excluded.conflict, phase=excluded.phase, error=excluded.error, created_by=excluded.created_by, created_at=excluded.created_at, updated_at=excluded.updated_at, payload_sha256=excluded.payload_sha256, payload_json=excluded.payload_json, target_results=excluded.target_results",
+		j.ID, j.SourceNodeID, targets, objects, string(j.Conflict), string(j.Phase), j.Error, j.CreatedBy, j.CreatedAt, j.UpdatedAt, j.PayloadSHA256, j.PayloadJSON, results)
 	return err
 }
 
 func (t *txn) SyncList() ([]node.SyncJob, error) {
-	rows, err := t.tx.Query("SELECT id, source_node_id, targets, objects, conflict, phase, error, created_by, created_at, updated_at, payload_sha256 FROM node_sync_jobs ORDER BY created_at DESC")
+	rows, err := t.tx.Query("SELECT id, source_node_id, targets, objects, conflict, phase, error, created_by, created_at, updated_at, payload_sha256, payload_json, target_results FROM node_sync_jobs ORDER BY created_at DESC")
 	if err != nil {
 		return nil, err
 	}
@@ -285,8 +314,8 @@ func (t *txn) SyncList() ([]node.SyncJob, error) {
 	var out []node.SyncJob
 	for rows.Next() {
 		var j node.SyncJob
-		var targets, objects, conflict, phase string
-		if err := rows.Scan(&j.ID, &j.SourceNodeID, &targets, &objects, &conflict, &phase, &j.Error, &j.CreatedBy, &j.CreatedAt, &j.UpdatedAt, &j.PayloadSHA256); err != nil {
+		var targets, objects, conflict, phase, results string
+		if err := rows.Scan(&j.ID, &j.SourceNodeID, &targets, &objects, &conflict, &phase, &j.Error, &j.CreatedBy, &j.CreatedAt, &j.UpdatedAt, &j.PayloadSHA256, &j.PayloadJSON, &results); err != nil {
 			return nil, err
 		}
 		j.Conflict = node.ConflictPolicy(conflict)
@@ -295,6 +324,9 @@ func (t *txn) SyncList() ([]node.SyncJob, error) {
 			return nil, err
 		}
 		if j.Objects, err = parseSyncObjects(objects); err != nil {
+			return nil, err
+		}
+		if j.TargetResults, err = parseTargetResults(results); err != nil {
 			return nil, err
 		}
 		out = append(out, j)
@@ -317,9 +349,9 @@ func parseRemaps(raw string) ([]node.RestoreRemap, error) {
 
 func (t *txn) RestoreGet(id string) (node.RestoreJob, bool, error) {
 	var j node.RestoreJob
-	var remaps, phase string
-	err := t.tx.QueryRow("SELECT id, source_node_id, target_node_id, service_name, archive, content_sha256, remaps, phase, error, created_by, created_at, updated_at FROM node_restore_jobs WHERE id=?", id).
-		Scan(&j.ID, &j.SourceNodeID, &j.TargetNodeID, &j.ServiceName, &j.Archive, &j.ContentSHA256, &remaps, &phase, &j.Error, &j.CreatedBy, &j.CreatedAt, &j.UpdatedAt)
+	var remaps, phase, results string
+	err := t.tx.QueryRow("SELECT id, source_node_id, target_node_id, service_name, archive, content_sha256, remaps, phase, error, created_by, created_at, updated_at, payload_json, target_results FROM node_restore_jobs WHERE id=?", id).
+		Scan(&j.ID, &j.SourceNodeID, &j.TargetNodeID, &j.ServiceName, &j.Archive, &j.ContentSHA256, &remaps, &phase, &j.Error, &j.CreatedBy, &j.CreatedAt, &j.UpdatedAt, &j.PayloadJSON, &results)
 	if errors.Is(err, sql.ErrNoRows) {
 		return node.RestoreJob{}, false, nil
 	}
@@ -330,6 +362,9 @@ func (t *txn) RestoreGet(id string) (node.RestoreJob, bool, error) {
 	if j.Remaps, err = parseRemaps(remaps); err != nil {
 		return node.RestoreJob{}, false, err
 	}
+	if j.TargetResults, err = parseTargetResults(results); err != nil {
+		return node.RestoreJob{}, false, err
+	}
 	return j, true, nil
 }
 
@@ -338,13 +373,17 @@ func (t *txn) RestorePut(j node.RestoreJob) error {
 	if err != nil {
 		return err
 	}
-	_, err = t.tx.Exec("INSERT INTO node_restore_jobs(id, source_node_id, target_node_id, service_name, archive, content_sha256, remaps, phase, error, created_by, created_at, updated_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET source_node_id=excluded.source_node_id, target_node_id=excluded.target_node_id, service_name=excluded.service_name, archive=excluded.archive, content_sha256=excluded.content_sha256, remaps=excluded.remaps, phase=excluded.phase, error=excluded.error, created_by=excluded.created_by, created_at=excluded.created_at, updated_at=excluded.updated_at",
-		j.ID, j.SourceNodeID, j.TargetNodeID, j.ServiceName, j.Archive, j.ContentSHA256, remaps, string(j.Phase), j.Error, j.CreatedBy, j.CreatedAt, j.UpdatedAt)
+	results, err := targetResultsJSON(j.TargetResults)
+	if err != nil {
+		return err
+	}
+	_, err = t.tx.Exec("INSERT INTO node_restore_jobs(id, source_node_id, target_node_id, service_name, archive, content_sha256, remaps, phase, error, created_by, created_at, updated_at, payload_json, target_results) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET source_node_id=excluded.source_node_id, target_node_id=excluded.target_node_id, service_name=excluded.service_name, archive=excluded.archive, content_sha256=excluded.content_sha256, remaps=excluded.remaps, phase=excluded.phase, error=excluded.error, created_by=excluded.created_by, created_at=excluded.created_at, updated_at=excluded.updated_at, payload_json=excluded.payload_json, target_results=excluded.target_results",
+		j.ID, j.SourceNodeID, j.TargetNodeID, j.ServiceName, j.Archive, j.ContentSHA256, remaps, string(j.Phase), j.Error, j.CreatedBy, j.CreatedAt, j.UpdatedAt, j.PayloadJSON, results)
 	return err
 }
 
 func (t *txn) RestoreList() ([]node.RestoreJob, error) {
-	rows, err := t.tx.Query("SELECT id, source_node_id, target_node_id, service_name, archive, content_sha256, remaps, phase, error, created_by, created_at, updated_at FROM node_restore_jobs ORDER BY created_at DESC")
+	rows, err := t.tx.Query("SELECT id, source_node_id, target_node_id, service_name, archive, content_sha256, remaps, phase, error, created_by, created_at, updated_at, payload_json, target_results FROM node_restore_jobs ORDER BY created_at DESC")
 	if err != nil {
 		return nil, err
 	}
@@ -352,12 +391,15 @@ func (t *txn) RestoreList() ([]node.RestoreJob, error) {
 	var out []node.RestoreJob
 	for rows.Next() {
 		var j node.RestoreJob
-		var remaps, phase string
-		if err := rows.Scan(&j.ID, &j.SourceNodeID, &j.TargetNodeID, &j.ServiceName, &j.Archive, &j.ContentSHA256, &remaps, &phase, &j.Error, &j.CreatedBy, &j.CreatedAt, &j.UpdatedAt); err != nil {
+		var remaps, phase, results string
+		if err := rows.Scan(&j.ID, &j.SourceNodeID, &j.TargetNodeID, &j.ServiceName, &j.Archive, &j.ContentSHA256, &remaps, &phase, &j.Error, &j.CreatedBy, &j.CreatedAt, &j.UpdatedAt, &j.PayloadJSON, &results); err != nil {
 			return nil, err
 		}
 		j.Phase = node.JobPhase(phase)
 		if j.Remaps, err = parseRemaps(remaps); err != nil {
+			return nil, err
+		}
+		if j.TargetResults, err = parseTargetResults(results); err != nil {
 			return nil, err
 		}
 		out = append(out, j)

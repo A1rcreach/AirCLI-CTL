@@ -16,10 +16,15 @@ func (e *env) nodeCmd() *cobra.Command {
 				fmt.Fprintf(e.out, "mode %s  node_id %s  heartbeat %ds  offline %ds  ca %s\n", r.Mode, r.NodeID, r.HeartbeatSec, r.OfflineSec, r.CAFingerprint)
 			})
 		}}
+	var hubListen string
+	var hubHB, hubOff int
 	hubEnable := e.yesFlag(&cobra.Command{Use: "enable", Short: "enable this control service as a hub (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			return e.write(api.OpNodeHubEnable, api.NodeHubEnableParams{}, "enable multi-node hub?")
+			return e.write(api.OpNodeHubEnable, api.NodeHubEnableParams{Listen: hubListen, HeartbeatSec: hubHB, OfflineSec: hubOff}, "enable multi-node hub?")
 		}})
+	hubEnable.Flags().StringVar(&hubListen, "listen", "", "node session listen address (host:port)")
+	hubEnable.Flags().IntVar(&hubHB, "heartbeat", 0, "heartbeat seconds")
+	hubEnable.Flags().IntVar(&hubOff, "offline", 0, "offline after seconds")
 	hubDisable := e.yesFlag(&cobra.Command{Use: "disable", Short: "disable hub mode (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			return e.write(api.OpNodeHubDisable, api.Empty{}, "disable multi-node hub?")
@@ -72,6 +77,21 @@ func (e *env) nodeCmd() *cobra.Command {
 	join.Flags().StringVar(&joinName, "name", "", "node name")
 	join.Flags().StringVar(&joinPub, "public-key", "", "ed25519 public key hex or PEM")
 
+	
+	var enrollHub, enrollToken, enrollName string
+	enroll := e.yesFlag(&cobra.Command{Use: "enroll", Short: "enroll this machine to a remote hub (generates key, joins, saves session material)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			if err := e.confirm("enroll with hub?"); err != nil {
+				return err
+			}
+			var r api.NodeEnrollResult
+			return e.call(api.OpNodeEnroll, api.NodeEnrollParams{HubEndpoint: enrollHub, Token: enrollToken, Name: enrollName}, &r, func() {
+				fmt.Fprintf(e.out, "node_id %s  hub %s  heartbeat %ds\n", r.NodeID, r.HubEndpoint, r.HeartbeatSec)
+			})
+		}})
+	enroll.Flags().StringVar(&enrollHub, "hub", "", "hub node-session address host:port")
+	enroll.Flags().StringVar(&enrollToken, "token", "", "join token")
+	enroll.Flags().StringVar(&enrollName, "name", "", "node name")
 	leave := e.yesFlag(&cobra.Command{Use: "leave", Short: "remove a node from the hub directory (admin)", Args: cobra.MaximumNArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			id := ""
@@ -209,5 +229,5 @@ func (e *env) nodeCmd() *cobra.Command {
 	restore := group("restore", "cross-node service restore", restoreCreate, restoreList, restoreShow, restoreCancel)
 
 	return group("node", "multi-node hub directory, join tokens, desired state, sync and restore",
-		hub, token, join, leave, list, show, rename, revoke, labels, desired, sync, restore)
+		hub, token, join, enroll, leave, list, show, rename, revoke, labels, desired, sync, restore)
 }

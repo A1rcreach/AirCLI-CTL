@@ -131,6 +131,8 @@ type SyncJob struct {
 	CreatedAt     int64
 	UpdatedAt     int64
 	PayloadSHA256 string
+	PayloadJSON   string
+	TargetResults []TargetResult
 }
 
 // RestoreRemap tells the target how to adapt source-local facts.
@@ -157,6 +159,8 @@ type RestoreJob struct {
 	CreatedBy     string
 	CreatedAt     int64
 	UpdatedAt     int64
+	PayloadJSON   string // staged archive bytes (base64) while in flight; cleared after apply
+	TargetResults []TargetResult
 }
 
 // HubState is the local control service's hub switch and trust material refs.
@@ -168,6 +172,13 @@ type HubState struct {
 	HeartbeatSec int
 	OfflineSec   int
 	UpdatedAt    int64
+	// Spoke enrollment (this machine as a node). Key material is PEM.
+	NodeCertPEM string
+	NodeKeyPEM  string
+	// Hub listener material (server auth), issued from the platform CA.
+	HubServerCertPEM string
+	HubServerKeyPEM  string
+	Listen           string // configured listen address mirrored into HubEndpoint when set
 }
 
 const (

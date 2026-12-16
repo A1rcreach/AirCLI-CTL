@@ -124,6 +124,8 @@ type App struct {
 	Monitor *monitor.Module
 	// Services lists service records (history sampler).
 	Services *service.Module
+	// Node is multi-node hub/spoke.
+	Node *node.Module
 	link         machine.Link
 	finish       map[string]module.Finisher // the Finisher of each pending change kind
 	log          *slog.Logger
@@ -213,7 +215,12 @@ func Build(d Deps) (*App, error) {
 	sshdModule := &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}
 	runtimeModule := &runtimes.Module{Machine: d.Daemon, Ext: d.Daemon, Secrets: View(d.Store, func(tx port.Tx) port.SecretRepo { return tx }), Planner: planner, Events: evlog}
 	pluginModule := &plugin.Module{}
-	nodeMod := &node.Module{Env: env, Store: View(d.Store, func(tx port.Tx) port.NodeRepo { return tx })}
+	nodeMod := &node.Module{Env: env, Store: View(d.Store, func(tx port.Tx) port.NodeRepo { return tx }),
+		Portable: &node.ControlPortable{
+			Policy:  View(d.Store, func(tx port.Tx) port.PolicyRepo { return tx }),
+			Setting: View(d.Store, func(tx port.Tx) port.SettingRepo { return tx }),
+			Gateway: View(d.Store, func(tx port.Tx) port.GatewayRepo { return tx }),
+		}}
 	modules := []module.Module{id, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod}
 	ops, err := Ops(modules...)
 	if err != nil {
@@ -238,7 +245,7 @@ func Build(d Deps) (*App, error) {
 	}
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: handlers,
 		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, log: d.Log, Monitor: mon, Services: svcs}, nil
+	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, log: d.Log, Monitor: mon, Services: svcs, Node: nodeMod}, nil
 }
 
 // configured collects the configuration items of the modules that

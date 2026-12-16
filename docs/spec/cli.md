@@ -92,6 +92,29 @@
 | `airctl identity totp confirm CODE [flags]` | --yes | finish binding with the first code from your authenticator |
 | `airctl identity totp disable [ACCOUNT] [flags]` | --code --yes | remove a second factor (your own with --code; an administrator for anyone) |
 | `airctl identity whoami [flags]` |  | show caller identity and role |
+| `airctl node desired submit NODE [flags]` | --intents --ttl --yes | submit signed desired intents JSON (admin) |
+| `airctl node enroll [flags]` | --hub --name --token --yes | enroll this machine to a remote hub (generates key, joins, saves session material) |
+| `airctl node hub disable [flags]` | --yes | disable hub mode (admin) |
+| `airctl node hub enable [flags]` | --heartbeat --listen --offline --yes | enable this control service as a hub (admin) |
+| `airctl node hub status [flags]` |  | show whether this control service is a hub |
+| `airctl node join [flags]` | --name --public-key --token --yes | join this machine to a hub with a token |
+| `airctl node labels set ID [flags]` | --label --yes | replace node labels (admin) |
+| `airctl node leave [flags]` | --yes | remove a node from the hub directory (admin) |
+| `airctl node list [flags]` |  | list managed nodes (admin) |
+| `airctl node rename ID NAME [flags]` | --yes | rename a node (admin) |
+| `airctl node restore cancel ID [flags]` | --yes | cancel a restore job (admin) |
+| `airctl node restore create [flags]` | --archive --service --sha256 --source --target --yes | create a cross-node restore job (admin) |
+| `airctl node restore list [flags]` |  | list restore jobs (admin) |
+| `airctl node restore show ID [flags]` |  | show a restore job (admin) |
+| `airctl node revoke ID [flags]` | --yes | revoke a node (admin) |
+| `airctl node show ID [flags]` |  | show one node (admin) |
+| `airctl node sync cancel ID [flags]` | --yes | cancel a sync job (admin) |
+| `airctl node sync create [flags]` | --conflict --object --source --target --yes | create a portable-object sync job (admin) |
+| `airctl node sync list [flags]` |  | list sync jobs (admin) |
+| `airctl node sync show ID [flags]` |  | show a sync job (admin) |
+| `airctl node token create [flags]` | --expires-in --kind --label --uses --yes | create a join token (admin) |
+| `airctl node token list [flags]` |  | list join tokens (admin) |
+| `airctl node token revoke ID [flags]` | --yes | revoke a join token (admin) |
 | `airctl notify count [flags]` |  | how many notifications (and unread) |
 | `airctl notify list [flags]` | --before --limit --severity --topic --unread | your notifications, newest first |
 | `airctl notify read ID...|--all [flags]` | --all | mark notifications read |

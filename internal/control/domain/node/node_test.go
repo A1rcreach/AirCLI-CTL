@@ -53,3 +53,33 @@ func TestPortable(t *testing.T) {
 		t.Fatal("portable kinds")
 	}
 }
+
+func TestRequireRestoreRemaps(t *testing.T) {
+	if err := RequireRestoreRemaps(nil); err == nil {
+		t.Fatal("expected error")
+	}
+	if err := RequireRestoreRemaps([]RestoreRemap{{RunAsUser: "a"}}); err == nil {
+		t.Fatal("need group")
+	}
+	if err := RequireRestoreRemaps([]RestoreRemap{{RunAsUser: "a", RunAsGroup: "g", PathFrom: "/x"}}); err == nil {
+		t.Fatal("need path_to")
+	}
+	if err := RequireRestoreRemaps([]RestoreRemap{{RunAsUser: "a", RunAsGroup: "g"}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestAllTargetsApplied(t *testing.T) {
+	tg := []string{"a", "b"}
+	if AllTargetsApplied(tg, nil) {
+		t.Fatal("empty")
+	}
+	r := []TargetResult{{NodeID: "a", Phase: TargetApplied}, {NodeID: "b", Phase: TargetPending}}
+	if AllTargetsApplied(tg, r) {
+		t.Fatal("b pending")
+	}
+	r[1].Phase = TargetApplied
+	if !AllTargetsApplied(tg, r) {
+		t.Fatal("want all")
+	}
+}

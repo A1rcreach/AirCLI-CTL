@@ -1,0 +1,313 @@
+package node_test
+
+import (
+	"context"
+	"crypto/ed25519"
+	"encoding/hex"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	nodemod "github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
+)
+
+func TestSyncApplySuccessAndFailure(t *testing.T) {
+	hubStore := newMem()
+	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
+	body := json.RawMessage([]byte("{\"rules\":[]}"))
+	portA := &nodemod.MemPortable{Objects: map[string]json.RawMessage{"role_template/member": body}}
+	portB := &nodemod.MemPortable{Objects: map[string]json.RawMessage{}}
+	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Portable: portA}
+	spoke := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: newMem(), Portable: portB, Plans: &nodemod.MemPlan{}}
+
+	call := hubCaller(t, hub)
+	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{Listen: "127.0.0.1:0"}); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := call(api.OpNodeTokenCreate, "admin", &api.NodeTokenCreateParams{Kind: "reusable", Uses: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := tok.(api.NodeTokenCreateResult).Token
+
+	srcID := joinNode(t, call, idgen, secret, "src")
+	dstID := joinNode(t, call, idgen, secret, "dst")
+
+	if _, err := hub.SessionCall(context.Background(), srcID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: srcID}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := hub.SessionCall(context.Background(), dstID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: dstID}); err != nil {
+		t.Fatal(err)
+	}
+
+	enrollSpokeAs(t, hub, spoke, dstID)
+
+	created, err := call(api.OpNodeSyncCreate, "admin", &api.NodeSyncCreateParams{
+		SourceNodeID: srcID, Targets: []string{dstID},
+		Objects: []api.NodeSyncObjectRef{{Kind: "role_template", Name: "member"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := created.(api.NodeSyncCreateResult).Job
+	if job.Phase != "prepared" {
+		t.Fatalf("create phase want prepared got %s", job.Phase)
+	}
+
+	srcSpoke := &nodemod.Module{Env: hub.Env, Store: hubStore, Portable: portA}
+	if err := driveNode(t, hub, srcSpoke, srcID); err != nil {
+		t.Fatal(err)
+	}
+	if err := driveNode(t, hub, spoke, dstID); err != nil {
+		t.Fatal(err)
+	}
+	show, err := call(api.OpNodeSyncShow, "admin", &api.NodeSyncShowParams{ID: job.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := show.(api.NodeSyncJob)
+	if got.Phase != "succeeded" {
+		t.Fatalf("want succeeded got %+v", got)
+	}
+	if _, ok := portB.Objects["role_template/member"]; !ok {
+		t.Fatal("target missing object")
+	}
+
+	portB.FailApply = true
+	created2, err := call(api.OpNodeSyncCreate, "admin", &api.NodeSyncCreateParams{
+		SourceNodeID: srcID, Targets: []string{dstID},
+		Objects: []api.NodeSyncObjectRef{{Kind: "role_template", Name: "member"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job2 := created2.(api.NodeSyncCreateResult).Job
+	if err := driveNode(t, hub, srcSpoke, srcID); err != nil {
+		t.Fatal(err)
+	}
+	if err := driveNode(t, hub, spoke, dstID); err != nil {
+		t.Fatal(err)
+	}
+	show2, err := call(api.OpNodeSyncShow, "admin", &api.NodeSyncShowParams{ID: job2.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if show2.(api.NodeSyncJob).Phase != "failed" {
+		t.Fatalf("want failed got %+v", show2)
+	}
+}
+
+func TestRestoreRequiresRemapsAndTargetResult(t *testing.T) {
+	hubStore := newMem()
+	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
+	raw := []byte("archive-bytes")
+	sum := sha256hex.Sum(raw)
+	archSrc := &nodemod.MemArchive{ByName: map[string][]byte{"web/web-1.tgz": raw}}
+	archDst := &nodemod.MemArchive{}
+	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Archives: archSrc}
+	call := hubCaller(t, hub)
+	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
+		t.Fatal(err)
+	}
+	tok, err := call(api.OpNodeTokenCreate, "admin", &api.NodeTokenCreateParams{Kind: "reusable", Uses: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	secret := tok.(api.NodeTokenCreateResult).Token
+	srcID := joinNode(t, call, idgen, secret, "src")
+	dstID := joinNode(t, call, idgen, secret, "dst")
+	_, _ = hub.SessionCall(context.Background(), srcID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: srcID})
+	_, _ = hub.SessionCall(context.Background(), dstID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: dstID})
+
+	if _, err := call(api.OpNodeRestoreCreate, "admin", &api.NodeRestoreCreateParams{
+		SourceNodeID: srcID, TargetNodeID: dstID, ServiceName: "web", Archive: "web-1.tgz", ContentSHA256: sum,
+	}); err == nil {
+		t.Fatal("expected remap required")
+	}
+
+	created, err := call(api.OpNodeRestoreCreate, "admin", &api.NodeRestoreCreateParams{
+		SourceNodeID: srcID, TargetNodeID: dstID, ServiceName: "web", Archive: "web-1.tgz", ContentSHA256: sum,
+		Remaps: []api.NodeRestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job := created.(api.NodeRestoreCreateResult).Job
+	if job.Phase != "prepared" {
+		t.Fatalf("phase %s", job.Phase)
+	}
+
+	srcMod := &nodemod.Module{Env: hub.Env, Store: hubStore, Archives: archSrc}
+	dstMod := &nodemod.Module{Env: hub.Env, Store: newMem(), Archives: archDst}
+	enrollSpokeAs(t, hub, dstMod, dstID)
+
+	if err := driveNode(t, hub, srcMod, srcID); err != nil {
+		t.Fatal(err)
+	}
+	if err := driveNode(t, hub, dstMod, dstID); err != nil {
+		t.Fatal(err)
+	}
+	show, err := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: job.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if show.(api.NodeRestoreJob).Phase != "succeeded" {
+		t.Fatalf("want succeeded %+v", show)
+	}
+	if len(archDst.Staged) != 1 {
+		t.Fatalf("staged %+v", archDst.Staged)
+	}
+
+	archDst.FailStage = true
+	created2, err := call(api.OpNodeRestoreCreate, "admin", &api.NodeRestoreCreateParams{
+		SourceNodeID: srcID, TargetNodeID: dstID, ServiceName: "web", Archive: "web-1.tgz", ContentSHA256: sum,
+		Remaps: []api.NodeRestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	job2 := created2.(api.NodeRestoreCreateResult).Job
+	if err := driveNode(t, hub, srcMod, srcID); err != nil {
+		t.Fatal(err)
+	}
+	if err := driveNode(t, hub, dstMod, dstID); err != nil {
+		t.Fatal(err)
+	}
+	show2, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: job2.ID})
+	if show2.(api.NodeRestoreJob).Phase != "failed" {
+		t.Fatalf("want failed %+v", show2)
+	}
+}
+
+func TestDesiredVerifyAndPlanApply(t *testing.T) {
+	hubStore := newMem()
+	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
+	plans := &nodemod.MemPlan{}
+	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore}
+	spoke := &nodemod.Module{Env: hub.Env, Store: newMem(), Plans: plans}
+	call := hubCaller(t, hub)
+	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
+		t.Fatal(err)
+	}
+	tok, _ := call(api.OpNodeTokenCreate, "admin", &api.NodeTokenCreateParams{Kind: "once"})
+	nodeID := joinNode(t, call, idgen, tok.(api.NodeTokenCreateResult).Token, "edge")
+	_, _ = hub.SessionCall(context.Background(), nodeID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: nodeID})
+	enrollSpokeAs(t, hub, spoke, nodeID)
+
+	steps, _ := json.Marshal([]api.Step{{Intent: api.IntentServiceStop, Target: "web"}})
+	if _, err := call(api.OpNodeDesiredSubmit, "admin", &api.NodeDesiredSubmitParams{NodeID: nodeID, IntentsJSON: string(steps)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := driveNode(t, hub, spoke, nodeID); err != nil {
+		t.Fatal(err)
+	}
+	if len(plans.Steps) != 1 || plans.Steps[0][0].Target != "web" {
+		t.Fatalf("plans %+v", plans.Steps)
+	}
+	list, _ := call(api.OpNodeList, "admin", &api.Empty{})
+	nodes := list.(api.NodeListResult).Nodes
+	if len(nodes) != 1 || nodes[0].AppliedGen != 1 {
+		t.Fatalf("nodes %+v", nodes)
+	}
+}
+
+func driveNode(t *testing.T, hub, local *nodemod.Module, nodeID string) error {
+	t.Helper()
+	peer := &nodemod.InprocPeer{Hub: hub, NodeID: nodeID}
+	var applied int64
+	var ca string
+	_ = local.Store.Read(context.Background(), func(r port.NodeRepo) error {
+		h, err := r.HubGet()
+		if err != nil {
+			return err
+		}
+		ca = h.CACertPEM
+		return nil
+	})
+	if ca == "" {
+		_ = hub.Store.Read(context.Background(), func(r port.NodeRepo) error {
+			h, err := r.HubGet()
+			ca = h.CACertPEM
+			return err
+		})
+	}
+	hb, err := peer.Heartbeat(context.Background(), api.NodeHeartbeatParams{NodeID: nodeID, AppliedGen: applied})
+	if err != nil {
+		return err
+	}
+	if hb.Desired != nil {
+		pub, err := nodemod.HubSigningPublicFromCA(ca)
+		if err != nil {
+			return err
+		}
+		gen, err := local.ApplyDesired(context.Background(), nodeID, *hb.Desired, pub, applied)
+		ack := api.NodeDesiredAckParams{NodeID: nodeID, Generation: hb.Desired.Generation, OK: err == nil}
+		if err != nil {
+			ack.Error = err.Error()
+		} else {
+			applied = gen
+		}
+		if err := peer.DesiredAck(context.Background(), ack); err != nil {
+			return err
+		}
+	}
+	for _, w := range hb.Work {
+		ok, payload, sha, errMsg := local.ExecuteWork(context.Background(), w)
+		if err := peer.WorkReport(context.Background(), api.NodeWorkReportParams{NodeID: nodeID, WorkID: w.ID, OK: ok, Error: errMsg, PayloadJSON: payload, PayloadSHA256: sha}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func enrollSpokeAs(t *testing.T, hub, spoke *nodemod.Module, nodeID string) {
+	t.Helper()
+	var ca string
+	_ = hub.Store.Read(context.Background(), func(r port.NodeRepo) error {
+		h, err := r.HubGet()
+		if err != nil {
+			return err
+		}
+		ca = h.CACertPEM
+		return nil
+	})
+	_ = spoke.Store.Write(context.Background(), func(r port.NodeRepo) error {
+		return r.HubPut(dn.HubState{Mode: dn.HubOff, NodeID: nodeID, HubEndpoint: "inproc", CACertPEM: ca, HeartbeatSec: 30, OfflineSec: 90})
+	})
+}
+
+func joinNode(t *testing.T, call func(api.Op, string, any) (any, error), idgen ids.IDs, secret, name string) string {
+	t.Helper()
+	pub, _, err := ed25519.GenerateKey(idReader{idgen})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := call(api.OpNodeJoin, "", &api.NodeJoinParams{Token: secret, Name: name, PublicKey: hex.EncodeToString(pub)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res.(api.NodeJoinResult).NodeID
+}
+
+func hubCaller(t *testing.T, m *nodemod.Module) func(api.Op, string, any) (any, error) {
+	t.Helper()
+	return func(op api.Op, user string, params any) (any, error) {
+		var h module.Handler
+		for _, d := range m.Ops() {
+			if d.Op == op {
+				h = d.Handler
+				break
+			}
+		}
+		if h == nil {
+			t.Fatalf("no handler %s", op)
+		}
+		return h(&module.Call{Ctx: context.Background(), Caller: module.Caller{User: user}, Params: params})
+	}
+}

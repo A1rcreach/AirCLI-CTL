@@ -36,6 +36,9 @@ const (
 	OpNodeRestoreShow   Op = "node.restore.show"
 	OpNodeRestoreList   Op = "node.restore.list"
 	OpNodeRestoreCancel Op = "node.restore.cancel"
+
+	OpNodeWorkReport Op = "node.session.work.report"
+	OpNodeEnroll     Op = "node.enroll"
 )
 
 // NodeInfo is one directory row as the hub sees it (summary cache, not authority).
@@ -99,8 +102,9 @@ type NodeHubStatusResult struct {
 
 // NodeHubEnableParams turns this control service into a hub (creates platform CA if absent).
 type NodeHubEnableParams struct {
-	HeartbeatSec int `json:"heartbeat_sec"`
-	OfflineSec   int `json:"offline_sec"`
+	HeartbeatSec int    `json:"heartbeat_sec"`
+	OfflineSec   int    `json:"offline_sec"`
+	Listen       string `json:"listen"`
 }
 
 // NodeTokenCreateParams issues a join token.
@@ -173,10 +177,56 @@ type NodeHeartbeatParams struct {
 	Capabilities []string `json:"capabilities"`
 }
 
-// NodeHeartbeatResult may carry a pending desired generation hint.
+// NodeWorkItem is hub→node work offered on the session.
+type NodeWorkItem struct {
+	ID          string `json:"id"`
+	Kind        string `json:"kind"`
+	JobID       string `json:"job_id"`
+	PayloadJSON string `json:"payload_json"`
+	MetaJSON    string `json:"meta_json"`
+}
+
+// NodeTargetResult is one target's real apply outcome.
+type NodeTargetResult struct {
+	NodeID    string `json:"node_id"`
+	Phase     string `json:"phase"`
+	Error     string `json:"error"`
+	UpdatedAt int64  `json:"updated_at"`
+}
+
+// NodeHeartbeatResult may carry pending desired, offline hint, and work.
 type NodeHeartbeatResult struct {
-	PendingGen int64 `json:"pending_generation"`
-	OfflineSec int   `json:"offline_sec"`
+	PendingGen int64                `json:"pending_generation"`
+	OfflineSec int                  `json:"offline_sec"`
+	Desired    *NodeDesiredEnvelope `json:"desired,omitempty"`
+	Work       []NodeWorkItem       `json:"work,omitempty"`
+}
+
+// NodeWorkReportParams reports the outcome of one work item.
+type NodeWorkReportParams struct {
+	NodeID        string `json:"node_id"`
+	WorkID        string `json:"work_id"`
+	OK            bool   `json:"ok"`
+	Error         string `json:"error"`
+	PayloadJSON   string `json:"payload_json"`
+	PayloadSHA256 string `json:"payload_sha256"`
+	TargetResults []NodeTargetResult  `json:"target_results"`
+}
+
+// NodeEnrollParams is spoke-side enroll against a hub endpoint.
+type NodeEnrollParams struct {
+	HubEndpoint string            `json:"hub_endpoint"`
+	Token       string            `json:"token"`
+	Name        string            `json:"name"`
+	Labels      map[string]string `json:"labels"`
+}
+
+// NodeEnrollResult is local enrollment after a successful join.
+type NodeEnrollResult struct {
+	NodeID       string `json:"node_id"`
+	HubEndpoint  string `json:"hub_endpoint"`
+	HeartbeatSec int    `json:"heartbeat_sec"`
+	OfflineSec   int    `json:"offline_sec"`
 }
 
 // NodeInventoryReportParams pushes a non-authoritative summary snapshot.
@@ -253,6 +303,7 @@ type NodeSyncJob struct {
 	CreatedAt     int64               `json:"created_at"`
 	UpdatedAt     int64               `json:"updated_at"`
 	PayloadSHA256 string              `json:"payload_sha256"`
+	TargetResults []NodeTargetResult  `json:"target_results"`
 }
 
 // NodeSyncCreateResult returns the new job.
@@ -309,6 +360,7 @@ type NodeRestoreJob struct {
 	CreatedBy     string             `json:"created_by"`
 	CreatedAt     int64              `json:"created_at"`
 	UpdatedAt     int64              `json:"updated_at"`
+	TargetResults []NodeTargetResult `json:"target_results"`
 }
 
 // NodeRestoreCreateResult returns the new job.

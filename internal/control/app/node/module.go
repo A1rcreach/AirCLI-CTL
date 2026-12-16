@@ -28,8 +28,12 @@ type Repo = port.NodeRepo
 
 // Module is the multi-node hub/spoke use-case module.
 type Module struct {
-	Env   module.Env
-	Store port.UnitOfWork[Repo]
+	Env        module.Env
+	Store      port.UnitOfWork[Repo]
+	Portable   Portable
+	Plans      PlanApplier
+	Archives   ArchiveStore
+	EnrollDial EnrollDialer
 }
 
 // Name is the module name.
@@ -79,6 +83,8 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpNodeRestoreShow, Class: policy.AdminOnly, Effect: module.Read, Resource: resID, Handler: m.restoreShow},
 		{Op: api.OpNodeRestoreList, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: m.restoreList},
 		{Op: api.OpNodeRestoreCancel, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: resCancel, Handler: m.restoreCancel},
+		{Op: api.OpNodeWorkReport, Class: policy.Internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.workReport},
+		{Op: api.OpNodeEnroll, Class: policy.Anonymous, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.enroll},
 	}
 }
 
@@ -140,6 +146,10 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 		}
 		if st.Mode == dn.HubOn {
 			st.HeartbeatSec, st.OfflineSec, st.UpdatedAt = hb, off, now
+			if p.Listen != "" {
+				st.Listen = p.Listen
+				st.HubEndpoint = p.Listen
+			}
 			return r.HubPut(st)
 		}
 		pub, priv, err := platsign.Generate(m.rand())
@@ -154,7 +164,13 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 			return err
 		}
 		_ = pub
-		return r.HubPut(dn.HubState{Mode: dn.HubOn, CACertPEM: caPEM, HeartbeatSec: hb, OfflineSec: off, UpdatedAt: now})
+		srvCert, srvKey, err := issueHubServerCert(m.rand(), ed25519.PrivateKey(priv), caPEM, now)
+		if err != nil {
+			return err
+		}
+		listen := p.Listen
+		endpoint := listen
+		return r.HubPut(dn.HubState{Mode: dn.HubOn, CACertPEM: caPEM, HeartbeatSec: hb, OfflineSec: off, UpdatedAt: now, Listen: listen, HubEndpoint: endpoint, HubServerCertPEM: srvCert, HubServerKeyPEM: srvKey})
 	})
 	if err != nil {
 		return nil, err
@@ -469,39 +485,6 @@ func (m *Module) revoke(c *module.Call) (any, error) {
 	return api.OpResult{}, nil
 }
 
-func (m *Module) heartbeat(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeHeartbeatParams)
-	now := m.now()
-	var pending int64
-	var offlineSec int
-	err := m.Store.Write(c.Ctx, func(r Repo) error {
-		st, err := m.requireHub(r)
-		if err != nil {
-			return err
-		}
-		offlineSec = st.OfflineSec
-		n, ok, err := r.NodeGet(p.NodeID)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return fault.New(fault.NotFound, "node %s not found", p.NodeID)
-		}
-		if n.Status == dn.StatusRevoked {
-			return fault.New(fault.Denied, "node revoked")
-		}
-		if len(p.Capabilities) > dn.MaxCapabilities {
-			return fault.New(fault.Invalid, "too many capabilities")
-		}
-		dn.HeartbeatAdvance(&n, now, st.OfflineSec)
-		n.AppliedGen = p.AppliedGen
-		n.Capabilities = append([]string(nil), p.Capabilities...)
-		pending = n.PendingGen
-		return r.NodePut(n)
-	})
-	return api.NodeHeartbeatResult{PendingGen: pending, OfflineSec: offlineSec}, err
-}
-
 func (m *Module) inventoryReport(c *module.Call) (any, error) {
 	p := c.Params.(*api.NodeInventoryReportParams)
 	now := m.now()
@@ -690,19 +673,10 @@ func (m *Module) syncCreate(c *module.Call) (any, error) {
 		if err := r.SyncPut(job); err != nil {
 			return err
 		}
-		sum := sha256hex.Sum([]byte(fmt.Sprintf("%s|%v|%v", job.SourceNodeID, job.Targets, job.Objects)))
-		job.PayloadSHA256 = sum
+		job.TargetResults = dn.InitTargetResults(job.Targets, m.now())
 		job.Phase = dn.PhasePrepared
 		job.UpdatedAt = m.now()
-		if err := r.SyncPut(job); err != nil {
-			return err
-		}
-		// Commit locally records success of orchestration bookkeeping.
-		// Actual object apply on targets is performed when those nodes are online
-		// via desired envelopes in a later delivery step; this records the portable
-		// payload intent as succeeded bookkeeping when prepare completes.
-		job.Phase = dn.PhaseSucceeded
-		job.UpdatedAt = m.now()
+		// Stay at prepared until targets report real apply via session work.
 		return r.SyncPut(job)
 	})
 	if err != nil {
@@ -779,6 +753,9 @@ func (m *Module) restoreCreate(c *module.Call) (any, error) {
 	for _, r := range p.Remaps {
 		remaps = append(remaps, dn.RestoreRemap{RunAsUser: r.RunAsUser, RunAsGroup: r.RunAsGroup, PathFrom: r.PathFrom, PathTo: r.PathTo, PortFrom: r.PortFrom, PortTo: r.PortTo})
 	}
+	if err := dn.RequireRestoreRemaps(remaps); err != nil {
+		return nil, fault.New(fault.Invalid, "%s", err.Error())
+	}
 	now := m.now()
 	id := m.Env.IDs.New()
 	job := dn.RestoreJob{ID: id, SourceNodeID: p.SourceNodeID, TargetNodeID: p.TargetNodeID, ServiceName: p.ServiceName, Archive: p.Archive, ContentSHA256: p.ContentSHA256, Remaps: remaps, Phase: dn.PhasePending, CreatedBy: c.Caller.User, CreatedAt: now, UpdatedAt: now}
@@ -808,13 +785,17 @@ func (m *Module) restoreCreate(c *module.Call) (any, error) {
 			_ = r.RestorePut(job)
 			return fault.New(fault.Invalid, "%s", job.Error)
 		}
+		if err := dn.RequireRestoreRemaps(remaps); err != nil {
+			job.Phase = dn.PhaseFailed
+			job.Error = err.Error()
+			job.UpdatedAt = m.now()
+			_ = r.RestorePut(job)
+			return fault.New(fault.Invalid, "%s", job.Error)
+		}
+		job.TargetResults = dn.InitTargetResults([]string{job.TargetNodeID}, m.now())
 		job.Phase = dn.PhasePrepared
 		job.UpdatedAt = m.now()
-		if err := r.RestorePut(job); err != nil {
-			return err
-		}
-		job.Phase = dn.PhaseSucceeded
-		job.UpdatedAt = m.now()
+		// Stay prepared until target reports real stage/apply via session.
 		return r.RestorePut(job)
 	})
 	if err != nil {
@@ -893,7 +874,11 @@ func toSyncJob(j dn.SyncJob) api.NodeSyncJob {
 	for _, o := range j.Objects {
 		objs = append(objs, api.NodeSyncObjectRef{Kind: o.Kind, Name: o.Name})
 	}
-	return api.NodeSyncJob{ID: j.ID, SourceNodeID: j.SourceNodeID, Targets: j.Targets, Objects: objs, Conflict: string(j.Conflict), Phase: string(j.Phase), Error: j.Error, CreatedBy: j.CreatedBy, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt, PayloadSHA256: j.PayloadSHA256}
+	trs := make([]api.NodeTargetResult, 0, len(j.TargetResults))
+	for _, t := range j.TargetResults {
+		trs = append(trs, api.NodeTargetResult{NodeID: t.NodeID, Phase: string(t.Phase), Error: t.Error, UpdatedAt: t.UpdatedAt})
+	}
+	return api.NodeSyncJob{ID: j.ID, SourceNodeID: j.SourceNodeID, Targets: j.Targets, Objects: objs, Conflict: string(j.Conflict), Phase: string(j.Phase), Error: j.Error, CreatedBy: j.CreatedBy, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt, PayloadSHA256: j.PayloadSHA256, TargetResults: trs}
 }
 
 func toRestoreJob(j dn.RestoreJob) api.NodeRestoreJob {
@@ -901,7 +886,11 @@ func toRestoreJob(j dn.RestoreJob) api.NodeRestoreJob {
 	for _, r := range j.Remaps {
 		remaps = append(remaps, api.NodeRestoreRemap{RunAsUser: r.RunAsUser, RunAsGroup: r.RunAsGroup, PathFrom: r.PathFrom, PathTo: r.PathTo, PortFrom: r.PortFrom, PortTo: r.PortTo})
 	}
-	return api.NodeRestoreJob{ID: j.ID, SourceNodeID: j.SourceNodeID, TargetNodeID: j.TargetNodeID, ServiceName: j.ServiceName, Archive: j.Archive, ContentSHA256: j.ContentSHA256, Remaps: remaps, Phase: string(j.Phase), Error: j.Error, CreatedBy: j.CreatedBy, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt}
+	trs := make([]api.NodeTargetResult, 0, len(j.TargetResults))
+	for _, t := range j.TargetResults {
+		trs = append(trs, api.NodeTargetResult{NodeID: t.NodeID, Phase: string(t.Phase), Error: t.Error, UpdatedAt: t.UpdatedAt})
+	}
+	return api.NodeRestoreJob{ID: j.ID, SourceNodeID: j.SourceNodeID, TargetNodeID: j.TargetNodeID, ServiceName: j.ServiceName, Archive: j.Archive, ContentSHA256: j.ContentSHA256, Remaps: remaps, Phase: string(j.Phase), Error: j.Error, CreatedBy: j.CreatedBy, CreatedAt: j.CreatedAt, UpdatedAt: j.UpdatedAt, TargetResults: trs}
 }
 
 func certFP(pemOrDER string) string {

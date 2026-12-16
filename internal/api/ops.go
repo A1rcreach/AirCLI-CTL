@@ -445,6 +445,8 @@ var Ops = withExtensions(map[Op]Spec{
 	OpNodeRestoreShow:   {New: p[NodeRestoreShowParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[NodeRestoreJob]()},
 	OpNodeRestoreList:   {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeRestoreListResult]()},
 	OpNodeRestoreCancel: {New: p[NodeRestoreCancelParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
+	OpNodeWorkReport:    {New: p[NodeWorkReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[OpResult]()},
+	OpNodeEnroll:        {New: p[NodeEnrollParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeEnrollResult]()},
 
 	OpAptInstall:   {New: p[AptInstallParams](), Confirm: ConfirmStandard, Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
 	OpPlanQuery:    {New: p[PlanQueryParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},

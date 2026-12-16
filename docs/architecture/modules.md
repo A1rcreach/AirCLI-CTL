@@ -1433,8 +1433,8 @@ AirCLI-Web/
 | `{"cert_file":"/etc/airctl/remote.pem"}` | `{"listen":"0.0.0.0:7445","cert_file":"/etc/airctl/remote.pem",...}`，任意地址 | `--remote-cert-key` 自己的私钥（0600）+ `--remote-cert` 内部通道 CA 签的证书 |
 
 - 主机代理的内部通道 CA 给入口签服务端证书包（名字 `airctl-remote`，root:<控制服务组> 0640）。客户端不查服务端证书的吊销，所以入口证书是短证书：有效期 24 小时，主机代理每小时检查一次，剩不到 12 小时就换新。换新不吊销旧证书，**入口私钥泄露后的暴露窗口最长 24 小时**（到旧证书自然过期为止）。控制服务每次握手重读这个包。
-- 远端主机：`airctl cert remote-cli-cli request --key FILE` 在本机生成 ECDSA P-256 私钥（0600，已存在就沿用）并打印证书请求；私钥从不离开远端主机。
-- 管理员：`airctl cert remote-cli-cli issue NAME --csr FILE [--out FILE]`（op `cert.remote_cli.issue`，仅管理员，点击确认）由控制服务的 cert 模块发 plan（意图 `linkca.issue`，目标 `remote/<NAME>`，expect 为当前证书序列号），主机代理签发 90 天的证书（CN `airctl-remote-<NAME>`）并吊销同名旧证书；`cert remote-cli revoke NAME --reason TEXT`（`cert.remote_cli.revoke`，按住确认，经 `Planner.Change` 发意图 `linkca.revoke`，提交后写事件 `cert.remote_cli_revoked`，形状同 `cert.channel_revoked`、没有 new_*）；`cert remote-cli list`（`cert.remote_cli.list`）。签发记录只在主机代理的 `<state>/linkca/issued.json`，plan 的撤销步骤是这个文件的备份；ctl.db 不存证书。
+- 远端主机：`airctl cert remote-cli request --key FILE` 在本机生成 ECDSA P-256 私钥（0600，已存在就沿用）并打印证书请求；私钥从不离开远端主机。
+- 管理员：`airctl cert remote-cli issue NAME --csr FILE [--out FILE]`（op `cert.remote_cli.issue`，仅管理员，点击确认）由控制服务的 cert 模块发 plan（意图 `linkca.issue`，目标 `remote/<NAME>`，expect 为当前证书序列号），主机代理签发 90 天的证书（CN `airctl-remote-<NAME>`）并吊销同名旧证书；`cert remote-cli revoke NAME --reason TEXT`（`cert.remote_cli.revoke`，按住确认，经 `Planner.Change` 发意图 `linkca.revoke`，提交后写事件 `cert.remote_cli_revoked`，形状同 `cert.channel_revoked`、没有 new_*）；`cert remote-cli list`（`cert.remote_cli.list`）。签发记录只在主机代理的 `<state>/linkca/issued.json`，plan 的撤销步骤是这个文件的备份；ctl.db 不存证书。
 - 准入：TLS 1.3，客户端证书须由内部通道 CA 签发；控制服务在握手时和之后每个请求之前都经内部通道问主机代理 `system.remote.verify`（仅内部通道），序列号必须是该名字当前未吊销、未过期的那张。吊销从下一个请求起生效：已建立的连接下一个请求得到 `AIR-DENIED` 并被关闭；主机代理不可达时拒绝。
 - 会话与之前一样：连接准入之后仍要 `identity login --remote` 拿会话令牌，证书只决定能不能连上。
 

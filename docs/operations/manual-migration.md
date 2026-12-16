@@ -9,9 +9,9 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | 旧位置（服务器） | 内容 | 新位置 | 迁移方式 |
 |---|---|---|---|
 | `/aircreach/inventory/installs.json` → `services[]` | 服务清单（name/kind/type/spec/status） | 表 `services` | 按服务类型逐个用命令重建，见 §3 |
-| `/aircreach/.system/state/approvals.json` → `run_as` / `sandbox` | 运行身份、沙箱例外批准 | 表 `approvals`（绑定 spec 摘要） | 重建服务后重新 `service run-as grant` / `sandbox grant`（旧批准绑定的是旧 spec，不能沿用） |
+| `/aircreach/.system/state/approvals.json` → `run_as` / `sandbox` | 运行身份、沙箱例外批准 | 表 `service_grants`（绑定 spec 摘要） | 重建服务后重新 `service run-as grant NAME --user U --group G --reason …`（`--user`/`--group` 必须与契约的运行身份一致）/ `sandbox grant NAME --reason …`（旧批准绑定的是旧 spec，不能沿用） |
 | `/aircreach/.system/state/policy.json` | 管理组 / 管理用户 | 无（管理员是持有内置角色 `admin` 的账号） | 为每个管理员 `airctl identity account create NAME --role admin --host 主机账号`（root 本身无需账号） |
-| （旧版无对应：任何本地用户都能操作普通服务） | 谁能操作哪些服务 | 表 `policy_roles`、`policy_role_versions`（在控制服务的 ctl.db；只预置内置 `admin` 与 `member`） | 先 `airctl access role create R --rules FILE`（规则 JSON），再 `airctl identity account create NAME --role R --role member --host 主机账号`，见 §3.1 |
+| （旧版无对应：任何本地用户都能操作普通服务） | 谁能操作哪些服务 | 表 `access_roles`、`access_role_versions`（在控制服务的 ctl.db；只预置内置 `admin` 与 `member`） | 先 `airctl access role create R --rules FILE`（规则 JSON），再 `airctl identity account create NAME --role R --role member --host 主机账号`，见 §3.1 |
 | `/aircreach/.system/state/groups.json` | airctl 建的组（允许加减成员） | 表 `groups` | 组已存在于 /etc/group，只需登记，见 §4 |
 | `/aircreach/.system/state/unit-backups.json` + `state/backups/<b>/<unit>.orig` | 收编外部 unit 时的原文备份 | 表 `artifact_originals` + `state/unit-backups/` | 先在旧版 `restore` 回原文，再在新版 `service adopt` 重新收编（新版自己备份并记 sha256），见 §3 |
 | 旧 spec / 旧 unit 里的明文 token、密码 | 服务密钥 | 表 `secrets`、`secret_versions`、`secret_bindings` + `state/secrets/<name>/<N>.cred`（systemd-creds 加密，0600 root） | 不迁移明文：`airctl secret set`（能换新值的先换新值，如 komari-agent），见 §3 与 §3.2 |
@@ -44,7 +44,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | `*-manual`（手工部署，如 komari compose、komari-agent 二进制） | `airctl service register NAME --kind K --unit U [--port P]… --monitor-path PATH… [--external-dep P]… [--run-user U --run-group G] --note "…"`（只登记不管理；compose 起的容器各自登记成一个服务：`airctl service register NAME --kind container --container C`；旧 `target` 写成第一个 `--monitor-path`；每个登记都要有 unit：靠 nohup/screen 跑、没有 unit 的进程先写成一个 unit 再登记，或不登记、只靠监控模块的路径与端口扫描） |
 | 旧版收编过的外部 unit（`unit_origin = adopted`） | 新版没有旧备份：先用旧副本里的 `state/backups/<b>/<unit>.orig` 手工还原原文（`cp` + `daemon-reload`），再走"普通托管服务"那一行的 adopt 流程，让新版重新备份原文 |
 
-每个服务做完后：`airctl service status NAME` 无 drift（`airctl reconcile plan NAME` 没有偏差项；`airctl reconcile status` 显示主机代理循环最近一次保存的漂移，表 `drift_state` 无需迁移，首轮循环自动写入）；需要的话用 `airctl service desired-state set NAME --policy apply|auto` 补上策略（默认 report；`auto` 只对普通服务有效，否则 AIR-INVALID）；端口等监控范围属于契约，用 `airctl service show NAME --json` 取出 `spec`、修改后 `airctl service update NAME --from-file spec.json`；`airctl service candidates` 里不再出现已登记的旧 unit。
+每个服务做完后：`airctl service status NAME` 无 drift（`airctl reconcile plan NAME` 没有偏差项；`airctl reconcile status` 显示主机代理循环最近一次保存的漂移，控制服务的表 `reconcile_drift` 不用动，首轮循环自动写入）；需要的话用 `airctl service desired-state set NAME --policy apply|auto` 补上策略（默认 report；`auto` 只对普通服务有效，否则 AIR-INVALID）；端口等监控范围属于契约，用 `airctl service show NAME --json` 取出 `spec`、修改后 `airctl service update NAME --from-file spec.json`；`airctl service candidates` 里不再出现已登记的旧 unit。
 
 ### 3.1 服务操作授权（策略收紧）
 
@@ -52,7 +52,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 
 1. 列出旧版实际在用服务操作的人/组（旧审计 `audit.jsonl` 中 `op` 以 `service.` 开头的记录）。
 2. 为每个需要的组建角色，规则写在 JSON 文件里，例如 `[{"ops":["service.*"],"selector":{"kinds":["server","workspace"],"plain_only":true}}]`，再 `airctl access role create devs --rules devs.json --note "旧版普通服务操作"`；只给特定服务在选择器里写 `"names":["a","b"]`；需要覆盖非普通服务时才去掉 `plain_only`（慎用）。公开读由内置角色 `user` 提供，账号同时挂上 `user`。
-3. 用 `airctl access explain --subject USER OP SERVICE` 逐个核对决定与规则；`airctl access role show R` 查看生效版本，`airctl access role edit R --expect-version N --rules FILE` 修改，`airctl access role rollback R --to M --expect-version N` 回退。
+3. 用 `airctl access explain --account ACCOUNT OP SERVICE` 逐个核对决定与规则；`airctl access role show R` 查看生效版本，`airctl access role edit R --expect-version N --rules FILE` 修改，`airctl access role rollback R --to M --expect-version N` 回退。
 4. 旧 ops sudoers 规则不再需要（见 §2 第 5 步），运维人员通过绑定了主机账号、持有管理员所建自定义角色的账号操作服务；主机用户组不再参与授权。
 
 ### 3.2 komari-agent（专用账号 + 新 token）
@@ -86,7 +86,7 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 
 ## 4. 没有命令的登记动作（直接写库）
 
-只有这些动作需要直接写库：把**已存在的**组/用户登记为 airctl 管理。（账号、角色和权限都有命令，不要直接写 `identity_accounts` / `policy_roles` / `policy_role_versions` 表。）
+只有这些动作需要直接写库：把**已存在的**组/用户登记为 airctl 管理。（账号、角色和权限都有命令，不要直接写 `identity_accounts` / `access_roles` / `access_role_versions` / `access_assignments` 表。）
 
 1. `systemctl stop airctld.socket airctld.service`
 2. `cp /aircreach/.system/state/airctl.db /root/migration/airctl.db.before-manual`
@@ -154,19 +154,11 @@ CREATE TABLE gateway_sites(name TEXT PRIMARY KEY, site TEXT NOT NULL, updated_at
 
 建表后用 `airctl identity account create NAME --role ROLE [--host 主机账号]` 建账号，再用 `airctl identity passwd NAME` 为需要网页登录的账号设口令（至少 12 个字符；口令从终端读取，不回显，或 `--from-stdin`）。主机代理配置加 `web` 段（`delegate_user`、`session_ttl_seconds`、`read_only`、`link`），控制服务的配置写在 `/etc/airctl/ctl-service.json`。
 
-选 TCP 内部通道时，两份配置里只写 `cert_file`（见 7.11）；早先按 `secret_file`、`key_file` 交付的共享密钥不再被接受，从两份配置里删掉这些字段与对应的 systemd 凭据交付，重启主机代理与控制服务各一次。
+选 TCP 内部通道时，两份配置里只写 `cert_file`（见 7.9）；早先按 `secret_file`、`key_file` 交付的共享密钥不再被接受，从两份配置里删掉这些字段与对应的 systemd 凭据交付，重启主机代理与控制服务各一次。
 
-网关：Caddy 是控制服务的子进程（经 `airctl sandbox-exec` 进入 Landlock 沙箱），由控制服务驱动：控制服务渲染站点、请主机代理落位证书，再经这一代 Caddy 自己的管理套接字校验、加载并做健康检查。见 7.9。
+网关：Caddy 是控制服务的子进程（经 `airctl sandbox-exec` 进入 Landlock 沙箱），由控制服务驱动：控制服务渲染站点、请主机代理落位证书，再经这一代 Caddy 自己的管理套接字校验、加载并做健康检查。见 7.7。
 
-### 7.3 表 `ssh_keys` 改名 `sshkeys`
-
-列、主键和数据都不变，只改表名（索引随表一起改名）：
-
-```sql
-ALTER TABLE ssh_keys RENAME TO sshkeys;
-```
-
-### 7.4 systemd unit 改为 drop-in，删除表 `artifact_originals`
+### 7.3 systemd unit 改为 drop-in，删除表 `artifact_originals`
 
 airctl 不再在 `/etc/systemd/system` 下写整份 unit，也不再保存被收编 unit 的原文；`service restore` 操作已删除（收编服务 `service uninstall` 即删除 airctl 的 drop-in，厂商 unit 原样生效；是否立刻以厂商配置重启由 `--restart`/`--no-restart` 选择）。已有 Go 版数据库和主机按下面手工处理（root，主机代理停止时）：
 
@@ -176,46 +168,7 @@ airctl 不再在 `/etc/systemd/system` 下写整份 unit，也不再保存被收
 4. 删表与旧备份目录：`sqlite3 /aircreach/.system/state/airctl.db "DROP TABLE artifact_originals;"`，`rm -r /aircreach/.system/state/unit-backups`。
 5. `systemctl daemon-reload`，启动新版主机代理，对每个已安装的服务执行 `airctl service install NAME` 重新落地为 drop-in（收编服务需先重新 `airctl service adopt`）。之后 `airctl reconcile plan` 应无 `unit.file` 漂移。
 
-### 7.5 独立账号库与角色：重建 `identity_accounts`，`policy`/`policy_grants` 改为 `policy_roles`/`policy_role_versions`
-
-账号不再依赖主机账号、`ops` 组或 uid 规则；管理员名单与组授权换成角色。旧表里没有角色信息，按人工决定迁移（root，主机代理停止时）：
-
-1. 记下旧数据：`sqlite3 /aircreach/.system/state/airctl.db "SELECT value FROM policy; SELECT grp, ops, selector, note FROM policy_grants; SELECT user FROM identity_accounts;"`
-2. 删除旧表并建新表：
-
-```sql
-DROP TABLE policy;
-DROP TABLE policy_grants;
-ALTER TABLE identity_accounts RENAME TO identity_accounts_old;
-CREATE TABLE identity_accounts(user TEXT PRIMARY KEY, role TEXT NOT NULL,
-  host_user TEXT, host_uid INTEGER UNIQUE, disabled INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
-  hash TEXT NOT NULL DEFAULT '',
-  totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
-  failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
-  CHECK((host_user IS NULL) = (host_uid IS NULL)));
-CREATE INDEX identity_accounts_role ON identity_accounts(role);
--- policy_roles（含内置行 admin、user）与 policy_role_versions（user 第 1 版为预置模板）
--- 由新版控制服务新建 ctl.db 时创建，不在这里手写
-CREATE TABLE policy_assignments(
-  account TEXT NOT NULL REFERENCES identity_accounts(user) ON DELETE CASCADE,
-  role TEXT NOT NULL,
-  PRIMARY KEY(account, role));
-CREATE INDEX policy_assignments_role ON policy_assignments(role);
--- 保留已有口令，不带旧的明文 TOTP 密钥（新库只存主密钥封存的密文，
--- 明文值会被拒绝）：已绑定 TOTP 的账号迁移后用 identity totp begin/confirm 重新绑定。
--- 账号名沿用旧用户名，角色先给 user，暂不绑定主机账号
-INSERT INTO identity_accounts(user,hash,created_at,updated_at)
-  SELECT user,hash,updated_at,updated_at FROM identity_accounts_old;
-INSERT INTO policy_assignments(account,role) SELECT user,'user' FROM identity_accounts_old;
-DROP TABLE identity_accounts_old;
-DELETE FROM identity_sessions;
-```
-
-3. 启动新版主机代理后以 root 逐个调整：旧管理员 `airctl identity account role add NAME admin`；旧 `ops` 组成员先 `airctl access role create R --rules FILE` 再 `role add NAME R`；其余旧组授权同样各建一个带规则的角色再 `role add`；需要本机 CLI 的账号 `airctl identity account bind NAME 主机账号`（没有绑定账号的 uid 一律被拒，root 除外）。新的运维人员 `airctl identity account create NAME --role R --host 主机账号`（R 为管理员所建的自定义角色）。
-4. `airctl identity account list` 核对；`airctl access explain --subject NAME OP 资源` 抽查。
-
-### 7.6 OIDC 身份提供方：`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`（EdDSA、ES256、RS256）
+### 7.4 OIDC 身份提供方：`identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`（EdDSA、ES256、RS256）
 
 已有数据库（root，主机代理停止时）执行。若库里已有这三张表（旧版只支持 EdDSA，密钥行是 Ed25519 种子、没有 `alg` 列），先 `DROP` 再建：旧密钥行的格式与新版不同，不迁移；客户端行丢失后需要用 `airctl identity oidc client create` 重新登记（机密客户端会得到新的密钥），授权码本来就只活 60 秒。已发出的旧令牌随旧密钥一起失效。
 
@@ -236,51 +189,53 @@ CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT N
 
 要启用时在 `/etc/airctl/config.json` 的 `web` 段加 `"oidc_issuer": "https://<控制台域名>"`（不带结尾斜杠），重启主机代理；启动时自动为 EdDSA、ES256、RS256 各生成一把签名密钥（经 systemd-creds 加密入库）。然后 `airctl identity oidc client create ID --redirect-uri URI`（网页应用）或 `--account 账号`（探针等服务，client credentials）登记客户端，可加 `--sign-alg EdDSA|ES256|RS256`（默认 EdDSA）；机密客户端的密钥只显示这一次。`airctl identity oidc key list [--alg A]` 查看密钥，`airctl identity oidc key rotate --alg A` 只轮换一种算法。
 
-`airctl system settings` 命令已删除：配置文件部分改用 `airctl system config show`，运行时设置改用 `airctl setting`（见 7.6.1）。脚本里的调用要改。
+`airctl system settings` 命令已删除：配置文件部分改用 `airctl system config show`，运行时设置改用 `airctl setting`（见 7.4.1）。脚本里的调用要改。
 
-### 7.6.1 设置表重建
+### 7.4.1 设置表重建
 
-设置改为各模块声明、值为规范 JSON，并新增个人值与管理员策略。ctl.db 的设置表不迁移，删掉重建（系统值回到默认，需要的话重新设置）。控制服务停止时（root）执行：
+设置改为各模块声明、值为规范 JSON，并新增管理员策略。`ctl.db` 的系统设置表与策略表先归档、再删表按新 DDL 重建，系统值和策略回到默认，按归档重新设置（root，控制服务停止时）：
 
+1. 归档：`for t in settings setting_policies; do sqlite3 -json /aircreach/.system/state/ctl.db "SELECT * FROM $t" > /aircreach/backups/$t-<日期>.json; done`
+2. 删表重建：
 ```sql
 DROP TABLE IF EXISTS settings;
+DROP TABLE IF EXISTS setting_policies;
 CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE user_settings(account TEXT NOT NULL REFERENCES identity_accounts(user) ON DELETE CASCADE,
-  key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(account, key));
 CREATE TABLE setting_policies(key TEXT PRIMARY KEY, lock TEXT, floor INTEGER,
   updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL, CHECK(lock IS NOT NULL OR floor IS NOT NULL));
-ALTER TABLE identity_accounts ADD COLUMN settings_revision INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE notifications ADD COLUMN resolved_at INTEGER NOT NULL DEFAULT 0;
-CREATE TABLE policy_template(role TEXT PRIMARY KEY CHECK(role='user'), digest TEXT NOT NULL, version INTEGER NOT NULL,
-  added TEXT NOT NULL, dropped TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','dismissed','adopted')),
-  decided_by TEXT NOT NULL DEFAULT '', decided_at INTEGER NOT NULL DEFAULT 0);
 DELETE FROM meta WHERE key = 'template_digest.user';
 ```
-
-`policy_template` 为空时，控制服务下次启动按当前预置模板记一条待定提示并通知管理员，管理员用 `airctl access template show` 查看，`airctl access role reset user` 采用或 `airctl access template dismiss DIGEST` 忽略。
+3. 起控制服务后按归档恢复需要的值：系统值 `airctl setting system set KEY VALUE`（值是 JSON），策略 `airctl setting lock set KEY --lock VALUE` 或 `--floor N`。个人值由各账号登录后用 `airctl setting set` 自己设置。
 
 查看与修改设置：`airctl setting system show`、`airctl setting system set identity.oidc.rotation_grace_seconds 1800`（值是 JSON），立即生效，不需要重启。
 
-### 7.6.2 `operations` 增加幂等键 `idem_key`
+### 7.4.2 `operations` 增加幂等键 `idem_key`
 
-已有数据库（root，主机代理停止时，先确认 `airctl status` 没有未完成的操作）执行：
+已有数据库（root，主机代理停止时，先确认 `airctl health` 的 `unfinished` 为 0）：先归档 `sqlite3 -json /aircreach/.system/state/airctl.db 'SELECT * FROM operations' > /aircreach/backups/operations-<日期>.json`，再删表按新 DDL 重建（操作历史只留在归档里）：
 
 ```sql
-ALTER TABLE operations ADD COLUMN idem_key TEXT NOT NULL DEFAULT '';
+BEGIN;
+DROP TABLE operations;
+CREATE TABLE operations(id TEXT PRIMARY KEY, idem_key TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, subject TEXT NOT NULL,
+  state TEXT NOT NULL, plan TEXT NOT NULL, undo TEXT NOT NULL DEFAULT '[]',
+  principal_uid INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX operations_state ON operations(state);
 CREATE UNIQUE INDEX operations_idem_key ON operations(idem_key) WHERE idem_key <> '';
+COMMIT;
 ```
 
-这条语句只写在部署说明里，代码不做任何迁移；新库按新 DDL 直接建。
+这段 SQL 只写在部署说明里，代码不认识旧表；新库按新 DDL 直接建。
 
-### 7.7 远程 CLI（可选，无 schema 变更）
+### 7.5 远程 CLI（可选，无 schema 变更）
 
-要让其他机器上的 airctl 接入：主机代理配置 `/etc/airctl/config.json` 加 `"remote_cli": {"cert_file": "/etc/airctl/remote.pem"}`，控制服务配置加 `"remote_cli": {"listen": "0.0.0.0:7445", "cert_file": "/etc/airctl/remote.pem", "session_ttl_seconds": 28800}`，重启两者；入口的证书包由主机代理生成。每台远端主机生成私钥与证书请求（`airctl cert remote-cli-cli request --key ~/.config/airctl/remote.key > req.csr`），管理员签发（`airctl cert remote-cli-cli issue <名字> --csr req.csr --out remote.crt`）后，远程用户执行 `airctl --remote <地址>:7445 --remote-cert remote.crt --remote-cert-key ~/.config/airctl/remote.key identity login 账号`。账号须先有口令（`airctl identity passwd 账号`）。
+要让其他机器上的 airctl 接入：主机代理配置 `/etc/airctl/config.json` 加 `"remote_cli": {"cert_file": "/etc/airctl/remote.pem"}`，控制服务配置加 `"remote_cli": {"listen": "0.0.0.0:7445", "cert_file": "/etc/airctl/remote.pem", "session_ttl_seconds": 28800}`，重启两者；入口的证书包由主机代理生成。每台远端主机生成私钥与证书请求（`airctl cert remote-cli request --key ~/.config/airctl/remote.key > req.csr`），管理员签发（`airctl cert remote-cli issue <名字> --csr req.csr --out remote.crt`）后，远程用户执行 `airctl --remote <地址>:7445 --remote-cert remote.crt --remote-cert-key ~/.config/airctl/remote.key identity login 账号`。账号须先有口令（`airctl identity passwd 账号`）。
 
-### 7.8 `web.control_unit` 有默认值 `airctl.service`
+### 7.6 `web.control_unit` 有默认值 `airctl.service`
 
 控制服务的 unit 名默认 `airctl.service`；用别的名字时在 `web` 段写 `"control_unit": "<unit 名>"`。`airctl system control restart` 重启的就是这个 unit。
 
-### 7.9 网关改为控制服务的子进程
+### 7.7 网关改为控制服务的子进程
 
 airctl 不做迁移。升级前手工处理旧的网关安装：
 - 停用并删除旧网关 unit（`systemctl disable --now airctl-gateway.service`，删掉 `/etc/systemd/system/airctl-gateway.service` 与 `airctl-gateway.service.d/`，`systemctl daemon-reload`），删掉旧的启动配置文件（主机代理配置原 `gateway.config` 指向的文件）。
@@ -290,125 +245,37 @@ airctl 不做迁移。升级前手工处理旧的网关安装：
 - 旧的网关账号（如 `caddy`）与网关组（如 `airctl-gateway`）不再使用，控制服务账号不再需要入组，可以手工删掉。
 - 执行 `airctl admin install`（写 `airctl-http.socket`、`airctl-https.socket` 与控制服务 unit 的 drop-in `airctl-gateway.conf`），再重启控制服务，最后 `airctl gateway apply --yes`。
 
-### 7.10 主机代理 unit 改名为 `airctld.socket`/`airctld.service`
+### 7.8 主机代理 unit 改名为 `airctld.socket`/`airctld.service`
 
 airctl 不做改名迁移。升级前手工停用并删除旧的 `/etc/systemd/system/airctl.socket`、`airctl.service`（`systemctl disable --now airctl.socket airctl.service` 后删除两个文件、`systemctl daemon-reload`），再执行 `airctl admin install` 写入 `airctld.socket`/`airctld.service`；之后 `airctl.service` 这个名字归控制服务。
 
-### 7.11 控制服务内部通道用双向 TLS（可选，无 schema 变更）
+### 7.9 控制服务内部通道用双向 TLS（可选，无 schema 变更）
 
 要让控制服务经非回环地址连到主机代理：主机代理配置 `web.channel` 写 `{"mode":"tcp","listen":"<地址:端口>","cert_file":"/etc/airctl/link.pem"}`，控制服务配置 `agent` 写 `{"mode":"tcp","addr":"<主机代理主机:端口>","cert_file":"/etc/airctl/link.pem"}`（两份配置都没有 `trust` 与 `key_file`）。不需要手工生成任何东西：主机代理启动时在 `<state>/linkca/` 建内部通道 CA（私钥经 systemd-creds 封存），并把控制服务的证书包写到 `cert_file`（root:<控制服务账号主组> 0640），到期前自动换新。控制服务在另一台机器时，把这个文件原样复制到那台机器的同一路径、同样属主与模式；证书换新后要重新复制，管理员用 `airctl cert channel revoke ctl --serial <当前序列号> --reason <原因>` 吊销并换发之后也要重新复制。
 
-### 7.12 远程 CLI 只用双向 TLS（无 schema 变更）
+### 7.10 远程 CLI 只用双向 TLS（无 schema 变更）
 
-两份配置的 `remote_cli` 都不再有 `trust` 与 `key_file`，认证只有双向 TLS（带着这两个字段启动会被拒绝）：主机代理配置 `"remote_cli":{"cert_file":"/etc/airctl/remote.pem"}`，控制服务配置 `"remote_cli":{"listen":"<地址:端口>","cert_file":"/etc/airctl/remote.pem","session_ttl_seconds":...}`，重启主机代理再重启控制服务；入口的证书包由主机代理生成。每台远端主机：`airctl cert remote-cli-cli request --key ~/.config/airctl/remote.key > req.csr`，把 req.csr 交给管理员；管理员 `airctl cert remote-cli-cli issue <名字> --csr req.csr --out remote.crt`，把 remote.crt（只含证书与 CA 证书，不含私钥）交回；远端以后用 `--remote <地址:端口> --remote-cert-key ~/.config/airctl/remote.key --remote-cert remote.crt`（或 `AIRCTL_REMOTE_CERT_KEY`/`AIRCTL_REMOTE_CERT`）。早先的共享内部通道密钥文件（`/etc/airctl/remote.key`、`link.key`）不再使用，可以删掉。
+两份配置的 `remote_cli` 都不再有 `trust` 与 `key_file`，认证只有双向 TLS（带着这两个字段启动会被拒绝）：主机代理配置 `"remote_cli":{"cert_file":"/etc/airctl/remote.pem"}`，控制服务配置 `"remote_cli":{"listen":"<地址:端口>","cert_file":"/etc/airctl/remote.pem","session_ttl_seconds":...}`，重启主机代理再重启控制服务；入口的证书包由主机代理生成。每台远端主机：`airctl cert remote-cli request --key ~/.config/airctl/remote.key > req.csr`，把 req.csr 交给管理员；管理员 `airctl cert remote-cli issue <名字> --csr req.csr --out remote.crt`，把 remote.crt（只含证书与 CA 证书，不含私钥）交回；远端以后用 `--remote <地址:端口> --remote-cert-key ~/.config/airctl/remote.key --remote-cert remote.crt`（或 `AIRCTL_REMOTE_CERT_KEY`/`AIRCTL_REMOTE_CERT`）。早先的共享内部通道密钥文件（`/etc/airctl/remote.key`、`link.key`）不再使用，可以删掉。
 
-### 7.13 服务的运行时变体（S1）：重建两边的 `services` 表
+### 7.11 服务的运行时变体（S1）：契约的运行方式并进 `runtime` 变体
 
-服务契约的 `backend`、`run`、`exec`、`unit`、`credentials` 并进 `runtime` 变体（`{"kind":"systemd","systemd":{run, exec, unit, credentials}}`），nohup 后端删除，每个服务都要有 unit。airctl 不做迁移，升级前停掉控制服务和主机代理，按下面手工重建（root）：
+服务契约的 `backend`、`run`、`exec`、`unit`、`credentials` 并进 `runtime` 变体（`{"kind":"systemd","systemd":{run, exec, unit, credentials}}`），nohup 后端删除，每个服务都要有 unit。airctl 不做迁移，按下面手工处理（root）：
 
-1. 先处理没有 unit 的服务：旧版用 `--backend nohup` 或不带 `--unit` 登记的服务在新版不存在了。记下它们（`sqlite3 /aircreach/.system/state/ctl.db "SELECT name FROM services WHERE backend='nohup' OR json_extract(spec,'$.unit.name')='';"`），删掉（旧版 `airctl service delete NAME`），升级后用进程收养接管仍在跑的进程：`airctl service adopt --process PID --name NAME --kind K [--env VAR]…`（进程的工作目录须在服务目录内，先 `--dry-run` 看契约与交接说明，见 7.16）。
-2. 控制服务的 `ctl.db`：
-```sql
-BEGIN;
-CREATE TABLE services_new(
-  name TEXT PRIMARY KEY,
-  kind TEXT NOT NULL,
-  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
-  runtime TEXT NOT NULL CHECK(runtime IN ('systemd')),
-  spec TEXT NOT NULL,
-  revision INTEGER NOT NULL,
-  installed INTEGER NOT NULL DEFAULT 0,
-  artifact_digest TEXT NOT NULL DEFAULT '',
-  note TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-INSERT INTO services_new SELECT name, kind, origin, 'systemd',
-  json_set(json_remove(spec, '$.backend', '$.run', '$.exec', '$.unit', '$.credentials'), '$.runtime',
-    json_object('kind', 'systemd', 'systemd', json_object(
-      'run', json(json_extract(spec, '$.run')), 'exec', json(json_extract(spec, '$.exec')),
-      'unit', json(json_extract(spec, '$.unit')), 'credentials', json(json_extract(spec, '$.credentials'))))),
-  revision, installed, artifact_digest, note, created_at, updated_at FROM services;
-DROP TABLE services;
-ALTER TABLE services_new RENAME TO services;
-UPDATE services SET spec = json_set(spec, '$.desired.state', 'running') WHERE json_extract(spec, '$.desired.state') = '';
-COMMIT;
-```
-3. 主机代理的 `airctl.db`：
-```sql
-BEGIN;
-CREATE TABLE services_new(
-  name TEXT PRIMARY KEY,
-  kind TEXT NOT NULL,
-  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
-  runtime TEXT NOT NULL CHECK(runtime IN ('systemd')),
-  ref TEXT NOT NULL,
-  installed INTEGER NOT NULL DEFAULT 0,
-  revision INTEGER NOT NULL,
-  run_user TEXT NOT NULL DEFAULT '', run_group TEXT NOT NULL DEFAULT '',
-  program TEXT NOT NULL DEFAULT '',
-  monitor TEXT NOT NULL,
-  dirs TEXT NOT NULL,
-  updated_at INTEGER NOT NULL);
-INSERT INTO services_new SELECT name, kind, origin, 'systemd', json_object('kind', 'systemd', 'systemd', json_object('unit', unit)),
-  installed, revision, run_user, run_group, program, monitor, dirs, updated_at FROM services WHERE backend = 'systemd' AND unit != '';
-DROP TABLE services;
-ALTER TABLE services_new RENAME TO services;
-COMMIT;
-```
-4. 启动主机代理和控制服务。契约摘要（`Digest`）的输入换了形状，旧的运行身份与沙箱批准全部失效：对每个有批准的服务重新 `airctl service run-as grant` / `sandbox grant`，再 `service install`。
-5. 内部通道与 API 的变化（脚本要改）：生命周期意图从 `unit.start/stop/restart/enable/disable`（target 是 unit）换成 `service.start/stop/restart/reload/enable/disable`（target 是服务名）；`service list --all` 与 `state.units` 的 `all` 删除，改用 `service candidates`；`service create` 没有 `--backend`；`service register` 的 `--unit` 必填；`service adopt` 先 dry-run 再带 preview 提交（CLI 自动完成）；`service status` 的 `active_state/sub_state/file_state/n_restarts/backend/unit` 换成 `runtime/ref/phase/reason/native/capabilities`；`service logs` 返回 `{lines:[{at,text}], cursor, cut}`，带 `--cursor`/`--since` 翻页。
+1. 先处理没有 unit 的服务：旧版用 `--backend nohup` 或不带 `--unit` 登记的服务在新版不存在了。记下它们（`sqlite3 /aircreach/.system/state/ctl.db "SELECT name FROM services WHERE backend='nohup' OR json_extract(spec,'$.unit.name')='';"`），删掉（旧版 `airctl service delete NAME`），升级后用进程收养接管仍在跑的进程：`airctl service adopt --process PID --name NAME --kind K [--env VAR]…`（进程的工作目录须在服务目录内，先 `--dry-run` 看契约与交接说明，见 7.14）。
+2. 两边的 `services` 表在 §7.15 先归档、再删表按新 DDL 重建（S2、S6 也改了这张表，一次做完）。
+3. 内部通道与 API 的变化（脚本要改）：生命周期意图从 `unit.start/stop/restart/enable/disable`（target 是 unit）换成 `service.start/stop/restart/reload/enable/disable`（target 是服务名）；`service list --all` 与 `state.units` 的 `all` 删除，改用 `service candidates`；`service create` 没有 `--backend`；`service register` 的 `--unit` 必填；`service adopt` 先 dry-run 再带 preview 提交（CLI 自动完成）；`service status` 的 `active_state/sub_state/file_state/n_restarts/backend/unit` 换成 `runtime/ref/phase/reason/native/capabilities`；`service logs` 返回 `{lines:[{at,text}], cursor, cut}`，带 `--cursor`/`--since` 翻页。
 
-### 7.14 Docker 运行时（S2）：两边 `services` 表的 runtime 约束加 docker，监控范围去掉 containers
+### 7.12 Docker 运行时（S2）：两边 `services` 表的 runtime 约束加 docker，监控范围去掉 containers
 
-`services.runtime` 的 CHECK 改为 `IN ('systemd','docker')`；契约与登记里的 `monitor.containers` 删除（容器改为各自登记成 docker 服务）。airctl 不做迁移，升级前停掉控制服务和主机代理，按下面手工重建（root）：
+`services.runtime` 的 CHECK 改为 `IN ('systemd','docker')`；契约与登记里的 `monitor.containers` 删除（容器改为各自登记成 docker 服务）。airctl 不做迁移，按下面手工处理（root）：
 
-1. 先记下用过 `--container` 的服务（`sqlite3 /aircreach/.system/state/ctl.db "SELECT name, json_extract(spec,'$.monitor.containers') FROM services WHERE json_array_length(json_extract(spec,'$.monitor.containers')) > 0;"`），升级后对每个容器 `airctl service register NAME --kind container --container C`。
-2. 控制服务的 `ctl.db`（表结构与 7.13 相同，只改 CHECK）：
-```sql
-BEGIN;
-CREATE TABLE services_new(
-  name TEXT PRIMARY KEY,
-  kind TEXT NOT NULL,
-  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
-  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker')),
-  spec TEXT NOT NULL,
-  revision INTEGER NOT NULL,
-  installed INTEGER NOT NULL DEFAULT 0,
-  artifact_digest TEXT NOT NULL DEFAULT '',
-  note TEXT NOT NULL DEFAULT '',
-  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
-INSERT INTO services_new SELECT name, kind, origin, runtime, json_remove(spec, '$.monitor.containers'),
-  revision, installed, artifact_digest, note, created_at, updated_at FROM services;
-DROP TABLE services;
-ALTER TABLE services_new RENAME TO services;
-COMMIT;
-```
-3. 主机代理的 `airctl.db`：
-```sql
-BEGIN;
-CREATE TABLE services_new(
-  name TEXT PRIMARY KEY,
-  kind TEXT NOT NULL,
-  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
-  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker')),
-  ref TEXT NOT NULL,
-  installed INTEGER NOT NULL DEFAULT 0,
-  revision INTEGER NOT NULL,
-  run_user TEXT NOT NULL DEFAULT '', run_group TEXT NOT NULL DEFAULT '',
-  program TEXT NOT NULL DEFAULT '',
-  monitor TEXT NOT NULL,
-  dirs TEXT NOT NULL,
-  updated_at INTEGER NOT NULL);
-INSERT INTO services_new SELECT name, kind, origin, runtime, ref, installed, revision, run_user, run_group, program,
-  json_remove(monitor, '$.containers'), dirs, updated_at FROM services;
-DROP TABLE services;
-ALTER TABLE services_new RENAME TO services;
-COMMIT;
-```
-4. 主机代理配置可选新段 `"runtimes": {"docker": {"socket": "/var/run/docker.sock"}}`（缺省就是这个路径；只管 rootful Docker）。
-5. 内部通道与 API 的变化（脚本要改）：`state.host` 不再带 `runtimes`，改读 `state.runtimes`（每次现探测）；新 op `runtime.list`、`runtime.start`、`runtime.docker.inventory`（CLI `airctl runtime list|start RUNTIME|docker inventory`）；`service create` 与 `service register` 的 `--container`（监控范围）删除，`service register --container C` 改为登记容器本身（与 `--unit` 二选一）；`native.docker.restart_policy` 叫 `restart`；角色 member 的预置模板加了 `runtime.list`（管理员会收到预置模板变化的提示）。
+1. 先记下用过 `--container` 的服务（`sqlite3 /aircreach/.system/state/ctl.db "SELECT name, json_extract(spec,'$.monitor.containers') FROM services WHERE json_array_length(json_extract(spec,'$.monitor.containers')) > 0;"`），§7.15 重建服务时对每个容器 `airctl service register NAME --kind container --container C`。
+2. 两边的 `services` 表在 §7.15 先归档、再删表按新 DDL 重建。
+3. 主机代理配置可选新段 `"runtimes": {"docker": {"socket": "/var/run/docker.sock"}}`（缺省就是这个路径；只管 rootful Docker）。
+4. 内部通道与 API 的变化（脚本要改）：`state.host` 不再带 `runtimes`，改读 `state.runtimes`（每次现探测）；新 op `runtime.list`、`runtime.start`、`runtime.docker.inventory`（CLI `airctl runtime list|start RUNTIME|docker inventory`）；`service create` 与 `service register` 的 `--container`（监控范围）删除，`service register --container C` 改为登记容器本身（与 `--unit` 二选一）；`native.docker.restart_policy` 叫 `restart`；角色 member 的预置模板加了 `runtime.list`（管理员会收到预置模板变化的提示）。
 
 
-### 7.15 收养容器（S3）：容器契约加 `restart`，新内部通道操作 `state.object`
+### 7.13 收养容器（S3）：容器契约加 `restart`，新内部通道操作 `state.object`
 
 表结构不变。S2 登记的容器服务，契约 `runtime.docker` 里没有 `restart`（登记时读到的重启策略，reconcile 拿它比对）。airctl 不做迁移，升级后对每个容器服务手工重建：
 
@@ -418,7 +285,7 @@ COMMIT;
 
 内部通道与 API 的变化（脚本要改）：新的内部通道只读 `state.object`（参数 `ref`，读未登记对象的相位、原生状态与能力）；`service.adopt` 的 `source` 多了 `container`（`ref.kind=docker`，`ref.docker.name` 是容器名）；容器服务的 `service.start/stop/restart` 步骤的 `expect` 必须是登记的容器 ID；`state.service` 的结果多了 `replaced`。
 
-### 7.16 进程收养（S4）：新意图 process.stop、新内部通道只读 state.process
+### 7.14 进程收养（S4）：新意图 process.stop、新内部通道只读 state.process
 
 表结构不变，无迁移。新东西：
 
@@ -428,16 +295,70 @@ COMMIT;
 - 仅登记的服务（以及未 install 的 managed 服务）在 `service status/list/show` 里的 `capabilities.ops` 现在一律 `ok=false`（原因写明），脚本若按 capabilities 判断能否启停，结果与真正调用一致了。
 
 
-### 7.17 Kubernetes 运行时（S6）：两边 `services` 表的 runtime 约束加 kube
+### 7.15 Kubernetes 运行时（S6）：两边 `services` 表删表重建，runtime 加 kube
 
-`services.runtime` 的 CHECK 改为 `IN ('systemd','docker','kube')`，表结构与数据都不变。airctl 不做迁移，升级前停掉控制服务和主机代理，按 7.14 第 2、3 步的 SQL 重建两边的 `services` 表（root），只把 CHECK 写成 `CHECK(runtime IN ('systemd','docker','kube'))`、INSERT 原样拷贝各列（不再 `json_remove`）。
+`services.runtime` 的 CHECK 改为 `IN ('systemd','docker','kube')`。两边的 `services` 表（连同 §7.11、§7.12 的结构变化）先归档、再删表按新 DDL 重建，服务启动后按归档用命令重建（root）：
 
-1. 主机代理配置可选新段 `"runtimes": {"kube": {"kubeconfig": "/etc/rancher/k3s/k3s.yaml", "namespaces": ["default"], "allow_remote": false}}`：`kubeconfig` 缺省依次找 k3s、RKE2、k0s、MicroK8s、kubeadm 的位置；文件必须属 root 且组与其他人不可写；用 exec 凭据程序、tokenFile 或 basic auth 的 kubeconfig 不支持，要给 airctl 一份带 token 或客户端证书的；`namespaces` 空 = 除系统 namespace 外全部；指向非本机 API 要 `allow_remote` 且必须配置 `kubeconfig`。
-2. 收养或登记工作负载：`airctl service adopt --workload NS/KIND/NAME --name N --kind K`（先给出契约，确认后提交）或 `airctl service register N --kind K --workload NS/KIND/NAME`；Argo CD 或其他 GitOps 工具管理的只能登记。
-3. 内部通道与 API 的变化（脚本要改）：`RuntimeRef`/`RuntimeSpec`/`native` 多了 `kube`；`service.adopt` 的 `source` 多了 `workload`；候选多了 `source=workload` 与 `observed`；样本多了 `cpu_rate`（纳核，没有时为 -1，systemd 与 docker 一律 -1）；新扩展操作 `service.ext.kube.scale|pods|related|hpa|history|rollout.undo`；角色 member 的预置模板加了四个 kube 只读扩展（管理员会收到预置模板变化的提示）；漂移字段多了 `workload`、`workload.id`、`replicas`。
+1. 升级前确认没有未结束的请求：`airctl health` 的 `unfinished` 为 0。停控制服务和主机代理，备份两边数据库：`cp /aircreach/.system/state/ctl.db /root/migration/ctl.db.before-s6`，`cp /aircreach/.system/state/airctl.db /root/migration/airctl.db.before-s6`。
+2. 归档（控制服务的 `services.spec` 是完整契约；服务例外和密钥绑定随服务一起删，重建服务后按归档恢复）：
+   - `for t in services approvals secret_bindings; do sqlite3 -json /aircreach/.system/state/ctl.db "SELECT * FROM $t" > /aircreach/backups/s6-$t-<日期>.json; done`
+   - `sqlite3 -json /aircreach/.system/state/airctl.db 'SELECT * FROM services' > /aircreach/backups/s6-agent-services-<日期>.json`
+   - `chmod 600 /aircreach/backups/s6-*-<日期>.json`
+3. 控制服务的 `ctl.db`：
+```sql
+PRAGMA foreign_keys=OFF;
+BEGIN;
+DELETE FROM approvals;
+DELETE FROM secret_redeliveries;
+DELETE FROM secret_bindings;
+DROP TABLE services;
+CREATE TABLE services(
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker','kube')),
+  spec TEXT NOT NULL,
+  revision INTEGER NOT NULL,
+  installed INTEGER NOT NULL DEFAULT 0,
+  artifact_digest TEXT NOT NULL DEFAULT '',
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+COMMIT;
+PRAGMA foreign_keys=ON;
+PRAGMA foreign_key_check;
+```
+   `foreign_key_check` 必须没有输出。
+4. 主机代理的 `airctl.db`：
+```sql
+BEGIN;
+DROP TABLE services;
+CREATE TABLE services(
+  name TEXT PRIMARY KEY,
+  kind TEXT NOT NULL,
+  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker','kube')),
+  ref TEXT NOT NULL,
+  installed INTEGER NOT NULL DEFAULT 0,
+  revision INTEGER NOT NULL,
+  run_user TEXT NOT NULL DEFAULT '', run_group TEXT NOT NULL DEFAULT '',
+  program TEXT NOT NULL DEFAULT '',
+  monitor TEXT NOT NULL,
+  dirs TEXT NOT NULL,
+  updated_at INTEGER NOT NULL);
+COMMIT;
+```
+5. 先起主机代理再起控制服务，以 root 按 `s6-services-<日期>.json` 逐个重建服务：
+   - `origin` 为 `managed` 的：把 `spec` 存成文件（还是 §7.11、§7.12 之前形状的契约，按那两节的说明手工改成当前形状：运行方式写进 `runtime`，去掉 `monitor.containers`），`airctl service create <name> --from-file <文件>`；归档里 `installed` 为 1 的再 `airctl service install <name>`。契约里的凭据引用在 create 时重新绑定，`airctl secret show <密钥>` 与 `s6-secret_bindings-<日期>.json` 核对。
+   - `origin` 为 `adopted` 的：按 `spec.runtime` 的对象重新收养，`airctl service adopt <unit>`、`--container <容器>` 或 `--workload NS/KIND/NAME`，加 `--name <name> --kind <kind>`。
+   - `origin` 为 `registered` 的：`airctl service register <name> --kind <kind>`，加 `--unit`、`--container` 或 `--workload`（与 `spec.runtime` 一致）。
+   - 服务例外：`s6-approvals-<日期>.json` 的每一行，`kind` 为 `run_as` 的 `airctl service run-as grant <service> --user <运行用户> --group <运行组> --reason '<reason>'`（`--user`、`--group` 必须与服务契约的运行身份完全一致，即 `airctl service show <service> --json` 的 `spec.runtime.systemd.run.user`、`spec.runtime.systemd.run.group`，否则被拒；只适用于 managed 服务；`--reason` 必填），为 `sandbox` 的 `airctl service sandbox grant <service> --reason '<reason>'`；然后 `airctl service install <service>`。
+   - 核对：`airctl service list` 与归档一致，`airctl reconcile plan` 没有意外的偏差。
+6. 主机代理配置可选新段 `"runtimes": {"kube": {"kubeconfig": "/etc/rancher/k3s/k3s.yaml", "namespaces": ["default"], "allow_remote": false}}`：`kubeconfig` 缺省依次找 k3s、RKE2、k0s、MicroK8s、kubeadm 的位置；文件必须属 root 且组与其他人不可写；用 exec 凭据程序、tokenFile 或 basic auth 的 kubeconfig 不支持，要给 airctl 一份带 token 或客户端证书的；`namespaces` 空 = 除系统 namespace 外全部；指向非本机 API 要 `allow_remote` 且必须配置 `kubeconfig`。
+7. 收养或登记工作负载：`airctl service adopt --workload NS/KIND/NAME --name N --kind K`（先给出契约，确认后提交）或 `airctl service register N --kind K --workload NS/KIND/NAME`；Argo CD 或其他 GitOps 工具管理的只能登记。
+8. 内部通道与 API 的变化（脚本要改）：`RuntimeRef`/`RuntimeSpec`/`native` 多了 `kube`；`service.adopt` 的 `source` 多了 `workload`；候选多了 `source=workload` 与 `observed`；样本多了 `cpu_rate`（纳核，没有时为 -1，systemd 与 docker 一律 -1）；新扩展操作 `service.ext.kube.scale|pods|related|hpa|history|rollout.undo`；角色 member 的预置模板加了四个 kube 只读扩展（管理员会收到预置模板变化的提示）；漂移字段多了 `workload`、`workload.id`、`replicas`。
 
 
-### 7.18 S6 后补齐（B-1）：两条审计链加 `target`，`reconcile_drift` 加运行相位
+### 7.16 S6 后补齐（B-1）：两条审计链加 `target`，`reconcile_drift` 加运行相位
 
 两条审计链的哈希都覆盖全部字段，新增 `target`（请求所针对的对象，如 `service:web`）后旧记录无法再按新字段校验，所以和 §7.1 一样：旧链归档、新链从 seq 1 重新开始。`reconcile_drift` 是上一轮对账的结果，可以直接删表重建，下一轮对账会重新填写（升级后第一轮会把现存漂移再通报一次）。airctl 不做迁移，按下面手工执行（root）：
 
@@ -494,9 +415,9 @@ COMMIT;
    - 新的 `GET /api/events`：合并事件流（与 `airctl events --follow` 相同）的 server-sent events。
    - `service.adopt` 的网页确认档改为 critical；新操作 `identity.session.revoke_all`（管理员，critical）；新事件 `service.phase_changed`。
 
-### 7.19 命名产品化（N-1）：角色 member、审计 detail/reason_code、通知文本键、监控类别，删表重建相关表
+### 7.17 命名产品化（N-1）：角色 member、审计 detail/reason_code、通知文本键、监控类别，删表重建相关表
 
-N-1 统一了对外名字（操作、事件、通知主题、原因码、类别、入口、JSON 字段），没有兼容层：旧名字的请求一律是未知操作。凡是值或列名落在库里的表一律先归档、再删表按新 DDL 重建，不写迁移（不用 `ALTER TABLE … RENAME`，也不把旧行改写后搬进新表）。两条审计链的哈希覆盖改名的列（`user`→`account`，`reason`→`reason_code`+`detail`），和 §7.18 一样旧链归档、新链从 seq 1 开始。通知的标题和正文改为文本键（JSON `{key, args}`），旧通知无法转换，收件箱清空。事件流的来源改为 `agent`/`control`，事件名也改了，事件流清空（只影响 `events --follow` 的断点续传）。
+N-1 统一了对外名字（操作、事件、通知主题、原因码、类别、入口、JSON 字段），没有兼容层：旧名字的请求一律是未知操作。凡是值或列名落在库里的表一律先归档、再删表按新 DDL 重建，不写迁移（不用 `ALTER TABLE … RENAME`，也不把旧行改写后搬进新表）。两条审计链的哈希覆盖改名的列（`user`→`account`，`reason`→`reason_code`+`detail`），和 §7.16 一样旧链归档、新链从 seq 1 开始。通知的标题和正文改为文本键（JSON `{key, args}`），旧通知无法转换，收件箱清空。事件流的来源改为 `agent`/`control`，事件名也改了，事件流清空（只影响 `events --follow` 的断点续传）。
 
 1. 升级前确认没有未结束的请求：`airctl health` 的 `unfinished` 为 0；`airctl audit exec flush`。
 2. 停控制服务和主机代理，备份两边数据库：`cp /aircreach/.system/state/ctl.db /root/migration/ctl.db.before-n1`，`cp /aircreach/.system/state/airctl.db /root/migration/airctl.db.before-n1`。
@@ -505,14 +426,14 @@ N-1 统一了对外名字（操作、事件、通知主题、原因码、类别�
    - `sqlite3 -json /aircreach/.system/state/airctl.db 'SELECT * FROM exec_log ORDER BY seq' > /aircreach/backups/exec-log-<日期>.json`
    - `for t in policy_roles policy_role_versions policy_assignments; do sqlite3 -json /aircreach/.system/state/ctl.db "SELECT * FROM $t" > /aircreach/backups/n1-$t-<日期>.json; done`
    - `chmod 600 /aircreach/backups/*-<日期>.json`
-4. 控制服务的 `ctl.db`：授权三张表、旧的预置模板表、审计、通知、监控发现和事件流删表，按新 DDL 重建。内置角色 `admin`、`member`、`member` 的第 1 版和预置模板记录按全新安装时写入的内容补回；自定义角色和角色分配在第 6 步用命令按归档重建；`notify.toast_min_severity` 的旧值 `warn` 删除，回到默认值，需要时由本人或管理员重新设置：
+4. 控制服务的 `ctl.db`：授权三张表、旧的预置模板表、审计、通知、监控发现和事件流删表，按新 DDL 重建。内置角色 `admin`、`member`、`member` 的第 1 版和预置模板记录按全新安装时写入的内容补回；自定义角色和角色分配在第 6 步用命令按归档重建；策略表里 `notify.toast_min_severity` 的旧值 `warn` 删除，回到默认值，需要时由管理员重新设置：
 ```sql
 PRAGMA foreign_keys=OFF;
 BEGIN;
 DROP TABLE policy_assignments;
 DROP TABLE policy_role_versions;
 DROP TABLE policy_roles;
-DROP TABLE policy_factory;
+DROP TABLE IF EXISTS policy_factory;
 CREATE TABLE policy_roles(name TEXT PRIMARY KEY, builtin INTEGER NOT NULL DEFAULT 0 CHECK(builtin IN (0,1)),
   note TEXT NOT NULL DEFAULT '', current_version INTEGER,
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
@@ -604,7 +525,6 @@ DROP TABLE event_stream;
 CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('agent','control')),
   source_seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
 CREATE UNIQUE INDEX event_stream_agent ON event_stream(source_seq) WHERE source='agent';
-DELETE FROM user_settings WHERE key='notify.toast_min_severity' AND value IN ('warn','"warn"');
 DELETE FROM setting_policies WHERE key='notify.toast_min_severity' AND lock IN ('warn','"warn"');
 COMMIT;
 PRAGMA foreign_keys=ON;
@@ -689,9 +609,9 @@ COMMIT;
    - 通知的 `title`/`body` 是 `{key, args}`，文本见契约 `messages`；严重级别 `info`/`warning`/`error`；事件流来源 `agent`/`control`。
    - 扩展参数可带 `max` 与 `from`（取值来源）：`service.ext.kube.scale` 的 `replicas` 为 1–1000，`service.ext.kube.rollout.undo` 的 `revision` 取自 `history` 结果的 `revisions[].revision`。
 
-### 7.20 名字收尾（N-2）：通道、账号、授予、访问；结构变了的表删掉按新 DDL 重建，配置键改名
+### 7.18 名字收尾（N-2）：通道、账号、授予、访问；结构变了的表删掉按新 DDL 重建，配置键改名
 
-N-2 把还留在契约、API、文档里的旧名字统一了：内部通道证书的字段 `link`→`channel`、审计查询与 `access.explain` 的参数 `subject`→`account`、服务例外 `approvals`→`grants`、会话与账号表的 `user` 列→`account`、`policy_*` 表→`access_*`。没有兼容层：旧配置键、旧命令参数、旧环境变量一律被拒绝。库里结构变了的表（账号、会话、SSH 公钥记录、授权四张表、服务例外、个人设置）和 §7.19 一样先归档、再删表按新 DDL 重建，不写迁移（不用 `ALTER TABLE … RENAME`）；表里的内容在启动后用命令按归档重建。事件流同样删表重建（只影响 `events --follow` 的断点续传）。审计链的表结构不变，照 §7.19 的方式归档后原样保留。主机代理的 `airctl.db` 结构不变，不动（旧事件里的 `link` 键作为历史记录原样保留）。
+N-2 把还留在契约、API、文档里的旧名字统一了：内部通道证书的字段 `link`→`channel`、审计查询与 `access.explain` 的参数 `subject`→`account`、服务例外 `approvals`→`grants`、会话与账号表的 `user` 列→`account`、`policy_*` 表→`access_*`。没有兼容层：旧配置键、旧命令参数、旧环境变量一律被拒绝。库里结构变了的表（账号、会话、SSH 公钥记录、授权四张表、服务例外、个人设置）和 §7.17 一样先归档、再删表按新 DDL 重建，不写迁移（不用 `ALTER TABLE … RENAME`）；表里的内容在启动后用命令按归档重建。事件流同样删表重建（只影响 `events --follow` 的断点续传）。审计链的表结构不变，照 §7.17 的方式归档后原样保留。主机代理的 `airctl.db` 结构不变，不动（旧事件里的 `link` 键作为历史记录原样保留）。
 
 1. 升级前确认没有未结束的请求：`airctl health` 的 `unfinished` 为 0；`airctl audit exec flush`。
 2. 停控制服务和主机代理，备份两边数据库：`cp /aircreach/.system/state/ctl.db /root/migration/ctl.db.before-n2`，`cp /aircreach/.system/state/airctl.db /root/migration/airctl.db.before-n2`。
@@ -796,11 +716,11 @@ PRAGMA foreign_key_check;
    - 控制服务 `/etc/airctl/ctl-service.json`：`daemon` → `agent`（内容不变）。
    - 证书文件名 `/etc/airctl/link.pem`、`<state>/linkca/` 目录和 `issued.json` 的内容不变，不需要动。
 6. 远程 CLI 的调用方：命令行参数 `--link-cert`、`--link-cert-key` 改为 `--remote-cert`、`--remote-cert-key`，环境变量 `AIRCTL_LINK_CERT`、`AIRCTL_LINK_CERT_KEY` 改为 `AIRCTL_REMOTE_CERT`、`AIRCTL_REMOTE_CERT_KEY`；审计查询参数 `--subject` 改为 `--account`（`airctl audit authz list|exec list`、`airctl access explain`）。旧脚本和远程机器的环境文件要同步改。
-7. 先起主机代理再起控制服务，以 root 按第 3 步的归档重建（root 在本机套接字上总是管理员；账号名一律沿用原名，审计、通知等按账号名记录的内容才能对上）：
+7. 先起主机代理再起控制服务，以 root 按第 3 步的归档重建（root 在本机套接字上总是管理员；账号名必须与归档里的完全相同，审计、通知等按账号名记录的内容才能对上）：
    - 账号：`n2-identity_accounts-<日期>.json` 的每一行 `airctl identity account create <user> [--host <host_user>] [--note '<note>']`（旧表的账号列名是 `user`），`disabled` 为 1 的再 `airctl identity account disable <user>`。口令不能从归档恢复：需要网页登录的账号用 `airctl identity passwd <user>` 重新设置；绑定过 TOTP 的账号由本人 `airctl identity totp begin`/`confirm` 重新绑定。旧会话全部失效，所有人重新登录。
    - 自定义角色：`n2-policy_roles-<日期>.json` 中 `builtin` 为 0 的每个角色，取 `n2-policy_role_versions-<日期>.json` 中 `version` 等于其 `current_version` 的那一行的 `rules` 存成文件（N-2 没有改操作名，规则原样可用），`airctl access role create <名字> --note '<note>' --rules <文件>`。历史版本不保留，新角色从第 1 版开始。
    - 角色分配：`n2-policy_assignments-<日期>.json` 的每一行 `airctl identity account role add <account> <role>`，管理员的 `admin` 分配先补回。
-   - 服务例外：`n2-approvals-<日期>.json` 的每一行，`kind` 为 `run_as` 的 `airctl service run-as grant <service> --reason '<reason>'`，为 `sandbox` 的 `airctl service sandbox grant <service> --reason '<reason>'`（参数见 `docs/spec/cli.md`）。补回之前，依赖例外的服务在调和时会报缺少授予。
-   - SSH 公钥记录：`n2-sshkeys-<日期>.json` 中 `status` 为 `active` 的每一行 `airctl sshkey add <user> --name '<name>' --key '<public_key>'`（旧表的列 `user` 是主机用户）。
+   - 服务例外：`n2-approvals-<日期>.json` 的每一行，`kind` 为 `run_as` 的 `airctl service run-as grant <service> --user <运行用户> --group <运行组> --reason '<reason>'`（`--user`、`--group` 必须与服务契约的运行身份完全一致，即 `airctl service show <service> --json` 的 `spec.runtime.systemd.run.user`、`spec.runtime.systemd.run.group`，否则被拒；只适用于 managed 服务；`--reason` 必填），为 `sandbox` 的 `airctl service sandbox grant <service> --reason '<reason>'`。补回之前，依赖例外的服务在调和时会报缺少授予。
+   - SSH 公钥记录：`n2-sshkeys-<日期>.json` 中 `status` 为 `active` 的每一行（列 `user` 是主机用户）：保持另一个 SSH 会话不断开，先从 `~<user>/.ssh/authorized_keys` 删掉这把公钥的行，再 `airctl sshkey add <user> --name '<name>' --key '<public_key>'`（文件里已有同一把时 `sshkey add` 会报 AIR-CONFLICT）。
    - 个人设置：`n2-user_settings-<日期>.json` 只能由各账号登录后用 `airctl setting set <key> <value>` 自己恢复。
 8. 核对：`airctl system config show` 的 `channels` 有内部通道的证书代数；`airctl cert channel list` 能列出 `ctl`；`airctl identity account list`、`airctl access role list` 与归档一致；`airctl access template show` 没有待定提示；`airctl identity session list`、`airctl sshkey list` 不报错；`airctl service show <名字>` 的 `grants` 与归档的例外一致。

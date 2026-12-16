@@ -7,11 +7,14 @@ package monitor
 
 // Global is the control-plane-wide behavior monitor switch and defaults.
 type Global struct {
-	Enabled              bool  `json:"enabled"`
-	ResolveAfterComplete int   `json:"resolve_after_complete_scans"` // default 2
-	ResolvedRetainDays   int   `json:"resolved_retain_days"`         // default 30
-	RepeatAfterHours     int   `json:"repeat_after_hours"`           // default 24
-	Revision             int64 `json:"revision"`
+	Enabled              bool     `json:"enabled"`
+	ResolveAfterComplete int      `json:"resolve_after_complete_scans"` // default 2
+	ResolvedRetainDays   int      `json:"resolved_retain_days"`         // default 30
+	RepeatAfterHours     int      `json:"repeat_after_hours"`           // default 24
+	// Directories are optional extra discovery roots (advanced; default empty).
+	// Default discovery is enabled kind directories under the install root.
+	Directories []string `json:"directories"`
+	Revision    int64    `json:"revision"`
 }
 
 // Service is per-service behavior monitor settings (not the runtime contract).
@@ -37,5 +40,5 @@ type History struct {
 
 // Defaults returns the initial global monitor config.
 func Defaults() Global {
-	return Global{Enabled: true, ResolveAfterComplete: 2, ResolvedRetainDays: 30, RepeatAfterHours: 24}
+	return Global{Enabled: true, ResolveAfterComplete: 2, ResolvedRetainDays: 30, RepeatAfterHours: 24, Directories: []string{}}
 }

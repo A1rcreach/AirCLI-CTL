@@ -1,6 +1,10 @@
 package sqlite
 
 import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
@@ -96,6 +100,164 @@ func (t *txn) ListFindings(openOnly bool) ([]port.Finding, error) {
 			return nil, err
 		}
 		out = append(out, f)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) RecordCompleteScan(startedAt int64) error {
+	_, err := t.tx.Exec(`INSERT OR IGNORE INTO monitor_complete_scans(started_at) VALUES(?)`, startedAt)
+	return err
+}
+
+func (t *txn) CompleteScanCutoff(n int) (int64, bool, error) {
+	if n < 1 {
+		return 0, false, nil
+	}
+	rows, err := t.tx.Query(`SELECT started_at FROM monitor_complete_scans ORDER BY started_at DESC LIMIT ?`, n)
+	if err != nil {
+		return 0, false, err
+	}
+	defer rows.Close()
+	var times []int64
+	for rows.Next() {
+		var at int64
+		if err := rows.Scan(&at); err != nil {
+			return 0, false, err
+		}
+		times = append(times, at)
+	}
+	if err := rows.Err(); err != nil {
+		return 0, false, err
+	}
+	if len(times) < n {
+		return 0, false, nil
+	}
+	return times[n-1], true, nil
+}
+
+func (t *txn) PutScanChunk(c port.ScanChunk) error {
+	_, err := t.tx.Exec(`INSERT INTO monitor_scan_chunks(scan_id,idx,total,findings) VALUES(?,?,?,?)
+		ON CONFLICT(scan_id,idx) DO UPDATE SET total=excluded.total, findings=excluded.findings`,
+		c.ScanID, c.Index, c.Total, c.Findings)
+	return err
+}
+
+func (t *txn) PutScanSummary(s port.ScanSummary) (bool, error) {
+	complete := 0
+	if s.Complete {
+		complete = 1
+	}
+	_, err := t.tx.Exec(`INSERT INTO monitor_scan_summaries(scan_id,mode,complete,started_at,finding_count,chunks,resolve_before) VALUES(?,?,?,?,?,?,?)
+		ON CONFLICT(scan_id) DO UPDATE SET mode=excluded.mode, complete=excluded.complete, started_at=excluded.started_at,
+		finding_count=excluded.finding_count, chunks=excluded.chunks, resolve_before=excluded.resolve_before`,
+		s.ScanID, s.Mode, complete, s.StartedAt, s.FindingCount, s.Chunks, s.ResolveBefore)
+	if err != nil {
+		return false, err
+	}
+	return t.scanReady(s.ScanID, s.Chunks)
+}
+
+func (t *txn) scanReady(scanID string, chunks int) (bool, error) {
+	if chunks <= 0 {
+		return true, nil
+	}
+	var n int
+	err := t.tx.QueryRow(`SELECT COUNT(*) FROM monitor_scan_chunks WHERE scan_id=?`, scanID).Scan(&n)
+	return n >= chunks, err
+}
+
+func (t *txn) TakeScanReport(scanID string) (port.ScanSummary, []byte, bool, error) {
+	var s port.ScanSummary
+	var complete int
+	err := t.tx.QueryRow(`SELECT scan_id,mode,complete,started_at,finding_count,chunks,resolve_before FROM monitor_scan_summaries WHERE scan_id=?`, scanID).
+		Scan(&s.ScanID, &s.Mode, &complete, &s.StartedAt, &s.FindingCount, &s.Chunks, &s.ResolveBefore)
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, nil, false, nil
+	}
+	if err != nil {
+		return s, nil, false, err
+	}
+	s.Complete = complete != 0
+	ready, err := t.scanReady(scanID, s.Chunks)
+	if err != nil || !ready {
+		return s, nil, false, err
+	}
+	rows, err := t.tx.Query(`SELECT findings FROM monitor_scan_chunks WHERE scan_id=? ORDER BY idx`, scanID)
+	if err != nil {
+		return s, nil, false, err
+	}
+	defer rows.Close()
+	var all []json.RawMessage
+	for rows.Next() {
+		var b []byte
+		if err := rows.Scan(&b); err != nil {
+			return s, nil, false, err
+		}
+		var part []json.RawMessage
+		if err := json.Unmarshal(b, &part); err != nil {
+			return s, nil, false, err
+		}
+		all = append(all, part...)
+	}
+	if err := rows.Err(); err != nil {
+		return s, nil, false, err
+	}
+	out, err := json.Marshal(all)
+	if err != nil {
+		return s, nil, false, err
+	}
+	if _, err := t.tx.Exec(`DELETE FROM monitor_scan_chunks WHERE scan_id=?`, scanID); err != nil {
+		return s, nil, false, err
+	}
+	if _, err := t.tx.Exec(`DELETE FROM monitor_scan_summaries WHERE scan_id=?`, scanID); err != nil {
+		return s, nil, false, err
+	}
+	return s, out, true, nil
+}
+
+func (t *txn) PutHistoryPoint(p port.HistoryPoint) error {
+	_, err := t.tx.Exec(`INSERT INTO monitor_history(service_id,at,cpu,memory,raw) VALUES(?,?,?,?,?)`,
+		p.ServiceID, p.At, p.CPU, p.Memory, p.Raw)
+	return err
+}
+
+func (t *txn) PruneHistory(serviceID string, before int64) (int, error) {
+	r, err := t.tx.Exec(`DELETE FROM monitor_history WHERE service_id=? AND at<?`, serviceID, before)
+	if err != nil {
+		return 0, err
+	}
+	n, err := r.RowsAffected()
+	return int(n), err
+}
+
+func (t *txn) ListHistory(serviceID string, since, until int64, limit int) ([]port.HistoryPoint, error) {
+	if limit <= 0 || limit > 5000 {
+		limit = 1000
+	}
+	q := `SELECT service_id,at,cpu,memory,raw FROM monitor_history WHERE service_id=?`
+	args := []any{serviceID}
+	if since > 0 {
+		q += ` AND at>=?`
+		args = append(args, since)
+	}
+	if until > 0 {
+		q += ` AND at<=?`
+		args = append(args, until)
+	}
+	q += ` ORDER BY at LIMIT ?`
+	args = append(args, limit)
+	rows, err := t.tx.Query(q, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []port.HistoryPoint
+	for rows.Next() {
+		var p port.HistoryPoint
+		if err := rows.Scan(&p.ServiceID, &p.At, &p.CPU, &p.Memory, &p.Raw); err != nil {
+			return nil, err
+		}
+		out = append(out, p)
 	}
 	return out, rows.Err()
 }

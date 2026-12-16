@@ -1,15 +1,14 @@
 // Package monitor is the control plane's side of the root watch: it keeps
-// the findings of the host agent's scans. The host agent (app/monitor) scans,
-// lists the items and runs health checks — machine facts — and reports
-// each scan's findings as an monitor.scanned event; this module, as the feed
-// handler of that event, deduplicates them into ctl.db (monitor_findings),
-// resolves what two complete full scans no longer saw, notifies admins of
-// fresh warnings (and reminds after repeat_after_hours), and answers
-// monitor.findings.
+// the findings of the host agent's scans. The host agent delivers findings as
+// monitor.scanned_chunk pages plus a monitor.scanned summary; this module
+// assembles them into ctl.db, applies resolve_after_complete_scans from its
+// own complete-scan history, notifies admins of fresh warnings (and reminds
+// after repeat_after_hours), and answers findings queries.
 package monitor
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -21,22 +20,15 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
-// Repo is what the module persists: the findings.
 type Repo = port.MonitorRepo
-
-// Notifier stores, reminds and resolves notifications for findings.
 type Notifier = module.FindingNotifier
-
-// Events publishes business events (control/app/events).
 type Events = module.EventPublisher
 
-// SettingReader reads system monitor.* settings.
 type SettingReader interface {
 	Int(ctx context.Context, key ds.Key) (int64, error)
 	Bool(ctx context.Context, key ds.Key) (bool, error)
 }
 
-// Module is the monitor findings module.
 type Module struct {
 	Store    port.UnitOfWork[Repo]
 	Notifier Notifier
@@ -44,10 +36,8 @@ type Module struct {
 	Values   SettingReader
 }
 
-// Name names the module.
 func (m *Module) Name() string { return "monitor" }
 
-// Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpMonitorFindings, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.findings},
@@ -81,13 +71,68 @@ func findingDraft(f api.FsFinding) dn.Draft {
 		Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: "monitor:" + f.Key}
 }
 
-// Ingest records one scan report (the feed handler of monitor.scanned). It is
-// idempotent under the event key: fresh warnings are notified first, each
-// keyed by the event and the finding, so a replay notifies nothing twice;
-// open warnings past repeat_after_hours are reminded the same way; then the
-// findings are written with the scan's own time. ctl.monitor:before and
-// ctl.monitor:after are the crash points between.
+// IngestChunk stores one findings page and, when the report is complete, Accepts it.
+func (m *Module) IngestChunk(ctx context.Context, c api.FsScanChunk, key string) error {
+	b, err := json.Marshal(c.Findings)
+	if err != nil {
+		return err
+	}
+	var sum port.ScanSummary
+	var findingsJSON []byte
+	var ready bool
+	err = m.Store.Write(ctx, func(tx Repo) error {
+		if err := tx.PutScanChunk(port.ScanChunk{ScanID: c.ScanID, Index: c.Index, Total: c.Total, Findings: b}); err != nil {
+			return err
+		}
+		var err error
+		sum, findingsJSON, ready, err = tx.TakeScanReport(c.ScanID)
+		return err
+	})
+	if err != nil || !ready {
+		return err
+	}
+	return m.acceptJSON(ctx, sum, findingsJSON, key)
+}
+
+// IngestSummary stores the scan summary and, when chunks are ready, Accepts.
+func (m *Module) IngestSummary(ctx context.Context, s api.FsScanned, key string) error {
+	var sum port.ScanSummary
+	var findingsJSON []byte
+	var ready bool
+	err := m.Store.Write(ctx, func(tx Repo) error {
+		ok, err := tx.PutScanSummary(port.ScanSummary{
+			ScanID: s.ScanID, Mode: s.Mode, Complete: s.Complete, StartedAt: s.StartedAt,
+			FindingCount: s.FindingCount, Chunks: s.Chunks,
+		})
+		if err != nil || !ok {
+			return err
+		}
+		sum, findingsJSON, ready, err = tx.TakeScanReport(s.ScanID)
+		return err
+	})
+	if err != nil || !ready {
+		return err
+	}
+	return m.acceptJSON(ctx, sum, findingsJSON, key)
+}
+
+// Ingest is an alias of IngestSummary for feed wiring.
 func (m *Module) Ingest(ctx context.Context, s api.FsScanned, key string) error {
+	return m.IngestSummary(ctx, s, key)
+}
+
+func (m *Module) acceptJSON(ctx context.Context, sum port.ScanSummary, findingsJSON []byte, key string) error {
+	var findings []api.FsFinding
+	if len(findingsJSON) > 0 && string(findingsJSON) != "null" {
+		if err := json.Unmarshal(findingsJSON, &findings); err != nil {
+			return err
+		}
+	}
+	return m.Accept(ctx, sum, findings, key)
+}
+
+// Accept notifies, writes findings, and resolves using resolve_after_complete_scans.
+func (m *Module) Accept(ctx context.Context, sum port.ScanSummary, findings []api.FsFinding, key string) error {
 	g := m.global(ctx)
 	var open []port.Finding
 	err := m.Store.Read(ctx, func(tx Repo) error {
@@ -105,7 +150,7 @@ func (m *Module) Ingest(ctx context.Context, s api.FsScanned, key string) error 
 	repeatMs := int64(g.RepeatAfterHours) * 3600 * 1000
 	var fresh, remind []api.FsFinding
 	if g.Enabled {
-		for _, f := range s.Findings {
+		for _, f := range findings {
 			if f.Severity != string(dn.Warn) {
 				continue
 			}
@@ -114,7 +159,7 @@ func (m *Module) Ingest(ctx context.Context, s api.FsScanned, key string) error 
 				fresh = append(fresh, f)
 				continue
 			}
-			if g.RepeatAfterHours > 0 && (prev.LastNotified == 0 || s.StartedAt-prev.LastNotified >= repeatMs) {
+			if g.RepeatAfterHours > 0 && (prev.LastNotified == 0 || sum.StartedAt-prev.LastNotified >= repeatMs) {
 				remind = append(remind, f)
 			}
 		}
@@ -135,9 +180,9 @@ func (m *Module) Ingest(ctx context.Context, s api.FsScanned, key string) error 
 	err = m.Store.Write(ctx, func(tx Repo) error {
 		added = added[:0]
 		notified := make([]string, 0, len(fresh)+len(remind))
-		for _, f := range s.Findings {
+		for _, f := range findings {
 			isNew, err := tx.PutFinding(port.Finding{Key: f.Key, Kind: f.Kind, Subject: f.Subject, Detail: f.Detail,
-				Severity: f.Severity, Declared: f.Declared}, s.StartedAt)
+				Severity: f.Severity, Declared: f.Declared}, sum.StartedAt)
 			if err != nil {
 				return err
 			}
@@ -151,13 +196,23 @@ func (m *Module) Ingest(ctx context.Context, s api.FsScanned, key string) error 
 		for _, f := range remind {
 			notified = append(notified, f.Key)
 		}
-		if err := tx.MarkNotified(notified, s.StartedAt); err != nil {
+		if err := tx.MarkNotified(notified, sum.StartedAt); err != nil {
 			return err
 		}
-		if s.ResolveBefore > 0 {
-			var err error
-			resolved, err = tx.ResolveFindings(s.ResolveBefore, s.StartedAt)
-			return err
+		if sum.Mode == "full" && sum.Complete {
+			if err := tx.RecordCompleteScan(sum.StartedAt); err != nil {
+				return err
+			}
+			n := g.ResolveAfterComplete
+			if n < 1 {
+				n = 2
+			}
+			if cutoff, ok, err := tx.CompleteScanCutoff(n); err != nil {
+				return err
+			} else if ok {
+				resolved, err = tx.ResolveFindings(cutoff, sum.StartedAt)
+				return err
+			}
 		}
 		return nil
 	})
@@ -174,27 +229,17 @@ func (m *Module) Ingest(ctx context.Context, s api.FsScanned, key string) error 
 	return nil
 }
 
-// Prune drops resolved findings past resolved_retain_days.
 func (m *Module) Prune(ctx context.Context) error {
 	g := m.global(ctx)
-	before := int64(0)
-	// Caller supplies "now" via a scan clock elsewhere; use retain window from
-	// the newest resolved_at we would keep. Prefer Values-backed days.
 	days := g.ResolvedRetainDays
 	if days < 1 {
 		days = 30
 	}
-	// Without an injected clock, prune relative to unix ms "now" from host
-	// is not available here; use wall clock milliseconds.
-	before = wallMilli() - int64(days)*86400*1000
+	before := time.Now().UnixMilli() - int64(days)*86400*1000
 	return m.Store.Write(ctx, func(tx Repo) error {
 		_, err := tx.PruneResolved(before)
 		return err
 	})
-}
-
-func wallMilli() int64 {
-	return time.Now().UnixMilli()
 }
 
 func (m *Module) findings(c *module.Call) (any, error) {

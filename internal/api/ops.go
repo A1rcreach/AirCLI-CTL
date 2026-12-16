@@ -603,9 +603,19 @@ type ServiceCredential struct {
 // ServiceMonitorConfig is initial/updated behavior-monitor settings
 // (not the runtime contract). Ports belong on ServiceSpec.ListenPorts.
 type ServiceMonitorConfig struct {
-	Enabled      *bool    `json:"enabled,omitempty"`
-	Paths        []string `json:"paths"`
-	ExternalDeps []string `json:"external_deps"`
+	Enabled      *bool                 `json:"enabled,omitempty"`
+	Paths        []string              `json:"paths"`
+	ExternalDeps []string              `json:"external_deps"`
+	History      ServiceHistoryConfig  `json:"history"`
+}
+
+// ServiceHistoryConfig is optional background resource sampling on a service.
+type ServiceHistoryConfig struct {
+	Enabled      bool   `json:"enabled"`
+	Interval     string `json:"interval,omitempty"`       // e.g. 30s
+	RawRetention string `json:"raw_retention,omitempty"`  // e.g. 7d
+	Aggregate    string `json:"aggregate,omitempty"`      // e.g. 1h; empty = none
+	AggRetention string `json:"agg_retention,omitempty"`
 }
 
 // ServiceCreateParams creates a managed service from a contract.
@@ -1915,17 +1925,25 @@ type GeneratedKey struct {
 	PublicKey string `json:"public_key"`
 }
 
-// FsScanned is the host agent's report of one completed scan (event
-// monitor.scanned): every finding it saw, deduplicated by key. ResolveBefore is
-// set by a complete full scan: findings last seen before it (the previous
-// complete full scan) are no longer there. The control plane keeps the
-// findings (control/app/monitor).
+// FsScanned is the summary of one completed scan (event monitor.scanned).
+// Findings travel in monitor.scanned_chunk events under the same ScanID;
+// the control plane assembles them before ingest. Chunks may be 0 when
+// there were no findings.
 type FsScanned struct {
-	Mode          string      `json:"mode"`
-	Complete      bool        `json:"complete"`
-	StartedAt     int64       `json:"started_at"`
-	ResolveBefore int64       `json:"resolve_before,omitempty"`
-	Findings      []FsFinding `json:"findings"`
+	ScanID       string `json:"scan_id"`
+	Mode         string `json:"mode"`
+	Complete     bool   `json:"complete"`
+	StartedAt    int64  `json:"started_at"`
+	FindingCount int    `json:"finding_count"`
+	Chunks       int    `json:"chunks"`
+}
+
+// FsScanChunk is one page of findings for a scan (event monitor.scanned_chunk).
+type FsScanChunk struct {
+	ScanID   string      `json:"scan_id"`
+	Index    int         `json:"index"`
+	Total    int         `json:"total"`
+	Findings []FsFinding `json:"findings"`
 }
 
 // FsFinding is one finding of a scan report.

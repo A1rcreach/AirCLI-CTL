@@ -65,12 +65,20 @@ func monitorFromAPI(c api.ServiceMonitorConfig, kind string) svc.MonitorConfig {
 	if deps == nil {
 		deps = []string{}
 	}
-	return svc.MonitorConfig{Enabled: enabled, Paths: paths, ExternalDeps: deps}
+	h := svc.History{
+		Enabled: c.History.Enabled, Interval: c.History.Interval, RawRetention: c.History.RawRetention,
+		Aggregate: c.History.Aggregate, AggRetention: c.History.AggRetention,
+	}
+	return svc.MonitorConfig{Enabled: enabled, Paths: paths, ExternalDeps: deps, History: h}
 }
 
 func monitorToAPI(m svc.MonitorConfig) api.ServiceMonitorConfig {
 	en := m.Enabled
-	return api.ServiceMonitorConfig{Enabled: &en, Paths: m.Paths, ExternalDeps: m.ExternalDeps}
+	return api.ServiceMonitorConfig{Enabled: &en, Paths: m.Paths, ExternalDeps: m.ExternalDeps,
+		History: api.ServiceHistoryConfig{
+			Enabled: m.History.Enabled, Interval: m.History.Interval, RawRetention: m.History.RawRetention,
+			Aggregate: m.History.Aggregate, AggRetention: m.History.AggRetention,
+		}}
 }
 
 // checkSpec validates a normalized contract for origin. Whether the run

@@ -63,6 +63,24 @@ var replayFixtures = map[string]struct {
 			return out
 		},
 	},
+	"monitor.scanned_chunk": {
+		publish: func(w *World) {
+			_ = w.Files.WriteFile(Root+"/replay-chunk.txt", []byte("x"), 0o644, 0, 0)
+			var r api.MonitorScanInfo
+			_ = w.As("alice", api.OpMonitorScan, api.Empty{}, &r)
+		},
+		snapshot: func(t *testing.T, w *World) string {
+			var out string
+			_ = w.CTLDB.Read(context.Background(), func(tx port.Tx) error {
+				fs, err := tx.ListFindings(false)
+				for _, f := range fs {
+					out += fmt.Sprintf("%s:%d:%d:%d;", f.Key, f.FirstSeen, f.LastSeen, f.ResolvedAt)
+				}
+				return err
+			})
+			return out
+		},
+	},
 	"notify.drafted": {
 		publish: func(w *World) {
 			d, _ := json.Marshal(map[string]any{"topic": "replay", "severity": "warning", "title": map[string]string{"key": "notify.replay.title"},

@@ -148,6 +148,16 @@ type MonitorConfig struct {
 	Enabled      bool
 	Paths        []string
 	ExternalDeps []string
+	History      History
+}
+
+// History is optional background resource sampling (no instance CRUD).
+type History struct {
+	Enabled      bool
+	Interval     string // e.g. 30s
+	RawRetention string // e.g. 7d
+	Aggregate    string // e.g. 1h; empty = no aggregate
+	AggRetention string
 }
 
 // Record is a stored service.

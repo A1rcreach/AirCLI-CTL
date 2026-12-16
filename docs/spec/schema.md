@@ -209,6 +209,30 @@ CREATE TABLE monitor_findings(
   resolved_at INTEGER NOT NULL DEFAULT 0,
   last_notified INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
+CREATE TABLE monitor_complete_scans(
+  started_at INTEGER PRIMARY KEY);
+CREATE TABLE monitor_scan_summaries(
+  scan_id TEXT PRIMARY KEY,
+  mode TEXT NOT NULL,
+  complete INTEGER NOT NULL,
+  started_at INTEGER NOT NULL,
+  finding_count INTEGER NOT NULL,
+  chunks INTEGER NOT NULL,
+  resolve_before INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE monitor_scan_chunks(
+  scan_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  total INTEGER NOT NULL,
+  findings BLOB NOT NULL,
+  PRIMARY KEY(scan_id, idx));
+CREATE TABLE monitor_history(
+  id INTEGER PRIMARY KEY,
+  service_id TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  cpu REAL NOT NULL DEFAULT 0,
+  memory INTEGER NOT NULL DEFAULT 0,
+  raw BLOB NOT NULL);
+CREATE INDEX monitor_history_svc_at ON monitor_history(service_id, at);
 CREATE TABLE access_template(role TEXT PRIMARY KEY CHECK(role='member'), digest TEXT NOT NULL, version INTEGER NOT NULL,
   added TEXT NOT NULL, dropped TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','dismissed','adopted')),
   decided_by TEXT NOT NULL DEFAULT '', decided_at INTEGER NOT NULL DEFAULT 0);

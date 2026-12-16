@@ -158,6 +158,30 @@ CREATE TABLE monitor_findings(
   resolved_at INTEGER NOT NULL DEFAULT 0,
   last_notified INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
+CREATE TABLE monitor_complete_scans(
+  started_at INTEGER PRIMARY KEY);
+CREATE TABLE monitor_scan_summaries(
+  scan_id TEXT PRIMARY KEY,
+  mode TEXT NOT NULL,
+  complete INTEGER NOT NULL,
+  started_at INTEGER NOT NULL,
+  finding_count INTEGER NOT NULL,
+  chunks INTEGER NOT NULL,
+  resolve_before INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE monitor_scan_chunks(
+  scan_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  total INTEGER NOT NULL,
+  findings BLOB NOT NULL,
+  PRIMARY KEY(scan_id, idx));
+CREATE TABLE monitor_history(
+  id INTEGER PRIMARY KEY,
+  service_id TEXT NOT NULL,
+  at INTEGER NOT NULL,
+  cpu REAL NOT NULL DEFAULT 0,
+  memory INTEGER NOT NULL DEFAULT 0,
+  raw BLOB NOT NULL);
+CREATE INDEX monitor_history_svc_at ON monitor_history(service_id, at);
 CREATE TABLE access_template(role TEXT PRIMARY KEY CHECK(role='member'), digest TEXT NOT NULL, version INTEGER NOT NULL,
   added TEXT NOT NULL, dropped TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','dismissed','adopted')),
   decided_by TEXT NOT NULL DEFAULT '', decided_at INTEGER NOT NULL DEFAULT 0);
@@ -218,7 +242,7 @@ CREATE TABLE reconcile_drift(
 var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_oidc_keys", "identity_oidc_clients",
 	"identity_oidc_codes", "access_roles", "access_role_versions", "access_assignments", "services", "service_grants", "compose_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
-	"monitor_findings", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift"}
+	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_history", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift"}
 
 // DB is the control service's database.
 type DB struct{ db *sql.DB }

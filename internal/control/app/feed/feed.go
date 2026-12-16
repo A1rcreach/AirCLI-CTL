@@ -35,8 +35,9 @@ const Stream = "daemon.events"
 
 // Event kinds the reader acts on; every other event is only copied.
 const (
-	KindDraft = api.EventNotifyDraft
-	KindScan  = api.EventMonitorScanned
+	KindDraft     = api.EventNotifyDraft
+	KindScan      = api.EventMonitorScanned
+	KindScanChunk = api.EventMonitorScannedChunk
 )
 
 // batch is how many events one pass reads at most.
@@ -102,7 +103,8 @@ type Reconciler interface {
 
 // Scans records the host agent's scan reports (control/app/monitor).
 type Scans interface {
-	Ingest(ctx context.Context, report api.FsScanned, key string) error
+	IngestSummary(ctx context.Context, report api.FsScanned, key string) error
+	IngestChunk(ctx context.Context, chunk api.FsScanChunk, key string) error
 }
 
 // Handlers are the control plane's handlers of daemon events.
@@ -112,7 +114,10 @@ func Handlers(n Notifier, r Reconciler, s Scans) []Handler {
 			return n.Notify(ctx, draft(*d), key)
 		}),
 		TypedHandler(KindScan, func(ctx context.Context, _ api.Event, key string, report *api.FsScanned) error {
-			return s.Ingest(ctx, *report, key)
+			return s.IngestSummary(ctx, *report, key)
+		}),
+		TypedHandler(KindScanChunk, func(ctx context.Context, _ api.Event, key string, chunk *api.FsScanChunk) error {
+			return s.IngestChunk(ctx, *chunk, key)
 		}),
 	}
 	for _, k := range r.Kinds() {
@@ -127,6 +132,7 @@ func ConsumedEvents(triggerKinds []string) []EventDefinition {
 	defs := []EventDefinition{
 		{Kind: KindDraft, PayloadType: reflect.TypeFor[api.NotifyDraft]()},
 		{Kind: KindScan, PayloadType: reflect.TypeFor[api.FsScanned]()},
+		{Kind: KindScanChunk, PayloadType: reflect.TypeFor[api.FsScanChunk]()},
 	}
 	for _, kind := range triggerKinds {
 		defs = append(defs, EventDefinition{Kind: kind})

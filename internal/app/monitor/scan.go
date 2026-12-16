@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 	"strconv"
@@ -262,35 +263,24 @@ func scanRow(i api.MonitorScanInfo) port.MonitorScan {
 		Entries: i.Entries, Findings: i.Findings, Error: i.Error}
 }
 
-// persist records the items and the scan in one write, then reports the
-// scan's findings to the control plane (event monitor.scanned), which keeps
-// them, resolves what two complete full scans no longer saw and notifies
-// admins of fresh warnings. A report lost to a crash is repeated by the
-// next scan: findings are a snapshot.
+// maxChunkBytes keeps each scanned_chunk event well under api.MaxFrame.
+const maxChunkBytes = 1 << 20
+
+// persist records the items and the scan in one write, then delivers findings
+// as monitor.scanned_chunk pages plus a monitor.scanned summary (no findings
+// in the summary). Control assembles chunks and applies resolve_after from
+// its own complete-scan history. A lost delivery is repeated by the next scan.
 func (m *Module) persist(ctx context.Context, info api.MonitorScanInfo, items []dm.Item, fs []dm.Finding) (api.MonitorScanInfo, error) {
 	fs = dm.Dedupe(fs)
 	info.Findings = len(fs)
-	report := api.FsScanned{Mode: info.Mode, Complete: info.Complete, StartedAt: info.StartedAt, Findings: make([]api.FsFinding, 0, len(fs))}
+	findings := make([]api.FsFinding, 0, len(fs))
 	for _, f := range fs {
-		report.Findings = append(report.Findings, api.FsFinding{Key: f.Key, Kind: string(f.Kind), Subject: f.Subject, Detail: f.Detail,
+		findings = append(findings, api.FsFinding{Key: f.Key, Kind: string(f.Kind), Subject: f.Subject, Detail: f.Detail,
 			Severity: f.Severity, Declared: f.Declared})
 	}
 	err := m.Store.Write(ctx, func(tx Repo) error {
 		if err := tx.PutItems(items, info.StartedAt, true); err != nil {
 			return err
-		}
-		report.ResolveBefore = 0
-		if info.Mode == ModeFull && info.Complete {
-			prev, err := tx.LastScans(ModeFull, 5)
-			if err != nil {
-				return err
-			}
-			for _, p := range prev {
-				if p.Complete && p.Error == "" {
-					report.ResolveBefore = p.StartedAt
-					break
-				}
-			}
 		}
 		info.FinishedAt = m.stamp()
 		_, err := tx.AddScan(scanRow(info))
@@ -299,11 +289,23 @@ func (m *Module) persist(ctx context.Context, info api.MonitorScanInfo, items []
 	if err != nil {
 		return info, err
 	}
-	b, err := json.Marshal(report)
+	scanID := fmt.Sprintf("%d", info.StartedAt)
+	chunks := splitFindings(findings, maxChunkBytes)
+	for i, part := range chunks {
+		payload, err := json.Marshal(api.FsScanChunk{ScanID: scanID, Index: i, Total: len(chunks), Findings: part})
+		if err != nil {
+			return info, err
+		}
+		m.Env.Events.Publish(ctx, api.EventMonitorScannedChunk, m.Env.Layout.Root, string(payload))
+	}
+	summary, err := json.Marshal(api.FsScanned{
+		ScanID: scanID, Mode: info.Mode, Complete: info.Complete, StartedAt: info.StartedAt,
+		FindingCount: len(findings), Chunks: len(chunks),
+	})
 	if err != nil {
 		return info, err
 	}
-	m.Env.Events.Publish(ctx, api.EventMonitorScanned, m.Env.Layout.Root, string(b))
+	m.Env.Events.Publish(ctx, api.EventMonitorScanned, m.Env.Layout.Root, string(summary))
 	if info.Mode == ModeFull && !info.Complete {
 		m.Env.Notify(ctx, api.NotifyDraft{Topic: api.TopicMonitorScanIncomplete, Severity: api.NotifyWarn, Subject: m.Env.Layout.Root,
 			Title: api.T(api.NotifyTitle(api.TopicMonitorScanIncomplete)), Body: api.T(api.NotifyBody(api.TopicMonitorScanIncomplete), "entries", strconv.Itoa(info.Entries)),
@@ -311,6 +313,35 @@ func (m *Module) persist(ctx context.Context, info api.MonitorScanInfo, items []
 	}
 	return info, nil
 }
+
+func splitFindings(fs []api.FsFinding, maxBytes int) [][]api.FsFinding {
+	if len(fs) == 0 {
+		return nil
+	}
+	var out [][]api.FsFinding
+	var cur []api.FsFinding
+	size := 2 // []
+	for _, f := range fs {
+		b, _ := json.Marshal(f)
+		need := len(b)
+		if len(cur) > 0 {
+			need++ // comma
+		}
+		if len(cur) > 0 && size+need > maxBytes {
+			out = append(out, cur)
+			cur = nil
+			size = 2
+			need = len(b)
+		}
+		cur = append(cur, f)
+		size += need
+	}
+	if len(cur) > 0 {
+		out = append(out, cur)
+	}
+	return out
+}
+
 
 // overflow handles lost tree events: a full scan and a warning.
 func (m *Module) overflow(ctx context.Context) {

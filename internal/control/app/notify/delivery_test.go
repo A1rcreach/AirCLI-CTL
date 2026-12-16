@@ -12,9 +12,22 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
-type deliveryTestClock struct{ now time.Time }
+type deliveryTestClock struct {
+	mu  sync.Mutex
+	now time.Time
+}
 
-func (c *deliveryTestClock) Now() time.Time { return c.now }
+func (c *deliveryTestClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.now
+}
+
+func (c *deliveryTestClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.now = c.now.Add(d)
+}
 
 type deliveryTestMembers struct{}
 
@@ -186,7 +199,7 @@ func TestQueuedNotificationDeliveryRecoversWithSameIdempotencyKey(t *testing.T) 
 	}()
 
 	// A new process after the lease expires reclaims the interrupted job.
-	clock.now = clock.now.Add(deliveryLease + time.Second)
+	clock.advance(deliveryLease + time.Second)
 	second := newModule()
 	if err := second.RetryDeliveries(context.Background()); err != nil {
 		t.Fatal(err)
@@ -261,7 +274,7 @@ func TestInflightDeliveryIsNotReclaimedBySameProcess(t *testing.T) {
 	<-started
 	time.Sleep(10 * time.Millisecond)
 	// Lease already stale while the first send still runs in this process.
-	clock.now = clock.now.Add(deliveryLease + time.Second)
+	clock.advance(deliveryLease + time.Second)
 	if err := m.RetryDeliveries(context.Background()); err != nil {
 		t.Fatal(err)
 	}

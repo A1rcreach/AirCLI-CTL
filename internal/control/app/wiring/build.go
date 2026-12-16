@@ -287,13 +287,6 @@ func complete(ops map[api.Op]module.OpDef) error {
 	return nil
 }
 
-func logOr(l *slog.Logger) *slog.Logger {
-	if l == nil {
-		return slog.Default()
-	}
-	return l
-}
-
 // noResource reports whether l is module.NoResource.
 func noResource(l module.ResourceLoader) bool {
 	return reflect.ValueOf(l).Pointer() == reflect.ValueOf(module.NoResource).Pointer()

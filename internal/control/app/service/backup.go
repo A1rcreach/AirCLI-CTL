@@ -81,6 +81,26 @@ func (m *Module) restore(c *module.Call) (any, error) {
 	if len(p.Mounts) > api.BackupMaxMounts {
 		return nil, fault.New(fault.Invalid, "at most %d mounts", api.BackupMaxMounts)
 	}
+	remaps := p.Remaps
+	if len(remaps) == 0 {
+		loaded, err := m.loadRemapsSidecar(c.Ctx, p.Name, p.Archive)
+		if err != nil {
+			return nil, err
+		}
+		remaps = loaded
+	}
+	if len(remaps) > 0 {
+		next, err := m.applyRemapsToRecord(c, rec, remaps)
+		if err != nil {
+			return nil, err
+		}
+		if svc.Digest(next.Spec) != svc.Digest(rec.Spec) {
+			if _, err := m.put(c, next, rec.Revision, event{api.EventServiceUpdated, p.Name, "restore remaps"}, nil, nil); err != nil {
+				return nil, err
+			}
+			rec = next
+		}
+	}
 	before, err := m.observe(c.Ctx, p.Name, false)
 	if err != nil {
 		return nil, err
@@ -99,8 +119,6 @@ func (m *Module) restore(c *module.Call) (any, error) {
 	return result(st, fmt.Sprintf("archive %s restored into service %s", p.Archive, p.Name)), nil
 }
 
-// templateList lists the built-in templates of managed containers
-// (service.template.list).
 func (m *Module) templateList(*module.Call) (any, error) {
 	out := api.ServiceTemplateListResult{Templates: []api.ServiceTemplate{}}
 	for _, t := range svc.Templates() {

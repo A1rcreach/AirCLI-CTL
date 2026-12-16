@@ -33,6 +33,10 @@ type NodeRepo interface {
 	RestorePut(j node.RestoreJob) error
 	RestoreList() ([]node.RestoreJob, error)
 
+	PutRestoreChunk(jobID string, index, total int, data []byte) error
+	RestoreChunks(jobID string) (total int, parts [][]byte, err error)
+	DeleteRestoreChunks(jobID string) error
+
 	// PlatformKeyGet returns the hub signing private key (raw ed25519) and
 	// CA certificate PEM. ok is false when hub has never been enabled.
 	PlatformKeyGet() (priv []byte, caPEM string, ok bool, err error)

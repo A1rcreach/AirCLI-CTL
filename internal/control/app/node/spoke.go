@@ -126,10 +126,11 @@ func (s *SpokeLoop) sessionOnce(ctx context.Context) error {
 			}
 		}
 		for _, w := range hb.Work {
-			ok, payload, sha, errMsg := s.Module.ExecuteWork(ctx, w)
-			rep := api.NodeWorkReportParams{NodeID: st.nodeID, WorkID: w.ID, OK: ok, Error: errMsg, PayloadJSON: payload, PayloadSHA256: sha}
-			if err := peer.WorkReport(ctx, rep); err != nil {
-				return err
+			for _, wr := range s.Module.ExecuteWorkReports(ctx, w) {
+				rep := api.NodeWorkReportParams{NodeID: st.nodeID, WorkID: w.ID, OK: wr.OK, Error: wr.Error, PayloadJSON: wr.PayloadJSON, PayloadSHA256: wr.PayloadSHA256, ChunkIndex: wr.ChunkIndex, ChunkTotal: wr.ChunkTotal}
+				if err := peer.WorkReport(ctx, rep); err != nil {
+					return err
+				}
 			}
 		}
 		sleep := time.Duration(st.hbSec) * time.Second

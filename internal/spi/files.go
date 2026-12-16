@@ -36,6 +36,10 @@ type FileInfo struct {
 // resolved fd-by-fd without following symlinks.
 type Files interface {
 	ReadFile(abs string, max int64) ([]byte, FileInfo, error)
+	// ReadFileRange reads at most max bytes starting at offset (max must be > 0).
+	ReadFileRange(abs string, offset, max int64) ([]byte, FileInfo, error)
+	// AppendFile appends to an existing regular file.
+	AppendFile(abs string, data []byte) error
 	Stat(abs string) (FileInfo, error)
 	WriteFile(abs string, data []byte, mode uint32, uid, gid int) error
 	CreateExcl(abs string, data []byte, mode uint32, uid, gid int) error

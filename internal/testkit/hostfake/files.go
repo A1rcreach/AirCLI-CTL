@@ -72,6 +72,39 @@ func (f *Files) ReadFile(abs string, max int64) ([]byte, spi.FileInfo, error) {
 }
 
 // Stat stats.
+func (f *Files) ReadFileRange(abs string, offset, max int64) ([]byte, spi.FileInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e, ok := f.M[abs]
+	if !ok || e.info.IsDir {
+		return nil, spi.FileInfo{}, notExist(abs)
+	}
+	if max <= 0 {
+		return nil, e.info, &os.PathError{Op: "read", Path: abs, Err: os.ErrInvalid}
+	}
+	if offset >= int64(len(e.data)) {
+		return []byte{}, e.info, nil
+	}
+	end := offset + max
+	if end > int64(len(e.data)) {
+		end = int64(len(e.data))
+	}
+	return append([]byte(nil), e.data[offset:end]...), e.info, nil
+}
+
+func (f *Files) AppendFile(abs string, data []byte) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	e, ok := f.M[abs]
+	if !ok || e.info.IsDir {
+		return notExist(abs)
+	}
+	e.data = append(e.data, data...)
+	e.info.Size = int64(len(e.data))
+	f.version(&e.info)
+	return nil
+}
+
 func (f *Files) Stat(abs string) (spi.FileInfo, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()

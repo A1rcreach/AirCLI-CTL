@@ -316,13 +316,19 @@ CREATE TABLE node_restore_jobs(
   updated_at INTEGER NOT NULL,
   payload_json TEXT NOT NULL DEFAULT '',
   target_results TEXT NOT NULL DEFAULT '[]');
+CREATE TABLE node_restore_chunks(
+  job_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  total INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  PRIMARY KEY(job_id, idx));
 `
 
 // Tables are the tables of a fresh CTL database, in creation order.
 var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_oidc_keys", "identity_oidc_clients",
 	"identity_oidc_codes", "access_roles", "access_role_versions", "access_assignments", "services", "service_grants", "compose_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
-	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_history", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs"}
+	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_history", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_restore_chunks"}
 
 // DB is the control service's database.
 type DB struct{ db *sql.DB }

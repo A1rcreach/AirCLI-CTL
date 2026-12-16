@@ -258,9 +258,10 @@ func driveNode(t *testing.T, hub, local *nodemod.Module, nodeID string) error {
 		}
 	}
 	for _, w := range hb.Work {
-		ok, payload, sha, errMsg := local.ExecuteWork(context.Background(), w)
-		if err := peer.WorkReport(context.Background(), api.NodeWorkReportParams{NodeID: nodeID, WorkID: w.ID, OK: ok, Error: errMsg, PayloadJSON: payload, PayloadSHA256: sha}); err != nil {
-			return err
+		for _, wr := range local.ExecuteWorkReports(context.Background(), w) {
+			if err := peer.WorkReport(context.Background(), api.NodeWorkReportParams{NodeID: nodeID, WorkID: w.ID, OK: wr.OK, Error: wr.Error, PayloadJSON: wr.PayloadJSON, PayloadSHA256: wr.PayloadSHA256, ChunkIndex: wr.ChunkIndex, ChunkTotal: wr.ChunkTotal}); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

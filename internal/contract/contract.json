@@ -4372,6 +4372,25 @@
     "ref": "OpResult"
    }
   },
+  "state.backup.stage.chunk": {
+   "class": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "StateBackupStageChunkParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "state.candidates": {
    "class": "internal",
    "effect": "read",
@@ -12411,6 +12430,20 @@
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "chunk_index",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "chunk_total",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
    }
   ],
   "NodeWorkReportParams": [
@@ -12455,6 +12488,20 @@
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "chunk_index",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "chunk_total",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
    }
   ],
   "NotificationInfo": [
@@ -15338,6 +15385,17 @@
      }
     },
     "optional": true
+   },
+   {
+    "name": "remaps",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeRestoreRemap"
+     }
+    },
+    "optional": true
    }
   ],
   "ServiceSelector": [
@@ -16327,6 +16385,20 @@
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "offset",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "limit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
    }
   ],
   "StateBackupReadResult": [
@@ -16336,6 +16408,71 @@
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "size",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "offset",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "StateBackupStageChunkParams": [
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "archive",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "index",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "total",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "data",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "content_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "remaps_json",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    }
   ],
   "StateBackupStageParams": [

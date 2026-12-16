@@ -30,11 +30,14 @@ type ServiceBackupParams struct {
 }
 
 // ServiceRestoreParams: Archive is a file backup.list reports; Mounts
-// the ones of it to restore (none: all it holds).
+// the ones of it to restore (none: all it holds). Remaps adapt run identity,
+// bind paths and host ports for cross-node restore (optional: when empty,
+// service.restore loads the remaps sidecar staged next to the archive).
 type ServiceRestoreParams struct {
-	Name    string   `json:"name"`
-	Archive string   `json:"archive"`
-	Mounts  []string `json:"mounts,omitempty"`
+	Name    string             `json:"name"`
+	Archive string             `json:"archive"`
+	Mounts  []string           `json:"mounts,omitempty"`
+	Remaps  []NodeRestoreRemap `json:"remaps,omitempty"`
 }
 
 // ExtBackupParams is the payload of the plan steps backup and restore.

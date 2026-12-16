@@ -277,6 +277,10 @@ func (m *machine) Host(context.Context) (api.StateHostResult, error) {
 	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", Backups: "/var/backups/airctl", State: "/aircreach/.airctl/state"}, nil
 }
 
+func (m *machine) BackupReadRange(context.Context, string, string, int64, int64) ([]byte, int64, error) {
+	return nil, 0, fault.New(fault.NotFound, "no backup")
+}
+
 // Exec echoes the session's input until EOF, then exits 0.
 func (m *machine) Exec(_ context.Context, call api.ExecCall, recv func() (api.SessionInput, error), emit func(api.ExecFrame) error) (api.ExecFrame, error) {
 	fin := api.ExecFrame{Ended: api.SessionExited}

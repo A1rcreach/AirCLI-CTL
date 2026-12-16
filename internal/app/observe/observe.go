@@ -105,6 +105,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateAuthKeys, Class: link, Effect: r, Resource: sys, Handler: m.authKeys},
 		{Op: api.OpStateBackupRead, Class: link, Effect: r, Resource: sys, Handler: m.backupRead},
 		{Op: api.OpStateBackupStage, Class: link, Effect: w, Resource: sys, Handler: m.backupStage},
+		{Op: api.OpStateBackupStageChunk, Class: link, Effect: w, Resource: sys, Handler: m.backupStageChunk},
 	}
 }
 

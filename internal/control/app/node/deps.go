@@ -26,6 +26,7 @@ type PlanApplier interface {
 type ArchiveStore interface {
 	ReadArchive(ctx context.Context, service, archive string) ([]byte, error)
 	StageRestore(ctx context.Context, service, archive string, data []byte, remaps []dn.RestoreRemap) error
+	StageRestoreChunk(ctx context.Context, service, archive string, index, total int, data []byte, remaps []dn.RestoreRemap, contentSHA256 string) error
 }
 
 // MemPortable is an in-memory Portable for tests.
@@ -128,4 +129,26 @@ func (m *MemArchive) StageRestore(_ context.Context, service, archive string, da
 		Remaps: append([]dn.RestoreRemap(nil), remaps...),
 	})
 	return nil
+}
+
+func (m *MemArchive) StageRestoreChunk(ctx context.Context, service, archive string, index, total int, data []byte, remaps []dn.RestoreRemap, contentSHA256 string) error {
+	_ = contentSHA256
+	if m.FailStage {
+		return faultInvalid("stage restore refused")
+	}
+	if m.ByName == nil {
+		m.ByName = map[string][]byte{}
+	}
+	k := m.key(service, archive) + ".partial"
+	if index == 0 {
+		m.ByName[k] = append([]byte(nil), data...)
+	} else {
+		m.ByName[k] = append(m.ByName[k], data...)
+	}
+	if index != total-1 {
+		return nil
+	}
+	raw := m.ByName[k]
+	delete(m.ByName, k)
+	return m.StageRestore(ctx, service, archive, raw, remaps)
 }

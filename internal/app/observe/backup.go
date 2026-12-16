@@ -1,6 +1,9 @@
 package observe
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"path"
 	"strings"
 
@@ -10,10 +13,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
-
-// MaxBackupTransfer bounds one archive over the control↔host link
-// (must fit in api.MaxFrame after JSON/base64 wrapping).
-const MaxBackupTransfer = 3 << 20
 
 func archiveFileName(name string) error {
 	if name == "" || path.Base(name) != name || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".tar.gz") || len(name) > 200 {
@@ -49,45 +48,162 @@ func (m *Module) opsGID() (int, error) {
 	return int(g.GID), nil
 }
 
+func (m *Module) ensureBackupDirs(service string) (opsGID int, err error) {
+	opsGID, err = m.opsGID()
+	if err != nil {
+		return 0, err
+	}
+	dir := path.Join(m.Host.Backups, service)
+	for _, d := range []string{m.Host.Backups, dir} {
+		if err := m.Files.EnsureDir(d, layout.BackupsMode, 0, opsGID); err != nil {
+			return 0, err
+		}
+	}
+	return opsGID, nil
+}
+
+func remapsSidecar(archive string) string { return archive + ".remaps.json" }
+
+func partialName(archive string) string { return "." + archive + ".partial" }
+
 func (m *Module) backupRead(c *module.Call) (any, error) {
 	p := c.Params.(*api.StateBackupReadParams)
 	abs, err := m.backupPath(p.Service, p.Archive)
 	if err != nil {
 		return nil, err
 	}
-	b, _, err := m.Files.ReadFile(abs, MaxBackupTransfer+1)
+	st, err := m.Files.Stat(abs)
 	if err != nil {
 		return nil, err
 	}
-	if len(b) > MaxBackupTransfer {
-		return nil, fault.New(fault.SafetyCheck, "archive larger than %d bytes", MaxBackupTransfer)
+	limit := p.Limit
+	if limit <= 0 {
+		limit = api.ArchiveChunkBytes
 	}
-	return api.StateBackupReadResult{Data: b}, nil
+	if limit > api.ArchiveChunkBytes {
+		limit = api.ArchiveChunkBytes
+	}
+	b, _, err := m.Files.ReadFileRange(abs, p.Offset, limit)
+	if err != nil {
+		return nil, err
+	}
+	return api.StateBackupReadResult{Data: b, Size: st.Size, Offset: p.Offset}, nil
 }
 
 func (m *Module) backupStage(c *module.Call) (any, error) {
 	p := c.Params.(*api.StateBackupStageParams)
+	if len(p.Data) == 0 {
+		return nil, fault.New(fault.Invalid, "archive data required")
+	}
+	if len(p.Data) > api.ArchiveChunkBytes {
+		return nil, fault.New(fault.Invalid, "archive larger than %d bytes: use state.backup.stage.chunk", api.ArchiveChunkBytes)
+	}
 	abs, err := m.backupPath(p.Service, p.Archive)
 	if err != nil {
 		return nil, err
 	}
-	if len(p.Data) == 0 {
-		return nil, fault.New(fault.Invalid, "archive data required")
+	opsGID, err := m.ensureBackupDirs(p.Service)
+	if err != nil {
+		return nil, err
 	}
-	if len(p.Data) > MaxBackupTransfer {
-		return nil, fault.New(fault.SafetyCheck, "archive larger than %d bytes", MaxBackupTransfer)
+	if err := m.Files.WriteFile(abs, p.Data, layout.ArchiveMode, 0, opsGID); err != nil {
+		return nil, err
 	}
-	opsGID, err := m.opsGID()
+	return api.OpResult{}, nil
+}
+
+func (m *Module) backupStageChunk(c *module.Call) (any, error) {
+	p := c.Params.(*api.StateBackupStageChunkParams)
+	if p.Total <= 0 || p.Index < 0 || p.Index >= p.Total {
+		return nil, fault.New(fault.Invalid, "invalid chunk index/total")
+	}
+	if len(p.Data) > api.ArchiveChunkBytes {
+		return nil, fault.New(fault.SafetyCheck, "chunk larger than %d bytes", api.ArchiveChunkBytes)
+	}
+	abs, err := m.backupPath(p.Service, p.Archive)
+	if err != nil {
+		return nil, err
+	}
+	opsGID, err := m.ensureBackupDirs(p.Service)
 	if err != nil {
 		return nil, err
 	}
 	dir := path.Join(m.Host.Backups, p.Service)
-	for _, d := range []string{m.Host.Backups, dir} {
-		if err := m.Files.EnsureDir(d, layout.BackupsMode, 0, opsGID); err != nil {
+	partial := path.Join(dir, partialName(p.Archive))
+	sidecar := path.Join(dir, remapsSidecar(p.Archive))
+
+	abort := func() {
+		_ = m.Files.Remove(partial)
+		_ = m.Files.Remove(sidecar)
+	}
+
+	if p.Index == 0 {
+		_ = m.Files.Remove(partial)
+		_ = m.Files.Remove(sidecar)
+		if len(p.RemapsJSON) > 0 {
+			if !json.Valid(p.RemapsJSON) {
+				return nil, fault.New(fault.Invalid, "remaps_json must be JSON")
+			}
+			if err := m.Files.WriteFile(sidecar, p.RemapsJSON, layout.ArchiveMode, 0, opsGID); err != nil {
+				return nil, err
+			}
+		}
+		if err := m.Files.WriteFile(partial, p.Data, layout.ArchiveMode, 0, opsGID); err != nil {
+			abort()
+			return nil, err
+		}
+	} else {
+		ok, err := m.Files.Exists(partial)
+		if err != nil {
+			return nil, err
+		}
+		if !ok {
+			return nil, fault.New(fault.Conflict, "missing partial archive for chunk %d", p.Index)
+		}
+		if err := m.Files.AppendFile(partial, p.Data); err != nil {
+			abort()
 			return nil, err
 		}
 	}
-	if err := m.Files.WriteFile(abs, p.Data, layout.ArchiveMode, 0, opsGID); err != nil {
+
+	if p.Index != p.Total-1 {
+		return api.OpResult{}, nil
+	}
+	if p.ContentSHA256 == "" {
+		abort()
+		return nil, fault.New(fault.Invalid, "content_sha256 required on final chunk")
+	}
+	st, err := m.Files.Stat(partial)
+	if err != nil {
+		abort()
+		return nil, err
+	}
+	sum := sha256.New()
+	var off int64
+	for off < st.Size {
+		n := int64(api.ArchiveChunkBytes)
+		if off+n > st.Size {
+			n = st.Size - off
+		}
+		b, _, err := m.Files.ReadFileRange(partial, off, n)
+		if err != nil {
+			abort()
+			return nil, err
+		}
+		_, _ = sum.Write(b)
+		off += int64(len(b))
+	}
+	if hex.EncodeToString(sum.Sum(nil)) != p.ContentSHA256 {
+		abort()
+		return nil, fault.New(fault.SafetyCheck, "assembled archive content hash mismatch")
+	}
+	_ = m.Files.Remove(abs)
+	if err := m.Files.SetOwnerMode(partial, layout.ArchiveMode, 0, opsGID); err != nil {
+		abort()
+		return nil, err
+	}
+	if err := m.Files.Rename(partial, abs); err != nil {
+		abort()
 		return nil, err
 	}
 	return api.OpResult{}, nil

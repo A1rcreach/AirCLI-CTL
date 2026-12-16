@@ -4,33 +4,60 @@ import (
 	"context"
 	"testing"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	nodemod "github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 type memBackupLink struct {
-	files map[string][]byte
-	reads int
+	files  map[string][]byte
+	reads  int
 	stages int
 }
 
 func (m *memBackupLink) key(service, archive string) string { return service + "/" + archive }
 
-func (m *memBackupLink) BackupRead(_ context.Context, service, archive string) ([]byte, error) {
+func (m *memBackupLink) BackupReadRange(_ context.Context, service, archive string, offset, limit int64) ([]byte, int64, error) {
 	m.reads++
 	b, ok := m.files[m.key(service, archive)]
 	if !ok {
-		return nil, errArchiveMissing
+		return nil, 0, errArchiveMissing
 	}
-	return append([]byte(nil), b...), nil
+	size := int64(len(b))
+	if offset >= size {
+		return []byte{}, size, nil
+	}
+	end := offset + limit
+	if end > size {
+		end = size
+	}
+	return append([]byte(nil), b[offset:end]...), size, nil
 }
 
-func (m *memBackupLink) BackupStage(_ context.Context, service, archive string, data []byte) error {
+func (m *memBackupLink) BackupStageChunk(_ context.Context, service, archive string, index, total int, data []byte, contentSHA256 string, remapsJSON []byte) error {
 	m.stages++
 	if m.files == nil {
 		m.files = map[string][]byte{}
 	}
-	m.files[m.key(service, archive)] = append([]byte(nil), data...)
+	k := m.key(service, archive)
+	partial := k + ".partial"
+	if index == 0 {
+		m.files[partial] = append([]byte(nil), data...)
+		if len(remapsJSON) > 0 {
+			m.files[k+".remaps.json"] = append([]byte(nil), remapsJSON...)
+		}
+	} else {
+		m.files[partial] = append(m.files[partial], data...)
+	}
+	if index == total-1 {
+		if sha256hex.Sum(m.files[partial]) != contentSHA256 {
+			delete(m.files, partial)
+			return errArchiveMissing
+		}
+		m.files[k] = m.files[partial]
+		delete(m.files, partial)
+	}
 	return nil
 }
 
@@ -50,20 +77,45 @@ func TestHostArchivesRoundTrip(t *testing.T) {
 	if err := store.StageRestore(context.Background(), "svc", "b.tar.gz", []byte("staged"), []dn.RestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}}); err != nil {
 		t.Fatal(err)
 	}
-	if link.stages != 1 || string(link.files["svc/b.tar.gz"]) != "staged" {
+	if string(link.files["svc/b.tar.gz"]) != "staged" {
 		t.Fatalf("%+v", link.files)
+	}
+	if link.files["svc/b.tar.gz.remaps.json"] == nil {
+		t.Fatal("expected remaps sidecar")
+	}
+}
+
+func TestHostArchivesLargeChunked(t *testing.T) {
+	link := &memBackupLink{files: map[string][]byte{}}
+	store := &nodemod.HostArchives{Link: link}
+	// Just over 3 MiB so it cannot fit in the old single-shot limit.
+	raw := make([]byte, 3<<20+100)
+	for i := range raw {
+		raw[i] = byte(i)
+	}
+	if err := store.StageRestore(context.Background(), "svc", "big.tar.gz", raw, []dn.RestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}}); err != nil {
+		t.Fatal(err)
+	}
+	got, err := store.ReadArchive(context.Background(), "svc", "big.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != len(raw) || sha256hex.Sum(got) != sha256hex.Sum(raw) {
+		t.Fatalf("len %d want %d", len(got), len(raw))
+	}
+	wantChunks := (len(raw) + api.ArchiveChunkBytes - 1) / api.ArchiveChunkBytes
+	if link.stages != wantChunks {
+		t.Fatalf("stages %d want %d", link.stages, wantChunks)
 	}
 }
 
 func TestProductionArchivesWiringShape(t *testing.T) {
-	// Mirrors cmd/airctl/nodehub: when a BackupLink is present, Archives is non-nil
-	// and implements ArchiveStore through the host channel.
 	link := &memBackupLink{files: map[string][]byte{}}
 	mod := &nodemod.Module{Archives: &nodemod.HostArchives{Link: link}}
 	if mod.Archives == nil {
 		t.Fatal("Archives must be set for production restore")
 	}
-	if err := mod.Archives.StageRestore(context.Background(), "svc", "x.tar.gz", []byte("x"), nil); err != nil {
+	if err := mod.Archives.StageRestore(context.Background(), "svc", "x.tar.gz", []byte("x"), []dn.RestoreRemap{{RunAsUser: "u", RunAsGroup: "g"}}); err != nil {
 		t.Fatal(err)
 	}
 	raw, err := mod.Archives.ReadArchive(context.Background(), "svc", "x.tar.gz")

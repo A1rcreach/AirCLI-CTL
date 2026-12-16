@@ -55,6 +55,8 @@ type Machine interface {
 	Process(ctx context.Context, p api.StateProcessParams) (api.ProcessSnapshot, error)
 	Ext(ctx context.Context, p api.ExtCall) (api.ExtAnswer, error)
 	Host(ctx context.Context) (api.StateHostResult, error)
+	// BackupReadRange reads a byte range of a service archive (or remaps sidecar) under backups.
+	BackupReadRange(ctx context.Context, service, archive string, offset, limit int64) (data []byte, size int64, err error)
 	// Exec runs an exec session (session.exec): input recv gives goes to
 	// it, each streamed frame to emit; it answers the final frame.
 	Exec(ctx context.Context, call api.ExecCall, recv func() (api.SessionInput, error), emit func(api.ExecFrame) error) (api.ExecFrame, error)

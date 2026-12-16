@@ -184,6 +184,8 @@ type NodeWorkItem struct {
 	JobID       string `json:"job_id"`
 	PayloadJSON string `json:"payload_json"`
 	MetaJSON    string `json:"meta_json"`
+	ChunkIndex  int    `json:"chunk_index,omitempty"`
+	ChunkTotal  int    `json:"chunk_total,omitempty"`
 }
 
 // NodeTargetResult is one target's real apply outcome.
@@ -210,6 +212,8 @@ type NodeWorkReportParams struct {
 	Error         string `json:"error"`
 	PayloadJSON   string `json:"payload_json"`
 	PayloadSHA256 string `json:"payload_sha256"`
+	ChunkIndex    int    `json:"chunk_index,omitempty"`
+	ChunkTotal    int    `json:"chunk_total,omitempty"`
 }
 
 // NodeEnrollParams is spoke-side enroll against a hub endpoint.

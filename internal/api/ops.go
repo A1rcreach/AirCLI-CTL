@@ -162,6 +162,8 @@ const (
 	OpStateBackupRead Op = "state.backup.read"
 	// OpStateBackupStage writes one service archive under backups without starting a service (internal).
 	OpStateBackupStage Op = "state.backup.stage"
+	// OpStateBackupStageChunk writes one chunk of an archive under backups (internal).
+	OpStateBackupStageChunk Op = "state.backup.stage.chunk"
 	// OpStateAccounts reads the host's users and groups (passwd and group;
 	// internal): the control service checks and lists accounts from it.
 	OpStateAccounts Op = "state.accounts"
@@ -380,6 +382,7 @@ var Ops = withExtensions(map[Op]Spec{
 	OpStateHost:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
 	OpStateBackupRead:      {New: p[StateBackupReadParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateBackupReadResult]()},
 	OpStateBackupStage:     {New: p[StateBackupStageParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpStateBackupStageChunk:{New: p[StateBackupStageChunkParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
 	OpStateRuntimes:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[RuntimeListResult]()},
 	OpStateDockerInventory: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[DockerInventory]()},
 	OpStateAccounts:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAccountsResult]()},
@@ -1358,22 +1361,47 @@ type StateHostResult struct {
 }
 
 
-// StateBackupReadParams selects one archive under <backups>/<service>/.
+// ArchiveChunkBytes is the preferred raw size of one backup transfer chunk
+// (same budget as monitor scan pages): each chunk must fit in MaxFrame after
+// JSON/base64 wrapping.
+const ArchiveChunkBytes = 1 << 20
+
+// StateBackupReadParams selects a byte range of one archive under <backups>/<service>/.
+// Limit 0 means ArchiveChunkBytes.
 type StateBackupReadParams struct {
 	Service string `json:"service"`
 	Archive string `json:"archive"`
+	Offset  int64  `json:"offset"`
+	Limit   int64  `json:"limit"`
 }
 
-// StateBackupReadResult is the archive bytes (JSON encodes as base64).
+// StateBackupReadResult is one archive range (JSON encodes Data as base64).
 type StateBackupReadResult struct {
-	Data []byte `json:"data"`
+	Data   []byte `json:"data"`
+	Size   int64  `json:"size"`
+	Offset int64  `json:"offset"`
 }
 
-// StateBackupStageParams writes an archive under backups (no service start).
+// StateBackupStageParams writes a whole small archive under backups (no service start).
+// Prefer stage.chunk for payloads that may exceed ArchiveChunkBytes.
 type StateBackupStageParams struct {
 	Service string `json:"service"`
 	Archive string `json:"archive"`
 	Data    []byte `json:"data"`
+}
+
+// StateBackupStageChunkParams writes one chunk of an archive (scan-style index/total).
+// Index 0 may carry RemapsJSON (sidecar). The last chunk must carry ContentSHA256;
+// the host verifies the assembled file before renaming into place and deletes the
+// partial on mismatch.
+type StateBackupStageChunkParams struct {
+	Service       string `json:"service"`
+	Archive       string `json:"archive"`
+	Index         int    `json:"index"`
+	Total         int    `json:"total"`
+	Data          []byte `json:"data"`
+	ContentSHA256 string `json:"content_sha256,omitempty"`
+	RemapsJSON    []byte `json:"remaps_json,omitempty"`
 }
 
 // RuntimeStatus is a runtime's availability: not_installed, stopped,

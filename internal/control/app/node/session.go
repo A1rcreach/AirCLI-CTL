@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"strings"
 
@@ -148,18 +149,27 @@ func (m *Module) collectWork(r Repo, nodeID string, st dn.HubState) ([]api.NodeW
 			continue
 		}
 		meta, _ := json.Marshal(dn.RestoreMeta{ServiceName: j.ServiceName, Archive: j.Archive, ContentSHA256: j.ContentSHA256, Remaps: j.Remaps, StartAfterConfirm: true})
-		if j.PayloadJSON == "" && j.SourceNodeID == nodeID {
+		ready, parts, err := restoreChunksReady(r, j.ID)
+		if err != nil {
+			return nil, err
+		}
+		if !ready && j.SourceNodeID == nodeID {
 			out = append(out, api.NodeWorkItem{ID: workID(j.ID, "fetch", ""), Kind: string(dn.WorkRestoreFetch), JobID: j.ID, MetaJSON: string(meta)})
 			continue
 		}
-		if j.PayloadJSON == "" {
+		if !ready {
 			continue
 		}
 		for _, tr := range j.TargetResults {
 			if tr.NodeID != nodeID || tr.Phase == dn.TargetApplied || tr.Phase == dn.TargetFailed {
 				continue
 			}
-			out = append(out, api.NodeWorkItem{ID: workID(j.ID, "apply", nodeID), Kind: string(dn.WorkRestoreApply), JobID: j.ID, PayloadJSON: j.PayloadJSON, MetaJSON: string(meta)})
+			idx := applyNextIndex(tr)
+			if idx < 0 || idx >= len(parts) {
+				continue
+			}
+			enc := base64.StdEncoding.EncodeToString(parts[idx])
+			out = append(out, api.NodeWorkItem{ID: workID(j.ID, "apply", nodeID), Kind: string(dn.WorkRestoreApply), JobID: j.ID, PayloadJSON: enc, MetaJSON: string(meta), ChunkIndex: idx, ChunkTotal: len(parts)})
 		}
 	}
 	return out, nil

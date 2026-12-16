@@ -169,7 +169,7 @@ type mem struct {
 }
 
 func newMem() *mem {
-	return &mem{repo: &memRepo{hub: dn.HubState{Mode: dn.HubOff, HeartbeatSec: dn.DefaultHeartbeatSec, OfflineSec: dn.DefaultOfflineSec}, nodes: map[string]dn.Node{}, tokens: map[string]dn.JoinToken{}, desired: map[string]dn.DesiredEnvelope{}, syncs: map[string]dn.SyncJob{}, restores: map[string]dn.RestoreJob{}}}
+	return &mem{repo: &memRepo{hub: dn.HubState{Mode: dn.HubOff, HeartbeatSec: dn.DefaultHeartbeatSec, OfflineSec: dn.DefaultOfflineSec}, nodes: map[string]dn.Node{}, tokens: map[string]dn.JoinToken{}, desired: map[string]dn.DesiredEnvelope{}, syncs: map[string]dn.SyncJob{}, restores: map[string]dn.RestoreJob{}, chunks: map[string]map[int][]byte{}, chunkTot: map[string]int{}}}
 }
 
 func (m *mem) Read(ctx context.Context, fn func(port.NodeRepo) error) error {
@@ -192,6 +192,8 @@ type memRepo struct {
 	desired  map[string]dn.DesiredEnvelope
 	syncs    map[string]dn.SyncJob
 	restores map[string]dn.RestoreJob
+	chunks   map[string]map[int][]byte
+	chunkTot map[string]int
 }
 
 func (r *memRepo) HubGet() (dn.HubState, error) { return r.hub, nil }
@@ -282,5 +284,34 @@ func (r *memRepo) PlatformKeyGet() ([]byte, string, bool, error) {
 func (r *memRepo) PlatformKeyPut(priv []byte, caPEM string) error {
 	r.priv = append([]byte(nil), priv...)
 	r.ca = caPEM
+	return nil
+}
+
+func (r *memRepo) PutRestoreChunk(jobID string, index, total int, data []byte) error {
+	if r.chunks[jobID] == nil {
+		r.chunks[jobID] = map[int][]byte{}
+	}
+	r.chunks[jobID][index] = append([]byte(nil), data...)
+	r.chunkTot[jobID] = total
+	return nil
+}
+func (r *memRepo) RestoreChunks(jobID string) (int, [][]byte, error) {
+	total := r.chunkTot[jobID]
+	if total == 0 {
+		return 0, nil, nil
+	}
+	parts := make([][]byte, total)
+	for i := 0; i < total; i++ {
+		b, ok := r.chunks[jobID][i]
+		if !ok {
+			return total, nil, nil
+		}
+		parts[i] = b
+	}
+	return total, parts, nil
+}
+func (r *memRepo) DeleteRestoreChunks(jobID string) error {
+	delete(r.chunks, jobID)
+	delete(r.chunkTot, jobID)
 	return nil
 }

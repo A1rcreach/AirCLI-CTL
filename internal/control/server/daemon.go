@@ -356,18 +356,21 @@ func (d *Daemon) DockerInventory(context.Context) (api.DockerInventory, error) {
 	return out, d.own(api.OpStateDockerInventory, api.Empty{}, &out)
 }
 
-// BackupRead reads one service archive under the layout backups directory.
-func (d *Daemon) BackupRead(_ context.Context, service, archive string) ([]byte, error) {
+// BackupReadRange reads one range of a service archive under layout backups.
+func (d *Daemon) BackupReadRange(_ context.Context, service, archive string, offset, limit int64) ([]byte, int64, error) {
 	var out api.StateBackupReadResult
-	if err := d.own(api.OpStateBackupRead, api.StateBackupReadParams{Service: service, Archive: archive}, &out); err != nil {
-		return nil, err
+	if err := d.own(api.OpStateBackupRead, api.StateBackupReadParams{Service: service, Archive: archive, Offset: offset, Limit: limit}, &out); err != nil {
+		return nil, 0, err
 	}
-	return out.Data, nil
+	return out.Data, out.Size, nil
 }
 
-// BackupStage writes one service archive under backups without starting a service.
-func (d *Daemon) BackupStage(_ context.Context, service, archive string, data []byte) error {
-	return d.own(api.OpStateBackupStage, api.StateBackupStageParams{Service: service, Archive: archive, Data: data}, &api.OpResult{})
+// BackupStageChunk writes one archive chunk under backups (scan-style index/total).
+func (d *Daemon) BackupStageChunk(_ context.Context, service, archive string, index, total int, data []byte, contentSHA256 string, remapsJSON []byte) error {
+	return d.own(api.OpStateBackupStageChunk, api.StateBackupStageChunkParams{
+		Service: service, Archive: archive, Index: index, Total: total, Data: data,
+		ContentSHA256: contentSHA256, RemapsJSON: remapsJSON,
+	}, &api.OpResult{})
 }
 
 // Host reads the machine layout once (state.host).

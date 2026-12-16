@@ -296,7 +296,12 @@ CREATE TABLE node_hub(
   ca_cert_pem TEXT NOT NULL DEFAULT '',
   heartbeat_sec INTEGER NOT NULL,
   offline_sec INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL);
+  updated_at INTEGER NOT NULL,
+  node_cert_pem TEXT NOT NULL DEFAULT '',
+  node_key_pem TEXT NOT NULL DEFAULT '',
+  hub_server_cert_pem TEXT NOT NULL DEFAULT '',
+  hub_server_key_pem TEXT NOT NULL DEFAULT '',
+  listen TEXT NOT NULL DEFAULT '');
 CREATE TABLE node_platform_keys(
   id INTEGER PRIMARY KEY CHECK(id=1),
   priv_hex TEXT NOT NULL,
@@ -344,7 +349,9 @@ CREATE TABLE node_sync_jobs(
   created_by TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  payload_sha256 TEXT NOT NULL DEFAULT '');
+  payload_sha256 TEXT NOT NULL DEFAULT '',
+  payload_json TEXT NOT NULL DEFAULT '',
+  target_results TEXT NOT NULL DEFAULT '[]');
 CREATE TABLE node_restore_jobs(
   id TEXT PRIMARY KEY,
   source_node_id TEXT NOT NULL,
@@ -357,7 +364,15 @@ CREATE TABLE node_restore_jobs(
   error TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL,
   created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL);
+  updated_at INTEGER NOT NULL,
+  payload_json TEXT NOT NULL DEFAULT '',
+  target_results TEXT NOT NULL DEFAULT '[]');
+CREATE TABLE node_restore_chunks(
+  job_id TEXT NOT NULL,
+  idx INTEGER NOT NULL,
+  total INTEGER NOT NULL,
+  data BLOB NOT NULL,
+  PRIMARY KEY(job_id, idx));
 
 ```
 <!-- schema:ctl:end -->

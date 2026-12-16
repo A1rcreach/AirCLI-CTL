@@ -134,6 +134,8 @@ type Engine struct {
 	Socket string
 	// FailArchivePut refuses the next PUT /archive with this message (cleared after one use).
 	FailArchivePut string
+	// FailRename refuses the next rename with this message (cleared after one use).
+	FailRename string
 
 	mu       sync.Mutex
 	st       State

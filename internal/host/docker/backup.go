@@ -505,9 +505,9 @@ func (b *Backend) restoreArchive(ctx context.Context, r *spi.Ref, params []byte)
 // restoreArchiveRemapped rebuilds the managed container from Create without
 // starting it: create under a temporary name (NoStart), write archive mounts,
 // then rename into place and remove the old container. The old container stays
-// until the swap succeeds, so a failed write leaves the prior container and
-// registration intact. Remaps sidecar next to the archive is removed on success
-// so a later local restore does not re-apply remaps.
+// until the swap succeeds; swap failures call recreate's restore so the old
+// container regains its name and running state. Remaps sidecar is removed on
+// success so a later local restore does not re-apply remaps.
 func (b *Backend) restoreArchiveRemapped(ctx context.Context, r *spi.Ref, p backupParams) (*spi.Ref, error) {
 	create := *p.Create
 	if err := checkImages(create.Image); err != nil {
@@ -562,26 +562,46 @@ func (b *Backend) restoreArchiveRemapped(ctx context.Context, r *spi.Ref, p back
 		return nil, err
 	}
 	e := b.api()
-	if hasOld {
-		_ = e.post(ctx, idPath(old.ID, "/stop"))
+	if !hasOld {
+		if err := e.post(ctx, idPath(ref.Docker.ID, "/rename?name="+url.QueryEscape(final))); err != nil {
+			_ = e.call(ctx, http.MethodDelete, idPath(ref.Docker.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
+			return nil, err
+		}
+		b.removeRemapsSidecar(p.Name, p.Archive)
+		return &spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Name: final, ID: ref.Docker.ID}}, nil
+	}
+	inspected, err := b.inspect(ctx, old.ID)
+	if err != nil {
+		_ = e.call(ctx, http.MethodDelete, idPath(ref.Docker.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
+		return nil, err
+	}
+	u := recreateUndo{Name: final, Old: old.ID, Running: running(inspected.State.Status)}
+	madeID := ref.Docker.ID
+	steps := func() error {
+		if u.Running {
+			if err := e.post(ctx, idPath(old.ID, "/stop")); err != nil {
+				return err
+			}
+		}
 		if err := e.post(ctx, idPath(old.ID, "/rename?name="+url.QueryEscape(final+oldSuffix))); err != nil {
-			_ = e.call(ctx, http.MethodDelete, idPath(ref.Docker.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
-			return nil, err
+			return err
 		}
-		if err := e.post(ctx, idPath(ref.Docker.ID, "/rename?name="+url.QueryEscape(final))); err != nil {
-			_ = e.post(ctx, idPath(old.ID, "/rename?name="+url.QueryEscape(final)))
-			_ = e.call(ctx, http.MethodDelete, idPath(ref.Docker.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
-			return nil, err
+		return e.post(ctx, idPath(madeID, "/rename?name="+url.QueryEscape(final)))
+	}
+	if err := steps(); err != nil {
+		if rerr := b.restore(ctx, u); rerr != nil {
+			return nil, fmt.Errorf("%w (restoring the old container: %v)", err, rerr)
 		}
-		_ = e.call(ctx, http.MethodDelete, idPath(old.ID, "?force=true&v=false"), nil, nil, ActTimeout, 64<<10, nil)
-	} else {
-		if err := e.post(ctx, idPath(ref.Docker.ID, "/rename?name="+url.QueryEscape(final))); err != nil {
-			_ = e.call(ctx, http.MethodDelete, idPath(ref.Docker.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
-			return nil, err
+		return nil, err
+	}
+	if err := e.call(ctx, http.MethodDelete, idPath(old.ID, "?v=false"), nil, nil, ActTimeout, 64<<10, nil); err != nil {
+		if rerr := b.restore(ctx, u); rerr != nil {
+			return nil, fmt.Errorf("%w (restoring the old container: %v)", err, rerr)
 		}
+		return nil, err
 	}
 	b.removeRemapsSidecar(p.Name, p.Archive)
-	return &spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Name: final, ID: ref.Docker.ID}}, nil
+	return &spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Name: final, ID: madeID}}, nil
 }
 
 func restoreOldRef(r *spi.Ref) (spi.DockerRef, bool, error) {

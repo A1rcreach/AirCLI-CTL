@@ -115,6 +115,12 @@ func (e *Engine) containerWrite(w http.ResponseWriter, r *http.Request, c Contai
 		answer(w, map[string]any{"Warnings": []string{}})
 		return
 	case "rename":
+		if e.FailRename != "" {
+			msg := e.FailRename
+			e.FailRename = ""
+			fail(w, http.StatusInternalServerError, msg)
+			return
+		}
 		name := q.Get("name")
 		if other, ok := e.container(name); ok && other.ID != c.ID {
 			fail(w, http.StatusConflict, "Conflict. The container name \"/"+name+"\" is already in use")

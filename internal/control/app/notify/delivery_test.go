@@ -92,13 +92,28 @@ type memoryStore struct{ repo *memoryRepo }
 func (s memoryStore) Read(_ context.Context, fn func(Repo) error) error  { return fn(s.repo) }
 func (s memoryStore) Write(_ context.Context, fn func(Repo) error) error { return fn(s.repo) }
 
-func (r *memoryRepo) UpsertNotification(n dn.Notification) (dn.Notification, bool, error) {
+func (r *memoryRepo) UpsertNotification(n dn.Notification) (dn.Notification, port.NotifyUpsert, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if n.EventKey != "" {
 		if id, ok := r.events[n.EventKey]; ok {
 			n.ID = id
-			return n, false, nil
+			return n, port.NotifyReplay, nil
+		}
+	}
+	if n.DedupeKey != "" {
+		for id, cur := range r.notes {
+			if cur.DedupeKey == n.DedupeKey {
+				cur.Count++
+				cur.LastAt = n.LastAt
+				cur.Severity, cur.Title, cur.Body, cur.Subject = n.Severity, n.Title, n.Body, n.Subject
+				cur.EventKey = n.EventKey
+				r.notes[id] = cur
+				if n.EventKey != "" {
+					r.events[n.EventKey] = id
+				}
+				return cur, port.NotifyUpdated, nil
+			}
 		}
 	}
 	r.nextID++
@@ -108,7 +123,7 @@ func (r *memoryRepo) UpsertNotification(n dn.Notification) (dn.Notification, boo
 	if n.EventKey != "" {
 		r.events[n.EventKey] = n.ID
 	}
-	return n, true, nil
+	return n, port.NotifyInserted, nil
 }
 
 func (r *memoryRepo) ListNotifications(port.NotifyReader, port.NotifyFilter) ([]port.NotifyView, error) {

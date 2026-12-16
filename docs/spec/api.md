@@ -220,7 +220,7 @@
 | `service.compose.import` | service-op | 写 | `{name, note}` |
 | `service.compose.set` | admin-only | 写 | `{name, path, text, expect_version, note}` |
 | `service.compose.show` | service-op |  | `{name, version}` |
-| `service.create` | service-op | 写 | `{name, kind, description, runtime, monitor, desired, depends_on}` |
+| `service.create` | service-op | 写 | `{name, kind, description, runtime, listen_ports, desired, depends_on, monitor}` |
 | `service.delete` | service-op | 写 | `{name}` |
 | `service.desired_state.set` | service-op | 写 | `{name, desired}` |
 | `service.disable` | service-op | 写 | `{name}` |
@@ -269,7 +269,7 @@
 | `service.template.list` | role-read |  | `{}` |
 | `service.uninstall` | service-op | 写 | `{name, restart}` |
 | `service.unit` | admin-only |  | `{name}` |
-| `service.update` | service-op | 写 | `{spec, revision}` |
+| `service.update` | service-op | 写 | `{spec, monitor, revision}` |
 | `setting.catalog` | self |  | `{digest}` |
 | `setting.lock.clear` | admin-only | 写 | `{key}` |
 | `setting.lock.set` | admin-only | 写 | `{key, lock, floor}` |

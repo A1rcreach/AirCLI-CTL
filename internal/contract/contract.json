@@ -15299,6 +15299,39 @@
    "step": 1
   },
   {
+   "key": "monitor.enabled",
+   "scope": "system",
+   "kind": "bool",
+   "default": true
+  },
+  {
+   "key": "monitor.repeat_after_hours",
+   "scope": "system",
+   "kind": "int",
+   "default": 24,
+   "min": 0,
+   "max": 168,
+   "step": 1
+  },
+  {
+   "key": "monitor.resolve_after_complete_scans",
+   "scope": "system",
+   "kind": "int",
+   "default": 2,
+   "min": 1,
+   "max": 10,
+   "step": 1
+  },
+  {
+   "key": "monitor.resolved_retain_days",
+   "scope": "system",
+   "kind": "int",
+   "default": 30,
+   "min": 1,
+   "max": 365,
+   "step": 1
+  },
+  {
    "key": "notify.desktop",
    "scope": "account",
    "kind": "bool",

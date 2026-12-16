@@ -52,12 +52,23 @@ type NotifyReader struct {
 	Admin bool
 }
 
+// NotifyUpsert is the outcome of UpsertNotification.
+type NotifyUpsert int
+
+const (
+	NotifyInserted NotifyUpsert = iota // new row
+	NotifyUpdated                      // existing dedupe key bumped
+	NotifyReplay                       // event key already applied; no change
+)
+
 // NotificationRepo is the inbox. Owned by app/notify. Read marks are per
 // reader; a reader only ever touches notifications visible to them.
 type NotificationRepo interface {
+	// NotifyUpsert is how UpsertNotification changed the inbox.
 	// UpsertNotification inserts, or for an existing dedupe key bumps
 	// count/last_at and clears read marks (unread again for everyone).
-	UpsertNotification(n notify.Notification) (notify.Notification, bool, error)
+	// NotifyReplay means the event key was already applied (no change).
+	UpsertNotification(n notify.Notification) (notify.Notification, NotifyUpsert, error)
 	ListNotifications(r NotifyReader, f NotifyFilter) ([]NotifyView, error)
 	CountNotifications(r NotifyReader) (total, unread int64, err error)
 	MarkRead(r NotifyReader, ids []int64, at int64) (int64, error)

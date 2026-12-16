@@ -163,6 +163,26 @@ func (m *Module) Int(ctx context.Context, key ds.Key) (int64, error) {
 	return ds.IntValue(v), err
 }
 
+// Bool returns the current value of a system bool item: the stored one, or
+// the default while nobody changed it.
+func (m *Module) Bool(ctx context.Context, key ds.Key) (bool, error) {
+	d := m.reg.Of(key)
+	if d.Scope != ds.System || d.Kind != ds.Bool {
+		panic("setting: " + string(key) + " is not a system bool")
+	}
+	v := d.Default
+	err := m.Store.Read(ctx, func(r Repo) error {
+		rows, err := r.ListSystemSettings()
+		for _, s := range rows {
+			if s.Key == string(key) {
+				v = s.Value
+			}
+		}
+		return err
+	})
+	return v == "true", err
+}
+
 func (m *Module) catalogOp(c *module.Call) (any, error) {
 	p := c.Params.(*api.SettingCatalogParams)
 	if p.Digest == m.catalog.Digest {

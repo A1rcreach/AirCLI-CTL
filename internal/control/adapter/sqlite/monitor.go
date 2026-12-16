@@ -35,8 +35,43 @@ func (t *txn) PutFinding(f port.Finding, now int64) (bool, error) {
 	return err == nil, err
 }
 
-func (t *txn) ResolveFindings(cutoff, now int64) (int, error) {
-	r, err := t.tx.Exec(`UPDATE monitor_findings SET resolved_at=? WHERE resolved_at=0 AND last_seen<?`, now, cutoff)
+func (t *txn) MarkNotified(keys []string, at int64) error {
+	for _, k := range keys {
+		if _, err := t.tx.Exec(`UPDATE monitor_findings SET last_notified=? WHERE key=? AND resolved_at=0`, at, k); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (t *txn) ResolveFindings(cutoff, now int64) ([]string, error) {
+	rows, err := t.tx.Query(`SELECT key FROM monitor_findings WHERE resolved_at=0 AND last_seen<?`, cutoff)
+	if err != nil {
+		return nil, err
+	}
+	var keys []string
+	for rows.Next() {
+		var k string
+		if err := rows.Scan(&k); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		keys = append(keys, k)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return nil, err
+	}
+	rows.Close()
+	if len(keys) == 0 {
+		return nil, nil
+	}
+	_, err = t.tx.Exec(`UPDATE monitor_findings SET resolved_at=? WHERE resolved_at=0 AND last_seen<?`, now, cutoff)
+	return keys, err
+}
+
+func (t *txn) PruneResolved(before int64) (int, error) {
+	r, err := t.tx.Exec(`DELETE FROM monitor_findings WHERE resolved_at>0 AND resolved_at<?`, before)
 	if err != nil {
 		return 0, err
 	}
@@ -45,7 +80,7 @@ func (t *txn) ResolveFindings(cutoff, now int64) (int, error) {
 }
 
 func (t *txn) ListFindings(openOnly bool) ([]port.Finding, error) {
-	q := `SELECT id,key,kind,subject,detail,severity,declared,first_seen,last_seen,resolved_at FROM monitor_findings`
+	q := `SELECT id,key,kind,subject,detail,severity,declared,first_seen,last_seen,resolved_at,last_notified FROM monitor_findings`
 	if openOnly {
 		q += ` WHERE resolved_at=0`
 	}
@@ -57,7 +92,7 @@ func (t *txn) ListFindings(openOnly bool) ([]port.Finding, error) {
 	var out []port.Finding
 	for rows.Next() {
 		var f port.Finding
-		if err := rows.Scan(&f.ID, &f.Key, &f.Kind, &f.Subject, &f.Detail, &f.Severity, &f.Declared, &f.FirstSeen, &f.LastSeen, &f.ResolvedAt); err != nil {
+		if err := rows.Scan(&f.ID, &f.Key, &f.Kind, &f.Subject, &f.Detail, &f.Severity, &f.Declared, &f.FirstSeen, &f.LastSeen, &f.ResolvedAt, &f.LastNotified); err != nil {
 			return nil, err
 		}
 		out = append(out, f)

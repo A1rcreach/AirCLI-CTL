@@ -8,6 +8,7 @@ type Finding struct {
 	Severity                        string
 	Declared                        bool
 	FirstSeen, LastSeen, ResolvedAt int64
+	LastNotified                    int64 // unix ms; 0 = never notified
 }
 
 // MonitorRepo keeps the findings of the host agent's scans (ctl.db
@@ -19,7 +20,13 @@ type MonitorRepo interface {
 	// reports whether a new open finding was created (first sighting or
 	// recurrence).
 	PutFinding(f Finding, now int64) (fresh bool, err error)
-	// ResolveFindings resolves the open findings last seen before cutoff.
-	ResolveFindings(cutoff, now int64) (int, error)
+	// MarkNotified records that open findings were notified or reminded at at.
+	MarkNotified(keys []string, at int64) error
+	// ResolveFindings resolves the open findings last seen before cutoff
+	// and returns their keys (for closing matching notifications).
+	ResolveFindings(cutoff, now int64) ([]string, error)
+	// PruneResolved deletes resolved findings last resolved before before
+	// (unix ms).
+	PruneResolved(before int64) (int, error)
 	ListFindings(openOnly bool) ([]Finding, error)
 }

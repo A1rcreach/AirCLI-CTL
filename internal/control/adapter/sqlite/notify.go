@@ -29,26 +29,26 @@ func textJSON(t notify.Text) string {
 	return string(b)
 }
 
-func (t *txn) UpsertNotification(n notify.Notification) (notify.Notification, bool, error) {
+func (t *txn) UpsertNotification(n notify.Notification) (notify.Notification, port.NotifyUpsert, error) {
 	if n.EventKey != "" {
 		var id int64
 		err := t.tx.QueryRow(`SELECT notification_id FROM notification_events WHERE event_key=?`, n.EventKey).Scan(&id)
 		if err == nil {
 			n.ID = id
-			return n, false, nil // this event was already applied
+			return n, port.NotifyReplay, nil // this event was already applied
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
-			return n, false, err
+			return n, 0, err
 		}
 	}
-	n, fresh, err := t.upsertNotification(n)
+	n, status, err := t.upsertNotification(n)
 	if err == nil && n.EventKey != "" {
 		_, err = t.exec(`INSERT INTO notification_events(event_key,notification_id) VALUES(?,?)`, n.EventKey, n.ID)
 	}
-	return n, fresh, err
+	return n, status, err
 }
 
-func (t *txn) upsertNotification(n notify.Notification) (notify.Notification, bool, error) {
+func (t *txn) upsertNotification(n notify.Notification) (notify.Notification, port.NotifyUpsert, error) {
 	if n.DedupeKey != "" {
 		cur, err := scanNotification(t.tx.QueryRow(`SELECT `+notCols+` FROM notifications n WHERE dedupe_key=?`, n.DedupeKey))
 		if err == nil {
@@ -58,13 +58,13 @@ func (t *txn) upsertNotification(n notify.Notification) (notify.Notification, bo
 			cur.EventKey = n.EventKey
 			if _, err := t.exec(`UPDATE notifications SET count=?, last_at=?, severity=?, title=?, body=?, subject=?, resolved_at=0 WHERE id=?`,
 				cur.Count, cur.LastAt, string(cur.Severity), textJSON(cur.Title), textJSON(cur.Body), cur.Subject, cur.ID); err != nil {
-				return cur, false, err
+				return cur, 0, err
 			}
 			_, err := t.exec(`DELETE FROM notification_reads WHERE notification_id=?`, cur.ID)
-			return cur, false, err
+			return cur, port.NotifyUpdated, err
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
-			return n, false, err
+			return n, 0, err
 		}
 	}
 	n.Count = 1
@@ -72,10 +72,10 @@ func (t *txn) upsertNotification(n notify.Notification) (notify.Notification, bo
 		VALUES(?,?,?,?,?,?,?,?,1,?,?)`, n.Topic, string(n.Severity), n.Subject, textJSON(n.Title), textJSON(n.Body), string(n.Audience.Kind), n.Audience.Value,
 		n.DedupeKey, n.CreatedAt, n.LastAt)
 	if err != nil {
-		return n, false, err
+		return n, 0, err
 	}
 	n.ID, err = r.LastInsertId()
-	return n, true, err
+	return n, port.NotifyInserted, err
 }
 
 // visible is the WHERE fragment of what a reader may see.

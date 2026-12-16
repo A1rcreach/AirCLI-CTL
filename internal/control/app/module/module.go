@@ -290,9 +290,24 @@ type Notifier interface {
 	Notify(ctx context.Context, d notify.Draft, eventKey string) error
 }
 
+// RemindableNotifier can re-fire a dedupe key after repeat_after (channels
+// deliver again; the inbox bumps count and clears reads).
+type RemindableNotifier interface {
+	Notifier
+	Remind(ctx context.Context, d notify.Draft, eventKey string) error
+}
+
 // ResolvableNotifier can also close a deduplicated notification.
 type ResolvableNotifier interface {
 	Notifier
+	Resolve(ctx context.Context, dedupeKey string) error
+}
+
+// FindingNotifier is what behavior-monitor producers need: first fire,
+// repeat, and resolve when the finding clears.
+type FindingNotifier interface {
+	Notifier
+	Remind(ctx context.Context, d notify.Draft, eventKey string) error
 	Resolve(ctx context.Context, dedupeKey string) error
 }
 

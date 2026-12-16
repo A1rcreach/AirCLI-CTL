@@ -117,31 +117,47 @@ func (m *Module) Resolve(ctx context.Context, dedupeKey string) error {
 }
 
 func (m *Module) Notify(ctx context.Context, d dn.Draft, eventKey string) error {
+	return m.storeAndDeliver(ctx, d, eventKey, false)
+}
+
+// Remind re-fires an existing dedupe key (Alertmanager-style repeat): bumps
+// count/last_at, clears reads, and re-queues channel deliveries. Idempotent
+// under eventKey like Notify. A brand-new key behaves like Notify.
+func (m *Module) Remind(ctx context.Context, d dn.Draft, eventKey string) error {
+	return m.storeAndDeliver(ctx, d, eventKey, true)
+}
+
+func (m *Module) storeAndDeliver(ctx context.Context, d dn.Draft, eventKey string, remind bool) error {
 	if err := d.Validate(); err != nil {
 		m.log().Error("notification refused", "topic", d.Topic, "err", err)
 		return nil
 	}
 	now := m.Env.Now().Unix()
 	var n dn.Notification
-	var fresh bool
+	var status port.NotifyUpsert
 	err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
 		var err error
-		n, fresh, err = tx.UpsertNotification(dn.Notification{Draft: d, CreatedAt: now, LastAt: now, EventKey: eventKey})
-		if err != nil || !fresh {
+		n, status, err = tx.UpsertNotification(dn.Notification{Draft: d, CreatedAt: now, LastAt: now, EventKey: eventKey})
+		if err != nil || status == port.NotifyReplay {
 			return err
 		}
-		for _, ch := range m.Channels {
-			if err := tx.RecordDelivery(n.ID, ch.ID(), "queued", "", now); err != nil {
-				return err
+		if status == port.NotifyInserted || remind {
+			for _, ch := range m.Channels {
+				if err := tx.RecordDelivery(n.ID, ch.ID(), "queued", "", now); err != nil {
+					return err
+				}
 			}
 		}
-		return err
+		return nil
 	})
 	if err != nil {
 		m.log().Error("notification not stored", "topic", d.Topic, "err", err)
 		return err
 	}
-	if !fresh || len(m.Channels) == 0 {
+	if status == port.NotifyReplay || len(m.Channels) == 0 {
+		return nil
+	}
+	if status != port.NotifyInserted && !remind {
 		return nil
 	}
 	for _, ch := range m.Channels {

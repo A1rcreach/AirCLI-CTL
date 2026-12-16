@@ -206,7 +206,8 @@ CREATE TABLE monitor_findings(
   severity TEXT NOT NULL CHECK(severity IN ('info','warning')),
   declared INTEGER NOT NULL DEFAULT 0,
   first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
-  resolved_at INTEGER NOT NULL DEFAULT 0);
+  resolved_at INTEGER NOT NULL DEFAULT 0,
+  last_notified INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
 CREATE TABLE access_template(role TEXT PRIMARY KEY CHECK(role='member'), digest TEXT NOT NULL, version INTEGER NOT NULL,
   added TEXT NOT NULL, dropped TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','dismissed','adopted')),

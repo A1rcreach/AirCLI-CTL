@@ -129,12 +129,19 @@
 | `airctl service backup NAME [flags]` | --yes | archive the service directory as the service user |
 | `airctl service builtin list [flags]` |  | airctl's own services (the control service) and the commands that manage them |
 | `airctl service candidates [flags]` |  | objects of the runtimes no service records (admin) |
+| `airctl service compose history NAME [flags]` |  | recorded versions of the project's compose files |
+| `airctl service compose import NAME [flags]` | --note --yes | record the project's files as they are on the machine |
+| `airctl service compose set NAME [flags]` | --expect-version --file --note --path --yes | write a compose file of an adopted project and record it |
+| `airctl service compose show NAME [VERSION] [flags]` |  | the text of a version (default: the newest) |
 | `airctl service create NAME [flags]` | --cmd --container-user --credential --depends-on --description --env --env-path --exec --external-dep --from-file --hardening --image --kind --monitor-path --mount --port --publish --restart --run-group --run-user --runtime --rw-path --workdir --yes | create a managed service from its contract (a systemd unit, or a container airctl creates) |
 | `airctl service delete NAME [flags]` | --yes | delete the record (unit must be uninstalled; data kept) |
 | `airctl service desired-state set NAME [flags]` | --enabled --policy --state --yes | set the desired state reconcile converges to |
 | `airctl service disable NAME [flags]` | --yes | disable the unit |
 | `airctl service enable NAME [flags]` | --yes | enable the unit |
 | `airctl service export NAME [flags]` |  | a managed container as docker run and compose (read only) |
+| `airctl service ext docker compose files NAME [flags]` | --params | docker compose.files |
+| `airctl service ext docker compose rebuild NAME [flags]` | --params --yes | docker compose.rebuild |
+| `airctl service ext docker compose show NAME [flags]` | --params | docker compose.show |
 | `airctl service ext docker exec NAME -- CMD [ARG...] [flags]` | --no-tty --user --yes | run a command in a docker service's container (an audited session) |
 | `airctl service ext docker kill NAME [flags]` | --params --yes | docker kill |
 | `airctl service ext docker logs clear NAME [flags]` | --params --yes | docker logs.clear |

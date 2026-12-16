@@ -79,6 +79,17 @@ func SocketUnitName(s string) error {
 	return nil
 }
 
+// ComposeProject checks a compose project name (lowercase letters,
+// digits, '-' and '_', starting with a letter or digit; at most 63).
+func ComposeProject(s string) error {
+	if !composeProject.MatchString(s) {
+		return fault.New(fault.Invalid, "invalid compose project name %q (lowercase letters, digits, '-', '_')", s)
+	}
+	return nil
+}
+
+var composeProject = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
+
 // ContainerName validates a Docker container name.
 func ContainerName(s string) error {
 	if !containerRe.MatchString(s) {

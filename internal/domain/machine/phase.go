@@ -90,6 +90,44 @@ func DockerPhase(s DockerState) (Phase, string) {
 	return PhaseUnknown, "unknown container state " + s.Status
 }
 
+// ComposePhase maps a compose project's containers to its phase: every
+// one running (none unhealthy or starting) is running; some running and
+// others not, or one unhealthy, degraded; one starting while none
+// failed, starting; none running: failed when one failed, else stopped.
+func ComposePhase(ms []DockerState) (Phase, string) {
+	running, starting, degraded := 0, 0, 0
+	failed := ""
+	for _, m := range ms {
+		ph, why := DockerPhase(m)
+		switch ph {
+		case PhaseRunning:
+			running++
+		case PhaseStarting:
+			starting++
+		case PhaseDegraded:
+			running++
+			degraded++
+		case PhaseFailed:
+			if failed == "" {
+				failed = why
+			}
+		}
+	}
+	switch {
+	case len(ms) == 0:
+		return PhaseAbsent, ""
+	case running == len(ms) && degraded == 0:
+		return PhaseRunning, ""
+	case starting > 0 && failed == "":
+		return PhaseStarting, fmt.Sprintf("%d of %d containers starting", starting, len(ms))
+	case running > 0:
+		return PhaseDegraded, fmt.Sprintf("%d of %d containers running, %d unhealthy", running, len(ms), degraded)
+	case failed != "":
+		return PhaseFailed, "a container " + failed
+	}
+	return PhaseStopped, ""
+}
+
 // KubeState is what the phase of a workload depends on: what its spec
 // asks for (a daemon set's: the nodes it should run on), its ready and
 // updated pods, whether its controller has seen its latest spec, and a

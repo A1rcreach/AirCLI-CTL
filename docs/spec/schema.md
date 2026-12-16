@@ -148,6 +148,17 @@ CREATE TABLE service_grants(
   reason TEXT NOT NULL,
   granted_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(service, kind));
+CREATE TABLE compose_versions(
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  version INTEGER NOT NULL CHECK(version > 0),
+  path TEXT NOT NULL,
+  text TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  source TEXT NOT NULL CHECK(source IN ('import','set')),
+  author TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(service, version));
 CREATE TABLE secrets(
   name TEXT PRIMARY KEY,
   current INTEGER NOT NULL,

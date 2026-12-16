@@ -97,6 +97,17 @@ CREATE TABLE service_grants(
   reason TEXT NOT NULL,
   granted_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(service, kind));
+CREATE TABLE compose_versions(
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  version INTEGER NOT NULL CHECK(version > 0),
+  path TEXT NOT NULL,
+  text TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  source TEXT NOT NULL CHECK(source IN ('import','set')),
+  author TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(service, version));
 CREATE TABLE secrets(
   name TEXT PRIMARY KEY,
   current INTEGER NOT NULL,
@@ -202,7 +213,7 @@ CREATE TABLE reconcile_drift(
 
 // Tables are the tables of a fresh CTL database, in creation order.
 var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_oidc_keys", "identity_oidc_clients",
-	"identity_oidc_codes", "access_roles", "access_role_versions", "access_assignments", "services", "service_grants",
+	"identity_oidc_codes", "access_roles", "access_role_versions", "access_assignments", "services", "service_grants", "compose_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
 	"monitor_findings", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift"}
 

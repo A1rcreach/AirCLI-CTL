@@ -2298,6 +2298,82 @@
     "ref": "CandidatesResult"
    }
   },
+  "service.compose.history": {
+   "class": "role-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ComposeHistoryResult"
+   }
+  },
+  "service.compose.import": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ComposeImportParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ComposeImportResult"
+   }
+  },
+  "service.compose.set": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ComposeSetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.compose.show": {
+   "class": "service-op",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ComposeShowParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ComposeVersionResult"
+   }
+  },
   "service.create": {
    "class": "service-op",
    "effect": "write",
@@ -2410,6 +2486,63 @@
    "result": {
     "kind": "ref",
     "ref": "ServiceExportResult"
+   }
+  },
+  "service.ext.docker.compose.files": {
+   "class": "service-op",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtComposeFilesResult"
+   }
+  },
+  "service.ext.docker.compose.rebuild": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.ext.docker.compose.show": {
+   "class": "role-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtComposeShowResult"
    }
   },
   "service.ext.docker.exec": {
@@ -4412,6 +4545,34 @@
    ]
   },
   {
+   "op": "service.ext.docker.compose.files",
+   "runtime": "docker",
+   "name": "compose.files",
+   "scope": "service",
+   "effect": "read",
+   "params": [],
+   "raw": true
+  },
+  {
+   "op": "service.ext.docker.compose.rebuild",
+   "runtime": "docker",
+   "name": "compose.rebuild",
+   "scope": "service",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "final",
+   "params": []
+  },
+  {
+   "op": "service.ext.docker.compose.show",
+   "runtime": "docker",
+   "name": "compose.show",
+   "scope": "service",
+   "effect": "read",
+   "panel": "docker.compose",
+   "params": []
+  },
+  {
    "op": "service.ext.docker.exec",
    "runtime": "docker",
    "name": "exec",
@@ -4695,6 +4856,13 @@
   }
  ],
  "panels": [
+  {
+   "id": "docker.compose",
+   "runtime": "docker",
+   "title": "panel.docker.compose",
+   "kind": "table",
+   "read": "compose.show"
+  },
   {
    "id": "docker.disk",
    "runtime": "docker",
@@ -6400,6 +6568,362 @@
     "optional": false
    }
   ],
+  "ComposeFile": [
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "text",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ComposeHistoryResult": [
+   {
+    "name": "versions",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ComposeVersionInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ComposeImportParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "ComposeImportResult": [
+   {
+    "name": "recorded",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ComposeVersionInfo"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "unchanged",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "missing",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ComposeMember": [
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "health",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "exit_code",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "image",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "config_hash",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "ComposeNative": [
+   {
+    "name": "project",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "working_dir",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "config_files",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "members",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ComposeMember"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ComposeSetParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "text",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "ComposeShowParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "ComposeVersionInfo": [
+   {
+    "name": "version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "size",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "author",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "ComposeVersionResult": [
+   {
+    "name": "version",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "size",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "author",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "text",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
   "ControlSettings": [
    {
     "name": "configured",
@@ -7038,6 +7562,13 @@
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "project",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    }
   ],
   "DockerSpec": [
@@ -7054,6 +7585,13 @@
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "project",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    },
    {
     "name": "restart",
@@ -7531,6 +8069,131 @@
      "ref": "SecretVersion"
     },
     "optional": true
+   }
+  ],
+  "ExtComposeFilesResult": [
+   {
+    "name": "project",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "working_dir",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "files",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ComposeFile"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "missing",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ExtComposeShowMember": [
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "container",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "health",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "image",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "config_hash",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "ExtComposeShowResult": [
+   {
+    "name": "project",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "working_dir",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "config_files",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "members",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ExtComposeShowMember"
+     }
+    },
+    "optional": false
    }
   ],
   "ExtDFResult": [
@@ -11897,6 +12560,14 @@
     "type": {
      "kind": "ref",
      "ref": "DockerNative"
+    },
+    "optional": true
+   },
+   {
+    "name": "compose",
+    "type": {
+     "kind": "ref",
+     "ref": "ComposeNative"
     },
     "optional": true
    },

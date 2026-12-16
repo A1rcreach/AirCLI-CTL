@@ -27,10 +27,13 @@ type change struct {
 	// Bind names the service whose record takes the identity of the
 	// object its daemon registration names once the plan committed (an
 	// extension that replaced the container).
-	Bind    string `json:"bind,omitempty"`
-	Event   string `json:"event"`
-	Subject string `json:"subject"`
-	Data    string `json:"data"`
+	Bind string `json:"bind,omitempty"`
+	// Compose is the compose version the change records once its plan
+	// committed (service.compose.set), numbered then.
+	Compose *port.ComposeVersion `json:"compose,omitempty"`
+	Event   string               `json:"event"`
+	Subject string               `json:"subject"`
+	Data    string               `json:"data"`
 }
 
 // Finish commits a pending change after its plan committed, and deletes
@@ -72,6 +75,11 @@ func (m *Module) Finish(ctx context.Context, requestID string, _ []byte) error {
 		}
 		if err != nil {
 			return err
+		}
+		if v := ch.Compose; v != nil {
+			if _, err := tx.AddComposeVersion(*v); err != nil {
+				return err
+			}
 		}
 		if r := ch.Redelivered; r != nil {
 			if err := tx.DeleteRedelivery(*r); err != nil {
@@ -186,7 +194,7 @@ func wireRef(s svc.Spec) api.RuntimeRef {
 		r.Systemd = &api.SystemdRef{Unit: s.Runtime.Systemd.Unit.Name}
 	}
 	if d := s.Runtime.Docker; d != nil {
-		r.Docker = &api.DockerRef{Name: d.Container, ID: d.ID}
+		r.Docker = &api.DockerRef{Name: d.Container, ID: d.ID, Project: d.Project}
 	}
 	if k := s.Runtime.Kube; k != nil {
 		r.Kube = &api.KubeRef{Namespace: k.Namespace, Kind: k.Kind, Name: k.Name, UID: k.UID, Replicas: k.Replicas}

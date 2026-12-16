@@ -261,6 +261,8 @@ func refKey(r api.RuntimeRef) string {
 	switch {
 	case r.Systemd != nil:
 		return r.Kind + "/" + r.Systemd.Unit
+	case r.Docker != nil && r.Docker.Project != "":
+		return r.Kind + "/compose/" + r.Docker.Project
 	case r.Docker != nil:
 		return r.Kind + "/" + r.Docker.ID
 	case r.Kube != nil:
@@ -274,6 +276,8 @@ func refLabel(r api.RuntimeRef) string {
 	switch {
 	case r.Systemd != nil:
 		return "unit " + r.Systemd.Unit
+	case r.Docker != nil && r.Docker.Project != "":
+		return "compose project " + r.Docker.Project
 	case r.Docker != nil:
 		return "container " + r.Docker.Name
 	case r.Kube != nil:

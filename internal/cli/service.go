@@ -544,7 +544,7 @@ func (e *env) serviceCmd() *cobra.Command {
 		}}
 
 	return group("service", "managed services",
-		group("builtin", "airctl's own services", builtin), e.serviceCreate(), e.serviceUpdate(), e.serviceShow(), e.serviceExport(),
+		group("builtin", "airctl's own services", builtin), e.serviceCreate(), e.serviceUpdate(), e.serviceShow(), e.serviceExport(), e.serviceCompose(),
 		e.extCmd(api.ExtScopeService),
 		name(api.OpServiceInstall, "install", "render, write, enable and start the unit", "install"),
 		name(api.OpServiceStart, "start", "start the unit", "start"),

@@ -3,6 +3,7 @@ package docker
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"net/http"
 	"net/url"
@@ -265,6 +266,13 @@ func native(a inspectAnswer) *spi.DockerNative {
 // a container airctl removed), is absent, Replaced by the ID of the
 // container now under its name when there is one (recreated).
 func (b *Backend) Observe(ctx context.Context, r spi.Ref) (spi.Observation, error) {
+	if isProject(&r) {
+		p, err := projectOf(r)
+		if err != nil {
+			return spi.Observation{}, err
+		}
+		return b.observeProject(ctx, p)
+	}
 	if r.Kind == spi.RuntimeDocker && r.Docker != nil && r.Docker.ID == "" && validate.ContainerName(r.Docker.Name) == nil {
 		if now, err := b.inspect(ctx, r.Docker.Name); err == nil {
 			return spi.Observation{Replaced: now.ID}, nil
@@ -312,11 +320,17 @@ var actStatuses = map[spi.Action][]string{
 // (restart policy unless-stopped) when the engine does not restart it,
 // disable (policy no) when it does; no reload; logs for a container that
 // exists, stats for a running one; the extensions by its state.
-func (b *Backend) Describe(_ context.Context, _ spi.Ref, o spi.Observation) spi.Capabilities {
+func (b *Backend) Describe(_ context.Context, r spi.Ref, o spi.Observation) spi.Capabilities {
+	if isProject(&r) {
+		return b.describeProject(o)
+	}
 	yes := spi.Support{OK: true}
 	no := func(why string) spi.Support { return spi.Support{Reason: why} }
 	c := spi.Capabilities{Ops: map[spi.Action]spi.Support{spi.ActReload: no(NoReload)},
 		Read: map[string]spi.Support{spi.ReadLogs: yes, spi.ReadLogsFollow: yes, spi.ReadStats: yes}, Ext: describeExt(o)}
+	for _, e := range ComposeExtensions {
+		c.Ext[e] = no(NotProject)
+	}
 	if b.api().currentFlavor() == FlavorPodman {
 		for name, why := range PodmanServiceOff {
 			if _, ok := c.Ext[name]; ok {
@@ -351,27 +365,40 @@ func (b *Backend) Describe(_ context.Context, _ spi.Ref, o spi.Observation) spi.
 	return c
 }
 
-// Discover lists every container (running or not).
+// Discover lists every container (running or not) and every compose
+// project its containers' labels name (one candidate per project; its
+// containers stay candidates of their own).
 func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
-	var list []struct {
-		ID    string `json:"Id"`
-		Names []string
-		Image string
-		State string
-	}
-	if err := b.api().get(ctx, "/containers/json?all=1", 16<<20, &list); err != nil {
+	list, err := b.listAll(ctx)
+	if err != nil {
 		return nil, err
 	}
 	out := make([]spi.Candidate, 0, len(list))
+	type count struct{ all, running int }
+	projects := map[string]*count{}
 	for _, c := range list {
-		if len(c.Names) == 0 {
+		name := c.name()
+		if name == "" {
 			continue
 		}
-		name := strings.TrimPrefix(c.Names[0], "/")
 		out = append(out, spi.Candidate{Source: spi.SourceContainer, Ref: spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Name: name, ID: c.ID}},
 			Summary: c.State + " (" + c.Image + ")"})
+		if p := c.Labels[ComposeProject]; p != "" && c.Labels[ComposeOneoff] != "True" && validate.ComposeProject(p) == nil {
+			if projects[p] == nil {
+				projects[p] = &count{}
+			}
+			projects[p].all++
+			if c.State == "running" {
+				projects[p].running++
+			}
+		}
 	}
-	slices.SortFunc(out, func(x, y spi.Candidate) int { return strings.Compare(x.Ref.Docker.Name, y.Ref.Docker.Name) })
+	for p, n := range projects {
+		out = append(out, spi.Candidate{Source: spi.SourceCompose, Ref: spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Project: p}},
+			Summary: fmt.Sprintf("compose project: %d of %d containers running", n.running, n.all)})
+	}
+	key := func(c spi.Candidate) string { return c.Source + "/" + c.Ref.Docker.Name + c.Ref.Docker.Project }
+	slices.SortFunc(out, func(x, y spi.Candidate) int { return strings.Compare(key(x), key(y)) })
 	return out, nil
 }
 
@@ -380,6 +407,13 @@ func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
 // unless-stopped and disable sets it to no (POST
 // /containers/{id}/update); reload is refused.
 func (b *Backend) Act(ctx context.Context, r spi.Ref, a spi.Action) error {
+	if isProject(&r) {
+		p, err := projectOf(r)
+		if err != nil {
+			return err
+		}
+		return b.actProject(ctx, p, a)
+	}
 	c, err := containerOf(r)
 	if err != nil {
 		return err
@@ -428,6 +462,13 @@ type statsAnswer struct {
 // cache (inactive_file under cgroup2, cache under the legacy hierarchy: the docker stats
 // algorithm); the limit is reported only when the container has one.
 func (b *Backend) Stats(ctx context.Context, r spi.Ref) (spi.Sample, error) {
+	if isProject(&r) {
+		p, err := projectOf(r)
+		if err != nil {
+			return spi.Sample{}, err
+		}
+		return b.statsProject(ctx, p)
+	}
 	c, err := containerOf(r)
 	if err != nil {
 		return spi.Sample{}, err

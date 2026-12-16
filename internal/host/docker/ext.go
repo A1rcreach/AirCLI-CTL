@@ -135,6 +135,18 @@ func decode(params []byte, v any) error {
 // ExtRead answers top, logs.export and df.
 func (b *Backend) ExtRead(ctx context.Context, r *spi.Ref, name string, params []byte) ([]byte, error) {
 	switch name {
+	case extComposeShow, extComposeFiles:
+		p, err := composeRef(r)
+		if err != nil {
+			return nil, err
+		}
+		var q struct {
+			Name string `json:"name"`
+		}
+		if err := decode(params, &q); err != nil {
+			return nil, err
+		}
+		return b.composeRead(ctx, p, name)
 	case extTop:
 		c, err := object(r, name)
 		if err != nil {
@@ -288,6 +300,17 @@ type tagParams struct {
 // image removals have no undo (final).
 func (b *Backend) ExtUndoOf(ctx context.Context, r *spi.Ref, name string, params []byte) ([]byte, error) {
 	switch name {
+	case extComposeWrite:
+		p, err := composeRef(r)
+		if err != nil {
+			return nil, err
+		}
+		return b.composeUndoOf(ctx, p, params)
+	case extComposeRebuild:
+		if _, err := composeRef(r); err != nil {
+			return nil, err
+		}
+		return []byte("{}"), nil
 	case extPause, extUnpause:
 		if _, err := object(r, name); err != nil {
 			return nil, err
@@ -337,6 +360,15 @@ func imagePath(ref, rest string) string { return "/images/" + ref + rest }
 // ExtAct performs a write.
 func (b *Backend) ExtAct(ctx context.Context, r *spi.Ref, name string, params []byte) (*spi.Ref, error) {
 	switch name {
+	case extComposeWrite, extComposeRebuild:
+		p, err := composeRef(r)
+		if err != nil {
+			return nil, err
+		}
+		if name == extComposeWrite {
+			return nil, b.composeAct(ctx, p, params)
+		}
+		return nil, b.composeRebuild(ctx, p)
 	case extPause, extUnpause, extKill, extLogsClear, extRemove, extPurge, extRecreate, extCreate:
 		c, err := object(r, name)
 		if err != nil {
@@ -490,6 +522,11 @@ func (b *Backend) clearLog(ctx context.Context, id string) error {
 func (b *Backend) ExtUndo(ctx context.Context, r *spi.Ref, name string, undo []byte) error {
 	e := b.api()
 	switch name {
+	case extComposeWrite:
+		if _, err := composeRef(r); err != nil {
+			return err
+		}
+		return composeUndoWrite(undo)
 	case extPause, extUnpause:
 		c, err := object(r, name)
 		if err != nil {
@@ -554,6 +591,14 @@ func (b *Backend) ExtDone(ctx context.Context, r *spi.Ref, name string, params [
 		return false, err
 	}
 	switch name {
+	case extComposeWrite:
+		return b.composeDone(params)
+	case extComposeRebuild:
+		p, err := composeRef(r)
+		if err != nil {
+			return false, err
+		}
+		return b.rebuilt(ctx, p)
 	case extKill, extLogsClear, extRemove, extPurge, extRecreate:
 		c, err := object(r, name)
 		if err != nil {

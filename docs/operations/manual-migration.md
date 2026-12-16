@@ -677,3 +677,31 @@ PRAGMA foreign_key_check;
    - SSH 公钥记录：`n2-sshkeys-<日期>.json` 中 `status` 为 `active` 的每一行（列 `user` 是主机用户）：保持另一个 SSH 会话不断开，先从 `~<user>/.ssh/authorized_keys` 删掉这把公钥的行，再 `airctl sshkey add <user> --name '<name>' --key '<public_key>'`（文件里已有同一把时 `sshkey add` 会报 AIR-CONFLICT）。
    - 个人设置：`n2-user_settings-<日期>.json` 只能由各账号登录后用 `airctl setting set <key> <value>` 自己恢复。
 8. 核对：`airctl system config show` 的 `channels` 有内部通道的证书代数；`airctl cert channel list` 能列出 `ctl`；`airctl identity account list`、`airctl access role list` 与归档一致；`airctl access template show` 没有待定提示；`airctl identity session list`、`airctl sshkey list` 不报错；`airctl service show <名字>` 的 `grants` 与归档的例外一致。
+
+### 7.17 Compose 文件版本（S7）：新增 compose_versions 表
+
+S7 让 compose 项目可以作为服务登记或接管，项目的 compose 文件文本按版本记在控制服务的库里（新表 `compose_versions`，随服务删除级联删除）。只新增一张表，别的表结构不变，没有数据要迁；主机代理的 `airctl.db` 不动。
+
+1. 停控制服务，备份：`cp /aircreach/.system/state/ctl.db /root/migration/ctl.db.before-s7`。
+2. 建表：
+```sql
+PRAGMA foreign_keys=ON;
+BEGIN;
+CREATE TABLE compose_versions(
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  version INTEGER NOT NULL CHECK(version > 0),
+  path TEXT NOT NULL,
+  text TEXT NOT NULL,
+  sha256 TEXT NOT NULL,
+  source TEXT NOT NULL CHECK(source IN ('import','set')),
+  author TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  PRIMARY KEY(service, version));
+COMMIT;
+PRAGMA foreign_key_check;
+```
+   `foreign_key_check` 必须没有输出。
+3. 起控制服务。内置角色 `member` 的托管模板多了两个只读操作（`service.compose.history`、`service.ext.docker.compose.show`），启动后管理员会收到新模板的提示：`airctl access template show` 查看，`airctl access role reset member --expect-version <当前版本>` 采纳，或 `airctl access template dismiss` 保持现有版本。
+4. 已经登记或接管的 compose 项目要记下当前文件时，执行 `airctl service compose import <服务名>`。
+

@@ -31,6 +31,36 @@ type repo struct {
 	apps     map[string]svc.Grants
 	pending  map[string]port.Pending
 	queue    map[port.Redelivery]bool // CreatedAt 0
+	compose  []port.ComposeVersion
+}
+
+func (r *repo) ComposeVersions(service string) ([]port.ComposeVersion, error) {
+	var out []port.ComposeVersion
+	for i := len(r.compose) - 1; i >= 0; i-- {
+		if v := r.compose[i]; v.Service == service {
+			v.Text = ""
+			out = append(out, v)
+		}
+	}
+	return out, nil
+}
+func (r *repo) ComposeVersion(service string, version int) (port.ComposeVersion, error) {
+	for i := len(r.compose) - 1; i >= 0; i-- {
+		if v := r.compose[i]; v.Service == service && (version == 0 || v.Version == version) {
+			return v, nil
+		}
+	}
+	return port.ComposeVersion{}, fault.New(fault.NotFound, "compose version %d", version)
+}
+func (r *repo) AddComposeVersion(v port.ComposeVersion) (int, error) {
+	v.Version = 1
+	for _, o := range r.compose {
+		if o.Service == v.Service && o.Version >= v.Version {
+			v.Version = o.Version + 1
+		}
+	}
+	r.compose = append(r.compose, v)
+	return v.Version, nil
 }
 
 func (r *repo) GetService(name string) (svc.Record, error) {

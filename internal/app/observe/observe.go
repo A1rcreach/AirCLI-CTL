@@ -234,6 +234,14 @@ func wireNative(n spi.Native) api.ServiceNative {
 		}
 		out.Docker = w
 	}
+	if c := n.Compose; c != nil {
+		w := &api.ComposeNative{Project: c.Project, WorkingDir: c.WorkingDir, ConfigFiles: c.ConfigFiles, Members: []api.ComposeMember{}}
+		for _, m := range c.Members {
+			w.Members = append(w.Members, api.ComposeMember{Service: m.Component, Name: m.Name, ID: m.ID, Status: m.Status, Health: m.Health,
+				ExitCode: m.ExitCode, Image: m.Image, ConfigHash: m.ConfigHash})
+		}
+		out.Compose = w
+	}
 	if k := n.Kube; k != nil {
 		w := &api.KubeNative{UID: k.UID, Namespace: k.Namespace, Kind: k.Kind, Name: k.Name, Replicas: k.Replicas, Ready: k.Ready, Updated: k.Updated,
 			Available: k.Available, Generation: k.Generation, ObservedGeneration: k.ObservedGeneration, Images: k.Images, Selector: k.Selector,

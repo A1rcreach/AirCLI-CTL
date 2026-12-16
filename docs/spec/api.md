@@ -215,12 +215,19 @@
 | `service.backup` | service-op | 写 | `{name}` |
 | `service.builtin.list` | role-read |  | `{}` |
 | `service.candidates` | admin-only |  | `{}` |
+| `service.compose.history` | role-read |  | `{name}` |
+| `service.compose.import` | service-op | 写 | `{name, note}` |
+| `service.compose.set` | admin-only | 写 | `{name, path, text, expect_version, note}` |
+| `service.compose.show` | service-op |  | `{name, version}` |
 | `service.create` | service-op | 写 | `{name, kind, description, runtime, monitor, desired, depends_on}` |
 | `service.delete` | service-op | 写 | `{name}` |
 | `service.desired_state.set` | service-op | 写 | `{name, desired}` |
 | `service.disable` | service-op | 写 | `{name}` |
 | `service.enable` | service-op | 写 | `{name}` |
 | `service.export` | role-read |  | `{name}` |
+| `service.ext.docker.compose.files` | service-op |  | `{name}` |
+| `service.ext.docker.compose.rebuild` | service-op | 写 | `{name}` |
+| `service.ext.docker.compose.show` | role-read |  | `{name}` |
 | `service.ext.docker.exec` | admin-only | 写 流式 | `{name, cmd, user, tty, rows, cols}` |
 | `service.ext.docker.kill` | service-op | 写 | `{name, signal}` |
 | `service.ext.docker.logs.clear` | service-op | 写 | `{name}` |

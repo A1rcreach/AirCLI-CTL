@@ -47,8 +47,16 @@ func (c cursor) String() string { return fmt.Sprintf("%d:%d", c.at, c.count) }
 
 // Logs reads the container's stdout and stderr with timestamps: the last
 // q.Tail lines, the lines since q.Since, or the lines after q.Cursor;
-// the answer is cut at q.MaxLines or q.MaxBytes.
+// the answer is cut at q.MaxLines or q.MaxBytes. A compose project's
+// are its containers' merged (logsProject).
 func (b *Backend) Logs(ctx context.Context, r spi.Ref, q spi.LogQuery) (spi.LogChunk, error) {
+	if isProject(&r) {
+		p, err := projectOf(r)
+		if err != nil {
+			return spi.LogChunk{}, err
+		}
+		return b.logsProject(ctx, p, q)
+	}
 	c, err := containerOf(r)
 	if err != nil {
 		return spi.LogChunk{}, err
@@ -57,13 +65,42 @@ func (b *Backend) Logs(ctx context.Context, r spi.Ref, q spi.LogQuery) (spi.LogC
 	if err != nil {
 		return spi.LogChunk{}, err
 	}
-	v := url.Values{"stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"}}
 	var from cursor
-	switch {
-	case q.Cursor != "":
+	if q.Cursor != "" {
 		if from, err = parseCursor(q.Cursor); err != nil {
 			return spi.LogChunk{}, err
 		}
+	}
+	got, cut, err := b.stamped(ctx, a, from, q)
+	out := spi.LogChunk{Lines: []spi.LogLine{}, Cut: cut}
+	last := from
+	for _, l := range got {
+		out.Lines = append(out.Lines, spi.LogLine{At: l.at / 1e9, Text: l.text})
+		if l.at == last.at {
+			last.count++
+		} else {
+			last = cursor{l.at, 1}
+		}
+	}
+	if last.at > 0 {
+		out.Cursor = last.String()
+	}
+	return out, err
+}
+
+// stampedLine is a log line with its time in unix nanoseconds.
+type stampedLine struct {
+	at   int64
+	text string
+}
+
+// stamped reads a container's lines after from (the engine's since is
+// inclusive: the lines up to the cursor are skipped), else since
+// q.Since, else its last q.Tail; a limit cuts the rest.
+func (b *Backend) stamped(ctx context.Context, a inspectAnswer, from cursor, q spi.LogQuery) ([]stampedLine, bool, error) {
+	v := url.Values{"stdout": {"1"}, "stderr": {"1"}, "timestamps": {"1"}}
+	switch {
+	case from.at > 0:
 		v.Set("since", fmt.Sprintf("%d.%09d", from.at/1e9, from.at%1e9))
 	case q.Since > 0:
 		v.Set("since", strconv.FormatInt(q.Since, 10))
@@ -72,21 +109,19 @@ func (b *Backend) Logs(ctx context.Context, r spi.Ref, q spi.LogQuery) (spi.LogC
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	res, err := b.api().stream(ctx, idPath(c.ID, "/logs?"+v.Encode()))
+	res, err := b.api().stream(ctx, idPath(a.ID, "/logs?"+v.Encode()))
 	if err != nil {
-		return spi.LogChunk{}, err
+		return nil, false, err
 	}
 	defer res.Body.Close()
 	return collect(res.Body, a.Config.Tty, from, q)
 }
 
-// collect turns a log stream into a chunk: lines up to the cursor are
-// skipped (the engine's since is inclusive), the rest kept until a
-// limit cuts.
-func collect(body io.Reader, tty bool, from cursor, q spi.LogQuery) (spi.LogChunk, error) {
-	out := spi.LogChunk{Lines: []spi.LogLine{}}
-	last, size := from, 0
-	skipped := 0
+// collect turns a log stream into lines: those up to the cursor are
+// skipped, the rest kept until a limit cuts.
+func collect(body io.Reader, tty bool, from cursor, q spi.LogQuery) ([]stampedLine, bool, error) {
+	out := []stampedLine{}
+	size, skipped, cut := 0, 0, false
 	emit := func(raw []byte) bool {
 		at, text := stamp(raw)
 		if at < from.at || at == from.at && skipped < from.count {
@@ -96,16 +131,11 @@ func collect(body io.Reader, tty bool, from cursor, q spi.LogQuery) (spi.LogChun
 			return true
 		}
 		size += len(text)
-		if len(out.Lines) == q.MaxLines || size > q.MaxBytes {
-			out.Cut = true
+		if len(out) == q.MaxLines || size > q.MaxBytes {
+			cut = true
 			return false
 		}
-		out.Lines = append(out.Lines, spi.LogLine{At: at / 1e9, Text: text})
-		if at == last.at {
-			last.count++
-		} else {
-			last = cursor{at, 1}
-		}
+		out = append(out, stampedLine{at, text})
 		return true
 	}
 	var err error
@@ -115,12 +145,9 @@ func collect(body io.Reader, tty bool, from cursor, q spi.LogQuery) (spi.LogChun
 		err = frames(body, emit)
 	}
 	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		return out, fault.New(fault.ServiceFailed, "docker engine: reading logs: %v", err)
+		return out, cut, fault.New(fault.ServiceFailed, "docker engine: reading logs: %v", err)
 	}
-	if last.at > 0 {
-		out.Cursor = last.String()
-	}
-	return out, nil
+	return out, cut, nil
 }
 
 // stamp splits the RFC 3339 time the engine puts before each line.

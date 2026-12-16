@@ -14,7 +14,7 @@ func BackendRef(r machine.Ref) spi.Ref {
 		out.Systemd = &spi.SystemdRef{Unit: r.Systemd.Unit}
 	}
 	if r.Docker != nil {
-		out.Docker = &spi.DockerRef{Name: r.Docker.Name, ID: r.Docker.ID}
+		out.Docker = &spi.DockerRef{Name: r.Docker.Name, ID: r.Docker.ID, Project: r.Docker.Project}
 	}
 	if k := r.Kube; k != nil {
 		out.Kube = &spi.KubeRef{Namespace: k.Namespace, Kind: k.Kind, Name: k.Name, UID: k.UID, Replicas: k.Replicas}
@@ -34,7 +34,7 @@ func SPIWireRef(r spi.Ref) api.RuntimeRef {
 		out.Systemd = &api.SystemdRef{Unit: r.Systemd.Unit}
 	}
 	if r.Docker != nil {
-		out.Docker = &api.DockerRef{Name: r.Docker.Name, ID: r.Docker.ID}
+		out.Docker = &api.DockerRef{Name: r.Docker.Name, ID: r.Docker.ID, Project: r.Docker.Project}
 	}
 	if k := r.Kube; k != nil {
 		out.Kube = &api.KubeRef{Namespace: k.Namespace, Kind: k.Kind, Name: k.Name, UID: k.UID, Replicas: k.Replicas}
@@ -49,7 +49,7 @@ func DomainRef(r api.RuntimeRef) machine.Ref {
 		out.Systemd = &machine.SystemdRef{Unit: r.Systemd.Unit}
 	}
 	if r.Docker != nil {
-		out.Docker = &machine.DockerRef{Name: r.Docker.Name, ID: r.Docker.ID}
+		out.Docker = &machine.DockerRef{Name: r.Docker.Name, ID: r.Docker.ID, Project: r.Docker.Project}
 	}
 	if k := r.Kube; k != nil {
 		out.Kube = &machine.KubeRef{Namespace: k.Namespace, Kind: k.Kind, Name: k.Name, UID: k.UID, Replicas: k.Replicas}
@@ -84,6 +84,12 @@ func Phase(o spi.Observation) (machine.Phase, string) {
 	case o.Native.Docker != nil:
 		n := o.Native.Docker
 		return machine.DockerPhase(machine.DockerState{Status: n.Status, Health: n.Health, ExitCode: n.ExitCode})
+	case o.Native.Compose != nil:
+		var ms []machine.DockerState
+		for _, m := range o.Native.Compose.Members {
+			ms = append(ms, machine.DockerState{Status: m.Status, Health: m.Health, ExitCode: m.ExitCode})
+		}
+		return machine.ComposePhase(ms)
 	case o.Native.Kube != nil:
 		n := o.Native.Kube
 		s := machine.KubeState{DaemonSet: n.Kind == spi.KubeDaemonSet, Replicas: n.Replicas, Ready: n.Ready, Updated: n.Updated,

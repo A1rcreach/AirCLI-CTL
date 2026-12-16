@@ -56,9 +56,12 @@ type KubeRef struct {
 }
 
 // DockerRef is a container: its name and its full ID (its identity).
+//
+// A compose project is named by Project alone.
 type DockerRef struct {
-	Name string `json:"name"`
-	ID   string `json:"id"`
+	Name    string `json:"name"`
+	ID      string `json:"id"`
+	Project string `json:"project,omitempty"`
 }
 
 // SystemdRef is a systemd unit.
@@ -85,6 +88,12 @@ func (r Ref) Check() error {
 	case RuntimeDocker:
 		if r.Docker == nil || r.Systemd != nil || r.Kube != nil {
 			return fmt.Errorf("a docker reference names a container only")
+		}
+		if p := r.Docker.Project; p != "" {
+			if r.Docker.Name != "" || r.Docker.ID != "" {
+				return fmt.Errorf("a compose project reference names the project only")
+			}
+			return validate.ComposeProject(p)
 		}
 		if err := validate.ContainerName(r.Docker.Name); err != nil {
 			return err

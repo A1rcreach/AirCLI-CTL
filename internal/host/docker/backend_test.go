@@ -374,9 +374,13 @@ func TestFrames(t *testing.T) {
 	raw.Write(frame(3, "ignored"))
 	raw.Write(frame(2, ts+"err\r\n"))
 	raw.Write(frame(1, "line\n"+ts+"tail without newline"))
-	c, err := collect(&raw, false, cursor{}, spi.LogQuery{MaxLines: 10, MaxBytes: 1 << 10})
-	if err != nil || texts(c) != "err|split line|tail without newline" || c.Cursor != "1796112000500000000:3" {
-		t.Fatalf("%q %s %v", texts(c), c.Cursor, err)
+	got, cut, err := collect(&raw, false, cursor{}, spi.LogQuery{MaxLines: 10, MaxBytes: 1 << 10})
+	var c spi.LogChunk
+	for _, l := range got {
+		c.Lines = append(c.Lines, spi.LogLine{At: l.at / 1e9, Text: l.text})
+	}
+	if err != nil || cut || texts(c) != "err|split line|tail without newline" || len(got) != 3 || got[2].at != 1796112000500000000 {
+		t.Fatalf("%q %v", texts(c), err)
 	}
 }
 

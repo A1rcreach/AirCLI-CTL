@@ -57,6 +57,7 @@ type RuntimeStatus struct {
 type Native struct {
 	Systemd *SystemdNative
 	Docker  *DockerNative
+	Compose *ComposeNative
 	Kube    *KubeNative
 }
 
@@ -93,7 +94,7 @@ type Observation struct {
 // Blocked, when set, says why it cannot be adopted; Observed why it can
 // only be registered (a tool other than airctl keeps it converged).
 type Candidate struct {
-	Source   string // unit|container|workload
+	Source   string // unit|container|compose|workload
 	Ref      Ref
 	Summary  string
 	Blocked  string
@@ -104,6 +105,7 @@ type Candidate struct {
 const (
 	SourceUnit      = "unit"
 	SourceContainer = "container"
+	SourceCompose   = "compose"
 	SourceWorkload  = "workload"
 )
 

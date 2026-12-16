@@ -289,6 +289,10 @@ var Ops = withExtensions(map[Op]Spec{
 	OpRuntimeDockerInventory: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[DockerInventory]()},
 	OpRuntimeExtTask:         {New: p[ExtTaskParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtTaskResult]()},
 	OpServiceExport:          {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceExportResult]()},
+	OpServiceComposeHistory:  {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ComposeHistoryResult]()},
+	OpServiceComposeShow:     {New: p[ComposeShowParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ComposeVersionResult]()},
+	OpServiceComposeImport:   {New: p[ComposeImportParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ComposeImportResult]()},
+	OpServiceComposeSet:      {New: p[ComposeSetParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceRegister:        {New: p[ServiceRegisterParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceRunAsGrant:      {New: p[GrantRunAsParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
 	OpServiceRunAsRevoke:     {New: p[NameParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[OpResult]()},
@@ -520,15 +524,18 @@ type KubeSpec struct {
 // published ports and mounts (a bind's source is relative to the service
 // directory).
 type DockerSpec struct {
-	Container string            `json:"container"`
-	ID        string            `json:"id"`
-	Restart   string            `json:"restart"`
-	Image     string            `json:"image,omitempty"`
-	Command   []string          `json:"command,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
-	User      string            `json:"user,omitempty"`
-	Ports     []DockerPortSpec  `json:"ports,omitempty"`
-	Mounts    []DockerMountSpec `json:"mounts,omitempty"`
+	Container string `json:"container"`
+	ID        string `json:"id"`
+	// Project, set alone, makes the service a compose project (its
+	// containers carry the project's label; registered or adopted only).
+	Project string            `json:"project,omitempty"`
+	Restart string            `json:"restart"`
+	Image   string            `json:"image,omitempty"`
+	Command []string          `json:"command,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	User    string            `json:"user,omitempty"`
+	Ports   []DockerPortSpec  `json:"ports,omitempty"`
+	Mounts  []DockerMountSpec `json:"mounts,omitempty"`
 }
 
 // DockerPortSpec publishes a container port on the host (HostIP "" = all
@@ -633,7 +640,7 @@ type ServiceLogsParams struct {
 // run must carry that digest as Preview (the object has not changed
 // since it was shown).
 type ServiceAdoptParams struct {
-	Source  string      `json:"source"` // unit|container|process|workload
+	Source  string      `json:"source"` // unit|container|compose|process|workload
 	Ref     RuntimeRef  `json:"ref"`
 	Process *ProcessRef `json:"process,omitempty"`
 	Env     []string    `json:"env,omitempty"`
@@ -1105,7 +1112,7 @@ type CandidatesResult struct {
 // Candidate is an object of a runtime; Blocked says why it cannot be
 // adopted ("" = it can).
 type Candidate struct {
-	Source  string           `json:"source"` // unit|container|process|workload
+	Source  string           `json:"source"` // unit|container|compose|process|workload
 	Ref     RuntimeRef       `json:"ref"`    // empty for a process
 	Process *ProcessSnapshot `json:"process,omitempty"`
 	Summary string           `json:"summary"`
@@ -1414,6 +1421,8 @@ type KubeRef struct {
 type DockerRef struct {
 	Name string `json:"name"`
 	ID   string `json:"id"`
+	// Project names a compose project instead (Name and ID empty).
+	Project string `json:"project,omitempty"`
 }
 
 // SystemdRef is a systemd unit.
@@ -1426,6 +1435,7 @@ type SystemdRef struct {
 type ServiceNative struct {
 	Systemd *SystemdNative `json:"systemd,omitempty"`
 	Docker  *DockerNative  `json:"docker,omitempty"`
+	Compose *ComposeNative `json:"compose,omitempty"`
 	Kube    *KubeNative    `json:"kube,omitempty"`
 }
 

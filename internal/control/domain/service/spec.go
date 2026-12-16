@@ -88,15 +88,18 @@ type RuntimeSpec struct {
 // airctl from the rest (docker.go): the image, command, plain
 // environment, user, published ports and mounts.
 type DockerSpec struct {
-	Container string            `json:"container"`
-	ID        string            `json:"id"`
-	Restart   string            `json:"restart"`
-	Image     string            `json:"image,omitempty"`
-	Command   []string          `json:"command,omitempty"`
-	Env       map[string]string `json:"env,omitempty"`
-	User      string            `json:"user,omitempty"`
-	Ports     []DockerPort      `json:"ports,omitempty"`
-	Mounts    []DockerMount     `json:"mounts,omitempty"`
+	Container string `json:"container"`
+	ID        string `json:"id"`
+	// Project, set alone, makes the service a compose project (its
+	// containers carry the project's label; registered or adopted only).
+	Project string            `json:"project,omitempty"`
+	Restart string            `json:"restart"`
+	Image   string            `json:"image,omitempty"`
+	Command []string          `json:"command,omitempty"`
+	Env     map[string]string `json:"env,omitempty"`
+	User    string            `json:"user,omitempty"`
+	Ports   []DockerPort      `json:"ports,omitempty"`
+	Mounts  []DockerMount     `json:"mounts,omitempty"`
 }
 
 // SystemdSpec is how a systemd service runs.

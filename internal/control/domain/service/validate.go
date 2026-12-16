@@ -81,6 +81,12 @@ func (r RuntimeSpec) validate() error {
 		if r.Docker == nil || r.Systemd != nil || r.Kube != nil {
 			return validate.Invalid("a docker service has its docker part only")
 		}
+		if d := r.Docker; d.Project != "" {
+			if d.Container != "" || d.ID != "" || d.Restart != "" || d.Created() {
+				return validate.Invalid("a compose project service names its project only")
+			}
+			return validate.ComposeProject(d.Project)
+		}
 		if err := validate.ContainerName(r.Docker.Container); err != nil {
 			return err
 		}

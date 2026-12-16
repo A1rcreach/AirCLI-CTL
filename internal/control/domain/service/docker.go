@@ -83,6 +83,9 @@ func (d *DockerSpec) normalize(name string, origin Origin) {
 // binds inside the service directory); a registered or adopted one only
 // names the container it is.
 func (d DockerSpec) validate(name string, origin Origin) error {
+	if origin == OriginManaged && d.Project != "" {
+		return validate.Invalid("a compose project is registered or adopted: AirCreach does not bring projects up")
+	}
 	if origin != OriginManaged {
 		if d.Created() {
 			return validate.Invalid("a registered or adopted container has no image, command, env, user, ports or mounts: AirCreach did not create it")

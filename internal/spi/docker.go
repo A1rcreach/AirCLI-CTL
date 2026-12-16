@@ -5,7 +5,28 @@ import "context"
 // DockerRef is a container: its name and its full 64-hex ID (the ID is
 // the container's identity; a container recreated under the same name
 // has another).
-type DockerRef struct{ Name, ID string }
+//
+// A compose project is named by Project alone (Name and ID empty): its
+// containers are those carrying the project's label.
+type DockerRef struct{ Name, ID, Project string }
+
+// ComposeNative is a compose project as its containers' labels and
+// inspects report it.
+type ComposeNative struct {
+	Project     string
+	WorkingDir  string
+	ConfigFiles []string
+	Members     []ComposeMember
+}
+
+// ComposeMember is one container of a compose project; Component is
+// the compose service it runs.
+type ComposeMember struct {
+	Component, Name, ID string
+	Status, Health      string
+	ExitCode            int
+	Image, ConfigHash   string
+}
 
 // DockerNative is a container as the Engine API's inspect reports it.
 type DockerNative struct {

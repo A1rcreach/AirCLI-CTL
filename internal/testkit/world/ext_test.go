@@ -19,7 +19,7 @@ import (
 // them by name: each backend's object extensions (docker, kube) are
 // exactly the contract's service-scope extensions of its runtime.
 func TestExtensionsMatchBackend(t *testing.T) {
-	for runtime, backend := range map[string][]string{"docker": docker.ObjectExtensions, "kube": kube.ObjectExtensions} {
+	for runtime, backend := range map[string][]string{"docker": append(slices.Clone(docker.ObjectExtensions), docker.ComposeExtensions...), "kube": kube.ObjectExtensions} {
 		var want []string
 		for _, d := range api.Extensions {
 			if d.Runtime == runtime && d.Scope == api.ExtScopeService {
@@ -240,6 +240,8 @@ func TestExtensionClasses(t *testing.T) {
 		switch {
 		case d.Scope == api.ExtScopeRuntime && !d.Write():
 			want = policy.AdminOnly
+		case d.Raw:
+			want = policy.ServiceOp
 		case d.Write() && d.Danger == api.DangerHigh:
 			want, confirm = policy.AdminOnly, api.ConfirmCritical
 		case d.Write() && d.Scope == api.ExtScopeRuntime:

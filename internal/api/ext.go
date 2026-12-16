@@ -61,6 +61,9 @@ type ExtDescriptor struct {
 	// Session: an interactive session (exec), not a plan step: its
 	// operation streams both ways on its connection (session.go).
 	Session bool `json:"session,omitempty"`
+	// Raw: a read answering file content as it is (not redacted): a
+	// service operation, not a role read.
+	Raw bool `json:"raw,omitempty"`
 	// PlanOnly: a step airctl's own plans send (a managed container's
 	// install), not an operation of its own.
 	PlanOnly bool `json:"-"`
@@ -144,6 +147,9 @@ func extWrite[P any](rt, name string, scope ExtScope, danger Danger, undo Undo) 
 	return ExtDescriptor{Runtime: rt, Name: name, Scope: scope, Effect: ExtEffectWrite, Danger: danger, Undo: undo, New: p[P](), Result: res[OpResult]()}
 }
 
+// raw marks a read that answers file content as it is.
+func raw(d ExtDescriptor) ExtDescriptor { d.Raw = true; return d }
+
 func replacing(d ExtDescriptor) ExtDescriptor {
 	d.Replaces = true
 	return d
@@ -214,6 +220,11 @@ var Extensions = []ExtDescriptor{
 		Params: []ExtParam{{Name: "cmd", Kind: ExtParamList, Required: true}, {Name: "user", Kind: ExtParamString}, {Name: "tty", Kind: ExtParamBool, Default: true},
 			{Name: "rows", Kind: ExtParamInt, Min: bound(1), Max: bound(ExecMaxSize)}, {Name: "cols", Kind: ExtParamInt, Min: bound(1), Max: bound(ExecMaxSize)}}},
 	extRead[ExtServiceParams, ExtLogsExportResult]("docker", ExtDockerLogsExport, ExtScopeService, "docker.logs"),
+	extRead[ExtServiceParams, ExtComposeShowResult]("docker", ExtDockerComposeShow, ExtScopeService, "docker.compose"),
+	raw(extRead[ExtServiceParams, ExtComposeFilesResult]("docker", ExtDockerComposeFiles, ExtScopeService, "")),
+	{Runtime: "docker", Name: ExtDockerComposeWrite, Scope: ExtScopeService, Effect: ExtEffectWrite, Danger: DangerNormal, Undo: UndoReversible,
+		PlanOnly: true, New: p[ExtComposeWriteParams](), Result: res[OpResult]()},
+	extWrite[ExtServiceParams]("docker", ExtDockerComposeRebuild, ExtScopeService, DangerNormal, UndoFinal),
 	extWrite[ExtServiceParams]("docker", ExtDockerLogsClear, ExtScopeService, DangerNormal, UndoFinal),
 	withParams(replacing(extWrite[ExtRemoveParams]("docker", ExtDockerRemove, ExtScopeService, DangerNormal, UndoFinal)),
 		ExtParam{Name: "force", Kind: ExtParamBool, Default: false}),
@@ -265,6 +276,7 @@ var Panels = []PanelDescriptor{
 	{ID: "docker.top", Runtime: "docker", Title: "panel.docker.top", Kind: "table", Read: ExtDockerTop},
 	{ID: "docker.terminal", Runtime: "docker", Title: "panel.docker.terminal", Kind: "terminal", Read: ExtDockerExec},
 	{ID: "docker.logs", Runtime: "docker", Title: "panel.docker.logs", Kind: "logs", Read: ExtDockerLogsExport},
+	{ID: "docker.compose", Runtime: "docker", Title: "panel.docker.compose", Kind: "table", Read: ExtDockerComposeShow},
 	{ID: "docker.disk", Runtime: "docker", Title: "panel.docker.disk", Kind: "kv", Read: ExtDockerDF},
 	{ID: "docker.engine", Runtime: "docker", Title: "panel.docker.engine", Kind: "kv", Read: ExtDockerEngineShow},
 	{ID: "kube.pods", Runtime: "kube", Title: "panel.kube.pods", Kind: "table", Read: ExtKubePods},

@@ -55,6 +55,9 @@ func checkExec(s spi.ExecArgs) error {
 // /containers/{id}/exec, then POST /exec/{id}/start upgraded to the raw
 // stream (hijacked), then the terminal's size.
 func (b *Backend) Exec(ctx context.Context, r spi.Ref, s spi.ExecArgs) (spi.ExecStream, error) {
+	if isProject(&r) {
+		return nil, fault.New(fault.Unsupported, NotOneObject)
+	}
 	c, err := containerOf(r)
 	if err != nil {
 		return nil, err

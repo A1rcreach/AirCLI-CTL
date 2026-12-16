@@ -86,6 +86,91 @@ func (m *Module) unclaimed(ctx context.Context, ref api.RuntimeRef, self string)
 	})
 }
 
+// project is what a service records of the compose project named name
+// (the host agent lists it while a container carries its label), with
+// its observation.
+func (m *Module) project(ctx context.Context, name string) (svc.DockerSpec, api.StateObjectResult, error) {
+	if err := validate.ComposeProject(name); err != nil {
+		return svc.DockerSpec{}, api.StateObjectResult{}, err
+	}
+	all, err := m.Machine.Candidates(ctx)
+	if err != nil {
+		return svc.DockerSpec{}, api.StateObjectResult{}, err
+	}
+	i := slices.IndexFunc(all.Candidates, func(x api.Candidate) bool { return x.Ref.Docker != nil && x.Ref.Docker.Project == name })
+	if i < 0 {
+		return svc.DockerSpec{}, api.StateObjectResult{}, fault.New(fault.NotFound, "no compose project %s (no container carries its label; is the docker runtime ready?)", name)
+	}
+	o, err := m.Machine.Object(ctx, api.StateObjectParams{Ref: all.Candidates[i].Ref})
+	if err != nil {
+		return svc.DockerSpec{}, o, err
+	}
+	if !o.Present || o.Native.Compose == nil {
+		return svc.DockerSpec{}, o, fault.New(fault.Conflict, "compose project %s is gone (%s %s)", name, o.Phase, o.Reason)
+	}
+	return svc.DockerSpec{Project: name}, o, nil
+}
+
+// adoptProject binds a compose project (Ref names it) to a new service,
+// or again to the service of the same project: its group start, stop and
+// restart, its rebuild and its file then act through AirCreach. Nothing
+// changes on the machine; the desired state is the one observed.
+func (m *Module) adoptProject(c *module.Call, p *api.ServiceAdoptParams) (any, error) {
+	if p.Ref.Kind != string(svc.RuntimeDocker) || p.Ref.Docker == nil || p.Ref.Docker.Project == "" {
+		return nil, fault.New(fault.Invalid, "a compose adoption names a compose project")
+	}
+	name := p.Ref.Docker.Project
+	if reserved(p.Name) {
+		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
+	}
+	next := svc.Record{Origin: svc.OriginAdopted, Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeDocker}}}
+	if c.Grant.Resource.Service != nil {
+		rec, _, err := m.load(c.Ctx, p.Name)
+		if err != nil {
+			return nil, err
+		}
+		if err := stale(c, rec); err != nil {
+			return nil, err
+		}
+		if d := rec.Spec.Runtime.Docker; d == nil || d.Project != name {
+			return nil, fault.New(fault.Conflict, "service %s already exists and is not compose project %s", p.Name, name)
+		}
+		if rec.Kind() != p.Kind {
+			return nil, fault.New(fault.Conflict, "service %s has kind %s", p.Name, rec.Kind())
+		}
+		next.Revision, next.Note, next.Spec.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.Revision, rec.Note, rec.Spec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
+		next.Spec.Desired.Policy = rec.Spec.Desired.Policy
+	}
+	ds, o, err := m.project(c.Ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := m.unclaimed(c.Ctx, api.RuntimeRef{Kind: string(svc.RuntimeDocker), Docker: &api.DockerRef{Project: name}}, p.Name); err != nil {
+		return nil, err
+	}
+	next.Spec.Runtime.Docker = &ds
+	next.Spec.Desired.State = svc.RunStopped
+	switch o.Phase {
+	case "running", "starting", "degraded":
+		next.Spec.Desired.State = svc.RunRunning
+	}
+	ops, _, err := m.ops(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	next.Spec.Normalize(svc.OriginAdopted, ops)
+	if err := checkSpec(next.Spec, svc.OriginAdopted, nil, ops); err != nil {
+		return nil, err
+	}
+	preview := sha256hex.Sum([]byte(svc.Digest(next.Spec) + ":" + next.Spec.Desired.State + ":" + strconv.FormatInt(next.Revision, 10)))
+	res, err := m.previewed(c, p, next, preview, "compose project "+name, event{api.EventServiceAdopted, p.Name, "compose project " + name})
+	if err != nil || p.DryRun {
+		return res, err
+	}
+	res.Message = "compose project " + name + " adopted by " + p.Name + " (" + o.Phase + "); service start, stop and restart act on all its containers, service compose import records its file"
+	return res, nil
+}
+
 // container is what a service records of the container named name: its
 // ID as the host agent's candidates report it and its restart policy as the
 // host agent observes it (state.object), with that observation.
@@ -320,7 +405,11 @@ func (m *Module) register(c *module.Call) (any, error) {
 		if p.Run != (api.RunIdentity{}) {
 			return nil, fault.New(fault.Invalid, "a container declares no run identity (its image decides)")
 		}
-		ds, _, err := m.container(c.Ctx, d.Name)
+		get := func() (svc.DockerSpec, api.StateObjectResult, error) { return m.container(c.Ctx, d.Name) }
+		if d.Project != "" {
+			get = func() (svc.DockerSpec, api.StateObjectResult, error) { return m.project(c.Ctx, d.Project) }
+		}
+		ds, _, err := get()
 		if err != nil {
 			return nil, err
 		}
@@ -365,12 +454,14 @@ func (m *Module) adopt(c *module.Call) (any, error) {
 		return m.adoptUnit(c, p)
 	case "container":
 		return m.adoptContainer(c, p)
+	case "compose":
+		return m.adoptProject(c, p)
 	case "workload":
 		return m.adoptWorkload(c, p)
 	case "process":
 		return m.adoptProcess(c, p)
 	}
-	return nil, fault.New(fault.Invalid, "invalid adoption source %q (unit|container|workload|process)", p.Source)
+	return nil, fault.New(fault.Invalid, "invalid adoption source %q (unit|container|compose|workload|process)", p.Source)
 }
 
 // previewed finishes an adoption: a dry run answers the result with its

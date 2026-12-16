@@ -45,6 +45,14 @@ func vitalsOf(o spi.Observation) vitals {
 			st += "/" + n.Health
 		}
 		return vitals{st, uint32(max(n.RestartCount, 0)), 0}
+	case o.Native.Compose != nil:
+		running, restarts := 0, 0
+		for _, m := range o.Native.Compose.Members {
+			if m.Status == "running" {
+				running++
+			}
+		}
+		return vitals{fmt.Sprintf("%d/%d running", running, len(o.Native.Compose.Members)), uint32(restarts), 0}
 	case o.Native.Kube != nil:
 		n := o.Native.Kube
 		restarts := 0

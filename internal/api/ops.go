@@ -78,10 +78,14 @@ const (
 	OpNotifyUnread  Op = "notify.unread"
 	OpNotifyReadAll Op = "notify.read_all"
 
-	OpMonitorItems    Op = "monitor.items"
-	OpMonitorFindings Op = "monitor.findings"
-	OpMonitorScan     Op = "monitor.scan"
-	OpMonitorCheck    Op = "monitor.check"
+	OpServiceDiscoveryItems       Op = "service.discovery.items"
+	OpServiceDiscoveryConfigGet   Op = "service.discovery.config.get"
+	OpServiceDiscoveryConfigSet   Op = "service.discovery.config.set"
+	OpServiceMonitorFindings Op = "service.monitor.findings"
+	OpServiceMonitorScan     Op = "service.monitor.scan"
+	OpServiceMonitorCheck    Op = "service.monitor.check"
+	OpServiceMonitorObserve  Op = "service.monitor.observe"
+	OpServiceMonitorHistory  Op = "service.monitor.history"
 
 	OpHostUserCreate     Op = "host_user.create"
 	OpHostUserDelete     Op = "host_user.delete"
@@ -321,10 +325,14 @@ var Ops = withExtensions(map[Op]Spec{
 	OpNotifyUnread:  {New: p[NotifyIDsParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
 	OpNotifyReadAll: {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
 
-	OpMonitorItems:    {New: p[MonitorItemsParams](), Result: res[MonitorItemsResult]()},
-	OpMonitorFindings: {New: p[MonitorFindingsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[MonitorFindingsResult]()},
-	OpMonitorScan:     {New: p[Empty](), Confirm: ConfirmStandard, Result: res[MonitorScanInfo]()},
-	OpMonitorCheck:    {New: p[MonitorCheckParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[MonitorCheckResult]()},
+	OpServiceDiscoveryItems:    {New: p[MonitorItemsParams](), Result: res[MonitorItemsResult]()},
+	OpServiceDiscoveryConfigGet:  {New: p[Empty](), Result: res[DiscoveryConfigResult]()},
+	OpServiceDiscoveryConfigSet:  {New: p[DiscoveryConfigParams](), Confirm: ConfirmStandard, Result: res[DiscoveryConfigResult]()},
+	OpServiceMonitorFindings: {New: p[MonitorFindingsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[MonitorFindingsResult]()},
+	OpServiceMonitorScan:     {New: p[Empty](), Confirm: ConfirmStandard, Result: res[MonitorScanInfo]()},
+	OpServiceMonitorCheck:    {New: p[MonitorCheckParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[MonitorCheckResult]()},
+	OpServiceMonitorObserve:  {New: p[MonitorObserveParams](), Result: res[MonitorObserveResult]()},
+	OpServiceMonitorHistory:  {New: p[ServiceMonitorHistoryParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceMonitorHistoryResult]()},
 
 	OpHostUserCreate:     {New: p[UserCreateParams](), Resource: Target{Kind: ResourceHostUser, Field: "name"}, Result: res[OpResult]()},
 	OpHostUserDelete:     {New: p[NameParams](), Resource: Target{Kind: ResourceHostUser, Field: "name"}, Result: res[OpResult]()},
@@ -1748,12 +1756,12 @@ type AccessExplainResult struct {
 
 // ---- monitor ----
 
-// MonitorItemsParams filters monitor.items by category ("" = all).
+// MonitorItemsParams filters service.discovery.items by category ("" = all).
 type MonitorItemsParams struct {
 	Category string `json:"category"` // service|external|system
 }
 
-// MonitorFindingsParams filters monitor.findings.
+// MonitorFindingsParams filters service.monitor.findings.
 type MonitorFindingsParams struct {
 	Open bool `json:"open"`
 }
@@ -1789,6 +1797,9 @@ type MonitorScanInfo struct {
 	Entries    int    `json:"entries"`
 	Findings   int    `json:"findings"`
 	Error      string `json:"error,omitempty"`
+	MaxDepth   int    `json:"max_depth,omitempty"`
+	MaxEntries int    `json:"max_entries,omitempty"`
+	BudgetMs   int64  `json:"budget_ms,omitempty"`
 }
 
 // MonitorItemsResult lists items in their columns.
@@ -1830,6 +1841,50 @@ type MonitorCheckResult struct {
 	Status  string             `json:"status"` // pass|warn|fail
 	Checks  []MonitorCheckItem `json:"checks"`
 }
+
+// DiscoveryConfigParams sets optional extra discovery roots (advanced).
+type DiscoveryConfigParams struct {
+	Directories []string `json:"directories"`
+}
+
+// DiscoveryConfigResult is the effective extra discovery roots.
+type DiscoveryConfigResult struct {
+	Directories []string `json:"directories"`
+}
+
+// MonitorObserveParams is a one-shot observation of a path (no registration).
+type MonitorObserveParams struct {
+	Path string `json:"path"`
+}
+
+// MonitorObserveResult is the outcome of service.monitor.observe.
+type MonitorObserveResult struct {
+	Path   string              `json:"path"`
+	Status string              `json:"status"`
+	Checks []MonitorCheckItem  `json:"checks"`
+}
+
+// ServiceMonitorHistoryParams lists resource history for a service.
+type ServiceMonitorHistoryParams struct {
+	Name  string  `json:"name"`
+	Since int64   `json:"since,omitempty"`
+	Until int64   `json:"until,omitempty"`
+	Limit int     `json:"limit,omitempty"`
+}
+
+// ServiceMonitorHistoryPoint is one stored sample.
+type ServiceMonitorHistoryPoint struct {
+	At     int64    `json:"at"`
+	CPU    float64  `json:"cpu"`
+	Memory int64    `json:"memory"`
+}
+
+// ServiceMonitorHistoryResult is service.monitor.history.
+type ServiceMonitorHistoryResult struct {
+	Name   string                        `json:"name"`
+	Points []ServiceMonitorHistoryPoint  `json:"points"`
+}
+
 
 // ---- notify ----
 

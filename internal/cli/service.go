@@ -558,6 +558,7 @@ func (e *env) serviceCmd() *cobra.Command {
 		name(api.OpServiceDelete, "delete", "delete the record (unit must be uninstalled; data kept)", "delete"),
 		list, statusCmd, logs, stats, candidates, unit,
 		e.serviceBackup(), e.serviceRestore(), e.serviceTemplate(),
+		e.serviceDiscoveryCmd(), e.serviceMonitorCmd(),
 		adopt,
 		register,
 		group("desired-state", "the desired state reconcile converges to", e.setDesired()),

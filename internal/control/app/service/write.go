@@ -3,8 +3,6 @@ package service
 import (
 	"bytes"
 	"context"
-	"crypto/rand"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -44,10 +42,11 @@ func SpecToAPI(s svc.Spec) api.ServiceSpec {
 	return a
 }
 
-func newServiceID() string {
-	var b [16]byte
-	_, _ = rand.Read(b[:])
-	return hex.EncodeToString(b[:])
+func newServiceID(ids interface{ Token() string }) string {
+	if ids == nil {
+		return ""
+	}
+	return ids.Token()
 }
 
 func monitorFromAPI(c api.ServiceMonitorConfig, kind string) svc.MonitorConfig {
@@ -306,7 +305,7 @@ func (m *Module) create(c *module.Call) (any, error) {
 		}
 	}
 	target := svc.TargetDir(h.Root, s)
-	rec := svc.Record{ID: newServiceID(), Spec: s, Monitor: monitorFromAPI(p.Monitor, s.Kind), Origin: svc.OriginManaged}
+	rec := svc.Record{ID: newServiceID(m.Env.IDs), Spec: s, Monitor: monitorFromAPI(p.Monitor, s.Kind), Origin: svc.OriginManaged}
 	st, err := m.put(c, rec, 0, event{api.EventServiceCreated, s.Name, target}, nil, nil)
 	if err != nil {
 		return nil, err
@@ -479,7 +478,7 @@ func (m *Module) register(c *module.Call) (any, error) {
 	if err := m.unclaimed(c.Ctx, wireRef(s), p.Name); err != nil {
 		return nil, err
 	}
-	rec := svc.Record{ID: newServiceID(), Spec: s, Monitor: mon, Origin: svc.OriginRegistered, Note: p.Note}
+	rec := svc.Record{ID: newServiceID(m.Env.IDs), Spec: s, Monitor: mon, Origin: svc.OriginRegistered, Note: p.Note}
 	st, err := m.put(c, rec, 0, event{api.EventServiceRegistered, p.Name, strings.Join(mon.Paths, ",")}, nil, nil)
 	if errors.Is(err, fault.Conflict) {
 		return nil, fault.New(fault.Conflict, "service %s already exists", p.Name)

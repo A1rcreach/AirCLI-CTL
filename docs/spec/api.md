@@ -65,11 +65,14 @@
 | `events.ack` | internal | 本地写 | `{through}` |
 | `events.fetch` | internal |  | `{since, limit, wait_ms}` |
 | `ext.start` | internal | 写（journal） | `{runtime, name, service, params, credential}` |
-| `monitor.check` | service-op |  | `{name, window_seconds}` |
-| `monitor.items` | admin-only |  | `{category}` |
-| `monitor.scan` | admin-only | 本地写 | `{}` |
 | `plan.apply` | internal | 写（journal） 敏感 | `{request_id, idempotency_key, subject, target, revision, steps}` |
 | `plan.query` | admin-only |  | `{idempotency_key}` |
+| `service.discovery.config.get` | admin-only |  | `{}` |
+| `service.discovery.config.set` | admin-only | 本地写 | `{directories}` |
+| `service.discovery.items` | admin-only |  | `{category}` |
+| `service.monitor.check` | service-op |  | `{name, window_seconds}` |
+| `service.monitor.observe` | admin-only |  | `{path}` |
+| `service.monitor.scan` | admin-only | 本地写 | `{}` |
 | `session.exec` | internal | 流式 | `{session, service, cmd, user, tty, rows, cols}` |
 | `state.accounts` | internal |  | `{}` |
 | `state.authkeys` | internal |  | `{host_user}` |
@@ -180,7 +183,6 @@
 | `identity.totp.confirm` | self | 写 敏感 | `{code}` |
 | `identity.totp.disable` | owner-or-admin | 写 敏感 | `{account, code}` |
 | `identity.whoami` | self |  | `{}` |
-| `monitor.findings` | admin-only |  | `{open}` |
 | `notify.count` | self |  | `{}` |
 | `notify.list` | self |  | `{unread_only, topic, severity, before_id, limit}` |
 | `notify.read` | owner-or-admin | 自助 | `{ids}` |
@@ -252,6 +254,8 @@
 | `service.install` | service-op | 写 | `{name}` |
 | `service.list` | role-read |  | `{}` |
 | `service.logs` | role-read |  | `{name, tail, since, cursor}` |
+| `service.monitor.findings` | admin-only |  | `{open}` |
+| `service.monitor.history` | admin-only |  | `{name, since, until, limit}` |
 | `service.redeliver` | internal | 写 | `{service, secret}` |
 | `service.register` | admin-only | 写 | `{name, kind, ref, run, ports, paths, external_deps, note}` |
 | `service.reload` | service-op | 写 | `{name}` |

@@ -64,6 +64,8 @@ type Module struct {
 	Observers spi.Observers
 	Log       *slog.Logger
 	Limits    spi.ScanLimits
+	// ExtraRoots are optional advanced discovery directories (default empty).
+	ExtraRoots []string
 	// Every is the full-scan period; Debounce delays an incremental scan
 	// after tree events.
 	Every    time.Duration
@@ -74,6 +76,8 @@ type Module struct {
 	scanMu sync.Mutex // one scan at a time
 	stampM sync.Mutex
 	last   int64
+	rootsMu     sync.Mutex
+	rootsLoaded bool
 }
 
 // Ops is the module's operation table (a scan writes only the module's
@@ -84,9 +88,12 @@ func (m *Module) Ops() []module.OpDef {
 	}
 	admin, none := access.AdminOnly, module.NoResource
 	return []module.OpDef{
-		{Op: api.OpMonitorItems, Class: admin, Effect: module.Read, Resource: none, Handler: m.items},
-		{Op: api.OpMonitorScan, Class: admin, Effect: module.Local, Resource: none, Handler: m.scanOp},
-		{Op: api.OpMonitorCheck, Class: access.ServiceOp, Effect: module.Read, Resource: one, Handler: m.check},
+		{Op: api.OpServiceDiscoveryItems, Class: admin, Effect: module.Read, Resource: none, Handler: m.items},
+		{Op: api.OpServiceDiscoveryConfigGet, Class: admin, Effect: module.Read, Resource: none, Handler: m.discoveryConfigGet},
+		{Op: api.OpServiceDiscoveryConfigSet, Class: admin, Effect: module.Local, Resource: none, Handler: m.discoveryConfigSet},
+		{Op: api.OpServiceMonitorScan, Class: admin, Effect: module.Local, Resource: none, Handler: m.scanOp},
+		{Op: api.OpServiceMonitorCheck, Class: access.ServiceOp, Effect: module.Read, Resource: one, Handler: m.check},
+		{Op: api.OpServiceMonitorObserve, Class: admin, Effect: module.Read, Resource: none, Handler: m.observePath},
 	}
 }
 

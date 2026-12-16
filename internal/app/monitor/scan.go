@@ -34,6 +34,20 @@ func (m *Module) classified(ctx context.Context, recs []machine.Service) ([]dm.I
 	if err != nil {
 		return nil, err
 	}
+	extra, err := m.loadRoots(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, root := range extra {
+		if root == m.Env.Layout.Root {
+			continue
+		}
+		more, err := m.Scanner.Items(ctx, root, nil)
+		if err != nil {
+			return nil, err
+		}
+		raw = append(raw, more...)
+	}
 	return dm.Classify(items(raw), recs, m.Env.Layout.Root), nil
 }
 
@@ -43,6 +57,7 @@ func (m *Module) Incremental(ctx context.Context) (api.MonitorScanInfo, error) {
 	m.scanMu.Lock()
 	defer m.scanMu.Unlock()
 	info := api.MonitorScanInfo{Mode: ModeIncremental, StartedAt: m.stamp(), Complete: true}
+	info = m.withLimits(info)
 	recs, err := m.services(ctx)
 	if err != nil {
 		return info, err
@@ -63,6 +78,7 @@ func (m *Module) Full(ctx context.Context) (api.MonitorScanInfo, error) {
 	m.scanMu.Lock()
 	defer m.scanMu.Unlock()
 	info := api.MonitorScanInfo{Mode: ModeFull, StartedAt: m.stamp(), Complete: true}
+	info = m.withLimits(info)
 	recs, err := m.services(ctx)
 	if err != nil {
 		return info, err
@@ -370,4 +386,12 @@ func procPaths(ps []spi.ProcessPath) []dm.ObservedPath {
 		out = append(out, dm.ObservedPath{Path: p.Path, Source: dm.DepSource(p.Source), Detail: p.Detail})
 	}
 	return out
+}
+
+func (m *Module) withLimits(info api.MonitorScanInfo) api.MonitorScanInfo {
+	l := m.limits()
+	info.MaxDepth = l.MaxDepth
+	info.MaxEntries = l.MaxEntries
+	info.BudgetMs = l.Budget.Milliseconds()
+	return info
 }

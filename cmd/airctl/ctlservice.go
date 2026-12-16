@@ -100,6 +100,7 @@ func ctlServiceCmd() *cobra.Command {
 			go ctl.Notify.Run(ctx)
 			go ctl.Cert.Run(ctx)
 			go ctl.Redeliveries.Run(ctx)
+			go ctl.Monitor.RunHistory(ctx, ctl.Services, historySampler{ctl.Services})
 			ll, err := ctlserver.ListenLocal(cfg.LocalSocketPath())
 			if err != nil {
 				return err

@@ -35,7 +35,7 @@ func TestPolicyMatrix(t *testing.T) {
 	w.Must("alice", api.OpServiceRunAsGrant, api.GrantRunAsParams{Name: "priv", User: "svcuser", Group: "svcuser", Reason: "own uid"}, nil)
 	// ops operates plain services through a custom role an administrator
 	// created (no role is preset)
-	w.Permit("deployer", "service.start", "service.stop", "service.restart", "service.backup", "monitor.check")
+	w.Permit("deployer", "service.start", "service.stop", "service.restart", "service.backup", "service.monitor.check")
 	w.Must("root", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "ops", Role: "deployer"}, nil)
 
 	type row struct {

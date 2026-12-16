@@ -9,7 +9,6 @@ package monitor
 import (
 	"context"
 	"encoding/json"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -30,6 +29,7 @@ type SettingReader interface {
 }
 
 type Module struct {
+	Env      module.Env
 	Store    port.UnitOfWork[Repo]
 	Notifier Notifier
 	Events   Events
@@ -40,7 +40,8 @@ func (m *Module) Name() string { return "monitor" }
 
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpMonitorFindings, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.findings},
+		{Op: api.OpServiceMonitorFindings, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.findings},
+		{Op: api.OpServiceMonitorHistory, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.history},
 	}
 }
 
@@ -235,7 +236,7 @@ func (m *Module) Prune(ctx context.Context) error {
 	if days < 1 {
 		days = 30
 	}
-	before := time.Now().UnixMilli() - int64(days)*86400*1000
+	before := m.Env.Now().UnixMilli() - int64(days)*86400*1000
 	return m.Store.Write(ctx, func(tx Repo) error {
 		_, err := tx.PruneResolved(before)
 		return err

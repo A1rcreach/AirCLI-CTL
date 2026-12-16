@@ -15,14 +15,14 @@ import (
 func scan(t *testing.T, w *World) api.MonitorScanInfo {
 	t.Helper()
 	var r api.MonitorScanInfo
-	w.Must("alice", api.OpMonitorScan, api.Empty{}, &r)
+	w.Must("alice", api.OpServiceMonitorScan, api.Empty{}, &r)
 	return r
 }
 
 func items(t *testing.T, w *World) api.MonitorItemsResult {
 	t.Helper()
 	var r api.MonitorItemsResult
-	w.Must("alice", api.OpMonitorItems, api.MonitorItemsParams{}, &r)
+	w.Must("alice", api.OpServiceDiscoveryItems, api.MonitorItemsParams{}, &r)
 	return r
 }
 
@@ -38,7 +38,7 @@ func paths(col []api.MonitorItem) string {
 func findings(t *testing.T, w *World, open bool) []api.MonitorFinding {
 	t.Helper()
 	var r api.MonitorFindingsResult
-	w.Must("alice", api.OpMonitorFindings, api.MonitorFindingsParams{Open: open}, &r)
+	w.Must("alice", api.OpServiceMonitorFindings, api.MonitorFindingsParams{Open: open}, &r)
 	return r.Findings
 }
 
@@ -88,7 +88,7 @@ func TestMonitorItemsAndFindings(t *testing.T) {
 		t.Fatalf("columns: registered=%s unregistered=%s system=%s", paths(it.Service), paths(it.External), paths(it.System))
 	}
 	var bob api.MonitorItemsResult
-	if err := w.As("bob", api.OpMonitorItems, api.MonitorItemsParams{}, &bob); Code(err) != api.CodeDenied {
+	if err := w.As("bob", api.OpServiceDiscoveryItems, api.MonitorItemsParams{}, &bob); Code(err) != api.CodeDenied {
 		t.Fatalf("bob reads monitor items: %v", err)
 	}
 	fs := findings(t, w, true)
@@ -207,7 +207,7 @@ func TestMonitorExternalDependency(t *testing.T) {
 func TestMonitorCheck(t *testing.T) {
 	w := New(t)
 	w.App.Scheduler.Monitor.Sleep = func(context.Context, time.Duration) error { return nil }
-	w.Permit("bob", "service.*", "monitor.check")
+	w.Permit("bob", "service.*", "service.monitor.check")
 	if err := create(w, "bob", "web", func(s *api.ServiceSpec) { s.ListenPorts = []int{8080} }); err != nil {
 		t.Fatal(err)
 	}
@@ -215,7 +215,7 @@ func TestMonitorCheck(t *testing.T) {
 	check := func() api.MonitorCheckResult {
 		t.Helper()
 		var r api.MonitorCheckResult
-		w.Must("bob", api.OpMonitorCheck, api.MonitorCheckParams{Name: "web"}, &r)
+		w.Must("bob", api.OpServiceMonitorCheck, api.MonitorCheckParams{Name: "web"}, &r)
 		return r
 	}
 	if r := check(); r.Status != "fail" {

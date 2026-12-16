@@ -188,11 +188,11 @@ func TestStreamAndPanicIsolation(t *testing.T) {
 // leaves exactly an intent and then a result under one request id.
 func TestExecLogFailureRefusesAll(t *testing.T) {
 	f := setup(t, 0)
-	f.d.defs[api.OpMonitorScan] = module.OpDef{Op: api.OpMonitorScan, Class: access.AdminOnly, Effect: module.Local, Resource: module.NoResource,
+	f.d.defs[api.OpServiceMonitorScan] = module.OpDef{Op: api.OpServiceMonitorScan, Class: access.AdminOnly, Effect: module.Local, Resource: module.NoResource,
 		Handler: func(*module.Call) (any, error) { f.calls++; return api.OpResult{}, nil }}
 	s := session(t, f, 0)
 	f.fail = true
-	for _, op := range []api.Op{api.OpIdentityWhoami, api.OpMonitorScan} {
+	for _, op := range []api.Op{api.OpIdentityWhoami, api.OpServiceMonitorScan} {
 		rs := f.call(t, s, map[string]any{"id": "1", "op": op, "params": map[string]any{}})
 		if len(rs) != 1 || rs[0].Error == nil || rs[0].Error.Code != api.CodeInternal {
 			t.Fatalf("%s with the exec_log unwritable: %+v", op, rs)

@@ -11,10 +11,7 @@ type Global struct {
 	ResolveAfterComplete int      `json:"resolve_after_complete_scans"` // default 2
 	ResolvedRetainDays   int      `json:"resolved_retain_days"`         // default 30
 	RepeatAfterHours     int      `json:"repeat_after_hours"`           // default 24
-	// Directories are optional extra discovery roots (advanced; default empty).
-	// Default discovery is enabled kind directories under the install root.
-	Directories []string `json:"directories"`
-	Revision    int64    `json:"revision"`
+	Revision             int64 `json:"revision"`
 }
 
 // Service is per-service behavior monitor settings (not the runtime contract).
@@ -26,7 +23,7 @@ type Service struct {
 	ExternalDeps []string `json:"external_deps"`
 	// History is optional background resource sampling (simplified vs GPT instance CRUD).
 	History  History `json:"history"`
-	Revision int64   `json:"revision"`
+	Revision             int64 `json:"revision"`
 }
 
 // History is optional per-service resource history sampling.
@@ -40,5 +37,5 @@ type History struct {
 
 // Defaults returns the initial global monitor config.
 func Defaults() Global {
-	return Global{Enabled: true, ResolveAfterComplete: 2, ResolvedRetainDays: 30, RepeatAfterHours: 24, Directories: []string{}}
+	return Global{Enabled: true, ResolveAfterComplete: 2, ResolvedRetainDays: 30, RepeatAfterHours: 24}
 }

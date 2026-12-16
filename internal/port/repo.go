@@ -98,6 +98,8 @@ type MonitorRepo interface {
 	AddScan(s MonitorScan) (int64, error)
 	// LastScans returns the newest scans of a mode, newest first.
 	LastScans(mode string, n int) ([]MonitorScan, error)
+	GetMeta(key string) (string, error)
+	PutMeta(key, value string) error
 }
 
 // OpRepo stores journal operations. Owned by app/journal.

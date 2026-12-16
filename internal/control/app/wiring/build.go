@@ -119,6 +119,10 @@ type App struct {
 	Cert *cert.Module
 	// Redeliveries is the re-delivery loop of rotated secrets (Run).
 	Redeliveries *service.Module
+	// Monitor owns findings ingest and optional history sampling (RunHistory).
+	Monitor *monitor.Module
+	// Services lists service records (history sampler).
+	Services *service.Module
 	link         machine.Link
 	finish       map[string]module.Finisher // the Finisher of each pending change kind
 	log          *slog.Logger
@@ -202,7 +206,7 @@ func Build(d Deps) (*App, error) {
 	gw := &gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Machine: d.Daemon, Events: evlog,
 		Notifier: note, Gateway: d.Gateway, Process: d.GatewayProcess, Console: d.Console, Log: d.Log}
 	certs.Changed = gw
-	mon := &monitor.Module{Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Values: set}
+	mon := &monitor.Module{Env: env, Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Values: set}
 	access := &dispatch.AccessModule{D: disp, Snapshots: func(ctx context.Context, c module.Caller) dispatch.Snapshot { return az.Snapshot(ctx, c) }, Lookup: id.Lookup}
 	auditModule := &audit.Module{Log: log}
 	sshdModule := &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}
@@ -232,7 +236,7 @@ func Build(d Deps) (*App, error) {
 	}
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: handlers,
 		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, log: d.Log}, nil
+	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, log: d.Log, Monitor: mon, Services: svcs}, nil
 }
 
 // configured collects the configuration items of the modules that

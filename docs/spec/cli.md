@@ -92,10 +92,6 @@
 | `airctl identity totp confirm CODE [flags]` | --yes | finish binding with the first code from your authenticator |
 | `airctl identity totp disable [ACCOUNT] [flags]` | --code --yes | remove a second factor (your own with --code; an administrator for anyone) |
 | `airctl identity whoami [flags]` |  | show caller identity and role |
-| `airctl monitor check NAME [flags]` | --window | post-deploy health check (exit 0 pass, 1 warning, 2 fail) |
-| `airctl monitor findings [flags]` | --open | what the monitor reported (admin) |
-| `airctl monitor items [flags]` | --external --service | what lives under the root: items of a service, external items and airctl's own (admin) |
-| `airctl monitor scan [flags]` |  | run a full scan now (admin) |
 | `airctl notify count [flags]` |  | how many notifications (and unread) |
 | `airctl notify list [flags]` | --before --limit --severity --topic --unread | your notifications, newest first |
 | `airctl notify read ID...|--all [flags]` | --all | mark notifications read |
@@ -137,6 +133,9 @@
 | `airctl service delete NAME [flags]` | --yes | delete the record (unit must be uninstalled; data kept) |
 | `airctl service desired-state set NAME [flags]` | --enabled --policy --state --yes | set the desired state reconcile converges to |
 | `airctl service disable NAME [flags]` | --yes | disable the unit |
+| `airctl service discovery config get [flags]` |  | extra discovery directories (advanced; default empty) |
+| `airctl service discovery config set [flags]` | --yes | replace extra discovery directories (advanced) |
+| `airctl service discovery items [flags]` | --external --service | what lives under the root (admin) |
 | `airctl service enable NAME [flags]` | --yes | enable the unit |
 | `airctl service export NAME [flags]` |  | a managed container as docker run and compose (read only) |
 | `airctl service ext docker backup list NAME [flags]` | --params | docker backup.list |
@@ -165,6 +164,11 @@
 | `airctl service install NAME [flags]` | --yes | render, write, enable and start the unit |
 | `airctl service list [flags]` |  | list managed and registered services |
 | `airctl service logs NAME [flags]` | --cursor --follow --lines --since | the service's logs (secrets redacted); --follow polls for new lines |
+| `airctl service monitor check NAME [flags]` | --window | post-deploy health check (exit 0 pass, 1 warning, 2 fail) |
+| `airctl service monitor findings [flags]` | --open | behavior-monitor findings (admin) |
+| `airctl service monitor history NAME [flags]` |  | resource history samples for a service |
+| `airctl service monitor observe PATH [flags]` |  | one-shot check of a path or candidate (admin; does not register) |
+| `airctl service monitor scan [flags]` |  | run a full scan now (admin) |
 | `airctl service register NAME [flags]` | --container --external-dep --kind --monitor-path --note --port --run-group --run-user --unit --workload --yes | record a service airctl only supervises (admin) |
 | `airctl service reload NAME [flags]` | --yes | reload the unit (its reload command) |
 | `airctl service restart NAME [flags]` | --yes | restart the unit |

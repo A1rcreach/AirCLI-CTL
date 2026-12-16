@@ -26,10 +26,9 @@ func ms(t int64) string {
 	return time.UnixMilli(t).Format(time.DateTime)
 }
 
-func (e *env) monitorCmd() *cobra.Command {
-	var service, external, open bool
-	var window int
-	items := &cobra.Command{Use: "items", Short: "what lives under the root: items of a service, external items and airctl's own (admin)", Args: cobra.NoArgs,
+func (e *env) serviceDiscoveryCmd() *cobra.Command {
+	var service, external bool
+	items := &cobra.Command{Use: "items", Short: "what lives under the root (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			cat := ""
 			switch {
@@ -41,7 +40,7 @@ func (e *env) monitorCmd() *cobra.Command {
 				cat = "external"
 			}
 			var r api.MonitorItemsResult
-			return e.call(api.OpMonitorItems, api.MonitorItemsParams{Category: cat}, &r, func() {
+			return e.call(api.OpServiceDiscoveryItems, api.MonitorItemsParams{Category: cat}, &r, func() {
 				var rows [][]string
 				for _, col := range [][]api.MonitorItem{r.Service, r.External, r.System} {
 					for _, it := range col {
@@ -58,10 +57,39 @@ func (e *env) monitorCmd() *cobra.Command {
 		}}
 	items.Flags().BoolVar(&service, "service", false, "only the items of a service")
 	items.Flags().BoolVar(&external, "external", false, "only the items no service covers")
-	findings := &cobra.Command{Use: "findings", Short: "what the monitor reported (admin)", Args: cobra.NoArgs,
+	configGet := &cobra.Command{Use: "get", Short: "extra discovery directories (advanced; default empty)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.DiscoveryConfigResult
+			return e.call(api.OpServiceDiscoveryConfigGet, api.Empty{}, &r, func() {
+				if len(r.Directories) == 0 {
+					fmt.Fprintln(e.out, "(no extra discovery directories)")
+					return
+				}
+				for _, d := range r.Directories {
+					fmt.Fprintln(e.out, d)
+				}
+			})
+		}}
+	configSet := e.yesFlag(&cobra.Command{Use: "set", Short: "replace extra discovery directories (advanced)", Args: cobra.MinimumNArgs(0),
+		RunE: func(_ *cobra.Command, a []string) error {
+			var r api.DiscoveryConfigResult
+			return e.call(api.OpServiceDiscoveryConfigSet, api.DiscoveryConfigParams{Directories: a}, &r, func() {
+				fmt.Fprintf(e.out, "extra discovery directories: %d\n", len(r.Directories))
+				for _, d := range r.Directories {
+					fmt.Fprintln(e.out, d)
+				}
+			})
+		}})
+	return group("discovery", "service discovery under the managed root", items, group("config", "advanced discovery roots", configGet, configSet))
+}
+
+func (e *env) serviceMonitorCmd() *cobra.Command {
+	var open bool
+	var window int
+	findings := &cobra.Command{Use: "findings", Short: "behavior-monitor findings (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.MonitorFindingsResult
-			return e.call(api.OpMonitorFindings, api.MonitorFindingsParams{Open: open}, &r, func() {
+			return e.call(api.OpServiceMonitorFindings, api.MonitorFindingsParams{Open: open}, &r, func() {
 				var rows [][]string
 				for _, f := range r.Findings {
 					state := "open"
@@ -81,14 +109,14 @@ func (e *env) monitorCmd() *cobra.Command {
 	scan := &cobra.Command{Use: "scan", Short: "run a full scan now (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.MonitorScanInfo
-			return e.call(api.OpMonitorScan, api.Empty{}, &r, func() {
+			return e.call(api.OpServiceMonitorScan, api.Empty{}, &r, func() {
 				fmt.Fprintf(e.out, "scan complete=%v entries=%d findings=%d\n", r.Complete, r.Entries, r.Findings)
 			})
 		}}
 	check := &cobra.Command{Use: "check NAME", Short: "post-deploy health check (exit 0 pass, 1 warning, 2 fail)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.MonitorCheckResult
-			if err := e.call(api.OpMonitorCheck, api.MonitorCheckParams{Name: a[0], WindowSeconds: window}, &r, func() {
+			if err := e.call(api.OpServiceMonitorCheck, api.MonitorCheckParams{Name: a[0], WindowSeconds: window}, &r, func() {
 				var rows [][]string
 				for _, c := range r.Checks {
 					rows = append(rows, []string{c.Status, c.Name, c.Detail})
@@ -107,5 +135,28 @@ func (e *env) monitorCmd() *cobra.Command {
 			return nil
 		}}
 	check.Flags().IntVar(&window, "window", 0, "stability window in seconds (default 10)")
-	return group("monitor", "watch the managed root (report only)", items, findings, scan, check)
+	observe := &cobra.Command{Use: "observe PATH", Short: "one-shot check of a path or candidate (admin; does not register)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			var r api.MonitorObserveResult
+			return e.call(api.OpServiceMonitorObserve, api.MonitorObserveParams{Path: a[0]}, &r, func() {
+				var rows [][]string
+				for _, c := range r.Checks {
+					rows = append(rows, []string{c.Status, c.Name, c.Detail})
+				}
+				e.table("STATUS\tCHECK\tDETAIL", rows)
+				fmt.Fprintf(e.out, "observe %s: %s\n", r.Path, r.Status)
+			})
+		}}
+	history := &cobra.Command{Use: "history NAME", Short: "resource history samples for a service", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			var r api.ServiceMonitorHistoryResult
+			return e.call(api.OpServiceMonitorHistory, api.ServiceMonitorHistoryParams{Name: a[0]}, &r, func() {
+				var rows [][]string
+				for _, p := range r.Points {
+					rows = append(rows, []string{ms(p.At), fmt.Sprintf("%.2f", p.CPU), strconv.FormatInt(p.Memory, 10)})
+				}
+				e.table("AT\tCPU\tMEMORY", rows)
+			})
+		}}
+	return group("monitor", "behavior monitoring and resource history", findings, scan, check, observe, history)
 }

@@ -20,7 +20,7 @@ func controlContracts() []module.Contract {
 		{Name: "setting", Owns: []string{"settings.values", "settings.account-values", "settings.policies"}, Provides: []string{"setting.values"}, Requires: []string{"control.store", "machine.link"}},
 		{Name: "audit.authz", Owns: []string{"audit.chain"}, Provides: []string{"audit.records"}, Requires: []string{"control.store", "clock"}},
 		{Name: "feed", Owns: []string{"event.cursor"}, Provides: []string{"events.feed"}, Requires: []string{"control.store", "clock", "machine.link", "events.publisher"}},
-		{Name: "monitor", Owns: []string{"monitor.findings"}, Provides: []string{"monitor.findings"}, Requires: []string{"control.store", "clock", "notifications.send", "events.publisher"}},
+		{Name: "monitor", Owns: []string{"service.monitor.findings"}, Provides: []string{"service.monitor.findings"}, Requires: []string{"control.store", "clock", "notifications.send", "events.publisher"}},
 		{Name: "reconcile", Owns: []string{"reconcile.drift"}, Provides: []string{"reconcile.run"}, Requires: []string{"control.store", "clock", "machine.link", "notifications.send", "events.publisher", "setting.values", "service.records"}},
 		{Name: "service", Owns: []string{"service.records", "service.grants", "service.compose-versions"}, Provides: []string{"service.records", "service.redelivery"}, Requires: []string{"control.store", "clock", "machine.link", "events.publisher", "notifications.send", "secret.metadata"}},
 		{Name: "account", Provides: []string{"account.operations"}, Requires: []string{"control.store", "clock", "machine.link", "identity.members", "sshkey.operations", "events.publisher"}},

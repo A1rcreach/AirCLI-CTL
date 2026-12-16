@@ -80,10 +80,10 @@ func TestReadOnlyWebOnly(t *testing.T) {
 	const sysSet = `{"key":"cert.notice_days","value":30}`
 	const theme = `{"key":"ui.theme","value":"light"}`
 	// a forwarded daemon write needs its exported tier, a CTL write its own
-	if e := call(api.OpMonitorScan, "{}", ""); Code(e) != api.CodeInvalid {
+	if e := call(api.OpServiceMonitorScan, "{}", ""); Code(e) != api.CodeInvalid {
 		t.Fatalf("forwarded web write without confirmation: %+v", e)
 	}
-	if e := call(api.OpMonitorScan, "{}", "standard:"+string(api.OpMonitorScan)); e != nil {
+	if e := call(api.OpServiceMonitorScan, "{}", "standard:"+string(api.OpServiceMonitorScan)); e != nil {
 		t.Fatalf("confirmed forwarded web write: %+v", e)
 	}
 	if e := call(api.OpSettingSystemSet, sysSet, "standard:"+string(api.OpSettingSystemSet)); Code(e) != api.CodeInvalid {
@@ -101,7 +101,7 @@ func TestReadOnlyWebOnly(t *testing.T) {
 		}
 	}
 	w.CTL.Dispatcher.WebReadOnly = true
-	if e := call(api.OpMonitorScan, "{}", "standard:"+string(api.OpMonitorScan)); Code(e) != api.CodeDenied {
+	if e := call(api.OpServiceMonitorScan, "{}", "standard:"+string(api.OpServiceMonitorScan)); Code(e) != api.CodeDenied {
 		t.Errorf("forwarded web write in read-only mode: %+v", e)
 	}
 	if e := call(api.OpSettingSystemSet, sysSet, "critical:"+string(api.OpSettingSystemSet)); Code(e) != api.CodeDenied {
@@ -119,6 +119,6 @@ func TestReadOnlyWebOnly(t *testing.T) {
 	if e := call(api.OpGatewayStatus, "{}", ""); e != nil {
 		t.Errorf("forwarded web read in read-only mode: %+v", e)
 	}
-	w.Must("alice", api.OpMonitorScan, api.Empty{}, nil)
+	w.Must("alice", api.OpServiceMonitorScan, api.Empty{}, nil)
 	w.Must("alice", api.OpSettingSystemSet, api.SettingSetParams{Key: "cert.notice_days", Value: []byte("40")}, nil)
 }

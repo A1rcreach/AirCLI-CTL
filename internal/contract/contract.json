@@ -1519,82 +1519,6 @@
     "ref": "WhoamiResult"
    }
   },
-  "monitor.check": {
-   "class": "service-op",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "service",
-    "field": "name"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "MonitorCheckParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "MonitorCheckResult"
-   }
-  },
-  "monitor.findings": {
-   "class": "admin-only",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "MonitorFindingsParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "MonitorFindingsResult"
-   }
-  },
-  "monitor.items": {
-   "class": "admin-only",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "none",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "MonitorItemsParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "MonitorItemsResult"
-   }
-  },
-  "monitor.scan": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "standard",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "none",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "Empty"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "MonitorScanInfo"
-   }
-  },
   "notify.count": {
    "class": "self",
    "effect": "read",
@@ -2450,6 +2374,63 @@
     "ref": "OpResult"
    }
   },
+  "service.discovery.config.get": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "DiscoveryConfigResult"
+   }
+  },
+  "service.discovery.config.set": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "DiscoveryConfigParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "DiscoveryConfigResult"
+   }
+  },
+  "service.discovery.items": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "MonitorItemsParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "MonitorItemsResult"
+   }
+  },
   "service.enable": {
    "class": "service-op",
    "effect": "write",
@@ -2980,6 +2961,101 @@
    "result": {
     "kind": "ref",
     "ref": "LogsResult"
+   }
+  },
+  "service.monitor.check": {
+   "class": "service-op",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "MonitorCheckParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "MonitorCheckResult"
+   }
+  },
+  "service.monitor.findings": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "MonitorFindingsParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "MonitorFindingsResult"
+   }
+  },
+  "service.monitor.history": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceMonitorHistoryParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ServiceMonitorHistoryResult"
+   }
+  },
+  "service.monitor.observe": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "MonitorObserveParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "MonitorObserveResult"
+   }
+  },
+  "service.monitor.scan": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "MonitorScanInfo"
    }
   },
   "service.redeliver": {
@@ -7362,6 +7438,30 @@
     "optional": false
    }
   ],
+  "DiscoveryConfigParams": [
+   {
+    "name": "directories",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "DiscoveryConfigResult": [
+   {
+    "name": "directories",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
   "DockerImage": [
    {
     "name": "id",
@@ -10372,6 +10472,42 @@
     "optional": true
    }
   ],
+  "MonitorObserveParams": [
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "MonitorObserveResult": [
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "checks",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "MonitorCheckItem"
+     }
+    },
+    "optional": false
+   }
+  ],
   "MonitorScanInfo": [
    {
     "name": "mode",
@@ -10419,6 +10555,27 @@
     "name": "error",
     "type": {
      "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "max_depth",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "max_entries",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "budget_ms",
+    "type": {
+     "kind": "integer"
     },
     "optional": true
    }
@@ -12676,6 +12833,43 @@
     "optional": false
    }
   ],
+  "ServiceHistoryConfig": [
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "interval",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "raw_retention",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "aggregate",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "agg_retention",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
   "ServiceInfo": [
    {
     "name": "name",
@@ -12888,6 +13082,87 @@
      "kind": "array",
      "elem": {
       "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "history",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceHistoryConfig"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceMonitorHistoryParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "since",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "until",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "limit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "ServiceMonitorHistoryPoint": [
+   {
+    "name": "at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "cpu",
+    "type": {
+     "kind": "number"
+    },
+    "optional": false
+   },
+   {
+    "name": "memory",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceMonitorHistoryResult": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "points",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ServiceMonitorHistoryPoint"
      }
     },
     "optional": false

@@ -401,14 +401,14 @@ func TestDockerMonitor(t *testing.T) {
 		t.Fatalf("container mount not attributed: %+v", findings(t, w, true))
 	}
 	var r api.MonitorCheckResult
-	w.Must("alice", api.OpMonitorCheck, api.MonitorCheckParams{Name: "web"}, &r)
+	w.Must("alice", api.OpServiceMonitorCheck, api.MonitorCheckParams{Name: "web"}, &r)
 	if r.Status == "fail" {
 		t.Fatalf("healthy container: %+v", r)
 	}
 	c, _ := w.Docker.ContainerByName("web")
 	c.Status, c.Health = "exited", ""
 	w.Docker.Set(c)
-	w.Must("alice", api.OpMonitorCheck, api.MonitorCheckParams{Name: "web"}, &r)
+	w.Must("alice", api.OpServiceMonitorCheck, api.MonitorCheckParams{Name: "web"}, &r)
 	if r.Status != "fail" {
 		t.Fatalf("exited container: %+v", r)
 	}

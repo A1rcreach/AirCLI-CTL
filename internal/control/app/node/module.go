@@ -36,6 +36,8 @@ type Module struct {
 	EnrollDial EnrollDialer
 	// OutboundDial opens a hub session for spoke-side confirm reports.
 	OutboundDial DialFunc
+	// Inventory builds the non-authoritative directory snapshot pushed each heartbeat.
+	Inventory InventorySource
 }
 
 // Name is the module name.

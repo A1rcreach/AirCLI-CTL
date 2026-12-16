@@ -249,6 +249,10 @@ func (p *TLSSessionPeer) DesiredAck(ctx context.Context, params api.NodeDesiredA
 	return p.call(ctx, api.OpNodeDesiredAck, params, &api.OpResult{})
 }
 
+func (p *TLSSessionPeer) InventoryReport(ctx context.Context, params api.NodeInventoryReportParams) error {
+	return p.call(ctx, api.OpNodeInventoryReport, params, &api.OpResult{})
+}
+
 func (p *TLSSessionPeer) Close() error { return p.Conn.Close() }
 
 // BootstrapJoin dials the hub without a client cert and runs node.join.

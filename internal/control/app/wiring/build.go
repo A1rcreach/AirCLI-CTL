@@ -222,6 +222,7 @@ func Build(d Deps) (*App, error) {
 			Gateway: View(d.Store, func(tx port.Tx) port.GatewayRepo { return tx }),
 		}}
 	svcs.RestoreConfirm = nodeMod
+	nodeMod.Inventory = node.ServiceListInventory{List: svcs.ServiceList}
 	modules := []module.Module{id, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod}
 	ops, err := Ops(modules...)
 	if err != nil {

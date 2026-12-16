@@ -619,6 +619,7 @@ func driveNode(t *testing.T, hub, local *nodemod.Module, nodeID string) error {
 			return err
 		})
 	}
+	local.PushInventory(context.Background(), peer, nodeID)
 	hb, err := peer.Heartbeat(context.Background(), api.NodeHeartbeatParams{NodeID: nodeID, AppliedGen: applied})
 	if err != nil {
 		return err

@@ -30,6 +30,11 @@ func (p *InprocPeer) DesiredAck(ctx context.Context, params api.NodeDesiredAckPa
 	return err
 }
 
+func (p *InprocPeer) InventoryReport(ctx context.Context, params api.NodeInventoryReportParams) error {
+	_, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeInventoryReport, &params)
+	return err
+}
+
 func (p *InprocPeer) Close() error { return nil }
 
 // SpokeDial dials in-process using the spoke's enrolled node id.

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/x509"
-	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"time"
@@ -19,6 +18,7 @@ type SessionPeer interface {
 	Heartbeat(ctx context.Context, p api.NodeHeartbeatParams) (api.NodeHeartbeatResult, error)
 	WorkReport(ctx context.Context, p api.NodeWorkReportParams) error
 	DesiredAck(ctx context.Context, p api.NodeDesiredAckParams) error
+	InventoryReport(ctx context.Context, p api.NodeInventoryReportParams) error
 	Close() error
 }
 
@@ -113,7 +113,8 @@ func (s *SpokeLoop) sessionOnce(ctx context.Context) error {
 }
 
 // drivePeer runs heartbeat / desired / work / report against peer until ctx ends.
-// localHub also reports a small inventory summary so the directory stays fresh.
+// Every node (hub local and remote) pushes the same inventory snapshot before
+// heartbeat; inventory generation/report failures never abort the session.
 func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caPEM string, hbSec int, localHub bool) error {
 	var appliedGen int64
 	var hubPub ed25519.PublicKey
@@ -132,13 +133,7 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 		if err := s.Module.FlushPendingConfirms(ctx, peer); err != nil {
 			return err
 		}
-		if localHub {
-			invObj := map[string]any{"role": "hub", "capabilities": s.Caps}
-			inv, _ := json.Marshal(invObj)
-			if _, err := s.Module.SessionCall(ctx, nodeID, api.OpNodeInventoryReport, &api.NodeInventoryReportParams{NodeID: nodeID, InventoryJSON: string(inv)}); err != nil {
-				return err
-			}
-		}
+		s.Module.PushInventory(ctx, peer, nodeID)
 		hb, err := peer.Heartbeat(ctx, api.NodeHeartbeatParams{NodeID: nodeID, AppliedGen: appliedGen, Capabilities: s.Caps})
 		if err != nil {
 			return err

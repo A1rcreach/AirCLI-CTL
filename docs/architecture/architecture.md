@@ -499,10 +499,13 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 一个平台（Hub）汇总多台机器；每个节点的服务清单仍是本机权威，Hub 只保存名录与非权威的库存摘要快照。
 
-- 登记：Hub 发 join token（once/reusable）；节点出示 token 与 ed25519 公钥，换取 node_id、平台 CA 与节点证书。平台 CA 与本机链路 CA（linkca）分离。
-- 连接：默认节点出站连 Hub；当前实现把 join/心跳/上报/期望拉取落在控制面 node.* API。持续出站会话与远程投递循环按设计接入。
+- 登记：Hub 发 join token（once/reusable）；节点出示 token 与 ed25519 公钥，换取 node_id、平台 CA 与节点证书。`node.enroll` 必须带管理员核对过的 `ca_fingerprint`，加入前先钉住平台 CA；本地保存的 Hub 地址始终是管理员填写的地址。平台 CA 与本机链路 CA（linkca）分离。
+- 连接：节点出站连 Hub，走 TLS 1.3 mTLS 节点会话（`control/server/nodesession.go`，监听地址由 `node_hub.listen` 配置）；会话身份取客户端证书 CN `node:<node_id>`，证书由平台 CA 校验。`SpokeLoop`（`cmd/airctl` 启动）按心跳周期循环：先上报库存摘要，再心跳；心跳结果带回待应用的 Desired 与待执行的 work[]，节点执行后用 work.report 回报。断线按指数退避重连。join、心跳、库存上报、Desired 拉取/确认、work 回报都只在节点会话上可用，不走公开 API。
+- Hub 本机：启用 Hub 时，运行 Hub 的机器以名 `localhost`、`labels.role=hub` 写入名录，`node.hub.status.node_id` 返回它的 node_id，可用于同步和异地恢复的源或目标。Hub 保持启用时重复 enable 复用同一 node_id。本机的 `SpokeLoop` 用进程内 `InprocPeer` 走同一套 SessionCall / ExecuteWork / 回报处理，不经 mTLS 回连自己。关闭 Hub 时删除本机名录行；再次启用时本机拿到新的 node_id。
+- 角色互斥：已登记到别的 Hub 的机器启用本机 Hub 会被拒绝；Hub 启用中的机器向别的 Hub 登记也会被拒绝。
+- 关闭与再次启用 Hub：关闭只是停止对外服务，不废弃这个平台。关闭会清掉 Hub 服务端证书、监听地址和本机节点，远端节点、加入令牌和任务记录保留。平台 CA 与签名密钥保存在 `node_platform_keys`，再次启用时若已存在就继续使用，不重新生成；服务端证书已被清掉时用原 CA 重新签发。因此已加入的远端节点用原证书即可重新连上，名录中的节点编号不变，管理员记下的平台 CA 指纹也不变。
+- 库存摘要：每个节点（Hub 本机与远端）用同一套逻辑，从本机 `service.list` 视图生成 `{"services":[{name,kind,runtime,origin,installed,phase?,ports?}]}`，每个心跳周期经 `node.inventory.report` 上报；Hub 写入 `inventory_json` 与 `inventory_as_of`。生成或上报失败时忽略错误，不更新快照，也不打断心跳、Desired 与任务投递，下一周期重试。
 - 期望状态：node.desired.submit 签发带 generation 的 Ed25519 签名信封；节点 get/ack；严格 CAS。不做自动 GitOps reconcile。
-- 可选同步：node.sync.* 两阶段任务，对象限于可移植种类（角色模板、setting policy、网关站点定义）；默认冲突 reject。
-- 异地恢复：node.restore.* 编排服务归档跨节点；要求 content sha256 与 remap；不做整库克隆或自动故障转移。
-- 包：control/domain/node、control/app/node、control/port.NodeRepo、adapter/sqlite 表、primitive/platsign。
-
+- 可选同步：node.sync.* 两阶段任务，对象限于可移植种类（角色模板、setting policy、网关站点定义）；默认冲突 reject。源节点经心跳取 extract work，目标节点取 apply work，Hub 本机作为源或目标时同样如此。
+- 异地恢复：node.restore.* 编排服务归档跨节点；要求 content sha256 与 remap；不做整库克隆或自动故障转移。目标收齐归档与 remaps 旁路后为 `staged`，任务停在 `committing`；管理员在目标本机执行带该旁路的 `service.restore` 后，确认先落盘再回报 Hub（kind `confirm`），成功才记 `applied`，全部 applied 后任务 succeeded。取消后 Hub 向目标下发 abort 清理暂存；取消后迟到的 apply 若重新写入暂存，会再次下发 abort。确认与清理对 Hub 本机目标同样生效。
+- 包：control/domain/node、control/app/node、control/port.NodeRepo、adapter/sqlite 表、control/server 节点会话、primitive/platsign。

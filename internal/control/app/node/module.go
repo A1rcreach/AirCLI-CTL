@@ -162,24 +162,36 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 			}
 			return r.HubPut(st)
 		}
-		pub, priv, err := platsign.Generate(m.rand())
+		// Disabling the hub stops serving; it does not retire the platform.
+		// Reuse the stored platform CA and signing key so nodes that joined
+		// before keep their certificates and the recorded CA fingerprint.
+		priv, caPEM, haveKey, err := r.PlatformKeyGet()
 		if err != nil {
 			return err
 		}
-		caPEM, err := m.selfSignedCA(ed25519.PrivateKey(priv), now)
-		if err != nil {
-			return err
+		if !haveKey {
+			_, priv, err = platsign.Generate(m.rand())
+			if err != nil {
+				return err
+			}
+			caPEM, err = m.selfSignedCA(ed25519.PrivateKey(priv), now)
+			if err != nil {
+				return err
+			}
+			if err := r.PlatformKeyPut(priv, caPEM); err != nil {
+				return err
+			}
 		}
-		if err := r.PlatformKeyPut(priv, caPEM); err != nil {
-			return err
-		}
-		_ = pub
-		srvCert, srvKey, err := issueHubServerCert(m.rand(), ed25519.PrivateKey(priv), caPEM, now)
-		if err != nil {
-			return err
+		srvCert, srvKey := st.HubServerCertPEM, st.HubServerKeyPEM
+		if srvCert == "" || srvKey == "" {
+			srvCert, srvKey, err = issueHubServerCert(m.rand(), ed25519.PrivateKey(priv), caPEM, now)
+			if err != nil {
+				return err
+			}
 		}
 		listen := p.Listen
 		endpoint := listen
+		// The local directory node gets a fresh node_id on every enable.
 		st = dn.HubState{Mode: dn.HubOn, CACertPEM: caPEM, HeartbeatSec: hb, OfflineSec: off, UpdatedAt: now, Listen: listen, HubEndpoint: endpoint, HubServerCertPEM: srvCert, HubServerKeyPEM: srvKey}
 		if err := m.ensureLocalHubNode(r, &st, now); err != nil {
 			return err

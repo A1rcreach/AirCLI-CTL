@@ -105,7 +105,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	backends := spi.NewBackendSet(
 		&systemd.Backend{Units: units, UnitFiles: unitFiles, Protected: []string{install.ServiceUnit, ctlUnit(cfg)}, Clock: clk},
 		&docker.Backend{Socket: cfg.Runtimes.Docker.Socket, EngineUnit: cfg.Runtimes.Docker.EngineUnit, SocketUnit: cfg.Runtimes.Docker.SocketUnit,
-			DaemonJSON: cfg.Runtimes.Docker.DaemonJSON, Units: units, Clock: clk},
+			DaemonJSON: cfg.Runtimes.Docker.DaemonJSON, Units: units, Clock: clk, Archives: l.Archives()},
 		&kube.Backend{Kubeconfig: cfg.Runtimes.Kube.Kubeconfig, Namespaces: cfg.Runtimes.Kube.Namespaces, AllowRemote: cfg.Runtimes.Kube.AllowRemote, Clock: clk},
 	)
 	creds := &creds.SystemdCreds{Binary: "/usr/bin/systemd-creds"}

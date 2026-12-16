@@ -401,7 +401,7 @@ func TestWritePlanStepOrder(t *testing.T) {
 	expectSteps(t, "restart (desired unchanged)", w.plans.last(), reg, string(api.IntentServiceRestart))
 	w.must(api.OpServiceStop, &api.NameParams{Name: "web"})
 	expectSteps(t, "stop (desired changes)", w.plans.last(), reg, string(api.IntentServiceStop))
-	w.must(api.OpServiceBackup, &api.NameParams{Name: "web"})
+	w.must(api.OpServiceBackup, &api.ServiceBackupParams{Name: "web"})
 	expectSteps(t, "backup", w.plans.last(), reg, string(api.IntentServiceBackup))
 	w.mach.obs["web"] = observed("stopped", w.record("web").ArtifactDigest)
 	w.must(api.OpServiceUninstall, &api.ServiceUninstallParams{Name: "web"})

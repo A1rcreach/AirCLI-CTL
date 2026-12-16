@@ -97,6 +97,37 @@ func (c Client) Do(ctx context.Context, method, path, contentType string, body [
 	return out, nil
 }
 
+// Upload sends a request whose body is read from body as it goes (an
+// archive) and reads the answer like Do.
+func (c Client) Upload(ctx context.Context, method, path, contentType string, body io.Reader) (Response, error) {
+	timeout, limit := c.Timeout, c.Limit
+	if limit <= 0 {
+		limit = 4 << 20
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://localhost"+path, body)
+	if err != nil {
+		return Response{}, err
+	}
+	for k, v := range c.Header {
+		req.Header[k] = v
+	}
+	req.Header.Set("Content-Type", contentType)
+	res, err := c.http(timeout).Do(req)
+	if err != nil {
+		return Response{}, err
+	}
+	defer res.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(res.Body, limit+1))
+	if err != nil {
+		return Response{}, err
+	}
+	out := Response{Status: res.StatusCode, Header: res.Header, Body: b}
+	if int64(len(b)) > limit {
+		out.Body, out.Cut = b[:limit], true
+	}
+	return out, nil
+}
+
 // Stream sends a request whose answer is read as it arrives (an event
 // feed, a log, a pull's progress; body nil = none, else JSON); it ends
 // when ctx ends or the server closes. The caller closes the body. A

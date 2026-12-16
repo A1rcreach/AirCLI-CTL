@@ -150,6 +150,8 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpServiceSandboxGrant, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.grantSandbox},
 		{Op: api.OpServiceSandboxRevoke, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.revoke(svc.GrantSandbox)},
 		{Op: api.OpSystemStatus, Class: pub, Effect: r, Resource: none, Handler: m.statusAll},
+		{Op: api.OpServiceRestore, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.restore},
+		{Op: api.OpServiceTemplateList, Class: pub, Effect: r, Resource: none, Handler: m.templateList},
 		{Op: api.OpServiceComposeHistory, Class: pub, Effect: r, Resource: one, Handler: m.composeHistory},
 		{Op: api.OpServiceComposeShow, Class: svcOp, Effect: r, Resource: one, Handler: m.composeShow},
 		{Op: api.OpServiceComposeImport, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.composeImport},
@@ -175,6 +177,10 @@ func targetName(params any) string {
 	case *api.ExecParams:
 		return p.Name
 	case *api.ComposeShowParams:
+		return p.Name
+	case *api.ServiceBackupParams:
+		return p.Name
+	case *api.ServiceRestoreParams:
 		return p.Name
 	case *api.ComposeImportParams:
 		return p.Name

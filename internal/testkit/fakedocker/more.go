@@ -13,7 +13,7 @@ import (
 // serveMore answers the writes beyond start, stop and restart and the
 // image and disk endpoints; false: not one of them.
 func (e *Engine) serveMore(w http.ResponseWriter, r *http.Request, path string) bool {
-	if e.serveObjects(w, r, path) || e.serveExec(w, r, path) {
+	if e.serveObjects(w, r, path) || e.serveExec(w, r, path) || e.serveArchive(w, r, path) {
 		return true
 	}
 	q := r.URL.Query()
@@ -40,7 +40,12 @@ func (e *Engine) serveMore(w http.ResponseWriter, r *http.Request, path string) 
 				fail(w, http.StatusNotFound, "No such image: "+strings.TrimSuffix(rest, "/json"))
 				return true
 			}
-			answer(w, map[string]any{"Id": i.ID, "RepoTags": i.Tags, "Size": i.Size})
+			digests := []string{}
+			if i.Digest != "" && len(i.Tags) > 0 {
+				repo, _, _ := strings.Cut(i.Tags[0], ":")
+				digests = append(digests, repo+"@"+i.Digest)
+			}
+			answer(w, map[string]any{"Id": i.ID, "RepoTags": i.Tags, "RepoDigests": digests, "Size": i.Size})
 		case r.Method == http.MethodPost && strings.HasSuffix(rest, "/tag"):
 			e.tag(w, strings.TrimSuffix(rest, "/tag"), q.Get("repo")+":"+q.Get("tag"))
 		case r.Method == http.MethodDelete:

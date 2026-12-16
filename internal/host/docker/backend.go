@@ -45,6 +45,9 @@ type Backend struct {
 	// and stops it (D-Bus).
 	Units spi.UnitControl
 	Clock clock.Clock
+	// Archives is the host agent's archive directory: backup writes a
+	// service's archives in <Archives>/<service>/ ("" = no backup).
+	Archives string
 
 	once   sync.Once
 	engine *engine

@@ -383,13 +383,20 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 // it as the registered run identity and publishes the archive under its
 // backups directory).
 func (m *Module) backup(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+	p := c.Params.(*api.ServiceBackupParams)
+	name := p.Name
 	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
 	if err := stale(c, rec); err != nil {
 		return nil, err
+	}
+	if d := rec.Spec.Runtime.Docker; d != nil {
+		return m.backupContainer(c, rec, p.Mounts)
+	}
+	if len(p.Mounts) > 0 {
+		return nil, fault.New(fault.Invalid, "service %s is a systemd service: its archive is its service directory (no mounts)", name)
 	}
 	if !rec.Renders() {
 		return nil, fault.New(fault.Conflict, "service %s is %s %s and has no service directory", name, rec.Origin, rec.Spec.Runtime.Kind)

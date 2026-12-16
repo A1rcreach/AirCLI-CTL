@@ -55,7 +55,11 @@ var PodmanRuntimeOff = map[string]string{extEngineShow: NoDaemonJSON, extEngineP
 const NoPodmanLogClear = "podman writes the container log in its own format, not a json-file AirCreach can clear"
 
 // PodmanServiceOff are the service-scope extensions Podman lacks.
-var PodmanServiceOff = map[string]string{extLogsClear: NoPodmanLogClear}
+var PodmanServiceOff = map[string]string{extLogsClear: NoPodmanLogClear, extImageCheck: NoPodmanImageCheck}
+
+// NoPodmanImageCheck: Podman's compatibility API is not known to answer
+// GET /distribution (not measured), so the update hint is off there.
+const NoPodmanImageCheck = "podman: the registry digest check (GET /distribution) is not offered on Podman"
 
 // engineConfig is api.ExtEngineConfig: the whitelisted daemon.json keys.
 type engineConfig struct {

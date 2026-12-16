@@ -126,7 +126,7 @@
 | `airctl secret set NAME [flags]` | --from-stdin --note --yes | store a new secret (value from the terminal or --from-stdin, never an argument) |
 | `airctl secret show NAME [flags]` |  | one secret's metadata and versions |
 | `airctl service adopt (UNIT | --container NAME | --workload NS/KIND/NAME | --process PID [--env NAME]...) [flags]` | --container --dry-run --env --kind --name --process --workload --yes | take over an external unit, a container, a Kubernetes workload or a process (admin): shows what is recorded, then asks |
-| `airctl service backup NAME [flags]` | --yes | archive the service directory as the service user |
+| `airctl service backup NAME [flags]` | --mount --yes | archive the service (a systemd service's directory; a container's configuration and mount data) |
 | `airctl service builtin list [flags]` |  | airctl's own services (the control service) and the commands that manage them |
 | `airctl service candidates [flags]` |  | objects of the runtimes no service records (admin) |
 | `airctl service compose history NAME [flags]` |  | recorded versions of the project's compose files |
@@ -139,10 +139,12 @@
 | `airctl service disable NAME [flags]` | --yes | disable the unit |
 | `airctl service enable NAME [flags]` | --yes | enable the unit |
 | `airctl service export NAME [flags]` |  | a managed container as docker run and compose (read only) |
+| `airctl service ext docker backup list NAME [flags]` | --params | docker backup.list |
 | `airctl service ext docker compose files NAME [flags]` | --params | docker compose.files |
 | `airctl service ext docker compose rebuild NAME [flags]` | --params --yes | docker compose.rebuild |
 | `airctl service ext docker compose show NAME [flags]` | --params | docker compose.show |
 | `airctl service ext docker exec NAME -- CMD [ARG...] [flags]` | --no-tty --user --yes | run a command in a docker service's container (an audited session) |
+| `airctl service ext docker image check NAME [flags]` | --params | docker image.check |
 | `airctl service ext docker kill NAME [flags]` | --params --yes | docker kill |
 | `airctl service ext docker logs clear NAME [flags]` | --params --yes | docker logs.clear |
 | `airctl service ext docker logs export NAME [flags]` | --params | docker logs.export |
@@ -166,6 +168,7 @@
 | `airctl service register NAME [flags]` | --container --external-dep --kind --monitor-path --note --port --run-group --run-user --unit --workload --yes | record a service airctl only supervises (admin) |
 | `airctl service reload NAME [flags]` | --yes | reload the unit (its reload command) |
 | `airctl service restart NAME [flags]` | --yes | restart the unit |
+| `airctl service restore NAME ARCHIVE [flags]` | --mount --yes | put an archive's mount data back into a docker service's container (admin, final) |
 | `airctl service run-as grant NAME [flags]` | --group --reason --user --yes | grant the contract's run-as identity (admin) |
 | `airctl service run-as revoke NAME [flags]` | --yes | revoke the run-as exception |
 | `airctl service sandbox grant NAME [flags]` | --reason --yes | grant the contract's relaxed hardening (admin) |
@@ -175,6 +178,7 @@
 | `airctl service stats NAME [flags]` |  | a resource sample of the service |
 | `airctl service status NAME [flags]` |  | service record and live state |
 | `airctl service stop NAME [flags]` | --yes | stop the unit |
+| `airctl service template list [ID] [flags]` |  | built-in templates of managed containers (with ID: its contract as JSON) |
 | `airctl service uninstall NAME [flags]` | --no-restart --restart --yes | remove airctl's drop-in: a managed unit is stopped, disabled and removed; an adopted unit is released, restarted with its vendor settings only if chosen (--restart/--no-restart; record kept) |
 | `airctl service unit NAME [flags]` |  | full unit text (admin) |
 | `airctl service update NAME [flags]` | --from-file --revision --yes | replace a service's contract (compare-and-swap) |

@@ -257,7 +257,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 
 ## 5. 明确不做（非目标）
 
-- **部署前备份**：不做（用户决定"预部署备份不做"）。手动 `service.backup`（打包服务目录）只做这一件事。收编外部 unit 时保存的原文是 adopt/restore 的撤销材料，不是备份功能。控制面的定期备份（数据库快照、保留策略）在规划里（§10、`modules.md` §10），它不是部署前备份，也不替代 `service.backup`。
+- **部署前备份**：不做（用户决定"预部署备份不做"）。手动 `service.backup`（systemd 服务打包服务目录；Docker 容器服务归档容器配置与所选挂载的数据）只做这一件事。收编外部 unit 时保存的原文是 adopt/restore 的撤销材料，不是备份功能。控制面的定期备份（数据库快照、保留策略）在规划里（§10、`modules.md` §10），它不是部署前备份，也不替代 `service.backup`。
 - **spec 版本号**：spec 没有 `version`/`apiVersion` 字段；数据库只有 `revision`（CAS 用），不做 spec 历史。
 - **依赖强制**：`depends_on` 只存储、校验格式、展示；不生成 `After=/Requires=`、不排序启动、不参与漂移。
 - **告警**：不做阈值、不做升级、不做外发；通知模块只是收件箱。
@@ -314,7 +314,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 后端（运行时策略） | `internal/spi`、`host/systemd` | `spi.Backend`、`spi.Stats`、`spi.BackendSet` | — | — | — |
 | 错误种类 / 错误码 | `fault` / `api` | `fault.Kind` / `api.Code` | — | — | — |
 
-说明：`service.backup`（打包某个服务目录）与 `backup.*`（airctl 控制面的备份）是两个概念：前者属于服务，后者是独立模块，名字上用 op 前缀区分，不互为别名。
+说明：`service.backup`（打包某个服务：服务目录，或容器配置加挂载数据）与 `backup.*`（airctl 控制面的备份）是两个概念：前者属于服务，后者是独立模块，名字上用 op 前缀区分，不互为别名。
 
 
 ### 8.1 规划（未实现）：术语

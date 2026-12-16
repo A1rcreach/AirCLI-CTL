@@ -212,7 +212,7 @@
 | `secret.set` | admin-only | 写 敏感 | `{name, value, note}` |
 | `secret.show` | admin-only |  | `{name}` |
 | `service.adopt` | admin-only | 写 | `{source, ref, process, env, name, kind, dry_run, preview}` |
-| `service.backup` | service-op | 写 | `{name}` |
+| `service.backup` | service-op | 写 | `{name, mounts}` |
 | `service.builtin.list` | role-read |  | `{}` |
 | `service.candidates` | admin-only |  | `{}` |
 | `service.compose.history` | role-read |  | `{name}` |
@@ -225,10 +225,12 @@
 | `service.disable` | service-op | 写 | `{name}` |
 | `service.enable` | service-op | 写 | `{name}` |
 | `service.export` | role-read |  | `{name}` |
+| `service.ext.docker.backup.list` | role-read |  | `{name}` |
 | `service.ext.docker.compose.files` | service-op |  | `{name}` |
 | `service.ext.docker.compose.rebuild` | service-op | 写 | `{name}` |
 | `service.ext.docker.compose.show` | role-read |  | `{name}` |
 | `service.ext.docker.exec` | admin-only | 写 流式 | `{name, cmd, user, tty, rows, cols}` |
+| `service.ext.docker.image.check` | role-read |  | `{name}` |
 | `service.ext.docker.kill` | service-op | 写 | `{name, signal}` |
 | `service.ext.docker.logs.clear` | service-op | 写 | `{name}` |
 | `service.ext.docker.logs.export` | role-read |  | `{name}` |
@@ -253,6 +255,7 @@
 | `service.register` | admin-only | 写 | `{name, kind, ref, run, ports, paths, external_deps, note}` |
 | `service.reload` | service-op | 写 | `{name}` |
 | `service.restart` | service-op | 写 | `{name}` |
+| `service.restore` | admin-only | 写 | `{name, archive, mounts}` |
 | `service.run_as.grant` | admin-only | 写 | `{name, user, group, reason}` |
 | `service.run_as.revoke` | admin-only | 写 | `{name}` |
 | `service.sandbox.grant` | admin-only | 写 | `{name, reason}` |
@@ -262,6 +265,7 @@
 | `service.stats` | role-read |  | `{name}` |
 | `service.status` | role-read |  | `{name}` |
 | `service.stop` | service-op | 写 | `{name}` |
+| `service.template.list` | role-read |  | `{}` |
 | `service.uninstall` | service-op | 写 | `{name, restart}` |
 | `service.unit` | admin-only |  | `{name}` |
 | `service.update` | service-op | 写 | `{spec, revision}` |

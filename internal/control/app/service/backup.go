@@ -1,0 +1,110 @@
+package service
+
+import (
+	"fmt"
+	"path"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+// dockerContainer checks the record is a docker service with one container (not a
+// compose project), installed when managed.
+func dockerContainer(rec svc.Record) error {
+	d := rec.Spec.Runtime.Docker
+	switch {
+	case d == nil:
+		return fault.New(fault.Unsupported, "service %s is not a docker service", rec.Name())
+	case d.Project != "":
+		return fault.New(fault.Unsupported, "service %s is a compose project: back up or restore its containers as services of their own", rec.Name())
+	case rec.Origin == svc.OriginManaged && !rec.Installed:
+		return fault.New(fault.Conflict, "service %s is not installed: it has no container", rec.Name())
+	}
+	return nil
+}
+
+// backupContainer archives a docker service's container: its
+// configuration and the data of the mounts named (none: every bind and
+// volume mount), one reversible plan step (backup) the host agent writes
+// into its archive directory. The container is read, never changed, so a
+// registered one may be archived too.
+func (m *Module) backupContainer(c *module.Call, rec svc.Record, mounts []string) (any, error) {
+	if err := dockerContainer(rec); err != nil {
+		return nil, err
+	}
+	if len(mounts) > api.BackupMaxMounts {
+		return nil, fault.New(fault.Invalid, "at most %d mounts", api.BackupMaxMounts)
+	}
+	h, err := m.Machine.Host(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	name := rec.Name()
+	file := fmt.Sprintf("%s-%s.tar.gz", name, m.Env.Clock.Now().UTC().Format("20060102T150405"))
+	final := path.Join(h.Backups, name, file)
+	b, err := extStep(name, api.ExtDockerBackup, rec.Spec.Identity(), api.ExtBackupParams{Name: name, Archive: file, Mounts: mounts})
+	if err != nil {
+		return nil, err
+	}
+	st, err := m.keep(c, rec, event{api.EventServiceBackedUp, name, final}, b)
+	if err != nil {
+		return nil, err
+	}
+	return api.OpResult{OpID: st.OpID, Message: "archive " + final, Detail: map[string]string{"path": final, "archive": file}}, nil
+}
+
+// restore puts an archive's mount data back into a docker service's
+// container (adopted, or managed and installed): the container is
+// stopped while it is written and started again when it ran. Final and
+// alone in its plan; the archive must come from the image the container
+// runs (service.restore).
+func (m *Module) restore(c *module.Call) (any, error) {
+	p := c.Params.(*api.ServiceRestoreParams)
+	rec, _, err := m.load(c.Ctx, p.Name)
+	if err != nil {
+		return nil, err
+	}
+	if err := stale(c, rec); err != nil {
+		return nil, err
+	}
+	if err := dockerContainer(rec); err != nil {
+		return nil, err
+	}
+	if why := lifecycleRefusal(rec); why != "" {
+		return nil, fault.New(fault.Conflict, "%s", why)
+	}
+	if p.Archive == "" || path.Base(p.Archive) != p.Archive {
+		return nil, fault.New(fault.Invalid, "%q is not an archive file name (service ext docker backup list)", p.Archive)
+	}
+	if len(p.Mounts) > api.BackupMaxMounts {
+		return nil, fault.New(fault.Invalid, "at most %d mounts", api.BackupMaxMounts)
+	}
+	before, err := m.observe(c.Ctx, p.Name, false)
+	if err != nil {
+		return nil, err
+	}
+	if sup := before.Capabilities.Ext[api.ExtDockerRestore]; !sup.OK {
+		return nil, fault.New(fault.Unsupported, "restore of service %s: %s", p.Name, sup.Reason)
+	}
+	act, err := extStep(p.Name, api.ExtDockerRestore, rec.Spec.Identity(), api.ExtBackupParams{Name: p.Name, Archive: p.Archive, Mounts: p.Mounts})
+	if err != nil {
+		return nil, err
+	}
+	st, err := m.commit(c, change{}, event{api.EventServiceExtApplied, p.Name, api.ExtDockerRestore}, p.Name, rec.Revision, act)
+	if err != nil {
+		return nil, err
+	}
+	return result(st, fmt.Sprintf("archive %s restored into service %s", p.Archive, p.Name)), nil
+}
+
+// templateList lists the built-in templates of managed containers
+// (service.template.list).
+func (m *Module) templateList(*module.Call) (any, error) {
+	out := api.ServiceTemplateListResult{Templates: []api.ServiceTemplate{}}
+	for _, t := range svc.Templates() {
+		out.Templates = append(out.Templates, api.ServiceTemplate{ID: t.ID, Description: t.Description, Spec: SpecToAPI(t.Spec)})
+	}
+	return out, nil
+}

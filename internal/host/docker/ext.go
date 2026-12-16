@@ -45,7 +45,7 @@ const (
 
 // ObjectExtensions are the object-scope extensions Describe reports.
 var ObjectExtensions = []string{extPause, extUnpause, extKill, extTop, extLogsExport, extLogsClear, extRemove, extPurge, extRecreate, extCreate,
-	extNetworkConnect, extNetworkDisconnect, extExec}
+	extNetworkConnect, extNetworkDisconnect, extExec, extBackup, extRestore, extBackups, extImageCheck}
 
 // ExportLimit bounds a log export (bytes of text).
 const ExportLimit = 8 << 20
@@ -103,6 +103,10 @@ func describeExt(o spi.Observation) map[string]spi.Support {
 	out[extNetworkConnect] = when(notStatus+st, st != "removing" && st != "dead")
 	out[extNetworkDisconnect] = out[extNetworkConnect]
 	out[extExec] = when("the container is not running", st == "running")
+	out[extBackup] = when(notStatus+st, st != "removing" && st != "dead")
+	out[extRestore] = out[extBackup]
+	out[extBackups] = yes
+	out[extImageCheck] = yes
 	return out
 }
 
@@ -184,6 +188,10 @@ func (b *Backend) ExtRead(ctx context.Context, r *spi.Ref, name string, params [
 		return json.Marshal(map[string]any{"text": sb.String(), "cut": ch.Cut})
 	case extDF:
 		return b.df(ctx)
+	case extBackups:
+		return b.backups(r, params)
+	case extImageCheck:
+		return b.imageCheck(ctx, r)
 	case extEngineShow, extEnginePreview:
 		return b.engineRead(name, params)
 	}
@@ -316,6 +324,13 @@ func (b *Backend) ExtUndoOf(ctx context.Context, r *spi.Ref, name string, params
 			return nil, err
 		}
 		return []byte("{}"), nil
+	case extBackup:
+		return b.backupUndoOf(r, params)
+	case extRestore:
+		if _, _, _, _, err := b.restoreArchiveTarget(ctx, r, params); err != nil {
+			return nil, err
+		}
+		return []byte("{}"), nil
 	case extRecreate:
 		c, err := object(r, name)
 		if err != nil {
@@ -360,6 +375,10 @@ func imagePath(ref, rest string) string { return "/images/" + ref + rest }
 // ExtAct performs a write.
 func (b *Backend) ExtAct(ctx context.Context, r *spi.Ref, name string, params []byte) (*spi.Ref, error) {
 	switch name {
+	case extBackup:
+		return nil, b.backup(ctx, r, params)
+	case extRestore:
+		return nil, b.restoreArchive(ctx, r, params)
 	case extComposeWrite, extComposeRebuild:
 		p, err := composeRef(r)
 		if err != nil {
@@ -522,6 +541,8 @@ func (b *Backend) clearLog(ctx context.Context, id string) error {
 func (b *Backend) ExtUndo(ctx context.Context, r *spi.Ref, name string, undo []byte) error {
 	e := b.api()
 	switch name {
+	case extBackup:
+		return b.backupUndo(undo)
 	case extComposeWrite:
 		if _, err := composeRef(r); err != nil {
 			return err
@@ -591,6 +612,12 @@ func (b *Backend) ExtDone(ctx context.Context, r *spi.Ref, name string, params [
 		return false, err
 	}
 	switch name {
+	case extBackup:
+		return b.backupDone(params)
+	case extRestore:
+		// what a restore put back cannot be told from what was there: a
+		// crash leaves it not done (running it again is harmless)
+		return false, nil
 	case extComposeWrite:
 		return b.composeDone(params)
 	case extComposeRebuild:

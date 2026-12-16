@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -250,6 +251,20 @@ func status(code int, body []byte) error {
 		return fault.New(fault.NotFound, "docker engine: %s", msg)
 	}
 	return fault.New(fault.ServiceFailed, "docker engine: %d %s", code, msg)
+}
+
+// upload sends a versioned PUT whose body is a tar archive read as it
+// goes (no time limit but ctx: an archive can be large).
+func (e *engine) upload(ctx context.Context, path string, body io.Reader) error {
+	full, err := e.versioned(ctx, path)
+	if err != nil {
+		return err
+	}
+	res, err := unixhttp.Client{Socket: e.socket, Limit: 64 << 10}.Upload(ctx, http.MethodPut, full, "application/x-tar", body)
+	if err != nil {
+		return e.transport(err)
+	}
+	return status(res.Status, res.Body)
 }
 
 // stream opens a versioned streaming GET (logs, events).

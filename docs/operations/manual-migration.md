@@ -702,6 +702,6 @@ COMMIT;
 PRAGMA foreign_key_check;
 ```
    `foreign_key_check` 必须没有输出。
-3. 起控制服务。内置角色 `member` 的托管模板多了两个只读操作（`service.compose.history`、`service.ext.docker.compose.show`），启动后管理员会收到新模板的提示：`airctl access template show` 查看，`airctl access role reset member --expect-version <当前版本>` 采纳，或 `airctl access template dismiss` 保持现有版本。
+3. 起控制服务。内置角色 `member` 的托管模板多了五个只读操作（`service.compose.history`、`service.ext.docker.compose.show`、`service.ext.docker.backup.list`、`service.ext.docker.image.check`、`service.template.list`），启动后管理员会收到新模板的提示：`airctl access template show` 查看，`airctl access role reset member --expect-version <当前版本>` 采纳，或 `airctl access template dismiss` 保持现有版本。
 4. 已经登记或接管的 compose 项目要记下当前文件时，执行 `airctl service compose import <服务名>`。
 

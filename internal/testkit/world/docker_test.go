@@ -256,7 +256,7 @@ func TestDockerAdopt(t *testing.T) {
 		t.Fatalf("adopted container drifted: %+v", drift(t, w, "web"))
 	}
 	for op, code := range map[api.Op]api.Code{api.OpServiceReload: api.CodeUnsupported, api.OpServiceEnable: api.CodeUnsupported,
-		api.OpServiceInstall: api.CodeConflict, api.OpServiceBackup: api.CodeConflict} {
+		api.OpServiceInstall: api.CodeConflict} {
 		if err := w.As("alice", op, api.NameParams{Name: "web"}, nil); Code(err) != code {
 			t.Errorf("%s of an adopted container: %v", op, err)
 		}

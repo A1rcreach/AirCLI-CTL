@@ -2253,7 +2253,7 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "NameParams"
+    "ref": "ServiceBackupParams"
    },
    "result": {
     "kind": "ref",
@@ -2488,6 +2488,25 @@
     "ref": "ServiceExportResult"
    }
   },
+  "service.ext.docker.backup.list": {
+   "class": "role-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtBackupsResult"
+   }
+  },
   "service.ext.docker.compose.files": {
    "class": "service-op",
    "effect": "read",
@@ -2562,6 +2581,25 @@
    "result": {
     "kind": "ref",
     "ref": "ExecFrame"
+   }
+  },
+  "service.ext.docker.image.check": {
+   "class": "role-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ExtImageCheckResult"
    }
   },
   "service.ext.docker.kill": {
@@ -3020,6 +3058,25 @@
     "ref": "OpResult"
    }
   },
+  "service.restore": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceRestoreParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "service.run_as.grant": {
    "class": "admin-only",
    "effect": "write",
@@ -3189,6 +3246,25 @@
    "result": {
     "kind": "ref",
     "ref": "OpResult"
+   }
+  },
+  "service.template.list": {
+   "class": "role-read",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ServiceTemplateListResult"
    }
   },
   "service.uninstall": {
@@ -4545,6 +4621,14 @@
    ]
   },
   {
+   "op": "service.ext.docker.backup.list",
+   "runtime": "docker",
+   "name": "backup.list",
+   "scope": "service",
+   "effect": "read",
+   "params": []
+  },
+  {
    "op": "service.ext.docker.compose.files",
    "runtime": "docker",
    "name": "compose.files",
@@ -4613,6 +4697,14 @@
     }
    ],
    "session": true
+  },
+  {
+   "op": "service.ext.docker.image.check",
+   "runtime": "docker",
+   "name": "image.check",
+   "scope": "service",
+   "effect": "read",
+   "params": []
   },
   {
    "op": "service.ext.docker.kill",
@@ -5968,6 +6060,53 @@
     "name": "disabled",
     "type": {
      "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "BackupArchive": [
+   {
+    "name": "archive",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "size",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "container",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "image",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "mounts",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
     },
     "optional": false
    }
@@ -8033,6 +8172,19 @@
     "optional": false
    }
   ],
+  "ExtBackupsResult": [
+   {
+    "name": "archives",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "BackupArchive"
+     }
+    },
+    "optional": false
+   }
+  ],
   "ExtCall": [
    {
     "name": "runtime",
@@ -8419,6 +8571,39 @@
      "elem": {
       "kind": "string"
      }
+    },
+    "optional": false
+   }
+  ],
+  "ExtImageCheckResult": [
+   {
+    "name": "image",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "local",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "remote",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "update",
+    "type": {
+     "kind": "boolean"
     },
     "optional": false
    }
@@ -12158,6 +12343,25 @@
     "optional": true
    }
   ],
+  "ServiceBackupParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "mounts",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   }
+  ],
   "ServiceCreateParams": [
    {
     "name": "name",
@@ -12824,6 +13028,32 @@
     "optional": false
    }
   ],
+  "ServiceRestoreParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "archive",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "mounts",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   }
+  ],
   "ServiceSelector": [
    {
     "name": "names",
@@ -12979,6 +13209,43 @@
      "kind": "array",
      "elem": {
       "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ServiceTemplate": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "description",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "spec",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceSpec"
+    },
+    "optional": false
+   }
+  ],
+  "ServiceTemplateListResult": [
+   {
+    "name": "templates",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ServiceTemplate"
      }
     },
     "optional": false

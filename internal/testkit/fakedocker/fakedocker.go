@@ -74,6 +74,7 @@ type LogEntry struct {
 // Image is an image the engine holds.
 type Image struct {
 	ID      string
+	Digest  string // the registry's digest of its tag (RepoDigests; GET /distribution)
 	Tags    []string
 	Size    int64
 	Created int64
@@ -122,6 +123,7 @@ type Engine struct {
 	opts     Options
 	subs     map[chan []byte]bool
 	execs    map[string]*Exec
+	data     map[string]map[string]string // mount data: "volume:NAME" or "bind:SOURCE" -> path -> content
 	requests []string
 	srv      *http.Server
 	done     chan error

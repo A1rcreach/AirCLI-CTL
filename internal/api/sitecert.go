@@ -158,7 +158,7 @@ type CertListResult struct {
 }
 
 // CertImportParams imports a certificate and its private key. The key is
-// plaintext: the op is Sensitive and Redacted drops it.
+// plaintext: the op is Sensitive; Document drops the key.
 type CertImportParams struct {
 	Name  string `json:"name" audit:"keep"`
 	Chain string `json:"chain" audit:"keep"`

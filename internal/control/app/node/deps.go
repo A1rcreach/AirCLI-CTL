@@ -27,11 +27,12 @@ type ArchiveStore interface {
 	ReadArchive(ctx context.Context, service, archive string) ([]byte, error)
 	StageRestore(ctx context.Context, service, archive string, data []byte, remaps []dn.RestoreRemap, jobID string) error
 	StageRestoreChunk(ctx context.Context, service, archive string, index, total int, data []byte, remaps []dn.RestoreRemap, contentSHA256, jobID string) error
+	AbortStagedRestore(ctx context.Context, service, archive string) error
 }
 
 // MemPortable is an in-memory Portable for tests.
 type MemPortable struct {
-	Objects map[string]json.RawMessage // key kind/name
+	Objects   map[string]json.RawMessage // key kind/name
 	FailApply bool
 }
 
@@ -77,9 +78,9 @@ func (m *MemPortable) Apply(_ context.Context, payload dn.PortablePayload, confl
 
 // MemPlan records applied steps.
 type MemPlan struct {
-	Keys   []string
-	Steps  [][]api.Step
-	Fail   bool
+	Keys  []string
+	Steps [][]api.Step
+	Fail  bool
 }
 
 func (m *MemPlan) ApplySteps(_ context.Context, key string, steps []api.Step) error {
@@ -94,8 +95,8 @@ func (m *MemPlan) ApplySteps(_ context.Context, key string, steps []api.Step) er
 
 // MemArchive is an in-memory archive store.
 type MemArchive struct {
-	ByName map[string][]byte // service/archive
-	Staged []StagedRestore
+	ByName    map[string][]byte // service/archive
+	Staged    []StagedRestore
 	FailStage bool
 }
 
@@ -152,4 +153,22 @@ func (m *MemArchive) StageRestoreChunk(ctx context.Context, service, archive str
 	raw := m.ByName[k]
 	delete(m.ByName, k)
 	return m.StageRestore(ctx, service, archive, raw, remaps, jobID)
+}
+
+func (m *MemArchive) AbortStagedRestore(_ context.Context, service, archive string) error {
+	key := m.key(service, archive)
+	if m.ByName != nil {
+		delete(m.ByName, key)
+		delete(m.ByName, key+".partial")
+		delete(m.ByName, key+".remaps.json")
+	}
+	kept := m.Staged[:0]
+	for _, s := range m.Staged {
+		if s.Service == service && s.Archive == archive {
+			continue
+		}
+		kept = append(kept, s)
+	}
+	m.Staged = kept
+	return nil
 }

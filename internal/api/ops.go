@@ -78,14 +78,14 @@ const (
 	OpNotifyUnread  Op = "notify.unread"
 	OpNotifyReadAll Op = "notify.read_all"
 
-	OpServiceDiscoveryItems       Op = "service.discovery.items"
-	OpServiceDiscoveryConfigGet   Op = "service.discovery.config.get"
-	OpServiceDiscoveryConfigSet   Op = "service.discovery.config.set"
-	OpServiceMonitorFindings Op = "service.monitor.findings"
-	OpServiceMonitorScan     Op = "service.monitor.scan"
-	OpServiceMonitorCheck    Op = "service.monitor.check"
-	OpServiceMonitorObserve  Op = "service.monitor.observe"
-	OpServiceMonitorHistory  Op = "service.monitor.history"
+	OpServiceDiscoveryItems     Op = "service.discovery.items"
+	OpServiceDiscoveryConfigGet Op = "service.discovery.config.get"
+	OpServiceDiscoveryConfigSet Op = "service.discovery.config.set"
+	OpServiceMonitorFindings    Op = "service.monitor.findings"
+	OpServiceMonitorScan        Op = "service.monitor.scan"
+	OpServiceMonitorCheck       Op = "service.monitor.check"
+	OpServiceMonitorObserve     Op = "service.monitor.observe"
+	OpServiceMonitorHistory     Op = "service.monitor.history"
 
 	OpHostUserCreate     Op = "host_user.create"
 	OpHostUserDelete     Op = "host_user.delete"
@@ -164,6 +164,8 @@ const (
 	OpStateBackupStage Op = "state.backup.stage"
 	// OpStateBackupStageChunk writes one chunk of an archive under backups (internal).
 	OpStateBackupStageChunk Op = "state.backup.stage.chunk"
+	// OpStateBackupRemove deletes a staged archive and its remaps sidecar (internal).
+	OpStateBackupRemove Op = "state.backup.remove"
 	// OpStateAccounts reads the host's users and groups (passwd and group;
 	// internal): the control service checks and lists accounts from it.
 	OpStateAccounts Op = "state.accounts"
@@ -331,14 +333,14 @@ var Ops = withExtensions(map[Op]Spec{
 	OpNotifyUnread:  {New: p[NotifyIDsParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
 	OpNotifyReadAll: {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
 
-	OpServiceDiscoveryItems:    {New: p[MonitorItemsParams](), Result: res[MonitorItemsResult]()},
-	OpServiceDiscoveryConfigGet:  {New: p[Empty](), Result: res[DiscoveryConfigResult]()},
-	OpServiceDiscoveryConfigSet:  {New: p[DiscoveryConfigParams](), Confirm: ConfirmStandard, Result: res[DiscoveryConfigResult]()},
-	OpServiceMonitorFindings: {New: p[MonitorFindingsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[MonitorFindingsResult]()},
-	OpServiceMonitorScan:     {New: p[Empty](), Confirm: ConfirmStandard, Result: res[MonitorScanInfo]()},
-	OpServiceMonitorCheck:    {New: p[MonitorCheckParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[MonitorCheckResult]()},
-	OpServiceMonitorObserve:  {New: p[MonitorObserveParams](), Result: res[MonitorObserveResult]()},
-	OpServiceMonitorHistory:  {New: p[ServiceMonitorHistoryParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceMonitorHistoryResult]()},
+	OpServiceDiscoveryItems:     {New: p[MonitorItemsParams](), Result: res[MonitorItemsResult]()},
+	OpServiceDiscoveryConfigGet: {New: p[Empty](), Result: res[DiscoveryConfigResult]()},
+	OpServiceDiscoveryConfigSet: {New: p[DiscoveryConfigParams](), Confirm: ConfirmStandard, Result: res[DiscoveryConfigResult]()},
+	OpServiceMonitorFindings:    {New: p[MonitorFindingsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[MonitorFindingsResult]()},
+	OpServiceMonitorScan:        {New: p[Empty](), Confirm: ConfirmStandard, Result: res[MonitorScanInfo]()},
+	OpServiceMonitorCheck:       {New: p[MonitorCheckParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[MonitorCheckResult]()},
+	OpServiceMonitorObserve:     {New: p[MonitorObserveParams](), Result: res[MonitorObserveResult]()},
+	OpServiceMonitorHistory:     {New: p[ServiceMonitorHistoryParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceMonitorHistoryResult]()},
 
 	OpHostUserCreate:     {New: p[UserCreateParams](), Resource: Target{Kind: ResourceHostUser, Field: "name"}, Result: res[OpResult]()},
 	OpHostUserDelete:     {New: p[NameParams](), Resource: Target{Kind: ResourceHostUser, Field: "name"}, Result: res[OpResult]()},
@@ -364,31 +366,32 @@ var Ops = withExtensions(map[Op]Spec{
 	OpSSHKeyGenerate: {New: p[SSHKeyGenerateParams](), Resource: Target{Kind: ResourceSSHKey, Field: "host_user"}, Result: res[SSHKeyGenerateResult]()},
 	OpSSHKeyPrune:    {New: p[UserParams](), Resource: Target{Kind: ResourceSSHKey, Field: "host_user"}, Result: res[OpResult]()},
 
-	OpSshdShow:             {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
-	OpSshdSet:              {New: p[SshdSetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpStateSshd:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
-	OpStateOwned:           {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[OwnedResult]()},
-	OpStateService:         {New: p[StateServiceParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateServiceResult]()},
-	OpStateUnits:           {New: p[StateUnitsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateUnitsResult]()},
-	OpStateLogs:            {New: p[StateLogsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[LogsResult]()},
-	OpStateStats:           {New: p[StateStatsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Sample]()},
-	OpStateCandidates:      {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[CandidatesResult]()},
-	OpStateObject:          {New: p[StateObjectParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateObjectResult]()},
-	OpStateProcess:         {New: p[StateProcessParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ProcessSnapshot]()},
-	OpStateExt:             {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtAnswer]()},
-	OpSessionExec:          {New: p[ExecCall](), Stream: true, Session: true, Resource: Target{Kind: ResourceSystem}, Result: res[ExecFrame]()},
-	OpExtStart:             {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpStateExtTask:         {New: p[ExtTaskParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtTaskResult]()},
-	OpStateHost:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
-	OpStateBackupRead:      {New: p[StateBackupReadParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateBackupReadResult]()},
-	OpStateBackupStage:     {New: p[StateBackupStageParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpStateBackupStageChunk:{New: p[StateBackupStageChunkParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpStateRuntimes:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[RuntimeListResult]()},
-	OpStateDockerInventory: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[DockerInventory]()},
-	OpStateAccounts:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAccountsResult]()},
-	OpStateAuthKeys:        {New: p[UserParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAuthKeysResult]()},
-	OpEventsFetch:          {New: p[EventsFetchParams](), Resource: Target{Kind: ResourceSystem}, Result: res[[]Event]()},
-	OpEventsAck:            {New: p[EventsAckParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Empty]()},
+	OpSshdShow:              {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
+	OpSshdSet:               {New: p[SshdSetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpStateSshd:             {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
+	OpStateOwned:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[OwnedResult]()},
+	OpStateService:          {New: p[StateServiceParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateServiceResult]()},
+	OpStateUnits:            {New: p[StateUnitsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateUnitsResult]()},
+	OpStateLogs:             {New: p[StateLogsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[LogsResult]()},
+	OpStateStats:            {New: p[StateStatsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Sample]()},
+	OpStateCandidates:       {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[CandidatesResult]()},
+	OpStateObject:           {New: p[StateObjectParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateObjectResult]()},
+	OpStateProcess:          {New: p[StateProcessParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ProcessSnapshot]()},
+	OpStateExt:              {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtAnswer]()},
+	OpSessionExec:           {New: p[ExecCall](), Stream: true, Session: true, Resource: Target{Kind: ResourceSystem}, Result: res[ExecFrame]()},
+	OpExtStart:              {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpStateExtTask:          {New: p[ExtTaskParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtTaskResult]()},
+	OpStateHost:             {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
+	OpStateBackupRead:       {New: p[StateBackupReadParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateBackupReadResult]()},
+	OpStateBackupStage:      {New: p[StateBackupStageParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpStateBackupStageChunk: {New: p[StateBackupStageChunkParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpStateBackupRemove:     {New: p[StateBackupRemoveParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpStateRuntimes:         {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[RuntimeListResult]()},
+	OpStateDockerInventory:  {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[DockerInventory]()},
+	OpStateAccounts:         {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAccountsResult]()},
+	OpStateAuthKeys:         {New: p[UserParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAuthKeysResult]()},
+	OpEventsFetch:           {New: p[EventsFetchParams](), Resource: Target{Kind: ResourceSystem}, Result: res[[]Event]()},
+	OpEventsAck:             {New: p[EventsAckParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Empty]()},
 
 	OpGatewaySiteList:   {New: p[Empty](), Resource: Target{Kind: ResourceSite}, Result: res[GatewaySiteListResult]()},
 	OpGatewaySiteSet:    {New: p[GatewaySiteSetParams](), Resource: Target{Kind: ResourceSite, Field: "site.name"}, Result: res[OpResult]()},
@@ -427,35 +430,34 @@ var Ops = withExtensions(map[Op]Spec{
 	OpCertRenew:           {New: p[NameParams](), Resource: Target{Kind: ResourceCert, Field: "name"}, Result: res[CertResult]()},
 	OpCertACME:            {New: p[CertACMEParams](), Resource: Target{Kind: ResourceCert, Field: "name"}, Result: res[CertResult]()},
 
-
-	OpNodeHubStatus:  {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeHubStatusResult]()},
-	OpNodeHubEnable:  {New: p[NodeHubEnableParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeHubStatusResult]()},
-	OpNodeHubDisable: {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeHubStatusResult]()},
-	OpNodeTokenCreate: {New: p[NodeTokenCreateParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeTokenCreateResult]()},
-	OpNodeTokenList:   {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeTokenListResult]()},
-	OpNodeTokenRevoke: {New: p[NodeTokenRevokeParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
-	OpNodeJoin:        {New: p[NodeJoinParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeJoinResult]()},
-	OpNodeLeave:       {New: p[NodeLeaveParams](), Resource: Target{Kind: ResourceNode}, Result: res[OpResult]()},
-	OpNodeList:        {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeListResult]()},
-	OpNodeShow:        {New: p[NodeShowParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[NodeShowResult]()},
-	OpNodeRename:      {New: p[NodeRenameParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
-	OpNodeLabelsSet:   {New: p[NodeLabelsSetParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
-	OpNodeRevoke:      {New: p[NodeRevokeParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
+	OpNodeHubStatus:       {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeHubStatusResult]()},
+	OpNodeHubEnable:       {New: p[NodeHubEnableParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeHubStatusResult]()},
+	OpNodeHubDisable:      {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeHubStatusResult]()},
+	OpNodeTokenCreate:     {New: p[NodeTokenCreateParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeTokenCreateResult]()},
+	OpNodeTokenList:       {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeTokenListResult]()},
+	OpNodeTokenRevoke:     {New: p[NodeTokenRevokeParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
+	OpNodeJoin:            {New: p[NodeJoinParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeJoinResult]()},
+	OpNodeLeave:           {New: p[NodeLeaveParams](), Resource: Target{Kind: ResourceNode}, Result: res[OpResult]()},
+	OpNodeList:            {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeListResult]()},
+	OpNodeShow:            {New: p[NodeShowParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[NodeShowResult]()},
+	OpNodeRename:          {New: p[NodeRenameParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
+	OpNodeLabelsSet:       {New: p[NodeLabelsSetParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
+	OpNodeRevoke:          {New: p[NodeRevokeParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
 	OpNodeHeartbeat:       {New: p[NodeHeartbeatParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[NodeHeartbeatResult]()},
 	OpNodeInventoryReport: {New: p[NodeInventoryReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[OpResult]()},
-	OpNodeDesiredSubmit: {New: p[NodeDesiredSubmitParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[NodeDesiredSubmitResult]()},
-	OpNodeDesiredGet:    {New: p[NodeDesiredGetParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[NodeDesiredGetResult]()},
-	OpNodeDesiredAck:    {New: p[NodeDesiredAckParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[OpResult]()},
-	OpNodeSyncCreate: {New: p[NodeSyncCreateParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeSyncCreateResult]()},
-	OpNodeSyncShow:   {New: p[NodeSyncShowParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[NodeSyncJob]()},
-	OpNodeSyncList:   {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeSyncListResult]()},
-	OpNodeSyncCancel: {New: p[NodeSyncCancelParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
-	OpNodeRestoreCreate: {New: p[NodeRestoreCreateParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeRestoreCreateResult]()},
-	OpNodeRestoreShow:   {New: p[NodeRestoreShowParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[NodeRestoreJob]()},
-	OpNodeRestoreList:   {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeRestoreListResult]()},
-	OpNodeRestoreCancel: {New: p[NodeRestoreCancelParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
-	OpNodeWorkReport:    {New: p[NodeWorkReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[OpResult]()},
-	OpNodeEnroll:        {New: p[NodeEnrollParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeEnrollResult]()},
+	OpNodeDesiredSubmit:   {New: p[NodeDesiredSubmitParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[NodeDesiredSubmitResult]()},
+	OpNodeDesiredGet:      {New: p[NodeDesiredGetParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[NodeDesiredGetResult]()},
+	OpNodeDesiredAck:      {New: p[NodeDesiredAckParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[OpResult]()},
+	OpNodeSyncCreate:      {New: p[NodeSyncCreateParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeSyncCreateResult]()},
+	OpNodeSyncShow:        {New: p[NodeSyncShowParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[NodeSyncJob]()},
+	OpNodeSyncList:        {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeSyncListResult]()},
+	OpNodeSyncCancel:      {New: p[NodeSyncCancelParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
+	OpNodeRestoreCreate:   {New: p[NodeRestoreCreateParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeRestoreCreateResult]()},
+	OpNodeRestoreShow:     {New: p[NodeRestoreShowParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[NodeRestoreJob]()},
+	OpNodeRestoreList:     {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeRestoreListResult]()},
+	OpNodeRestoreCancel:   {New: p[NodeRestoreCancelParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
+	OpNodeWorkReport:      {New: p[NodeWorkReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[OpResult]()},
+	OpNodeEnroll:          {New: p[NodeEnrollParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeEnrollResult]()},
 
 	OpAptInstall:   {New: p[AptInstallParams](), Confirm: ConfirmStandard, Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
 	OpPlanQuery:    {New: p[PlanQueryParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
@@ -650,18 +652,18 @@ type ServiceCredential struct {
 // ServiceMonitorConfig is initial/updated behavior-monitor settings
 // (not the runtime contract). Ports belong on ServiceSpec.ListenPorts.
 type ServiceMonitorConfig struct {
-	Enabled      *bool                 `json:"enabled,omitempty"`
-	Paths        []string              `json:"paths"`
-	ExternalDeps []string              `json:"external_deps"`
-	History      ServiceHistoryConfig  `json:"history"`
+	Enabled      *bool                `json:"enabled,omitempty"`
+	Paths        []string             `json:"paths"`
+	ExternalDeps []string             `json:"external_deps"`
+	History      ServiceHistoryConfig `json:"history"`
 }
 
 // ServiceHistoryConfig is optional background resource sampling on a service.
 type ServiceHistoryConfig struct {
 	Enabled      bool   `json:"enabled"`
-	Interval     string `json:"interval,omitempty"`       // e.g. 30s
-	RawRetention string `json:"raw_retention,omitempty"`  // e.g. 7d
-	Aggregate    string `json:"aggregate,omitempty"`      // e.g. 1h; empty = none
+	Interval     string `json:"interval,omitempty"`      // e.g. 30s
+	RawRetention string `json:"raw_retention,omitempty"` // e.g. 7d
+	Aggregate    string `json:"aggregate,omitempty"`     // e.g. 1h; empty = none
 	AggRetention string `json:"agg_retention,omitempty"`
 }
 
@@ -1360,7 +1362,6 @@ type StateHostResult struct {
 	PlacementRoot string `json:"placement_root,omitempty"`
 }
 
-
 // ArchiveChunkBytes is the preferred raw size of one backup transfer chunk
 // (same budget as monitor scan pages): each chunk must fit in MaxFrame after
 // JSON/base64 wrapping.
@@ -1402,6 +1403,12 @@ type StateBackupStageChunkParams struct {
 	Data          []byte `json:"data"`
 	ContentSHA256 string `json:"content_sha256,omitempty"`
 	RemapsJSON    []byte `json:"remaps_json,omitempty"`
+}
+
+// StateBackupRemoveParams deletes archive and remaps sidecar under backups.
+type StateBackupRemoveParams struct {
+	Service string `json:"service"`
+	Archive string `json:"archive"`
 }
 
 // RuntimeStatus is a runtime's availability: not_installed, stopped,
@@ -1942,32 +1949,31 @@ type MonitorObserveParams struct {
 
 // MonitorObserveResult is the outcome of service.monitor.observe.
 type MonitorObserveResult struct {
-	Path   string              `json:"path"`
-	Status string              `json:"status"`
-	Checks []MonitorCheckItem  `json:"checks"`
+	Path   string             `json:"path"`
+	Status string             `json:"status"`
+	Checks []MonitorCheckItem `json:"checks"`
 }
 
 // ServiceMonitorHistoryParams lists resource history for a service.
 type ServiceMonitorHistoryParams struct {
-	Name  string  `json:"name"`
-	Since int64   `json:"since,omitempty"`
-	Until int64   `json:"until,omitempty"`
-	Limit int     `json:"limit,omitempty"`
+	Name  string `json:"name"`
+	Since int64  `json:"since,omitempty"`
+	Until int64  `json:"until,omitempty"`
+	Limit int    `json:"limit,omitempty"`
 }
 
 // ServiceMonitorHistoryPoint is one stored sample.
 type ServiceMonitorHistoryPoint struct {
-	At     int64    `json:"at"`
-	CPU    float64  `json:"cpu"`
-	Memory int64    `json:"memory"`
+	At     int64   `json:"at"`
+	CPU    float64 `json:"cpu"`
+	Memory int64   `json:"memory"`
 }
 
 // ServiceMonitorHistoryResult is service.monitor.history.
 type ServiceMonitorHistoryResult struct {
-	Name   string                        `json:"name"`
-	Points []ServiceMonitorHistoryPoint  `json:"points"`
+	Name   string                       `json:"name"`
+	Points []ServiceMonitorHistoryPoint `json:"points"`
 }
-
 
 // ---- notify ----
 

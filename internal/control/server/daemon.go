@@ -374,6 +374,11 @@ func (d *Daemon) BackupStageChunk(_ context.Context, service, archive string, in
 }
 
 // Host reads the machine layout once (state.host).
+// BackupRemove deletes a staged archive and remaps sidecar under backups.
+func (d *Daemon) BackupRemove(_ context.Context, service, archive string) error {
+	return d.own(api.OpStateBackupRemove, api.StateBackupRemoveParams{Service: service, Archive: archive}, &api.OpResult{})
+}
+
 func (d *Daemon) Host(_ context.Context) (api.StateHostResult, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()

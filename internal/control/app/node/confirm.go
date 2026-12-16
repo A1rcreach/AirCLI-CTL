@@ -9,12 +9,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-type pendingConfirm struct {
-	JobID, Service, Archive, ContentSHA, NodeID string
-	OK                                          bool
-	Error                                       string
-}
-
 type confirmPayload struct {
 	Service       string `json:"service"`
 	Archive       string `json:"archive"`
@@ -22,12 +16,15 @@ type confirmPayload struct {
 }
 
 // ReportRestoreConfirm tells the hub that service.restore finished for a
-// staged cross-node archive. Hub mode updates the job locally; an enrolled
-// spoke sends node.session.work.report with work kind "confirm".
+// staged cross-node archive. The report is persisted in ctl.db first so a
+// restart can retry after the remaps sidecar is deleted. Hub mode applies
+// locally; a spoke sends work.report kind "confirm".
 func (m *Module) ReportRestoreConfirm(ctx context.Context, jobID, service, archive, contentSHA string, ok bool, errMsg string) error {
 	if m == nil || jobID == "" {
 		return nil
 	}
+	_ = m.FlushPendingConfirms(ctx, nil)
+
 	var mode dn.HubMode
 	var nodeID string
 	if err := m.Store.Read(ctx, func(r Repo) error {
@@ -40,53 +37,86 @@ func (m *Module) ReportRestoreConfirm(ctx context.Context, jobID, service, archi
 	}); err != nil {
 		return err
 	}
+
+	pending := dn.PendingRestoreConfirm{
+		JobID: jobID, Service: service, Archive: archive, ContentSHA256: contentSHA,
+		OK: ok, Error: errMsg, UpdatedAt: m.now(),
+	}
+	if mode == dn.HubOn {
+		pending.NodeID = "" // filled from job on deliver
+	} else {
+		if nodeID == "" {
+			return fault.New(fault.Conflict, "not enrolled; cannot report restore confirm")
+		}
+		pending.NodeID = nodeID
+	}
+	if err := m.persistConfirm(ctx, pending); err != nil {
+		return err
+	}
+	if err := m.deliverConfirm(ctx, pending, nil); err != nil {
+		return err
+	}
+	return m.deleteConfirm(ctx, jobID)
+}
+
+func (m *Module) persistConfirm(ctx context.Context, p dn.PendingRestoreConfirm) error {
+	return m.Store.Write(ctx, func(r Repo) error {
+		return r.PendingConfirmPut(p)
+	})
+}
+
+func (m *Module) deleteConfirm(ctx context.Context, jobID string) error {
+	return m.Store.Write(ctx, func(r Repo) error {
+		return r.PendingConfirmDelete(jobID)
+	})
+}
+
+func (m *Module) deliverConfirm(ctx context.Context, p dn.PendingRestoreConfirm, peer SessionPeer) error {
+	var mode dn.HubMode
+	if err := m.Store.Read(ctx, func(r Repo) error {
+		st, err := r.HubGet()
+		if err != nil {
+			return err
+		}
+		mode = st.Mode
+		return nil
+	}); err != nil {
+		return err
+	}
 	if mode == dn.HubOn {
 		return m.Store.Write(ctx, func(r Repo) error {
-			j, found, err := r.RestoreGet(jobID)
+			j, found, err := r.RestoreGet(p.JobID)
 			if err != nil {
 				return err
 			}
 			if !found {
-				return fault.New(fault.NotFound, "restore %s not found", jobID)
+				// Job gone — drop pending by succeeding deliver.
+				return nil
 			}
 			reportNode := j.TargetNodeID
-			if nodeID != "" && nodeID != j.TargetNodeID {
+			if p.NodeID != "" && p.NodeID != j.TargetNodeID {
 				return fault.New(fault.Denied, "local node is not the restore target")
 			}
-			p := &api.NodeWorkReportParams{NodeID: reportNode, WorkID: workID(jobID, "confirm", reportNode), OK: ok, Error: errMsg}
-			return m.onRestoreConfirmReport(r, j, p, m.now())
+			st, err := r.HubGet()
+			if err != nil {
+				return err
+			}
+			if st.NodeID != "" && st.NodeID != j.TargetNodeID {
+				return fault.New(fault.Denied, "local node is not the restore target")
+			}
+			rep := &api.NodeWorkReportParams{NodeID: reportNode, WorkID: workID(p.JobID, "confirm", reportNode), OK: p.OK, Error: p.Error}
+			return m.onRestoreConfirmReport(r, j, rep, m.now())
 		})
 	}
-	if nodeID == "" {
-		return fault.New(fault.Conflict, "not enrolled; cannot report restore confirm")
-	}
-	payload, _ := json.Marshal(confirmPayload{Service: service, Archive: archive, ContentSHA256: contentSHA})
+	payload, _ := json.Marshal(confirmPayload{Service: p.Service, Archive: p.Archive, ContentSHA256: p.ContentSHA256})
 	rep := api.NodeWorkReportParams{
-		NodeID: nodeID, WorkID: workID(jobID, "confirm", nodeID),
-		OK: ok, Error: errMsg, PayloadJSON: string(payload),
+		NodeID: p.NodeID, WorkID: workID(p.JobID, "confirm", p.NodeID),
+		OK: p.OK, Error: p.Error, PayloadJSON: string(payload),
 	}
-	if err := m.sendWorkReport(ctx, rep); err != nil {
-		m.queueConfirm(pendingConfirm{
-			JobID: jobID, Service: service, Archive: archive, ContentSHA: contentSHA,
-			NodeID: nodeID, OK: ok, Error: errMsg,
-		})
-		return err
+	if peer != nil {
+		return peer.WorkReport(ctx, rep)
 	}
-	return nil
-}
-
-func (m *Module) queueConfirm(p pendingConfirm) {
-	m.confirmMu.Lock()
-	defer m.confirmMu.Unlock()
-	m.pendingConfirms = append(m.pendingConfirms, p)
-}
-
-func (m *Module) takePendingConfirms() []pendingConfirm {
-	m.confirmMu.Lock()
-	defer m.confirmMu.Unlock()
-	out := m.pendingConfirms
-	m.pendingConfirms = nil
-	return out
+	return m.sendWorkReport(ctx, rep)
 }
 
 func (m *Module) sendWorkReport(ctx context.Context, rep api.NodeWorkReportParams) error {
@@ -115,16 +145,22 @@ func (m *Module) sendWorkReport(ctx context.Context, rep api.NodeWorkReportParam
 	return peer.WorkReport(ctx, rep)
 }
 
-// FlushPendingConfirms sends queued confirm reports (called from SpokeLoop).
+// FlushPendingConfirms retries persisted confirm reports until the hub accepts
+// them. peer is the current spoke session when non-nil; hub mode applies locally.
 func (m *Module) FlushPendingConfirms(ctx context.Context, peer SessionPeer) error {
-	for _, p := range m.takePendingConfirms() {
-		payload, _ := json.Marshal(confirmPayload{Service: p.Service, Archive: p.Archive, ContentSHA256: p.ContentSHA})
-		rep := api.NodeWorkReportParams{
-			NodeID: p.NodeID, WorkID: workID(p.JobID, "confirm", p.NodeID),
-			OK: p.OK, Error: p.Error, PayloadJSON: string(payload),
+	var list []dn.PendingRestoreConfirm
+	if err := m.Store.Read(ctx, func(r Repo) error {
+		var err error
+		list, err = r.PendingConfirmList()
+		return err
+	}); err != nil {
+		return err
+	}
+	for _, p := range list {
+		if err := m.deliverConfirm(ctx, p, peer); err != nil {
+			return err
 		}
-		if err := peer.WorkReport(ctx, rep); err != nil {
-			m.queueConfirm(p)
+		if err := m.deleteConfirm(ctx, p.JobID); err != nil {
 			return err
 		}
 	}

@@ -149,6 +149,18 @@ func (m *Module) ExecuteWork(ctx context.Context, item api.NodeWorkItem) (ok boo
 			return false, "", "", err.Error()
 		}
 		return true, "", "", ""
+	case dn.WorkRestoreAbort:
+		if m.Archives == nil {
+			return false, "", "", "archive store not configured"
+		}
+		var meta dn.RestoreMeta
+		if err := json.Unmarshal([]byte(item.MetaJSON), &meta); err != nil {
+			return false, "", "", err.Error()
+		}
+		if err := m.Archives.AbortStagedRestore(ctx, meta.ServiceName, meta.Archive); err != nil {
+			return false, "", "", err.Error()
+		}
+		return true, "", "", ""
 	default:
 		return false, "", "", fmt.Sprintf("unknown work kind %s", item.Kind)
 	}

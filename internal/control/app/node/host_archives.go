@@ -15,6 +15,7 @@ import (
 type BackupLink interface {
 	BackupReadRange(ctx context.Context, service, archive string, offset, limit int64) (data []byte, size int64, err error)
 	BackupStageChunk(ctx context.Context, service, archive string, index, total int, data []byte, contentSHA256 string, remapsJSON []byte) error
+	BackupRemove(ctx context.Context, service, archive string) error
 }
 
 // HostArchives implements ArchiveStore via the host channel.
@@ -97,4 +98,12 @@ func (h *HostArchives) StageRestoreChunk(ctx context.Context, service, archive s
 		}
 	}
 	return h.Link.BackupStageChunk(ctx, service, archive, index, total, data, contentSHA256, rj)
+}
+
+// AbortStagedRestore removes a staged archive, remaps sidecar and any partial.
+func (h *HostArchives) AbortStagedRestore(ctx context.Context, service, archive string) error {
+	if h == nil || h.Link == nil {
+		return faultInvalid("archive store not configured")
+	}
+	return h.Link.BackupRemove(ctx, service, archive)
 }

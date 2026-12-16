@@ -4353,6 +4353,25 @@
     "ref": "StateBackupReadResult"
    }
   },
+  "state.backup.remove": {
+   "class": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "StateBackupRemoveParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "state.backup.stage": {
    "class": "internal",
    "effect": "read",
@@ -16420,6 +16439,22 @@
     "name": "offset",
     "type": {
      "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "StateBackupRemoveParams": [
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "archive",
+    "type": {
+     "kind": "string"
     },
     "optional": false
    }

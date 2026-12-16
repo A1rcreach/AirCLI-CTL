@@ -186,7 +186,7 @@
 | `node.desired.ack` | internal | 写 | `{node_id, generation, ok, error}` |
 | `node.desired.get` | internal |  | `{node_id}` |
 | `node.desired.submit` | admin-only | 写 | `{node_id, intents_json, ttl_sec}` |
-| `node.enroll` | anonymous | 写 | `{hub_endpoint, token, name, labels}` |
+| `node.enroll` | anonymous | 写 | `{hub_endpoint, ca_fingerprint, token, name, labels}` |
 | `node.hub.disable` | admin-only | 写 | `{}` |
 | `node.hub.enable` | admin-only | 写 | `{heartbeat_sec, offline_sec, listen}` |
 | `node.hub.status` | admin-only |  | `{}` |
@@ -202,7 +202,7 @@
 | `node.restore.show` | admin-only |  | `{id}` |
 | `node.revoke` | admin-only | 写 | `{id}` |
 | `node.session.heartbeat` | internal | 写 | `{node_id, applied_generation, capabilities}` |
-| `node.session.work.report` | internal | 写 | `{node_id, work_id, ok, error, payload_json, payload_sha256, target_results}` |
+| `node.session.work.report` | internal | 写 | `{node_id, work_id, ok, error, payload_json, payload_sha256, chunk_index, chunk_total}` |
 | `node.show` | admin-only |  | `{id}` |
 | `node.sync.cancel` | admin-only | 写 | `{id}` |
 | `node.sync.create` | admin-only | 写 | `{source_node_id, targets, objects, conflict}` |
@@ -288,7 +288,7 @@
 | `service.register` | admin-only | 写 | `{name, kind, ref, run, ports, paths, external_deps, note}` |
 | `service.reload` | service-op | 写 | `{name}` |
 | `service.restart` | service-op | 写 | `{name}` |
-| `service.restore` | admin-only | 写 | `{name, archive, mounts}` |
+| `service.restore` | admin-only | 写 | `{name, archive, mounts, remaps}` |
 | `service.run_as.grant` | admin-only | 写 | `{name, user, group, reason}` |
 | `service.run_as.revoke` | admin-only | 写 | `{name}` |
 | `service.sandbox.grant` | admin-only | 写 | `{name, reason}` |

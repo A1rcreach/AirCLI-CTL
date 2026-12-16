@@ -196,6 +196,33 @@ func (m *Module) onRestoreConfirmReport(r Repo, j dn.RestoreJob, p *api.NodeWork
 	return r.RestorePut(j)
 }
 
+// onRestoreAbortReport records that the target removed staged archive/sidecar after cancel.
+func (m *Module) onRestoreAbortReport(r Repo, j dn.RestoreJob, p *api.NodeWorkReportParams, now int64) error {
+	if j.Phase != dn.PhaseCancelled {
+		// Only cancelled jobs expect abort cleanup.
+		if terminal(j.Phase) {
+			return nil
+		}
+		return fault.New(fault.Conflict, "restore is not cancelled")
+	}
+	if p.NodeID != j.TargetNodeID {
+		return fault.New(fault.Denied, "abort node_id is not the restore target")
+	}
+	if !p.OK {
+		// Keep staged/pending so hub can re-offer abort work.
+		j.TargetResults = dn.UpsertTargetResult(j.TargetResults, dn.TargetResult{
+			NodeID: p.NodeID, Phase: dn.TargetStaged, Error: p.Error, UpdatedAt: now,
+		})
+		j.UpdatedAt = now
+		return r.RestorePut(j)
+	}
+	j.TargetResults = dn.UpsertTargetResult(j.TargetResults, dn.TargetResult{
+		NodeID: p.NodeID, Phase: dn.TargetFailed, Error: "cancelled", UpdatedAt: now,
+	})
+	j.UpdatedAt = now
+	return r.RestorePut(j)
+}
+
 func applyNextIndex(tr dn.TargetResult) int {
 	if tr.Phase == dn.TargetApplied || tr.Phase == dn.TargetFailed || tr.Phase == dn.TargetStaged {
 		return -1

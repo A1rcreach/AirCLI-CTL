@@ -172,6 +172,24 @@ func (m *Module) collectWork(r Repo, nodeID string, st dn.HubState) ([]api.NodeW
 			out = append(out, api.NodeWorkItem{ID: workID(j.ID, "apply", nodeID), Kind: string(dn.WorkRestoreApply), JobID: j.ID, PayloadJSON: enc, MetaJSON: string(meta), ChunkIndex: idx, ChunkTotal: len(parts)})
 		}
 	}
+	// Cancelled restores that still have staged/pending material need abort cleanup.
+	for _, j := range restores {
+		if j.Phase != dn.PhaseCancelled || j.TargetNodeID != nodeID {
+			continue
+		}
+		need := false
+		for _, tr := range j.TargetResults {
+			if tr.NodeID == nodeID && (tr.Phase == dn.TargetStaged || tr.Phase == dn.TargetPending) {
+				need = true
+				break
+			}
+		}
+		if !need {
+			continue
+		}
+		meta, _ := json.Marshal(dn.RestoreMeta{JobID: j.ID, ServiceName: j.ServiceName, Archive: j.Archive, ContentSHA256: j.ContentSHA256, Remaps: j.Remaps})
+		out = append(out, api.NodeWorkItem{ID: workID(j.ID, "abort", nodeID), Kind: string(dn.WorkRestoreAbort), JobID: j.ID, MetaJSON: string(meta)})
+	}
 	return out, nil
 }
 
@@ -247,6 +265,15 @@ func (m *Module) workReport(c *module.Call) (any, error) {
 				return fault.New(fault.NotFound, "restore %s not found", jobID)
 			}
 			return m.onRestoreConfirmReport(r, job, p, now)
+		case "abort":
+			job, ok, err := r.RestoreGet(jobID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return fault.New(fault.NotFound, "restore %s not found", jobID)
+			}
+			return m.onRestoreAbortReport(r, job, p, now)
 		default:
 			return fault.New(fault.Invalid, "unknown work kind %s", kind)
 		}

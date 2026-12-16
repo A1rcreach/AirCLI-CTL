@@ -169,7 +169,7 @@ type mem struct {
 }
 
 func newMem() *mem {
-	return &mem{repo: &memRepo{hub: dn.HubState{Mode: dn.HubOff, HeartbeatSec: dn.DefaultHeartbeatSec, OfflineSec: dn.DefaultOfflineSec}, nodes: map[string]dn.Node{}, tokens: map[string]dn.JoinToken{}, desired: map[string]dn.DesiredEnvelope{}, syncs: map[string]dn.SyncJob{}, restores: map[string]dn.RestoreJob{}, chunks: map[string]map[int][]byte{}, chunkTot: map[string]int{}}}
+	return &mem{repo: &memRepo{hub: dn.HubState{Mode: dn.HubOff, HeartbeatSec: dn.DefaultHeartbeatSec, OfflineSec: dn.DefaultOfflineSec}, nodes: map[string]dn.Node{}, tokens: map[string]dn.JoinToken{}, desired: map[string]dn.DesiredEnvelope{}, syncs: map[string]dn.SyncJob{}, restores: map[string]dn.RestoreJob{}, chunks: map[string]map[int][]byte{}, chunkTot: map[string]int{}, pending: map[string]dn.PendingRestoreConfirm{}}}
 }
 
 func (m *mem) Read(ctx context.Context, fn func(port.NodeRepo) error) error {
@@ -194,6 +194,7 @@ type memRepo struct {
 	restores map[string]dn.RestoreJob
 	chunks   map[string]map[int][]byte
 	chunkTot map[string]int
+	pending  map[string]dn.PendingRestoreConfirm
 }
 
 func (r *memRepo) HubGet() (dn.HubState, error) { return r.hub, nil }
@@ -313,5 +314,25 @@ func (r *memRepo) RestoreChunks(jobID string) (int, [][]byte, error) {
 func (r *memRepo) DeleteRestoreChunks(jobID string) error {
 	delete(r.chunks, jobID)
 	delete(r.chunkTot, jobID)
+	return nil
+}
+func (r *memRepo) PendingConfirmPut(c dn.PendingRestoreConfirm) error {
+	if r.pending == nil {
+		r.pending = map[string]dn.PendingRestoreConfirm{}
+	}
+	r.pending[c.JobID] = c
+	return nil
+}
+
+func (r *memRepo) PendingConfirmList() ([]dn.PendingRestoreConfirm, error) {
+	out := make([]dn.PendingRestoreConfirm, 0, len(r.pending))
+	for _, c := range r.pending {
+		out = append(out, c)
+	}
+	return out, nil
+}
+
+func (r *memRepo) PendingConfirmDelete(jobID string) error {
+	delete(r.pending, jobID)
 	return nil
 }

@@ -37,6 +37,10 @@ type NodeRepo interface {
 	RestoreChunks(jobID string) (total int, parts [][]byte, err error)
 	DeleteRestoreChunks(jobID string) error
 
+	PendingConfirmPut(c node.PendingRestoreConfirm) error
+	PendingConfirmList() ([]node.PendingRestoreConfirm, error)
+	PendingConfirmDelete(jobID string) error
+
 	// PlatformKeyGet returns the hub signing private key (raw ed25519) and
 	// CA certificate PEM. ok is false when hub has never been enabled.
 	PlatformKeyGet() (priv []byte, caPEM string, ok bool, err error)

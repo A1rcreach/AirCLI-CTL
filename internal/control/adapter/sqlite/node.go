@@ -427,3 +427,37 @@ func (t *txn) PlatformKeyPut(priv []byte, caPEM string) error {
 	_, err := t.tx.Exec("INSERT INTO node_platform_keys(id, priv_hex, ca_cert_pem) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET priv_hex=excluded.priv_hex, ca_cert_pem=excluded.ca_cert_pem", hex.EncodeToString(priv), caPEM)
 	return err
 }
+
+func (t *txn) PendingConfirmPut(c node.PendingRestoreConfirm) error {
+	ok := 0
+	if c.OK {
+		ok = 1
+	}
+	_, err := t.tx.Exec("INSERT INTO node_pending_confirms(job_id, service, archive, content_sha256, node_id, ok, error, updated_at) VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(job_id) DO UPDATE SET service=excluded.service, archive=excluded.archive, content_sha256=excluded.content_sha256, node_id=excluded.node_id, ok=excluded.ok, error=excluded.error, updated_at=excluded.updated_at",
+		c.JobID, c.Service, c.Archive, c.ContentSHA256, c.NodeID, ok, c.Error, c.UpdatedAt)
+	return err
+}
+
+func (t *txn) PendingConfirmList() ([]node.PendingRestoreConfirm, error) {
+	rows, err := t.tx.Query("SELECT job_id, service, archive, content_sha256, node_id, ok, error, updated_at FROM node_pending_confirms ORDER BY updated_at ASC")
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []node.PendingRestoreConfirm
+	for rows.Next() {
+		var c node.PendingRestoreConfirm
+		var okInt int
+		if err := rows.Scan(&c.JobID, &c.Service, &c.Archive, &c.ContentSHA256, &c.NodeID, &okInt, &c.Error, &c.UpdatedAt); err != nil {
+			return nil, err
+		}
+		c.OK = okInt != 0
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) PendingConfirmDelete(jobID string) error {
+	_, err := t.tx.Exec("DELETE FROM node_pending_confirms WHERE job_id=?", jobID)
+	return err
+}

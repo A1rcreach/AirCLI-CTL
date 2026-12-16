@@ -39,3 +39,16 @@ type SyncMeta struct {
 	Objects      []SyncObjectRef `json:"objects"`
 	Conflict     ConflictPolicy  `json:"conflict"`
 }
+
+// PendingRestoreConfirm is a confirm report waiting until the hub accepts it.
+// Kept in ctl.db so a restart can retry after the remaps sidecar is gone.
+type PendingRestoreConfirm struct {
+	JobID         string `json:"job_id"`
+	Service       string `json:"service"`
+	Archive       string `json:"archive"`
+	ContentSHA256 string `json:"content_sha256"`
+	NodeID        string `json:"node_id"`
+	OK            bool   `json:"ok"`
+	Error         string `json:"error"`
+	UpdatedAt     int64  `json:"updated_at"`
+}

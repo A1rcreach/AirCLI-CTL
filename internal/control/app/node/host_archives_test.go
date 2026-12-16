@@ -66,6 +66,14 @@ var errArchiveMissing = errString("missing")
 
 type errString string
 
+func (m *memBackupLink) BackupRemove(_ context.Context, service, archive string) error {
+	k := m.key(service, archive)
+	delete(m.files, k)
+	delete(m.files, k+".remaps.json")
+	delete(m.files, k+".partial")
+	return nil
+}
+
 func (e errString) Error() string { return string(e) }
 
 func TestHostArchivesRoundTrip(t *testing.T) {

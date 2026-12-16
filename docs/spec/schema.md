@@ -367,6 +367,15 @@ CREATE TABLE node_restore_jobs(
   updated_at INTEGER NOT NULL,
   payload_json TEXT NOT NULL DEFAULT '',
   target_results TEXT NOT NULL DEFAULT '[]');
+CREATE TABLE node_pending_confirms(
+  job_id TEXT PRIMARY KEY,
+  service TEXT NOT NULL,
+  archive TEXT NOT NULL,
+  content_sha256 TEXT NOT NULL DEFAULT '',
+  node_id TEXT NOT NULL DEFAULT '',
+  ok INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL);
 CREATE TABLE node_restore_chunks(
   job_id TEXT NOT NULL,
   idx INTEGER NOT NULL,

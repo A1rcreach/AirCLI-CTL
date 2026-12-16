@@ -208,3 +208,18 @@ func (m *Module) backupStageChunk(c *module.Call) (any, error) {
 	}
 	return api.OpResult{}, nil
 }
+
+func (m *Module) backupRemove(c *module.Call) (any, error) {
+	p := c.Params.(*api.StateBackupRemoveParams)
+	abs, err := m.backupPath(p.Service, p.Archive)
+	if err != nil {
+		return nil, err
+	}
+	if m.Files == nil {
+		return nil, fault.New(fault.Internal, "files not configured")
+	}
+	_ = m.Files.Remove(abs)
+	_ = m.Files.Remove(abs + ".remaps.json")
+	_ = m.Files.Remove(path.Join(path.Dir(abs), partialName(p.Archive)))
+	return api.OpResult{}, nil
+}

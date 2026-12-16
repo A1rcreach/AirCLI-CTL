@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 )
 
 // The link protocol between the control service and the host agent: the control
@@ -79,10 +80,10 @@ const MaxPlanSteps = 64
 // one refuses the whole plan (AIR-CONFLICT). The payload is decoded
 // strictly by the intent's handler.
 type Step struct {
-	Intent  Intent          `json:"intent"`
-	Target  string          `json:"target"`
-	Expect  string          `json:"expect,omitempty"`
-	Payload json.RawMessage `json:"payload,omitempty"`
+	Intent  Intent          `json:"intent" audit:"keep"`
+	Target  string          `json:"target" audit:"keep"`
+	Expect  string          `json:"expect,omitempty" audit:"keep"`
+	Payload json.RawMessage `json:"payload,omitempty" audit:"plan"`
 }
 
 // Plan is a business change rendered into machine steps. RequestID is
@@ -93,25 +94,24 @@ type Step struct {
 // was about (its audit target, "service:web"): the host agent's exec_log
 // records the plan under it.
 type Plan struct {
-	RequestID string `json:"request_id"`
-	Key       string `json:"idempotency_key"`
-	Subject   string `json:"subject"`
-	Target    string `json:"target,omitempty"`
-	Revision  int64  `json:"revision,omitempty"`
-	Steps     []Step `json:"steps"`
+	RequestID string `json:"request_id" audit:"keep"`
+	Key       string `json:"idempotency_key" audit:"keep"`
+	Subject   string `json:"subject" audit:"keep"`
+	Target    string `json:"target,omitempty" audit:"keep"`
+	Revision  int64  `json:"revision,omitempty" audit:"keep"`
+	Steps     []Step `json:"steps" audit:"plan"`
 }
 
 // AuditTarget is the target the host agent's audit records the plan under.
 func (p *Plan) AuditTarget() string { return p.Target }
 
-// CarriesPlaintext reports whether the plan holds secret plaintext (the
-// value of a secret.version.seal step, the key of a cert.key.import
-// step): it may travel only on the unix
+// CarriesPlaintext reports whether the plan holds secret plaintext in a
+// registered sensitive step payload: it may travel only on the unix
 // link, whose peer the kernel vouches for (mutual TLS joins with the
 // certificate module); TCP with the shared secret is refused.
 func (p *Plan) CarriesPlaintext() bool {
 	for _, s := range p.Steps {
-		if s.Intent == IntentSecretSeal || s.Intent == IntentCertKeyImport {
+		if _, ok := planPayloadRedactors[s.Intent]; ok {
 			return true
 		}
 	}
@@ -129,17 +129,51 @@ func (p *Plan) Redacted() any {
 	out := *p
 	out.Steps = make([]Step, len(p.Steps))
 	for i, s := range p.Steps {
-		if s.Intent == IntentSecretSeal {
-			var v SecretSeal
-			_ = json.Unmarshal(s.Payload, &v)
-			s.Payload, _ = json.Marshal(SecretSeal{Version: v.Version})
-		}
-		if s.Intent == IntentCertKeyImport {
-			s.Payload, _ = json.Marshal(CertKeyImport{})
+		if redact, ok := planPayloadRedactors[s.Intent]; ok {
+			s.Payload = redact(s.Payload)
 		}
 		out.Steps[i] = s
 	}
 	return out
+}
+
+type planPayloadRedactor func(json.RawMessage) json.RawMessage
+
+var planPayloadTypes = map[Intent]reflect.Type{}
+
+var planPayloadRedactors = map[Intent]planPayloadRedactor{
+	IntentSecretSeal:    registerPlanPayload(IntentSecretSeal, redactedSecretSeal),
+	IntentCertKeyImport: registerPlanPayload(IntentCertKeyImport, redactedCertKeyImport),
+}
+
+// PlanPayloadTypes lists the plan payloads whose fields are part of the
+// audit-redaction contract. The generator and contract tests use this to
+// ensure every secret-bearing plan payload is covered.
+func PlanPayloadTypes() map[Intent]reflect.Type {
+	out := make(map[Intent]reflect.Type, len(planPayloadTypes))
+	for intent, t := range planPayloadTypes {
+		out[intent] = t
+	}
+	return out
+}
+
+func registerPlanPayload[T any](intent Intent, redact func(*T) T) planPayloadRedactor {
+	planPayloadTypes[intent] = reflect.TypeFor[T]()
+	return redactPayload(redact)
+}
+
+func redactPayload[T any](redact func(*T) T) planPayloadRedactor {
+	return func(raw json.RawMessage) json.RawMessage {
+		var value T
+		if err := json.Unmarshal(raw, &value); err != nil {
+			return nil
+		}
+		out, err := json.Marshal(redact(&value))
+		if err != nil {
+			return nil
+		}
+		return out
+	}
 }
 
 // PlanQueryParams names a plan by its idempotency key.
@@ -338,8 +372,8 @@ const SecretMaxValue = 64 << 10
 // exist yet, and proves it decrypts. Value is sensitive: it is redacted
 // (Plan.Redacted) before the plan is persisted or audited.
 type SecretSeal struct {
-	Version int    `json:"version"`
-	Value   []byte `json:"value,omitempty"`
+	Version int    `json:"version" audit:"keep"`
+	Value   []byte `json:"value,omitempty" audit:"drop"`
 }
 
 // CredSeal is the payload of cred.seal (target: <owner>/<name>): the

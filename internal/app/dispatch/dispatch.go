@@ -180,13 +180,15 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	subj, err := d.subject(ctx, s, req)
 	if err != nil {
 		e := toAPI(err)
-		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonDelegationRefused, Detail: "delegation refused"}, "deny", e, "")})
+		audited, _ := requestDocument(req.Op, req.Params, nil, raw)
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, audited, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonDelegationRefused, Detail: "delegation refused"}, "deny", e, "")})
 	}
 	if subj.Delegate != "" {
 		release, ok := d.acquire(subj.User)
 		if !ok {
 			e := api.Errorf(api.CodeDenied, "too many requests in flight for %s", subj.User)
-			return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonDelegateLimit, Detail: "delegate limit"}, "deny", e, "")})
+			audited, _ := requestDocument(req.Op, req.Params, nil, raw)
+			return send(api.Response{Error: d.audit(ctx, subj, req.Op, audited, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonDelegateLimit, Detail: "delegate limit"}, "deny", e, "")})
 		}
 		defer release()
 	}
@@ -203,23 +205,22 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	_, ok := d.defs[req.Op]
 	if !ok {
 		e := api.Errorf(api.CodeInvalid, "unknown operation %q", req.Op)
-		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonUnknownOp, Detail: "unknown operation"}, "invalid", e, "")})
+		audited, _ := requestDocument(req.Op, req.Params, nil, raw)
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, audited, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonUnknownOp, Detail: "unknown operation"}, "invalid", e, "")})
 	}
 	spec := api.Ops[req.Op]
 	params := spec.New()
-	if spec.Sensitive {
-		defer clear(req.Params)
-		raw = redacted(req.Op, nil)
-	}
 	if err := api.DecodeStrict(req.Params, params); err != nil {
-		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonInvalidRequest, Detail: "bad params"}, "invalid", api.AsError(err), "")})
+		audited, _ := requestDocument(req.Op, req.Params, params, raw)
+		return send(api.Response{Error: d.audit(ctx, subj, req.Op, audited, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonInvalidRequest, Detail: "bad params"}, "invalid", api.AsError(err), "")})
 	}
+	audited, err := requestDocument(req.Op, req.Params, params, raw)
 	if spec.Sensitive {
-		r, ok := params.(api.Redactor)
-		if !ok {
-			return send(api.Response{Error: api.Errorf(api.CodeInternal, "sensitive operation %s has no redacted form", req.Op)})
+		if err != nil {
+			e := api.Errorf(api.CodeInternal, "sensitive operation %s has no valid redaction projection", req.Op)
+			return send(api.Response{Error: d.audit(ctx, subj, req.Op, audited, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonInvalidRequest, Detail: "redaction projection unavailable"}, "invalid", e, "")})
 		}
-		raw = redacted(req.Op, r.Redacted())
+		raw = audited
 	}
 	if p, ok := params.(api.Plaintext); ok && s.peer.TCP() && p.CarriesPlaintext() {
 		e := api.Errorf(api.CodeSafetyCheck, "%s carries secret plaintext: accepted only on the unix link, not over TCP", req.Op)
@@ -284,11 +285,16 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	return sent && alive
 }
 
-// redacted is what a Sensitive request is audited as: the operation and
-// its params without the value.
-func redacted(op api.Op, params any) []byte {
-	b, _ := json.Marshal(map[string]any{"op": op, "params": params})
-	return b
+// requestDocument is the bytes the audit hashes. Sensitive operations use the
+// projection from api.Document (which clears the raw params). Others keep the
+// original frame, so their digest does not change.
+func requestDocument(op api.Op, paramsRaw json.RawMessage, params any, frame []byte) ([]byte, error) {
+	_, body, err := api.Document(op, paramsRaw, params)
+	if spec, ok := api.Ops[op]; ok && spec.Sensitive {
+		clear(frame)
+		return body, err
+	}
+	return frame, nil
 }
 
 // request gives ctx a fresh request id (ids.IDs): logs written with ctx,
@@ -367,7 +373,7 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 	// the intent is written before anything runs: no record, no request
 	intent := d.entry(ctx, s, op, raw, dec, "allow", nil, "")
 	intent.Phase = audit.Intent
-	if def.Effect == module.Journaled {
+	if api.Ops[op].Sensitive || def.Effect == module.Journaled {
 		intent.Body = string(raw)
 	}
 	if _, err := d.Audit.Record(context.WithoutCancel(ctx), intent); err != nil {
@@ -479,6 +485,9 @@ func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw
 	res := d.entry(ctx, s, op, raw, dec, decision, e, opID)
 	in := res
 	in.Phase, in.Outcome, in.Code, in.Detail = audit.Intent, "", "", dec.Detail
+	if api.Ops[op].Sensitive {
+		in.Body = string(raw)
+	}
 	if _, err := d.Audit.Record(context.WithoutCancel(ctx), in, res); err != nil {
 		return api.Errorf(api.CodeInternal, "exec_log unavailable, %s refused: %v", op, err)
 	}

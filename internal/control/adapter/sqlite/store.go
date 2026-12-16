@@ -128,12 +128,12 @@ func (t *txn) events(query string, args ...any) ([]port.Event, error) {
 	return out, rows.Err()
 }
 
-const auditCols = `seq,ts,phase,request_id,account,via,op,target,request_sha256,decision,rule,detail,outcome,code,exec_seq,reason_code,roles,authz_revision,prev_hash,hash`
+const auditCols = `seq,ts,phase,request_id,account,via,op,target,request_sha256,body,decision,rule,detail,outcome,code,exec_seq,reason_code,roles,authz_revision,prev_hash,hash`
 
 func scanAudit(sc interface{ Scan(...any) error }) (audit.Record, error) {
 	var r audit.Record
 	var roles string
-	err := sc.Scan(&r.Seq, &r.TS, &r.Phase, &r.RequestID, &r.Account, &r.Via, &r.Op, &r.Target, &r.Request, &r.Decision, &r.Rule, &r.Detail,
+	err := sc.Scan(&r.Seq, &r.TS, &r.Phase, &r.RequestID, &r.Account, &r.Via, &r.Op, &r.Target, &r.Request, &r.Body, &r.Decision, &r.Rule, &r.Detail,
 		&r.Outcome, &r.Code, &r.ExecSeq, &r.ReasonCode, &roles, &r.AuthzRevision, &r.PrevHash, &r.Hash)
 	if err == nil {
 		err = json.Unmarshal([]byte(roles), &r.Roles)
@@ -150,8 +150,8 @@ func (t *txn) LastAudit() (audit.Record, error) {
 }
 
 func (t *txn) InsertAudit(r audit.Record) error {
-	_, err := t.tx.Exec(`INSERT INTO audit(`+auditCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-		r.Seq, r.TS, r.Phase, r.RequestID, r.Account, r.Via, r.Op, r.Target, r.Request, r.Decision, r.Rule, r.Detail, r.Outcome, r.Code, r.ExecSeq,
+	_, err := t.tx.Exec(`INSERT INTO audit(`+auditCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		r.Seq, r.TS, r.Phase, r.RequestID, r.Account, r.Via, r.Op, r.Target, r.Request, r.Body, r.Decision, r.Rule, r.Detail, r.Outcome, r.Code, r.ExecSeq,
 		r.ReasonCode, rolesJSON(r.Roles), r.AuthzRevision, r.PrevHash, r.Hash)
 	if err != nil || r.Phase != audit.Result {
 		return err

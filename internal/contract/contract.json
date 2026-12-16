@@ -5920,6 +5920,13 @@
     "optional": false
    },
    {
+    "name": "body",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
     "name": "decision",
     "type": {
      "kind": "string"
@@ -7206,6 +7213,13 @@
    },
    {
     "name": "request_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "body",
     "type": {
      "kind": "string"
     },

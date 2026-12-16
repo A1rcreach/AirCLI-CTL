@@ -44,7 +44,7 @@ func CheckCertDomains(ds []string) error {
 // It is plaintext (Plan.CarriesPlaintext) and redacted before the plan is
 // persisted or hashed.
 type CertKeyImport struct {
-	Key []byte `json:"key,omitempty"`
+	Key []byte `json:"key,omitempty" audit:"drop"`
 }
 
 // CertInstall is the payload of cert.install: the PEM chain, leaf first,
@@ -160,13 +160,10 @@ type CertListResult struct {
 // CertImportParams imports a certificate and its private key. The key is
 // plaintext: the op is Sensitive and Redacted drops it.
 type CertImportParams struct {
-	Name  string `json:"name"`
-	Chain string `json:"chain"`
-	Key   []byte `json:"key,omitempty"`
+	Name  string `json:"name" audit:"keep"`
+	Chain string `json:"chain" audit:"keep"`
+	Key   []byte `json:"key,omitempty" audit:"drop"`
 }
-
-// Redacted drops the private key.
-func (p *CertImportParams) Redacted() any { return CertImportParams{Name: p.Name, Chain: p.Chain} }
 
 // CertResult is an imported or issued certificate's record.
 type CertResult struct {

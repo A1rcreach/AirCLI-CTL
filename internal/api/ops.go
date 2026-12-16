@@ -198,8 +198,8 @@ type Spec struct {
 	// Session: the operation owns its connection until its final
 	// response and reads session.input frames from it (session.go).
 	Session bool
-	// Sensitive params carry a secret value: they implement Redactor and
-	// only their redacted form is ever hashed, logged or journaled.
+	// Sensitive params are projected through the generated field policy
+	// before they are hashed, logged or journaled.
 	Sensitive bool
 	// Confirm is the web confirmation tier of a daemon operation, which
 	// the control service forwards and enforces (the control service's own
@@ -796,6 +796,7 @@ type DecisionRecord struct {
 	Op            string   `json:"op"`
 	Target        string   `json:"target"`
 	Request       string   `json:"request_sha256"`
+	Body          string   `json:"body"`
 	Decision      string   `json:"decision"`
 	Rule          string   `json:"rule"`
 	ReasonCode    string   `json:"reason_code"`
@@ -985,21 +986,12 @@ type PlanResult struct {
 	Executable int           `json:"executable"` // items an apply would run
 }
 
-// Redactor is implemented by the params of Sensitive operations.
-type Redactor interface{ Redacted() any }
-
 // SecretSetParams creates (secret.set) or rotates (secret.rotate) a
 // secret. Value is base64 on the wire and never leaves the host agent.
 type SecretSetParams struct {
-	Name  string `json:"name"`
-	Value []byte `json:"value"`
-	Note  string `json:"note,omitempty"`
-}
-
-// Redacted is the form that is hashed into the audit log: the value is
-// gone, so the hash cannot be used to guess a low-entropy secret.
-func (p *SecretSetParams) Redacted() any {
-	return SecretSetParams{Name: p.Name, Note: p.Note}
+	Name  string `json:"name" audit:"keep"`
+	Value []byte `json:"value" audit:"drop"`
+	Note  string `json:"note,omitempty" audit:"keep"`
 }
 
 // SecretVersionInfo describes one stored version (no value).
@@ -1624,6 +1616,7 @@ type AuditRecord struct {
 	Op         string `json:"op"`
 	Target     string `json:"target"`
 	Request    string `json:"request_sha256"`
+	Body       string `json:"body"`
 	Decision   string `json:"decision"`
 	Rule       string `json:"rule"`
 	ReasonCode string `json:"reason_code"`

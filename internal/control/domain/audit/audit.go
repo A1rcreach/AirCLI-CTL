@@ -28,8 +28,11 @@ type Record struct {
 	Op        string `json:"op"`
 	// Target is the resource the request was about (policy
 	// Resource.Target: "service:web"; "" for none).
-	Target   string `json:"target"`
-	Request  string `json:"request_sha256"`
+	Target  string `json:"target"`
+	Request string `json:"request_sha256"`
+	// Body is the canonical projection of a sensitive intent ("" when this
+	// record has nothing safe to show).
+	Body     string `json:"body"`
 	Decision string `json:"decision"` // allow|deny|invalid (intent)
 	Rule     string `json:"rule"`
 	Detail   string `json:"detail"` // the reason in English, with the error message of a failure

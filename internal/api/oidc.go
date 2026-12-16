@@ -53,18 +53,13 @@ type OIDCAuthorizeResult struct {
 
 // OIDCTokenParams is a token request (RFC 6749 §4.1.3 and §4.4).
 type OIDCTokenParams struct {
-	GrantType    string `json:"grant_type"`
-	Code         string `json:"code,omitempty"`
-	RedirectURI  string `json:"redirect_uri,omitempty"`
-	CodeVerifier string `json:"code_verifier,omitempty"`
-	ClientID     string `json:"client_id"`
-	ClientSecret string `json:"client_secret,omitempty"`
-	Scope        string `json:"scope,omitempty"`
-}
-
-// Redacted drops the code, the verifier and the client secret.
-func (p *OIDCTokenParams) Redacted() any {
-	return OIDCTokenParams{GrantType: p.GrantType, RedirectURI: p.RedirectURI, ClientID: p.ClientID, Scope: p.Scope}
+	GrantType    string `json:"grant_type" audit:"keep"`
+	Code         string `json:"code,omitempty" audit:"drop"`
+	RedirectURI  string `json:"redirect_uri,omitempty" audit:"keep"`
+	CodeVerifier string `json:"code_verifier,omitempty" audit:"drop"`
+	ClientID     string `json:"client_id" audit:"keep"`
+	ClientSecret string `json:"client_secret,omitempty" audit:"drop"`
+	Scope        string `json:"scope,omitempty" audit:"keep"`
 }
 
 // OIDCTokenResult is a token response. The access token is presented as

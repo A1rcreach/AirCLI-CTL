@@ -17,7 +17,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // Auditor appends audit records.
@@ -111,20 +110,6 @@ func (d *Dispatcher) target(ctx context.Context, caller module.Caller, op api.Op
 
 func web(via string) bool { return via == "web" || strings.HasPrefix(via, "web:") }
 
-// requestHash is the sha256 of what a request asked: the redacted form of
-// sensitive params.
-func requestHash(op api.Op, raw json.RawMessage, params any) string {
-	b := []byte(raw)
-	if spec, ok := api.Ops[op]; ok && spec.Sensitive {
-		var r any
-		if red, ok := params.(api.Redactor); ok {
-			r = red.Redacted()
-		}
-		b, _ = json.Marshal(map[string]any{"op": op, "params": r})
-	}
-	return sha256hex.Sum(b)
-}
-
 // Dispatch handles one request and sends its responses (several for a
 // stream).
 func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, requestID string, req api.Request, send func(api.Response) bool) {
@@ -147,6 +132,33 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 	var res policy.Resource
 	var decideErr error
 	write := false
+	// kept is the raw params a forwarded sensitive request still has to send.
+	// Document clears the original; this copy is wiped when Dispatch returns.
+	var kept json.RawMessage
+	defer func() { clear(kept) }()
+	documented := false
+	var docErr error
+	document := func() {
+		if documented {
+			return
+		}
+		documented = true
+		if spec.Sensitive && !local {
+			kept = append(json.RawMessage(nil), req.Params...)
+		}
+		digest, body, err := api.Document(req.Op, req.Params, params)
+		intent.Request = digest
+		intent.Body = string(body)
+		docErr = err
+		if kept != nil {
+			req.Params = kept
+		}
+	}
+	refuseProjection := func() {
+		intent.Decision = "invalid"
+		intent.Detail = "sensitive request projection unavailable"
+		decideErr = api.Errorf(api.CodeInternal, "sensitive operation %s has no valid redaction projection", req.Op)
+	}
 	switch {
 	case req.Op == api.OpSessionInput:
 		intent.Decision, intent.Rule, intent.ReasonCode, intent.Detail = "deny", "builtin/deny", "outside-session", "input outside a session"
@@ -196,16 +208,23 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 				intent.Detail = dec.Detail + " (" + res.Kind + " " + res.Name + ")"
 			}
 			grant := module.Grant{Decision: dec, Resource: res}
-			intent.Request = requestHash(req.Op, req.Params, params)
-			if _, err := d.Audit.Append(ctx, intent); err != nil {
-				fail(api.Errorf(api.CodeInternal, "audit unavailable: request refused"))
+			document()
+			if docErr != nil {
+				refuseProjection()
+			} else {
+				if _, err := d.Audit.Append(ctx, intent); err != nil {
+					fail(api.Errorf(api.CodeInternal, "audit unavailable: request refused"))
+					return
+				}
+				d.run(ctx, caller, requestID, req, def, local, class, params, grant, intent, send)
 				return
 			}
-			d.run(ctx, caller, requestID, req, def, local, class, params, grant, intent, send)
-			return
 		}
 	}
-	intent.Request = requestHash(req.Op, req.Params, params)
+	document()
+	if docErr != nil && decideErr == nil {
+		refuseProjection()
+	}
 	if _, err := d.Audit.Append(ctx, intent); err != nil {
 		fail(api.Errorf(api.CodeInternal, "audit unavailable: request refused"))
 		return

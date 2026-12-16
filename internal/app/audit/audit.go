@@ -137,7 +137,7 @@ func (m *Module) PlanSeq(ctx context.Context, opID string) (int64, error) {
 
 func toRecord(e audit.Entry) api.AuditRecord {
 	return api.AuditRecord{Seq: e.Seq, TS: e.TS, UID: e.UID, PID: e.PID, Account: e.Account, Delegate: e.Delegate, Via: e.Via, Op: e.Op, Target: e.Target,
-		Request: e.Request, Decision: e.Decision, Rule: e.Rule, ReasonCode: e.ReasonCode, Detail: e.Detail, Outcome: e.Outcome, Code: e.Code,
+		Request: e.Request, Body: e.Body, Decision: e.Decision, Rule: e.Rule, ReasonCode: e.ReasonCode, Detail: e.Detail, Outcome: e.Outcome, Code: e.Code,
 		OpID: e.OpID, RequestID: e.RequestID, Phase: e.Phase, PrevHash: e.PrevHash, Hash: e.Hash}
 }
 

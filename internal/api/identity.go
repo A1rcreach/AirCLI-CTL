@@ -79,14 +79,11 @@ type AccountInfo struct {
 
 // LoginParams is a login attempt.
 type LoginParams struct {
-	Account  string `json:"account"`
-	Password string `json:"password"`
+	Account  string `json:"account" audit:"keep"`
+	Password string `json:"password" audit:"drop"`
 	// TOTP is the current code when the account has a second factor.
-	TOTP string `json:"totp,omitempty"`
+	TOTP string `json:"totp,omitempty" audit:"drop"`
 }
-
-// Redacted drops the password and the code.
-func (p *LoginParams) Redacted() any { return LoginParams{Account: p.Account} }
 
 // LoginResult is an opened session: the delegation token the control service
 // presents on the user's requests, bound to the user and its expiry.
@@ -98,20 +95,14 @@ type LoginResult struct {
 
 // LogoutParams names the session to end.
 type LogoutParams struct {
-	Token string `json:"token"`
+	Token string `json:"token" audit:"drop"`
 }
-
-// Redacted drops the token.
-func (p *LogoutParams) Redacted() any { return LogoutParams{} }
 
 // PasswdParams sets a password.
 type PasswdParams struct {
-	Account  string `json:"account"`
-	Password string `json:"password"`
+	Account  string `json:"account" audit:"keep"`
+	Password string `json:"password" audit:"drop"`
 }
-
-// Redacted drops the password.
-func (p *PasswdParams) Redacted() any { return PasswdParams{Account: p.Account} }
 
 // TOTPBeginResult is the secret being bound, shown once: base32 for manual
 // entry and the otpauth:// URI for a QR code.
@@ -123,21 +114,15 @@ type TOTPBeginResult struct {
 
 // TOTPCodeParams carries a code (confirm).
 type TOTPCodeParams struct {
-	Code string `json:"code"`
+	Code string `json:"code" audit:"drop"`
 }
-
-// Redacted drops the code.
-func (p *TOTPCodeParams) Redacted() any { return TOTPCodeParams{} }
 
 // TOTPDisableParams removes a second factor; Code is required on one's
 // own account unless the caller is an administrator.
 type TOTPDisableParams struct {
-	Account string `json:"account"`
-	Code    string `json:"code,omitempty"`
+	Account string `json:"account" audit:"keep"`
+	Code    string `json:"code,omitempty" audit:"drop"`
 }
-
-// Redacted drops the code.
-func (p *TOTPDisableParams) Redacted() any { return TOTPDisableParams{Account: p.Account} }
 
 // SessionListParams names the account whose sessions to list (empty: the
 // caller's).

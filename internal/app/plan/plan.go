@@ -125,7 +125,11 @@ func (m *Module) apply(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	op, prior, err := m.Journal.BeginKeyed(c.Ctx, p.Key, string(api.OpPlanApply), p.Subject, c.Subject.UID, p.Redacted(), nil)
+	safePlan, err := api.RedactParams(api.OpPlanApply, p)
+	if err != nil {
+		return nil, fault.New(fault.Internal, "plan redaction projection unavailable")
+	}
+	op, prior, err := m.Journal.BeginKeyed(c.Ctx, p.Key, string(api.OpPlanApply), p.Subject, c.Subject.UID, safePlan, nil)
 	if err != nil {
 		return nil, err
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // Auditor appends audit records.
@@ -146,10 +147,20 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		if spec.Sensitive && !local {
 			kept = append(json.RawMessage(nil), req.Params...)
 		}
-		digest, body, err := api.Document(req.Op, req.Params, params)
-		intent.Request = digest
-		intent.Body = string(body)
+		// One projection path: when this refusal skipped DecodeStrict, still
+		// project from a best-effort decode so safe fields are kept.
+		if params == nil && known {
+			params = spec.New()
+			_ = api.DecodeStrict(req.Params, params)
+		}
+		body, err := api.Document(req.Op, req.Params, params)
 		docErr = err
+		if spec.Sensitive {
+			intent.Request = sha256hex.Sum(body)
+			intent.Body = string(body)
+		} else {
+			intent.Request = sha256hex.Sum(req.Params)
+		}
 		if kept != nil {
 			req.Params = kept
 		}

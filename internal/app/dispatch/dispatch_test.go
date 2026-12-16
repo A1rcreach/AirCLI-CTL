@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -212,5 +213,22 @@ func TestExecLogFailureRefusesAll(t *testing.T) {
 	_ = f.store.Read(context.Background(), func(tx port.Tx) error { var err error; open, err = tx.OpenIntents(); return err })
 	if len(open) != 0 {
 		t.Fatalf("open intents %+v", open)
+	}
+}
+
+func TestEarlyRefusalProjectsSafeFields(t *testing.T) {
+	raw := []byte(`{"account":"alice","password":"hunter2"}`)
+	frame := append([]byte(nil), raw...)
+	params := auditParams(api.OpIdentityLogin, raw)
+	audited, err := requestDocument(api.OpIdentityLogin, raw, params, frame)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(audited)
+	if strings.Contains(text, "hunter2") {
+		t.Fatalf("password leaked: %s", text)
+	}
+	if !strings.Contains(text, "alice") {
+		t.Fatalf("safe account missing: %s", text)
 	}
 }

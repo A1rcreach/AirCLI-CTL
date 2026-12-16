@@ -139,3 +139,13 @@ func (d Draft) Validate() error {
 	}
 	return nil
 }
+
+// SafeError makes a delivery or store error safe to persist and show: secret-
+// looking values are masked and the line is capped.
+func SafeError(message string) string {
+	message = redact.Line(message)
+	if len(message) > 1024 {
+		return message[:1024]
+	}
+	return message
+}

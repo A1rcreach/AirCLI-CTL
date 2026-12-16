@@ -61,9 +61,17 @@ func TestSensitiveProjectionsDropValuesAndKeepSafeFields(t *testing.T) {
 }
 
 func TestPlanRedactionUsesIntentRegistry(t *testing.T) {
+	seal, err := json.Marshal(SecretSeal{Version: 7, Value: []byte("plain-secret")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	key, err := json.Marshal(CertKeyImport{Key: []byte("private-material")})
+	if err != nil {
+		t.Fatal(err)
+	}
 	p := &Plan{Steps: []Step{
-		{Intent: IntentSecretSeal, Payload: json.RawMessage(`{"version":7,"value":"c2VjcmV0"}`)},
-		{Intent: IntentCertKeyImport, Payload: json.RawMessage(`{"key":"cHJpdmF0ZQ=="}`)},
+		{Intent: IntentSecretSeal, Payload: seal},
+		{Intent: IntentCertKeyImport, Payload: key},
 	}}
 	if !p.CarriesPlaintext() {
 		t.Fatal("registered sensitive plan payloads were not recognized as plaintext")
@@ -77,7 +85,7 @@ func TestPlanRedactionUsesIntentRegistry(t *testing.T) {
 		t.Fatal(err)
 	}
 	text := string(b)
-	if strings.Contains(text, "c2VjcmV0") || strings.Contains(text, "cHJpdmF0ZQ") {
+	if strings.Contains(text, "plain-secret") || strings.Contains(text, "private-material") {
 		t.Fatalf("plan projection leaked a secret payload: %s", text)
 	}
 	if !strings.Contains(text, `"version":7`) {

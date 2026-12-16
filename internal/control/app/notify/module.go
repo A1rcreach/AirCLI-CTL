@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -20,7 +21,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/periodic"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
 )
 
 // Retention is how long notifications are kept after their last update.
@@ -48,6 +48,9 @@ type Module struct {
 	Members  Members
 	Channels []port.NotifyChannel
 	Log      *slog.Logger
+	// inflight stops this process from reclaiming its own in-flight delivery
+	// when a lease expires mid-send. Crash recovery still uses the lease.
+	inflight sync.Map
 }
 
 // Inbox is the read side of the module.
@@ -149,7 +152,34 @@ func (m *Module) Notify(ctx context.Context, d dn.Draft, eventKey string) error 
 	return nil
 }
 
+func deliveryKey(id int64, channel string) string {
+	return fmt.Sprintf("%d:%s", id, channel)
+}
+
+func (m *Module) channel(id string) port.NotifyChannel {
+	for _, configured := range m.Channels {
+		if configured != nil && configured.ID() == id {
+			return configured
+		}
+	}
+	return nil
+}
+
 func (m *Module) deliver(ctx context.Context, item port.NotificationDelivery) error {
+	key := deliveryKey(item.Notification.ID, item.Channel)
+	if _, loaded := m.inflight.LoadOrStore(key, struct{}{}); loaded {
+		return nil
+	}
+	defer m.inflight.Delete(key)
+
+	ch := m.channel(item.Channel)
+	if ch == nil {
+		// Leave (or restore) queued so a process that has the adapter can take it.
+		return m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
+			return tx.RecordDelivery(item.Notification.ID, item.Channel, "queued", "channel not configured", m.Env.Now().Unix())
+		})
+	}
+
 	now := m.Env.Now().Unix()
 	var claimed bool
 	if err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
@@ -162,26 +192,13 @@ func (m *Module) deliver(ctx context.Context, item port.NotificationDelivery) er
 	if !claimed {
 		return nil
 	}
-	var ch port.NotifyChannel
-	for _, configured := range m.Channels {
-		if configured.ID() == item.Channel {
-			ch = configured
-			break
-		}
-	}
-	if ch == nil {
-		return nil // leave the queued entry for a process that configures its adapter
-	}
 	to, err := m.recipients(ctx, item.Notification.Audience)
 	if err == nil {
 		err = ch.Deliver(ctx, item.Notification, to, fmt.Sprintf("notification:%d:%s", item.Notification.ID, item.Channel))
 	}
 	state, message := "delivered", ""
 	if err != nil {
-		state, message = "failed", redact.Line(err.Error())
-		if len(message) > 1024 {
-			message = message[:1024]
-		}
+		state, message = "failed", dn.SafeError(err.Error())
 		m.log().Error("notification delivery failed", "channel", item.Channel, "notification", item.Notification.ID, "err", message)
 	}
 	return m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {

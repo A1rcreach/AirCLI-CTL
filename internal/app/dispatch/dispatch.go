@@ -180,14 +180,14 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	subj, err := d.subject(ctx, s, req)
 	if err != nil {
 		e := toAPI(err)
-		audited, _ := requestDocument(req.Op, req.Params, nil, raw)
+		audited, _ := requestDocument(req.Op, req.Params, auditParams(req.Op, req.Params), raw)
 		return send(api.Response{Error: d.audit(ctx, subj, req.Op, audited, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonDelegationRefused, Detail: "delegation refused"}, "deny", e, "")})
 	}
 	if subj.Delegate != "" {
 		release, ok := d.acquire(subj.User)
 		if !ok {
 			e := api.Errorf(api.CodeDenied, "too many requests in flight for %s", subj.User)
-			audited, _ := requestDocument(req.Op, req.Params, nil, raw)
+			audited, _ := requestDocument(req.Op, req.Params, auditParams(req.Op, req.Params), raw)
 			return send(api.Response{Error: d.audit(ctx, subj, req.Op, audited, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonDelegateLimit, Detail: "delegate limit"}, "deny", e, "")})
 		}
 		defer release()
@@ -205,7 +205,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	_, ok := d.defs[req.Op]
 	if !ok {
 		e := api.Errorf(api.CodeInvalid, "unknown operation %q", req.Op)
-		audited, _ := requestDocument(req.Op, req.Params, nil, raw)
+		audited, _ := requestDocument(req.Op, req.Params, auditParams(req.Op, req.Params), raw)
 		return send(api.Response{Error: d.audit(ctx, subj, req.Op, audited, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonUnknownOp, Detail: "unknown operation"}, "invalid", e, "")})
 	}
 	spec := api.Ops[req.Op]
@@ -285,11 +285,25 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	return sent && alive
 }
 
+// auditParams is the decoded params used for a sensitive audit projection.
+// Decode is best-effort: a refusal before a successful DecodeStrict still
+// projects whatever fields could be read (zeros otherwise), matching the
+// control plane.
+func auditParams(op api.Op, raw json.RawMessage) any {
+	spec, ok := api.Ops[op]
+	if !ok {
+		return nil
+	}
+	params := spec.New()
+	_ = api.DecodeStrict(raw, params)
+	return params
+}
+
 // requestDocument is the bytes the audit hashes. Sensitive operations use the
 // projection from api.Document (which clears the raw params). Others keep the
 // original frame, so their digest does not change.
 func requestDocument(op api.Op, paramsRaw json.RawMessage, params any, frame []byte) ([]byte, error) {
-	_, body, err := api.Document(op, paramsRaw, params)
+	body, err := api.Document(op, paramsRaw, params)
 	if spec, ok := api.Ops[op]; ok && spec.Sensitive {
 		clear(frame)
 		return body, err

@@ -3,8 +3,6 @@ package api
 import (
 	"encoding/json"
 	"fmt"
-
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // requestDocument is the canonical bytes hashed and, for a sensitive
@@ -24,15 +22,16 @@ func RedactParams(op Op, params any) (any, error) {
 	return redactSensitiveGenerated(op, params)
 }
 
-// Document is the one audit view of a request. Sensitive operations yield the
-// canonical projection (digest of those bytes, body saved on the intent) and
-// the raw params are cleared. A projection failure still returns the
-// null-params document and clears the raw params; callers audit that document
-// and refuse the request. Non-sensitive operations hash raw and return no body.
-func Document(op Op, raw json.RawMessage, params any) (digest string, body []byte, err error) {
+// Document is the one audit projection of a request. Sensitive operations
+// yield the canonical JSON body (callers hash those bytes and save the
+// body on the intent) and clear the raw params. A projection failure still
+// returns the null-params document and clears the raw params; callers
+// audit that document and refuse the request. Non-sensitive operations
+// return a nil body: callers hash the original frame themselves.
+func Document(op Op, raw json.RawMessage, params any) (body []byte, err error) {
 	spec, ok := Ops[op]
 	if !ok || !spec.Sensitive {
-		return sha256hex.Sum(raw), nil, nil
+		return nil, nil
 	}
 	defer clear(raw)
 	projected, err := RedactParams(op, params)
@@ -46,9 +45,9 @@ func Document(op Op, raw json.RawMessage, params any) (digest string, body []byt
 		if err == nil {
 			err = merr
 		}
-		return "", nil, err
+		return nil, err
 	}
-	return sha256hex.Sum(body), body, err
+	return body, err
 }
 
 func invalidRedactionType(op Op, want string, got any) error {

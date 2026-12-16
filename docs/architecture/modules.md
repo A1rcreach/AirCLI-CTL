@@ -574,7 +574,7 @@ type SecretRepo interface {
 }
 
 // internal/api
-type Redactor interface{ Redacted() any } // Sensitive op 的参数：审计哈希、journal 计划、日志只用 Redacted()
+// Sensitive op 的参数：字段带 audit:"keep"/audit:"drop"，tools/redactgen 生成投影；审计哈希、journal、日志只用 api.Document 的结果
 ```
 
 ### 5.4 流程
@@ -723,11 +723,11 @@ ctl.db `notifications`、`notification_reads`、`notification_events`（每个�
 type Spec struct {
 	New       func() any // 返回参数的零值指针
 	Stream    bool       // 可以发多个响应
-	Sensitive bool       // 参数含秘密：实现 Redactor；审计、日志、journal 只用 Redacted()
+	Sensitive bool       // 参数含秘密：经 audit 字段投影；审计、日志、journal 只用 api.Document
 }
 ```
 
-- 验收：反射测试（`secretfields_test.go`）——每个 `Sensitive` op 的参数类型实现 `Redactor`；结果类型不含 `Value`/`Plaintext`/`Token` 字段；`api` 只用标准库。
+- 验收：反射测试（`secretfields_test.go`）——每个 `Sensitive` op 都有生成投影（`redaction_test` / redactgen -check）；结果类型不含 `Value`/`Plaintext`/`Token` 字段；`api` 只用标准库。
 
 ### 7.2 身份 `internal/control/app/identity`（控制面 L4.1，控制服务）
 

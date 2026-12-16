@@ -345,7 +345,7 @@
 
 控制服务启动时发现 `member` 预置模板的摘要与 `access_template` 记下的不同，就记一条待定提示（`pending`）并给管理员发去重通知（键 `access.template.member:<摘要>`），写事件 `access.template_changed`（`{digest, state, by}`）。`access.template.show` 返回 `{digest, version, current_version, added, dropped, state, decided_by?, decided_at?}`；`access.template.dismiss` `{digest}` 忽略（`dismissed`），`access role reset member` 采用（`adopted`，与重置同一个事务）。决定后通知随即结束（`resolved_at`）；决定已提交而通知未结束时，下一次启动补上。
 
-敏感参数（`secret.set`/`secret.rotate` 的值）实现 `Redactor`，只有脱敏后的形式会被哈希、记日志或写入 journal。
+敏感参数（`secret.set`/`secret.rotate` 的值等）经 `api.Document` 投影后才会被哈希、记日志或写入 journal。
 
 ## 错误码
 

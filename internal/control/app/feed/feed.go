@@ -18,10 +18,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"reflect"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
@@ -63,15 +66,32 @@ type Follow interface{ Notify() }
 // retried at the next pass; an event it cannot ever handle should be
 // logged and skipped (nil).
 type Handler struct {
-	Kind  string
-	Apply func(ctx context.Context, e api.Event, key string) error
+	Kind        string
+	PayloadType reflect.Type // nil when the handler intentionally ignores event data
+	Apply       func(ctx context.Context, e api.Event, key string, payload any) error
+}
+
+// EventDefinition is the consumed event contract. A nil PayloadType explicitly
+// means the handler treats the event as a signal and ignores Data.
+type EventDefinition struct {
+	Kind        string
+	PayloadType reflect.Type
+}
+
+// TypedHandler binds an event kind to a concrete payload type at compile time.
+func TypedHandler[P any](kind string, apply func(context.Context, api.Event, string, *P) error) Handler {
+	return Handler{Kind: kind, PayloadType: reflect.TypeFor[P](), Apply: func(ctx context.Context, e api.Event, key string, payload any) error {
+		p, ok := payload.(*P)
+		if !ok {
+			return fmt.Errorf("event %s payload has type %T, want *%s", kind, payload, reflect.TypeFor[P]())
+		}
+		return apply(ctx, e, key, p)
+	}}
 }
 
 // Notifier stores a notification draft once per event key
 // (control/app/notify).
-type Notifier interface {
-	Notify(ctx context.Context, d dn.Draft, eventKey string) error
-}
+type Notifier = module.Notifier
 
 // Reconciler asks for a reconcile pass (control/app/reconcile); a pass
 // announces only changed drift, so a repeated trigger changes nothing.
@@ -82,27 +102,84 @@ type Reconciler interface {
 
 // Scans records the host agent's scan reports (control/app/monitor).
 type Scans interface {
-	Ingest(ctx context.Context, e api.Event, key string) error
+	Ingest(ctx context.Context, report api.FsScanned, key string) error
 }
 
 // Handlers are the control plane's handlers of daemon events.
-func Handlers(n Notifier, r Reconciler, s Scans, log *slog.Logger) []Handler {
+func Handlers(n Notifier, r Reconciler, s Scans) []Handler {
 	hs := []Handler{
-		{Kind: KindDraft, Apply: func(ctx context.Context, e api.Event, key string) error {
-			var d api.NotifyDraft
-			if err := json.Unmarshal([]byte(e.Data), &d); err != nil {
-				// a malformed draft is skipped, not retried forever
-				log.Error("notification draft unreadable", "seq", e.Seq, "err", err)
-				return nil
-			}
-			return n.Notify(ctx, draft(d), key)
-		}},
-		{Kind: KindScan, Apply: s.Ingest},
+		TypedHandler(KindDraft, func(ctx context.Context, _ api.Event, key string, d *api.NotifyDraft) error {
+			return n.Notify(ctx, draft(*d), key)
+		}),
+		TypedHandler(KindScan, func(ctx context.Context, _ api.Event, key string, report *api.FsScanned) error {
+			return s.Ingest(ctx, *report, key)
+		}),
 	}
 	for _, k := range r.Kinds() {
-		hs = append(hs, Handler{Kind: k, Apply: func(context.Context, api.Event, string) error { r.Trigger(); return nil }})
+		hs = append(hs, Handler{Kind: k, Apply: func(context.Context, api.Event, string, any) error { r.Trigger(); return nil }})
 	}
 	return hs
+}
+
+// ConsumedEvents declares every event the feed processes. Structured events
+// use their wire payload types and reconcile triggers intentionally ignore data.
+func ConsumedEvents(triggerKinds []string) []EventDefinition {
+	defs := []EventDefinition{
+		{Kind: KindDraft, PayloadType: reflect.TypeFor[api.NotifyDraft]()},
+		{Kind: KindScan, PayloadType: reflect.TypeFor[api.FsScanned]()},
+	}
+	for _, kind := range triggerKinds {
+		defs = append(defs, EventDefinition{Kind: kind})
+	}
+	return defs
+}
+
+// ValidateHandlers ensures each declared event has exactly one handler and
+// that its payload type matches the registered event contract.
+func ValidateHandlers(handlers []Handler, definitions []EventDefinition) error {
+	defined := map[string]EventDefinition{}
+	var problems []string
+	for _, def := range definitions {
+		if def.Kind == "" {
+			problems = append(problems, "event definition has no kind")
+			continue
+		}
+		if _, exists := defined[def.Kind]; exists {
+			problems = append(problems, "duplicate event definition: "+def.Kind)
+			continue
+		}
+		defined[def.Kind] = def
+	}
+	seen := map[string]bool{}
+	for _, h := range handlers {
+		if h.Kind == "" {
+			problems = append(problems, "event handler has no kind")
+			continue
+		}
+		if seen[h.Kind] {
+			problems = append(problems, "duplicate event handler: "+h.Kind)
+		}
+		seen[h.Kind] = true
+		if h.Apply == nil {
+			problems = append(problems, "event handler has no processor: "+h.Kind)
+		}
+		def, ok := defined[h.Kind]
+		if !ok {
+			problems = append(problems, "event handler has no consumed-kind declaration: "+h.Kind)
+		} else if h.PayloadType != def.PayloadType {
+			problems = append(problems, fmt.Sprintf("event %s payload type is %v, want %v", h.Kind, h.PayloadType, def.PayloadType))
+		}
+	}
+	for kind := range defined {
+		if !seen[kind] {
+			problems = append(problems, "no event handler: "+kind)
+		}
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	slices.Sort(problems)
+	return fmt.Errorf("control-plane event handlers: %s", strings.Join(problems, "; "))
 }
 
 // Reader is the event reader.
@@ -134,7 +211,15 @@ func (r *Reader) Kinds() []string {
 func (r *Reader) Handle(ctx context.Context, e api.Event) error {
 	for _, h := range r.Handlers {
 		if h.Kind == e.Kind {
-			if err := h.Apply(ctx, e, Key(e.Seq)); err != nil {
+			var payload any
+			if h.PayloadType != nil {
+				payload = reflect.New(h.PayloadType).Interface()
+				if err := json.Unmarshal([]byte(e.Data), payload); err != nil {
+					r.log().Error("daemon event payload unreadable", "kind", e.Kind, "seq", e.Seq, "err", err)
+					return nil
+				}
+			}
+			if err := h.Apply(ctx, e, Key(e.Seq), payload); err != nil {
 				return err
 			}
 		}

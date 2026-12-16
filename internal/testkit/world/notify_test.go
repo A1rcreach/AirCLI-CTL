@@ -111,7 +111,7 @@ func listTitles(ns []api.NotificationInfo) string {
 type failingChannel struct{ calls int }
 
 func (c *failingChannel) ID() string { return "fake" }
-func (c *failingChannel) Deliver(context.Context, ctldn.Notification, []ctlport.Recipient) error {
+func (c *failingChannel) Deliver(context.Context, ctldn.Notification, []ctlport.Recipient, string) error {
 	c.calls++
 	return errors.New("smtp down")
 }

@@ -14,8 +14,6 @@ import (
 	"strings"
 	"sync"
 
-	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
-
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
@@ -68,13 +66,7 @@ type Plans interface {
 }
 
 // Events publishes business events after a change committed.
-type Events interface {
-	Publish(ctx context.Context, kind, subject, data string)
-	// Append and Published record an event in a local request's one
-	// write transaction and announce it after the commit.
-	Append(r port.EventRepo, kind, subject, data string) error
-	Published(kind string)
-}
+type Events = module.TransactionalEvents
 
 // Builtin is one of airctl's own services (service.builtin.list): the
 // catalogue is business data; its unit is the one the host agent is
@@ -363,6 +355,4 @@ func redeliverResource(_ context.Context, _ module.Caller, params any) (policy.R
 }
 
 // Notifier stores a notification once per dedupe key (control/app/notify).
-type Notifier interface {
-	Notify(ctx context.Context, d dn.Draft, eventKey string) error
-}
+type Notifier = module.Notifier

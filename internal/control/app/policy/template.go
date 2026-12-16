@@ -17,17 +17,11 @@ import (
 
 // Notifier stores a notification once per event key and ends the open
 // notification of a dedupe key (control/app/notify).
-type Notifier interface {
-	Notify(ctx context.Context, d dn.Draft, eventKey string) error
-	Resolve(ctx context.Context, dedupeKey string) error
-}
+type Notifier = module.ResolvableNotifier
 
 // Events appends business events: inside the change's transaction
 // (Append), announced once it committed (Published) (control/app/events).
-type Events interface {
-	Append(r port.EventRepo, kind, subject, data string) error
-	Published(kind string)
-}
+type Events = module.EventAppender
 
 // templateKey is the event and dedupe key of a template's notification.
 func templateKey(digest string) string { return "access.template.member:" + digest }

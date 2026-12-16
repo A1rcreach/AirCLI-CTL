@@ -26,7 +26,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dcert "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/cert"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
-	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -51,18 +50,10 @@ type Machine interface {
 }
 
 // Notifier notifies the administrators (control/app/notify).
-type Notifier interface {
-	Notify(ctx context.Context, d dn.Draft, eventKey string) error
-}
+type Notifier = module.Notifier
 
 // Events publishes business events (control/app/events).
-type Events interface {
-	Publish(ctx context.Context, kind, subject, data string)
-	// Append and Published record an event in a local request's one
-	// write transaction and announce it after the commit.
-	Append(r port.EventRepo, kind, subject, data string) error
-	Published(kind string)
-}
+type Events = module.TransactionalEvents
 
 // Module is the gateway module of the control plane.
 type Module struct {

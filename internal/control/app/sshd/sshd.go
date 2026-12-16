@@ -27,9 +27,7 @@ type Plans interface {
 // Module is the sshd module of the control plane.
 // Events publishes business events after a change committed
 // (control/app/events).
-type Events interface {
-	Publish(ctx context.Context, kind, subject, data string)
-}
+type Events = module.EventPublisher
 
 type Module struct {
 	State   State

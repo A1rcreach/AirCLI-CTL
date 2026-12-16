@@ -22,7 +22,6 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -50,14 +49,10 @@ type Plans interface {
 }
 
 // Events publishes business events after a change committed.
-type Events interface {
-	Publish(ctx context.Context, kind, subject, data string)
-}
+type Events = module.EventPublisher
 
 // Notifier notifies the admins (control/app/notify).
-type Notifier interface {
-	Notify(ctx context.Context, d dn.Draft, eventKey string) error
-}
+type Notifier = module.Notifier
 
 // Redeliveries is the re-delivery loop of control/app/service: after a
 // rotation committed its queued entries, Wake has the loop run them, each

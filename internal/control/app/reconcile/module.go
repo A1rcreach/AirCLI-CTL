@@ -17,7 +17,6 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
@@ -57,14 +56,10 @@ type SettingReader interface {
 }
 
 // Notifier stores notification drafts (control/app/notify).
-type Notifier interface {
-	Notify(ctx context.Context, d dn.Draft, eventKey string) error
-}
+type Notifier = module.Notifier
 
 // Events publishes business events (control/app/events).
-type Events interface {
-	Publish(ctx context.Context, kind, subject, data string)
-}
+type Events = module.EventPublisher
 
 // Module is the reconcile module of the control plane.
 type Module struct {

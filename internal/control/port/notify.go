@@ -17,7 +17,15 @@ type Recipient struct {
 // are adapters.
 type NotifyChannel interface {
 	ID() string
-	Deliver(ctx context.Context, n notify.Notification, to []Recipient) error
+	// Deliver must treat idempotencyKey as the stable identity of this
+	// notification/channel pair. A retry after a process crash may repeat it.
+	Deliver(ctx context.Context, n notify.Notification, to []Recipient, idempotencyKey string) error
+}
+
+// NotificationDelivery is one durable channel delivery awaiting a retry.
+type NotificationDelivery struct {
+	Notification notify.Notification
+	Channel      string
 }
 
 // NotifyFilter selects notifications for a reader.
@@ -55,6 +63,8 @@ type NotificationRepo interface {
 	MarkRead(r NotifyReader, ids []int64, at int64) (int64, error)
 	MarkUnread(r NotifyReader, ids []int64) (int64, error)
 	MarkAllRead(r NotifyReader, at int64) (int64, error)
+	ListNotificationDeliveries(retryBefore, staleBefore int64, limit int) ([]NotificationDelivery, error)
+	ClaimNotificationDelivery(id int64, channel string, now, staleBefore int64) (bool, error)
 	RecordDelivery(id int64, channel, state, errText string, at int64) error
 	PruneNotifications(before int64) (int64, error)
 	// ResolveNotifications ends the open notification of a dedupe key: it

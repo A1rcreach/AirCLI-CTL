@@ -14,7 +14,6 @@ import (
 	"context"
 	"log/slog"
 
-	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -49,16 +48,10 @@ type Plans interface {
 // Events records business events (control/app/events): Append and
 // Published in a write transaction and after its commit, Publish on its
 // own.
-type Events interface {
-	Publish(ctx context.Context, kind, subject, data string)
-	Append(r port.EventRepo, kind, subject, data string) error
-	Published(kind string)
-}
+type Events = module.TransactionalEvents
 
 // Notifier stores a notification once per dedupe key (control/app/notify).
-type Notifier interface {
-	Notify(ctx context.Context, d dn.Draft, eventKey string) error
-}
+type Notifier = module.Notifier
 
 // Changed hears that a site certificate was installed (control/app/gateway
 // places it again).

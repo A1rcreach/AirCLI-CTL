@@ -216,6 +216,35 @@ func (t *txn) RecordDelivery(id int64, channel, state, errText string, at int64)
 	return err
 }
 
+func (t *txn) ListNotificationDeliveries(retryBefore, staleBefore int64, limit int) ([]port.NotificationDelivery, error) {
+	rows, err := t.tx.Query(`SELECT `+notCols+`,d.channel FROM notification_deliveries d
+		JOIN notifications n ON n.id=d.notification_id
+		WHERE d.state='queued' OR (d.state='failed' AND d.at<=?) OR (d.state='sending' AND d.at<=?)
+		ORDER BY d.at,n.id,d.channel LIMIT ?`, retryBefore, staleBefore, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []port.NotificationDelivery
+	for rows.Next() {
+		var item port.NotificationDelivery
+		n, err := scanNotification(rows, &item.Channel)
+		if err != nil {
+			return nil, err
+		}
+		item.Notification = n
+		out = append(out, item)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) ClaimNotificationDelivery(id int64, channel string, now, staleBefore int64) (bool, error) {
+	n, err := t.exec(`UPDATE notification_deliveries SET state='sending',error='',at=?
+		WHERE notification_id=? AND channel=? AND (state IN ('queued','failed') OR (state='sending' AND at<=?))`,
+		now, id, channel, staleBefore)
+	return n == 1, err
+}
+
 func (t *txn) PruneNotifications(before int64) (int64, error) {
 	return t.exec(`DELETE FROM notifications WHERE last_at<?`, before)
 }

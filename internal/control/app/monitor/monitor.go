@@ -9,8 +9,6 @@ package monitor
 
 import (
 	"context"
-	"encoding/json"
-	"log/slog"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -23,21 +21,16 @@ import (
 type Repo = port.MonitorRepo
 
 // Notifier stores a notification once per event key (control/app/notify).
-type Notifier interface {
-	Notify(ctx context.Context, d dn.Draft, eventKey string) error
-}
+type Notifier = module.Notifier
 
 // Events publishes business events (control/app/events).
-type Events interface {
-	Publish(ctx context.Context, kind, subject, data string)
-}
+type Events = module.EventPublisher
 
 // Module is the monitor findings module.
 type Module struct {
 	Store    port.UnitOfWork[Repo]
 	Notifier Notifier
 	Events   Events
-	Log      *slog.Logger
 }
 
 // Name names the module.
@@ -50,26 +43,13 @@ func (m *Module) Ops() []module.OpDef {
 	}
 }
 
-func (m *Module) log() *slog.Logger {
-	if m.Log == nil {
-		return slog.Default()
-	}
-	return m.Log
-}
-
 // Ingest records one scan report (the feed handler of monitor.scanned). It is
 // idempotent under the event key: fresh warnings are notified first, each
 // keyed by the event and the finding, so a replay notifies nothing twice;
 // then the findings are written with the scan's own time, so a replay
 // writes the same values. ctl.monitor:before and ctl.monitor:after are the
 // crash points between.
-func (m *Module) Ingest(ctx context.Context, e api.Event, key string) error {
-	var s api.FsScanned
-	if err := json.Unmarshal([]byte(e.Data), &s); err != nil {
-		// a malformed report is skipped, not retried forever
-		m.log().Error("scan report unreadable", "seq", e.Seq, "err", err)
-		return nil
-	}
+func (m *Module) Ingest(ctx context.Context, s api.FsScanned, key string) error {
 	var fresh []api.FsFinding
 	err := m.Store.Read(ctx, func(tx Repo) error {
 		open, err := tx.OpenFindingKeys()

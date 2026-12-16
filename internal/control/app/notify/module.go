@@ -6,6 +6,8 @@ package notify
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -18,10 +20,17 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/periodic"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
 )
 
 // Retention is how long notifications are kept after their last update.
 const Retention = 90 * 24 * time.Hour
+
+const (
+	deliveryRetryDelay = 30 * time.Second
+	deliveryLease      = 2 * time.Minute
+	deliveryBatch      = 100
+)
 
 // Repo is what the module persists: notifications, reads, deliveries.
 type Repo = port.NotificationRepo
@@ -70,6 +79,24 @@ func (m *Module) log() *slog.Logger {
 	return m.Log
 }
 
+// ValidateChannels checks the channel identities used by the durable queue.
+func (m *Module) ValidateChannels() error {
+	seen := map[string]bool{}
+	for _, ch := range m.Channels {
+		if ch == nil || ch.ID() == "" {
+			return errors.New("notification channel has no ID")
+		}
+		if seen[ch.ID()] {
+			return fmt.Errorf("notification channel %q is configured twice", ch.ID())
+		}
+		seen[ch.ID()] = true
+	}
+	if len(m.Channels) > 0 && m.Members == nil {
+		return errors.New("notification channels require an audience member directory")
+	}
+	return nil
+}
+
 // Notify stores a draft and delivers new notifications to the channels.
 // It never fails the producer: problems are logged and recorded as events.
 // Notify stores a draft; with an event key it is stored once per key (a
@@ -97,6 +124,14 @@ func (m *Module) Notify(ctx context.Context, d dn.Draft, eventKey string) error 
 	err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
 		var err error
 		n, fresh, err = tx.UpsertNotification(dn.Notification{Draft: d, CreatedAt: now, LastAt: now, EventKey: eventKey})
+		if err != nil || !fresh {
+			return err
+		}
+		for _, ch := range m.Channels {
+			if err := tx.RecordDelivery(n.ID, ch.ID(), "queued", "", now); err != nil {
+				return err
+			}
+		}
 		return err
 	})
 	if err != nil {
@@ -106,30 +141,105 @@ func (m *Module) Notify(ctx context.Context, d dn.Draft, eventKey string) error 
 	if !fresh || len(m.Channels) == 0 {
 		return nil
 	}
-	to := m.recipients(ctx, d.Audience)
 	for _, ch := range m.Channels {
-		state, msg := "delivered", ""
-		if err := ch.Deliver(ctx, n, to); err != nil {
-			state, msg = "failed", err.Error()
-			m.log().Error("notification delivery failed", "channel", ch.ID(), "err", msg)
+		if err := m.deliver(ctx, port.NotificationDelivery{Notification: n, Channel: ch.ID()}); err != nil {
+			m.log().Error("notification delivery state not recorded", "channel", ch.ID(), "notification", n.ID, "err", err)
 		}
-		_ = m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
-			return tx.RecordDelivery(n.ID, ch.ID(), state, msg, now)
-		})
 	}
 	return nil
 }
 
+func (m *Module) deliver(ctx context.Context, item port.NotificationDelivery) error {
+	now := m.Env.Now().Unix()
+	var claimed bool
+	if err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
+		var err error
+		claimed, err = tx.ClaimNotificationDelivery(item.Notification.ID, item.Channel, now, now-int64(deliveryLease.Seconds()))
+		return err
+	}); err != nil {
+		return err
+	}
+	if !claimed {
+		return nil
+	}
+	var ch port.NotifyChannel
+	for _, configured := range m.Channels {
+		if configured.ID() == item.Channel {
+			ch = configured
+			break
+		}
+	}
+	if ch == nil {
+		return nil // leave the queued entry for a process that configures its adapter
+	}
+	to, err := m.recipients(ctx, item.Notification.Audience)
+	if err == nil {
+		err = ch.Deliver(ctx, item.Notification, to, fmt.Sprintf("notification:%d:%s", item.Notification.ID, item.Channel))
+	}
+	state, message := "delivered", ""
+	if err != nil {
+		state, message = "failed", redact.Line(err.Error())
+		if len(message) > 1024 {
+			message = message[:1024]
+		}
+		m.log().Error("notification delivery failed", "channel", item.Channel, "notification", item.Notification.ID, "err", message)
+	}
+	return m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
+		return tx.RecordDelivery(item.Notification.ID, item.Channel, state, message, m.Env.Now().Unix())
+	})
+}
+
+// RetryDeliveries resumes channel deliveries committed with their notification.
+func (m *Module) RetryDeliveries(ctx context.Context) error {
+	for {
+		now := m.Env.Now().Unix()
+		var pending []port.NotificationDelivery
+		err := m.Store.Read(ctx, func(tx Repo) error {
+			var err error
+			pending, err = tx.ListNotificationDeliveries(now-int64(deliveryRetryDelay.Seconds()), now-int64(deliveryLease.Seconds()), deliveryBatch)
+			return err
+		})
+		if err != nil {
+			return err
+		}
+		if len(pending) == 0 {
+			return nil
+		}
+		for _, item := range pending {
+			if err := m.deliver(ctx, item); err != nil {
+				return err
+			}
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+	}
+}
+
 // recipients expands an audience to users.
-func (m *Module) recipients(ctx context.Context, a dn.Audience) []port.Recipient {
+func (m *Module) recipients(ctx context.Context, a dn.Audience) ([]port.Recipient, error) {
 	var users []string
 	switch a.Kind {
 	case dn.Account:
 		users = []string{a.Value}
 	case dn.Role:
-		users, _ = m.Members.Members(ctx, a.Value)
+		if m.Members == nil {
+			return nil, errors.New("notification member directory is unavailable")
+		}
+		var err error
+		users, err = m.Members.Members(ctx, a.Value)
+		if err != nil {
+			return nil, err
+		}
 	case dn.Admins:
-		users, _ = m.Members.Members(ctx, policy.RoleAdmin)
+		if m.Members == nil {
+			return nil, errors.New("notification member directory is unavailable")
+		}
+		var err error
+		users, err = m.Members.Members(ctx, policy.RoleAdmin)
+		if err != nil {
+			return nil, err
+		}
 	}
 	slices.Sort(users)
 	users = slices.Compact(users)
@@ -137,7 +247,7 @@ func (m *Module) recipients(ctx context.Context, a dn.Audience) []port.Recipient
 	for _, u := range users {
 		out = append(out, port.Recipient{User: u})
 	}
-	return out
+	return out, nil
 }
 
 func reader(c *module.Call) port.NotifyReader {
@@ -238,8 +348,13 @@ func (m *Module) Prune(ctx context.Context) error {
 	})
 }
 
-// Run prunes once a day until ctx ends.
+// Run retries durable channel deliveries and prunes once a day until ctx ends.
 func (m *Module) Run(ctx context.Context) {
+	go periodic.Run(ctx, deliveryRetryDelay, func(ctx context.Context) {
+		if err := m.RetryDeliveries(ctx); err != nil && ctx.Err() == nil {
+			m.log().Error("notification delivery retry", "err", err)
+		}
+	})
 	periodic.Run(ctx, 24*time.Hour, func(ctx context.Context) {
 		if err := m.Prune(ctx); err != nil && ctx.Err() == nil {
 			m.log().Error("notification prune", "err", err)

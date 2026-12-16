@@ -177,6 +177,9 @@ func Build(d Deps) (*App, error) {
 		Hosts: d.Hosts, Passwords: d.Passwords, Decoy: d.LoginDecoy, Inbox: inbox, Roles: pol, Values: set,
 		Sessions: d.Sessions, ServiceUID: d.ServiceUID, OIDC: identity.OIDC{Issuer: d.OIDCIssuer}, Sealer: d.Sealer, KeyGen: d.KeyGen}
 	note := &notify.Module{Env: env, Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx }), Members: id, Channels: d.Channels, Log: d.Log}
+	if err := note.ValidateChannels(); err != nil {
+		return nil, fmt.Errorf("control plane notification channels: %w", err)
+	}
 	pol.Notifier = note
 	az := &authz.Policy{Store: View(d.Store, func(tx port.Tx) authz.Repo { return tx })}
 	log := &audit.Log{Store: View(d.Store, AuditRepo), Clock: d.Clock}
@@ -199,24 +202,35 @@ func Build(d Deps) (*App, error) {
 	gw := &gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Machine: d.Daemon, Events: evlog,
 		Notifier: note, Gateway: d.Gateway, Process: d.GatewayProcess, Console: d.Console, Log: d.Log}
 	certs.Changed = gw
-	mon := &monitor.Module{Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Log: d.Log}
-	ops, err := Ops(id, pol, set, note, svcs, accts, keys, secrets, &dispatch.AccessModule{D: disp, Snapshots: func(ctx context.Context, c module.Caller) dispatch.Snapshot { return az.Snapshot(ctx, c) }, Lookup: id.Lookup}, &audit.Module{Log: log}, &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog},
-		&runtimes.Module{Machine: d.Daemon, Ext: d.Daemon, Secrets: View(d.Store, func(tx port.Tx) port.SecretRepo { return tx }), Planner: planner, Events: evlog}, evlog, rec,
-		gw, mon, certs)
+	mon := &monitor.Module{Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog}
+	access := &dispatch.AccessModule{D: disp, Snapshots: func(ctx context.Context, c module.Caller) dispatch.Snapshot { return az.Snapshot(ctx, c) }, Lookup: id.Lookup}
+	auditModule := &audit.Module{Log: log}
+	sshdModule := &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}
+	runtimeModule := &runtimes.Module{Machine: d.Daemon, Ext: d.Daemon, Secrets: View(d.Store, func(tx port.Tx) port.SecretRepo { return tx }), Planner: planner, Events: evlog}
+	pluginModule := &plugin.Module{}
+	modules := []module.Module{id, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule}
+	ops, err := Ops(modules...)
 	if err != nil {
+		return nil, err
+	}
+	if err := module.ValidateContracts(modules, controlContracts()); err != nil {
 		return nil, err
 	}
 	if err := complete(ops); err != nil {
 		return nil, err
 	}
-	if err := set.Load(configured(id, pol, set, note, svcs, accts, keys, secrets, &audit.Module{Log: log}, rec, gw, mon, certs, &plugin.Module{})); err != nil {
+	if err := set.Load(configured(id, pol, set, note, svcs, accts, keys, secrets, auditModule, rec, gw, mon, certs, pluginModule)); err != nil {
 		return nil, err
 	}
 	disp.Ops = ops
 	cls.ops = ops
 	disp.Services = svcs
 	evlog.Subscribe(reconcile.BusinessKinds, rec.Trigger)
-	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: feed.Handlers(note, rec, mon, logOr(d.Log)),
+	handlers := feed.Handlers(note, rec, mon)
+	if err := feed.ValidateHandlers(handlers, feed.ConsumedEvents(rec.Kinds())); err != nil {
+		return nil, err
+	}
+	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: handlers,
 		Clock: d.Clock, Log: d.Log}
 	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, log: d.Log}, nil
 }
@@ -245,6 +259,11 @@ func complete(ops map[api.Op]module.OpDef) error {
 		}
 		if op.Control() && spec.Result == nil {
 			problems = append(problems, "no result type: "+string(op))
+		}
+		if spec.Sensitive {
+			if _, err := api.RedactParams(op, spec.New()); err != nil {
+				problems = append(problems, "no sensitive projection: "+string(op))
+			}
 		}
 	}
 	for op, d := range ops {

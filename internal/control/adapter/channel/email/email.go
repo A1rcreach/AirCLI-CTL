@@ -20,6 +20,6 @@ var _ port.NotifyChannel = Channel{}
 func (Channel) ID() string { return "email" }
 
 // Deliver is unsupported.
-func (Channel) Deliver(context.Context, notify.Notification, []port.Recipient) error {
+func (Channel) Deliver(context.Context, notify.Notification, []port.Recipient, string) error {
 	return fmt.Errorf("email channel: %w", fault.Unsupported)
 }

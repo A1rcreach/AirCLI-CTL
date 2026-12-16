@@ -7,11 +7,16 @@ package module
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
@@ -180,6 +185,134 @@ type OpDef struct {
 type Module interface {
 	Name() string
 	Ops() []OpDef
+}
+
+// Contract declares a composition component's owned data, capabilities and
+// required capabilities. A contract may describe a read-side component
+// separately from the module that writes the same bounded context.
+type Contract struct {
+	Name     string
+	Owns     []string
+	Provides []string
+	Requires []string
+}
+
+// ValidateContracts verifies module declarations and their capability graph.
+// Every operation module must have a contract. Adapter and read-side contracts
+// may be additional graph nodes without an operation table.
+func ValidateContracts(mods []Module, contracts []Contract) error {
+	var problems []string
+	byName := make(map[string]Contract, len(contracts))
+	providers := map[string]string{}
+	owners := map[string]string{}
+	for _, c := range contracts {
+		if c.Name == "" {
+			problems = append(problems, "contract has no name")
+			continue
+		}
+		if _, exists := byName[c.Name]; exists {
+			problems = append(problems, "duplicate contract: "+c.Name)
+			continue
+		}
+		byName[c.Name] = c
+		for _, data := range c.Owns {
+			if previous, exists := owners[data]; exists {
+				problems = append(problems, fmt.Sprintf("data %s owned by both %s and %s", data, previous, c.Name))
+			} else {
+				owners[data] = c.Name
+			}
+		}
+		for _, capability := range c.Provides {
+			if previous, exists := providers[capability]; exists {
+				problems = append(problems, fmt.Sprintf("capability %s provided by both %s and %s", capability, previous, c.Name))
+			} else {
+				providers[capability] = c.Name
+			}
+		}
+	}
+	moduleNames := map[string]bool{}
+	for _, m := range mods {
+		name := m.Name()
+		if moduleNames[name] {
+			problems = append(problems, "duplicate module: "+name)
+		}
+		moduleNames[name] = true
+		if _, ok := byName[name]; !ok {
+			problems = append(problems, "module has no contract: "+name)
+		}
+	}
+	graph := map[string][]string{}
+	for _, c := range contracts {
+		for _, required := range c.Requires {
+			provider, ok := providers[required]
+			if !ok {
+				problems = append(problems, fmt.Sprintf("%s requires missing capability %s", c.Name, required))
+				continue
+			}
+			graph[c.Name] = append(graph[c.Name], provider)
+		}
+	}
+	state := map[string]uint8{}
+	var visit func(string, []string)
+	visit = func(name string, path []string) {
+		switch state[name] {
+		case 1:
+			cycle := append(path, name)
+			problems = append(problems, "dependency cycle: "+strings.Join(cycle, " -> "))
+			return
+		case 2:
+			return
+		}
+		state[name] = 1
+		for _, dependency := range graph[name] {
+			visit(dependency, append(path, name))
+		}
+		state[name] = 2
+	}
+	var names []string
+	for name := range byName {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		visit(name, nil)
+	}
+	if len(problems) == 0 {
+		return nil
+	}
+	sort.Strings(problems)
+	return fmt.Errorf("control-plane module contracts: %s", strings.Join(problems, "; "))
+}
+
+// Notifier is the shared producer contract for user-facing notifications.
+// The durable inbox owns deduplication and delivery state.
+type Notifier interface {
+	Notify(ctx context.Context, d notify.Draft, eventKey string) error
+}
+
+// ResolvableNotifier can also close a deduplicated notification.
+type ResolvableNotifier interface {
+	Notifier
+	Resolve(ctx context.Context, dedupeKey string) error
+}
+
+// EventPublisher publishes a committed business fact.
+type EventPublisher interface {
+	Publish(ctx context.Context, kind, subject, data string)
+}
+
+// EventAppender records a fact inside the caller's transaction and announces
+// it only after that transaction commits.
+type EventAppender interface {
+	Append(r port.EventRepo, kind, subject, data string) error
+	Published(kind string)
+}
+
+// TransactionalEvents supports both independent publication and publication
+// coupled to a business transaction.
+type TransactionalEvents interface {
+	EventPublisher
+	EventAppender
 }
 
 // Configurer is a module that declares configuration items (the setting

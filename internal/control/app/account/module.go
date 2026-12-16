@@ -44,9 +44,7 @@ type Plans interface {
 }
 
 // Events publishes business events after a change committed.
-type Events interface {
-	Publish(ctx context.Context, kind, subject, data string)
-}
+type Events = module.EventPublisher
 
 // Keys describes a user's SSH keys (control/app/sshkey).
 type Keys interface {

@@ -78,18 +78,19 @@ func (e *env) nodeCmd() *cobra.Command {
 	join.Flags().StringVar(&joinPub, "public-key", "", "ed25519 public key hex or PEM")
 
 	
-	var enrollHub, enrollToken, enrollName string
+	var enrollHub, enrollToken, enrollName, enrollCAFP string
 	enroll := e.yesFlag(&cobra.Command{Use: "enroll", Short: "enroll this machine to a remote hub (generates key, joins, saves session material)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			if err := e.confirm("enroll with hub?"); err != nil {
 				return err
 			}
 			var r api.NodeEnrollResult
-			return e.call(api.OpNodeEnroll, api.NodeEnrollParams{HubEndpoint: enrollHub, Token: enrollToken, Name: enrollName}, &r, func() {
+			return e.call(api.OpNodeEnroll, api.NodeEnrollParams{HubEndpoint: enrollHub, CAFingerprint: enrollCAFP, Token: enrollToken, Name: enrollName}, &r, func() {
 				fmt.Fprintf(e.out, "node_id %s  hub %s  heartbeat %ds\n", r.NodeID, r.HubEndpoint, r.HeartbeatSec)
 			})
 		}})
 	enroll.Flags().StringVar(&enrollHub, "hub", "", "hub node-session address host:port")
+	enroll.Flags().StringVar(&enrollCAFP, "ca-fingerprint", "", "platform CA fingerprint from hub status (required)")
 	enroll.Flags().StringVar(&enrollToken, "token", "", "join token")
 	enroll.Flags().StringVar(&enrollName, "name", "", "node name")
 	leave := e.yesFlag(&cobra.Command{Use: "leave", Short: "remove a node from the hub directory (admin)", Args: cobra.MaximumNArgs(1),

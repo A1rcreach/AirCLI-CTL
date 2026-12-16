@@ -22,6 +22,9 @@ func serveNodeHub(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App,
 	}
 	ctl.Node.EnrollDial = ctlserver.BootstrapJoin
 	ctl.Node.Plans = daemonPlanApplier{daemon: daemon}
+	if daemon != nil {
+		ctl.Node.Archives = &nodemod.HostArchives{Link: daemon}
+	}
 	if cfg.NodeHub != nil && cfg.NodeHub.Listen != "" {
 		ln, err := net.Listen("tcp", cfg.NodeHub.Listen)
 		if err != nil {

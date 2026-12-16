@@ -54,13 +54,17 @@ func issueHubServerCert(rnd interface{ Read([]byte) (int, error) }, caPriv ed255
 }
 
 // EnrollDialer joins a hub over the node-session bootstrap (no client cert yet).
-type EnrollDialer func(ctx context.Context, hubEndpoint string, p api.NodeJoinParams) (api.NodeJoinResult, error)
+// caFingerprint is mandatory and checked before the join token is sent.
+type EnrollDialer func(ctx context.Context, hubEndpoint, caFingerprint string, p api.NodeJoinParams) (api.NodeJoinResult, error)
 
 // enroll stores spoke credentials locally after a successful remote join.
+// The hub endpoint kept locally is always the administrator-supplied address
+// that was fingerprint-checked; a HubEndpoint returned by join is ignored for
+// reconnect so the node never switches to an unchecked address.
 func (m *Module) enroll(c *module.Call) (any, error) {
 	p := c.Params.(*api.NodeEnrollParams)
-	if p.HubEndpoint == "" || p.Token == "" || p.Name == "" {
-		return nil, fault.New(fault.Invalid, "hub_endpoint, token and name required")
+	if p.HubEndpoint == "" || p.Token == "" || p.Name == "" || p.CAFingerprint == "" {
+		return nil, fault.New(fault.Invalid, "hub_endpoint, ca_fingerprint, token and name required")
 	}
 	if m.EnrollDial == nil {
 		return nil, fault.New(fault.Internal, "enroll dialer not configured")
@@ -69,7 +73,7 @@ func (m *Module) enroll(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	join, err := m.EnrollDial(c.Ctx, p.HubEndpoint, api.NodeJoinParams{
+	join, err := m.EnrollDial(c.Ctx, p.HubEndpoint, p.CAFingerprint, api.NodeJoinParams{
 		Token: p.Token, Name: p.Name, PublicKey: hex.EncodeToString(pub), Labels: p.Labels,
 	})
 	if err != nil {
@@ -81,16 +85,14 @@ func (m *Module) enroll(c *module.Call) (any, error) {
 	}
 	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
 	now := m.now()
+	hubEndpoint := p.HubEndpoint // never switch to an unchecked address from join
 	err = m.Store.Write(c.Ctx, func(r Repo) error {
 		st, err := r.HubGet()
 		if err != nil {
 			return err
 		}
 		st.NodeID = join.NodeID
-		st.HubEndpoint = join.HubEndpoint
-		if st.HubEndpoint == "" {
-			st.HubEndpoint = p.HubEndpoint
-		}
+		st.HubEndpoint = hubEndpoint
 		st.CACertPEM = join.CACertPEM
 		st.NodeCertPEM = join.NodeCertPEM
 		st.NodeKeyPEM = keyPEM
@@ -102,5 +104,5 @@ func (m *Module) enroll(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return api.NodeEnrollResult{NodeID: join.NodeID, HubEndpoint: join.HubEndpoint, HeartbeatSec: join.HeartbeatSec, OfflineSec: join.OfflineSec}, nil
+	return api.NodeEnrollResult{NodeID: join.NodeID, HubEndpoint: hubEndpoint, HeartbeatSec: join.HeartbeatSec, OfflineSec: join.OfflineSec}, nil
 }

@@ -87,7 +87,7 @@ type Module struct {
 }
 
 func (m *Module) Ops() []module.OpDef {
-	link, r, sys := access.Internal, module.Read, module.SystemResource
+	link, r, w, sys := access.Internal, module.Read, module.Local, module.SystemResource
 	return []module.OpDef{
 		{Op: api.OpStateService, Class: link, Effect: r, Resource: sys, Handler: m.state},
 		{Op: api.OpStateUnits, Class: link, Effect: r, Resource: sys, Handler: m.units},
@@ -103,6 +103,8 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateDockerInventory, Class: link, Effect: r, Resource: sys, Handler: m.dockerInventory},
 		{Op: api.OpStateAccounts, Class: link, Effect: r, Resource: sys, Handler: m.accounts},
 		{Op: api.OpStateAuthKeys, Class: link, Effect: r, Resource: sys, Handler: m.authKeys},
+		{Op: api.OpStateBackupRead, Class: link, Effect: r, Resource: sys, Handler: m.backupRead},
+		{Op: api.OpStateBackupStage, Class: link, Effect: w, Resource: sys, Handler: m.backupStage},
 	}
 }
 

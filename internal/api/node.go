@@ -210,15 +210,15 @@ type NodeWorkReportParams struct {
 	Error         string `json:"error"`
 	PayloadJSON   string `json:"payload_json"`
 	PayloadSHA256 string `json:"payload_sha256"`
-	TargetResults []NodeTargetResult  `json:"target_results"`
 }
 
 // NodeEnrollParams is spoke-side enroll against a hub endpoint.
 type NodeEnrollParams struct {
-	HubEndpoint string            `json:"hub_endpoint"`
-	Token       string            `json:"token"`
-	Name        string            `json:"name"`
-	Labels      map[string]string `json:"labels"`
+	HubEndpoint   string            `json:"hub_endpoint"`
+	CAFingerprint string            `json:"ca_fingerprint"` // required: platform CA fingerprint from hub status
+	Token         string            `json:"token"`
+	Name          string            `json:"name"`
+	Labels        map[string]string `json:"labels"`
 }
 
 // NodeEnrollResult is local enrollment after a successful join.

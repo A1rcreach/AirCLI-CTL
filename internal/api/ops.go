@@ -158,6 +158,10 @@ const (
 	// the managed root, the ops identity and the credential launcher
 	// (internal).
 	OpStateHost Op = "state.host"
+	// OpStateBackupRead reads one service archive under the layout backups directory (internal).
+	OpStateBackupRead Op = "state.backup.read"
+	// OpStateBackupStage writes one service archive under backups without starting a service (internal).
+	OpStateBackupStage Op = "state.backup.stage"
 	// OpStateAccounts reads the host's users and groups (passwd and group;
 	// internal): the control service checks and lists accounts from it.
 	OpStateAccounts Op = "state.accounts"
@@ -374,6 +378,8 @@ var Ops = withExtensions(map[Op]Spec{
 	OpExtStart:             {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
 	OpStateExtTask:         {New: p[ExtTaskParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtTaskResult]()},
 	OpStateHost:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
+	OpStateBackupRead:      {New: p[StateBackupReadParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateBackupReadResult]()},
+	OpStateBackupStage:     {New: p[StateBackupStageParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
 	OpStateRuntimes:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[RuntimeListResult]()},
 	OpStateDockerInventory: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[DockerInventory]()},
 	OpStateAccounts:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAccountsResult]()},
@@ -1349,6 +1355,25 @@ type StateHostResult struct {
 	// PlacementRoot is the directory system.cert.place writes under (""
 	// when placement is not configured).
 	PlacementRoot string `json:"placement_root,omitempty"`
+}
+
+
+// StateBackupReadParams selects one archive under <backups>/<service>/.
+type StateBackupReadParams struct {
+	Service string `json:"service"`
+	Archive string `json:"archive"`
+}
+
+// StateBackupReadResult is the archive bytes (JSON encodes as base64).
+type StateBackupReadResult struct {
+	Data []byte `json:"data"`
+}
+
+// StateBackupStageParams writes an archive under backups (no service start).
+type StateBackupStageParams struct {
+	Service string `json:"service"`
+	Archive string `json:"archive"`
+	Data    []byte `json:"data"`
 }
 
 // RuntimeStatus is a runtime's availability: not_installed, stopped,

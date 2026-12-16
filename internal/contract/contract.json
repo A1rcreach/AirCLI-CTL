@@ -4334,6 +4334,44 @@
     "ref": "StateAuthKeysResult"
    }
   },
+  "state.backup.read": {
+   "class": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "StateBackupReadParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "StateBackupReadResult"
+   }
+  },
+  "state.backup.stage": {
+   "class": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "StateBackupStageParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "state.candidates": {
    "class": "internal",
    "effect": "read",
@@ -11263,6 +11301,13 @@
     "optional": false
    },
    {
+    "name": "ca_fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
     "name": "token",
     "type": {
      "kind": "string"
@@ -12408,17 +12453,6 @@
     "name": "payload_sha256",
     "type": {
      "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "target_results",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "NodeTargetResult"
-     }
     },
     "optional": false
    }
@@ -16275,6 +16309,54 @@
       "kind": "ref",
       "ref": "GeneratedKey"
      }
+    },
+    "optional": false
+   }
+  ],
+  "StateBackupReadParams": [
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "archive",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "StateBackupReadResult": [
+   {
+    "name": "data",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "StateBackupStageParams": [
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "archive",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "data",
+    "type": {
+     "kind": "string"
     },
     "optional": false
    }

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	nodemod "github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
 )
 
@@ -158,6 +159,11 @@ func hubTLSConfig(caPEM, certPEM, keyPEM string) (*tls.Config, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Present the platform CA in the chain so enroll clients can pin its fingerprint
+	// before sending a join token (PeerCertificates includes intermediates/CA).
+	if block, _ := pem.Decode([]byte(caPEM)); block != nil {
+		cert.Certificate = append(cert.Certificate, block.Bytes)
+	}
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM([]byte(caPEM)) {
 		return nil, fmt.Errorf("bad ca pem")
@@ -245,19 +251,24 @@ func (p *TLSSessionPeer) DesiredAck(ctx context.Context, params api.NodeDesiredA
 func (p *TLSSessionPeer) Close() error { return p.Conn.Close() }
 
 // BootstrapJoin dials the hub without a client cert and runs node.join.
-func BootstrapJoin(ctx context.Context, endpoint string, p api.NodeJoinParams) (api.NodeJoinResult, error) {
-	// For bootstrap we still need to trust the hub: caller must pass CA after first contact,
-	// or use InsecureSkipVerify only when CA unknown — we require CA via a separate first step.
-	// Here endpoint is host:port; CA is not yet known. Use a temporary insecure dial only for join
-	// when ca is empty — rejected: require dial with SkipVerify for join bootstrap then pin CA.
-	cfg := &tls.Config{InsecureSkipVerify: true, MinVersion: tls.VersionTLS13, NextProtos: nil}
+// caFingerprint is required: the SHA-256 of the platform CA DER (hub status).
+// The peer certificate chain is pinned to that fingerprint before any join
+// frame (and thus before the token) is sent. A mismatch aborts with no token on the wire.
+func BootstrapJoin(ctx context.Context, endpoint, caFingerprint string, p api.NodeJoinParams) (api.NodeJoinResult, error) {
+	cfg, err := pinHubCAConfig(caFingerprint)
+	if err != nil {
+		return api.NodeJoinResult{}, err
+	}
 	d := tls.Dialer{Config: cfg}
 	c, err := d.DialContext(ctx, "tcp", endpoint)
 	if err != nil {
 		return api.NodeJoinResult{}, err
 	}
 	defer c.Close()
-	b, _ := json.Marshal(p)
+	b, err := json.Marshal(p)
+	if err != nil {
+		return api.NodeJoinResult{}, err
+	}
 	if err := api.WriteFrame(c, api.Request{ID: "join", Op: api.OpNodeJoin, Params: b}); err != nil {
 		return api.NodeJoinResult{}, err
 	}
@@ -277,6 +288,71 @@ func BootstrapJoin(ctx context.Context, endpoint string, p api.NodeJoinParams) (
 		return api.NodeJoinResult{}, err
 	}
 	return out, nil
+}
+
+// pinHubCAConfig builds a TLS client config that trusts only a hub whose
+// presented chain contains a certificate whose SHA-256 fingerprint equals
+// expectedFP. expectedFP is mandatory; there is no insecure fallback.
+//
+// crypto/tls requires InsecureSkipVerify when verifying by fingerprint
+// without a PEM root; VerifyPeerCertificate performs the real check and
+// verifies the leaf against the pinned CA.
+func pinHubCAConfig(expectedFP string) (*tls.Config, error) {
+	if expectedFP == "" {
+		return nil, fmt.Errorf("ca fingerprint required")
+	}
+	return &tls.Config{
+		MinVersion:         tls.VersionTLS13,
+		ServerName:         "AirCreach Hub",
+		InsecureSkipVerify: true, // pin hook only; VerifyPeerCertificate enforces expectedFP
+		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
+			if len(rawCerts) == 0 {
+				return fmt.Errorf("hub presented no certificate")
+			}
+			var pinned *x509.Certificate
+			for _, der := range rawCerts {
+				if sha256hex.Sum(der) != expectedFP {
+					continue
+				}
+				c, err := x509.ParseCertificate(der)
+				if err != nil {
+					return err
+				}
+				pinned = c
+				break
+			}
+			if pinned == nil {
+				return fmt.Errorf("hub CA fingerprint mismatch")
+			}
+			leaf, err := x509.ParseCertificate(rawCerts[0])
+			if err != nil {
+				return err
+			}
+			if sha256hex.Sum(rawCerts[0]) == expectedFP {
+				return nil
+			}
+			roots := x509.NewCertPool()
+			roots.AddCert(pinned)
+			inter := x509.NewCertPool()
+			for _, der := range rawCerts[1:] {
+				if sha256hex.Sum(der) == expectedFP {
+					continue
+				}
+				c, err := x509.ParseCertificate(der)
+				if err != nil {
+					return err
+				}
+				inter.AddCert(c)
+			}
+			_, err = leaf.Verify(x509.VerifyOptions{
+				DNSName:       "AirCreach Hub",
+				Roots:         roots,
+				Intermediates: inter,
+				KeyUsages:     []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+			})
+			return err
+		},
+	}, nil
 }
 
 // ParseNodeCN extracts node id from a client cert CN "node:<id>".

@@ -356,6 +356,20 @@ func (d *Daemon) DockerInventory(context.Context) (api.DockerInventory, error) {
 	return out, d.own(api.OpStateDockerInventory, api.Empty{}, &out)
 }
 
+// BackupRead reads one service archive under the layout backups directory.
+func (d *Daemon) BackupRead(_ context.Context, service, archive string) ([]byte, error) {
+	var out api.StateBackupReadResult
+	if err := d.own(api.OpStateBackupRead, api.StateBackupReadParams{Service: service, Archive: archive}, &out); err != nil {
+		return nil, err
+	}
+	return out.Data, nil
+}
+
+// BackupStage writes one service archive under backups without starting a service.
+func (d *Daemon) BackupStage(_ context.Context, service, archive string, data []byte) error {
+	return d.own(api.OpStateBackupStage, api.StateBackupStageParams{Service: service, Archive: archive, Data: data}, &api.OpResult{})
+}
+
 // Host reads the machine layout once (state.host).
 func (d *Daemon) Host(_ context.Context) (api.StateHostResult, error) {
 	d.mu.Lock()

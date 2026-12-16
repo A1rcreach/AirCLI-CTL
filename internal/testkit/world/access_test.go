@@ -48,8 +48,8 @@ func capabilities(t *testing.T, w *World, user string) api.CapabilitiesResult {
 func TestCapabilities(t *testing.T) {
 	w := New(t)
 	admin := capabilities(t, w, "alice")
-	if admin.Subject.Account != "alice" || !slices.Equal(admin.Subject.Roles, []string{"admin"}) || admin.WebReadOnly || admin.AuthzRevision == 0 {
-		t.Fatalf("admin snapshot: %+v", admin.Subject)
+	if admin.Caller.Account != "alice" || !slices.Equal(admin.Caller.Roles, []string{"admin"}) || admin.WebReadOnly || admin.AuthzRevision == 0 {
+		t.Fatalf("admin snapshot: %+v", admin.Caller)
 	}
 	if len(admin.Ops) != len(api.Ops) {
 		t.Fatalf("%d verdicts for %d operations", len(admin.Ops), len(api.Ops))
@@ -76,8 +76,8 @@ func TestCapabilities(t *testing.T) {
 	}
 	w.Must("alice", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "bob", Role: "member"}, nil)
 	bob := capabilities(t, w, "bob")
-	if len(bob.Subject.Roles) != 0 || bob.AuthzRevision <= admin.AuthzRevision {
-		t.Fatalf("bob without roles: %+v at %d (before %d)", bob.Subject, bob.AuthzRevision, admin.AuthzRevision)
+	if len(bob.Caller.Roles) != 0 || bob.AuthzRevision <= admin.AuthzRevision {
+		t.Fatalf("bob without roles: %+v at %d (before %d)", bob.Caller, bob.AuthzRevision, admin.AuthzRevision)
 	}
 	for op, v := range bob.Ops {
 		d, local := w.CTL.Dispatcher.Ops[api.Op(op)]

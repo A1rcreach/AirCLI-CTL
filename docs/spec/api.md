@@ -295,7 +295,7 @@
 
 | op | 参数 | 结果 |
 |---|---|---|
-| `access.capabilities` | `{}` | `{authz_revision, subject{account, roles}, web_read_only, ops{op: verdict}}`：表里每个 op 一条，按“不指定资源”判定（控制服务操作用零参数跑资源加载器，主机代理操作用操作表声明的资源种类和主机代理报告的类别；`state.target`/`state.classes` 只有控制服务能发，为 internal） |
+| `access.capabilities` | `{}` | `{authz_revision, caller{account, roles}, web_read_only, ops{op: verdict}}`：表里每个 op 一条，按“不指定资源”判定（控制服务操作用零参数跑资源加载器，主机代理操作用操作表声明的资源种类和主机代理报告的类别；`state.target`/`state.classes` 只有控制服务能发，为 internal） |
 | `access.check` | `{items:[{op, resource}]}` | `{authz_revision, results:[verdict]}`，与 `items` 一一对应、同一个快照；`resource` 为空时与 capabilities 的那一条相同，非空时填进该 op 的资源字段（`api.Target.Field`，点分路径）后按真实请求判定。最多 `200` 项；未知 op、给不指定资源的 op 传资源 → 整个请求 `AIR-INVALID`，消息带项序号 |
 
 `verdict` 为 `{allow, reason_code?, effect, confirm}`：`reason_code` 只在拒绝时出现（与审计、explain 同一套固定词）；`effect` 是 `read`（不改任何东西）、`write`（改系统或其记录，有确认档，只读模式拒绝）或 `self_service`（只改调用者自己的界面设置或阅读状态，不要确认，只读模式放行；如 `setting.set`/`setting.reset`）；`confirm` 是网页确认档 `none`/`standard`/`critical`。internal 的 op 对任何账号（包括 admin）都是 `internal-only`。主机代理连不上时 capabilities 返回 `AIR-UNAVAILABLE`。

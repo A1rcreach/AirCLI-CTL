@@ -41,8 +41,8 @@ func webEnvelope(t *testing.T, body string, out any) int64 {
 // the revoked token refused at once).
 func TestA_Access(t *testing.T) {
 	admin := decode[api.CapabilitiesResult](t, ok(t, "adm1", "access", "capabilities"))
-	if admin.Subject.Account != "adm1" || len(admin.Ops) != len(api.Ops) || admin.AuthzRevision == 0 {
-		t.Fatalf("admin capabilities: %+v, %d verdicts", admin.Subject, len(admin.Ops))
+	if admin.Caller.Account != "adm1" || len(admin.Ops) != len(api.Ops) || admin.AuthzRevision == 0 {
+		t.Fatalf("admin capabilities: %+v, %d verdicts", admin.Caller, len(admin.Ops))
 	}
 	for _, op := range []api.Op{api.OpServiceList, api.OpIdentityAccountCreate, api.OpSettingSystemSet} {
 		if !admin.Ops[string(op)].Allow {
@@ -99,7 +99,7 @@ func TestA_Access(t *testing.T) {
 	}
 	st, body := ctlWrite(t, api.OpAccessCapabilities, tok1, api.Empty{}, "")
 	var web api.CapabilitiesResult
-	if rev := webEnvelope(t, body, &web); st != http.StatusOK || rev == 0 || rev < web.AuthzRevision || web.Subject.Account != "accusr" {
+	if rev := webEnvelope(t, body, &web); st != http.StatusOK || rev == 0 || rev < web.AuthzRevision || web.Caller.Account != "accusr" {
 		t.Fatalf("web capabilities: %d %s", st, body)
 	}
 	if st, body := ctlWrite(t, api.OpSystemConfigShow, tok1, api.Empty{}, ""); st != http.StatusForbidden || webEnvelope(t, body, nil) == 0 {

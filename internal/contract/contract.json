@@ -5424,10 +5424,10 @@
     "optional": false
    },
    {
-    "name": "subject",
+    "name": "caller",
     "type": {
      "kind": "ref",
-     "ref": "CapabilitySubject"
+     "ref": "CapabilityCaller"
     },
     "optional": false
    },
@@ -5450,7 +5450,7 @@
     "optional": false
    }
   ],
-  "CapabilitySubject": [
+  "CapabilityCaller": [
    {
     "name": "account",
     "type": {

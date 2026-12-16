@@ -494,29 +494,24 @@ COMMIT;
    - 新的 `GET /api/events`：合并事件流（与 `airctl events --follow` 相同）的 server-sent events。
    - `service.adopt` 的网页确认档改为 critical；新操作 `identity.session.revoke_all`（管理员，critical）；新事件 `service.phase_changed`。
 
-### 7.19 命名产品化（N-1）：角色 member、审计 detail/reason_code、通知文本键、监控类别，重建相关表
+### 7.19 命名产品化（N-1）：角色 member、审计 detail/reason_code、通知文本键、监控类别，删表重建相关表
 
-N-1 统一了对外名字（操作、事件、通知主题、原因码、类别、入口、JSON 字段），没有兼容层：旧名字的请求一律是未知操作。凡是值或列名落在库里的表都要重建或改写。两条审计链的哈希覆盖改名的列（`user`→`account`，`reason`→`reason_code`+`detail`），和 §7.18 一样旧链归档、新链从 seq 1 开始。通知的标题和正文改为文本键（JSON `{key, args}`），旧通知无法转换，收件箱清空。事件流的来源改为 `agent`/`control`，事件名也改了，事件流清空（只影响 `events --follow` 的断点续传）。
+N-1 统一了对外名字（操作、事件、通知主题、原因码、类别、入口、JSON 字段），没有兼容层：旧名字的请求一律是未知操作。凡是值或列名落在库里的表一律先归档、再删表按新 DDL 重建，不写迁移（不用 `ALTER TABLE … RENAME`，也不把旧行改写后搬进新表）。两条审计链的哈希覆盖改名的列（`user`→`account`，`reason`→`reason_code`+`detail`），和 §7.18 一样旧链归档、新链从 seq 1 开始。通知的标题和正文改为文本键（JSON `{key, args}`），旧通知无法转换，收件箱清空。事件流的来源改为 `agent`/`control`，事件名也改了，事件流清空（只影响 `events --follow` 的断点续传）。
 
-1. 升级前确认没有未结束的请求：`airctl health` 的 `unfinished` 为 0；`airctl audit exec flush`；记下自定义角色：`airctl policy role show <名字> --json`（用升级前的 airctl）逐个存档，供第 6 步核对。
+1. 升级前确认没有未结束的请求：`airctl health` 的 `unfinished` 为 0；`airctl audit exec flush`。
 2. 停控制服务和主机代理，备份两边数据库：`cp /aircreach/.system/state/ctl.db /root/migration/ctl.db.before-n1`，`cp /aircreach/.system/state/airctl.db /root/migration/airctl.db.before-n1`。
-3. 导出两条旧链：
+3. 归档要保留的数据（之后删表，旧内容只能从这些文件找回）：
    - `sqlite3 -json /aircreach/.system/state/ctl.db 'SELECT * FROM audit ORDER BY seq' > /aircreach/backups/authz-audit-<日期>.json`
    - `sqlite3 -json /aircreach/.system/state/airctl.db 'SELECT * FROM exec_log ORDER BY seq' > /aircreach/backups/exec-log-<日期>.json`
-4. 控制服务的 `ctl.db`（角色版本不可改写，所以整表重建；规则里的旧操作名按新名字改写，内置角色 `user` 改名 `member`，来源 `factory` 改为 `managed`；预置模板提示表重建为空，启动后重新比对）：
+   - `for t in policy_roles policy_role_versions policy_assignments; do sqlite3 -json /aircreach/.system/state/ctl.db "SELECT * FROM $t" > /aircreach/backups/n1-$t-<日期>.json; done`
+   - `chmod 600 /aircreach/backups/*-<日期>.json`
+4. 控制服务的 `ctl.db`：授权三张表、旧的预置模板表、审计、通知、监控发现和事件流删表，按新 DDL 重建。内置角色 `admin`、`member`、`member` 的第 1 版和预置模板记录按全新安装时写入的内容补回；自定义角色和角色分配在第 6 步用命令按归档重建；`notify.toast_min_severity` 的旧值 `warn` 删除，回到默认值，需要时由本人或管理员重新设置：
 ```sql
 PRAGMA foreign_keys=OFF;
 BEGIN;
-ALTER TABLE policy_roles RENAME TO old_policy_roles;
-ALTER TABLE policy_role_versions RENAME TO old_policy_role_versions;
-ALTER TABLE policy_assignments RENAME TO old_policy_assignments;
-DROP TRIGGER IF EXISTS policy_role_versions_immutable;
-DROP TRIGGER IF EXISTS authz_role_created;
-DROP TRIGGER IF EXISTS authz_role_deleted;
-DROP TRIGGER IF EXISTS authz_version_published;
-DROP TRIGGER IF EXISTS authz_assigned;
-DROP TRIGGER IF EXISTS authz_unassigned;
-DROP INDEX IF EXISTS policy_assignments_role;
+DROP TABLE policy_assignments;
+DROP TABLE policy_role_versions;
+DROP TABLE policy_roles;
 DROP TABLE policy_factory;
 CREATE TABLE policy_roles(name TEXT PRIMARY KEY, builtin INTEGER NOT NULL DEFAULT 0 CHECK(builtin IN (0,1)),
   note TEXT NOT NULL DEFAULT '', current_version INTEGER,
@@ -531,15 +526,12 @@ CREATE TABLE policy_role_versions(
   template_digest TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(role, version));
+CREATE TRIGGER policy_role_versions_immutable BEFORE UPDATE ON policy_role_versions
+  BEGIN SELECT RAISE(ABORT, 'role versions are immutable'); END;
 CREATE TABLE policy_assignments(
   account TEXT NOT NULL REFERENCES identity_accounts(user) ON DELETE CASCADE,
   role TEXT NOT NULL REFERENCES policy_roles(name),
   PRIMARY KEY(account, role));
-CREATE TABLE policy_template(role TEXT PRIMARY KEY CHECK(role='member'), digest TEXT NOT NULL, version INTEGER NOT NULL,
-  added TEXT NOT NULL, dropped TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','dismissed','adopted')),
-  decided_by TEXT NOT NULL DEFAULT '', decided_at INTEGER NOT NULL DEFAULT 0);
-CREATE TRIGGER policy_role_versions_immutable BEFORE UPDATE ON policy_role_versions
-  BEGIN SELECT RAISE(ABORT, 'role versions are immutable'); END;
 CREATE INDEX policy_assignments_role ON policy_assignments(role);
 CREATE TRIGGER authz_role_created AFTER INSERT ON policy_roles
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
@@ -551,17 +543,13 @@ CREATE TRIGGER authz_assigned AFTER INSERT ON policy_assignments
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TRIGGER authz_unassigned AFTER DELETE ON policy_assignments
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
-INSERT INTO policy_roles(name,builtin,note,current_version,created_by,created_at)
-  SELECT CASE name WHEN 'user' THEN 'member' ELSE name END, builtin, note, current_version, created_by, created_at FROM old_policy_roles;
-INSERT INTO policy_role_versions(role,version,rules,digest,source,template_digest,created_by,created_at)
-  SELECT CASE role WHEN 'user' THEN 'member' ELSE role END, version,
-    replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(rules,'"access.classes"','"state.classes"'),'"access.describe"','"state.target"'),'"cert.link.list"','"cert.channel.list"'),'"cert.link.revoke"','"cert.channel.revoke"'),'"cert.remote.issue"','"cert.remote_cli.issue"'),'"cert.remote.list"','"cert.remote_cli.list"'),'"cert.remote.revoke"','"cert.remote_cli.revoke"'),'"group.add_member"','"group.member.add"'),'"group.remove_member"','"group.member.remove"'),'"policy.capabilities"','"access.capabilities"'),'"policy.check"','"access.check"'),'"policy.explain"','"access.explain"'),'"policy.factory.dismiss"','"access.template.dismiss"'),'"policy.factory.show"','"access.template.show"'),'"policy.role.create"','"access.role.create"'),'"policy.role.delete"','"access.role.delete"'),'"policy.role.edit"','"access.role.edit"'),'"policy.role.history"','"access.role.history"'),'"policy.role.reset"','"access.role.reset"'),'"policy.role.rollback"','"access.role.rollback"'),'"policy.role.show"','"access.role.show"'),'"policy.show"','"access.show"'),'"service.run_as.approve"','"service.run_as.grant"'),'"service.sandbox.approve"','"service.sandbox.grant"'),'"service.set_desired"','"service.desired_state.set"'),'"setting.policy.clear"','"setting.lock.clear"'),'"setting.policy.set"','"setting.lock.set"'),'"sshkey.cleanup"','"sshkey.prune"'),'"system.ctl.rekey"','"system.control.rekey"'),'"system.ctl.rekey.promote"','"system.control.rekey.promote"'),'"system.ctl.restart"','"system.control.restart"'),'"system.daemon.settings"','"system.agent.settings"'),'"user.create"','"host_user.create"'),'"user.delete"','"host_user.delete"'),'"user.disable"','"host_user.disable"'),'"user.enable"','"host_user.enable"'),'"user.list"','"host_user.list"'),'"user.show"','"host_user.show"'),'"user.sudo.grant"','"host_user.sudo.grant"'),'"user.sudo.revoke"','"host_user.sudo.revoke"'),
-    digest, CASE source WHEN 'factory' THEN 'managed' ELSE source END, factory_digest, created_by, created_at
-  FROM old_policy_role_versions;
-INSERT INTO policy_assignments(account,role) SELECT account, CASE role WHEN 'user' THEN 'member' ELSE role END FROM old_policy_assignments;
-DROP TABLE old_policy_assignments;
-DROP TABLE old_policy_role_versions;
-DROP TABLE old_policy_roles;
+CREATE TABLE policy_template(role TEXT PRIMARY KEY CHECK(role='member'), digest TEXT NOT NULL, version INTEGER NOT NULL,
+  added TEXT NOT NULL, dropped TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','dismissed','adopted')),
+  decided_by TEXT NOT NULL DEFAULT '', decided_at INTEGER NOT NULL DEFAULT 0);
+INSERT INTO policy_roles(name,builtin,note,current_version,created_by,created_at) VALUES('admin',1,'everything',NULL,'airctl',0);
+INSERT INTO policy_roles(name,builtin,note,current_version,created_by,created_at) VALUES('member',1,'the default role: everyday reads',1,'airctl',0);
+INSERT INTO policy_role_versions(role,version,rules,digest,source,template_digest,created_by,created_at) VALUES('member',1,'[{"ops":["cert.list","cert.show","gateway.site.list","gateway.status","group.list","host_user.list","host_user.show","reconcile.plan","reconcile.status","runtime.list","service.builtin.list","service.export","service.ext.docker.logs.export","service.ext.docker.top","service.ext.kube.history","service.ext.kube.hpa","service.ext.kube.pods","service.ext.kube.related","service.list","service.logs","service.show","service.stats","service.status","sshd.show","system.events","system.health","system.status"],"selector":{"names":[],"kinds":[],"plain_only":false}}]','d940bf087fc41fa553a19556aeb2e1a9ce3c242d1e2a327746b9d5e33670d742','managed','d940bf087fc41fa553a19556aeb2e1a9ce3c242d1e2a327746b9d5e33670d742','airctl',0);
+INSERT INTO policy_template(role,digest,version,added,dropped,state,decided_by,decided_at) VALUES('member','d940bf087fc41fa553a19556aeb2e1a9ce3c242d1e2a327746b9d5e33670d742',1,'[]','[]','adopted','airctl',0);
 DROP TABLE audit;
 CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL,
   phase TEXT NOT NULL CHECK(phase IN ('intent','result')),
@@ -602,9 +590,7 @@ CREATE TABLE notification_deliveries(
   notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
   channel TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,
   PRIMARY KEY(notification_id, channel));
-
-ALTER TABLE monitor_findings RENAME TO old_monitor_findings;
-DROP INDEX IF EXISTS monitor_findings_open;
+DROP TABLE monitor_findings;
 CREATE TABLE monitor_findings(
   id INTEGER PRIMARY KEY,
   key TEXT NOT NULL,
@@ -614,25 +600,18 @@ CREATE TABLE monitor_findings(
   first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
   resolved_at INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX monitor_findings_open ON monitor_findings(key) WHERE resolved_at = 0;
-INSERT INTO monitor_findings(id,key,kind,subject,detail,severity,declared,first_seen,last_seen,resolved_at)
-  SELECT id, key,
-    CASE kind WHEN 'unregistered' THEN 'external' WHEN 'unit_outside_registry' THEN 'external_unit' ELSE kind END,
-    subject, detail, CASE severity WHEN 'warn' THEN 'warning' ELSE severity END, declared, first_seen, last_seen,
-    CASE WHEN resolved_at = 0 AND kind IN ('unregistered','unit_outside_registry') THEN last_seen ELSE resolved_at END
-  FROM old_monitor_findings;
-DROP TABLE old_monitor_findings;
 DROP TABLE event_stream;
 CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('agent','control')),
   source_seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
 CREATE UNIQUE INDEX event_stream_agent ON event_stream(source_seq) WHERE source='agent';
-UPDATE user_settings SET value=replace(value,'warn','warning') WHERE key='notify.toast_min_severity' AND value IN ('warn','"warn"');
-UPDATE setting_policies SET lock=replace(lock,'warn','warning') WHERE key='notify.toast_min_severity' AND lock IN ('warn','"warn"');
+DELETE FROM user_settings WHERE key='notify.toast_min_severity' AND value IN ('warn','"warn"');
+DELETE FROM setting_policies WHERE key='notify.toast_min_severity' AND lock IN ('warn','"warn"');
 COMMIT;
 PRAGMA foreign_keys=ON;
 PRAGMA foreign_key_check;
 ```
-   （`monitor_findings` 的去重键是含类别名的摘要，改名的两类无法就地换键：旧的未解决项标为已解决，下一次扫描按新键重新记录。规则里的 `digest` 是旧操作名下的摘要，只用来比对预置模板；启动后 `member` 会出现一条「预置模板已变化」提示，由管理员 `airctl access template show` 查看后 `airctl access role reset member --expect-version <N>` 或 `airctl access template dismiss` 处理。）
-5. 主机代理的 `airctl.db`（执行审计重建；`fs_items` 的类别 `registered`/`unregistered` 改为 `service`/`external`；journald 位置归零）：
+   `foreign_key_check` 必须没有输出。监控发现表重建为空，下一次扫描按新类别重新记录。
+5. 主机代理的 `airctl.db`（执行审计删表重建，journald 位置归零；`fs_items` 删表重建为空，下一次扫描按新类别 `service`/`external` 重新登记）：
 ```sql
 BEGIN;
 DROP TABLE exec_log;
@@ -644,7 +623,7 @@ CREATE TABLE exec_log(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, phase TEXT N
 CREATE INDEX exec_log_request ON exec_log(request_id, phase);
 CREATE INDEX exec_log_target ON exec_log(target, seq);
 DELETE FROM meta WHERE key='exec_log.journald_seq';
-ALTER TABLE fs_items RENAME TO old_fs_items;
+DROP TABLE fs_items;
 CREATE TABLE fs_items(
   path TEXT PRIMARY KEY,
   kind TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
@@ -653,13 +632,56 @@ CREATE TABLE fs_items(
   uid INTEGER NOT NULL, gid INTEGER NOT NULL, mode INTEGER NOT NULL, is_dir INTEGER NOT NULL,
   first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
   gone_at INTEGER NOT NULL DEFAULT 0);
-INSERT INTO fs_items SELECT path, kind, name,
-  CASE category WHEN 'registered' THEN 'service' WHEN 'unregistered' THEN 'external' ELSE category END,
-  service, uid, gid, mode, is_dir, first_seen, last_seen, gone_at FROM old_fs_items;
-DROP TABLE old_fs_items;
 COMMIT;
 ```
-6. 两个库 `chmod 600`、属 root，先起主机代理再起控制服务。检查：`airctl audit exec verify` 与 `airctl audit authz verify` 都是 `chain intact`；`airctl access role list` 有 `admin`、`member` 和原有自定义角色，`airctl access role show <名字>` 的规则与第 1 步存档逐条对应；`airctl access show <账号>` 抽查几个账号。
+6. 两个库 `chmod 600`、属 root，先起主机代理再起控制服务。检查：`airctl audit exec verify` 与 `airctl audit authz verify` 都是 `chain intact`。然后以 root 按第 3 步的归档重建授权（root 在本机套接字上总是管理员）：
+   - 自定义角色：`n1-policy_roles-<日期>.json` 中 `builtin` 为 0 的每个角色，取 `n1-policy_role_versions-<日期>.json` 中 `version` 等于其 `current_version` 的那一行的 `rules`，按下表把旧操作名换成新名字后存成文件，`airctl access role create <名字> --note '<note>' --rules <文件>`。历史版本不保留，新角色从第 1 版开始。
+   - 角色分配：`n1-policy_assignments-<日期>.json` 的每一行 `airctl identity account role add <account> <role>`，`role` 为 `user` 的写 `member`。管理员的 `admin` 分配也在其中，先补回。
+   - 核对：`airctl access role list` 有 `admin`、`member` 和原有自定义角色，`airctl access role show <名字>` 的规则与归档逐条对应；`airctl access show <账号>` 抽查几个账号。
+
+   | 旧操作名 | 新操作名 |
+   |---|---|
+   | `access.classes` | `state.classes` |
+   | `access.describe` | `state.target` |
+   | `cert.link.list` | `cert.channel.list` |
+   | `cert.link.revoke` | `cert.channel.revoke` |
+   | `cert.remote.issue` | `cert.remote_cli.issue` |
+   | `cert.remote.list` | `cert.remote_cli.list` |
+   | `cert.remote.revoke` | `cert.remote_cli.revoke` |
+   | `group.add_member` | `group.member.add` |
+   | `group.remove_member` | `group.member.remove` |
+   | `policy.capabilities` | `access.capabilities` |
+   | `policy.check` | `access.check` |
+   | `policy.explain` | `access.explain` |
+   | `policy.factory.dismiss` | `access.template.dismiss` |
+   | `policy.factory.show` | `access.template.show` |
+   | `policy.role.create` | `access.role.create` |
+   | `policy.role.delete` | `access.role.delete` |
+   | `policy.role.edit` | `access.role.edit` |
+   | `policy.role.history` | `access.role.history` |
+   | `policy.role.reset` | `access.role.reset` |
+   | `policy.role.rollback` | `access.role.rollback` |
+   | `policy.role.show` | `access.role.show` |
+   | `policy.show` | `access.show` |
+   | `service.run_as.approve` | `service.run_as.grant` |
+   | `service.sandbox.approve` | `service.sandbox.grant` |
+   | `service.set_desired` | `service.desired_state.set` |
+   | `setting.policy.clear` | `setting.lock.clear` |
+   | `setting.policy.set` | `setting.lock.set` |
+   | `sshkey.cleanup` | `sshkey.prune` |
+   | `system.ctl.rekey` | `system.control.rekey` |
+   | `system.ctl.rekey.promote` | `system.control.rekey.promote` |
+   | `system.ctl.restart` | `system.control.restart` |
+   | `system.daemon.settings` | `system.agent.settings` |
+   | `user.create` | `host_user.create` |
+   | `user.delete` | `host_user.delete` |
+   | `user.disable` | `host_user.disable` |
+   | `user.enable` | `host_user.enable` |
+   | `user.list` | `host_user.list` |
+   | `user.show` | `host_user.show` |
+   | `user.sudo.grant` | `host_user.sudo.grant` |
+   | `user.sudo.revoke` | `host_user.sudo.revoke` |
+
 7. 调用内部通道或 API 的脚本按当前契约（`internal/contract/contract.json`）与 `docs/spec/cli.md` 改写，旧名字不再被接受：
    - 操作、事件、通知主题、错误码、原因码以契约为准；授权类操作在 `access.*`，主机用户在 `host_user.*`，内部通道证书在 `cert.channel.*`，远程 CLI 证书在 `cert.remote_cli.*`，控制服务自身在 `system.control.*`。
    - 审计记录：`account`、`reason_code`（固定词，可本地化，`reason.<code>` 文本见契约 `messages`）、`detail`（英文细节）；规则编号 `role/<名字>@<版本>` 或 `builtin/<名字>`；入口 `cli`、`remote-cli`、`web`、`system`。
@@ -667,50 +689,118 @@ COMMIT;
    - 通知的 `title`/`body` 是 `{key, args}`，文本见契约 `messages`；严重级别 `info`/`warning`/`error`；事件流来源 `agent`/`control`。
    - 扩展参数可带 `max` 与 `from`（取值来源）：`service.ext.kube.scale` 的 `replicas` 为 1–1000，`service.ext.kube.rollout.undo` 的 `revision` 取自 `history` 结果的 `revisions[].revision`。
 
-### 7.20 名字收尾（N-2）：通道、账号、授予、访问；表与列改名，配置键改名
+### 7.20 名字收尾（N-2）：通道、账号、授予、访问；结构变了的表删掉按新 DDL 重建，配置键改名
 
-N-2 把还留在契约、API、文档里的旧名字统一了：内部通道证书的字段 `link`→`channel`、审计查询与 `access.explain` 的参数 `subject`→`account`、服务例外 `approvals`→`grants`、会话与账号表的 `user` 列→`account`、`policy_*` 表→`access_*`。没有兼容层：旧配置键、旧命令参数、旧环境变量一律被拒绝。库里的改名用 `ALTER TABLE … RENAME` 完成，数据原样保留（SQLite 3.26 以上；审计链的哈希不覆盖表名和列名，链不受影响，不需要归档）。预置模板提示表 `policy_template` 同样只改名，不清空：清空后控制服务启动会重新记一条待定提示并通知管理员，没有必要。
+N-2 把还留在契约、API、文档里的旧名字统一了：内部通道证书的字段 `link`→`channel`、审计查询与 `access.explain` 的参数 `subject`→`account`、服务例外 `approvals`→`grants`、会话与账号表的 `user` 列→`account`、`policy_*` 表→`access_*`。没有兼容层：旧配置键、旧命令参数、旧环境变量一律被拒绝。库里结构变了的表（账号、会话、SSH 公钥记录、授权四张表、服务例外、个人设置）和 §7.19 一样先归档、再删表按新 DDL 重建，不写迁移（不用 `ALTER TABLE … RENAME`）；表里的内容在启动后用命令按归档重建。事件流同样删表重建（只影响 `events --follow` 的断点续传）。审计链的表结构不变，照 §7.19 的方式归档后原样保留。主机代理的 `airctl.db` 结构不变，不动（旧事件里的 `link` 键作为历史记录原样保留）。
 
-1. 升级前确认没有未结束的请求：`airctl health` 的 `unfinished` 为 0。
+1. 升级前确认没有未结束的请求：`airctl health` 的 `unfinished` 为 0；`airctl audit exec flush`。
 2. 停控制服务和主机代理，备份两边数据库：`cp /aircreach/.system/state/ctl.db /root/migration/ctl.db.before-n2`，`cp /aircreach/.system/state/airctl.db /root/migration/airctl.db.before-n2`。
-3. 控制服务的 `ctl.db`（改名；旧的内部通道证书事件的 `link` 键改成 `channel`，待定的预置模板通知的去重键 `access.template.user:` 改成 `access.template.member:`）：
+3. 归档要保留的数据（之后删表，旧内容只能从这些文件找回；账号表的归档含口令哈希和密封的 TOTP 种子，只留给 root）：
+   - `sqlite3 -json /aircreach/.system/state/ctl.db 'SELECT * FROM audit ORDER BY seq' > /aircreach/backups/authz-audit-<日期>.json`
+   - `sqlite3 -json /aircreach/.system/state/airctl.db 'SELECT * FROM exec_log ORDER BY seq' > /aircreach/backups/exec-log-<日期>.json`
+   - `for t in identity_accounts sshkeys policy_roles policy_role_versions policy_assignments approvals user_settings; do sqlite3 -json /aircreach/.system/state/ctl.db "SELECT * FROM $t" > /aircreach/backups/n2-$t-<日期>.json; done`
+   - `chmod 600 /aircreach/backups/*-<日期>.json`
+4. 控制服务的 `ctl.db`：删表，按新 DDL 重建；内置角色 `admin`、`member`、`member` 的第 1 版和预置模板记录按全新安装时写入的内容补回；待定的预置模板通知（去重键以 `access.template.user:` 开头）随旧模板表一起删除：
 ```sql
 PRAGMA foreign_keys=OFF;
 BEGIN;
-ALTER TABLE identity_accounts RENAME COLUMN user TO account;
-ALTER TABLE identity_sessions RENAME COLUMN user TO account;
-DROP INDEX identity_sessions_user;
+DROP TABLE identity_sessions;
+DROP TABLE identity_accounts;
+DROP TABLE sshkeys;
+DROP TABLE policy_assignments;
+DROP TABLE policy_role_versions;
+DROP TABLE policy_roles;
+DROP TABLE policy_template;
+DROP TABLE approvals;
+DROP TABLE user_settings;
+DROP TABLE event_stream;
+CREATE TABLE identity_accounts(account TEXT PRIMARY KEY,
+  host_user TEXT, host_uid INTEGER UNIQUE, disabled INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
+  hash TEXT NOT NULL DEFAULT '',
+  totp_secret BLOB, totp_pending BLOB, totp_last_step INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0, locked_until INTEGER NOT NULL DEFAULT 0,
+  settings_revision INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
+  CHECK((host_user IS NULL) = (host_uid IS NULL)));
+CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, account TEXT NOT NULL,
+  via TEXT NOT NULL, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX identity_sessions_account ON identity_sessions(account);
-ALTER TABLE sshkeys RENAME COLUMN user TO host_user;
-DROP TRIGGER policy_role_versions_immutable;
-DROP INDEX policy_assignments_role;
-ALTER TABLE policy_roles RENAME TO access_roles;
-ALTER TABLE policy_role_versions RENAME TO access_role_versions;
-ALTER TABLE policy_assignments RENAME TO access_assignments;
-ALTER TABLE policy_template RENAME TO access_template;
+CREATE TABLE access_roles(name TEXT PRIMARY KEY, builtin INTEGER NOT NULL DEFAULT 0 CHECK(builtin IN (0,1)),
+  note TEXT NOT NULL DEFAULT '', current_version INTEGER,
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  CHECK((name = 'admin') = (current_version IS NULL)));
+CREATE TABLE access_role_versions(
+  role TEXT NOT NULL REFERENCES access_roles(name) ON DELETE CASCADE,
+  version INTEGER NOT NULL CHECK(version > 0),
+  rules TEXT NOT NULL,
+  digest TEXT NOT NULL,
+  source TEXT NOT NULL CHECK(source IN ('managed','edit','reset','rollback')),
+  template_digest TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(role, version));
 CREATE TRIGGER access_role_versions_immutable BEFORE UPDATE ON access_role_versions
   BEGIN SELECT RAISE(ABORT, 'role versions are immutable'); END;
+CREATE TABLE access_assignments(
+  account TEXT NOT NULL REFERENCES identity_accounts(account) ON DELETE CASCADE,
+  role TEXT NOT NULL REFERENCES access_roles(name),
+  PRIMARY KEY(account, role));
 CREATE INDEX access_assignments_role ON access_assignments(role);
-ALTER TABLE approvals RENAME TO service_grants;
-ALTER TABLE service_grants RENAME COLUMN approved_by TO granted_by;
-ALTER TABLE user_settings RENAME TO account_settings;
-UPDATE notifications SET dedupe_key = 'access.template.member:' || substr(dedupe_key, length('access.template.user:') + 1)
-  WHERE dedupe_key LIKE 'access.template.user:%';
-UPDATE event_stream SET data = replace(data, '"link":', '"channel":')
-  WHERE kind IN ('cert.channel_revoked', 'cert.channel_revoke_failed', 'cert.remote_cli_revoked');
+CREATE TRIGGER authz_role_created AFTER INSERT ON access_roles
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_role_deleted AFTER DELETE ON access_roles
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_version_published AFTER INSERT ON access_role_versions
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_assigned AFTER INSERT ON access_assignments
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_unassigned AFTER DELETE ON access_assignments
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_account_changed AFTER UPDATE ON identity_accounts
+  WHEN OLD.disabled IS NOT NEW.disabled OR OLD.host_user IS NOT NEW.host_user
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_account_deleted AFTER DELETE ON identity_accounts
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TABLE service_grants(
+  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
+  kind TEXT NOT NULL CHECK(kind IN ('run_as','sandbox')),
+  spec_digest TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  granted_by TEXT NOT NULL, created_at INTEGER NOT NULL,
+  PRIMARY KEY(service, kind));
+CREATE TABLE sshkeys(host_user TEXT NOT NULL, fingerprint TEXT NOT NULL, name TEXT NOT NULL,
+  public_key TEXT NOT NULL, status TEXT NOT NULL, added_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(host_user, fingerprint));
+CREATE TABLE access_template(role TEXT PRIMARY KEY CHECK(role='member'), digest TEXT NOT NULL, version INTEGER NOT NULL,
+  added TEXT NOT NULL, dropped TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','dismissed','adopted')),
+  decided_by TEXT NOT NULL DEFAULT '', decided_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE account_settings(account TEXT NOT NULL REFERENCES identity_accounts(account) ON DELETE CASCADE,
+  key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(account, key));
+CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('agent','control')),
+  source_seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
+CREATE UNIQUE INDEX event_stream_agent ON event_stream(source_seq) WHERE source='agent';
+INSERT INTO access_roles(name,builtin,note,current_version,created_by,created_at) VALUES('admin',1,'everything',NULL,'airctl',0);
+INSERT INTO access_roles(name,builtin,note,current_version,created_by,created_at) VALUES('member',1,'the default role: everyday reads',1,'airctl',0);
+INSERT INTO access_role_versions(role,version,rules,digest,source,template_digest,created_by,created_at) VALUES('member',1,'[{"ops":["cert.list","cert.show","gateway.site.list","gateway.status","group.list","host_user.list","host_user.show","reconcile.plan","reconcile.status","runtime.list","service.builtin.list","service.export","service.ext.docker.logs.export","service.ext.docker.top","service.ext.kube.history","service.ext.kube.hpa","service.ext.kube.pods","service.ext.kube.related","service.list","service.logs","service.show","service.stats","service.status","sshd.show","system.events","system.health","system.status"],"selector":{"names":[],"kinds":[],"plain_only":false}}]','d940bf087fc41fa553a19556aeb2e1a9ce3c242d1e2a327746b9d5e33670d742','managed','d940bf087fc41fa553a19556aeb2e1a9ce3c242d1e2a327746b9d5e33670d742','airctl',0);
+INSERT INTO access_template(role,digest,version,added,dropped,state,decided_by,decided_at) VALUES('member','d940bf087fc41fa553a19556aeb2e1a9ce3c242d1e2a327746b9d5e33670d742',1,'[]','[]','adopted','airctl',0);
+DELETE FROM notification_events WHERE notification_id IN (SELECT id FROM notifications WHERE dedupe_key LIKE 'access.template.user:%');
+DELETE FROM notification_reads WHERE notification_id IN (SELECT id FROM notifications WHERE dedupe_key LIKE 'access.template.user:%');
+DELETE FROM notification_deliveries WHERE notification_id IN (SELECT id FROM notifications WHERE dedupe_key LIKE 'access.template.user:%');
+DELETE FROM notifications WHERE dedupe_key LIKE 'access.template.user:%';
 COMMIT;
 PRAGMA foreign_keys=ON;
 PRAGMA foreign_key_check;
 ```
    `foreign_key_check` 必须没有输出。
-4. 主机代理的 `airctl.db`（只有事件里的旧键；表结构不变，主机代理的 `operations.subject`、`events.subject` 是“操作对象”，不是账号，保留）：
-```sql
-UPDATE events SET data = replace(data, '"link":', '"channel":')
-  WHERE kind IN ('cert.channel_revoked', 'cert.channel_revoke_failed', 'cert.remote_cli_revoked');
-```
 5. 配置键直接改名，不留别名（带旧键启动会被严格解码拒绝）：
    - 主机代理 `/etc/airctl/config.json`：`web.link` → `web.channel`（内容不变：`{"mode":"unix"}` 或 `{"mode":"tcp","listen":"…","cert_file":"…"}`），`web.ctl_unit` → `web.control_unit`。
    - 控制服务 `/etc/airctl/ctl-service.json`：`daemon` → `agent`（内容不变）。
    - 证书文件名 `/etc/airctl/link.pem`、`<state>/linkca/` 目录和 `issued.json` 的内容不变，不需要动。
 6. 远程 CLI 的调用方：命令行参数 `--link-cert`、`--link-cert-key` 改为 `--remote-cert`、`--remote-cert-key`，环境变量 `AIRCTL_LINK_CERT`、`AIRCTL_LINK_CERT_KEY` 改为 `AIRCTL_REMOTE_CERT`、`AIRCTL_REMOTE_CERT_KEY`；审计查询参数 `--subject` 改为 `--account`（`airctl audit authz list|exec list`、`airctl access explain`）。旧脚本和远程机器的环境文件要同步改。
-7. 起主机代理与控制服务后核对：`airctl system config show` 的 `channels` 有内部通道的证书代数；`airctl cert channel list` 能列出 `ctl`；`airctl access role list` 与升级前一致；`airctl identity session list`、`airctl sshkey list` 不报错；`airctl service show <名字>` 的 `grants` 与升级前的例外一致。
+7. 先起主机代理再起控制服务，以 root 按第 3 步的归档重建（root 在本机套接字上总是管理员；账号名一律沿用原名，审计、通知等按账号名记录的内容才能对上）：
+   - 账号：`n2-identity_accounts-<日期>.json` 的每一行 `airctl identity account create <user> [--host <host_user>] [--note '<note>']`（旧表的账号列名是 `user`），`disabled` 为 1 的再 `airctl identity account disable <user>`。口令不能从归档恢复：需要网页登录的账号用 `airctl identity passwd <user>` 重新设置；绑定过 TOTP 的账号由本人 `airctl identity totp begin`/`confirm` 重新绑定。旧会话全部失效，所有人重新登录。
+   - 自定义角色：`n2-policy_roles-<日期>.json` 中 `builtin` 为 0 的每个角色，取 `n2-policy_role_versions-<日期>.json` 中 `version` 等于其 `current_version` 的那一行的 `rules` 存成文件（N-2 没有改操作名，规则原样可用），`airctl access role create <名字> --note '<note>' --rules <文件>`。历史版本不保留，新角色从第 1 版开始。
+   - 角色分配：`n2-policy_assignments-<日期>.json` 的每一行 `airctl identity account role add <account> <role>`，管理员的 `admin` 分配先补回。
+   - 服务例外：`n2-approvals-<日期>.json` 的每一行，`kind` 为 `run_as` 的 `airctl service run-as grant <service> --reason '<reason>'`，为 `sandbox` 的 `airctl service sandbox grant <service> --reason '<reason>'`（参数见 `docs/spec/cli.md`）。补回之前，依赖例外的服务在调和时会报缺少授予。
+   - SSH 公钥记录：`n2-sshkeys-<日期>.json` 中 `status` 为 `active` 的每一行 `airctl sshkey add <user> --name '<name>' --key '<public_key>'`（旧表的列 `user` 是主机用户）。
+   - 个人设置：`n2-user_settings-<日期>.json` 只能由各账号登录后用 `airctl setting set <key> <value>` 自己恢复。
+8. 核对：`airctl system config show` 的 `channels` 有内部通道的证书代数；`airctl cert channel list` 能列出 `ctl`；`airctl identity account list`、`airctl access role list` 与归档一致；`airctl access template show` 没有待定提示；`airctl identity session list`、`airctl sshkey list` 不报错；`airctl service show <名字>` 的 `grants` 与归档的例外一致。

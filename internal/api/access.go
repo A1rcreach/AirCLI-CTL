@@ -31,8 +31,8 @@ type Verdict struct {
 	Confirm    string `json:"confirm"`
 }
 
-// CapabilitySubject is the account a capabilities snapshot is about.
-type CapabilitySubject struct {
+// CapabilityCaller is the account a capabilities snapshot is about (the caller).
+type CapabilityCaller struct {
 	Account string   `json:"account"`
 	Roles   []string `json:"roles"`
 }
@@ -41,7 +41,7 @@ type CapabilitySubject struct {
 // no particular resource, at one authorization revision.
 type CapabilitiesResult struct {
 	AuthzRevision int64              `json:"authz_revision"`
-	Subject       CapabilitySubject  `json:"subject"`
+	Caller        CapabilityCaller   `json:"caller"`
 	WebReadOnly   bool               `json:"web_read_only"`
 	Ops           map[string]Verdict `json:"ops"`
 }

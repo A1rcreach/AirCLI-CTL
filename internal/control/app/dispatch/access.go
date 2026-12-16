@@ -103,7 +103,7 @@ func (m *AccessModule) bare(ctx context.Context, caller module.Caller, op api.Op
 func (m *AccessModule) capabilities(c *module.Call) (any, error) {
 	ctx := context.WithoutCancel(c.Ctx)
 	snap := m.Snapshots(ctx, c.Caller)
-	out := api.CapabilitiesResult{AuthzRevision: snap.Revision(), Subject: api.CapabilitySubject{Account: c.Caller.User, Roles: snap.Roles()},
+	out := api.CapabilitiesResult{AuthzRevision: snap.Revision(), Caller: api.CapabilityCaller{Account: c.Caller.User, Roles: snap.Roles()},
 		WebReadOnly: m.D.WebReadOnly, Ops: map[string]api.Verdict{}}
 	for op := range api.Ops {
 		class, res, err := m.bare(ctx, c.Caller, op)

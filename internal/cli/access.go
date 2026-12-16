@@ -26,7 +26,7 @@ func (e *env) capabilitiesCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			var r api.CapabilitiesResult
 			return e.call(api.OpAccessCapabilities, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "%s (roles %s), authorization revision %d", r.Subject.Account, strings.Join(r.Subject.Roles, ","), r.AuthzRevision)
+				fmt.Fprintf(e.out, "%s (roles %s), authorization revision %d", r.Caller.Account, strings.Join(r.Caller.Roles, ","), r.AuthzRevision)
 				if r.WebReadOnly {
 					fmt.Fprint(e.out, ", the web is read-only")
 				}

@@ -66,6 +66,104 @@ func TestDockerNetworksVolumes(t *testing.T) {
 	}
 }
 
+// What a delete confirmation shows: runtime.docker.inventory lists each
+// network and volume with its driver, labels, creation time, pools and
+// the containers that use it, and those users are what the removals
+// refuse on (a network's active endpoints, a volume's mounts, stopped
+// containers too); the engine's own networks are marked builtin.
+// Admin only, and the same on Podman's compatibility layer.
+func TestDockerInventoryObjects(t *testing.T) {
+	w := New(t)
+	st := dockerState()
+	st.Containers = append(st.Containers, fakedocker.Container{ID: fakedocker.ID("db"), Name: "db", Status: "exited",
+		Mounts: []fakedocker.Mount{{Type: "volume", Name: "data", Destination: "/var/lib/data"}}})
+	w.StartDocker(st, fakedocker.Options{})
+	adoptContainer(t, w, "web")
+	w.Must("alice", "runtime.ext.docker.network.create", api.ExtNetworkCreateParams{Network: "backend", Subnet: "10.9.0.0/24", Gateway: "10.9.0.1", Internal: true}, nil)
+	w.Must("alice", "service.ext.docker.network.connect", api.ExtNetworkConnectParams{Name: "web", Network: "backend"}, nil)
+	w.Must("alice", "runtime.ext.docker.volume.create", api.ExtVolumeParams{Volume: "cache"}, nil)
+	inventory := func() api.DockerInventory { return inventoryOf(t, w) }
+	net, vol := netOf(t), volOf(t)
+	inv := inventory()
+	b := net(inv, "backend")
+	if b.Driver != "bridge" || !b.Internal || b.Builtin || b.CreatedAt == 0 || !slices.Equal(b.Users, []string{"web"}) ||
+		len(b.Subnets) != 1 || b.Subnets[0].Subnet != "10.9.0.0/24" || b.Subnets[0].Gateway != "10.9.0.1" || b.Labels == nil || b.Options == nil {
+		t.Fatalf("backend %+v", b)
+	}
+	if br := net(inv, "bridge"); !br.Builtin || br.Users == nil || len(br.Users) != 0 || br.CreatedAt != 0 || br.Subnets == nil {
+		t.Fatalf("bridge %+v", br)
+	}
+	if d := vol(inv, "data"); !slices.Equal(d.Users, []string{"db"}) || d.Driver != "local" || d.Scope != "local" || d.Labels == nil {
+		t.Fatalf("data %+v", d)
+	}
+	if c := vol(inv, "cache"); len(c.Users) != 0 || c.Users == nil || c.CreatedAt == 0 {
+		t.Fatalf("cache %+v", c)
+	}
+	// the listed users are what the removals refuse on
+	if err := w.As("alice", "runtime.ext.docker.network.remove", api.ExtNetworkParams{Network: "backend"}, nil); Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "web") {
+		t.Fatalf("remove a listed-used network: %v", err)
+	}
+	if err := w.As("alice", "runtime.ext.docker.volume.remove", api.ExtVolumeParams{Volume: "data"}, nil); Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "db") {
+		t.Fatalf("remove a listed-used volume: %v", err)
+	}
+	w.Must("alice", "service.ext.docker.network.disconnect", api.ExtNetworkDisconnectParams{Name: "web", Network: "backend"}, nil)
+	if u := net(inventory(), "backend").Users; len(u) != 0 {
+		t.Fatalf("after the disconnect: %v", u)
+	}
+	w.Must("alice", "runtime.ext.docker.network.remove", api.ExtNetworkParams{Network: "backend"}, nil)
+	if err := w.As("bob", api.OpRuntimeDockerInventory, api.Empty{}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("member reads the inventory: %v", err)
+	}
+
+	// Podman's compatibility layer answers the same lists
+	p := New(t)
+	pst := dockerState()
+	pst.Networks = append(pst.Networks, fakedocker.Network{ID: strings.Repeat("c", 64), Name: "podman", Driver: "bridge", Scope: "local", Created: "2026-12-01T10:00:00.5Z",
+		Subnets: []fakedocker.Subnet{{Subnet: "10.88.0.0/16", Gateway: "10.88.0.1"}}})
+	pst.Volumes[0].CreatedAt = "2026-12-02T10:00:00Z"
+	p.StartDocker(pst, fakedocker.Options{Flavor: "podman", Version: "5.4.2", APIVersion: "1.41", MinAPIVersion: "1.24"})
+	pinv := inventoryOf(t, p)
+	if pn := net(pinv, "podman"); !pn.Builtin || pn.CreatedAt != 1796119200 || len(pn.Subnets) != 1 || pn.Subnets[0].Subnet != "10.88.0.0/16" {
+		t.Fatalf("podman network %+v", pn)
+	}
+	if d := vol(pinv, "data"); d.CreatedAt != 1796205600 {
+		t.Fatalf("podman volume %+v", d)
+	}
+}
+
+func inventoryOf(t *testing.T, w *World) api.DockerInventory {
+	t.Helper()
+	var inv api.DockerInventory
+	w.Must("alice", api.OpRuntimeDockerInventory, api.Empty{}, &inv)
+	return inv
+}
+
+func netOf(t *testing.T) func(api.DockerInventory, string) api.DockerNetwork {
+	return func(inv api.DockerInventory, name string) api.DockerNetwork {
+		t.Helper()
+		for _, n := range inv.Networks {
+			if n.Name == name {
+				return n
+			}
+		}
+		t.Fatalf("no network %s in %+v", name, inv.Networks)
+		return api.DockerNetwork{}
+	}
+}
+
+func volOf(t *testing.T) func(api.DockerInventory, string) api.DockerVolume {
+	return func(inv api.DockerInventory, name string) api.DockerVolume {
+		t.Helper()
+		for _, v := range inv.Volumes {
+			if v.Name == name {
+				return v
+			}
+		}
+		t.Fatalf("no volume %s in %+v", name, inv.Volumes)
+		return api.DockerVolume{}
+	}
+}
+
 // The engine configuration through the control service: show, a
 // preview that warns, a set that writes only the whitelist (other keys
 // stay) and restarts docker.service over D-Bus; Podman turns it off.

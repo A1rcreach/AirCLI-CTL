@@ -7625,6 +7625,68 @@
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "internal",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "builtin",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "labels",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "options",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "subnets",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DockerSubnet"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "users",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
    }
   ],
   "DockerPort": [
@@ -7796,6 +7858,22 @@
     "optional": true
    }
   ],
+  "DockerSubnet": [
+   {
+    "name": "subnet",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "gateway",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
   "DockerVolume": [
    {
     "name": "name",
@@ -7812,9 +7890,53 @@
     "optional": false
    },
    {
+    "name": "scope",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
     "name": "mountpoint",
     "type": {
      "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "labels",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "options",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "users",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
     },
     "optional": false
    }

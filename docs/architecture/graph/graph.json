@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 19,
-      "loc": 8572
+      "loc": 8618
     },
     {
       "level": 0,
@@ -28,7 +28,7 @@
       ],
       "z": 0,
       "packages": 12,
-      "loc": 6552
+      "loc": 6577
     },
     {
       "level": 1,
@@ -51,7 +51,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 2239
+      "loc": 2261
     },
     {
       "level": 3,
@@ -65,7 +65,7 @@
       ],
       "z": 270,
       "packages": 41,
-      "loc": 16884
+      "loc": 16936
     },
     {
       "level": 4,
@@ -82,7 +82,7 @@
       ],
       "z": 360,
       "packages": 41,
-      "loc": 24791
+      "loc": 24813
     },
     {
       "level": 5,
@@ -104,7 +104,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 5758
+      "loc": 5778
     },
     {
       "level": 7,
@@ -260,7 +260,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 5271,
+      "loc": 5296,
       "testLoc": 201,
       "files": [
         {
@@ -333,7 +333,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 1915
+          "loc": 1940
         },
         {
           "name": "plan.go",
@@ -663,7 +663,7 @@
       "group": "app",
       "module": "app/observe",
       "doc": "Package observe answers the control service's machine reads over the link: state.service (what each registered service's runtime reports: its phase, the runtime's native view, what can be done with it now, the main process's identity and the artifact digest, plus the host's listening sockets), state.units (any unit by name), state.logs (a service's logs by cursor, redacted), state.stats (a resource sample), state.candidates (what could be adopted: runtime objects and process trees), state.object (one runtime object by its reference, recorded or not), state.process (one process an adoption would take over), state.host (the machine layout and the runtimes' availability), state.docker.inventory (the Docker engine's images, networks and volumes) and state.accounts (passwd and group).",
-      "loc": 1012,
+      "loc": 1034,
       "testLoc": 0,
       "files": [
         {
@@ -676,7 +676,7 @@
         },
         {
           "name": "observe.go",
-          "loc": 587
+          "loc": 609
         },
         {
           "name": "process.go",
@@ -1015,7 +1015,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 3568,
+      "loc": 3588,
       "testLoc": 247,
       "files": [
         {
@@ -1072,7 +1072,7 @@
         },
         {
           "name": "runtime.go",
-          "loc": 81
+          "loc": 101
         },
         {
           "name": "secret.go",
@@ -2800,12 +2800,12 @@
       "group": "host",
       "module": "host",
       "doc": "Package docker is the Docker runtime: it reads containers and the engine's inventory, and starts and stops containers, through the Engine API (HTTP over the engine's unix socket), never through the docker command.",
-      "loc": 4431,
-      "testLoc": 1546,
+      "loc": 4483,
+      "testLoc": 1596,
       "files": [
         {
           "name": "backend.go",
-          "loc": 579
+          "loc": 621
         },
         {
           "name": "backup.go",
@@ -2825,7 +2825,7 @@
         },
         {
           "name": "engineobj.go",
-          "loc": 400
+          "loc": 410
         },
         {
           "name": "exec.go",
@@ -3720,7 +3720,7 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the host agent's service provider interface: the only way it touches the machine.",
-      "loc": 981,
+      "loc": 1003,
       "testLoc": 0,
       "files": [
         {
@@ -3745,7 +3745,7 @@
         },
         {
           "name": "docker.go",
-          "loc": 82
+          "loc": 104
         },
         {
           "name": "files.go",
@@ -3926,7 +3926,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakedocker is a Docker engine stand-in for tests: the subset of the Engine API airctl uses (_ping, version, info, containers/json, inspect, logs, stats, top, start, stop, restart, pause, unpause, kill, update, rename, create, delete, events, images with pull, tag, delete and prune, networks and volumes with their writes, system/df) on a unix socket, as Docker or as Podman's compatibility layer, with version negotiation, an authorization denial, a failing start, a registry needing a credential and a container recreated under its name injectable.",
-      "loc": 1509,
+      "loc": 1555,
       "testLoc": 0,
       "files": [
         {
@@ -3939,7 +3939,7 @@
         },
         {
           "name": "fakedocker.go",
-          "loc": 665
+          "loc": 678
         },
         {
           "name": "more.go",
@@ -3947,7 +3947,7 @@
         },
         {
           "name": "objects.go",
-          "loc": 138
+          "loc": 171
         }
       ],
       "imports": 0,
@@ -4140,7 +4140,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 908,
-      "testLoc": 9710,
+      "testLoc": 9808,
       "files": [
         {
           "name": "audit.go",
@@ -6866,8 +6866,8 @@
   ],
   "stats": {
     "packages": 141,
-    "loc": 71868,
-    "testLoc": 26019,
+    "loc": 72055,
+    "testLoc": 26167,
     "edges": 628,
     "violations": 0,
     "unassigned": 0

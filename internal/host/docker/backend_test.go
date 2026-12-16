@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -300,6 +301,55 @@ func TestDiscoverAndInventory(t *testing.T) {
 	vs, err := b.Volumes(ctx)
 	if err != nil || len(vs) != 1 || vs[0].Mountpoint != "/var/lib/docker/volumes/data/_data" {
 		t.Fatalf("volumes %+v %v", vs, err)
+	}
+}
+
+// The inventory carries what a delete confirmation shows: a network's
+// active containers, pools, labels and creation time, a volume's mounting
+// containers (stopped ones too, once per container) and driver options;
+// the engine's own networks are marked; an unparsable or zero time is 0.
+func TestInventoryDetail(t *testing.T) {
+	ctx := context.Background()
+	sock := filepath.Join(t.TempDir(), "docker.sock")
+	e, err := fakedocker.Serve(sock, fakedocker.State{
+		Containers: []fakedocker.Container{
+			{ID: fakedocker.ID("b"), Name: "b", Status: "exited", Networks: []string{"app"},
+				Mounts: []fakedocker.Mount{{Type: "volume", Name: "data", Destination: "/a"}, {Type: "volume", Name: "data", Destination: "/b"}, {Type: "bind", Source: "/srv", Destination: "/c"}}},
+			{ID: fakedocker.ID("a"), Name: "a", Status: "running", Networks: []string{"app", "bridge"}, Mounts: []fakedocker.Mount{{Type: "volume", Name: "data", Destination: "/a"}}},
+		},
+		Networks: []fakedocker.Network{
+			{ID: "n1", Name: "app", Driver: "bridge", Scope: "local", Internal: true, Created: "2026-12-01T10:00:00.25Z", Labels: map[string]string{"team": "x"},
+				Subnets: []fakedocker.Subnet{{Subnet: "10.1.0.0/24", Gateway: "10.1.0.1"}}},
+			{ID: "n2", Name: "bridge", Driver: "bridge", Scope: "local", Created: "0001-01-01T00:00:00Z"},
+		},
+		Volumes: []fakedocker.Volume{{Name: "data", Driver: "local", Mountpoint: "/m", CreatedAt: "2026-12-02T10:00:00Z", Labels: map[string]string{"k": "v"}, Options: map[string]string{"type": "nfs"}}, {Name: "bad", CreatedAt: "soon"}},
+	}, fakedocker.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = e.Close() })
+	b := &Backend{Socket: sock, Units: &units{state: map[string]string{DefaultEngineUnit: "active", DefaultSocketUnit: "active"}}, Clock: fixed{}}
+	ns, err := b.Networks(ctx)
+	if err != nil || len(ns) != 2 {
+		t.Fatalf("networks %+v %v", ns, err)
+	}
+	app, br := ns[0], ns[1]
+	if app.Name != "app" || !app.Internal || app.Builtin || app.Created != 1796119200 || app.Labels["team"] != "x" ||
+		len(app.Subnets) != 1 || app.Subnets[0] != (spi.DockerSubnet{Subnet: "10.1.0.0/24", Router: "10.1.0.1"}) || !slices.Equal(app.Users, []string{"a", "b"}) {
+		t.Fatalf("app %+v", app)
+	}
+	if !br.Builtin || br.Created != 0 || !slices.Equal(br.Users, []string{"a"}) {
+		t.Fatalf("bridge %+v", br)
+	}
+	vs, err := b.Volumes(ctx)
+	if err != nil || len(vs) != 2 {
+		t.Fatalf("volumes %+v %v", vs, err)
+	}
+	if bad := vs[0]; bad.Name != "bad" || bad.Created != 0 || len(bad.Users) != 0 {
+		t.Fatalf("bad %+v", bad)
+	}
+	if d := vs[1]; d.Created != 1796205600 || d.Labels["k"] != "v" || d.Options["type"] != "nfs" || !slices.Equal(d.Users, []string{"a", "b"}) || d.Scope != "local" {
+		t.Fatalf("data %+v", d)
 	}
 }
 

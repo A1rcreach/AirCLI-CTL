@@ -80,11 +80,24 @@ type Image struct {
 	Created int64
 }
 
-// Network is a network the engine holds.
-type Network struct{ ID, Name, Driver, Scope string }
+// Network is a network the engine holds: Created is an RFC 3339 time
+// ("" = not said), Subnets the pools of its IPAM configuration.
+type Network struct {
+	ID, Name, Driver, Scope string
+	Internal                bool
+	Created                 string
+	Labels, Options         map[string]string
+	Subnets                 []Subnet
+}
 
-// Volume is a volume the engine holds.
-type Volume struct{ Name, Driver, Mountpoint string }
+// Subnet is one address pool of a network.
+type Subnet struct{ Subnet, Gateway string }
+
+// Volume is a volume the engine holds (CreatedAt: RFC 3339, "" = not said).
+type Volume struct {
+	Name, Driver, Mountpoint, CreatedAt string
+	Labels, Options                     map[string]string
+}
 
 // State is what the engine holds. Registry is what a pull can fetch (by
 // tag), RegistryAuth the "user:password" the registry wants ("" =
@@ -361,7 +374,7 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 		e.mu.Lock()
 		out := []map[string]any{}
 		for _, n := range e.st.Networks {
-			out = append(out, map[string]any{"Id": n.ID, "Name": n.Name, "Driver": n.Driver, "Scope": n.Scope})
+			out = append(out, networkAnswer(n, nil))
 		}
 		e.mu.Unlock()
 		answer(w, out)
@@ -369,7 +382,7 @@ func (e *Engine) serve(w http.ResponseWriter, r *http.Request) {
 		e.mu.Lock()
 		out := []map[string]any{}
 		for _, v := range e.st.Volumes {
-			out = append(out, map[string]any{"Name": v.Name, "Driver": v.Driver, "Mountpoint": v.Mountpoint})
+			out = append(out, volumeAnswer(v))
 		}
 		e.mu.Unlock()
 		answer(w, map[string]any{"Volumes": out, "Warnings": []string{}})

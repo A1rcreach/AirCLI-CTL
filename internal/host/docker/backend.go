@@ -542,37 +542,79 @@ func (b *Backend) Images(ctx context.Context) ([]spi.DockerImage, error) {
 	return out, nil
 }
 
-// Networks lists the engine's networks.
+// Networks lists the engine's networks with what a delete confirmation
+// shows: each is inspected for its containers, pools and labels.
 func (b *Backend) Networks(ctx context.Context) ([]spi.DockerNetwork, error) {
 	var list []struct {
-		ID                  string `json:"Id"`
-		Name, Driver, Scope string
+		ID string `json:"Id"`
 	}
 	if err := b.api().get(ctx, "/networks", 16<<20, &list); err != nil {
 		return nil, err
 	}
 	out := make([]spi.DockerNetwork, 0, len(list))
 	for _, x := range list {
-		out = append(out, spi.DockerNetwork{ID: x.ID, Name: x.Name, Driver: x.Driver, Scope: x.Scope})
+		var n struct {
+			ID                  string `json:"Id"`
+			Name, Driver, Scope string
+			Created             string
+			Internal            bool
+			Labels, Options     map[string]string
+			IPAM                struct {
+				Config []struct{ Subnet, Gateway string }
+			}
+			Containers map[string]struct{ Name string }
+		}
+		if err := b.api().get(ctx, netPath(x.ID, ""), 4<<20, &n); err != nil {
+			return nil, err
+		}
+		d := spi.DockerNetwork{ID: n.ID, Name: n.Name, Driver: n.Driver, Scope: n.Scope, Internal: n.Internal, Builtin: slices.Contains(BuiltinNetworks, n.Name),
+			Created: unixOf(n.Created), Labels: n.Labels, Options: n.Options}
+		for _, c := range n.IPAM.Config {
+			d.Subnets = append(d.Subnets, spi.DockerSubnet{Subnet: c.Subnet, Router: c.Gateway})
+		}
+		for _, c := range n.Containers {
+			d.Users = append(d.Users, c.Name)
+		}
+		sort.Strings(d.Users)
+		out = append(out, d)
 	}
 	slices.SortFunc(out, func(x, y spi.DockerNetwork) int { return strings.Compare(x.Name, y.Name) })
 	return out, nil
 }
 
-// Volumes lists the engine's volumes.
+// Volumes lists the engine's volumes with the containers that mount
+// each (stopped ones too, as volume.remove counts them).
 func (b *Backend) Volumes(ctx context.Context) ([]spi.DockerVolume, error) {
 	var ans struct {
-		Volumes []struct{ Name, Driver, Mountpoint string }
+		Volumes []struct {
+			Name, Driver, Scope, Mountpoint, CreatedAt string
+			Labels, Options                            map[string]string
+		}
 	}
 	if err := b.api().get(ctx, "/volumes", 16<<20, &ans); err != nil {
 		return nil, err
 	}
+	users, err := b.volumeUserMap(ctx)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]spi.DockerVolume, 0, len(ans.Volumes))
 	for _, x := range ans.Volumes {
-		out = append(out, spi.DockerVolume{Name: x.Name, Driver: x.Driver, Mountpoint: x.Mountpoint})
+		out = append(out, spi.DockerVolume{Name: x.Name, Driver: x.Driver, Scope: x.Scope, Mountpoint: x.Mountpoint, Created: unixOf(x.CreatedAt),
+			Labels: x.Labels, Options: x.Options, Users: users[x.Name]})
 	}
 	slices.SortFunc(out, func(x, y spi.DockerVolume) int { return strings.Compare(x.Name, y.Name) })
 	return out, nil
+}
+
+// unixOf is an engine timestamp (RFC 3339) in unix seconds; 0 when it
+// is absent, unparsable or the zero time.
+func unixOf(s string) int64 {
+	t, err := time.Parse(time.RFC3339Nano, s)
+	if err != nil || t.Year() < 1970 {
+		return 0
+	}
+	return t.Unix()
 }
 
 // eventsPath is the event feed of containers and of the engine itself.

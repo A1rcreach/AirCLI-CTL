@@ -51,16 +51,36 @@ func (e *env) renderInventory(r api.DockerInventory) {
 	e.table("IMAGE	TAGS	SIZE	CREATED", rows)
 	rows = nil
 	for _, n := range r.Networks {
-		rows = append(rows, []string{shortID(n.ID), n.Name, n.Driver, n.Scope})
+		var pools []string
+		for _, s := range n.Subnets {
+			pools = append(pools, s.Subnet)
+		}
+		rows = append(rows, []string{shortID(n.ID), n.Name, n.Driver, n.Scope, strings.Join(pools, ","), created(n.CreatedAt), usedBy(n.Users)})
 	}
 	fmt.Fprintln(e.out)
-	e.table("NETWORK	NAME	DRIVER	SCOPE", rows)
+	e.table("NETWORK	NAME	DRIVER	SCOPE	SUBNETS	CREATED	USED BY", rows)
 	rows = nil
 	for _, v := range r.Volumes {
-		rows = append(rows, []string{v.Name, v.Driver, v.Mountpoint})
+		rows = append(rows, []string{v.Name, v.Driver, created(v.CreatedAt), usedBy(v.Users), v.Mountpoint})
 	}
 	fmt.Fprintln(e.out)
-	e.table("VOLUME	DRIVER	MOUNTPOINT", rows)
+	e.table("VOLUME	DRIVER	CREATED	USED BY	MOUNTPOINT", rows)
+}
+
+// created is a creation time (unix seconds; 0 = the engine did not say).
+func created(at int64) string {
+	if at == 0 {
+		return "-"
+	}
+	return time.Unix(at, 0).UTC().Format(time.RFC3339)
+}
+
+// usedBy lists the containers that use an object ("-" when none).
+func usedBy(users []string) string {
+	if len(users) == 0 {
+		return "-"
+	}
+	return strings.Join(users, ",")
 }
 
 // shortID is a Docker ID's first 12 hex digits (without "sha256:").

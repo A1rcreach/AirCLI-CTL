@@ -70,9 +70,31 @@ type DockerImage struct {
 	Created int64 // unix seconds
 }
 
-type DockerNetwork struct{ ID, Name, Driver, Scope string }
+// DockerNetwork carries what a delete confirmation shows: the creation
+// time (unix seconds, 0 when the engine does not say), labels, the
+// subnets, the containers on it (Users: names, sorted) and whether it is
+// one of the engine's own (Builtin).
+type DockerNetwork struct {
+	ID, Name, Driver, Scope string
+	Internal, Builtin       bool
+	Created                 int64
+	Labels, Options         map[string]string
+	Subnets                 []DockerSubnet
+	Users                   []string
+}
 
-type DockerVolume struct{ Name, Driver, Mountpoint string }
+// DockerSubnet is one address pool of a network.
+type DockerSubnet struct{ Subnet, Router string }
+
+// DockerVolume carries what a delete confirmation shows: the creation
+// time (unix seconds, 0 when the engine does not say), labels, driver
+// options and the containers that mount it (Users: names, sorted).
+type DockerVolume struct {
+	Name, Driver, Scope, Mountpoint string
+	Created                         int64
+	Labels, Options                 map[string]string
+	Users                           []string
+}
 
 // DockerInventory lists what the Docker engine holds beside containers.
 type DockerInventory interface {

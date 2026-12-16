@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"slices"
 	"strings"
+	"time"
 )
 
 // serveObjects answers the network and volume writes: networks create,
@@ -14,8 +15,12 @@ func (e *Engine) serveObjects(w http.ResponseWriter, r *http.Request, path strin
 	switch {
 	case path == "/networks/create" && r.Method == http.MethodPost:
 		var body struct {
-			Name, Driver string
-			Internal     bool
+			Name, Driver    string
+			Internal        bool
+			Labels, Options map[string]string
+			IPAM            struct {
+				Config []struct{ Subnet, Gateway string }
+			}
 		}
 		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Name == "" {
 			fail(w, http.StatusBadRequest, "bad network")
@@ -27,7 +32,11 @@ func (e *Engine) serveObjects(w http.ResponseWriter, r *http.Request, path strin
 			fail(w, http.StatusConflict, "network with name "+body.Name+" already exists")
 			return true
 		}
-		n := Network{ID: ID("net-" + body.Name), Name: body.Name, Driver: body.Driver, Scope: "local"}
+		n := Network{ID: ID("net-" + body.Name), Name: body.Name, Driver: body.Driver, Scope: "local", Internal: body.Internal,
+			Created: time.Now().UTC().Format(time.RFC3339Nano), Labels: body.Labels, Options: body.Options}
+		for _, c := range body.IPAM.Config {
+			n.Subnets = append(n.Subnets, Subnet{Subnet: c.Subnet, Gateway: c.Gateway})
+		}
 		e.st.Networks = append(e.st.Networks, n)
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(map[string]string{"Id": n.ID, "Warning": ""})
@@ -49,7 +58,7 @@ func (e *Engine) serveObjects(w http.ResponseWriter, r *http.Request, path strin
 		}
 		switch {
 		case what == "" && r.Method == http.MethodGet:
-			answer(w, map[string]any{"Name": n.Name, "Id": n.ID, "Driver": n.Driver, "Scope": n.Scope, "Containers": users})
+			answer(w, networkAnswer(n, users))
 		case what == "" && r.Method == http.MethodDelete:
 			if len(users) > 0 {
 				fail(w, http.StatusForbidden, "error while removing network: network "+n.Name+" has active endpoints")
@@ -84,14 +93,18 @@ func (e *Engine) serveObjects(w http.ResponseWriter, r *http.Request, path strin
 			fail(w, http.StatusNotFound, "page not found")
 		}
 	case path == "/volumes/create" && r.Method == http.MethodPost:
-		var body struct{ Name, Driver string }
+		var body struct {
+			Name, Driver       string
+			Labels, DriverOpts map[string]string
+		}
 		if json.NewDecoder(r.Body).Decode(&body) != nil || body.Name == "" {
 			fail(w, http.StatusBadRequest, "bad volume")
 			return true
 		}
 		e.mu.Lock()
 		defer e.mu.Unlock()
-		v := Volume{Name: body.Name, Driver: "local", Mountpoint: "/var/lib/docker/volumes/" + body.Name + "/_data"}
+		v := Volume{Name: body.Name, Driver: "local", Mountpoint: "/var/lib/docker/volumes/" + body.Name + "/_data",
+			CreatedAt: time.Now().UTC().Format(time.RFC3339), Labels: body.Labels, Options: body.DriverOpts}
 		if !slices.ContainsFunc(e.st.Volumes, func(x Volume) bool { return x.Name == body.Name }) {
 			e.st.Volumes = append(e.st.Volumes, v)
 		}
@@ -107,8 +120,7 @@ func (e *Engine) serveObjects(w http.ResponseWriter, r *http.Request, path strin
 			return true
 		}
 		if r.Method == http.MethodGet {
-			v := e.st.Volumes[i]
-			answer(w, map[string]any{"Name": v.Name, "Driver": v.Driver, "Mountpoint": v.Mountpoint})
+			answer(w, volumeAnswer(e.st.Volumes[i]))
 			return true
 		}
 		for _, c := range e.st.Containers {
@@ -123,6 +135,27 @@ func (e *Engine) serveObjects(w http.ResponseWriter, r *http.Request, path strin
 		return false
 	}
 	return true
+}
+
+// networkAnswer is a network as the engine reports it (users, when
+// given, are its Containers: the inspect form).
+func networkAnswer(n Network, users map[string]any) map[string]any {
+	pools := []map[string]string{}
+	for _, s := range n.Subnets {
+		pools = append(pools, map[string]string{"Subnet": s.Subnet, "Gateway": s.Gateway})
+	}
+	out := map[string]any{"Id": n.ID, "Name": n.Name, "Driver": n.Driver, "Scope": n.Scope, "Internal": n.Internal,
+		"Created": n.Created, "Labels": n.Labels, "Options": n.Options, "IPAM": map[string]any{"Driver": "default", "Config": pools}}
+	if users != nil {
+		out["Containers"] = users
+	}
+	return out
+}
+
+// volumeAnswer is a volume as the engine reports it.
+func volumeAnswer(v Volume) map[string]any {
+	return map[string]any{"Name": v.Name, "Driver": v.Driver, "Scope": "local", "Mountpoint": v.Mountpoint, "CreatedAt": v.CreatedAt,
+		"Labels": v.Labels, "Options": v.Options}
 }
 
 // versionAnswer is /version as the flavor answers it: Docker's

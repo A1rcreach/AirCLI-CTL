@@ -457,12 +457,34 @@ func (m *Module) dockerInventory(c *module.Call) (any, error) {
 		out.Images = append(out.Images, api.DockerImage{ID: x.ID, Tags: x.Tags, Size: x.Size, Created: x.Created})
 	}
 	for _, x := range ns {
-		out.Networks = append(out.Networks, api.DockerNetwork{ID: x.ID, Name: x.Name, Driver: x.Driver, Scope: x.Scope})
+		n := api.DockerNetwork{ID: x.ID, Name: x.Name, Driver: x.Driver, Scope: x.Scope, Internal: x.Internal, Builtin: x.Builtin, CreatedAt: x.Created,
+			Labels: nonNil(x.Labels), Options: nonNil(x.Options), Subnets: make([]api.DockerSubnet, 0, len(x.Subnets)), Users: nonNilList(x.Users)}
+		for _, s := range x.Subnets {
+			n.Subnets = append(n.Subnets, api.DockerSubnet{Subnet: s.Subnet, Gateway: s.Router})
+		}
+		out.Networks = append(out.Networks, n)
 	}
 	for _, x := range vs {
-		out.Volumes = append(out.Volumes, api.DockerVolume{Name: x.Name, Driver: x.Driver, Mountpoint: x.Mountpoint})
+		out.Volumes = append(out.Volumes, api.DockerVolume{Name: x.Name, Driver: x.Driver, Scope: x.Scope, Mountpoint: x.Mountpoint, CreatedAt: x.Created,
+			Labels: nonNil(x.Labels), Options: nonNil(x.Options), Users: nonNilList(x.Users)})
 	}
 	return out, nil
+}
+
+// nonNil and nonNilList make an absent map or list an empty one (the
+// contract's fields are never null).
+func nonNil(m map[string]string) map[string]string {
+	if m == nil {
+		return map[string]string{}
+	}
+	return m
+}
+
+func nonNilList(l []string) []string {
+	if l == nil {
+		return []string{}
+	}
+	return l
 }
 
 func (m *Module) host(c *module.Call) (any, error) {

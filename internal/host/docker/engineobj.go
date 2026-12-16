@@ -150,8 +150,9 @@ func (b *Backend) endpoints(ctx context.Context, id string) (map[string][]string
 	return out, nil
 }
 
-// volumeUsers are the containers that mount volume v.
-func (b *Backend) volumeUsers(ctx context.Context, v string) ([]string, error) {
+// volumeUserMap are the containers (names, sorted) that mount each
+// volume, stopped ones included.
+func (b *Backend) volumeUserMap(ctx context.Context) (map[string][]string, error) {
 	var list []struct {
 		Names  []string
 		Mounts []struct{ Type, Name string }
@@ -159,16 +160,25 @@ func (b *Backend) volumeUsers(ctx context.Context, v string) ([]string, error) {
 	if err := b.api().get(ctx, "/containers/json?all=1", 16<<20, &list); err != nil {
 		return nil, err
 	}
-	var out []string
+	out := map[string][]string{}
 	for _, c := range list {
 		for _, m := range c.Mounts {
-			if m.Type == "volume" && m.Name == v && len(c.Names) > 0 {
-				out = append(out, strings.TrimPrefix(c.Names[0], "/"))
+			if m.Type == "volume" && m.Name != "" && len(c.Names) > 0 {
+				out[m.Name] = append(out[m.Name], strings.TrimPrefix(c.Names[0], "/"))
 			}
 		}
 	}
-	sort.Strings(out)
+	for v, u := range out {
+		sort.Strings(u)
+		out[v] = slices.Compact(u)
+	}
 	return out, nil
+}
+
+// volumeUsers are the containers that mount volume v.
+func (b *Backend) volumeUsers(ctx context.Context, v string) ([]string, error) {
+	m, err := b.volumeUserMap(ctx)
+	return m[v], err
 }
 
 // objUndoOf is the undo of a network or volume write: a network or

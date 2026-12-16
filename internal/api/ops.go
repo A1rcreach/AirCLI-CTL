@@ -1347,19 +1347,44 @@ type DockerImage struct {
 	Created int64    `json:"created"`
 }
 
-// DockerNetwork is one network: its ID, name, driver and scope.
+// DockerNetwork is one network: its ID, name, driver and scope, whether
+// it is internal (no outside access) or one of the engine's own (never
+// removed), its creation time (unix seconds; 0 when the engine does not
+// say), labels and driver options, its address pools and the containers
+// on it (names, sorted: network.remove refuses while there are any).
 type DockerNetwork struct {
-	ID     string `json:"id"`
-	Name   string `json:"name"`
-	Driver string `json:"driver"`
-	Scope  string `json:"scope"`
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	Driver    string            `json:"driver"`
+	Scope     string            `json:"scope"`
+	Internal  bool              `json:"internal"`
+	Builtin   bool              `json:"builtin"`
+	CreatedAt int64             `json:"created_at"`
+	Labels    map[string]string `json:"labels"`
+	Options   map[string]string `json:"options"`
+	Subnets   []DockerSubnet    `json:"subnets"`
+	Users     []string          `json:"users"`
 }
 
-// DockerVolume is one volume: its name, driver and mountpoint.
+// DockerSubnet is one address pool of a network.
+type DockerSubnet struct {
+	Subnet  string `json:"subnet"`
+	Gateway string `json:"gateway"`
+}
+
+// DockerVolume is one volume: its name, driver, scope and mountpoint,
+// its creation time (unix seconds; 0 when the engine does not say),
+// labels and driver options, and the containers that mount it (names,
+// sorted, stopped ones too: volume.remove refuses while there are any).
 type DockerVolume struct {
-	Name       string `json:"name"`
-	Driver     string `json:"driver"`
-	Mountpoint string `json:"mountpoint"`
+	Name       string            `json:"name"`
+	Driver     string            `json:"driver"`
+	Scope      string            `json:"scope"`
+	Mountpoint string            `json:"mountpoint"`
+	CreatedAt  int64             `json:"created_at"`
+	Labels     map[string]string `json:"labels"`
+	Options    map[string]string `json:"options"`
+	Users      []string          `json:"users"`
 }
 
 // StateServiceResult is what the machine reports: per service, and the

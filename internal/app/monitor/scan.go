@@ -102,7 +102,7 @@ func (m *Module) Full(ctx context.Context) (api.MonitorScanInfo, error) {
 	fs = append(fs, dm.ListenerFindings(strays, recs, m.Env.Layout.Root)...)
 	fs = append(fs, dm.UnitFindings(m.unitRefs(ctx), recs, m.Env.Layout.Root)...)
 	for _, r := range recs {
-		fs = append(fs, dm.PathFindings(r.Name, m.pathStates(r.Monitor.Paths), 0, 0)...)
+		fs = append(fs, dm.PathFindings(r.Name, m.pathStates(r.Monitor.Paths), -1, -1)...)
 	}
 	return m.persist(ctx, info, items, fs)
 }

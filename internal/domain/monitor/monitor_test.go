@@ -119,3 +119,19 @@ func TestJudge(t *testing.T) {
 		t.Fatal("absent")
 	}
 }
+
+func TestPathFindingsOwner(t *testing.T) {
+	ps := []PathState{{Path: "/x", Exists: true, UID: 1, GID: 1}}
+	if fs := PathFindings("s", ps, -1, -1); len(fs) != 0 {
+		t.Fatalf("unset: %+v", fs)
+	}
+	if fs := PathFindings("s", ps, 0, -1); len(fs) != 1 || fs[0].Kind != KindOwnerMismatch {
+		t.Fatalf("root want vs uid1: %+v", fs)
+	}
+	if fs := PathFindings("s", ps, 1, 1); len(fs) != 0 {
+		t.Fatalf("match: %+v", fs)
+	}
+	if fs := PathFindings("s", []PathState{{Path: "/y"}}, 1, 1); len(fs) != 1 || fs[0].Kind != KindPathMissing {
+		t.Fatalf("missing: %+v", fs)
+	}
+}

@@ -354,15 +354,20 @@ type PathState struct {
 }
 
 // PathFindings reports declared paths that are missing, or not owned by
-// the service's run identity (uid/gid of 0 in want means unknown).
-func PathFindings(svc string, ps []PathState, wantUID, wantGID uint32) []Finding {
+// the service's run identity. wantUID/wantGID use -1 for "not configured"
+// (skip that check) and 0.. for an explicit identity including root (0).
+func PathFindings(svc string, ps []PathState, wantUID, wantGID int64) []Finding {
 	var out []Finding
 	for _, p := range ps {
-		switch {
-		case !p.Exists:
+		if !p.Exists {
 			out = append(out, newFinding(KindPathMissing, svc, p.Path+" does not exist", SevWarn))
-		case wantUID != 0 && p.UID != wantUID && p.UID != 0:
+			continue
+		}
+		if wantUID >= 0 && uint32(wantUID) != p.UID {
 			out = append(out, newFinding(KindOwnerMismatch, svc, fmt.Sprintf("%s owned by uid %d, service runs as %d", p.Path, p.UID, wantUID), SevWarn))
+		}
+		if wantGID >= 0 && uint32(wantGID) != p.GID {
+			out = append(out, newFinding(KindOwnerMismatch, svc, fmt.Sprintf("%s owned by gid %d, service runs as %d", p.Path, p.GID, wantGID), SevWarn))
 		}
 	}
 	return out

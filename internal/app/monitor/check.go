@@ -85,7 +85,7 @@ func (m *Module) check(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	in := dm.CheckInput{Service: p.Name, Ports: rec.Monitor.Ports, Window: window.String(), Listening: map[int]bool{}}
+	in := dm.CheckInput{Service: p.Name, Ports: rec.Monitor.Ports, Window: window.String(), Listening: map[int]bool{}, WantUID: -1}
 	unit := rec.Ref.Unit()
 	if before, err := m.observeRef(c.Ctx, rec.Ref); err == nil && before.Present {
 		wait := m.Sleep
@@ -110,7 +110,7 @@ func (m *Module) check(c *module.Call) (any, error) {
 			in.RestartsAfter++ // replaced main process without a counted restart
 		}
 		if pi, err := m.Procs.Process(a.pid); err == nil && a.pid != 0 {
-			in.WantUID = pi.UID
+			in.WantUID = int64(pi.UID)
 		}
 	}
 	pids := m.servicePIDs(rec, unit)

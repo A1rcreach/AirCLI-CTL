@@ -42,7 +42,7 @@ type CheckInput struct {
 	Ports          []int        // declared
 	Listening      map[int]bool // declared ports held by this service
 	Paths          []PathState  // declared Monitor.Paths
-	WantUID        uint32
+	WantUID        int64 // -1 = unset; 0 = root
 	Undeclared     []ExternalDep // external dependencies not declared
 }
 
@@ -75,7 +75,7 @@ func Judge(in CheckInput) CheckResult {
 			add(fmt.Sprintf("port %d", p), Fail, "not listening (by this service)")
 		}
 	}
-	for _, f := range PathFindings(in.Service, in.Paths, in.WantUID, 0) {
+	for _, f := range PathFindings(in.Service, in.Paths, in.WantUID, -1) {
 		st := Fail
 		if f.Kind == KindOwnerMismatch {
 			st = Warn

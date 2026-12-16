@@ -22,7 +22,7 @@ func (m *Module) session(c *module.Call, name string) (any, error) {
 		return nil, fault.New(fault.Internal, "exec takes exec params, not %T", c.Params)
 	}
 	if c.Recv == nil || c.Emit == nil {
-		return nil, fault.New(fault.Invalid, "exec runs only as a session on a CLI connection (local or remote)")
+		return nil, fault.New(fault.Invalid, "exec runs only as a session (a CLI connection or the web session channel)")
 	}
 	start := m.Env.Clock.Now()
 	container := ""

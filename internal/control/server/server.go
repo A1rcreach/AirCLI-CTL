@@ -54,9 +54,12 @@ type Server struct {
 	Dispatch     Dispatch
 	Bearer       Bearer
 	NewID        func() string
-	// KeepAlive is how often an idle event stream sends a comment
-	// (DefaultKeepAlive when 0).
+	// KeepAlive is how often an idle event stream sends a comment and a
+	// session channel a ping (DefaultKeepAlive when 0).
 	KeepAlive time.Duration
+	// OpenWait bounds the wait for a session channel's request
+	// (SessionOpenWait when 0).
+	OpenWait time.Duration
 	// Revision is the current authorization revision (authz.Policy.Revision).
 	Revision func(ctx context.Context) (int64, error)
 	// Challenge answers an ACME HTTP-01 token of an order in progress
@@ -100,6 +103,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.contract(w, r)
 	case r.URL.Path == EventsPath && r.Method == http.MethodGet:
 		s.events(w, r)
+	case r.URL.Path == api.SessionChannelPath && r.Method == http.MethodGet:
+		s.sessionChannel(w, r)
 	case r.URL.Path == "/api/session" && r.Method == http.MethodGet:
 		s.forward(w, r, api.OpIdentityWhoami, json.RawMessage("{}"))
 	case strings.HasPrefix(r.URL.Path, "/api/op/") && r.Method == http.MethodPost:

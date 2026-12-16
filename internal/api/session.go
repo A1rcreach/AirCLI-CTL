@@ -36,6 +36,18 @@ const (
 	SessionChunk = 32 << 10
 )
 
+// The web session channel, the HTTP entry's transport of a session:
+// GET SessionChannelPath upgraded to a websocket speaking SessionProtocol.
+// Each text message is one frame of the CLI connections' protocol: the
+// client sends the session's request first, then session.input frames;
+// the server sends the responses. A message the client sends carries at
+// most SessionMessageMax bytes (a full SessionChunk, base64, fits).
+const (
+	SessionChannelPath = "/api/session/channel"
+	SessionProtocol    = "airctl.session"
+	SessionMessageMax  = 64 << 10
+)
+
 // Why a session ended (ExecFrame.Ended).
 const (
 	SessionExited = "exited" // the command ended

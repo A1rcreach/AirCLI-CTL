@@ -234,8 +234,10 @@ type Doc struct {
 func Generate(in Input) ([]byte, []byte, error) {
 	doc := Doc{Ops: map[string]OpDoc{}, Types: map[string][]Field{}, Enums: map[string][]string{},
 		Constants: map[string]string{
-			"ChannelCTL":    api.ChannelCTL,
-			"ChannelRemote": api.ChannelRemote,
+			"ChannelCTL":         api.ChannelCTL,
+			"ChannelRemote":      api.ChannelRemote,
+			"SessionChannelPath": api.SessionChannelPath,
+			"SessionProtocol":    api.SessionProtocol,
 		},
 		ErrorCodes: sorted(in.ErrorCodes), ReasonCodes: sorted(in.ReasonCodes),
 		ServiceKinds: slices.Sorted(maps.Keys(svc.Kinds))}

@@ -14936,7 +14936,9 @@
  },
  "constants": {
   "ChannelCTL": "ctl",
-  "ChannelRemote": "remote"
+  "ChannelRemote": "remote",
+  "SessionChannelPath": "/api/session/channel",
+  "SessionProtocol": "airctl.session"
  },
  "service_kinds": [
   "agents",
@@ -16374,6 +16376,54 @@
    "text": {
     "en": "The service facts a rule is matched against are unavailable; requires admin",
     "zh-CN": "无法取得用来匹配规则的服务信息，需要管理员"
+   }
+  },
+  {
+   "key": "reason.session.binary",
+   "params": [],
+   "text": {
+    "en": "The session channel takes text messages only",
+    "zh-CN": "会话通道只接受文本消息"
+   }
+  },
+  {
+   "key": "reason.session.not_utf8",
+   "params": [],
+   "text": {
+    "en": "A session message was not valid UTF-8",
+    "zh-CN": "会话消息不是有效的 UTF-8"
+   }
+  },
+  {
+   "key": "reason.session.open_timeout",
+   "params": [],
+   "text": {
+    "en": "The session request did not arrive in time",
+    "zh-CN": "会话请求没有按时到达"
+   }
+  },
+  {
+   "key": "reason.session.protocol",
+   "params": [],
+   "text": {
+    "en": "The console broke the session channel protocol",
+    "zh-CN": "控制台违反了会话通道协议"
+   }
+  },
+  {
+   "key": "reason.session.signed_out",
+   "params": [],
+   "text": {
+    "en": "The sign-in ended (expired, signed out or revoked); the session is closed",
+    "zh-CN": "登录已失效（过期、登出或被撤销），会话已关闭"
+   }
+  },
+  {
+   "key": "reason.session.too_big",
+   "params": [],
+   "text": {
+    "en": "A session message exceeded 64 KiB",
+    "zh-CN": "会话消息超过 64 KiB"
    }
   },
   {

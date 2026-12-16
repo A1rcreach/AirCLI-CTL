@@ -105,7 +105,7 @@ type Call struct {
 	// operations only).
 	Emit func(res any) error
 	// Recv reads the next session.input frame (session operations on a
-	// CLI connection only, api.Spec.Session).
+	// connection that carries sessions, api.Spec.Session).
 	Recv func() (api.SessionInput, error)
 }
 
@@ -120,7 +120,8 @@ type inboundKey struct{}
 
 // WithInbound gives a request's context the reader of the next frame on
 // its connection: a session operation reads its session.input frames
-// with it (the CLI servers; the web and internal requests have none).
+// with it (the CLI servers and the web session channel; other web
+// requests and internal ones have none).
 func WithInbound(ctx context.Context, next func() ([]byte, error)) context.Context {
 	return context.WithValue(ctx, inboundKey{}, next)
 }

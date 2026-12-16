@@ -194,8 +194,32 @@ func TestDockerRemappedRestoreRebuildsContainer(t *testing.T) {
 		PathFrom: "data", PathTo: "data-b",
 		PortFrom: 6379, PortTo: 16379,
 	}}
+	side := filepath.Join(w.DockerArchives, "cache", archive+".remaps.json")
+	if err := os.WriteFile(side, []byte(`[{"run_as_user":"app","run_as_group":"app"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	before := len(e.Requests())
+	oldID := c.ID
 	w.Must("alice", api.OpServiceRestore, api.ServiceRestoreParams{Name: "cache", Archive: archive, Remaps: remaps}, nil)
+	for _, req := range e.Requests()[before:] {
+		if strings.HasSuffix(req, "/start") {
+			t.Fatalf("remapped restore must not start: %s", req)
+		}
+	}
+	if _, err := os.Stat(side); !os.IsNotExist(err) {
+		t.Fatalf("remaps sidecar must be removed after success: %v", err)
+	}
+	// local restore without remaps must not rebuild again (sidecar gone)
+	c2, _ := w.Docker.ContainerByName("cache")
+	w.Must("alice", api.OpServiceRestore, api.ServiceRestoreParams{Name: "cache", Archive: archive}, nil)
+	c3, _ := w.Docker.ContainerByName("cache")
+	if c3.ID != c2.ID {
+		t.Fatalf("local restore rebuilt container %s -> %s", c2.ID, c3.ID)
+	}
 	c, ok = w.Docker.ContainerByName("cache")
+	if c.ID == oldID {
+		t.Fatal("expected new container id after remapped restore")
+	}
 	if !ok {
 		t.Fatal("container missing after remapped restore")
 	}

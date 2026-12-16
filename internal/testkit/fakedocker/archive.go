@@ -117,6 +117,19 @@ func (e *Engine) getArchive(w http.ResponseWriter, c Container, at string) {
 // putArchive extracts into the mount below at (the archive's top entry
 // names it): files replace those of the same name, others stay.
 func (e *Engine) putArchive(w http.ResponseWriter, r *http.Request, c Container, at string) {
+	e.mu.Lock()
+	msg := e.FailArchivePut
+	if msg != "" {
+		e.FailArchivePut = ""
+	}
+	e.mu.Unlock()
+	if msg == "" {
+		msg = c.FailArchivePut
+	}
+	if msg != "" {
+		fail(w, http.StatusInternalServerError, msg)
+		return
+	}
 	tr := tar.NewReader(r.Body)
 	got := map[string]map[string]string{}
 	for {

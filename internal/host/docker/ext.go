@@ -766,6 +766,8 @@ type createParams struct {
 	Mounts    []mountSpec       `json:"mounts"`
 	Restart   string            `json:"restart"`
 	Labels    map[string]string `json:"labels"`
+	// NoStart skips startChecked (remapped restore writes mounts while stopped).
+	NoStart bool `json:"no_start,omitempty"`
 }
 
 type portSpec struct {
@@ -804,8 +806,8 @@ func (b *Backend) free(ctx context.Context, name string) error {
 	return err
 }
 
-// create creates and starts a managed container: it must run after its
-// start, or it is removed again and the act fails.
+// create creates a managed container. Unless NoStart is set it starts it
+// and requires it to run, or removes it again and fails.
 func (b *Backend) create(ctx context.Context, p createParams) (*spi.Ref, error) {
 	if err := checkImages(p.Image); err != nil {
 		return nil, err
@@ -847,9 +849,11 @@ func (b *Backend) create(ctx context.Context, p createParams) (*spi.Ref, error) 
 	if err := b.api().call(ctx, http.MethodPost, "/containers/create?name="+url.QueryEscape(p.Container), nil, body, ActTimeout, 1<<20, &made); err != nil {
 		return nil, err
 	}
-	if err := b.startChecked(ctx, made.ID); err != nil {
-		_ = b.api().call(ctx, http.MethodDelete, idPath(made.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
-		return nil, err
+	if !p.NoStart {
+		if err := b.startChecked(ctx, made.ID); err != nil {
+			_ = b.api().call(ctx, http.MethodDelete, idPath(made.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
+			return nil, err
+		}
 	}
 	return &spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Name: p.Container, ID: made.ID}}, nil
 }

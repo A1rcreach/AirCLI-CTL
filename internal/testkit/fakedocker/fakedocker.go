@@ -38,6 +38,8 @@ type Container struct {
 	// FailStart, when set, is the engine's message refusing a start or
 	// restart (500).
 	FailStart string
+	// FailArchivePut, when set, is the engine's message refusing PUT /archive (500).
+	FailArchivePut string
 	Labels    map[string]string
 	Env, Cmd  []string
 	LogDriver string // "" = json-file
@@ -130,6 +132,8 @@ type Options struct {
 // Engine is a running fake engine.
 type Engine struct {
 	Socket string
+	// FailArchivePut refuses the next PUT /archive with this message (cleared after one use).
+	FailArchivePut string
 
 	mu       sync.Mutex
 	st       State

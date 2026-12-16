@@ -154,7 +154,7 @@ func (m *Module) restoreRemapped(c *module.Call, rec svc.Record, p *api.ServiceR
 	}
 	act, err := extStep(p.Name, api.ExtDockerRestore, rec.Spec.Identity(), api.ExtBackupParams{
 		Name: p.Name, Archive: p.Archive, Mounts: p.Mounts,
-		Create: &create, LeaveStopped: true,
+		Create: &create,
 	})
 	if err != nil {
 		return nil, err

@@ -51,7 +51,6 @@ type backupParams struct {
 	Archive      string        `json:"archive"`
 	Mounts       []string      `json:"mounts,omitempty"`
 	Create       *createParams `json:"create,omitempty"`
-	LeaveStopped bool          `json:"leave_stopped,omitempty"`
 }
 
 // backupHead is container.json: the container as it was (its inspect
@@ -469,8 +468,7 @@ func (b *Backend) restoreArchiveTarget(ctx context.Context, r *spi.Ref, params [
 // restoreArchive puts each mount data back. Without Create it stops the
 // existing container while writing and starts it again when it ran (local
 // restore). With Create it removes the old container, creates one from the
-// remapped contract, writes mounts into it, and leaves it stopped when
-// LeaveStopped is set (cross-node remapped restore); the new Ref is returned
+// remapped contract, writes mounts into it, (cross-node remapped restore, never started); the new Ref is returned
 // so the host agent registration follows the container.
 func (b *Backend) restoreArchive(ctx context.Context, r *spi.Ref, params []byte) (*spi.Ref, error) {
 	p, err := b.decodeBackup(params)
@@ -504,9 +502,12 @@ func (b *Backend) restoreArchive(ctx context.Context, r *spi.Ref, params []byte)
 	return nil, rerr
 }
 
-// restoreArchiveRemapped rebuilds the managed container from Create, writes
-// archive mount data into the new container, and leaves it stopped when
-// LeaveStopped is set.
+// restoreArchiveRemapped rebuilds the managed container from Create without
+// starting it: create under a temporary name (NoStart), write archive mounts,
+// then rename into place and remove the old container. The old container stays
+// until the swap succeeds, so a failed write leaves the prior container and
+// registration intact. Remaps sidecar next to the archive is removed on success
+// so a later local restore does not re-apply remaps.
 func (b *Backend) restoreArchiveRemapped(ctx context.Context, r *spi.Ref, p backupParams) (*spi.Ref, error) {
 	create := *p.Create
 	if err := checkImages(create.Image); err != nil {
@@ -539,15 +540,20 @@ func (b *Backend) restoreArchiveRemapped(ctx context.Context, r *spi.Ref, p back
 			return nil, fault.New(fault.Conflict, "create has no mount at %s for archive data", m.Target)
 		}
 	}
-	if c, err := object(r, extRestore); err == nil {
-		_ = b.api().post(ctx, idPath(c.ID, "/stop"))
-		if err := b.api().call(ctx, http.MethodDelete, idPath(c.ID, "?force=true&v=false"), nil, nil, ActTimeout, 64<<10, nil); err != nil {
-			return nil, err
-		}
-	} else if !errors.Is(err, fault.NotFound) {
+	final := create.Container
+	old, hasOld, err := restoreOldRef(r)
+	if err != nil {
 		return nil, err
 	}
-	ref, err := b.create(ctx, create)
+	for _, n := range []string{final + newSuffix, final + oldSuffix} {
+		if err := b.free(ctx, n); err != nil {
+			return nil, fault.New(fault.Conflict, "%v: left by an interrupted remapped restore; remove it first", err)
+		}
+	}
+	temp := create
+	temp.Container = final + newSuffix
+	temp.NoStart = true
+	ref, err := b.create(ctx, temp)
 	if err != nil {
 		return nil, err
 	}
@@ -555,14 +561,46 @@ func (b *Backend) restoreArchiveRemapped(ctx context.Context, r *spi.Ref, p back
 		_ = b.api().call(ctx, http.MethodDelete, idPath(ref.Docker.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
 		return nil, err
 	}
-	if p.LeaveStopped {
-		if err := b.api().post(ctx, idPath(ref.Docker.ID, "/stop")); err != nil {
+	e := b.api()
+	if hasOld {
+		_ = e.post(ctx, idPath(old.ID, "/stop"))
+		if err := e.post(ctx, idPath(old.ID, "/rename?name="+url.QueryEscape(final+oldSuffix))); err != nil {
+			_ = e.call(ctx, http.MethodDelete, idPath(ref.Docker.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
+			return nil, err
+		}
+		if err := e.post(ctx, idPath(ref.Docker.ID, "/rename?name="+url.QueryEscape(final))); err != nil {
+			_ = e.post(ctx, idPath(old.ID, "/rename?name="+url.QueryEscape(final)))
+			_ = e.call(ctx, http.MethodDelete, idPath(ref.Docker.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
+			return nil, err
+		}
+		_ = e.call(ctx, http.MethodDelete, idPath(old.ID, "?force=true&v=false"), nil, nil, ActTimeout, 64<<10, nil)
+	} else {
+		if err := e.post(ctx, idPath(ref.Docker.ID, "/rename?name="+url.QueryEscape(final))); err != nil {
+			_ = e.call(ctx, http.MethodDelete, idPath(ref.Docker.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
 			return nil, err
 		}
 	}
-	return ref, nil
+	b.removeRemapsSidecar(p.Name, p.Archive)
+	return &spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Name: final, ID: ref.Docker.ID}}, nil
 }
 
+func restoreOldRef(r *spi.Ref) (spi.DockerRef, bool, error) {
+	c, err := object(r, extRestore)
+	if err == nil {
+		return c, true, nil
+	}
+	if errors.Is(err, fault.NotFound) {
+		return spi.DockerRef{}, false, nil
+	}
+	return spi.DockerRef{}, false, err
+}
+
+func (b *Backend) removeRemapsSidecar(service, archive string) {
+	if b.Archives == "" || service == "" || archive == "" {
+		return
+	}
+	_ = os.Remove(filepath.Join(b.Archives, service, archive+".remaps.json"))
+}
 func (b *Backend) putMounts(ctx context.Context, tr *tar.Reader, id string, pick []backupMount) error {
 	left := map[string]backupMount{}
 	for _, m := range pick {

@@ -41,16 +41,14 @@ type ServiceRestoreParams struct {
 }
 
 // ExtBackupParams is the payload of the plan steps backup and restore.
-// Create, when set, rebuilds the managed container from that contract
-// before writing mount data (cross-node remapped restore). LeaveStopped
-// leaves the container stopped after restore (remapped restore always
-// sets it; local restore omits Create and keeps prior start-if-was-running).
+// Create, when set, rebuilds the managed container from that contract without
+// starting it, then writes mount data (cross-node remapped restore). Local
+// restore omits Create and keeps prior start-if-was-running.
 type ExtBackupParams struct {
-	Name         string        `json:"name"`
-	Archive      string        `json:"archive"`
-	Mounts       []string      `json:"mounts,omitempty"`
-	Create       *DockerCreate `json:"create,omitempty"`
-	LeaveStopped bool          `json:"leave_stopped,omitempty"`
+	Name    string        `json:"name"`
+	Archive string        `json:"archive"`
+	Mounts  []string      `json:"mounts,omitempty"`
+	Create  *DockerCreate `json:"create,omitempty"`
 }
 
 type ExtBackupsResult struct {

@@ -223,6 +223,10 @@ func (m *machine) UnitState(_ context.Context, p api.StateUnitsParams) (api.Stat
 func (m *machine) Logs(context.Context, api.StateLogsParams) (api.LogsResult, error) {
 	return api.LogsResult{Lines: []api.LogLine{}}, nil
 }
+func (m *machine) Collect(context.Context, api.StateCollectParams) (api.StateCollectResult, error) {
+	return api.StateCollectResult{Items: []api.Collected{}}, nil
+}
+
 func (m *machine) Stats(context.Context, api.StateStatsParams) (api.Sample, error) {
 	return api.Sample{}, nil
 }

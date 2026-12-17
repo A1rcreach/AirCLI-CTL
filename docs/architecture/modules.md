@@ -366,14 +366,17 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 | 包 | 层 | 内容 |
 |---|---|---|
 | `internal/domain/monitor` | L1 | 条目分类（`Classify`）、外部依赖判定（`ExternalDeps`）、各类 finding（`EntryFindings`、`DepFindings`、`UnitFindings`、`ListenerFindings`、`PathFindings`、`UnregisteredFindings`）、去重（`Key`、`Dedupe`）、健康检查判定（`Judge`），纯函数 |
-| `internal/spi` | SPI | `TreeWatcher`、`TreeScanner`、`Processes`、`UnitObserver`、`Observers`（按运行时读服务对象，容器的挂载从 Docker 后端的观测里来） |
+| `internal/spi` | SPI | `TreeWatcher`、`TreeScanner`、`Processes`、`UnitObserver`、`Observers`（按运行时读服务对象）；采集适配接口（可选，由各运行时后端实现）：`VitalsReporter`（状态词、重启数、主进程、在跑/期望的部件数）、`PathReporter`（挂载与 hostPath）、`Stats`（资源采样） |
 | `internal/primitive/inotify`、`internal/primitive/dirwalk` | L0 | inotify 与目录遍历原语 |
 | `internal/host/fswatch` | host | `TreeWatcher`（维护浅层 watch 集、目录改名重挂）与 `TreeScanner`（openat2 `RESOLVE_NO_SYMLINKS|RESOLVE_NO_XDEV`，只 `readlinkat`，条目数/深度/时间预算） |
 | `internal/host/proc` | host | `Processes`（`/proc/<pid>/{exe,cwd,fd,status,cgroup}`、`/proc/net/tcp{,6}`） |
 | `internal/host/docker` | host | Docker 后端（Engine API）：观测里带容器的挂载（bind 与 volume 的源路径） |
 | `internal/host/kube` | host | Kubernetes 后端（REST API）：观测里带副本、就绪数、镜像、Pod、HPA 与管理者 |
+| `internal/app/module`（`Collect`） | 主机代理 L4.0 | 采集层门面：观测一个服务对象并经其运行时的采集适配器读出生命体征与路径；扫描、健康检查与 `state.collect` 只经它读对象 |
 | `internal/app/monitor` | 主机代理 L4.1 | 扫描、`service.discovery.items`、`service.monitor.scan/check/observe`、后台循环 |
-| `internal/control/app/monitor` | 控制面 L4.1 | `monitor_findings` 与 `service.monitor.findings` |
+| `internal/app/observe` | 主机代理 L4.1 | `state.collect`（内部）：按服务名批量采集（生命体征，要求时附资源采样；单个服务失败只在其条目里报错） |
+| `internal/control/domain/monitor` | 控制面 L1 | 时间序列三层的纯模型：采集（`Reading` → `Points`，CPU 由运行时速率或两次 CPU 时间算出）、配置与编排（`Collect`、`Limits`、`Due`）、查询与暴露（`Query`、`Shape`、`Fold`）与告警判定（`Alert`、`Evaluate`） |
+| `internal/control/app/monitor` | 控制面 L4.1 | `monitor_findings` 与 `service.monitor.findings`；编排循环 `Run`（每 5 秒找到期的服务，按批调 `state.collect`，写 `monitor_points` 并按保留期裁剪，再评估告警）；查询层 `Query`（`service.monitor.query` 与告警评估共用）；`service.monitor.catalog`、`service.monitor.alerts` |
 | `internal/control/app/discovery` | 控制面 L4.1 | Docker 自动发现：`service.discovery.pending/ignore/run`，后台轮次经内部操作 `service.discovery.sync`；ctl.db `discovery_*` |
 
 ### 3.4 关键接口
@@ -440,6 +443,12 @@ type Observers interface{ Observer(kind RuntimeKind) (Observer, error) } // Obse
 主机代理（airctl.db）：`fs_items`、`fs_scans`（机器事实：条目与扫描记录）。每次扫描完成后，主机代理把这次扫描去重后的全部 finding 作为发件箱事件 `monitor.scanned`（`api.FsScanned`：mode、complete、started_at、resolve_before、findings）发给控制服务；完整的全量扫描带 `resolve_before` = 上一次完整全量扫描的开始时间。报告因崩溃丢失时由下一次扫描补上（finding 是快照）。
 
 控制服务（ctl.db）：`monitor_findings` 由 `control/app/monitor` 持有，它是 `monitor.scanned` 的 feed 处理器。finding 用去重键 upsert：同键持续存在只更新 `last_seen`（取扫描自己的时间，所以重放写出同样的值）；`resolve_before` 之前就不再出现的写 `resolved_at`（即连续两次完整全量扫描都没看到）。新的警告级 finding（首次出现或 resolved 后复现）→ 先通知（topic `monitor.<kind>`，受众 admins，事件键 = 事件键 + finding 键，重放不重复通知），再写库，最后发控制服务事件 `monitor.finding_raised`。崩溃点 `ctl.monitor:before`（通知后、写库前）与 `ctl.monitor:after`（写库后、事件保存前），见 `TestCR_CTLMonitorCrash`。`service.monitor.findings`（AdminOnly）在控制服务。
+
+**时间序列三层**（控制服务，ctl.db `monitor_points(service_id, metric, at, value)`）：
+
+1. **采集层**：每个运行时的后端就是它的采集适配器——systemd（ActiveState/SubState、NRestarts、MainPID）、Docker 容器（状态/健康、RestartCount）、Compose（在跑成员/全部成员、成员重启之和）、Kubernetes（就绪/副本、Pod 重启之和）实现 `spi.VitalsReporter`；资源采样走 `spi.Stats`，路径走 `spi.PathReporter`。主机代理只经 `module.Collect` 读对象，没有按运行时的分支；控制服务经内部操作 `state.collect` 取。
+2. **配置与编排层**：页面按服务配置采集对象（服务 monitor 配置的 collect 开关）、频率（`interval_seconds`）、指标（`service.monitor.catalog` 列出：cpu、memory、pids、io_read、io_write、net_rx、net_tx、restarts、up、running）、保留天数与告警规则（alerts：指标、`>`/`<`、阈值、持续秒数），随 `service.create/update` 的 `monitor` 写进服务记录并校验；系统设置 `monitor.collect.default_interval_seconds`、`monitor.collect.min_interval_seconds`、`monitor.collect.retention_days` 给出默认值与下限。编排循环按 `dm.Due` 调度，只在有采样类指标时要采样。
+3. **查询与暴露层**：`Query` 是唯一的读法——`service.monitor.query`（指标、区间、步长、聚合 avg/max/min/last/rate，每条序列至多 2000 点）给页面，告警评估用同一个 `Query` 读窗口后 `dm.Evaluate`：开始触发时通知管理员一次（topic `monitor.alert`，去重键 `monitor:alert:<服务ID>:<规则>`），停止或规则被删时 resolve；`service.monitor.alerts` 列出正在触发的规则。
 
 ### 3.6 依赖规则
 

@@ -67,6 +67,28 @@ type PathReporter interface {
 	ObservedPaths(o Observation) []HostPath
 }
 
+// VitalsReporter is an Observer that reads an observed object's vital
+// signs in one shape for every runtime: its state words, how often it
+// restarted, its main process and how many of its parts run of how many
+// it asks for. The monitor's health check and the control plane's time
+// series read them; the per-runtime reading lives in the backend.
+type VitalsReporter interface {
+	Vitals(o Observation) Vitals
+}
+
+// Vitals are an object's vital signs: State in the runtime's own words
+// ("active/running", "running/healthy", "2/3 running"), Restarts the
+// restarts it counted (a unit's NRestarts, a container's RestartCount,
+// the sum over compose members or pods), PID its main process (0 =
+// none or not a host process), Running and Desired its parts (a unit or
+// container: 0 or 1 of 1; a project: members; a workload: ready of
+// replicas). The zero value is an object that is gone.
+type Vitals struct {
+	State            string
+	Restarts, PID    uint32
+	Running, Desired int
+}
+
 // HostPath is a host path an object uses: Kind is how (bind|volume|
 // hostPath), Detail which part of the object uses it ("container web").
 type HostPath struct {

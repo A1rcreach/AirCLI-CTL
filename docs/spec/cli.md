@@ -190,10 +190,12 @@
 | `airctl service install NAME [flags]` | --yes | render, write, enable and start the unit |
 | `airctl service list [flags]` |  | list managed and registered services |
 | `airctl service logs NAME [flags]` | --cursor --follow --lines --since | the service's logs (secrets redacted); --follow polls for new lines |
+| `airctl service monitor alerts [flags]` |  | alert rules firing now (admin) |
+| `airctl service monitor catalog [flags]` |  | the metrics, folds and limits a service's collection may use (admin) |
 | `airctl service monitor check NAME [flags]` | --window | post-deploy health check (exit 0 pass, 1 warning, 2 fail) |
 | `airctl service monitor findings [flags]` | --open | behavior-monitor findings (admin) |
-| `airctl service monitor history NAME [flags]` |  | resource history samples for a service |
 | `airctl service monitor observe PATH [flags]` |  | one-shot check of a path or candidate (admin; does not register) |
+| `airctl service monitor query NAME [flags]` | --agg --last --metric --step | a service's collected time series (admin) |
 | `airctl service monitor scan [flags]` |  | run a full scan now (admin) |
 | `airctl service register NAME [flags]` | --compose --container --external-dep --monitor-path --note --port --run-group --run-user --unit --workload --yes | record a service airctl only supervises (admin) |
 | `airctl service reload NAME [flags]` | --yes | reload the unit (its reload command) |

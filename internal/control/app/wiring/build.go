@@ -124,10 +124,9 @@ type App struct {
 	Redeliveries *service.Module
 	// Discovery is the Docker discovery loop (Run).
 	Discovery *discovery.Module
-	// Monitor owns findings ingest and optional history sampling (RunHistory).
+	// Monitor owns findings ingest and the time series: collection
+	// orchestration, query and alert evaluation (Run).
 	Monitor *monitor.Module
-	// Services lists service records (history sampler).
-	Services *service.Module
 	// Node is multi-node hub/spoke.
 	Node   *node.Module
 	link   machine.Link
@@ -215,7 +214,8 @@ func Build(d Deps) (*App, error) {
 	certs.Changed = gw
 	disc := &discovery.Module{Env: env, Store: View(d.Store, func(tx port.Tx) discovery.Repo { return tx }), Machine: d.Daemon, Records: svcs,
 		Values: set, Requests: disp, Log: d.Log}
-	mon := &monitor.Module{Env: env, Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Values: set}
+	mon := monitor.New(&monitor.Module{Env: env, Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Values: set,
+		Services: svcs, Collector: d.Daemon})
 	access := &dispatch.AccessModule{D: disp, Snapshots: func(ctx context.Context, c module.Caller) dispatch.Snapshot { return az.Snapshot(ctx, c) }, Lookup: id.Lookup}
 	auditModule := &audit.Module{Log: log}
 	sshdModule := &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}
@@ -254,7 +254,7 @@ func Build(d Deps) (*App, error) {
 	}
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: handlers,
 		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, Discovery: disc, log: d.Log, Monitor: mon, Services: svcs, Node: nodeMod}, nil
+	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, Discovery: disc, log: d.Log, Monitor: mon, Node: nodeMod}, nil
 }
 
 // configured collects the configuration items of the modules that

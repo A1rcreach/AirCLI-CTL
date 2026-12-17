@@ -12,6 +12,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dmon "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/monitor"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
@@ -56,20 +57,34 @@ func monitorFromAPI(c api.ServiceMonitorConfig, enabled bool) svc.MonitorConfig 
 	if deps == nil {
 		deps = []string{}
 	}
-	h := svc.History{
-		Enabled: c.History.Enabled, Interval: c.History.Interval, RawRetention: c.History.RawRetention,
-		Aggregate: c.History.Aggregate, AggRetention: c.History.AggRetention,
+	col := dmon.Collect{Enabled: c.Collect.Enabled, Interval: c.Collect.IntervalSeconds, Retention: c.Collect.RetentionDays, Metrics: []dmon.Metric{}}
+	for _, x := range c.Collect.Metrics {
+		col.Metrics = append(col.Metrics, dmon.Metric(x))
 	}
-	return svc.MonitorConfig{Enabled: enabled, Paths: paths, ExternalDeps: deps, Anchors: []string{}, History: h}
+	alerts := []dmon.Alert{}
+	for _, a := range c.Alerts {
+		alerts = append(alerts, dmon.Alert{Metric: dmon.Metric(a.Metric), Op: dmon.Op(a.Op), Threshold: a.Threshold, For: a.ForSeconds})
+	}
+	return svc.MonitorConfig{Enabled: enabled, Paths: paths, ExternalDeps: deps, Anchors: []string{}, Collect: col, Alerts: alerts}
 }
 
 func monitorToAPI(m svc.MonitorConfig) api.ServiceMonitorConfig {
 	en := m.Enabled
-	return api.ServiceMonitorConfig{Enabled: &en, Paths: m.Paths, ExternalDeps: m.ExternalDeps,
-		History: api.ServiceHistoryConfig{
-			Enabled: m.History.Enabled, Interval: m.History.Interval, RawRetention: m.History.RawRetention,
-			Aggregate: m.History.Aggregate, AggRetention: m.History.AggRetention,
-		}}
+	out := api.ServiceMonitorConfig{Enabled: &en, Paths: m.Paths, ExternalDeps: m.ExternalDeps,
+		Collect: api.ServiceCollectConfig{Enabled: m.Collect.Enabled, IntervalSeconds: m.Collect.Interval, RetentionDays: m.Collect.Retention, Metrics: []string{}},
+		Alerts:  []api.MonitorAlertRule{}}
+	for _, x := range m.Collect.Metrics {
+		out.Collect.Metrics = append(out.Collect.Metrics, string(x))
+	}
+	for _, a := range m.Alerts {
+		out.Alerts = append(out.Alerts, AlertToAPI(a))
+	}
+	return out
+}
+
+// AlertToAPI is an alert rule on the wire.
+func AlertToAPI(a dmon.Alert) api.MonitorAlertRule {
+	return api.MonitorAlertRule{Metric: string(a.Metric), Op: string(a.Op), Threshold: a.Threshold, ForSeconds: a.For}
 }
 
 // checkSpec validates a normalized contract for origin. Whether the run

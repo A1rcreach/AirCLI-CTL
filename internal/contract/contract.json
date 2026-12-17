@@ -3571,6 +3571,44 @@
     "ref": "LogsResult"
    }
   },
+  "service.monitor.alerts": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "MonitorAlertsResult"
+   }
+  },
+  "service.monitor.catalog": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "MonitorCatalogResult"
+   }
+  },
   "service.monitor.check": {
    "class": "service-op",
    "effect": "read",
@@ -3609,25 +3647,6 @@
     "ref": "MonitorFindingsResult"
    }
   },
-  "service.monitor.history": {
-   "class": "admin-only",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "service",
-    "field": "name"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "ServiceMonitorHistoryParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "ServiceMonitorHistoryResult"
-   }
-  },
   "service.monitor.observe": {
    "class": "admin-only",
    "effect": "read",
@@ -3645,6 +3664,25 @@
    "result": {
     "kind": "ref",
     "ref": "MonitorObserveResult"
+   }
+  },
+  "service.monitor.query": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "MonitorQueryParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "MonitorQueryResult"
    }
   },
   "service.monitor.scan": {
@@ -4522,6 +4560,25 @@
    "result": {
     "kind": "ref",
     "ref": "ClassesResult"
+   }
+  },
+  "state.collect": {
+   "class": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "StateCollectParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "StateCollectResult"
    }
   },
   "state.docker.inventory": {
@@ -7553,6 +7610,72 @@
      }
     },
     "optional": false
+   }
+  ],
+  "Collected": [
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "present",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "restarts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "pid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "running",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "desired",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "sample",
+    "type": {
+     "kind": "ref",
+     "ref": "Sample"
+    },
+    "optional": true
+   },
+   {
+    "name": "error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    }
   ],
   "ComposeFile": [
@@ -11425,6 +11548,131 @@
     "optional": false
    }
   ],
+  "MonitorAlert": [
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "rule",
+    "type": {
+     "kind": "ref",
+     "ref": "MonitorAlertRule"
+    },
+    "optional": false
+   },
+   {
+    "name": "measure",
+    "type": {
+     "kind": "number"
+    },
+    "optional": false
+   },
+   {
+    "name": "since",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "MonitorAlertRule": [
+   {
+    "name": "metric",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "threshold",
+    "type": {
+     "kind": "number"
+    },
+    "optional": false
+   },
+   {
+    "name": "for_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "MonitorAlertsResult": [
+   {
+    "name": "alerts",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "MonitorAlert"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "MonitorCatalogResult": [
+   {
+    "name": "metrics",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "MonitorMetric"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "default_metrics",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "aggs",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "ops",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "limits",
+    "type": {
+     "kind": "ref",
+     "ref": "MonitorLimits"
+    },
+    "optional": false
+   }
+  ],
   "MonitorCheckItem": [
    {
     "name": "name",
@@ -11754,6 +12002,87 @@
     "optional": true
    }
   ],
+  "MonitorLimits": [
+   {
+    "name": "default_interval_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "min_interval_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "max_interval_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "default_retention_days",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "max_retention_days",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "max_alerts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "max_for_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "MonitorMetric": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "counter",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
   "MonitorObserveParams": [
    {
     "name": "path",
@@ -11785,6 +12114,110 @@
      "elem": {
       "kind": "ref",
       "ref": "MonitorCheckItem"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "MonitorPoint": [
+   {
+    "name": "at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "measure",
+    "type": {
+     "kind": "number"
+    },
+    "optional": false
+   }
+  ],
+  "MonitorQueryParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "metrics",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "since",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "until",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "last_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "step_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "agg",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "MonitorQueryResult": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "since",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "until",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "series",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "MonitorSeries"
      }
     },
     "optional": false
@@ -11860,6 +12293,33 @@
      "kind": "integer"
     },
     "optional": true
+   }
+  ],
+  "MonitorSeries": [
+   {
+    "name": "metric",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "unit",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "points",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "MonitorPoint"
+     }
+    },
+    "optional": false
    }
   ],
   "NameParams": [
@@ -15270,6 +15730,39 @@
     "optional": true
    }
   ],
+  "ServiceCollectConfig": [
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "interval_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "metrics",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "retention_days",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
   "ServiceCreateParams": [
    {
     "name": "name",
@@ -15483,43 +15976,6 @@
      "kind": "string"
     },
     "optional": false
-   }
-  ],
-  "ServiceHistoryConfig": [
-   {
-    "name": "enabled",
-    "type": {
-     "kind": "boolean"
-    },
-    "optional": false
-   },
-   {
-    "name": "interval",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "raw_retention",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "aggregate",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "agg_retention",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
    }
   ],
   "ServiceInfo": [
@@ -15760,82 +16216,20 @@
     "optional": false
    },
    {
-    "name": "history",
+    "name": "collect",
     "type": {
      "kind": "ref",
-     "ref": "ServiceHistoryConfig"
-    },
-    "optional": false
-   }
-  ],
-  "ServiceMonitorHistoryParams": [
-   {
-    "name": "name",
-    "type": {
-     "kind": "string"
+     "ref": "ServiceCollectConfig"
     },
     "optional": false
    },
    {
-    "name": "since",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": true
-   },
-   {
-    "name": "until",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": true
-   },
-   {
-    "name": "limit",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": true
-   }
-  ],
-  "ServiceMonitorHistoryPoint": [
-   {
-    "name": "at",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "cpu",
-    "type": {
-     "kind": "number"
-    },
-    "optional": false
-   },
-   {
-    "name": "memory",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   }
-  ],
-  "ServiceMonitorHistoryResult": [
-   {
-    "name": "name",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "points",
+    "name": "alerts",
     "type": {
      "kind": "array",
      "elem": {
       "kind": "ref",
-      "ref": "ServiceMonitorHistoryPoint"
+      "ref": "MonitorAlertRule"
      }
     },
     "optional": false
@@ -17343,6 +17737,38 @@
     "optional": false
    }
   ],
+  "StateCollectParams": [
+   {
+    "name": "services",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "sample",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "StateCollectResult": [
+   {
+    "name": "items",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "Collected"
+     }
+    },
+    "optional": false
+   }
+  ],
   "StateHostResult": [
    {
     "name": "root",
@@ -18527,6 +18953,33 @@
    "step": 1
   },
   {
+   "key": "monitor.collect.default_interval_seconds",
+   "scope": "system",
+   "kind": "int",
+   "default": 60,
+   "min": 5,
+   "max": 3600,
+   "step": 5
+  },
+  {
+   "key": "monitor.collect.min_interval_seconds",
+   "scope": "system",
+   "kind": "int",
+   "default": 10,
+   "min": 5,
+   "max": 300,
+   "step": 5
+  },
+  {
+   "key": "monitor.collect.retention_days",
+   "scope": "system",
+   "kind": "int",
+   "default": 7,
+   "min": 1,
+   "max": 90,
+   "step": 1
+  },
+  {
    "key": "monitor.enabled",
    "scope": "system",
    "kind": "bool",
@@ -19307,6 +19760,32 @@
    "text": {
     "en": "Unfinished operations recovered at startup",
     "zh-CN": "启动时恢复了未完成的操作"
+   }
+  },
+  {
+   "key": "notify.monitor.alert.body",
+   "params": [
+    {
+     "name": "detail",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "{detail}",
+    "zh-CN": "{detail}"
+   }
+  },
+  {
+   "key": "notify.monitor.alert.title",
+   "params": [
+    {
+     "name": "subject",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Alert: {subject}",
+    "zh-CN": "告警：{subject}"
    }
   },
   {

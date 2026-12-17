@@ -144,6 +144,9 @@ func (m *Module) put(c *module.Call, rec svc.Record, expect int64, ev event, bef
 
 // putDone is put that also completes the queued re-delivery done.
 func (m *Module) putDone(c *module.Call, rec svc.Record, expect int64, done *port.Redelivery, ev event, before, after []api.Step) (api.PlanStatus, error) {
+	if err := rec.Monitor.Check(); err != nil {
+		return api.PlanStatus{}, err
+	}
 	rec.Revision = expect + 1
 	rec.UpdatedAt = m.Env.Clock.Now().Unix()
 	if expect == 0 {

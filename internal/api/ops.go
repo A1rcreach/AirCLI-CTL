@@ -97,7 +97,9 @@ const (
 	OpServiceMonitorScan     Op = "service.monitor.scan"
 	OpServiceMonitorCheck    Op = "service.monitor.check"
 	OpServiceMonitorObserve  Op = "service.monitor.observe"
-	OpServiceMonitorHistory  Op = "service.monitor.history"
+	OpServiceMonitorQuery    Op = "service.monitor.query"
+	OpServiceMonitorCatalog  Op = "service.monitor.catalog"
+	OpServiceMonitorAlerts   Op = "service.monitor.alerts"
 
 	OpHostUserCreate     Op = "host_user.create"
 	OpHostUserDelete     Op = "host_user.delete"
@@ -142,6 +144,10 @@ const (
 	OpStateLogs Op = "state.logs"
 	// OpStateStats samples a registered service's resources (internal).
 	OpStateStats Op = "state.stats"
+	// OpStateCollect reads registered services through the collection
+	// layer: vital signs and, when asked, resource samples (internal; the
+	// control plane's time series).
+	OpStateCollect Op = "state.collect"
 	// OpStateCandidates lists the objects of every runtime a service
 	// could adopt (internal).
 	OpStateCandidates Op = "state.candidates"
@@ -356,7 +362,9 @@ var Ops = withExtensions(map[Op]Spec{
 	OpServiceMonitorScan:        {New: p[Empty](), Confirm: ConfirmStandard, Result: res[MonitorScanInfo]()},
 	OpServiceMonitorCheck:       {New: p[MonitorCheckParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[MonitorCheckResult]()},
 	OpServiceMonitorObserve:     {New: p[MonitorObserveParams](), Result: res[MonitorObserveResult]()},
-	OpServiceMonitorHistory:     {New: p[ServiceMonitorHistoryParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[ServiceMonitorHistoryResult]()},
+	OpServiceMonitorQuery:       {New: p[MonitorQueryParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[MonitorQueryResult]()},
+	OpServiceMonitorCatalog:     {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[MonitorCatalogResult]()},
+	OpServiceMonitorAlerts:      {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[MonitorAlertsResult]()},
 
 	OpHostUserCreate:     {New: p[UserCreateParams](), Resource: Target{Kind: ResourceHostUser, Field: "name"}, Result: res[OpResult]()},
 	OpHostUserDelete:     {New: p[NameParams](), Resource: Target{Kind: ResourceHostUser, Field: "name"}, Result: res[OpResult]()},
@@ -390,6 +398,7 @@ var Ops = withExtensions(map[Op]Spec{
 	OpStateUnits:            {New: p[StateUnitsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateUnitsResult]()},
 	OpStateLogs:             {New: p[StateLogsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[LogsResult]()},
 	OpStateStats:            {New: p[StateStatsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Sample]()},
+	OpStateCollect:          {New: p[StateCollectParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateCollectResult]()},
 	OpStateCandidates:       {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[CandidatesResult]()},
 	OpStateObject:           {New: p[StateObjectParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateObjectResult]()},
 	OpStateProcess:          {New: p[StateProcessParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ProcessSnapshot]()},
@@ -675,16 +684,31 @@ type ServiceMonitorConfig struct {
 	Enabled      *bool                `json:"enabled,omitempty"`
 	Paths        []string             `json:"paths"`
 	ExternalDeps []string             `json:"external_deps"`
-	History      ServiceHistoryConfig `json:"history"`
+	Collect      ServiceCollectConfig `json:"collect"`
+	Alerts       []MonitorAlertRule   `json:"alerts"`
 }
 
-// ServiceHistoryConfig is optional background resource sampling on a service.
-type ServiceHistoryConfig struct {
-	Enabled      bool   `json:"enabled"`
-	Interval     string `json:"interval,omitempty"`      // e.g. 30s
-	RawRetention string `json:"raw_retention,omitempty"` // e.g. 7d
-	Aggregate    string `json:"aggregate,omitempty"`     // e.g. 1h; empty = none
-	AggRetention string `json:"agg_retention,omitempty"`
+// ServiceCollectConfig is a service's time-series collection: whether
+// it is collected, every how many seconds (0 = the setting
+// monitor.collect.default_interval_seconds; never faster than
+// monitor.collect.min_interval_seconds), which metrics (none = the
+// defaults; service.monitor.catalog lists them) and how many days
+// points are kept (0 = monitor.collect.retention_days).
+type ServiceCollectConfig struct {
+	Enabled         bool     `json:"enabled"`
+	IntervalSeconds int      `json:"interval_seconds,omitempty"`
+	Metrics         []string `json:"metrics"`
+	RetentionDays   int      `json:"retention_days,omitempty"`
+}
+
+// MonitorAlertRule is a threshold rule on one of a service's collected
+// metrics: a gauge fires when it is Op (> or <) Threshold for ForSeconds
+// (0 = the newest point), a counter when its increase over the window is.
+type MonitorAlertRule struct {
+	Metric     string  `json:"metric"`
+	Op         string  `json:"op"`
+	Threshold  float64 `json:"threshold"`
+	ForSeconds int     `json:"for_seconds,omitempty"`
 }
 
 // ServiceCreateParams creates a managed service from a contract.
@@ -1432,6 +1456,38 @@ type StateStatsParams struct {
 	Service string `json:"service"`
 }
 
+// MaxCollect bounds the services of one state.collect.
+const MaxCollect = 256
+
+// StateCollectParams names the registered services to read (at most
+// MaxCollect); Sample asks for their resource samples too.
+type StateCollectParams struct {
+	Services []string `json:"services"`
+	Sample   bool     `json:"sample,omitempty"`
+}
+
+// StateCollectResult answers state.collect, one item per service asked.
+type StateCollectResult struct {
+	Items []Collected `json:"items"`
+}
+
+// Collected is one service's runtime object as its runtime's collection
+// adapter reads it: present or gone, its state words, restarts, main
+// process, running of desired parts, and the resource sample when asked
+// and the runtime takes one. Error says why the service could not be
+// read (the others still are).
+type Collected struct {
+	Service  string  `json:"service"`
+	Present  bool    `json:"present"`
+	State    string  `json:"state"`
+	Restarts uint32  `json:"restarts"`
+	PID      uint32  `json:"pid"`
+	Running  int     `json:"running"`
+	Desired  int     `json:"desired"`
+	Sample   *Sample `json:"sample,omitempty"`
+	Error    string  `json:"error,omitempty"`
+}
+
 // StateHostResult is the machine layout: the managed root services live
 // under, the ops identity plain services run as and the launcher units
 // run for env:/arg: credential delivery.
@@ -2175,25 +2231,89 @@ type MonitorObserveResult struct {
 	Checks []MonitorCheckItem `json:"checks"`
 }
 
-// ServiceMonitorHistoryParams lists resource history for a service.
-type ServiceMonitorHistoryParams struct {
-	Name  string `json:"name"`
-	Since int64  `json:"since,omitempty"`
-	Until int64  `json:"until,omitempty"`
-	Limit int    `json:"limit,omitempty"`
+// MonitorQueryParams asks a service's time series (service.monitor.query):
+// the metrics (none = those it collects), a range in unix milliseconds
+// (until 0 = now; since 0 = last_seconds before until, or an hour; at
+// most 90 days), a
+// step in seconds (0 = every point) and its fold: avg (default), max,
+// min, last or rate (a counter's increase per second).
+type MonitorQueryParams struct {
+	Name        string   `json:"name"`
+	Metrics     []string `json:"metrics,omitempty"`
+	Since       int64    `json:"since,omitempty"`
+	Until       int64    `json:"until,omitempty"`
+	LastSeconds int      `json:"last_seconds,omitempty"`
+	StepSeconds int      `json:"step_seconds,omitempty"`
+	Agg         string   `json:"agg,omitempty"`
 }
 
-// ServiceMonitorHistoryPoint is one stored sample.
-type ServiceMonitorHistoryPoint struct {
-	At     int64   `json:"at"`
-	CPU    float64 `json:"cpu"`
-	Memory int64   `json:"memory"`
+// MonitorQueryResult answers service.monitor.query: one series per metric
+// asked, in its order, each at most 2000 points (the newest).
+type MonitorQueryResult struct {
+	Name   string          `json:"name"`
+	Since  int64           `json:"since"`
+	Until  int64           `json:"until"`
+	Series []MonitorSeries `json:"series"`
 }
 
-// ServiceMonitorHistoryResult is service.monitor.history.
-type ServiceMonitorHistoryResult struct {
-	Name   string                       `json:"name"`
-	Points []ServiceMonitorHistoryPoint `json:"points"`
+// MonitorSeries is one metric's points.
+type MonitorSeries struct {
+	Metric string         `json:"metric"`
+	Unit   string         `json:"unit"`
+	Points []MonitorPoint `json:"points"`
+}
+
+// MonitorPoint is one measure at a moment (unix milliseconds).
+type MonitorPoint struct {
+	At      int64   `json:"at"`
+	Measure float64 `json:"measure"`
+}
+
+// MonitorCatalogResult answers service.monitor.catalog: what a monitoring
+// page offers — the metrics (unit; source vitals, which every runtime
+// reports, or sample, which a runtime may not take; counter or gauge),
+// the folds, the alert comparisons, the default metrics and the limits
+// the settings set.
+type MonitorCatalogResult struct {
+	Metrics        []MonitorMetric `json:"metrics"`
+	DefaultMetrics []string        `json:"default_metrics"`
+	Aggs           []string        `json:"aggs"`
+	Ops            []string        `json:"ops"`
+	Limits         MonitorLimits   `json:"limits"`
+}
+
+// MonitorMetric describes one metric.
+type MonitorMetric struct {
+	Name    string `json:"name"`
+	Unit    string `json:"unit"`
+	Source  string `json:"source"`
+	Counter bool   `json:"counter"`
+}
+
+// MonitorLimits bound a service's collection and alerts.
+type MonitorLimits struct {
+	DefaultIntervalSeconds int `json:"default_interval_seconds"`
+	MinIntervalSeconds     int `json:"min_interval_seconds"`
+	MaxIntervalSeconds     int `json:"max_interval_seconds"`
+	DefaultRetentionDays   int `json:"default_retention_days"`
+	MaxRetentionDays       int `json:"max_retention_days"`
+	MaxAlerts              int `json:"max_alerts"`
+	MaxForSeconds          int `json:"max_for_seconds"`
+}
+
+// MonitorAlertsResult answers service.monitor.alerts: the alert rules
+// firing now, by service.
+type MonitorAlertsResult struct {
+	Alerts []MonitorAlert `json:"alerts"`
+}
+
+// MonitorAlert is one firing rule: the measure it judged and since
+// when the metric breaches (unix milliseconds).
+type MonitorAlert struct {
+	Service string           `json:"service"`
+	Rule    MonitorAlertRule `json:"rule"`
+	Measure float64          `json:"measure"`
+	Since   int64            `json:"since"`
 }
 
 // ---- notify ----

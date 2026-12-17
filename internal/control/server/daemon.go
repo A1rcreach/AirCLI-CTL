@@ -307,6 +307,12 @@ func (d *Daemon) Stats(_ context.Context, p api.StateStatsParams) (api.Sample, e
 	return out, d.own(api.OpStateStats, p, &out)
 }
 
+// Collect reads services through the collection layer (state.collect).
+func (d *Daemon) Collect(_ context.Context, p api.StateCollectParams) (api.StateCollectResult, error) {
+	var out api.StateCollectResult
+	return out, d.own(api.OpStateCollect, p, &out)
+}
+
 // Candidates lists what the runtimes have (state.candidates).
 func (d *Daemon) Candidates(context.Context) (api.CandidatesResult, error) {
 	var out api.CandidatesResult

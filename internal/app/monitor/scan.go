@@ -248,39 +248,13 @@ func owner(items []dm.Item, p string) (dm.Item, bool) {
 	return dm.Item{}, false
 }
 
-// observeRef observes a service's object in its runtime.
-func (m *Module) observeRef(ctx context.Context, r machine.Ref) (spi.Observation, error) {
+// collect reads a service's object through its runtime's collection
+// adapters (module.Collect).
+func (m *Module) collect(ctx context.Context, r machine.Ref) (module.Collected, error) {
 	if m.Observers == nil {
-		return spi.Observation{}, fault.New(fault.Unsupported, "no runtime observers")
+		return module.Collected{}, fault.New(fault.Unsupported, "no runtime observers")
 	}
-	o, err := m.Observers.Observer(spi.RuntimeKind(r.Kind))
-	if err != nil {
-		return spi.Observation{}, err
-	}
-	return o.Observe(ctx, module.BackendRef(r))
-}
-
-// hostPaths are the host paths a service's runtime object uses, as its
-// runtime reports them (spi.PathReporter: container and compose mounts,
-// a workload's hostPath volumes); none for a runtime that reports none
-// or an object that is gone.
-func (m *Module) hostPaths(ctx context.Context, r machine.Ref) []spi.HostPath {
-	if m.Observers == nil || r.Kind == "" {
-		return nil
-	}
-	o, err := m.Observers.Observer(spi.RuntimeKind(r.Kind))
-	if err != nil {
-		return nil
-	}
-	pr, ok := o.(spi.PathReporter)
-	if !ok {
-		return nil
-	}
-	ob, err := o.Observe(ctx, module.BackendRef(r))
-	if err != nil {
-		return nil
-	}
-	return pr.ObservedPaths(ob)
+	return module.Collect(ctx, m.Observers, r)
 }
 
 // observe gathers external dependencies (processes, runtime mounts, specs)
@@ -357,8 +331,13 @@ func (m *Module) observe(ctx context.Context, roots layout.Catalog, items []dm.I
 		if r.Program != "" {
 			addObs(it, dm.ObservedPath{Path: r.Program, Source: dm.FromSpec, Detail: "program"})
 		}
-		for _, hp := range m.hostPaths(ctx, r.Ref) {
-			addObs(it, dm.ObservedPath{Path: hp.Path, Source: dm.FromRuntime, Detail: hp.Detail})
+		if r.Ref.Kind == "" {
+			continue
+		}
+		if col, err := m.collect(ctx, r.Ref); err == nil {
+			for _, hp := range col.Paths {
+				addObs(it, dm.ObservedPath{Path: hp.Path, Source: dm.FromRuntime, Detail: hp.Detail})
+			}
 		}
 	}
 	var deps []dm.ExternalDep

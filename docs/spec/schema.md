@@ -236,14 +236,12 @@ CREATE TABLE monitor_scan_chunks(
   total INTEGER NOT NULL,
   findings BLOB NOT NULL,
   PRIMARY KEY(scan_id, idx));
-CREATE TABLE monitor_history(
-  id INTEGER PRIMARY KEY,
+CREATE TABLE monitor_points(
   service_id TEXT NOT NULL,
+  metric TEXT NOT NULL,
   at INTEGER NOT NULL,
-  cpu REAL NOT NULL DEFAULT 0,
-  memory INTEGER NOT NULL DEFAULT 0,
-  raw BLOB NOT NULL);
-CREATE INDEX monitor_history_svc_at ON monitor_history(service_id, at);
+  value REAL NOT NULL,
+  PRIMARY KEY(service_id, metric, at)) WITHOUT ROWID;
 CREATE TABLE access_template(role TEXT PRIMARY KEY CHECK(role='member'), digest TEXT NOT NULL, version INTEGER NOT NULL,
   added TEXT NOT NULL, dropped TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','dismissed','adopted')),
   decided_by TEXT NOT NULL DEFAULT '', decided_at INTEGER NOT NULL DEFAULT 0);

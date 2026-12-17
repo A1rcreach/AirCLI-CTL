@@ -30,14 +30,31 @@ type ScanSummary struct {
 	ResolveBefore int64 // host hint; control recomputes from CompleteScans + setting
 }
 
-// HistoryPoint is one resource sample for a service.
-type HistoryPoint struct {
-	ServiceID string
-	At        int64 // unix ms
-	CPU       float64
-	Memory    int64
-	Raw       []byte // JSON api.Sample or subset
+// MetricPoint is one stored value of a service's metric (ctl.db
+// monitor_points; one per service, metric and moment).
+type MetricPoint struct {
+	ServiceID, Metric string
+	At                int64 // unix ms
+	Value             float64
 }
+
+// SeriesRepo is the time-series store the monitor's collection writes
+// and its query layer reads (pages and alert evaluation alike).
+type SeriesRepo interface {
+	// PutPoints stores points (a point already stored is replaced).
+	PutPoints(ps []MetricPoint) error
+	// PrunePoints drops a service's points older than before.
+	PrunePoints(serviceID string, before int64) (int, error)
+	// KeepPoints drops the points of every service not in keep (the
+	// services that exist).
+	KeepPoints(keep []string) (int, error)
+	// ListPoints reads a service's points of metrics (none = all) in
+	// [since, until], oldest first, at most MaxListPoints.
+	ListPoints(serviceID string, metrics []string, since, until int64) ([]MetricPoint, error)
+}
+
+// MaxListPoints bounds one ListPoints.
+const MaxListPoints = 200000
 
 // MonitorRepo keeps the findings of the host agent's scans (ctl.db
 // monitor_findings). Owned by control/app/monitor.
@@ -58,7 +75,5 @@ type MonitorRepo interface {
 	PutScanSummary(s ScanSummary) (ready bool, err error)
 	TakeScanReport(scanID string) (summary ScanSummary, findingsJSON []byte, ok bool, err error)
 
-	PutHistoryPoint(p HistoryPoint) error
-	PruneHistory(serviceID string, before int64) (int, error)
-	ListHistory(serviceID string, since, until int64, limit int) ([]HistoryPoint, error)
+	SeriesRepo
 }

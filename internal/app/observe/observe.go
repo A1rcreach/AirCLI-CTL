@@ -100,6 +100,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateUnits, Class: link, Effect: r, Resource: sys, Handler: m.units},
 		{Op: api.OpStateLogs, Class: link, Effect: r, Resource: sys, Handler: m.logs},
 		{Op: api.OpStateStats, Class: link, Effect: r, Resource: sys, Handler: m.stats},
+		{Op: api.OpStateCollect, Class: link, Effect: r, Resource: sys, Handler: m.collect},
 		{Op: api.OpStateCandidates, Class: link, Effect: r, Resource: sys, Handler: m.candidates},
 		{Op: api.OpStateObject, Class: link, Effect: r, Resource: sys, Handler: m.object},
 		{Op: api.OpStateProcess, Class: link, Effect: r, Resource: sys, Handler: m.process},
@@ -359,8 +360,54 @@ func (m *Module) stats(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	return sampleOf(x), nil
+}
+
+func sampleOf(x spi.Sample) api.Sample {
 	return api.Sample{CPUNanos: x.CPUNanos, MemBytes: x.MemBytes, MemLimit: x.MemLimit, Pids: x.Pids, IORead: x.IORead, IOWrite: x.IOWrite,
-		NetRx: x.NetRx, NetTx: x.NetTx, CPURate: x.CPURate, At: x.At}, nil
+		NetRx: x.NetRx, NetTx: x.NetTx, CPURate: x.CPURate, At: x.At}
+}
+
+// collect reads registered services through the collection layer
+// (module.Collect: each runtime's backend reads its own object) and,
+// when asked, samples their resources. One service that cannot be read
+// is an item with its error, never the whole answer.
+func (m *Module) collect(c *module.Call) (any, error) {
+	p := c.Params.(*api.StateCollectParams)
+	if len(p.Services) > api.MaxCollect {
+		return nil, fault.New(fault.Invalid, "at most %d services per collection", api.MaxCollect)
+	}
+	res := api.StateCollectResult{Items: make([]api.Collected, 0, len(p.Services))}
+	for _, name := range p.Services {
+		it := api.Collected{Service: name}
+		if err := m.collectOne(c.Ctx, name, p.Sample, &it); err != nil {
+			it.Error = err.Error()
+		}
+		res.Items = append(res.Items, it)
+	}
+	return res, nil
+}
+
+func (m *Module) collectOne(ctx context.Context, name string, sample bool, it *api.Collected) error {
+	s, b, err := m.registered(ctx, name)
+	if err != nil {
+		return err
+	}
+	col, err := module.Collect(ctx, m.Backends, s.Ref)
+	if err != nil {
+		return err
+	}
+	v := col.Vitals
+	it.Present, it.State, it.Restarts, it.PID, it.Running, it.Desired = col.Observation.Present, v.State, v.Restarts, v.PID, v.Running, v.Desired
+	if st, ok := b.(spi.Stats); ok && sample && it.Present {
+		x, err := st.Stats(ctx, module.BackendRef(s.Ref))
+		if err != nil {
+			return err
+		}
+		smp := sampleOf(x)
+		it.Sample = &smp
+	}
+	return nil
 }
 
 // candidates lists every runtime's objects (registered ones too: the

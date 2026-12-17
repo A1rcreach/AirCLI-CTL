@@ -10,6 +10,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
@@ -159,16 +160,19 @@ type MonitorConfig struct {
 	// discovery; they cover directories like Paths but are never declared.
 	Anchors      []string
 	ExternalDeps []string
-	History      History
+	// Collect is the service's time-series collection and Alerts its
+	// threshold rules (control/domain/monitor: a page configures them,
+	// the monitor orchestrates and evaluates them).
+	Collect monitor.Collect
+	Alerts  []monitor.Alert
 }
 
-// History is optional background resource sampling (no instance CRUD).
-type History struct {
-	Enabled      bool
-	Interval     string // e.g. 30s
-	RawRetention string // e.g. 7d
-	Aggregate    string // e.g. 1h; empty = no aggregate
-	AggRetention string
+// Check validates the collection and alert configuration.
+func (m MonitorConfig) Check() error {
+	if err := m.Collect.Validate(); err != nil {
+		return err
+	}
+	return monitor.CheckAlerts(m.Alerts)
 }
 
 // Record is a stored service.

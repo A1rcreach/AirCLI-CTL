@@ -50,6 +50,7 @@ type Machine interface {
 	UnitState(ctx context.Context, p api.StateUnitsParams) (api.StateUnitsResult, error)
 	Logs(ctx context.Context, p api.StateLogsParams) (api.LogsResult, error)
 	Stats(ctx context.Context, p api.StateStatsParams) (api.Sample, error)
+	Collect(ctx context.Context, p api.StateCollectParams) (api.StateCollectResult, error)
 	Candidates(ctx context.Context) (api.CandidatesResult, error)
 	Object(ctx context.Context, p api.StateObjectParams) (api.StateObjectResult, error)
 	Process(ctx context.Context, p api.StateProcessParams) (api.ProcessSnapshot, error)

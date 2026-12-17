@@ -207,6 +207,9 @@ const (
 	TopicCertRenewalFailed      = "cert.renewal_failed"
 	TopicCertExpiring           = "cert.expiring"
 	TopicSecretRotated          = "secret.rotated"
+	// TopicMonitorAlert is a service's alert rule firing (subject the
+	// service; resolved when it stops).
+	TopicMonitorAlert = "monitor.alert"
 	// TopicMonitorFinding is the prefix of a monitor finding's topic:
 	// monitor.<finding kind>.
 	TopicMonitorFinding = "monitor."

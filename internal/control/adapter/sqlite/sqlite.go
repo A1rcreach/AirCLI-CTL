@@ -180,14 +180,12 @@ CREATE TABLE monitor_scan_chunks(
   total INTEGER NOT NULL,
   findings BLOB NOT NULL,
   PRIMARY KEY(scan_id, idx));
-CREATE TABLE monitor_history(
-  id INTEGER PRIMARY KEY,
+CREATE TABLE monitor_points(
   service_id TEXT NOT NULL,
+  metric TEXT NOT NULL,
   at INTEGER NOT NULL,
-  cpu REAL NOT NULL DEFAULT 0,
-  memory INTEGER NOT NULL DEFAULT 0,
-  raw BLOB NOT NULL);
-CREATE INDEX monitor_history_svc_at ON monitor_history(service_id, at);
+  value REAL NOT NULL,
+  PRIMARY KEY(service_id, metric, at)) WITHOUT ROWID;
 CREATE TABLE access_template(role TEXT PRIMARY KEY CHECK(role='member'), digest TEXT NOT NULL, version INTEGER NOT NULL,
   added TEXT NOT NULL, dropped TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','dismissed','adopted')),
   decided_by TEXT NOT NULL DEFAULT '', decided_at INTEGER NOT NULL DEFAULT 0);
@@ -343,7 +341,7 @@ CREATE TABLE node_restore_chunks(
 var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_oidc_keys", "identity_oidc_clients",
 	"identity_oidc_codes", "access_roles", "access_role_versions", "access_assignments", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "compose_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
-	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_history", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "node_restore_chunks"}
+	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "node_restore_chunks"}
 
 // DB is the control service's database.
 type DB struct{ db *sql.DB }

@@ -81,6 +81,7 @@
 | `state.backup.stage` | internal | 本地写 | `{service, archive, data}` |
 | `state.backup.stage.chunk` | internal | 本地写 | `{service, archive, index, total, data, content_sha256, remaps_json}` |
 | `state.candidates` | internal |  | `{}` |
+| `state.collect` | internal |  | `{services, sample}` |
 | `state.docker.inventory` | internal |  | `{}` |
 | `state.ext` | internal |  | `{runtime, name, service, params, credential}` |
 | `state.ext.task` | internal |  | `{op_id}` |
@@ -290,8 +291,10 @@
 | `service.install` | service-op | 写 | `{name}` |
 | `service.list` | role-read |  | `{}` |
 | `service.logs` | role-read |  | `{name, tail, since, cursor}` |
+| `service.monitor.alerts` | admin-only |  | `{}` |
+| `service.monitor.catalog` | admin-only |  | `{}` |
 | `service.monitor.findings` | admin-only |  | `{open}` |
-| `service.monitor.history` | admin-only |  | `{name, since, until, limit}` |
+| `service.monitor.query` | admin-only |  | `{name, metrics, since, until, last_seconds, step_seconds, agg}` |
 | `service.redeliver` | internal | 写 | `{service, secret}` |
 | `service.register` | admin-only | 写 | `{name, ref, run, ports, paths, external_deps, note}` |
 | `service.reload` | service-op | 写 | `{name}` |

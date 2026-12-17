@@ -264,16 +264,57 @@ func (e *env) serviceMonitorCmd() *cobra.Command {
 				fmt.Fprintf(e.out, "observe %s: %s\n", r.Path, r.Status)
 			})
 		}}
-	history := &cobra.Command{Use: "history NAME", Short: "resource history samples for a service", Args: cobra.ExactArgs(1),
+	var qp api.MonitorQueryParams
+	var last time.Duration
+	query := &cobra.Command{Use: "query NAME", Short: "a service's collected time series (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			var r api.ServiceMonitorHistoryResult
-			return e.call(api.OpServiceMonitorHistory, api.ServiceMonitorHistoryParams{Name: a[0]}, &r, func() {
+			qp.Name = a[0]
+			qp.LastSeconds = int(last / time.Second)
+			var r api.MonitorQueryResult
+			return e.call(api.OpServiceMonitorQuery, qp, &r, func() {
 				var rows [][]string
-				for _, p := range r.Points {
-					rows = append(rows, []string{ms(p.At), fmt.Sprintf("%.2f", p.CPU), strconv.FormatInt(p.Memory, 10)})
+				for _, s := range r.Series {
+					for _, p := range s.Points {
+						rows = append(rows, []string{s.Metric, ms(p.At), strconv.FormatFloat(p.Measure, 'g', 6, 64), s.Unit})
+					}
 				}
-				e.table("AT\tCPU\tMEMORY", rows)
+				e.table("METRIC\tAT\tVALUE\tUNIT", rows)
 			})
 		}}
-	return group("monitor", "behavior monitoring and resource history", findings, scan, check, observe, history)
+	query.Flags().StringArrayVar(&qp.Metrics, "metric", nil, "a metric (repeatable; default those the service collects; see monitor catalog)")
+	query.Flags().DurationVar(&last, "last", 0, "how far back (default 1h)")
+	query.Flags().IntVar(&qp.StepSeconds, "step", 0, "fold points into steps of this many seconds (default every point)")
+	query.Flags().StringVar(&qp.Agg, "agg", "", "fold of a step: avg (default), max, min, last or rate")
+	catalog := &cobra.Command{Use: "catalog", Short: "the metrics, folds and limits a service's collection may use (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.MonitorCatalogResult
+			return e.call(api.OpServiceMonitorCatalog, api.Empty{}, &r, func() {
+				var rows [][]string
+				for _, m := range r.Metrics {
+					kind := "gauge"
+					if m.Counter {
+						kind = "counter"
+					}
+					rows = append(rows, []string{m.Name, m.Unit, m.Source, kind})
+				}
+				e.table("METRIC\tUNIT\tSOURCE\tKIND", rows)
+				l := r.Limits
+				fmt.Fprintf(e.out, "default metrics %s; interval %ds (min %ds, max %ds); retention %dd (max %dd); aggs %s\n",
+					strings.Join(r.DefaultMetrics, ","), l.DefaultIntervalSeconds, l.MinIntervalSeconds, l.MaxIntervalSeconds,
+					l.DefaultRetentionDays, l.MaxRetentionDays, strings.Join(r.Aggs, ","))
+			})
+		}}
+	alerts := &cobra.Command{Use: "alerts", Short: "alert rules firing now (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.MonitorAlertsResult
+			return e.call(api.OpServiceMonitorAlerts, api.Empty{}, &r, func() {
+				var rows [][]string
+				for _, x := range r.Alerts {
+					rows = append(rows, []string{x.Service, x.Rule.Metric + " " + x.Rule.Op + " " + strconv.FormatFloat(x.Rule.Threshold, 'g', -1, 64),
+						strconv.Itoa(x.Rule.ForSeconds), strconv.FormatFloat(x.Measure, 'g', 6, 64), ms(x.Since)})
+				}
+				e.table("SERVICE\tRULE\tFOR\tVALUE\tSINCE", rows)
+			})
+		}}
+	return group("monitor", "behavior monitoring, time series and alerts", findings, scan, check, observe, query, catalog, alerts)
 }

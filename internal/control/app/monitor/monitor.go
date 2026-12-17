@@ -1,20 +1,30 @@
-// Package monitor is the control plane's side of the root watch: it keeps
-// the findings of the host agent's scans. The host agent delivers findings as
-// monitor.scanned_chunk pages plus a monitor.scanned summary; this module
-// assembles them into ctl.db, applies resolve_after_complete_scans from its
-// own complete-scan history, notifies admins of fresh warnings (and reminds
-// after repeat_after_hours), and answers findings queries.
+// Package monitor is the control plane's monitoring. It has two jobs:
+//
+//   - findings: the host agent delivers its scans' findings as
+//     monitor.scanned_chunk pages plus a monitor.scanned summary; this
+//     module assembles them into ctl.db, applies
+//     resolve_after_complete_scans from its own complete-scan history,
+//     notifies admins of fresh warnings (and reminds after
+//     repeat_after_hours), and answers findings queries.
+//   - time series, in three layers (control/domain/monitor): collection
+//     is the host agent's (state.collect, through each runtime's adapter);
+//     orchestration here (Run: the services' configured intervals,
+//     metrics and retention under the settings' limits); query here too
+//     (Query: the one read of the stored series, behind
+//     service.monitor.query and the alert evaluation alike).
 package monitor
 
 import (
 	"context"
 	"encoding/json"
+	"sync"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/monitor"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
@@ -34,6 +44,24 @@ type Module struct {
 	Notifier Notifier
 	Events   Events
 	Values   SettingReader
+	// Services and Collector feed the time series (nil: none is kept).
+	Services  Services
+	Collector Collector
+
+	mu     sync.Mutex
+	last   map[string]int64      // service ID → its last collection (unix ms)
+	prev   map[string]dm.Reading // service ID → its last reading (CPU rate)
+	firing map[string]firing     // alert key → the rule firing now
+	swept  int64                 // the last drop of deleted services' points
+}
+
+// recordT is a service record (the time series' targets).
+type recordT = service.Record
+
+// New is a module with its in-memory orchestration state.
+func New(m *Module) *Module {
+	m.last, m.prev, m.firing = map[string]int64{}, map[string]dm.Reading{}, map[string]firing{}
+	return m
 }
 
 func (m *Module) Name() string { return "monitor" }
@@ -41,7 +69,9 @@ func (m *Module) Name() string { return "monitor" }
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		{Op: api.OpServiceMonitorFindings, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.findings},
-		{Op: api.OpServiceMonitorHistory, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.history},
+		{Op: api.OpServiceMonitorQuery, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.query},
+		{Op: api.OpServiceMonitorCatalog, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.catalog},
+		{Op: api.OpServiceMonitorAlerts, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.alerts},
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
@@ -215,14 +216,18 @@ func (t *txn) TakeScanReport(scanID string) (port.ScanSummary, []byte, bool, err
 	return s, out, true, nil
 }
 
-func (t *txn) PutHistoryPoint(p port.HistoryPoint) error {
-	_, err := t.tx.Exec(`INSERT INTO monitor_history(service_id,at,cpu,memory,raw) VALUES(?,?,?,?,?)`,
-		p.ServiceID, p.At, p.CPU, p.Memory, p.Raw)
-	return err
+func (t *txn) PutPoints(ps []port.MetricPoint) error {
+	for _, p := range ps {
+		if _, err := t.tx.Exec(`INSERT INTO monitor_points(service_id,metric,at,value) VALUES(?,?,?,?)
+			ON CONFLICT(service_id,metric,at) DO UPDATE SET value=excluded.value`, p.ServiceID, p.Metric, p.At, p.Value); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
-func (t *txn) PruneHistory(serviceID string, before int64) (int, error) {
-	r, err := t.tx.Exec(`DELETE FROM monitor_history WHERE service_id=? AND at<?`, serviceID, before)
+func (t *txn) PrunePoints(serviceID string, before int64) (int, error) {
+	r, err := t.tx.Exec(`DELETE FROM monitor_points WHERE service_id=? AND at<?`, serviceID, before)
 	if err != nil {
 		return 0, err
 	}
@@ -230,31 +235,42 @@ func (t *txn) PruneHistory(serviceID string, before int64) (int, error) {
 	return int(n), err
 }
 
-func (t *txn) ListHistory(serviceID string, since, until int64, limit int) ([]port.HistoryPoint, error) {
-	if limit <= 0 || limit > 5000 {
-		limit = 1000
+func (t *txn) KeepPoints(keep []string) (int, error) {
+	q, args := `DELETE FROM monitor_points`, []any{}
+	if len(keep) > 0 {
+		q += ` WHERE service_id NOT IN (?` + strings.Repeat(`,?`, len(keep)-1) + `)`
+		for _, k := range keep {
+			args = append(args, k)
+		}
 	}
-	q := `SELECT service_id,at,cpu,memory,raw FROM monitor_history WHERE service_id=?`
-	args := []any{serviceID}
-	if since > 0 {
-		q += ` AND at>=?`
-		args = append(args, since)
+	r, err := t.tx.Exec(q, args...)
+	if err != nil {
+		return 0, err
 	}
-	if until > 0 {
-		q += ` AND at<=?`
-		args = append(args, until)
+	n, err := r.RowsAffected()
+	return int(n), err
+}
+
+func (t *txn) ListPoints(serviceID string, metrics []string, since, until int64) ([]port.MetricPoint, error) {
+	q := `SELECT service_id,metric,at,value FROM monitor_points WHERE service_id=? AND at>=? AND at<=?`
+	args := []any{serviceID, since, until}
+	if len(metrics) > 0 {
+		q += ` AND metric IN (?` + strings.Repeat(`,?`, len(metrics)-1) + `)`
+		for _, m := range metrics {
+			args = append(args, m)
+		}
 	}
 	q += ` ORDER BY at LIMIT ?`
-	args = append(args, limit)
+	args = append(args, port.MaxListPoints)
 	rows, err := t.tx.Query(q, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	var out []port.HistoryPoint
+	var out []port.MetricPoint
 	for rows.Next() {
-		var p port.HistoryPoint
-		if err := rows.Scan(&p.ServiceID, &p.At, &p.CPU, &p.Memory, &p.Raw); err != nil {
+		var p port.MetricPoint
+		if err := rows.Scan(&p.ServiceID, &p.Metric, &p.At, &p.Value); err != nil {
 			return nil, err
 		}
 		out = append(out, p)

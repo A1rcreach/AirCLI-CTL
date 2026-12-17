@@ -29,6 +29,7 @@ import (
 
 const (
 	root    = "/aircreach"
+	etcDir  = root + "/.airctl/etc" // AirCreach's configuration, in its own tree
 	dbPath  = root + "/.airctl/state/airctl.db"
 	aptLog  = "/run/fake-apt.log"
 	fakeApt = "/usr/local/sbin/fake-apt-get"
@@ -94,7 +95,7 @@ func setup() {
 		must("useradd", "-m", "-s", "/bin/bash", u)
 	}
 	must("gpasswd", "-a", "adm1", "sudo")
-	must("mkdir", "-p", "/etc/airctl", "/usr/local/sbin")
+	must("mkdir", "-p", etcDir, "/usr/local/sbin")
 	must("useradd", "-r", "-s", "/usr/sbin/nologin", linkUser)
 	must("install", "-D", "-o", "root", "-g", "root", "-m", "0755", filepath.Join(binDir, "airctl-fakecaddy"), gwProgram)
 	must("install", "-D", "-o", "root", "-g", "root", "-m", "0755", filepath.Join(binDir, "airctl-fakedocker"), fakeDocker)
@@ -115,10 +116,10 @@ func setup() {
 	cfg["runtimes"] = map[string]any{"docker": map[string]any{"socket": dockerSocket},
 		"kube": map[string]any{"kubeconfig": kubeconfigFile, "namespaces": kubeNamespaces}}
 	b, _ := json.Marshal(cfg)
-	if err := os.WriteFile("/etc/airctl/config.json", b, 0o600); err != nil {
+	if err := os.WriteFile(etcDir+"/config.json", b, 0o600); err != nil {
 		panic(err)
 	}
-	must("chmod", "0600", "/etc/airctl/config.json")
+	must("chmod", "0600", etcDir+"/config.json")
 	exe, _ := os.Executable()
 	must("install", "-m", "0755", exe, helper)
 	// the gateway program is the harness's own (airctl-fakecaddy): nothing

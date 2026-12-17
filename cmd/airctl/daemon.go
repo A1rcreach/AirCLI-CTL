@@ -50,7 +50,7 @@ func daemonCmd() *cobra.Command {
 	c := &cobra.Command{Use: "daemon", Short: "run airctld (started by systemd)", Hidden: true, Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error { return runDaemon(config, listen) }}
 	c.Flags().StringVar(&listen, "listen", "", "listen on this socket path instead of socket activation")
-	c.Flags().StringVar(&config, "config", install.ConfigPath, "configuration file")
+	c.Flags().StringVar(&config, "config", installLayout().Config(), "configuration file")
 	_ = c.Flags().MarkHidden("config")
 	return c
 }
@@ -74,7 +74,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		// the placement root only (not the rest of its runtime directory)
 		allowed = append(allowed, cfg.Placement.Root)
 	}
-	// the bundles the link CA issues: exactly these files under /etc/airctl
+	// the bundles the link CA issues: exactly these files under <root>/.airctl/etc
 	if w := cfg.Web; w != nil && w.Channel.CertFile != "" {
 		allowed = append(allowed, w.Channel.CertFile)
 	}

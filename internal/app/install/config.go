@@ -12,12 +12,10 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
-
-// ConfigPath is the host agent configuration (root:root, sealed).
-const ConfigPath = "/etc/airctl/config.json"
 
 // Config is the host agent configuration.
 type Config struct {
@@ -153,7 +151,7 @@ type ChannelConfig struct {
 	Mode   string `json:"mode"`
 	Listen string `json:"listen,omitempty"`
 	// CertFile is where the link CA writes the control service's bundle (mode
-	// tcp; under /etc/airctl).
+	// tcp; under <root>/.airctl/etc).
 	CertFile string `json:"cert_file,omitempty"`
 }
 
@@ -172,7 +170,7 @@ const DefaultControlUnit = "airctl.service"
 
 // DefaultConfig is used by admin install for a fresh configuration.
 func DefaultConfig() Config {
-	return Config{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", UnitDir: "/etc/systemd/system",
+	return Config{Root: layout.DefaultRoot, OpsUser: "ops", OpsGroup: "ops", UnitDir: "/etc/systemd/system",
 		SshdConfig: "/etc/ssh/sshd_config.d", SshdBinary: "/usr/sbin/sshd", SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Socket: "/run/airctl/api.sock", Log: LogConfig{Level: "info"},
 		Runtimes: RuntimesConfig{Docker: DockerRuntimeConfig{Socket: "/var/run/docker.sock", EngineUnit: "docker.service", SocketUnit: "docker.socket",
@@ -242,8 +240,8 @@ func (c Config) Validate() error {
 				bad("web.channel.listen", fmt.Errorf("want address:port"))
 			}
 			bad("web.channel.cert_file", validate.AbsPath(l.CertFile))
-			if !validate.Within(EtcDir, l.CertFile) || l.CertFile == EtcDir {
-				bad("web.channel.cert_file", fmt.Errorf("want a file under %s", EtcDir))
+			if etc := (layout.Layout{Root: c.Root}).Etc(); !validate.Within(etc, l.CertFile) || l.CertFile == etc {
+				bad("web.channel.cert_file", fmt.Errorf("want a file under %s", etc))
 			}
 		default:
 			bad("web.channel.mode", fmt.Errorf("required: unix or tcp (no default)"))
@@ -251,8 +249,8 @@ func (c Config) Validate() error {
 	}
 	if r := c.RemoteCLI; r != nil {
 		bad("remote_cli.cert_file", validate.AbsPath(r.CertFile))
-		if !validate.Within(EtcDir, r.CertFile) || r.CertFile == EtcDir {
-			bad("remote_cli.cert_file", fmt.Errorf("want a file under %s", EtcDir))
+		if etc := (layout.Layout{Root: c.Root}).Etc(); !validate.Within(etc, r.CertFile) || r.CertFile == etc {
+			bad("remote_cli.cert_file", fmt.Errorf("want a file under %s", etc))
 		}
 		if c.Web == nil {
 			bad("remote_cli", fmt.Errorf("the remote CLI entry is the control service's: it needs the web section"))
@@ -381,7 +379,7 @@ func (c *Config) SetGatewayListen(http, https string) error {
 		return nil
 	}
 	if c.Web == nil {
-		return fmt.Errorf("the gateway module needs the web section (web.delegate_user, web.channel) in %s", ConfigPath)
+		return fmt.Errorf("the gateway module needs the web section (web.delegate_user, web.channel) in %s", layout.Layout{Root: c.Root}.Config())
 	}
 	l := GatewayListen{}
 	if c.Web.GatewayListen != nil {

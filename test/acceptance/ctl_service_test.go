@@ -26,7 +26,7 @@ import (
 const (
 	ctlServiceUnit   = "airctl.service"
 	ctlServiceBin    = "/usr/local/sbin/airctl-ctl-service"
-	ctlServiceConfig = "/etc/airctl/ctl-service.json"
+	ctlServiceConfig = etcDir + "/ctl-service.json"
 	ctlServiceDropIn = "/etc/systemd/system/" + ctlServiceUnit + ".d/airctl-acceptance.conf"
 	ctlSock          = "/run/airctl-ctl/ctl.sock"
 	ctlDB            = "/aircreach/.airctl/control/data/ctl.db"

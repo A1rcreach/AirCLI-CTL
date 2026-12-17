@@ -562,7 +562,7 @@ flowchart TD
 | `T-08` 入口与调用方 | 条目 1、4、5；D-1a | `internal/daemon/transport.go`、`admission*.go`；`internal/control/server` 新增 `ctl.sock`；`internal/cli/root.go` 选择连接；`internal/app/install/units.go` 的 socket 权限 | `api.sock` 0666 与“任意本地用户直连主机代理”的路径；主机代理侧按 uid 找账号的代码 | 已完成（第①步）：`TestBuiltinCallers`（主机代理只认 root 与控制服务内部通道）；`TestCTLSockUnboundUIDRejected`（决定 5）；`TestResolve`（root 映射为 admin、不是账号，不能建名为 root 的账号，因而不能网页登录，决定 4）；`TestInstallSocketGroup`（api.sock 属组取控制服务账号实际主组）；harness `TestCTLServiceAPISocketPrivate`（0660 root:主组，非 root 得到 EACCES） |
 | `T-09` 远程 CLI 迁到控制面 | 条目 9 | `internal/cli/remote.go`、`internal/app/install/config.go` 的 `RemoteCLIConfig` → 控制服务配置 `remote_cli`；共享密钥准入（已删除） | 主机代理的 `remote_cli` 监听与配置段 | harness：经 SSH 隧道登录、执行一次读操作（`TestR_RemoteCLIOverSSHTunnel`，验收表 R-CLI-SSH） |
 | `T-10` 删除 `airctl ui` | D-1 | `internal/webui`、`internal/cli/commands.go` 中 `ui` 命令 | 整个包与命令 | `rg -n 'webui' internal cmd` 为空 |
-| `T-11` 配置拆分 | D-1 | `internal/app/install/config.go`（主机代理 `/etc/airctl/config.json` 只留机器侧字段）、`internal/ctlservice/config.go` → `internal/control/server/config.go`（`/etc/airctl/ctl-service.json` 收入 `web.*`、`remote_cli`、OIDC） | 主机代理配置里的 `web` 业务字段、`notify_channels` | `TestParseConfigStrict`、`TestConfigValidate` 按新字段改写；旧字段出现即报未知字段 |
+| `T-11` 配置拆分 | D-1 | `internal/app/install/config.go`（主机代理 `<root>/.airctl/etc/config.json` 只留机器侧字段）、`internal/ctlservice/config.go` → `internal/control/server/config.go`（`<root>/.airctl/etc/ctl-service.json` 收入 `web.*`、`remote_cli`、OIDC） | 主机代理配置里的 `web` 业务字段、`notify_channels` | `TestParseConfigStrict`、`TestConfigValidate` 按新字段改写；旧字段出现即报未知字段 |
 | `T-12` 主机代理 `exec_log` 失败即拒绝 | D-14 | `internal/app/dispatch/dispatch.go`、`app/execlog`、`internal/adapter/journald` → 锚 `exec_log` | `dispatch.Recorder` 与“AUDIT WRITE FAILED 只记日志”的分支 | 新增 `TestExecLogFailureRefusesAll`（写和 `state.*` 读都不执行处理器）；悬空意图启动补结果的测试 |
 | `T-13` 控制服务审计失败即拒绝 | D-14 | `internal/control/app/audit`、控制面分派 | — | 新增 `TestCTLAuditFailureRefuses`；补写悬空意图（`machine.Settle`）不再扫整条审计链：审计仓库加"只取没有结果的意图"的专门查询（按 `request_id`、`phase` 建索引）；每个写操作恰好一条意图 + 一条结果（`TestWriteOpsAudited` 迁到控制面） |
 
@@ -752,7 +752,7 @@ flowchart TD
 ### 15.19 T-09/T-11：配置拆分收尾与特权服务 <a id="t-09-11"></a>
 
 - 配置拆分（T-11）已在前几批完成：主机代理配置只有机器侧字段（`web` 段只剩委托账号、内部通道与控制服务 unit，`remote_cli` 只剩入口证书包 `cert_file`），`notify_channels`、OIDC、远程 CLI 监听都在控制服务配置；旧字段按未知字段拒绝（`TestParseConfigStrict`）。远程 CLI 监听任意地址（T-09，harness `r_remote_test.go` 经双向 TLS 登录与读操作）。
-- `privileged_services`：主机代理配置列出服务名（合法、不重复）；`/etc/airctl/config.json` 必须 root:root、组和他人无权限，否则拒绝启动（`TestLoadConfigRootOnly`；安装器与 harness 写 0600）。
+- `privileged_services`：主机代理配置列出服务名（合法、不重复）；`<root>/.airctl/etc/config.json` 必须 root:root、组和他人无权限，否则拒绝启动（`TestLoadConfigRootOnly`；安装器与 harness 写 0600）。
 - 是否特权以注册表为准：`service.register` 只对列出的服务登记 root:root 时豁免 `CheckRunAs`；`unit.dropin.apply` 的 `Run` 先取该 unit 的注册，再按注册服务名调用 `machine.CheckDropIn(content, root, privileged)`，`Check` 没有注册表，按 unit 名预检。特权只放开 `User=root`/`Group=root`，白名单、加固项、ExecStart 位置、程序链封存与服务目录权限不变（`TestCheckDropInPrivileged`、`TestPrivilegedServiceRunsAsRoot`、`TestUnprivilegedServiceNotRoot`）。
 - 崩溃覆盖：没有新意图，也没有新的 journal 步骤（特权走的是 `service.register` 与 `unit.dropin.apply` 原有执行路径，两者三阶段崩溃用例已在 `TestCR_CrashRecoveryEveryWriteOp`）。
 - 改名：`audit.exec.anchor` → `audit.exec.flush`（CLI `audit exec flush`），`spi.Anchor` → `port.ExecSink`。

@@ -132,7 +132,7 @@ func (m *Module) check(c *module.Call) (any, error) {
 			obs = append(obs, procPaths(ps)...)
 		}
 	}
-	for _, d := range dm.ExternalDeps(item, obs, &rec) {
+	for _, d := range dm.ExternalDeps(item, obs, &rec, m.Env.Layout.Root) {
 		if !d.Declared {
 			in.Undeclared = append(in.Undeclared, d)
 		}

@@ -30,23 +30,20 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-// Fixed host paths outside the install root.
-const (
-	BinLink              = layout.BinLink
-	EtcDir               = "/etc/airctl"
-	CTLServiceConfigPath = "/etc/airctl/ctl-service.json"
-)
+// BinLink is the command link, the one AirCreach path outside the root
+// besides the systemd units and the runtime sockets.
+const BinLink = layout.BinLink
 
 // BinaryPath is where a release is installed under .airctl/bin.
 func BinaryPath(cfg Config, release string) string {
 	return layout.Layout{Root: cfg.Root}.Binary(release)
 }
 
-// Allowed are the locations an installer for cfg (kept at configPath)
-// may modify.
-func Allowed(cfg Config, configPath string) []string {
-	l := layout.Layout{Root: cfg.Root}
-	return []string{cfg.Root, cfg.UnitDir, l.Bin(), EtcDir, path.Dir(BinLink), path.Dir(configPath), l.Control()}
+// Allowed are the locations an installer for cfg may modify: its root
+// (everything AirCreach keeps), the unit directory and the command link's
+// directory.
+func Allowed(cfg Config) []string {
+	return []string{cfg.Root, cfg.UnitDir, path.Dir(BinLink)}
 }
 
 // SnapshotDir is where release snapshots are kept.
@@ -56,18 +53,17 @@ func SnapshotDir(cfg Config) string {
 
 // Installer performs host-level release operations.
 type Installer struct {
-	Units      spi.UnitControl
-	Directory  spi.Directory
-	Users      spi.UserAdmin
-	Groups     spi.GroupAdmin
-	Files      spi.Files
-	Snapshots  port.Snapshots
-	Config     Config // used when ConfigPath does not exist yet
-	ConfigPath string
-	Release    string // the release being installed (the running binary's)
-	Binary     []byte // the running binary's content
-	Out        io.Writer
-	Clock      clock.Clock
+	Units     spi.UnitControl
+	Directory spi.Directory
+	Users     spi.UserAdmin
+	Groups    spi.GroupAdmin
+	Files     spi.Files
+	Snapshots port.Snapshots
+	Config    Config // used when its root holds no configuration yet
+	Release   string // the release being installed (the running binary's)
+	Binary    []byte // the running binary's content
+	Out       io.Writer
+	Clock     clock.Clock
 	// GatewayHTTP and GatewayHTTPS set web.gateway_listen in the
 	// configuration Install writes ("" keeps the address in force).
 	GatewayHTTP, GatewayHTTPS string
@@ -133,7 +129,7 @@ func (in *Installer) gatewayUnits() []string {
 
 // touched lists every file the install may replace or create.
 func (in *Installer) touched() (files, dirs []string) {
-	files = append(files, in.unitPath(SocketUnit), in.unitPath(ServiceUnit), BinLink, in.ConfigPath, BinaryPath(in.Config, in.Release))
+	files = append(files, in.unitPath(SocketUnit), in.unitPath(ServiceUnit), BinLink, in.layout().Config(), BinaryPath(in.Config, in.Release))
 	if d := MasterKeyDropIn(in.Config); d != "" {
 		files = append(files, d)
 	}
@@ -147,7 +143,7 @@ func (in *Installer) touched() (files, dirs []string) {
 		files = append(files, u)
 	}
 	l := in.layout()
-	dirs = []string{l.Root, l.Airctl(), l.Bin(), l.State(), l.Control(), l.ControlData(), l.ControlChannels(), l.Secrets(), l.Creds(), l.Archives(), EtcDir}
+	dirs = []string{l.Root, l.Airctl(), l.Bin(), l.State(), l.Control(), l.ControlData(), l.ControlChannels(), l.Secrets(), l.Creds(), l.Archives(), l.Etc(), l.Libexec()}
 	for _, k := range kinds() {
 		dirs = append(dirs, l.Kind(k))
 	}
@@ -179,15 +175,20 @@ func (in *Installer) unitStates(ctx context.Context, units []string) []port.Unit
 	return out
 }
 
-// loadConfig prefers the configuration already on the host, with the
-// gateway addresses the installer was given.
+// loadConfig prefers the configuration already in the root's tree, with
+// the gateway addresses the installer was given. The file names its own
+// root: a configuration naming another one is refused.
 func (in *Installer) loadConfig() error {
-	b, _, err := in.Files.ReadFile(in.ConfigPath, 64<<10)
+	file := in.layout().Config()
+	b, _, err := in.Files.ReadFile(file, 64<<10)
 	switch {
 	case err == nil:
 		c, err := ParseConfig(b)
 		if err != nil {
 			return err
+		}
+		if c.Root != in.Config.Root {
+			return fmt.Errorf("%s: field %q is %s; the configuration lives in its own tree (%s)", file, "root", c.Root, in.Config.Root)
 		}
 		in.Config = c
 	case !errors.Is(err, fault.NotFound) && !isNotExist(err):
@@ -266,16 +267,16 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	if err := in.Files.Symlink(bin, BinLink); err != nil {
 		return m, err
 	}
-	if err := in.ensureDir(EtcDir, 0o755, 0); err != nil {
+	if err := in.ensureDir(l.Etc(), layout.EtcMode, 0); err != nil {
 		return m, err
 	}
 	cfg, _ := json.MarshalIndent(in.Config, "", "  ")
-	if err := in.Files.WriteFile(in.ConfigPath, append(cfg, '\n'), 0o600, 0, 0); err != nil {
+	if err := in.Files.WriteFile(l.Config(), append(cfg, '\n'), 0o600, 0, 0); err != nil {
 		return m, err
 	}
 
 	// 4. units, over D-Bus
-	svc, err := RenderService(bin, in.ConfigPath)
+	svc, err := RenderService(bin, l.Config())
 	if err != nil {
 		return m, err
 	}
@@ -288,7 +289,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	if in.Config.Web != nil {
 		l := in.layout()
 		u := in.Config.Web.DelegateUser
-		ctlUnit, err := RenderControlService(bin, CTLServiceConfigPath, l.ControlDB(), u, socketGroup, l.ControlData(), l.ControlChannels())
+		ctlUnit, err := RenderControlService(bin, l.CTLServiceConfig(), l.ControlDB(), u, socketGroup, l.ControlData(), l.ControlChannels())
 		if err != nil {
 			return m, err
 		}
@@ -342,7 +343,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 }
 
 // StartControl (re)starts the control service unit after an install, once
-// what it loads exists: its configuration (CTLServiceConfigPath, written
+// what it loads exists: its configuration (Layout.CTLServiceConfig, written
 // by the operator) and the master key credential the host agent seals
 // after Install. Until then the unit stays enabled but stopped, and the
 // operator is told what is missing. started reports whether it runs.
@@ -351,7 +352,7 @@ func (in *Installer) StartControl(ctx context.Context) (started bool, err error)
 		return false, nil
 	}
 	unit := in.Config.Web.ControlUnit
-	for _, p := range []string{CTLServiceConfigPath, MasterKeyFile(in.Config)} {
+	for _, p := range []string{in.layout().CTLServiceConfig(), MasterKeyFile(in.Config)} {
 		ok, err := in.Files.Exists(p)
 		if err != nil {
 			return false, err
@@ -413,6 +414,8 @@ func (in *Installer) ensureLayout(opsGID int) error {
 		{l.Root, layout.RootMode, 0, 0},
 		{l.Airctl(), layout.AirctlMode, 0, 0},
 		{l.Bin(), layout.BinMode, 0, 0},
+		{l.Etc(), layout.EtcMode, 0, 0},
+		{l.Libexec(), layout.LibexecMode, 0, 0},
 		{l.State(), layout.StateMode, 0, 0},
 		{l.Secrets(), layout.StateMode, 0, 0},
 		{l.Creds(), layout.StateMode, 0, 0},

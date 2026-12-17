@@ -36,12 +36,12 @@ func leafOf(t *testing.T, fs *hostfake.Files, file string) *x509.Certificate {
 func TestRemoteEntryCertificateIsShortLived(t *testing.T) {
 	clk := &hostfake.Clock{}
 	clk.Set(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC))
-	fs := hostfake.NewFiles("/state", "/etc/airctl")
+	fs := hostfake.NewFiles("/state", "/aircreach/.airctl/etc")
 	ca := &linkca.CA{Creds: &hostfake.Creds{}, Files: fs, Clock: clk, IDs: ids.Random{Clock: clk}, Dir: "/state/linkca"}
 	if err := ca.Open(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	entry := &linkca.Link{CA: ca, Name: api.ChannelRemote, File: "/etc/airctl/remote.pem", GID: 900, Server: true, ServerName: api.RemoteServerName}
+	entry := &linkca.Link{CA: ca, Name: api.ChannelRemote, File: "/aircreach/.airctl/etc/remote.pem", GID: 900, Server: true, ServerName: api.RemoteServerName}
 	if err := entry.Ensure(); err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestRemoteEntryCertificateIsShortLived(t *testing.T) {
 	if leafOf(t, fs, entry.File).SerialNumber.Cmp(second.SerialNumber) == 0 {
 		t.Fatal("a rotation kept the certificate")
 	}
-	ctl := &linkca.Link{CA: ca, Name: api.ChannelCTL, File: "/etc/airctl/ctl.pem", GID: 900}
+	ctl := &linkca.Link{CA: ca, Name: api.ChannelCTL, File: "/aircreach/.airctl/etc/ctl.pem", GID: 900}
 	if err := ctl.Ensure(); err != nil {
 		t.Fatal(err)
 	}

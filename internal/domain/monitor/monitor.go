@@ -126,8 +126,22 @@ func Key(k FindingKind, subject, detail string) string {
 	return sha256hex.Sum([]byte(string(k) + "|" + subject + "|" + strings.Join(strings.Fields(detail), " ")))
 }
 
-// Own names airctl's own top-level directories.
+// Own names AirCreach's own top-level directories.
 var Own = map[string]bool{".airctl": true, "backups": true}
+
+// OwnPath reports whether p lies in one of AirCreach's own top-level
+// directories below root: its configuration, state, binaries, managed
+// gateway program and archives. The monitor never reports them, nor a
+// unit or process that runs from them (AirCreach's own units and its
+// control service's listeners).
+func OwnPath(p, root string) bool {
+	for name := range Own {
+		if validate.Within(path.Join(root, name), p) {
+			return true
+		}
+	}
+	return false
+}
 
 // Covering returns the registered service whose directory or
 // Monitor.Paths covers p ("" when none).
@@ -190,9 +204,10 @@ func allowed(p string) bool {
 }
 
 // ExternalDeps decides which observed paths are external to an item: not
-// below its directory, not below the owning spec's Monitor.Paths, not a
-// .airctl path. Declared marks paths below Monitor.ExternalDeps.
-func ExternalDeps(item Item, observed []ObservedPath, spec *machine.Service) []ExternalDep {
+// below its directory, not below the owning spec's Monitor.Paths, not in
+// AirCreach's own directories below root (OwnPath). Declared marks paths
+// below Monitor.ExternalDeps.
+func ExternalDeps(item Item, observed []ObservedPath, spec *machine.Service, root string) []ExternalDep {
 	seen := map[string]bool{}
 	var out []ExternalDep
 	for _, o := range observed {
@@ -200,7 +215,7 @@ func ExternalDeps(item Item, observed []ObservedPath, spec *machine.Service) []E
 		if !strings.HasPrefix(o.Path, "/") {
 			continue
 		}
-		if validate.Within(item.Path, p) || allowed(p) {
+		if validate.Within(item.Path, p) || allowed(p) || OwnPath(p, root) {
 			continue
 		}
 		d := ExternalDep{Item: item.Path, Path: p, Source: o.Source, Detail: o.Detail}
@@ -295,7 +310,8 @@ type UnitRef struct {
 }
 
 // UnitFindings reports units that point into the root while no service
-// record claims them.
+// record claims them. Paths in AirCreach's own directories do not count:
+// its own units (host agent, control service) run its binary from there.
 func UnitFindings(units []UnitRef, services []machine.Service, root string) []Finding {
 	claimed := map[string]bool{}
 	for _, r := range services {
@@ -310,7 +326,7 @@ func UnitFindings(units []UnitRef, services []machine.Service, root string) []Fi
 		}
 		var hit []string
 		for _, p := range append([]string{u.FragmentPath, u.WorkingDir}, firstArg(u.ExecStart)...) {
-			if p != "" && validate.Within(root, p) {
+			if p != "" && validate.Within(root, p) && !OwnPath(p, root) {
 				hit = append(hit, p)
 			}
 		}
@@ -335,11 +351,13 @@ type StrayListener struct {
 }
 
 // ListenerFindings reports listening processes below the root that no
-// service record covers (the pid is left out of the key: it changes).
+// service record covers and that do not run from AirCreach's own
+// directories (its control service and the gateway it supervises); the
+// pid is left out of the key: it changes.
 func ListenerFindings(ls []StrayListener, services []machine.Service, root string) []Finding {
 	var out []Finding
 	for _, l := range ls {
-		if Covering(l.Path, services, root) == "" {
+		if !OwnPath(l.Path, root) && Covering(l.Path, services, root) == "" {
 			out = append(out, newFinding(KindExternal, l.Path, fmt.Sprintf("process listening on port %d", l.Port), SevWarn))
 		}
 	}

@@ -26,7 +26,7 @@ import (
 // has one.
 const (
 	linkUser   = "ctlacc"
-	linkBundle = "/etc/airctl/link.pem"
+	linkBundle = etcDir + "/link.pem"
 	linkListen = "0.0.0.0:7443"
 )
 

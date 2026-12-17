@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
@@ -19,10 +20,10 @@ func TestConfigValidate(t *testing.T) {
 }
 
 func TestRenderServiceRejectsUnsafePaths(t *testing.T) {
-	if _, err := RenderService("/aircreach/.airctl/bin/airctl-1 ; rm", ConfigPath); err == nil {
+	if _, err := RenderService("/aircreach/.airctl/bin/airctl-1 ; rm", configFile); err == nil {
 		t.Fatal("unsafe binary path accepted")
 	}
-	s, err := RenderService("/aircreach/.airctl/bin/airctl-1.0.0", ConfigPath)
+	s, err := RenderService("/aircreach/.airctl/bin/airctl-1.0.0", configFile)
 	if err != nil || s == "" {
 		t.Fatal(err)
 	}
@@ -62,10 +63,10 @@ func TestWebSection(t *testing.T) {
 "sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
 "apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","web":`
 	unix := `{"delegate_user":"airctl-ctl","channel":{"mode":"unix"}}`
-	tcp := `{"delegate_user":"airctl-ctl","control_unit":"airctl-ctl.service","channel":{"mode":"tcp","listen":"0.0.0.0:7443","cert_file":"/etc/airctl/link.pem"}}`
+	tcp := `{"delegate_user":"airctl-ctl","control_unit":"airctl-ctl.service","channel":{"mode":"tcp","listen":"0.0.0.0:7443","cert_file":"/aircreach/.airctl/etc/link.pem"}}`
 	if c, err := ParseConfig([]byte(full + tcp + "}")); err != nil {
 		t.Errorf("tcp link refused: %v", err)
-	} else if c.Web.Channel.CertFile != "/etc/airctl/link.pem" {
+	} else if c.Web.Channel.CertFile != "/aircreach/.airctl/etc/link.pem" {
 		t.Errorf("cert_file %q", c.Web.Channel.CertFile)
 	}
 	for w, unit := range map[string]string{unix: DefaultControlUnit, tcp: "airctl-ctl.service"} {
@@ -80,11 +81,11 @@ func TestWebSection(t *testing.T) {
 		t.Errorf("unit names %s %s %s", DefaultControlUnit, ServiceUnit, SocketUnit)
 	}
 	for name, w := range map[string]string{
-		"tcp without cert": strings.Replace(tcp, `,"cert_file":"/etc/airctl/link.pem"`, "", 1),
+		"tcp without cert": strings.Replace(tcp, `,"cert_file":"/aircreach/.airctl/etc/link.pem"`, "", 1),
 		"trust is gone":    strings.Replace(tcp, `"cert_file"`, `"trust":"mutual_tls","cert_file"`, 1),
-		"key file is gone": strings.Replace(tcp, `"cert_file"`, `"key_file":"/etc/airctl/link.key","cert_file"`, 1),
-		"cert outside":     strings.Replace(tcp, `"/etc/airctl/link.pem"`, `"/tmp/link.pem"`, 1),
-		"unix with cert":   strings.Replace(unix, `"mode":"unix"`, `"mode":"unix","cert_file":"/etc/airctl/link.pem"`, 1),
+		"key file is gone": strings.Replace(tcp, `"cert_file"`, `"key_file":"/aircreach/.airctl/etc/link.key","cert_file"`, 1),
+		"cert outside":     strings.Replace(tcp, `"/aircreach/.airctl/etc/link.pem"`, `"/tmp/link.pem"`, 1),
+		"unix with cert":   strings.Replace(unix, `"mode":"unix"`, `"mode":"unix","cert_file":"/aircreach/.airctl/etc/link.pem"`, 1),
 		"unix with listen": strings.Replace(unix, `"mode":"unix"`, `"mode":"unix","listen":"127.0.0.1:1"`, 1),
 		"no link mode":     strings.Replace(unix, `"mode":"unix"`, "", 1),
 		"delegate is root": strings.Replace(unix, "airctl-ctl", "root", 1),
@@ -205,11 +206,11 @@ func TestLoadConfigRootOnly(t *testing.T) {
 		"other owner":     {0o600, 1000, 0, false},
 		"other group":     {0o600, 0, 1000, false},
 	} {
-		fs := hostfake.NewFiles("/etc/airctl")
-		if err := fs.WriteFile(ConfigPath, []byte(validConfig), tc.mode, tc.uid, tc.gid); err != nil {
+		fs := hostfake.NewFiles(layout.Layout{Root: layout.DefaultRoot}.Etc())
+		if err := fs.WriteFile(configFile, []byte(validConfig), tc.mode, tc.uid, tc.gid); err != nil {
 			t.Fatal(err)
 		}
-		_, err := LoadConfig(fs, ConfigPath)
+		_, err := LoadConfig(fs, configFile)
 		if (err == nil) != tc.ok {
 			t.Errorf("%s: %v", name, err)
 		}

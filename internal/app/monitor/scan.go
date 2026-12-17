@@ -262,7 +262,7 @@ func (m *Module) observe(ctx context.Context, items []dm.Item, recs []machine.Se
 	var deps []dm.ExternalDep
 	for p, obs := range observed {
 		it := itemByPath[p]
-		deps = append(deps, dm.ExternalDeps(it, obs, specOf[it.Service])...)
+		deps = append(deps, dm.ExternalDeps(it, obs, specOf[it.Service], root)...)
 	}
 	return deps, strays
 }

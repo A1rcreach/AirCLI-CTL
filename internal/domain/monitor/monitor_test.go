@@ -43,7 +43,8 @@ func TestExternalDeps(t *testing.T) {
 		{Path: "/r/server/a/bin", Source: FromExe}, {Path: "/usr/lib/x.so", Source: FromFD}, {Path: "/opt/a/conf", Source: FromFD},
 		{Path: "/srv/data/x", Source: FromFD}, {Path: "/srv/other", Source: FromFD}, {Path: "/srv/other", Source: FromFD},
 		{Path: "socket:[1]", Source: FromFD}, {Path: "/tmp/x", Source: FromFD},
-	}, spec)
+		{Path: "/r/.airctl/state/secrets/a/1.cred", Source: FromFD}, {Path: "/r/.airctl/bin/airctl-1.0.0", Source: FromExe},
+	}, spec, "/r")
 	if len(deps) != 2 || deps[0].Path != "/srv/data/x" || !deps[0].Declared || deps[1].Path != "/srv/other" || deps[1].Declared {
 		t.Fatalf("%+v", deps)
 	}
@@ -80,13 +81,31 @@ func TestUnitAndListenerFindings(t *testing.T) {
 		{Name: "a.service", WorkingDir: "/r/server/a"},
 		{Name: "rogue.service", ExecStart: []string{"/r/workspace/z/run"}},
 		{Name: "cron.service", ExecStart: []string{"/usr/sbin/cron"}},
+		// AirCreach's own units run its binary from its own tree
+		{Name: "airctld.service", FragmentPath: "/etc/systemd/system/airctld.service", ExecStart: []string{"/r/.airctl/bin/airctl-1.0.1", "daemon"}},
+		{Name: "airctl.service", ExecStart: []string{"/r/.airctl/bin/airctl-1.0.1", "ctl-service"}},
 	}, recs, "/r")
 	if len(fs) != 1 || fs[0].Subject != "rogue.service" {
 		t.Fatalf("%+v", fs)
 	}
-	ls := ListenerFindings([]StrayListener{{Port: 80, Path: "/r/server/a/bin"}, {Port: 81, Path: "/r/workspace/z/bin"}}, recs, "/r")
+	ls := ListenerFindings([]StrayListener{{Port: 80, Path: "/r/server/a/bin"}, {Port: 81, Path: "/r/workspace/z/bin"},
+		// the control service and the gateway program it supervises
+		{Port: 320, Path: "/r/.airctl/bin/airctl-1.0.1"}, {Port: 38503, Path: "/r/.airctl/libexec/gateway"}}, recs, "/r")
 	if len(ls) != 1 || ls[0].Subject != "/r/workspace/z/bin" {
 		t.Fatalf("%+v", ls)
+	}
+}
+
+// OwnPath covers AirCreach's own top-level directories, nothing beside
+// them (a sibling sharing the prefix included).
+func TestOwnPath(t *testing.T) {
+	for p, want := range map[string]bool{
+		"/r/.airctl": true, "/r/.airctl/etc/config.json": true, "/r/.airctl/libexec/gateway": true, "/r/backups/a/x.tar": true,
+		"/r/.airctlx": false, "/r/server/a": false, "/r": false, "/other/.airctl/bin/airctl-1": false,
+	} {
+		if OwnPath(p, "/r") != want {
+			t.Errorf("%s: %v", p, !want)
+		}
 	}
 }
 

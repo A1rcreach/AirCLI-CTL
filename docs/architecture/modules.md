@@ -346,6 +346,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 - 发现并报告**外部路径依赖**（服务用到的 `/aircreach/<kind>/<name>` 之外的路径）；
 - **只报告，从不阻止、从不修改**（不 chmod、不删、不停进程）；
 - 兼作**部署后健康检查**（`service.monitor.check NAME`）。
+- **AirCreach 自己的目录从不成为发现**（`domain/monitor.OwnPath`：根下的 `.airctl` 与 `backups`）：分类时它们是 System 栏；`UnitFindings` 不把指进这些目录的路径算作"指进根"（主机代理 `airctld.service` 与控制服务 unit 都从 `<root>/.airctl/bin/airctl-<release>` 启动）；`ListenerFindings` 不报告从这些目录运行的监听进程（控制服务及其监督的网关程序 `<root>/.airctl/libexec/gateway`）；`ExternalDeps` 不把服务进程碰到的这些目录里的文件算作外部依赖。没有服务记录认领、又指进根的其他 unit 与监听仍照常报告（`TestMonitorIgnoresOwnTree`）。
 
 ### 3.2 方案选择：inotify 浅层监视 + 定时全量扫描（不用 fanotify）
 
@@ -793,9 +794,9 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 #### 7.6.1 初始管理员（`admin install`）
 
 - 控制服务启动之后，`admin install` 以 root 经本机套接字 `ctl.sock`（root 在那里是管理员）查看账号库：账号库为空时建**唯一一个**平台管理员（角色 `admin`），默认名 `admin`，`--admin-user NAME` 指定别的名字（账号名规则，保留名 `root`、`control-service`、`remote-cli` 拒绝）。
-- 密码：`--admin-password-stdin` 从标准输入读一行（12–1024 个字符）；否则生成 24 个字符的随机密码（`ids.Random.Secret`），写进 `/etc/airctl/admin-initial-password`（root:root 0600），输出只给文件路径，密码不进日志、参数或环境变量。登录后用 `airctl identity passwd` 改掉并删掉该文件。
+- 密码：`--admin-password-stdin` 从标准输入读一行（12–1024 个字符）；否则生成 24 个字符的随机密码（`ids.Random.Secret`），写进 `<root>/.airctl/state/admin-initial-password`（root:root 0600），输出只给文件路径，密码不进日志、参数或环境变量。登录后用 `airctl identity passwd` 改掉并删掉该文件。
 - 幂等：账号库里已有任何账号（例如已有管理员 `aircreach`）时什么都不建、不改任何密码，只报告现有管理员；唯一例外是上次建了账号却没来得及设密码（账号库只有这一个无密码的管理员），这时补设密码。不按 Linux 系统用户批量建账号。
-- 控制服务还没运行（缺 `/etc/airctl/ctl-service.json` 或主密钥）时不建，提示配好后再执行一次 `admin install`。
+- 控制服务还没运行（缺 `<root>/.airctl/etc/ctl-service.json` 或主密钥）时不建，提示配好后再执行一次 `admin install`。
 
 ### 7.7 客户端 `internal/apiclient`、`internal/cli`（L6）
 
@@ -821,7 +822,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 - 升级（`gateway.Module.Gate`，零停机）：替换网关程序文件即升级，不需要任何命令。Gate 拿着与 `converge` 同一把锁，把上次通过的配置（`gateway_applied`，证书按 `gateway_placed` 的当前引用原样再落位到同一目标）加载进新的一代并对它自己的回环地址做健康检查，旧的一代此时照常服务；通过后 commit 让新的一代成为当前一代，之后的 apply 与落位循环只针对它（`converge` 拿锁后重新取当前一代）。从没 apply 过就只跑启动配置。Gate 失败不动 ctl.db、不动旧的一代。旧的一代收到 Caddy 管理接口的 `POST /stop`：不再接受新连接，在途请求在启动配置的 `grace_period`（控制服务配置 `gateway.grace_seconds`，默认 30 秒）内做完，监督者在此基础上再多等 5 秒。新旧两代共用 systemd 传来的同一对公网描述符，所以交接期间不丢连接。
 - 进程报告（`gateway.Module` 实现 `procsup.Observer`）：`Started` 发 `gateway.process_started`（data 为代号）并触发落位循环；`Exited` 发 `gateway.process_exited`（data 为退出状态）并通知管理员（error）；`Failed` 发 `gateway.process_failed`（data 为失败类别）并通知管理员，正文写明原因与下次尝试的时间；`Upgraded` 发 `gateway.upgraded`（data 为 `<旧代号>-><新代号>`）；`UpgradeFailed` 发 `gateway.upgrade_failed`（data 为失败类别）并通知管理员（error），正文写明旧的一代继续服务、修好或放回程序文件即可再试。每一代启动前都重新 `trustpath.Check` 网关程序，替换成不可信的文件就起不来。
 - 威胁模型见 architecture.md“网关与证书落位”：控制服务掌握管理接口，被攻破的控制服务本来就能让网关做任何事；落位根目录只许 tls 引用是控制服务侧的收紧，主机代理不再兜底这一层。
-- 配置：控制服务配置的 `gateway` 段：`program`（可省略，默认 `/usr/local/libexec/airctl/gateway`，即 AirCreach 自己安装和维护的内置网关程序；写别的绝对路径表示由运维自己提供和维护的程序；无论哪种，控制服务启动时 `trustpath.Check` 核对从 / 到它的整条链只归 root、组和其他人不可写）、`dir`（代际目录，默认 `/run/airctl-ctl/gateway`）、`grace_seconds`（升级时旧的一代收尾的时间，1–300，默认 30）。主机代理配置：`web.gateway_listen {http, https}`（两个不同的地址，`host:port` 或表示本机所有地址的 `:port`，端口任意，例如 `:8080` 与 `:320`；写进 socket unit，`:port` 写成 `ListenStream=<port>`；`admin install --gateway-http/--gateway-https` 直接写这两项；https 不在 443 时，80 端口的跳转带上该端口）；`placement` 段 `root`（必须是 `/run/<dir>/<name>`，即控制服务运行目录下，默认用法 `/run/airctl-ctl/certs`；落位文件属 `web.delegate_user`，所以要求有 `web` 段）。没有 `placement` 段时 `apply` 为 `AIR-UNSUPPORTED`。
+- 配置：控制服务配置的 `gateway` 段：`program`（可省略，默认 `<root>/.airctl/libexec/gateway`，即 AirCreach 自己安装和维护的内置网关程序；写别的绝对路径表示由运维自己提供和维护的程序；无论哪种，控制服务启动时 `trustpath.Check` 核对从 / 到它的整条链只归 root、组和其他人不可写）、`dir`（代际目录，默认 `/run/airctl-ctl/gateway`）、`grace_seconds`（升级时旧的一代收尾的时间，1–300，默认 30）。主机代理配置：`web.gateway_listen {http, https}`（两个不同的地址，`host:port` 或表示本机所有地址的 `:port`，端口任意，例如 `:8080` 与 `:320`；写进 socket unit，`:port` 写成 `ListenStream=<port>`；`admin install --gateway-http/--gateway-https` 直接写这两项；https 不在 443 时，80 端口的跳转带上该端口）；`placement` 段 `root`（必须是 `/run/<dir>/<name>`，即控制服务运行目录下，默认用法 `/run/airctl-ctl/certs`；落位文件属 `web.delegate_user`，所以要求有 `web` 段）。没有 `placement` 段时 `apply` 为 `AIR-UNSUPPORTED`。
 
 
 ### 7.8.1 内置服务管理（两层）
@@ -829,7 +830,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 airctl 自带的服务分两层管理：
 - 总览在服务模块：`service.builtin.list`（`airctl service builtin list`，RoleRead）列出它们（名称、unit、状态、主进程）并给出各自的管理命令。服务模块只读状态，不认识任何一个内置服务的细节；清单是 `service.Builtins`（`ctl` → `web.control_unit`）。网关不是 unit，不在清单里：它是控制服务的子进程，状态看 `gateway.status`。
 - 专属操作在所属模块：控制服务归系统模块（`system.control.restart`，先回执后重启，`app/module` 的 `SelfRestart`；网关随之重启）。
-- 网关程序的安装（`admin install`，`cmd/airctl/admin.go` 组合 `control/adapter/caddy.ProgramInstaller`）：网关模块开启（有 `web.gateway_listen`）时，生效的程序（控制服务配置的 `gateway.program`，没有则默认路径）若在受管目录 `/usr/local/libexec/airctl`（root 所有、0755）里，且缺失或不是本版本钉住的构建（`caddy.Pinned`：版本、每个平台归档的 SHA-512 与其中程序的 SHA-256），就按本机 `GOOS/GOARCH`（linux/amd64、linux/arm64）从官方发布页下载归档，两个摘要都核对通过后在同目录写临时文件、fsync、rename 原子替换（运行中的网关据此交接到新程序）；摘要不符拒绝安装，什么都不改。下载在改动主机之前进行，失败则整个安装中止。`--gateway-source` 换成 https 镜像或本地目录（同名归档，仍核对钉住的摘要），供内网与离线主机；`--gateway-program FILE` 或 `gateway.program` 指向受管目录之外时只核对信任链，绝不下载或改写，也绝不碰系统里其他同类程序及其 unit。单元测试用 httptest 与本地归档覆盖下载、核对与安装，从不访问外网。
+- 网关程序的安装（`admin install`，`cmd/airctl/admin.go` 组合 `control/adapter/caddy.ProgramInstaller`）：网关模块开启（有 `web.gateway_listen`）时，生效的程序（控制服务配置的 `gateway.program`，没有则默认路径）若在受管目录 `<root>/.airctl/libexec`（root 所有、0755）里，且缺失或不是本版本钉住的构建（`caddy.Pinned`：版本、每个平台归档的 SHA-512 与其中程序的 SHA-256），就按本机 `GOOS/GOARCH`（linux/amd64、linux/arm64）从官方发布页下载归档，两个摘要都核对通过后在同目录写临时文件、fsync、rename 原子替换（运行中的网关据此交接到新程序）；摘要不符拒绝安装，什么都不改。下载在改动主机之前进行，失败则整个安装中止。`--gateway-source` 换成 https 镜像或本地目录（同名归档，仍核对钉住的摘要），供内网与离线主机；`--gateway-program FILE` 或 `gateway.program` 指向受管目录之外时只核对信任链，绝不下载或改写，也绝不碰系统里其他同类程序及其 unit。单元测试用 httptest 与本地归档覆盖下载、核对与安装，从不访问外网。
 - 验收：world（`World.Gateway` 代替监督者，每一代是一个新的 fakecaddy）与真机 harness（控制服务配置 `gateway.program` 指向独立程序 `airctl-fakecaddy`，由控制服务经沙箱作为子进程运行；测试经管理接口 `GET /config/` 读当前配置）覆盖权限、重复主机、非回环上游、加载、加载失败回滚、子进程崩溃后重启并重新落位、控制服务重启后恢复。
 
 ### 7.8.2 站点证书
@@ -1187,7 +1188,7 @@ airctl metrics [--text]
 
 ### 12.1 职责与现状
 
-现状（代码）：配置是单个文件 `/etc/airctl/config.json`，由 `app/install` 里的 `Config`、`LoadConfig`、`ParseConfig` 严格解码（`DisallowUnknownFields`）并校验，`LoadConfig` 先要求文件 root:root、组和他人无权限；`privileged_services` 列出可以 root 身份运行的服务（注册与 drop-in 底线只对它们放开 root，其余底线不变，见 daemon-spi 7.3）；没有"环境"概念；`bus`（非系统 D-Bus 地址）与 `daemon --listen`（改用指定 socket）这两个开发开关混在正式配置和命令行里。
+现状（代码）：配置是单个文件 `<root>/.airctl/etc/config.json`，由 `app/install` 里的 `Config`、`LoadConfig`、`ParseConfig` 严格解码（`DisallowUnknownFields`）并校验，`LoadConfig` 先要求文件 root:root、组和他人无权限；`privileged_services` 列出可以 root 身份运行的服务（注册与 drop-in 底线只对它们放开 root，其余底线不变，见 daemon-spi 7.3）；没有"环境"概念；`bus`（非系统 D-Bus 地址）与 `daemon --listen`（改用指定 socket）这两个开发开关混在正式配置和命令行里。
 
 目标：
 1. 引入环境 `dev`/`staging`/`prod`；配置按环境分文件；
@@ -1204,14 +1205,14 @@ airctl metrics [--text]
 | L2 | `port` | 复用 `Files`；新增 `Environ`（`Lookup(key) (string, bool)`、`All() []string`，由 `os` 实现） |
 | L3b | `adapter/environ` | `port.Environ` 的 `os.Environ` 实现 |
 | 根 | `cmd/airctl` | 解析 `--env`，读文件（`host/files`）与环境变量（`adapter/environ`），调用 `config.Resolve`；`airctl admin config show` |
-| L4.1 | `app/install` | 安装时写入 `/etc/airctl/config.<env>.json` 与带 `--env` 的 unit；`Config` 类型迁到 `domain/config`（`install` 改为使用它，不留旧位置） |
+| L4.1 | `app/install` | 安装时写入 `<root>/.airctl/etc/config.<env>.json` 与带 `--env` 的 unit；`Config` 类型迁到 `domain/config`（`install` 改为使用它，不留旧位置） |
 | 测试 | `archtest` | 规则 `env-config`（§12.6） |
 
 `app/*` 用例模块不 import 配置：组合根把需要的值（根目录、ops 用户、间隔等）按原样传给它们。这样环境是组合根的事，模块不知道也不判断环境。
 
 ### 12.3 文件与优先级
 
-文件（`/etc/airctl/`，root:root）：`config.dev.json`、`config.staging.json`、`config.prod.json`；一台机器上可以同时放几份，但**一个主机代理实例只加载一份**，实例用的环境由 `--env` 决定。
+文件（`<root>/.airctl/etc/`，root:root）：`config.dev.json`、`config.staging.json`、`config.prod.json`；一台机器上可以同时放几份，但**一个主机代理实例只加载一份**，实例用的环境由 `--env` 决定。
 
 选择环境：`airctl daemon --env <env>`（安装时写进 unit 的 `ExecStart`）；`AIRCTL_ENV` 可以替代 `--env`；两者都没有 → 拒绝启动（不存在"默认环境"，避免静默落到 prod 或 dev）。
 
@@ -1223,7 +1224,7 @@ airctl metrics [--text]
 4. 内置默认值（按环境不同，见 §12.4）。
 
 
-严格规则：文件里有未知字段、`AIRCTL_*` 变量不对应任何字段（`AIRCTL_ENV` 与 `AIRCTL_CONFIG_DIR` 除外）、值类型或范围不对、环境变量试图覆盖 `dev` 段而环境不是 `dev`，都**拒绝启动**并在错误里写明来源（"文件 /etc/airctl/config.prod.json 的字段 x"、"环境变量 AIRCTL_X"）。
+严格规则：文件里有未知字段、`AIRCTL_*` 变量不对应任何字段（`AIRCTL_ENV` 与 `AIRCTL_CONFIG_DIR` 除外）、值类型或范围不对、环境变量试图覆盖 `dev` 段而环境不是 `dev`，都**拒绝启动**并在错误里写明来源（"文件 <root>/.airctl/etc/config.prod.json 的字段 x"、"环境变量 AIRCTL_X"）。
 
 ### 12.4 配置结构与按环境的规则
 
@@ -1414,7 +1415,7 @@ AirCLI-Web/
 
 **本地模式（`airctl ui`）**：以调用者本人运行，监听 `127.0.0.1:<随机端口>`，一次性 token 换 cookie；用调用者自己的 uid 连主机代理。
 
-**控制服务（`airctl ctl-service`，systemd 以专用账号运行，配置 `/etc/airctl/ctl-service.json`）**：浏览器经网关模块（Caddy 适配器渲染的普通反向代理）到控制服务。网关与 Caddy 不持有任何凭证，也不传任何身份头。
+**控制服务（`airctl ctl-service`，systemd 以专用账号运行，配置 `<root>/.airctl/etc/ctl-service.json`）**：浏览器经网关模块（Caddy 适配器渲染的普通反向代理）到控制服务。网关与 Caddy 不持有任何凭证，也不传任何身份头。
 
 - **登录**：`POST /api/login` → 控制服务以无令牌请求调用 `identity.login`；主机代理只接受控制服务账号（`web.delegate_user`）的这个请求，用 argon2id 校验 `identity_accounts` 里的口令（绑定了 TOTP 时用主密钥解开封存的密钥同时校验验证码；连续失败次数与锁定时长来自系统设置 `identity.login.max_failures`、`identity.login.lock_seconds`，默认 5 次、15 分钟），签发随机令牌（库里只存 sha256，绑定账号名与过期时间）。令牌放进 `airctl_session` cookie（HttpOnly、Secure、SameSite=Strict），不出现在响应体里。
 - **每个请求**：控制服务把 cookie 里的令牌放进 `api.Request.token`，`via=web`，确认头 `X-AirCreach-Confirm` 原样放进 `confirm`。控制服务按令牌逐请求解析主体（`identity.Bearer`）：令牌存在、未过期、被代表的账号存在且未停用，否则 `AIR-DENIED`。授权按该账号的角色求值：网页用户和他在 CLI 上的权限完全相同，root 级操作也可在网页上做，用 `critical` 档确认。
@@ -1429,27 +1430,27 @@ AirCLI-Web/
 | 模式 | 主机代理配置 `web.channel` | 控制服务配置 `agent` | 校验 |
 |---|---|---|---|
 | unix（默认） | `{"mode":"unix"}` | `{"mode":"unix","socket":"/run/airctl/api.sock"}` | SO_PEERCRED 认出控制服务账号 |
-| tcp（双向 TLS） | `{"mode":"tcp","listen":"0.0.0.0:7443","cert_file":"/etc/airctl/link.pem"}` | `{"mode":"tcp","addr":"ctl-host:7443","cert_file":"/etc/airctl/link.pem"}` | TLS 1.3 双向认证：客户端证书须由主机代理的内部通道 CA 签发、CN 为 `aircontrol-service-ctl`、序列号是该内部通道当前未吊销的那张；主机代理证书按名字 `airctld` 校验 |
+| tcp（双向 TLS） | `{"mode":"tcp","listen":"0.0.0.0:7443","cert_file":"/aircreach/.airctl/etc/link.pem"}` | `{"mode":"tcp","addr":"ctl-host:7443","cert_file":"/aircreach/.airctl/etc/link.pem"}` | TLS 1.3 双向认证：客户端证书须由主机代理的内部通道 CA 签发、CN 为 `aircontrol-service-ctl`、序列号是该内部通道当前未吊销的那张；主机代理证书按名字 `airctld` 校验 |
 
-传输必须显式选择；选 tcp 必须写 `cert_file`（`/etc/airctl` 下），可以监听任意地址。认证只有两种：unix 靠内核，tcp 靠双向 TLS，没有共享密钥。
+传输必须显式选择；选 tcp 必须写 `cert_file`（`<root>/.airctl/etc` 下），可以监听任意地址。认证只有两种：unix 靠内核，tcp 靠双向 TLS，没有共享密钥。
 
 **内部通道 CA**（`internal/app/linkca`，只在主机代理）：
 
 - **材料**：`<state>/linkca/` 下 `ca.pem`（CA 证书，ECDSA P-256，十年）、`ca.key.cred`（CA 私钥，经 systemd-creds 封存；只有 `linkca` 调用 `spi.Creds.Open`，archtest 规则 `creds-open`）、`issued.json`（签发与吊销记录，root 0600）。签发记录不进 airctl.db：恢复数据库不能把吊销的证书恢复成有效。
-- **客户端证书包**：`cert_file` 是一个文件，依次为客户端证书、`EC PRIVATE KEY`、CA 证书，root:<控制服务组> 0640，原子写，证书与私钥不会错配；必须在 `/etc/airctl` 下。启动时没有包或 7 天内到期就签发（90 天有效），之后每小时检查一次续期。控制服务每次拨号重新读包，轮换与续期对下一次拨号生效。
+- **客户端证书包**：`cert_file` 是一个文件，依次为客户端证书、`EC PRIVATE KEY`、CA 证书，root:<控制服务组> 0640，原子写，证书与私钥不会错配；必须在 `<root>/.airctl/etc` 下。启动时没有包或 7 天内到期就签发（90 天有效），之后每小时检查一次续期。控制服务每次拨号重新读包，轮换与续期对下一次拨号生效。
 - **续期与吊销**：证书只经 `Link.Rotate` 一个入口更换，它持有一把锁，比对“当前序列号仍是预期的那张”后签发下一张并吊销之前的全部。每小时的续期（`Link.Renewals` → `Ensure`）在到期前 7 天调用它；管理员发现证书包泄露时用 `airctl cert channel revoke ctl --serial HEX --reason TEXT`（op `cert.channel.revoke`，仅管理员、按住确认、只读模式拒绝）：控制服务的 cert 模块经 `Planner.Change` 发一步计划（意图 `linkca.issue`，目标 `ctl`，expect 为被吊销的序列号，不带载荷），主机代理在同一把锁里先登记撤销（备份 `issued.json` 与证书包），再生成新私钥、签发并原子写新证书包；吊销即换发，控制服务内部通道不会没有证书，控制服务下次拨号读新包。计划提交后 Finisher 写事件 `cert.channel_revoked`（`{request_id, op_id, by, via, link, serial, fingerprint, generation, new_serial, new_fingerprint, new_generation, reason}`）并通知管理员（去重键 `cert.channel_revoked:<serial>`）；请求合法但没吊销成（序列号不是当前、计划失败或回滚）发 `cert.channel_revoke_failed`（带 code）。`airctl cert channel list`（`cert.channel.list`）列出 ctl 的全部证书与指纹。`system.config.show` 里各内部通道的 `current` 是证书的签发代数。
 - **吊销立即生效**：准入时主机代理把对端证书记进连接（`access.Peer.Cert{Link, Serial}`），之后每读到一个请求帧、每写一个流式中间帧之前都再问一次 `CA.Valid`（与握手同一个判断）；无效就回 `AIR-DENIED`（certificate revoked）并关闭连接。已经在处理的请求照常收到最终回复（吊销请求本身多半就在被吊销的连接上），`system.events` 流在下一帧结束。`issued.json` 的读取按文件身份（设备、inode、大小、mtime 纳秒）缓存，文件被原子替换或被计划撤销恢复后下一次查询重新读；来源仍然只有这个文件。
 - **服务端证书**：只在内存里，30 天有效，到期前 7 天换新。
 - 带明文的 plan 仍然只走本机 unix 内部通道：双向 TLS 内部通道的 `Private()` 为 false，主机代理对任何 TCP 对端都拒绝。
 
 **系统分区**：主机代理与控制服务来自配置文件的设置归在 system 组：`airctl system config show`（op `system.config.show`，仅管理员）按分区列出主机代理（root、socket、unit 目录、对账间隔、远程 CLI 监听与会话期）、控制服务（unit、委托账号、会话期、只读开关、内部通道方式与监听、OIDC issuer）和各已配置内部通道的证书代数；不含任何密钥材料。同组还有 `system control restart`。改它们是改配置文件并重启主机代理。可在运行时改的设置全部走 `setting.*`（`airctl setting`，见 §7 `control/app/setting`），例如 `airctl setting system set identity.oidc.rotation_grace_seconds 1800`（仅管理员、网页上按住确认）。
-**远程 CLI**（另一台机器上的 airctl）：入口在控制服务。控制服务配置 `remote_cli` 段 `{"listen":"0.0.0.0:7445","cert_file":"/etc/airctl/remote.pem","session_ttl_seconds":28800}` 后多开一个 TCP 监听（`control/server.Remote`），准入是双向 TLS（见下）。主机代理配置的 `remote_cli` 段只剩 `cert_file`（内部通道 CA 签发与续期入口证书包用，要求有 `web` 段）。准入后每个请求必须 `via=remote-cli`、不带确认与代理身份；不带令牌只能登录（`identity.login`），带令牌按会话解析为该账号（`Delegate=remote-cli`），授权与本机 CLI 相同，主机代理操作照常经内部通道转发。会话有效期取控制服务的 `remote_cli.session_ttl_seconds`。客户端：`airctl --remote 主机:7445 --remote-cert ~/.config/airctl/remote.pem --remote-cert-key ~/.config/airctl/remote.key identity login 账号`（也可用环境变量 `AIRCTL_REMOTE`、`AIRCTL_REMOTE_CERT`、`AIRCTL_REMOTE_CERT_KEY`），令牌存 `~/.config/airctl/session`（`0600`，不打印）；`identity logout` 删除会话与令牌文件。
+**远程 CLI**（另一台机器上的 airctl）：入口在控制服务。控制服务配置 `remote_cli` 段 `{"listen":"0.0.0.0:7445","cert_file":"/aircreach/.airctl/etc/remote.pem","session_ttl_seconds":28800}` 后多开一个 TCP 监听（`control/server.Remote`），准入是双向 TLS（见下）。主机代理配置的 `remote_cli` 段只剩 `cert_file`（内部通道 CA 签发与续期入口证书包用，要求有 `web` 段）。准入后每个请求必须 `via=remote-cli`、不带确认与代理身份；不带令牌只能登录（`identity.login`），带令牌按会话解析为该账号（`Delegate=remote-cli`），授权与本机 CLI 相同，主机代理操作照常经内部通道转发。会话有效期取控制服务的 `remote_cli.session_ttl_seconds`。客户端：`airctl --remote 主机:7445 --remote-cert ~/.config/airctl/remote.pem --remote-cert-key ~/.config/airctl/remote.key identity login 账号`（也可用环境变量 `AIRCTL_REMOTE`、`AIRCTL_REMOTE_CERT`、`AIRCTL_REMOTE_CERT_KEY`），令牌存 `~/.config/airctl/session`（`0600`，不打印）；`identity logout` 删除会话与令牌文件。
 
 **远程 CLI 的信任方式（双向 TLS）**：
 
 | 主机代理 `remote_cli` | 控制服务 `remote_cli` | 客户端 |
 |---|---|---|
-| `{"cert_file":"/etc/airctl/remote.pem"}` | `{"listen":"0.0.0.0:7445","cert_file":"/etc/airctl/remote.pem",...}`，任意地址 | `--remote-cert-key` 自己的私钥（0600）+ `--remote-cert` 内部通道 CA 签的证书 |
+| `{"cert_file":"/aircreach/.airctl/etc/remote.pem"}` | `{"listen":"0.0.0.0:7445","cert_file":"/aircreach/.airctl/etc/remote.pem",...}`，任意地址 | `--remote-cert-key` 自己的私钥（0600）+ `--remote-cert` 内部通道 CA 签的证书 |
 
 - 主机代理的内部通道 CA 给入口签服务端证书包（名字 `airctl-remote`，root:<控制服务组> 0640）。客户端不查服务端证书的吊销，所以入口证书是短证书：有效期 24 小时，主机代理每小时检查一次，剩不到 12 小时就换新。换新不吊销旧证书，**入口私钥泄露后的暴露窗口最长 24 小时**（到旧证书自然过期为止）。控制服务每次握手重读这个包。
 - 远端主机：`airctl cert remote-cli request --key FILE` 在本机生成 ECDSA P-256 私钥（0600，已存在就沿用）并打印证书请求；私钥从不离开远端主机。
@@ -1596,7 +1597,7 @@ CREATE TABLE plugins(
 
 ### 15.1 现状
 
-`airctl admin install` 兼管首次安装与升级（"install or upgrade to this binary"）：对将被改动的路径与两个 unit 的状态做快照（`port.Snapshots`）→ 写 `/usr/local/lib/airctl/airctl-<release>` → 原子替换 `/usr/local/bin/airctl` 链接 → 写配置与 unit → D-Bus `Reload`/`Enable`/`Start(socket)`/`Restart(service)`。已经具备的关键性质：
+`airctl admin install` 兼管首次安装与升级（"install or upgrade to this binary"）：对将被改动的路径与两个 unit 的状态做快照（`port.Snapshots`）→ 写 `<root>/.airctl/bin/airctl-<release>` → 原子替换 `/usr/local/bin/airctl` 链接 → 写配置与 unit → D-Bus `Reload`/`Enable`/`Start(socket)`/`Restart(service)`。已经具备的关键性质：
 - `airctld.socket` 由 systemd 持有（`Accept=no`），`install` 只 `Start` 它、不重启；`airctld.service` 是 `Requires=airctld.socket` 的 `Type=notify` 服务，所以重启服务时监听 socket 不关闭，连接请求在内核队列里等待，**不会被拒绝**；
 - 数据库不被安装/回滚触碰；`rollback` 把快照逐条还原。
 

@@ -21,9 +21,9 @@ import (
 // bundle file and verifies the host agent by its link name; a missing bundle
 // is the host agent being unavailable.
 func TestMutualTLSLinkDial(t *testing.T) {
-	fs := hostfake.NewFiles("/state", "/etc/airctl")
+	fs := hostfake.NewFiles("/state", "/aircreach/.airctl/etc")
 	ca := newCA(t, fs, "/state/linkca")
-	ctl := &linkca.Link{CA: ca, Name: "ctl", File: "/etc/airctl/ctl.pem", GID: 900}
+	ctl := &linkca.Link{CA: ca, Name: "ctl", File: "/aircreach/.airctl/etc/ctl.pem", GID: 900}
 	if err := ctl.Ensure(); err != nil {
 		t.Fatal(err)
 	}

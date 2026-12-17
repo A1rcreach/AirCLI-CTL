@@ -24,7 +24,7 @@ func TestInstallRefusesLegacySystem(t *testing.T) {
 	var out bytes.Buffer
 	acc := hostfake.NewAccounts(fs)
 	in := &Installer{Units: hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir)), Directory: acc, Users: acc, Groups: acc,
-		Files: fs, Snapshots: &snaps{}, Config: cfg, ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
+		Files: fs, Snapshots: &snaps{}, Config: cfg, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
 	_, err := in.Install(context.Background())
 	if err == nil || !strings.Contains(err.Error(), ".system") {
 		t.Fatalf("want refuse .system, got %v", err)
@@ -40,7 +40,7 @@ func TestInstallRefusesLegacyLibDir(t *testing.T) {
 	var out bytes.Buffer
 	acc := hostfake.NewAccounts(fs)
 	in := &Installer{Units: hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir)), Directory: acc, Users: acc, Groups: acc,
-		Files: fs, Snapshots: &snaps{}, Config: cfg, ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
+		Files: fs, Snapshots: &snaps{}, Config: cfg, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
 	_, err := in.Install(context.Background())
 	if err == nil || !strings.Contains(err.Error(), layout.LegacyLibDir) {
 		t.Fatalf("want refuse %s, got %v", layout.LegacyLibDir, err)
@@ -54,7 +54,7 @@ func TestReinstallRefusesLegacySystem(t *testing.T) {
 	acc := hostfake.NewAccounts(fs)
 	sn := &snaps{}
 	in := &Installer{Units: hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir)), Directory: acc, Users: acc, Groups: acc,
-		Files: fs, Snapshots: sn, Config: cfg, ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
+		Files: fs, Snapshots: sn, Config: cfg, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
 	if _, err := in.Install(context.Background()); err != nil {
 		t.Fatalf("install: %v", err)
 	}
@@ -76,7 +76,7 @@ func TestUninstallRefusesLegacySystem(t *testing.T) {
 	var out bytes.Buffer
 	acc := hostfake.NewAccounts(fs)
 	in := &Installer{Units: hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir)), Directory: acc, Users: acc, Groups: acc,
-		Files: fs, Snapshots: &snaps{}, Config: cfg, ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
+		Files: fs, Snapshots: &snaps{}, Config: cfg, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
 	if _, err := in.Install(context.Background()); err != nil {
 		t.Fatalf("install: %v", err)
 	}

@@ -298,7 +298,7 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 | 校验 | 主机代理按白名单解析渲染结果 | 主机代理渲染时顺手校验 |
 
 **控制服务渲染，主机代理守底线。** 底线写在 `domain/machine`，内容固定，不随业务变：
-- drop-in 只允许白名单里的指令；`User=root`、`User=0` 或留空（等于 root）、去掉加固项、`PrivilegeEscalation` 一类指令一律拒绝，除非这个服务在主机代理配置里列为特权服务（`/etc/airctl/config.json` 的 `privileged_services`，只有 root 改得了）；
+- drop-in 只允许白名单里的指令；`User=root`、`User=0` 或留空（等于 root）、去掉加固项、`PrivilegeEscalation` 一类指令一律拒绝，除非这个服务在主机代理配置里列为特权服务（`<root>/.airctl/etc/config.json` 的 `privileged_services`，只有 root 改得了）；
 - ExecStart 的程序必须在服务自己的目录下，或者在系统目录（`/usr`、`/bin`）里；
 - 文件路径必须在允许的根下，属主和模式不宽于规则；
 - sshd 片段只允许白名单选项；
@@ -306,7 +306,7 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 
 这样，即使控制服务被攻破，最坏也只能在底线以内改服务，拿不到 root。
 
-底线的实现：sshd 片段（`sshdconf.CheckDropIn`，允许表与控制服务渲染共用 L0 `internal/sshdconf`）；unit drop-in（`domain/machine.CheckDropIn`，执行器 `app/plan.DropIns`）：只写 `.service`、受保护 unit 不写、白名单指令、`User=` 非 root、加固项必须在且不放宽（`NoNewPrivileges` 可为 `no`）、`CapabilityBoundingSet=` 与 `SupplementaryGroups=` 必须置空、恰好一条 ExecStart 且程序在受管根或 `/usr`、`/bin` 下、不允许 `+`/`!` 等前缀。特权服务例外（`privileged_services`）：只放开"可以用 root 身份运行"——注册时 `service.register` 对列出的服务登记 root:root 豁免 `CheckRunAs`，drop-in 可写 `User=root`/`Group=root`（`Run` 按该 unit 的注册服务名权威判定，`Check` 按 unit 名预检）；白名单、加固项、ExecStart 位置、程序链封存、服务目录 root 所有且组/他人不可写全部照旧（root 身份本身就是例外，必过这两道检查）。`/etc/airctl/config.json` 必须是 root:root 且组和他人无任何权限，否则主机代理拒绝启动（`install.LoadConfig`）。
+底线的实现：sshd 片段（`sshdconf.CheckDropIn`，允许表与控制服务渲染共用 L0 `internal/sshdconf`）；unit drop-in（`domain/machine.CheckDropIn`，执行器 `app/plan.DropIns`）：只写 `.service`、受保护 unit 不写、白名单指令、`User=` 非 root、加固项必须在且不放宽（`NoNewPrivileges` 可为 `no`）、`CapabilityBoundingSet=` 与 `SupplementaryGroups=` 必须置空、恰好一条 ExecStart 且程序在受管根或 `/usr`、`/bin` 下、不允许 `+`/`!` 等前缀。特权服务例外（`privileged_services`）：只放开"可以用 root 身份运行"——注册时 `service.register` 对列出的服务登记 root:root 豁免 `CheckRunAs`，drop-in 可写 `User=root`/`Group=root`（`Run` 按该 unit 的注册服务名权威判定，`Check` 按 unit 名预检）；白名单、加固项、ExecStart 位置、程序链封存、服务目录 root 所有且组/他人不可写全部照旧（root 身份本身就是例外，必过这两道检查）。`<root>/.airctl/etc/config.json` 必须是 root:root 且组和他人无任何权限，否则主机代理拒绝启动（`install.LoadConfig`）。
 
 ---
 

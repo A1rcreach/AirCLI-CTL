@@ -19,8 +19,8 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | `/aircreach/.system/state/audit.jsonl`、`/aircreach/inventory/audit.jsonl`、`audit-gaps.jsonl`、`events.jsonl` | 旧审计链与事件 | 表 `audit`（ctl.db）、`exec_log` / `events`（airctl.db；新链从 seq 1 开始） | 不迁移：归档为只读文件（`/aircreach/backups/legacy-audit-<日期>/`），新链独立 |
 | `~user/.ssh/authorized_keys` 里旧版加的密钥 | 托管密钥 | 表 `sshkeys` | 新版把未登记的密钥显示为 external（只读）；需要托管的：先从 authorized_keys 删掉该行，再 `sshkey add`（文件里已有同一把时 `sshkey add` 会报 AIR-CONFLICT），见 §4 |
 | `/etc/sudoers.d/airctl-<user>` | 用户 sudo 授权 drop-in | 同名文件（新版沿用 `airctl-<user>` 命名） | 无需改文件；`airctl host-user sudo revoke/grant` 可直接管理 |
-| `/aircreach/inventory/identity.json`、`observed.json` | ops 身份、探测快照 | 无（新版从 `/etc/airctl/config.json` 读 ops，live 状态实时查） | 不迁移，归档后删除 |
-| `/aircreach/.system/airctl/`、`/usr/local/bin/airctl` 软链 | 旧控制程序 | `/usr/local/lib/airctl/airctl-<版本>` + 软链 | `admin install` 会把软链改指新二进制；旧目录在观察期结束后手动删除 |
+| `/aircreach/inventory/identity.json`、`observed.json` | ops 身份、探测快照 | 无（新版从 `<root>/.airctl/etc/config.json` 读 ops，live 状态实时查） | 不迁移，归档后删除 |
+| `/aircreach/.system/airctl/`、`/usr/local/bin/airctl` 软链 | 旧控制程序 | `<root>/.airctl/bin/airctl-<版本>` + 软链 | `admin install` 会把软链改指新二进制；旧目录在观察期结束后手动删除 |
 | `/etc/sudoers.d/airctl`（`ALL ALL=(ops) NOPASSWD`）、`/etc/sudoers.d/ops-airctl`（旧版） | 旧提权规则 | 无（D3：不再有任何 airctl sudoers 规则） | 手动删除，见 §2 |
 | `/etc/systemd/system/airctl-broker.socket`、`airctl-broker@.service` | 旧 broker | `airctld.socket` + `airctld.service` | 手动停用并删除，见 §2 |
 
@@ -82,7 +82,7 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 
 1. 管理员 `airctl notify list --unread`、`airctl notify read --all`；`airctl identity whoami` 显示未读数。
 2. 浏览器查看：经控制服务的网页控制台（域名与网关见网关一节）；`airctl ui` 已删除。
-3. 外发通道在控制服务配置 `/etc/airctl/ctl-service.json` 的 `notify_channels` 配置；目前没有可用的外发通道（`email` 未实现，配置了控制服务会拒绝启动），保持为空。
+3. 外发通道在控制服务配置 `<root>/.airctl/etc/ctl-service.json` 的 `notify_channels` 配置；目前没有可用的外发通道（`email` 未实现，配置了控制服务会拒绝启动），保持为空。
 
 ## 4. 没有命令的登记动作（直接写库）
 
@@ -93,7 +93,7 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 3. 按需执行（`sqlite3 /aircreach/.system/state/ctl.db`）：
    - 组（来自 groups.json，组必须已在 /etc/group）：`INSERT INTO host_groups(name, created_at) VALUES('''<组>'', strftime('''%s''',''now''));`
    - 旧版创建的登录用户 / bot（bot = bots 组成员）：`INSERT INTO host_users(name, kind, created_at) VALUES('''<用户>'', ''human''|''bot''|''system'', strftime('''%s''',''now''));`
-4. `chmod 600 /aircreach/.system/state/ctl.db; chown root:root /aircreach/.system/state/ctl.db`；`chmod 600 /etc/airctl/config.json; chown root:root /etc/airctl/config.json`（不是 root 独占时主机代理拒绝启动），先起主机代理再起控制服务：`systemctl start airctld.socket airctld.service airctl.service`
+4. `chmod 600 /aircreach/.system/state/ctl.db; chown root:root /aircreach/.system/state/ctl.db`；`chmod 600 <root>/.airctl/etc/config.json; chown root:root <root>/.airctl/etc/config.json`（不是 root 独占时主机代理拒绝启动），先起主机代理再起控制服务：`systemctl start airctld.socket airctld.service airctl.service`
 5. `airctl audit exec flush`，并在维护记录里写明直接写库的时间和内容（这几条不在审计链里）。
 
 托管密钥：对每个要托管的密钥，保持另一个 SSH 会话不断开，先从 `~USER/.ssh/authorized_keys` 删掉该行，再执行 `airctl sshkey add USER --key "<原行>" --name <名>`（文件里已有同一把时 `sshkey add` 会报 AIR-CONFLICT，不会重复写）。
@@ -140,7 +140,7 @@ CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT N
   expires_at INTEGER NOT NULL);
 ```
 
-要启用时在 `/etc/airctl/config.json` 的 `web` 段加 `"oidc_issuer": "https://<控制台域名>"`（不带结尾斜杠），重启主机代理；启动时自动为 EdDSA、ES256、RS256 各生成一把签名密钥（经 systemd-creds 加密入库）。然后 `airctl identity oidc client create ID --redirect-uri URI`（网页应用）或 `--account 账号`（探针等服务，client credentials）登记客户端，可加 `--sign-alg EdDSA|ES256|RS256`（默认 EdDSA）；机密客户端的密钥只显示这一次。`airctl identity oidc key list [--alg A]` 查看密钥，`airctl identity oidc key rotate --alg A` 只轮换一种算法。
+要启用时在 `<root>/.airctl/etc/config.json` 的 `web` 段加 `"oidc_issuer": "https://<控制台域名>"`（不带结尾斜杠），重启主机代理；启动时自动为 EdDSA、ES256、RS256 各生成一把签名密钥（经 systemd-creds 加密入库）。然后 `airctl identity oidc client create ID --redirect-uri URI`（网页应用）或 `--account 账号`（探针等服务，client credentials）登记客户端，可加 `--sign-alg EdDSA|ES256|RS256`（默认 EdDSA）；机密客户端的密钥只显示这一次。`airctl identity oidc key list [--alg A]` 查看密钥，`airctl identity oidc key rotate --alg A` 只轮换一种算法。
 
 `airctl system settings` 命令已删除：配置文件部分改用 `airctl system config show`，运行时设置改用 `airctl setting`（见 7.2.1）。脚本里的调用要改。
 
@@ -182,7 +182,7 @@ COMMIT;
 
 ### 7.3 远程 CLI（可选，无 schema 变更）
 
-要让其他机器上的 airctl 接入：主机代理配置 `/etc/airctl/config.json` 加 `"remote_cli": {"cert_file": "/etc/airctl/remote.pem"}`，控制服务配置加 `"remote_cli": {"listen": "0.0.0.0:7445", "cert_file": "/etc/airctl/remote.pem", "session_ttl_seconds": 28800}`，重启两者；入口的证书包由主机代理生成。每台远端主机生成私钥与证书请求（`airctl cert remote-cli request --key ~/.config/airctl/remote.key > req.csr`），管理员签发（`airctl cert remote-cli issue <名字> --csr req.csr --out remote.crt`）后，远程用户执行 `airctl --remote <地址>:7445 --remote-cert remote.crt --remote-cert-key ~/.config/airctl/remote.key identity login 账号`。账号须先有口令（`airctl identity passwd 账号`）。
+要让其他机器上的 airctl 接入：主机代理配置 `<root>/.airctl/etc/config.json` 加 `"remote_cli": {"cert_file": "/aircreach/.airctl/etc/remote.pem"}`，控制服务配置加 `"remote_cli": {"listen": "0.0.0.0:7445", "cert_file": "/aircreach/.airctl/etc/remote.pem", "session_ttl_seconds": 28800}`，重启两者；入口的证书包由主机代理生成。每台远端主机生成私钥与证书请求（`airctl cert remote-cli request --key ~/.config/airctl/remote.key > req.csr`），管理员签发（`airctl cert remote-cli issue <名字> --csr req.csr --out remote.crt`）后，远程用户执行 `airctl --remote <地址>:7445 --remote-cert remote.crt --remote-cert-key ~/.config/airctl/remote.key identity login 账号`。账号须先有口令（`airctl identity passwd 账号`）。
 
 ### 7.4 `web.control_unit` 有默认值 `airctl.service`
 
@@ -204,11 +204,11 @@ airctl 不做改名迁移。升级前手工停用并删除旧的 `/etc/systemd/s
 
 ### 7.7 控制服务内部通道用双向 TLS（可选，无 schema 变更）
 
-要让控制服务经非回环地址连到主机代理：主机代理配置 `web.channel` 写 `{"mode":"tcp","listen":"<地址:端口>","cert_file":"/etc/airctl/link.pem"}`，控制服务配置 `agent` 写 `{"mode":"tcp","addr":"<主机代理主机:端口>","cert_file":"/etc/airctl/link.pem"}`（两份配置都没有 `trust` 与 `key_file`）。不需要手工生成任何东西：主机代理启动时在 `<state>/linkca/` 建内部通道 CA（私钥经 systemd-creds 封存），并把控制服务的证书包写到 `cert_file`（root:<控制服务账号主组> 0640），到期前自动换新。控制服务在另一台机器时，把这个文件原样复制到那台机器的同一路径、同样属主与模式；证书换新后要重新复制，管理员用 `airctl cert channel revoke ctl --serial <当前序列号> --reason <原因>` 吊销并换发之后也要重新复制。
+要让控制服务经非回环地址连到主机代理：主机代理配置 `web.channel` 写 `{"mode":"tcp","listen":"<地址:端口>","cert_file":"/aircreach/.airctl/etc/link.pem"}`，控制服务配置 `agent` 写 `{"mode":"tcp","addr":"<主机代理主机:端口>","cert_file":"/aircreach/.airctl/etc/link.pem"}`（两份配置都没有 `trust` 与 `key_file`）。不需要手工生成任何东西：主机代理启动时在 `<state>/linkca/` 建内部通道 CA（私钥经 systemd-creds 封存），并把控制服务的证书包写到 `cert_file`（root:<控制服务账号主组> 0640），到期前自动换新。控制服务在另一台机器时，把这个文件原样复制到那台机器的同一路径、同样属主与模式；证书换新后要重新复制，管理员用 `airctl cert channel revoke ctl --serial <当前序列号> --reason <原因>` 吊销并换发之后也要重新复制。
 
 ### 7.8 远程 CLI 只用双向 TLS（无 schema 变更）
 
-两份配置的 `remote_cli` 都不再有 `trust` 与 `key_file`，认证只有双向 TLS（带着这两个字段启动会被拒绝）：主机代理配置 `"remote_cli":{"cert_file":"/etc/airctl/remote.pem"}`，控制服务配置 `"remote_cli":{"listen":"<地址:端口>","cert_file":"/etc/airctl/remote.pem","session_ttl_seconds":...}`，重启主机代理再重启控制服务；入口的证书包由主机代理生成。每台远端主机：`airctl cert remote-cli request --key ~/.config/airctl/remote.key > req.csr`，把 req.csr 交给管理员；管理员 `airctl cert remote-cli issue <名字> --csr req.csr --out remote.crt`，把 remote.crt（只含证书与 CA 证书，不含私钥）交回；远端以后用 `--remote <地址:端口> --remote-cert-key ~/.config/airctl/remote.key --remote-cert remote.crt`（或 `AIRCTL_REMOTE_CERT_KEY`/`AIRCTL_REMOTE_CERT`）。早先的共享内部通道密钥文件（`/etc/airctl/remote.key`、`link.key`）不再使用，可以删掉。
+两份配置的 `remote_cli` 都不再有 `trust` 与 `key_file`，认证只有双向 TLS（带着这两个字段启动会被拒绝）：主机代理配置 `"remote_cli":{"cert_file":"/aircreach/.airctl/etc/remote.pem"}`，控制服务配置 `"remote_cli":{"listen":"<地址:端口>","cert_file":"/aircreach/.airctl/etc/remote.pem","session_ttl_seconds":...}`，重启主机代理再重启控制服务；入口的证书包由主机代理生成。每台远端主机：`airctl cert remote-cli request --key ~/.config/airctl/remote.key > req.csr`，把 req.csr 交给管理员；管理员 `airctl cert remote-cli issue <名字> --csr req.csr --out remote.crt`，把 remote.crt（只含证书与 CA 证书，不含私钥）交回；远端以后用 `--remote <地址:端口> --remote-cert-key ~/.config/airctl/remote.key --remote-cert remote.crt`（或 `AIRCTL_REMOTE_CERT_KEY`/`AIRCTL_REMOTE_CERT`）。早先的共享内部通道密钥文件（`<root>/.airctl/etc/remote.key`、`link.key`）不再使用，可以删掉。
 
 ### 7.9 服务的运行时变体（S1）：契约的运行方式并进 `runtime` 变体
 
@@ -665,9 +665,9 @@ PRAGMA foreign_key_check;
 ```
    `foreign_key_check` 必须没有输出。
 5. 配置键直接改名，不留别名（带旧键启动会被严格解码拒绝）：
-   - 主机代理 `/etc/airctl/config.json`：`web.link` → `web.channel`（内容不变：`{"mode":"unix"}` 或 `{"mode":"tcp","listen":"…","cert_file":"…"}`），`web.ctl_unit` → `web.control_unit`。
-   - 控制服务 `/etc/airctl/ctl-service.json`：`daemon` → `agent`（内容不变）。
-   - 证书文件名 `/etc/airctl/link.pem`、`<state>/linkca/` 目录和 `issued.json` 的内容不变，不需要动。
+   - 主机代理 `<root>/.airctl/etc/config.json`：`web.link` → `web.channel`（内容不变：`{"mode":"unix"}` 或 `{"mode":"tcp","listen":"…","cert_file":"…"}`），`web.ctl_unit` → `web.control_unit`。
+   - 控制服务 `<root>/.airctl/etc/ctl-service.json`：`daemon` → `agent`（内容不变）。
+   - 证书文件名 `<root>/.airctl/etc/link.pem`、`<state>/linkca/` 目录和 `issued.json` 的内容不变，不需要动。
 6. 远程 CLI 的调用方：命令行参数 `--link-cert`、`--link-cert-key` 改为 `--remote-cert`、`--remote-cert-key`，环境变量 `AIRCTL_LINK_CERT`、`AIRCTL_LINK_CERT_KEY` 改为 `AIRCTL_REMOTE_CERT`、`AIRCTL_REMOTE_CERT_KEY`；审计查询参数 `--subject` 改为 `--account`（`airctl audit authz list|exec list`、`airctl access explain`）。旧脚本和远程机器的环境文件要同步改。
 7. 先起主机代理再起控制服务，以 root 按第 3 步的归档重建（root 在本机套接字上总是管理员；账号名必须与归档里的完全相同，审计、通知等按账号名记录的内容才能对上）：
    - 账号：`n2-identity_accounts-<日期>.json` 的每一行 `airctl identity account create <user> [--host <host_user>] [--note '<note>']`（旧表的账号列名是 `user`），`disabled` 为 1 的再 `airctl identity account disable <user>`。口令不能从归档恢复：需要网页登录的账号用 `airctl identity passwd <user>` 重新设置；绑定过 TOTP 的账号由本人 `airctl identity totp begin`/`confirm` 重新绑定。旧会话全部失效，所有人重新登录。

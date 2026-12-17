@@ -21,6 +21,13 @@ type snaps struct {
 	m        *port.Manifest
 }
 
+// configFile and ctlConfigFile are the configuration files of the
+// default root the tests install into.
+var (
+	configFile    = layout.Layout{Root: layout.DefaultRoot}.Config()
+	ctlConfigFile = layout.Layout{Root: layout.DefaultRoot}.CTLServiceConfig()
+)
+
 func (s *snaps) Take(v string, now time.Time, files, dirs []string, units []port.UnitState) (*port.Manifest, error) {
 	s.taken = append(append(s.taken, files...), dirs...)
 	s.m = &port.Manifest{ID: "s1", Version: v, CreatedAt: now, Units: units}
@@ -46,7 +53,7 @@ func TestInstallLayoutAndRollback(t *testing.T) {
 	var out bytes.Buffer
 	acc := hostfake.NewAccounts(fs)
 	in := &Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Files: fs, Snapshots: sn, Config: cfg,
-		ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
+		Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
 	ctx := context.Background()
 	if _, err := in.Install(ctx); err != nil {
 		t.Fatalf("install: %v\n%s", err, out.String())
@@ -64,6 +71,21 @@ func TestInstallLayoutAndRollback(t *testing.T) {
 	}
 	if !contains(sn.taken, l.Secrets()) || !contains(sn.taken, BinLink) {
 		t.Fatalf("snapshot misses paths: %v", sn.taken)
+	}
+	// self-contained: the configuration in the tree's etc, nothing in /etc/airctl
+	if _, info, err := fs.ReadFile(l.Config(), 1<<16); err != nil || info.Mode != 0o600 || info.UID != 0 {
+		t.Fatalf("config %s: %+v %v", l.Config(), info, err)
+	}
+	for d, mode := range map[string]uint32{l.Etc(): layout.EtcMode, l.Libexec(): layout.LibexecMode} {
+		if st, err := fs.Stat(d); err != nil || !st.IsDir || st.Mode != mode || st.UID != 0 {
+			t.Fatalf("%s: %+v %v", d, st, err)
+		}
+	}
+	if ok, _ := fs.Exists("/etc/airctl"); ok {
+		t.Fatal("/etc/airctl written")
+	}
+	if u, _, _ := fs.ReadFile(path.Join(unitDir, ServiceUnit), 1<<16); !strings.Contains(string(u), " daemon --config "+l.Config()) {
+		t.Fatalf("unit: %s", u)
 	}
 	if _, err := in.Rollback(ctx, ""); err != nil {
 		t.Fatal(err)
@@ -99,7 +121,7 @@ func TestInstallSocketGroup(t *testing.T) {
 		acc := hostfake.NewAccounts(fs)
 		var out bytes.Buffer
 		return &Installer{Units: hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir)), Directory: acc, Users: acc, Groups: acc, Files: fs,
-			Snapshots: &snaps{}, Config: cfg, ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}, acc, fs
+			Snapshots: &snaps{}, Config: cfg, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}, acc, fs
 	}
 	t.Run("actual primary group", func(t *testing.T) {
 		in, acc, fs := setup(t)
@@ -161,7 +183,7 @@ func TestInstallGatewaySockets(t *testing.T) {
 	sn := &snaps{}
 	var out bytes.Buffer
 	in := &Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Files: fs, Snapshots: sn, Config: cfg,
-		ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
+		Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
 	ctx := context.Background()
 	if _, err := in.Install(ctx); err != nil {
 		t.Fatalf("install: %v\n%s", err, out.String())
@@ -256,7 +278,7 @@ func TestControlServiceStartsOnceConfiguredAndKeyed(t *testing.T) {
 	units := hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir))
 	var out bytes.Buffer
 	in := &Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Files: fs, Snapshots: &snaps{}, Config: cfg,
-		ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
+		Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
 	ctx := context.Background()
 	if _, err := in.Install(ctx); err != nil {
 		t.Fatalf("install: %v\n%s", err, out.String())
@@ -277,7 +299,7 @@ func TestControlServiceStartsOnceConfiguredAndKeyed(t *testing.T) {
 	if started, err := in.StartControl(ctx); err != nil || started || restarted() {
 		t.Fatalf("started without configuration: %v", err)
 	}
-	if err := fs.WriteFile(CTLServiceConfigPath, []byte("{}"), 0o640, 0, 1500); err != nil {
+	if err := fs.WriteFile(ctlConfigFile, []byte("{}"), 0o640, 0, 1500); err != nil {
 		t.Fatal(err)
 	}
 	if started, err := in.StartControl(ctx); err != nil || started || restarted() {
@@ -323,7 +345,7 @@ func TestInstallGatewayListenFromInstaller(t *testing.T) {
 	units := hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir))
 	var out bytes.Buffer
 	in := &Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Files: fs, Snapshots: &snaps{}, Config: cfg,
-		ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{},
+		Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{},
 		GatewayHTTP: ":8080", GatewayHTTPS: ":320"}
 	eff, err := in.Effective()
 	if err != nil || eff.Web.GatewayListen == nil || eff.Web.GatewayListen.HTTPS != ":320" {
@@ -332,7 +354,7 @@ func TestInstallGatewayListenFromInstaller(t *testing.T) {
 	if _, err := in.Install(context.Background()); err != nil {
 		t.Fatalf("install: %v\n%s", err, out.String())
 	}
-	b, _, err := fs.ReadFile(ConfigPath, 1<<16)
+	b, _, err := fs.ReadFile(configFile, 1<<16)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -348,5 +370,31 @@ func TestInstallGatewayListenFromInstaller(t *testing.T) {
 	in.GatewayHTTP, in.GatewayHTTPS = "", ""
 	if eff, err := in.Effective(); err != nil || eff.Web.GatewayListen.HTTPS != ":320" {
 		t.Fatalf("kept: %+v %v", eff.Web, err)
+	}
+}
+
+// A configuration names its own tree: one in <root>/.airctl/etc naming
+// another root is refused before anything changes.
+func TestInstallRefusesForeignRoot(t *testing.T) {
+	cfg := DefaultConfig()
+	fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
+	l := layout.Layout{Root: cfg.Root}
+	for _, d := range []string{l.Root, l.Airctl(), l.Etc()} {
+		if err := fs.EnsureDir(d, 0o755, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := fs.WriteFile(l.Config(), []byte(strings.Replace(validConfig, `"root":"/aircreach"`, `"root":"/srv/other"`, 1)), 0o600, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	acc := hostfake.NewAccounts(fs)
+	in := &Installer{Units: hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir)), Directory: acc, Users: acc, Groups: acc, Files: fs,
+		Snapshots: &snaps{}, Config: cfg, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
+	if _, err := in.Install(context.Background()); err == nil || !strings.Contains(err.Error(), "own tree") {
+		t.Fatalf("foreign root: %v", err)
+	}
+	if ok, _ := fs.Exists(BinaryPath(cfg, "1.2.3")); ok {
+		t.Fatal("binary written")
 	}
 }

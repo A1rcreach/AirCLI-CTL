@@ -30,7 +30,7 @@ func (f *fakeRotator) Rotate(expect string, before func() error) error {
 	}
 	return before()
 }
-func (*fakeRotator) Bundle() string { return "/etc/airctl/link.pem" }
+func (*fakeRotator) Bundle() string { return "/aircreach/.airctl/etc/link.pem" }
 
 // The link CA's targets: ctl takes linkca.issue without a payload and
 // only with the CTL link configured; remote/<name> needs a valid request

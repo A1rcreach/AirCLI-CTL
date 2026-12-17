@@ -16,11 +16,6 @@ import (
 // an empty account store (--admin-user names another).
 const DefaultAdminUser = "admin"
 
-// InitialPasswordFile is where admin install leaves a generated initial
-// password (root:root 0600) for the administrator to read once, sign in
-// with, change and delete.
-const InitialPasswordFile = "/etc/airctl/admin-initial-password"
-
 // minAdminPassword is the shortest password the account store accepts.
 const minAdminPassword = 12
 

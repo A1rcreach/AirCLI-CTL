@@ -36,10 +36,7 @@ func ctlServiceCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			dbPath := ctlserver.DatabasePath
-			if database != "" {
-				dbPath = database
-			}
+			dbPath := database
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -58,7 +55,7 @@ func ctlServiceCmd() *cobra.Command {
 			}
 			defer db.Close()
 			daemon := &ctlserver.Daemon{Link: link}
-			gw, err := openGateway(cfg, daemon)
+			gw, err := openGateway(cfg, installLayout().GatewayProgram(), daemon)
 			if err != nil {
 				return err
 			}
@@ -135,7 +132,7 @@ func ctlServiceCmd() *cobra.Command {
 			}
 			return nil
 		}}
-	c.Flags().StringVar(&database, "database", "", "control database path (layout-derived; set by the unit)")
-	c.Flags().StringVar(&config, "config", ctlserver.ConfigPath, "control service configuration")
+	c.Flags().StringVar(&database, "database", installLayout().ControlDB(), "control database path (set by the unit)")
+	c.Flags().StringVar(&config, "config", installLayout().CTLServiceConfig(), "control service configuration")
 	return c
 }

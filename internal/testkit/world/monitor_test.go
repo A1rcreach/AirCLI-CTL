@@ -246,3 +246,41 @@ func TestMonitorScanBudget(t *testing.T) {
 		t.Fatalf("budget: %+v", r)
 	}
 }
+
+// AirCreach's own tree is never a finding: its units (host agent, control
+// service) run its binary from <root>/.airctl/bin, its control service and
+// the gateway program it supervises listen from there, and processes may
+// hold files of its state. A unit or listener of nobody's below the root
+// still is one.
+func TestMonitorIgnoresOwnTree(t *testing.T) {
+	w := New(t)
+	l := layout.Layout{Root: Root}
+	bin := l.Binary("1.0.1")
+	for unit, text := range map[string]string{
+		"airctld.service":     "[Service]\nExecStart=" + bin + " daemon --config " + l.Config() + "\n",
+		"airctl.service":      "[Service]\nExecStart=" + bin + " ctl-service --config " + l.CTLServiceConfig() + "\n",
+		"stray-agent.service": "[Service]\nExecStart=" + Root + "/workspace/agent/run\n",
+	} {
+		if err := w.Files.WriteFile("/etc/systemd/system/"+unit, []byte(text), 0o644, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.Procs.Extra = []spi.ProcessInfo{{PID: 910, UID: 0}, {PID: 911, UID: 1500}, {PID: 912, UID: 1001}}
+	w.Procs.Links = map[uint32][]spi.ProcessPath{
+		910: {{Path: bin, Source: spi.PathExe, Detail: "exe"}, {Path: l.DB(), Source: spi.PathFD, Detail: "fd 5"}},
+		911: {{Path: l.GatewayProgram(), Source: spi.PathExe, Detail: "exe"}, {Path: l.Etc(), Source: spi.PathCwd, Detail: "cwd"}},
+		912: {{Path: Root + "/workspace/agent/run", Source: spi.PathExe, Detail: "exe"}},
+	}
+	w.Procs.Listen = []spi.Listener{{Port: 320, PID: 911, UID: 1500, Unit: "airctl.service"}, {Port: 7446, PID: 910, UID: 0, Unit: "airctld.service"},
+		{Port: 9000, PID: 912, UID: 1001, Unit: "stray-agent.service"}}
+	scan(t, w)
+	fs := findings(t, w, true)
+	for _, f := range fs {
+		if strings.Contains(f.Subject, layout.OwnName) || strings.Contains(f.Detail, layout.OwnName) || strings.HasPrefix(f.Subject, "airctl") {
+			t.Errorf("AirCreach's own tree reported: %+v", f)
+		}
+	}
+	if finding(fs, "external_unit", "stray-agent.service") == nil || finding(fs, "external", Root+"/workspace/agent/run") == nil {
+		t.Fatalf("stray unit and listener: %+v", fs)
+	}
+}

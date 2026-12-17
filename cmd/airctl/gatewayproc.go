@@ -95,24 +95,25 @@ type gatewayChild struct {
 	process *gatewayProcess
 }
 
-// openGateway prepares the configured gateway (nil: none configured):
+// openGateway prepares the configured gateway (nil: none configured;
+// managed is the program AirCreach manages, the default):
 // the program's chain is root's, the http and https sockets systemd
 // passed (airctl-http.socket, airctl-https.socket) are there, and the
 // generations' directory is emptied (a previous run's generations ended
 // with it: KillMode=control-group).
-func openGateway(cfg ctlserver.Config, daemon *ctlserver.Daemon) (*gatewayChild, error) {
+func openGateway(cfg ctlserver.Config, managed string, daemon *ctlserver.Daemon) (*gatewayChild, error) {
 	g := cfg.Gateway
 	if g == nil {
 		return nil, nil
 	}
-	if err := trusted(g.ProgramPath()); err != nil {
+	if err := trusted(g.ProgramPath(managed)); err != nil {
 		return nil, err
 	}
 	socks, err := activation.Sockets()
 	if err != nil {
 		return nil, err
 	}
-	rt := &caddy.Runtime{Program: g.ProgramPath(), Dir: g.GatewayDir(), Grace: g.Grace()}
+	rt := &caddy.Runtime{Program: g.ProgramPath(managed), Dir: g.GatewayDir(), Grace: g.Grace()}
 	for _, s := range socks {
 		switch s.Name {
 		case "http":

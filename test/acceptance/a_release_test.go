@@ -43,8 +43,19 @@ func TestF_REL_1_UpgradeRollbackUninstall(t *testing.T) {
 			t.Fatalf("upgrade output misses %q:\n%s", w, out)
 		}
 	}
-	if _, err := os.Stat("/etc/airctl/admin-initial-password"); err == nil {
+	if _, err := os.Stat(root + "/.airctl/state/admin-initial-password"); err == nil {
 		t.Fatal("an upgrade wrote an initial password")
+	}
+	// everything AirCreach keeps is in its own tree: no /etc/airctl, no
+	// /usr/local/libexec/airctl; the units run the release file and name
+	// the configuration there
+	for _, p := range []string{"/etc/airctl", "/usr/local/libexec/airctl"} {
+		if _, err := os.Lstat(p); err == nil {
+			t.Fatalf("%s exists", p)
+		}
+	}
+	if u := readFile(t, "/etc/systemd/system/airctld.service"); !strings.Contains(u, root+"/.airctl/bin/airctl-1.1.0 daemon --config "+etcDir+"/config.json") {
+		t.Fatalf("host agent unit:\n%s", u)
 	}
 	if a, _ := unitState(t, "airctld.service"); a != "active" {
 		t.Fatalf("after upgrade: %s", a)

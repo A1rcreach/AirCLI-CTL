@@ -13,6 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 )
 
 // fakeStore is the control service's account store as admin install sees
@@ -23,6 +24,10 @@ type fakeStore struct {
 	calls     []api.Op
 	fail      api.Op
 }
+
+// initialPasswordFile is where the default root keeps a generated
+// initial password.
+var initialPasswordFile = layout.Layout{Root: layout.DefaultRoot}.InitialPassword()
 
 func (s *fakeStore) Call(op api.Op, params any, out any) error {
 	s.calls = append(s.calls, op)
@@ -68,7 +73,7 @@ func secret(n int) []byte { return bytes.Repeat([]byte{0xA5}, n) }
 func TestAdminBootstrapEmptyStore(t *testing.T) {
 	s, w := &fakeStore{}, &written{}
 	var out bytes.Buffer
-	b := adminBootstrap{User: DefaultAdminUser, PasswordFile: InitialPasswordFile, WriteFile: w.write, Secret: secret, Out: &out}
+	b := adminBootstrap{User: DefaultAdminUser, PasswordFile: initialPasswordFile, WriteFile: w.write, Secret: secret, Out: &out}
 	if err := b.run(s); err != nil {
 		t.Fatal(err)
 	}
@@ -79,10 +84,10 @@ func TestAdminBootstrapEmptyStore(t *testing.T) {
 	if len(pw) < minAdminPassword {
 		t.Fatalf("password %d characters", len(pw))
 	}
-	if w.files[InitialPasswordFile] != "account admin\npassword "+pw+"\n" {
-		t.Fatalf("file %q", w.files[InitialPasswordFile])
+	if w.files[initialPasswordFile] != "account admin\npassword "+pw+"\n" {
+		t.Fatalf("file %q", w.files[initialPasswordFile])
 	}
-	if strings.Contains(out.String(), pw) || !strings.Contains(out.String(), InitialPasswordFile) {
+	if strings.Contains(out.String(), pw) || !strings.Contains(out.String(), initialPasswordFile) {
 		t.Fatalf("output %q", out.String())
 	}
 	s.calls, out = nil, bytes.Buffer{}
@@ -99,7 +104,7 @@ func TestAdminBootstrapEmptyStore(t *testing.T) {
 func TestAdminBootstrapNamedWithPassword(t *testing.T) {
 	s, w := &fakeStore{}, &written{}
 	var out bytes.Buffer
-	b := adminBootstrap{User: "aircreach", Password: []byte("correct horse battery"), PasswordFile: InitialPasswordFile, WriteFile: w.write, Secret: secret, Out: &out}
+	b := adminBootstrap{User: "aircreach", Password: []byte("correct horse battery"), PasswordFile: initialPasswordFile, WriteFile: w.write, Secret: secret, Out: &out}
 	if err := b.run(s); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +127,7 @@ func TestAdminBootstrapKeepsExistingStore(t *testing.T) {
 	} {
 		s, w := &fakeStore{accounts: accounts}, &written{}
 		var out bytes.Buffer
-		if err := (adminBootstrap{User: "admin", PasswordFile: InitialPasswordFile, WriteFile: w.write, Secret: secret, Out: &out}).run(s); err != nil {
+		if err := (adminBootstrap{User: "admin", PasswordFile: initialPasswordFile, WriteFile: w.write, Secret: secret, Out: &out}).run(s); err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
 		if !slices.Equal(s.calls, []api.Op{api.OpIdentityAccountList}) || len(w.files) != 0 || len(s.accounts) != len(accounts) {
@@ -136,7 +141,7 @@ func TestAdminBootstrapKeepsExistingStore(t *testing.T) {
 func TestAdminBootstrapResumes(t *testing.T) {
 	s, w := &fakeStore{fail: api.OpIdentityPasswd}, &written{}
 	var out bytes.Buffer
-	b := adminBootstrap{User: "admin", PasswordFile: InitialPasswordFile, WriteFile: w.write, Secret: secret, Out: &out}
+	b := adminBootstrap{User: "admin", PasswordFile: initialPasswordFile, WriteFile: w.write, Secret: secret, Out: &out}
 	if err := b.run(s); err == nil {
 		t.Fatal("a failed password reported success")
 	}
@@ -171,21 +176,23 @@ func TestAdminFlagsChecks(t *testing.T) {
 }
 
 // The gateway program: nothing without the gateway module (and its flags
-// refused); --gateway-program may not name the managed directory nor
-// contradict gateway.program; --gateway-source only feeds the managed
-// program.
+// refused); --gateway-program may not name the managed directory
+// (<root>/.airctl/libexec) nor contradict gateway.program; --gateway-source
+// only feeds the managed program. The control service's configuration is
+// read from the same tree.
 func TestEnsureGatewayProgramDecisions(t *testing.T) {
 	ctx := context.Background()
 	var out bytes.Buffer
-	noConfig := filepath.Join(t.TempDir(), "ctl-service.json")
 	off := install.DefaultConfig()
-	if err := ensureGatewayProgram(ctx, &out, off, noConfig, installOptions{}); err != nil || out.Len() != 0 {
+	off.Root = t.TempDir()
+	if err := ensureGatewayProgram(ctx, &out, off, installOptions{}); err != nil || out.Len() != 0 {
 		t.Fatalf("module off: %v %q", err, out.String())
 	}
-	if err := ensureGatewayProgram(ctx, &out, off, noConfig, installOptions{gatewaySource: "/srv/mirror"}); err == nil {
+	if err := ensureGatewayProgram(ctx, &out, off, installOptions{gatewaySource: "/srv/mirror"}); err == nil {
 		t.Fatal("--gateway-source without the module accepted")
 	}
 	on := install.DefaultConfig()
+	on.Root = t.TempDir()
 	if err := on.SetGatewayListen(":80", ":320"); err == nil {
 		t.Fatal("gateway without web")
 	}
@@ -193,18 +200,21 @@ func TestEnsureGatewayProgramDecisions(t *testing.T) {
 	if err := on.SetGatewayListen(":80", ":320"); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureGatewayProgram(ctx, &out, on, noConfig, installOptions{gatewayProgram: "/usr/local/libexec/airctl/mine"}); err == nil {
-		t.Fatal("--gateway-program in the managed directory accepted")
+	l := layout.Layout{Root: on.Root}
+	if err := ensureGatewayProgram(ctx, &out, on, installOptions{gatewayProgram: filepath.Join(l.Libexec(), "mine")}); err == nil || !strings.Contains(err.Error(), l.Libexec()) {
+		t.Fatalf("--gateway-program in the managed directory: %v", err)
 	}
-	named := filepath.Join(t.TempDir(), "ctl-service.json")
-	cfg := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"agent":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false,"gateway":{"program":"/opt/gw/gateway"}}`
-	if err := os.WriteFile(named, []byte(cfg), 0o600); err != nil {
+	if err := os.MkdirAll(l.Etc(), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if err := ensureGatewayProgram(ctx, &out, on, named, installOptions{gatewayProgram: "/opt/other/gateway"}); err == nil || !strings.Contains(err.Error(), "/opt/gw/gateway") {
+	cfg := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"agent":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false,"gateway":{"program":"/opt/gw/gateway"}}`
+	if err := os.WriteFile(l.CTLServiceConfig(), []byte(cfg), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureGatewayProgram(ctx, &out, on, installOptions{gatewayProgram: "/opt/other/gateway"}); err == nil || !strings.Contains(err.Error(), "/opt/gw/gateway") {
 		t.Fatalf("contradicting --gateway-program: %v", err)
 	}
-	if err := ensureGatewayProgram(ctx, &out, on, named, installOptions{gatewaySource: "/srv/mirror"}); err == nil {
+	if err := ensureGatewayProgram(ctx, &out, on, installOptions{gatewaySource: "/srv/mirror"}); err == nil {
 		t.Fatal("--gateway-source for a program of the operator's accepted")
 	}
 }

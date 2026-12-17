@@ -43,9 +43,9 @@ func bundleConfig(t *testing.T, fs *hostfake.Files, file string) *tls.Config {
 // one, one of another CA or of another link is refused; the CA survives
 // a reopen (its key sealed, opened only by linkca).
 func TestMutualTLSAdmission(t *testing.T) {
-	fs := hostfake.NewFiles("/state", "/etc/airctl")
+	fs := hostfake.NewFiles("/state", "/aircreach/.airctl/etc")
 	ca := newCA(t, fs, "/state/linkca")
-	ctl := &linkca.Link{CA: ca, Name: "ctl", File: "/etc/airctl/ctl.pem", GID: 900}
+	ctl := &linkca.Link{CA: ca, Name: "ctl", File: "/aircreach/.airctl/etc/ctl.pem", GID: 900}
 	if err := ctl.Ensure(); err != nil {
 		t.Fatal(err)
 	}
@@ -54,16 +54,16 @@ func TestMutualTLSAdmission(t *testing.T) {
 		t.Fatal(err)
 	}
 	cur := bundleConfig(t, fs, ctl.File)
-	remote := &linkca.Link{CA: ca, Name: "remote", File: "/etc/airctl/remote.pem", GID: 900}
+	remote := &linkca.Link{CA: ca, Name: "remote", File: "/aircreach/.airctl/etc/remote.pem", GID: 900}
 	if err := remote.Ensure(); err != nil {
 		t.Fatal(err)
 	}
 	otherLink := bundleConfig(t, fs, remote.File)
 	other := newCA(t, fs, "/state/other")
-	if err := (&linkca.Link{CA: other, Name: "ctl", File: "/etc/airctl/foreign.pem", GID: 900}).Rotate("", nil); err != nil {
+	if err := (&linkca.Link{CA: other, Name: "ctl", File: "/aircreach/.airctl/etc/foreign.pem", GID: 900}).Rotate("", nil); err != nil {
 		t.Fatal(err)
 	}
-	foreign := bundleConfig(t, fs, "/etc/airctl/foreign.pem")
+	foreign := bundleConfig(t, fs, "/aircreach/.airctl/etc/foreign.pem")
 	foreign.RootCAs = cur.RootCAs // it trusts our server; its own certificate is another CA's
 	none := cur.Clone()
 	none.Certificates = nil

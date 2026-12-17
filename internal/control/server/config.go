@@ -25,9 +25,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
 )
 
-// ConfigPath is the control service configuration (root:<ctl account>, 0640).
-const ConfigPath = "/etc/airctl/ctl-service.json"
-
 // Config is the control service configuration. Modes have no defaults.
 type Config struct {
 	// AllowedHosts are the Host headers the service answers (DNS rebinding).
@@ -62,8 +59,9 @@ type Config struct {
 }
 
 // GatewayConfig is the gateway section (the gateway module): Program is
-// the gateway program (default DefaultGatewayProgram, the build AirCreach
-// installs and keeps itself; another path is a program the operator
+// the gateway program (default: the managed program, the build AirCreach
+// installs and keeps itself in its own tree, <root>/.airctl/libexec/gateway;
+// another path is a program the operator
 // provides and keeps; its whole chain root's: trustpath.Check), Dir the directory of its
 // generations (default DefaultGatewayDir, under this service's runtime
 // directory; emptied at start), GraceSeconds how long a generation that
@@ -75,29 +73,26 @@ type GatewayConfig struct {
 	GraceSeconds int    `json:"grace_seconds,omitempty"`
 }
 
-// Gateway defaults. ManagedGatewayDir is the root-only directory of the
-// gateway programs AirCreach manages: admin install fetches the pinned
-// build into it (verified) when the program there is missing or another
-// build; it never touches a program elsewhere.
+// Gateway defaults (the generations live in the runtime directory).
 const (
-	DefaultGatewayDir     = "/run/airctl-ctl/gateway"
-	DefaultGatewayGrace   = 30 * time.Second
-	ManagedGatewayDir     = "/usr/local/libexec/airctl"
-	DefaultGatewayProgram = ManagedGatewayDir + "/gateway"
+	DefaultGatewayDir   = "/run/airctl-ctl/gateway"
+	DefaultGatewayGrace = 30 * time.Second
 )
 
-// ProgramPath is the gateway program in force.
-func (g GatewayConfig) ProgramPath() string {
+// ProgramPath is the gateway program in force; managed is the program
+// AirCreach manages in its tree (layout GatewayProgram), the default.
+func (g GatewayConfig) ProgramPath(managed string) string {
 	if g.Program == "" {
-		return DefaultGatewayProgram
+		return managed
 	}
 	return g.Program
 }
 
 // Managed reports whether AirCreach installs and keeps the program in
-// force (it lies in ManagedGatewayDir).
-func (g GatewayConfig) Managed() bool {
-	return filepath.Dir(g.ProgramPath()) == ManagedGatewayDir
+// force: it lies in the directory of the managed program (its tree's
+// libexec).
+func (g GatewayConfig) Managed(managed string) bool {
+	return filepath.Dir(g.ProgramPath(managed)) == filepath.Dir(managed)
 }
 
 // Grace is the grace period in force.
@@ -148,22 +143,12 @@ func (c Config) SessionTTLs() (web, remote time.Duration) {
 	return web, remote
 }
 
-// DatabasePath is where the control service keeps its database:
-// <root>/.airctl/control/data/ctl.db. The path is derived from the install
-// layout; ctl-service.json does not override it.
-const DatabasePath = "/aircreach/.airctl/control/data/ctl.db"
-
 // LocalSocketPath is the local socket in force.
 func (c Config) LocalSocketPath() string {
 	if c.LocalSocket == "" {
 		return LocalSocket
 	}
 	return c.LocalSocket
-}
-
-// DatabaseFile is the database path (fixed layout; no config override).
-func (c Config) DatabaseFile() string {
-	return DatabasePath
 }
 
 // Link and listener modes.
@@ -230,7 +215,7 @@ func (c Config) Validate() error {
 	}
 	if g := c.Gateway; g != nil {
 		if g.Program != "" && !absPath(g.Program) {
-			bad("gateway.program", "want an absolute clean path (absent: "+DefaultGatewayProgram+")")
+			bad("gateway.program", "want an absolute clean path (absent: the managed program <root>/.airctl/libexec/gateway)")
 		}
 		if g.Dir != "" && (!absPath(g.Dir) || strings.ContainsAny(g.Dir, " \t\n|\"'{}")) {
 			bad("gateway.dir", "want an absolute clean path without blanks, quotes, braces or |")

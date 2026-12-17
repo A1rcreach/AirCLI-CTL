@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"net/http"
 	"os"
+	"path/filepath"
 	"runtime"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/files"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
@@ -30,9 +32,9 @@ import (
 
 func adminCmd() *cobra.Command {
 	c := &cobra.Command{Use: "admin", Short: "install, uninstall or roll back airctl on this host (root only, local)"}
-	var config string
-	c.PersistentFlags().StringVar(&config, "config", install.ConfigPath, "configuration file")
-	_ = c.PersistentFlags().MarkHidden("config")
+	var root string
+	c.PersistentFlags().StringVar(&root, "root", installRoot(), "AirCreach root: everything AirCreach keeps lives below it, its configuration in <root>/.airctl/etc")
+	_ = c.PersistentFlags().MarkHidden("root")
 	var opt installOptions
 	inst := &cobra.Command{Use: "install", Short: "install or upgrade to this binary (with the gateway module and the initial administrator)", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
@@ -46,7 +48,7 @@ func adminCmd() *cobra.Command {
 					return err
 				}
 			}
-			return withInstaller(cmd, config, func(ctx context.Context, in *install.Installer) error {
+			return withInstaller(cmd, root, func(ctx context.Context, in *install.Installer) error {
 				out := cmd.OutOrStdout()
 				in.GatewayHTTP, in.GatewayHTTPS = opt.gatewayHTTP, opt.gatewayHTTPS
 				cfg, err := in.Effective()
@@ -54,7 +56,7 @@ func adminCmd() *cobra.Command {
 					return err
 				}
 				// the gateway program first: a failed download changes nothing
-				if err := ensureGatewayProgram(ctx, out, cfg, ctlserver.ConfigPath, opt); err != nil {
+				if err := ensureGatewayProgram(ctx, out, cfg, opt); err != nil {
 					return err
 				}
 				if _, err := in.Install(ctx); err != nil {
@@ -71,23 +73,23 @@ func adminCmd() *cobra.Command {
 					fmt.Fprintf(out, "initial administrator: created once the control service runs (airctl admin install again)\n")
 					return nil
 				}
-				return bootstrapAdmin(ctx, out, opt.adminUser, password)
+				return bootstrapAdmin(ctx, out, layout.Layout{Root: in.Config.Root}, opt.adminUser, password)
 			})
 		}}
 	inst.Flags().StringVar(&opt.adminUser, "admin-user", DefaultAdminUser, "name of the initial administrator a fresh account store gets")
-	inst.Flags().BoolVar(&opt.adminPasswordStdin, "admin-password-stdin", false, "read the initial administrator's password from stdin (default: generate one into "+InitialPasswordFile+")")
+	inst.Flags().BoolVar(&opt.adminPasswordStdin, "admin-password-stdin", false, "read the initial administrator's password from stdin (default: generate one into <root>/.airctl/state/admin-initial-password)")
 	inst.Flags().StringVar(&opt.gatewayHTTP, "gateway-http", "", "gateway module HTTP address, host:port or :port (web.gateway_listen.http)")
 	inst.Flags().StringVar(&opt.gatewayHTTPS, "gateway-https", "", "gateway module HTTPS address, host:port or :port, e.g. :320 (web.gateway_listen.https)")
 	inst.Flags().StringVar(&opt.gatewaySource, "gateway-source", "", "fetch the gateway program from this https URL or local directory instead of the official release (still verified)")
 	inst.Flags().StringVar(&opt.gatewayProgram, "gateway-program", "", "use this gateway program you provide (offline hosts; nothing is downloaded)")
 	uninstall := &cobra.Command{Use: "uninstall", Short: "stop and remove the units and command link; keep data", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return withInstaller(cmd, config, func(ctx context.Context, in *install.Installer) error { return in.Uninstall(ctx) })
+			return withInstaller(cmd, root, func(ctx context.Context, in *install.Installer) error { return in.Uninstall(ctx) })
 		}}
 	var snap string
 	rollback := &cobra.Command{Use: "rollback", Short: "go back to the previous release (or uninstalled, after a first install)", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			return withInstaller(cmd, config, func(ctx context.Context, in *install.Installer) error {
+			return withInstaller(cmd, root, func(ctx context.Context, in *install.Installer) error {
 				_, err := in.Rollback(ctx, snap)
 				return err
 			})
@@ -97,13 +99,21 @@ func adminCmd() *cobra.Command {
 	return c
 }
 
-func withInstaller(cmd *cobra.Command, config string, fn func(context.Context, *install.Installer) error) error {
+func withInstaller(cmd *cobra.Command, root string, fn func(context.Context, *install.Installer) error) error {
 	if os.Geteuid() != 0 {
 		return errors.New("airctl admin must run as root")
 	}
+	if !filepath.IsAbs(root) || filepath.Clean(root) != root {
+		return fmt.Errorf("--root %s: want an absolute clean path", root)
+	}
 	cfg := install.DefaultConfig()
+	cfg.Root = root
 	reader := &files.Root{}
+	config := layout.Layout{Root: root}.Config()
 	if c, err := install.LoadConfig(reader, config); err == nil {
+		if c.Root != root {
+			return fmt.Errorf("%s: field %q is %s; the configuration lives in its own tree (%s)", config, "root", c.Root, root)
+		}
 		cfg = c
 	} else if !errors.Is(err, fs.ErrNotExist) {
 		return err
@@ -118,8 +128,8 @@ func withInstaller(cmd *cobra.Command, config string, fn func(context.Context, *
 		return err
 	}
 	acc := &passwd.System{}
-	in := &install.Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Config: cfg, ConfigPath: config,
-		Files: &files.Root{Allowed: install.Allowed(cfg, config)}, Snapshots: &snapshot.Store{Dir: install.SnapshotDir(cfg)},
+	in := &install.Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Config: cfg,
+		Files: &files.Root{Allowed: install.Allowed(cfg)}, Snapshots: &snapshot.Store{Dir: install.SnapshotDir(cfg)},
 		Release: version, Binary: self, Out: cmd.OutOrStdout(), Clock: clock.System{}}
 	ctx, cancel := context.WithTimeout(cmd.Context(), 5*time.Minute)
 	defer cancel()
@@ -187,19 +197,21 @@ type installOptions struct {
 
 // ensureGatewayProgram puts the gateway module's program in place when
 // the module is on (web.gateway_listen): the program in force is the
-// control service's gateway.program (ctlConfig, when it exists), else the
-// managed default. A managed program (in ctlserver.ManagedGatewayDir) is
-// fetched and verified when it is missing or another build; a program the
-// operator provides (--gateway-program, or gateway.program elsewhere) is
-// only held to the trust rule. Nothing outside the managed directory is
-// ever written.
-func ensureGatewayProgram(ctx context.Context, out io.Writer, cfg install.Config, ctlConfig string, opt installOptions) error {
+// control service's gateway.program (its ctl-service.json, when it
+// exists), else the managed default in AirCreach's tree. A managed
+// program (in <root>/.airctl/libexec) is fetched and verified when it is
+// missing or another build; a program the operator provides
+// (--gateway-program, or gateway.program elsewhere) is only held to the
+// trust rule. Nothing outside the managed directory is ever written.
+func ensureGatewayProgram(ctx context.Context, out io.Writer, cfg install.Config, opt installOptions) error {
 	if cfg.Web == nil || cfg.Web.GatewayListen == nil {
 		if opt.gatewaySource != "" || opt.gatewayProgram != "" {
 			return errors.New("--gateway-source and --gateway-program need the gateway module: set web.gateway_listen (or --gateway-http and --gateway-https)")
 		}
 		return nil
 	}
+	l := layout.Layout{Root: cfg.Root}
+	ctlConfig, managed := l.CTLServiceConfig(), l.GatewayProgram()
 	gw := ctlserver.GatewayConfig{}
 	if b, err := os.ReadFile(ctlConfig); err == nil {
 		c, err := ctlserver.Parse(b)
@@ -218,14 +230,14 @@ func ensureGatewayProgram(ctx context.Context, out io.Writer, cfg install.Config
 			return fmt.Errorf("--gateway-program %s: %s names gateway.program %s", p, ctlConfig, gw.Program)
 		}
 		gw.Program = p
-		if gw.Managed() {
-			return fmt.Errorf("--gateway-program %s: %s holds the programs AirCreach manages; give a program elsewhere", p, ctlserver.ManagedGatewayDir)
+		if gw.Managed(managed) {
+			return fmt.Errorf("--gateway-program %s: %s holds the programs AirCreach manages; give a program elsewhere", p, l.Libexec())
 		}
 	}
-	program := gw.ProgramPath()
-	if !gw.Managed() {
+	program := gw.ProgramPath(managed)
+	if !gw.Managed(managed) {
 		if opt.gatewaySource != "" {
-			return fmt.Errorf("--gateway-source: the gateway program %s is yours, not AirCreach's (%s)", program, ctlserver.ManagedGatewayDir)
+			return fmt.Errorf("--gateway-source: the gateway program %s is yours, not AirCreach's (%s)", program, l.Libexec())
 		}
 		if err := trusted(program); err != nil {
 			return err
@@ -251,10 +263,11 @@ func ensureGatewayProgram(ctx context.Context, out io.Writer, cfg install.Config
 }
 
 // bootstrapAdmin gives a fresh control service its initial administrator
-// over its local socket (root is an administrator there).
-func bootstrapAdmin(ctx context.Context, out io.Writer, user string, password []byte) error {
+// over its local socket (root is an administrator there); a generated
+// password is left in the tree's state directory.
+func bootstrapAdmin(ctx context.Context, out io.Writer, l layout.Layout, user string, password []byte) error {
 	socket := ctlserver.LocalSocket
-	if b, err := os.ReadFile(ctlserver.ConfigPath); err == nil {
+	if b, err := os.ReadFile(l.CTLServiceConfig()); err == nil {
 		if c, err := ctlserver.Parse(b); err == nil {
 			socket = c.LocalSocketPath()
 		}
@@ -274,7 +287,7 @@ func bootstrapAdmin(ctx context.Context, out io.Writer, user string, password []
 		return fmt.Errorf("initial administrator: the control service did not answer on %s: %w", socket, err)
 	}
 	defer c.Close()
-	return adminBootstrap{User: user, Password: password, PasswordFile: InitialPasswordFile, Out: out,
+	return adminBootstrap{User: user, Password: password, PasswordFile: l.InitialPassword(), Out: out,
 		WriteFile: func(p string, data []byte) error { return fsx.WriteFileAt(p, data, 0o600, 0, 0) },
 		Secret:    ids.Random{Clock: clock.System{}}.Secret}.run(c)
 }

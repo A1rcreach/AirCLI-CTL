@@ -166,7 +166,7 @@ func TestNewLink(t *testing.T) {
 	if l, err := NewLink(ChannelConfig{Mode: ModeUnix, Socket: "/run/airctl/api.sock"}); err != nil || !l.Private() {
 		t.Errorf("unix link: %v %v", l, err)
 	}
-	if l, err := NewLink(ChannelConfig{Mode: ModeTCP, Addr: "10.0.0.5:7443", CertFile: "/etc/airctl/link.pem"}); err != nil || l.Private() {
+	if l, err := NewLink(ChannelConfig{Mode: ModeTCP, Addr: "10.0.0.5:7443", CertFile: "/aircreach/.airctl/etc/link.pem"}); err != nil || l.Private() {
 		t.Errorf("tcp link: %v %v", l, err)
 	}
 	if _, err := NewLink(ChannelConfig{Mode: "pipe"}); err == nil {

@@ -69,11 +69,11 @@
 
 ## 安装与回滚
 
-`airctl admin install`（root）经端口完成：先用 `port.Snapshots`（`adapter/snapshot`）记录将被改动的每个路径（内容、属主、模式、符号链接、不存在）和两个 unit 的启用/活动状态；再建 ops 账户与布局、写 `/usr/local/lib/airctl/airctl-<release>`、原子替换 `/usr/local/bin/airctl` 链接、写 `/etc/airctl/config.json` 与 `airctl.{socket,service}`，经 D-Bus Reload/Enable/Start。`rollback` 把快照逐条还原（先目录后文件），恢复 unit 状态；首次安装后回滚即回到未安装。数据与数据库从不被安装/回滚触碰。数据库首次启动时一次建好并播种，没有 schema 版本或迁移机制；旧系统的数据按 `docs/operations/manual-migration.md` 手动迁移。
+`airctl admin install`（root）经端口完成：先用 `port.Snapshots`（`adapter/snapshot`）记录将被改动的每个路径（内容、属主、模式、符号链接、不存在）和两个 unit 的启用/活动状态；再建 ops 账户与布局、写 `<root>/.airctl/bin/airctl-<release>`、原子替换 `/usr/local/bin/airctl` 链接、写 `<root>/.airctl/etc/config.json` 与 `airctl.{socket,service}`，经 D-Bus Reload/Enable/Start。`rollback` 把快照逐条还原（先目录后文件），恢复 unit 状态；首次安装后回滚即回到未安装。数据与数据库从不被安装/回滚触碰。数据库首次启动时一次建好并播种，没有 schema 版本或迁移机制；旧系统的数据按 `docs/operations/manual-migration.md` 手动迁移。
 
 ## 外部文件
 
-`/usr/local/lib/airctl/airctl-<release>`、`/usr/local/bin/airctl` 链接、`/etc/airctl/config.json`、`/etc/systemd/system/airctl.{socket,service}`、`<root>/.system/state/`（数据库、journal 备份、unit 备份、生成的密钥、加密凭据、发布快照）；按需 `/etc/sudoers.d/airctl-<用户>`（用户 sudo 授权，visudo 校验）、`/etc/ssh/sshd_config.d/10-airctl.conf`。
+AirCreach 自己的文件全在 `<root>/.airctl`（便携）：`bin/airctl-<release>`、`etc/`（`config.json`、`ctl-service.json`、内部通道证书包）、`libexec/gateway`（受管网关程序）、`state/`（数据库、`admin-initial-password`、journal 备份、unit 备份、生成的密钥、加密凭据、发布快照）、`control/`（`ctl.db`）。根外只有：`/usr/local/bin/airctl` 链接、`/etc/systemd/system` 下的 unit、`/run/airctl*` 运行时套接字；按需 `/etc/sudoers.d/airctl-<用户>`（用户 sudo 授权，visudo 校验）、`/etc/ssh/sshd_config.d/10-airctl.conf`。
 
 ## 测试
 

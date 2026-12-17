@@ -9,11 +9,11 @@ import (
 type WorkKind string
 
 const (
-	WorkSyncExtract   WorkKind = "sync.extract"
-	WorkSyncApply     WorkKind = "sync.apply"
-	WorkRestoreFetch  WorkKind = "restore.fetch"
-	WorkRestoreApply  WorkKind = "restore.apply"
-	WorkRestoreAbort  WorkKind = "restore.abort"
+	WorkSyncExtract  WorkKind = "sync.extract"
+	WorkSyncApply    WorkKind = "sync.apply"
+	WorkRestoreFetch WorkKind = "restore.fetch"
+	WorkRestoreApply WorkKind = "restore.apply"
+	WorkRestoreAbort WorkKind = "restore.abort"
 )
 
 // TargetPhase is per-target progress inside a sync or restore job.

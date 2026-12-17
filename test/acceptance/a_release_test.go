@@ -4,9 +4,12 @@ package acceptance
 
 import (
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
@@ -68,7 +71,7 @@ func TestF_REL_1_UpgradeRollbackUninstall(t *testing.T) {
 	if _, err := os.Lstat("/usr/local/bin/airctl"); err == nil {
 		t.Fatal("command link kept after uninstall")
 	}
-	if r, _ := sh("runuser", "-u", "alice", "--", "/usr/local/lib/airctl/airctl-1.0.0", "health"); !strings.Contains(strings.ToLower(r), "unavailable") {
+	if r, _ := sh("runuser", "-u", "alice", "--", path.Join(layout.Layout{Root: root}.Bin(), "airctl-1.0.0"), "health"); !strings.Contains(strings.ToLower(r), "unavailable") {
 		t.Fatalf("after uninstall: %s", r)
 	}
 	must(filepath.Join(binDir, "airctl"), "admin", "install")

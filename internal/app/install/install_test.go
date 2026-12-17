@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"path"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,9 +21,9 @@ type snaps struct {
 	m        *port.Manifest
 }
 
-func (s *snaps) Take(v string, now time.Time, files, dirs []string, _ []port.UnitState) (*port.Manifest, error) {
+func (s *snaps) Take(v string, now time.Time, files, dirs []string, units []port.UnitState) (*port.Manifest, error) {
 	s.taken = append(append(s.taken, files...), dirs...)
-	s.m = &port.Manifest{ID: "s1", Version: v, CreatedAt: now}
+	s.m = &port.Manifest{ID: "s1", Version: v, CreatedAt: now, Units: units}
 	for _, p := range append(files, dirs...) {
 		s.m.Entries = append(s.m.Entries, port.SnapshotEntry{Path: p, Kind: port.SnapAbsent})
 	}
@@ -237,5 +238,74 @@ func TestInstallGatewaySockets(t *testing.T) {
 	cfg.Web.GatewayListen = nil
 	if GatewayDropIn(cfg) != "" {
 		t.Fatal("a gateway drop-in without gateway_listen")
+	}
+}
+
+// The control service unit owns its runtime directory (ctl.sock, gateway
+// generations, placed certificates) under ProtectSystem=strict and reports
+// readiness (Type=notify). Install
+// enables it but does not start it; StartControl starts it only once its
+// configuration and the sealed master key exist.
+func TestControlServiceStartsOnceConfiguredAndKeyed(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", ControlUnit: DefaultControlUnit, Channel: ChannelConfig{Mode: ChannelUnix}}
+	fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
+	acc := hostfake.NewAccounts(fs)
+	acc.Groups_["airctl-ctl"] = &spi.Group{Name: "airctl-ctl", GID: 1500}
+	acc.Users_["airctl-ctl"] = spi.User{Name: "airctl-ctl", UID: 1500, GID: 1500}
+	units := hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir))
+	var out bytes.Buffer
+	in := &Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Files: fs, Snapshots: &snaps{}, Config: cfg,
+		ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
+	ctx := context.Background()
+	if _, err := in.Install(ctx); err != nil {
+		t.Fatalf("install: %v\n%s", err, out.String())
+	}
+	unit, _, err := fs.ReadFile(path.Join(cfg.UnitDir, DefaultControlUnit), 1<<12)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, w := range []string{"Type=notify\n", "Requires=airctld.socket\n", "RuntimeDirectory=airctl-ctl\n", "ProtectSystem=strict\n"} {
+		if !strings.Contains(string(unit), w) {
+			t.Errorf("control unit misses %q:\n%s", w, unit)
+		}
+	}
+	restarted := func() bool { return contains(units.CallLog(), "restart "+DefaultControlUnit) }
+	if restarted() {
+		t.Fatal("install started the control service before its configuration and master key exist")
+	}
+	if err := in.StartControl(ctx); err != nil || restarted() {
+		t.Fatalf("started without configuration: %v", err)
+	}
+	if err := fs.WriteFile(CTLServiceConfigPath, []byte("{}"), 0o640, 0, 1500); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.StartControl(ctx); err != nil || restarted() {
+		t.Fatalf("started without the master key: %v", err)
+	}
+	if err := fs.EnsureDir(path.Dir(MasterKeyFile(cfg)), 0o700, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := fs.WriteFile(MasterKeyFile(cfg), []byte("sealed"), 0o600, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := in.StartControl(ctx); err != nil || !restarted() {
+		t.Fatalf("configured and keyed, not started: %v %v", err, units.CallLog())
+	}
+	// an upgrade's snapshot records the running control service; rolling
+	// back stops it before the host agent and starts it again last
+	in.Release = "1.2.4"
+	if _, err := in.Install(ctx); err != nil {
+		t.Fatal(err)
+	}
+	units.Calls = nil
+	if _, err := in.Rollback(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	calls := units.CallLog()
+	stopCtl, stopAgent := slices.Index(calls, "stop "+DefaultControlUnit), slices.Index(calls, "stop "+ServiceUnit)
+	startAgent, startCtl := slices.Index(calls, "start "+ServiceUnit), slices.Index(calls, "start "+DefaultControlUnit)
+	if stopCtl < 0 || stopAgent < stopCtl || startCtl < 0 || startCtl < startAgent {
+		t.Fatalf("rollback calls %v", calls)
 	}
 }

@@ -39,10 +39,10 @@ type CheckInput struct {
 	RestartsAfter  uint32
 	Window         string // human form of the stability window
 	Drift          []string
-	Ports          []int        // declared
-	Listening      map[int]bool // declared ports held by this service
-	Paths          []PathState  // declared Monitor.Paths
-	WantUID        int64 // -1 = unset; 0 = root
+	Ports          []int         // declared
+	Listening      map[int]bool  // declared ports held by this service
+	Paths          []PathState   // declared Monitor.Paths
+	WantUID        int64         // -1 = unset; 0 = root
 	Undeclared     []ExternalDep // external dependencies not declared
 }
 

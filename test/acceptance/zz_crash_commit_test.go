@@ -474,7 +474,7 @@ func TestCR_CTLMonitorCrash(t *testing.T) {
 				if err := os.WriteFile(crashFile, []byte("ctl.monitor:"+point), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				_ = as("adm1", "monitor", "scan", "--yes")
+				_ = as("adm1", "service", "monitor", "scan")
 				died := false
 				for i := 0; i < 100 && !died; i++ {
 					st, _ := units(t).Status(ctx, ctlServiceUnit)

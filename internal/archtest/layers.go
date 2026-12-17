@@ -79,7 +79,7 @@ var Layers = []Layer{
 	{"internal/app/wiring", 4, 3, "L4.3 装配", []string{"internal/api", "internal/domain", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app"}},
 
 	// L5 entry
-	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/domain/access", "internal/primitive/peercred", "internal/primitive/activation", "internal/app/dispatch", "internal/app/wiring"}},
+	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/domain/access", "internal/primitive/peercred", "internal/primitive/activation", "internal/primitive/sdnotify", "internal/app/dispatch", "internal/app/wiring"}},
 
 	// The control plane (the control service, airctl.service): the same stack
 	// in its own tree. It holds the business data and decides; it reaches

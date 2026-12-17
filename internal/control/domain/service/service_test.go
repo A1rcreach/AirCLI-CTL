@@ -98,7 +98,7 @@ func TestValidateMatrix(t *testing.T) {
 		// Monitor
 		{"listen ports ok", OriginManaged, func(s *Spec) { s.ListenPorts = []int{80} }, true},
 		{"listen ports bad", OriginRegistered, func(s *Spec) { s.ListenPorts = []int{0} }, false},
-		
+
 		// Desired
 		{"auto managed", OriginManaged, func(s *Spec) { s.Desired.Policy = PolicyAuto }, true},
 		{"auto adopted", OriginAdopted, func(s *Spec) { s.Desired.Policy = PolicyAuto }, false},

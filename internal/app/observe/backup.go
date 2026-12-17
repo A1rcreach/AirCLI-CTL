@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"path"
 	"strings"
 
@@ -12,7 +11,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -222,7 +220,7 @@ func (m *Module) backupRemove(c *module.Call) (any, error) {
 	}
 	partial := path.Join(path.Dir(abs), partialName(p.Archive))
 	for _, f := range []string{abs, abs + ".remaps.json", partial} {
-		if err := m.Files.Remove(f); err != nil && !fsx.IsNotExist(err) && !errors.Is(err, fault.NotFound) {
+		if err := m.Files.Remove(f); err != nil {
 			return nil, err
 		}
 	}

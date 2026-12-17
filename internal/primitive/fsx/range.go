@@ -58,4 +58,3 @@ func (d *Dir) Append(name string, data []byte) error {
 	_, err = unix.Write(fd, data)
 	return err
 }
-

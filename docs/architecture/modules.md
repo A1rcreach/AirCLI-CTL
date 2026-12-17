@@ -345,7 +345,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 - 把看到的东西分成**已登记**（被某个服务记录覆盖）和**未登记**两栏；
 - 发现并报告**外部路径依赖**（服务用到的 `/aircreach/<kind>/<name>` 之外的路径）；
 - **只报告，从不阻止、从不修改**（不 chmod、不删、不停进程）；
-- 兼作**部署后健康检查**（`monitor.check NAME`）。
+- 兼作**部署后健康检查**（`service.monitor.check NAME`）。
 
 ### 3.2 方案选择：inotify 浅层监视 + 定时全量扫描（不用 fanotify）
 
@@ -357,7 +357,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 | 深层内容 | 不监视（node_modules 之类会耗尽 watch 上限）；交给定时全量扫描 | 也会被深层写入淹没 |
 | 实现 | `golang.org/x/sys/unix.InotifyInit1/AddWatch`，无第三方依赖 | 同样无第三方库，但解析 FID/句柄更复杂 |
 
-结论：实时性只需要到"条目级"，用 inotify 浅层监视（`IN_CREATE|IN_DELETE|IN_MOVED_FROM|IN_MOVED_TO|IN_ATTRIB|IN_DELETE_SELF|IN_MOVE_SELF`），收到事件后对**该条目**做一次增量扫描；深层内容（符号链接逃逸、权限、外部依赖）由**定时全量扫描**（默认 10 分钟，`monitor.scan` 可手动触发）覆盖。inotify 队列溢出（`IN_Q_OVERFLOW`）或 watch 上限不足时，自动触发一次全量扫描并发一条 warn 通知。
+结论：实时性只需要到"条目级"，用 inotify 浅层监视（`IN_CREATE|IN_DELETE|IN_MOVED_FROM|IN_MOVED_TO|IN_ATTRIB|IN_DELETE_SELF|IN_MOVE_SELF`），收到事件后对**该条目**做一次增量扫描；深层内容（符号链接逃逸、权限、外部依赖）由**定时全量扫描**（默认 10 分钟，`service.monitor.scan` 可手动触发）覆盖。inotify 队列溢出（`IN_Q_OVERFLOW`）或 watch 上限不足时，自动触发一次全量扫描并发一条 warn 通知。
 
 ### 3.3 层与包
 
@@ -370,8 +370,8 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 | `internal/host/proc` | host | `Processes`（`/proc/<pid>/{exe,cwd,fd,status,cgroup}`、`/proc/net/tcp{,6}`） |
 | `internal/host/docker` | host | Docker 后端（Engine API）：观测里带容器的挂载（bind 与 volume 的源路径） |
 | `internal/host/kube` | host | Kubernetes 后端（REST API）：观测里带副本、就绪数、镜像、Pod、HPA 与管理者 |
-| `internal/app/monitor` | 主机代理 L4.1 | 扫描、`monitor.items/scan/check`、后台循环 |
-| `internal/control/app/monitor` | 控制面 L4.1 | `monitor_findings` 与 `monitor.findings` |
+| `internal/app/monitor` | 主机代理 L4.1 | 扫描、`service.discovery.items`、`service.monitor.scan/check/observe`、后台循环 |
+| `internal/control/app/monitor` | 控制面 L4.1 | `monitor_findings` 与 `service.monitor.findings` |
 
 ### 3.4 关键接口
 
@@ -436,7 +436,7 @@ type Observers interface{ Observer(kind RuntimeKind) (Observer, error) } // Obse
 
 主机代理（airctl.db）：`fs_items`、`fs_scans`（机器事实：条目与扫描记录）。每次扫描完成后，主机代理把这次扫描去重后的全部 finding 作为发件箱事件 `monitor.scanned`（`api.FsScanned`：mode、complete、started_at、resolve_before、findings）发给控制服务；完整的全量扫描带 `resolve_before` = 上一次完整全量扫描的开始时间。报告因崩溃丢失时由下一次扫描补上（finding 是快照）。
 
-控制服务（ctl.db）：`monitor_findings` 由 `control/app/monitor` 持有，它是 `monitor.scanned` 的 feed 处理器。finding 用去重键 upsert：同键持续存在只更新 `last_seen`（取扫描自己的时间，所以重放写出同样的值）；`resolve_before` 之前就不再出现的写 `resolved_at`（即连续两次完整全量扫描都没看到）。新的警告级 finding（首次出现或 resolved 后复现）→ 先通知（topic `monitor.<kind>`，受众 admins，事件键 = 事件键 + finding 键，重放不重复通知），再写库，最后发控制服务事件 `monitor.finding_raised`。崩溃点 `ctl.monitor:before`（通知后、写库前）与 `ctl.monitor:after`（写库后、事件保存前），见 `TestCR_CTLMonitorCrash`。`monitor.findings`（AdminOnly）在控制服务。
+控制服务（ctl.db）：`monitor_findings` 由 `control/app/monitor` 持有，它是 `monitor.scanned` 的 feed 处理器。finding 用去重键 upsert：同键持续存在只更新 `last_seen`（取扫描自己的时间，所以重放写出同样的值）；`resolve_before` 之前就不再出现的写 `resolved_at`（即连续两次完整全量扫描都没看到）。新的警告级 finding（首次出现或 resolved 后复现）→ 先通知（topic `monitor.<kind>`，受众 admins，事件键 = 事件键 + finding 键，重放不重复通知），再写库，最后发控制服务事件 `monitor.finding_raised`。崩溃点 `ctl.monitor:before`（通知后、写库前）与 `ctl.monitor:after`（写库后、事件保存前），见 `TestCR_CTLMonitorCrash`。`service.monitor.findings`（AdminOnly）在控制服务。
 
 ### 3.6 依赖规则
 
@@ -446,12 +446,12 @@ type Observers interface{ Observer(kind RuntimeKind) (Observer, error) } // Obse
 
 ### 3.7 验收标准
 
-1. 在测试根里建 `server/a`（已登记）、`server/b`（未登记）、根下 `stray.txt` → `monitor.items` 两栏分别是 `[a]` 与 `[b, stray.txt]`，`.system` 归 `system`。
+1. 在测试根里建 `server/a`（已登记）、`server/b`（未登记）、根下 `stray.txt` → `service.discovery.items` 两栏分别是 `[a]` 与 `[b, stray.txt]`，`.system` 归 `system`。
 2. 新建 `workspace/c` 后 ≤ 2s 内出现在未登记栏（inotify 路径）；把 inotify 关掉（假 watcher 只发 overflow）后，下一次全量扫描能发现它。
 3. `server/a/link -> /etc/shadow` → `symlink_escape` finding；扫描过程中 `/etc/shadow` 从未被 open（假文件系统计数）。
 4. 测试进程 cwd 在 `server/a`，打开 `/srv/data/x` → `external_dep`（source=process.fd）；在 `Monitor.ExternalDeps` 声明 `/srv/data` 后该依赖标 `declared=true` 且不再产生 warn。
 5. **只报告不阻止**：整套测试中监控模块对假 `Files/Backend/Accounts` 的写调用次数 = 0；未登记服务照常运行，`service.*` op 对它无任何拦截。
-6. `monitor.check NAME`：服务 active 且 10s 窗口内 NRestarts 未变、端口在听 → pass，退出码 0；端口未听 → fail，退出码 2；仅有未声明外部依赖 → warn，退出码 1。`[harness]` 跑一次真实服务。
+6. `service.monitor.check NAME`：服务 active 且 10s 窗口内 NRestarts 未变、端口在听 → pass，退出码 0；端口未听 → fail，退出码 2；仅有未声明外部依赖 → warn，退出码 1。`[harness]` 跑一次真实服务。
 7. 预算：20 万条目的合成树上全量扫描 ≤ 60s 或标记 `complete=false` 并通知，不阻塞 API（扫描在独立 goroutine，读事务不跨扫描）。
 8. 同一 finding 连续扫描 10 次只产生 1 条通知。
 
@@ -1330,7 +1330,7 @@ Go 侧包（L6，`internal/webui` 前缀；实现时 `layers.go` 的 `internal/w
 |---|---|---|
 | `service` | `service.list/show/status/logs/create/update/delete/install/uninstall/start/stop/restart/enable/disable/set_desired`、`reconcile.plan/apply/status` | 服务目录、详情、生命周期、漂移 |
 | `secret` | `secret.list/show/set/rotate/delete/prune` | 只有元数据；值只在表单提交时出现，提交后立即清空 |
-| `monitor` | `monitor.items/findings/scan/check`、`system.health/events`；审计、备份、指标的查看页暂作为它的子路由 | 监管与观测 |
+| `monitor` | `service.discovery.items`、`service.monitor.findings/scan/check`、`system.health/events`；审计、备份、指标的查看页暂作为它的子路由 | 监管与观测 |
 | `notify` | `notify.list/count/read/unread/read_all` | 取代现有通知页 |
 | `gateway` | `gateway.site.*`、`gateway.route.*`、`gateway.render`、`gateway.apply`（规划，`architecture.md` §13.2） | 网关的数据模型（站点、路由、上游）与网关程序的驱动在控制服务（`control/app/gateway`、`control/port.Gateway`）；主机代理只运行 unit 并落位证书文件。站点只引用证书名（证书模块，`architecture.md` §13.3） |
 | `auth` | `identity.whoami`、`access.show/explain`、`host_user.list/show`、`group.list`、`sshkey.list` | 当前身份、权限解释、账号与密钥；策略的写操作不在网页上做（§13.7 的 `AdminConsole`） |

@@ -40,13 +40,13 @@ type Container struct {
 	FailStart string
 	// FailArchivePut, when set, is the engine's message refusing PUT /archive (500).
 	FailArchivePut string
-	Labels    map[string]string
-	Env, Cmd  []string
-	LogDriver string // "" = json-file
-	Ports     []Port
-	Mounts    []Mount
-	Networks  []string
-	Logs      []LogEntry
+	Labels         map[string]string
+	Env, Cmd       []string
+	LogDriver      string // "" = json-file
+	Ports          []Port
+	Mounts         []Mount
+	Networks       []string
+	Logs           []LogEntry
 }
 
 // Port is a published port.

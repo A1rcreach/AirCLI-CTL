@@ -1,4 +1,4 @@
-package node_test
+package server
 
 import (
 	"context"
@@ -13,15 +13,19 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	nodemod "github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
-	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/nodekit"
 )
+
+type fixedClock struct{ t time.Time }
+
+func (c fixedClock) Now() time.Time { return c.t }
 
 func TestSessionTLSHeartbeatAndReconnect(t *testing.T) {
 	clk := fixedClock{t: time.Now()}
 	idgen := ids.Random{Clock: clk}
-	hub := &nodemod.Module{Env: module.Env{Clock: clk, IDs: idgen}, Store: newMem()}
-	call := hubCaller(t, hub)
+	hub := &nodemod.Module{Env: module.Env{Clock: clk, IDs: idgen}, Store: nodekit.NewStore()}
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{Listen: "127.0.0.1:0"}); err != nil {
 		t.Fatal(err)
 	}
@@ -29,7 +33,7 @@ func TestSessionTLSHeartbeatAndReconnect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pub, priv, err := ed25519.GenerateKey(idReader{idgen})
+	pub, priv, err := ed25519.GenerateKey(nodekit.Entropy{IDs: idgen})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +50,7 @@ func TestSessionTLSHeartbeatAndReconnect(t *testing.T) {
 	defer ln.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ns := &ctlserver.NodeSession{Module: hub, LoadMaterial: func(context.Context) (string, string, string, error) {
+	ns := &NodeSession{Module: hub, LoadMaterial: func(context.Context) (string, string, string, error) {
 		var ca, cert, key string
 		err := hub.Store.Read(context.Background(), func(r nodemod.Repo) error {
 			st, err := r.HubGet()
@@ -63,12 +67,12 @@ func TestSessionTLSHeartbeatAndReconnect(t *testing.T) {
 	}
 	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
 
-	dial := func() *ctlserver.TLSSessionPeer {
-		c, err := ctlserver.DialNodeSession(ctx, ln.Addr().String(), jr.CACertPEM, jr.NodeCertPEM, keyPEM)
+	dial := func() *TLSSessionPeer {
+		c, err := DialNodeSession(ctx, ln.Addr().String(), jr.CACertPEM, jr.NodeCertPEM, keyPEM)
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &ctlserver.TLSSessionPeer{Conn: c, NextID: func() string { return ids.Random{Clock: clk}.New() }}
+		return &TLSSessionPeer{Conn: c, NextID: func() string { return ids.Random{Clock: clk}.New() }}
 	}
 
 	peer := dial()

@@ -109,7 +109,7 @@ const (
 	EventSecretDeleted = "secret.deleted"
 	EventSecretPruned  = "secret.pruned"
 	// the host agent's scan report (app/monitor), read by control/app/monitor
-	EventMonitorScanned = "monitor.scanned"
+	EventMonitorScanned      = "monitor.scanned"
 	EventMonitorScannedChunk = "monitor.scanned_chunk"
 	// a new warning finding (control/app/monitor)
 	EventMonitorFinding = "monitor.finding_raised"

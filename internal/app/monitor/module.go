@@ -73,9 +73,9 @@ type Module struct {
 	// Sleep waits out a health-check window (tests shorten it).
 	Sleep func(ctx context.Context, d time.Duration) error
 
-	scanMu sync.Mutex // one scan at a time
-	stampM sync.Mutex
-	last   int64
+	scanMu      sync.Mutex // one scan at a time
+	stampM      sync.Mutex
+	last        int64
 	rootsMu     sync.Mutex
 	rootsLoaded bool
 }

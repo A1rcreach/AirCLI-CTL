@@ -134,7 +134,6 @@ func sealedEntry(d *Dir, name, p string, depth int) error {
 	return nil
 }
 
-
 // AssertSealedStableLink verifies a whitelist symlink used as a stable
 // program entry (for example /usr/local/bin/airctl). Only abs itself may be
 // a symlink and must be root-owned. Every ancestor of abs, and the resolved

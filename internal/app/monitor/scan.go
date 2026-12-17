@@ -358,7 +358,6 @@ func splitFindings(fs []api.FsFinding, maxBytes int) [][]api.FsFinding {
 	return out
 }
 
-
 // overflow handles lost tree events: a full scan and a warning.
 func (m *Module) overflow(ctx context.Context) {
 	m.Env.Notify(ctx, api.NotifyDraft{Topic: api.TopicMonitorQueueOverflowed, Severity: api.NotifyWarn, Subject: m.Env.Layout.Root,

@@ -3,25 +3,26 @@ package node
 import (
 	"context"
 	"encoding/json"
-	"time"
 
-	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
 
 // ControlPortable extracts and applies portable objects from the local control DB.
 type ControlPortable struct {
+	Clock   clock.Clock
 	Policy  port.UnitOfWork[port.PolicyRepo]
 	Setting port.UnitOfWork[port.SettingRepo]
 	Gateway port.UnitOfWork[port.GatewayRepo]
 }
 
 type roleTemplateBody struct {
-	Name  string        `json:"name"`
-	Rules []policy.Rule `json:"rules"`
+	Name    string        `json:"name"`
+	Rules   []policy.Rule `json:"rules"`
 	Version int64         `json:"n"`
 }
 
@@ -141,7 +142,7 @@ func (p *ControlPortable) Apply(ctx context.Context, payload dn.PortablePayload,
 						return fault.New(fault.Conflict, "site %s exists", o.Name)
 					}
 				}
-				return repo.PutSite(site, time.Now().Unix())
+				return repo.PutSite(site, p.Clock.Now().Unix())
 			}); err != nil {
 				return err
 			}

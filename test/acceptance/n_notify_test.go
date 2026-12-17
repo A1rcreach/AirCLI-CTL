@@ -17,7 +17,7 @@ func TestN_1_InboxCLI(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.Remove(stray) })
-	ok(t, "adm1", "monitor", "scan")
+	ok(t, "adm1", "service", "monitor", "scan")
 	var id int64
 	waitFor(t, "monitor notification", func() bool {
 		l := decode[api.NotifyListResult](t, ok(t, "adm1", "notify", "list", "--unread", "--topic", "monitor.external"))

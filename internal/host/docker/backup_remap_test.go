@@ -20,11 +20,11 @@ func TestRemappedRestoreNoStartKeepsOldOnFail(t *testing.T) {
 	b, e, _ := serveEngine(t, fakedocker.Options{})
 	b.Archives = t.TempDir()
 	e.Set(fakedocker.Container{ID: fakedocker.ID("web"), Name: "web", Image: "nginx:1.27", Status: "running",
-		User: "old:old",
-		Ports: []fakedocker.Port{{ContainerPort: 80, Proto: "tcp", HostPort: 8080}},
+		User:   "old:old",
+		Ports:  []fakedocker.Port{{ContainerPort: 80, Proto: "tcp", HostPort: 8080}},
 		Mounts: []fakedocker.Mount{{Type: "bind", Source: "/srv/web", Destination: "/usr/share/nginx/html", RW: true}},
 		Labels: map[string]string{LabelService: "web"}})
-	e.SetData("bind:/srv/web", map[string]string{"index.html": "v1"})
+	e.SetData("bind:/srv/web", map[string]string{"index.html": "original"})
 	r := ref("web")
 	params, _ := json.Marshal(map[string]any{"name": "web", "archive": "web-1.tar.gz"})
 	if _, err := b.ExtAct(ctx, &r, extBackup, params); err != nil {
@@ -36,7 +36,7 @@ func TestRemappedRestoreNoStartKeepsOldOnFail(t *testing.T) {
 	}
 	create := map[string]any{
 		"container": "web", "image": "nginx:1.27", "user": "app:app", "restart": "no",
-		"ports": []map[string]any{{"container": 80, "host": 18080, "proto": "tcp"}},
+		"ports":  []map[string]any{{"container": 80, "host": 18080, "proto": "tcp"}},
 		"mounts": []map[string]any{{"type": "bind", "source": "/srv/web-b", "target": "/usr/share/nginx/html"}},
 		"labels": map[string]string{LabelService: "web"},
 	}
@@ -87,7 +87,7 @@ func TestRemappedRestoreNoStartKeepsOldOnFail(t *testing.T) {
 	if c.Ports[0].HostPort != 18080 {
 		t.Fatalf("ports %+v", c.Ports)
 	}
-	if d := e.Data("bind:/srv/web-b"); d["index.html"] != "v1" {
+	if d := e.Data("bind:/srv/web-b"); d["index.html"] != "original" {
 		t.Fatalf("data on new bind: %v", d)
 	}
 	if _, err := os.Stat(side); !os.IsNotExist(err) {
@@ -102,11 +102,11 @@ func TestRemappedRestoreSwapFailRestoresRunningOld(t *testing.T) {
 	b, e, _ := serveEngine(t, fakedocker.Options{})
 	b.Archives = t.TempDir()
 	e.Set(fakedocker.Container{ID: fakedocker.ID("web"), Name: "web", Image: "nginx:1.27", Status: "running",
-		User: "old:old",
-		Ports: []fakedocker.Port{{ContainerPort: 80, Proto: "tcp", HostPort: 8080}},
+		User:   "old:old",
+		Ports:  []fakedocker.Port{{ContainerPort: 80, Proto: "tcp", HostPort: 8080}},
 		Mounts: []fakedocker.Mount{{Type: "bind", Source: "/srv/web", Destination: "/usr/share/nginx/html", RW: true}},
 		Labels: map[string]string{LabelService: "web"}})
-	e.SetData("bind:/srv/web", map[string]string{"index.html": "v1"})
+	e.SetData("bind:/srv/web", map[string]string{"index.html": "original"})
 	r := ref("web")
 	params, _ := json.Marshal(map[string]any{"name": "web", "archive": "web-1.tar.gz"})
 	if _, err := b.ExtAct(ctx, &r, extBackup, params); err != nil {
@@ -114,7 +114,7 @@ func TestRemappedRestoreSwapFailRestoresRunningOld(t *testing.T) {
 	}
 	create := map[string]any{
 		"container": "web", "image": "nginx:1.27", "user": "app:app", "restart": "no",
-		"ports": []map[string]any{{"container": 80, "host": 18080, "proto": "tcp"}},
+		"ports":  []map[string]any{{"container": 80, "host": 18080, "proto": "tcp"}},
 		"mounts": []map[string]any{{"type": "bind", "source": "/srv/web-b", "target": "/usr/share/nginx/html"}},
 		"labels": map[string]string{LabelService: "web"},
 	}

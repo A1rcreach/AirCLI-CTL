@@ -82,4 +82,3 @@ const OpServiceTemplateList Op = "service.template.list"
 type ServiceTemplateListResult struct {
 	Templates []ServiceTemplate `json:"templates"`
 }
-

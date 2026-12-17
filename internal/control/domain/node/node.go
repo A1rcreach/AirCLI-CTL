@@ -73,7 +73,6 @@ const (
 // LocalHubNodeName is the display name of the hub host in the node directory.
 const LocalHubNodeName = "localhost"
 
-
 // Node is one managed machine in the hub directory. The inventory summary
 // is a cache (AsOf); the node remains authoritative for its own records.
 type Node struct {

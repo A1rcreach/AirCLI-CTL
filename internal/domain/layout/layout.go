@@ -20,25 +20,25 @@ import "path"
 
 // Modes.
 const (
-	RootMode             = 0o755
-	KindMode             = 0o3770
-	ServiceMode          = 0o2770
-	ServiceSubMode       = 0o2770
-	BackupsMode          = 0o2750
-	ArchiveMode          = 0o640
-	AirctlMode           = 0o755
-	BinMode              = 0o755
-	StateMode            = 0o700
-	ControlMode          = 0o751
-	ControlDataMode      = 0o700
-	ControlChannelsMode  = 0o750
-	PrivateFileMode      = 0o600
-	BinaryFileMode       = 0o755
+	RootMode            = 0o755
+	KindMode            = 0o3770
+	ServiceMode         = 0o2770
+	ServiceSubMode      = 0o2770
+	BackupsMode         = 0o2750
+	ArchiveMode         = 0o640
+	AirctlMode          = 0o755
+	BinMode             = 0o755
+	StateMode           = 0o700
+	ControlMode         = 0o751
+	ControlDataMode     = 0o700
+	ControlChannelsMode = 0o750
+	PrivateFileMode     = 0o600
+	BinaryFileMode      = 0o755
 )
 
 // Stable link and legacy paths (not under Root).
 const (
-	BinLink     = "/usr/local/bin/airctl"
+	BinLink      = "/usr/local/bin/airctl"
 	LegacyLibDir = "/usr/local/lib/airctl" // refused when present; binaries live under .airctl/bin
 )
 

@@ -13,13 +13,14 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/nodekit"
 )
 
 func TestHubLocalNodeInDirectory(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore}
-	call := hubCaller(t, hub)
+	call := nodekit.Caller(t, hub)
 	st0, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{Listen: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
@@ -50,25 +51,25 @@ func TestHubLocalNodeInDirectory(t *testing.T) {
 	if len(list2.(api.NodeListResult).Nodes) != 0 {
 		t.Fatalf("disable must remove local hub node, got %+v", list2)
 	}
-	stOff := mustHubStatus(t, call)
+	stOff := nodekit.HubStatus(t, call)
 	if stOff.Mode != "off" || stOff.NodeID != "" {
 		t.Fatalf("after disable %+v", stOff)
 	}
 }
 
 func TestHubLocalRestoreTargetConfirm(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	raw := []byte("hub-target-archive")
 	sum := sha256hex.Sum(raw)
 	archSrc := &nodemod.MemArchive{ByName: map[string][]byte{"web/web-1.tgz": raw}}
 	archHub := &nodemod.MemArchive{}
 	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Archives: archHub}
-	call := hubCaller(t, hub)
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
 		t.Fatal(err)
 	}
-	hubID := mustHubStatus(t, call).NodeID
+	hubID := nodekit.HubStatus(t, call).NodeID
 	tok, err := call(api.OpNodeTokenCreate, "admin", &api.NodeTokenCreateParams{Kind: "reusable", Uses: 3})
 	if err != nil {
 		t.Fatal(err)
@@ -108,24 +109,24 @@ func TestHubLocalRestoreTargetConfirm(t *testing.T) {
 }
 
 func TestHubLocalRestoreSource(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	raw := []byte("hub-source-archive")
 	sum := sha256hex.Sum(raw)
 	archHub := &nodemod.MemArchive{ByName: map[string][]byte{"api/api-1.tgz": raw}}
 	archDst := &nodemod.MemArchive{}
 	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Archives: archHub}
-	call := hubCaller(t, hub)
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
 		t.Fatal(err)
 	}
-	hubID := mustHubStatus(t, call).NodeID
+	hubID := nodekit.HubStatus(t, call).NodeID
 	tok, _ := call(api.OpNodeTokenCreate, "admin", &api.NodeTokenCreateParams{Kind: "reusable", Uses: 3})
 	dstID := joinNode(t, call, idgen, tok.(api.NodeTokenCreateResult).Token, "edge-dst")
 	_, _ = hub.SessionCall(context.Background(), hubID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: hubID})
 	_, _ = hub.SessionCall(context.Background(), dstID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: dstID})
 
-	dstStore := newMem()
+	dstStore := nodekit.NewStore()
 	dstMod := &nodemod.Module{Env: hub.Env, Store: dstStore, Archives: archDst}
 	enrollSpokeAs(t, hub, dstMod, dstID)
 
@@ -158,23 +159,23 @@ func TestHubLocalRestoreSource(t *testing.T) {
 }
 
 func TestHubLocalSyncSourceAndTarget(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	body := json.RawMessage([]byte("{\"rules\":[]}"))
 	portHub := &nodemod.MemPortable{Objects: map[string]json.RawMessage{"role_template/member": body}}
 	portEdge := &nodemod.MemPortable{Objects: map[string]json.RawMessage{}}
 	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Portable: portHub}
-	call := hubCaller(t, hub)
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
 		t.Fatal(err)
 	}
-	hubID := mustHubStatus(t, call).NodeID
+	hubID := nodekit.HubStatus(t, call).NodeID
 	tok, _ := call(api.OpNodeTokenCreate, "admin", &api.NodeTokenCreateParams{Kind: "reusable", Uses: 5})
 	edgeID := joinNode(t, call, idgen, tok.(api.NodeTokenCreateResult).Token, "edge")
 	_, _ = hub.SessionCall(context.Background(), hubID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: hubID})
 	_, _ = hub.SessionCall(context.Background(), edgeID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: edgeID})
 
-	edgeStore := newMem()
+	edgeStore := nodekit.NewStore()
 	edge := &nodemod.Module{Env: hub.Env, Store: edgeStore, Portable: portEdge}
 	enrollSpokeAs(t, hub, edge, edgeID)
 
@@ -227,18 +228,18 @@ func TestHubLocalSyncSourceAndTarget(t *testing.T) {
 }
 
 func TestHubLocalRestoreCancelCleansStage(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	raw := []byte("cancel-hub-archive")
 	sum := sha256hex.Sum(raw)
 	archSrc := &nodemod.MemArchive{ByName: map[string][]byte{"web/web-1.tgz": raw}}
 	archHub := &nodemod.MemArchive{}
 	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Archives: archHub}
-	call := hubCaller(t, hub)
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
 		t.Fatal(err)
 	}
-	hubID := mustHubStatus(t, call).NodeID
+	hubID := nodekit.HubStatus(t, call).NodeID
 	tok, _ := call(api.OpNodeTokenCreate, "admin", &api.NodeTokenCreateParams{Kind: "reusable", Uses: 3})
 	srcID := joinNode(t, call, idgen, tok.(api.NodeTokenCreateResult).Token, "src")
 	_, _ = hub.SessionCall(context.Background(), srcID, api.OpNodeHeartbeat, &api.NodeHeartbeatParams{NodeID: srcID})
@@ -273,18 +274,8 @@ func TestHubLocalRestoreCancelCleansStage(t *testing.T) {
 	}
 }
 
-
-func mustHubStatus(t *testing.T, call func(api.Op, string, any) (any, error)) api.NodeHubStatusResult {
-	t.Helper()
-	st, err := call(api.OpNodeHubStatus, "admin", &api.Empty{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return st.(api.NodeHubStatusResult)
-}
-
 func TestHubEnableRefusesWhenEnrolled(t *testing.T) {
-	store := newMem()
+	store := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	mod := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: store}
 	_ = store.Write(context.Background(), func(r port.NodeRepo) error {
@@ -293,14 +284,14 @@ func TestHubEnableRefusesWhenEnrolled(t *testing.T) {
 			CACertPEM: "ca", NodeCertPEM: "cert", NodeKeyPEM: "key", HeartbeatSec: 30, OfflineSec: 90,
 		})
 	})
-	call := hubCaller(t, mod)
+	call := nodekit.Caller(t, mod)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err == nil {
 		t.Fatal("expected conflict when enrolled")
 	}
 }
 
 func TestEnrollRefusesWhenHubOn(t *testing.T) {
-	store := newMem()
+	store := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	mod := &nodemod.Module{
 		Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: store,
@@ -309,7 +300,7 @@ func TestEnrollRefusesWhenHubOn(t *testing.T) {
 			return api.NodeJoinResult{}, nil
 		},
 	}
-	call := hubCaller(t, mod)
+	call := nodekit.Caller(t, mod)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
 		t.Fatal(err)
 	}

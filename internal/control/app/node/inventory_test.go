@@ -12,6 +12,7 @@ import (
 	nodemod "github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/nodekit"
 )
 
 type stubInventory struct {
@@ -38,17 +39,17 @@ func (p *failPeer) InventoryReport(ctx context.Context, params api.NodeInventory
 }
 
 func TestRemoteInventoryReportAfterHeartbeat(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore}
-	call := hubCaller(t, hub)
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
 		t.Fatal(err)
 	}
 	tok, _ := call(api.OpNodeTokenCreate, "admin", &api.NodeTokenCreateParams{Kind: "reusable", Uses: 3})
 	edgeID := joinNode(t, call, idgen, tok.(api.NodeTokenCreateResult).Token, "edge")
 
-	edgeStore := newMem()
+	edgeStore := nodekit.NewStore()
 	want := nodemod.InventorySummary{Services: []nodemod.InventoryService{{
 		Name: "web", Kind: "app", Runtime: "docker", Origin: "managed", Installed: true, Phase: "running", Ports: []int{8080},
 	}}}
@@ -79,7 +80,7 @@ func TestRemoteInventoryReportAfterHeartbeat(t *testing.T) {
 }
 
 func TestHubLocalInventorySameGenerator(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	want := nodemod.InventorySummary{Services: []nodemod.InventoryService{{
 		Name: "api", Kind: "app", Runtime: "docker", Origin: "managed", Installed: true, Phase: "stopped",
@@ -88,11 +89,11 @@ func TestHubLocalInventorySameGenerator(t *testing.T) {
 		Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore,
 		Inventory: stubInventory{sum: want},
 	}
-	call := hubCaller(t, hub)
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
 		t.Fatal(err)
 	}
-	hubID := mustHubStatus(t, call).NodeID
+	hubID := nodekit.HubStatus(t, call).NodeID
 	if err := driveNode(t, hub, hub, hubID); err != nil {
 		t.Fatal(err)
 	}
@@ -122,10 +123,10 @@ func TestHubLocalInventorySameGenerator(t *testing.T) {
 }
 
 func TestInventoryFailureDoesNotBlockHeartbeat(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore}
-	call := hubCaller(t, hub)
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
 		t.Fatal(err)
 	}
@@ -133,7 +134,7 @@ func TestInventoryFailureDoesNotBlockHeartbeat(t *testing.T) {
 	edgeID := joinNode(t, call, idgen, tok.(api.NodeTokenCreateResult).Token, "edge")
 
 	edge := &nodemod.Module{
-		Env: hub.Env, Store: newMem(),
+		Env: hub.Env, Store: nodekit.NewStore(),
 		Inventory: stubInventory{err: errors.New("list services failed")},
 	}
 	enrollSpokeAs(t, hub, edge, edgeID)

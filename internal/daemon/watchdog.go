@@ -6,6 +6,8 @@ import (
 	"os"
 	"strconv"
 	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sdnotify"
 )
 
 // WatchdogInterval reads the systemd watchdog contract (WATCHDOG_USEC,
@@ -54,6 +56,6 @@ func StartWatchdog(ctx context.Context) (time.Duration, error) {
 	if err != nil || every == 0 {
 		return 0, err
 	}
-	go Watchdog(ctx, every, Notify)
+	go Watchdog(ctx, every, sdnotify.Notify)
 	return every, nil
 }

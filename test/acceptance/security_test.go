@@ -145,10 +145,10 @@ func TestSEC_C5_KeyAddWritesExactlyOneKey(t *testing.T) {
 func TestSEC_C6a_SelfCheckRefusesUnsealedRoot(t *testing.T) {
 	m := units(t)
 	ctx := context.Background()
-	must("chmod", "-t", root)
+	must("chmod", "g+w", root) // a group-writable root is unsealed (the sealed layout is 0755)
 	_, _ = m.Restart(ctx, "airctld.service")
 	r := as("alice", "health") // a daemon operation, forwarded by the control service
-	must("chmod", "+t", root)
+	must("chmod", "0755", root)
 	if r.Code == 0 {
 		t.Fatalf("daemon served with an unsealed root: %s", r)
 	}

@@ -49,7 +49,7 @@
 写操作分两种：
 
 - **写（journal）**（`module.Journaled`）：有外部副作用，经 journal（planned → prepared → applied → committed/rolled_back）执行，由 dispatcher 串行化，崩溃后由该 op 的 Recoverer 收尾。
-- **本地写**（`module.Local`）：只改本模块自己的记账表（`monitor.scan`、`notify.read`/`unread`/`read_all`），审计但不入 journal、不占写锁。
+- **本地写**（`module.Local`）：只改本模块自己的记账表（`service.monitor.scan`、`service.discovery.config.set`、`notify.read`/`unread`/`read_all`），审计但不入 journal、不占写锁。
 
 ## 操作表
 
@@ -76,6 +76,10 @@
 | `session.exec` | internal | 流式 | `{session, service, cmd, user, tty, rows, cols}` |
 | `state.accounts` | internal |  | `{}` |
 | `state.authkeys` | internal |  | `{host_user}` |
+| `state.backup.read` | internal |  | `{service, archive, offset, limit}` |
+| `state.backup.remove` | internal | 本地写 | `{service, archive}` |
+| `state.backup.stage` | internal | 本地写 | `{service, archive, data}` |
+| `state.backup.stage.chunk` | internal | 本地写 | `{service, archive, index, total, data, content_sha256, remaps_json}` |
 | `state.candidates` | internal |  | `{}` |
 | `state.docker.inventory` | internal |  | `{}` |
 | `state.ext` | internal |  | `{runtime, name, service, params, credential}` |

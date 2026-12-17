@@ -3,10 +3,10 @@ package monitor
 import ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 
 const (
-	Enabled               ds.Key = "monitor.enabled"
-	ResolveAfterComplete  ds.Key = "monitor.resolve_after_complete_scans"
-	ResolvedRetainDays    ds.Key = "monitor.resolved_retain_days"
-	RepeatAfterHours      ds.Key = "monitor.repeat_after_hours"
+	Enabled              ds.Key = "monitor.enabled"
+	ResolveAfterComplete ds.Key = "monitor.resolve_after_complete_scans"
+	ResolvedRetainDays   ds.Key = "monitor.resolved_retain_days"
+	RepeatAfterHours     ds.Key = "monitor.repeat_after_hours"
 )
 
 // Settings declares the control-plane-wide behavior monitor switches

@@ -47,10 +47,10 @@ const (
 
 // backupParams is the payload of backup and restore.
 type backupParams struct {
-	Name         string        `json:"name"`
-	Archive      string        `json:"archive"`
-	Mounts       []string      `json:"mounts,omitempty"`
-	Create       *createParams `json:"create,omitempty"`
+	Name    string        `json:"name"`
+	Archive string        `json:"archive"`
+	Mounts  []string      `json:"mounts,omitempty"`
+	Create  *createParams `json:"create,omitempty"`
 }
 
 // backupHead is container.json: the container as it was (its inspect

@@ -46,7 +46,7 @@ func (s *NodeSession) Serve(ctx context.Context, ln net.Listener) error {
 
 func (s *NodeSession) handle(ctx context.Context, raw net.Conn) {
 	defer raw.Close()
-	_ = raw.SetDeadline(time.Now().Add(60 * time.Second))
+	_ = raw.SetDeadline(s.Module.Env.Clock.Now().Add(60 * time.Second))
 	caPEM, certPEM, keyPEM, err := s.LoadMaterial(ctx)
 	if err != nil {
 		s.logErr("load material", err)
@@ -70,7 +70,7 @@ func (s *NodeSession) handle(ctx context.Context, raw net.Conn) {
 		}
 	}
 	for {
-		_ = tc.SetDeadline(time.Now().Add(120 * time.Second))
+		_ = tc.SetDeadline(s.Module.Env.Clock.Now().Add(120 * time.Second))
 		rawFrame, err := api.ReadFrame(tc)
 		if err != nil {
 			if !errors.Is(err, io.EOF) {

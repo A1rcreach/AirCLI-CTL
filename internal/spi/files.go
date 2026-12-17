@@ -46,7 +46,7 @@ type Files interface {
 	OpenCreate(abs string, mode uint32, uid, gid int) (io.WriteCloser, error)
 	Rename(fromAbs, toAbs string) error // same directory only; the directory is synced after
 	SetOwnerMode(abs string, mode uint32, uid, gid int) error
-	Remove(abs string) error
+	Remove(abs string) error // a missing path is not an error
 	RemoveEmptyDir(abs string) error
 	RemoveTree(abs string) error
 	EnsureDir(abs string, mode uint32, uid, gid int) error // parent must exist

@@ -149,7 +149,7 @@ func (m *Module) putDone(c *module.Call, rec svc.Record, expect int64, done *por
 	rec.Revision = expect + 1
 	rec.UpdatedAt = m.Env.Clock.Now().Unix()
 	if expect == 0 {
-		rec.CreatedAt = rec.UpdatedAt
+		rec.ID, rec.CreatedAt = m.Env.IDs.Token(), rec.UpdatedAt
 	}
 	reg, err := m.registerStep(c.Ctx, rec)
 	if err != nil {

@@ -102,9 +102,21 @@ func RenderGatewayDropIn() string {
 		"KillMode=control-group\n"
 }
 
+// ControlRuntimeDir is the control service's runtime directory under /run
+// (RuntimeDirectory=, tmpfs): its local socket (apiclient.CTLSocket), the
+// gateway generations and the certificates placed for the gateway live
+// there; systemd removes it when the service stops, so placed plaintext
+// never outlives the service.
+const ControlRuntimeDir = "airctl-ctl"
+
 // RenderControlService renders the control service unit. binary is the
 // versioned airctl file; database is the layout-derived ctl.db path;
-// ReadWritePaths covers control data and channels only.
+// ReadWritePaths covers control data and channels; everything else it
+// writes is in its runtime directory (ControlRuntimeDir). Type=notify: the
+// service reports READY=1 once it serves, so a start job waits for that.
+// It depends on the host agent's socket, not its service: api.sock starts
+// the host agent on demand, and a host agent restart (an upgrade, a crash,
+// a failed self-check) neither stops nor restarts the control service.
 func RenderControlService(binary, config, database, user, group, dataDir, channelsDir string) (string, error) {
 	for _, p := range []string{binary, config, database, dataDir, channelsDir} {
 		if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, " \t\n\"'\\%$;") {
@@ -117,14 +129,16 @@ func RenderControlService(binary, config, database, user, group, dataDir, channe
 	var b strings.Builder
 	fmt.Fprintf(&b, "[Unit]\n")
 	fmt.Fprintf(&b, "Description=AirCreach control plane\n")
-	fmt.Fprintf(&b, "After=network.target %s\n", ServiceUnit)
-	fmt.Fprintf(&b, "Requires=%s\n\n", ServiceUnit)
+	fmt.Fprintf(&b, "After=network.target %s\n", SocketUnit)
+	fmt.Fprintf(&b, "Requires=%s\n\n", SocketUnit)
 	fmt.Fprintf(&b, "[Service]\n")
-	fmt.Fprintf(&b, "Type=simple\n")
+	fmt.Fprintf(&b, "Type=notify\n")
 	fmt.Fprintf(&b, "User=%s\n", user)
 	fmt.Fprintf(&b, "Group=%s\n", group)
 	fmt.Fprintf(&b, "ExecStart=%s ctl-service --config %s --database %s\n", binary, config, database)
 	fmt.Fprintf(&b, "ReadWritePaths=%s %s\n", dataDir, channelsDir)
+	fmt.Fprintf(&b, "RuntimeDirectory=%s\n", ControlRuntimeDir)
+	fmt.Fprintf(&b, "RuntimeDirectoryMode=0755\n")
 	fmt.Fprintf(&b, "Restart=on-failure\n")
 	fmt.Fprintf(&b, "RestartSec=2s\n")
 	fmt.Fprintf(&b, "UMask=0077\n")

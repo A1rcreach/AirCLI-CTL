@@ -273,7 +273,6 @@ func validateCredentials(cs []Credential, argc int) error {
 	return nil
 }
 
-
 func validateDependsOn(ds []string) error {
 	if len(ds) > 16 {
 		return validate.Invalid("at most 16 depends_on entries")

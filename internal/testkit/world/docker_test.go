@@ -286,6 +286,12 @@ func TestDockerLifecycle(t *testing.T) {
 	e := w.StartDocker(st, fakedocker.Options{})
 	adoptContainer(t, w, "web")
 	adoptContainer(t, w, "job")
+	var web, job api.ServiceShowResult
+	w.Must("alice", api.OpServiceShow, api.NameParams{Name: "web"}, &web)
+	w.Must("alice", api.OpServiceShow, api.NameParams{Name: "job"}, &job)
+	if web.ID == "" || job.ID == "" || web.ID == job.ID {
+		t.Fatalf("adopted services need their own stable IDs: %q %q", web.ID, job.ID)
+	}
 	var info api.ServiceInfo
 	w.Must("alice", api.OpServiceStatus, api.NameParams{Name: "job"}, &info)
 	if info.Desired.State != "stopped" || info.Phase != "stopped" {

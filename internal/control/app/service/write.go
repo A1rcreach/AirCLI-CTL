@@ -42,13 +42,6 @@ func SpecToAPI(s svc.Spec) api.ServiceSpec {
 	return a
 }
 
-func newServiceID(ids interface{ Token() string }) string {
-	if ids == nil {
-		return ""
-	}
-	return ids.Token()
-}
-
 func monitorFromAPI(c api.ServiceMonitorConfig, kind string) svc.MonitorConfig {
 	enabled := true
 	if k, ok := svc.Kinds[kind]; ok {
@@ -161,7 +154,7 @@ func (m *Module) adoptProject(c *module.Call, p *api.ServiceAdoptParams) (any, e
 	if reserved(p.Name) {
 		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
 	}
-	next := svc.Record{Origin: svc.OriginAdopted, Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeDocker}}}
+	next := svc.Record{Origin: svc.OriginAdopted, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, p.Kind), Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeDocker}}}
 	if c.Grant.Resource.Service != nil {
 		rec, _, err := m.load(c.Ctx, p.Name)
 		if err != nil {
@@ -176,7 +169,7 @@ func (m *Module) adoptProject(c *module.Call, p *api.ServiceAdoptParams) (any, e
 		if rec.Kind() != p.Kind {
 			return nil, fault.New(fault.Conflict, "service %s has kind %s", p.Name, rec.Kind())
 		}
-		next.Revision, next.Note, next.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.Revision, rec.Note, rec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
+		next.ID, next.Revision, next.Note, next.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.ID, rec.Revision, rec.Note, rec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
 		next.Spec.Desired.Policy = rec.Spec.Desired.Policy
 	}
 	ds, o, err := m.project(c.Ctx, name)
@@ -305,7 +298,7 @@ func (m *Module) create(c *module.Call) (any, error) {
 		}
 	}
 	target := svc.TargetDir(h.Root, s)
-	rec := svc.Record{ID: newServiceID(m.Env.IDs), Spec: s, Monitor: monitorFromAPI(p.Monitor, s.Kind), Origin: svc.OriginManaged}
+	rec := svc.Record{Spec: s, Monitor: monitorFromAPI(p.Monitor, s.Kind), Origin: svc.OriginManaged}
 	st, err := m.put(c, rec, 0, event{api.EventServiceCreated, s.Name, target}, nil, nil)
 	if err != nil {
 		return nil, err
@@ -478,7 +471,7 @@ func (m *Module) register(c *module.Call) (any, error) {
 	if err := m.unclaimed(c.Ctx, wireRef(s), p.Name); err != nil {
 		return nil, err
 	}
-	rec := svc.Record{ID: newServiceID(m.Env.IDs), Spec: s, Monitor: mon, Origin: svc.OriginRegistered, Note: p.Note}
+	rec := svc.Record{Spec: s, Monitor: mon, Origin: svc.OriginRegistered, Note: p.Note}
 	st, err := m.put(c, rec, 0, event{api.EventServiceRegistered, p.Name, strings.Join(mon.Paths, ",")}, nil, nil)
 	if errors.Is(err, fault.Conflict) {
 		return nil, fault.New(fault.Conflict, "service %s already exists", p.Name)
@@ -615,7 +608,7 @@ func (m *Module) adoptContainer(c *module.Call, p *api.ServiceAdoptParams) (any,
 	if reserved(p.Name) {
 		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
 	}
-	next := svc.Record{Origin: svc.OriginAdopted, Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeDocker}}}
+	next := svc.Record{Origin: svc.OriginAdopted, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, p.Kind), Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeDocker}}}
 	if c.Grant.Resource.Service != nil {
 		rec, _, err := m.load(c.Ctx, p.Name)
 		if err != nil {
@@ -630,7 +623,7 @@ func (m *Module) adoptContainer(c *module.Call, p *api.ServiceAdoptParams) (any,
 		if rec.Kind() != p.Kind {
 			return nil, fault.New(fault.Conflict, "service %s has kind %s", p.Name, rec.Kind())
 		}
-		next.Revision, next.Note, next.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.Revision, rec.Note, rec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
+		next.ID, next.Revision, next.Note, next.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.ID, rec.Revision, rec.Note, rec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
 		next.Spec.Desired.Policy = rec.Spec.Desired.Policy
 	}
 	ds, o, err := m.container(c.Ctx, name)
@@ -682,7 +675,7 @@ func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, 
 	if reserved(p.Name) {
 		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
 	}
-	next := svc.Record{Origin: svc.OriginAdopted, Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeKube}}}
+	next := svc.Record{Origin: svc.OriginAdopted, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, p.Kind), Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeKube}}}
 	if c.Grant.Resource.Service != nil {
 		rec, _, err := m.load(c.Ctx, p.Name)
 		if err != nil {
@@ -697,7 +690,7 @@ func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, 
 		if rec.Kind() != p.Kind {
 			return nil, fault.New(fault.Conflict, "service %s has kind %s", p.Name, rec.Kind())
 		}
-		next.Revision, next.Note, next.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.Revision, rec.Note, rec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
+		next.ID, next.Revision, next.Note, next.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.ID, rec.Revision, rec.Note, rec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
 		next.Spec.Desired.Policy = rec.Spec.Desired.Policy
 	}
 	ks, o, observed, err := m.workload(c.Ctx, r)

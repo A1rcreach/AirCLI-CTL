@@ -77,7 +77,6 @@ func (e *env) nodeCmd() *cobra.Command {
 	join.Flags().StringVar(&joinName, "name", "", "node name")
 	join.Flags().StringVar(&joinPub, "public-key", "", "ed25519 public key hex or PEM")
 
-	
 	var enrollHub, enrollToken, enrollName, enrollCAFP string
 	enroll := e.yesFlag(&cobra.Command{Use: "enroll", Short: "enroll this machine to a remote hub (generates key, joins, saves session material)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {

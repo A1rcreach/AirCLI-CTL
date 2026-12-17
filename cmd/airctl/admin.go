@@ -34,7 +34,10 @@ func adminCmd() *cobra.Command {
 				if _, err := in.Install(ctx); err != nil {
 					return err
 				}
-				return postInstall(ctx, cmd.OutOrStdout(), in.Config)
+				if err := postInstall(ctx, cmd.OutOrStdout(), in.Config); err != nil {
+					return err
+				}
+				return in.StartControl(ctx)
 			})
 		}}
 	uninstall := &cobra.Command{Use: "uninstall", Short: "stop and remove the units and command link; keep data", Args: cobra.NoArgs,

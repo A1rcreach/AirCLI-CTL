@@ -7,10 +7,10 @@ package monitor
 
 // Global is the control-plane-wide behavior monitor switch and defaults.
 type Global struct {
-	Enabled              bool     `json:"enabled"`
-	ResolveAfterComplete int      `json:"resolve_after_complete_scans"` // default 2
-	ResolvedRetainDays   int      `json:"resolved_retain_days"`         // default 30
-	RepeatAfterHours     int      `json:"repeat_after_hours"`           // default 24
+	Enabled              bool  `json:"enabled"`
+	ResolveAfterComplete int   `json:"resolve_after_complete_scans"` // default 2
+	ResolvedRetainDays   int   `json:"resolved_retain_days"`         // default 30
+	RepeatAfterHours     int   `json:"repeat_after_hours"`           // default 24
 	Revision             int64 `json:"revision"`
 }
 
@@ -23,7 +23,7 @@ type Service struct {
 	ExternalDeps []string `json:"external_deps"`
 	// History is optional background resource sampling (simplified vs GPT instance CRUD).
 	History  History `json:"history"`
-	Revision             int64 `json:"revision"`
+	Revision int64   `json:"revision"`
 }
 
 // History is optional per-service resource history sampling.

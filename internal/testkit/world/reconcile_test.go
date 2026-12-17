@@ -251,13 +251,19 @@ func TestSetDesiredRules(t *testing.T) {
 	if err := update(t, w, "bob", "plain", func(s *api.ServiceSpec) { s.ListenPorts = []int{70000} }); Code(err) != api.CodeInvalid {
 		t.Fatalf("bad port: %v", err)
 	}
-	// A system-kind service is not plain: no auto, and only admins.
+	// Kind system admits no new services, not even from an admin.
 	if err := create(w, "alice", "sys", func(s *api.ServiceSpec) {
 		s.Kind = "system"
 		s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/system/sys/run"}
-	}); err != nil {
+	}); Code(err) != api.CodeDenied {
+		t.Fatalf("create of kind system: %v", err)
+	}
+	// A service under a sandbox grant is not plain: no auto, and only admins.
+	if err := create(w, "alice", "sys", func(s *api.ServiceSpec) { s.Runtime.Systemd.Unit.Hardening = "relaxed" }); err != nil {
 		t.Fatal(err)
 	}
+	w.Must("alice", api.OpServiceSandboxGrant, api.GrantSandboxParams{Name: "sys", Reason: "jit"}, nil)
+	_ = w.Files.SetOwnerMode("/aircreach/server/sys", 0o755, 0, 0)
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "sys"}, nil)
 	if err := desired(t, w, "alice", "sys", func(d *api.DesiredState) { d.Policy = "auto" }); Code(err) != api.CodeInvalid {
 		t.Fatalf("auto on privileged: %v", err)

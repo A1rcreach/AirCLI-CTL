@@ -58,15 +58,15 @@ type Identity struct {
 // part and the branch of its runtime. Which groups are required depends
 // on the origin (see Validate).
 type Spec struct {
-	Name        string       `json:"name"`
-	Kind        string       `json:"kind"`
-	Description string       `json:"description"`
-	Runtime     RuntimeSpec  `json:"runtime"`
+	Name        string      `json:"name"`
+	Kind        string      `json:"kind"`
+	Description string      `json:"description"`
+	Runtime     RuntimeSpec `json:"runtime"`
 	// ListenPorts are TCP ports the service must listen on (runtime contract).
 	// Reconcile and Monitor read them independently; conflict protection
 	// cannot be disabled by turning monitoring off.
 	ListenPorts []int   `json:"listen_ports"`
-	Desired     Desired      `json:"desired"`
+	Desired     Desired `json:"desired"`
 	// DependsOn is a note: stored, format-checked and shown; never
 	// enforced, ordered or compared.
 	DependsOn []string `json:"depends_on"`
@@ -336,7 +336,6 @@ func (s *SystemdSpec) normalize(name string, origin Origin, ops Identity) {
 		s.Unit.ReadWritePaths = []string{}
 	}
 }
-
 
 // Digest is the sha256 of the canonical JSON of the parts of a spec that
 // decide what runs and as whom (the runtime branch plus the identifying

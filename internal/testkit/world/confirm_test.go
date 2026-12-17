@@ -14,7 +14,8 @@ import (
 
 // highRisk is the reviewed list of operations a web request must
 // confirm by press-and-hold (api.ConfirmCritical): privilege changes,
-// grants, sshd and removals. Every other write is click-confirmed.
+// grants, sshd, removals and the multi-node trust and placement
+// operations. Every other write is click-confirmed.
 var highRisk = []string{
 	"cert.delete", "cert.channel.revoke", "cert.remote_cli.revoke", "gateway.apply", "gateway.site.delete",
 	"group.delete", "group.member.remove",
@@ -28,6 +29,8 @@ var highRisk = []string{
 	"setting.lock.clear", "setting.lock.set", "setting.system.set",
 	"sshd.set", "sshkey.revoke", "system.control.rekey", "system.control.restart",
 	"host_user.delete", "host_user.sudo.grant", "host_user.sudo.revoke",
+	"node.desired.submit", "node.enroll", "node.hub.disable", "node.hub.enable", "node.join", "node.leave",
+	"node.restore.create", "node.revoke", "node.sync.create", "node.token.create", "node.token.revoke",
 }
 
 func TestConfirmTable(t *testing.T) {

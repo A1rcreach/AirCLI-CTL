@@ -1,4 +1,4 @@
-package node_test
+package server
 
 import (
 	"context"
@@ -12,15 +12,15 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	nodemod "github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
-	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/nodekit"
 )
 
 func TestBootstrapJoinPinsCAFingerprint(t *testing.T) {
 	clk := fixedClock{t: time.Now()}
 	idgen := ids.Random{Clock: clk}
-	hub := &nodemod.Module{Env: module.Env{Clock: clk, IDs: idgen}, Store: newMem()}
-	call := hubCaller(t, hub)
+	hub := &nodemod.Module{Env: module.Env{Clock: clk, IDs: idgen}, Store: nodekit.NewStore()}
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{Listen: "127.0.0.1:0"}); err != nil {
 		t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestBootstrapJoinPinsCAFingerprint(t *testing.T) {
 	defer ln.Close()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	ns := &ctlserver.NodeSession{Module: hub, LoadMaterial: func(context.Context) (string, string, string, error) {
+	ns := &NodeSession{Module: hub, LoadMaterial: func(context.Context) (string, string, string, error) {
 		var ca, cert, key string
 		err := hub.Store.Read(context.Background(), func(r nodemod.Repo) error {
 			st, err := r.HubGet()
@@ -58,7 +58,7 @@ func TestBootstrapJoinPinsCAFingerprint(t *testing.T) {
 	go ns.Serve(ctx, ln)
 	endpoint := ln.Addr().String()
 
-	pub, _, err := ed25519.GenerateKey(idReader{idgen})
+	pub, _, err := ed25519.GenerateKey(nodekit.Entropy{IDs: idgen})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,21 +79,21 @@ func TestBootstrapJoinPinsCAFingerprint(t *testing.T) {
 		return -1
 	}
 
-	if _, err := ctlserver.BootstrapJoin(ctx, endpoint, strings.Repeat("0", 64), joinParams); err == nil {
+	if _, err := BootstrapJoin(ctx, endpoint, strings.Repeat("0", 64), joinParams); err == nil {
 		t.Fatal("expected fingerprint mismatch to fail")
 	}
 	if got := tokenUses(); got != 1 {
 		t.Fatalf("token uses after bad fingerprint: %d (token must not have been sent)", got)
 	}
 
-	if _, err := ctlserver.BootstrapJoin(ctx, endpoint, "", joinParams); err == nil {
+	if _, err := BootstrapJoin(ctx, endpoint, "", joinParams); err == nil {
 		t.Fatal("expected empty fingerprint to fail")
 	}
 	if got := tokenUses(); got != 1 {
 		t.Fatalf("token uses after empty fingerprint: %d", got)
 	}
 
-	join, err := ctlserver.BootstrapJoin(ctx, endpoint, caFP, joinParams)
+	join, err := BootstrapJoin(ctx, endpoint, caFP, joinParams)
 	if err != nil {
 		t.Fatalf("correct fingerprint: %v", err)
 	}
@@ -104,11 +104,11 @@ func TestBootstrapJoinPinsCAFingerprint(t *testing.T) {
 		t.Fatalf("token uses after successful join: %d", got)
 	}
 
-	pub2, _, err := ed25519.GenerateKey(idReader{idgen})
+	pub2, _, err := ed25519.GenerateKey(nodekit.Entropy{IDs: idgen})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := ctlserver.BootstrapJoin(ctx, endpoint, caFP, api.NodeJoinParams{
+	if _, err := BootstrapJoin(ctx, endpoint, caFP, api.NodeJoinParams{
 		Token: secret, Name: "other", PublicKey: hex.EncodeToString(pub2),
 	}); err == nil {
 		t.Fatal("expected once token to be spent after successful join")
@@ -118,7 +118,7 @@ func TestBootstrapJoinPinsCAFingerprint(t *testing.T) {
 func TestEnrollKeepsAdminHubEndpoint(t *testing.T) {
 	clk := fixedClock{t: time.Now()}
 	idgen := ids.Random{Clock: clk}
-	spoke := &nodemod.Module{Env: module.Env{Clock: clk, IDs: idgen}, Store: newMem()}
+	spoke := &nodemod.Module{Env: module.Env{Clock: clk, IDs: idgen}, Store: nodekit.NewStore()}
 	spoke.EnrollDial = func(ctx context.Context, hubEndpoint, caFP string, p api.NodeJoinParams) (api.NodeJoinResult, error) {
 		if caFP == "" {
 			t.Fatal("dialer received empty fingerprint")
@@ -132,7 +132,7 @@ func TestEnrollKeepsAdminHubEndpoint(t *testing.T) {
 			HeartbeatSec: 30, OfflineSec: 90,
 		}, nil
 	}
-	call := hubCaller(t, spoke)
+	call := nodekit.Caller(t, spoke)
 	res, err := call(api.OpNodeEnroll, "", &api.NodeEnrollParams{
 		HubEndpoint: "127.0.0.1:9443", CAFingerprint: "abc", Token: "t", Name: "edge",
 	})
@@ -159,12 +159,12 @@ func TestEnrollKeepsAdminHubEndpoint(t *testing.T) {
 }
 
 func TestEnrollRequiresCAFingerprint(t *testing.T) {
-	spoke := &nodemod.Module{Env: module.Env{Clock: fixedClock{t: time.Now()}, IDs: ids.Random{Clock: fixedClock{t: time.Now()}}}, Store: newMem()}
+	spoke := &nodemod.Module{Env: module.Env{Clock: fixedClock{t: time.Now()}, IDs: ids.Random{Clock: fixedClock{t: time.Now()}}}, Store: nodekit.NewStore()}
 	spoke.EnrollDial = func(context.Context, string, string, api.NodeJoinParams) (api.NodeJoinResult, error) {
 		t.Fatal("dialer must not be called without fingerprint")
 		return api.NodeJoinResult{}, nil
 	}
-	call := hubCaller(t, spoke)
+	call := nodekit.Caller(t, spoke)
 	if _, err := call(api.OpNodeEnroll, "", &api.NodeEnrollParams{
 		HubEndpoint: "127.0.0.1:1", Token: "t", Name: "edge",
 	}); err == nil {

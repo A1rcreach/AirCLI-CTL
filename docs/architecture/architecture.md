@@ -210,8 +210,8 @@ app/dispatch.Handle（主机代理）
 | `control/app/service`（控制服务） | `service.*`（除审批）、`system.status` | ctl.db services（主机代理 `app/registry` 持有机器侧注册表） |
 | `control/app/service` 的授予（控制服务） | `service.run_as.*`、`service.sandbox.*` | ctl.db service_grants |
 | `control/app/reconcile`（控制服务） | `reconcile.*` | ctl.db reconcile_drift |
-| `app/monitor` | `monitor.items`、`monitor.scan`、`monitor.check` | fs_items、fs_scans（扫描报告经 `monitor.scanned` 交给控制服务） |
-| `control/app/monitor`（控制服务） | `monitor.findings` | ctl.db monitor_findings |
+| `app/monitor` | `service.discovery.items`、`service.discovery.config.get/set`、`service.monitor.scan`、`service.monitor.check`、`service.monitor.observe` | fs_items、fs_scans（扫描报告经 `monitor.scanned` 交给控制服务） |
+| `control/app/monitor`（控制服务） | `service.monitor.findings`、`service.monitor.history` | ctl.db monitor_findings |
 | `control/app/notify`（控制服务） | `notify.*` | ctl.db notifications、notification_events、notification_reads、notification_deliveries |
 | `control/app/account`（控制服务） | `host_user.*`、`group.*` | ctl.db host_users、host_groups |
 | `control/app/sshkey`（控制服务） | `sshkey.*` | ctl.db sshkeys |
@@ -501,7 +501,7 @@ docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
 
 - 登记：Hub 发 join token（once/reusable）；节点出示 token 与 ed25519 公钥，换取 node_id、平台 CA 与节点证书。`node.enroll` 必须带管理员核对过的 `ca_fingerprint`，加入前先钉住平台 CA；本地保存的 Hub 地址始终是管理员填写的地址。平台 CA 与本机链路 CA（linkca）分离。
 - 连接：节点出站连 Hub，走 TLS 1.3 mTLS 节点会话（`control/server/nodesession.go`，监听地址由 `node_hub.listen` 配置）；会话身份取客户端证书 CN `node:<node_id>`，证书由平台 CA 校验。`SpokeLoop`（`cmd/airctl` 启动）按心跳周期循环：先上报库存摘要，再心跳；心跳结果带回待应用的 Desired 与待执行的 work[]，节点执行后用 work.report 回报。断线按指数退避重连。join、心跳、库存上报、Desired 拉取/确认、work 回报都只在节点会话上可用，不走公开 API。
-- Hub 本机：启用 Hub 时，运行 Hub 的机器以名 `localhost`、`labels.role=hub` 写入名录，`node.hub.status.node_id` 返回它的 node_id，可用于同步和异地恢复的源或目标。Hub 保持启用时重复 enable 复用同一 node_id。本机的 `SpokeLoop` 用进程内 `InprocPeer` 走同一套 SessionCall / ExecuteWork / 回报处理，不经 mTLS 回连自己。关闭 Hub 时删除本机名录行；再次启用时本机拿到新的 node_id。
+- Hub 本机：启用 Hub 时，运行 Hub 的机器以名 `localhost`、`labels.role=hub` 写入名录，`node.hub.status` 的 `node_id` 字段返回它的节点编号，可用于同步和异地恢复的源或目标。Hub 保持启用时重复 enable 复用同一 node_id。本机的 `SpokeLoop` 用进程内 `InprocPeer` 走同一套 SessionCall / ExecuteWork / 回报处理，不经 mTLS 回连自己。关闭 Hub 时删除本机名录行；再次启用时本机拿到新的 node_id。
 - 角色互斥：已登记到别的 Hub 的机器启用本机 Hub 会被拒绝；Hub 启用中的机器向别的 Hub 登记也会被拒绝。
 - 关闭与再次启用 Hub：关闭只是停止对外服务，不废弃这个平台。关闭会清掉 Hub 服务端证书、监听地址和本机节点，远端节点、加入令牌和任务记录保留。平台 CA 与签名密钥保存在 `node_platform_keys`，再次启用时若已存在就继续使用，不重新生成；服务端证书已被清掉时用原 CA 重新签发。因此已加入的远端节点用原证书即可重新连上，名录中的节点编号不变，管理员记下的平台 CA 指纹也不变。
 - 库存摘要：每个节点（Hub 本机与远端）用同一套逻辑，从本机 `service.list` 视图生成 `{"services":[{name,kind,runtime,origin,installed,phase?,ports?}]}`，每个心跳周期经 `node.inventory.report` 上报；Hub 写入 `inventory_json` 与 `inventory_as_of`。生成或上报失败时忽略错误，不更新快照，也不打断心跳、Desired 与任务投递，下一周期重试。

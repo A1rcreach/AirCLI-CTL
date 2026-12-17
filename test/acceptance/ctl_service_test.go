@@ -19,20 +19,23 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
 )
 
-// The control service as the harness deploys it: its own unit running as the
-// link account, its state directory holding ctl.db, its runtime directory
-// holding the local socket of the CLI.
+// The control service as the harness deploys it: the unit airctl admin
+// install renders (the link account, ctl.db under control/data, its runtime
+// directory holding the local socket of the CLI), running the control
+// service from its own file.
 const (
 	ctlServiceUnit   = "airctl.service"
 	ctlServiceBin    = "/usr/local/sbin/airctl-ctl-service"
 	ctlServiceConfig = "/etc/airctl/ctl-service.json"
+	ctlServiceDropIn = "/etc/systemd/system/" + ctlServiceUnit + ".d/airctl-acceptance.conf"
 	ctlSock          = "/run/airctl-ctl/ctl.sock"
 	ctlDB            = "/aircreach/.airctl/control/data/ctl.db"
 	ctlHTTPAddr      = "127.0.0.1:7446"
 )
 
-// startCTLService installs the control service's configuration and unit and
-// starts it; the host agent must already listen on the link.
+// startCTLService installs the control service's configuration and the
+// drop-in naming its file, and starts it; the host agent must already
+// listen on the link.
 func startCTLService() {
 	must("install", "-m", "0755", filepath.Join(binDir, "airctl"), ctlServiceBin)
 	cfg := map[string]any{"allowed_hosts": []string{"ctl.test"},
@@ -42,8 +45,8 @@ func startCTLService() {
 		// the control service reaches the host agent on api.sock: plans carrying
 		// secret plaintext travel only on the unix link. The host agent still
 		// serves the mutual TLS link (the link tests dial it directly).
-		"agent":        map[string]any{"mode": "unix", "socket": apiclient.DefaultSocket},
-		"local_socket": ctlSock, "database": ctlDB,
+		"agent":               map[string]any{"mode": "unix", "socket": apiclient.DefaultSocket},
+		"local_socket":        ctlSock,
 		"session_ttl_seconds": 3600, "read_only": false, "oidc_issuer": "https://ctl.test",
 		"remote_cli": map[string]any{"listen": remoteListen, "cert_file": remoteBundle, "session_ttl_seconds": 3600}}
 	b, _ := json.Marshal(cfg)
@@ -51,9 +54,11 @@ func startCTLService() {
 		panic(err)
 	}
 	must("chown", "root:"+linkUser, ctlServiceConfig)
-	unit := "[Service]\nUser=" + linkUser + "\nExecStart=" + ctlServiceBin + " ctl-service --config " + ctlServiceConfig +
-		"\nStateDirectory=airctl\nStateDirectoryMode=0700\nRuntimeDirectory=airctl-ctl\nRuntimeDirectoryMode=0755\nRuntimeDirectoryPreserve=yes\nUMask=0077\n"
-	if err := os.WriteFile("/etc/systemd/system/"+ctlServiceUnit, []byte(unit), 0o644); err != nil {
+	// the unit is the one airctl admin install rendered; this drop-in only
+	// runs the control service from its own file, which the crash tests
+	// swap for the crashtest build
+	exec := "[Service]\nExecStart=\nExecStart=" + ctlServiceBin + " ctl-service --config " + ctlServiceConfig + " --database " + ctlDB + "\n"
+	if err := os.WriteFile(ctlServiceDropIn, []byte(exec), 0o644); err != nil {
 		panic(err)
 	}
 	units, err := systemd.Dial("")
@@ -157,7 +162,12 @@ func TestCTLServiceMasterKeyFromInstall(t *testing.T) {
 	refused := false
 	for i := 0; i < 100 && !refused; i++ {
 		st, _ := m.Status(ctx, ctlServiceUnit)
-		refused = st.ActiveState == "failed" || (st.ActiveState == "inactive" && i > 10)
+		// the unit restarts on failure (RestartSec=2s): a refused start is a
+		// failed unit, or one waiting to restart after its main process
+		// exited non-zero
+		refused = st.ActiveState == "failed" ||
+			(st.ActiveState == "activating" && st.SubState == "auto-restart" && st.ExecMainStatus != 0) ||
+			(st.ActiveState == "inactive" && i > 10)
 		time.Sleep(100 * time.Millisecond)
 	}
 	if !refused {

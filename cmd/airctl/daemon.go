@@ -8,6 +8,8 @@ import (
 	"os"
 	"os/signal"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sdnotify"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/sshdconf"
 
@@ -181,7 +183,7 @@ func runDaemon(configPath, listen string) error {
 	}
 	l := layout.Layout{Root: cfg.Root}
 	if err := system.SelfCheck(&files.Root{}, l, exe, configPath); err != nil {
-		_ = daemon.Notify("STATUS=self-check failed: " + err.Error())
+		_ = sdnotify.Notify("STATUS=self-check failed: " + err.Error())
 		return err
 	}
 	a, err := wire(cfg, log)
@@ -208,7 +210,7 @@ func runDaemon(configPath, listen string) error {
 	if err != nil {
 		return err
 	}
-	_ = daemon.Notify("READY=1\nSTATUS=serving")
+	_ = sdnotify.Notify("READY=1\nSTATUS=serving")
 	every, err := daemon.StartWatchdog(ctx)
 	if err != nil {
 		return err
@@ -221,7 +223,7 @@ func runDaemon(configPath, listen string) error {
 		return err
 	}
 	err = a.server.Serve(ctx, ln, daemon.PeerCredAdmission{})
-	_ = daemon.Notify("STOPPING=1")
+	_ = sdnotify.Notify("STOPPING=1")
 	return err
 }
 

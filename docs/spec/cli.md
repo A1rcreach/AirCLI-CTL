@@ -93,7 +93,7 @@
 | `airctl identity totp disable [ACCOUNT] [flags]` | --code --yes | remove a second factor (your own with --code; an administrator for anyone) |
 | `airctl identity whoami [flags]` |  | show caller identity and role |
 | `airctl node desired submit NODE [flags]` | --intents --ttl --yes | submit signed desired intents JSON (admin) |
-| `airctl node enroll [flags]` | --hub --name --token --yes | enroll this machine to a remote hub (generates key, joins, saves session material) |
+| `airctl node enroll [flags]` | --ca-fingerprint --hub --name --token --yes | enroll this machine to a remote hub (generates key, joins, saves session material) |
 | `airctl node hub disable [flags]` | --yes | disable hub mode (admin) |
 | `airctl node hub enable [flags]` | --heartbeat --listen --offline --yes | enable this control service as a hub (admin) |
 | `airctl node hub status [flags]` |  | show whether this control service is a hub |

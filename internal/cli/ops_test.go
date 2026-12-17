@@ -15,7 +15,7 @@ var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
 	// the OIDC protocol endpoints, served over HTTP by the control service
 	api.OpIdentityOIDCDiscovery: true, api.OpIdentityOIDCJWKS: true, api.OpIdentityOIDCAuthorize: true, api.OpIdentityOIDCToken: true,
 	// the link protocol: the control service sends its plans and asks after them
-	api.OpPlanApply: true, api.OpStateSshd: true, api.OpStateOwned: true, api.OpStateService: true, api.OpStateUnits: true, api.OpStateLogs: true, api.OpStateStats: true, api.OpStateCandidates: true, api.OpStateHost: true, api.OpStateDockerInventory: true, api.OpStateRuntimes: true, api.OpStateObject: true, api.OpStateProcess: true, api.OpStateAccounts: true, api.OpStateAuthKeys: true, api.OpStateBackupRead: true, api.OpStateBackupStage: true, api.OpStateBackupStageChunk: true, api.OpEventsFetch: true, api.OpEventsAck: true, api.OpPlanQuery: true, api.OpStateTarget: true, api.OpStateExt: true, api.OpExtStart: true, api.OpStateExtTask: true, api.OpSessionExec: true,
+	api.OpPlanApply: true, api.OpStateSshd: true, api.OpStateOwned: true, api.OpStateService: true, api.OpStateUnits: true, api.OpStateLogs: true, api.OpStateStats: true, api.OpStateCandidates: true, api.OpStateHost: true, api.OpStateDockerInventory: true, api.OpStateRuntimes: true, api.OpStateObject: true, api.OpStateProcess: true, api.OpStateAccounts: true, api.OpStateAuthKeys: true, api.OpStateBackupRead: true, api.OpStateBackupStage: true, api.OpStateBackupStageChunk: true, api.OpStateBackupRemove: true, api.OpEventsFetch: true, api.OpEventsAck: true, api.OpPlanQuery: true, api.OpStateTarget: true, api.OpStateExt: true, api.OpExtStart: true, api.OpStateExtTask: true, api.OpSessionExec: true,
 	// the control service asks these over the link (no user command)
 	api.OpStateClasses: true, api.OpSystemAgentSettings: true,
 	// the control service's cert module reads the link CA's record, and its
@@ -31,6 +31,7 @@ var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
 	api.OpReconcileCorrect: true,
 	// the re-delivery after a secret rotation (principal system:secret-rotation)
 	api.OpServiceRedeliver: true,
+	// the node session protocol: an enrolled node reports to its hub
 	api.OpNodeHeartbeat: true, api.OpNodeInventoryReport: true, api.OpNodeDesiredGet: true, api.OpNodeDesiredAck: true, api.OpNodeWorkReport: true,
 	// the control service asks for the promotion after resealing at its start
 	api.OpSystemControlRekeyPromote: true}

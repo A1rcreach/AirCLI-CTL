@@ -59,21 +59,3 @@ func PeerCred(c *net.UnixConn) (access.Peer, error) {
 	p, err := peercred.Of(c)
 	return access.Peer{UID: p.UID, GID: p.GID, PID: p.PID}, err
 }
-
-// Notify sends a state string to systemd's notify socket, if any.
-func Notify(state string) error {
-	addr := os.Getenv("NOTIFY_SOCKET")
-	if addr == "" {
-		return nil
-	}
-	if addr[0] == '@' {
-		addr = "\x00" + addr[1:]
-	}
-	c, err := net.DialUnix("unixgram", nil, &net.UnixAddr{Name: addr, Net: "unixgram"})
-	if err != nil {
-		return err
-	}
-	defer c.Close()
-	_, err = c.Write([]byte(state))
-	return err
-}

@@ -110,6 +110,17 @@ func GatewayDropIn(cfg Config) string {
 
 // gatewayUnits are the gateway socket units (none without
 // web.gateway_listen).
+// snapshotUnits are the units whose state a snapshot records and a
+// rollback restores, in start order: the host agent's, the gateway
+// sockets, then the control service (it requires the host agent).
+func (in *Installer) snapshotUnits() []string {
+	units := append([]string{SocketUnit, ServiceUnit}, in.gatewayUnits()...)
+	if in.Config.Web != nil {
+		units = append(units, in.Config.Web.ControlUnit)
+	}
+	return units
+}
+
 func (in *Installer) gatewayUnits() []string {
 	if GatewayDropIn(in.Config) == "" {
 		return nil
@@ -218,7 +229,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 		}
 	}
 	files, dirs := in.touched()
-	m, err := in.Snapshots.Take(in.Release, in.Clock.Now(), files, dirs, in.unitStates(ctx, append([]string{SocketUnit, ServiceUnit}, in.gatewayUnits()...)))
+	m, err := in.Snapshots.Take(in.Release, in.Clock.Now(), files, dirs, in.unitStates(ctx, in.snapshotUnits()))
 	if err != nil {
 		return nil, fmt.Errorf("snapshot: %w", err)
 	}
@@ -312,13 +323,35 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	if _, err := in.Units.Restart(ctx, ServiceUnit); err != nil {
 		return m, fmt.Errorf("%s did not start (see journalctl -u %s): %w", ServiceUnit, ServiceUnit, err)
 	}
-	if in.Config.Web != nil {
-		if _, err := in.Units.Restart(ctx, in.Config.Web.ControlUnit); err != nil {
-			return m, fmt.Errorf("%s did not start (see journalctl -u %s): %w", in.Config.Web.ControlUnit, in.Config.Web.ControlUnit, err)
-		}
-	}
 	in.say("installed AirCreach %s; %s and %s enabled and running", in.Release, SocketUnit, ServiceUnit)
 	return m, nil
+}
+
+// StartControl (re)starts the control service unit after an install, once
+// what it loads exists: its configuration (CTLServiceConfigPath, written
+// by the operator) and the master key credential the host agent seals
+// after Install. Until then the unit stays enabled but stopped, and the
+// operator is told what is missing.
+func (in *Installer) StartControl(ctx context.Context) error {
+	if in.Config.Web == nil {
+		return nil
+	}
+	unit := in.Config.Web.ControlUnit
+	for _, p := range []string{CTLServiceConfigPath, MasterKeyFile(in.Config)} {
+		ok, err := in.Files.Exists(p)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			in.say("%s enabled, not started: %s is missing; start the unit once it exists", unit, p)
+			return nil
+		}
+	}
+	if _, err := in.Units.Restart(ctx, unit); err != nil {
+		return fmt.Errorf("%s did not start (see journalctl -u %s): %w", unit, unit, err)
+	}
+	in.say("%s running", unit)
+	return nil
 }
 
 // ensureOps creates the shared ops account on a fresh host: a no-login
@@ -479,6 +512,9 @@ func (in *Installer) Rollback(ctx context.Context, id string) (*port.Manifest, e
 	// for them: a running control service holds their listeners, which a
 	// socket unit started again could not bind
 	stop := []string{ServiceUnit, SocketUnit}
+	if in.Config.Web != nil {
+		stop = append([]string{in.Config.Web.ControlUnit}, stop...)
+	}
 	for _, u := range in.gatewayUnits() {
 		if !snapshotHas(m, in.unitPath(u)) {
 			stop = append([]string{u}, stop...)

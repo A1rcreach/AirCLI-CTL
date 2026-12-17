@@ -217,6 +217,7 @@ func Build(d Deps) (*App, error) {
 	pluginModule := &plugin.Module{}
 	nodeMod := &node.Module{Env: env, Store: View(d.Store, func(tx port.Tx) port.NodeRepo { return tx }),
 		Portable: &node.ControlPortable{
+			Clock:   d.Clock,
 			Policy:  View(d.Store, func(tx port.Tx) port.PolicyRepo { return tx }),
 			Setting: View(d.Store, func(tx port.Tx) port.SettingRepo { return tx }),
 			Gateway: View(d.Store, func(tx port.Tx) port.GatewayRepo { return tx }),

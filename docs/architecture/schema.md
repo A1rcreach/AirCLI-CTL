@@ -201,9 +201,9 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 | reconcile.plan | RoleRead（只有能 apply 的主体拿到 plan id） | | | none/service |
 | reconcile.apply | ServiceOp（对计划里每个服务都要命中） | W | | 计划内服务集合 |
 | reconcile.status ★ | RoleRead | | | none |
-| monitor.items ★ / monitor.findings ★ | AdminOnly | | | none |
-| monitor.scan ★ | AdminOnly | W（只写 monitor_*） | | none |
-| monitor.check ★ | ServiceOp | | | service |
+| service.discovery.items ★ / service.monitor.findings ★ | AdminOnly | | | none |
+| service.monitor.scan ★ | AdminOnly | W（只写 monitor_*） | | none |
+| service.monitor.check ★ | ServiceOp | | | service |
 | secret.set ★ / secret.rotate ★ | AdminOnly（不可下放） | W | S | secret |
 | secret.list ★ / secret.show ★ | AdminOnly | | | secret |
 | secret.delete ★ / secret.prune ★ | AdminOnly（不可下放） | W | | secret |
@@ -226,7 +226,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 | gateway.site.delete / gateway.apply | AdminOnly（critical；apply 由控制服务落位、经网关管理接口校验并热加载、健康检查，失败回滚） | W | | system |
 | access.explain ★ | Self（只能解释自己；admin 可 `--subject`） | | | 任意 |
 
-`notify.read`/`unread`/`read_all` 与 `monitor.scan` 的效果是 `module.Local`：只写自己的表，不进 journal（没有外部副作用），不占 journal 写锁（依赖存储的单写者），照样审计。
+`notify.read`/`unread`/`read_all` 与 `service.monitor.scan` 的效果是 `module.Local`：只写自己的表，不进 journal（没有外部副作用），不占 journal 写锁（依赖存储的单写者），照样审计。
 
 ## 3. CLI 命令面（新增/变化部分）
 

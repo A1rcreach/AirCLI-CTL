@@ -16,18 +16,19 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/nodekit"
 )
 
 func TestSyncApplySuccessAndFailure(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	body := json.RawMessage([]byte("{\"rules\":[]}"))
 	portA := &nodemod.MemPortable{Objects: map[string]json.RawMessage{"role_template/member": body}}
 	portB := &nodemod.MemPortable{Objects: map[string]json.RawMessage{}}
 	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Portable: portA}
-	spoke := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: newMem(), Portable: portB, Plans: &nodemod.MemPlan{}}
+	spoke := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: nodekit.NewStore(), Portable: portB, Plans: &nodemod.MemPlan{}}
 
-	call := hubCaller(t, hub)
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{Listen: "127.0.0.1:0"}); err != nil {
 		t.Fatal(err)
 	}
@@ -105,14 +106,14 @@ func TestSyncApplySuccessAndFailure(t *testing.T) {
 }
 
 func TestRestoreRequiresRemapsAndTargetResult(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	raw := []byte("archive-bytes")
 	sum := sha256hex.Sum(raw)
 	archSrc := &nodemod.MemArchive{ByName: map[string][]byte{"web/web-1.tgz": raw}}
 	archDst := &nodemod.MemArchive{}
 	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Archives: archSrc}
-	call := hubCaller(t, hub)
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +146,7 @@ func TestRestoreRequiresRemapsAndTargetResult(t *testing.T) {
 	}
 
 	srcMod := &nodemod.Module{Env: hub.Env, Store: hubStore, Archives: archSrc}
-	dstMod := &nodemod.Module{Env: hub.Env, Store: newMem(), Archives: archDst}
+	dstMod := &nodemod.Module{Env: hub.Env, Store: nodekit.NewStore(), Archives: archDst}
 	enrollSpokeAs(t, hub, dstMod, dstID)
 
 	if err := driveNode(t, hub, srcMod, srcID); err != nil {
@@ -224,14 +225,14 @@ func TestRestoreRequiresRemapsAndTargetResult(t *testing.T) {
 }
 
 func TestRestoreConfirmPersistsAcrossRestart(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	raw := []byte("archive-bytes")
 	sum := sha256hex.Sum(raw)
 	archSrc := &nodemod.MemArchive{ByName: map[string][]byte{"web/web-1.tgz": raw}}
 	archDst := &nodemod.MemArchive{}
 	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Archives: archSrc}
-	call := hubCaller(t, hub)
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +255,7 @@ func TestRestoreConfirmPersistsAcrossRestart(t *testing.T) {
 	}
 	jobID := created.(api.NodeRestoreCreateResult).Job.ID
 	srcMod := &nodemod.Module{Env: hub.Env, Store: hubStore, Archives: archSrc}
-	dstStore := newMem()
+	dstStore := nodekit.NewStore()
 	dstMod := &nodemod.Module{Env: hub.Env, Store: dstStore, Archives: archDst}
 	enrollSpokeAs(t, hub, dstMod, dstID)
 	if err := driveNode(t, hub, srcMod, srcID); err != nil {
@@ -305,14 +306,14 @@ func TestRestoreConfirmPersistsAcrossRestart(t *testing.T) {
 }
 
 func TestRestoreCancelAbortsStagedAndIgnoresConfirm(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	raw := []byte("archive-bytes")
 	sum := sha256hex.Sum(raw)
 	archSrc := &nodemod.MemArchive{ByName: map[string][]byte{"web/web-1.tgz": raw}}
 	archDst := &nodemod.MemArchive{}
 	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Archives: archSrc}
-	call := hubCaller(t, hub)
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +332,7 @@ func TestRestoreCancelAbortsStagedAndIgnoresConfirm(t *testing.T) {
 	}
 	jobID := created.(api.NodeRestoreCreateResult).Job.ID
 	srcMod := &nodemod.Module{Env: hub.Env, Store: hubStore, Archives: archSrc}
-	dstMod := &nodemod.Module{Env: hub.Env, Store: newMem(), Archives: archDst}
+	dstMod := &nodemod.Module{Env: hub.Env, Store: nodekit.NewStore(), Archives: archDst}
 	enrollSpokeAs(t, hub, dstMod, dstID)
 	if err := driveNode(t, hub, srcMod, srcID); err != nil {
 		t.Fatal(err)
@@ -369,14 +370,14 @@ func TestRestoreCancelAbortsStagedAndIgnoresConfirm(t *testing.T) {
 }
 
 func TestFlushConfirmHubRejectDoesNotBlockSessionOrOthers(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	raw := []byte("archive-bytes")
 	sum := sha256hex.Sum(raw)
 	archSrc := &nodemod.MemArchive{ByName: map[string][]byte{"web/web-1.tgz": raw}}
 	archDst := &nodemod.MemArchive{}
 	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Archives: archSrc}
-	call := hubCaller(t, hub)
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
 		t.Fatal(err)
 	}
@@ -409,7 +410,7 @@ func TestFlushConfirmHubRejectDoesNotBlockSessionOrOthers(t *testing.T) {
 	okID := okCreated.(api.NodeRestoreCreateResult).Job.ID
 
 	srcMod := &nodemod.Module{Env: hub.Env, Store: hubStore, Archives: archSrc}
-	dstStore := newMem()
+	dstStore := nodekit.NewStore()
 	dstMod := &nodemod.Module{Env: hub.Env, Store: dstStore, Archives: archDst}
 	enrollSpokeAs(t, hub, dstMod, dstID)
 
@@ -472,14 +473,14 @@ func TestFlushConfirmHubRejectDoesNotBlockSessionOrOthers(t *testing.T) {
 }
 
 func TestRestoreCancelAbortClearsPartialAndLateApplyRearms(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	raw := []byte("archive-bytes")
 	sum := sha256hex.Sum(raw)
 	archSrc := &nodemod.MemArchive{ByName: map[string][]byte{"web/web-1.tgz": raw}}
 	archDst := &nodemod.MemArchive{}
 	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore, Archives: archSrc}
-	call := hubCaller(t, hub)
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
 		t.Fatal(err)
 	}
@@ -498,7 +499,7 @@ func TestRestoreCancelAbortClearsPartialAndLateApplyRearms(t *testing.T) {
 	}
 	jobID := created.(api.NodeRestoreCreateResult).Job.ID
 	srcMod := &nodemod.Module{Env: hub.Env, Store: hubStore, Archives: archSrc}
-	dstMod := &nodemod.Module{Env: hub.Env, Store: newMem(), Archives: archDst}
+	dstMod := &nodemod.Module{Env: hub.Env, Store: nodekit.NewStore(), Archives: archDst}
 	enrollSpokeAs(t, hub, dstMod, dstID)
 	if err := driveNode(t, hub, srcMod, srcID); err != nil {
 		t.Fatal(err)
@@ -543,7 +544,6 @@ func TestRestoreCancelAbortClearsPartialAndLateApplyRearms(t *testing.T) {
 	}
 }
 
-
 func peerWorkReportConfirm(t *testing.T, hub *nodemod.Module, nodeID, jobID string, ok bool, errMsg string) error {
 	t.Helper()
 	_, err := hub.SessionCall(context.Background(), nodeID, api.OpNodeWorkReport, &api.NodeWorkReportParams{
@@ -561,12 +561,12 @@ func peerWorkReportApply(t *testing.T, hub *nodemod.Module, nodeID, jobID string
 }
 
 func TestDesiredVerifyAndPlanApply(t *testing.T) {
-	hubStore := newMem()
+	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	plans := &nodemod.MemPlan{}
 	hub := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore}
-	spoke := &nodemod.Module{Env: hub.Env, Store: newMem(), Plans: plans}
-	call := hubCaller(t, hub)
+	spoke := &nodemod.Module{Env: hub.Env, Store: nodekit.NewStore(), Plans: plans}
+	call := nodekit.Caller(t, hub)
 	if _, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{}); err != nil {
 		t.Fatal(err)
 	}
@@ -629,12 +629,10 @@ func driveNode(t *testing.T, hub, local *nodemod.Module, nodeID string) error {
 		if err != nil {
 			return err
 		}
-		gen, err := local.ApplyDesired(context.Background(), nodeID, *hb.Desired, pub, applied)
+		_, err = local.ApplyDesired(context.Background(), nodeID, *hb.Desired, pub, applied)
 		ack := api.NodeDesiredAckParams{NodeID: nodeID, Generation: hb.Desired.Generation, OK: err == nil}
 		if err != nil {
 			ack.Error = err.Error()
-		} else {
-			applied = gen
 		}
 		if err := peer.DesiredAck(context.Background(), ack); err != nil {
 			return err
@@ -668,7 +666,7 @@ func enrollSpokeAs(t *testing.T, hub, spoke *nodemod.Module, nodeID string) {
 
 func joinNode(t *testing.T, call func(api.Op, string, any) (any, error), idgen ids.IDs, secret, name string) string {
 	t.Helper()
-	pub, _, err := ed25519.GenerateKey(idReader{idgen})
+	pub, _, err := ed25519.GenerateKey(nodekit.Entropy{IDs: idgen})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -677,21 +675,4 @@ func joinNode(t *testing.T, call func(api.Op, string, any) (any, error), idgen i
 		t.Fatal(err)
 	}
 	return res.(api.NodeJoinResult).NodeID
-}
-
-func hubCaller(t *testing.T, m *nodemod.Module) func(api.Op, string, any) (any, error) {
-	t.Helper()
-	return func(op api.Op, user string, params any) (any, error) {
-		var h module.Handler
-		for _, d := range m.Ops() {
-			if d.Op == op {
-				h = d.Handler
-				break
-			}
-		}
-		if h == nil {
-			t.Fatalf("no handler %s", op)
-		}
-		return h(&module.Call{Ctx: context.Background(), Caller: module.Caller{User: user}, Params: params})
-	}
 }

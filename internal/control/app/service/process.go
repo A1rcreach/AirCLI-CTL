@@ -88,8 +88,8 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 		}
 		next, apps = rec, a
 	} else {
-		next = svc.Record{Origin: svc.OriginManaged, Spec: svc.Spec{Name: p.Name, Kind: p.Kind,
-			Runtime: svc.RuntimeSpec{Kind: svc.RuntimeSystemd, Systemd: &svc.SystemdSpec{Run: run, Exec: exec}},
+		next = svc.Record{Origin: svc.OriginManaged, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, p.Kind), Spec: svc.Spec{Name: p.Name, Kind: p.Kind,
+			Runtime:     svc.RuntimeSpec{Kind: svc.RuntimeSystemd, Systemd: &svc.SystemdSpec{Run: run, Exec: exec}},
 			ListenPorts: snap.Ports}}
 		next.Spec.Normalize(svc.OriginManaged, ops)
 		if err := checkSpec(next.Spec, svc.OriginManaged, nil, ops); err != nil {

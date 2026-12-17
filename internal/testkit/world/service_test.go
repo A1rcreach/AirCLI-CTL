@@ -17,15 +17,6 @@ func create(w *World, user, name string, mut func(*api.ServiceSpec)) error {
 	return w.As(user, api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: s}, nil)
 }
 
-func createMon(w *World, user, name string, mut func(*api.ServiceSpec), mon api.ServiceMonitorConfig) error {
-	s := api.ServiceSpec{Name: name, Kind: "server",
-		Runtime: api.RuntimeSpec{Kind: "systemd", Systemd: &api.SystemdSpec{Exec: api.ServiceExec{Argv: []string{"/aircreach/server/" + name + "/run"}}, Unit: api.ServiceUnit{ReadWritePaths: []string{"data"}}}}}
-	if mut != nil {
-		mut(&s)
-	}
-	return w.As(user, api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: s, Monitor: mon}, nil)
-}
-
 func show(t *testing.T, w *World, user, name string) api.ServiceShowResult {
 	t.Helper()
 	var r api.ServiceShowResult

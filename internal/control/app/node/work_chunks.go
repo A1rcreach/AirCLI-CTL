@@ -106,7 +106,6 @@ func (m *Module) execRestoreApplyChunk(ctx context.Context, item api.NodeWorkIte
 	return WorkReport{OK: true, ChunkIndex: index, ChunkTotal: total}
 }
 
-
 func firstNonEmpty(a, b string) string {
 	if a != "" {
 		return a

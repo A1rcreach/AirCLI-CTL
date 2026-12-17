@@ -17,12 +17,12 @@ var controlModules = []string{"identity.", "access.", "audit.authz.", "sshd.", "
 // hostExceptions are operations whose names sit under a controlModules
 // prefix but which the host agent owns and executes locally.
 var hostExceptions = map[Op]struct{}{
-	OpServiceDiscoveryItems:      {},
-	OpServiceDiscoveryConfigGet:  {},
-	OpServiceDiscoveryConfigSet:  {},
-	OpServiceMonitorScan:         {},
-	OpServiceMonitorCheck:        {},
-	OpServiceMonitorObserve:      {},
+	OpServiceDiscoveryItems:     {},
+	OpServiceDiscoveryConfigGet: {},
+	OpServiceDiscoveryConfigSet: {},
+	OpServiceMonitorScan:        {},
+	OpServiceMonitorCheck:       {},
+	OpServiceMonitorObserve:     {},
 }
 
 // Control reports whether the control plane owns op.

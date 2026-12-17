@@ -16,6 +16,7 @@ import (
 	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sdnotify"
 
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/webui"
@@ -127,6 +128,8 @@ func ctlServiceCmd() *cobra.Command {
 			hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
 			go func() { <-ctx.Done(); _ = hs.Close() }()
 			fmt.Fprintf(cmd.OutOrStdout(), "airctl ctl-service: listening (%s), daemon link %s\n", cfg.Listen.Mode, cfg.Agent.Mode)
+			// Type=notify: the start job (an install, a restart) ends once every listener is up
+			_ = sdnotify.Notify("READY=1\nSTATUS=serving")
 			if err := hs.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
 				return err
 			}

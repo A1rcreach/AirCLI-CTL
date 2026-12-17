@@ -184,7 +184,7 @@ func TestDockerRemappedRestoreRebuildsContainer(t *testing.T) {
 	}
 	bind := "/aircreach/container/cache/data"
 	e := w.Docker
-	e.SetData("bind:"+bind, map[string]string{"dump.rdb": "v1"})
+	e.SetData("bind:"+bind, map[string]string{"dump.rdb": "original"})
 	var res api.OpResult
 	w.Must("alice", api.OpServiceBackup, api.ServiceBackupParams{Name: "cache"}, &res)
 	archive := detail(res, "archive")
@@ -254,7 +254,7 @@ func TestDockerRemappedRestoreRebuildsContainer(t *testing.T) {
 	if !portOK {
 		t.Fatalf("port not remapped: %+v", c.Ports)
 	}
-	if d := e.Data("bind:" + newBind); d["dump.rdb"] != "v1" {
+	if d := e.Data("bind:" + newBind); d["dump.rdb"] != "original" {
 		t.Fatalf("data not on remapped path: %v", d)
 	}
 	var info api.ServiceInfo

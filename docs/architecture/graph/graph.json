@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 21,
-      "loc": 9115
+      "loc": 9122
     },
     {
       "level": 0,
@@ -39,7 +39,7 @@
       ],
       "z": 90,
       "packages": 20,
-      "loc": 6330
+      "loc": 6462
     },
     {
       "level": 2,
@@ -82,7 +82,7 @@
       ],
       "z": 360,
       "packages": 42,
-      "loc": 29585
+      "loc": 29571
     },
     {
       "level": 5,
@@ -104,7 +104,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 6494
+      "loc": 6479
     },
     {
       "level": 7,
@@ -114,7 +114,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1552
+      "loc": 1594
     }
   ],
   "nodes": [
@@ -126,16 +126,16 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 1407,
-      "testLoc": 817,
+      "loc": 1449,
+      "testLoc": 827,
       "files": [
         {
           "name": "admin.go",
-          "loc": 280
+          "loc": 293
         },
         {
           "name": "bootstrap.go",
-          "loc": 118
+          "loc": 113
         },
         {
           "name": "control.go",
@@ -147,15 +147,15 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 141
+          "loc": 138
         },
         {
           "name": "daemon.go",
-          "loc": 365
+          "loc": 369
         },
         {
           "name": "gatewayproc.go",
-          "loc": 153
+          "loc": 154
         },
         {
           "name": "history_sample.go",
@@ -172,6 +172,10 @@
         {
           "name": "nodehub.go",
           "loc": 90
+        },
+        {
+          "name": "root.go",
+          "loc": 32
         },
         {
           "name": "sandboxexec.go",
@@ -509,12 +513,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 1188,
-      "testLoc": 714,
+      "loc": 1157,
+      "testLoc": 686,
       "files": [
         {
           "name": "config.go",
-          "loc": 403
+          "loc": 401
         },
         {
           "name": "errors.go",
@@ -522,11 +526,11 @@
         },
         {
           "name": "install.go",
-          "loc": 612
+          "loc": 582
         },
         {
           "name": "units.go",
-          "loc": 161
+          "loc": 162
         }
       ],
       "imports": 10,
@@ -699,7 +703,7 @@
       "group": "app",
       "module": "app/observe",
       "doc": "Package observe answers the control service's machine reads over the link: state.service (what each registered service's runtime reports: its phase, the runtime's native view, what can be done with it now, the main process's identity and the artifact digest, plus the host's listening sockets), state.units (any unit by name), state.logs (a service's logs by cursor, redacted), state.stats (a resource sample), state.candidates (what could be adopted: runtime objects and process trees), state.object (one runtime object by its reference, recorded or not), state.process (one process an adoption would take over), state.host (the machine layout and the runtimes' availability), state.docker.inventory (the Docker engine's images, networks and volumes) and state.accounts (passwd and group).",
-      "loc": 1275,
+      "loc": 1279,
       "testLoc": 150,
       "files": [
         {
@@ -716,7 +720,7 @@
         },
         {
           "name": "observe.go",
-          "loc": 613
+          "loc": 617
         },
         {
           "name": "process.go",
@@ -921,7 +925,7 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 608,
+      "loc": 621,
       "testLoc": 0,
       "files": [
         {
@@ -934,7 +938,7 @@
         },
         {
           "name": "system.go",
-          "loc": 370
+          "loc": 383
         }
       ],
       "imports": 11,
@@ -2729,8 +2733,8 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 2418,
-      "testLoc": 1564,
+      "loc": 2403,
+      "testLoc": 1565,
       "files": [
         {
           "name": "channel.go",
@@ -2738,7 +2742,7 @@
         },
         {
           "name": "config.go",
-          "loc": 324
+          "loc": 309
         },
         {
           "name": "daemon.go",
@@ -2894,17 +2898,17 @@
       "sub": 1,
       "group": "domain",
       "module": "domain/layout",
-      "doc": "Package layout names every path and mode of the airctl tree.",
-      "loc": 120,
-      "testLoc": 0,
+      "doc": "Package layout names every path and mode of the AirCreach tree.",
+      "loc": 238,
+      "testLoc": 105,
       "files": [
         {
           "name": "layout.go",
-          "loc": 120
+          "loc": 238
         }
       ],
       "imports": 0,
-      "importedBy": 8,
+      "importedBy": 9,
       "x": -63.4,
       "y": -72,
       "z": 102
@@ -2963,8 +2967,8 @@
       "group": "domain",
       "module": "domain/monitor",
       "doc": "Package monitor is the pure model of the /aircreach monitor: it classifies top-level entries against the service registry, decides which observed paths are external dependencies of an entry, turns observations into deduplicated findings, and judges a post-deploy health check.",
-      "loc": 494,
-      "testLoc": 137,
+      "loc": 508,
+      "testLoc": 157,
       "files": [
         {
           "name": "check.go",
@@ -2972,10 +2976,10 @@
         },
         {
           "name": "monitor.go",
-          "loc": 387
+          "loc": 401
         }
       ],
-      "imports": 3,
+      "imports": 4,
       "importedBy": 3,
       "x": 84.4,
       "y": -45.8,
@@ -4446,8 +4450,8 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 908,
-      "testLoc": 9958,
+      "loc": 915,
+      "testLoc": 9996,
       "files": [
         {
           "name": "audit.go",
@@ -4459,7 +4463,7 @@
         },
         {
           "name": "world.go",
-          "loc": 692
+          "loc": 699
         }
       ],
       "imports": 33,
@@ -6818,6 +6822,10 @@
     },
     {
       "from": "internal/domain/monitor",
+      "to": "internal/domain/layout"
+    },
+    {
+      "from": "internal/domain/monitor",
       "to": "internal/domain/machine"
     },
     {
@@ -7351,9 +7359,9 @@
   ],
   "stats": {
     "packages": 148,
-    "loc": 81735,
-    "testLoc": 30177,
-    "edges": 667,
+    "loc": 81887,
+    "testLoc": 30323,
+    "edges": 668,
     "violations": 0,
     "unassigned": 0
   }

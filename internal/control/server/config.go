@@ -60,7 +60,7 @@ type Config struct {
 
 // GatewayConfig is the gateway section (the gateway module): Program is
 // the gateway program (default: the managed program, the build AirCreach
-// installs and keeps itself in its own tree, <root>/.airctl/libexec/gateway;
+// installs and keeps itself in its own tree, <root>/.airctl/programs/gateway;
 // another path is a program the operator
 // provides and keeps; its whole chain root's: trustpath.Check), Dir the directory of its
 // generations (default DefaultGatewayDir, under this service's runtime
@@ -90,7 +90,7 @@ func (g GatewayConfig) ProgramPath(managed string) string {
 
 // Managed reports whether AirCreach installs and keeps the program in
 // force: it lies in the directory of the managed program (its tree's
-// libexec).
+// programs).
 func (g GatewayConfig) Managed(managed string) bool {
 	return filepath.Dir(g.ProgramPath(managed)) == filepath.Dir(managed)
 }
@@ -215,7 +215,7 @@ func (c Config) Validate() error {
 	}
 	if g := c.Gateway; g != nil {
 		if g.Program != "" && !absPath(g.Program) {
-			bad("gateway.program", "want an absolute clean path (absent: the managed program <root>/.airctl/libexec/gateway)")
+			bad("gateway.program", "want an absolute clean path (absent: the managed program <root>/.airctl/programs/gateway)")
 		}
 		if g.Dir != "" && (!absPath(g.Dir) || strings.ContainsAny(g.Dir, " \t\n|\"'{}")) {
 			bad("gateway.dir", "want an absolute clean path without blanks, quotes, braces or |")

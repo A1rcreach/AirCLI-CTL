@@ -16563,14 +16563,14 @@
     "optional": false
    },
    {
-    "name": "backups",
+    "name": "service_backups",
     "type": {
      "kind": "string"
     },
     "optional": false
    },
    {
-    "name": "state",
+    "name": "service_secrets",
     "type": {
      "kind": "string"
     },

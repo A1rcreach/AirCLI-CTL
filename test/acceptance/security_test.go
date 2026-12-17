@@ -98,7 +98,7 @@ func TestSEC_C3_BackupDoesNotFollowSymlinks(t *testing.T) {
 	if after := must("stat", "-c", "%U:%G %a", "/etc", "/etc/shadow"); after != before {
 		t.Fatalf("/etc changed: %s -> %s", before, after)
 	}
-	arch, _ := filepath.Glob(root + "/backups/c3/*.tar.gz")
+	arch, _ := filepath.Glob(root + "/.airctl/backups/services/c3/*.tar.gz")
 	if len(arch) != 1 {
 		t.Fatalf("archives %v", arch)
 	}
@@ -209,8 +209,14 @@ func TestSEC_H2_DatabaseIsRootOnly(t *testing.T) {
 	if m, o := stat(t, dbPath); m != 0o600 || o != "root:root" {
 		t.Fatalf("db %o %s", m, o)
 	}
-	if m, _ := stat(t, root+"/.airctl/state"); m != 0o700 {
-		t.Fatalf("state %o", m)
+	if m, o := stat(t, root+"/.airctl/data/host"); m != 0o700 || o != "root:root" {
+		t.Fatalf("host data %o %s", m, o)
+	}
+	// secrets and backups: others may traverse to their one shared child, never list
+	for _, d := range []string{"/.airctl/data", "/.airctl/secrets", "/.airctl/backups"} {
+		if m, o := stat(t, root+d); m != 0o711 || o != "root:root" {
+			t.Fatalf("%s %o %s", d, m, o)
+		}
 	}
 	for _, u := range []string{"ops", "alice"} {
 		if _, err := sh("runuser", "-u", u, "--", "cat", dbPath); err == nil {
@@ -275,13 +281,13 @@ func TestSEC_L1_BackupStagingAndPrivdrop(t *testing.T) {
 	if r.Code == 0 {
 		t.Fatalf("backup read a file the service user cannot read: %s", r)
 	}
-	if left, _ := filepath.Glob(root + "/backups/l1/.*"); len(left) != 0 {
+	if left, _ := filepath.Glob(root + "/.airctl/backups/services/l1/.*"); len(left) != 0 {
 		t.Fatalf("staging left behind: %v", left)
 	}
 	must("chmod", "640", root+"/server/l1/data/f")
 	ok(t, "alice", "service", "backup", "l1", "--yes")
-	if m, _ := stat(t, root+"/.airctl/state/scratch"); m != 0o700 {
-		t.Fatalf("scratch %o", m)
+	if m, _ := stat(t, root+"/.airctl/tmp"); m != 0o700 {
+		t.Fatalf("tmp %o", m)
 	}
 }
 

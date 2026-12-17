@@ -56,11 +56,15 @@ type Registry interface {
 
 // Host is the machine layout state.host reports.
 type Host struct {
-	Root, OpsUser, OpsGroup, CredExec, Backups string
+	Root, OpsUser, OpsGroup, CredExec string
+	// ServiceBackups is the directory service archives are published
+	// under (<dir>/<service>/<archive>).
+	ServiceBackups string
 	// Keys is the directory of generated key pairs (one subdirectory per user).
 	Keys string
-	// State is the state directory (secret files lie under it).
-	State string
+	// ServiceSecrets is the directory of the service secret files
+	// (secretref.VersionPath).
+	ServiceSecrets string
 	// Units are the units of airctl's own services by name.
 	Units map[string]string
 	// PlacementRoot is where system.cert.place writes ("" when not
@@ -499,7 +503,7 @@ func (m *Module) host(c *module.Call) (any, error) {
 			units[k] = v
 		}
 	}
-	return api.StateHostResult{Root: h.Root, OpsUser: h.OpsUser, OpsGroup: h.OpsGroup, CredExec: h.CredExec, Backups: h.Backups, State: h.State, KeyMode: m.Creds.KeyMode(), Units: units,
+	return api.StateHostResult{Root: h.Root, OpsUser: h.OpsUser, OpsGroup: h.OpsGroup, CredExec: h.CredExec, ServiceBackups: h.ServiceBackups, ServiceSecrets: h.ServiceSecrets, KeyMode: m.Creds.KeyMode(), Units: units,
 		PlacementRoot: h.PlacementRoot}, nil
 }
 

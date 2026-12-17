@@ -233,7 +233,7 @@ func hostSetup(t *testing.T, user, group bool) {
 // crhKeys is crh's authorized_keys; crhGenerated its generated keys.
 const (
 	crhKeys      = "/home/crh/.ssh/authorized_keys"
-	crhGenerated = root + "/.airctl/state/generated-keys/crh"
+	crhGenerated = root + "/.airctl/secrets/keys/crh"
 )
 
 // crashKeyFile is the key pair the last generate frame asked for.
@@ -360,7 +360,7 @@ const crashDropIn = "[Unit]\nDescription=crash-dropin\n[Service]\nUser=ops\nGrou
 // removes and crashSecretValue the value it seals.
 const (
 	crs    = "crs"
-	crsDir = root + "/.airctl/state/secrets/" + crs
+	crsDir = root + "/.airctl/secrets/services/" + crs
 )
 
 var (
@@ -397,7 +397,7 @@ func digestOf(t *testing.T, p string) string {
 	return sha256hex.Sum(b)
 }
 
-func crashCredFile() string { return root + "/.airctl/state/creds/crash/" + crashCredName + ".cred" }
+func crashCredFile() string { return root + "/.airctl/secrets/creds/crash/" + crashCredName + ".cred" }
 
 func crsFile() string { return fmt.Sprintf("%s/%d.cred", crsDir, crashSecretVersion) }
 
@@ -692,7 +692,7 @@ func crashCases(t *testing.T) []crashCase {
 		{api.OpPlanApply, func(t *testing.T) {
 			q("service", "create", "crbk", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 		}, []string{"%raw", "backup"}, func(t *testing.T, c bool) {
-			if a := root + "/backups/crbk/" + crashArchive; exists(a) != c {
+			if a := root + "/.airctl/backups/services/crbk/" + crashArchive; exists(a) != c {
 				t.Errorf("archive %s present=%v, committed=%v", a, exists(a), c)
 			}
 		}},

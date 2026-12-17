@@ -20,7 +20,7 @@ import (
 // encrypts a value the control service sends (inline, never persisted) into
 // a version's file; secret.version.remove deletes a version's file. The
 // path follows from the secret's name and version (secretref.VersionPath
-// under the state directory); no step names a path.
+// under the service secrets directory); no step names a path.
 //
 // The floor of remove holds whatever the control service decided: a file a
 // unit drop-in refers to is not deleted (conflict), so a version still
@@ -82,7 +82,7 @@ func (s *Secrets) Check(st api.Step) error {
 }
 
 func (s *Secrets) file(name string, v int) string {
-	return secretref.VersionPath(s.Layout.State(), secretref.Ref{Name: name}, v)
+	return secretref.VersionPath(s.Layout.ServiceSecrets(), secretref.Ref{Name: name}, v)
 }
 
 // Run records the undo, then acts.
@@ -107,9 +107,9 @@ func (s *Secrets) Run(ctx context.Context, op *journal.Op, st api.Step) ([]machi
 
 // dirs is the directory chain of a secret, shallowest first.
 func (s *Secrets) dirs(name string) []string {
-	chain := []string{s.Layout.Secrets()}
+	chain := []string{s.Layout.ServiceSecrets()}
 	for p := name; p != "." && p != ""; p = path.Dir(p) {
-		chain = append(chain, path.Join(s.Layout.Secrets(), p))
+		chain = append(chain, path.Join(s.Layout.ServiceSecrets(), p))
 	}
 	sort.Slice(chain, func(i, j int) bool { return len(chain[i]) < len(chain[j]) })
 	return chain
@@ -232,7 +232,7 @@ func (s *Secrets) RegisterCompensators(j *journal.Journal) {
 		if err != nil {
 			return err
 		}
-		rel := strings.TrimPrefix(path.Dir(b.Path), s.Layout.Secrets()+"/")
+		rel := strings.TrimPrefix(path.Dir(b.Path), s.Layout.ServiceSecrets()+"/")
 		for _, d := range s.dirs(rel) {
 			if err := s.Files.EnsureDir(d, 0o700, 0, 0); err != nil {
 				return err

@@ -26,7 +26,7 @@ import (
 // has one.
 const (
 	linkUser   = "ctlacc"
-	linkBundle = etcDir + "/link.pem"
+	linkBundle = channelsDir + "/link.pem"
 	linkListen = "0.0.0.0:7443"
 )
 

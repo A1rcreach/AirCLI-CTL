@@ -59,9 +59,23 @@ func TestInstallLayoutAndRollback(t *testing.T) {
 		t.Fatalf("install: %v\n%s", err, out.String())
 	}
 	l := layout.Layout{Root: cfg.Root}
-	st, err := fs.Stat(l.Secrets())
-	if err != nil || !st.IsDir || st.Mode != 0o700 || st.UID != 0 {
-		t.Fatalf("secrets dir: %+v %v", st, err)
+	ops, err := acc.Group(cfg.OpsGroup)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// the whole own tree at its modes (no web section: the control
+	// service's directories stay root's); nothing beside .airctl but the kinds
+	for _, d := range l.Tree() {
+		gid := uint32(0)
+		if d.Group == layout.Ops {
+			gid = ops.GID
+		}
+		if st, err := fs.Stat(d.Path); err != nil || !st.IsDir || st.Mode != d.Mode || st.UID != 0 || st.GID != gid {
+			t.Fatalf("%s: %+v %v, want mode %o gid %d", d.Path, st, err, d.Mode, gid)
+		}
+	}
+	if ok, _ := fs.Exists(path.Join(cfg.Root, "backups")); ok {
+		t.Fatal("<root>/backups made: backups live in .airctl/backups")
 	}
 	if b, _, err := fs.ReadFile(BinaryPath(cfg, "1.2.3"), 1<<10); err != nil || string(b) != "ELF" {
 		t.Fatalf("binary: %q %v", b, err)
@@ -69,14 +83,14 @@ func TestInstallLayoutAndRollback(t *testing.T) {
 	if b, _, _ := fs.ReadFile(BinLink, 1<<10); string(b) != "symlink:"+BinaryPath(cfg, "1.2.3") {
 		t.Fatalf("link: %q", b)
 	}
-	if !contains(sn.taken, l.Secrets()) || !contains(sn.taken, BinLink) {
+	if !contains(sn.taken, l.Secrets()) || !contains(sn.taken, l.ControlData()) || !contains(sn.taken, BinLink) {
 		t.Fatalf("snapshot misses paths: %v", sn.taken)
 	}
 	// self-contained: the configuration in the tree's etc, nothing in /etc/airctl
 	if _, info, err := fs.ReadFile(l.Config(), 1<<16); err != nil || info.Mode != 0o600 || info.UID != 0 {
 		t.Fatalf("config %s: %+v %v", l.Config(), info, err)
 	}
-	for d, mode := range map[string]uint32{l.Etc(): layout.EtcMode, l.Libexec(): layout.LibexecMode} {
+	for d, mode := range map[string]uint32{l.Etc(): layout.EtcMode, l.Programs(): layout.ProgramsMode} {
 		if st, err := fs.Stat(d); err != nil || !st.IsDir || st.Mode != mode || st.UID != 0 {
 			t.Fatalf("%s: %+v %v", d, st, err)
 		}
@@ -396,5 +410,18 @@ func TestInstallRefusesForeignRoot(t *testing.T) {
 	}
 	if ok, _ := fs.Exists(BinaryPath(cfg, "1.2.3")); ok {
 		t.Fatal("binary written")
+	}
+}
+
+// The control service writes only its data directory: its configuration
+// and its link bundle (.airctl/secrets/channels) are read-only to it.
+func TestControlUnitWritesOnlyItsData(t *testing.T) {
+	l := layout.Layout{Root: "/aircreach"}
+	u, err := RenderControlService(l.Binary("1.0.0"), l.CTLServiceConfig(), l.ControlDB(), "airctl-ctl", "airctl-ctl", l.ControlData())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(u, "\nReadWritePaths=/aircreach/.airctl/data/control\n") || strings.Contains(u, l.Secrets()) {
+		t.Fatalf("unit:\n%s", u)
 	}
 }

@@ -43,7 +43,7 @@ func TestExternalDeps(t *testing.T) {
 		{Path: "/r/server/a/bin", Source: FromExe}, {Path: "/usr/lib/x.so", Source: FromFD}, {Path: "/opt/a/conf", Source: FromFD},
 		{Path: "/srv/data/x", Source: FromFD}, {Path: "/srv/other", Source: FromFD}, {Path: "/srv/other", Source: FromFD},
 		{Path: "socket:[1]", Source: FromFD}, {Path: "/tmp/x", Source: FromFD},
-		{Path: "/r/.airctl/state/secrets/a/1.cred", Source: FromFD}, {Path: "/r/.airctl/bin/airctl-1.0.0", Source: FromExe},
+		{Path: "/r/.airctl/secrets/services/a/1.cred", Source: FromFD}, {Path: "/r/.airctl/bin/airctl-1.0.0", Source: FromExe},
 	}, spec, "/r")
 	if len(deps) != 2 || deps[0].Path != "/srv/data/x" || !deps[0].Declared || deps[1].Path != "/srv/other" || deps[1].Declared {
 		t.Fatalf("%+v", deps)
@@ -90,7 +90,7 @@ func TestUnitAndListenerFindings(t *testing.T) {
 	}
 	ls := ListenerFindings([]StrayListener{{Port: 80, Path: "/r/server/a/bin"}, {Port: 81, Path: "/r/workspace/z/bin"},
 		// the control service and the gateway program it supervises
-		{Port: 320, Path: "/r/.airctl/bin/airctl-1.0.1"}, {Port: 38503, Path: "/r/.airctl/libexec/gateway"}}, recs, "/r")
+		{Port: 320, Path: "/r/.airctl/bin/airctl-1.0.1"}, {Port: 38503, Path: "/r/.airctl/programs/gateway"}}, recs, "/r")
 	if len(ls) != 1 || ls[0].Subject != "/r/workspace/z/bin" {
 		t.Fatalf("%+v", ls)
 	}
@@ -100,8 +100,9 @@ func TestUnitAndListenerFindings(t *testing.T) {
 // them (a sibling sharing the prefix included).
 func TestOwnPath(t *testing.T) {
 	for p, want := range map[string]bool{
-		"/r/.airctl": true, "/r/.airctl/etc/config.json": true, "/r/.airctl/libexec/gateway": true, "/r/backups/a/x.tar": true,
-		"/r/.airctlx": false, "/r/server/a": false, "/r": false, "/other/.airctl/bin/airctl-1": false,
+		"/r/.airctl": true, "/r/.airctl/etc/config.json": true, "/r/.airctl/programs/gateway": true, "/r/.airctl/backups/services/a/x.tar": true,
+		"/r/backups/a/x.tar": false,
+		"/r/.airctlx":        false, "/r/server/a": false, "/r": false, "/other/.airctl/bin/airctl-1": false,
 	} {
 		if OwnPath(p, "/r") != want {
 			t.Errorf("%s: %v", p, !want)

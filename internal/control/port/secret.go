@@ -19,7 +19,7 @@ type SecretMeta struct {
 }
 
 // SecretVersion is one version of a secret (its encrypted file lies at
-// secretref.VersionPath under the host agent's state directory).
+// secretref.VersionPath under the host agent's service secrets directory).
 type SecretVersion struct {
 	Name      string
 	Version   int

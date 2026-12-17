@@ -241,7 +241,7 @@ func (m *Services) ensureDirs(ctx context.Context, op *journal.Op, r machine.Ser
 
 // backup archives the service directory, read by a child running as the
 // registered run identity (C3/L1), into a root-only partial file that is
-// published as root:ops 0640 under <root>/backups/<name>/.
+// published as root:ops 0640 under <root>/.airctl/backups/services/<name>/.
 func (m *Services) backup(ctx context.Context, op *journal.Op, name, archive string) error {
 	var r machine.Service
 	if err := m.Store.Read(ctx, func(tx port.RegistryRepo) error {
@@ -276,14 +276,14 @@ func (m *Services) backup(ctx context.Context, op *journal.Op, name, archive str
 	if err != nil {
 		return err
 	}
-	dir := path.Join(m.Layout.Archives(), name)
+	dir := path.Join(m.Layout.ServiceBackups(), name)
 	final := path.Join(dir, archive)
 	partial := path.Join(dir, "."+archive+".partial")
 	if err := op.Undo(ctx, journal.RemoveFile(final), journal.RemoveFile(partial)); err != nil {
 		return err
 	}
-	for _, d := range []string{m.Layout.Archives(), dir} {
-		if err := m.Files.EnsureDir(d, layout.BackupsMode, 0, opsGID); err != nil {
+	for _, d := range []string{m.Layout.ServiceBackups(), dir} {
+		if err := m.Files.EnsureDir(d, layout.ServiceBackupsMode, 0, opsGID); err != nil {
 			return err
 		}
 	}

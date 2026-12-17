@@ -14,9 +14,9 @@ import (
 )
 
 func TestBackupStageChunkOver3MiBAndAbort(t *testing.T) {
-	backups := "/aircreach/backups"
+	backups := "/aircreach/.airctl/backups/services"
 	files := hostfake.NewFiles(backups)
-	m := &observe.Module{Files: files, Host: observe.Host{Backups: backups}}
+	m := &observe.Module{Files: files, Host: observe.Host{ServiceBackups: backups}}
 	var stageChunk module.Handler
 	for _, d := range m.Ops() {
 		if d.Op == api.OpStateBackupStageChunk {
@@ -63,7 +63,7 @@ func TestBackupStageChunkOver3MiBAndAbort(t *testing.T) {
 	}
 
 	files2 := hostfake.NewFiles(backups)
-	m2 := &observe.Module{Files: files2, Host: observe.Host{Backups: backups}}
+	m2 := &observe.Module{Files: files2, Host: observe.Host{ServiceBackups: backups}}
 	var stage2 module.Handler
 	for _, d := range m2.Ops() {
 		if d.Op == api.OpStateBackupStageChunk {

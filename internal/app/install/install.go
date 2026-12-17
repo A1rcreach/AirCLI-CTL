@@ -46,9 +46,9 @@ func Allowed(cfg Config) []string {
 	return []string{cfg.Root, cfg.UnitDir, path.Dir(BinLink)}
 }
 
-// SnapshotDir is where release snapshots are kept.
+// SnapshotDir is where installation snapshots are kept.
 func SnapshotDir(cfg Config) string {
-	return layout.Layout{Root: cfg.Root}.Releases()
+	return layout.Layout{Root: cfg.Root}.InstallSnapshots()
 }
 
 // Installer performs host-level release operations.
@@ -143,7 +143,10 @@ func (in *Installer) touched() (files, dirs []string) {
 		files = append(files, u)
 	}
 	l := in.layout()
-	dirs = []string{l.Root, l.Airctl(), l.Bin(), l.State(), l.Control(), l.ControlData(), l.ControlChannels(), l.Secrets(), l.Creds(), l.Archives(), l.Etc(), l.Libexec()}
+	dirs = []string{l.Root}
+	for _, d := range l.Tree() {
+		dirs = append(dirs, d.Path)
+	}
 	for _, k := range kinds() {
 		dirs = append(dirs, l.Kind(k))
 	}
@@ -218,9 +221,6 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	if err := in.loadConfig(); err != nil {
 		return nil, err
 	}
-	if err := in.refuseOldLayout(); err != nil {
-		return nil, err
-	}
 	opsGroup, err := in.ensureOps(ctx)
 	if err != nil {
 		return nil, err
@@ -230,13 +230,13 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 		return nil, err
 	}
 
-	// 1. snapshot everything about to change (the state directory must
-	// exist to hold it)
+	// 1. snapshot everything about to change (the snapshot directory
+	// must exist to hold it)
 	l := in.layout()
 	for _, d := range []struct {
 		p    string
 		mode uint32
-	}{{l.Root, layout.RootMode}, {l.Airctl(), layout.AirctlMode}, {l.State(), layout.StateMode}} {
+	}{{l.Root, layout.RootMode}, {l.Airctl(), layout.AirctlMode}, {l.Backups(), layout.TraverseMode}, {l.InstallSnapshots(), layout.PrivateDirMode}} {
 		if ok, _ := in.Files.Exists(d.p); !ok {
 			if err := in.ensureDir(d.p, d.mode, 0); err != nil {
 				return nil, err
@@ -289,7 +289,7 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 	if in.Config.Web != nil {
 		l := in.layout()
 		u := in.Config.Web.DelegateUser
-		ctlUnit, err := RenderControlService(bin, l.CTLServiceConfig(), l.ControlDB(), u, socketGroup, l.ControlData(), l.ControlChannels())
+		ctlUnit, err := RenderControlService(bin, l.CTLServiceConfig(), l.ControlDB(), u, socketGroup, l.ControlData())
 		if err != nil {
 			return m, err
 		}
@@ -402,25 +402,31 @@ func (in *Installer) ensureDir(p string, mode uint32, gid int) error {
 	return in.Files.SetOwnerMode(p, mode, 0, gid)
 }
 
+// ensureLayout makes the root, the kind directories and AirCreach's own
+// tree (layout.Tree) at their owners and modes: the control service's
+// directories belong to its account when the web section is present, to
+// root otherwise.
 func (in *Installer) ensureLayout(opsGID int) error {
 	l := in.layout()
+	ctlUID, ctlGID := 0, 0
+	if in.Config.Web != nil {
+		u, err := in.Directory.User(in.Config.Web.DelegateUser)
+		if err != nil {
+			return fmt.Errorf("web.delegate_user %q: %w", in.Config.Web.DelegateUser, err)
+		}
+		ctlUID, ctlGID = int(u.UID), int(u.GID)
+	}
+	uid := map[layout.Principal]int{layout.Root: 0, layout.Control: ctlUID, layout.Ops: 0}
+	gid := map[layout.Principal]int{layout.Root: 0, layout.Control: ctlGID, layout.Ops: opsGID}
 	type step struct {
 		p    string
 		mode uint32
 		uid  int
 		gid  int
 	}
-	steps := []step{
-		{l.Root, layout.RootMode, 0, 0},
-		{l.Airctl(), layout.AirctlMode, 0, 0},
-		{l.Bin(), layout.BinMode, 0, 0},
-		{l.Etc(), layout.EtcMode, 0, 0},
-		{l.Libexec(), layout.LibexecMode, 0, 0},
-		{l.State(), layout.StateMode, 0, 0},
-		{l.Secrets(), layout.StateMode, 0, 0},
-		{l.Creds(), layout.StateMode, 0, 0},
-		{l.Control(), layout.ControlMode, 0, 0},
-		{l.Archives(), layout.BackupsMode, 0, opsGID},
+	steps := []step{{l.Root, layout.RootMode, 0, 0}}
+	for _, d := range l.Tree() {
+		steps = append(steps, step{d.Path, d.Mode, uid[d.Owner], gid[d.Group]})
 	}
 	for _, k := range kinds() {
 		steps = append(steps, step{l.Kind(k), layout.KindMode, 0, opsGID})
@@ -433,39 +439,6 @@ func (in *Installer) ensureLayout(opsGID int) error {
 			return err
 		}
 	}
-	// control data and channels: ownership depends on the control-service account when web is enabled
-	ctlUID, ctlGID := 0, 0
-	if in.Config.Web != nil {
-		u, err := in.Directory.User(in.Config.Web.DelegateUser)
-		if err != nil {
-			return fmt.Errorf("web.delegate_user %q: %w", in.Config.Web.DelegateUser, err)
-		}
-		ctlUID, ctlGID = int(u.UID), int(u.GID)
-	}
-	for _, s := range []step{
-		{l.ControlData(), layout.ControlDataMode, ctlUID, ctlGID},
-		{l.ControlChannels(), layout.ControlChannelsMode, 0, ctlGID},
-	} {
-		if err := in.Files.EnsureDir(s.p, s.mode, s.uid, s.gid); err != nil {
-			return err
-		}
-		if err := in.Files.SetOwnerMode(s.p, s.mode, s.uid, s.gid); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// refuseOldLayout rejects hosts that still have the pre-.airctl layout or
-// the old binary library directory. Development installs do not migrate.
-func (in *Installer) refuseOldLayout() error {
-	l := in.layout()
-	if ok, _ := in.Files.Exists(l.LegacySystem()); ok {
-		return fmt.Errorf("refusing to modify host: legacy layout %s exists; remove it and install on a clean root (no automatic migration)", l.LegacySystem())
-	}
-	if ok, _ := in.Files.Exists(layout.LegacyLibDir); ok {
-		return fmt.Errorf("refusing to modify host: legacy binary directory %s exists; remove it before installing under .airctl/bin", layout.LegacyLibDir)
-	}
 	return nil
 }
 
@@ -473,9 +446,6 @@ func (in *Installer) refuseOldLayout() error {
 // configuration, installed releases and snapshots stay.
 func (in *Installer) Uninstall(ctx context.Context) error {
 	if err := in.loadConfig(); err != nil {
-		return err
-	}
-	if err := in.refuseOldLayout(); err != nil {
 		return err
 	}
 	units := append(in.gatewayUnits(), ServiceUnit, SocketUnit)
@@ -518,9 +488,6 @@ func (in *Installer) Uninstall(ctx context.Context) error {
 // install. Data and the database are never touched.
 func (in *Installer) Rollback(ctx context.Context, id string) (*port.Manifest, error) {
 	_ = in.loadConfig()
-	if err := in.refuseOldLayout(); err != nil {
-		return nil, err
-	}
 	m, err := in.Snapshots.Load(id)
 	if err != nil {
 		return nil, err

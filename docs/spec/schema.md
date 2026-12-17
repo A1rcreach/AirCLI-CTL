@@ -4,7 +4,7 @@
 
 ## 主机代理库 `airctl.db`
 
-位置 `<root>/.airctl/state/airctl.db`，root:root 0600，只有主机代理打开。DDL 在 `internal/adapter/sqlite/sqlite.go`。`owned` 是主机代理写过的机器对象台账：`plan.apply` 在操作提交的同一事务里记下写入内容与期望摘要（删掉的对象同时删行），后台扫描把机器上的实际内容与摘要比较，偏差写进 `drift`（`modified`/`missing`，`since` 为首次发现时间）；经内部通道只读操作 `state.owned` 给控制服务，要不要纠正由控制服务决定。含密的对象（`cred-file`、`cert-file`）只存摘要，`content` 为空：既不存明文也不存密文（规则在 `domain/machine.Kind.Secret`）。
+位置 `<root>/.airctl/data/host/airctl.db`，root:root 0600，只有主机代理打开。DDL 在 `internal/adapter/sqlite/sqlite.go`。`owned` 是主机代理写过的机器对象台账：`plan.apply` 在操作提交的同一事务里记下写入内容与期望摘要（删掉的对象同时删行），后台扫描把机器上的实际内容与摘要比较，偏差写进 `drift`（`modified`/`missing`，`since` 为首次发现时间）；经内部通道只读操作 `state.owned` 给控制服务，要不要纠正由控制服务决定。含密的对象（`cred-file`、`cert-file`）只存摘要，`content` 为空：既不存明文也不存密文（规则在 `domain/machine.Kind.Secret`）。
 
 <!-- schema:daemon:begin -->
 ```sql
@@ -402,7 +402,7 @@ planned ──▶ prepared ──▶ applied ──▶ committed
 ```
 
 - `planned`：意图与计划入库（同一事务里预占对象，防并发）。
-- `prepared`：外部副作用的"撤销材料"已就位（旧 unit 原文、旧 authorized_keys、旧 drop-in 存进 `state/backups/<op_id>/`，`undo` 记路径与 sha256）。
+- `prepared`：外部副作用的"撤销材料"已就位（旧 unit 原文、旧 authorized_keys、旧 drop-in 存进 `.airctl/backups/operations/<op_id>/`，`undo` 记路径与 sha256）。
 - `applied`：外部副作用已执行。
 - `committed`：live 已核对，库内对象（services/sshkeys/…）与 `committed` 在**同一事务**提交。
 - 主机代理启动时扫描非终态的操作，交给该操作类型的 Recoverer：

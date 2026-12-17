@@ -356,7 +356,7 @@ func (d *Daemon) DockerInventory(context.Context) (api.DockerInventory, error) {
 	return out, d.own(api.OpStateDockerInventory, api.Empty{}, &out)
 }
 
-// BackupReadRange reads one range of a service archive under layout backups.
+// BackupReadRange reads one range of a service archive under the host's service backups directory.
 func (d *Daemon) BackupReadRange(_ context.Context, service, archive string, offset, limit int64) ([]byte, int64, error) {
 	var out api.StateBackupReadResult
 	if err := d.own(api.OpStateBackupRead, api.StateBackupReadParams{Service: service, Archive: archive, Offset: offset, Limit: limit}, &out); err != nil {
@@ -365,7 +365,7 @@ func (d *Daemon) BackupReadRange(_ context.Context, service, archive string, off
 	return out.Data, out.Size, nil
 }
 
-// BackupStageChunk writes one archive chunk under backups (scan-style index/total).
+// BackupStageChunk writes one archive chunk under the service backups directory (scan-style index/total).
 func (d *Daemon) BackupStageChunk(_ context.Context, service, archive string, index, total int, data []byte, contentSHA256 string, remapsJSON []byte) error {
 	return d.own(api.OpStateBackupStageChunk, api.StateBackupStageChunkParams{
 		Service: service, Archive: archive, Index: index, Total: total, Data: data,
@@ -374,7 +374,7 @@ func (d *Daemon) BackupStageChunk(_ context.Context, service, archive string, in
 }
 
 // Host reads the machine layout once (state.host).
-// BackupRemove deletes a staged archive and remaps sidecar under backups.
+// BackupRemove deletes a staged archive and remaps sidecar under the service backups directory.
 func (d *Daemon) BackupRemove(_ context.Context, service, archive string) error {
 	return d.own(api.OpStateBackupRemove, api.StateBackupRemoveParams{Service: service, Archive: archive}, &api.OpResult{})
 }

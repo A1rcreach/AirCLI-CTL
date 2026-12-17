@@ -274,7 +274,7 @@
  "cli.cmd.airctl.sshkey.add": "add one public key (self or admin)",
  "cli.cmd.airctl.sshkey.disable": "disable a key",
  "cli.cmd.airctl.sshkey.enable": "enable a key",
- "cli.cmd.airctl.sshkey.generate": "generate a key pair; the private key stays in root's state dir (admin)",
+ "cli.cmd.airctl.sshkey.generate": "generate a key pair; the private key stays in root's keys directory .airctl/secrets/keys (admin)",
  "cli.cmd.airctl.sshkey.list": "list keys (live file + airctl state)",
  "cli.cmd.airctl.sshkey.prune": "delete staged private keys (admin)",
  "cli.cmd.airctl.sshkey.revoke": "revoke a key",

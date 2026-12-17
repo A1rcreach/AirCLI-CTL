@@ -13,11 +13,11 @@ import (
 )
 
 func TestBackupReadAndStage(t *testing.T) {
-	backups := "/aircreach/backups"
+	backups := "/aircreach/.airctl/backups/services"
 	files := hostfake.NewFiles(backups)
 	m := &observe.Module{
 		Files: files,
-		Host:  observe.Host{Backups: backups, OpsGroup: ""},
+		Host:  observe.Host{ServiceBackups: backups, OpsGroup: ""},
 	}
 	var stage, read module.Handler
 	for _, d := range m.Ops() {

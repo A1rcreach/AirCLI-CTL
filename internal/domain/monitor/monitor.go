@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -22,7 +23,7 @@ type Category string
 const (
 	Service  Category = "service"  // belongs to a service airctl records
 	External Category = "external" // no service covers it
-	System   Category = "system"   // airctl's own directories (.airctl, backups)
+	System   Category = "system"   // AirCreach's own directory (.airctl)
 	Ignored  Category = "ignored"  // the kind directories themselves
 )
 
@@ -126,21 +127,16 @@ func Key(k FindingKind, subject, detail string) string {
 	return sha256hex.Sum([]byte(string(k) + "|" + subject + "|" + strings.Join(strings.Fields(detail), " ")))
 }
 
-// Own names AirCreach's own top-level directories.
-var Own = map[string]bool{".airctl": true, "backups": true}
+// Own is AirCreach's one own top-level directory (layout.OwnName).
+const Own = layout.OwnName
 
-// OwnPath reports whether p lies in one of AirCreach's own top-level
-// directories below root: its configuration, state, binaries, managed
-// gateway program and archives. The monitor never reports them, nor a
-// unit or process that runs from them (AirCreach's own units and its
-// control service's listeners).
+// OwnPath reports whether p lies in AirCreach's own directory below root:
+// its binaries, configuration, managed programs, data, secrets, backups
+// and scratch files. The monitor never reports it, nor a unit or process
+// that runs from it (AirCreach's own units and its control service's
+// listeners).
 func OwnPath(p, root string) bool {
-	for name := range Own {
-		if validate.Within(path.Join(root, name), p) {
-			return true
-		}
-	}
-	return false
+	return validate.Within(path.Join(root, Own), p)
 }
 
 // Covering returns the registered service whose directory or
@@ -167,7 +163,7 @@ func Classify(items []Item, services []machine.Service, root string) []Item {
 	for _, it := range items {
 		it.Service = ""
 		switch {
-		case it.Kind == "" && Own[it.Name]:
+		case it.Kind == "" && it.Name == Own:
 			it.Category = System
 		case it.Kind == "" && machine.ServiceKinds[it.Name] && it.IsDir:
 			it.Category = Ignored

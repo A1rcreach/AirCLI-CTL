@@ -199,8 +199,9 @@ func (m *Module) apt(c *module.Call) (any, error) {
 
 // SelfCheck verifies the control plane before the host agent serves (C6):
 // the executable and configuration are sealed, the install root is root:root
-// and not group/other-writable, and the state directory and database are
-// root-only. The stable link layout.BinLink is checked via the whitelist
+// and not group/other-writable, the host agent's data directory and
+// database are root-only, and the secrets and backups directories can at
+// most be traversed by others. The stable link layout.BinLink is checked via the whitelist
 // symlink rule; every other path refuses symlinks.
 func SelfCheck(files spi.Files, l layout.Layout, executable, config string) error {
 	check := func(p string) error {
@@ -221,21 +222,33 @@ func SelfCheck(files spi.Files, l layout.Layout, executable, config string) erro
 	if fi.UID != 0 || fi.Mode&0o022 != 0 {
 		return fmt.Errorf("root %s must be root-owned and not group/other-writable (mode %o uid %d)", l.Root, fi.Mode, fi.UID)
 	}
-	for _, p := range []string{l.Airctl(), l.State()} {
+	for _, p := range []string{l.Airctl(), l.HostData()} {
 		if err := files.AssertSealedChain(p); err != nil {
 			return fmt.Errorf("control plane not sealed: %w", err)
 		}
 	}
-	st, err := files.Stat(l.State())
-	if err != nil {
-		return err
-	}
-	if st.Mode&0o077 != 0 {
-		return fmt.Errorf("state directory %s must be 0700 (mode %o)", l.State(), st.Mode)
+	for p, denied := range map[string]uint32{l.HostData(): 0o077, l.Secrets(): 0o066, l.Backups(): 0o066} {
+		if err := privateTo(files, p, denied); err != nil {
+			return err
+		}
 	}
 	db, err := files.Stat(l.DB())
 	if err == nil && (db.UID != 0 || db.Mode&0o077 != 0) {
 		return fmt.Errorf("database %s must be root 0600 (mode %o uid %d)", l.DB(), db.Mode, db.UID)
+	}
+	return nil
+}
+
+// privateTo checks that directory p belongs to root and grants none of
+// the bits in denied (0o066: traverse at most; 0o077: nothing) to group
+// or other.
+func privateTo(files spi.Files, p string, denied uint32) error {
+	st, err := files.Stat(p)
+	if err != nil {
+		return err
+	}
+	if st.UID != 0 || st.Mode&denied != 0 {
+		return fmt.Errorf("directory %s must be root's, group and other denied mode bits %o (mode %o uid %d)", p, denied, st.Mode, st.UID)
 	}
 	return nil
 }

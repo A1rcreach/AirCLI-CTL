@@ -62,7 +62,7 @@ type work struct {
 	Call api.ExtCall `json:"call"`
 }
 
-func (m *Module) dir() string { return path.Join(m.Env.Layout.State(), "tasks") }
+func (m *Module) dir() string { return m.Env.Layout.Tasks() }
 
 // taskDir is a task's directory, made with its receipt: its log and,
 // once it ended, its end.
@@ -139,7 +139,7 @@ func (m *Module) start(c *module.Call) (any, error) {
 }
 
 func (m *Module) credPath(cr api.SecretVersion) string {
-	return secretref.VersionPath(m.Env.Layout.State(), secretref.Ref{Name: cr.Name}, cr.Version)
+	return secretref.VersionPath(m.Env.Layout.ServiceSecrets(), secretref.Ref{Name: cr.Name}, cr.Version)
 }
 
 // run performs the task and reports its outcome.

@@ -28,13 +28,13 @@ func (m *Module) backupPath(service, archive string) (string, error) {
 	if err := archiveFileName(archive); err != nil {
 		return "", err
 	}
-	if m.Host.Backups == "" {
+	if m.Host.ServiceBackups == "" {
 		return "", fault.New(fault.Unsupported, "the host agent has no archive directory")
 	}
 	if m.Files == nil {
 		return "", fault.New(fault.Internal, "files not configured")
 	}
-	return path.Join(m.Host.Backups, service, archive), nil
+	return path.Join(m.Host.ServiceBackups, service, archive), nil
 }
 
 func (m *Module) opsGID() (int, error) {
@@ -53,9 +53,9 @@ func (m *Module) ensureBackupDirs(service string) (opsGID int, err error) {
 	if err != nil {
 		return 0, err
 	}
-	dir := path.Join(m.Host.Backups, service)
-	for _, d := range []string{m.Host.Backups, dir} {
-		if err := m.Files.EnsureDir(d, layout.BackupsMode, 0, opsGID); err != nil {
+	dir := path.Join(m.Host.ServiceBackups, service)
+	for _, d := range []string{m.Host.ServiceBackups, dir} {
+		if err := m.Files.EnsureDir(d, layout.ServiceBackupsMode, 0, opsGID); err != nil {
 			return 0, err
 		}
 	}
@@ -128,7 +128,7 @@ func (m *Module) backupStageChunk(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := path.Join(m.Host.Backups, p.Service)
+	dir := path.Join(m.Host.ServiceBackups, p.Service)
 	partial := path.Join(dir, partialName(p.Archive))
 	sidecar := path.Join(dir, remapsSidecar(p.Archive))
 

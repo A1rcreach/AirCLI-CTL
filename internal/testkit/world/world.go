@@ -183,8 +183,7 @@ func NewWith(t *testing.T, o Options) *World {
 		o.MaxPerUID = 64
 	}
 	w := &World{T: t, Layout: layout.Layout{Root: Root}, Opts: o}
-	w.Files = hostfake.NewFiles(Root, w.Layout.OpBackups(), w.Layout.Keys(), w.Layout.Scratch(),
-		w.Layout.Archives(), "/etc/systemd/system", "/lib/systemd/system", "/etc/ssh/sshd_config.d", "/etc/sudoers.d",
+	w.Files = hostfake.NewFiles(Root, "/etc/systemd/system", "/lib/systemd/system", "/etc/ssh/sshd_config.d", "/etc/sudoers.d",
 		"/home/ops", "/home/alice", "/home/bob", "/usr/bin")
 	for k := range map[string]bool{"server": true, "workspace": true, "agents": true, "container": true, "system": true} {
 		_ = w.Files.EnsureDir(w.Layout.Kind(k), layout.KindMode, 0, 1000)
@@ -193,6 +192,14 @@ func NewWith(t *testing.T, o Options) *World {
 	w.Accounts.AddUser("alice", "sudo")
 	w.Accounts.AddUser("bob")
 	w.ctl = w.Accounts.AddUser("airctl-ctl")
+	// AirCreach's own tree as admin install makes it (layout.Tree)
+	uid := map[layout.Principal]int{layout.Root: 0, layout.Control: int(w.ctl.UID), layout.Ops: 0}
+	gid := map[layout.Principal]int{layout.Root: 0, layout.Control: int(w.ctl.GID), layout.Ops: 1000}
+	for _, d := range w.Layout.Tree() {
+		if err := w.Files.EnsureDir(d.Path, d.Mode, uid[d.Owner], gid[d.Group]); err != nil {
+			t.Fatal(err)
+		}
+	}
 	// the control service's runtime directory, as systemd makes it for its
 	// unit (RuntimeDirectory=): the host agent places the certificates in
 	// certs/
@@ -255,7 +262,7 @@ func (w *World) start() {
 	}
 	links := map[string]*linkca.Link{}
 	if w.LinkCA != nil && w.Opts.TCPLink {
-		w.CTLLink = &linkca.Link{CA: w.LinkCA, Name: api.ChannelCTL, File: path.Join(w.Layout.LinkCA(), "ctl-bundle.pem"), GID: int(w.ctl.GID)}
+		w.CTLLink = &linkca.Link{CA: w.LinkCA, Name: api.ChannelCTL, File: path.Join(w.Layout.Channels(), "ctl-bundle.pem"), GID: int(w.ctl.GID)}
 		if err := w.CTLLink.Ensure(); err != nil {
 			t.Fatal(err)
 		}

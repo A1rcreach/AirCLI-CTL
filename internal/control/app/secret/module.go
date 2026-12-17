@@ -3,7 +3,7 @@
 // (secrets, secret_versions, secret_bindings); a value exists only in the
 // request that carries it: it goes to the host agent inline in one
 // secret.version.seal step, which encrypts it with systemd-creds into the
-// version's file (secretref.VersionPath under the host agent's state
+// version's file (secretref.VersionPath under the host agent's service secrets
 // directory) and never persists it. Version files are deleted with
 // secret.version.remove. The records follow a plan only after it
 // committed (pending change, control/app/machine).

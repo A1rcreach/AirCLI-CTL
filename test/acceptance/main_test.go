@@ -28,11 +28,12 @@ import (
 )
 
 const (
-	root    = "/aircreach"
-	etcDir  = root + "/.airctl/etc" // AirCreach's configuration, in its own tree
-	dbPath  = root + "/.airctl/state/airctl.db"
-	aptLog  = "/run/fake-apt.log"
-	fakeApt = "/usr/local/sbin/fake-apt-get"
+	root        = "/aircreach"
+	etcDir      = root + "/.airctl/etc"              // AirCreach's configuration, in its own tree
+	channelsDir = root + "/.airctl/secrets/channels" // the link certificate bundles
+	dbPath      = root + "/.airctl/data/host/airctl.db"
+	aptLog      = "/run/fake-apt.log"
+	fakeApt     = "/usr/local/sbin/fake-apt-get"
 )
 
 var binDir string // directory with airctl, airctl-next, airctl-crash, airctl-fakecaddy(-next)

@@ -14,7 +14,7 @@ func TestPlaintextRefusedOverTCPLink(t *testing.T) {
 	if err := secretSet(w, "alice", "x", []byte("tcp-value")); Code(err) != api.CodeSafetyCheck {
 		t.Fatalf("secret.set over the TCP link: %v", err)
 	}
-	if w.Files.M["/aircreach/.airctl/state/secrets/x/1.cred"] != nil {
+	if w.Files.M["/aircreach/.airctl/secrets/services/x/1.cred"] != nil {
 		t.Fatal("version file written")
 	}
 	var info api.SecretInfo

@@ -43,7 +43,7 @@ func TestF_REL_1_UpgradeRollbackUninstall(t *testing.T) {
 			t.Fatalf("upgrade output misses %q:\n%s", w, out)
 		}
 	}
-	if _, err := os.Stat(root + "/.airctl/state/admin-initial-password"); err == nil {
+	if _, err := os.Stat(root + "/.airctl/secrets/admin-initial-password"); err == nil {
 		t.Fatal("an upgrade wrote an initial password")
 	}
 	// everything AirCreach keeps is in its own tree: no /etc/airctl, no

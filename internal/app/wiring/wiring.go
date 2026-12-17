@@ -115,7 +115,7 @@ func Build(d Deps) (*App, error) {
 		d.Log = slog.Default()
 	}
 	bus := event.NewBus(scope(d.Store, func(tx port.Tx) port.EventRepo { return tx }), d.Clock, d.Log)
-	j := journal.New(d.Store, d.Files, d.Layout.OpBackups(), d.Clock, d.IDs)
+	j := journal.New(d.Store, d.Files, d.Layout.OperationBackups(), d.Clock, d.IDs)
 	// env gives a module the shared settings and a publisher limited to
 	// the event sources its contract declares.
 	env := func(c module.Contract, r *registry) module.Env {
@@ -158,7 +158,7 @@ func Build(d Deps) (*App, error) {
 			return &observe.Module{Env: env(observe.Contract, r), Root: d.Layout.Root, Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
 				Procs: d.Procs, Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, Creds: d.Creds,
 				Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
-					Backups: d.Layout.Archives(), Keys: d.Layout.Keys(), State: d.Layout.State(), Units: map[string]string{"control": d.ControlUnit},
+					ServiceBackups: d.Layout.ServiceBackups(), Keys: d.Layout.Keys(), ServiceSecrets: d.Layout.ServiceSecrets(), Units: map[string]string{"control": d.ControlUnit},
 					PlacementRoot: d.PlacementRoot}}
 		}},
 		{outbox.Contract, func(r *registry) any {

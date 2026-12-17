@@ -19,8 +19,8 @@ func newCA(t *testing.T) (*linkca.CA, *hostfake.Files, *hostfake.Clock) {
 	t.Helper()
 	clk := &hostfake.Clock{}
 	clk.Set(time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC))
-	fs := hostfake.NewFiles("/state", "/aircreach/.airctl/etc")
-	ca := &linkca.CA{Creds: &hostfake.Creds{}, Files: fs, Clock: clk, IDs: ids.Random{Clock: clk}, Dir: "/state/linkca"}
+	fs := hostfake.NewFiles("/secrets", "/aircreach/.airctl/secrets/channels")
+	ca := &linkca.CA{Creds: &hostfake.Creds{}, Files: fs, Clock: clk, IDs: ids.Random{Clock: clk}, Dir: "/secrets/linkca"}
 	if err := ca.Open(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -28,7 +28,7 @@ func newCA(t *testing.T) (*linkca.CA, *hostfake.Files, *hostfake.Clock) {
 }
 
 func ctlLink(ca *linkca.CA) *linkca.Link {
-	return &linkca.Link{CA: ca, Name: api.ChannelCTL, File: "/aircreach/.airctl/etc/link.pem", GID: 900}
+	return &linkca.Link{CA: ca, Name: api.ChannelCTL, File: "/aircreach/.airctl/secrets/channels/link.pem", GID: 900}
 }
 
 // A new certificate revokes every one before it; Valid is false for a

@@ -25,7 +25,7 @@ func credPlan(key string, steps ...api.Step) api.Plan {
 // and the directories it made.
 func TestCredSealGenerate(t *testing.T) {
 	w := New(t)
-	const f = "/aircreach/.airctl/state/creds/airctl/ctl-master.cred"
+	const f = "/aircreach/.airctl/secrets/creds/airctl/ctl-master.cred"
 	var st api.PlanStatus
 	if err := w.Daemon(api.OpPlanApply, credPlan("ctl:cred-1", credSeal("airctl/ctl-master", "", 32)), &st); err != nil {
 		t.Fatal(err)
@@ -59,7 +59,7 @@ func TestCredSealGenerate(t *testing.T) {
 	if Code(err) != api.CodeConflict {
 		t.Fatalf("conflicting plan: %v", err)
 	}
-	if w.Files.M["/aircreach/.airctl/state/creds/fresh/one.cred"] != nil || w.Files.M["/aircreach/.airctl/state/creds/fresh"] != nil {
+	if w.Files.M["/aircreach/.airctl/secrets/creds/fresh/one.cred"] != nil || w.Files.M["/aircreach/.airctl/secrets/creds/fresh"] != nil {
 		t.Fatal("rollback left the new credential")
 	}
 	if !bytes.Equal(read(), second) {

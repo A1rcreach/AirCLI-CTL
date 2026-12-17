@@ -177,7 +177,7 @@ func TestAdminFlagsChecks(t *testing.T) {
 
 // The gateway program: nothing without the gateway module (and its flags
 // refused); --gateway-program may not name the managed directory
-// (<root>/.airctl/libexec) nor contradict gateway.program; --gateway-source
+// (<root>/.airctl/programs) nor contradict gateway.program; --gateway-source
 // only feeds the managed program. The control service's configuration is
 // read from the same tree.
 func TestEnsureGatewayProgramDecisions(t *testing.T) {
@@ -201,7 +201,7 @@ func TestEnsureGatewayProgramDecisions(t *testing.T) {
 		t.Fatal(err)
 	}
 	l := layout.Layout{Root: on.Root}
-	if err := ensureGatewayProgram(ctx, &out, on, installOptions{gatewayProgram: filepath.Join(l.Libexec(), "mine")}); err == nil || !strings.Contains(err.Error(), l.Libexec()) {
+	if err := ensureGatewayProgram(ctx, &out, on, installOptions{gatewayProgram: filepath.Join(l.Programs(), "mine")}); err == nil || !strings.Contains(err.Error(), l.Programs()) {
 		t.Fatalf("--gateway-program in the managed directory: %v", err)
 	}
 	if err := os.MkdirAll(l.Etc(), 0o700); err != nil {

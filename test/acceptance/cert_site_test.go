@@ -56,7 +56,7 @@ func TestCERT_ImportListDelete(t *testing.T) {
 	if l := scanBytes(t, der, nil); len(l) > 0 {
 		t.Errorf("the private key (DER) found in %v", l)
 	}
-	if !exists(root+"/.airctl/state/certs/tlsc/key.cred") || readFile(t, root+"/.airctl/state/certs/tlsc/chain.pem") != chain {
+	if !exists(root+"/.airctl/secrets/certs/tlsc/key.cred") || readFile(t, root+"/.airctl/secrets/certs/tlsc/chain.pem") != chain {
 		t.Fatal("the host agent has no sealed key and chain")
 	}
 	l := decode[api.CertListResult](t, ok(t, "bob", "cert", "list"))
@@ -65,7 +65,7 @@ func TestCERT_ImportListDelete(t *testing.T) {
 	}
 	deny(t, api.CodeDenied, "bob", "cert", "delete", "tlsc", "--yes")
 	ok(t, "adm1", "cert", "delete", "tlsc", "--yes")
-	if exists(root + "/.airctl/state/certs/tlsc") {
+	if exists(root + "/.airctl/secrets/certs/tlsc") {
 		t.Fatal("delete left the host agent's files")
 	}
 }

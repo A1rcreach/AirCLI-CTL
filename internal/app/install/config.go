@@ -151,7 +151,7 @@ type ChannelConfig struct {
 	Mode   string `json:"mode"`
 	Listen string `json:"listen,omitempty"`
 	// CertFile is where the link CA writes the control service's bundle (mode
-	// tcp; under <root>/.airctl/etc).
+	// tcp; under <root>/.airctl/secrets/channels).
 	CertFile string `json:"cert_file,omitempty"`
 }
 
@@ -240,8 +240,8 @@ func (c Config) Validate() error {
 				bad("web.channel.listen", fmt.Errorf("want address:port"))
 			}
 			bad("web.channel.cert_file", validate.AbsPath(l.CertFile))
-			if etc := (layout.Layout{Root: c.Root}).Etc(); !validate.Within(etc, l.CertFile) || l.CertFile == etc {
-				bad("web.channel.cert_file", fmt.Errorf("want a file under %s", etc))
+			if dir := (layout.Layout{Root: c.Root}).Channels(); !validate.Within(dir, l.CertFile) || l.CertFile == dir {
+				bad("web.channel.cert_file", fmt.Errorf("want a file under %s", dir))
 			}
 		default:
 			bad("web.channel.mode", fmt.Errorf("required: unix or tcp (no default)"))
@@ -249,8 +249,8 @@ func (c Config) Validate() error {
 	}
 	if r := c.RemoteCLI; r != nil {
 		bad("remote_cli.cert_file", validate.AbsPath(r.CertFile))
-		if etc := (layout.Layout{Root: c.Root}).Etc(); !validate.Within(etc, r.CertFile) || r.CertFile == etc {
-			bad("remote_cli.cert_file", fmt.Errorf("want a file under %s", etc))
+		if dir := (layout.Layout{Root: c.Root}).Channels(); !validate.Within(dir, r.CertFile) || r.CertFile == dir {
+			bad("remote_cli.cert_file", fmt.Errorf("want a file under %s", dir))
 		}
 		if c.Web == nil {
 			bad("remote_cli", fmt.Errorf("the remote CLI entry is the control service's: it needs the web section"))

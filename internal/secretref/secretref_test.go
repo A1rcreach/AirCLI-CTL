@@ -23,7 +23,7 @@ func TestParse(t *testing.T) {
 }
 
 func TestVersionPath(t *testing.T) {
-	if p := VersionPath("/s", Ref{Name: "komari-agent/token"}, 3); p != "/s/secrets/komari-agent/token/3.cred" {
+	if p := VersionPath("/s", Ref{Name: "komari-agent/token"}, 3); p != "/s/komari-agent/token/3.cred" {
 		t.Fatal(p)
 	}
 }

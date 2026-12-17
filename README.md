@@ -17,23 +17,40 @@ sudo airctl admin rollback              # 回到上一个 Go 发布物；首次�
 sudo airctl admin uninstall             # 停用并删除单元与命令链接，数据保留
 ```
 
-`admin install` 做的事：校验版本与配置 → 快照即将改动的文件（`state/releases/<id>/`）→ 必要时创建 ops 用户/组 → 定型 `/aircreach` 布局权限（含 `state/secrets` 0700）→ 安装 `<root>/.airctl/bin/airctl-<版本>` 并原子切换 `/usr/local/bin/airctl` 链接 → 写 `<root>/.airctl/etc/config.json`（已有则沿用）→ 写 `airctld.socket`/`airctld.service`、daemon-reload、enable、启动 → 等主机代理应答并打印 health。
+`admin install` 做的事：校验版本与配置 → 快照即将改动的文件（`<root>/.airctl/backups/installs/<id>/`）→ 必要时创建 ops 用户/组 → 定型 `/aircreach` 布局权限（`.airctl` 整棵树按 `domain/layout.Tree` 的属主与模式）→ 安装 `<root>/.airctl/bin/airctl-<版本>` 并原子切换 `/usr/local/bin/airctl` 链接 → 写 `<root>/.airctl/etc/config.json`（已有则沿用）→ 写 `airctld.socket`/`airctld.service`、daemon-reload、enable、启动 → 等主机代理应答并打印 health。
 
-网关模块（`web.gateway_listen`，或 `--gateway-http`/`--gateway-https`，`host:port` 或 `:port`）开启时，`admin install` 在改动主机之前先把 AirCreach 内置网关程序装到 root 专属目录 `<root>/.airctl/libexec/`：按本机架构（linux/amd64、linux/arm64）从官方发布页下载，核对本版本钉住的 SHA-512/SHA-256 后原子替换，已是该构建则不动；不需要也不会去碰系统里另装的任何网关或 Web 服务器。内网或离线主机用 `--gateway-source URL|DIR`（镜像或放着同名归档的目录，仍核对摘要）或 `--gateway-program FILE`（自己提供的程序，不下载）。
+网关模块（`web.gateway_listen`，或 `--gateway-http`/`--gateway-https`，`host:port` 或 `:port`）开启时，`admin install` 在改动主机之前先把 AirCreach 内置网关程序装到 root 专属目录 `<root>/.airctl/programs/`：按本机架构（linux/amd64、linux/arm64）从官方发布页下载，核对本版本钉住的 SHA-512/SHA-256 后原子替换，已是该构建则不动；不需要也不会去碰系统里另装的任何网关或 Web 服务器。内网或离线主机用 `--gateway-source URL|DIR`（镜像或放着同名归档的目录，仍核对摘要）或 `--gateway-program FILE`（自己提供的程序，不下载）。
 
-AirCreach 自己的一切都收在根下的 `<root>/.airctl`（默认根 `/aircreach`，`--root` 可改）：
+AirCreach 自己的一切都收在根下唯一的自有目录 `<root>/.airctl`（默认根 `/aircreach`，`--root` 可改）；根下除它以外只有服务分类目录。每个子目录只有一种用途、一条权限边界：
 
-| 路径 | 内容 |
-|---|---|
-| `<root>/.airctl/bin/airctl-<版本>` | 各发布的二进制（unit 直接启动版本文件） |
-| `<root>/.airctl/etc/` | `config.json`（主机代理，root 0600）、`ctl-service.json`（控制服务，root:<控制服务组> 0640）、内部通道证书包 |
-| `<root>/.airctl/libexec/gateway` | AirCreach 管理的内置网关程序 |
-| `<root>/.airctl/state/` | `airctl.db`、`admin-initial-password`、journal、secrets、creds、发布快照（root 0700） |
-| `<root>/.airctl/control/` | 控制服务的 `data/ctl.db` 与 `channels/` |
+```text
+<root>/.airctl                 root:root   0755  AirCreach 唯一的自有目录
+  bin/                         root:root   0755  airctl-<版本>（0755）
+  etc/                         root:root   0751  config.json（root:root 0600）、ctl-service.json（root:<控制服务组> 0640）
+  programs/                    root:root   0755  AirCreach 管理的其他程序：gateway（0755）
+  data/                        root:root   0711  只可穿越：按进程身份分子目录
+    host/                      root:root   0700  主机代理：airctl.db（0600）、tasks/
+    control/                   <ctl>:<ctl> 0700  控制服务：ctl.db（0600），控制服务 unit 唯一的 ReadWritePaths
+  secrets/                     root:root   0711  只可穿越：全部密钥材料
+    services/                  root:root   0700  服务密钥 <名>/<版本>.cred
+    creds/                     root:root   0700  主机代理封存的凭据 <属主>/<名>.cred（含控制服务主密钥）
+    certs/                     root:root   0700  站点证书 <名>/{key.cred,chain.pem}
+    keys/                      root:root   0700  生成的密钥对 <用户>/
+    linkca/                    root:root   0700  主机代理的链路 CA
+    channels/                  root:<ctl>  0750  链路 CA 签发的通道证书包（root:<ctl> 0640，控制服务只读）
+    admin-initial-password     root:root   0600  生成的初始管理员密码，读后删除
+  backups/                     root:root   0711  只可穿越：AirCreach 产出的全部备份
+    services/                  root:ops    2750  服务归档 <服务>/<归档>（root:ops 0640）
+    operations/                root:root   0700  操作前的撤销材料 <操作 ID>/
+    installs/                  root:root   0700  安装快照（admin rollback）
+  tmp/                         root:root   0700  主机代理的临时文件
+```
 
-根外只有操作系统要求的入口：`/etc/systemd/system` 下的 unit 与 drop-in、`/run/airctl`、`/run/airctl-ctl` 运行时套接字、命令链接 `/usr/local/bin/airctl`。行为监控从不把 `<root>/.airctl` 与 `<root>/backups`、AirCreach 自己的 unit 和监听报告为发现。
+三个只可穿越（0711）的父目录让控制服务能走到 `data/control` 与 `secrets/channels`、ops 能走到 `backups/services`，但都不能列出或进入旁边 root 专属的子目录。
 
-控制服务运行后，空账号库得到唯一的初始管理员（默认 `admin`，`--admin-user` 指定）：随机密码写进 `<root>/.airctl/state/admin-initial-password`（root 0600，输出里只有路径），或用 `--admin-password-stdin` 自己给；已有账号时不建、不改密码。
+根外只有操作系统要求的入口：`/etc/systemd/system` 下的 unit 与 drop-in、`/run/airctl`、`/run/airctl-ctl` 运行时套接字、命令链接 `/usr/local/bin/airctl`。行为监控从不把 `<root>/.airctl`、AirCreach 自己的 unit 和监听报告为发现。
+
+控制服务运行后，空账号库得到唯一的初始管理员（默认 `admin`，`--admin-user` 指定）：随机密码写进 `<root>/.airctl/secrets/admin-initial-password`（root 0600，输出里只有路径），或用 `--admin-password-stdin` 自己给；已有账号时不建、不改密码。
 
 没有任何 airctl 相关的 sudoers 规则；不导入 Python 版数据（部署时手动迁移：`docs/operations/manual-migration.md`）。
 

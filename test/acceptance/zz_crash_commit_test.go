@@ -393,7 +393,7 @@ func TestCR_CTLKeyCrash(t *testing.T) {
 // the value reaches neither database nor journald.
 func TestCR_CTLSecretCrash(t *testing.T) {
 	const name = "crctls"
-	dir := root + "/.airctl/state/secrets/" + name
+	dir := root + "/.airctl/secrets/services/" + name
 	current := func(t *testing.T) int {
 		r := as("adm1", "secret", "show", name)
 		if r.Code != 0 {

@@ -20,7 +20,7 @@ import (
 // Credentials is the machine module of sealed credentials: cred.seal
 // draws a random value (ids.IDs.Secret: crypto/rand), seals it with systemd-creds at once
 // and writes the ciphertext to the file the layout derives from the
-// target (<state>/creds/<owner>/<name>.cred). The value exists only in
+// target (<root>/.airctl/secrets/creds/<owner>/<name>.cred). The value exists only in
 // the host agent's memory between the draw and the seal; the ledger, the
 // step result and the expect check see only the ciphertext's sha256.
 type Credentials struct {
@@ -107,7 +107,7 @@ func (c *Credentials) Run(ctx context.Context, op *journal.Op, s api.Step) ([]ma
 		}
 	}
 	for _, d := range []string{c.Layout.Creds(), path.Dir(f)} {
-		if err := c.Files.EnsureDir(d, layout.StateMode, 0, 0); err != nil {
+		if err := c.Files.EnsureDir(d, layout.PrivateDirMode, 0, 0); err != nil {
 			return nil, err
 		}
 	}

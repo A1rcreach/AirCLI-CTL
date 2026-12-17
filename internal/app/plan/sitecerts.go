@@ -30,7 +30,7 @@ import (
 // SiteCerts is the machine module of site certificates (refactor-plan
 // D-13): the host agent's sealed file is the only source of a site's private
 // key. Every step targets the certificate's name; the files follow from
-// it under <state>/certs/<name>/ (root, 0700 / 0600):
+// it under <root>/.airctl/secrets/certs/<name>/ (root, 0700 / 0600):
 //
 //   - Keygen (the control service's system.cert.keygen, not a plan) makes a
 //     P-256 key for an ACME order and keeps it in memory only, returning

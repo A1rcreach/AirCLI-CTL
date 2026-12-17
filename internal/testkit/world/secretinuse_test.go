@@ -27,7 +27,7 @@ func agentWithSecret(t *testing.T, w *World) {
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "agent"}, nil)
 }
 
-const firstCred = "/aircreach/.airctl/state/secrets/agent/token/1.cred"
+const firstCred = "/aircreach/.airctl/secrets/services/agent/token/1.cred"
 
 // CTL layer: when re-delivering a rotated secret fails, the binding still
 // records version 1 as delivered and prune refuses to remove it; the
@@ -59,7 +59,7 @@ func TestSecretPruneKeepsVersionStillDelivered(t *testing.T) {
 		t.Fatalf("failure notifications %d, want 1", n)
 	}
 	unit, _, _ := w.UnitFiles.Read("agent.service")
-	if !strings.Contains(string(unit), "secrets/agent/token/1.cred") {
+	if !strings.Contains(string(unit), "secrets/services/agent/token/1.cred") {
 		t.Fatalf("failed re-delivery changed the drop-in:\n%s", unit)
 	}
 	if err := w.As("alice", api.OpSecretPrune, api.NameParams{Name: "agent/token"}, nil); Code(err) != api.CodeConflict {
@@ -78,7 +78,7 @@ func TestSecretPruneKeepsVersionStillDelivered(t *testing.T) {
 		t.Fatal(err)
 	}
 	unit, _, _ = w.UnitFiles.Read("agent.service")
-	if !strings.Contains(string(unit), "secrets/agent/token/2.cred") {
+	if !strings.Contains(string(unit), "secrets/services/agent/token/2.cred") {
 		t.Fatalf("the next pass did not resume the re-delivery:\n%s", unit)
 	}
 	if n := ctlCount(t, w, "SELECT count(*) FROM event_stream WHERE kind='service.redelivered' AND subject='agent' AND data='secret agent/token version 2'"); n != 1 {
@@ -132,7 +132,7 @@ func TestSecretVersionOwnedDigest(t *testing.T) {
 	if err := secretSet(w, "alice", "x", []byte("owned-value")); err != nil {
 		t.Fatal(err)
 	}
-	f := "/aircreach/.airctl/state/secrets/x/1.cred"
+	f := "/aircreach/.airctl/secrets/services/x/1.cred"
 	cipher, _, err := w.Files.ReadFile(f, 1<<20)
 	if err != nil {
 		t.Fatal(err)

@@ -260,7 +260,7 @@
 **D-6　OIDC 私钥和 TOTP 密钥用控制服务主密钥加密入库；主密钥是 systemd-creds 密文，启动时经 `LoadCredentialEncrypted` 解密交给控制服务。**
 
 - 问题：OIDC 私钥和 TOTP 密钥上移到非 root 的控制服务后，控制服务不能直接用主机密钥做 systemd-creds 加解密（主机密钥只有 root 能读）；daemon-spi.md 也规定 `Creds.Open` 只给内部通道 CA 用。
-- 方案：安装时主机代理生成 32 字节主密钥，经 `cred.seal` 意图（generate 来源，方案见 [15.12](#t-credseal)）封存为 `/aircreach/.system/state/creds/airctl/ctl-master.cred`（owned `cred-file`）；控制服务 unit（`web.control_unit`）的 drop-in `airctl-master-key.conf` 写 `LoadCredentialEncrypted=ctl-master:<该路径>`。systemd 在启动控制服务时解密，明文只出现在 `$CREDENTIALS_DIRECTORY`（只有该服务可读的内存文件系统）。
+- 方案：安装时主机代理生成 32 字节主密钥，经 `cred.seal` 意图（generate 来源，方案见 [15.12](#t-credseal)）封存为 `/aircreach/.airctl/secrets/creds/airctl/ctl-master.cred`（owned `cred-file`）；控制服务 unit（`web.control_unit`）的 drop-in `airctl-master-key.conf` 写 `LoadCredentialEncrypted=ctl-master:<该路径>`。systemd 在启动控制服务时解密，明文只出现在 `$CREDENTIALS_DIRECTORY`（只有该服务可读的内存文件系统）。
 - 控制服务用主密钥做 AES-256-GCM 加密每条记录，附加数据是“表名 + 主键 + 算法”，防止把一条密文挪到另一行。
 - 效果：只拿到 `ctl.db` 文件的人（包括备份泄露）解不开；本机 root 仍可用主机密钥解出主密钥——这是 systemd-creds 本身的边界，文档和验收里如实写明。
 - 主密钥轮换 `airctl system control rekey`（管理员）分三步，每步可单独崩溃恢复：
@@ -366,7 +366,7 @@
 | 站点私钥的生成与封存、证书链落盘、运行时明文落位 | 主机代理（只读请求 `system.cert.keygen`，内部通道请求 `system.cert.place`、`system.cert.prune`，意图 `cert.key.import`、`cert.install`、`cert.remove`） | 都是机器动作；私钥的唯一可信来源在主机代理 |
 | 网关配置的渲染、加载、健康检查与回滚 | 控制服务（`control/port.Gateway`，Caddy 实现 `control/adapter/caddy`） | 主机代理不认识网关程序 |
 
-- 站点私钥的唯一可信来源是主机代理用 systemd-creds（主机密钥）封存的文件 `<state>/certs/<name>/key.cred`；`ctl.db`、审计、日志、plan 记录里都没有私钥。网关站点只按名字引用证书。
+- 站点私钥的唯一可信来源是主机代理用 systemd-creds（主机密钥）封存的文件 `<root>/.airctl/secrets/certs/<name>/key.cred`；`ctl.db`、审计、日志、plan 记录里都没有私钥。网关站点只按名字引用证书。
 - ACME：私钥由主机代理生成（只读请求 `system.cert.keygen`，私钥只留在主机代理内存里，以一次性 handle 暂存，有 TTL 与条数上限，签发后由 `cert.install {handle}` 取出封存落盘），只把 CSR 返给控制服务；控制服务用 `x/crypto/acme` 的 CSR 下单完成网络交互，拿到证书链后经 `cert.install` 交给主机代理。ACME 账号私钥在 `ctl.db`，用 `port.Sealer` 封存、登记 `SealedColumns`、纳入 rekey。
 - 手工导入：私钥只在控制服务内存里短暂经过，经 unix 内部通道以 `cert.key.import` 交给主机代理封存；该意图带明文，沿用 15.12 的全部约束（字段敏感、持久化前脱敏、只记密文 sha256、只走 unix 内部通道、明文扫描测试 `TestCertPrivateKeyNeverStored`）。站点私钥不走 `cred.seal` 的 inline 来源，也不走 `LoadCredentialEncrypted`。
 - 落位（`T-82`）：明文只在网关运行期间存在于网关 unit 的 RuntimeDirectory（tmpfs，网关账号所有）下的 `certs/`（目录 0700，文件 0600），从不落到持久盘；Caddy 配置只引用这些路径，经管理接口热加载，不重启。顺序见 modules.md“站点证书”。不用 `load_pem`：私钥会进 Caddy 配置，经管理接口 `GET /config/` 可读、被 Caddy 的 autosave 写到持久盘。
@@ -677,7 +677,7 @@ flowchart TD
 - （已由 15.15 解决：prune 按绑定记录的已投递版本判断，主机代理底线拒绝删除被 drop-in 引用的文件。）移交 secret 批次：`secret.prune` 目前只按“retiring”状态删除旧版本，不确认绑定的服务已重投递新版本；重投递失败时会删掉仍被 unit 引用的密文。secret 迁入控制服务时，prune 按控制服务记录的已投递版本拒绝仍在用的版本。
 - `cred.seal` 方案（随第一个使用方实现，不提前写只有一种来源的执行器）：
   - 两种来源，载荷二选一：`generate {bytes: 16..64}`，主机代理用 `crypto/rand` 生成并立即封存，明文不出主机代理（`T-42` 主密钥）；`inline {plaintext: base64}`，明文由控制服务放进 plan（`T-82` 私钥、secret 批次的密钥值），字段标为敏感。
-  - 路径由主机代理按布局推出：`target` 只给 `<owner>/<name>`，文件为 `<state>/creds/<owner>/<name>.cred`，不接受任意路径；登记为 owned `cred-file`。
+  - 路径由主机代理按布局推出：`target` 只给 `<owner>/<name>`，文件为 `<root>/.airctl/secrets/creds/<owner>/<name>.cred`，不接受任意路径；登记为 owned `cred-file`。
   - 持久化前脱敏：inline 明文在写 `operations`、`exec_log`、控制服务待提交记录、审计哈希之前替换掉；不记明文摘要（低熵明文可被猜出）。
   - 只记密文摘要：owned 摘要、步骤结果、`expect` 比较都用密文的 sha256（secret 版本文件已按此登记为 owned `cred-file`，见 15.15）。
   - 恢复不需要明文：撤销步骤是删除新密文或恢复旧密文文件，回滚和崩溃恢复都不用明文。
@@ -842,8 +842,8 @@ flowchart TD
 - 端口 `control/port.Sealer`：`Seal(Binding, 明文)`、`Open(Binding, 密文)`；`Binding{Table, Row, Purpose}` 按“长度 + 内容”逐段编成 AEAD 附加数据，三段之间不会混淆。OIDC 签名私钥绑定 `(identity_oidc_keys, kid, alg)`；第④步 TOTP 密钥绑定 `(identity_accounts, 账号, totp)`，同一接口、同一把主密钥。
 - 实现 `control/adapter/masterkey`：标准库 AES-256-GCM，随机数来自 `port.IDs`；主密钥由 `fsx.ReadCredential` 从 `$CREDENTIALS_DIRECTORY/ctl-master` 读出（不跟随符号链接、必须恰好 32 字节），缺失或长度不对拒绝启动。
 - 主机代理侧的 `Unseal`（原 `port.Unsealer`）已删除，`Creds` 只剩封存与校验。
-- 意图 `cred.seal`（generate 来源）已实现：执行器 `app/plan.Credentials`，路径 `<state>/creds/<owner>/<name>.cred`，随机值经 `port.IDs.Secret` 取得、封存后立即清零；expect 空表示新建，非空表示替换该摘要的密文；撤销是删除新密文或恢复旧密文，登记为 owned `cred-file`。inline 来源仍随 T-82。
-- 安装：`airctl admin install` 在有 web 段时写控制服务 unit 的 drop-in `<unit_dir>/<web.control_unit>.d/airctl-master-key.conf`（`LoadCredentialEncrypted=ctl-master:/aircreach/.system/state/creds/airctl/ctl-master.cred`），经 D-Bus `DaemonReload`；主机代理起来后，若密文不存在，以本机 root 发一个 `cred.seal` generate plan（键 `install:ctl-master:<id>`）由主机代理生成并封存主密钥；已存在则保留（库里的行仍用它加密）。drop-in 计入安装快照，回滚一并还原，卸载时删除；主密钥密文属于数据，卸载保留。
+- 意图 `cred.seal`（generate 来源）已实现：执行器 `app/plan.Credentials`，路径 `<root>/.airctl/secrets/creds/<owner>/<name>.cred`，随机值经 `port.IDs.Secret` 取得、封存后立即清零；expect 空表示新建，非空表示替换该摘要的密文；撤销是删除新密文或恢复旧密文，登记为 owned `cred-file`。inline 来源仍随 T-82。
+- 安装：`airctl admin install` 在有 web 段时写控制服务 unit 的 drop-in `<unit_dir>/<web.control_unit>.d/airctl-master-key.conf`（`LoadCredentialEncrypted=ctl-master:/aircreach/.airctl/secrets/creds/airctl/ctl-master.cred`），经 D-Bus `DaemonReload`；主机代理起来后，若密文不存在，以本机 root 发一个 `cred.seal` generate plan（键 `install:ctl-master:<id>`）由主机代理生成并封存主密钥；已存在则保留（库里的行仍用它加密）。drop-in 计入安装快照，回滚一并还原，卸载时删除；主密钥密文属于数据，卸载保留。
 - 轮换已实现（见 4.3）：`identity.MasterKeys`（启动时核对 ID、重新封存、审计）、`port.SealedColumns` 登记表与 `SealedRepo`、主机代理 `system.control.rekey` 与 `system.control.rekey.promote`；archtest 规则 sealed：生产代码里每个 `Binding` 的表名必须是登记过的字符串字面量，新增封存用途不登记就编译期之外的检查失败。测试：`TestRekeyResealsEveryRow`（world：全部行换钥、旧钥一行也解不开、审计意图与结果、转正前重启只请求转正、转正后正常、未知钥拒绝启动）、`TestKeyIDDerived`、崩溃套件 `system.control.rekey` 与 `system.control.rekey.promote` 各三个崩溃点、harness `TestSYS_CTLRekey`（轮换后 drop-in 一行、正式密文已换、每行密文都变了、审计两条、用户能登录、OIDC 能签发）。
 - 测试与 harness：`TestCredSealGenerate`（world：新建、无 expect 覆盖被拒、按摘要替换、失败 plan 回滚删除新文件与目录、非法 target 与字节数被拒）；崩溃套件新增 `cred-seal`（planned/prepared/applied 三点，提交与否和文件是否存在一致）；harness `TestCTLServiceMasterKeyFromInstall`（主密钥由安装经主机代理封存、root 0600、owned 登记；drop-in 内容正确；拿掉 drop-in 后控制服务拒绝启动并在 journal 写明原因，放回后恢复）；`TestS_CredSealLeavesNoPlaintext`（以 root 解开探针凭据，值不在 `airctl.db`、`ctl.db`、journal 备份、临时目录、journald 和回复里）。harness 不再生成主密钥，所有外部进程（含后台进程）都经 `execx`（新增 `execx.Start`），archtest 规则 exec 对测试与测试支撑同样适用。
 - 验收：`TestSealedRowBoundToKey`（换行、换表、换算法、换成 TOTP 用途都解不开）；`TestCTLDBHoldsNoPlaintextPrivateKey`（三种算法各建密钥并轮换一次后，`ctl.db`、WAL、共享内存里找不到任何私钥的 DER 或私钥标量）。

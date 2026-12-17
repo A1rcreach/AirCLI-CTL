@@ -29,7 +29,7 @@ const (
 	ctlServiceConfig = etcDir + "/ctl-service.json"
 	ctlServiceDropIn = "/etc/systemd/system/" + ctlServiceUnit + ".d/airctl-acceptance.conf"
 	ctlSock          = "/run/airctl-ctl/ctl.sock"
-	ctlDB            = "/aircreach/.airctl/control/data/ctl.db"
+	ctlDB            = "/aircreach/.airctl/data/control/ctl.db"
 	ctlHTTPAddr      = "127.0.0.1:7446"
 )
 
@@ -119,7 +119,7 @@ func ctlAnswers() bool {
 // loads it; without that drop-in the control service refuses to start, and
 // with it back the service starts and signs again.
 func TestCTLServiceMasterKeyFromInstall(t *testing.T) {
-	key := root + "/.airctl/state/creds/airctl/ctl-master.cred"
+	key := root + "/.airctl/secrets/creds/airctl/ctl-master.cred"
 	mode, owner := stat(t, key)
 	if mode.Perm() != 0o600 || owner != "root:root" {
 		t.Fatalf("%s %v %s", key, mode, owner)

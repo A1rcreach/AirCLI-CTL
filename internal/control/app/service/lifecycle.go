@@ -17,7 +17,7 @@ import (
 
 // render renders airctl's drop-in of a managed or adopted contract with
 // the current version of every credential's secret (its file follows
-// from secretref.VersionPath under the host agent's state directory), and
+// from secretref.VersionPath under the host agent's service secrets directory), and
 // reports the version it delivers per credential.
 func (m *Module) render(ctx context.Context, s svc.Spec) (unit.DropIn, map[string]int, error) {
 	h, err := m.Machine.Host(ctx)
@@ -41,7 +41,7 @@ func (m *Module) render(ctx context.Context, s svc.Spec) (unit.DropIn, map[strin
 				if err != nil {
 					return err
 				}
-				o.CredentialPaths[c.Name] = secretref.VersionPath(h.State, ref, meta.Current)
+				o.CredentialPaths[c.Name] = secretref.VersionPath(h.ServiceSecrets, ref, meta.Current)
 				delivered[c.Name] = meta.Current
 			}
 			return nil
@@ -381,7 +381,7 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 
 // backup archives the service directory (service.backup: the host agent reads
 // it as the registered run identity and publishes the archive under its
-// backups directory).
+// service backups directory).
 func (m *Module) backup(c *module.Call) (any, error) {
 	p := c.Params.(*api.ServiceBackupParams)
 	name := p.Name
@@ -406,7 +406,7 @@ func (m *Module) backup(c *module.Call) (any, error) {
 		return nil, err
 	}
 	file := fmt.Sprintf("%s-%s.tar.gz", name, m.Env.Clock.Now().UTC().Format("20060102T150405"))
-	final := path.Join(h.Backups, name, file)
+	final := path.Join(h.ServiceBackups, name, file)
 	b, err := step(api.IntentServiceBackup, name, "", api.ServiceBackup{Archive: file})
 	if err != nil {
 		return nil, err

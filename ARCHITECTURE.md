@@ -65,7 +65,7 @@
 | monitor | 根目录清单（inotify 浅监听 + 每 10 分钟完整扫描）、发现（符号链接逃逸、全局可写、未登记、外部依赖、陌生监听者）、`monitor check` 健康判定（pass/warning/fail） |
 | notify | 收件箱（按用户/组/管理员受众，去重计数，按读者已读）、外发通道（配置 `notify_channels`；email 尚未实现，配置了会拒绝启动） |
 | system | apt 安装（临时单元）、健康计数 |
-| install | 本机 `admin install|uninstall|rollback`：快照 → 布局（含 `state/secrets` 0700）→ 二进制与链接 → 配置 → unit（D-Bus）；回滚逐字节还原 |
+| install | 本机 `admin install|uninstall|rollback`：快照 → 布局（`layout.Tree`：`.airctl` 下每个目录的属主与模式）→ 二进制与链接 → 配置 → unit（D-Bus）；回滚逐字节还原 |
 
 ## 安装与回滚
 
@@ -73,7 +73,7 @@
 
 ## 外部文件
 
-AirCreach 自己的文件全在 `<root>/.airctl`（便携）：`bin/airctl-<release>`、`etc/`（`config.json`、`ctl-service.json`、内部通道证书包）、`libexec/gateway`（受管网关程序）、`state/`（数据库、`admin-initial-password`、journal 备份、unit 备份、生成的密钥、加密凭据、发布快照）、`control/`（`ctl.db`）。根外只有：`/usr/local/bin/airctl` 链接、`/etc/systemd/system` 下的 unit、`/run/airctl*` 运行时套接字；按需 `/etc/sudoers.d/airctl-<用户>`（用户 sudo 授权，visudo 校验）、`/etc/ssh/sshd_config.d/10-airctl.conf`。
+AirCreach 自己的文件全在 `<root>/.airctl`（便携，`domain/layout`）：`bin/`（`airctl-<release>`）、`etc/`（`config.json`、`ctl-service.json`）、`programs/`（受管网关程序）、`data/{host,control}/`（按进程身份隔离的数据库）、`secrets/{services,creds,certs,keys,linkca,channels}/` 与 `admin-initial-password`（全部密钥材料）、`backups/{services,operations,installs}/`（服务归档、操作撤销材料、安装快照）、`tmp/`。`data/`、`secrets/`、`backups/` 是只可穿越的 0711，控制服务只能到 `data/control` 与 `secrets/channels`，ops 只能到 `backups/services`。根外只有：`/usr/local/bin/airctl` 链接、`/etc/systemd/system` 下的 unit、`/run/airctl*` 运行时套接字；按需 `/etc/sudoers.d/airctl-<用户>`（用户 sudo 授权，visudo 校验）、`/etc/ssh/sshd_config.d/10-airctl.conf`。
 
 ## 测试
 

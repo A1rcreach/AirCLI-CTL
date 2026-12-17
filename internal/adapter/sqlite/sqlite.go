@@ -1,5 +1,5 @@
 // Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure
-// Go). The database lives in the root-only state directory and is opened
+// Go). The database lives in the host agent's root-only data directory (.airctl/data/host) and is opened
 // by the host agent only.
 package sqlite
 

@@ -90,7 +90,7 @@ func scanBytes(t *testing.T, value []byte, outputs []string) []string {
 		return false
 	}
 	var found []string
-	for _, dir := range []string{root + "/.airctl/state", "/var/lib/airctl", "/etc/systemd/system", "/tmp", "/var/tmp", "/run/airctl", "/run/airctl-ctl"} {
+	for _, dir := range []string{root + "/.airctl/data", root + "/.airctl/secrets", root + "/.airctl/backups", root + "/.airctl/tmp", "/var/lib/airctl", "/etc/systemd/system", "/tmp", "/var/tmp", "/run/airctl", "/run/airctl-ctl"} {
 		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 			if err != nil || d.IsDir() || strings.HasSuffix(p, ".cred") {
 				return nil
@@ -124,11 +124,11 @@ func TestS_1_SecretDeliveredRotatedNeverLeaked(t *testing.T) {
 		outs = append(outs, r.Out, r.Err)
 	}
 	run(first+"\n", "secret", "set", "sec/token", "--from-stdin", "--note", "acceptance", "--yes")
-	cred := root + "/.airctl/state/secrets/sec/token/1.cred"
+	cred := root + "/.airctl/secrets/services/sec/token/1.cred"
 	if m, o := stat(t, cred); m != 0o600 || o != "root:root" {
 		t.Fatalf("version file %o %s", m, o)
 	}
-	if m, _ := stat(t, root+"/.airctl/state/secrets/sec"); m != 0o700 {
+	if m, _ := stat(t, root+"/.airctl/secrets/services/sec"); m != 0o700 {
 		t.Fatalf("secret dir %o", m)
 	}
 	if out, err := sh("systemd-creds", "decrypt", "--name=", cred, "-"); err != nil || out != first {
@@ -178,7 +178,7 @@ func TestS_1_SecretDeliveredRotatedNeverLeaked(t *testing.T) {
 	run("", "service", "uninstall", "sec1", "--yes")
 	run("", "service", "delete", "sec1", "--yes")
 	run("", "secret", "delete", "sec/token", "--yes")
-	if exists(root + "/.airctl/state/secrets/sec") {
+	if exists(root + "/.airctl/secrets/services/sec") {
 		t.Fatal("secret directory left behind")
 	}
 	time.Sleep(time.Second) // let journald flush
@@ -202,7 +202,7 @@ func TestS_CredSealLeavesNoPlaintext(t *testing.T) {
 	if err != nil || !strings.Contains(out, `"ok":true`) {
 		t.Fatalf("cred.seal: %v %s", err, out)
 	}
-	file := root + "/.airctl/state/creds/scan/" + name + ".cred"
+	file := root + "/.airctl/secrets/creds/scan/" + name + ".cred"
 	r, err := execx.Run(context.Background(), []string{"/usr/bin/systemd-creds", "decrypt", "--name=", file, "-"}, execx.Options{})
 	value := r.Stdout
 	defer clear(value)

@@ -275,7 +275,7 @@ func (e *env) keyCmd() *cobra.Command {
 	rotate.Flags().StringVar(&rkey, "key", "", "new public key line")
 	rotate.Flags().StringVar(&rfile, "key-file", "", "file with the new public key")
 	var gname string
-	generate := e.yesFlag(&cobra.Command{Use: "generate USER", Short: "generate a key pair; the private key stays in root's state dir (admin)", Args: cobra.ExactArgs(1),
+	generate := e.yesFlag(&cobra.Command{Use: "generate USER", Short: "generate a key pair; the private key stays in root's keys directory .airctl/secrets/keys (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.SSHKeyGenerateResult
 			if !e.yes {

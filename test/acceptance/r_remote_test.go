@@ -22,7 +22,7 @@ import (
 // an administrator has it signed (cert remote-cli issue).
 const (
 	remoteListen  = "0.0.0.0:7445"
-	remoteBundle  = etcDir + "/remote.pem"
+	remoteBundle  = channelsDir + "/remote.pem"
 	remoteSession = "/root/.config/airctl/remote-session"
 	// remoteClientKey is the remote user's own private key (theirs, mode
 	// 0600, as the CLI requires) and remoteClientCert the certificate the

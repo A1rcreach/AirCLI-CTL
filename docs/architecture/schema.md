@@ -6,7 +6,7 @@
 
 ## 1. SQLite schema
 
-位置不变：`/aircreach/.system/state/airctl.db`（root 0600，目录 0700，WAL，`foreign_keys=ON`）。只有 `adapter/sqlite` 能打开它。
+位置不变：`/aircreach/.airctl/data/host/airctl.db`（root 0600，目录 0700，WAL，`foreign_keys=ON`）。只有 `adapter/sqlite` 能打开它。
 
 ```sql
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);           -- instance_id
@@ -60,7 +60,7 @@ CREATE TABLE secrets(
 CREATE TABLE secret_versions(
   name TEXT NOT NULL REFERENCES secrets(name) ON DELETE CASCADE,
   version INTEGER NOT NULL,
-  path TEXT NOT NULL,                -- state/secrets/<name>/<N>.cred
+  path TEXT NOT NULL,                -- .airctl/secrets/services/<name>/<N>.cred
   cipher_sha256 TEXT NOT NULL,       -- 密文摘要
   state TEXT NOT NULL CHECK(state IN ('active','retiring','retired')),
   created_at INTEGER NOT NULL,
@@ -126,7 +126,7 @@ CREATE TABLE operations(id TEXT PRIMARY KEY,
   type TEXT NOT NULL, subject TEXT NOT NULL,
   state TEXT NOT NULL, plan TEXT NOT NULL,          -- 敏感 op 只存 Redacted 计划
   undo TEXT NOT NULL DEFAULT '[]',
-  staging TEXT NOT NULL DEFAULT '',                 -- state/staging/<id>（Begin 后才创建）
+  staging TEXT NOT NULL DEFAULT '',                 -- .airctl/tmp/staging/<id>（Begin 后才创建）
   principal_uid INTEGER NOT NULL, error TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE INDEX operations_state ON operations(state);
@@ -176,7 +176,7 @@ CREATE TABLE events(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, kind TEXT NOT 
 ```
 
 
-文件布局新增：`state/secrets/`（0700）、`state/secrets/<name>/<N>.cred`（0600）、`state/staging/<op_id>/`（0700，提交或回滚后删除）。
+文件布局新增：`.airctl/secrets/services/`（0700）、`.airctl/secrets/services/<name>/<N>.cred`（0600）、`.airctl/tmp/staging/<op_id>/`（0700，提交或回滚后删除）。
 
 ### 1.x 控制服务自有库 `ctl.db`
 
@@ -267,7 +267,7 @@ airctl host-user create NAME --kind human|bot|system
 
 ### 4.4 没有新表的能力
 
-备份（文件在 `<state>/db-backups/`，登记簿是目录本身）、指标（内存）、环境（配置文件）都不加表。文件布局新增：`state/db-backups/`（0700）、`state/db-backups/pre-restore-<UTC 时间>/`、`state/restored.json`（恢复标记，下次启动消费后删除）。
+备份（文件在 `.airctl/backups/database/`，登记簿是目录本身）、指标（内存）、环境（配置文件）都不加表。文件布局新增：`.airctl/backups/database/`（0700）、`.airctl/backups/database/pre-restore-<UTC 时间>/`、`.airctl/data/host/restored.json`（恢复标记，下次启动消费后删除）。
 
 ### 4.5 新增与变化的 op
 
@@ -322,7 +322,7 @@ CREATE TABLE plugins(
   enabled_by TEXT NOT NULL DEFAULT '', enabled_at INTEGER NOT NULL DEFAULT 0);
 ```
 
-- 文件布局新增：`<root>/.system/plugins/<id>/`（root:root 0755，桥只读）。
+- 文件布局新增：`<root>/.airctl/programs/plugins/<id>/`（root:root 0755，桥只读）。
 - 新增 CLI：
 
 ```

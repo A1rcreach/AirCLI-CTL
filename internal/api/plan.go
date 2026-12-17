@@ -355,7 +355,7 @@ type SSHKeysDelta struct {
 
 // SSHKeysGenerate is the payload of ssh.keys.generate (target: the user;
 // expect as for ssh.keys.apply): the host agent generates a key pair whose
-// private half stays in its generated-keys directory (in the
+// private half stays in its generated keys directory (.airctl/secrets/keys) (in the
 // user's subdirectory, named File), and
 // adds the public half (with Comment) to the user's authorized_keys.
 type SSHKeysGenerate struct {
@@ -368,7 +368,7 @@ const SecretMaxValue = 64 << 10
 
 // SecretSeal is the payload of secret.version.seal (target: the secret's
 // name): the host agent encrypts Value with systemd-creds into the version's
-// file (secretref.VersionPath under its state directory), which must not
+// file (secretref.VersionPath under its service secrets directory), which must not
 // exist yet, and proves it decrypts. Value is sensitive: it is redacted
 // (Plan.Redacted) before the plan is persisted or audited.
 type SecretSeal struct {
@@ -378,7 +378,7 @@ type SecretSeal struct {
 
 // CredSeal is the payload of cred.seal (target: <owner>/<name>): the
 // host agent seals a value with systemd-creds into the credential file the
-// layout derives from the target (<state>/creds/<owner>/<name>.cred,
+// layout derives from the target (<root>/.airctl/secrets/creds/<owner>/<name>.cred,
 // owned cred-file). Generate is the one source so far: the host agent draws
 // Bytes random bytes and seals them at once, so the value never leaves
 // it. Expect "" requires that no file exists yet; otherwise it is the
@@ -400,7 +400,7 @@ const (
 )
 
 // The control service's master key: the host agent seals it (cred.seal generate)
-// into <state>/creds/airctl/ctl-master.cred and the CTL unit's drop-in
+// into <root>/.airctl/secrets/creds/airctl/ctl-master.cred and the CTL unit's drop-in
 // loads it with LoadCredentialEncrypted=ctl-master:<file>.
 const (
 	CTLMasterKeyOwner = "airctl"

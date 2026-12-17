@@ -24,7 +24,7 @@ import (
 // the host agent (no CTL record).
 const (
 	crt    = "crt"
-	crtDir = root + "/.airctl/state/certs/" + crt
+	crtDir = root + "/.airctl/secrets/certs/" + crt
 )
 
 var (

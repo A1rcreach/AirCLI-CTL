@@ -11,7 +11,7 @@ import (
 
 type fakeCA struct{ serial string }
 
-func (fakeCA) IssuedPath() string            { return "/state/linkca/issued.json" }
+func (fakeCA) IssuedPath() string            { return "/secrets/linkca/issued.json" }
 func (f fakeCA) CurrentSerial(string) string { return f.serial }
 func (fakeCA) CheckRequest(csr string) error {
 	if csr != "good" {
@@ -30,7 +30,7 @@ func (f *fakeRotator) Rotate(expect string, before func() error) error {
 	}
 	return before()
 }
-func (*fakeRotator) Bundle() string { return "/aircreach/.airctl/etc/link.pem" }
+func (*fakeRotator) Bundle() string { return "/aircreach/.airctl/secrets/channels/link.pem" }
 
 // The link CA's targets: ctl takes linkca.issue without a payload and
 // only with the CTL link configured; remote/<name> needs a valid request

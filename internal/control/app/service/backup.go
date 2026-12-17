@@ -43,7 +43,7 @@ func (m *Module) backupContainer(c *module.Call, rec svc.Record, mounts []string
 	}
 	name := rec.Name()
 	file := fmt.Sprintf("%s-%s.tar.gz", name, m.Env.Clock.Now().UTC().Format("20060102T150405"))
-	final := path.Join(h.Backups, name, file)
+	final := path.Join(h.ServiceBackups, name, file)
 	b, err := extStep(name, api.ExtDockerBackup, rec.Spec.Identity(), api.ExtBackupParams{Name: name, Archive: file, Mounts: mounts})
 	if err != nil {
 		return nil, err

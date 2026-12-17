@@ -18,7 +18,7 @@ import (
 // The link CA's record and the remote certificate the linkca.* crash
 // frames change directly in the host agent (no CTL request).
 const (
-	linkCARecord = root + "/.airctl/state/linkca/issued.json"
+	linkCARecord = root + "/.airctl/secrets/linkca/issued.json"
 	crashRemote  = "crca"
 )
 

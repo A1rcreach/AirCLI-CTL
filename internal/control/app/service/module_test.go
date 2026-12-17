@@ -274,7 +274,7 @@ func (m *machine) Object(context.Context, api.StateObjectParams) (api.StateObjec
 }
 
 func (m *machine) Host(context.Context) (api.StateHostResult, error) {
-	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", Backups: "/var/backups/airctl", State: "/aircreach/.airctl/state"}, nil
+	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", ServiceBackups: "/aircreach/.airctl/backups/services", ServiceSecrets: "/aircreach/.airctl/secrets/services"}, nil
 }
 
 func (m *machine) BackupReadRange(context.Context, string, string, int64, int64) ([]byte, int64, error) {

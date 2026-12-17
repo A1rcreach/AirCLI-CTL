@@ -10,7 +10,7 @@ import (
 )
 
 // BackupLink reads and stages service archives on the host agent over the
-// control↔host link (layout backups directory). Control never opens host
+// control↔host link (the host's service backups directory). Control never opens host
 // backup files itself. Transfers use scan-style chunks that fit in MaxFrame.
 type BackupLink interface {
 	BackupReadRange(ctx context.Context, service, archive string, offset, limit int64) (data []byte, size int64, err error)

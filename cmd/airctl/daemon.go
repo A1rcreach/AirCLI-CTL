@@ -74,7 +74,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		// the placement root only (not the rest of its runtime directory)
 		allowed = append(allowed, cfg.Placement.Root)
 	}
-	// the bundles the link CA issues: exactly these files under <root>/.airctl/etc
+	// the bundles the link CA issues: exactly these files under <root>/.airctl/secrets/channels
 	if w := cfg.Web; w != nil && w.Channel.CertFile != "" {
 		allowed = append(allowed, w.Channel.CertFile)
 	}
@@ -82,9 +82,13 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		allowed = append(allowed, r.CertFile)
 	}
 	fs := &files.Root{Allowed: allowed}
-	for _, d := range []string{l.OpBackups(), l.Keys(), l.Scratch(), l.Secrets()} {
-		if err := fs.EnsureDir(d, layout.StateMode, 0, 0); err != nil {
-			return nil, err
+	// root's own directories of the tree (admin install makes all of it;
+	// one removed since comes back, the others are install's to fix)
+	for _, d := range l.Tree() {
+		if d.Owner == layout.Root && d.Group == layout.Root {
+			if err := fs.EnsureDir(d.Path, d.Mode, 0, 0); err != nil {
+				return nil, err
+			}
 		}
 	}
 	db, err := sqlite.Open(l.DB())
@@ -102,12 +106,12 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		return nil, err
 	}
 	proc := proc.New("")
-	unitFiles := &systemd.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Scratch(), IDs: gen,
+	unitFiles := &systemd.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Tmp(), IDs: gen,
 		Base: func(unit string) []byte { return machine.BaseUnit(unit, systemd.DropIn) }, IsBase: machine.IsBaseUnit}
 	backends := spi.NewBackendSet(
 		&systemd.Backend{Units: units, UnitFiles: unitFiles, Protected: []string{install.ServiceUnit, ctlUnit(cfg)}, Clock: clk},
 		&docker.Backend{Socket: cfg.Runtimes.Docker.Socket, EngineUnit: cfg.Runtimes.Docker.EngineUnit, SocketUnit: cfg.Runtimes.Docker.SocketUnit,
-			DaemonJSON: cfg.Runtimes.Docker.DaemonJSON, Units: units, Clock: clk, Archives: l.Archives()},
+			DaemonJSON: cfg.Runtimes.Docker.DaemonJSON, Units: units, Clock: clk, Archives: l.ServiceBackups()},
 		&kube.Backend{Kubeconfig: cfg.Runtimes.Kube.Kubeconfig, Namespaces: cfg.Runtimes.Kube.Namespaces, AllowRemote: cfg.Runtimes.Kube.AllowRemote, Clock: clk},
 	)
 	creds := &creds.SystemdCreds{Binary: "/usr/bin/systemd-creds"}
@@ -263,7 +267,7 @@ func ctlAccount(cfg install.Config) (uint32, string, error) {
 	return u.UID, u.Name, nil
 }
 
-// openCA opens the host agent's link CA (<state>/linkca) when the web section
+// openCA opens the host agent's link CA (<root>/.airctl/secrets/linkca) when the web section
 // chooses the TCP link or a remote CLI entry is configured (nil otherwise).
 func openCA(ctx context.Context, cfg install.Config, fs spi.Files, creds spi.Creds, l layout.Layout, ids ids.IDs) (*linkca.CA, error) {
 	if !(cfg.Web != nil && cfg.Web.Channel.Mode == install.ChannelTCP) && cfg.RemoteCLI == nil {
@@ -286,7 +290,7 @@ type linkEnd struct {
 }
 
 // linkEnds opens the CTL link when the web section chooses the TCP link:
-// the host agent's link CA (<state>/linkca) issues the control service's bundle
+// the host agent's link CA (<root>/.airctl/secrets/linkca) issues the control service's bundle
 // (root:<CTL group> 0640) when it has none or it nears expiry.
 func linkEnds(cfg install.Config, ca *linkca.CA, log *slog.Logger) (*linkEnd, error) {
 	if cfg.Web == nil || cfg.Web.Channel.Mode != install.ChannelTCP {

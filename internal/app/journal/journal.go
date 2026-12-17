@@ -155,7 +155,7 @@ func (s Scope[R]) Commit(ctx context.Context, op *Op, fn func(R) error, more ...
 type Journal struct {
 	store        port.Store
 	files        spi.Files
-	backupRoot   string // <state>/backups
+	backupRoot   string // layout.OperationBackups
 	clock        clock.Clock
 	ids          ids.IDs
 	recoverers   map[string]Recoverer
@@ -268,7 +268,7 @@ func (j *Journal) ByKey(ctx context.Context, key string) (port.Operation, error)
 	return op, err
 }
 
-// BackupDir returns (creating) <state>/backups/<op id>.
+// BackupDir returns (creating) <operation backups>/<op id>.
 func (o *Op) BackupDir() (string, error) {
 	dir := path.Join(o.j.backupRoot, o.rec.ID)
 	if err := o.j.files.EnsureDir(o.j.backupRoot, 0o700, 0, 0); err != nil {

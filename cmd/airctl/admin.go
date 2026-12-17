@@ -77,7 +77,7 @@ func adminCmd() *cobra.Command {
 			})
 		}}
 	inst.Flags().StringVar(&opt.adminUser, "admin-user", DefaultAdminUser, "name of the initial administrator a fresh account store gets")
-	inst.Flags().BoolVar(&opt.adminPasswordStdin, "admin-password-stdin", false, "read the initial administrator's password from stdin (default: generate one into <root>/.airctl/state/admin-initial-password)")
+	inst.Flags().BoolVar(&opt.adminPasswordStdin, "admin-password-stdin", false, "read the initial administrator's password from stdin (default: generate one into <root>/.airctl/secrets/admin-initial-password)")
 	inst.Flags().StringVar(&opt.gatewayHTTP, "gateway-http", "", "gateway module HTTP address, host:port or :port (web.gateway_listen.http)")
 	inst.Flags().StringVar(&opt.gatewayHTTPS, "gateway-https", "", "gateway module HTTPS address, host:port or :port, e.g. :320 (web.gateway_listen.https)")
 	inst.Flags().StringVar(&opt.gatewaySource, "gateway-source", "", "fetch the gateway program from this https URL or local directory instead of the official release (still verified)")
@@ -199,7 +199,7 @@ type installOptions struct {
 // the module is on (web.gateway_listen): the program in force is the
 // control service's gateway.program (its ctl-service.json, when it
 // exists), else the managed default in AirCreach's tree. A managed
-// program (in <root>/.airctl/libexec) is fetched and verified when it is
+// program (in <root>/.airctl/programs) is fetched and verified when it is
 // missing or another build; a program the operator provides
 // (--gateway-program, or gateway.program elsewhere) is only held to the
 // trust rule. Nothing outside the managed directory is ever written.
@@ -231,13 +231,13 @@ func ensureGatewayProgram(ctx context.Context, out io.Writer, cfg install.Config
 		}
 		gw.Program = p
 		if gw.Managed(managed) {
-			return fmt.Errorf("--gateway-program %s: %s holds the programs AirCreach manages; give a program elsewhere", p, l.Libexec())
+			return fmt.Errorf("--gateway-program %s: %s holds the programs AirCreach manages; give a program elsewhere", p, l.Programs())
 		}
 	}
 	program := gw.ProgramPath(managed)
 	if !gw.Managed(managed) {
 		if opt.gatewaySource != "" {
-			return fmt.Errorf("--gateway-source: the gateway program %s is yours, not AirCreach's (%s)", program, l.Libexec())
+			return fmt.Errorf("--gateway-source: the gateway program %s is yours, not AirCreach's (%s)", program, l.Programs())
 		}
 		if err := trusted(program); err != nil {
 			return err
@@ -264,7 +264,7 @@ func ensureGatewayProgram(ctx context.Context, out io.Writer, cfg install.Config
 
 // bootstrapAdmin gives a fresh control service its initial administrator
 // over its local socket (root is an administrator there); a generated
-// password is left in the tree's state directory.
+// password is left in the tree's secrets directory (layout.InitialPassword).
 func bootstrapAdmin(ctx context.Context, out io.Writer, l layout.Layout, user string, password []byte) error {
 	socket := ctlserver.LocalSocket
 	if b, err := os.ReadFile(l.CTLServiceConfig()); err == nil {

@@ -135,7 +135,7 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 }
 
 // generate has the host agent create a key pair whose private half stays in
-// root's generated-keys directory and installs the public half for the
+// root's generated keys directory and installs the public half for the
 // user.
 func (m *Module) generate(c *module.Call) (any, error) {
 	p := c.Params.(*api.SSHKeyGenerateParams)

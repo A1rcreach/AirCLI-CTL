@@ -217,7 +217,7 @@ func TestF_SVC_10_NativeServiceBaseAndDropIn(t *testing.T) {
 func TestF_SVC_6_Backup(t *testing.T) {
 	createDemo(t, "bk")
 	ok(t, "alice", "service", "backup", "bk", "--yes")
-	arch, _ := filepath.Glob(root + "/backups/bk/*.tar.gz")
+	arch, _ := filepath.Glob(root + "/.airctl/backups/services/bk/*.tar.gz")
 	if len(arch) != 1 {
 		t.Fatalf("%v", arch)
 	}

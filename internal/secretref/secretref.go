@@ -45,8 +45,8 @@ func ValidName(name string) error {
 // String formats the reference.
 func (r Ref) String() string { return scheme + r.Name }
 
-// VersionPath is where version v of a secret lives:
-// <state>/secrets/<name>/<v>.cred.
-func VersionPath(stateDir string, r Ref, v int) string {
-	return path.Join(stateDir, "secrets", r.Name, strconv.Itoa(v)+".cred")
+// VersionPath is where version v of a secret lives in the host agent's
+// service secrets directory (layout.ServiceSecrets): <dir>/<name>/<v>.cred.
+func VersionPath(dir string, r Ref, v int) string {
+	return path.Join(dir, r.Name, strconv.Itoa(v)+".cred")
 }

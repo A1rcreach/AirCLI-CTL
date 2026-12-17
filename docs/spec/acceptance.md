@@ -16,7 +16,7 @@
 | SEC-C4 | C4 | bob 把 `~/.ssh` 链到 `/etc/sudoers.d`，管理员给 bob 加密钥 → AIR-SAFETY-CHECK，目标目录不变；alice 给自己加密钥 → 文件属主 alice、0600 |
 | SEC-C5 | C5 | `sshkey add` 只写入请求那一把：新文件 = live − remove + add；请求里塞第二把 → AIR-INVALID |
 | SEC-C6a | C6 | 根目录去掉 sticky → 主机代理拒绝服务（启动自检失败），恢复后正常 |
-| SEC-C6b | C6 | ops 不能改名/替换 `<root>/.system` |
+| SEC-C6b | C6 | ops 不能改名/替换 `<root>/.airctl` |
 | SEC-H1a | H1 | 非管理员 `service run-as grant` → AIR-DENIED |
 | SEC-H1b | H1 | 批准后改 spec（exec_start）→ install 被拒（摘要不符） |
 | SEC-H1c | H1 | 管理员批准 run-as 为 root / sudo 组成员 / uid 0 组 → AIR-SAFETY-CHECK |
@@ -25,7 +25,7 @@
 | SEC-M1 | M1 | 创建服务目录时，中途把目标路径的一段换成符号链接 → AIR-SAFETY-CHECK，链接目标未被创建/改动（unit：`internal/primitive/fsx` 测试，openat2 RESOLVE_NO_SYMLINKS） |
 | SEC-M2 | M2 | 带运行身份例外的服务，exec 二进制或服务目录组/他人可写 → install 被拒 |
 | SEC-M3 | M3 | 环境变量含 TOKEN 的 unit 写成 0600；`service unit` 只给管理员；`service logs` 输出里的 token 被替换为 `***` |
-| SEC-L1 | L1 | 打包在降权子进程里完成（服务用户读不到的文件 → 备份失败，不留暂存文件）；暂存是归档目录里的 root 0600 隐藏文件，完成后改 0640 root:ops 再原子改名；scratch 目录 root 0700 |
+| SEC-L1 | L1 | 打包在降权子进程里完成（服务用户读不到的文件 → 备份失败，不留暂存文件）；暂存是归档目录里的 root 0600 隐藏文件，完成后改 0640 root:ops 再原子改名；临时目录 `.airctl/tmp` root 0700 |
 | SEC-D3 | D3 | 系统里没有 airctl 相关的 sudoers 规则；客户端不经 sudo 直接得到正确身份 |
 | SEC-AUD | 审计 | 两层分别查询：`audit authz list|verify`（控制服务授权链，含被拒绝的请求，非管理员被拒）、`audit exec list|verify`（主机代理执行链）；篡改任一层的审计表任意一行 → 对应的 verify 报出 seq；`audit exec flush` 写入 journald |
 
@@ -38,7 +38,7 @@
 | F-SVC-3 | `service uninstall` → unit 删除，记录保留；`service delete` → 记录删除 |
 | F-SVC-4 | 管理员 `service candidates` 列出还没有服务记录的 unit，airctl 自己的 unit 标为不可收养；非管理员 `AIR-DENIED`（`TestF_SVC_4_Candidates`） |
 | F-SVC-5 | 管理员 `service adopt` 外部单元（先 dry-run 看将记录的契约，再带 preview 提交）→ `install` 只写 `<unit>.d/50-airctl.conf`（ExecStart=、Environment= 等先清空再赋值），厂商 unit 不变；`uninstall` 删掉 drop-in，厂商设置恢复生效（原来在运行则重启回厂商配置） |
-| F-SVC-6 | `service backup demo` → `<root>/backups/demo/*.tar.gz`，root:ops 0640 |
+| F-SVC-6 | `service backup demo` → `<root>/.airctl/backups/services/demo/*.tar.gz`，root:ops 0640 |
 | F-SVC-7 | `service logs` 读出日志行（带时间与游标，`--cursor` 只读新行） |
 | F-EXT-1 | 收养的容器：top 与日志导出是公开读（导出脱敏）；pause/unpause 是可撤销步骤；remove 是不可撤销的独占步骤，记录的容器 ID 随之清空、卷保留；登记的容器扩展写为 `AIR-CONFLICT`（world `TestDockerExtensions`、`TestExtensionClasses`） |
 | F-EXT-2 | 受管容器：create（环境变量像密钥为 `AIR-SAFETY-CHECK`）→ install 建 bind 目录、按镜像创建带 `airctl.service` 标签的容器并启动、记录绑定容器 ID、reconcile 无漂移；remove 扩展被拒；`service export` 给出 docker run 与 compose；uninstall 删容器保留记录；镜像不在时 install 回滚（world `TestDockerManaged`） |

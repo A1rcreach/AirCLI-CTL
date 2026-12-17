@@ -158,11 +158,11 @@ const (
 	// the managed root, the ops identity and the credential launcher
 	// (internal).
 	OpStateHost Op = "state.host"
-	// OpStateBackupRead reads one service archive under the layout backups directory (internal).
+	// OpStateBackupRead reads one service archive under the service backups directory (internal).
 	OpStateBackupRead Op = "state.backup.read"
-	// OpStateBackupStage writes one service archive under backups without starting a service (internal).
+	// OpStateBackupStage writes one service archive under the service backups directory without starting a service (internal).
 	OpStateBackupStage Op = "state.backup.stage"
-	// OpStateBackupStageChunk writes one chunk of an archive under backups (internal).
+	// OpStateBackupStageChunk writes one chunk of an archive under the service backups directory (internal).
 	OpStateBackupStageChunk Op = "state.backup.stage.chunk"
 	// OpStateBackupRemove deletes a staged archive and its remaps sidecar (internal).
 	OpStateBackupRemove Op = "state.backup.remove"
@@ -1346,12 +1346,12 @@ type StateHostResult struct {
 	OpsUser  string `json:"ops_user"`
 	OpsGroup string `json:"ops_group"`
 	CredExec string `json:"cred_exec"`
-	// Backups is the directory archives are published under
-	// (<backups>/<service>/<archive>).
-	Backups string `json:"backups"`
-	// State is the host agent's state directory (secret files lie under it,
-	// secretref.VersionPath).
-	State string `json:"state"`
+	// ServiceBackups is the directory service archives are published
+	// under (<service_backups>/<service>/<archive>).
+	ServiceBackups string `json:"service_backups"`
+	// ServiceSecrets is the host agent's service secrets directory (the
+	// secret files, secretref.VersionPath).
+	ServiceSecrets string `json:"service_secrets"`
 	// KeyMode is the key secret files are encrypted with ("host").
 	KeyMode string `json:"key_mode"`
 	// Units are the units of airctl's own services the host agent is
@@ -1383,7 +1383,7 @@ type StateBackupReadResult struct {
 	Offset int64  `json:"offset"`
 }
 
-// StateBackupStageParams writes a whole small archive under backups (no service start).
+// StateBackupStageParams writes a whole small archive under the service backups directory (no service start).
 // Prefer stage.chunk for payloads that may exceed ArchiveChunkBytes.
 type StateBackupStageParams struct {
 	Service string `json:"service"`
@@ -1405,7 +1405,7 @@ type StateBackupStageChunkParams struct {
 	RemapsJSON    []byte `json:"remaps_json,omitempty"`
 }
 
-// StateBackupRemoveParams deletes archive and remaps sidecar under backups.
+// StateBackupRemoveParams deletes archive and remaps sidecar under the service backups directory.
 type StateBackupRemoveParams struct {
 	Service string `json:"service"`
 	Archive string `json:"archive"`

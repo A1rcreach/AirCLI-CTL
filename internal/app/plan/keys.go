@@ -19,7 +19,7 @@ import (
 
 // Keys is the machine module of users' SSH keys: ssh.keys.apply (a
 // declared change of a user's authorized_keys), ssh.keys.generate (a key
-// pair whose private half stays in root's generated-keys directory, its
+// pair whose private half stays in root's generated keys directory (.airctl/secrets/keys), its
 // public half added for the user) and ssh.keys.cleanup (deleting a user's
 // generated private keys; irreversible). authorized_keys is read and
 // written with the user's identity; its old content is the undo.
@@ -145,7 +145,7 @@ func (k *Keys) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.O
 func (k *Keys) generate(ctx context.Context, op *journal.Op, user string, g api.SSHKeysGenerate) (string, error) {
 	dir := path.Join(k.Layout.Keys(), user)
 	for _, d := range []string{k.Layout.Keys(), dir} {
-		if err := k.Files.EnsureDir(d, layout.StateMode, 0, 0); err != nil {
+		if err := k.Files.EnsureDir(d, layout.PrivateDirMode, 0, 0); err != nil {
 			return "", err
 		}
 	}

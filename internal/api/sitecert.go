@@ -7,7 +7,7 @@ import (
 )
 
 // SiteCertName is a site certificate's name: it names the host agent's
-// directory <state>/certs/<name>/ and the gateway's runtime files.
+// directory <root>/.airctl/secrets/certs/<name>/ and the gateway's runtime files.
 var SiteCertName = regexp.MustCompile(`^[a-z][a-z0-9-]{0,26}$`)
 
 const (

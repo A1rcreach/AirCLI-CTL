@@ -63,10 +63,10 @@ func TestWebSection(t *testing.T) {
 "sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
 "apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","web":`
 	unix := `{"delegate_user":"airctl-ctl","channel":{"mode":"unix"}}`
-	tcp := `{"delegate_user":"airctl-ctl","control_unit":"airctl-ctl.service","channel":{"mode":"tcp","listen":"0.0.0.0:7443","cert_file":"/aircreach/.airctl/etc/link.pem"}}`
+	tcp := `{"delegate_user":"airctl-ctl","control_unit":"airctl-ctl.service","channel":{"mode":"tcp","listen":"0.0.0.0:7443","cert_file":"/aircreach/.airctl/secrets/channels/link.pem"}}`
 	if c, err := ParseConfig([]byte(full + tcp + "}")); err != nil {
 		t.Errorf("tcp link refused: %v", err)
-	} else if c.Web.Channel.CertFile != "/aircreach/.airctl/etc/link.pem" {
+	} else if c.Web.Channel.CertFile != "/aircreach/.airctl/secrets/channels/link.pem" {
 		t.Errorf("cert_file %q", c.Web.Channel.CertFile)
 	}
 	for w, unit := range map[string]string{unix: DefaultControlUnit, tcp: "airctl-ctl.service"} {
@@ -81,11 +81,11 @@ func TestWebSection(t *testing.T) {
 		t.Errorf("unit names %s %s %s", DefaultControlUnit, ServiceUnit, SocketUnit)
 	}
 	for name, w := range map[string]string{
-		"tcp without cert": strings.Replace(tcp, `,"cert_file":"/aircreach/.airctl/etc/link.pem"`, "", 1),
+		"tcp without cert": strings.Replace(tcp, `,"cert_file":"/aircreach/.airctl/secrets/channels/link.pem"`, "", 1),
 		"trust is gone":    strings.Replace(tcp, `"cert_file"`, `"trust":"mutual_tls","cert_file"`, 1),
-		"key file is gone": strings.Replace(tcp, `"cert_file"`, `"key_file":"/aircreach/.airctl/etc/link.key","cert_file"`, 1),
-		"cert outside":     strings.Replace(tcp, `"/aircreach/.airctl/etc/link.pem"`, `"/tmp/link.pem"`, 1),
-		"unix with cert":   strings.Replace(unix, `"mode":"unix"`, `"mode":"unix","cert_file":"/aircreach/.airctl/etc/link.pem"`, 1),
+		"key file is gone": strings.Replace(tcp, `"cert_file"`, `"key_file":"/aircreach/.airctl/secrets/channels/link.key","cert_file"`, 1),
+		"cert outside":     strings.Replace(tcp, `"/aircreach/.airctl/secrets/channels/link.pem"`, `"/tmp/link.pem"`, 1),
+		"unix with cert":   strings.Replace(unix, `"mode":"unix"`, `"mode":"unix","cert_file":"/aircreach/.airctl/secrets/channels/link.pem"`, 1),
 		"unix with listen": strings.Replace(unix, `"mode":"unix"`, `"mode":"unix","listen":"127.0.0.1:1"`, 1),
 		"no link mode":     strings.Replace(unix, `"mode":"unix"`, "", 1),
 		"delegate is root": strings.Replace(unix, "airctl-ctl", "root", 1),

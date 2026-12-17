@@ -80,6 +80,10 @@ func TestRuntimeLoadsAndVerifiesThePlacedLeaf(t *testing.T) {
 	if !strings.Contains((&Runtime{}).head(sock), "admin unix/"+sock+"|0600") || fakecaddy.AdminSocket((&Runtime{}).head(sock)) != sock {
 		t.Fatalf("startup:\n%s", (&Runtime{}).head(sock))
 	}
+	// the real caddy refuses h3 on inherited descriptors (network "fd")
+	if !strings.Contains((&Runtime{}).head(sock), "\tservers {\n\t\tprotocols h1 h2\n\t}\n") {
+		t.Fatalf("startup leaves HTTP/3 on:\n%s", (&Runtime{}).head(sock))
+	}
 	ctx := context.Background()
 	if err := r.Ready(ctx, g); err != nil {
 		t.Fatalf("ready: %v", err)

@@ -8,7 +8,10 @@
 //
 //   - POST /adapt refuses a Caddyfile containing "invalid-directive" and
 //     otherwise answers {"result": <adapted>};
-//   - POST /load refuses a Caddyfile naming the host LoadRefusedHost or
+//   - POST /load refuses a Caddyfile naming the host LoadRefusedHost,
+//     one whose https:// sites bind "fd/N" listeners while HTTP/3 stays on
+//     (no global "protocols h1 h2": the real caddy cannot open a QUIC
+//     listener on network "fd" and refuses the whole configuration) or
 //     whose "tls CRT KEY" lines name files it cannot read as a key pair
 //     (500, the running configuration unchanged), and otherwise makes it
 //     the running configuration; the https:// sites with such a line are
@@ -33,6 +36,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -208,6 +212,21 @@ func binds(conf string) (tlsFDs, plainFDs []int) {
 		}
 	}
 	return tlsFDs, plainFDs
+}
+
+// quicOnFD reports whether conf has https sites on inherited descriptors
+// with HTTP/3 left on: the real caddy refuses such a configuration (its
+// default protocols include h3, and network "fd" has no QUIC listener).
+func quicOnFD(conf string) bool {
+	if tlsFDs, _ := binds(conf); len(tlsFDs) == 0 {
+		return false
+	}
+	for _, l := range strings.Split(conf, "\n") {
+		if f := strings.Fields(l); len(f) > 0 && f[0] == "protocols" && !slices.Contains(f[1:], "h3") {
+			return false
+		}
+	}
+	return true
 }
 
 // serve starts serving every listener conf binds that is not served yet
@@ -411,6 +430,10 @@ func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "/load":
 		if strings.Contains(string(b), LoadRefusedHost) {
 			http.Error(w, "loading new config: listener busy", http.StatusInternalServerError)
+			return
+		}
+		if quicOnFD(string(b)) {
+			http.Error(w, "loading new config: http app module: start: starting HTTP/3 QUIC listener: network 'fd' cannot handle HTTP/3 connections", http.StatusBadRequest)
 			return
 		}
 		certs, err := a.siteCerts(string(b))

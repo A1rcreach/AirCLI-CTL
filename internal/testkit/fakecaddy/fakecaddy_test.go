@@ -70,7 +70,7 @@ func TestLoadServesTLS(t *testing.T) {
 		return res.Status
 	}
 	crt, key, der := selfSigned(t, dir, "a.example.org")
-	good := "{\n\tadmin unix/" + a.Socket + "\n}\n\nhttps://a.example.org {\n\tbind fd/4 fd/5\n\ttls " + crt + " " + key + "\n\treverse_proxy 127.0.0.1:1\n}\n\nhttp:// {\n\tbind fd/3\n}\n"
+	good := "{\n\tadmin unix/" + a.Socket + "\n\tservers {\n\t\tprotocols h1 h2\n\t}\n}\n\nhttps://a.example.org {\n\tbind fd/4 fd/5\n\ttls " + crt + " " + key + "\n\treverse_proxy 127.0.0.1:1\n}\n\nhttp:// {\n\tbind fd/3\n}\n"
 	if code := load(good); code != http.StatusOK {
 		t.Fatalf("load: %d", code)
 	}
@@ -126,7 +126,7 @@ func TestStopDrains(t *testing.T) {
 	}
 	defer a.Close()
 	crt, key, _ := selfSigned(t, dir, "s.example.org")
-	conf := "{\n\tadmin unix/" + a.Socket + "\n\tgrace_period 5s\n}\n\nhttps://s.example.org {\n\tbind fd/4\n\ttls " + crt + " " + key + "\n}\n"
+	conf := "{\n\tadmin unix/" + a.Socket + "\n\tservers {\n\t\tprotocols h1 h2\n\t}\n\tgrace_period 5s\n}\n\nhttps://s.example.org {\n\tbind fd/4\n\ttls " + crt + " " + key + "\n}\n"
 	admin := unixhttp.Client{Socket: a.Socket}
 	if res, err := admin.Do(context.Background(), http.MethodPost, "/load", "text/caddyfile", []byte(conf)); err != nil || res.Status != http.StatusOK {
 		t.Fatalf("load %v %v", res, err)
@@ -168,5 +168,24 @@ func TestStopDrains(t *testing.T) {
 	}
 	if _, err := get("/"); err == nil {
 		t.Fatal("a new connection was served after the stop")
+	}
+}
+
+// TestLoadRefusesHTTP3OnDescriptors: like the real caddy, a configuration
+// whose https sites bind inherited descriptors with HTTP/3 left on is
+// refused, and one with "protocols h1 h2" is not.
+func TestLoadRefusesHTTP3OnDescriptors(t *testing.T) {
+	site := "\n\nhttps://s.example.org {\n\tbind fd/4\n}\n"
+	if !quicOnFD("{\n\tadmin unix//x\n}" + site) {
+		t.Fatal("h3 on fd/4 accepted")
+	}
+	if quicOnFD("{\n\tadmin unix//x\n\tservers {\n\t\tprotocols h1 h2\n\t}\n}" + site) {
+		t.Fatal("protocols h1 h2 refused")
+	}
+	if !quicOnFD("{\n\tservers {\n\t\tprotocols h1 h2 h3\n\t}\n}" + site) {
+		t.Fatal("explicit h3 on fd/4 accepted")
+	}
+	if quicOnFD("{\n\tadmin unix//x\n}\n\nhttp://s.example.org {\n\tbind fd/3\n}\n") {
+		t.Fatal("plain http block refused")
 	}
 }

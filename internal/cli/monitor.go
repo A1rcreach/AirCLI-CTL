@@ -54,17 +54,21 @@ func (e *env) serviceDiscoveryCmd() *cobra.Command {
 	return group("discovery", "service roots, directory attribution and Docker discovery", append([]*cobra.Command{items, e.discoveryConfigCmd()}, e.discoveryDockerCmds()...)...)
 }
 
-// rootsTable prints service roots.
+// rootsTable prints service roots, the default one and the builtin ones
+// marked (FLAGS: the two independent marks of a root).
 func (e *env) rootsTable(rs []api.ServiceRoot) {
 	var rows [][]string
 	for _, r := range rs {
-		b := ""
-		if r.Builtin {
-			b = "builtin"
+		var flags []string
+		if r.Default {
+			flags = append(flags, "default")
 		}
-		rows = append(rows, []string{r.Name, r.Path, r.Pattern, r.Mode, strconv.FormatBool(r.MonitorDefault), strings.Join(r.Ignore, ","), b})
+		if r.Builtin {
+			flags = append(flags, "builtin")
+		}
+		rows = append(rows, []string{r.Name, r.Path, r.Pattern, r.Mode, strconv.FormatBool(r.MonitorDefault), strings.Join(r.Ignore, ","), strings.Join(flags, ",")})
 	}
-	e.table("NAME\tPATH\tPATTERN\tMODE\tMONITOR\tIGNORE\t", rows)
+	e.table("NAME\tPATH\tPATTERN\tMODE\tMONITOR\tIGNORE\tFLAGS", rows)
 }
 
 // discoveryConfigCmd reads and changes the service roots

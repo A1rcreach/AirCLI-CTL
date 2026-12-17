@@ -34,3 +34,24 @@ func TestServiceListObject(t *testing.T) {
 		}
 	}
 }
+
+// The roots table marks the default root and the builtin ones apart: the
+// default can move off the builtin root.
+func TestRootsTableFlags(t *testing.T) {
+	var out bytes.Buffer
+	e := &env{out: &out}
+	e.rootsTable([]api.ServiceRoot{
+		{Name: "services", Path: "/aircreach/services", Pattern: "{service}", Mode: "managed", Builtin: true},
+		{Name: "server", Path: "/aircreach/server", Pattern: "{service}", Mode: "managed", Default: true},
+		{Name: "both", Path: "/aircreach/both", Pattern: "{service}", Mode: "managed", Default: true, Builtin: true},
+	})
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 4 || !strings.HasSuffix(lines[0], "FLAGS") {
+		t.Fatalf("table:\n%s", out.String())
+	}
+	for i, want := range []string{"builtin", "default", "default,builtin"} {
+		if f := strings.Fields(lines[i+1]); f[len(f)-1] != want {
+			t.Errorf("row %d flags %q, want %q", i, f[len(f)-1], want)
+		}
+	}
+}

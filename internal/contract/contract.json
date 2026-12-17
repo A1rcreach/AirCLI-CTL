@@ -4733,6 +4733,25 @@
     "ref": "ProcessSnapshot"
    }
   },
+  "state.roots": {
+   "class": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "StateRootsResult"
+   }
+  },
   "state.runtimes": {
    "class": "internal",
    "effect": "read",
@@ -17888,24 +17907,6 @@
      "kind": "string"
     },
     "optional": true
-   },
-   {
-    "name": "roots",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "ServiceRoot"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "default_home",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
    }
   ],
   "StateLogsParams": [
@@ -18012,6 +18013,19 @@
      }
     },
     "optional": true
+   }
+  ],
+  "StateRootsResult": [
+   {
+    "name": "roots",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ServiceRoot"
+     }
+    },
+    "optional": false
    }
   ],
   "StateServiceParams": [

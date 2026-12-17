@@ -21,7 +21,7 @@ type Daemon struct {
 
 	mu      sync.Mutex
 	classes map[string]policy.Class
-	host    *api.StateHostResult // the machine layout (fixed while the host agent runs)
+	host    *api.StateHostResult // the host agent's fixed layout (state.host: fixed while it runs; never the roots)
 }
 
 func acting(c module.Caller, g api.Grant) *api.Acting {
@@ -379,12 +379,14 @@ func (d *Daemon) BackupStageChunk(_ context.Context, service, archive string, in
 	}, &api.OpResult{})
 }
 
-// Host reads the machine layout once (state.host).
 // BackupRemove deletes a staged archive and remaps sidecar under the service backups directory.
 func (d *Daemon) BackupRemove(_ context.Context, service, archive string) error {
 	return d.own(api.OpStateBackupRemove, api.StateBackupRemoveParams{Service: service, Archive: archive}, &api.OpResult{})
 }
 
+// Host reads the host agent's fixed layout once (state.host) and keeps
+// it: nothing in it changes while the host agent runs. What an admin
+// changes (the service roots) is not part of it: Roots reads them live.
 func (d *Daemon) Host(_ context.Context) (api.StateHostResult, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
@@ -397,6 +399,14 @@ func (d *Daemon) Host(_ context.Context) (api.StateHostResult, error) {
 	}
 	d.host = &out
 	return out, nil
+}
+
+// Roots reads the service roots as configured now (state.roots). Never
+// kept: an admin changes them at any time (service.discovery.config.set),
+// and the next read sees the change.
+func (d *Daemon) Roots(_ context.Context) (api.StateRootsResult, error) {
+	var out api.StateRootsResult
+	return out, d.own(api.OpStateRoots, api.Empty{}, &out)
 }
 
 // Accounts reads the host's users and groups (state.accounts).

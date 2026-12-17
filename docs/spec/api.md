@@ -90,6 +90,7 @@
 | `state.object` | internal |  | `{ref}` |
 | `state.owned` | internal |  | `{}` |
 | `state.process` | internal |  | `{process, env}` |
+| `state.roots` | internal |  | `{}` |
 | `state.runtimes` | internal |  | `{}` |
 | `state.service` | internal |  | `{names, artifacts}` |
 | `state.sshd` | internal |  | `{}` |

@@ -76,7 +76,7 @@ func (m *Module) installContainer(c *module.Call, rec svc.Record) (any, error) {
 	if rec.Installed {
 		return nil, fault.New(fault.Conflict, "service %s is installed: uninstall it, then install it again to apply its contract", name)
 	}
-	_, h, err := m.ops(c.Ctx)
+	h, err := m.layout(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +148,7 @@ func cloneDocker(d *svc.DockerSpec) *svc.DockerSpec {
 // managed container keeps its name and the ID its install bound.
 func sameObject(rec svc.Record, s *svc.Spec) string {
 	if old, k := rec.Spec.Runtime.Kube, s.Runtime.Kube; old != nil && k != nil && *k != *old {
-		return "service " + s.Name + " is workload " + old.Namespace + "/" + old.Kind + "/" + old.Name + "; the workload cannot change (scale sets its replicas; adopt it again after it was created anew)"
+		return "service " + s.Name + " is " + api.KubeRef{Namespace: old.Namespace, Kind: old.Kind, Name: old.Name}.Label() + "; the workload cannot change (scale sets its replicas; adopt it again after it was created anew)"
 	}
 	old, d := rec.Spec.Runtime.Docker, s.Runtime.Docker
 	if old == nil || d == nil {
@@ -178,7 +178,7 @@ func (m *Module) export(c *module.Call) (any, error) {
 	if !managedContainer(rec) {
 		return nil, fault.New(fault.Conflict, "service %s is not a container AirCreach creates (a managed docker service)", name)
 	}
-	_, h, err := m.ops(c.Ctx)
+	h, err := m.layout(c.Ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -55,7 +55,12 @@ type Machine interface {
 	Object(ctx context.Context, p api.StateObjectParams) (api.StateObjectResult, error)
 	Process(ctx context.Context, p api.StateProcessParams) (api.ProcessSnapshot, error)
 	Ext(ctx context.Context, p api.ExtCall) (api.ExtAnswer, error)
+	// Host is the host agent's fixed layout (state.host; the Machine may
+	// keep it).
 	Host(ctx context.Context) (api.StateHostResult, error)
+	// Roots are the service roots as configured now (state.roots; read
+	// per use case, never kept).
+	Roots(ctx context.Context) (api.StateRootsResult, error)
 	// BackupReadRange reads a byte range of a service archive (or remaps sidecar) under the host's service backups directory.
 	BackupReadRange(ctx context.Context, service, archive string, offset, limit int64) (data []byte, size int64, err error)
 	// Exec runs an exec session (session.exec): input recv gives goes to
@@ -216,29 +221,45 @@ func targetName(params any) string {
 	return ""
 }
 
-// host is the host agent's machine layout as the use cases read it:
-// its wire form, and its service roots (svc.Roots: the one place a
-// service directory and the default home come from; the embedded
-// wire roots are shadowed on purpose).
-type host struct {
+// layout is the machine as one use case reads it: the host agent's
+// fixed layout (state.host, kept by the Machine) and a snapshot of the
+// service roots taken for this use case (state.roots, read live: an
+// admin changes them at any time). svc.Roots is the one place a service
+// directory and the default home come from.
+type layout struct {
 	api.StateHostResult
 	Roots svc.Roots
 }
 
-// defaults are what normalizing a contract fills from the host.
-func (h host) defaults() svc.Defaults {
-	return svc.Defaults{Ops: svc.Identity{User: h.OpsUser, Group: h.OpsGroup}, Home: h.Roots.DefaultHome()}
+// defaults are what normalizing a contract fills from the machine.
+func (l layout) defaults() svc.Defaults {
+	return svc.Defaults{Ops: l.ops(), Home: l.Roots.DefaultHome()}
 }
 
-// ops is the ops identity plain services run as and the host it was
-// read from (the host agent's machine layout).
-func (m *Module) ops(ctx context.Context) (svc.Identity, host, error) {
+// ops is the ops identity plain services run as.
+func (l layout) ops() svc.Identity { return svc.Identity{User: l.OpsUser, Group: l.OpsGroup} }
+
+// ops is the ops identity plain services run as (the host agent's fixed
+// layout; no service roots read).
+func (m *Module) ops(ctx context.Context) (svc.Identity, error) {
 	h, err := m.Machine.Host(ctx)
 	if err != nil {
-		return svc.Identity{}, host{}, err
+		return svc.Identity{}, err
 	}
-	out := host{StateHostResult: h, Roots: rootsFromAPI(h.Roots)}
-	return svc.Identity{User: h.OpsUser, Group: h.OpsGroup}, out, nil
+	return layout{StateHostResult: h}.ops(), nil
+}
+
+// layout reads the fixed layout and the service roots as configured now.
+func (m *Module) layout(ctx context.Context) (layout, error) {
+	h, err := m.Machine.Host(ctx)
+	if err != nil {
+		return layout{}, err
+	}
+	rs, err := m.Machine.Roots(ctx)
+	if err != nil {
+		return layout{}, err
+	}
+	return layout{StateHostResult: h, Roots: rootsFromAPI(rs.Roots)}, nil
 }
 
 // rootsFromAPI is the host agent's roots as the contract reads them.
@@ -285,7 +306,7 @@ func (m *Module) facts(ctx context.Context, name string) (policy.Resource, error
 	if err != nil {
 		return r, err
 	}
-	ops, _, err := m.ops(ctx)
+	ops, err := m.ops(ctx)
 	if err != nil {
 		return r, err
 	}
@@ -309,10 +330,11 @@ func (m *Module) createResource(ctx context.Context, _ module.Caller, params any
 	if err != nil {
 		return r, err
 	}
-	ops, h, err := m.ops(ctx)
+	h, err := m.layout(ctx)
 	if err != nil {
 		return r, err
 	}
+	ops := h.ops()
 	s.Normalize(svc.OriginManaged, h.defaults())
 	f := svc.Proposed(s, svc.OriginManaged, nil, ops)
 	r.Proposed = &f
@@ -331,10 +353,11 @@ func (m *Module) updateResource(ctx context.Context, _ module.Caller, params any
 	if err != nil {
 		return r, err
 	}
-	ops, h, err := m.ops(ctx)
+	h, err := m.layout(ctx)
 	if err != nil {
 		return r, err
 	}
+	ops := h.ops()
 	origin := svc.Origin(r.Service.Origin)
 	s.Normalize(origin, h.defaults())
 	f := svc.Proposed(s, origin, r.Service.Grants, ops)

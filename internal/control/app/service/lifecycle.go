@@ -20,7 +20,7 @@ import (
 // from secretref.VersionPath under the host agent's service secrets directory), and
 // reports the version it delivers per credential.
 func (m *Module) render(ctx context.Context, s svc.Spec) (unit.DropIn, map[string]int, error) {
-	_, h, err := m.ops(ctx)
+	h, err := m.layout(ctx)
 	if err != nil {
 		return unit.DropIn{}, nil, err
 	}
@@ -140,7 +140,7 @@ func (m *Module) install(c *module.Call) (any, error) {
 	if err := safe(rec); err != nil {
 		return nil, err
 	}
-	ops, _, err := m.ops(c.Ctx)
+	ops, err := m.ops(c.Ctx)
 	if err != nil {
 		return nil, err
 	}

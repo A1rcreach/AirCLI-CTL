@@ -30,12 +30,8 @@ func TestServiceRootsDefaultAndCustomPath(t *testing.T) {
 	if i := slices.IndexFunc(cfg.Roots, func(r api.ServiceRoot) bool { return r.Default }); i < 0 || cfg.Roots[i].Name != "apps" || cfg.Roots[i].Builtin {
 		t.Fatalf("roots %+v", cfg.Roots)
 	}
-	var host api.StateHostResult
-	if err := w.Daemon(api.OpStateHost, api.Empty{}, &host); err != nil {
-		t.Fatal(err)
-	}
-	if host.DefaultHome != "apps" {
-		t.Fatalf("default home %q", host.DefaultHome)
+	if d := defaultRoot(t, w); d != "apps" {
+		t.Fatalf("default root %q", d)
 	}
 
 	var list api.ServiceTemplateListResult
@@ -72,7 +68,73 @@ func TestServiceRootsDefaultAndCustomPath(t *testing.T) {
 	}
 	apps.Path = Root + "/teams/apps"
 	w.Must("alice", api.OpServiceDiscoveryConfigSet, api.DiscoveryConfigParams{Roots: []api.ServiceRoot{builtin, apps}}, &cfg)
-	if err := w.Daemon(api.OpStateHost, api.Empty{}, &host); err != nil || host.DefaultHome != "services" {
-		t.Fatalf("default home back: %q %v", host.DefaultHome, err)
+	if d := defaultRoot(t, w); d != "services" {
+		t.Fatalf("default root back: %q", d)
+	}
+}
+
+// defaultRoot is the default root the host agent reports now (state.roots).
+func defaultRoot(t *testing.T, w *World) string {
+	t.Helper()
+	var rs api.StateRootsResult
+	if err := w.Daemon(api.OpStateRoots, api.Empty{}, &rs); err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range rs.Roots {
+		if r.Default {
+			return r.Name
+		}
+	}
+	return ""
+}
+
+// The control service reads the service roots live: once it has read the
+// machine layout (a first service), an admin adds a root, makes another
+// the default and switches back, and every next create lands by the roots
+// as they are now, without restarting anything.
+func TestServiceRootsLiveWithoutRestart(t *testing.T) {
+	w := New(t)
+	w.StartDocker(dockerState(), fakedocker.Options{})
+	var list api.ServiceTemplateListResult
+	w.Must("bob", api.OpServiceTemplateList, api.Empty{}, &list)
+	var tpl api.ServiceSpec
+	for _, x := range list.Templates {
+		if x.ID == "redis" {
+			tpl = x.Spec
+		}
+	}
+	create := func(name, home string) string {
+		t.Helper()
+		spec := tpl
+		spec.Name, spec.Home, spec.Group = name, home, ""
+		w.Must("alice", api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: spec}, nil)
+		var show api.ServiceShowResult
+		w.Must("alice", api.OpServiceShow, api.NameParams{Name: name}, &show)
+		return show.Spec.Home
+	}
+	if h := create("first", ""); h != "services" {
+		t.Fatalf("first home %q", h)
+	}
+
+	var cfg api.DiscoveryConfigResult
+	w.Must("alice", api.OpServiceDiscoveryConfigGet, api.Empty{}, &cfg)
+	builtin := cfg.Roots[0]
+	builtin.Default = false
+	apps := api.ServiceRoot{Name: "apps", Path: Root + "/apps", Pattern: "{service}", Mode: "managed", Default: true}
+	w.Must("alice", api.OpServiceDiscoveryConfigSet, api.DiscoveryConfigParams{Roots: []api.ServiceRoot{builtin, apps}}, &cfg)
+	if h := create("second", ""); h != "apps" {
+		t.Fatalf("after the default moved, second home %q", h)
+	}
+
+	extra := api.ServiceRoot{Name: "extra", Path: Root + "/extra", Pattern: "{service}", Mode: "managed"}
+	w.Must("alice", api.OpServiceDiscoveryConfigSet, api.DiscoveryConfigParams{Roots: []api.ServiceRoot{builtin, apps, extra}}, &cfg)
+	if h := create("third", "extra"); h != "extra" {
+		t.Fatalf("in a new root, third home %q", h)
+	}
+
+	builtin.Default, apps.Default = true, false
+	w.Must("alice", api.OpServiceDiscoveryConfigSet, api.DiscoveryConfigParams{Roots: []api.ServiceRoot{builtin, apps, extra}}, &cfg)
+	if h := create("fourth", ""); h != "services" {
+		t.Fatalf("after the default moved back, fourth home %q", h)
 	}
 }

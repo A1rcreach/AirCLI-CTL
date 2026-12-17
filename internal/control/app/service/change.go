@@ -208,7 +208,7 @@ func wireRef(s svc.Spec) api.RuntimeRef {
 // say a registration carries (the program the artifact runs, the
 // subdirectories the host agent ensures).
 func (m *Module) registerStep(ctx context.Context, rec svc.Record) (api.Step, error) {
-	_, h, err := m.ops(ctx)
+	h, err := m.layout(ctx)
 	if err != nil {
 		return api.Step{}, err
 	}

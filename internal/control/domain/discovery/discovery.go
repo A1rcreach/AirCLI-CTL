@@ -37,6 +37,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/membership"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -141,9 +142,9 @@ type Member struct {
 // Key identifies the object: compose/<project> or container/<name>.
 func (o Object) Key() string {
 	if o.Kind == KindProject {
-		return "compose/" + o.Name
+		return runtimes.ComposeKey(o.Name)
 	}
-	return "container/" + o.Name
+	return runtimes.ContainerKey(o.Name)
 }
 
 // Anchors are the directories the object is anchored to: a project's
@@ -551,11 +552,11 @@ func Excluded(o Object, s Policy) string {
 
 // ParseKey splits an object key into its kind and name, validated.
 func ParseKey(key string) (kind, name string, err error) {
-	k, n, ok := strings.Cut(key, "/")
+	k, n, ok := runtimes.ParseDockerKey(key)
 	switch {
-	case ok && k == "compose":
+	case ok && k == runtimes.DockerCompose:
 		return KindProject, n, validate.ComposeProject(n)
-	case ok && k == "container":
+	case ok:
 		return KindContainer, n, validate.ContainerName(n)
 	}
 	return "", "", fault.New(fault.Invalid, "invalid object %q (compose/<project> or container/<name>)", key)

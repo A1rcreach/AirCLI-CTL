@@ -6,7 +6,7 @@
 //     its last listing). Discovery is platform-wide: no service root
 //     bounds it.
 //  2. resolution: dd.Resolve judges the listings against the service
-//     records, the service roots (state.host), the ignore list and the
+//     records, the service roots (state.roots), the ignore list and the
 //     bookkeeping of earlier passes; it changes nothing.
 //  3. storage: only the finals are written: the bookkeeping (when each
 //     object was first seen, since when each automatic registration's
@@ -33,6 +33,7 @@ import (
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
 
 // Tick is how often the loop looks for a due source.
@@ -42,11 +43,11 @@ const Tick = 5 * time.Second
 type Repo = port.DiscoveryRepo
 
 // Machine is the host agent as discovery reads it: what the runtimes
-// list (state.candidates) and the machine layout with its service roots
-// (state.host).
+// list (state.candidates) and the service roots as configured now
+// (state.roots, read per pass).
 type Machine interface {
 	Candidates(ctx context.Context) (api.CandidatesResult, error)
-	Host(ctx context.Context) (api.StateHostResult, error)
+	Roots(ctx context.Context) (api.StateRootsResult, error)
 }
 
 // Records lists the service records (control/app/service).
@@ -214,7 +215,7 @@ func (m *Module) look(ctx context.Context, fresh map[string]bool) (view, error) 
 	if err != nil {
 		return v, err
 	}
-	h, err := m.Machine.Host(ctx)
+	rs, err := m.Machine.Roots(ctx)
 	if err != nil {
 		return v, err
 	}
@@ -234,7 +235,7 @@ func (m *Module) look(ctx context.Context, fresh map[string]bool) (view, error) 
 		return v, err
 	}
 	v.in = dd.Input{Now: m.Env.Clock.Now().Unix(), Listings: ls, Ignored: v.ignored, FirstSeen: seen, Missing: missing}
-	for _, r := range h.Roots {
+	for _, r := range rs.Roots {
 		v.in.Roots = append(v.in.Roots, dd.Root{Name: r.Name, Path: r.Path, Managed: r.Mode == "managed"})
 	}
 	v.claims = map[string]svc.Record{}
@@ -313,10 +314,7 @@ func (m *Module) passOf(ctx context.Context, fresh map[string]bool) (api.Discove
 // claimKey is the object key of a docker service's record.
 func claimKey(r svc.Record) string {
 	d := r.Spec.Runtime.Docker
-	if d.Project != "" {
-		return "compose/" + d.Project
-	}
-	return "container/" + d.Container
+	return runtimes.DockerKey(d.Container, d.Project)
 }
 
 func (m *Module) run(c *module.Call) (any, error) { return m.Pass(c.Ctx) }

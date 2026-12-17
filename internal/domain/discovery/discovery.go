@@ -39,6 +39,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/membership"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -99,9 +100,9 @@ type Object struct {
 // Key identifies the object: compose/<project> or container/<name>.
 func (o Object) Key() string {
 	if o.Kind == ObjectProject {
-		return "compose/" + o.Name
+		return runtimes.ComposeKey(o.Name)
 	}
-	return "container/" + o.Name
+	return runtimes.ContainerKey(o.Name)
 }
 
 // Verdict is the attribution of one entry.

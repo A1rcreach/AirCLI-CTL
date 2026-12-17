@@ -172,10 +172,16 @@ const (
 	// OpStateDockerInventory lists the Docker engine's images, networks
 	// and volumes (internal).
 	OpStateDockerInventory Op = "state.docker.inventory"
-	// OpStateHost reads the machine layout the control service renders for:
-	// the managed root, the ops identity and the credential launcher
-	// (internal).
+	// OpStateHost reads the host agent's fixed layout the control service
+	// renders for: the install root, the ops identity, the credential
+	// launcher and airctl's own directories and units (internal). It is
+	// fixed while the host agent runs: a reader may keep it.
 	OpStateHost Op = "state.host"
+	// OpStateRoots reads the service roots as they are configured now
+	// (internal). Admins change them at any time
+	// (service.discovery.config.set): a reader reads them per use and
+	// never keeps them.
+	OpStateRoots Op = "state.roots"
 	// OpStateBackupRead reads one service archive under the service backups directory (internal).
 	OpStateBackupRead Op = "state.backup.read"
 	// OpStateBackupStage writes one service archive under the service backups directory without starting a service (internal).
@@ -407,6 +413,7 @@ var Ops = withExtensions(map[Op]Spec{
 	OpExtStart:              {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
 	OpStateExtTask:          {New: p[ExtTaskParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtTaskResult]()},
 	OpStateHost:             {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
+	OpStateRoots:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateRootsResult]()},
 	OpStateBackupRead:       {New: p[StateBackupReadParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateBackupReadResult]()},
 	OpStateBackupStage:      {New: p[StateBackupStageParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
 	OpStateBackupStageChunk: {New: p[StateBackupStageChunkParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
@@ -1488,9 +1495,11 @@ type Collected struct {
 	Error    string  `json:"error,omitempty"`
 }
 
-// StateHostResult is the machine layout: the managed root services live
-// under, the ops identity plain services run as and the launcher units
-// run for env:/arg: credential delivery.
+// StateHostResult is the host agent's fixed layout: the install root,
+// the ops identity plain services run as, the launcher units run for
+// env:/arg: credential delivery and airctl's own directories and units.
+// It holds nothing an admin changes while the host agent runs (the
+// service roots are state.roots).
 type StateHostResult struct {
 	Root     string `json:"root"`
 	OpsUser  string `json:"ops_user"`
@@ -1510,13 +1519,15 @@ type StateHostResult struct {
 	// PlacementRoot is the directory system.cert.place writes under (""
 	// when placement is not configured).
 	PlacementRoot string `json:"placement_root,omitempty"`
-	// Roots are the service roots: a managed root names the home a
-	// service's directory lies in, monitor_default whether a service
-	// there is monitored when its contract does not say.
+}
+
+// StateRootsResult is the service roots as configured now: a managed
+// root names the home a service's directory lies in (the one marked
+// default is the home of a service whose contract names none),
+// monitor_default whether a service there is monitored when its
+// contract does not say.
+type StateRootsResult struct {
 	Roots []ServiceRoot `json:"roots"`
-	// DefaultHome is the name of the default service root: the home of a
-	// service whose contract names none.
-	DefaultHome string `json:"default_home"`
 }
 
 // ArchiveChunkBytes is the preferred raw size of one backup transfer chunk

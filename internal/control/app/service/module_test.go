@@ -290,8 +290,11 @@ func (m *machine) roots() []api.ServiceRoot {
 }
 
 func (m *machine) Host(context.Context) (api.StateHostResult, error) {
-	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", ServiceBackups: "/aircreach/.airctl/backups/services", ServiceSecrets: "/aircreach/.airctl/secrets/services",
-		Roots: m.roots(), DefaultHome: "services"}, nil
+	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", ServiceBackups: "/aircreach/.airctl/backups/services", ServiceSecrets: "/aircreach/.airctl/secrets/services"}, nil
+}
+
+func (m *machine) Roots(context.Context) (api.StateRootsResult, error) {
+	return api.StateRootsResult{Roots: m.roots()}, nil
 }
 
 func (m *machine) BackupReadRange(context.Context, string, string, int64, int64) ([]byte, int64, error) {

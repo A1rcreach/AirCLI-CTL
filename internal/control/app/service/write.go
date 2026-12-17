@@ -16,6 +16,7 @@ import (
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -124,7 +125,7 @@ func (m *Module) unclaimed(ctx context.Context, ref api.RuntimeRef, self string)
 		}
 		for _, r := range all {
 			if refKey(wireRef(r.Spec)) == key && r.Name() != self {
-				return fault.New(fault.Conflict, "%s already belongs to service %s", refLabel(ref), r.Name())
+				return fault.New(fault.Conflict, "%s already belongs to service %s", ref.Label(), r.Name())
 			}
 		}
 		return nil
@@ -196,7 +197,7 @@ func (m *Module) workload(ctx context.Context, r api.KubeRef) (svc.KubeSpec, api
 	if err := validate.KubeName(r.Name, "workload name"); err != nil {
 		return k, api.StateObjectResult{}, "", err
 	}
-	label := r.Namespace + "/" + r.Kind + "/" + r.Name
+	label := runtimes.WorkloadKey(r.Namespace, r.Kind, r.Name)
 	all, err := m.Machine.Candidates(ctx)
 	if err != nil {
 		return k, api.StateObjectResult{}, "", err
@@ -228,10 +229,11 @@ func (m *Module) create(c *module.Call) (any, error) {
 	if reserved(s.Name) {
 		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
 	}
-	ops, h, err := m.ops(c.Ctx)
+	h, err := m.layout(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
+	ops := h.ops()
 	s.Normalize(svc.OriginManaged, h.defaults())
 	if err := checkSpec(s, svc.OriginManaged, nil, ops); err != nil {
 		return nil, err
@@ -282,10 +284,11 @@ func (m *Module) update(c *module.Call) (any, error) {
 	if p.Revision != 0 && p.Revision != rec.Revision {
 		return nil, fault.New(fault.Conflict, "service %s is at revision %d, not %d", s.Name, rec.Revision, p.Revision)
 	}
-	ops, h, err := m.ops(c.Ctx)
+	h, err := m.layout(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
+	ops := h.ops()
 	s.Normalize(rec.Origin, h.defaults())
 	old := rec.Spec
 	switch {
@@ -367,7 +370,7 @@ func (m *Module) setDesired(c *module.Call) (any, error) {
 	if err := d.Validate(rec.Origin, rec.Spec.Runtime.Kind); err != nil {
 		return nil, err
 	}
-	ops, _, err := m.ops(c.Ctx)
+	ops, err := m.ops(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -393,10 +396,11 @@ func (m *Module) register(c *module.Call) (any, error) {
 	if c.Grant.Resource.Service != nil {
 		return nil, fault.New(fault.Conflict, "service %s already exists", p.Name)
 	}
-	ops, h, err := m.ops(c.Ctx)
+	h, err := m.layout(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
+	ops := h.ops()
 	s := svc.Spec{Name: p.Name, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeKind(p.Ref.Kind)},
 		ListenPorts: p.Ports}
 	mon := monitorFromAPI(api.ServiceMonitorConfig{Paths: p.Paths, ExternalDeps: p.ExternalDeps}, true)
@@ -587,7 +591,7 @@ func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, 
 		return nil, fault.New(fault.Invalid, "a workload adoption names a Kubernetes workload")
 	}
 	r := *p.Ref.Kube
-	label := "workload " + r.Namespace + "/" + r.Kind + "/" + r.Name
+	label := r.Label()
 	if reserved(p.Name) {
 		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
 	}
@@ -625,10 +629,11 @@ func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, 
 	case "running", "starting", "degraded":
 		next.Spec.Desired.State = svc.RunRunning
 	}
-	ops, h, err := m.ops(c.Ctx)
+	h, err := m.layout(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
+	ops := h.ops()
 	next.Spec.Normalize(svc.OriginAdopted, h.defaults())
 	if err := checkSpec(next.Spec, svc.OriginAdopted, nil, ops); err != nil {
 		return nil, err

@@ -7,8 +7,9 @@
 // state.candidates (what could be adopted: runtime objects and process
 // trees), state.object (one runtime object by its reference, recorded or
 // not), state.process (one process an adoption would take over),
-// state.host (the machine
-// layout and the runtimes' availability), state.docker.inventory (the
+// state.host (the host agent's fixed layout), state.roots (the service
+// roots as configured now), state.runtimes (the runtimes' availability),
+// state.docker.inventory (the
 // Docker engine's images, networks and volumes) and state.accounts
 // (passwd and group). Machine facts only, never a business expectation:
 // the control service compares them with its own records. It also probes the
@@ -86,7 +87,7 @@ type Module struct {
 	Files     spi.Files
 	Creds     spi.Creds
 	Host      Host
-	// Roots are the service roots (state.host answers them).
+	// Roots are the service roots (state.roots answers them).
 	Roots port.RootCatalog
 
 	mu       sync.Mutex
@@ -107,6 +108,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateExt, Class: link, Effect: r, Resource: sys, Handler: m.ext},
 		{Op: api.OpSessionExec, Class: link, Effect: r, Resource: sys, Handler: m.exec},
 		{Op: api.OpStateHost, Class: link, Effect: r, Resource: sys, Handler: m.host},
+		{Op: api.OpStateRoots, Class: link, Effect: r, Resource: sys, Handler: m.roots},
 		{Op: api.OpStateRuntimes, Class: link, Effect: r, Resource: sys, Handler: m.runtimesNow},
 		{Op: api.OpStateDockerInventory, Class: link, Effect: r, Resource: sys, Handler: m.dockerInventory},
 		{Op: api.OpStateAccounts, Class: link, Effect: r, Resource: sys, Handler: m.accounts},
@@ -561,12 +563,18 @@ func (m *Module) host(c *module.Call) (any, error) {
 			units[k] = v
 		}
 	}
+	return api.StateHostResult{Root: h.Root, OpsUser: h.OpsUser, OpsGroup: h.OpsGroup, CredExec: h.CredExec, ServiceBackups: h.ServiceBackups, ServiceSecrets: h.ServiceSecrets, KeyMode: m.Creds.KeyMode(), Units: units,
+		PlacementRoot: h.PlacementRoot}, nil
+}
+
+// roots answers the service roots as the catalog holds them now
+// (state.roots: read per use, never kept by the reader).
+func (m *Module) roots(c *module.Call) (any, error) {
 	roots, err := m.Roots.Catalog(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	return api.StateHostResult{Root: h.Root, OpsUser: h.OpsUser, OpsGroup: h.OpsGroup, CredExec: h.CredExec, ServiceBackups: h.ServiceBackups, ServiceSecrets: h.ServiceSecrets, KeyMode: m.Creds.KeyMode(), Units: units,
-		PlacementRoot: h.PlacementRoot, Roots: module.WireRoots(roots), DefaultHome: module.DefaultHome(roots)}, nil
+	return api.StateRootsResult{Roots: module.WireRoots(roots)}, nil
 }
 
 // runtimesNow probes now (publishing host.runtime_changed on a change) and

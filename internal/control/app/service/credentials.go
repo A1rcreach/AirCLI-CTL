@@ -148,7 +148,7 @@ func (m *Module) redeliverOne(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ops, _, err := m.ops(c.Ctx)
+	ops, err := m.ops(c.Ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -32,10 +32,11 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 	if reserved(p.Name) {
 		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
 	}
-	ops, h, err := m.ops(c.Ctx)
+	h, err := m.layout(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
+	ops := h.ops()
 	snap, err := m.Machine.Process(c.Ctx, api.StateProcessParams{Process: *p.Process, Env: p.Env})
 	if err != nil {
 		return nil, err

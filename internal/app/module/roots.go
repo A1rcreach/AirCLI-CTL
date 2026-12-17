@@ -8,7 +8,7 @@ import (
 )
 
 // WireRoots is a catalog's roots as the wire carries them (the one
-// conversion: service.discovery.config.*, state.host, monitor.items).
+// conversion: service.discovery.config.*, state.roots, monitor.items).
 func WireRoots(c layout.Catalog) []api.ServiceRoot {
 	roots := c.Roots()
 	out := make([]api.ServiceRoot, 0, len(roots))
@@ -21,11 +21,4 @@ func WireRoots(c layout.Catalog) []api.ServiceRoot {
 			MonitorDefault: r.MonitorDefault, Ignore: slices.Clone(ig), Default: r.Default, Builtin: r.Builtin})
 	}
 	return out
-}
-
-// DefaultHome is the name of a catalog's default root ("" when it has
-// none).
-func DefaultHome(c layout.Catalog) string {
-	r, _ := c.Default()
-	return r.Name
 }

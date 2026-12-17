@@ -144,7 +144,7 @@ func (m *Module) restoreRemapped(c *module.Call, rec svc.Record, p *api.ServiceR
 	next.Spec.Desired.State = svc.RunStopped
 	next.Spec.Runtime.Docker = cloneDocker(next.Spec.Runtime.Docker)
 	// keep Docker.ID so register and restore Expect still name the container being replaced; Bind updates it after create
-	_, h, err := m.ops(c.Ctx)
+	h, err := m.layout(c.Ctx)
 	if err != nil {
 		return nil, err
 	}

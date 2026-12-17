@@ -66,7 +66,7 @@ func (m *Module) grantRunAs(c *module.Call) (any, error) {
 	if s.Runtime.Systemd.Run.User != p.User || s.Runtime.Systemd.Run.Group != p.Group {
 		return nil, fault.New(fault.Conflict, "service %s runs as %s:%s; update its contract before granting %s:%s", p.Name, s.Runtime.Systemd.Run.User, s.Runtime.Systemd.Run.Group, p.User, p.Group)
 	}
-	ops, _, err := m.ops(c.Ctx)
+	ops, err := m.ops(c.Ctx)
 	if err != nil {
 		return nil, err
 	}

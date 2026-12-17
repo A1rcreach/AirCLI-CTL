@@ -42,23 +42,9 @@ func (e *env) renderServices(ss []api.ServiceInfo) {
 		case s.Auto:
 			origin += " (discovered)"
 		}
-		rows = append(rows, []string{s.Name, home, origin, state, refString(s.Ref), live, s.RunAs})
+		rows = append(rows, []string{s.Name, home, origin, state, s.Ref.Object(), live, s.RunAs})
 	}
 	e.table("NAME\tHOME\tORIGIN\tSTATE\tOBJECT\tLIVE\tRUN-AS", rows)
-}
-
-// refString shows a runtime object (systemd: the unit; docker: the
-// container name).
-func refString(r api.RuntimeRef) string {
-	switch {
-	case r.Systemd != nil:
-		return r.Systemd.Unit
-	case r.Docker != nil:
-		return "docker:" + r.Docker.Name
-	case r.Kube != nil:
-		return "kube:" + r.Kube.Namespace + "/" + r.Kube.Kind + "/" + r.Kube.Name
-	}
-	return r.Kind
 }
 
 func nonEmpty(ss ...string) []string {
@@ -420,7 +406,7 @@ func (e *env) serviceCmd() *cobra.Command {
 					if x.Process != nil {
 						cg = x.Process.Cgroup
 					}
-					rows = append(rows, []string{x.Source, refString(x.Ref), x.Summary, cg, x.Observed, x.Blocked})
+					rows = append(rows, []string{x.Source, x.Ref.Object(), x.Summary, cg, x.Observed, x.Blocked})
 				}
 				e.table("SOURCE\tOBJECT\tSTATE\tCGROUP\tOBSERVED\tBLOCKED", rows)
 			})

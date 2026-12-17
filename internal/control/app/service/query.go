@@ -9,6 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
 
 // phaseSince reads when the reconcile pass last saw each service's
@@ -92,10 +93,11 @@ func (m *Module) infos(ctx context.Context) ([]api.ServiceInfo, []svc.Record, ap
 	if err != nil {
 		return nil, nil, api.StateServiceResult{}, err
 	}
-	ops, h, err := m.ops(ctx)
+	h, err := m.layout(ctx)
 	if err != nil {
 		return nil, nil, api.StateServiceResult{}, err
 	}
+	ops := h.ops()
 	since, err := m.phaseSince(ctx)
 	if err != nil {
 		return nil, nil, api.StateServiceResult{}, err
@@ -135,19 +137,16 @@ func (m *Module) ServiceShow(ctx context.Context, name string) (api.ServiceShowR
 	return r.(api.ServiceShowResult), nil
 }
 
-// one builds the API view of one record.
-func (m *Module) one(ctx context.Context, rec svc.Record, apps svc.Grants) (api.ServiceInfo, api.ServiceObservation, error) {
-	ops, h, err := m.ops(ctx)
-	if err != nil {
-		return api.ServiceInfo{}, api.ServiceObservation{}, err
-	}
+// one builds the API view of one record on the layout h (one snapshot
+// of the service roots per request).
+func (m *Module) one(ctx context.Context, h layout, rec svc.Record, apps svc.Grants) (api.ServiceInfo, api.ServiceObservation, error) {
 	since, err := m.phaseSince(ctx)
 	if err != nil {
 		return api.ServiceInfo{}, api.ServiceObservation{}, err
 	}
 	obs, _, oerr := m.observed(ctx, rec.Name())
 	o, ok := obs[rec.Name()]
-	return m.info(rec, apps, ops, h.Roots, o, ok && oerr == nil, since[rec.Name()]), o, nil
+	return m.info(rec, apps, h.ops(), h.Roots, o, ok && oerr == nil, since[rec.Name()]), o, nil
 }
 
 func (m *Module) status(c *module.Call) (any, error) {
@@ -155,7 +154,11 @@ func (m *Module) status(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	si, _, err := m.one(c.Ctx, rec, apps)
+	h, err := m.layout(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	si, _, err := m.one(c.Ctx, h, rec, apps)
 	return si, err
 }
 
@@ -166,11 +169,12 @@ func (m *Module) show(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	ops, h, err := m.ops(c.Ctx)
+	h, err := m.layout(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	si, o, err := m.one(c.Ctx, rec, apps)
+	ops := h.ops()
+	si, o, err := m.one(c.Ctx, h, rec, apps)
 	if err != nil {
 		return nil, err
 	}
@@ -187,7 +191,7 @@ func (m *Module) show(c *module.Call) (any, error) {
 }
 
 // expected is what the installed record means on this machine.
-func expected(rec svc.Record, h host, o api.ServiceObservation) api.ServiceExpected {
+func expected(rec svc.Record, h layout, o api.ServiceObservation) api.ServiceExpected {
 	e := api.ServiceExpected{UID: -1, GID: -1}
 	if rec.Installed {
 		e.InstalledDigest = rec.ArtifactDigest
@@ -273,35 +277,15 @@ func claimant(recs []svc.Record, x api.Candidate) string {
 	return ""
 }
 
-// refKey identifies a runtime object (a unit by name, a compose project
-// and a container by name, a workload by its UID).
+// refKey identifies a runtime object: its name (api.RuntimeRef.Object:
+// a unit, a compose project and a container by name, so a recreated
+// container is the same object), but a workload by its UID (a workload
+// created anew under the same name is another object).
 func refKey(r api.RuntimeRef) string {
-	switch {
-	case r.Systemd != nil:
-		return r.Kind + "/" + r.Systemd.Unit
-	case r.Docker != nil && r.Docker.Project != "":
-		return r.Kind + "/compose/" + r.Docker.Project
-	case r.Docker != nil:
-		return r.Kind + "/" + r.Docker.Name // the name: a recreated container is the same object
-	case r.Kube != nil:
-		return r.Kind + "/" + r.Kube.UID
+	if r.Kube != nil {
+		return runtimes.Object(r.Kind, r.Kube.UID)
 	}
-	return r.Kind
-}
-
-// refLabel names a runtime object for a message.
-func refLabel(r api.RuntimeRef) string {
-	switch {
-	case r.Systemd != nil:
-		return "unit " + r.Systemd.Unit
-	case r.Docker != nil && r.Docker.Project != "":
-		return "compose project " + r.Docker.Project
-	case r.Docker != nil:
-		return "container " + r.Docker.Name
-	case r.Kube != nil:
-		return "workload " + r.Kube.Namespace + "/" + r.Kube.Kind + "/" + r.Kube.Name
-	}
-	return r.Kind
+	return r.Object()
 }
 
 func (m *Module) unit(c *module.Call) (any, error) {

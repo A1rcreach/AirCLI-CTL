@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	dd "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/discovery"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
@@ -42,12 +43,7 @@ type DockerObject struct {
 func (o DockerObject) Project() bool { return o.Spec.Project != "" }
 
 // Key is the object's discovery key (compose/<project>, container/<name>).
-func (o DockerObject) Key() string {
-	if o.Project() {
-		return "compose/" + o.Spec.Project
-	}
-	return "container/" + o.Spec.Container
-}
+func (o DockerObject) Key() string { return runtimes.DockerKey(o.Spec.Container, o.Spec.Project) }
 
 // Label names the object for a message.
 func (o DockerObject) Label() string {
@@ -74,11 +70,11 @@ func (o DockerObject) Running() bool {
 
 // ObjectRef parses a discovery key into the Docker reference it names.
 func ObjectRef(key string) (api.DockerRef, error) {
-	kind, name, ok := strings.Cut(key, "/")
+	kind, name, ok := runtimes.ParseDockerKey(key)
 	switch {
-	case ok && kind == "compose":
+	case ok && kind == runtimes.DockerCompose:
 		return api.DockerRef{Project: name}, validate.ComposeProject(name)
-	case ok && kind == "container":
+	case ok:
 		return api.DockerRef{Name: name}, validate.ContainerName(name)
 	}
 	return api.DockerRef{}, fault.New(fault.Invalid, "invalid object %q (compose/<project> or container/<name>)", key)
@@ -277,10 +273,11 @@ func (a Adopter) Bind(ctx context.Context, o DockerObject, b Binding) (svc.Recor
 			next.Spec.Desired.State = svc.RunRunning
 		}
 	}
-	ops, h, err := a.m.ops(ctx)
+	h, err := a.m.layout(ctx)
 	if err != nil {
 		return svc.Record{}, err
 	}
+	ops := h.ops()
 	next.Spec.Normalize(b.Origin, h.defaults())
 	if err := checkSpec(next.Spec, b.Origin, nil, ops); err != nil {
 		return svc.Record{}, err

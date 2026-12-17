@@ -147,6 +147,11 @@ func TestDockerDiscoveryModesAndIgnore(t *testing.T) {
 	if len(pend.Items) == 0 {
 		t.Fatalf("nothing suggested: %+v", pend)
 	}
+	for _, it := range pend.Items {
+		if it.Source != "docker" || it.Roots == nil {
+			t.Fatalf("item without its source or roots: %+v", it)
+		}
+	}
 	w.Must("alice", api.OpServiceDiscoveryIgnore, api.DiscoveryIgnoreParams{Key: "container/web"}, nil)
 	set("discovery.docker.mode", `"auto"`)
 	if r := pass(t, w); len(r.Registered) != 0 {

@@ -15,7 +15,7 @@ import (
 func scan(t *testing.T, w *World) api.MonitorScanInfo {
 	t.Helper()
 	var r api.MonitorScanInfo
-	w.Must("alice", api.OpServiceMonitorScan, api.Empty{}, &r)
+	w.Must("alice", api.OpServiceMonitorScan, api.MonitorScanParams{All: true}, &r)
 	return r
 }
 
@@ -153,6 +153,47 @@ func TestMonitorItemsAndFindings(t *testing.T) {
 	}
 	if paths(col(items(t, w), "unregistered")) != "" {
 		t.Fatal("removed item still listed")
+	}
+}
+
+// A scan bounded by a scope is mode scoped: it sees what its scope
+// covers and resolves nothing outside it (only a full scan's absences
+// count), neither does it mark unseen items gone; the default scope is
+// the managed roots; a scope naming nothing there is refused.
+func TestMonitorScopedScan(t *testing.T) {
+	w := New(t)
+	for _, n := range []string{"b", "c"} {
+		_ = w.Files.EnsureDir(Root+"/services/"+n, layout.ServiceMode, 1001, 1001)
+	}
+	scan(t, w)
+	if paths(col(items(t, w), "unregistered")) != "services/b,services/c" {
+		t.Fatalf("full: %s", paths(col(items(t, w), "unregistered")))
+	}
+	_ = w.Files.RemoveTree(Root + "/services/c")
+	for i := 0; i < 2; i++ {
+		var r api.MonitorScanInfo
+		w.Must("alice", api.OpServiceMonitorScan, api.MonitorScanParams{Path: Root + "/services/b", Runtimes: []string{"docker"}}, &r)
+		if r.Mode != "scoped" || r.Findings != 1 { // services/b only
+			t.Fatalf("scoped scan %+v", r)
+		}
+	}
+	if finding(findings(t, w, true), "unregistered", Root+"/services/c") == nil || paths(col(items(t, w), "unregistered")) != "services/b,services/c" {
+		t.Fatal("a scoped scan resolved what it did not look at")
+	}
+	var def api.MonitorScanInfo
+	w.Must("alice", api.OpServiceMonitorScan, api.MonitorScanParams{}, &def)
+	if def.Mode != "scoped" || def.Findings == 0 {
+		t.Fatalf("default scan %+v", def)
+	}
+	for _, bad := range []api.MonitorScanParams{{Roots: []string{"nope"}}, {Runtimes: []string{"vm"}}, {Path: "rel"}, {All: true, Path: Root}} {
+		if err := w.As("alice", api.OpServiceMonitorScan, bad, nil); Code(err) != api.CodeInvalid {
+			t.Fatalf("%+v: %v", bad, err)
+		}
+	}
+	scan(t, w)
+	scan(t, w)
+	if finding(findings(t, w, true), "unregistered", Root+"/services/c") != nil {
+		t.Fatal("full scans did not resolve")
 	}
 }
 

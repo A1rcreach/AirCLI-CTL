@@ -1,14 +1,25 @@
-// Package discovery is the pure planner of Docker discovery: from what
-// the engine lists (compose projects and containers) and the service
-// records, it decides per object whether it is registered (R6), not a
-// unit of its own (R7: a member of a project), a project left alone
-// because a member is claimed alone (R8), skipped for a stated reason,
-// ignored by an admin, or pending (registered automatically in mode auto
-// once stable; shown for an admin in mode suggest). It also plans the
-// refresh of claimed objects (a container recreated under its name gets
-// its new ID, anchors follow the object) and the removal of automatic
-// registrations whose object stayed gone past the grace. Nothing here
-// does I/O; control/app/discovery runs the plan.
+// Package discovery is the pure core of automatic registration, a
+// one-way pipeline of three stages:
+//
+//  1. discovery: each source (Source: what it lists, its cadence, its
+//     stable window and ignore policy; Docker containers and compose
+//     projects first) yields a Listing of candidates. Discovery is
+//     platform-wide: it knows no service root.
+//  2. resolution (Resolve, pure): the candidates of every listing are
+//     deduplicated by key, judged by the exclusivity rules both planes
+//     share (primitive/membership: R6 claimed, R7 member, R8 split),
+//     mapped to the service roots their anchors lie in, filtered by the
+//     source's policy and the admins' ignore list, and what is left is
+//     unregistered: pending, registered automatically in mode auto once
+//     stable, shown for an admin in mode suggest. It also plans the
+//     refresh of claimed objects (a container recreated under its name
+//     gets its new ID, anchors follow the object) and the removal of
+//     automatic registrations whose object stayed gone past the grace.
+//  3. storage: only the finals (Resolution.Finals: register, refresh,
+//     collect and the bookkeeping) leave the pipeline; control/app/
+//     discovery writes them.
+//
+// Nothing here does I/O.
 //
 // The registration unit: a container carrying compose labels belongs to
 // its project, which is registered as one service named for the project;
@@ -25,6 +36,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/membership"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -41,8 +53,11 @@ const (
 // Modes lists the modes.
 var Modes = []string{string(ModeAuto), string(ModeSuggest), string(ModeOff)}
 
-// Settings are discovery's settings (setting.catalog discovery.docker.*).
-type Settings struct {
+// Policy is a source's policy (setting.catalog discovery.<source>.*):
+// what it does with a pending object, how long an object must be seen
+// before it is registered (its stable window), what it ignores and how
+// long a registration's object may be gone.
+type Policy struct {
 	Mode           Mode
 	StableSeconds  int64
 	ExcludeNames   []string // glob patterns on the object's name
@@ -50,15 +65,50 @@ type Settings struct {
 	GCGraceMinutes int64
 }
 
-// Defaults are the settings of a fresh install.
-func Defaults() Settings {
-	return Settings{Mode: ModeAuto, StableSeconds: 60, ExcludeNames: []string{}, IncludeStopped: true, GCGraceMinutes: 60}
+// Defaults are the policy of a fresh install.
+func Defaults() Policy {
+	return Policy{Mode: ModeAuto, StableSeconds: 60, ExcludeNames: []string{}, IncludeStopped: true, GCGraceMinutes: 60}
+}
+
+// Source is one automatic registration source: its name, the runtime
+// its objects live in, how often it is listed (seconds) and its policy.
+type Source struct {
+	Name    string
+	Runtime string
+	Cadence int64
+	Policy  Policy
+}
+
+// DefaultCadence is how often a source is listed unless set (seconds).
+const DefaultCadence = 30
+
+// Due is whether a source listed last at last (unix seconds; 0 =
+// never) is due at now.
+func (s Source) Due(now, last int64) bool {
+	return last == 0 || now-last >= max(s.Cadence, 1)
+}
+
+// Listing is what one source listed under its policy: whether it
+// answered (only then is anything of its runtime judged gone) and its
+// candidates.
+type Listing struct {
+	Source  string
+	Runtime string
+	Listed  bool
+	Policy  Policy
+	Objects []Object
+}
+
+// Root is a service root as resolution maps candidates to it.
+type Root struct {
+	Name, Path string
+	Managed    bool
 }
 
 // Object kinds.
 const (
-	KindProject   = "project"
-	KindContainer = "container"
+	KindProject   = membership.Project
+	KindContainer = membership.Container
 )
 
 // Object is one compose project or container as the engine lists it.
@@ -119,6 +169,7 @@ func (o Object) Anchors() []string {
 // Claim is what one service record says about the objects it names.
 type Claim struct {
 	Service   string
+	Runtime   string // the runtime of its object
 	Origin    string // managed|adopted|registered
 	Project   string // a compose project service's project
 	Container string // a container service's container
@@ -131,14 +182,15 @@ type Claim struct {
 // Collectable: an automatic registration nobody took over.
 func (c Claim) Collectable() bool { return c.Auto && !c.Pinned && c.Origin == "registered" }
 
-// Input is everything a plan is made from. FirstSeen and Missing are the
-// bookkeeping of earlier passes (object key → when first seen, service →
-// when its object was first missed; unix seconds).
+// Input is everything a resolution is made from: the listings of the
+// sources (in order: a key two listings name is the first's), each
+// under its source's policy. FirstSeen and Missing are the bookkeeping of
+// earlier passes (object key → when first seen, service → when its
+// object was first missed; unix seconds).
 type Input struct {
 	Now       int64
-	Settings  Settings
-	Listed    bool // the engine answered: only then is anything judged gone
-	Objects   []Object
+	Listings  []Listing
+	Roots     []Root
 	Claims    []Claim
 	Ignored   []string // object keys an admin keeps discovery off
 	Names     []string // every service name in use
@@ -156,15 +208,17 @@ const (
 
 // Rules (the object rules of the attribution).
 const (
-	RuleClaimed = "R6"
-	RuleMember  = "R7"
-	RuleSplit   = "R8"
+	RuleClaimed = string(membership.Claimed)
+	RuleMember  = string(membership.Member)
+	RuleSplit   = string(membership.Split)
 )
 
 // Item is the verdict of one object.
 type Item struct {
 	Object
-	Service  string // the service it is, or would be, registered as
+	Source   string   // the source that listed it
+	Roots    []string // the service roots its anchors lie in
+	Service  string   // the service it is, or would be, registered as
 	Outcome  string
 	Rule     string
 	Reason   string
@@ -181,19 +235,42 @@ type Refresh struct {
 
 // Gone is a claim whose object is missing.
 type Gone struct {
-	Service string
-	Since   int64
-	Collect bool // past the grace: remove the record
+	Service     string
+	Since       int64
+	Collectable bool // discovery removes it once the grace passes (its source is not off; an automatic, unpinned registration)
+	Collect     bool // past the grace: remove the record
 }
 
-// Plan is what one pass does.
-type Plan struct {
-	Items     []Item
-	Register  []Item // pending items to register now (mode auto, stable, name free)
+// Resolution is what one pass found and decided.
+type Resolution struct {
+	Items      []Item
+	Register   []Item // pending items to register now (mode auto, stable, name free)
+	Refresh    []Refresh
+	Gone       []Gone
+	FirstSeen  map[string]int64
+	Missing    map[string]int64
+	Duplicates int // candidates a former listing already named
+}
+
+// Finals are what leaves the pipeline for storage: the registrations,
+// refreshes and removals to write and the bookkeeping to keep.
+type Finals struct {
+	Register  []Item
 	Refresh   []Refresh
-	Gone      []Gone
+	Collect   []Gone
 	FirstSeen map[string]int64
 	Missing   map[string]int64
+}
+
+// Finals are the resolution's finals.
+func (r Resolution) Finals() Finals {
+	f := Finals{FirstSeen: r.FirstSeen, Missing: r.Missing, Register: r.Register, Refresh: r.Refresh}
+	for _, g := range r.Gone {
+		if g.Collect {
+			f.Collect = append(f.Collect, g)
+		}
+	}
+	return f
 }
 
 var nameInvalid = regexp.MustCompile(`[^a-z0-9-]+`)
@@ -213,31 +290,78 @@ func ServiceName(name string) string {
 	return n
 }
 
-// Make plans one pass (see the package doc).
-func Make(in Input) Plan {
-	p := Plan{FirstSeen: map[string]int64{}, Missing: map[string]int64{}}
-	projectOwner, containerOwner := map[string]Claim{}, map[string]Claim{}
+// candidates deduplicates the listings' objects by key (the first
+// listing that names one wins: source is its index) and says which
+// runtimes were listed.
+func candidates(ls []Listing) (objs []Object, source map[string]int, listed map[string]bool, dup int) {
+	source, listed = map[string]int{}, map[string]bool{}
+	for i, l := range ls {
+		listed[l.Runtime] = listed[l.Runtime] || l.Listed
+		for _, o := range l.Objects {
+			if _, seen := source[o.Key()]; seen {
+				dup++
+				continue
+			}
+			source[o.Key()] = i
+			objs = append(objs, o)
+		}
+	}
+	return objs, source, listed, dup
+}
+
+// rootsOf are the service roots an object's anchors lie in.
+func rootsOf(o Object, roots []Root) []string {
+	out := []string{}
+	for _, r := range roots {
+		if slices.ContainsFunc(o.Anchors(), func(a string) bool { return validate.Within(r.Path, a) }) {
+			out = append(out, r.Name)
+		}
+	}
+	return out
+}
+
+// policyOf is the policy of the listing of source name.
+func policyOf(ls []Listing, name string) Policy {
+	for _, l := range ls {
+		if l.Source == name {
+			return l.Policy
+		}
+	}
+	return Policy{Mode: ModeOff}
+}
+
+// runtimePolicy is the policy of the first listing of runtime rt (the
+// one that judges its claims).
+func runtimePolicy(ls []Listing, rt string) Policy {
+	for _, l := range ls {
+		if l.Runtime == rt {
+			return l.Policy
+		}
+	}
+	return Policy{Mode: ModeOff}
+}
+
+// Resolve is the resolution stage (see the package doc).
+func Resolve(in Input) Resolution {
+	objs, source, listed, dup := candidates(in.Listings)
+	p := Resolution{FirstSeen: map[string]int64{}, Missing: map[string]int64{}, Duplicates: dup}
+	own := membership.Owners{Projects: map[string]string{}, Containers: map[string]string{}}
+	claim := map[string]Claim{}
 	for _, c := range in.Claims {
+		claim[c.Service] = c
 		switch {
 		case c.Project != "":
-			projectOwner[c.Project] = c
+			own.Projects[c.Project] = c.Service
 		case c.Container != "":
-			containerOwner[c.Container] = c
+			own.Containers[c.Container] = c.Service
 		}
 	}
+	ms := make([]membership.Object, len(objs))
+	for i, o := range objs {
+		ms[i] = membership.Object{Kind: o.Kind, Name: o.Name, Project: o.Project, Oneoff: o.Oneoff}
+	}
+	verdicts := membership.Judge(ms, own)
 	present := map[string]bool{} // services whose object is present
-	split := map[string]string{}
-	for _, o := range in.Objects {
-		if o.Kind == KindContainer && o.Project != "" && !o.Oneoff {
-			if c, ok := containerOwner[o.Name]; ok {
-				if _, claimed := projectOwner[o.Project]; !claimed {
-					if _, seen := split[o.Project]; !seen {
-						split[o.Project] = o.Name + " is claimed by service " + c.Service
-					}
-				}
-			}
-		}
-	}
 	taken := map[string]bool{}
 	for _, n := range in.Names {
 		taken[n] = true
@@ -246,43 +370,41 @@ func Make(in Input) Plan {
 	for _, k := range in.Ignored {
 		ignored[k] = true
 	}
-	stable := in.Settings.StableSeconds
-	for _, o := range in.Objects {
+	for i, o := range objs {
 		key := o.Key()
 		seen := in.FirstSeen[key]
 		if seen == 0 {
 			seen = in.Now
 		}
 		p.FirstSeen[key] = seen
-		it := Item{Object: o}
-		switch {
-		case o.Kind == KindProject && projectOwner[o.Name].Service != "":
-			c := projectOwner[o.Name]
-			it.Outcome, it.Rule, it.Service = OutcomeRegistered, RuleClaimed, c.Service
-			present[c.Service] = true
-			p.refresh(c, o)
-		case o.Kind == KindContainer && containerOwner[o.Name].Service != "":
-			c := containerOwner[o.Name]
-			it.Outcome, it.Rule, it.Service = OutcomeRegistered, RuleClaimed, c.Service
-			present[c.Service] = true
-			p.refresh(c, o)
-		case o.Kind == KindContainer && o.Project != "" && !o.Oneoff && projectOwner[o.Project].Service != "":
-			continue // R7: covered by its claimed project, not an item of its own
-		case o.Kind == KindProject && split[o.Name] != "":
-			it.Outcome, it.Rule, it.Reason = OutcomeSkipped, RuleSplit, "member "+split[o.Name]+": the project is neither split nor registered whole; adopt its other containers on their own if needed"
-		case o.Kind == KindContainer && o.Project != "" && !o.Oneoff && split[o.Project] != "":
-			it.Outcome, it.Rule, it.Reason = OutcomeSkipped, RuleSplit, "compose project "+o.Project+" is split (member "+split[o.Project]+"): adopt this container on its own if needed"
-		case o.Kind == KindContainer && o.Project != "" && !o.Oneoff:
+		v := verdicts[i]
+		from := in.Listings[source[key]]
+		pol := from.Policy
+		it := Item{Object: o, Source: from.Source, Roots: rootsOf(o, in.Roots)}
+		switch v.Rule {
+		case membership.Claimed:
+			if v.ViaProject {
+				continue // R7: covered by its claimed project, not an item of its own
+			}
+			it.Outcome, it.Rule, it.Service = OutcomeRegistered, RuleClaimed, v.Service
+			present[v.Service] = true
+			if pol.Mode != ModeOff {
+				p.refresh(claim[v.Service], o)
+			}
+		case membership.Split:
+			it.Outcome, it.Rule, it.Reason = OutcomeSkipped, RuleSplit, v.Reason
+		case membership.Member:
 			continue // R7: its project is the unit
 		default:
 			it.Service = ServiceName(o.Name)
 			it.Outcome, it.Reason = OutcomePending, ""
 			if ignored[key] {
 				it.Outcome, it.Reason = OutcomeIgnored, "an admin keeps discovery off it"
-			} else if why := Excluded(o, in.Settings); why != "" {
+			} else if why := Excluded(o, pol); why != "" {
 				it.Outcome, it.Reason = OutcomeSkipped, why
 			}
 			if it.Outcome == OutcomePending {
+				stable := pol.StableSeconds
 				since := seen
 				if o.Created > 0 && o.Created < since {
 					since = o.Created
@@ -308,18 +430,18 @@ func Make(in Input) Plan {
 			it.Outcome, it.Reason = OutcomeSkipped, "service names starting with airctl are reserved"
 		case taken[it.Service]:
 			it.Outcome, it.Reason = OutcomeSkipped, "service name "+it.Service+" is taken by another service: adopt or register it under another name"
-		case in.Settings.Mode == ModeAuto && it.StableAt == 0:
+		case policyOf(in.Listings, it.Source).Mode == ModeAuto && it.StableAt == 0:
 			taken[it.Service] = true
 			p.Register = append(p.Register, *it)
 		}
 	}
-	// claims whose object is gone (judged only when the engine answered)
+	// claims whose object is gone (judged only when its runtime was listed)
 	for _, c := range in.Claims {
 		if c.Project == "" && c.Container == "" || c.Origin == "managed" {
 			continue // a managed container exists from its install on: not discovery's to judge
 		}
-		if present[c.Service] || !in.Listed {
-			if !in.Listed {
+		if present[c.Service] || !listed[c.Runtime] {
+			if !listed[c.Runtime] {
 				if t, ok := in.Missing[c.Service]; ok {
 					p.Missing[c.Service] = t
 				}
@@ -331,8 +453,9 @@ func Make(in Input) Plan {
 			since = in.Now
 		}
 		p.Missing[c.Service] = since
-		g := Gone{Service: c.Service, Since: since}
-		g.Collect = in.Settings.Mode != ModeOff && c.Collectable() && in.Now-since >= in.Settings.GCGraceMinutes*60
+		pol := runtimePolicy(in.Listings, c.Runtime)
+		g := Gone{Service: c.Service, Since: since, Collectable: pol.Mode != ModeOff && c.Collectable()}
+		g.Collect = g.Collectable && in.Now-since >= pol.GCGraceMinutes*60
 		p.Gone = append(p.Gone, g)
 	}
 	return p
@@ -340,7 +463,7 @@ func Make(in Input) Plan {
 
 // refresh plans bringing c up to its object o (not a managed container:
 // AirCreach created it and its install keeps its ID).
-func (p *Plan) refresh(c Claim, o Object) {
+func (p *Resolution) refresh(c Claim, o Object) {
 	if c.Origin == "managed" {
 		return
 	}
@@ -358,7 +481,7 @@ func (p *Plan) refresh(c Claim, o Object) {
 // container, one an orchestrator or a tool keeps, one never started, a
 // finished job, a stopped object when stopped ones are excluded, or a
 // name the settings exclude.
-func Excluded(o Object, s Settings) string {
+func Excluded(o Object, s Policy) string {
 	l := o.Labels
 	has := func(prefixes ...string) bool {
 		for k := range l {

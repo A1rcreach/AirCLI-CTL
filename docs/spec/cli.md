@@ -196,7 +196,7 @@
 | `airctl service monitor findings [flags]` | --open | behavior-monitor findings (admin) |
 | `airctl service monitor observe PATH [flags]` |  | one-shot check of a path or candidate (admin; does not register) |
 | `airctl service monitor query NAME [flags]` | --agg --last --metric --step | a service's collected time series (admin) |
-| `airctl service monitor scan [flags]` |  | run a full scan now (admin) |
+| `airctl service monitor scan [flags]` | --all --path --root --runtime | scan now (admin; default the managed roots) |
 | `airctl service register NAME [flags]` | --compose --container --external-dep --monitor-path --note --port --run-group --run-user --unit --workload --yes | record a service airctl only supervises (admin) |
 | `airctl service reload NAME [flags]` | --yes | reload the unit (its reload command) |
 | `airctl service restart NAME [flags]` | --yes | restart the unit |

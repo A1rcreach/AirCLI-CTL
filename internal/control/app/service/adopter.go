@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 
+	dd "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/discovery"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -190,30 +192,46 @@ func (a Adopter) Exclusive(ctx context.Context, o DockerObject, self string) err
 }
 
 // claimedBy is the service other than self claiming o or a part of it,
-// and how ("" when none).
+// and how ("" when none): the exclusivity rules discovery applies too
+// (control/domain/discovery.Judge).
 func claimedBy(all []svc.Record, o DockerObject, self string) (string, string) {
-	project := ""
-	if d := o.Cand.Docker; d != nil && !o.Project() {
-		project = d.Project
-	}
-	members := []string{}
-	if d := o.Cand.Docker; d != nil && o.Project() {
-		for _, x := range d.Members {
-			members = append(members, x.Name)
-		}
-	}
+	own := dd.Owners{Projects: map[string]string{}, Containers: map[string]string{}}
 	for _, r := range all {
 		d := r.Spec.Runtime.Docker
-		if d == nil || r.Name() == self {
-			continue
-		}
 		switch {
-		case refKey(wireRef(r.Spec)) == refKey(o.Ref()):
-			return r.Name(), "already belongs to"
-		case o.Project() && d.Project == "" && slices.Contains(members, d.Container):
-			return r.Name(), "has member container " + d.Container + ", which belongs to"
-		case project != "" && d.Project == project:
-			return r.Name(), "is a member of compose project " + project + ", which belongs to"
+		case d == nil || r.Name() == self:
+		case d.Project != "":
+			own.Projects[d.Project] = r.Name()
+		case d.Container != "":
+			own.Containers[d.Container] = r.Name()
+		}
+	}
+	ref, d := o.Cand.Ref.Docker, o.Cand.Docker
+	if ref == nil {
+		return "", ""
+	}
+	objs := []dd.Unit{{Kind: dd.KindContainer, Name: ref.Name}}
+	if o.Project() {
+		objs[0] = dd.Unit{Kind: dd.KindProject, Name: ref.Project}
+		if d != nil {
+			for _, x := range d.Members {
+				objs = append(objs, dd.Unit{Kind: dd.KindContainer, Name: x.Name, Project: ref.Project})
+			}
+		}
+	} else if d != nil {
+		objs[0].Project, objs[0].Oneoff = d.Project, d.Oneoff
+	}
+	vs := dd.Judge(objs, own)
+	switch v := vs[0]; {
+	case string(v.Rule) == dd.RuleClaimed && v.ViaProject:
+		return v.Service, "is a member of compose project " + objs[0].Project + ", which belongs to"
+	case string(v.Rule) == dd.RuleClaimed:
+		return v.Service, "already belongs to"
+	case string(v.Rule) == dd.RuleSplit:
+		for i, m := range vs[1:] {
+			if string(m.Rule) == dd.RuleClaimed {
+				return m.Service, "has member container " + objs[i+1].Name + ", which belongs to"
+			}
 		}
 	}
 	return "", ""

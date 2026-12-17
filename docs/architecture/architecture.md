@@ -67,6 +67,7 @@ root（机器侧请求）── airctl ─────────────�
 | **L0** | 契约 | op 名、请求/响应类型、`AIR-*` 码、帧格式、严格解码；错误种类；生成的接口契约与指纹（`internal/contract`，`control/app/wiring` 与 `control/server` 使用） | `internal/api`、`internal/contract`、`internal/fault` | 无（只标准库） |
 | **L0** | 运行时描述表 | 每个运行时（systemd、docker、kube）的种类、origin 与规则：有无 enabled 状态、能否 plain、哪些 origin 要服务目录、有无程序文件；`api.Runtimes` 原样导出，两面的领域、策略、CLI、契约生成都取这一份 | `internal/runtimes` | 无（只标准库） |
 | **L0** | 两面共用的输入规则 | 名称、路径、文本的校验；`secret://` 引用语法与版本路径规则；OpenSSH 公钥与 authorized_keys 语法（主机代理和控制服务都引用这一份） | `internal/validate`、`internal/secretref`、`internal/authkeys` | `fault`（secretref 另可 `validate`；authkeys 另可 `validate`、`primitive/sha256hex`） |
+| **L0** | 两面共用的对象独占规则 | compose 项目与容器只属于一个服务（R6 claimed、R7 member、R8 split）；主机的归属与控制面的自动登记共用这一份 | `internal/primitive/membership` | 无（只标准库） |
 | **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{access, account, audit, layout, machine, monitor, notify, sshd}` | `domain`、L0 |
 | **L2** | 端口 | 存储接口和数据类型 | `internal/port` | `domain`、L0 |
 | **L2** | SPI | 机器原语的接口和数据类型（`daemon-spi.md`） | `internal/spi` | `fault`、`primitive/*` |
@@ -352,7 +353,7 @@ internal/
   port/                     L2 存储端口
   spi/                      L2 SPI（机器原语接口）；spitest/ 是契约测试
   primitive/                L3a 原语
-    activation/ clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ peercred/ periodic/ procfs/ redact/ retry/ sha256hex/ tlsbundle/
+    activation/ clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ membership/（L0 纯规则） peercred/ periodic/ procfs/ redact/ retry/ sha256hex/ tlsbundle/
   sandbox/                  L3a 沙箱（Landlock；airctl sandbox-exec）
   host/                     L3b SPI 默认实现（按技术命名）
     creds/ docker/ files/ fswatch/ journald/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/

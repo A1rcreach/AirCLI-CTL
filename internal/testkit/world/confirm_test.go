@@ -122,6 +122,6 @@ func TestReadOnlyWebOnly(t *testing.T) {
 	if e := call(api.OpGatewayStatus, "{}", ""); e != nil {
 		t.Errorf("forwarded web read in read-only mode: %+v", e)
 	}
-	w.Must("alice", api.OpServiceMonitorScan, api.Empty{}, nil)
+	w.Must("alice", api.OpServiceMonitorScan, api.MonitorScanParams{All: true}, nil)
 	w.Must("alice", api.OpSettingSystemSet, api.SettingSetParams{Key: "cert.notice_days", Value: []byte("40")}, nil)
 }

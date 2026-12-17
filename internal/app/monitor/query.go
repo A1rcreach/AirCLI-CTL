@@ -3,6 +3,7 @@ package monitor
 import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/discovery"
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -67,5 +68,9 @@ func scanInfo(s port.MonitorScan) api.MonitorScanInfo {
 		Entries: s.Entries, Findings: s.Findings, Error: s.Error}
 }
 
-// scanOp runs a full scan now (monitor.scan).
-func (m *Module) scanOp(c *module.Call) (any, error) { return m.Full(c.Ctx) }
+// scanOp runs a scan now (monitor.scan): of the scope asked, by default
+// the managed roots.
+func (m *Module) scanOp(c *module.Call) (any, error) {
+	p := c.Params.(*api.MonitorScanParams)
+	return m.Scan(c.Ctx, discovery.Scope{All: p.All, Roots: p.Roots, Runtimes: p.Runtimes, Path: p.Path})
+}

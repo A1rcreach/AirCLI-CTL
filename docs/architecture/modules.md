@@ -468,20 +468,24 @@ type Observers interface{ Observer(kind RuntimeKind) (Observer, error) } // Obse
 8. 同一 finding 连续扫描 10 次只产生 1 条通知。
 
 
-### 3.8 服务根与 Docker 自动发现
+### 3.8 服务根、扫描范围与自动发现
 
 - **服务根**（`domain/layout.ServiceRoot`，主机代理 `app/layout` 持有并实现 `port.RootCatalog`，经 `state.host` 结果的 `roots` 与 `default_home` 交给控制服务）：两个独立标记——`default`（新服务不写 home 时落到哪个根；恰好一个，必须是 managed，可切换）与 `builtin`（安装时建的根，受保护：不能删除、不能改路径、不能变成 watch；只由主机代理带过来，客户端不能设）。全新安装只有 `services`（`<root>/services`，pattern `{service}`，managed，default + builtin，默认监控）；初始根表 `layout.DefaultRoots` 与内建根名 `layout.BuiltinRoot` 只有 `app/layout` 与 `app/install` 可以引用（archtest `root-bootstrap`），其它代码只读已配置的根（`layout.Catalog`）。其余根是管理员用 `service.discovery.config.set` 自建的：managed 根可以放在安装根之下的任意路径（不再要求 `<root>/<name>`，特权建目录仍限在 AirCreach 树内），watch 根只扫描；pattern 可带一到两级 `{group}`。服务目录只由 `ServiceRoot.Dir`（主机代理 `Catalog.ServiceDir`，控制服务 `service.Roots.Dir`）算出：控制服务在登记步骤带上 `dir`，主机代理按自己的根表核对，不一致即 `AIR-SAFETY-CHECK`。卸载只清理内建根。没有 ServiceKinds、没有 `kind` 字段与别名、没有额外扫描目录。
 - **运行时描述表**（L0 `internal/runtimes`，`api.Runtimes` 原样导出，契约 `runtimes` 与 `RuntimeKind`）：每个运行时的种类、有无 enabled 状态、能否是 plain、哪些 origin 要服务目录、有无程序文件。主机领域、控制领域、策略、CLI 都从这里取运行时常量与规则，不再各写一份；控制领域的 `service.RuntimeTraits` 按运行时给出校验、规范化、身份、登记目录与程序路径（测试保证每个运行时都有完整 traits）；SPI 保留自己的 `spi.RuntimeKind`，由测试对齐描述表。
 - **运行时报告路径**（可选 `spi.PathReporter`：`ObservedPaths(Observation)`）：Docker 后端报告容器与 compose 每个成员的 bind/volume 挂载，kube 后端报告 pod 模板的 hostPath 卷；监控对实现了它的观察器统一取路径（来源 `runtime.mount`），不再按运行时特判。compose 成员带 `mounts` 与 `restart_count`，健康检查的重启数是成员之和。
+- **扫描范围**（`domain/discovery.Scope`）：发现是平台全局的，不受服务根约束；扫描按 root/runtime/path 定范围。`service.monitor.scan` 不带参数只扫 managed 根；`roots` 点名任意模式的根，`runtimes` 只列这些运行时的对象，`path` 只看某目录这一线上的根与条目；`all` 扫全部（后台定时扫描就是它）。只有 `all` 是 `full` 模式，其余记为 `scoped`：范围扫描不标记条目消失、不解决发现项（只有连续两次完整的全量扫描缺席才解决）。CLI：`--all`、`--root`、`--runtime`、`--path`。
 - **统一归属**（`domain/discovery.Resolve`，R1–R8）：根下每个条目按序归属——服务目录 → 服务声明的路径或派生锚点（Docker 绑定目录、compose 工作目录；多对一允许）→ 未登记的运行时对象（compose 项目整体认领成员与其锚点，拆分的项目按成员认领）→ 分组目录 → 忽略模式 → `unregistered`。根之外的条目只合成一条 `layout` 提示。
-- **对象独占**（`control/app/service.Adopter`）：一个 compose 项目或独立容器只属于一个服务；项目被认领时其成员容器不能再单独登记，成员被认领时项目不能整体登记。收养、登记与自动发现共用这一个判定。
-- **自动发现**（`control/app/discovery`，控制面 L4.1）：每 30 秒一轮，读 `service.candidates`（含每个运行时是否列出成功）与记录，`control/domain/discovery.Make` 出计划。模式 `discovery.docker.mode`：`auto`（默认，登记）/`suggest`（只列在 `service.discovery.pending`）/`off`。对象连续可见满 `stable_seconds` 才登记；`exclude_names`、`include_stopped`、忽略表（`service.discovery.ignore`）过滤。每一步都是内部请求 `service.discovery.sync`（主体 `system:discovery`，reason `auto-discover`），与普通请求走同一条授权、审计、plan 路径：
-  - register：建 `origin=registered, auto=true` 的记录，监控关闭（管理员打开后才检查行为）；
-  - refresh：容器被重建时跟随新 ID 与锚点（带 revision，非 managed）；
-  - collect：只对 `auto && !pinned` 的登记记录，且 Docker 本轮列出成功、对象缺席超过 `gc_grace_minutes` 才删除记录（不动容器）。
+- **对象独占**（L0 纯原语 `internal/primitive/membership`，`membership.Judge`）：一个 compose 项目或独立容器只属于一个服务——R6 claimed（服务点名对象，或点名容器所在项目）、R7 member（未认领项目的成员不是独立单元）、R8 split（成员被单独认领时项目既不拆分也不整体登记）、其余为 free。主机的归属（`domain/discovery.ResolveObjects`）与控制面的自动登记（`control/domain/discovery.Resolve`）共用这一份规则，收养与登记（`control/app/service.Adopter`）经 `control/domain/discovery.Judge` 用的也是它。
+- **自动发现**（`control/app/discovery`，控制面 L4.1；纯核心 `control/domain/discovery`）：自动登记管线，单向三段：
+  1. 发现：每个来源（`Source`：声明名称、运行时、列举周期、策略——稳定窗口与忽略规则）按自己的周期列出候选；循环每 5 秒看一次哪个来源到期，未到期的来源沿用上次的列举。Docker/Compose 是第一个来源（读 `state.candidates`，含是否列出成功），设置 `discovery.docker.cadence_seconds`（默认 30）、`discovery.docker.mode`、`discovery.docker.stable_seconds`、`discovery.docker.exclude_names`、`discovery.docker.include_stopped`、`discovery.docker.gc_grace_minutes`。
+  2. 解析（`control/domain/discovery.Resolve`，纯）：多个来源列到同一键时按来源顺序去重；按对象独占规则判定；按锚点映射到所在服务根（pending 项的 `roots`，只用于定位，不限制发现）；按来源策略与忽略表（`service.discovery.ignore`）过滤；剩下的就是未登记对象。模式 `auto`（默认，稳定后登记）/`suggest`（只列在 `service.discovery.pending`）/`off`（不登记、不刷新、不回收）。只有某运行时本轮列出成功，才判断它的登记对象是否消失。
+  3. 存储：只写终态（`Resolution.Finals`）——簿记（首次可见、缺席起点）与每一步内部请求 `service.discovery.sync`（主体 `system:discovery`，reason `auto-discover`），与普通请求走同一条授权、审计、plan 路径：
+     - register：建 `origin=registered, auto=true` 的记录，监控关闭（管理员打开后才检查行为）；
+     - refresh：容器被重建时跟随新 ID 与锚点（带 revision，非 managed）；
+     - collect：只对 `auto && !pinned` 的登记记录，且 Docker 本轮列出成功、对象缺席超过 `gc_grace_minutes` 才删除记录（不动容器）。
 - **接管**：管理员以发现时的服务名 `service.adopt` 即接管（origin 变 adopted、`pinned=true`），此后发现不再刷新或回收；用其它名字收养会被 `AIR-CONFLICT` 拒绝并提示用原名。
 - **持久化**（ctl.db）：`discovery_ignored`、`discovery_seen`（首次可见，稳定窗口跨重启）、`discovery_missing`（缺席起点，宽限期跨重启）。
-- 验收（world 测试）：`TestDockerDiscoveryRegistersFollowsAndCollects`、`TestDockerDiscoveryKeepsWhileEngineDown`、`TestDockerDiscoveryModesAndIgnore`、`TestDockerDiscoveryTakeover`、`TestDockerDiscoveryProjectExclusive`；纯逻辑见 `internal/domain/discovery`、`internal/control/domain/discovery` 的单元测试。
+- 验收（world 测试）：`TestDockerDiscoveryRegistersFollowsAndCollects`、`TestDockerDiscoveryKeepsWhileEngineDown`、`TestDockerDiscoveryModesAndIgnore`、`TestDockerDiscoveryTakeover`、`TestDockerDiscoveryProjectExclusive`、`TestMonitorScopedScan`；纯逻辑见 `internal/primitive/membership`、 `internal/domain/discovery`、`internal/control/domain/discovery` 的单元测试。
 
 ---
 

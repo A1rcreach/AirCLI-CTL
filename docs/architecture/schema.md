@@ -90,7 +90,7 @@ CREATE TABLE fs_items(
 -- monitor_findings 在 ctl.db（control/app/monitor，refactor-plan 15.17）
 CREATE TABLE fs_scans(
   id INTEGER PRIMARY KEY,
-  mode TEXT NOT NULL CHECK(mode IN ('full','incremental','check')),
+  mode TEXT NOT NULL CHECK(mode IN ('full','incremental','scoped','check')),
   started_at INTEGER NOT NULL, finished_at INTEGER NOT NULL DEFAULT 0,
   complete INTEGER NOT NULL DEFAULT 0,
   entries INTEGER NOT NULL DEFAULT 0, findings INTEGER NOT NULL DEFAULT 0,

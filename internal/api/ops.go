@@ -359,7 +359,7 @@ var Ops = withExtensions(map[Op]Spec{
 	OpServiceDiscoveryRun:       {New: p[Empty](), Result: res[DiscoveryRunResult]()},
 	OpServiceDiscoverySync:      {New: p[ServiceDiscoverySyncParams](), Resource: Target{Kind: ResourceService, Field: "service"}, Result: res[OpResult]()},
 	OpServiceMonitorFindings:    {New: p[MonitorFindingsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[MonitorFindingsResult]()},
-	OpServiceMonitorScan:        {New: p[Empty](), Confirm: ConfirmStandard, Result: res[MonitorScanInfo]()},
+	OpServiceMonitorScan:        {New: p[MonitorScanParams](), Confirm: ConfirmStandard, Result: res[MonitorScanInfo]()},
 	OpServiceMonitorCheck:       {New: p[MonitorCheckParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[MonitorCheckResult]()},
 	OpServiceMonitorObserve:     {New: p[MonitorObserveParams](), Result: res[MonitorObserveResult]()},
 	OpServiceMonitorQuery:       {New: p[MonitorQueryParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[MonitorQueryResult]()},
@@ -2048,7 +2048,21 @@ type MonitorItem struct {
 	LastSeen  int64    `json:"last_seen"`
 }
 
-// MonitorScanInfo describes one scan (times in unix milliseconds).
+// MonitorScanParams bound a scan. None scans the managed roots; all
+// scans every root and runtime (mode full: the only scan whose absences
+// resolve findings); roots names roots of any mode, runtimes the
+// runtimes whose objects are listed (none = all), path keeps the roots
+// and entries on one absolute directory's line. Anything but all is
+// mode scoped.
+type MonitorScanParams struct {
+	All      bool     `json:"all,omitempty"`
+	Roots    []string `json:"roots,omitempty"`
+	Runtimes []string `json:"runtimes,omitempty"`
+	Path     string   `json:"path,omitempty"`
+}
+
+// MonitorScanInfo describes one scan (times in unix milliseconds; mode
+// full, incremental or scoped).
 type MonitorScanInfo struct {
 	Mode       string `json:"mode"`
 	StartedAt  int64  `json:"started_at"`
@@ -2187,6 +2201,12 @@ type DiscoveryPendingItem struct {
 	Image   string   `json:"image,omitempty"`
 	Members []string `json:"members,omitempty"`
 	Anchors []string `json:"anchors"`
+	// Source is the registration source that listed it (docker; "" for
+	// a registration whose object is gone).
+	Source string `json:"source,omitempty"`
+	// Roots are the service roots its anchors lie in (discovery is not
+	// bounded by them: this only places it).
+	Roots []string `json:"roots"`
 	// StableAt is when the object becomes stable enough to register
 	// (unix seconds; 0 = it is).
 	StableAt int64 `json:"stable_at,omitempty"`

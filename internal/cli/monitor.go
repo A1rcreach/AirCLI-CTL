@@ -223,13 +223,18 @@ func (e *env) serviceMonitorCmd() *cobra.Command {
 			})
 		}}
 	findings.Flags().BoolVar(&open, "open", false, "only open findings")
-	scan := &cobra.Command{Use: "scan", Short: "run a full scan now (admin)", Args: cobra.NoArgs,
+	var sp api.MonitorScanParams
+	scan := &cobra.Command{Use: "scan", Short: "scan now (admin; default the managed roots)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.MonitorScanInfo
-			return e.call(api.OpServiceMonitorScan, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "scan complete=%v entries=%d findings=%d\n", r.Complete, r.Entries, r.Findings)
+			return e.call(api.OpServiceMonitorScan, sp, &r, func() {
+				fmt.Fprintf(e.out, "scan mode=%s complete=%v entries=%d findings=%d\n", r.Mode, r.Complete, r.Entries, r.Findings)
 			})
 		}}
+	scan.Flags().BoolVar(&sp.All, "all", false, "every root and runtime (a full scan: the only one whose absences resolve findings)")
+	scan.Flags().StringArrayVar(&sp.Roots, "root", nil, "a service root to scan (repeatable; any mode)")
+	scan.Flags().StringArrayVar(&sp.Runtimes, "runtime", nil, "a runtime whose objects are listed (repeatable; default all)")
+	scan.Flags().StringVar(&sp.Path, "path", "", "keep the scan on one absolute directory's line")
 	check := &cobra.Command{Use: "check NAME", Short: "post-deploy health check (exit 0 pass, 1 warning, 2 fail)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.MonitorCheckResult

@@ -243,7 +243,7 @@ func (m *Module) Run(ctx context.Context) {
 }
 
 func (m *Module) full(ctx context.Context) {
-	if _, err := m.Full(ctx); err != nil && ctx.Err() == nil {
+	if _, err := m.Scan(ctx, discovery.Everything()); err != nil && ctx.Err() == nil {
 		m.log().Error("monitor: full scan", "err", err)
 	}
 }

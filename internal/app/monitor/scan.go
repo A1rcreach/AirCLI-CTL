@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -23,6 +24,7 @@ import (
 const (
 	ModeFull        = "full"
 	ModeIncremental = "incremental"
+	ModeScoped      = "scoped" // a full scan of part of the roots and runtimes: its absences resolve nothing
 )
 
 func (m *Module) services(ctx context.Context) ([]machine.Service, error) {
@@ -38,16 +40,25 @@ type resolved struct {
 	layout []dm.Finding
 }
 
-// resolve lists every service root down to its service level and the
-// root's own entries, lists the runtime objects, and attributes them
-// (discovery.Resolve). A root whose directory does not exist yet (a
-// managed root before its first service) has no entries.
-func (m *Module) resolve(ctx context.Context, recs []machine.Service) (resolved, error) {
+// resolve lists every service root in scope down to its service level
+// and the install root's own entries, lists the runtime objects in
+// scope, and attributes them (discovery.Resolve). A root whose directory
+// does not exist yet (a managed root before its first service) has no
+// entries.
+func (m *Module) resolve(ctx context.Context, recs []machine.Service, scope discovery.Scope) (resolved, error) {
 	cat, err := m.Roots.Catalog(ctx)
 	if err != nil {
 		return resolved{}, err
 	}
-	roots := cat.Roots()
+	if err := scope.Check(cat.Roots()); err != nil {
+		return resolved{}, err
+	}
+	var roots []layout.ServiceRoot
+	for _, r := range cat.Roots() {
+		if scope.Root(r) {
+			roots = append(roots, r)
+		}
+	}
 	var entries []discovery.Entry
 	for _, r := range roots {
 		raw, err := m.Scanner.Items(ctx, r.Path, r.Depth())
@@ -58,8 +69,16 @@ func (m *Module) resolve(ctx context.Context, recs []machine.Service) (resolved,
 			return resolved{}, err
 		}
 		for _, t := range raw {
+			if !scope.Covers(t.Path) {
+				continue
+			}
 			entries = append(entries, discovery.Entry{Root: r.Name, Rel: t.Rel, Path: t.Path, IsDir: t.IsDir, UID: t.UID, GID: t.GID, Mode: t.Mode})
 		}
+	}
+	res := discovery.Resolve(discovery.Input{Root: m.Env.Layout.Root, Roots: roots, Entries: entries, Services: recs, Objects: m.objectsSeen(ctx, scope)})
+	out := resolved{roots: cat, items: dm.Items(res.Dirs)}
+	if !scope.All {
+		return out, nil // the install root's layout and the object table are everything's
 	}
 	top, err := m.Scanner.Items(ctx, m.Env.Layout.Root, 1)
 	if err != nil {
@@ -69,22 +88,23 @@ func (m *Module) resolve(ctx context.Context, recs []machine.Service) (resolved,
 	for _, t := range top {
 		topPaths = append(topPaths, t.Path)
 	}
-	res := discovery.Resolve(discovery.Input{Root: m.Env.Layout.Root, Roots: roots, Entries: entries, Services: recs, Objects: m.objectsSeen(ctx)})
 	m.objMu.Lock()
 	m.objects = res.Objects
 	m.objMu.Unlock()
-	return resolved{roots: cat, items: dm.Items(res.Dirs), layout: dm.LayoutFinding(m.Env.Layout.Root, topPaths, cat)}, nil
+	out.layout = dm.LayoutFinding(m.Env.Layout.Root, topPaths, cat)
+	return out, nil
 }
 
 // objectsSeen lists the compose projects and containers of the ready
-// runtimes as discovery objects (none when no runtime lists them).
-func (m *Module) objectsSeen(ctx context.Context) []discovery.Object {
+// runtimes in scope as discovery objects (none when no runtime lists
+// them; a runtime whose candidates carry no docker reference adds none).
+func (m *Module) objectsSeen(ctx context.Context, scope discovery.Scope) []discovery.Object {
 	if m.Runtimes == nil {
 		return nil
 	}
 	var out []discovery.Object
 	for _, d := range m.Runtimes.Discoverers() {
-		if d.Kind() != spi.RuntimeDocker || d.Probe(ctx).State != spi.RuntimeReady {
+		if !scope.Runtime(string(d.Kind())) || d.Probe(ctx).State != spi.RuntimeReady {
 			continue
 		}
 		cs, err := d.Discover(ctx)
@@ -122,7 +142,7 @@ func (m *Module) Incremental(ctx context.Context) (api.MonitorScanInfo, error) {
 	if err != nil {
 		return info, err
 	}
-	res, err := m.resolve(ctx, recs)
+	res, err := m.resolve(ctx, recs, discovery.Everything())
 	if err != nil {
 		return m.failed(ctx, info, err)
 	}
@@ -130,21 +150,29 @@ func (m *Module) Incremental(ctx context.Context) (api.MonitorScanInfo, error) {
 	return m.persist(ctx, info, res.items, append(dm.UnregisteredFindings(res.items), res.layout...))
 }
 
-// Full scans everything: items, a bounded deep walk of every item,
-// external dependencies of processes, containers and specs, units
-// pointing into the root, stray listeners and declared paths. Findings
-// absent from two consecutive complete full scans are resolved.
-func (m *Module) Full(ctx context.Context) (api.MonitorScanInfo, error) {
+// Scan scans what scope covers: items, a bounded deep walk of every
+// item, external dependencies of processes, containers and specs, units
+// pointing into the root (when systemd is in scope), stray listeners and
+// declared paths. A scan of everything is mode full: findings absent
+// from two consecutive complete full scans are resolved; any narrower
+// scan is mode scoped and resolves nothing (it neither marks items gone).
+func (m *Module) Scan(ctx context.Context, scope discovery.Scope) (api.MonitorScanInfo, error) {
 	m.scanMu.Lock()
 	defer m.scanMu.Unlock()
 	info := api.MonitorScanInfo{Mode: ModeFull, StartedAt: m.stamp(), Complete: true}
+	if !scope.All {
+		info.Mode = ModeScoped
+	}
 	info = m.withLimits(info)
 	recs, err := m.services(ctx)
 	if err != nil {
 		return info, err
 	}
-	res, err := m.resolve(ctx, recs)
+	res, err := m.resolve(ctx, recs, scope)
 	if err != nil {
+		if fault.KindOf(err) == fault.Invalid {
+			return info, err // a scope that names nothing is the caller's
+		}
 		return m.failed(ctx, info, err)
 	}
 	items := res.items
@@ -184,10 +212,12 @@ func (m *Module) Full(ctx context.Context) (api.MonitorScanInfo, error) {
 	deps, strays := m.observe(ctx, res.roots, items, recs)
 	fs = append(fs, dm.DepFindings(deps)...)
 	fs = append(fs, dm.ListenerFindings(strays, recs, m.Env.Layout.Root, res.roots)...)
-	fs = append(fs, dm.UnitFindings(m.unitRefs(ctx), recs, m.Env.Layout.Root)...)
+	if scope.Runtime(string(spi.RuntimeSystemd)) {
+		fs = append(fs, dm.UnitFindings(m.unitRefs(ctx), recs, m.Env.Layout.Root)...)
+	}
 	for _, r := range recs {
 		if r.Monitor.Enabled {
-			fs = append(fs, dm.PathFindings(r.Name, m.pathStates(r.Monitor.Paths), -1, -1)...)
+			fs = append(fs, dm.PathFindings(r.Name, m.pathStates(slices.DeleteFunc(slices.Clone(r.Monitor.Paths), func(p string) bool { return !scope.Covers(p) })), -1, -1)...)
 		}
 	}
 	return m.persist(ctx, info, items, fs)
@@ -380,7 +410,7 @@ func (m *Module) persist(ctx context.Context, info api.MonitorScanInfo, items []
 			Severity: f.Severity, Declared: f.Declared})
 	}
 	err := m.Store.Write(ctx, func(tx Repo) error {
-		if err := tx.PutItems(items, info.StartedAt, true); err != nil {
+		if err := tx.PutItems(items, info.StartedAt, info.Mode != ModeScoped); err != nil {
 			return err
 		}
 		info.FinishedAt = m.stamp()

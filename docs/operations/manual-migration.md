@@ -71,7 +71,7 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 
 监控没有旧数据可迁。新版启动后立即做一次全量扫描，之后每 10 分钟一次，`/aircreach` 两层内的变化由 inotify 实时触发增量扫描。
 
-1. 全部服务重建完成后：`airctl monitor scan`，再 `airctl monitor items --external` 与 `airctl monitor findings --open`。
+1. 全部服务重建完成后：`airctl monitor scan --all`，再 `airctl monitor items --external` 与 `airctl monitor findings --open`。
 2. 对每个未登记条目二选一：属于某个服务 → 在该服务的 `--monitor-path` 里声明（或用 `service register` 登记）；确属遗留 → 由人工处理（监控只报告，从不删除或修改）。
 3. 对 `external_dep` 发现：服务确实需要的外部路径用 `--external-dep` 声明（之后标 declared、不再 warn）；不该有的依赖交给服务负责人。
 4. 每个服务部署后跑 `airctl monitor check NAME`：退出码 0 通过、1 警告、2 失败。

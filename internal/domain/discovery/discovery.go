@@ -38,6 +38,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/membership"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -80,8 +81,8 @@ func (e Entry) Depth() int { return strings.Count(e.Rel, "/") + 1 }
 
 // Object kinds.
 const (
-	ObjectProject   = "project"
-	ObjectContainer = "container"
+	ObjectProject   = membership.Project
+	ObjectContainer = membership.Container
 )
 
 // Object is a runtime object the host sees: a compose project, or a
@@ -239,45 +240,27 @@ func Covers(r layout.ServiceRoot, a, p string) bool {
 	return validate.Within(a, p) || validate.Within(p, a)
 }
 
-// ResolveObjects applies the object rules R6–R8 (see the package doc).
+// ResolveObjects applies the object rules R6–R8, the exclusivity both
+// planes share (primitive/membership).
 func ResolveObjects(objs []Object, svcs []machine.Service) []ObjectVerdict {
-	projectOwner := map[string]string{}   // project → service
-	containerOwner := map[string]string{} // container → service
+	own := membership.Owners{Projects: map[string]string{}, Containers: map[string]string{}}
 	for _, s := range svcs {
 		if d := s.Ref.Docker; d != nil {
 			if d.Project != "" {
-				projectOwner[d.Project] = s.Name
+				own.Projects[d.Project] = s.Name
 			} else if d.Name != "" {
-				containerOwner[d.Name] = s.Name
+				own.Containers[d.Name] = s.Name
 			}
 		}
 	}
-	split := map[string]string{} // project → a member claimed alone ("name by service")
-	for _, o := range objs {
-		if o.Kind == ObjectContainer && o.Project != "" && containerOwner[o.Name] != "" && projectOwner[o.Project] == "" {
-			if _, ok := split[o.Project]; !ok {
-				split[o.Project] = o.Name + " is claimed by service " + containerOwner[o.Name]
-			}
-		}
+	ms := make([]membership.Object, len(objs))
+	for i, o := range objs {
+		ms[i] = membership.Object{Kind: o.Kind, Name: o.Name, Project: o.Project}
 	}
+	rules := map[membership.Rule]Rule{membership.Claimed: RuleClaimed, membership.Member: RuleMember, membership.Split: RuleSplit, membership.Free: RulePending}
 	out := make([]ObjectVerdict, 0, len(objs))
-	for _, o := range objs {
-		v := ObjectVerdict{Object: o, Rule: RulePending}
-		switch {
-		case o.Kind == ObjectProject && projectOwner[o.Name] != "":
-			v.Rule, v.Service = RuleClaimed, projectOwner[o.Name]
-		case o.Kind == ObjectContainer && containerOwner[o.Name] != "":
-			v.Rule, v.Service = RuleClaimed, containerOwner[o.Name]
-		case o.Kind == ObjectContainer && o.Project != "" && projectOwner[o.Project] != "":
-			v.Rule, v.Service, v.Reason = RuleClaimed, projectOwner[o.Project], "member of compose project "+o.Project
-		case o.Kind == ObjectProject && split[o.Name] != "":
-			v.Rule, v.Reason = RuleSplit, "member "+split[o.Name]+": the project is not registered whole"
-		case o.Kind == ObjectContainer && o.Project != "" && split[o.Project] != "":
-			v.Rule, v.Reason = RuleSplit, "compose project "+o.Project+" is split (member "+split[o.Project]+"): adopt this container on its own"
-		case o.Kind == ObjectContainer && o.Project != "":
-			v.Rule, v.Reason = RuleMember, "part of compose project "+o.Project+", which is the unit"
-		}
-		out = append(out, v)
+	for i, v := range membership.Judge(ms, own) {
+		out = append(out, ObjectVerdict{Object: objs[i], Rule: rules[v.Rule], Service: v.Service, Reason: v.Reason})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Key() < out[j].Key() })
 	return out

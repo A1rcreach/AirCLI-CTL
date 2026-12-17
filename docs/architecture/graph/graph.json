@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 21,
-      "loc": 9164
+      "loc": 9165
     },
     {
       "level": 0,
@@ -28,8 +28,8 @@
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 13,
-      "loc": 7882
+      "packages": 14,
+      "loc": 8000
     },
     {
       "level": 1,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 22,
-      "loc": 8452
+      "loc": 8654
     },
     {
       "level": 2,
@@ -83,7 +83,7 @@
       ],
       "z": 360,
       "packages": 44,
-      "loc": 31093
+      "loc": 31285
     },
     {
       "level": 5,
@@ -105,7 +105,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 6665
+      "loc": 6670
     },
     {
       "level": 7,
@@ -277,7 +277,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 6438,
+      "loc": 6458,
       "testLoc": 315,
       "files": [
         {
@@ -354,7 +354,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 2445
+          "loc": 2465
         },
         {
           "name": "plan.go",
@@ -692,7 +692,7 @@
       "group": "app",
       "module": "app/monitor",
       "doc": "Package monitor is the read-only watch over the service roots: it lists what lives in them and attributes every entry and every runtime object (domain/discovery: registered, covered, explained by a pending object, unregistered), discovers external path dependencies, reports each scan's findings to the control plane (event monitor.scanned; control/app/monitor keeps them) and runs post-deploy health checks.",
-      "loc": 1005,
+      "loc": 1040,
       "testLoc": 0,
       "files": [
         {
@@ -709,11 +709,11 @@
         },
         {
           "name": "query.go",
-          "loc": 71
+          "loc": 76
         },
         {
           "name": "scan.go",
-          "loc": 479
+          "loc": 509
         }
       ],
       "imports": 11,
@@ -1038,7 +1038,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 801,
+      "loc": 802,
       "testLoc": 568,
       "files": [
         {
@@ -1047,7 +1047,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 145
+          "loc": 146
         },
         {
           "name": "sealed.go",
@@ -1078,8 +1078,8 @@
       ],
       "imports": 2,
       "importedBy": 3,
-      "x": -228.6,
-      "y": 209.4,
+      "x": -234.5,
+      "y": 214.8,
       "z": 72
     },
     {
@@ -1090,7 +1090,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 4054,
+      "loc": 4059,
       "testLoc": 250,
       "files": [
         {
@@ -1123,7 +1123,7 @@
         },
         {
           "name": "monitor.go",
-          "loc": 320
+          "loc": 325
         },
         {
           "name": "node.go",
@@ -1594,17 +1594,21 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package discovery is the control service's Docker discovery: every pass it reads what the docker runtime lists (state.candidates) and the service records, plans with control/domain/discovery what to register, refresh and remove, keeps its bookkeeping (when each object was first seen, since when each automatic registration's object is missing) and runs each step as its own request (service.discovery.sync, principal system:discovery: authorized, audited and planned like any request).",
-      "loc": 364,
+      "doc": "Package discovery is the control service's automatic registration, the three stages of control/domain/discovery run against the world:",
+      "loc": 503,
       "testLoc": 0,
       "files": [
         {
           "name": "discovery.go",
-          "loc": 331
+          "loc": 384
         },
         {
           "name": "settings.go",
-          "loc": 33
+          "loc": 36
+        },
+        {
+          "name": "source.go",
+          "loc": 83
         }
       ],
       "imports": 7,
@@ -2126,12 +2130,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the control service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege grants, kept in ctl.db.",
-      "loc": 4095,
+      "loc": 4113,
       "testLoc": 754,
       "files": [
         {
           "name": "adopter.go",
-          "loc": 280
+          "loc": 298
         },
         {
           "name": "backup.go",
@@ -2202,7 +2206,7 @@
           "loc": 643
         }
       ],
-      "imports": 16,
+      "imports": 17,
       "importedBy": 1,
       "x": 219.8,
       "y": -113.7,
@@ -2379,17 +2383,21 @@
       "sub": 1,
       "group": "control",
       "module": "control/domain",
-      "doc": "Package discovery is the pure planner of Docker discovery: from what the engine lists (compose projects and containers) and the service records, it decides per object whether it is registered (R6), not a unit of its own (R7: a member of a project), a project left alone because a member is claimed alone (R8), skipped for a stated reason, ignored by an admin, or pending (registered automatically in mode auto once stable; shown for an admin in mode suggest).",
-      "loc": 439,
-      "testLoc": 234,
+      "doc": "Package discovery is the pure core of automatic registration, a one-way pipeline of three stages:",
+      "loc": 581,
+      "testLoc": 261,
       "files": [
         {
           "name": "discovery.go",
-          "loc": 439
+          "loc": 562
+        },
+        {
+          "name": "exclusive.go",
+          "loc": 19
         }
       ],
-      "imports": 2,
-      "importedBy": 1,
+      "imports": 3,
+      "importedBy": 2,
       "x": 138.9,
       "y": 91,
       "z": 102
@@ -3018,15 +3026,19 @@
       "group": "domain",
       "module": "domain/discovery",
       "doc": "Package discovery is the pure attribution of what lives in the service roots (domain/layout) and of the runtime objects the host sees: every entry of a root down to its service level, and every compose project and container, gets exactly one verdict by the first rule that holds.",
-      "loc": 284,
-      "testLoc": 181,
+      "loc": 344,
+      "testLoc": 219,
       "files": [
         {
           "name": "discovery.go",
-          "loc": 284
+          "loc": 267
+        },
+        {
+          "name": "scope.go",
+          "loc": 77
         }
       ],
-      "imports": 3,
+      "imports": 6,
       "importedBy": 2,
       "x": -92.1,
       "y": -38.9,
@@ -3147,7 +3159,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 60,
+      "importedBy": 61,
       "x": 38,
       "y": 0,
       "z": 0
@@ -3768,8 +3780,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 85.1,
-      "y": 162.2,
+      "x": 90.5,
+      "y": 165.9,
       "z": 36
     },
     {
@@ -3818,6 +3830,28 @@
       "x": 57.8,
       "y": 63.3,
       "z": 270
+    },
+    {
+      "id": "internal/primitive/membership",
+      "layer": "L0 纯原语",
+      "level": 0,
+      "sub": 3,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package membership is the one rule of runtime object exclusivity both planes apply (the host agent's attribution, domain/discovery; the control plane's automatic registration, control/domain/discovery): a compose project and its containers belong to one service at most.",
+      "loc": 98,
+      "testLoc": 26,
+      "files": [
+        {
+          "name": "membership.go",
+          "loc": 98
+        }
+      ],
+      "imports": 0,
+      "importedBy": 2,
+      "x": 64.5,
+      "y": 191.9,
+      "z": 36
     },
     {
       "id": "internal/primitive/peercred",
@@ -3953,8 +3987,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 52.1,
-      "y": 181.2,
+      "x": 38.5,
+      "y": 165.9,
       "z": 36
     },
     {
@@ -4019,8 +4053,8 @@
       ],
       "imports": 0,
       "importedBy": 28,
-      "x": 52.1,
-      "y": 143.1,
+      "x": 64.5,
+      "y": 139.9,
       "z": 36
     },
     {
@@ -4132,7 +4166,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 6,
+      "importedBy": 7,
       "x": 0,
       "y": 0,
       "z": 108
@@ -4188,8 +4222,8 @@
       ],
       "imports": 1,
       "importedBy": 7,
-      "x": -113.2,
-      "y": 247.3,
+      "x": -116.5,
+      "y": 254.6,
       "z": 60
     },
     {
@@ -4306,8 +4340,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -327.9,
-      "y": 116.6,
+      "x": -335.4,
+      "y": 119.3,
       "z": 84
     },
     {
@@ -4642,7 +4676,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 914,
-      "testLoc": 10414,
+      "testLoc": 10460,
       "files": [
         {
           "name": "audit.go",
@@ -4703,8 +4737,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -385.3,
-      "y": -22.5,
+      "x": -393.3,
+      "y": -23,
       "z": 96
     },
     {
@@ -4729,8 +4763,8 @@
       ],
       "imports": 1,
       "importedBy": 32,
-      "x": -6.8,
-      "y": 233.9,
+      "x": -7.1,
+      "y": 241.9,
       "z": 48
     },
     {
@@ -6641,6 +6675,10 @@
     },
     {
       "from": "internal/control/app/service",
+      "to": "internal/control/domain/discovery"
+    },
+    {
+      "from": "internal/control/app/service",
       "to": "internal/control/domain/monitor"
     },
     {
@@ -6909,6 +6947,10 @@
     },
     {
       "from": "internal/control/domain/discovery",
+      "to": "internal/primitive/membership"
+    },
+    {
+      "from": "internal/control/domain/discovery",
       "to": "internal/validate"
     },
     {
@@ -7118,6 +7160,18 @@
     {
       "from": "internal/domain/discovery",
       "to": "internal/domain/machine"
+    },
+    {
+      "from": "internal/domain/discovery",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/domain/discovery",
+      "to": "internal/primitive/membership"
+    },
+    {
+      "from": "internal/domain/discovery",
+      "to": "internal/runtimes"
     },
     {
       "from": "internal/domain/discovery",
@@ -7693,10 +7747,10 @@
     }
   ],
   "stats": {
-    "packages": 153,
-    "loc": 86691,
-    "testLoc": 31887,
-    "edges": 704,
+    "packages": 154,
+    "loc": 87209,
+    "testLoc": 32024,
+    "edges": 709,
     "violations": 0,
     "unassigned": 0
   }

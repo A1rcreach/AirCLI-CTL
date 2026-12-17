@@ -72,7 +72,7 @@
 | `service.discovery.items` | admin-only |  | `{category, root}` |
 | `service.monitor.check` | service-op |  | `{name, window_seconds}` |
 | `service.monitor.observe` | admin-only |  | `{path}` |
-| `service.monitor.scan` | admin-only | 本地写 | `{}` |
+| `service.monitor.scan` | admin-only | 本地写 | `{all, roots, runtimes, path}` |
 | `session.exec` | internal | 流式 | `{session, service, cmd, user, tty, rows, cols}` |
 | `state.accounts` | internal |  | `{}` |
 | `state.authkeys` | internal |  | `{host_user}` |

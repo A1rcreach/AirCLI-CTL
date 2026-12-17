@@ -37,6 +37,7 @@ var Layers = []Layer{
 	// a pure leaf both planes' domains use (secret-looking text)
 	{"internal/primitive/redact", 0, 3, "L0 纯原语", nil},
 	{"internal/primitive/hashchain", 0, 3, "L0 纯原语", []string{"internal/primitive/sha256hex"}},
+	{"internal/primitive/membership", 0, 3, "L0 纯原语", nil},
 	{"internal/primitive/sha256hex", 0, 3, "L0 纯原语", nil},
 	// the input rules both planes hold the wire's values to (names, paths,
 	// text) and the syntax of secret references (pure leaves)
@@ -50,7 +51,7 @@ var Layers = []Layer{
 	{"internal/runtimes", 0, 9, "L0 运行时描述表", nil},
 
 	// L1 domain (pure).
-	{"internal/domain", 1, 1, "L1 领域", []string{"internal/runtimes", "internal/primitive/sha256hex", "internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact", "internal/primitive/hashchain"}},
+	{"internal/domain", 1, 1, "L1 领域", []string{"internal/runtimes", "internal/primitive/membership", "internal/primitive/sha256hex", "internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact", "internal/primitive/hashchain"}},
 
 	// L2 ports (interfaces + data types only)
 	{"internal/port", 2, 0, "L2 端口", []string{"internal/runtimes", "internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
@@ -89,7 +90,7 @@ var Layers = []Layer{
 	// the machine only through link intents to the host agent. The two planes
 	// share only internal/api, internal/fault and internal/primitive, and
 	// never import each other (rules control-imports and daemon-imports).
-	{"internal/control/domain", 1, 1, "控制面 L1 领域", []string{"internal/runtimes", "internal/primitive/sha256hex", "internal/control/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact", "internal/primitive/hashchain"}},
+	{"internal/control/domain", 1, 1, "控制面 L1 领域", []string{"internal/runtimes", "internal/primitive/membership", "internal/primitive/sha256hex", "internal/control/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/redact", "internal/primitive/hashchain"}},
 	{"internal/control/port", 2, 0, "控制面 L2 端口", []string{"internal/runtimes", "internal/control/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 	{"internal/control/adapter", 3, 1, "控制面 L3b 适配器", []string{"internal/runtimes", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/control/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/sandbox"}},
 	{"internal/control/app/module", 4, 0, "控制面 L4.0 底座", []string{"internal/runtimes", "internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},

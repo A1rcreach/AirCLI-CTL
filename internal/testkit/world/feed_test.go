@@ -44,7 +44,7 @@ var replayFixtures = map[string]struct {
 		publish: func(w *World) {
 			_ = w.Files.WriteFile(Root+"/replay-stray.txt", []byte("x"), 0o644, 0, 0)
 			var r api.MonitorScanInfo
-			_ = w.As("alice", api.OpServiceMonitorScan, api.Empty{}, &r)
+			_ = w.As("alice", api.OpServiceMonitorScan, api.MonitorScanParams{All: true}, &r)
 		},
 		snapshot: func(t *testing.T, w *World) string {
 			var out string
@@ -67,7 +67,7 @@ var replayFixtures = map[string]struct {
 		publish: func(w *World) {
 			_ = w.Files.WriteFile(Root+"/replay-chunk.txt", []byte("x"), 0o644, 0, 0)
 			var r api.MonitorScanInfo
-			_ = w.As("alice", api.OpServiceMonitorScan, api.Empty{}, &r)
+			_ = w.As("alice", api.OpServiceMonitorScan, api.MonitorScanParams{All: true}, &r)
 		},
 		snapshot: func(t *testing.T, w *World) string {
 			var out string

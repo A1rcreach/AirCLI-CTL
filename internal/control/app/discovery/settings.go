@@ -2,8 +2,10 @@ package discovery
 
 import ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 
-// The discovery settings.
+// The docker source's settings.
 const (
+	// Cadence is how often the docker source is listed (seconds).
+	Cadence ds.Key = "discovery.docker.cadence_seconds"
 	// Mode: auto registers a stable object, suggest only lists it, off
 	// does nothing automatic (neither registration nor removal).
 	Mode ds.Key = "discovery.docker.mode"
@@ -29,5 +31,6 @@ func (m *Module) Settings() ds.Set {
 		{Key: ExcludeNames, Scope: ds.System, Kind: ds.List, Pattern: `[A-Za-z0-9_.*?\[\]-]{1,128}`, MaxItems: 100, Default: "[]", Category: ds.Operations, Order: 52},
 		{Key: IncludeStopped, Scope: ds.System, Kind: ds.Bool, Default: "true", Category: ds.Operations, Order: 53},
 		{Key: GCGraceMinutes, Scope: ds.System, Kind: ds.Int, Min: 1, Max: 10080, Step: 1, Default: "60", Category: ds.Operations, Order: 54},
+		{Key: Cadence, Scope: ds.System, Kind: ds.Int, Min: 5, Max: 3600, Step: 1, Default: "30", Category: ds.Operations, Order: 55},
 	}}
 }

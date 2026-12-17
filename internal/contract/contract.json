@@ -3697,7 +3697,7 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "Empty"
+    "ref": "MonitorScanParams"
    },
    "result": {
     "kind": "ref",
@@ -8544,6 +8544,23 @@
     "optional": false
    },
    {
+    "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "roots",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
     "name": "stable_at",
     "type": {
      "kind": "integer"
@@ -12291,6 +12308,42 @@
     "name": "budget_ms",
     "type": {
      "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "MonitorScanParams": [
+   {
+    "name": "all",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "roots",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "runtimes",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
     },
     "optional": true
    }
@@ -18838,6 +18891,15 @@
    "default": 21,
    "min": 1,
    "max": 90,
+   "step": 1
+  },
+  {
+   "key": "discovery.docker.cadence_seconds",
+   "scope": "system",
+   "kind": "int",
+   "default": 30,
+   "min": 5,
+   "max": 3600,
    "step": 1
   },
   {

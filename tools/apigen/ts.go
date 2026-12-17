@@ -28,7 +28,6 @@ func typescript(doc Doc, fp string) []byte {
 	fmt.Fprintf(&b, "export const fingerprint = %q;\n\n", fp)
 	union(&b, "ErrorCode", doc.ErrorCodes)
 	union(&b, "ReasonCode", doc.ReasonCodes)
-	union(&b, "ServiceKind", doc.ServiceKinds)
 	keys := []string{}
 	for _, s := range doc.Settings {
 		keys = append(keys, s.Key)
@@ -75,8 +74,6 @@ func typescript(doc Doc, fp string) []byte {
 	fmt.Fprintf(&b, "export const messages = %s as const;\n", msgs)
 	exts, _ := json.MarshalIndent(doc.Extensions, "", "  ")
 	fmt.Fprintf(&b, "\nexport const extensions = %s as const;\n", exts)
-	kinds, _ := json.MarshalIndent(doc.ServiceKinds, "", "  ")
-	fmt.Fprintf(&b, "\nexport const serviceKinds = %s as const;\n", kinds)
 	panels, _ := json.MarshalIndent(doc.Panels, "", "  ")
 	fmt.Fprintf(&b, "\nexport const panels = %s as const;\n", panels)
 	return []byte(b.String())

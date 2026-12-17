@@ -114,8 +114,8 @@ func TestK_KubeRuntime(t *testing.T) {
 	if _, ok := seen["kube-system/coredns"]; ok {
 		t.Fatalf("a system namespace: %+v", seen)
 	}
-	deny(t, api.CodeSafetyCheck, "adm1", "service", "adopt", "--workload", "default/deployment/argo", "--name", "kargo", "--kind", "server", "--yes")
-	ok(t, "adm1", "service", "register", "kargo", "--kind", "server", "--workload", "default/deployment/argo", "--yes")
+	deny(t, api.CodeSafetyCheck, "adm1", "service", "adopt", "--workload", "default/deployment/argo", "--name", "kargo", "--yes")
+	ok(t, "adm1", "service", "register", "kargo", "--workload", "default/deployment/argo", "--yes")
 	defer q("service", "delete", "kargo")
 	deny(t, api.CodeConflict, "adm1", "service", "stop", "kargo", "--yes")
 
@@ -152,7 +152,7 @@ func TestK_KubeRuntime(t *testing.T) {
 func TestK_KubeAdopt(t *testing.T) {
 	defer kubeDown(t)
 	kubeReady(t)
-	adopt := []string{"service", "adopt", "--workload", "default/deployment/web", "--name", "kweb", "--kind", "server"}
+	adopt := []string{"service", "adopt", "--workload", "default/deployment/web", "--name", "kweb"}
 	dry := decode[api.ServiceAdoptResult](t, ok(t, "adm1", append(adopt, "--dry-run")...))
 	if k := dry.Spec.Runtime.Kube; k == nil || k.UID != fakekube.UID("deployment/default/web") || k.Replicas != 2 || dry.Spec.Desired.State != "running" {
 		t.Fatalf("dry run: %+v", dry.Spec)
@@ -195,7 +195,7 @@ func TestK_KubeAdopt(t *testing.T) {
 		t.Fatalf("logs: %+v", logs)
 	}
 
-	ok(t, "adm1", "service", "adopt", "--workload", "default/deployment/api", "--name", "kapi", "--kind", "server", "--yes")
+	ok(t, "adm1", "service", "adopt", "--workload", "default/deployment/api", "--name", "kapi", "--yes")
 	defer q("service", "delete", "kapi")
 	deny(t, api.CodeUnsupported, "adm1", "service", "stop", "kapi", "--yes")
 	deny(t, api.CodeUnsupported, "adm1", "service", "ext", "kube", "scale", "kapi", "--params", `{"replicas":2}`, "--yes")

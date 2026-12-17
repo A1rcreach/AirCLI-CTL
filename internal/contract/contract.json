@@ -2944,6 +2944,25 @@
     "ref": "DiscoveryConfigResult"
    }
   },
+  "service.discovery.ignore": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "DiscoveryIgnoreParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "DiscoveryIgnoreResult"
+   }
+  },
   "service.discovery.items": {
    "class": "admin-only",
    "effect": "read",
@@ -2961,6 +2980,63 @@
    "result": {
     "kind": "ref",
     "ref": "MonitorItemsResult"
+   }
+  },
+  "service.discovery.pending": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "DiscoveryPendingResult"
+   }
+  },
+  "service.discovery.run": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "DiscoveryRunResult"
+   }
+  },
+  "service.discovery.sync": {
+   "class": "internal",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "service"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceDiscoverySyncParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
    }
   },
   "service.enable": {
@@ -6910,6 +6986,44 @@
      "kind": "string"
     },
     "optional": true
+   },
+   {
+    "name": "docker",
+    "type": {
+     "kind": "ref",
+     "ref": "DockerCandidate"
+    },
+    "optional": true
+   },
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "CandidateRuntime": [
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "listed",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    }
   ],
   "CandidatesResult": [
@@ -6920,6 +7034,17 @@
      "elem": {
       "kind": "ref",
       "ref": "Candidate"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "runtimes",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "CandidateRuntime"
      }
     },
     "optional": false
@@ -8048,7 +8173,49 @@
   ],
   "DiscoveryConfigParams": [
    {
-    "name": "directories",
+    "name": "roots",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ServiceRoot"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "DiscoveryConfigResult": [
+   {
+    "name": "roots",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ServiceRoot"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "DiscoveryIgnoreParams": [
+   {
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "unignore",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "DiscoveryIgnoreResult": [
+   {
+    "name": "ignored",
     "type": {
      "kind": "array",
      "elem": {
@@ -8058,9 +8225,367 @@
     "optional": false
    }
   ],
-  "DiscoveryConfigResult": [
+  "DiscoveryObject": [
    {
-    "name": "directories",
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "project",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "anchors",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "rule",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "DiscoveryPendingItem": [
+   {
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "outcome",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "rule",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "image",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "members",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "anchors",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "stable_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "missing_since",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "DiscoveryPendingResult": [
+   {
+    "name": "mode",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ready",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "last_run",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "items",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DiscoveryPendingItem"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "DiscoveryRunResult": [
+   {
+    "name": "mode",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ready",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "registered",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "refreshed",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "removed",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "pending",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "skipped",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "errors",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "DockerCandidate": [
+   {
+    "name": "project",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "working_dir",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "config_files",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "image",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "exit_code",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "restart",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "auto_remove",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "oneoff",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "created",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "labels",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "members",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DockerMember"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "binds",
     "type": {
      "kind": "array",
      "elem": {
@@ -8136,6 +8661,50 @@
      }
     },
     "optional": false
+   }
+  ],
+  "DockerMember": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "component",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "exit_code",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "restart",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    }
   ],
   "DockerMount": [
@@ -10958,11 +11527,18 @@
     "optional": false
    },
    {
-    "name": "kind",
+    "name": "root",
     "type": {
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    },
    {
     "name": "name",
@@ -10979,9 +11555,40 @@
     "optional": false
    },
    {
-    "name": "service",
+    "name": "rule",
     "type": {
      "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "services",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "object",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "severity",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "truncated",
+    "type": {
+     "kind": "boolean"
     },
     "optional": true
    },
@@ -11035,11 +11642,29 @@
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "root",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
    }
   ],
   "MonitorItemsResult": [
    {
-    "name": "service",
+    "name": "roots",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ServiceRoot"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "items",
     "type": {
      "kind": "array",
      "elem": {
@@ -11050,23 +11675,12 @@
     "optional": false
    },
    {
-    "name": "external",
+    "name": "objects",
     "type": {
      "kind": "array",
      "elem": {
       "kind": "ref",
-      "ref": "MonitorItem"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "system",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "MonitorItem"
+      "ref": "DiscoveryObject"
      }
     },
     "optional": false
@@ -14483,11 +15097,18 @@
     "optional": false
    },
    {
-    "name": "kind",
+    "name": "home",
     "type": {
      "kind": "string"
     },
-    "optional": false
+    "optional": true
+   },
+   {
+    "name": "group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    },
    {
     "name": "dry_run",
@@ -14598,11 +15219,18 @@
     "optional": false
    },
    {
-    "name": "kind",
+    "name": "home",
     "type": {
      "kind": "string"
     },
-    "optional": false
+    "optional": true
+   },
+   {
+    "name": "group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    },
    {
     "name": "description",
@@ -14677,6 +15305,36 @@
      "kind": "string"
     },
     "optional": false
+   }
+  ],
+  "ServiceDiscoverySyncParams": [
+   {
+    "name": "action",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "service",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "object",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
    }
   ],
   "ServiceExec": [
@@ -14813,11 +15471,18 @@
     "optional": false
    },
    {
-    "name": "kind",
+    "name": "home",
     "type": {
      "kind": "string"
     },
-    "optional": false
+    "optional": true
+   },
+   {
+    "name": "group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    },
    {
     "name": "origin",
@@ -14825,6 +15490,20 @@
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "auto",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "pinned",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
    },
    {
     "name": "runtime",
@@ -15320,13 +15999,6 @@
     "optional": false
    },
    {
-    "name": "kind",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
     "name": "ref",
     "type": {
      "kind": "ref",
@@ -15417,6 +16089,60 @@
     "optional": true
    }
   ],
+  "ServiceRoot": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "pattern",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "mode",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "monitor_default",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "ignore",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "builtin",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
   "ServiceSelector": [
    {
     "name": "names",
@@ -15429,7 +16155,17 @@
     "optional": false
    },
    {
-    "name": "kinds",
+    "name": "homes",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "runtimes",
     "type": {
      "kind": "array",
      "elem": {
@@ -15544,11 +16280,18 @@
     "optional": false
    },
    {
-    "name": "kind",
+    "name": "home",
     "type": {
      "kind": "string"
     },
-    "optional": false
+    "optional": true
+   },
+   {
+    "name": "group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    },
    {
     "name": "description",
@@ -16599,6 +17342,17 @@
      "kind": "string"
     },
     "optional": true
+   },
+   {
+    "name": "roots",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ServiceRoot"
+     }
+    },
+    "optional": false
    }
   ],
   "StateLogsParams": [
@@ -17466,18 +18220,12 @@
   ]
  },
  "constants": {
+  "BuiltinServiceRoot": "services",
   "ChannelCTL": "ctl",
   "ChannelRemote": "remote",
   "SessionChannelPath": "/api/session/channel",
   "SessionProtocol": "airctl.session"
  },
- "service_kinds": [
-  "agents",
-  "container",
-  "server",
-  "system",
-  "workspace"
- ],
  "error_codes": [
   "AIR-COMMAND-FAILED",
   "AIR-CONFLICT",
@@ -17500,6 +18248,7 @@
   "anonymous",
   "authz-unavailable",
   "auto-correct",
+  "auto-discover",
   "auto-renew",
   "bad-envelope",
   "control-service",
@@ -17590,6 +18339,49 @@
    "default": 21,
    "min": 1,
    "max": 90,
+   "step": 1
+  },
+  {
+   "key": "discovery.docker.exclude_names",
+   "scope": "system",
+   "kind": "list",
+   "default": [],
+   "pattern": "[A-Za-z0-9_.*?\\[\\]-]{1,128}",
+   "max_items": 100
+  },
+  {
+   "key": "discovery.docker.gc_grace_minutes",
+   "scope": "system",
+   "kind": "int",
+   "default": 60,
+   "min": 1,
+   "max": 10080,
+   "step": 1
+  },
+  {
+   "key": "discovery.docker.include_stopped",
+   "scope": "system",
+   "kind": "bool",
+   "default": true
+  },
+  {
+   "key": "discovery.docker.mode",
+   "scope": "system",
+   "kind": "enum",
+   "default": "auto",
+   "values": [
+    "auto",
+    "suggest",
+    "off"
+   ]
+  },
+  {
+   "key": "discovery.docker.stable_seconds",
+   "scope": "system",
+   "kind": "int",
+   "default": 60,
+   "min": 0,
+   "max": 3600,
    "step": 1
   },
   {
@@ -18445,19 +19237,6 @@
    }
   },
   {
-   "key": "notify.monitor.external.title",
-   "params": [
-    {
-     "name": "subject",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Item no service covers: {subject}",
-    "zh-CN": "没有服务覆盖的内容：{subject}"
-   }
-  },
-  {
    "key": "notify.monitor.external_dep.title",
    "params": [
     {
@@ -18494,6 +19273,19 @@
    "text": {
     "en": "{detail}",
     "zh-CN": "{detail}"
+   }
+  },
+  {
+   "key": "notify.monitor.layout.title",
+   "params": [
+    {
+     "name": "subject",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Unexpected entry in the root: {subject}",
+    "zh-CN": "根目录下的意外内容：{subject}"
    }
   },
   {
@@ -18552,6 +19344,19 @@
    }
   },
   {
+   "key": "notify.monitor.stray_listener.title",
+   "params": [
+    {
+     "name": "subject",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Listener outside the services: {subject}",
+    "zh-CN": "服务之外的监听进程：{subject}"
+   }
+  },
+  {
    "key": "notify.monitor.symlink_escape.title",
    "params": [
     {
@@ -18562,6 +19367,19 @@
    "text": {
     "en": "Symlink leaves its directory: {subject}",
     "zh-CN": "符号链接指向目录之外：{subject}"
+   }
+  },
+  {
+   "key": "notify.monitor.unregistered.title",
+   "params": [
+    {
+     "name": "subject",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Directory no service covers: {subject}",
+    "zh-CN": "没有服务登记的目录：{subject}"
    }
   },
   {
@@ -18738,6 +19556,14 @@
    "text": {
     "en": "Automatic correction of a drifted service",
     "zh-CN": "自动纠正发生漂移的服务"
+   }
+  },
+  {
+   "key": "reason.auto-discover",
+   "params": [],
+   "text": {
+    "en": "Automatic registration of a discovered Docker object",
+    "zh-CN": "自动登记发现的 Docker 对象"
    }
   },
   {
@@ -19054,6 +19880,31 @@
    }
   },
   {
+   "key": "trace.home_not_selected",
+   "params": [
+    {
+     "name": "home",
+     "kind": "text"
+    },
+    {
+     "name": "rule",
+     "kind": "text"
+    },
+    {
+     "name": "service",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "{version} rule {rule} does not apply: service root {home} of service {service} is not selected",
+    "zh-CN": "{version} 第 {rule} 条规则不适用：没有选中服务 {service} 所在的服务根 {home}"
+   }
+  },
+  {
    "key": "trace.internal_allowed",
    "params": [
     {
@@ -19085,31 +19936,6 @@
    "text": {
     "en": "Internal task {principal} may not run {op}",
     "zh-CN": "内部任务 {principal} 不能执行 {op}"
-   }
-  },
-  {
-   "key": "trace.kind_not_selected",
-   "params": [
-    {
-     "name": "kind",
-     "kind": "text"
-    },
-    {
-     "name": "rule",
-     "kind": "text"
-    },
-    {
-     "name": "service",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} rule {rule} does not apply: kind {kind} of service {service} is not selected",
-    "zh-CN": "{version} 第 {rule} 条规则不适用：没有选中服务 {service} 的类型 {kind}"
    }
   },
   {
@@ -19301,27 +20127,6 @@
    }
   },
   {
-   "key": "trace.not_plain.system",
-   "params": [
-    {
-     "name": "rule",
-     "kind": "text"
-    },
-    {
-     "name": "service",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} rule {rule} does not apply: service {service} is not plain (kind system)",
-    "zh-CN": "{version} 第 {rule} 条规则不适用：服务 {service} 不是普通服务（系统服务）"
-   }
-  },
-  {
    "key": "trace.owner",
    "params": [
     {
@@ -19404,6 +20209,31 @@
    "text": {
     "en": "{version} rule {rule} does not apply: it does not list {op}",
     "zh-CN": "{version} 第 {rule} 条规则不适用：没有列出 {op}"
+   }
+  },
+  {
+   "key": "trace.runtime_not_selected",
+   "params": [
+    {
+     "name": "rule",
+     "kind": "text"
+    },
+    {
+     "name": "runtime",
+     "kind": "text"
+    },
+    {
+     "name": "service",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "{version} rule {rule} does not apply: runtime {runtime} of service {service} is not selected",
+    "zh-CN": "{version} 第 {rule} 条规则不适用：没有选中服务 {service} 的运行时 {runtime}"
    }
   },
   {

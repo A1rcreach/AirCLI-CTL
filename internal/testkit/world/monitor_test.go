@@ -26,6 +26,17 @@ func items(t *testing.T, w *World) api.MonitorItemsResult {
 	return r
 }
 
+// col is the items of one category.
+func col(r api.MonitorItemsResult, c string) []api.MonitorItem {
+	var out []api.MonitorItem
+	for _, it := range r.Items {
+		if it.Category == c {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 func paths(col []api.MonitorItem) string {
 	var out []string
 	for _, it := range col {
@@ -73,9 +84,9 @@ func TestMonitorItemsAndFindings(t *testing.T) {
 	if err := create(w, "alice", "a", nil); err != nil {
 		t.Fatal(err)
 	}
-	_ = w.Files.EnsureDir(Root+"/server/b", layout.ServiceMode, 1001, 1001)
+	_ = w.Files.EnsureDir(Root+"/services/b", layout.ServiceMode, 1001, 1001)
 	_ = w.Files.WriteFile(Root+"/stray.txt", []byte("x"), 0o644, 0, 0)
-	w.Tree.Link(Root+"/server/a/link", "/etc/shadow")
+	w.Tree.Link(Root+"/services/a/link", "/etc/shadow")
 	before := fsSnapshot(w)
 	users, _ := w.Accounts.Users()
 
@@ -84,27 +95,31 @@ func TestMonitorItemsAndFindings(t *testing.T) {
 		t.Fatalf("scan %+v", r)
 	}
 	it := items(t, w)
-	if paths(it.Service) != "server/a" || paths(it.External) != "server/b,stray.txt" || !strings.Contains(paths(it.System), ".airctl") {
-		t.Fatalf("columns: registered=%s unregistered=%s system=%s", paths(it.Service), paths(it.External), paths(it.System))
+	if paths(col(it, "service")) != "services/a" || paths(col(it, "unregistered")) != "services/b" {
+		t.Fatalf("columns: registered=%s unregistered=%s", paths(col(it, "service")), paths(col(it, "unregistered")))
 	}
 	var bob api.MonitorItemsResult
 	if err := w.As("bob", api.OpServiceDiscoveryItems, api.MonitorItemsParams{}, &bob); Code(err) != api.CodeDenied {
 		t.Fatalf("bob reads monitor items: %v", err)
 	}
 	fs := findings(t, w, true)
-	if f := finding(fs, "symlink_escape", Root+"/server/a/link"); f == nil || !strings.Contains(f.Detail, "/etc/shadow") {
+	if f := finding(fs, "symlink_escape", Root+"/services/a/link"); f == nil || !strings.Contains(f.Detail, "/etc/shadow") {
 		t.Fatalf("symlink escape missing: %+v", fs)
 	}
 	if w.Tree.Visited["/etc/shadow"] != 0 {
 		t.Fatal("the scan looked at the symlink target")
 	}
-	if finding(fs, "external", Root+"/server/b") == nil || finding(fs, "external", Root+"/stray.txt") == nil {
+	if finding(fs, "unregistered", Root+"/services/b") == nil {
 		t.Fatalf("unregistered findings: %+v", fs)
+	}
+	// an entry beside the service roots is one layout hint about the root
+	if f := finding(fs, "layout", Root); f == nil || !strings.Contains(f.Detail, "stray.txt") || f.Severity != "info" {
+		t.Fatalf("layout finding: %+v", fs)
 	}
 	for i := 0; i < 9; i++ {
 		scan(t, w)
 	}
-	if n := countEvents(t, w, "monitor.finding_raised", Root+"/server/b"); n != 1 {
+	if n := countEvents(t, w, "monitor.finding_raised", Root+"/services/b"); n != 1 {
 		t.Fatalf("finding announced %d times over 10 scans", n)
 	}
 	// report only: the filesystem and the accounts are untouched, and the
@@ -124,19 +139,19 @@ func TestMonitorItemsAndFindings(t *testing.T) {
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "a"}, nil)
 
 	// gone for two complete full scans → resolved
-	_ = w.Files.RemoveTree(Root + "/server/b")
+	_ = w.Files.RemoveTree(Root + "/services/b")
 	scan(t, w)
-	if finding(findings(t, w, true), "external", Root+"/server/b") == nil {
+	if finding(findings(t, w, true), "unregistered", Root+"/services/b") == nil {
 		t.Fatal("resolved after one scan")
 	}
 	scan(t, w)
-	if finding(findings(t, w, true), "external", Root+"/server/b") != nil {
+	if finding(findings(t, w, true), "unregistered", Root+"/services/b") != nil {
 		t.Fatal("not resolved after two scans")
 	}
-	if f := finding(findings(t, w, false), "external", Root+"/server/b"); f == nil || f.ResolvedAt == 0 {
+	if f := finding(findings(t, w, false), "unregistered", Root+"/services/b"); f == nil || f.ResolvedAt == 0 {
 		t.Fatalf("resolved finding not kept: %+v", f)
 	}
-	if paths(items(t, w).External) != "stray.txt" {
+	if paths(col(items(t, w), "unregistered")) != "" {
 		t.Fatal("removed item still listed")
 	}
 }
@@ -155,19 +170,19 @@ func TestMonitorTreeEventsAndOverflow(t *testing.T) {
 		t.Helper()
 		deadline := time.Now().Add(2 * time.Second)
 		for time.Now().Before(deadline) {
-			if strings.Contains(paths(items(t, w).External), want) {
+			if strings.Contains(paths(col(items(t, w), "unregistered")), want) {
 				return
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
 		t.Fatalf("%s not listed within 2s", want)
 	}
-	_ = w.Files.EnsureDir(Root+"/workspace/c", layout.ServiceMode, 0, 0)
-	w.Watcher.C <- spi.TreeEvent{Path: Root + "/workspace/c", Op: spi.TreeCreate}
-	wait("workspace/c")
-	_ = w.Files.EnsureDir(Root+"/workspace/d", layout.ServiceMode, 0, 0)
+	_ = w.Files.EnsureDir(Root+"/services/c", layout.ServiceMode, 0, 0)
+	w.Watcher.C <- spi.TreeEvent{Path: Root + "/services/c", Op: spi.TreeCreate}
+	wait("services/c")
+	_ = w.Files.EnsureDir(Root+"/services/d", layout.ServiceMode, 0, 0)
 	w.Watcher.C <- spi.TreeEvent{Path: Root, Op: spi.TreeOverflow}
-	wait("workspace/d")
+	wait("services/d")
 }
 
 // Monitor acceptance 4: an fd outside the service is an external
@@ -179,12 +194,12 @@ func TestMonitorExternalDependency(t *testing.T) {
 	}
 	w.Procs.Extra = []spi.ProcessInfo{{PID: 900, UID: 1001}}
 	w.Procs.Links = map[uint32][]spi.ProcessPath{900: {
-		{Path: Root + "/server/a", Source: spi.PathCwd, Detail: "cwd"},
+		{Path: Root + "/services/a", Source: spi.PathCwd, Detail: "cwd"},
 		{Path: "/usr/bin/python3", Source: spi.PathExe, Detail: "exe"},
 		{Path: "/srv/data/x", Source: spi.PathFD, Detail: "fd 7"},
 	}}
 	scan(t, w)
-	f := finding(findings(t, w, true), "external_dep", Root+"/server/a")
+	f := finding(findings(t, w, true), "external_dep", Root+"/services/a -> /srv/data/x")
 	if f == nil || f.Severity != "warning" || f.Declared || !strings.Contains(f.Detail, "/srv/data/x via process.fd") {
 		t.Fatalf("external dependency: %+v", findings(t, w, true))
 	}
@@ -197,7 +212,7 @@ func TestMonitorExternalDependency(t *testing.T) {
 		t.Fatal(err)
 	}
 	scan(t, w)
-	f = finding(findings(t, w, true), "external_dep", Root+"/server/a")
+	f = finding(findings(t, w, true), "external_dep", Root+"/services/a -> /srv/data/x")
 	if f == nil || f.Severity != "info" || !f.Declared {
 		t.Fatalf("declared dependency: %+v", f)
 	}
@@ -239,7 +254,7 @@ func TestMonitorScanBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 50; i++ {
-		_ = w.Files.WriteFile(Root+"/server/a/f"+string(rune('a'+i%26))+string(rune('a'+i/26)), nil, 0o640, 0, 0)
+		_ = w.Files.WriteFile(Root+"/services/a/f"+string(rune('a'+i%26))+string(rune('a'+i/26)), nil, 0o640, 0, 0)
 	}
 	w.App.Scheduler.Monitor.Limits = spi.ScanLimits{MaxEntries: 10}
 	if r := scan(t, w); r.Complete || r.Entries > 10 {
@@ -259,7 +274,7 @@ func TestMonitorIgnoresOwnTree(t *testing.T) {
 	for unit, text := range map[string]string{
 		"airctld.service":     "[Service]\nExecStart=" + bin + " daemon --config " + l.Config() + "\n",
 		"airctl.service":      "[Service]\nExecStart=" + bin + " ctl-service --config " + l.CTLServiceConfig() + "\n",
-		"stray-agent.service": "[Service]\nExecStart=" + Root + "/workspace/agent/run\n",
+		"stray-agent.service": "[Service]\nExecStart=" + Root + "/services/agent/run\n",
 	} {
 		if err := w.Files.WriteFile("/etc/systemd/system/"+unit, []byte(text), 0o644, 0, 0); err != nil {
 			t.Fatal(err)
@@ -269,7 +284,7 @@ func TestMonitorIgnoresOwnTree(t *testing.T) {
 	w.Procs.Links = map[uint32][]spi.ProcessPath{
 		910: {{Path: bin, Source: spi.PathExe, Detail: "exe"}, {Path: l.DB(), Source: spi.PathFD, Detail: "fd 5"}},
 		911: {{Path: l.GatewayProgram(), Source: spi.PathExe, Detail: "exe"}, {Path: l.Etc(), Source: spi.PathCwd, Detail: "cwd"}},
-		912: {{Path: Root + "/workspace/agent/run", Source: spi.PathExe, Detail: "exe"}},
+		912: {{Path: Root + "/services/agent/run", Source: spi.PathExe, Detail: "exe"}},
 	}
 	w.Procs.Listen = []spi.Listener{{Port: 320, PID: 911, UID: 1500, Unit: "airctl.service"}, {Port: 7446, PID: 910, UID: 0, Unit: "airctld.service"},
 		{Port: 9000, PID: 912, UID: 1001, Unit: "stray-agent.service"}}
@@ -280,7 +295,7 @@ func TestMonitorIgnoresOwnTree(t *testing.T) {
 			t.Errorf("AirCreach's own tree reported: %+v", f)
 		}
 	}
-	if finding(fs, "external_unit", "stray-agent.service") == nil || finding(fs, "external", Root+"/workspace/agent/run") == nil {
+	if finding(fs, "external_unit", "stray-agent.service") == nil || finding(fs, "stray_listener", Root+"/services/agent/run") == nil {
 		t.Fatalf("stray unit and listener: %+v", fs)
 	}
 }

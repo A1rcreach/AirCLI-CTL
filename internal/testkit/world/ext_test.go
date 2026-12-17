@@ -71,7 +71,7 @@ func TestDockerExtensions(t *testing.T) {
 		t.Fatalf("capabilities: %+v", caps)
 	}
 
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "seen", Kind: "container", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "seen"}}}, nil)
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "seen", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "seen"}}}, nil)
 	if err := w.As("alice", "service.ext.docker.pause", api.ExtServiceParams{Name: "seen"}, nil); Code(err) != api.CodeConflict {
 		t.Fatalf("pause of a registration: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestDockerExtensions(t *testing.T) {
 func TestDockerManaged(t *testing.T) {
 	w := New(t)
 	w.StartDocker(dockerState(), fakedocker.Options{})
-	spec := api.ServiceSpec{Name: "site", Kind: "container", Runtime: api.RuntimeSpec{Kind: "docker", Docker: &api.DockerSpec{
+	spec := api.ServiceSpec{Name: "site", Runtime: api.RuntimeSpec{Kind: "docker", Docker: &api.DockerSpec{
 		Image: "nginx:1.27", Env: map[string]string{"MODE": "prod"},
 		Ports:  []api.DockerPortSpec{{Container: 80, Host: 8081}},
 		Mounts: []api.DockerMountSpec{{Type: "bind", Source: "html", Target: "/usr/share/nginx/html", ReadOnly: true}, {Type: "volume", Source: "data", Target: "/data"}}}},
@@ -117,7 +117,7 @@ func TestDockerManaged(t *testing.T) {
 	if !ok || c.Labels["airctl.service"] != "site" || c.Status != "running" || !slices.Contains(c.Env, "MODE=prod") {
 		t.Fatalf("created container: %+v", c)
 	}
-	if ok, _ := w.Files.Exists(Root + "/container/site/html"); !ok {
+	if ok, _ := w.Files.Exists(Root + "/services/site/html"); !ok {
 		t.Fatal("no bind directory")
 	}
 	var show api.ServiceShowResult
@@ -137,7 +137,7 @@ func TestDockerManaged(t *testing.T) {
 	var exp api.ServiceExportResult
 	w.Must("bob", api.OpServiceExport, api.NameParams{Name: "site"}, &exp)
 	if !strings.HasPrefix(exp.Run, "docker run -d --name site --restart unless-stopped") || !strings.Contains(exp.Run, "-p 8081:80/tcp") ||
-		!strings.Contains(exp.Run, "source="+Root+"/container/site/html") || !strings.Contains(exp.Compose, "image: \"nginx:1.27\"") {
+		!strings.Contains(exp.Run, "source="+Root+"/services/site/html") || !strings.Contains(exp.Compose, "image: \"nginx:1.27\"") {
 		t.Fatalf("export:\n%s\n%s", exp.Run, exp.Compose)
 	}
 	w.Must("alice", api.OpServiceUninstall, api.ServiceUninstallParams{Name: "site"}, nil)

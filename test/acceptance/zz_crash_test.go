@@ -281,7 +281,7 @@ var (
 // crregStep registers crreg, a registration-only service (its unit does
 // not exist, no directory) that exists only in the host agent's registry.
 func crregStep() api.Step {
-	b, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "registered",
+	b, _ := json.Marshal(api.ServiceRegistration{Origin: "registered",
 		Ref:     api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: "crreg.service"}},
 		Monitor: api.MonitorTargets{Paths: []string{"/opt"}, Ports: []int{}, ExternalDeps: []string{}},
 		Dirs:    []string{}})
@@ -305,7 +305,7 @@ func crreloadUp(t *testing.T) {
 		}
 	}
 	if !registered(t, "crreload") {
-		b, _ := json.Marshal(api.ServiceRegistration{Kind: "server", Origin: "registered",
+		b, _ := json.Marshal(api.ServiceRegistration{Origin: "registered",
 			Ref:     api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: crreloadUnit}},
 			Monitor: api.MonitorTargets{Paths: []string{"/opt"}, Ports: []int{}, ExternalDeps: []string{}},
 			Dirs:    []string{}})
@@ -440,7 +440,7 @@ func crashCases(t *testing.T) []crashCase {
 	// crplan: installed and running; crdrop: installed with airctl's drop-in
 	crplanUp := func() {
 		reset("crplan.service")
-		q("service", "create", "crplan", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+		q("service", "create", "crplan", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 		q("service", "install", "crplan")
 		if a, _ := unitState(t, "crplan.service"); a != "active" {
 			q("service", "start", "crplan")
@@ -450,19 +450,19 @@ func crashCases(t *testing.T) []crashCase {
 	// directory, old enough to be adopted
 	crprocUp := func(t *testing.T) {
 		q("service", "delete", "crproc")
-		q("service", "create", "crproc", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "4343")
-		crprocID = nohupStart(t, root+"/server/crproc", "4343")
+		q("service", "create", "crproc", "--exec", "/usr/bin/sleep", "--exec", "4343")
+		crprocID = nohupStart(t, root+"/services/crproc", "4343")
 		waitAdoptable(t, crprocID.PID)
 	}
 	// crdock is the container komari adopted, on a fresh engine
 	crdockUp := func(t *testing.T) {
 		dockerReady(t)
-		q("service", "adopt", "--container", "komari", "--name", "crdock", "--kind", "container")
+		q("service", "adopt", "--container", "komari", "--name", "crdock")
 	}
 	// crkube is the deployment web adopted, on a fresh cluster
 	crkubeUp := func(t *testing.T) {
 		kubeReady(t)
-		q("service", "adopt", "--workload", "default/deployment/web", "--name", "crkube", "--kind", "server")
+		q("service", "adopt", "--workload", "default/deployment/web", "--name", "crkube")
 	}
 	crkubeDown := func(t *testing.T) {
 		q("service", "delete", "crkube")
@@ -480,7 +480,7 @@ func crashCases(t *testing.T) []crashCase {
 	}
 	crdropUp := func() {
 		reset("crdrop.service")
-		q("service", "create", "crdrop", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+		q("service", "create", "crdrop", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 		q("service", "install", "crdrop")
 	}
 	return []crashCase{
@@ -690,7 +690,7 @@ func crashCases(t *testing.T) []crashCase {
 			}
 		}},
 		{api.OpPlanApply, func(t *testing.T) {
-			q("service", "create", "crbk", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+			q("service", "create", "crbk", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 		}, []string{"%raw", "backup"}, func(t *testing.T, c bool) {
 			if a := root + "/.airctl/backups/services/crbk/" + crashArchive; exists(a) != c {
 				t.Errorf("archive %s present=%v, committed=%v", a, exists(a), c)
@@ -1099,7 +1099,7 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 	// Settle closes the request (interrupted with the unit still stopped,
 	// or ok with the exec_seq of the committed plan and the unit started).
 	_ = m.ResetFailed(ctx, "crapply.service")
-	q("service", "create", "crapply", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+	q("service", "create", "crapply", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 	q("service", "install", "crapply")
 	q("service", "desired-state", "set", "crapply", "--policy", "apply")
 	defer func() {
@@ -1162,7 +1162,7 @@ func TestCR_CTLSettlesInterrupted(t *testing.T) {
 	// with the exec_seq of the committed plan); the restarted service's
 	// next pass converges the unit either way.
 	_ = m.ResetFailed(ctx, "crauto.service")
-	q("service", "create", "crauto", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+	q("service", "create", "crauto", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 	q("service", "install", "crauto")
 	q("service", "desired-state", "set", "crauto", "--policy", "auto")
 	defer func() {

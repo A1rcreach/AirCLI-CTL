@@ -133,32 +133,35 @@ func UnitFiles(t *testing.T, u spi.UnitFiles, disk Disk) {
 
 // TreeScanner checks s on a tree it writes below root through disk.
 func TreeScanner(t *testing.T, s spi.TreeScanner, disk Disk, root string) {
-	for _, d := range []string{"server", "server/a", "server/a/data"} {
+	for _, d := range []string{"services", "services/a", "services/a/data"} {
 		must(t, "Mkdir "+d, disk.Mkdir(path.Join(root, d)))
 	}
-	must(t, "Write", disk.Write(path.Join(root, "server/a/data/f"), []byte("x"), 0o644))
+	must(t, "Write", disk.Write(path.Join(root, "services/a/data/f"), []byte("x"), 0o644))
 	must(t, "Write", disk.Write(path.Join(root, "stray"), []byte("x"), 0o600))
-	items, err := s.Items(context.Background(), root, []string{"server"})
+	items, err := s.Items(context.Background(), root, 2)
 	must(t, "Items", err)
 	got := map[string]spi.TreeItem{}
 	for _, it := range items {
 		got[it.Path] = it
 	}
-	if a, ok := got[path.Join(root, "server/a")]; !ok || a.Parent != "server" || a.Name != "a" || !a.IsDir {
+	if a, ok := got[path.Join(root, "services/a")]; !ok || a.Rel != "services/a" || a.Name != "a" || !a.IsDir {
 		t.Fatalf("Items: %+v", items)
 	}
-	if st, ok := got[path.Join(root, "stray")]; !ok || st.Parent != "" || st.IsDir || st.Mode != 0o600 {
+	if st, ok := got[path.Join(root, "stray")]; !ok || st.Rel != "stray" || st.IsDir || st.Mode != 0o600 {
 		t.Fatalf("Items: %+v", items)
 	}
-	if _, ok := got[path.Join(root, "server/a/data")]; ok {
-		t.Fatalf("Items went below the expanded directory: %+v", items)
+	if _, ok := got[path.Join(root, "services/a/data")]; ok {
+		t.Fatalf("Items went below its depth: %+v", items)
+	}
+	if _, err := s.Items(context.Background(), path.Join(root, "absent"), 1); !errors.Is(err, fault.NotFound) {
+		t.Fatalf("Items of an absent directory: %v", err)
 	}
 	seen := map[string]spi.EntryType{}
-	complete, err := s.Walk(context.Background(), path.Join(root, "server/a"), spi.ScanLimits{MaxDepth: 8, MaxEntries: 100}, nil, func(e spi.Entry) error {
+	complete, err := s.Walk(context.Background(), path.Join(root, "services/a"), spi.ScanLimits{MaxDepth: 8, MaxEntries: 100}, nil, func(e spi.Entry) error {
 		seen[e.Path] = e.Type
 		return nil
 	})
-	if err != nil || !complete || seen[path.Join(root, "server/a/data")] != spi.EntryDir || seen[path.Join(root, "server/a/data/f")] != spi.EntryFile {
+	if err != nil || !complete || seen[path.Join(root, "services/a/data")] != spi.EntryDir || seen[path.Join(root, "services/a/data/f")] != spi.EntryFile {
 		t.Fatalf("Walk: %v %v %v", seen, complete, err)
 	}
 	if _, err := s.Lstat(path.Join(root, "missing")); !errors.Is(err, fault.NotFound) {

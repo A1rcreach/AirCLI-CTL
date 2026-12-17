@@ -21,7 +21,7 @@ import (
 )
 
 // Contract declares the module to the composition root.
-var Contract = module.Contract{Module: "plan", Emits: []string{"plan"}, Requires: []module.Name{"owned.ledger", "audit.chain", "notify.notifier"}}
+var Contract = module.Contract{Module: "plan", Emits: []string{"plan"}, Requires: []module.Name{"owned.ledger", "audit.chain", "layout.roots", "notify.notifier"}}
 
 // Executor is a machine module: it performs the intents it names inside
 // a plan's operation. Check validates a step before anything of the plan

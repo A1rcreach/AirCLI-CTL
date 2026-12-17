@@ -8,13 +8,13 @@ import (
 var ops = Identity{User: "ops", Group: "ops"}
 
 func managed() Spec {
-	s := Spec{Name: "web", Kind: "server", Runtime: RuntimeSpec{Kind: RuntimeSystemd, Systemd: &SystemdSpec{Exec: Exec{Argv: []string{"bin/web", "--port", "8080"}}}}}
+	s := Spec{Name: "web", Runtime: RuntimeSpec{Kind: RuntimeSystemd, Systemd: &SystemdSpec{Exec: Exec{Argv: []string{"bin/web", "--port", "8080"}}}}}
 	s.Normalize(OriginManaged, ops)
 	return s
 }
 
 func registered() Spec {
-	s := Spec{Name: "ext", Kind: "server", Runtime: RuntimeSpec{Kind: RuntimeSystemd, Systemd: &SystemdSpec{Unit: UnitConfig{Name: "ext.service"}}},
+	s := Spec{Name: "ext", Runtime: RuntimeSpec{Kind: RuntimeSystemd, Systemd: &SystemdSpec{Unit: UnitConfig{Name: "ext.service"}}},
 		ListenPorts: []int{9000}}
 	s.Normalize(OriginRegistered, ops)
 	return s
@@ -45,7 +45,7 @@ func TestValidateMatrix(t *testing.T) {
 	base := map[Origin]func() Spec{
 		OriginManaged: managed,
 		OriginAdopted: func() Spec {
-			s := Spec{Name: "web", Kind: "server", Runtime: RuntimeSpec{Kind: RuntimeSystemd, Systemd: &SystemdSpec{Exec: Exec{Argv: []string{"/usr/bin/web"}}, Unit: UnitConfig{Name: "legacy.service"}}}}
+			s := Spec{Name: "web", Runtime: RuntimeSpec{Kind: RuntimeSystemd, Systemd: &SystemdSpec{Exec: Exec{Argv: []string{"/usr/bin/web"}}, Unit: UnitConfig{Name: "legacy.service"}}}}
 			s.Normalize(OriginAdopted, ops)
 			return s
 		},
@@ -110,7 +110,11 @@ func TestValidateMatrix(t *testing.T) {
 		{"registered needs a unit", OriginRegistered, func(s *Spec) { s.Runtime.Systemd.Unit.Name = "" }, false},
 		// Name
 		{"reserved name", OriginManaged, func(s *Spec) { s.Name = "airctl-x" }, false},
-		{"bad kind", OriginManaged, func(s *Spec) { s.Kind = "home" }, false},
+		{"bad home", OriginManaged, func(s *Spec) { s.Home = "../x" }, false},
+		{"group too deep", OriginManaged, func(s *Spec) { s.Group = "a/b/c" }, false},
+		{"group without home", OriginRegistered, func(s *Spec) { s.Group = "a" }, false},
+		{"registered with home", OriginRegistered, func(s *Spec) { s.Home = "services" }, false},
+		{"group", OriginManaged, func(s *Spec) { s.Group = "web/prod" }, true},
 		{"depends_on free text", OriginManaged, func(s *Spec) { s.DependsOn = []string{"no-such-service"} }, true},
 	}
 	for _, c := range cases {
@@ -187,7 +191,6 @@ func TestClassifyPlain(t *testing.T) {
 	}
 	for _, mut := range []func(*Record){
 		func(r *Record) { r.Spec.Runtime.Systemd.Run.User = "svc" },
-		func(r *Record) { r.Spec.Kind = "system" },
 		func(r *Record) { r.Spec.Runtime.Systemd.Unit.Hardening = HardeningRelaxed },
 		func(r *Record) { r.Origin = OriginAdopted },
 	} {

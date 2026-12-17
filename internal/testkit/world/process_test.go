@@ -29,7 +29,7 @@ func nohup(w *World, pid uint32, cwd string, uid, gid uint32, port int) {
 }
 
 func adoptProcess(w *World, user string, pid uint32, name string, env ...string) (api.ServiceAdoptResult, error) {
-	p := api.ServiceAdoptParams{Source: "process", Process: &api.ProcessRef{PID: pid}, Env: env, Name: name, Kind: "server", DryRun: true}
+	p := api.ServiceAdoptParams{Source: "process", Process: &api.ProcessRef{PID: pid}, Env: env, Name: name, DryRun: true}
 	var dry, res api.ServiceAdoptResult
 	if err := w.As(user, api.OpServiceAdopt, p, &dry); err != nil {
 		return dry, err
@@ -49,7 +49,7 @@ func TestProcessAdopt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir := Root + "/server/papp"
+	dir := Root + "/services/papp"
 	nohup(w, 4000, dir, ops.UID, ops.GID, 8080)
 	var cands api.CandidatesResult
 	w.Must("alice", api.OpServiceCandidates, api.Empty{}, &cands)
@@ -62,7 +62,7 @@ func TestProcessAdopt(t *testing.T) {
 		t.Fatalf("candidate: %+v %+v", c, c.Process)
 	}
 
-	p := api.ServiceAdoptParams{Source: "process", Process: &api.ProcessRef{PID: 4000}, Env: []string{"APP_MODE"}, Name: "papp", Kind: "server", DryRun: true}
+	p := api.ServiceAdoptParams{Source: "process", Process: &api.ProcessRef{PID: 4000}, Env: []string{"APP_MODE"}, Name: "papp", DryRun: true}
 	var dry api.ServiceAdoptResult
 	w.Must("alice", api.OpServiceAdopt, p, &dry)
 	sd := dry.Spec.Runtime.Systemd
@@ -96,7 +96,7 @@ func TestProcessAdopt(t *testing.T) {
 			t.Errorf("keep %s: %v", env, err)
 		}
 	}
-	if err := w.As("alice", api.OpServiceAdopt, api.ServiceAdoptParams{Source: "process", Process: &api.ProcessRef{PID: 4000}, Name: "other", Kind: "server", DryRun: true}, nil); Code(err) != api.CodeInvalid {
+	if err := w.As("alice", api.OpServiceAdopt, api.ServiceAdoptParams{Source: "process", Process: &api.ProcessRef{PID: 4000}, Name: "other", DryRun: true}, nil); Code(err) != api.CodeInvalid {
 		t.Fatalf("a process outside the service directory: %v", err)
 	}
 	if err := w.As("bob", api.OpServiceAdopt, p, nil); Code(err) != api.CodeDenied {
@@ -127,10 +127,10 @@ func TestProcessAdopt(t *testing.T) {
 func TestProcessHandoverRollback(t *testing.T) {
 	w := New(t)
 	ops, _ := w.Accounts.User("ops")
-	nohup(w, 5000, Root+"/server/pfail", ops.UID, ops.GID, 8081)
+	nohup(w, 5000, Root+"/services/pfail", ops.UID, ops.GID, 8081)
 
 	// the PID was reused between the dry run and the run
-	p := api.ServiceAdoptParams{Source: "process", Process: &api.ProcessRef{PID: 5000}, Name: "pfail", Kind: "server", DryRun: true}
+	p := api.ServiceAdoptParams{Source: "process", Process: &api.ProcessRef{PID: 5000}, Name: "pfail", DryRun: true}
 	var dry api.ServiceAdoptResult
 	w.Must("alice", api.OpServiceAdopt, p, &dry)
 	w.Procs.Extra[0].Start++
@@ -139,7 +139,7 @@ func TestProcessHandoverRollback(t *testing.T) {
 		t.Fatalf("a reused PID: %v", err)
 	}
 	w.Procs.Extra[0].Start--
-	w.Must("alice", api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: api.ServiceSpec{Name: "probe", Kind: "server",
+	w.Must("alice", api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: api.ServiceSpec{Name: "probe",
 		Runtime: api.RuntimeSpec{Kind: "systemd", Systemd: &api.SystemdSpec{Exec: api.ServiceExec{Argv: []string{"/usr/bin/sleep", "infinity"}}}}}}, nil)
 	key := "ctl:process-expect"
 	plan := api.Plan{RequestID: "req-" + key, Key: key, Subject: "probe", Steps: []api.Step{
@@ -166,7 +166,7 @@ func TestProcessHandoverRollback(t *testing.T) {
 
 	// under a process manager
 	w.Procs.Extra = append(w.Procs.Extra, spi.ProcessInfo{PID: 6000, PPID: 1, Start: 1, Age: time.Hour, Comm: "supervisord", Exe: "/usr/bin/python3"})
-	nohup(w, 6001, Root+"/server/psup", ops.UID, ops.GID, 8082)
+	nohup(w, 6001, Root+"/services/psup", ops.UID, ops.GID, 8082)
 	w.Procs.Extra[len(w.Procs.Extra)-2].PPID = 6000
 	if _, err := adoptProcess(w, "alice", 6001, "psup"); Code(err) != api.CodeSafetyCheck || !strings.Contains(err.Error(), "managed by supervisord") {
 		t.Fatalf("a supervised process: %v", err)
@@ -174,8 +174,8 @@ func TestProcessHandoverRollback(t *testing.T) {
 
 	// another account: the dry run says what is missing, the run is denied
 	carol := w.Accounts.AddUser("carol")
-	nohup(w, 7000, Root+"/server/pcarol", carol.UID, carol.GID, 8083)
-	p = api.ServiceAdoptParams{Source: "process", Process: &api.ProcessRef{PID: 7000}, Name: "pcarol", Kind: "server", DryRun: true}
+	nohup(w, 7000, Root+"/services/pcarol", carol.UID, carol.GID, 8083)
+	p = api.ServiceAdoptParams{Source: "process", Process: &api.ProcessRef{PID: 7000}, Name: "pcarol", DryRun: true}
 	w.Must("alice", api.OpServiceAdopt, p, &dry)
 	if !strings.Contains(fmt.Sprint(dry.Notes), "run-as grant") {
 		t.Fatalf("dry run notes: %v", dry.Notes)

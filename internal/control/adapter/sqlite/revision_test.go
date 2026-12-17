@@ -66,7 +66,7 @@ func TestRedeliveryVersion(t *testing.T) {
 	s := fresh(t)
 	ctx := context.Background()
 	if err := s.Write(ctx, func(tx port.Tx) error {
-		_, err := tx.(*txn).tx.Exec("INSERT INTO services(id,name,kind,origin,runtime,spec,monitor,revision,created_at,updated_at) VALUES('id1','web','server','managed','systemd','{}','{}',1,1,1)")
+		_, err := tx.(*txn).tx.Exec("INSERT INTO services(id,name,home,origin,runtime,spec,monitor,revision,created_at,updated_at) VALUES('id1','web','services','managed','systemd','{}','{}',1,1,1)")
 		if err != nil {
 			return err
 		}

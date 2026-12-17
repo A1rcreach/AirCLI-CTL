@@ -124,6 +124,7 @@ func (m *Module) Ops() []module.OpDef {
 	return append([]module.OpDef{
 		{Op: api.OpServiceCreate, Class: svcOp, Effect: w, Confirm: standard, Resource: m.createResource, Handler: m.create},
 		{Op: api.OpServiceRedeliver, Class: policy.Internal, Effect: w, Confirm: standard, Resource: redeliverResource, Handler: m.redeliverOne},
+		{Op: api.OpServiceDiscoverySync, Class: policy.Internal, Effect: w, Confirm: standard, Resource: one, Handler: m.syncDiscovered},
 		{Op: api.OpServiceUpdate, Class: svcOp, Effect: w, Confirm: standard, Resource: m.updateResource, Handler: m.update},
 		{Op: api.OpServiceDesiredStateSet, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.setDesired},
 		{Op: api.OpServiceDelete, Class: svcOp, Effect: w, Confirm: critical, Resource: one, Handler: m.delete},
@@ -168,6 +169,8 @@ func targetName(params any) string {
 		return p.Name
 	case *api.ExtServiceParams:
 		return p.Name
+	case *api.ServiceDiscoverySyncParams:
+		return p.Service
 	case *api.ExtKillParams:
 		return p.Name
 	case *api.ExtRemoveParams:

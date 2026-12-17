@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 )
 
@@ -66,6 +67,7 @@ type Store interface {
 type Tx interface {
 	RegistryRepo
 	MonitorRepo
+	LayoutRepo
 	OpRepo
 	AuditRepo
 	EventRepo
@@ -98,8 +100,15 @@ type MonitorRepo interface {
 	AddScan(s MonitorScan) (int64, error)
 	// LastScans returns the newest scans of a mode, newest first.
 	LastScans(mode string, n int) ([]MonitorScan, error)
-	GetMeta(key string) (string, error)
-	PutMeta(key, value string) error
+}
+
+// LayoutRepo stores the service roots (domain/layout). Owned by
+// app/layout.
+type LayoutRepo interface {
+	// ServiceRoots reads the configured roots; ok is false when none were
+	// ever configured (the layout's defaults apply).
+	ServiceRoots() (roots []layout.ServiceRoot, ok bool, err error)
+	PutServiceRoots(roots []layout.ServiceRoot) error
 }
 
 // OpRepo stores journal operations. Owned by app/journal.

@@ -11,12 +11,12 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
 )
 
-const svcCols = `id,name,kind,origin,runtime,spec,monitor,revision,installed,artifact_digest,note,created_at,updated_at`
+const svcCols = `id,name,home,grp,origin,auto,pinned,runtime,spec,monitor,revision,installed,artifact_digest,note,created_at,updated_at`
 
 func scanService(sc interface{ Scan(...any) error }) (service.Record, error) {
 	var r service.Record
-	var name, kind, runtime, spec, mon string
-	if err := sc.Scan(&r.ID, &name, &kind, &r.Origin, &runtime, &spec, &mon, &r.Revision, &r.Installed, &r.ArtifactDigest, &r.Note, &r.CreatedAt, &r.UpdatedAt); err != nil {
+	var name, home, grp, runtime, spec, mon string
+	if err := sc.Scan(&r.ID, &name, &home, &grp, &r.Origin, &r.Auto, &r.Pinned, &runtime, &spec, &mon, &r.Revision, &r.Installed, &r.ArtifactDigest, &r.Note, &r.CreatedAt, &r.UpdatedAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return r, fault.NotFound
 		}
@@ -28,7 +28,7 @@ func scanService(sc interface{ Scan(...any) error }) (service.Record, error) {
 	if err := json.Unmarshal([]byte(mon), &r.Monitor); err != nil {
 		return r, fmt.Errorf("corrupt monitor for %s: %w", name, err)
 	}
-	if r.Spec.Name != name || r.Spec.Kind != kind || string(r.Spec.Runtime.Kind) != runtime {
+	if r.Spec.Name != name || r.Spec.Home != home || r.Spec.Group != grp || string(r.Spec.Runtime.Kind) != runtime {
 		return r, fmt.Errorf("corrupt service row %s: columns disagree with the spec", name)
 	}
 	return r, nil
@@ -116,14 +116,14 @@ func (t *txn) PutService(r service.Record, expect int64) error {
 	}
 	s := r.Spec
 	if expect == 0 {
-		if _, err := t.exec(`INSERT INTO services(`+svcCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-			r.ID, s.Name, s.Kind, string(r.Origin), string(s.Runtime.Kind), string(spec), string(mon), 1, r.Installed, r.ArtifactDigest, r.Note, r.CreatedAt, r.UpdatedAt); err != nil {
+		if _, err := t.exec(`INSERT INTO services(`+svcCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+			r.ID, s.Name, s.Home, s.Group, string(r.Origin), r.Auto, r.Pinned, string(s.Runtime.Kind), string(spec), string(mon), 1, r.Installed, r.ArtifactDigest, r.Note, r.CreatedAt, r.UpdatedAt); err != nil {
 			return fmt.Errorf("%w: service %s exists", fault.Conflict, s.Name)
 		}
 		return t.bind(r)
 	}
-	n, err := t.exec(`UPDATE services SET kind=?,origin=?,runtime=?,spec=?,monitor=?,revision=?,installed=?,artifact_digest=?,note=?,updated_at=? WHERE name=? AND revision=?`,
-		s.Kind, string(r.Origin), string(s.Runtime.Kind), string(spec), string(mon), expect+1, r.Installed, r.ArtifactDigest, r.Note, r.UpdatedAt, s.Name, expect)
+	n, err := t.exec(`UPDATE services SET home=?,grp=?,origin=?,auto=?,pinned=?,runtime=?,spec=?,monitor=?,revision=?,installed=?,artifact_digest=?,note=?,updated_at=? WHERE name=? AND revision=?`,
+		s.Home, s.Group, string(r.Origin), r.Auto, r.Pinned, string(s.Runtime.Kind), string(spec), string(mon), expect+1, r.Installed, r.ArtifactDigest, r.Note, r.UpdatedAt, s.Name, expect)
 	if err != nil {
 		return err
 	}

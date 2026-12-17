@@ -168,11 +168,11 @@ func TestAdoptOverridesWithDropIn(t *testing.T) { // SEC-C2
 	w := New(t)
 	orig := "[Service]\nExecStart=/usr/bin/legacy\n"
 	_ = w.Files.WriteFile("/etc/systemd/system/legacy.service", []byte(orig), 0o644, 0, 0)
-	_ = w.Files.EnsureDir("/aircreach/server/legacy", 0o2770, 0, 1000)
+	_ = w.Files.EnsureDir("/aircreach/services/legacy", 0o2770, 0, 1000)
 	if err := create(w, "alice", "legacy", nil); err != nil {
 		t.Fatal(err)
 	}
-	adopt(t, w, "legacy.service", "legacy", "server")
+	adopt(t, w, "legacy.service", "legacy")
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "legacy"}, nil)
 	if got, _ := w.UnitFiles.Fragment("legacy.service"); string(got) != orig {
 		t.Fatalf("install changed the vendor unit: %q", got)
@@ -203,11 +203,11 @@ func TestUninstallAdoptedRestartChoice(t *testing.T) {
 	}
 	for _, n := range []string{"keep", "again"} {
 		_ = w.Files.WriteFile("/etc/systemd/system/"+n+".service", []byte("[Service]\nExecStart=/usr/bin/"+n+"\n"), 0o644, 0, 0)
-		_ = w.Files.EnsureDir("/aircreach/server/"+n, 0o2770, 0, 1000)
+		_ = w.Files.EnsureDir("/aircreach/services/"+n, 0o2770, 0, 1000)
 		if err := create(w, "alice", n, nil); err != nil {
 			t.Fatal(err)
 		}
-		adopt(t, w, n+".service", n, "server")
+		adopt(t, w, n+".service", n)
 		w.Must("alice", api.OpServiceInstall, api.NameParams{Name: n}, nil)
 		if _, err := w.Units.Start(context.Background(), n+".service"); err != nil {
 			t.Fatal(err)
@@ -266,9 +266,9 @@ func TestInstallNeverOverwritesForeignUnit(t *testing.T) {
 
 // adopt binds unit to the created service name as alice: a dry run, then
 // the adoption with its preview.
-func adopt(t *testing.T, w *World, unit, name, kind string) {
+func adopt(t *testing.T, w *World, unit, name string) {
 	t.Helper()
-	p := api.ServiceAdoptParams{Source: "unit", Ref: sdRef(unit), Name: name, Kind: kind, DryRun: true}
+	p := api.ServiceAdoptParams{Source: "unit", Ref: sdRef(unit), Name: name, DryRun: true}
 	var dry api.ServiceAdoptResult
 	w.Must("alice", api.OpServiceAdopt, p, &dry)
 	p.DryRun, p.Preview = false, dry.Preview

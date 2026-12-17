@@ -79,3 +79,24 @@ func TestDockerPhase(t *testing.T) {
 		}
 	}
 }
+
+// A member that finished normally (exit 0) neither degrades its project
+// nor keeps it from running; a crashed member does.
+func TestComposePhaseFinishedMember(t *testing.T) {
+	run, done, crashed := DockerState{Status: "running"}, DockerState{Status: "exited"}, DockerState{Status: "exited", ExitCode: 1}
+	for _, c := range []struct {
+		ms   []DockerState
+		want Phase
+	}{
+		{[]DockerState{run, done}, PhaseRunning},
+		{[]DockerState{run, run, done}, PhaseRunning},
+		{[]DockerState{run, crashed}, PhaseDegraded},
+		{[]DockerState{done, done}, PhaseStopped},
+		{[]DockerState{done, crashed}, PhaseFailed},
+		{nil, PhaseAbsent},
+	} {
+		if got, why := ComposePhase(c.ms); got != c.want {
+			t.Errorf("%+v: %s (%s), want %s", c.ms, got, why, c.want)
+		}
+	}
+}

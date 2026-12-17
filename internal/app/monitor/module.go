@@ -1,8 +1,11 @@
-// Package monitor is the read-only watch over the managed root: it lists
-// what lives there (registered vs unregistered), discovers external path
-// dependencies and reports each scan's findings to the control plane
-// (event monitor.scanned; control/app/monitor keeps them), and runs post-deploy
-// health checks. It reports only: none of its
+// Package monitor is the read-only watch over the service roots: it lists
+// what lives in them and attributes every entry and every runtime object
+// (domain/discovery: registered, covered, explained by a pending object,
+// unregistered), discovers external path dependencies, reports each
+// scan's findings to the control plane (event monitor.scanned;
+// control/app/monitor keeps them) and runs post-deploy health checks.
+// Entries directly under the root outside any service root are one
+// layout hint, never a finding each. It reports only: none of its
 // ports can change the host (archtest forbids Backend, Files, Accounts).
 package monitor
 
@@ -15,6 +18,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/discovery"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
@@ -35,7 +40,7 @@ var DefaultLimits = spi.ScanLimits{MaxDepth: 8, MaxEntries: 200000, Budget: 60 *
 var Contract = module.Contract{
 	Module:   "monitor",
 	Owns:     []string{"MonitorRepo"},
-	Requires: []module.Name{"service.registry", "notify.notifier"},
+	Requires: []module.Name{"service.registry", "layout.roots", "notify.notifier"},
 	Emits:    []string{"monitor"},
 }
 
@@ -49,11 +54,17 @@ type Services interface {
 	Resource(ctx context.Context, name string) (access.Resource, error)
 }
 
+// Roots is what the monitor reads of the service roots.
+type Roots interface {
+	Roots(ctx context.Context) ([]layout.ServiceRoot, error)
+}
+
 // Module is the monitor use-case module.
 type Module struct {
 	Env      module.Env
 	Store    port.UnitOfWork[Repo]
 	Services Services
+	Roots    Roots
 	Watcher  spi.TreeWatcher
 	Scanner  spi.TreeScanner
 	Procs    spi.Processes
@@ -62,10 +73,11 @@ type Module struct {
 	// Observers read a service's object (its unit's state, a
 	// container's state and mounts).
 	Observers spi.Observers
-	Log       *slog.Logger
-	Limits    spi.ScanLimits
-	// ExtraRoots are optional advanced discovery directories (default empty).
-	ExtraRoots []string
+	// Runtimes list the runtime objects (compose projects, containers)
+	// whose anchors explain directories.
+	Runtimes spi.Discoverers
+	Log      *slog.Logger
+	Limits   spi.ScanLimits
 	// Every is the full-scan period; Debounce delays an incremental scan
 	// after tree events.
 	Every    time.Duration
@@ -73,11 +85,12 @@ type Module struct {
 	// Sleep waits out a health-check window (tests shorten it).
 	Sleep func(ctx context.Context, d time.Duration) error
 
-	scanMu      sync.Mutex // one scan at a time
-	stampM      sync.Mutex
-	last        int64
-	rootsMu     sync.Mutex
-	rootsLoaded bool
+	scanMu  sync.Mutex // one scan at a time
+	stampM  sync.Mutex
+	last    int64
+	objMu   sync.Mutex
+	objects []discovery.ObjectVerdict // the last scan's object verdicts
+	rewatch chan struct{}
 }
 
 // Ops is the module's operation table (a scan writes only the module's
@@ -89,8 +102,6 @@ func (m *Module) Ops() []module.OpDef {
 	admin, none := access.AdminOnly, module.NoResource
 	return []module.OpDef{
 		{Op: api.OpServiceDiscoveryItems, Class: admin, Effect: module.Read, Resource: none, Handler: m.items},
-		{Op: api.OpServiceDiscoveryConfigGet, Class: admin, Effect: module.Read, Resource: none, Handler: m.discoveryConfigGet},
-		{Op: api.OpServiceDiscoveryConfigSet, Class: admin, Effect: module.Local, Resource: none, Handler: m.discoveryConfigSet},
 		{Op: api.OpServiceMonitorScan, Class: admin, Effect: module.Local, Resource: none, Handler: m.scanOp},
 		{Op: api.OpServiceMonitorCheck, Class: access.ServiceOp, Effect: module.Read, Resource: one, Handler: m.check},
 		{Op: api.OpServiceMonitorObserve, Class: admin, Effect: module.Read, Resource: none, Handler: m.observePath},
@@ -131,9 +142,66 @@ func (m *Module) log() *slog.Logger {
 	return m.Log
 }
 
+// RootsChanged watches and scans the service roots again (app/layout
+// calls it after an admin replaced them).
+func (m *Module) RootsChanged(context.Context) {
+	select {
+	case m.rewatchCh() <- struct{}{}:
+	default:
+	}
+}
+
+func (m *Module) rewatchCh() chan struct{} {
+	m.objMu.Lock()
+	defer m.objMu.Unlock()
+	if m.rewatch == nil {
+		m.rewatch = make(chan struct{}, 1)
+	}
+	return m.rewatch
+}
+
+// watch watches the root (its own entries: the layout hint) and every
+// service root down to its service level, merged into one channel that
+// closes with wctx.
+func (m *Module) watch(wctx context.Context) <-chan spi.TreeEvent {
+	type target struct {
+		dir   string
+		depth int
+	}
+	targets := []target{{m.Env.Layout.Root, 1}}
+	if roots, err := m.roots(wctx); err == nil {
+		for _, r := range roots {
+			targets = append(targets, target{r.Path, r.Depth()})
+		}
+	}
+	out := make(chan spi.TreeEvent, 64)
+	var wg sync.WaitGroup
+	for _, t := range targets {
+		ch, err := m.Watcher.Watch(wctx, t.dir, t.depth)
+		if err != nil {
+			m.log().Warn("monitor: tree watch unavailable; periodic scans only", "dir", t.dir, "err", err)
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for ev := range ch {
+				select {
+				case out <- ev:
+				case <-wctx.Done():
+					return
+				}
+			}
+		}()
+	}
+	go func() { wg.Wait(); close(out) }()
+	return out
+}
+
 // Run is the background loop: a full scan at start and every Every; tree
 // events trigger a debounced incremental scan; an overflow (lost events or
-// no watch left) triggers a full scan and a warning.
+// no watch left) triggers a full scan and a warning; a change of the
+// service roots watches the new ones and scans in full.
 func (m *Module) Run(ctx context.Context) {
 	every, deb := m.Every, m.Debounce
 	if every <= 0 {
@@ -142,19 +210,22 @@ func (m *Module) Run(ctx context.Context) {
 	if deb <= 0 {
 		deb = DefaultDebounce
 	}
-	events, err := m.Watcher.Watch(ctx, m.Env.Layout.Root, 2)
-	if err != nil {
-		m.log().Error("monitor: tree watch unavailable; periodic scans only", "err", err)
-	}
+	w := &rewatcher{m: m, ctx: ctx}
+	defer w.stop()
+	events := w.start()
 	m.full(ctx)
 	tick := time.NewTicker(every)
 	defer tick.Stop()
 	var debounce <-chan time.Time
+	rewatch := m.rewatchCh()
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+			m.full(ctx)
+		case <-rewatch:
+			events = w.start()
 			m.full(ctx)
 		case ev, ok := <-events:
 			if !ok {
@@ -180,5 +251,26 @@ func (m *Module) Run(ctx context.Context) {
 func (m *Module) full(ctx context.Context) {
 	if _, err := m.Full(ctx); err != nil && ctx.Err() == nil {
 		m.log().Error("monitor: full scan", "err", err)
+	}
+}
+
+// rewatcher holds the current watch: start replaces it (the service
+// roots changed), stop ends it.
+type rewatcher struct {
+	m      *Module
+	ctx    context.Context
+	cancel context.CancelFunc
+}
+
+func (w *rewatcher) start() <-chan spi.TreeEvent {
+	w.stop()
+	wctx, cancel := context.WithCancel(w.ctx)
+	w.cancel = cancel
+	return w.m.watch(wctx)
+}
+
+func (w *rewatcher) stop() {
+	if w.cancel != nil {
+		w.cancel()
 	}
 }

@@ -94,7 +94,7 @@ const (
 // Facts are the facts of a service a selector selects on.
 type Facts struct {
 	Name      string
-	Kind      string
+	Home      string // the service root it lives in ("" = none)
 	Origin    string
 	Runtime   string
 	RunUser   string
@@ -182,17 +182,19 @@ const (
 	ReasonAuthzUnavailable       = "authz-unavailable"
 	ReasonAutoRenew              = "auto-renew"
 	ReasonAutoCorrect            = "auto-correct"
+	ReasonAutoDiscover           = "auto-discover"
 	ReasonSecretRotated          = "secret-rotated"
 	ReasonInternalOp             = "internal-op"
 )
 
 // ReasonCodes are all the fixed reason words.
-var ReasonCodes = []string{ReasonAnonymous, ReasonSelf, ReasonAdmin, ReasonOwner, ReasonRole, ReasonUnknownOp, ReasonInternalOnly, ReasonNoAccount, ReasonNotOwner, ReasonNoRole, ReasonOutOfScope, ReasonAdminRequired, ReasonServiceInfoUnavailable, ReasonNoRule, ReasonAccountDisabled, ReasonAccountDeleted, ReasonAuthzUnavailable, ReasonAutoRenew, ReasonAutoCorrect, ReasonSecretRotated, ReasonInternalOp}
+var ReasonCodes = []string{ReasonAnonymous, ReasonSelf, ReasonAdmin, ReasonOwner, ReasonRole, ReasonUnknownOp, ReasonInternalOnly, ReasonNoAccount, ReasonNotOwner, ReasonNoRole, ReasonOutOfScope, ReasonAdminRequired, ReasonServiceInfoUnavailable, ReasonNoRule, ReasonAccountDisabled, ReasonAccountDeleted, ReasonAuthzUnavailable, ReasonAutoRenew, ReasonAutoCorrect, ReasonAutoDiscover, ReasonSecretRotated, ReasonInternalOp}
 
 // ServiceSelector selects the services a rule covers.
 type ServiceSelector struct {
 	Names     []string `json:"names"`      // empty = any
-	Kinds     []string `json:"kinds"`      // empty = any
+	Homes     []string `json:"homes"`      // service roots; empty = any
+	Runtimes  []string `json:"runtimes"`   // systemd|docker|kube; empty = any
 	PlainOnly bool     `json:"plain_only"` // only plain services
 }
 
@@ -221,8 +223,11 @@ func (s ServiceSelector) Selects(f Facts) (bool, Step) {
 	if len(s.Names) > 0 && !slices.Contains(s.Names, f.Name) {
 		return false, NewStep("trace.name_not_selected", "service", f.Name)
 	}
-	if len(s.Kinds) > 0 && !slices.Contains(s.Kinds, f.Kind) {
-		return false, NewStep("trace.kind_not_selected", "service", f.Name, "kind", f.Kind)
+	if len(s.Homes) > 0 && !slices.Contains(s.Homes, f.Home) {
+		return false, NewStep("trace.home_not_selected", "service", f.Name, "home", f.Home)
+	}
+	if len(s.Runtimes) > 0 && !slices.Contains(s.Runtimes, f.Runtime) {
+		return false, NewStep("trace.runtime_not_selected", "service", f.Name, "runtime", f.Runtime)
 	}
 	if s.PlainOnly && !f.Plain {
 		return false, notPlain(f)
@@ -237,8 +242,6 @@ func notPlain(f Facts) Step {
 		return NewStep("trace.not_plain.grants", "service", f.Name, "grants", strings.Join(f.Grants, ", "))
 	case f.Origin != "managed":
 		return NewStep("trace.not_plain.origin", "service", f.Name, "origin", f.Origin)
-	case f.Kind == "system":
-		return NewStep("trace.not_plain.system", "service", f.Name)
 	case f.Runtime != "systemd":
 		return NewStep("trace.not_plain.runtime", "service", f.Name, "runtime", f.Runtime)
 	case f.Hardening != "strict":

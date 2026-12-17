@@ -82,8 +82,11 @@ CREATE TRIGGER authz_account_deleted AFTER DELETE ON identity_accounts
 CREATE TABLE services(
   id TEXT NOT NULL UNIQUE,
   name TEXT PRIMARY KEY,
-  kind TEXT NOT NULL,
+  home TEXT NOT NULL DEFAULT '',
+  grp TEXT NOT NULL DEFAULT '',
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
+  auto INTEGER NOT NULL DEFAULT 0 CHECK(auto IN (0,1)),
+  pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0,1)),
   runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker','kube')),
   spec TEXT NOT NULL,
   monitor TEXT NOT NULL DEFAULT '{}',
@@ -92,6 +95,9 @@ CREATE TABLE services(
   artifact_digest TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE discovery_ignored(key TEXT PRIMARY KEY, by TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE discovery_seen(key TEXT PRIMARY KEY, first_seen INTEGER NOT NULL);
+CREATE TABLE discovery_missing(service TEXT PRIMARY KEY, since INTEGER NOT NULL);
 CREATE TABLE service_grants(
   service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK(kind IN ('run_as','sandbox')),
@@ -335,7 +341,7 @@ CREATE TABLE node_restore_chunks(
 
 // Tables are the tables of a fresh CTL database, in creation order.
 var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_oidc_keys", "identity_oidc_clients",
-	"identity_oidc_codes", "access_roles", "access_role_versions", "access_assignments", "services", "service_grants", "compose_versions",
+	"identity_oidc_codes", "access_roles", "access_role_versions", "access_assignments", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "compose_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
 	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_history", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "node_restore_chunks"}
 

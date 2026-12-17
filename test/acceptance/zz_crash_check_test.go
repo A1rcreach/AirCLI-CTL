@@ -45,7 +45,7 @@ func TestCR_PlanStartCheckRollsBack(t *testing.T) {
 	const unit, file = "crfail.service", "/etc/systemd/system/crfail.service.d/50-airctl.conf"
 	up := func() {
 		_ = m.ResetFailed(ctx, unit)
-		q("service", "create", "crfail", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+		q("service", "create", "crfail", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 		q("service", "install", "crfail")
 		if a, _ := unitState(t, unit); a != "active" {
 			q("service", "start", "crfail")

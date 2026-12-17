@@ -185,9 +185,8 @@ func NewWith(t *testing.T, o Options) *World {
 	w := &World{T: t, Layout: layout.Layout{Root: Root}, Opts: o}
 	w.Files = hostfake.NewFiles(Root, "/etc/systemd/system", "/lib/systemd/system", "/etc/ssh/sshd_config.d", "/etc/sudoers.d",
 		"/home/ops", "/home/alice", "/home/bob", "/usr/bin")
-	for k := range map[string]bool{"server": true, "workspace": true, "agents": true, "container": true, "system": true} {
-		_ = w.Files.EnsureDir(w.Layout.Kind(k), layout.KindMode, 0, 1000)
-	}
+	// the builtin service root, as admin install makes it
+	_ = w.Files.EnsureDir(w.Layout.Home(layout.BuiltinRoot), layout.HomeMode, 0, 1000)
 	w.Accounts = hostfake.NewAccounts(w.Files)
 	w.Accounts.AddUser("alice", "sudo")
 	w.Accounts.AddUser("bob")

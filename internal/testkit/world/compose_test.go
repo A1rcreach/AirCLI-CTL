@@ -54,7 +54,7 @@ func TestDockerComposeProject(t *testing.T) {
 	if !slices.ContainsFunc(cands.Candidates, func(c api.Candidate) bool { return c.Ref.Docker != nil && c.Ref.Docker.Project == "shop" }) {
 		t.Fatalf("candidates: %+v", cands)
 	}
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "shop", Kind: "container", Ref: ref}, nil)
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "shop", Ref: ref}, nil)
 	var info api.ServiceInfo
 	w.Must("alice", api.OpServiceStatus, api.NameParams{Name: "shop"}, &info)
 	n := info.Native
@@ -100,7 +100,7 @@ func TestDockerComposeProject(t *testing.T) {
 	}
 
 	// adopted: group actions, merged logs, the file written and versioned
-	p := api.ServiceAdoptParams{Source: "compose", Ref: ref, Name: "shop", Kind: "container", DryRun: true}
+	p := api.ServiceAdoptParams{Source: "compose", Ref: ref, Name: "shop", DryRun: true}
 	var dry api.ServiceAdoptResult
 	w.Must("alice", api.OpServiceAdopt, p, &dry)
 	p.DryRun, p.Preview = false, dry.Preview
@@ -180,7 +180,7 @@ func TestDockerComposeProject(t *testing.T) {
 	}
 	// the versions go with the service
 	w.Must("alice", api.OpServiceDelete, api.NameParams{Name: "shop"}, nil)
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "shop", Kind: "container", Ref: ref}, nil)
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "shop", Ref: ref}, nil)
 	w.Must("alice", api.OpServiceComposeHistory, api.NameParams{Name: "shop"}, &hist)
 	if len(hist.Versions) != 0 {
 		t.Fatalf("history after delete: %+v", hist)
@@ -197,7 +197,7 @@ func TestDockerComposePodman(t *testing.T) {
 	}
 	w.StartDocker(composeState(file), fakedocker.Options{Flavor: "podman"})
 	ref := api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Project: "shop"}}
-	p := api.ServiceAdoptParams{Source: "compose", Ref: ref, Name: "shop", Kind: "container", DryRun: true}
+	p := api.ServiceAdoptParams{Source: "compose", Ref: ref, Name: "shop", DryRun: true}
 	var dry api.ServiceAdoptResult
 	w.Must("alice", api.OpServiceAdopt, p, &dry)
 	p.DryRun, p.Preview = false, dry.Preview

@@ -18,13 +18,13 @@ import (
 )
 
 func createDemo(t *testing.T, name string) {
-	ok(t, "alice", "service", "create", name, "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity",
+	ok(t, "alice", "service", "create", name, "--exec", "/usr/bin/sleep", "--exec", "infinity",
 		"--rw-path", "data", "--yes")
 }
 
 func TestF_SVC_1to3_Lifecycle(t *testing.T) {
 	createDemo(t, "demo")
-	if m, o := stat(t, root+"/server/demo"); m != 0o2770 || o != "root:ops" {
+	if m, o := stat(t, root+"/services/demo"); m != 0o2770 || o != "root:ops" {
 		t.Fatalf("service dir %o %s", m, o)
 	}
 	ok(t, "alice", "service", "install", "demo", "--yes")
@@ -65,7 +65,7 @@ func TestF_SVC_1to3_Lifecycle(t *testing.T) {
 // and disable record intent, uninstall leaves systemd without the unit.
 func TestF_SVC_8_Contract(t *testing.T) {
 	createDemo(t, "ct")
-	deny(t, api.CodeConflict, "alice", "service", "create", "ct", "--kind", "server", "--exec", "/usr/bin/true", "--yes")
+	deny(t, api.CodeConflict, "alice", "service", "create", "ct", "--exec", "/usr/bin/true", "--yes")
 	ok(t, "alice", "service", "install", "ct", "--yes")
 	if r := updateSpec(t, "alice", "ct", func(s *api.ServiceSpec) { s.Runtime.Systemd.Exec.Argv = []string{"/usr/bin/sleep", "1001"} }); r.Code != 0 {
 		t.Fatalf("update: %s", r)
@@ -156,11 +156,11 @@ func TestF_SVC_4_Candidates(t *testing.T) {
 func TestF_SVC_5_AdoptOverridesWithDropIn(t *testing.T) {
 	orig := "[Service]\nExecStart=/usr/bin/sleep infinity\n"
 	writeUnit(t, "ext5.service", orig)
-	deny(t, api.CodeConflict, "alice", "service", "create", "ext5", "--kind", "server", "--exec", "/usr/bin/true", "--yes")
-	ok(t, "adm1", "service", "create", "ext5", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "1000", "--yes")
+	deny(t, api.CodeConflict, "alice", "service", "create", "ext5", "--exec", "/usr/bin/true", "--yes")
+	ok(t, "adm1", "service", "create", "ext5", "--exec", "/usr/bin/sleep", "--exec", "1000", "--yes")
 	deny(t, api.CodeConflict, "adm1", "service", "install", "ext5", "--yes") // never over an unadopted unit
-	deny(t, api.CodeDenied, "alice", "service", "adopt", "ext5.service", "--name", "ext5", "--kind", "server", "--yes")
-	ok(t, "adm1", "service", "adopt", "ext5.service", "--name", "ext5", "--kind", "server", "--yes")
+	deny(t, api.CodeDenied, "alice", "service", "adopt", "ext5.service", "--name", "ext5", "--yes")
+	ok(t, "adm1", "service", "adopt", "ext5.service", "--name", "ext5", "--yes")
 	ok(t, "adm1", "service", "install", "ext5", "--yes")
 	if readFile(t, "/etc/systemd/system/ext5.service") != orig {
 		t.Fatal("install wrote the vendor unit")
@@ -198,7 +198,7 @@ func TestF_SVC_5_AdoptOverridesWithDropIn(t *testing.T) {
 // that has drop-ins only, so airctl writes a minimal base unit (marker,
 // Description, [Install]); every setting is in the drop-in.
 func TestF_SVC_10_NativeServiceBaseAndDropIn(t *testing.T) {
-	ok(t, "alice", "service", "create", "nb7", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--yes")
+	ok(t, "alice", "service", "create", "nb7", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--yes")
 	ok(t, "alice", "service", "install", "nb7", "--yes")
 	base := readFile(t, "/etc/systemd/system/nb7.service")
 	if !strings.HasPrefix(base, "# airctl base unit") || strings.Contains(base, "[Service]") {
@@ -227,7 +227,7 @@ func TestF_SVC_6_Backup(t *testing.T) {
 }
 
 func TestF_SVC_7_Logs(t *testing.T) {
-	ok(t, "alice", "service", "create", "lg", "--kind", "server", "--exec", "/usr/bin/echo", "--exec", "hello-from-lg",
+	ok(t, "alice", "service", "create", "lg", "--exec", "/usr/bin/echo", "--exec", "hello-from-lg",
 		"--restart", "no", "--yes")
 	ok(t, "alice", "service", "install", "lg", "--yes")
 	for i := 0; i < 50; i++ {

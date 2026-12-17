@@ -2,7 +2,7 @@
 // tree is self-contained: everything AirCreach itself keeps lives below
 // its single own directory <root>/.airctl, so moving or backing up <root>
 // takes AirCreach with it. Next to .airctl under the root are only the
-// service kind directories. Outside the tree are only what the operating
+// managed service roots (roots.go; the builtin one is services). Outside the tree are only what the operating
 // system requires there: the systemd units (unit_dir), the runtime sockets
 // (/run) and the command link BinLink.
 //
@@ -12,8 +12,8 @@
 // ops (the shared group plain services run as).
 //
 //	<root>                                 root:root   0755
-//	<root>/<kind>                          root:ops    3770  sticky: members cannot replace others' entries
-//	<root>/<kind>/<name>                   root:ops    2770  service directory (ReadWritePaths)
+//	<root>/<home>                          root:ops    3770  a managed service root (roots.go); sticky: members cannot replace others' entries
+//	<root>/<home>/[<group>/]<name>         root:ops    2770  service directory (ReadWritePaths); group directories 3770 like the root
 //	<root>/.airctl                         root:root   0755  AirCreach's own directory
 //	  bin/                                 root:root   0755  airctl-<release> (0755): the release binaries
 //	  etc/                                 root:root   0751  config.json (root:root 0600), ctl-service.json (root:<ctl> 0640)
@@ -52,7 +52,7 @@ import (
 // Modes.
 const (
 	RootMode           = 0o755
-	KindMode           = 0o3770
+	HomeMode           = 0o3770 // a managed service root and its group directories
 	ServiceMode        = 0o2770
 	ServiceSubMode     = 0o2770
 	AirctlMode         = 0o755
@@ -233,6 +233,3 @@ func (l Layout) InstallSnapshots() string { return path.Join(l.Backups(), "insta
 
 // Tmp is the host agent's root-only scratch directory.
 func (l Layout) Tmp() string { return path.Join(l.Airctl(), "tmp") }
-
-// Kind returns <root>/<kind>.
-func (l Layout) Kind(kind string) string { return path.Join(l.Root, kind) }

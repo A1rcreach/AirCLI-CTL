@@ -153,8 +153,8 @@ func TestServiceCreateFromWeb(t *testing.T) {
 	const pw = "a long enough password"
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "bob", Password: pw}, nil)
 	_, b := login(t, w, "bob", pw)
-	spec := api.ServiceSpec{Name: "site", Kind: "server",
-		Runtime: api.RuntimeSpec{Kind: "systemd", Systemd: &api.SystemdSpec{Exec: api.ServiceExec{Argv: []string{"/aircreach/server/site/run"}}}}}
+	spec := api.ServiceSpec{Name: "site",
+		Runtime: api.RuntimeSpec{Kind: "systemd", Systemd: &api.SystemdSpec{Exec: api.ServiceExec{Argv: []string{"/aircreach/services/site/run"}}}}}
 	if e := webCall(w, b, api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: spec}, nil); e == nil || e.Code != api.CodeDenied {
 		t.Fatalf("bob created without a rule: %v", e)
 	}

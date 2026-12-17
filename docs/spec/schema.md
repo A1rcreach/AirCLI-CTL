@@ -11,7 +11,8 @@
 CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE services(
   name TEXT PRIMARY KEY,
-  kind TEXT NOT NULL,
+  home TEXT NOT NULL DEFAULT '',
+  grp TEXT NOT NULL DEFAULT '',
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
   runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker','kube')),
   ref TEXT NOT NULL,
@@ -24,9 +25,13 @@ CREATE TABLE services(
   updated_at INTEGER NOT NULL);
 CREATE TABLE fs_items(
   path TEXT PRIMARY KEY,
-  kind TEXT NOT NULL DEFAULT '', name TEXT NOT NULL DEFAULT '',
-  category TEXT NOT NULL CHECK(category IN ('service','external','system','ignored')),
-  service TEXT NOT NULL DEFAULT '',
+  root TEXT NOT NULL, grp TEXT NOT NULL DEFAULT '', name TEXT NOT NULL,
+  category TEXT NOT NULL CHECK(category IN ('service','explained','unregistered','group','ignored')),
+  rule TEXT NOT NULL DEFAULT '',
+  services TEXT NOT NULL DEFAULT '[]',
+  object TEXT NOT NULL DEFAULT '',
+  severity TEXT NOT NULL DEFAULT '',
+  truncated INTEGER NOT NULL DEFAULT 0,
   uid INTEGER NOT NULL, gid INTEGER NOT NULL, mode INTEGER NOT NULL, is_dir INTEGER NOT NULL,
   first_seen INTEGER NOT NULL, last_seen INTEGER NOT NULL,
   gone_at INTEGER NOT NULL DEFAULT 0);
@@ -133,8 +138,11 @@ CREATE TRIGGER authz_account_deleted AFTER DELETE ON identity_accounts
 CREATE TABLE services(
   id TEXT NOT NULL UNIQUE,
   name TEXT PRIMARY KEY,
-  kind TEXT NOT NULL,
+  home TEXT NOT NULL DEFAULT '',
+  grp TEXT NOT NULL DEFAULT '',
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
+  auto INTEGER NOT NULL DEFAULT 0 CHECK(auto IN (0,1)),
+  pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0,1)),
   runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker','kube')),
   spec TEXT NOT NULL,
   monitor TEXT NOT NULL DEFAULT '{}',
@@ -143,6 +151,9 @@ CREATE TABLE services(
   artifact_digest TEXT NOT NULL DEFAULT '',
   note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE discovery_ignored(key TEXT PRIMARY KEY, by TEXT NOT NULL, at INTEGER NOT NULL);
+CREATE TABLE discovery_seen(key TEXT PRIMARY KEY, first_seen INTEGER NOT NULL);
+CREATE TABLE discovery_missing(service TEXT PRIMARY KEY, since INTEGER NOT NULL);
 CREATE TABLE service_grants(
   service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
   kind TEXT NOT NULL CHECK(kind IN ('run_as','sandbox')),

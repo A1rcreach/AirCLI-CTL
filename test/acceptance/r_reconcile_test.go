@@ -218,7 +218,7 @@ func TestR_2_RunAsDriftOnlyReported(t *testing.T) {
 }
 
 func TestR_3_Ports(t *testing.T) {
-	ok(t, "alice", "service", "create", "r3", "--kind", "server", "--exec", helper, "--exec", "accept-listen",
+	ok(t, "alice", "service", "create", "r3", "--exec", helper, "--exec", "accept-listen",
 		"--exec", "18081", "--port", "18081", "--port", "18082", "--yes")
 	removeSvc(t, "r3")
 	ok(t, "alice", "service", "install", "r3", "--yes")

@@ -99,6 +99,7 @@ func TestInternalPrincipal(t *testing.T) {
 		module.RenewPrincipal:     {api.OpCertRenew, policy.ReasonAutoRenew},
 		module.ReconcilePrincipal: {api.OpReconcileCorrect, policy.ReasonAutoCorrect},
 		module.RotationPrincipal:  {api.OpServiceRedeliver, policy.ReasonSecretRotated},
+		module.DiscoveryPrincipal: {api.OpServiceDiscoverySync, policy.ReasonAutoDiscover},
 	}
 	for principal, want := range own {
 		in := module.InternalCaller(principal)

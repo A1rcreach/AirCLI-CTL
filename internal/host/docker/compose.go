@@ -84,11 +84,14 @@ func projectOf(r spi.Ref) (string, error) {
 
 // listed is a row of GET /containers/json.
 type listed struct {
-	ID     string `json:"Id"`
-	Names  []string
-	Image  string
-	State  string
-	Labels map[string]string
+	ID      string `json:"Id"`
+	Names   []string
+	Image   string
+	State   string
+	Status  string // "Exited (0) 3 hours ago"
+	Created int64
+	Labels  map[string]string
+	Mounts  []struct{ Type, Source string }
 }
 
 func (l listed) name() string {
@@ -96,6 +99,25 @@ func (l listed) name() string {
 		return ""
 	}
 	return strings.TrimPrefix(l.Names[0], "/")
+}
+
+// candidateOf is what discovery reads of a listed container (the
+// restart policy and auto removal come from its inspect).
+func candidateOf(c listed) *spi.DockerCandidate {
+	dc := &spi.DockerCandidate{Project: c.Labels[ComposeProject], Image: c.Image, Status: c.State, Created: c.Created,
+		Oneoff: c.Labels[ComposeOneoff] == "True", Labels: spi.PickLabels(c.Labels), ConfigFiles: []string{}, Binds: []string{}}
+	if dc.Project != "" {
+		if wd := c.Labels[ComposeWorkingDir]; filepath.IsAbs(wd) && filepath.Clean(wd) == wd {
+			dc.WorkingDir = wd
+		}
+		dc.ConfigFiles = configFiles(c.Labels)
+	}
+	for _, m := range c.Mounts {
+		if m.Type == "bind" && filepath.IsAbs(m.Source) && filepath.Clean(m.Source) == m.Source {
+			dc.Binds = append(dc.Binds, m.Source)
+		}
+	}
+	return dc
 }
 
 func (b *Backend) listAll(ctx context.Context) ([]listed, error) {

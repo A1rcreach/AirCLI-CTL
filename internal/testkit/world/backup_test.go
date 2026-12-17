@@ -95,7 +95,7 @@ func TestDockerBackupRestore(t *testing.T) {
 		t.Fatalf("restore across images: %v", err)
 	}
 	// registered: archived, never restored into
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "seen", Kind: "container", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "seen"}}}, nil)
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "seen", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "seen"}}}, nil)
 	w.Must("alice", api.OpServiceBackup, api.ServiceBackupParams{Name: "seen"}, &res)
 	if err := w.As("alice", api.OpServiceRestore, api.ServiceRestoreParams{Name: "seen", Archive: detail(res, "archive")}, nil); Code(err) != api.CodeConflict {
 		t.Fatalf("restore into a registered container: %v", err)
@@ -182,7 +182,7 @@ func TestDockerRemappedRestoreRebuildsContainer(t *testing.T) {
 	if !ok || c.Status != "running" || c.User != "999:999" {
 		t.Fatalf("installed: %+v", c)
 	}
-	bind := "/aircreach/container/cache/data"
+	bind := "/aircreach/services/cache/data"
 	e := w.Docker
 	e.SetData("bind:"+bind, map[string]string{"dump.rdb": "original"})
 	var res api.OpResult
@@ -229,7 +229,7 @@ func TestDockerRemappedRestoreRebuildsContainer(t *testing.T) {
 	if c.Status == "running" {
 		t.Fatalf("remapped restore must leave container stopped, got %s", c.Status)
 	}
-	newBind := "/aircreach/container/cache/data-b"
+	newBind := "/aircreach/services/cache/data-b"
 	foundNew := false
 	for _, m := range c.Mounts {
 		if m.Type == "bind" && m.Source == newBind && m.Destination == "/data" {

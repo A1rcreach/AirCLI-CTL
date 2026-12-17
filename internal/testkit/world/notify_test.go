@@ -10,6 +10,7 @@ import (
 	ctlport "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 )
 
 func notifyAdmins(w *World, key string) {
@@ -135,12 +136,12 @@ func TestNotifyChannelFailure(t *testing.T) {
 // Producers are wired: a new monitor finding reaches the admins' inbox.
 func TestMonitorFindingNotifiesAdmins(t *testing.T) {
 	w := New(t)
-	_ = w.Files.WriteFile(Root+"/stray.txt", []byte("x"), 0o644, 0, 0)
+	_ = w.Files.EnsureDir(Root+"/services/stray", layout.ServiceMode, 0, 0)
 	scan(t, w)
 	scan(t, w)
 	n := 0
 	for _, x := range list(t, w, "alice") {
-		if x.Topic == "monitor.external" && x.Subject == Root+"/stray.txt" {
+		if x.Topic == "monitor.unregistered" && x.Subject == Root+"/services/stray" {
 			n++
 		}
 	}

@@ -20,8 +20,9 @@ type TreeEvent struct {
 	Op   string
 }
 
-// TreeWatcher watches a tree shallowly (depth ≤ 2: the root, its kind
-// directories and their direct children). The channel closes with ctx.
+// TreeWatcher watches a tree shallowly (depth ≤ 3: the root and its
+// entries down to depth levels; a service root's service level). The
+// channel closes with ctx.
 type TreeWatcher interface {
 	Watch(ctx context.Context, root string, depth int) (<-chan TreeEvent, error)
 }
@@ -36,9 +37,10 @@ type ScanLimits struct {
 // TreeScanner reads a tree without following symlinks, crossing mounts
 // or opening any file for reading. Read-only.
 type TreeScanner interface {
-	// Items lists the root's direct entries and the direct children of
-	// the root's directories named in expand.
-	Items(ctx context.Context, root string, expand []string) ([]TreeItem, error)
+	// Items lists the entries below dir down to depth levels (1: its
+	// direct entries), without descending into symlinks; ErrNotFound
+	// when dir is absent.
+	Items(ctx context.Context, dir string, depth int) ([]TreeItem, error)
 	// Walk visits every entry below dir (dir excluded), not descending
 	// into excluded directories; complete is false when a limit stopped it.
 	Walk(ctx context.Context, dir string, l ScanLimits, exclude []string, fn func(Entry) error) (complete bool, err error)
@@ -65,11 +67,11 @@ type Entry struct {
 	LinkTarget string // symlinks only; never resolved
 }
 
-// TreeItem is one entry Items lists; Parent is the expanded directory's
-// name it lies in ("" for the root's own entries).
+// TreeItem is one entry Items lists; Rel is its path below the listed
+// directory ("a" for a direct entry, "a/b" one level down).
 type TreeItem struct {
 	Path     string
-	Parent   string
+	Rel      string
 	Name     string
 	UID, GID uint32
 	Mode     uint32

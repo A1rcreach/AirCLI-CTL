@@ -9,7 +9,7 @@ import (
 // words, each is reachable, and the trace names every held rule that did
 // not apply.
 func TestExplainReasons(t *testing.T) {
-	web := &Facts{Name: "web", Kind: "plain", Plain: true}
+	web := &Facts{Name: "web", Home: "plain", Plain: true}
 	svc := Resource{Kind: Service, Name: "web", Service: web}
 	bob := Subject{User: "bob", Roles: []string{"ops"}}
 	vs := []Version{{Role: "ops", Version: 4, Rules: []Rule{
@@ -60,7 +60,7 @@ func TestExplainReasons(t *testing.T) {
 	// the account words come from the authorizer's snapshot (authz), the
 	// internal principal's words from the authorizer too
 	for _, w := range ReasonCodes {
-		if !seen[w] && w != ReasonAccountDisabled && w != ReasonAccountDeleted && w != ReasonAuthzUnavailable && w != ReasonAutoRenew && w != ReasonAutoCorrect && w != ReasonSecretRotated && w != ReasonInternalOp {
+		if !seen[w] && w != ReasonAccountDisabled && w != ReasonAccountDeleted && w != ReasonAuthzUnavailable && w != ReasonAutoRenew && w != ReasonAutoCorrect && w != ReasonAutoDiscover && w != ReasonSecretRotated && w != ReasonInternalOp {
 			t.Errorf("reason %s never given", w)
 		}
 	}

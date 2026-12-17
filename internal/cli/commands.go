@@ -627,8 +627,11 @@ func selector(s api.ServiceSelector) string {
 	if len(s.Names) > 0 {
 		sel += " named " + strings.Join(s.Names, ",")
 	}
-	if len(s.Kinds) > 0 {
-		sel += " of kind " + strings.Join(s.Kinds, ",")
+	if len(s.Homes) > 0 {
+		sel += " in " + strings.Join(s.Homes, ",")
+	}
+	if len(s.Runtimes) > 0 {
+		sel += " on " + strings.Join(s.Runtimes, ",")
 	}
 	return sel
 }

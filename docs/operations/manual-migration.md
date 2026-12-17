@@ -41,7 +41,7 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 | 普通托管服务（type 不以 `-manual` 结尾，unit = `<name>.service`，由旧版生成） | `airctl service create NAME --kind K --exec …（逐个参数）--rw-path … --workdir … --env-path K=REL … --restart … [--port P]… [--monitor-path P]…`（也可写成 JSON 契约用 `--from-file`），然后 `airctl service install NAME`。因为 unit 已存在，create 需要管理员执行；install 会因"unit 已存在且未收编"被拒——先 `airctl service adopt NAME.service --name NAME --kind K`（先显示将记录的契约再确认；`--dry-run` 只显示）再 install。安装后对比新旧 unit（`airctl service unit NAME`）确认差异只在加固项。 |
 | 有运行身份 / 沙箱例外的服务 | 运行身份写进契约：create 时加 `--run-user U --run-group G`（沙箱例外：`--hardening relaxed`）；这样的契约不是普通服务，只有管理员或带 `--allow-privileged` 授权的组能创建。install 前：把服务目录改为 root 所有、组/他人不可写（M2），然后 `airctl service run-as grant NAME --user U --group G --reason …`（身份必须与契约一致）或 `sandbox grant NAME --reason …`。旧批准不沿用。 |
 | 旧 spec 的 `environment` 里有密钥（token/password 等）的服务 | 新契约拒绝明文密钥（AIR-SAFETY-CHECK，且不回显值）。先把密钥存成 secret：`airctl secret set NAME`（终端无回显输入；脚本用 `--from-stdin --yes`（stdin 承载值，确认只能用 `--yes`），绝不放命令行参数），再在 create 时去掉这些变量、改为 `--credential CRED=<secret 引用>,deliver=env:KEY`（或 `file` / `arg:N`）。install 时 unit 只写 `LoadCredentialEncrypted=`，值由 systemd 解密进服务私有的 `$CREDENTIALS_DIRECTORY`；env/arg 交付经 `airctl __credexec` 启动器注入（无 shell）。轮换：`airctl secret rotate NAME`（自动重渲染并重启所有绑定且已安装的服务），确认后 `airctl secret prune NAME` 删除旧版本。 |
-| `*-manual`（手工部署，如 komari compose、komari-agent 二进制） | `airctl service register NAME --kind K --unit U [--port P]… --monitor-path PATH… [--external-dep P]… [--run-user U --run-group G] --note "…"`（只登记不管理；compose 起的容器各自登记成一个服务：`airctl service register NAME --kind container --container C`；旧 `target` 写成第一个 `--monitor-path`；每个登记都要有 unit：靠 nohup/screen 跑、没有 unit 的进程先写成一个 unit 再登记，或不登记、只靠监控模块的路径与端口扫描） |
+| `*-manual`（手工部署，如 komari compose、komari-agent 二进制） | `airctl service register NAME --unit U [--port P]… --monitor-path PATH… [--external-dep P]… [--run-user U --run-group G] --note "…"`（只登记不管理；compose 起的容器各自登记成一个服务：`airctl service register NAME --container C`；旧 `target` 写成第一个 `--monitor-path`；每个登记都要有 unit：靠 nohup/screen 跑、没有 unit 的进程先写成一个 unit 再登记，或不登记、只靠监控模块的路径与端口扫描） |
 | 旧版收编过的外部 unit（`unit_origin = adopted`） | 新版没有旧备份：先用旧副本里的 `state/backups/<b>/<unit>.orig` 手工还原原文（`cp` + `daemon-reload`），再走"普通托管服务"那一行的 adopt 流程，让新版重新备份原文 |
 
 每个服务做完后：`airctl service status NAME` 无 drift（`airctl reconcile plan NAME` 没有偏差项；`airctl reconcile status` 显示主机代理循环最近一次保存的漂移，控制服务的表 `reconcile_drift` 不用动，首轮循环自动写入）；需要的话用 `airctl service desired-state set NAME --policy apply|auto` 补上策略（默认 report；`auto` 只对普通服务有效，否则 AIR-INVALID）；端口等监控范围属于契约，用 `airctl service show NAME --json` 取出 `spec`、修改后 `airctl service update NAME --from-file spec.json`；`airctl service candidates` 里不再出现已登记的旧 unit。
@@ -63,7 +63,7 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 2. 在 komari 面板里为本节点**重新生成 token**，旧 token 作废（旧 token 明文曾在旧 unit 的 argv 里）。
 3. `airctl secret set komari-agent/token --note "komari 面板节点 token"`（终端无回显输入新 token）。
 4. 旧登记/旧 unit：`airctl service register` 过的 komari-agent 先 `airctl service delete komari-agent`；旧 unit 停用：`systemctl disable --now komari-agent.service`。
-5. 重建：`airctl service create komari-agent --kind agents --run-user komari-agent --run-group komari-agent --exec /aircreach/agents/komari-agent/komari-agent --exec=-e --exec https://<面板地址> --credential token=<komari-agent/token 的引用>,deliver=env:AGENT_TOKEN --note "komari 监控 agent"`；把 `/aircreach/agents/komari-agent` 改为 root 所有、组/他人不可写；`airctl service run-as grant komari-agent --user komari-agent --group komari-agent --reason "komari agent 专用账号"`；`airctl service install komari-agent`。
+5. 重建：`airctl service create komari-agent --run-user komari-agent --run-group komari-agent --exec /aircreach/services/komari-agent/komari-agent --exec=-e --exec https://<面板地址> --credential token=<komari-agent/token 的引用>,deliver=env:AGENT_TOKEN --note "komari 监控 agent"`；把 `/aircreach/services/komari-agent` 改为 root 所有、组/他人不可写；`airctl service run-as grant komari-agent --user komari-agent --group komari-agent --reason "komari agent 专用账号"`；`airctl service install komari-agent`。
 6. 销毁旧材料：旧 unit 文件与旧收编原文备份（含旧 token 明文）用 `shred -u` 删除；确认 `rg -F '<旧 token 前 8 位>' /etc/systemd /aircreach/.system/state` 与 `journalctl | rg -F …` 都找不到。
 7. `airctl service status komari-agent` active、`airctl reconcile plan komari-agent` 无偏差、`airctl monitor check komari-agent` 通过、面板上节点在线。
 
@@ -222,7 +222,7 @@ airctl 不做改名迁移。升级前手工停用并删除旧的 `/etc/systemd/s
 
 `services.runtime` 的 CHECK 改为 `IN ('systemd','docker')`；契约与登记里的 `monitor.containers` 删除（容器改为各自登记成 docker 服务）。airctl 不做迁移，按下面手工处理（root）：
 
-1. 先记下用过 `--container` 的服务（`sqlite3 /aircreach/.airctl/data/control/ctl.db "SELECT name, json_extract(spec,'$.monitor.containers') FROM services WHERE json_array_length(json_extract(spec,'$.monitor.containers')) > 0;"`），§7.13 重建服务时对每个容器 `airctl service register NAME --kind container --container C`。
+1. 先记下用过 `--container` 的服务（`sqlite3 /aircreach/.airctl/data/control/ctl.db "SELECT name, json_extract(spec,'$.monitor.containers') FROM services WHERE json_array_length(json_extract(spec,'$.monitor.containers')) > 0;"`），§7.13 重建服务时对每个容器 `airctl service register NAME --container C`。
 2. 两边的 `services` 表在 §7.13 先归档、再删表按新 DDL 重建。
 3. 主机代理配置可选新段 `"runtimes": {"docker": {"socket": "/var/run/docker.sock"}}`（缺省就是这个路径；只管 rootful Docker）。
 4. 内部通道与 API 的变化（脚本要改）：`state.host` 不再带 `runtimes`，改读 `state.runtimes`（每次现探测）；新 op `runtime.list`、`runtime.start`、`runtime.docker.inventory`（CLI `airctl runtime list|start RUNTIME|docker inventory`）；`service create` 与 `service register` 的 `--container`（监控范围）删除，`service register --container C` 改为登记容器本身（与 `--unit` 二选一）；`native.docker.restart_policy` 叫 `restart`；角色 member 的预置模板加了 `runtime.list`（管理员会收到预置模板变化的提示）。
@@ -233,7 +233,7 @@ airctl 不做改名迁移。升级前手工停用并删除旧的 `/etc/systemd/s
 表结构不变。S2 登记的容器服务，契约 `runtime.docker` 里没有 `restart`（登记时读到的重启策略，reconcile 拿它比对）。airctl 不做迁移，升级后对每个容器服务手工重建：
 
 1. 列出它们：`airctl service list --json` 里 `runtime=docker` 的服务；
-2. 逐个 `airctl service delete NAME`（只忘记登记，容器不动），再 `airctl service register NAME --kind container --container C`，控制服务重新读 ID 与重启策略；
+2. 逐个 `airctl service delete NAME`（只忘记登记，容器不动），再 `airctl service register NAME --container C`，控制服务重新读 ID 与重启策略；
 3. 要让 airctl 启停的容器改用收养：`airctl service adopt --container C --name NAME --kind K`（先给出契约与期望运行态，确认后提交），不需要先 `service create`。
 
 内部通道与 API 的变化（脚本要改）：新的内部通道只读 `state.object`（参数 `ref`，读未登记对象的相位、原生状态与能力）；`service.adopt` 的 `source` 多了 `container`（`ref.kind=docker`，`ref.docker.name` 是容器名）；容器服务的 `service.start/stop/restart` 步骤的 `expect` 必须是登记的容器 ID；`state.service` 的结果多了 `replaced`。

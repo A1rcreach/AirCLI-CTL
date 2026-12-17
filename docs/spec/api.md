@@ -68,8 +68,8 @@
 | `plan.apply` | internal | 写（journal） 敏感 | `{request_id, idempotency_key, subject, target, revision, steps}` |
 | `plan.query` | admin-only |  | `{idempotency_key}` |
 | `service.discovery.config.get` | admin-only |  | `{}` |
-| `service.discovery.config.set` | admin-only | 本地写 | `{directories}` |
-| `service.discovery.items` | admin-only |  | `{category}` |
+| `service.discovery.config.set` | admin-only | 本地写 | `{roots}` |
+| `service.discovery.items` | admin-only |  | `{category, root}` |
 | `service.monitor.check` | service-op |  | `{name, window_seconds}` |
 | `service.monitor.observe` | admin-only |  | `{path}` |
 | `service.monitor.scan` | admin-only | 本地写 | `{}` |
@@ -246,7 +246,7 @@
 | `secret.rotate` | admin-only | 写 敏感 | `{name, value, note}` |
 | `secret.set` | admin-only | 写 敏感 | `{name, value, note}` |
 | `secret.show` | admin-only |  | `{name}` |
-| `service.adopt` | admin-only | 写 | `{source, ref, process, env, name, kind, dry_run, preview}` |
+| `service.adopt` | admin-only | 写 | `{source, ref, process, env, name, home, group, dry_run, preview}` |
 | `service.backup` | service-op | 写 | `{name, mounts}` |
 | `service.builtin.list` | role-read |  | `{}` |
 | `service.candidates` | admin-only |  | `{}` |
@@ -254,10 +254,14 @@
 | `service.compose.import` | service-op | 写 | `{name, note}` |
 | `service.compose.set` | admin-only | 写 | `{name, path, text, expect_version, note}` |
 | `service.compose.show` | service-op |  | `{name, version}` |
-| `service.create` | service-op | 写 | `{name, kind, description, runtime, listen_ports, desired, depends_on, monitor}` |
+| `service.create` | service-op | 写 | `{name, home, group, description, runtime, listen_ports, desired, depends_on, monitor}` |
 | `service.delete` | service-op | 写 | `{name}` |
 | `service.desired_state.set` | service-op | 写 | `{name, desired}` |
 | `service.disable` | service-op | 写 | `{name}` |
+| `service.discovery.ignore` | admin-only | 写 | `{key, unignore}` |
+| `service.discovery.pending` | admin-only |  | `{}` |
+| `service.discovery.run` | admin-only | 写 | `{}` |
+| `service.discovery.sync` | internal | 写 | `{action, service, object, revision}` |
 | `service.enable` | service-op | 写 | `{name}` |
 | `service.export` | role-read |  | `{name}` |
 | `service.ext.docker.backup.list` | role-read |  | `{name}` |
@@ -289,7 +293,7 @@
 | `service.monitor.findings` | admin-only |  | `{open}` |
 | `service.monitor.history` | admin-only |  | `{name, since, until, limit}` |
 | `service.redeliver` | internal | 写 | `{service, secret}` |
-| `service.register` | admin-only | 写 | `{name, kind, ref, run, ports, paths, external_deps, note}` |
+| `service.register` | admin-only | 写 | `{name, ref, run, ports, paths, external_deps, note}` |
 | `service.reload` | service-op | 写 | `{name}` |
 | `service.restart` | service-op | 写 | `{name}` |
 | `service.restore` | admin-only | 写 | `{name, archive, mounts, remaps}` |

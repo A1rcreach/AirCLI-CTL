@@ -125,7 +125,7 @@ func (m *Module) check(c *module.Call) (any, error) {
 		}
 	}
 	in.Paths = m.pathStates(rec.Monitor.Paths)
-	item := dm.Item{Path: rec.Dir(m.Env.Layout.Root), Kind: rec.Kind, Name: rec.Name, Service: rec.Name}
+	item := dm.Item{Path: rec.Dir(m.Env.Layout.Root), Root: rec.Home, Group: rec.Group, Name: rec.Name, Services: []string{rec.Name}}
 	var obs []dm.ObservedPath
 	for pid := range pids {
 		if ps, err := m.Procs.Paths(pid); err == nil {
@@ -155,7 +155,7 @@ func (m *Module) servicePIDs(rec machine.Service, unit string) map[uint32]bool {
 	}
 	dir := rec.Dir(m.Env.Layout.Root)
 	for _, p := range ps {
-		if (unit != "" && p.Unit == unit) || (unit == "" && p.Exe != "" && validate.Within(dir, p.Exe)) {
+		if (unit != "" && p.Unit == unit) || (unit == "" && dir != "" && p.Exe != "" && validate.Within(dir, p.Exe)) {
 			out[p.PID] = true
 		}
 	}

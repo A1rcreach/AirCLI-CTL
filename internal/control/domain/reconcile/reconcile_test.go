@@ -7,7 +7,7 @@ import (
 
 func target() Target {
 	return Target{Name: "web", Origin: OriginManaged, Unit: "web.service", Revision: 3, Rendered: true,
-		UnitDigest: "aaaaaaaaaaaaaaaa", ExecStart: []string{"/aircreach/server/web/run", "--port", "8080"},
+		UnitDigest: "aaaaaaaaaaaaaaaa", ExecStart: []string{"/aircreach/services/web/run", "--port", "8080"},
 		User: "ops", Group: "ops", UID: 1001, GID: 1001, Plain: true,
 		Desired: Desired{State: RunRunning, Enabled: ptr(true), Policy: PolicyReport},
 		Ports:   []int{8080}}
@@ -15,7 +15,7 @@ func target() Target {
 
 func observed() Observed {
 	return Observed{LoadState: "loaded", ActiveState: "active", SubState: "running", UnitFileState: "enabled",
-		UnitFile: FilePresent, UnitDigest: "aaaaaaaaaaaaaaaa", ExecStart: []string{"/aircreach/server/web/run", "--port", "8080"},
+		UnitFile: FilePresent, UnitDigest: "aaaaaaaaaaaaaaaa", ExecStart: []string{"/aircreach/services/web/run", "--port", "8080"},
 		User: "ops", Group: "ops", MainPID: 4242, Process: &Process{PID: 4242, UID: 1001, GID: 1001, Unit: "web.service"},
 		Listeners: map[int][]Owner{8080: {{PID: 4242, UID: 1001, Unit: "web.service"}}}}
 }
@@ -221,10 +221,10 @@ func TestExecutableAndSummary(t *testing.T) {
 
 func TestTargetFrom(t *testing.T) {
 	r := Record{Name: "web", Origin: OriginManaged, Installed: true, Revision: 4, InstalledDigest: "d",
-		Unit: "web.service", User: "ops", Group: "ops", UID: 7, GID: 8, ExecStart: []string{"/aircreach/server/web/run", "-v"},
+		Unit: "web.service", User: "ops", Group: "ops", UID: 7, GID: 8, ExecStart: []string{"/aircreach/services/web/run", "-v"},
 		Ports: []int{80}, Object: "c", ObjectKind: "container", Desired: Desired{State: RunRunning, Policy: PolicyAuto}, Plain: true}
 	tg := TargetFrom(r)
-	if !tg.Rendered || tg.UnitDigest != "d" || tg.ExecStart[0] != "/aircreach/server/web/run" || tg.UID != 7 ||
+	if !tg.Rendered || tg.UnitDigest != "d" || tg.ExecStart[0] != "/aircreach/services/web/run" || tg.UID != 7 ||
 		tg.Ports[0] != 80 || tg.Object != "c" || !tg.Plain || tg.Unit != "web.service" {
 		t.Fatalf("%+v", tg)
 	}

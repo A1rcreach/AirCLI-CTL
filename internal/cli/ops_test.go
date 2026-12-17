@@ -30,7 +30,8 @@ var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
 	// the reconciler's automatic correction (principal system:reconcile)
 	api.OpReconcileCorrect: true,
 	// the re-delivery after a secret rotation (principal system:secret-rotation)
-	api.OpServiceRedeliver: true,
+	api.OpServiceRedeliver:     true,
+	api.OpServiceDiscoverySync: true,
 	// the node session protocol: an enrolled node reports to its hub
 	api.OpNodeHeartbeat: true, api.OpNodeInventoryReport: true, api.OpNodeDesiredGet: true, api.OpNodeDesiredAck: true, api.OpNodeWorkReport: true,
 	// the control service asks for the promotion after resealing at its start

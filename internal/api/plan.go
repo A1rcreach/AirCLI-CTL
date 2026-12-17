@@ -277,7 +277,10 @@ type ProcessStop struct {
 // the directories to ensure. It carries no contract: the host agent watches,
 // observes and backs up from these facts only.
 type ServiceRegistration struct {
-	Kind   string     `json:"kind"`   // server|workspace|agents|container|system: the directory root/<kind>/<name>
+	// Home and Group place the service directory <root>/<home>/[<group>/]<name>
+	// in a managed service root ("" for a service without a directory).
+	Home   string     `json:"home,omitempty"`
+	Group  string     `json:"group,omitempty"`
 	Origin string     `json:"origin"` // managed|adopted|registered
 	Ref    RuntimeRef `json:"ref"`    // the object in its runtime
 	// Installed is whether the control service has installed airctl's
@@ -292,15 +295,22 @@ type ServiceRegistration struct {
 	Program string         `json:"program"`
 	Monitor MonitorTargets `json:"monitor"`
 	// Dirs are subdirectories of the service directory (relative paths,
-	// parents first) the host agent ensures, owned by the ops group; the kind
-	// and service directories are always ensured for a service with a
+	// parents first) the host agent ensures, owned by the ops group; the root,
+	// group and service directories are always ensured for a service with a
 	// directory (managed, adopted). Created ones go again on rollback.
 	Dirs []string `json:"dirs"`
 }
 
 // MonitorTargets is what the host agent's monitor attributes to a service.
 type MonitorTargets struct {
-	Paths        []string `json:"paths"`
+	// Enabled is whether the service's behavior is checked (its external
+	// dependencies and declared paths); coverage of directories holds
+	// either way.
+	Enabled bool     `json:"enabled"`
+	Paths   []string `json:"paths"`
+	// Anchors are the paths derived from the runtime object (a compose
+	// project's working directory, a container's bind sources).
+	Anchors      []string `json:"anchors"`
 	Ports        []int    `json:"ports"`
 	ExternalDeps []string `json:"external_deps"`
 }

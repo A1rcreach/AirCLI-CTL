@@ -26,12 +26,12 @@ func TestP_PolicyRoles(t *testing.T) {
 		t.Fatalf("deployer: %+v", dep)
 	}
 
-	ok(t, "alice", "service", "create", "pg1", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--yes")
+	ok(t, "alice", "service", "create", "pg1", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--yes")
 	ok(t, "alice", "service", "install", "pg1", "--yes")
 	// bob holds member only; ops holds the deployer start/stop/restart/backup rule
 	ok(t, "bob", "service", "status", "pg1")
 	deny(t, api.CodeDenied, "bob", "service", "stop", "pg1", "--yes")
-	deny(t, api.CodeDenied, "bob", "service", "create", "pg2", "--kind", "server", "--exec", "/usr/bin/true", "--yes")
+	deny(t, api.CodeDenied, "bob", "service", "create", "pg2", "--exec", "/usr/bin/true", "--yes")
 	ok(t, "ops", "service", "stop", "pg1", "--yes")
 	ok(t, "ops", "service", "start", "pg1", "--yes")
 	deny(t, api.CodeDenied, "ops", "service", "uninstall", "pg1", "--yes")

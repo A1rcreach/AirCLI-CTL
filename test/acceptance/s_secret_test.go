@@ -134,8 +134,8 @@ func TestS_1_SecretDeliveredRotatedNeverLeaked(t *testing.T) {
 	if out, err := sh("systemd-creds", "decrypt", "--name=", cred, "-"); err != nil || out != first {
 		t.Fatalf("decrypt: %v", err)
 	}
-	result := root + "/server/sec1/data/result"
-	run("", "service", "create", "sec1", "--kind", "server", "--exec", helper, "--exec", "accept-cred", "--exec", result,
+	result := root + "/services/sec1/data/result"
+	run("", "service", "create", "sec1", "--exec", helper, "--exec", "accept-cred", "--exec", result,
 		"--rw-path", "data", "--credential", "token=secret://sec/token,deliver=env:AGENT_TOKEN", "--yes")
 	t.Cleanup(func() {
 		_ = as("adm1", "service", "uninstall", "sec1", "--yes")

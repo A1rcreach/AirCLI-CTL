@@ -47,6 +47,7 @@ type Tx interface {
 	NodeRepo
 	ACMERepo
 	MonitorRepo
+	DiscoveryRepo
 }
 
 // CursorRepo keeps how far the control service has read a stream of the

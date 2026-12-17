@@ -131,6 +131,9 @@ func setup() {
 	// up through ctl.sock once it runs; it starts the gateway
 	// (gateway.program, airctl-fakecaddy) as its child
 	startCTLService()
+	// the suite registers and adopts its Docker objects itself: discovery
+	// only suggests (automatic registration is covered by the world tests)
+	fmt.Print(must(filepath.Join(binDir, "airctl"), "setting", "system", "set", "discovery.docker.mode", "suggest", "--yes"))
 	// Accounts of the own account store, bound to the host users: adm1
 	// is admin; ops holds user and the test role deployer (start/stop/
 	// restart/backup/check on plain services; no role is preset besides

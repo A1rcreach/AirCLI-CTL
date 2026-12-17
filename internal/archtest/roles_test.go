@@ -143,7 +143,7 @@ func neverGranted(t *testing.T, classes map[string]policy.Class, op string) {
 	}
 	forged := []policy.Rule{{Ops: append([]string{op}, wildcards(op)...)}}
 	vs := []policy.Version{{Role: "forged", Version: 1, Rules: forged}}
-	res := policy.Resource{Kind: policy.Service, Name: "web", Service: &policy.Facts{Name: "web", Kind: "plain", Plain: true}}
+	res := policy.Resource{Kind: policy.Service, Name: "web", Service: &policy.Facts{Name: "web", Home: "plain", Plain: true}}
 	d, _ := policy.Evaluate(policy.Request{Subject: policy.Subject{User: "bob", Roles: []string{"forged"}}, Op: op, Class: classes[op], Resource: res}, vs)
 	if d.Allow {
 		t.Errorf("a stored rule granted %s (class %s): %+v", op, classes[op], d)

@@ -48,11 +48,11 @@ func TestLifecycleFollowsCapabilities(t *testing.T) {
 func TestReloadAndStats(t *testing.T) {
 	w := New(t)
 	_ = w.Files.WriteFile("/etc/systemd/system/legacy.service", []byte("[Service]\nExecStart=/usr/bin/legacy\nExecReload=/bin/kill -HUP $MAINPID\n"), 0o644, 0, 0)
-	_ = w.Files.EnsureDir("/aircreach/server/legacy", 0o2770, 0, 1000)
+	_ = w.Files.EnsureDir("/aircreach/services/legacy", 0o2770, 0, 1000)
 	if err := create(w, "alice", "legacy", nil); err != nil {
 		t.Fatal(err)
 	}
-	adopt(t, w, "legacy.service", "legacy", "server")
+	adopt(t, w, "legacy.service", "legacy")
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "legacy"}, nil)
 	if unitActive(w, "legacy.service") != "active" {
 		w.Must("alice", api.OpServiceStart, api.NameParams{Name: "legacy"}, nil)
@@ -96,13 +96,13 @@ func TestLogsCursor(t *testing.T) {
 	}
 }
 
-// service.candidates lists the units no service records, airctl's own
-// blocked; an adoption needs a dry run's preview, and a preview goes
+// service.candidates lists the units with the service that claims each
+// (airctl's own blocked); an adoption needs a dry run's preview, and a preview goes
 // stale when the record changes.
 func TestCandidatesAndAdoptPreview(t *testing.T) {
 	w := New(t)
 	_ = w.Files.WriteFile("/etc/systemd/system/legacy.service", []byte("[Service]\nExecStart=/usr/bin/legacy\n"), 0o644, 0, 0)
-	_ = w.Files.EnsureDir("/aircreach/server/legacy", 0o2770, 0, 1000)
+	_ = w.Files.EnsureDir("/aircreach/services/legacy", 0o2770, 0, 1000)
 	w.Permit("bob", "service.*")
 	installed(t, w, "web")
 	var c api.CandidatesResult
@@ -117,8 +117,8 @@ func TestCandidatesAndAdoptPreview(t *testing.T) {
 	if l, ok := find("legacy.service"); !ok || l.Blocked != "" || l.Source != "unit" {
 		t.Fatalf("legacy: %+v %v", l, ok)
 	}
-	if _, ok := find("web.service"); ok {
-		t.Fatal("a service's own unit is a candidate")
+	if own, ok := find("web.service"); !ok || own.Service != "web" {
+		t.Fatalf("a service's own unit names its service: %+v %v", own, ok)
 	}
 	if own, ok := find(install.ServiceUnit); ok && own.Blocked == "" {
 		t.Fatalf("airctl's unit adoptable: %+v", own)
@@ -130,7 +130,7 @@ func TestCandidatesAndAdoptPreview(t *testing.T) {
 	if err := create(w, "alice", "legacy", nil); err != nil {
 		t.Fatal(err)
 	}
-	p := api.ServiceAdoptParams{Source: "unit", Ref: sdRef("legacy.service"), Name: "legacy", Kind: "server"}
+	p := api.ServiceAdoptParams{Source: "unit", Ref: sdRef("legacy.service"), Name: "legacy"}
 	if err := w.As("alice", api.OpServiceAdopt, p, nil); Code(err) != api.CodeInvalid {
 		t.Fatalf("adopt without a preview: %v", err)
 	}
@@ -151,7 +151,7 @@ func TestCandidatesAndAdoptPreview(t *testing.T) {
 	if err := w.As("alice", api.OpServiceAdopt, p, nil); Code(err) != api.CodeConflict {
 		t.Fatalf("adopt with a stale preview: %v", err)
 	}
-	adopt(t, w, "legacy.service", "legacy", "server")
+	adopt(t, w, "legacy.service", "legacy")
 	if r := show(t, w, "alice", "legacy"); r.Info.Origin != "adopted" {
 		t.Fatalf("after adopt: %+v", r)
 	}

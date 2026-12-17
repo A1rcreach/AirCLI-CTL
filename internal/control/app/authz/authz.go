@@ -144,6 +144,7 @@ var internalOps = map[string]struct {
 	module.RenewPrincipal:     {api.OpCertRenew, policy.ReasonAutoRenew},
 	module.ReconcilePrincipal: {api.OpReconcileCorrect, policy.ReasonAutoCorrect},
 	module.RotationPrincipal:  {api.OpServiceRedeliver, policy.ReasonSecretRotated},
+	module.DiscoveryPrincipal: {api.OpServiceDiscoverySync, policy.ReasonAutoDiscover},
 }
 
 // internal decides a request of an internal principal: its own operation

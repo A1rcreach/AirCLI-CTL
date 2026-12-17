@@ -58,8 +58,13 @@ type Identity struct {
 // part and the branch of its runtime. Which groups are required depends
 // on the origin (see Validate).
 type Spec struct {
-	Name        string      `json:"name"`
-	Kind        string      `json:"kind"`
+	Name string `json:"name"`
+	// Home and Group place the service directory in a managed service
+	// root (<root>/<home>/[<group>/]<name>); only a service with a
+	// directory has them (NeedsHome). A container or workload is told
+	// apart by its runtime, not by where it lives.
+	Home        string      `json:"home,omitempty"`
+	Group       string      `json:"group,omitempty"`
 	Description string      `json:"description"`
 	Runtime     RuntimeSpec `json:"runtime"`
 	// ListenPorts are TCP ports the service must listen on (runtime contract).
@@ -145,8 +150,12 @@ type Credential struct {
 // part of the runtime contract (listen ports are on Spec); service edit
 // does not overwrite it unless an explicit monitor write is used.
 type MonitorConfig struct {
-	Enabled      bool
-	Paths        []string
+	Enabled bool
+	Paths   []string
+	// Anchors are derived from the runtime object (a compose project's
+	// working directory, a container's bind sources) and refreshed by
+	// discovery; they cover directories like Paths but are never declared.
+	Anchors      []string
 	ExternalDeps []string
 	History      History
 }
@@ -164,10 +173,16 @@ type History struct {
 type Record struct {
 	// ID is the stable service identity (UUID). Name is the current handle;
 	// history and findings key by ID for multi-node readiness.
-	ID             string
-	Spec           Spec
-	Monitor        MonitorConfig
-	Origin         Origin
+	ID      string
+	Spec    Spec
+	Monitor MonitorConfig
+	Origin  Origin
+	// Auto marks a registration discovery made: discovery refreshes it
+	// and removes it once its object is gone past the grace. Pinned marks
+	// a service an admin took over (adopted, or a registration kept):
+	// discovery never removes it. Both are orthogonal to the origin.
+	Auto           bool
+	Pinned         bool
 	Revision       int64 // compare-and-swap counter
 	Installed      bool
 	ArtifactDigest string // sha256 of the installed artifact (unit text)
@@ -180,10 +195,24 @@ type Record struct {
 	UpdatedAt int64
 }
 
-// Name, Kind and UnitName are shorthands for the spec's.
+// Name and UnitName are shorthands for the spec's.
 func (r Record) Name() string     { return r.Spec.Name }
-func (r Record) Kind() string     { return r.Spec.Kind }
 func (r Record) UnitName() string { return r.Spec.UnitName() }
+
+// Collectable reports whether discovery may remove the record once its
+// object is gone: an automatic registration nobody pinned.
+func (r Record) Collectable() bool { return r.Auto && !r.Pinned && r.Origin == OriginRegistered }
+
+// NeedsHome reports whether a service of origin on runtime has a
+// directory in a managed service root: managed services (a container's
+// binds are its subdirectories) and adopted systemd units.
+// DefaultHome is the home of a service whose contract names none: the
+// builtin service root.
+const DefaultHome = "services"
+
+func NeedsHome(origin Origin, runtime RuntimeKind) bool {
+	return origin == OriginManaged || origin == OriginAdopted && runtime == RuntimeSystemd
+}
 
 // Renders reports whether airctl renders an artifact for the service
 // and gives it a service directory (a managed or adopted systemd
@@ -269,6 +298,9 @@ func UnitName(name string) string { return name + ".service" }
 // Normalize fills the defaults of a spec stored with origin; ops is the
 // identity a service runs as unless an granted identity is given.
 func (s *Spec) Normalize(origin Origin, ops Identity) {
+	if s.Home == "" && NeedsHome(origin, s.Runtime.Kind) {
+		s.Home = DefaultHome
+	}
 	if s.DependsOn == nil {
 		s.DependsOn = []string{}
 	}
@@ -351,7 +383,7 @@ func Digest(s Spec) string {
 }
 
 // TargetDir is the service directory: <root>/<kind>/<name>.
-func TargetDir(root string, s Spec) string { return path.Join(root, s.Kind, s.Name) }
+func TargetDir(root string, s Spec) string { return path.Join(root, s.Home, s.Group, s.Name) }
 
 // BinaryPath resolves argv[0] against the service directory.
 func BinaryPath(root string, s Spec) string {

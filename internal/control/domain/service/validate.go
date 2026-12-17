@@ -29,9 +29,6 @@ func (s Spec) Validate(origin Origin) error {
 	if s.Name == "airctl" || strings.HasPrefix(s.Name, "airctl-") {
 		return validate.Invalid("service names airctl and airctl-* are reserved")
 	}
-	if _, ok := Kinds[s.Kind]; !ok {
-		return validate.Invalid("invalid kind %q", s.Kind)
-	}
 	if len(s.ListenPorts) > 32 {
 		return validate.Invalid("too many listen_ports")
 	}
@@ -51,6 +48,9 @@ func (s Spec) Validate(origin Origin) error {
 	if !Origins[origin] {
 		return validate.Invalid("invalid origin %q", origin)
 	}
+	if err := s.validateHome(origin); err != nil {
+		return err
+	}
 	switch {
 	case s.Runtime.Systemd != nil:
 		if err := s.Runtime.Systemd.validate(s.Name, origin); err != nil {
@@ -69,6 +69,28 @@ func (s Spec) Validate(origin Origin) error {
 		return err
 	}
 	return validateDependsOn(s.DependsOn)
+}
+
+// validateHome: a service with a directory names its service root (and
+// a well-formed group, when the root has group levels: the host agent
+// checks the levels against the root's pattern); any other has neither.
+func (s Spec) validateHome(origin Origin) error {
+	need := NeedsHome(origin, s.Runtime.Kind)
+	switch {
+	case need && s.Home == "":
+		return validate.Invalid("a %s %s service lives in a service root: set home (e.g. services)", origin, s.Runtime.Kind)
+	case !need && (s.Home != "" || s.Group != ""):
+		return validate.Invalid("a %s %s service has no service directory: leave home and group empty", origin, s.Runtime.Kind)
+	case !need:
+		return nil
+	}
+	if err := validate.ServiceHome(s.Home); err != nil {
+		return err
+	}
+	if s.Group != "" {
+		return validate.ServiceGroup(s.Group)
+	}
+	return nil
 }
 
 // Origins lists the valid origins.

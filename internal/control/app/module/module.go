@@ -70,6 +70,9 @@ const (
 	// RotationPrincipal re-delivers a rotated secret to the services
 	// using it (control/app/service).
 	RotationPrincipal = "system:secret-rotation"
+	// DiscoveryPrincipal registers, refreshes and collects the services
+	// of the Docker objects discovery finds (control/app/discovery).
+	DiscoveryPrincipal = "system:discovery"
 )
 
 // InternalCaller is the caller of the control service's own background

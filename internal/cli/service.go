@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -30,9 +31,20 @@ func (e *env) renderServices(ss []api.ServiceInfo) {
 		case s.Installed:
 			state = "installed"
 		}
-		rows = append(rows, []string{s.Name, s.Kind, s.Origin, state, refString(s.Ref), live, s.RunAs})
+		home := path.Join(s.Home, s.Group)
+		if home == "" || home == "." {
+			home = "-"
+		}
+		origin := s.Origin
+		switch {
+		case s.Auto && s.Pinned:
+			origin += " (discovered, pinned)"
+		case s.Auto:
+			origin += " (discovered)"
+		}
+		rows = append(rows, []string{s.Name, home, origin, state, refString(s.Ref), live, s.RunAs})
 	}
-	e.table("NAME\tKIND\tORIGIN\tSTATE\tOBJECT\tLIVE\tRUN-AS", rows)
+	e.table("NAME\tHOME\tORIGIN\tSTATE\tOBJECT\tLIVE\tRUN-AS", rows)
 }
 
 // refString shows a runtime object (systemd: the unit; docker: the
@@ -175,7 +187,8 @@ func (e *env) serviceCreate() *cobra.Command {
 			return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req, Monitor: mon}, fmt.Sprintf("create service %s?", a[0]))
 		}})
 	f := c.Flags()
-	f.StringVar(&s.Kind, "kind", "", "server|workspace|agents|container|system")
+	f.StringVar(&s.Home, "home", "", "service root the service directory lives in (default services; see service discovery root list)")
+	f.StringVar(&s.Group, "group", "", "group directory within the root (a/b at most; the root's pattern decides how many levels)")
 	f.StringVar(&s.Description, "description", "", "description")
 	f.StringArrayVar(&sd.Exec.Argv, "exec", nil, "argv element (repeat for each argument; argv[0] absolute or relative to the service dir)")
 	f.StringVar(&sd.Exec.WorkingDir, "workdir", "", "working directory relative to the service dir")
@@ -467,31 +480,34 @@ func (e *env) serviceCmd() *cobra.Command {
 			}, &r)
 		}})
 	adopt.Flags().StringVar(&ap.Name, "name", "", "service name")
-	adopt.Flags().StringVar(&ap.Kind, "kind", "", "kind")
+	adopt.Flags().StringVar(&ap.Home, "home", "", "service root a handed-over process's service lives in (default services)")
+	adopt.Flags().StringVar(&ap.Group, "group", "", "group directory of a handed-over process's service")
 	adopt.Flags().StringVar(&adoptContainer, "container", "", "adopt this docker container (by name; again after it was recreated)")
 	adopt.Flags().StringVar(&adoptWorkload, "workload", "", "adopt this Kubernetes workload (namespace/deployment|statefulset|daemonset/name; again after it was created anew)")
 	adopt.Flags().Uint32Var(&adoptProcess, "process", 0, "hand this live process (by PID) over to a managed systemd service")
 	adopt.Flags().StringArrayVar(&ap.Env, "env", nil, "keep this environment variable of the process (repeatable)")
 	adopt.Flags().BoolVar(&adoptDry, "dry-run", false, "only show what would be recorded")
 	var rp api.ServiceRegisterParams
-	var regUnit, regContainer, regWorkload string
+	var regUnit, regContainer, regCompose, regWorkload string
 	register := e.yesFlag(&cobra.Command{Use: "register NAME", Short: "record a service airctl only supervises (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := rp
 			req.Name = a[0]
 			n := 0
-			for _, given := range []string{regUnit, regContainer, regWorkload} {
+			for _, given := range []string{regUnit, regContainer, regCompose, regWorkload} {
 				if given != "" {
 					n++
 				}
 			}
 			switch {
 			case n != 1:
-				return usagef("name exactly one of --unit, --container and --workload")
+				return usagef("name exactly one of --unit, --container, --compose and --workload")
 			case regUnit != "":
 				req.Ref = api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: regUnit}}
 			case regContainer != "":
 				req.Ref = api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: regContainer}}
+			case regCompose != "":
+				req.Ref = api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Project: regCompose}}
 			default:
 				k, err := workloadRef(regWorkload)
 				if err != nil {
@@ -502,9 +518,9 @@ func (e *env) serviceCmd() *cobra.Command {
 			return e.write(api.OpServiceRegister, req, fmt.Sprintf("register %s?", a[0]))
 		}})
 	rf := register.Flags()
-	rf.StringVar(&rp.Kind, "kind", "", "kind")
 	rf.StringVar(&regUnit, "unit", "", "existing systemd unit name")
 	rf.StringVar(&regContainer, "container", "", "existing docker container name")
+	rf.StringVar(&regCompose, "compose", "", "existing compose project name")
 	rf.StringVar(&regWorkload, "workload", "", "existing Kubernetes workload (namespace/deployment|statefulset|daemonset/name)")
 	rf.StringVar(&rp.Run.User, "run-user", "", "expected run-as user (checked, never changed; systemd only)")
 	rf.StringVar(&rp.Run.Group, "run-group", "", "expected run-as group (systemd only)")

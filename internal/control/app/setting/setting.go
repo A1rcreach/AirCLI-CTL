@@ -146,29 +146,39 @@ func paramKey(p any) string {
 // Int returns the current value of a system int item: the stored one, or
 // the default while nobody changed it. It reads the database every time.
 func (m *Module) Int(ctx context.Context, key ds.Key) (int64, error) {
-	d := m.reg.Of(key)
-	if d.Scope != ds.System || d.Kind != ds.Int {
-		panic("setting: " + string(key) + " is not a system int")
-	}
-	v := d.Default
-	err := m.Store.Read(ctx, func(r Repo) error {
-		rows, err := r.ListSystemSettings()
-		for _, s := range rows {
-			if s.Key == string(key) {
-				v = s.Value
-			}
-		}
-		return err
-	})
+	v, err := m.system(ctx, key, ds.Int)
 	return ds.IntValue(v), err
 }
 
 // Bool returns the current value of a system bool item: the stored one, or
 // the default while nobody changed it.
 func (m *Module) Bool(ctx context.Context, key ds.Key) (bool, error) {
+	v, err := m.system(ctx, key, ds.Bool)
+	return v == "true", err
+}
+
+// Enum returns the current value of a system enum item.
+func (m *Module) Enum(ctx context.Context, key ds.Key) (string, error) {
+	v, err := m.system(ctx, key, ds.Enum)
+	var s string
+	_ = json.Unmarshal([]byte(v), &s)
+	return s, err
+}
+
+// List returns the current value of a system list item.
+func (m *Module) List(ctx context.Context, key ds.Key) ([]string, error) {
+	v, err := m.system(ctx, key, ds.List)
+	out := []string{}
+	_ = json.Unmarshal([]byte(v), &out)
+	return out, err
+}
+
+// system reads the canonical value of a system item of kind: the stored
+// one, or the default while nobody changed it (the database every time).
+func (m *Module) system(ctx context.Context, key ds.Key, kind ds.Kind) (string, error) {
 	d := m.reg.Of(key)
-	if d.Scope != ds.System || d.Kind != ds.Bool {
-		panic("setting: " + string(key) + " is not a system bool")
+	if d.Scope != ds.System || d.Kind != kind {
+		panic("setting: " + string(key) + " is not a system " + string(kind))
 	}
 	v := d.Default
 	err := m.Store.Read(ctx, func(r Repo) error {
@@ -180,7 +190,7 @@ func (m *Module) Bool(ctx context.Context, key ds.Key) (bool, error) {
 		}
 		return err
 	})
-	return v == "true", err
+	return v, err
 }
 
 func (m *Module) catalogOp(c *module.Call) (any, error) {

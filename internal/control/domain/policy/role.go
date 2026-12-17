@@ -75,7 +75,9 @@ func wildcard(pattern, op string) bool {
 func (v Version) Label() string { return fmt.Sprintf("role/%s@%d", v.Role, v.Version) }
 
 // Empty reports whether the selector narrows nothing.
-func (s ServiceSelector) Empty() bool { return len(s.Names) == 0 && len(s.Kinds) == 0 && !s.PlainOnly }
+func (s ServiceSelector) Empty() bool {
+	return len(s.Names) == 0 && len(s.Homes) == 0 && len(s.Runtimes) == 0 && !s.PlainOnly
+}
 
 // Canonical is the canonical form of rules: every list sorted without
 // duplicates, the rules sorted by their JSON and without duplicates.
@@ -83,7 +85,7 @@ func (s ServiceSelector) Empty() bool { return len(s.Names) == 0 && len(s.Kinds)
 func Canonical(rules []Rule) []Rule {
 	out := make([]Rule, 0, len(rules))
 	for _, r := range rules {
-		out = append(out, Rule{Ops: set(r.Ops), Selector: ServiceSelector{Names: set(r.Selector.Names), Kinds: set(r.Selector.Kinds), PlainOnly: r.Selector.PlainOnly}})
+		out = append(out, Rule{Ops: set(r.Ops), Selector: ServiceSelector{Names: set(r.Selector.Names), Homes: set(r.Selector.Homes), Runtimes: set(r.Selector.Runtimes), PlainOnly: r.Selector.PlainOnly}})
 	}
 	slices.SortFunc(out, func(a, b Rule) int { return strings.Compare(key(a), key(b)) })
 	return slices.CompactFunc(out, func(a, b Rule) bool { return key(a) == key(b) })
@@ -139,8 +141,8 @@ const (
 // public read or a service operation; a wildcard selects service
 // operations only (public reads are listed by name) and must select one;
 // a selector narrows service operations only, so a rule that carries one
-// names no public read; a selector matches service names and kinds
-// exactly, so it holds no pattern. Self operations act on the calling
+// names no public read; a selector matches service names, service roots
+// and runtimes exactly, so it holds no pattern. Self operations act on the calling
 // account and are never part of a role; admin-only, internal and entry
 // operations never are either (whatever a stored rule says, Evaluate
 // decides them by class first).
@@ -157,9 +159,14 @@ func CheckRules(classes map[string]Class, rules []Rule) error {
 				return fmt.Errorf("rule %d: %w", i+1, err)
 			}
 		}
-		for _, n := range append(slices.Clone(r.Selector.Names), r.Selector.Kinds...) {
+		for _, n := range slices.Concat(r.Selector.Names, r.Selector.Homes, r.Selector.Runtimes) {
 			if n == "" || strings.ContainsAny(n, "*?[]") {
-				return fmt.Errorf("rule %d: selector entry %q: a selector matches names and kinds exactly (no patterns, no empty entries)", i+1, n)
+				return fmt.Errorf("rule %d: selector entry %q: a selector matches names, service roots and runtimes exactly (no patterns, no empty entries)", i+1, n)
+			}
+		}
+		for _, rt := range r.Selector.Runtimes {
+			if rt != "systemd" && rt != "docker" && rt != "kube" {
+				return fmt.Errorf("rule %d: selector runtime %q (systemd|docker|kube)", i+1, rt)
 			}
 		}
 	}

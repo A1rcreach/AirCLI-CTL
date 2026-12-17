@@ -112,7 +112,7 @@ func roleAPI(r policy.Role) api.Role {
 func rulesAPI(rs []policy.Rule) []api.RoleRule {
 	out := []api.RoleRule{}
 	for _, r := range rs {
-		out = append(out, api.RoleRule{Ops: r.Ops, Selector: api.ServiceSelector{Names: r.Selector.Names, Kinds: r.Selector.Kinds, PlainOnly: r.Selector.PlainOnly}})
+		out = append(out, api.RoleRule{Ops: r.Ops, Selector: api.ServiceSelector{Names: r.Selector.Names, Homes: r.Selector.Homes, Runtimes: r.Selector.Runtimes, PlainOnly: r.Selector.PlainOnly}})
 	}
 	return out
 }
@@ -189,7 +189,7 @@ func (m *Module) rules(ctx context.Context, in []api.RoleRule) ([]policy.Rule, e
 				return nil, err
 			}
 		}
-		rs = append(rs, policy.Rule{Ops: r.Ops, Selector: policy.ServiceSelector{Names: r.Selector.Names, Kinds: r.Selector.Kinds, PlainOnly: r.Selector.PlainOnly}})
+		rs = append(rs, policy.Rule{Ops: r.Ops, Selector: policy.ServiceSelector{Names: r.Selector.Names, Homes: r.Selector.Homes, Runtimes: r.Selector.Runtimes, PlainOnly: r.Selector.PlainOnly}})
 	}
 	classes, err := m.Classes.Classes(ctx)
 	if err != nil {

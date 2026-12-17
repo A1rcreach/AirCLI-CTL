@@ -144,7 +144,7 @@
 | `airctl secret rotate NAME [flags]` | --from-stdin --note --yes | store a new version and restart every installed service using it |
 | `airctl secret set NAME [flags]` | --from-stdin --note --yes | store a new secret (value from the terminal or --from-stdin, never an argument) |
 | `airctl secret show NAME [flags]` |  | one secret's metadata and versions |
-| `airctl service adopt (UNIT | --container NAME | --workload NS/KIND/NAME | --process PID [--env NAME]...) [flags]` | --container --dry-run --env --kind --name --process --workload --yes | take over an external unit, a container, a Kubernetes workload or a process (admin): shows what is recorded, then asks |
+| `airctl service adopt (UNIT | --container NAME | --workload NS/KIND/NAME | --process PID [--env NAME]...) [flags]` | --container --dry-run --env --group --home --name --process --workload --yes | take over an external unit, a container, a Kubernetes workload or a process (admin): shows what is recorded, then asks |
 | `airctl service backup NAME [flags]` | --mount --yes | archive the service (a systemd service's directory; a container's configuration and mount data) |
 | `airctl service builtin list [flags]` |  | airctl's own services (the control service) and the commands that manage them |
 | `airctl service candidates [flags]` |  | objects of the runtimes no service records (admin) |
@@ -152,13 +152,16 @@
 | `airctl service compose import NAME [flags]` | --note --yes | record the project's files as they are on the machine |
 | `airctl service compose set NAME [flags]` | --expect-version --file --note --path --yes | write a compose file of an adopted project and record it |
 | `airctl service compose show NAME [VERSION] [flags]` |  | the text of a version (default: the newest) |
-| `airctl service create NAME [flags]` | --cmd --container-user --credential --depends-on --description --env --env-path --exec --external-dep --from-file --hardening --image --kind --monitor-path --mount --port --publish --restart --run-group --run-user --runtime --rw-path --workdir --yes | create a managed service from its contract (a systemd unit, or a container airctl creates) |
+| `airctl service create NAME [flags]` | --cmd --container-user --credential --depends-on --description --env --env-path --exec --external-dep --from-file --group --hardening --home --image --monitor-path --mount --port --publish --restart --run-group --run-user --runtime --rw-path --workdir --yes | create a managed service from its contract (a systemd unit, or a container airctl creates) |
 | `airctl service delete NAME [flags]` | --yes | delete the record (unit must be uninstalled; data kept) |
 | `airctl service desired-state set NAME [flags]` | --enabled --policy --state --yes | set the desired state reconcile converges to |
 | `airctl service disable NAME [flags]` | --yes | disable the unit |
-| `airctl service discovery config get [flags]` |  | extra discovery directories (advanced; default empty) |
-| `airctl service discovery config set [flags]` | --yes | replace extra discovery directories (advanced) |
-| `airctl service discovery items [flags]` | --external --service | what lives under the root (admin) |
+| `airctl service discovery config get [flags]` |  | list the service roots (admin) |
+| `airctl service discovery config set [flags]` | --add --ignore --mode --no-monitor --path --pattern --remove --yes | add, replace (--add) or remove (--remove) a service root (admin) |
+| `airctl service discovery ignore OBJECT [flags]` | --undo --yes | keep Docker discovery off an object (compose/<project> or container/<name>; admin) |
+| `airctl service discovery items [flags]` | --category --root | what lives in the service roots and how each entry is attributed (admin) |
+| `airctl service discovery pending [flags]` |  | what Docker discovery sees and does with each object (admin) |
+| `airctl service discovery run [flags]` | --yes | run a Docker discovery pass now (admin) |
 | `airctl service enable NAME [flags]` | --yes | enable the unit |
 | `airctl service export NAME [flags]` |  | a managed container as docker run and compose (read only) |
 | `airctl service ext docker backup list NAME [flags]` | --params | docker backup.list |
@@ -192,7 +195,7 @@
 | `airctl service monitor history NAME [flags]` |  | resource history samples for a service |
 | `airctl service monitor observe PATH [flags]` |  | one-shot check of a path or candidate (admin; does not register) |
 | `airctl service monitor scan [flags]` |  | run a full scan now (admin) |
-| `airctl service register NAME [flags]` | --container --external-dep --kind --monitor-path --note --port --run-group --run-user --unit --workload --yes | record a service airctl only supervises (admin) |
+| `airctl service register NAME [flags]` | --compose --container --external-dep --monitor-path --note --port --run-group --run-user --unit --workload --yes | record a service airctl only supervises (admin) |
 | `airctl service reload NAME [flags]` | --yes | reload the unit (its reload command) |
 | `airctl service restart NAME [flags]` | --yes | restart the unit |
 | `airctl service restore NAME ARCHIVE [flags]` | --mount --yes | put an archive's mount data back into a docker service's container (admin, final) |

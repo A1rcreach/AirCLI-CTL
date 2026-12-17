@@ -9,7 +9,7 @@ import (
 )
 
 func spec() service.Spec {
-	s := service.Spec{Name: "web", Kind: "server", Description: "demo",
+	s := service.Spec{Name: "web", Description: "demo",
 		Runtime: service.RuntimeSpec{Kind: service.RuntimeSystemd, Systemd: &service.SystemdSpec{Exec: service.Exec{Argv: []string{"bin/web", "--listen", "127.0.0.1:8080", "50%$x"}, WorkingDir: "app",
 			Env: map[string]string{"MODE": "prod"}, EnvPaths: map[string]string{"XDG_CACHE_HOME": "cache"}}, Unit: service.UnitConfig{ReadWritePaths: []string{"data"}}}}}
 	s.Normalize(service.OriginManaged, service.Identity{User: "ops", Group: "ops"})
@@ -41,11 +41,11 @@ func TestOverrides(t *testing.T) {
 		t.Fatal("overrides are not deterministic")
 	}
 	exec, _ := field(a, "ExecStart")
-	if !exec.Reset || len(exec.Values) != 1 || exec.Values[0] != `"/aircreach/server/web/bin/web" "--listen" "127.0.0.1:8080" "50%%$$x"` {
+	if !exec.Reset || len(exec.Values) != 1 || exec.Values[0] != `"/aircreach/services/web/bin/web" "--listen" "127.0.0.1:8080" "50%%$$x"` {
 		t.Fatalf("ExecStart %+v", exec)
 	}
 	env, _ := field(a, "Environment")
-	if !env.Reset || !slices.Equal(env.Values, []string{`"HOME=/aircreach/server/web"`, `"MODE=prod"`, `"TMPDIR=/aircreach/server/web"`, `"XDG_CACHE_HOME=/aircreach/server/web/cache"`}) {
+	if !env.Reset || !slices.Equal(env.Values, []string{`"HOME=/aircreach/services/web"`, `"MODE=prod"`, `"TMPDIR=/aircreach/services/web"`, `"XDG_CACHE_HOME=/aircreach/services/web/cache"`}) {
 		t.Fatalf("Environment %+v", env)
 	}
 	for _, k := range []string{"SupplementaryGroups", "CapabilityBoundingSet", "LoadCredentialEncrypted"} {
@@ -56,7 +56,7 @@ func TestOverrides(t *testing.T) {
 	if u, _ := field(a, "User"); u.Reset || u.Values[0] != "ops" {
 		t.Fatalf("User %+v", u)
 	}
-	if rw, _ := field(a, "ReadWritePaths"); !rw.Reset || rw.Values[0] != "/aircreach/server/web /aircreach/server/web/data" {
+	if rw, _ := field(a, "ReadWritePaths"); !rw.Reset || rw.Values[0] != "/aircreach/services/web /aircreach/services/web/data" {
 		t.Fatalf("ReadWritePaths %+v", rw)
 	}
 	for _, f := range a {
@@ -83,7 +83,7 @@ func TestOverridesCredentials(t *testing.T) {
 	if n, _ := field(got, "NoNewPrivileges"); n.Values[0] != "no" {
 		t.Fatal("relaxed hardening")
 	}
-	if e, _ := field(got, "ExecStart"); !strings.HasPrefix(e.Values[0], `"/usr/local/bin/airctl" "__credexec" "--arg" "2=tok" "--" "/aircreach/server/web/bin/web"`) {
+	if e, _ := field(got, "ExecStart"); !strings.HasPrefix(e.Values[0], `"/usr/local/bin/airctl" "__credexec" "--arg" "2=tok" "--" "/aircreach/services/web/bin/web"`) {
 		t.Fatalf("launcher %q", e.Values[0])
 	}
 	delete(o.CredentialPaths, "cfg")

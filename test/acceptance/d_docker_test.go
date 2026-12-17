@@ -121,7 +121,7 @@ func TestD_DockerRuntime(t *testing.T) {
 		t.Fatalf("inventory: %+v", inv)
 	}
 
-	ok(t, "adm1", "service", "register", "dkomari", "--kind", "container", "--container", "komari", "--yes")
+	ok(t, "adm1", "service", "register", "dkomari", "--container", "komari", "--yes")
 	defer q("service", "delete", "dkomari")
 	info := decode[api.ServiceInfo](t, ok(t, "bob", "service", "status", "dkomari"))
 	if info.Runtime != "docker" || info.Ref.Docker == nil || info.Ref.Docker.ID != fakedocker.ID("komari") || info.Phase != "running" ||
@@ -173,7 +173,7 @@ func TestD_DockerRuntime(t *testing.T) {
 func TestD_DockerAdopt(t *testing.T) {
 	defer dockerDown(t)
 	dockerReady(t)
-	adopt := []string{"service", "adopt", "--container", "komari", "--name", "dkadopt", "--kind", "container"}
+	adopt := []string{"service", "adopt", "--container", "komari", "--name", "dkadopt"}
 	dry := decode[api.ServiceAdoptResult](t, ok(t, "adm1", append(adopt, "--dry-run")...))
 	if d := dry.Spec.Runtime.Docker; d == nil || d.ID != fakedocker.ID("komari") || d.Restart != "always" || dry.Spec.Desired.State != "running" {
 		t.Fatalf("dry run: %+v", dry)
@@ -220,7 +220,7 @@ func TestD_DockerExtensions(t *testing.T) {
 		t.Fatalf("pull: %+v", task)
 	}
 
-	ok(t, "adm1", "service", "create", "dkman", "--kind", "container", "--runtime", "docker", "--image", "registry.example.org/app:2",
+	ok(t, "adm1", "service", "create", "dkman", "--runtime", "docker", "--image", "registry.example.org/app:2",
 		"--publish", "8090:80", "--mount", "bind:data:/data", "--mount", "volume:dkman-vol:/vol", "--yes")
 	defer q("service", "delete", "dkman")
 	ok(t, "adm1", "service", "install", "dkman", "--yes")
@@ -228,7 +228,7 @@ func TestD_DockerExtensions(t *testing.T) {
 	if info := serviceInfo(t, "dkman"); info.Origin != "managed" || !info.Installed || info.Phase != "running" {
 		t.Fatalf("installed: %+v", info)
 	}
-	if !exists(root + "/container/dkman/data") {
+	if !exists(root + "/services/dkman/data") {
 		t.Fatal("no bind directory")
 	}
 	exp := decode[api.ServiceExportResult](t, ok(t, "bob", "service", "export", "dkman"))

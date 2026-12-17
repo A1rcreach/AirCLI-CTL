@@ -116,7 +116,7 @@ func dispatched(w *World, c ctlmodule.Caller, op api.Op, params any) bool {
 // check on no resource; the batch has one revision.
 func TestOneDecision(t *testing.T) {
 	w := New(t)
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "web", Kind: "server", Ref: sdRef("web.service")}, nil)
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "web", Ref: sdRef("web.service")}, nil)
 	w.Must("alice", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "ops", Role: "member"}, nil)
 	resources := []string{"", "nothing-here", "web", "bob", "alice"}
 	var ops []api.Op

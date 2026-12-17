@@ -298,3 +298,38 @@ func IP(s, what string) error {
 	}
 	return nil
 }
+
+// ServiceHome validates the name of a service root (spec home): the same
+// shape as a service name.
+func ServiceHome(s string) error {
+	if !serviceRe.MatchString(s) {
+		return Invalid("invalid service root %q (lowercase letters, digits, '-')", s)
+	}
+	return nil
+}
+
+// MaxGroupDepth is the most group levels a service root's pattern has.
+const MaxGroupDepth = 2
+
+// ServiceGroup validates a service group: one or two segments joined by
+// '/', each shaped like a service name.
+func ServiceGroup(s string) error {
+	parts := strings.Split(s, "/")
+	if s == "" || len(parts) > MaxGroupDepth {
+		return Invalid("invalid service group %q (one or two segments joined by '/')", s)
+	}
+	for _, p := range parts {
+		if !serviceRe.MatchString(p) {
+			return Invalid("invalid service group %q (lowercase letters, digits, '-' per segment)", s)
+		}
+	}
+	return nil
+}
+
+// GroupDepth is the number of segments of a group ("" = 0).
+func GroupDepth(g string) int {
+	if g == "" {
+		return 0
+	}
+	return strings.Count(g, "/") + 1
+}

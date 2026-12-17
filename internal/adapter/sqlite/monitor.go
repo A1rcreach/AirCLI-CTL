@@ -1,9 +1,18 @@
 package sqlite
 
 import (
+	"encoding/json"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 )
+
+func nonNilStrings(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
 
 func b2i(b bool) int {
 	if b {
@@ -14,13 +23,19 @@ func b2i(b bool) int {
 
 func (t *txn) PutItems(items []monitor.Item, now int64, full bool) error {
 	for _, it := range items {
-		if _, err := t.exec(`INSERT INTO fs_items(path,kind,name,category,service,uid,gid,mode,is_dir,first_seen,last_seen,gone_at)
-			VALUES(?,?,?,?,?,?,?,?,?,?,?,0)
-			ON CONFLICT(path) DO UPDATE SET kind=excluded.kind, name=excluded.name, category=excluded.category,
-			  service=excluded.service, uid=excluded.uid, gid=excluded.gid, mode=excluded.mode, is_dir=excluded.is_dir,
+		svcs, err := json.Marshal(nonNilStrings(it.Services))
+		if err != nil {
+			return err
+		}
+		if _, err := t.exec(`INSERT INTO fs_items(path,root,grp,name,category,rule,services,object,severity,truncated,uid,gid,mode,is_dir,first_seen,last_seen,gone_at)
+			VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,0)
+			ON CONFLICT(path) DO UPDATE SET root=excluded.root, grp=excluded.grp, name=excluded.name, category=excluded.category,
+			  rule=excluded.rule, services=excluded.services, object=excluded.object, severity=excluded.severity, truncated=excluded.truncated,
+			  uid=excluded.uid, gid=excluded.gid, mode=excluded.mode, is_dir=excluded.is_dir,
 			  first_seen=CASE WHEN fs_items.gone_at<>0 THEN excluded.first_seen ELSE fs_items.first_seen END,
 			  last_seen=excluded.last_seen, gone_at=0`,
-			it.Path, it.Kind, it.Name, string(it.Category), it.Service, it.UID, it.GID, it.Mode, b2i(it.IsDir), now, now); err != nil {
+			it.Path, it.Root, it.Group, it.Name, string(it.Category), it.Rule, string(svcs), it.Object, it.Severity, b2i(it.Truncated),
+			it.UID, it.GID, it.Mode, b2i(it.IsDir), now, now); err != nil {
 			return err
 		}
 	}
@@ -32,7 +47,7 @@ func (t *txn) PutItems(items []monitor.Item, now int64, full bool) error {
 }
 
 func (t *txn) ListItems(includeGone bool) ([]port.StoredItem, error) {
-	q := `SELECT path,kind,name,category,service,uid,gid,mode,is_dir,first_seen,last_seen,gone_at FROM fs_items`
+	q := `SELECT path,root,grp,name,category,rule,services,object,severity,truncated,uid,gid,mode,is_dir,first_seen,last_seen,gone_at FROM fs_items`
 	if !includeGone {
 		q += ` WHERE gone_at=0`
 	}
@@ -44,13 +59,16 @@ func (t *txn) ListItems(includeGone bool) ([]port.StoredItem, error) {
 	var out []port.StoredItem
 	for rows.Next() {
 		var it port.StoredItem
-		var cat string
-		var dir int
-		if err := rows.Scan(&it.Path, &it.Kind, &it.Name, &cat, &it.Service, &it.UID, &it.GID, &it.Mode, &dir,
-			&it.FirstSeen, &it.LastSeen, &it.GoneAt); err != nil {
+		var cat, svcs string
+		var dir, trunc int
+		if err := rows.Scan(&it.Path, &it.Root, &it.Group, &it.Name, &cat, &it.Rule, &svcs, &it.Object, &it.Severity, &trunc,
+			&it.UID, &it.GID, &it.Mode, &dir, &it.FirstSeen, &it.LastSeen, &it.GoneAt); err != nil {
 			return nil, err
 		}
-		it.Category, it.IsDir = monitor.Category(cat), dir == 1
+		if err := json.Unmarshal([]byte(svcs), &it.Services); err != nil {
+			return nil, err
+		}
+		it.Category, it.IsDir, it.Truncated = monitor.Category(cat), dir == 1, trunc == 1
 		out = append(out, it)
 	}
 	return out, rows.Err()

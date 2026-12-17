@@ -252,7 +252,7 @@ func observed(phase, digest string) api.ServiceObservation {
 
 // adopt adopts unit as name: a dry run, then the run with its preview.
 func (w *world) adopt(name, unit string) error {
-	p := &api.ServiceAdoptParams{Source: "unit", Ref: api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: unit}}, Name: name, Kind: "server", DryRun: true}
+	p := &api.ServiceAdoptParams{Source: "unit", Ref: api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: unit}}, Name: name, DryRun: true}
 	r, err := w.call(api.OpServiceAdopt, p)
 	if err != nil {
 		return err
@@ -274,7 +274,8 @@ func (m *machine) Object(context.Context, api.StateObjectParams) (api.StateObjec
 }
 
 func (m *machine) Host(context.Context) (api.StateHostResult, error) {
-	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", ServiceBackups: "/aircreach/.airctl/backups/services", ServiceSecrets: "/aircreach/.airctl/secrets/services"}, nil
+	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", ServiceBackups: "/aircreach/.airctl/backups/services", ServiceSecrets: "/aircreach/.airctl/secrets/services",
+		Roots: []api.ServiceRoot{{Name: "services", Path: "/aircreach/services", Pattern: "{service}", Mode: "managed", MonitorDefault: true, Builtin: true}}}, nil
 }
 
 func (m *machine) BackupReadRange(context.Context, string, string, int64, int64) ([]byte, int64, error) {
@@ -353,7 +354,7 @@ func (w *world) must(op api.Op, params any) {
 var ops = svc.Identity{User: "ops", Group: "ops"}
 
 func spec(name string) svc.Spec {
-	s := svc.Spec{Name: name, Kind: "server", Runtime: svc.RuntimeSpec{Kind: svc.RuntimeSystemd, Systemd: &svc.SystemdSpec{Exec: svc.Exec{Argv: []string{"bin/" + name, "--port", "8080"}}}}}
+	s := svc.Spec{Name: name, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeSystemd, Systemd: &svc.SystemdSpec{Exec: svc.Exec{Argv: []string{"bin/" + name, "--port", "8080"}}}}}
 	s.Normalize(svc.OriginManaged, ops)
 	return s
 }
@@ -412,7 +413,7 @@ func TestWritePlanStepOrder(t *testing.T) {
 	expectSteps(t, "uninstall", w.plans.last(), string(api.IntentServiceStop), string(api.IntentServiceDisable), string(api.IntentUnitDropinRemove), reg)
 	w.must(api.OpServiceDelete, &api.NameParams{Name: "web"})
 	expectSteps(t, "delete", w.plans.last(), forget)
-	w.must(api.OpServiceRegister, &api.ServiceRegisterParams{Name: "ext", Kind: "server", Ref: api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: "ext.service"}}, Paths: []string{"/opt/ext"}})
+	w.must(api.OpServiceRegister, &api.ServiceRegisterParams{Name: "ext", Ref: api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: "ext.service"}}, Paths: []string{"/opt/ext"}})
 	expectSteps(t, "register", w.plans.last(), reg)
 	w.must(api.OpServiceCreate, &api.ServiceCreateParams{ServiceSpec: SpecToAPI(spec("app"))})
 	w.mach.units["vendor.service"] = true

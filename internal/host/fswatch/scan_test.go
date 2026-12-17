@@ -2,6 +2,7 @@ package fswatch
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -30,14 +31,17 @@ func TestScannerNeverFollowsLinks(t *testing.T) {
 	must(os.Chmod(filepath.Join(root, "server", "a", "data", "w"), 0o666))
 
 	s := Scanner{}
-	items, err := s.Items(context.Background(), root, []string{"server"})
+	items, err := s.Items(context.Background(), root, 2)
 	must(err)
 	got := map[string]bool{}
 	for _, it := range items {
 		got[it.Path] = true
 	}
-	if !got[filepath.Join(root, "server", "a")] || !got[filepath.Join(root, "stray.txt")] || !got[filepath.Join(root, "server")] {
+	if !got[filepath.Join(root, "server", "a")] || !got[filepath.Join(root, "stray.txt")] || !got[filepath.Join(root, "server")] || got[filepath.Join(root, "server", "a", "data")] {
 		t.Fatalf("items %+v", items)
+	}
+	if _, err := s.Items(context.Background(), filepath.Join(root, "absent"), 1); !errors.Is(err, fault.NotFound) {
+		t.Fatalf("absent dir: %v", err)
 	}
 	seen := map[string]spi.Entry{}
 	complete, err := s.Walk(context.Background(), filepath.Join(root, "server", "a"), spi.ScanLimits{MaxDepth: 8, MaxEntries: 100}, nil, func(e spi.Entry) error {

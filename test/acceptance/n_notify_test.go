@@ -12,15 +12,15 @@ import (
 // N-*: the inbox through the real daemon, CLI and local page.
 
 func TestN_1_InboxCLI(t *testing.T) {
-	stray := root + "/n1stray.txt"
-	if err := os.WriteFile(stray, nil, 0o644); err != nil {
+	stray := root + "/services/n1stray"
+	if err := os.Mkdir(stray, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = os.Remove(stray) })
+	t.Cleanup(func() { _ = os.RemoveAll(stray) })
 	ok(t, "adm1", "service", "monitor", "scan")
 	var id int64
 	waitFor(t, "monitor notification", func() bool {
-		l := decode[api.NotifyListResult](t, ok(t, "adm1", "notify", "list", "--unread", "--topic", "monitor.external"))
+		l := decode[api.NotifyListResult](t, ok(t, "adm1", "notify", "list", "--unread", "--topic", "monitor.unregistered"))
 		for _, n := range l.Notifications {
 			if n.Subject == stray {
 				id = n.ID

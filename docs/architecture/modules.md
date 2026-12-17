@@ -60,7 +60,8 @@ type RuntimeKind string // "systemd" | "docker" | "kube"
 
 type Spec struct {
 	Name        string       `json:"name"`    // [a-z][a-z0-9-]{0,47}，不得为 airctl / airctl-*
-	Kind        string       `json:"kind"`    // server|workspace|agents|container|system（/aircreach 下的分类目录）
+	Home        string       `json:"home,omitempty"`  // 服务根名（managed 与收养的 systemd 服务必填，缺省 services）；Docker/Kube 收养与登记没有目录
+	Group       string       `json:"group,omitempty"` // 根的 pattern 有 {group} 时的分组路径
 	Description string       `json:"description"`
 	Runtime     RuntimeSpec  `json:"runtime"` // 运行时变体：kind + 该运行时的字段
 	Monitor     MonitorScope `json:"monitor"`
@@ -373,6 +374,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 | `internal/host/kube` | host | Kubernetes 后端（REST API）：观测里带副本、就绪数、镜像、Pod、HPA 与管理者 |
 | `internal/app/monitor` | 主机代理 L4.1 | 扫描、`service.discovery.items`、`service.monitor.scan/check/observe`、后台循环 |
 | `internal/control/app/monitor` | 控制面 L4.1 | `monitor_findings` 与 `service.monitor.findings` |
+| `internal/control/app/discovery` | 控制面 L4.1 | Docker 自动发现：`service.discovery.pending/ignore/run`，后台轮次经内部操作 `service.discovery.sync`；ctl.db `discovery_*` |
 
 ### 3.4 关键接口
 
@@ -447,14 +449,28 @@ type Observers interface{ Observer(kind RuntimeKind) (Observer, error) } // Obse
 
 ### 3.7 验收标准
 
-1. 在测试根里建 `server/a`（已登记）、`server/b`（未登记）、根下 `stray.txt` → `service.discovery.items` 两栏分别是 `[a]` 与 `[b, stray.txt]`，`.system` 归 `system`。
-2. 新建 `workspace/c` 后 ≤ 2s 内出现在未登记栏（inotify 路径）；把 inotify 关掉（假 watcher 只发 overflow）后，下一次全量扫描能发现它。
-3. `server/a/link -> /etc/shadow` → `symlink_escape` finding；扫描过程中 `/etc/shadow` 从未被 open（假文件系统计数）。
-4. 测试进程 cwd 在 `server/a`，打开 `/srv/data/x` → `external_dep`（source=process.fd）；在 `Monitor.ExternalDeps` 声明 `/srv/data` 后该依赖标 `declared=true` 且不再产生 warn。
+1. 在测试根里建 `services/a`（已登记）、`services/b`（未登记）、根下 `stray.txt` → `service.discovery.items` 里 `services/a` 归 `service`，`services/b` 归 `unregistered`；根下非服务根的条目只合成一条 `layout` 提示（info），不逐条报告。
+2. 新建 `services/c` 后 ≤ 2s 内出现在未登记栏（inotify 路径）；把 inotify 关掉（假 watcher 只发 overflow）后，下一次全量扫描能发现它。
+3. `services/a/link -> /etc/shadow` → `symlink_escape` finding；扫描过程中 `/etc/shadow` 从未被 open（假文件系统计数）。
+4. 测试进程 cwd 在 `services/a`，打开 `/srv/data/x` → `external_dep`（subject `services/a -> /srv/data/x`，source=process.fd；锚点只用于归属，不豁免依赖）；在 `Monitor.ExternalDeps` 声明 `/srv/data` 后该依赖标 `declared=true` 且不再产生 warn。
 5. **只报告不阻止**：整套测试中监控模块对假 `Files/Backend/Accounts` 的写调用次数 = 0；未登记服务照常运行，`service.*` op 对它无任何拦截。
 6. `service.monitor.check NAME`：服务 active 且 10s 窗口内 NRestarts 未变、端口在听 → pass，退出码 0；端口未听 → fail，退出码 2；仅有未声明外部依赖 → warn，退出码 1。`[harness]` 跑一次真实服务。
 7. 预算：20 万条目的合成树上全量扫描 ≤ 60s 或标记 `complete=false` 并通知，不阻塞 API（扫描在独立 goroutine，读事务不跨扫描）。
 8. 同一 finding 连续扫描 10 次只产生 1 条通知。
+
+
+### 3.8 服务根与 Docker 自动发现
+
+- **服务根**（`domain/layout.ServiceRoot`，主机代理 `layout.roots` 持有，经 `state.host` 结果的 `roots` 交给控制服务）：唯一内建根 `services`（`<root>/services`，pattern `{service}`，managed，默认监控），常量 `BuiltinServiceRoot`。其余根是管理员用 `service.discovery.config.set` 自建的（managed 或只扫描的 watch，pattern 可带一到两级 `{group}`）。没有 ServiceKinds、没有 `kind` 字段与别名、没有额外扫描目录。
+- **统一归属**（`domain/discovery.Resolve`，R1–R8）：根下每个条目按序归属——服务目录 → 服务声明的路径或派生锚点（Docker 绑定目录、compose 工作目录；多对一允许）→ 未登记的运行时对象（compose 项目整体认领成员与其锚点，拆分的项目按成员认领）→ 分组目录 → 忽略模式 → `unregistered`。根之外的条目只合成一条 `layout` 提示。
+- **对象独占**（`control/app/service.Adopter`）：一个 compose 项目或独立容器只属于一个服务；项目被认领时其成员容器不能再单独登记，成员被认领时项目不能整体登记。收养、登记与自动发现共用这一个判定。
+- **自动发现**（`control/app/discovery`，控制面 L4.1）：每 30 秒一轮，读 `service.candidates`（含每个运行时是否列出成功）与记录，`control/domain/discovery.Make` 出计划。模式 `discovery.docker.mode`：`auto`（默认，登记）/`suggest`（只列在 `service.discovery.pending`）/`off`。对象连续可见满 `stable_seconds` 才登记；`exclude_names`、`include_stopped`、忽略表（`service.discovery.ignore`）过滤。每一步都是内部请求 `service.discovery.sync`（主体 `system:discovery`，reason `auto-discover`），与普通请求走同一条授权、审计、plan 路径：
+  - register：建 `origin=registered, auto=true` 的记录，监控关闭（管理员打开后才检查行为）；
+  - refresh：容器被重建时跟随新 ID 与锚点（带 revision，非 managed）；
+  - collect：只对 `auto && !pinned` 的登记记录，且 Docker 本轮列出成功、对象缺席超过 `gc_grace_minutes` 才删除记录（不动容器）。
+- **接管**：管理员以发现时的服务名 `service.adopt` 即接管（origin 变 adopted、`pinned=true`），此后发现不再刷新或回收；用其它名字收养会被 `AIR-CONFLICT` 拒绝并提示用原名。
+- **持久化**（ctl.db）：`discovery_ignored`、`discovery_seen`（首次可见，稳定窗口跨重启）、`discovery_missing`（缺席起点，宽限期跨重启）。
+- 验收（world 测试）：`TestDockerDiscoveryRegistersFollowsAndCollects`、`TestDockerDiscoveryKeepsWhileEngineDown`、`TestDockerDiscoveryModesAndIgnore`、`TestDockerDiscoveryTakeover`、`TestDockerDiscoveryProjectExclusive`；纯逻辑见 `internal/domain/discovery`、`internal/control/domain/discovery` 的单元测试。
 
 ---
 
@@ -599,7 +615,7 @@ op 全部是 admin-only：`secret.set`、`secret.rotate`（写，standard，Sens
 1. 新建系统账号：`airctl host-user create komari-agent --kind system`。
 2. 在 komari 面板里为该节点生成新 token，旧 token 作废。
 3. `airctl secret set komari-agent/token`（TTY 输入新 token）。
-4. `service create komari-agent --kind agents --run-user komari-agent --run-group komari-agent --exec … --credential token=secret://komari-agent/token,deliver=<env:…|arg:…>`；`service run-as grant`（非 ops 身份需要批准）；`service install`。
+4. `service create komari-agent --run-user komari-agent --run-group komari-agent --exec … --credential token=secret://komari-agent/token,deliver=<env:…|arg:…>`；`service run-as grant`（非 ops 身份需要批准）；`service install`。
 5. 销毁旧材料：确认 `/etc/systemd`、`/aircreach/.airctl`、journald 输出里找不到旧 token。
 6. `monitor check komari-agent` 通过。
 
@@ -850,7 +866,7 @@ airctl 自带的服务分两层管理：
 - **表 `certs`**（ctl.db，只存公开信息）：名字、域名、来源（`import`/`acme`）、签发者、`not_before`/`not_after`、叶子指纹、证书链、已提醒的 `not_after`。
 - **到期提醒与自动续期**：控制服务自己每小时扫一次（`cert.Module.Run`，周期任务用 `internal/primitive/periodic`，和 notify 的每日清理共用），不复用 monitor 的扫描。时间来自 `clock.Clock`。
   - 剩余天数低于设置 `cert.notice_days`（默认 21，范围 1..90）时，按事件键 `cert-expiry:<name>:<not_after>` 给管理员发一条通知，并记下 `notified_for`；同一个到期时间只发一次。
-  - ACME 证书在剩余三分之一有效期时自动续期，并且要过了 `renew_after`（certs 表的列）。续期是一个完整的请求：内部主体 `system:cert-renew`（不是账号，名字带冒号，任何账号名都不合法）经 `Dispatcher.Dispatch` 发 `cert.renew {name}`，和普通请求走同一条授权、审计、plan 路径；审计 actor 记这个主体，`reason_code` 为 `auto-renew`。内部主体只能由 `module.InternalCaller` 构造（`Caller` 的未导出字段）；每个用途一个主体（`system:cert-renew`、`system:reconcile`、`system:secret-rotation`），archtest 规则 `internal-caller` 按主体限定调用包（续期只在 `control/app/cert`、纠正只在 `control/app/reconcile`、重投递只在 `control/app/service`，参数不是这三个常量之一也算违规），任何入口都不能构造；授权对每个主体只放行它自己的那个操作，其余一律 `internal-op` 拒绝；`cert.renew` 的类别是 `Internal`，任何账号（含管理员）都不能调用。
+  - ACME 证书在剩余三分之一有效期时自动续期，并且要过了 `renew_after`（certs 表的列）。续期是一个完整的请求：内部主体 `system:cert-renew`（不是账号，名字带冒号，任何账号名都不合法）经 `Dispatcher.Dispatch` 发 `cert.renew {name}`，和普通请求走同一条授权、审计、plan 路径；审计 actor 记这个主体，`reason_code` 为 `auto-renew`。内部主体只能由 `module.InternalCaller` 构造（`Caller` 的未导出字段）；每个用途一个主体（`system:cert-renew`、`system:reconcile`、`system:secret-rotation`、`system:discovery`，后者只在 `control/app/discovery` 发 `service.discovery.sync`），archtest 规则 `internal-caller` 按主体限定调用包（续期只在 `control/app/cert`、纠正只在 `control/app/reconcile`、重投递只在 `control/app/service`，参数不是这三个常量之一也算违规），任何入口都不能构造；授权对每个主体只放行它自己的那个操作，其余一律 `internal-op` 拒绝；`cert.renew` 的类别是 `Internal`，任何账号（含管理员）都不能调用。
   - 请求号是确定性的 `renew:<name>:<not_after>:<renew_after>`（证书名只含 `[a-z0-9-]`，幂等键 `ctl:renew:…` 只含合法字符，不进任何路径）。崩溃后重跑同一次续期：handler 先按幂等键查 plan，已提交就不再下单（记录由启动时的 Settle 落库），其他状态算失败；没有 plan 才下单。
   - 续期失败：按事件键 `cert-renew-failed:<name>:<not_after>` 给管理员发一条通知（同一个到期时间只发一次），把 `renew_after` 设为 6 小时后（在 certs 表里，重启不丢）；每次失败 `renew_after` 变化，所以下次重试是新的请求号和新的幂等键。
   - 记录统一走 pending change：`cert.import`、`cert.acme`、`cert.renew`、`cert.delete` 都用 `Planner.Change`（kind `cert`），证书记录（和新注册的 ACME 账号）是 plan 的待提交记录，plan 提交后由 Finisher 在一个写事务里落库；控制服务在两者之间死掉时由 Settle 补上。

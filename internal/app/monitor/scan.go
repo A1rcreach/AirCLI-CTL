@@ -3,13 +3,14 @@ package monitor
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"maps"
-	"slices"
 	"strconv"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/discovery"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -28,31 +29,94 @@ func (m *Module) services(ctx context.Context) ([]machine.Service, error) {
 	return m.Services.All(ctx)
 }
 
-// classified lists and classifies the root's items.
-func (m *Module) classified(ctx context.Context, recs []machine.Service) ([]dm.Item, error) {
-	raw, err := m.Scanner.Items(ctx, m.Env.Layout.Root, slices.Sorted(maps.Keys(machine.ServiceKinds)))
-	if err != nil {
-		return nil, err
+func (m *Module) roots(ctx context.Context) ([]layout.ServiceRoot, error) {
+	if m.Roots == nil {
+		return m.Env.Layout.DefaultRoots(), nil
 	}
-	extra, err := m.loadRoots(ctx)
-	if err != nil {
-		return nil, err
-	}
-	for _, root := range extra {
-		if root == m.Env.Layout.Root {
-			continue
-		}
-		more, err := m.Scanner.Items(ctx, root, nil)
-		if err != nil {
-			return nil, err
-		}
-		raw = append(raw, more...)
-	}
-	return dm.Classify(items(raw), recs, m.Env.Layout.Root), nil
+	return m.Roots.Roots(ctx)
 }
 
-// Incremental relists the items (cheap: two directory levels) and
-// records unregistered ones; it never resolves anything.
+// resolved is one attribution of the service roots: the items, the
+// runtime objects and the layout hint about the root itself.
+type resolved struct {
+	items  []dm.Item
+	layout []dm.Finding
+}
+
+// resolve lists every service root down to its service level and the
+// root's own entries, lists the runtime objects, and attributes them
+// (discovery.Resolve). A root whose directory does not exist yet (a
+// managed root before its first service) has no entries.
+func (m *Module) resolve(ctx context.Context, recs []machine.Service) (resolved, error) {
+	roots, err := m.roots(ctx)
+	if err != nil {
+		return resolved{}, err
+	}
+	var entries []discovery.Entry
+	for _, r := range roots {
+		raw, err := m.Scanner.Items(ctx, r.Path, r.Depth())
+		if errors.Is(err, fault.NotFound) {
+			continue
+		}
+		if err != nil {
+			return resolved{}, err
+		}
+		for _, t := range raw {
+			entries = append(entries, discovery.Entry{Root: r.Name, Rel: t.Rel, Path: t.Path, IsDir: t.IsDir, UID: t.UID, GID: t.GID, Mode: t.Mode})
+		}
+	}
+	top, err := m.Scanner.Items(ctx, m.Env.Layout.Root, 1)
+	if err != nil {
+		return resolved{}, err
+	}
+	var topPaths []string
+	for _, t := range top {
+		topPaths = append(topPaths, t.Path)
+	}
+	res := discovery.Resolve(discovery.Input{Root: m.Env.Layout.Root, Roots: roots, Entries: entries, Services: recs, Objects: m.objectsSeen(ctx)})
+	m.objMu.Lock()
+	m.objects = res.Objects
+	m.objMu.Unlock()
+	return resolved{items: dm.Items(res.Dirs), layout: dm.LayoutFinding(m.Env.Layout.Root, topPaths, roots)}, nil
+}
+
+// objectsSeen lists the compose projects and containers of the ready
+// runtimes as discovery objects (none when no runtime lists them).
+func (m *Module) objectsSeen(ctx context.Context) []discovery.Object {
+	if m.Runtimes == nil {
+		return nil
+	}
+	var out []discovery.Object
+	for _, d := range m.Runtimes.Discoverers() {
+		if d.Kind() != spi.RuntimeDocker || d.Probe(ctx).State != spi.RuntimeReady {
+			continue
+		}
+		cs, err := d.Discover(ctx)
+		if err != nil {
+			m.log().Warn("monitor: list runtime objects", "runtime", d.Kind(), "err", err)
+			continue
+		}
+		for _, c := range cs {
+			if c.Ref.Docker == nil || c.Docker == nil {
+				continue
+			}
+			o := discovery.Object{Kind: discovery.ObjectContainer, Name: c.Ref.Docker.Name, Project: c.Docker.Project, Anchors: c.Docker.Binds}
+			if c.Source == spi.SourceCompose {
+				o = discovery.Object{Kind: discovery.ObjectProject, Name: c.Ref.Docker.Project, Anchors: c.Docker.Binds}
+				if c.Docker.WorkingDir != "" {
+					o.Anchors = append([]string{c.Docker.WorkingDir}, o.Anchors...)
+				}
+			} else if c.Docker.Oneoff {
+				o.Project = "" // a one-off run is not a member
+			}
+			out = append(out, o)
+		}
+	}
+	return out
+}
+
+// Incremental relists the items (cheap: the roots down to their service
+// level) and records unregistered ones; it never resolves anything.
 func (m *Module) Incremental(ctx context.Context) (api.MonitorScanInfo, error) {
 	m.scanMu.Lock()
 	defer m.scanMu.Unlock()
@@ -62,12 +126,12 @@ func (m *Module) Incremental(ctx context.Context) (api.MonitorScanInfo, error) {
 	if err != nil {
 		return info, err
 	}
-	items, err := m.classified(ctx, recs)
+	res, err := m.resolve(ctx, recs)
 	if err != nil {
 		return m.failed(ctx, info, err)
 	}
-	info.Entries = len(items)
-	return m.persist(ctx, info, items, dm.ExternalFindings(items))
+	info.Entries = len(res.items)
+	return m.persist(ctx, info, res.items, append(dm.UnregisteredFindings(res.items), res.layout...))
 }
 
 // Full scans everything: items, a bounded deep walk of every item,
@@ -83,25 +147,27 @@ func (m *Module) Full(ctx context.Context) (api.MonitorScanInfo, error) {
 	if err != nil {
 		return info, err
 	}
-	items, err := m.classified(ctx, recs)
+	res, err := m.resolve(ctx, recs)
 	if err != nil {
 		return m.failed(ctx, info, err)
 	}
-	fs := dm.ExternalFindings(items)
+	items := res.items
+	fs := append(dm.UnregisteredFindings(items), res.layout...)
 	lim := m.limits()
-	for _, it := range items {
-		if !it.IsDir || (it.Category != dm.Service && it.Category != dm.External) {
+	for i := range items {
+		it := &items[i]
+		if !deepWalked(*it) {
 			continue
 		}
 		left := lim
 		left.MaxEntries = lim.MaxEntries - info.Entries
 		if left.MaxEntries <= 0 {
-			info.Complete = false
+			info.Complete = false // the scan's own budget is spent: everything after is unseen
 			break
 		}
 		complete, err := m.Scanner.Walk(ctx, it.Path, left, nil, func(e spi.Entry) error {
 			info.Entries++
-			fs = append(fs, dm.EntryFindings(it, entry(e))...)
+			fs = append(fs, dm.EntryFindings(*it, entry(e))...)
 			return nil
 		})
 		if err != nil {
@@ -109,19 +175,42 @@ func (m *Module) Full(ctx context.Context) (api.MonitorScanInfo, error) {
 				return info, ctx.Err()
 			}
 			m.log().Warn("monitor: walk", "item", it.Path, "err", err)
-			info.Complete = false
+			it.Truncated = true
 			continue
 		}
-		info.Complete = info.Complete && complete
+		// one deep tree truncates its item only; a walk that spent the
+		// scan's whole entry budget leaves the rest unseen
+		it.Truncated = !complete
+		if !complete && lim.MaxEntries > 0 && info.Entries >= lim.MaxEntries {
+			info.Complete = false
+		}
 	}
 	deps, strays := m.observe(ctx, items, recs)
 	fs = append(fs, dm.DepFindings(deps)...)
 	fs = append(fs, dm.ListenerFindings(strays, recs, m.Env.Layout.Root)...)
 	fs = append(fs, dm.UnitFindings(m.unitRefs(ctx), recs, m.Env.Layout.Root)...)
 	for _, r := range recs {
-		fs = append(fs, dm.PathFindings(r.Name, m.pathStates(r.Monitor.Paths), -1, -1)...)
+		if r.Monitor.Enabled {
+			fs = append(fs, dm.PathFindings(r.Name, m.pathStates(r.Monitor.Paths), -1, -1)...)
+		}
 	}
 	return m.persist(ctx, info, items, fs)
+}
+
+// deepWalked: the deep walk looks into a service's directory and into an
+// unregistered directory of a managed root; never into an ignored entry,
+// a group directory, one an unclaimed runtime object explains (its
+// object is reported, not its files) or a watched root's entries.
+func deepWalked(it dm.Item) bool {
+	switch {
+	case !it.IsDir:
+		return false
+	case it.Category == dm.Service:
+		return true
+	case it.Category == dm.Unregistered:
+		return it.Severity == dm.SevWarn
+	}
+	return false
 }
 
 func (m *Module) pathStates(ps []string) []dm.PathState {
@@ -153,10 +242,10 @@ func (m *Module) unitRefs(ctx context.Context) []dm.UnitRef {
 	return out
 }
 
-// owner finds the item a path belongs to.
+// owner finds the item (at a root's service level) a path belongs to.
 func owner(items []dm.Item, p string) (dm.Item, bool) {
 	for _, it := range items {
-		if it.Kind != "" && validate.Within(it.Path, p) {
+		if (it.Category == dm.Service || it.Category == dm.Unregistered) && validate.Within(it.Path, p) {
 			return it, true
 		}
 	}
@@ -188,15 +277,18 @@ func (m *Module) observe(ctx context.Context, items []dm.Item, recs []machine.Se
 		if u := r.Ref.Unit(); u != "" {
 			unitOf[u] = r.Name
 		}
-		dir := r.Dir(root)
-		it := dm.Item{Path: dir, Kind: r.Kind, Name: r.Name, Category: dm.Service, Service: r.Name}
+		it := dm.Item{Path: r.Dir(root), Root: r.Home, Group: r.Group, Name: r.Name, Category: dm.Service, Services: []string{r.Name}}
 		itemOf[r.Name] = it
 	}
 	observed := map[string][]dm.ObservedPath{} // item path → paths
 	itemByPath := map[string]dm.Item{}
 	addObs := func(it dm.Item, o ...dm.ObservedPath) {
-		itemByPath[it.Path] = it
-		observed[it.Path] = append(observed[it.Path], o...)
+		key := it.Path
+		if key == "" {
+			key = "service:" + it.Service() // a service without a directory
+		}
+		itemByPath[key] = it
+		observed[key] = append(observed[key], o...)
 	}
 	where := map[uint32]string{} // pid → a path of it below the root
 	var strays []dm.StrayListener
@@ -221,8 +313,8 @@ func (m *Module) observe(ctx context.Context, items []dm.Item, recs []machine.Se
 					where[p.PID] = o.Path
 					if !found {
 						it, found = owner(items, o.Path)
-						if found && it.Service != "" {
-							it = itemOf[it.Service]
+						if found && it.Service() != "" {
+							it = itemOf[it.Service()]
 						}
 					}
 				}
@@ -262,7 +354,11 @@ func (m *Module) observe(ctx context.Context, items []dm.Item, recs []machine.Se
 	var deps []dm.ExternalDep
 	for p, obs := range observed {
 		it := itemByPath[p]
-		deps = append(deps, dm.ExternalDeps(it, obs, specOf[it.Service], root)...)
+		spec := specOf[it.Service()]
+		if spec != nil && !spec.Monitor.Enabled {
+			continue // the service's behavior is not checked (an automatic registration, until an admin turns it on)
+		}
+		deps = append(deps, dm.ExternalDeps(it, obs, spec, root)...)
 	}
 	return deps, strays
 }
@@ -314,8 +410,14 @@ func (m *Module) persist(ctx context.Context, info api.MonitorScanInfo, items []
 		}
 		m.Env.Events.Publish(ctx, api.EventMonitorScannedChunk, m.Env.Layout.Root, string(payload))
 	}
+	var truncated []string
+	for _, it := range items {
+		if it.Truncated {
+			truncated = append(truncated, it.Path)
+		}
+	}
 	summary, err := json.Marshal(api.FsScanned{
-		ScanID: scanID, Mode: info.Mode, Complete: info.Complete, StartedAt: info.StartedAt,
+		ScanID: scanID, Mode: info.Mode, Complete: info.Complete, Truncated: truncated, StartedAt: info.StartedAt,
 		FindingCount: len(findings), Chunks: len(chunks),
 	})
 	if err != nil {
@@ -365,16 +467,8 @@ func (m *Module) overflow(ctx context.Context) {
 	m.full(ctx)
 }
 
-// items, entry and procPaths read the scanner's and /proc's machine facts
+// entry and procPaths read the scanner's and /proc's machine facts
 // as the monitor's model.
-func items(ts []spi.TreeItem) []dm.Item {
-	out := make([]dm.Item, 0, len(ts))
-	for _, t := range ts {
-		out = append(out, dm.Item{Path: t.Path, Kind: t.Parent, Name: t.Name, UID: t.UID, GID: t.GID, Mode: t.Mode, IsDir: t.IsDir})
-	}
-	return out
-}
-
 func entry(e spi.Entry) dm.Entry {
 	return dm.Entry{Path: e.Path, Type: dm.EntryType(e.Type), UID: e.UID, GID: e.GID, Mode: e.Mode, LinkTarget: e.LinkTarget}
 }

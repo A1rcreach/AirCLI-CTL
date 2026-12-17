@@ -13,7 +13,7 @@ func TestChangeOpsBySelector(t *testing.T) {
 	have := []Rule{{Ops: []string{"host_user.list", "group.list"}}, {Ops: []string{"service.restart", "service.stop"}, Selector: web}}
 	want := []Rule{{Ops: []string{"host_user.list"}}, {Ops: []string{"service.restart"}, Selector: web}, {Ops: []string{"service.stop"}}}
 	added, removed := Change(have, want)
-	if !reflect.DeepEqual(added, []Rule{{Ops: []string{"service.stop"}, Selector: ServiceSelector{Names: []string{}, Kinds: []string{}}}}) {
+	if !reflect.DeepEqual(added, []Rule{{Ops: []string{"service.stop"}, Selector: ServiceSelector{Names: []string{}, Homes: []string{}, Runtimes: []string{}}}}) {
 		t.Errorf("added %+v", added)
 	}
 	if !reflect.DeepEqual(removed, Canonical([]Rule{{Ops: []string{"group.list"}}, {Ops: []string{"service.stop"}, Selector: web}})) {

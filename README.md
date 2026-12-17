@@ -60,7 +60,7 @@ AirCreach 自己的一切都收在根下唯一的自有目录 `<root>/.airctl`�
 
 ```sh
 airctl identity whoami
-airctl service create web --kind server --exec /aircreach/server/web/run --rw-path data --yes
+airctl service create web --exec /aircreach/services/web/run --rw-path data --yes
 airctl service install web --yes
 airctl status
 airctl sshkey add "$USER" --key-file ~/.ssh/id_ed25519.pub --yes

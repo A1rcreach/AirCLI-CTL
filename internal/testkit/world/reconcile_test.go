@@ -251,19 +251,19 @@ func TestSetDesiredRules(t *testing.T) {
 	if err := update(t, w, "bob", "plain", func(s *api.ServiceSpec) { s.ListenPorts = []int{70000} }); Code(err) != api.CodeInvalid {
 		t.Fatalf("bad port: %v", err)
 	}
-	// Kind system admits no new services, not even from an admin.
+	// A service lives in a configured managed root, not anywhere.
 	if err := create(w, "alice", "sys", func(s *api.ServiceSpec) {
-		s.Kind = "system"
-		s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/system/sys/run"}
-	}); Code(err) != api.CodeDenied {
-		t.Fatalf("create of kind system: %v", err)
+		s.Home = "nowhere"
+		s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/nowhere/sys/run"}
+	}); Code(err) != api.CodeInvalid {
+		t.Fatalf("create in an unknown root: %v", err)
 	}
 	// A service under a sandbox grant is not plain: no auto, and only admins.
 	if err := create(w, "alice", "sys", func(s *api.ServiceSpec) { s.Runtime.Systemd.Unit.Hardening = "relaxed" }); err != nil {
 		t.Fatal(err)
 	}
 	w.Must("alice", api.OpServiceSandboxGrant, api.GrantSandboxParams{Name: "sys", Reason: "jit"}, nil)
-	_ = w.Files.SetOwnerMode("/aircreach/server/sys", 0o755, 0, 0)
+	_ = w.Files.SetOwnerMode("/aircreach/services/sys", 0o755, 0, 0)
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "sys"}, nil)
 	if err := desired(t, w, "alice", "sys", func(d *api.DesiredState) { d.Policy = "auto" }); Code(err) != api.CodeInvalid {
 		t.Fatalf("auto on privileged: %v", err)
@@ -274,7 +274,7 @@ func TestSetDesiredRules(t *testing.T) {
 	if err := w.As("bob", api.OpServiceDesiredStateSet, api.ServiceSetDesiredParams{Name: "sys"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob on privileged: %v", err)
 	}
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "ext", Kind: "server", Paths: []string{"/opt/ext"}, Ref: sdRef("ext.service"), Ports: []int{9000}}, nil)
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "ext", Paths: []string{"/opt/ext"}, Ref: sdRef("ext.service"), Ports: []int{9000}}, nil)
 	if err := desired(t, w, "alice", "ext", func(d *api.DesiredState) { d.Policy = "apply" }); Code(err) != api.CodeInvalid {
 		t.Fatalf("registration policy apply: %v", err)
 	}

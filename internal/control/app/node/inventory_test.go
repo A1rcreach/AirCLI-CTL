@@ -51,7 +51,7 @@ func TestRemoteInventoryReportAfterHeartbeat(t *testing.T) {
 
 	edgeStore := nodekit.NewStore()
 	want := nodemod.InventorySummary{Services: []nodemod.InventoryService{{
-		Name: "web", Kind: "app", Runtime: "docker", Origin: "managed", Installed: true, Phase: "running", Ports: []int{8080},
+		Name: "web", Runtime: "docker", Origin: "managed", Installed: true, Phase: "running", Ports: []int{8080},
 	}}}
 	edge := &nodemod.Module{
 		Env: hub.Env, Store: edgeStore,
@@ -83,7 +83,7 @@ func TestHubLocalInventorySameGenerator(t *testing.T) {
 	hubStore := nodekit.NewStore()
 	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
 	want := nodemod.InventorySummary{Services: []nodemod.InventoryService{{
-		Name: "api", Kind: "app", Runtime: "docker", Origin: "managed", Installed: true, Phase: "stopped",
+		Name: "api", Runtime: "docker", Origin: "managed", Installed: true, Phase: "stopped",
 	}}}
 	hub := &nodemod.Module{
 		Env: module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}, Store: hubStore,
@@ -156,7 +156,7 @@ func TestInventoryFailureDoesNotBlockHeartbeat(t *testing.T) {
 	}
 
 	// report transport failure: still continue heartbeat
-	edge.Inventory = stubInventory{sum: nodemod.InventorySummary{Services: []nodemod.InventoryService{{Name: "x", Kind: "app", Runtime: "docker", Origin: "managed"}}}}
+	edge.Inventory = stubInventory{sum: nodemod.InventorySummary{Services: []nodemod.InventoryService{{Name: "x", Runtime: "docker", Origin: "managed"}}}}
 	peer := &failPeer{InprocPeer: nodemod.InprocPeer{Hub: hub, NodeID: edgeID}, failInv: true}
 	edge.PushInventory(context.Background(), peer, edgeID)
 	if peer.invCalls != 1 {
@@ -170,7 +170,7 @@ func TestInventoryFailureDoesNotBlockHeartbeat(t *testing.T) {
 func TestServiceListInventoryAdapter(t *testing.T) {
 	src := nodemod.ServiceListInventory{List: func(context.Context) (api.ServiceListResult, error) {
 		return api.ServiceListResult{Services: []api.ServiceInfo{{
-			Name: "db", Kind: "app", Runtime: "docker", Origin: "managed", Installed: true, Phase: "running", Ports: []int{5432},
+			Name: "db", Runtime: "docker", Origin: "managed", Installed: true, Phase: "running", Ports: []int{5432},
 		}}}, nil
 	}}
 	sum, err := src.NodeInventorySummary(context.Background())

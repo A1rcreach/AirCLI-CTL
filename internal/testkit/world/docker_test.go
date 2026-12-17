@@ -116,7 +116,7 @@ func TestDockerServiceObserved(t *testing.T) {
 	}) {
 		t.Fatalf("candidates: %+v", cands)
 	}
-	reg := api.ServiceRegisterParams{Name: "web", Kind: "container", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "web"}}}
+	reg := api.ServiceRegisterParams{Name: "web", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "web"}}}
 	bad := reg
 	bad.Run = api.RunIdentity{User: "ops", Group: "ops"}
 	if err := w.As("alice", api.OpServiceRegister, bad, nil); Code(err) != api.CodeInvalid {
@@ -128,7 +128,7 @@ func TestDockerServiceObserved(t *testing.T) {
 		t.Fatalf("unknown container: %v", err)
 	}
 	w.Must("alice", api.OpServiceRegister, reg, nil)
-	if err := w.As("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "web2", Kind: "container", Ref: reg.Ref}, nil); Code(err) != api.CodeConflict {
+	if err := w.As("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "web2", Ref: reg.Ref}, nil); Code(err) != api.CodeConflict {
 		t.Fatalf("container registered twice: %v", err)
 	}
 	var info api.ServiceInfo
@@ -182,7 +182,7 @@ func TestDockerServiceObserved(t *testing.T) {
 // same name: a dry run first, then the run with its preview.
 func adoptContainer(t *testing.T, w *World, name string) api.ServiceAdoptResult {
 	t.Helper()
-	p := api.ServiceAdoptParams{Source: "container", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: name}}, Name: name, Kind: "container", DryRun: true}
+	p := api.ServiceAdoptParams{Source: "container", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: name}}, Name: name, DryRun: true}
 	var dry, res api.ServiceAdoptResult
 	w.Must("alice", api.OpServiceAdopt, p, &dry)
 	p.DryRun, p.Preview = false, dry.Preview
@@ -212,7 +212,7 @@ func drift(t *testing.T, w *World, name string) []api.DriftItem {
 func TestDockerAdopt(t *testing.T) {
 	w := New(t)
 	e := w.StartDocker(dockerState(), fakedocker.Options{})
-	p := api.ServiceAdoptParams{Source: "container", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "web"}}, Name: "web", Kind: "container", DryRun: true}
+	p := api.ServiceAdoptParams{Source: "container", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "web"}}, Name: "web", DryRun: true}
 	var dry api.ServiceAdoptResult
 	w.Must("alice", api.OpServiceAdopt, p, &dry)
 	if d := dry.Spec.Runtime.Docker; dry.Preview == "" || d == nil || d.ID != fakedocker.ID("web") || d.Restart != "unless-stopped" ||
@@ -398,7 +398,7 @@ func TestDockerMonitor(t *testing.T) {
 	w := New(t)
 	w.App.Scheduler.Monitor.Sleep = func(context.Context, time.Duration) error { return nil }
 	w.StartDocker(dockerState(), fakedocker.Options{})
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "web", Kind: "container",
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "web",
 		Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "web"}}}, nil)
 	scan(t, w)
 	if !slices.ContainsFunc(findings(t, w, true), func(f api.MonitorFinding) bool {

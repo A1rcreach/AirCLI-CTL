@@ -36,7 +36,7 @@ func workloadRef(kind, name string) *api.KubeRef {
 
 func adoptWorkload(t *testing.T, w *World, kind, name string) api.ServiceAdoptResult {
 	t.Helper()
-	p := api.ServiceAdoptParams{Source: "workload", Ref: api.RuntimeRef{Kind: "kube", Kube: workloadRef(kind, name)}, Name: name, Kind: "server", DryRun: true}
+	p := api.ServiceAdoptParams{Source: "workload", Ref: api.RuntimeRef{Kind: "kube", Kube: workloadRef(kind, name)}, Name: name, DryRun: true}
 	var dry, res api.ServiceAdoptResult
 	w.Must("alice", api.OpServiceAdopt, p, &dry)
 	p.DryRun, p.Preview = false, dry.Preview
@@ -96,11 +96,11 @@ func TestKubeRuntimeAndCandidates(t *testing.T) {
 func TestKubeAdoptLifecycle(t *testing.T) {
 	w := New(t)
 	s := w.StartKube(kubeState())
-	argo := api.ServiceAdoptParams{Source: "workload", Ref: api.RuntimeRef{Kind: "kube", Kube: workloadRef("deployment", "argo")}, Name: "argo", Kind: "server", DryRun: true}
+	argo := api.ServiceAdoptParams{Source: "workload", Ref: api.RuntimeRef{Kind: "kube", Kube: workloadRef("deployment", "argo")}, Name: "argo", DryRun: true}
 	if err := w.As("alice", api.OpServiceAdopt, argo, nil); Code(err) != api.CodeSafetyCheck {
 		t.Fatalf("adopt of a GitOps workload: %v", err)
 	}
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "argo", Kind: "server", Ref: argo.Ref}, nil)
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "argo", Ref: argo.Ref}, nil)
 	if err := w.As("alice", api.OpServiceStop, api.NameParams{Name: "argo"}, nil); err == nil {
 		t.Fatal("stop of a registration succeeded")
 	}

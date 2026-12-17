@@ -295,8 +295,11 @@ func selectorText(s api.ServiceSelector) string {
 	if len(s.Names) > 0 {
 		parts = append(parts, "names="+strings.Join(s.Names, ","))
 	}
-	if len(s.Kinds) > 0 {
-		parts = append(parts, "kinds="+strings.Join(s.Kinds, ","))
+	if len(s.Homes) > 0 {
+		parts = append(parts, "homes="+strings.Join(s.Homes, ","))
+	}
+	if len(s.Runtimes) > 0 {
+		parts = append(parts, "runtimes="+strings.Join(s.Runtimes, ","))
 	}
 	if s.PlainOnly {
 		parts = append(parts, "plain_only")

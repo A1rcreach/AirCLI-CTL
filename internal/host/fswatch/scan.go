@@ -7,7 +7,6 @@ import (
 	"context"
 	"errors"
 	"path"
-	"slices"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -34,32 +33,44 @@ func entry(e dirwalk.Entry) spi.Entry {
 	return spi.Entry{Path: e.Path, Type: t, UID: e.UID, GID: e.GID, Mode: e.Mode, LinkTarget: e.Target}
 }
 
-func item(e dirwalk.Entry, parent string) spi.TreeItem {
-	return spi.TreeItem{Path: e.Path, Parent: parent, Name: path.Base(e.Path), UID: e.UID, GID: e.GID, Mode: e.Mode, IsDir: e.Type == dirwalk.Dir}
+func item(e dirwalk.Entry, rel string) spi.TreeItem {
+	return spi.TreeItem{Path: e.Path, Rel: rel, Name: path.Base(e.Path), UID: e.UID, GID: e.GID, Mode: e.Mode, IsDir: e.Type == dirwalk.Dir}
 }
 
-// Items lists the root's entries and the children of its directories
-// named in expand.
-func (Scanner) Items(_ context.Context, root string, expand []string) ([]spi.TreeItem, error) {
-	top, err := dirwalk.List(root)
-	if err != nil {
-		return nil, err
+// Items lists the entries below dir down to depth levels (directories
+// only are descended; a symlink is an entry, never followed).
+func (Scanner) Items(ctx context.Context, dir string, depth int) ([]spi.TreeItem, error) {
+	if _, err := dirwalk.Lstat(dir); errors.Is(err, dirwalk.ErrNotExist) {
+		return nil, fault.NotFound
 	}
 	var out []spi.TreeItem
-	for _, e := range top {
-		out = append(out, item(e, ""))
-		if e.Type != dirwalk.Dir || !slices.Contains(expand, path.Base(e.Path)) {
-			continue
+	var list func(d, rel string, left int) error
+	list = func(d, rel string, left int) error {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-		kids, err := dirwalk.List(e.Path)
+		es, err := dirwalk.List(d)
 		if err != nil {
-			continue
+			if rel == "" {
+				return err
+			}
+			return nil // a deeper directory gone or unreadable: its entry stays
 		}
-		for _, k := range kids {
-			out = append(out, item(k, path.Base(e.Path)))
+		for _, e := range es {
+			r := path.Join(rel, path.Base(e.Path))
+			out = append(out, item(e, r))
+			if e.Type == dirwalk.Dir && left > 1 {
+				if err := list(e.Path, r, left-1); err != nil {
+					return err
+				}
+			}
 		}
+		return nil
 	}
-	return out, nil
+	if depth < 1 {
+		depth = 1
+	}
+	return out, list(dir, "", depth)
 }
 
 // Walk visits entries below dir within the limits.

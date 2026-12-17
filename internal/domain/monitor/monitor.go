@@ -1,16 +1,20 @@
-// Package monitor is the pure model of the /aircreach monitor: it
-// classifies top-level entries against the service registry, decides which
-// observed paths are external dependencies of an entry, turns observations
-// into deduplicated findings, and judges a post-deploy health check. It
-// reports only; nothing here (or in app/monitor) ever changes the host.
+// Package monitor is the pure model of the root monitor: it turns the
+// attribution of the service roots (domain/discovery) into items, decides
+// which observed paths are external dependencies of an item, turns
+// observations into deduplicated findings, and judges a post-deploy health
+// check. It reports only; nothing here (or in app/monitor) ever changes the
+// host.
 package monitor
 
 import (
 	"fmt"
+	"maps"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/discovery"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
@@ -21,23 +25,62 @@ import (
 type Category string
 
 const (
-	Service  Category = "service"  // belongs to a service airctl records
-	External Category = "external" // no service covers it
-	System   Category = "system"   // AirCreach's own directory (.airctl)
-	Ignored  Category = "ignored"  // the kind directories themselves
+	Service      Category = "service"      // a service's directory or covered by its paths/anchors (R2, R3)
+	Explained    Category = "explained"    // an unclaimed runtime object explains it (R4): reported once, as that object
+	Unregistered Category = "unregistered" // nothing covers it (R5)
+	Group        Category = "group"        // a group directory of a {group}/… root (never a service)
+	Ignored      Category = "ignored"      // matches the root's ignore patterns (R1)
 )
 
-// Item is one top-level thing under the root: <root>/<kind>/<name>, or an
-// unexpected entry directly under the root (Kind "").
+// Item is one entry of a service root down to its service level, with
+// its attribution.
 type Item struct {
 	Path     string
-	Kind     string
+	Root     string // the service root's name
+	Group    string // its group levels ("" = none)
 	Name     string
 	Category Category
-	Service  string // the owning service when registered
-	UID, GID uint32
-	Mode     uint32 // permission bits (07777)
-	IsDir    bool
+	Rule     string   // the discovery rule that decided it (R1…R5, group)
+	Services []string // the services covering it (R2, R3)
+	Object   string   // the runtime object explaining it (R4)
+	Severity string   // an unregistered item's: warning (managed root) or info (watched root)
+	// Truncated is set when a deep walk of the item hit a limit: findings
+	// below it may be missing, so the item's earlier ones are kept.
+	Truncated bool
+	UID, GID  uint32
+	Mode      uint32 // permission bits (07777)
+	IsDir     bool
+}
+
+// Service is the first service covering the item ("" = none).
+func (it Item) Service() string {
+	if len(it.Services) == 0 {
+		return ""
+	}
+	return it.Services[0]
+}
+
+// Items are the directory verdicts as items.
+func Items(vs []discovery.Verdict) []Item {
+	out := make([]Item, 0, len(vs))
+	for _, v := range vs {
+		it := Item{Path: v.Path, Root: v.Root, Group: v.Group, Name: v.Name, Rule: string(v.Rule), Services: v.Services,
+			Object: v.Object, Severity: v.Severity, UID: v.UID, GID: v.GID, Mode: v.Mode, IsDir: v.IsDir}
+		switch v.Rule {
+		case discovery.RuleHome, discovery.RuleCovered:
+			it.Category = Service
+		case discovery.RuleExplained:
+			it.Category = Explained
+		case discovery.RuleOrphan:
+			it.Category = Unregistered
+		case discovery.RuleGroup:
+			it.Category = Group
+		default:
+			it.Category = Ignored
+		}
+		out = append(out, it)
+	}
+	return out
 }
 
 // EntryType is the type of a scanned filesystem entry.
@@ -90,7 +133,9 @@ type ExternalDep struct {
 type FindingKind string
 
 const (
-	KindExternal      FindingKind = "external"
+	KindUnregistered  FindingKind = "unregistered"
+	KindLayout        FindingKind = "layout"
+	KindStrayListener FindingKind = "stray_listener"
 	KindExternalDep   FindingKind = "external_dep"
 	KindSymlinkEscape FindingKind = "symlink_escape"
 	KindWorldWritable FindingKind = "world_writable"
@@ -106,6 +151,9 @@ const (
 )
 
 // Finding is one reportable observation; Key deduplicates it over scans.
+// Subject is the finding's stable identity (a path, a unit, a service
+// path pair); Detail is text for people and may change between scans
+// without making the finding new.
 type Finding struct {
 	Kind     FindingKind
 	Subject  string
@@ -117,14 +165,14 @@ type Finding struct {
 
 func newFinding(k FindingKind, subject, detail, sev string) Finding {
 	f := Finding{Kind: k, Subject: subject, Detail: detail, Severity: sev}
-	f.Key = Key(k, subject, detail)
+	f.Key = Key(k, subject)
 	return f
 }
 
-// Key is the deduplication key: sha256(kind|subject|detail) with the
-// detail normalized (whitespace collapsed).
-func Key(k FindingKind, subject, detail string) string {
-	return sha256hex.Sum([]byte(string(k) + "|" + subject + "|" + strings.Join(strings.Fields(detail), " ")))
+// Key is the deduplication key: sha256(kind|subject). The detail is not
+// part of it: rewording or a changing count never opens a new finding.
+func Key(k FindingKind, subject string) string {
+	return sha256hex.Sum([]byte(string(k) + "|" + subject))
 }
 
 // Own is AirCreach's one own top-level directory (layout.OwnName).
@@ -139,14 +187,14 @@ func OwnPath(p, root string) bool {
 	return validate.Within(path.Join(root, Own), p)
 }
 
-// Covering returns the registered service whose directory or
-// Monitor.Paths covers p ("" when none).
+// Covering returns the registered service whose directory, declared
+// paths or derived anchors cover p ("" when none).
 func Covering(p string, services []machine.Service, root string) string {
 	for _, r := range services {
-		if validate.Within(r.Dir(root), p) {
+		if r.HasDir() && validate.Within(r.Dir(root), p) {
 			return r.Name
 		}
-		for _, mp := range r.Monitor.Paths {
+		for _, mp := range append(append([]string{}, r.Monitor.Paths...), r.Monitor.Anchors...) {
 			if validate.Within(mp, p) {
 				return r.Name
 			}
@@ -155,29 +203,33 @@ func Covering(p string, services []machine.Service, root string) string {
 	return ""
 }
 
-// Classify assigns categories from the registry. Kind directories are
-// Ignored (their children are the items), airctl's own directories System,
-// anything else directly under the root is External.
-func Classify(items []Item, services []machine.Service, root string) []Item {
-	out := make([]Item, 0, len(items))
-	for _, it := range items {
-		it.Service = ""
-		switch {
-		case it.Kind == "" && it.Name == Own:
-			it.Category = System
-		case it.Kind == "" && machine.ServiceKinds[it.Name] && it.IsDir:
-			it.Category = Ignored
-		default:
-			if s := Covering(it.Path, services, root); s != "" {
-				it.Category, it.Service = Service, s
-			} else {
-				it.Category = External
-			}
+// MaxLayoutNames bounds the names a layout finding lists.
+const MaxLayoutNames = 16
+
+// LayoutFinding is the one hint about the root itself: entries directly
+// under it that are neither AirCreach's own directory nor a service root
+// (nor ignored by the builtin root's patterns). They are not services and
+// are never reported one by one; nil when there are none.
+func LayoutFinding(root string, top []string, roots []layout.ServiceRoot) []Finding {
+	b := layout.Layout{Root: root}.Builtin()
+	var stray []string
+	for _, p := range top {
+		name := path.Base(p)
+		if name == Own || b.Ignored(name) || slices.ContainsFunc(roots, func(r layout.ServiceRoot) bool { return r.Path == p }) {
+			continue
 		}
-		out = append(out, it)
+		stray = append(stray, name)
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
-	return out
+	if len(stray) == 0 {
+		return nil
+	}
+	sort.Strings(stray)
+	more := ""
+	if len(stray) > MaxLayoutNames {
+		more = fmt.Sprintf(" and %d more", len(stray)-MaxLayoutNames)
+		stray = stray[:MaxLayoutNames]
+	}
+	return []Finding{newFinding(KindLayout, root, fmt.Sprintf("entries outside any service root: %s%s", strings.Join(stray, ", "), more), SevInfo)}
 }
 
 // SystemAllow are paths no item is ever reported for depending on.
@@ -200,7 +252,7 @@ func allowed(p string) bool {
 }
 
 // ExternalDeps decides which observed paths are external to an item: not
-// below its directory, not below the owning spec's Monitor.Paths, not in
+// below its directory, not below the owning spec's declared paths, not in
 // AirCreach's own directories below root (OwnPath). Declared marks paths
 // below Monitor.ExternalDeps.
 func ExternalDeps(item Item, observed []ObservedPath, spec *machine.Service, root string) []ExternalDep {
@@ -211,12 +263,15 @@ func ExternalDeps(item Item, observed []ObservedPath, spec *machine.Service, roo
 		if !strings.HasPrefix(o.Path, "/") {
 			continue
 		}
-		if validate.Within(item.Path, p) || allowed(p) || OwnPath(p, root) {
+		if item.Path != "" && validate.Within(item.Path, p) || allowed(p) || OwnPath(p, root) {
 			continue
 		}
 		d := ExternalDep{Item: item.Path, Path: p, Source: o.Source, Detail: o.Detail}
 		if spec != nil {
 			own := false
+			// anchors attribute directories to a service (Covering) but
+			// never excuse a dependency: a bind of a container is still
+			// reported until it is declared
 			for _, mp := range spec.Monitor.Paths {
 				own = own || validate.Within(mp, p)
 			}
@@ -267,22 +322,24 @@ func EntryFindings(item Item, e Entry) []Finding {
 	return out
 }
 
-// ExternalFindings reports every unregistered item.
-func ExternalFindings(items []Item) []Finding {
+// UnregisteredFindings reports every unregistered item at its severity
+// (a warning in a managed root, information in a watched one).
+func UnregisteredFindings(items []Item) []Finding {
 	var out []Finding
 	for _, it := range items {
-		if it.Category == External {
+		if it.Category == Unregistered {
 			what := "file"
 			if it.IsDir {
 				what = "directory"
 			}
-			out = append(out, newFinding(KindExternal, it.Path, what+" not covered by any service", SevWarn))
+			out = append(out, newFinding(KindUnregistered, it.Path, what+" in service root "+it.Root+" not covered by any service", it.Severity))
 		}
 	}
 	return out
 }
 
-// DepFindings reports external dependencies; declared ones are info.
+// DepFindings reports external dependencies; declared ones are info. The
+// subject is the item and the dependency (one finding per pair).
 func DepFindings(deps []ExternalDep) []Finding {
 	var out []Finding
 	for _, d := range deps {
@@ -290,7 +347,7 @@ func DepFindings(deps []ExternalDep) []Finding {
 		if d.Declared {
 			sev = SevInfo
 		}
-		f := newFinding(KindExternalDep, d.Item, fmt.Sprintf("%s via %s", d.Path, d.Source), sev)
+		f := newFinding(KindExternalDep, d.Item+" -> "+d.Path, fmt.Sprintf("%s depends on %s via %s", d.Item, d.Path, d.Source), sev)
 		f.Declared = d.Declared
 		out = append(out, f)
 	}
@@ -351,11 +408,21 @@ type StrayListener struct {
 // directories (its control service and the gateway it supervises); the
 // pid is left out of the key: it changes.
 func ListenerFindings(ls []StrayListener, services []machine.Service, root string) []Finding {
-	var out []Finding
+	ports := map[string][]int{}
 	for _, l := range ls {
-		if !OwnPath(l.Path, root) && Covering(l.Path, services, root) == "" {
-			out = append(out, newFinding(KindExternal, l.Path, fmt.Sprintf("process listening on port %d", l.Port), SevWarn))
+		if !OwnPath(l.Path, root) && Covering(l.Path, services, root) == "" && !slices.Contains(ports[l.Path], l.Port) {
+			ports[l.Path] = append(ports[l.Path], l.Port)
 		}
+	}
+	var out []Finding
+	for _, p := range slices.Sorted(maps.Keys(ports)) {
+		ps := ports[p]
+		slices.Sort(ps)
+		txt := make([]string, len(ps))
+		for i, n := range ps {
+			txt[i] = fmt.Sprint(n)
+		}
+		out = append(out, newFinding(KindStrayListener, p, "process listening on port "+strings.Join(txt, ", "), SevWarn))
 	}
 	return out
 }
@@ -370,18 +437,24 @@ type PathState struct {
 // PathFindings reports declared paths that are missing, or not owned by
 // the service's run identity. wantUID/wantGID use -1 for "not configured"
 // (skip that check) and 0.. for an explicit identity including root (0).
+// The subject is the service and the path (one finding per pair and kind).
 func PathFindings(svc string, ps []PathState, wantUID, wantGID int64) []Finding {
 	var out []Finding
 	for _, p := range ps {
+		subject := svc + " -> " + p.Path
 		if !p.Exists {
-			out = append(out, newFinding(KindPathMissing, svc, p.Path+" does not exist", SevWarn))
+			out = append(out, newFinding(KindPathMissing, subject, p.Path+" does not exist", SevWarn))
 			continue
 		}
+		var why []string
 		if wantUID >= 0 && uint32(wantUID) != p.UID {
-			out = append(out, newFinding(KindOwnerMismatch, svc, fmt.Sprintf("%s owned by uid %d, service runs as %d", p.Path, p.UID, wantUID), SevWarn))
+			why = append(why, fmt.Sprintf("owned by uid %d, service runs as %d", p.UID, wantUID))
 		}
 		if wantGID >= 0 && uint32(wantGID) != p.GID {
-			out = append(out, newFinding(KindOwnerMismatch, svc, fmt.Sprintf("%s owned by gid %d, service runs as %d", p.Path, p.GID, wantGID), SevWarn))
+			why = append(why, fmt.Sprintf("group gid %d, service runs as %d", p.GID, wantGID))
+		}
+		if len(why) > 0 {
+			out = append(out, newFinding(KindOwnerMismatch, subject, p.Path+" "+strings.Join(why, "; "), SevWarn))
 		}
 	}
 	return out

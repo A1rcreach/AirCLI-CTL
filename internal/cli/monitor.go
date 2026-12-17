@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/spf13/cobra"
@@ -27,27 +28,20 @@ func ms(t int64) string {
 }
 
 func (e *env) serviceDiscoveryCmd() *cobra.Command {
-	var service, external bool
-	items := &cobra.Command{Use: "items", Short: "what lives under the root (admin)", Args: cobra.NoArgs,
+	var category, root string
+	items := &cobra.Command{Use: "items", Short: "what lives in the service roots and how each entry is attributed (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			cat := ""
-			switch {
-			case service && external:
-				return usagef("--service and --external exclude each other")
-			case service:
-				cat = "service"
-			case external:
-				cat = "external"
-			}
 			var r api.MonitorItemsResult
-			return e.call(api.OpServiceDiscoveryItems, api.MonitorItemsParams{Category: cat}, &r, func() {
+			return e.call(api.OpServiceDiscoveryItems, api.MonitorItemsParams{Category: category, Root: root}, &r, func() {
 				var rows [][]string
-				for _, col := range [][]api.MonitorItem{r.Service, r.External, r.System} {
-					for _, it := range col {
-						rows = append(rows, []string{it.Category, it.Path, it.Service, fmt.Sprintf("%d:%d", it.UID, it.GID), fmt.Sprintf("%04o", it.Mode)})
+				for _, it := range r.Items {
+					p := it.Path
+					if it.Truncated {
+						p += " (truncated)"
 					}
+					rows = append(rows, []string{it.Root, it.Category, it.Rule, p, strings.Join(it.Services, ","), fmt.Sprintf("%d:%d", it.UID, it.GID), fmt.Sprintf("%04o", it.Mode)})
 				}
-				e.table("CATEGORY\tPATH\tSERVICE\tOWNER\tMODE", rows)
+				e.table("ROOT\tCATEGORY\tRULE\tPATH\tSERVICES\tOWNER\tMODE", rows)
 				if r.LastScan != nil {
 					fmt.Fprintf(e.out, "last full scan %s (complete=%v, %d entries)\n", ms(r.LastScan.StartedAt), r.LastScan.Complete, r.LastScan.Entries)
 				} else {
@@ -55,32 +49,128 @@ func (e *env) serviceDiscoveryCmd() *cobra.Command {
 				}
 			})
 		}}
-	items.Flags().BoolVar(&service, "service", false, "only the items of a service")
-	items.Flags().BoolVar(&external, "external", false, "only the items no service covers")
-	configGet := &cobra.Command{Use: "get", Short: "extra discovery directories (advanced; default empty)", Args: cobra.NoArgs,
+	items.Flags().StringVar(&category, "category", "", "only one category: service|explained|unregistered|group|ignored")
+	items.Flags().StringVar(&root, "root", "", "only one service root")
+	return group("discovery", "service roots, directory attribution and Docker discovery", append([]*cobra.Command{items, e.discoveryConfigCmd()}, e.discoveryDockerCmds()...)...)
+}
+
+// rootsTable prints service roots.
+func (e *env) rootsTable(rs []api.ServiceRoot) {
+	var rows [][]string
+	for _, r := range rs {
+		b := ""
+		if r.Builtin {
+			b = "builtin"
+		}
+		rows = append(rows, []string{r.Name, r.Path, r.Pattern, r.Mode, strconv.FormatBool(r.MonitorDefault), strings.Join(r.Ignore, ","), b})
+	}
+	e.table("NAME\tPATH\tPATTERN\tMODE\tMONITOR\tIGNORE\t", rows)
+}
+
+// discoveryConfigCmd reads and changes the service roots
+// (service.discovery.config.get/set: set replaces the whole list; the
+// command adds or replaces one root, or removes one, on the current list).
+func (e *env) discoveryConfigCmd() *cobra.Command {
+	get := &cobra.Command{Use: "get", Short: "list the service roots (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.DiscoveryConfigResult
-			return e.call(api.OpServiceDiscoveryConfigGet, api.Empty{}, &r, func() {
-				if len(r.Directories) == 0 {
-					fmt.Fprintln(e.out, "(no extra discovery directories)")
-					return
+			return e.call(api.OpServiceDiscoveryConfigGet, api.Empty{}, &r, func() { e.rootsTable(r.Roots) })
+		}}
+	var nr api.ServiceRoot
+	var add, remove string
+	var ignore []string
+	var noMonitor bool
+	set := e.yesFlag(&cobra.Command{Use: "set", Short: "add, replace (--add) or remove (--remove) a service root (admin)", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if (add == "") == (remove == "") {
+				return usagef("name one root with --add or --remove")
+			}
+			var cur api.DiscoveryConfigResult
+			if err := e.call(api.OpServiceDiscoveryConfigGet, api.Empty{}, &cur, nil); err != nil {
+				return err
+			}
+			roots := []api.ServiceRoot{}
+			for _, r := range cur.Roots {
+				if r.Name != add && r.Name != remove {
+					roots = append(roots, r)
 				}
-				for _, d := range r.Directories {
-					fmt.Fprintln(e.out, d)
+			}
+			if remove != "" && len(roots) == len(cur.Roots) {
+				return usagef("no service root %s", remove)
+			}
+			if add != "" {
+				nr.Name, nr.MonitorDefault = add, !noMonitor
+				if cmd.Flags().Changed("ignore") {
+					nr.Ignore = ignore
 				}
+				roots = append(roots, nr)
+			}
+			var r api.DiscoveryConfigResult
+			return e.call(api.OpServiceDiscoveryConfigSet, api.DiscoveryConfigParams{Roots: roots}, &r, func() { e.rootsTable(r.Roots) })
+		}})
+	f := set.Flags()
+	f.StringVar(&add, "add", "", "add or replace the root of this name")
+	f.StringVar(&remove, "remove", "", "remove the root of this name (refused while a service lives in it)")
+	f.StringVar(&nr.Path, "path", "", "--add: directory (default <root>/NAME; a managed root is always there)")
+	f.StringVar(&nr.Pattern, "pattern", "{service}", "--add: {service}|{group}/{service}|{group}/{group}/{service}")
+	f.StringVar(&nr.Mode, "mode", "managed", "--add: managed (services are created in it)|watch (only scanned)")
+	f.BoolVar(&noMonitor, "no-monitor", false, "--add: services in it are not monitored unless their contract says so")
+	f.StringSliceVar(&ignore, "ignore", nil, "--add: entry names (globs) the scan skips (default: the builtin list)")
+	return group("config", "service roots (builtin: services)", get, set)
+}
+
+// discoveryDockerCmds are Docker discovery's commands.
+func (e *env) discoveryDockerCmds() []*cobra.Command {
+	pending := &cobra.Command{Use: "pending", Short: "what Docker discovery sees and does with each object (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.DiscoveryPendingResult
+			return e.call(api.OpServiceDiscoveryPending, api.Empty{}, &r, func() {
+				var rows [][]string
+				for _, it := range r.Items {
+					why := it.Reason
+					if it.StableAt != 0 {
+						why = strings.TrimSpace(why + " stable at " + time.Unix(it.StableAt, 0).Format(time.DateTime))
+					}
+					rows = append(rows, []string{it.Key, it.Outcome, it.Rule, it.Service, it.Status, why})
+				}
+				e.table("OBJECT\tOUTCOME\tRULE\tSERVICE\tSTATUS\tWHY", rows)
+				fmt.Fprintf(e.out, "mode %s, docker listed %v\n", r.Mode, r.Ready)
 			})
 		}}
-	configSet := e.yesFlag(&cobra.Command{Use: "set", Short: "replace extra discovery directories (advanced)", Args: cobra.MinimumNArgs(0),
+	var undo bool
+	ignore := e.yesFlag(&cobra.Command{Use: "ignore OBJECT", Short: "keep Docker discovery off an object (compose/<project> or container/<name>; admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			var r api.DiscoveryConfigResult
-			return e.call(api.OpServiceDiscoveryConfigSet, api.DiscoveryConfigParams{Directories: a}, &r, func() {
-				fmt.Fprintf(e.out, "extra discovery directories: %d\n", len(r.Directories))
-				for _, d := range r.Directories {
-					fmt.Fprintln(e.out, d)
+			q := fmt.Sprintf("keep Docker discovery off %s (it is not registered automatically)?", a[0])
+			if undo {
+				q = fmt.Sprintf("let Docker discovery back on %s?", a[0])
+			}
+			if err := e.confirm(q); err != nil {
+				return err
+			}
+			var r api.DiscoveryIgnoreResult
+			return e.call(api.OpServiceDiscoveryIgnore, api.DiscoveryIgnoreParams{Key: a[0], Unignore: undo}, &r, func() {
+				fmt.Fprintf(e.out, "ignored objects: %d\n", len(r.Ignored))
+				for _, k := range r.Ignored {
+					fmt.Fprintln(e.out, k)
 				}
 			})
 		}})
-	return group("discovery", "service discovery under the managed root", items, group("config", "advanced discovery roots", configGet, configSet))
+	ignore.Flags().BoolVar(&undo, "undo", false, "let discovery back on the object")
+	run := e.yesFlag(&cobra.Command{Use: "run", Short: "run a Docker discovery pass now (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			if err := e.confirm("run a Docker discovery pass now (it may register or remove discovered services)?"); err != nil {
+				return err
+			}
+			var r api.DiscoveryRunResult
+			return e.call(api.OpServiceDiscoveryRun, api.Empty{}, &r, func() {
+				fmt.Fprintf(e.out, "mode %s, docker listed %v: registered %d, refreshed %d, removed %d, pending %d, skipped %d\n",
+					r.Mode, r.Ready, len(r.Registered), len(r.Refreshed), len(r.Removed), r.Pending, r.Skipped)
+				for _, x := range r.Errors {
+					fmt.Fprintln(e.out, "error: "+x)
+				}
+			})
+		}})
+	return []*cobra.Command{pending, ignore, run}
 }
 
 func (e *env) serviceMonitorCmd() *cobra.Command {

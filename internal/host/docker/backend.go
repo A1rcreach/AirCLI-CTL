@@ -195,6 +195,7 @@ type inspectAnswer struct {
 	}
 	HostConfig struct {
 		Memory        int64
+		AutoRemove    bool
 		LogConfig     struct{ Type string }
 		RestartPolicy struct {
 			Name              string
@@ -368,37 +369,75 @@ func (b *Backend) Describe(_ context.Context, r spi.Ref, o spi.Observation) spi.
 	return c
 }
 
+// DiscoverMax bounds the containers one discovery inspects.
+const DiscoverMax = 512
+
 // Discover lists every container (running or not) and every compose
 // project its containers' labels name (one candidate per project; its
-// containers stay candidates of their own).
+// containers stay candidates of their own), each with the metadata
+// discovery reads (spi.DockerCandidate: never an environment).
 func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
 	list, err := b.listAll(ctx)
 	if err != nil {
 		return nil, err
 	}
+	if len(list) > DiscoverMax {
+		return nil, fault.New(fault.SafetyCheck, "the engine has more than %d containers", DiscoverMax)
+	}
 	out := make([]spi.Candidate, 0, len(list))
-	type count struct{ all, running int }
-	projects := map[string]*count{}
+	projects := map[string]*spi.DockerCandidate{}
+	var order []string
 	for _, c := range list {
 		name := c.name()
 		if name == "" {
 			continue
 		}
+		dc := candidateOf(c)
+		if a, err := b.inspect(ctx, c.ID); err == nil {
+			n := native(a)
+			dc.Restart, dc.AutoRemove, dc.ExitCode = n.Restart, a.HostConfig.AutoRemove, n.ExitCode
+		} else if !errors.Is(err, fault.NotFound) {
+			return nil, err
+		} else {
+			continue // removed meanwhile
+		}
 		out = append(out, spi.Candidate{Source: spi.SourceContainer, Ref: spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Name: name, ID: c.ID}},
-			Summary: c.State + " (" + c.Image + ")"})
-		if p := c.Labels[ComposeProject]; p != "" && c.Labels[ComposeOneoff] != "True" && validate.ComposeProject(p) == nil {
-			if projects[p] == nil {
-				projects[p] = &count{}
-			}
-			projects[p].all++
-			if c.State == "running" {
-				projects[p].running++
+			Summary: c.State + " (" + c.Image + ")", Docker: dc})
+		p := dc.Project
+		if p == "" || dc.Oneoff || validate.ComposeProject(p) != nil {
+			continue
+		}
+		pc := projects[p]
+		if pc == nil {
+			pc = &spi.DockerCandidate{Project: p, WorkingDir: dc.WorkingDir, ConfigFiles: dc.ConfigFiles, Status: "exited", Created: dc.Created,
+				Labels: map[string]string{}, Members: []spi.DockerMember{}, Binds: []string{}}
+			projects[p] = pc
+			order = append(order, p)
+		}
+		pc.Members = append(pc.Members, spi.DockerMember{Name: name, ID: c.ID, Component: c.Labels[ComposeService], Status: dc.Status, ExitCode: dc.ExitCode, Restart: dc.Restart})
+		pc.Binds = append(pc.Binds, dc.Binds...)
+		pc.Created = min(pc.Created, dc.Created)
+		for k, v := range dc.Labels {
+			if !strings.HasPrefix(k, "com.docker.compose.service") {
+				pc.Labels[k] = v
 			}
 		}
+		if dc.Status == "running" || dc.Status == "restarting" || dc.Status == "paused" {
+			pc.Status = "running"
+		}
 	}
-	for p, n := range projects {
+	for _, p := range order {
+		pc := projects[p]
+		running := 0
+		for _, m := range pc.Members {
+			if m.Status == "running" {
+				running++
+			}
+		}
+		slices.Sort(pc.Binds)
+		pc.Binds = slices.Compact(pc.Binds)
 		out = append(out, spi.Candidate{Source: spi.SourceCompose, Ref: spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Project: p}},
-			Summary: fmt.Sprintf("compose project: %d of %d containers running", n.running, n.all)})
+			Summary: fmt.Sprintf("compose project: %d of %d containers running", running, len(pc.Members)), Docker: pc})
 	}
 	key := func(c spi.Candidate) string { return c.Source + "/" + c.Ref.Docker.Name + c.Ref.Docker.Project }
 	slices.SortFunc(out, func(x, y spi.Candidate) int { return strings.Compare(key(x), key(y)) })

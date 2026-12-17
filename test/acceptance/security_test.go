@@ -63,8 +63,8 @@ func TestSEC_C2_VendorUnitNeverWritten(t *testing.T) {
 	if err := os.WriteFile(foreign, []byte("[Unit]\nDocumentation=man:true(1)\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ok(t, "adm1", "service", "create", "extc2", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--yes")
-	ok(t, "adm1", "service", "adopt", "extc2.service", "--name", "extc2", "--kind", "server", "--yes")
+	ok(t, "adm1", "service", "create", "extc2", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--yes")
+	ok(t, "adm1", "service", "adopt", "extc2.service", "--name", "extc2", "--yes")
 	ok(t, "adm1", "service", "install", "extc2", "--yes")
 	if readFile(t, "/etc/systemd/system/extc2.service") != orig {
 		t.Fatal("vendor unit written")
@@ -89,8 +89,8 @@ func TestSEC_C2_VendorUnitNeverWritten(t *testing.T) {
 }
 
 func TestSEC_C3_BackupDoesNotFollowSymlinks(t *testing.T) {
-	ok(t, "alice", "service", "create", "c3", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--rw-path", "data", "--yes")
-	link := root + "/server/c3/data/etc"
+	ok(t, "alice", "service", "create", "c3", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--rw-path", "data", "--yes")
+	link := root + "/services/c3/data/etc"
 	must("ln", "-s", "/etc", link)
 	must("chown", "-h", "ops:ops", link)
 	before := must("stat", "-c", "%U:%G %a", "/etc", "/etc/shadow")
@@ -172,10 +172,10 @@ func TestSEC_C6b_OpsCannotReplaceSystemDir(t *testing.T) {
 
 func TestSEC_H1_RunAsApprovals(t *testing.T) {
 	must("useradd", "-M", "-s", "/usr/sbin/nologin", "svch1")
-	h1 := []string{"service", "create", "h1", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--run-user", "svch1", "--run-group", "ops", "--yes"}
+	h1 := []string{"service", "create", "h1", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--run-user", "svch1", "--run-group", "ops", "--yes"}
 	deny(t, api.CodeDenied, "alice", h1...)                                                                    // H1a: a grant does not cover a privileged contract
 	for _, ug := range [][2]string{{"root", "root"}, {"adm1", "adm1"}, {"svch1", "root"}, {"svch1", "sudo"}} { // H1c
-		deny(t, api.CodeSafetyCheck, "adm1", "service", "create", "h1x", "--kind", "server", "--exec", "/usr/bin/sleep", "--run-user", ug[0], "--run-group", ug[1], "--yes")
+		deny(t, api.CodeSafetyCheck, "adm1", "service", "create", "h1x", "--exec", "/usr/bin/sleep", "--run-user", ug[0], "--run-group", ug[1], "--yes")
 	}
 	ok(t, "adm1", h1...)
 	deny(t, api.CodeDenied, "adm1", "service", "install", "h1", "--yes") // no approval yet
@@ -186,8 +186,8 @@ func TestSEC_H1_RunAsApprovals(t *testing.T) {
 	if r := updateSpec(t, "adm1", "h1", func(s *api.ServiceSpec) { s.Runtime.Systemd.Exec.Argv = []string{"/usr/bin/sleep", "1000"} }); r.Code != 0 {
 		t.Fatalf("update: %s", r)
 	}
-	must("chown", "root:root", root+"/server/h1")
-	must("chmod", "0755", root+"/server/h1")
+	must("chown", "root:root", root+"/services/h1")
+	must("chmod", "0755", root+"/services/h1")
 	deny(t, api.CodeDenied, "adm1", "service", "install", "h1", "--yes")
 	ok(t, "adm1", "service", "run-as", "grant", "h1", "--user", "svch1", "--group", "ops", "--reason", "again", "--yes")
 	ok(t, "adm1", "service", "install", "h1", "--yes")
@@ -235,7 +235,7 @@ func TestSEC_H3_PrivilegedGroups(t *testing.T) {
 
 func TestSEC_M2_ExceptionTreeMustBeSealed(t *testing.T) {
 	must("useradd", "-M", "-s", "/usr/sbin/nologin", "svcm2")
-	ok(t, "adm1", "service", "create", "m2", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--run-user", "svcm2", "--run-group", "svcm2", "--yes")
+	ok(t, "adm1", "service", "create", "m2", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--run-user", "svcm2", "--run-group", "svcm2", "--yes")
 	ok(t, "adm1", "service", "run-as", "grant", "m2", "--user", "svcm2", "--group", "svcm2", "--reason", "x", "--yes")
 	deny(t, api.CodeSafetyCheck, "adm1", "service", "install", "m2", "--yes") // dir is 2770 root:ops
 }
@@ -246,12 +246,12 @@ func TestSEC_M3_SecretsInUnitsAndLogs(t *testing.T) {
 		{"--exec", "/usr/bin/printenv", "--env", "API_TOKEN=s3cr3t-value"},
 		{"--exec", "/usr/bin/agent", "--exec", "--token=s3cr3t-value"},
 	} {
-		r := deny(t, api.CodeSafetyCheck, "alice", append([]string{"service", "create", "m3x", "--kind", "server", "--yes"}, args...)...)
+		r := deny(t, api.CodeSafetyCheck, "alice", append([]string{"service", "create", "m3x", "--yes"}, args...)...)
 		if strings.Contains(r.Err+r.Out, "s3cr3t") {
 			t.Fatalf("refusal echoed the secret: %s", r)
 		}
 	}
-	ok(t, "alice", "service", "create", "m3", "--kind", "server", "--exec", "/usr/bin/echo", "--exec", "password=s3cr3t-value",
+	ok(t, "alice", "service", "create", "m3", "--exec", "/usr/bin/echo", "--exec", "password=s3cr3t-value",
 		"--restart", "no", "--yes")
 	ok(t, "alice", "service", "install", "m3", "--yes")
 	if m, _ := stat(t, "/etc/systemd/system/m3.service.d/50-airctl.conf"); m != 0o644 {
@@ -274,9 +274,9 @@ func TestSEC_M3_SecretsInUnitsAndLogs(t *testing.T) {
 }
 
 func TestSEC_L1_BackupStagingAndPrivdrop(t *testing.T) {
-	ok(t, "alice", "service", "create", "l1", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--rw-path", "data", "--yes")
-	must("runuser", "-u", "ops", "--", "touch", root+"/server/l1/data/f")
-	must("chmod", "000", root+"/server/l1/data/f") // unreadable for ops → the drop is real
+	ok(t, "alice", "service", "create", "l1", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--rw-path", "data", "--yes")
+	must("runuser", "-u", "ops", "--", "touch", root+"/services/l1/data/f")
+	must("chmod", "000", root+"/services/l1/data/f") // unreadable for ops → the drop is real
 	r := as("alice", "service", "backup", "l1", "--yes")
 	if r.Code == 0 {
 		t.Fatalf("backup read a file the service user cannot read: %s", r)
@@ -284,7 +284,7 @@ func TestSEC_L1_BackupStagingAndPrivdrop(t *testing.T) {
 	if left, _ := filepath.Glob(root + "/.airctl/backups/services/l1/.*"); len(left) != 0 {
 		t.Fatalf("staging left behind: %v", left)
 	}
-	must("chmod", "640", root+"/server/l1/data/f")
+	must("chmod", "640", root+"/services/l1/data/f")
 	ok(t, "alice", "service", "backup", "l1", "--yes")
 	if m, _ := stat(t, root+"/.airctl/tmp"); m != 0o700 {
 		t.Fatalf("tmp %o", m)

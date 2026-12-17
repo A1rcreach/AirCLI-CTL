@@ -23,6 +23,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/discovery"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/events"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/feed"
@@ -55,6 +56,7 @@ type Daemon interface {
 	runtimes.Extensions
 	reconcile.Machine
 	service.Machine
+	discovery.Machine
 	account.Machine
 	sshkey.Machine
 	gateway.Machine
@@ -120,6 +122,8 @@ type App struct {
 	Cert *cert.Module
 	// Redeliveries is the re-delivery loop of rotated secrets (Run).
 	Redeliveries *service.Module
+	// Discovery is the Docker discovery loop (Run).
+	Discovery *discovery.Module
 	// Monitor owns findings ingest and optional history sampling (RunHistory).
 	Monitor *monitor.Module
 	// Services lists service records (history sampler).
@@ -209,6 +213,8 @@ func Build(d Deps) (*App, error) {
 	gw := &gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Machine: d.Daemon, Events: evlog,
 		Notifier: note, Gateway: d.Gateway, Process: d.GatewayProcess, Console: d.Console, Log: d.Log}
 	certs.Changed = gw
+	disc := &discovery.Module{Env: env, Store: View(d.Store, func(tx port.Tx) discovery.Repo { return tx }), Machine: d.Daemon, Records: svcs,
+		Values: set, Requests: disp, Log: d.Log}
 	mon := &monitor.Module{Env: env, Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Values: set}
 	access := &dispatch.AccessModule{D: disp, Snapshots: func(ctx context.Context, c module.Caller) dispatch.Snapshot { return az.Snapshot(ctx, c) }, Lookup: id.Lookup}
 	auditModule := &audit.Module{Log: log}
@@ -224,7 +230,7 @@ func Build(d Deps) (*App, error) {
 		}}
 	svcs.RestoreConfirm = nodeMod
 	nodeMod.Inventory = node.ServiceListInventory{List: svcs.ServiceList}
-	modules := []module.Module{id, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod}
+	modules := []module.Module{id, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod, disc}
 	ops, err := Ops(modules...)
 	if err != nil {
 		return nil, err
@@ -235,7 +241,7 @@ func Build(d Deps) (*App, error) {
 	if err := complete(ops); err != nil {
 		return nil, err
 	}
-	if err := set.Load(configured(id, pol, set, note, svcs, accts, keys, secrets, auditModule, rec, gw, mon, certs, pluginModule)); err != nil {
+	if err := set.Load(configured(id, pol, set, note, svcs, accts, keys, secrets, auditModule, rec, gw, mon, certs, pluginModule, disc)); err != nil {
 		return nil, err
 	}
 	disp.Ops = ops
@@ -248,7 +254,7 @@ func Build(d Deps) (*App, error) {
 	}
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: handlers,
 		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, log: d.Log, Monitor: mon, Services: svcs, Node: nodeMod}, nil
+	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, Discovery: disc, log: d.Log, Monitor: mon, Services: svcs, Node: nodeMod}, nil
 }
 
 // configured collects the configuration items of the modules that

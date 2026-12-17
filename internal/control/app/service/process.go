@@ -13,6 +13,7 @@ import (
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // adoptProcess hands a live process over to a managed systemd service:
@@ -47,7 +48,20 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 	if snap.User == "" || snap.Group == "" {
 		return nil, fault.New(fault.SafetyCheck, "process %d runs as uid %d gid %d, which have no account", pid, snap.UID, snap.GID)
 	}
-	dir := svc.TargetDir(h.Root, svc.Spec{Kind: p.Kind, Name: p.Name})
+	home := p.Home
+	if home == "" {
+		home = svc.DefaultHome
+	}
+	on, err := monitorDefault(h, home, p.Group)
+	if err != nil {
+		return nil, err
+	}
+	if p.Group != "" {
+		if err := validate.ServiceGroup(p.Group); err != nil {
+			return nil, err
+		}
+	}
+	dir := svc.TargetDir(h.Root, svc.Spec{Home: home, Group: p.Group, Name: p.Name})
 	wd, ok := within(snap.Cwd, dir)
 	if !ok {
 		return nil, fault.New(fault.Invalid, "process %d runs in %s, outside the service directory %s: a service runs in its directory", pid, snap.Cwd, dir)
@@ -75,8 +89,8 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 		switch {
 		case rec.Origin != svc.OriginManaged || sd == nil || rec.Installed:
 			return nil, fault.New(fault.Conflict, "a process is handed over to a new service or to a created, not yet installed managed one; %s is neither", p.Name)
-		case rec.Kind() != p.Kind:
-			return nil, fault.New(fault.Conflict, "service %s has kind %s", p.Name, rec.Kind())
+		case rec.Spec.Home != home || rec.Spec.Group != p.Group:
+			return nil, fault.New(fault.Conflict, "service %s lives in %s, not %s", p.Name, svc.TargetDir(h.Root, rec.Spec), dir)
 		case len(p.Env) > 0:
 			return nil, fault.New(fault.Invalid, "service %s exists: its contract sets the environment, adopt without env", p.Name)
 		case !slices.Equal(sd.Exec.Argv, exec.Argv) || clean(sd.Exec.WorkingDir) != clean(wd) || sd.Run != run:
@@ -88,7 +102,7 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 		}
 		next, apps = rec, a
 	} else {
-		next = svc.Record{Origin: svc.OriginManaged, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, p.Kind), Spec: svc.Spec{Name: p.Name, Kind: p.Kind,
+		next = svc.Record{Origin: svc.OriginManaged, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, on), Spec: svc.Spec{Name: p.Name, Home: home, Group: p.Group,
 			Runtime:     svc.RuntimeSpec{Kind: svc.RuntimeSystemd, Systemd: &svc.SystemdSpec{Run: run, Exec: exec}},
 			ListenPorts: snap.Ports}}
 		next.Spec.Normalize(svc.OriginManaged, ops)

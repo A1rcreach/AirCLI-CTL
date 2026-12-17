@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
@@ -99,6 +100,63 @@ type Candidate struct {
 	Summary  string
 	Blocked  string
 	Observed string
+	// Docker is a container's or compose project's metadata (never its
+	// environment or anything secret); nil for another source.
+	Docker *DockerCandidate
+}
+
+// DockerCandidate is what discovery needs to know of a container or a
+// compose project: its compose project and where it was brought up
+// from, its image, state and restart policy, whether it is a one-off or
+// removes itself, when it was created, the labels discovery reads
+// (CandidateLabels only), a project's members and a container's bind
+// sources.
+type DockerCandidate struct {
+	Project     string
+	WorkingDir  string
+	ConfigFiles []string
+	Image       string
+	Status      string // created|running|paused|restarting|removing|exited|dead; a project's: running when any member runs
+	ExitCode    int
+	Restart     string // no|always|unless-stopped|on-failure[:N]
+	AutoRemove  bool
+	Oneoff      bool
+	Created     int64 // unix seconds (a project's: its oldest member's)
+	Labels      map[string]string
+	Members     []DockerMember // a project's containers
+	Binds       []string       // a container's bind sources (absolute); a project's: its members'
+}
+
+// DockerMember is one container of a compose project as discovery sees it.
+type DockerMember struct {
+	Name, ID, Component string
+	Status              string
+	ExitCode            int
+	Restart             string
+}
+
+// CandidateLabels are the label keys (and prefixes, ending in '.') a
+// candidate carries: compose's, AirCreach's own and those naming an
+// orchestrator or tool that keeps the container (never another label:
+// a label may carry anything).
+var CandidateLabels = []string{"com.docker.compose.project", "com.docker.compose.service", "com.docker.compose.oneoff",
+	"com.docker.compose.project.working_dir", "com.docker.compose.project.config_files", "com.docker.compose.version",
+	"aircreach.", "airctl.", "com.docker.swarm.", "com.docker.stack.namespace", "io.kubernetes.", "annotation.io.kubernetes.",
+	"com.docker.buildx.", "org.testcontainers", "devcontainer.", "dev.containers.", "org.opencontainers.image.title",
+	"org.opencontainers.image.source", "org.opencontainers.image.version"}
+
+// PickLabels keeps the CandidateLabels of labels.
+func PickLabels(labels map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range labels {
+		for _, w := range CandidateLabels {
+			if k == w || strings.HasSuffix(w, ".") && strings.HasPrefix(k, w) {
+				out[k] = v
+				break
+			}
+		}
+	}
+	return out
 }
 
 // Candidate sources.
@@ -199,15 +257,27 @@ type Observer interface {
 	Observe(ctx context.Context, r Ref) (Observation, error)
 }
 
+// Discoverer is the read of what one runtime holds (what the read-only
+// modules may hold).
+type Discoverer interface {
+	Kind() RuntimeKind
+	Probe(ctx context.Context) RuntimeStatus
+	// Discover lists the runtime's objects (registered or not).
+	Discover(ctx context.Context) ([]Candidate, error)
+}
+
+// Discoverers lists the discoverers of every runtime, by kind.
+type Discoverers interface {
+	Discoverers() []Discoverer
+}
+
 // Backend is one runtime (strategy by kind): it reads objects and, for
 // the plan executors only, acts on them.
 type Backend interface {
 	Observer
-	Probe(ctx context.Context) RuntimeStatus
+	Discoverer
 	// Describe is what the object supports now, given its observation.
 	Describe(ctx context.Context, r Ref, o Observation) Capabilities
-	// Discover lists the runtime's objects (registered or not).
-	Discover(ctx context.Context) ([]Candidate, error)
 	Logs(ctx context.Context, r Ref, q LogQuery) (LogChunk, error)
 	// Act performs a (only the plan executors call it; Inverse(a) is
 	// recorded as its undo before).
@@ -269,6 +339,7 @@ type Observers interface {
 // Backends selects the backend of a runtime.
 type Backends interface {
 	Observers
+	Discoverers
 	For(k RuntimeKind) (Backend, error)
 	// All lists the backends, by kind.
 	All() []Backend
@@ -298,6 +369,17 @@ func (s BackendSet) For(k RuntimeKind) (Backend, error) {
 
 // Observer returns the backend of kind k as an observer.
 func (s BackendSet) Observer(k RuntimeKind) (Observer, error) { return s.For(k) }
+
+// Discoverers lists the backends as discoverers, sorted by kind.
+func (s BackendSet) Discoverers() []Discoverer {
+	out := []Discoverer{}
+	for _, b := range s.All() {
+		out = append(out, b)
+	}
+	return out
+}
+
+var _ Discoverers = BackendSet(nil)
 
 // All lists the backends sorted by kind.
 func (s BackendSet) All() []Backend {

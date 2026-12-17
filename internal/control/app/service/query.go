@@ -61,7 +61,7 @@ func (m *Module) observed(ctx context.Context, names ...string) (map[string]api.
 // host agent could not be asked).
 func (m *Module) info(r svc.Record, apps svc.Grants, ops svc.Identity, root string, o api.ServiceObservation, ok bool, phaseSince int64) api.ServiceInfo {
 	s := r.Spec
-	si := api.ServiceInfo{Name: s.Name, Kind: s.Kind, Origin: string(r.Origin), Runtime: string(s.Runtime.Kind), Ref: wireRef(s),
+	si := api.ServiceInfo{Name: s.Name, Home: s.Home, Group: s.Group, Auto: r.Auto, Pinned: r.Pinned, Origin: string(r.Origin), Runtime: string(s.Runtime.Kind), Ref: wireRef(s),
 		Installed: r.Installed, Revision: r.Revision, ChangedAt: max(r.UpdatedAt, phaseSince), Privileged: !svc.Classify(r, apps.Kinds(), ops).Plain, Note: r.Note,
 		Ports: s.ListenPorts, DependsOn: s.DependsOn}
 	if r.Renders() {
@@ -238,25 +238,43 @@ func (m *Module) candidates(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	recorded := map[string]bool{}
-	for _, r := range recs {
-		recorded[refKey(wireRef(r.Spec))] = true
-	}
 	all, err := m.Machine.Candidates(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	out := api.CandidatesResult{Candidates: []api.Candidate{}}
+	out := api.CandidatesResult{Candidates: []api.Candidate{}, Runtimes: all.Runtimes}
+	if out.Runtimes == nil {
+		out.Runtimes = []api.CandidateRuntime{}
+	}
 	for _, x := range all.Candidates {
-		if !recorded[refKey(x.Ref)] {
-			out.Candidates = append(out.Candidates, x)
-		}
+		x.Service = claimant(recs, x)
+		out.Candidates = append(out.Candidates, x)
 	}
 	return out, nil
 }
 
-// refKey identifies a runtime object (a container by its ID, a workload
-// by its UID).
+// claimant is the service that claims candidate x ("" = none): the
+// service of the same object or, for a Docker object, of a part of it
+// (a project's member container, a container's project).
+func claimant(recs []svc.Record, x api.Candidate) string {
+	if x.Ref.Docker != nil {
+		o := DockerObject{Spec: svc.DockerSpec{Project: x.Ref.Docker.Project, Container: x.Ref.Docker.Name, ID: x.Ref.Docker.ID}, Cand: x}
+		who, _ := claimedBy(recs, o, "")
+		return who
+	}
+	if x.Source == "process" {
+		return ""
+	}
+	for _, r := range recs {
+		if refKey(wireRef(r.Spec)) == refKey(x.Ref) {
+			return r.Name()
+		}
+	}
+	return ""
+}
+
+// refKey identifies a runtime object (a unit by name, a compose project
+// and a container by name, a workload by its UID).
 func refKey(r api.RuntimeRef) string {
 	switch {
 	case r.Systemd != nil:
@@ -264,7 +282,7 @@ func refKey(r api.RuntimeRef) string {
 	case r.Docker != nil && r.Docker.Project != "":
 		return r.Kind + "/compose/" + r.Docker.Project
 	case r.Docker != nil:
-		return r.Kind + "/" + r.Docker.ID
+		return r.Kind + "/" + r.Docker.Name // the name: a recreated container is the same object
 	case r.Kube != nil:
 		return r.Kind + "/" + r.Kube.UID
 	}

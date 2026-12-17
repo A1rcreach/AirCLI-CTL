@@ -14,14 +14,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"maps"
 	"path"
-	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
@@ -147,9 +144,7 @@ func (in *Installer) touched() (files, dirs []string) {
 	for _, d := range l.Tree() {
 		dirs = append(dirs, d.Path)
 	}
-	for _, k := range kinds() {
-		dirs = append(dirs, l.Kind(k))
-	}
+	dirs = append(dirs, l.Builtin().Path)
 	return files, dirs
 }
 
@@ -159,11 +154,6 @@ func (in *Installer) controlUnitPath() string {
 		return ""
 	}
 	return in.unitPath(in.Config.Web.ControlUnit)
-}
-
-// kinds are the service kind directories, sorted.
-func kinds() []string {
-	return slices.Sorted(maps.Keys(machine.ServiceKinds))
 }
 
 func (in *Installer) unitStates(ctx context.Context, units []string) []port.UnitState {
@@ -428,9 +418,9 @@ func (in *Installer) ensureLayout(opsGID int) error {
 	for _, d := range l.Tree() {
 		steps = append(steps, step{d.Path, d.Mode, uid[d.Owner], gid[d.Group]})
 	}
-	for _, k := range kinds() {
-		steps = append(steps, step{l.Kind(k), layout.KindMode, 0, opsGID})
-	}
+	// the builtin service root only: every other root is the operator's,
+	// made by the first service created in it
+	steps = append(steps, step{l.Builtin().Path, layout.HomeMode, 0, opsGID})
 	for _, s := range steps {
 		if err := in.Files.EnsureDir(s.p, s.mode, s.uid, s.gid); err != nil {
 			return err

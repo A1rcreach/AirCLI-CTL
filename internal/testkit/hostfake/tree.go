@@ -3,11 +3,11 @@ package hostfake
 import (
 	"context"
 	"path"
-	"slices"
 	"sort"
 	"strings"
 	"sync"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -72,27 +72,35 @@ func (t *Tree) children(dir string) []string {
 	return out
 }
 
-func item(e spi.Entry, parent string) spi.TreeItem {
-	return spi.TreeItem{Path: e.Path, Parent: parent, Name: path.Base(e.Path), UID: e.UID, GID: e.GID, Mode: e.Mode, IsDir: e.Type == spi.EntryDir}
+func item(e spi.Entry, rel string) spi.TreeItem {
+	return spi.TreeItem{Path: e.Path, Rel: rel, Name: path.Base(e.Path), UID: e.UID, GID: e.GID, Mode: e.Mode, IsDir: e.Type == spi.EntryDir}
 }
 
-// Items lists the root and the children of its directories in expand.
-func (t *Tree) Items(_ context.Context, root string, expand []string) ([]spi.TreeItem, error) {
+// Items lists the entries below dir down to depth levels (NotFound when
+// dir is absent).
+func (t *Tree) Items(_ context.Context, dir string, depth int) ([]spi.TreeItem, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	if _, ok := t.entry(dir); !ok {
+		return nil, fault.NotFound
+	}
+	if depth < 1 {
+		depth = 1
+	}
 	var out []spi.TreeItem
-	for _, p := range t.children(root) {
-		e, _ := t.entry(p)
-		t.Visited[p]++
-		out = append(out, item(e, ""))
-		if e.Type == spi.EntryDir && slices.Contains(expand, path.Base(p)) {
-			for _, k := range t.children(p) {
-				ke, _ := t.entry(k)
-				t.Visited[k]++
-				out = append(out, item(ke, path.Base(p)))
+	var list func(d, rel string, left int)
+	list = func(d, rel string, left int) {
+		for _, p := range t.children(d) {
+			e, _ := t.entry(p)
+			t.Visited[p]++
+			r := path.Join(rel, path.Base(p))
+			out = append(out, item(e, r))
+			if e.Type == spi.EntryDir && left > 1 {
+				list(p, r, left-1)
 			}
 		}
 	}
+	list(dir, "", depth)
 	return out, nil
 }
 

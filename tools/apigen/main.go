@@ -13,7 +13,6 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
-	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -218,12 +217,10 @@ type Doc struct {
 	Enums map[string][]string `json:"enums"`
 	// Constants are named string values the wire and the console share
 	// (channel names for cert.channel.*).
-	Constants map[string]string `json:"constants"`
-	// ServiceKinds are the kinds a service contract names (ServiceSpec.Kind).
-	ServiceKinds []string  `json:"service_kinds"`
-	ErrorCodes   []string  `json:"error_codes"`
-	ReasonCodes  []string  `json:"reason_codes"`
-	Settings     []Setting `json:"settings"`
+	Constants   map[string]string `json:"constants"`
+	ErrorCodes  []string          `json:"error_codes"`
+	ReasonCodes []string          `json:"reason_codes"`
+	Settings    []Setting         `json:"settings"`
 	// Messages are the catalog texts api.Text keys and reason codes
 	// (reason.<code>) name, with their placeholders.
 	Messages []Message `json:"messages"`
@@ -238,9 +235,9 @@ func Generate(in Input) ([]byte, []byte, error) {
 			"ChannelRemote":      api.ChannelRemote,
 			"SessionChannelPath": api.SessionChannelPath,
 			"SessionProtocol":    api.SessionProtocol,
+			"BuiltinServiceRoot": svc.DefaultHome,
 		},
-		ErrorCodes: sorted(in.ErrorCodes), ReasonCodes: sorted(in.ReasonCodes),
-		ServiceKinds: slices.Sorted(maps.Keys(svc.Kinds))}
+		ErrorCodes: sorted(in.ErrorCodes), ReasonCodes: sorted(in.ReasonCodes)}
 	tr := &translator{types: doc.Types, enums: doc.Enums}
 	// Extensions are marshaled as their own table, not through Types; still
 	// export the closed sets their fields use.

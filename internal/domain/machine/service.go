@@ -3,6 +3,7 @@ package machine
 import (
 	"fmt"
 	"path"
+	"slices"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -13,8 +14,12 @@ import (
 // (service.register). It carries no contract; the host agent watches,
 // observes, backs up and enforces its floor from these facts only.
 type Service struct {
-	Name   string
-	Kind   string // the directory root/<kind>/<name>
+	Name string
+	// Home and Group place the service directory <root>/<home>/[<group>/]<name>
+	// in a managed service root (domain/layout); only a service with a
+	// directory has them (NeedsHome).
+	Home   string
+	Group  string
 	Origin string // managed|adopted|registered
 	Ref    Ref    // the object in its runtime
 	// Installed is whether airctl's artifact is on the unit.
@@ -124,9 +129,18 @@ func (r Ref) Check() error {
 	return fmt.Errorf("unknown runtime %q", r.Kind)
 }
 
-// Monitor is what the monitor attributes to a service.
+// Monitor is what the monitor attributes to a service: the paths the
+// operator declared (Paths) and those AirCreach derived from the runtime
+// object (Anchors: a compose project's working directory, a container's
+// bind sources; refreshed by discovery), kept apart so a refresh never
+// touches a declaration.
 type Monitor struct {
+	// Enabled is whether the service's behavior is checked (external
+	// dependencies, declared paths); its paths and anchors cover
+	// directories either way.
+	Enabled      bool     `json:"enabled"`
 	Paths        []string `json:"paths"`
+	Anchors      []string `json:"anchors"`
 	Ports        []int    `json:"ports"`
 	ExternalDeps []string `json:"external_deps"`
 }
@@ -139,18 +153,24 @@ const (
 	OriginRegistered = "registered"
 )
 
-// ServiceKinds are the top-level directories a service may live in.
-var ServiceKinds = map[string]bool{"server": true, "workspace": true, "agents": true, "container": true, "system": true}
-
-// HasDir reports whether the service has a directory under the root
-// (managed and adopted systemd services, and a managed container, whose
-// binds are its subdirectories; another container has its own mounts).
-func (s Service) HasDir() bool {
-	return s.Origin == OriginManaged || s.Origin == OriginAdopted && s.Ref.Kind == RuntimeSystemd
+// NeedsHome reports whether a service of origin on runtime has a
+// directory in a managed service root: managed services (a container's
+// binds are its subdirectories) and adopted systemd services. Another
+// container, a workload or a registration keeps its own paths.
+func NeedsHome(origin, runtime string) bool {
+	return origin == OriginManaged || origin == OriginAdopted && runtime == RuntimeSystemd
 }
 
-// Dir is the service directory.
-func (s Service) Dir(root string) string { return path.Join(root, s.Kind, s.Name) }
+// HasDir reports whether the service has a directory under the root.
+func (s Service) HasDir() bool { return s.Home != "" }
+
+// Dir is the service directory ("" for a service without one).
+func (s Service) Dir(root string) string {
+	if !s.HasDir() {
+		return ""
+	}
+	return path.Join(root, s.Home, s.Group, s.Name)
+}
 
 // Check validates a registration: the structure only; whether the run
 // identity may be used is checked against the host by the executor.
@@ -158,13 +178,25 @@ func (s Service) Check() error {
 	if err := validate.ServiceName(s.Name); err != nil {
 		return err
 	}
-	if !ServiceKinds[s.Kind] {
-		return fmt.Errorf("service %s: unknown kind %q", s.Name, s.Kind)
-	}
 	switch s.Origin {
 	case OriginManaged, OriginAdopted, OriginRegistered:
 	default:
 		return fmt.Errorf("service %s: unknown origin %q", s.Name, s.Origin)
+	}
+	switch need := NeedsHome(s.Origin, s.Ref.Kind); {
+	case need && s.Home == "":
+		return fmt.Errorf("service %s: a %s %s service lives in a service root (home)", s.Name, s.Origin, s.Ref.Kind)
+	case !need && (s.Home != "" || s.Group != ""):
+		return fmt.Errorf("service %s: a %s %s service has no service directory (no home or group)", s.Name, s.Origin, s.Ref.Kind)
+	case need:
+		if err := validate.ServiceHome(s.Home); err != nil {
+			return fmt.Errorf("service %s: %w", s.Name, err)
+		}
+		if s.Group != "" {
+			if err := validate.ServiceGroup(s.Group); err != nil {
+				return fmt.Errorf("service %s: %w", s.Name, err)
+			}
+		}
 	}
 	if err := s.Ref.Check(); err != nil {
 		return fmt.Errorf("service %s: %w", s.Name, err)
@@ -177,9 +209,9 @@ func (s Service) Check() error {
 			return fmt.Errorf("service %s: directory %q is not a clean relative path inside the service directory", s.Name, d)
 		}
 	}
-	for _, p := range s.Monitor.Paths {
-		if !path.IsAbs(p) {
-			return fmt.Errorf("service %s: monitored path %q is not absolute", s.Name, p)
+	for _, p := range append(slices.Clone(s.Monitor.Paths), s.Monitor.Anchors...) {
+		if !path.IsAbs(p) || path.Clean(p) != p {
+			return fmt.Errorf("service %s: monitored path %q is not a clean absolute path", s.Name, p)
 		}
 	}
 	return nil

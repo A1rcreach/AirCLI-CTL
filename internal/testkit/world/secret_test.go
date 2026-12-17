@@ -85,7 +85,7 @@ func TestSecretLifecycleNeverLeaksTheValue(t *testing.T) {
 		t.Fatalf("secret dir %+v %v", fi, err)
 	}
 	if err := create(w, "alice", "agent", func(s *api.ServiceSpec) {
-		s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/server/agent/run", "-e", "https://panel"}
+		s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/services/agent/run", "-e", "https://panel"}
 		s.Runtime.Systemd.Credentials = []api.ServiceCredential{{Name: "token", Ref: "secret://agent/token", Deliver: "env:AGENT_TOKEN"}}
 	}); err != nil {
 		t.Fatal(err)
@@ -93,7 +93,7 @@ func TestSecretLifecycleNeverLeaksTheValue(t *testing.T) {
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "agent"}, nil)
 	unit, _, _ := w.UnitFiles.Read("agent.service")
 	for _, want := range []string{"LoadCredentialEncrypted=token:" + cred,
-		`ExecStart="/usr/local/bin/airctl" "__credexec" "--env" "AGENT_TOKEN=token" "--" "/aircreach/server/agent/run" "-e" "https://panel"`} {
+		`ExecStart="/usr/local/bin/airctl" "__credexec" "--env" "AGENT_TOKEN=token" "--" "/aircreach/services/agent/run" "-e" "https://panel"`} {
 		if !strings.Contains(string(unit), want) {
 			t.Fatalf("missing %q:\n%s", want, unit)
 		}
@@ -279,14 +279,13 @@ func TestServiceAccountWithCredential(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := create(w, "alice", "komari-agent", func(s *api.ServiceSpec) {
-		s.Kind = "agents"
-		s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/agents/komari-agent/komari-agent", "-e", "https://panel"}
+		s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/services/komari-agent/komari-agent", "-e", "https://panel"}
 		s.Runtime.Systemd.Run = api.RunIdentity{User: "komari-agent", Group: "komari-agent"}
 		s.Runtime.Systemd.Credentials = []api.ServiceCredential{{Name: "token", Ref: "secret://komari-agent/token", Deliver: "env:AGENT_TOKEN"}}
 	}); err != nil {
 		t.Fatal(err)
 	}
-	_ = w.Files.SetOwnerMode("/aircreach/agents/komari-agent", 0o755, 0, 0)
+	_ = w.Files.SetOwnerMode("/aircreach/services/komari-agent", 0o755, 0, 0)
 	w.Must("alice", api.OpServiceRunAsGrant, api.GrantRunAsParams{Name: "komari-agent", User: "komari-agent", Group: "komari-agent", Reason: "agent"}, nil)
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "komari-agent"}, nil)
 	unit, _, _ := w.UnitFiles.Read("komari-agent.service")

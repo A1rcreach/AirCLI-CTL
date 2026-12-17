@@ -94,7 +94,20 @@ func DockerPhase(s DockerState) (Phase, string) {
 // one running (none unhealthy or starting) is running; some running and
 // others not, or one unhealthy, degraded; one starting while none
 // failed, starting; none running: failed when one failed, else stopped.
+// A member that exited normally (code 0: an init or migration job that
+// finished) does not count while another member is left: it neither
+// degrades the project nor keeps it from running.
 func ComposePhase(ms []DockerState) (Phase, string) {
+	var left []DockerState
+	for _, m := range ms {
+		if m.Status != "exited" || m.ExitCode != 0 {
+			left = append(left, m)
+		}
+	}
+	if len(left) == 0 && len(ms) > 0 {
+		return PhaseStopped, ""
+	}
+	ms = left
 	running, starting, degraded := 0, 0, 0
 	failed := ""
 	for _, m := range ms {

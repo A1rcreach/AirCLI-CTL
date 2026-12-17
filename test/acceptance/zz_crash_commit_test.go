@@ -43,7 +43,7 @@ func TestCR_CTLFinishesPendingAtCommit(t *testing.T) {
 		must("install", "-m", "0755", filepath.Join(binDir, "airctl"), ctlServiceBin)
 		ctlUp()
 	}()
-	q("service", "create", "crcommit", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+	q("service", "create", "crcommit", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 	defer q("service", "delete", "crcommit")
 	show := func() api.ServiceShowResult {
 		var res api.ServiceShowResult
@@ -176,7 +176,7 @@ func TestCR_CTLInstallCrash(t *testing.T) {
 				q("service", "uninstall", "crinst")
 				q("service", "delete", "crinst")
 				_ = m.ResetFailed(ctx, unit)
-				q("service", "create", "crinst", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity")
+				q("service", "create", "crinst", "--exec", "/usr/bin/sleep", "--exec", "infinity")
 				head := auditHead(t)
 				if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point), 0o644); err != nil {
 					t.Fatal(err)
@@ -217,7 +217,7 @@ func TestCR_CTLRedeliverCrash(t *testing.T) {
 	const unit, file = "crrot.service", "/etc/systemd/system/crrot.service.d/50-airctl.conf"
 	withCrashCTL(t, func() {
 		_ = asIn("adm1", "rot-1", "secret", "set", "crrot", "--from-stdin", "--yes")
-		q("service", "create", "crrot", "--kind", "server", "--exec", "/usr/bin/sleep", "--exec", "infinity",
+		q("service", "create", "crrot", "--exec", "/usr/bin/sleep", "--exec", "infinity",
 			"--credential", "tok=secret://crrot,deliver=file")
 		q("service", "install", "crrot")
 		defer func() {
@@ -461,11 +461,11 @@ func TestCR_CTLMonitorCrash(t *testing.T) {
 	withCrashCTL(t, func() {
 		for _, point := range []string{"before", "after"} {
 			t.Run("monitor.scanned/"+point, func(t *testing.T) {
-				stray := root + "/crctlm-" + point + ".txt"
-				if err := os.WriteFile(stray, nil, 0o644); err != nil {
+				stray := root + "/services/crctlm-" + point
+				if err := os.Mkdir(stray, 0o755); err != nil {
 					t.Fatal(err)
 				}
-				t.Cleanup(func() { _ = os.Remove(stray) })
+				t.Cleanup(func() { _ = os.RemoveAll(stray) })
 				ctx := context.Background()
 				before, err := units(t).Status(ctx, ctlServiceUnit)
 				if err != nil {
@@ -486,9 +486,9 @@ func TestCR_CTLMonitorCrash(t *testing.T) {
 					t.Fatalf("the control service did not reach ctl.monitor:%s", point)
 				}
 				ctlRestart(t)
-				waitFor(t, "the finding of "+stray, func() bool { return hasFinding(t, "external", stray) })
+				waitFor(t, "the finding of "+stray, func() bool { return hasFinding(t, "unregistered", stray) })
 				n := 0
-				for _, x := range decode[api.NotifyListResult](t, ok(t, "adm1", "notify", "list", "--topic", "monitor.external")).Notifications {
+				for _, x := range decode[api.NotifyListResult](t, ok(t, "adm1", "notify", "list", "--topic", "monitor.unregistered")).Notifications {
 					if x.Subject == stray {
 						n++
 						if x.Count != 1 {
@@ -713,7 +713,7 @@ func TestCR_CTLAdoptCrash(t *testing.T) {
 				if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				r := as("adm1", "service", "adopt", "--container", "komari", "--name", name, "--kind", "container", "--yes")
+				r := as("adm1", "service", "adopt", "--container", "komari", "--name", name, "--yes")
 				_ = os.Remove(crashFile)
 				if r.Code == 0 {
 					t.Fatalf("adopt succeeded although the control service died at ctl.plan:%s: %s", point, r)

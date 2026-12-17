@@ -142,13 +142,13 @@ func TestRuleCoversProposedService(t *testing.T) {
 	w := New(t)
 	w.Permit("bob", "service.create", "service.install")
 	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "bob", ExpectVersion: 1, Rules: []api.RoleRule{
-		{Ops: []string{"service.create", "service.install"}, Selector: api.ServiceSelector{Kinds: []string{"server"}, PlainOnly: true}}}}, nil)
+		{Ops: []string{"service.create", "service.install"}, Selector: api.ServiceSelector{Homes: []string{"services"}, PlainOnly: true}}}}, nil)
 	if err := create(w, "bob", "mine", nil); err != nil {
 		t.Fatalf("permitted create: %v", err)
 	}
 	if err := create(w, "bob", "ws", func(s *api.ServiceSpec) {
-		s.Kind = "workspace"
-		s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/workspace/ws/run"}
+		s.Home = "lab"
+		s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/lab/ws/run"}
 	}); Code(err) != api.CodeDenied {
 		t.Fatalf("create outside the permitted kinds: %v", err)
 	}

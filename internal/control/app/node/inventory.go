@@ -17,7 +17,8 @@ type InventorySummary struct {
 // InventoryService is one managed/adopted/registered service on the node.
 type InventoryService struct {
 	Name      string `json:"name"`
-	Kind      string `json:"kind"`
+	Home      string `json:"home,omitempty"`
+	Group     string `json:"group,omitempty"`
 	Runtime   string `json:"runtime"`
 	Origin    string `json:"origin"`
 	Installed bool   `json:"installed"`
@@ -48,7 +49,7 @@ func (s ServiceListInventory) NodeInventorySummary(ctx context.Context) (Invento
 	out := InventorySummary{Services: make([]InventoryService, 0, len(list.Services))}
 	for _, si := range list.Services {
 		out.Services = append(out.Services, InventoryService{
-			Name: si.Name, Kind: si.Kind, Runtime: si.Runtime, Origin: si.Origin,
+			Name: si.Name, Home: si.Home, Group: si.Group, Runtime: si.Runtime, Origin: si.Origin,
 			Installed: si.Installed, Phase: si.Phase, Ports: si.Ports,
 		})
 	}

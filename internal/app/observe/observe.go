@@ -36,7 +36,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-var Contract = module.Contract{Module: "observe", Requires: []module.Name{"service.registry"}, Emits: []string{"host", "runtime"}}
+var Contract = module.Contract{Module: "observe", Requires: []module.Name{"service.registry", "layout.roots"}, Emits: []string{"host", "runtime"}}
 
 // ProbeEvery is how often the runtimes' availability is probed.
 const ProbeEvery = time.Minute
@@ -85,6 +85,8 @@ type Module struct {
 	Files     spi.Files
 	Creds     spi.Creds
 	Host      Host
+	// Roots are the service roots (state.host answers them).
+	Roots Roots
 
 	mu       sync.Mutex
 	runtimes map[string]api.RuntimeStatus // the last probe (nil before the first)
@@ -363,19 +365,29 @@ func (m *Module) stats(c *module.Call) (any, error) {
 }
 
 // candidates lists every runtime's objects (registered ones too: the
-// control service filters by its records).
+// control service filters by its records), and per runtime whether its
+// listing succeeded: only a listed runtime proves an object gone (a
+// runtime that is down or failed to list hides nothing).
 func (m *Module) candidates(c *module.Call) (any, error) {
-	res := api.CandidatesResult{Candidates: []api.Candidate{}}
+	res := api.CandidatesResult{Candidates: []api.Candidate{}, Runtimes: []api.CandidateRuntime{}}
 	for _, b := range m.Backends.All() {
-		if b.Probe(c.Ctx).State != spi.RuntimeReady {
+		rt := api.CandidateRuntime{Kind: string(b.Kind())}
+		if st := b.Probe(c.Ctx); st.State != spi.RuntimeReady {
+			rt.Error = st.State + ": " + st.Reason
+			res.Runtimes = append(res.Runtimes, rt)
 			continue
 		}
 		cs, err := b.Discover(c.Ctx)
 		if err != nil {
-			return nil, err
+			rt.Error = err.Error()
+			res.Runtimes = append(res.Runtimes, rt)
+			continue
 		}
+		rt.Listed = true
+		res.Runtimes = append(res.Runtimes, rt)
 		for _, x := range cs {
-			res.Candidates = append(res.Candidates, api.Candidate{Source: x.Source, Ref: module.SPIWireRef(x.Ref), Summary: x.Summary, Blocked: x.Blocked, Observed: x.Observed})
+			res.Candidates = append(res.Candidates, api.Candidate{Source: x.Source, Ref: module.SPIWireRef(x.Ref), Summary: x.Summary,
+				Blocked: x.Blocked, Observed: x.Observed, Docker: dockerCandidate(x.Docker)})
 		}
 	}
 	ps, err := m.processCandidates()
@@ -503,8 +515,12 @@ func (m *Module) host(c *module.Call) (any, error) {
 			units[k] = v
 		}
 	}
+	roots, err := m.Roots.Roots(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
 	return api.StateHostResult{Root: h.Root, OpsUser: h.OpsUser, OpsGroup: h.OpsGroup, CredExec: h.CredExec, ServiceBackups: h.ServiceBackups, ServiceSecrets: h.ServiceSecrets, KeyMode: m.Creds.KeyMode(), Units: units,
-		PlacementRoot: h.PlacementRoot}, nil
+		PlacementRoot: h.PlacementRoot, Roots: wireRoots(roots)}, nil
 }
 
 // runtimesNow probes now (publishing host.runtime_changed on a change) and

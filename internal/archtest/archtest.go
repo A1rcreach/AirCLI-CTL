@@ -62,6 +62,7 @@ var internalCallers = map[string]string{
 	"RenewPrincipal":     "internal/control/app/cert",
 	"ReconcilePrincipal": "internal/control/app/reconcile",
 	"RotationPrincipal":  "internal/control/app/service",
+	"DiscoveryPrincipal": "internal/control/app/discovery",
 }
 
 // versionPaths may hold versioned strings: the Kubernetes REST API's own

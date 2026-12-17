@@ -107,13 +107,13 @@ func waitAdoptable(t *testing.T, pid uint32) {
 // its command line, and the service starts, stops and reads its logs.
 func TestPA_ProcessAdopt(t *testing.T) {
 	const name = "padopt"
-	dir := root + "/server/" + name
+	dir := root + "/services/" + name
 	id := nohupStart(t, dir, "4242")
 	defer killExact(id)
 	defer q("service", "delete", name)
 	defer q("service", "uninstall", name)
 	waitAdoptable(t, id.PID)
-	adopt := []string{"service", "adopt", "--process", strconv.FormatUint(uint64(id.PID), 10), "--env", "APP_MODE", "--name", name, "--kind", "server"}
+	adopt := []string{"service", "adopt", "--process", strconv.FormatUint(uint64(id.PID), 10), "--env", "APP_MODE", "--name", name}
 	out := ok(t, "adm1", append(adopt, "--dry-run")...)
 	dry := decode[api.ServiceAdoptResult](t, out)
 	sd := dry.Spec.Runtime.Systemd

@@ -63,12 +63,16 @@ const (
 	// OpServiceRedeliver re-delivers a rotated secret to one service (the
 	// rotation's own request, principal system:secret-rotation).
 	OpServiceRedeliver Op = "service.redeliver"
-	OpSecretSet        Op = "secret.set"
-	OpSecretRotate     Op = "secret.rotate"
-	OpSecretList       Op = "secret.list"
-	OpSecretShow       Op = "secret.show"
-	OpSecretDelete     Op = "secret.delete"
-	OpSecretPrune      Op = "secret.prune"
+	// OpServiceDiscoverySync applies one step of Docker discovery's plan
+	// (register, refresh or collect one object's service; discovery's own
+	// request, principal system:discovery).
+	OpServiceDiscoverySync Op = "service.discovery.sync"
+	OpSecretSet            Op = "secret.set"
+	OpSecretRotate         Op = "secret.rotate"
+	OpSecretList           Op = "secret.list"
+	OpSecretShow           Op = "secret.show"
+	OpSecretDelete         Op = "secret.delete"
+	OpSecretPrune          Op = "secret.prune"
 	// OpReconcileStatus reads the persisted drift of the last pass.
 	OpReconcileStatus Op = "reconcile.status"
 
@@ -81,11 +85,19 @@ const (
 	OpServiceDiscoveryItems     Op = "service.discovery.items"
 	OpServiceDiscoveryConfigGet Op = "service.discovery.config.get"
 	OpServiceDiscoveryConfigSet Op = "service.discovery.config.set"
-	OpServiceMonitorFindings    Op = "service.monitor.findings"
-	OpServiceMonitorScan        Op = "service.monitor.scan"
-	OpServiceMonitorCheck       Op = "service.monitor.check"
-	OpServiceMonitorObserve     Op = "service.monitor.observe"
-	OpServiceMonitorHistory     Op = "service.monitor.history"
+	// OpServiceDiscoveryPending lists the runtime objects discovery sees
+	// and what it does with each (registered, pending, skipped and why).
+	OpServiceDiscoveryPending Op = "service.discovery.pending"
+	// OpServiceDiscoveryIgnore keeps discovery off an object (or lets it
+	// back on).
+	OpServiceDiscoveryIgnore Op = "service.discovery.ignore"
+	// OpServiceDiscoveryRun runs one discovery pass now.
+	OpServiceDiscoveryRun    Op = "service.discovery.run"
+	OpServiceMonitorFindings Op = "service.monitor.findings"
+	OpServiceMonitorScan     Op = "service.monitor.scan"
+	OpServiceMonitorCheck    Op = "service.monitor.check"
+	OpServiceMonitorObserve  Op = "service.monitor.observe"
+	OpServiceMonitorHistory  Op = "service.monitor.history"
 
 	OpHostUserCreate     Op = "host_user.create"
 	OpHostUserDelete     Op = "host_user.delete"
@@ -336,6 +348,10 @@ var Ops = withExtensions(map[Op]Spec{
 	OpServiceDiscoveryItems:     {New: p[MonitorItemsParams](), Result: res[MonitorItemsResult]()},
 	OpServiceDiscoveryConfigGet: {New: p[Empty](), Result: res[DiscoveryConfigResult]()},
 	OpServiceDiscoveryConfigSet: {New: p[DiscoveryConfigParams](), Confirm: ConfirmStandard, Result: res[DiscoveryConfigResult]()},
+	OpServiceDiscoveryPending:   {New: p[Empty](), Result: res[DiscoveryPendingResult]()},
+	OpServiceDiscoveryIgnore:    {New: p[DiscoveryIgnoreParams](), Result: res[DiscoveryIgnoreResult]()},
+	OpServiceDiscoveryRun:       {New: p[Empty](), Result: res[DiscoveryRunResult]()},
+	OpServiceDiscoverySync:      {New: p[ServiceDiscoverySyncParams](), Resource: Target{Kind: ResourceService, Field: "service"}, Result: res[OpResult]()},
 	OpServiceMonitorFindings:    {New: p[MonitorFindingsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[MonitorFindingsResult]()},
 	OpServiceMonitorScan:        {New: p[Empty](), Confirm: ConfirmStandard, Result: res[MonitorScanInfo]()},
 	OpServiceMonitorCheck:       {New: p[MonitorCheckParams](), Resource: Target{Kind: ResourceService, Field: "name"}, Result: res[MonitorCheckResult]()},
@@ -537,8 +553,12 @@ type EventsParams struct {
 // ServiceSpec is the service contract (docs/architecture/modules.md §1.3);
 // it carries only secret:// references, never secret values.
 type ServiceSpec struct {
-	Name        string       `json:"name"`
-	Kind        string       `json:"kind"`
+	Name string `json:"name"`
+	// Home and Group place the service directory in a managed service
+	// root: <root>/<home>/[<group>/]<name>. Only a service with a
+	// directory has them (managed services, adopted units).
+	Home        string       `json:"home,omitempty"`
+	Group       string       `json:"group,omitempty"`
 	Description string       `json:"description"`
 	Runtime     RuntimeSpec  `json:"runtime"`
 	ListenPorts []int        `json:"listen_ports"` // runtime contract; reconcile+monitor read independently
@@ -710,9 +730,12 @@ type ServiceAdoptParams struct {
 	Process *ProcessRef `json:"process,omitempty"`
 	Env     []string    `json:"env,omitempty"`
 	Name    string      `json:"name"`
-	Kind    string      `json:"kind"`
-	DryRun  bool        `json:"dry_run,omitempty"`
-	Preview string      `json:"preview"`
+	// Home and Group place a process handed over to a new service
+	// (source process; "" = the builtin service root, no group).
+	Home    string `json:"home,omitempty"`
+	Group   string `json:"group,omitempty"`
+	DryRun  bool   `json:"dry_run,omitempty"`
+	Preview string `json:"preview"`
 }
 
 // ServiceAdoptResult is the contract an adoption records (or, in a dry
@@ -740,7 +763,6 @@ const RedactedValue = "<redacted>"
 
 type ServiceRegisterParams struct {
 	Name         string      `json:"name"`
-	Kind         string      `json:"kind"`
 	Ref          RuntimeRef  `json:"ref"`
 	Run          RunIdentity `json:"run"` // optional; checked by reconcile when set
 	Ports        []int       `json:"ports"`
@@ -775,6 +797,23 @@ type ReconcileApplyParams struct {
 type ReconcileCorrectParams struct {
 	Service string   `json:"service"`
 	Actions []string `json:"actions"`
+}
+
+// The actions of a discovery sync step.
+const (
+	SyncRegister = "register" // register the object as a new automatic service
+	SyncRefresh  = "refresh"  // follow the object's new container ID and anchors
+	SyncCollect  = "collect"  // delete the automatic service whose object is gone
+)
+
+// ServiceDiscoverySyncParams is one step of discovery's plan: Action on
+// Service for Object (compose/<project> or container/<name>); a refresh
+// or collection carries the record's revision the plan was made from.
+type ServiceDiscoverySyncParams struct {
+	Action   string `json:"action"`
+	Service  string `json:"service"`
+	Object   string `json:"object"`
+	Revision int64  `json:"revision,omitempty"`
 }
 
 // ServiceRedeliverParams names the queued re-delivery.
@@ -882,8 +921,11 @@ type AccessRoleParams struct {
 
 // ServiceSelector narrows a rule to services (empty: every service).
 type ServiceSelector struct {
-	Names     []string `json:"names"`
-	Kinds     []string `json:"kinds"`
+	Names []string `json:"names"`
+	// Homes selects services living in these service roots.
+	Homes []string `json:"homes"`
+	// Runtimes selects services on these runtimes (systemd|docker|kube).
+	Runtimes  []string `json:"runtimes"`
 	PlainOnly bool     `json:"plain_only"`
 }
 
@@ -963,9 +1005,15 @@ type HealthResult struct {
 }
 
 type ServiceInfo struct {
-	Name      string     `json:"name"`
-	Kind      string     `json:"kind"`
-	Origin    string     `json:"origin"`
+	Name   string `json:"name"`
+	Home   string `json:"home,omitempty"`
+	Group  string `json:"group,omitempty"`
+	Origin string `json:"origin"`
+	// Auto is set on a registration discovery made (it may also remove
+	// it when the object goes); Pinned on a service an admin took over
+	// (discovery never removes it).
+	Auto      bool       `json:"auto,omitempty"`
+	Pinned    bool       `json:"pinned,omitempty"`
 	Runtime   string     `json:"runtime"`
 	Ref       RuntimeRef `json:"ref"`
 	Installed bool       `json:"installed"`
@@ -1163,9 +1211,50 @@ type Sample struct {
 	At       int64 `json:"at"`
 }
 
-// CandidatesResult lists the objects a service could adopt.
+// CandidatesResult lists the objects a service could adopt, and per
+// runtime whether it was listed (a runtime not ready lists nothing: none
+// of its objects can be judged gone).
 type CandidatesResult struct {
-	Candidates []Candidate `json:"candidates"`
+	Candidates []Candidate        `json:"candidates"`
+	Runtimes   []CandidateRuntime `json:"runtimes"`
+}
+
+// CandidateRuntime is whether one runtime's objects were listed.
+type CandidateRuntime struct {
+	Kind   string `json:"kind"`
+	Listed bool   `json:"listed"`
+	Error  string `json:"error,omitempty"`
+}
+
+// DockerCandidate is a container's or compose project's metadata (never
+// an environment): its compose project and where it was brought up
+// from, image, state, restart policy, whether it is a one-off or removes
+// itself, when it was created (unix seconds), the labels discovery reads
+// (a fixed list of keys), a project's members and the bind sources.
+type DockerCandidate struct {
+	Project     string            `json:"project,omitempty"`
+	WorkingDir  string            `json:"working_dir,omitempty"`
+	ConfigFiles []string          `json:"config_files"`
+	Image       string            `json:"image,omitempty"`
+	Status      string            `json:"status"`
+	ExitCode    int               `json:"exit_code"`
+	Restart     string            `json:"restart,omitempty"`
+	AutoRemove  bool              `json:"auto_remove,omitempty"`
+	Oneoff      bool              `json:"oneoff,omitempty"`
+	Created     int64             `json:"created"`
+	Labels      map[string]string `json:"labels"`
+	Members     []DockerMember    `json:"members,omitempty"`
+	Binds       []string          `json:"binds"`
+}
+
+// DockerMember is one container of a compose project.
+type DockerMember struct {
+	Name      string `json:"name"`
+	ID        string `json:"id"`
+	Component string `json:"component"`
+	Status    string `json:"status"`
+	ExitCode  int    `json:"exit_code"`
+	Restart   string `json:"restart,omitempty"`
 }
 
 // Candidate is an object of a runtime; Blocked says why it cannot be
@@ -1179,6 +1268,11 @@ type Candidate struct {
 	// Observed says why the object can only be registered (observed): a
 	// GitOps tool keeps it converged and would undo airctl's writes.
 	Observed string `json:"observed,omitempty"`
+	// Docker is a container's or compose project's metadata.
+	Docker *DockerCandidate `json:"docker,omitempty"`
+	// Service is the service that claims the object ("" = none; the
+	// control service fills it).
+	Service string `json:"service,omitempty"`
 }
 
 type UnitTextResult struct {
@@ -1360,6 +1454,10 @@ type StateHostResult struct {
 	// PlacementRoot is the directory system.cert.place writes under (""
 	// when placement is not configured).
 	PlacementRoot string `json:"placement_root,omitempty"`
+	// Roots are the service roots: a managed root names the home a
+	// service's directory lies in, monitor_default whether a service
+	// there is monitored when its contract does not say.
+	Roots []ServiceRoot `json:"roots"`
 }
 
 // ArchiveChunkBytes is the preferred raw size of one backup transfer chunk
@@ -1846,9 +1944,11 @@ type AccessExplainResult struct {
 
 // ---- monitor ----
 
-// MonitorItemsParams filters service.discovery.items by category ("" = all).
+// MonitorItemsParams filters service.discovery.items by category and
+// service root ("" = all).
 type MonitorItemsParams struct {
-	Category string `json:"category"` // service|external|system
+	Category string `json:"category"` // service|explained|unregistered|group|ignored
+	Root     string `json:"root"`
 }
 
 // MonitorFindingsParams filters service.monitor.findings.
@@ -1863,19 +1963,27 @@ type MonitorCheckParams struct {
 	WindowSeconds int `json:"window_seconds"`
 }
 
-// MonitorItem is one top-level entry under the root.
+// MonitorItem is one entry of a service root down to its service
+// level, with the discovery rule that attributed it (R1 ignored, R2 a
+// service's directory, R3 covered by a service's paths or anchors, R4
+// explained by an unclaimed runtime object, R5 unregistered, group).
 type MonitorItem struct {
-	Path      string `json:"path"`
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	Category  string `json:"category"`
-	Service   string `json:"service,omitempty"`
-	UID       uint32 `json:"uid"`
-	GID       uint32 `json:"gid"`
-	Mode      uint32 `json:"mode"`
-	IsDir     bool   `json:"is_dir"`
-	FirstSeen int64  `json:"first_seen"`
-	LastSeen  int64  `json:"last_seen"`
+	Path      string   `json:"path"`
+	Root      string   `json:"root"`
+	Group     string   `json:"group,omitempty"`
+	Name      string   `json:"name"`
+	Category  string   `json:"category"`
+	Rule      string   `json:"rule"`
+	Services  []string `json:"services"`
+	Object    string   `json:"object,omitempty"`
+	Severity  string   `json:"severity,omitempty"`
+	Truncated bool     `json:"truncated,omitempty"`
+	UID       uint32   `json:"uid"`
+	GID       uint32   `json:"gid"`
+	Mode      uint32   `json:"mode"`
+	IsDir     bool     `json:"is_dir"`
+	FirstSeen int64    `json:"first_seen"`
+	LastSeen  int64    `json:"last_seen"`
 }
 
 // MonitorScanInfo describes one scan (times in unix milliseconds).
@@ -1892,12 +2000,27 @@ type MonitorScanInfo struct {
 	BudgetMs   int64  `json:"budget_ms,omitempty"`
 }
 
-// MonitorItemsResult lists items in their columns.
+// MonitorItemsResult lists the service roots, their items and the
+// runtime objects the last scan attributed (rules R6 claimed, R7 member
+// of a project, R8 split project, pending).
 type MonitorItemsResult struct {
-	Service  []MonitorItem    `json:"service"`
-	External []MonitorItem    `json:"external"`
-	System   []MonitorItem    `json:"system"`
-	LastScan *MonitorScanInfo `json:"last_scan,omitempty"`
+	Roots    []ServiceRoot     `json:"roots"`
+	Items    []MonitorItem     `json:"items"`
+	Objects  []DiscoveryObject `json:"objects"`
+	LastScan *MonitorScanInfo  `json:"last_scan,omitempty"`
+}
+
+// DiscoveryObject is a runtime object (compose project or container)
+// and its attribution.
+type DiscoveryObject struct {
+	Key     string   `json:"key"`  // compose/<project> | container/<name>
+	Kind    string   `json:"kind"` // project|container
+	Name    string   `json:"name"`
+	Project string   `json:"project,omitempty"`
+	Anchors []string `json:"anchors"`
+	Rule    string   `json:"rule"`
+	Service string   `json:"service,omitempty"`
+	Reason  string   `json:"reason,omitempty"`
 }
 
 // MonitorFinding is one finding (times in unix milliseconds).
@@ -1932,14 +2055,100 @@ type MonitorCheckResult struct {
 	Checks  []MonitorCheckItem `json:"checks"`
 }
 
-// DiscoveryConfigParams sets optional extra discovery roots (advanced).
-type DiscoveryConfigParams struct {
-	Directories []string `json:"directories"`
+// ServiceRoot is one directory of services and its rules: its name and
+// path (a managed root lies at <root>/<name>; a watched one anywhere
+// outside .airctl), its pattern ({service}, {group}/{service} or
+// {group}/{group}/{service}: one per root), its mode (managed: services
+// are created in it and an unregistered entry is a warning; watch:
+// scanned only, an unregistered entry is information), whether new
+// services there start monitored, the entry names it ignores (glob
+// patterns; default: hidden entries and README-like notes) and whether
+// it is the builtin root (services: it cannot be removed or moved).
+type ServiceRoot struct {
+	Name           string   `json:"name"`
+	Path           string   `json:"path"`
+	Pattern        string   `json:"pattern"`
+	Mode           string   `json:"mode"`
+	MonitorDefault bool     `json:"monitor_default"`
+	Ignore         []string `json:"ignore"`
+	Builtin        bool     `json:"builtin"`
 }
 
-// DiscoveryConfigResult is the effective extra discovery roots.
+// DiscoveryConfigParams replaces the service roots (the builtin root
+// must stay; an empty path is <root>/<name>, nil ignore the defaults).
+type DiscoveryConfigParams struct {
+	Roots []ServiceRoot `json:"roots"`
+}
+
+// DiscoveryConfigResult is the effective service roots.
 type DiscoveryConfigResult struct {
-	Directories []string `json:"directories"`
+	Roots []ServiceRoot `json:"roots"`
+}
+
+// Discovery outcomes of one runtime object (DiscoveryPendingItem.Outcome).
+const (
+	DiscoveryRegistered = "registered" // a service names it (or its project)
+	DiscoveryPending    = "pending"    // discovery registers it (mode auto, once stable) or waits for an admin (suggest)
+	DiscoverySkipped    = "skipped"    // discovery leaves it alone: Reason says why
+	DiscoveryIgnored    = "ignored"    // an admin keeps discovery off it
+)
+
+// DiscoveryPendingResult is what discovery sees in the docker runtime and
+// what it does with each object, and why.
+type DiscoveryPendingResult struct {
+	Mode string `json:"mode"` // auto|suggest|off
+	// Ready is whether the docker runtime answered (when not, nothing is
+	// judged gone).
+	Ready   bool                   `json:"ready"`
+	LastRun int64                  `json:"last_run"` // unix seconds; 0 = never
+	Items   []DiscoveryPendingItem `json:"items"`
+}
+
+// DiscoveryPendingItem is one runtime object discovery considered: a
+// compose project (registered as one service named for the project) or
+// a container outside any project.
+type DiscoveryPendingItem struct {
+	Key     string   `json:"key"`  // compose/<project> | container/<name>
+	Kind    string   `json:"kind"` // project|container
+	Name    string   `json:"name"`
+	Service string   `json:"service"` // the service it is (or would be) registered as
+	Outcome string   `json:"outcome"` // registered|pending|skipped|ignored
+	Rule    string   `json:"rule,omitempty"`
+	Reason  string   `json:"reason,omitempty"`
+	Status  string   `json:"status"`
+	Image   string   `json:"image,omitempty"`
+	Members []string `json:"members,omitempty"`
+	Anchors []string `json:"anchors"`
+	// StableAt is when the object becomes stable enough to register
+	// (unix seconds; 0 = it is).
+	StableAt int64 `json:"stable_at,omitempty"`
+	// MissingSince is when the object of an automatic registration went
+	// (unix seconds; 0 = present); it is removed after the grace.
+	MissingSince int64 `json:"missing_since,omitempty"`
+}
+
+// DiscoveryIgnoreParams keeps discovery off an object (Key as pending
+// lists it) or, with Unignore, lets it back on.
+type DiscoveryIgnoreParams struct {
+	Key      string `json:"key"`
+	Unignore bool   `json:"unignore,omitempty"`
+}
+
+// DiscoveryIgnoreResult is the objects discovery keeps off now.
+type DiscoveryIgnoreResult struct {
+	Ignored []string `json:"ignored"`
+}
+
+// DiscoveryRunResult is what one discovery pass did.
+type DiscoveryRunResult struct {
+	Mode       string   `json:"mode"`
+	Ready      bool     `json:"ready"`
+	Registered []string `json:"registered"`
+	Refreshed  []string `json:"refreshed"`
+	Removed    []string `json:"removed"`
+	Pending    int      `json:"pending"`
+	Skipped    int      `json:"skipped"`
+	Errors     []string `json:"errors"`
 }
 
 // MonitorObserveParams is a one-shot observation of a path (no registration).
@@ -2074,12 +2283,15 @@ type GeneratedKey struct {
 // the control plane assembles them before ingest. Chunks may be 0 when
 // there were no findings.
 type FsScanned struct {
-	ScanID       string `json:"scan_id"`
-	Mode         string `json:"mode"`
-	Complete     bool   `json:"complete"`
-	StartedAt    int64  `json:"started_at"`
-	FindingCount int    `json:"finding_count"`
-	Chunks       int    `json:"chunks"`
+	ScanID   string `json:"scan_id"`
+	Mode     string `json:"mode"`
+	Complete bool   `json:"complete"`
+	// Truncated are the items whose deep walk hit a limit: findings below
+	// them are kept even when absent (they may not have been reached).
+	Truncated    []string `json:"truncated,omitempty"`
+	StartedAt    int64    `json:"started_at"`
+	FindingCount int      `json:"finding_count"`
+	Chunks       int      `json:"chunks"`
 }
 
 // FsScanChunk is one page of findings for a scan (event monitor.scanned_chunk).

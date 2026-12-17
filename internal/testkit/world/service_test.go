@@ -9,8 +9,8 @@ import (
 )
 
 func create(w *World, user, name string, mut func(*api.ServiceSpec)) error {
-	s := api.ServiceSpec{Name: name, Kind: "server",
-		Runtime: api.RuntimeSpec{Kind: "systemd", Systemd: &api.SystemdSpec{Exec: api.ServiceExec{Argv: []string{"/aircreach/server/" + name + "/run"}}, Unit: api.ServiceUnit{ReadWritePaths: []string{"data"}}}}}
+	s := api.ServiceSpec{Name: name,
+		Runtime: api.RuntimeSpec{Kind: "systemd", Systemd: &api.SystemdSpec{Exec: api.ServiceExec{Argv: []string{"/aircreach/services/" + name + "/run"}}, Unit: api.ServiceUnit{ReadWritePaths: []string{"data"}}}}}
 	if mut != nil {
 		mut(&s)
 	}
@@ -68,7 +68,7 @@ func TestServiceLifecycle(t *testing.T) {
 	if mode != 0o644 {
 		t.Errorf("unit mode %o (units carry no secrets: 0644)", mode)
 	}
-	for _, want := range []string{"User=ops", "Group=ops", "NoNewPrivileges=yes", `ExecStart="/aircreach/server/web/run"`} {
+	for _, want := range []string{"User=ops", "Group=ops", "NoNewPrivileges=yes", `ExecStart="/aircreach/services/web/run"`} {
 		if !strings.Contains(string(unit), want) {
 			t.Errorf("unit lacks %q:\n%s", want, unit)
 		}
@@ -129,7 +129,7 @@ func TestServiceUpdate(t *testing.T) {
 	}
 	// fixed fields
 	for _, mut := range []func(*api.ServiceSpec){
-		func(s *api.ServiceSpec) { s.Kind = "workspace" },
+		func(s *api.ServiceSpec) { s.Group = "moved" },
 		func(s *api.ServiceSpec) { s.Runtime.Systemd.Unit.Name = "other.service" },
 	} {
 		if err := update(t, w, "alice", "web", mut); Code(err) != api.CodeConflict {
@@ -142,7 +142,7 @@ func TestServiceUpdate(t *testing.T) {
 		t.Fatalf("stale revision accepted: %v", err)
 	}
 	// a privileged result needs a grant that allows privileged services
-	if err := update(t, w, "bob", "web", func(s *api.ServiceSpec) { s.Kind = "server"; s.Runtime.Systemd.Unit.Hardening = "relaxed" }); Code(err) != api.CodeDenied {
+	if err := update(t, w, "bob", "web", func(s *api.ServiceSpec) { s.Runtime.Systemd.Unit.Hardening = "relaxed" }); Code(err) != api.CodeDenied {
 		t.Fatalf("bob made the service privileged: %v", err)
 	}
 	// secrets never enter the contract
@@ -201,7 +201,7 @@ func TestRunAsNeedsAdminApprovalBoundToSpec(t *testing.T) { // SEC-H1
 		t.Fatalf("install with stale approval: %v", err)
 	}
 	// changing what is only watched does not
-	if err := update(t, w, "alice", "api", func(s *api.ServiceSpec) { s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/server/api/run"} }); err != nil {
+	if err := update(t, w, "alice", "api", func(s *api.ServiceSpec) { s.Runtime.Systemd.Exec.Argv = []string{"/aircreach/services/api/run"} }); err != nil {
 		t.Fatal(err)
 	}
 	w.Must("alice", api.OpServiceRunAsGrant, api.GrantRunAsParams{Name: "api", User: "svcuser", Group: "svcuser", Reason: "again"}, nil)
@@ -212,7 +212,7 @@ func TestRunAsNeedsAdminApprovalBoundToSpec(t *testing.T) { // SEC-H1
 	if err := w.As("alice", api.OpServiceInstall, api.NameParams{Name: "api"}, nil); Code(err) != api.CodeSafetyCheck {
 		t.Fatalf("install over ops-writable tree: %v", err)
 	}
-	_ = w.Files.SetOwnerMode("/aircreach/server/api", 0o755, 0, 0)
+	_ = w.Files.SetOwnerMode("/aircreach/services/api", 0o755, 0, 0)
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "api"}, nil)
 	unit, _, _ := w.UnitFiles.Read("api.service")
 	if !strings.Contains(string(unit), "User=svcuser") {
@@ -273,7 +273,7 @@ func TestRelaxedHardeningNeedsSandboxApproval(t *testing.T) {
 		t.Fatalf("relaxed install without approval: %v", err)
 	}
 	w.Must("alice", api.OpServiceSandboxGrant, api.GrantSandboxParams{Name: "jit", Reason: "jit"}, nil)
-	_ = w.Files.SetOwnerMode("/aircreach/server/jit", 0o755, 0, 0)
+	_ = w.Files.SetOwnerMode("/aircreach/services/jit", 0o755, 0, 0)
 	w.Must("alice", api.OpServiceInstall, api.NameParams{Name: "jit"}, nil)
 	unit, _, _ := w.UnitFiles.Read("jit.service")
 	if !strings.Contains(string(unit), "NoNewPrivileges=no") {
@@ -303,14 +303,14 @@ func TestDependsOnIsStoredNotEnforced(t *testing.T) {
 
 func TestRegisteredServicesAreNeverChanged(t *testing.T) {
 	w := New(t)
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "ext", Kind: "server", Ref: sdRef("ext.service"), Paths: []string{"/opt/ext"}}, nil)
+	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "ext", Ref: sdRef("ext.service"), Paths: []string{"/opt/ext"}}, nil)
 	for _, op := range []api.Op{api.OpServiceStart, api.OpServiceStop, api.OpServiceInstall, api.OpServiceEnable} {
 		if err := w.As("alice", op, api.NameParams{Name: "ext"}, nil); Code(err) != api.CodeConflict {
 			t.Errorf("%s on a registration: %v", op, err)
 		}
 	}
 	// a registration names its runtime object
-	if err := w.As("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "bad", Kind: "server", Paths: []string{"/opt/bad"}}, nil); Code(err) != api.CodeInvalid {
+	if err := w.As("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "bad", Paths: []string{"/opt/bad"}}, nil); Code(err) != api.CodeInvalid {
 		t.Fatalf("registration without a unit: %v", err)
 	}
 }

@@ -49,8 +49,8 @@ func TestClassNames(t *testing.T) {
 // TestEvaluateMatrix is the decision matrix of the built-in classes and
 // the rules of the roles' versions in effect.
 func TestEvaluateMatrix(t *testing.T) {
-	plain := &Facts{Name: "web", Kind: "server", Plain: true}
-	priv := &Facts{Name: "db", Kind: "server", RunUser: "pg", Origin: "managed", Runtime: "systemd", Hardening: "strict"}
+	plain := &Facts{Name: "web", Home: "server", Plain: true}
+	priv := &Facts{Name: "db", Home: "server", RunUser: "pg", Origin: "managed", Runtime: "systemd", Hardening: "strict"}
 	perms := []Version{
 		{Role: "deployer", Version: 7, Rules: []Rule{{Ops: []string{"service.start", "service.stop"}, Selector: ServiceSelector{PlainOnly: true}}}},
 		{Role: RoleMember, Version: 2, Rules: MemberTemplate()},
@@ -113,7 +113,7 @@ func TestEvaluateMatrix(t *testing.T) {
 // TestEvaluateRoleUnion: the rules of every role an account
 // holds apply, and only those.
 func TestEvaluateRoleUnion(t *testing.T) {
-	web := &Facts{Name: "web", Kind: "server", Plain: true}
+	web := &Facts{Name: "web", Home: "server", Plain: true}
 	perms := []Version{
 		{Role: "starter", Version: 1, Rules: []Rule{{Ops: []string{"service.start"}}}},
 		{Role: "stopper", Version: 4, Rules: []Rule{{Ops: []string{"service.stop"}}}},
@@ -138,7 +138,7 @@ func TestEvaluateRoleUnion(t *testing.T) {
 func TestEvaluateNoRole(t *testing.T) {
 	none := Subject{User: "nobody", Host: "nobody"}
 	perms := []Version{{Role: "starter", Version: 1, Rules: []Rule{{Ops: []string{"service.start"}}}}}
-	web := &Facts{Name: "web", Kind: "server", Plain: true}
+	web := &Facts{Name: "web", Home: "server", Plain: true}
 	cases := []struct {
 		op    string
 		res   Resource
@@ -169,17 +169,23 @@ func TestEvaluateNoRole(t *testing.T) {
 // whole strings (no prefix, no case folding, no patterns); a pattern in a
 // rule is refused when the rule is written.
 func TestSelectorExactMatch(t *testing.T) {
-	sel := ServiceSelector{Names: []string{"web"}, Kinds: []string{"plain"}}
-	for _, f := range []Facts{{Name: "web2", Kind: "plain"}, {Name: "we", Kind: "plain"}, {Name: "Web", Kind: "plain"}, {Name: "web", Kind: "plainer"}, {Name: "web", Kind: "Plain"}} {
+	sel := ServiceSelector{Names: []string{"web"}, Homes: []string{"plain"}}
+	for _, f := range []Facts{{Name: "web2", Home: "plain"}, {Name: "we", Home: "plain"}, {Name: "Web", Home: "plain"}, {Name: "web", Home: "plainer"}, {Name: "web", Home: "Plain"}} {
 		if ok, _ := sel.Selects(f); ok {
 			t.Errorf("selector %+v selected %+v", sel, f)
 		}
 	}
-	if ok, why := sel.Selects(Facts{Name: "web", Kind: "plain"}); !ok {
+	if ok, why := sel.Selects(Facts{Name: "web", Home: "plain"}); !ok {
 		t.Errorf("exact facts not selected: %s", why)
 	}
 	classes := map[string]Class{"service.restart": ServiceOp}
-	for _, s := range []ServiceSelector{{Names: []string{"web*"}}, {Names: []string{"w?b"}}, {Names: []string{"[w]eb"}}, {Kinds: []string{"*"}}, {Names: []string{""}}} {
+	if err := CheckRules(classes, []Rule{{Ops: []string{"service.restart"}, Selector: ServiceSelector{Runtimes: []string{"lxc"}}}}); err == nil {
+		t.Error("an unknown runtime selected")
+	}
+	if err := CheckRules(classes, []Rule{{Ops: []string{"service.restart"}, Selector: ServiceSelector{Homes: []string{"services"}, Runtimes: []string{"docker"}}}}); err != nil {
+		t.Errorf("home and runtime selector refused: %v", err)
+	}
+	for _, s := range []ServiceSelector{{Names: []string{"web*"}}, {Names: []string{"w?b"}}, {Names: []string{"[w]eb"}}, {Homes: []string{"*"}}, {Names: []string{""}}} {
 		if err := CheckRules(classes, []Rule{{Ops: []string{"service.restart"}, Selector: s}}); err == nil || !strings.Contains(err.Error(), "exactly") {
 			t.Errorf("selector %+v accepted: %v", s, err)
 		}

@@ -212,6 +212,7 @@ app/dispatch.Handle（主机代理）
 | `control/app/reconcile`（控制服务） | `reconcile.*` | ctl.db reconcile_drift |
 | `app/monitor` | `service.discovery.items`、`service.discovery.config.get/set`、`service.monitor.scan`、`service.monitor.check`、`service.monitor.observe` | fs_items、fs_scans（扫描报告经 `monitor.scanned` 交给控制服务） |
 | `control/app/monitor`（控制服务） | `service.monitor.findings`、`service.monitor.history` | ctl.db monitor_findings |
+| `control/app/discovery`（控制服务） | `service.discovery.pending/ignore/run`；内部 `service.discovery.sync`（主体 `system:discovery`） | ctl.db discovery_ignored、discovery_seen、discovery_missing |
 | `control/app/notify`（控制服务） | `notify.*` | ctl.db notifications、notification_events、notification_reads、notification_deliveries |
 | `control/app/account`（控制服务） | `host_user.*`、`group.*` | ctl.db host_users、host_groups |
 | `control/app/sshkey`（控制服务） | `sshkey.*` | ctl.db sshkeys |

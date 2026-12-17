@@ -42,11 +42,9 @@ func SpecToAPI(s svc.Spec) api.ServiceSpec {
 	return a
 }
 
-func monitorFromAPI(c api.ServiceMonitorConfig, kind string) svc.MonitorConfig {
-	enabled := true
-	if k, ok := svc.Kinds[kind]; ok {
-		enabled = k.MonitorByDefault
-	}
+// monitorFromAPI is the monitoring c asks for; enabled is whether it
+// monitors when c does not say (monitorDefault).
+func monitorFromAPI(c api.ServiceMonitorConfig, enabled bool) svc.MonitorConfig {
 	if c.Enabled != nil {
 		enabled = *c.Enabled
 	}
@@ -61,7 +59,31 @@ func monitorFromAPI(c api.ServiceMonitorConfig, kind string) svc.MonitorConfig {
 		Enabled: c.History.Enabled, Interval: c.History.Interval, RawRetention: c.History.RawRetention,
 		Aggregate: c.History.Aggregate, AggRetention: c.History.AggRetention,
 	}
-	return svc.MonitorConfig{Enabled: enabled, Paths: paths, ExternalDeps: deps, History: h}
+	return svc.MonitorConfig{Enabled: enabled, Paths: paths, ExternalDeps: deps, Anchors: []string{}, History: h}
+}
+
+// monitorDefault is whether a service in home (and group) is monitored
+// when its contract does not say: its service root's monitor_default (a
+// service without a directory is: an admin bound it on purpose). It
+// refuses a home that is no managed root and a group whose levels do not
+// fit the root's pattern.
+func monitorDefault(h api.StateHostResult, home, group string) (bool, error) {
+	if home == "" {
+		return true, nil
+	}
+	for _, r := range h.Roots {
+		if r.Name != home {
+			continue
+		}
+		if r.Mode != "managed" {
+			return false, fault.New(fault.Invalid, "service root %s is a watch root: a service lives in a managed root", home)
+		}
+		if want := strings.Count(r.Pattern, "{group}"); validate.GroupDepth(group) != want {
+			return false, fault.New(fault.Invalid, "service root %s is %s: a service there names %d group level(s), not %q", home, r.Pattern, want, group)
+		}
+		return r.MonitorDefault, nil
+	}
+	return false, fault.New(fault.Invalid, "no service root %s (service discovery root list shows the roots)", home)
 }
 
 func monitorToAPI(m svc.MonitorConfig) api.ServiceMonitorConfig {
@@ -117,44 +139,30 @@ func (m *Module) unclaimed(ctx context.Context, ref api.RuntimeRef, self string)
 	})
 }
 
-// project is what a service records of the compose project named name
-// (the host agent lists it while a container carries its label), with
-// its observation.
-func (m *Module) project(ctx context.Context, name string) (svc.DockerSpec, api.StateObjectResult, error) {
-	if err := validate.ComposeProject(name); err != nil {
-		return svc.DockerSpec{}, api.StateObjectResult{}, err
-	}
-	all, err := m.Machine.Candidates(ctx)
-	if err != nil {
-		return svc.DockerSpec{}, api.StateObjectResult{}, err
-	}
-	i := slices.IndexFunc(all.Candidates, func(x api.Candidate) bool { return x.Ref.Docker != nil && x.Ref.Docker.Project == name })
-	if i < 0 {
-		return svc.DockerSpec{}, api.StateObjectResult{}, fault.New(fault.NotFound, "no compose project %s (no container carries its label; is the docker runtime ready?)", name)
-	}
-	o, err := m.Machine.Object(ctx, api.StateObjectParams{Ref: all.Candidates[i].Ref})
-	if err != nil {
-		return svc.DockerSpec{}, o, err
-	}
-	if !o.Present || o.Native.Compose == nil {
-		return svc.DockerSpec{}, o, fault.New(fault.Conflict, "compose project %s is gone (%s %s)", name, o.Phase, o.Reason)
-	}
-	return svc.DockerSpec{Project: name}, o, nil
-}
-
 // adoptProject binds a compose project (Ref names it) to a new service,
-// or again to the service of the same project: its group start, stop and
-// restart, its rebuild and its file then act through AirCreach. Nothing
-// changes on the machine; the desired state is the one observed.
+// or again to the service of the same project (an admin taking over a
+// project discovery registered: it is adopted and pinned): its group
+// start, stop and restart, its rebuild and its file then act through
+// AirCreach. Nothing changes on the machine; the desired state is the one
+// observed.
 func (m *Module) adoptProject(c *module.Call, p *api.ServiceAdoptParams) (any, error) {
 	if p.Ref.Kind != string(svc.RuntimeDocker) || p.Ref.Docker == nil || p.Ref.Docker.Project == "" {
 		return nil, fault.New(fault.Invalid, "a compose adoption names a compose project")
 	}
-	name := p.Ref.Docker.Project
-	if reserved(p.Name) {
-		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
+	return m.adoptDocker(c, p, api.DockerRef{Project: p.Ref.Docker.Project},
+		"service start, stop and restart act on all its containers, service compose import records its file")
+}
+
+// adoptDocker is a container's or compose project's adoption.
+func (m *Module) adoptDocker(c *module.Call, p *api.ServiceAdoptParams, ref api.DockerRef, does string) (any, error) {
+	if p.Home != "" || p.Group != "" {
+		return nil, fault.New(fault.Invalid, "an adopted %s has no service directory (no home or group)", p.Source)
 	}
-	next := svc.Record{Origin: svc.OriginAdopted, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, p.Kind), Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeDocker}}}
+	o, err := m.Adopter().Resolve(c.Ctx, ref)
+	if err != nil {
+		return nil, err
+	}
+	b := Binding{Name: p.Name, Origin: svc.OriginAdopted, Pinned: true, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, true)}
 	if c.Grant.Resource.Service != nil {
 		rec, _, err := m.load(c.Ctx, p.Name)
 		if err != nil {
@@ -163,69 +171,21 @@ func (m *Module) adoptProject(c *module.Call, p *api.ServiceAdoptParams) (any, e
 		if err := stale(c, rec); err != nil {
 			return nil, err
 		}
-		if d := rec.Spec.Runtime.Docker; d == nil || d.Project != name {
-			return nil, fault.New(fault.Conflict, "service %s already exists and is not compose project %s", p.Name, name)
+		if d := rec.Spec.Runtime.Docker; d == nil || d.Project != o.Spec.Project || d.Container != o.Spec.Container {
+			return nil, fault.New(fault.Conflict, "service %s already exists and is not %s", p.Name, o.Label())
 		}
-		if rec.Kind() != p.Kind {
-			return nil, fault.New(fault.Conflict, "service %s has kind %s", p.Name, rec.Kind())
-		}
-		next.ID, next.Revision, next.Note, next.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.ID, rec.Revision, rec.Note, rec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
-		next.Spec.Desired.Policy = rec.Spec.Desired.Policy
+		b.Prev = &rec
 	}
-	ds, o, err := m.project(c.Ctx, name)
+	next, err := m.Adopter().Bind(c.Ctx, o, b)
 	if err != nil {
 		return nil, err
 	}
-	if err := m.unclaimed(c.Ctx, api.RuntimeRef{Kind: string(svc.RuntimeDocker), Docker: &api.DockerRef{Project: name}}, p.Name); err != nil {
-		return nil, err
-	}
-	next.Spec.Runtime.Docker = &ds
-	next.Spec.Desired.State = svc.RunStopped
-	switch o.Phase {
-	case "running", "starting", "degraded":
-		next.Spec.Desired.State = svc.RunRunning
-	}
-	ops, _, err := m.ops(c.Ctx)
-	if err != nil {
-		return nil, err
-	}
-	next.Spec.Normalize(svc.OriginAdopted, ops)
-	if err := checkSpec(next.Spec, svc.OriginAdopted, nil, ops); err != nil {
-		return nil, err
-	}
-	preview := sha256hex.Sum([]byte(svc.Digest(next.Spec) + ":" + next.Spec.Desired.State + ":" + strconv.FormatInt(next.Revision, 10)))
-	res, err := m.previewed(c, p, next, preview, "compose project "+name, event{api.EventServiceAdopted, p.Name, "compose project " + name})
+	res, err := m.previewed(c, p, next, preview(next), o.Label(), event{api.EventServiceAdopted, p.Name, o.Label()})
 	if err != nil || p.DryRun {
 		return res, err
 	}
-	res.Message = "compose project " + name + " adopted by " + p.Name + " (" + o.Phase + "); service start, stop and restart act on all its containers, service compose import records its file"
+	res.Message = o.Label() + " adopted by " + p.Name + " (" + o.Obs.Phase + "); " + does
 	return res, nil
-}
-
-// container is what a service records of the container named name: its
-// ID as the host agent's candidates report it and its restart policy as the
-// host agent observes it (state.object), with that observation.
-func (m *Module) container(ctx context.Context, name string) (svc.DockerSpec, api.StateObjectResult, error) {
-	if err := validate.ContainerName(name); err != nil {
-		return svc.DockerSpec{}, api.StateObjectResult{}, err
-	}
-	all, err := m.Machine.Candidates(ctx)
-	if err != nil {
-		return svc.DockerSpec{}, api.StateObjectResult{}, err
-	}
-	i := slices.IndexFunc(all.Candidates, func(x api.Candidate) bool { return x.Ref.Docker != nil && x.Ref.Docker.Name == name })
-	if i < 0 {
-		return svc.DockerSpec{}, api.StateObjectResult{}, fault.New(fault.NotFound, "no container named %s (is the docker runtime ready? see runtime list)", name)
-	}
-	ref := all.Candidates[i].Ref
-	o, err := m.Machine.Object(ctx, api.StateObjectParams{Ref: ref})
-	if err != nil {
-		return svc.DockerSpec{}, o, err
-	}
-	if !o.Present || o.Native.Docker == nil {
-		return svc.DockerSpec{}, o, fault.New(fault.Conflict, "container %s is gone (%s %s)", name, o.Phase, o.Reason)
-	}
-	return svc.DockerSpec{Container: name, ID: ref.Docker.ID, Restart: o.Native.Docker.Restart}, o, nil
 }
 
 // workload is what a service records of the workload ns/kind/name: its
@@ -281,9 +241,6 @@ func (m *Module) create(c *module.Call) (any, error) {
 		return nil, err
 	}
 	s.Normalize(svc.OriginManaged, ops)
-	if k, ok := svc.Kinds[s.Kind]; ok && !k.Creatable {
-		return nil, fault.New(fault.Denied, "kind %s does not allow creating new services", s.Kind)
-	}
 	if err := checkSpec(s, svc.OriginManaged, nil, ops); err != nil {
 		return nil, err
 	}
@@ -298,7 +255,11 @@ func (m *Module) create(c *module.Call) (any, error) {
 		}
 	}
 	target := svc.TargetDir(h.Root, s)
-	rec := svc.Record{Spec: s, Monitor: monitorFromAPI(p.Monitor, s.Kind), Origin: svc.OriginManaged}
+	on, err := monitorDefault(h, s.Home, s.Group)
+	if err != nil {
+		return nil, err
+	}
+	rec := svc.Record{Spec: s, Monitor: monitorFromAPI(p.Monitor, on), Origin: svc.OriginManaged}
 	st, err := m.put(c, rec, 0, event{api.EventServiceCreated, s.Name, target}, nil, nil)
 	if err != nil {
 		return nil, err
@@ -325,15 +286,15 @@ func (m *Module) update(c *module.Call) (any, error) {
 	if p.Revision != 0 && p.Revision != rec.Revision {
 		return nil, fault.New(fault.Conflict, "service %s is at revision %d, not %d", s.Name, rec.Revision, p.Revision)
 	}
-	ops, _, err := m.ops(c.Ctx)
+	ops, h, err := m.ops(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
 	s.Normalize(rec.Origin, ops)
 	old := rec.Spec
 	switch {
-	case s.Kind != old.Kind:
-		return nil, fault.New(fault.Conflict, "service %s has kind %s; the kind cannot change", s.Name, old.Kind)
+	case s.Home != old.Home || s.Group != old.Group:
+		return nil, fault.New(fault.Conflict, "service %s lives in %s; its directory cannot move", s.Name, svc.TargetDir(h.Root, old))
 	case s.Runtime.Kind != old.Runtime.Kind:
 		return nil, fault.New(fault.Conflict, "service %s runs on %s; the runtime cannot change", s.Name, old.Runtime.Kind)
 	case s.UnitName() != old.UnitName():
@@ -348,7 +309,13 @@ func (m *Module) update(c *module.Call) (any, error) {
 	next := rec
 	next.Spec = s
 	if p.Monitor != nil {
-		next.Monitor = monitorFromAPI(*p.Monitor, s.Kind)
+		on, err := monitorDefault(h, s.Home, s.Group)
+		if err != nil {
+			return nil, err
+		}
+		anchors := next.Monitor.Anchors
+		next.Monitor = monitorFromAPI(*p.Monitor, on)
+		next.Monitor.Anchors = anchors
 	}
 	st, err := m.put(c, next, rec.Revision, event{api.EventServiceUpdated, s.Name, ""}, nil, nil)
 	if err != nil {
@@ -434,9 +401,10 @@ func (m *Module) register(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	s := svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeKind(p.Ref.Kind)},
+	s := svc.Spec{Name: p.Name, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeKind(p.Ref.Kind)},
 		ListenPorts: p.Ports}
-	mon := svc.MonitorConfig{Enabled: true, Paths: p.Paths, ExternalDeps: p.ExternalDeps}
+	mon := monitorFromAPI(api.ServiceMonitorConfig{Paths: p.Paths, ExternalDeps: p.ExternalDeps}, true)
+	var obj *DockerObject
 	if p.Ref.Systemd != nil {
 		s.Runtime.Systemd = &svc.SystemdSpec{Run: svc.RunIdentity{User: p.Run.User, Group: p.Run.Group}, Unit: svc.UnitConfig{Name: p.Ref.Systemd.Unit}}
 	}
@@ -444,15 +412,15 @@ func (m *Module) register(c *module.Call) (any, error) {
 		if p.Run != (api.RunIdentity{}) {
 			return nil, fault.New(fault.Invalid, "a container declares no run identity (its image decides)")
 		}
-		get := func() (svc.DockerSpec, api.StateObjectResult, error) { return m.container(c.Ctx, d.Name) }
+		ref := api.DockerRef{Name: d.Name}
 		if d.Project != "" {
-			get = func() (svc.DockerSpec, api.StateObjectResult, error) { return m.project(c.Ctx, d.Project) }
+			ref = api.DockerRef{Project: d.Project}
 		}
-		ds, _, err := get()
+		o, err := m.Adopter().Resolve(c.Ctx, ref)
 		if err != nil {
 			return nil, err
 		}
-		s.Runtime.Docker = &ds
+		s.Runtime.Docker, mon.Anchors, obj = &o.Spec, o.Anchors, &o
 	}
 	if k := p.Ref.Kube; k != nil {
 		if p.Run != (api.RunIdentity{}) {
@@ -468,7 +436,12 @@ func (m *Module) register(c *module.Call) (any, error) {
 	if err := checkSpec(s, svc.OriginRegistered, nil, ops); err != nil {
 		return nil, err
 	}
-	if err := m.unclaimed(c.Ctx, wireRef(s), p.Name); err != nil {
+	if obj != nil {
+		err = m.Adopter().Exclusive(c.Ctx, *obj, p.Name)
+	} else {
+		err = m.unclaimed(c.Ctx, wireRef(s), p.Name)
+	}
+	if err != nil {
 		return nil, err
 	}
 	rec := svc.Record{Spec: s, Monitor: mon, Origin: svc.OriginRegistered, Note: p.Note}
@@ -560,9 +533,6 @@ func (m *Module) adoptUnit(c *module.Call, p *api.ServiceAdoptParams) (any, erro
 	if rec.Origin != svc.OriginManaged || rec.Installed {
 		return nil, fault.New(fault.Conflict, "adopt needs a created, not yet installed managed service %s (service create first)", p.Name)
 	}
-	if rec.Kind() != p.Kind {
-		return nil, fault.New(fault.Conflict, "service %s has kind %s", p.Name, rec.Kind())
-	}
 	if err := safe(rec); err != nil {
 		return nil, err
 	}
@@ -597,66 +567,16 @@ func (m *Module) adoptUnit(c *module.Call, p *api.ServiceAdoptParams) (any, erro
 
 // adoptContainer binds a container (Ref names it by name) to a new
 // service, or again to the docker service of the same container name
-// after the container was recreated (its ID changed). Nothing changes on
-// the machine: the desired state is the one observed (an adoption never
-// starts or stops), the restart policy the one the container has.
+// after the container was recreated (its ID changed) or to take over the
+// container discovery registered. Nothing changes on the machine: the
+// desired state is the one observed (an adoption never starts or stops),
+// the restart policy the one the container has.
 func (m *Module) adoptContainer(c *module.Call, p *api.ServiceAdoptParams) (any, error) {
-	if p.Ref.Kind != string(svc.RuntimeDocker) || p.Ref.Docker == nil {
+	if p.Ref.Kind != string(svc.RuntimeDocker) || p.Ref.Docker == nil || p.Ref.Docker.Name == "" {
 		return nil, fault.New(fault.Invalid, "a container adoption names a docker container")
 	}
-	name := p.Ref.Docker.Name
-	if reserved(p.Name) {
-		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
-	}
-	next := svc.Record{Origin: svc.OriginAdopted, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, p.Kind), Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeDocker}}}
-	if c.Grant.Resource.Service != nil {
-		rec, _, err := m.load(c.Ctx, p.Name)
-		if err != nil {
-			return nil, err
-		}
-		if err := stale(c, rec); err != nil {
-			return nil, err
-		}
-		if d := rec.Spec.Runtime.Docker; d == nil || d.Container != name {
-			return nil, fault.New(fault.Conflict, "service %s already exists and is not container %s", p.Name, name)
-		}
-		if rec.Kind() != p.Kind {
-			return nil, fault.New(fault.Conflict, "service %s has kind %s", p.Name, rec.Kind())
-		}
-		next.ID, next.Revision, next.Note, next.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.ID, rec.Revision, rec.Note, rec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
-		next.Spec.Desired.Policy = rec.Spec.Desired.Policy
-	}
-	ds, o, err := m.container(c.Ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	if id := p.Ref.Docker.ID; id != "" && id != ds.ID {
-		return nil, fault.New(fault.Conflict, "container %s is %s now, not %s", name, ds.ID, id)
-	}
-	if err := m.unclaimed(c.Ctx, api.RuntimeRef{Kind: string(svc.RuntimeDocker), Docker: &api.DockerRef{Name: name, ID: ds.ID}}, p.Name); err != nil {
-		return nil, err
-	}
-	next.Spec.Runtime.Docker = &ds
-	next.Spec.Desired.State = svc.RunStopped
-	switch o.Phase {
-	case "running", "starting", "degraded", "paused":
-		next.Spec.Desired.State = svc.RunRunning
-	}
-	ops, _, err := m.ops(c.Ctx)
-	if err != nil {
-		return nil, err
-	}
-	next.Spec.Normalize(svc.OriginAdopted, ops)
-	if err := checkSpec(next.Spec, svc.OriginAdopted, nil, ops); err != nil {
-		return nil, err
-	}
-	preview := sha256hex.Sum([]byte(svc.Digest(next.Spec) + ":" + next.Spec.Desired.State + ":" + strconv.FormatInt(next.Revision, 10)))
-	res, err := m.previewed(c, p, next, preview, "container "+name, event{api.EventServiceAdopted, p.Name, "container " + name})
-	if err != nil || p.DryRun {
-		return res, err
-	}
-	res.Message = "container " + name + " adopted by " + p.Name + " (" + o.Phase + "); service start, stop and restart act on it, service delete releases it (the container stays)"
-	return res, nil
+	return m.adoptDocker(c, p, api.DockerRef{Name: p.Ref.Docker.Name, ID: p.Ref.Docker.ID},
+		"service start, stop and restart act on it, service delete releases it (the container stays)")
 }
 
 // adoptWorkload binds a Kubernetes workload that state.candidates offers
@@ -675,7 +595,7 @@ func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, 
 	if reserved(p.Name) {
 		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
 	}
-	next := svc.Record{Origin: svc.OriginAdopted, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, p.Kind), Spec: svc.Spec{Name: p.Name, Kind: p.Kind, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeKube}}}
+	next := svc.Record{Origin: svc.OriginAdopted, Pinned: true, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, true), Spec: svc.Spec{Name: p.Name, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeKube}}}
 	if c.Grant.Resource.Service != nil {
 		rec, _, err := m.load(c.Ctx, p.Name)
 		if err != nil {
@@ -686,9 +606,6 @@ func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, 
 		}
 		if k := rec.Spec.Runtime.Kube; k == nil || k.Namespace != r.Namespace || k.Kind != r.Kind || k.Name != r.Name {
 			return nil, fault.New(fault.Conflict, "service %s already exists and is not %s", p.Name, label)
-		}
-		if rec.Kind() != p.Kind {
-			return nil, fault.New(fault.Conflict, "service %s has kind %s", p.Name, rec.Kind())
 		}
 		next.ID, next.Revision, next.Note, next.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.ID, rec.Revision, rec.Note, rec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
 		next.Spec.Desired.Policy = rec.Spec.Desired.Policy

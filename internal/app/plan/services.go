@@ -42,6 +42,14 @@ type Services struct {
 	// control service's own): the one place that keeps airctl from acting on
 	// itself through a service.
 	Protected []string
+	// Roots places a service directory: its home must be a managed
+	// service root and its group fit the root's pattern.
+	Roots ManagedRoots
+}
+
+// ManagedRoots resolves the managed service root a service lives in.
+type ManagedRoots interface {
+	Managed(ctx context.Context, home string) (layout.ServiceRoot, error)
 }
 
 const undoRegistration = "plan.service.restore"
@@ -70,9 +78,9 @@ func registration(s api.Step) (machine.Service, error) {
 	if err := decodeStrict(s.Payload, &p); err != nil {
 		return machine.Service{}, fmt.Errorf("service.register: %w", err)
 	}
-	r := machine.Service{Name: s.Target, Kind: p.Kind, Origin: p.Origin, Ref: module.DomainRef(p.Ref), Installed: p.Installed, Revision: p.Revision,
+	r := machine.Service{Name: s.Target, Home: p.Home, Group: p.Group, Origin: p.Origin, Ref: module.DomainRef(p.Ref), Installed: p.Installed, Revision: p.Revision,
 		RunUser: p.RunUser, RunGroup: p.RunGroup, Program: p.Program, Dirs: p.Dirs,
-		Monitor: machine.Monitor{Paths: p.Monitor.Paths, Ports: p.Monitor.Ports, ExternalDeps: p.Monitor.ExternalDeps}}
+		Monitor: machine.Monitor{Enabled: p.Monitor.Enabled, Paths: p.Monitor.Paths, Anchors: p.Monitor.Anchors, Ports: p.Monitor.Ports, ExternalDeps: p.Monitor.ExternalDeps}}
 	return r, r.Check()
 }
 
@@ -163,7 +171,11 @@ func (m *Services) register(ctx context.Context, op *journal.Op, r machine.Servi
 		return err
 	}
 	if r.HasDir() {
-		if err := m.ensureDirs(ctx, op, r); err != nil {
+		home, err := m.home(ctx, r)
+		if err != nil {
+			return err
+		}
+		if err := m.ensureDirs(ctx, op, home, r); err != nil {
 			return err
 		}
 	}
@@ -190,23 +202,53 @@ func (m *Services) opsIDs() (int, int, error) {
 	return int(u.UID), int(g.GID), nil
 }
 
-// ensureDirs creates the kind and service directories (root-owned) and
-// the subdirectories (writable by the ops group) that are missing; the
-// undo removes the created ones again. Existing directories are left as
-// they are: every write re-registers the service, and an admin's sealing
-// of an exception service's directory (root-owned, 0755) must survive it.
-func (m *Services) ensureDirs(ctx context.Context, op *journal.Op, r machine.Service) error {
+// home is the managed service root the service lives in, its group
+// fitting the root's pattern (the registration was checked against the
+// root's layout: <root>/<home>/[<group>/]<name>).
+func (m *Services) home(ctx context.Context, r machine.Service) (layout.ServiceRoot, error) {
+	if m.Roots == nil {
+		return layout.ServiceRoot{}, fault.New(fault.Unsupported, "no service roots")
+	}
+	home, err := m.Roots.Managed(ctx, r.Home)
+	if err != nil {
+		return home, err
+	}
+	dir, err := home.Dir(r.Group, r.Name)
+	if err != nil {
+		return home, err
+	}
+	if dir != r.Dir(m.Layout.Root) {
+		return home, fault.New(fault.Invalid, "service %s: %s is not its directory %s", r.Name, dir, r.Dir(m.Layout.Root))
+	}
+	return home, nil
+}
+
+// ensureDirs creates the service root, group and service directories
+// (root-owned) and the subdirectories (writable by the ops group) that
+// are missing, parents first; the undo removes the created ones again,
+// children first. Existing directories are left as they are: every write
+// re-registers the service, and an admin's sealing of an exception
+// service's directory (root-owned, 0755) must survive it.
+func (m *Services) ensureDirs(ctx context.Context, op *journal.Op, home layout.ServiceRoot, r machine.Service) error {
 	opsUID, opsGID, err := m.opsIDs()
 	if err != nil {
 		return err
 	}
-	kind, target := m.Layout.Kind(r.Kind), r.Dir(m.Layout.Root)
+	target := r.Dir(m.Layout.Root)
 	type dir struct {
 		path string
 		mode uint32
 		uid  int
 	}
-	dirs := []dir{{kind, layout.KindMode, 0}, {target, layout.ServiceMode, 0}}
+	dirs := []dir{{home.Path, layout.HomeMode, 0}}
+	if r.Group != "" {
+		g := home.Path
+		for _, seg := range strings.Split(r.Group, "/") {
+			g = path.Join(g, seg)
+			dirs = append(dirs, dir{g, layout.HomeMode, 0})
+		}
+	}
+	dirs = append(dirs, dir{target, layout.ServiceMode, 0})
 	for _, d := range r.Dirs {
 		dirs = append(dirs, dir{path.Join(target, d), layout.ServiceSubMode, opsUID})
 	}

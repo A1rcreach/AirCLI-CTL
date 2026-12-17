@@ -19,6 +19,17 @@ func monitorItems(t *testing.T) api.MonitorItemsResult {
 	return decode[api.MonitorItemsResult](t, ok(t, "adm1", "service", "discovery", "items"))
 }
 
+// category is the items of one category (service, unregistered, ...).
+func category(r api.MonitorItemsResult, c string) []api.MonitorItem {
+	var out []api.MonitorItem
+	for _, it := range r.Items {
+		if it.Category == c {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
 func hasItem(col []api.MonitorItem, p string) bool {
 	for _, it := range col {
 		if it.Path == p {
@@ -29,11 +40,11 @@ func hasItem(col []api.MonitorItem, p string) bool {
 }
 
 func TestM_1_MonitorItemsFindingsAndCheck(t *testing.T) {
-	ok(t, "alice", "service", "create", "m1", "--kind", "server", "--exec", helper, "--exec", "accept-listen",
+	ok(t, "alice", "service", "create", "m1", "--exec", helper, "--exec", "accept-listen",
 		"--exec", "18091", "--port", "18091", "--yes")
 	removeSvc(t, "m1")
-	stray := root + "/workspace/m1stray"
-	link := root + "/server/m1/escape"
+	stray := root + "/services/m1stray"
+	link := root + "/services/m1/escape"
 	t.Cleanup(func() { _ = os.RemoveAll(stray); _ = os.Remove(link) })
 
 	// inotify: a new entry is listed within 2 seconds (no scan asked for)
@@ -41,7 +52,7 @@ func TestM_1_MonitorItemsFindingsAndCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	start := time.Now()
-	for !hasItem(monitorItems(t).External, stray) {
+	for !hasItem(category(monitorItems(t), "unregistered"), stray) {
 		if time.Since(start) > 2*time.Second {
 			t.Fatalf("%s not listed within 2s", stray)
 		}
@@ -52,7 +63,7 @@ func TestM_1_MonitorItemsFindingsAndCheck(t *testing.T) {
 	}
 	ok(t, "adm1", "service", "monitor", "scan")
 	it := monitorItems(t)
-	if !hasItem(it.Service, root+"/server/m1") || !hasItem(it.System, root+"/.airctl") {
+	if !hasItem(category(it, "service"), root+"/services/m1") {
 		t.Fatalf("columns: %+v", it)
 	}
 	// the findings are the control service's: it reads the scan report from

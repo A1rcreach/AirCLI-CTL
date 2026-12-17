@@ -19,6 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
+	applayout "github.com/A1rcreach/AirCLI-CTL/internal/app/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/linkca"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
@@ -149,15 +150,19 @@ func Build(d Deps) (*App, error) {
 			return &svcregistry.Registry{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx })}
 		}},
 		{sshd.Contract, func(*registry) any { return sshdMachine }},
+		{applayout.Contract, func(r *registry) any {
+			return &applayout.Module{Env: env(applayout.Contract, r), Store: scope(d.Store, func(tx port.Tx) port.LayoutRepo { return tx }),
+				Services: need[applayout.Services](r, "service.registry")}
+		}},
 		{monitor.Contract, func(r *registry) any {
 			return &monitor.Module{Env: env(monitor.Contract, r), Store: scope(d.Store, func(tx port.Tx) monitor.Repo { return tx }),
-				Services: need[monitor.Services](r, "service.registry"),
-				Watcher:  d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Units: d.Units, Observers: d.Backends, Log: d.Log}
+				Services: need[monitor.Services](r, "service.registry"), Roots: need[monitor.Roots](r, "layout.roots"),
+				Watcher: d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Units: d.Units, Observers: d.Backends, Runtimes: d.Backends, Log: d.Log}
 		}},
 		{observe.Contract, func(r *registry) any {
 			return &observe.Module{Env: env(observe.Contract, r), Root: d.Layout.Root, Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
 				Procs: d.Procs, Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, Creds: d.Creds,
-				Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
+				Roots: need[observe.Roots](r, "layout.roots"), Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
 					ServiceBackups: d.Layout.ServiceBackups(), Keys: d.Layout.Keys(), ServiceSecrets: d.Layout.ServiceSecrets(), Units: map[string]string{"control": d.ControlUnit},
 					PlacementRoot: d.PlacementRoot}}
 		}},
@@ -183,7 +188,8 @@ func Build(d Deps) (*App, error) {
 					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
 					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.ControlUnit), Privileged: d.PrivilegedServices},
 					&plan.Services{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Files: d.Files, Dropped: d.Dropped,
-						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, Privileged: d.PrivilegedServices, Protected: protected(d.DaemonUnit, d.ControlUnit)},
+						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, Privileged: d.PrivilegedServices, Protected: protected(d.DaemonUnit, d.ControlUnit),
+						Roots: need[plan.ManagedRoots](r, "layout.roots")},
 					sshdMachine}}
 			return m
 		}},
@@ -234,6 +240,7 @@ func Build(d Deps) (*App, error) {
 			bus.Subscribe(sources(p.contract.Subscribes), v.(subscriber).On)
 		}
 	}
+	built["layout"].(*applayout.Module).Changed = built["monitor"].(*monitor.Module).RootsChanged
 	reg := built["registry"].(*svcregistry.Registry)
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
 		Watched: reg.WatchedUnits, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},

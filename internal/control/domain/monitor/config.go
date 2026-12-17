@@ -1,8 +1,8 @@
 // Package monitor holds control-plane behavior-monitor configuration.
 // It is separate from the service runtime contract (listen ports live on
 // service.Spec). Global enable gates all behavior monitoring; per-service
-// config holds paths and external deps. Kind supplies create-time defaults
-// only (MonitorByDefault), not a live inheritance layer.
+// config holds paths and external deps. A service root's monitor_default
+// supplies the create-time default only, not a live inheritance layer.
 package monitor
 
 // Global is the control-plane-wide behavior monitor switch and defaults.

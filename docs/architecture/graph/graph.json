@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 21,
-      "loc": 9127
+      "loc": 9164
     },
     {
       "level": 0,
@@ -24,11 +24,12 @@
         "L0 秘密引用语法",
         "L0 纯原语",
         "L0 输入规则",
+        "L0 运行时描述表",
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 12,
-      "loc": 7604
+      "packages": 13,
+      "loc": 7759
     },
     {
       "level": 1,
@@ -39,7 +40,7 @@
       ],
       "z": 90,
       "packages": 22,
-      "loc": 7547
+      "loc": 7910
     },
     {
       "level": 2,
@@ -51,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 2485
+      "loc": 2525
     },
     {
       "level": 3,
@@ -65,7 +66,7 @@
       ],
       "z": 270,
       "packages": 43,
-      "loc": 18742
+      "loc": 18805
     },
     {
       "level": 4,
@@ -82,7 +83,7 @@
       ],
       "z": 360,
       "packages": 44,
-      "loc": 30700
+      "loc": 30727
     },
     {
       "level": 5,
@@ -104,7 +105,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 6581
+      "loc": 6618
     },
     {
       "level": 7,
@@ -244,7 +245,7 @@
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
       "loc": 691,
-      "testLoc": 189,
+      "testLoc": 190,
       "files": [
         {
           "name": "layout.go",
@@ -280,7 +281,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 6272,
+      "loc": 6315,
       "testLoc": 315,
       "files": [
         {
@@ -321,7 +322,7 @@
         },
         {
           "name": "extcompose.go",
-          "loc": 77
+          "loc": 82
         },
         {
           "name": "extengine.go",
@@ -357,11 +358,11 @@
         },
         {
           "name": "ops.go",
-          "loc": 2313
+          "loc": 2325
         },
         {
           "name": "plan.go",
-          "loc": 438
+          "loc": 444
         },
         {
           "name": "plane.go",
@@ -378,6 +379,10 @@
         {
           "name": "resource.go",
           "loc": 72
+        },
+        {
+          "name": "runtimes.go",
+          "loc": 20
         },
         {
           "name": "session.go",
@@ -400,7 +405,7 @@
           "loc": 186
         }
       ],
-      "imports": 0,
+      "imports": 1,
       "importedBy": 48,
       "x": 70,
       "y": 29.6,
@@ -580,13 +585,13 @@
       "sub": 1,
       "group": "app",
       "module": "app/layout",
-      "doc": "Package layout keeps the service roots of the machine (domain/layout): which directories hold services, by which pattern, managed or only watched.",
-      "loc": 173,
+      "doc": "Package layout keeps the service roots of the machine (domain/layout): which directories hold services, by which pattern, managed or only watched, which one is the default.",
+      "loc": 159,
       "testLoc": 0,
       "files": [
         {
           "name": "layout.go",
-          "loc": 173
+          "loc": 159
         }
       ],
       "imports": 7,
@@ -629,8 +634,8 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 549,
-      "testLoc": 22,
+      "loc": 580,
+      "testLoc": 43,
       "files": [
         {
           "name": "contract.go",
@@ -665,6 +670,10 @@
           "loc": 73
         },
         {
+          "name": "roots.go",
+          "loc": 31
+        },
+        {
           "name": "runtime.go",
           "loc": 105
         }
@@ -683,16 +692,16 @@
       "group": "app",
       "module": "app/monitor",
       "doc": "Package monitor is the read-only watch over the service roots: it lists what lives in them and attributes every entry and every runtime object (domain/discovery: registered, covered, explained by a pending object, unregistered), discovers external path dependencies, reports each scan's findings to the control plane (event monitor.scanned; control/app/monitor keeps them) and runs post-deploy health checks.",
-      "loc": 1068,
+      "loc": 1067,
       "testLoc": 0,
       "files": [
         {
           "name": "check.go",
-          "loc": 163
+          "loc": 168
         },
         {
           "name": "module.go",
-          "loc": 276
+          "loc": 270
         },
         {
           "name": "observe.go",
@@ -700,11 +709,11 @@
         },
         {
           "name": "query.go",
-          "loc": 85
+          "loc": 71
         },
         {
           "name": "scan.go",
-          "loc": 486
+          "loc": 500
         }
       ],
       "imports": 11,
@@ -721,7 +730,7 @@
       "group": "app",
       "module": "app/observe",
       "doc": "Package observe answers the control service's machine reads over the link: state.service (what each registered service's runtime reports: its phase, the runtime's native view, what can be done with it now, the main process's identity and the artifact digest, plus the host's listening sockets), state.units (any unit by name), state.logs (a service's logs by cursor, redacted), state.stats (a resource sample), state.candidates (what could be adopted: runtime objects and process trees), state.object (one runtime object by its reference, recorded or not), state.process (one process an adoption would take over), state.host (the machine layout and the runtimes' availability), state.docker.inventory (the Docker engine's images, networks and volumes) and state.accounts (passwd and group).",
-      "loc": 1343,
+      "loc": 1334,
       "testLoc": 150,
       "files": [
         {
@@ -730,7 +739,7 @@
         },
         {
           "name": "discover.go",
-          "loc": 48
+          "loc": 31
         },
         {
           "name": "ext.go",
@@ -742,7 +751,7 @@
         },
         {
           "name": "observe.go",
-          "loc": 633
+          "loc": 641
         },
         {
           "name": "process.go",
@@ -753,7 +762,7 @@
           "loc": 165
         }
       ],
-      "imports": 11,
+      "imports": 12,
       "importedBy": 1,
       "x": -163.4,
       "y": 88.8,
@@ -833,7 +842,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the control service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3230,
+      "loc": 3252,
       "testLoc": 175,
       "files": [
         {
@@ -842,7 +851,7 @@
         },
         {
           "name": "dropins.go",
-          "loc": 252
+          "loc": 262
         },
         {
           "name": "extensions.go",
@@ -870,7 +879,7 @@
         },
         {
           "name": "processes.go",
-          "loc": 176
+          "loc": 177
         },
         {
           "name": "runtimes.go",
@@ -882,14 +891,14 @@
         },
         {
           "name": "services.go",
-          "loc": 360
+          "loc": 371
         },
         {
           "name": "sitecerts.go",
           "loc": 632
         }
       ],
-      "imports": 17,
+      "imports": 18,
       "importedBy": 1,
       "x": -122.9,
       "y": -139.6,
@@ -903,15 +912,15 @@
       "group": "app",
       "module": "app/registry",
       "doc": "Package registry is the read side of the host agent's service registrations (written by the service.register / service.forget plan steps, app/plan): the monitor, the observer and the unit watcher read the machine facts of services from it.",
-      "loc": 77,
+      "loc": 78,
       "testLoc": 0,
       "files": [
         {
           "name": "registry.go",
-          "loc": 77
+          "loc": 78
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 1,
       "x": -50.2,
       "y": -179.1,
@@ -1029,16 +1038,16 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 778,
-      "testLoc": 567,
+      "loc": 801,
+      "testLoc": 568,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 525
+          "loc": 545
         },
         {
           "name": "layers.go",
-          "loc": 142
+          "loc": 145
         },
         {
           "name": "sealed.go",
@@ -1081,7 +1090,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 3976,
+      "loc": 4013,
       "testLoc": 250,
       "files": [
         {
@@ -1114,7 +1123,7 @@
         },
         {
           "name": "monitor.go",
-          "loc": 242
+          "loc": 279
         },
         {
           "name": "node.go",
@@ -2113,20 +2122,20 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the control service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege grants, kept in ctl.db.",
-      "loc": 4079,
-      "testLoc": 738,
+      "loc": 4076,
+      "testLoc": 750,
       "files": [
         {
           "name": "adopter.go",
-          "loc": 273
+          "loc": 280
         },
         {
           "name": "backup.go",
-          "loc": 179
+          "loc": 183
         },
         {
           "name": "change.go",
-          "loc": 285
+          "loc": 249
         },
         {
           "name": "compose.go",
@@ -2142,11 +2151,11 @@
         },
         {
           "name": "docker.go",
-          "loc": 309
+          "loc": 317
         },
         {
           "name": "exec.go",
-          "loc": 56
+          "loc": 57
         },
         {
           "name": "ext.go",
@@ -2158,7 +2167,7 @@
         },
         {
           "name": "lifecycle.go",
-          "loc": 419
+          "loc": 423
         },
         {
           "name": "list.go",
@@ -2166,11 +2175,11 @@
         },
         {
           "name": "module.go",
-          "loc": 371
+          "loc": 402
         },
         {
           "name": "process.go",
-          "loc": 212
+          "loc": 209
         },
         {
           "name": "query.go",
@@ -2186,7 +2195,7 @@
         },
         {
           "name": "write.go",
-          "loc": 647
+          "loc": 628
         }
       ],
       "imports": 15,
@@ -2368,7 +2377,7 @@
       "module": "control/domain",
       "doc": "Package discovery is the pure planner of Docker discovery: from what the engine lists (compose projects and containers) and the service records, it decides per object whether it is registered (R6), not a unit of its own (R7: a member of a project), a project left alone because a member is claimed alone (R8), skipped for a stated reason, ignored by an admin, or pending (registered automatically in mode auto once stable; shown for an admin in mode suggest).",
       "loc": 439,
-      "testLoc": 232,
+      "testLoc": 234,
       "files": [
         {
           "name": "discovery.go",
@@ -2541,12 +2550,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package policy is the control service's authorization: who may perform which operation on what (refactor-plan T-08: every account request is decided here, the host agent only checks the link).",
-      "loc": 655,
+      "loc": 658,
       "testLoc": 336,
       "files": [
         {
           "name": "access.go",
-          "loc": 390
+          "loc": 392
         },
         {
           "name": "change.go",
@@ -2554,10 +2563,10 @@
         },
         {
           "name": "role.go",
-          "loc": 220
+          "loc": 221
         }
       ],
-      "imports": 1,
+      "imports": 2,
       "importedBy": 28,
       "x": 35.5,
       "y": -2.2,
@@ -2615,12 +2624,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package service is the service contract: who a service is, as whom and how it runs, what airctl watches about it and which state it should be in.",
-      "loc": 1290,
-      "testLoc": 281,
+      "loc": 1560,
+      "testLoc": 402,
       "files": [
         {
           "name": "desired.go",
-          "loc": 79
+          "loc": 80
         },
         {
           "name": "docker.go",
@@ -2639,20 +2648,28 @@
           "loc": 169
         },
         {
+          "name": "roots.go",
+          "loc": 100
+        },
+        {
+          "name": "runtime.go",
+          "loc": 222
+        },
+        {
           "name": "spec.go",
-          "loc": 419
+          "loc": 404
         },
         {
           "name": "templates.go",
-          "loc": 33
+          "loc": 34
         },
         {
           "name": "validate.go",
-          "loc": 313
+          "loc": 274
         }
       ],
-      "imports": 4,
-      "importedBy": 8,
+      "imports": 5,
+      "importedBy": 7,
       "x": 113.7,
       "y": -27.6,
       "z": 102
@@ -2687,7 +2704,7 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package unit translates a service contract into the systemd settings airctl overrides for it.",
-      "loc": 205,
+      "loc": 208,
       "testLoc": 119,
       "files": [
         {
@@ -2696,7 +2713,7 @@
         },
         {
           "name": "unit.go",
-          "loc": 153
+          "loc": 156
         }
       ],
       "imports": 2,
@@ -2982,7 +2999,7 @@
       "module": "domain/discovery",
       "doc": "Package discovery is the pure attribution of what lives in the service roots (domain/layout) and of the runtime objects the host sees: every entry of a root down to its service level, and every compose project and container, gets exactly one verdict by the first rule that holds.",
       "loc": 284,
-      "testLoc": 180,
+      "testLoc": 181,
       "files": [
         {
           "name": "discovery.go",
@@ -3003,8 +3020,8 @@
       "group": "domain",
       "module": "domain/layout",
       "doc": "Package layout names every path and mode of the AirCreach tree.",
-      "loc": 460,
-      "testLoc": 105,
+      "loc": 554,
+      "testLoc": 218,
       "files": [
         {
           "name": "layout.go",
@@ -3012,11 +3029,11 @@
         },
         {
           "name": "roots.go",
-          "loc": 225
+          "loc": 319
         }
       ],
       "imports": 1,
-      "importedBy": 14,
+      "importedBy": 15,
       "x": -37.6,
       "y": -92.7,
       "z": 102
@@ -3029,7 +3046,7 @@
       "group": "domain",
       "module": "domain/machine",
       "doc": "Package machine is the host agent's safety floor for machine intents: rules that hold whatever the control service renders, so a compromised control service can change services only within them and never gains root (daemon-spi §7.3).",
-      "loc": 905,
+      "loc": 894,
       "testLoc": 311,
       "files": [
         {
@@ -3058,10 +3075,10 @@
         },
         {
           "name": "service.go",
-          "loc": 218
+          "loc": 207
         }
       ],
-      "imports": 4,
+      "imports": 6,
       "importedBy": 15,
       "x": 38.9,
       "y": -92.1,
@@ -3075,8 +3092,8 @@
       "group": "domain",
       "module": "domain/monitor",
       "doc": "Package monitor is the pure model of the root monitor: it turns the attribution of the service roots (domain/discovery) into items, decides which observed paths are external dependencies of an item, turns observations into deduplicated findings, and judges a post-deploy health check.",
-      "loc": 579,
-      "testLoc": 189,
+      "loc": 583,
+      "testLoc": 192,
       "files": [
         {
           "name": "check.go",
@@ -3084,7 +3101,7 @@
         },
         {
           "name": "monitor.go",
-          "loc": 472
+          "loc": 476
         }
       ],
       "imports": 5,
@@ -3145,8 +3162,8 @@
       "group": "host",
       "module": "host",
       "doc": "Package docker is the Docker runtime: it reads containers and the engine's inventory, and starts and stops containers, through the Engine API (HTTP over the engine's unix socket), never through the docker command.",
-      "loc": 4695,
-      "testLoc": 1736,
+      "loc": 4729,
+      "testLoc": 1770,
       "files": [
         {
           "name": "backend.go",
@@ -3158,7 +3175,7 @@
         },
         {
           "name": "compose.go",
-          "loc": 632
+          "loc": 633
         },
         {
           "name": "engine.go",
@@ -3179,6 +3196,10 @@
         {
           "name": "ext.go",
           "loc": 1026
+        },
+        {
+          "name": "hostpaths.go",
+          "loc": 33
         },
         {
           "name": "logs.go",
@@ -3273,20 +3294,24 @@
       "group": "host",
       "module": "host",
       "doc": "Package kube is the Kubernetes runtime: Deployments, StatefulSets and DaemonSets of the host agent's cluster are services (adopted, never created), through the cluster's REST API with the administrator's kubeconfig (a client certificate or a static token; never client-go, never kubectl, never an exec plugin).",
-      "loc": 2260,
-      "testLoc": 357,
+      "loc": 2289,
+      "testLoc": 377,
       "files": [
         {
           "name": "api.go",
-          "loc": 402
+          "loc": 405
         },
         {
           "name": "backend.go",
-          "loc": 561
+          "loc": 568
         },
         {
           "name": "ext.go",
           "loc": 546
+        },
+        {
+          "name": "hostpaths.go",
+          "loc": 19
         },
         {
           "name": "kubeconfig.go",
@@ -3503,12 +3528,16 @@
       "group": "port",
       "module": "port",
       "doc": "Package port (L2) declares the host agent's storage and its injected sources: the store and its repositories, the clock, ids, the exec sink and the release snapshots.",
-      "loc": 262,
+      "loc": 277,
       "testLoc": 0,
       "files": [
         {
           "name": "doc.go",
           "loc": 6
+        },
+        {
+          "name": "layout.go",
+          "loc": 15
         },
         {
           "name": "owned.go",
@@ -3528,7 +3557,7 @@
         }
       ],
       "imports": 4,
-      "importedBy": 15,
+      "importedBy": 16,
       "x": -15,
       "y": 26,
       "z": 180
@@ -4055,6 +4084,28 @@
       "z": 270
     },
     {
+      "id": "internal/runtimes",
+      "layer": "L0 运行时描述表",
+      "level": 0,
+      "sub": 9,
+      "group": "runtimes",
+      "module": "runtimes",
+      "doc": "Package runtimes is the one table of the runtimes services live in: their names and the facts about them both planes and the wire share (whether a service there has an enabled state, may be plain, lives in a service root).",
+      "loc": 112,
+      "testLoc": 56,
+      "files": [
+        {
+          "name": "runtimes.go",
+          "loc": 112
+        }
+      ],
+      "imports": 0,
+      "importedBy": 6,
+      "x": 0,
+      "y": 0,
+      "z": 108
+    },
+    {
       "id": "internal/sandbox",
       "layer": "L3a 沙箱",
       "level": 3,
@@ -4117,7 +4168,7 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the host agent's service provider interface: the only way it touches the machine.",
-      "loc": 1093,
+      "loc": 1118,
       "testLoc": 0,
       "files": [
         {
@@ -4130,7 +4181,7 @@
         },
         {
           "name": "backend.go",
-          "loc": 391
+          "loc": 411
         },
         {
           "name": "creds.go",
@@ -4142,7 +4193,7 @@
         },
         {
           "name": "docker.go",
-          "loc": 104
+          "loc": 106
         },
         {
           "name": "files.go",
@@ -4154,7 +4205,7 @@
         },
         {
           "name": "kube.go",
-          "loc": 46
+          "loc": 49
         },
         {
           "name": "procs.go",
@@ -4559,7 +4610,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 914,
-      "testLoc": 10010,
+      "testLoc": 10322,
       "files": [
         {
           "name": "audit.go",
@@ -4620,8 +4671,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 0,
-      "y": 0,
+      "x": -385.3,
+      "y": -22.5,
       "z": 96
     },
     {
@@ -4680,19 +4731,19 @@
       "group": "tools",
       "module": "tools/apigen",
       "doc": "Command apigen generates the API contract from the code: every operation's name, policy class, effect, confirmation tier, resource, framing, params and result structure, the error codes, the reason words and the setting items.",
-      "loc": 523,
+      "loc": 537,
       "testLoc": 129,
       "files": [
         {
           "name": "main.go",
-          "loc": 398
+          "loc": 400
         },
         {
           "name": "ts.go",
-          "loc": 125
+          "loc": 137
         }
       ],
-      "imports": 8,
+      "imports": 7,
       "importedBy": 0,
       "x": -93.8,
       "y": -27.5,
@@ -5085,6 +5136,10 @@
       "to": "internal/primitive/sqlwhere"
     },
     {
+      "from": "internal/api",
+      "to": "internal/runtimes"
+    },
+    {
       "from": "internal/apiclient",
       "to": "internal/api"
     },
@@ -5394,6 +5449,10 @@
     },
     {
       "from": "internal/app/observe",
+      "to": "internal/port"
+    },
+    {
+      "from": "internal/app/observe",
       "to": "internal/primitive/redact"
     },
     {
@@ -5522,6 +5581,10 @@
     },
     {
       "from": "internal/app/plan",
+      "to": "internal/runtimes"
+    },
+    {
+      "from": "internal/app/plan",
       "to": "internal/secretref"
     },
     {
@@ -5551,6 +5614,10 @@
     {
       "from": "internal/app/registry",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/app/registry",
+      "to": "internal/runtimes"
     },
     {
       "from": "internal/app/registry",
@@ -6829,6 +6896,10 @@
       "to": "internal/primitive/sha256hex"
     },
     {
+      "from": "internal/control/domain/policy",
+      "to": "internal/runtimes"
+    },
+    {
       "from": "internal/control/domain/reconcile",
       "to": "internal/primitive/sha256hex"
     },
@@ -6847,6 +6918,10 @@
     {
       "from": "internal/control/domain/service",
       "to": "internal/primitive/sha256hex"
+    },
+    {
+      "from": "internal/control/domain/service",
+      "to": "internal/runtimes"
     },
     {
       "from": "internal/control/domain/service",
@@ -7014,11 +7089,19 @@
     },
     {
       "from": "internal/domain/machine",
+      "to": "internal/domain/layout"
+    },
+    {
+      "from": "internal/domain/machine",
       "to": "internal/fault"
     },
     {
       "from": "internal/domain/machine",
       "to": "internal/primitive/sha256hex"
+    },
+    {
+      "from": "internal/domain/machine",
+      "to": "internal/runtimes"
     },
     {
       "from": "internal/domain/machine",
@@ -7546,10 +7629,6 @@
     },
     {
       "from": "tools/apigen",
-      "to": "internal/control/domain/service"
-    },
-    {
-      "from": "tools/apigen",
       "to": "internal/domain/access"
     },
     {
@@ -7570,10 +7649,10 @@
     }
   ],
   "stats": {
-    "packages": 152,
-    "loc": 84776,
-    "testLoc": 30831,
-    "edges": 694,
+    "packages": 153,
+    "loc": 85498,
+    "testLoc": 31528,
+    "edges": 701,
     "violations": 0,
     "unassigned": 0
   }

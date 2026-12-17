@@ -1,6 +1,7 @@
 package service
 
 import (
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -30,11 +31,12 @@ type Desired struct {
 // Bool returns a pointer to b (for Desired.Enabled).
 func Bool(b bool) *bool { return &b }
 
-// enabledRequired: a managed or adopted unit is enabled or not; a
-// registered unit's enabled state is checked only when given; a
-// container has none (its restart policy decides), nor has a workload.
+// enabledRequired: a managed or adopted service on a runtime with an
+// enabled state (a unit) declares it; a registered one's is checked only
+// when given; a runtime without one (a container: its restart policy
+// decides; a workload) never has it (internal/runtimes).
 func enabledRequired(origin Origin, rt RuntimeKind) bool {
-	return origin != OriginRegistered && rt == RuntimeSystemd
+	return runtimes.EnabledRequired(string(origin), string(rt))
 }
 
 func (d *Desired) normalize(origin Origin, rt RuntimeKind) {
@@ -61,10 +63,9 @@ func (d Desired) Validate(origin Origin, rt RuntimeKind) error {
 	switch {
 	case d.Enabled == nil && enabledRequired(origin, rt):
 		return validate.Invalid("desired enabled must be set")
-	case d.Enabled != nil && rt == RuntimeDocker:
-		return validate.Invalid("a container has no enabled state (its restart policy decides)")
-	case d.Enabled != nil && rt == RuntimeKube:
-		return validate.Invalid("a Kubernetes workload has no enabled state (it runs while it exists)")
+	}
+	if rd, ok := runtimes.Of(string(rt)); ok && d.Enabled != nil && !rd.HasEnabled {
+		return validate.Invalid("%s", rd.NoEnabled)
 	}
 	if !Policies[d.Policy] {
 		return validate.Invalid("invalid policy %q (report|apply|auto)", d.Policy)

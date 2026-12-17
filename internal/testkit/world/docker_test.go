@@ -402,7 +402,7 @@ func TestDockerMonitor(t *testing.T) {
 		Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "web"}}}, nil)
 	scan(t, w)
 	if !slices.ContainsFunc(findings(t, w, true), func(f api.MonitorFinding) bool {
-		return f.Kind == "external_dep" && strings.Contains(f.Detail, "/srv/web-data") && strings.Contains(f.Detail, "container")
+		return f.Kind == "external_dep" && strings.Contains(f.Detail, "/srv/web-data") && strings.Contains(f.Detail, "runtime.mount")
 	}) {
 		t.Fatalf("container mount not attributed: %+v", findings(t, w, true))
 	}

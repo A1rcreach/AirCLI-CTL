@@ -225,6 +225,9 @@ type podTemplate struct {
 			} `json:"envFrom"`
 		} `json:"containers"`
 		Volumes []struct {
+			HostPath *struct {
+				Path string `json:"path"`
+			} `json:"hostPath"`
 			ConfigMap *struct {
 				Name string `json:"name"`
 			} `json:"configMap"`

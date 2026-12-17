@@ -19,6 +19,10 @@ const (
 	RuntimeKube    RuntimeKind = "kube"
 )
 
+// RuntimeKinds lists the runtimes (a test holds them to the runtime
+// table, internal/runtimes: the SPI keeps its own type).
+var RuntimeKinds = []RuntimeKind{RuntimeSystemd, RuntimeDocker, RuntimeKube}
+
 // Ref points at one service object in one runtime: a tagged variant,
 // exactly one branch set (the one Kind names).
 type Ref struct {
@@ -52,6 +56,22 @@ type RuntimeStatus struct {
 	// Unsupported are the runtime-scope extensions this engine cannot do,
 	// each with why (its flavor lacks them).
 	Unsupported map[string]string
+}
+
+// PathReporter is an Observer that names the host paths an object it
+// observed uses (a container's bind and volume mounts, a workload's
+// hostPath volumes). The monitor attributes them to the object's owner;
+// an observer without one (systemd: its paths come from the unit and
+// the processes) reports none.
+type PathReporter interface {
+	ObservedPaths(o Observation) []HostPath
+}
+
+// HostPath is a host path an object uses: Kind is how (bind|volume|
+// hostPath), Detail which part of the object uses it ("container web").
+type HostPath struct {
+	Path, Kind, Detail string
+	RW                 bool
 }
 
 // Native is the runtime's own report of an object: a tagged variant.

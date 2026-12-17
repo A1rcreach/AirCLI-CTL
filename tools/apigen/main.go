@@ -25,7 +25,6 @@ import (
 	ctlmodule "github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
-	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 )
@@ -211,7 +210,10 @@ type Doc struct {
 	// Panels the detail tabs their reads fill.
 	Extensions []ExtDoc              `json:"extensions"`
 	Panels     []api.PanelDescriptor `json:"panels"`
-	Types      map[string][]Field    `json:"types"`
+	// Runtimes are the runtimes services live in and the facts the
+	// console renders their choices and rules from (api.Runtimes).
+	Runtimes []api.RuntimeDescriptor `json:"runtimes"`
+	Types    map[string][]Field      `json:"types"`
 	// Enums are the named closed string sets wire fields use (Effect,
 	// ConfirmTier, ExtScope, Danger, Undo).
 	Enums map[string][]string `json:"enums"`
@@ -235,8 +237,8 @@ func Generate(in Input) ([]byte, []byte, error) {
 			"ChannelRemote":      api.ChannelRemote,
 			"SessionChannelPath": api.SessionChannelPath,
 			"SessionProtocol":    api.SessionProtocol,
-			"BuiltinServiceRoot": svc.DefaultHome,
 		},
+		Runtimes:   slices.Clone(api.Runtimes),
 		ErrorCodes: sorted(in.ErrorCodes), ReasonCodes: sorted(in.ReasonCodes)}
 	tr := &translator{types: doc.Types, enums: doc.Enums}
 	// Extensions are marshaled as their own table, not through Types; still

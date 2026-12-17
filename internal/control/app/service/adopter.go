@@ -259,11 +259,11 @@ func (a Adopter) Bind(ctx context.Context, o DockerObject, b Binding) (svc.Recor
 			next.Spec.Desired.State = svc.RunRunning
 		}
 	}
-	ops, _, err := a.m.ops(ctx)
+	ops, h, err := a.m.ops(ctx)
 	if err != nil {
 		return svc.Record{}, err
 	}
-	next.Spec.Normalize(b.Origin, ops)
+	next.Spec.Normalize(b.Origin, h.defaults())
 	if err := checkSpec(next.Spec, b.Origin, nil, ops); err != nil {
 		return svc.Record{}, err
 	}

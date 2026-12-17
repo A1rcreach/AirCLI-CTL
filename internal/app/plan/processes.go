@@ -15,6 +15,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -104,7 +105,7 @@ func (p *Processes) Run(ctx context.Context, op *journal.Op, s api.Step) ([]mach
 	if err != nil {
 		return nil, err
 	}
-	if reg.Ref.Kind != machine.RuntimeSystemd || reg.Origin != "managed" {
+	if reg.Ref.Kind != runtimes.Systemd || reg.Origin != "managed" {
 		return nil, fault.New(fault.SafetyCheck, "a process is handed over only to a managed systemd service; %s is not", s.Target)
 	}
 	all, err := p.Procs.All()

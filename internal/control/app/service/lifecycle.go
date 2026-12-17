@@ -20,11 +20,15 @@ import (
 // from secretref.VersionPath under the host agent's service secrets directory), and
 // reports the version it delivers per credential.
 func (m *Module) render(ctx context.Context, s svc.Spec) (unit.DropIn, map[string]int, error) {
-	h, err := m.Machine.Host(ctx)
+	_, h, err := m.ops(ctx)
 	if err != nil {
 		return unit.DropIn{}, nil, err
 	}
-	o := unit.Options{Root: h.Root, CredExec: h.CredExec}
+	dir, err := h.Roots.Dir(s)
+	if err != nil {
+		return unit.DropIn{}, nil, err
+	}
+	o := unit.Options{Dir: dir, CredExec: h.CredExec}
 	delivered := map[string]int{}
 	if len(s.Runtime.Systemd.Credentials) > 0 {
 		o.CredentialPaths = map[string]string{}

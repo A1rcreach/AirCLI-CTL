@@ -30,6 +30,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
@@ -86,7 +87,7 @@ type Module struct {
 	Creds     spi.Creds
 	Host      Host
 	// Roots are the service roots (state.host answers them).
-	Roots Roots
+	Roots port.RootCatalog
 
 	mu       sync.Mutex
 	runtimes map[string]api.RuntimeStatus // the last probe (nil before the first)
@@ -239,23 +240,21 @@ func wireNative(n spi.Native) api.ServiceNative {
 		for _, p := range d.Ports {
 			w.Ports = append(w.Ports, api.DockerPort{ContainerPort: p.ContainerPort, Proto: p.Proto, HostIP: p.HostIP, HostPort: p.HostPort})
 		}
-		for _, x := range d.Mounts {
-			w.Mounts = append(w.Mounts, api.DockerMount{Type: x.Type, Source: x.Source, Destination: x.Destination, RW: x.RW})
-		}
+		w.Mounts = mounts(d.Mounts)
 		out.Docker = w
 	}
 	if c := n.Compose; c != nil {
 		w := &api.ComposeNative{Project: c.Project, WorkingDir: c.WorkingDir, ConfigFiles: c.ConfigFiles, Members: []api.ComposeMember{}}
 		for _, m := range c.Members {
 			w.Members = append(w.Members, api.ComposeMember{Service: m.Component, Name: m.Name, ID: m.ID, Status: m.Status, Health: m.Health,
-				ExitCode: m.ExitCode, Image: m.Image, ConfigHash: m.ConfigHash})
+				ExitCode: m.ExitCode, RestartCount: m.RestartCount, Image: m.Image, ConfigHash: m.ConfigHash, Mounts: mounts(m.Mounts)})
 		}
 		out.Compose = w
 	}
 	if k := n.Kube; k != nil {
 		w := &api.KubeNative{UID: k.UID, Namespace: k.Namespace, Kind: k.Kind, Name: k.Name, Replicas: k.Replicas, Ready: k.Ready, Updated: k.Updated,
 			Available: k.Available, Generation: k.Generation, ObservedGeneration: k.ObservedGeneration, Images: k.Images, Selector: k.Selector,
-			Pods: []api.KubePod{}, HPA: k.HPA, ManagedBy: k.ManagedBy, Helm: k.Helm, Labels: k.Labels}
+			Pods: []api.KubePod{}, HPA: k.HPA, ManagedBy: k.ManagedBy, Helm: k.Helm, Labels: k.Labels, HostPaths: append([]string{}, k.HostPaths...)}
 		for _, p := range k.Pods {
 			w.Pods = append(w.Pods, api.KubePod{Name: p.Name, Phase: p.Phase, Node: p.Node, IP: p.IP, Ready: p.Ready, Restarts: p.Restarts,
 				Waiting: p.Waiting, StartedAt: p.StartedAt})
@@ -515,12 +514,12 @@ func (m *Module) host(c *module.Call) (any, error) {
 			units[k] = v
 		}
 	}
-	roots, err := m.Roots.Roots(c.Ctx)
+	roots, err := m.Roots.Catalog(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
 	return api.StateHostResult{Root: h.Root, OpsUser: h.OpsUser, OpsGroup: h.OpsGroup, CredExec: h.CredExec, ServiceBackups: h.ServiceBackups, ServiceSecrets: h.ServiceSecrets, KeyMode: m.Creds.KeyMode(), Units: units,
-		PlacementRoot: h.PlacementRoot, Roots: wireRoots(roots)}, nil
+		PlacementRoot: h.PlacementRoot, Roots: module.WireRoots(roots), DefaultHome: module.DefaultHome(roots)}, nil
 }
 
 // runtimesNow probes now (publishing host.runtime_changed on a change) and
@@ -630,4 +629,13 @@ func (m *Module) owner(ctx context.Context, ref spi.Ref) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// mounts are a container's mounts on the wire (never null).
+func mounts(ms []spi.DockerMount) []api.DockerMount {
+	out := make([]api.DockerMount, 0, len(ms))
+	for _, x := range ms {
+		out = append(out, api.DockerMount{Type: x.Type, Source: x.Source, Destination: x.Destination, RW: x.RW})
+	}
+	return out
 }

@@ -2,6 +2,7 @@ package service
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -60,30 +61,6 @@ func monitorFromAPI(c api.ServiceMonitorConfig, enabled bool) svc.MonitorConfig 
 		Aggregate: c.History.Aggregate, AggRetention: c.History.AggRetention,
 	}
 	return svc.MonitorConfig{Enabled: enabled, Paths: paths, ExternalDeps: deps, Anchors: []string{}, History: h}
-}
-
-// monitorDefault is whether a service in home (and group) is monitored
-// when its contract does not say: its service root's monitor_default (a
-// service without a directory is: an admin bound it on purpose). It
-// refuses a home that is no managed root and a group whose levels do not
-// fit the root's pattern.
-func monitorDefault(h api.StateHostResult, home, group string) (bool, error) {
-	if home == "" {
-		return true, nil
-	}
-	for _, r := range h.Roots {
-		if r.Name != home {
-			continue
-		}
-		if r.Mode != "managed" {
-			return false, fault.New(fault.Invalid, "service root %s is a watch root: a service lives in a managed root", home)
-		}
-		if want := strings.Count(r.Pattern, "{group}"); validate.GroupDepth(group) != want {
-			return false, fault.New(fault.Invalid, "service root %s is %s: a service there names %d group level(s), not %q", home, r.Pattern, want, group)
-		}
-		return r.MonitorDefault, nil
-	}
-	return false, fault.New(fault.Invalid, "no service root %s (service discovery root list shows the roots)", home)
 }
 
 func monitorToAPI(m svc.MonitorConfig) api.ServiceMonitorConfig {
@@ -240,7 +217,7 @@ func (m *Module) create(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.Normalize(svc.OriginManaged, ops)
+	s.Normalize(svc.OriginManaged, h.defaults())
 	if err := checkSpec(s, svc.OriginManaged, nil, ops); err != nil {
 		return nil, err
 	}
@@ -254,11 +231,15 @@ func (m *Module) create(c *module.Call) (any, error) {
 			return nil, err
 		}
 	}
-	target := svc.TargetDir(h.Root, s)
-	on, err := monitorDefault(h, s.Home, s.Group)
+	on, err := h.Roots.MonitorDefault(s.Home, s.Group)
 	if err != nil {
 		return nil, err
 	}
+	target, err := h.Roots.Dir(s)
+	if err != nil {
+		return nil, err
+	}
+	target = cmp.Or(target, s.Name)
 	rec := svc.Record{Spec: s, Monitor: monitorFromAPI(p.Monitor, on), Origin: svc.OriginManaged}
 	st, err := m.put(c, rec, 0, event{api.EventServiceCreated, s.Name, target}, nil, nil)
 	if err != nil {
@@ -290,11 +271,11 @@ func (m *Module) update(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.Normalize(rec.Origin, ops)
+	s.Normalize(rec.Origin, h.defaults())
 	old := rec.Spec
 	switch {
 	case s.Home != old.Home || s.Group != old.Group:
-		return nil, fault.New(fault.Conflict, "service %s lives in %s; its directory cannot move", s.Name, svc.TargetDir(h.Root, old))
+		return nil, fault.New(fault.Conflict, "service %s lives in root %s group %q; its directory cannot move", s.Name, old.Home, old.Group)
 	case s.Runtime.Kind != old.Runtime.Kind:
 		return nil, fault.New(fault.Conflict, "service %s runs on %s; the runtime cannot change", s.Name, old.Runtime.Kind)
 	case s.UnitName() != old.UnitName():
@@ -309,7 +290,7 @@ func (m *Module) update(c *module.Call) (any, error) {
 	next := rec
 	next.Spec = s
 	if p.Monitor != nil {
-		on, err := monitorDefault(h, s.Home, s.Group)
+		on, err := h.Roots.MonitorDefault(s.Home, s.Group)
 		if err != nil {
 			return nil, err
 		}
@@ -397,7 +378,7 @@ func (m *Module) register(c *module.Call) (any, error) {
 	if c.Grant.Resource.Service != nil {
 		return nil, fault.New(fault.Conflict, "service %s already exists", p.Name)
 	}
-	ops, _, err := m.ops(c.Ctx)
+	ops, h, err := m.ops(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -432,7 +413,7 @@ func (m *Module) register(c *module.Call) (any, error) {
 		}
 		s.Runtime.Kube = &ks
 	}
-	s.Normalize(svc.OriginRegistered, ops)
+	s.Normalize(svc.OriginRegistered, h.defaults())
 	if err := checkSpec(s, svc.OriginRegistered, nil, ops); err != nil {
 		return nil, err
 	}
@@ -629,11 +610,11 @@ func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, 
 	case "running", "starting", "degraded":
 		next.Spec.Desired.State = svc.RunRunning
 	}
-	ops, _, err := m.ops(c.Ctx)
+	ops, h, err := m.ops(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	next.Spec.Normalize(svc.OriginAdopted, ops)
+	next.Spec.Normalize(svc.OriginAdopted, h.defaults())
 	if err := checkSpec(next.Spec, svc.OriginAdopted, nil, ops); err != nil {
 		return nil, err
 	}

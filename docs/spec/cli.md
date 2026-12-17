@@ -157,7 +157,7 @@
 | `airctl service desired-state set NAME [flags]` | --enabled --policy --state --yes | set the desired state reconcile converges to |
 | `airctl service disable NAME [flags]` | --yes | disable the unit |
 | `airctl service discovery config get [flags]` |  | list the service roots (admin) |
-| `airctl service discovery config set [flags]` | --add --ignore --mode --no-monitor --path --pattern --remove --yes | add, replace (--add) or remove (--remove) a service root (admin) |
+| `airctl service discovery config set [flags]` | --add --as-default --default --ignore --mode --no-monitor --path --pattern --remove --yes | add, replace (--add) or remove (--remove) a service root, or make one the default (--default) (admin) |
 | `airctl service discovery ignore OBJECT [flags]` | --undo --yes | keep Docker discovery off an object (compose/<project> or container/<name>; admin) |
 | `airctl service discovery items [flags]` | --category --root | what lives in the service roots and how each entry is attributed (admin) |
 | `airctl service discovery pending [flags]` |  | what Docker discovery sees and does with each object (admin) |

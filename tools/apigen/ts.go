@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 )
 
@@ -35,6 +36,7 @@ func typescript(doc Doc, fp string) []byte {
 	union(&b, "SettingKey", keys)
 	ops := slices.Sorted(maps.Keys(doc.Ops))
 	union(&b, "OpName", ops)
+	union(&b, "RuntimeKind", runtimeKinds(doc.Runtimes))
 	for _, name := range slices.Sorted(maps.Keys(doc.Enums)) {
 		union(&b, name, doc.Enums[name])
 	}
@@ -76,6 +78,8 @@ func typescript(doc Doc, fp string) []byte {
 	fmt.Fprintf(&b, "\nexport const extensions = %s as const;\n", exts)
 	panels, _ := json.MarshalIndent(doc.Panels, "", "  ")
 	fmt.Fprintf(&b, "\nexport const panels = %s as const;\n", panels)
+	rts, _ := json.MarshalIndent(doc.Runtimes, "", "  ")
+	fmt.Fprintf(&b, "\nexport const runtimes = %s as const;\n", rts)
 	return []byte(b.String())
 }
 
@@ -122,4 +126,12 @@ func object(fields []Field, indent string) string {
 	}
 	b.WriteString(indent + "}")
 	return b.String()
+}
+
+func runtimeKinds(ds []api.RuntimeDescriptor) []string {
+	out := make([]string, len(ds))
+	for i, d := range ds {
+		out[i] = d.Kind
+	}
+	return out
 }

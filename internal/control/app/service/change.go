@@ -4,8 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"sort"
-	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -202,25 +200,29 @@ func wireRef(s svc.Spec) api.RuntimeRef {
 	return r
 }
 
-// registerStep renders the machine facts of rec (service.register).
+// registerStep renders the machine facts of rec (service.register):
+// where its roots place its directory, and what its runtime's traits
+// say a registration carries (the program the artifact runs, the
+// subdirectories the host agent ensures).
 func (m *Module) registerStep(ctx context.Context, rec svc.Record) (api.Step, error) {
-	h, err := m.Machine.Host(ctx)
+	_, h, err := m.ops(ctx)
 	if err != nil {
 		return api.Step{}, err
 	}
 	s := rec.Spec
-	reg := api.ServiceRegistration{Home: s.Home, Group: s.Group, Origin: string(rec.Origin), Ref: wireRef(s), Installed: rec.Installed,
-		Revision: rec.Revision, RunUser: s.RunAs().User, RunGroup: s.RunAs().Group,
-		Monitor: api.MonitorTargets{Enabled: rec.Monitor.Enabled, Paths: nonNil(rec.Monitor.Paths), Ports: nonNilInts(s.ListenPorts),
-			ExternalDeps: nonNil(rec.Monitor.ExternalDeps), Anchors: nonNil(rec.Monitor.Anchors)},
-		Dirs: []string{}}
-	switch {
-	case rec.Renders():
-		reg.Program = svc.BinaryPath(h.Root, s)
-		reg.Dirs = subDirs(s)
-	case managedContainer(rec):
-		reg.Dirs = nonNil(s.Runtime.Docker.BindDirs())
+	t, ok := svc.Traits(s.Runtime.Kind)
+	if !ok {
+		return api.Step{}, fault.New(fault.Invalid, "service %s: unknown runtime %q", s.Name, s.Runtime.Kind)
 	}
+	dir, err := h.Roots.Dir(s)
+	if err != nil {
+		return api.Step{}, err
+	}
+	reg := api.ServiceRegistration{Home: s.Home, Group: s.Group, Dir: dir, Origin: string(rec.Origin), Ref: wireRef(s), Installed: rec.Installed,
+		Revision: rec.Revision, RunUser: s.RunAs().User, RunGroup: s.RunAs().Group,
+		Program: t.Program(s, rec.Origin, dir), Dirs: t.RegistrationDirs(s, rec.Origin),
+		Monitor: api.MonitorTargets{Enabled: rec.Monitor.Enabled, Paths: nonNil(rec.Monitor.Paths), Ports: nonNilInts(s.ListenPorts),
+			ExternalDeps: nonNil(rec.Monitor.ExternalDeps), Anchors: nonNil(rec.Monitor.Anchors)}}
 	return step(api.IntentServiceRegister, s.Name, "", reg)
 }
 
@@ -240,44 +242,6 @@ func nonNilInts(v []int) []int {
 		return []int{}
 	}
 	return v
-}
-
-// subDirs lists the subdirectories a contract needs inside its service
-// directory, relative and parents first.
-func subDirs(s svc.Spec) []string {
-	set := map[string]bool{}
-	add := func(rel string) {
-		if rel == "" || rel == "." {
-			return
-		}
-		cur := ""
-		for _, c := range strings.Split(rel, "/") {
-			if cur == "" {
-				cur = c
-			} else {
-				cur += "/" + c
-			}
-			set[cur] = true
-		}
-	}
-	for _, d := range s.Runtime.Systemd.Unit.ReadWritePaths {
-		add(d)
-	}
-	add(s.Runtime.Systemd.Exec.WorkingDir)
-	for _, v := range s.Runtime.Systemd.Exec.EnvPaths {
-		add(v)
-	}
-	out := make([]string, 0, len(set))
-	for d := range set {
-		out = append(out, d)
-	}
-	sort.Slice(out, func(i, j int) bool {
-		if strings.Count(out[i], "/") != strings.Count(out[j], "/") {
-			return strings.Count(out[i], "/") < strings.Count(out[j], "/")
-		}
-		return out[i] < out[j]
-	})
-	return out
 }
 
 func result(st api.PlanStatus, msg string) api.OpResult {

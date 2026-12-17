@@ -18,6 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -44,12 +45,7 @@ type Services struct {
 	Protected []string
 	// Roots places a service directory: its home must be a managed
 	// service root and its group fit the root's pattern.
-	Roots ManagedRoots
-}
-
-// ManagedRoots resolves the managed service root a service lives in.
-type ManagedRoots interface {
-	Managed(ctx context.Context, home string) (layout.ServiceRoot, error)
+	Roots port.RootCatalog
 }
 
 const undoRegistration = "plan.service.restore"
@@ -78,7 +74,7 @@ func registration(s api.Step) (machine.Service, error) {
 	if err := decodeStrict(s.Payload, &p); err != nil {
 		return machine.Service{}, fmt.Errorf("service.register: %w", err)
 	}
-	r := machine.Service{Name: s.Target, Home: p.Home, Group: p.Group, Origin: p.Origin, Ref: module.DomainRef(p.Ref), Installed: p.Installed, Revision: p.Revision,
+	r := machine.Service{Name: s.Target, Home: p.Home, Group: p.Group, ExpectDir: p.Dir, Origin: p.Origin, Ref: module.DomainRef(p.Ref), Installed: p.Installed, Revision: p.Revision,
 		RunUser: p.RunUser, RunGroup: p.RunGroup, Program: p.Program, Dirs: p.Dirs,
 		Monitor: machine.Monitor{Enabled: p.Monitor.Enabled, Paths: p.Monitor.Paths, Anchors: p.Monitor.Anchors, Ports: p.Monitor.Ports, ExternalDeps: p.Monitor.ExternalDeps}}
 	return r, r.Check()
@@ -162,7 +158,7 @@ func (m *Services) privilegedRoot(r machine.Service) bool {
 }
 
 func (m *Services) register(ctx context.Context, op *journal.Op, r machine.Service) error {
-	if r.HasDir() && r.Ref.Kind == machine.RuntimeSystemd && (r.RunUser != m.OpsUser || r.RunGroup != m.OpsGroup) && !m.privilegedRoot(r) {
+	if r.HasDir() && r.Ref.Kind == runtimes.Systemd && (r.RunUser != m.OpsUser || r.RunGroup != m.OpsGroup) && !m.privilegedRoot(r) {
 		if err := account.CheckRunAs(module.Accounts(m.Directory), r.RunUser, r.RunGroup); err != nil {
 			return err
 		}
@@ -171,11 +167,11 @@ func (m *Services) register(ctx context.Context, op *journal.Op, r machine.Servi
 		return err
 	}
 	if r.HasDir() {
-		home, err := m.home(ctx, r)
+		home, target, err := m.place(ctx, r)
 		if err != nil {
 			return err
 		}
-		if err := m.ensureDirs(ctx, op, home, r); err != nil {
+		if err := m.ensureDirs(ctx, op, home, target, r); err != nil {
 			return err
 		}
 	}
@@ -202,25 +198,26 @@ func (m *Services) opsIDs() (int, int, error) {
 	return int(u.UID), int(g.GID), nil
 }
 
-// home is the managed service root the service lives in, its group
-// fitting the root's pattern (the registration was checked against the
-// root's layout: <root>/<home>/[<group>/]<name>).
-func (m *Services) home(ctx context.Context, r machine.Service) (layout.ServiceRoot, error) {
-	if m.Roots == nil {
-		return layout.ServiceRoot{}, fault.New(fault.Unsupported, "no service roots")
-	}
-	home, err := m.Roots.Managed(ctx, r.Home)
+// place is the managed service root a service lives in and its
+// directory there: the root places it by its pattern
+// (layout.ServiceRoot.Dir, the one computation of a service directory).
+func (m *Services) place(ctx context.Context, r machine.Service) (layout.ServiceRoot, string, error) {
+	roots, err := m.Roots.Catalog(ctx)
 	if err != nil {
-		return home, err
+		return layout.ServiceRoot{}, "", err
+	}
+	home, err := roots.Managed(r.Home)
+	if err != nil {
+		return home, "", err
 	}
 	dir, err := home.Dir(r.Group, r.Name)
 	if err != nil {
-		return home, err
+		return home, "", err
 	}
-	if dir != r.Dir(m.Layout.Root) {
-		return home, fault.New(fault.Invalid, "service %s: %s is not its directory %s", r.Name, dir, r.Dir(m.Layout.Root))
+	if r.ExpectDir != "" && r.ExpectDir != dir {
+		return home, "", fault.New(fault.Conflict, "service %s: the control service placed it in %s, the service root %s places it in %s", r.Name, r.ExpectDir, home.Name, dir)
 	}
-	return home, nil
+	return home, dir, nil
 }
 
 // ensureDirs creates the service root, group and service directories
@@ -229,18 +226,28 @@ func (m *Services) home(ctx context.Context, r machine.Service) (layout.ServiceR
 // children first. Existing directories are left as they are: every write
 // re-registers the service, and an admin's sealing of an exception
 // service's directory (root-owned, 0755) must survive it.
-func (m *Services) ensureDirs(ctx context.Context, op *journal.Op, home layout.ServiceRoot, r machine.Service) error {
+func (m *Services) ensureDirs(ctx context.Context, op *journal.Op, home layout.ServiceRoot, target string, r machine.Service) error {
 	opsUID, opsGID, err := m.opsIDs()
 	if err != nil {
 		return err
 	}
-	target := r.Dir(m.Layout.Root)
 	type dir struct {
 		path string
 		mode uint32
 		uid  int
 	}
-	dirs := []dir{{home.Path, layout.HomeMode, 0}}
+	// A managed root lies below the install root (layout.CheckRoots), at
+	// any depth: the levels between them are made like the root itself.
+	var dirs []dir
+	if rel, ok := strings.CutPrefix(home.Path, m.Layout.Root+"/"); ok {
+		p := m.Layout.Root
+		for _, seg := range strings.Split(rel, "/") {
+			p = path.Join(p, seg)
+			dirs = append(dirs, dir{p, layout.HomeMode, 0})
+		}
+	} else {
+		return fault.New(fault.SafetyCheck, "service root %s (%s) is not below %s", home.Name, home.Path, m.Layout.Root)
+	}
 	if r.Group != "" {
 		g := home.Path
 		for _, seg := range strings.Split(r.Group, "/") {
@@ -299,6 +306,10 @@ func (m *Services) backup(ctx context.Context, op *journal.Op, name, archive str
 	if !r.HasDir() {
 		return fault.New(fault.Conflict, "service %s has no service directory", name)
 	}
+	_, src, err := m.place(ctx, r)
+	if err != nil {
+		return err
+	}
 	user, group := r.RunUser, r.RunGroup
 	if user == "" {
 		user, group = m.OpsUser, m.OpsGroup
@@ -333,7 +344,7 @@ func (m *Services) backup(ctx context.Context, op *journal.Op, name, archive str
 	if err != nil {
 		return err
 	}
-	terr := m.Dropped.Tar(ctx, spi.Cred{UID: u.UID, GID: g.GID}, r.Dir(m.Layout.Root), w)
+	terr := m.Dropped.Tar(ctx, spi.Cred{UID: u.UID, GID: g.GID}, src, w)
 	cerr := w.Close()
 	if terr != nil {
 		return terr

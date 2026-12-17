@@ -12,6 +12,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
 
 // Class is the built-in class of an operation.
@@ -240,9 +242,9 @@ func notPlain(f Facts) Step {
 	switch {
 	case len(f.Grants) > 0:
 		return NewStep("trace.not_plain.grants", "service", f.Name, "grants", strings.Join(f.Grants, ", "))
-	case f.Origin != "managed":
+	case f.Origin != runtimes.OriginManaged:
 		return NewStep("trace.not_plain.origin", "service", f.Name, "origin", f.Origin)
-	case f.Runtime != "systemd":
+	case !runtimes.MayBePlain(f.Runtime):
 		return NewStep("trace.not_plain.runtime", "service", f.Name, "runtime", f.Runtime)
 	case f.Hardening != "strict":
 		return NewStep("trace.not_plain.hardening", "service", f.Name, "hardening", f.Hardening)

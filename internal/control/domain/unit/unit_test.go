@@ -12,7 +12,7 @@ func spec() service.Spec {
 	s := service.Spec{Name: "web", Description: "demo",
 		Runtime: service.RuntimeSpec{Kind: service.RuntimeSystemd, Systemd: &service.SystemdSpec{Exec: service.Exec{Argv: []string{"bin/web", "--listen", "127.0.0.1:8080", "50%$x"}, WorkingDir: "app",
 			Env: map[string]string{"MODE": "prod"}, EnvPaths: map[string]string{"XDG_CACHE_HOME": "cache"}}, Unit: service.UnitConfig{ReadWritePaths: []string{"data"}}}}}
-	s.Normalize(service.OriginManaged, service.Identity{User: "ops", Group: "ops"})
+	s.Normalize(service.OriginManaged, service.Defaults{Ops: service.Identity{User: "ops", Group: "ops"}, Home: "services"})
 	return s
 }
 
@@ -29,7 +29,7 @@ func field(fs []Field, key string) (Field, bool) {
 // result is deterministic and carries no [Install] section (enablement
 // belongs to the unit, not to an override).
 func TestOverrides(t *testing.T) {
-	o := Options{Root: "/aircreach"}
+	o := Options{Dir: "/aircreach/services/web"}
 	a, err := Overrides(spec(), o)
 	if err != nil {
 		t.Fatal(err)
@@ -71,7 +71,7 @@ func TestOverridesCredentials(t *testing.T) {
 	s.Runtime.Systemd.Credentials = []service.Credential{{Name: "tok", Ref: "secret://agent-token", Deliver: "arg:2"},
 		{Name: "cfg", Ref: "secret://cfg", Deliver: "file"}}
 	s.Runtime.Systemd.Unit.Hardening = service.HardeningRelaxed
-	o := Options{Root: "/aircreach", CredExec: "/usr/local/bin/airctl",
+	o := Options{Dir: "/aircreach/services/web", CredExec: "/usr/local/bin/airctl",
 		CredentialPaths: map[string]string{"tok": "/aircreach/.airctl/secrets/services/agent-token/1.cred", "cfg": "/aircreach/.airctl/secrets/services/cfg/3.cred"}}
 	got, err := Overrides(s, o)
 	if err != nil {
@@ -95,7 +95,7 @@ func TestOverridesCredentials(t *testing.T) {
 func TestDependsOnNotRendered(t *testing.T) {
 	s := spec()
 	s.DependsOn = []string{"db.service"}
-	got, _ := Overrides(s, Options{Root: "/aircreach"})
+	got, _ := Overrides(s, Options{Dir: "/aircreach/services/web"})
 	for _, f := range got {
 		if strings.Contains(strings.Join(f.Values, " "), "db.service") {
 			t.Fatal("depends_on reached the unit")
@@ -107,7 +107,7 @@ func TestDependsOnNotRendered(t *testing.T) {
 // (systemd would run it on every reload); the host agent's floor refuses one
 // (TestPlanDropInFloor, "exec-reload").
 func TestNoExecReloadInDropIn(t *testing.T) {
-	for _, o := range []Options{{Root: "/aircreach"}, {Root: "/aircreach", CredentialPaths: map[string]string{"token": "/aircreach/.airctl/secrets/creds/web/token.cred"}, CredExec: "/usr/local/bin/airctl"}} {
+	for _, o := range []Options{{Dir: "/aircreach/services/web"}, {Dir: "/aircreach/services/web", CredentialPaths: map[string]string{"token": "/aircreach/.airctl/secrets/creds/web/token.cred"}, CredExec: "/usr/local/bin/airctl"}} {
 		fs, err := Overrides(spec(), o)
 		if err != nil {
 			t.Fatal(err)

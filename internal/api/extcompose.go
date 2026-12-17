@@ -24,14 +24,19 @@ type ComposeNative struct {
 
 // ComposeMember is one container of a compose project.
 type ComposeMember struct {
-	Service    string `json:"service"`
-	Name       string `json:"name"`
-	ID         string `json:"id"`
-	Status     string `json:"status"`
-	Health     string `json:"health,omitempty"`
-	ExitCode   int    `json:"exit_code"`
-	Image      string `json:"image"`
-	ConfigHash string `json:"config_hash,omitempty"`
+	Service  string `json:"service"`
+	Name     string `json:"name"`
+	ID       string `json:"id"`
+	Status   string `json:"status"`
+	Health   string `json:"health,omitempty"`
+	ExitCode int    `json:"exit_code"`
+	// RestartCount is how often the engine restarted the container.
+	RestartCount int    `json:"restart_count"`
+	Image        string `json:"image"`
+	ConfigHash   string `json:"config_hash,omitempty"`
+	// Mounts are the container's mounts (the monitor attributes the
+	// host-backed ones to the project's service).
+	Mounts []DockerMount `json:"mounts"`
 }
 
 // ExtComposeShowResult answers compose.show.

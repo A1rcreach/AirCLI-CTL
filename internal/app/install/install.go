@@ -144,7 +144,7 @@ func (in *Installer) touched() (files, dirs []string) {
 	for _, d := range l.Tree() {
 		dirs = append(dirs, d.Path)
 	}
-	dirs = append(dirs, l.Builtin().Path)
+	dirs = append(dirs, l.Home(layout.BuiltinRoot))
 	return files, dirs
 }
 
@@ -420,7 +420,7 @@ func (in *Installer) ensureLayout(opsGID int) error {
 	}
 	// the builtin service root only: every other root is the operator's,
 	// made by the first service created in it
-	steps = append(steps, step{l.Builtin().Path, layout.HomeMode, 0, opsGID})
+	steps = append(steps, step{l.Home(layout.BuiltinRoot), layout.HomeMode, 0, opsGID})
 	for _, s := range steps {
 		if err := in.Files.EnsureDir(s.p, s.mode, s.uid, s.gid); err != nil {
 			return err

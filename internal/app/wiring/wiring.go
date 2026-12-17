@@ -156,13 +156,13 @@ func Build(d Deps) (*App, error) {
 		}},
 		{monitor.Contract, func(r *registry) any {
 			return &monitor.Module{Env: env(monitor.Contract, r), Store: scope(d.Store, func(tx port.Tx) monitor.Repo { return tx }),
-				Services: need[monitor.Services](r, "service.registry"), Roots: need[monitor.Roots](r, "layout.roots"),
+				Services: need[monitor.Services](r, "service.registry"), Roots: need[port.RootCatalog](r, "layout.roots"),
 				Watcher: d.Watcher, Scanner: d.Scanner, Procs: d.Procs, Units: d.Units, Observers: d.Backends, Runtimes: d.Backends, Log: d.Log}
 		}},
 		{observe.Contract, func(r *registry) any {
 			return &observe.Module{Env: env(observe.Contract, r), Root: d.Layout.Root, Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
 				Procs: d.Procs, Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, Creds: d.Creds,
-				Roots: need[observe.Roots](r, "layout.roots"), Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
+				Roots: need[port.RootCatalog](r, "layout.roots"), Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
 					ServiceBackups: d.Layout.ServiceBackups(), Keys: d.Layout.Keys(), ServiceSecrets: d.Layout.ServiceSecrets(), Units: map[string]string{"control": d.ControlUnit},
 					PlacementRoot: d.PlacementRoot}}
 		}},
@@ -186,10 +186,10 @@ func Build(d Deps) (*App, error) {
 					siteCerts,
 					&plan.Keys{Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen, Layout: d.Layout, OpsUser: d.OpsUser},
 					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
-					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.ControlUnit), Privileged: d.PrivilegedServices},
+					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, Roots: need[port.RootCatalog](r, "layout.roots"), OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.ControlUnit), Privileged: d.PrivilegedServices},
 					&plan.Services{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Files: d.Files, Dropped: d.Dropped,
 						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, Privileged: d.PrivilegedServices, Protected: protected(d.DaemonUnit, d.ControlUnit),
-						Roots: need[plan.ManagedRoots](r, "layout.roots")},
+						Roots: need[port.RootCatalog](r, "layout.roots")},
 					sshdMachine}}
 			return m
 		}},

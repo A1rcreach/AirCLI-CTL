@@ -14,6 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -68,7 +69,7 @@ func (r *Registry) WatchedUnits(ctx context.Context) ([]string, error) {
 	}
 	var out []string
 	for _, s := range all {
-		if s.Ref.Kind == machine.RuntimeSystemd && (s.Installed || s.Origin != machine.OriginManaged) {
+		if s.Ref.Kind == runtimes.Systemd && (s.Installed || s.Origin != runtimes.OriginManaged) {
 			out = append(out, s.Ref.Unit())
 		}
 	}

@@ -106,11 +106,11 @@ type Entry struct {
 type DepSource string
 
 const (
-	FromExe       DepSource = "process.exe"
-	FromCwd       DepSource = "process.cwd"
-	FromFD        DepSource = "process.fd"
-	FromContainer DepSource = "container.mount"
-	FromSpec      DepSource = "spec"
+	FromExe     DepSource = "process.exe"
+	FromCwd     DepSource = "process.cwd"
+	FromFD      DepSource = "process.fd"
+	FromRuntime DepSource = "runtime.mount" // a runtime object's mount (spi.PathReporter)
+	FromSpec    DepSource = "spec"
 )
 
 // ObservedPath is a path some observation attributes to an item.
@@ -189,9 +189,9 @@ func OwnPath(p, root string) bool {
 
 // Covering returns the registered service whose directory, declared
 // paths or derived anchors cover p ("" when none).
-func Covering(p string, services []machine.Service, root string) string {
+func Covering(p string, services []machine.Service, roots layout.Catalog) string {
 	for _, r := range services {
-		if r.HasDir() && validate.Within(r.Dir(root), p) {
+		if d := r.Dir(roots); d != "" && validate.Within(d, p) {
 			return r.Name
 		}
 		for _, mp := range append(append([]string{}, r.Monitor.Paths...), r.Monitor.Anchors...) {
@@ -206,16 +206,18 @@ func Covering(p string, services []machine.Service, root string) string {
 // MaxLayoutNames bounds the names a layout finding lists.
 const MaxLayoutNames = 16
 
-// LayoutFinding is the one hint about the root itself: entries directly
-// under it that are neither AirCreach's own directory nor a service root
-// (nor ignored by the builtin root's patterns). They are not services and
-// are never reported one by one; nil when there are none.
-func LayoutFinding(root string, top []string, roots []layout.ServiceRoot) []Finding {
-	b := layout.Layout{Root: root}.Builtin()
+// LayoutFinding is the one hint about the install root itself: entries
+// directly under it that are neither AirCreach's own directory, nor a
+// service root or a directory on the way to one, nor ignored by the
+// install root's own rule (layout.TopIgnore: independent of any service
+// root's patterns). They are not services and are never reported one by
+// one; nil when there are none.
+func LayoutFinding(root string, top []string, roots layout.Catalog) []Finding {
+	rs := roots.Roots()
 	var stray []string
 	for _, p := range top {
 		name := path.Base(p)
-		if name == Own || b.Ignored(name) || slices.ContainsFunc(roots, func(r layout.ServiceRoot) bool { return r.Path == p }) {
+		if name == Own || layout.TopIgnored(name) || slices.ContainsFunc(rs, func(r layout.ServiceRoot) bool { return validate.Within(p, r.Path) }) {
 			continue
 		}
 		stray = append(stray, name)
@@ -407,10 +409,10 @@ type StrayListener struct {
 // service record covers and that do not run from AirCreach's own
 // directories (its control service and the gateway it supervises); the
 // pid is left out of the key: it changes.
-func ListenerFindings(ls []StrayListener, services []machine.Service, root string) []Finding {
+func ListenerFindings(ls []StrayListener, services []machine.Service, root string, roots layout.Catalog) []Finding {
 	ports := map[string][]int{}
 	for _, l := range ls {
-		if !OwnPath(l.Path, root) && Covering(l.Path, services, root) == "" && !slices.Contains(ports[l.Path], l.Port) {
+		if !OwnPath(l.Path, root) && Covering(l.Path, services, roots) == "" && !slices.Contains(ports[l.Path], l.Port) {
 			ports[l.Path] = append(ports[l.Path], l.Port)
 		}
 	}

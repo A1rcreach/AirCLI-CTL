@@ -29,7 +29,7 @@
 
 | 层 | 包 | 可依赖 |
 |---|---|---|
-| L0 契约 | `internal/api`、`internal/fault` | 无 |
+| L0 契约 | `internal/api`、`internal/fault`、`internal/runtimes`（运行时描述表） | 无 |
 | L1 领域（纯） | `internal/domain/*`（access、account、audit、layout、monitor、notify、reconcile、secretref、service、sshd、sshkey、unit、validate） | domain、fault；禁止 os/net/syscall/database/sql |
 | L2 端口 | `internal/port`（按消费方拆分的小接口） | domain、fault |
 | L3a 原语 | `internal/primitive/*`（dbusx、dirwalk、execx、fsx、inotify、procfs） | fault；x/sys/unix 只能在这里（及 daemon 的 peercred、cli 的终端回显） |

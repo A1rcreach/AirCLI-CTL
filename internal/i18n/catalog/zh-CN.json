@@ -191,7 +191,7 @@
  "cli.cmd.airctl.service.discovery": "服务根、目录归属与 Docker 自动发现",
  "cli.cmd.airctl.service.discovery.config": "服务根（内置：services）",
  "cli.cmd.airctl.service.discovery.config.get": "列出服务根（管理员）",
- "cli.cmd.airctl.service.discovery.config.set": "新增/替换（--add）或移除（--remove）服务根（管理员）",
+ "cli.cmd.airctl.service.discovery.config.set": "新增/替换（--add）或移除（--remove）服务根，或设为默认根（--default）（管理员）",
  "cli.cmd.airctl.service.discovery.ignore": "让 Docker 自动发现忽略某对象（compose/<项目> 或 container/<名称>；管理员）",
  "cli.cmd.airctl.service.discovery.items": "服务根下的条目及其归属（管理员）",
  "cli.cmd.airctl.service.discovery.pending": "Docker 自动发现看到的对象及处理结果（管理员）",

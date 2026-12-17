@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
@@ -18,9 +20,9 @@ type Origin string
 
 // Origins.
 const (
-	OriginManaged    Origin = "managed"    // airctl renders and owns the artifact (unit)
-	OriginAdopted    Origin = "adopted"    // external unit taken over by airctl's drop-in; then like managed
-	OriginRegistered Origin = "registered" // only recorded and supervised; AirCreach never changes it
+	OriginManaged    Origin = runtimes.OriginManaged    // airctl renders and owns the artifact (unit)
+	OriginAdopted    Origin = runtimes.OriginAdopted    // external unit taken over by airctl's drop-in; then like managed
+	OriginRegistered Origin = runtimes.OriginRegistered // only recorded and supervised; AirCreach never changes it
 )
 
 // RuntimeKind names the runtime a service lives in.
@@ -28,9 +30,9 @@ type RuntimeKind string
 
 // Runtimes.
 const (
-	RuntimeSystemd RuntimeKind = "systemd"
-	RuntimeDocker  RuntimeKind = "docker"
-	RuntimeKube    RuntimeKind = "kube"
+	RuntimeSystemd RuntimeKind = runtimes.Systemd
+	RuntimeDocker  RuntimeKind = runtimes.Docker
+	RuntimeKube    RuntimeKind = runtimes.Kube
 )
 
 // Restart policies.
@@ -60,7 +62,7 @@ type Identity struct {
 type Spec struct {
 	Name string `json:"name"`
 	// Home and Group place the service directory in a managed service
-	// root (<root>/<home>/[<group>/]<name>); only a service with a
+	// root (<root path>/[<group>/]<name>, Roots.Dir); only a service with a
 	// directory has them (NeedsHome). A container or workload is told
 	// apart by its runtime, not by where it lives.
 	Home        string      `json:"home,omitempty"`
@@ -203,33 +205,22 @@ func (r Record) UnitName() string { return r.Spec.UnitName() }
 // object is gone: an automatic registration nobody pinned.
 func (r Record) Collectable() bool { return r.Auto && !r.Pinned && r.Origin == OriginRegistered }
 
-// NeedsHome reports whether a service of origin on runtime has a
-// directory in a managed service root: managed services (a container's
-// binds are its subdirectories) and adopted systemd units.
-// DefaultHome is the home of a service whose contract names none: the
-// builtin service root.
-const DefaultHome = "services"
-
-func NeedsHome(origin Origin, runtime RuntimeKind) bool {
-	return origin == OriginManaged || origin == OriginAdopted && runtime == RuntimeSystemd
+// Renders reports whether airctl renders an artifact for the service
+// (its runtime's traits: a managed or adopted systemd service).
+func (r Record) Renders() bool {
+	t, ok := Traits(r.Spec.Runtime.Kind)
+	return ok && t.Renders(r.Origin)
 }
 
-// Renders reports whether airctl renders an artifact for the service
-// and gives it a service directory (a managed or adopted systemd
-// service).
-func (r Record) Renders() bool { return r.Origin != OriginRegistered && r.Spec.Runtime.Systemd != nil }
-
 // Identity is the identity of the service's runtime object a plan step
-// expects: a container's ID, a workload's UID ("" for a systemd unit,
-// whose state is not an owned object).
+// expects (its runtime's traits: a container's ID, a workload's UID, ""
+// for a systemd unit, whose state is not an owned object).
 func (s Spec) Identity() string {
-	switch {
-	case s.Runtime.Docker != nil:
-		return s.Runtime.Docker.ID
-	case s.Runtime.Kube != nil:
-		return s.Runtime.Kube.UID
+	t, ok := Traits(s.Runtime.Kind)
+	if !ok || !t.set(s.Runtime) {
+		return ""
 	}
-	return ""
+	return t.Identity(s)
 }
 
 // UnitName is the unit of a systemd service ("" for another runtime).
@@ -295,11 +286,13 @@ func (a Grants) Bound(kind string, s Spec) (has, valid bool) {
 // UnitName is the unit airctl generates for a managed service.
 func UnitName(name string) string { return name + ".service" }
 
-// Normalize fills the defaults of a spec stored with origin; ops is the
-// identity a service runs as unless an granted identity is given.
-func (s *Spec) Normalize(origin Origin, ops Identity) {
+// Normalize fills the defaults of a spec stored with origin from the
+// host's (d): the default root as the home of a service with a directory
+// that names none, the ops identity a service runs as unless a granted
+// identity is given, and its runtime's branch defaults (its traits).
+func (s *Spec) Normalize(origin Origin, d Defaults) {
 	if s.Home == "" && NeedsHome(origin, s.Runtime.Kind) {
-		s.Home = DefaultHome
+		s.Home = d.Home
 	}
 	if s.DependsOn == nil {
 		s.DependsOn = []string{}
@@ -308,14 +301,8 @@ func (s *Spec) Normalize(origin Origin, ops Identity) {
 		s.ListenPorts = []int{}
 	}
 	s.Desired.normalize(origin, s.Runtime.Kind)
-	if sd := s.Runtime.Systemd; sd != nil {
-		sd.normalize(s.Name, origin, ops)
-	}
-	if d := s.Runtime.Docker; d != nil {
-		d.normalize(s.Name, origin)
-	}
-	if k := s.Runtime.Kube; k != nil {
-		k.normalize()
+	if t, ok := Traits(s.Runtime.Kind); ok && t.set(s.Runtime) {
+		t.normalize(s, origin, d)
 	}
 }
 
@@ -382,24 +369,22 @@ func Digest(s Spec) string {
 	return sha256hex.Sum(b)
 }
 
-// TargetDir is the service directory: <root>/<kind>/<name>.
-func TargetDir(root string, s Spec) string { return path.Join(root, s.Home, s.Group, s.Name) }
-
-// BinaryPath resolves argv[0] against the service directory.
-func BinaryPath(root string, s Spec) string {
+// BinaryPath resolves argv[0] against the service directory dir
+// (Roots.Dir).
+func BinaryPath(dir string, s Spec) string {
 	bin := s.Runtime.Systemd.Exec.Argv[0]
 	if strings.HasPrefix(bin, "/") {
 		return bin
 	}
-	return path.Join(TargetDir(root, s), bin)
+	return path.Join(dir, bin)
 }
 
 // LaunchArgv is the command line a rendered service starts with: the
 // resolved binary and its arguments, behind the credential launcher
 // when a credential is delivered as an environment variable or argument.
-func LaunchArgv(root, credExec string, s Spec) []string {
+func LaunchArgv(dir, credExec string, s Spec) []string {
 	sd := s.Runtime.Systemd
-	argv := append([]string{BinaryPath(root, s)}, sd.Exec.Argv[1:]...)
+	argv := append([]string{BinaryPath(dir, s)}, sd.Exec.Argv[1:]...)
 	var launch []string
 	for _, c := range sd.Credentials {
 		switch {

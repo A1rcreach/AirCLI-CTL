@@ -215,12 +215,43 @@ func targetName(params any) string {
 	return ""
 }
 
-// ops is the ops identity plain services run as (from the host agent's
-// machine layout).
-func (m *Module) ops(ctx context.Context) (svc.Identity, api.StateHostResult, error) {
-	h, err := m.Machine.Host(ctx)
-	return svc.Identity{User: h.OpsUser, Group: h.OpsGroup}, h, err
+// host is the host agent's machine layout as the use cases read it:
+// its wire form, and its service roots (svc.Roots: the one place a
+// service directory and the default home come from; the embedded
+// wire roots are shadowed on purpose).
+type host struct {
+	api.StateHostResult
+	Roots svc.Roots
 }
+
+// defaults are what normalizing a contract fills from the host.
+func (h host) defaults() svc.Defaults {
+	return svc.Defaults{Ops: svc.Identity{User: h.OpsUser, Group: h.OpsGroup}, Home: h.Roots.DefaultHome()}
+}
+
+// ops is the ops identity plain services run as and the host it was
+// read from (the host agent's machine layout).
+func (m *Module) ops(ctx context.Context) (svc.Identity, host, error) {
+	h, err := m.Machine.Host(ctx)
+	if err != nil {
+		return svc.Identity{}, host{}, err
+	}
+	out := host{StateHostResult: h, Roots: rootsFromAPI(h.Roots)}
+	return svc.Identity{User: h.OpsUser, Group: h.OpsGroup}, out, nil
+}
+
+// rootsFromAPI is the host agent's roots as the contract reads them.
+func rootsFromAPI(rs []api.ServiceRoot) svc.Roots {
+	out := make(svc.Roots, 0, len(rs))
+	for _, r := range rs {
+		out = append(out, svc.Root{Name: r.Name, Path: r.Path, Pattern: r.Pattern, Managed: r.Mode == modeManaged,
+			MonitorDefault: r.MonitorDefault, Default: r.Default})
+	}
+	return out
+}
+
+// modeManaged is the wire mode of a managed service root.
+const modeManaged = "managed"
 
 // Resource is the policy resource of one service from its record (for a
 // forwarded operation on a service: monitor.check).
@@ -277,11 +308,11 @@ func (m *Module) createResource(ctx context.Context, _ module.Caller, params any
 	if err != nil {
 		return r, err
 	}
-	ops, _, err := m.ops(ctx)
+	ops, h, err := m.ops(ctx)
 	if err != nil {
 		return r, err
 	}
-	s.Normalize(svc.OriginManaged, ops)
+	s.Normalize(svc.OriginManaged, h.defaults())
 	f := svc.Proposed(s, svc.OriginManaged, nil, ops)
 	r.Proposed = &f
 	return r, nil
@@ -299,12 +330,12 @@ func (m *Module) updateResource(ctx context.Context, _ module.Caller, params any
 	if err != nil {
 		return r, err
 	}
-	ops, _, err := m.ops(ctx)
+	ops, h, err := m.ops(ctx)
 	if err != nil {
 		return r, err
 	}
 	origin := svc.Origin(r.Service.Origin)
-	s.Normalize(origin, ops)
+	s.Normalize(origin, h.defaults())
 	f := svc.Proposed(s, origin, r.Service.Grants, ops)
 	r.Proposed = &f
 	return r, nil

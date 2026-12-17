@@ -277,10 +277,16 @@ type ProcessStop struct {
 // the directories to ensure. It carries no contract: the host agent watches,
 // observes and backs up from these facts only.
 type ServiceRegistration struct {
-	// Home and Group place the service directory <root>/<home>/[<group>/]<name>
-	// in a managed service root ("" for a service without a directory).
-	Home   string     `json:"home,omitempty"`
-	Group  string     `json:"group,omitempty"`
+	// Home and Group place the service directory in a managed service
+	// root (<root path>/[<group>/]<name>; "" for a service without a
+	// directory).
+	Home  string `json:"home,omitempty"`
+	Group string `json:"group,omitempty"`
+	// Dir is the service directory the control service placed the
+	// service in (from state.host's roots) and rendered its artifact
+	// against; the host agent refuses a registration its own roots place
+	// elsewhere ("" for a service without a directory).
+	Dir    string     `json:"dir,omitempty"`
 	Origin string     `json:"origin"` // managed|adopted|registered
 	Ref    RuntimeRef `json:"ref"`    // the object in its runtime
 	// Installed is whether the control service has installed airctl's

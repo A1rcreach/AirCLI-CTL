@@ -2,11 +2,11 @@ package world
 
 import (
 	"encoding/json"
+	"path"
 	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 )
 
 // rootDropIn is goodDropIn running as root:root.
@@ -17,7 +17,7 @@ func registerAs(w *World, unit, user, group string) error {
 	if err := w.UnitFiles.Write(unit, []byte("[Service]\nExecStart=/usr/bin/sleep infinity\n"), true); err != nil {
 		return err
 	}
-	reg, _ := json.Marshal(api.ServiceRegistration{Home: "services", Origin: "managed", Ref: sdRef(unit),
+	reg, _ := json.Marshal(api.ServiceRegistration{Home: "services", Dir: Root + "/services/planweb", Origin: "managed", Ref: sdRef(unit),
 		RunUser: user, RunGroup: group, Program: "/usr/bin/sleep", Dirs: []string{}})
 	return w.Daemon(api.OpPlanApply, api.Plan{RequestID: "req-reg-" + user, Key: "ctl:reg-" + user, Subject: "planweb",
 		Steps: []api.Step{{Intent: api.IntentServiceRegister, Target: "planweb", Payload: reg}}}, nil)
@@ -32,7 +32,7 @@ func TestPrivilegedServiceRunsAsRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the operator seals the service directory of a root service
-	if err := w.Files.SetOwnerMode(machine.Service{Name: "planweb", Home: "services"}.Dir(w.Layout.Root), 0o755, 0, 0); err != nil {
+	if err := w.Files.SetOwnerMode(path.Join(w.Layout.Root, "services", "planweb"), 0o755, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:priv-1", dropInStep(w, "planweb.service", rootDropIn)), nil); err != nil {

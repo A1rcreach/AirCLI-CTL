@@ -334,8 +334,15 @@ func checkFile(rel string, f *ast.File) []Violation {
 		}
 	}
 	imports := map[*ast.BasicLit]bool{}
+	layoutName := "" // the name this file imports internal/domain/layout as
 	for _, im := range f.Imports {
 		imports[im.Path] = true
+		if ip, _ := strconv.Unquote(im.Path.Value); ip == Module+"/internal/domain/layout" {
+			layoutName = "layout"
+			if im.Name != nil {
+				layoutName = im.Name.Name
+			}
+		}
 	}
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch x := n.(type) {
@@ -352,6 +359,9 @@ func checkFile(rel string, f *ast.File) []Violation {
 			}
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && (x.Sel.Name == "Tx" || x.Sel.Name == "Store") && useCase(pkg) && !isTest {
 				add("unit-of-work", pkg+" sees only its own repositories (port.UnitOfWork[R], journal.Scope[R]), not port."+x.Sel.Name)
+			}
+			if id, ok := x.X.(*ast.Ident); ok && layoutName != "" && id.Name == layoutName && rootBootstrap[x.Sel.Name] && production && !rootBootstrappers[pkg] {
+				add("root-bootstrap", pkg+" must not name layout."+x.Sel.Name+": the fresh install's service roots are the bootstrap's (app/layout, app/install); read the configured roots (port.RootCatalog, layout.Catalog)")
 			}
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "spi" && slices.Contains(readOnly[pkg], x.Sel.Name) {
 				add("read-only", pkg+" only observes; it may not reference spi."+x.Sel.Name)
@@ -457,6 +467,16 @@ func principalArg(c *ast.CallExpr) string {
 	}
 	return ""
 }
+
+// rootBootstrap are the names of the fresh install's service roots
+// (domain/layout); rootBootstrappers the packages that may name them:
+// the layout module (the defaults until an admin configures roots) and
+// the installer (the builtin root's directory). Every other package
+// reads the configured roots, never assumes one is called services.
+var (
+	rootBootstrap     = map[string]bool{"BuiltinRoot": true, "DefaultRoots": true}
+	rootBootstrappers = map[string]bool{"internal/domain/layout": true, "internal/app/layout": true, "internal/app/install": true}
+)
 
 // hostCaller tells the packages that pick SPI implementations: the
 // composition root, the test world and the acceptance tests (and a host

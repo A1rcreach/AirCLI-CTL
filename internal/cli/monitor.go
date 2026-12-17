@@ -77,33 +77,58 @@ func (e *env) discoveryConfigCmd() *cobra.Command {
 			return e.call(api.OpServiceDiscoveryConfigGet, api.Empty{}, &r, func() { e.rootsTable(r.Roots) })
 		}}
 	var nr api.ServiceRoot
-	var add, remove string
+	var add, remove, makeDefault string
 	var ignore []string
-	var noMonitor bool
-	set := e.yesFlag(&cobra.Command{Use: "set", Short: "add, replace (--add) or remove (--remove) a service root (admin)", Args: cobra.NoArgs,
+	var noMonitor, asDefault bool
+	set := e.yesFlag(&cobra.Command{Use: "set", Short: "add, replace (--add) or remove (--remove) a service root, or make one the default (--default) (admin)", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, _ []string) error {
-			if (add == "") == (remove == "") {
-				return usagef("name one root with --add or --remove")
+			modes := 0
+			for _, v := range []string{add, remove, makeDefault} {
+				if v != "" {
+					modes++
+				}
+			}
+			if modes != 1 {
+				return usagef("name one root with --add, --remove or --default")
+			}
+			if asDefault && add == "" {
+				return usagef("--as-default goes with --add")
 			}
 			var cur api.DiscoveryConfigResult
 			if err := e.call(api.OpServiceDiscoveryConfigGet, api.Empty{}, &cur, nil); err != nil {
 				return err
 			}
 			roots := []api.ServiceRoot{}
+			wasDefault := false
 			for _, r := range cur.Roots {
 				if r.Name != add && r.Name != remove {
 					roots = append(roots, r)
+				} else {
+					wasDefault = r.Default
 				}
 			}
 			if remove != "" && len(roots) == len(cur.Roots) {
 				return usagef("no service root %s", remove)
 			}
 			if add != "" {
-				nr.Name, nr.MonitorDefault = add, !noMonitor
+				nr.Name, nr.MonitorDefault, nr.Default = add, !noMonitor, wasDefault || asDefault
 				if cmd.Flags().Changed("ignore") {
 					nr.Ignore = ignore
 				}
 				roots = append(roots, nr)
+				if asDefault {
+					makeDefault = add
+				}
+			}
+			if makeDefault != "" {
+				found := false
+				for i := range roots {
+					roots[i].Default = roots[i].Name == makeDefault
+					found = found || roots[i].Default
+				}
+				if !found {
+					return usagef("no service root %s", makeDefault)
+				}
 			}
 			var r api.DiscoveryConfigResult
 			return e.call(api.OpServiceDiscoveryConfigSet, api.DiscoveryConfigParams{Roots: roots}, &r, func() { e.rootsTable(r.Roots) })
@@ -111,12 +136,14 @@ func (e *env) discoveryConfigCmd() *cobra.Command {
 	f := set.Flags()
 	f.StringVar(&add, "add", "", "add or replace the root of this name")
 	f.StringVar(&remove, "remove", "", "remove the root of this name (refused while a service lives in it)")
-	f.StringVar(&nr.Path, "path", "", "--add: directory (default <root>/NAME; a managed root is always there)")
+	f.StringVar(&makeDefault, "default", "", "make the managed root of this name the default (where a service naming no root lives)")
+	f.BoolVar(&asDefault, "as-default", false, "--add: make the root the default")
+	f.StringVar(&nr.Path, "path", "", "--add: directory (a managed root lies below the install root, default <root>/NAME; a watch root anywhere outside .airctl)")
 	f.StringVar(&nr.Pattern, "pattern", "{service}", "--add: {service}|{group}/{service}|{group}/{group}/{service}")
 	f.StringVar(&nr.Mode, "mode", "managed", "--add: managed (services are created in it)|watch (only scanned)")
 	f.BoolVar(&noMonitor, "no-monitor", false, "--add: services in it are not monitored unless their contract says so")
 	f.StringSliceVar(&ignore, "ignore", nil, "--add: entry names (globs) the scan skips (default: the builtin list)")
-	return group("config", "service roots (builtin: services)", get, set)
+	return group("config", "service roots (one is the default; builtin ones cannot be removed)", get, set)
 }
 
 // discoveryDockerCmds are Docker discovery's commands.

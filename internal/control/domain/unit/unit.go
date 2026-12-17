@@ -20,7 +20,7 @@ import (
 
 // Options are the facts Overrides needs beyond the contract.
 type Options struct {
-	Root            string            // the managed root (/aircreach)
+	Dir             string            // the service directory (service.Roots.Dir)
 	CredentialPaths map[string]string // credential name → encrypted file (resolved by the secret use case)
 	CredExec        string            // absolute path of the __credexec launcher (env:/arg: delivery only)
 }
@@ -49,7 +49,10 @@ func Overrides(s service.Spec, o Options) ([]Field, error) {
 	if len(s.Runtime.Systemd.Exec.Argv) == 0 {
 		return nil, fmt.Errorf("service %s has no exec", s.Name)
 	}
-	target := service.TargetDir(o.Root, s)
+	target := o.Dir
+	if !strings.HasPrefix(target, "/") {
+		return nil, fmt.Errorf("service %s has no service directory", s.Name)
+	}
 	work := target
 	if s.Runtime.Systemd.Exec.WorkingDir != "" && s.Runtime.Systemd.Exec.WorkingDir != "." {
 		work = path.Join(target, s.Runtime.Systemd.Exec.WorkingDir)
@@ -74,7 +77,7 @@ func Overrides(s service.Spec, o Options) ([]Field, error) {
 	if launcher && !strings.HasPrefix(o.CredExec, "/") {
 		return nil, fmt.Errorf("service %s needs the credential launcher", s.Name)
 	}
-	argv := service.LaunchArgv(o.Root, o.CredExec, s)
+	argv := service.LaunchArgv(target, o.CredExec, s)
 	quoted := make([]string, len(argv))
 	for i, a := range argv {
 		quoted[i] = Quote(a)

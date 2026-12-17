@@ -7,16 +7,18 @@ import (
 
 var ops = Identity{User: "ops", Group: "ops"}
 
+var defaults = Defaults{Ops: ops, Home: "services"}
+
 func managed() Spec {
 	s := Spec{Name: "web", Runtime: RuntimeSpec{Kind: RuntimeSystemd, Systemd: &SystemdSpec{Exec: Exec{Argv: []string{"bin/web", "--port", "8080"}}}}}
-	s.Normalize(OriginManaged, ops)
+	s.Normalize(OriginManaged, defaults)
 	return s
 }
 
 func registered() Spec {
 	s := Spec{Name: "ext", Runtime: RuntimeSpec{Kind: RuntimeSystemd, Systemd: &SystemdSpec{Unit: UnitConfig{Name: "ext.service"}}},
 		ListenPorts: []int{9000}}
-	s.Normalize(OriginRegistered, ops)
+	s.Normalize(OriginRegistered, defaults)
 	return s
 }
 
@@ -46,7 +48,7 @@ func TestValidateMatrix(t *testing.T) {
 		OriginManaged: managed,
 		OriginAdopted: func() Spec {
 			s := Spec{Name: "web", Runtime: RuntimeSpec{Kind: RuntimeSystemd, Systemd: &SystemdSpec{Exec: Exec{Argv: []string{"/usr/bin/web"}}, Unit: UnitConfig{Name: "legacy.service"}}}}
-			s.Normalize(OriginAdopted, ops)
+			s.Normalize(OriginAdopted, defaults)
 			return s
 		},
 		OriginRegistered: registered,

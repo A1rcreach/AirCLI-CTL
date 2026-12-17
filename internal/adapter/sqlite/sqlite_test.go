@@ -11,6 +11,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
 
 func open(t *testing.T) *DB {
@@ -32,7 +33,7 @@ func TestRegistration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	r := machine.Service{Name: "demo", Origin: "managed", Ref: machine.Ref{Kind: machine.RuntimeSystemd, Systemd: &machine.SystemdRef{Unit: "demo.service"}}, Revision: 1,
+	r := machine.Service{Name: "demo", Origin: "managed", Ref: machine.Ref{Kind: runtimes.Systemd, Systemd: &machine.SystemdRef{Unit: "demo.service"}}, Revision: 1,
 		Monitor: machine.Monitor{Paths: []string{}, Ports: []int{8080}}, Dirs: []string{"data"}}
 	must(db.Write(ctx, func(tx port.Tx) error { return tx.PutRegistration(r) }))
 	r.Revision = 2

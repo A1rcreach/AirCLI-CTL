@@ -175,7 +175,7 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `services` | `app/plan` 的 `service.register`、`service.forget`：名字、运行时对象引用 `ref`（运行时 kind 与 unit）、收编还是自管、生效的版本号；`app/registry` 读 | 不碰 |
 | `exec_log` | `app/dispatch` 调 `app/audit`：执行前写意图，写不进就拒绝；执行后写结果；带哈希链，链头定期经 `Anchor` 写进 journald | 不碰 |
 | `events` | `app/event` 记录、`app/outbox` 交给控制服务：操作提交、unit 状态变化、owned 偏差、扫描发现的变化；控制服务带游标来取，确认后游标前移 | 不碰 |
-| `fs_items`、`fs_scans` | `app/monitor`，数据来自 `TreeWatcher`、`TreeScanner`、`Observers`（容器挂载） | 不碰 |
+| `fs_items`、`fs_scans` | `app/monitor`，数据来自 `TreeWatcher`、`TreeScanner`、`Observers`（实现了 `PathReporter` 的观察器报告的挂载） | 不碰 |
 
 ### 6.2 每个原语对应的表
 

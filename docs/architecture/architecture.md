@@ -65,6 +65,7 @@ root（机器侧请求）── airctl ─────────────�
 | 层 | 名称 | 职责 | 包 | 可 import（internal） |
 |---|---|---|---|---|
 | **L0** | 契约 | op 名、请求/响应类型、`AIR-*` 码、帧格式、严格解码；错误种类；生成的接口契约与指纹（`internal/contract`，`control/app/wiring` 与 `control/server` 使用） | `internal/api`、`internal/contract`、`internal/fault` | 无（只标准库） |
+| **L0** | 运行时描述表 | 每个运行时（systemd、docker、kube）的种类、origin 与规则：有无 enabled 状态、能否 plain、哪些 origin 要服务目录、有无程序文件；`api.Runtimes` 原样导出，两面的领域、策略、CLI、契约生成都取这一份 | `internal/runtimes` | 无（只标准库） |
 | **L0** | 两面共用的输入规则 | 名称、路径、文本的校验；`secret://` 引用语法与版本路径规则；OpenSSH 公钥与 authorized_keys 语法（主机代理和控制服务都引用这一份） | `internal/validate`、`internal/secretref`、`internal/authkeys` | `fault`（secretref 另可 `validate`；authkeys 另可 `validate`、`primitive/sha256hex`） |
 | **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{access, account, audit, layout, machine, monitor, notify, sshd}` | `domain`、L0 |
 | **L2** | 端口 | 存储接口和数据类型 | `internal/port` | `domain`、L0 |
@@ -94,7 +95,7 @@ root（机器侧请求）── airctl ─────────────�
 | 控制面 L4.3 装配 | `internal/control/app/wiring`：拼 op 表、按模块收窄事务（`View`） | L4.1 用例 + `control/app/*` |
 | 控制面入口 | `internal/control/server` | `api`、`apiclient`、`control/*`、`primitive`、`fault` |
 
-两面之间只共享 `internal/api`（内部通道契约）、`internal/fault` 和 `internal/primitive/*`。archtest 规则 `control-imports`（控制面 import 了 `internal/{app,domain,port,adapter,daemon,spi,host}`）与 `daemon-imports`（数据面 import 了 `internal/control`）各报一种违规；控制面的领域与端口同样受纯度规则约束。组合根 `cmd/airctl` 可以同时组装两面。
+两面之间只共享 `internal/api`（内部通道契约）、`internal/runtimes`（运行时描述表）、`internal/fault` 和 `internal/primitive/*`。archtest 规则 `control-imports`（控制面 import 了 `internal/{app,domain,port,adapter,daemon,spi,host}`）与 `daemon-imports`（数据面 import 了 `internal/control`）各报一种违规；控制面的领域与端口同样受纯度规则约束。组合根 `cmd/airctl` 可以同时组装两面。
 
 ### 2.2 L4 内部子层
 
@@ -342,6 +343,7 @@ internal/
   contract/                 L0 生成的接口契约（contract.json、contract.ts，tools/apigen 写）与指纹
   i18n/                     L0 消息目录（嵌入的 en、zh-CN）
   fault/                    L0 错误种类
+  runtimes/                 L0 运行时描述表（种类、origin、每个运行时的规则；api.Runtimes 导出）
   validate/                 L0 两面共用的输入规则（名称、路径、文本）
   secretref/                L0 两面共用的 secret:// 引用语法
   authkeys/                 L0 两面共用的公钥与 authorized_keys 语法

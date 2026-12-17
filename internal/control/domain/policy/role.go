@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
 
 // Role is a role: the built-in admin (locked, no versions) and user
@@ -165,8 +166,8 @@ func CheckRules(classes map[string]Class, rules []Rule) error {
 			}
 		}
 		for _, rt := range r.Selector.Runtimes {
-			if rt != "systemd" && rt != "docker" && rt != "kube" {
-				return fmt.Errorf("rule %d: selector runtime %q (systemd|docker|kube)", i+1, rt)
+			if !runtimes.Known(rt) {
+				return fmt.Errorf("rule %d: selector runtime %q (%s)", i+1, rt, strings.Join(runtimes.Kinds(), "|"))
 			}
 		}
 	}

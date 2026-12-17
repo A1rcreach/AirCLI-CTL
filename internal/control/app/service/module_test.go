@@ -197,6 +197,8 @@ func (e events) Published(string) {}
 type machine struct {
 	obs   map[string]api.ServiceObservation
 	units map[string]bool
+	// hostRoots, when set, replace the default roots state.host answers.
+	hostRoots []api.ServiceRoot
 }
 
 func (m *machine) ServiceState(_ context.Context, p api.StateServiceParams) (api.StateServiceResult, error) {
@@ -273,9 +275,19 @@ func (m *machine) Object(context.Context, api.StateObjectParams) (api.StateObjec
 	return api.StateObjectResult{}, fault.New(fault.Unsupported, "the module tests have no runtime objects")
 }
 
+// roots are the host's service roots: the builtin default one and an
+// operator's managed root at a path of its own, laid out by group.
+func (m *machine) roots() []api.ServiceRoot {
+	if m.hostRoots != nil {
+		return m.hostRoots
+	}
+	return []api.ServiceRoot{{Name: "services", Path: "/aircreach/services", Pattern: "{service}", Mode: "managed", MonitorDefault: true, Default: true, Builtin: true},
+		{Name: "apps", Path: "/aircreach/teams/apps", Pattern: "{group}/{service}", Mode: "managed"}}
+}
+
 func (m *machine) Host(context.Context) (api.StateHostResult, error) {
 	return api.StateHostResult{Root: "/aircreach", OpsUser: "ops", OpsGroup: "ops", CredExec: "/usr/local/bin/airctl", ServiceBackups: "/aircreach/.airctl/backups/services", ServiceSecrets: "/aircreach/.airctl/secrets/services",
-		Roots: []api.ServiceRoot{{Name: "services", Path: "/aircreach/services", Pattern: "{service}", Mode: "managed", MonitorDefault: true, Builtin: true}}}, nil
+		Roots: m.roots(), DefaultHome: "services"}, nil
 }
 
 func (m *machine) BackupReadRange(context.Context, string, string, int64, int64) ([]byte, int64, error) {
@@ -355,7 +367,7 @@ var ops = svc.Identity{User: "ops", Group: "ops"}
 
 func spec(name string) svc.Spec {
 	s := svc.Spec{Name: name, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeSystemd, Systemd: &svc.SystemdSpec{Exec: svc.Exec{Argv: []string{"bin/" + name, "--port", "8080"}}}}}
-	s.Normalize(svc.OriginManaged, ops)
+	s.Normalize(svc.OriginManaged, svc.Defaults{Ops: ops, Home: "services"})
 	return s
 }
 

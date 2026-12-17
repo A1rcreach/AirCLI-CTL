@@ -3,7 +3,6 @@ package monitor
 import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -18,11 +17,11 @@ func (m *Module) items(c *module.Call) (any, error) {
 	default:
 		return nil, fault.New(fault.Invalid, "category must be service, explained, unregistered, group or ignored")
 	}
-	roots, err := m.roots(c.Ctx)
+	roots, err := m.Roots.Catalog(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	res := api.MonitorItemsResult{Roots: wireRoots(roots), Items: []api.MonitorItem{}, Objects: []api.DiscoveryObject{}}
+	res := api.MonitorItemsResult{Roots: module.WireRoots(roots), Items: []api.MonitorItem{}, Objects: []api.DiscoveryObject{}}
 	err = m.Store.Read(c.Ctx, func(tx Repo) error {
 		items, err := tx.ListItems(false)
 		if err != nil {
@@ -61,19 +60,6 @@ func (m *Module) items(c *module.Call) (any, error) {
 	}
 	m.objMu.Unlock()
 	return res, err
-}
-
-func wireRoots(roots []layout.ServiceRoot) []api.ServiceRoot {
-	out := make([]api.ServiceRoot, 0, len(roots))
-	for _, r := range roots {
-		ig := r.Ignore
-		if ig == nil {
-			ig = []string{}
-		}
-		out = append(out, api.ServiceRoot{Name: r.Name, Path: r.Path, Pattern: r.Pattern, Mode: string(r.Mode),
-			MonitorDefault: r.MonitorDefault, Ignore: ig, Builtin: r.Builtin})
-	}
-	return out
 }
 
 func scanInfo(s port.MonitorScan) api.MonitorScanInfo {

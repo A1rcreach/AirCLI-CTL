@@ -90,7 +90,7 @@ func (m *Module) composeImport(c *module.Call) (any, error) {
 		return nil, err
 	}
 	params, _ := json.Marshal(api.ExtServiceParams{Name: p.Name})
-	a, err := m.Machine.Ext(c.Ctx, api.ExtCall{Runtime: "docker", Name: api.ExtDockerComposeFiles, Service: p.Name, Params: params})
+	a, err := m.Machine.Ext(c.Ctx, api.ExtCall{Runtime: api.RuntimeDocker, Name: api.ExtDockerComposeFiles, Service: p.Name, Params: params})
 	if err != nil {
 		return nil, err
 	}

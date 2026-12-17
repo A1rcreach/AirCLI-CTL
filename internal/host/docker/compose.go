@@ -176,7 +176,8 @@ func composeNative(project string, ms []member) *spi.ComposeNative {
 			n.ConfigFiles = configFiles(d.Labels)
 		}
 		n.Members = append(n.Members, spi.ComposeMember{Component: m.service, Name: d.Name, ID: d.ID, Status: d.Status,
-			Health: d.Health, ExitCode: d.ExitCode, Image: d.Image, ConfigHash: d.Labels[ComposeConfigHash]})
+			Health: d.Health, ExitCode: d.ExitCode, RestartCount: d.RestartCount, Image: d.Image, ConfigHash: d.Labels[ComposeConfigHash],
+			Mounts: d.Mounts})
 	}
 	return n
 }

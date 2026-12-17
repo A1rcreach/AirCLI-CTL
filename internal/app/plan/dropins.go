@@ -37,7 +37,9 @@ type DropIns struct {
 	UnitFiles spi.UnitFiles
 	Units     spi.UnitControl
 	Store     port.UnitOfWork[port.RegistryRepo]
-	Root      string // the managed root an ExecStart program may live under
+	Root      string // the install root an ExecStart program may live under
+	// Roots places an exception service's directory (its floor).
+	Roots     port.RootCatalog
 	OpsUser   string
 	OpsGroup  string
 	Protected []string
@@ -126,7 +128,7 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 		if run, err = machine.CheckDropIn(p.Content, d.Root, slices.Contains(d.Privileged, reg.Name)); err != nil {
 			return nil, fault.New(fault.SafetyCheck, "drop-in of %s: %v", s.Target, err)
 		}
-		if err := d.floor(s.Target, reg, run); err != nil {
+		if err := d.floor(ctx, s.Target, reg, run); err != nil {
 			return nil, err
 		}
 		if fragment, base, err = d.fragment(ctx, s.Target); err != nil {
@@ -176,7 +178,7 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 // the account it names is the registered one, and an exception (root
 // included) runs only a sealed program from a root-owned service
 // directory.
-func (d *DropIns) floor(unit string, reg machine.Service, run machine.Run) error {
+func (d *DropIns) floor(ctx context.Context, unit string, reg machine.Service, run machine.Run) error {
 	if run.User != reg.RunUser || (reg.RunGroup != "" && run.Group != reg.RunGroup) {
 		return fault.New(fault.SafetyCheck, "drop-in of %s runs as %s:%s, the registration says %s:%s", unit, run.User, run.Group, reg.RunUser, reg.RunGroup)
 	}
@@ -191,7 +193,15 @@ func (d *DropIns) floor(unit string, reg machine.Service, run machine.Run) error
 			return fault.New(fault.SafetyCheck, "exception service %s: program is not sealed: %v", reg.Name, err)
 		}
 	}
-	fi, err := d.Files.Stat(reg.Dir(d.Root))
+	roots, err := d.Roots.Catalog(ctx)
+	if err != nil {
+		return err
+	}
+	dir, err := roots.ServiceDir(reg.Home, reg.Group, reg.Name)
+	if err != nil {
+		return err
+	}
+	fi, err := d.Files.Stat(dir)
 	if err != nil {
 		return err
 	}

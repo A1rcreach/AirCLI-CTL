@@ -34,8 +34,8 @@ func managedContainer(rec svc.Record) bool {
 const containerLabel = "airctl.service"
 
 // dockerCreate is the create extension's params for a record: binds
-// under the service directory below root.
-func dockerCreate(root string, s svc.Spec) api.DockerCreate {
+// under its service directory dir (svc.Roots.Dir).
+func dockerCreate(dir string, s svc.Spec) api.DockerCreate {
 	d := s.Runtime.Docker
 	out := api.DockerCreate{Container: d.Container, Image: d.Image, Command: append([]string{}, d.Command...), Env: envList(d.Env),
 		User: d.User, Ports: []api.DockerPortSpec{}, Mounts: []api.DockerMountSpec{}, Restart: d.Restart,
@@ -45,7 +45,7 @@ func dockerCreate(root string, s svc.Spec) api.DockerCreate {
 	}
 	for _, m := range d.Mounts {
 		if m.Type == "bind" {
-			m.Source = path.Join(svc.TargetDir(root, s), m.Source)
+			m.Source = path.Join(dir, m.Source)
 		}
 		out.Mounts = append(out.Mounts, api.DockerMountSpec(m))
 	}
@@ -67,7 +67,7 @@ func extStep(name, ext, expect string, params any) (api.Step, error) {
 	if err != nil {
 		return api.Step{}, err
 	}
-	return step(api.IntentServiceExt, name, expect, api.ExtStep{Runtime: "docker", Name: ext, Params: b})
+	return step(api.IntentServiceExt, name, expect, api.ExtStep{Runtime: api.RuntimeDocker, Name: ext, Params: b})
 }
 
 // installContainer creates and starts a managed service's container.
@@ -76,11 +76,15 @@ func (m *Module) installContainer(c *module.Call, rec svc.Record) (any, error) {
 	if rec.Installed {
 		return nil, fault.New(fault.Conflict, "service %s is installed: uninstall it, then install it again to apply its contract", name)
 	}
-	h, err := m.Machine.Host(c.Ctx)
+	_, h, err := m.ops(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	create, err := extStep(name, api.ExtDockerCreate, "", dockerCreate(h.Root, rec.Spec))
+	dir, err := h.Roots.Dir(rec.Spec)
+	if err != nil {
+		return nil, err
+	}
+	create, err := extStep(name, api.ExtDockerCreate, "", dockerCreate(dir, rec.Spec))
 	if err != nil {
 		return nil, err
 	}
@@ -174,11 +178,15 @@ func (m *Module) export(c *module.Call) (any, error) {
 	if !managedContainer(rec) {
 		return nil, fault.New(fault.Conflict, "service %s is not a container AirCreach creates (a managed docker service)", name)
 	}
-	h, err := m.Machine.Host(c.Ctx)
+	_, h, err := m.ops(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	d := dockerCreate(h.Root, rec.Spec)
+	dir, err := h.Roots.Dir(rec.Spec)
+	if err != nil {
+		return nil, err
+	}
+	d := dockerCreate(dir, rec.Spec)
 	return api.ServiceExportResult{Run: runCommand(d), Compose: composeFile(d)}, nil
 }
 

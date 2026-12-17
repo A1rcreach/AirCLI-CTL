@@ -310,14 +310,21 @@ func (b *Backend) native(ctx context.Context, c *client, kind string, w workload
 	n := &spi.KubeNative{UID: w.Metadata.UID, Namespace: w.Metadata.Namespace, Kind: kind, Name: w.Metadata.Name,
 		Replicas: replicas(kind, w), Ready: w.Status.ReadyReplicas, Updated: w.Status.UpdatedReplicas, Available: w.Status.AvailableReplicas,
 		Generation: w.Metadata.Generation, ObservedGeneration: w.Status.ObservedGeneration, Selector: labels(w.Spec.Selector),
-		Labels: w.Metadata.Labels, Images: []string{}, Pods: []spi.KubePod{}}
+		Labels: w.Metadata.Labels, Images: []string{}, Pods: []spi.KubePod{}, HostPaths: []string{}}
 	if kind == spi.KubeDaemonSet {
 		n.Ready, n.Updated, n.Available = w.Status.NumberReady, w.Status.UpdatedNumberScheduled, w.Status.NumberAvailable
 	}
 	n.ManagedBy, n.Helm = managedBy(w.Metadata)
-	for _, ct := range w.template().Spec.Containers {
+	t := w.template()
+	for _, ct := range t.Spec.Containers {
 		n.Images = append(n.Images, ct.Image)
 	}
+	for _, v := range t.Spec.Volumes {
+		if v.HostPath != nil && v.HostPath.Path != "" && !slices.Contains(n.HostPaths, v.HostPath.Path) {
+			n.HostPaths = append(n.HostPaths, v.HostPath.Path)
+		}
+	}
+	slices.Sort(n.HostPaths)
 	pods, err := b.pods(ctx, c, w.Metadata.Namespace, n.Selector)
 	if err != nil {
 		return nil, err

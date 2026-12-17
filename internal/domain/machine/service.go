@@ -6,6 +6,9 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -17,11 +20,14 @@ type Service struct {
 	Name string
 	// Home and Group place the service directory <root>/<home>/[<group>/]<name>
 	// in a managed service root (domain/layout); only a service with a
-	// directory has them (NeedsHome).
-	Home   string
-	Group  string
-	Origin string // managed|adopted|registered
-	Ref    Ref    // the object in its runtime
+	// directory has them (runtimes.NeedsHome).
+	Home  string
+	Group string
+	// ExpectDir is the directory the control service placed the service
+	// in; the roots must place it there (the plan executor checks).
+	ExpectDir string
+	Origin    string // managed|adopted|registered
+	Ref       Ref    // the object in its runtime
 	// Installed is whether airctl's artifact is on the unit.
 	Installed bool
 	Revision  int64 // the control service's revision (stored, never interpreted)
@@ -33,13 +39,6 @@ type Service struct {
 	Dirs      []string
 	UpdatedAt int64
 }
-
-// Runtimes.
-const (
-	RuntimeSystemd = "systemd"
-	RuntimeDocker  = "docker"
-	RuntimeKube    = "kube"
-)
 
 // Ref is the object a service is in its runtime: exactly the branch of
 // Kind is set.
@@ -85,12 +84,12 @@ func (r Ref) Unit() string {
 // Check validates the variant.
 func (r Ref) Check() error {
 	switch r.Kind {
-	case RuntimeSystemd:
+	case runtimes.Systemd:
 		if r.Systemd == nil || r.Docker != nil || r.Kube != nil {
 			return fmt.Errorf("a systemd reference names a unit only")
 		}
 		return validate.UnitName(r.Systemd.Unit)
-	case RuntimeDocker:
+	case runtimes.Docker:
 		if r.Docker == nil || r.Systemd != nil || r.Kube != nil {
 			return fmt.Errorf("a docker reference names a container only")
 		}
@@ -107,7 +106,7 @@ func (r Ref) Check() error {
 			return nil // no container yet (a managed service not installed) or no more (removed)
 		}
 		return validate.ContainerID(r.Docker.ID)
-	case RuntimeKube:
+	case runtimes.Kube:
 		k := r.Kube
 		if k == nil || r.Systemd != nil || r.Docker != nil {
 			return fmt.Errorf("a kube reference names a workload only")
@@ -145,31 +144,19 @@ type Monitor struct {
 	ExternalDeps []string `json:"external_deps"`
 }
 
-// Credential is one credential of a service and its secret.
-// Service origins.
-const (
-	OriginManaged    = "managed"
-	OriginAdopted    = "adopted"
-	OriginRegistered = "registered"
-)
-
-// NeedsHome reports whether a service of origin on runtime has a
-// directory in a managed service root: managed services (a container's
-// binds are its subdirectories) and adopted systemd services. Another
-// container, a workload or a registration keeps its own paths.
-func NeedsHome(origin, runtime string) bool {
-	return origin == OriginManaged || origin == OriginAdopted && runtime == RuntimeSystemd
-}
-
-// HasDir reports whether the service has a directory under the root.
+// HasDir reports whether the service has a directory in a managed
+// service root.
 func (s Service) HasDir() bool { return s.Home != "" }
 
-// Dir is the service directory ("" for a service without one).
-func (s Service) Dir(root string) string {
-	if !s.HasDir() {
+// Dir is the service directory as the roots place it ("" for a service
+// without one, or whose root is gone): the catalog's root computes it
+// (layout.ServiceRoot.Dir), never the service.
+func (s Service) Dir(roots layout.Catalog) string {
+	d, err := roots.ServiceDir(s.Home, s.Group, s.Name)
+	if err != nil {
 		return ""
 	}
-	return path.Join(root, s.Home, s.Group, s.Name)
+	return d
 }
 
 // Check validates a registration: the structure only; whether the run
@@ -179,15 +166,17 @@ func (s Service) Check() error {
 		return err
 	}
 	switch s.Origin {
-	case OriginManaged, OriginAdopted, OriginRegistered:
+	case runtimes.OriginManaged, runtimes.OriginAdopted, runtimes.OriginRegistered:
 	default:
 		return fmt.Errorf("service %s: unknown origin %q", s.Name, s.Origin)
 	}
-	switch need := NeedsHome(s.Origin, s.Ref.Kind); {
+	switch need := runtimes.NeedsHome(s.Origin, s.Ref.Kind); {
 	case need && s.Home == "":
 		return fmt.Errorf("service %s: a %s %s service lives in a service root (home)", s.Name, s.Origin, s.Ref.Kind)
-	case !need && (s.Home != "" || s.Group != ""):
-		return fmt.Errorf("service %s: a %s %s service has no service directory (no home or group)", s.Name, s.Origin, s.Ref.Kind)
+	case !need && (s.Home != "" || s.Group != "" || s.ExpectDir != ""):
+		return fmt.Errorf("service %s: a %s %s service has no service directory (no home, group or dir)", s.Name, s.Origin, s.Ref.Kind)
+	case need && (!path.IsAbs(s.ExpectDir) || path.Clean(s.ExpectDir) != s.ExpectDir || path.Base(s.ExpectDir) != s.Name):
+		return fmt.Errorf("service %s: directory %q is not a clean absolute path ending in the service's name", s.Name, s.ExpectDir)
 	case need:
 		if err := validate.ServiceHome(s.Home); err != nil {
 			return fmt.Errorf("service %s: %w", s.Name, err)

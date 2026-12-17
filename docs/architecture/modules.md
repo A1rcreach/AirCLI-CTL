@@ -388,7 +388,7 @@ type Item struct {
 	UID, GID, Mode   uint32
 	IsDir            bool
 }
-type DepSource string // process.exe | process.cwd | process.fd | container.mount | spec
+type DepSource string // process.exe | process.cwd | process.fd | runtime.mount | spec
 type ExternalDep struct {
 	Item, Path string
 	Source     DepSource
@@ -461,7 +461,9 @@ type Observers interface{ Observer(kind RuntimeKind) (Observer, error) } // Obse
 
 ### 3.8 服务根与 Docker 自动发现
 
-- **服务根**（`domain/layout.ServiceRoot`，主机代理 `layout.roots` 持有，经 `state.host` 结果的 `roots` 交给控制服务）：唯一内建根 `services`（`<root>/services`，pattern `{service}`，managed，默认监控），常量 `BuiltinServiceRoot`。其余根是管理员用 `service.discovery.config.set` 自建的（managed 或只扫描的 watch，pattern 可带一到两级 `{group}`）。没有 ServiceKinds、没有 `kind` 字段与别名、没有额外扫描目录。
+- **服务根**（`domain/layout.ServiceRoot`，主机代理 `app/layout` 持有并实现 `port.RootCatalog`，经 `state.host` 结果的 `roots` 与 `default_home` 交给控制服务）：两个独立标记——`default`（新服务不写 home 时落到哪个根；恰好一个，必须是 managed，可切换）与 `builtin`（安装时建的根，受保护：不能删除、不能改路径、不能变成 watch；只由主机代理带过来，客户端不能设）。全新安装只有 `services`（`<root>/services`，pattern `{service}`，managed，default + builtin，默认监控）；初始根表 `layout.DefaultRoots` 与内建根名 `layout.BuiltinRoot` 只有 `app/layout` 与 `app/install` 可以引用（archtest `root-bootstrap`），其它代码只读已配置的根（`layout.Catalog`）。其余根是管理员用 `service.discovery.config.set` 自建的：managed 根可以放在安装根之下的任意路径（不再要求 `<root>/<name>`，特权建目录仍限在 AirCreach 树内），watch 根只扫描；pattern 可带一到两级 `{group}`。服务目录只由 `ServiceRoot.Dir`（主机代理 `Catalog.ServiceDir`，控制服务 `service.Roots.Dir`）算出：控制服务在登记步骤带上 `dir`，主机代理按自己的根表核对，不一致即 `AIR-SAFETY-CHECK`。卸载只清理内建根。没有 ServiceKinds、没有 `kind` 字段与别名、没有额外扫描目录。
+- **运行时描述表**（L0 `internal/runtimes`，`api.Runtimes` 原样导出，契约 `runtimes` 与 `RuntimeKind`）：每个运行时的种类、有无 enabled 状态、能否是 plain、哪些 origin 要服务目录、有无程序文件。主机领域、控制领域、策略、CLI 都从这里取运行时常量与规则，不再各写一份；控制领域的 `service.RuntimeTraits` 按运行时给出校验、规范化、身份、登记目录与程序路径（测试保证每个运行时都有完整 traits）；SPI 保留自己的 `spi.RuntimeKind`，由测试对齐描述表。
+- **运行时报告路径**（可选 `spi.PathReporter`：`ObservedPaths(Observation)`）：Docker 后端报告容器与 compose 每个成员的 bind/volume 挂载，kube 后端报告 pod 模板的 hostPath 卷；监控对实现了它的观察器统一取路径（来源 `runtime.mount`），不再按运行时特判。compose 成员带 `mounts` 与 `restart_count`，健康检查的重启数是成员之和。
 - **统一归属**（`domain/discovery.Resolve`，R1–R8）：根下每个条目按序归属——服务目录 → 服务声明的路径或派生锚点（Docker 绑定目录、compose 工作目录；多对一允许）→ 未登记的运行时对象（compose 项目整体认领成员与其锚点，拆分的项目按成员认领）→ 分组目录 → 忽略模式 → `unregistered`。根之外的条目只合成一条 `layout` 提示。
 - **对象独占**（`control/app/service.Adopter`）：一个 compose 项目或独立容器只属于一个服务；项目被认领时其成员容器不能再单独登记，成员被认领时项目不能整体登记。收养、登记与自动发现共用这一个判定。
 - **自动发现**（`control/app/discovery`，控制面 L4.1）：每 30 秒一轮，读 `service.candidates`（含每个运行时是否列出成功）与记录，`control/domain/discovery.Make` 出计划。模式 `discovery.docker.mode`：`auto`（默认，登记）/`suggest`（只列在 `service.discovery.pending`）/`off`。对象连续可见满 `stable_seconds` 才登记；`exclude_names`、`include_stopped`、忽略表（`service.discovery.ignore`）过滤。每一步都是内部请求 `service.discovery.sync`（主体 `system:discovery`，reason `auto-discover`），与普通请求走同一条授权、审计、plan 路径：

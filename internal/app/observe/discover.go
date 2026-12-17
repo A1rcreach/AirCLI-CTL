@@ -1,10 +1,7 @@
 package observe
 
 import (
-	"context"
-
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -31,18 +28,4 @@ func strs(s []string) []string {
 		return []string{}
 	}
 	return s
-}
-
-// Roots answers the service roots (app/layout).
-type Roots interface {
-	Roots(ctx context.Context) ([]layout.ServiceRoot, error)
-}
-
-func wireRoots(rs []layout.ServiceRoot) []api.ServiceRoot {
-	out := make([]api.ServiceRoot, 0, len(rs))
-	for _, r := range rs {
-		out = append(out, api.ServiceRoot{Name: r.Name, Path: r.Path, Pattern: r.Pattern, Mode: string(r.Mode), MonitorDefault: r.MonitorDefault,
-			Ignore: strs(r.Ignore), Builtin: r.Builtin})
-	}
-	return out
 }

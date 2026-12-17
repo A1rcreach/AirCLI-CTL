@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -51,19 +53,9 @@ func (s Spec) Validate(origin Origin) error {
 	if err := s.validateHome(origin); err != nil {
 		return err
 	}
-	switch {
-	case s.Runtime.Systemd != nil:
-		if err := s.Runtime.Systemd.validate(s.Name, origin); err != nil {
-			return err
-		}
-	case s.Runtime.Docker != nil:
-		if err := s.Runtime.Docker.validate(s.Name, origin); err != nil {
-			return err
-		}
-	case s.Runtime.Kube != nil:
-		if err := s.Runtime.Kube.validate(origin); err != nil {
-			return err
-		}
+	t, _ := Traits(s.Runtime.Kind) // known: the runtime part checked above
+	if err := t.ValidateBranch(s, origin); err != nil {
+		return err
 	}
 	if err := s.Desired.Validate(origin, s.Runtime.Kind); err != nil {
 		return err
@@ -78,7 +70,7 @@ func (s Spec) validateHome(origin Origin) error {
 	need := NeedsHome(origin, s.Runtime.Kind)
 	switch {
 	case need && s.Home == "":
-		return validate.Invalid("a %s %s service lives in a service root: set home (e.g. services)", origin, s.Runtime.Kind)
+		return validate.Invalid("a %s %s service lives in a managed service root: set home", origin, s.Runtime.Kind)
 	case !need && (s.Home != "" || s.Group != ""):
 		return validate.Invalid("a %s %s service has no service directory: leave home and group empty", origin, s.Runtime.Kind)
 	case !need:
@@ -94,44 +86,13 @@ func (s Spec) validateHome(origin Origin) error {
 }
 
 // Origins lists the valid origins.
-var Origins = map[Origin]bool{OriginManaged: true, OriginAdopted: true, OriginRegistered: true}
-
-// validate checks exactly the branch of Kind is set.
-func (r RuntimeSpec) validate() error {
-	switch r.Kind {
-	case RuntimeSystemd:
-		if r.Systemd == nil || r.Docker != nil || r.Kube != nil {
-			return validate.Invalid("a systemd service has its systemd part only")
-		}
-		return nil
-	case RuntimeDocker:
-		if r.Docker == nil || r.Systemd != nil || r.Kube != nil {
-			return validate.Invalid("a docker service has its docker part only")
-		}
-		if d := r.Docker; d.Project != "" {
-			if d.Container != "" || d.ID != "" || d.Restart != "" || d.Created() {
-				return validate.Invalid("a compose project service names its project only")
-			}
-			return validate.ComposeProject(d.Project)
-		}
-		if err := validate.ContainerName(r.Docker.Container); err != nil {
-			return err
-		}
-		if !restartPolicyRe.MatchString(r.Docker.Restart) {
-			return validate.Invalid("invalid restart policy %q (no|always|unless-stopped|on-failure[:N])", r.Docker.Restart)
-		}
-		if r.Docker.ID == "" {
-			return nil
-		}
-		return validate.ContainerID(r.Docker.ID)
-	case RuntimeKube:
-		if r.Kube == nil || r.Systemd != nil || r.Docker != nil {
-			return validate.Invalid("a kube service has its kube part only")
-		}
-		return nil
+var Origins = func() map[Origin]bool {
+	out := map[Origin]bool{}
+	for _, o := range runtimes.Origins {
+		out[Origin(o)] = true
 	}
-	return validate.Invalid("invalid runtime %q (systemd|docker|kube)", r.Kind)
-}
+	return out
+}()
 
 // validate checks a systemd service for origin (the matrix of
 // docs/architecture/modules.md §1.3): every service names its unit.

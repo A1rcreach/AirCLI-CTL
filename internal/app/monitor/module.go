@@ -19,7 +19,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/discovery"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
@@ -54,17 +53,12 @@ type Services interface {
 	Resource(ctx context.Context, name string) (access.Resource, error)
 }
 
-// Roots is what the monitor reads of the service roots.
-type Roots interface {
-	Roots(ctx context.Context) ([]layout.ServiceRoot, error)
-}
-
 // Module is the monitor use-case module.
 type Module struct {
 	Env      module.Env
 	Store    port.UnitOfWork[Repo]
 	Services Services
-	Roots    Roots
+	Roots    port.RootCatalog
 	Watcher  spi.TreeWatcher
 	Scanner  spi.TreeScanner
 	Procs    spi.Processes
@@ -169,8 +163,8 @@ func (m *Module) watch(wctx context.Context) <-chan spi.TreeEvent {
 		depth int
 	}
 	targets := []target{{m.Env.Layout.Root, 1}}
-	if roots, err := m.roots(wctx); err == nil {
-		for _, r := range roots {
+	if cat, err := m.Roots.Catalog(wctx); err == nil {
+		for _, r := range cat.Roots() {
 			targets = append(targets, target{r.Path, r.Depth()})
 		}
 	}

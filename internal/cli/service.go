@@ -131,7 +131,7 @@ func (e *env) serviceCreate() *cobra.Command {
 		RunE: func(cmd *cobra.Command, a []string) error {
 			req := s
 			unitCfg := sd
-			req.Runtime = api.RuntimeSpec{Kind: "systemd", Systemd: &unitCfg}
+			req.Runtime = api.RuntimeSpec{Kind: api.RuntimeSystemd, Systemd: &unitCfg}
 			if fromFile != "" {
 				var err error
 				if req, err = readSpec(fromFile); err != nil {
@@ -144,7 +144,7 @@ func (e *env) serviceCreate() *cobra.Command {
 			req.Name = a[0]
 			var err error
 			switch {
-			case runtime == "docker" && fromFile == "":
+			case runtime == api.RuntimeDocker && fromFile == "":
 				if len(sd.Exec.Argv) > 0 || sd.Exec.WorkingDir != "" || len(envPaths) > 0 || len(creds) > 0 || sd.Run != (api.RunIdentity{}) || len(sd.Unit.ReadWritePaths) > 0 || sd.Unit.Hardening != "" {
 					return usagef("--exec, --workdir, --env-path, --credential, --run-user, --run-group, --rw-path and --hardening are for a systemd service")
 				}
@@ -159,9 +159,9 @@ func (e *env) serviceCreate() *cobra.Command {
 				if d.Mounts, err = dockerMounts(mounts); err != nil {
 					return err
 				}
-				req.Runtime = api.RuntimeSpec{Kind: "docker", Docker: &d}
+				req.Runtime = api.RuntimeSpec{Kind: api.RuntimeDocker, Docker: &d}
 				return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req, Monitor: mon}, fmt.Sprintf("create service %s?", a[0]))
-			case runtime != "systemd" && runtime != "docker":
+			case runtime != api.RuntimeSystemd && runtime != api.RuntimeDocker:
 				return usagef("--runtime is systemd or docker")
 			case dk.Image != "" || len(dk.Command) > 0 || dk.User != "" || len(ports) > 0 || len(mounts) > 0:
 				return usagef("--image, --cmd, --container-user, --publish and --mount are for --runtime docker")
@@ -187,7 +187,7 @@ func (e *env) serviceCreate() *cobra.Command {
 			return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req, Monitor: mon}, fmt.Sprintf("create service %s?", a[0]))
 		}})
 	f := c.Flags()
-	f.StringVar(&s.Home, "home", "", "service root the service directory lives in (default services; see service discovery root list)")
+	f.StringVar(&s.Home, "home", "", "managed service root the service directory lives in (default: the default root; see service discovery root list)")
 	f.StringVar(&s.Group, "group", "", "group directory within the root (a/b at most; the root's pattern decides how many levels)")
 	f.StringVar(&s.Description, "description", "", "description")
 	f.StringArrayVar(&sd.Exec.Argv, "exec", nil, "argv element (repeat for each argument; argv[0] absolute or relative to the service dir)")
@@ -200,7 +200,7 @@ func (e *env) serviceCreate() *cobra.Command {
 	f.StringArrayVar(&sd.Unit.ReadWritePaths, "rw-path", nil, "writable directory relative to the service dir (repeatable)")
 	f.StringVar(&sd.Unit.Hardening, "hardening", "", "strict (default) | relaxed (needs a sandbox grant)")
 	f.StringArrayVar(&creds, "credential", nil, "NAME=REF[,deliver=file|env:KEY|arg:N]: deliver the referenced secret (repeatable)")
-	f.StringVar(&runtime, "runtime", "systemd", "systemd | docker (a container airctl creates)")
+	f.StringVar(&runtime, "runtime", api.RuntimeSystemd, "systemd | docker (a container airctl creates)")
 	f.StringVar(&dk.Image, "image", "", "docker: the image (present on the engine: runtime ext docker image pull)")
 	f.StringArrayVar(&dk.Command, "cmd", nil, "docker: command element (repeatable)")
 	f.StringVar(&dk.User, "container-user", "", "docker: the user inside the container")
@@ -451,15 +451,15 @@ func (e *env) serviceCmd() *cobra.Command {
 			case len(req.Env) > 0 && adoptProcess == 0:
 				return usagef("--env keeps a variable of an adopted process")
 			case len(a) == 1:
-				req.Source, req.Ref, what = "unit", api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: a[0]}}, "unit "+a[0]
+				req.Source, req.Ref, what = "unit", api.RuntimeRef{Kind: api.RuntimeSystemd, Systemd: &api.SystemdRef{Unit: a[0]}}, "unit "+a[0]
 			case adoptContainer != "":
-				req.Source, req.Ref, what = "container", api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: adoptContainer}}, "container "+adoptContainer
+				req.Source, req.Ref, what = "container", api.RuntimeRef{Kind: api.RuntimeDocker, Docker: &api.DockerRef{Name: adoptContainer}}, "container "+adoptContainer
 			case adoptWorkload != "":
 				k, err := workloadRef(adoptWorkload)
 				if err != nil {
 					return err
 				}
-				req.Source, req.Ref, what = "workload", api.RuntimeRef{Kind: "kube", Kube: k}, "workload "+adoptWorkload
+				req.Source, req.Ref, what = "workload", api.RuntimeRef{Kind: api.RuntimeKube, Kube: k}, "workload "+adoptWorkload
 			default:
 				req.Source, req.Process, what = "process", &api.ProcessRef{PID: adoptProcess}, fmt.Sprintf("process %d", adoptProcess)
 			}
@@ -480,7 +480,7 @@ func (e *env) serviceCmd() *cobra.Command {
 			}, &r)
 		}})
 	adopt.Flags().StringVar(&ap.Name, "name", "", "service name")
-	adopt.Flags().StringVar(&ap.Home, "home", "", "service root a handed-over process's service lives in (default services)")
+	adopt.Flags().StringVar(&ap.Home, "home", "", "managed service root a handed-over process's service lives in (default: the default root)")
 	adopt.Flags().StringVar(&ap.Group, "group", "", "group directory of a handed-over process's service")
 	adopt.Flags().StringVar(&adoptContainer, "container", "", "adopt this docker container (by name; again after it was recreated)")
 	adopt.Flags().StringVar(&adoptWorkload, "workload", "", "adopt this Kubernetes workload (namespace/deployment|statefulset|daemonset/name; again after it was created anew)")
@@ -503,17 +503,17 @@ func (e *env) serviceCmd() *cobra.Command {
 			case n != 1:
 				return usagef("name exactly one of --unit, --container, --compose and --workload")
 			case regUnit != "":
-				req.Ref = api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: regUnit}}
+				req.Ref = api.RuntimeRef{Kind: api.RuntimeSystemd, Systemd: &api.SystemdRef{Unit: regUnit}}
 			case regContainer != "":
-				req.Ref = api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: regContainer}}
+				req.Ref = api.RuntimeRef{Kind: api.RuntimeDocker, Docker: &api.DockerRef{Name: regContainer}}
 			case regCompose != "":
-				req.Ref = api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Project: regCompose}}
+				req.Ref = api.RuntimeRef{Kind: api.RuntimeDocker, Docker: &api.DockerRef{Project: regCompose}}
 			default:
 				k, err := workloadRef(regWorkload)
 				if err != nil {
 					return err
 				}
-				req.Ref = api.RuntimeRef{Kind: "kube", Kube: k}
+				req.Ref = api.RuntimeRef{Kind: api.RuntimeKube, Kube: k}
 			}
 			return e.write(api.OpServiceRegister, req, fmt.Sprintf("register %s?", a[0]))
 		}})

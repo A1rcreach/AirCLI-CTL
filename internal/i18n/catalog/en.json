@@ -191,7 +191,7 @@
  "cli.cmd.airctl.service.discovery": "service roots, directory attribution and Docker discovery",
  "cli.cmd.airctl.service.discovery.config": "service roots (builtin: services)",
  "cli.cmd.airctl.service.discovery.config.get": "list the service roots (admin)",
- "cli.cmd.airctl.service.discovery.config.set": "add, replace (--add) or remove (--remove) a service root (admin)",
+ "cli.cmd.airctl.service.discovery.config.set": "add, replace (--add) or remove (--remove) a service root, or make one the default (--default) (admin)",
  "cli.cmd.airctl.service.discovery.ignore": "keep Docker discovery off an object (compose/<project> or container/<name>; admin)",
  "cli.cmd.airctl.service.discovery.items": "what lives in the service roots and how each entry is attributed (admin)",
  "cli.cmd.airctl.service.discovery.pending": "what Docker discovery sees and does with each object (admin)",

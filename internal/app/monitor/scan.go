@@ -29,16 +29,11 @@ func (m *Module) services(ctx context.Context) ([]machine.Service, error) {
 	return m.Services.All(ctx)
 }
 
-func (m *Module) roots(ctx context.Context) ([]layout.ServiceRoot, error) {
-	if m.Roots == nil {
-		return m.Env.Layout.DefaultRoots(), nil
-	}
-	return m.Roots.Roots(ctx)
-}
-
-// resolved is one attribution of the service roots: the items, the
-// runtime objects and the layout hint about the root itself.
+// resolved is one attribution of the service roots: the roots it was
+// made against, the items, the runtime objects and the layout hint
+// about the root itself.
 type resolved struct {
+	roots  layout.Catalog
 	items  []dm.Item
 	layout []dm.Finding
 }
@@ -48,10 +43,11 @@ type resolved struct {
 // (discovery.Resolve). A root whose directory does not exist yet (a
 // managed root before its first service) has no entries.
 func (m *Module) resolve(ctx context.Context, recs []machine.Service) (resolved, error) {
-	roots, err := m.roots(ctx)
+	cat, err := m.Roots.Catalog(ctx)
 	if err != nil {
 		return resolved{}, err
 	}
+	roots := cat.Roots()
 	var entries []discovery.Entry
 	for _, r := range roots {
 		raw, err := m.Scanner.Items(ctx, r.Path, r.Depth())
@@ -77,7 +73,7 @@ func (m *Module) resolve(ctx context.Context, recs []machine.Service) (resolved,
 	m.objMu.Lock()
 	m.objects = res.Objects
 	m.objMu.Unlock()
-	return resolved{items: dm.Items(res.Dirs), layout: dm.LayoutFinding(m.Env.Layout.Root, topPaths, roots)}, nil
+	return resolved{roots: cat, items: dm.Items(res.Dirs), layout: dm.LayoutFinding(m.Env.Layout.Root, topPaths, cat)}, nil
 }
 
 // objectsSeen lists the compose projects and containers of the ready
@@ -185,9 +181,9 @@ func (m *Module) Full(ctx context.Context) (api.MonitorScanInfo, error) {
 			info.Complete = false
 		}
 	}
-	deps, strays := m.observe(ctx, items, recs)
+	deps, strays := m.observe(ctx, res.roots, items, recs)
 	fs = append(fs, dm.DepFindings(deps)...)
-	fs = append(fs, dm.ListenerFindings(strays, recs, m.Env.Layout.Root)...)
+	fs = append(fs, dm.ListenerFindings(strays, recs, m.Env.Layout.Root, res.roots)...)
 	fs = append(fs, dm.UnitFindings(m.unitRefs(ctx), recs, m.Env.Layout.Root)...)
 	for _, r := range recs {
 		if r.Monitor.Enabled {
@@ -264,9 +260,32 @@ func (m *Module) observeRef(ctx context.Context, r machine.Ref) (spi.Observation
 	return o.Observe(ctx, module.BackendRef(r))
 }
 
-// observe gathers external dependencies (processes, container mounts, specs)
+// hostPaths are the host paths a service's runtime object uses, as its
+// runtime reports them (spi.PathReporter: container and compose mounts,
+// a workload's hostPath volumes); none for a runtime that reports none
+// or an object that is gone.
+func (m *Module) hostPaths(ctx context.Context, r machine.Ref) []spi.HostPath {
+	if m.Observers == nil || r.Kind == "" {
+		return nil
+	}
+	o, err := m.Observers.Observer(spi.RuntimeKind(r.Kind))
+	if err != nil {
+		return nil
+	}
+	pr, ok := o.(spi.PathReporter)
+	if !ok {
+		return nil
+	}
+	ob, err := o.Observe(ctx, module.BackendRef(r))
+	if err != nil {
+		return nil
+	}
+	return pr.ObservedPaths(ob)
+}
+
+// observe gathers external dependencies (processes, runtime mounts, specs)
 // and listening processes running from below the root.
-func (m *Module) observe(ctx context.Context, items []dm.Item, recs []machine.Service) ([]dm.ExternalDep, []dm.StrayListener) {
+func (m *Module) observe(ctx context.Context, roots layout.Catalog, items []dm.Item, recs []machine.Service) ([]dm.ExternalDep, []dm.StrayListener) {
 	root := m.Env.Layout.Root
 	itemOf := map[string]dm.Item{} // service name → its item
 	unitOf := map[string]string{}  // unit → service
@@ -277,7 +296,7 @@ func (m *Module) observe(ctx context.Context, items []dm.Item, recs []machine.Se
 		if u := r.Ref.Unit(); u != "" {
 			unitOf[u] = r.Name
 		}
-		it := dm.Item{Path: r.Dir(root), Root: r.Home, Group: r.Group, Name: r.Name, Category: dm.Service, Services: []string{r.Name}}
+		it := dm.Item{Path: r.Dir(roots), Root: r.Home, Group: r.Group, Name: r.Name, Category: dm.Service, Services: []string{r.Name}}
 		itemOf[r.Name] = it
 	}
 	observed := map[string][]dm.ObservedPath{} // item path → paths
@@ -338,17 +357,8 @@ func (m *Module) observe(ctx context.Context, items []dm.Item, recs []machine.Se
 		if r.Program != "" {
 			addObs(it, dm.ObservedPath{Path: r.Program, Source: dm.FromSpec, Detail: "program"})
 		}
-		if r.Ref.Docker == nil {
-			continue
-		}
-		ob, err := m.observeRef(ctx, r.Ref)
-		if err != nil || ob.Native.Docker == nil {
-			continue
-		}
-		for _, mt := range ob.Native.Docker.Mounts {
-			if mt.Type == "bind" || mt.Type == "volume" {
-				addObs(it, dm.ObservedPath{Path: mt.Source, Source: dm.FromContainer, Detail: "container " + r.Ref.Docker.Name})
-			}
+		for _, hp := range m.hostPaths(ctx, r.Ref) {
+			addObs(it, dm.ObservedPath{Path: hp.Path, Source: dm.FromRuntime, Detail: hp.Detail})
 		}
 	}
 	var deps []dm.ExternalDep

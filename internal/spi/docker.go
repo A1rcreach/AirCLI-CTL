@@ -25,7 +25,9 @@ type ComposeMember struct {
 	Component, Name, ID string
 	Status, Health      string
 	ExitCode            int
+	RestartCount        int
 	Image, ConfigHash   string
+	Mounts              []DockerMount
 }
 
 // DockerNative is a container as the Engine API's inspect reports it.

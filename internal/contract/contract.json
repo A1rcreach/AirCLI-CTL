@@ -5779,6 +5779,38 @@
    "read": "related"
   }
  ],
+ "runtimes": [
+  {
+   "kind": "systemd",
+   "has_enabled": true,
+   "plain": true,
+   "home_origins": [
+    "managed",
+    "adopted"
+   ],
+   "artifact": true
+  },
+  {
+   "kind": "docker",
+   "has_enabled": false,
+   "no_enabled": "a container has no enabled state (its restart policy decides)",
+   "plain": false,
+   "home_origins": [
+    "managed"
+   ],
+   "artifact": false
+  },
+  {
+   "kind": "kube",
+   "has_enabled": false,
+   "no_enabled": "a Kubernetes workload has no enabled state (it runs while it exists)",
+   "plain": false,
+   "home_origins": [
+    "managed"
+   ],
+   "artifact": false
+  }
+ ],
  "types": {
   "AccessCheckItem": [
    {
@@ -7652,6 +7684,13 @@
     "optional": false
    },
    {
+    "name": "restart_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
     "name": "image",
     "type": {
      "kind": "string"
@@ -7664,6 +7703,17 @@
      "kind": "string"
     },
     "optional": true
+   },
+   {
+    "name": "mounts",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DockerMount"
+     }
+    },
+    "optional": false
    }
   ],
   "ComposeNative": [
@@ -11049,6 +11099,16 @@
     "name": "labels",
     "type": {
      "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "host_paths",
+    "type": {
+     "kind": "array",
      "elem": {
       "kind": "string"
      }
@@ -16136,6 +16196,13 @@
     "optional": false
    },
    {
+    "name": "default",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
     "name": "builtin",
     "type": {
      "kind": "boolean"
@@ -17353,6 +17420,13 @@
      }
     },
     "optional": false
+   },
+   {
+    "name": "default_home",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
    }
   ],
   "StateLogsParams": [
@@ -18220,7 +18294,6 @@
   ]
  },
  "constants": {
-  "BuiltinServiceRoot": "services",
   "ChannelCTL": "ctl",
   "ChannelRemote": "remote",
   "SessionChannelPath": "/api/session/channel",

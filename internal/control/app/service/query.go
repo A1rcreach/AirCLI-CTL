@@ -59,13 +59,13 @@ func (m *Module) observed(ctx context.Context, names ...string) (map[string]api.
 
 // info builds the API view of a record with its live state (ok false: the
 // host agent could not be asked).
-func (m *Module) info(r svc.Record, apps svc.Grants, ops svc.Identity, root string, o api.ServiceObservation, ok bool, phaseSince int64) api.ServiceInfo {
+func (m *Module) info(r svc.Record, apps svc.Grants, ops svc.Identity, roots svc.Roots, o api.ServiceObservation, ok bool, phaseSince int64) api.ServiceInfo {
 	s := r.Spec
 	si := api.ServiceInfo{Name: s.Name, Home: s.Home, Group: s.Group, Auto: r.Auto, Pinned: r.Pinned, Origin: string(r.Origin), Runtime: string(s.Runtime.Kind), Ref: wireRef(s),
 		Installed: r.Installed, Revision: r.Revision, ChangedAt: max(r.UpdatedAt, phaseSince), Privileged: !svc.Classify(r, apps.Kinds(), ops).Plain, Note: r.Note,
 		Ports: s.ListenPorts, DependsOn: s.DependsOn}
 	if r.Renders() {
-		si.Target = svc.TargetDir(root, s)
+		si.Target, _ = roots.Dir(s)
 	} else {
 		si.Target = strings.Join(r.Monitor.Paths, ",")
 	}
@@ -104,7 +104,7 @@ func (m *Module) infos(ctx context.Context) ([]api.ServiceInfo, []svc.Record, ap
 	out := []api.ServiceInfo{}
 	for _, r := range recs {
 		o, ok := obs[r.Name()]
-		out = append(out, m.info(r, apps[r.Name()], ops, h.Root, o, ok && oerr == nil, since[r.Name()]))
+		out = append(out, m.info(r, apps[r.Name()], ops, h.Roots, o, ok && oerr == nil, since[r.Name()]))
 	}
 	return out, recs, st, nil
 }
@@ -147,7 +147,7 @@ func (m *Module) one(ctx context.Context, rec svc.Record, apps svc.Grants) (api.
 	}
 	obs, _, oerr := m.observed(ctx, rec.Name())
 	o, ok := obs[rec.Name()]
-	return m.info(rec, apps, ops, h.Root, o, ok && oerr == nil, since[rec.Name()]), o, nil
+	return m.info(rec, apps, ops, h.Roots, o, ok && oerr == nil, since[rec.Name()]), o, nil
 }
 
 func (m *Module) status(c *module.Call) (any, error) {
@@ -187,12 +187,12 @@ func (m *Module) show(c *module.Call) (any, error) {
 }
 
 // expected is what the installed record means on this machine.
-func expected(rec svc.Record, h api.StateHostResult, o api.ServiceObservation) api.ServiceExpected {
+func expected(rec svc.Record, h host, o api.ServiceObservation) api.ServiceExpected {
 	e := api.ServiceExpected{UID: -1, GID: -1}
 	if rec.Installed {
 		e.InstalledDigest = rec.ArtifactDigest
-		if rec.Renders() {
-			e.ExecStart = svc.LaunchArgv(h.Root, h.CredExec, rec.Spec)
+		if dir, err := h.Roots.Dir(rec.Spec); rec.Renders() && err == nil {
+			e.ExecStart = svc.LaunchArgv(dir, h.CredExec, rec.Spec)
 		}
 	}
 	if rec.Spec.RunAs().User != "" && o.Name != "" {

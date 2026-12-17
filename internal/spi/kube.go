@@ -32,6 +32,9 @@ type KubeNative struct {
 	HPA, ManagedBy string
 	Helm           bool
 	Labels         map[string]string
+	// HostPaths are the node paths its pod template mounts (hostPath
+	// volumes), sorted.
+	HostPaths []string
 }
 
 // KubePod is one pod of a workload.

@@ -7,10 +7,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/discovery"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
 
 func rec(home, name string, mut func(*machine.Service)) machine.Service {
-	r := machine.Service{Name: name, Home: home, Origin: machine.OriginManaged}
+	r := machine.Service{Name: name, Home: home, Origin: runtimes.OriginManaged}
 	if mut != nil {
 		mut(&r)
 	}
@@ -22,7 +23,7 @@ func rec(home, name string, mut func(*machine.Service)) machine.Service {
 func TestItemsAndUnregistered(t *testing.T) {
 	l := layout.Layout{Root: "/r"}
 	recs := []machine.Service{rec("services", "a", nil)}
-	res := discovery.Resolve(discovery.Input{Root: "/r", Roots: l.DefaultRoots(), Services: recs, Entries: []discovery.Entry{
+	res := discovery.Resolve(discovery.Input{Root: "/r", Roots: layout.DefaultRoots(l), Services: recs, Entries: []discovery.Entry{
 		{Root: "services", Rel: "a", Path: "/r/services/a", IsDir: true},
 		{Root: "services", Rel: "b", Path: "/r/services/b", IsDir: true},
 		{Root: "services", Rel: ".cache", Path: "/r/services/.cache", IsDir: true},
@@ -44,7 +45,7 @@ func TestItemsAndUnregistered(t *testing.T) {
 // Entries directly under the root give one layout hint, not a finding
 // each; AirCreach's own directory and the service roots never count.
 func TestLayoutFinding(t *testing.T) {
-	roots := layout.Layout{Root: "/r"}.DefaultRoots()
+	roots := layout.NewCatalog(layout.DefaultRoots(layout.Layout{Root: "/r"}))
 	if fs := LayoutFinding("/r", []string{"/r/.airctl", "/r/services", "/r/.hidden"}, roots); len(fs) != 0 {
 		t.Fatalf("clean root: %+v", fs)
 	}
@@ -108,8 +109,8 @@ func TestEntryFindingsAndKeys(t *testing.T) {
 
 func TestUnitAndListenerFindings(t *testing.T) {
 	recs := []machine.Service{rec("services", "a", func(s *machine.Service) {
-		s.Ref = machine.Ref{Kind: machine.RuntimeSystemd, Systemd: &machine.SystemdRef{Unit: "a.service"}}
-	}), {Name: "gw", Origin: machine.OriginRegistered, Monitor: machine.Monitor{Anchors: []string{"/r/services/gw"}}}}
+		s.Ref = machine.Ref{Kind: runtimes.Systemd, Systemd: &machine.SystemdRef{Unit: "a.service"}}
+	}), {Name: "gw", Origin: runtimes.OriginRegistered, Monitor: machine.Monitor{Anchors: []string{"/r/services/gw"}}}}
 	fs := UnitFindings([]UnitRef{
 		{Name: "a.service", WorkingDir: "/r/services/a"},
 		{Name: "rogue.service", ExecStart: []string{"/r/services/z/run"}},
@@ -124,7 +125,7 @@ func TestUnitAndListenerFindings(t *testing.T) {
 	ls := ListenerFindings([]StrayListener{{Port: 80, Path: "/r/services/a/bin"}, {Port: 81, Path: "/r/services/z/bin"}, {Port: 82, Path: "/r/services/z/bin"},
 		{Port: 443, Path: "/r/services/gw/server"},
 		// the control service and the gateway program it supervises
-		{Port: 320, Path: "/r/.airctl/bin/airctl-1.0.1"}, {Port: 38503, Path: "/r/.airctl/programs/gateway"}}, recs, "/r")
+		{Port: 320, Path: "/r/.airctl/bin/airctl-1.0.1"}, {Port: 38503, Path: "/r/.airctl/programs/gateway"}}, recs, "/r", layout.NewCatalog(layout.DefaultRoots(layout.Layout{Root: "/r"})))
 	if len(ls) != 1 || ls[0].Subject != "/r/services/z/bin" || !strings.Contains(ls[0].Detail, "81, 82") {
 		t.Fatalf("%+v", ls)
 	}

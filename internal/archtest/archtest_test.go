@@ -71,6 +71,7 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"internal/control/server/internal.go:internal-caller":      false, // an entry making an internal principal
 		"internal/control/app/reconcile/borrow.go:internal-caller": false, // reconcile makes the renewal's principal
 		"internal/control/app/service/dynamic.go:internal-caller":  false, // a principal that is no constant
+		"internal/app/svc8/bad.go:root-bootstrap":                  false, // a module assumes the builtin root
 	}
 	for _, x := range v {
 		k := x.File + ":" + x.Rule

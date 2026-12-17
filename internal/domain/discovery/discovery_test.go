@@ -6,6 +6,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
 
 func verdicts(r Result) map[string]Verdict {
@@ -33,8 +34,8 @@ func container(name, project string, anchors ...string) Object {
 }
 
 func dockerService(name, container, project string, anchors ...string) machine.Service {
-	return machine.Service{Name: name, Origin: machine.OriginRegistered,
-		Ref:     machine.Ref{Kind: machine.RuntimeDocker, Docker: &machine.DockerRef{Name: container, Project: project}},
+	return machine.Service{Name: name, Origin: runtimes.OriginRegistered,
+		Ref:     machine.Ref{Kind: runtimes.Docker, Docker: &machine.DockerRef{Name: container, Project: project}},
 		Monitor: machine.Monitor{Anchors: anchors}}
 }
 
@@ -42,8 +43,8 @@ func dockerService(name, container, project string, anchors ...string) machine.S
 // an unknown directory a warning (R5), hidden entries and notes ignored.
 func TestBuiltinRoot(t *testing.T) {
 	l := layout.Layout{Root: "/r"}
-	res := Resolve(Input{Root: "/r", Roots: l.DefaultRoots(),
-		Services: []machine.Service{{Name: "web", Home: "services", Origin: machine.OriginManaged}},
+	res := Resolve(Input{Root: "/r", Roots: layout.DefaultRoots(l),
+		Services: []machine.Service{{Name: "web", Home: "services", Origin: runtimes.OriginManaged}},
 		Entries:  []Entry{dir("services", "web"), dir("services", "old"), dir("services", ".git"), {Root: "services", Rel: "README.md", Path: "/r/services/README.md"}}})
 	v := verdicts(res)
 	if x := v["/r/services/web"]; x.Rule != RuleHome || !slices.Equal(x.Services, []string{"web"}) {
@@ -65,7 +66,7 @@ func TestGroupRoot(t *testing.T) {
 	lab := layout.ServiceRoot{Name: "lab", Path: "/r/lab", Pattern: layout.PatternService, Mode: layout.RootWatch}
 	res := Resolve(Input{Root: "/r", Roots: []layout.ServiceRoot{apps, lab},
 		Services: []machine.Service{
-			{Name: "shop", Home: "apps", Group: "web", Origin: machine.OriginManaged},
+			{Name: "shop", Home: "apps", Group: "web", Origin: runtimes.OriginManaged},
 			dockerService("wide", "wide", "", "/r/apps/web"), // group level: refused
 		},
 		Entries: []Entry{dir("apps", "web"), dir("apps", "web/shop"), dir("apps", "web/blog"), dir("lab", "toy")}})
@@ -88,7 +89,7 @@ func TestGroupRoot(t *testing.T) {
 // directory is covered by all of them (N:1), not unregistered.
 func TestSharedDirectory(t *testing.T) {
 	l := layout.Layout{Root: "/r"}
-	res := Resolve(Input{Root: "/r", Roots: l.DefaultRoots(),
+	res := Resolve(Input{Root: "/r", Roots: layout.DefaultRoots(l),
 		Services: []machine.Service{
 			dockerService("redis", "redis", "", "/r/services/stack/redis"),
 			dockerService("pg", "pg", "", "/r/services/stack/pg"),
@@ -114,7 +115,7 @@ func TestSharedDirectory(t *testing.T) {
 func TestPartialClaimSplitsProject(t *testing.T) {
 	l := layout.Layout{Root: "/r"}
 	gw := Object{Kind: ObjectProject, Name: "gw", Anchors: []string{"/r/services/gateway", "/r/services/certs"}}
-	res := Resolve(Input{Root: "/r", Roots: l.DefaultRoots(),
+	res := Resolve(Input{Root: "/r", Roots: layout.DefaultRoots(l),
 		Services: []machine.Service{dockerService("homepage", "homepage", "", "/r/services/gateway/site")},
 		Objects: []Object{gw, container("gateway", "gw", "/r/services/gateway/conf"), container("homepage", "gw", "/r/services/gateway/site"),
 			container("certbot", "gw", "/r/services/certs")},
@@ -160,7 +161,7 @@ func TestProjectClaimsMembers(t *testing.T) {
 // Covers: an anchor at or below the service level covers its service's
 // directory; one at the root or above it, or wider, covers nothing.
 func TestCovers(t *testing.T) {
-	r := layout.Layout{Root: "/r"}.Builtin()
+	r := layout.DefaultRoots(layout.Layout{Root: "/r"})[0]
 	for _, c := range []struct {
 		a, p string
 		want bool

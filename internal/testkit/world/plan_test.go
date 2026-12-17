@@ -35,7 +35,7 @@ func sdRef(unit string) api.RuntimeRef {
 
 // registration is the payload of a managed service.register step on unit.
 func registration(unit string) json.RawMessage {
-	reg, _ := json.Marshal(api.ServiceRegistration{Home: "services", Origin: "managed", Ref: sdRef(unit),
+	reg, _ := json.Marshal(api.ServiceRegistration{Home: "services", Dir: Root + "/services/planweb", Origin: "managed", Ref: sdRef(unit),
 		RunUser: "ops", RunGroup: "ops", Program: "/usr/bin/sleep", Dirs: []string{}})
 	return reg
 }

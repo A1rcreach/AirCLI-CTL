@@ -51,6 +51,7 @@ func vitalsOf(o spi.Observation) vitals {
 			if m.Status == "running" {
 				running++
 			}
+			restarts += max(m.RestartCount, 0)
 		}
 		return vitals{fmt.Sprintf("%d/%d running", running, len(o.Native.Compose.Members)), uint32(restarts), 0}
 	case o.Native.Kube != nil:
@@ -113,7 +114,12 @@ func (m *Module) check(c *module.Call) (any, error) {
 			in.WantUID = int64(pi.UID)
 		}
 	}
-	pids := m.servicePIDs(rec, unit)
+	roots, err := m.Roots.Catalog(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	dir := rec.Dir(roots)
+	pids := m.servicePIDs(unit, dir)
 	if !in.Present && len(pids) > 0 {
 		in.Present, in.Active, in.State = true, true, "process running"
 	}
@@ -125,7 +131,7 @@ func (m *Module) check(c *module.Call) (any, error) {
 		}
 	}
 	in.Paths = m.pathStates(rec.Monitor.Paths)
-	item := dm.Item{Path: rec.Dir(m.Env.Layout.Root), Root: rec.Home, Group: rec.Group, Name: rec.Name, Services: []string{rec.Name}}
+	item := dm.Item{Path: dir, Root: rec.Home, Group: rec.Group, Name: rec.Name, Services: []string{rec.Name}}
 	var obs []dm.ObservedPath
 	for pid := range pids {
 		if ps, err := m.Procs.Paths(pid); err == nil {
@@ -147,13 +153,12 @@ func (m *Module) check(c *module.Call) (any, error) {
 
 // servicePIDs are the live processes of a service: in its unit, or (no
 // unit) running from its directory.
-func (m *Module) servicePIDs(rec machine.Service, unit string) map[uint32]bool {
+func (m *Module) servicePIDs(unit, dir string) map[uint32]bool {
 	out := map[uint32]bool{}
 	ps, err := m.Procs.All()
 	if err != nil {
 		return out
 	}
-	dir := rec.Dir(m.Env.Layout.Root)
 	for _, p := range ps {
 		if (unit != "" && p.Unit == unit) || (unit == "" && dir != "" && p.Exe != "" && validate.Within(dir, p.Exe)) {
 			out[p.PID] = true

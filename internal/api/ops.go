@@ -1458,6 +1458,9 @@ type StateHostResult struct {
 	// service's directory lies in, monitor_default whether a service
 	// there is monitored when its contract does not say.
 	Roots []ServiceRoot `json:"roots"`
+	// DefaultHome is the name of the default service root: the home of a
+	// service whose contract names none.
+	DefaultHome string `json:"default_home"`
 }
 
 // ArchiveChunkBytes is the preferred raw size of one backup transfer chunk
@@ -1694,6 +1697,9 @@ type KubeNative struct {
 	ManagedBy          string            `json:"managed_by,omitempty"`
 	Helm               bool              `json:"helm"`
 	Labels             map[string]string `json:"labels"`
+	// HostPaths are the node paths its pod template mounts (hostPath
+	// volumes), sorted.
+	HostPaths []string `json:"host_paths"`
 }
 
 // KubePod is one pod of a workload (Waiting: why a container waits, such
@@ -2056,14 +2062,17 @@ type MonitorCheckResult struct {
 }
 
 // ServiceRoot is one directory of services and its rules: its name and
-// path (a managed root lies at <root>/<name>; a watched one anywhere
-// outside .airctl), its pattern ({service}, {group}/{service} or
-// {group}/{group}/{service}: one per root), its mode (managed: services
-// are created in it and an unregistered entry is a warning; watch:
-// scanned only, an unregistered entry is information), whether new
-// services there start monitored, the entry names it ignores (glob
-// patterns; default: hidden entries and README-like notes) and whether
-// it is the builtin root (services: it cannot be removed or moved).
+// path (a managed root lies below the install root, by default at
+// <root>/<name>; a watched one anywhere outside .airctl), its pattern
+// ({service}, {group}/{service} or {group}/{group}/{service}: one per
+// root), its mode (managed: services are created in it and an
+// unregistered entry is a warning; watch: scanned only, an unregistered
+// entry is information), whether new services there start monitored,
+// the entry names it ignores (glob patterns; default: hidden entries and
+// README-like notes), whether it is the default root (exactly one
+// managed root: the home of a service naming none) and whether it is
+// builtin (made by the install: it cannot be removed, stays managed and
+// keeps its path; set by the host agent, never by a client).
 type ServiceRoot struct {
 	Name           string   `json:"name"`
 	Path           string   `json:"path"`
@@ -2071,11 +2080,14 @@ type ServiceRoot struct {
 	Mode           string   `json:"mode"`
 	MonitorDefault bool     `json:"monitor_default"`
 	Ignore         []string `json:"ignore"`
+	Default        bool     `json:"default"`
 	Builtin        bool     `json:"builtin"`
 }
 
-// DiscoveryConfigParams replaces the service roots (the builtin root
-// must stay; an empty path is <root>/<name>, nil ignore the defaults).
+// DiscoveryConfigParams replaces the service roots (a builtin root must
+// stay; exactly one managed root is the default; an empty path of a
+// managed root is <root>/<name>, nil ignore the defaults; builtin is
+// ignored: the host agent keeps it).
 type DiscoveryConfigParams struct {
 	Roots []ServiceRoot `json:"roots"`
 }

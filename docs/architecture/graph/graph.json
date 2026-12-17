@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 21,
-      "loc": 9092
+      "loc": 9115
     },
     {
       "level": 0,
@@ -28,7 +28,7 @@
       ],
       "z": 0,
       "packages": 12,
-      "loc": 7331
+      "loc": 7347
     },
     {
       "level": 1,
@@ -65,7 +65,7 @@
       ],
       "z": 270,
       "packages": 43,
-      "loc": 18246
+      "loc": 18539
     },
     {
       "level": 4,
@@ -82,7 +82,7 @@
       ],
       "z": 360,
       "packages": 42,
-      "loc": 29517
+      "loc": 29585
     },
     {
       "level": 5,
@@ -104,7 +104,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 6473
+      "loc": 6494
     },
     {
       "level": 7,
@@ -114,7 +114,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1290
+      "loc": 1552
     }
   ],
   "nodes": [
@@ -126,12 +126,16 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 1145,
-      "testLoc": 607,
+      "loc": 1407,
+      "testLoc": 817,
       "files": [
         {
           "name": "admin.go",
-          "loc": 136
+          "loc": 280
+        },
+        {
+          "name": "bootstrap.go",
+          "loc": 118
         },
         {
           "name": "control.go",
@@ -177,7 +181,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 58,
+      "imports": 60,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -505,12 +509,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 1120,
-      "testLoc": 620,
+      "loc": 1188,
+      "testLoc": 714,
       "files": [
         {
           "name": "config.go",
-          "loc": 367
+          "loc": 403
         },
         {
           "name": "errors.go",
@@ -518,11 +522,11 @@
         },
         {
           "name": "install.go",
-          "loc": 584
+          "loc": 612
         },
         {
           "name": "units.go",
-          "loc": 157
+          "loc": 161
         }
       ],
       "imports": 10,
@@ -1217,19 +1221,23 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package caddy is the control service's gateway adapter for Caddy (port.Gateway): it renders the gateway model into a Caddyfile, checks and loads it through Caddy's admin API on its unix socket and checks that Caddy serves the placed certificates.",
-      "loc": 529,
-      "testLoc": 284,
+      "loc": 822,
+      "testLoc": 522,
       "files": [
         {
           "name": "caddy.go",
-          "loc": 84
+          "loc": 96
+        },
+        {
+          "name": "release.go",
+          "loc": 261
         },
         {
           "name": "runtime.go",
-          "loc": 445
+          "loc": 465
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 2,
       "x": -302.6,
       "y": 105.4,
@@ -2330,7 +2338,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 4,
+      "importedBy": 5,
       "x": 103.1,
       "y": 101.7,
       "z": 102
@@ -2464,7 +2472,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 26,
+      "importedBy": 27,
       "x": 29,
       "y": 8.7,
       "z": 102
@@ -2721,8 +2729,8 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 2397,
-      "testLoc": 1555,
+      "loc": 2418,
+      "testLoc": 1564,
       "files": [
         {
           "name": "channel.go",
@@ -2730,7 +2738,7 @@
         },
         {
           "name": "config.go",
-          "loc": 303
+          "loc": 324
         },
         {
           "name": "daemon.go",
@@ -3564,7 +3572,7 @@
         "golang.org/x/sys/unix"
       ],
       "imports": 1,
-      "importedBy": 8,
+      "importedBy": 9,
       "x": 108.9,
       "y": 85.7,
       "z": 270
@@ -4159,12 +4167,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakecaddy is a stand-in for the caddy program in tests: the harness points the control service's gateway.program at the airctl-fakecaddy binary built from cmd/airctl-fakecaddy, and the control service runs it like caddy, as its sandboxed child (\"run --config FILE --adapter caddyfile\", the listeners inherited as descriptors 3, 4 and 5).",
-      "loc": 431,
-      "testLoc": 172,
+      "loc": 454,
+      "testLoc": 191,
       "files": [
         {
           "name": "fakecaddy.go",
-          "loc": 431
+          "loc": 454
         }
       ],
       "imports": 1,
@@ -4512,8 +4520,8 @@
       "group": "validate",
       "module": "validate",
       "doc": "Package validate holds pure input validation rules shared by the domain.",
-      "loc": 330,
-      "testLoc": 17,
+      "loc": 346,
+      "testLoc": 34,
       "files": [
         {
           "name": "account.go",
@@ -4521,7 +4529,7 @@
         },
         {
           "name": "validate.go",
-          "loc": 284
+          "loc": 300
         }
       ],
       "imports": 1,
@@ -4775,6 +4783,14 @@
     {
       "from": "cmd/airctl",
       "to": "internal/control/domain/gateway"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/domain/identity"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/domain/policy"
     },
     {
       "from": "cmd/airctl",
@@ -5639,6 +5655,10 @@
     {
       "from": "internal/control/adapter/caddy",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/adapter/caddy",
+      "to": "internal/primitive/fsx"
     },
     {
       "from": "internal/control/adapter/caddy",
@@ -7331,9 +7351,9 @@
   ],
   "stats": {
     "packages": 148,
-    "loc": 81052,
-    "testLoc": 29590,
-    "edges": 664,
+    "loc": 81735,
+    "testLoc": 30177,
+    "edges": 667,
     "violations": 0,
     "unassigned": 0
   }

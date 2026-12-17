@@ -121,7 +121,10 @@ func setup() {
 	must("chmod", "0600", "/etc/airctl/config.json")
 	exe, _ := os.Executable()
 	must("install", "-m", "0755", exe, helper)
-	fmt.Print(must(filepath.Join(binDir, "airctl"), "admin", "install"))
+	// the gateway program is the harness's own (airctl-fakecaddy): nothing
+	// is downloaded; the control service is not configured yet, so no
+	// initial administrator either (the suite makes its own accounts)
+	fmt.Print(must(filepath.Join(binDir, "airctl"), "admin", "install", "--gateway-program", gwProgram))
 	// the control service holds the accounts and the policy: root sets them
 	// up through ctl.sock once it runs; it starts the gateway
 	// (gateway.program, airctl-fakecaddy) as its child

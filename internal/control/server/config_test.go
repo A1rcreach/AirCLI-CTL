@@ -57,9 +57,11 @@ func TestRemoteListen(t *testing.T) {
 	}
 }
 
-// The gateway section: absent means no gateway; program is an absolute
-// clean path (its chain is checked at start, trustpath), dir defaults
-// to DefaultGatewayDir, grace_seconds (1-300) to DefaultGatewayGrace.
+// The gateway section: absent means no gateway; program defaults to the
+// managed DefaultGatewayProgram, another one is an absolute clean path
+// the operator keeps (its chain is checked at start, trustpath); dir
+// defaults to DefaultGatewayDir, grace_seconds (1-300) to
+// DefaultGatewayGrace.
 func TestGatewayConfig(t *testing.T) {
 	cfg := func(gw string) string {
 		c := `{"allowed_hosts":["ctl.example"],"listen":{"mode":"tcp","addr":"127.0.0.1:8099"},"agent":{"mode":"unix","socket":"/run/airctl/api.sock"},"session_ttl_seconds":3600,"read_only":false`
@@ -72,28 +74,35 @@ func TestGatewayConfig(t *testing.T) {
 	if err != nil || c.Gateway != nil {
 		t.Fatalf("absent: %+v %v", c.Gateway, err)
 	}
-	c, err = Parse([]byte(cfg(`"program":"/usr/bin/caddy"`)))
-	if err != nil || c.Gateway.Program != "/usr/bin/caddy" || c.Gateway.GatewayDir() != DefaultGatewayDir || c.Gateway.Grace() != DefaultGatewayGrace {
+	c, err = Parse([]byte(cfg(`"grace_seconds":30`)))
+	if err != nil || c.Gateway.ProgramPath() != DefaultGatewayProgram || !c.Gateway.Managed() || c.Gateway.GatewayDir() != DefaultGatewayDir || c.Gateway.Grace() != DefaultGatewayGrace {
 		t.Fatalf("defaults: %+v %v", c.Gateway, err)
 	}
-	c, err = Parse([]byte(cfg(`"program":"/usr/bin/caddy","dir":"/run/airctl-ctl/gw"`)))
+	c, err = Parse([]byte(cfg(`"program":"/usr/local/libexec/airctl/gateway-edge"`)))
+	if err != nil || !c.Gateway.Managed() {
+		t.Fatalf("managed directory: %+v %v", c.Gateway, err)
+	}
+	c, err = Parse([]byte(cfg(`"program":"/opt/gw/bin/gateway"`)))
+	if err != nil || c.Gateway.ProgramPath() != "/opt/gw/bin/gateway" || c.Gateway.Managed() {
+		t.Fatalf("own program: %+v %v", c.Gateway, err)
+	}
+	c, err = Parse([]byte(cfg(`"program":"/opt/gw/bin/gateway","dir":"/run/airctl-ctl/gw"`)))
 	if err != nil || c.Gateway.GatewayDir() != "/run/airctl-ctl/gw" {
 		t.Fatalf("dir: %+v %v", c.Gateway, err)
 	}
-	c, err = Parse([]byte(cfg(`"program":"/usr/bin/caddy","grace_seconds":300`)))
+	c, err = Parse([]byte(cfg(`"program":"/opt/gw/bin/gateway","grace_seconds":300`)))
 	if err != nil || c.Gateway.Grace() != 300*time.Second {
 		t.Fatalf("grace: %+v %v", c.Gateway, err)
 	}
 	bad := map[string]string{
-		"no program":       `"dir":"/run/airctl-ctl/gw"`,
-		"relative program": `"program":"caddy"`,
-		"unclean program":  `"program":"/usr/bin/../caddy"`,
-		"relative dir":     `"program":"/usr/bin/caddy","dir":"run/gw"`,
-		"blank in dir":     `"program":"/usr/bin/caddy","dir":"/run/g w"`,
-		"brace in dir":     `"program":"/usr/bin/caddy","dir":"/run/{gw}"`,
-		"grace too long":   `"program":"/usr/bin/caddy","grace_seconds":301`,
-		"negative grace":   `"program":"/usr/bin/caddy","grace_seconds":-1`,
-		"old admin socket": `"program":"/usr/bin/caddy","admin_socket":"/run/gw/admin.sock"`,
+		"relative program": `"program":"gateway"`,
+		"unclean program":  `"program":"/opt/gw/../gateway"`,
+		"relative dir":     `"program":"/opt/gw/bin/gateway","dir":"run/gw"`,
+		"blank in dir":     `"program":"/opt/gw/bin/gateway","dir":"/run/g w"`,
+		"brace in dir":     `"program":"/opt/gw/bin/gateway","dir":"/run/{gw}"`,
+		"grace too long":   `"program":"/opt/gw/bin/gateway","grace_seconds":301`,
+		"negative grace":   `"program":"/opt/gw/bin/gateway","grace_seconds":-1`,
+		"old admin socket": `"program":"/opt/gw/bin/gateway","admin_socket":"/run/gw/admin.sock"`,
 	}
 	for name, gw := range bad {
 		_, err := Parse([]byte(cfg(gw)))

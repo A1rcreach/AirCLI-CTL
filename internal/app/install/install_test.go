@@ -274,13 +274,13 @@ func TestControlServiceStartsOnceConfiguredAndKeyed(t *testing.T) {
 	if restarted() {
 		t.Fatal("install started the control service before its configuration and master key exist")
 	}
-	if err := in.StartControl(ctx); err != nil || restarted() {
+	if started, err := in.StartControl(ctx); err != nil || started || restarted() {
 		t.Fatalf("started without configuration: %v", err)
 	}
 	if err := fs.WriteFile(CTLServiceConfigPath, []byte("{}"), 0o640, 0, 1500); err != nil {
 		t.Fatal(err)
 	}
-	if err := in.StartControl(ctx); err != nil || restarted() {
+	if started, err := in.StartControl(ctx); err != nil || started || restarted() {
 		t.Fatalf("started without the master key: %v", err)
 	}
 	if err := fs.EnsureDir(path.Dir(MasterKeyFile(cfg)), 0o700, 0, 0); err != nil {
@@ -289,7 +289,7 @@ func TestControlServiceStartsOnceConfiguredAndKeyed(t *testing.T) {
 	if err := fs.WriteFile(MasterKeyFile(cfg), []byte("sealed"), 0o600, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	if err := in.StartControl(ctx); err != nil || !restarted() {
+	if started, err := in.StartControl(ctx); err != nil || !started || !restarted() {
 		t.Fatalf("configured and keyed, not started: %v %v", err, units.CallLog())
 	}
 	// an upgrade's snapshot records the running control service; rolling
@@ -307,5 +307,46 @@ func TestControlServiceStartsOnceConfiguredAndKeyed(t *testing.T) {
 	startAgent, startCtl := slices.Index(calls, "start "+ServiceUnit), slices.Index(calls, "start "+DefaultControlUnit)
 	if stopCtl < 0 || stopAgent < stopCtl || startCtl < 0 || startCtl < startAgent {
 		t.Fatalf("rollback calls %v", calls)
+	}
+}
+
+// The installer's gateway addresses (admin install --gateway-http/
+// --gateway-https) go into the configuration it writes and the socket
+// units it renders; ":320" binds every address (ListenStream=320).
+func TestInstallGatewayListenFromInstaller(t *testing.T) {
+	cfg := DefaultConfig()
+	cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", ControlUnit: DefaultControlUnit, Channel: ChannelConfig{Mode: ChannelUnix}}
+	fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
+	acc := hostfake.NewAccounts(fs)
+	acc.Groups_["airctl-ctl"] = &spi.Group{Name: "airctl-ctl", GID: 1500}
+	acc.Users_["airctl-ctl"] = spi.User{Name: "airctl-ctl", UID: 1500, GID: 1500}
+	units := hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir))
+	var out bytes.Buffer
+	in := &Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Files: fs, Snapshots: &snaps{}, Config: cfg,
+		ConfigPath: ConfigPath, Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{},
+		GatewayHTTP: ":8080", GatewayHTTPS: ":320"}
+	eff, err := in.Effective()
+	if err != nil || eff.Web.GatewayListen == nil || eff.Web.GatewayListen.HTTPS != ":320" {
+		t.Fatalf("effective: %+v %v", eff.Web, err)
+	}
+	if _, err := in.Install(context.Background()); err != nil {
+		t.Fatalf("install: %v\n%s", err, out.String())
+	}
+	b, _, err := fs.ReadFile(ConfigPath, 1<<16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := ParseConfig(b)
+	if err != nil || *written.Web.GatewayListen != (GatewayListen{HTTP: ":8080", HTTPS: ":320"}) {
+		t.Fatalf("written: %+v %v", written.Web, err)
+	}
+	unit, _, err := fs.ReadFile(path.Join(cfg.UnitDir, GatewayHTTPSSocket), 1<<12)
+	if err != nil || !strings.Contains(string(unit), "ListenStream=320\n") {
+		t.Fatalf("https socket: %v\n%s", err, unit)
+	}
+	// a later install without addresses keeps the written ones
+	in.GatewayHTTP, in.GatewayHTTPS = "", ""
+	if eff, err := in.Effective(); err != nil || eff.Web.GatewayListen.HTTPS != ":320" {
+		t.Fatalf("kept: %+v %v", eff.Web, err)
 	}
 }

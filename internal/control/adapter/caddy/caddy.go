@@ -9,6 +9,7 @@ package caddy
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
@@ -31,8 +32,11 @@ const ACMEChallengePath = "/.well-known/acme-challenge/"
 // can be validated and nothing is served in clear. Every https block
 // binds the inherited public listener and the generation's own loopback
 // one ("bind fd/4 fd/5"), every port 80 block the inherited port 80
-// listener ("bind fd/3"): Caddy opens no socket of its own.
-func renderSites(c gateway.Config) ([]byte, error) {
+// listener ("bind fd/3"): Caddy opens no socket of its own. httpsPort is
+// the port of the public https listener (web.gateway_listen.https): the
+// redirect names it unless it is 443 (0: unknown, the redirect names
+// none).
+func renderSites(c gateway.Config, httpsPort int) ([]byte, error) {
 	if err := c.Validate(); err != nil {
 		return nil, err
 	}
@@ -58,12 +62,20 @@ func renderSites(c gateway.Config) ([]byte, error) {
 				fmt.Fprintf(&b, "\t\treverse_proxy %s\n\t}\n", target(rt.Upstream, c.Console))
 			}
 			b.WriteString("}\n")
-			rest = "\t\tredir https://{host}{uri} permanent\n"
+			rest = "\t\tredir https://{host}" + portSuffix(httpsPort) + "{uri} permanent\n"
 		}
 		fmt.Fprintf(&b, "\n%s {\n\tbind fd/%d\n\thandle %s* {\n\t\treverse_proxy %s\n\t}\n\thandle {\n%s\t}\n}\n",
 			hosts("http://"), FDHTTP, ACMEChallengePath, target(gateway.ConsoleUpstream, c.Console), rest)
 	}
 	return []byte(b.String()), nil
+}
+
+// portSuffix is ":<port>" for an https port other than 443 (and 0).
+func portSuffix(port int) string {
+	if port == 0 || port == 443 {
+		return ""
+	}
+	return ":" + strconv.Itoa(port)
 }
 
 func target(u string, con gateway.Console) string {

@@ -38,8 +38,8 @@ type Runtime struct {
 	// Caddy's data); it belongs to this service's account.
 	Dir string
 	// HTTP and HTTPS are the public listeners systemd passes this service
-	// (ports 80 and 443): every generation inherits them as descriptors
-	// FDHTTP and FDHTTPS.
+	// (the addresses of web.gateway_listen, any ports): every generation
+	// inherits them as descriptors FDHTTP and FDHTTPS.
 	HTTP, HTTPS *os.File
 	// Sandbox confines the program.
 	Sandbox sandbox.Launcher
@@ -171,10 +171,10 @@ func (r *Runtime) Command(n uint64) (Child, error) {
 func (r *Runtime) Drain(ctx context.Context, g port.GatewayGeneration) error {
 	res, err := r.client(g.Admin).Do(ctx, http.MethodPost, "/stop", "", nil)
 	if err != nil {
-		return fault.New(fault.ServiceFailed, "caddy admin /stop: %v", err)
+		return fault.New(fault.ServiceFailed, "gateway admin /stop: %v", err)
 	}
 	if res.Status != http.StatusOK {
-		return fault.New(fault.ServiceFailed, "caddy admin /stop: %d", res.Status)
+		return fault.New(fault.ServiceFailed, "gateway admin /stop: %d", res.Status)
 	}
 	return nil
 }
@@ -188,7 +188,7 @@ func (r *Runtime) Ready(ctx context.Context, g port.GatewayGeneration) error {
 // render renders the sites and turns every certificate marker into the
 // tls line of the files placed for it.
 func (r *Runtime) render(admin string, c gateway.Config, p port.GatewayPlacement) ([]byte, error) {
-	sites, err := renderSites(c)
+	sites, err := renderSites(c, r.httpsPort())
 	if err != nil {
 		return nil, err
 	}
@@ -205,6 +205,23 @@ func (r *Runtime) render(admin string, c gateway.Config, p port.GatewayPlacement
 	}
 	conf := []byte(r.head(admin) + strings.Join(lines, "\n"))
 	return conf, checkText(string(conf), p)
+}
+
+// httpsPort is the port the public https listener is bound to (0 when
+// it is unknown): the port 80 redirects name it.
+func (r *Runtime) httpsPort() int {
+	if r.HTTPS == nil {
+		return 0
+	}
+	l, err := net.FileListener(r.HTTPS)
+	if err != nil {
+		return 0
+	}
+	defer l.Close()
+	if a, ok := l.Addr().(*net.TCPAddr); ok {
+		return a.Port
+	}
+	return 0
 }
 
 // placedFiles are the files a placement allows a configuration to name.
@@ -265,7 +282,7 @@ func nameChar(c byte) bool {
 func checkAdapted(raw []byte, p port.GatewayPlacement) error {
 	var doc any
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		return fault.New(fault.ServiceFailed, "caddy admin /adapt: unreadable result: %v", err)
+		return fault.New(fault.ServiceFailed, "gateway admin /adapt: unreadable result: %v", err)
 	}
 	files := placedFiles(p)
 	var walk func(v any) error
@@ -318,7 +335,7 @@ func (r *Runtime) client(admin string) unixhttp.Client {
 func (r *Runtime) post(ctx context.Context, admin, endpoint string, conf []byte) ([]byte, error) {
 	res, err := r.client(admin).Do(ctx, http.MethodPost, endpoint, "text/caddyfile", conf)
 	if err != nil {
-		return nil, fault.New(fault.ServiceFailed, "caddy admin %s: %v", endpoint, err)
+		return nil, fault.New(fault.ServiceFailed, "gateway admin %s: %v", endpoint, err)
 	}
 	body := res.Body
 	if res.Status != http.StatusOK {
@@ -326,7 +343,7 @@ func (r *Runtime) post(ctx context.Context, admin, endpoint string, conf []byte)
 		if endpoint == "/adapt" && res.Status == http.StatusBadRequest {
 			kind = fault.Invalid
 		}
-		return nil, fault.New(kind, "caddy admin %s: %d %s", endpoint, res.Status, strings.TrimSpace(string(body[:min(len(body), 4<<10)])))
+		return nil, fault.New(kind, "gateway admin %s: %d %s", endpoint, res.Status, strings.TrimSpace(string(body[:min(len(body), 4<<10)])))
 	}
 	return body, nil
 }
@@ -341,7 +358,7 @@ func (r *Runtime) adapt(ctx context.Context, admin string, conf []byte, p port.G
 		Result json.RawMessage `json:"result"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil || len(out.Result) == 0 {
-		return fault.New(fault.ServiceFailed, "caddy admin /adapt: unreadable result")
+		return fault.New(fault.ServiceFailed, "gateway admin /adapt: unreadable result")
 	}
 	return checkAdapted(out.Result, p)
 }
@@ -364,10 +381,10 @@ func (r *Runtime) Load(ctx context.Context, g port.GatewayGeneration, c gateway.
 func (r *Runtime) running(ctx context.Context, g port.GatewayGeneration) (string, error) {
 	res, err := r.client(g.Admin).Do(ctx, http.MethodGet, "/config/", "", nil)
 	if err != nil {
-		return "", fault.New(fault.ServiceFailed, "caddy admin /config/: %v", err)
+		return "", fault.New(fault.ServiceFailed, "gateway admin /config/: %v", err)
 	}
 	if res.Status != http.StatusOK {
-		return "", fault.New(fault.ServiceFailed, "caddy admin /config/: %d", res.Status)
+		return "", fault.New(fault.ServiceFailed, "gateway admin /config/: %d", res.Status)
 	}
 	return string(res.Body), nil
 }

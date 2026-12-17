@@ -275,6 +275,22 @@ func HostPort(s string) error {
 	return nil
 }
 
+// ListenAddr checks a listening address: host:port, or :port for every
+// address of the machine (port 1-65535).
+func ListenAddr(s string) error {
+	if strings.HasPrefix(s, ":") {
+		n, err := strconv.Atoi(s[1:])
+		if err != nil || n < 1 || n > 65535 || s[1:] != strconv.Itoa(n) {
+			return Invalid("%q: want host:port or :port (port 1-65535)", s)
+		}
+		return nil
+	}
+	if err := HostPort(s); err != nil {
+		return Invalid("%q: want host:port or :port (port 1-65535)", s)
+	}
+	return nil
+}
+
 // IP checks an IPv4 or IPv6 address.
 func IP(s, what string) error {
 	if net.ParseIP(s) == nil {

@@ -35,6 +35,17 @@ func TestF_REL_1_UpgradeRollbackUninstall(t *testing.T) {
 	if !strings.Contains(out, "sha256") || !strings.HasSuffix(link(t), "airctl-1.1.0") {
 		t.Fatalf("upgrade: %s link=%s", out, link(t))
 	}
+	// the upgrade keeps the operator's gateway program (gateway.program
+	// outside the managed directory: nothing downloaded) and the account
+	// store as it is (no admin beside adm1, no password reset)
+	for _, w := range []string{"gateway program " + gwProgram + ": provided by you", "initial administrator: kept (administrators: adm1)"} {
+		if !strings.Contains(out, w) {
+			t.Fatalf("upgrade output misses %q:\n%s", w, out)
+		}
+	}
+	if _, err := os.Stat("/etc/airctl/admin-initial-password"); err == nil {
+		t.Fatal("an upgrade wrote an initial password")
+	}
 	if a, _ := unitState(t, "airctld.service"); a != "active" {
 		t.Fatalf("after upgrade: %s", a)
 	}

@@ -105,14 +105,14 @@ func openGateway(cfg ctlserver.Config, daemon *ctlserver.Daemon) (*gatewayChild,
 	if g == nil {
 		return nil, nil
 	}
-	if err := trusted(g.Program); err != nil {
+	if err := trusted(g.ProgramPath()); err != nil {
 		return nil, err
 	}
 	socks, err := activation.Sockets()
 	if err != nil {
 		return nil, err
 	}
-	rt := &caddy.Runtime{Program: g.Program, Dir: g.GatewayDir(), Grace: g.Grace()}
+	rt := &caddy.Runtime{Program: g.ProgramPath(), Dir: g.GatewayDir(), Grace: g.Grace()}
 	for _, s := range socks {
 		switch s.Name {
 		case "http":

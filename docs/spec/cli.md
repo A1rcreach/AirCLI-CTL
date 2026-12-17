@@ -28,7 +28,7 @@
 | `airctl access show [flags]` |  | roles and their versions in effect (admin) |
 | `airctl access template dismiss DIGEST [flags]` | --yes | ignore this managed template of role member; it keeps its version in effect (admin) |
 | `airctl access template show [flags]` |  | the notice of role member's new managed template: what a reset adds and drops, and its decision (admin) |
-| `airctl admin install [flags]` |  | install or upgrade to this binary |
+| `airctl admin install [flags]` | --admin-password-stdin --admin-user --gateway-http --gateway-https --gateway-program --gateway-source | install or upgrade to this binary (with the gateway module and the initial administrator) |
 | `airctl admin rollback [flags]` | --snapshot | go back to the previous release (or uninstalled, after a first install) |
 | `airctl admin uninstall [flags]` |  | stop and remove the units and command link; keep data |
 | `airctl apt install PACKAGE [flags]` | --yes | install a Debian package in a transient unit (admin) |
@@ -236,3 +236,4 @@
 ## 本地命令
 
 - `airctl admin install|uninstall|rollback`：root 在本机执行，见 `docs/architecture/architecture.md` 的“安装”。安装要求控制服务账号（`web.delegate_user`）已存在：api.sock 的属组取它的实际主组。
+- `admin install` 的选项：`--gateway-http ADDR`、`--gateway-https ADDR` 写 `web.gateway_listen`（`host:port` 或 `:port`，例如 `--gateway-https :320`；开启网关模块要两个都给，之后可只改一个）。网关模块开启时自动安装内置网关程序（docs/architecture/modules.md §7.8），`--gateway-source URL|DIR` 换成镜像或离线目录，`--gateway-program FILE` 用运维自己提供的程序（不下载）。控制服务运行后，空账号库得到唯一的初始管理员：`--admin-user NAME`（默认 `admin`），密码默认生成并写入 `/etc/airctl/admin-initial-password`（0600），`--admin-password-stdin` 改为从标准输入读取；已有账号时不建也不改密码（modules.md §7.6.1）。

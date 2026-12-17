@@ -68,6 +68,9 @@ type Installer struct {
 	Binary     []byte // the running binary's content
 	Out        io.Writer
 	Clock      clock.Clock
+	// GatewayHTTP and GatewayHTTPS set web.gateway_listen in the
+	// configuration Install writes ("" keeps the address in force).
+	GatewayHTTP, GatewayHTTPS string
 }
 
 func (in *Installer) say(format string, a ...any) { fmt.Fprintf(in.Out, format+"\n", a...) }
@@ -176,7 +179,8 @@ func (in *Installer) unitStates(ctx context.Context, units []string) []port.Unit
 	return out
 }
 
-// loadConfig prefers the configuration already on the host.
+// loadConfig prefers the configuration already on the host, with the
+// gateway addresses the installer was given.
 func (in *Installer) loadConfig() error {
 	b, _, err := in.Files.ReadFile(in.ConfigPath, 64<<10)
 	switch {
@@ -189,7 +193,17 @@ func (in *Installer) loadConfig() error {
 	case !errors.Is(err, fault.NotFound) && !isNotExist(err):
 		return err
 	}
+	if err := in.Config.SetGatewayListen(in.GatewayHTTP, in.GatewayHTTPS); err != nil {
+		return err
+	}
 	return in.Config.Validate()
+}
+
+// Effective is the configuration Install writes: the one on the host (or
+// the installer's) with the gateway addresses it was given.
+func (in *Installer) Effective() (Config, error) {
+	err := in.loadConfig()
+	return in.Config, err
 }
 
 // Install installs (or upgrades to) the running binary.
@@ -331,27 +345,27 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 // what it loads exists: its configuration (CTLServiceConfigPath, written
 // by the operator) and the master key credential the host agent seals
 // after Install. Until then the unit stays enabled but stopped, and the
-// operator is told what is missing.
-func (in *Installer) StartControl(ctx context.Context) error {
+// operator is told what is missing. started reports whether it runs.
+func (in *Installer) StartControl(ctx context.Context) (started bool, err error) {
 	if in.Config.Web == nil {
-		return nil
+		return false, nil
 	}
 	unit := in.Config.Web.ControlUnit
 	for _, p := range []string{CTLServiceConfigPath, MasterKeyFile(in.Config)} {
 		ok, err := in.Files.Exists(p)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if !ok {
 			in.say("%s enabled, not started: %s is missing; start the unit once it exists", unit, p)
-			return nil
+			return false, nil
 		}
 	}
 	if _, err := in.Units.Restart(ctx, unit); err != nil {
-		return fmt.Errorf("%s did not start (see journalctl -u %s): %w", unit, unit, err)
+		return false, fmt.Errorf("%s did not start (see journalctl -u %s): %w", unit, unit, err)
 	}
 	in.say("%s running", unit)
-	return nil
+	return true, nil
 }
 
 // ensureOps creates the shared ops account on a fresh host: a no-login

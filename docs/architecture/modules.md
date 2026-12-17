@@ -786,9 +786,16 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 | `control/app/runtimes`（控制服务；机器侧为 `app/observe` 与 `app/plan.Runtimes`） | `runtime.list`（role-read）、`runtime.start`（admin-only，写 / standard）、`runtime.docker.inventory`（admin-only，读） | `runtime.list` 读 `state.runtimes`（每次现探测）；`runtime.start` 只接受 stopped 的运行时（其余为 `AIR-CONFLICT`，没有该运行时为 `AIR-NOT-FOUND`），plan 一步 `runtime.start`，提交后发 `runtime.started`；`runtime.docker.inventory` 读 `state.docker.inventory`（引擎不是 ready 为 `AIR-UNSUPPORTED`） |
 | `app/system`（主机代理） | `system.health`、`system.control.restart`、`system.control.rekey`、`system.control.rekey.promote`、`system.channel.certs`、`system.remote.verify`、`system.cert.keygen`、`system.agent.settings`、`apt.install` | `system.health` 给 journal 操作计数（总数、失败、未完成）与 exec_log 记录数和链状态；`apt.install` 在临时单元里运行 |
 | `app/audit`（主机代理）与 `control/app/audit`（控制服务） | `audit.exec.*`、`audit.authz.*` | 见 §9 |
-| `app/install` | （本地用例，不是 op） | 由 `airctl admin install/uninstall/rollback` 调用；只用端口（`port.Snapshots` 记录将被改动的路径，回滚逐字节还原）；有 web 段时经 `cred.seal` 生成控制服务主密钥并写控制服务 unit 的 drop-in。内置角色与授权数据由控制服务在建 ctl.db 时写入 |
+| `app/install` | （本地用例，不是 op） | 由 `airctl admin install/uninstall/rollback` 调用；只用端口（`port.Snapshots` 记录将被改动的路径，回滚逐字节还原）；有 web 段时经 `cred.seal` 生成控制服务主密钥并写控制服务 unit 的 drop-in。内置角色与授权数据由控制服务在建 ctl.db 时写入；初始管理员见 §7.6.1 |
 
 验收：每个模块的依赖只含它用到的端口（编译期保证）；SEC/F 系列验收场景按命令面通过。
+
+#### 7.6.1 初始管理员（`admin install`）
+
+- 控制服务启动之后，`admin install` 以 root 经本机套接字 `ctl.sock`（root 在那里是管理员）查看账号库：账号库为空时建**唯一一个**平台管理员（角色 `admin`），默认名 `admin`，`--admin-user NAME` 指定别的名字（账号名规则，保留名 `root`、`control-service`、`remote-cli` 拒绝）。
+- 密码：`--admin-password-stdin` 从标准输入读一行（12–1024 个字符）；否则生成 24 个字符的随机密码（`ids.Random.Secret`），写进 `/etc/airctl/admin-initial-password`（root:root 0600），输出只给文件路径，密码不进日志、参数或环境变量。登录后用 `airctl identity passwd` 改掉并删掉该文件。
+- 幂等：账号库里已有任何账号（例如已有管理员 `aircreach`）时什么都不建、不改任何密码，只报告现有管理员；唯一例外是上次建了账号却没来得及设密码（账号库只有这一个无密码的管理员），这时补设密码。不按 Linux 系统用户批量建账号。
+- 控制服务还没运行（缺 `/etc/airctl/ctl-service.json` 或主密钥）时不建，提示配好后再执行一次 `admin install`。
 
 ### 7.7 客户端 `internal/apiclient`、`internal/cli`（L6）
 
@@ -814,7 +821,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 - 升级（`gateway.Module.Gate`，零停机）：替换网关程序文件即升级，不需要任何命令。Gate 拿着与 `converge` 同一把锁，把上次通过的配置（`gateway_applied`，证书按 `gateway_placed` 的当前引用原样再落位到同一目标）加载进新的一代并对它自己的回环地址做健康检查，旧的一代此时照常服务；通过后 commit 让新的一代成为当前一代，之后的 apply 与落位循环只针对它（`converge` 拿锁后重新取当前一代）。从没 apply 过就只跑启动配置。Gate 失败不动 ctl.db、不动旧的一代。旧的一代收到 Caddy 管理接口的 `POST /stop`：不再接受新连接，在途请求在启动配置的 `grace_period`（控制服务配置 `gateway.grace_seconds`，默认 30 秒）内做完，监督者在此基础上再多等 5 秒。新旧两代共用 systemd 传来的同一对公网描述符，所以交接期间不丢连接。
 - 进程报告（`gateway.Module` 实现 `procsup.Observer`）：`Started` 发 `gateway.process_started`（data 为代号）并触发落位循环；`Exited` 发 `gateway.process_exited`（data 为退出状态）并通知管理员（error）；`Failed` 发 `gateway.process_failed`（data 为失败类别）并通知管理员，正文写明原因与下次尝试的时间；`Upgraded` 发 `gateway.upgraded`（data 为 `<旧代号>-><新代号>`）；`UpgradeFailed` 发 `gateway.upgrade_failed`（data 为失败类别）并通知管理员（error），正文写明旧的一代继续服务、修好或放回程序文件即可再试。每一代启动前都重新 `trustpath.Check` 网关程序，替换成不可信的文件就起不来。
 - 威胁模型见 architecture.md“网关与证书落位”：控制服务掌握管理接口，被攻破的控制服务本来就能让网关做任何事；落位根目录只许 tls 引用是控制服务侧的收紧，主机代理不再兜底这一层。
-- 配置：控制服务配置的 `gateway` 段：`program`（必填，绝对路径；控制服务启动时 `trustpath.Check` 核对从 / 到它的整条链只归 root、组和其他人不可写）、`dir`（代际目录，默认 `/run/airctl-ctl/gateway`）、`grace_seconds`（升级时旧的一代收尾的时间，1–300，默认 30）。主机代理配置：`web.gateway_listen {http, https}`（两个不同的 host:port，写进 socket unit）；`placement` 段 `root`（必须是 `/run/<dir>/<name>`，即控制服务运行目录下，默认用法 `/run/airctl-ctl/certs`；落位文件属 `web.delegate_user`，所以要求有 `web` 段）。没有 `placement` 段时 `apply` 为 `AIR-UNSUPPORTED`。
+- 配置：控制服务配置的 `gateway` 段：`program`（可省略，默认 `/usr/local/libexec/airctl/gateway`，即 AirCreach 自己安装和维护的内置网关程序；写别的绝对路径表示由运维自己提供和维护的程序；无论哪种，控制服务启动时 `trustpath.Check` 核对从 / 到它的整条链只归 root、组和其他人不可写）、`dir`（代际目录，默认 `/run/airctl-ctl/gateway`）、`grace_seconds`（升级时旧的一代收尾的时间，1–300，默认 30）。主机代理配置：`web.gateway_listen {http, https}`（两个不同的地址，`host:port` 或表示本机所有地址的 `:port`，端口任意，例如 `:8080` 与 `:320`；写进 socket unit，`:port` 写成 `ListenStream=<port>`；`admin install --gateway-http/--gateway-https` 直接写这两项；https 不在 443 时，80 端口的跳转带上该端口）；`placement` 段 `root`（必须是 `/run/<dir>/<name>`，即控制服务运行目录下，默认用法 `/run/airctl-ctl/certs`；落位文件属 `web.delegate_user`，所以要求有 `web` 段）。没有 `placement` 段时 `apply` 为 `AIR-UNSUPPORTED`。
 
 
 ### 7.8.1 内置服务管理（两层）
@@ -822,6 +829,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 airctl 自带的服务分两层管理：
 - 总览在服务模块：`service.builtin.list`（`airctl service builtin list`，RoleRead）列出它们（名称、unit、状态、主进程）并给出各自的管理命令。服务模块只读状态，不认识任何一个内置服务的细节；清单是 `service.Builtins`（`ctl` → `web.control_unit`）。网关不是 unit，不在清单里：它是控制服务的子进程，状态看 `gateway.status`。
 - 专属操作在所属模块：控制服务归系统模块（`system.control.restart`，先回执后重启，`app/module` 的 `SelfRestart`；网关随之重启）。
+- 网关程序的安装（`admin install`，`cmd/airctl/admin.go` 组合 `control/adapter/caddy.ProgramInstaller`）：网关模块开启（有 `web.gateway_listen`）时，生效的程序（控制服务配置的 `gateway.program`，没有则默认路径）若在受管目录 `/usr/local/libexec/airctl`（root 所有、0755）里，且缺失或不是本版本钉住的构建（`caddy.Pinned`：版本、每个平台归档的 SHA-512 与其中程序的 SHA-256），就按本机 `GOOS/GOARCH`（linux/amd64、linux/arm64）从官方发布页下载归档，两个摘要都核对通过后在同目录写临时文件、fsync、rename 原子替换（运行中的网关据此交接到新程序）；摘要不符拒绝安装，什么都不改。下载在改动主机之前进行，失败则整个安装中止。`--gateway-source` 换成 https 镜像或本地目录（同名归档，仍核对钉住的摘要），供内网与离线主机；`--gateway-program FILE` 或 `gateway.program` 指向受管目录之外时只核对信任链，绝不下载或改写，也绝不碰系统里其他同类程序及其 unit。单元测试用 httptest 与本地归档覆盖下载、核对与安装，从不访问外网。
 - 验收：world（`World.Gateway` 代替监督者，每一代是一个新的 fakecaddy）与真机 harness（控制服务配置 `gateway.program` 指向独立程序 `airctl-fakecaddy`，由控制服务经沙箱作为子进程运行；测试经管理接口 `GET /config/` 读当前配置）覆盖权限、重复主机、非回环上游、加载、加载失败回滚、子进程崩溃后重启并重新落位、控制服务重启后恢复。
 
 ### 7.8.2 站点证书

@@ -12,11 +12,16 @@
 ```sh
 scripts/build-release.sh 1.0.0          # → release-artifacts/airctl-1.0.0-linux-amd64 + .sha256（CGO_ENABLED=0，静态）
 sudo ./airctl-1.0.0-linux-amd64 admin install   # 全新初始化或升级
+sudo airctl admin install --gateway-http :8080 --gateway-https :320 --admin-user aircreach   # 开启网关模块（端口任意）并指定初始管理员名
 sudo airctl admin rollback              # 回到上一个 Go 发布物；首次安装后回滚 = 卸载（数据保留）
 sudo airctl admin uninstall             # 停用并删除单元与命令链接，数据保留
 ```
 
 `admin install` 做的事：校验版本与配置 → 快照即将改动的文件（`state/releases/<id>/`）→ 必要时创建 ops 用户/组 → 定型 `/aircreach` 布局权限（含 `state/secrets` 0700）→ 安装 `/usr/local/lib/airctl/airctl-<版本>` 并原子切换 `/usr/local/bin/airctl` 链接 → 写 `/etc/airctl/config.json`（已有则沿用）→ 写 `airctld.socket`/`airctld.service`、daemon-reload、enable、启动 → 等主机代理应答并打印 health。
+
+网关模块（`web.gateway_listen`，或 `--gateway-http`/`--gateway-https`，`host:port` 或 `:port`）开启时，`admin install` 在改动主机之前先把 AirCreach 内置网关程序装到 root 专属目录 `/usr/local/libexec/airctl/`：按本机架构（linux/amd64、linux/arm64）从官方发布页下载，核对本版本钉住的 SHA-512/SHA-256 后原子替换，已是该构建则不动；不需要也不会去碰系统里另装的任何网关或 Web 服务器。内网或离线主机用 `--gateway-source URL|DIR`（镜像或放着同名归档的目录，仍核对摘要）或 `--gateway-program FILE`（自己提供的程序，不下载）。
+
+控制服务运行后，空账号库得到唯一的初始管理员（默认 `admin`，`--admin-user` 指定）：随机密码写进 `/etc/airctl/admin-initial-password`（root 0600，输出里只有路径），或用 `--admin-password-stdin` 自己给；已有账号时不建、不改密码。
 
 没有任何 airctl 相关的 sudoers 规则；不导入 Python 版数据（部署时手动迁移：`docs/operations/manual-migration.md`）。
 

@@ -210,3 +210,23 @@ func TestCheckAdaptedRefusesOtherUsesOfThePlacementRoot(t *testing.T) {
 		}
 	}
 }
+
+// The redirects name the port the inherited https listener is bound to.
+func TestRuntimeHTTPSPort(t *testing.T) {
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	f, err := l.(*net.TCPListener).File()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if got, want := (&Runtime{HTTPS: f}).httpsPort(), l.Addr().(*net.TCPAddr).Port; got != want {
+		t.Fatalf("port %d, want %d", got, want)
+	}
+	if got := (&Runtime{}).httpsPort(); got != 0 {
+		t.Fatalf("no listener: %d", got)
+	}
+}

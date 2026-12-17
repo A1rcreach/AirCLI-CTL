@@ -61,23 +61,44 @@ type Config struct {
 	Gateway *GatewayConfig `json:"gateway,omitempty"`
 }
 
-// GatewayConfig is the gateway section: Program is the gateway program
-// (its whole chain root's: trustpath.Check), Dir the directory of its
+// GatewayConfig is the gateway section (the gateway module): Program is
+// the gateway program (default DefaultGatewayProgram, the build AirCreach
+// installs and keeps itself; another path is a program the operator
+// provides and keeps; its whole chain root's: trustpath.Check), Dir the directory of its
 // generations (default DefaultGatewayDir, under this service's runtime
 // directory; emptied at start), GraceSeconds how long a generation that
 // was handed over (the program's file replaced) finishes its open
 // connections (1-300, default DefaultGatewayGrace).
 type GatewayConfig struct {
-	Program      string `json:"program"`
+	Program      string `json:"program,omitempty"`
 	Dir          string `json:"dir,omitempty"`
 	GraceSeconds int    `json:"grace_seconds,omitempty"`
 }
 
-// Gateway defaults.
+// Gateway defaults. ManagedGatewayDir is the root-only directory of the
+// gateway programs AirCreach manages: admin install fetches the pinned
+// build into it (verified) when the program there is missing or another
+// build; it never touches a program elsewhere.
 const (
-	DefaultGatewayDir   = "/run/airctl-ctl/gateway"
-	DefaultGatewayGrace = 30 * time.Second
+	DefaultGatewayDir     = "/run/airctl-ctl/gateway"
+	DefaultGatewayGrace   = 30 * time.Second
+	ManagedGatewayDir     = "/usr/local/libexec/airctl"
+	DefaultGatewayProgram = ManagedGatewayDir + "/gateway"
 )
+
+// ProgramPath is the gateway program in force.
+func (g GatewayConfig) ProgramPath() string {
+	if g.Program == "" {
+		return DefaultGatewayProgram
+	}
+	return g.Program
+}
+
+// Managed reports whether AirCreach installs and keeps the program in
+// force (it lies in ManagedGatewayDir).
+func (g GatewayConfig) Managed() bool {
+	return filepath.Dir(g.ProgramPath()) == ManagedGatewayDir
+}
 
 // Grace is the grace period in force.
 func (g GatewayConfig) Grace() time.Duration {
@@ -208,8 +229,8 @@ func (c Config) Validate() error {
 		}
 	}
 	if g := c.Gateway; g != nil {
-		if !absPath(g.Program) {
-			bad("gateway.program", "want an absolute clean path")
+		if g.Program != "" && !absPath(g.Program) {
+			bad("gateway.program", "want an absolute clean path (absent: "+DefaultGatewayProgram+")")
 		}
 		if g.Dir != "" && (!absPath(g.Dir) || strings.ContainsAny(g.Dir, " \t\n|\"'{}")) {
 			bad("gateway.dir", "want an absolute clean path without blanks, quotes, braces or |")

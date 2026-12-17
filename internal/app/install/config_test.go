@@ -98,13 +98,17 @@ func TestWebSection(t *testing.T) {
 }
 
 // web.gateway_listen names the two addresses the gateway socket units
-// bind (host:port each, two different ones).
+// bind (host:port or :port each, any ports, two different ones).
 func TestGatewayListen(t *testing.T) {
 	full := strings.TrimSuffix(validConfig, "}") + `,"web":{"delegate_user":"airctl-ctl","channel":{"mode":"unix"},"gateway_listen":`
 	ok := `{"http":"0.0.0.0:80","https":"0.0.0.0:443"}`
 	c, err := ParseConfig([]byte(full + ok + "}}"))
 	if err != nil || c.Web.GatewayListen.HTTP != "0.0.0.0:80" || c.Web.GatewayListen.HTTPS != "0.0.0.0:443" {
 		t.Fatalf("valid gateway_listen: %+v %v", c.Web, err)
+	}
+	c, err = ParseConfig([]byte(full + `{"http":":8080","https":":320"}` + "}}"))
+	if err != nil || c.Web.GatewayListen.HTTPS != ":320" {
+		t.Fatalf("every address, other ports: %+v %v", c.Web, err)
 	}
 	for name, l := range map[string]string{
 		"no https":     `{"http":"0.0.0.0:80"}`,
@@ -114,6 +118,8 @@ func TestGatewayListen(t *testing.T) {
 		"newline": `{"http":"0.0.0.0:80
 ExecStart=/bin/x","https":"0.0.0.0:443"}`,
 		"unknown field": `{"http":"0.0.0.0:80","https":"0.0.0.0:443","admin":"/run/x"}`,
+		"same port":     `{"http":":320","https":"0.0.0.0:320"}`,
+		"bare port":     `{"http":"8080","https":":320"}`,
 	} {
 		if _, err := ParseConfig([]byte(full + l + "}}")); err == nil {
 			t.Errorf("%s: accepted", name)
@@ -207,5 +213,35 @@ func TestLoadConfigRootOnly(t *testing.T) {
 		if (err == nil) != tc.ok {
 			t.Errorf("%s: %v", name, err)
 		}
+	}
+}
+
+// SetGatewayListen (admin install --gateway-http/--gateway-https) turns
+// the gateway module on with both addresses, or changes one of them; it
+// needs the web section and keeps the addresses to the rules.
+func TestSetGatewayListen(t *testing.T) {
+	c := DefaultConfig()
+	if err := c.SetGatewayListen("", ""); err != nil || c.Web != nil {
+		t.Fatalf("nothing given: %v", err)
+	}
+	if err := c.SetGatewayListen(":80", ":320"); err == nil {
+		t.Fatal("no web section: accepted")
+	}
+	c.Web = &WebConfig{DelegateUser: "airctl-ctl", ControlUnit: DefaultControlUnit, Channel: ChannelConfig{Mode: ChannelUnix}}
+	if err := c.SetGatewayListen("", ":320"); err == nil {
+		t.Fatal("turned on with one address")
+	}
+	web := c.Web
+	if err := c.SetGatewayListen(":80", ":320"); err != nil || *c.Web.GatewayListen != (GatewayListen{HTTP: ":80", HTTPS: ":320"}) {
+		t.Fatalf("on: %+v %v", c.Web.GatewayListen, err)
+	}
+	if web.GatewayListen != nil {
+		t.Fatal("the previous web section was changed in place")
+	}
+	if err := c.SetGatewayListen("", ":8443"); err != nil || *c.Web.GatewayListen != (GatewayListen{HTTP: ":80", HTTPS: ":8443"}) {
+		t.Fatalf("change https: %+v %v", c.Web.GatewayListen, err)
+	}
+	if err := c.SetGatewayListen("", ":80"); err == nil {
+		t.Fatal("same address accepted")
 	}
 }

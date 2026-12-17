@@ -71,13 +71,14 @@ func RenderService(binary, config string) (string, error) {
 }
 
 // RenderGatewaySocket renders a gateway socket unit: systemd binds addr
-// and passes it to the CTL unit under name (FileDescriptorName=, read
-// through primitive/activation); the unit never accepts itself.
+// (":320", every address, becomes ListenStream=320: IPv6 and IPv4) and
+// passes it to the CTL unit under name (FileDescriptorName=, read through
+// primitive/activation); the unit never accepts itself.
 func RenderGatewaySocket(name, addr, ctlUnit string) string {
 	return "[Unit]\n" +
 		"Description=airctl gateway " + name + " socket\n\n" +
 		"[Socket]\n" +
-		"ListenStream=" + addr + "\n" +
+		"ListenStream=" + strings.TrimPrefix(addr, ":") + "\n" +
 		"Accept=no\n" +
 		"FileDescriptorName=" + name + "\n" +
 		"Service=" + ctlUnit + "\n\n" +

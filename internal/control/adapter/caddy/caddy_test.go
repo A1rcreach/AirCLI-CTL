@@ -14,7 +14,7 @@ func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
 		Name: "ctl", Hosts: []string{"ctl.example.org"}, Cert: "ctl",
 		Routes: []gateway.Route{{Path: "/", Upstream: gateway.ConsoleUpstream}, {Path: "/grafana", Upstream: "127.0.0.1:3000"}},
 	}}}
-	out, err := renderSites(cfg)
+	out, err := renderSites(cfg, 443)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -34,11 +34,11 @@ func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
 		}
 	}
 	cfg.Console = gateway.Console{}
-	if _, err := renderSites(cfg); err == nil {
+	if _, err := renderSites(cfg, 443); err == nil {
 		t.Error("console route without the control service accepted")
 	}
 	cfg.Console = gateway.Console{Addr: "10.0.0.5:8099"}
-	if _, err := renderSites(cfg); err == nil {
+	if _, err := renderSites(cfg, 443); err == nil {
 		t.Error("non-loopback control service address accepted")
 	}
 }
@@ -52,7 +52,7 @@ func TestRenderSiteWithoutCertificate(t *testing.T) {
 		{Name: "new", Hosts: []string{"new.example.org", "www.example.org"}, Routes: []gateway.Route{{Path: "/", Upstream: "127.0.0.1:3000"}}},
 		{Name: "ctl", Hosts: []string{"ctl.example.org"}, Cert: "ctl", Routes: []gateway.Route{{Path: "/", Upstream: gateway.ConsoleUpstream}}},
 	}}
-	out, err := renderSites(cfg)
+	out, err := renderSites(cfg, 443)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,6 +71,20 @@ func TestRenderSiteWithoutCertificate(t *testing.T) {
 		}
 		if h := strings.TrimSpace(bl); h != "" && !strings.HasPrefix(h, "https://") && !strings.HasPrefix(h, "http://") {
 			t.Errorf("block without an explicit scheme:\n%s", bl)
+		}
+	}
+}
+
+// An https listener on another port than 443 (web.gateway_listen.https
+// ":320") is named in the port 80 redirect.
+func TestRenderRedirectNamesHTTPSPort(t *testing.T) {
+	cfg := gateway.Config{Console: gateway.Console{Socket: "/run/airctl-ctl/http.sock"}, Sites: []gateway.Site{{
+		Name: "ctl", Hosts: []string{"ctl.example.org"}, Cert: "ctl", Routes: []gateway.Route{{Path: "/", Upstream: gateway.ConsoleUpstream}},
+	}}}
+	for port, want := range map[int]string{320: "redir https://{host}:320{uri} permanent", 443: "redir https://{host}{uri} permanent", 0: "redir https://{host}{uri} permanent"} {
+		out, err := renderSites(cfg, port)
+		if err != nil || !strings.Contains(string(out), want) {
+			t.Fatalf("port %d: %v\n%s", port, err, out)
 		}
 	}
 }

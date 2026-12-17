@@ -126,8 +126,11 @@ type WebConfig struct {
 	GatewayListen *GatewayListen `json:"gateway_listen,omitempty"`
 }
 
-// GatewayListen is web.gateway_listen: the HTTP and HTTPS addresses
-// (host:port; both required).
+// GatewayListen is web.gateway_listen, the gateway module's public
+// listeners: the HTTP and HTTPS addresses, host:port or :port for every
+// address, any ports (":8080" and ":320" as well as ":80" and ":443"; both
+// required). Setting it turns the gateway module on: admin install also
+// puts the gateway program in place.
 type GatewayListen struct {
 	HTTP  string `json:"http"`
 	HTTPS string `json:"https"`
@@ -220,9 +223,9 @@ func (c Config) Validate() error {
 			bad("web.delegate_user", fmt.Errorf("the control service needs its own account (not root or the ops user)"))
 		}
 		if l := w.GatewayListen; l != nil {
-			bad("web.gateway_listen.http", validate.HostPort(l.HTTP))
-			bad("web.gateway_listen.https", validate.HostPort(l.HTTPS))
-			if l.HTTP == l.HTTPS {
+			bad("web.gateway_listen.http", validate.ListenAddr(l.HTTP))
+			bad("web.gateway_listen.https", validate.ListenAddr(l.HTTPS))
+			if l.HTTP == l.HTTPS || listenPort(l.HTTP) == listenPort(l.HTTPS) && (strings.HasPrefix(l.HTTP, ":") || strings.HasPrefix(l.HTTPS, ":")) {
 				bad("web.gateway_listen", fmt.Errorf("http and https need two addresses"))
 			}
 		}
@@ -364,4 +367,37 @@ func topLevelKeys(b []byte) (map[string]bool, error) {
 		return nil, fmt.Errorf("trailing data after the JSON object")
 	}
 	return keys, nil
+}
+
+// listenPort is the port of a listening address.
+func listenPort(a string) string { return a[strings.LastIndex(a, ":")+1:] }
+
+// SetGatewayListen sets the addresses of web.gateway_listen (admin
+// install --gateway-http/--gateway-https; "" keeps the address in force).
+// The gateway module needs the web section, and turning it on takes both
+// addresses.
+func (c *Config) SetGatewayListen(http, https string) error {
+	if http == "" && https == "" {
+		return nil
+	}
+	if c.Web == nil {
+		return fmt.Errorf("the gateway module needs the web section (web.delegate_user, web.channel) in %s", ConfigPath)
+	}
+	l := GatewayListen{}
+	if c.Web.GatewayListen != nil {
+		l = *c.Web.GatewayListen
+	}
+	if http != "" {
+		l.HTTP = http
+	}
+	if https != "" {
+		l.HTTPS = https
+	}
+	if l.HTTP == "" || l.HTTPS == "" {
+		return fmt.Errorf("turning the gateway module on takes both addresses: --gateway-http and --gateway-https")
+	}
+	w := *c.Web
+	w.GatewayListen = &l
+	c.Web = &w
+	return c.Validate()
 }

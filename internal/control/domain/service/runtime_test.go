@@ -31,19 +31,19 @@ func TestTraitsCoverTheRuntimeTable(t *testing.T) {
 // The branch of Kind and no other is set; an unknown runtime names the
 // table's kinds.
 func TestRuntimeBranchExclusive(t *testing.T) {
-	ok := RuntimeSpec{Kind: RuntimeKube, Kube: &KubeSpec{}}
+	ok := RuntimeSpec{Kind: RuntimeDocker, Docker: &DockerSpec{Container: "web", Restart: "no"}}
 	if err := ok.validate(); err != nil {
 		t.Fatal(err)
 	}
-	both := RuntimeSpec{Kind: RuntimeKube, Kube: &KubeSpec{}, Systemd: &SystemdSpec{}}
-	if err := both.validate(); err == nil || !strings.Contains(err.Error(), "kube part only") {
+	both := RuntimeSpec{Kind: RuntimeDocker, Docker: &DockerSpec{}, Systemd: &SystemdSpec{}}
+	if err := both.validate(); err == nil || !strings.Contains(err.Error(), "docker part only") {
 		t.Fatalf("%v", err)
 	}
 	none := RuntimeSpec{Kind: RuntimeDocker}
 	if err := none.validate(); err == nil {
 		t.Fatal("a docker service without its part")
 	}
-	if err := (RuntimeSpec{Kind: "nomad"}).validate(); err == nil || !strings.Contains(err.Error(), "systemd|docker|kube") {
+	if err := (RuntimeSpec{Kind: "nomad"}).validate(); err == nil || !strings.Contains(err.Error(), "systemd|docker") {
 		t.Fatalf("%v", err)
 	}
 }
@@ -54,8 +54,7 @@ func TestRuntimeBranchExclusive(t *testing.T) {
 func TestTraitsRules(t *testing.T) {
 	sd, _ := Traits(RuntimeSystemd)
 	dk, _ := Traits(RuntimeDocker)
-	kb, _ := Traits(RuntimeKube)
-	if !sd.NeedsHome(OriginAdopted) || dk.NeedsHome(OriginAdopted) || !kb.NeedsHome(OriginManaged) || sd.NeedsHome(OriginRegistered) {
+	if !sd.NeedsHome(OriginAdopted) || dk.NeedsHome(OriginAdopted) || !dk.NeedsHome(OriginManaged) || sd.NeedsHome(OriginRegistered) {
 		t.Fatal("needs home")
 	}
 	if !sd.EnabledRequired(OriginManaged) || sd.EnabledRequired(OriginRegistered) || dk.EnabledRequired(OriginManaged) {

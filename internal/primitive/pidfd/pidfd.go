@@ -62,15 +62,22 @@ const step = 50 * time.Millisecond
 // WaitAll waits about d (in slices of 50ms, cut short when a process
 // exits) for every process to exit and returns those still running.
 func WaitAll(ps []*Proc, d time.Duration) []*Proc {
-	for waited := time.Duration(0); ; waited += step {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	for {
 		left := ps[:0:0]
 		for _, p := range ps {
 			if !p.Exited() {
 				left = append(left, p)
 			}
 		}
-		if ps = left; len(ps) == 0 || waited >= d {
+		if ps = left; len(ps) == 0 {
 			return ps
+		}
+		select {
+		case <-timer.C:
+			return ps
+		default:
 		}
 		poll(ps, step)
 	}

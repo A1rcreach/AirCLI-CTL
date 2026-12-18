@@ -221,17 +221,20 @@ func (m *Module) Bearer(ctx context.Context, token, delegate, via string) (modul
 	var a port.Account
 	var err error
 	var session string
+	var roles []string
 	if oidc.IsJWT(token) {
 		a, err = m.representJWT(ctx, token)
+		if err != nil {
+			return module.Caller{}, err
+		}
+		if err := m.Store.Read(ctx, func(r Repo) error { var err error; roles, err = r.RolesOf(a.User); return err }); err != nil {
+			return module.Caller{}, err
+		}
 	} else {
-		a, session, err = m.session(ctx, token)
-	}
-	if err != nil {
-		return module.Caller{}, err
-	}
-	var roles []string
-	if err := m.Store.Read(ctx, func(r Repo) error { var err error; roles, err = r.RolesOf(a.User); return err }); err != nil {
-		return module.Caller{}, err
+		a, session, roles, err = m.sessionWithRoles(ctx, token)
+		if err != nil {
+			return module.Caller{}, err
+		}
 	}
 	c := callerOf(a, roles)
 	c.Delegate, c.Via, c.Session = delegate, via, session
@@ -242,26 +245,45 @@ func (m *Module) Bearer(ctx context.Context, token, delegate, via string) (modul
 // most one write per session in this interval.
 const SessionTouch = time.Minute
 
-// session resolves a session token to its account and the session's id,
-// recording the request when the last record is older than SessionTouch.
-func (m *Module) session(ctx context.Context, token string) (port.Account, string, error) {
+// sessionWithRoles resolves a session token, its account, and its roles
+// in one read transaction, recording LastSeenAt when SessionTouch elapsed.
+func (m *Module) sessionWithRoles(ctx context.Context, token string) (port.Account, string, []string, error) {
 	var sess port.Session
+	var a port.Account
+	var roles []string
 	h := tokenHash(token)
 	now := m.Env.Now().Unix()
-	err := m.Store.Read(ctx, func(r Repo) error { var err error; sess, err = r.Session(h); return err })
-	if err != nil || sess.ExpiresAt <= now {
-		return port.Account{}, "", fault.New(fault.Denied, "the session is not valid (expired, signed out or revoked)")
-	}
-	a, err := m.usable(ctx, sess.User)
+	var sessErr, accErr error
+	err := m.Store.Read(ctx, func(r Repo) error {
+		sess, sessErr = r.Session(h)
+		if sessErr != nil || sess.ExpiresAt <= now {
+			return nil
+		}
+		a, accErr = r.Account(sess.User)
+		if accErr != nil || a.Disabled {
+			return nil
+		}
+		roles, accErr = r.RolesOf(a.User)
+		return accErr
+	})
 	if err != nil {
-		return a, "", err
+		return port.Account{}, "", nil, err
+	}
+	if sessErr != nil || sess.ExpiresAt <= now {
+		return port.Account{}, "", nil, fault.New(fault.Denied, "the session is not valid (expired, signed out or revoked)")
+	}
+	if accErr != nil {
+		return port.Account{}, "", nil, accErr
+	}
+	if a.Disabled {
+		return port.Account{}, "", nil, fault.New(fault.Denied, "account %s is disabled", a.User)
 	}
 	if now-sess.LastSeenAt >= int64(SessionTouch/time.Second) {
 		if err := m.Store.Write(ctx, func(r Repo) error { return r.TouchSession(h, now) }); err != nil {
-			return a, "", err
+			return a, "", nil, err
 		}
 	}
-	return a, sess.ID, nil
+	return a, sess.ID, roles, nil
 }
 
 // HostUserDeleted unbinds the accounts bound to a deleted host user
@@ -399,11 +421,16 @@ func (m *Module) login(c *module.Call) (any, error) {
 		if err != nil {
 			return nil, err
 		}
-		at = at.Fail(now, rule)
-		a.Failures, a.LockedUntil = at.Failures, at.LockedUntil
-		// the failure counts even though the request fails
+		// Re-read inside the write transaction to prevent concurrent login
+		// attempts from overwriting lockout counters or concurrent account edits.
 		err = m.Store.Write(c.Ctx, func(r Repo) error {
-			if err := r.PutAccount(a); err != nil {
+			cur, err := r.Account(p.Account)
+			if err != nil {
+				return err
+			}
+			curAt := did.Attempts{Failures: cur.Failures, LockedUntil: cur.LockedUntil}.Fail(now, rule)
+			cur.Failures, cur.LockedUntil = curAt.Failures, curAt.LockedUntil
+			if err := r.PutAccount(cur); err != nil {
 				return err
 			}
 			return port.CommitWith(bad)
@@ -411,7 +438,6 @@ func (m *Module) login(c *module.Call) (any, error) {
 		module.Crashpoint("ctl.login:after")
 		return nil, err
 	}
-	a.Failures, a.LockedUntil, a.TOTPLastStep = 0, 0, step
 	token := m.Env.IDs.Token()
 	ttl := m.Sessions.TTL
 	if c.Caller.Via == ViaRemote {
@@ -423,7 +449,18 @@ func (m *Module) login(c *module.Call) (any, error) {
 	s := port.Session{TokenSHA256: tokenHash(token), ID: m.Env.IDs.New(), User: p.Account, Via: c.Caller.Via, CreatedAt: now.Unix(), LastSeenAt: now.Unix(),
 		ExpiresAt: now.Unix() + int64(ttl/time.Second)}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
-		if err := r.PutAccount(a); err != nil {
+		cur, err := r.Account(p.Account)
+		if err != nil {
+			return err
+		}
+		if cur.Disabled {
+			return fault.WithReason(loginRefused, LoginNoAccount)
+		}
+		if cur.TOTPSecret != nil && step <= cur.TOTPLastStep {
+			return fault.WithReason(loginRefused, LoginBadCode)
+		}
+		cur.Failures, cur.LockedUntil, cur.TOTPLastStep = 0, 0, step
+		if err := r.PutAccount(cur); err != nil {
 			return err
 		}
 		return r.AddSession(s)

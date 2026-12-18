@@ -147,9 +147,6 @@ func cloneDocker(d *svc.DockerSpec) *svc.DockerSpec {
 // stays as recorded (a workload's replicas change by scale only); a
 // managed container keeps its name and the ID its install bound.
 func sameObject(rec svc.Record, s *svc.Spec) string {
-	if old, k := rec.Spec.Runtime.Kube, s.Runtime.Kube; old != nil && k != nil && *k != *old {
-		return "service " + s.Name + " is " + api.KubeRef{Namespace: old.Namespace, Kind: old.Kind, Name: old.Name}.Label() + "; the workload cannot change (scale sets its replicas; adopt it again after it was created anew)"
-	}
 	old, d := rec.Spec.Runtime.Docker, s.Runtime.Docker
 	if old == nil || d == nil {
 		return ""

@@ -11,10 +11,12 @@
 package sandbox
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"path"
 	"runtime"
+	"unsafe"
 
 	"golang.org/x/sys/unix"
 
@@ -52,7 +54,9 @@ func (p Policy) Check() error {
 // ParsePolicy strictly decodes a policy (sandbox-exec's --policy).
 func ParsePolicy(b []byte) (Policy, error) {
 	var p Policy
-	if err := json.Unmarshal(b, &p); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&p); err != nil {
 		return p, fault.New(fault.Invalid, "sandbox policy: %v", err)
 	}
 	return p, p.Check()
@@ -130,7 +134,7 @@ func Enter(p Policy, argv, env []string) error {
 		return fmt.Errorf("sandbox: no_new_privs: %w", err)
 	}
 	attr, size := handled(abi, p)
-	fd, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptrOf(&attr), size, 0)
+	fd, _, e := unix.Syscall(unix.SYS_LANDLOCK_CREATE_RULESET, uintptr(unsafe.Pointer(&attr)), size, 0)
 	if e != 0 {
 		return fmt.Errorf("sandbox: landlock_create_ruleset (ABI %d): %w", abi, e)
 	}
@@ -167,7 +171,7 @@ func allow(ruleset int, f string, rights uint64) error {
 		rights &= fileRights
 	}
 	rule := unix.LandlockPathBeneathAttr{Allowed_access: rights, Parent_fd: int32(pfd)}
-	if _, _, e := unix.Syscall6(unix.SYS_LANDLOCK_ADD_RULE, uintptr(ruleset), unix.LANDLOCK_RULE_PATH_BENEATH, uintptrOf(&rule), 0, 0, 0); e != 0 {
+	if _, _, e := unix.Syscall6(unix.SYS_LANDLOCK_ADD_RULE, uintptr(ruleset), unix.LANDLOCK_RULE_PATH_BENEATH, uintptr(unsafe.Pointer(&rule)), 0, 0, 0); e != 0 {
 		return fmt.Errorf("sandbox: landlock_add_rule %s: %w", f, e)
 	}
 	return nil

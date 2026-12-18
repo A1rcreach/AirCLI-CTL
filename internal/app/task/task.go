@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
 	"path"
 	"strings"
 
@@ -202,7 +203,7 @@ func (m *Module) read(c *module.Call) (any, error) {
 		return nil, fault.New(fault.NotFound, "no task %s", id)
 	}
 	log, _, err := m.Files.ReadFile(m.logPath(id), MaxLog+1)
-	if err != nil && !errors.Is(err, fault.NotFound) {
+	if err != nil && !errors.Is(err, fault.NotFound) && !errors.Is(err, os.ErrNotExist) {
 		return nil, err
 	}
 	res := api.ExtTaskResult{State: api.TaskRunning, Log: []string{}}
@@ -214,7 +215,7 @@ func (m *Module) read(c *module.Call) (any, error) {
 	}
 	end, _, err := m.Files.ReadFile(m.endPath(id), 64<<10)
 	switch {
-	case errors.Is(err, fault.NotFound):
+	case errors.Is(err, fault.NotFound) || errors.Is(err, os.ErrNotExist):
 	case err != nil:
 		return nil, err
 	case string(end) == "done":

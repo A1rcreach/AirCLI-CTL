@@ -32,7 +32,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/files"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/fswatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/journald"
-	"github.com/A1rcreach/AirCLI-CTL/internal/host/kube"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/packages"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/proc"
@@ -111,8 +110,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	backends := spi.NewBackendSet(
 		&systemd.Backend{Units: units, UnitFiles: unitFiles, Protected: []string{install.ServiceUnit, ctlUnit(cfg)}, Clock: clk},
 		&docker.Backend{Socket: cfg.Runtimes.Docker.Socket, EngineUnit: cfg.Runtimes.Docker.EngineUnit, SocketUnit: cfg.Runtimes.Docker.SocketUnit,
-			DaemonJSON: cfg.Runtimes.Docker.DaemonJSON, Units: units, Clock: clk, Archives: l.ServiceBackups()},
-		&kube.Backend{Kubeconfig: cfg.Runtimes.Kube.Kubeconfig, Namespaces: cfg.Runtimes.Kube.Namespaces, AllowRemote: cfg.Runtimes.Kube.AllowRemote, Clock: clk},
+			DaemonJSON: cfg.Runtimes.Docker.DaemonJSON, Units: units, Files: fs, Clock: clk, Archives: l.ServiceBackups()},
 	)
 	creds := &creds.SystemdCreds{Binary: "/usr/bin/systemd-creds"}
 	deps := wiring.Deps{
@@ -205,6 +203,7 @@ func runDaemon(configPath, listen string) error {
 	// the last exec_log records reach journald at shutdown (before the
 	// database closes: deferred calls run in reverse)
 	defer a.core.Scheduler.Flush(context.WithoutCancel(ctx))
+	defer a.core.Scheduler.Wait()
 	var ln *net.UnixListener
 	if listen != "" {
 		ln, err = daemon.Listen(listen, 0o666)

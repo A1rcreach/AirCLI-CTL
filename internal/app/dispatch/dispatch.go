@@ -398,6 +398,7 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 	serial := def.Effect == module.Journaled
 	if serial {
 		d.writeMu.Lock()
+		defer d.writeMu.Unlock()
 	}
 	res, err := d.safeCall(op, def.Handler, call)
 	if err == nil {
@@ -406,9 +407,6 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 			answer = rc.Result
 		}
 		err = api.Ops[op].Conforms(op, answer)
-	}
-	if serial {
-		d.writeMu.Unlock()
 	}
 	if err != nil {
 		e := toAPI(err)

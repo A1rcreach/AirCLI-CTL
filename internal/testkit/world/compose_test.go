@@ -1,7 +1,6 @@
 package world
 
 import (
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -43,8 +42,11 @@ func composeState(file string) fakedocker.State {
 // and versioned in ctl.db, its rebuild recreates every member.
 func TestDockerComposeProject(t *testing.T) {
 	w := New(t)
-	file := filepath.Join(t.TempDir(), "compose.yaml")
-	if err := os.WriteFile(file, []byte(composeText), 0o640); err != nil {
+	if err := w.Files.EnsureDir("/home/ops/shop", 0o755, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	file := "/home/ops/shop/compose.yaml"
+	if err := w.Files.WriteFile(file, []byte(composeText), 0o640, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 	w.StartDocker(composeState(file), fakedocker.Options{})
@@ -134,11 +136,10 @@ func TestDockerComposeProject(t *testing.T) {
 		t.Fatalf("bob sets: %v", err)
 	}
 	w.Must("alice", api.OpServiceComposeSet, set, nil)
-	if raw, _ := os.ReadFile(file); string(raw) != set.Text {
-		t.Fatalf("file: %q", raw)
-	}
-	if st, _ := os.Stat(file); st.Mode().Perm() != 0o640 {
-		t.Fatalf("mode: %v", st.Mode())
+	if raw, st, err := w.Files.ReadFile(file, 1<<20); err != nil || string(raw) != set.Text {
+		t.Fatalf("file: %q %v", raw, err)
+	} else if st.Mode&0o777 != 0o640 {
+		t.Fatalf("mode: %o", st.Mode)
 	}
 	w.Must("alice", api.OpServiceComposeHistory, api.NameParams{Name: "shop"}, &hist)
 	if len(hist.Versions) != 2 || hist.Versions[0].Version != 2 || hist.Versions[0].Source != "set" || hist.Versions[0].Note != "cache" {
@@ -191,8 +192,11 @@ func TestDockerComposeProject(t *testing.T) {
 // file is not written and it is not rebuilt.
 func TestDockerComposePodman(t *testing.T) {
 	w := New(t)
-	file := filepath.Join(t.TempDir(), "compose.yaml")
-	if err := os.WriteFile(file, []byte(composeText), 0o644); err != nil {
+	if err := w.Files.EnsureDir("/home/ops/shop", 0o755, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	file := "/home/ops/shop/compose.yaml"
+	if err := w.Files.WriteFile(file, []byte(composeText), 0o644, 0, 0); err != nil {
 		t.Fatal(err)
 	}
 	w.StartDocker(composeState(file), fakedocker.Options{Flavor: "podman"})

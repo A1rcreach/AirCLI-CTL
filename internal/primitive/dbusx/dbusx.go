@@ -303,6 +303,9 @@ func (m *Conn) job(ctx context.Context, method string, args ...any) (JobResult, 
 	select {
 	case r := <-ch:
 		return jobResult(method, args, r)
+	case <-m.closed:
+		m.forget(job)
+		return "", &UnitError{Failed, fmt.Sprintf("%s: dbus connection closed", method)}
 	case <-ctx.Done():
 		m.forget(job)
 		return "", ctx.Err()

@@ -193,7 +193,15 @@ func Settle(ctx context.Context, l Ledger, link Link, pend Pendings, fin map[str
 			return open + 1, qerr
 		}
 		if err := settlePending(ctx, pend, fin, r.RequestID, res.Outcome == "ok"); err != nil {
-			return open + 1, err
+			if ctx.Err() != nil {
+				return open + 1, err
+			}
+			res.Outcome = "error"
+			res.Code = string(module.Code(err))
+			res.Detail = "settle failed: " + err.Error()
+			_ = pend.Write(context.WithoutCancel(ctx), func(tx port.PendingRepo) error {
+				return tx.DeletePending(r.RequestID)
+			})
 		}
 		if _, err := l.Append(context.WithoutCancel(ctx), res); err != nil {
 			return open + 1, err

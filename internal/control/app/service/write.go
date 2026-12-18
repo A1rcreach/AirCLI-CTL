@@ -16,7 +16,6 @@ import (
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
-	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -179,45 +178,6 @@ func (m *Module) adoptDocker(c *module.Call, p *api.ServiceAdoptParams, ref api.
 	}
 	res.Message = o.Label() + " adopted by " + p.Name + " (" + o.Obs.Phase + "); " + does
 	return res, nil
-}
-
-// workload is what a service records of the workload ns/kind/name: its
-// UID as the host agent's candidates report it and the replicas a start
-// restores (its replicas now, at least 1; none for a DaemonSet), with the
-// host agent's observation and why it is only observed (a GitOps tool
-// manages it: "" = adoptable).
-func (m *Module) workload(ctx context.Context, r api.KubeRef) (svc.KubeSpec, api.StateObjectResult, string, error) {
-	k := svc.KubeSpec{Namespace: r.Namespace, Kind: r.Kind, Name: r.Name}
-	if err := validate.KubeName(r.Namespace, "namespace"); err != nil {
-		return k, api.StateObjectResult{}, "", err
-	}
-	if err := validate.KubeKind(r.Kind); err != nil {
-		return k, api.StateObjectResult{}, "", err
-	}
-	if err := validate.KubeName(r.Name, "workload name"); err != nil {
-		return k, api.StateObjectResult{}, "", err
-	}
-	label := runtimes.WorkloadKey(r.Namespace, r.Kind, r.Name)
-	all, err := m.Machine.Candidates(ctx)
-	if err != nil {
-		return k, api.StateObjectResult{}, "", err
-	}
-	i := slices.IndexFunc(all.Candidates, func(x api.Candidate) bool {
-		return x.Ref.Kube != nil && x.Ref.Kube.Namespace == r.Namespace && x.Ref.Kube.Kind == r.Kind && x.Ref.Kube.Name == r.Name
-	})
-	if i < 0 {
-		return k, api.StateObjectResult{}, "", fault.New(fault.NotFound, "no workload %s (is the kube runtime ready and the namespace allowed? see runtime list)", label)
-	}
-	cand := all.Candidates[i]
-	o, err := m.Machine.Object(ctx, api.StateObjectParams{Ref: cand.Ref})
-	if err != nil {
-		return k, o, "", err
-	}
-	if !o.Present || o.Native.Kube == nil {
-		return k, o, "", fault.New(fault.Conflict, "workload %s is gone (%s %s)", label, o.Phase, o.Reason)
-	}
-	k.UID, k.Replicas = cand.Ref.Kube.UID, o.Native.Kube.Replicas
-	return k, o, cand.Observed, nil
 }
 
 func (m *Module) create(c *module.Call) (any, error) {
@@ -422,16 +382,6 @@ func (m *Module) register(c *module.Call) (any, error) {
 		}
 		s.Runtime.Docker, mon.Anchors, obj = &o.Spec, o.Anchors, &o
 	}
-	if k := p.Ref.Kube; k != nil {
-		if p.Run != (api.RunIdentity{}) {
-			return nil, fault.New(fault.Invalid, "a workload declares no run identity (its pod spec decides)")
-		}
-		ks, _, _, err := m.workload(c.Ctx, *k)
-		if err != nil {
-			return nil, err
-		}
-		s.Runtime.Kube = &ks
-	}
 	s.Normalize(svc.OriginRegistered, h.defaults())
 	if err := checkSpec(s, svc.OriginRegistered, nil, ops); err != nil {
 		return nil, err
@@ -468,12 +418,10 @@ func (m *Module) adopt(c *module.Call) (any, error) {
 		return m.adoptContainer(c, p)
 	case "compose":
 		return m.adoptProject(c, p)
-	case "workload":
-		return m.adoptWorkload(c, p)
 	case "process":
 		return m.adoptProcess(c, p)
 	}
-	return nil, fault.New(fault.Invalid, "invalid adoption source %q (unit|container|compose|workload|process)", p.Source)
+	return nil, fault.New(fault.Invalid, "invalid adoption source %q (unit|container|compose|process)", p.Source)
 }
 
 // previewed finishes an adoption: a dry run answers the result with its
@@ -530,8 +478,8 @@ func (m *Module) adoptUnit(c *module.Call, p *api.ServiceAdoptParams) (any, erro
 	if err := stale(c, rec); err != nil {
 		return nil, err
 	}
-	if rec.Origin != svc.OriginManaged || rec.Installed {
-		return nil, fault.New(fault.Conflict, "adopt needs a created, not yet installed managed service %s (service create first)", p.Name)
+	if rec.Origin != svc.OriginManaged || rec.Installed || rec.Spec.Runtime.Systemd == nil {
+		return nil, fault.New(fault.Conflict, "adopt needs a created, not yet installed managed systemd service %s (service create first)", p.Name)
 	}
 	if err := safe(rec); err != nil {
 		return nil, err
@@ -577,72 +525,4 @@ func (m *Module) adoptContainer(c *module.Call, p *api.ServiceAdoptParams) (any,
 	}
 	return m.adoptDocker(c, p, api.DockerRef{Name: p.Ref.Docker.Name, ID: p.Ref.Docker.ID},
 		"service start, stop and restart act on it, service delete releases it (the container stays)")
-}
-
-// adoptWorkload binds a Kubernetes workload that state.candidates offers
-// to a service, or binds a service again to the workload created anew
-// under its name (another UID). Nothing in the cluster changes: the
-// desired state is the one observed (stopped when scaled to zero), the
-// replicas a start restores those it has (at least 1). A workload a
-// GitOps tool manages is refused: it can only be registered (observed),
-// since airctl acting on it would fight that tool.
-func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, error) {
-	if p.Ref.Kind != string(svc.RuntimeKube) || p.Ref.Kube == nil {
-		return nil, fault.New(fault.Invalid, "a workload adoption names a Kubernetes workload")
-	}
-	r := *p.Ref.Kube
-	label := r.Label()
-	if reserved(p.Name) {
-		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
-	}
-	next := svc.Record{Origin: svc.OriginAdopted, Pinned: true, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, true), Spec: svc.Spec{Name: p.Name, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeKube}}}
-	if c.Grant.Resource.Service != nil {
-		rec, _, err := m.load(c.Ctx, p.Name)
-		if err != nil {
-			return nil, err
-		}
-		if err := stale(c, rec); err != nil {
-			return nil, err
-		}
-		if k := rec.Spec.Runtime.Kube; k == nil || k.Namespace != r.Namespace || k.Kind != r.Kind || k.Name != r.Name {
-			return nil, fault.New(fault.Conflict, "service %s already exists and is not %s", p.Name, label)
-		}
-		next.ID, next.Revision, next.Note, next.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.ID, rec.Revision, rec.Note, rec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
-		next.Spec.Desired.Policy = rec.Spec.Desired.Policy
-	}
-	ks, o, observed, err := m.workload(c.Ctx, r)
-	if err != nil {
-		return nil, err
-	}
-	if observed != "" {
-		return nil, fault.New(fault.SafetyCheck, "%s is managed by %s: register it (observed) instead of adopting it", label, observed)
-	}
-	if r.UID != "" && r.UID != ks.UID {
-		return nil, fault.New(fault.Conflict, "%s is %s now, not %s", label, ks.UID, r.UID)
-	}
-	if err := m.unclaimed(c.Ctx, api.RuntimeRef{Kind: string(svc.RuntimeKube), Kube: &api.KubeRef{Namespace: ks.Namespace, Kind: ks.Kind, Name: ks.Name, UID: ks.UID}}, p.Name); err != nil {
-		return nil, err
-	}
-	next.Spec.Runtime.Kube = &ks
-	next.Spec.Desired.State = svc.RunStopped
-	switch o.Phase {
-	case "running", "starting", "degraded":
-		next.Spec.Desired.State = svc.RunRunning
-	}
-	h, err := m.layout(c.Ctx)
-	if err != nil {
-		return nil, err
-	}
-	ops := h.ops()
-	next.Spec.Normalize(svc.OriginAdopted, h.defaults())
-	if err := checkSpec(next.Spec, svc.OriginAdopted, nil, ops); err != nil {
-		return nil, err
-	}
-	preview := sha256hex.Sum([]byte(svc.Digest(next.Spec) + ":" + next.Spec.Desired.State + ":" + strconv.FormatInt(next.Revision, 10)))
-	res, err := m.previewed(c, p, next, preview, label, event{api.EventServiceAdopted, p.Name, label})
-	if err != nil || p.DryRun {
-		return res, err
-	}
-	res.Message = label + " adopted by " + p.Name + " (" + o.Phase + "); service start, stop and restart act on it, service delete releases it (the workload stays)"
-	return res, nil
 }

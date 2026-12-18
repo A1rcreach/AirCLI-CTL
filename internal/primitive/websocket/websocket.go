@@ -5,20 +5,21 @@
 package websocket
 
 import (
-	"bufio"
+	"context"
 	"crypto/sha1"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 	"unicode/utf8"
+
+	cws "github.com/coder/websocket"
 )
 
 // Opcodes (RFC 6455 5.2).
@@ -188,8 +189,7 @@ func ParseClose(p []byte) (int, string) {
 // Conn is the server side of a connection. Read is for one goroutine;
 // Write, Ping and Close may be called from any.
 type Conn struct {
-	nc      net.Conn
-	br      *bufio.Reader
+	ws      *cws.Conn
 	limit   int
 	timeout time.Duration
 	reasons map[int]string
@@ -238,27 +238,18 @@ func Accept(w http.ResponseWriter, r *http.Request, o Options) (*Conn, error) {
 	if k, err := base64.StdEncoding.DecodeString(key); err != nil || len(k) != 16 {
 		return nil, &HandshakeError{"bad Sec-WebSocket-Key"}
 	}
-	nc, brw, err := http.NewResponseController(w).Hijack()
+	ws, err := cws.Accept(w, r, &cws.AcceptOptions{
+		Subprotocols:       []string{protocol},
+		InsecureSkipVerify: true,
+		CompressionMode:    cws.CompressionDisabled,
+	})
 	if err != nil {
 		return nil, err
 	}
-	// the server's deadlines do not apply to a connection that outlives
-	// the request
-	if err := nc.SetDeadline(time.Time{}); err != nil {
-		nc.Close()
-		return nil, err
+	if o.Limit > 0 {
+		ws.SetReadLimit(int64(o.Limit) + 1)
 	}
-	resp := "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + AcceptKey(key) +
-		"\r\nSec-WebSocket-Protocol: " + protocol + "\r\n\r\n"
-	if _, err := brw.WriteString(resp); err != nil {
-		nc.Close()
-		return nil, err
-	}
-	if err := brw.Flush(); err != nil {
-		nc.Close()
-		return nil, err
-	}
-	return &Conn{nc: nc, br: brw.Reader, limit: o.Limit, timeout: o.WriteTimeout, reasons: o.Reasons}, nil
+	return &Conn{ws: ws, limit: o.Limit, timeout: o.WriteTimeout, reasons: o.Reasons}, nil
 }
 
 // hasToken reports whether a comma-separated header names token
@@ -277,56 +268,31 @@ func hasToken(h http.Header, name, token string) bool {
 // this side closed for (binary messages, invalid UTF-8, a message over
 // the limit, a protocol error); or with the connection's error.
 func (c *Conn) Read() ([]byte, error) {
-	var msg []byte
-	inMsg := false
-	for {
-		f, err := ReadFrame(c.br, c.limit, true)
-		if err != nil {
-			var ce *CloseError
-			if errors.As(err, &ce) {
-				return nil, c.violation(ce.Code, ce.Reason)
+	typ, msg, err := c.ws.Read(context.Background())
+	if err != nil {
+		var ce cws.CloseError
+		if errors.As(err, &ce) {
+			reason := ce.Reason
+			if r, ok := c.reasons[int(ce.Code)]; ok && (int(ce.Code) == CloseTooBig && strings.HasPrefix(ce.Reason, "read limited") || int(ce.Code) == CloseProtocol) {
+				reason = r
 			}
-			return nil, err
+			return nil, &CloseError{Code: int(ce.Code), Reason: reason}
 		}
-		switch f.Op {
-		case OpPing:
-			if err := c.write(OpPong, f.Payload); err != nil {
-				return nil, err
-			}
-			continue
-		case OpPong:
-			continue
-		case OpClose:
-			code, reason := ParseClose(f.Payload)
-			echo := code
-			if code == CloseNoStatus {
-				echo = CloseNormal
-			}
-			c.answer(echo)
-			return nil, &CloseError{code, reason}
-		case OpBinary:
-			return nil, c.violation(CloseUnsupported, "binary messages are not taken")
-		case OpText:
-			if inMsg {
-				return nil, c.violation(CloseProtocol, "a new message inside a fragmented one")
-			}
-			msg, inMsg = f.Payload, true
-		case OpContinuation:
-			if !inMsg {
-				return nil, c.violation(CloseProtocol, "a continuation outside a message")
-			}
-			if len(msg)+len(f.Payload) > c.limit {
-				return nil, c.violation(CloseTooBig, "message too big")
-			}
-			msg = append(msg, f.Payload...)
+		if strings.Contains(err.Error(), "read limited") {
+			return nil, c.violation(CloseTooBig, "message too big")
 		}
-		if f.Fin {
-			if !utf8.Valid(msg) {
-				return nil, c.violation(CloseInvalidData, "a text message that is not UTF-8")
-			}
-			return msg, nil
-		}
+		return nil, err
 	}
+	if typ != cws.MessageText {
+		return nil, c.violation(CloseUnsupported, "binary messages are not taken")
+	}
+	if c.limit > 0 && len(msg) > c.limit {
+		return nil, c.violation(CloseTooBig, "message too big")
+	}
+	if !utf8.Valid(msg) {
+		return nil, c.violation(CloseInvalidData, "a text message that is not UTF-8")
+	}
+	return msg, nil
 }
 
 // violation closes for a peer's violation and reports it.
@@ -338,67 +304,65 @@ func (c *Conn) violation(code int, reason string) error {
 	return &CloseError{code, reason}
 }
 
-// Write sends one text message.
-func (c *Conn) Write(msg []byte) error { return c.write(OpText, msg) }
-
-// Ping sends a ping.
-func (c *Conn) Ping() error { return c.write(OpPing, nil) }
-
-// write sends one frame within the write timeout; a write that does not
-// finish in time closes the connection.
-func (c *Conn) write(op byte, p []byte) error {
+func (c *Conn) isClosed() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.closed {
-		return ErrClosed
-	}
-	return c.send(op, p)
+	return c.closed
 }
 
-func (c *Conn) send(op byte, p []byte) error {
-	t := time.AfterFunc(c.timeout, func() { _ = c.nc.Close() })
-	err := WriteFrame(c.nc, op, p, nil)
-	if !t.Stop() {
-		c.closed = true
+func (c *Conn) writeCtx() (context.Context, context.CancelFunc) {
+	if c.timeout > 0 {
+		return context.WithTimeout(context.Background(), c.timeout)
+	}
+	return context.Background(), func() {}
+}
+
+// Write sends one text message.
+func (c *Conn) Write(msg []byte) error {
+	if c.isClosed() {
 		return ErrClosed
 	}
+	ctx, cancel := c.writeCtx()
+	defer cancel()
+	err := c.ws.Write(ctx, cws.MessageText, msg)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			c.mu.Lock()
+			c.closed = true
+			c.mu.Unlock()
+			_ = c.ws.CloseNow()
+			return ErrClosed
+		}
+		if c.isClosed() {
+			return ErrClosed
+		}
+	}
 	return err
+}
+
+// Ping sends a ping.
+func (c *Conn) Ping() error {
+	if c.isClosed() {
+		return ErrClosed
+	}
+	ctx, cancel := c.writeCtx()
+	defer cancel()
+	return c.ws.Ping(ctx)
 }
 
 // Linger is how long a connection this side closed stays open for the
-// peer's answering close frame: the write side is shut at once, so the
-// peer sees the close frame and end of stream, while data it sent
-// meanwhile is still read (closing at once would reset the connection
-// and could lose the close frame).
+// peer's answering close frame.
 const Linger = 2 * time.Second
 
-// Close sends a close frame with code and reason, shuts the write side
-// and closes the connection when the peer answers (Read) or after Linger.
+// Close sends a close frame with code and reason and closes the connection.
 // Only the first close counts.
 func (c *Conn) Close(code int, reason string) error {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	if c.closed {
+		c.mu.Unlock()
 		return nil
 	}
 	c.closed = true
-	err := c.send(OpClose, ClosePayload(code, reason))
-	if cw, ok := c.nc.(interface{ CloseWrite() error }); ok && err == nil && cw.CloseWrite() == nil {
-		time.AfterFunc(Linger, func() { _ = c.nc.Close() })
-		return nil
-	}
-	_ = c.nc.Close()
-	return err
-}
-
-// answer answers the peer's close frame (unless this side closed first)
-// and closes the connection.
-func (c *Conn) answer(code int) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.closed {
-		c.closed = true
-		_ = c.send(OpClose, ClosePayload(code, ""))
-	}
-	_ = c.nc.Close()
+	c.mu.Unlock()
+	return c.ws.Close(cws.StatusCode(code), reason)
 }

@@ -468,7 +468,7 @@ var Ops = withExtensions(map[Op]Spec{
 	OpNodeTokenCreate:     {New: p[NodeTokenCreateParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeTokenCreateResult]()},
 	OpNodeTokenList:       {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeTokenListResult]()},
 	OpNodeTokenRevoke:     {New: p[NodeTokenRevokeParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
-	OpNodeJoin:            {New: p[NodeJoinParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeJoinResult]()},
+	OpNodeJoin:            {New: p[NodeJoinParams](), Sensitive: true, Resource: Target{Kind: ResourceNode}, Result: res[NodeJoinResult]()},
 	OpNodeLeave:           {New: p[NodeLeaveParams](), Resource: Target{Kind: ResourceNode}, Result: res[OpResult]()},
 	OpNodeList:            {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeListResult]()},
 	OpNodeShow:            {New: p[NodeShowParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[NodeShowResult]()},
@@ -489,7 +489,7 @@ var Ops = withExtensions(map[Op]Spec{
 	OpNodeRestoreList:     {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeRestoreListResult]()},
 	OpNodeRestoreCancel:   {New: p[NodeRestoreCancelParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
 	OpNodeWorkReport:      {New: p[NodeWorkReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[OpResult]()},
-	OpNodeEnroll:          {New: p[NodeEnrollParams](), Resource: Target{Kind: ResourceNode}, Result: res[NodeEnrollResult]()},
+	OpNodeEnroll:          {New: p[NodeEnrollParams](), Sensitive: true, Resource: Target{Kind: ResourceNode}, Result: res[NodeEnrollResult]()},
 
 	OpAptInstall:   {New: p[AptInstallParams](), Confirm: ConfirmStandard, Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
 	OpPlanQuery:    {New: p[PlanQueryParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
@@ -585,22 +585,9 @@ type ServiceSpec struct {
 // RuntimeSpec is the runtime part of a contract: exactly the branch of
 // Kind is set.
 type RuntimeSpec struct {
-	Kind    string       `json:"kind"` // systemd|docker|kube
+	Kind    string       `json:"kind"` // systemd|docker
 	Systemd *SystemdSpec `json:"systemd,omitempty"`
 	Docker  *DockerSpec  `json:"docker,omitempty"`
-	Kube    *KubeSpec    `json:"kube,omitempty"`
-}
-
-// KubeSpec is the Kubernetes workload a service is: its namespace, kind
-// (deployment|statefulset|daemonset) and name, its UID (its identity: the
-// one it had when adopted) and the replicas a start restores (a
-// Deployment's or StatefulSet's; scale changes it, 0 for a DaemonSet).
-type KubeSpec struct {
-	Namespace string `json:"namespace"`
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	UID       string `json:"uid"`
-	Replicas  int    `json:"replicas"`
 }
 
 // DockerSpec is the container a service is: its name, its ID (its
@@ -1701,20 +1688,9 @@ type ServiceObservation struct {
 // RuntimeRef is the object a service is in its runtime: exactly the
 // branch of Kind is set.
 type RuntimeRef struct {
-	Kind    string      `json:"kind"` // systemd|docker|kube
+	Kind    string      `json:"kind"` // systemd|docker
 	Systemd *SystemdRef `json:"systemd,omitempty"`
 	Docker  *DockerRef  `json:"docker,omitempty"`
-	Kube    *KubeRef    `json:"kube,omitempty"`
-}
-
-// KubeRef is a workload: its namespace, kind and name, its UID (empty in
-// a request that names it only) and the replicas a start restores.
-type KubeRef struct {
-	Namespace string `json:"namespace"`
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	UID       string `json:"uid"`
-	Replicas  int    `json:"replicas"`
 }
 
 // DockerRef is a container: its name and its full ID (64 hex digits;
@@ -1737,49 +1713,6 @@ type ServiceNative struct {
 	Systemd *SystemdNative `json:"systemd,omitempty"`
 	Docker  *DockerNative  `json:"docker,omitempty"`
 	Compose *ComposeNative `json:"compose,omitempty"`
-	Kube    *KubeNative    `json:"kube,omitempty"`
-}
-
-// KubeNative is a workload as the cluster reports it: Replicas is what
-// its spec asks for (a DaemonSet's: the nodes it should run on), Ready,
-// Updated and Available its controller's counts; HPA the autoscaler that
-// sets its replicas, ManagedBy the GitOps tool keeping it converged, Helm
-// whether Helm installed it (a later helm upgrade overwrites airctl's
-// changes).
-type KubeNative struct {
-	UID                string            `json:"uid"`
-	Namespace          string            `json:"namespace"`
-	Kind               string            `json:"kind"`
-	Name               string            `json:"name"`
-	Replicas           int               `json:"replicas"`
-	Ready              int               `json:"ready"`
-	Updated            int               `json:"updated"`
-	Available          int               `json:"available"`
-	Generation         int64             `json:"generation"`
-	ObservedGeneration int64             `json:"observed_generation"`
-	Images             []string          `json:"images"`
-	Selector           string            `json:"selector"`
-	Pods               []KubePod         `json:"pods"`
-	HPA                string            `json:"hpa,omitempty"`
-	ManagedBy          string            `json:"managed_by,omitempty"`
-	Helm               bool              `json:"helm"`
-	Labels             map[string]string `json:"labels"`
-	// HostPaths are the node paths its pod template mounts (hostPath
-	// volumes), sorted.
-	HostPaths []string `json:"host_paths"`
-}
-
-// KubePod is one pod of a workload (Waiting: why a container waits, such
-// as CrashLoopBackOff).
-type KubePod struct {
-	Name      string `json:"name"`
-	Phase     string `json:"phase"`
-	Node      string `json:"node"`
-	IP        string `json:"ip"`
-	Ready     bool   `json:"ready"`
-	Restarts  int    `json:"restarts"`
-	Waiting   string `json:"waiting,omitempty"`
-	StartedAt string `json:"started_at"`
 }
 
 // SystemdNative is the unit as systemd reports it.

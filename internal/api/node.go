@@ -149,10 +149,10 @@ type NodeTokenRevokeParams struct {
 
 // NodeJoinParams is presented by a joining node (or by an admin bootstrapping locally).
 type NodeJoinParams struct {
-	Token     string            `json:"token"`
-	Name      string            `json:"name"`
-	PublicKey string            `json:"public_key"` // PEM or raw hex ed25519; hub stores and binds
-	Labels    map[string]string `json:"labels"`
+	Token     string            `json:"token" audit:"drop"`
+	Name      string            `json:"name" audit:"keep"`
+	PublicKey string            `json:"public_key" audit:"keep"` // PEM or raw hex ed25519; hub stores and binds
+	Labels    map[string]string `json:"labels" audit:"drop"`
 }
 
 // NodeJoinResult returns the assigned identity material.
@@ -218,11 +218,11 @@ type NodeWorkReportParams struct {
 
 // NodeEnrollParams is spoke-side enroll against a hub endpoint.
 type NodeEnrollParams struct {
-	HubEndpoint   string            `json:"hub_endpoint"`
-	CAFingerprint string            `json:"ca_fingerprint"` // required: platform CA fingerprint from hub status
-	Token         string            `json:"token"`
-	Name          string            `json:"name"`
-	Labels        map[string]string `json:"labels"`
+	HubEndpoint   string            `json:"hub_endpoint" audit:"keep"`
+	CAFingerprint string            `json:"ca_fingerprint" audit:"keep"` // required: platform CA fingerprint from hub status
+	Token         string            `json:"token" audit:"drop"`
+	Name          string            `json:"name" audit:"keep"`
+	Labels        map[string]string `json:"labels" audit:"drop"`
 }
 
 // NodeEnrollResult is local enrollment after a successful join.

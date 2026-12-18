@@ -161,7 +161,7 @@ func (s *Server) keepAlive(ctx context.Context, c *websocket.Conn, signedIn func
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if c.Ping() != nil || !signedIn() {
+			if !signedIn() || c.Ping() != nil {
 				return
 			}
 		}

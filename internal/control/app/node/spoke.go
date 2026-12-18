@@ -78,7 +78,7 @@ func (s *SpokeLoop) sessionOnce(ctx context.Context) error {
 		hbSec                           int
 	}
 	err := s.Module.Store.Read(ctx, func(r Repo) error {
-		h, err := r.HubGet()
+		h, err := s.Module.hubGet(r)
 		if err != nil {
 			return err
 		}

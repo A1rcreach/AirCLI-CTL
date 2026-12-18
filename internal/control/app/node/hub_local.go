@@ -39,7 +39,7 @@ func (m *Module) ensureLocalHubNode(r Repo, st *dn.HubState, now int64) error {
 	} else if exists && existing.ID != id {
 		return fault.New(fault.Conflict, "node name %s already exists", dn.LocalHubNodeName)
 	}
-	privRaw, caPEM, haveKey, err := r.PlatformKeyGet()
+	privRaw, caPEM, haveKey, err := m.platformKeyGet(r)
 	if err != nil {
 		return err
 	}

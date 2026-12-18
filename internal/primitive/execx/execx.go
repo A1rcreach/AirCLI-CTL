@@ -76,7 +76,9 @@ func Run(ctx context.Context, argv []string, o Options) (Result, error) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, o.Timeout)
 	defer cancel()
-	var stdout, stderr bytes.Buffer
+	const maxCapture = 16 << 20
+	stdout := limitedBuffer{max: maxCapture}
+	stderr := limitedBuffer{max: maxCapture}
 	cmd := command(ctx, argv, o, &stdout, &stderr)
 	err := cmd.Run()
 	res := Result{Stdout: stdout.Bytes(), Stderr: stderr.Bytes()}
@@ -175,3 +177,22 @@ func Replace(argv, env []string) error {
 	}
 	return syscall.Exec(argv[0], argv, env)
 }
+
+type limitedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (b *limitedBuffer) Write(p []byte) (int, error) {
+	if rem := b.max - b.buf.Len(); rem > 0 {
+		if len(p) > rem {
+			b.buf.Write(p[:rem])
+		} else {
+			b.buf.Write(p)
+		}
+	}
+	return len(p), nil
+}
+
+func (b *limitedBuffer) Bytes() []byte  { return b.buf.Bytes() }
+func (b *limitedBuffer) String() string { return b.buf.String() }

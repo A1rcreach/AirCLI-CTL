@@ -18,10 +18,9 @@ func TestServiceListObject(t *testing.T) {
 		{Name: "web", Origin: "managed", Ref: api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: "airctl-web.service"}}},
 		{Name: "cache", Origin: "managed", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "cache", ID: strings.Repeat("a", 64)}}},
 		{Name: "komari", Origin: "registered", Auto: true, Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Project: "komari"}}},
-		{Name: "api", Origin: "adopted", Ref: api.RuntimeRef{Kind: "kube", Kube: &api.KubeRef{Namespace: "prod", Kind: "deployment", Name: "api", UID: "u1"}}},
 	})
 	got := out.String()
-	for _, want := range []string{"systemd:airctl-web.service", "docker:container/cache", "docker:compose/komari", "kube:prod/deployment/api"} {
+	for _, want := range []string{"systemd:airctl-web.service", "docker:container/cache", "docker:compose/komari"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("OBJECT %q missing:\n%s", want, got)
 		}

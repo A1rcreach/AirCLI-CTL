@@ -33,7 +33,6 @@ type RuntimeKind string
 const (
 	RuntimeSystemd RuntimeKind = runtimes.Systemd
 	RuntimeDocker  RuntimeKind = runtimes.Docker
-	RuntimeKube    RuntimeKind = runtimes.Kube
 )
 
 // Restart policies.
@@ -86,7 +85,6 @@ type RuntimeSpec struct {
 	Kind    RuntimeKind  `json:"kind"`
 	Systemd *SystemdSpec `json:"systemd,omitempty"`
 	Docker  *DockerSpec  `json:"docker,omitempty"`
-	Kube    *KubeSpec    `json:"kube,omitempty"`
 }
 
 // DockerSpec is the container a service is: its name, its ID (the

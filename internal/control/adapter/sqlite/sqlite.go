@@ -9,12 +9,16 @@
 package sqlite
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlmigrate"
 
 	_ "modernc.org/sqlite"
 )
@@ -87,7 +91,7 @@ CREATE TABLE services(
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
   auto INTEGER NOT NULL DEFAULT 0 CHECK(auto IN (0,1)),
   pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0,1)),
-  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker','kube')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker')),
   spec TEXT NOT NULL,
   monitor TEXT NOT NULL DEFAULT '{}',
   revision INTEGER NOT NULL,
@@ -228,6 +232,8 @@ CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL,
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX audit_request ON audit(request_id, phase);
 CREATE INDEX audit_target ON audit(target, seq);
+CREATE INDEX audit_ts ON audit(ts);
+CREATE INDEX audit_account_seq ON audit(account, seq);
 CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('agent','control')),
   source_seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
@@ -251,13 +257,13 @@ CREATE TABLE node_hub(
   offline_sec INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   node_cert_pem TEXT NOT NULL DEFAULT '',
-  node_key_pem TEXT NOT NULL DEFAULT '',
+  node_key_sealed BLOB,
   hub_server_cert_pem TEXT NOT NULL DEFAULT '',
-  hub_server_key_pem TEXT NOT NULL DEFAULT '',
+  hub_server_key_sealed BLOB,
   listen TEXT NOT NULL DEFAULT '');
 CREATE TABLE node_platform_keys(
   id INTEGER PRIMARY KEY CHECK(id=1),
-  priv_hex TEXT NOT NULL,
+  priv_sealed BLOB,
   ca_cert_pem TEXT NOT NULL);
 CREATE TABLE nodes(
   id TEXT PRIMARY KEY,
@@ -343,8 +349,23 @@ var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identit
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
 	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "node_restore_chunks"}
 
-// DB is the control service's database.
-type DB struct{ db *sql.DB }
+const ctlSchemaVersion = 2
+
+var ctlMigrations = []sqlmigrate.Migration{
+	{Version: 1, Name: "baseline", SQL: ""},
+	{Version: 2, Name: "audit-indexes", SQL: `CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);
+CREATE INDEX IF NOT EXISTS audit_account_seq ON audit(account, seq);`},
+}
+
+// DB is the control service's database with separated write and read pools.
+type DB struct {
+	db *sql.DB
+	ro *sql.DB
+}
+
+func isMemoryDSN(path string) bool {
+	return path == ":memory:" || strings.HasPrefix(path, "file::memory:")
+}
 
 // Open opens the database at path, creating it when the directory has
 // none: the schema, the built-in roles and keyID (the ID of the master
@@ -363,16 +384,26 @@ func Open(path, keyID string) (*DB, error) {
 	if err := private(path, false); err != nil {
 		return nil, err
 	}
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)&_txlock=immediate"
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &DB{db: db}
-	if err := s.create(keyID); err != nil {
+	s := &DB{db: db, ro: db}
+	if err := s.create(path, keyID); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if !isMemoryDSN(path) {
+		roDSN := "file:" + path + "?mode=ro&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=query_only(1)"
+		ro, err := sql.Open("sqlite", roDSN)
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+		ro.SetMaxOpenConns(max(4, runtime.NumCPU()))
+		s.ro = ro
 	}
 	return s, nil
 }
@@ -394,15 +425,29 @@ func private(p string, dir bool) error {
 }
 
 // Close closes the database.
-func (s *DB) Close() error { return s.db.Close() }
+func (s *DB) Close() error {
+	var err1 error
+	if s.ro != nil && s.ro != s.db {
+		err1 = s.ro.Close()
+	}
+	err2 := s.db.Close()
+	if err2 != nil {
+		return err2
+	}
+	return err1
+}
 
-func (s *DB) create(keyID string) error {
+func (s *DB) create(dbPath, keyID string) error {
 	var n int
 	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='meta'`).Scan(&n); err != nil {
 		return err
 	}
 	if n == 1 {
-		return nil
+		snap := ""
+		if !isMemoryDSN(dbPath) {
+			snap = filepath.Join(filepath.Dir(dbPath), "upgrades", filepath.Base(dbPath)+".pre-migrate.db")
+		}
+		return sqlmigrate.Apply(context.Background(), s.db, ctlSchemaVersion, ctlMigrations, snap)
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -420,6 +465,9 @@ func (s *DB) create(keyID string) error {
 	}
 	if err := builtinRoles(&txn{tx: tx}); err != nil {
 		return fmt.Errorf("create the built-in roles: %w", err)
+	}
+	if err := sqlmigrate.Stamp(tx, ctlSchemaVersion); err != nil {
+		return fmt.Errorf("stamp ctl schema version: %w", err)
 	}
 	return tx.Commit()
 }

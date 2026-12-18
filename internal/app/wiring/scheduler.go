@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strconv"
+	"sync"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/audit"
@@ -31,6 +32,8 @@ type Scheduler struct {
 	Notify  module.Notifier
 	// Events published by the scheduler itself (daemon.*).
 	Daemon event.Publisher
+
+	wg sync.WaitGroup
 }
 
 // Recover finishes operations a crash left open. It must run before the
@@ -65,13 +68,27 @@ func (s *Scheduler) Recover(ctx context.Context) error {
 // they stop when ctx is cancelled.
 func (s *Scheduler) Start(ctx context.Context) {
 	s.Flush(ctx)
-	go s.Audit.Run(ctx, audit.SyncEvery)
-	go s.Events.WatchUnits(ctx, s.Units, s.Watched, event.UnitKinds{State: api.EventUnitState, Job: api.EventUnitJob, Files: api.EventUnitFiles})
-	go s.Owned.Run(ctx, owned.ScanEvery, func(err error) { s.Log.Error("owned scan", "err", err) })
-	go s.Monitor.Run(ctx)
-	go s.Observe.Run(ctx, observe.ProbeEvery)
+	spawn := func(fn func()) {
+		s.wg.Add(1)
+		go func() {
+			defer s.wg.Done()
+			fn()
+		}()
+	}
+	spawn(func() { s.Audit.Run(ctx, audit.SyncEvery) })
+	spawn(func() {
+		s.Events.WatchUnits(ctx, s.Units, s.Watched, event.UnitKinds{State: api.EventUnitState, Job: api.EventUnitJob, Files: api.EventUnitFiles})
+	})
+	spawn(func() {
+		s.Owned.Run(ctx, owned.ScanEvery, func(err error) { s.Log.Error("owned scan", "err", err) })
+	})
+	spawn(func() { s.Monitor.Run(ctx) })
+	spawn(func() { s.Observe.Run(ctx, observe.ProbeEvery) })
 	s.Observe.Watch(ctx)
 }
+
+// Wait blocks until all background loops started by Start have returned.
+func (s *Scheduler) Wait() { s.wg.Wait() }
 
 // Flush sends the exec_log records journald has not seen (at start and at
 // shutdown); a failure only warns: the next sync continues from the same

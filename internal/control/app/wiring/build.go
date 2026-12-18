@@ -197,7 +197,7 @@ func Build(d Deps) (*App, error) {
 	evlog := &events.Log{Store: View(d.Store, func(tx port.Tx) port.EventRepo { return tx }), Clock: d.Clock, Log: d.Log}
 	pol.Events = evlog
 	disp := &dispatch.Dispatcher{Authz: az, Audit: log,
-		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly, Contract: contract.Fingerprint}
+		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly, Contract: contract.Fingerprint, Log: d.Log}
 	svcs := &service.Module{Env: env, Store: View(d.Store, func(tx port.Tx) service.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Requests: disp, Notifier: note}
 	keys := &sshkey.Module{Env: env, Store: View(d.Store, func(tx port.Tx) sshkey.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog}
 	secrets := &secret.Module{Env: env, Store: View(d.Store, func(tx port.Tx) secret.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog,
@@ -221,7 +221,7 @@ func Build(d Deps) (*App, error) {
 	sshdModule := &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}
 	runtimeModule := &runtimes.Module{Machine: d.Daemon, Ext: d.Daemon, Secrets: View(d.Store, func(tx port.Tx) port.SecretRepo { return tx }), Planner: planner, Events: evlog}
 	pluginModule := &plugin.Module{}
-	nodeMod := &node.Module{Env: env, Store: View(d.Store, func(tx port.Tx) port.NodeRepo { return tx }),
+	nodeMod := &node.Module{Env: env, Store: View(d.Store, func(tx port.Tx) port.NodeRepo { return tx }), Sealer: d.Sealer,
 		Portable: &node.ControlPortable{
 			Clock:   d.Clock,
 			Policy:  View(d.Store, func(tx port.Tx) port.PolicyRepo { return tx }),

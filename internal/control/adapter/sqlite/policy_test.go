@@ -112,6 +112,9 @@ func TestVersionsImmutable(t *testing.T) {
 		if vs, err := tx.Versions("ops"); err != nil || len(vs) != 0 {
 			t.Errorf("versions outlived the role: %v %v", vs, err)
 		}
+		return nil
+	})
+	_ = s.Write(ctx, func(tx port.Tx) error {
 		if err := tx.DeleteRole(policy.RoleMember); fault.KindOf(err) != fault.NotFound {
 			t.Errorf("built-in role deleted: %v", err)
 		}

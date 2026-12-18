@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"mime"
 	"net/http"
 	"regexp"
 	"slices"
@@ -90,9 +91,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if s.oidcRoute(w, r) {
 		return
 	}
-	if r.Method == http.MethodPost && (r.Header.Get(RequestHeader) != "1" || r.Header.Get("Content-Type") != "application/json") {
-		s.fail(w, r, http.StatusForbidden, api.CodeDenied, "missing request header", "")
-		return
+	if r.Method == http.MethodPost {
+		ct, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+		if r.Header.Get(RequestHeader) != "1" || err != nil || ct != "application/json" {
+			s.fail(w, r, http.StatusForbidden, api.CodeDenied, "missing request header", "")
+			return
+		}
 	}
 	switch {
 	case r.URL.Path == "/api/login" && r.Method == http.MethodPost:
@@ -110,7 +114,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/api/op/") && r.Method == http.MethodPost:
 		op := api.Op(strings.TrimPrefix(r.URL.Path, "/api/op/"))
 		spec, ok := api.Ops[op]
-		if !ok || spec.Stream || op == api.OpIdentityLogin || op == api.OpIdentityLogout || op == api.OpIdentityOIDCToken {
+		if !ok || spec.Stream || op == api.OpIdentityLogin || op == api.OpIdentityLogout || op == api.OpIdentityOIDCToken || op == api.OpNodeJoin {
 			s.fail(w, r, http.StatusNotFound, api.CodeNotFound, "unknown operation", "")
 			return
 		}

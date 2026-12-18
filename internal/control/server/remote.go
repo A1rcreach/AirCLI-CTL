@@ -6,13 +6,11 @@ import (
 	"errors"
 	"log/slog"
 	"net"
-	"os"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/tlsbundle"
 )
 
 // ViaRemote is the channel of the remote CLI entry's requests.
@@ -71,12 +69,7 @@ type TLSAdmission struct {
 
 // Admit runs the handshake under the timeout.
 func (t TLSAdmission) Admit(ctx context.Context, c net.Conn) (net.Conn, RemotePeer, error) {
-	b, err := os.ReadFile(t.Bundle)
-	if err != nil {
-		return nil, RemotePeer{}, err
-	}
-	cfg, err := tlsbundle.ServerConfig(b)
-	clear(b)
+	cfg, err := loadServerTLS(t.Bundle)
 	if err != nil {
 		return nil, RemotePeer{}, err
 	}
@@ -124,7 +117,9 @@ func (s *Remote) conn(ctx context.Context, raw net.Conn) {
 	c, peer, err := s.Admission.Admit(ctx, raw)
 	if err != nil {
 		s.Log.Warn("remote cli: connection not admitted", "remote", raw.RemoteAddr().String(), "err", err)
-		_ = api.WriteFrame(raw, api.Response{Error: api.Errorf(api.CodeDenied, "connection not admitted")})
+		if _, isTLS := s.Admission.(TLSAdmission); !isTLS {
+			_ = api.WriteFrame(raw, api.Response{Error: api.Errorf(api.CodeDenied, "connection not admitted")})
+		}
 		return
 	}
 	defer c.Close()

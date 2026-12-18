@@ -81,6 +81,13 @@ func TestCheckDropInFloor(t *testing.T) {
 		"two execs":         {"ExecStart=\n", "ExecStart=/usr/bin/true\n"},
 		"continuation":      {"Restart=on-failure", "Restart=on-failure \\"},
 		"no nnp":            {"NoNewPrivileges=yes\n", ""},
+		"pipe exec prefix":  {`ExecStart="/aircreach`, `ExecStart=|"/aircreach`},
+		"airctl exec":       {`"/aircreach/demo/bin/run"`, `"/aircreach/.airctl/bin/airctl-1"`},
+		"cred leak linkca":  {"Environment=\n", "LoadCredentialEncrypted=leak:/aircreach/.airctl/secrets/linkca/ca.key.cred\nEnvironment=\n"},
+		"cred leak multi":   {"Environment=\n", "LoadCredentialEncrypted=leak:/aircreach/.airctl/secrets/creds/ctl/master-key.cred\nLoadCredentialEncrypted=ok:/aircreach/.airctl/secrets/services/ok/1.cred\nEnvironment=\n"},
+		"rw path root":      {"ReadWritePaths=/aircreach/demo", "ReadWritePaths=/"},
+		"rw path airctl":    {"ReadWritePaths=/aircreach/demo", "ReadWritePaths=/aircreach/.airctl/etc"},
+		"env ld_preload":    {`Environment="HOME=/aircreach/demo"`, `Environment="LD_PRELOAD=/tmp/pwn.so"`},
 	} {
 		bad := strings.Replace(Good, c[0], c[1], 1)
 		if bad == Good {

@@ -8,7 +8,6 @@ func TestObjectNames(t *testing.T) {
 		{Docker, DockerKey("redis", ""), "docker:container/redis"},
 		{Docker, DockerKey("", "komari"), "docker:compose/komari"},
 		{Docker, DockerKey("ignored", "komari"), "docker:compose/komari"},
-		{Kube, WorkloadKey("default", "deployment", "web"), "kube:default/deployment/web"},
 		{Docker, "", "docker"},
 	} {
 		if got := Object(c.kind, c.key); got != c.want {

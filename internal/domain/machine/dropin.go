@@ -6,6 +6,7 @@ package machine
 
 import (
 	"fmt"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"path"
 	"slices"
 	"strings"
@@ -57,7 +58,7 @@ func CheckDropIn(content, root string, privileged bool) (Run, error) {
 	section := ""
 	last := map[string]string{}
 	seen := map[string]bool{}
-	var exec []string
+	var exec, creds, rwPaths, envs []string
 	for i, line := range strings.Split(content, "\n") {
 		line = strings.TrimSpace(line)
 		if line == "" || line[0] == '#' || line[0] == ';' {
@@ -81,11 +82,31 @@ func CheckDropIn(content, root string, privileged bool) (Run, error) {
 		if !slices.Contains(dropInKeys[section], k) {
 			return Run{}, fmt.Errorf("line %d: %s= is not allowed", i+1, k)
 		}
-		if k == "ExecStart" && v != "" {
-			exec = append(exec, v)
-		}
-		if k == "ExecStart" && v == "" {
-			exec = nil
+		switch k {
+		case "ExecStart":
+			if v != "" {
+				exec = append(exec, v)
+			} else {
+				exec = nil
+			}
+		case "LoadCredentialEncrypted":
+			if v != "" {
+				creds = append(creds, v)
+			} else {
+				creds = nil
+			}
+		case "ReadWritePaths":
+			if v != "" {
+				rwPaths = append(rwPaths, v)
+			} else {
+				rwPaths = nil
+			}
+		case "Environment":
+			if v != "" {
+				envs = append(envs, v)
+			} else {
+				envs = nil
+			}
 		}
 		last[k], seen[k] = v, true
 	}
@@ -115,21 +136,103 @@ func CheckDropIn(content, root string, privileged bool) (Run, error) {
 	if len(exec) != 1 {
 		return Run{}, fmt.Errorf("exactly one ExecStart= is required")
 	}
+	if err := checkDropInValues(creds, rwPaths, envs, root); err != nil {
+		return Run{}, err
+	}
 	prog, err := program(exec[0])
 	if err != nil {
 		return Run{}, err
 	}
+	airctlDir := layout.Layout{Root: root}.Airctl()
 	roots := append([]string{root}, programRoots...)
-	if !slices.ContainsFunc(roots, func(r string) bool { return r != "" && within(prog, r) }) {
+	if (root != "" && within(prog, airctlDir)) || !slices.ContainsFunc(roots, func(r string) bool { return r != "" && within(prog, r) }) {
 		return Run{}, fmt.Errorf("the ExecStart= program %s is outside the managed root and system directories", prog)
 	}
 	return Run{User: last["User"], Group: last["Group"], Program: prog, Relaxed: last["NoNewPrivileges"] == "no"}, nil
 }
 
+// dangerousEnvKeys are loader/shell variables that can hijack execution
+// inside a service unit even when the binary itself is sealed.
+var dangerousEnvKeys = map[string]bool{
+	"LD_PRELOAD": true, "LD_LIBRARY_PATH": true, "LD_AUDIT": true,
+	"GCONV_PATH": true, "HOSTALIASES": true, "IFS": true,
+	"BASH_ENV": true, "ENV": true,
+}
+
+// checkDropInValues enforces value-level safety bounds on whitelisted
+// directives (credential paths, writable paths, environment keys).
+func checkDropInValues(creds, rwPaths, envs []string, root string) error {
+	secretsRoot := layout.Layout{Root: root}.ServiceSecrets()
+	for _, cred := range creds {
+		name, credPath, ok := strings.Cut(cred, ":")
+		if !ok || name == "" || !strings.HasPrefix(credPath, "/") || path.Clean(credPath) != credPath {
+			return fmt.Errorf("setting LoadCredentialEncrypted= must be <name>:<clean-abs-path>")
+		}
+		if root == "" || !within(credPath, secretsRoot) {
+			return fmt.Errorf("setting LoadCredentialEncrypted= path %s must be under %s", credPath, secretsRoot)
+		}
+	}
+	airctlDir := layout.Layout{Root: root}.Airctl()
+	for _, rw := range rwPaths {
+		for _, p := range strings.Fields(rw) {
+			if !strings.HasPrefix(p, "/") || path.Clean(p) != p {
+				return fmt.Errorf("setting ReadWritePaths= entry %q must be a clean absolute path", p)
+			}
+			if root == "" || !within(p, root) || within(p, airctlDir) || p == airctlDir {
+				return fmt.Errorf("setting ReadWritePaths= entry %q is outside the managed root", p)
+			}
+		}
+	}
+	for _, env := range envs {
+		for _, tok := range splitQuotedFields(env) {
+			k, _, ok := strings.Cut(tok, "=")
+			if ok && dangerousEnvKeys[strings.ToUpper(strings.TrimSpace(k))] {
+				return fmt.Errorf("setting Environment= key %q is not allowed", k)
+			}
+		}
+	}
+	return nil
+}
+
+func splitQuotedFields(s string) []string {
+	var out []string
+	var cur strings.Builder
+	inQuote := false
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if escaped {
+			cur.WriteByte(c)
+			escaped = false
+			continue
+		}
+		if c == '\\' && inQuote {
+			escaped = true
+			continue
+		}
+		if c == '"' {
+			inQuote = !inQuote
+			continue
+		}
+		if !inQuote && (c == ' ' || c == '\t') {
+			if cur.Len() > 0 {
+				out = append(out, cur.String())
+				cur.Reset()
+			}
+			continue
+		}
+		cur.WriteByte(c)
+	}
+	if cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
 // program returns the absolute, clean program of an ExecStart value,
-// refusing systemd's prefixes (+ ! !! run privileged or skip checks).
+// refusing systemd's prefixes (+ ! !! | run privileged or skip checks).
 func program(v string) (string, error) {
-	if strings.ContainsAny(v[:1], "@-:+!") {
+	if strings.ContainsAny(v[:1], "@-:+!|") {
 		return "", fmt.Errorf("prefixes on ExecStart= are not allowed")
 	}
 	var p string
@@ -140,7 +243,11 @@ func program(v string) (string, error) {
 		}
 		p = v[1 : end+1]
 	} else {
-		p, _, _ = strings.Cut(v, " ")
+		if i := strings.IndexAny(v, " \t"); i >= 0 {
+			p = v[:i]
+		} else {
+			p = v
+		}
 	}
 	if !strings.HasPrefix(p, "/") || path.Clean(p) != p || strings.ContainsAny(p, "\\$%") {
 		return "", fmt.Errorf("the ExecStart= program %q must be a clean absolute path", p)

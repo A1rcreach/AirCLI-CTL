@@ -51,6 +51,9 @@ var SealedColumns = []SealedColumn{
 	{Table: "identity_accounts", Key: "account", Column: "totp_secret", Purpose: "totp"},
 	{Table: "identity_accounts", Key: "account", Column: "totp_pending", Purpose: "totp"},
 	{Table: "acme_accounts", Key: "directory", Column: "sealed", Purpose: "acme-account"},
+	{Table: "node_platform_keys", Key: "id", Column: "priv_sealed", Purpose: "platform-key"},
+	{Table: "node_hub", Key: "id", Column: "node_key_sealed", Purpose: "node-key"},
+	{Table: "node_hub", Key: "id", Column: "hub_server_key_sealed", Purpose: "hub-server-key"},
 }
 
 // SealedRecord is one sealed value with its binding and the registered

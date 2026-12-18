@@ -117,6 +117,7 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 	var base bool
 	var fragment string
 	var p api.UnitDropin
+	regName := serviceOf(s.Target)
 	if s.Intent == api.IntentUnitDropinApply {
 		if p, err = dropIn(s); err != nil {
 			return nil, err
@@ -125,6 +126,7 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 		if err != nil {
 			return nil, err
 		}
+		regName = reg.Name
 		if run, err = machine.CheckDropIn(p.Content, d.Root, slices.Contains(d.Privileged, reg.Name)); err != nil {
 			return nil, fault.New(fault.SafetyCheck, "drop-in of %s: %v", s.Target, err)
 		}
@@ -146,9 +148,13 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 	if err != nil {
 		return nil, err
 	}
-	// replayed in reverse: the <unit>.d directory first (a removal takes
-	// it away once empty), then the files, then the reload
-	if err := op.Undo(ctx, journal.NewStep(undoDaemonReload, ""), restore, restoreBase, journal.NewStep(undoDropInDir, path.Dir(file))); err != nil {
+	// On remove, replayed in reverse: restore the <unit>.d directory first,
+	// then the files, then the reload. On apply, only restore/remove files and reload.
+	undoSteps := []journal.Step{journal.NewStep(undoDaemonReload, ""), restore, restoreBase}
+	if s.Intent == api.IntentUnitDropinRemove {
+		undoSteps = append(undoSteps, journal.NewStep(undoDropInDir, path.Dir(file)))
+	}
+	if err := op.Undo(ctx, undoSteps...); err != nil {
 		return nil, err
 	}
 	if s.Intent == api.IntentUnitDropinRemove {
@@ -160,7 +166,7 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 	if err := d.UnitFiles.Write(s.Target, []byte(p.Content), base); err != nil {
 		return nil, err
 	}
-	obj := machine.Wrote(machine.KindDropIn, file, serviceOf(s.Target), []byte(p.Content))
+	obj := machine.Wrote(machine.KindDropIn, file, regName, []byte(p.Content))
 	if err := d.Units.DaemonReload(ctx); err != nil {
 		return nil, err
 	}

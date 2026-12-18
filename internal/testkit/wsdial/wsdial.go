@@ -104,6 +104,9 @@ func (c *Conn) Next(limit int) (websocket.Frame, error) {
 	if err != nil {
 		return f, err
 	}
+	if f.Op == websocket.OpPing {
+		_ = c.Frame(websocket.OpPong, f.Payload)
+	}
 	if f.Op == websocket.OpClose {
 		code, reason := websocket.ParseClose(f.Payload)
 		return f, &websocket.CloseError{Code: code, Reason: reason}

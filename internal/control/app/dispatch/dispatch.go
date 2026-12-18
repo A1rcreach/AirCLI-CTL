@@ -9,6 +9,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"runtime/debug"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -66,6 +68,7 @@ type Dispatcher struct {
 	// it, so a console built for another contract learns that before it
 	// misreads anything.
 	Contract string
+	Log      *slog.Logger
 }
 
 // describe asks the host agent for the class and target of a forwarded
@@ -322,7 +325,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			return api.ReadSessionInput(raw)
 		}
 	}
-	res, err := safe(def.Handler, call)
+	res, err := d.safe(def.Handler, call)
 	detail := ""
 	if a, ok := res.(module.Audited); ok {
 		res, detail = a.Result, a.Detail
@@ -353,9 +356,14 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 	send(last)
 }
 
-func safe(h module.Handler, c *module.Call) (res any, err error) {
+func (d *Dispatcher) safe(h module.Handler, c *module.Call) (res any, err error) {
 	defer func() {
 		if r := recover(); r != nil {
+			log := d.Log
+			if log == nil {
+				log = slog.Default()
+			}
+			log.Error("control plane handler panic", "panic", r, "request_id", c.RequestID, "stack", string(debug.Stack()))
 			err = fault.New(fault.Internal, "internal error in the control plane (see its journal log for this request)")
 		}
 	}()

@@ -7,6 +7,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
@@ -88,7 +89,7 @@ func (m *Module) restore(c *module.Call) (any, error) {
 	}
 	if len(remaps) > 0 {
 		res, rerr := m.restoreRemapped(c, rec, p, remaps)
-		m.reportRestoreConfirm(c.Ctx, side, p.Name, p.Archive, rerr)
+		m.reportRestoreConfirm(port.Detached(c.Ctx), side, p.Name, p.Archive, rerr)
 		return res, rerr
 	}
 	// Local restore (no remaps) is not a cross-node confirm.

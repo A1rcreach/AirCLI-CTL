@@ -37,11 +37,6 @@ func DockerKey(container, project string) string {
 	return ContainerKey(container)
 }
 
-// WorkloadKey is a Kubernetes workload's key (<namespace>/<kind>/<name>).
-func WorkloadKey(namespace, kind, name string) string {
-	return namespace + "/" + kind + "/" + name
-}
-
 // Object is the runtime-qualified name of the object key names on kind
 // (<kind>:<key>; the kind alone when key is empty).
 func Object(kind, key string) string {

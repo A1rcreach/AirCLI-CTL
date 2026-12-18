@@ -107,8 +107,8 @@ func checkUpstream(u string) error {
 		return nil
 	case strings.HasPrefix(u, "unix:"):
 		p := strings.TrimPrefix(u, "unix:")
-		if !path.IsAbs(p) || path.Clean(p) != p {
-			return fmt.Errorf("unix upstream needs an absolute clean path")
+		if !path.IsAbs(p) || path.Clean(p) != p || hasUnsafeCaddyChars(p) {
+			return fmt.Errorf("unix upstream needs an absolute clean path without spaces or directives")
 		}
 		return nil
 	}
@@ -117,6 +117,16 @@ func checkUpstream(u string) error {
 		return fmt.Errorf("upstream %q: want console, unix:/path or a loopback host:port", u)
 	}
 	return nil
+}
+
+func hasUnsafeCaddyChars(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c <= ' ' || c == 0x7f || c == '{' || c == '}' || c == '"' || c == '\'' || c == '\\' || c == ';' || c == '#' {
+			return true
+		}
+	}
+	return false
 }
 
 // ValidateSites checks and normalizes every site; a host is served by

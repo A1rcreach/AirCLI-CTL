@@ -32,22 +32,9 @@ func serveNodeHub(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App,
 		}
 		go func() { <-ctx.Done(); _ = ln.Close() }()
 		ns := &ctlserver.NodeSession{
-			Module: ctl.Node,
-			Log:    log,
-			LoadMaterial: func(ctx context.Context) (caPEM, certPEM, keyPEM string, err error) {
-				err = ctl.Node.Store.Read(ctx, func(r nodemod.Repo) error {
-					st, err := r.HubGet()
-					if err != nil {
-						return err
-					}
-					if st.Mode != "on" || st.HubServerCertPEM == "" || st.HubServerKeyPEM == "" || st.CACertPEM == "" {
-						return fmt.Errorf("hub not enabled or server material missing")
-					}
-					caPEM, certPEM, keyPEM = st.CACertPEM, st.HubServerCertPEM, st.HubServerKeyPEM
-					return nil
-				})
-				return caPEM, certPEM, keyPEM, err
-			},
+			Module:       ctl.Node,
+			Log:          log,
+			LoadMaterial: ctl.Node.HubMaterial,
 		}
 		go func() {
 			if err := ns.Serve(ctx, ln); err != nil {

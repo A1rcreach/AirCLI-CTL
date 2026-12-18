@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 )
 
 // EventsPath is the console's push channel: the merged event stream
@@ -34,6 +35,7 @@ const DefaultKeepAlive = 25 * time.Second
 // starts with the next event. Errors before the stream opens answer as
 // the usual JSON envelope.
 func (s *Server) events(w http.ResponseWriter, r *http.Request) {
+	token, via := credential(r)
 	caller, ok := s.caller(w, r)
 	if !ok {
 		return
@@ -59,7 +61,6 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	req := api.Request{ID: "1", Op: api.OpSystemEvents, Params: params, Contract: r.URL.Query().Get("contract")}
 
 	ctx, cancel := context.WithCancel(r.Context())
-	defer cancel()
 	rc := http.NewResponseController(w)
 	var mu sync.Mutex
 	open := false
@@ -88,6 +89,10 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+				if _, err := s.Bearer(ctx, token, did.CTLService, via); err != nil {
+					cancel()
+					return
+				}
 				mu.Lock()
 				started := open
 				mu.Unlock()

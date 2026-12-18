@@ -46,6 +46,18 @@ func redactSensitiveGenerated(op Op, value any) (any, error) {
 			return nil, invalidRedactionType(op, "TOTPDisableParams", value)
 		}
 		return redactedTOTPDisableParams(p), nil
+	case Op("node.enroll"):
+		p, ok := value.(*NodeEnrollParams)
+		if !ok {
+			return nil, invalidRedactionType(op, "NodeEnrollParams", value)
+		}
+		return redactedNodeEnrollParams(p), nil
+	case Op("node.join"):
+		p, ok := value.(*NodeJoinParams)
+		if !ok {
+			return nil, invalidRedactionType(op, "NodeJoinParams", value)
+		}
+		return redactedNodeJoinParams(p), nil
 	case Op("plan.apply"):
 		p, ok := value.(*Plan)
 		if !ok {
@@ -83,6 +95,20 @@ func redactedLoginParams(p *LoginParams) LoginParams {
 }
 
 func redactedLogoutParams(*LogoutParams) LogoutParams { return LogoutParams{} }
+
+func redactedNodeEnrollParams(p *NodeEnrollParams) NodeEnrollParams {
+	if p == nil {
+		return NodeEnrollParams{}
+	}
+	return NodeEnrollParams{HubEndpoint: p.HubEndpoint, CAFingerprint: p.CAFingerprint, Name: p.Name}
+}
+
+func redactedNodeJoinParams(p *NodeJoinParams) NodeJoinParams {
+	if p == nil {
+		return NodeJoinParams{}
+	}
+	return NodeJoinParams{Name: p.Name, PublicKey: p.PublicKey}
+}
 
 func redactedOIDCTokenParams(p *OIDCTokenParams) OIDCTokenParams {
 	if p == nil {

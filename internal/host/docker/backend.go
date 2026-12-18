@@ -44,6 +44,9 @@ type Backend struct {
 	// Units tells whether the engine is installed (its units) and starts
 	// and stops it (D-Bus).
 	Units spi.UnitControl
+	// Files constrains compose file reads/writes to the host agent's
+	// allowed roots without following symlinks.
+	Files spi.Files
 	Clock clock.Clock
 	// Archives is the host agent's archive directory: backup writes a
 	// service's archives in <Archives>/<service>/ ("" = no backup).

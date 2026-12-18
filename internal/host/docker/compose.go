@@ -15,7 +15,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -182,13 +181,33 @@ func composeNative(project string, ms []member) *spi.ComposeNative {
 	return n
 }
 
-// configFiles are the files a project was brought up from (absolute
+// isForbiddenHostPath reports whether p targets a sensitive OS root,
+// runtime socket directory, or AirCreach's own .airctl tree.
+func isForbiddenHostPath(p string) bool {
+	if !filepath.IsAbs(p) || filepath.Clean(p) != p {
+		return true
+	}
+	if p == "/" {
+		return true
+	}
+	if strings.Contains(p, "/.airctl/") || strings.HasSuffix(p, "/.airctl") {
+		return true
+	}
+	for _, sys := range []string{"/etc", "/root", "/boot", "/dev", "/proc", "/sys", "/run", "/var/run", "/usr", "/bin", "/sbin", "/lib", "/lib64"} {
+		if p == sys || strings.HasPrefix(p, sys+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// configFiles are the files a project was brought up from (safe absolute
 // paths only, at most ComposeMaxFiles).
 func configFiles(labels map[string]string) []string {
 	out := []string{}
 	for _, f := range strings.Split(labels[ComposeConfigFiles], ",") {
 		f = strings.TrimSpace(f)
-		if filepath.IsAbs(f) && filepath.Clean(f) == f && len(out) < ComposeMaxFiles {
+		if !isForbiddenHostPath(f) && len(out) < ComposeMaxFiles {
 			out = append(out, f)
 		}
 	}
@@ -455,10 +474,13 @@ func (b *Backend) composeRead(ctx context.Context, project, name string) ([]byte
 		}
 		return json.Marshal(out)
 	}
+	if b.Files == nil {
+		return nil, fault.New(fault.SafetyCheck, "compose file access requires spi.Files")
+	}
 	out := composeFilesResult{Project: project, WorkingDir: n.WorkingDir, Files: []composeFile{}, Missing: []string{}}
 	for _, f := range n.ConfigFiles {
-		raw, _, err := fsx.ReadFileAt(f, ComposeMaxFile)
-		if fsx.IsNotExist(err) {
+		raw, _, err := b.Files.ReadFile(f, ComposeMaxFile)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, fault.NotFound) {
 			out.Missing = append(out.Missing, f)
 			continue
 		}
@@ -495,6 +517,9 @@ func (b *Backend) composeTarget(ctx context.Context, project string, params []by
 	if err := decode(params, &p); err != nil {
 		return p, err
 	}
+	if b.Files == nil {
+		return p, fault.New(fault.SafetyCheck, "compose file access requires spi.Files")
+	}
 	if len(p.Text) == 0 || len(p.Text) > ComposeMaxFile || bytes.IndexByte([]byte(p.Text), 0) >= 0 || !utf8.ValidString(p.Text) {
 		return p, fault.New(fault.Invalid, "a compose file is 1 byte to %d bytes of UTF-8 text", ComposeMaxFile)
 	}
@@ -508,6 +533,9 @@ func (b *Backend) composeTarget(ctx context.Context, project string, params []by
 	if !slices.Contains(composeNative(project, ms).ConfigFiles, p.Path) {
 		return p, fault.New(fault.Invalid, "%s is not a file of compose project %s", p.Path, project)
 	}
+	if isForbiddenHostPath(p.Path) {
+		return p, fault.New(fault.SafetyCheck, "compose file %s is outside allowed roots", p.Path)
+	}
 	return p, nil
 }
 
@@ -518,13 +546,13 @@ func (b *Backend) composeUndoOf(ctx context.Context, project string, params []by
 		return nil, err
 	}
 	u := composeUndo{Path: p.Path, Mode: 0o644, UID: os.Geteuid(), GID: os.Getegid()}
-	raw, st, err := fsx.ReadFileAt(p.Path, ComposeMaxFile)
+	raw, st, err := b.Files.ReadFile(p.Path, ComposeMaxFile)
 	switch {
-	case fsx.IsNotExist(err):
+	case errors.Is(err, os.ErrNotExist) || errors.Is(err, fault.NotFound):
 	case err != nil:
 		return nil, fault.New(fault.SafetyCheck, "compose file %s: %v", p.Path, err)
 	default:
-		u.Exists, u.Content, u.Mode, u.UID, u.GID = true, raw, st.Mode&0o7777, int(st.Uid), int(st.Gid)
+		u.Exists, u.Content, u.Mode, u.UID, u.GID = true, raw, st.Mode&0o7777, int(st.UID), int(st.GID)
 	}
 	return json.Marshal(u)
 }
@@ -536,25 +564,31 @@ func (b *Backend) composeAct(ctx context.Context, project string, params []byte)
 		return err
 	}
 	mode, uid, gid := uint32(0o644), os.Geteuid(), os.Getegid()
-	if _, st, err := fsx.ReadFileAt(p.Path, ComposeMaxFile); err == nil {
-		mode, uid, gid = st.Mode&0o7777, int(st.Uid), int(st.Gid)
+	if _, st, err := b.Files.ReadFile(p.Path, ComposeMaxFile); err == nil {
+		mode, uid, gid = st.Mode&0o7777, int(st.UID), int(st.GID)
 	}
-	if err := fsx.WriteFileAt(p.Path, []byte(p.Text), mode, uid, gid); err != nil {
+	if err := b.Files.WriteFile(p.Path, []byte(p.Text), mode, uid, gid); err != nil {
 		return fault.New(fault.ServiceFailed, "writing %s: %v", p.Path, err)
 	}
 	return nil
 }
 
 // composeUndoWrite puts the file back as it was.
-func composeUndoWrite(undo []byte) error {
+func (b *Backend) composeUndoWrite(undo []byte) error {
 	var u composeUndo
 	if err := json.Unmarshal(undo, &u); err != nil {
 		return err
 	}
+	if b.Files == nil {
+		return fault.New(fault.SafetyCheck, "compose file access requires spi.Files")
+	}
+	if isForbiddenHostPath(u.Path) {
+		return fault.New(fault.SafetyCheck, "compose file %s is outside allowed roots", u.Path)
+	}
 	var err error
 	if !u.Exists {
-		err = fsx.RemoveAt(u.Path)
-		if fsx.IsNotExist(err) {
+		err = b.Files.Remove(u.Path)
+		if errors.Is(err, os.ErrNotExist) || errors.Is(err, fault.NotFound) {
 			err = nil
 		}
 	} else {
@@ -562,7 +596,7 @@ func composeUndoWrite(undo []byte) error {
 		if data == nil {
 			data = []byte{}
 		}
-		err = fsx.WriteFileAt(u.Path, data, u.Mode, u.UID, u.GID)
+		err = b.Files.WriteFile(u.Path, data, u.Mode, u.UID, u.GID)
 	}
 	if err != nil {
 		return fault.New(fault.ServiceFailed, "restoring %s: %v", u.Path, err)
@@ -576,7 +610,10 @@ func (b *Backend) composeDone(params []byte) (bool, error) {
 	if err := decode(params, &p); err != nil {
 		return false, err
 	}
-	raw, _, err := fsx.ReadFileAt(p.Path, ComposeMaxFile)
+	if b.Files == nil || isForbiddenHostPath(p.Path) {
+		return false, nil
+	}
+	raw, _, err := b.Files.ReadFile(p.Path, ComposeMaxFile)
 	if err != nil {
 		return false, nil
 	}

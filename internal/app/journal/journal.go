@@ -28,20 +28,22 @@ type State = string
 
 // States.
 const (
-	Planned    State = "planned"
-	Prepared   State = "prepared"
-	Applied    State = "applied"
-	Committed  State = "committed"
-	RolledBack State = "rolled_back"
+	Planned        State = "planned"
+	Prepared       State = "prepared"
+	Applied        State = "applied"
+	Committed      State = "committed"
+	RolledBack     State = "rolled_back"
+	RollbackFailed State = "rollback_failed"
 )
 
 // next is the lifecycle as a transition table; every state change goes
 // through it, so an illegal transition (commit after rollback, prepare
 // after apply, …) is a programming error caught at the transition.
 var next = map[State][]State{
-	Planned:  {Prepared, Applied, Committed, RolledBack},
-	Prepared: {Applied, Committed, RolledBack},
-	Applied:  {Committed, RolledBack},
+	Planned:        {Prepared, Applied, Committed, RolledBack, RollbackFailed},
+	Prepared:       {Applied, Committed, RolledBack, RollbackFailed},
+	Applied:        {Committed, RolledBack, RollbackFailed},
+	RollbackFailed: {RolledBack, RollbackFailed},
 }
 
 func (o *Op) to(s State) error {
@@ -306,12 +308,27 @@ func (o *Op) Undo(ctx context.Context, steps ...Step) error {
 	return o.save(ctx)
 }
 
-// Prepared marks that all undo material is in place.
-func (o *Op) Prepared(ctx context.Context) error {
-	if err := o.to(Prepared); err != nil {
+func (o *Op) advance(ctx context.Context, s State, changes ...Change) error {
+	prev := o.rec.State
+	if err := o.to(s); err != nil {
 		return err
 	}
-	if err := o.save(ctx); err != nil {
+	if err := o.save(ctx, changes...); err != nil {
+		o.rec.State = prev
+		return err
+	}
+	return nil
+}
+
+func (o *Op) pruneBackups() {
+	if o.j.backupRoot != "" && o.j.files != nil {
+		_ = o.j.files.RemoveTree(path.Join(o.j.backupRoot, o.rec.ID))
+	}
+}
+
+// Prepared marks that all undo material is in place.
+func (o *Op) Prepared(ctx context.Context) error {
+	if err := o.advance(ctx, Prepared); err != nil {
 		return err
 	}
 	crashpoint(o.rec.Type, Prepared)
@@ -320,10 +337,7 @@ func (o *Op) Prepared(ctx context.Context) error {
 
 // Applied marks that side effects were executed.
 func (o *Op) Applied(ctx context.Context) error {
-	if err := o.to(Applied); err != nil {
-		return err
-	}
-	if err := o.save(ctx); err != nil {
+	if err := o.advance(ctx, Applied); err != nil {
 		return err
 	}
 	crashpoint(o.rec.Type, Applied)
@@ -333,10 +347,11 @@ func (o *Op) Applied(ctx context.Context) error {
 // Commit finishes the operation; the changes commit atomically with the
 // state change.
 func (o *Op) Commit(ctx context.Context, changes ...Change) error {
-	if err := o.to(Committed); err != nil {
+	if err := o.advance(ctx, Committed, changes...); err != nil {
 		return err
 	}
-	return o.save(ctx, changes...)
+	o.pruneBackups()
+	return nil
 }
 
 // Abort replays undo in reverse and records rolled_back. It returns cause
@@ -348,7 +363,12 @@ func (o *Op) Abort(ctx context.Context, cause error) error {
 
 func (o *Op) rollback(ctx context.Context, cause error) (undoErr, saveErr error) {
 	undoErr = o.j.replay(ctx, o.undo)
-	if err := o.to(RolledBack); err != nil {
+	target := RolledBack
+	if undoErr != nil {
+		target = RollbackFailed
+	}
+	prevState, prevErr := o.rec.State, o.rec.Error
+	if err := o.to(target); err != nil {
 		return undoErr, err
 	}
 	msg := ""
@@ -360,7 +380,14 @@ func (o *Op) rollback(ctx context.Context, cause error) (undoErr, saveErr error)
 	}
 	o.rec.Error = msg
 	saveErr = o.save(context.WithoutCancel(ctx))
-	return undoErr, saveErr
+	if saveErr != nil {
+		o.rec.State, o.rec.Error = prevState, prevErr
+		return undoErr, saveErr
+	}
+	if undoErr == nil {
+		o.pruneBackups()
+	}
+	return undoErr, nil
 }
 
 func (j *Journal) replay(ctx context.Context, steps []Step) error {
@@ -421,7 +448,11 @@ func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 		r := j.recoverers[rec.Type]
 		if r.Verify != nil && rec.State != Planned {
 			done, commit, err := r.Verify(ctx, rec)
-			if err == nil && done {
+			if err != nil {
+				rep.Failed = append(rep.Failed, rec.ID)
+				continue
+			}
+			if done {
 				if err := o.Commit(ctx, commit); err != nil {
 					rep.Failed = append(rep.Failed, rec.ID)
 				} else {

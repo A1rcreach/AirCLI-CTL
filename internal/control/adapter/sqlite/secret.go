@@ -44,7 +44,10 @@ func (t *txn) ListSecrets() ([]port.SecretMeta, error) {
 func (t *txn) PutSecret(m port.SecretMeta, expect int64) error {
 	if expect == 0 {
 		if _, err := t.exec(`INSERT INTO secrets(`+secretCols+`) VALUES(?,?,?,?,?,?,?)`, m.Name, m.Current, 1, m.Note, m.CreatedBy, m.CreatedAt, m.RotatedAt); err != nil {
-			return fmt.Errorf("%w: secret %s exists", fault.Conflict, m.Name)
+			if isUniqueConstraint(err) {
+				return fmt.Errorf("%w: secret %s exists", fault.Conflict, m.Name)
+			}
+			return err
 		}
 		return nil
 	}

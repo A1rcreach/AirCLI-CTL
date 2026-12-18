@@ -70,7 +70,7 @@ func (t *txn) PutAccount(a port.Account) error {
 		totp_pending=excluded.totp_pending, totp_last_step=excluded.totp_last_step, failures=excluded.failures,
 		locked_until=excluded.locked_until, updated_at=excluded.updated_at`,
 		a.User, hu, huid, a.Disabled, a.Note, a.Hash, a.TOTPSecret, a.TOTPPending, a.TOTPLastStep, a.Failures, a.LockedUntil, a.CreatedAt, a.UpdatedAt)
-	if err != nil && strings.Contains(err.Error(), "UNIQUE") {
+	if err != nil && isUniqueConstraint(err) {
 		return fault.New(fault.Conflict, "host account %s is already bound to another account", a.HostUser)
 	}
 	return err
@@ -289,7 +289,10 @@ func (t *txn) AddOIDCClient(c port.OIDCClient) error {
 	}
 	if _, err := t.exec(`INSERT INTO identity_oidc_clients(`+oidcClientCols+`) VALUES(?,?,?,?,?,?,?,?)`,
 		c.ID, c.SignAlg, c.SecretSHA256, string(uris), c.Account, c.Note, c.CreatedBy, c.CreatedAt); err != nil {
-		return fmt.Errorf("%w: oidc client %s exists", fault.Conflict, c.ID)
+		if isUniqueConstraint(err) {
+			return fmt.Errorf("%w: oidc client %s exists", fault.Conflict, c.ID)
+		}
+		return err
 	}
 	return nil
 }
@@ -502,13 +505,28 @@ func (t *txn) PutTemplateNotice(n policy.TemplateNotice) error {
 }
 
 func (t *txn) Current(roles []string) ([]policy.Version, error) {
-	out := []policy.Version{}
+	if len(roles) == 0 {
+		return []policy.Version{}, nil
+	}
+	placeholders := strings.Repeat("?,", len(roles))
+	placeholders = placeholders[:len(placeholders)-1]
+	args := make([]any, len(roles))
+	for i, r := range roles {
+		args[i] = r
+	}
+	vs, err := t.versions(`WHERE (role, version) IN (SELECT name, current_version FROM access_roles WHERE name IN (`+placeholders+`))`, args...)
+	if err != nil {
+		return nil, err
+	}
+	byRole := make(map[string]policy.Version, len(vs))
+	for _, v := range vs {
+		byRole[v.Role] = v
+	}
+	out := make([]policy.Version, 0, len(vs))
 	for _, r := range roles {
-		vs, err := t.versions(`WHERE role=? AND version=(SELECT current_version FROM access_roles WHERE name=?)`, r, r)
-		if err != nil {
-			return nil, err
+		if v, ok := byRole[r]; ok {
+			out = append(out, v)
 		}
-		out = append(out, vs...)
 	}
 	return out, nil
 }

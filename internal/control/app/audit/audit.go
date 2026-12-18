@@ -72,15 +72,29 @@ func (l *Log) Committed(ctx context.Context, requestID string) (port.Commit, err
 	return c, err
 }
 
-// Verify checks the whole chain.
+// Verify checks the whole chain in bounded chunks.
 func (l *Log) Verify(ctx context.Context) (head string, err error) {
-	rs, err := l.List(ctx, 0, 0)
-	if err != nil {
-		return "", err
+	const chunkSize = 1000
+	var after int64
+	prev := hashchain.Genesis
+	for {
+		rs, err := l.List(ctx, after, chunkSize)
+		if err != nil {
+			return "", err
+		}
+		if len(rs) == 0 {
+			break
+		}
+		for _, r := range rs {
+			if r.Seq != after+1 || r.PrevHash != prev || audit.ComputeHash(r) != r.Hash {
+				return prev, fault.New(fault.Internal, "audit chain broken at seq %d", r.Seq)
+			}
+			prev = r.Hash
+			after = r.Seq
+		}
+		if len(rs) < chunkSize {
+			break
+		}
 	}
-	bad, head := audit.Verify(rs)
-	if bad != 0 {
-		return head, fault.New(fault.Internal, "audit chain broken at seq %d", bad)
-	}
-	return head, nil
+	return prev, nil
 }

@@ -16,7 +16,6 @@ import "slices"
 const (
 	Systemd = "systemd"
 	Docker  = "docker"
-	Kube    = "kube"
 )
 
 // Service origins (a registration's): airctl owns the artifact, took an
@@ -53,7 +52,6 @@ type Descriptor struct {
 var All = []Descriptor{
 	{Kind: Systemd, HasEnabled: true, Plain: true, HomeOrigins: []string{OriginManaged, OriginAdopted}, Artifact: true},
 	{Kind: Docker, NoEnabled: "a container has no enabled state (its restart policy decides)", HomeOrigins: []string{OriginManaged}},
-	{Kind: Kube, NoEnabled: "a Kubernetes workload has no enabled state (it runs while it exists)", HomeOrigins: []string{OriginManaged}},
 }
 
 // Origins lists the origins.

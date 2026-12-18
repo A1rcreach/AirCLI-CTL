@@ -15,6 +15,7 @@ type recEffects struct{ steps []string }
 type noFiles struct{ spi.Files }
 
 func (noFiles) EnsureDir(string, uint32, int, int) error { return nil }
+func (noFiles) RemoveTree(string) error                  { return nil }
 
 func setup(t *testing.T) (*Journal, Scope[port.OpRepo], *recEffects, port.Store) {
 	db := teststore.New(t)

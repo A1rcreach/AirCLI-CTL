@@ -1,6 +1,7 @@
 package fsx
 
 import (
+	"errors"
 	"io"
 
 	"golang.org/x/sys/unix"
@@ -55,6 +56,18 @@ func (d *Dir) Append(name string, data []byte) error {
 	if st.Mode&unix.S_IFMT != unix.S_IFREG {
 		return unsafe(d.join(name), "not a regular file")
 	}
-	_, err = unix.Write(fd, data)
-	return err
+	for len(data) > 0 {
+		n, err := unix.Write(fd, data)
+		if err != nil {
+			if errors.Is(err, unix.EINTR) {
+				continue
+			}
+			return err
+		}
+		if n == 0 {
+			return io.ErrShortWrite
+		}
+		data = data[n:]
+	}
+	return nil
 }

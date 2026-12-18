@@ -565,7 +565,7 @@ func (b *Backend) ExtUndo(ctx context.Context, r *spi.Ref, name string, undo []b
 		if _, err := composeRef(r); err != nil {
 			return err
 		}
-		return composeUndoWrite(undo)
+		return b.composeUndoWrite(undo)
 	case extPause, extUnpause:
 		c, err := object(r, name)
 		if err != nil {
@@ -827,10 +827,20 @@ func (b *Backend) create(ctx context.Context, p createParams) (*spi.Ref, error) 
 		exposed[key] = struct{}{}
 		bindings[key] = append(bindings[key], map[string]string{"HostIp": x.HostIP, "HostPort": strconv.Itoa(x.Host)})
 	}
+	for k := range p.Labels {
+		if strings.HasPrefix(k, "com.docker.compose.") {
+			return nil, fault.New(fault.SafetyCheck, "label %s is reserved for compose", k)
+		}
+	}
 	mounts := []map[string]any{}
 	for _, m := range p.Mounts {
-		if m.Type == "bind" && !filepath.IsAbs(m.Source) {
-			return nil, fault.New(fault.Invalid, "a bind's source is an absolute path")
+		if m.Type == "bind" {
+			if !filepath.IsAbs(m.Source) || filepath.Clean(m.Source) != m.Source {
+				return nil, fault.New(fault.Invalid, "a bind's source is a clean absolute path")
+			}
+			if isForbiddenHostPath(m.Source) {
+				return nil, fault.New(fault.SafetyCheck, "bind source %s is forbidden by the host safety floor", m.Source)
+			}
 		}
 		mounts = append(mounts, map[string]any{"Type": m.Type, "Source": m.Source, "Target": m.Target, "ReadOnly": m.ReadOnly})
 	}

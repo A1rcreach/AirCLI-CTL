@@ -347,7 +347,14 @@ func (m *Module) oidcToken(c *module.Call) (any, error) {
 		if cl.SecretSHA256 == "" || cl.Account == "" {
 			return nil, oidcError("unauthorized_client")
 		}
-		claims.Subject, claims.Scope = cl.Account, p.Scope
+		if len(p.Scope) > 256 {
+			return nil, oidcError("invalid_scope")
+		}
+		scope := strings.TrimSpace(p.Scope)
+		if scope == "" {
+			scope = oidc.Audience
+		}
+		claims.Subject, claims.Scope = cl.Account, scope
 	default:
 		return nil, oidcError("unsupported_grant_type")
 	}
@@ -391,6 +398,9 @@ func (m *Module) representJWT(ctx context.Context, token string) (port.Account, 
 	}
 	cl, err := oidc.Verify(token, keys, m.OIDC.Issuer, oidc.Audience, m.Env.Now())
 	if err != nil {
+		return port.Account{}, refused
+	}
+	if !slices.Contains(strings.Fields(cl.Scope), oidc.Audience) {
 		return port.Account{}, refused
 	}
 	if err := m.Store.Read(ctx, func(r Repo) error { _, err := r.OIDCClient(cl.ClientID); return err }); err != nil {

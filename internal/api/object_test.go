@@ -12,7 +12,6 @@ func TestRuntimeRefObject(t *testing.T) {
 		{RuntimeRef{Kind: "systemd", Systemd: &SystemdRef{Unit: "nginx.service"}}, "systemd:nginx.service", "unit nginx.service"},
 		{RuntimeRef{Kind: "docker", Docker: &DockerRef{Name: "redis", ID: "abc"}}, "docker:container/redis", "container redis"},
 		{RuntimeRef{Kind: "docker", Docker: &DockerRef{Project: "komari"}}, "docker:compose/komari", "compose project komari"},
-		{RuntimeRef{Kind: "kube", Kube: &KubeRef{Namespace: "default", Kind: "deployment", Name: "web", UID: "u1"}}, "kube:default/deployment/web", "workload default/deployment/web"},
 		{RuntimeRef{Kind: "docker"}, "docker", "docker"},
 	} {
 		if got := c.ref.Object(); got != c.object {

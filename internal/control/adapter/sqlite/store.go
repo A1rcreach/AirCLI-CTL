@@ -7,12 +7,15 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlwhere"
+
+	driver "modernc.org/sqlite"
 )
 
 // txn is one transaction; it implements port.Tx.
@@ -20,9 +23,9 @@ type txn struct{ tx *sql.Tx }
 
 var _ port.Tx = (*txn)(nil)
 
-// Read runs fn in a transaction that is always rolled back.
+// Read runs fn in a read-only transaction that is always rolled back.
 func (s *DB) Read(ctx context.Context, fn func(port.Tx) error) error {
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := s.ro.BeginTx(ctx, &sql.TxOptions{ReadOnly: s.ro != s.db})
 	if err != nil {
 		return err
 	}
@@ -70,6 +73,15 @@ func (s *DB) Write(ctx context.Context, fn func(port.Tx) error) error {
 		return out.Err
 	}
 	return nil
+}
+
+func isUniqueConstraint(err error) bool {
+	var se *driver.Error
+	if !errors.As(err, &se) {
+		return false
+	}
+	c := se.Code()
+	return c == 2067 || c == 1555 || c&0xff == 19 && strings.Contains(se.Error(), "UNIQUE")
 }
 
 func (t *txn) exec(q string, a ...any) (int64, error) {

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -41,9 +42,10 @@ const SyncEvery = 10 * time.Second
 
 // Module is the audit use-case module.
 type Module struct {
-	Store port.UnitOfWork[Repo]
-	Sink  spi.Anchor
-	Log   *slog.Logger
+	Store  port.UnitOfWork[Repo]
+	Sink   spi.Anchor
+	syncMu sync.Mutex
+	Log    *slog.Logger
 }
 
 // Ops is the module's operation table.
@@ -165,24 +167,44 @@ func (m *Module) list(c *module.Call) (any, error) {
 	return out, nil
 }
 
-// Verify checks the whole chain.
+// Verify checks the whole chain in bounded chunks so large audit logs do
+// not spike memory.
 func (m *Module) Verify(ctx context.Context) (api.AuditVerifyResult, error) {
-	var es []audit.Entry
-	if err := m.Store.Read(ctx, func(tx Repo) error {
-		var err error
-		es, err = tx.AllAudit()
-		return err
-	}); err != nil {
-		return api.AuditVerifyResult{}, err
+	const chunkSize = 1000
+	var after int64
+	var total int64
+	prev := audit.Genesis
+	for {
+		var es []audit.Entry
+		if err := m.Store.Read(ctx, func(tx Repo) error {
+			var err error
+			es, err = tx.AuditAfter(after, chunkSize)
+			return err
+		}); err != nil {
+			return api.AuditVerifyResult{}, err
+		}
+		if len(es) == 0 {
+			break
+		}
+		for _, e := range es {
+			total++
+			if e.Seq != after+1 || e.PrevHash != prev || audit.ComputeHash(e) != e.Hash {
+				return api.AuditVerifyResult{
+					Records: total,
+					OK:      false,
+					BadSeq:  e.Seq,
+					Head:    prev,
+					Message: fmt.Sprintf("chain broken at seq %d", e.Seq),
+				}, nil
+			}
+			prev = e.Hash
+			after = e.Seq
+		}
+		if len(es) < chunkSize {
+			break
+		}
 	}
-	bad, head := audit.Verify(es)
-	r := api.AuditVerifyResult{Records: int64(len(es)), OK: bad == 0, BadSeq: bad, Head: head}
-	if bad == 0 {
-		r.Message = "chain intact"
-	} else {
-		r.Message = fmt.Sprintf("chain broken at seq %d", bad)
-	}
-	return r, nil
+	return api.AuditVerifyResult{Records: total, OK: true, Head: prev, Message: "chain intact"}, nil
 }
 
 func (m *Module) verify(c *module.Call) (any, error) { return m.Verify(c.Ctx) }
@@ -191,6 +213,8 @@ func (m *Module) verify(c *module.Call) (any, error) { return m.Verify(c.Ctx) }
 // moves the position past each one sent (at least once: a crash between
 // sending and moving repeats a record; each carries its seq).
 func (m *Module) Sync(ctx context.Context) (int, error) {
+	m.syncMu.Lock()
+	defer m.syncMu.Unlock()
 	sent := 0
 	for {
 		var from int64

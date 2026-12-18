@@ -11,6 +11,7 @@ import (
 	"os"
 	"path"
 	"strings"
+	"sync/atomic"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"golang.org/x/sys/unix"
@@ -199,13 +200,14 @@ func (d *Dir) ReadFile(rel string, max int64) ([]byte, unix.Stat_t, error) {
 	return data, st, nil
 }
 
+var tmpSeq atomic.Uint64
+
 // WriteFile atomically replaces name with data (temp file + renameat).
 func (d *Dir) WriteFile(name string, data []byte, mode uint32, uid, gid int) error {
 	if err := checkName(name); err != nil {
 		return err
 	}
-	tmp := fmt.Sprintf(".%s.airctl-%d", name, os.Getpid())
-	_ = unix.Unlinkat(d.fd, tmp, 0)
+	tmp := fmt.Sprintf(".%s.airctl-%d-%d", name, os.Getpid(), tmpSeq.Add(1))
 	fd, err := d.openat(tmp, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW, 0o600)
 	if err != nil {
 		return err
@@ -492,8 +494,7 @@ func (d *Dir) Symlink(target, name string) error {
 	if err := checkName(name); err != nil {
 		return err
 	}
-	tmp := fmt.Sprintf(".%s.airctl-%d", name, os.Getpid())
-	_ = unix.Unlinkat(d.fd, tmp, 0)
+	tmp := fmt.Sprintf(".%s.airctl-%d-%d", name, os.Getpid(), tmpSeq.Add(1))
 	if err := unix.Symlinkat(target, d.fd, tmp); err != nil {
 		return wrap(d.join(tmp), err)
 	}
@@ -536,9 +537,9 @@ func ReadCredential(dir, name string, size int) ([]byte, error) {
 		return nil, err
 	}
 	defer d.Close()
-	fd, err := unix.Openat(d.FD(), name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
+	fd, err := d.openat(name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_CLOEXEC, 0)
 	if err != nil {
-		return nil, wrap(d.join(name), err)
+		return nil, err
 	}
 	f := os.NewFile(uintptr(fd), d.join(name))
 	defer f.Close()

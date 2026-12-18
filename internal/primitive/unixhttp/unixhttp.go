@@ -9,6 +9,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"sync"
 	"time"
 )
 
@@ -38,13 +39,25 @@ type Response struct {
 // OK reports a 2xx status.
 func (r Response) OK() bool { return r.Status >= 200 && r.Status < 300 }
 
-func (c Client) http(timeout time.Duration) *http.Client {
-	return &http.Client{Timeout: timeout, Transport: &http.Transport{
+var transportCache sync.Map // socket string -> *http.Transport
+
+func unixTransport(socket string) *http.Transport {
+	if v, ok := transportCache.Load(socket); ok {
+		return v.(*http.Transport)
+	}
+	tr := &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{}).DialContext(ctx, "unix", c.Socket)
+			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		},
-		DisableKeepAlives: true,
-	}}
+		MaxIdleConnsPerHost: 8,
+		IdleConnTimeout:     30 * time.Second,
+	}
+	actual, _ := transportCache.LoadOrStore(socket, tr)
+	return actual.(*http.Transport)
+}
+
+func (c Client) http(timeout time.Duration) *http.Client {
+	return &http.Client{Timeout: timeout, Transport: unixTransport(c.Socket)}
 }
 
 func (c Client) request(ctx context.Context, method, path, contentType string, body []byte) (*http.Request, error) {

@@ -106,24 +106,6 @@ func (r Ref) Check() error {
 			return nil // no container yet (a managed service not installed) or no more (removed)
 		}
 		return validate.ContainerID(r.Docker.ID)
-	case runtimes.Kube:
-		k := r.Kube
-		if k == nil || r.Systemd != nil || r.Docker != nil {
-			return fmt.Errorf("a kube reference names a workload only")
-		}
-		if err := validate.KubeName(k.Namespace, "namespace"); err != nil {
-			return err
-		}
-		if err := validate.KubeName(k.Name, "workload name"); err != nil {
-			return err
-		}
-		if err := validate.KubeKind(k.Kind); err != nil {
-			return err
-		}
-		if k.Replicas < 0 {
-			return fmt.Errorf("replicas below zero")
-		}
-		return validate.UID(k.UID)
 	}
 	return fmt.Errorf("unknown runtime %q", r.Kind)
 }

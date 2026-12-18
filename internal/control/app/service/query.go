@@ -9,7 +9,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
 
 // phaseSince reads when the reconcile pass last saw each service's
@@ -278,13 +277,9 @@ func claimant(recs []svc.Record, x api.Candidate) string {
 }
 
 // refKey identifies a runtime object: its name (api.RuntimeRef.Object:
-// a unit, a compose project and a container by name, so a recreated
-// container is the same object), but a workload by its UID (a workload
-// created anew under the same name is another object).
+// a unit, a compose project or a container by name, so a recreated
+// container is the same object).
 func refKey(r api.RuntimeRef) string {
-	if r.Kube != nil {
-		return runtimes.Object(r.Kind, r.Kube.UID)
-	}
 	return r.Object()
 }
 

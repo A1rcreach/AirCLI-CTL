@@ -175,13 +175,16 @@ type HubState struct {
 	HeartbeatSec int
 	OfflineSec   int
 	UpdatedAt    int64
-	// Spoke enrollment (this machine as a node). Key material is PEM.
-	NodeCertPEM string
-	NodeKeyPEM  string
+	// Spoke enrollment (this machine as a node). Key material is PEM in memory,
+	// sealed at rest in ctl.db via NodeKeySealed.
+	NodeCertPEM   string
+	NodeKeyPEM    string
+	NodeKeySealed []byte
 	// Hub listener material (server auth), issued from the platform CA.
-	HubServerCertPEM string
-	HubServerKeyPEM  string
-	Listen           string // configured listen address mirrored into HubEndpoint when set
+	HubServerCertPEM   string
+	HubServerKeyPEM    string
+	HubServerKeySealed []byte
+	Listen             string // configured listen address mirrored into HubEndpoint when set
 }
 
 const (
@@ -273,7 +276,7 @@ func MarkOffline(n *Node, now int64) {
 	}
 }
 
-// PortableKinds are the object kinds sync may carry in v1.
+// PortableKinds are the object kinds sync may carry.
 var PortableKinds = []string{"role_template", "setting_policy", "gateway_site_def"}
 
 // ValidPortable reports whether kind is allowed in a sync job.

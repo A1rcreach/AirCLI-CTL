@@ -115,9 +115,6 @@ func observed(r dr.Record, t dr.Target, ob api.ServiceObservation) dr.Observed {
 	if d := ob.Native.Docker; d != nil {
 		o.Restart = d.Restart
 	}
-	if k := ob.Native.Kube; k != nil {
-		o.Replicas = k.Replicas
-	}
 	n := ob.Native.Systemd
 	if n == nil {
 		return o

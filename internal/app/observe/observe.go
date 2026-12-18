@@ -254,16 +254,6 @@ func wireNative(n spi.Native) api.ServiceNative {
 		}
 		out.Compose = w
 	}
-	if k := n.Kube; k != nil {
-		w := &api.KubeNative{UID: k.UID, Namespace: k.Namespace, Kind: k.Kind, Name: k.Name, Replicas: k.Replicas, Ready: k.Ready, Updated: k.Updated,
-			Available: k.Available, Generation: k.Generation, ObservedGeneration: k.ObservedGeneration, Images: k.Images, Selector: k.Selector,
-			Pods: []api.KubePod{}, HPA: k.HPA, ManagedBy: k.ManagedBy, Helm: k.Helm, Labels: k.Labels, HostPaths: append([]string{}, k.HostPaths...)}
-		for _, p := range k.Pods {
-			w.Pods = append(w.Pods, api.KubePod{Name: p.Name, Phase: p.Phase, Node: p.Node, IP: p.IP, Ready: p.Ready, Restarts: p.Restarts,
-				Waiting: p.Waiting, StartedAt: p.StartedAt})
-		}
-		out.Kube = w
-	}
 	return out
 }
 
@@ -649,7 +639,7 @@ func (m *Module) follow(ctx context.Context, kind spi.RuntimeKind, w spi.Watcher
 			m.reprobe(ctx)
 			m.Env.Events.Publish(ctx, api.EventRuntimeObjectChanged, string(kind), "resubscribed")
 			for ref := range ch {
-				if ref.Docker == nil && ref.Kube == nil {
+				if ref.Docker == nil {
 					m.reprobe(ctx)
 					continue
 				}
@@ -678,8 +668,7 @@ func (m *Module) owner(ctx context.Context, ref spi.Ref) (string, bool) {
 		return "", false
 	}
 	for _, s := range regs {
-		if s.Ref.Docker != nil && ref.Docker != nil && s.Ref.Docker.ID == ref.Docker.ID ||
-			s.Ref.Kube != nil && ref.Kube != nil && s.Ref.Kube.UID == ref.Kube.UID {
+		if s.Ref.Docker != nil && ref.Docker != nil && s.Ref.Docker.ID == ref.Docker.ID {
 			return s.Name, true
 		}
 	}

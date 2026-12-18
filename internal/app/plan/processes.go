@@ -135,8 +135,12 @@ func (p *Processes) Run(ctx context.Context, op *journal.Op, s api.Step) ([]mach
 	if err != nil {
 		return nil, err
 	}
+	var extraArgs []string
+	if len(snap.Argv) > 1 {
+		extraArgs = snap.Argv[1:]
+	}
 	r := respawn{Name: fmt.Sprintf("airctl-respawn-%s-%d.service", s.Target, id.PID), PID: id.PID, Start: id.Start,
-		Argv: append([]string{snap.Exe}, snap.Argv[1:]...), Dir: snap.Cwd, UID: snap.UID, GID: snap.GID, Env: []string{},
+		Argv: append([]string{snap.Exe}, extraArgs...), Dir: snap.Cwd, UID: snap.UID, GID: snap.GID, Env: []string{},
 		Stdout: outputFile(snap.Stdout), Stderr: outputFile(snap.Stderr)}
 	for _, k := range pl.Env {
 		if v, ok := env[k]; ok {

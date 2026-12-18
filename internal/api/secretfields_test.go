@@ -51,6 +51,12 @@ func TestNoValueFieldsOutsideSecretParams(t *testing.T) {
 							t.Errorf("%s.%s: result types must not carry secret values", ts.Name.Name, name.Name)
 						}
 					}
+					if strings.ToLower(name.Name) == "token" && strings.HasSuffix(ts.Name.Name, "Params") {
+						hasDrop := fld.Tag != nil && strings.Contains(fld.Tag.Value, `audit:"drop"`)
+						if !hasDrop {
+							t.Errorf("%s.%s: params carrying a token must be tagged audit:\"drop\"", ts.Name.Name, name.Name)
+						}
+					}
 				}
 			}
 			return true

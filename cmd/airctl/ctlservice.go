@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -77,40 +78,53 @@ func ctlServiceCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			go ctl.SettleOpen(ctx, head, 2*time.Second)
+			var bg sync.WaitGroup
+			spawn := func(fn func()) {
+				bg.Add(1)
+				go func() {
+					defer bg.Done()
+					fn()
+				}()
+			}
+			if open, serr := ctl.Settle(ctx, head); serr != nil || open > 0 {
+				if serr != nil {
+					log.Warn("initial settle incomplete; continuing in background", "open", open, "err", serr)
+				}
+				spawn(func() { ctl.SettleOpen(ctx, head, 2*time.Second) })
+			}
 			if promote {
 				// the records are under the next key: the host agent makes it
 				// current and restarts this service; a failure is retried at
 				// the next start (the service runs on the next key meanwhile)
-				go func() {
+				spawn(func() {
 					if _, err := daemon.PromoteMasterKey(ctx); err != nil {
 						log.Error("master key promotion", "err", err)
 					}
-				}()
+				})
 			}
-			go ctl.Feed.Run(ctx)
-			go ctl.Reconcile.Run(ctx)
-			go ctl.Gateway.Run(ctx)
+			spawn(func() { ctl.Feed.Run(ctx) })
+			spawn(func() { ctl.Reconcile.Run(ctx) })
+			spawn(func() { ctl.Gateway.Run(ctx) })
 			if gw != nil {
 				gw.process.attach(ctl.Gateway)
-				go gw.process.sup.Run(ctx)
+				spawn(func() { gw.process.sup.Run(ctx) })
 			}
-			go ctl.Notify.Run(ctx)
-			go ctl.Cert.Run(ctx)
-			go ctl.Redeliveries.Run(ctx)
-			go ctl.Discovery.Run(ctx)
-			go ctl.Monitor.Run(ctx)
+			spawn(func() { ctl.Notify.Run(ctx) })
+			spawn(func() { ctl.Cert.Run(ctx) })
+			spawn(func() { ctl.Redeliveries.Run(ctx) })
+			spawn(func() { ctl.Discovery.Run(ctx) })
+			spawn(func() { ctl.Monitor.Run(ctx) })
 			ll, err := ctlserver.ListenLocal(cfg.LocalSocketPath())
 			if err != nil {
 				return err
 			}
 			local := &ctlserver.Local{Resolve: ctl.Identity, Dispatch: ctl.Dispatcher.Dispatch, NewID: ids.Random{Clock: clock.System{}}.New}
 			go func() { <-ctx.Done(); _ = ll.Close() }()
-			go func() {
+			spawn(func() {
 				if err := local.Serve(ctx, ll); err != nil {
 					log.Error("local socket", "err", err)
 				}
-			}()
+			})
 			if err := serveRemote(ctx, cfg, ctl, daemon, log); err != nil {
 				return err
 			}
@@ -124,11 +138,19 @@ func ctlServiceCmd() *cobra.Command {
 			srv := &ctlserver.Server{AllowedHosts: cfg.AllowedHosts, Dispatch: ctl.Dispatcher.Dispatch, Bearer: ctl.Identity.Bearer, Revision: ctl.Dispatcher.Authz.Revision,
 				NewID: ids.Random{Clock: clock.System{}}.New, Challenge: ctl.Challenges.Answer, Site: webui.Site()}
 			hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
-			go func() { <-ctx.Done(); _ = hs.Close() }()
+			go func() {
+				<-ctx.Done()
+				shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				_ = hs.Shutdown(shutCtx)
+			}()
 			fmt.Fprintf(cmd.OutOrStdout(), "airctl ctl-service: listening (%s), daemon link %s\n", cfg.Listen.Mode, cfg.Agent.Mode)
 			// Type=notify: the start job (an install, a restart) ends once every listener is up
 			_ = sdnotify.Notify("READY=1\nSTATUS=serving")
-			if err := hs.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			err = hs.Serve(l)
+			stop()
+			bg.Wait()
+			if err != nil && !errors.Is(err, http.ErrServerClosed) {
 				return err
 			}
 			return nil

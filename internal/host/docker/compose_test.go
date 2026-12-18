@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
 )
@@ -116,13 +117,14 @@ func TestComposeFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	b, e := composeEngine(t, file, fakedocker.Options{})
+	b.Files = osFiles{}
 	r := project("p")
 	raw, err := b.ExtRead(ctx, &r, extComposeFiles, []byte(`{"name":"p"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	var files composeFilesResult
-	if err := json.Unmarshal(raw, &files); err != nil || len(files.Files) != 1 || files.Files[0].Text != "services: {}\n" || len(files.Missing) != 0 {
+	var res composeFilesResult
+	if err := json.Unmarshal(raw, &res); err != nil || len(res.Files) != 1 || res.Files[0].Text != "services: {}\n" || len(res.Missing) != 0 {
 		t.Fatalf("files %s %v", raw, err)
 	}
 	params := []byte(`{"name":"p","path":"` + file + `","text":"services:\n  x: {}\n"}`)
@@ -169,4 +171,37 @@ func TestComposeFiles(t *testing.T) {
 		t.Errorf("missing %s %v", raw, err)
 	}
 	_ = e
+}
+
+type osFiles struct{ spi.Files }
+
+func (osFiles) ReadFile(abs string, max int64) ([]byte, spi.FileInfo, error) {
+	d, err := fsx.OpenDir(filepath.Dir(abs))
+	if err != nil {
+		return nil, spi.FileInfo{}, err
+	}
+	defer d.Close()
+	b, st, err := d.ReadFile(filepath.Base(abs), max)
+	if err != nil {
+		return nil, spi.FileInfo{}, err
+	}
+	return b, spi.FileInfo{Mode: st.Mode, UID: st.Uid, GID: st.Gid}, nil
+}
+
+func (osFiles) WriteFile(abs string, data []byte, mode uint32, uid, gid int) error {
+	d, err := fsx.OpenDir(filepath.Dir(abs))
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.WriteFile(filepath.Base(abs), data, mode, uid, gid)
+}
+
+func (osFiles) Remove(abs string) error {
+	d, err := fsx.OpenDir(filepath.Dir(abs))
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Remove(filepath.Base(abs))
 }

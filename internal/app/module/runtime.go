@@ -16,9 +16,6 @@ func BackendRef(r machine.Ref) spi.Ref {
 	if r.Docker != nil {
 		out.Docker = &spi.DockerRef{Name: r.Docker.Name, ID: r.Docker.ID, Project: r.Docker.Project}
 	}
-	if k := r.Kube; k != nil {
-		out.Kube = &spi.KubeRef{Namespace: k.Namespace, Kind: k.Kind, Name: k.Name, UID: k.UID, Replicas: k.Replicas}
-	}
 	return out
 }
 
@@ -36,9 +33,6 @@ func SPIWireRef(r spi.Ref) api.RuntimeRef {
 	if r.Docker != nil {
 		out.Docker = &api.DockerRef{Name: r.Docker.Name, ID: r.Docker.ID, Project: r.Docker.Project}
 	}
-	if k := r.Kube; k != nil {
-		out.Kube = &api.KubeRef{Namespace: k.Namespace, Kind: k.Kind, Name: k.Name, UID: k.UID, Replicas: k.Replicas}
-	}
 	return out
 }
 
@@ -50,9 +44,6 @@ func DomainRef(r api.RuntimeRef) machine.Ref {
 	}
 	if r.Docker != nil {
 		out.Docker = &machine.DockerRef{Name: r.Docker.Name, ID: r.Docker.ID, Project: r.Docker.Project}
-	}
-	if k := r.Kube; k != nil {
-		out.Kube = &machine.KubeRef{Namespace: k.Namespace, Kind: k.Kind, Name: k.Name, UID: k.UID, Replicas: k.Replicas}
 	}
 	return out
 }
@@ -90,16 +81,6 @@ func Phase(o spi.Observation) (machine.Phase, string) {
 			ms = append(ms, machine.DockerState{Status: m.Status, Health: m.Health, ExitCode: m.ExitCode})
 		}
 		return machine.ComposePhase(ms)
-	case o.Native.Kube != nil:
-		n := o.Native.Kube
-		s := machine.KubeState{DaemonSet: n.Kind == spi.KubeDaemonSet, Replicas: n.Replicas, Ready: n.Ready, Updated: n.Updated,
-			Generation: n.Generation, Observed: n.ObservedGeneration}
-		for _, p := range n.Pods {
-			if p.Waiting == "CrashLoopBackOff" && s.CrashLoop == "" {
-				s.CrashLoop = p.Name
-			}
-		}
-		return machine.KubePhase(s)
 	}
 	return machine.PhaseUnknown, "the runtime reported nothing"
 }

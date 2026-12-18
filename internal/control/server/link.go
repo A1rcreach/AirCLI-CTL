@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -46,14 +47,84 @@ type MutualTLSLink struct {
 // transport's own encryption.
 func (MutualTLSLink) Private() bool { return false }
 
+type cachedTLS struct {
+	mod  time.Time
+	size int64
+	cfg  *tls.Config
+}
+
+var tlsBundleCache struct {
+	mu      sync.Mutex
+	entries map[string]cachedTLS
+}
+
+func loadClientTLS(path, serverName string) (*tls.Config, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	key := "client:" + path + ":" + serverName
+	tlsBundleCache.mu.Lock()
+	if c, ok := tlsBundleCache.entries[key]; ok && c.mod.Equal(st.ModTime()) && c.size == st.Size() {
+		cfg := c.cfg.Clone()
+		tlsBundleCache.mu.Unlock()
+		return cfg, nil
+	}
+	tlsBundleCache.mu.Unlock()
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := tlsbundle.ClientConfig(b, serverName)
+	clear(b)
+	if err != nil {
+		return nil, err
+	}
+	tlsBundleCache.mu.Lock()
+	if tlsBundleCache.entries == nil {
+		tlsBundleCache.entries = map[string]cachedTLS{}
+	}
+	tlsBundleCache.entries[key] = cachedTLS{mod: st.ModTime(), size: st.Size(), cfg: cfg.Clone()}
+	tlsBundleCache.mu.Unlock()
+	return cfg, nil
+}
+
+func loadServerTLS(path string) (*tls.Config, error) {
+	st, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	key := "server:" + path
+	tlsBundleCache.mu.Lock()
+	if c, ok := tlsBundleCache.entries[key]; ok && c.mod.Equal(st.ModTime()) && c.size == st.Size() {
+		cfg := c.cfg.Clone()
+		tlsBundleCache.mu.Unlock()
+		return cfg, nil
+	}
+	tlsBundleCache.mu.Unlock()
+
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	cfg, err := tlsbundle.ServerConfig(b)
+	clear(b)
+	if err != nil {
+		return nil, err
+	}
+	tlsBundleCache.mu.Lock()
+	if tlsBundleCache.entries == nil {
+		tlsBundleCache.entries = map[string]cachedTLS{}
+	}
+	tlsBundleCache.entries[key] = cachedTLS{mod: st.ModTime(), size: st.Size(), cfg: cfg.Clone()}
+	tlsBundleCache.mu.Unlock()
+	return cfg, nil
+}
+
 // Dial connects and completes the handshake.
 func (l MutualTLSLink) Dial() (*apiclient.Client, error) {
-	b, err := os.ReadFile(l.Bundle)
-	if err != nil {
-		return nil, &apiclient.UnavailableError{Err: err}
-	}
-	cfg, err := tlsbundle.ClientConfig(b, api.LinkServerName)
-	clear(b)
+	cfg, err := loadClientTLS(l.Bundle, api.LinkServerName)
 	if err != nil {
 		return nil, &apiclient.UnavailableError{Err: err}
 	}

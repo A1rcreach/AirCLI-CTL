@@ -123,7 +123,6 @@ var memberTemplateOps = []string{
 	"service.compose.history",
 	"service.ext.docker.backup.list", "service.ext.docker.compose.show", "service.ext.docker.image.check",
 	"service.ext.docker.logs.export", "service.ext.docker.top",
-	"service.ext.kube.history", "service.ext.kube.hpa", "service.ext.kube.pods", "service.ext.kube.related",
 	"sshd.show",
 	"system.events", "system.health", "system.status",
 	"host_user.list", "host_user.show",

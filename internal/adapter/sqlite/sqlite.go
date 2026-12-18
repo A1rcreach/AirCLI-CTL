@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
@@ -17,6 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlmigrate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlwhere"
 
 	driver "modernc.org/sqlite"
@@ -59,33 +61,73 @@ CREATE TABLE exec_log(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, phase TEXT N
   body TEXT NOT NULL DEFAULT '', prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX exec_log_request ON exec_log(request_id, phase);
 CREATE INDEX exec_log_target ON exec_log(target, seq);
+CREATE INDEX exec_log_ts ON exec_log(ts);
+CREATE INDEX exec_log_op ON exec_log(op_id);
 CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT NULL DEFAULT '',
   digest TEXT NOT NULL, content BLOB NOT NULL, drift TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL);
 CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);`
 
+const hostSchemaVersion = 2
+
+var hostMigrations = []sqlmigrate.Migration{
+	{
+		Version: 2,
+		SQL: `CREATE INDEX IF NOT EXISTS exec_log_ts ON exec_log(ts);
+CREATE INDEX IF NOT EXISTS exec_log_op ON exec_log(op_id);`,
+	},
+}
+
 // DB is the SQLite store.
-type DB struct{ db *sql.DB }
+type DB struct {
+	db *sql.DB
+	ro *sql.DB
+}
+
+func isMemoryPath(path string) bool {
+	return path == ":memory:" || strings.HasPrefix(path, "file::memory:") || strings.Contains(path, "mode=memory")
+}
 
 // Open opens the database at path, creating it when empty.
 func Open(path string) (*DB, error) {
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(FULL)&_txlock=immediate"
+	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_txlock=immediate"
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err
 	}
 	db.SetMaxOpenConns(1)
-	s := &DB{db: db}
-	if err := s.create(); err != nil {
+	s := &DB{db: db, ro: db}
+	if err := s.create(path); err != nil {
 		db.Close()
 		return nil, err
+	}
+	if !isMemoryPath(path) {
+		roDSN := "file:" + path + "?mode=ro&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=query_only(1)"
+		ro, err := sql.Open("sqlite", roDSN)
+		if err != nil {
+			db.Close()
+			return nil, err
+		}
+		ro.SetMaxOpenConns(8)
+		ro.SetMaxIdleConns(4)
+		s.ro = ro
 	}
 	return s, nil
 }
 
 // Close closes the database.
-func (s *DB) Close() error { return s.db.Close() }
+func (s *DB) Close() error {
+	var errRO error
+	if s.ro != nil && s.ro != s.db {
+		errRO = s.ro.Close()
+	}
+	errDB := s.db.Close()
+	if errDB != nil {
+		return errDB
+	}
+	return errRO
+}
 
 // Snapshot writes a consistent copy of the database to dst (VACUUM INTO).
 func (s *DB) Snapshot(dst string) error {
@@ -93,13 +135,17 @@ func (s *DB) Snapshot(dst string) error {
 	return err
 }
 
-func (s *DB) create() error {
+func (s *DB) create(path string) error {
 	var n int
 	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='meta'`).Scan(&n); err != nil {
 		return err
 	}
 	if n == 1 {
-		return nil
+		snap := ""
+		if !isMemoryPath(path) {
+			snap = path + ".pre-migrate.bak"
+		}
+		return sqlmigrate.Apply(context.Background(), s.db, hostSchemaVersion, hostMigrations, snap)
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -108,6 +154,9 @@ func (s *DB) create() error {
 	defer tx.Rollback()
 	if _, err := tx.Exec(schema); err != nil {
 		return fmt.Errorf("create schema: %w", err)
+	}
+	if err := sqlmigrate.Stamp(tx, hostSchemaVersion); err != nil {
+		return err
 	}
 	return tx.Commit()
 }
@@ -138,9 +187,13 @@ func (s *DB) begin(ctx context.Context) (*sql.Tx, error) {
 	return tx, err
 }
 
-// Read runs fn in a transaction that is rolled back afterwards.
+// Read runs fn in a read-only transaction that is rolled back afterwards.
 func (s *DB) Read(ctx context.Context, fn func(port.Tx) error) error {
-	tx, err := s.begin(ctx)
+	var tx *sql.Tx
+	err := retry.Do(ctx, busyRetry, busy, func() (err error) {
+		tx, err = s.ro.BeginTx(ctx, &sql.TxOptions{ReadOnly: s.ro != s.db})
+		return err
+	})
 	if err != nil {
 		return err
 	}

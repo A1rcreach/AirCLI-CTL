@@ -30,7 +30,7 @@ func (m *Module) ReportRestoreConfirm(ctx context.Context, jobID, service, archi
 	var mode dn.HubMode
 	var nodeID string
 	if err := m.Store.Read(ctx, func(r Repo) error {
-		st, err := r.HubGet()
+		st, err := m.hubGet(r)
 		if err != nil {
 			return err
 		}
@@ -83,7 +83,7 @@ func (m *Module) deleteConfirm(ctx context.Context, jobID string) error {
 func (m *Module) deliverConfirm(ctx context.Context, p dn.PendingRestoreConfirm, peer SessionPeer) error {
 	var mode dn.HubMode
 	if err := m.Store.Read(ctx, func(r Repo) error {
-		st, err := r.HubGet()
+		st, err := m.hubGet(r)
 		if err != nil {
 			return err
 		}
@@ -133,7 +133,7 @@ func (m *Module) sendWorkReport(ctx context.Context, rep api.NodeWorkReportParam
 	}
 	var endpoint, ca, cert, key string
 	if err := m.Store.Read(ctx, func(r Repo) error {
-		st, err := r.HubGet()
+		st, err := m.hubGet(r)
 		if err != nil {
 			return err
 		}

@@ -60,8 +60,8 @@ func (m *Module) grantRunAs(c *module.Call) (any, error) {
 		return nil, err
 	}
 	s := rec.Spec
-	if rec.Origin != svc.OriginManaged {
-		return nil, fault.New(fault.Conflict, "run-as exceptions apply to managed services only")
+	if rec.Origin != svc.OriginManaged || s.Runtime.Systemd == nil {
+		return nil, fault.New(fault.Conflict, "run-as exceptions apply to managed systemd services only")
 	}
 	if s.Runtime.Systemd.Run.User != p.User || s.Runtime.Systemd.Run.Group != p.Group {
 		return nil, fault.New(fault.Conflict, "service %s runs as %s:%s; update its contract before granting %s:%s", p.Name, s.Runtime.Systemd.Run.User, s.Runtime.Systemd.Run.Group, p.User, p.Group)
@@ -92,8 +92,8 @@ func (m *Module) grantSandbox(c *module.Call) (any, error) {
 	if err := stale(c, rec); err != nil {
 		return nil, err
 	}
-	if rec.Origin != svc.OriginManaged {
-		return nil, fault.New(fault.Conflict, "sandbox exceptions apply to managed services only")
+	if rec.Origin != svc.OriginManaged || rec.Spec.Runtime.Systemd == nil {
+		return nil, fault.New(fault.Conflict, "sandbox exceptions apply to managed systemd services only")
 	}
 	if rec.Spec.Runtime.Systemd.Unit.Hardening != svc.HardeningRelaxed {
 		return nil, fault.New(fault.Invalid, "service %s has strict hardening; there is nothing to grant", p.Name)

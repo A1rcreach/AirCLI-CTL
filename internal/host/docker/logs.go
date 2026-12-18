@@ -231,6 +231,9 @@ func frames(r io.Reader, emit func([]byte) bool) error {
 			return err
 		}
 		n := binary.BigEndian.Uint32(head[4:])
+		if n > maxLine {
+			return fault.New(fault.Invalid, "container log frame too large (%d bytes)", n)
+		}
 		s := head[0]
 		if s != 1 && s != 2 {
 			if _, err := io.CopyN(io.Discard, r, int64(n)); err != nil {

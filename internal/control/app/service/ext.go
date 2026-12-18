@@ -85,9 +85,6 @@ func (m *Module) ext(d api.ExtDescriptor) module.Handler {
 		if err := stale(c, rec); err != nil {
 			return nil, err
 		}
-		if p, ok := c.Params.(*api.ExtKubeScaleParams); ok && (p.Replicas < 1 || p.Replicas > svc.MaxReplicas) {
-			return nil, fault.New(fault.Invalid, "replicas must be 1 to %d (service stop scales to zero)", svc.MaxReplicas)
-		}
 		before, err := m.observe(c.Ctx, name, false)
 		if err != nil {
 			return nil, err
@@ -108,8 +105,6 @@ func (m *Module) ext(d api.ExtDescriptor) module.Handler {
 				ch.Bind = name
 			}
 			st, err = m.commit(c, ch, ev, name, rec.Revision, act)
-		case d.Runtime == string(svc.RuntimeKube) && d.Name == api.ExtKubeScale:
-			st, err = m.put(c, scaled(rec, c.Params.(*api.ExtKubeScaleParams).Replicas), rec.Revision, ev, nil, []api.Step{act})
 		default:
 			st, err = m.keep(c, rec, ev, act)
 		}
@@ -119,13 +114,4 @@ func (m *Module) ext(d api.ExtDescriptor) module.Handler {
 		after, _ := m.observe(c.Ctx, name, false)
 		return result(st, fmt.Sprintf("%s %s: %s", d.Name, name, after.Phase)), nil
 	}
-}
-
-// scaled is rec with the replicas a scale sets: the replicas a start
-// restores follow (the host agent registry learns them with the plan).
-func scaled(rec svc.Record, replicas int) svc.Record {
-	k := *rec.Spec.Runtime.Kube
-	k.Replicas = replicas
-	rec.Spec.Runtime.Kube = &k
-	return rec
 }

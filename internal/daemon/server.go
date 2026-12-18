@@ -43,7 +43,6 @@ type Server struct {
 
 	connMu sync.Mutex
 	perUID map[uint32]int
-	wg     sync.WaitGroup
 }
 
 // CertValidity is the link CA's validity check.
@@ -73,12 +72,13 @@ func (s *Server) Serve(ctx context.Context, l net.Listener, adm Admission) error
 		s.perUID = map[uint32]int{}
 	}
 	s.connMu.Unlock()
+	var wg sync.WaitGroup
 	go func() { <-ctx.Done(); l.Close() }()
 	for {
 		c, err := l.Accept()
 		if err != nil {
 			if ctx.Err() != nil {
-				s.wg.Wait()
+				wg.Wait()
 				return nil
 			}
 			if isTimeout(err) {
@@ -86,9 +86,9 @@ func (s *Server) Serve(ctx context.Context, l net.Listener, adm Admission) error
 			}
 			return err
 		}
-		s.wg.Add(1)
+		wg.Add(1)
 		go func() {
-			defer s.wg.Done()
+			defer wg.Done()
 			defer func() {
 				// a panic in one connection never takes the host agent down
 				if r := recover(); r != nil {
@@ -106,7 +106,6 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 	conn, peer, err := adm.Admit(c)
 	if err != nil {
 		s.Log.Error("admission", "remote", c.RemoteAddr().String(), "err", err)
-		_ = api.WriteFrame(c, api.Response{OK: false, Error: api.Errorf(api.CodeDenied, "connection not admitted")})
 		return
 	}
 	// served on what admission returned (TLS for a mutual TLS link)

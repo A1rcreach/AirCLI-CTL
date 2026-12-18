@@ -11,15 +11,14 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/docker"
-	"github.com/A1rcreach/AirCLI-CTL/internal/host/kube"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
 )
 
 // The operation contract declares the extensions, the backend implements
-// them by name: each backend's object extensions (docker, kube) are
+// them by name: each backend's object extensions (docker) are
 // exactly the contract's service-scope extensions of its runtime.
 func TestExtensionsMatchBackend(t *testing.T) {
-	for runtime, backend := range map[string][]string{"docker": append(slices.Clone(docker.ObjectExtensions), docker.ComposeExtensions...), "kube": kube.ObjectExtensions} {
+	for runtime, backend := range map[string][]string{"docker": append(slices.Clone(docker.ObjectExtensions), docker.ComposeExtensions...)} {
 		var want []string
 		for _, d := range api.Extensions {
 			if d.Runtime == runtime && d.Scope == api.ExtScopeService {

@@ -97,9 +97,36 @@ func (t *txn) ListServices() ([]service.Record, error) {
 	if err := rows.Close(); err != nil {
 		return nil, err
 	}
-	for i := range out {
-		if out[i].Delivered, err = t.delivered(out[i].Spec.Name); err != nil {
+	if len(out) == 0 {
+		return out, nil
+	}
+	byService := map[string]map[string]int{}
+	drows, err := t.tx.Query(`SELECT service, credential, delivered FROM secret_bindings WHERE delivered > 0`)
+	if err != nil {
+		return nil, err
+	}
+	for drows.Next() {
+		var svcName, cred string
+		var ver int
+		if err := drows.Scan(&svcName, &cred, &ver); err != nil {
+			drows.Close()
 			return nil, err
+		}
+		m := byService[svcName]
+		if m == nil {
+			m = map[string]int{}
+			byService[svcName] = m
+		}
+		m[cred] = ver
+	}
+	if err := drows.Close(); err != nil {
+		return nil, err
+	}
+	for i := range out {
+		if m := byService[out[i].Spec.Name]; m != nil {
+			out[i].Delivered = m
+		} else {
+			out[i].Delivered = map[string]int{}
 		}
 	}
 	return out, nil
@@ -118,7 +145,10 @@ func (t *txn) PutService(r service.Record, expect int64) error {
 	if expect == 0 {
 		if _, err := t.exec(`INSERT INTO services(`+svcCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 			r.ID, s.Name, s.Home, s.Group, string(r.Origin), r.Auto, r.Pinned, string(s.Runtime.Kind), string(spec), string(mon), 1, r.Installed, r.ArtifactDigest, r.Note, r.CreatedAt, r.UpdatedAt); err != nil {
-			return fmt.Errorf("%w: service %s exists", fault.Conflict, s.Name)
+			if isUniqueConstraint(err) {
+				return fmt.Errorf("%w: service %s exists", fault.Conflict, s.Name)
+			}
+			return err
 		}
 		return t.bind(r)
 	}

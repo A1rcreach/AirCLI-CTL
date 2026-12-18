@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/sha256"
 	"crypto/x509"
@@ -38,6 +39,8 @@ type Module struct {
 	OutboundDial DialFunc
 	// Inventory builds the non-authoritative directory snapshot pushed each heartbeat.
 	Inventory InventorySource
+	// Sealer seals node/platform private keys at rest under the control master key.
+	Sealer port.Sealer
 }
 
 // Name is the module name.
@@ -67,7 +70,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpNodeTokenCreate, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.tokenCreate},
 		{Op: api.OpNodeTokenList, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: m.tokenList},
 		{Op: api.OpNodeTokenRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: tokenID, Handler: m.tokenRevoke},
-		{Op: api.OpNodeJoin, Class: policy.Anonymous, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.join},
+		{Op: api.OpNodeJoin, Class: policy.Internal, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.join},
 		{Op: api.OpNodeLeave, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.leave},
 		{Op: api.OpNodeList, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: m.list},
 		{Op: api.OpNodeShow, Class: policy.AdminOnly, Effect: module.Read, Resource: nodeID, Handler: m.show},
@@ -88,7 +91,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpNodeRestoreList, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: m.restoreList},
 		{Op: api.OpNodeRestoreCancel, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: resCancel, Handler: m.restoreCancel},
 		{Op: api.OpNodeWorkReport, Class: policy.Internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.workReport},
-		{Op: api.OpNodeEnroll, Class: policy.Anonymous, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.enroll},
+		{Op: api.OpNodeEnroll, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.enroll},
 	}
 }
 
@@ -106,16 +109,123 @@ func (m *Module) rand() idReader { return idReader{ids: m.Env.IDs} }
 
 func (m *Module) now() int64 { return m.Env.Clock.Now().Unix() }
 
+func (m *Module) hubGet(r Repo) (dn.HubState, error) {
+	st, err := r.HubGet()
+	if err != nil {
+		return st, err
+	}
+	if m.Sealer != nil {
+		if len(st.NodeKeySealed) > 0 {
+			b, err := m.Sealer.Open(port.Binding{Table: "node_hub", Row: "1", Purpose: "node-key"}, st.NodeKeySealed)
+			if err != nil {
+				return st, err
+			}
+			st.NodeKeyPEM = string(b)
+		}
+		if len(st.HubServerKeySealed) > 0 {
+			b, err := m.Sealer.Open(port.Binding{Table: "node_hub", Row: "1", Purpose: "hub-server-key"}, st.HubServerKeySealed)
+			if err != nil {
+				return st, err
+			}
+			st.HubServerKeyPEM = string(b)
+		}
+	} else {
+		if len(st.NodeKeySealed) > 0 && st.NodeKeyPEM == "" {
+			st.NodeKeyPEM = string(st.NodeKeySealed)
+		}
+		if len(st.HubServerKeySealed) > 0 && st.HubServerKeyPEM == "" {
+			st.HubServerKeyPEM = string(st.HubServerKeySealed)
+		}
+	}
+	return st, nil
+}
+
+func (m *Module) hubPut(r Repo, st dn.HubState) error {
+	if m.Sealer != nil {
+		if st.NodeKeyPEM != "" {
+			sealed, err := m.Sealer.Seal(port.Binding{Table: "node_hub", Row: "1", Purpose: "node-key"}, []byte(st.NodeKeyPEM))
+			if err != nil {
+				return err
+			}
+			st.NodeKeySealed = sealed
+		} else {
+			st.NodeKeySealed = nil
+		}
+		if st.HubServerKeyPEM != "" {
+			sealed, err := m.Sealer.Seal(port.Binding{Table: "node_hub", Row: "1", Purpose: "hub-server-key"}, []byte(st.HubServerKeyPEM))
+			if err != nil {
+				return err
+			}
+			st.HubServerKeySealed = sealed
+		} else {
+			st.HubServerKeySealed = nil
+		}
+		st.NodeKeyPEM = ""
+		st.HubServerKeyPEM = ""
+	} else {
+		if st.NodeKeyPEM != "" {
+			st.NodeKeySealed = []byte(st.NodeKeyPEM)
+		}
+		if st.HubServerKeyPEM != "" {
+			st.HubServerKeySealed = []byte(st.HubServerKeyPEM)
+		}
+	}
+	return r.HubPut(st)
+}
+
+func (m *Module) platformKeyGet(r Repo) (priv []byte, caPEM string, ok bool, err error) {
+	priv, caPEM, ok, err = r.PlatformKeyGet()
+	if err != nil || !ok || len(priv) == 0 {
+		return priv, caPEM, ok, err
+	}
+	if m.Sealer != nil {
+		plain, err := m.Sealer.Open(port.Binding{Table: "node_platform_keys", Row: "1", Purpose: "platform-key"}, priv)
+		if err != nil {
+			return nil, "", false, err
+		}
+		return plain, caPEM, true, nil
+	}
+	return priv, caPEM, true, nil
+}
+
+func (m *Module) platformKeyPut(r Repo, priv []byte, caPEM string) error {
+	out := priv
+	if m.Sealer != nil && len(priv) > 0 {
+		sealed, err := m.Sealer.Seal(port.Binding{Table: "node_platform_keys", Row: "1", Purpose: "platform-key"}, priv)
+		if err != nil {
+			return err
+		}
+		out = sealed
+	}
+	return r.PlatformKeyPut(out, caPEM)
+}
+
+// HubMaterial returns the hub listener's TLS material with decrypted server key.
+func (m *Module) HubMaterial(ctx context.Context) (caPEM, certPEM, keyPEM string, err error) {
+	err = m.Store.Read(ctx, func(r Repo) error {
+		st, err := m.hubGet(r)
+		if err != nil {
+			return err
+		}
+		if st.Mode != dn.HubOn || st.HubServerCertPEM == "" || st.HubServerKeyPEM == "" || st.CACertPEM == "" {
+			return fmt.Errorf("hub not enabled or server material missing")
+		}
+		caPEM, certPEM, keyPEM = st.CACertPEM, st.HubServerCertPEM, st.HubServerKeyPEM
+		return nil
+	})
+	return caPEM, certPEM, keyPEM, err
+}
+
 func (m *Module) hubStatus(c *module.Call) (any, error) {
 	var st dn.HubState
 	var caFP string
 	err := m.Store.Read(c.Ctx, func(r Repo) error {
 		var err error
-		st, err = r.HubGet()
+		st, err = m.hubGet(r)
 		if err != nil {
 			return err
 		}
-		_, ca, ok, err := r.PlatformKeyGet()
+		_, ca, ok, err := m.platformKeyGet(r)
 		if err != nil {
 			return err
 		}
@@ -144,7 +254,7 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 	}
 	now := m.now()
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
-		st, err := r.HubGet()
+		st, err := m.hubGet(r)
 		if err != nil {
 			return err
 		}
@@ -160,12 +270,12 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 			if err := m.ensureLocalHubNode(r, &st, now); err != nil {
 				return err
 			}
-			return r.HubPut(st)
+			return m.hubPut(r, st)
 		}
 		// Disabling the hub stops serving; it does not retire the platform.
 		// Reuse the stored platform CA and signing key so nodes that joined
 		// before keep their certificates and the recorded CA fingerprint.
-		priv, caPEM, haveKey, err := r.PlatformKeyGet()
+		priv, caPEM, haveKey, err := m.platformKeyGet(r)
 		if err != nil {
 			return err
 		}
@@ -178,7 +288,7 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 			if err != nil {
 				return err
 			}
-			if err := r.PlatformKeyPut(priv, caPEM); err != nil {
+			if err := m.platformKeyPut(r, priv, caPEM); err != nil {
 				return err
 			}
 		}
@@ -196,7 +306,7 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 		if err := m.ensureLocalHubNode(r, &st, now); err != nil {
 			return err
 		}
-		return r.HubPut(st)
+		return m.hubPut(r, st)
 	})
 	if err != nil {
 		return nil, err
@@ -207,7 +317,7 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 func (m *Module) hubDisable(c *module.Call) (any, error) {
 	now := m.now()
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
-		st, err := r.HubGet()
+		st, err := m.hubGet(r)
 		if err != nil {
 			return err
 		}
@@ -226,7 +336,7 @@ func (m *Module) hubDisable(c *module.Call) (any, error) {
 		st.Listen = ""
 		st.HubEndpoint = ""
 		st.UpdatedAt = now
-		return r.HubPut(st)
+		return m.hubPut(r, st)
 	})
 	if err != nil {
 		return nil, err
@@ -235,7 +345,7 @@ func (m *Module) hubDisable(c *module.Call) (any, error) {
 }
 
 func (m *Module) requireHub(r Repo) (dn.HubState, error) {
-	st, err := r.HubGet()
+	st, err := m.hubGet(r)
 	if err != nil {
 		return st, err
 	}
@@ -351,7 +461,7 @@ func (m *Module) join(c *module.Call) (any, error) {
 		} else if exists {
 			return fault.New(fault.Conflict, "node name %s already exists", p.Name)
 		}
-		priv, caPEM, ok, err := r.PlatformKeyGet()
+		priv, caPEM, ok, err := m.platformKeyGet(r)
 		if err != nil {
 			return err
 		}
@@ -387,7 +497,7 @@ func (m *Module) leave(c *module.Call) (any, error) {
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
 		id := p.ID
 		if id == "" {
-			st, err := r.HubGet()
+			st, err := m.hubGet(r)
 			if err != nil {
 				return err
 			}
@@ -582,7 +692,7 @@ func (m *Module) desiredSubmit(c *module.Call) (any, error) {
 		if gen <= n.AppliedGen {
 			gen = n.AppliedGen + 1
 		}
-		priv, _, okKey, err := r.PlatformKeyGet()
+		priv, _, okKey, err := m.platformKeyGet(r)
 		if err != nil {
 			return err
 		}

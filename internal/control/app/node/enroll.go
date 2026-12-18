@@ -71,7 +71,7 @@ func (m *Module) enroll(c *module.Call) (any, error) {
 		return nil, fault.New(fault.Internal, "enroll dialer not configured")
 	}
 	if err := m.Store.Read(c.Ctx, func(r Repo) error {
-		st, err := r.HubGet()
+		st, err := m.hubGet(r)
 		if err != nil {
 			return err
 		}
@@ -100,7 +100,7 @@ func (m *Module) enroll(c *module.Call) (any, error) {
 	now := m.now()
 	hubEndpoint := p.HubEndpoint // never switch to an unchecked address from join
 	err = m.Store.Write(c.Ctx, func(r Repo) error {
-		st, err := r.HubGet()
+		st, err := m.hubGet(r)
 		if err != nil {
 			return err
 		}
@@ -112,7 +112,7 @@ func (m *Module) enroll(c *module.Call) (any, error) {
 		st.HeartbeatSec = join.HeartbeatSec
 		st.OfflineSec = join.OfflineSec
 		st.UpdatedAt = now
-		return r.HubPut(st)
+		return m.hubPut(r, st)
 	})
 	if err != nil {
 		return nil, err

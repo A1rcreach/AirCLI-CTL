@@ -8,7 +8,7 @@ import (
 // memberTemplateDigest pins the managed template of role member: a change of
 // the template is a deliberate change of this constant (and, on running
 // systems, a notice to the administrators, never a silent new version).
-const memberTemplateDigest = "2093feb8fcde58c6dc8151034e10a4d59843fd8cc0cd1f4536dc6272ed774251"
+const memberTemplateDigest = "b192f3dc4484d2688d7d5362574fff02f65084df03ec7e7283c8036ce201e348"
 
 func TestManagedTemplateDigestStable(t *testing.T) {
 	if d := Digest(MemberTemplate()); d != memberTemplateDigest {

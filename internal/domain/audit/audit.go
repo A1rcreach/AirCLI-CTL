@@ -53,6 +53,9 @@ func ComputeHash(e Entry) string {
 	return hashchain.Hash(e.PrevHash, b)
 }
 
+// Genesis is the prev_hash of the first record in an audit chain.
+var Genesis = hashchain.Genesis
+
 // Verify checks a chain in seq order; it returns the first bad seq (0 if ok).
 func Verify(entries []Entry) (badSeq int64, head string) {
 	links := make([]hashchain.Link, len(entries))

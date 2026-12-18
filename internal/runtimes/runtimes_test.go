@@ -8,7 +8,7 @@ import (
 // The table is the one list of runtimes: unique kinds, known origins,
 // and a reason wherever a runtime has no enabled state.
 func TestTable(t *testing.T) {
-	if !slices.Equal(Kinds(), []string{Systemd, Docker, Kube}) {
+	if !slices.Equal(Kinds(), []string{Systemd, Docker}) {
 		t.Fatal(Kinds())
 	}
 	for _, d := range All {
@@ -41,11 +41,10 @@ func TestRules(t *testing.T) {
 		{NeedsHome(OriginAdopted, Docker), false},
 		{EnabledRequired(OriginManaged, Systemd), true},
 		{EnabledRequired(OriginRegistered, Systemd), false},
-		{EnabledRequired(OriginManaged, Kube), false},
 		{Renders(OriginAdopted, Systemd), true},
 		{Renders(OriginManaged, Docker), false},
 		{MayBePlain(Systemd), true},
-		{MayBePlain(Kube), false},
+		{MayBePlain(Docker), false},
 		{NeedsHome(OriginManaged, "nomad"), false},
 	}
 	for i, c := range cases {

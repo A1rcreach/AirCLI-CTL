@@ -283,12 +283,6 @@
 | `service.ext.docker.remove` | service-op | 写 | `{name, force}` |
 | `service.ext.docker.top` | role-read |  | `{name}` |
 | `service.ext.docker.unpause` | service-op | 写 | `{name}` |
-| `service.ext.kube.history` | role-read |  | `{name}` |
-| `service.ext.kube.hpa` | role-read |  | `{name}` |
-| `service.ext.kube.pods` | role-read |  | `{name}` |
-| `service.ext.kube.related` | role-read |  | `{name}` |
-| `service.ext.kube.rollout.undo` | admin-only | 写 | `{name, revision}` |
-| `service.ext.kube.scale` | service-op | 写 | `{name, replicas}` |
 | `service.install` | service-op | 写 | `{name}` |
 | `service.list` | role-read |  | `{}` |
 | `service.logs` | role-read |  | `{name, tail, since, cursor}` |

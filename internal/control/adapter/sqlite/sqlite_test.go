@@ -64,9 +64,9 @@ func TestCTLSchemaFresh(t *testing.T) {
 	if err := s.db.QueryRow(`SELECT value FROM meta WHERE key='probe'`).Scan(&v); err != nil || v != "1" {
 		t.Fatalf("reopen lost the data: %q %v", v, err)
 	}
-	// foreign keys are on: a permission needs its role
-	if _, err := s.db.Exec(`INSERT INTO policy_permissions(role,ops,selector,note,created_by,created_at) VALUES('none','[]','{}','',  't',1)`); err == nil {
-		t.Error("a permission without its role was stored")
+	// foreign keys are on: a role assignment needs its account and role
+	if _, err := s.db.Exec(`INSERT INTO access_assignments(account,role) VALUES('no-such-user','member')`); err == nil {
+		t.Error("a role assignment without its account was stored")
 	}
 }
 

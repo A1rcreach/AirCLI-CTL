@@ -2,7 +2,6 @@ package sqlite
 
 import (
 	"database/sql"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 
@@ -13,9 +12,10 @@ func (t *txn) HubGet() (node.HubState, error) {
 	var mode, nodeID, endpoint, ca string
 	var hb, off int
 	var updated int64
-	var nodeCert, nodeKey, srvCert, srvKey, listen string
-	err := t.tx.QueryRow("SELECT mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at, node_cert_pem, node_key_pem, hub_server_cert_pem, hub_server_key_pem, listen FROM node_hub WHERE id=1").Scan(
-		&mode, &nodeID, &endpoint, &ca, &hb, &off, &updated, &nodeCert, &nodeKey, &srvCert, &srvKey, &listen)
+	var nodeCert, srvCert, listen string
+	var nodeKeySealed, srvKeySealed []byte
+	err := t.tx.QueryRow("SELECT mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at, node_cert_pem, node_key_sealed, hub_server_cert_pem, hub_server_key_sealed, listen FROM node_hub WHERE id=1").Scan(
+		&mode, &nodeID, &endpoint, &ca, &hb, &off, &updated, &nodeCert, &nodeKeySealed, &srvCert, &srvKeySealed, &listen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return node.HubState{Mode: node.HubOff, HeartbeatSec: node.DefaultHeartbeatSec, OfflineSec: node.DefaultOfflineSec}, nil
 	}
@@ -25,14 +25,14 @@ func (t *txn) HubGet() (node.HubState, error) {
 	return node.HubState{
 		Mode: node.HubMode(mode), NodeID: nodeID, HubEndpoint: endpoint, CACertPEM: ca,
 		HeartbeatSec: hb, OfflineSec: off, UpdatedAt: updated,
-		NodeCertPEM: nodeCert, NodeKeyPEM: nodeKey, HubServerCertPEM: srvCert, HubServerKeyPEM: srvKey, Listen: listen,
+		NodeCertPEM: nodeCert, NodeKeySealed: nodeKeySealed, HubServerCertPEM: srvCert, HubServerKeySealed: srvKeySealed, Listen: listen,
 	}, nil
 }
 
 func (t *txn) HubPut(s node.HubState) error {
-	_, err := t.tx.Exec("INSERT INTO node_hub(id, mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at, node_cert_pem, node_key_pem, hub_server_cert_pem, hub_server_key_pem, listen) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode, node_id=excluded.node_id, hub_endpoint=excluded.hub_endpoint, ca_cert_pem=excluded.ca_cert_pem, heartbeat_sec=excluded.heartbeat_sec, offline_sec=excluded.offline_sec, updated_at=excluded.updated_at, node_cert_pem=excluded.node_cert_pem, node_key_pem=excluded.node_key_pem, hub_server_cert_pem=excluded.hub_server_cert_pem, hub_server_key_pem=excluded.hub_server_key_pem, listen=excluded.listen",
+	_, err := t.tx.Exec("INSERT INTO node_hub(id, mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at, node_cert_pem, node_key_sealed, hub_server_cert_pem, hub_server_key_sealed, listen) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode, node_id=excluded.node_id, hub_endpoint=excluded.hub_endpoint, ca_cert_pem=excluded.ca_cert_pem, heartbeat_sec=excluded.heartbeat_sec, offline_sec=excluded.offline_sec, updated_at=excluded.updated_at, node_cert_pem=excluded.node_cert_pem, node_key_sealed=excluded.node_key_sealed, hub_server_cert_pem=excluded.hub_server_cert_pem, hub_server_key_sealed=excluded.hub_server_key_sealed, listen=excluded.listen",
 		string(s.Mode), s.NodeID, s.HubEndpoint, s.CACertPEM, s.HeartbeatSec, s.OfflineSec, s.UpdatedAt,
-		s.NodeCertPEM, s.NodeKeyPEM, s.HubServerCertPEM, s.HubServerKeyPEM, s.Listen)
+		s.NodeCertPEM, s.NodeKeySealed, s.HubServerCertPEM, s.HubServerKeySealed, s.Listen)
 	return err
 }
 
@@ -408,15 +408,10 @@ func (t *txn) RestoreList() ([]node.RestoreJob, error) {
 }
 
 func (t *txn) PlatformKeyGet() (priv []byte, caPEM string, ok bool, err error) {
-	var p string
-	err = t.tx.QueryRow("SELECT priv_hex, ca_cert_pem FROM node_platform_keys WHERE id=1").Scan(&p, &caPEM)
+	err = t.tx.QueryRow("SELECT priv_sealed, ca_cert_pem FROM node_platform_keys WHERE id=1").Scan(&priv, &caPEM)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, "", false, nil
 	}
-	if err != nil {
-		return nil, "", false, err
-	}
-	priv, err = hex.DecodeString(p)
 	if err != nil {
 		return nil, "", false, err
 	}
@@ -424,7 +419,7 @@ func (t *txn) PlatformKeyGet() (priv []byte, caPEM string, ok bool, err error) {
 }
 
 func (t *txn) PlatformKeyPut(priv []byte, caPEM string) error {
-	_, err := t.tx.Exec("INSERT INTO node_platform_keys(id, priv_hex, ca_cert_pem) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET priv_hex=excluded.priv_hex, ca_cert_pem=excluded.ca_cert_pem", hex.EncodeToString(priv), caPEM)
+	_, err := t.tx.Exec("INSERT INTO node_platform_keys(id, priv_sealed, ca_cert_pem) VALUES(1,?,?) ON CONFLICT(id) DO UPDATE SET priv_sealed=excluded.priv_sealed, ca_cert_pem=excluded.ca_cert_pem", priv, caPEM)
 	return err
 }
 

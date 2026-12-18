@@ -31,6 +31,7 @@ type MuxPeer interface {
 	Hello(ctx context.Context, h ControlHello) (ControlWelcome, error)
 	RenewCert(ctx context.Context, req CertRenewRequest) (CertRenewResponse, error)
 	AcceptInbound(ctx context.Context, handler func(kind dn.StreamKind, st net.Conn)) error
+	OpenStream(kind dn.StreamKind) (net.Conn, error)
 }
 
 // DialFunc opens an mTLS session to the hub.
@@ -184,10 +185,16 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 	}
 
 	inboundErr := make(chan error, 1)
+	telInterval := 2 * time.Second
+	var muxPeer MuxPeer
 	if mp, ok := peer.(MuxPeer); ok {
+		muxPeer = mp
 		welcome, err := mp.Hello(sctx, ControlHello{NodeID: nodeID, Capabilities: s.Caps, AppliedGen: appliedGen})
 		if err != nil {
 			return err
+		}
+		if welcome.TelemetryIntervalMS > 0 {
+			telInterval = time.Duration(welcome.TelemetryIntervalMS) * time.Millisecond
 		}
 		if welcome.CertRenewNeeded {
 			if err := s.rotateLeafCert(sctx, mp); err != nil {
@@ -204,6 +211,9 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 				go s.Module.HandleInboundStream(sctx, kind, st)
 			})
 		}()
+	}
+	if s.Module.SampleTelemetry != nil {
+		go s.pushTelemetryLoop(sctx, muxPeer, nodeID, telInterval, localHub)
 	}
 
 	for {
@@ -254,6 +264,46 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 		case err := <-inboundErr:
 			return err
 		case <-time.After(sleep):
+		}
+	}
+}
+
+func (s *SpokeLoop) pushTelemetryLoop(ctx context.Context, mp MuxPeer, nodeID string, interval time.Duration, localHub bool) {
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	var st net.Conn
+	defer func() {
+		if st != nil {
+			_ = st.Close()
+		}
+	}()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			raw, err := s.Module.SampleTelemetry(ctx)
+			if err != nil || len(raw) == 0 {
+				continue
+			}
+			if localHub && s.Module.Telemetry != nil {
+				s.Module.Telemetry(ctx, nodeID, raw)
+				continue
+			}
+			if mp == nil {
+				continue
+			}
+			if st == nil {
+				st, err = mp.OpenStream(dn.StreamTelemetry)
+				if err != nil {
+					st = nil
+					continue
+				}
+			}
+			if err := api.WriteFrame(st, raw); err != nil {
+				_ = st.Close()
+				st = nil
+			}
 		}
 	}
 }

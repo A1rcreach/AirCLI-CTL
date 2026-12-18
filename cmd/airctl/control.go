@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net"
@@ -16,6 +17,7 @@ import (
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/channel/email"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/channel/webhook"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/argon2id"
@@ -27,6 +29,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/passwd"
+	hostproc "github.com/A1rcreach/AirCLI-CTL/internal/host/proc"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
@@ -70,7 +73,7 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 	if err != nil {
 		return nil, false, err
 	}
-	chans, err := channels(cfg.NotifyChannels)
+	chans, err := channels(cfg.NotifyChannels, cfg.Webhooks)
 	if err != nil {
 		return nil, false, err
 	}
@@ -93,16 +96,25 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 	if gw != nil {
 		gateway, process = gw.runtime, gw.process
 	}
+	sampler := &hostproc.HostSampler{Clock: clock.System{}}
+	sampleTelemetry := func(ctx context.Context) ([]byte, error) {
+		s, err := sampler.SampleHost(ctx)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(s)
+	}
 	ctl, err = ctlwiring.Build(ctlwiring.Deps{Store: db, Clock: clock.System{}, IDs: gen, Passwords: passwords, LoginDecoy: decoy, Sealer: key,
 		KeyGen: signkey.Generator{}, Hosts: hostDirectory{&passwd.System{}}, Daemon: daemon, Channels: chans, Log: log,
 		Console: console(cfg.Listen), Gateway: gateway, GatewayProcess: process, ACME: acme, ACMEDirectory: acmeDir, ACMEContact: acmeContact, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
+		SampleTelemetry: sampleTelemetry,
 		CTL: api.ControlSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,
 			ChannelMode: cfg.Agent.Mode, OIDCIssuer: cfg.OIDCIssuer, RemoteCLIListen: remoteListen(cfg), RemoteCLISessionTTL: int(remoteTTL / time.Second)}})
 	return ctl, promote, err
 }
 
 // channels builds the enabled notification channels.
-func channels(names []string) ([]port.NotifyChannel, error) {
+func channels(names []string, webhooks []ctlserver.WebhookConfig) ([]port.NotifyChannel, error) {
 	var out []port.NotifyChannel
 	for _, n := range names {
 		switch n {
@@ -111,6 +123,18 @@ func channels(names []string) ([]port.NotifyChannel, error) {
 		default:
 			return nil, fmt.Errorf("notify channel %q: unknown", n)
 		}
+	}
+	for _, w := range webhooks {
+		ch := &webhook.Channel{
+			Name:   w.Name,
+			URL:    w.URL,
+			Secret: w.Secret,
+			Format: webhook.Kind(w.Format),
+		}
+		if _, err := ch.ValidateURL(); err != nil {
+			return nil, err
+		}
+		out = append(out, ch)
 	}
 	return out, nil
 }

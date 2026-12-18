@@ -114,6 +114,8 @@ type HostMem struct {
 // ParseMemInfo parses /proc/meminfo.
 func ParseMemInfo(raw string) HostMem {
 	var m HostMem
+	var memFree, buffers, cached uint64
+	var haveAvailable bool
 	for _, line := range strings.Split(raw, "\n") {
 		k, rest, ok := strings.Cut(line, ":")
 		if !ok {
@@ -133,10 +135,23 @@ func ParseMemInfo(raw string) HostMem {
 			m.MemTotal = bytes
 		case "MemAvailable":
 			m.MemAvailable = bytes
+			haveAvailable = true
+		case "MemFree":
+			memFree = bytes
+		case "Buffers":
+			buffers = bytes
+		case "Cached":
+			cached = bytes
 		case "SwapTotal":
 			m.SwapTotal = bytes
 		case "SwapFree":
 			m.SwapFree = bytes
+		}
+	}
+	if !haveAvailable {
+		m.MemAvailable = memFree + buffers + cached
+		if m.MemAvailable > m.MemTotal {
+			m.MemAvailable = m.MemTotal
 		}
 	}
 	return m
@@ -157,7 +172,19 @@ type HostNetTotals struct {
 	TxBytes uint64
 }
 
-// ParseNetDev sums non-loopback rx/tx bytes from /proc/net/dev.
+func isVirtualNetIface(iface string) bool {
+	if iface == "" || iface == "lo" {
+		return true
+	}
+	for _, pfx := range []string{"docker", "veth", "br-", "virbr", "cni", "flannel", "tun", "tap"} {
+		if strings.HasPrefix(iface, pfx) {
+			return true
+		}
+	}
+	return false
+}
+
+// ParseNetDev sums physical/primary non-virtual rx/tx bytes from /proc/net/dev.
 func ParseNetDev(raw string) HostNetTotals {
 	var out HostNetTotals
 	for _, line := range strings.Split(raw, "\n") {
@@ -166,7 +193,7 @@ func ParseNetDev(raw string) HostNetTotals {
 			continue
 		}
 		iface = strings.TrimSpace(iface)
-		if iface == "" || iface == "lo" {
+		if isVirtualNetIface(iface) {
 			continue
 		}
 		fields := strings.Fields(rest)

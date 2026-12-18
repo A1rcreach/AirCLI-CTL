@@ -103,11 +103,14 @@ func (e *env) sessionCmd() *cobra.Command {
 func (e *env) tokenCmd() *cobra.Command {
 	var ops, nodes, services []string
 	var expiresIn int
-	create := &cobra.Command{
+	create := e.yesFlag(&cobra.Command{
 		Use:   "create NAME",
 		Short: "create a scoped control-plane API token",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
+			if err := e.confirm("create scoped API token " + a[0] + "?"); err != nil {
+				return err
+			}
 			var r api.APITokenCreated
 			p := api.APITokenCreateParams{
 				Name:      a[0],
@@ -120,7 +123,7 @@ func (e *env) tokenCmd() *cobra.Command {
 				fmt.Fprintf(e.out, "id: %s\nname: %s\ntoken: %s\n", r.ID, r.Name, r.Token)
 			})
 		},
-	}
+	})
 	create.Flags().StringSliceVar(&ops, "ops", nil, "allowed operation patterns (e.g. service.*, node.list)")
 	create.Flags().StringSliceVar(&nodes, "nodes", nil, "allowed target node IDs")
 	create.Flags().StringSliceVar(&services, "services", nil, "allowed service names")

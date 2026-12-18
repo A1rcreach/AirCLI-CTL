@@ -104,7 +104,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusForbidden, api.CodeDenied, "wrong host", "")
 		return
 	}
-	if s.ssoRoute(w, r) || s.metricsRoute(w, r) {
+	if s.ssoRoute(w, r) || s.telemetryStreamRoute(w, r) {
 		return
 	}
 	if r.Method == http.MethodPost {

@@ -22,11 +22,14 @@ func (e *env) ssoAccountCmd() *cobra.Command {
 	var displayName, email, password string
 	var fromStdin bool
 	var groups []string
-	create := &cobra.Command{
+	create := e.yesFlag(&cobra.Command{
 		Use:   "create USERNAME",
 		Short: "create an isolated business SSO account",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
+			if err := e.confirm("create SSO account " + a[0] + "?"); err != nil {
+				return err
+			}
 			if password == "" {
 				p, err := e.readSecret(fromStdin)
 				if err != nil {
@@ -46,7 +49,7 @@ func (e *env) ssoAccountCmd() *cobra.Command {
 				fmt.Fprintf(e.out, "created SSO account %s (groups: %s)\n", r.Username, strings.Join(r.Groups, ","))
 			})
 		},
-	}
+	})
 	create.Flags().StringVar(&displayName, "display-name", "", "display name")
 	create.Flags().StringVar(&email, "email", "", "email address")
 	create.Flags().StringVar(&password, "password", "", "initial password (prompted if omitted)")
@@ -150,11 +153,14 @@ func (e *env) ssoOIDCCmd() *cobra.Command {
 	var signAlg, note string
 	var redirects []string
 	var public bool
-	clientCreate := &cobra.Command{
+	clientCreate := e.yesFlag(&cobra.Command{
 		Use:   "create ID",
 		Short: "register a business SSO OIDC relying party",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
+			if err := e.confirm("create SSO OIDC client " + a[0] + "?"); err != nil {
+				return err
+			}
 			var r api.OIDCClientCreated
 			p := api.OIDCClientCreateParams{
 				ID:           a[0],
@@ -170,7 +176,7 @@ func (e *env) ssoOIDCCmd() *cobra.Command {
 				}
 			})
 		},
-	}
+	})
 	clientCreate.Flags().StringVar(&signAlg, "alg", "EdDSA", "ID token signing algorithm (EdDSA or RS256)")
 	clientCreate.Flags().StringSliceVar(&redirects, "redirect-uri", nil, "allowed redirect URIs")
 	clientCreate.Flags().BoolVar(&public, "public", false, "public PKCE client (no client_secret)")

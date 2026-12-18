@@ -394,14 +394,33 @@ CREATE TABLE jit_grants(
   expires_at INTEGER NOT NULL,
   revoked_at INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX jit_grants_exp ON jit_grants(state, expires_at);
+CREATE TABLE node_telemetry_1m(
+  node_id TEXT NOT NULL,
+  bucket_ts INTEGER NOT NULL,
+  cpu_avg REAL NOT NULL,
+  mem_used INTEGER NOT NULL,
+  mem_total INTEGER NOT NULL,
+  disk_used INTEGER NOT NULL,
+  net_rx_bps REAL NOT NULL,
+  net_tx_bps REAL NOT NULL,
+  PRIMARY KEY(node_id, bucket_ts));
+CREATE TABLE node_traffic_monthly(
+  node_id TEXT NOT NULL,
+  month TEXT NOT NULL,
+  rx_bytes INTEGER NOT NULL DEFAULT 0,
+  tx_bytes INTEGER NOT NULL DEFAULT 0,
+  last_rx INTEGER NOT NULL DEFAULT 0,
+  last_tx INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(node_id, month));
 `
 
 // Tables are the tables of a fresh CTL database, in creation order.
 var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_api_tokens", "access_roles", "access_role_versions", "access_assignments", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "compose_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
-	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants"}
+	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "node_telemetry_1m", "node_traffic_monthly"}
 
-const ctlSchemaVersion = 7
+const ctlSchemaVersion = 8
 
 var ctlMigrations = []sqlmigrate.Migration{
 	{Version: 1, Name: "baseline", SQL: ""},
@@ -461,6 +480,8 @@ CREATE TABLE IF NOT EXISTS sso_verify_keys(id TEXT PRIMARY KEY, pub BLOB NOT NUL
 CREATE TABLE IF NOT EXISTS sso_oidc_keys(id TEXT PRIMARY KEY, alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')), sealed BLOB NOT NULL, public BLOB NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS sso_oidc_clients(id TEXT PRIMARY KEY, sign_alg TEXT NOT NULL DEFAULT 'EdDSA' CHECK(sign_alg IN ('EdDSA','ES256','RS256')), secret_sha256 TEXT NOT NULL DEFAULT '', redirect_uris TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS sso_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT NULL, username TEXT NOT NULL, redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL, expires_at INTEGER NOT NULL);`},
+	{Version: 8, Name: "node-telemetry-rollups", SQL: `CREATE TABLE IF NOT EXISTS node_telemetry_1m(node_id TEXT NOT NULL, bucket_ts INTEGER NOT NULL, cpu_avg REAL NOT NULL, mem_used INTEGER NOT NULL, mem_total INTEGER NOT NULL, disk_used INTEGER NOT NULL, net_rx_bps REAL NOT NULL, net_tx_bps REAL NOT NULL, PRIMARY KEY(node_id, bucket_ts));
+CREATE TABLE IF NOT EXISTS node_traffic_monthly(node_id TEXT NOT NULL, month TEXT NOT NULL, rx_bytes INTEGER NOT NULL DEFAULT 0, tx_bytes INTEGER NOT NULL DEFAULT 0, last_rx INTEGER NOT NULL DEFAULT 0, last_tx INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY(node_id, month));`},
 }
 
 // DB is the control service's database with separated write and read pools.

@@ -472,6 +472,10 @@ func (p *MuxSessionPeer) InventoryReport(ctx context.Context, params api.NodeInv
 	return p.call(ctx, api.OpNodeInventoryReport, params, &api.OpResult{})
 }
 
+func (p *MuxSessionPeer) OpenStream(kind dn.StreamKind) (net.Conn, error) {
+	return p.sess.OpenTyped(byte(kind))
+}
+
 func (p *MuxSessionPeer) AcceptInbound(ctx context.Context, handler func(kind dn.StreamKind, st net.Conn)) error {
 	go func() {
 		select {

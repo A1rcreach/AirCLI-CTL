@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 14,
-      "loc": 8035
+      "loc": 8083
     },
     {
       "level": 1,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 2606
+      "loc": 2639
     },
     {
       "level": 3,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 47,
-      "loc": 18049
+      "loc": 18306
     },
     {
       "level": 4,
@@ -83,7 +83,7 @@
       ],
       "z": 360,
       "packages": 47,
-      "loc": 33252
+      "loc": 33605
     },
     {
       "level": 5,
@@ -105,7 +105,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 7657
+      "loc": 7797
     },
     {
       "level": 7,
@@ -115,7 +115,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1786
+      "loc": 1919
     }
   ],
   "nodes": [
@@ -127,7 +127,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 1641,
+      "loc": 1774,
       "testLoc": 827,
       "files": [
         {
@@ -140,7 +140,7 @@
         },
         {
           "name": "control.go",
-          "loc": 158
+          "loc": 182
         },
         {
           "name": "credexec.go",
@@ -148,7 +148,7 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 293
+          "loc": 347
         },
         {
           "name": "daemon.go",
@@ -156,7 +156,7 @@
         },
         {
           "name": "doctor.go",
-          "loc": 39
+          "loc": 94
         },
         {
           "name": "gatewayproc.go",
@@ -186,7 +186,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 58,
+      "imports": 60,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -278,7 +278,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 6469,
+      "loc": 6517,
       "testLoc": 345,
       "files": [
         {
@@ -359,7 +359,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 2416
+          "loc": 2419
         },
         {
           "name": "plan.go",
@@ -402,6 +402,10 @@
           "loc": 94
         },
         {
+          "name": "telemetry.go",
+          "loc": 45
+        },
+        {
           "name": "text.go",
           "loc": 48
         },
@@ -411,7 +415,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 49,
+      "importedBy": 50,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -1099,12 +1103,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 4235,
+      "loc": 4293,
       "testLoc": 306,
       "files": [
         {
           "name": "access.go",
-          "loc": 160
+          "loc": 163
         },
         {
           "name": "backup.go",
@@ -1136,7 +1140,7 @@
         },
         {
           "name": "node.go",
-          "loc": 233
+          "loc": 282
         },
         {
           "name": "notify.go",
@@ -1172,7 +1176,7 @@
         },
         {
           "name": "sso.go",
-          "loc": 241
+          "loc": 247
         }
       ],
       "external": [
@@ -1320,17 +1324,17 @@
       "sub": 1,
       "group": "control",
       "module": "control/adapter/channel",
-      "doc": "Package webhook implements port.NotifyChannel over HTTPS webhooks with HMAC-SHA256 payload signing and pluggable formatters (generic, feishu, dingtalk, slack).",
-      "loc": 106,
-      "testLoc": 41,
+      "doc": "Package webhook implements port.NotifyChannel over HTTPS webhooks with SSRF protection, HMAC-SHA256 payload signing, i18n message rendering, and pluggable formatters (generic, feishu, dingtalk, slack).",
+      "loc": 208,
+      "testLoc": 57,
       "files": [
         {
           "name": "webhook.go",
-          "loc": 106
+          "loc": 208
         }
       ],
       "imports": 2,
-      "importedBy": 0,
+      "importedBy": 1,
       "x": -188.4,
       "y": -282.6,
       "z": 282
@@ -1409,7 +1413,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 3804,
+      "loc": 3931,
       "testLoc": 802,
       "files": [
         {
@@ -1474,7 +1478,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 577
+          "loc": 598
         },
         {
           "name": "sshkey.go",
@@ -1487,6 +1491,10 @@
         {
           "name": "store.go",
           "loc": 331
+        },
+        {
+          "name": "telemetry.go",
+          "loc": 106
         }
       ],
       "external": [
@@ -1879,7 +1887,7 @@
         }
       ],
       "imports": 8,
-      "importedBy": 30,
+      "importedBy": 31,
       "x": 87.8,
       "y": 43.3,
       "z": 360
@@ -1929,7 +1937,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "loc": 3925,
+      "loc": 3977,
       "testLoc": 1528,
       "files": [
         {
@@ -1970,7 +1978,7 @@
         },
         {
           "name": "module.go",
-          "loc": 1225
+          "loc": 1227
         },
         {
           "name": "portable_control.go",
@@ -1990,7 +1998,7 @@
         },
         {
           "name": "spoke.go",
-          "loc": 308
+          "loc": 358
         },
         {
           "name": "tunnel.go",
@@ -2388,16 +2396,16 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package telemetry implements the Hub's real-time Komari-grade host telemetry ring buffer and broadcast hub, fed by Spoke StreamTelemetry frames without amplifying SQLite write load.",
-      "loc": 173,
+      "doc": "Package telemetry implements the Hub's real-time Komari-grade host telemetry ring buffer, 1-minute SQLite rollups, monthly traffic tracking, threshold/offline alerting, and live SSE broadcast hub.",
+      "loc": 448,
       "testLoc": 38,
       "files": [
         {
           "name": "hub.go",
-          "loc": 173
+          "loc": 448
         }
       ],
-      "imports": 0,
+      "imports": 6,
       "importedBy": 2,
       "x": 307.7,
       "y": -62.6,
@@ -2411,12 +2419,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 471,
+      "loc": 497,
       "testLoc": 139,
       "files": [
         {
           "name": "build.go",
-          "loc": 334
+          "loc": 359
         },
         {
           "name": "classes.go",
@@ -2424,7 +2432,7 @@
         },
         {
           "name": "contracts.go",
-          "loc": 39
+          "loc": 40
         },
         {
           "name": "view.go",
@@ -2435,7 +2443,7 @@
           "loc": 34
         }
       ],
-      "imports": 34,
+      "imports": 35,
       "importedBy": 3,
       "x": 316.7,
       "y": -36.8,
@@ -2696,7 +2704,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 14,
+      "importedBy": 15,
       "x": 22,
       "y": 59.3,
       "z": 102
@@ -2752,7 +2760,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 29,
+      "importedBy": 30,
       "x": 31.2,
       "y": 4.2,
       "z": 102
@@ -2955,7 +2963,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 1212,
+      "loc": 1245,
       "testLoc": 0,
       "files": [
         {
@@ -3024,7 +3032,7 @@
         },
         {
           "name": "port.go",
-          "loc": 150
+          "loc": 151
         },
         {
           "name": "request.go",
@@ -3053,10 +3061,14 @@
         {
           "name": "sso.go",
           "loc": 86
+        },
+        {
+          "name": "telemetry.go",
+          "loc": 32
         }
       ],
       "imports": 11,
-      "importedBy": 37,
+      "importedBy": 38,
       "x": 30,
       "y": 0,
       "z": 180
@@ -3069,7 +3081,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 3220,
+      "loc": 3302,
       "testLoc": 1679,
       "files": [
         {
@@ -3078,7 +3090,7 @@
         },
         {
           "name": "config.go",
-          "loc": 347
+          "loc": 367
         },
         {
           "name": "daemon.go",
@@ -3098,11 +3110,11 @@
         },
         {
           "name": "metrics.go",
-          "loc": 47
+          "loc": 105
         },
         {
           "name": "nodesession.go",
-          "loc": 626
+          "loc": 630
         },
         {
           "name": "remote.go",
@@ -3372,7 +3384,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 67,
+      "importedBy": 68,
       "x": 38,
       "y": 0,
       "z": 0
@@ -3587,7 +3599,7 @@
       "group": "host",
       "module": "host",
       "doc": "Package proc implements spi.Processes, spi.Ports and spi.Signaler on top of the /proc primitive (primitive/procfs) and process descriptors (primitive/pidfd).",
-      "loc": 321,
+      "loc": 322,
       "testLoc": 53,
       "files": [
         {
@@ -3596,7 +3608,7 @@
         },
         {
           "name": "telemetry.go",
-          "loc": 99
+          "loc": 100
         }
       ],
       "imports": 5,
@@ -3811,7 +3823,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 24,
+      "importedBy": 25,
       "x": 230.2,
       "y": 27.5,
       "z": 270
@@ -4168,12 +4180,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package procfs is the /proc primitive: it reads process identities and TCP listening sockets with their owning processes.",
-      "loc": 613,
+      "loc": 640,
       "testLoc": 174,
       "files": [
         {
           "name": "host.go",
-          "loc": 232
+          "loc": 259
         },
         {
           "name": "procfs.go",
@@ -4297,7 +4309,7 @@
         "modernc.org/sqlite"
       ],
       "imports": 0,
-      "importedBy": 2,
+      "importedBy": 3,
       "x": 125,
       "y": -101.8,
       "z": 270
@@ -5196,6 +5208,10 @@
     },
     {
       "from": "cmd/airctl",
+      "to": "internal/control/adapter/channel/webhook"
+    },
+    {
+      "from": "cmd/airctl",
       "to": "internal/control/adapter/masterkey"
     },
     {
@@ -5345,6 +5361,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/primitive/sdnotify"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/primitive/sqliteopen"
     },
     {
       "from": "cmd/airctl",
@@ -7107,6 +7127,30 @@
       "to": "internal/primitive/sha256hex"
     },
     {
+      "from": "internal/control/app/telemetry",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/telemetry",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/telemetry",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/control/app/telemetry",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/telemetry",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/telemetry",
+      "to": "internal/primitive/clock"
+    },
+    {
       "from": "internal/control/app/wiring",
       "to": "internal/api"
     },
@@ -7221,6 +7265,10 @@
     {
       "from": "internal/control/app/wiring",
       "to": "internal/control/domain/gateway"
+    },
+    {
+      "from": "internal/control/app/wiring",
+      "to": "internal/control/domain/notify"
     },
     {
       "from": "internal/control/app/wiring",
@@ -8097,9 +8145,9 @@
   ],
   "stats": {
     "packages": 163,
-    "loc": 88855,
-    "testLoc": 32297,
-    "edges": 740,
+    "loc": 89819,
+    "testLoc": 32313,
+    "edges": 749,
     "violations": 0,
     "unassigned": 0
   }

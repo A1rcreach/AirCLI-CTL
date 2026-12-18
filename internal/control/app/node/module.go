@@ -51,6 +51,8 @@ type Module struct {
 	SessionStream func(ctx context.Context, st net.Conn)
 	// Telemetry receives real-time telemetry frames pushed on StreamTelemetry (0x02).
 	Telemetry TelemetrySink
+	// SampleTelemetry collects one local host telemetry JSON payload for Spoke->Hub push.
+	SampleTelemetry func(ctx context.Context) ([]byte, error)
 	// SSOKeys returns the Hub's public ticket-verification keys for Spoke sync.
 	SSOKeys func(ctx context.Context) ([]port.SSOVerifyKey, error)
 	// SyncSSOKeys stores Hub ticket-verification keys locally on a Spoke.

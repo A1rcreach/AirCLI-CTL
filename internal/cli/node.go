@@ -228,6 +228,55 @@ func (e *env) nodeCmd() *cobra.Command {
 		}})
 	restore := group("restore", "cross-node service restore", restoreCreate, restoreList, restoreShow, restoreCancel)
 
+	telLatest := &cobra.Command{Use: "latest", Short: "show latest host telemetry for all reporting nodes", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r []api.NodeTelemetrySample
+			return e.call(api.OpNodeTelemetryLatest, api.Empty{}, &r, func() {
+				var rows [][]string
+				for _, s := range r {
+					rows = append(rows, []string{
+						s.NodeID,
+						fmt.Sprintf("%.1f%%", s.CPUPercent),
+						fmt.Sprintf("%d/%d", s.MemUsedBytes, s.MemTotalBytes),
+						fmt.Sprintf("%.0f/%.0f", s.NetRxBytesPerSec, s.NetTxBytesPerSec),
+					})
+				}
+				e.table("NODE\tCPU\tMEM\tNET_RX_TX_BPS", rows)
+			})
+		}}
+	var telSince int64
+	telSeries := &cobra.Command{Use: "series NODE", Short: "show recent telemetry series for a node", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			var r []api.NodeTelemetrySample
+			return e.call(api.OpNodeTelemetrySeries, api.NodeTelemetrySeriesParams{NodeID: a[0], Since: telSince}, &r, func() {
+				var rows [][]string
+				for _, s := range r {
+					rows = append(rows, []string{
+						fmt.Sprint(s.TimestampUnix),
+						fmt.Sprintf("%.1f%%", s.CPUPercent),
+						fmt.Sprintf("%d", s.MemUsedBytes),
+						fmt.Sprintf("%.0f/%.0f", s.NetRxBytesPerSec, s.NetTxBytesPerSec),
+					})
+				}
+				e.table("TS\tCPU\tMEM_USED\tNET_RX_TX_BPS", rows)
+			})
+		}}
+	telSeries.Flags().Int64Var(&telSince, "since", 0, "unix timestamp lower bound")
+	var telMonth string
+	telTraffic := &cobra.Command{Use: "traffic", Short: "show monthly cumulative network traffic per node", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r []api.NodeTrafficMonthly
+			return e.call(api.OpNodeTelemetryTraffic, api.NodeTelemetryTrafficParams{Month: telMonth}, &r, func() {
+				var rows [][]string
+				for _, t := range r {
+					rows = append(rows, []string{t.NodeID, t.Month, fmt.Sprint(t.RxBytes), fmt.Sprint(t.TxBytes)})
+				}
+				e.table("NODE\tMONTH\tRX_BYTES\tTX_BYTES", rows)
+			})
+		}}
+	telTraffic.Flags().StringVar(&telMonth, "month", "", "YYYY-MM month (default current UTC month)")
+	telemetry := group("telemetry", "real-time host telemetry and monthly traffic", telLatest, telSeries, telTraffic)
+
 	return group("node", "multi-node hub directory, join tokens, desired state, sync and restore",
-		hub, token, join, enroll, leave, list, show, rename, revoke, labels, desired, sync, restore)
+		hub, token, join, enroll, leave, list, show, rename, revoke, labels, desired, sync, restore, telemetry)
 }

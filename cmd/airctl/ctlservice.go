@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -140,6 +141,31 @@ func runSpoke(ctx context.Context, stop context.CancelFunc, cmd *cobra.Command, 
 		stop()
 		return err
 	}
+	if cfg.MetricsListen != "" {
+		ml, err := net.Listen("tcp", cfg.MetricsListen)
+		if err != nil {
+			stop()
+			return err
+		}
+		mhs := &http.Server{
+			Handler:           ctlserver.NewMetricsHandler(ctl.Telemetry),
+			ReadHeaderTimeout: 5 * time.Second,
+			MaxHeaderBytes:    16 << 10,
+		}
+		bg.Add(1)
+		go func() {
+			defer bg.Done()
+			if err := mhs.Serve(ml); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Error("metrics listener failed", "err", err)
+			}
+		}()
+		go func() {
+			<-ctx.Done()
+			shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = mhs.Shutdown(shutCtx)
+		}()
+	}
 	if cfg.Listen.Mode != "" {
 		l, err := ctlserver.Listen(cfg.Listen)
 		if err != nil {
@@ -209,6 +235,9 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 	if ctl.SSO != nil {
 		spawn(func() { ctl.SSO.Run(ctx) })
 	}
+	if ctl.Telemetry != nil {
+		spawn(func() { ctl.Telemetry.Run(ctx) })
+	}
 
 	if err := startLocalSocket(ctx, cfg, ctl, spawn, log); err != nil {
 		stop()
@@ -221,6 +250,31 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 	if err := serveNodeHub(ctx, cfg, ctl, daemon, bg, log); err != nil {
 		stop()
 		return err
+	}
+	if cfg.MetricsListen != "" {
+		ml, err := net.Listen("tcp", cfg.MetricsListen)
+		if err != nil {
+			stop()
+			return err
+		}
+		mhs := &http.Server{
+			Handler:           ctlserver.NewMetricsHandler(ctl.Telemetry),
+			ReadHeaderTimeout: 5 * time.Second,
+			MaxHeaderBytes:    16 << 10,
+		}
+		bg.Add(1)
+		go func() {
+			defer bg.Done()
+			if err := mhs.Serve(ml); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Error("metrics listener failed", "err", err)
+			}
+		}()
+		go func() {
+			<-ctx.Done()
+			shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = mhs.Shutdown(shutCtx)
+		}()
 	}
 	if cfg.Listen.Mode != "" {
 		l, err := ctlserver.Listen(cfg.Listen)

@@ -51,7 +51,8 @@ func (s *HostSampler) SampleHost(_ context.Context) (spi.HostSample, error) {
 	s.mu.Lock()
 	if s.have {
 		dt := now.Sub(s.prevAt).Seconds()
-		if totDelta := cpuTicks.Total() - s.prevCPU.Total(); totDelta > 0 {
+		if cpuTicks.Total() > s.prevCPU.Total() && cpuTicks.Busy() >= s.prevCPU.Busy() {
+			totDelta := cpuTicks.Total() - s.prevCPU.Total()
 			busyDelta := cpuTicks.Busy() - s.prevCPU.Busy()
 			cpuPct = (float64(busyDelta) / float64(totDelta)) * 100.0
 		}

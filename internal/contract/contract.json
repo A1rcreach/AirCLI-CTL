@@ -1877,6 +1877,72 @@
     "ref": "NodeSyncJob"
    }
   },
+  "node.telemetry.latest": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "NodeTelemetrySample"
+    }
+   }
+  },
+  "node.telemetry.series": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeTelemetrySeriesParams"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "NodeTelemetrySample"
+    }
+   }
+  },
+  "node.telemetry.traffic": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeTelemetryTrafficParams"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "NodeTrafficMonthly"
+    }
+   }
+  },
   "node.token.create": {
    "class": "admin-only",
    "effect": "write",
@@ -13002,6 +13068,152 @@
     "optional": false
    }
   ],
+  "NodeTelemetrySample": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "cpu_percent",
+    "type": {
+     "kind": "number"
+    },
+    "optional": false
+   },
+   {
+    "name": "load1",
+    "type": {
+     "kind": "number"
+    },
+    "optional": false
+   },
+   {
+    "name": "load5",
+    "type": {
+     "kind": "number"
+    },
+    "optional": false
+   },
+   {
+    "name": "load15",
+    "type": {
+     "kind": "number"
+    },
+    "optional": false
+   },
+   {
+    "name": "mem_used_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "mem_total_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "swap_used_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "swap_total_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "disk_used_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "disk_total_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "net_rx_bps",
+    "type": {
+     "kind": "number"
+    },
+    "optional": false
+   },
+   {
+    "name": "net_tx_bps",
+    "type": {
+     "kind": "number"
+    },
+    "optional": false
+   },
+   {
+    "name": "net_rx_total_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "net_tx_total_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "uptime_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NodeTelemetrySeriesParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "since",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryTrafficParams": [
+   {
+    "name": "month",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
   "NodeTokenCreateParams": [
    {
     "name": "kind",
@@ -13152,6 +13364,43 @@
     "name": "id",
     "type": {
      "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeTrafficMonthly": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "month",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "rx_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "tx_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
     },
     "optional": false
    }

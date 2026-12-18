@@ -55,6 +55,8 @@ type Config struct {
 	OIDCIssuer string `json:"oidc_issuer,omitempty"`
 	// NotifyChannels enables notification channels beyond the inbox.
 	NotifyChannels []string `json:"notify_channels,omitempty"`
+	// Webhooks configures outbound HTTPS notification webhooks.
+	Webhooks []WebhookConfig `json:"webhooks,omitempty"`
 	// RemoteCLI is the listener remote airctl instances connect to
 	// (absent: none).
 	RemoteCLI *RemoteCLIConfig `json:"remote_cli,omitempty"`
@@ -67,6 +69,16 @@ type Config struct {
 	// (absent: no gateway; the sockets of web.gateway_listen are then
 	// not passed either).
 	Gateway *GatewayConfig `json:"gateway,omitempty"`
+	// MetricsListen is an optional loopback host:port for /metrics (OpenMetrics).
+	MetricsListen string `json:"metrics_listen,omitempty"`
+}
+
+// WebhookConfig configures one outbound HTTPS notification webhook.
+type WebhookConfig struct {
+	Name   string `json:"name"`
+	URL    string `json:"url"`
+	Secret string `json:"secret,omitempty"`
+	Format string `json:"format,omitempty"`
 }
 
 // ControlRole returns the effective role (defaulting empty to RoleStandalone).
@@ -240,6 +252,14 @@ func (c Config) Validate() error {
 		}
 	default:
 		bad("role", "must be standalone, hub, or spoke")
+	}
+	if c.MetricsListen != "" {
+		host, port, err := net.SplitHostPort(c.MetricsListen)
+		if err != nil || port == "" {
+			bad("metrics_listen", "want loopback host:port")
+		} else if ip := net.ParseIP(host); (ip == nil || !ip.IsLoopback()) && host != "localhost" {
+			bad("metrics_listen", "must bind to a loopback address (127.0.0.1 or ::1)")
+		}
 	}
 	if a := c.ACME; a != nil {
 		if u, err := url.Parse(a.Directory); err != nil || u.Scheme != "https" || u.Host == "" {

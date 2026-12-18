@@ -16,6 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/sso"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/telemetry"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
+	dnotify "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
@@ -100,6 +101,8 @@ type Deps struct {
 	// GatewayProcess is the gateway program's process, the supervisor's
 	// (nil: no gateway configured).
 	GatewayProcess port.GatewayProcess
+	// SampleTelemetry collects one local host telemetry JSON payload.
+	SampleTelemetry func(ctx context.Context) ([]byte, error)
 }
 
 // App is the assembled control plane.
@@ -237,7 +240,7 @@ func Build(d Deps) (*App, error) {
 	runtimeModule := &runtimes.Module{Machine: d.Daemon, Ext: d.Daemon, Secrets: View(d.Store, func(tx port.Tx) port.SecretRepo { return tx }), Planner: planner, Events: evlog}
 	pluginModule := &plugin.Module{}
 	nodeMod := &node.Module{Env: env, Store: View(d.Store, func(tx port.Tx) port.NodeRepo { return tx }), Sealer: d.Sealer,
-		SSOKeys: ssoMod.PublicTicketKeys, SyncSSOKeys: ssoMod.SyncVerifyKeys,
+		SSOKeys: ssoMod.PublicTicketKeys, SyncSSOKeys: ssoMod.SyncVerifyKeys, SampleTelemetry: d.SampleTelemetry,
 		Portable: &node.ControlPortable{
 			Clock:   d.Clock,
 			Policy:  View(d.Store, func(tx port.Tx) port.PolicyRepo { return tx }),
@@ -246,7 +249,31 @@ func Build(d Deps) (*App, error) {
 		}}
 	svcs.RestoreConfirm = nodeMod
 	nodeMod.Inventory = node.ServiceListInventory{List: svcs.ServiceList}
-	modules := []module.Module{id, ssoMod, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod, disc}
+	telemHub := telemetry.NewHub(0)
+	telemHub.Clock = d.Clock
+	if d.Store != nil {
+		telemHub.Store = View(d.Store, func(tx port.Tx) port.TelemetryRepo { return tx })
+	}
+	telemHub.Alert = func(ctx context.Context, nodeID, topic, severity, key string, args map[string]any) {
+		sev := dnotify.Warn
+		if severity == "critical" {
+			sev = dnotify.Error
+		}
+		var kv []string
+		for k, v := range args {
+			kv = append(kv, k, fmt.Sprint(v))
+		}
+		_ = note.Notify(ctx, dnotify.Draft{
+			Topic:    topic,
+			Severity: sev,
+			Subject:  nodeID,
+			Title:    dnotify.T(key+".title", kv...),
+			Body:     dnotify.T(key+".body", kv...),
+			Audience: dnotify.Audience{Kind: dnotify.Admins},
+		}, topic+":"+nodeID)
+	}
+	nodeMod.Telemetry = telemHub.Ingest
+	modules := []module.Module{id, ssoMod, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod, disc, telemHub}
 	ops, err := Ops(modules...)
 	if err != nil {
 		return nil, err
@@ -271,8 +298,6 @@ func Build(d Deps) (*App, error) {
 	}
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: handlers,
 		Clock: d.Clock, Log: d.Log}
-	telemHub := telemetry.NewHub(0)
-	nodeMod.Telemetry = telemHub.Ingest
 	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, Discovery: disc, log: d.Log, Monitor: mon, Node: nodeMod, SSO: ssoMod, Telemetry: telemHub}, nil
 }
 

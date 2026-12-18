@@ -44,7 +44,7 @@ root（机器侧请求）── airctl ─────────────�
                  L5 daemon：帧、严格解码（DisallowUnknownFields）、op 白名单、限流
                  L4 app/dispatch：Resolver 认调用方（local-root / control-service）→ OpDef.Resource 载入资源 → Decide（root 与内部通道全权；账号请求用控制服务的 acting.grant）→ exec_log 意图 → 处理函数 → exec_log 结果
                  L4 机器模块：plan（plan.apply 执行器：units、secrets、keys、hosts、dropins、services、sitecerts、sshd）· placement（证书落位）· linkca（内部通道 CA）· layout · task · owned · outbox · registry · observe · monitor（机器侧扫描）· sshd · system · audit（exec_log）
-                 L3b：adapter/{sqlite, snapshot}；SPI 默认实现 host/{systemd, files, useras, passwd, proc, creds, sshd, fswatch, docker, nftables, packages, journald, sshkeygen}
+                 L3b：adapter/{sqlite, snapshot}；SPI 默认实现 host/{systemd, files, useras, passwd, proc, creds, sshd, fswatch, docker, kube, nftables, packages, journald, sshkeygen}
 ```
 
 不变的既定事实：
@@ -65,7 +65,7 @@ root（机器侧请求）── airctl ─────────────�
 | 层 | 名称 | 职责 | 包 | 可 import（internal） |
 |---|---|---|---|---|
 | **L0** | 契约 | op 名、请求/响应类型、`AIR-*` 码、帧格式、严格解码；错误种类；生成的接口契约与指纹（`internal/contract`，`control/app/wiring` 与 `control/server` 使用） | `internal/api`、`internal/contract`、`internal/fault` | 无（只标准库） |
-| **L0** | 运行时描述表 | 每个运行时（systemd、docker）的种类、origin 与规则：有无 enabled 状态、能否 plain、哪些 origin 要服务目录、有无程序文件；`api.Runtimes` 原样导出，两面的领域、策略、CLI、契约生成都取这一份 | `internal/runtimes` | 无（只标准库） |
+| **L0** | 运行时描述表 | 每个运行时（systemd、docker、kube）的种类、origin 与规则：有无 enabled 状态、能否 plain、哪些 origin 要服务目录、有无程序文件；`api.Runtimes` 原样导出，两面的领域、策略、CLI、契约生成都取这一份 | `internal/runtimes` | 无（只标准库） |
 | **L0** | 两面共用的输入规则 | 名称、路径、文本的校验；`secret://` 引用语法与版本路径规则；OpenSSH 公钥与 authorized_keys 语法（主机代理和控制服务都引用这一份） | `internal/validate`、`internal/secretref`、`internal/authkeys` | `fault`（secretref 另可 `validate`；authkeys 另可 `validate`、`primitive/sha256hex`） |
 | **L0** | 两面共用的对象独占规则 | compose 项目与容器只属于一个服务（R6 claimed、R7 member、R8 split）；主机的归属与控制面的自动登记共用这一份 | `internal/primitive/membership` | 无（只标准库） |
 | **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{access, account, audit, layout, machine, monitor, notify, sshd}` | `domain`、L0 |
@@ -284,7 +284,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 ## 7. 默认策略与运行假设
 
 1. **控制台交互形态**：通知与运维操作统一通过 CLI（`airctl …`）与控制服务托管的网页控制台访问。
-2. **多运行时支持**：当前支持 `systemd` 与 `docker`（含 Compose 项目）两类运行时；服务对象由 `ref` 显式指明，生命周期由统一的 `service.*` 操作驱动，具体能力依据后端 `Describe` 与统一相位决定（不支持的动作返回 `AIR-UNSUPPORTED` 及原因）。
+2. **多运行时支持**：当前支持 `systemd`、`docker`（含 Compose 项目）与 `kube`（Kubernetes 的 Deployment、StatefulSet、DaemonSet）三类运行时；服务对象由 `ref` 显式指明，生命周期由统一的 `service.*` 操作驱动，具体能力依据后端 `Describe` 与统一相位决定（不支持的动作返回 `AIR-UNSUPPORTED` 及原因）。
 3. **非管理员服务授权**：默认仅 `admin` 角色可变更服务；管理员可通过自定义角色（`service-op` 规则，可限定 `plain_only`）按需委托给其他控制台账号。
 4. **零 sudoers 原则**：系统不安装面向 `airctl` 的提权 sudoers 规则。
 5. **手动服务备份**：保留 `service.backup` 作为标准运维操作。
@@ -314,7 +314,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 操作日志（journal） | `app/journal` | `journal.Op`、`journal.Scope`、`journal.Change`、`journal.Step` | — | — | — |
 | 事件 | `app/event` | `event.Bus`、`event.Kind`、`event.Publisher` | `system.events` | `airctl events` | — |
 | 模块契约 | `app/module` | `module.Contract`、`module.OpDef`、`module.Effect` | — | — | — |
-| 后端（运行时策略） | `internal/spi`、`host/systemd` | `spi.Backend`、`spi.Stats`、`spi.BackendSet` | — | — | — |
+| 后端（运行时策略） | `internal/spi`、`host/{systemd,docker,kube}` | `spi.Backend`、`spi.Stats`、`spi.BackendSet` | — | — | — |
 | 错误种类 / 错误码 | `fault` / `api` | `fault.Kind` / `api.Code` | — | — | — |
 
 说明：`service.backup`（打包某个服务：服务目录，或容器配置加挂载数据）与 `backup.*`（airctl 控制面的备份）是两个概念：前者属于服务，后者是独立模块，名字上用 op 前缀区分，不互为别名。
@@ -356,7 +356,7 @@ internal/
     activation/ clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ membership/（L0 纯规则） peercred/ periodic/ pidfd/ platsign/ procfs/ redact/ retry/ sha256hex/ sqliteopen/ sqlmigrate/ sqlwhere/ tlsbundle/ unixhttp/ websocket/
   sandbox/                  L3a 沙箱（Landlock；airctl sandbox-exec）
   host/                     L3b SPI 默认实现（按技术命名）
-    creds/ docker/ files/ fswatch/ journald/ nftables/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
+    creds/ docker/ files/ fswatch/ journald/ kube/ nftables/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
   adapter/                  L3b 存储适配器：snapshot/ sqlite/
   app/                      L4 主机代理应用（机器侧）
     module/ journal/ event/ placement/                              L4.0 底座

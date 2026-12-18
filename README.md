@@ -1,6 +1,6 @@
 # AirCLI-CTL（airctl）
 
-AirCreach 基础设施控制面与主机代理平台，采用静态 Go 单二进制构建（`CGO_ENABLED=0`），提供单机与多节点受控运维、Systemd 与 Docker/Compose 服务托管及收养、内置 Caddy 网关与 ACME 证书自动化、独立业务单点登录（SSO/OIDC）、JIT 临时提权、受限 API 令牌、目录监控与站内/Webhook 告警，以及双层防篡改哈希链审计。
+AirCreach 基础设施控制面与主机代理平台，采用静态 Go 单二进制构建（`CGO_ENABLED=0`），提供单机与多节点受控运维、Systemd、Docker/Compose 与 Kubernetes 服务托管及收养、内置 Caddy 网关与 ACME 证书自动化、独立业务单点登录（SSO/OIDC）、JIT 临时提权、受限 API 令牌、目录监控与站内/Webhook 告警，以及双层防篡改哈希链审计。
 
 ## 进程模型与入口
 
@@ -8,7 +8,7 @@ AirCreach 基础设施控制面与主机代理平台，采用静态 Go 单二进
 
 - `airctl …`：无特权瘦客户端。本地用户直接执行，无需 sudo，默认连接控制服务套接字 `/run/airctl-ctl/ctl.sock`；支持通过 `--remote` 以双向 TLS（mTLS）连接远程控制服务；root 用户的机器侧操作直连主机代理 `/run/airctl/api.sock`。对端身份完全由内核 `SO_PEERCRED` 或 mTLS 证书确定。
 - `airctl ctl-service`（`airctl.service`）：以专用非特权账号运行的控制服务。持有控制面数据库 `ctl.db`，负责控制台账号与认证（密码、TOTP、Scoped API Token）、RBAC 授权求值与审计链、服务契约与对账（reconcile）、加密凭据编排、Caddy 网关子进程监督与证书自动续期、多节点 Hub 调度与遥测聚合、业务域 SSO/OIDC、JIT 临时授权、通知与系统设置，并托管嵌入式网页控制台（AirCLI-Web）。
-- `airctl daemon`（`airctld.service` / `airctld.socket`）：root 主机代理，由 systemd socket 激活并常驻。负责所有主机侧执行：基于操作日志（journal，崩溃可恢复）的原子计划执行（`plan.apply`）、执行审计链（`exec_log`）与 journald 锚定、通过 D-Bus 管理 systemd、Docker Engine API 运维、nftables 防火墙、只读目录监控与 `systemd-creds` 密文封存。
+- `airctl daemon`（`airctld.service` / `airctld.socket`）：root 主机代理，由 systemd socket 激活并常驻。负责所有主机侧执行：基于操作日志（journal，崩溃可恢复）的原子计划执行（`plan.apply`）、执行审计链（`exec_log`）与 journald 锚定、通过 D-Bus 管理 systemd、Docker Engine API 运维、Kubernetes REST API 运维、nftables 防火墙、只读目录监控与 `systemd-creds` 密文封存。
 - `airctl admin <subcommand>`：本地 root 维护工具，提供 `install`、`uninstall`、`rollback`、`doctor`、`backup`、`restore`。
 
 ## 构建与部署

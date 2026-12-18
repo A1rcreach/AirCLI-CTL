@@ -59,7 +59,7 @@
 
 ```go
 type Origin string      // "managed" | "adopted" | "registered"
-type RuntimeKind string // "systemd" | "docker"
+type RuntimeKind string // "systemd" | "docker" | "kube"
 
 type Spec struct {
 	Name        string       `json:"name"`    // [a-z][a-z0-9-]{0,47}，不得为 airctl / airctl-*
@@ -76,6 +76,7 @@ type RuntimeSpec struct {
 	Kind    RuntimeKind  `json:"kind"`
 	Systemd *SystemdSpec `json:"systemd,omitempty"` // kind=systemd 时必填
 	Docker  *DockerSpec  `json:"docker,omitempty"`  // kind=docker 时必填（registered、adopted，或 managed：airctl 创建的容器，§1.9）
+	Kube    *KubeSpec    `json:"kube,omitempty"`    // kind=kube 时必填（adopted 或 registered 的工作负载；airctl 只接管工作负载，不创建）
 }
 
 // DockerSpec 是服务的容器：名字、完整 ID（生命周期步骤的 expect，即对象身份；
@@ -225,7 +226,8 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 - 容器终端：`service.ext.docker.exec` 是唯一的会话扩展（`ExtDescriptor.Session`，操作 `Stream`+`Session`）：高危、管理员、critical。控制服务授权后写审计 intent（会话打开），另拨一条链路连接以自己的身份发 `session.exec`（internal），两头转发帧；主机代理经 `spi.Terminal`（Docker 后端：`POST /containers/{id}/exec`，`/exec/{id}/start` 升级为原始流，没有终端时按 8 字节头分 stdout/stderr，`/exec/{id}/resize`，结束后读 `/exec/{id}/json` 的退出码）运行，第一帧给容器 ID，空闲 30 分钟或满 8 小时结束。会话结束时控制服务写审计 result（会话关闭）：容器、用户、是否终端、命令（`audit.Command`：脱敏、截到 256 字节）、结束原因、退出码、双向字节数、时长；输入输出内容不记录。会话独占它的连接，结束即关闭；会话外的 `session.input` 两个平面都拒绝（`AIR-DENIED`，原因词 `outside-session`，审计 deny）。网页经会话通道（`GET /api/session/channel` 的 WebSocket，`control/server/channel.go`）承载同一个会话：它只是传输适配——第一条消息是会话请求，交给同一个分派器（授权、critical 确认、审计），之后的消息经 `module.WithInbound` 作为 `session.input` 帧读入；Origin 必须是控制台自己，每条输入帧与每次保活重新核对登录凭据。
 - Compose 项目：一个 compose 项目可以作为服务登记（外部，只读）或接管（来源 `compose`，规格只写项目名 `DockerSpec.Project`，受管创建拒绝）。只经 Engine API，不调用 compose 命令，AirCreach 不负责把项目拉起。成员是带 `com.docker.compose.project=<名字>` 标签的容器，一次性运行（`oneoff=True`）不算；相位按成员聚合（全跑 running、部分 degraded、全停 stopped）。组操作：start 按 compose 服务名的顺序启动没在跑的成员，stop 反序停在跑的，restart 全部重启；enable/disable 不支持（重启策略属于 compose 文件），reload 不支持。日志合并各成员、每行前缀 `<容器> | `、共用一个游标；统计为在跑成员之和。扩展：`compose.show`（成员与状态，公开只读）、`compose.files`（按 `com.docker.compose.project.config_files` 标签读文件，不跟随符号链接，每个 ≤1 MiB、最多 8 个；`Raw` 读，服务操作级）、`compose.write`（只作计划步骤，可撤销，保留属主与权限）、`compose.rebuild`（逐个按各自配置重建成员，失败的成员由 recreate 自行恢复并停在那里，不可撤销）。项目文件的文本按版本存在 ctl.db 的 `compose_versions`（随服务删除）：`service.compose.history`（公开只读）、`service.compose.show`（含文本，服务操作级）、`service.compose.import`（读机器上的现状，内容变了才记新版本；登记的项目也可以）、`service.compose.set`（只对接管的项目；管理员、critical，因为 compose 文件能挂载宿主机；必须基于当前最新版本 `expect_version`，写文件的计划提交后在同一事务记版本）。写入文件不会自动重新拉起项目。Podman 上 compose.write/rebuild 不提供（只读）。
 - 备份还原、镜像更新提示、内置模板：`service.backup` 对 Docker 容器服务写一个 tar.gz（`<归档目录>/<服务>/<服务>-<UTC 时间>.tar.gz`，root 0600）：第一项 `container.json`（容器名、ID、镜像、inspect 的 Config 与 HostConfig 原样、所含挂载），之后每个挂载一项（引擎 `GET /containers/{id}/archive?path=<挂载点>` 的 tar，单个 ≤4 GiB，最多 16 个）；先写临时文件再改名。`backup.list`（公开只读）列出归档。`service.restore` 先核对镜像与挂载点，容器在跑则先停，按挂载 `PUT /containers/{id}/archive?path=<挂载点的上级>` 写回（归档里的文件覆盖同名文件，归档外的文件保留——引擎 API 不能删文件），再按原状态启动；容器规格只用于核对（镜像不同为 `AIR-CONFLICT`，先按归档的镜像重建），不据此重建容器。崩溃时 restore 视为未完成（重做无害）。`image.check`（公开只读）比较引擎里该镜像的 RepoDigests 与 `GET /distribution/<镜像>/json` 的摘要，`update` 为仓库有不同摘要；按摘要固定的镜像不适用；Podman 不提供。内置模板 `service.template.list`：nginx、redis、registry（固定大版本，端口除 nginx 外只绑 127.0.0.1，数据放服务目录下的 bind 挂载），CLI `service template list ID` 输出契约 JSON 供 `service create NAME --from-file`。
-- 运行时后端以 Linux `systemd` 与 `Docker/Compose` 为核心。
+- Kubernetes 后端（`host/kube`，集群 REST API，用集群管理员 kubeconfig）：配置 `runtimes.kube.kubeconfig`（缺省依次找 k3s、RKE2、k0s、MicroK8s、kubeadm 的管理员 kubeconfig）、`runtimes.kube.namespaces`（允许的命名空间，空为除系统命名空间外的全部）与 `runtimes.kube.allow_remote`（允许 kubeconfig 指向别的机器上的集群；缺省拒绝）。探测三态：没有 kubeconfig 为 not_installed，kubeconfig 不可用或 `/version` 失败为 unreachable，否则 ready（带集群版本）。对象身份是工作负载的 UID，ref 为 `kube:<ns>/<kind>/<name>`。start/stop 改 Deployment 或 StatefulSet 的副本数（scale 子资源），restart 是 rollout restart（改 pod 模板的 restartedAt 注解）。`Watch` 订阅工作负载变更。服务级扩展：`kube.scale`、`kube.rollout.undo`（写）与 `kube.pods`、`kube.related`、`kube.hpa`、`kube.history`（读）。
+- 运行时后端以 Linux `systemd`、`Docker/Compose` 与 `Kubernetes` 为核心。
 
 ### 1.7 依赖规则
 

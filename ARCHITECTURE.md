@@ -21,7 +21,7 @@
                ├─ app/wiring：按模块契约拓扑装配、op 表自检、Scheduler（崩溃恢复、同步锚定、后台扫描）
                ├─ app/*：journal（planned→prepared→applied→committed/rolled_back）、plan、owned、placement、monitor、observe、outbox、registry、sshd、system、install
                ├─ port / spi：面向存储与机器原语的抽象接口
-               └─ adapter / host / primitive：SQLite、快照、D-Bus systemd、Docker API、openat2、inotify、nftables、降权子进程
+               └─ adapter / host / primitive：SQLite、快照、D-Bus systemd、Docker API、Kubernetes REST API、openat2、inotify、nftables、降权子进程
 ```
 
 - **身份与授权**：身份完全来自 `SO_PEERCRED`、会话令牌/Cookie、Scoped API Token 或 mTLS 证书。所有操作按类别划分（`anonymous` / `self` / `role-read` / `admin-only` / `owner-or-admin` / `service-op` / `internal`），账号授权求值仅在控制服务 `internal/control/app/authz` 完成一次，主机代理不解析账号角色，仅校验通道身份及控制服务签发的 `acting.grant`。
@@ -39,7 +39,7 @@
 | L1 领域（纯） | 数据面 `internal/domain/*`；控制面 `internal/control/domain/*` | 同面 `domain` 与 L0；禁止 `os`/`net`/`syscall`/`database/sql` |
 | L2 端口与 SPI | `internal/port`、`internal/spi`、`internal/control/port` | 同面 `domain`、L0（`spi` 仅 `fault` 与 `primitive/*`） |
 | L3a 原语与沙箱 | `internal/primitive/*`（`activation`、`clock`、`dbusx`、`dirwalk`、`execx`、`fsx`、`ids`、`inotify`、`peercred`、`periodic`、`pidfd`、`platsign`、`procfs`、`retry`、`sqliteopen`、`sqlmigrate`、`sqlwhere`、`tlsbundle`、`unixhttp`、`websocket`）、`internal/sandbox` | `fault`（`x/sys/unix` 仅限原语与特定入口） |
-| L3b 适配器与主机实现 | 数据面 `internal/adapter/{sqlite,snapshot}` 与 `internal/host/{creds,docker,files,fswatch,journald,nftables,packages,passwd,proc,sshd,sshkeygen,systemd,useras}`；控制面 `internal/control/adapter/{acme,argon2id,caddy,channel,masterkey,procsup,signkey,sqlite}` | 同面 `port`/`spi`、`domain`、`primitive`、`fault`；兄弟适配器互不引用 |
+| L3b 适配器与主机实现 | 数据面 `internal/adapter/{sqlite,snapshot}` 与 `internal/host/{creds,docker,files,fswatch,journald,kube,nftables,packages,passwd,proc,sshd,sshkeygen,systemd,useras}`；控制面 `internal/control/adapter/{acme,argon2id,caddy,channel,masterkey,procsup,signkey,sqlite}` | 同面 `port`/`spi`、`domain`、`primitive`、`fault`；兄弟适配器互不引用 |
 | L4.0 应用底座 | 数据面 `internal/app/{module,journal,event,placement}`；控制面 `internal/control/app/module` | 见 `layers.go` |
 | L4.1 用例模块 | 数据面 `internal/app/{audit,install,layout,linkca,monitor,observe,outbox,owned,plan,registry,sshd,system,task}`；控制面 `internal/control/app/{account,audit,authz,cert,discovery,events,feed,gateway,identity,jit,machine,monitor,node,notify,plugin,policy,reconcile,secret,service,setting,settings,sshd,sshkey,sso,telemetry}` | 同面 `api`、`domain`、`port`、`fault`、底座（同级模块互不直接 import，经契约协作；控制面与数据面互不 import） |
 | L4.2 分派 | `internal/app/dispatch`、`internal/control/app/dispatch` | 同面 `api`、`domain`、`port`、`fault`、用例 |
@@ -61,7 +61,7 @@
 
 | 子系统 | 职责说明 |
 |---|---|
-| `service` / `reconcile` | 服务契约、目录布局、unit drop-in 渲染与托管生命周期（Systemd 与 Docker/Compose）；期望与实际状态对比及漂移收敛（`report`/`apply`/`auto`）。 |
+| `service` / `reconcile` | 服务契约、目录布局、unit drop-in 渲染与托管生命周期（Systemd、Docker/Compose 与 Kubernetes）；期望与实际状态对比及漂移收敛（`report`/`apply`/`auto`）。 |
 | `secret` / `cert` / `gateway` | 基于 `systemd-creds` 的服务凭据加密交付（`LoadCredentialEncrypted` 与 `__credexec`）及轮换；ACME 与导入证书管理；由控制服务监督并经 Landlock 沙箱隔离的 Caddy 子进程与证书动态落位。 |
 | `identity` / `policy` / `sso` / `jit` | 控制台账号（密码 + TOTP）、Scoped API Token、不可变角色版本与授权求值；隔离的业务域 SSO 账号与 OIDC IdP；面向多节点的限时 JIT 提权授权。 |
 | `node` / `telemetry` | Hub/Spoke mTLS 联邦、节点注册与心跳、Signed Desired State、跨节点可移植对象同步、跨节点服务归档恢复、实时主机遥测（环形缓冲 + SSE + Prometheus `/metrics`）及月度流量统计。 |

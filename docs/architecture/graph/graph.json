@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 21,
-      "loc": 9113
+      "loc": 9132
     },
     {
       "level": 0,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 26,
-      "loc": 9112
+      "loc": 9151
     },
     {
       "level": 2,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 2710
+      "loc": 2716
     },
     {
       "level": 3,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 49,
-      "loc": 20869
+      "loc": 20882
     },
     {
       "level": 4,
@@ -83,7 +83,7 @@
       ],
       "z": 360,
       "packages": 47,
-      "loc": 33999
+      "loc": 34016
     },
     {
       "level": 5,
@@ -93,7 +93,7 @@
       ],
       "z": 450,
       "packages": 1,
-      "loc": 394
+      "loc": 398
     },
     {
       "level": 6,
@@ -105,7 +105,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 7885
+      "loc": 7893
     },
     {
       "level": 7,
@@ -115,7 +115,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 2186
+      "loc": 2169
     }
   ],
   "nodes": [
@@ -127,7 +127,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 2041,
+      "loc": 2024,
       "testLoc": 981,
       "files": [
         {
@@ -152,7 +152,7 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 350
+          "loc": 333
         },
         {
           "name": "daemon.go",
@@ -713,8 +713,8 @@
       "group": "app",
       "module": "app/monitor",
       "doc": "Package monitor is the read-only watch over the service roots: it lists what lives in them and attributes every entry and every runtime object (domain/discovery: registered, covered, explained by a pending object, unregistered), discovers external path dependencies, reports each scan's findings to the control plane (event monitor.scanned; control/app/monitor keeps them) and runs post-deploy health checks.",
-      "loc": 1040,
-      "testLoc": 0,
+      "loc": 1052,
+      "testLoc": 151,
       "files": [
         {
           "name": "check.go",
@@ -734,10 +734,10 @@
         },
         {
           "name": "scan.go",
-          "loc": 509
+          "loc": 521
         }
       ],
-      "imports": 11,
+      "imports": 12,
       "importedBy": 1,
       "x": -115.8,
       "y": 160.6,
@@ -1949,7 +1949,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "loc": 4045,
+      "loc": 4050,
       "testLoc": 1528,
       "files": [
         {
@@ -2014,7 +2014,7 @@
         },
         {
           "name": "restore_ops.go",
-          "loc": 139
+          "loc": 144
         },
         {
           "name": "restore_transfer.go",
@@ -3133,7 +3133,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 3304,
+      "loc": 3312,
       "testLoc": 1850,
       "files": [
         {
@@ -3146,7 +3146,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 457
+          "loc": 465
         },
         {
           "name": "events.go",
@@ -3199,8 +3199,8 @@
       "group": "daemon",
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
-      "loc": 394,
-      "testLoc": 231,
+      "loc": 398,
+      "testLoc": 230,
       "files": [
         {
           "name": "admission.go",
@@ -3208,7 +3208,7 @@
         },
         {
           "name": "server.go",
-          "loc": 207
+          "loc": 211
         },
         {
           "name": "transport.go",
@@ -3302,13 +3302,13 @@
       "sub": 1,
       "group": "domain",
       "module": "domain/discovery",
-      "doc": "Package discovery is the pure attribution of what lives in the service roots (domain/layout) and of the runtime objects the host sees: every entry of a root down to its service level, and every compose project and container, gets exactly one verdict by the first rule that holds.",
-      "loc": 345,
-      "testLoc": 219,
+      "doc": "Package discovery is the pure attribution of what lives in the service roots (domain/layout) and of the runtime objects the host sees: every entry of a root down to its service level, and every runtime object a runtime's discovery lists (compose projects, containers, Kubernetes workloads), gets exactly one verdict by the first rule that holds.",
+      "loc": 384,
+      "testLoc": 326,
       "files": [
         {
           "name": "discovery.go",
-          "loc": 268
+          "loc": 307
         },
         {
           "name": "scope.go",
@@ -3471,12 +3471,12 @@
       "group": "host",
       "module": "host",
       "doc": "Package docker is the Docker runtime: it reads containers and the engine's inventory, and starts and stops containers, through the Engine API (HTTP over the engine's unix socket), never through the docker command.",
-      "loc": 4864,
+      "loc": 4868,
       "testLoc": 1829,
       "files": [
         {
           "name": "backend.go",
-          "loc": 663
+          "loc": 667
         },
         {
           "name": "backup.go",
@@ -3607,7 +3607,7 @@
       "group": "host",
       "module": "host",
       "doc": "Package kube is the Kubernetes runtime: Deployments, StatefulSets and DaemonSets of the host agent's cluster are services (adopted, never created), through the cluster's REST API with the administrator's kubeconfig (a client certificate or a static token; never client-go, never kubectl, never an exec plugin).",
-      "loc": 2312,
+      "loc": 2321,
       "testLoc": 393,
       "files": [
         {
@@ -3616,7 +3616,7 @@
         },
         {
           "name": "backend.go",
-          "loc": 568
+          "loc": 577
         },
         {
           "name": "ext.go",
@@ -4584,7 +4584,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 10,
+      "importedBy": 11,
       "x": 0,
       "y": 0,
       "z": 108
@@ -4648,7 +4648,7 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the host agent's service provider interface: the only way it touches the machine.",
-      "loc": 1188,
+      "loc": 1194,
       "testLoc": 0,
       "files": [
         {
@@ -4661,7 +4661,7 @@
         },
         {
           "name": "backend.go",
-          "loc": 433
+          "loc": 439
         },
         {
           "name": "creds.go",
@@ -5053,12 +5053,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package nodekit is test support for the multi-node module: an in-memory node repository and a caller for the module's operations.",
-      "loc": 202,
+      "loc": 221,
       "testLoc": 0,
       "files": [
         {
           "name": "nodekit.go",
-          "loc": 202
+          "loc": 221
         }
       ],
       "imports": 6,
@@ -5909,6 +5909,10 @@
     {
       "from": "internal/app/monitor",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/app/monitor",
+      "to": "internal/runtimes"
     },
     {
       "from": "internal/app/monitor",
@@ -8389,9 +8393,9 @@
   ],
   "stats": {
     "packages": 167,
-    "loc": 94638,
-    "testLoc": 33732,
-    "edges": 763,
+    "loc": 94727,
+    "testLoc": 33989,
+    "edges": 764,
     "violations": 0,
     "unassigned": 0
   }

@@ -270,6 +270,7 @@ func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
 				Ref:     spi.Ref{Kind: spi.RuntimeKube, Kube: &spi.KubeRef{Namespace: w.Metadata.Namespace, Kind: kind, Name: w.Metadata.Name, UID: w.Metadata.UID, Replicas: n}},
 				Summary: kind + " " + w.Metadata.Namespace + "/" + w.Metadata.Name + " " + strconv.Itoa(ready) + "/" + strconv.Itoa(n) + " ready " + strings.Join(images, ",")}
 			cand.Observed, _ = managedBy(w.Metadata)
+			cand.Anchors = hostPaths(w)
 			out = append(out, cand)
 		}
 	}
@@ -319,12 +320,7 @@ func (b *Backend) native(ctx context.Context, c *client, kind string, w workload
 	for _, ct := range t.Spec.Containers {
 		n.Images = append(n.Images, ct.Image)
 	}
-	for _, v := range t.Spec.Volumes {
-		if v.HostPath != nil && v.HostPath.Path != "" && !slices.Contains(n.HostPaths, v.HostPath.Path) {
-			n.HostPaths = append(n.HostPaths, v.HostPath.Path)
-		}
-	}
-	slices.Sort(n.HostPaths)
+	n.HostPaths = append(n.HostPaths, hostPaths(w)...)
 	pods, err := b.pods(ctx, c, w.Metadata.Namespace, n.Selector)
 	if err != nil {
 		return nil, err
@@ -565,4 +561,17 @@ func (b *Backend) Watch(ctx context.Context) (<-chan spi.Ref, error) {
 		close(out)
 	}()
 	return out, nil
+}
+
+// hostPaths are the node paths a workload's pod template mounts
+// (hostPath volumes), sorted, each once: the workload's anchors.
+func hostPaths(w workload) []string {
+	var out []string
+	for _, v := range w.template().Spec.Volumes {
+		if v.HostPath != nil && v.HostPath.Path != "" && !slices.Contains(out, v.HostPath.Path) {
+			out = append(out, v.HostPath.Path)
+		}
+	}
+	slices.Sort(out)
+	return out
 }

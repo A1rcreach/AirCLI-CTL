@@ -56,7 +56,7 @@ func (m *Module) items(c *module.Call) (any, error) {
 		if anchors == nil {
 			anchors = []string{}
 		}
-		res.Objects = append(res.Objects, api.DiscoveryObject{Key: o.Key(), Kind: o.Kind, Name: o.Name, Project: o.Project,
+		res.Objects = append(res.Objects, api.DiscoveryObject{Key: o.Qualified(), Kind: o.Kind, Name: o.Name, Project: o.Project,
 			Anchors: anchors, Rule: string(o.Rule), Service: o.Service, Reason: o.Reason})
 	}
 	m.objMu.Unlock()

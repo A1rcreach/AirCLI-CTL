@@ -16,6 +16,7 @@ import (
 	dm "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -95,9 +96,11 @@ func (m *Module) resolve(ctx context.Context, recs []machine.Service, scope disc
 	return out, nil
 }
 
-// objectsSeen lists the compose projects and containers of the ready
-// runtimes in scope as discovery objects (none when no runtime lists
-// them; a runtime whose candidates carry no docker reference adds none).
+// objectsSeen lists the runtime objects the ready runtimes in scope
+// discover (spi.Discoverer), as discovery objects named by their runtime
+// object identity (internal/runtimes): Docker's compose projects and
+// containers, Kubernetes' workloads. Units are not listed here: the
+// scan judges them on their own (UnitFindings).
 func (m *Module) objectsSeen(ctx context.Context, scope discovery.Scope) []discovery.Object {
 	if m.Runtimes == nil {
 		return nil
@@ -113,22 +116,31 @@ func (m *Module) objectsSeen(ctx context.Context, scope discovery.Scope) []disco
 			continue
 		}
 		for _, c := range cs {
-			if c.Ref.Docker == nil || c.Docker == nil {
-				continue
+			if o, ok := objectOf(c); ok {
+				out = append(out, o)
 			}
-			o := discovery.Object{Kind: discovery.ObjectContainer, Name: c.Ref.Docker.Name, Project: c.Docker.Project, Anchors: c.Docker.Binds}
-			if c.Source == spi.SourceCompose {
-				o = discovery.Object{Kind: discovery.ObjectProject, Name: c.Ref.Docker.Project, Anchors: c.Docker.Binds}
-				if c.Docker.WorkingDir != "" {
-					o.Anchors = append([]string{c.Docker.WorkingDir}, o.Anchors...)
-				}
-			} else if c.Docker.Oneoff {
-				o.Project = "" // a one-off run is not a member
-			}
-			out = append(out, o)
 		}
 	}
 	return out
+}
+
+// objectOf is a discovered candidate as a discovery object (ok false
+// for a candidate that is not an object of the attribution: a unit).
+func objectOf(c spi.Candidate) (discovery.Object, bool) {
+	switch {
+	case c.Source == spi.SourceCompose && c.Ref.Docker != nil:
+		return discovery.Object{Runtime: runtimes.Docker, Kind: discovery.ObjectProject, Name: c.Ref.Docker.Project, Anchors: c.Anchors}, true
+	case c.Source == spi.SourceContainer && c.Ref.Docker != nil:
+		o := discovery.Object{Runtime: runtimes.Docker, Kind: discovery.ObjectContainer, Name: c.Ref.Docker.Name, Anchors: c.Anchors}
+		if c.Docker != nil && !c.Docker.Oneoff {
+			o.Project = c.Docker.Project // a one-off run is not a member
+		}
+		return o, true
+	case c.Source == spi.SourceWorkload && c.Ref.Kube != nil:
+		k := c.Ref.Kube
+		return discovery.Object{Runtime: runtimes.Kube, Kind: discovery.ObjectWorkload, Name: k.Name, Namespace: k.Namespace, Workload: k.Kind, Anchors: c.Anchors}, true
+	}
+	return discovery.Object{}, false
 }
 
 // Incremental relists the items (cheap: the roots down to their service

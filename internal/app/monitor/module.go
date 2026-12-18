@@ -67,8 +67,8 @@ type Module struct {
 	// Observers read a service's object (its unit's state, a
 	// container's state and mounts).
 	Observers spi.Observers
-	// Runtimes list the runtime objects (compose projects, containers)
-	// whose anchors explain directories.
+	// Runtimes list the runtime objects (compose projects, containers,
+	// Kubernetes workloads) whose anchors explain directories.
 	Runtimes spi.Discoverers
 	Log      *slog.Logger
 	Limits   spi.ScanLimits

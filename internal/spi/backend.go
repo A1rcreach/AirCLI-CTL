@@ -145,6 +145,12 @@ type Candidate struct {
 	// Docker is a container's or compose project's metadata (never its
 	// environment or anything secret); nil for another source.
 	Docker *DockerCandidate
+	// Anchors are the host directories the object is anchored to (clean
+	// absolute paths): a container's bind sources, a compose project's
+	// working directory and its members' bind sources, a workload's
+	// hostPath volumes; none for a unit (its paths come from the unit
+	// and its processes).
+	Anchors []string
 }
 
 // DockerCandidate is what discovery needs to know of a container or a

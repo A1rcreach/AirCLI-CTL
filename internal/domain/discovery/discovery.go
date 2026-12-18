@@ -1,7 +1,8 @@
 // Package discovery is the pure attribution of what lives in the service
 // roots (domain/layout) and of the runtime objects the host sees: every
-// entry of a root down to its service level, and every compose project
-// and container, gets exactly one verdict by the first rule that holds.
+// entry of a root down to its service level, and every runtime object a
+// runtime's discovery lists (compose projects, containers, Kubernetes
+// workloads), gets exactly one verdict by the first rule that holds.
 //
 // Directory rules, in order:
 //
@@ -19,8 +20,9 @@
 // Entries above the service level are group directories (never
 // services). Object rules:
 //
-//	R6 claimed    a service names the object, or the object is a member of
-//	              a compose project a service names
+//	R6 claimed    a service names the object (a compose project, a
+//	              container, a Kubernetes workload), or the object is a
+//	              member of a compose project a service names
 //	R7 member     an unclaimed container of a compose project is not a unit
 //	              of its own: the project is
 //	R8 split      a member of the project is claimed alone: the project is
@@ -84,26 +86,44 @@ func (e Entry) Depth() int { return strings.Count(e.Rel, "/") + 1 }
 const (
 	ObjectProject   = membership.Project
 	ObjectContainer = membership.Container
+	ObjectWorkload  = "workload"
 )
 
-// Object is a runtime object the host sees: a compose project, or a
-// container (Project names its project, "" = none).
+// Object is a runtime object the host sees, named the one way runtime
+// objects are spelled (internal/runtimes): a compose project or a
+// container on Docker (Project names a container's project, "" = none),
+// or a Kubernetes workload (Namespace and Workload name it with Name).
 type Object struct {
-	Kind    string
+	Runtime string // docker or kube (units are judged by the scan itself)
+	Kind    string // project|container|workload
 	Name    string
+	// Project is a container's compose project ("" = none).
 	Project string
+	// Namespace and Workload are a Kubernetes workload's namespace and
+	// kind (deployment, statefulset, daemonset).
+	Namespace, Workload string
 	// Anchors are the directories the object is anchored to: a project's
-	// working directory, a container's bind sources.
+	// working directory, a container's bind sources, a workload's
+	// hostPath volumes.
 	Anchors []string
 }
 
-// Key identifies the object: compose/<project> or container/<name>.
+// Key identifies the object within its runtime: compose/<project>,
+// container/<name> or <namespace>/<kind>/<name>.
 func (o Object) Key() string {
-	if o.Kind == ObjectProject {
+	switch o.Kind {
+	case ObjectProject:
 		return runtimes.ComposeKey(o.Name)
+	case ObjectWorkload:
+		return runtimes.WorkloadKey(o.Namespace, o.Workload, o.Name)
 	}
 	return runtimes.ContainerKey(o.Name)
 }
+
+// Qualified is the object's runtime-qualified name (<runtime>:<key>:
+// docker:compose/<project>, docker:container/<name>,
+// kube:<namespace>/<kind>/<name>).
+func (o Object) Qualified() string { return runtimes.Object(o.Runtime, o.Key()) }
 
 // Verdict is the attribution of one entry.
 type Verdict struct {
@@ -214,7 +234,7 @@ func attribute(r layout.ServiceRoot, e Entry, homes map[string]string, svcs []ma
 	for _, o := range pending {
 		for _, a := range o.Anchors {
 			if Covers(r, a, e.Path) {
-				return RuleExplained, nil, o.Key(), ""
+				return RuleExplained, nil, o.Qualified(), ""
 			}
 		}
 	}
@@ -241,10 +261,13 @@ func Covers(r layout.ServiceRoot, a, p string) bool {
 	return validate.Within(a, p) || validate.Within(p, a)
 }
 
-// ResolveObjects applies the object rules R6–R8, the exclusivity both
-// planes share (primitive/membership).
+// ResolveObjects applies the object rules: R6–R8 to Docker's compose
+// projects and containers, the exclusivity both planes share
+// (primitive/membership); a Kubernetes workload is R6 when a service
+// names it, pending otherwise. Verdicts are ordered by object name.
 func ResolveObjects(objs []Object, svcs []machine.Service) []ObjectVerdict {
 	own := membership.Owners{Projects: map[string]string{}, Containers: map[string]string{}}
+	workloads := map[string]string{} // kube workload key → service
 	for _, s := range svcs {
 		if d := s.Ref.Docker; d != nil {
 			if d.Project != "" {
@@ -253,16 +276,32 @@ func ResolveObjects(objs []Object, svcs []machine.Service) []ObjectVerdict {
 				own.Containers[d.Name] = s.Name
 			}
 		}
+		if k := s.Ref.Kube; k != nil {
+			workloads[runtimes.WorkloadKey(k.Namespace, k.Kind, k.Name)] = s.Name
+		}
 	}
-	ms := make([]membership.Object, len(objs))
+	var docker []int
+	var ms []membership.Object
 	for i, o := range objs {
-		ms[i] = membership.Object{Kind: o.Kind, Name: o.Name, Project: o.Project}
+		if o.Kind != ObjectWorkload {
+			docker = append(docker, i)
+			ms = append(ms, membership.Object{Kind: o.Kind, Name: o.Name, Project: o.Project})
+		}
 	}
 	rules := map[membership.Rule]Rule{membership.Claimed: RuleClaimed, membership.Member: RuleMember, membership.Split: RuleSplit, membership.Free: RulePending}
-	out := make([]ObjectVerdict, 0, len(objs))
-	for i, v := range membership.Judge(ms, own) {
-		out = append(out, ObjectVerdict{Object: objs[i], Rule: rules[v.Rule], Service: v.Service, Reason: v.Reason})
+	out := make([]ObjectVerdict, len(objs))
+	for j, v := range membership.Judge(ms, own) {
+		out[docker[j]] = ObjectVerdict{Object: objs[docker[j]], Rule: rules[v.Rule], Service: v.Service, Reason: v.Reason}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Key() < out[j].Key() })
+	for i, o := range objs {
+		if o.Kind != ObjectWorkload {
+			continue
+		}
+		out[i] = ObjectVerdict{Object: o, Rule: RulePending}
+		if s := workloads[o.Key()]; s != "" {
+			out[i].Rule, out[i].Service = RuleClaimed, s
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Qualified() < out[j].Qualified() })
 	return out
 }

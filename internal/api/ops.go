@@ -2102,11 +2102,11 @@ type MonitorItemsResult struct {
 	LastScan *MonitorScanInfo  `json:"last_scan,omitempty"`
 }
 
-// DiscoveryObject is a runtime object (compose project or container)
-// and its attribution.
+// DiscoveryObject is a runtime object (compose project, container or
+// Kubernetes workload) and its attribution.
 type DiscoveryObject struct {
-	Key     string   `json:"key"`  // compose/<project> | container/<name>
-	Kind    string   `json:"kind"` // project|container
+	Key     string   `json:"key"`  // the runtime-qualified object: docker:compose/<project> | docker:container/<name> | kube:<namespace>/<kind>/<name>
+	Kind    string   `json:"kind"` // project|container|workload
 	Name    string   `json:"name"`
 	Project string   `json:"project,omitempty"`
 	Anchors []string `json:"anchors"`

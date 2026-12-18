@@ -405,7 +405,7 @@ func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
 			continue // removed meanwhile
 		}
 		out = append(out, spi.Candidate{Source: spi.SourceContainer, Ref: spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Name: name, ID: c.ID}},
-			Summary: c.State + " (" + c.Image + ")", Docker: dc})
+			Summary: c.State + " (" + c.Image + ")", Docker: dc, Anchors: slices.Clone(dc.Binds)})
 		p := dc.Project
 		if p == "" || dc.Oneoff || validate.ComposeProject(p) != nil {
 			continue
@@ -439,8 +439,12 @@ func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
 		}
 		slices.Sort(pc.Binds)
 		pc.Binds = slices.Compact(pc.Binds)
+		anchors := slices.Clone(pc.Binds)
+		if pc.WorkingDir != "" {
+			anchors = append([]string{pc.WorkingDir}, anchors...)
+		}
 		out = append(out, spi.Candidate{Source: spi.SourceCompose, Ref: spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Project: p}},
-			Summary: fmt.Sprintf("compose project: %d of %d containers running", running, len(pc.Members)), Docker: pc})
+			Summary: fmt.Sprintf("compose project: %d of %d containers running", running, len(pc.Members)), Docker: pc, Anchors: anchors})
 	}
 	key := func(c spi.Candidate) string { return c.Source + "/" + c.Ref.Docker.Name + c.Ref.Docker.Project }
 	slices.SortFunc(out, func(x, y spi.Candidate) int { return strings.Compare(key(x), key(y)) })

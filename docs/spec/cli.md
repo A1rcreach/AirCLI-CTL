@@ -1,6 +1,6 @@
 # CLI
 
-一个二进制 `airctl`。除 `admin install|uninstall|rollback` 与隐藏的 `daemon`、`ctl-service`、`__privdrop`、`__credexec` 外，所有命令都是**瘦客户端**：解析参数 → 发 API 请求 → 渲染结果。客户端不读写系统文件（`--from-file`/`--from-stdin` 只读调用者自己能读的输入）。
+一个二进制 `airctl`。除本地管理的 `admin install|uninstall|rollback|doctor|backup|restore` 与内部进程命令 `daemon`、`ctl-service`、`__privdrop`、`__credexec`、`sandbox-exec` 外，所有命令都是**瘦客户端**：解析参数 → 发 API 请求 → 渲染结果。客户端不读写系统文件（`--from-file`/`--from-stdin` 只读调用者自己能读的输入）。
 
 全局参数：`--json`（机器可读输出，原样输出 API result）、`--socket PATH`（默认按请求选：root 的主机代理操作走主机代理的 `/run/airctl/api.sock`，其余一律走控制服务的 `/run/airctl-ctl/ctl.sock`；非 root 连 api.sock 得到 EACCES）。
 
@@ -28,7 +28,10 @@
 | `airctl access show [flags]` |  | roles and their versions in effect (admin) |
 | `airctl access template dismiss DIGEST [flags]` | --yes | ignore this managed template of role member; it keeps its version in effect (admin) |
 | `airctl access template show [flags]` |  | the notice of role member's new managed template: what a reset adds and drops, and its decision (admin) |
+| `airctl admin backup [flags]` | --out --passphrase-file | Create an AES-256-GCM encrypted backup of the control-plane database and master key |
+| `airctl admin doctor [flags]` |  | Check host prerequisites, sockets, SQLite integrity, and runtime tools |
 | `airctl admin install [flags]` | --admin-password-stdin --admin-user --gateway-http --gateway-https --gateway-program --gateway-source | install or upgrade to this binary (with the gateway module and the initial administrator) |
+| `airctl admin restore [flags]` | --dest --in --passphrase-file | Restore an AES-256-GCM encrypted control-plane backup |
 | `airctl admin rollback [flags]` | --snapshot | go back to the previous release (or uninstalled, after a first install) |
 | `airctl admin uninstall [flags]` |  | stop and remove the units and command link; keep data |
 | `airctl apt install PACKAGE [flags]` | --yes | install a Debian package in a transient unit (admin) |
@@ -88,10 +91,16 @@
 | `airctl identity session list [flags]` | --account | login sessions (yours; an administrator's --account anyone's) |
 | `airctl identity session revoke ID [flags]` | --yes | end a session: its token is refused from the next request on |
 | `airctl identity session revoke-all ACCOUNT [flags]` | --yes | end every session of an account (admin) |
+| `airctl identity token create NAME [flags]` | --expires-in --nodes --ops --services --yes | create a scoped control-plane API token |
+| `airctl identity token list [flags]` | --account | list scoped API tokens |
+| `airctl identity token revoke ID [flags]` | --yes | revoke a scoped API token |
 | `airctl identity totp begin [flags]` | --yes | start binding a TOTP second factor to your own account (shows the secret once) |
 | `airctl identity totp confirm CODE [flags]` | --yes | finish binding with the first code from your authenticator |
 | `airctl identity totp disable [ACCOUNT] [flags]` | --code --yes | remove a second factor (your own with --code; an administrator for anyone) |
 | `airctl identity whoami [flags]` |  | show caller identity and role |
+| `airctl jit grant list [flags]` | --node | list JIT grants for a node |
+| `airctl jit grant request [flags]` | --node --reason --ttl --user --yes | request a time-bounded JIT privilege grant on a node |
+| `airctl jit grant revoke ID [flags]` | --yes | revoke an active JIT grant immediately |
 | `airctl node desired submit NODE [flags]` | --intents --ttl --yes | submit signed desired intents JSON (admin) |
 | `airctl node enroll [flags]` | --ca-fingerprint --hub --name --token --yes | enroll this machine to a remote hub (generates key, joins, saves session material) |
 | `airctl node hub disable [flags]` | --yes | disable hub mode (admin) |
@@ -112,6 +121,9 @@
 | `airctl node sync create [flags]` | --conflict --object --source --target --yes | create a portable-object sync job (admin) |
 | `airctl node sync list [flags]` |  | list sync jobs (admin) |
 | `airctl node sync show ID [flags]` |  | show a sync job (admin) |
+| `airctl node telemetry latest [flags]` |  | show latest host telemetry for all reporting nodes |
+| `airctl node telemetry series NODE [flags]` | --since | show recent telemetry series for a node |
+| `airctl node telemetry traffic [flags]` | --month | show monthly cumulative network traffic per node |
 | `airctl node token create [flags]` | --expires-in --kind --label --uses --yes | create a join token (admin) |
 | `airctl node token list [flags]` |  | list join tokens (admin) |
 | `airctl node token revoke ID [flags]` | --yes | revoke a join token (admin) |
@@ -144,7 +156,7 @@
 | `airctl secret rotate NAME [flags]` | --from-stdin --note --yes | store a new version and restart every installed service using it |
 | `airctl secret set NAME [flags]` | --from-stdin --note --yes | store a new secret (value from the terminal or --from-stdin, never an argument) |
 | `airctl secret show NAME [flags]` |  | one secret's metadata and versions |
-| `airctl service adopt (UNIT | --container NAME | --workload NS/KIND/NAME | --process PID [--env NAME]...) [flags]` | --container --dry-run --env --group --home --name --process --workload --yes | take over an external unit, a container, a Kubernetes workload or a process (admin): shows what is recorded, then asks |
+| `airctl service adopt (UNIT | --container NAME | --process PID [--env NAME]...) [flags]` | --container --dry-run --env --group --home --name --process --yes | take over an external unit, a container or a process (admin): shows what is recorded, then asks |
 | `airctl service backup NAME [flags]` | --mount --yes | archive the service (a systemd service's directory; a container's configuration and mount data) |
 | `airctl service builtin list [flags]` |  | airctl's own services (the control service) and the commands that manage them |
 | `airctl service candidates [flags]` |  | objects of the runtimes no service records (admin) |
@@ -165,9 +177,12 @@
 | `airctl service enable NAME [flags]` | --yes | enable the unit |
 | `airctl service export NAME [flags]` |  | a managed container as docker run and compose (read only) |
 | `airctl service ext docker backup list NAME [flags]` | --params | docker backup.list |
+| `airctl service ext docker compose down NAME [flags]` | --params --yes | docker compose.down |
 | `airctl service ext docker compose files NAME [flags]` | --params | docker compose.files |
+| `airctl service ext docker compose pull NAME [flags]` | --params --yes | docker compose.pull |
 | `airctl service ext docker compose rebuild NAME [flags]` | --params --yes | docker compose.rebuild |
 | `airctl service ext docker compose show NAME [flags]` | --params | docker compose.show |
+| `airctl service ext docker compose up NAME [flags]` | --params --yes | docker compose.up |
 | `airctl service ext docker exec NAME -- CMD [ARG...] [flags]` | --no-tty --user --yes | run a command in a docker service's container (an audited session) |
 | `airctl service ext docker image check NAME [flags]` | --params | docker image.check |
 | `airctl service ext docker kill NAME [flags]` | --params --yes | docker kill |
@@ -181,12 +196,6 @@
 | `airctl service ext docker remove NAME [flags]` | --params --yes | docker remove |
 | `airctl service ext docker top NAME [flags]` | --params | docker top |
 | `airctl service ext docker unpause NAME [flags]` | --params --yes | docker unpause |
-| `airctl service ext kube history NAME [flags]` | --params | kube history |
-| `airctl service ext kube hpa NAME [flags]` | --params | kube hpa |
-| `airctl service ext kube pods NAME [flags]` | --params | kube pods |
-| `airctl service ext kube related NAME [flags]` | --params | kube related |
-| `airctl service ext kube rollout undo NAME [flags]` | --params --yes | kube rollout.undo |
-| `airctl service ext kube scale NAME [flags]` | --params --yes | kube scale |
 | `airctl service install NAME [flags]` | --yes | render, write, enable and start the unit |
 | `airctl service list [flags]` |  | list managed and registered services |
 | `airctl service logs NAME [flags]` | --cursor --follow --lines --since | the service's logs (secrets redacted); --follow polls for new lines |
@@ -232,6 +241,18 @@
 | `airctl sshkey prune HOST_USER [flags]` | --yes | delete staged private keys (admin) |
 | `airctl sshkey revoke USER FINGERPRINT [flags]` | --yes | revoke a key |
 | `airctl sshkey rotate USER [flags]` | --key --key-file --old --yes | add a new key, then revoke the old one (self or admin) |
+| `airctl sso account create USERNAME [flags]` | --display-name --email --from-stdin --groups --password --yes | create an isolated business SSO account |
+| `airctl sso account delete USERNAME [flags]` | --yes | delete a business SSO account |
+| `airctl sso account groups set USERNAME [flags]` | --groups | replace groups for a business SSO account |
+| `airctl sso account list [flags]` |  | list business SSO accounts |
+| `airctl sso key rotate [flags]` | --yes | rotate the Ed25519 forward-auth ticket signing key |
+| `airctl sso oidc client create ID [flags]` | --alg --note --public --redirect-uri --yes | register a business SSO OIDC relying party |
+| `airctl sso oidc client delete ID [flags]` | --yes | delete a business SSO OIDC client |
+| `airctl sso oidc client list [flags]` |  | list business SSO OIDC clients |
+| `airctl sso oidc key list [flags]` | --alg | list SSO OIDC signing keys |
+| `airctl sso oidc key rotate ALG [flags]` | --yes | rotate the current SSO OIDC signing key for an algorithm |
+| `airctl sso session list [flags]` |  | list active business SSO sessions |
+| `airctl sso session revoke ID_HASH [flags]` | --yes | revoke a business SSO session |
 | `airctl status [flags]` | --watch | managed services and live state |
 | `airctl system config show [flags]` |  | the host agent's and the control service's configured settings (in force until a restart) and the internal channels' certificate generations (admin) |
 | `airctl system control rekey [flags]` | --yes | rotate the control service's master key: a next key is sealed, the control service restarts, reseals every sealed record and makes the next key current (admin) |

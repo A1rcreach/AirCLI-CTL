@@ -188,9 +188,9 @@
 | `node.telemetry.latest` | admin-only |  | `{}` |
 | `node.telemetry.series` | admin-only |  | `{node_id, since}` |
 | `node.telemetry.traffic` | admin-only |  | `{month}` |
-| `service.ext.docker.compose.down` | role-write | 写 | `{service}` |
-| `service.ext.docker.compose.pull` | role-write | 写 | `{service}` |
-| `service.ext.docker.compose.up` | role-write | 写 | `{service}` |
+| `service.ext.docker.compose.down` | service-op | 写 | `{service}` |
+| `service.ext.docker.compose.pull` | service-op | 写 | `{service}` |
+| `service.ext.docker.compose.up` | service-op | 写 | `{service}` |
 | `sso.account.create` | admin-only | 写 敏感 | `{username, display_name, email, password, groups}` |
 | `sso.account.delete` | admin-only | 写 | `{name}` |
 | `sso.account.groups.set` | admin-only | 写 | `{username, groups}` |
@@ -399,6 +399,30 @@
 控制服务启动时发现 `member` 预置模板的摘要与 `access_template` 记下的不同，就记一条待定提示（`pending`）并给管理员发去重通知（键 `access.template.member:<摘要>`），写事件 `access.template_changed`（`{digest, state, by}`）。`access.template.show` 返回 `{digest, version, current_version, added, dropped, state, decided_by?, decided_at?}`；`access.template.dismiss` `{digest}` 忽略（`dismissed`），`access role reset member` 采用（`adopted`，与重置同一个事务）。决定后通知随即结束（`resolved_at`）；决定已提交而通知未结束时，下一次启动补上。
 
 敏感参数（`secret.set`/`secret.rotate` 的值等）经 `api.Document` 投影后才会被哈希、记日志或写入 journal。
+
+#### 控制面 API 令牌（`identity.token.*`）
+
+- `identity.token.create` `{name, ops, nodes, services, expires_in_seconds}`：为当前已登录账号签发受限范围的 API 令牌，明文令牌仅在创建响应中返回一次，服务端仅存 SHA-256 摘要；支持按操作模式（`ops`）、目标节点（`nodes`）与服务范围（`services`）收敛权限。
+- `identity.token.list` `{account?}`：列出令牌元数据与最近使用时间（查看他人令牌需管理员权限）。
+- `identity.token.revoke` `{id}`：立即吊销指定令牌，后续请求返回 401。
+
+#### 业务域单点登录与 OIDC（`sso.*`）
+
+控制面提供与控制台账号体系完全隔离的业务域身份认证（`sso_accounts`、`sso_sessions`、`sso_oidc_*`），仅管理员可管理：
+- 账号与会话：`sso.account.create`/`list`/`delete`、`sso.account.groups.set`、`sso.session.list`/`revoke`；
+- 前向认证签名密钥与 OIDC 客户端：`sso.key.rotate` 轮换 Ed25519 票据签名密钥；`sso.oidc.client.create`/`list`/`delete` 与 `sso.oidc.key.list`/`rotate` 管理 OIDC 依赖方与签名密钥（支持 `EdDSA`/`ES256`/`RS256`）。
+
+#### 节点实时遥测与月度流量（`node.telemetry.*`）
+
+- `node.telemetry.latest` `{}`：返回各在线节点的最新实时采样（CPU、负载、内存、交换分区、磁盘、网络瞬时速率及运行时间）。
+- `node.telemetry.series` `{node_id, since?}`：返回指定节点的环形缓冲实时序列或 1 分钟持久化聚合序列。
+- `node.telemetry.traffic` `{month?}`：返回各节点按自然月（`YYYY-MM`）统计的累计入站/出站流量。
+
+#### 临时特权授予（`jit.grant.*`）
+
+- `jit.grant.request` `{node_id, host_user, reason, ttl_seconds}`：管理员为目标节点上的主机用户申请有严格时间上限（TTL）的临时提权授权（高危确认）。
+- `jit.grant.list` `{node_id?}`：列出指定节点或全部节点的当前与历史授权记录。
+- `jit.grant.revoke` `{id}`：立即提前吊销处于生效中的授权记录；到期授权由后台巡检自动失效回收。
 
 ## 错误码
 

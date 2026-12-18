@@ -8,7 +8,7 @@
 > - `schema.md`：两个库的 SQLite schema、API 操作表、CLI 命令面；
 > - `docs/spec/`：线协议、CLI、schema、systemd D-Bus 的规格与验收清单。
 >
-> 文档约定：描述还没实现的设计时，整节放在标题含“规划（未实现）”的小节里；其余内容都是当前代码的事实。`tools/doccheck` 核对文档里的错误码、op、事件、配置键、unit 名、包路径和限定标识符，只跳过“规划（未实现）”小节里的名字和路径（错误码与 unit 名照样核对），记录类文档（`refactor-plan.md`、`docs/operations/manual-migration.md`）只核对错误码。
+> 文档约定：描述尚未实现的设计时，整节放在标题含“规划（未实现）”的小节里；其余内容均为当前代码事实。`tools/doccheck` 核对文档里的错误码、op、事件、配置键、unit 名、包路径和限定标识符，只跳过“规划（未实现）”小节里的名字和路径（错误码与 unit 名照样核对），历史变更记录文档（`docs/operations/manual-migration.md`）仅核对错误码。
 >
 > 基本立场（用户决定）：
 > - **不保留任何兼容**：代码里没有任何旧格式、旧包结构、旧 op 名的处理分支；部署时的手动步骤见 `docs/operations/manual-migration.md`。
@@ -43,8 +43,8 @@ root（机器侧请求）── airctl ─────────────�
                  airctld（root，常驻，Type=notify，自带 systemd 沙箱）
                  L5 daemon：帧、严格解码（DisallowUnknownFields）、op 白名单、限流
                  L4 app/dispatch：Resolver 认调用方（local-root / control-service）→ OpDef.Resource 载入资源 → Decide（root 与内部通道全权；账号请求用控制服务的 acting.grant）→ exec_log 意图 → 处理函数 → exec_log 结果
-                 L4 机器模块：plan（plan.apply 执行器：units、secrets、keys、hosts、dropins、services、sitecerts、sshd）· placement（证书落位）· owned · outbox · registry · observe · monitor（机器侧扫描）· sshd · system · audit（exec_log）
-                 L3b：adapter/{sqlite, snapshot}；SPI 默认实现 host/{systemd, files, useras, passwd, proc, creds, sshd, fswatch, docker, packages, journald, sshkeygen}
+                 L4 机器模块：plan（plan.apply 执行器：units、secrets、keys、hosts、dropins、services、sitecerts、sshd）· placement（证书落位）· linkca（内部通道 CA）· layout · task · owned · outbox · registry · observe · monitor（机器侧扫描）· sshd · system · audit（exec_log）
+                 L3b：adapter/{sqlite, snapshot}；SPI 默认实现 host/{systemd, files, useras, passwd, proc, creds, sshd, fswatch, docker, nftables, packages, journald, sshkeygen}
 ```
 
 不变的既定事实：
@@ -65,7 +65,7 @@ root（机器侧请求）── airctl ─────────────�
 | 层 | 名称 | 职责 | 包 | 可 import（internal） |
 |---|---|---|---|---|
 | **L0** | 契约 | op 名、请求/响应类型、`AIR-*` 码、帧格式、严格解码；错误种类；生成的接口契约与指纹（`internal/contract`，`control/app/wiring` 与 `control/server` 使用） | `internal/api`、`internal/contract`、`internal/fault` | 无（只标准库） |
-| **L0** | 运行时描述表 | 每个运行时（systemd、docker、kube）的种类、origin 与规则：有无 enabled 状态、能否 plain、哪些 origin 要服务目录、有无程序文件；`api.Runtimes` 原样导出，两面的领域、策略、CLI、契约生成都取这一份 | `internal/runtimes` | 无（只标准库） |
+| **L0** | 运行时描述表 | 每个运行时（systemd、docker）的种类、origin 与规则：有无 enabled 状态、能否 plain、哪些 origin 要服务目录、有无程序文件；`api.Runtimes` 原样导出，两面的领域、策略、CLI、契约生成都取这一份 | `internal/runtimes` | 无（只标准库） |
 | **L0** | 两面共用的输入规则 | 名称、路径、文本的校验；`secret://` 引用语法与版本路径规则；OpenSSH 公钥与 authorized_keys 语法（主机代理和控制服务都引用这一份） | `internal/validate`、`internal/secretref`、`internal/authkeys` | `fault`（secretref 另可 `validate`；authkeys 另可 `validate`、`primitive/sha256hex`） |
 | **L0** | 两面共用的对象独占规则 | compose 项目与容器只属于一个服务（R6 claimed、R7 member、R8 split）；主机的归属与控制面的自动登记共用这一份 | `internal/primitive/membership` | 无（只标准库） |
 | **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{access, account, audit, layout, machine, monitor, notify, sshd}` | `domain`、L0 |
@@ -87,11 +87,11 @@ root（机器侧请求）── airctl ─────────────�
 
 | 层 | 包 | 可 import（internal） |
 |---|---|---|
-| 控制面 L1 领域 | `internal/control/domain/*`（`audit` 审计链；`policy` 授权求值：内置类别（含 Entry、Self）、admin/user、多角色并集与自定义角色的服务权限，由主机代理原样搬来，第②步在此原地重写） | `control/domain`、`fault` |
+| 控制面 L1 领域 | `internal/control/domain/*`（`audit` 审计链、`cert`、`discovery`、`firewall`、`jit`、`node`、`oidc`、`policy`、`reconcile`、`service`、`setting`、`sso`、`timer`） | `control/domain`、`fault` |
 | 控制面 L2 端口 | `internal/control/port` | `control/domain`、`fault` |
-| 控制面 L3b 适配器 | `internal/control/adapter/*`（`procsup` 监督控制服务的一个子进程，不认识它跑的是什么；`caddy` 给出网关每一代的命令并经管理套接字驱动它） | `control/port`、`control/domain`、`primitive`、`fault`、`sandbox` |
+| 控制面 L3b 适配器 | `internal/control/adapter/*`（`acme`、`argon2id`、`caddy`、`channel/email`、`channel/webhook`、`masterkey`、`procsup`、`signkey`、`sqlite`） | `control/port`、`control/domain`、`primitive`、`fault`、`sandbox` |
 | 控制面 L4.0 底座 | `internal/control/app/module`（`OpDef`、`Call`、`Caller`、`Effect`） | `api`、`control/domain`、`control/port`、`fault` |
-| 控制面 L4.1 用例 | `internal/control/app/*`（`account`、`audit`、`authz`、`events`、`feed`、`gateway`、`identity`、`machine`、`monitor`、`notify`、`policy`、`reconcile`、`secret`、`service`、`settings`、`sshd`、`sshkey`）：账号请求唯一的授权求值器 `authz` 和全部业务模块 | 上一行 + `control/app/module` |
+| 控制面 L4.1 用例 | `internal/control/app/*`（`account`、`audit`、`authz`、`cert`、`discovery`、`events`、`feed`、`gateway`、`identity`、`jit`、`machine`、`monitor`、`node`、`notify`、`plugin`、`policy`、`reconcile`、`secret`、`service`、`setting`、`settings`、`sshd`、`sshkey`、`sso`、`telemetry`）：账号请求唯一的授权求值器 `authz` 和全部业务模块 | 上一行 + `control/app/module` |
 | 控制面 L4.2 分派 | `internal/control/app/dispatch`：严格解码 → 授权一次 → 审计 intent（写不进即拒绝，读也一样）→ 处理 → 审计 result | 同 L4.1 用例 |
 | 控制面 L4.3 装配 | `internal/control/app/wiring`：拼 op 表、按模块收窄事务（`View`） | L4.1 用例 + `control/app/*` |
 | 控制面入口 | `internal/control/server` | `api`、`apiclient`、`control/*`、`primitive`、`fault` |
@@ -135,7 +135,7 @@ root（机器侧请求）── airctl ─────────────�
 | `docker-api` | `internal/host/docker` 不 import `primitive/execx`：Docker 只经 Engine API |
 | `spi-neutral` | `internal/spi` 声明的名字不含业务词（列表见 `daemon-spi.md` 2.3） |
 | `spi-callers` | 只有 `cmd`、`test`、`testkit/world` 和 `host` 自己的测试 import `internal/host/*` |
-| `creds-open` | `Creds.Open` 只在 `app/linkca`、`app/placement`、`host/creds`、`testkit/hostfake` |
+| `creds-open` | `Creds.Open` 只在 `app/linkca`、`app/placement`、`app/task`、`host/creds`、`testkit/hostfake` |
 | `no-caddy` | 主机代理代码（`internal/app`、`internal/host`、`internal/daemon`、`internal/spi`、`internal/port`、`internal/domain`、`cmd/airctl/daemon.go`）的标识符、导入路径、字符串和注释里不出现网关程序名（不分大小写）；`testkit/fakecaddy` 与验收 harness 不受限 |
 | `control-imports` / `daemon-imports` | 控制面与数据面互不 import（2.1a） |
 | `version` | 标识符、字符串、注释、`docs/architecture` 里不得出现版本标记 |
@@ -261,34 +261,32 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 
 ## 5. 明确不做（非目标）
 
-- **部署前备份**：不做（用户决定"预部署备份不做"）。手动 `service.backup`（systemd 服务打包服务目录；Docker 容器服务归档容器配置与所选挂载的数据）只做这一件事。收编外部 unit 时保存的原文是 adopt/restore 的撤销材料，不是备份功能。控制面的定期备份（数据库快照、保留策略）在规划里（§10、`modules.md` §10），它不是部署前备份，也不替代 `service.backup`。
-- **spec 版本号**：spec 没有 `version`/`apiVersion` 字段；数据库只有 `revision`（CAS 用），不做 spec 历史。
-- **依赖强制**：`depends_on` 只存储、校验格式、展示；不生成 `After=/Requires=`、不排序启动、不参与漂移。
-- **告警**：不做阈值、不做升级、不做外发；通知模块只是收件箱。
-- **email**：`control/adapter/channel/email` 只有通道槽，在控制服务配置里启用即拒绝启动。
-- 继续不做：HTTP 特权服务端（主机代理只有 unix socket；§10 的指标端口只读、只听回环，不是特权服务端）、分布式（不做）、OTel、自建 vault、GitOps。Prometheus 文本指标在规划里（§10、`modules.md` §11）。
+- **部署前自动备份**：不做全量自动预部署备份。`service.backup` 用于手动归档单个服务目录或容器配置及所选挂载数据；控制服务支持离线加密快照导出与恢复（`airctl admin backup` / `airctl admin restore`）。收编外部 unit 时保存的原文属于撤销材料，不替代服务备份。
+- **spec 版本号**：spec 没有 `version`/`apiVersion` 字段；数据库使用 `revision` 进行 CAS 并发控制，不做 spec 历史。
+- **依赖强制**：`depends_on` 只存储、校验格式并展示；不生成 `After=/Requires=`、不排序启动、不参与漂移。
+- **外发通道**：通知外发支持控制服务配置的 `webhooks` 通道（`control/adapter/channel/webhook`）；`email`（`control/adapter/channel/email`）当前仅保留槽位，配置启用时控制服务拒绝启动。
+- **边界约束**：主机代理不暴露 HTTP 服务，仅监听本地 Unix socket；控制服务的只读 Prometheus 指标端点（`/metrics`）按配置独立监听；不支持任意代码运行时插件加载（如 Go plugin / dlopen）与自动 GitOps reconcile。
 
 ---
 
-## 6. 开放风险
+## 6. 运行约束与风险提示
 
-| 风险 | 说明 | 缓解 / 下一步 |
+| 风险 | 说明 | 缓解与核对措施 |
 |---|---|---|
-| **服务器 systemd 255 未实测** | 本机 harness 是 systemd 257；只对照过 255 的 D-Bus 接口清单。新依赖：`LoadCredentialEncrypted=`（≥250）、`systemd-creds encrypt --name --with-key=host`（≥250）、`DropInPaths` 属性 | 部署前只读预检：`systemd --version`、`busctl introspect`、`systemd-creds has-tpm2`、`systemd-creds encrypt` 一个测试值再 `decrypt`；把 255 的结果写进 `docs/spec/systemd-dbus.md` |
-| komari-agent token 经命令行参数传入 | 若 komari-agent 只支持 `-t <token>` 参数，`__credexec` 注入后 token 仍出现在 `/proc/<pid>/cmdline` | 部署前确认 komari-agent 是否支持环境变量/文件读取 token；不支持则在 `/proc` 以 `hidepid=invisible` 挂载并记录为已知限制 |
-| 主机密钥加密的保护范围 | `--with-key=host`（服务器多半无 TPM2）防的是数据库/备份/磁盘副本泄露，防不了已拿到 root 的人 | 文档明确写出；有 TPM2 时用 `--with-key=host+tpm2` |
-| inotify watch 数量 | 只监视浅层（深度 ≤ 2），数量与服务个数同级 | 超过上限时降级为仅定时全量扫描并发一条通知 |
+| **生产环境 systemd 版本差异** | 验收 harness 运行在 systemd 257；D-Bus 清单与 `LoadCredentialEncrypted=`（≥250）、`systemd-creds encrypt --name --with-key=host`（≥250）、`DropInPaths` 已按 systemd 255 对齐 | 部署前执行 `airctl admin doctor` 与只读 `busctl introspect`、`systemd-creds` 实测，并将结果记录到 `docs/spec/systemd-dbus.md` |
+| 命令行参数传递凭据风险 | 若受管第三方二进制仅支持通过命令行参数接收密钥，`__credexec` 注入后参数仍可能出现在 `/proc/<pid>/cmdline` | 优先通过环境变量（`deliver=env:KEY`）或凭据文件（`deliver=file`）交付；无法避免时建议挂载 `/proc` 时启用 `hidepid=invisible` |
+| 主机密钥加密保护边界 | `systemd-creds --with-key=host` 防护数据库或磁盘副本静态泄露，不防御已取得宿主机 `root` 权限的攻击者 | 具备 TPM2 硬件的服务器建议使用 `--with-key=host+tpm2` |
+| inotify watch 数量上限 | 监控仅对服务根目录执行浅层监听（深度 ≤ 2），watch 数量与受管服务规模同级 | 超出系统 `max_user_watches` 上限时自动降级为定时全量扫描并发送管理员通知 |
 
 ---
 
-## 7. 默认行为（可由用户改变的决定）
+## 7. 默认策略与运行假设
 
-1. **通知前端形态**：通知在 CLI（`airctl notify …`）和经控制服务的网页控制台里读写；网页只由控制服务提供。
-2. **运行时后端**：S1 起只有 systemd 一个运行时；服务的运行时对象由 `ref` 指明，生命周期是通用的 `service.*` 意图，能做什么由后端的 `Describe` 与统一相位决定（`AIR-UNSUPPORTED` 带原因）。
-3. **"普通服务"由谁操作**：默认只有 admin；管理员可以用自定义角色（service-op 规则，可限 `plain_only`）委托给其他账号。
-4. **komari-agent 专用账号的影响**：面板终端以 `komari-agent`（nologin）身份运行，没有登录用户的终端能力。
-5. **ops sudoers 规则**：不装。
-6. **手动 `service.backup`**：保留（一个 op 和一条 CLI 命令）。
+1. **控制台交互形态**：通知与运维操作统一通过 CLI（`airctl …`）与控制服务托管的网页控制台访问。
+2. **多运行时支持**：当前支持 `systemd` 与 `docker`（含 Compose 项目）两类运行时；服务对象由 `ref` 显式指明，生命周期由统一的 `service.*` 操作驱动，具体能力依据后端 `Describe` 与统一相位决定（不支持的动作返回 `AIR-UNSUPPORTED` 及原因）。
+3. **非管理员服务授权**：默认仅 `admin` 角色可变更服务；管理员可通过自定义角色（`service-op` 规则，可限定 `plain_only`）按需委托给其他控制台账号。
+4. **零 sudoers 原则**：系统不安装面向 `airctl` 的提权 sudoers 规则。
+5. **手动服务备份**：保留 `service.backup` 作为标准运维操作。
 
 ---
 
@@ -311,7 +309,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | sshd 配置 | `internal/sshdconf`（两面共用的允许项、渲染与底线）、`control/app/sshd`、`app/sshd`、`host/sshd` | `spi.Sshd` | `sshd.*` | `airctl sshd` | `sshd` |
 | 执行审计 | `domain/audit`、`app/audit` | `audit.Entry`、`port.AuditRepo` | `audit.exec.*` | `airctl audit exec` | — |
 | 授权审计（控制服务） | `control/domain/audit`、`control/app/audit` | `audit.Record`、`port.AuditRepo`（控制面） | `audit.authz.*` | `airctl audit authz` | — |
-| 系统 | `app/system` | `system.Module` | `system.*`、`apt.install` | `airctl status/health/events/whoami`、`airctl apt` | `apt` |
+| 系统 | `app/system` | `system.Module` | `system.*`、`apt.install` | `airctl status`、`airctl health`、`airctl events`、`airctl identity whoami`、`airctl apt` | `apt` |
 | 操作日志（journal） | `app/journal` | `journal.Op`、`journal.Scope`、`journal.Change`、`journal.Step` | — | — | — |
 | 事件 | `app/event` | `event.Bus`、`event.Kind`、`event.Publisher` | `system.events` | `airctl events` | — |
 | 模块契约 | `app/module` | `module.Contract`、`module.OpDef`、`module.Effect` | — | — | — |
@@ -321,16 +319,17 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 说明：`service.backup`（打包某个服务：服务目录，或容器配置加挂载数据）与 `backup.*`（airctl 控制面的备份）是两个概念：前者属于服务，后者是独立模块，名字上用 op 前缀区分，不互为别名。
 
 
+| 网页前端与契约指纹 | `internal/webui`、`internal/contract`、`internal/control/server`、`tools/apigen`、`tools/websync` | `contract.json`、`contract.ts`、内容哈希指纹 | —（映射全部控制台操作） | `airctl ctl-service` | — |
+| 多节点与遥测 | `control/domain/node`、`control/app/{node,telemetry}`、`control/server/metrics.go`、`primitive/platsign` | `node.Hub`、`telemetry.Hub` | `node.*`、`jit.*` | `airctl node`、`airctl jit` | `node` |
+| 业务单点登录（SSO/OIDC） | `control/domain/{sso,oidc}`、`control/app/sso`、`control/server/sso.go` | `sso.Module` | `sso.*` | `airctl sso` | `sso` |
+
 ### 8.1 规划（未实现）：术语
 
 | 概念 | 目录 / 包 | 主要类型 | op 前缀 | CLI | 事件来源 |
 |---|---|---|---|---|---|
-| 备份（控制面：数据库 + 加密凭据） | `domain/backup`、`app/backup`、`primitive/seal`、`adapter/backupsink/*` | `backup.Meta`、`port.StoreSnapshot`、`port.BackupSink` | `backup.*` | `airctl backup`、`airctl admin restore` | `backup` |
-| 指标 | `domain/metric`、`app/metrics` | `metric.Registry`、`metric.Desc` | `metrics.*` | `airctl metrics` | — |
-| 配置与环境 | `domain/config`、`adapter/environ` | `config.Config`、`config.Environment`、`port.Environ` | — | `airctl admin config` | — |
-| 网页前端 | `internal/webui`（+ `plugin`）、`internal/control/server`；前端仓库 `AirCLI-Web` | 控制服务、`@aircreach/ui` | —（翻译同一批 op） | `airctl ui`、`airctl ctl-service` | — |
-| 插件（网页扩展点） | `app/plugin`、`internal/webui/plugin` | `plugin.Manifest` | `plugin.*` | `airctl plugin` | `plugin` |
-| 契约指纹 | `tools/apigen`、`internal/contract`、`control/app/dispatch`、`control/server` | `contract.json`、`contract.ts`、指纹（内容哈希，不是版本号） | — | — | — |
+| 定时自动备份（控制面） | `domain/backup`、`app/backup`、`primitive/seal`、`adapter/backupsink/*` | `backup.Meta`、`port.StoreSnapshot`、`port.BackupSink` | `backup.*` | `airctl backup` | `backup` |
+| 内部指标聚合 | `domain/metric`、`app/metrics` | `metric.Registry`、`metric.Desc` | `metrics.*` | `airctl metrics` | — |
+| 插件（网页扩展点） | `control/app/plugin`、`internal/webui/plugin` | `plugin.Manifest` | `plugin.*` | `airctl plugin` | `plugin` |
 
 ---
 
@@ -353,142 +352,103 @@ internal/
   port/                     L2 存储端口
   spi/                      L2 SPI（机器原语接口）；spitest/ 是契约测试
   primitive/                L3a 原语
-    activation/ clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ membership/（L0 纯规则） peercred/ periodic/ procfs/ redact/ retry/ sha256hex/ tlsbundle/
+    activation/ clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ membership/（L0 纯规则） peercred/ periodic/ pidfd/ platsign/ procfs/ redact/ retry/ sha256hex/ sqliteopen/ sqlmigrate/ sqlwhere/ tlsbundle/ unixhttp/ websocket/
   sandbox/                  L3a 沙箱（Landlock；airctl sandbox-exec）
   host/                     L3b SPI 默认实现（按技术命名）
-    creds/ docker/ files/ fswatch/ journald/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
+    creds/ docker/ files/ fswatch/ journald/ nftables/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
   adapter/                  L3b 存储适配器：snapshot/ sqlite/
   app/                      L4 主机代理应用（机器侧）
     module/ journal/ event/ placement/                              L4.0 底座
-    audit/ install/ monitor/ observe/ outbox/ owned/ plan/ registry/ sshd/ system/     L4.1 用例模块
+    audit/ install/ layout/ linkca/ monitor/ observe/ outbox/ owned/ plan/ registry/ sshd/ system/ task/     L4.1 用例模块
     dispatch/               L4.2 分派（Decide）
     wiring/                 L4.3 装配 + Scheduler
-  control/                  控制面（控制服务）：domain/ port/ adapter/ app/{module, authz, dispatch, wiring, account, audit, events, feed, gateway, identity, machine, monitor, notify, policy, reconcile, secret, service, settings, sshd, sshkey} server/；与上面的数据面互不 import
+  control/                  控制面（控制服务）：domain/ port/ adapter/ app/{account, audit, authz, cert, discovery, events, feed, gateway, identity, jit, machine, module, monitor, node, notify, plugin, policy, reconcile, secret, service, setting, settings, sshd, sshkey, sso, telemetry, dispatch, wiring} server/；与数据面互不 import
   daemon/                   L5
   apiclient/ cli/           L6
   archtest/ testkit/        测试支撑（testkit/hostfake 是 SPI 的测试替身）
 test/{acceptance,harness}/  真机验收与崩溃套件
 tools/archgraph/            分层视图生成器
 tools/doccheck/             文档与代码的自动核对
-tools/apigen/               接口契约生成器（modules.md §14）
-tools/websync/              把 AirCLI-Web 的构建输出核对契约指纹后放进 internal/webui/site（modules.md §7.10）
+tools/apigen/               接口契约生成器
+tools/redactgen/            敏感字段脱敏投影生成器
+tools/websync/              把 AirCLI-Web 的构建输出核对契约指纹后放进 internal/webui/site
 ```
 
 ### 9.1 规划（未实现）：目录
 
 ```
 internal/
-  domain/{backup,metric,config}/        L1：备份元数据与保留策略、指标模型与文本编码、配置与环境规则
+  domain/{backup,metric,config}/        L1：定时备份元数据与保留策略、指标模型、环境规则
   primitive/seal/                       L3a：流式 AES-256-GCM
   adapter/{backupsink/local,environ}/   L3b：本地备份目标、环境变量读取
-  app/{backup,metrics,plugin}/          L4.1：备份模块、指标模块、插件注册模块
+  app/{backup,metrics}/                 L4.1：定时备份与指标聚合模块
   webui/plugin/                         L6：插件宿主
 deploy/config/{dev,staging,prod}.json   随仓库发布的配置模板
-web/                                    git 子模块：AirCLI-Web（前端源码，构建期使用）
-scripts/{build.sh,docs.sh}              构建前端并复制产物再 go build；渲染文档站（mdbook）
-docs/architecture/{book.toml,SUMMARY.md,graph.md,theme/}   文档站（mdBook）
+scripts/docs.sh                         渲染架构文档站（mdBook）
 ```
 
 ---
 
-## 10. 规划（未实现）：基础能力（审计、备份、可观测性、环境隔离）
+## 10. 规划（未实现）：后续演进能力（定时备份、内部指标聚合、环境隔离）
 
-> 状态：**设计，未实现**。逐项细节在 `modules.md` §9–§12，表结构草图与 op/CLI 表在 `schema.md` §4。本节只回答：放在哪一层、依赖哪些接口、有什么新规则。
+> 状态：**设计，未实现**。控制服务加密快照备份（`airctl admin backup` / `restore`）及节点 Prometheus `/metrics` 端点均已实现；本节记录尚未落地的定时备份编排、统一内部指标与多环境配置文件隔离设计。
 
 ### 10.1 总表
 
 | 能力 | 层与包 | 依赖的接口（端口 / 模块提供） | 新增 op | 数据 |
 |---|---|---|---|---|
-| 统一审计 | L1 `domain/audit`；L2 `port.Auditor`、`AuditRepo`；L4.1 `app/audit`；L4.2 `app/dispatch` | `clock.Clock`、`ids.IDs`、`spi.Anchor` | `audit.exec.show`；`audit.exec.list` 增加过滤 | 表 `audit` 增列与索引 |
-| 备份 | L1 `domain/backup`；L2 `StoreSnapshot`、`BackupSink`；L3a `primitive/seal`；L3b `adapter/backupsink/*`；L4.1 `app/backup` | `journal.gate`、`secret.credfiles`、`notify.notifier`、`spi.Creds`、`spi.Files` | `backup.create/list/show/verify/prune` | 无表；文件在 `<state>/db-backups/` |
-| 可观测性 | L1 `domain/metric`；L4.1 `app/metrics`；L4.2 分派器推送；L5 `daemon.MetricsServer` | 各模块的只读提供（`journal.stats`、`audit.chain`、`service.drifted`、`service.catalog`、`monitor.stats`、`backup.status`、`secret.catalog`） | `metrics.show` | 无（内存） |
+| 定时自动备份 | L1 `domain/backup`；L2 `StoreSnapshot`、`BackupSink`；L3a `primitive/seal`；L3b `adapter/backupsink/*`；L4.1 `app/backup` | `journal.gate`、`secret.credfiles`、`notify.notifier`、`spi.Creds`、`spi.Files` | `backup.create/list/show/verify/prune` | 无表；文件在 `<state>/db-backups/` |
+| 内部指标聚合 | L1 `domain/metric`；L4.1 `app/metrics`；L4.2 分派器推送；L5 `daemon.MetricsServer` | 各模块的只读提供（`journal.stats`、`audit.chain`、`service.drifted`、`service.catalog`、`monitor.stats`、`backup.status`、`secret.catalog`） | `metrics.show` | 无（内存） |
 | 环境隔离 | L1 `domain/config`；L2 `port.Environ`；L3b `adapter/environ`；组合根解析 | `spi.Files`、`port.Environ` | 无（`system.status` 增加 `environment`） | `meta.environment`；文件 `config.<env>.json` |
 
 ### 10.2 新增的基础端口与提供
 
 | 名字 | 层 | 说明 |
 |---|---|---|
-| `port.Auditor` | L2 | 分派器的审计出口：`Intent`、`Result`；取代 `dispatch.Recorder` |
-| `port.IDs` | L2 | 统一 ID 生成（请求 ID、操作 ID、备份 ID 共用），由基础框架任务提供实现，本规划只依赖接口 |
-| `port.StoreSnapshot` | L2 | 数据库一致快照；`adapter/sqlite` 的 `*DB` 已有 `Snapshot(dst)` |
-| `port.BackupSink` | L2 | 备份目标：`Put/Get/List/Delete`；只有本地实现 |
+| `port.StoreSnapshot` | L2 | 数据库一致快照 |
+| `port.BackupSink` | L2 | 备份目标：`Put/Get/List/Delete` |
 | `port.Environ` | L2 | 读环境变量 |
 | `journal.gate` | L4.0 提供 | `Hold(ctx)`：新操作等待、在途操作结束 |
-| `secret.credfiles`、`secret.catalog`、`monitor.stats`、`backup.status` | L4.1 提供 | 只读查询，供备份与指标使用 |
+| `secret.credfiles`、`secret.catalog`、`monitor.stats`、`backup.status` | L4.1 提供 | 只读查询，供定时备份与内部指标使用 |
 
 ### 10.3 几个贯穿的决定
 
-- **审计 fail-closed**：写操作先记意图，记不下就不执行（`modules.md` §9.4）。
-- **备份不进数据库**：恢复会替换整个库，备份的登记簿因此只能是目录本身；恢复要求主机代理已停止，不做维护模式（modules.md §10.5）。
-- **指标手写文本、主机代理内回环服务**：没有第三方依赖；不进网关；Caddy 若转发，鉴权在 Caddy（modules.md §11.2、§11.4）。
-- **环境是组合根的事**：用例模块不知道环境；环境与数据库绑定，不一致拒绝启动（modules.md §12.5）。
-- **不做的**：不做审计清理、不做指标告警、不做跨环境的备份恢复（`--force` 之外）。
-
-### 10.4 实施顺序（依赖关系）
-
-1. `port.IDs` 与日志里的请求 ID（基础框架任务）；
-2. `domain/config` 与环境隔离（其它三项的配置段都挂在上面）；
-3. 审计（改分派器、表、CLI）；
-4. `journal.gate` → 备份；
-5. 指标（依赖前面各模块的只读提供）。
+- **定时备份不进数据库**：恢复会替换整个库，备份登记簿只能落在备份目录本身；恢复需在进程停止时执行。
+- **环境是组合根的事**：用例模块不感知环境；环境与数据库绑定，不一致时拒绝启动。
 
 ---
 
-## 11. 规划（未实现）：网页前端
+## 11. 网页控制台、插件扩展（插件部分未实现）
 
-> 状态：**设计，未实现**。细节在 `modules.md` §13；视觉与品牌在前端仓库 `AirCLI-Web/docs/design/`。
->
+> 网页控制台（`internal/webui`、`internal/control/server`）、前后端接口契约（`tools/apigen`、`internal/contract`、`GET /api/contract`、`X-AirCreach-Contract`）及构建同步工具（`tools/websync`）**均已实现**；网页插件宿主（`plugin.*`、沙箱 iframe 与权限清单）处于预留/规划状态。
 
 ### 11.1 位置
 
-网页前端是 **L6 客户端模块，与 CLI 平级**：浏览器里的 React 单页应用经网关模块到控制服务（`internal/control/server`，Go，L6），由它把请求翻译成同一批 op；账号与授权在控制服务内完成，转发给主机代理时带 `acting.grant`；它从不碰主机代理的数据库。通知页在网页控制台里。
+网页前端作为 L6 客户端，通过 HTTPS 经网关接入控制服务（`internal/control/server`），与 CLI 共用同一套操作表与授权求值路径。
 
 ```
 浏览器 SPA ──HTTPS──▶ 网关（TLS、反向代理）──▶ control/server（登录、授权一次、审计）──内部通道（daemon-spi.md §1）──▶ L5 daemon
 前端仓库 AirCLI-Web ──构建（Node，仅构建期）──▶ dist ──tools/websync──▶ internal/webui/site ──embed
 ```
 
+#### 11.1.1 规划（未实现）：网页插件扩展
+
 | 项 | 内容 |
 |---|---|
-| 层与包 | L6 `internal/control/server`、`internal/webui`、`webui/plugin`；daemon 侧新增 L4.1 `app/plugin` |
-| 依赖的接口 | 只有 `api`（op 表）与 `apiclient`；桥不 import `app/*`、`domain/*` |
-| 页面包 | `service`、`secret`、`monitor`、`notify`、`gateway`（`gateway.site.*`、`gateway.apply`、`gateway.status`）、`cert`、`identity` |
-| 新 op | `plugin.install/remove/enable/disable/list/show` |
-| 新表 | `plugins` |
-| 新 CLI | `airctl plugin …`、`airctl ctl-service` |
-| 线协议变化 | 无：网页渠道就是 `acting.via=web`；敏感写操作带确认串（确认档 `Spec.Confirm`，控制服务检查） |
-
-### 11.2 要点
-
-- **视觉**：全部视觉属性是 CSS 变量，主题只换变量值；令牌三层（原始值 → 语义 → 组件）；内置 `dark`（默认）、`light`、`glass`；`prefers-reduced-motion` 生效；自研组件库 `@aircreach/ui` 独立成包。
-- **布局**：视口固定的应用外壳，组件外框固定、内部分区各自滚动，不做整页瀑布滚动（合适的地方）。
-- **认证**：登录态就是身份。登录由控制服务自己的账号库完成（`control/app/identity`：密码、TOTP 第二因素、会话都在 ctl.db），网关只做 TLS 终止与反向代理，不参与认证；授权在控制服务内按账号本人求值，转发给主机代理时带 `acting.grant`（daemon-spi 7.4）；主机代理只认 root 与控制服务内部通道。网页可以做全部正常操作，敏感操作用轻量确认（确认档），第一阶段只读是排期范围。
-- **插件**：不带 `allow-same-origin` 的沙箱 iframe、每个插件路径独立 CSP、`postMessage` 桥、清单里的 op 白名单；宿主与桥各查一次白名单，以当前用户的权限执行，写操作审计带插件 id；安装与启用只能由管理员在本机命令行做。
-- **性能**：路由级代码分割、虚拟列表、骨架屏、图片懒加载；首屏 JS ≤ 120 KiB（gzip）等预算由构建脚本检查。
-- **国际化**：与 CLI、通知共用同一个消息目录（Go 侧嵌入文件），前端运行时从桥取，不留副本。
-- **两个仓库对齐**：git 子模块固定前端提交 + 契约指纹（`modules.md` §13.11、§14.1）；不设版本兼容层。
-
-### 11.3 对既有设计的影响（实现时一并改）
-
-- `internal/archtest/layers.go`：`internal/webui` 行的允许列表加入 `internal/webui`（子包互引）。
-- 配置：`web` 段与 `dev.web_assets_dir`（`modules.md` §12 的 `Config` 增加）。
+| 层与包 | `internal/control/app/plugin`、`internal/webui/plugin` |
+| 新 op / 表 / CLI | `plugin.install/remove/enable/disable/list/show`；表 `plugins`；`airctl plugin …` |
+| 安全边界 | 无 `allow-same-origin` 沙箱 iframe、独立 CSP、`postMessage` 桥与白名单鉴权；安装与启用仅限管理员执行 |
 
 ---
 
-## 12. 规划（未实现）：三个后续事项
+## 12. 规划（未实现）：自动化在线升级与文档站
 
-> 状态：**设计，未实现**。细节在 `modules.md` §14–§16，表与 op 变化在 `schema.md` §4.8。
+> 状态：**设计，未实现**。
 
-| 事项 | 层与位置 | 依赖的接口 | 新 op / CLI / 表 | 做什么 |
-|---|---|---|---|---|
-| 前后端接口契约（modules.md §14） | L0 `api.Spec.Result`、L0 `internal/contract`（生成物与指纹）；开发工具 `tools/apigen`；控制服务分派器校验 | `api.Ops`、各模块 op 表、设置目录 | `GET /api/contract`、`X-AirCreach-Contract`；无新表 | 契约生成 TS 类型 + 内容指纹；生成物与代码一致（测试）、页面连接时与每个请求都校验，不一致就拒绝；**不设版本号** |
-| 升级通道（modules.md §15） | L4.1 `app/install` 的 `Upgrade`；组合根注入探针 | `port.Snapshots`、`spi.Files`、`spi.Units`、新增 `port.DaemonProbe`（`cmd` 用 `apiclient` 实现） | `airctl admin upgrade`；无新表 | 预检（影子运行）→ 快照 → 落地 → 重启（socket 由 systemd 保持）→ 健康检查 → 失败自动回滚 |
-| 文档站（modules.md §16） | 文档与脚本，不进 Go 分层 | mdBook | `scripts/docs.sh`；`TestDocsSummary` | 推荐 mdBook；部署方式待定 |
-
-### 12.1 与"开发阶段不留兼容"的关系
-
-- 前后端同一个二进制，契约不一致就是构建错误；升级是"重启 + 健康检查 + 回滚"，没有数据迁移，代码里没有任何旧格式的处理分支。
-- 所有"版本"都用**内容指纹**表达（契约指纹、schema 指纹）：只有"一样/不一样"，没有"新/旧"，所以也不需要版本比较代码。
+| 事项 | 说明 |
+|---|---|
+| 自动化在线升级通道 | 在 `app/install` 新增预检、影子验证、自动回滚流程（`airctl admin upgrade`）；当前版本使用 `airctl admin install` + `airctl admin rollback` 手动升级回滚。 |
+| 静态文档站（mdBook） | 通过 `scripts/docs.sh` 与 `TestDocsSummary` 将架构与规格文档构建为静态站。 |
 
 ---
 

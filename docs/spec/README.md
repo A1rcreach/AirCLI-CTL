@@ -9,10 +9,10 @@
 | D3 | 客户端以调用者身份连控制服务的 socket，SO_PEERCRED 认人；不经 sudo 跳转 |
 | D4 | modernc.org/sqlite（纯 Go，`CGO_ENABLED=0`） |
 | D5 | 主机代理常驻，socket 激活（`Accept=no`，`Type=notify`） |
-| D6 | 路径解析只用 `openat2`（服务器内核 7.0.0-1020-oracle） |
-| D7 | 审计链头哈希定期写 journald |
-| D8 | CLI 用 cobra |
-| D9 | 合并重复命令（bot→user --kind bot，列表合一），不留别名；apt 安装保留且仅管理员 |
+| D6 | 路径解析统一使用 `openat2`（要求 Linux 内核 ≥ 5.6） |
+| D7 | 审计链头哈希定期写入 journald |
+| D8 | CLI 基于 cobra 实现 |
+| D9 | 统一合并同义命令（如 `host-user --kind bot` 替代独立子命令），不保留兼容别名；`apt install` 保留且仅限管理员使用 |
 
 文件：
 

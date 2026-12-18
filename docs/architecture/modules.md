@@ -15,13 +15,16 @@
 7. 其余模块：契约 api、identity、journal、dispatch、wiring、daemon、account/sshkey/sshd/settings/system/audit/install、客户端、网关与证书、事件流
 8. 实现清单（host 与 adapter）
 9. 两层审计（exec_log 与控制服务 audit）
-10. 备份（backup，规划）
-11. 可观测性（metrics，规划）
+10. 定时自动备份（backup，规划）
+11. 内部统一指标（metrics，规划）
 12. 环境隔离（config，规划）
-13. 网页前端（webui，规划）
-14. 前后端接口契约（规划）
-15. airctl 自身的升级通道（规划）
-16. 文档站（规划）
+13. 网页控制台（webui）
+14. 前后端接口契约
+15. 自动化在线升级通道（规划）
+16. 静态文档站（规划）
+17. 多节点、遥测与临时提权（node / telemetry / jit）
+18. 业务单点登录与 OIDC（sso）
+19. 主机防火墙与外发通道（nftables / webhook）
 
 ---
 
@@ -56,11 +59,11 @@
 
 ```go
 type Origin string      // "managed" | "adopted" | "registered"
-type RuntimeKind string // "systemd" | "docker" | "kube"
+type RuntimeKind string // "systemd" | "docker"
 
 type Spec struct {
 	Name        string       `json:"name"`    // [a-z][a-z0-9-]{0,47}，不得为 airctl / airctl-*
-	Home        string       `json:"home,omitempty"`  // 服务根名（managed 与收养的 systemd 服务必填，缺省 services）；Docker/Kube 收养与登记没有目录
+	Home        string       `json:"home,omitempty"`  // 服务根名（managed 与收养的 systemd 服务必填，缺省 services）；Docker 收养与登记没有目录
 	Group       string       `json:"group,omitempty"` // 根的 pattern 有 {group} 时的分组路径
 	Description string       `json:"description"`
 	Runtime     RuntimeSpec  `json:"runtime"` // 运行时变体：kind + 该运行时的字段
@@ -73,16 +76,6 @@ type RuntimeSpec struct {
 	Kind    RuntimeKind  `json:"kind"`
 	Systemd *SystemdSpec `json:"systemd,omitempty"` // kind=systemd 时必填
 	Docker  *DockerSpec  `json:"docker,omitempty"`  // kind=docker 时必填（registered、adopted，或 managed：airctl 创建的容器，§1.9）
-	Kube    *KubeSpec    `json:"kube,omitempty"`    // kind=kube 时必填（只 registered 或 adopted：airctl 从不创建工作负载）
-}
-
-// KubeSpec 是服务的 Kubernetes 工作负载：namespace、kind（deployment|statefulset|daemonset）、
-// name、UID（对象身份，生命周期与扩展步骤的 expect）以及 start 恢复的副本数
-// （Deployment/StatefulSet：收养时的副本数，至少 1，此后随 scale；DaemonSet 为 0）。
-// 契约不能改它，只有 scale 改副本数；工作负载被删掉重建（UID 变了）要重新收养。
-type KubeSpec struct {
-	Namespace, Kind, Name, UID string
-	Replicas                   int
 }
 
 // DockerSpec 是服务的容器：名字、完整 ID（生命周期步骤的 expect，即对象身份；
@@ -205,8 +198,8 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 | `service.restore` | admin-only | 写 / critical | Docker 容器服务（接管的，或已安装的 managed）：计划步骤 `service.ext` `restore`（不可撤销，独占计划）；归档必须来自容器当前的镜像 |
 | `service.template.list` | role-read | 读 | 内置的受管容器模板（只读数据；`service.create` 用它的契约） |
 | `service.compose.history`；`service.compose.show`；`service.compose.import`；`service.compose.set` | role-read；service-op；service-op（写 / standard）；admin-only（写 / critical） | | compose 项目文件的版本（ctl.db `compose_versions`）；set 发计划步骤 `service.ext` `compose.write`，提交后同一事务记版本 |
-| `service.adopt` | admin-only | 写 / critical | 把已 create、未 install 的 managed 记录绑到一个候选 unit（`source=unit`、`ref`）：先 `dry_run` 得到将记录的契约与 `preview` 摘要（sha256(Digest + origin + revision)），再带 `preview` 提交；没有 preview 为 `AIR-INVALID`，摘要不符（记录或 unit 变了）为 `AIR-CONFLICT`；候选被排除（airctl 自己的 unit）为 `AIR-SAFETY-CHECK`；只改 ctl.db，登记随 install。容器（`source=container`）不需要先 create：dry run 经 `state.candidates` 解析 ID、`state.object` 读重启策略与相位，期望运行态取当前相位（running/starting/degraded/paused 为 running，其余 stopped），preview = sha256(Digest:state:revision)；提交时新建 adopted 记录并在同一 plan 里 `service.register`；同名的 docker 记录已在（容器被重建、身份漂移）就换绑到新 ID（重启策略沿用记录的）；收养的容器 install/uninstall/backup 一律 `AIR-CONFLICT`，`service delete` 释放它（只忘记登记，容器不动）。工作负载（`source=workload`，`ref.kind=kube`）同容器：dry run 解析 UID 与副本数（0 记为 1，期望运行态 stopped），被 GitOps 工具管理的为 `AIR-SAFETY-CHECK`（只能登记），同名记录在而 UID 变了就换绑；`service delete` 释放它（工作负载不动）。进程（`source=process`，参数 `process{pid,start}` 与要保留的环境变量名 `env`）：dry run 经 `state.process` 取快照，契约为 managed systemd 服务——argv[0] 换成 exe、其余参数原样，工作目录必须在服务目录内（否则 `AIR-INVALID`），运行身份是进程的账号，只保留所列变量（疑似秘密的名字被契约校验拒绝，要求改用 secret:// 凭据），监控端口取进程树监听的端口；结果另带进程快照（含 start，CLI 真跑时回填）、将安装的 unit 文本与交接说明（停机窗口、原日志文件、失败时原样拉起）；preview = sha256(Digest:pid:start:revision)。提交是一个计划：`service.register` → `unit.dropin.apply` → `service.enable` → `process.stop`（expect pid:start）→ `service.start`，任一步失败整组回滚并拉起原进程。名字不存在则新建记录；已存在则必须是已 create 未 install 的 managed 记录，且 argv、工作目录、运行身份与进程一致（`AIR-CONFLICT`），这是需要 run-as 等批准的契约的路径（新建记录需要批准时真跑为 `AIR-DENIED`，dry run 在 notes 里说明）；进程不可收养为 `AIR-SAFETY-CHECK` |
-| `service.register` | admin-only | 写 / standard | `service.register`（`ref` 必填）；工作负载（`ref.kind=kube`）给 namespace/kind/name，控制服务从候选解析 UID、从观测读副本数写进契约（GitOps 管理的也可以登记）；容器（`ref.kind=docker`）只给名字，控制服务从 `state.candidates` 解析完整 ID 写进契约，找不到为 `AIR-NOT-FOUND`，同一容器已有服务为 `AIR-CONFLICT`，带运行身份为 `AIR-INVALID` |
+| `service.adopt` | admin-only | 写 / critical | 把已 create、未 install 的 managed 记录绑到一个候选 unit（`source=unit`、`ref`）：先 `dry_run` 得到将记录的契约与 `preview` 摘要（sha256(Digest + origin + revision)），再带 `preview` 提交；没有 preview 为 `AIR-INVALID`，摘要不符（记录或 unit 变了）为 `AIR-CONFLICT`；候选被排除（airctl 自己的 unit）为 `AIR-SAFETY-CHECK`；只改 ctl.db，登记随 install。容器（`source=container`）不需要先 create：dry run 经 `state.candidates` 解析 ID、`state.object` 读重启策略与相位，期望运行态取当前相位（running/starting/degraded/paused 为 running，其余 stopped），preview = sha256(Digest:state:revision)；提交时新建 adopted 记录并在同一 plan 里 `service.register`；同名的 docker 记录已在（容器被重建、身份漂移）就换绑到新 ID（重启策略沿用记录的）；收养的容器 install/uninstall/backup 一律 `AIR-CONFLICT`，`service delete` 释放它（只忘记登记，容器不动）。进程（`source=process`，参数 `process{pid,start}` 与要保留的环境变量名 `env`）：dry run 经 `state.process` 取快照，契约为 managed systemd 服务——argv[0] 换成 exe、其余参数原样，工作目录必须在服务目录内（否则 `AIR-INVALID`），运行身份是进程的账号，只保留所列变量（疑似秘密的名字被契约校验拒绝，要求改用 secret:// 凭据），监控端口取进程树监听的端口；结果另带进程快照（含 start，CLI 真跑时回填）、将安装的 unit 文本与交接说明（停机窗口、原日志文件、失败时原样拉起）；preview = sha256(Digest:pid:start:revision)。提交是一个计划：`service.register` → `unit.dropin.apply` → `service.enable` → `process.stop`（expect pid:start）→ `service.start`，任一步失败整组回滚并拉起原进程。名字不存在则新建记录；已存在则必须是已 create 未 install 的 managed 记录，且 argv、工作目录、运行身份与进程一致（`AIR-CONFLICT`），这是需要 run-as 等批准的契约的路径（新建记录需要批准时真跑为 `AIR-DENIED`，dry run 在 notes 里说明）；进程不可收养为 `AIR-SAFETY-CHECK` |
+| `service.register` | admin-only | 写 / standard | `service.register`（`ref` 必填）；容器或 Compose 项目（`ref.kind=docker`）传入名称或项目名，控制服务从 `state.candidates` 解析完整对象标识写入契约，找不到返回 `AIR-NOT-FOUND`，同一对象已有服务记录返回 `AIR-CONFLICT`，带运行身份参数返回 `AIR-INVALID` |
 | `service.candidates` | admin-only | 读 | 读 `state.candidates`：各就绪运行时里还没有服务记录的对象（systemd：非模板的 .service；docker：全部容器；process：可收养的进程树，见 daemon-spi 7.5），带不可收养原因 |
 | `service.run_as.grant/revoke`、`service.sandbox.grant/revoke` | admin-only | 写 / critical | 只改 ctl.db |
 | `service.redeliver` | internal | 写 / standard | 见 §4.4 的重投递 |
@@ -215,7 +208,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 
 - 每个写请求一个 ctl.db 事务；需要改机器的在 plan 提交后才落库（`Finish` 结算）。业务事件 `service.*`（`reconcile.BusinessKinds`）在提交后发出。
 - 收编服务的 uninstall 由操作者选择是否重启：`restart` 对收编服务必填，缺省为 `AIR-INVALID`，什么都不做；`true` 时原来在运行的单元在同一个 plan 里按厂商配置重启；`false` 时运行中的进程带着 airctl 的配置直到下次重启（结果消息写明）。managed 服务带 `restart: true` 为 `AIR-INVALID`。CLI `airctl service uninstall NAME [--restart|--no-restart]`：两个都给是用法错误；都没给时先查 `service.show`，收编服务在终端里问“卸载后按厂商配置重启？[y/N]”，标准输入不是终端或带 `--yes` 时以用法错误退出（退出码 2）。
-- 容器服务只观测：所有动作的能力都是“不支持”（原因写明 airctl 只观测容器），登记来源的服务本来也拒绝生命周期写（`AIR-CONFLICT`）。日志来自 Engine API（多路复用帧，游标 `<unix 纳秒>:<同一纳秒已交付行数>`），采样来自一次性 stats。
+- 仅登记（`registered`）的容器服务只作观测，其生命周期写操作返回 `AIR-CONFLICT`；受管与收养的容器服务可按当前相位与能力描述符执行生命周期与扩展操作（详见 §1.6 与 §1.9）。日志来自 Engine API（多路复用帧，游标 `<unix 纳秒>:<同一纳秒已交付行数>`），采样来自一次性 stats。
 - 内置服务：`service.builtin.list` 列出 `Builtins`（`ctl`）的 unit、状态与管理命令，见 §7.8.1。
 
 ### 1.6 主机代理侧
@@ -226,12 +219,12 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 - `app/plan.Lifecycle`（`service.start/stop/restart/reload/enable/disable`，target 是服务名）：按登记的 `ref` 选后端，`Describe` 复核对象级能力（unit 不存在、masked、没有 ExecReload=），记 `spi.Inverse` 的撤销步骤（journal kind `plan.service.<action>`，载荷是 `spi.Ref`）后 `Act`；start/restart 后不是 running/starting 即失败。相位门槛只在控制服务检查（计划发出时的快照），主机代理不重复。主机代理和控制服务自己的 unit 由 `service.register` 的底线拒绝登记。
 - 观测：`spi.Backend.Observe(Ref)` 返回 `Observation`（Present、`Native.Systemd`：LoadState、LoadError、ActiveState、SubState、UnitFileState、FragmentPath、DropIns、ExecStart、User、Group、WorkingDir、MainPID、NRestarts、ExecMainStatus、CanReload；Artifact）。`host/systemd.Backend` 读 D-Bus 属性，`DropIns` 不含 airctl 自己的片段，`Artifact` 是 airctl 的 drop-in 原文。`app/observe` 用 `machine.SystemdPhase` 得出相位，把 `Describe` 的能力按相位收紧后放进 `state.service`；它每 `ProbeEvery` 探测一次各运行时，状态变化时发 `host.runtime_changed`。Backend 的写只有 `Act`，只由生命周期执行器调用。
 - Docker 后端（`host/docker`，Engine API over unix socket，配置 `runtimes.docker.socket`，默认 `/var/run/docker.sock`）：版本协商 T = max(1.41, MinAPIVersion)，T 高于引擎 ApiVersion 为 unreachable；四态 not_installed（无 socket 且 D-Bus 上没有 docker.service/docker.socket）、stopped（unit 在但都不活动）、unreachable（ping 失败、权限不足、引擎太旧）、ready，判断不看 PATH。`Watch` 订阅 `/events`（容器与主机代理事件，忽略 exec_* ），没有 socket 时用 inotify 等 socket 出现；订阅断开按退避重订，每次重订发一次 `runtime.object_changed`（主题是运行时）让 reconcile 补一轮。`Start`/`Stop` 经 D-Bus 启停 docker.service（plan 意图 `runtime.start`，撤销是停止，启动后必须重新探测为 ready）。`state.runtimes` 每次现探测（状态变化发 `host.runtime_changed`），`state.docker.inventory` 读镜像、网络与卷。
-- 引擎 flavor 与可配置端点（S7）：`runtimes.docker.socket` 可指向 Podman 的 API 服务（rootful `/run/podman/podman.sock`），`runtimes.docker.engine_unit`/`socket_unit`（默认 docker.service/docker.socket，Podman 为 podman.service/podman.socket）是探测四态与 `runtime start` 用的 unit，`runtimes.docker.daemon_json`（默认 `/etc/docker/daemon.json`）是引擎配置文件。探测从 `/version` 的 Components 识别 Podman（名为 `Podman Engine`）：`state.runtimes` 的 `flavor=podman`，协商下限为 1.40（Docker 为 1.41），`unsupported` 列出 podman 没有的 runtime 级扩展及原因（engine.show/preview/set），服务级的 logs.clear 在描述符里置灰。Quadlet（.container/.pod/.kube 经 systemd 生成器变成普通 unit）按 systemd 服务登记或收养（`service adopt --unit NAME.service`），不经 Docker 运行时。
-- 网络与卷（S7）：runtime 级扩展 network.create/remove、volume.create/remove（管理员；删卷确认档 critical）与服务级 network.connect/disconnect（service-op）；删除前自己检查使用者（网络的 Containers、容器列表里的卷挂载），引擎自带网络（bridge/host/none/podman）不删。列表读只有一个：`runtime.docker.inventory`（admin-only，与其余 runtime 级读同级：它列出整台机器的容器名，成员无权，也不进 member 内置模板），带给删除确认的信息——网络：驱动、范围、是否 internal、是否引擎自带（`builtin`）、创建时间、标签、选项、地址池、正在使用的容器名（同 network.remove 的判据：引擎 inspect 的 Containers）；卷：驱动、范围、挂载点、创建时间、标签、选项、挂载它的容器名（同 volume.remove 的判据：含已停止的容器）。没有另起的 list/show 扩展；Docker 与 Podman 兼容层同一条路径。
-- 引擎配置（S7）：engine.show/preview（读）与 engine.set（写，管理员，critical）。只改白名单键（live-restore、log-driver、log-opts.max-size/max-file、max-concurrent-downloads/uploads、shutdown-timeout、registry-mirrors、dns、debug），其余键原样保留；写文件（fsx，不跟随符号链接，保留权限与属主）后经 D-Bus 重启引擎 unit 并等引擎应答，起不来则写回原文件再重启并报 AIR-SERVICE-FAILED；撤销载荷是原文件内容，撤销时文件已一致且引擎应答则不重启。预演的警告按“当前”是否开了 live-restore 选消息键（本次重启才打开的 live-restore 不保护本次重启）。
-- 容器终端（S7）：`service.ext.docker.exec` 是唯一的会话扩展（`ExtDescriptor.Session`，操作 `Stream`+`Session`）：高危、管理员、critical。控制服务授权后写审计 intent（会话打开），另拨一条链路连接以自己的身份发 `session.exec`（internal），两头转发帧；主机代理经 `spi.Terminal`（Docker 后端：`POST /containers/{id}/exec`，`/exec/{id}/start` 升级为原始流，没有终端时按 8 字节头分 stdout/stderr，`/exec/{id}/resize`，结束后读 `/exec/{id}/json` 的退出码）运行，第一帧给容器 ID，空闲 30 分钟或满 8 小时结束。会话结束时控制服务写审计 result（会话关闭）：容器、用户、是否终端、命令（`audit.Command`：脱敏、截到 256 字节）、结束原因、退出码、双向字节数、时长；输入输出内容不记录。会话独占它的连接，结束即关闭；会话外的 `session.input` 两个平面都拒绝（`AIR-DENIED`，原因词 `outside-session`，审计 deny）。网页经会话通道（`GET /api/session/channel` 的 WebSocket，`control/server/channel.go`）承载同一个会话：它只是传输适配——第一条消息是会话请求，交给同一个分派器（授权、critical 确认、审计），之后的消息经 `module.WithInbound` 作为 `session.input` 帧读入；Origin 必须是控制台自己，每条输入帧与每次保活重新核对登录凭据。
-- Compose 项目（S7）：一个 compose 项目可以作为服务登记（外部，只读）或接管（来源 `compose`，规格只写项目名 `DockerSpec.Project`，受管创建拒绝）。只经 Engine API，不调用 compose 命令，AirCreach 不负责把项目拉起。成员是带 `com.docker.compose.project=<名字>` 标签的容器，一次性运行（`oneoff=True`）不算；相位按成员聚合（全跑 running、部分 degraded、全停 stopped）。组操作：start 按 compose 服务名的顺序启动没在跑的成员，stop 反序停在跑的，restart 全部重启；enable/disable 不支持（重启策略属于 compose 文件），reload 不支持。日志合并各成员、每行前缀 `<容器> | `、共用一个游标；统计为在跑成员之和。扩展：`compose.show`（成员与状态，公开只读）、`compose.files`（按 `com.docker.compose.project.config_files` 标签读文件，不跟随符号链接，每个 ≤1 MiB、最多 8 个；`Raw` 读，服务操作级）、`compose.write`（只作计划步骤，可撤销，保留属主与权限）、`compose.rebuild`（逐个按各自配置重建成员，失败的成员由 recreate 自行恢复并停在那里，不可撤销）。项目文件的文本按版本存在 ctl.db 的 `compose_versions`（随服务删除）：`service.compose.history`（公开只读）、`service.compose.show`（含文本，服务操作级）、`service.compose.import`（读机器上的现状，内容变了才记新版本；登记的项目也可以）、`service.compose.set`（只对接管的项目；管理员、critical，因为 compose 文件能挂载宿主机；必须基于当前最新版本 `expect_version`，写文件的计划提交后在同一事务记版本）。写入文件不会自动重新拉起项目。Podman 上 compose.write/rebuild 不提供（只读）。
-- 备份还原、镜像更新提示、内置模板（S7）：`service.backup` 对 Docker 容器服务写一个 tar.gz（`<归档目录>/<服务>/<服务>-<UTC 时间>.tar.gz`，root 0600）：第一项 `container.json`（容器名、ID、镜像、inspect 的 Config 与 HostConfig 原样、所含挂载），之后每个挂载一项（引擎 `GET /containers/{id}/archive?path=<挂载点>` 的 tar，单个 ≤4 GiB，最多 16 个）；先写临时文件再改名。`backup.list`（公开只读）列出归档。`service.restore` 先核对镜像与挂载点，容器在跑则先停，按挂载 `PUT /containers/{id}/archive?path=<挂载点的上级>` 写回（归档里的文件覆盖同名文件，归档外的文件保留——引擎 API 不能删文件），再按原状态启动；容器规格只用于核对（镜像不同为 `AIR-CONFLICT`，先按归档的镜像重建），不据此重建容器。崩溃时 restore 视为未完成（重做无害）。`image.check`（公开只读）比较引擎里该镜像的 RepoDigests 与 `GET /distribution/<镜像>/json` 的摘要，`update` 为仓库有不同摘要；按摘要固定的镜像不适用；Podman 不提供。内置模板 `service.template.list`：nginx、redis、registry（固定大版本，端口除 nginx 外只绑 127.0.0.1，数据放服务目录下的 bind 挂载），CLI `service template list ID` 输出契约 JSON 供 `service create NAME --from-file`。
+- 引擎 flavor 与可配置端点：`runtimes.docker.socket` 可指向 Podman 的 API 服务（rootful `/run/podman/podman.sock`），`runtimes.docker.engine_unit`/`socket_unit`（默认 docker.service/docker.socket，Podman 为 podman.service/podman.socket）是探测四态与 `runtime start` 用的 unit，`runtimes.docker.daemon_json`（默认 `/etc/docker/daemon.json`）是引擎配置文件。探测从 `/version` 的 Components 识别 Podman（名为 `Podman Engine`）：`state.runtimes` 的 `flavor=podman`，协商下限为 1.40（Docker 为 1.41），`unsupported` 列出 podman 没有的 runtime 级扩展及原因（engine.show/preview/set），服务级的 logs.clear 在描述符里置灰。Quadlet（.container/.pod/.kube 经 systemd 生成器变成普通 unit）按 systemd 服务登记或收养（`service adopt --unit NAME.service`），不经 Docker 运行时。
+- 网络与卷：runtime 级扩展 network.create/remove、volume.create/remove（管理员；删卷确认档 critical）与服务级 network.connect/disconnect（service-op）；删除前自己检查使用者（网络的 Containers、容器列表里的卷挂载），引擎自带网络（bridge/host/none/podman）不删。列表读只有一个：`runtime.docker.inventory`（admin-only，与其余 runtime 级读同级：它列出整台机器的容器名，成员无权，也不进 member 内置模板），带给删除确认的信息——网络：驱动、范围、是否 internal、是否引擎自带（`builtin`）、创建时间、标签、选项、地址池、正在使用的容器名（同 network.remove 的判据：引擎 inspect 的 Containers）；卷：驱动、范围、挂载点、创建时间、标签、选项、挂载它的容器名（同 volume.remove 的判据：含已停止的容器）。没有另起的 list/show 扩展；Docker 与 Podman 兼容层同一条路径。
+- 引擎配置：engine.show/preview（读）与 engine.set（写，管理员，critical）。只改白名单键（live-restore、log-driver、log-opts.max-size/max-file、max-concurrent-downloads/uploads、shutdown-timeout、registry-mirrors、dns、debug），其余键原样保留；写文件（fsx，不跟随符号链接，保留权限与属主）后经 D-Bus 重启引擎 unit 并等引擎应答，起不来则写回原文件再重启并报 AIR-SERVICE-FAILED；撤销载荷是原文件内容，撤销时文件已一致且引擎应答则不重启。预演的警告按“当前”是否开了 live-restore 选消息键（本次重启才打开的 live-restore 不保护本次重启）。
+- 容器终端：`service.ext.docker.exec` 是唯一的会话扩展（`ExtDescriptor.Session`，操作 `Stream`+`Session`）：高危、管理员、critical。控制服务授权后写审计 intent（会话打开），另拨一条链路连接以自己的身份发 `session.exec`（internal），两头转发帧；主机代理经 `spi.Terminal`（Docker 后端：`POST /containers/{id}/exec`，`/exec/{id}/start` 升级为原始流，没有终端时按 8 字节头分 stdout/stderr，`/exec/{id}/resize`，结束后读 `/exec/{id}/json` 的退出码）运行，第一帧给容器 ID，空闲 30 分钟或满 8 小时结束。会话结束时控制服务写审计 result（会话关闭）：容器、用户、是否终端、命令（`audit.Command`：脱敏、截到 256 字节）、结束原因、退出码、双向字节数、时长；输入输出内容不记录。会话独占它的连接，结束即关闭；会话外的 `session.input` 两个平面都拒绝（`AIR-DENIED`，原因词 `outside-session`，审计 deny）。网页经会话通道（`GET /api/session/channel` 的 WebSocket，`control/server/channel.go`）承载同一个会话：它只是传输适配——第一条消息是会话请求，交给同一个分派器（授权、critical 确认、审计），之后的消息经 `module.WithInbound` 作为 `session.input` 帧读入；Origin 必须是控制台自己，每条输入帧与每次保活重新核对登录凭据。
+- Compose 项目：一个 compose 项目可以作为服务登记（外部，只读）或接管（来源 `compose`，规格只写项目名 `DockerSpec.Project`，受管创建拒绝）。只经 Engine API，不调用 compose 命令，AirCreach 不负责把项目拉起。成员是带 `com.docker.compose.project=<名字>` 标签的容器，一次性运行（`oneoff=True`）不算；相位按成员聚合（全跑 running、部分 degraded、全停 stopped）。组操作：start 按 compose 服务名的顺序启动没在跑的成员，stop 反序停在跑的，restart 全部重启；enable/disable 不支持（重启策略属于 compose 文件），reload 不支持。日志合并各成员、每行前缀 `<容器> | `、共用一个游标；统计为在跑成员之和。扩展：`compose.show`（成员与状态，公开只读）、`compose.files`（按 `com.docker.compose.project.config_files` 标签读文件，不跟随符号链接，每个 ≤1 MiB、最多 8 个；`Raw` 读，服务操作级）、`compose.write`（只作计划步骤，可撤销，保留属主与权限）、`compose.rebuild`（逐个按各自配置重建成员，失败的成员由 recreate 自行恢复并停在那里，不可撤销）。项目文件的文本按版本存在 ctl.db 的 `compose_versions`（随服务删除）：`service.compose.history`（公开只读）、`service.compose.show`（含文本，服务操作级）、`service.compose.import`（读机器上的现状，内容变了才记新版本；登记的项目也可以）、`service.compose.set`（只对接管的项目；管理员、critical，因为 compose 文件能挂载宿主机；必须基于当前最新版本 `expect_version`，写文件的计划提交后在同一事务记版本）。写入文件不会自动重新拉起项目。Podman 上 compose.write/rebuild 不提供（只读）。
+- 备份还原、镜像更新提示、内置模板：`service.backup` 对 Docker 容器服务写一个 tar.gz（`<归档目录>/<服务>/<服务>-<UTC 时间>.tar.gz`，root 0600）：第一项 `container.json`（容器名、ID、镜像、inspect 的 Config 与 HostConfig 原样、所含挂载），之后每个挂载一项（引擎 `GET /containers/{id}/archive?path=<挂载点>` 的 tar，单个 ≤4 GiB，最多 16 个）；先写临时文件再改名。`backup.list`（公开只读）列出归档。`service.restore` 先核对镜像与挂载点，容器在跑则先停，按挂载 `PUT /containers/{id}/archive?path=<挂载点的上级>` 写回（归档里的文件覆盖同名文件，归档外的文件保留——引擎 API 不能删文件），再按原状态启动；容器规格只用于核对（镜像不同为 `AIR-CONFLICT`，先按归档的镜像重建），不据此重建容器。崩溃时 restore 视为未完成（重做无害）。`image.check`（公开只读）比较引擎里该镜像的 RepoDigests 与 `GET /distribution/<镜像>/json` 的摘要，`update` 为仓库有不同摘要；按摘要固定的镜像不适用；Podman 不提供。内置模板 `service.template.list`：nginx、redis、registry（固定大版本，端口除 nginx 外只绑 127.0.0.1，数据放服务目录下的 bind 挂载），CLI `service template list ID` 输出契约 JSON 供 `service create NAME --from-file`。
 - 运行时后端以 Linux `systemd` 与 `Docker/Compose` 为核心。
 
 ### 1.7 依赖规则
@@ -261,8 +254,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 - **能力折叠**：`Capabilities.Ext` 是后端报告的每个扩展现在能否做、为什么，控制服务再折入记录的限制：登记（registered）的服务扩展写一律不可（读保留）；受管服务未安装时全部不可；受管容器的 `Replaces` 扩展不可（用 install/uninstall）。`PlanOnly` 的扩展不出现在能力里。
 - **受管容器**（`origin=managed`、`runtime=docker`）：契约写镜像、命令、普通环境变量（像密钥的名字一律 `AIR-SAFETY-CHECK`）、用户、端口、挂载（bind 的源相对服务目录，安装时创建；volume 是卷名），容器名就是服务名。`service install` = 一个计划 [`service.register`（建服务目录与 bind 目录）, `service.ext docker create`（要求镜像已在本机，带标签 `airctl.service=<名字>`，创建后启动）]；`service uninstall` = 只有 `service.ext docker remove`（final，保留卷、记录与目录）。已安装的受管容器改契约后要 uninstall 再 install。`service export` 把它渲染成 `docker run` 命令和 compose 文本，只读。
 - **Docker 的 enable/disable** 是重启策略：enable = `unless-stopped`，disable = `no`；记录里的 `Restart` 同步更新，不算漂移。撤销 disable 设回 `unless-stopped`（已知限制：原来是 `always` 时不还原成 `always`）。
-- **Kubernetes 扩展**：`scale`（写，normal，可撤销：撤销设回原副本数；1–1000，0 用 stop；成功后控制服务把记录的 `Replicas` 同步成新值，随计划的 `service.register` 送到主机代理登记）、`pods`、`related`（选中它的 Service 与指向这些 Service 的 Ingress）、`hpa`、`history`（ReplicaSet 或 ControllerRevision 的修订，新的在前）、`rollout.undo`（只限 Deployment，必须给出修订号，high/final：JSON patch 先 test UID 再替换 `/spec/template`，崩溃恢复按模板是否一致判断是否已生效）。面板 `kube.pods`、`kube.related`、`kube.hpa`、`kube.history`。
-- **契约测试**：world `TestExtensionsMatchBackend` 检查后端 `docker.ObjectExtensions`、`kube.ObjectExtensions` 与契约里各自运行时的服务作用域扩展完全一致；`TestExtensionClasses` 检查每个生成操作的类别与确认方式、前缀通配与"final 必须独占计划"。
+- **契约测试**：world `TestExtensionsMatchBackend` 检查后端 `docker.ObjectExtensions` 与契约里运行时的服务作用域扩展完全一致；`TestExtensionClasses` 检查每个生成操作的类别与确认方式、前缀通配与"final 必须独占计划"。
 
 ---
 
@@ -309,7 +301,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 ### 2.5 数据模型
 
 - `access_roles(name, builtin, note, current_version, created_by, created_at)`：建库时插入内置行 `admin`（`current_version` 为 NULL，没有版本）与 `member`（`current_version=1`）；CHECK 约束保证只有 `admin` 没有生效版本。
-- `access_role_versions(role, version, rules, digest, source, template_digest, created_by, created_at)`，主键 `(role, version)`，外键到 `access_roles`（自定义角色删除时级联）；`source` ∈ managed/edit/reset/rollback；触发器拒绝任何 UPDATE（版本不可变，`TestVersionsImmutable`）。`rules` 是规范化规则的 JSON（op 与选择器列表排序去重，规则按 JSON 排序去重），`digest` 是它的 sha256；`template_digest` 记下写入时 user 预置模板的摘要（自定义角色为空）。
+- `access_role_versions(role, version, rules, digest, source, template_digest, created_by, created_at)`，主键 `(role, version)`，外键到 `access_roles`（自定义角色删除时级联）；`source` ∈ managed/edit/reset/rollback；触发器拒绝任何 UPDATE（版本不可变，`TestVersionsImmutable`）。`rules` 是规范化规则的 JSON（op 与选择器列表排序去重，规则按 JSON 排序去重），`digest` 是它的 sha256；`template_digest` 记下写入时 `member` 预置模板的摘要（自定义角色为空）。
 - `access_assignments(account, role)`：主键 `(account, role)`，账号删除时级联，`role` 外键到 `access_roles`（还有人持有的角色删不掉）。
 - 规则 `{ops, selector}`：op 只能是 role-read 或 service-op 类（`Class.Delegable`）；通配符只选 service-op；带选择器的规则不能列公开读（`AIR-INVALID`）；Self、Entry、AdminOnly、OwnerOrAdmin、Internal 一律 `AIR-INVALID`，库里伪造的这类规则也不生效（求值先看类别）。选择器按整串精确匹配名字和 kind，不接受模式字符和空串。
 - 内置角色：`admin` 锁死（不能建、改、重置、回滚、删除，`AIR-INVALID`）；`member` 的预置模板 `policy.MemberTemplate` 是全部公开读的显式列表（archtest `TestMemberTemplateIsThePublicReads` 保证与操作表一致，`TestManagedTemplateDigestStable` 钉住摘要），可以 edit、reset（把预置模板发布为新版本）、rollback。不预置任何自定义角色。
@@ -626,22 +618,13 @@ op 全部是 admin-only：`secret.set`、`secret.rotate`（写，standard，Sens
 
 **删除（`secret.delete`）**：有绑定服务则 `AIR-CONFLICT`；否则每个未 retired 的版本发一个 `secret.version.remove` 步骤，提交后删记录。
 
-### 5.5 komari-agent 改造（部署时手动步骤，见 `docs/operations/manual-migration.md`）
-
-1. 新建系统账号：`airctl host-user create komari-agent --kind system`。
-2. 在 komari 面板里为该节点生成新 token，旧 token 作废。
-3. `airctl secret set komari-agent/token`（TTY 输入新 token）。
-4. `service create komari-agent --run-user komari-agent --run-group komari-agent --exec … --credential token=secret://komari-agent/token,deliver=<env:…|arg:…>`；`service run-as grant`（非 ops 身份需要批准）；`service install`。
-5. 销毁旧材料：确认 `/etc/systemd`、`/aircreach/.airctl`、journald 输出里找不到旧 token。
-6. `monitor check komari-agent` 通过。
-
-### 5.6 依赖规则
+### 5.5 依赖规则
 
 - 加密只在主机代理：`spi.Creds.Encrypt` 的调用方是 `app/plan` 的执行器（secret 版本、`cred.seal`、站点私钥）和 `app/linkca`；`Open` 只给 `app/linkca`。控制服务没有任何 `spi` 接口。
 - `host/creds` 经 `execx` 调用 systemd-creds，argv 固定，明文写 stdin，环境变量白名单为空。
 - 任何 API 结果类型不得有名为 `Value`/`Plaintext`/`Token` 的字段（`api` 包反射测试）。
 
-### 5.7 验收标准
+### 5.6 验收标准
 
 1. **秘密不出现扫描**：用随机 32 字节高熵测试值跑 set → bind → install → rotate → uninstall → delete 全流程，之后在以下位置做字节级搜索都找不到该值（也找不到其 base64/hex）：`airctl.db`（含 WAL）、`.airctl/{data,secrets,backups,tmp}` 下除 `.cred` 外的全部文件、`/etc/systemd/system/*`、主机代理 journald 输出、审计表、事件表、通知表、全部 API 响应、崩溃套件留下的 journal 计划。`[harness]`
 2. `.cred` 文件：0600 root，目录 0700；`systemd-creds decrypt` 能还原；服务内 `$CREDENTIALS_DIRECTORY/token` 内容等于测试值，服务以外的用户读不到。`[harness]`
@@ -657,7 +640,7 @@ op 全部是 admin-only：`secret.set`、`secret.rotate`（写，standard，Sens
 
 ### 6.1 职责
 
-给人看的收件箱，在控制服务。生产者（reconcile、monitor、secret、cert、gateway、service 的重投递、policy 的预置模板检查）交草稿；通知存 ctl.db、按受众投递到已启用的**通道**。首个通道是收件箱本身（已读/未读按账号记录），账号经 API、CLI 和网页控制台查看与标记。email 只占通道槽、不实现。告警（阈值、升级、外发）不在范围内。
+给人看的收件箱，在控制服务。生产者（reconcile、monitor、secret、cert、gateway、service 的重投递、policy 的预置模板检查、telemetry 告警）交草稿；通知存 ctl.db、按受众投递到已启用的**通道**。首个通道是收件箱本身（已读/未读按账号记录），账号经 API、CLI 和网页控制台查看与标记；外发通道支持 `webhooks`（`control/adapter/channel/webhook`），`email` 只占通道槽、尚未实现。
 
 主机代理的模块也能产生通知：主机代理的 `module.Notifier` 把草稿作为 `notify.drafted` 事件写进发件箱，控制服务的读取器（§7.9）把它交给收件箱（每个事件键只入库一次）。
 
@@ -670,6 +653,7 @@ op 全部是 admin-only：`secret.set`、`secret.rotate`（写，standard，Sens
 | `internal/control/port`（`NotificationRepo`、`NotifyChannel`） | 控制面端口 |
 | `internal/control/app/notify` | 控制面 L4.1：用例、收件箱、通道投递、清理 |
 | `internal/control/adapter/channel/email` | 空实现，`Deliver` 返回 `fault.Unsupported` |
+| `internal/control/adapter/channel/webhook` | Webhook 外发通道实现 |
 | `internal/cli`（`notify` 命令组）、`internal/control/server`（网页控制台的通知页） | 客户端 |
 
 ### 6.3 关键接口
@@ -731,7 +715,7 @@ ctl.db `notifications`、`notification_reads`、`notification_events`（每个�
 ### 6.6 依赖规则
 
 - 生产者只依赖 `module.Notifier`（各自进程的那一个）；`control/app/notify` 不 import 任何生产者模块。
-- 通道由组合根按控制服务配置 `notify_channels` 构造；启用 `email` → 启动失败，说明未实现（不是静默忽略）。
+- 通道由组合根按控制服务配置构造：`webhooks` 列表启用外发投递；配置启用 `email` 时控制服务启动失败并提示未实现。
 - 通知内容不得含秘密：`Draft.Validate` 拒绝看起来带着秘密的文本。
 
 ### 6.7 验收标准
@@ -1326,34 +1310,29 @@ airctl metrics [--text]
 
 ---
 
-## 13. 规划（未实现）：网页前端（webui）
+## 13. 网页控制台（webui）
 
-### 13.1 职责与现状
+> 网页控制台后端托管（`internal/webui`、`internal/control/server`）及前后端接口契约已实现；插件扩展（`plugin.*`、沙箱 iframe）仍处于规划阶段。
 
-现状（代码）：通知页在控制服务的网页控制台（`internal/control/server`）里，页面只用通知相关的接口（列表、未读数、标已读、标未读），每个都是 `notify.*` op。没有前端框架、没有路由、没有组件结构、没有 OpenAPI，
+### 13.1 职责与架构位置
 
-目标：完整的网页控制台——服务、密钥、监控、通知、网关、认证六个页面包，视觉上是 AirCreach 自己的品牌（见前端仓库 `docs/design/brand.md`），暗色黑色系为默认和主推，并为第三方插件留一个受限的扩展点。
-
-不变的原则：
-- 网页前端是 **L6 客户端模块，与 CLI 平级**；它只通过 L6 的控制服务（`internal/control/server`）把请求翻译成**同一批 op**，经 `apiclient` 发给主机代理；**从不碰数据库**，不在前端或控制服务里做任何授权判断（被拒就显示主机代理给的原因）。
-- 授权仍只在主机代理的唯一策略入口里求值一次。
+网页控制台与 CLI 同为控制服务的前端入口：浏览器中的 React 单页应用（`AirCLI-Web`）通过网关接入控制服务（`internal/control/server`），由控制服务统一完成登录鉴权、RBAC 授权求值与审计后，向主机代理下发操作计划；控制台不直接接触数据库，也不在前端做安全裁决。
 
 ### 13.2 总体结构
 
-```
-浏览器（React SPA，嵌在二进制里）
-   │ HTTP（回环；经 Caddy forward_auth 时由网关终止 TLS）
+```text
+浏览器（React SPA，由 tools/websync 同步并嵌入 internal/webui/site）
+   │ HTTPS（经 Caddy 网关终止 TLS 并反向代理）
    ▼
-airctl ctl-service       ← L6 internal/control/server：控制服务（登录、op 翻译）
-airctl ui                ← L6 internal/webui：本地通知页 + 静态资源 + 插件宿主
-   │ apiclient（unix socket，同一套帧协议）
+airctl ctl-service（internal/control/server：登录、契约检查、RBAC 授权、op 翻译、SSE/WS）
+   │ 内部通道（/run/airctl/api.sock 或 mTLS）
    ▼
-airctld（SO_PEERCRED 身份；委托通道见 §13.7）→ dispatch → 授权一次 → 模块
+airctld（主机代理）→ dispatch → 计划执行与主机观测
 ```
 
 两个仓库：
-- `AirCLI-CTL`（本仓库，Go）：主机代理、CLI、控制服务、嵌入的前端产物。
-- `AirCLI-Web`（`/workspace/programs/AirCLI-Web`）：前端源码与设计文档（`docs/design/dark-theme.md`、`brand.md`）。
+- `AirCLI-CTL`（Go）：主机代理、CLI、控制服务及嵌入的构建产物 `internal/webui/site/`。
+- `AirCLI-Web`（独立前端仓库）：React 19 + TypeScript + Vite + Tailwind v4 + TanStack Router/Query + ECharts + Motion 源码与设计规范。
 
 Go 侧包（L6，`internal/webui` 前缀；实现时 `layers.go` 的 `internal/webui` 行需要把 `internal/webui` 自己加进允许列表，使子包可以互相引用，仍只能依赖 `api`、`apiclient`）：
 
@@ -1445,9 +1424,7 @@ AirCLI-Web/
 
 主机代理认人只有两种依据：直连时是 SO_PEERCRED；经控制服务时是控制服务连接（内部通道已被 `daemon.Admission` 验证）加每个请求里的委托令牌。
 
-**本地模式（`airctl ui`）**：以调用者本人运行，监听 `127.0.0.1:<随机端口>`，一次性 token 换 cookie；用调用者自己的 uid 连主机代理。
-
-**控制服务（`airctl ctl-service`，systemd 以专用账号运行，配置 `<root>/.airctl/etc/ctl-service.json`）**：浏览器经网关模块（Caddy 适配器渲染的普通反向代理）到控制服务。网关与 Caddy 不持有任何凭证，也不传任何身份头。
+**控制服务（`airctl ctl-service`，systemd 以专用账号运行，配置 `<root>/.airctl/etc/ctl-service.json`）**：浏览器经内置网关模块（Caddy 适配器渲染的反向代理）访问控制服务。网关与 Caddy 不持有控制台会话凭据。
 
 - **登录**：`POST /api/login` → 控制服务以无令牌请求调用 `identity.login`；主机代理只接受控制服务账号（`web.delegate_user`）的这个请求，用 argon2id 校验 `identity_accounts` 里的口令（绑定了 TOTP 时用主密钥解开封存的密钥同时校验验证码；连续失败次数与锁定时长来自系统设置 `identity.login.max_failures`、`identity.login.lock_seconds`，默认 5 次、15 分钟），签发随机令牌（库里只存 sha256，绑定账号名与过期时间）。令牌放进 `airctl_session` cookie（HttpOnly、Secure、SameSite=Strict），不出现在响应体里。
 - **每个请求**：控制服务把 cookie 里的令牌放进 `api.Request.token`，`via=web`，确认头 `X-AirCreach-Confirm` 原样放进 `confirm`。控制服务按令牌逐请求解析主体（`identity.Bearer`）：令牌存在、未过期、被代表的账号存在且未停用，否则 `AIR-DENIED`。授权按该账号的角色求值：网页用户和他在 CLI 上的权限完全相同，root 级操作也可在网页上做，用 `critical` 档确认。
@@ -1715,6 +1692,22 @@ docs/architecture/
 
 ---
 
-## 多节点（node）
+## 17. 多节点、遥测与临时提权（node / telemetry / jit）
 
-控制面模块 control/app/node：Hub 启停、join token、名录、签名期望状态、同步任务与异地恢复任务。操作面见 docs/spec/api.md 的 node.*；表见 schema.md / ctl DDL。
+- **多节点联邦（`control/app/node`、`control/domain/node`）**：控制服务支持启用 Hub 模式，颁发一次性或可复用 join token；远端节点经 TLS 1.3 mTLS 节点会话（`control/server/nodesession.go`）接入并定期上报库存快照（`node.inventory.report`）与心跳；支持 Ed25519 签名的期望状态分发（`node.desired.*`）、跨节点配置同步（`node.sync.*`）与跨节点服务归档恢复（`node.restore.*`）。
+- **实时遥测与 Prometheus 指标（`control/app/telemetry`、`control/server/metrics.go`）**：Hub 对各节点上报的 CPU、负载、内存、交换分区、磁盘、网络速率及累计流量维护 450 点内存环形缓冲（约 15 分钟 @ 2s），并按分钟聚合写入 `node_telemetry_1m` 与按月写入 `node_traffic_monthly`；支持向前端推送实时遥测 SSE 流（`/api/nodes/telemetry/stream`）及按配置独立监听只读 Prometheus `/metrics` 端点；支持离线与阈值告警通知。
+- **临时提权（`control/app/jit`、`control/domain/jit`）**：管理员可针对特定节点的主机用户申请有严格 TTL 上限的临时提权授权（`jit.grant.request`、`jit.grant.list`、`jit.grant.revoke`），后台巡检定时回收过期授权，全生命周期记录审计链。
+
+---
+
+## 18. 业务单点登录与 OIDC（sso）
+
+- **双域身份完全隔离**：业务 SSO（`control/app/sso`、`control/domain/{sso,oidc}`、`control/server/sso.go`）使用独立的 `sso_accounts`、`sso_sessions`、`sso_keys`、`sso_oidc_*` 表与独立 Cookie（`airctl_sso_session`），绝不访问控制台会话或控制台 API，从而将管理控制面与对外托管业务应用的认证面彻底隔离。
+- **前向认证与 OIDC IdP**：支持基于 Ed25519 票据签名的网关前向认证（`/sso/login`、`/sso/logout`、`/sso/ticket`、`/sso/forward-auth`）以及完整的 OIDC 提供方端点（授权码 + PKCE、`EdDSA`/`ES256`/`RS256` 多算法签名密钥及轮换、客户端管理），密钥材料经控制服务主密钥 AES-256-GCM 封存落库。
+
+---
+
+## 19. 主机防火墙与外发通道（nftables / webhook）
+
+- **主机防火墙（`internal/host/nftables`、`internal/control/domain/firewall`）**：通过固定参数执行 `nft` 管理主机侧受控防火墙规则。
+- **Webhook 外发通道（`internal/control/adapter/channel/webhook`）**：在 `notify` 模块原有站内收件箱基础上，支持在控制服务配置中声明 Webhook 目标，按安全校验与退避策略异步投递告警事件。

@@ -1,6 +1,6 @@
 # SQLite schema 与操作日志
 
-两个库，各归一个进程，互不打开对方的库：主机代理的 `airctl.db`（机器侧事实与操作日志）与控制服务的 `ctl.db`（账号、策略、通知、设置与授权审计）。都用 WAL、`foreign_keys=ON`、`busy_timeout=5000`；都在第一次打开时按下面的 DDL 一次建好，不播种任何角色或授权（内置角色 `admin`、`member` 不入表）；没有 schema 版本号，也没有迁移机制：结构变化时旧表删掉重建，`docs/operations/manual-migration.md` 只作参考。下面两段 DDL 由适配层的常量生成（`TestSchemaDocMatchesDDL` 校验）。
+两个数据库各自归属独立进程，互不跨进程访问：主机代理的 `airctl.db`（机器侧事实与操作日志）与控制服务的 `ctl.db`（账号、策略、SSO、JIT、多节点、通知、设置与授权审计）。两者均启用 WAL 模式、`foreign_keys=ON` 与 `busy_timeout=5000`；首次初始化按下方 DDL 建表，并在控制面写入内置角色 `admin`、`member`；后续结构演进通过内置 `sqlmigrate` 按版本号自动迁移（当前主机代理 `v3`、控制面 `v8`），从 Python 版部署迁移见 `docs/operations/manual-migration.md`。下面两段 DDL 由适配层的常量生成（`TestSchemaDocMatchesDDL` 校验）。
 
 ## 主机代理库 `airctl.db`
 
@@ -14,7 +14,7 @@ CREATE TABLE services(
   home TEXT NOT NULL DEFAULT '',
   grp TEXT NOT NULL DEFAULT '',
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
-  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker','kube')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker')),
   ref TEXT NOT NULL,
   installed INTEGER NOT NULL DEFAULT 0,
   revision INTEGER NOT NULL,
@@ -55,6 +55,8 @@ CREATE TABLE exec_log(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, phase TEXT N
   body TEXT NOT NULL DEFAULT '', prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX exec_log_request ON exec_log(request_id, phase);
 CREATE INDEX exec_log_target ON exec_log(target, seq);
+CREATE INDEX exec_log_ts ON exec_log(ts);
+CREATE INDEX exec_log_op ON exec_log(op_id);
 CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT NULL DEFAULT '',
   digest TEXT NOT NULL, content BLOB NOT NULL, drift TEXT NOT NULL DEFAULT '', since INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL);
@@ -74,7 +76,7 @@ spec JSON 里的期望状态：
 
 ## 控制服务库 `ctl.db`
 
-位置 `/var/lib/airctl/ctl.db`（控制服务配置 `database` 可改），属主是控制服务账号、0600，所在目录由 unit 的 `StateDirectory=airctl`（0700）建立，只有控制服务打开。OIDC 签名私钥用控制服务主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master:<密文路径>` 交付）逐条 AES-256-GCM 加密后存 `identity_oidc_keys.sealed`，附加数据是表名、主键（kid）与算法，挪到别的行解不开；会话、授权码、客户端密钥只存 sha256。`event_cursor` 记控制服务读到主机代理发件箱的位置（流 `daemon.events`，经内部通道 `events.fetch` 长轮询取件）；`event_stream` 是合并后的事件流：主机代理的机器事件按原序号复制进来（`source=daemon`，`source_seq` 唯一，复制与游标前移在同一事务，重放不会重复），控制服务业务事件在业务操作提交后追加（`source=ctl`，如 `sshd.updated`）；`system.events` 与 `airctl events --follow` 读它。`services`、`service_grants`、`secrets`/`secret_versions`/`secret_bindings`、`host_users`、`host_groups`、`sshkeys`、`gateway_sites`、`monitor_findings` 是控制服务各业务模块的表。DDL 在 `internal/control/adapter/sqlite/sqlite.go`。
+位置 `<root>/.airctl/data/control/ctl.db`（默认 `/aircreach/.airctl/data/control/ctl.db`），属主为控制服务账号、权限 `0600`，所在目录由 `admin install` 创建并作为控制服务 unit 唯一的 `ReadWritePaths`（`0700`），仅由控制服务打开。敏感凭据与 OIDC 签名私钥使用控制服务主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master:<密文路径>` 交付）逐条 AES-256-GCM 加密后存储（如 `sso_oidc_keys.sealed`、`sso_keys.priv_sealed`、`node_hub.node_key_sealed`、`node_platform_keys.priv_sealed`），附加认证数据绑定表名、主键与算法；会话、API 令牌、授权码与客户端密钥仅存储 SHA-256 摘要。`event_cursor` 记录控制服务读取主机代理发件箱的位置（经内部通道 `events.fetch` 长轮询取件）；`event_stream` 为合并后的事件流：主机代理的机器事件按原序号复制写入（`source='agent'`，`source_seq` 唯一，复制与游标推进在同一事务内完成以防重放重复），控制服务业务事件在业务提交后追加（`source='control'`）；`system.events` 与 `airctl events --follow` 均读取该表。DDL 定义于 `internal/control/adapter/sqlite/sqlite.go`。
 
 <!-- schema:ctl:begin -->
 ```sql
@@ -90,15 +92,11 @@ CREATE TABLE identity_accounts(account TEXT PRIMARY KEY,
 CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, account TEXT NOT NULL,
   via TEXT NOT NULL, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX identity_sessions_account ON identity_sessions(account);
-CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')),
-  sealed BLOB NOT NULL, public BLOB NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, sign_alg TEXT NOT NULL DEFAULT 'EdDSA' CHECK(sign_alg IN ('EdDSA','ES256','RS256')),
-  secret_sha256 TEXT NOT NULL DEFAULT '',
-  redirect_uris TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
-  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT NULL, account TEXT NOT NULL,
-  redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL,
-  expires_at INTEGER NOT NULL);
+CREATE TABLE identity_api_tokens(id TEXT PRIMARY KEY, token_sha256 TEXT NOT NULL UNIQUE,
+  account TEXT NOT NULL REFERENCES identity_accounts(account) ON DELETE CASCADE,
+  name TEXT NOT NULL, ops TEXT NOT NULL DEFAULT '[]', nodes TEXT NOT NULL DEFAULT '[]', services TEXT NOT NULL DEFAULT '[]',
+  expires_at INTEGER NOT NULL DEFAULT 0, last_used_at INTEGER NOT NULL DEFAULT 0, revoked_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE INDEX identity_api_tokens_account ON identity_api_tokens(account);
 CREATE TABLE access_roles(name TEXT PRIMARY KEY, builtin INTEGER NOT NULL DEFAULT 0 CHECK(builtin IN (0,1)),
   note TEXT NOT NULL DEFAULT '', current_version INTEGER,
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
@@ -143,7 +141,7 @@ CREATE TABLE services(
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
   auto INTEGER NOT NULL DEFAULT 0 CHECK(auto IN (0,1)),
   pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0,1)),
-  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker','kube')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker')),
   spec TEXT NOT NULL,
   monitor TEXT NOT NULL DEFAULT '{}',
   revision INTEGER NOT NULL,
@@ -284,6 +282,8 @@ CREATE TABLE audit(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL,
   prev_hash TEXT NOT NULL, hash TEXT NOT NULL);
 CREATE INDEX audit_request ON audit(request_id, phase);
 CREATE INDEX audit_target ON audit(target, seq);
+CREATE INDEX audit_ts ON audit(ts);
+CREATE INDEX audit_account_seq ON audit(account, seq);
 CREATE TABLE event_cursor(stream TEXT PRIMARY KEY, seq INTEGER NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE event_stream(seq INTEGER PRIMARY KEY, ts INTEGER NOT NULL, source TEXT NOT NULL CHECK(source IN ('agent','control')),
   source_seq INTEGER NOT NULL DEFAULT 0, kind TEXT NOT NULL, subject TEXT NOT NULL, data TEXT NOT NULL);
@@ -307,13 +307,14 @@ CREATE TABLE node_hub(
   offline_sec INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
   node_cert_pem TEXT NOT NULL DEFAULT '',
-  node_key_pem TEXT NOT NULL DEFAULT '',
+  node_key_sealed BLOB,
   hub_server_cert_pem TEXT NOT NULL DEFAULT '',
-  hub_server_key_pem TEXT NOT NULL DEFAULT '',
-  listen TEXT NOT NULL DEFAULT '');
+  hub_server_key_sealed BLOB,
+  listen TEXT NOT NULL DEFAULT '',
+  applied_gen INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE node_platform_keys(
   id INTEGER PRIMARY KEY CHECK(id=1),
-  priv_hex TEXT NOT NULL,
+  priv_sealed BLOB,
   ca_cert_pem TEXT NOT NULL);
 CREATE TABLE nodes(
   id TEXT PRIMARY KEY,
@@ -321,6 +322,7 @@ CREATE TABLE nodes(
   labels TEXT NOT NULL,
   status TEXT NOT NULL CHECK(status IN ('joining','online','offline','revoked')),
   cert_fp TEXT NOT NULL DEFAULT '',
+  prev_cert_fp TEXT NOT NULL DEFAULT '',
   public_key TEXT NOT NULL DEFAULT '',
   joined_at INTEGER NOT NULL,
   last_seen INTEGER NOT NULL DEFAULT 0,
@@ -392,6 +394,8 @@ CREATE TABLE sso_accounts(
   groups TEXT NOT NULL DEFAULT '[]',
   password_hash TEXT NOT NULL,
   disabled INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL);
 CREATE TABLE sso_sessions(
@@ -402,9 +406,39 @@ CREATE TABLE sso_sessions(
   created_at INTEGER NOT NULL);
 CREATE INDEX sso_sessions_exp ON sso_sessions(expires_at);
 CREATE TABLE sso_keys(
-  id TEXT PRIMARY KEY CHECK(id='ticket'),
+  id TEXT PRIMARY KEY,
   pub BLOB NOT NULL,
-  priv_sealed BLOB NOT NULL);
+  priv_sealed BLOB NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  retired_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE sso_verify_keys(
+  id TEXT PRIMARY KEY,
+  pub BLOB NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE TABLE sso_oidc_keys(
+  id TEXT PRIMARY KEY,
+  alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')),
+  sealed BLOB NOT NULL,
+  public BLOB NOT NULL,
+  created_at INTEGER NOT NULL,
+  retired_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE sso_oidc_clients(
+  id TEXT PRIMARY KEY,
+  sign_alg TEXT NOT NULL DEFAULT 'EdDSA' CHECK(sign_alg IN ('EdDSA','ES256','RS256')),
+  secret_sha256 TEXT NOT NULL DEFAULT '',
+  redirect_uris TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL);
+CREATE TABLE sso_oidc_codes(
+  code_sha256 TEXT PRIMARY KEY,
+  client TEXT NOT NULL,
+  username TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  challenge TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  nonce TEXT NOT NULL,
+  expires_at INTEGER NOT NULL);
 CREATE TABLE jit_grants(
   id TEXT PRIMARY KEY,
   node_id TEXT NOT NULL,
@@ -417,6 +451,25 @@ CREATE TABLE jit_grants(
   expires_at INTEGER NOT NULL,
   revoked_at INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX jit_grants_exp ON jit_grants(state, expires_at);
+CREATE TABLE node_telemetry_1m(
+  node_id TEXT NOT NULL,
+  bucket_ts INTEGER NOT NULL,
+  cpu_avg REAL NOT NULL,
+  mem_used INTEGER NOT NULL,
+  mem_total INTEGER NOT NULL,
+  disk_used INTEGER NOT NULL,
+  net_rx_bps REAL NOT NULL,
+  net_tx_bps REAL NOT NULL,
+  PRIMARY KEY(node_id, bucket_ts));
+CREATE TABLE node_traffic_monthly(
+  node_id TEXT NOT NULL,
+  month TEXT NOT NULL,
+  rx_bytes INTEGER NOT NULL DEFAULT 0,
+  tx_bytes INTEGER NOT NULL DEFAULT 0,
+  last_rx INTEGER NOT NULL DEFAULT 0,
+  last_tx INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL,
+  PRIMARY KEY(node_id, month));
 
 ```
 <!-- schema:ctl:end -->

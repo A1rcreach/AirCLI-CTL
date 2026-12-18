@@ -68,11 +68,10 @@ func TestHubReenableKeepsPlatformCAAndJoinedNode(t *testing.T) {
 	}
 	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
 	heartbeatOriginal := func() error {
-		c, err := DialNodeSession(ctx, ln.Addr().String(), jr.CACertPEM, jr.NodeCertPEM, keyPEM)
+		peer, err := DialNodeMux(ctx, ln.Addr().String(), jr.CACertPEM, jr.NodeCertPEM, keyPEM, func() string { return ids.Random{Clock: clk}.New() })
 		if err != nil {
 			return err
 		}
-		peer := &TLSSessionPeer{Conn: c, NextID: func() string { return ids.Random{Clock: clk}.New() }}
 		defer peer.Close()
 		_, err = peer.Heartbeat(ctx, api.NodeHeartbeatParams{NodeID: jr.NodeID})
 		return err

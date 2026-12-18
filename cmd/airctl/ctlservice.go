@@ -64,12 +64,15 @@ func ctlServiceCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			if err := ctl.Identity.Sweep(ctx); err != nil {
-				return err
-			}
-			// a changed managed template of user is only announced
-			if err := ctl.Policy.CheckTemplate(ctx); err != nil {
-				return err
+			role := cfg.ControlRole()
+			if role != ctlserver.RoleSpoke {
+				if err := ctl.Identity.Sweep(ctx); err != nil {
+					return err
+				}
+				// a changed managed template of user is only announced
+				if err := ctl.Policy.CheckTemplate(ctx); err != nil {
+					return err
+				}
 			}
 			// requests a previous run left between its audit intent and
 			// result are settled through plan.query (before anything new is
@@ -104,16 +107,18 @@ func ctlServiceCmd() *cobra.Command {
 			}
 			spawn(func() { ctl.Feed.Run(ctx) })
 			spawn(func() { ctl.Reconcile.Run(ctx) })
-			spawn(func() { ctl.Gateway.Run(ctx) })
-			if gw != nil {
-				gw.process.attach(ctl.Gateway)
-				spawn(func() { gw.process.sup.Run(ctx) })
-			}
-			spawn(func() { ctl.Notify.Run(ctx) })
 			spawn(func() { ctl.Cert.Run(ctx) })
 			spawn(func() { ctl.Redeliveries.Run(ctx) })
-			spawn(func() { ctl.Discovery.Run(ctx) })
 			spawn(func() { ctl.Monitor.Run(ctx) })
+			if role != ctlserver.RoleSpoke {
+				spawn(func() { ctl.Gateway.Run(ctx) })
+				if gw != nil {
+					gw.process.attach(ctl.Gateway)
+					spawn(func() { gw.process.sup.Run(ctx) })
+				}
+				spawn(func() { ctl.Notify.Run(ctx) })
+				spawn(func() { ctl.Discovery.Run(ctx) })
+			}
 			ll, err := ctlserver.ListenLocal(cfg.LocalSocketPath())
 			if err != nil {
 				return err
@@ -130,6 +135,14 @@ func ctlServiceCmd() *cobra.Command {
 			}
 			if err := serveNodeHub(ctx, cfg, ctl, daemon, log); err != nil {
 				return err
+			}
+			if role == ctlserver.RoleSpoke {
+				fmt.Fprintf(cmd.OutOrStdout(), "airctl ctl-service: spoke mode, daemon link %s\n", cfg.Agent.Mode)
+				_ = sdnotify.Notify("READY=1\nSTATUS=serving-spoke")
+				<-ctx.Done()
+				stop()
+				bg.Wait()
+				return nil
 			}
 			l, err := ctlserver.Listen(cfg.Listen)
 			if err != nil {

@@ -53,6 +53,7 @@ var thirdParty = map[string][]string{
 	"golang.org/x/sys/unix":      {"internal/primitive", "internal/sandbox", "internal/daemon", "internal/cli" /* terminal echo */},
 	"github.com/spf13/cobra":     {"internal/cli", "cmd"},
 	"github.com/coder/websocket": {"internal/primitive/websocket"},
+	"github.com/hashicorp/yamux": {"internal/primitive/mux"},
 }
 
 // internalCallers is the one package that may construct each internal
@@ -62,8 +63,9 @@ var thirdParty = map[string][]string{
 var internalCallers = map[string]string{
 	"RenewPrincipal":     "internal/control/app/cert",
 	"ReconcilePrincipal": "internal/control/app/reconcile",
-	"RotationPrincipal":  "internal/control/app/service",
-	"DiscoveryPrincipal": "internal/control/app/discovery",
+	"RotationPrincipal":   "internal/control/app/service",
+	"DiscoveryPrincipal":  "internal/control/app/discovery",
+	"NodeTunnelPrincipal": "internal/control/app/node",
 }
 
 // versionPaths may hold versioned strings: the Kubernetes REST API's own

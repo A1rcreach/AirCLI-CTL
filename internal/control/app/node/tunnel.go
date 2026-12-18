@@ -1,0 +1,242 @@
+package node
+
+import (
+	"context"
+	"crypto/ed25519"
+	"net"
+	"sync"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+// Logical stream kinds multiplexed over a single mTLS node tunnel.
+// These match the 1-byte header values in internal/primitive/mux.
+const (
+	StreamControl   byte = 0x01
+	StreamTelemetry byte = 0x02
+	StreamOpRPC     byte = 0x03
+	StreamSession   byte = 0x04
+	StreamBlob      byte = 0x05
+)
+
+// PeerTunnel is an active bidirectional multiplexed session to one node.
+type PeerTunnel interface {
+	NodeID() string
+	OpenStream(kind byte) (net.Conn, error)
+	Close() error
+	Closed() <-chan struct{}
+}
+
+// TunnelRegistry tracks currently connected Spoke (and local Hub) tunnels
+// by node ID, supporting instant lookup and immediate revocation kick.
+type TunnelRegistry struct {
+	mu      sync.RWMutex
+	tunnels map[string]PeerTunnel
+}
+
+// NewTunnelRegistry constructs an empty TunnelRegistry.
+func NewTunnelRegistry() *TunnelRegistry {
+	return &TunnelRegistry{tunnels: map[string]PeerTunnel{}}
+}
+
+// Register binds t to nodeID, closing any superseded tunnel for the same node.
+func (r *TunnelRegistry) Register(nodeID string, t PeerTunnel) {
+	if r == nil || nodeID == "" || t == nil {
+		return
+	}
+	r.mu.Lock()
+	prev := r.tunnels[nodeID]
+	r.tunnels[nodeID] = t
+	r.mu.Unlock()
+	if prev != nil && prev != t {
+		_ = prev.Close()
+	}
+}
+
+// Unregister removes t for nodeID only if it is still the registered tunnel.
+func (r *TunnelRegistry) Unregister(nodeID string, t PeerTunnel) {
+	if r == nil || nodeID == "" {
+		return
+	}
+	r.mu.Lock()
+	if cur, ok := r.tunnels[nodeID]; ok && (t == nil || cur == t) {
+		delete(r.tunnels, nodeID)
+	}
+	r.mu.Unlock()
+}
+
+// Get returns the active tunnel for nodeID.
+func (r *TunnelRegistry) Get(nodeID string) (PeerTunnel, bool) {
+	if r == nil {
+		return nil, false
+	}
+	r.mu.RLock()
+	t, ok := r.tunnels[nodeID]
+	r.mu.RUnlock()
+	return t, ok
+}
+
+// Kick immediately closes and unregisters any active tunnel for nodeID.
+func (r *TunnelRegistry) Kick(nodeID string) bool {
+	if r == nil || nodeID == "" {
+		return false
+	}
+	r.mu.Lock()
+	t, ok := r.tunnels[nodeID]
+	if ok {
+		delete(r.tunnels, nodeID)
+	}
+	r.mu.Unlock()
+	if ok && t != nil {
+		_ = t.Close()
+	}
+	return ok
+}
+
+// OnlineIDs returns the IDs of all nodes with an active tunnel.
+func (r *TunnelRegistry) OnlineIDs() []string {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	out := make([]string, 0, len(r.tunnels))
+	for id := range r.tunnels {
+		out = append(out, id)
+	}
+	r.mu.RUnlock()
+	return out
+}
+
+// ControlHello is the first frame sent by a Spoke on StreamControl (0x01).
+type ControlHello struct {
+	NodeID       string   `json:"node_id"`
+	AgentVersion string   `json:"agent_version,omitempty"`
+	Capabilities []string `json:"capabilities,omitempty"`
+	AppliedGen   int64    `json:"applied_gen,omitempty"`
+}
+
+// ControlWelcome is the Hub's reply to ControlHello on StreamControl (0x01).
+type ControlWelcome struct {
+	HubTimeUnix         int64 `json:"hub_time_unix"`
+	TelemetryIntervalMS int   `json:"telemetry_interval_ms"`
+	CertRenewNeeded     bool  `json:"cert_renew_needed,omitempty"`
+}
+
+// CertRenewRequest asks the Hub to sign a fresh 30-day leaf certificate
+// for a newly generated Ed25519 public key on StreamControl.
+type CertRenewRequest struct {
+	PublicKeyHex string `json:"public_key_hex"`
+}
+
+// CertRenewResponse carries the newly issued certificate and fingerprint.
+type CertRenewResponse struct {
+	NodeCertPEM string `json:"node_cert_pem"`
+	CertFP      string `json:"cert_fp"`
+}
+
+// BlobHeader is the metadata frame sent at the start of StreamBlob (0x05).
+type BlobHeader struct {
+	Op            string            `json:"op"` // "stage_restore" | "fetch_archive"
+	JobID         string            `json:"job_id"`
+	Service       string            `json:"service"`
+	Archive       string            `json:"archive"`
+	Size          int64             `json:"size,omitempty"`
+	ContentSHA256 string            `json:"content_sha256,omitempty"`
+	Remaps        []dn.RestoreRemap `json:"remaps,omitempty"`
+}
+
+// BlobAck is the completion frame returned at the end of StreamBlob (0x05).
+type BlobAck struct {
+	OK            bool   `json:"ok"`
+	Size          int64  `json:"size,omitempty"`
+	ContentSHA256 string `json:"content_sha256,omitempty"`
+	Error         string `json:"error,omitempty"`
+}
+
+// TelemetrySink consumes raw telemetry payloads pushed by Spokes on StreamTelemetry.
+type TelemetrySink func(ctx context.Context, nodeID string, payload []byte)
+
+// CheckNodeCert verifies that nodeID exists, is not revoked, and matches certFP.
+func (m *Module) CheckNodeCert(ctx context.Context, nodeID, certFP string) error {
+	return m.Store.Read(ctx, func(r Repo) error {
+		n, ok, err := r.NodeGet(nodeID)
+		if err != nil {
+			return err
+		}
+		if !ok || n.Status == dn.StatusRevoked {
+			return fault.New(fault.Denied, "node %s revoked or unknown", nodeID)
+		}
+		if n.CertFP != "" && certFP != "" && n.CertFP != certFP {
+			return fault.New(fault.Denied, "node %s certificate fingerprint mismatch", nodeID)
+		}
+		return nil
+	})
+}
+
+// RenewNodeCert issues a fresh 30-day leaf certificate for an active node's
+// new public key and updates the directory's recorded fingerprint.
+func (m *Module) RenewNodeCert(ctx context.Context, nodeID, pubHex string) (CertRenewResponse, error) {
+	var out CertRenewResponse
+	now := m.now()
+	err := m.Store.Write(ctx, func(r Repo) error {
+		n, ok, err := r.NodeGet(nodeID)
+		if err != nil {
+			return err
+		}
+		if !ok || n.Status == dn.StatusRevoked {
+			return fault.New(fault.Denied, "node %s revoked or unknown", nodeID)
+		}
+		privRaw, caPEM, haveKey, err := m.platformKeyGet(r)
+		if err != nil {
+			return err
+		}
+		if !haveKey {
+			return fault.New(fault.Internal, "hub signing key missing")
+		}
+		certPEM, fp, err := issueNodeCert(m.rand(), ed25519.PrivateKey(privRaw), caPEM, nodeID, pubHex, now)
+		if err != nil {
+			return fault.New(fault.Internal, "issue renewed cert: %v", err)
+		}
+		n.CertFP = fp
+		n.PublicKey = pubHex
+		if err := r.NodePut(n); err != nil {
+			return err
+		}
+		out = CertRenewResponse{NodeCertPEM: certPEM, CertFP: fp}
+		return nil
+	})
+	return out, err
+}
+
+// MakeLocalOp binds a control dispatcher into a LocalOpFunc using NodeTunnelPrincipal.
+func (m *Module) MakeLocalOp(dispatch func(context.Context, module.Caller, string, api.Request, func(api.Response) bool)) LocalOpFunc {
+	return func(opCtx context.Context, req api.Request, send func(api.Response) bool) api.Response {
+		var final api.Response
+		caller := module.InternalCaller(module.NodeTunnelPrincipal)
+		id := m.Env.IDs.New()
+		dispatch(opCtx, caller, id, req, func(r api.Response) bool {
+			if r.More {
+				return send(r)
+			}
+			final = r
+			return true
+		})
+		return final
+	}
+}
+
+// SaveRenewedCert persists a rotated leaf certificate and private key on a Spoke.
+func (m *Module) SaveRenewedCert(ctx context.Context, certPEM, keyPEM string) error {
+	return m.Store.Write(ctx, func(r Repo) error {
+		st, err := m.hubGet(r)
+		if err != nil {
+			return err
+		}
+		st.NodeCertPEM = certPEM
+		st.NodeKeyPEM = keyPEM
+		return m.hubPut(r, st)
+	})
+}

@@ -149,10 +149,7 @@ func (m *Module) collectWork(r Repo, nodeID string, st dn.HubState) ([]api.NodeW
 			continue
 		}
 		meta, _ := json.Marshal(dn.RestoreMeta{JobID: j.ID, ServiceName: j.ServiceName, Archive: j.Archive, ContentSHA256: j.ContentSHA256, Remaps: j.Remaps})
-		ready, parts, err := restoreChunksReady(r, j.ID)
-		if err != nil {
-			return nil, err
-		}
+		ready, parts := m.restoreChunksReady(j.ID)
 		if !ready && j.SourceNodeID == nodeID {
 			out = append(out, api.NodeWorkItem{ID: workID(j.ID, "fetch", ""), Kind: string(dn.WorkRestoreFetch), JobID: j.ID, MetaJSON: string(meta)})
 			continue

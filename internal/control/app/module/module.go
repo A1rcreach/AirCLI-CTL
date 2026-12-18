@@ -73,6 +73,9 @@ const (
 	// DiscoveryPrincipal registers, refreshes and collects the services
 	// of the Docker objects discovery finds (control/app/discovery).
 	DiscoveryPrincipal = "system:discovery"
+	// NodeTunnelPrincipal forwards Hub-authorized operations into a
+	// Spoke's local dispatcher over the mTLS tunnel (control/app/node).
+	NodeTunnelPrincipal = "system:node-tunnel"
 )
 
 // InternalCaller is the caller of the control service's own background

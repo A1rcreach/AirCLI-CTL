@@ -11,7 +11,9 @@ import (
 	"encoding/pem"
 	"fmt"
 	"math/big"
+	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -41,6 +43,47 @@ type Module struct {
 	Inventory InventorySource
 	// Sealer seals node/platform private keys at rest under the control master key.
 	Sealer port.Sealer
+	// Tunnels tracks active multiplexed tunnels to Spokes (lazy-initialized if nil).
+	Tunnels *TunnelRegistry
+	// LocalOp executes OpRPC requests targeting this node in-process.
+	LocalOp LocalOpFunc
+	// SessionStream handles inbound interactive StreamSession (0x04) connections.
+	SessionStream func(ctx context.Context, st net.Conn)
+	// Telemetry receives real-time telemetry frames pushed on StreamTelemetry (0x02).
+	Telemetry TelemetrySink
+
+	tunnelInit    sync.Once
+	spokeStop     func()
+	restoreMu     sync.Mutex
+	restoreStages map[string]*restoreStage
+}
+
+// Registry returns the module's TunnelRegistry (initializing lazily if needed).
+func (m *Module) Registry() *TunnelRegistry {
+	m.tunnelInit.Do(func() {
+		if m.Tunnels == nil {
+			m.Tunnels = NewTunnelRegistry()
+		}
+	})
+	return m.Tunnels
+}
+
+// Router returns a NodeRouter configured for this Module.
+func (m *Module) Router() *NodeRouter {
+	return &NodeRouter{
+		LocalNodeID: func() string {
+			var id string
+			_ = m.Store.Read(context.Background(), func(r Repo) error {
+				if h, err := r.HubGet(); err == nil {
+					id = h.NodeID
+				}
+				return nil
+			})
+			return id
+		},
+		Tunnels: m.Registry(),
+		Local:   m.LocalOp,
+	}
 }
 
 // Name is the module name.
@@ -494,33 +537,47 @@ func (m *Module) join(c *module.Call) (any, error) {
 
 func (m *Module) leave(c *module.Call) (any, error) {
 	p := c.Params.(*api.NodeLeaveParams)
+	var kicked string
+	var spokeLeft bool
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
-		id := p.ID
-		if id == "" {
+		if p.ID == "" {
 			st, err := m.hubGet(r)
 			if err != nil {
 				return err
 			}
-			id = st.NodeID
+			if st.Mode == dn.HubOn {
+				return fault.New(fault.Conflict, "local hub is enabled; disable hub before leaving")
+			}
+			if st.NodeID == "" {
+				return fault.New(fault.NotFound, "node is not enrolled to a hub")
+			}
+			st.NodeID = ""
+			st.HubEndpoint = ""
+			st.CACertPEM = ""
+			st.NodeCertPEM = ""
+			st.NodeKeyPEM = ""
+			spokeLeft = true
+			return m.hubPut(r, st)
 		}
-		if id == "" {
-			return fault.New(fault.Invalid, "node id required")
+		if _, ok, err := r.NodeGet(p.ID); err != nil {
+			return err
+		} else if !ok {
+			return fault.New(fault.NotFound, "node %s not found", p.ID)
 		}
-		n, ok, err := r.NodeGet(id)
-		if err != nil {
+		kicked = p.ID
+		if err := r.DesiredDelete(p.ID); err != nil {
 			return err
 		}
-		if !ok {
-			return fault.New(fault.NotFound, "node %s not found", id)
-		}
-		_ = n
-		if err := r.DesiredDelete(id); err != nil {
-			return err
-		}
-		return r.NodeDelete(id)
+		return r.NodeDelete(p.ID)
 	})
 	if err != nil {
 		return nil, err
+	}
+	if kicked != "" {
+		m.Registry().Kick(kicked)
+	}
+	if spokeLeft && m.spokeStop != nil {
+		m.spokeStop()
 	}
 	return api.OpResult{}, nil
 }
@@ -587,6 +644,7 @@ func (m *Module) rename(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	m.Registry().Kick(p.ID)
 	return api.OpResult{}, nil
 }
 
@@ -609,6 +667,7 @@ func (m *Module) labelsSet(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	m.Registry().Kick(p.ID)
 	return api.OpResult{}, nil
 }
 
@@ -631,6 +690,7 @@ func (m *Module) revoke(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	m.Registry().Kick(p.ID)
 	return api.OpResult{}, nil
 }
 
@@ -1096,7 +1156,7 @@ func issueNodeCert(rnd interface{ Read([]byte) (int, error) }, caPriv ed25519.Pr
 		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: "node:" + nodeID},
 		NotBefore:    time.Unix(now-60, 0),
-		NotAfter:     time.Unix(now, 0).Add(90 * 24 * time.Hour),
+		NotAfter:     time.Unix(now, 0).Add(30 * 24 * time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth},
 	}

@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/ed25519"
 	"crypto/x509"
+	"encoding/hex"
 	"encoding/pem"
 	"fmt"
+	"net"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -20,6 +22,15 @@ type SessionPeer interface {
 	DesiredAck(ctx context.Context, p api.NodeDesiredAckParams) error
 	InventoryReport(ctx context.Context, p api.NodeInventoryReportParams) error
 	Close() error
+}
+
+// MuxPeer extends SessionPeer for multiplexed yamux tunnels capable of
+// control-stream handshakes, certificate renewal, and inbound Hub->Spoke streams.
+type MuxPeer interface {
+	SessionPeer
+	Hello(ctx context.Context, h ControlHello) (ControlWelcome, error)
+	RenewCert(ctx context.Context, req CertRenewRequest) (CertRenewResponse, error)
+	AcceptInbound(ctx context.Context, handler func(kind byte, st net.Conn)) error
 }
 
 // DialFunc opens an mTLS session to the hub.
@@ -98,6 +109,12 @@ func (s *SpokeLoop) sessionOnce(ctx context.Context) error {
 		if st.nodeID == "" {
 			return fmt.Errorf("hub local node_id missing")
 		}
+		lt := NewInprocTunnel(ctx, st.nodeID, s.Module)
+		s.Module.Registry().Register(st.nodeID, lt)
+		defer func() {
+			s.Module.Registry().Unregister(st.nodeID, lt)
+			_ = lt.Close()
+		}()
 		return s.drivePeer(ctx, &InprocPeer{Hub: s.Module, NodeID: st.nodeID}, st.nodeID, st.ca, st.hbSec, true)
 	}
 
@@ -116,6 +133,16 @@ func (s *SpokeLoop) sessionOnce(ctx context.Context) error {
 // Every node (hub local and remote) pushes the same inventory snapshot before
 // heartbeat; inventory generation/report failures never abort the session.
 func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caPEM string, hbSec int, localHub bool) error {
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if !localHub {
+		s.Module.spokeStop = func() {
+			cancel()
+			_ = peer.Close()
+		}
+		defer func() { s.Module.spokeStop = nil }()
+	}
+
 	var appliedGen int64
 	var hubPub ed25519.PublicKey
 	if caPEM != "" {
@@ -126,15 +153,35 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 		}
 	}
 
+	inboundErr := make(chan error, 1)
+	if mp, ok := peer.(MuxPeer); ok {
+		welcome, err := mp.Hello(sctx, ControlHello{NodeID: nodeID, Capabilities: s.Caps, AppliedGen: appliedGen})
+		if err != nil {
+			return err
+		}
+		if welcome.CertRenewNeeded {
+			if err := s.rotateLeafCert(sctx, mp); err != nil {
+				return err
+			}
+			// Reconnect immediately using the newly rotated 30-day leaf cert.
+			return nil
+		}
+		go func() {
+			inboundErr <- mp.AcceptInbound(sctx, func(kind byte, st net.Conn) {
+				go s.Module.HandleInboundStream(sctx, kind, st)
+			})
+		}()
+	}
+
 	for {
-		if err := ctx.Err(); err != nil {
+		if err := sctx.Err(); err != nil {
 			return err
 		}
-		if err := s.Module.FlushPendingConfirms(ctx, peer); err != nil {
+		if err := s.Module.FlushPendingConfirms(sctx, peer); err != nil {
 			return err
 		}
-		s.Module.PushInventory(ctx, peer, nodeID)
-		hb, err := peer.Heartbeat(ctx, api.NodeHeartbeatParams{NodeID: nodeID, AppliedGen: appliedGen, Capabilities: s.Caps})
+		s.Module.PushInventory(sctx, peer, nodeID)
+		hb, err := peer.Heartbeat(sctx, api.NodeHeartbeatParams{NodeID: nodeID, AppliedGen: appliedGen, Capabilities: s.Caps})
 		if err != nil {
 			return err
 		}
@@ -142,21 +189,21 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 			if hubPub == nil {
 				return fmt.Errorf("hub signing public key unavailable")
 			}
-			gen, err := s.Module.ApplyDesired(ctx, nodeID, *hb.Desired, hubPub, appliedGen)
+			gen, err := s.Module.ApplyDesired(sctx, nodeID, *hb.Desired, hubPub, appliedGen)
 			ack := api.NodeDesiredAckParams{NodeID: nodeID, Generation: hb.Desired.Generation, OK: err == nil}
 			if err != nil {
 				ack.Error = err.Error()
 			} else {
 				appliedGen = gen
 			}
-			if aerr := peer.DesiredAck(ctx, ack); aerr != nil {
+			if aerr := peer.DesiredAck(sctx, ack); aerr != nil {
 				return aerr
 			}
 		}
 		for _, w := range hb.Work {
-			for _, wr := range s.Module.ExecuteWorkReports(ctx, w) {
+			for _, wr := range s.Module.ExecuteWorkReports(sctx, w) {
 				rep := api.NodeWorkReportParams{NodeID: nodeID, WorkID: w.ID, OK: wr.OK, Error: wr.Error, PayloadJSON: wr.PayloadJSON, PayloadSHA256: wr.PayloadSHA256, ChunkIndex: wr.ChunkIndex, ChunkTotal: wr.ChunkTotal}
-				if err := peer.WorkReport(ctx, rep); err != nil {
+				if err := peer.WorkReport(sctx, rep); err != nil {
 					return err
 				}
 			}
@@ -166,11 +213,30 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 			sleep = time.Duration(hb.OfflineSec) * time.Second / 3
 		}
 		select {
-		case <-ctx.Done():
-			return ctx.Err()
+		case <-sctx.Done():
+			return sctx.Err()
+		case err := <-inboundErr:
+			return err
 		case <-time.After(sleep):
 		}
 	}
+}
+
+func (s *SpokeLoop) rotateLeafCert(ctx context.Context, mp MuxPeer) error {
+	pub, priv, err := platsign.Generate(s.Module.rand())
+	if err != nil {
+		return err
+	}
+	res, err := mp.RenewCert(ctx, CertRenewRequest{PublicKeyHex: hex.EncodeToString(pub)})
+	if err != nil {
+		return err
+	}
+	keyDER, err := x509.MarshalPKCS8PrivateKey(ed25519.PrivateKey(priv))
+	if err != nil {
+		return err
+	}
+	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
+	return s.Module.SaveRenewedCert(ctx, res.NodeCertPEM, keyPEM)
 }
 
 func publicFromCAPEM(caPEM string) (ed25519.PublicKey, error) {

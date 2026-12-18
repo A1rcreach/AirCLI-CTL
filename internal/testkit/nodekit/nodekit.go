@@ -180,34 +180,6 @@ func (r *memRepo) PlatformKeyPut(priv []byte, caPEM string) error {
 	return nil
 }
 
-func (r *memRepo) PutRestoreChunk(jobID string, index, total int, data []byte) error {
-	if r.chunks[jobID] == nil {
-		r.chunks[jobID] = map[int][]byte{}
-	}
-	r.chunks[jobID][index] = append([]byte(nil), data...)
-	r.chunkTot[jobID] = total
-	return nil
-}
-func (r *memRepo) RestoreChunks(jobID string) (int, [][]byte, error) {
-	total := r.chunkTot[jobID]
-	if total == 0 {
-		return 0, nil, nil
-	}
-	parts := make([][]byte, total)
-	for i := 0; i < total; i++ {
-		b, ok := r.chunks[jobID][i]
-		if !ok {
-			return total, nil, nil
-		}
-		parts[i] = b
-	}
-	return total, parts, nil
-}
-func (r *memRepo) DeleteRestoreChunks(jobID string) error {
-	delete(r.chunks, jobID)
-	delete(r.chunkTot, jobID)
-	return nil
-}
 func (r *memRepo) PendingConfirmPut(c dn.PendingRestoreConfirm) error {
 	if r.pending == nil {
 		r.pending = map[string]dn.PendingRestoreConfirm{}

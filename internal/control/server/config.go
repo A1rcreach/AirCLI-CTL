@@ -26,7 +26,18 @@ import (
 )
 
 // Config is the control service configuration. Modes have no defaults.
+// ControlRole selects which subsystems ctl-service activates.
+type ControlRole string
+
+const (
+	RoleStandalone ControlRole = "standalone"
+	RoleHub        ControlRole = "hub"
+	RoleSpoke      ControlRole = "spoke"
+)
+
 type Config struct {
+	// Role is "standalone" (default), "hub", or "spoke".
+	Role ControlRole `json:"role,omitempty"`
 	// AllowedHosts are the Host headers the service answers (DNS rebinding).
 	AllowedHosts []string `json:"allowed_hosts"`
 	// Listen is where the gateway module reaches the service.
@@ -56,6 +67,14 @@ type Config struct {
 	// (absent: no gateway; the sockets of web.gateway_listen are then
 	// not passed either).
 	Gateway *GatewayConfig `json:"gateway,omitempty"`
+}
+
+// ControlRole returns the effective role (defaulting empty to RoleStandalone).
+func (c Config) ControlRole() ControlRole {
+	if c.Role == "" {
+		return RoleStandalone
+	}
+	return c.Role
 }
 
 // GatewayConfig is the gateway section (the gateway module): Program is
@@ -203,6 +222,11 @@ func absPath(p string) bool { return p != "" && filepath.IsAbs(p) && filepath.Cl
 func (c Config) Validate() error {
 	var errs []string
 	bad := func(field, msg string) { errs = append(errs, fmt.Sprintf("field %q: %s", field, msg)) }
+	switch c.ControlRole() {
+	case RoleStandalone, RoleHub, RoleSpoke:
+	default:
+		bad("role", "must be standalone, hub, or spoke")
+	}
 	if a := c.ACME; a != nil {
 		if u, err := url.Parse(a.Directory); err != nil || u.Scheme != "https" || u.Host == "" {
 			bad("acme.directory", "want an https URL")

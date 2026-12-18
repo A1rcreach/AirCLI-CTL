@@ -12,20 +12,48 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
-func restoreChunksReady(r Repo, jobID string) (ready bool, parts [][]byte, err error) {
-	total, parts, err := r.RestoreChunks(jobID)
-	if err != nil || total <= 0 {
-		return false, nil, err
+type restoreStage struct {
+	total int
+	parts map[int][]byte
+}
+
+func (m *Module) putRestoreChunk(jobID string, index, total int, data []byte) {
+	m.restoreMu.Lock()
+	defer m.restoreMu.Unlock()
+	if m.restoreStages == nil {
+		m.restoreStages = map[string]*restoreStage{}
 	}
-	if parts == nil || len(parts) != total {
-		return false, nil, nil
+	st, ok := m.restoreStages[jobID]
+	if !ok {
+		st = &restoreStage{total: total, parts: map[int][]byte{}}
+		m.restoreStages[jobID] = st
 	}
-	for _, p := range parts {
-		if p == nil {
-			return false, nil, nil
+	st.total = total
+	st.parts[index] = append([]byte(nil), data...)
+}
+
+func (m *Module) restoreChunksReady(jobID string) (ready bool, parts [][]byte) {
+	m.restoreMu.Lock()
+	defer m.restoreMu.Unlock()
+	st, ok := m.restoreStages[jobID]
+	if !ok || st.total <= 0 || len(st.parts) != st.total {
+		return false, nil
+	}
+	out := make([][]byte, st.total)
+	for i := 0; i < st.total; i++ {
+		p, exists := st.parts[i]
+		if !exists {
+			return false, nil
 		}
+		out[i] = p
 	}
-	return true, parts, nil
+	return true, out
+}
+
+func (m *Module) deleteRestoreChunks(jobID string) {
+	m.restoreMu.Lock()
+	delete(m.restoreStages, jobID)
+	m.restoreMu.Unlock()
 }
 
 func assembleChunks(parts [][]byte) []byte {
@@ -55,7 +83,7 @@ func (m *Module) onRestoreFetchReport(r Repo, jobID string, p *api.NodeWorkRepor
 		j.Phase = dn.PhaseFailed
 		j.Error = p.Error
 		j.UpdatedAt = now
-		_ = r.DeleteRestoreChunks(jobID)
+		m.deleteRestoreChunks(jobID)
 		return r.RestorePut(j)
 	}
 	raw, err := base64.StdEncoding.DecodeString(p.PayloadJSON)
@@ -65,26 +93,19 @@ func (m *Module) onRestoreFetchReport(r Repo, jobID string, p *api.NodeWorkRepor
 	total := p.ChunkTotal
 	index := p.ChunkIndex
 	if total <= 0 {
-		// legacy single-shot full payload
+		// single-shot full payload
 		if sha256hex.Sum(raw) != j.ContentSHA256 {
 			j.Phase = dn.PhaseFailed
 			j.Error = "content hash mismatch"
 			j.UpdatedAt = now
 			return r.RestorePut(j)
 		}
-		if err := r.PutRestoreChunk(jobID, 0, 1, raw); err != nil {
-			return err
-		}
+		m.putRestoreChunk(jobID, 0, 1, raw)
 		total, index = 1, 0
 	} else {
-		if err := r.PutRestoreChunk(jobID, index, total, raw); err != nil {
-			return err
-		}
+		m.putRestoreChunk(jobID, index, total, raw)
 	}
-	ready, parts, err := restoreChunksReady(r, jobID)
-	if err != nil {
-		return err
-	}
+	ready, parts := m.restoreChunksReady(jobID)
 	if !ready {
 		j.UpdatedAt = now
 		return r.RestorePut(j)
@@ -94,7 +115,7 @@ func (m *Module) onRestoreFetchReport(r Repo, jobID string, p *api.NodeWorkRepor
 		j.Phase = dn.PhaseFailed
 		j.Error = "content hash mismatch"
 		j.UpdatedAt = now
-		_ = r.DeleteRestoreChunks(jobID)
+		m.deleteRestoreChunks(jobID)
 		return r.RestorePut(j)
 	}
 	j.PayloadJSON = "chunked"
@@ -129,7 +150,7 @@ func (m *Module) onRestoreApplyReport(r Repo, j dn.RestoreJob, p *api.NodeWorkRe
 			j.Error = "target stage failed"
 		}
 		j.UpdatedAt = now
-		_ = r.DeleteRestoreChunks(j.ID)
+		m.deleteRestoreChunks(j.ID)
 		return r.RestorePut(j)
 	}
 	total := p.ChunkTotal
@@ -141,7 +162,7 @@ func (m *Module) onRestoreApplyReport(r Repo, j dn.RestoreJob, p *api.NodeWorkRe
 		j.Error = ""
 		j.PayloadJSON = ""
 		j.UpdatedAt = now
-		_ = r.DeleteRestoreChunks(j.ID)
+		m.deleteRestoreChunks(j.ID)
 		return r.RestorePut(j)
 	}
 	if total <= 0 {

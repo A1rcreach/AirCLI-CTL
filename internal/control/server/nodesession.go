@@ -12,11 +12,13 @@ import (
 	"log/slog"
 	"net"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	nodemod "github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/mux"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
@@ -62,37 +64,147 @@ func (s *NodeSession) handle(ctx context.Context, raw net.Conn) {
 		s.logErr("handshake", err)
 		return
 	}
+	var leaf *x509.Certificate
 	nodeID := ""
 	if st := tc.ConnectionState(); len(st.PeerCertificates) > 0 {
-		cn := st.PeerCertificates[0].Subject.CommonName
+		leaf = st.PeerCertificates[0]
+		cn := leaf.Subject.CommonName
 		if strings.HasPrefix(cn, "node:") {
 			nodeID = strings.TrimPrefix(cn, "node:")
 		}
 	}
-	for {
-		_ = tc.SetDeadline(s.Module.Env.Clock.Now().Add(120 * time.Second))
+	// Bootstrap join (unauthenticated mTLS client): single request/response then close.
+	if nodeID == "" {
+		_ = tc.SetDeadline(s.Module.Env.Clock.Now().Add(30 * time.Second))
 		rawFrame, err := api.ReadFrame(tc)
 		if err != nil {
-			if !errors.Is(err, io.EOF) {
-				s.logErr("read", err)
-			}
 			return
 		}
 		var req api.Request
 		if err := json.Unmarshal(rawFrame, &req); err != nil {
 			_ = api.WriteFrame(tc, api.Response{Error: api.Errorf(api.CodeInvalid, "bad request")})
-			continue
-		}
-		res := s.dispatch(ctx, nodeID, req)
-		if err := api.WriteFrame(tc, res); err != nil {
 			return
 		}
-		// Bootstrap join has no client cert; after join the client reconnects with mTLS.
-		if req.Op == api.OpNodeJoin && nodeID == "" {
+		if req.Op != api.OpNodeJoin {
+			_ = api.WriteFrame(tc, api.Response{ID: req.ID, Error: api.Errorf(api.CodeDenied, "client certificate required")})
+			return
+		}
+		_ = api.WriteFrame(tc, s.dispatch(ctx, "", req))
+		return
+	}
+
+	// Authenticated mTLS Spoke: verify cert is not revoked, then upgrade to yamux.
+	if err := s.Module.CheckNodeCert(ctx, nodeID, sha256hex.Sum(leaf.Raw)); err != nil {
+		s.logErr("cert check", err)
+		return
+	}
+	_ = tc.SetDeadline(time.Time{})
+	sess, err := mux.Server(tc, nil)
+	if err != nil {
+		s.logErr("mux server", err)
+		return
+	}
+	defer sess.Close()
+	tunnel := &MuxTunnel{id: nodeID, sess: sess}
+	s.Module.Registry().Register(nodeID, tunnel)
+	defer s.Module.Registry().Unregister(nodeID, tunnel)
+
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = sess.Close()
+		case <-sess.CloseChan():
+		}
+	}()
+
+	for {
+		typ, st, err := sess.AcceptTyped()
+		if err != nil {
+			return
+		}
+		switch typ {
+		case mux.StreamControl:
+			go s.handleControlStream(ctx, nodeID, leaf, st)
+		case mux.StreamTelemetry:
+			go s.handleTelemetryStream(ctx, nodeID, st)
+		case mux.StreamBlob:
+			go func(c net.Conn) {
+				defer c.Close()
+				s.Module.HandleInboundStream(ctx, nodemod.StreamBlob, c)
+			}(st)
+		default:
+			_ = st.Close()
+		}
+	}
+}
+
+func (s *NodeSession) handleControlStream(ctx context.Context, nodeID string, leaf *x509.Certificate, st net.Conn) {
+	defer st.Close()
+	for {
+		rawFrame, err := api.ReadFrame(st)
+		if err != nil {
+			if !errors.Is(err, io.EOF) {
+				s.logErr("control read", err)
+			}
+			return
+		}
+		var req api.Request
+		if err := json.Unmarshal(rawFrame, &req); err != nil {
+			_ = api.WriteFrame(st, api.Response{Error: api.Errorf(api.CodeInvalid, "bad request")})
+			continue
+		}
+		var res api.Response
+		switch string(req.Op) {
+		case "node.control.hello":
+			renewNeeded := leaf != nil && leaf.NotAfter.Sub(s.Module.Env.Clock.Now()) < 10*24*time.Hour
+			b, _ := json.Marshal(nodemod.ControlWelcome{
+				HubTimeUnix:         s.Module.Env.Clock.Now().Unix(),
+				TelemetryIntervalMS: 2000,
+				CertRenewNeeded:     renewNeeded,
+			})
+			res = api.Response{ID: req.ID, OK: true, Result: b}
+		case "node.control.renew":
+			var p nodemod.CertRenewRequest
+			if err := api.DecodeStrict(req.Params, &p); err != nil {
+				res = api.Response{ID: req.ID, Error: module.APIError(err)}
+			} else if out, err := s.Module.RenewNodeCert(ctx, nodeID, p.PublicKeyHex); err != nil {
+				res = api.Response{ID: req.ID, Error: module.APIError(err)}
+			} else {
+				b, _ := json.Marshal(out)
+				res = api.Response{ID: req.ID, OK: true, Result: b}
+			}
+		default:
+			res = s.dispatch(ctx, nodeID, req)
+		}
+		if err := api.WriteFrame(st, res); err != nil {
 			return
 		}
 	}
 }
+
+func (s *NodeSession) handleTelemetryStream(ctx context.Context, nodeID string, st net.Conn) {
+	defer st.Close()
+	for {
+		raw, err := api.ReadFrame(st)
+		if err != nil {
+			return
+		}
+		if s.Module.Telemetry != nil {
+			s.Module.Telemetry(ctx, nodeID, raw)
+		}
+	}
+}
+
+// MuxTunnel adapts a *mux.Session to nodemod.PeerTunnel.
+type MuxTunnel struct {
+	id   string
+	sess *mux.Session
+}
+
+func (t *MuxTunnel) NodeID() string                         { return t.id }
+func (t *MuxTunnel) OpenStream(kind byte) (net.Conn, error) { return t.sess.OpenTyped(kind) }
+func (t *MuxTunnel) Close() error                           { return t.sess.Close() }
+func (t *MuxTunnel) Closed() <-chan struct{}                { return t.sess.CloseChan() }
 
 func (s *NodeSession) dispatch(ctx context.Context, nodeID string, req api.Request) api.Response {
 	switch req.Op {
@@ -177,36 +289,52 @@ func hubTLSConfig(caPEM, certPEM, keyPEM string) (*tls.Config, error) {
 	}, nil
 }
 
-// DialNodeSession opens an mTLS (or bootstrap) connection to a hub.
-func DialNodeSession(ctx context.Context, endpoint, caPEM, certPEM, keyPEM string) (net.Conn, error) {
+// DialNodeMux opens an mTLS 1.3 connection to the Hub, upgrades it to a
+// yamux client session, opens the persistent StreamControl stream, and returns
+// a MuxSessionPeer ready for bidirectional control and inbound Hub->Spoke streams.
+func DialNodeMux(ctx context.Context, endpoint, caPEM, certPEM, keyPEM string, nextID func() string) (*MuxSessionPeer, error) {
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM([]byte(caPEM)) {
 		return nil, fmt.Errorf("bad ca pem")
 	}
-	cfg := &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS13, ServerName: "AirCreach Hub"}
-	if certPEM != "" && keyPEM != "" {
-		cert, err := tls.X509KeyPair([]byte(certPEM), []byte(keyPEM))
-		if err != nil {
-			return nil, err
-		}
-		cfg.Certificates = []tls.Certificate{cert}
+	cert, err := tls.X509KeyPair([]byte(certPEM), []byte(keyPEM))
+	if err != nil {
+		return nil, err
 	}
-	d := tls.Dialer{Config: cfg}
-	var dialer net.Dialer
-	c, err := d.DialContext(ctx, "tcp", endpoint)
-	_ = dialer
-	return c, err
+	cfg := &tls.Config{
+		RootCAs:      pool,
+		Certificates: []tls.Certificate{cert},
+		MinVersion:   tls.VersionTLS13,
+		ServerName:   "AirCreach Hub",
+	}
+	c, err := (&tls.Dialer{Config: cfg}).DialContext(ctx, "tcp", endpoint)
+	if err != nil {
+		return nil, err
+	}
+	sess, err := mux.Client(c, nil)
+	if err != nil {
+		_ = c.Close()
+		return nil, err
+	}
+	ctrl, err := sess.OpenTyped(mux.StreamControl)
+	if err != nil {
+		_ = sess.Close()
+		return nil, err
+	}
+	return &MuxSessionPeer{sess: sess, ctrl: ctrl, NextID: nextID}, nil
 }
 
-// TLSSessionPeer implements nodemod.SessionPeer over framed TLS.
-type TLSSessionPeer struct {
-	Conn   net.Conn
-	NodeID string
+// MuxSessionPeer implements nodemod.MuxPeer and nodemod.SessionPeer over a
+// yamux client session (StreamControl for Spoke->Hub calls, AcceptTyped for
+// Hub->Spoke StreamOpRPC/StreamSession/StreamBlob).
+type MuxSessionPeer struct {
+	sess   *mux.Session
+	ctrl   net.Conn
+	ctrlMu sync.Mutex
 	NextID func() string
 }
 
-func (p *TLSSessionPeer) call(ctx context.Context, op api.Op, params, out any) error {
-	_ = ctx
+func (p *MuxSessionPeer) call(_ context.Context, op api.Op, params, out any) error {
 	id := "1"
 	if p.NextID != nil {
 		id = p.NextID()
@@ -215,10 +343,12 @@ func (p *TLSSessionPeer) call(ctx context.Context, op api.Op, params, out any) e
 	if err != nil {
 		return err
 	}
-	if err := api.WriteFrame(p.Conn, api.Request{ID: id, Op: op, Params: b}); err != nil {
+	p.ctrlMu.Lock()
+	defer p.ctrlMu.Unlock()
+	if err := api.WriteFrame(p.ctrl, api.Request{ID: id, Op: op, Params: b}); err != nil {
 		return err
 	}
-	raw, err := api.ReadFrame(p.Conn)
+	raw, err := api.ReadFrame(p.ctrl)
 	if err != nil {
 		return err
 	}
@@ -235,25 +365,57 @@ func (p *TLSSessionPeer) call(ctx context.Context, op api.Op, params, out any) e
 	return json.Unmarshal(res.Result, out)
 }
 
-func (p *TLSSessionPeer) Heartbeat(ctx context.Context, params api.NodeHeartbeatParams) (api.NodeHeartbeatResult, error) {
+func (p *MuxSessionPeer) Hello(ctx context.Context, h nodemod.ControlHello) (nodemod.ControlWelcome, error) {
+	var out nodemod.ControlWelcome
+	err := p.call(ctx, "node.control.hello", h, &out)
+	return out, err
+}
+
+func (p *MuxSessionPeer) RenewCert(ctx context.Context, req nodemod.CertRenewRequest) (nodemod.CertRenewResponse, error) {
+	var out nodemod.CertRenewResponse
+	err := p.call(ctx, "node.control.renew", req, &out)
+	return out, err
+}
+
+func (p *MuxSessionPeer) Heartbeat(ctx context.Context, params api.NodeHeartbeatParams) (api.NodeHeartbeatResult, error) {
 	var out api.NodeHeartbeatResult
 	err := p.call(ctx, api.OpNodeHeartbeat, params, &out)
 	return out, err
 }
 
-func (p *TLSSessionPeer) WorkReport(ctx context.Context, params api.NodeWorkReportParams) error {
+func (p *MuxSessionPeer) WorkReport(ctx context.Context, params api.NodeWorkReportParams) error {
 	return p.call(ctx, api.OpNodeWorkReport, params, &api.OpResult{})
 }
 
-func (p *TLSSessionPeer) DesiredAck(ctx context.Context, params api.NodeDesiredAckParams) error {
+func (p *MuxSessionPeer) DesiredAck(ctx context.Context, params api.NodeDesiredAckParams) error {
 	return p.call(ctx, api.OpNodeDesiredAck, params, &api.OpResult{})
 }
 
-func (p *TLSSessionPeer) InventoryReport(ctx context.Context, params api.NodeInventoryReportParams) error {
+func (p *MuxSessionPeer) InventoryReport(ctx context.Context, params api.NodeInventoryReportParams) error {
 	return p.call(ctx, api.OpNodeInventoryReport, params, &api.OpResult{})
 }
 
-func (p *TLSSessionPeer) Close() error { return p.Conn.Close() }
+func (p *MuxSessionPeer) AcceptInbound(ctx context.Context, handler func(kind byte, st net.Conn)) error {
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = p.sess.Close()
+		case <-p.sess.CloseChan():
+		}
+	}()
+	for {
+		typ, st, err := p.sess.AcceptTyped()
+		if err != nil {
+			return err
+		}
+		handler(typ, st)
+	}
+}
+
+func (p *MuxSessionPeer) Close() error {
+	_ = p.ctrl.Close()
+	return p.sess.Close()
+}
 
 // BootstrapJoin dials the hub without a client cert and runs node.join.
 // caFingerprint is required: the SHA-256 of the platform CA DER (hub status).

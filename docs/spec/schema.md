@@ -385,12 +385,6 @@ CREATE TABLE node_pending_confirms(
   ok INTEGER NOT NULL DEFAULT 0,
   error TEXT NOT NULL DEFAULT '',
   updated_at INTEGER NOT NULL);
-CREATE TABLE node_restore_chunks(
-  job_id TEXT NOT NULL,
-  idx INTEGER NOT NULL,
-  total INTEGER NOT NULL,
-  data BLOB NOT NULL,
-  PRIMARY KEY(job_id, idx));
 
 ```
 <!-- schema:ctl:end -->

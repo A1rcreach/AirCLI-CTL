@@ -67,12 +67,12 @@ func TestSessionTLSHeartbeatAndReconnect(t *testing.T) {
 	}
 	keyPEM := string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyDER}))
 
-	dial := func() *TLSSessionPeer {
-		c, err := DialNodeSession(ctx, ln.Addr().String(), jr.CACertPEM, jr.NodeCertPEM, keyPEM)
+	dial := func() *MuxSessionPeer {
+		peer, err := DialNodeMux(ctx, ln.Addr().String(), jr.CACertPEM, jr.NodeCertPEM, keyPEM, func() string { return ids.Random{Clock: clk}.New() })
 		if err != nil {
 			t.Fatal(err)
 		}
-		return &TLSSessionPeer{Conn: c, NextID: func() string { return ids.Random{Clock: clk}.New() }}
+		return peer
 	}
 
 	peer := dial()

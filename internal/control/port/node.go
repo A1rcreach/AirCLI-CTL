@@ -33,10 +33,6 @@ type NodeRepo interface {
 	RestorePut(j node.RestoreJob) error
 	RestoreList() ([]node.RestoreJob, error)
 
-	PutRestoreChunk(jobID string, index, total int, data []byte) error
-	RestoreChunks(jobID string) (total int, parts [][]byte, err error)
-	DeleteRestoreChunks(jobID string) error
-
 	PendingConfirmPut(c node.PendingRestoreConfirm) error
 	PendingConfirmList() ([]node.PendingRestoreConfirm, error)
 	PendingConfirmDelete(jobID string) error

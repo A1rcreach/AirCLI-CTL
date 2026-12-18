@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -25,17 +26,18 @@ type memArchives struct {
 	staged map[string][]byte
 }
 
-func (a *memArchives) ReadArchive(_ context.Context, service, archive string) ([]byte, error) {
-	return a.staged[service+"/"+archive], nil
+func (a *memArchives) OpenArchive(_ context.Context, service, archive string) (io.ReadCloser, error) {
+	return io.NopCloser(bytes.NewReader(a.staged[service+"/"+archive])), nil
 }
-func (a *memArchives) StageRestore(_ context.Context, service, archive string, data []byte, _ []dn.RestoreRemap, _ string) error {
+func (a *memArchives) StageRestoreStream(_ context.Context, service, archive string, _ int64, r io.Reader, _ []dn.RestoreRemap, _ string, _ string) error {
+	data, err := io.ReadAll(r)
+	if err != nil {
+		return err
+	}
 	if a.staged == nil {
 		a.staged = map[string][]byte{}
 	}
-	a.staged[service+"/"+archive] = append([]byte(nil), data...)
-	return nil
-}
-func (a *memArchives) StageRestoreChunk(context.Context, string, string, int, int, []byte, []dn.RestoreRemap, string, string) error {
+	a.staged[service+"/"+archive] = data
 	return nil
 }
 func (a *memArchives) AbortStagedRestore(context.Context, string, string) error { return nil }
@@ -104,7 +106,7 @@ func TestMuxTunnelOpRPCRoutingBlobAndRevokeKick(t *testing.T) {
 		},
 	}
 	go func() {
-		_ = peer.AcceptInbound(ctx, func(kind byte, st net.Conn) {
+		_ = peer.AcceptInbound(ctx, func(kind dn.StreamKind, st net.Conn) {
 			go spoke.HandleInboundStream(ctx, kind, st)
 		})
 	}()

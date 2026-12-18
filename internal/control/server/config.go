@@ -223,7 +223,21 @@ func (c Config) Validate() error {
 	var errs []string
 	bad := func(field, msg string) { errs = append(errs, fmt.Sprintf("field %q: %s", field, msg)) }
 	switch c.ControlRole() {
-	case RoleStandalone, RoleHub, RoleSpoke:
+	case RoleStandalone:
+	case RoleHub:
+		if c.NodeHub == nil || c.NodeHub.Listen == "" {
+			bad("node_hub.listen", "required when role is hub")
+		}
+	case RoleSpoke:
+		if c.NodeHub != nil {
+			bad("node_hub", "forbidden when role is spoke")
+		}
+		if c.OIDCIssuer != "" {
+			bad("oidc_issuer", "forbidden when role is spoke")
+		}
+		if c.Gateway != nil {
+			bad("gateway", "forbidden when role is spoke")
+		}
 	default:
 		bad("role", "must be standalone, hub, or spoke")
 	}

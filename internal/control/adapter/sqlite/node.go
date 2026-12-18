@@ -14,8 +14,9 @@ func (t *txn) HubGet() (node.HubState, error) {
 	var updated int64
 	var nodeCert, srvCert, listen string
 	var nodeKeySealed, srvKeySealed []byte
-	err := t.tx.QueryRow("SELECT mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at, node_cert_pem, node_key_sealed, hub_server_cert_pem, hub_server_key_sealed, listen FROM node_hub WHERE id=1").Scan(
-		&mode, &nodeID, &endpoint, &ca, &hb, &off, &updated, &nodeCert, &nodeKeySealed, &srvCert, &srvKeySealed, &listen)
+	var appliedGen int64
+	err := t.tx.QueryRow("SELECT mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at, node_cert_pem, node_key_sealed, hub_server_cert_pem, hub_server_key_sealed, listen, applied_gen FROM node_hub WHERE id=1").Scan(
+		&mode, &nodeID, &endpoint, &ca, &hb, &off, &updated, &nodeCert, &nodeKeySealed, &srvCert, &srvKeySealed, &listen, &appliedGen)
 	if errors.Is(err, sql.ErrNoRows) {
 		return node.HubState{Mode: node.HubOff, HeartbeatSec: node.DefaultHeartbeatSec, OfflineSec: node.DefaultOfflineSec}, nil
 	}
@@ -25,14 +26,14 @@ func (t *txn) HubGet() (node.HubState, error) {
 	return node.HubState{
 		Mode: node.HubMode(mode), NodeID: nodeID, HubEndpoint: endpoint, CACertPEM: ca,
 		HeartbeatSec: hb, OfflineSec: off, UpdatedAt: updated,
-		NodeCertPEM: nodeCert, NodeKeySealed: nodeKeySealed, HubServerCertPEM: srvCert, HubServerKeySealed: srvKeySealed, Listen: listen,
+		NodeCertPEM: nodeCert, NodeKeySealed: nodeKeySealed, HubServerCertPEM: srvCert, HubServerKeySealed: srvKeySealed, Listen: listen, AppliedGen: appliedGen,
 	}, nil
 }
 
 func (t *txn) HubPut(s node.HubState) error {
-	_, err := t.tx.Exec("INSERT INTO node_hub(id, mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at, node_cert_pem, node_key_sealed, hub_server_cert_pem, hub_server_key_sealed, listen) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode, node_id=excluded.node_id, hub_endpoint=excluded.hub_endpoint, ca_cert_pem=excluded.ca_cert_pem, heartbeat_sec=excluded.heartbeat_sec, offline_sec=excluded.offline_sec, updated_at=excluded.updated_at, node_cert_pem=excluded.node_cert_pem, node_key_sealed=excluded.node_key_sealed, hub_server_cert_pem=excluded.hub_server_cert_pem, hub_server_key_sealed=excluded.hub_server_key_sealed, listen=excluded.listen",
+	_, err := t.tx.Exec("INSERT INTO node_hub(id, mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at, node_cert_pem, node_key_sealed, hub_server_cert_pem, hub_server_key_sealed, listen, applied_gen) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode, node_id=excluded.node_id, hub_endpoint=excluded.hub_endpoint, ca_cert_pem=excluded.ca_cert_pem, heartbeat_sec=excluded.heartbeat_sec, offline_sec=excluded.offline_sec, updated_at=excluded.updated_at, node_cert_pem=excluded.node_cert_pem, node_key_sealed=excluded.node_key_sealed, hub_server_cert_pem=excluded.hub_server_cert_pem, hub_server_key_sealed=excluded.hub_server_key_sealed, listen=excluded.listen, applied_gen=excluded.applied_gen",
 		string(s.Mode), s.NodeID, s.HubEndpoint, s.CACertPEM, s.HeartbeatSec, s.OfflineSec, s.UpdatedAt,
-		s.NodeCertPEM, s.NodeKeySealed, s.HubServerCertPEM, s.HubServerKeySealed, s.Listen)
+		s.NodeCertPEM, s.NodeKeySealed, s.HubServerCertPEM, s.HubServerKeySealed, s.Listen, s.AppliedGen)
 	return err
 }
 
@@ -74,7 +75,7 @@ func scanNode(s interface {
 	var n node.Node
 	var labels, caps string
 	var status string
-	err := s.Scan(&n.ID, &n.Name, &labels, &status, &n.CertFP, &n.PublicKey, &n.JoinedAt, &n.LastSeen, &n.OfflineAfter,
+	err := s.Scan(&n.ID, &n.Name, &labels, &status, &n.CertFP, &n.PrevCertFP, &n.PublicKey, &n.JoinedAt, &n.LastSeen, &n.OfflineAfter,
 		&n.AppliedGen, &n.PendingGen, &n.InventoryJSON, &n.InventoryAsOf, &caps)
 	if err != nil {
 		return node.Node{}, err
@@ -90,7 +91,7 @@ func scanNode(s interface {
 }
 
 func (t *txn) NodeGet(id string) (node.Node, bool, error) {
-	row := t.tx.QueryRow("SELECT id, name, labels, status, cert_fp, public_key, joined_at, last_seen, offline_after, applied_gen, pending_gen, inventory_json, inventory_as_of, capabilities FROM nodes WHERE id=?", id)
+	row := t.tx.QueryRow("SELECT id, name, labels, status, cert_fp, prev_cert_fp, public_key, joined_at, last_seen, offline_after, applied_gen, pending_gen, inventory_json, inventory_as_of, capabilities FROM nodes WHERE id=?", id)
 	n, err := scanNode(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return node.Node{}, false, nil
@@ -99,7 +100,7 @@ func (t *txn) NodeGet(id string) (node.Node, bool, error) {
 }
 
 func (t *txn) NodeByName(name string) (node.Node, bool, error) {
-	row := t.tx.QueryRow("SELECT id, name, labels, status, cert_fp, public_key, joined_at, last_seen, offline_after, applied_gen, pending_gen, inventory_json, inventory_as_of, capabilities FROM nodes WHERE name=?", name)
+	row := t.tx.QueryRow("SELECT id, name, labels, status, cert_fp, prev_cert_fp, public_key, joined_at, last_seen, offline_after, applied_gen, pending_gen, inventory_json, inventory_as_of, capabilities FROM nodes WHERE name=?", name)
 	n, err := scanNode(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return node.Node{}, false, nil
@@ -116,8 +117,8 @@ func (t *txn) NodePut(n node.Node) error {
 	if err != nil {
 		return err
 	}
-	_, err = t.tx.Exec("INSERT INTO nodes(id, name, labels, status, cert_fp, public_key, joined_at, last_seen, offline_after, applied_gen, pending_gen, inventory_json, inventory_as_of, capabilities) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, labels=excluded.labels, status=excluded.status, cert_fp=excluded.cert_fp, public_key=excluded.public_key, joined_at=excluded.joined_at, last_seen=excluded.last_seen, offline_after=excluded.offline_after, applied_gen=excluded.applied_gen, pending_gen=excluded.pending_gen, inventory_json=excluded.inventory_json, inventory_as_of=excluded.inventory_as_of, capabilities=excluded.capabilities",
-		n.ID, n.Name, labels, string(n.Status), n.CertFP, n.PublicKey, n.JoinedAt, n.LastSeen, n.OfflineAfter,
+	_, err = t.tx.Exec("INSERT INTO nodes(id, name, labels, status, cert_fp, prev_cert_fp, public_key, joined_at, last_seen, offline_after, applied_gen, pending_gen, inventory_json, inventory_as_of, capabilities) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, labels=excluded.labels, status=excluded.status, cert_fp=excluded.cert_fp, prev_cert_fp=excluded.prev_cert_fp, public_key=excluded.public_key, joined_at=excluded.joined_at, last_seen=excluded.last_seen, offline_after=excluded.offline_after, applied_gen=excluded.applied_gen, pending_gen=excluded.pending_gen, inventory_json=excluded.inventory_json, inventory_as_of=excluded.inventory_as_of, capabilities=excluded.capabilities",
+		n.ID, n.Name, labels, string(n.Status), n.CertFP, n.PrevCertFP, n.PublicKey, n.JoinedAt, n.LastSeen, n.OfflineAfter,
 		n.AppliedGen, n.PendingGen, n.InventoryJSON, n.InventoryAsOf, caps)
 	return err
 }
@@ -128,7 +129,7 @@ func (t *txn) NodeDelete(id string) error {
 }
 
 func (t *txn) NodeList() ([]node.Node, error) {
-	rows, err := t.tx.Query("SELECT id, name, labels, status, cert_fp, public_key, joined_at, last_seen, offline_after, applied_gen, pending_gen, inventory_json, inventory_as_of, capabilities FROM nodes ORDER BY name")
+	rows, err := t.tx.Query("SELECT id, name, labels, status, cert_fp, prev_cert_fp, public_key, joined_at, last_seen, offline_after, applied_gen, pending_gen, inventory_json, inventory_as_of, capabilities FROM nodes ORDER BY name")
 	if err != nil {
 		return nil, err
 	}

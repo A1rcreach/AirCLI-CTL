@@ -15,11 +15,11 @@ import (
 	"github.com/spf13/cobra"
 
 	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
+	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
+	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sdnotify"
-
-	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/webui"
 )
 
@@ -37,7 +37,6 @@ func ctlServiceCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			dbPath := database
 			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 			defer stop()
 			log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
@@ -49,8 +48,7 @@ func ctlServiceCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			// a fresh ctl.db records the current key's ID with its schema
-			db, err := ctlsqlite.Open(dbPath, cur.ID())
+			db, err := ctlsqlite.Open(database, cur.ID())
 			if err != nil {
 				return err
 			}
@@ -64,111 +62,165 @@ func ctlServiceCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			role := cfg.ControlRole()
-			if role != ctlserver.RoleSpoke {
-				if err := ctl.Identity.Sweep(ctx); err != nil {
-					return err
-				}
-				// a changed managed template of user is only announced
-				if err := ctl.Policy.CheckTemplate(ctx); err != nil {
-					return err
-				}
+
+			switch cfg.ControlRole() {
+			case ctlserver.RoleSpoke:
+				return runSpoke(ctx, stop, cmd, cfg, ctl, daemon, promote, log)
+			case ctlserver.RoleHub:
+				return runHub(ctx, stop, cmd, cfg, ctl, daemon, gw, promote, log)
+			default:
+				return runStandalone(ctx, stop, cmd, cfg, ctl, daemon, gw, promote, log)
 			}
-			// requests a previous run left between its audit intent and
-			// result are settled through plan.query (before anything new is
-			// served, the head bounds what is settled)
-			head, err := ctl.Head(ctx)
-			if err != nil {
-				return err
-			}
-			var bg sync.WaitGroup
-			spawn := func(fn func()) {
-				bg.Add(1)
-				go func() {
-					defer bg.Done()
-					fn()
-				}()
-			}
-			if open, serr := ctl.Settle(ctx, head); serr != nil || open > 0 {
-				if serr != nil {
-					log.Warn("initial settle incomplete; continuing in background", "open", open, "err", serr)
-				}
-				spawn(func() { ctl.SettleOpen(ctx, head, 2*time.Second) })
-			}
-			if promote {
-				// the records are under the next key: the host agent makes it
-				// current and restarts this service; a failure is retried at
-				// the next start (the service runs on the next key meanwhile)
-				spawn(func() {
-					if _, err := daemon.PromoteMasterKey(ctx); err != nil {
-						log.Error("master key promotion", "err", err)
-					}
-				})
-			}
-			spawn(func() { ctl.Feed.Run(ctx) })
-			spawn(func() { ctl.Reconcile.Run(ctx) })
-			spawn(func() { ctl.Cert.Run(ctx) })
-			spawn(func() { ctl.Redeliveries.Run(ctx) })
-			spawn(func() { ctl.Monitor.Run(ctx) })
-			if role != ctlserver.RoleSpoke {
-				spawn(func() { ctl.Gateway.Run(ctx) })
-				if gw != nil {
-					gw.process.attach(ctl.Gateway)
-					spawn(func() { gw.process.sup.Run(ctx) })
-				}
-				spawn(func() { ctl.Notify.Run(ctx) })
-				spawn(func() { ctl.Discovery.Run(ctx) })
-			}
-			ll, err := ctlserver.ListenLocal(cfg.LocalSocketPath())
-			if err != nil {
-				return err
-			}
-			local := &ctlserver.Local{Resolve: ctl.Identity, Dispatch: ctl.Dispatcher.Dispatch, NewID: ids.Random{Clock: clock.System{}}.New}
-			go func() { <-ctx.Done(); _ = ll.Close() }()
-			spawn(func() {
-				if err := local.Serve(ctx, ll); err != nil {
-					log.Error("local socket", "err", err)
-				}
-			})
-			if err := serveRemote(ctx, cfg, ctl, daemon, log); err != nil {
-				return err
-			}
-			if err := serveNodeHub(ctx, cfg, ctl, daemon, log); err != nil {
-				return err
-			}
-			if role == ctlserver.RoleSpoke {
-				fmt.Fprintf(cmd.OutOrStdout(), "airctl ctl-service: spoke mode, daemon link %s\n", cfg.Agent.Mode)
-				_ = sdnotify.Notify("READY=1\nSTATUS=serving-spoke")
-				<-ctx.Done()
-				stop()
-				bg.Wait()
-				return nil
-			}
-			l, err := ctlserver.Listen(cfg.Listen)
-			if err != nil {
-				return err
-			}
-			srv := &ctlserver.Server{AllowedHosts: cfg.AllowedHosts, Dispatch: ctl.Dispatcher.Dispatch, Bearer: ctl.Identity.Bearer, Revision: ctl.Dispatcher.Authz.Revision,
-				NewID: ids.Random{Clock: clock.System{}}.New, Challenge: ctl.Challenges.Answer, Site: webui.Site(), SSO: ctl.SSO, Metrics: ctl.Telemetry}
-			hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
-			go func() {
-				<-ctx.Done()
-				shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-				defer cancel()
-				_ = hs.Shutdown(shutCtx)
-			}()
-			fmt.Fprintf(cmd.OutOrStdout(), "airctl ctl-service: listening (%s), daemon link %s\n", cfg.Listen.Mode, cfg.Agent.Mode)
-			// Type=notify: the start job (an install, a restart) ends once every listener is up
-			_ = sdnotify.Notify("READY=1\nSTATUS=serving")
-			err = hs.Serve(l)
-			stop()
-			bg.Wait()
-			if err != nil && !errors.Is(err, http.ErrServerClosed) {
-				return err
-			}
-			return nil
 		}}
 	c.Flags().StringVar(&database, "database", installLayout().ControlDB(), "control database path (set by the unit)")
 	c.Flags().StringVar(&config, "config", installLayout().CTLServiceConfig(), "control service configuration")
 	return c
+}
+
+func startCommonLoops(ctx context.Context, ctl *ctlwiring.App, daemon *ctlserver.Daemon, promote bool, log *slog.Logger) (*sync.WaitGroup, func(func()), error) {
+	head, err := ctl.Head(ctx)
+	if err != nil {
+		return nil, nil, err
+	}
+	var bg sync.WaitGroup
+	spawn := func(fn func()) {
+		bg.Add(1)
+		go func() {
+			defer bg.Done()
+			fn()
+		}()
+	}
+	if open, serr := ctl.Settle(ctx, head); serr != nil || open > 0 {
+		if serr != nil {
+			log.Warn("initial settle incomplete; continuing in background", "open", open, "err", serr)
+		}
+		spawn(func() { ctl.SettleOpen(ctx, head, 2*time.Second) })
+	}
+	if promote {
+		spawn(func() {
+			if _, err := daemon.PromoteMasterKey(ctx); err != nil {
+				log.Error("master key promotion", "err", err)
+			}
+		})
+	}
+	spawn(func() { ctl.Feed.Run(ctx) })
+	spawn(func() { ctl.Reconcile.Run(ctx) })
+	spawn(func() { ctl.Cert.Run(ctx) })
+	spawn(func() { ctl.Redeliveries.Run(ctx) })
+	spawn(func() { ctl.Monitor.Run(ctx) })
+	return &bg, spawn, nil
+}
+
+func startLocalSocket(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App, spawn func(func()), log *slog.Logger) error {
+	ll, err := ctlserver.ListenLocal(cfg.LocalSocketPath())
+	if err != nil {
+		return err
+	}
+	local := &ctlserver.Local{Resolve: ctl.Identity, Dispatch: ctl.Dispatcher.Dispatch, NewID: ids.Random{Clock: clock.System{}}.New}
+	go func() { <-ctx.Done(); _ = ll.Close() }()
+	spawn(func() {
+		if err := local.Serve(ctx, ll); err != nil {
+			log.Error("local socket", "err", err)
+		}
+	})
+	return nil
+}
+
+func runSpoke(ctx context.Context, stop context.CancelFunc, cmd *cobra.Command, cfg ctlserver.Config, ctl *ctlwiring.App, daemon *ctlserver.Daemon, promote bool, log *slog.Logger) error {
+	bg, spawn, err := startCommonLoops(ctx, ctl, daemon, promote, log)
+	if err != nil {
+		return err
+	}
+	defer bg.Wait()
+	if err := startLocalSocket(ctx, cfg, ctl, spawn, log); err != nil {
+		stop()
+		return err
+	}
+	if err := serveNodeHub(ctx, cfg, ctl, daemon, bg, log); err != nil {
+		stop()
+		return err
+	}
+	fmt.Fprintf(cmd.OutOrStdout(), "airctl ctl-service: spoke mode, daemon link %s\n", cfg.Agent.Mode)
+	_ = sdnotify.Notify("READY=1\nSTATUS=serving-spoke")
+	<-ctx.Done()
+	stop()
+	return nil
+}
+
+func runHub(ctx context.Context, stop context.CancelFunc, cmd *cobra.Command, cfg ctlserver.Config, ctl *ctlwiring.App, daemon *ctlserver.Daemon, gw *gatewayChild, promote bool, log *slog.Logger) error {
+	return runFullServer(ctx, stop, cmd, cfg, ctl, daemon, gw, promote, log)
+}
+
+func runStandalone(ctx context.Context, stop context.CancelFunc, cmd *cobra.Command, cfg ctlserver.Config, ctl *ctlwiring.App, daemon *ctlserver.Daemon, gw *gatewayChild, promote bool, log *slog.Logger) error {
+	return runFullServer(ctx, stop, cmd, cfg, ctl, daemon, gw, promote, log)
+}
+
+func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Command, cfg ctlserver.Config, ctl *ctlwiring.App, daemon *ctlserver.Daemon, gw *gatewayChild, promote bool, log *slog.Logger) error {
+	if err := ctl.Identity.Sweep(ctx); err != nil {
+		return err
+	}
+	if err := ctl.Policy.CheckTemplate(ctx); err != nil {
+		return err
+	}
+	bg, spawn, err := startCommonLoops(ctx, ctl, daemon, promote, log)
+	if err != nil {
+		return err
+	}
+	defer bg.Wait()
+	spawn(func() { ctl.Gateway.Run(ctx) })
+	if gw != nil {
+		gw.process.attach(ctl.Gateway)
+		spawn(func() { gw.process.sup.Run(ctx) })
+	}
+	spawn(func() { ctl.Notify.Run(ctx) })
+	spawn(func() { ctl.Discovery.Run(ctx) })
+
+	if err := startLocalSocket(ctx, cfg, ctl, spawn, log); err != nil {
+		stop()
+		return err
+	}
+	if err := serveRemote(ctx, cfg, ctl, daemon, bg, log); err != nil {
+		stop()
+		return err
+	}
+	if err := serveNodeHub(ctx, cfg, ctl, daemon, bg, log); err != nil {
+		stop()
+		return err
+	}
+	l, err := ctlserver.Listen(cfg.Listen)
+	if err != nil {
+		stop()
+		return err
+	}
+	var nodeRouter ctlserver.SessionRouter
+	if ctl.Node != nil {
+		nodeRouter = ctl.Node.Router()
+	}
+	srv := &ctlserver.Server{
+		AllowedHosts: cfg.AllowedHosts,
+		Dispatch:     ctl.Dispatcher.Dispatch,
+		Bearer:       ctl.Identity.Bearer,
+		Revision:     ctl.Dispatcher.Authz.Revision,
+		NewID:        ids.Random{Clock: clock.System{}}.New,
+		Challenge:    ctl.Challenges.Answer,
+		Site:         webui.Site(),
+		SSO:          ctl.SSO,
+		Metrics:      ctl.Telemetry,
+		NodeRouter:   nodeRouter,
+	}
+	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
+	go func() {
+		<-ctx.Done()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = hs.Shutdown(shutCtx)
+	}()
+	fmt.Fprintf(cmd.OutOrStdout(), "airctl ctl-service: listening (%s), daemon link %s\n", cfg.Listen.Mode, cfg.Agent.Mode)
+	_ = sdnotify.Notify("READY=1\nSTATUS=serving")
+	err = hs.Serve(l)
+	stop()
+	if err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
 }

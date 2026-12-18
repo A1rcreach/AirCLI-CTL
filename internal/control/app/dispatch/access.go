@@ -154,7 +154,7 @@ func (m *AccessModule) decideTarget(ctx context.Context, caller module.Caller, o
 		return 0, policy.Resource{}, err
 	}
 	raw, _ := json.Marshal(params)
-	return m.D.target(ctx, caller, op, params, raw)
+	return m.D.target(ctx, caller, "", op, params, raw)
 }
 
 func (m *AccessModule) explain(c *module.Call) (any, error) {

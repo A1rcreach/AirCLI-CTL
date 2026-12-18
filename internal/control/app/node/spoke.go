@@ -30,15 +30,47 @@ type MuxPeer interface {
 	SessionPeer
 	Hello(ctx context.Context, h ControlHello) (ControlWelcome, error)
 	RenewCert(ctx context.Context, req CertRenewRequest) (CertRenewResponse, error)
-	AcceptInbound(ctx context.Context, handler func(kind byte, st net.Conn)) error
+	AcceptInbound(ctx context.Context, handler func(kind dn.StreamKind, st net.Conn)) error
 }
 
 // DialFunc opens an mTLS session to the hub.
 type DialFunc func(ctx context.Context, endpoint, caPEM, certPEM, keyPEM string) (SessionPeer, error)
 
-// SpokeLoop is the node→hub session: heartbeat, desired apply, work, reconnect.
+// inprocPeer is the in-process SessionPeer used by the local Hub node.
+type inprocPeer struct {
+	Hub    *Module
+	NodeID string
+}
+
+func (p *inprocPeer) Heartbeat(ctx context.Context, params api.NodeHeartbeatParams) (api.NodeHeartbeatResult, error) {
+	out, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeHeartbeat, &params)
+	if err != nil {
+		return api.NodeHeartbeatResult{}, err
+	}
+	return out.(api.NodeHeartbeatResult), nil
+}
+
+func (p *inprocPeer) WorkReport(ctx context.Context, params api.NodeWorkReportParams) error {
+	_, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeWorkReport, &params)
+	return err
+}
+
+func (p *inprocPeer) DesiredAck(ctx context.Context, params api.NodeDesiredAckParams) error {
+	_, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeDesiredAck, &params)
+	return err
+}
+
+func (p *inprocPeer) InventoryReport(ctx context.Context, params api.NodeInventoryReportParams) error {
+	_, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeInventoryReport, &params)
+	return err
+}
+
+func (p *inprocPeer) Close() error { return nil }
+
+// SpokeLoop is the node→hub session: persistent mTLS yamux tunnel, control
+// handshake, inventory/desired sync, work execution, and reconnect.
 // When this host is the Hub, it drives the local directory node in-process
-// (no mTLS loopback) through the same SessionCall / ExecuteWork / report path.
+// via InprocTunnel without mTLS loopback.
 type SpokeLoop struct {
 	Module   *Module
 	Dial     DialFunc
@@ -87,6 +119,7 @@ func (s *SpokeLoop) sessionOnce(ctx context.Context) error {
 		mode                            dn.HubMode
 		endpoint, ca, cert, key, nodeID string
 		hbSec                           int
+		appliedGen                      int64
 	}
 	err := s.Module.Store.Read(ctx, func(r Repo) error {
 		h, err := s.Module.hubGet(r)
@@ -96,6 +129,7 @@ func (s *SpokeLoop) sessionOnce(ctx context.Context) error {
 		st.mode, st.nodeID = h.Mode, h.NodeID
 		st.endpoint, st.ca, st.cert, st.key = h.HubEndpoint, h.CACertPEM, h.NodeCertPEM, h.NodeKeyPEM
 		st.hbSec = h.HeartbeatSec
+		st.appliedGen = h.AppliedGen
 		if st.hbSec <= 0 {
 			st.hbSec = 30
 		}
@@ -115,7 +149,7 @@ func (s *SpokeLoop) sessionOnce(ctx context.Context) error {
 			s.Module.Registry().Unregister(st.nodeID, lt)
 			_ = lt.Close()
 		}()
-		return s.drivePeer(ctx, &InprocPeer{Hub: s.Module, NodeID: st.nodeID}, st.nodeID, st.ca, st.hbSec, true)
+		return s.drivePeer(ctx, &inprocPeer{Hub: s.Module, NodeID: st.nodeID}, st.nodeID, st.ca, st.hbSec, st.appliedGen, true)
 	}
 
 	if st.nodeID == "" || st.endpoint == "" || st.cert == "" || st.key == "" || st.ca == "" {
@@ -126,24 +160,20 @@ func (s *SpokeLoop) sessionOnce(ctx context.Context) error {
 		return err
 	}
 	defer peer.Close()
-	return s.drivePeer(ctx, peer, st.nodeID, st.ca, st.hbSec, false)
+	return s.drivePeer(ctx, peer, st.nodeID, st.ca, st.hbSec, st.appliedGen, false)
 }
 
-// drivePeer runs heartbeat / desired / work / report against peer until ctx ends.
-// Every node (hub local and remote) pushes the same inventory snapshot before
-// heartbeat; inventory generation/report failures never abort the session.
-func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caPEM string, hbSec int, localHub bool) error {
+func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caPEM string, hbSec int, appliedGen int64, localHub bool) error {
 	sctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	if !localHub {
-		s.Module.spokeStop = func() {
+		s.Module.setSpokeStop(func() {
 			cancel()
 			_ = peer.Close()
-		}
-		defer func() { s.Module.spokeStop = nil }()
+		})
+		defer s.Module.setSpokeStop(nil)
 	}
 
-	var appliedGen int64
 	var hubPub ed25519.PublicKey
 	if caPEM != "" {
 		var err error
@@ -167,7 +197,7 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 			return nil
 		}
 		go func() {
-			inboundErr <- mp.AcceptInbound(sctx, func(kind byte, st net.Conn) {
+			inboundErr <- mp.AcceptInbound(sctx, func(kind dn.StreamKind, st net.Conn) {
 				go s.Module.HandleInboundStream(sctx, kind, st)
 			})
 		}()
@@ -195,17 +225,20 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 				ack.Error = err.Error()
 			} else {
 				appliedGen = gen
+				_ = s.saveAppliedGen(sctx, gen)
 			}
 			if aerr := peer.DesiredAck(sctx, ack); aerr != nil {
 				return aerr
 			}
 		}
 		for _, w := range hb.Work {
-			for _, wr := range s.Module.ExecuteWorkReports(sctx, w) {
-				rep := api.NodeWorkReportParams{NodeID: nodeID, WorkID: w.ID, OK: wr.OK, Error: wr.Error, PayloadJSON: wr.PayloadJSON, PayloadSHA256: wr.PayloadSHA256, ChunkIndex: wr.ChunkIndex, ChunkTotal: wr.ChunkTotal}
-				if err := peer.WorkReport(sctx, rep); err != nil {
-					return err
-				}
+			ok, payload, sha, errMsg := s.Module.ExecuteWork(sctx, w)
+			rep := api.NodeWorkReportParams{
+				NodeID: nodeID, WorkID: w.ID, OK: ok, Error: errMsg,
+				PayloadJSON: payload, PayloadSHA256: sha,
+			}
+			if err := peer.WorkReport(sctx, rep); err != nil {
+				return err
 			}
 		}
 		sleep := time.Duration(hbSec) * time.Second
@@ -220,6 +253,17 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 		case <-time.After(sleep):
 		}
 	}
+}
+
+func (s *SpokeLoop) saveAppliedGen(ctx context.Context, gen int64) error {
+	return s.Module.Store.Write(ctx, func(r Repo) error {
+		st, err := s.Module.hubGet(r)
+		if err != nil {
+			return err
+		}
+		st.AppliedGen = gen
+		return s.Module.hubPut(r, st)
+	})
 }
 
 func (s *SpokeLoop) rotateLeafCert(ctx context.Context, mp MuxPeer) error {

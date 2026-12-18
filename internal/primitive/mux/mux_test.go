@@ -7,6 +7,11 @@ import (
 	"testing"
 )
 
+const (
+	testStreamControl byte = 0x01
+	testStreamOpRPC   byte = 0x03
+)
+
 func TestBidirectionalTypedStreams(t *testing.T) {
 	c1, c2 := net.Pipe()
 	defer c1.Close()
@@ -34,8 +39,8 @@ func TestBidirectionalTypedStreams(t *testing.T) {
 			return
 		}
 		defer st.Close()
-		if typ != StreamControl {
-			t.Errorf("got type %d, want %d", typ, StreamControl)
+		if typ != testStreamControl {
+			t.Errorf("got type %d, want %d", typ, testStreamControl)
 		}
 		buf := make([]byte, 5)
 		if _, err := io.ReadFull(st, buf); err != nil {
@@ -47,8 +52,8 @@ func TestBidirectionalTypedStreams(t *testing.T) {
 		}
 	}()
 
-	// Client -> Server on StreamControl
-	st, err := client.OpenTyped(StreamControl)
+	// Client -> Server on testStreamControl
+	st, err := client.OpenTyped(testStreamControl)
 	if err != nil {
 		t.Fatalf("client open: %v", err)
 	}
@@ -75,13 +80,13 @@ func TestBidirectionalTypedStreams(t *testing.T) {
 			return
 		}
 		defer cst.Close()
-		if typ != StreamOpRPC {
-			t.Errorf("got type %d, want %d", typ, StreamOpRPC)
+		if typ != testStreamOpRPC {
+			t.Errorf("got type %d, want %d", typ, testStreamOpRPC)
 		}
 		_, _ = cst.Write([]byte("pong"))
 	}()
 
-	sst, err := server.OpenTyped(StreamOpRPC)
+	sst, err := server.OpenTyped(testStreamOpRPC)
 	if err != nil {
 		t.Fatalf("server open: %v", err)
 	}

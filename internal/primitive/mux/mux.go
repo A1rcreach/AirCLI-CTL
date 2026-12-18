@@ -4,7 +4,6 @@
 package mux
 
 import (
-	"fmt"
 	"io"
 	"net"
 	"time"
@@ -12,32 +11,7 @@ import (
 	"github.com/hashicorp/yamux"
 )
 
-// Logical stream types carried as the 1-byte header of each yamux stream.
-const (
-	StreamControl   byte = 0x01
-	StreamTelemetry byte = 0x02
-	StreamOpRPC     byte = 0x03
-	StreamSession   byte = 0x04
-	StreamBlob      byte = 0x05
-)
-
-// StreamName returns a human-readable label for a stream type byte.
-func StreamName(t byte) string {
-	switch t {
-	case StreamControl:
-		return "control"
-	case StreamTelemetry:
-		return "telemetry"
-	case StreamOpRPC:
-		return "op_rpc"
-	case StreamSession:
-		return "session"
-	case StreamBlob:
-		return "blob"
-	default:
-		return fmt.Sprintf("unknown(0x%02x)", t)
-	}
-}
+const headerReadTimeout = 5 * time.Second
 
 // Config tunes a multiplexed session. Zero values select safe defaults.
 type Config struct {
@@ -45,6 +19,7 @@ type Config struct {
 	ConnectionWriteTimeout time.Duration
 	StreamOpenTimeout      time.Duration
 	MaxStreamWindowSize    uint32
+	Now                    func() time.Time
 }
 
 func (c *Config) yamuxConfig() *yamux.Config {
@@ -73,7 +48,15 @@ func (c *Config) yamuxConfig() *yamux.Config {
 
 // Session is a multiplexed stream session over one underlying connection.
 type Session struct {
-	s *yamux.Session
+	s   *yamux.Session
+	now func() time.Time
+}
+
+func nowFunc(cfg *Config) func() time.Time {
+	if cfg != nil && cfg.Now != nil {
+		return cfg.Now
+	}
+	return nil
 }
 
 // Client wraps conn as the client side of a multiplexed session.
@@ -82,7 +65,7 @@ func Client(conn io.ReadWriteCloser, cfg *Config) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Session{s: s}, nil
+	return &Session{s: s, now: nowFunc(cfg)}, nil
 }
 
 // Server wraps conn as the server side of a multiplexed session.
@@ -91,7 +74,7 @@ func Server(conn io.ReadWriteCloser, cfg *Config) (*Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Session{s: s}, nil
+	return &Session{s: s, now: nowFunc(cfg)}, nil
 }
 
 // OpenTyped opens a new stream and writes its 1-byte type header.
@@ -107,16 +90,23 @@ func (s *Session) OpenTyped(streamType byte) (net.Conn, error) {
 	return st, nil
 }
 
-// AcceptTyped accepts the next inbound stream and reads its 1-byte type header.
+// AcceptTyped accepts the next inbound stream and reads its 1-byte type header
+// within a 5-second deadline.
 func (s *Session) AcceptTyped() (byte, net.Conn, error) {
 	st, err := s.s.AcceptStream()
 	if err != nil {
 		return 0, nil, err
 	}
+	if s.now != nil {
+		_ = st.SetReadDeadline(s.now().Add(headerReadTimeout))
+	}
 	var hdr [1]byte
 	if _, err := io.ReadFull(st, hdr[:]); err != nil {
 		_ = st.Close()
 		return 0, nil, err
+	}
+	if s.now != nil {
+		_ = st.SetReadDeadline(time.Time{})
 	}
 	return hdr[0], st, nil
 }

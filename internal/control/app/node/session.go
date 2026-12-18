@@ -2,7 +2,6 @@ package node
 
 import (
 	"context"
-	"encoding/base64"
 	"encoding/json"
 	"strings"
 
@@ -144,31 +143,6 @@ func (m *Module) collectWork(r Repo, nodeID string, st dn.HubState) ([]api.NodeW
 	if err != nil {
 		return nil, err
 	}
-	for _, j := range restores {
-		if terminal(j.Phase) {
-			continue
-		}
-		meta, _ := json.Marshal(dn.RestoreMeta{JobID: j.ID, ServiceName: j.ServiceName, Archive: j.Archive, ContentSHA256: j.ContentSHA256, Remaps: j.Remaps})
-		ready, parts := m.restoreChunksReady(j.ID)
-		if !ready && j.SourceNodeID == nodeID {
-			out = append(out, api.NodeWorkItem{ID: workID(j.ID, "fetch", ""), Kind: string(dn.WorkRestoreFetch), JobID: j.ID, MetaJSON: string(meta)})
-			continue
-		}
-		if !ready {
-			continue
-		}
-		for _, tr := range j.TargetResults {
-			if tr.NodeID != nodeID || tr.Phase == dn.TargetApplied || tr.Phase == dn.TargetFailed || tr.Phase == dn.TargetStaged {
-				continue
-			}
-			idx := applyNextIndex(tr)
-			if idx < 0 || idx >= len(parts) {
-				continue
-			}
-			enc := base64.StdEncoding.EncodeToString(parts[idx])
-			out = append(out, api.NodeWorkItem{ID: workID(j.ID, "apply", nodeID), Kind: string(dn.WorkRestoreApply), JobID: j.ID, PayloadJSON: enc, MetaJSON: string(meta), ChunkIndex: idx, ChunkTotal: len(parts)})
-		}
-	}
 	// Cancelled restores that still have staged/pending material need abort cleanup.
 	for _, j := range restores {
 		if j.Phase != dn.PhaseCancelled || j.TargetNodeID != nodeID {
@@ -239,18 +213,11 @@ func (m *Module) workReport(c *module.Call) (any, error) {
 		switch kind {
 		case "extract":
 			return m.onSyncExtractReport(r, jobID, p, now)
-		case "fetch":
-			return m.onRestoreFetchReport(r, jobID, p, now)
 		case "apply":
 			if job, ok, err := r.SyncGet(jobID); err != nil {
 				return err
 			} else if ok {
 				return m.onSyncApplyReport(r, job, p, now)
-			}
-			if job, ok, err := r.RestoreGet(jobID); err != nil {
-				return err
-			} else if ok {
-				return m.onRestoreApplyReport(r, job, p, now)
 			}
 			return fault.New(fault.NotFound, "job %s not found", jobID)
 		case "confirm":

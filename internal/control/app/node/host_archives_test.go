@@ -1,8 +1,10 @@
 package node_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -79,11 +81,17 @@ func (e errString) Error() string { return string(e) }
 func TestHostArchivesRoundTrip(t *testing.T) {
 	link := &memBackupLink{files: map[string][]byte{"svc/a.tar.gz": []byte("from-disk")}}
 	store := &nodemod.HostArchives{Link: link}
-	raw, err := store.ReadArchive(context.Background(), "svc", "a.tar.gz")
+	rc, err := store.OpenArchive(context.Background(), "svc", "a.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(rc)
+	_ = rc.Close()
 	if err != nil || string(raw) != "from-disk" || link.reads != 1 {
 		t.Fatalf("read %q %v reads=%d", raw, err, link.reads)
 	}
-	if err := store.StageRestore(context.Background(), "svc", "b.tar.gz", []byte("staged"), []dn.RestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}}, "job-1"); err != nil {
+	data := []byte("staged")
+	if err := store.StageRestoreStream(context.Background(), "svc", "b.tar.gz", int64(len(data)), bytes.NewReader(data), []dn.RestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}}, sha256hex.Sum(data), "job-1"); err != nil {
 		t.Fatal(err)
 	}
 	if string(link.files["svc/b.tar.gz"]) != "staged" {
@@ -106,10 +114,15 @@ func TestHostArchivesLargeChunked(t *testing.T) {
 	for i := range raw {
 		raw[i] = byte(i)
 	}
-	if err := store.StageRestore(context.Background(), "svc", "big.tar.gz", raw, []dn.RestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}}, "job-1"); err != nil {
+	if err := store.StageRestoreStream(context.Background(), "svc", "big.tar.gz", int64(len(raw)), bytes.NewReader(raw), []dn.RestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}}, sha256hex.Sum(raw), "job-1"); err != nil {
 		t.Fatal(err)
 	}
-	got, err := store.ReadArchive(context.Background(), "svc", "big.tar.gz")
+	rc, err := store.OpenArchive(context.Background(), "svc", "big.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := io.ReadAll(rc)
+	_ = rc.Close()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,10 +141,15 @@ func TestProductionArchivesWiringShape(t *testing.T) {
 	if mod.Archives == nil {
 		t.Fatal("Archives must be set for production restore")
 	}
-	if err := mod.Archives.StageRestore(context.Background(), "svc", "x.tar.gz", []byte("x"), []dn.RestoreRemap{{RunAsUser: "u", RunAsGroup: "g"}}, "job-3"); err != nil {
+	if err := mod.Archives.StageRestoreStream(context.Background(), "svc", "x.tar.gz", 1, bytes.NewReader([]byte("x")), []dn.RestoreRemap{{RunAsUser: "u", RunAsGroup: "g"}}, sha256hex.Sum([]byte("x")), "job-3"); err != nil {
 		t.Fatal(err)
 	}
-	raw, err := mod.Archives.ReadArchive(context.Background(), "svc", "x.tar.gz")
+	rc, err := mod.Archives.OpenArchive(context.Background(), "svc", "x.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := io.ReadAll(rc)
+	_ = rc.Close()
 	if err != nil || string(raw) != "x" {
 		t.Fatalf("%q %v", raw, err)
 	}

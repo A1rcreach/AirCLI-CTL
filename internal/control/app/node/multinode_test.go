@@ -149,10 +149,14 @@ func TestRestoreRequiresRemapsAndTargetResult(t *testing.T) {
 	dstMod := &nodemod.Module{Env: hub.Env, Store: nodekit.NewStore(), Archives: archDst}
 	enrollSpokeAs(t, hub, dstMod, dstID)
 
-	if err := driveNode(t, hub, srcMod, srcID); err != nil {
-		t.Fatal(err)
-	}
-	if err := driveNode(t, hub, dstMod, dstID); err != nil {
+	srcTun := nodemod.NewInprocTunnel(context.Background(), srcID, srcMod)
+	dstTun := nodemod.NewInprocTunnel(context.Background(), dstID, dstMod)
+	hub.Registry().Register(srcID, srcTun)
+	hub.Registry().Register(dstID, dstTun)
+	defer srcTun.Close()
+	defer dstTun.Close()
+
+	if err := hub.RelayRestore(context.Background(), job.ID); err != nil {
 		t.Fatal(err)
 	}
 	show, err := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: job.ID})
@@ -212,10 +216,7 @@ func TestRestoreRequiresRemapsAndTargetResult(t *testing.T) {
 		t.Fatal(err)
 	}
 	job2 := created2.(api.NodeRestoreCreateResult).Job
-	if err := driveNode(t, hub, srcMod, srcID); err != nil {
-		t.Fatal(err)
-	}
-	if err := driveNode(t, hub, dstMod, dstID); err != nil {
+	if err := hub.RelayRestore(context.Background(), job2.ID); err != nil {
 		t.Fatal(err)
 	}
 	show2, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: job2.ID})
@@ -258,10 +259,13 @@ func TestRestoreConfirmPersistsAcrossRestart(t *testing.T) {
 	dstStore := nodekit.NewStore()
 	dstMod := &nodemod.Module{Env: hub.Env, Store: dstStore, Archives: archDst}
 	enrollSpokeAs(t, hub, dstMod, dstID)
-	if err := driveNode(t, hub, srcMod, srcID); err != nil {
-		t.Fatal(err)
-	}
-	if err := driveNode(t, hub, dstMod, dstID); err != nil {
+	srcTun := nodemod.NewInprocTunnel(context.Background(), srcID, srcMod)
+	dstTun := nodemod.NewInprocTunnel(context.Background(), dstID, dstMod)
+	hub.Registry().Register(srcID, srcTun)
+	hub.Registry().Register(dstID, dstTun)
+	defer srcTun.Close()
+	defer dstTun.Close()
+	if err := hub.RelayRestore(context.Background(), jobID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -287,7 +291,7 @@ func TestRestoreConfirmPersistsAcrossRestart(t *testing.T) {
 
 	// Restart: new module, same store, no in-memory queue.
 	dst2 := &nodemod.Module{Env: hub.Env, Store: dstStore, Archives: archDst}
-	peer := &nodemod.InprocPeer{Hub: hub, NodeID: dstID}
+	peer := &inprocTestPeer{Hub: hub, NodeID: dstID}
 	if err := dst2.FlushPendingConfirms(context.Background(), peer); err != nil {
 		t.Fatal(err)
 	}
@@ -334,10 +338,13 @@ func TestRestoreCancelAbortsStagedAndIgnoresConfirm(t *testing.T) {
 	srcMod := &nodemod.Module{Env: hub.Env, Store: hubStore, Archives: archSrc}
 	dstMod := &nodemod.Module{Env: hub.Env, Store: nodekit.NewStore(), Archives: archDst}
 	enrollSpokeAs(t, hub, dstMod, dstID)
-	if err := driveNode(t, hub, srcMod, srcID); err != nil {
-		t.Fatal(err)
-	}
-	if err := driveNode(t, hub, dstMod, dstID); err != nil {
+	srcTun := nodemod.NewInprocTunnel(context.Background(), srcID, srcMod)
+	dstTun := nodemod.NewInprocTunnel(context.Background(), dstID, dstMod)
+	hub.Registry().Register(srcID, srcTun)
+	hub.Registry().Register(dstID, dstTun)
+	defer srcTun.Close()
+	defer dstTun.Close()
+	if err := hub.RelayRestore(context.Background(), jobID); err != nil {
 		t.Fatal(err)
 	}
 	if len(archDst.Staged) != 1 {
@@ -414,14 +421,17 @@ func TestFlushConfirmHubRejectDoesNotBlockSessionOrOthers(t *testing.T) {
 	dstMod := &nodemod.Module{Env: hub.Env, Store: dstStore, Archives: archDst}
 	enrollSpokeAs(t, hub, dstMod, dstID)
 
-	// Stage only okID: drive until okID is staged, but cancel earlyID first so it never stages.
+	// Stage only okID: cancel earlyID first, then relay okID.
 	if _, err := call(api.OpNodeRestoreCancel, "admin", &api.NodeRestoreCancelParams{ID: earlyID}); err != nil {
 		t.Fatal(err)
 	}
-	if err := driveNode(t, hub, srcMod, srcID); err != nil {
-		t.Fatal(err)
-	}
-	if err := driveNode(t, hub, dstMod, dstID); err != nil {
+	srcTun := nodemod.NewInprocTunnel(context.Background(), srcID, srcMod)
+	dstTun := nodemod.NewInprocTunnel(context.Background(), dstID, dstMod)
+	hub.Registry().Register(srcID, srcTun)
+	hub.Registry().Register(dstID, dstTun)
+	defer srcTun.Close()
+	defer dstTun.Close()
+	if err := hub.RelayRestore(context.Background(), okID); err != nil {
 		t.Fatal(err)
 	}
 	showOK, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: okID})
@@ -445,7 +455,7 @@ func TestFlushConfirmHubRejectDoesNotBlockSessionOrOthers(t *testing.T) {
 		return r.PendingConfirmPut(dn.PendingRestoreConfirm{JobID: okID, Service: "web", Archive: "web-1.tgz", ContentSHA256: sum, NodeID: dstID, OK: true, UpdatedAt: 3})
 	})
 
-	peer := &nodemod.InprocPeer{Hub: hub, NodeID: dstID}
+	peer := &inprocTestPeer{Hub: hub, NodeID: dstID}
 	if err := dstMod.FlushPendingConfirms(context.Background(), peer); err != nil {
 		t.Fatalf("hub rejects must not fail flush: %v", err)
 	}
@@ -521,11 +531,8 @@ func TestRestoreCancelAbortClearsPartialAndLateApplyRearms(t *testing.T) {
 	if got.Phase != "cancelled" {
 		t.Fatalf("want cancelled %+v", got)
 	}
-	// Late apply after abort: restage then report apply; hub must re-arm abort.
-	if err := archDst.StageRestore(context.Background(), "web", "web-1.tgz", raw, []dn.RestoreRemap{{RunAsUser: "app", RunAsGroup: "app"}}, jobID); err != nil {
-		t.Fatal(err)
-	}
-	if err := peerWorkReportApply(t, hub, dstID, jobID); err != nil {
+	// Late relay after cancel must remain cancelled and leave nothing staged.
+	if err := hub.RelayRestore(context.Background(), jobID); err != nil {
 		t.Fatal(err)
 	}
 	show2, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: jobID})
@@ -533,14 +540,8 @@ func TestRestoreCancelAbortClearsPartialAndLateApplyRearms(t *testing.T) {
 	if got2.Phase != "cancelled" {
 		t.Fatalf("still cancelled %+v", got2)
 	}
-	if len(got2.TargetResults) != 1 || got2.TargetResults[0].Phase != "staged" {
-		t.Fatalf("late apply must re-arm staged for abort %+v", got2.TargetResults)
-	}
-	if err := driveNode(t, hub, dstMod, dstID); err != nil {
-		t.Fatal(err)
-	}
 	if len(archDst.Staged) != 0 {
-		t.Fatalf("second abort must clear restaged %+v", archDst.Staged)
+		t.Fatalf("cancelled job must leave nothing staged %+v", archDst.Staged)
 	}
 }
 
@@ -548,14 +549,6 @@ func peerWorkReportConfirm(t *testing.T, hub *nodemod.Module, nodeID, jobID stri
 	t.Helper()
 	_, err := hub.SessionCall(context.Background(), nodeID, api.OpNodeWorkReport, &api.NodeWorkReportParams{
 		NodeID: nodeID, WorkID: jobID + ":confirm:" + nodeID, OK: ok, Error: errMsg,
-	})
-	return err
-}
-
-func peerWorkReportApply(t *testing.T, hub *nodemod.Module, nodeID, jobID string) error {
-	t.Helper()
-	_, err := hub.SessionCall(context.Background(), nodeID, api.OpNodeWorkReport, &api.NodeWorkReportParams{
-		NodeID: nodeID, WorkID: jobID + ":apply:" + nodeID, OK: true, ChunkIndex: 0, ChunkTotal: 1,
 	})
 	return err
 }
@@ -599,9 +592,39 @@ func TestDesiredVerifyAndPlanApply(t *testing.T) {
 	}
 }
 
+type inprocTestPeer struct {
+	Hub    *nodemod.Module
+	NodeID string
+}
+
+func (p *inprocTestPeer) Heartbeat(ctx context.Context, params api.NodeHeartbeatParams) (api.NodeHeartbeatResult, error) {
+	out, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeHeartbeat, &params)
+	if err != nil {
+		return api.NodeHeartbeatResult{}, err
+	}
+	return out.(api.NodeHeartbeatResult), nil
+}
+
+func (p *inprocTestPeer) WorkReport(ctx context.Context, params api.NodeWorkReportParams) error {
+	_, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeWorkReport, &params)
+	return err
+}
+
+func (p *inprocTestPeer) DesiredAck(ctx context.Context, params api.NodeDesiredAckParams) error {
+	_, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeDesiredAck, &params)
+	return err
+}
+
+func (p *inprocTestPeer) InventoryReport(ctx context.Context, params api.NodeInventoryReportParams) error {
+	_, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeInventoryReport, &params)
+	return err
+}
+
+func (p *inprocTestPeer) Close() error { return nil }
+
 func driveNode(t *testing.T, hub, local *nodemod.Module, nodeID string) error {
 	t.Helper()
-	peer := &nodemod.InprocPeer{Hub: hub, NodeID: nodeID}
+	peer := &inprocTestPeer{Hub: hub, NodeID: nodeID}
 	var applied int64
 	var ca string
 	_ = local.Store.Read(context.Background(), func(r port.NodeRepo) error {
@@ -639,10 +662,9 @@ func driveNode(t *testing.T, hub, local *nodemod.Module, nodeID string) error {
 		}
 	}
 	for _, w := range hb.Work {
-		for _, wr := range local.ExecuteWorkReports(context.Background(), w) {
-			if err := peer.WorkReport(context.Background(), api.NodeWorkReportParams{NodeID: nodeID, WorkID: w.ID, OK: wr.OK, Error: wr.Error, PayloadJSON: wr.PayloadJSON, PayloadSHA256: wr.PayloadSHA256, ChunkIndex: wr.ChunkIndex, ChunkTotal: wr.ChunkTotal}); err != nil {
-				return err
-			}
+		ok, payload, sha, errMsg := local.ExecuteWork(context.Background(), w)
+		if err := peer.WorkReport(context.Background(), api.NodeWorkReportParams{NodeID: nodeID, WorkID: w.ID, OK: ok, Error: errMsg, PayloadJSON: payload, PayloadSHA256: sha}); err != nil {
+			return err
 		}
 	}
 	return nil

@@ -13,6 +13,35 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
+// StreamKind identifies a logical stream multiplexed over a node mTLS tunnel.
+type StreamKind byte
+
+const (
+	StreamControl   StreamKind = 0x01
+	StreamTelemetry StreamKind = 0x02
+	StreamOpRPC     StreamKind = 0x03
+	StreamSession   StreamKind = 0x04
+	StreamBlob      StreamKind = 0x05
+)
+
+// String returns a human-readable label for k.
+func (k StreamKind) String() string {
+	switch k {
+	case StreamControl:
+		return "control"
+	case StreamTelemetry:
+		return "telemetry"
+	case StreamOpRPC:
+		return "op_rpc"
+	case StreamSession:
+		return "session"
+	case StreamBlob:
+		return "blob"
+	default:
+		return fmt.Sprintf("unknown(0x%02x)", byte(k))
+	}
+}
+
 // Status is a node's directory status at the hub.
 type Status string
 
@@ -81,6 +110,7 @@ type Node struct {
 	Labels        map[string]string
 	Status        Status
 	CertFP        string
+	PrevCertFP    string
 	PublicKey     string
 	JoinedAt      int64
 	LastSeen      int64
@@ -185,6 +215,7 @@ type HubState struct {
 	HubServerKeyPEM    string
 	HubServerKeySealed []byte
 	Listen             string // configured listen address mirrored into HubEndpoint when set
+	AppliedGen         int64
 }
 
 const (

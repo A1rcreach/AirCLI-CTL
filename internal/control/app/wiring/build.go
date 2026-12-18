@@ -253,6 +253,7 @@ func Build(d Deps) (*App, error) {
 	disp.Ops = ops
 	cls.ops = ops
 	disp.Services = svcs
+	disp.Node = nodeMod.Router()
 	evlog.Subscribe(reconcile.BusinessKinds, rec.Trigger)
 	handlers := feed.Handlers(note, rec, mon)
 	if err := feed.ValidateHandlers(handlers, feed.ConsumedEvents(rec.Kinds())); err != nil {

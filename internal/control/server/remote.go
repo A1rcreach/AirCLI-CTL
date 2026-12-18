@@ -65,11 +65,16 @@ type TLSAdmission struct {
 	Verify  func(ctx context.Context, serial, commonName string) (string, error)
 	Now     func() time.Time
 	Timeout time.Duration
+	cache   *tlsBundleCache
 }
 
 // Admit runs the handshake under the timeout.
 func (t TLSAdmission) Admit(ctx context.Context, c net.Conn) (net.Conn, RemotePeer, error) {
-	cfg, err := loadServerTLS(t.Bundle)
+	cache := t.cache
+	if cache == nil {
+		cache = &tlsBundleCache{}
+	}
+	cfg, err := cache.loadServer(t.Bundle)
 	if err != nil {
 		return nil, RemotePeer{}, err
 	}
@@ -114,6 +119,16 @@ func (s *Remote) Serve(ctx context.Context, l net.Listener) error {
 
 func (s *Remote) conn(ctx context.Context, raw net.Conn) {
 	defer raw.Close()
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = raw.Close()
+		case <-done:
+		}
+	}()
+	defer close(done)
+
 	c, peer, err := s.Admission.Admit(ctx, raw)
 	if err != nil {
 		s.Log.Warn("remote cli: connection not admitted", "remote", raw.RemoteAddr().String(), "err", err)

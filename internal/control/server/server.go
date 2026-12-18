@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"mime"
+	"net"
 	"net/http"
 	"regexp"
 	"slices"
@@ -34,6 +35,8 @@ const (
 	// console was built against (internal/contract): a signed-in request
 	// for another contract is refused (409, AIR-CONTRACT).
 	ContractHeader = "X-AirCreach-Contract"
+	// NodeHeader optionally targets a remote node ID over its Hub->Spoke tunnel.
+	NodeHeader = "X-AirCreach-Node"
 	// Via is the channel every forwarded request names.
 	Via = "web"
 	// MaxBody bounds a request body.
@@ -45,6 +48,13 @@ var requestIDRe = regexp.MustCompile(`\(request ([A-Za-z0-9-]+)\)$`)
 // Bearer resolves a session or OIDC access token into its account's
 // caller on a channel (identity.Module.Bearer).
 type Bearer func(ctx context.Context, token, delegate, via string) (module.Caller, error)
+
+// SessionRouter routes interactive session streams (StreamSession 0x04)
+// to remote Spokes.
+type SessionRouter interface {
+	IsLocal(nodeID string) bool
+	OpenSession(ctx context.Context, nodeID string, req api.Request) (net.Conn, error)
+}
 
 // Server is the control service's HTTP handler: it resolves the session
 // cookie or Bearer token to an account and hands each operation to the
@@ -67,6 +77,8 @@ type Server struct {
 	SSO SSOService
 	// Metrics exposes Prometheus metrics for node telemetry.
 	Metrics MetricsSource
+	// NodeRouter forwards interactive sessions to remote Spokes.
+	NodeRouter SessionRouter
 	// Challenge answers an ACME HTTP-01 token of an order in progress
 	// (control/app/cert.Challenges.Answer); nil answers none.
 	Challenge func(token string) (string, bool)
@@ -266,7 +278,7 @@ func (s *Server) forward(w http.ResponseWriter, r *http.Request, op api.Op, para
 // decodes its result into out.
 func (s *Server) call(ctx context.Context, caller module.Caller, op api.Op, params json.RawMessage, h http.Header, out any) error {
 	var last api.Response
-	req := api.Request{ID: "1", Op: op, Params: params, Confirm: h.Get(ConfirmHeader), Contract: h.Get(ContractHeader)}
+	req := api.Request{ID: "1", Op: op, Params: params, Confirm: h.Get(ConfirmHeader), Contract: h.Get(ContractHeader), NodeID: h.Get(NodeHeader)}
 	s.Dispatch(ctx, caller, s.NewID(), req, func(r api.Response) bool {
 		last = r
 		return true

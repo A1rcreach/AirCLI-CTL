@@ -1,8 +1,10 @@
 package node
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
@@ -21,12 +23,11 @@ type PlanApplier interface {
 	ApplySteps(ctx context.Context, key string, steps []api.Step) error
 }
 
-// ArchiveStore reads a local service archive and stages a restored archive
-// without starting the service (admin confirm is separate).
+// ArchiveStore reads a local service archive as a stream and stages a restored
+// archive incrementally without starting the service (admin confirm is separate).
 type ArchiveStore interface {
-	ReadArchive(ctx context.Context, service, archive string) ([]byte, error)
-	StageRestore(ctx context.Context, service, archive string, data []byte, remaps []dn.RestoreRemap, jobID string) error
-	StageRestoreChunk(ctx context.Context, service, archive string, index, total int, data []byte, remaps []dn.RestoreRemap, contentSHA256, jobID string) error
+	OpenArchive(ctx context.Context, service, archive string) (io.ReadCloser, error)
+	StageRestoreStream(ctx context.Context, service, archive string, size int64, r io.Reader, remaps []dn.RestoreRemap, contentSHA256, jobID string) error
 	AbortStagedRestore(ctx context.Context, service, archive string) error
 }
 
@@ -93,7 +94,7 @@ func (m *MemPlan) ApplySteps(_ context.Context, key string, steps []api.Step) er
 	return nil
 }
 
-// MemArchive is an in-memory archive store.
+// MemArchive is an in-memory ArchiveStore for tests.
 type MemArchive struct {
 	ByName    map[string][]byte // service/archive
 	Staged    []StagedRestore
@@ -111,7 +112,7 @@ type StagedRestore struct {
 
 func (m *MemArchive) key(service, archive string) string { return service + "/" + archive }
 
-func (m *MemArchive) ReadArchive(_ context.Context, service, archive string) ([]byte, error) {
+func (m *MemArchive) OpenArchive(_ context.Context, service, archive string) (io.ReadCloser, error) {
 	if m.ByName == nil {
 		return nil, faultInvalid("archive %s/%s not found", service, archive)
 	}
@@ -119,40 +120,22 @@ func (m *MemArchive) ReadArchive(_ context.Context, service, archive string) ([]
 	if !ok {
 		return nil, faultInvalid("archive %s/%s not found", service, archive)
 	}
-	return append([]byte(nil), b...), nil
+	return io.NopCloser(bytes.NewReader(append([]byte(nil), b...))), nil
 }
 
-func (m *MemArchive) StageRestore(_ context.Context, service, archive string, data []byte, remaps []dn.RestoreRemap, jobID string) error {
+func (m *MemArchive) StageRestoreStream(_ context.Context, service, archive string, _ int64, r io.Reader, remaps []dn.RestoreRemap, _ string, jobID string) error {
 	if m.FailStage {
 		return faultInvalid("stage restore refused")
 	}
+	data, err := io.ReadAll(io.LimitReader(r, (512<<20)+1))
+	if err != nil {
+		return err
+	}
 	m.Staged = append(m.Staged, StagedRestore{
-		Service: service, Archive: archive, Data: append([]byte(nil), data...),
+		Service: service, Archive: archive, Data: data,
 		Remaps: append([]dn.RestoreRemap(nil), remaps...), JobID: jobID,
 	})
 	return nil
-}
-
-func (m *MemArchive) StageRestoreChunk(ctx context.Context, service, archive string, index, total int, data []byte, remaps []dn.RestoreRemap, contentSHA256, jobID string) error {
-	_ = contentSHA256
-	if m.FailStage {
-		return faultInvalid("stage restore refused")
-	}
-	if m.ByName == nil {
-		m.ByName = map[string][]byte{}
-	}
-	k := m.key(service, archive) + ".partial"
-	if index == 0 {
-		m.ByName[k] = append([]byte(nil), data...)
-	} else {
-		m.ByName[k] = append(m.ByName[k], data...)
-	}
-	if index != total-1 {
-		return nil
-	}
-	raw := m.ByName[k]
-	delete(m.ByName, k)
-	return m.StageRestore(ctx, service, archive, raw, remaps, jobID)
 }
 
 func (m *MemArchive) AbortStagedRestore(_ context.Context, service, archive string) error {

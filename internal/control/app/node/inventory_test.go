@@ -25,7 +25,7 @@ func (s stubInventory) NodeInventorySummary(context.Context) (nodemod.InventoryS
 }
 
 type failPeer struct {
-	nodemod.InprocPeer
+	inprocTestPeer
 	failInv  bool
 	invCalls int
 }
@@ -35,7 +35,7 @@ func (p *failPeer) InventoryReport(ctx context.Context, params api.NodeInventory
 	if p.failInv {
 		return errors.New("inventory transport down")
 	}
-	return p.InprocPeer.InventoryReport(ctx, params)
+	return p.inprocTestPeer.InventoryReport(ctx, params)
 }
 
 func TestRemoteInventoryReportAfterHeartbeat(t *testing.T) {
@@ -157,7 +157,7 @@ func TestInventoryFailureDoesNotBlockHeartbeat(t *testing.T) {
 
 	// report transport failure: still continue heartbeat
 	edge.Inventory = stubInventory{sum: nodemod.InventorySummary{Services: []nodemod.InventoryService{{Name: "x", Runtime: "docker", Origin: "managed"}}}}
-	peer := &failPeer{InprocPeer: nodemod.InprocPeer{Hub: hub, NodeID: edgeID}, failInv: true}
+	peer := &failPeer{inprocTestPeer: inprocTestPeer{Hub: hub, NodeID: edgeID}, failInv: true}
 	edge.PushInventory(context.Background(), peer, edgeID)
 	if peer.invCalls != 1 {
 		t.Fatalf("want one inventory attempt got %d", peer.invCalls)

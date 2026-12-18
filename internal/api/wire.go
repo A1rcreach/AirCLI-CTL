@@ -34,6 +34,9 @@ type Request struct {
 	// Acting is the account a request forwarded by the control service runs
 	// for, with the control service's grant (forward.go).
 	Acting *Acting `json:"acting,omitempty"`
+	// NodeID routes an operation or session from the Hub to a target node
+	// (empty or local Hub node ID runs locally).
+	NodeID string `json:"node_id,omitempty"`
 }
 
 // Response answers one request. Streaming operations send several responses

@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"sync"
 	"time"
 
 	acmeclient "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/acme"
@@ -125,7 +126,7 @@ func remoteListen(cfg ctlserver.Config) string {
 // serveRemote runs the remote CLI entry when remote_cli is configured: its
 // server bundle (the host agent's link CA issues and renews it) on any
 // address, every client certificate checked by the host agent.
-func serveRemote(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App, daemon *ctlserver.Daemon, log *slog.Logger) error {
+func serveRemote(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App, daemon *ctlserver.Daemon, bg *sync.WaitGroup, log *slog.Logger) error {
 	if cfg.RemoteCLI == nil {
 		return nil
 	}
@@ -137,7 +138,9 @@ func serveRemote(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App, 
 	go func() { <-ctx.Done(); _ = l.Close() }()
 	r := &ctlserver.Remote{Admission: adm, Bearer: ctl.Identity.Bearer, Dispatch: ctl.Dispatcher.Dispatch,
 		NewID: ids.Random{Clock: clock.System{}}.New, Log: log}
+	bg.Add(1)
 	go func() {
+		defer bg.Done()
 		if err := r.Serve(ctx, l); err != nil {
 			log.Error("remote cli entry", "err", err)
 		}

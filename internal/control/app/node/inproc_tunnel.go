@@ -1,19 +1,115 @@
 package node
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"net"
 	"sync"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
+
+const (
+	blobChunkSize    = 64 << 10
+	maxBlobTotalSize = 512 << 20
+)
+
+func writeBlobFrame(w io.Writer, data []byte) error {
+	var hdr [4]byte
+	binary.BigEndian.PutUint32(hdr[:], uint32(len(data)))
+	if _, err := w.Write(hdr[:]); err != nil {
+		return err
+	}
+	if len(data) > 0 {
+		_, err := w.Write(data)
+		return err
+	}
+	return nil
+}
+
+func writeBlobStream(w io.Writer, r io.Reader) (int64, string, error) {
+	buf := make([]byte, blobChunkSize)
+	h := sha256.New()
+	var total int64
+	for {
+		n, err := r.Read(buf)
+		if n > 0 {
+			total += int64(n)
+			if total > maxBlobTotalSize {
+				return total, "", fmt.Errorf("blob exceeds maximum size %d", maxBlobTotalSize)
+			}
+			_, _ = h.Write(buf[:n])
+			if werr := writeBlobFrame(w, buf[:n]); werr != nil {
+				return total, "", werr
+			}
+		}
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return total, "", err
+		}
+	}
+	if err := writeBlobFrame(w, nil); err != nil {
+		return total, "", err
+	}
+	return total, hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// blobFrameReader turns length-prefixed 64 KiB StreamBlob frames into an io.Reader
+// terminated by a 0-length EOF sentinel without relying on CloseWrite.
+type blobFrameReader struct {
+	r     io.Reader
+	h     io.Writer
+	total int64
+	buf   []byte
+	eof   bool
+}
+
+func (b *blobFrameReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	for len(b.buf) == 0 {
+		if b.eof {
+			return 0, io.EOF
+		}
+		var hdr [4]byte
+		if _, err := io.ReadFull(b.r, hdr[:]); err != nil {
+			return 0, err
+		}
+		n := binary.BigEndian.Uint32(hdr[:])
+		if n == 0 {
+			b.eof = true
+			return 0, io.EOF
+		}
+		if n > blobChunkSize {
+			return 0, fmt.Errorf("blob frame %d exceeds %d", n, blobChunkSize)
+		}
+		b.total += int64(n)
+		if b.total > maxBlobTotalSize {
+			return 0, fmt.Errorf("blob exceeds maximum size %d", maxBlobTotalSize)
+		}
+		chunk := make([]byte, n)
+		if _, err := io.ReadFull(b.r, chunk); err != nil {
+			return 0, err
+		}
+		if b.h != nil {
+			_, _ = b.h.Write(chunk)
+		}
+		b.buf = chunk
+	}
+	n := copy(p, b.buf)
+	b.buf = b.buf[n:]
+	return n, nil
+}
 
 // InprocTunnel is a PeerTunnel backed by net.Pipe that dispatches streams
 // in-process into target Module (used for the local Hub node and tests).
@@ -40,7 +136,7 @@ func NewInprocTunnel(ctx context.Context, nodeID string, target *Module) *Inproc
 
 func (t *InprocTunnel) NodeID() string { return t.id }
 
-func (t *InprocTunnel) OpenStream(kind byte) (net.Conn, error) {
+func (t *InprocTunnel) OpenStream(kind dn.StreamKind) (net.Conn, error) {
 	select {
 	case <-t.closed:
 		return nil, io.ErrClosedPipe
@@ -65,14 +161,15 @@ func (t *InprocTunnel) Close() error {
 func (t *InprocTunnel) Closed() <-chan struct{} { return t.closed }
 
 // HandleInboundStream dispatches an inbound multiplexed stream on a Spoke
-// (or InprocTunnel) by its stream kind byte.
-func (m *Module) HandleInboundStream(ctx context.Context, kind byte, st net.Conn) {
+// (or InprocTunnel) by its stream kind.
+func (m *Module) HandleInboundStream(ctx context.Context, kind dn.StreamKind, st net.Conn) {
+	defer st.Close()
 	switch kind {
-	case StreamOpRPC:
+	case dn.StreamOpRPC:
 		m.handleOpRPCStream(ctx, st)
-	case StreamBlob:
+	case dn.StreamBlob:
 		m.handleBlobStream(ctx, st)
-	case StreamSession:
+	case dn.StreamSession:
 		if m.SessionStream != nil {
 			m.SessionStream(ctx, st)
 		}
@@ -115,20 +212,21 @@ func (m *Module) handleBlobStream(ctx context.Context, st net.Conn) {
 			_ = api.WriteFrame(st, BlobAck{Error: "archive store not configured"})
 			return
 		}
-		data, err := m.Archives.ReadArchive(ctx, hdr.Service, hdr.Archive)
+		rc, err := m.Archives.OpenArchive(ctx, hdr.Service, hdr.Archive)
 		if err != nil {
 			_ = api.WriteFrame(st, BlobAck{Error: err.Error()})
 			return
 		}
-		sum := sha256hex.Sum(data)
-		if hdr.ContentSHA256 != "" && sum != hdr.ContentSHA256 {
-			_ = api.WriteFrame(st, BlobAck{Error: "content hash mismatch"})
+		defer rc.Close()
+		if err := api.WriteFrame(st, BlobAck{OK: true}); err != nil {
 			return
 		}
-		if err := api.WriteFrame(st, BlobAck{OK: true, Size: int64(len(data)), ContentSHA256: sum}); err != nil {
+		n, sum, err := writeBlobStream(st, rc)
+		if err != nil {
+			_ = api.WriteFrame(st, BlobAck{Error: err.Error()})
 			return
 		}
-		_, _ = io.Copy(st, bytes.NewReader(data))
+		_ = api.WriteFrame(st, BlobAck{OK: true, Size: n, ContentSHA256: sum})
 	case "stage_restore":
 		if m.Archives == nil {
 			_ = api.WriteFrame(st, BlobAck{Error: "archive store not configured"})
@@ -138,26 +236,35 @@ func (m *Module) handleBlobStream(ctx context.Context, st net.Conn) {
 			_ = api.WriteFrame(st, BlobAck{Error: err.Error()})
 			return
 		}
-		if hdr.Size < 0 || hdr.Size > 512<<20 {
+		if hdr.Size < -1 || hdr.Size > maxBlobTotalSize {
 			_ = api.WriteFrame(st, BlobAck{Error: "invalid blob size"})
 			return
 		}
 		h := sha256.New()
-		data := make([]byte, hdr.Size)
-		if _, err := io.ReadFull(io.TeeReader(st, h), data); err != nil {
+		br := &blobFrameReader{r: st, h: h}
+		if err := m.Archives.StageRestoreStream(ctx, hdr.Service, hdr.Archive, hdr.Size, br, hdr.Remaps, hdr.ContentSHA256, hdr.JobID); err != nil {
+			if !br.eof {
+				_, _ = io.Copy(io.Discard, br)
+			}
 			_ = api.WriteFrame(st, BlobAck{Error: err.Error()})
 			return
+		}
+		// Drain trailing EOF sentinel if StageRestoreStream stopped on exact length.
+		if !br.eof {
+			_, _ = io.Copy(io.Discard, br)
 		}
 		sum := hex.EncodeToString(h.Sum(nil))
 		if hdr.ContentSHA256 != "" && sum != hdr.ContentSHA256 {
+			_ = m.Archives.AbortStagedRestore(context.WithoutCancel(ctx), hdr.Service, hdr.Archive)
 			_ = api.WriteFrame(st, BlobAck{Error: "content hash mismatch"})
 			return
 		}
-		if err := m.Archives.StageRestore(ctx, hdr.Service, hdr.Archive, data, hdr.Remaps, hdr.JobID); err != nil {
-			_ = api.WriteFrame(st, BlobAck{Error: err.Error()})
+		if hdr.Size > 0 && br.total != hdr.Size {
+			_ = m.Archives.AbortStagedRestore(context.WithoutCancel(ctx), hdr.Service, hdr.Archive)
+			_ = api.WriteFrame(st, BlobAck{Error: errors.New("blob size mismatch").Error()})
 			return
 		}
-		_ = api.WriteFrame(st, BlobAck{OK: true, Size: int64(len(data)), ContentSHA256: sum})
+		_ = api.WriteFrame(st, BlobAck{OK: true, Size: br.total, ContentSHA256: sum})
 	default:
 		_ = api.WriteFrame(st, BlobAck{Error: "unknown blob op"})
 	}

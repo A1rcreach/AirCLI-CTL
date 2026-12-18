@@ -18,9 +18,13 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	nodemod "github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/mux"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
+
+const maxHubInboundStreams = 64
 
 // NodeSession is the hub listener for node mTLS sessions (and bootstrap join).
 type NodeSession struct {
@@ -28,6 +32,35 @@ type NodeSession struct {
 	Log    *slog.Logger
 	// LoadMaterial returns current hub server cert/key/CA PEMs.
 	LoadMaterial func(ctx context.Context) (caPEM, certPEM, keyPEM string, err error)
+
+	tlsMu     sync.Mutex
+	tlsKey    string
+	tlsConfig *tls.Config
+}
+
+func (s *NodeSession) getTLSConfig(ctx context.Context) (*tls.Config, error) {
+	caPEM, certPEM, keyPEM, err := s.LoadMaterial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	key := sha256hex.Sum([]byte(caPEM + "\x00" + certPEM + "\x00" + keyPEM))
+	s.tlsMu.Lock()
+	if s.tlsKey == key && s.tlsConfig != nil {
+		cfg := s.tlsConfig.Clone()
+		s.tlsMu.Unlock()
+		return cfg, nil
+	}
+	s.tlsMu.Unlock()
+
+	cfg, err := hubTLSConfig(caPEM, certPEM, keyPEM)
+	if err != nil {
+		return nil, err
+	}
+	s.tlsMu.Lock()
+	s.tlsKey = key
+	s.tlsConfig = cfg.Clone()
+	s.tlsMu.Unlock()
+	return cfg, nil
 }
 
 // Serve accepts connections until ctx is done or the listener closes.
@@ -49,12 +82,7 @@ func (s *NodeSession) Serve(ctx context.Context, ln net.Listener) error {
 func (s *NodeSession) handle(ctx context.Context, raw net.Conn) {
 	defer raw.Close()
 	_ = raw.SetDeadline(s.Module.Env.Clock.Now().Add(60 * time.Second))
-	caPEM, certPEM, keyPEM, err := s.LoadMaterial(ctx)
-	if err != nil {
-		s.logErr("load material", err)
-		return
-	}
-	tlsCfg, err := hubTLSConfig(caPEM, certPEM, keyPEM)
+	tlsCfg, err := s.getTLSConfig(ctx)
 	if err != nil {
 		s.logErr("tls config", err)
 		return
@@ -94,12 +122,14 @@ func (s *NodeSession) handle(ctx context.Context, raw net.Conn) {
 	}
 
 	// Authenticated mTLS Spoke: verify cert is not revoked, then upgrade to yamux.
-	if err := s.Module.CheckNodeCert(ctx, nodeID, sha256hex.Sum(leaf.Raw)); err != nil {
+	leafFP := sha256hex.Sum(leaf.Raw)
+	if err := s.Module.CheckNodeCert(ctx, nodeID, leafFP); err != nil {
 		s.logErr("cert check", err)
 		return
 	}
+	s.Module.ClearPrevCertFP(ctx, nodeID, leafFP)
 	_ = tc.SetDeadline(time.Time{})
-	sess, err := mux.Server(tc, nil)
+	sess, err := mux.Server(tc, &mux.Config{Now: s.Module.Env.Clock.Now})
 	if err != nil {
 		s.logErr("mux server", err)
 		return
@@ -117,24 +147,36 @@ func (s *NodeSession) handle(ctx context.Context, raw net.Conn) {
 		}
 	}()
 
+	sem := make(chan struct{}, maxHubInboundStreams)
+	var wg sync.WaitGroup
+	defer wg.Wait()
+
 	for {
 		typ, st, err := sess.AcceptTyped()
 		if err != nil {
 			return
 		}
-		switch typ {
-		case mux.StreamControl:
-			go s.handleControlStream(ctx, nodeID, leaf, st)
-		case mux.StreamTelemetry:
-			go s.handleTelemetryStream(ctx, nodeID, st)
-		case mux.StreamBlob:
-			go func(c net.Conn) {
-				defer c.Close()
-				s.Module.HandleInboundStream(ctx, nodemod.StreamBlob, c)
-			}(st)
-		default:
+		kind := dn.StreamKind(typ)
+		select {
+		case sem <- struct{}{}:
+		case <-ctx.Done():
 			_ = st.Close()
+			return
 		}
+		wg.Add(1)
+		go func(k dn.StreamKind, c net.Conn) {
+			defer wg.Done()
+			defer func() { <-sem }()
+			defer c.Close()
+			switch k {
+			case dn.StreamControl:
+				s.handleControlStream(ctx, nodeID, leaf, c)
+			case dn.StreamTelemetry:
+				s.handleTelemetryStream(ctx, nodeID, c)
+			case dn.StreamBlob:
+				s.Module.HandleInboundStream(ctx, dn.StreamBlob, c)
+			}
+		}(kind, st)
 	}
 }
 
@@ -201,10 +243,12 @@ type MuxTunnel struct {
 	sess *mux.Session
 }
 
-func (t *MuxTunnel) NodeID() string                         { return t.id }
-func (t *MuxTunnel) OpenStream(kind byte) (net.Conn, error) { return t.sess.OpenTyped(kind) }
-func (t *MuxTunnel) Close() error                           { return t.sess.Close() }
-func (t *MuxTunnel) Closed() <-chan struct{}                { return t.sess.CloseChan() }
+func (t *MuxTunnel) NodeID() string { return t.id }
+func (t *MuxTunnel) OpenStream(kind dn.StreamKind) (net.Conn, error) {
+	return t.sess.OpenTyped(byte(kind))
+}
+func (t *MuxTunnel) Close() error            { return t.sess.Close() }
+func (t *MuxTunnel) Closed() <-chan struct{} { return t.sess.CloseChan() }
 
 func (s *NodeSession) dispatch(ctx context.Context, nodeID string, req api.Request) api.Response {
 	switch req.Op {
@@ -311,12 +355,12 @@ func DialNodeMux(ctx context.Context, endpoint, caPEM, certPEM, keyPEM string, n
 	if err != nil {
 		return nil, err
 	}
-	sess, err := mux.Client(c, nil)
+	sess, err := mux.Client(c, &mux.Config{Now: clock.System{}.Now})
 	if err != nil {
 		_ = c.Close()
 		return nil, err
 	}
-	ctrl, err := sess.OpenTyped(mux.StreamControl)
+	ctrl, err := sess.OpenTyped(byte(dn.StreamControl))
 	if err != nil {
 		_ = sess.Close()
 		return nil, err
@@ -332,9 +376,20 @@ type MuxSessionPeer struct {
 	ctrl   net.Conn
 	ctrlMu sync.Mutex
 	NextID func() string
+	Now    func() time.Time
 }
 
-func (p *MuxSessionPeer) call(_ context.Context, op api.Op, params, out any) error {
+func (p *MuxSessionPeer) now() time.Time {
+	if p.Now != nil {
+		return p.Now()
+	}
+	return clock.System{}.Now()
+}
+
+func (p *MuxSessionPeer) call(ctx context.Context, op api.Op, params, out any) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	id := "1"
 	if p.NextID != nil {
 		id = p.NextID()
@@ -345,6 +400,24 @@ func (p *MuxSessionPeer) call(_ context.Context, op api.Op, params, out any) err
 	}
 	p.ctrlMu.Lock()
 	defer p.ctrlMu.Unlock()
+
+	deadline, hasDeadline := ctx.Deadline()
+	if !hasDeadline {
+		deadline = p.now().Add(30 * time.Second)
+	}
+	_ = p.ctrl.SetDeadline(deadline)
+	defer func() { _ = p.ctrl.SetDeadline(time.Time{}) }()
+
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = p.ctrl.Close()
+		case <-done:
+		}
+	}()
+	defer close(done)
+
 	if err := api.WriteFrame(p.ctrl, api.Request{ID: id, Op: op, Params: b}); err != nil {
 		return err
 	}
@@ -395,7 +468,7 @@ func (p *MuxSessionPeer) InventoryReport(ctx context.Context, params api.NodeInv
 	return p.call(ctx, api.OpNodeInventoryReport, params, &api.OpResult{})
 }
 
-func (p *MuxSessionPeer) AcceptInbound(ctx context.Context, handler func(kind byte, st net.Conn)) error {
+func (p *MuxSessionPeer) AcceptInbound(ctx context.Context, handler func(kind dn.StreamKind, st net.Conn)) error {
 	go func() {
 		select {
 		case <-ctx.Done():
@@ -408,7 +481,7 @@ func (p *MuxSessionPeer) AcceptInbound(ctx context.Context, handler func(kind by
 		if err != nil {
 			return err
 		}
-		handler(typ, st)
+		handler(dn.StreamKind(typ), st)
 	}
 }
 
@@ -432,6 +505,11 @@ func BootstrapJoin(ctx context.Context, endpoint, caFingerprint string, p api.No
 		return api.NodeJoinResult{}, err
 	}
 	defer c.Close()
+	if deadline, ok := ctx.Deadline(); ok {
+		_ = c.SetDeadline(deadline)
+	} else {
+		_ = c.SetDeadline(clock.System{}.Now().Add(30 * time.Second))
+	}
 	b, err := json.Marshal(p)
 	if err != nil {
 		return api.NodeJoinResult{}, err

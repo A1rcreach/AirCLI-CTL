@@ -7,13 +7,13 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"sync"
+	"syscall"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sdnotify"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/sshdconf"
-
-	"syscall"
 
 	"github.com/spf13/cobra"
 
@@ -135,15 +135,21 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	// the watch lives as long as the process
 	ca, err := openCA(context.Background(), cfg, fs, creds, l, gen)
 	if err != nil {
+		units.Close()
+		db.Close()
 		return nil, err
 	}
 	deps.LinkCA = ca
 	link, err := linkEnds(cfg, ca, log)
 	if err != nil {
+		units.Close()
+		db.Close()
 		return nil, err
 	}
 	remote, err := remoteEnds(cfg, ca, log)
 	if err != nil {
+		units.Close()
+		db.Close()
 		return nil, err
 	}
 	deps.Links = map[string]*linkca.Link{}
@@ -153,7 +159,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	if remote != nil {
 		deps.Links[api.ChannelRemote] = remote.cert
 	}
-	if p := cfg.Placement; p != nil {
+	if p := cfg.Placement; p != nil && cfg.Web != nil {
 		deps.PlacementRoot, deps.PlacementUser = p.Root, cfg.Web.DelegateUser
 	}
 	a, err := wiring.Build(deps)
@@ -222,10 +228,14 @@ func runDaemon(configPath, listen string) error {
 		log.Info("watchdog heartbeat", "every", every.String())
 	}
 	log.Info("airctld serving", "version", version, "root", cfg.Root)
-	if err := serveLink(ctx, a, cfg, log); err != nil {
+	var bg sync.WaitGroup
+	defer bg.Wait()
+	if err := serveLink(ctx, a, cfg, &bg, log); err != nil {
+		stop()
 		return err
 	}
 	err = a.server.Serve(ctx, ln, daemon.PeerCredAdmission{})
+	stop()
 	_ = sdnotify.Notify("STOPPING=1")
 	return err
 }
@@ -322,6 +332,9 @@ func remoteEnds(cfg install.Config, ca *linkca.CA, log *slog.Logger) (*remoteEnd
 	if cfg.RemoteCLI == nil {
 		return nil, nil
 	}
+	if cfg.Web == nil {
+		return nil, fmt.Errorf("remote_cli requires web.delegate_user")
+	}
 	u, err := (&passwd.System{}).User(cfg.Web.DelegateUser)
 	if err != nil {
 		return nil, fmt.Errorf("web.delegate_user: %w", err)
@@ -338,19 +351,30 @@ func remoteEnds(cfg install.Config, ca *linkca.CA, log *slog.Logger) (*remoteEnd
 // serveLink serves the TCP link of the control service (any address, mutual
 // TLS), every connection admitted by its handshake and counted as the control
 // service.
-func serveLink(ctx context.Context, a *app, cfg install.Config, log *slog.Logger) error {
+func serveLink(ctx context.Context, a *app, cfg install.Config, bg *sync.WaitGroup, log *slog.Logger) error {
 	if a.remote != nil {
-		go a.remote.run(ctx)
+		bg.Add(1)
+		go func() {
+			defer bg.Done()
+			a.remote.run(ctx)
+		}()
 	}
-	if a.link == nil {
+	if a.link == nil || cfg.Web == nil {
 		return nil
 	}
 	tl, err := net.Listen("tcp", cfg.Web.Channel.Listen)
 	if err != nil {
 		return err
 	}
-	go a.link.run(ctx)
+	go func() { <-ctx.Done(); _ = tl.Close() }()
+	bg.Add(1)
 	go func() {
+		defer bg.Done()
+		a.link.run(ctx)
+	}()
+	bg.Add(1)
+	go func() {
+		defer bg.Done()
 		if err := a.server.Serve(ctx, tl, a.link.admit); err != nil {
 			log.Error("ctl link", "err", err)
 		}

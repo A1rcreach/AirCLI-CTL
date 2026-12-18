@@ -12,20 +12,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-// Logical stream kinds multiplexed over a single mTLS node tunnel.
-// These match the 1-byte header values in internal/primitive/mux.
-const (
-	StreamControl   byte = 0x01
-	StreamTelemetry byte = 0x02
-	StreamOpRPC     byte = 0x03
-	StreamSession   byte = 0x04
-	StreamBlob      byte = 0x05
-)
-
 // PeerTunnel is an active bidirectional multiplexed session to one node.
 type PeerTunnel interface {
 	NodeID() string
-	OpenStream(kind byte) (net.Conn, error)
+	OpenStream(kind dn.StreamKind) (net.Conn, error)
 	Close() error
 	Closed() <-chan struct{}
 }
@@ -96,6 +86,25 @@ func (r *TunnelRegistry) Kick(nodeID string) bool {
 	return ok
 }
 
+// KickAll immediately closes and unregisters every active tunnel.
+func (r *TunnelRegistry) KickAll() {
+	if r == nil {
+		return
+	}
+	r.mu.Lock()
+	list := make([]PeerTunnel, 0, len(r.tunnels))
+	for _, t := range r.tunnels {
+		if t != nil {
+			list = append(list, t)
+		}
+	}
+	clear(r.tunnels)
+	r.mu.Unlock()
+	for _, t := range list {
+		_ = t.Close()
+	}
+}
+
 // OnlineIDs returns the IDs of all nodes with an active tunnel.
 func (r *TunnelRegistry) OnlineIDs() []string {
 	if r == nil {
@@ -148,7 +157,7 @@ type BlobHeader struct {
 	Remaps        []dn.RestoreRemap `json:"remaps,omitempty"`
 }
 
-// BlobAck is the completion frame returned at the end of StreamBlob (0x05).
+// BlobAck is the completion frame returned on StreamBlob (0x05).
 type BlobAck struct {
 	OK            bool   `json:"ok"`
 	Size          int64  `json:"size,omitempty"`
@@ -159,8 +168,13 @@ type BlobAck struct {
 // TelemetrySink consumes raw telemetry payloads pushed by Spokes on StreamTelemetry.
 type TelemetrySink func(ctx context.Context, nodeID string, payload []byte)
 
-// CheckNodeCert verifies that nodeID exists, is not revoked, and matches certFP.
+// CheckNodeCert verifies fail-closed that nodeID exists, is not revoked, and
+// presents a non-empty certFP matching either the current CertFP or PrevCertFP
+// (during atomic leaf rotation).
 func (m *Module) CheckNodeCert(ctx context.Context, nodeID, certFP string) error {
+	if certFP == "" {
+		return fault.New(fault.Denied, "node %s missing client certificate fingerprint", nodeID)
+	}
 	return m.Store.Read(ctx, func(r Repo) error {
 		n, ok, err := r.NodeGet(nodeID)
 		if err != nil {
@@ -169,15 +183,34 @@ func (m *Module) CheckNodeCert(ctx context.Context, nodeID, certFP string) error
 		if !ok || n.Status == dn.StatusRevoked {
 			return fault.New(fault.Denied, "node %s revoked or unknown", nodeID)
 		}
-		if n.CertFP != "" && certFP != "" && n.CertFP != certFP {
+		if n.CertFP == "" {
+			return fault.New(fault.Denied, "node %s has no enrolled certificate fingerprint", nodeID)
+		}
+		if n.CertFP != certFP && (n.PrevCertFP == "" || n.PrevCertFP != certFP) {
 			return fault.New(fault.Denied, "node %s certificate fingerprint mismatch", nodeID)
 		}
 		return nil
 	})
 }
 
+// ClearPrevCertFP retires the previous rotation slot once a Spoke connects with
+// its newly issued CertFP.
+func (m *Module) ClearPrevCertFP(ctx context.Context, nodeID, activeCertFP string) {
+	if nodeID == "" || activeCertFP == "" {
+		return
+	}
+	_ = m.Store.Write(ctx, func(r Repo) error {
+		n, ok, err := r.NodeGet(nodeID)
+		if err != nil || !ok || n.PrevCertFP == "" || n.CertFP != activeCertFP {
+			return err
+		}
+		n.PrevCertFP = ""
+		return r.NodePut(n)
+	})
+}
+
 // RenewNodeCert issues a fresh 30-day leaf certificate for an active node's
-// new public key and updates the directory's recorded fingerprint.
+// new public key and atomically rotates PrevCertFP <- CertFP <- newFP.
 func (m *Module) RenewNodeCert(ctx context.Context, nodeID, pubHex string) (CertRenewResponse, error) {
 	var out CertRenewResponse
 	now := m.now()
@@ -200,6 +233,7 @@ func (m *Module) RenewNodeCert(ctx context.Context, nodeID, pubHex string) (Cert
 		if err != nil {
 			return fault.New(fault.Internal, "issue renewed cert: %v", err)
 		}
+		n.PrevCertFP = n.CertFP
 		n.CertFP = fp
 		n.PublicKey = pubHex
 		if err := r.NodePut(n); err != nil {
@@ -225,6 +259,27 @@ func (m *Module) MakeLocalOp(dispatch func(context.Context, module.Caller, strin
 			return true
 		})
 		return final
+	}
+}
+
+// MakeSessionStream binds a control dispatcher into a StreamSession (0x04) handler
+// on the Spoke using NodeTunnelPrincipal.
+func (m *Module) MakeSessionStream(dispatch func(context.Context, module.Caller, string, api.Request, func(api.Response) bool)) func(context.Context, net.Conn) {
+	return func(ctx context.Context, st net.Conn) {
+		raw, err := api.ReadFrame(st)
+		if err != nil {
+			return
+		}
+		var req api.Request
+		if err := api.DecodeStrict(raw, &req); err != nil {
+			_ = api.WriteFrame(st, api.Response{Error: api.AsError(err)})
+			return
+		}
+		rctx := module.WithInbound(ctx, func() ([]byte, error) { return api.ReadFrame(st) })
+		caller := module.InternalCaller(module.NodeTunnelPrincipal)
+		dispatch(rctx, caller, m.Env.IDs.New(), req, func(r api.Response) bool {
+			return api.WriteFrame(st, r) == nil
+		})
 	}
 }
 

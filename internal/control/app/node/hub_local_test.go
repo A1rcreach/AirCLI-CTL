@@ -87,10 +87,13 @@ func TestHubLocalRestoreTargetConfirm(t *testing.T) {
 	}
 	jobID := created.(api.NodeRestoreCreateResult).Job.ID
 	srcMod := &nodemod.Module{Env: hub.Env, Store: hubStore, Archives: archSrc}
-	if err := driveNode(t, hub, srcMod, srcID); err != nil {
-		t.Fatal(err)
-	}
-	if err := driveNode(t, hub, hub, hubID); err != nil {
+	srcTun := nodemod.NewInprocTunnel(context.Background(), srcID, srcMod)
+	hubTun := nodemod.NewInprocTunnel(context.Background(), hubID, hub)
+	hub.Registry().Register(srcID, srcTun)
+	hub.Registry().Register(hubID, hubTun)
+	defer srcTun.Close()
+	defer hubTun.Close()
+	if err := hub.RelayRestore(context.Background(), jobID); err != nil {
 		t.Fatal(err)
 	}
 	show, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: jobID})
@@ -138,10 +141,13 @@ func TestHubLocalRestoreSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	jobID := created.(api.NodeRestoreCreateResult).Job.ID
-	if err := driveNode(t, hub, hub, hubID); err != nil {
-		t.Fatal(err)
-	}
-	if err := driveNode(t, hub, dstMod, dstID); err != nil {
+	hubTun := nodemod.NewInprocTunnel(context.Background(), hubID, hub)
+	dstTun := nodemod.NewInprocTunnel(context.Background(), dstID, dstMod)
+	hub.Registry().Register(hubID, hubTun)
+	hub.Registry().Register(dstID, dstTun)
+	defer hubTun.Close()
+	defer dstTun.Close()
+	if err := hub.RelayRestore(context.Background(), jobID); err != nil {
 		t.Fatal(err)
 	}
 	show, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: jobID})
@@ -254,10 +260,13 @@ func TestHubLocalRestoreCancelCleansStage(t *testing.T) {
 	}
 	jobID := created.(api.NodeRestoreCreateResult).Job.ID
 	srcMod := &nodemod.Module{Env: hub.Env, Store: hubStore, Archives: archSrc}
-	if err := driveNode(t, hub, srcMod, srcID); err != nil {
-		t.Fatal(err)
-	}
-	if err := driveNode(t, hub, hub, hubID); err != nil {
+	srcTun := nodemod.NewInprocTunnel(context.Background(), srcID, srcMod)
+	hubTun := nodemod.NewInprocTunnel(context.Background(), hubID, hub)
+	hub.Registry().Register(srcID, srcTun)
+	hub.Registry().Register(hubID, hubTun)
+	defer srcTun.Close()
+	defer hubTun.Close()
+	if err := hub.RelayRestore(context.Background(), jobID); err != nil {
 		t.Fatal(err)
 	}
 	if len(archHub.Staged) == 0 {

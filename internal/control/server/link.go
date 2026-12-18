@@ -33,44 +33,32 @@ func (l UnixLink) Dial() (*apiclient.Client, error) { return apiclient.Dial(l.So
 // Private is true: the kernel vouches for both ends.
 func (UnixLink) Private() bool { return true }
 
-// MutualTLSLink dials the host agent over TLS 1.3 with the client bundle the
-// host agent's link CA issued (read again for every connection, so a
-// rotation or renewal takes effect for the next dial) and verifies the
-// host agent's certificate against the bundle's CA, by its link name.
-type MutualTLSLink struct {
-	Addr   string
-	Bundle string
-}
-
-// Private is false: a plan carrying plaintext travels only over the local
-// unix socket (the host agent refuses it on any TCP peer), whatever the
-// transport's own encryption.
-func (MutualTLSLink) Private() bool { return false }
-
 type cachedTLS struct {
 	mod  time.Time
 	size int64
 	cfg  *tls.Config
 }
 
-var tlsBundleCache struct {
+// tlsBundleCache caches parsed TLS configs per bundle path/mtime/size on the
+// owning link or admission instance.
+type tlsBundleCache struct {
 	mu      sync.Mutex
 	entries map[string]cachedTLS
 }
 
-func loadClientTLS(path, serverName string) (*tls.Config, error) {
+func (tc *tlsBundleCache) loadClient(path, serverName string) (*tls.Config, error) {
 	st, err := os.Stat(path)
 	if err != nil {
 		return nil, err
 	}
 	key := "client:" + path + ":" + serverName
-	tlsBundleCache.mu.Lock()
-	if c, ok := tlsBundleCache.entries[key]; ok && c.mod.Equal(st.ModTime()) && c.size == st.Size() {
+	tc.mu.Lock()
+	if c, ok := tc.entries[key]; ok && c.mod.Equal(st.ModTime()) && c.size == st.Size() {
 		cfg := c.cfg.Clone()
-		tlsBundleCache.mu.Unlock()
+		tc.mu.Unlock()
 		return cfg, nil
 	}
-	tlsBundleCache.mu.Unlock()
+	tc.mu.Unlock()
 
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -81,28 +69,28 @@ func loadClientTLS(path, serverName string) (*tls.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	tlsBundleCache.mu.Lock()
-	if tlsBundleCache.entries == nil {
-		tlsBundleCache.entries = map[string]cachedTLS{}
+	tc.mu.Lock()
+	if tc.entries == nil {
+		tc.entries = map[string]cachedTLS{}
 	}
-	tlsBundleCache.entries[key] = cachedTLS{mod: st.ModTime(), size: st.Size(), cfg: cfg.Clone()}
-	tlsBundleCache.mu.Unlock()
+	tc.entries[key] = cachedTLS{mod: st.ModTime(), size: st.Size(), cfg: cfg.Clone()}
+	tc.mu.Unlock()
 	return cfg, nil
 }
 
-func loadServerTLS(path string) (*tls.Config, error) {
+func (tc *tlsBundleCache) loadServer(path string) (*tls.Config, error) {
 	st, err := os.Stat(path)
 	if err != nil {
 		return nil, err
 	}
 	key := "server:" + path
-	tlsBundleCache.mu.Lock()
-	if c, ok := tlsBundleCache.entries[key]; ok && c.mod.Equal(st.ModTime()) && c.size == st.Size() {
+	tc.mu.Lock()
+	if c, ok := tc.entries[key]; ok && c.mod.Equal(st.ModTime()) && c.size == st.Size() {
 		cfg := c.cfg.Clone()
-		tlsBundleCache.mu.Unlock()
+		tc.mu.Unlock()
 		return cfg, nil
 	}
-	tlsBundleCache.mu.Unlock()
+	tc.mu.Unlock()
 
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -113,18 +101,36 @@ func loadServerTLS(path string) (*tls.Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	tlsBundleCache.mu.Lock()
-	if tlsBundleCache.entries == nil {
-		tlsBundleCache.entries = map[string]cachedTLS{}
+	tc.mu.Lock()
+	if tc.entries == nil {
+		tc.entries = map[string]cachedTLS{}
 	}
-	tlsBundleCache.entries[key] = cachedTLS{mod: st.ModTime(), size: st.Size(), cfg: cfg.Clone()}
-	tlsBundleCache.mu.Unlock()
+	tc.entries[key] = cachedTLS{mod: st.ModTime(), size: st.Size(), cfg: cfg.Clone()}
+	tc.mu.Unlock()
 	return cfg, nil
 }
 
+// MutualTLSLink dials the host agent over TLS 1.3 with the client bundle the
+// host agent's link CA issued and verifies the host agent's certificate against
+// the bundle's CA, by its link name.
+type MutualTLSLink struct {
+	Addr   string
+	Bundle string
+	cache  *tlsBundleCache
+}
+
+// Private is false: a plan carrying plaintext travels only over the local
+// unix socket (the host agent refuses it on any TCP peer), whatever the
+// transport's own encryption.
+func (MutualTLSLink) Private() bool { return false }
+
 // Dial connects and completes the handshake.
 func (l MutualTLSLink) Dial() (*apiclient.Client, error) {
-	cfg, err := loadClientTLS(l.Bundle, api.LinkServerName)
+	cache := l.cache
+	if cache == nil {
+		cache = &tlsBundleCache{}
+	}
+	cfg, err := cache.loadClient(l.Bundle, api.LinkServerName)
 	if err != nil {
 		return nil, &apiclient.UnavailableError{Err: err}
 	}
@@ -141,7 +147,7 @@ func NewLink(c ChannelConfig) (Link, error) {
 	case ModeUnix:
 		return UnixLink{Socket: c.Socket}, nil
 	case ModeTCP:
-		return MutualTLSLink{Addr: c.Addr, Bundle: c.CertFile}, nil
+		return MutualTLSLink{Addr: c.Addr, Bundle: c.CertFile, cache: &tlsBundleCache{}}, nil
 	}
 	return nil, fmt.Errorf("agent.mode %q", c.Mode)
 }

@@ -257,7 +257,8 @@ CREATE TABLE node_hub(
   node_key_sealed BLOB,
   hub_server_cert_pem TEXT NOT NULL DEFAULT '',
   hub_server_key_sealed BLOB,
-  listen TEXT NOT NULL DEFAULT '');
+  listen TEXT NOT NULL DEFAULT '',
+  applied_gen INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE node_platform_keys(
   id INTEGER PRIMARY KEY CHECK(id=1),
   priv_sealed BLOB,
@@ -268,6 +269,7 @@ CREATE TABLE nodes(
   labels TEXT NOT NULL,
   status TEXT NOT NULL CHECK(status IN ('joining','online','offline','revoked')),
   cert_fp TEXT NOT NULL DEFAULT '',
+  prev_cert_fp TEXT NOT NULL DEFAULT '',
   public_key TEXT NOT NULL DEFAULT '',
   joined_at INTEGER NOT NULL,
   last_seen INTEGER NOT NULL DEFAULT 0,
@@ -372,7 +374,7 @@ var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identit
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
 	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "jit_grants"}
 
-const ctlSchemaVersion = 5
+const ctlSchemaVersion = 6
 
 var ctlMigrations = []sqlmigrate.Migration{
 	{Version: 1, Name: "baseline", SQL: ""},
@@ -411,6 +413,8 @@ CREATE TABLE IF NOT EXISTS sso_keys(
   expires_at INTEGER NOT NULL,
   revoked_at INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX IF NOT EXISTS jit_grants_exp ON jit_grants(state, expires_at);`},
+	{Version: 6, Name: "node-prev-cert-and-applied-gen", SQL: `ALTER TABLE node_hub ADD COLUMN applied_gen INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE nodes ADD COLUMN prev_cert_fp TEXT NOT NULL DEFAULT '';`},
 }
 
 // DB is the control service's database with separated write and read pools.

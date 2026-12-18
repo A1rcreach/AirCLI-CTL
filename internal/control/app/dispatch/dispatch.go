@@ -54,6 +54,12 @@ type Services interface {
 	Resource(ctx context.Context, name string) (policy.Resource, error)
 }
 
+// NodeForwarder routes an authorized request to a remote Spoke over its tunnel.
+type NodeForwarder interface {
+	IsLocal(nodeID string) bool
+	ForwardOp(ctx context.Context, nodeID string, req api.Request, send func(api.Response) bool) api.Response
+}
+
 // Dispatcher routes, authorizes and audits requests.
 type Dispatcher struct {
 	Ops      map[api.Op]module.OpDef
@@ -61,6 +67,7 @@ type Dispatcher struct {
 	Audit    Auditor
 	Daemon   Daemon
 	Services Services
+	Node     NodeForwarder
 	// WebReadOnly refuses every write that comes in over the web.
 	WebReadOnly bool
 	// Contract is the fingerprint of the API contract this build speaks
@@ -73,10 +80,13 @@ type Dispatcher struct {
 
 // describe asks the host agent for the class and target of a forwarded
 // operation; a service target gets its facts from the service records.
-func (d *Dispatcher) describe(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (policy.Class, policy.Resource, error) {
+func (d *Dispatcher) describe(ctx context.Context, caller module.Caller, nodeID string, op api.Op, raw json.RawMessage) (policy.Class, policy.Resource, error) {
 	class, res, err := d.Daemon.Describe(ctx, caller, op, raw)
 	if err != nil || res.Kind != policy.Service || res.Name == "" || d.Services == nil {
 		return class, res, err
+	}
+	if d.isRemoteNode(nodeID) {
+		return class, res, nil
 	}
 	facts, err := d.Services.Resource(ctx, res.Name)
 	if err != nil {
@@ -84,6 +94,10 @@ func (d *Dispatcher) describe(ctx context.Context, caller module.Caller, op api.
 	}
 	res.Service, res.Revision = facts.Service, facts.Revision
 	return class, res, nil
+}
+
+func (d *Dispatcher) isRemoteNode(nodeID string) bool {
+	return nodeID != "" && d.Node != nil && !d.Node.IsLocal(nodeID)
 }
 
 // rule is how the web treats op: its confirmation tier (the definition's
@@ -101,15 +115,18 @@ func (d *Dispatcher) rule(op api.Op) (api.Confirm, bool) {
 // target is the policy class of op and the facts of the target params
 // name (raw: the params as sent, which a forwarded operation's daemon
 // describes).
-func (d *Dispatcher) target(ctx context.Context, caller module.Caller, op api.Op, params any, raw json.RawMessage) (policy.Class, policy.Resource, error) {
+func (d *Dispatcher) target(ctx context.Context, caller module.Caller, nodeID string, op api.Op, params any, raw json.RawMessage) (policy.Class, policy.Resource, error) {
 	if def, ok := d.Ops[op]; ok {
+		if d.isRemoteNode(nodeID) {
+			return def.Class, policy.Resource{Kind: policy.Node, Name: nodeID}, nil
+		}
 		res, err := def.Resource(ctx, caller, params)
 		return def.Class, res, err
 	}
 	if d.Daemon == nil {
 		return 0, policy.Resource{}, api.Errorf(api.CodeInvalid, "unknown operation %s", op)
 	}
-	return d.describe(ctx, caller, op, raw)
+	return d.describe(ctx, caller, nodeID, op, raw)
 }
 
 func web(via string) bool { return via == "web" || strings.HasPrefix(via, "web:") }
@@ -191,7 +208,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		tierOf, write = d.rule(req.Op)
 		tier, confirm := tierOf.String(), tierOf.Token(req.Op)
 		var err error
-		class, res, err = d.target(ctx, caller, req.Op, params, req.Params)
+		class, res, err = d.target(ctx, caller, req.NodeID, req.Op, params, req.Params)
 		if err != nil {
 			intent.Decision, decideErr = "invalid", err
 			break
@@ -267,6 +284,43 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		}
 		rev = dec.Revision
 		return nil
+	}
+	if d.isRemoteNode(req.NodeID) {
+		var revoked error
+		fwdReq := api.Request{
+			ID:     req.ID,
+			Op:     req.Op,
+			Params: req.Params,
+			Acting: &api.Acting{Account: caller.User, UID: caller.UID, Host: caller.Host, Via: caller.Via},
+		}
+		last := d.Node.ForwardOp(ctx, req.NodeID, fwdReq, func(r api.Response) bool {
+			r.ID, r.RequestID = req.ID, requestID
+			if !r.OK || !r.More {
+				return true
+			}
+			if revoked = still(); revoked != nil {
+				return false
+			}
+			r.AuthzRevision = rev
+			return send(r)
+		})
+		var err error
+		switch {
+		case revoked != nil:
+			err = revoked
+		case last.Error != nil:
+			err = last.Error
+		}
+		if aerr := d.result(ctx, intent, "", "", 0, err); aerr != nil && err == nil {
+			err = aerr
+		}
+		if err != nil {
+			send(api.Response{ID: req.ID, Error: module.APIError(err), RequestID: requestID})
+			return
+		}
+		last.ID, last.RequestID, last.AuthzRevision = req.ID, requestID, rev
+		send(last)
+		return
 	}
 	if !local {
 		var revoked error

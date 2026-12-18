@@ -3,13 +3,13 @@ package node
 import (
 	"context"
 	"crypto/ed25519"
-	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"strings"
@@ -52,10 +52,24 @@ type Module struct {
 	// Telemetry receives real-time telemetry frames pushed on StreamTelemetry (0x02).
 	Telemetry TelemetrySink
 
-	tunnelInit    sync.Once
-	spokeStop     func()
-	restoreMu     sync.Mutex
-	restoreStages map[string]*restoreStage
+	tunnelInit sync.Once
+	spokeMu    sync.Mutex
+	spokeStop  func()
+}
+
+func (m *Module) setSpokeStop(fn func()) {
+	m.spokeMu.Lock()
+	m.spokeStop = fn
+	m.spokeMu.Unlock()
+}
+
+func (m *Module) stopSpoke() {
+	m.spokeMu.Lock()
+	fn := m.spokeStop
+	m.spokeMu.Unlock()
+	if fn != nil {
+		fn()
+	}
 }
 
 // Registry returns the module's TunnelRegistry (initializing lazily if needed).
@@ -354,6 +368,7 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	m.Registry().KickAll()
 	return m.hubStatus(c)
 }
 
@@ -384,6 +399,7 @@ func (m *Module) hubDisable(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	m.Registry().KickAll()
 	return m.hubStatus(c)
 }
 
@@ -576,8 +592,8 @@ func (m *Module) leave(c *module.Call) (any, error) {
 	if kicked != "" {
 		m.Registry().Kick(kicked)
 	}
-	if spokeLeft && m.spokeStop != nil {
-		m.spokeStop()
+	if spokeLeft {
+		m.stopSpoke()
 	}
 	return api.OpResult{}, nil
 }
@@ -644,7 +660,6 @@ func (m *Module) rename(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.Registry().Kick(p.ID)
 	return api.OpResult{}, nil
 }
 
@@ -667,7 +682,6 @@ func (m *Module) labelsSet(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.Registry().Kick(p.ID)
 	return api.OpResult{}, nil
 }
 
@@ -1019,6 +1033,15 @@ func (m *Module) restoreCreate(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// If both source and target tunnels are currently connected, start streaming
+	// the archive immediately over StreamBlob (0x05) in the background.
+	if _, okSrc := m.Registry().Get(job.SourceNodeID); okSrc {
+		if _, okDst := m.Registry().Get(job.TargetNodeID); okDst {
+			go func() {
+				_ = m.RelayRestore(context.Background(), job.ID)
+			}()
+		}
+	}
 	return api.NodeRestoreCreateResult{Job: toRestoreJob(job)}, nil
 }
 
@@ -1150,8 +1173,15 @@ func issueNodeCert(rnd interface{ Read([]byte) (int, error) }, caPriv ed25519.Pr
 	if err != nil {
 		return "", "", err
 	}
-	sum := sha256.Sum256([]byte(nodeID))
-	serial := big.NewInt(0).SetBytes(sum[:8])
+	var serialBytes [16]byte
+	if _, err := io.ReadFull(rnd, serialBytes[:]); err != nil {
+		return "", "", err
+	}
+	serialBytes[0] &= 0x7f
+	serial := new(big.Int).SetBytes(serialBytes[:])
+	if serial.Sign() == 0 {
+		serial.SetInt64(1)
+	}
 	tmpl := &x509.Certificate{
 		SerialNumber: serial,
 		Subject:      pkix.Name{CommonName: "node:" + nodeID},

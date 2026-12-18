@@ -3,7 +3,6 @@ package node
 import (
 	"context"
 	"crypto/ed25519"
-	"encoding/base64"
 	"encoding/json"
 	"fmt"
 
@@ -106,46 +105,6 @@ func (m *Module) ExecuteWork(ctx context.Context, item api.NodeWorkItem) (ok boo
 			return false, "", "", err.Error()
 		}
 		if err := m.Portable.Apply(ctx, payload, meta.Conflict); err != nil {
-			return false, "", "", err.Error()
-		}
-		return true, "", "", ""
-	case dn.WorkRestoreFetch:
-		if m.Archives == nil {
-			return false, "", "", "archive store not configured"
-		}
-		var meta dn.RestoreMeta
-		if err := json.Unmarshal([]byte(item.MetaJSON), &meta); err != nil {
-			return false, "", "", err.Error()
-		}
-		raw, err := m.Archives.ReadArchive(ctx, meta.ServiceName, meta.Archive)
-		if err != nil {
-			return false, "", "", err.Error()
-		}
-		if sha256hex.Sum(raw) != meta.ContentSHA256 {
-			return false, "", "", "content hash mismatch"
-		}
-		enc := base64.StdEncoding.EncodeToString(raw)
-		return true, enc, meta.ContentSHA256, ""
-	case dn.WorkRestoreApply:
-		if m.Archives == nil {
-			return false, "", "", "archive store not configured"
-		}
-		var meta dn.RestoreMeta
-		if err := json.Unmarshal([]byte(item.MetaJSON), &meta); err != nil {
-			return false, "", "", err.Error()
-		}
-		if err := dn.RequireRestoreRemaps(meta.Remaps); err != nil {
-			return false, "", "", err.Error()
-		}
-		raw, err := base64.StdEncoding.DecodeString(item.PayloadJSON)
-		if err != nil {
-			return false, "", "", "archive payload must be base64"
-		}
-		if sha256hex.Sum(raw) != meta.ContentSHA256 {
-			return false, "", "", "content hash mismatch"
-		}
-		// Stage only — do not start the service.
-		if err := m.Archives.StageRestore(ctx, meta.ServiceName, meta.Archive, raw, meta.Remaps, firstNonEmpty(meta.JobID, item.JobID)); err != nil {
 			return false, "", "", err.Error()
 		}
 		return true, "", "", ""

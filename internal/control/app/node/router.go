@@ -9,6 +9,7 @@ import (
 	"net"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 )
 
 // LocalOpFunc executes an operation locally in-process (used when targeting
@@ -24,7 +25,8 @@ type NodeRouter struct {
 	Local       LocalOpFunc
 }
 
-func (r *NodeRouter) isLocal(nodeID string) bool {
+// IsLocal reports whether nodeID targets this node (empty or matching LocalNodeID).
+func (r *NodeRouter) IsLocal(nodeID string) bool {
 	if nodeID == "" {
 		return true
 	}
@@ -37,7 +39,7 @@ func (r *NodeRouter) isLocal(nodeID string) bool {
 // ForwardOp dispatches req to nodeID, streaming intermediate responses to send
 // and returning the final response.
 func (r *NodeRouter) ForwardOp(ctx context.Context, nodeID string, req api.Request, send func(api.Response) bool) api.Response {
-	if r.isLocal(nodeID) {
+	if r.IsLocal(nodeID) {
 		if r.Local == nil {
 			return api.Response{ID: req.ID, Error: api.Errorf(api.CodeInternal, "local dispatcher unavailable")}
 		}
@@ -47,7 +49,7 @@ func (r *NodeRouter) ForwardOp(ctx context.Context, nodeID string, req api.Reque
 	if !ok {
 		return api.Response{ID: req.ID, Error: api.Errorf(api.CodeUnavailable, "node %s is offline", nodeID)}
 	}
-	st, err := t.OpenStream(StreamOpRPC)
+	st, err := t.OpenStream(dn.StreamOpRPC)
 	if err != nil {
 		return api.Response{ID: req.ID, Error: api.Errorf(api.CodeUnavailable, "open op stream to %s: %v", nodeID, err)}
 	}
@@ -88,14 +90,14 @@ func (r *NodeRouter) ForwardOp(ctx context.Context, nodeID string, req api.Reque
 // OpenSession opens a bidirectional StreamSession (0x04) to nodeID and sends
 // the initial session request frame. The caller owns and closes the returned conn.
 func (r *NodeRouter) OpenSession(ctx context.Context, nodeID string, req api.Request) (net.Conn, error) {
-	if r.isLocal(nodeID) {
+	if r.IsLocal(nodeID) {
 		return nil, api.Errorf(api.CodeInvalid, "local session does not use node tunnel")
 	}
 	t, ok := r.Tunnels.Get(nodeID)
 	if !ok {
 		return nil, api.Errorf(api.CodeUnavailable, "node %s is offline", nodeID)
 	}
-	st, err := t.OpenStream(StreamSession)
+	st, err := t.OpenStream(dn.StreamSession)
 	if err != nil {
 		return nil, api.Errorf(api.CodeUnavailable, "open session stream to %s: %v", nodeID, err)
 	}
@@ -106,14 +108,14 @@ func (r *NodeRouter) OpenSession(ctx context.Context, nodeID string, req api.Req
 	return st, nil
 }
 
-// TransferBlob streams a binary payload over StreamBlob (0x05) to nodeID,
-// computing SHA-256 on the fly and returning the Spoke's BlobAck.
+// TransferBlob streams a binary payload over StreamBlob (0x05) to nodeID using
+// length-prefixed 64 KiB frames + 0-byte EOF sentinel, returning the Spoke's BlobAck.
 func (r *NodeRouter) TransferBlob(ctx context.Context, nodeID string, hdr BlobHeader, src io.Reader) (BlobAck, error) {
 	t, ok := r.Tunnels.Get(nodeID)
 	if !ok {
 		return BlobAck{}, api.Errorf(api.CodeUnavailable, "node %s is offline", nodeID)
 	}
-	st, err := t.OpenStream(StreamBlob)
+	st, err := t.OpenStream(dn.StreamBlob)
 	if err != nil {
 		return BlobAck{}, api.Errorf(api.CodeUnavailable, "open blob stream to %s: %v", nodeID, err)
 	}
@@ -132,13 +134,9 @@ func (r *NodeRouter) TransferBlob(ctx context.Context, nodeID string, hdr BlobHe
 	if err := api.WriteFrame(st, hdr); err != nil {
 		return BlobAck{}, api.Errorf(api.CodeUnavailable, "write blob header: %v", err)
 	}
-	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(st, h), src)
+	n, sum, err := writeBlobStream(st, src)
 	if err != nil {
 		return BlobAck{}, api.Errorf(api.CodeUnavailable, "stream blob body: %v", err)
-	}
-	if cw, ok := st.(interface{ CloseWrite() error }); ok {
-		_ = cw.CloseWrite()
 	}
 	rawAck, err := api.ReadFrame(st)
 	if err != nil {
@@ -152,7 +150,68 @@ func (r *NodeRouter) TransferBlob(ctx context.Context, nodeID string, hdr BlobHe
 		ack.Size = n
 	}
 	if ack.ContentSHA256 == "" {
-		ack.ContentSHA256 = hex.EncodeToString(h.Sum(nil))
+		ack.ContentSHA256 = sum
 	}
 	return ack, nil
+}
+
+// FetchArchive streams an archive from nodeID over StreamBlob (0x05) into dst,
+// verifying SHA-256 on the fly.
+func (r *NodeRouter) FetchArchive(ctx context.Context, nodeID string, hdr BlobHeader, dst io.Writer) (BlobAck, error) {
+	t, ok := r.Tunnels.Get(nodeID)
+	if !ok {
+		return BlobAck{}, api.Errorf(api.CodeUnavailable, "node %s is offline", nodeID)
+	}
+	st, err := t.OpenStream(dn.StreamBlob)
+	if err != nil {
+		return BlobAck{}, api.Errorf(api.CodeUnavailable, "open blob stream to %s: %v", nodeID, err)
+	}
+	defer st.Close()
+
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = st.Close()
+		case <-done:
+		}
+	}()
+	defer close(done)
+
+	hdr.Op = "fetch_archive"
+	if err := api.WriteFrame(st, hdr); err != nil {
+		return BlobAck{}, api.Errorf(api.CodeUnavailable, "write blob header: %v", err)
+	}
+	rawStart, err := api.ReadFrame(st)
+	if err != nil {
+		return BlobAck{}, api.Errorf(api.CodeUnavailable, "read fetch start ack: %v", err)
+	}
+	var startAck BlobAck
+	if err := json.Unmarshal(rawStart, &startAck); err != nil {
+		return BlobAck{}, api.Errorf(api.CodeInternal, "decode fetch start ack: %v", err)
+	}
+	if !startAck.OK {
+		return startAck, api.Errorf(api.CodeInternal, "fetch archive: %s", startAck.Error)
+	}
+	h := sha256.New()
+	br := &blobFrameReader{r: st, h: h}
+	if _, err := io.Copy(dst, br); err != nil {
+		return BlobAck{}, api.Errorf(api.CodeUnavailable, "stream fetched archive: %v", err)
+	}
+	rawEnd, err := api.ReadFrame(st)
+	if err != nil {
+		return BlobAck{}, api.Errorf(api.CodeUnavailable, "read fetch end ack: %v", err)
+	}
+	var endAck BlobAck
+	if err := json.Unmarshal(rawEnd, &endAck); err != nil {
+		return BlobAck{}, api.Errorf(api.CodeInternal, "decode fetch end ack: %v", err)
+	}
+	if !endAck.OK {
+		return endAck, api.Errorf(api.CodeInternal, "fetch archive: %s", endAck.Error)
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	if hdr.ContentSHA256 != "" && sum != hdr.ContentSHA256 {
+		return BlobAck{}, api.Errorf(api.CodeInvalid, "fetched archive content hash mismatch")
+	}
+	return endAck, nil
 }

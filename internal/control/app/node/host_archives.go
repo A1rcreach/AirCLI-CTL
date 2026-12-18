@@ -2,102 +2,155 @@ package node
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
+	"io"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
 // BackupLink reads and stages service archives on the host agent over the
 // control↔host link (the host's service backups directory). Control never opens host
-// backup files itself. Transfers use scan-style chunks that fit in MaxFrame.
+// backup files itself. Transfers use bounded chunks that fit in MaxFrame.
 type BackupLink interface {
 	BackupReadRange(ctx context.Context, service, archive string, offset, limit int64) (data []byte, size int64, err error)
 	BackupStageChunk(ctx context.Context, service, archive string, index, total int, data []byte, contentSHA256 string, remapsJSON []byte) error
 	BackupRemove(ctx context.Context, service, archive string) error
 }
 
-// HostArchives implements ArchiveStore via the host channel.
+// HostArchives implements ArchiveStore via the host channel without buffering
+// whole archives in memory.
 type HostArchives struct {
 	Link BackupLink
 }
 
-func (h *HostArchives) ReadArchive(ctx context.Context, service, archive string) ([]byte, error) {
+type backupRangeReader struct {
+	ctx     context.Context
+	link    BackupLink
+	service string
+	archive string
+	offset  int64
+	size    int64
+	hasSize bool
+	buf     []byte
+}
+
+func (b *backupRangeReader) Read(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	for len(b.buf) == 0 {
+		if b.hasSize && b.offset >= b.size {
+			return 0, io.EOF
+		}
+		chunk, size, err := b.link.BackupReadRange(b.ctx, b.service, b.archive, b.offset, api.ArchiveChunkBytes)
+		if err != nil {
+			return 0, err
+		}
+		b.size = size
+		b.hasSize = true
+		if len(chunk) == 0 {
+			return 0, io.EOF
+		}
+		b.offset += int64(len(chunk))
+		b.buf = chunk
+	}
+	n := copy(p, b.buf)
+	b.buf = b.buf[n:]
+	return n, nil
+}
+
+func (b *backupRangeReader) Close() error { return nil }
+
+// OpenArchive returns a streaming reader over the host agent's archive file.
+func (h *HostArchives) OpenArchive(ctx context.Context, service, archive string) (io.ReadCloser, error) {
 	if h == nil || h.Link == nil {
 		return nil, faultInvalid("archive store not configured")
 	}
-	var out []byte
-	var offset int64
-	for {
-		chunk, size, err := h.Link.BackupReadRange(ctx, service, archive, offset, api.ArchiveChunkBytes)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, chunk...)
-		offset += int64(len(chunk))
-		if offset >= size || len(chunk) == 0 {
-			break
-		}
-	}
-	return out, nil
+	return &backupRangeReader{ctx: ctx, link: h.Link, service: service, archive: archive}, nil
 }
 
-// StageRestore writes the archive under backups/<service>/ in chunks and
+// StageRestoreStream streams r into backups/<service>/ in bounded chunks and
 // stores remaps as a sidecar for service.restore. Does not start the service.
 // On failure the host deletes the partial (no half archive left behind).
-func (h *HostArchives) StageRestore(ctx context.Context, service, archive string, data []byte, remaps []dn.RestoreRemap, jobID string) error {
+func (h *HostArchives) StageRestoreStream(ctx context.Context, service, archive string, size int64, r io.Reader, remaps []dn.RestoreRemap, contentSHA256, jobID string) error {
 	if h == nil || h.Link == nil {
 		return faultInvalid("archive store not configured")
 	}
 	if err := dn.RequireRestoreRemaps(remaps); err != nil {
 		return faultInvalid("%s", err.Error())
 	}
-	side := dn.RemapsSidecar{JobID: jobID, ContentSHA256: sha256hex.Sum(data), Remaps: remaps}
-	remapsJSON, err := json.Marshal(side)
+	knownTotal := 0
+	if size >= 0 {
+		knownTotal = int((size + int64(api.ArchiveChunkBytes) - 1) / int64(api.ArchiveChunkBytes))
+		if knownTotal == 0 {
+			knownTotal = 1
+		}
+	}
+
+	hasher := sha256.New()
+	readChunk := func() ([]byte, error) {
+		buf := make([]byte, api.ArchiveChunkBytes)
+		n, err := io.ReadFull(r, buf)
+		if err != nil && err != io.EOF && err != io.ErrUnexpectedEOF {
+			return nil, err
+		}
+		if n > 0 {
+			_, _ = hasher.Write(buf[:n])
+		}
+		return buf[:n], nil
+	}
+
+	cur, err := readChunk()
 	if err != nil {
+		_ = h.Link.BackupRemove(context.WithoutCancel(ctx), service, archive)
 		return err
 	}
-	sum := side.ContentSHA256
-	total := (len(data) + api.ArchiveChunkBytes - 1) / api.ArchiveChunkBytes
-	if total == 0 {
-		total = 1
-	}
-	for i := 0; i < total; i++ {
-		start := i * api.ArchiveChunkBytes
-		end := start + api.ArchiveChunkBytes
-		if end > len(data) {
-			end = len(data)
+	for index := 0; ; index++ {
+		next, err := readChunk()
+		if err != nil {
+			_ = h.Link.BackupRemove(context.WithoutCancel(ctx), service, archive)
+			return err
+		}
+		isLast := len(next) == 0
+		total := knownTotal
+		if total <= 0 {
+			if isLast {
+				total = index + 1
+			} else {
+				total = index + 2
+			}
 		}
 		var rj []byte
-		sha := ""
-		if i == 0 {
-			rj = remapsJSON
+		if index == 0 {
+			side := dn.RemapsSidecar{JobID: jobID, ContentSHA256: contentSHA256, Remaps: remaps}
+			rj, err = json.Marshal(side)
+			if err != nil {
+				_ = h.Link.BackupRemove(context.WithoutCancel(ctx), service, archive)
+				return err
+			}
 		}
-		if i == total-1 {
+		sha := ""
+		if isLast {
+			sum := hex.EncodeToString(hasher.Sum(nil))
+			if contentSHA256 != "" && sum != contentSHA256 {
+				_ = h.Link.BackupRemove(context.WithoutCancel(ctx), service, archive)
+				return faultInvalid("content hash mismatch")
+			}
 			sha = sum
 		}
-		if err := h.Link.BackupStageChunk(ctx, service, archive, i, total, data[start:end], sha, rj); err != nil {
+		if err := h.Link.BackupStageChunk(ctx, service, archive, index, total, cur, sha, rj); err != nil {
+			_ = h.Link.BackupRemove(context.WithoutCancel(ctx), service, archive)
 			return err
 		}
+		if isLast {
+			break
+		}
+		cur = next
 	}
 	return nil
-}
-
-func (h *HostArchives) StageRestoreChunk(ctx context.Context, service, archive string, index, total int, data []byte, remaps []dn.RestoreRemap, contentSHA256, jobID string) error {
-	if h == nil || h.Link == nil {
-		return faultInvalid("archive store not configured")
-	}
-	var rj []byte
-	if index == 0 && (len(remaps) > 0 || jobID != "" || contentSHA256 != "") {
-		side := dn.RemapsSidecar{JobID: jobID, ContentSHA256: contentSHA256, Remaps: remaps}
-		var err error
-		rj, err = json.Marshal(side)
-		if err != nil {
-			return err
-		}
-	}
-	return h.Link.BackupStageChunk(ctx, service, archive, index, total, data, contentSHA256, rj)
 }
 
 // AbortStagedRestore removes a staged archive, remaps sidecar and any partial.

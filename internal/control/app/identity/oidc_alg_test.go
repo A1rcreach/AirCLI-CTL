@@ -222,8 +222,8 @@ func TestAuthCodeEachAlg(t *testing.T) {
 			}
 			onlySub(t, string(alg)+" "+name+" token", tok)
 		}
-		if s, err := p.m.Bearer(p.ctx, code.AccessToken, did.CTLService, "oidc"); err != nil || s.User != "bob" {
-			t.Errorf("%s: code token represents %+v %v", alg, s, err)
+		if _, err := p.m.Bearer(p.ctx, code.AccessToken, did.CTLService, "web"); err == nil {
+			t.Errorf("%s: OIDC code token should not be accepted by control-plane Bearer", alg)
 		}
 	}
 }
@@ -242,8 +242,8 @@ func TestClientCredentialsEachAlg(t *testing.T) {
 			t.Errorf("%s client token: header alg %s kid %s (set says %q)", alg, a, kid, inSet[kid])
 		}
 		onlySub(t, string(alg)+" client token", tok)
-		if s, err := p.m.Bearer(p.ctx, tok, did.CTLService, "oidc"); err != nil || s.User != "carol" {
-			t.Errorf("%s: client credentials token represents %+v %v", alg, s, err)
+		if _, err := p.m.Bearer(p.ctx, tok, did.CTLService, "web"); err == nil {
+			t.Errorf("%s: OIDC client token should not be accepted by control-plane Bearer", alg)
 		}
 	}
 	for _, bad := range []string{"HS256", "none", "ES384"} {
@@ -299,7 +299,11 @@ func TestRotateOneAlgOnly(t *testing.T) {
 	if _, kid := header(t, p.clientToken(oidc.ES256)); kid != fresh.ID {
 		t.Errorf("new token signed by %s, not the rotated-in key", kid)
 	}
-	if _, err := p.m.Bearer(p.ctx, old, did.CTLService, "oidc"); err != nil {
+	keys, _, err := p.m.publicKeys(p.ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := oidc.Verify(old, keys, p.m.OIDC.Issuer, oidc.Audience, p.clk.Now()); err != nil {
 		t.Fatalf("token of the rotated-out key during the grace period: %v", err)
 	}
 	// (an access token lives 5 minutes, so from here the key is checked, not the token)

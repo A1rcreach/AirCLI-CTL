@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"net/url"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -89,12 +88,11 @@ func TestOIDCProvider(t *testing.T) {
 	if _, err := m.oidcToken(call(ctx, ctl, tp)); err == nil {
 		t.Error("a code was redeemed twice")
 	}
-	s, err := m.Bearer(ctx, tok.AccessToken, did.CTLService, "oidc")
-	if err != nil || s.User != "bob" || !slices.Equal(s.Roles, []string{"member"}) || s.Delegate != did.CTLService {
-		t.Fatalf("represent: %+v %v", s, err)
+	if _, err := m.Bearer(ctx, tok.AccessToken, did.CTLService, "web"); err == nil {
+		t.Error("OIDC access token should not be accepted by control-plane Bearer")
 	}
-	if _, err := m.Bearer(ctx, tok.IDToken, did.CTLService, "oidc"); err == nil {
-		t.Error("an ID token was accepted as an access token")
+	if _, err := m.Bearer(ctx, tok.IDToken, did.CTLService, "web"); err == nil {
+		t.Error("an ID token was accepted as a control-plane bearer")
 	}
 	// client credentials act as the client's account
 	cc := &api.OIDCTokenParams{GrantType: oidc.GrantClient, ClientID: "probe", ClientSecret: secret}
@@ -103,8 +101,12 @@ func TestOIDCProvider(t *testing.T) {
 		t.Fatal(err)
 	}
 	cct := tr.(api.OIDCTokenResult).AccessToken
-	if s, err := m.Bearer(ctx, cct, did.CTLService, "oidc"); err != nil || s.User != "carol" {
-		t.Fatalf("client credentials: %+v %v", s, err)
+	keysMap, _, err := m.publicKeys(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cl, err := oidc.Verify(cct, keysMap, m.OIDC.Issuer, oidc.Audience, clk.Now()); err != nil || cl.Subject != "carol" {
+		t.Fatalf("client credentials verify: %+v %v", cl, err)
 	}
 	cc.ClientSecret = "nope"
 	if _, err := m.oidcToken(call(ctx, ctl, cc)); err == nil || !strings.Contains(err.Error(), "invalid_client") {
@@ -119,8 +121,11 @@ func TestOIDCProvider(t *testing.T) {
 	if ks := keys.([]api.OIDCKeyInfo); len(ks) != 2 || ks[0].Current || !ks[1].Current {
 		t.Fatalf("keys after rotate %+v", ks)
 	}
-	if _, err := m.Bearer(ctx, cct, did.CTLService, "oidc"); err != nil {
-		t.Fatalf("token of the rotated-out key: %v", err)
+	if keysMap, _, _ = m.publicKeys(ctx); func() error {
+		_, err := oidc.Verify(cct, keysMap, m.OIDC.Issuer, oidc.Audience, clk.Now())
+		return err
+	}() != nil {
+		t.Fatalf("token of the rotated-out key failed verify")
 	}
 	clk.Advance(time.Duration(setting.IntValue((&Module{}).Settings().Default(OIDCRotationGrace))) * time.Second)
 	if err := m.Sweep(ctx); err != nil {
@@ -135,21 +140,17 @@ func TestOIDCProvider(t *testing.T) {
 	cc.ClientSecret = secret
 	tr, _ = m.oidcToken(call(ctx, ctl, cc))
 	cct = tr.(api.OIDCTokenResult).AccessToken
-	if _, err := m.Bearer(ctx, cct, did.CTLService, "oidc"); err != nil {
-		t.Fatal(err)
+	if keysMap, _, _ = m.publicKeys(ctx); func() error {
+		_, err := oidc.Verify(cct, keysMap, m.OIDC.Issuer, oidc.Audience, clk.Now())
+		return err
+	}() != nil {
+		t.Fatal("fresh token failed verify")
 	}
 	if _, err := m.change(true, func(a *port.Account, _ any) error { a.Disabled = true; return nil })(named(ctx, "carol", &api.NameParams{Name: "carol"})); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Bearer(ctx, cct, did.CTLService, "oidc"); err == nil {
-		t.Error("token of a disabled account accepted")
-	}
 	if _, err := m.oidcClientDelete(call(ctx, root, &api.NameParams{Name: "probe"})); err != nil {
 		t.Fatal(err)
-	}
-	s, err = m.Bearer(ctx, tok.AccessToken, did.CTLService, "oidc")
-	if err == nil {
-		t.Errorf("token of a deleted client accepted: %+v", s)
 	}
 	if creds.Sealed != 4 {
 		t.Errorf("sealed %d keys, want 4 (one per algorithm, plus the rotation)", creds.Sealed)

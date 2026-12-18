@@ -384,31 +384,6 @@ func (m *Module) oidcToken(c *module.Call) (any, error) {
 	return res, nil
 }
 
-// representJWT turns an access token into its account's subject: a
-// current or not yet retired key signed it for this issuer, it has not
-// expired, the account is enabled and its client is still registered.
-func (m *Module) representJWT(ctx context.Context, token string) (port.Account, error) {
-	refused := fault.New(fault.Denied, "the access token is not valid")
-	if m.OIDC.Issuer == "" {
-		return port.Account{}, refused
-	}
-	keys, _, err := m.publicKeys(ctx)
-	if err != nil {
-		return port.Account{}, err
-	}
-	cl, err := oidc.Verify(token, keys, m.OIDC.Issuer, oidc.Audience, m.Env.Now())
-	if err != nil {
-		return port.Account{}, refused
-	}
-	if !slices.Contains(strings.Fields(cl.Scope), oidc.Audience) {
-		return port.Account{}, refused
-	}
-	if err := m.Store.Read(ctx, func(r Repo) error { _, err := r.OIDCClient(cl.ClientID); return err }); err != nil {
-		return port.Account{}, refused
-	}
-	return m.usable(ctx, cl.Subject)
-}
-
 func (m *Module) oidcClientList(c *module.Call) (any, error) {
 	out := []api.OIDCClientInfo{}
 	err := m.Store.Read(c.Ctx, func(r Repo) error {

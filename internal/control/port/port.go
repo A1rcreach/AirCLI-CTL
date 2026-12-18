@@ -45,6 +45,7 @@ type Tx interface {
 	GatewayRepo
 	CertRepo
 	NodeRepo
+	SSORepo
 	ACMERepo
 	MonitorRepo
 	DiscoveryRepo

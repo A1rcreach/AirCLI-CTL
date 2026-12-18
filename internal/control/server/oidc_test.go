@@ -34,12 +34,10 @@ func TestOIDCEndpoints(t *testing.T) {
 		t.Fatalf("token refusal %d %s", w.Code, w.Body)
 	}
 	d.err = nil
-	// a bearer access token is forwarded with channel oidc; the token op
-	// is not reachable through /api/op
+	// an OIDC bearer token is NOT accepted as a control-plane credential (dual-domain isolation)
 	w = do(s, http.MethodPost, "/api/op/service.list", "{}", map[string]string{"Authorization": "Bearer a.b.c"})
-	c = d.calls[len(d.calls)-1]
-	if w.Code != 200 || c.token != "a.b.c" || c.via != ViaOIDC {
-		t.Fatalf("bearer %d %+v", w.Code, c)
+	if w.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for OIDC bearer token on control plane, got %d", w.Code)
 	}
 	if w = do(s, http.MethodPost, "/api/op/identity.oidc.token", "{}", nil); w.Code != http.StatusNotFound {
 		t.Fatalf("token via /api/op: %d", w.Code)

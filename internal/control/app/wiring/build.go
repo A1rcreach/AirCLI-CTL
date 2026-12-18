@@ -13,6 +13,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/cert"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/monitor"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/sso"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/telemetry"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
@@ -129,6 +131,10 @@ type App struct {
 	Monitor *monitor.Module
 	// Node is multi-node hub/spoke.
 	Node   *node.Module
+	// SSO is the isolated business-plane SSO module.
+	SSO *sso.Module
+	// Telemetry is the real-time host telemetry ring buffer hub.
+	Telemetry *telemetry.Hub
 	link   machine.Link
 	finish map[string]module.Finisher // the Finisher of each pending change kind
 	log    *slog.Logger
@@ -254,7 +260,15 @@ func Build(d Deps) (*App, error) {
 	}
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: handlers,
 		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, Discovery: disc, log: d.Log, Monitor: mon, Node: nodeMod}, nil
+	ssoMod := &sso.Module{
+		Env:       env,
+		Store:     View(d.Store, func(tx port.Tx) sso.Repo { return tx }),
+		Passwords: d.Passwords,
+		Sealer:    d.Sealer,
+	}
+	telemHub := telemetry.NewHub(0)
+	nodeMod.Telemetry = telemHub.Ingest
+	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, Discovery: disc, log: d.Log, Monitor: mon, Node: nodeMod, SSO: ssoMod, Telemetry: telemHub}, nil
 }
 
 // configured collects the configuration items of the modules that

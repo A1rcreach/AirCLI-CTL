@@ -10,9 +10,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
-// ViaOIDC is the channel of requests that present an OIDC access token.
-const ViaOIDC = "oidc"
-
 // oidcRoute serves the OIDC endpoints; false if the path is not one.
 // Discovery, JWKS and the token endpoint answer in the protocol's own
 // JSON (no "result" envelope); the authorization endpoint hands the
@@ -91,12 +88,9 @@ func oauthFail(w http.ResponseWriter, status int, code string) {
 	_ = json.NewEncoder(w).Encode(map[string]string{"error": code})
 }
 
-// credential is the token a request presents: an OIDC access token in
-// "Authorization: Bearer" or the session cookie, and its channel.
+// credential is the session cookie a control-plane request presents;
+// OIDC Bearer tokens are never accepted on the control plane.
 func credential(r *http.Request) (token, via string) {
-	if b, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok && b != "" {
-		return b, ViaOIDC
-	}
 	if c, err := r.Cookie(SessionCookie); err == nil {
 		return c.Value, Via
 	}

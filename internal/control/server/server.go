@@ -63,6 +63,10 @@ type Server struct {
 	OpenWait time.Duration
 	// Revision is the current authorization revision (authz.Policy.Revision).
 	Revision func(ctx context.Context) (int64, error)
+	// SSO handles isolated business-plane SSO and gateway forward-auth.
+	SSO SSOService
+	// Metrics exposes Prometheus metrics for node telemetry.
+	Metrics MetricsSource
 	// Challenge answers an ACME HTTP-01 token of an order in progress
 	// (control/app/cert.Challenges.Answer); nil answers none.
 	Challenge func(token string) (string, bool)
@@ -88,7 +92,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusForbidden, api.CodeDenied, "wrong host", "")
 		return
 	}
-	if s.oidcRoute(w, r) {
+	if s.oidcRoute(w, r) || s.ssoRoute(w, r) || s.metricsRoute(w, r) {
 		return
 	}
 	if r.Method == http.MethodPost {

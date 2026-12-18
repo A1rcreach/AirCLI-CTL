@@ -218,23 +218,9 @@ func (m *Module) Bearer(ctx context.Context, token, delegate, via string) (modul
 	if !viaRe.MatchString(via) {
 		return module.Caller{}, fault.New(fault.Invalid, "a request must name its channel (via)")
 	}
-	var a port.Account
-	var err error
-	var session string
-	var roles []string
-	if oidc.IsJWT(token) {
-		a, err = m.representJWT(ctx, token)
-		if err != nil {
-			return module.Caller{}, err
-		}
-		if err := m.Store.Read(ctx, func(r Repo) error { var err error; roles, err = r.RolesOf(a.User); return err }); err != nil {
-			return module.Caller{}, err
-		}
-	} else {
-		a, session, roles, err = m.sessionWithRoles(ctx, token)
-		if err != nil {
-			return module.Caller{}, err
-		}
+	a, session, roles, err := m.sessionWithRoles(ctx, token)
+	if err != nil {
+		return module.Caller{}, err
 	}
 	c := callerOf(a, roles)
 	c.Delegate, c.Via, c.Session = delegate, via, session

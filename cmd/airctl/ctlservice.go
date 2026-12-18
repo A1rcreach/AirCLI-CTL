@@ -149,7 +149,7 @@ func ctlServiceCmd() *cobra.Command {
 				return err
 			}
 			srv := &ctlserver.Server{AllowedHosts: cfg.AllowedHosts, Dispatch: ctl.Dispatcher.Dispatch, Bearer: ctl.Identity.Bearer, Revision: ctl.Dispatcher.Authz.Revision,
-				NewID: ids.Random{Clock: clock.System{}}.New, Challenge: ctl.Challenges.Answer, Site: webui.Site()}
+				NewID: ids.Random{Clock: clock.System{}}.New, Challenge: ctl.Challenges.Answer, Site: webui.Site(), SSO: ctl.SSO, Metrics: ctl.Telemetry}
 			hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
 			go func() {
 				<-ctx.Done()

@@ -13,9 +13,9 @@ import (
 )
 
 // W-CONSOLE: the deployed control service serves the console: page paths a
-// browser asks for get the console page (here the placeholder: the
-// harness binary embeds no AirCLI-Web build), the API beside it answers
-// as before.
+// browser asks for get the console page (either the embedded AirCLI-Web
+// build or the built-in placeholder when assets are not synced), and the API
+// beside it answers as before.
 func TestW_Console(t *testing.T) {
 	get := func(path, accept, cookie string) (int, http.Header, string) {
 		t.Helper()
@@ -38,7 +38,8 @@ func TestW_Console(t *testing.T) {
 	}
 	for _, path := range []string{"/", "/services/x"} {
 		st, h, body := get(path, "text/html,*/*;q=0.8", "")
-		if st != http.StatusOK || !strings.Contains(body, "tools/websync") || h.Get("Cache-Control") != "no-store" || !strings.Contains(h.Get("Content-Security-Policy"), "script-src 'self'") {
+		hasPage := strings.Contains(body, "tools/websync") || strings.Contains(body, `id="root"`)
+		if st != http.StatusOK || !hasPage || h.Get("Cache-Control") != "no-store" || !strings.Contains(h.Get("Content-Security-Policy"), "script-src 'self'") {
 			t.Fatalf("GET %s: %d %v %s", path, st, h, body)
 		}
 	}

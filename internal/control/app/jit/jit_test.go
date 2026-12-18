@@ -2,12 +2,15 @@ package jit
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"testing"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	djit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/jit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
 
@@ -100,5 +103,70 @@ func TestJITGrantAndExpirySweep(t *testing.T) {
 	got, ok, _ := repo.JITGrantGet(g.ID)
 	if !ok || got.State != djit.StateExpired {
 		t.Fatalf("grant state after sweep: %+v", got)
+	}
+}
+
+func TestJITRevokeDisconnectListAndValidation(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1700000000, 0)}
+	esc := &fakeEscalator{}
+	repo := &memJITRepo{}
+	m := &Module{
+		Env:       module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
+		Store:     repo,
+		Escalator: esc,
+	}
+	ctx := context.Background()
+
+	if _, err := m.RequestGrant(ctx, "", "alice", "ops", "missing node", 120); !fault.Is(err, fault.Invalid) {
+		t.Fatalf("empty node_id err=%v, want Invalid", err)
+	}
+	if _, err := m.RequestGrant(ctx, "n1", "alice", "ops", "bad ttl", -1); !fault.Is(err, fault.Invalid) {
+		t.Fatalf("negative ttl err=%v, want Invalid", err)
+	}
+
+	g1, err := m.RequestGrant(ctx, "n1", "alice", "ops", "debug", 120)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g2, err := m.RequestGrant(ctx, "n1", "bob", "ops", "debug2", 120)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// opList filters by node_id and returns all matching grants.
+	res, err := m.opList(&module.Call{Ctx: ctx, Params: &api.JITGrantListParams{NodeID: "n1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	items, ok := res.([]api.JITGrantInfo)
+	if !ok || len(items) != 2 {
+		t.Fatalf("opList=%+v err=%v", res, err)
+	}
+
+	// RevokeGrant transitions active -> revoked and invokes Escalator once.
+	if err := m.RevokeGrant(ctx, "missing-id"); !fault.Is(err, fault.NotFound) {
+		t.Fatalf("missing RevokeGrant err=%v, want NotFound", err)
+	}
+	if err := m.RevokeGrant(ctx, g1.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RevokeGrant(ctx, g1.ID); err != nil || esc.revoked != 1 {
+		t.Fatalf("idempotent revoke: err=%v revoked=%d", err, esc.revoked)
+	}
+	got1, _, _ := repo.JITGrantGet(g1.ID)
+	if got1.State != djit.StateRevoked || got1.RevokedAt == 0 {
+		t.Fatalf("g1 state=%+v", got1)
+	}
+
+	// RevokeOnDisconnect revokes only the disconnecting account's active grants on that node.
+	if err := m.RevokeOnDisconnect(ctx, "n1", "bob"); err != nil {
+		t.Fatal(err)
+	}
+	got2, _, _ := repo.JITGrantGet(g2.ID)
+	if got2.State != djit.StateRevoked || esc.revoked != 2 {
+		t.Fatalf("g2 after disconnect: %+v revoked=%d", got2, esc.revoked)
+	}
+	if errors.Is(err, context.Canceled) {
+		t.Fatal("unexpected canceled error")
 	}
 }

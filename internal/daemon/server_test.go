@@ -108,9 +108,6 @@ func TestOversizeFrameClosesConnection(t *testing.T) {
 		t.Fatal("connection should be closed")
 	}
 	time.Sleep(50 * time.Millisecond)
-	if os.Getuid() != 0 {
-		return
-	}
 	if a := lastAudit(t, w); a.Decision != "invalid" {
 		t.Fatalf("audit %+v", a)
 	}

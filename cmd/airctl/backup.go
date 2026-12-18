@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/spf13/cobra"
@@ -34,8 +35,12 @@ func adminBackupCmd() *cobra.Command {
 				return err
 			}
 			l := installLayout()
-			files := []string{l.ControlDB(), l.DB()}
-			if err := createEncryptedBackup(outPath, pass, files); err != nil {
+			files := []string{
+				l.ControlDB(),
+				l.DB(),
+				l.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKey),
+			}
+			if err := createEncryptedBackup(outPath, pass, l.Root, files); err != nil {
 				return err
 			}
 			fmt.Fprintf(cmd.OutOrStdout(), "backup written to %s\n", outPath)
@@ -45,31 +50,6 @@ func adminBackupCmd() *cobra.Command {
 	bkp.Flags().StringVar(&outPath, "out", "", "output encrypted backup path")
 	bkp.Flags().StringVar(&passFile, "passphrase-file", "", "file containing encryption passphrase")
 	_ = bkp.MarkFlagRequired("out")
-
-	var inPath, destDir string
-	rst := &cobra.Command{
-		Use:   "restore",
-		Short: "Restore an AES-256-GCM encrypted control-plane backup",
-		Args:  cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, _ []string) error {
-			pass, err := readPassphrase(passFile)
-			if err != nil {
-				return err
-			}
-			if destDir == "" {
-				destDir = installLayout().Root
-			}
-			if err := restoreEncryptedBackup(inPath, pass, destDir); err != nil {
-				return err
-			}
-			fmt.Fprintf(cmd.OutOrStdout(), "backup restored into %s\n", destDir)
-			return nil
-		},
-	}
-	rst.Flags().StringVar(&inPath, "in", "", "input encrypted backup path")
-	rst.Flags().StringVar(&destDir, "dest", "", "destination root directory (default install root)")
-	rst.Flags().StringVar(&passFile, "passphrase-file", "", "file containing decryption passphrase")
-	_ = rst.MarkFlagRequired("in")
 	return bkp
 }
 
@@ -144,7 +124,7 @@ func pbkdf2SHA256(password, salt []byte, iter, keyLen int) []byte {
 	return dk[:keyLen]
 }
 
-func createEncryptedBackup(outPath string, pass []byte, files []string) error {
+func createEncryptedBackup(outPath string, pass []byte, baseDir string, files []string) error {
 	var tarBuf bytes.Buffer
 	gz := gzip.NewWriter(&tarBuf)
 	tw := tar.NewWriter(gz)
@@ -156,8 +136,16 @@ func createEncryptedBackup(outPath string, pass []byte, files []string) error {
 			}
 			return err
 		}
+		entryName := filepath.Base(f)
+		if baseDir != "" {
+			rel, err := filepath.Rel(baseDir, f)
+			if err != nil || rel == "." || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+				return fmt.Errorf("backup source %q is outside root %q", f, baseDir)
+			}
+			entryName = filepath.ToSlash(rel)
+		}
 		hdr := &tar.Header{
-			Name: filepath.Base(f),
+			Name: entryName,
 			Mode: 0o600,
 			Size: int64(len(b)),
 		}
@@ -235,6 +223,7 @@ func restoreEncryptedBackup(inPath string, pass []byte, destDir string) error {
 	if err := os.MkdirAll(destDir, 0o700); err != nil {
 		return err
 	}
+	destClean := filepath.Clean(destDir)
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -243,15 +232,25 @@ func restoreEncryptedBackup(inPath string, pass []byte, destDir string) error {
 		if err != nil {
 			return err
 		}
-		base := filepath.Base(hdr.Name)
-		if base == "." || base == ".." || strings.Contains(hdr.Name, "/") || strings.Contains(hdr.Name, "\\") {
+		if strings.Contains(hdr.Name, "\\") || strings.HasPrefix(hdr.Name, "/") {
+			return fmt.Errorf("unsafe backup entry %q", hdr.Name)
+		}
+		rel := filepath.Clean(filepath.FromSlash(hdr.Name))
+		if rel == "." || rel == ".." || filepath.IsAbs(rel) || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return fmt.Errorf("unsafe backup entry %q", hdr.Name)
+		}
+		target := filepath.Join(destClean, rel)
+		if !strings.HasPrefix(target, destClean+string(filepath.Separator)) {
 			return fmt.Errorf("unsafe backup entry %q", hdr.Name)
 		}
 		data, err := io.ReadAll(io.LimitReader(tr, 256<<20))
 		if err != nil {
 			return err
 		}
-		if err := os.WriteFile(filepath.Join(destDir, base), data, 0o600); err != nil {
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return err
+		}
+		if err := os.WriteFile(target, data, 0o600); err != nil {
 			return err
 		}
 	}

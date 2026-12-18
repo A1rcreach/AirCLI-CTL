@@ -96,7 +96,8 @@ func isBindingType(e ast.Expr) bool {
 	case *ast.Ident:
 		return t.Name == "Binding"
 	case *ast.SelectorExpr:
-		return t.Sel.Name == "Binding" && strings.HasSuffix(t.X.(*ast.Ident).Name, "port")
+		id, ok := t.X.(*ast.Ident)
+		return ok && t.Sel.Name == "Binding" && strings.HasSuffix(id.Name, "port")
 	}
 	return false
 }

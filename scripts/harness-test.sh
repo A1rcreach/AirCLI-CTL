@@ -18,8 +18,6 @@ CGO_ENABLED=0 go build -ldflags "-X main.version=1.0.0" -o "$BIN/airctl-fakecadd
 CGO_ENABLED=0 go build -ldflags "-X main.version=1.1.0" -o "$BIN/airctl-fakecaddy-next" ./internal/testkit/fakecaddy/cmd/airctl-fakecaddy
 # The Docker engine stand-in docker.service runs (runtimes.docker.socket).
 CGO_ENABLED=0 go build -o "$BIN/airctl-fakedocker" ./internal/testkit/fakedocker/cmd/airctl-fakedocker
-# The Kubernetes API stand-in airctl-fakekube.service runs (runtimes.kube.kubeconfig).
-CGO_ENABLED=0 go build -o "$BIN/airctl-fakekube" ./internal/testkit/fakekube/cmd/airctl-fakekube
 trap '[ "${KEEP:-}" = 1 ] || $H down' EXIT
 $H down >/dev/null 2>&1 || true
 $H up >/dev/null

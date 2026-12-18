@@ -138,11 +138,9 @@ func goNames(t *testing.T) (dotted, units, suffixes map[string]bool) {
 	return dotted, units, suffixes
 }
 
-// history are documents that record changes (the refactoring plan) or
-// the hand migration from an older layout: they name what was, so only
-// their error codes are checked (and units, in the plan).
+// history are documents that record the hand migration from an older
+// layout: they name what was, so only their error codes are checked.
 var history = map[string]bool{
-	"docs/architecture/refactor-plan.md":  true,
 	"docs/operations/manual-migration.md": true,
 }
 
@@ -409,5 +407,45 @@ func TestSpecCoversContract(t *testing.T) {
 	sort.Strings(missing)
 	for _, m := range missing {
 		t.Errorf("%s is not in docs/spec/api.md or docs/spec/cli.md", m)
+	}
+}
+
+// TestRootDocsAndLinks checks root-level docs (README.md, ARCHITECTURE.md)
+// and active docs/**/*.md for broken relative Markdown links and banned
+// stale terms from removed features.
+func TestRootDocsAndLinks(t *testing.T) {
+	all := docs(t)
+	for _, name := range []string{"README.md", "ARCHITECTURE.md"} {
+		b, err := os.ReadFile(filepath.Join(root, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		all[name] = string(b)
+	}
+	fencedRe := regexp.MustCompile("(?s)```.*?```")
+	linkRe := regexp.MustCompile(`\[[^\]]*\]\(([^)]+)\)`)
+	banned := []string{"airctl ui", "/var/lib/airctl", "role-write"}
+	for file, text := range all {
+		for _, tok := range banned {
+			if strings.Contains(text, tok) {
+				t.Errorf("%s contains removed/invalid term %q", file, tok)
+			}
+		}
+		stripped := fencedRe.ReplaceAllString(text, "")
+		stripped = tickRe.ReplaceAllString(stripped, "")
+		for _, m := range linkRe.FindAllStringSubmatch(stripped, -1) {
+			target := strings.TrimSpace(m[1])
+			if strings.Contains(target, "://") || strings.HasPrefix(target, "#") {
+				continue
+			}
+			pathPart, _, _ := strings.Cut(target, "#")
+			if pathPart == "" {
+				continue
+			}
+			resolved := filepath.Join(root, filepath.Dir(file), filepath.FromSlash(pathPart))
+			if _, err := os.Stat(resolved); err != nil {
+				t.Errorf("%s: broken relative link %q", file, target)
+			}
+		}
 	}
 }

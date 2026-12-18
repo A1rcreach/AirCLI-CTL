@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"errors"
 	"io"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 )
 
@@ -58,5 +60,57 @@ func TestLanguageAndErrorText(t *testing.T) {
 	Localize(root, "zh-CN")
 	if s, _, _ := root.Find([]string{"service", "list"}); s.Short != "列出受管与登记的服务" {
 		t.Errorf("localized help: %q", s.Short)
+	}
+}
+
+func TestLanguagePrecedenceAndExitCodes(t *testing.T) {
+	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
+
+	if l := Language(nil, env(map[string]string{
+		"AIRCTL_LANG": "zh-CN",
+		"LC_ALL":      "en_US.UTF-8",
+		"LC_MESSAGES": "en_US.UTF-8",
+		"LANG":        "en_US.UTF-8",
+	})); l != "zh-CN" {
+		t.Errorf("AIRCTL_LANG precedence: got %q, want zh-CN", l)
+	}
+	if l := Language(nil, env(map[string]string{
+		"LC_ALL":      "zh_CN.UTF-8",
+		"LC_MESSAGES": "en_US.UTF-8",
+		"LANG":        "en_US.UTF-8",
+	})); l != "zh-CN" {
+		t.Errorf("LC_ALL precedence: got %q, want zh-CN", l)
+	}
+	if l := Language(nil, env(map[string]string{
+		"LC_MESSAGES": "zh_CN.UTF-8",
+		"LANG":        "en_US.UTF-8",
+	})); l != "zh-CN" {
+		t.Errorf("LC_MESSAGES precedence: got %q, want zh-CN", l)
+	}
+	if l := Language(nil, env(nil)); l != "en" {
+		t.Errorf("fallback locale: got %q, want en", l)
+	}
+
+	if got := ErrorText(errors.New("plain failure"), "zh-CN"); got != "plain failure" {
+		t.Errorf("plain ErrorText: %q", got)
+	}
+
+	if got := ExitCode(nil); got != 0 {
+		t.Errorf("nil ExitCode: %d", got)
+	}
+	if got := ExitCode(&apiclient.UnavailableError{}); got != ExitUnavailable {
+		t.Errorf("UnavailableError ExitCode: %d", got)
+	}
+	if got := ExitCode(api.Errorf(api.CodeDenied, "no")); got != 3 {
+		t.Errorf("CodeDenied ExitCode: %d", got)
+	}
+	if got := ExitCode(usagef("bad flag")); got != 2 {
+		t.Errorf("usagef ExitCode: %d", got)
+	}
+	if got := ExitCode(errors.New(`unknown command "nope" for "airctl"`)); got != 2 {
+		t.Errorf("unknown command ExitCode: %d", got)
+	}
+	if got := ExitCode(errors.New("boom")); got != 1 {
+		t.Errorf("generic error ExitCode: %d", got)
 	}
 }

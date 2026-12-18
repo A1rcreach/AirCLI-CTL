@@ -71,6 +71,7 @@ func (s *Server) sessionChannel(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	defer c.Close(websocket.CloseNormal, "")
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
 	in := receive(ctx, c)
@@ -87,7 +88,7 @@ func (s *Server) sessionChannel(w http.ResponseWriter, r *http.Request) {
 		wait = SessionOpenWait
 	}
 	open := time.NewTimer(wait)
-	first, err := in.next(open.C)
+	first, err := in.next(ctx, open.C)
 	open.Stop()
 	if err != nil {
 		if errors.Is(err, errOpenTimeout) {
@@ -111,7 +112,7 @@ func (s *Server) sessionChannel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rctx := module.WithInbound(ctx, func() ([]byte, error) {
-		m, err := in.next(nil)
+		m, err := in.next(ctx, nil)
 		if err != nil {
 			return nil, err
 		}
@@ -182,7 +183,7 @@ func receive(ctx context.Context, c *websocket.Conn) *inbox {
 	go func() {
 		defer close(b.done)
 		for {
-			m, err := c.Read()
+			m, err := c.Read(ctx)
 			if err != nil {
 				b.err = err
 				return
@@ -200,12 +201,14 @@ func receive(ctx context.Context, c *websocket.Conn) *inbox {
 
 // next is the next message; wait (nil: none) ends the wait with
 // errOpenTimeout.
-func (b *inbox) next(wait <-chan time.Time) ([]byte, error) {
+func (b *inbox) next(ctx context.Context, wait <-chan time.Time) ([]byte, error) {
 	select {
 	case m := <-b.msgs:
 		return m, nil
 	case <-b.done:
 		return nil, b.err
+	case <-ctx.Done():
+		return nil, ctx.Err()
 	case <-wait:
 		return nil, errOpenTimeout
 	}

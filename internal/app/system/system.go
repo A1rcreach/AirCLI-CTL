@@ -159,7 +159,7 @@ func (m *Module) health(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	res := api.HealthResult{Operations: counts.Total, Failed: counts.RolledBack, Unfinished: counts.Unfinished,
+	res := api.HealthResult{Operations: counts.Total, Failed: counts.RolledBack + counts.RollbackFailed, RollbackFailed: counts.RollbackFailed, Unfinished: counts.Unfinished,
 		AuditRecords: chain.Records, AuditChain: "ok"}
 	if !chain.OK {
 		res.AuditChain = fmt.Sprintf("broken at seq %d", chain.BadSeq)

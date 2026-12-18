@@ -1,6 +1,6 @@
 // Package sqlmigrate provides forward-only SQLite schema migration using
-// PRAGMA user_version, with pre-migration hot snapshots (VACUUM INTO)
-// and fail-fast protection against downgrades.
+// PRAGMA user_version, with versioned pre-migration hot snapshots (VACUUM INTO),
+// strict sequence validation, and fail-fast downgrade protection.
 package sqlmigrate
 
 import (
@@ -9,9 +9,12 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
+
+var snapSeq atomic.Uint64
 
 // Migration is one ordered forward schema step.
 type Migration struct {
@@ -20,11 +23,30 @@ type Migration struct {
 	SQL     string
 }
 
-// Apply checks PRAGMA user_version against target and executes any pending
-// migrations in ascending version order. If cur > target, Apply refuses to
-// open the database (fail-fast). If cur < target and snapshotDir is non-empty,
-// it writes a consistent backup before applying migrations.
-func Apply(ctx context.Context, db *sql.DB, target int, migrations []Migration, snapshotPath string) error {
+func validateMigrations(target int, migrations []Migration) error {
+	if target < 1 {
+		return fmt.Errorf("sqlmigrate: invalid target schema %d", target)
+	}
+	prev := 0
+	for _, m := range migrations {
+		if m.Version <= prev {
+			return fmt.Errorf("sqlmigrate: migrations must be strictly ascending and unique (got %d after %d)", m.Version, prev)
+		}
+		prev = m.Version
+	}
+	if prev != target {
+		return fmt.Errorf("sqlmigrate: highest migration (%d) does not match target (%d)", prev, target)
+	}
+	return nil
+}
+
+// Apply validates migrations, checks PRAGMA user_version against target, writes
+// a unique versioned 0600 hot snapshot into snapshotDir when upgrading, and
+// executes pending migrations in ascending order.
+func Apply(ctx context.Context, db *sql.DB, target int, migrations []Migration, snapshotDir, dbBase string) error {
+	if err := validateMigrations(target, migrations); err != nil {
+		return err
+	}
 	var cur int
 	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&cur); err != nil {
 		return fmt.Errorf("sqlmigrate: read user_version: %w", err)
@@ -33,16 +55,31 @@ func Apply(ctx context.Context, db *sql.DB, target int, migrations []Migration, 
 		return nil
 	}
 	if cur > target {
-		return fault.New(fault.Conflict, "database schema version %d is newer than binary schema version %d; upgrade airctl or restore an earlier backup", cur, target)
+		return fault.New(fault.Conflict, "database schema %d is newer than binary schema %d; upgrade airctl or restore an earlier backup", cur, target)
 	}
-	if snapshotPath != "" {
-		if err := os.MkdirAll(filepath.Dir(snapshotPath), 0o700); err != nil {
+	if snapshotDir != "" {
+		if err := os.MkdirAll(snapshotDir, 0o700); err != nil {
 			return fmt.Errorf("sqlmigrate: prepare snapshot dir: %w", err)
 		}
-		if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, snapshotPath); err != nil {
-			return fmt.Errorf("sqlmigrate: pre-migration snapshot %s: %w", snapshotPath, err)
+		if dbBase == "" {
+			dbBase = "db"
 		}
-		_ = os.Chmod(snapshotPath, 0o600)
+		snapName := fmt.Sprintf("%s.from-%d-to-%d.%d.%d.db", dbBase, cur, target, os.Getpid(), snapSeq.Add(1))
+		snapPath := filepath.Join(snapshotDir, snapName)
+		tmpPath := snapPath + ".tmp"
+		_ = os.Remove(tmpPath)
+		if _, err := db.ExecContext(ctx, `VACUUM INTO ?`, tmpPath); err != nil {
+			_ = os.Remove(tmpPath)
+			return fmt.Errorf("sqlmigrate: pre-migration snapshot %s: %w", snapPath, err)
+		}
+		if err := os.Chmod(tmpPath, 0o600); err != nil {
+			_ = os.Remove(tmpPath)
+			return fmt.Errorf("sqlmigrate: chmod snapshot %s: %w", snapPath, err)
+		}
+		if err := os.Rename(tmpPath, snapPath); err != nil {
+			_ = os.Remove(tmpPath)
+			return fmt.Errorf("sqlmigrate: finalize snapshot %s: %w", snapPath, err)
+		}
 	}
 	for _, m := range migrations {
 		if m.Version <= cur || m.Version > target {
@@ -68,9 +105,7 @@ func Apply(ctx context.Context, db *sql.DB, target int, migrations []Migration, 
 		cur = m.Version
 	}
 	if cur != target {
-		if _, err := db.ExecContext(ctx, fmt.Sprintf(`PRAGMA user_version = %d`, target)); err != nil {
-			return fmt.Errorf("sqlmigrate: stamp user_version %d: %w", target, err)
-		}
+		return fmt.Errorf("sqlmigrate: schema ended at %d, want %d", cur, target)
 	}
 	return nil
 }

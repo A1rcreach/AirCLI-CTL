@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqliteopen"
 )
 
 // A writer that finds the database locked waits and retries BEGIN; it
@@ -29,7 +30,7 @@ func TestWriteRetriesWhileBusy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := other.BeginTx(context.Background(), nil); !busy(err) {
+	if _, err := other.BeginTx(context.Background(), nil); !sqliteopen.IsBusy(err) {
 		t.Fatalf("want SQLITE_BUSY, got %v", err)
 	}
 	go func() { time.Sleep(100 * time.Millisecond); _ = hold.Commit() }()

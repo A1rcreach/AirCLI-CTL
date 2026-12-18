@@ -85,8 +85,8 @@ func (x *Extensions) Check(s api.Step) error {
 	if err := validate.ServiceName(s.Target); err != nil {
 		return err
 	}
-	if s.Expect != "" && validate.ContainerID(s.Expect) != nil && validate.UID(s.Expect) != nil {
-		return fmt.Errorf("a service extension expects a container ID, a workload UID or nothing")
+	if s.Expect != "" && validate.ContainerID(s.Expect) != nil {
+		return fmt.Errorf("a service extension expects a container ID or nothing")
 	}
 	var named struct {
 		Name *string `json:"name"`

@@ -13,6 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqliteopen"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlwhere"
 
 	driver "modernc.org/sqlite"
@@ -23,9 +24,9 @@ type txn struct{ tx *sql.Tx }
 
 var _ port.Tx = (*txn)(nil)
 
-// Read runs fn in a read-only transaction that is always rolled back.
+// Read runs fn in a read-only transaction that is rolled back afterwards.
 func (s *DB) Read(ctx context.Context, fn func(port.Tx) error) error {
-	tx, err := s.ro.BeginTx(ctx, &sql.TxOptions{ReadOnly: s.ro != s.db})
+	tx, err := sqliteopen.BeginRetry(ctx, s.ro, &sql.TxOptions{ReadOnly: s.ro != s.db})
 	if err != nil {
 		return err
 	}
@@ -48,7 +49,7 @@ func (s *DB) Write(ctx context.Context, fn func(port.Tx) error) error {
 	if req != nil && !req.Claim() {
 		return fault.New(fault.Internal, "request %s already wrote: a local write runs in one transaction", req.ID)
 	}
-	tx, err := s.db.BeginTx(ctx, nil)
+	tx, err := sqliteopen.BeginRetry(ctx, s.db, nil)
 	if err != nil {
 		return err
 	}

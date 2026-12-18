@@ -10603,6 +10603,13 @@
     "optional": false
    },
    {
+    "name": "rollback_failed",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
     "name": "unfinished",
     "type": {
      "kind": "integer"

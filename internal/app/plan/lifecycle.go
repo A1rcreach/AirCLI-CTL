@@ -50,8 +50,8 @@ func (l *Lifecycle) Check(s api.Step) error {
 	if err := validate.ServiceName(s.Target); err != nil {
 		return err
 	}
-	if s.Expect != "" && validate.ContainerID(s.Expect) != nil && validate.UID(s.Expect) != nil {
-		return fmt.Errorf("a service lifecycle step expects a container ID, a workload UID or nothing")
+	if s.Expect != "" && validate.ContainerID(s.Expect) != nil {
+		return fmt.Errorf("a service lifecycle step expects a container ID or nothing")
 	}
 	if len(s.Payload) > 0 {
 		return fmt.Errorf("a service lifecycle step carries no payload")
@@ -60,14 +60,10 @@ func (l *Lifecycle) Check(s api.Step) error {
 }
 
 // identity is what a lifecycle step expects of a registration: its
-// container's ID or its workload's UID ("" for a systemd unit, whose
-// state is not an owned object).
+// container's ID ("" for a systemd unit, whose state is not an owned object).
 func identity(r machine.Ref) string {
-	switch {
-	case r.Docker != nil:
+	if r.Docker != nil {
 		return r.Docker.ID
-	case r.Kube != nil:
-		return r.Kube.UID
 	}
 	return ""
 }

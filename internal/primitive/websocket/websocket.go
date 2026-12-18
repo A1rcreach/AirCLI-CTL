@@ -1,17 +1,13 @@
-// Package websocket is RFC 6455 over a hijacked HTTP/1.1 connection: the
-// frame codec (both directions: a client masks what it sends, a server
-// never does) and the server side of a connection (Accept, Conn). It
-// carries text messages only; extensions are not negotiated.
+// Package websocket is the server-side RFC 6455 transport backed by
+// github.com/coder/websocket. It carries UTF-8 text messages only and enforces
+// subprotocol, message size limits, and write timeouts.
 package websocket
 
 import (
 	"context"
-	"crypto/sha1"
 	"encoding/base64"
-	"encoding/binary"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"slices"
 	"strings"
@@ -20,16 +16,6 @@ import (
 	"unicode/utf8"
 
 	cws "github.com/coder/websocket"
-)
-
-// Opcodes (RFC 6455 5.2).
-const (
-	OpContinuation byte = 0x0
-	OpText         byte = 0x1
-	OpBinary       byte = 0x2
-	OpClose        byte = 0x8
-	OpPing         byte = 0x9
-	OpPong         byte = 0xA
 )
 
 // Close codes (RFC 6455 7.4.1) a connection sends or reports.
@@ -46,9 +32,6 @@ const (
 // Version is the only Sec-WebSocket-Version spoken.
 const Version = "13"
 
-// acceptGUID is the fixed string Sec-WebSocket-Accept hashes in.
-const acceptGUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
-
 // CloseError is why a connection ended: the close code the peer sent (or
 // the one this side sent for a violation) and its reason.
 type CloseError struct {
@@ -61,130 +44,6 @@ func (e *CloseError) Error() string { return fmt.Sprintf("websocket closed (%d %
 // ErrClosed is a write on a connection this side already closed (or whose
 // write timed out).
 var ErrClosed = errors.New("websocket: connection closed")
-
-// AcceptKey is the Sec-WebSocket-Accept answering a Sec-WebSocket-Key.
-func AcceptKey(key string) string {
-	h := sha1.Sum([]byte(key + acceptGUID))
-	return base64.StdEncoding.EncodeToString(h[:])
-}
-
-// Frame is one frame off the wire.
-type Frame struct {
-	Fin     bool
-	Op      byte
-	Payload []byte
-}
-
-// ReadFrame reads one frame of at most limit payload bytes. masked says
-// what the reader expects: a server reads masked frames (and unmasks
-// them), a client unmasked ones. A violation is a *CloseError with the
-// code to close with.
-func ReadFrame(r io.Reader, limit int, masked bool) (Frame, error) {
-	var h [2]byte
-	if _, err := io.ReadFull(r, h[:]); err != nil {
-		return Frame{}, err
-	}
-	f := Frame{Fin: h[0]&0x80 != 0, Op: h[0] & 0x0f}
-	if h[0]&0x70 != 0 {
-		return f, &CloseError{CloseProtocol, "reserved bits set"}
-	}
-	switch f.Op {
-	case OpContinuation, OpText, OpBinary, OpClose, OpPing, OpPong:
-	default:
-		return f, &CloseError{CloseProtocol, "unknown opcode"}
-	}
-	if (h[1]&0x80 != 0) != masked {
-		return f, &CloseError{CloseProtocol, "masking"}
-	}
-	n := uint64(h[1] & 0x7f)
-	switch n {
-	case 126:
-		var b [2]byte
-		if _, err := io.ReadFull(r, b[:]); err != nil {
-			return f, err
-		}
-		n = uint64(binary.BigEndian.Uint16(b[:]))
-	case 127:
-		var b [8]byte
-		if _, err := io.ReadFull(r, b[:]); err != nil {
-			return f, err
-		}
-		n = binary.BigEndian.Uint64(b[:])
-		if n>>63 != 0 {
-			return f, &CloseError{CloseProtocol, "length"}
-		}
-	}
-	if f.Op >= OpClose && (!f.Fin || n > 125) {
-		return f, &CloseError{CloseProtocol, "control frame"}
-	}
-	if n > uint64(limit) {
-		return f, &CloseError{CloseTooBig, "frame too big"}
-	}
-	var key [4]byte
-	if masked {
-		if _, err := io.ReadFull(r, key[:]); err != nil {
-			return f, err
-		}
-	}
-	f.Payload = make([]byte, n)
-	if _, err := io.ReadFull(r, f.Payload); err != nil {
-		return f, err
-	}
-	if masked {
-		for i := range f.Payload {
-			f.Payload[i] ^= key[i%4]
-		}
-	}
-	return f, nil
-}
-
-// WriteFrame writes one final frame in a single write; with mask (a
-// client's key) the payload goes masked.
-func WriteFrame(w io.Writer, op byte, payload []byte, mask *[4]byte) error {
-	b := make([]byte, 0, 14+len(payload))
-	b = append(b, 0x80|op)
-	m := byte(0)
-	if mask != nil {
-		m = 0x80
-	}
-	switch n := len(payload); {
-	case n <= 125:
-		b = append(b, m|byte(n))
-	case n <= 0xffff:
-		b = append(b, m|126)
-		b = binary.BigEndian.AppendUint16(b, uint16(n))
-	default:
-		b = append(b, m|127)
-		b = binary.BigEndian.AppendUint64(b, uint64(n))
-	}
-	if mask == nil {
-		b = append(b, payload...)
-	} else {
-		b = append(b, mask[:]...)
-		for i, c := range payload {
-			b = append(b, c^mask[i%4])
-		}
-	}
-	_, err := w.Write(b)
-	return err
-}
-
-// ClosePayload is a close frame's body: the code and a reason of at most
-// 123 bytes.
-func ClosePayload(code int, reason string) []byte {
-	if len(reason) > 123 {
-		reason = reason[:123]
-	}
-	return append(binary.BigEndian.AppendUint16(nil, uint16(code)), reason...)
-}
-
-// ParseClose reads a close frame's body (CloseNoStatus when it has none).
-func ParseClose(p []byte) (int, string) {
-	if len(p) < 2 {
-		return CloseNoStatus, ""
-	}
-	return int(binary.BigEndian.Uint16(p)), string(p[2:])
-}
 
 // Conn is the server side of a connection. Read is for one goroutine;
 // Write, Ping and Close may be called from any.
@@ -263,12 +122,11 @@ func hasToken(h http.Header, name, token string) bool {
 	return false
 }
 
-// Read returns the next text message, answering pings on the way. It
-// ends with a *CloseError: the peer's close (answered), or a violation
-// this side closed for (binary messages, invalid UTF-8, a message over
-// the limit, a protocol error); or with the connection's error.
-func (c *Conn) Read() ([]byte, error) {
-	typ, msg, err := c.ws.Read(context.Background())
+// Read returns the next text message, answering pings on the way, until ctx
+// is canceled or the peer closes. It ends with a *CloseError on peer close or
+// protocol violation, or with the connection/context error.
+func (c *Conn) Read(ctx context.Context) ([]byte, error) {
+	typ, msg, err := c.ws.Read(ctx)
 	if err != nil {
 		var ce cws.CloseError
 		if errors.As(err, &ce) {
@@ -349,10 +207,6 @@ func (c *Conn) Ping() error {
 	defer cancel()
 	return c.ws.Ping(ctx)
 }
-
-// Linger is how long a connection this side closed stays open for the
-// peer's answering close frame.
-const Linger = 2 * time.Second
 
 // Close sends a close frame with code and reason and closes the connection.
 // Only the first close counts.

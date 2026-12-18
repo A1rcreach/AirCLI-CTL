@@ -1,27 +1,23 @@
-// Package wsdial is the client side of a websocket for tests: it dials
-// a server, speaks the upgrade and sends masked frames through the codec
-// of primitive/websocket.
+// Package wsdial is the client side of a websocket for tests, backed by
+// github.com/coder/websocket.
 package wsdial
 
 import (
-	"bufio"
-	"crypto/rand"
-	"encoding/base64"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
-	"net/url"
+	"strings"
+	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/websocket"
+	cws "github.com/coder/websocket"
 )
 
 // Conn is a client connection.
 type Conn struct {
-	nc net.Conn
-	br *bufio.Reader
+	ws *cws.Conn
 	// Protocol is the subprotocol the server chose.
 	Protocol string
 }
@@ -32,60 +28,50 @@ type Conn struct {
 // returns the server's response (body read into the returned bytes) and
 // no connection.
 func Dial(rawURL string, h http.Header) (*Conn, *http.Response, []byte, error) {
-	u, err := url.Parse(rawURL)
-	if err != nil {
-		return nil, nil, nil, err
+	wsURL := rawURL
+	if strings.HasPrefix(wsURL, "http://") {
+		wsURL = "ws://" + strings.TrimPrefix(wsURL, "http://")
+	} else if strings.HasPrefix(wsURL, "https://") {
+		wsURL = "wss://" + strings.TrimPrefix(wsURL, "https://")
 	}
-	nc, err := net.Dial("tcp", u.Host)
-	if err != nil {
-		return nil, nil, nil, err
+	opts := &cws.DialOptions{
+		HTTPHeader:      http.Header{},
+		CompressionMode: cws.CompressionDisabled,
 	}
-	var k [16]byte
-	_, _ = rand.Read(k[:])
-	key := base64.StdEncoding.EncodeToString(k[:])
-	req := &http.Request{Method: http.MethodGet, URL: u, Host: u.Host, Header: http.Header{}, Proto: "HTTP/1.1", ProtoMajor: 1, ProtoMinor: 1}
 	for name, vs := range h {
-		if name == "Host" {
-			req.Host = vs[0]
-			continue
+		switch http.CanonicalHeaderKey(name) {
+		case "Host":
+			if len(vs) > 0 {
+				opts.Host = vs[0]
+			}
+		case "Sec-Websocket-Protocol":
+			for _, v := range vs {
+				for _, p := range strings.Split(v, ",") {
+					if p = strings.TrimSpace(p); p != "" {
+						opts.Subprotocols = append(opts.Subprotocols, p)
+					}
+				}
+			}
+		default:
+			opts.HTTPHeader[name] = append([]string(nil), vs...)
 		}
-		req.Header[name] = vs
 	}
-	if req.Header.Get("Upgrade") == "" {
-		req.Header.Set("Upgrade", "websocket")
-		req.Header.Set("Connection", "Upgrade")
-	}
-	if req.Header.Get("Sec-WebSocket-Version") == "" {
-		req.Header.Set("Sec-WebSocket-Version", websocket.Version)
-	}
-	req.Header.Set("Sec-WebSocket-Key", key)
-	if err := req.Write(nc); err != nil {
-		nc.Close()
-		return nil, nil, nil, err
-	}
-	br := bufio.NewReader(nc)
-	resp, err := http.ReadResponse(br, req)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	ws, resp, err := cws.Dial(ctx, wsURL, opts)
 	if err != nil {
-		nc.Close()
-		return nil, nil, nil, err
+		if resp != nil && resp.StatusCode != http.StatusSwitchingProtocols {
+			var body []byte
+			if resp.Body != nil {
+				body, _ = io.ReadAll(resp.Body)
+				_ = resp.Body.Close()
+			}
+			return nil, resp, body, nil
+		}
+		return nil, resp, nil, err
 	}
-	if resp.StatusCode != http.StatusSwitchingProtocols {
-		body, _ := io.ReadAll(resp.Body)
-		nc.Close()
-		return nil, resp, body, nil
-	}
-	if resp.Header.Get("Sec-WebSocket-Accept") != websocket.AcceptKey(key) {
-		nc.Close()
-		return nil, resp, nil, errors.New("wsdial: wrong Sec-WebSocket-Accept")
-	}
-	return &Conn{nc: nc, br: br, Protocol: resp.Header.Get("Sec-WebSocket-Protocol")}, resp, nil, nil
-}
-
-// Frame sends one masked frame.
-func (c *Conn) Frame(op byte, payload []byte) error {
-	var m [4]byte
-	_, _ = rand.Read(m[:])
-	return websocket.WriteFrame(c.nc, op, payload, &m)
+	ws.SetReadLimit(1 << 20)
+	return &Conn{ws: ws, Protocol: ws.Subprotocol()}, resp, nil, nil
 }
 
 // Send sends v as one JSON text message.
@@ -94,59 +80,54 @@ func (c *Conn) Send(v any) error {
 	if err != nil {
 		return err
 	}
-	return c.Frame(websocket.OpText, b)
+	return c.SendText(b)
 }
 
-// Next reads the next frame from the server (unmasked), at most limit
-// bytes; a close frame comes back as a *websocket.CloseError.
-func (c *Conn) Next(limit int) (websocket.Frame, error) {
-	f, err := websocket.ReadFrame(c.br, limit, false)
-	if err != nil {
-		return f, err
-	}
-	if f.Op == websocket.OpPing {
-		_ = c.Frame(websocket.OpPong, f.Payload)
-	}
-	if f.Op == websocket.OpClose {
-		code, reason := websocket.ParseClose(f.Payload)
-		return f, &websocket.CloseError{Code: code, Reason: reason}
-	}
-	return f, nil
+// SendText sends raw bytes as a text message.
+func (c *Conn) SendText(payload []byte) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return c.ws.Write(ctx, cws.MessageText, payload)
 }
 
-// Message reads frames until a text message (skipping pings) and decodes
-// it into v.
+// SendBinary sends raw bytes as a binary message.
+func (c *Conn) SendBinary(payload []byte) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return c.ws.Write(ctx, cws.MessageBinary, payload)
+}
+
+// Message reads the next text message and decodes it into v.
 func (c *Conn) Message(v any) error {
-	for {
-		f, err := c.Next(1 << 20)
-		if err != nil {
-			return err
-		}
-		switch f.Op {
-		case websocket.OpPing, websocket.OpPong:
-			continue
-		case websocket.OpText:
-			return json.Unmarshal(f.Payload, v)
-		default:
-			return fmt.Errorf("wsdial: frame op %d", f.Op)
-		}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	typ, data, err := c.ws.Read(ctx)
+	if err != nil {
+		return err
 	}
+	if typ != cws.MessageText {
+		return fmt.Errorf("wsdial: message type %v", typ)
+	}
+	return json.Unmarshal(data, v)
 }
 
 // Closed reads until the server's close frame and returns its code and
 // reason (skipping messages).
 func (c *Conn) Closed() (int, string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	for {
-		_, err := c.Next(1 << 20)
-		var ce *websocket.CloseError
+		_, _, err := c.ws.Read(ctx)
+		if err == nil {
+			continue
+		}
+		var ce cws.CloseError
 		if errors.As(err, &ce) {
-			return ce.Code, ce.Reason, nil
+			return int(ce.Code), ce.Reason, nil
 		}
-		if err != nil {
-			return 0, "", err
-		}
+		return 0, "", err
 	}
 }
 
-// Close closes the connection without a close frame (a client gone).
-func (c *Conn) Close() error { return c.nc.Close() }
+// Close closes the connection immediately.
+func (c *Conn) Close() error { return c.ws.CloseNow() }

@@ -2,6 +2,8 @@ package journal
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -113,4 +115,76 @@ func TestIllegalTransitionsAndUnknownCompensator(t *testing.T) {
 		}
 	}()
 	Compensate(j, FileRemove, func(context.Context, string) error { return nil })
+}
+
+func TestRecoverRollbackFailedAndSettleUndo(t *testing.T) {
+	j, s, fx, db := setup(t)
+	ctx := context.Background()
+
+	// 1) A RollbackFailed op must NOT invoke Verify (which would illegally try to Commit),
+	//    must replay its undo steps, and must preserve its original error cause on retry.
+	verifyCalled := false
+	failComp := true
+	Compensate(j, "t.flaky", func(_ context.Context, p string) error {
+		fx.steps = append(fx.steps, "t.flaky:"+p)
+		if failComp {
+			return errors.New("disk busy")
+		}
+		return nil
+	})
+	j.Recoverer("rf", Recoverer{Verify: func(context.Context, port.Operation) (bool, Change, error) {
+		verifyCalled = true
+		return true, Change{}, nil
+	}})
+	op, err := s.Begin(ctx, "rf", "svc", 1, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = op.Undo(ctx, NewStep("t.flaky", "u1"))
+	_ = op.Applied(ctx)
+	_ = op.Abort(ctx, errors.New("original failure"))
+	if op.Record().State != RollbackFailed {
+		t.Fatalf("expected rollback_failed, got %s", op.Record().State)
+	}
+
+	// Retry recovery while compensator still fails: Verify must not be called, original cause preserved.
+	rep, err := j.Recover(ctx)
+	if err != nil || len(rep.Failed) != 1 || verifyCalled {
+		t.Fatalf("first recover: rep=%+v err=%v verifyCalled=%v", rep, err, verifyCalled)
+	}
+	_ = db.Read(ctx, func(tx port.Tx) error {
+		got, err := tx.GetOp(op.ID())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(got.Error, "original failure") {
+			t.Fatalf("original error overwritten: %q", got.Error)
+		}
+		return nil
+	})
+
+	// Compensator succeeds on next recovery -> transitions to rolled_back.
+	failComp = false
+	rep, err = j.Recover(ctx)
+	if err != nil || len(rep.RolledBack) != 1 || len(rep.Failed) != 0 || verifyCalled {
+		t.Fatalf("second recover: rep=%+v err=%v verifyCalled=%v", rep, err, verifyCalled)
+	}
+
+	// 2) A Settle-type op must unmarshal and replay its Undo steps.
+	settled := false
+	j.Recoverer("stl", Recoverer{Settle: func(context.Context, port.Operation) { settled = true }})
+	op2, err := s.Begin(ctx, "stl", "svc2", 1, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = op2.Undo(ctx, NewStep("t.one", "settle-undo"))
+	_ = op2.Applied(ctx)
+	fx.steps = nil
+	rep, err = j.Recover(ctx)
+	if err != nil || !settled || len(rep.RolledBack) != 1 {
+		t.Fatalf("settle recover: rep=%+v err=%v settled=%v", rep, err, settled)
+	}
+	if len(fx.steps) != 1 || fx.steps[0] != "t.one:settle-undo" {
+		t.Fatalf("settle undo not replayed: %+v", fx.steps)
+	}
 }

@@ -1015,11 +1015,12 @@ type WhoamiResult struct {
 }
 
 type HealthResult struct {
-	Operations   int64  `json:"operations"`
-	Failed       int64  `json:"failed"`
-	Unfinished   int64  `json:"unfinished"`
-	AuditRecords int64  `json:"audit_records"`
-	AuditChain   string `json:"audit_chain"`
+	Operations     int64  `json:"operations"`
+	Failed         int64  `json:"failed"`
+	RollbackFailed int64  `json:"rollback_failed,omitempty"`
+	Unfinished     int64  `json:"unfinished"`
+	AuditRecords   int64  `json:"audit_records"`
+	AuditChain     string `json:"audit_chain"`
 }
 
 type ServiceInfo struct {

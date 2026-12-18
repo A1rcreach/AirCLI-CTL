@@ -291,12 +291,12 @@ func TestSessionChannelBounds(t *testing.T) {
 	}
 	c, _, _ = dial(nil)
 	_ = c.Send(execRequest())
-	_ = c.Frame(websocket.OpText, []byte(strings.Repeat("x", api.SessionMessageMax+1)))
+	_ = c.SendText([]byte(strings.Repeat("x", api.SessionMessageMax+1)))
 	if code, reason, err := c.Closed(); err != nil || code != websocket.CloseTooBig || reason != "reason.session.too_big" {
 		t.Fatalf("too big %d %q %v", code, reason, err)
 	}
 	c, _, _ = dial(nil)
-	_ = c.Frame(websocket.OpBinary, []byte{1})
+	_ = c.SendBinary([]byte{1})
 	if code, reason, err := c.Closed(); err != nil || code != websocket.CloseUnsupported || reason != "reason.session.binary" {
 		t.Fatalf("binary %d %q %v", code, reason, err)
 	}

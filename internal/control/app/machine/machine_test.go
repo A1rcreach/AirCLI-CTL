@@ -2,6 +2,7 @@ package machine
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -154,5 +155,58 @@ func TestSettleLocalCommit(t *testing.T) {
 	}
 	if len(p) != 0 || len(f.applied) != 0 || len(l.marks) != 0 {
 		t.Errorf("pending %v applied %v marks %v", p, f.applied, l.marks)
+	}
+}
+
+type errFinisher struct {
+	err error
+}
+
+func (f errFinisher) Finish(context.Context, string, []byte) error { return f.err }
+
+// TestSettleRollbackFailedAndTransientRetry verifies:
+// 1. A plan in rollback_failed settles immediately as terminal error (never infinite open loop) and drops plan_pending.
+// 2. A transient DB/IO error in Finisher preserves plan_pending and returns open>0 for retry instead of poisoning/deleting it.
+// 3. A deterministic poison error (missing finisher) quarantines the request and deletes plan_pending.
+func TestSettleRollbackFailedAndTransientRetry(t *testing.T) {
+	// Case 1: rollback_failed settles terminally.
+	l := &ledger{recs: []audit.Record{
+		{Seq: 1, Phase: audit.Intent, RequestID: "rf", Op: "service.create"},
+	}}
+	k := link{Key("rf"): {State: "rollback_failed", Error: "undo failed"}}
+	p := pendings{"rf": {RequestID: "rf", Kind: "service", Data: []byte("x")}}
+	open, err := Settle(context.Background(), l, k, p, nil, 1)
+	if err != nil || open != 0 {
+		t.Fatalf("rollback_failed settle: open=%d err=%v", open, err)
+	}
+	if len(p) != 0 || len(l.recs) != 2 || l.recs[1].Outcome != "error" || l.recs[1].Code != string(api.CodeInterrupted) {
+		t.Fatalf("rollback_failed result: pending=%v recs=%+v", p, l.recs)
+	}
+
+	// Case 2: transient error in finisher keeps pending row and retries.
+	l2 := &ledger{recs: []audit.Record{
+		{Seq: 1, Phase: audit.Intent, RequestID: "tr", Op: "service.create"},
+	}}
+	k2 := link{Key("tr"): {State: "committed", ExecSeq: 5}}
+	p2 := pendings{"tr": {RequestID: "tr", Kind: "service", Data: []byte("x")}}
+	transientErr := errors.New("database is locked")
+	open, err = Settle(context.Background(), l2, k2, p2, map[string]module.Finisher{"service": errFinisher{err: transientErr}}, 1)
+	if !errors.Is(err, transientErr) || open != 1 {
+		t.Fatalf("transient settle: open=%d err=%v", open, err)
+	}
+	if _, ok := p2["tr"]; !ok {
+		t.Fatalf("transient error must NOT delete plan_pending")
+	}
+	if len(l2.recs) != 1 {
+		t.Fatalf("transient error must NOT append error audit result: %+v", l2.recs)
+	}
+
+	// Case 3: deterministic missing finisher quarantines and deletes pending row.
+	open, err = Settle(context.Background(), l2, k2, p2, map[string]module.Finisher{}, 1)
+	if err != nil || open != 0 {
+		t.Fatalf("poison settle: open=%d err=%v", open, err)
+	}
+	if len(p2) != 0 || len(l2.recs) != 2 || l2.recs[1].Outcome != "error" {
+		t.Fatalf("poison result: pending=%v recs=%+v", p2, l2.recs)
 	}
 }

@@ -34,11 +34,6 @@ var allow = func() map[string][]string {
 	return m
 }()
 
-// transitional lists the packages still awaiting their phase of the
-// redesign, with the extra imports they keep until then. Every entry is
-// deleted by the phase named in its comment; the list must end empty.
-var transitional = map[string][]string{}
-
 // readOnly packages may not reference ports that change the host.
 var readOnly = map[string][]string{"internal/app/monitor": {"Backend", "Backends", "Files", "Accounts", "Dropped", "KeyGen", "Creds", "Sshd", "UnitFiles", "UnitControl", "TransientRunner", "Units", "UserAdmin", "GroupAdmin", "Sudoers"}}
 
@@ -47,12 +42,12 @@ var readOnly = map[string][]string{"internal/app/monitor": {"Backend", "Backends
 // forbidden for L0–L2 by the purity rule.
 var thirdParty = map[string][]string{
 	"github.com/godbus/dbus":     {"internal/primitive/dbusx", "internal/testkit"},
-	"modernc.org/sqlite":         {"internal/adapter/sqlite", "internal/control/adapter/sqlite", "internal/primitive/sqlmigrate", "test"},
+	"modernc.org/sqlite":         {"internal/adapter/sqlite", "internal/control/adapter/sqlite", "internal/primitive/sqlmigrate", "internal/primitive/sqliteopen", "test"},
 	"golang.org/x/crypto/argon2": {"internal/control/adapter/argon2id"},
 	"golang.org/x/crypto/acme":   {"internal/control/adapter/acme"},
 	"golang.org/x/sys/unix":      {"internal/primitive", "internal/sandbox", "internal/daemon", "internal/cli" /* terminal echo */},
 	"github.com/spf13/cobra":     {"internal/cli", "cmd"},
-	"github.com/coder/websocket": {"internal/primitive/websocket"},
+	"github.com/coder/websocket": {"internal/primitive/websocket", "internal/testkit/wsdial"},
 	"github.com/hashicorp/yamux": {"internal/primitive/mux"},
 	"gopkg.in/yaml.v3":           {"internal/primitive/composeyaml"},
 }
@@ -62,16 +57,12 @@ var thirdParty = map[string][]string{
 // constant): its own background code. No entry may make one, and no
 // package another's.
 var internalCallers = map[string]string{
-	"RenewPrincipal":     "internal/control/app/cert",
-	"ReconcilePrincipal": "internal/control/app/reconcile",
+	"RenewPrincipal":      "internal/control/app/cert",
+	"ReconcilePrincipal":  "internal/control/app/reconcile",
 	"RotationPrincipal":   "internal/control/app/service",
 	"DiscoveryPrincipal":  "internal/control/app/discovery",
 	"NodeTunnelPrincipal": "internal/control/app/node",
 }
-
-// versionPaths may hold versioned strings: the Kubernetes REST API's own
-// group/version paths, kept in this one file of the backend.
-var versionPaths = map[string]bool{"internal/host/kube/paths.go": true}
 
 // credsOpeners may call spi.Creds.Open: the link CA (the host agent's own
 // key), the certificate placement (app/placement: the site keys, written
@@ -147,15 +138,10 @@ func longest(m map[string][]string, rel string) (string, bool) {
 
 func rulesFor(rel string) ([]string, bool) {
 	k, ok := longest(allow, rel)
-	_, tok := transitional[rel]
-	if !ok && !tok {
+	if !ok {
 		return nil, false
 	}
-	list := append([]string{}, allow[k]...)
-	if t, ok := longest(transitional, rel); ok && (len(t) >= len(k) || t == rel) {
-		list = append(list, transitional[t]...)
-	}
-	return list, true
+	return append([]string{}, allow[k]...), true
 }
 
 func under(target string, list []string) bool {
@@ -305,9 +291,6 @@ func checkFile(rel string, f *ast.File) []Violation {
 		if pkg == "internal/host/docker" && target == "internal/primitive/execx" {
 			add("docker-api", "internal/host/docker talks to the engine through its API only (primitive/unixhttp), never the docker command")
 		}
-		if pkg == "internal/host/kube" && target == "internal/primitive/execx" {
-			add("kube-api", "internal/host/kube talks to the cluster through its REST API only, never kubectl or a credential program")
-		}
 		if pkg == "internal/spi" && target != "internal/fault" && !strings.HasPrefix(target, "internal/primitive/") {
 			add("spi-imports", "internal/spi imports only fault and primitive (its types are its own), not "+target)
 		}
@@ -390,7 +373,7 @@ func checkFile(rel string, f *ast.File) []Violation {
 		case *ast.BasicLit:
 			if x.Kind == token.STRING && !imports[x] {
 				s, _ := strconv.Unquote(x.Value)
-				if HasVersionMarker(s) && !versionPaths[pkg+"/"+path.Base(rel)] {
+				if HasVersionMarker(s) {
 					add("version", fmt.Sprintf("version marker in string %q", s))
 				}
 				if strings.Contains(s, "AIR-") && pkg != "internal/api" && !isTest {

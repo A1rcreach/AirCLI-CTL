@@ -130,14 +130,14 @@ type App struct {
 	// orchestration, query and alert evaluation (Run).
 	Monitor *monitor.Module
 	// Node is multi-node hub/spoke.
-	Node   *node.Module
+	Node *node.Module
 	// SSO is the isolated business-plane SSO module.
 	SSO *sso.Module
 	// Telemetry is the real-time host telemetry ring buffer hub.
 	Telemetry *telemetry.Hub
-	link   machine.Link
-	finish map[string]module.Finisher // the Finisher of each pending change kind
-	log    *slog.Logger
+	link      machine.Link
+	finish    map[string]module.Finisher // the Finisher of each pending change kind
+	log       *slog.Logger
 }
 
 // Head is the newest seq of the audit chain (0 when empty).

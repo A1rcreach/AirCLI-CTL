@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 19,
-      "loc": 8142
+      "loc": 8106
     },
     {
       "level": 0,
@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 14,
-      "loc": 7975
+      "loc": 7944
     },
     {
       "level": 1,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 26,
-      "loc": 8947
+      "loc": 8899
     },
     {
       "level": 2,
@@ -65,8 +65,8 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 46,
-      "loc": 17841
+      "packages": 47,
+      "loc": 17858
     },
     {
       "level": 4,
@@ -83,7 +83,7 @@
       ],
       "z": 360,
       "packages": 47,
-      "loc": 32657
+      "loc": 32672
     },
     {
       "level": 5,
@@ -105,7 +105,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 7067
+      "loc": 7070
     },
     {
       "level": 7,
@@ -232,8 +232,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 296.6,
-      "y": 125.4,
+      "x": 304,
+      "y": 128.5,
       "z": 282
     },
     {
@@ -244,8 +244,8 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 744,
-      "testLoc": 190,
+      "loc": 725,
+      "testLoc": 191,
       "files": [
         {
           "name": "layout.go",
@@ -261,16 +261,13 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 499
+          "loc": 480
         }
-      ],
-      "external": [
-        "modernc.org/sqlite"
       ],
       "imports": 10,
       "importedBy": 3,
-      "x": -27.6,
-      "y": 320.8,
+      "x": -28.3,
+      "y": 328.8,
       "z": 282
     },
     {
@@ -281,7 +278,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 6377,
+      "loc": 6378,
       "testLoc": 345,
       "files": [
         {
@@ -362,7 +359,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 2409
+          "loc": 2410
         },
         {
           "name": "plan.go",
@@ -522,12 +519,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 1147,
+      "loc": 1126,
       "testLoc": 699,
       "files": [
         {
           "name": "config.go",
-          "loc": 401
+          "loc": 380
         },
         {
           "name": "errors.go",
@@ -556,8 +553,8 @@
       "group": "app",
       "module": "app/journal",
       "doc": "Package journal is the operation state machine that makes every write use case recoverable after a crash:",
-      "loc": 603,
-      "testLoc": 173,
+      "loc": 621,
+      "testLoc": 247,
       "files": [
         {
           "name": "crash_off.go",
@@ -573,7 +570,7 @@
         },
         {
           "name": "journal.go",
-          "loc": 491
+          "loc": 509
         }
       ],
       "imports": 6,
@@ -850,7 +847,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the control service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3262,
+      "loc": 3258,
       "testLoc": 175,
       "files": [
         {
@@ -875,7 +872,7 @@
         },
         {
           "name": "lifecycle.go",
-          "loc": 155
+          "loc": 151
         },
         {
           "name": "linkca.go",
@@ -1046,12 +1043,12 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 806,
-      "testLoc": 568,
+      "loc": 789,
+      "testLoc": 567,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 549
+          "loc": 532
         },
         {
           "name": "layers.go",
@@ -1231,8 +1228,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -275.6,
-      "y": 72.9,
+      "x": -283.4,
+      "y": 74.7,
       "z": 282
     },
     {
@@ -1256,8 +1253,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -290,
-      "y": 102.6,
+      "x": -297.7,
+      "y": 104.4,
       "z": 282
     },
     {
@@ -1286,8 +1283,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": -322.1,
-      "y": 109.9,
+      "x": -329.9,
+      "y": 111.7,
       "z": 282
     },
     {
@@ -1308,8 +1305,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -148.2,
-      "y": -275.8,
+      "x": -152.4,
+      "y": -282.6,
       "z": 282
     },
     {
@@ -1330,8 +1327,8 @@
       ],
       "imports": 2,
       "importedBy": 0,
-      "x": -184.2,
-      "y": -275.8,
+      "x": -188.4,
+      "y": -282.6,
       "z": 282
     },
     {
@@ -1352,8 +1349,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": -347.9,
-      "y": 89.4,
+      "x": -355.7,
+      "y": 91.2,
       "z": 282
     },
     {
@@ -1374,8 +1371,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -347.9,
-      "y": 56.4,
+      "x": -355.7,
+      "y": 58.2,
       "z": 282
     },
     {
@@ -1396,8 +1393,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -322.1,
-      "y": 35.8,
+      "x": -329.9,
+      "y": 37.6,
       "z": 282
     },
     {
@@ -1408,7 +1405,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 3618,
+      "loc": 3614,
       "testLoc": 802,
       "files": [
         {
@@ -1473,7 +1470,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 532
+          "loc": 527
         },
         {
           "name": "sshkey.go",
@@ -1485,16 +1482,16 @@
         },
         {
           "name": "store.go",
-          "loc": 330
+          "loc": 331
         }
       ],
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 15,
+      "imports": 16,
       "importedBy": 3,
-      "x": -290,
-      "y": 43.2,
+      "x": -297.7,
+      "y": 45,
       "z": 282
     },
     {
@@ -1835,12 +1832,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package machine is how the control plane changes the machine: a business operation renders its change into a plan of machine intents and the Planner sends it over the link under the idempotency key ctl:\u003crequest id\u003e.",
-      "loc": 257,
-      "testLoc": 158,
+      "loc": 279,
+      "testLoc": 212,
       "files": [
         {
           "name": "machine.go",
-          "loc": 257
+          "loc": 279
         }
       ],
       "imports": 6,
@@ -3072,12 +3069,12 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 2840,
+      "loc": 2843,
       "testLoc": 1722,
       "files": [
         {
           "name": "channel.go",
-          "loc": 212
+          "loc": 215
         },
         {
           "name": "config.go",
@@ -3298,7 +3295,7 @@
       "group": "domain",
       "module": "domain/machine",
       "doc": "Package machine is the host agent's safety floor for machine intents: rules that hold whatever the control service renders, so a compromised control service can change services only within them and never gains root (daemon-spi §7.3).",
-      "loc": 983,
+      "loc": 935,
       "testLoc": 318,
       "files": [
         {
@@ -3319,7 +3316,7 @@
         },
         {
           "name": "phase.go",
-          "loc": 207
+          "loc": 170
         },
         {
           "name": "process.go",
@@ -3327,7 +3324,7 @@
         },
         {
           "name": "service.go",
-          "loc": 189
+          "loc": 178
         }
       ],
       "imports": 6,
@@ -3402,8 +3399,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 268.9,
-      "y": -243.3,
+      "x": 274.1,
+      "y": -249.4,
       "z": 282
     },
     {
@@ -3464,8 +3461,8 @@
       ],
       "imports": 10,
       "importedBy": 2,
-      "x": 261.1,
-      "y": -214.3,
+      "x": 266.4,
+      "y": -220.4,
       "z": 282
     },
     {
@@ -3490,8 +3487,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 239.9,
-      "y": -193.1,
+      "x": 245.1,
+      "y": -199.1,
       "z": 282
     },
     {
@@ -3516,8 +3513,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 210.9,
-      "y": -185.3,
+      "x": 216.1,
+      "y": -191.4,
       "z": 282
     },
     {
@@ -3538,8 +3535,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 181.9,
-      "y": -193.1,
+      "x": 187.1,
+      "y": -199.1,
       "z": 282
     },
     {
@@ -3560,8 +3557,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 160.7,
-      "y": -214.3,
+      "x": 165.9,
+      "y": -220.4,
       "z": 282
     },
     {
@@ -3582,8 +3579,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 152.9,
-      "y": -243.3,
+      "x": 158.1,
+      "y": -249.4,
       "z": 282
     },
     {
@@ -3608,8 +3605,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 160.7,
-      "y": -272.3,
+      "x": 165.9,
+      "y": -278.4,
       "z": 282
     },
     {
@@ -3630,8 +3627,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 181.9,
-      "y": -293.5,
+      "x": 187.1,
+      "y": -299.6,
       "z": 282
     },
     {
@@ -3652,8 +3649,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 210.9,
-      "y": -301.3,
+      "x": 216.1,
+      "y": -307.4,
       "z": 282
     },
     {
@@ -3686,8 +3683,8 @@
       ],
       "imports": 9,
       "importedBy": 2,
-      "x": 239.9,
-      "y": -293.5,
+      "x": 245.1,
+      "y": -299.6,
       "z": 282
     },
     {
@@ -3708,8 +3705,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 261.1,
-      "y": -272.3,
+      "x": 266.4,
+      "y": -278.4,
       "z": 282
     },
     {
@@ -3797,7 +3794,7 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 226,
+      "x": 234,
       "y": 0,
       "z": 270
     },
@@ -3819,8 +3816,8 @@
       ],
       "imports": 0,
       "importedBy": 23,
-      "x": 222,
-      "y": 27.6,
+      "x": 230.2,
+      "y": 27.5,
       "z": 270
     },
     {
@@ -3830,7 +3827,7 @@
       "sub": 0,
       "group": "primitive",
       "module": "primitive",
-      "doc": "Package composeyaml parses Docker Compose YAML with yaml.v3 and enforces AirCLI-CTL's host security floor before any Compose file is written or applied on a managed node.",
+      "doc": "Package composeyaml parses Docker Compose YAML and enforces AirCLI-CTL's host security floor before any Compose file is written or applied on a managed node.",
       "loc": 110,
       "testLoc": 33,
       "files": [
@@ -3844,7 +3841,7 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 210.4,
+      "x": 219.2,
       "y": 53,
       "z": 270
     },
@@ -3869,8 +3866,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 192.2,
-      "y": 74.1,
+      "x": 201.6,
+      "y": 74.5,
       "z": 270
     },
     {
@@ -3894,8 +3891,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 168.7,
-      "y": 89.1,
+      "x": 178.9,
+      "y": 90.6,
       "z": 270
     },
     {
@@ -3916,8 +3913,8 @@
       ],
       "imports": 1,
       "importedBy": 11,
-      "x": 141.9,
-      "y": 97,
+      "x": 152.8,
+      "y": 99.9,
       "z": 270
     },
     {
@@ -3953,8 +3950,8 @@
       ],
       "imports": 1,
       "importedBy": 9,
-      "x": 114.1,
-      "y": 97,
+      "x": 125,
+      "y": 101.8,
       "z": 270
     },
     {
@@ -3997,8 +3994,8 @@
       ],
       "imports": 1,
       "importedBy": 15,
-      "x": 87.3,
-      "y": 89.1,
+      "x": 97.8,
+      "y": 96.1,
       "z": 270
     },
     {
@@ -4022,8 +4019,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 63.8,
-      "y": 74.1,
+      "x": 73.2,
+      "y": 83.3,
       "z": 270
     },
     {
@@ -4069,8 +4066,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 45.6,
-      "y": 53,
+      "x": 52.9,
+      "y": 64.4,
       "z": 270
     },
     {
@@ -4094,8 +4091,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 34,
-      "y": 27.6,
+      "x": 38.4,
+      "y": 40.6,
       "z": 270
     },
     {
@@ -4116,8 +4113,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 30,
-      "y": 0,
+      "x": 31,
+      "y": 13.9,
       "z": 270
     },
     {
@@ -4141,8 +4138,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 34,
-      "y": -27.6,
+      "x": 31,
+      "y": -13.9,
       "z": 270
     },
     {
@@ -4163,8 +4160,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 45.6,
-      "y": -53,
+      "x": 38.4,
+      "y": -40.6,
       "z": 270
     },
     {
@@ -4192,8 +4189,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 63.8,
-      "y": -74.1,
+      "x": 52.9,
+      "y": -64.4,
       "z": 270
     },
     {
@@ -4235,9 +4232,9 @@
         }
       ],
       "imports": 0,
-      "importedBy": 4,
-      "x": 87.3,
-      "y": -89.1,
+      "importedBy": 3,
+      "x": 73.2,
+      "y": -83.3,
       "z": 270
     },
     {
@@ -4258,8 +4255,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 114.1,
-      "y": -97,
+      "x": 97.8,
+      "y": -96.1,
       "z": 270
     },
     {
@@ -4285,25 +4282,50 @@
       "z": 36
     },
     {
+      "id": "internal/primitive/sqliteopen",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package sqliteopen provides the shared SQLite WAL connection-pool opener, busy-retry transaction helper, and atomic 0600 snapshot helper used by both the host and control SQLite adapters.",
+      "loc": 151,
+      "testLoc": 48,
+      "files": [
+        {
+          "name": "open.go",
+          "loc": 151
+        }
+      ],
+      "external": [
+        "modernc.org/sqlite"
+      ],
+      "imports": 0,
+      "importedBy": 2,
+      "x": 125,
+      "y": -101.8,
+      "z": 270
+    },
+    {
       "id": "internal/primitive/sqlmigrate",
       "layer": "L3a 原语",
       "level": 3,
       "sub": 0,
       "group": "primitive",
       "module": "primitive",
-      "doc": "Package sqlmigrate provides forward-only SQLite schema migration using PRAGMA user_version, with pre-migration hot snapshots (VACUUM INTO) and fail-fast protection against downgrades.",
-      "loc": 82,
-      "testLoc": 57,
+      "doc": "Package sqlmigrate provides forward-only SQLite schema migration using PRAGMA user_version, with versioned pre-migration hot snapshots (VACUUM INTO), strict sequence validation, and fail-fast downgrade protection.",
+      "loc": 117,
+      "testLoc": 99,
       "files": [
         {
           "name": "migrate.go",
-          "loc": 82
+          "loc": 117
         }
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 141.9,
-      "y": -97,
+      "x": 152.8,
+      "y": -99.9,
       "z": 270
     },
     {
@@ -4324,8 +4346,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 168.7,
-      "y": -89.1,
+      "x": 178.9,
+      "y": -90.6,
       "z": 270
     },
     {
@@ -4346,8 +4368,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 192.2,
-      "y": -74.1,
+      "x": 201.6,
+      "y": -74.5,
       "z": 270
     },
     {
@@ -4372,7 +4394,7 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 210.4,
+      "x": 219.2,
       "y": -53,
       "z": 270
     },
@@ -4383,22 +4405,22 @@
       "sub": 0,
       "group": "primitive",
       "module": "primitive",
-      "doc": "Package websocket is RFC 6455 over a hijacked HTTP/1.1 connection: the frame codec (both directions: a client masks what it sends, a server never does) and the server side of a connection (Accept, Conn).",
-      "loc": 368,
-      "testLoc": 279,
+      "doc": "Package websocket is the server-side RFC 6455 transport backed by github.com/coder/websocket.",
+      "loc": 222,
+      "testLoc": 258,
       "files": [
         {
           "name": "websocket.go",
-          "loc": 368
+          "loc": 222
         }
       ],
       "external": [
         "github.com/coder/websocket"
       ],
       "imports": 0,
-      "importedBy": 2,
-      "x": 222,
-      "y": -27.6,
+      "importedBy": 1,
+      "x": 230.2,
+      "y": -27.5,
       "z": 270
     },
     {
@@ -4452,7 +4474,7 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -128,
+      "x": -132,
       "y": 0,
       "z": 270
     },
@@ -4908,16 +4930,19 @@
       "sub": 0,
       "group": "testkit",
       "module": "testkit",
-      "doc": "Package wsdial is the client side of a websocket for tests: it dials a server, speaks the upgrade and sends masked frames through the codec of primitive/websocket.",
-      "loc": 152,
+      "doc": "Package wsdial is the client side of a websocket for tests, backed by github.com/coder/websocket.",
+      "loc": 133,
       "testLoc": 0,
       "files": [
         {
           "name": "wsdial.go",
-          "loc": 152
+          "loc": 133
         }
       ],
-      "imports": 1,
+      "external": [
+        "github.com/coder/websocket"
+      ],
+      "imports": 0,
       "importedBy": 0,
       "x": 68,
       "y": 55.4,
@@ -4953,7 +4978,7 @@
       "group": "validate",
       "module": "validate",
       "doc": "Package validate holds pure input validation rules shared by the domain.",
-      "loc": 381,
+      "loc": 349,
       "testLoc": 34,
       "files": [
         {
@@ -4962,7 +4987,7 @@
         },
         {
           "name": "validate.go",
-          "loc": 335
+          "loc": 303
         }
       ],
       "imports": 1,
@@ -5391,7 +5416,7 @@
     },
     {
       "from": "internal/adapter/sqlite",
-      "to": "internal/primitive/retry"
+      "to": "internal/primitive/sqliteopen"
     },
     {
       "from": "internal/adapter/sqlite",
@@ -6256,6 +6281,10 @@
     {
       "from": "internal/control/adapter/sqlite",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/adapter/sqlite",
+      "to": "internal/primitive/sqliteopen"
     },
     {
       "from": "internal/control/adapter/sqlite",
@@ -8006,10 +8035,6 @@
       "to": "internal/testkit/teststore"
     },
     {
-      "from": "internal/testkit/wsdial",
-      "to": "internal/primitive/websocket"
-    },
-    {
       "from": "internal/validate",
       "to": "internal/fault"
     },
@@ -8055,9 +8080,9 @@
     }
   ],
   "stats": {
-    "packages": 162,
-    "loc": 87239,
-    "testLoc": 32359,
+    "packages": 163,
+    "loc": 87159,
+    "testLoc": 32556,
     "edges": 735,
     "violations": 0,
     "unassigned": 0

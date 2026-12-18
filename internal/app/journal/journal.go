@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
@@ -423,6 +424,19 @@ type RecoveryReport struct {
 	Failed     []string
 }
 
+// recoverCause preserves the original error cause when retrying a
+// rollback_failed operation so recovery does not overwrite diagnostic context.
+func recoverCause(rec port.Operation) error {
+	if rec.State == string(RollbackFailed) && rec.Error != "" {
+		base, _, _ := strings.Cut(rec.Error, " | undo: ")
+		if base != "" {
+			return errors.New(base)
+		}
+		return errors.New(rec.Error)
+	}
+	return errors.New("recovered after crash")
+}
+
 // Recover resolves every unfinished operation.
 func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 	var rep RecoveryReport
@@ -446,7 +460,7 @@ func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 			continue
 		}
 		r := j.recoverers[rec.Type]
-		if r.Verify != nil && rec.State != Planned {
+		if r.Verify != nil && rec.State != string(Planned) && rec.State != string(RollbackFailed) {
 			done, commit, err := r.Verify(ctx, rec)
 			if err != nil {
 				rep.Failed = append(rep.Failed, rec.ID)
@@ -461,7 +475,7 @@ func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 				continue
 			}
 		}
-		if uerr, serr := o.rollback(ctx, errors.New("recovered after crash")); uerr != nil || serr != nil {
+		if uerr, serr := o.rollback(ctx, recoverCause(rec)); uerr != nil || serr != nil {
 			rep.Failed = append(rep.Failed, rec.ID)
 			continue
 		}
@@ -470,7 +484,11 @@ func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 	for _, rec := range settle {
 		j.recoverers[rec.Type].Settle(ctx, rec)
 		o := &Op{j: j, rec: rec}
-		if uerr, serr := o.rollback(ctx, errors.New("recovered after crash")); uerr != nil || serr != nil {
+		if err := json.Unmarshal([]byte(rec.Undo), &o.undo); err != nil {
+			rep.Failed = append(rep.Failed, rec.ID)
+			continue
+		}
+		if uerr, serr := o.rollback(ctx, recoverCause(rec)); uerr != nil || serr != nil {
 			rep.Failed = append(rep.Failed, rec.ID)
 			continue
 		}

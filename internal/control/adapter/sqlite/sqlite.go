@@ -14,13 +14,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
-	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqliteopen"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlmigrate"
-
-	_ "modernc.org/sqlite"
 )
 
 // schema creates a fresh database. There is no schema version and no
@@ -422,49 +419,46 @@ type DB struct {
 	ro *sql.DB
 }
 
-func isMemoryDSN(path string) bool {
-	return path == ":memory:" || strings.HasPrefix(path, "file::memory:")
-}
-
 // Open opens the database at path, creating it when the directory has
 // none: the schema, the built-in roles and keyID (the ID of the master
 // key the rows are sealed under, port.SealedRepo) in one transaction. The directory must be private to its owner (no group or other
 // bits) and so must an existing file: the database holds password
 // hashes, session token hashes and sealed key material.
 func Open(path, keyID string) (*DB, error) {
-	if err := private(filepath.Dir(path), true); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
-	if err != nil {
-		return nil, fmt.Errorf("ctl database: %w", err)
-	}
-	f.Close()
-	if err := private(path, false); err != nil {
-		return nil, err
-	}
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_txlock=immediate"
-	db, err := sql.Open("sqlite", dsn)
-	if err != nil {
-		return nil, err
-	}
-	db.SetMaxOpenConns(1)
-	s := &DB{db: db, ro: db}
-	if err := s.create(path, keyID); err != nil {
-		db.Close()
-		return nil, err
-	}
-	if !isMemoryDSN(path) {
-		roDSN := "file:" + path + "?mode=ro&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=query_only(1)"
-		ro, err := sql.Open("sqlite", roDSN)
-		if err != nil {
-			db.Close()
+	if !sqliteopen.IsMemory(path) {
+		if err := private(filepath.Dir(path), true); err != nil {
 			return nil, err
 		}
-		ro.SetMaxOpenConns(max(4, runtime.NumCPU()))
-		s.ro = ro
+		f, err := os.OpenFile(path, os.O_RDWR|os.O_CREATE, 0o600)
+		if err != nil {
+			return nil, fmt.Errorf("ctl database: %w", err)
+		}
+		_ = f.Close()
+		if err := private(path, false); err != nil {
+			return nil, err
+		}
 	}
+	db, err := sqliteopen.OpenWriter(path)
+	if err != nil {
+		return nil, err
+	}
+	s := &DB{db: db, ro: db}
+	if err := s.create(path, keyID); err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	ro, err := sqliteopen.OpenReader(path, db)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	s.ro = ro
 	return s, nil
+}
+
+// Snapshot writes a consistent 0600 hot copy of ctl.db to dst.
+func (s *DB) Snapshot(ctx context.Context, dst string) error {
+	return sqliteopen.Snapshot(ctx, s.db, dst)
 }
 
 // private refuses a path that group or others can reach.
@@ -502,11 +496,12 @@ func (s *DB) create(dbPath, keyID string) error {
 		return err
 	}
 	if n == 1 {
-		snap := ""
-		if !isMemoryDSN(dbPath) {
-			snap = filepath.Join(filepath.Dir(dbPath), "upgrades", filepath.Base(dbPath)+".pre-migrate.db")
+		snapDir, dbBase := "", ""
+		if !sqliteopen.IsMemory(dbPath) {
+			snapDir = filepath.Join(filepath.Dir(dbPath), "upgrades")
+			dbBase = filepath.Base(dbPath)
 		}
-		return sqlmigrate.Apply(context.Background(), s.db, ctlSchemaVersion, ctlMigrations, snap)
+		return sqlmigrate.Apply(context.Background(), s.db, ctlSchemaVersion, ctlMigrations, snapDir, dbBase)
 	}
 	tx, err := s.db.Begin()
 	if err != nil {

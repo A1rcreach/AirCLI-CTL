@@ -8,20 +8,17 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
-	"strings"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqliteopen"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlmigrate"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlwhere"
-
-	driver "modernc.org/sqlite"
 )
 
 // schema creates a fresh database. There is no schema version and no
@@ -69,13 +66,37 @@ CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT N
 CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);`
 
-const hostSchemaVersion = 2
+const hostSchemaVersion = 3
 
 var hostMigrations = []sqlmigrate.Migration{
+	{Version: 1, Name: "baseline", SQL: ""},
 	{
 		Version: 2,
+		Name:    "exec-log-indexes",
 		SQL: `CREATE INDEX IF NOT EXISTS exec_log_ts ON exec_log(ts);
 CREATE INDEX IF NOT EXISTS exec_log_op ON exec_log(op_id);`,
+	},
+	{
+		Version: 3,
+		Name:    "drop-kube-runtime",
+		SQL: `DELETE FROM services WHERE runtime = 'kube';
+CREATE TABLE services_new(
+  name TEXT PRIMARY KEY,
+  home TEXT NOT NULL DEFAULT '',
+  grp TEXT NOT NULL DEFAULT '',
+  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker')),
+  ref TEXT NOT NULL,
+  installed INTEGER NOT NULL DEFAULT 0,
+  revision INTEGER NOT NULL,
+  run_user TEXT NOT NULL DEFAULT '', run_group TEXT NOT NULL DEFAULT '',
+  program TEXT NOT NULL DEFAULT '',
+  monitor TEXT NOT NULL,
+  dirs TEXT NOT NULL,
+  updated_at INTEGER NOT NULL);
+INSERT INTO services_new SELECT name,home,grp,origin,runtime,ref,installed,revision,run_user,run_group,program,monitor,dirs,updated_at FROM services;
+DROP TABLE services;
+ALTER TABLE services_new RENAME TO services;`,
 	},
 }
 
@@ -85,34 +106,23 @@ type DB struct {
 	ro *sql.DB
 }
 
-func isMemoryPath(path string) bool {
-	return path == ":memory:" || strings.HasPrefix(path, "file::memory:") || strings.Contains(path, "mode=memory")
-}
-
 // Open opens the database at path, creating it when empty.
 func Open(path string) (*DB, error) {
-	dsn := "file:" + path + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_txlock=immediate"
-	db, err := sql.Open("sqlite", dsn)
+	db, err := sqliteopen.OpenWriter(path)
 	if err != nil {
 		return nil, err
 	}
-	db.SetMaxOpenConns(1)
 	s := &DB{db: db, ro: db}
 	if err := s.create(path); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, err
 	}
-	if !isMemoryPath(path) {
-		roDSN := "file:" + path + "?mode=ro&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=query_only(1)"
-		ro, err := sql.Open("sqlite", roDSN)
-		if err != nil {
-			db.Close()
-			return nil, err
-		}
-		ro.SetMaxOpenConns(8)
-		ro.SetMaxIdleConns(4)
-		s.ro = ro
+	ro, err := sqliteopen.OpenReader(path, db)
+	if err != nil {
+		_ = db.Close()
+		return nil, err
 	}
+	s.ro = ro
 	return s, nil
 }
 
@@ -129,10 +139,9 @@ func (s *DB) Close() error {
 	return errRO
 }
 
-// Snapshot writes a consistent copy of the database to dst (VACUUM INTO).
+// Snapshot writes a consistent 0600 copy of the database to dst (VACUUM INTO).
 func (s *DB) Snapshot(dst string) error {
-	_, err := s.db.Exec(`VACUUM INTO ?`, dst)
-	return err
+	return sqliteopen.Snapshot(context.Background(), s.db, dst)
 }
 
 func (s *DB) create(path string) error {
@@ -141,11 +150,12 @@ func (s *DB) create(path string) error {
 		return err
 	}
 	if n == 1 {
-		snap := ""
-		if !isMemoryPath(path) {
-			snap = path + ".pre-migrate.bak"
+		snapDir, dbBase := "", ""
+		if !sqliteopen.IsMemory(path) {
+			snapDir = filepath.Join(filepath.Dir(path), "upgrades")
+			dbBase = filepath.Base(path)
 		}
-		return sqlmigrate.Apply(context.Background(), s.db, hostSchemaVersion, hostMigrations, snap)
+		return sqlmigrate.Apply(context.Background(), s.db, hostSchemaVersion, hostMigrations, snapDir, dbBase)
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -161,39 +171,9 @@ func (s *DB) create(path string) error {
 	return tx.Commit()
 }
 
-// busyRetry bounds starting a transaction while another connection holds
-// the write lock: busy_timeout (5 s) already waits inside SQLite; this
-// adds 3 more tries with backoff before giving up.
-var busyRetry = retry.Policy{Attempts: 4, Base: 50 * time.Millisecond, Max: 500 * time.Millisecond}
-
-// busy reports SQLITE_BUSY or SQLITE_LOCKED (any extended code).
-func busy(err error) bool {
-	var se *driver.Error
-	if !errors.As(err, &se) {
-		return false
-	}
-	c := se.Code() & 0xff
-	return c == 5 || c == 6
-}
-
-// begin starts a transaction (BEGIN IMMEDIATE, from the DSN), retrying
-// while the database is busy. Only BEGIN is retried: fn never runs twice.
-func (s *DB) begin(ctx context.Context) (*sql.Tx, error) {
-	var tx *sql.Tx
-	err := retry.Do(ctx, busyRetry, busy, func() (err error) {
-		tx, err = s.db.BeginTx(ctx, nil)
-		return err
-	})
-	return tx, err
-}
-
 // Read runs fn in a read-only transaction that is rolled back afterwards.
 func (s *DB) Read(ctx context.Context, fn func(port.Tx) error) error {
-	var tx *sql.Tx
-	err := retry.Do(ctx, busyRetry, busy, func() (err error) {
-		tx, err = s.ro.BeginTx(ctx, &sql.TxOptions{ReadOnly: s.ro != s.db})
-		return err
-	})
+	tx, err := sqliteopen.BeginRetry(ctx, s.ro, &sql.TxOptions{ReadOnly: s.ro != s.db})
 	if err != nil {
 		return err
 	}
@@ -203,7 +183,7 @@ func (s *DB) Read(ctx context.Context, fn func(port.Tx) error) error {
 
 // Write runs fn in a transaction committed when fn returns nil.
 func (s *DB) Write(ctx context.Context, fn func(port.Tx) error) error {
-	tx, err := s.begin(ctx)
+	tx, err := sqliteopen.BeginRetry(ctx, s.db, nil)
 	if err != nil {
 		return err
 	}
@@ -284,7 +264,8 @@ func (t *txn) CountOps() (port.OpCounts, error) {
 	var c port.OpCounts
 	err := t.tx.QueryRow(`SELECT count(*),
   coalesce(sum(state='committed'),0), coalesce(sum(state='rolled_back'),0),
-  coalesce(sum(state NOT IN ('committed','rolled_back')),0) FROM operations`).Scan(&c.Total, &c.Committed, &c.RolledBack, &c.Unfinished)
+  coalesce(sum(state='rollback_failed'),0),
+  coalesce(sum(state NOT IN ('committed','rolled_back','rollback_failed')),0) FROM operations`).Scan(&c.Total, &c.Committed, &c.RolledBack, &c.RollbackFailed, &c.Unfinished)
 	return c, err
 }
 

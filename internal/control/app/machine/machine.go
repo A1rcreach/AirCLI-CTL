@@ -14,6 +14,7 @@ package machine
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 
@@ -24,6 +25,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
+
+// ErrNoFinisher reports a pending change whose kind has no registered Finisher.
+var ErrNoFinisher = errors.New("no finisher registered")
 
 // Link sends plans to the host agent and asks after them.
 type Link interface {
@@ -82,7 +86,7 @@ func (p *Planner) Recorded(c *module.Call, f module.Finisher, kind string, data 
 	ctx := c.Ctx
 	st, err := p.apply(c, kind, subject, revision, steps...)
 	if err != nil {
-		if st.State == "rolled_back" {
+		if st.State == "rolled_back" || st.State == "rollback_failed" {
 			if derr := p.Pending.Write(context.WithoutCancel(ctx), func(tx port.PendingRepo) error { return tx.DeletePending(c.RequestID) }); derr != nil {
 				return st, fmt.Errorf("%w (and the pending change was not dropped: %v)", err, derr)
 			}
@@ -172,6 +176,9 @@ func Settle(ctx context.Context, l Ledger, link Link, pend Pendings, fin map[str
 		case qerr == nil && st.State == "rolled_back":
 			res.Outcome, res.Code = "error", string(api.CodeInterrupted)
 			res.Detail = fmt.Sprintf("interrupted: plan rolled back (%s)", st.Error)
+		case qerr == nil && st.State == "rollback_failed":
+			res.Outcome, res.Code = "error", string(api.CodeInterrupted)
+			res.Detail = fmt.Sprintf("interrupted: plan rollback failed (%s)", st.Error)
 		case qerr == nil:
 			open++ // the host agent is still recovering the plan
 			continue
@@ -193,15 +200,17 @@ func Settle(ctx context.Context, l Ledger, link Link, pend Pendings, fin map[str
 			return open + 1, qerr
 		}
 		if err := settlePending(ctx, pend, fin, r.RequestID, res.Outcome == "ok"); err != nil {
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || !isPermanentSettleError(err) {
 				return open + 1, err
 			}
 			res.Outcome = "error"
 			res.Code = string(module.Code(err))
 			res.Detail = "settle failed: " + err.Error()
-			_ = pend.Write(context.WithoutCancel(ctx), func(tx port.PendingRepo) error {
+			if derr := pend.Write(context.WithoutCancel(ctx), func(tx port.PendingRepo) error {
 				return tx.DeletePending(r.RequestID)
-			})
+			}); derr != nil {
+				return open + 1, derr
+			}
 		}
 		if _, err := l.Append(context.WithoutCancel(ctx), res); err != nil {
 			return open + 1, err
@@ -245,9 +254,22 @@ func settlePending(ctx context.Context, pend Pendings, fin map[string]module.Fin
 	}
 	f, ok := fin[p.Kind]
 	if !ok {
-		return fmt.Errorf("pending change of request %s: no finisher for %q", requestID, p.Kind)
+		return fmt.Errorf("pending change of request %s: %w for %q", requestID, ErrNoFinisher, p.Kind)
 	}
 	return f.Finish(ctx, requestID, p.Data)
+}
+
+// isPermanentSettleError classifies deterministic poison-pill errors in
+// settlePending (missing finisher, corrupt pending payload, domain validation
+// or conflict faults). Transient infrastructure errors (SQLITE_BUSY, I/O,
+// cancellation) return false so Settle preserves plan_pending and retries.
+func isPermanentSettleError(err error) bool {
+	if errors.Is(err, ErrNoFinisher) || errors.Is(err, fault.Invalid) || errors.Is(err, fault.Conflict) {
+		return true
+	}
+	var syn *json.SyntaxError
+	var typ *json.UnmarshalTypeError
+	return errors.As(err, &syn) || errors.As(err, &typ)
 }
 
 // crashpoint is the plan's crash-test hook: "ctl.plan:<point>", optionally

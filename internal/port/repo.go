@@ -36,7 +36,7 @@ type Event struct {
 
 // OpCounts summarizes the journal.
 type OpCounts struct {
-	Total, Committed, RolledBack, Unfinished int64
+	Total, Committed, RolledBack, RollbackFailed, Unfinished int64
 }
 
 // Store runs transactions.

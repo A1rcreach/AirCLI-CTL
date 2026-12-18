@@ -46,17 +46,6 @@ type Ref struct {
 	Kind    string      `json:"kind"`
 	Systemd *SystemdRef `json:"systemd,omitempty"`
 	Docker  *DockerRef  `json:"docker,omitempty"`
-	Kube    *KubeRef    `json:"kube,omitempty"`
-}
-
-// KubeRef is a Kubernetes workload: its namespace, kind and name, its UID
-// (its identity) and the replicas a start restores.
-type KubeRef struct {
-	Namespace string `json:"namespace"`
-	Kind      string `json:"kind"`
-	Name      string `json:"name"`
-	UID       string `json:"uid"`
-	Replicas  int    `json:"replicas"`
 }
 
 // DockerRef is a container: its name and its full ID (its identity).
@@ -85,12 +74,12 @@ func (r Ref) Unit() string {
 func (r Ref) Check() error {
 	switch r.Kind {
 	case runtimes.Systemd:
-		if r.Systemd == nil || r.Docker != nil || r.Kube != nil {
+		if r.Systemd == nil || r.Docker != nil {
 			return fmt.Errorf("a systemd reference names a unit only")
 		}
 		return validate.UnitName(r.Systemd.Unit)
 	case runtimes.Docker:
-		if r.Docker == nil || r.Systemd != nil || r.Kube != nil {
+		if r.Docker == nil || r.Systemd != nil {
 			return fmt.Errorf("a docker reference names a container only")
 		}
 		if p := r.Docker.Project; p != "" {

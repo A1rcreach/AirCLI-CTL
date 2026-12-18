@@ -172,22 +172,37 @@
 | `identity.account.unbind` | admin-only | 写 | `{name}` |
 | `identity.login` | anonymous | 写 敏感 | `{account, password, totp}` |
 | `identity.logout` | anonymous | 写 敏感 | `{token}` |
-| `identity.oidc.authorize` | self | 写 | `{client_id, redirect_uri, scope, state, nonce, code_challenge, code_challenge_method}` |
-| `identity.oidc.client.create` | admin-only | 写 | `{id, sign_alg, redirect_uris, account, public, note}` |
-| `identity.oidc.client.delete` | admin-only | 写 | `{name}` |
-| `identity.oidc.client.list` | admin-only |  | `{}` |
-| `identity.oidc.discovery` | anonymous |  | `{}` |
-| `identity.oidc.jwks` | anonymous |  | `{}` |
-| `identity.oidc.key.list` | admin-only |  | `{alg}` |
-| `identity.oidc.key.rotate` | admin-only | 写 | `{alg}` |
-| `identity.oidc.token` | anonymous | 写 敏感 | `{grant_type, code, redirect_uri, code_verifier, client_id, client_secret, scope}` |
 | `identity.passwd` | owner-or-admin | 写 敏感 | `{account, password}` |
 | `identity.session.list` | owner-or-admin |  | `{account}` |
 | `identity.session.revoke` | owner-or-admin | 写 | `{id}` |
 | `identity.session.revoke_all` | admin-only | 写 | `{account}` |
+| `identity.token.create` | self | 写 | `{name, ops, nodes, services, expires_in_seconds}` |
+| `identity.token.list` | owner-or-admin |  | `{account}` |
+| `identity.token.revoke` | owner-or-admin | 写 | `{id}` |
 | `identity.totp.begin` | self | 写 | `{}` |
 | `identity.totp.confirm` | self | 写 敏感 | `{code}` |
 | `identity.totp.disable` | owner-or-admin | 写 敏感 | `{account, code}` |
+| `jit.grant.list` | admin-only |  | `{node_id}` |
+| `jit.grant.request` | admin-only | 写 | `{node_id, host_user, reason, ttl_seconds}` |
+| `jit.grant.revoke` | admin-only | 写 | `{id}` |
+| `node.telemetry.latest` | admin-only |  | `{}` |
+| `node.telemetry.series` | admin-only |  | `{node_id, since}` |
+| `node.telemetry.traffic` | admin-only |  | `{month}` |
+| `service.ext.docker.compose.down` | role-write | 写 | `{service}` |
+| `service.ext.docker.compose.pull` | role-write | 写 | `{service}` |
+| `service.ext.docker.compose.up` | role-write | 写 | `{service}` |
+| `sso.account.create` | admin-only | 写 敏感 | `{username, display_name, email, password, groups}` |
+| `sso.account.delete` | admin-only | 写 | `{name}` |
+| `sso.account.groups.set` | admin-only | 写 | `{username, groups}` |
+| `sso.account.list` | admin-only |  | `{}` |
+| `sso.key.rotate` | admin-only | 写 | `{}` |
+| `sso.oidc.client.create` | admin-only | 写 | `{id, sign_alg, redirect_uris, public, note}` |
+| `sso.oidc.client.delete` | admin-only | 写 | `{name}` |
+| `sso.oidc.client.list` | admin-only |  | `{}` |
+| `sso.oidc.key.list` | admin-only |  | `{alg}` |
+| `sso.oidc.key.rotate` | admin-only | 写 | `{alg}` |
+| `sso.session.list` | admin-only |  | `{}` |
+| `sso.session.revoke` | admin-only | 写 | `{id_hash}` |
 | `identity.whoami` | self |  | `{}` |
 | `node.desired.ack` | internal | 写 | `{node_id, generation, ok, error}` |
 | `node.desired.get` | internal |  | `{node_id}` |

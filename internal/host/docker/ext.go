@@ -314,7 +314,7 @@ func (b *Backend) ExtUndoOf(ctx context.Context, r *spi.Ref, name string, params
 			return nil, err
 		}
 		return b.composeUndoOf(ctx, p, params)
-	case extComposeRebuild:
+	case extComposeRebuild, extComposePull, extComposeUp, extComposeDown:
 		if _, err := composeRef(r); err != nil {
 			return nil, err
 		}
@@ -397,15 +397,23 @@ func (b *Backend) ExtAct(ctx context.Context, r *spi.Ref, name string, params []
 		return nil, b.backup(ctx, r, params)
 	case extRestore:
 		return b.restoreArchive(ctx, r, params)
-	case extComposeWrite, extComposeRebuild:
+	case extComposeWrite, extComposeRebuild, extComposePull, extComposeUp, extComposeDown:
 		p, err := composeRef(r)
 		if err != nil {
 			return nil, err
 		}
-		if name == extComposeWrite {
+		switch name {
+		case extComposeWrite:
 			return nil, b.composeAct(ctx, p, params)
+		case extComposeRebuild:
+			return nil, b.composeRebuild(ctx, p)
+		case extComposePull:
+			return nil, b.composePull(ctx, p)
+		case extComposeUp:
+			return nil, b.composeUp(ctx, p)
+		default:
+			return nil, b.composeDown(ctx, p)
 		}
-		return nil, b.composeRebuild(ctx, p)
 	case extPause, extUnpause, extKill, extLogsClear, extRemove, extPurge, extRecreate, extCreate:
 		c, err := object(r, name)
 		if err != nil {
@@ -644,6 +652,8 @@ func (b *Backend) ExtDone(ctx context.Context, r *spi.Ref, name string, params [
 			return false, err
 		}
 		return b.rebuilt(ctx, p)
+	case extComposePull, extComposeUp, extComposeDown:
+		return false, nil
 	case extKill, extLogsClear, extRemove, extPurge, extRecreate:
 		c, err := object(r, name)
 		if err != nil {

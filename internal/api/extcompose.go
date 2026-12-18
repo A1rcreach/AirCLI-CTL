@@ -9,6 +9,9 @@ const (
 	ExtDockerComposeFiles   = "compose.files"
 	ExtDockerComposeWrite   = "compose.write"
 	ExtDockerComposeRebuild = "compose.rebuild"
+	ExtDockerComposePull    = "compose.pull"
+	ExtDockerComposeUp      = "compose.up"
+	ExtDockerComposeDown    = "compose.down"
 )
 
 // ComposeMaxFile bounds one compose file (bytes).

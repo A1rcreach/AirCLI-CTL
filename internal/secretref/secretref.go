@@ -50,3 +50,43 @@ func (r Ref) String() string { return scheme + r.Name }
 func VersionPath(dir string, r Ref, v int) string {
 	return path.Join(dir, r.Name, strconv.Itoa(v)+".cred")
 }
+
+var refScanRe = regexp.MustCompile(regexp.QuoteMeta(scheme) + `([a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)?)`)
+
+// ExtractRefs returns all unique secret://<name> references in raw text.
+func ExtractRefs(raw string) []string {
+	matches := refScanRe.FindAllStringSubmatch(raw, -1)
+	if len(matches) == 0 {
+		return nil
+	}
+	seen := map[string]struct{}{}
+	var out []string
+	for _, m := range matches {
+		if _, ok := seen[m[1]]; !ok {
+			seen[m[1]] = struct{}{}
+			out = append(out, m[1])
+		}
+	}
+	return out
+}
+
+// ResolveText replaces secret://<name> references in raw using resolve.
+func ResolveText(raw string, resolve func(name string) (string, error)) (string, error) {
+	var firstErr error
+	out := refScanRe.ReplaceAllStringFunc(raw, func(match string) string {
+		if firstErr != nil {
+			return match
+		}
+		name := strings.TrimPrefix(match, scheme)
+		val, err := resolve(name)
+		if err != nil {
+			firstErr = err
+			return match
+		}
+		return val
+	})
+	if firstErr != nil {
+		return "", firstErr
+	}
+	return out, nil
+}

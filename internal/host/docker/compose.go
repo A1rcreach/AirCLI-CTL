@@ -47,11 +47,14 @@ const (
 	extComposeFiles   = "compose.files"
 	extComposeWrite   = "compose.write"
 	extComposeRebuild = "compose.rebuild"
+	extComposePull    = "compose.pull"
+	extComposeUp      = "compose.up"
+	extComposeDown    = "compose.down"
 )
 
 // ComposeExtensions are the extensions of a compose project service;
 // ObjectExtensions those of a single container.
-var ComposeExtensions = []string{extComposeShow, extComposeFiles, extComposeWrite, extComposeRebuild}
+var ComposeExtensions = []string{extComposeShow, extComposeFiles, extComposeWrite, extComposeRebuild, extComposePull, extComposeUp, extComposeDown}
 
 // Reasons a compose capability is not offered.
 const (
@@ -182,24 +185,10 @@ func composeNative(project string, ms []member) *spi.ComposeNative {
 	return n
 }
 
-// isForbiddenHostPath reports whether p targets a sensitive OS root,
-// runtime socket directory, or AirCreach's own .airctl tree.
+// isForbiddenHostPath delegates to composeyaml.IsForbiddenHostPath so there is
+// a single source of truth for forbidden host bind paths.
 func isForbiddenHostPath(p string) bool {
-	if !filepath.IsAbs(p) || filepath.Clean(p) != p {
-		return true
-	}
-	if p == "/" {
-		return true
-	}
-	if strings.Contains(p, "/.airctl/") || strings.HasSuffix(p, "/.airctl") {
-		return true
-	}
-	for _, sys := range []string{"/etc", "/root", "/boot", "/dev", "/proc", "/sys", "/run", "/var/run", "/usr", "/bin", "/sbin", "/lib", "/lib64"} {
-		if p == sys || strings.HasPrefix(p, sys+"/") {
-			return true
-		}
-	}
-	return false
+	return !filepath.IsAbs(p) || filepath.Clean(p) != p || composeyaml.IsForbiddenHostPath(p)
 }
 
 // configFiles are the files a project was brought up from (safe absolute
@@ -284,6 +273,9 @@ func (b *Backend) describeProject(o spi.Observation) spi.Capabilities {
 var PodmanComposeOff = map[string]string{
 	extComposeWrite:   "podman: compose projects are read-only (podman-compose and docker-compose label them differently)",
 	extComposeRebuild: "podman: compose projects are read-only (podman-compose and docker-compose label them differently)",
+	extComposePull:    "podman: compose projects are read-only (podman-compose and docker-compose label them differently)",
+	extComposeUp:      "podman: compose projects are read-only (podman-compose and docker-compose label them differently)",
+	extComposeDown:    "podman: compose projects are read-only (podman-compose and docker-compose label them differently)",
 }
 
 // actProject starts the members that do not run (by service), stops
@@ -646,6 +638,42 @@ func (b *Backend) composeRebuild(ctx context.Context, project string) error {
 		rebuilt = append(rebuilt, name)
 	}
 	return nil
+}
+
+func (b *Backend) composePull(ctx context.Context, project string) error {
+	ms, err := b.members(ctx, project)
+	if err != nil {
+		return err
+	}
+	if len(ms) == 0 {
+		return fault.New(fault.NotFound, "compose project %s: %s", project, NoProject)
+	}
+	seen := map[string]struct{}{}
+	for _, m := range ms {
+		img := strings.TrimSpace(m.a.Config.Image)
+		if img == "" {
+			continue
+		}
+		if _, ok := seen[img]; ok {
+			continue
+		}
+		seen[img] = struct{}{}
+		raw, _ := json.Marshal(struct {
+			Image string `json:"image"`
+		}{Image: img})
+		if err := b.ExtLong(ctx, extImagePull, raw, nil, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (b *Backend) composeUp(ctx context.Context, project string) error {
+	return b.actProject(ctx, project, spi.ActStart)
+}
+
+func (b *Backend) composeDown(ctx context.Context, project string) error {
+	return b.actProject(ctx, project, spi.ActStop)
 }
 
 func orNone(names []string) string {

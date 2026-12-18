@@ -1,0 +1,183 @@
+// Package nftables renders and atomically applies allowlist-based nftables
+// policies with anti-lockout safety floors and a 60-second local auto-rollback
+// timer if the caller does not confirm connectivity.
+package nftables
+
+import (
+	"context"
+	"fmt"
+	"net/netip"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
+)
+
+const DefaultConfirmWindow = 60 * time.Second
+
+// Rule is one allowlist firewall rule.
+type Rule struct {
+	Proto      string `json:"proto"`
+	Port       int    `json:"port"`
+	SourceCIDR string `json:"source_cidr"`
+	Action     string `json:"action"`
+}
+
+// FloorConfig names protected ports that cannot be dropped.
+type FloorConfig struct {
+	SSHPort int
+	HubPort int
+}
+
+// ValidateRules verifies syntax and anti-lockout safety floors.
+func ValidateRules(rules []Rule, floor FloorConfig) error {
+	sshPort := floor.SSHPort
+	if sshPort == 0 {
+		sshPort = 22
+	}
+	for _, r := range rules {
+		if r.Proto != "tcp" && r.Proto != "udp" {
+			return fault.New(fault.Invalid, "firewall proto must be tcp or udp")
+		}
+		if r.Port < 1 || r.Port > 65535 {
+			return fault.New(fault.Invalid, "firewall port %d out of range", r.Port)
+		}
+		if r.Action != "accept" && r.Action != "drop" {
+			return fault.New(fault.Invalid, "firewall action must be accept or drop")
+		}
+		if strings.ContainsAny(r.SourceCIDR, ";|\n\r{}") {
+			return fault.New(fault.Invalid, "unsafe characters in source_cidr")
+		}
+		if r.SourceCIDR != "" {
+			pfx, err := netip.ParsePrefix(r.SourceCIDR)
+			if err != nil {
+				return fault.New(fault.Invalid, "invalid source_cidr %q: %v", r.SourceCIDR, err)
+			}
+			if r.Action == "drop" && pfx.Addr().IsLoopback() {
+				return fault.New(fault.SafetyCheck, "cannot drop loopback traffic (%s)", r.SourceCIDR)
+			}
+		}
+		if r.Action == "drop" && r.Proto == "tcp" {
+			if r.Port == sshPort {
+				return fault.New(fault.SafetyCheck, "cannot drop SSH port %d", sshPort)
+			}
+			if floor.HubPort > 0 && r.Port == floor.HubPort {
+				return fault.New(fault.SafetyCheck, "cannot drop Hub tunnel port %d", floor.HubPort)
+			}
+		}
+	}
+	return nil
+}
+
+// Render builds an atomic nftables script for table inet airctl.
+func Render(rules []Rule, floor FloorConfig) (string, error) {
+	if err := ValidateRules(rules, floor); err != nil {
+		return "", err
+	}
+	sshPort := floor.SSHPort
+	if sshPort == 0 {
+		sshPort = 22
+	}
+	var b strings.Builder
+	b.WriteString("table inet airctl\n")
+	b.WriteString("delete table inet airctl\n")
+	b.WriteString("table inet airctl {\n")
+	b.WriteString("  chain input {\n")
+	b.WriteString("    type filter hook input priority 0; policy drop;\n")
+	b.WriteString("    iifname \"lo\" accept\n")
+	b.WriteString("    ct state established,related accept\n")
+	fmt.Fprintf(&b, "    tcp dport %d accept\n", sshPort)
+	if floor.HubPort > 0 {
+		fmt.Fprintf(&b, "    tcp dport %d accept\n", floor.HubPort)
+	}
+	for _, r := range rules {
+		if r.SourceCIDR != "" {
+			pfx, _ := netip.ParsePrefix(r.SourceCIDR)
+			family := "ip"
+			if pfx.Addr().Is6() {
+				family = "ip6"
+			}
+			fmt.Fprintf(&b, "    %s saddr %s %s dport %d %s\n", family, pfx.String(), r.Proto, r.Port, r.Action)
+		} else {
+			fmt.Fprintf(&b, "    %s dport %d %s\n", r.Proto, r.Port, r.Action)
+		}
+	}
+	b.WriteString("  }\n}\n")
+	return b.String(), nil
+}
+
+// Manager applies nftables policies with an automatic 60-second rollback timer.
+type Manager struct {
+	ConfirmWindow time.Duration
+	RunNFT        func(ctx context.Context, script string) error
+
+	mu         sync.Mutex
+	active     string
+	pending    string
+	timer      *time.Timer
+	rollbacked int
+}
+
+func (m *Manager) applyScript(ctx context.Context, script string) error {
+	if m.RunNFT != nil {
+		return m.RunNFT(ctx, script)
+	}
+	_, err := execx.Run(ctx, []string{"nft", "-f", "-"}, execx.Options{Stdin: []byte(script)})
+	return err
+}
+
+// Apply renders and applies rules, arming a local rollback timer to restore the
+// previous ruleset unless Confirm is called within ConfirmWindow (default 60s).
+func (m *Manager) Apply(ctx context.Context, rules []Rule, floor FloorConfig) error {
+	script, err := Render(rules, floor)
+	if err != nil {
+		return err
+	}
+	if err := m.applyScript(ctx, script); err != nil {
+		return err
+	}
+	win := m.ConfirmWindow
+	if win <= 0 {
+		win = DefaultConfirmWindow
+	}
+	m.mu.Lock()
+	if m.timer != nil {
+		m.timer.Stop()
+	}
+	prev := m.active
+	m.pending = script
+	m.timer = time.AfterFunc(win, func() {
+		m.mu.Lock()
+		if m.pending != script {
+			m.mu.Unlock()
+			return
+		}
+		m.pending = ""
+		m.rollbacked++
+		m.mu.Unlock()
+		if prev == "" {
+			prev = "delete table inet airctl\n"
+		}
+		_ = m.applyScript(context.Background(), prev)
+	})
+	m.mu.Unlock()
+	return nil
+}
+
+// Confirm commits the pending ruleset and cancels the auto-rollback timer.
+func (m *Manager) Confirm() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.pending == "" {
+		return false
+	}
+	if m.timer != nil {
+		m.timer.Stop()
+		m.timer = nil
+	}
+	m.active = m.pending
+	m.pending = ""
+	return true
+}

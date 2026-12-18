@@ -145,8 +145,10 @@ func (g GatewayConfig) GatewayDir() string {
 // ACMEConfig is the ACME directory (an https URL) and the account's
 // contact URLs (mailto:…).
 type ACMEConfig struct {
-	Directory string   `json:"directory"`
-	Contact   []string `json:"contact,omitempty"`
+	Directory     string   `json:"directory"`
+	Contact       []string `json:"contact,omitempty"`
+	DNS01Endpoint string   `json:"dns01_endpoint,omitempty"`
+	DNS01Token    string   `json:"dns01_token,omitempty"`
 }
 
 // RemoteCLIConfig is the remote CLI entry: a TCP listener on any address

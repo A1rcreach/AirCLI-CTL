@@ -3,9 +3,12 @@ package acme
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -17,13 +20,28 @@ type WebhookDNS01 struct {
 	Client   *http.Client
 }
 
+// TXTDigest computes the RFC 8555 §8.4 DNS-01 TXT record value for keyAuth
+// (base64url without padding of SHA-256(keyAuth)). If keyAuth is already a
+// 43-char base64url digest without '.', it is returned as-is.
+func TXTDigest(keyAuth string) string {
+	if !strings.Contains(keyAuth, ".") && len(keyAuth) == 43 {
+		return keyAuth
+	}
+	sum := sha256.Sum256([]byte(keyAuth))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
 func (w *WebhookDNS01) post(ctx context.Context, action, domain, keyAuth string) error {
 	if w.Endpoint == "" {
 		return fmt.Errorf("dns01 webhook endpoint empty")
 	}
+	cleanDomain := strings.TrimPrefix(domain, "*.")
+	txt := TXTDigest(keyAuth)
 	body, _ := json.Marshal(map[string]string{
 		"action":   action,
-		"domain":   domain,
+		"domain":   cleanDomain,
+		"fqdn":     "_acme-challenge." + cleanDomain,
+		"txt":      txt,
 		"key_auth": keyAuth,
 	})
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.Endpoint, bytes.NewReader(body))

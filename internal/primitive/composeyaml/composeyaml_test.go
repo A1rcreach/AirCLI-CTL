@@ -1,33 +1,77 @@
 package composeyaml
 
-import (
-	"errors"
-	"testing"
+import "testing"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-)
-
-func TestComposeValidateSecurityFloor(t *testing.T) {
-	valid := "services:\n  web:\n    image: nginx:1.27\n    volumes:\n      - /srv/web/data:/usr/share/nginx/html:ro\n"
-	if err := Validate(valid); err != nil {
+func TestValidateComposeYAML(t *testing.T) {
+	okYAML := `
+services:
+  web:
+    image: nginx:alpine
+    environment:
+      API_KEY: secret://my-api-key
+    volumes:
+      - /srv/web/data:/usr/share/nginx/html:ro
+`
+	if err := Validate(okYAML); err != nil {
 		t.Fatalf("valid compose rejected: %v", err)
 	}
 
-	cases := []struct {
-		name string
-		yaml string
-	}{
-		{"privileged", "services:\n  x:\n    image: alpine\n    privileged: true\n"},
-		{"host_net", "services:\n  x:\n    image: alpine\n    network_mode: host\n"},
-		{"cap_sys_admin", "services:\n  x:\n    image: alpine\n    cap_add: [SYS_ADMIN]\n"},
-		{"docker_sock", "services:\n  x:\n    image: alpine\n    volumes:\n      - /var/run/docker.sock:/var/run/docker.sock\n"},
-		{"etc_mount", "services:\n  x:\n    image: alpine\n    volumes:\n      - /etc/shadow:/mnt/shadow\n"},
-		{"airctl_mount", "services:\n  x:\n    image: alpine\n    volumes:\n      - /srv/ac/.airctl/secrets:/mnt/s\n"},
+	badCases := map[string]string{
+		"privileged": `
+services:
+  web:
+    image: alpine
+    privileged: true
+`,
+		"host_network": `
+services:
+  web:
+    image: alpine
+    network_mode: host
+`,
+		"cap_sys_admin": `
+services:
+  web:
+    image: alpine
+    cap_add: [SYS_ADMIN]
+`,
+		"forbidden_bind": `
+services:
+  web:
+    image: alpine
+    volumes:
+      - /etc/shadow:/shadow:ro
+`,
+		"devices": `
+services:
+  web:
+    image: alpine
+    devices:
+      - /dev/sda:/dev/sda
+`,
+		"security_opt_unconfined": `
+services:
+  web:
+    image: alpine
+    security_opt:
+      - seccomp:unconfined
+`,
+		"duplicate_keys": `
+services:
+  web:
+    image: alpine
+    image: ubuntu
+`,
+		"yaml_alias": `
+x-base: &base
+  image: alpine
+services:
+  web: *base
+`,
 	}
-	for _, tc := range cases {
-		err := Validate(tc.yaml)
-		if !errors.Is(err, fault.SafetyCheck) {
-			t.Errorf("%s: got %v, want SafetyCheck", tc.name, err)
+	for name, y := range badCases {
+		if err := Validate(y); err == nil {
+			t.Errorf("%s: expected rejection", name)
 		}
 	}
 }

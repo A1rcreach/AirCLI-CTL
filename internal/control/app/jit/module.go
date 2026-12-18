@@ -4,9 +4,12 @@ package jit
 
 import (
 	"context"
+	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	djit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/jit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
@@ -25,6 +28,31 @@ type Module struct {
 	Env       module.Env
 	Store     port.UnitOfWork[Repo]
 	Escalator Escalator
+}
+
+func (m *Module) Name() string { return "jit" }
+
+func (m *Module) Ops() []module.OpDef {
+	kind := module.Kind(policy.Node)
+	return []module.OpDef{
+		{Op: api.OpJITGrantRequest, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opRequest},
+		{Op: api.OpJITGrantRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opRevoke},
+		{Op: api.OpJITGrantList, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: m.opList},
+	}
+}
+
+// Run ticks every 10s to revoke expired JIT grants.
+func (m *Module) Run(ctx context.Context) {
+	t := time.NewTicker(10 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			_, _ = m.SweepExpired(ctx)
+		}
+	}
 }
 
 // RequestGrant validates, persists, and activates a temporary JIT grant.
@@ -122,4 +150,65 @@ func (m *Module) SweepExpired(ctx context.Context) (int, error) {
 		}
 	}
 	return count, nil
+}
+
+// RevokeOnDisconnect revokes all active grants for (nodeID, account) when a
+// JIT terminal WebSocket disconnects.
+func (m *Module) RevokeOnDisconnect(ctx context.Context, nodeID, account string) error {
+	var list []djit.Grant
+	if err := m.Store.Read(ctx, func(r Repo) error {
+		var err error
+		list, err = r.JITGrantList(nodeID)
+		return err
+	}); err != nil {
+		return err
+	}
+	for _, g := range list {
+		if g.State == djit.StateActive && g.Account == account {
+			_ = m.RevokeGrant(ctx, g.ID)
+		}
+	}
+	return nil
+}
+
+func toGrantInfo(g djit.Grant) api.JITGrantInfo {
+	return api.JITGrantInfo{
+		ID: g.ID, NodeID: g.NodeID, Account: g.Account, HostUser: g.HostUser,
+		Reason: g.Reason, State: string(g.State), TTLSeconds: g.TTLSeconds,
+		GrantedAt: g.GrantedAt, ExpiresAt: g.ExpiresAt, RevokedAt: g.RevokedAt,
+	}
+}
+
+func (m *Module) opRequest(c *module.Call) (any, error) {
+	p := c.Params.(*api.JITGrantRequestParams)
+	g, err := m.RequestGrant(c.Ctx, p.NodeID, c.Caller.User, p.HostUser, p.Reason, p.TTLSeconds)
+	if err != nil {
+		return nil, err
+	}
+	return toGrantInfo(g), nil
+}
+
+func (m *Module) opRevoke(c *module.Call) (any, error) {
+	p := c.Params.(*api.JITGrantRevokeParams)
+	if err := m.RevokeGrant(c.Ctx, p.ID); err != nil {
+		return nil, err
+	}
+	return api.OpResult{}, nil
+}
+
+func (m *Module) opList(c *module.Call) (any, error) {
+	p := c.Params.(*api.JITGrantListParams)
+	var list []djit.Grant
+	if err := m.Store.Read(c.Ctx, func(r Repo) error {
+		var err error
+		list, err = r.JITGrantList(p.NodeID)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	out := make([]api.JITGrantInfo, 0, len(list))
+	for _, g := range list {
+		out = append(out, toGrantInfo(g))
+	}
+	return out, nil
 }

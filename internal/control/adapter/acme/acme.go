@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -22,6 +23,8 @@ import (
 type Client struct {
 	// HTTP is the client for the ACME server (nil: a 30s timeout client).
 	HTTP *http.Client
+	// DNS01 optionally provisions _acme-challenge TXT records for wildcard/dns-01 orders.
+	DNS01 port.DNS01Provider
 }
 
 func (c Client) client(dir string, key crypto.Signer, kid string) *xacme.Client {
@@ -63,25 +66,47 @@ func (c Client) Issue(ctx context.Context, dir string, key crypto.Signer, kid st
 		if z.Status == xacme.StatusValid {
 			continue
 		}
-		var ch *xacme.Challenge
+		var httpCh, dnsCh *xacme.Challenge
 		for _, x := range z.Challenges {
-			if x.Type == "http-01" {
-				ch = x
+			switch x.Type {
+			case "http-01":
+				httpCh = x
+			case "dns-01":
+				dnsCh = x
 			}
 		}
-		if ch == nil {
-			return "", fmt.Errorf("acme authorization for %s offers no http-01 challenge", z.Identifier.Value)
+		wantDNS := c.DNS01 != nil && dnsCh != nil && (strings.HasPrefix(z.Identifier.Value, "*.") || httpCh == nil)
+		if wantDNS {
+			txt, err := cl.DNS01ChallengeRecord(dnsCh.Token)
+			if err != nil {
+				return "", err
+			}
+			if err := c.DNS01.Present(ctx, z.Identifier.Value, txt); err != nil {
+				return "", fmt.Errorf("dns-01 present for %s: %w", z.Identifier.Value, err)
+			}
+			_, err = cl.Accept(ctx, dnsCh)
+			if err == nil {
+				_, err = cl.WaitAuthorization(ctx, z.URI)
+			}
+			_ = c.DNS01.CleanUp(context.WithoutCancel(ctx), z.Identifier.Value, txt)
+			if err != nil {
+				return "", fmt.Errorf("acme dns-01 challenge for %s: %w", z.Identifier.Value, err)
+			}
+			continue
 		}
-		ka, err := cl.HTTP01ChallengeResponse(ch.Token)
+		if httpCh == nil {
+			return "", fmt.Errorf("acme authorization for %s offers no supported challenge", z.Identifier.Value)
+		}
+		ka, err := cl.HTTP01ChallengeResponse(httpCh.Token)
 		if err != nil {
 			return "", err
 		}
-		r.Put(ch.Token, ka)
-		_, err = cl.Accept(ctx, ch)
+		r.Put(httpCh.Token, ka)
+		_, err = cl.Accept(ctx, httpCh)
 		if err == nil {
 			_, err = cl.WaitAuthorization(ctx, z.URI)
 		}
-		r.Remove(ch.Token)
+		r.Remove(httpCh.Token)
 		if err != nil {
 			return "", fmt.Errorf("acme challenge for %s: %w", z.Identifier.Value, err)
 		}

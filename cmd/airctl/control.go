@@ -89,7 +89,11 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 	var acmeDir string
 	var acmeContact []string
 	if cfg.ACME != nil {
-		acme, acmeDir, acmeContact = acmeclient.Client{}, cfg.ACME.Directory, cfg.ACME.Contact
+		var dns01 port.DNS01Provider
+		if cfg.ACME.DNS01Endpoint != "" {
+			dns01 = &acmeclient.WebhookDNS01{Endpoint: cfg.ACME.DNS01Endpoint, Token: cfg.ACME.DNS01Token}
+		}
+		acme, acmeDir, acmeContact = acmeclient.Client{DNS01: dns01}, cfg.ACME.Directory, cfg.ACME.Contact
 	}
 	var gateway port.Gateway
 	var process port.GatewayProcess

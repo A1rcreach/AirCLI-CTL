@@ -31,6 +31,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/events"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/feed"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/jit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
@@ -138,9 +139,11 @@ type App struct {
 	SSO *sso.Module
 	// Telemetry is the real-time host telemetry ring buffer hub.
 	Telemetry *telemetry.Hub
-	link      machine.Link
-	finish    map[string]module.Finisher // the Finisher of each pending change kind
-	log       *slog.Logger
+	// JIT manages time-bounded privilege escalation grants.
+	JIT    *jit.Module
+	link   machine.Link
+	finish map[string]module.Finisher // the Finisher of each pending change kind
+	log    *slog.Logger
 }
 
 // Head is the newest seq of the audit chain (0 when empty).
@@ -273,7 +276,8 @@ func Build(d Deps) (*App, error) {
 		}, topic+":"+nodeID)
 	}
 	nodeMod.Telemetry = telemHub.Ingest
-	modules := []module.Module{id, ssoMod, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod, disc, telemHub}
+	jitMod := &jit.Module{Env: env, Store: View(d.Store, func(tx port.Tx) jit.Repo { return tx })}
+	modules := []module.Module{id, ssoMod, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod, disc, telemHub, jitMod}
 	ops, err := Ops(modules...)
 	if err != nil {
 		return nil, err
@@ -298,7 +302,7 @@ func Build(d Deps) (*App, error) {
 	}
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: handlers,
 		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, Discovery: disc, log: d.Log, Monitor: mon, Node: nodeMod, SSO: ssoMod, Telemetry: telemHub}, nil
+	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, Discovery: disc, log: d.Log, Monitor: mon, Node: nodeMod, SSO: ssoMod, Telemetry: telemHub, JIT: jitMod}, nil
 }
 
 // configured collects the configuration items of the modules that

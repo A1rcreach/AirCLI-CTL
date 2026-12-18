@@ -287,9 +287,9 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 短路，默认拒绝：
 1. op 不在内置类别表 → `builtin/deny`（启动自检保证不会发生）。
 2. `Internal` → 拒绝（只由控制服务自己或本机 root 经内部通道发出，从不代账号）。
-3. `Entry` → `builtin/entry`，Scope=public：入口在认出账号之前的表单（`identity.login`、`identity.logout`、`identity.oidc.discovery`/`jwks`/`token`），匿名也可以。
+3. `Entry` → `builtin/entry`，Scope=public：入口在认出账号之前的表单（`identity.login`、`identity.logout`），匿名也可以。
 4. 没有登录的账号（主体账号名为空）→ 拒绝。
-5. `Self` → `builtin/self`，Scope=own：只作用于调用者自己的操作（`identity.whoami`、`identity.totp.begin`/`confirm`、`identity.oidc.authorize`、`notify.list`/`count`、`access.explain`），任何已登录账号都可以，永远不能写进角色规则（`CheckRules` 拒绝，archtest `TestSelfOpsNeverInRoles`）。
+5. `Self` → `builtin/self`，Scope=own：只作用于调用者自己的操作（`identity.whoami`、`identity.totp.begin`/`confirm`、`identity.token.create`、`notify.list`/`count`、`access.explain`），任何已登录账号都可以，永远不能写进角色规则（`CheckRules` 拒绝，archtest `TestSelfOpsNeverInRoles`）。
 6. 是否 admin：主体的角色里有内置角色 `admin`（root 在本机连接上固定为 `admin`）→ `builtin/admin`，Scope=full。角色是授权器在判断的读事务里从 ctl.db 读出的（见 2.4），求值器不看主机账号、用户组或 uid。
 7. `OwnerOrAdmin`：Owner==User（或绑定的主机账号）→ `builtin/self`；否则拒绝。
 8. 主体没有任何角色 → `no-role` 拒绝。
@@ -764,11 +764,11 @@ type Spec struct {
 
 ### 7.2 身份 `internal/control/app/identity`（控制面 L4.1，控制服务）
 
-- 契约：拥有 `IdentityRepo`（ctl.db 表 `identity_accounts`、`access_assignments`、`identity_sessions`）与 `OIDCRepo`（ctl.db 表 `identity_oidc_keys`、`identity_oidc_clients`、`identity_oidc_codes`）；纯逻辑在 `control/domain/identity`（TOTP、锁定规则）与 `control/domain/oidc`（EdDSA、ES256、RS256 三种 JWT 与 JWKS、PKCE、重定向 URI 规则、发现文档）；密钥对由 `port.SigningKeys` 生成，私钥统一编成 PKCS #8，经 `port.Sealer`（控制服务主密钥，AES-256-GCM，附加数据绑定表 `identity_oidc_keys`、行 kid 与算法）加密入库；需要通知收件箱、角色表（分配角色时校验角色存在）、`settings.reader`（读 `identity.oidc.rotation_grace_seconds`，每次判断都现读）；向其它模块提供账号解析与通知受众（admins 与 role:<名>）的成员查询；订阅 `user` 事件（主机账号删除 → 解除绑定）。
+- 契约：拥有 `IdentityRepo`（ctl.db 表 `identity_accounts`、`access_assignments`、`identity_sessions`、`identity_api_tokens`）；纯逻辑在 `control/domain/identity`（TOTP、锁定规则）；业务 SSO 与 OIDC IdP 已彻底隔离至 `control/app/sso`（表 `sso_accounts`、`sso_sessions`、`sso_keys`、`sso_verify_keys`、`sso_oidc_keys`、`sso_oidc_clients`、`sso_oidc_codes`，仅由管理员通过 `sso.account.*`/`sso.session.*`/`sso.key.*`/`sso.oidc.*` 管理）；需要通知收件箱、角色表（分配角色时校验角色存在）、`settings.reader`；向其它模块提供账号解析与通知受众（admins 与 role:<名>）的成员查询；订阅 `user` 事件（主机账号删除 → 解除绑定）。
 - **独立账号库**：账号与主机账号、用户组、uid 规则无关。每个账号有零到多个角色（内置 `admin`/`member` 或 `control/app/policy` 定义的自定义角色，`identity account role add/remove`，权限取并集）、可选的绑定主机账号（名字 + uid，绑定时经 `spi.Directory` 查一次，只用于本机 CLI 认人和"本人的主机资源"）、停用标记、argon2id 口令、TOTP 与登录锁定。账号名不能是 `root`、`ctl-service`。
 - **主体解析（各入口换成同一种主体）**：本机 CLI 经 `ctl.sock`，按对端内核 uid 解析（`ResolveUID`）：uid 0 → `root`（角色 `admin`）；其余 uid 必须绑定到一个启用的账号，否则拒绝。带令牌的请求（网页、OIDC、远程 CLI）由 `Bearer` 验令牌换成账号主体：形如 JWT 的是 OIDC 访问令牌（按 `kid` 找密钥并核对 `alg`，验签名、签发者、`aud`、过期、客户端在册；令牌只带 `sub`，不带角色或权限），其余是会话令牌。之后全部交给 `control/app/authz` 一处判断；主机代理不参与，只认 root 与控制服务内部通道。
-- 操作：`identity.whoami`、`identity.login/logout`（只接受控制服务连接）、`identity.passwd`（本人或管理员）、`identity.totp.begin/confirm/disable`、`identity.account.list/create/delete/disable/enable/role.add/role.remove/bind/unbind`（管理员；账号可挂多个角色，权限取并集；`delete`、`disable` 在同一事务里删除该账号全部会话）、`identity.session.list/revoke`（本人或管理员）、`identity.session.revoke_all`（管理员，critical：一次结束某账号的全部会话，账号本身不变）；OIDC：`identity.oidc.discovery/jwks`（公开）、`identity.oidc.authorize`（账号本人，控制台同意页调用）、`identity.oidc.token`（只接受控制服务连接）、`identity.oidc.client.list/create/delete`（`create` 带 `sign_alg`，默认 EdDSA）与 `identity.oidc.key.list/rotate`（管理员；`rotate` 必须指明算法，只轮换该算法）。清扫同时删除过期授权码与宽限期已过的签名密钥，并在启动时补齐三种算法各一把当前密钥。会话有效期来自 `web.session_ttl_seconds`；过期会话由调度器清扫。
-- 验收：未绑定的 uid、停用账号、非控制服务连接登录或带令牌、伪造与过期令牌都被拒；停用或删除账号后会话立即失效；授权码只能兑换一次、PKCE 不符被拒；ID 令牌不能当访问令牌；每种算法的两个流程（授权码、client credentials）都能签发并验证；JWKS 含三种算法的全部有效公钥且 kty/crv/alg/use/kid 正确；各算法独立轮换，旧密钥在宽限期内可验、过期后不可验；改 `identity.oidc.rotation_grace_seconds` 立即生效（缩短即失效、延长恢复未删除的）（单元测试 `TestOIDCJWKSAndDiscovery`、`TestOIDCFlowsPerAlgorithm`、`TestOIDCRotationPerAlgorithm`、`TestOIDCRotationGraceFollowsTheSetting`）；删除客户端或停用账号后其访问令牌立即被拒（单元测试 `TestOIDCProvider`，harness `TestI_OIDCClientCredentials` 用真实 systemd-creds）。
+- 操作：`identity.whoami`、`identity.login/logout`（只接受控制服务连接）、`identity.passwd`（本人或管理员）、`identity.totp.begin/confirm/disable`、`identity.token.create/list/revoke`、`identity.account.list/create/delete/disable/enable/role.add/role.remove/bind/unbind`（管理员；账号可挂多个角色，权限取并集；`delete`、`disable` 在同一事务里删除该账号全部会话）、`identity.session.list/revoke`（本人或管理员）、`identity.session.revoke_all`（管理员，critical：一次结束某账号的全部会话，账号本身不变）；隔离业务 SSO 与 OIDC 由 `sso` 模块提供：`sso.account.*`、`sso.session.*`、`sso.key.rotate`、`sso.oidc.client.list/create/delete`、`sso.oidc.key.list/rotate`（均由管理员操作，HTTP 端点为 `/sso/login`、`/sso/logout`、`/sso/ticket`、`/sso/forward-auth` 与 `/sso/oidc/*`）。会话有效期来自 `web.session_ttl_seconds`；过期会话由调度器清扫。
+- 验收：未绑定的 uid、停用账号、非控制服务连接登录或带令牌、伪造与过期令牌都被拒；停用或删除账号后会话立即失效；SSO 用户无权登录控制面，控制面 API 仅认本地会话或 `actl_` 作用域 API 令牌；SSO OIDC 仅支持授权码 + PKCE S256 与 `/sso/oidc/userinfo`。
 
 ### 7.3 journal `internal/app/journal`（L4.0）
 

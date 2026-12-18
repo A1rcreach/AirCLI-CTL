@@ -95,7 +95,7 @@ func adminCmd() *cobra.Command {
 			})
 		}}
 	rollback.Flags().StringVar(&snap, "snapshot", "", "snapshot id (default: newest)")
-	c.AddCommand(inst, uninstall, rollback, doctorCmd())
+	c.AddCommand(inst, uninstall, rollback, doctorCmd(), adminBackupCmd(), adminRestoreCmd())
 	return c
 }
 

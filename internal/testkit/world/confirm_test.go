@@ -21,6 +21,7 @@ var highRisk = []string{
 	"group.delete", "group.member.remove",
 	"identity.account.bind", "identity.account.delete", "identity.account.disable", "identity.account.role.add", "identity.account.role.remove", "identity.account.unbind",
 	"identity.session.revoke_all",
+	"jit.grant.request", "jit.grant.revoke",
 	"access.role.delete", "access.role.edit", "access.role.reset", "access.role.rollback",
 	"runtime.ext.docker.engine.set", "runtime.ext.docker.image.prune", "runtime.ext.docker.image.remove", "runtime.ext.docker.volume.remove",
 	"secret.delete", "secret.prune",

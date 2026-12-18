@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 14,
-      "loc": 8083
+      "loc": 8168
     },
     {
       "level": 1,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 2639
+      "loc": 2658
     },
     {
       "level": 3,
@@ -65,8 +65,8 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 47,
-      "loc": 18306
+      "packages": 48,
+      "loc": 18721
     },
     {
       "level": 4,
@@ -83,7 +83,7 @@
       ],
       "z": 360,
       "packages": 47,
-      "loc": 33605
+      "loc": 33699
     },
     {
       "level": 5,
@@ -105,7 +105,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 7797
+      "loc": 7862
     },
     {
       "level": 7,
@@ -115,7 +115,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1919
+      "loc": 2185
     }
   ],
   "nodes": [
@@ -127,12 +127,16 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 1774,
-      "testLoc": 827,
+      "loc": 2040,
+      "testLoc": 864,
       "files": [
         {
           "name": "admin.go",
           "loc": 293
+        },
+        {
+          "name": "backup.go",
+          "loc": 259
         },
         {
           "name": "bootstrap.go",
@@ -140,7 +144,7 @@
         },
         {
           "name": "control.go",
-          "loc": 182
+          "loc": 186
         },
         {
           "name": "credexec.go",
@@ -148,7 +152,7 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 347
+          "loc": 350
         },
         {
           "name": "daemon.go",
@@ -232,8 +236,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 304,
-      "y": 128.5,
+      "x": 307.6,
+      "y": 130.1,
       "z": 282
     },
     {
@@ -266,8 +270,8 @@
       ],
       "imports": 10,
       "importedBy": 3,
-      "x": -28.3,
-      "y": 328.8,
+      "x": -28.6,
+      "y": 332.8,
       "z": 282
     },
     {
@@ -278,7 +282,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 6517,
+      "loc": 6562,
       "testLoc": 345,
       "files": [
         {
@@ -311,7 +315,7 @@
         },
         {
           "name": "ext.go",
-          "loc": 466
+          "loc": 469
         },
         {
           "name": "extbackup.go",
@@ -319,7 +323,7 @@
         },
         {
           "name": "extcompose.go",
-          "loc": 82
+          "loc": 85
         },
         {
           "name": "extengine.go",
@@ -336,6 +340,10 @@
         {
           "name": "identity.go",
           "loc": 159
+        },
+        {
+          "name": "jit.go",
+          "loc": 36
         },
         {
           "name": "link.go",
@@ -359,7 +367,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 2419
+          "loc": 2422
         },
         {
           "name": "plan.go",
@@ -415,7 +423,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 50,
+      "importedBy": 51,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -1103,7 +1111,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 4293,
+      "loc": 4356,
       "testLoc": 306,
       "files": [
         {
@@ -1133,6 +1141,10 @@
         {
           "name": "ext.go",
           "loc": 106
+        },
+        {
+          "name": "jit.go",
+          "loc": 63
         },
         {
           "name": "monitor.go",
@@ -1219,16 +1231,16 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package acme is the control service's ACME client (port.ACME) over golang.org/x/crypto/acme (the only package allowed to import it): it registers the account and turns a certificate request into a chain by the RFC 8555 order flow with HTTP-01 challenges.",
-      "loc": 159,
+      "loc": 202,
       "testLoc": 63,
       "files": [
         {
           "name": "acme.go",
-          "loc": 101
+          "loc": 126
         },
         {
           "name": "dns01.go",
-          "loc": 58
+          "loc": 76
         }
       ],
       "external": [
@@ -1236,8 +1248,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -283.4,
-      "y": 74.7,
+      "x": -287.3,
+      "y": 75.6,
       "z": 282
     },
     {
@@ -1261,8 +1273,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -297.7,
-      "y": 104.4,
+      "x": -301.6,
+      "y": 105.3,
       "z": 282
     },
     {
@@ -1291,8 +1303,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": -329.9,
-      "y": 111.7,
+      "x": -333.8,
+      "y": 112.6,
       "z": 282
     },
     {
@@ -1313,8 +1325,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -152.4,
-      "y": -282.6,
+      "x": -154.4,
+      "y": -286,
       "z": 282
     },
     {
@@ -1335,8 +1347,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -188.4,
-      "y": -282.6,
+      "x": -190.4,
+      "y": -286,
       "z": 282
     },
     {
@@ -1357,8 +1369,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": -355.7,
-      "y": 91.2,
+      "x": -359.6,
+      "y": 92.1,
       "z": 282
     },
     {
@@ -1379,8 +1391,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -355.7,
-      "y": 58.2,
+      "x": -359.6,
+      "y": 59.1,
       "z": 282
     },
     {
@@ -1401,8 +1413,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -329.9,
-      "y": 37.6,
+      "x": -333.8,
+      "y": 38.6,
       "z": 282
     },
     {
@@ -1502,8 +1514,8 @@
       ],
       "imports": 16,
       "importedBy": 3,
-      "x": -297.7,
-      "y": 45,
+      "x": -301.6,
+      "y": 45.9,
       "z": 282
     },
     {
@@ -1822,16 +1834,16 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package jit implements time-bounded Just-In-Time privilege escalation grants and automatic expiry revocation.",
-      "loc": 125,
+      "loc": 214,
       "testLoc": 104,
       "files": [
         {
           "name": "module.go",
-          "loc": 125
+          "loc": 214
         }
       ],
-      "imports": 4,
-      "importedBy": 0,
+      "imports": 6,
+      "importedBy": 1,
       "x": 121.7,
       "y": 85.7,
       "z": 372
@@ -2419,12 +2431,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 497,
+      "loc": 502,
       "testLoc": 139,
       "files": [
         {
           "name": "build.go",
-          "loc": 359
+          "loc": 363
         },
         {
           "name": "classes.go",
@@ -2432,7 +2444,7 @@
         },
         {
           "name": "contracts.go",
-          "loc": 40
+          "loc": 41
         },
         {
           "name": "view.go",
@@ -2443,7 +2455,7 @@
           "loc": 34
         }
       ],
-      "imports": 35,
+      "imports": 36,
       "importedBy": 3,
       "x": 316.7,
       "y": -36.8,
@@ -2760,7 +2772,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 30,
+      "importedBy": 31,
       "x": 31.2,
       "y": 4.2,
       "z": 102
@@ -3081,7 +3093,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 3302,
+      "loc": 3304,
       "testLoc": 1679,
       "files": [
         {
@@ -3090,7 +3102,7 @@
         },
         {
           "name": "config.go",
-          "loc": 367
+          "loc": 369
         },
         {
           "name": "daemon.go",
@@ -3384,7 +3396,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 68,
+      "importedBy": 69,
       "x": 38,
       "y": 0,
       "z": 0
@@ -3407,8 +3419,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 274.1,
-      "y": -249.4,
+      "x": 280.8,
+      "y": -252.4,
       "z": 282
     },
     {
@@ -3419,7 +3431,7 @@
       "group": "host",
       "module": "host",
       "doc": "Package docker is the Docker runtime: it reads containers and the engine's inventory, and starts and stops containers, through the Engine API (HTTP over the engine's unix socket), never through the docker command.",
-      "loc": 4826,
+      "loc": 4864,
       "testLoc": 1829,
       "files": [
         {
@@ -3432,7 +3444,7 @@
         },
         {
           "name": "compose.go",
-          "loc": 674
+          "loc": 702
         },
         {
           "name": "engine.go",
@@ -3452,7 +3464,7 @@
         },
         {
           "name": "ext.go",
-          "loc": 1036
+          "loc": 1046
         },
         {
           "name": "hostpaths.go",
@@ -3469,8 +3481,8 @@
       ],
       "imports": 10,
       "importedBy": 2,
-      "x": 266.4,
-      "y": -220.4,
+      "x": 273.7,
+      "y": -223.6,
       "z": 282
     },
     {
@@ -3495,8 +3507,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 245.1,
-      "y": -199.1,
+      "x": 254,
+      "y": -201.4,
       "z": 282
     },
     {
@@ -3521,8 +3533,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 216.1,
-      "y": -191.4,
+      "x": 226.2,
+      "y": -190.8,
       "z": 282
     },
     {
@@ -3543,8 +3555,30 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 187.1,
-      "y": -199.1,
+      "x": 196.8,
+      "y": -194.4,
+      "z": 282
+    },
+    {
+      "id": "internal/host/nftables",
+      "layer": "L3b SPI 默认实现",
+      "level": 3,
+      "sub": 1,
+      "group": "host",
+      "module": "host",
+      "doc": "Package nftables renders and atomically applies allowlist-based nftables policies with anti-lockout safety floors and a 60-second local auto-rollback timer if the caller does not confirm connectivity.",
+      "loc": 183,
+      "testLoc": 67,
+      "files": [
+        {
+          "name": "nftables.go",
+          "loc": 183
+        }
+      ],
+      "imports": 2,
+      "importedBy": 0,
+      "x": 172.4,
+      "y": -211.3,
       "z": 282
     },
     {
@@ -3565,8 +3599,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 165.9,
-      "y": -220.4,
+      "x": 158.6,
+      "y": -237.5,
       "z": 282
     },
     {
@@ -3587,8 +3621,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 158.1,
-      "y": -249.4,
+      "x": 158.6,
+      "y": -267.2,
       "z": 282
     },
     {
@@ -3613,8 +3647,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 165.9,
-      "y": -278.4,
+      "x": 172.4,
+      "y": -293.5,
       "z": 282
     },
     {
@@ -3635,8 +3669,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 187.1,
-      "y": -299.6,
+      "x": 196.8,
+      "y": -310.4,
       "z": 282
     },
     {
@@ -3657,8 +3691,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 216.1,
-      "y": -307.4,
+      "x": 226.2,
+      "y": -313.9,
       "z": 282
     },
     {
@@ -3669,8 +3703,8 @@
       "group": "host",
       "module": "host",
       "doc": "Package systemd is the systemd runtime: it reads and acts on a registered service's unit through the Units (D-Bus) and UnitFiles ports it is given.",
-      "loc": 707,
-      "testLoc": 429,
+      "loc": 778,
+      "testLoc": 467,
       "files": [
         {
           "name": "backend.go",
@@ -3679,6 +3713,10 @@
         {
           "name": "manager.go",
           "loc": 223
+        },
+        {
+          "name": "timer.go",
+          "loc": 71
         },
         {
           "name": "unitfile.go",
@@ -3691,8 +3729,8 @@
       ],
       "imports": 9,
       "importedBy": 2,
-      "x": 245.1,
-      "y": -299.6,
+      "x": 254,
+      "y": -303.4,
       "z": 282
     },
     {
@@ -3713,8 +3751,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 266.4,
-      "y": -278.4,
+      "x": 273.7,
+      "y": -281.2,
       "z": 282
     },
     {
@@ -3835,13 +3873,13 @@
       "sub": 0,
       "group": "primitive",
       "module": "primitive",
-      "doc": "Package composeyaml parses Docker Compose YAML and enforces AirCLI-CTL's host security floor before any Compose file is written or applied on a managed node.",
-      "loc": 110,
-      "testLoc": 33,
+      "doc": "Package composeyaml parses Docker Compose YAML using strict yaml.Node traversal and enforces AirCLI-CTL's host security floor before any Compose file is written or applied on a managed node.",
+      "loc": 190,
+      "testLoc": 77,
       "files": [
         {
           "name": "composeyaml.go",
-          "loc": 110
+          "loc": 190
         }
       ],
       "external": [
@@ -3920,7 +3958,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 11,
+      "importedBy": 12,
       "x": 152.8,
       "y": 99.9,
       "z": 270
@@ -4494,12 +4532,12 @@
       "group": "secretref",
       "module": "secretref",
       "doc": "Package secretref is the syntax of secret references: the only place that parses or builds \"secret://\u003cname\u003e\".",
-      "loc": 52,
-      "testLoc": 29,
+      "loc": 92,
+      "testLoc": 50,
       "files": [
         {
           "name": "secretref.go",
-          "loc": 52
+          "loc": 92
         }
       ],
       "imports": 1,
@@ -4516,7 +4554,7 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the host agent's service provider interface: the only way it touches the machine.",
-      "loc": 1117,
+      "loc": 1136,
       "testLoc": 0,
       "files": [
         {
@@ -4550,6 +4588,10 @@
         {
           "name": "host.go",
           "loc": 22
+        },
+        {
+          "name": "host_terminal.go",
+          "loc": 19
         },
         {
           "name": "procs.go",
@@ -4910,7 +4952,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 893,
-      "testLoc": 10295,
+      "testLoc": 10296,
       "files": [
         {
           "name": "audit.go",
@@ -6628,11 +6670,19 @@
     },
     {
       "from": "internal/control/app/jit",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/jit",
       "to": "internal/control/app/module"
     },
     {
       "from": "internal/control/app/jit",
       "to": "internal/control/domain/jit"
+    },
+    {
+      "from": "internal/control/app/jit",
+      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/jit",
@@ -7200,6 +7250,10 @@
     },
     {
       "from": "internal/control/app/wiring",
+      "to": "internal/control/app/jit"
+    },
+    {
+      "from": "internal/control/app/wiring",
       "to": "internal/control/app/machine"
     },
     {
@@ -7723,6 +7777,14 @@
       "to": "internal/spi"
     },
     {
+      "from": "internal/host/nftables",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/host/nftables",
+      "to": "internal/primitive/execx"
+    },
+    {
       "from": "internal/host/packages",
       "to": "internal/primitive/execx"
     },
@@ -8144,10 +8206,10 @@
     }
   ],
   "stats": {
-    "packages": 163,
-    "loc": 89819,
-    "testLoc": 32313,
-    "edges": 749,
+    "packages": 164,
+    "loc": 90763,
+    "testLoc": 32521,
+    "edges": 754,
     "violations": 0,
     "unassigned": 0
   }

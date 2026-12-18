@@ -30,6 +30,7 @@ func controlContracts() []module.Contract {
 		{Name: "access", Provides: []string{"access.operations"}, Requires: []string{"control.store", "policy.authorization", "identity.operations", "audit.records"}},
 		{Name: "sshd", Provides: []string{"sshd.operations"}, Requires: []string{"control.store", "machine.link", "events.publisher"}},
 		{Name: "telemetry", Owns: []string{"node.telemetry"}, Provides: []string{"node.telemetry"}, Requires: []string{"control.store", "clock", "notifications.send"}},
+		{Name: "jit", Owns: []string{"jit.grants"}, Provides: []string{"jit.operations"}, Requires: []string{"control.store", "clock", "ids"}},
 		{Name: "runtime", Provides: []string{"runtime.operations"}, Requires: []string{"control.store", "machine.link", "secret.metadata", "events.publisher"}},
 		{Name: "gateway", Owns: []string{"gateway.sites", "gateway.applied-state"}, Provides: []string{"gateway.operations", "gateway.changed"}, Requires: []string{"control.store", "clock", "machine.link", "gateway.adapter", "cert.metadata", "notifications.send", "events.publisher"}},
 		{Name: "cert", Owns: []string{"cert.acme-orders", "cert.remote-cli-flow"}, Provides: []string{"cert.operations"}, Requires: []string{"control.store", "clock", "machine.link", "acme.client", "cert.metadata", "gateway.changed", "notifications.send", "events.publisher", "setting.values"}},

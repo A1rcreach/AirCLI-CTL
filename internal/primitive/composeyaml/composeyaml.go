@@ -1,30 +1,17 @@
-// Package composeyaml parses Docker Compose YAML and enforces
-// AirCLI-CTL's host security floor before any Compose file is written or
-// applied on a managed node.
+// Package composeyaml parses Docker Compose YAML using strict yaml.Node
+// traversal and enforces AirCLI-CTL's host security floor before any Compose
+// file is written or applied on a managed node.
 package composeyaml
 
 import (
 	"path"
+	"path/filepath"
 	"slices"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"gopkg.in/yaml.v3"
 )
-
-type composeDoc struct {
-	Services map[string]serviceSpec `yaml:"services"`
-}
-
-type serviceSpec struct {
-	Privileged  bool     `yaml:"privileged"`
-	NetworkMode string   `yaml:"network_mode"`
-	PID         string   `yaml:"pid"`
-	IPC         string   `yaml:"ipc"`
-	UTS         string   `yaml:"uts"`
-	CapAdd      []string `yaml:"cap_add"`
-	Volumes     []any    `yaml:"volumes"`
-}
 
 var forbiddenCaps = []string{
 	"ALL",
@@ -37,42 +24,151 @@ var forbiddenCaps = []string{
 
 var forbiddenBindPrefixes = []string{
 	"/etc",
+	"/root",
 	"/boot",
+	"/dev",
 	"/proc",
 	"/sys",
-	"/dev",
-	"/var/run/docker.sock",
-	"/run/docker.sock",
-	"/run/airctl",
-	"/root/.ssh",
+	"/run",
+	"/var/run",
+	"/usr",
+	"/bin",
+	"/sbin",
+	"/lib",
+	"/lib64",
 }
 
-// Validate parses raw Compose YAML and rejects configurations that violate
-// the host security floor.
+// IsForbiddenHostPath reports whether p targets a sensitive OS root,
+// runtime socket directory, or AirCreach's own .airctl tree.
+func IsForbiddenHostPath(p string) bool {
+	if p == "" || !strings.HasPrefix(p, "/") {
+		return false
+	}
+	clean := path.Clean(p)
+	if !filepath.IsAbs(clean) {
+		return true
+	}
+	if clean == "/" {
+		return true
+	}
+	if strings.Contains(clean, "/.airctl/") || strings.HasSuffix(clean, "/.airctl") {
+		return true
+	}
+	for _, sys := range forbiddenBindPrefixes {
+		if clean == sys || strings.HasPrefix(clean, sys+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// Validate parses raw Compose YAML into a yaml.Node AST, rejects aliases and
+// duplicate keys, and enforces the host security floor on every service.
 func Validate(raw string) error {
-	var doc composeDoc
+	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(raw), &doc); err != nil {
 		return fault.New(fault.Invalid, "invalid compose yaml: %v", err)
 	}
-	if len(doc.Services) == 0 {
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
+		return fault.New(fault.Invalid, "compose yaml must be a mapping")
+	}
+	root := doc.Content[0]
+	if root.Kind != yaml.MappingNode {
+		return fault.New(fault.Invalid, "compose yaml root must be a mapping")
+	}
+	if err := checkNoAliasesOrDups(root); err != nil {
+		return err
+	}
+	services := mappingValue(root, "services")
+	if services == nil || services.Kind != yaml.MappingNode || len(services.Content) == 0 {
 		return fault.New(fault.Invalid, "compose yaml must define at least one service")
 	}
-	for name, svc := range doc.Services {
-		if svc.Privileged {
-			return fault.New(fault.SafetyCheck, "compose service %s: privileged mode is forbidden", name)
+	for i := 0; i < len(services.Content); i += 2 {
+		name := services.Content[i].Value
+		svc := services.Content[i+1]
+		if svc.Kind != yaml.MappingNode {
+			return fault.New(fault.Invalid, "compose service %s: must be a mapping", name)
 		}
-		if strings.EqualFold(svc.NetworkMode, "host") || strings.EqualFold(svc.PID, "host") ||
-			strings.EqualFold(svc.IPC, "host") || strings.EqualFold(svc.UTS, "host") {
-			return fault.New(fault.SafetyCheck, "compose service %s: host namespace sharing is forbidden", name)
+		if err := validateServiceNode(name, svc); err != nil {
+			return err
 		}
-		for _, capName := range svc.CapAdd {
-			if slices.Contains(forbiddenCaps, strings.ToUpper(strings.TrimSpace(capName))) {
-				return fault.New(fault.SafetyCheck, "compose service %s: capability %s is forbidden", name, capName)
+	}
+	return nil
+}
+
+func checkNoAliasesOrDups(n *yaml.Node) error {
+	if n == nil {
+		return nil
+	}
+	if n.Kind == yaml.AliasNode || n.Anchor != "" {
+		return fault.New(fault.SafetyCheck, "compose yaml anchors and aliases are forbidden")
+	}
+	if n.Kind == yaml.MappingNode {
+		seen := make(map[string]struct{}, len(n.Content)/2)
+		for i := 0; i+1 < len(n.Content); i += 2 {
+			k := n.Content[i].Value
+			if _, ok := seen[k]; ok {
+				return fault.New(fault.Invalid, "duplicate yaml key %q", k)
+			}
+			seen[k] = struct{}{}
+			if err := checkNoAliasesOrDups(n.Content[i+1]); err != nil {
+				return err
 			}
 		}
-		for _, v := range svc.Volumes {
-			src := volumeSource(v)
-			if isForbiddenBind(src) {
+		return nil
+	}
+	for _, c := range n.Content {
+		if err := checkNoAliasesOrDups(c); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func mappingValue(m *yaml.Node, key string) *yaml.Node {
+	if m == nil || m.Kind != yaml.MappingNode {
+		return nil
+	}
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return m.Content[i+1]
+		}
+	}
+	return nil
+}
+
+func validateServiceNode(name string, svc *yaml.Node) error {
+	if v := mappingValue(svc, "privileged"); v != nil && strings.EqualFold(strings.TrimSpace(v.Value), "true") {
+		return fault.New(fault.SafetyCheck, "compose service %s: privileged mode is forbidden", name)
+	}
+	for _, ns := range []string{"network_mode", "pid", "ipc", "uts"} {
+		if v := mappingValue(svc, ns); v != nil && strings.EqualFold(strings.TrimSpace(v.Value), "host") {
+			return fault.New(fault.SafetyCheck, "compose service %s: host namespace sharing (%s) is forbidden", name, ns)
+		}
+	}
+	if caps := mappingValue(svc, "cap_add"); caps != nil && caps.Kind == yaml.SequenceNode {
+		for _, item := range caps.Content {
+			c := strings.ToUpper(strings.TrimSpace(item.Value))
+			if slices.Contains(forbiddenCaps, c) {
+				return fault.New(fault.SafetyCheck, "compose service %s: capability %s is forbidden", name, item.Value)
+			}
+		}
+	}
+	if devs := mappingValue(svc, "devices"); devs != nil && len(devs.Content) > 0 {
+		return fault.New(fault.SafetyCheck, "compose service %s: host device passthrough is forbidden", name)
+	}
+	if sec := mappingValue(svc, "security_opt"); sec != nil && sec.Kind == yaml.SequenceNode {
+		for _, item := range sec.Content {
+			low := strings.ToLower(strings.TrimSpace(item.Value))
+			if strings.Contains(low, "unconfined") || strings.Contains(low, "label:disable") || strings.Contains(low, "label=disable") {
+				return fault.New(fault.SafetyCheck, "compose service %s: security_opt %q is forbidden", name, item.Value)
+			}
+		}
+	}
+	if vols := mappingValue(svc, "volumes"); vols != nil && vols.Kind == yaml.SequenceNode {
+		for _, item := range vols.Content {
+			src := volumeNodeSource(item)
+			if IsForbiddenHostPath(src) {
 				return fault.New(fault.SafetyCheck, "compose service %s: host bind mount %q is forbidden", name, src)
 			}
 		}
@@ -80,31 +176,15 @@ func Validate(raw string) error {
 	return nil
 }
 
-func volumeSource(v any) string {
-	switch x := v.(type) {
-	case string:
-		src, _, _ := strings.Cut(x, ":")
+func volumeNodeSource(n *yaml.Node) string {
+	switch n.Kind {
+	case yaml.ScalarNode:
+		src, _, _ := strings.Cut(n.Value, ":")
 		return strings.TrimSpace(src)
-	case map[string]any:
-		if s, ok := x["source"].(string); ok {
-			return strings.TrimSpace(s)
+	case yaml.MappingNode:
+		if v := mappingValue(n, "source"); v != nil {
+			return strings.TrimSpace(v.Value)
 		}
 	}
 	return ""
-}
-
-func isForbiddenBind(src string) bool {
-	if src == "" || !strings.HasPrefix(src, "/") {
-		return false
-	}
-	clean := path.Clean(src)
-	if clean == "/" || strings.Contains(clean, ".airctl") {
-		return true
-	}
-	for _, prefix := range forbiddenBindPrefixes {
-		if clean == prefix || strings.HasPrefix(clean, prefix+"/") {
-			return true
-		}
-	}
-	return false
 }

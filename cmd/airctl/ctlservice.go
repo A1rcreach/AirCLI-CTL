@@ -238,6 +238,9 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 	if ctl.Telemetry != nil {
 		spawn(func() { ctl.Telemetry.Run(ctx) })
 	}
+	if ctl.JIT != nil {
+		spawn(func() { ctl.JIT.Run(ctx) })
+	}
 
 	if err := startLocalSocket(ctx, cfg, ctl, spawn, log); err != nil {
 		stop()

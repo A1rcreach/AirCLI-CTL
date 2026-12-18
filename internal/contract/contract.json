@@ -1402,6 +1402,66 @@
     "ref": "WhoamiResult"
    }
   },
+  "jit.grant.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "JITGrantListParams"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "JITGrantInfo"
+    }
+   }
+  },
+  "jit.grant.request": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "JITGrantRequestParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "JITGrantInfo"
+   }
+  },
+  "jit.grant.revoke": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "JITGrantRevokeParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "node.desired.ack": {
    "class": "internal",
    "effect": "write",
@@ -3045,6 +3105,25 @@
     "ref": "ExtBackupsResult"
    }
   },
+  "service.ext.docker.compose.down": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "service.ext.docker.compose.files": {
    "class": "service-op",
    "effect": "read",
@@ -3062,6 +3141,25 @@
    "result": {
     "kind": "ref",
     "ref": "ExtComposeFilesResult"
+   }
+  },
+  "service.ext.docker.compose.pull": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
    }
   },
   "service.ext.docker.compose.rebuild": {
@@ -3100,6 +3198,25 @@
    "result": {
     "kind": "ref",
     "ref": "ExtComposeShowResult"
+   }
+  },
+  "service.ext.docker.compose.up": {
+   "class": "service-op",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ExtServiceParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
    }
   },
   "service.ext.docker.exec": {
@@ -5540,6 +5657,16 @@
    "params": []
   },
   {
+   "op": "service.ext.docker.compose.down",
+   "runtime": "docker",
+   "name": "compose.down",
+   "scope": "service",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "final",
+   "params": []
+  },
+  {
    "op": "service.ext.docker.compose.files",
    "runtime": "docker",
    "name": "compose.files",
@@ -5547,6 +5674,16 @@
    "effect": "read",
    "params": [],
    "raw": true
+  },
+  {
+   "op": "service.ext.docker.compose.pull",
+   "runtime": "docker",
+   "name": "compose.pull",
+   "scope": "service",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "final",
+   "params": []
   },
   {
    "op": "service.ext.docker.compose.rebuild",
@@ -5565,6 +5702,16 @@
    "scope": "service",
    "effect": "read",
    "panel": "docker.compose",
+   "params": []
+  },
+  {
+   "op": "service.ext.docker.compose.up",
+   "runtime": "docker",
+   "name": "compose.up",
+   "scope": "service",
+   "effect": "write",
+   "danger": "normal",
+   "undo": "final",
    "params": []
   },
   {
@@ -11052,6 +11199,126 @@
    },
    {
     "name": "shell",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "JITGrantInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "account",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "host_user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ttl_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "granted_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "expires_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "revoked_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "JITGrantListParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "JITGrantRequestParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "host_user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "ttl_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "JITGrantRevokeParams": [
+   {
+    "name": "id",
     "type": {
      "kind": "string"
     },

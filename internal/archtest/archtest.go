@@ -54,6 +54,7 @@ var thirdParty = map[string][]string{
 	"github.com/spf13/cobra":     {"internal/cli", "cmd"},
 	"github.com/coder/websocket": {"internal/primitive/websocket"},
 	"github.com/hashicorp/yamux": {"internal/primitive/mux"},
+	"gopkg.in/yaml.v3":           {"internal/primitive/composeyaml"},
 }
 
 // internalCallers is the one package that may construct each internal

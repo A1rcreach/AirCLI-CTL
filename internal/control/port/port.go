@@ -46,6 +46,7 @@ type Tx interface {
 	CertRepo
 	NodeRepo
 	SSORepo
+	JITRepo
 	ACMERepo
 	MonitorRepo
 	DiscoveryRepo

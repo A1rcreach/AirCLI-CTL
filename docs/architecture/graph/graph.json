@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 19,
-      "loc": 8141
+      "loc": 8142
     },
     {
       "level": 0,
@@ -39,8 +39,8 @@
         "控制面 L1 领域"
       ],
       "z": 90,
-      "packages": 23,
-      "loc": 8785
+      "packages": 26,
+      "loc": 8947
     },
     {
       "level": 2,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 2560
+      "loc": 2582
     },
     {
       "level": 3,
@@ -65,8 +65,8 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 45,
-      "loc": 17583
+      "packages": 46,
+      "loc": 17841
     },
     {
       "level": 4,
@@ -82,8 +82,8 @@
         "控制面 L4.3 装配"
       ],
       "z": 360,
-      "packages": 46,
-      "loc": 32532
+      "packages": 47,
+      "loc": 32657
     },
     {
       "level": 5,
@@ -115,7 +115,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1633
+      "loc": 1634
     }
   ],
   "nodes": [
@@ -127,7 +127,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 1488,
+      "loc": 1489,
       "testLoc": 827,
       "files": [
         {
@@ -156,7 +156,7 @@
         },
         {
           "name": "doctor.go",
-          "loc": 38
+          "loc": 39
         },
         {
           "name": "gatewayproc.go",
@@ -232,8 +232,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 289.2,
-      "y": 122.3,
+      "x": 296.6,
+      "y": 125.4,
       "z": 282
     },
     {
@@ -269,8 +269,8 @@
       ],
       "imports": 10,
       "importedBy": 3,
-      "x": -26.9,
-      "y": 312.8,
+      "x": -27.6,
+      "y": 320.8,
       "z": 282
     },
     {
@@ -455,8 +455,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 178.7,
-      "y": 75.5,
+      "x": 182.4,
+      "y": 77.1,
       "z": 372
     },
     {
@@ -484,8 +484,8 @@
       ],
       "imports": 9,
       "importedBy": 2,
-      "x": 243.8,
-      "y": 251.1,
+      "x": 249.4,
+      "y": 256.8,
       "z": 384
     },
     {
@@ -544,8 +544,8 @@
       ],
       "imports": 9,
       "importedBy": 2,
-      "x": 128.2,
-      "y": 145.6,
+      "x": 130.9,
+      "y": 148.6,
       "z": 372
     },
     {
@@ -600,8 +600,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 52.3,
-      "y": 186.8,
+      "x": 53.4,
+      "y": 190.7,
       "z": 372
     },
     {
@@ -626,8 +626,8 @@
       ],
       "imports": 6,
       "importedBy": 3,
-      "x": -33.9,
-      "y": 191,
+      "x": -34.6,
+      "y": 195,
       "z": 372
     },
     {
@@ -726,8 +726,8 @@
       ],
       "imports": 11,
       "importedBy": 1,
-      "x": -113.4,
-      "y": 157.4,
+      "x": -115.8,
+      "y": 160.6,
       "z": 372
     },
     {
@@ -772,8 +772,8 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": -170.5,
-      "y": 92.6,
+      "x": -174,
+      "y": 94.5,
       "z": 372
     },
     {
@@ -794,8 +794,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -193.8,
-      "y": 9.5,
+      "x": -197.8,
+      "y": 9.7,
       "z": 372
     },
     {
@@ -816,8 +816,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": -178.7,
-      "y": -75.5,
+      "x": -182.4,
+      "y": -77.1,
       "z": 372
     },
     {
@@ -908,8 +908,8 @@
       ],
       "imports": 18,
       "importedBy": 1,
-      "x": -128.2,
-      "y": -145.6,
+      "x": -130.9,
+      "y": -148.6,
       "z": 372
     },
     {
@@ -930,8 +930,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": -52.3,
-      "y": -186.8,
+      "x": -53.4,
+      "y": -190.7,
       "z": 372
     },
     {
@@ -952,8 +952,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 33.9,
-      "y": -191,
+      "x": 34.6,
+      "y": -195,
       "z": 372
     },
     {
@@ -982,8 +982,8 @@
       ],
       "imports": 11,
       "importedBy": 2,
-      "x": 113.4,
-      "y": -157.4,
+      "x": 115.8,
+      "y": -160.6,
       "z": 372
     },
     {
@@ -1004,8 +1004,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 170.5,
-      "y": -92.6,
+      "x": 174,
+      "y": -94.5,
       "z": 372
     },
     {
@@ -1046,12 +1046,12 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 805,
+      "loc": 806,
       "testLoc": 568,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 548
+          "loc": 549
         },
         {
           "name": "layers.go",
@@ -1214,12 +1214,16 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package acme is the control service's ACME client (port.ACME) over golang.org/x/crypto/acme (the only package allowed to import it): it registers the account and turns a certificate request into a chain by the RFC 8555 order flow with HTTP-01 challenges.",
-      "loc": 101,
+      "loc": 159,
       "testLoc": 63,
       "files": [
         {
           "name": "acme.go",
           "loc": 101
+        },
+        {
+          "name": "dns01.go",
+          "loc": 58
         }
       ],
       "external": [
@@ -1227,8 +1231,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -267.9,
-      "y": 71.1,
+      "x": -275.6,
+      "y": 72.9,
       "z": 282
     },
     {
@@ -1252,8 +1256,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -282.2,
-      "y": 100.8,
+      "x": -290,
+      "y": 102.6,
       "z": 282
     },
     {
@@ -1282,8 +1286,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": -314.3,
-      "y": 108.1,
+      "x": -322.1,
+      "y": 109.9,
       "z": 282
     },
     {
@@ -1304,8 +1308,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -144.1,
-      "y": -268.9,
+      "x": -148.2,
+      "y": -275.8,
       "z": 282
     },
     {
@@ -1326,8 +1330,8 @@
       ],
       "imports": 2,
       "importedBy": 0,
-      "x": -180.1,
-      "y": -268.9,
+      "x": -184.2,
+      "y": -275.8,
       "z": 282
     },
     {
@@ -1348,8 +1352,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": -340.1,
-      "y": 87.6,
+      "x": -347.9,
+      "y": 89.4,
       "z": 282
     },
     {
@@ -1370,8 +1374,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -340.1,
-      "y": 54.6,
+      "x": -347.9,
+      "y": 56.4,
       "z": 282
     },
     {
@@ -1392,8 +1396,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -314.3,
-      "y": 34,
+      "x": -322.1,
+      "y": 35.8,
       "z": 282
     },
     {
@@ -1404,7 +1408,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 3532,
+      "loc": 3618,
       "testLoc": 802,
       "files": [
         {
@@ -1436,6 +1440,10 @@
           "loc": 532
         },
         {
+          "name": "jit.go",
+          "loc": 62
+        },
+        {
           "name": "monitor.go",
           "loc": 279
         },
@@ -1465,7 +1473,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 508
+          "loc": 532
         },
         {
           "name": "sshkey.go",
@@ -1483,10 +1491,10 @@
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 14,
+      "imports": 15,
       "importedBy": 3,
-      "x": -282.2,
-      "y": 41.4,
+      "x": -290,
+      "y": 43.2,
       "z": 282
     },
     {
@@ -1519,8 +1527,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 311.8,
-      "y": -9.5,
+      "x": 319.8,
+      "y": -9.7,
       "z": 372
     },
     {
@@ -1549,8 +1557,8 @@
       ],
       "imports": 9,
       "importedBy": 2,
-      "x": 308.6,
-      "y": 17.7,
+      "x": 316.7,
+      "y": 17.5,
       "z": 372
     },
     {
@@ -1571,8 +1579,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 299.2,
-      "y": 43.5,
+      "x": 307.7,
+      "y": 43.3,
       "z": 372
     },
     {
@@ -1613,7 +1621,7 @@
       ],
       "imports": 12,
       "importedBy": 1,
-      "x": 284.2,
+      "x": 293.1,
       "y": 66.4,
       "z": 372
     },
@@ -1643,8 +1651,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 264.2,
-      "y": 85.2,
+      "x": 273.8,
+      "y": 85.7,
       "z": 372
     },
     {
@@ -1669,8 +1677,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 240.5,
-      "y": 98.9,
+      "x": 250.7,
+      "y": 100.3,
       "z": 384
     },
     {
@@ -1691,8 +1699,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 214.3,
-      "y": 106.7,
+      "x": 224.9,
+      "y": 109.3,
       "z": 372
     },
     {
@@ -1713,8 +1721,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 186.9,
-      "y": 108.3,
+      "x": 197.8,
+      "y": 112.3,
       "z": 372
     },
     {
@@ -1751,8 +1759,8 @@
       ],
       "imports": 10,
       "importedBy": 2,
-      "x": 159.9,
-      "y": 103.6,
+      "x": 170.6,
+      "y": 109.3,
       "z": 372
     },
     {
@@ -1793,8 +1801,30 @@
       ],
       "imports": 11,
       "importedBy": 3,
-      "x": 134.8,
-      "y": 92.7,
+      "x": 144.8,
+      "y": 100.3,
+      "z": 372
+    },
+    {
+      "id": "internal/control/app/jit",
+      "layer": "控制面 L4.1 用例",
+      "level": 4,
+      "sub": 1,
+      "group": "control",
+      "module": "control/app",
+      "doc": "Package jit implements time-bounded Just-In-Time privilege escalation grants and automatic expiry revocation.",
+      "loc": 125,
+      "testLoc": 104,
+      "files": [
+        {
+          "name": "module.go",
+          "loc": 125
+        }
+      ],
+      "imports": 4,
+      "importedBy": 0,
+      "x": 121.7,
+      "y": 85.7,
       "z": 372
     },
     {
@@ -1815,8 +1845,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 112.8,
-      "y": 76.4,
+      "x": 102.4,
+      "y": 66.4,
       "z": 372
     },
     {
@@ -1848,9 +1878,9 @@
         }
       ],
       "imports": 8,
-      "importedBy": 29,
-      "x": 95.2,
-      "y": 55.4,
+      "importedBy": 30,
+      "x": 87.8,
+      "y": 43.3,
       "z": 360
     },
     {
@@ -1887,8 +1917,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": 82.9,
-      "y": 30.9,
+      "x": 78.8,
+      "y": 17.5,
       "z": 372
     },
     {
@@ -1980,8 +2010,8 @@
       ],
       "imports": 10,
       "importedBy": 4,
-      "x": 76.6,
-      "y": 4.2,
+      "x": 75.8,
+      "y": -9.7,
       "z": 372
     },
     {
@@ -2006,8 +2036,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 76.6,
-      "y": -23.2,
+      "x": 78.8,
+      "y": -36.8,
       "z": 372
     },
     {
@@ -2028,8 +2058,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 82.9,
-      "y": -49.8,
+      "x": 87.8,
+      "y": -62.6,
       "z": 372
     },
     {
@@ -2054,8 +2084,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 95.2,
-      "y": -74.3,
+      "x": 102.4,
+      "y": -85.7,
       "z": 372
     },
     {
@@ -2104,8 +2134,8 @@
       ],
       "imports": 10,
       "importedBy": 1,
-      "x": 112.8,
-      "y": -95.3,
+      "x": 121.7,
+      "y": -105,
       "z": 372
     },
     {
@@ -2130,8 +2160,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 134.8,
-      "y": -111.7,
+      "x": 144.8,
+      "y": -119.6,
       "z": 372
     },
     {
@@ -2160,8 +2190,8 @@
       ],
       "imports": 8,
       "importedBy": 1,
-      "x": 159.9,
-      "y": -122.5,
+      "x": 170.6,
+      "y": -128.6,
       "z": 372
     },
     {
@@ -2250,8 +2280,8 @@
       ],
       "imports": 18,
       "importedBy": 1,
-      "x": 186.9,
-      "y": -127.3,
+      "x": 197.8,
+      "y": -131.7,
       "z": 372
     },
     {
@@ -2276,8 +2306,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 214.3,
-      "y": -125.7,
+      "x": 224.9,
+      "y": -128.6,
       "z": 372
     },
     {
@@ -2298,8 +2328,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 240.5,
-      "y": -117.8,
+      "x": 250.7,
+      "y": -119.6,
       "z": 372
     },
     {
@@ -2328,8 +2358,8 @@
       ],
       "imports": 7,
       "importedBy": 1,
-      "x": 264.2,
-      "y": -104.1,
+      "x": 273.8,
+      "y": -105,
       "z": 372
     },
     {
@@ -2350,8 +2380,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": 284.2,
-      "y": -85.3,
+      "x": 293.1,
+      "y": -85.7,
       "z": 372
     },
     {
@@ -2372,8 +2402,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 299.2,
-      "y": -62.4,
+      "x": 307.7,
+      "y": -62.6,
       "z": 372
     },
     {
@@ -2410,8 +2440,8 @@
       ],
       "imports": 34,
       "importedBy": 3,
-      "x": 308.6,
-      "y": -36.7,
+      "x": 316.7,
+      "y": -36.8,
       "z": 396
     },
     {
@@ -2436,8 +2466,8 @@
       ],
       "imports": 2,
       "importedBy": 8,
-      "x": 169.8,
-      "y": 40.5,
+      "x": 192.8,
+      "y": 45.2,
       "z": 102
     },
     {
@@ -2458,8 +2488,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 164.2,
-      "y": 68.8,
+      "x": 188.2,
+      "y": 73.1,
       "z": 102
     },
     {
@@ -2484,8 +2514,30 @@
       ],
       "imports": 4,
       "importedBy": 2,
-      "x": 148.1,
-      "y": 92.8,
+      "x": 174.7,
+      "y": 98,
+      "z": 102
+    },
+    {
+      "id": "internal/control/domain/firewall",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package firewall defines the allowlist-based nftables policy domain with mandatory host anti-lockout safety floors and 60-second confirmation rollback.",
+      "loc": 68,
+      "testLoc": 25,
+      "files": [
+        {
+          "name": "firewall.go",
+          "loc": 68
+        }
+      ],
+      "imports": 1,
+      "importedBy": 0,
+      "x": 153.9,
+      "y": 117.2,
       "z": 102
     },
     {
@@ -2506,8 +2558,8 @@
       ],
       "imports": 1,
       "importedBy": 9,
-      "x": 124.1,
-      "y": 108.9,
+      "x": 128,
+      "y": 128.5,
       "z": 102
     },
     {
@@ -2532,8 +2584,30 @@
       ],
       "imports": 1,
       "importedBy": 5,
-      "x": 95.8,
-      "y": 114.5,
+      "x": 99.7,
+      "y": 130.9,
+      "z": 102
+    },
+    {
+      "id": "internal/control/domain/jit",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package jit implements time-bounded Just-In-Time privilege escalation grants for host terminal sessions, with mandatory TTL bounds and automatic revocation on expiry.",
+      "loc": 50,
+      "testLoc": 0,
+      "files": [
+        {
+          "name": "jit.go",
+          "loc": 50
+        }
+      ],
+      "imports": 1,
+      "importedBy": 3,
+      "x": 72.3,
+      "y": 123.9,
       "z": 102
     },
     {
@@ -2570,8 +2644,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 67.5,
-      "y": 108.9,
+      "x": 48.6,
+      "y": 108.4,
       "z": 102
     },
     {
@@ -2604,8 +2678,8 @@
       ],
       "imports": 1,
       "importedBy": 5,
-      "x": 43.5,
-      "y": 92.8,
+      "x": 31.2,
+      "y": 86.1,
       "z": 102
     },
     {
@@ -2626,8 +2700,8 @@
       ],
       "imports": 1,
       "importedBy": 14,
-      "x": 27.4,
-      "y": 68.8,
+      "x": 22,
+      "y": 59.3,
       "z": 102
     },
     {
@@ -2652,8 +2726,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 21.8,
-      "y": 40.5,
+      "x": 22,
+      "y": 31,
       "z": 102
     },
     {
@@ -2682,8 +2756,8 @@
       ],
       "imports": 2,
       "importedBy": 28,
-      "x": 27.4,
-      "y": 12.2,
+      "x": 31.2,
+      "y": 4.2,
       "z": 102
     },
     {
@@ -2704,8 +2778,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 43.5,
-      "y": -11.8,
+      "x": 48.6,
+      "y": -18.1,
       "z": 102
     },
     {
@@ -2726,8 +2800,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 67.5,
-      "y": -27.9,
+      "x": 72.3,
+      "y": -33.6,
       "z": 102
     },
     {
@@ -2780,8 +2854,8 @@
       ],
       "imports": 6,
       "importedBy": 7,
-      "x": 95.8,
-      "y": -33.5,
+      "x": 99.7,
+      "y": -40.5,
       "z": 102
     },
     {
@@ -2802,8 +2876,8 @@
       ],
       "imports": 1,
       "importedBy": 13,
-      "x": 124.1,
-      "y": -27.9,
+      "x": 128,
+      "y": -38.2,
       "z": 102
     },
     {
@@ -2824,8 +2898,30 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 148.1,
-      "y": -11.8,
+      "x": 153.9,
+      "y": -26.8,
+      "z": 102
+    },
+    {
+      "id": "internal/control/domain/timer",
+      "layer": "控制面 L1 领域",
+      "level": 1,
+      "sub": 1,
+      "group": "control",
+      "module": "control/domain",
+      "doc": "Package timer defines the allowlist-based systemd-timer governance domain with strict command and schedule validation.",
+      "loc": 44,
+      "testLoc": 24,
+      "files": [
+        {
+          "name": "timer.go",
+          "loc": 44
+        }
+      ],
+      "imports": 2,
+      "importedBy": 0,
+      "x": 174.7,
+      "y": -7.6,
       "z": 102
     },
     {
@@ -2850,8 +2946,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 164.2,
-      "y": 12.2,
+      "x": 188.2,
+      "y": 17.2,
       "z": 102
     },
     {
@@ -2862,7 +2958,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 1166,
+      "loc": 1188,
       "testLoc": 0,
       "files": [
         {
@@ -2886,6 +2982,10 @@
           "loc": 13
         },
         {
+          "name": "dns01.go",
+          "loc": 10
+        },
+        {
           "name": "gateway.go",
           "loc": 114
         },
@@ -2896,6 +2996,10 @@
         {
           "name": "identity.go",
           "loc": 158
+        },
+        {
+          "name": "jit.go",
+          "loc": 11
         },
         {
           "name": "linkkeys.go",
@@ -2923,7 +3027,7 @@
         },
         {
           "name": "port.go",
-          "loc": 150
+          "loc": 151
         },
         {
           "name": "request.go",
@@ -2954,8 +3058,8 @@
           "loc": 20
         }
       ],
-      "imports": 10,
-      "importedBy": 36,
+      "imports": 11,
+      "importedBy": 37,
       "x": 30,
       "y": 0,
       "z": 180
@@ -3086,8 +3190,8 @@
       ],
       "imports": 0,
       "importedBy": 18,
-      "x": 39.1,
-      "y": 96.4,
+      "x": 43.6,
+      "y": 107.5,
       "z": 102
     },
     {
@@ -3108,8 +3212,8 @@
       ],
       "imports": 2,
       "importedBy": 4,
-      "x": -40.5,
-      "y": 95.8,
+      "x": -45.2,
+      "y": 106.8,
       "z": 102
     },
     {
@@ -3130,8 +3234,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": -96.4,
-      "y": 39.1,
+      "x": -107.5,
+      "y": 43.6,
       "z": 102
     },
     {
@@ -3156,8 +3260,8 @@
       ],
       "imports": 6,
       "importedBy": 2,
-      "x": -95.8,
-      "y": -40.5,
+      "x": -106.8,
+      "y": -45.2,
       "z": 102
     },
     {
@@ -3182,8 +3286,8 @@
       ],
       "imports": 1,
       "importedBy": 15,
-      "x": -39.1,
-      "y": -96.4,
+      "x": -43.6,
+      "y": -107.5,
       "z": 102
     },
     {
@@ -3228,8 +3332,8 @@
       ],
       "imports": 6,
       "importedBy": 15,
-      "x": 40.5,
-      "y": -95.8,
+      "x": 45.2,
+      "y": -106.8,
       "z": 102
     },
     {
@@ -3254,8 +3358,8 @@
       ],
       "imports": 5,
       "importedBy": 3,
-      "x": 96.4,
-      "y": -39.1,
+      "x": 107.5,
+      "y": -43.6,
       "z": 102
     },
     {
@@ -3275,7 +3379,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 62,
+      "importedBy": 67,
       "x": 38,
       "y": 0,
       "z": 0
@@ -3298,8 +3402,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 263.7,
-      "y": -237.3,
+      "x": 268.9,
+      "y": -243.3,
       "z": 282
     },
     {
@@ -3310,7 +3414,7 @@
       "group": "host",
       "module": "host",
       "doc": "Package docker is the Docker runtime: it reads containers and the engine's inventory, and starts and stops containers, through the Engine API (HTTP over the engine's unix socket), never through the docker command.",
-      "loc": 4822,
+      "loc": 4826,
       "testLoc": 1829,
       "files": [
         {
@@ -3323,7 +3427,7 @@
         },
         {
           "name": "compose.go",
-          "loc": 670
+          "loc": 674
         },
         {
           "name": "engine.go",
@@ -3358,10 +3462,10 @@
           "loc": 40
         }
       ],
-      "imports": 9,
+      "imports": 10,
       "importedBy": 2,
-      "x": 255.9,
-      "y": -208.3,
+      "x": 261.1,
+      "y": -214.3,
       "z": 282
     },
     {
@@ -3386,8 +3490,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 234.7,
-      "y": -187,
+      "x": 239.9,
+      "y": -193.1,
       "z": 282
     },
     {
@@ -3412,8 +3516,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 205.7,
-      "y": -179.3,
+      "x": 210.9,
+      "y": -185.3,
       "z": 282
     },
     {
@@ -3434,8 +3538,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 176.7,
-      "y": -187,
+      "x": 181.9,
+      "y": -193.1,
       "z": 282
     },
     {
@@ -3456,8 +3560,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 155.4,
-      "y": -208.3,
+      "x": 160.7,
+      "y": -214.3,
       "z": 282
     },
     {
@@ -3478,8 +3582,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 147.7,
-      "y": -237.3,
+      "x": 152.9,
+      "y": -243.3,
       "z": 282
     },
     {
@@ -3504,8 +3608,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 155.4,
-      "y": -266.3,
+      "x": 160.7,
+      "y": -272.3,
       "z": 282
     },
     {
@@ -3526,8 +3630,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 176.7,
-      "y": -287.5,
+      "x": 181.9,
+      "y": -293.5,
       "z": 282
     },
     {
@@ -3548,8 +3652,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 205.7,
-      "y": -295.3,
+      "x": 210.9,
+      "y": -301.3,
       "z": 282
     },
     {
@@ -3582,8 +3686,8 @@
       ],
       "imports": 9,
       "importedBy": 2,
-      "x": 234.7,
-      "y": -287.5,
+      "x": 239.9,
+      "y": -293.5,
       "z": 282
     },
     {
@@ -3604,8 +3708,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 255.9,
-      "y": -266.3,
+      "x": 261.1,
+      "y": -272.3,
       "z": 282
     },
     {
@@ -3693,7 +3797,7 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 218,
+      "x": 226,
       "y": 0,
       "z": 270
     },
@@ -3715,8 +3819,33 @@
       ],
       "imports": 0,
       "importedBy": 23,
-      "x": 213.8,
-      "y": 27.7,
+      "x": 222,
+      "y": 27.6,
+      "z": 270
+    },
+    {
+      "id": "internal/primitive/composeyaml",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package composeyaml parses Docker Compose YAML with yaml.v3 and enforces AirCLI-CTL's host security floor before any Compose file is written or applied on a managed node.",
+      "loc": 110,
+      "testLoc": 33,
+      "files": [
+        {
+          "name": "composeyaml.go",
+          "loc": 110
+        }
+      ],
+      "external": [
+        "gopkg.in/yaml.v3"
+      ],
+      "imports": 1,
+      "importedBy": 1,
+      "x": 210.4,
+      "y": 53,
       "z": 270
     },
     {
@@ -3740,8 +3869,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 201.7,
-      "y": 53,
+      "x": 192.2,
+      "y": 74.1,
       "z": 270
     },
     {
@@ -3765,8 +3894,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 182.6,
-      "y": 73.5,
+      "x": 168.7,
+      "y": 89.1,
       "z": 270
     },
     {
@@ -3787,8 +3916,8 @@
       ],
       "imports": 1,
       "importedBy": 11,
-      "x": 158.3,
-      "y": 87.5,
+      "x": 141.9,
+      "y": 97,
       "z": 270
     },
     {
@@ -3824,8 +3953,8 @@
       ],
       "imports": 1,
       "importedBy": 9,
-      "x": 131,
-      "y": 93.7,
+      "x": 114.1,
+      "y": 97,
       "z": 270
     },
     {
@@ -3868,8 +3997,8 @@
       ],
       "imports": 1,
       "importedBy": 15,
-      "x": 103.1,
-      "y": 91.6,
+      "x": 87.3,
+      "y": 89.1,
       "z": 270
     },
     {
@@ -3893,8 +4022,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 77,
-      "y": 81.4,
+      "x": 63.8,
+      "y": 74.1,
       "z": 270
     },
     {
@@ -3940,8 +4069,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 55.1,
-      "y": 63.9,
+      "x": 45.6,
+      "y": 53,
       "z": 270
     },
     {
@@ -3965,8 +4094,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 39.3,
-      "y": 40.8,
+      "x": 34,
+      "y": 27.6,
       "z": 270
     },
     {
@@ -3987,8 +4116,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 31,
-      "y": 14,
+      "x": 30,
+      "y": 0,
       "z": 270
     },
     {
@@ -4012,8 +4141,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 31,
-      "y": -14,
+      "x": 34,
+      "y": -27.6,
       "z": 270
     },
     {
@@ -4034,8 +4163,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 39.3,
-      "y": -40.8,
+      "x": 45.6,
+      "y": -53,
       "z": 270
     },
     {
@@ -4063,8 +4192,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 55.1,
-      "y": -63.9,
+      "x": 63.8,
+      "y": -74.1,
       "z": 270
     },
     {
@@ -4107,8 +4236,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 77,
-      "y": -81.4,
+      "x": 87.3,
+      "y": -89.1,
       "z": 270
     },
     {
@@ -4129,8 +4258,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 103.1,
-      "y": -91.6,
+      "x": 114.1,
+      "y": -97,
       "z": 270
     },
     {
@@ -4173,8 +4302,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 131,
-      "y": -93.7,
+      "x": 141.9,
+      "y": -97,
       "z": 270
     },
     {
@@ -4195,8 +4324,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 158.3,
-      "y": -87.5,
+      "x": 168.7,
+      "y": -89.1,
       "z": 270
     },
     {
@@ -4217,8 +4346,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 182.6,
-      "y": -73.5,
+      "x": 192.2,
+      "y": -74.1,
       "z": 270
     },
     {
@@ -4243,7 +4372,7 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 201.7,
+      "x": 210.4,
       "y": -53,
       "z": 270
     },
@@ -4268,8 +4397,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 213.8,
-      "y": -27.7,
+      "x": 222,
+      "y": -27.6,
       "z": 270
     },
     {
@@ -4323,7 +4452,7 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -124,
+      "x": -128,
       "y": 0,
       "z": 270
     },
@@ -4837,7 +4966,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 31,
+      "importedBy": 32,
       "x": -7.1,
       "y": 241.9,
       "z": 48
@@ -6094,6 +6223,10 @@
     },
     {
       "from": "internal/control/adapter/sqlite",
+      "to": "internal/control/domain/jit"
+    },
+    {
+      "from": "internal/control/adapter/sqlite",
       "to": "internal/control/domain/node"
     },
     {
@@ -6451,6 +6584,22 @@
     {
       "from": "internal/control/app/identity",
       "to": "internal/primitive/sha256hex"
+    },
+    {
+      "from": "internal/control/app/jit",
+      "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/jit",
+      "to": "internal/control/domain/jit"
+    },
+    {
+      "from": "internal/control/app/jit",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/app/jit",
+      "to": "internal/fault"
     },
     {
       "from": "internal/control/app/machine",
@@ -7089,11 +7238,19 @@
       "to": "internal/validate"
     },
     {
+      "from": "internal/control/domain/firewall",
+      "to": "internal/fault"
+    },
+    {
       "from": "internal/control/domain/gateway",
       "to": "internal/validate"
     },
     {
       "from": "internal/control/domain/identity",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/domain/jit",
       "to": "internal/fault"
     },
     {
@@ -7157,6 +7314,14 @@
       "to": "internal/fault"
     },
     {
+      "from": "internal/control/domain/timer",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/domain/timer",
+      "to": "internal/validate"
+    },
+    {
       "from": "internal/control/domain/unit",
       "to": "internal/control/domain/service"
     },
@@ -7175,6 +7340,10 @@
     {
       "from": "internal/control/port",
       "to": "internal/control/domain/gateway"
+    },
+    {
+      "from": "internal/control/port",
+      "to": "internal/control/domain/jit"
     },
     {
       "from": "internal/control/port",
@@ -7394,6 +7563,10 @@
     },
     {
       "from": "internal/host/docker",
+      "to": "internal/primitive/composeyaml"
+    },
+    {
+      "from": "internal/host/docker",
       "to": "internal/primitive/fsx"
     },
     {
@@ -7583,6 +7756,10 @@
     {
       "from": "internal/port",
       "to": "internal/domain/monitor"
+    },
+    {
+      "from": "internal/primitive/composeyaml",
+      "to": "internal/fault"
     },
     {
       "from": "internal/primitive/execx",
@@ -7878,10 +8055,10 @@
     }
   ],
   "stats": {
-    "packages": 157,
-    "loc": 86670,
-    "testLoc": 32173,
-    "edges": 723,
+    "packages": 162,
+    "loc": 87239,
+    "testLoc": 32359,
+    "edges": 735,
     "violations": 0,
     "unassigned": 0
   }

@@ -15,6 +15,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/composeyaml"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -535,6 +536,9 @@ func (b *Backend) composeTarget(ctx context.Context, project string, params []by
 	}
 	if isForbiddenHostPath(p.Path) {
 		return p, fault.New(fault.SafetyCheck, "compose file %s is outside allowed roots", p.Path)
+	}
+	if err := composeyaml.Validate(p.Text); err != nil {
+		return p, err
 	}
 	return p, nil
 }

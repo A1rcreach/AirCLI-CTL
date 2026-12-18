@@ -405,6 +405,18 @@ CREATE TABLE sso_keys(
   id TEXT PRIMARY KEY CHECK(id='ticket'),
   pub BLOB NOT NULL,
   priv_sealed BLOB NOT NULL);
+CREATE TABLE jit_grants(
+  id TEXT PRIMARY KEY,
+  node_id TEXT NOT NULL,
+  account TEXT NOT NULL,
+  host_user TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL CHECK(state IN ('active','revoked','expired')),
+  ttl_seconds INTEGER NOT NULL,
+  granted_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX jit_grants_exp ON jit_grants(state, expires_at);
 
 ```
 <!-- schema:ctl:end -->

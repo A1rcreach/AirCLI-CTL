@@ -355,15 +355,27 @@ CREATE TABLE sso_keys(
   id TEXT PRIMARY KEY CHECK(id='ticket'),
   pub BLOB NOT NULL,
   priv_sealed BLOB NOT NULL);
+CREATE TABLE jit_grants(
+  id TEXT PRIMARY KEY,
+  node_id TEXT NOT NULL,
+  account TEXT NOT NULL,
+  host_user TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL CHECK(state IN ('active','revoked','expired')),
+  ttl_seconds INTEGER NOT NULL,
+  granted_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX jit_grants_exp ON jit_grants(state, expires_at);
 `
 
 // Tables are the tables of a fresh CTL database, in creation order.
 var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_oidc_keys", "identity_oidc_clients",
 	"identity_oidc_codes", "access_roles", "access_role_versions", "access_assignments", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "compose_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
-	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys"}
+	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "jit_grants"}
 
-const ctlSchemaVersion = 4
+const ctlSchemaVersion = 5
 
 var ctlMigrations = []sqlmigrate.Migration{
 	{Version: 1, Name: "baseline", SQL: ""},
@@ -390,6 +402,18 @@ CREATE TABLE IF NOT EXISTS sso_keys(
   id TEXT PRIMARY KEY CHECK(id='ticket'),
   pub BLOB NOT NULL,
   priv_sealed BLOB NOT NULL);`},
+	{Version: 5, Name: "jit-grants", SQL: `CREATE TABLE IF NOT EXISTS jit_grants(
+  id TEXT PRIMARY KEY,
+  node_id TEXT NOT NULL,
+  account TEXT NOT NULL,
+  host_user TEXT NOT NULL,
+  reason TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL CHECK(state IN ('active','revoked','expired')),
+  ttl_seconds INTEGER NOT NULL,
+  granted_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  revoked_at INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS jit_grants_exp ON jit_grants(state, expires_at);`},
 }
 
 // DB is the control service's database with separated write and read pools.

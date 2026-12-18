@@ -59,6 +59,17 @@ func renderSites(c gateway.Config, httpsPort int) ([]byte, error) {
 				} else {
 					fmt.Fprintf(&b, "\t@r%d path %s %s/*\n\thandle @r%d {\n", i, rt.Path, rt.Path, i)
 				}
+				if rt.Auth != nil && rt.Auth.Required {
+					consoleTarget := target(gateway.ConsoleUpstream, c.Console)
+					fmt.Fprintf(&b, "\t\tforward_auth %s {\n\t\t\turi /sso/forward-auth\n\t\t\tcopy_headers Remote-User Remote-Groups Remote-Email\n", consoleTarget)
+					if len(rt.Auth.Groups) > 0 {
+						fmt.Fprintf(&b, "\t\t\theader_up X-AirCreach-SSO-Groups %q\n", strings.Join(rt.Auth.Groups, ","))
+					}
+					b.WriteString("\t\t}\n")
+				} else if rt.Upstream != gateway.ConsoleUpstream {
+					// Strip any client-supplied identity headers so unauthenticated routes cannot spoof SSO headers.
+					b.WriteString("\t\trequest_header -Remote-User\n\t\trequest_header -Remote-Groups\n\t\trequest_header -Remote-Email\n")
+				}
 				fmt.Fprintf(&b, "\t\treverse_proxy %s\n\t}\n", target(rt.Upstream, c.Console))
 			}
 			b.WriteString("}\n")

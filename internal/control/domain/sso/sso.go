@@ -24,6 +24,8 @@ type Account struct {
 	Groups       []string `json:"groups"`
 	PasswordHash string   `json:"-"`
 	Disabled     bool     `json:"disabled"`
+	Failures     int      `json:"-"`
+	LockedUntil  int64    `json:"-"`
 	CreatedAt    int64    `json:"created_at"`
 	UpdatedAt    int64    `json:"updated_at"`
 }
@@ -40,7 +42,9 @@ type Session struct {
 // Ticket is a short-lived Ed25519-signed forward-auth assertion that any
 // Hub or Spoke gateway endpoint can verify offline.
 type Ticket struct {
+	KeyID   string   `json:"kid,omitempty"`
 	Sub     string   `json:"sub"`
+	Email   string   `json:"email,omitempty"`
 	Groups  []string `json:"groups,omitempty"`
 	Aud     string   `json:"aud"`
 	ExpUnix int64    `json:"exp"`
@@ -48,6 +52,11 @@ type Ticket struct {
 
 // SignTicket signs a forward-auth Ticket with priv using compact base64url(payload).base64url(sig).
 func SignTicket(priv ed25519.PrivateKey, sub string, groups []string, ttl time.Duration, now int64) (string, error) {
+	return SignTicketWithKey(priv, "", sub, "", groups, ttl, now)
+}
+
+// SignTicketWithKey signs a forward-auth Ticket including optional kid and email.
+func SignTicketWithKey(priv ed25519.PrivateKey, keyID, sub, email string, groups []string, ttl time.Duration, now int64) (string, error) {
 	if len(priv) != ed25519.PrivateKeySize {
 		return "", errors.New("sso: invalid ed25519 private key")
 	}
@@ -55,7 +64,9 @@ func SignTicket(priv ed25519.PrivateKey, sub string, groups []string, ttl time.D
 		return "", errors.New("sso: empty subject")
 	}
 	t := Ticket{
+		KeyID:   keyID,
 		Sub:     sub,
+		Email:   email,
 		Groups:  append([]string(nil), groups...),
 		Aud:     TicketAudience,
 		ExpUnix: now + int64(ttl.Seconds()),

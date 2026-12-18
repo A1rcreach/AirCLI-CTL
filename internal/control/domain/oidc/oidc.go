@@ -88,6 +88,7 @@ type Discovery struct {
 	Issuer                string   `json:"issuer"`
 	AuthorizationEndpoint string   `json:"authorization_endpoint"`
 	TokenEndpoint         string   `json:"token_endpoint"`
+	UserInfoEndpoint      string   `json:"userinfo_endpoint,omitempty"`
 	JWKSURI               string   `json:"jwks_uri"`
 	ResponseTypes         []string `json:"response_types_supported"`
 	GrantTypes            []string `json:"grant_types_supported"`
@@ -98,22 +99,30 @@ type Discovery struct {
 	Scopes                []string `json:"scopes_supported"`
 }
 
-// Grant types.
+// Grant types (Authorization Code + PKCE S256 only).
 const (
-	GrantCode   = "authorization_code"
-	GrantClient = "client_credentials"
+	GrantCode = "authorization_code"
 )
 
 // Endpoints are the provider's endpoint paths under the issuer.
-type Endpoints struct{ Authorize, Token, JWKS string }
+type Endpoints struct{ Authorize, Token, UserInfo, JWKS string }
 
 // Describe returns the discovery document of issuer.
 func Describe(issuer string, e Endpoints) Discovery {
-	return Discovery{Issuer: issuer, AuthorizationEndpoint: issuer + e.Authorize, TokenEndpoint: issuer + e.Token,
-		JWKSURI: issuer + e.JWKS, ResponseTypes: []string{"code"}, GrantTypes: []string{GrantCode, GrantClient},
-		SubjectTypes: []string{"public"}, SigningAlgs: AlgNames(),
-		TokenAuthMethods:     []string{"client_secret_post", "client_secret_basic", "none"},
-		CodeChallengeMethods: []string{"S256"}, Scopes: []string{"openid", "airctl"}}
+	return Discovery{
+		Issuer:                issuer,
+		AuthorizationEndpoint: issuer + e.Authorize,
+		TokenEndpoint:         issuer + e.Token,
+		UserInfoEndpoint:      issuer + e.UserInfo,
+		JWKSURI:               issuer + e.JWKS,
+		ResponseTypes:         []string{"code"},
+		GrantTypes:            []string{GrantCode},
+		SubjectTypes:          []string{"public"},
+		SigningAlgs:           AlgNames(),
+		TokenAuthMethods:      []string{"client_secret_post", "client_secret_basic", "none"},
+		CodeChallengeMethods:  []string{"S256"},
+		Scopes:                []string{"openid", "profile", "email", "groups"},
+	}
 }
 
 // Issuer validates an issuer URL: https, no query or fragment, no

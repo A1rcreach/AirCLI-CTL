@@ -17,25 +17,22 @@ import (
 	"fmt"
 	"regexp"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-// Repo is what the module persists: accounts, sessions and the OIDC
-// provider's keys, clients and codes.
+// Repo is what the module persists: accounts, sessions, and scoped API tokens.
 type Repo interface {
 	port.IdentityRepo
-	port.OIDCRepo
 	// Current is the versions in effect of roles (an assignment answers
 	// what it changes).
 	Current(roles []string) ([]policy.Version, error)
@@ -60,6 +57,11 @@ type Sessions struct {
 	RemoteTTL time.Duration
 }
 
+// SettingReader reads runtime identity settings (lockout thresholds).
+type SettingReader interface {
+	Int(ctx context.Context, k ds.Key) (int64, error)
+}
+
 // Module is the identity use-case module.
 type Module struct {
 	Env   module.Env
@@ -73,18 +75,11 @@ type Module struct {
 	Sessions  Sessions
 	// ServiceUID is the control service's own host uid (never bound).
 	ServiceUID uint32
-	OIDC       OIDC
-	// Sealer seals the OIDC signing keys and the TOTP secrets under the
-	// CTL master key.
+	// Sealer seals TOTP secrets under the CTL master key.
 	Sealer port.Sealer
-	// KeyGen draws the OIDC signing key pairs.
-	KeyGen port.SigningKeys
-	// Settings are the run-time settings (key grace, lockout rule), read
-	// at every use.
+	// Values are the run-time settings (lockout rule), read at every use.
 	Values SettingReader
 
-	keyMu sync.Mutex
-	keys  map[string]oidc.Key // unsealed signing keys by id, memory only
 	// Decoy is a password hash a login without an account (or a password)
 	// verifies against, made once at the service's start (composition
 	// root) so that every failed login costs the same password check.
@@ -211,12 +206,15 @@ func tokenHash(token string) string {
 	return sha256hex.Sum([]byte(token))
 }
 
-// Bearer resolves a session token or an OIDC access token an entry
+// Bearer resolves a session token or Scoped API Token (actl_...) an entry
 // received (web cookie, remote CLI session, Bearer header) into the
 // caller of its account, on the channel via, presented by delegate.
 func (m *Module) Bearer(ctx context.Context, token, delegate, via string) (module.Caller, error) {
 	if !viaRe.MatchString(via) {
 		return module.Caller{}, fault.New(fault.Invalid, "a request must name its channel (via)")
+	}
+	if strings.HasPrefix(token, apiTokenPrefix) {
+		return m.bearerAPIToken(ctx, token, delegate, via)
 	}
 	a, session, roles, err := m.sessionWithRoles(ctx, token)
 	if err != nil {
@@ -299,28 +297,10 @@ func (m *Module) HostUserDeleted(ctx context.Context, name string) error {
 // none so the JWK set lists all of them from the first request.
 func (m *Module) Sweep(ctx context.Context) error {
 	now := m.Env.Now().Unix()
-	grace, err := m.keyGrace(ctx)
-	if err != nil {
+	return m.Store.Write(ctx, func(r Repo) error {
+		_, err := r.PruneSessions(now)
 		return err
-	}
-	if err := m.Store.Write(ctx, func(r Repo) error {
-		if _, err := r.PruneSessions(now); err != nil {
-			return err
-		}
-		_, err := r.PruneOIDC(now, grace)
-		return err
-	}); err != nil {
-		return err
-	}
-	if m.OIDC.Issuer == "" {
-		return nil
-	}
-	m.keyMu.Lock()
-	defer m.keyMu.Unlock()
-	if err := m.ensureKeys(ctx); err != nil {
-		return fmt.Errorf("oidc signing keys: %w", err)
-	}
-	return nil
+	})
 }
 
 // Ops is the module's operation table.
@@ -348,7 +328,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpIdentityTOTPConfirm, Class: policy.Self, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.totpConfirm},
 		{Op: api.OpIdentityTOTPDisable, Class: policy.OwnerOrAdmin, Effect: local, Confirm: api.ConfirmStandard, Resource: totpUser, Handler: m.totpDisable},
 	}
-	return append(append(append(ops, m.accountOps()...), m.oidcOps()...), m.sessionOps()...)
+	return append(append(append(ops, m.accountOps()...), m.sessionOps()...), m.tokenOps()...)
 }
 
 func (m *Module) whoami(c *module.Call) (any, error) {

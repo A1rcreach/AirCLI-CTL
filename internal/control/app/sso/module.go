@@ -1,6 +1,7 @@
 // Package sso implements the isolated business Single Sign-On domain for
-// hosted services and Caddy forward_auth. SSO accounts and tickets are
-// strictly separated from the control-plane identity domain.
+// hosted services, Caddy forward_auth, and minimal OIDC (Authorization Code + PKCE).
+// SSO accounts, sessions, and tokens are strictly isolated from the control-plane
+// identity domain and never grant control-plane access.
 package sso
 
 import (
@@ -9,9 +10,13 @@ import (
 	"encoding/hex"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	dsso "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/sso"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -22,17 +27,64 @@ import (
 // Repo is the persistence port owned by the SSO module.
 type Repo = port.SSORepo
 
-var ticketKeyBinding = port.Binding{Table: "sso_keys", Row: "ticket", Purpose: "sso-ticket-key"}
+const (
+	// MinPassword is the minimum password length for business SSO users.
+	MinPassword = 12
+	maxFailures = 5
+	lockSeconds = 300
+	keyGraceSec = 24 * 3600
+	oidcGrace   = 3600
+)
+
+type cachedTicketKey struct {
+	id        string
+	pub       ed25519.PublicKey
+	priv      ed25519.PrivateKey
+	retiredAt int64
+}
 
 // Module implements business SSO authentication, forward-auth ticket
-// issuance/verification, and admin-managed SSO user directory operations.
+// issuance/verification, admin-managed SSO user directory operations, and
+// the isolated OIDC IdP.
 type Module struct {
 	Env        module.Env
 	Store      port.UnitOfWork[Repo]
 	Passwords  port.Passwords
 	Sealer     port.Sealer
+	KeyGen     port.SigningKeys
+	Issuer     string
+	Decoy      string
 	SessionTTL time.Duration
 	TicketTTL  time.Duration
+
+	keyMu      sync.RWMutex
+	ticketKeys []cachedTicketKey
+
+	oidcMu   sync.Mutex
+	oidcKeys map[string]oidc.Key
+}
+
+// Name is the module name.
+func (m *Module) Name() string { return "sso" }
+
+// Ops returns the control-plane administrative operations for managing the
+// isolated SSO user directory, sessions, signing keys, and OIDC clients.
+func (m *Module) Ops() []module.OpDef {
+	kind := module.Kind(policy.System)
+	return []module.OpDef{
+		{Op: api.OpSSOAccountCreate, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.opAccountCreate},
+		{Op: api.OpSSOAccountList, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: m.opAccountList},
+		{Op: api.OpSSOAccountDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opAccountDelete},
+		{Op: api.OpSSOAccountGroupsSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.opAccountGroupsSet},
+		{Op: api.OpSSOSessionList, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: m.opSessionList},
+		{Op: api.OpSSOSessionRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.opSessionRevoke},
+		{Op: api.OpSSOKeyRotate, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opKeyRotate},
+		{Op: api.OpSSOOIDCClientList, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: m.opOIDCClientList},
+		{Op: api.OpSSOOIDCClientCreate, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opOIDCClientCreate},
+		{Op: api.OpSSOOIDCClientDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opOIDCClientDelete},
+		{Op: api.OpSSOOIDCKeyList, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: m.opOIDCKeyList},
+		{Op: api.OpSSOOIDCKeyRotate, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opOIDCKeyRotate},
+	}
 }
 
 type idReader struct {
@@ -61,11 +113,40 @@ func (m *Module) ticketTTL() time.Duration {
 
 func (m *Module) now() int64 { return m.Env.Clock.Now().Unix() }
 
-// CreateAccount creates or updates a business SSO user (control-plane admin action).
+// Run periodically sweeps expired SSO sessions and OIDC authorization codes.
+func (m *Module) Run(ctx context.Context) {
+	t := time.NewTicker(5 * time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			_ = m.Sweep(ctx)
+		}
+	}
+}
+
+// Sweep removes expired SSO sessions and OIDC codes.
+func (m *Module) Sweep(ctx context.Context) error {
+	now := m.now()
+	return m.Store.Write(ctx, func(r Repo) error {
+		if _, err := r.SSOSessionSweep(now); err != nil {
+			return err
+		}
+		_, err := r.PruneSSOOIDC(now, oidcGrace)
+		return err
+	})
+}
+
+// CreateAccount creates a new business SSO user (returns fault.Conflict if it already exists).
 func (m *Module) CreateAccount(ctx context.Context, username, displayName, email, password string, groups []string) (dsso.Account, error) {
 	username = strings.TrimSpace(username)
-	if username == "" || password == "" {
-		return dsso.Account{}, fault.New(fault.Invalid, "username and password required")
+	if username == "" {
+		return dsso.Account{}, fault.New(fault.Invalid, "username required")
+	}
+	if len(password) < MinPassword {
+		return dsso.Account{}, fault.New(fault.Invalid, "password must be at least %d characters", MinPassword)
 	}
 	hash, err := m.Passwords.Hash(password)
 	if err != nil {
@@ -74,13 +155,10 @@ func (m *Module) CreateAccount(ctx context.Context, username, displayName, email
 	now := m.now()
 	var out dsso.Account
 	err = m.Store.Write(ctx, func(r Repo) error {
-		cur, exists, err := r.SSOAccountGet(username)
-		if err != nil {
+		if _, exists, err := r.SSOAccountGet(username); err != nil {
 			return err
-		}
-		created := now
-		if exists {
-			created = cur.CreatedAt
+		} else if exists {
+			return fault.New(fault.Conflict, "sso account %s already exists", username)
 		}
 		out = dsso.Account{
 			Username:     username,
@@ -88,7 +166,7 @@ func (m *Module) CreateAccount(ctx context.Context, username, displayName, email
 			Email:        email,
 			Groups:       append([]string{}, groups...),
 			PasswordHash: hash,
-			CreatedAt:    created,
+			CreatedAt:    now,
 			UpdatedAt:    now,
 		}
 		return r.SSOAccountPut(out)
@@ -130,27 +208,56 @@ func (m *Module) DeleteAccount(ctx context.Context, username string) error {
 	})
 }
 
-// Login authenticates an SSO user and returns an opaque session token.
+// Login authenticates an SSO user with constant-time decoy verification and lockout.
 func (m *Module) Login(ctx context.Context, username, password string) (string, dsso.Account, error) {
+	now := m.now()
 	var acct dsso.Account
+	var found bool
 	if err := m.Store.Read(ctx, func(r Repo) error {
-		a, ok, err := r.SSOAccountGet(username)
-		if err != nil {
-			return err
-		}
-		if !ok || a.Disabled {
-			return fault.New(fault.Denied, "invalid credentials")
-		}
-		acct = a
-		return nil
+		var err error
+		acct, found, err = r.SSOAccountGet(strings.TrimSpace(username))
+		return err
 	}); err != nil {
 		return "", dsso.Account{}, err
 	}
-	if !m.Passwords.Verify(acct.PasswordHash, password) {
+	if !found || acct.Disabled || acct.PasswordHash == "" {
+		if m.Decoy != "" {
+			_ = m.Passwords.Verify(m.Decoy, password)
+		}
 		return "", dsso.Account{}, fault.New(fault.Denied, "invalid credentials")
 	}
+	if acct.LockedUntil > now {
+		_ = m.Passwords.Verify(acct.PasswordHash, password)
+		return "", dsso.Account{}, fault.New(fault.Denied, "invalid credentials")
+	}
+	if !m.Passwords.Verify(acct.PasswordHash, password) {
+		_ = m.Store.Write(ctx, func(r Repo) error {
+			cur, ok, err := r.SSOAccountGet(acct.Username)
+			if err != nil || !ok {
+				return err
+			}
+			cur.Failures++
+			if cur.Failures >= maxFailures {
+				cur.LockedUntil = now + lockSeconds
+			}
+			cur.UpdatedAt = now
+			return r.SSOAccountPut(cur)
+		})
+		return "", dsso.Account{}, fault.New(fault.Denied, "invalid credentials")
+	}
+	if acct.Failures > 0 || acct.LockedUntil > 0 {
+		_ = m.Store.Write(ctx, func(r Repo) error {
+			cur, ok, err := r.SSOAccountGet(acct.Username)
+			if err != nil || !ok {
+				return err
+			}
+			cur.Failures = 0
+			cur.LockedUntil = 0
+			cur.UpdatedAt = now
+			return r.SSOAccountPut(cur)
+		})
+	}
 	token := hex.EncodeToString(m.Env.IDs.Secret(32))
-	now := m.now()
 	sess := dsso.Session{
 		IDHash:    sha256hex.Sum([]byte(token)),
 		Username:  acct.Username,
@@ -203,37 +310,124 @@ func (m *Module) Authenticate(ctx context.Context, token string) (dsso.Session, 
 	return sess, err
 }
 
-func (m *Module) ensureTicketKey(ctx context.Context) (ed25519.PublicKey, ed25519.PrivateKey, error) {
-	var pub, privSealed []byte
-	var ok bool
+func ticketBinding(id string) port.Binding {
+	return port.Binding{Table: "sso_keys", Row: id, Purpose: "sso-ticket-key"}
+}
+
+func (m *Module) loadTicketKeys(ctx context.Context) ([]cachedTicketKey, error) {
+	m.keyMu.RLock()
+	if len(m.ticketKeys) > 0 {
+		out := append([]cachedTicketKey(nil), m.ticketKeys...)
+		m.keyMu.RUnlock()
+		return out, nil
+	}
+	m.keyMu.RUnlock()
+
+	var rows []port.SSOKey
 	if err := m.Store.Read(ctx, func(r Repo) error {
 		var err error
-		pub, privSealed, ok, err = r.SSOKeyGet()
+		rows, err = r.SSOKeyList()
 		return err
 	}); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	if ok {
-		priv, err := m.Sealer.Open(ticketKeyBinding, privSealed)
-		if err != nil {
-			return nil, nil, err
+	now := m.now()
+	var loaded []cachedTicketKey
+	for _, row := range rows {
+		if row.RetiredAt > 0 && row.RetiredAt+keyGraceSec <= now {
+			continue
 		}
-		return ed25519.PublicKey(pub), ed25519.PrivateKey(priv), nil
+		priv, err := m.Sealer.Open(ticketBinding(row.ID), row.PrivSealed)
+		if err != nil {
+			continue
+		}
+		loaded = append(loaded, cachedTicketKey{
+			id:        row.ID,
+			pub:       ed25519.PublicKey(row.Pub),
+			priv:      ed25519.PrivateKey(priv),
+			retiredAt: row.RetiredAt,
+		})
 	}
+	m.keyMu.Lock()
+	m.ticketKeys = loaded
+	m.keyMu.Unlock()
+	return loaded, nil
+}
+
+func (m *Module) ensureActiveTicketKey(ctx context.Context) (cachedTicketKey, error) {
+	keys, err := m.loadTicketKeys(ctx)
+	if err != nil {
+		return cachedTicketKey{}, err
+	}
+	for _, k := range keys {
+		if k.retiredAt == 0 {
+			return k, nil
+		}
+	}
+	return m.rotateTicketKeyLocked(ctx)
+}
+
+// RotateTicketKey retires the current Ed25519 ticket signing key and creates a new one.
+func (m *Module) RotateTicketKey(ctx context.Context) (string, error) {
+	k, err := m.rotateTicketKeyLocked(ctx)
+	return k.id, err
+}
+
+func (m *Module) rotateTicketKeyLocked(ctx context.Context) (cachedTicketKey, error) {
 	genPub, genPriv, err := platsign.Generate(idReader{m.Env.IDs})
 	if err != nil {
-		return nil, nil, err
+		return cachedTicketKey{}, err
 	}
-	sealed, err := m.Sealer.Seal(ticketKeyBinding, genPriv)
+	kid := m.Env.IDs.New()
+	sealed, err := m.Sealer.Seal(ticketBinding(kid), genPriv)
 	if err != nil {
-		return nil, nil, err
+		return cachedTicketKey{}, err
 	}
+	now := m.now()
 	if err := m.Store.Write(ctx, func(r Repo) error {
-		return r.SSOKeyPut(genPub, sealed)
+		existing, err := r.SSOKeyList()
+		if err != nil {
+			return err
+		}
+		for _, k := range existing {
+			if k.RetiredAt == 0 {
+				if err := r.SSOKeyRetire(k.ID, now); err != nil {
+					return err
+				}
+			}
+		}
+		return r.SSOKeyPut(port.SSOKey{ID: kid, Pub: genPub, PrivSealed: sealed, CreatedAt: now})
 	}); err != nil {
-		return nil, nil, err
+		return cachedTicketKey{}, err
 	}
-	return ed25519.PublicKey(genPub), ed25519.PrivateKey(genPriv), nil
+	m.keyMu.Lock()
+	m.ticketKeys = nil
+	m.keyMu.Unlock()
+	return cachedTicketKey{id: kid, pub: ed25519.PublicKey(genPub), priv: ed25519.PrivateKey(genPriv)}, nil
+}
+
+// PublicTicketKeys returns live Ed25519 public keys for Hub->Spoke offline verification sync.
+func (m *Module) PublicTicketKeys(ctx context.Context) ([]port.SSOVerifyKey, error) {
+	if _, err := m.ensureActiveTicketKey(ctx); err != nil {
+		return nil, err
+	}
+	keys, err := m.loadTicketKeys(ctx)
+	if err != nil {
+		return nil, err
+	}
+	now := m.now()
+	out := make([]port.SSOVerifyKey, 0, len(keys))
+	for _, k := range keys {
+		out = append(out, port.SSOVerifyKey{ID: k.id, Pub: k.pub, UpdatedAt: now})
+	}
+	return out, nil
+}
+
+// SyncVerifyKeys stores Hub-synced public keys on a Spoke for offline forward-auth.
+func (m *Module) SyncVerifyKeys(ctx context.Context, keys []port.SSOVerifyKey) error {
+	return m.Store.Write(ctx, func(r Repo) error {
+		return r.SSOVerifyKeyReplaceAll(keys)
+	})
 }
 
 // IssueTicket mints a short-lived Ed25519-signed forward-auth ticket for a valid SSO session.
@@ -242,30 +436,52 @@ func (m *Module) IssueTicket(ctx context.Context, sessionToken string) (string, 
 	if err != nil {
 		return "", err
 	}
-	_, priv, err := m.ensureTicketKey(ctx)
+	var email string
+	_ = m.Store.Read(ctx, func(r Repo) error {
+		if a, ok, err := r.SSOAccountGet(sess.Username); err == nil && ok {
+			email = a.Email
+		}
+		return nil
+	})
+	k, err := m.ensureActiveTicketKey(ctx)
 	if err != nil {
 		return "", err
 	}
-	return dsso.SignTicket(priv, sess.Username, sess.Groups, m.ticketTTL(), m.now())
+	return dsso.SignTicketWithKey(k.priv, k.id, sess.Username, email, sess.Groups, m.ticketTTL(), m.now())
 }
 
-// VerifyForwardAuth verifies either a signed Ed25519 ticket (offline) or an active
-// SSO session cookie, optionally requiring membership in at least one of requiredGroups.
+// ErrGroupDenied indicates the user is authenticated but lacks required group membership (HTTP 403).
+var ErrGroupDenied = fault.New(fault.Denied, "sso group membership required")
+
+// VerifyForwardAuth verifies either a signed Ed25519 ticket (offline, using local or
+// Hub-synced keys) or an active SSO session cookie, optionally requiring membership in
+// at least one of requiredGroups.
 func (m *Module) VerifyForwardAuth(ctx context.Context, sessionToken, ticketToken string, requiredGroups []string) (dsso.Ticket, error) {
 	var t dsso.Ticket
+	now := m.now()
 	if ticketToken != "" {
-		var pub []byte
-		var ok bool
-		if err := m.Store.Read(ctx, func(r Repo) error {
-			var err error
-			pub, _, ok, err = r.SSOKeyGet()
-			return err
-		}); err != nil {
-			return dsso.Ticket{}, err
+		var pubs [][]byte
+		if keys, err := m.loadTicketKeys(ctx); err == nil {
+			for _, k := range keys {
+				pubs = append(pubs, k.pub)
+			}
 		}
-		if ok {
-			if verified, err := dsso.VerifyTicket(ed25519.PublicKey(pub), ticketToken, m.now()); err == nil {
+		if len(pubs) == 0 {
+			_ = m.Store.Read(ctx, func(r Repo) error {
+				vks, err := r.SSOVerifyKeyList()
+				if err != nil {
+					return err
+				}
+				for _, vk := range vks {
+					pubs = append(pubs, vk.Pub)
+				}
+				return nil
+			})
+		}
+		for _, pub := range pubs {
+			if verified, err := dsso.VerifyTicket(ed25519.PublicKey(pub), ticketToken, now); err == nil {
 				t = verified
+				break
 			}
 		}
 	}
@@ -274,7 +490,14 @@ func (m *Module) VerifyForwardAuth(ctx context.Context, sessionToken, ticketToke
 		if err != nil {
 			return dsso.Ticket{}, err
 		}
-		t = dsso.Ticket{Sub: sess.Username, Groups: sess.Groups, Aud: dsso.TicketAudience, ExpUnix: sess.ExpiresAt}
+		var email string
+		_ = m.Store.Read(ctx, func(r Repo) error {
+			if a, ok, err := r.SSOAccountGet(sess.Username); err == nil && ok {
+				email = a.Email
+			}
+			return nil
+		})
+		t = dsso.Ticket{Sub: sess.Username, Email: email, Groups: sess.Groups, Aud: dsso.TicketAudience, ExpUnix: sess.ExpiresAt}
 	}
 	if t.Sub == "" {
 		return dsso.Ticket{}, fault.New(fault.Denied, "sso authentication required")
@@ -288,8 +511,97 @@ func (m *Module) VerifyForwardAuth(ctx context.Context, sessionToken, ticketToke
 			}
 		}
 		if !allowed {
-			return dsso.Ticket{}, fault.New(fault.Denied, "sso group membership required")
+			return dsso.Ticket{}, ErrGroupDenied
 		}
 	}
 	return t, nil
+}
+
+// ---- control-plane admin Op handlers ----
+
+func (m *Module) opAccountCreate(c *module.Call) (any, error) {
+	p := c.Params.(*api.SSOAccountCreateParams)
+	acct, err := m.CreateAccount(c.Ctx, p.Username, p.DisplayName, p.Email, p.Password, p.Groups)
+	if err != nil {
+		return nil, err
+	}
+	return toAccountInfo(acct), nil
+}
+
+func (m *Module) opAccountList(c *module.Call) (any, error) {
+	list, err := m.ListAccounts(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]api.SSOAccountInfo, 0, len(list))
+	for _, a := range list {
+		out = append(out, toAccountInfo(a))
+	}
+	return out, nil
+}
+
+func (m *Module) opAccountDelete(c *module.Call) (any, error) {
+	p := c.Params.(*api.NameParams)
+	if err := m.DeleteAccount(c.Ctx, p.Name); err != nil {
+		return nil, err
+	}
+	return api.OpResult{Message: "sso account " + p.Name + " deleted"}, nil
+}
+
+func (m *Module) opAccountGroupsSet(c *module.Call) (any, error) {
+	p := c.Params.(*api.SSOAccountGroupsSetParams)
+	if err := m.SetGroups(c.Ctx, p.Username, p.Groups); err != nil {
+		return nil, err
+	}
+	return api.OpResult{Message: "sso groups updated for " + p.Username}, nil
+}
+
+func (m *Module) opSessionList(c *module.Call) (any, error) {
+	now := m.now()
+	var list []dsso.Session
+	if err := m.Store.Read(c.Ctx, func(r Repo) error {
+		var err error
+		list, err = r.SSOSessionList()
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	out := make([]api.SSOSessionInfo, 0, len(list))
+	for _, s := range list {
+		if s.ExpiresAt <= now {
+			continue
+		}
+		out = append(out, api.SSOSessionInfo{
+			IDHash: s.IDHash, Username: s.Username, Groups: s.Groups, ExpiresAt: s.ExpiresAt, CreatedAt: s.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+func (m *Module) opSessionRevoke(c *module.Call) (any, error) {
+	p := c.Params.(*api.SSOSessionRevokeParams)
+	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.SSOSessionDelete(p.IDHash) }); err != nil {
+		return nil, err
+	}
+	return api.OpResult{Message: "sso session revoked"}, nil
+}
+
+func (m *Module) opKeyRotate(c *module.Call) (any, error) {
+	kid, err := m.RotateTicketKey(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	return api.SSOKeyRotateResult{KeyID: kid}, nil
+}
+
+func toAccountInfo(a dsso.Account) api.SSOAccountInfo {
+	return api.SSOAccountInfo{
+		Username:    a.Username,
+		DisplayName: a.DisplayName,
+		Email:       a.Email,
+		Groups:      append([]string{}, a.Groups...),
+		Disabled:    a.Disabled,
+		CreatedAt:   a.CreatedAt,
+		UpdatedAt:   a.UpdatedAt,
+	}
 }

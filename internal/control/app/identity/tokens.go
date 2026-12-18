@@ -1,0 +1,143 @@
+package identity
+
+import (
+	"context"
+	"encoding/hex"
+	"errors"
+	"strings"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+const apiTokenPrefix = "actl_"
+
+func (m *Module) tokenOps() []module.OpDef {
+	owner := func(_ context.Context, c module.Caller, params any) (policy.Resource, error) {
+		u := params.(*api.APITokenListParams).Account
+		if u == "" {
+			u = c.User
+		}
+		return policy.Resource{Kind: policy.Session, Name: u, Owner: u}, nil
+	}
+	return []module.OpDef{
+		{Op: api.OpIdentityTokenCreate, Class: policy.Self, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.tokenCreate},
+		{Op: api.OpIdentityTokenList, Class: policy.OwnerOrAdmin, Effect: module.Read, Resource: owner, Handler: m.tokenList},
+		{Op: api.OpIdentityTokenRevoke, Class: policy.OwnerOrAdmin, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.tokenRevoke},
+	}
+}
+
+func (m *Module) tokenCreate(c *module.Call) (any, error) {
+	p := c.Params.(*api.APITokenCreateParams)
+	name := strings.TrimSpace(p.Name)
+	if name == "" {
+		return nil, fault.New(fault.Invalid, "token name required")
+	}
+	if c.Caller.User == "" || c.Caller.User == "root" {
+		return nil, fault.New(fault.Denied, "scoped API tokens belong to a named control-plane account")
+	}
+	now := m.Env.Now().Unix()
+	var exp int64
+	if p.ExpiresIn > 0 {
+		exp = now + int64(p.ExpiresIn)
+	}
+	rawSecret := apiTokenPrefix + hex.EncodeToString(m.Env.IDs.Secret(32))
+	id := m.Env.IDs.New()
+	tok := port.APIToken{
+		ID:          id,
+		TokenSHA256: tokenHash(rawSecret),
+		Account:     c.Caller.User,
+		Name:        name,
+		Ops:         append([]string{}, p.Ops...),
+		Nodes:       append([]string{}, p.Nodes...),
+		Services:    append([]string{}, p.Services...),
+		ExpiresAt:   exp,
+		CreatedAt:   now,
+	}
+	if err := m.Store.Write(c.Ctx, func(r Repo) error {
+		return r.AddAPIToken(tok)
+	}); err != nil {
+		return nil, err
+	}
+	return api.APITokenCreated{ID: id, Name: name, Token: rawSecret, ExpiresAt: exp}, nil
+}
+
+func (m *Module) tokenList(c *module.Call) (any, error) {
+	u := c.Params.(*api.APITokenListParams).Account
+	if u == "" {
+		u = c.Caller.User
+	}
+	var list []port.APIToken
+	if err := m.Store.Read(c.Ctx, func(r Repo) error {
+		var err error
+		list, err = r.ListAPITokens(u)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	out := make([]api.APITokenInfo, 0, len(list))
+	for _, t := range list {
+		out = append(out, api.APITokenInfo{
+			ID: t.ID, Account: t.Account, Name: t.Name, Ops: t.Ops, Nodes: t.Nodes, Services: t.Services,
+			ExpiresAt: t.ExpiresAt, LastUsedAt: t.LastUsedAt, RevokedAt: t.RevokedAt, CreatedAt: t.CreatedAt,
+		})
+	}
+	return out, nil
+}
+
+func (m *Module) tokenRevoke(c *module.Call) (any, error) {
+	id := c.Params.(*api.APITokenRevokeParams).ID
+	if id == "" {
+		return nil, fault.New(fault.Invalid, "token id required")
+	}
+	now := m.Env.Now().Unix()
+	if err := m.Store.Write(c.Ctx, func(r Repo) error {
+		return r.RevokeAPIToken(id, now)
+	}); err != nil {
+		return nil, err
+	}
+	return api.OpResult{Message: "api token " + id + " revoked"}, nil
+}
+
+func (m *Module) bearerAPIToken(ctx context.Context, token, delegate, via string) (module.Caller, error) {
+	now := m.Env.Now().Unix()
+	var tok port.APIToken
+	var a port.Account
+	var roles []string
+	var tokErr, accErr error
+	err := m.Store.Read(ctx, func(r Repo) error {
+		tok, tokErr = r.APITokenByHash(tokenHash(token))
+		if tokErr != nil || tok.RevokedAt > 0 || (tok.ExpiresAt > 0 && tok.ExpiresAt <= now) {
+			return nil
+		}
+		a, accErr = r.Account(tok.Account)
+		if accErr != nil || a.Disabled {
+			return nil
+		}
+		roles, accErr = r.RolesOf(a.User)
+		return accErr
+	})
+	if err != nil {
+		return module.Caller{}, err
+	}
+	if errors.Is(tokErr, fault.NotFound) || tokErr != nil || tok.RevokedAt > 0 || (tok.ExpiresAt > 0 && tok.ExpiresAt <= now) {
+		return module.Caller{}, fault.New(fault.Denied, "invalid or expired API token")
+	}
+	if accErr != nil {
+		return module.Caller{}, accErr
+	}
+	if a.Disabled {
+		return module.Caller{}, fault.New(fault.Denied, "account %s is disabled", a.User)
+	}
+	if now-tok.LastUsedAt >= int64(SessionTouch/time.Second) {
+		_ = m.Store.Write(ctx, func(r Repo) error { return r.TouchAPIToken(tok.ID, now) })
+	}
+	c := callerOf(a, roles)
+	c.Delegate, c.Via = delegate, via
+	c.TokenScopes = &module.TokenScopes{Ops: tok.Ops, Nodes: tok.Nodes, Services: tok.Services}
+	return c, nil
+}

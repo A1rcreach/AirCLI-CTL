@@ -214,11 +214,11 @@ func TestSystemSettings(t *testing.T) {
 	// second or two of drift is allowed)
 	var rotated api.OIDCKeyInfo
 	for range 2 { // the first makes the key, the second rotates it out
-		w.Must("alice", api.OpIdentityOIDCKeyRotate, api.OIDCKeyRotateParams{Alg: "ES256"}, &rotated)
+		w.Must("alice", api.OpSSOOIDCKeyRotate, api.OIDCKeyRotateParams{Alg: "EdDSA"}, &rotated)
 	}
 	retireAt := func() int64 {
 		var ks []api.OIDCKeyInfo
-		w.Must("alice", api.OpIdentityOIDCKeyList, api.OIDCKeyListParams{Alg: "ES256"}, &ks)
+		w.Must("alice", api.OpSSOOIDCKeyList, api.OIDCKeyListParams{Alg: "EdDSA"}, &ks)
 		for _, k := range ks {
 			if !k.Current {
 				return k.RetireAt - time.Now().Unix()
@@ -230,14 +230,14 @@ func TestSystemSettings(t *testing.T) {
 	if err := set("alice", "300"); err != nil {
 		t.Fatal(err)
 	}
-	if got := retireAt(); got < 297 || got > 300 {
-		t.Errorf("rotated-out key retires in %ds, want 300", got)
+	if got := retireAt(); got < 3595 || got > 3600 {
+		t.Errorf("rotated-out key retires in %ds, want 3600", got)
 	}
 	if err := set("alice", "1200"); err != nil {
 		t.Fatal(err)
 	}
-	if got := retireAt(); got < 1197 || got > 1200 {
-		t.Errorf("rotated-out key retires in %ds after lengthening, want 1200", got)
+	if got := retireAt(); got < 3595 || got > 3600 {
+		t.Errorf("rotated-out key retires in %ds after lengthening, want 3600", got)
 	}
 	if e := systemValue(t, w, key); string(e.Current) != "1200" || e.UpdatedBy != "alice" || e.UpdatedAt == 0 {
 		t.Fatalf("value after change %+v", e)

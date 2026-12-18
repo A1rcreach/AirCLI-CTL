@@ -40,7 +40,7 @@ func freshKey(t *testing.T) *masterkey.Key {
 func TestRekeyResealsEveryRow(t *testing.T) {
 	w := New(t)
 	for _, alg := range []string{"EdDSA", "ES256", "RS256"} {
-		w.Must("root", api.OpIdentityOIDCKeyRotate, api.OIDCKeyRotateParams{Alg: alg}, nil)
+		w.Must("root", api.OpSSOOIDCKeyRotate, api.OIDCKeyRotateParams{Alg: alg}, nil)
 	}
 	ctx := context.Background()
 	old, next := w.MasterKey, freshKey(t)

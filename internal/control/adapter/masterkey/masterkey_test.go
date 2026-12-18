@@ -24,7 +24,7 @@ func TestSealAndFailClosed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	b := port.Binding{Table: "identity_oidc_keys", Row: "k1", Purpose: "EdDSA"}
+	b := port.Binding{Table: "sso_oidc_keys", Row: "k1", Purpose: "EdDSA"}
 	s, err := k.Seal(b, []byte("seed"))
 	if err != nil || bytes.Contains(s, []byte("seed")) {
 		t.Fatalf("sealed %v", err)
@@ -65,17 +65,17 @@ func TestSealAndFailClosed(t *testing.T) {
 // nothing.
 func TestSealedRowBoundToKey(t *testing.T) {
 	k, _ := New(bytes.Repeat([]byte{9}, Size), tokens{})
-	b := port.Binding{Table: "identity_oidc_keys", Row: "k1", Purpose: "EdDSA"}
+	b := port.Binding{Table: "sso_oidc_keys", Row: "k1", Purpose: "EdDSA"}
 	s, err := k.Seal(b, []byte("private key"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, moved := range []port.Binding{
-		{Table: "identity_oidc_keys", Row: "k2", Purpose: "EdDSA"},
-		{Table: "identity_oidc_keys", Row: "k1", Purpose: "ES256"},
+		{Table: "sso_oidc_keys", Row: "k2", Purpose: "EdDSA"},
+		{Table: "sso_oidc_keys", Row: "k1", Purpose: "RS256"},
 		{Table: "identity_accounts", Row: "k1", Purpose: "EdDSA"},
 		{Table: "identity_accounts", Row: "alice", Purpose: "totp"},
-		{Table: "identity_oidc_keysk1", Row: "", Purpose: "EdDSA"}, // no ambiguity in the encoding
+		{Table: "sso_oidc_keysk1", Row: "", Purpose: "EdDSA"}, // no ambiguity in the encoding
 	} {
 		if _, err := k.Open(moved, s); err == nil {
 			t.Errorf("record of %+v opened as %+v", b, moved)

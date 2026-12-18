@@ -196,6 +196,9 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 			// Reconnect immediately using the newly rotated 30-day leaf cert.
 			return nil
 		}
+		if len(welcome.SSOKeys) > 0 && s.Module.SyncSSOKeys != nil {
+			_ = s.Module.SyncSSOKeys(sctx, welcome.SSOKeys)
+		}
 		go func() {
 			inboundErr <- mp.AcceptInbound(sctx, func(kind dn.StreamKind, st net.Conn) {
 				go s.Module.HandleInboundStream(sctx, kind, st)

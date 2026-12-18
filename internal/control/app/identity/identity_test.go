@@ -93,7 +93,7 @@ func newModule(t *testing.T) (*Module, *hostfake.Clock) {
 	}
 	m := &Module{Env: module.Env{Clock: clk, IDs: &hostfake.IDs{}}, Store: store{db}, Hosts: dir, Passwords: plain{},
 		Roles: roles{}, ServiceUID: 900, Sessions: Sessions{TTL: time.Hour},
-		KeyGen: hostfake.SigningKeys{}, Values: &testSettings{}, Sealer: &hostfake.Sealer{}, Decoy: "plain:decoy"}
+		Values: &testSettings{}, Sealer: &hostfake.Sealer{}, Decoy: "plain:decoy"}
 	ctx := context.Background()
 	root := RootCaller()
 	for _, a := range []api.AccountCreateParams{{Name: "alice", Roles: []string{"admin"}, Host: "alice"}, {Name: "bob", Roles: []string{"member"}, Host: "bob"}, {Name: "carol", Roles: []string{"deployer"}}} {

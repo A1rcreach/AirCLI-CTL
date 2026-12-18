@@ -35,15 +35,11 @@ CREATE TABLE identity_accounts(account TEXT PRIMARY KEY,
 CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, account TEXT NOT NULL,
   via TEXT NOT NULL, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX identity_sessions_account ON identity_sessions(account);
-CREATE TABLE identity_oidc_keys(id TEXT PRIMARY KEY, alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')),
-  sealed BLOB NOT NULL, public BLOB NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE identity_oidc_clients(id TEXT PRIMARY KEY, sign_alg TEXT NOT NULL DEFAULT 'EdDSA' CHECK(sign_alg IN ('EdDSA','ES256','RS256')),
-  secret_sha256 TEXT NOT NULL DEFAULT '',
-  redirect_uris TEXT NOT NULL, account TEXT NOT NULL DEFAULT '', note TEXT NOT NULL DEFAULT '',
-  created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE TABLE identity_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT NULL, account TEXT NOT NULL,
-  redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL,
-  expires_at INTEGER NOT NULL);
+CREATE TABLE identity_api_tokens(id TEXT PRIMARY KEY, token_sha256 TEXT NOT NULL UNIQUE,
+  account TEXT NOT NULL REFERENCES identity_accounts(account) ON DELETE CASCADE,
+  name TEXT NOT NULL, ops TEXT NOT NULL DEFAULT '[]', nodes TEXT NOT NULL DEFAULT '[]', services TEXT NOT NULL DEFAULT '[]',
+  expires_at INTEGER NOT NULL DEFAULT 0, last_used_at INTEGER NOT NULL DEFAULT 0, revoked_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE INDEX identity_api_tokens_account ON identity_api_tokens(account);
 CREATE TABLE access_roles(name TEXT PRIMARY KEY, builtin INTEGER NOT NULL DEFAULT 0 CHECK(builtin IN (0,1)),
   note TEXT NOT NULL DEFAULT '', current_version INTEGER,
   created_by TEXT NOT NULL, created_at INTEGER NOT NULL,
@@ -341,6 +337,8 @@ CREATE TABLE sso_accounts(
   groups TEXT NOT NULL DEFAULT '[]',
   password_hash TEXT NOT NULL,
   disabled INTEGER NOT NULL DEFAULT 0,
+  failures INTEGER NOT NULL DEFAULT 0,
+  locked_until INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL);
 CREATE TABLE sso_sessions(
@@ -351,9 +349,39 @@ CREATE TABLE sso_sessions(
   created_at INTEGER NOT NULL);
 CREATE INDEX sso_sessions_exp ON sso_sessions(expires_at);
 CREATE TABLE sso_keys(
-  id TEXT PRIMARY KEY CHECK(id='ticket'),
+  id TEXT PRIMARY KEY,
   pub BLOB NOT NULL,
-  priv_sealed BLOB NOT NULL);
+  priv_sealed BLOB NOT NULL,
+  created_at INTEGER NOT NULL DEFAULT 0,
+  retired_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE sso_verify_keys(
+  id TEXT PRIMARY KEY,
+  pub BLOB NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE TABLE sso_oidc_keys(
+  id TEXT PRIMARY KEY,
+  alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')),
+  sealed BLOB NOT NULL,
+  public BLOB NOT NULL,
+  created_at INTEGER NOT NULL,
+  retired_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE sso_oidc_clients(
+  id TEXT PRIMARY KEY,
+  sign_alg TEXT NOT NULL DEFAULT 'EdDSA' CHECK(sign_alg IN ('EdDSA','ES256','RS256')),
+  secret_sha256 TEXT NOT NULL DEFAULT '',
+  redirect_uris TEXT NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL);
+CREATE TABLE sso_oidc_codes(
+  code_sha256 TEXT PRIMARY KEY,
+  client TEXT NOT NULL,
+  username TEXT NOT NULL,
+  redirect_uri TEXT NOT NULL,
+  challenge TEXT NOT NULL,
+  scope TEXT NOT NULL,
+  nonce TEXT NOT NULL,
+  expires_at INTEGER NOT NULL);
 CREATE TABLE jit_grants(
   id TEXT PRIMARY KEY,
   node_id TEXT NOT NULL,
@@ -369,12 +397,11 @@ CREATE INDEX jit_grants_exp ON jit_grants(state, expires_at);
 `
 
 // Tables are the tables of a fresh CTL database, in creation order.
-var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_oidc_keys", "identity_oidc_clients",
-	"identity_oidc_codes", "access_roles", "access_role_versions", "access_assignments", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "compose_versions",
+var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_api_tokens", "access_roles", "access_role_versions", "access_assignments", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "compose_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
-	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "jit_grants"}
+	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants"}
 
-const ctlSchemaVersion = 6
+const ctlSchemaVersion = 7
 
 var ctlMigrations = []sqlmigrate.Migration{
 	{Version: 1, Name: "baseline", SQL: ""},
@@ -415,6 +442,25 @@ CREATE TABLE IF NOT EXISTS sso_keys(
 CREATE INDEX IF NOT EXISTS jit_grants_exp ON jit_grants(state, expires_at);`},
 	{Version: 6, Name: "node-prev-cert-and-applied-gen", SQL: `ALTER TABLE node_hub ADD COLUMN applied_gen INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE nodes ADD COLUMN prev_cert_fp TEXT NOT NULL DEFAULT '';`},
+	{Version: 7, Name: "dual-domain-auth-isolation", SQL: `DROP TABLE IF EXISTS identity_oidc_codes;
+DROP TABLE IF EXISTS identity_oidc_clients;
+DROP TABLE IF EXISTS identity_oidc_keys;
+CREATE TABLE IF NOT EXISTS identity_api_tokens(
+  id TEXT PRIMARY KEY, token_sha256 TEXT NOT NULL UNIQUE,
+  account TEXT NOT NULL REFERENCES identity_accounts(account) ON DELETE CASCADE,
+  name TEXT NOT NULL, ops TEXT NOT NULL DEFAULT '[]', nodes TEXT NOT NULL DEFAULT '[]', services TEXT NOT NULL DEFAULT '[]',
+  expires_at INTEGER NOT NULL DEFAULT 0, last_used_at INTEGER NOT NULL DEFAULT 0, revoked_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS identity_api_tokens_account ON identity_api_tokens(account);
+ALTER TABLE sso_accounts ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE sso_accounts ADD COLUMN locked_until INTEGER NOT NULL DEFAULT 0;
+CREATE TABLE IF NOT EXISTS sso_keys_new(id TEXT PRIMARY KEY, pub BLOB NOT NULL, priv_sealed BLOB NOT NULL, created_at INTEGER NOT NULL DEFAULT 0, retired_at INTEGER NOT NULL DEFAULT 0);
+INSERT INTO sso_keys_new(id,pub,priv_sealed,created_at,retired_at) SELECT id,pub,priv_sealed,0,0 FROM sso_keys;
+DROP TABLE sso_keys;
+ALTER TABLE sso_keys_new RENAME TO sso_keys;
+CREATE TABLE IF NOT EXISTS sso_verify_keys(id TEXT PRIMARY KEY, pub BLOB NOT NULL, updated_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sso_oidc_keys(id TEXT PRIMARY KEY, alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')), sealed BLOB NOT NULL, public BLOB NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS sso_oidc_clients(id TEXT PRIMARY KEY, sign_alg TEXT NOT NULL DEFAULT 'EdDSA' CHECK(sign_alg IN ('EdDSA','ES256','RS256')), secret_sha256 TEXT NOT NULL DEFAULT '', redirect_uris TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS sso_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT NULL, username TEXT NOT NULL, redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL, expires_at INTEGER NOT NULL);`},
 }
 
 // DB is the control service's database with separated write and read pools.

@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 14,
-      "loc": 7947
+      "loc": 8035
     },
     {
       "level": 1,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 26,
-      "loc": 8930
+      "loc": 8970
     },
     {
       "level": 2,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 2582
+      "loc": 2606
     },
     {
       "level": 3,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 47,
-      "loc": 17853
+      "loc": 18049
     },
     {
       "level": 4,
@@ -83,7 +83,7 @@
       ],
       "z": 360,
       "packages": 47,
-      "loc": 32724
+      "loc": 33252
     },
     {
       "level": 5,
@@ -105,7 +105,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 7249
+      "loc": 7657
     },
     {
       "level": 7,
@@ -115,7 +115,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 1719
+      "loc": 1786
     }
   ],
   "nodes": [
@@ -127,7 +127,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 1574,
+      "loc": 1641,
       "testLoc": 827,
       "files": [
         {
@@ -148,7 +148,7 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 226
+          "loc": 293
         },
         {
           "name": "daemon.go",
@@ -278,7 +278,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 6381,
+      "loc": 6469,
       "testLoc": 345,
       "files": [
         {
@@ -355,11 +355,11 @@
         },
         {
           "name": "oidc.go",
-          "loc": 165
+          "loc": 153
         },
         {
           "name": "ops.go",
-          "loc": 2410
+          "loc": 2416
         },
         {
           "name": "plan.go",
@@ -398,6 +398,10 @@
           "loc": 178
         },
         {
+          "name": "sso.go",
+          "loc": 94
+        },
+        {
           "name": "text.go",
           "loc": 48
         },
@@ -407,7 +411,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 48,
+      "importedBy": 49,
       "x": 70,
       "y": 29.6,
       "z": 12
@@ -1095,12 +1099,12 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 4025,
+      "loc": 4235,
       "testLoc": 306,
       "files": [
         {
           "name": "access.go",
-          "loc": 100
+          "loc": 160
         },
         {
           "name": "backup.go",
@@ -1139,10 +1143,6 @@
           "loc": 105
         },
         {
-          "name": "oidc.go",
-          "loc": 91
-        },
-        {
           "name": "reconcile.go",
           "loc": 96
         },
@@ -1169,6 +1169,10 @@
         {
           "name": "setting.go",
           "loc": 139
+        },
+        {
+          "name": "sso.go",
+          "loc": 241
         }
       ],
       "external": [
@@ -1265,12 +1269,12 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package caddy is the control service's gateway adapter for Caddy (port.Gateway): it renders the gateway model into a Caddyfile, checks and loads it through Caddy's admin API on its unix socket and checks that Caddy serves the placed certificates.",
-      "loc": 822,
-      "testLoc": 522,
+      "loc": 833,
+      "testLoc": 552,
       "files": [
         {
           "name": "caddy.go",
-          "loc": 96
+          "loc": 107
         },
         {
           "name": "release.go",
@@ -1405,7 +1409,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 3619,
+      "loc": 3804,
       "testLoc": 802,
       "files": [
         {
@@ -1434,7 +1438,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 532
+          "loc": 485
         },
         {
           "name": "jit.go",
@@ -1470,7 +1474,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 531
+          "loc": 577
         },
         {
           "name": "sshkey.go",
@@ -1478,7 +1482,7 @@
         },
         {
           "name": "sso.go",
-          "loc": 120
+          "loc": 306
         },
         {
           "name": "store.go",
@@ -1660,7 +1664,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the host agent with the grant) and write the audit result.",
-      "loc": 646,
+      "loc": 648,
       "testLoc": 184,
       "files": [
         {
@@ -1669,7 +1673,7 @@
         },
         {
           "name": "dispatch.go",
-          "loc": 453
+          "loc": 455
         }
       ],
       "imports": 7,
@@ -1768,8 +1772,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 1722,
-      "testLoc": 1090,
+      "loc": 1300,
+      "testLoc": 536,
       "files": [
         {
           "name": "accounts.go",
@@ -1777,11 +1781,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 637
-        },
-        {
-          "name": "oidc.go",
-          "loc": 545
+          "loc": 617
         },
         {
           "name": "rekey.go",
@@ -1794,9 +1794,13 @@
         {
           "name": "settings.go",
           "loc": 32
+        },
+        {
+          "name": "tokens.go",
+          "loc": 143
         }
       ],
-      "imports": 11,
+      "imports": 10,
       "importedBy": 3,
       "x": 144.8,
       "y": 100.3,
@@ -1854,7 +1858,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package module is the base of the control plane's use-case modules (L4.0): the operation table entry (OpDef: class, effect, confirmation tier, resource loader, handler), one authorized invocation (Call) and the environment every module gets (Env).",
-      "loc": 436,
+      "loc": 464,
       "testLoc": 47,
       "files": [
         {
@@ -1871,7 +1875,7 @@
         },
         {
           "name": "module.go",
-          "loc": 383
+          "loc": 411
         }
       ],
       "imports": 8,
@@ -1925,7 +1929,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "loc": 3916,
+      "loc": 3925,
       "testLoc": 1528,
       "files": [
         {
@@ -1966,7 +1970,7 @@
         },
         {
           "name": "module.go",
-          "loc": 1221
+          "loc": 1225
         },
         {
           "name": "portable_control.go",
@@ -1986,11 +1990,11 @@
         },
         {
           "name": "spoke.go",
-          "loc": 305
+          "loc": 308
         },
         {
           "name": "tunnel.go",
-          "loc": 297
+          "loc": 299
         },
         {
           "name": "work_apply.go",
@@ -2358,17 +2362,21 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package sso implements the isolated business Single Sign-On domain for hosted services and Caddy forward_auth.",
-      "loc": 295,
-      "testLoc": 131,
+      "doc": "Package sso implements the isolated business Single Sign-On domain for hosted services, Caddy forward_auth, and minimal OIDC (Authorization Code + PKCE).",
+      "loc": 1201,
+      "testLoc": 383,
       "files": [
         {
           "name": "module.go",
-          "loc": 295
+          "loc": 607
+        },
+        {
+          "name": "oidc.go",
+          "loc": 594
         }
       ],
-      "imports": 6,
-      "importedBy": 1,
+      "imports": 9,
+      "importedBy": 2,
       "x": 293.1,
       "y": -85.7,
       "z": 372
@@ -2403,12 +2411,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 466,
+      "loc": 471,
       "testLoc": 139,
       "files": [
         {
           "name": "build.go",
-          "loc": 330
+          "loc": 334
         },
         {
           "name": "classes.go",
@@ -2416,7 +2424,7 @@
         },
         {
           "name": "contracts.go",
-          "loc": 38
+          "loc": 39
         },
         {
           "name": "view.go",
@@ -2537,12 +2545,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package gateway is the pure gateway model: sites (host names served by the gateway module), their routes and upstreams, and the console route to the control service.",
-      "loc": 181,
+      "loc": 189,
       "testLoc": 0,
       "files": [
         {
           "name": "gateway.go",
-          "loc": 181
+          "loc": 189
         }
       ],
       "imports": 1,
@@ -2701,16 +2709,16 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package oidc is the pure part of the OpenID Connect provider: JWTs signed with EdDSA (Ed25519, RFC 8037), ES256 (ECDSA P-256) or RS256 (RSA PKCS #1 signatures with SHA-256), the JWK set, PKCE (S256 only, RFC 7636), redirect URI and client rules, and the discovery document.",
-      "loc": 384,
+      "loc": 405,
       "testLoc": 280,
       "files": [
         {
           "name": "keys.go",
-          "loc": 257
+          "loc": 269
         },
         {
           "name": "oidc.go",
-          "loc": 127
+          "loc": 136
         }
       ],
       "imports": 0,
@@ -2744,7 +2752,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 28,
+      "importedBy": 29,
       "x": 31.2,
       "y": 4.2,
       "z": 102
@@ -2877,12 +2885,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package sso is the business-plane Single Sign-On domain for hosted services and gateway forward-auth.",
-      "loc": 100,
+      "loc": 111,
       "testLoc": 34,
       "files": [
         {
           "name": "sso.go",
-          "loc": 100
+          "loc": 111
         }
       ],
       "imports": 0,
@@ -2947,7 +2955,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 1188,
+      "loc": 1212,
       "testLoc": 0,
       "files": [
         {
@@ -2984,7 +2992,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 158
+          "loc": 117
         },
         {
           "name": "jit.go",
@@ -3016,7 +3024,7 @@
         },
         {
           "name": "port.go",
-          "loc": 151
+          "loc": 150
         },
         {
           "name": "request.go",
@@ -3044,7 +3052,7 @@
         },
         {
           "name": "sso.go",
-          "loc": 20
+          "loc": 86
         }
       ],
       "imports": 11,
@@ -3061,8 +3069,8 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 3022,
-      "testLoc": 1724,
+      "loc": 3220,
+      "testLoc": 1679,
       "files": [
         {
           "name": "channel.go",
@@ -3094,11 +3102,7 @@
         },
         {
           "name": "nodesession.go",
-          "loc": 622
-        },
-        {
-          "name": "oidc.go",
-          "loc": 98
+          "loc": 626
         },
         {
           "name": "remote.go",
@@ -3106,18 +3110,18 @@
         },
         {
           "name": "server.go",
-          "loc": 367
+          "loc": 379
         },
         {
           "name": "sso.go",
-          "loc": 115
+          "loc": 395
         },
         {
           "name": "static.go",
           "loc": 79
         }
       ],
-      "imports": 17,
+      "imports": 18,
       "importedBy": 2,
       "x": 79.4,
       "y": 81.8,
@@ -4894,7 +4898,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 893,
-      "testLoc": 10293,
+      "testLoc": 10295,
       "files": [
         {
           "name": "audit.go",
@@ -6580,10 +6584,6 @@
     },
     {
       "from": "internal/control/app/identity",
-      "to": "internal/control/domain/oidc"
-    },
-    {
-      "from": "internal/control/app/identity",
       "to": "internal/control/domain/policy"
     },
     {
@@ -7072,7 +7072,19 @@
     },
     {
       "from": "internal/control/app/sso",
+      "to": "internal/api"
+    },
+    {
+      "from": "internal/control/app/sso",
       "to": "internal/control/app/module"
+    },
+    {
+      "from": "internal/control/app/sso",
+      "to": "internal/control/domain/oidc"
+    },
+    {
+      "from": "internal/control/app/sso",
+      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/sso",
@@ -7413,6 +7425,10 @@
     {
       "from": "internal/control/server",
       "to": "internal/control/app/node"
+    },
+    {
+      "from": "internal/control/server",
+      "to": "internal/control/app/sso"
     },
     {
       "from": "internal/control/server",
@@ -8081,9 +8097,9 @@
   ],
   "stats": {
     "packages": 163,
-    "loc": 87504,
-    "testLoc": 32612,
-    "edges": 737,
+    "loc": 88855,
+    "testLoc": 32297,
+    "edges": 740,
     "violations": 0,
     "unassigned": 0
   }

@@ -225,6 +225,8 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		switch {
 		case !dec.Allow:
 			intent.Decision, decideErr = "deny", api.Errorf(api.CodeDenied, "%s: %s", req.Op, dec.Detail)
+		case caller.TokenScopes != nil && !caller.TokenScopes.Allows(string(req.Op), req.NodeID, res.Name):
+			intent.Decision, decideErr = "deny", api.Errorf(api.CodeDenied, "%s: api token scope denied", req.Op)
 		// the read-only mode and the confirmation tiers bind requests of
 		// signed-in accounts; an entry's anonymous forms (login, logout,
 		// the OIDC token endpoint) are the user's explicit action already

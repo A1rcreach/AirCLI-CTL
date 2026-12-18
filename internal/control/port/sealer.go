@@ -47,7 +47,6 @@ type SealedColumn struct {
 // refuses a Binding whose table is not registered here, so a new sealed
 // use cannot escape the rotation.
 var SealedColumns = []SealedColumn{
-	{Table: "identity_oidc_keys", Key: "id", Column: "sealed", PurposeColumn: "alg"},
 	{Table: "identity_accounts", Key: "account", Column: "totp_secret", Purpose: "totp"},
 	{Table: "identity_accounts", Key: "account", Column: "totp_pending", Purpose: "totp"},
 	{Table: "acme_accounts", Key: "directory", Column: "sealed", Purpose: "acme-account"},
@@ -55,6 +54,7 @@ var SealedColumns = []SealedColumn{
 	{Table: "node_hub", Key: "id", Column: "node_key_sealed", Purpose: "node-key"},
 	{Table: "node_hub", Key: "id", Column: "hub_server_key_sealed", Purpose: "hub-server-key"},
 	{Table: "sso_keys", Key: "id", Column: "priv_sealed", Purpose: "sso-ticket-key"},
+	{Table: "sso_oidc_keys", Key: "id", Column: "sealed", PurposeColumn: "alg"},
 }
 
 // SealedRecord is one sealed value with its binding and the registered

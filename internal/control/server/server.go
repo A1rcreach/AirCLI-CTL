@@ -104,7 +104,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusForbidden, api.CodeDenied, "wrong host", "")
 		return
 	}
-	if s.oidcRoute(w, r) || s.ssoRoute(w, r) || s.metricsRoute(w, r) {
+	if s.ssoRoute(w, r) || s.metricsRoute(w, r) {
 		return
 	}
 	if r.Method == http.MethodPost {
@@ -130,7 +130,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(r.URL.Path, "/api/op/") && r.Method == http.MethodPost:
 		op := api.Op(strings.TrimPrefix(r.URL.Path, "/api/op/"))
 		spec, ok := api.Ops[op]
-		if !ok || spec.Stream || op == api.OpIdentityLogin || op == api.OpIdentityLogout || op == api.OpIdentityOIDCToken || op == api.OpNodeJoin {
+		if !ok || spec.Stream || op == api.OpIdentityLogin || op == api.OpIdentityLogout || op == api.OpNodeJoin {
 			s.fail(w, r, http.StatusNotFound, api.CodeNotFound, "unknown operation", "")
 			return
 		}
@@ -235,7 +235,19 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	s.result(w, r, map[string]any{})
 }
 
-// caller resolves the request's session cookie or OIDC access token
+func credential(r *http.Request) (string, string) {
+	if c, err := r.Cookie(SessionCookie); err == nil && c.Value != "" {
+		return c.Value, "web"
+	}
+	if auth := strings.TrimSpace(r.Header.Get("Authorization")); len(auth) > 7 && strings.EqualFold(auth[:7], "Bearer ") {
+		if tok := strings.TrimSpace(auth[7:]); tok != "" {
+			return tok, "token"
+		}
+	}
+	return "", ""
+}
+
+// caller resolves the request's session cookie or scoped API token
 // (Authorization: Bearer) into its account; on false the refusal was
 // written.
 func (s *Server) caller(w http.ResponseWriter, r *http.Request) (module.Caller, bool) {

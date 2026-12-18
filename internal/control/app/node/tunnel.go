@@ -9,6 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
@@ -129,9 +130,10 @@ type ControlHello struct {
 
 // ControlWelcome is the Hub's reply to ControlHello on StreamControl (0x01).
 type ControlWelcome struct {
-	HubTimeUnix         int64 `json:"hub_time_unix"`
-	TelemetryIntervalMS int   `json:"telemetry_interval_ms"`
-	CertRenewNeeded     bool  `json:"cert_renew_needed,omitempty"`
+	HubTimeUnix         int64               `json:"hub_time_unix"`
+	TelemetryIntervalMS int                 `json:"telemetry_interval_ms"`
+	CertRenewNeeded     bool                `json:"cert_renew_needed,omitempty"`
+	SSOKeys             []port.SSOVerifyKey `json:"sso_keys,omitempty"`
 }
 
 // CertRenewRequest asks the Hub to sign a fresh 30-day leaf certificate

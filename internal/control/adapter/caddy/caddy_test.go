@@ -20,7 +20,7 @@ func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
 	}
 	want := "\nhttps://ctl.example.org {\n\tbind fd/4 fd/5\n" +
 		"\ttls airctl-cert ctl\n" +
-		"\t@r0 path /grafana /grafana/*\n\thandle @r0 {\n\t\treverse_proxy 127.0.0.1:3000\n\t}\n" +
+		"\t@r0 path /grafana /grafana/*\n\thandle @r0 {\n\t\trequest_header -Remote-User\n\t\trequest_header -Remote-Groups\n\t\trequest_header -Remote-Email\n\t\treverse_proxy 127.0.0.1:3000\n\t}\n" +
 		"\thandle {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n}\n" +
 		// port 80: the ACME challenge prefix alone reaches the control service
 		"\nhttp://ctl.example.org {\n\tbind fd/3\n\thandle /.well-known/acme-challenge/* {\n\t\treverse_proxy unix//run/airctl-ctl/http.sock\n\t}\n" +
@@ -40,6 +40,36 @@ func TestRenderIsPlainProxyWithoutCredentials(t *testing.T) {
 	cfg.Console = gateway.Console{Addr: "10.0.0.5:8099"}
 	if _, err := renderSites(cfg, 443); err == nil {
 		t.Error("non-loopback control service address accepted")
+	}
+}
+
+func TestRenderSSOForwardAuth(t *testing.T) {
+	cfg := gateway.Config{
+		Console: gateway.Console{Socket: "/run/airctl-ctl/http.sock"},
+		Sites: []gateway.Site{{
+			Name: "app", Hosts: []string{"app.example.org"}, Cert: "app",
+			Routes: []gateway.Route{{
+				Path:     "/",
+				Upstream: "127.0.0.1:8080",
+				Auth:     &gateway.RouteAuth{Required: true, Groups: []string{"ops", "eng"}},
+			}},
+		}},
+	}
+	out, err := renderSites(cfg, 443)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := string(out)
+	for _, want := range []string{
+		"forward_auth unix//run/airctl-ctl/http.sock {",
+		"uri /sso/forward-auth",
+		"copy_headers Remote-User Remote-Groups Remote-Email",
+		`header_up X-AirCreach-SSO-Groups "ops,eng"`,
+		"reverse_proxy 127.0.0.1:8080",
+	} {
+		if !strings.Contains(s, want) {
+			t.Errorf("missing %q in:\n%s", want, s)
+		}
 	}
 }
 

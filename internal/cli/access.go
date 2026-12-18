@@ -98,3 +98,63 @@ func (e *env) sessionCmd() *cobra.Command {
 		}})
 	return group("session", "login sessions of the web console and the remote CLI", list, revoke, revokeAll)
 }
+
+// tokenCmd creates, lists, and revokes scoped control-plane API tokens.
+func (e *env) tokenCmd() *cobra.Command {
+	var ops, nodes, services []string
+	var expiresIn int
+	create := &cobra.Command{
+		Use:   "create NAME",
+		Short: "create a scoped control-plane API token",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			var r api.APITokenCreated
+			p := api.APITokenCreateParams{
+				Name:      a[0],
+				Ops:       ops,
+				Nodes:     nodes,
+				Services:  services,
+				ExpiresIn: expiresIn,
+			}
+			return e.call(api.OpIdentityTokenCreate, p, &r, func() {
+				fmt.Fprintf(e.out, "id: %s\nname: %s\ntoken: %s\n", r.ID, r.Name, r.Token)
+			})
+		},
+	}
+	create.Flags().StringSliceVar(&ops, "ops", nil, "allowed operation patterns (e.g. service.*, node.list)")
+	create.Flags().StringSliceVar(&nodes, "nodes", nil, "allowed target node IDs")
+	create.Flags().StringSliceVar(&services, "services", nil, "allowed service names")
+	create.Flags().IntVar(&expiresIn, "expires-in", 0, "lifetime in seconds (0 = default)")
+
+	var account string
+	list := &cobra.Command{
+		Use:   "list",
+		Short: "list scoped API tokens",
+		Args:  cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r []api.APITokenInfo
+			return e.call(api.OpIdentityTokenList, api.APITokenListParams{Account: account}, &r, func() {
+				var rows [][]string
+				for _, t := range r {
+					exp := "-"
+					if t.ExpiresAt > 0 {
+						exp = time.Unix(t.ExpiresAt, 0).Format(time.RFC3339)
+					}
+					rows = append(rows, []string{t.ID, t.Account, t.Name, strings.Join(t.Ops, ","), exp})
+				}
+				e.table("ID\tACCOUNT\tNAME\tOPS\tEXPIRES", rows)
+			})
+		},
+	}
+	list.Flags().StringVar(&account, "account", "", "filter by account (admin)")
+
+	revoke := e.yesFlag(&cobra.Command{
+		Use:   "revoke ID",
+		Short: "revoke a scoped API token",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpIdentityTokenRevoke, api.APITokenRevokeParams{ID: a[0]}, "revoke API token "+a[0]+"?")
+		},
+	})
+	return group("token", "scoped control-plane API tokens", create, list, revoke)
+}

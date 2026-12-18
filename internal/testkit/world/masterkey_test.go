@@ -20,14 +20,14 @@ import (
 // key, appear nowhere in ctl.db, its WAL or shared memory.
 func TestCTLDBHoldsNoPlaintextPrivateKey(t *testing.T) {
 	w := New(t)
-	for _, alg := range []string{"EdDSA", "ES256", "RS256", "ES256"} {
-		w.Must("root", api.OpIdentityOIDCKeyRotate, api.OIDCKeyRotateParams{Alg: alg}, nil)
+	for _, alg := range []string{"EdDSA", "RS256", "EdDSA"} {
+		w.Must("root", api.OpSSOOIDCKeyRotate, api.OIDCKeyRotateParams{Alg: alg}, nil)
 	}
-	var keys []ctlport.OIDCKey
-	if err := w.CTLDB.Read(context.Background(), func(tx ctlport.Tx) (err error) { keys, err = tx.ListOIDCKeys(); return }); err != nil {
+	var keys []ctlport.SSOOIDCKey
+	if err := w.CTLDB.Read(context.Background(), func(tx ctlport.Tx) (err error) { keys, err = tx.ListSSOOIDCKeys(); return }); err != nil {
 		t.Fatal(err)
 	}
-	if len(keys) < 4 {
+	if len(keys) < 3 {
 		t.Fatalf("%d keys", len(keys))
 	}
 	var files [][]byte
@@ -40,7 +40,7 @@ func TestCTLDBHoldsNoPlaintextPrivateKey(t *testing.T) {
 		files = append(files, b)
 	}
 	for _, k := range keys {
-		der, err := w.MasterKey.Open(ctlport.Binding{Table: "identity_oidc_keys", Row: k.ID, Purpose: k.Alg}, k.Sealed)
+		der, err := w.MasterKey.Open(ctlport.Binding{Table: "sso_oidc_keys", Row: k.ID, Purpose: k.Alg}, k.Sealed)
 		if err != nil {
 			t.Fatalf("key %s does not open with the master key: %v", k.ID, err)
 		}

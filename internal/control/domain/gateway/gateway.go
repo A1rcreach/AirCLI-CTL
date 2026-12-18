@@ -27,6 +27,12 @@ type Site struct {
 	Routes []Route `json:"routes"`
 }
 
+// RouteAuth configures business-plane SSO forward_auth for a gateway route.
+type RouteAuth struct {
+	Required bool     `json:"required"`
+	Groups   []string `json:"groups,omitempty"`
+}
+
 // Route sends a path prefix of a site to an upstream.
 type Route struct {
 	// Path is a prefix ("/" or "/grafana").
@@ -34,6 +40,8 @@ type Route struct {
 	// Upstream is "console" (the control service, which does its own sign-in)
 	// or a loopback "host:port" / "unix:/path".
 	Upstream string `json:"upstream"`
+	// Auth optionally protects this route with business SSO forward_auth.
+	Auth *RouteAuth `json:"auth,omitempty"`
 }
 
 // ConsoleUpstream is the upstream name of the control service.

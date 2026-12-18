@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -49,12 +50,39 @@ type Caller struct {
 	// "internal" (InternalCaller).
 	Via string
 	// Session is the id of the login session the request came with
-	// (empty for ctl.sock, an OIDC token or an internal principal).
+	// (empty for ctl.sock, an API token or an internal principal).
 	Session string
+	// TokenScopes optionally restricts a Scoped API Token (actl_...) to
+	// subsets of operations, nodes, and services, intersected with RBAC.
+	TokenScopes *TokenScopes
 	// internal is the internal principal (InternalCaller); no entry can
 	// set it: the field is unexported and archtest allows InternalCaller
 	// only in the background code that needs it.
 	internal string
+}
+
+// TokenScopes bounds a Scoped API Token. Empty slices mean unrestricted on that axis.
+type TokenScopes struct {
+	Ops      []string
+	Nodes    []string
+	Services []string
+}
+
+// Allows reports whether the token scopes permit op on nodeID and serviceName.
+func (s *TokenScopes) Allows(op, nodeID, serviceName string) bool {
+	if s == nil {
+		return true
+	}
+	if len(s.Ops) > 0 && !slices.Contains(s.Ops, op) {
+		return false
+	}
+	if len(s.Nodes) > 0 && nodeID != "" && !slices.Contains(s.Nodes, nodeID) {
+		return false
+	}
+	if len(s.Services) > 0 && serviceName != "" && !slices.Contains(s.Services, serviceName) {
+		return false
+	}
+	return true
 }
 
 // The internal principals: the control service's own background requests,

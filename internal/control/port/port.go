@@ -29,7 +29,6 @@ type Tx interface {
 	AuditRepo
 	SealedRepo
 	IdentityRepo
-	OIDCRepo
 	PolicyRepo
 	SettingRepo
 	NotificationRepo

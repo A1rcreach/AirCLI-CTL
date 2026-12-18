@@ -180,11 +180,18 @@ type ecSig struct{ R, S *big.Int }
 
 // Sign returns the compact JWS of claims signed by k.
 func Sign(k Key, c Claims) (string, error) {
+	return SignClaims(k, c)
+}
+
+// SignClaims returns the compact JWS of arbitrary JSON-serializable claims signed by k.
+func SignClaims(k Key, claims any) (string, error) {
 	h, _ := json.Marshal(header{Alg: string(k.Alg), Typ: "JWT", Kid: k.ID})
-	p, _ := json.Marshal(c)
+	p, err := json.Marshal(claims)
+	if err != nil {
+		return "", err
+	}
 	in := b64.EncodeToString(h) + "." + b64.EncodeToString(p)
 	var sig []byte
-	var err error
 	switch k.Alg {
 	case EdDSA:
 		sig, err = k.signer.Sign(nil, []byte(in), crypto.Hash(0))
@@ -207,6 +214,11 @@ func Sign(k Key, c Claims) (string, error) {
 		return "", fmt.Errorf("sign: %w", err)
 	}
 	return in + "." + b64.EncodeToString(sig), nil
+}
+
+// VerifySig checks the JWS signature over the signing input with the algorithm the key is for.
+func VerifySig(p PublicKey, in string, sig []byte) bool {
+	return verifySig(p, in, sig)
 }
 
 // verifySig checks the signature over the signing input with the

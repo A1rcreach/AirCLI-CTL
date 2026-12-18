@@ -1,36 +1,28 @@
 package api
 
-// OIDC provider operations (identity module). The control service serves the
-// HTTP endpoints at these paths under the issuer and turns each into one
-// operation; the host agent keeps clients, codes and signing keys.
+// OIDC provider operations (sso module, strictly isolated from control-plane identity).
+// Served under /sso/oidc/*; Authorization Code + PKCE S256 only.
 const (
-	// OpIdentityOIDCDiscovery returns the provider metadata.
-	OpIdentityOIDCDiscovery Op = "identity.oidc.discovery"
-	// OpIdentityOIDCJWKS returns the public signing keys.
-	OpIdentityOIDCJWKS Op = "identity.oidc.jwks"
-	// OpIdentityOIDCAuthorize issues an authorization code to the calling
-	// account for a registered client (the console's consent step).
-	OpIdentityOIDCAuthorize Op = "identity.oidc.authorize"
-	// OpIdentityOIDCToken exchanges a code (with its PKCE verifier) or
-	// client credentials for tokens (control service connections only).
-	OpIdentityOIDCToken Op = "identity.oidc.token"
-	// Clients and signing keys (admin).
-	OpIdentityOIDCClientList   Op = "identity.oidc.client.list"
-	OpIdentityOIDCClientCreate Op = "identity.oidc.client.create"
-	OpIdentityOIDCClientDelete Op = "identity.oidc.client.delete"
-	OpIdentityOIDCKeyList      Op = "identity.oidc.key.list"
-	// OpIdentityOIDCKeyRotate makes a new signing key of one algorithm
-	// current; the old one keeps verifying for the grace period
-	// (identity.oidc.rotation_grace_seconds).
-	OpIdentityOIDCKeyRotate Op = "identity.oidc.key.rotate"
+	OpSSOOIDCDiscovery Op = "sso.oidc.discovery"
+	OpSSOOIDCJWKS      Op = "sso.oidc.jwks"
+	OpSSOOIDCAuthorize Op = "sso.oidc.authorize"
+	OpSSOOIDCToken     Op = "sso.oidc.token"
+	OpSSOOIDCUserInfo  Op = "sso.oidc.userinfo"
+
+	OpSSOOIDCClientList   Op = "sso.oidc.client.list"
+	OpSSOOIDCClientCreate Op = "sso.oidc.client.create"
+	OpSSOOIDCClientDelete Op = "sso.oidc.client.delete"
+	OpSSOOIDCKeyList      Op = "sso.oidc.key.list"
+	OpSSOOIDCKeyRotate    Op = "sso.oidc.key.rotate"
 )
 
-// HTTP endpoint paths under the issuer (served by the control service).
+// HTTP endpoint paths under the issuer (served under /sso/oidc/*).
 const (
-	OIDCPathDiscovery = "/.well-known/openid-configuration"
-	OIDCPathAuthorize = "/oidc/authorize"
-	OIDCPathToken     = "/oidc/token"
-	OIDCPathJWKS      = "/oidc/jwks"
+	OIDCPathDiscovery = "/sso/oidc/.well-known/openid-configuration"
+	OIDCPathAuthorize = "/sso/oidc/authorize"
+	OIDCPathToken     = "/sso/oidc/token"
+	OIDCPathUserInfo  = "/sso/oidc/userinfo"
+	OIDCPathJWKS      = "/sso/oidc/jwks"
 )
 
 // OIDCAuthorizeParams is an authorization request (response_type=code;
@@ -51,7 +43,7 @@ type OIDCAuthorizeResult struct {
 	Location string `json:"location"`
 }
 
-// OIDCTokenParams is a token request (RFC 6749 §4.1.3 and §4.4).
+// OIDCTokenParams is a token request (RFC 6749 §4.1.3, authorization_code + PKCE S256).
 type OIDCTokenParams struct {
 	GrantType    string `json:"grant_type" audit:"keep"`
 	Code         string `json:"code,omitempty" audit:"drop"`
@@ -62,8 +54,7 @@ type OIDCTokenParams struct {
 	Scope        string `json:"scope,omitempty" audit:"keep"`
 }
 
-// OIDCTokenResult is a token response. The access token is presented as
-// a bearer token to the control service and acts as its account.
+// OIDCTokenResult is a token response for a business SSO user.
 type OIDCTokenResult struct {
 	AccessToken string `json:"access_token"`
 	TokenType   string `json:"token_type"`
@@ -72,17 +63,20 @@ type OIDCTokenResult struct {
 	Scope       string `json:"scope,omitempty"`
 }
 
-// OIDCClientCreateParams registers a client. A public client has no
-// secret and may only use the authorization code flow; a confidential
-// client gets a secret (shown once). Account is the account a
-// client_credentials token acts as ("" = that grant is refused).
-// SignAlg is the algorithm the client's tokens are signed with (EdDSA,
-// ES256 or RS256; "" = EdDSA).
+// OIDCUserInfoResult is returned by /sso/oidc/userinfo for a valid SSO OIDC access token.
+type OIDCUserInfoResult struct {
+	Sub               string   `json:"sub"`
+	PreferredUsername string   `json:"preferred_username"`
+	Name              string   `json:"name,omitempty"`
+	Email             string   `json:"email,omitempty"`
+	Groups            []string `json:"groups,omitempty"`
+}
+
+// OIDCClientCreateParams registers a relying party in the isolated SSO domain.
 type OIDCClientCreateParams struct {
 	ID           string   `json:"id"`
 	SignAlg      string   `json:"sign_alg,omitempty"`
 	RedirectURIs []string `json:"redirect_uris,omitempty"`
-	Account      string   `json:"account,omitempty"`
 	Public       bool     `json:"public,omitempty"`
 	Note         string   `json:"note,omitempty"`
 }
@@ -100,27 +94,22 @@ type OIDCClientInfo struct {
 	SignAlg      string   `json:"sign_alg"`
 	Public       bool     `json:"public"`
 	RedirectURIs []string `json:"redirect_uris,omitempty"`
-	Account      string   `json:"account,omitempty"`
 	Note         string   `json:"note,omitempty"`
 	CreatedBy    string   `json:"created_by"`
 	CreatedAt    int64    `json:"created_at"`
 }
 
-// OIDCKeyListParams lists the signing keys, of one algorithm or ("" ) of
-// all.
+// OIDCKeyListParams lists the signing keys, of one algorithm or ("") of all.
 type OIDCKeyListParams struct {
 	Alg string `json:"alg,omitempty"`
 }
 
-// OIDCKeyRotateParams names the algorithm whose current key is rotated;
-// the other algorithms' keys are not touched.
+// OIDCKeyRotateParams names the algorithm whose current key is rotated.
 type OIDCKeyRotateParams struct {
 	Alg string `json:"alg"`
 }
 
 // OIDCKeyInfo is a signing key as listed (never its private half).
-// RetireAt is when a rotated-out key stops verifying: the time it was
-// rotated out plus the current identity.oidc.rotation_grace_seconds.
 type OIDCKeyInfo struct {
 	ID        string `json:"id"`
 	Alg       string `json:"alg"`
@@ -129,12 +118,12 @@ type OIDCKeyInfo struct {
 	RetireAt  int64  `json:"retire_at,omitempty"`
 }
 
-// OIDCDiscovery is the provider's discovery document
-// (identity.oidc.discovery, /.well-known/openid-configuration).
+// OIDCDiscovery is the provider's discovery document.
 type OIDCDiscovery struct {
 	Issuer                string   `json:"issuer"`
 	AuthorizationEndpoint string   `json:"authorization_endpoint"`
 	TokenEndpoint         string   `json:"token_endpoint"`
+	UserInfoEndpoint      string   `json:"userinfo_endpoint,omitempty"`
 	JWKSURI               string   `json:"jwks_uri"`
 	ResponseTypes         []string `json:"response_types_supported"`
 	GrantTypes            []string `json:"grant_types_supported"`
@@ -145,13 +134,12 @@ type OIDCDiscovery struct {
 	Scopes                []string `json:"scopes_supported"`
 }
 
-// JWKSet is the provider's public key set (identity.oidc.jwks, jwks_uri).
+// JWKSet is the provider's public key set.
 type JWKSet struct {
 	Keys []JWK `json:"keys"`
 }
 
-// JWK is one public key of the set (RFC 7517; the key type decides which
-// of crv, x, y, n and e are present).
+// JWK is one public key of the set.
 type JWK struct {
 	Kty string `json:"kty"`
 	Crv string `json:"crv,omitempty"`

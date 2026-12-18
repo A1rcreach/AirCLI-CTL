@@ -1190,183 +1190,6 @@
     "ref": "OpResult"
    }
   },
-  "identity.oidc.authorize": {
-   "class": "self",
-   "effect": "write",
-   "confirm": "standard",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "none",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "OIDCAuthorizeParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OIDCAuthorizeResult"
-   }
-  },
-  "identity.oidc.client.create": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "critical",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": "id"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "OIDCClientCreateParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OIDCClientCreated"
-   }
-  },
-  "identity.oidc.client.delete": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "critical",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": "name"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "NameParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
-   }
-  },
-  "identity.oidc.client.list": {
-   "class": "admin-only",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "Empty"
-   },
-   "result": {
-    "kind": "array",
-    "elem": {
-     "kind": "ref",
-     "ref": "OIDCClientInfo"
-    }
-   }
-  },
-  "identity.oidc.discovery": {
-   "class": "anonymous",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "none",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "Empty"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OIDCDiscovery"
-   }
-  },
-  "identity.oidc.jwks": {
-   "class": "anonymous",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "none",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "Empty"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "JWKSet"
-   }
-  },
-  "identity.oidc.key.list": {
-   "class": "admin-only",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "OIDCKeyListParams"
-   },
-   "result": {
-    "kind": "array",
-    "elem": {
-     "kind": "ref",
-     "ref": "OIDCKeyInfo"
-    }
-   }
-  },
-  "identity.oidc.key.rotate": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "critical",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "OIDCKeyRotateParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OIDCKeyInfo"
-   }
-  },
-  "identity.oidc.token": {
-   "class": "anonymous",
-   "effect": "write",
-   "confirm": "standard",
-   "stream": false,
-   "sensitive": true,
-   "resource": {
-    "kind": "none",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "OIDCTokenParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OIDCTokenResult"
-   }
-  },
   "identity.passwd": {
    "class": "owner-or-admin",
    "effect": "write",
@@ -1437,6 +1260,66 @@
    "params": {
     "kind": "ref",
     "ref": "SessionRevokeAllParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.token.create": {
+   "class": "self",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "APITokenCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "APITokenCreated"
+   }
+  },
+  "identity.token.list": {
+   "class": "owner-or-admin",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "APITokenListParams"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "APITokenInfo"
+    }
+   }
+  },
+  "identity.token.revoke": {
+   "class": "owner-or-admin",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "APITokenRevokeParams"
    },
    "result": {
     "kind": "ref",
@@ -4296,6 +4179,246 @@
     "ref": "OpResult"
    }
   },
+  "sso.account.create": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SSOAccountCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SSOAccountInfo"
+   }
+  },
+  "sso.account.delete": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "sso.account.groups.set": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SSOAccountGroupsSetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "sso.account.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "SSOAccountInfo"
+    }
+   }
+  },
+  "sso.key.rotate": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SSOKeyRotateResult"
+   }
+  },
+  "sso.oidc.client.create": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": "id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "OIDCClientCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OIDCClientCreated"
+   }
+  },
+  "sso.oidc.client.delete": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "sso.oidc.client.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "OIDCClientInfo"
+    }
+   }
+  },
+  "sso.oidc.key.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "OIDCKeyListParams"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "OIDCKeyInfo"
+    }
+   }
+  },
+  "sso.oidc.key.rotate": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "OIDCKeyRotateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OIDCKeyInfo"
+   }
+  },
+  "sso.session.list": {
+   "class": "admin-only",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "SSOSessionInfo"
+    }
+   }
+  },
+  "sso.session.revoke": {
+   "class": "admin-only",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "SSOSessionRevokeParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "state.accounts": {
    "class": "internal",
    "effect": "read",
@@ -5660,6 +5783,181 @@
   }
  ],
  "types": {
+  "APITokenCreateParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ops",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "nodes",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "services",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "expires_in_seconds",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "APITokenCreated": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "token",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expires_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "APITokenInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "account",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ops",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "nodes",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "services",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "expires_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "last_used_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "revoked_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "APITokenListParams": [
+   {
+    "name": "account",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "APITokenRevokeParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
   "AccessCheckItem": [
    {
     "name": "op",
@@ -10694,84 +10992,6 @@
     "optional": false
    }
   ],
-  "JWK": [
-   {
-    "name": "kty",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "crv",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "x",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "y",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "n",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "e",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "kid",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "alg",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "use",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   }
-  ],
-  "JWKSet": [
-   {
-    "name": "keys",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "JWK"
-     }
-    },
-    "optional": false
-   }
-  ],
   "ListenerFact": [
    {
     "name": "port",
@@ -13220,66 +13440,6 @@
     "optional": false
    }
   ],
-  "OIDCAuthorizeParams": [
-   {
-    "name": "client_id",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "redirect_uri",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "scope",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "state",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "nonce",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "code_challenge",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "code_challenge_method",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   }
-  ],
-  "OIDCAuthorizeResult": [
-   {
-    "name": "location",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   }
-  ],
   "OIDCClientCreateParams": [
    {
     "name": "id",
@@ -13302,13 +13462,6 @@
      "elem": {
       "kind": "string"
      }
-    },
-    "optional": true
-   },
-   {
-    "name": "account",
-    "type": {
-     "kind": "string"
     },
     "optional": true
    },
@@ -13376,13 +13529,6 @@
     "optional": true
    },
    {
-    "name": "account",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
     "name": "note",
     "type": {
      "kind": "string"
@@ -13400,106 +13546,6 @@
     "name": "created_at",
     "type": {
      "kind": "integer"
-    },
-    "optional": false
-   }
-  ],
-  "OIDCDiscovery": [
-   {
-    "name": "issuer",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "authorization_endpoint",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "token_endpoint",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "jwks_uri",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "response_types_supported",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "grant_types_supported",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "subject_types_supported",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "id_token_signing_alg_values_supported",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "token_endpoint_auth_methods_supported",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "code_challenge_methods_supported",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": false
-   },
-   {
-    "name": "scopes_supported",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
     },
     "optional": false
    }
@@ -13557,94 +13603,6 @@
      "kind": "string"
     },
     "optional": false
-   }
-  ],
-  "OIDCTokenParams": [
-   {
-    "name": "grant_type",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "code",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "redirect_uri",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "code_verifier",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "client_id",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "client_secret",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "scope",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   }
-  ],
-  "OIDCTokenResult": [
-   {
-    "name": "access_token",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "token_type",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "expires_in",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "id_token",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "scope",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
    }
   ],
   "OpResult": [
@@ -14692,6 +14650,177 @@
    },
    {
     "name": "public_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SSOAccountCreateParams": [
+   {
+    "name": "username",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "display_name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "email",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "password",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "groups",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "SSOAccountGroupsSetParams": [
+   {
+    "name": "username",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "groups",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "SSOAccountInfo": [
+   {
+    "name": "username",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "display_name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "email",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "groups",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "disabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "SSOKeyRotateResult": [
+   {
+    "name": "key_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "SSOSessionInfo": [
+   {
+    "name": "id_hash",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "username",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "groups",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "expires_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "SSOSessionRevokeParams": [
+   {
+    "name": "id_hash",
     "type": {
      "kind": "string"
     },

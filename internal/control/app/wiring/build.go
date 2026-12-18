@@ -191,7 +191,16 @@ func Build(d Deps) (*App, error) {
 	inbox := &notify.Inbox{Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx })}
 	id := &identity.Module{Env: env, Store: View(d.Store, func(tx port.Tx) identity.Repo { return tx }),
 		Hosts: d.Hosts, Passwords: d.Passwords, Decoy: d.LoginDecoy, Inbox: inbox, Roles: pol, Values: set,
-		Sessions: d.Sessions, ServiceUID: d.ServiceUID, OIDC: identity.OIDC{Issuer: d.OIDCIssuer}, Sealer: d.Sealer, KeyGen: d.KeyGen}
+		Sessions: d.Sessions, ServiceUID: d.ServiceUID, Sealer: d.Sealer}
+	ssoMod := &sso.Module{
+		Env:       env,
+		Store:     View(d.Store, func(tx port.Tx) sso.Repo { return tx }),
+		Passwords: d.Passwords,
+		Sealer:    d.Sealer,
+		KeyGen:    d.KeyGen,
+		Issuer:    d.OIDCIssuer,
+		Decoy:     d.LoginDecoy,
+	}
 	note := &notify.Module{Env: env, Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx }), Members: id, Channels: d.Channels, Log: d.Log}
 	if err := note.ValidateChannels(); err != nil {
 		return nil, fmt.Errorf("control plane notification channels: %w", err)
@@ -228,6 +237,7 @@ func Build(d Deps) (*App, error) {
 	runtimeModule := &runtimes.Module{Machine: d.Daemon, Ext: d.Daemon, Secrets: View(d.Store, func(tx port.Tx) port.SecretRepo { return tx }), Planner: planner, Events: evlog}
 	pluginModule := &plugin.Module{}
 	nodeMod := &node.Module{Env: env, Store: View(d.Store, func(tx port.Tx) port.NodeRepo { return tx }), Sealer: d.Sealer,
+		SSOKeys: ssoMod.PublicTicketKeys, SyncSSOKeys: ssoMod.SyncVerifyKeys,
 		Portable: &node.ControlPortable{
 			Clock:   d.Clock,
 			Policy:  View(d.Store, func(tx port.Tx) port.PolicyRepo { return tx }),
@@ -236,7 +246,7 @@ func Build(d Deps) (*App, error) {
 		}}
 	svcs.RestoreConfirm = nodeMod
 	nodeMod.Inventory = node.ServiceListInventory{List: svcs.ServiceList}
-	modules := []module.Module{id, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod, disc}
+	modules := []module.Module{id, ssoMod, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod, disc}
 	ops, err := Ops(modules...)
 	if err != nil {
 		return nil, err
@@ -247,7 +257,7 @@ func Build(d Deps) (*App, error) {
 	if err := complete(ops); err != nil {
 		return nil, err
 	}
-	if err := set.Load(configured(id, pol, set, note, svcs, accts, keys, secrets, auditModule, rec, gw, mon, certs, pluginModule, disc)); err != nil {
+	if err := set.Load(configured(id, ssoMod, pol, set, note, svcs, accts, keys, secrets, auditModule, rec, gw, mon, certs, pluginModule, disc)); err != nil {
 		return nil, err
 	}
 	disp.Ops = ops
@@ -261,12 +271,6 @@ func Build(d Deps) (*App, error) {
 	}
 	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: handlers,
 		Clock: d.Clock, Log: d.Log}
-	ssoMod := &sso.Module{
-		Env:       env,
-		Store:     View(d.Store, func(tx port.Tx) sso.Repo { return tx }),
-		Passwords: d.Passwords,
-		Sealer:    d.Sealer,
-	}
 	telemHub := telemetry.NewHub(0)
 	nodeMod.Telemetry = telemHub.Ingest
 	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, Discovery: disc, log: d.Log, Monitor: mon, Node: nodeMod, SSO: ssoMod, Telemetry: telemHub}, nil

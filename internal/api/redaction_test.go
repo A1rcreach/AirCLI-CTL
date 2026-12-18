@@ -30,7 +30,7 @@ func TestSensitiveProjectionsDropValuesAndKeepSafeFields(t *testing.T) {
 		{"password", OpIdentityPasswd, &PasswdParams{Account: "alice", Password: "hunter2"}, []string{"alice"}, []string{"hunter2"}},
 		{"totp", OpIdentityTOTPConfirm, &TOTPCodeParams{Code: "123456"}, nil, []string{"123456"}},
 		{"totp disable", OpIdentityTOTPDisable, &TOTPDisableParams{Account: "alice", Code: "123456"}, []string{"alice"}, []string{"123456"}},
-		{"oidc", OpIdentityOIDCToken, &OIDCTokenParams{GrantType: "authorization_code", Code: "code-secret", RedirectURI: "https://example.test/callback", CodeVerifier: "verifier-secret", ClientID: "client", ClientSecret: "client-secret", Scope: "openid"}, []string{"authorization_code", "https://example.test/callback", "client", "openid"}, []string{"code-secret", "verifier-secret", "client-secret"}},
+		{"sso account create", OpSSOAccountCreate, &SSOAccountCreateParams{Username: "u1", Password: "secret-password", Email: "u1@example.test"}, []string{"u1", "u1@example.test"}, []string{"secret-password"}},
 		{"secret", OpSecretSet, &SecretSetParams{Name: "db", Value: []byte("secret-value"), Note: "rotation"}, []string{"db", "rotation"}, []string{"secret-value"}},
 		{"secret rotate", OpSecretRotate, &SecretSetParams{Name: "db", Value: []byte("secret-value"), Note: "rotation"}, []string{"db", "rotation"}, []string{"secret-value"}},
 		{"certificate", OpCertImport, &CertImportParams{Name: "site", Chain: "public-chain", Key: []byte("private-key")}, []string{"site", "public-chain"}, []string{"private-key"}},

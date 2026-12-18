@@ -199,11 +199,15 @@ func (s *NodeSession) handleControlStream(ctx context.Context, nodeID string, le
 		switch string(req.Op) {
 		case "node.control.hello":
 			renewNeeded := leaf != nil && leaf.NotAfter.Sub(s.Module.Env.Clock.Now()) < 10*24*time.Hour
-			b, _ := json.Marshal(nodemod.ControlWelcome{
+			welcome := nodemod.ControlWelcome{
 				HubTimeUnix:         s.Module.Env.Clock.Now().Unix(),
 				TelemetryIntervalMS: 2000,
 				CertRenewNeeded:     renewNeeded,
-			})
+			}
+			if s.Module.SSOKeys != nil {
+				welcome.SSOKeys, _ = s.Module.SSOKeys(ctx)
+			}
+			b, _ := json.Marshal(welcome)
 			res = api.Response{ID: req.ID, OK: true, Result: b}
 		case "node.control.renew":
 			var p nodemod.CertRenewRequest

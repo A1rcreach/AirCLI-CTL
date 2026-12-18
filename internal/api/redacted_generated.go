@@ -22,12 +22,6 @@ func redactSensitiveGenerated(op Op, value any) (any, error) {
 			return nil, invalidRedactionType(op, "LogoutParams", value)
 		}
 		return redactedLogoutParams(p), nil
-	case Op("identity.oidc.token"):
-		p, ok := value.(*OIDCTokenParams)
-		if !ok {
-			return nil, invalidRedactionType(op, "OIDCTokenParams", value)
-		}
-		return redactedOIDCTokenParams(p), nil
 	case Op("identity.passwd"):
 		p, ok := value.(*PasswdParams)
 		if !ok {
@@ -73,6 +67,12 @@ func redactSensitiveGenerated(op Op, value any) (any, error) {
 			return nil, invalidRedactionType(op, "SecretSetParams", value)
 		}
 		return redactedSecretSetParams(p), nil
+	case Op("sso.account.create"):
+		p, ok := value.(*SSOAccountCreateParams)
+		if !ok {
+			return nil, invalidRedactionType(op, "SSOAccountCreateParams", value)
+		}
+		return redactedSSOAccountCreateParams(p), nil
 	default:
 		return nil, invalidRedactionType(op, "registered sensitive params", value)
 	}
@@ -110,18 +110,18 @@ func redactedNodeJoinParams(p *NodeJoinParams) NodeJoinParams {
 	return NodeJoinParams{Name: p.Name, PublicKey: p.PublicKey}
 }
 
-func redactedOIDCTokenParams(p *OIDCTokenParams) OIDCTokenParams {
-	if p == nil {
-		return OIDCTokenParams{}
-	}
-	return OIDCTokenParams{GrantType: p.GrantType, RedirectURI: p.RedirectURI, ClientID: p.ClientID, Scope: p.Scope}
-}
-
 func redactedPasswdParams(p *PasswdParams) PasswdParams {
 	if p == nil {
 		return PasswdParams{}
 	}
 	return PasswdParams{Account: p.Account}
+}
+
+func redactedSSOAccountCreateParams(p *SSOAccountCreateParams) SSOAccountCreateParams {
+	if p == nil {
+		return SSOAccountCreateParams{}
+	}
+	return SSOAccountCreateParams{Username: p.Username, DisplayName: p.DisplayName, Email: p.Email}
 }
 
 func redactedSecretSeal(p *SecretSeal) SecretSeal {

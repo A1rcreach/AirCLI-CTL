@@ -1,6 +1,6 @@
 # SQLite schema 与操作日志
 
-两个数据库各自归属独立进程，互不跨进程访问：主机代理的 `airctl.db`（机器侧事实与操作日志）与控制服务的 `ctl.db`（账号、策略、SSO、JIT、多节点、通知、设置与授权审计）。两者均启用 WAL 模式、`foreign_keys=ON` 与 `busy_timeout=5000`；首次初始化按下方 DDL 建表，并在控制面写入内置角色 `admin`、`member`；后续结构演进通过内置 `sqlmigrate` 按版本号自动迁移（当前主机代理 `v3`、控制面 `v8`），从 Python 版部署迁移见 `docs/operations/manual-migration.md`。下面两段 DDL 由适配层的常量生成（`TestSchemaDocMatchesDDL` 校验）。
+两个数据库各自归属独立进程，互不跨进程访问：主机代理的 `airctl.db`（机器侧事实与操作日志）与控制服务的 `ctl.db`（账号、策略、SSO、JIT、多节点、通知、设置与授权审计）。两者均启用 WAL 模式、`foreign_keys=ON` 与 `busy_timeout=5000`；首次初始化按下方 DDL 建表，并在控制面写入内置角色 `admin`、`member`；打开时由 `sqlmigrate.Require` 核对 `PRAGMA user_version`（主机代理与控制面当前均为 stamp `1`），不符即拒绝；开发阶段不做自动迁移。从早期部署重建见 `docs/operations/manual-migration.md`。下面两段 DDL 由适配层的常量生成（`TestSchemaDocMatchesDDL` 校验）。
 
 ## 主机代理库 `airctl.db`
 
@@ -14,7 +14,7 @@ CREATE TABLE services(
   home TEXT NOT NULL DEFAULT '',
   grp TEXT NOT NULL DEFAULT '',
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
-  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker','kube')),
   ref TEXT NOT NULL,
   installed INTEGER NOT NULL DEFAULT 0,
   revision INTEGER NOT NULL,
@@ -141,7 +141,7 @@ CREATE TABLE services(
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
   auto INTEGER NOT NULL DEFAULT 0 CHECK(auto IN (0,1)),
   pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0,1)),
-  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker','kube')),
   spec TEXT NOT NULL,
   monitor TEXT NOT NULL DEFAULT '{}',
   revision INTEGER NOT NULL,

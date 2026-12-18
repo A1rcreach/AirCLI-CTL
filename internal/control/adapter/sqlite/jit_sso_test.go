@@ -80,7 +80,7 @@ func TestSSOAccountAndSessionCascade(t *testing.T) {
 
 	acct := sso.Account{
 		Username: "sso-user", DisplayName: "SSO User", Email: "sso@example",
-		Groups: []string{"devs", "ops"}, PasswordHash: "hash-v1",
+		Groups: []string{"devs", "ops"}, PasswordHash: "hash1",
 		CreatedAt: 100, UpdatedAt: 100,
 	}
 	sess := sso.Session{

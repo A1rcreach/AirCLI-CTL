@@ -16,11 +16,12 @@ type RuntimeKind string
 const (
 	RuntimeSystemd RuntimeKind = "systemd"
 	RuntimeDocker  RuntimeKind = "docker"
+	RuntimeKube    RuntimeKind = "kube"
 )
 
 // RuntimeKinds lists the runtimes (a test holds them to the runtime
 // table, internal/runtimes: the SPI keeps its own type).
-var RuntimeKinds = []RuntimeKind{RuntimeSystemd, RuntimeDocker}
+var RuntimeKinds = []RuntimeKind{RuntimeSystemd, RuntimeDocker, RuntimeKube}
 
 // Ref points at one service object in one runtime: a tagged variant,
 // exactly one branch set (the one Kind names).
@@ -28,6 +29,7 @@ type Ref struct {
 	Kind    RuntimeKind
 	Systemd *SystemdRef
 	Docker  *DockerRef
+	Kube    *KubeRef
 }
 
 // SystemdRef is a systemd unit.
@@ -99,6 +101,7 @@ type Native struct {
 	Systemd *SystemdNative
 	Docker  *DockerNative
 	Compose *ComposeNative
+	Kube    *KubeNative
 }
 
 // SystemdNative is a unit as systemd reports it.

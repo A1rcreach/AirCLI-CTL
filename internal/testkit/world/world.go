@@ -28,6 +28,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakeacme"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakekube"
 
 	ctlcaddy "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
 
@@ -55,6 +56,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/docker"
+	"github.com/A1rcreach/AirCLI-CTL/internal/host/kube"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/systemd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
@@ -101,6 +103,10 @@ type World struct {
 	// DaemonJSON is the engine's configuration file engine.set writes.
 	DaemonJSON string
 	// DockerArchives is where the docker backend writes a container's
+	// Kubeconfig is the kubeconfig the host agent's kube backend reads;
+	// StartKube writes it.
+	Kubeconfig string
+	Kube       *fakekube.Server
 	// archives (a real directory: the engine's data goes there).
 	DockerArchives string
 	Docker         *fakedocker.Engine
@@ -223,6 +229,7 @@ func NewWith(t *testing.T, o Options) *World {
 	w.Sshd = &hostfake.Sshd{Path: "/etc/ssh/sshd_config.d/10-airctl.conf"}
 	dir := t.TempDir()
 	w.DockerSocket = filepath.Join(dir, "docker.sock")
+	w.Kubeconfig = filepath.Join(dir, "kubeconfig")
 	w.DaemonJSON = filepath.Join(dir, "daemon.json")
 	w.DockerArchives = filepath.Join(dir, "archives")
 	if err := os.Mkdir(w.DockerArchives, 0o700); err != nil {
@@ -264,7 +271,8 @@ func (w *World) start() {
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts, UnitFiles: w.UnitFiles,
 		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles, Protected: []string{install.ServiceUnit, ControlUnit}, Clock: clock.System{}},
-			&docker.Backend{Socket: w.DockerSocket, DaemonJSON: w.DaemonJSON, Units: w.Units, Files: w.Files, Clock: clock.System{}, Archives: w.DockerArchives}),
+			&docker.Backend{Socket: w.DockerSocket, DaemonJSON: w.DaemonJSON, Units: w.Units, Files: w.Files, Clock: clock.System{}, Archives: w.DockerArchives},
+			&kube.Backend{Kubeconfig: w.Kubeconfig, Clock: clock.System{}}),
 		Dropped: w.Dropped, KeyGen: &hostfake.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Signal: w.Procs,
 		Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Sink: &hostfake.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
@@ -675,3 +683,16 @@ func (w *World) CTLAudit() []ctlaudit.Record {
 	}
 	return rs
 }
+
+func (w *World) StartKube(st fakekube.State) *fakekube.Server {
+	w.T.Helper()
+	s, err := fakekube.Serve(w.Kubeconfig, st)
+	if err != nil {
+		w.T.Fatal(err)
+	}
+	w.Kube = s
+	w.T.Cleanup(s.Close)
+	return s
+}
+
+// Stop stops the host agent (idempotent).

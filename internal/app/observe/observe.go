@@ -254,6 +254,16 @@ func wireNative(n spi.Native) api.ServiceNative {
 		}
 		out.Compose = w
 	}
+	if k := n.Kube; k != nil {
+		w := &api.KubeNative{UID: k.UID, Namespace: k.Namespace, Kind: k.Kind, Name: k.Name, Replicas: k.Replicas, Ready: k.Ready, Updated: k.Updated,
+			Available: k.Available, Generation: k.Generation, ObservedGeneration: k.ObservedGeneration, Images: append([]string{}, k.Images...), Selector: k.Selector,
+			Pods: []api.KubePod{}, HPA: k.HPA, ManagedBy: k.ManagedBy, Helm: k.Helm, Labels: k.Labels, HostPaths: append([]string{}, k.HostPaths...)}
+		for _, p := range k.Pods {
+			w.Pods = append(w.Pods, api.KubePod{Name: p.Name, Phase: p.Phase, Node: p.Node, IP: p.IP, Ready: p.Ready, Restarts: p.Restarts,
+				Waiting: p.Waiting, StartedAt: p.StartedAt})
+		}
+		out.Kube = w
+	}
 	return out
 }
 

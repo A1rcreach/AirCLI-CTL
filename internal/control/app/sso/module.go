@@ -33,7 +33,6 @@ const (
 	maxFailures = 5
 	lockSeconds = 300
 	keyGraceSec = 24 * 3600
-	oidcGrace   = 3600
 )
 
 type cachedTicketKey struct {
@@ -56,6 +55,7 @@ type Module struct {
 	Decoy      string
 	SessionTTL time.Duration
 	TicketTTL  time.Duration
+	Values     SettingReader
 
 	keyMu      sync.RWMutex
 	ticketKeys []cachedTicketKey
@@ -134,7 +134,7 @@ func (m *Module) Sweep(ctx context.Context) error {
 		if _, err := r.SSOSessionSweep(now); err != nil {
 			return err
 		}
-		_, err := r.PruneSSOOIDC(now, oidcGrace)
+		_, err := r.PruneSSOOIDC(now, m.graceSeconds(ctx))
 		return err
 	})
 }

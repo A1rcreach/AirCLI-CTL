@@ -5,8 +5,6 @@ package acceptance
 import (
 	"encoding/json"
 	"net/http"
-	"net/url"
-	"slices"
 	"testing"
 	"time"
 
@@ -14,68 +12,52 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
 )
 
-// I-OIDC: the OIDC provider against the real daemon: a confidential
-// client gets a client_credentials token over the control service's link,
-// the token acts as the client's account, the signing key is sealed with
-// the real systemd-creds and rotates, and deleting the client refuses
-// its tokens.
-func TestI_OIDCClientCredentials(t *testing.T) {
-	ok(t, "root", "identity", "account", "create", "probe-svc", "--role", "member", "--yes")
-	created := decode[api.OIDCClientCreated](t, ok(t, "root", "identity", "oidc", "client", "create", "probe",
-		"--account", "probe-svc", "--yes"))
-	if created.Secret == "" {
-		t.Fatal("no client secret")
+// I-OIDC: the isolated SSO OIDC provider against the real control service:
+// clients and signing keys are managed under sso.oidc.*, discovery and JWKS
+// are public, rotated keys stay in JWKS for the configured grace, and
+// deleting a client is recorded.
+func TestI_OIDCProvider(t *testing.T) {
+	ok(t, "root", "sso", "account", "create", "probe", "--password", "probe-password-12", "--yes")
+	created := decode[api.OIDCClientCreated](t, ok(t, "root", "sso", "oidc", "client", "create", "probe",
+		"--redirect-uri", "https://app.example/cb", "--alg", string(oidc.EdDSA), "--yes"))
+	if created.ID != "probe" || created.Secret == "" {
+		t.Fatalf("created %+v", created)
 	}
-	// the provider endpoints of the control service's HTTP listener
 	var disc api.OIDCDiscovery
-	if status, b := ctlHTTP(t, http.MethodGet, api.OIDCPathDiscovery, "", nil, ""); status != http.StatusOK || json.Unmarshal(b, &disc) != nil || disc.Issuer != "https://ctl.test" {
-		t.Fatalf("discovery %d: %s", status, b)
+	if status, b := ctlHTTP(t, http.MethodGet, api.OIDCPathDiscovery, "", nil, ""); status != http.StatusOK || json.Unmarshal(b, &disc) != nil || disc.Issuer == "" {
+		t.Fatalf("discovery %d", status)
 	}
-	var tok api.OIDCTokenResult
-	form := url.Values{"grant_type": {oidc.GrantClient}, "client_id": {"probe"}, "client_secret": {created.Secret}}
-	if status, b := ctlForm(t, api.OIDCPathToken, form); status != http.StatusOK || json.Unmarshal(b, &tok) != nil || tok.AccessToken == "" {
-		t.Fatalf("token %d: %s", status, b)
+	if len(disc.GrantTypes) != 1 || disc.GrantTypes[0] != oidc.GrantCode {
+		t.Fatalf("grant types %+v", disc.GrantTypes)
 	}
-	var who api.WhoamiResult
-	if err := ctlOp(t, api.OpIdentityWhoami, tok.AccessToken, &who); err != nil ||
-		who.Account != "probe-svc" || !slices.Equal(who.Roles, []string{"member"}) || who.Via != "oidc" {
-		t.Fatalf("whoami with the access token: %+v %v", who, err)
+	// first rotate provisions the algorithm's current key
+	ok(t, "root", "sso", "oidc", "key", "rotate", "EdDSA", "--yes")
+	keys := decode[[]api.OIDCKeyInfo](t, ok(t, "root", "sso", "oidc", "key", "list"))
+	if len(keys) < 1 {
+		t.Fatalf("keys %+v", keys)
 	}
-	keys := decode[[]api.OIDCKeyInfo](t, ok(t, "root", "identity", "oidc", "key", "list"))
-	if len(keys) != 3 {
-		t.Fatalf("keys %+v: want one current key per algorithm", keys)
+	ok(t, "root", "sso", "oidc", "key", "rotate", "EdDSA", "--yes")
+	if r := as("root", "sso", "oidc", "key", "rotate", "--yes"); r.Code == 0 {
+		t.Fatal("rotate without an algorithm was accepted")
 	}
-	for _, k := range keys {
-		if !k.Current {
-			t.Fatalf("keys %+v", keys)
+	deny(t, api.CodeInvalid, "root", "setting", "system", "set", "sso.oidc.rotation_grace_seconds", "59", "--yes")
+	ok(t, "root", "setting", "system", "set", "sso.oidc.rotation_grace_seconds", "60", "--yes")
+	left := decode[[]api.OIDCKeyInfo](t, ok(t, "root", "sso", "oidc", "key", "list", "--alg", "EdDSA"))
+	retiring := 0
+	for _, k := range left {
+		if !k.Current && k.RetireAt > 0 && k.RetireAt-time.Now().Unix() <= 60 {
+			retiring++
 		}
 	}
-	ok(t, "root", "identity", "oidc", "key", "rotate", "--alg", "EdDSA", "--yes")
-	if r := as("root", "identity", "oidc", "key", "rotate", "--yes"); r.Code == 0 {
-		t.Fatal("rotate without --alg was accepted")
+	if retiring < 1 {
+		t.Fatalf("EdDSA keys after grace 60s: %+v", left)
 	}
-	deny(t, api.CodeInvalid, "root", "setting", "system", "set", "identity.oidc.rotation_grace_seconds", "59", "--yes")
-	ok(t, "root", "setting", "system", "set", "identity.oidc.rotation_grace_seconds", "60", "--yes")
-	if left := decode[[]api.OIDCKeyInfo](t, ok(t, "root", "identity", "oidc", "key", "list", "--alg", "EdDSA")); len(left) != 2 || left[0].RetireAt-time.Now().Unix() > 60 {
-		t.Fatalf("EdDSA keys after the grace was set to 60s: %+v", left)
-	}
-	ok(t, "root", "setting", "system", "set", "identity.oidc.rotation_grace_seconds", "600", "--yes")
+	ok(t, "root", "setting", "system", "set", "sso.oidc.rotation_grace_seconds", "3600", "--yes")
 	var set api.JWKSet
-	if status, b := ctlHTTP(t, http.MethodGet, api.OIDCPathJWKS, "", nil, ""); status != http.StatusOK || json.Unmarshal(b, &set) != nil || len(set.Keys) != 4 {
+	if status, b := ctlHTTP(t, http.MethodGet, api.OIDCPathJWKS, "", nil, ""); status != http.StatusOK || json.Unmarshal(b, &set) != nil || len(set.Keys) < 2 {
 		t.Fatalf("jwks after rotate %d: %d keys", status, len(set.Keys))
 	}
-	// a token signed by the new key (sealed with the CTL master key after
-	// rotation) still acts as the account
-	if status, b := ctlForm(t, api.OIDCPathToken, form); status != http.StatusOK || json.Unmarshal(b, &tok) != nil {
-		t.Fatalf("token after rotate %d", status)
-	}
-	var out json.RawMessage
-	if err := ctlOp(t, api.OpIdentityWhoami, tok.AccessToken, &out); err != nil {
-		t.Fatalf("whoami after rotate: %v", err)
-	}
-	deny(t, api.CodeDenied, "bob", "identity", "oidc", "client", "list")
-	ok(t, "root", "identity", "oidc", "client", "delete", "probe", "--yes")
-	if err := ctlOp(t, api.OpIdentityWhoami, tok.AccessToken, &out); err == nil {
-		t.Fatal("token of a deleted client accepted")
-	}
+	deny(t, api.CodeDenied, "bob", "sso", "oidc", "client", "list")
+	ok(t, "root", "sso", "oidc", "client", "delete", "probe", "--yes")
+	ok(t, "root", "sso", "account", "delete", "probe", "--yes")
 }

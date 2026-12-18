@@ -181,7 +181,7 @@ func TestCTLServiceMasterKeyFromInstall(t *testing.T) {
 	if !ctlAnswers() {
 		t.Fatal("the control service did not come back with its master key")
 	}
-	if r := as("root", "identity", "oidc", "key", "list"); r.Code != 0 {
+	if r := as("root", "sso", "oidc", "key", "list"); r.Code != 0 {
 		t.Fatalf("key list after restart: %s", r)
 	}
 }

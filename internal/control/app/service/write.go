@@ -382,6 +382,16 @@ func (m *Module) register(c *module.Call) (any, error) {
 		}
 		s.Runtime.Docker, mon.Anchors, obj = &o.Spec, o.Anchors, &o
 	}
+	if k := p.Ref.Kube; k != nil {
+		if p.Run != (api.RunIdentity{}) {
+			return nil, fault.New(fault.Invalid, "a workload declares no run identity (its pod spec decides)")
+		}
+		ks, _, _, err := m.workload(c.Ctx, *k)
+		if err != nil {
+			return nil, err
+		}
+		s.Runtime.Kube = &ks
+	}
 	s.Normalize(svc.OriginRegistered, h.defaults())
 	if err := checkSpec(s, svc.OriginRegistered, nil, ops); err != nil {
 		return nil, err
@@ -418,10 +428,12 @@ func (m *Module) adopt(c *module.Call) (any, error) {
 		return m.adoptContainer(c, p)
 	case "compose":
 		return m.adoptProject(c, p)
+	case "workload":
+		return m.adoptWorkload(c, p)
 	case "process":
 		return m.adoptProcess(c, p)
 	}
-	return nil, fault.New(fault.Invalid, "invalid adoption source %q (unit|container|compose|process)", p.Source)
+	return nil, fault.New(fault.Invalid, "invalid adoption source %q (unit|container|compose|workload|process)", p.Source)
 }
 
 // previewed finishes an adoption: a dry run answers the result with its

@@ -7,6 +7,7 @@ import "github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 const (
 	RuntimeSystemd = runtimes.Systemd
 	RuntimeDocker  = runtimes.Docker
+	RuntimeKube    = runtimes.Kube
 )
 
 // RuntimeDescriptor is what every plane and the console know of one

@@ -182,37 +182,19 @@
 | `identity.totp.begin` | self | 写 | `{}` |
 | `identity.totp.confirm` | self | 写 敏感 | `{code}` |
 | `identity.totp.disable` | owner-or-admin | 写 敏感 | `{account, code}` |
+| `identity.whoami` | self |  | `{}` |
 | `jit.grant.list` | admin-only |  | `{node_id}` |
 | `jit.grant.request` | admin-only | 写 | `{node_id, host_user, reason, ttl_seconds}` |
 | `jit.grant.revoke` | admin-only | 写 | `{id}` |
-| `node.telemetry.latest` | admin-only |  | `{}` |
-| `node.telemetry.series` | admin-only |  | `{node_id, since}` |
-| `node.telemetry.traffic` | admin-only |  | `{month}` |
-| `service.ext.docker.compose.down` | service-op | 写 | `{service}` |
-| `service.ext.docker.compose.pull` | service-op | 写 | `{service}` |
-| `service.ext.docker.compose.up` | service-op | 写 | `{service}` |
-| `sso.account.create` | admin-only | 写 敏感 | `{username, display_name, email, password, groups}` |
-| `sso.account.delete` | admin-only | 写 | `{name}` |
-| `sso.account.groups.set` | admin-only | 写 | `{username, groups}` |
-| `sso.account.list` | admin-only |  | `{}` |
-| `sso.key.rotate` | admin-only | 写 | `{}` |
-| `sso.oidc.client.create` | admin-only | 写 | `{id, sign_alg, redirect_uris, public, note}` |
-| `sso.oidc.client.delete` | admin-only | 写 | `{name}` |
-| `sso.oidc.client.list` | admin-only |  | `{}` |
-| `sso.oidc.key.list` | admin-only |  | `{alg}` |
-| `sso.oidc.key.rotate` | admin-only | 写 | `{alg}` |
-| `sso.session.list` | admin-only |  | `{}` |
-| `sso.session.revoke` | admin-only | 写 | `{id_hash}` |
-| `identity.whoami` | self |  | `{}` |
 | `node.desired.ack` | internal | 写 | `{node_id, generation, ok, error}` |
 | `node.desired.get` | internal |  | `{node_id}` |
 | `node.desired.submit` | admin-only | 写 | `{node_id, intents_json, ttl_sec}` |
-| `node.enroll` | anonymous | 写 | `{hub_endpoint, ca_fingerprint, token, name, labels}` |
+| `node.enroll` | admin-only | 写 敏感 | `{hub_endpoint, ca_fingerprint, token, name, labels}` |
 | `node.hub.disable` | admin-only | 写 | `{}` |
 | `node.hub.enable` | admin-only | 写 | `{heartbeat_sec, offline_sec, listen}` |
 | `node.hub.status` | admin-only |  | `{}` |
 | `node.inventory.report` | internal | 写 | `{node_id, inventory_json}` |
-| `node.join` | anonymous | 写 | `{token, name, public_key, labels}` |
+| `node.join` | internal | 写 敏感 | `{token, name, public_key, labels}` |
 | `node.labels.set` | admin-only | 写 | `{id, labels}` |
 | `node.leave` | admin-only | 写 | `{id}` |
 | `node.list` | admin-only |  | `{}` |
@@ -229,6 +211,9 @@
 | `node.sync.create` | admin-only | 写 | `{source_node_id, targets, objects, conflict}` |
 | `node.sync.list` | admin-only |  | `{}` |
 | `node.sync.show` | admin-only |  | `{id}` |
+| `node.telemetry.latest` | admin-only |  | `{}` |
+| `node.telemetry.series` | admin-only |  | `{node_id, since}` |
+| `node.telemetry.traffic` | admin-only |  | `{month}` |
 | `node.token.create` | admin-only | 写 | `{kind, label, expires_in, uses}` |
 | `node.token.list` | admin-only |  | `{}` |
 | `node.token.revoke` | admin-only | 写 | `{id}` |
@@ -282,9 +267,12 @@
 | `service.enable` | service-op | 写 | `{name}` |
 | `service.export` | role-read |  | `{name}` |
 | `service.ext.docker.backup.list` | role-read |  | `{name}` |
+| `service.ext.docker.compose.down` | service-op | 写 | `{name}` |
 | `service.ext.docker.compose.files` | service-op |  | `{name}` |
+| `service.ext.docker.compose.pull` | service-op | 写 | `{name}` |
 | `service.ext.docker.compose.rebuild` | service-op | 写 | `{name}` |
 | `service.ext.docker.compose.show` | role-read |  | `{name}` |
+| `service.ext.docker.compose.up` | service-op | 写 | `{name}` |
 | `service.ext.docker.exec` | admin-only | 写 流式 | `{name, cmd, user, tty, rows, cols}` |
 | `service.ext.docker.image.check` | role-read |  | `{name}` |
 | `service.ext.docker.kill` | service-op | 写 | `{name, signal}` |
@@ -298,6 +286,12 @@
 | `service.ext.docker.remove` | service-op | 写 | `{name, force}` |
 | `service.ext.docker.top` | role-read |  | `{name}` |
 | `service.ext.docker.unpause` | service-op | 写 | `{name}` |
+| `service.ext.kube.history` | role-read |  | `{name}` |
+| `service.ext.kube.hpa` | role-read |  | `{name}` |
+| `service.ext.kube.pods` | role-read |  | `{name}` |
+| `service.ext.kube.related` | role-read |  | `{name}` |
+| `service.ext.kube.rollout.undo` | admin-only | 写 | `{name, revision}` |
+| `service.ext.kube.scale` | service-op | 写 | `{name, replicas}` |
 | `service.install` | service-op | 写 | `{name}` |
 | `service.list` | role-read |  | `{}` |
 | `service.logs` | role-read |  | `{name, tail, since, cursor}` |
@@ -341,6 +335,18 @@
 | `sshkey.prune` | admin-only | 写 | `{host_user}` |
 | `sshkey.revoke` | owner-or-admin | 写 | `{host_user, fingerprint}` |
 | `sshkey.rotate` | owner-or-admin | 写 | `{host_user, old_fingerprint, public_key}` |
+| `sso.account.create` | admin-only | 写 敏感 | `{username, display_name, email, password, groups}` |
+| `sso.account.delete` | admin-only | 写 | `{name}` |
+| `sso.account.groups.set` | admin-only | 写 | `{username, groups}` |
+| `sso.account.list` | admin-only |  | `{}` |
+| `sso.key.rotate` | admin-only | 写 | `{}` |
+| `sso.oidc.client.create` | admin-only | 写 | `{id, sign_alg, redirect_uris, public, note}` |
+| `sso.oidc.client.delete` | admin-only | 写 | `{name}` |
+| `sso.oidc.client.list` | admin-only |  | `{}` |
+| `sso.oidc.key.list` | admin-only |  | `{alg}` |
+| `sso.oidc.key.rotate` | admin-only | 写 | `{alg}` |
+| `sso.session.list` | admin-only |  | `{}` |
+| `sso.session.revoke` | admin-only | 写 | `{id_hash}` |
 | `system.config.show` | admin-only |  | `{}` |
 | `system.events` | role-read | 流式 | `{since, before, limit, follow}` |
 | `system.status` | role-read |  | `{}` |

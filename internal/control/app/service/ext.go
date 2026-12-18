@@ -85,6 +85,9 @@ func (m *Module) ext(d api.ExtDescriptor) module.Handler {
 		if err := stale(c, rec); err != nil {
 			return nil, err
 		}
+		if p, ok := c.Params.(*api.ExtKubeScaleParams); ok && (p.Replicas < 1 || p.Replicas > svc.MaxReplicas) {
+			return nil, fault.New(fault.Invalid, "replicas must be 1 to %d (service stop scales to zero)", svc.MaxReplicas)
+		}
 		before, err := m.observe(c.Ctx, name, false)
 		if err != nil {
 			return nil, err
@@ -105,6 +108,8 @@ func (m *Module) ext(d api.ExtDescriptor) module.Handler {
 				ch.Bind = name
 			}
 			st, err = m.commit(c, ch, ev, name, rec.Revision, act)
+		case d.Runtime == string(svc.RuntimeKube) && d.Name == api.ExtKubeScale:
+			st, err = m.put(c, scaled(rec, c.Params.(*api.ExtKubeScaleParams).Replicas), rec.Revision, ev, nil, []api.Step{act})
 		default:
 			st, err = m.keep(c, rec, ev, act)
 		}

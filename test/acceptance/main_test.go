@@ -100,6 +100,7 @@ func setup() {
 	must("useradd", "-r", "-s", "/usr/sbin/nologin", linkUser)
 	must("install", "-D", "-o", "root", "-g", "root", "-m", "0755", filepath.Join(binDir, "airctl-fakecaddy"), gwProgram)
 	must("install", "-D", "-o", "root", "-g", "root", "-m", "0755", filepath.Join(binDir, "airctl-fakedocker"), fakeDocker)
+	must("install", "-D", "-o", "root", "-g", "root", "-m", "0755", filepath.Join(binDir, "airctl-fakekube"), fakeKube)
 	must("mkdir", "-p", dockerSocketDir)
 	// apt-get stand-in: records argv, fails for "failpkg".
 	if err := os.WriteFile(fakeApt, []byte("#!/bin/bash\necho \"$*\" >> "+aptLog+"\n[ \"${@: -1}\" != failpkg ]\n"), 0o755); err != nil {
@@ -113,7 +114,8 @@ func setup() {
 			"channel":        map[string]any{"mode": "tcp", "listen": linkListen, "cert_file": linkBundle},
 			"gateway_listen": map[string]any{"http": fakecaddy.HTTPAddr, "https": fakecaddy.TLSAddr}}}
 	cfg["remote_cli"] = map[string]any{"cert_file": remoteBundle}
-	cfg["runtimes"] = map[string]any{"docker": map[string]any{"socket": dockerSocket}}
+	cfg["runtimes"] = map[string]any{"docker": map[string]any{"socket": dockerSocket},
+		"kube": map[string]any{"kubeconfig": kubeconfigFile, "namespaces": kubeNamespaces}}
 	b, _ := json.Marshal(cfg)
 	if err := os.WriteFile(etcDir+"/config.json", b, 0o600); err != nil {
 		panic(err)

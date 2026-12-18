@@ -117,10 +117,10 @@ func TestJITRevokeDisconnectListAndValidation(t *testing.T) {
 	}
 	ctx := context.Background()
 
-	if _, err := m.RequestGrant(ctx, "", "alice", "ops", "missing node", 120); !fault.Is(err, fault.Invalid) {
+	if _, err := m.RequestGrant(ctx, "", "alice", "ops", "missing node", 120); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("empty node_id err=%v, want Invalid", err)
 	}
-	if _, err := m.RequestGrant(ctx, "n1", "alice", "ops", "bad ttl", -1); !fault.Is(err, fault.Invalid) {
+	if _, err := m.RequestGrant(ctx, "n1", "alice", "ops", "bad ttl", -1); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("negative ttl err=%v, want Invalid", err)
 	}
 
@@ -144,7 +144,7 @@ func TestJITRevokeDisconnectListAndValidation(t *testing.T) {
 	}
 
 	// RevokeGrant transitions active -> revoked and invokes Escalator once.
-	if err := m.RevokeGrant(ctx, "missing-id"); !fault.Is(err, fault.NotFound) {
+	if err := m.RevokeGrant(ctx, "missing-id"); fault.KindOf(err) != fault.NotFound {
 		t.Fatalf("missing RevokeGrant err=%v, want NotFound", err)
 	}
 	if err := m.RevokeGrant(ctx, g1.ID); err != nil {

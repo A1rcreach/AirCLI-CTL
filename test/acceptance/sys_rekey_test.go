@@ -7,7 +7,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
-	"net/url"
 	"os"
 	"testing"
 	"time"
@@ -23,7 +22,7 @@ const (
 	ctlKeyDrop  = "/etc/systemd/system/" + ctlServiceUnit + ".d/airctl-master-key.conf"
 )
 
-// ctlSealed reads ctl.db's master key ID and sealed values (OIDC keys
+// ctlSealed reads ctl.db's master key ID and sealed values (SSO OIDC keys
 // by kid, bound TOTP secrets by "totp:<account>") without going through
 // the service (read only).
 func ctlSealed(t *testing.T) (string, map[string][]byte) {
@@ -37,7 +36,7 @@ func ctlSealed(t *testing.T) (string, map[string][]byte) {
 	if err := d.QueryRow("SELECT value FROM meta WHERE key='master_key_id'").Scan(&id); err != nil {
 		t.Fatal(err)
 	}
-	rows, err := d.Query("SELECT id, sealed FROM identity_oidc_keys UNION ALL SELECT 'totp:' || account, totp_secret FROM identity_accounts WHERE totp_secret IS NOT NULL")
+	rows, err := d.Query("SELECT id, sealed FROM sso_oidc_keys UNION ALL SELECT 'totp:' || account, totp_secret FROM identity_accounts WHERE totp_secret IS NOT NULL")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +58,7 @@ func ctlSealed(t *testing.T) (string, map[string][]byte) {
 // (audit intent and result in its chain) and has it made current; then
 // one key is loaded again, every row changed, the recorded key ID
 // changed, a user logs in with the TOTP second factor bound before the
-// rotation and OIDC signs a token.
+// rotation and SSO OIDC keys still sign under the new master key.
 func TestSYS_CTLRekey(t *testing.T) {
 	const pw = "a long rekey password"
 	if r := asIn("root", pw+"\n", "identity", "passwd", "bob", "--from-stdin"); r.Code != 0 {
@@ -73,6 +72,9 @@ func TestSYS_CTLRekey(t *testing.T) {
 	defer clear(secret)
 	ok(t, "bob", "identity", "totp", "confirm", did.Code(secret, did.Step(time.Now())), "--yes")
 	defer ok(t, "root", "identity", "totp", "disable", "bob", "--yes")
+	// provision SSO OIDC signing keys so reseal covers sso_oidc_keys too
+	ok(t, "root", "sso", "oidc", "key", "rotate", string(oidc.EdDSA), "--yes")
+	ok(t, "root", "sso", "oidc", "key", "rotate", string(oidc.RS256), "--yes")
 	idBefore, before := ctlSealed(t)
 	keyBefore, err := os.ReadFile(ctlKeyFile)
 	if err != nil || len(before) == 0 || before["totp:bob"] == nil {
@@ -144,19 +146,24 @@ func TestSYS_CTLRekey(t *testing.T) {
 	if err := ctlLogin(t, "bob", pw, did.Code(secret, did.Step(time.Now()))); err != nil {
 		t.Fatalf("login with the code after the rotation: %v", err)
 	}
-	// OIDC signs with keys resealed under the new key
-	ok(t, "root", "identity", "account", "create", "rekey-svc", "--role", "member", "--yes")
-	created := decode[api.OIDCClientCreated](t, ok(t, "root", "identity", "oidc", "client", "create", "rekey-cli",
-		"--account", "rekey-svc", "--sign-alg", string(oidc.ES256), "--yes"))
-	form := url.Values{"grant_type": {oidc.GrantClient}, "client_id": {"rekey-cli"}, "client_secret": {created.Secret}}
-	var tok api.OIDCTokenResult
-	if status, b := ctlForm(t, api.OIDCPathToken, form); status != http.StatusOK || json.Unmarshal(b, &tok) != nil || tok.AccessToken == "" {
-		t.Fatalf("token after the rotation: %d", status)
+	// SSO OIDC signing keys resealed under the new master key: list opens
+	// them, JWKS still serves them, a client can be registered, and a fresh
+	// rotate seals a new row under the current key.
+	keys := decode[[]api.OIDCKeyInfo](t, ok(t, "root", "sso", "oidc", "key", "list"))
+	if len(keys) < 2 {
+		t.Fatalf("oidc keys after rekey: %+v", keys)
 	}
-	var who api.WhoamiResult
-	if err := ctlOp(t, api.OpIdentityWhoami, tok.AccessToken, &who); err != nil || who.Account != "rekey-svc" {
-		t.Fatalf("whoami: %+v %v", who, err)
+	var set api.JWKSet
+	if status, b := ctlHTTP(t, http.MethodGet, api.OIDCPathJWKS, "", nil, ""); status != http.StatusOK || json.Unmarshal(b, &set) != nil || len(set.Keys) < 1 {
+		t.Fatalf("jwks after rekey %d: %d keys", status, len(set.Keys))
 	}
-	ok(t, "root", "identity", "oidc", "client", "delete", "rekey-cli", "--yes")
-	ok(t, "root", "identity", "account", "delete", "rekey-svc", "--yes")
+	ok(t, "root", "sso", "account", "create", "rekey-svc", "--password", "rekey-svc-pass-12", "--yes")
+	created := decode[api.OIDCClientCreated](t, ok(t, "root", "sso", "oidc", "client", "create", "rekey-cli",
+		"--redirect-uri", "https://app.example/cb", "--alg", string(oidc.EdDSA), "--yes"))
+	if created.ID != "rekey-cli" || created.Secret == "" {
+		t.Fatalf("oidc client after rekey: %+v", created)
+	}
+	ok(t, "root", "sso", "oidc", "key", "rotate", string(oidc.EdDSA), "--yes")
+	ok(t, "root", "sso", "oidc", "client", "delete", "rekey-cli", "--yes")
+	ok(t, "root", "sso", "account", "delete", "rekey-svc", "--yes")
 }

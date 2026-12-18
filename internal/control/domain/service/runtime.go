@@ -81,6 +81,16 @@ var traits = []RuntimeTraits{
 		},
 		program: func(Spec, Origin, string) string { return "" },
 	},
+	{
+		Kind:      RuntimeKube,
+		set:       func(r RuntimeSpec) bool { return r.Kube != nil },
+		checkRef:  func(RuntimeSpec) error { return nil },
+		check:     func(s Spec, origin Origin) error { return s.Runtime.Kube.validate(origin) },
+		normalize: func(s *Spec, _ Origin, _ Defaults) { s.Runtime.Kube.normalize() },
+		identity:  func(s Spec) string { return s.Runtime.Kube.UID },
+		dirs:      func(Spec, Origin) []string { return []string{} },
+		program:   func(Spec, Origin, string) string { return "" },
+	},
 }
 
 // Traits is the traits of kind.

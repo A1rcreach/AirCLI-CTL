@@ -14,7 +14,7 @@ AirCreach 采用双进程、双数据库隔离架构，主机代理（`airctld`�
 ## 2. 事务、审计与迁移机制
 
 - **WAL 与外键约束**：两库均使用纯 Go 驱动 `modernc.org/sqlite`（`CGO_ENABLED=0`），启用 WAL 模式、`foreign_keys=ON` 与 `busy_timeout=5000`。
-- **版本化自动迁移**：两库均通过 `internal/primitive/sqlmigrate` 执行结构演进（主机代理当前基线 `v3`，控制面当前基线 `v8`）。从早期 Python 版部署迁移请参见 [manual-migration.md](../operations/manual-migration.md)。
+- **单一 schema 戳（零兼容）**：两库均通过 `internal/primitive/sqlmigrate` 的 `Require`/`Stamp` 核对 `PRAGMA user_version`（主机代理与控制面当前均为 stamp `1`）。版本不符即拒绝打开，**不做**前向迁移；从早期部署重建请参见 [manual-migration.md](../operations/manual-migration.md)。历史迁移记录见 [dev-migrations.md](../archive/dev-migrations.md)。
 - **加密封存**：控制服务敏感私钥（如 SSO/OIDC 签名密钥、节点平台密钥）使用控制服务主密钥（经 systemd-creds 封存交付）在写入 `ctl.db` 前执行 AES-256-GCM 加密，附加认证数据绑定表名、主键与算法；主机侧服务凭据与站点私钥密文存储在 `<root>/.airctl/secrets/` 下，由主机代理独占读取。
 - **双层防篡改审计链**：`ctl.db` 的 `audit` 表记录所有账号请求的授权意图与结果，`airctl.db` 的 `exec_log` 表记录全部主机侧执行的意图与结果；两者均通过 SHA-256 哈希链串联，支持独立校验与定期向 journald 锚定。
 

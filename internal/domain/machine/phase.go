@@ -141,6 +141,43 @@ func ComposePhase(ms []DockerState) (Phase, string) {
 	return PhaseStopped, ""
 }
 
+// KubeState is what the phase of a workload depends on: what its spec
+// asks for (a daemon set's: the nodes it should run on), its ready and
+// updated pods, whether its controller has seen its latest spec, and a
+// pod in CrashLoopBackOff (its name; "" = none).
+type KubeState struct {
+	DaemonSet                bool
+	Replicas, Ready, Updated int
+	Generation, Observed     int64
+	CrashLoop                string
+}
+
+// KubePhase maps a workload's states to its phase and, where the phase
+// alone does not say it, the reason: no replicas is stopped (stopping
+// while pods are still ready), a pod in CrashLoopBackOff failed (kubelet's
+// reason, the only way a StatefulSet or DaemonSet fails), a spec the
+// controller has not seen or no ready pod yet starting, every pod ready
+// and updated running, else degraded.
+func KubePhase(s KubeState) (Phase, string) {
+	switch {
+	case s.Replicas == 0 && s.DaemonSet:
+		return PhaseStopped, "no node matches the host agent set"
+	case s.Replicas == 0 && s.Ready > 0:
+		return PhaseStopping, fmt.Sprintf("%d pods still ready", s.Ready)
+	case s.Replicas == 0:
+		return PhaseStopped, "scaled to zero"
+	case s.CrashLoop != "":
+		return PhaseFailed, "pod " + s.CrashLoop + " is in CrashLoopBackOff"
+	case s.Observed < s.Generation:
+		return PhaseStarting, "rollout not yet seen by its controller"
+	case s.Ready >= s.Replicas && s.Updated >= s.Replicas:
+		return PhaseRunning, ""
+	case s.Ready == 0:
+		return PhaseStarting, fmt.Sprintf("0/%d pods ready", s.Replicas)
+	}
+	return PhaseDegraded, fmt.Sprintf("%d/%d pods ready, %d updated", s.Ready, s.Replicas, s.Updated)
+}
+
 // Allows reports whether action may run in phase p: start from stopped
 // or failed, stop from running, starting, degraded or paused, restart
 // from running, degraded or failed, reload from running; enable and

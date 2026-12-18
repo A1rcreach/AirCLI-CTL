@@ -166,6 +166,10 @@ var shells = map[string]bool{"sh": true, "/bin/sh": true, "/usr/bin/sh": true, "
 // third-party modules, e.g. dbus/v5, are exempt).
 var versionMarker = regexp.MustCompile(`(^|[^A-Za-z0-9])[vV][0-9]+($|[^A-Za-z0-9.]|\.[^0-9])|[a-z]V[0-9]+($|[^a-z0-9])`)
 
+// versionPaths may hold versioned strings: the Kubernetes REST API's own
+// group/version paths (they are the cluster's wire paths, not ours).
+var versionPaths = map[string]bool{"internal/host/kube/paths.go": true}
+
 // HasVersionMarker reports whether s contains a version marker.
 func HasVersionMarker(s string) bool { return versionMarker.MatchString(s) }
 
@@ -373,7 +377,7 @@ func checkFile(rel string, f *ast.File) []Violation {
 		case *ast.BasicLit:
 			if x.Kind == token.STRING && !imports[x] {
 				s, _ := strconv.Unquote(x.Value)
-				if HasVersionMarker(s) {
+				if HasVersionMarker(s) && !versionPaths[pkg+"/"+path.Base(rel)] {
 					add("version", fmt.Sprintf("version marker in string %q", s))
 				}
 				if strings.Contains(s, "AIR-") && pkg != "internal/api" && !isTest {

@@ -6,7 +6,7 @@ import "encoding/binary"
 // (AES-256-GCM; adapter/masterkey). Every record is bound to where it is
 // stored: the binding is the AEAD's additional data, so a sealed value
 // copied to another row, table or purpose does not open. OIDC signing
-// keys are bound to (identity_oidc_keys, <kid>, <alg>), TOTP secrets
+// keys are bound to (sso_oidc_keys, <kid>, <alg>), TOTP secrets
 // (bound and pending) to (identity_accounts, <account>, totp).
 type Sealer interface {
 	Seal(b Binding, plaintext []byte) ([]byte, error)

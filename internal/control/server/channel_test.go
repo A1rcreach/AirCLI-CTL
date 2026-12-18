@@ -255,10 +255,12 @@ func TestSessionChannelSignedOut(t *testing.T) {
 	}
 	waitFor(t, func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.recvErr != nil })
 
-	// the keep-alive tick notices too, with no input at all
+	// the keep-alive tick notices too, with no input at all (fresh server:
+	// KeepAlive must not be mutated after the first serve)
 	valid.Store(true)
-	s.KeepAlive = 20 * time.Millisecond
-	c, _, _ = dial(nil)
+	s2 := &Server{AllowedHosts: []string{"ctl.example"}, Bearer: check, NewID: func() string { return "r1" }, Dispatch: f.dispatch, KeepAlive: 20 * time.Millisecond}
+	dial2 := channelServer(t, s2)
+	c, _, _ = dial2(nil)
 	_ = c.Send(execRequest())
 	time.Sleep(50 * time.Millisecond)
 	valid.Store(false)

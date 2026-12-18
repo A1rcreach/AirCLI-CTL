@@ -143,7 +143,7 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 	// idle deadline applies only between them.
 	conCtx, hangUp := context.WithCancel(ctx)
 	defer hangUp()
-	frames := make(chan frame)
+	frames := make(chan frame, 1)
 	sess.Inbound(func() ([]byte, error) {
 		select {
 		case f := <-frames:
@@ -157,14 +157,21 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 		for {
 			raw, err := api.ReadFrame(c)
 			if err != nil {
+				// Audit a bad frame here: hangUp cancels the main loop's
+				// receive, so Reject would race away if left to it alone.
+				if !errors.Is(err, io.EOF) && !isTimeout(err) {
+					s.Dispatcher.Reject(ctx, sess, "bad frame", err)
+				}
 				hangUp()
-			}
-			select {
-			case frames <- frame{raw, err}:
-			case <-conCtx.Done():
+				select {
+				case frames <- frame{raw, err}:
+				default:
+				}
 				return
 			}
-			if err != nil {
+			select {
+			case frames <- frame{raw, nil}:
+			case <-conCtx.Done():
 				return
 			}
 		}
@@ -177,9 +184,6 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 			return
 		}
 		if f.err != nil {
-			if !errors.Is(f.err, io.EOF) && !isTimeout(f.err) {
-				s.Dispatcher.Reject(ctx, sess, "bad frame", f.err)
-			}
 			return
 		}
 		_ = c.SetReadDeadline(time.Time{})

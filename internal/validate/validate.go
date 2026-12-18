@@ -115,6 +115,38 @@ func ContainerID(s string) error {
 	return nil
 }
 
+// kubeNameRe is a Kubernetes object name: a DNS subdomain (RFC 1123:
+// lowercase labels joined by dots, at most 253 characters).
+var kubeNameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+
+// KubeName validates a Kubernetes namespace or object name.
+func KubeName(s, what string) error {
+	if len(s) > 253 || !kubeNameRe.MatchString(s) {
+		return Invalid("invalid %s %q", what, s)
+	}
+	return nil
+}
+
+var uidRe = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
+
+// KubeKind validates a Kubernetes workload kind airctl maps to a
+// service.
+func KubeKind(s string) error {
+	switch s {
+	case "deployment", "statefulset", "daemonset":
+		return nil
+	}
+	return Invalid("workload kind %q is not deployment, statefulset or daemonset", s)
+}
+
+// UID validates a Kubernetes object UID (a UUID in lowercase hex).
+func UID(s string) error {
+	if !uidRe.MatchString(s) {
+		return Invalid("invalid object UID %q", s)
+	}
+	return nil
+}
+
 // imageRe is a Docker image reference: [registry/]repository[:tag][@digest]
 // (lowercase repository components; a tag or digest of the engine's
 // characters).

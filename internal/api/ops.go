@@ -597,9 +597,22 @@ type ServiceSpec struct {
 // RuntimeSpec is the runtime part of a contract: exactly the branch of
 // Kind is set.
 type RuntimeSpec struct {
-	Kind    string       `json:"kind"` // systemd|docker
+	Kind    string       `json:"kind"` // systemd|docker|kube
 	Systemd *SystemdSpec `json:"systemd,omitempty"`
 	Docker  *DockerSpec  `json:"docker,omitempty"`
+	Kube    *KubeSpec    `json:"kube,omitempty"`
+}
+
+// KubeSpec is the Kubernetes workload a service is: its namespace, kind
+// (deployment|statefulset|daemonset) and name, its UID (its identity: the
+// one it had when adopted) and the replicas a start restores (a
+// Deployment's or StatefulSet's; scale changes it, 0 for a DaemonSet).
+type KubeSpec struct {
+	Namespace string `json:"namespace"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	UID       string `json:"uid"`
+	Replicas  int    `json:"replicas"`
 }
 
 // DockerSpec is the container a service is: its name, its ID (its
@@ -1701,9 +1714,20 @@ type ServiceObservation struct {
 // RuntimeRef is the object a service is in its runtime: exactly the
 // branch of Kind is set.
 type RuntimeRef struct {
-	Kind    string      `json:"kind"` // systemd|docker
+	Kind    string      `json:"kind"` // systemd|docker|kube
 	Systemd *SystemdRef `json:"systemd,omitempty"`
 	Docker  *DockerRef  `json:"docker,omitempty"`
+	Kube    *KubeRef    `json:"kube,omitempty"`
+}
+
+// KubeRef is a workload: its namespace, kind and name, its UID (empty in
+// a request that names it only) and the replicas a start restores.
+type KubeRef struct {
+	Namespace string `json:"namespace"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	UID       string `json:"uid"`
+	Replicas  int    `json:"replicas"`
 }
 
 // DockerRef is a container: its name and its full ID (64 hex digits;
@@ -1726,6 +1750,41 @@ type ServiceNative struct {
 	Systemd *SystemdNative `json:"systemd,omitempty"`
 	Docker  *DockerNative  `json:"docker,omitempty"`
 	Compose *ComposeNative `json:"compose,omitempty"`
+	Kube    *KubeNative    `json:"kube,omitempty"`
+}
+
+// KubeNative is a workload as the cluster reports it.
+type KubeNative struct {
+	UID                string            `json:"uid"`
+	Namespace          string            `json:"namespace"`
+	Kind               string            `json:"kind"`
+	Name               string            `json:"name"`
+	Replicas           int               `json:"replicas"`
+	Ready              int               `json:"ready"`
+	Updated            int               `json:"updated"`
+	Available          int               `json:"available"`
+	Generation         int64             `json:"generation"`
+	ObservedGeneration int64             `json:"observed_generation"`
+	Images             []string          `json:"images"`
+	Selector           string            `json:"selector"`
+	Pods               []KubePod         `json:"pods"`
+	HPA                string            `json:"hpa,omitempty"`
+	ManagedBy          string            `json:"managed_by,omitempty"`
+	Helm               bool              `json:"helm"`
+	Labels             map[string]string `json:"labels"`
+	HostPaths          []string          `json:"host_paths"`
+}
+
+// KubePod is one pod of a workload.
+type KubePod struct {
+	Name      string `json:"name"`
+	Phase     string `json:"phase"`
+	Node      string `json:"node"`
+	IP        string `json:"ip"`
+	Ready     bool   `json:"ready"`
+	Restarts  int    `json:"restarts"`
+	Waiting   string `json:"waiting,omitempty"`
+	StartedAt string `json:"started_at"`
 }
 
 // SystemdNative is the unit as systemd reports it.

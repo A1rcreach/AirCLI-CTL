@@ -1332,7 +1332,7 @@ airctld（主机代理）→ dispatch → 计划执行与主机观测
 
 两个仓库：
 - `AirCLI-CTL`（Go）：主机代理、CLI、控制服务及嵌入的构建产物 `internal/webui/site/`。
-- `AirCLI-Web`（独立前端仓库）：React 19 + TypeScript + Vite + Tailwind v4 + TanStack Router/Query + ECharts + Motion 源码与设计规范。
+- `AirCLI-Web`（独立前端仓库）：React + TypeScript + Vite + Tailwind + TanStack Router/Query + ECharts + Motion 源码与设计规范。
 
 Go 侧包（L6，`internal/webui` 前缀；实现时 `layers.go` 的 `internal/webui` 行需要把 `internal/webui` 自己加进允许列表，使子包可以互相引用，仍只能依赖 `api`、`apiclient`）：
 
@@ -1340,19 +1340,19 @@ Go 侧包（L6，`internal/webui` 前缀；实现时 `layers.go` 的 `internal/w
 |---|---|
 | `internal/webui` | 服务装配：监听、模式选择（本地/网关）、路由、安全头 |
 | `internal/control/server` | 控制服务：HTTP ↔ op 的翻译：路由表由 `api.Ops` 生成，不手写；错误映射；SSE 流 |
-| `internal/webui/auth` | 两种身份模式（§13.7）；会话与 CSRF |
-| `internal/webui/plugin` | 插件宿主：读清单与资源目录、CSP、资产服务、白名单检查 |
-| `internal/webui/assets` | `//go:embed all:dist`：前端构建产物 |
+| internal/webui auth（规划） | 两种身份模式（§13.7）；会话与 CSRF |
+| internal/webui plugin（规划） | 插件宿主：读清单与资源目录、CSP、资产服务、白名单检查 |
+| internal/webui assets（规划） | `//go:embed all:dist`：前端构建产物 |
 
 前端页面包（在 `AirCLI-Web` 里，一个页面包 = 一个路由级代码分割单元）：
 
 | 页面包 | 主要 op | 说明 |
 |---|---|---|
-| `service` | `service.list/show/status/logs/create/update/delete/install/uninstall/start/stop/restart/enable/disable/set_desired`、`reconcile.plan/apply/status` | 服务目录、详情、生命周期、漂移 |
+| `service` | service.list、service.show、service.status、service.logs、service.create、service.update、service.delete、service.install、service.uninstall、service.start、service.stop、service.restart、service.enable、service.disable、service.desired_state.set；reconcile.plan、reconcile.apply、reconcile.status | 服务目录、详情、生命周期、漂移 |
 | `secret` | `secret.list/show/set/rotate/delete/prune` | 只有元数据；值只在表单提交时出现，提交后立即清空 |
 | `monitor` | `service.discovery.items`、`service.monitor.findings/scan/check`、`system.health/events`；审计、备份、指标的查看页暂作为它的子路由 | 监管与观测 |
 | `notify` | `notify.list/count/read/unread/read_all` | 取代现有通知页 |
-| `gateway` | `gateway.site.*`、`gateway.route.*`、`gateway.render`、`gateway.apply`（规划，`architecture.md` §13.2） | 网关的数据模型（站点、路由、上游）与网关程序的驱动在控制服务（`control/app/gateway`、`control/port.Gateway`）；主机代理只运行 unit 并落位证书文件。站点只引用证书名（证书模块，`architecture.md` §13.3） |
+| `gateway` | gateway.site.*、gateway.route.*、gateway.render、gateway.apply（规划，见 architecture.md §13.2） | 网关的数据模型（站点、路由、上游）与网关程序的驱动在控制服务（`control/app/gateway`、`control/port.Gateway`）；主机代理只运行 unit 并落位证书文件。站点只引用证书名（证书模块，`architecture.md` §13.3） |
 | `auth` | `identity.whoami`、`access.show/explain`、`host_user.list/show`、`group.list`、`sshkey.list` | 当前身份、权限解释、账号与密钥；策略的写操作不在网页上做（§13.7 的 `AdminConsole`） |
 
 ### 13.3 技术栈
@@ -1452,7 +1452,7 @@ AirCLI-Web/
 - **服务端证书**：只在内存里，30 天有效，到期前 7 天换新。
 - 带明文的 plan 仍然只走本机 unix 内部通道：双向 TLS 内部通道的 `Private()` 为 false，主机代理对任何 TCP 对端都拒绝。
 
-**系统分区**：主机代理与控制服务来自配置文件的设置归在 system 组：`airctl system config show`（op `system.config.show`，仅管理员）按分区列出主机代理（root、socket、unit 目录、对账间隔、远程 CLI 监听与会话期）、控制服务（unit、委托账号、会话期、只读开关、内部通道方式与监听、OIDC issuer）和各已配置内部通道的证书代数；不含任何密钥材料。同组还有 `system control restart`。改它们是改配置文件并重启主机代理。可在运行时改的设置全部走 `setting.*`（`airctl setting`，见 §7 `control/app/setting`），例如 `airctl setting system set identity.oidc.rotation_grace_seconds 1800`（仅管理员、网页上按住确认）。
+**系统分区**：主机代理与控制服务来自配置文件的设置归在 system 组：`airctl system config show`（op `system.config.show`，仅管理员）按分区列出主机代理（root、socket、unit 目录、对账间隔、远程 CLI 监听与会话期）、控制服务（unit、委托账号、会话期、只读开关、内部通道方式与监听、OIDC issuer）和各已配置内部通道的证书代数；不含任何密钥材料。同组还有 `system control restart`。改它们是改配置文件并重启主机代理。可在运行时改的设置全部走 `setting.*`（`airctl setting`，见 §7 `control/app/setting`），例如 `airctl setting system set sso.oidc.rotation_grace_seconds 1800`（仅管理员、网页上按住确认）。
 **远程 CLI**（另一台机器上的 airctl）：入口在控制服务。控制服务配置 `remote_cli` 段 `{"listen":"0.0.0.0:7445","cert_file":"/aircreach/.airctl/secrets/channels/remote.pem","session_ttl_seconds":28800}` 后多开一个 TCP 监听（`control/server.Remote`），准入是双向 TLS（见下）。主机代理配置的 `remote_cli` 段只剩 `cert_file`（内部通道 CA 签发与续期入口证书包用，要求有 `web` 段）。准入后每个请求必须 `via=remote-cli`、不带确认与代理身份；不带令牌只能登录（`identity.login`），带令牌按会话解析为该账号（`Delegate=remote-cli`），授权与本机 CLI 相同，主机代理操作照常经内部通道转发。会话有效期取控制服务的 `remote_cli.session_ttl_seconds`。客户端：`airctl --remote 主机:7445 --remote-cert ~/.config/airctl/remote.pem --remote-cert-key ~/.config/airctl/remote.key identity login 账号`（也可用环境变量 `AIRCTL_REMOTE`、`AIRCTL_REMOTE_CERT`、`AIRCTL_REMOTE_CERT_KEY`），令牌存 `~/.config/airctl/session`（`0600`，不打印）；`identity logout` 删除会话与令牌文件。
 
 **远程 CLI 的信任方式（双向 TLS）**：
@@ -1482,7 +1482,7 @@ AirCLI-Web/
 | iframe | `sandbox="allow-scripts"`，**不带** `allow-same-origin`（插件是不透明源，读不到 cookie、`localStorage`，也碰不到宿主 DOM）；不带 `allow-forms`、`allow-popups`、`allow-modals`、`allow-top-navigation` |
 | 插件路径 | `/plugins/<id>/…`，每个响应带 `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`（`sandbox` 指令使直接打开该 URL 也在沙箱里；`connect-src 'none'` 使插件不能自己发网络请求）；资源另带 `Access-Control-Allow-Origin: *` 与 `Cross-Origin-Resource-Policy: cross-origin`，因为不透明源加载模块脚本需要 CORS |
 | 清单 `manifest.json` | `id`（小写短名）、`name`（按语言）、`entry`、`mounts`（挂载点列表）、`ops`（允许调用的 op 白名单，精确名字，无通配）。**没有版本字段**；内容摘要由安装时计算并记录 |
-| 挂载点 | 只开放三个：`sidebar.page`（侧栏里的一个页面）、`overview.card`（概览页的卡片，固定高度）、`notify.detail`（通知详情的附加区） |
+| 挂载点 | 只开放三个：sidebar page（侧栏里的一个页面）、overview card（概览页的卡片，固定高度）、notify detail（通知详情的附加区） |
 | 通信 | 只有 `postMessage`。插件 → 宿主：`{type:"op", id, op, params}`；宿主 → 插件：`{type:"result"|"error", id, …}`、`{type:"theme", vars}`（把当前主题的 CSS 变量发给插件，iframe 不继承）、`{type:"locale", lang}`、`{type:"resize"}` 请求 |
 | 宿主校验 | 消息的 `event.source` 必须是该插件 iframe 的 `contentWindow`；`op` 必须在清单白名单内；参数 ≤ 256 KiB；每插件 20 次/秒；不支持流式 op |
 | 执行 | 宿主以**当前登录用户**的会话调 `POST /api/op/{op}`，带头 `X-AirCreach-Plugin: <id>`；桥再次校验"插件已启用且该 op 在其白名单内"，把 `via` 设成 `web:plugin:<id>`；主机代理照常按该用户本人的权限求值，写操作审计里带插件 id |

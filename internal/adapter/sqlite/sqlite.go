@@ -21,8 +21,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlwhere"
 )
 
-// schema creates a fresh database. There is no schema version and no
-// migration: a database from another build is rebuilt by hand at deploy
+// schema creates a fresh database. PRAGMA user_version is stamped to the
+// current schema; an existing database with another version is refused.
 // time (docs/operations/manual-migration.md).
 const schema = `CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 ` + registryDDL + `
@@ -66,39 +66,7 @@ CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT N
 CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);`
 
-const hostSchemaVersion = 3
-
-var hostMigrations = []sqlmigrate.Migration{
-	{Version: 1, Name: "baseline", SQL: ""},
-	{
-		Version: 2,
-		Name:    "exec-log-indexes",
-		SQL: `CREATE INDEX IF NOT EXISTS exec_log_ts ON exec_log(ts);
-CREATE INDEX IF NOT EXISTS exec_log_op ON exec_log(op_id);`,
-	},
-	{
-		Version: 3,
-		Name:    "drop-kube-runtime",
-		SQL: `DELETE FROM services WHERE runtime = 'kube';
-CREATE TABLE services_new(
-  name TEXT PRIMARY KEY,
-  home TEXT NOT NULL DEFAULT '',
-  grp TEXT NOT NULL DEFAULT '',
-  origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
-  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker')),
-  ref TEXT NOT NULL,
-  installed INTEGER NOT NULL DEFAULT 0,
-  revision INTEGER NOT NULL,
-  run_user TEXT NOT NULL DEFAULT '', run_group TEXT NOT NULL DEFAULT '',
-  program TEXT NOT NULL DEFAULT '',
-  monitor TEXT NOT NULL,
-  dirs TEXT NOT NULL,
-  updated_at INTEGER NOT NULL);
-INSERT INTO services_new SELECT name,home,grp,origin,runtime,ref,installed,revision,run_user,run_group,program,monitor,dirs,updated_at FROM services;
-DROP TABLE services;
-ALTER TABLE services_new RENAME TO services;`,
-	},
-}
+const hostSchemaVersion = 1
 
 // DB is the SQLite store.
 type DB struct {
@@ -155,7 +123,7 @@ func (s *DB) create(path string) error {
 			snapDir = filepath.Join(filepath.Dir(path), "upgrades")
 			dbBase = filepath.Base(path)
 		}
-		return sqlmigrate.Apply(context.Background(), s.db, hostSchemaVersion, hostMigrations, snapDir, dbBase)
+		return sqlmigrate.Require(context.Background(), s.db, hostSchemaVersion, snapDir, dbBase)
 	}
 	tx, err := s.db.Begin()
 	if err != nil {

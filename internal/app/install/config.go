@@ -55,6 +55,7 @@ type Config struct {
 // is reached.
 type RuntimesConfig struct {
 	Docker DockerRuntimeConfig `json:"docker"`
+	Kube   KubeRuntimeConfig   `json:"kube"`
 }
 
 // DockerRuntimeConfig is where the engine's API listens (rootful; default
@@ -68,6 +69,13 @@ type DockerRuntimeConfig struct {
 	EngineUnit string `json:"engine_unit,omitempty"`
 	SocketUnit string `json:"socket_unit,omitempty"`
 	DaemonJSON string `json:"daemon_json,omitempty"`
+}
+
+// KubeRuntimeConfig is where the host agent reaches the cluster API.
+type KubeRuntimeConfig struct {
+	Kubeconfig  string   `json:"kubeconfig,omitempty"`
+	Namespaces  []string `json:"namespaces,omitempty"`
+	AllowRemote bool     `json:"allow_remote,omitempty"`
 }
 
 // RemoteCLIConfig is the remote CLI section of the host agent: the entry's

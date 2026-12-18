@@ -146,25 +146,31 @@ func (r *memRepo) DesiredDelete(nodeID string) error {
 }
 func (r *memRepo) SyncGet(id string) (dn.SyncJob, bool, error) {
 	j, ok := r.syncs[id]
-	return j, ok, nil
+	if !ok {
+		return j, false, nil
+	}
+	return cloneSync(j), true, nil
 }
-func (r *memRepo) SyncPut(j dn.SyncJob) error { r.syncs[j.ID] = j; return nil }
+func (r *memRepo) SyncPut(j dn.SyncJob) error { r.syncs[j.ID] = cloneSync(j); return nil }
 func (r *memRepo) SyncList() ([]dn.SyncJob, error) {
 	out := make([]dn.SyncJob, 0, len(r.syncs))
 	for _, j := range r.syncs {
-		out = append(out, j)
+		out = append(out, cloneSync(j))
 	}
 	return out, nil
 }
 func (r *memRepo) RestoreGet(id string) (dn.RestoreJob, bool, error) {
 	j, ok := r.restores[id]
-	return j, ok, nil
+	if !ok {
+		return j, false, nil
+	}
+	return cloneRestore(j), true, nil
 }
-func (r *memRepo) RestorePut(j dn.RestoreJob) error { r.restores[j.ID] = j; return nil }
+func (r *memRepo) RestorePut(j dn.RestoreJob) error { r.restores[j.ID] = cloneRestore(j); return nil }
 func (r *memRepo) RestoreList() ([]dn.RestoreJob, error) {
 	out := make([]dn.RestoreJob, 0, len(r.restores))
 	for _, j := range r.restores {
-		out = append(out, j)
+		out = append(out, cloneRestore(j))
 	}
 	return out, nil
 }
@@ -199,4 +205,17 @@ func (r *memRepo) PendingConfirmList() ([]dn.PendingRestoreConfirm, error) {
 func (r *memRepo) PendingConfirmDelete(jobID string) error {
 	delete(r.pending, jobID)
 	return nil
+}
+
+func cloneRestore(j dn.RestoreJob) dn.RestoreJob {
+	j.Remaps = append([]dn.RestoreRemap(nil), j.Remaps...)
+	j.TargetResults = append([]dn.TargetResult(nil), j.TargetResults...)
+	return j
+}
+
+func cloneSync(j dn.SyncJob) dn.SyncJob {
+	j.Targets = append([]string(nil), j.Targets...)
+	j.Objects = append([]dn.SyncObjectRef(nil), j.Objects...)
+	j.TargetResults = append([]dn.TargetResult(nil), j.TargetResults...)
+	return j
 }

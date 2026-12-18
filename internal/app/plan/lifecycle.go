@@ -17,7 +17,7 @@ import (
 // Lifecycle is the machine module for a registered service's lifecycle:
 // service.start, service.stop, service.restart, service.reload,
 // service.enable and service.disable (Target = the service, Expect = the
-// identity of its runtime object: a container's ID, "" for a systemd
+// identity of its runtime object: a container's ID, a workload's UID, "" for a systemd
 // unit). It refuses a step whose Expect is not the registration's
 // identity, then acts through the service's runtime backend after
 // checking the object supports the action now; a start or restart that leaves the service
@@ -50,8 +50,8 @@ func (l *Lifecycle) Check(s api.Step) error {
 	if err := validate.ServiceName(s.Target); err != nil {
 		return err
 	}
-	if s.Expect != "" && validate.ContainerID(s.Expect) != nil {
-		return fmt.Errorf("a service lifecycle step expects a container ID or nothing")
+	if s.Expect != "" && validate.ContainerID(s.Expect) != nil && validate.UID(s.Expect) != nil {
+		return fmt.Errorf("a service lifecycle step expects a container ID, a workload UID or nothing")
 	}
 	if len(s.Payload) > 0 {
 		return fmt.Errorf("a service lifecycle step carries no payload")
@@ -60,10 +60,14 @@ func (l *Lifecycle) Check(s api.Step) error {
 }
 
 // identity is what a lifecycle step expects of a registration: its
-// container's ID ("" for a systemd unit, whose state is not an owned object).
+// container's ID or its workload's UID ("" for a systemd unit, whose
+// state is not an owned object).
 func identity(r machine.Ref) string {
-	if r.Docker != nil {
+	switch {
+	case r.Docker != nil:
 		return r.Docker.ID
+	case r.Kube != nil:
+		return r.Kube.UID
 	}
 	return ""
 }

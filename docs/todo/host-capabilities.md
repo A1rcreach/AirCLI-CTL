@@ -14,7 +14,7 @@
 
 以下对照本地分支 `fix/remote-main-arch` 的工作区，该修复尚未提交。
 
-- 节点实体 `internal/control/domain/node.Node` 描述一台被管服务器，包含名称、标签、状态和清单缓存。它有 `Capabilities` 字段，但节点启动时没有把 Docker 或 Kubernetes 写入这个字段，本机中心节点写入的是空列表。这个字段目前不是宿主机能力。
+- 节点实体（`internal/control/domain/node` 包中的 Node）描述一台被管服务器，包含名称、标签、状态和清单缓存。它有 `Capabilities` 字段，但节点启动时没有把 Docker 或 Kubernetes 写入这个字段，本机中心节点写入的是空列表。这个字段目前不是宿主机能力。
 - 节点清单 `InventorySummary` 汇总的是该节点上的服务。每条服务带自己的 `runtime`，不描述这台机器具备哪些运行时。
 - 进入某一台服务器后，`runtime.list` 通过各运行时后端的 `Probe` 现场报告 systemd、Docker、Kubernetes 的可用性：未安装、已停止、不可达或就绪。可用性变化时发布 `host.runtime_changed`。请求上的 `node_id` 可以把这次查询转到对应节点。
 - 模块契约的 `Requires` 和 `Provides` 描述的是二进制里模块之间的组装依赖，启动时检查。它和某一台机器是否具备某个运行时无关。

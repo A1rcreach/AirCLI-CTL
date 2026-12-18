@@ -225,15 +225,23 @@ func (d *Daemon) Settings(_ context.Context) (api.AgentSettingsResult, error) {
 }
 
 // Events reads the host agent's event log after since as the control service
-// itself (control/app/feed).
-func (d *Daemon) Events(_ context.Context, since int64, limit int, wait time.Duration) ([]api.Event, error) {
+// itself (control/app/feed). Cancelled ctx aborts a long poll (see AfterFunc).
+func (d *Daemon) Events(ctx context.Context, since int64, limit int, wait time.Duration) ([]api.Event, error) {
 	var out []api.Event
 	cl, err := d.Link.Dial()
 	if err != nil {
 		return nil, unavailable(err)
 	}
 	defer cl.Close()
+	// Close the link when ctx ends so a long poll cannot outlive SIGTERM:
+	// otherwise Feed holds bg.Wait for WaitMs and promote's restart sticks
+	// in deactivating/stop-sigterm.
+	stop := context.AfterFunc(ctx, func() { _ = cl.Close() })
+	defer stop()
 	if err := cl.CallAs(apiclient.Envelope{}, api.OpEventsFetch, api.EventsFetchParams{Since: since, Limit: limit, WaitMs: int(wait / time.Millisecond)}, &out); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, unavailable(err)
 	}
 	return out, nil

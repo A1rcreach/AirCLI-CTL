@@ -78,7 +78,7 @@ func ctlServiceCmd() *cobra.Command {
 	return c
 }
 
-func startCommonLoops(ctx context.Context, ctl *ctlwiring.App, daemon *ctlserver.Daemon, promote bool, log *slog.Logger) (*sync.WaitGroup, func(func()), error) {
+func startCommonLoops(ctx context.Context, ctl *ctlwiring.App, log *slog.Logger) (*sync.WaitGroup, func(func()), error) {
 	head, err := ctl.Head(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -96,13 +96,6 @@ func startCommonLoops(ctx context.Context, ctl *ctlwiring.App, daemon *ctlserver
 			log.Warn("initial settle incomplete; continuing in background", "open", open, "err", serr)
 		}
 		spawn(func() { ctl.SettleOpen(ctx, head, 2*time.Second) })
-	}
-	if promote {
-		spawn(func() {
-			if _, err := daemon.PromoteMasterKey(ctx); err != nil {
-				log.Error("master key promotion", "err", err)
-			}
-		})
 	}
 	spawn(func() { ctl.Feed.Run(ctx) })
 	spawn(func() { ctl.Reconcile.Run(ctx) })
@@ -128,7 +121,7 @@ func startLocalSocket(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.
 }
 
 func runSpoke(ctx context.Context, stop context.CancelFunc, cmd *cobra.Command, cfg ctlserver.Config, ctl *ctlwiring.App, daemon *ctlserver.Daemon, promote bool, log *slog.Logger) error {
-	bg, spawn, err := startCommonLoops(ctx, ctl, daemon, promote, log)
+	bg, spawn, err := startCommonLoops(ctx, ctl, log)
 	if err != nil {
 		return err
 	}
@@ -200,6 +193,17 @@ func runSpoke(ctx context.Context, stop context.CancelFunc, cmd *cobra.Command, 
 	}
 	fmt.Fprintf(cmd.OutOrStdout(), "airctl ctl-service: spoke mode, daemon link %s\n", cfg.Agent.Mode)
 	_ = sdnotify.Notify("READY=1\nSTATUS=serving-spoke")
+	if promote {
+		// After READY, and not on the shutdown WaitGroup: promote asks the
+		// host agent to restart this unit, so the goroutine must not be
+		// awaited on stop (that deadlocks stop-sigterm against Restart's
+		// JobRemoved wait).
+		go func() {
+			if _, err := daemon.PromoteMasterKey(context.Background()); err != nil {
+				log.Error("master key promotion", "err", err)
+			}
+		}()
+	}
 	<-ctx.Done()
 	stop()
 	return nil
@@ -220,7 +224,7 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 	if err := ctl.Policy.CheckTemplate(ctx); err != nil {
 		return err
 	}
-	bg, spawn, err := startCommonLoops(ctx, ctl, daemon, promote, log)
+	bg, spawn, err := startCommonLoops(ctx, ctl, log)
 	if err != nil {
 		return err
 	}
@@ -279,38 +283,6 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 			_ = mhs.Shutdown(shutCtx)
 		}()
 	}
-	if cfg.Listen.Mode != "" {
-		l, err := ctlserver.Listen(cfg.Listen)
-		if err != nil {
-			stop()
-			return err
-		}
-		ssoSrv := &ctlserver.Server{AllowedHosts: cfg.AllowedHosts, SSO: ctl.SSO}
-		hs := &http.Server{
-			Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path != "/sso/forward-auth" {
-					http.NotFound(w, r)
-					return
-				}
-				ssoSrv.ServeHTTP(w, r)
-			}),
-			ReadHeaderTimeout: 10 * time.Second,
-			MaxHeaderBytes:    64 << 10,
-		}
-		bg.Add(1)
-		go func() {
-			defer bg.Done()
-			if err := hs.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				log.Error("spoke sso forward-auth listener failed", "err", err)
-			}
-		}()
-		go func() {
-			<-ctx.Done()
-			shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_ = hs.Shutdown(shutCtx)
-		}()
-	}
 	l, err := ctlserver.Listen(cfg.Listen)
 	if err != nil {
 		stop()
@@ -341,6 +313,17 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 	}()
 	fmt.Fprintf(cmd.OutOrStdout(), "airctl ctl-service: listening (%s), daemon link %s\n", cfg.Listen.Mode, cfg.Agent.Mode)
 	_ = sdnotify.Notify("READY=1\nSTATUS=serving")
+	if promote {
+		// After READY, and not on the shutdown WaitGroup: promote asks the
+		// host agent to restart this unit, so the goroutine must not be
+		// awaited on stop (that deadlocks stop-sigterm against Restart's
+		// JobRemoved wait).
+		go func() {
+			if _, err := daemon.PromoteMasterKey(context.Background()); err != nil {
+				log.Error("master key promotion", "err", err)
+			}
+		}()
+	}
 	err = hs.Serve(l)
 	stop()
 	if err != nil && !errors.Is(err, http.ErrServerClosed) {

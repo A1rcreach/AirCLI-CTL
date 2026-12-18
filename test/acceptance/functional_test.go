@@ -227,8 +227,11 @@ func TestF_SVC_6_Backup(t *testing.T) {
 }
 
 func TestF_SVC_7_Logs(t *testing.T) {
-	ok(t, "alice", "service", "create", "lg", "--exec", "/usr/bin/echo", "--exec", "hello-from-lg",
-		"--restart", "no", "--yes")
+	// Type=simple + Restart=no with a one-shot exec exits at once; install's
+	// start check then fails (same rule as crash-recovery deadDropIn). Keep a
+	// long-running process that prints the line, then sleeps.
+	ok(t, "alice", "service", "create", "lg", "--exec", "/bin/sh", "--exec", "-c",
+		"--exec", "echo hello-from-lg; exec sleep infinity", "--yes")
 	ok(t, "alice", "service", "install", "lg", "--yes")
 	for i := 0; i < 50; i++ {
 		l := decode[api.LogsResult](t, ok(t, "bob", "service", "logs", "lg"))

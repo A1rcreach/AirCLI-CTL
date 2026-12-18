@@ -206,6 +206,7 @@ func Build(d Deps) (*App, error) {
 		KeyGen:    d.KeyGen,
 		Issuer:    d.OIDCIssuer,
 		Decoy:     d.LoginDecoy,
+		Values:    set,
 	}
 	note := &notify.Module{Env: env, Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx }), Members: id, Channels: d.Channels, Log: d.Log}
 	if err := note.ValidateChannels(); err != nil {

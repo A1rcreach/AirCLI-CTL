@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -54,29 +53,6 @@ func ctlLogin(t *testing.T, user, password, code string) error {
 		return fmt.Errorf("login %d: %s", status, out)
 	}
 	return nil
-}
-
-// ctlForm posts an OAuth form.
-func ctlForm(t *testing.T, path string, form url.Values) (int, []byte) {
-	t.Helper()
-	return ctlHTTP(t, http.MethodPost, path, "application/x-www-form-urlencoded", []byte(form.Encode()), "")
-}
-
-// ctlOp runs one operation on the web entry with a Bearer token and
-// decodes its result.
-func ctlOp(t *testing.T, op api.Op, token string, out any) error {
-	t.Helper()
-	status, b := ctlHTTP(t, http.MethodPost, "/api/op/"+string(op), "application/json", []byte("{}"), token)
-	if status != http.StatusOK {
-		return fmt.Errorf("%s %d: %s", op, status, b)
-	}
-	var env struct {
-		Result json.RawMessage `json:"result"`
-	}
-	if err := json.Unmarshal(b, &env); err != nil {
-		return err
-	}
-	return json.Unmarshal(env.Result, out)
 }
 
 // ctlAuditHas reports whether the authorization audit (the control

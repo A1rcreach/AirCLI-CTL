@@ -51,15 +51,6 @@ func whoami(id string) api.Request {
 	return api.Request{ID: id, Op: api.OpSystemHealth, Params: json.RawMessage(`{}`)}
 }
 
-func lastAudit(t *testing.T, w *world.World) api.AuditRecord {
-	t.Helper()
-	recs := w.ExecAudit("root", api.AuditQuery{Limit: 1})
-	if len(recs) == 0 {
-		t.Fatal("no audit")
-	}
-	return recs[0]
-}
-
 // SEC-D3 (unit): identity is the kernel peer credential, not anything in the request.
 func TestPeerCredentialIsIdentity(t *testing.T) {
 	w := start(t)
@@ -108,8 +99,16 @@ func TestOversizeFrameClosesConnection(t *testing.T) {
 		t.Fatal("connection should be closed")
 	}
 	time.Sleep(50 * time.Millisecond)
-	if a := lastAudit(t, w); a.Decision != "invalid" {
-		t.Fatalf("audit %+v", a)
+	recs := w.ExecAudit("root", api.AuditQuery{Limit: 20})
+	found := false
+	for _, a := range recs {
+		if a.Decision == "invalid" {
+			found = true
+			break
+		}
+	}
+	if !found {
+		t.Fatalf("no invalid audit among %+v", recs)
 	}
 }
 

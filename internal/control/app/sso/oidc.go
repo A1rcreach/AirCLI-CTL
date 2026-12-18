@@ -196,7 +196,7 @@ func (m *Module) OIDCJWKS(ctx context.Context) (api.JWKSet, error) {
 	}
 	out := api.JWKSet{Keys: []api.JWK{}}
 	for _, k := range ks {
-		if k.RetiredAt > 0 && k.RetiredAt+oidcGrace <= now {
+		if k.RetiredAt > 0 && k.RetiredAt+m.graceSeconds(ctx) <= now {
 			continue
 		}
 		pub, err := x509.ParsePKIXPublicKey(k.Public)
@@ -383,7 +383,7 @@ func (m *Module) OIDCUserInfo(ctx context.Context, accessToken string) (api.OIDC
 	now := m.now()
 	pubs := map[string]oidc.PublicKey{}
 	for _, k := range ks {
-		if k.RetiredAt > 0 && k.RetiredAt+oidcGrace <= now {
+		if k.RetiredAt > 0 && k.RetiredAt+m.graceSeconds(ctx) <= now {
 			continue
 		}
 		pub, err := x509.ParsePKIXPublicKey(k.Public)
@@ -552,7 +552,7 @@ func (m *Module) opOIDCKeyList(c *module.Call) (any, error) {
 		}
 		var retireAt int64
 		if k.RetiredAt > 0 {
-			retireAt = k.RetiredAt + oidcGrace
+			retireAt = k.RetiredAt + m.graceSeconds(c.Ctx)
 		}
 		out = append(out, api.OIDCKeyInfo{ID: k.ID, Alg: k.Alg, Current: k.RetiredAt == 0, CreatedAt: k.CreatedAt, RetireAt: retireAt})
 	}

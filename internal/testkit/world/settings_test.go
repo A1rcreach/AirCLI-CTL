@@ -182,9 +182,9 @@ func TestUserSettings(t *testing.T) {
 // at once.
 func TestSystemSettings(t *testing.T) {
 	w := New(t)
-	const key = "identity.oidc.rotation_grace_seconds"
+	const key = "sso.oidc.rotation_grace_seconds"
 	e := systemValue(t, w, key)
-	if string(e.Current) != "600" || string(e.Default) != "600" || e.UpdatedBy != "" {
+	if string(e.Current) != "3600" || string(e.Default) != "3600" || e.UpdatedBy != "" {
 		t.Fatalf("initial value %+v", e)
 	}
 	set := func(user string, v string) error {
@@ -201,7 +201,7 @@ func TestSystemSettings(t *testing.T) {
 	if err := w.As("alice", api.OpSettingSystemSet, api.SettingSetParams{Key: "ui.theme", Value: json.RawMessage(`"light"`)}, nil); Code(err) != api.CodeInvalid {
 		t.Errorf("a user item as a system one: %v", err)
 	}
-	if e := systemValue(t, w, key); string(e.Current) != "600" {
+	if e := systemValue(t, w, key); string(e.Current) != "3600" {
 		t.Fatalf("a refused change was stored: %+v", e)
 	}
 	for _, ok := range []string{"60", "86400"} {
@@ -230,14 +230,14 @@ func TestSystemSettings(t *testing.T) {
 	if err := set("alice", "300"); err != nil {
 		t.Fatal(err)
 	}
-	if got := retireAt(); got < 3595 || got > 3600 {
-		t.Errorf("rotated-out key retires in %ds, want 3600", got)
+	if got := retireAt(); got < 297 || got > 300 {
+		t.Errorf("rotated-out key retires in %ds, want 300", got)
 	}
 	if err := set("alice", "1200"); err != nil {
 		t.Fatal(err)
 	}
-	if got := retireAt(); got < 3595 || got > 3600 {
-		t.Errorf("rotated-out key retires in %ds after lengthening, want 3600", got)
+	if got := retireAt(); got < 1197 || got > 1200 {
+		t.Errorf("rotated-out key retires in %ds after lengthening, want 1200", got)
 	}
 	if e := systemValue(t, w, key); string(e.Current) != "1200" || e.UpdatedBy != "alice" || e.UpdatedAt == 0 {
 		t.Fatalf("value after change %+v", e)

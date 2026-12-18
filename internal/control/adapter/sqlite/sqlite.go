@@ -20,8 +20,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlmigrate"
 )
 
-// schema creates a fresh database. There is no schema version and no
-// migration: a database from another build is rebuilt by hand at deploy
+// schema creates a fresh database. PRAGMA user_version is stamped to the
+// current schema; an existing database with another version is refused.
 // time (docs/operations/manual-migration.md).
 const schema = `CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE identity_accounts(account TEXT PRIMARY KEY,
@@ -84,7 +84,7 @@ CREATE TABLE services(
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
   auto INTEGER NOT NULL DEFAULT 0 CHECK(auto IN (0,1)),
   pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0,1)),
-  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker','kube')),
   spec TEXT NOT NULL,
   monitor TEXT NOT NULL DEFAULT '{}',
   revision INTEGER NOT NULL,
@@ -420,69 +420,7 @@ var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identit
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
 	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "node_telemetry_1m", "node_traffic_monthly"}
 
-const ctlSchemaVersion = 8
-
-var ctlMigrations = []sqlmigrate.Migration{
-	{Version: 1, Name: "baseline", SQL: ""},
-	{Version: 2, Name: "audit-indexes", SQL: `CREATE INDEX IF NOT EXISTS audit_ts ON audit(ts);
-CREATE INDEX IF NOT EXISTS audit_account_seq ON audit(account, seq);`},
-	{Version: 3, Name: "drop-node-restore-chunks", SQL: `DROP TABLE IF EXISTS node_restore_chunks;`},
-	{Version: 4, Name: "sso-domain-tables", SQL: `CREATE TABLE IF NOT EXISTS sso_accounts(
-  username TEXT PRIMARY KEY,
-  display_name TEXT NOT NULL DEFAULT '',
-  email TEXT NOT NULL DEFAULT '',
-  groups TEXT NOT NULL DEFAULT '[]',
-  password_hash TEXT NOT NULL,
-  disabled INTEGER NOT NULL DEFAULT 0,
-  created_at INTEGER NOT NULL,
-  updated_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS sso_sessions(
-  id_hash TEXT PRIMARY KEY,
-  username TEXT NOT NULL REFERENCES sso_accounts(username) ON DELETE CASCADE,
-  groups TEXT NOT NULL DEFAULT '[]',
-  expires_at INTEGER NOT NULL,
-  created_at INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS sso_sessions_exp ON sso_sessions(expires_at);
-CREATE TABLE IF NOT EXISTS sso_keys(
-  id TEXT PRIMARY KEY CHECK(id='ticket'),
-  pub BLOB NOT NULL,
-  priv_sealed BLOB NOT NULL);`},
-	{Version: 5, Name: "jit-grants", SQL: `CREATE TABLE IF NOT EXISTS jit_grants(
-  id TEXT PRIMARY KEY,
-  node_id TEXT NOT NULL,
-  account TEXT NOT NULL,
-  host_user TEXT NOT NULL,
-  reason TEXT NOT NULL DEFAULT '',
-  state TEXT NOT NULL CHECK(state IN ('active','revoked','expired')),
-  ttl_seconds INTEGER NOT NULL,
-  granted_at INTEGER NOT NULL,
-  expires_at INTEGER NOT NULL,
-  revoked_at INTEGER NOT NULL DEFAULT 0);
-CREATE INDEX IF NOT EXISTS jit_grants_exp ON jit_grants(state, expires_at);`},
-	{Version: 6, Name: "node-prev-cert-and-applied-gen", SQL: `ALTER TABLE node_hub ADD COLUMN applied_gen INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE nodes ADD COLUMN prev_cert_fp TEXT NOT NULL DEFAULT '';`},
-	{Version: 7, Name: "dual-domain-auth-isolation", SQL: `DROP TABLE IF EXISTS identity_oidc_codes;
-DROP TABLE IF EXISTS identity_oidc_clients;
-DROP TABLE IF EXISTS identity_oidc_keys;
-CREATE TABLE IF NOT EXISTS identity_api_tokens(
-  id TEXT PRIMARY KEY, token_sha256 TEXT NOT NULL UNIQUE,
-  account TEXT NOT NULL REFERENCES identity_accounts(account) ON DELETE CASCADE,
-  name TEXT NOT NULL, ops TEXT NOT NULL DEFAULT '[]', nodes TEXT NOT NULL DEFAULT '[]', services TEXT NOT NULL DEFAULT '[]',
-  expires_at INTEGER NOT NULL DEFAULT 0, last_used_at INTEGER NOT NULL DEFAULT 0, revoked_at INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL);
-CREATE INDEX IF NOT EXISTS identity_api_tokens_account ON identity_api_tokens(account);
-ALTER TABLE sso_accounts ADD COLUMN failures INTEGER NOT NULL DEFAULT 0;
-ALTER TABLE sso_accounts ADD COLUMN locked_until INTEGER NOT NULL DEFAULT 0;
-CREATE TABLE IF NOT EXISTS sso_keys_new(id TEXT PRIMARY KEY, pub BLOB NOT NULL, priv_sealed BLOB NOT NULL, created_at INTEGER NOT NULL DEFAULT 0, retired_at INTEGER NOT NULL DEFAULT 0);
-INSERT INTO sso_keys_new(id,pub,priv_sealed,created_at,retired_at) SELECT id,pub,priv_sealed,0,0 FROM sso_keys;
-DROP TABLE sso_keys;
-ALTER TABLE sso_keys_new RENAME TO sso_keys;
-CREATE TABLE IF NOT EXISTS sso_verify_keys(id TEXT PRIMARY KEY, pub BLOB NOT NULL, updated_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS sso_oidc_keys(id TEXT PRIMARY KEY, alg TEXT NOT NULL CHECK(alg IN ('EdDSA','ES256','RS256')), sealed BLOB NOT NULL, public BLOB NOT NULL, created_at INTEGER NOT NULL, retired_at INTEGER NOT NULL DEFAULT 0);
-CREATE TABLE IF NOT EXISTS sso_oidc_clients(id TEXT PRIMARY KEY, sign_alg TEXT NOT NULL DEFAULT 'EdDSA' CHECK(sign_alg IN ('EdDSA','ES256','RS256')), secret_sha256 TEXT NOT NULL DEFAULT '', redirect_uris TEXT NOT NULL, note TEXT NOT NULL DEFAULT '', created_by TEXT NOT NULL, created_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS sso_oidc_codes(code_sha256 TEXT PRIMARY KEY, client TEXT NOT NULL, username TEXT NOT NULL, redirect_uri TEXT NOT NULL, challenge TEXT NOT NULL, scope TEXT NOT NULL, nonce TEXT NOT NULL, expires_at INTEGER NOT NULL);`},
-	{Version: 8, Name: "node-telemetry-rollups", SQL: `CREATE TABLE IF NOT EXISTS node_telemetry_1m(node_id TEXT NOT NULL, bucket_ts INTEGER NOT NULL, cpu_avg REAL NOT NULL, mem_used INTEGER NOT NULL, mem_total INTEGER NOT NULL, disk_used INTEGER NOT NULL, net_rx_bps REAL NOT NULL, net_tx_bps REAL NOT NULL, PRIMARY KEY(node_id, bucket_ts));
-CREATE TABLE IF NOT EXISTS node_traffic_monthly(node_id TEXT NOT NULL, month TEXT NOT NULL, rx_bytes INTEGER NOT NULL DEFAULT 0, tx_bytes INTEGER NOT NULL DEFAULT 0, last_rx INTEGER NOT NULL DEFAULT 0, last_tx INTEGER NOT NULL DEFAULT 0, updated_at INTEGER NOT NULL, PRIMARY KEY(node_id, month));`},
-}
+const ctlSchemaVersion = 1
 
 // DB is the control service's database with separated write and read pools.
 type DB struct {
@@ -572,7 +510,7 @@ func (s *DB) create(dbPath, keyID string) error {
 			snapDir = filepath.Join(filepath.Dir(dbPath), "upgrades")
 			dbBase = filepath.Base(dbPath)
 		}
-		return sqlmigrate.Apply(context.Background(), s.db, ctlSchemaVersion, ctlMigrations, snapDir, dbBase)
+		return sqlmigrate.Require(context.Background(), s.db, ctlSchemaVersion, snapDir, dbBase)
 	}
 	tx, err := s.db.Begin()
 	if err != nil {

@@ -46,6 +46,17 @@ type Ref struct {
 	Kind    string      `json:"kind"`
 	Systemd *SystemdRef `json:"systemd,omitempty"`
 	Docker  *DockerRef  `json:"docker,omitempty"`
+	Kube    *KubeRef    `json:"kube,omitempty"`
+}
+
+// KubeRef is a Kubernetes workload: its namespace, kind and name, its UID
+// (its identity) and the replicas a start restores.
+type KubeRef struct {
+	Namespace string `json:"namespace"`
+	Kind      string `json:"kind"`
+	Name      string `json:"name"`
+	UID       string `json:"uid"`
+	Replicas  int    `json:"replicas"`
 }
 
 // DockerRef is a container: its name and its full ID (its identity).
@@ -74,12 +85,12 @@ func (r Ref) Unit() string {
 func (r Ref) Check() error {
 	switch r.Kind {
 	case runtimes.Systemd:
-		if r.Systemd == nil || r.Docker != nil {
+		if r.Systemd == nil || r.Docker != nil || r.Kube != nil {
 			return fmt.Errorf("a systemd reference names a unit only")
 		}
 		return validate.UnitName(r.Systemd.Unit)
 	case runtimes.Docker:
-		if r.Docker == nil || r.Systemd != nil {
+		if r.Docker == nil || r.Systemd != nil || r.Kube != nil {
 			return fmt.Errorf("a docker reference names a container only")
 		}
 		if p := r.Docker.Project; p != "" {
@@ -95,6 +106,24 @@ func (r Ref) Check() error {
 			return nil // no container yet (a managed service not installed) or no more (removed)
 		}
 		return validate.ContainerID(r.Docker.ID)
+	case runtimes.Kube:
+		k := r.Kube
+		if k == nil || r.Systemd != nil || r.Docker != nil {
+			return fmt.Errorf("a kube reference names a workload only")
+		}
+		if err := validate.KubeName(k.Namespace, "namespace"); err != nil {
+			return err
+		}
+		if err := validate.KubeName(k.Name, "workload name"); err != nil {
+			return err
+		}
+		if err := validate.KubeKind(k.Kind); err != nil {
+			return err
+		}
+		if k.Replicas < 0 {
+			return fmt.Errorf("replicas below zero")
+		}
+		return validate.UID(k.UID)
 	}
 	return fmt.Errorf("unknown runtime %q", r.Kind)
 }

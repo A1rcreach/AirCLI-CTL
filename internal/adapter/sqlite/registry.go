@@ -15,7 +15,7 @@ const registryDDL = `CREATE TABLE services(
   home TEXT NOT NULL DEFAULT '',
   grp TEXT NOT NULL DEFAULT '',
   origin TEXT NOT NULL CHECK(origin IN ('managed','adopted','registered')),
-  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker')),
+  runtime TEXT NOT NULL CHECK(runtime IN ('systemd','docker','kube')),
   ref TEXT NOT NULL,
   installed INTEGER NOT NULL DEFAULT 0,
   revision INTEGER NOT NULL,

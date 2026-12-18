@@ -17,7 +17,7 @@ import (
 // its question (its own checks of missing input come first).
 var writeInputs = map[string][]string{
 	"cert acme": {"--domain", "a.example.org"}, "cert remote-cli issue": {"--csr", "/dev/null"},
-	"identity oidc key rotate": {"--alg", "EdDSA"}, "access role reset": {"--expect-version", "1"},
+	"access role reset":    {"--expect-version", "1"},
 	"access role rollback": {"--expect-version", "1", "--to", "1"},
 	"cert channel revoke":  {"--serial", "ab", "--reason", "x"}, "cert remote-cli revoke": {"--reason", "x"},
 	"sshkey add": {"--key", "ssh-ed25519 AAAA x"}, "sshkey rotate": {"--key", "ssh-ed25519 AAAA x"}, "notify read": {"1"}, "notify unread": {"1"},
@@ -137,7 +137,11 @@ func placeholders(t *testing.T, path []string) []string {
 		if c.Args == nil || c.Args(c, args) == nil {
 			return args
 		}
-		args = append(args, "x")
+		next := "x"
+		if strings.Join(path, " ") == "sso oidc key rotate" {
+			next = "EdDSA"
+		}
+		args = append(args, next)
 	}
 	t.Fatalf("%v: no argument count accepted", path)
 	return nil

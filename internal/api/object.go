@@ -11,6 +11,8 @@ func (r RuntimeRef) Key() string {
 		return runtimes.UnitKey(r.Systemd.Unit)
 	case r.Docker != nil:
 		return r.Docker.Key()
+	case r.Kube != nil:
+		return r.Kube.Key()
 	}
 	return ""
 }
@@ -31,6 +33,8 @@ func (r RuntimeRef) Label() string {
 		return "compose project " + r.Docker.Project
 	case r.Docker != nil:
 		return "container " + r.Docker.Name
+	case r.Kube != nil:
+		return "workload " + r.Kube.Namespace + "/" + r.Kube.Kind + "/" + r.Kube.Name
 	}
 	return r.Kind
 }
@@ -38,3 +42,12 @@ func (r RuntimeRef) Label() string {
 // Key is the Docker object's key: compose/<project> for a compose
 // project, else container/<name> (runtimes.DockerKey).
 func (r DockerRef) Key() string { return runtimes.DockerKey(r.Name, r.Project) }
+
+// Key is the Kubernetes workload's key: <namespace>/<kind>/<name>
+// (runtimes.WorkloadKey).
+func (r KubeRef) Key() string { return runtimes.WorkloadKey(r.Namespace, r.Kind, r.Name) }
+
+// Label names the workload for a message.
+func (r KubeRef) Label() string {
+	return "workload " + r.Namespace + "/" + r.Kind + "/" + r.Name
+}

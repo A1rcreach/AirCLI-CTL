@@ -206,7 +206,8 @@ app/dispatch.Handle（主机代理）
 | 模块（包） | op 前缀 | 拥有的表 |
 |---|---|---|
 | `control/app/policy`（控制服务） | `policy.*`（除 explain） | ctl.db access_roles、access_role_versions |
-| `control/app/identity`（控制服务） | `identity.*` | ctl.db identity_accounts、identity_sessions、identity_oidc_keys、identity_oidc_clients、identity_oidc_codes |
+| `control/app/identity`（控制服务） | `identity.*` | ctl.db identity_accounts、identity_sessions、identity_api_tokens |
+| `control/app/sso`（控制服务） | `sso.*` | ctl.db sso_accounts、sso_sessions、sso_keys、sso_verify_keys、sso_oidc_keys、sso_oidc_clients、sso_oidc_codes |
 | `control/app/setting`（控制服务） | `setting.*`、`system.config.show` | ctl.db settings、account_settings、setting_policies |
 | `control/app/dispatch`（控制服务） | `access.explain` | — |
 | `control/app/service`（控制服务） | `service.*`（除审批）、`system.status` | ctl.db services（主机代理 `app/registry` 持有机器侧注册表） |
@@ -449,6 +450,11 @@ scripts/docs.sh                         渲染架构文档站（mdBook）
 |---|---|
 | 自动化在线升级通道 | 在 `app/install` 新增预检、影子验证、自动回滚流程（`airctl admin upgrade`）；当前版本使用 `airctl admin install` + `airctl admin rollback` 手动升级回滚。 |
 | 静态文档站（mdBook） | 通过 `scripts/docs.sh` 与 `TestDocsSummary` 将架构与规格文档构建为静态站。 |
+
+### 12.1 与「开发阶段不留兼容」的关系
+
+- 库 schema 用 `PRAGMA user_version` 戳核对：不符即拒绝打开，**没有**前向迁移或升级链；旧数据按运维清单重建。
+- 前后端契约用内容指纹表达（一样/不一样），不设版本号比较；不一致即构建错误或连接拒绝。
 
 ---
 

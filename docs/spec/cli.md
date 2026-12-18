@@ -82,11 +82,6 @@
 | `airctl identity account unbind NAME [flags]` | --yes | remove an account's host binding (admin) |
 | `airctl identity login ACCOUNT [flags]` | --from-stdin --totp | sign an account in on a remote control service (--remote) and keep its session token |
 | `airctl identity logout [flags]` |  | end the remote session (--remote) and forget its token |
-| `airctl identity oidc client create ID [flags]` | --account --note --public --redirect-uri --sign-alg --yes | register an OIDC client (admin; a confidential client's secret is shown once) |
-| `airctl identity oidc client delete ID [flags]` | --yes | delete an OIDC client; its tokens are refused at once (admin) |
-| `airctl identity oidc client list [flags]` |  | list OIDC clients (admin) |
-| `airctl identity oidc key list [flags]` | --alg | list the signing keys that verify now (admin) |
-| `airctl identity oidc key rotate [flags]` | --alg --yes | make a new signing key of one algorithm current; the old one keeps verifying for the grace period (admin) |
 | `airctl identity passwd [ACCOUNT] [flags]` | --from-stdin | set an account password (argon2id; signs the account out everywhere) |
 | `airctl identity session list [flags]` | --account | login sessions (yours; an administrator's --account anyone's) |
 | `airctl identity session revoke ID [flags]` | --yes | end a session: its token is refused from the next request on |
@@ -156,7 +151,7 @@
 | `airctl secret rotate NAME [flags]` | --from-stdin --note --yes | store a new version and restart every installed service using it |
 | `airctl secret set NAME [flags]` | --from-stdin --note --yes | store a new secret (value from the terminal or --from-stdin, never an argument) |
 | `airctl secret show NAME [flags]` |  | one secret's metadata and versions |
-| `airctl service adopt (UNIT | --container NAME | --process PID [--env NAME]...) [flags]` | --container --dry-run --env --group --home --name --process --yes | take over an external unit, a container or a process (admin): shows what is recorded, then asks |
+| `airctl service adopt (UNIT | --container NAME | --workload NS/KIND/NAME | --process PID [--env NAME]...) [flags]` | --container --dry-run --env --group --home --name --process --workload --yes | take over an external unit, a container, a Kubernetes workload or a process (admin): shows what is recorded, then asks |
 | `airctl service backup NAME [flags]` | --mount --yes | archive the service (a systemd service's directory; a container's configuration and mount data) |
 | `airctl service builtin list [flags]` |  | airctl's own services (the control service) and the commands that manage them |
 | `airctl service candidates [flags]` |  | objects of the runtimes no service records (admin) |
@@ -196,6 +191,12 @@
 | `airctl service ext docker remove NAME [flags]` | --params --yes | docker remove |
 | `airctl service ext docker top NAME [flags]` | --params | docker top |
 | `airctl service ext docker unpause NAME [flags]` | --params --yes | docker unpause |
+| `airctl service ext kube history NAME [flags]` | --params | kube history |
+| `airctl service ext kube hpa NAME [flags]` | --params | kube hpa |
+| `airctl service ext kube pods NAME [flags]` | --params | kube pods |
+| `airctl service ext kube related NAME [flags]` | --params | kube related |
+| `airctl service ext kube rollout undo NAME [flags]` | --params --yes | kube rollout.undo |
+| `airctl service ext kube scale NAME [flags]` | --params --yes | kube scale |
 | `airctl service install NAME [flags]` | --yes | render, write, enable and start the unit |
 | `airctl service list [flags]` |  | list managed and registered services |
 | `airctl service logs NAME [flags]` | --cursor --follow --lines --since | the service's logs (secrets redacted); --follow polls for new lines |

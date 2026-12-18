@@ -57,8 +57,8 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 	}
 	rl := layout.Layout{Root: dest}
 	for p, want := range map[string]string{
-		rl.ControlDB():                                       "ctl-sqlite-payload",
-		rl.DB():                                              "host-sqlite-payload",
+		rl.ControlDB(): "ctl-sqlite-payload",
+		rl.DB():        "host-sqlite-payload",
 		rl.CredFile(api.CTLMasterKeyOwner, api.CTLMasterKey): "sealed-master-key",
 	} {
 		got, err := os.ReadFile(p)

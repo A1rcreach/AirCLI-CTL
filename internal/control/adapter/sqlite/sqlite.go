@@ -254,7 +254,10 @@ CREATE TABLE node_hub(
   hub_server_cert_pem TEXT NOT NULL DEFAULT '',
   hub_server_key_sealed BLOB,
   listen TEXT NOT NULL DEFAULT '',
-  applied_gen INTEGER NOT NULL DEFAULT 0);
+  applied_gen INTEGER NOT NULL DEFAULT 0,
+  local_name TEXT NOT NULL DEFAULT '',
+  local_labels TEXT NOT NULL DEFAULT '{}',
+  local_joined_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE node_platform_keys(
   id INTEGER PRIMARY KEY CHECK(id=1),
   priv_sealed BLOB,

@@ -104,3 +104,84 @@ func (t *txn) ListTrafficMonthly(month string) ([]port.TrafficMonthlyRow, error)
 	}
 	return out, rows.Err()
 }
+
+func (t *txn) RekeyTelemetryNode(fromID, toID string) error {
+	if fromID == "" || toID == "" || fromID == toID {
+		return nil
+	}
+	if _, err := t.tx.Exec(
+		`INSERT OR REPLACE INTO node_telemetry_1m(node_id,bucket_ts,cpu_avg,mem_used,mem_total,disk_used,net_rx_bps,net_tx_bps)
+		 SELECT ?,bucket_ts,cpu_avg,mem_used,mem_total,disk_used,net_rx_bps,net_tx_bps
+		 FROM node_telemetry_1m WHERE node_id=?`,
+		toID, fromID,
+	); err != nil {
+		return err
+	}
+	if _, err := t.tx.Exec(`DELETE FROM node_telemetry_1m WHERE node_id=?`, fromID); err != nil {
+		return err
+	}
+
+	type trafficRow struct {
+		month            string
+		rx, tx, lrx, ltx int64
+		updatedAt        int64
+	}
+	rows, err := t.tx.Query(
+		`SELECT month,rx_bytes,tx_bytes,last_rx,last_tx,updated_at FROM node_traffic_monthly WHERE node_id=?`,
+		fromID,
+	)
+	if err != nil {
+		return err
+	}
+	var src []trafficRow
+	for rows.Next() {
+		var r trafficRow
+		if err := rows.Scan(&r.month, &r.rx, &r.tx, &r.lrx, &r.ltx, &r.updatedAt); err != nil {
+			rows.Close()
+			return err
+		}
+		src = append(src, r)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
+	rows.Close()
+
+	for _, r := range src {
+		var dstRx, dstTx, dstLrx, dstLtx, dstUpd int64
+		err := t.tx.QueryRow(
+			`SELECT rx_bytes,tx_bytes,last_rx,last_tx,updated_at FROM node_traffic_monthly WHERE node_id=? AND month=?`,
+			toID, r.month,
+		).Scan(&dstRx, &dstTx, &dstLrx, &dstLtx, &dstUpd)
+		if errors.Is(err, sql.ErrNoRows) {
+			if _, err := t.tx.Exec(
+				`UPDATE node_traffic_monthly SET node_id=? WHERE node_id=? AND month=?`,
+				toID, fromID, r.month,
+			); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		mergedLrx, mergedLtx, mergedUpd := dstLrx, dstLtx, dstUpd
+		if r.updatedAt >= dstUpd {
+			mergedLrx, mergedLtx, mergedUpd = r.lrx, r.ltx, r.updatedAt
+		}
+		if _, err := t.tx.Exec(
+			`UPDATE node_traffic_monthly SET rx_bytes=?, tx_bytes=?, last_rx=?, last_tx=?, updated_at=? WHERE node_id=? AND month=?`,
+			dstRx+r.rx, dstTx+r.tx, mergedLrx, mergedLtx, mergedUpd, toID, r.month,
+		); err != nil {
+			return err
+		}
+		if _, err := t.tx.Exec(
+			`DELETE FROM node_traffic_monthly WHERE node_id=? AND month=?`,
+			fromID, r.month,
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}

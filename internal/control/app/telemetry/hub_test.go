@@ -89,6 +89,41 @@ func (s *memTelemetryStore) ListTrafficMonthly(month string) ([]port.TrafficMont
 	return out, nil
 }
 
+func (s *memTelemetryStore) RekeyTelemetryNode(fromID, toID string) error {
+	if fromID == "" || toID == "" || fromID == toID {
+		return nil
+	}
+	for i := range s.rollups {
+		if s.rollups[i].NodeID == fromID {
+			s.rollups[i].NodeID = toID
+		}
+	}
+	var moved []port.TrafficMonthlyRow
+	for k, r := range s.traffic {
+		if r.NodeID == fromID {
+			moved = append(moved, r)
+			delete(s.traffic, k)
+		}
+	}
+	for _, r := range moved {
+		dstKey := toID + "|" + r.Month
+		if dst, ok := s.traffic[dstKey]; ok {
+			dst.RxBytes += r.RxBytes
+			dst.TxBytes += r.TxBytes
+			if r.UpdatedAt >= dst.UpdatedAt {
+				dst.LastRx = r.LastRx
+				dst.LastTx = r.LastTx
+				dst.UpdatedAt = r.UpdatedAt
+			}
+			s.traffic[dstKey] = dst
+		} else {
+			r.NodeID = toID
+			s.traffic[dstKey] = r
+		}
+	}
+	return nil
+}
+
 func TestTelemetryHubRingAndSubscribe(t *testing.T) {
 	h := NewHub(3)
 	ch, unsub := h.Subscribe()
@@ -309,5 +344,91 @@ func TestLocalLaneRunSamplesImmediately(t *testing.T) {
 	case <-done:
 	case <-time.After(time.Second):
 		t.Fatal("Run did not exit on context cancel")
+	}
+}
+
+func TestReconcileLocalPreservesHistoryAcrossModeSwitch(t *testing.T) {
+	ctx := context.Background()
+	store := newMemTelemetryStore()
+	t0 := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
+	clk := fixedClock{t: t0}
+
+	h := NewHub(16)
+	h.Clock = clk
+	h.Store = store
+	target := LocalTarget{NodeID: LocalNodeID, Active: true}
+	h.LocalIdentity = func(context.Context) (LocalTarget, error) { return target, nil }
+	rxTotal, txTotal := uint64(1000), uint64(500)
+	h.LocalSample = func(context.Context) ([]byte, error) {
+		return json.Marshal(Sample{
+			TimestampUnix:   h.Clock.Now().Unix(),
+			CPUPercent:      25,
+			NetRxTotalBytes: rxTotal,
+			NetTxTotalBytes: txTotal,
+		})
+	}
+
+	// Standalone: record two 1m buckets so traffic delta accumulates.
+	if !h.SampleLocalOnce(ctx) {
+		t.Fatal("initial standalone sample failed")
+	}
+	h.Step(ctx)
+
+	rxTotal, txTotal = 3500, 1700
+	h.Clock = fixedClock{t: t0.Add(time.Minute)}
+	if !h.SampleLocalOnce(ctx) {
+		t.Fatal("second standalone sample failed")
+	}
+	h.Step(ctx)
+
+	// Switch to HubOn (hub-uuid): ReconcileLocal migrates ring + 1m rollups + monthly traffic.
+	target = LocalTarget{NodeID: "hub-uuid", Active: true}
+	h.Clock = fixedClock{t: t0.Add(2 * time.Minute)}
+	h.ReconcileLocal(ctx, LocalNodeID, "hub-uuid")
+
+	if _, ok := h.Latest(LocalNodeID); ok {
+		t.Fatal("stale local ring entry should be migrated")
+	}
+	if s := h.Series("hub-uuid"); len(s) != 3 {
+		t.Fatalf("expected 3 ring samples after migration + new sample, got %d", len(s))
+	}
+	// opSeries with "local" alias resolves to active hub-uuid.
+	aliasRes, err := h.opSeries(&module.Call{
+		Ctx:    ctx,
+		Params: &api.NodeTelemetrySeriesParams{NodeID: LocalNodeID, Since: t0.Unix()},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if pts := aliasRes.([]api.NodeTelemetrySample); len(pts) != 2 || pts[0].NodeID != "hub-uuid" {
+		t.Fatalf("expected 2 migrated 1m rollups under hub-uuid, got %+v", pts)
+	}
+	// Monthly traffic preserved under hub-uuid without resetting to zero.
+	trRes, err := h.opTraffic(&module.Call{
+		Ctx:    ctx,
+		Params: &api.NodeTelemetryTrafficParams{Month: "2026-05"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := trRes.([]api.NodeTrafficMonthly)
+	if len(tr) != 1 || tr[0].NodeID != "hub-uuid" || tr[0].RxBytes != 2500 || tr[0].TxBytes != 1200 {
+		t.Fatalf("unexpected migrated monthly traffic: %+v", tr)
+	}
+
+	// Switch back to Standalone ("local"): history migrates back seamlessly.
+	target = LocalTarget{NodeID: LocalNodeID, Active: true}
+	h.Clock = fixedClock{t: t0.Add(3 * time.Minute)}
+	h.ReconcileLocal(ctx, "hub-uuid", LocalNodeID)
+	trRes2, err := h.opTraffic(&module.Call{
+		Ctx:    ctx,
+		Params: &api.NodeTelemetryTrafficParams{Month: "2026-05"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr2 := trRes2.([]api.NodeTrafficMonthly)
+	if len(tr2) != 1 || tr2[0].NodeID != LocalNodeID || tr2[0].RxBytes != 2500 || tr2[0].TxBytes != 1200 {
+		t.Fatalf("unexpected post-disable monthly traffic: %+v", tr2)
 	}
 }

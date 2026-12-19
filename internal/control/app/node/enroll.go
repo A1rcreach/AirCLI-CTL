@@ -117,6 +117,6 @@ func (m *Module) enroll(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	m.notifyLocalTelemetryChange(c.Ctx)
+	m.notifyLocalTelemetryChange(c.Ctx, dn.LocalNodeID, "")
 	return api.NodeEnrollResult{NodeID: join.NodeID, HubEndpoint: hubEndpoint, HeartbeatSec: join.HeartbeatSec, OfflineSec: join.OfflineSec}, nil
 }

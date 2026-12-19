@@ -157,6 +157,7 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 		return nil, fault.New(fault.Invalid, "offline_sec must be at least 2x heartbeat_sec")
 	}
 	now := m.now()
+	var fromTelemID, toTelemID string
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
 		st, err := m.hubGet(r)
 		if err != nil {
@@ -174,6 +175,7 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 			if err := m.ensureLocalHubNode(r, &st, now); err != nil {
 				return err
 			}
+			fromTelemID, toTelemID = st.NodeID, st.NodeID
 			return m.hubPut(r, st)
 		}
 		// Disabling the hub stops serving; it does not retire the platform.
@@ -205,29 +207,45 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 		}
 		listen := p.Listen
 		endpoint := listen
-		// The local directory node gets a fresh node_id on every enable.
-		st = dn.HubState{Mode: dn.HubOn, CACertPEM: caPEM, HeartbeatSec: hb, OfflineSec: off, UpdatedAt: now, Listen: listen, HubEndpoint: endpoint, HubServerCertPEM: srvCert, HubServerKeyPEM: srvKey}
+		// Preserve local host metadata (custom name, user labels, joined_at) across hub enable.
+		st = dn.HubState{
+			Mode: dn.HubOn, CACertPEM: caPEM, HeartbeatSec: hb, OfflineSec: off, UpdatedAt: now,
+			Listen: listen, HubEndpoint: endpoint, HubServerCertPEM: srvCert, HubServerKeyPEM: srvKey,
+			LocalName: st.LocalName, LocalLabels: st.LocalLabels, LocalJoinedAt: st.LocalJoinedAt,
+		}
 		if err := m.ensureLocalHubNode(r, &st, now); err != nil {
 			return err
 		}
+		fromTelemID, toTelemID = dn.LocalNodeID, st.NodeID
 		return m.hubPut(r, st)
 	})
 	if err != nil {
 		return nil, err
 	}
 	m.Registry().KickAll()
-	m.notifyLocalTelemetryChange(c.Ctx)
+	m.notifyLocalTelemetryChange(c.Ctx, fromTelemID, toTelemID)
 	return m.hubStatus(c)
 }
 
 func (m *Module) hubDisable(c *module.Call) (any, error) {
 	now := m.now()
+	var prevNodeID string
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
 		st, err := m.hubGet(r)
 		if err != nil {
 			return err
 		}
 		if st.NodeID != "" {
+			prevNodeID = st.NodeID
+			if n, ok, err := r.NodeGet(st.NodeID); err == nil && ok {
+				st.LocalLabels = extractUserLabels(n.Labels)
+				if st.LocalJoinedAt == 0 && n.JoinedAt > 0 {
+					st.LocalJoinedAt = n.JoinedAt
+				}
+				if st.LocalName == "" && n.Name != "" && n.Name != defaultLocalHostname() {
+					st.LocalName = n.Name
+				}
+			}
 			_ = r.DesiredDelete(st.NodeID)
 			if err := r.NodeDelete(st.NodeID); err != nil {
 				return err
@@ -248,7 +266,7 @@ func (m *Module) hubDisable(c *module.Call) (any, error) {
 		return nil, err
 	}
 	m.Registry().KickAll()
-	m.notifyLocalTelemetryChange(c.Ctx)
+	m.notifyLocalTelemetryChange(c.Ctx, prevNodeID, dn.LocalNodeID)
 	return m.hubStatus(c)
 }
 

@@ -29,4 +29,5 @@ type TelemetryRepo interface {
 	ListTelemetry1m(nodeID string, since int64) ([]Telemetry1mRow, error)
 	RecordTrafficSample(nodeID, month string, rxTotal, txTotal uint64, now int64) error
 	ListTrafficMonthly(month string) ([]TrafficMonthlyRow, error)
+	RekeyTelemetryNode(fromID, toID string) error
 }

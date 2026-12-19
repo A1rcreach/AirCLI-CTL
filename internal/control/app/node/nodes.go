@@ -118,74 +118,123 @@ func (m *Module) leave(c *module.Call) (any, error) {
 	}
 	if spokeLeft {
 		m.stopSpoke()
-		m.notifyLocalTelemetryChange(c.Ctx)
+		m.notifyLocalTelemetryChange(c.Ctx, "", dn.LocalNodeID)
 	}
 	return api.OpResult{}, nil
 }
 
 func (m *Module) list(c *module.Call) (any, error) {
 	now := m.now()
-	var out []api.NodeInfo
-	err := m.Store.Read(c.Ctx, func(r Repo) error {
-		list, err := r.NodeList()
+	var st dn.HubState
+	var rows []dn.Node
+	if err := m.Store.Read(c.Ctx, func(r Repo) error {
+		var err error
+		st, err = m.hubGet(r)
 		if err != nil {
 			return err
 		}
-		for _, n := range list {
-			dn.MarkOffline(&n, now)
-			out = append(out, toInfo(n, now))
-		}
-		return nil
-	})
-	return api.NodeListResult{Nodes: out}, err
+		rows, err = r.NodeList()
+		return err
+	}); err != nil {
+		return api.NodeListResult{}, err
+	}
+	out := make([]api.NodeInfo, 0, len(rows)+1)
+	if st.Mode != dn.HubOn {
+		localInfo, _ := m.localNodeView(c.Ctx, st, now)
+		out = append(out, localInfo)
+	}
+	for _, n := range rows {
+		dn.MarkOffline(&n, now)
+		out = append(out, toInfo(n, now))
+	}
+	return api.NodeListResult{Nodes: out}, nil
 }
 
 func (m *Module) show(c *module.Call) (any, error) {
 	p := c.Params.(*api.NodeShowParams)
 	now := m.now()
-	var info api.NodeInfo
-	var inv string
-	err := m.Store.Read(c.Ctx, func(r Repo) error {
+	var st dn.HubState
+	var found bool
+	var n dn.Node
+	if err := m.Store.Read(c.Ctx, func(r Repo) error {
 		if p.ID == dn.LocalNodeID {
 			var err error
-			info, inv, err = m.showLocal(r, now)
-			return err
+			st, err = m.hubGet(r)
+			if err != nil {
+				return err
+			}
+			if st.Mode == dn.HubOn && st.NodeID != "" {
+				n, found, err = r.NodeGet(st.NodeID)
+				return err
+			}
+			return nil
 		}
-		n, ok, err := r.NodeGet(p.ID)
+		var err error
+		n, found, err = r.NodeGet(p.ID)
 		if err != nil {
 			return err
 		}
-		if !ok {
+		if !found {
 			return fault.New(fault.NotFound, "node %s not found", p.ID)
 		}
-		dn.MarkOffline(&n, now)
-		info = toInfo(n, now)
-		inv = n.InventoryJSON
 		return nil
-	})
-	return api.NodeShowResult{Node: info, InventoryJSON: inv}, err
+	}); err != nil {
+		return api.NodeShowResult{}, err
+	}
+	if p.ID == dn.LocalNodeID && !found {
+		info, inv := m.localNodeView(c.Ctx, st, now)
+		return api.NodeShowResult{Node: info, InventoryJSON: inv}, nil
+	}
+	dn.MarkOffline(&n, now)
+	return api.NodeShowResult{Node: toInfo(n, now), InventoryJSON: n.InventoryJSON}, nil
 }
 
 func (m *Module) rename(c *module.Call) (any, error) {
 	p := c.Params.(*api.NodeRenameParams)
-	if err := dn.ValidateName(p.Name); err != nil {
+	name := strings.TrimSpace(p.Name)
+	if err := dn.ValidateName(name); err != nil {
 		return nil, fault.New(fault.Invalid, "invalid node name")
 	}
+	now := m.now()
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
-		n, ok, err := r.NodeGet(p.ID)
+		st, err := m.hubGet(r)
+		if err != nil {
+			return err
+		}
+		if p.ID == dn.LocalNodeID && st.Mode != dn.HubOn {
+			st.LocalName = name
+			st.UpdatedAt = now
+			if st.LocalJoinedAt == 0 {
+				st.LocalJoinedAt = m.localJoinedAt(st, now)
+			}
+			return m.hubPut(r, st)
+		}
+		targetID := p.ID
+		if p.ID == dn.LocalNodeID && st.Mode == dn.HubOn && st.NodeID != "" {
+			targetID = st.NodeID
+		}
+		n, ok, err := r.NodeGet(targetID)
 		if err != nil {
 			return err
 		}
 		if !ok {
 			return fault.New(fault.NotFound, "node %s not found", p.ID)
 		}
-		if other, exists, err := r.NodeByName(p.Name); err != nil {
+		if other, exists, err := r.NodeByName(name); err != nil {
 			return err
-		} else if exists && other.ID != p.ID {
-			return fault.New(fault.Conflict, "node name %s already exists", p.Name)
+		} else if exists && other.ID != targetID {
+			return fault.New(fault.Conflict, "node name %s already exists", name)
 		}
-		n.Name = p.Name
-		return r.NodePut(n)
+		n.Name = name
+		if err := r.NodePut(n); err != nil {
+			return err
+		}
+		if st.Mode == dn.HubOn && targetID == st.NodeID {
+			st.LocalName = name
+			st.UpdatedAt = now
+			return m.hubPut(r, st)
+		}
+		return nil
 	})
 	if err != nil {
 		return nil, err
@@ -198,13 +247,40 @@ func (m *Module) labelsSet(c *module.Call) (any, error) {
 	if err := dn.ValidateLabels(p.Labels); err != nil {
 		return nil, fault.New(fault.Invalid, "invalid labels")
 	}
+	now := m.now()
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
-		n, ok, err := r.NodeGet(p.ID)
+		st, err := m.hubGet(r)
+		if err != nil {
+			return err
+		}
+		if p.ID == dn.LocalNodeID && st.Mode != dn.HubOn {
+			st.LocalLabels = extractUserLabels(p.Labels)
+			st.UpdatedAt = now
+			if st.LocalJoinedAt == 0 {
+				st.LocalJoinedAt = m.localJoinedAt(st, now)
+			}
+			return m.hubPut(r, st)
+		}
+		targetID := p.ID
+		if p.ID == dn.LocalNodeID && st.Mode == dn.HubOn && st.NodeID != "" {
+			targetID = st.NodeID
+		}
+		n, ok, err := r.NodeGet(targetID)
 		if err != nil {
 			return err
 		}
 		if !ok {
 			return fault.New(fault.NotFound, "node %s not found", p.ID)
+		}
+		if st.Mode == dn.HubOn && targetID == st.NodeID {
+			userLabels := extractUserLabels(p.Labels)
+			n.Labels = mergeLocalLabels(userLabels, "hub")
+			if err := r.NodePut(n); err != nil {
+				return err
+			}
+			st.LocalLabels = userLabels
+			st.UpdatedAt = now
+			return m.hubPut(r, st)
 		}
 		n.Labels = p.Labels
 		return r.NodePut(n)

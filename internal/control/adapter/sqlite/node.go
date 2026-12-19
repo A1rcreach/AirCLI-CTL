@@ -11,15 +11,19 @@ import (
 func (t *txn) HubGet() (node.HubState, error) {
 	var mode, nodeID, endpoint, ca string
 	var hb, off int
-	var updated int64
-	var nodeCert, srvCert, listen string
+	var updated, localJoinedAt int64
+	var nodeCert, srvCert, listen, localName, localLabelsRaw string
 	var nodeKeySealed, srvKeySealed []byte
 	var appliedGen int64
-	err := t.tx.QueryRow("SELECT mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at, node_cert_pem, node_key_sealed, hub_server_cert_pem, hub_server_key_sealed, listen, applied_gen FROM node_hub WHERE id=1").Scan(
-		&mode, &nodeID, &endpoint, &ca, &hb, &off, &updated, &nodeCert, &nodeKeySealed, &srvCert, &srvKeySealed, &listen, &appliedGen)
+	err := t.tx.QueryRow("SELECT mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at, node_cert_pem, node_key_sealed, hub_server_cert_pem, hub_server_key_sealed, listen, applied_gen, local_name, local_labels, local_joined_at FROM node_hub WHERE id=1").Scan(
+		&mode, &nodeID, &endpoint, &ca, &hb, &off, &updated, &nodeCert, &nodeKeySealed, &srvCert, &srvKeySealed, &listen, &appliedGen, &localName, &localLabelsRaw, &localJoinedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return node.HubState{Mode: node.HubOff, HeartbeatSec: node.DefaultHeartbeatSec, OfflineSec: node.DefaultOfflineSec}, nil
 	}
+	if err != nil {
+		return node.HubState{}, err
+	}
+	localLabels, err := parseLabels(localLabelsRaw)
 	if err != nil {
 		return node.HubState{}, err
 	}
@@ -27,13 +31,19 @@ func (t *txn) HubGet() (node.HubState, error) {
 		Mode: node.HubMode(mode), NodeID: nodeID, HubEndpoint: endpoint, CACertPEM: ca,
 		HeartbeatSec: hb, OfflineSec: off, UpdatedAt: updated,
 		NodeCertPEM: nodeCert, NodeKeySealed: nodeKeySealed, HubServerCertPEM: srvCert, HubServerKeySealed: srvKeySealed, Listen: listen, AppliedGen: appliedGen,
+		LocalName: localName, LocalLabels: localLabels, LocalJoinedAt: localJoinedAt,
 	}, nil
 }
 
 func (t *txn) HubPut(s node.HubState) error {
-	_, err := t.tx.Exec("INSERT INTO node_hub(id, mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at, node_cert_pem, node_key_sealed, hub_server_cert_pem, hub_server_key_sealed, listen, applied_gen) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode, node_id=excluded.node_id, hub_endpoint=excluded.hub_endpoint, ca_cert_pem=excluded.ca_cert_pem, heartbeat_sec=excluded.heartbeat_sec, offline_sec=excluded.offline_sec, updated_at=excluded.updated_at, node_cert_pem=excluded.node_cert_pem, node_key_sealed=excluded.node_key_sealed, hub_server_cert_pem=excluded.hub_server_cert_pem, hub_server_key_sealed=excluded.hub_server_key_sealed, listen=excluded.listen, applied_gen=excluded.applied_gen",
+	localLabelsRaw, err := labelsJSON(s.LocalLabels)
+	if err != nil {
+		return err
+	}
+	_, err = t.tx.Exec("INSERT INTO node_hub(id, mode, node_id, hub_endpoint, ca_cert_pem, heartbeat_sec, offline_sec, updated_at, node_cert_pem, node_key_sealed, hub_server_cert_pem, hub_server_key_sealed, listen, applied_gen, local_name, local_labels, local_joined_at) VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET mode=excluded.mode, node_id=excluded.node_id, hub_endpoint=excluded.hub_endpoint, ca_cert_pem=excluded.ca_cert_pem, heartbeat_sec=excluded.heartbeat_sec, offline_sec=excluded.offline_sec, updated_at=excluded.updated_at, node_cert_pem=excluded.node_cert_pem, node_key_sealed=excluded.node_key_sealed, hub_server_cert_pem=excluded.hub_server_cert_pem, hub_server_key_sealed=excluded.hub_server_key_sealed, listen=excluded.listen, applied_gen=excluded.applied_gen, local_name=excluded.local_name, local_labels=excluded.local_labels, local_joined_at=excluded.local_joined_at",
 		string(s.Mode), s.NodeID, s.HubEndpoint, s.CACertPEM, s.HeartbeatSec, s.OfflineSec, s.UpdatedAt,
-		s.NodeCertPEM, s.NodeKeySealed, s.HubServerCertPEM, s.HubServerKeySealed, s.Listen, s.AppliedGen)
+		s.NodeCertPEM, s.NodeKeySealed, s.HubServerCertPEM, s.HubServerKeySealed, s.Listen, s.AppliedGen,
+		s.LocalName, localLabelsRaw, s.LocalJoinedAt)
 	return err
 }
 

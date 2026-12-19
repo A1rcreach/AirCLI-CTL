@@ -99,9 +99,6 @@ const (
 	HubOn  HubMode = "on"
 )
 
-// LocalHubNodeName is the display name of the hub host in the node directory.
-const LocalHubNodeName = "localhost"
-
 // LocalNodeID is the canonical identifier for the local control-plane host
 // when running standalone (HubOff), and an alias for the local Hub directory
 // node when Hub is enabled (HubOn).
@@ -221,6 +218,10 @@ type HubState struct {
 	HubServerKeySealed []byte
 	Listen             string // configured listen address mirrored into HubEndpoint when set
 	AppliedGen         int64
+	// Local host metadata persisted across standalone, spoke, and hub modes.
+	LocalName     string
+	LocalLabels   map[string]string
+	LocalJoinedAt int64
 }
 
 const (

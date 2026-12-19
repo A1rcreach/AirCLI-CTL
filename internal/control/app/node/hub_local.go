@@ -9,12 +9,160 @@ import (
 	"os"
 	"runtime"
 	"strings"
+	"sync"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/platsign"
 )
+
+var (
+	localOSOnce sync.Once
+	localOSVal  string
+)
+
+// ParseOSRelease extracts a clean human-readable OS distribution and version
+// (for example "Ubuntu 24.04", "Debian 12", "Alpine 3.20", "Rocky Linux 9.4")
+// from /etc/os-release content. Returns empty string when nothing usable is found.
+func ParseOSRelease(raw string) string {
+	var name, versionID, pretty, id string
+	for _, line := range strings.Split(raw, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		k, v, ok := strings.Cut(line, "=")
+		if !ok {
+			continue
+		}
+		k = strings.TrimSpace(k)
+		v = strings.TrimSpace(v)
+		if len(v) >= 2 && ((v[0] == '"' && v[len(v)-1] == '"') || (v[0] == '\'' && v[len(v)-1] == '\'')) {
+			v = v[1 : len(v)-1]
+		}
+		v = strings.TrimSpace(v)
+		switch k {
+		case "NAME":
+			name = v
+		case "VERSION_ID":
+			versionID = v
+		case "PRETTY_NAME":
+			pretty = v
+		case "ID":
+			id = v
+		}
+	}
+	if name != "" {
+		clean := strings.TrimSpace(strings.TrimSuffix(name, " GNU/Linux"))
+		if clean == "" {
+			clean = name
+		}
+		if versionID != "" && !strings.Contains(clean, versionID) {
+			return clean + " " + versionID
+		}
+		return clean
+	}
+	if pretty != "" {
+		return pretty
+	}
+	if id != "" {
+		if versionID != "" {
+			return id + " " + versionID
+		}
+		return id
+	}
+	return ""
+}
+
+func detectLocalOS() string {
+	localOSOnce.Do(func() {
+		if raw, err := os.ReadFile("/etc/os-release"); err == nil {
+			if parsed := ParseOSRelease(string(raw)); parsed != "" {
+				localOSVal = parsed
+				return
+			}
+		}
+		localOSVal = runtime.GOOS
+	})
+	return localOSVal
+}
+
+func defaultLocalHostname() string {
+	if host, err := os.Hostname(); err == nil {
+		if trimmed := strings.TrimSpace(host); trimmed != "" {
+			return trimmed
+		}
+	}
+	return dn.LocalNodeID
+}
+
+func resolveLocalName(customName string) string {
+	if trimmed := strings.TrimSpace(customName); trimmed != "" {
+		return trimmed
+	}
+	return defaultLocalHostname()
+}
+
+func isSystemLabelKey(k string) bool {
+	return k == "role" || k == "os" || k == "arch"
+}
+
+func extractUserLabels(labels map[string]string) map[string]string {
+	out := make(map[string]string, len(labels))
+	for k, v := range labels {
+		if isSystemLabelKey(k) {
+			continue
+		}
+		out[k] = v
+	}
+	return out
+}
+
+func mergeLocalLabels(userLabels map[string]string, role string) map[string]string {
+	out := extractUserLabels(userLabels)
+	out["role"] = role
+	out["os"] = detectLocalOS()
+	out["arch"] = runtime.GOARCH
+	return out
+}
+
+func (m *Module) localJoinedAt(st dn.HubState, now int64) int64 {
+	if st.LocalJoinedAt > 0 {
+		return st.LocalJoinedAt
+	}
+	if st.UpdatedAt > 0 {
+		return st.UpdatedAt
+	}
+	return m.localStartAt(now)
+}
+
+// localNodeView is the single authoritative builder for the local host's
+// NodeInfo + InventoryJSON when Hub is off (standalone or spoke mode).
+// Used by both node.list and node.show("local").
+func (m *Module) localNodeView(ctx context.Context, st dn.HubState, now int64) (api.NodeInfo, string) {
+	role := "standalone"
+	if spokeEnrolled(st) {
+		role = "spoke"
+	}
+	var inv string
+	var invAsOf int64
+	if raw, err := m.encodeInventoryJSON(ctx); err == nil && raw != "" {
+		inv = raw
+		invAsOf = now
+	}
+	return api.NodeInfo{
+		ID:             dn.LocalNodeID,
+		Name:           resolveLocalName(st.LocalName),
+		Labels:         mergeLocalLabels(st.LocalLabels, role),
+		Status:         string(dn.StatusOnline),
+		JoinedAt:       m.localJoinedAt(st, now),
+		LastSeen:       now,
+		InventoryAsOf:  invAsOf,
+		InventoryStale: false,
+		Capabilities:   []string{},
+	}, inv
+}
 
 // ensureLocalHubNode registers this control host as a directory node when Hub
 // is enabled. The node_id is stable across re-enable as long as HubState keeps it.
@@ -24,7 +172,11 @@ func (m *Module) ensureLocalHubNode(r Repo, st *dn.HubState, now int64) error {
 	if st.NodeID == "" {
 		st.NodeID = m.Env.IDs.New()
 	}
+	if st.LocalJoinedAt == 0 {
+		st.LocalJoinedAt = m.localJoinedAt(*st, now)
+	}
 	id := st.NodeID
+	name := resolveLocalName(st.LocalName)
 	n, ok, err := r.NodeGet(id)
 	if err != nil {
 		return err
@@ -32,17 +184,18 @@ func (m *Module) ensureLocalHubNode(r Repo, st *dn.HubState, now int64) error {
 	if ok {
 		dn.HeartbeatAdvance(&n, now, st.OfflineSec)
 		if n.Name == "" {
-			n.Name = dn.LocalHubNodeName
+			n.Name = name
 		}
-		if n.Labels == nil {
-			n.Labels = map[string]string{"role": "hub"}
+		n.Labels = mergeLocalLabels(n.Labels, "hub")
+		if n.JoinedAt == 0 {
+			n.JoinedAt = st.LocalJoinedAt
 		}
 		return r.NodePut(n)
 	}
-	if existing, exists, err := r.NodeByName(dn.LocalHubNodeName); err != nil {
+	if existing, exists, err := r.NodeByName(name); err != nil {
 		return err
 	} else if exists && existing.ID != id {
-		return fault.New(fault.Conflict, "node name %s already exists", dn.LocalHubNodeName)
+		return fault.New(fault.Conflict, "node name %s already exists", name)
 	}
 	privRaw, caPEM, haveKey, err := m.platformKeyGet(r)
 	if err != nil {
@@ -71,9 +224,9 @@ func (m *Module) ensureLocalHubNode(r Repo, st *dn.HubState, now int64) error {
 		off = dn.DefaultOfflineSec
 	}
 	n = dn.Node{
-		ID: id, Name: dn.LocalHubNodeName, Labels: map[string]string{"role": "hub"},
+		ID: id, Name: name, Labels: mergeLocalLabels(st.LocalLabels, "hub"),
 		Status: dn.StatusOnline, CertFP: certFP, PublicKey: pubHex,
-		JoinedAt: now, LastSeen: now, OfflineAfter: now + int64(off),
+		JoinedAt: st.LocalJoinedAt, LastSeen: now, OfflineAfter: now + int64(off),
 		Capabilities: []string{},
 	}
 	return r.NodePut(n)
@@ -84,45 +237,34 @@ func spokeEnrolled(st dn.HubState) bool {
 	return st.Mode != dn.HubOn && st.NodeID != "" && st.NodeCertPEM != "" && st.NodeKeyPEM != "" && st.HubEndpoint != ""
 }
 
-// showLocal resolves node.show for dn.LocalNodeID ("local") without inserting
-// a synthetic row into the nodes directory table:
-//   - HubOn:  resolves the alias to the local Hub directory node (st.NodeID)
-//   - HubOff: synthesizes a first-class view of the local control-plane host
-func (m *Module) showLocal(r Repo, now int64) (api.NodeInfo, string, error) {
-	st, err := m.hubGet(r)
-	if err != nil {
-		return api.NodeInfo{}, "", err
-	}
-	if st.Mode == dn.HubOn && st.NodeID != "" {
-		n, ok, err := r.NodeGet(st.NodeID)
+// NodeDisplayName resolves nodeID ("", "local", or a directory UUID) to its
+// human-readable host name, falling back to nodeID when lookup fails.
+func (m *Module) NodeDisplayName(ctx context.Context, nodeID string) string {
+	var name string
+	_ = m.Store.Read(ctx, func(r Repo) error {
+		st, err := m.hubGet(r)
 		if err != nil {
-			return api.NodeInfo{}, "", err
+			return err
 		}
-		if ok {
-			dn.MarkOffline(&n, now)
-			return toInfo(n, now), n.InventoryJSON, nil
+		if nodeID == "" || nodeID == dn.LocalNodeID {
+			if st.Mode == dn.HubOn && st.NodeID != "" {
+				if n, ok, err := r.NodeGet(st.NodeID); err == nil && ok && n.Name != "" {
+					name = n.Name
+					return nil
+				}
+			}
+			name = resolveLocalName(st.LocalName)
+			return nil
 		}
-	}
-	name := dn.LocalHubNodeName
-	if host, err := os.Hostname(); err == nil {
-		if trimmed := strings.TrimSpace(host); trimmed != "" {
-			name = trimmed
+		if n, ok, err := r.NodeGet(nodeID); err == nil && ok && n.Name != "" {
+			name = n.Name
 		}
+		return nil
+	})
+	if name != "" {
+		return name
 	}
-	role := "standalone"
-	if spokeEnrolled(st) {
-		role = "spoke"
-	}
-	return api.NodeInfo{
-		ID:     dn.LocalNodeID,
-		Name:   name,
-		Labels: map[string]string{"role": role, "os": runtime.GOOS, "arch": runtime.GOARCH},
-		Status: string(dn.StatusOnline),
-		// Local control-plane host is authoritative for itself; inventory is not stale.
-		LastSeen:       now,
-		InventoryStale: false,
-		Capabilities:   []string{},
-	}, "", nil
+	return nodeID
 }
 
 // LocalTelemetryTarget returns the node_id under which the local control-plane

@@ -263,14 +263,19 @@ func Build(d Deps) (*App, error) {
 		if severity == "critical" {
 			sev = dnotify.Error
 		}
+		subject := nodeMod.NodeDisplayName(ctx, nodeID)
 		var kv []string
 		for k, v := range args {
-			kv = append(kv, k, fmt.Sprint(v))
+			val := fmt.Sprint(v)
+			if k == "node" && val == nodeID {
+				val = subject
+			}
+			kv = append(kv, k, val)
 		}
 		_ = note.Notify(ctx, dnotify.Draft{
 			Topic:    topic,
 			Severity: sev,
-			Subject:  nodeID,
+			Subject:  subject,
 			Title:    dnotify.T(key+".title", kv...),
 			Body:     dnotify.T(key+".body", kv...),
 			Audience: dnotify.Audience{Kind: dnotify.Admins},
@@ -285,8 +290,8 @@ func Build(d Deps) (*App, error) {
 		}
 		return telemetry.LocalTarget{NodeID: id, Active: active}, nil
 	}
-	nodeMod.OnLocalTelemetryChange = func(ctx context.Context) {
-		_ = telemHub.SampleLocalOnce(ctx)
+	nodeMod.OnLocalTelemetryChange = func(ctx context.Context, fromNodeID, toNodeID string) {
+		telemHub.ReconcileLocal(ctx, fromNodeID, toNodeID)
 	}
 	jitMod := &jit.Module{Env: env, Store: View(d.Store, func(tx port.Tx) jit.Repo { return tx })}
 	modules := []module.Module{id, ssoMod, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod, disc, telemHub, jitMod}

@@ -214,18 +214,77 @@ func (h *Hub) Forget(nodeID string) {
 	h.mu.Unlock()
 }
 
-func (h *Hub) reconcileLocalIdentity(nextID string) {
+func (h *Hub) rekeyMemoryLocked(fromID, toID string) {
+	if fromID == "" || toID == "" || fromID == toID {
+		return
+	}
+	if oldRing, ok := h.nodes[fromID]; ok {
+		dstRing, dstOK := h.nodes[toID]
+		if !dstOK {
+			dstRing = newRing(h.capacity)
+			h.nodes[toID] = dstRing
+		}
+		for _, s := range oldRing.all() {
+			s.NodeID = toID
+			dstRing.push(s)
+		}
+		delete(h.nodes, fromID)
+	}
+	if oldSt, ok := h.states[fromID]; ok {
+		if _, dstOK := h.states[toID]; !dstOK {
+			h.states[toID] = oldSt
+		}
+		delete(h.states, fromID)
+	}
+}
+
+func (h *Hub) rekeyStore(ctx context.Context, fromID, toID string) {
+	if h.Store == nil || fromID == "" || toID == "" || fromID == toID {
+		return
+	}
+	_ = h.Store.Write(ctx, func(r port.TelemetryRepo) error {
+		return r.RekeyTelemetryNode(fromID, toID)
+	})
+}
+
+func (h *Hub) reconcileLocalIdentity(ctx context.Context, nextID string) {
+	var rekeyFrom string
 	h.mu.Lock()
 	if h.localNodeID != "" && h.localNodeID != nextID {
-		delete(h.nodes, h.localNodeID)
-		delete(h.states, h.localNodeID)
+		if nextID != "" {
+			rekeyFrom = h.localNodeID
+			h.rekeyMemoryLocked(h.localNodeID, nextID)
+		} else {
+			delete(h.nodes, h.localNodeID)
+			delete(h.states, h.localNodeID)
+		}
 	}
 	h.localNodeID = nextID
 	h.mu.Unlock()
+	if rekeyFrom != "" && nextID != "" {
+		h.rekeyStore(ctx, rekeyFrom, nextID)
+	}
 }
 
-// SampleLocalOnce resolves the local host telemetry target, evicts any stale
-// local identity on mode transitions, and samples one frame when active.
+// ReconcileLocal migrates persisted and in-memory local telemetry from fromID
+// to toID on standalone <-> hub mode transitions, then samples once if active.
+func (h *Hub) ReconcileLocal(ctx context.Context, fromID, toID string) {
+	h.localMu.Lock()
+	if fromID != "" && toID != "" && fromID != toID {
+		h.mu.Lock()
+		h.rekeyMemoryLocked(fromID, toID)
+		if h.localNodeID == fromID {
+			h.localNodeID = toID
+		}
+		h.mu.Unlock()
+		h.rekeyStore(ctx, fromID, toID)
+	}
+	h.localMu.Unlock()
+	_ = h.SampleLocalOnce(ctx)
+}
+
+// SampleLocalOnce resolves the local host telemetry target, migrates or evicts
+// any prior local identity on mode transitions, and samples one frame when active.
 // Exposed for deterministic tests and immediate mode-switch reconciliation.
 func (h *Hub) SampleLocalOnce(ctx context.Context) bool {
 	h.localMu.Lock()
@@ -245,7 +304,7 @@ func (h *Hub) SampleLocalOnce(ctx context.Context) bool {
 	if target.Active {
 		nextID = target.NodeID
 	}
-	h.reconcileLocalIdentity(nextID)
+	h.reconcileLocalIdentity(ctx, nextID)
 	if nextID == "" {
 		return false
 	}
@@ -472,12 +531,20 @@ func (h *Hub) opSeries(c *module.Call) (any, error) {
 	if p.NodeID == "" {
 		return nil, fault.New(fault.Invalid, "node_id required")
 	}
+	nodeID := p.NodeID
+	if nodeID == LocalNodeID {
+		h.mu.RLock()
+		if h.localNodeID != "" {
+			nodeID = h.localNodeID
+		}
+		h.mu.RUnlock()
+	}
 	var out []api.NodeTelemetrySample
 	if p.Since > 0 && h.Store != nil {
 		var rows []port.Telemetry1mRow
 		if err := h.Store.Read(c.Ctx, func(r port.TelemetryRepo) error {
 			var err error
-			rows, err = r.ListTelemetry1m(p.NodeID, p.Since)
+			rows, err = r.ListTelemetry1m(nodeID, p.Since)
 			return err
 		}); err != nil {
 			return nil, err
@@ -498,7 +565,7 @@ func (h *Hub) opSeries(c *module.Call) (any, error) {
 			return out, nil
 		}
 	}
-	for _, s := range h.Series(p.NodeID) {
+	for _, s := range h.Series(nodeID) {
 		if p.Since == 0 || s.TimestampUnix >= p.Since {
 			out = append(out, toAPISample(s))
 		}

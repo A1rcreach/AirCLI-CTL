@@ -25,13 +25,15 @@ type NodeRouter struct {
 	Local       LocalOpFunc
 }
 
-// IsLocal reports whether nodeID targets this node (empty or matching LocalNodeID).
+// IsLocal reports whether nodeID targets this node (empty, "local", or matching LocalNodeID).
 func (r *NodeRouter) IsLocal(nodeID string) bool {
-	if nodeID == "" {
+	if nodeID == "" || nodeID == dn.LocalNodeID {
 		return true
 	}
-	if r.LocalNodeID != nil && nodeID == r.LocalNodeID() {
-		return true
+	if r.LocalNodeID != nil {
+		if local := r.LocalNodeID(); local != "" && nodeID == local {
+			return true
+		}
 	}
 	return false
 }

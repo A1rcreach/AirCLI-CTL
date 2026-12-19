@@ -39,16 +39,26 @@ type Module struct {
 	// SampleTelemetry collects one local host telemetry JSON payload for remote Spoke->Hub push.
 	SampleTelemetry func(ctx context.Context) ([]byte, error)
 	// OnLocalTelemetryChange is notified when hub/spoke mode changes so the local
-	// telemetry lane immediately reconciles its active node identity.
-	OnLocalTelemetryChange func(ctx context.Context)
+	// telemetry lane immediately reconciles (and rekeys when switching between
+	// standalone and hub) its active node identity.
+	OnLocalTelemetryChange func(ctx context.Context, fromNodeID, toNodeID string)
 	// SSOKeys returns the Hub's public ticket-verification keys for Spoke sync.
 	SSOKeys func(ctx context.Context) ([]port.SSOVerifyKey, error)
 	// SyncSSOKeys stores Hub ticket-verification keys locally on a Spoke.
 	SyncSSOKeys func(ctx context.Context, keys []port.SSOVerifyKey) error
 
 	tunnelInit sync.Once
+	startOnce  sync.Once
+	startedAt  int64
 	spokeMu    sync.Mutex
 	spokeStop  func()
+}
+
+func (m *Module) localStartAt(now int64) int64 {
+	m.startOnce.Do(func() {
+		m.startedAt = now
+	})
+	return m.startedAt
 }
 
 func (m *Module) setSpokeStop(fn func()) {
@@ -66,9 +76,9 @@ func (m *Module) stopSpoke() {
 	}
 }
 
-func (m *Module) notifyLocalTelemetryChange(ctx context.Context) {
+func (m *Module) notifyLocalTelemetryChange(ctx context.Context, fromNodeID, toNodeID string) {
 	if m.OnLocalTelemetryChange != nil {
-		m.OnLocalTelemetryChange(ctx)
+		m.OnLocalTelemetryChange(ctx, fromNodeID, toNodeID)
 	}
 }
 

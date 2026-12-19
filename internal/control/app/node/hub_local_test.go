@@ -36,8 +36,8 @@ func TestHubLocalNodeInDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	nodes := list.(api.NodeListResult).Nodes
-	if len(nodes) != 1 || nodes[0].ID != status.NodeID || nodes[0].Name != dn.LocalHubNodeName {
-		t.Fatalf("want localhost node got %+v", nodes)
+	if len(nodes) != 1 || nodes[0].ID != status.NodeID || nodes[0].Name == "" || nodes[0].Labels["role"] != "hub" || nodes[0].Labels["os"] == "" || nodes[0].Labels["arch"] != runtime.GOARCH {
+		t.Fatalf("want local hub node with real metadata, got %+v", nodes)
 	}
 	st1, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{HeartbeatSec: 20, OfflineSec: 60})
 	if err != nil {
@@ -50,8 +50,9 @@ func TestHubLocalNodeInDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	list2, _ := call(api.OpNodeList, "admin", &api.Empty{})
-	if len(list2.(api.NodeListResult).Nodes) != 0 {
-		t.Fatalf("disable must remove local hub node, got %+v", list2)
+	nodes2 := list2.(api.NodeListResult).Nodes
+	if len(nodes2) != 1 || nodes2[0].ID != dn.LocalNodeID || nodes2[0].Labels["role"] != "standalone" {
+		t.Fatalf("disable must return standalone first-class local node, got %+v", nodes2)
 	}
 	stOff := nodekit.HubStatus(t, call)
 	if stOff.Mode != "off" || stOff.NodeID != "" {
@@ -329,11 +330,13 @@ func TestLocalTelemetryTargetAndModeSwitch(t *testing.T) {
 	idgen := ids.Random{Clock: clk}
 
 	var modeChanges int
+	var lastFrom, lastTo string
 	mod := &nodemod.Module{
 		Env:   module.Env{IDs: idgen, Clock: clk},
 		Store: store,
-		OnLocalTelemetryChange: func(context.Context) {
+		OnLocalTelemetryChange: func(_ context.Context, fromID, toID string) {
 			modeChanges++
+			lastFrom, lastTo = fromID, toID
 		},
 	}
 	call := nodekit.Caller(t, mod)
@@ -350,8 +353,8 @@ func TestLocalTelemetryTargetAndModeSwitch(t *testing.T) {
 		t.Fatal(err)
 	}
 	hubNodeID := stRes.(api.NodeHubStatusResult).NodeID
-	if modeChanges != 1 {
-		t.Fatalf("expected OnLocalTelemetryChange after enable, got %d", modeChanges)
+	if modeChanges != 1 || lastFrom != dn.LocalNodeID || lastTo != hubNodeID {
+		t.Fatalf("expected OnLocalTelemetryChange(%q->%q) after enable, got count=%d (%q->%q)", dn.LocalNodeID, hubNodeID, modeChanges, lastFrom, lastTo)
 	}
 	id, active, err = mod.LocalTelemetryTarget(ctx)
 	if err != nil || !active || id != hubNodeID {
@@ -362,8 +365,8 @@ func TestLocalTelemetryTargetAndModeSwitch(t *testing.T) {
 	if _, err := call(api.OpNodeHubDisable, "admin", &api.Empty{}); err != nil {
 		t.Fatal(err)
 	}
-	if modeChanges != 2 {
-		t.Fatalf("expected OnLocalTelemetryChange after disable, got %d", modeChanges)
+	if modeChanges != 2 || lastFrom != hubNodeID || lastTo != dn.LocalNodeID {
+		t.Fatalf("expected OnLocalTelemetryChange(%q->%q) after disable, got count=%d (%q->%q)", hubNodeID, dn.LocalNodeID, modeChanges, lastFrom, lastTo)
 	}
 	id, active, err = mod.LocalTelemetryTarget(ctx)
 	if err != nil || !active || id != "local" {
@@ -407,8 +410,14 @@ func TestNodeShowLocalStandaloneAndHubAlias(t *testing.T) {
 	if got.Node.InventoryStale {
 		t.Fatalf("standalone local host should not report inventory_stale=true")
 	}
-	if got.Node.Labels["role"] != "standalone" || got.Node.Labels["os"] != runtime.GOOS || got.Node.Labels["arch"] != runtime.GOARCH {
+	if got.Node.Labels["role"] != "standalone" || got.Node.Labels["os"] == "" || got.Node.Labels["arch"] != runtime.GOARCH {
 		t.Fatalf("unexpected standalone labels: %+v", got.Node.Labels)
+	}
+	if got.Node.JoinedAt == 0 {
+		t.Fatalf("standalone local host should report non-zero joined_at")
+	}
+	if got.Node.InventoryAsOf == 0 || got.InventoryJSON == "" {
+		t.Fatalf("standalone local host should report real inventory, got as_of=%d json=%q", got.Node.InventoryAsOf, got.InventoryJSON)
 	}
 	if got.Node.Capabilities == nil {
 		t.Fatalf("capabilities should be non-nil slice")
@@ -417,8 +426,9 @@ func TestNodeShowLocalStandaloneAndHubAlias(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list.(api.NodeListResult).Nodes) != 0 {
-		t.Fatalf("standalone node.show(local) must not fabricate directory rows, got %+v", list)
+	listNodes := list.(api.NodeListResult).Nodes
+	if len(listNodes) != 1 || listNodes[0].ID != dn.LocalNodeID || listNodes[0].Name != got.Node.Name {
+		t.Fatalf("standalone node.list must include first-class local node matching node.show, got %+v", listNodes)
 	}
 
 	// 2. Unknown id still returns NotFound.
@@ -426,7 +436,26 @@ func TestNodeShowLocalStandaloneAndHubAlias(t *testing.T) {
 		t.Fatalf("want NotFound for nonexistent node, got %v", err)
 	}
 
-	// 3. HubOn: node.show { id: "local" } resolves alias to the real local Hub directory node.
+	// 3. Standalone rename & labels.set persist and carry into HubOn and back to HubOff.
+	if _, err := call(api.OpNodeRename, "admin", &api.NodeRenameParams{ID: dn.LocalNodeID, Name: "aircreach-tokyo-server"}); err != nil {
+		t.Fatalf("standalone rename failed: %v", err)
+	}
+	if _, err := call(api.OpNodeLabelsSet, "admin", &api.NodeLabelsSetParams{
+		ID:     dn.LocalNodeID,
+		Labels: map[string]string{"region": "ap-northeast-1", "country": "JP", "role": "forged"},
+	}); err != nil {
+		t.Fatalf("standalone labels.set failed: %v", err)
+	}
+	resAfter, err := call(api.OpNodeShow, "admin", &api.NodeShowParams{ID: dn.LocalNodeID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	after := resAfter.(api.NodeShowResult).Node
+	if after.Name != "aircreach-tokyo-server" || after.Labels["region"] != "ap-northeast-1" || after.Labels["country"] != "JP" || after.Labels["role"] != "standalone" {
+		t.Fatalf("standalone metadata mismatch: %+v", after)
+	}
+
+	// 4. HubOn: node.show { id: "local" } resolves alias to the real local Hub directory node with preserved name & labels.
 	stRes, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{Listen: "127.0.0.1:0"})
 	if err != nil {
 		t.Fatal(err)
@@ -437,7 +466,86 @@ func TestNodeShowLocalStandaloneAndHubAlias(t *testing.T) {
 		t.Fatalf("cluster node.show(local) failed: %v", err)
 	}
 	alias := aliasRes.(api.NodeShowResult)
-	if alias.Node.ID != hubNodeID || alias.Node.Name != dn.LocalHubNodeName || alias.Node.Labels["role"] != "hub" {
-		t.Fatalf("want hub directory node %q got %+v", hubNodeID, alias.Node)
+	if alias.Node.ID != hubNodeID || alias.Node.Name != "aircreach-tokyo-server" || alias.Node.Labels["role"] != "hub" || alias.Node.Labels["region"] != "ap-northeast-1" || alias.Node.Labels["os"] == "" {
+		t.Fatalf("want hub directory node %q with preserved metadata, got %+v", hubNodeID, alias.Node)
+	}
+
+	// 5. Router recognizes "", "local", and hubNodeID as local.
+	router := mod.Router()
+	if !router.IsLocal("") || !router.IsLocal(dn.LocalNodeID) || !router.IsLocal(hubNodeID) || router.IsLocal("other-node") {
+		t.Fatalf("router IsLocal contract failed")
+	}
+
+	// 6. Rename & labels.set via "local" alias in HubOn updates hub node and persists after HubDisable.
+	if _, err := call(api.OpNodeRename, "admin", &api.NodeRenameParams{ID: dn.LocalNodeID, Name: "tokyo-hub-1"}); err != nil {
+		t.Fatalf("hub rename via local alias failed: %v", err)
+	}
+	if _, err := call(api.OpNodeLabelsSet, "admin", &api.NodeLabelsSetParams{
+		ID:     dn.LocalNodeID,
+		Labels: map[string]string{"region": "tokyo", "dc": "tyo1"},
+	}); err != nil {
+		t.Fatalf("hub labels.set via local alias failed: %v", err)
+	}
+	if gotName := mod.NodeDisplayName(context.Background(), dn.LocalNodeID); gotName != "tokyo-hub-1" {
+		t.Fatalf("NodeDisplayName(local) = %q, want tokyo-hub-1", gotName)
+	}
+	if gotName := mod.NodeDisplayName(context.Background(), hubNodeID); gotName != "tokyo-hub-1" {
+		t.Fatalf("NodeDisplayName(hubNodeID) = %q, want tokyo-hub-1", gotName)
+	}
+
+	if _, err := call(api.OpNodeHubDisable, "admin", &api.Empty{}); err != nil {
+		t.Fatal(err)
+	}
+	resOff, err := call(api.OpNodeShow, "admin", &api.NodeShowParams{ID: dn.LocalNodeID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	offNode := resOff.(api.NodeShowResult).Node
+	if offNode.ID != dn.LocalNodeID || offNode.Name != "tokyo-hub-1" || offNode.Labels["role"] != "standalone" || offNode.Labels["region"] != "tokyo" || offNode.Labels["dc"] != "tyo1" {
+		t.Fatalf("post-disable metadata lost: %+v", offNode)
+	}
+}
+
+func TestParseOSRelease(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want string
+	}{
+		{
+			name: "ubuntu",
+			raw:  "NAME=\"Ubuntu\"\nVERSION_ID=\"24.04\"\nPRETTY_NAME=\"Ubuntu 24.04.1 LTS\"\n",
+			want: "Ubuntu 24.04",
+		},
+		{
+			name: "debian",
+			raw:  "PRETTY_NAME=\"Debian GNU/Linux 12 (bookworm)\"\nNAME=\"Debian GNU/Linux\"\nVERSION_ID=\"12\"\nID=debian\n",
+			want: "Debian 12",
+		},
+		{
+			name: "alpine",
+			raw:  "NAME=\"Alpine Linux\"\nID=alpine\nVERSION_ID=3.20.3\n",
+			want: "Alpine Linux 3.20.3",
+		},
+		{
+			name: "rocky",
+			raw:  "NAME=\"Rocky Linux\"\nVERSION_ID=\"9.4\"\n",
+			want: "Rocky Linux 9.4",
+		},
+		{
+			name: "pretty_fallback",
+			raw:  "PRETTY_NAME=\"Arch Linux\"\nID=arch\n",
+			want: "Arch Linux",
+		},
+		{
+			name: "empty",
+			raw:  "# comment only\n",
+			want: "",
+		},
+	}
+	for _, tc := range cases {
+		if got := nodemod.ParseOSRelease(tc.raw); got != tc.want {
+			t.Errorf("%s: ParseOSRelease() = %q, want %q", tc.name, got, tc.want)
+		}
 	}
 }

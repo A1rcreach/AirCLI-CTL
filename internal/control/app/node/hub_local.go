@@ -1,6 +1,7 @@
 package node
 
 import (
+	"context"
 	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/hex"
@@ -77,4 +78,30 @@ func (m *Module) ensureLocalHubNode(r Repo, st *dn.HubState, now int64) error {
 // spokeEnrolled reports whether this host is joined to a remote hub as a spoke.
 func spokeEnrolled(st dn.HubState) bool {
 	return st.Mode != dn.HubOn && st.NodeID != "" && st.NodeCertPEM != "" && st.NodeKeyPEM != "" && st.HubEndpoint != ""
+}
+
+// LocalTelemetryTarget returns the node_id under which the local control-plane
+// host should record telemetry and whether the local lane is active:
+//   - HubOn:  (st.NodeID, true) — local host is the Hub's directory node
+//   - Spoke:  ("", false)       — remote spoke pushes telemetry via SpokeLoop
+//   - HubOff: ("local", true)   — standalone control-plane host
+func (m *Module) LocalTelemetryTarget(ctx context.Context) (nodeID string, active bool, err error) {
+	var st dn.HubState
+	if err := m.Store.Read(ctx, func(r Repo) error {
+		var e error
+		st, e = m.hubGet(r)
+		return e
+	}); err != nil {
+		return "", false, err
+	}
+	if st.Mode == dn.HubOn {
+		if st.NodeID == "" {
+			return "", false, nil
+		}
+		return st.NodeID, true, nil
+	}
+	if spokeEnrolled(st) {
+		return "", false, nil
+	}
+	return "local", true, nil
 }

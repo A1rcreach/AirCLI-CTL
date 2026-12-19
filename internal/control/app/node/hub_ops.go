@@ -216,6 +216,7 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 		return nil, err
 	}
 	m.Registry().KickAll()
+	m.notifyLocalTelemetryChange(c.Ctx)
 	return m.hubStatus(c)
 }
 
@@ -247,6 +248,7 @@ func (m *Module) hubDisable(c *module.Call) (any, error) {
 		return nil, err
 	}
 	m.Registry().KickAll()
+	m.notifyLocalTelemetryChange(c.Ctx)
 	return m.hubStatus(c)
 }
 

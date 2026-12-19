@@ -212,8 +212,8 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 			})
 		}()
 	}
-	if s.Module.SampleTelemetry != nil {
-		go s.pushTelemetryLoop(sctx, muxPeer, nodeID, telInterval, localHub)
+	if !localHub && s.Module.SampleTelemetry != nil {
+		go s.pushTelemetryLoop(sctx, muxPeer, telInterval)
 	}
 
 	for {
@@ -268,7 +268,10 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 	}
 }
 
-func (s *SpokeLoop) pushTelemetryLoop(ctx context.Context, mp MuxPeer, nodeID string, interval time.Duration, localHub bool) {
+func (s *SpokeLoop) pushTelemetryLoop(ctx context.Context, mp MuxPeer, interval time.Duration) {
+	if mp == nil {
+		return
+	}
 	t := time.NewTicker(interval)
 	defer t.Stop()
 	var st net.Conn
@@ -284,13 +287,6 @@ func (s *SpokeLoop) pushTelemetryLoop(ctx context.Context, mp MuxPeer, nodeID st
 		case <-t.C:
 			raw, err := s.Module.SampleTelemetry(ctx)
 			if err != nil || len(raw) == 0 {
-				continue
-			}
-			if localHub && s.Module.Telemetry != nil {
-				s.Module.Telemetry(ctx, nodeID, raw)
-				continue
-			}
-			if mp == nil {
 				continue
 			}
 			if st == nil {

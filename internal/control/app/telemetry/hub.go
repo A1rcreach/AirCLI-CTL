@@ -1,6 +1,6 @@
-// Package telemetry implements the Hub's real-time Komari-grade host
-// telemetry ring buffer, 1-minute SQLite rollups, monthly traffic tracking,
-// threshold/offline alerting, and live SSE broadcast hub.
+// Package telemetry implements the Sentinel real-time host telemetry ring
+// buffer, local host sampling lane, 1-minute SQLite rollups, monthly traffic
+// tracking, threshold/offline alerting, and live SSE broadcast hub.
 package telemetry
 
 import (
@@ -39,10 +39,23 @@ type Sample struct {
 	UptimeSec        int64   `json:"uptime_sec"`
 }
 
+// LocalNodeID is the canonical telemetry node_id of the local control-plane
+// host when running in standalone mode (Hub disabled, not enrolled as a spoke).
+const LocalNodeID = "local"
+
+// LocalTarget identifies the active telemetry lane for the local control-plane
+// host. When Active is false (for example, while enrolled as a remote spoke),
+// the local lane pauses and evicts any prior local node identity.
+type LocalTarget struct {
+	NodeID string
+	Active bool
+}
+
 const (
-	defaultRingCapacity = 450 // ~15 minutes at 2s intervals
-	offlineAfterSec     = 15
-	alertCooldownSec    = 300
+	defaultRingCapacity   = 450 // ~15 minutes at 2s intervals
+	defaultSampleInterval = 2 * time.Second
+	offlineAfterSec       = 15
+	alertCooldownSec      = 300
 )
 
 type ring struct {
@@ -93,18 +106,24 @@ type nodeAlertState struct {
 	lastBucket     int64
 }
 
-// Hub stores recent telemetry points per node in memory, persists 1m rollups
-// and monthly traffic, fires offline/threshold alerts, and notifies subscribers.
+// Hub stores recent telemetry points per node in memory, runs the first-class
+// local host telemetry lane, persists 1m rollups and monthly traffic, fires
+// offline/threshold alerts, and notifies live subscribers.
 type Hub struct {
-	capacity int
-	Clock    clock.Clock
-	Store    port.UnitOfWork[port.TelemetryRepo]
-	Alert    func(ctx context.Context, nodeID, topic, severity, key string, args map[string]any)
+	capacity       int
+	Clock          clock.Clock
+	Store          port.UnitOfWork[port.TelemetryRepo]
+	Alert          func(ctx context.Context, nodeID, topic, severity, key string, args map[string]any)
+	LocalSample    func(ctx context.Context) ([]byte, error)
+	LocalIdentity  func(ctx context.Context) (LocalTarget, error)
+	SampleInterval time.Duration
 
-	mu     sync.RWMutex
-	nodes  map[string]*ring
-	states map[string]*nodeAlertState
-	subs   map[chan Sample]struct{}
+	localMu     sync.Mutex
+	mu          sync.RWMutex
+	localNodeID string
+	nodes       map[string]*ring
+	states      map[string]*nodeAlertState
+	subs        map[chan Sample]struct{}
 }
 
 // NewHub creates a TelemetryHub with the given per-node ring capacity (default 450).
@@ -181,16 +200,89 @@ func (h *Hub) Record(s Sample) {
 	h.mu.Unlock()
 }
 
+// Forget evicts nodeID from the in-memory ring buffer and alert state.
+func (h *Hub) Forget(nodeID string) {
+	if nodeID == "" {
+		return
+	}
+	h.mu.Lock()
+	delete(h.nodes, nodeID)
+	delete(h.states, nodeID)
+	if h.localNodeID == nodeID {
+		h.localNodeID = ""
+	}
+	h.mu.Unlock()
+}
+
+func (h *Hub) reconcileLocalIdentity(nextID string) {
+	h.mu.Lock()
+	if h.localNodeID != "" && h.localNodeID != nextID {
+		delete(h.nodes, h.localNodeID)
+		delete(h.states, h.localNodeID)
+	}
+	h.localNodeID = nextID
+	h.mu.Unlock()
+}
+
+// SampleLocalOnce resolves the local host telemetry target, evicts any stale
+// local identity on mode transitions, and samples one frame when active.
+// Exposed for deterministic tests and immediate mode-switch reconciliation.
+func (h *Hub) SampleLocalOnce(ctx context.Context) bool {
+	h.localMu.Lock()
+	defer h.localMu.Unlock()
+	if h.LocalSample == nil {
+		return false
+	}
+	target := LocalTarget{NodeID: LocalNodeID, Active: true}
+	if h.LocalIdentity != nil {
+		var err error
+		target, err = h.LocalIdentity(ctx)
+		if err != nil {
+			return false
+		}
+	}
+	nextID := ""
+	if target.Active {
+		nextID = target.NodeID
+	}
+	h.reconcileLocalIdentity(nextID)
+	if nextID == "" {
+		return false
+	}
+	raw, err := h.LocalSample(ctx)
+	if err != nil || len(raw) == 0 {
+		return false
+	}
+	h.Ingest(ctx, nextID, raw)
+	return true
+}
+
 // Run ticks every 5s to evaluate offline/threshold alerts and persist 1m rollups
-// and monthly traffic totals.
+// and monthly traffic totals, and drives the local host sampling lane when
+// LocalSample is configured.
 func (h *Hub) Run(ctx context.Context) {
-	t := time.NewTicker(5 * time.Second)
-	defer t.Stop()
+	stepTicker := time.NewTicker(5 * time.Second)
+	defer stepTicker.Stop()
+
+	var sampleC <-chan time.Time
+	if h.LocalSample != nil {
+		h.SampleLocalOnce(ctx)
+		interval := h.SampleInterval
+		if interval <= 0 {
+			interval = defaultSampleInterval
+		}
+		sampleTicker := time.NewTicker(interval)
+		defer sampleTicker.Stop()
+		sampleC = sampleTicker.C
+	}
+
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-t.C:
+		case <-sampleC:
+			h.SampleLocalOnce(ctx)
+		case <-stepTicker.C:
 			h.Step(ctx)
 		}
 	}

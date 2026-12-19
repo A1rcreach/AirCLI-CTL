@@ -319,3 +319,66 @@ func TestEnrollRefusesWhenHubOn(t *testing.T) {
 		t.Fatal("expected conflict when hub on")
 	}
 }
+
+func TestLocalTelemetryTargetAndModeSwitch(t *testing.T) {
+	ctx := context.Background()
+	store := nodekit.NewStore()
+	clk := fixedClock{t: time.Unix(1_700_000_000, 0)}
+	idgen := ids.Random{Clock: clk}
+
+	var modeChanges int
+	mod := &nodemod.Module{
+		Env:   module.Env{IDs: idgen, Clock: clk},
+		Store: store,
+		OnLocalTelemetryChange: func(context.Context) {
+			modeChanges++
+		},
+	}
+	call := nodekit.Caller(t, mod)
+
+	// 1. Fresh standalone (HubOff, not enrolled) -> ("local", true).
+	id, active, err := mod.LocalTelemetryTarget(ctx)
+	if err != nil || !active || id != "local" {
+		t.Fatalf("standalone target=(%q,%v,%v)", id, active, err)
+	}
+
+	// 2. Enable Hub -> (hubNodeID, true) and triggers OnLocalTelemetryChange.
+	stRes, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{Listen: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hubNodeID := stRes.(api.NodeHubStatusResult).NodeID
+	if modeChanges != 1 {
+		t.Fatalf("expected OnLocalTelemetryChange after enable, got %d", modeChanges)
+	}
+	id, active, err = mod.LocalTelemetryTarget(ctx)
+	if err != nil || !active || id != hubNodeID {
+		t.Fatalf("hub target=(%q,%v,%v) want %q", id, active, err, hubNodeID)
+	}
+
+	// 3. Disable Hub -> back to ("local", true) and triggers OnLocalTelemetryChange.
+	if _, err := call(api.OpNodeHubDisable, "admin", &api.Empty{}); err != nil {
+		t.Fatal(err)
+	}
+	if modeChanges != 2 {
+		t.Fatalf("expected OnLocalTelemetryChange after disable, got %d", modeChanges)
+	}
+	id, active, err = mod.LocalTelemetryTarget(ctx)
+	if err != nil || !active || id != "local" {
+		t.Fatalf("post-disable target=(%q,%v,%v)", id, active, err)
+	}
+
+	// 4. Enrolled as remote spoke -> ("", false) so SpokeLoop exclusively owns sampling.
+	if err := store.Write(ctx, func(r port.NodeRepo) error {
+		return r.HubPut(dn.HubState{
+			Mode: dn.HubOff, NodeID: "remote-1", HubEndpoint: "192.0.2.1:7443",
+			CACertPEM: "ca", NodeCertPEM: "cert", NodeKeyPEM: "key", HeartbeatSec: 30, OfflineSec: 90,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id, active, err = mod.LocalTelemetryTarget(ctx)
+	if err != nil || active || id != "" {
+		t.Fatalf("spoke target=(%q,%v,%v) want inactive", id, active, err)
+	}
+}

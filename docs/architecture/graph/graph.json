@@ -83,7 +83,7 @@
       ],
       "z": 360,
       "packages": 47,
-      "loc": 34016
+      "loc": 34155
     },
     {
       "level": 5,
@@ -1949,8 +1949,8 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "loc": 4050,
-      "testLoc": 1528,
+      "loc": 4086,
+      "testLoc": 1591,
       "files": [
         {
           "name": "ca_pub.go",
@@ -1974,7 +1974,7 @@
         },
         {
           "name": "enroll.go",
-          "loc": 121
+          "loc": 122
         },
         {
           "name": "faults.go",
@@ -1986,11 +1986,11 @@
         },
         {
           "name": "hub_local.go",
-          "loc": 80
+          "loc": 107
         },
         {
           "name": "hub_ops.go",
-          "loc": 262
+          "loc": 264
         },
         {
           "name": "inproc_tunnel.go",
@@ -2002,11 +2002,11 @@
         },
         {
           "name": "module.go",
-          "loc": 158
+          "loc": 167
         },
         {
           "name": "nodes.go",
-          "loc": 259
+          "loc": 260
         },
         {
           "name": "portable_control.go",
@@ -2030,7 +2030,7 @@
         },
         {
           "name": "spoke.go",
-          "loc": 358
+          "loc": 354
         },
         {
           "name": "sync.go",
@@ -2444,13 +2444,13 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package telemetry implements the Hub's real-time Komari-grade host telemetry ring buffer, 1-minute SQLite rollups, monthly traffic tracking, threshold/offline alerting, and live SSE broadcast hub.",
-      "loc": 448,
-      "testLoc": 38,
+      "doc": "Package telemetry implements the Sentinel real-time host telemetry ring buffer, local host sampling lane, 1-minute SQLite rollups, monthly traffic tracking, threshold/offline alerting, and live SSE broadcast hub.",
+      "loc": 540,
+      "testLoc": 313,
       "files": [
         {
           "name": "hub.go",
-          "loc": 448
+          "loc": 540
         }
       ],
       "imports": 6,
@@ -2467,12 +2467,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 503,
+      "loc": 514,
       "testLoc": 139,
       "files": [
         {
           "name": "build.go",
-          "loc": 364
+          "loc": 375
         },
         {
           "name": "classes.go",
@@ -8393,8 +8393,8 @@
   ],
   "stats": {
     "packages": 167,
-    "loc": 94727,
-    "testLoc": 33989,
+    "loc": 94866,
+    "testLoc": 34327,
     "edges": 764,
     "violations": 0,
     "unassigned": 0

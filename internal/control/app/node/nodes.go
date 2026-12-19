@@ -118,6 +118,7 @@ func (m *Module) leave(c *module.Call) (any, error) {
 	}
 	if spokeLeft {
 		m.stopSpoke()
+		m.notifyLocalTelemetryChange(c.Ctx)
 	}
 	return api.OpResult{}, nil
 }

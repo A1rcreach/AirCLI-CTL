@@ -36,8 +36,11 @@ type Module struct {
 	SessionStream func(ctx context.Context, st net.Conn)
 	// Telemetry receives real-time telemetry frames pushed on StreamTelemetry (0x02).
 	Telemetry TelemetrySink
-	// SampleTelemetry collects one local host telemetry JSON payload for Spoke->Hub push.
+	// SampleTelemetry collects one local host telemetry JSON payload for remote Spoke->Hub push.
 	SampleTelemetry func(ctx context.Context) ([]byte, error)
+	// OnLocalTelemetryChange is notified when hub/spoke mode changes so the local
+	// telemetry lane immediately reconciles its active node identity.
+	OnLocalTelemetryChange func(ctx context.Context)
 	// SSOKeys returns the Hub's public ticket-verification keys for Spoke sync.
 	SSOKeys func(ctx context.Context) ([]port.SSOVerifyKey, error)
 	// SyncSSOKeys stores Hub ticket-verification keys locally on a Spoke.
@@ -60,6 +63,12 @@ func (m *Module) stopSpoke() {
 	m.spokeMu.Unlock()
 	if fn != nil {
 		fn()
+	}
+}
+
+func (m *Module) notifyLocalTelemetryChange(ctx context.Context) {
+	if m.OnLocalTelemetryChange != nil {
+		m.OnLocalTelemetryChange(ctx)
 	}
 }
 

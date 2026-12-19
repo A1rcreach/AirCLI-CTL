@@ -277,6 +277,17 @@ func Build(d Deps) (*App, error) {
 		}, topic+":"+nodeID)
 	}
 	nodeMod.Telemetry = telemHub.Ingest
+	telemHub.LocalSample = d.SampleTelemetry
+	telemHub.LocalIdentity = func(ctx context.Context) (telemetry.LocalTarget, error) {
+		id, active, err := nodeMod.LocalTelemetryTarget(ctx)
+		if err != nil {
+			return telemetry.LocalTarget{}, err
+		}
+		return telemetry.LocalTarget{NodeID: id, Active: active}, nil
+	}
+	nodeMod.OnLocalTelemetryChange = func(ctx context.Context) {
+		_ = telemHub.SampleLocalOnce(ctx)
+	}
 	jitMod := &jit.Module{Env: env, Store: View(d.Store, func(tx port.Tx) jit.Repo { return tx })}
 	modules := []module.Module{id, ssoMod, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod, disc, telemHub, jitMod}
 	ops, err := Ops(modules...)

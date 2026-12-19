@@ -2,7 +2,7 @@ package spi
 
 import "context"
 
-// HostSample is one Komari-grade whole-host telemetry point sampled by the
+// HostSample is one Sentinel whole-host telemetry point sampled by the
 // host agent or spoke control plane.
 type HostSample struct {
 	TimestampUnix    int64   `json:"ts"`

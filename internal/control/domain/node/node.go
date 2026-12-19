@@ -102,6 +102,11 @@ const (
 // LocalHubNodeName is the display name of the hub host in the node directory.
 const LocalHubNodeName = "localhost"
 
+// LocalNodeID is the canonical identifier for the local control-plane host
+// when running standalone (HubOff), and an alias for the local Hub directory
+// node when Hub is enabled (HubOn).
+const LocalNodeID = "local"
+
 // Node is one managed machine in the hub directory. The inventory summary
 // is a cache (AsOf); the node remains authoritative for its own records.
 type Node struct {

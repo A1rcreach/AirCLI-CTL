@@ -146,6 +146,11 @@ func (m *Module) show(c *module.Call) (any, error) {
 	var info api.NodeInfo
 	var inv string
 	err := m.Store.Read(c.Ctx, func(r Repo) error {
+		if p.ID == dn.LocalNodeID {
+			var err error
+			info, inv, err = m.showLocal(r, now)
+			return err
+		}
 		n, ok, err := r.NodeGet(p.ID)
 		if err != nil {
 			return err

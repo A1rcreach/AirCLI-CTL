@@ -3,6 +3,7 @@ package node_test
 import (
 	"context"
 	"encoding/json"
+	"runtime"
 	"testing"
 	"time"
 
@@ -11,6 +12,7 @@ import (
 	nodemod "github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/nodekit"
@@ -380,5 +382,62 @@ func TestLocalTelemetryTargetAndModeSwitch(t *testing.T) {
 	id, active, err = mod.LocalTelemetryTarget(ctx)
 	if err != nil || active || id != "" {
 		t.Fatalf("spoke target=(%q,%v,%v) want inactive", id, active, err)
+	}
+}
+
+func TestNodeShowLocalStandaloneAndHubAlias(t *testing.T) {
+	hubStore := nodekit.NewStore()
+	now := time.Unix(1_700_000_000, 0)
+	idgen := ids.Random{Clock: fixedClock{t: now}}
+	mod := &nodemod.Module{Env: module.Env{IDs: idgen, Clock: fixedClock{t: now}}, Store: hubStore}
+	call := nodekit.Caller(t, mod)
+
+	// 1. Standalone (HubOff): node.show { id: "local" } resolves first-class local host without creating a directory row.
+	res, err := call(api.OpNodeShow, "admin", &api.NodeShowParams{ID: dn.LocalNodeID})
+	if err != nil {
+		t.Fatalf("standalone node.show(local) failed: %v", err)
+	}
+	got := res.(api.NodeShowResult)
+	if got.Node.ID != dn.LocalNodeID {
+		t.Fatalf("want id=%q got %q", dn.LocalNodeID, got.Node.ID)
+	}
+	if got.Node.Status != string(dn.StatusOnline) {
+		t.Fatalf("want status=online got %q", got.Node.Status)
+	}
+	if got.Node.InventoryStale {
+		t.Fatalf("standalone local host should not report inventory_stale=true")
+	}
+	if got.Node.Labels["role"] != "standalone" || got.Node.Labels["os"] != runtime.GOOS || got.Node.Labels["arch"] != runtime.GOARCH {
+		t.Fatalf("unexpected standalone labels: %+v", got.Node.Labels)
+	}
+	if got.Node.Capabilities == nil {
+		t.Fatalf("capabilities should be non-nil slice")
+	}
+	list, err := call(api.OpNodeList, "admin", &api.Empty{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list.(api.NodeListResult).Nodes) != 0 {
+		t.Fatalf("standalone node.show(local) must not fabricate directory rows, got %+v", list)
+	}
+
+	// 2. Unknown id still returns NotFound.
+	if _, err := call(api.OpNodeShow, "admin", &api.NodeShowParams{ID: "nonexistent"}); fault.KindOf(err) != fault.NotFound {
+		t.Fatalf("want NotFound for nonexistent node, got %v", err)
+	}
+
+	// 3. HubOn: node.show { id: "local" } resolves alias to the real local Hub directory node.
+	stRes, err := call(api.OpNodeHubEnable, "admin", &api.NodeHubEnableParams{Listen: "127.0.0.1:0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	hubNodeID := stRes.(api.NodeHubStatusResult).NodeID
+	aliasRes, err := call(api.OpNodeShow, "admin", &api.NodeShowParams{ID: dn.LocalNodeID})
+	if err != nil {
+		t.Fatalf("cluster node.show(local) failed: %v", err)
+	}
+	alias := aliasRes.(api.NodeShowResult)
+	if alias.Node.ID != hubNodeID || alias.Node.Name != dn.LocalHubNodeName || alias.Node.Labels["role"] != "hub" {
+		t.Fatalf("want hub directory node %q got %+v", hubNodeID, alias.Node)
 	}
 }

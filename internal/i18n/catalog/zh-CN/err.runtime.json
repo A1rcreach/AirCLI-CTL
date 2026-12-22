@@ -1,0 +1,5 @@
+{
+ "err.detail.runtime.missing": "主机代理没有运行时 {runtime}",
+ "err.detail.runtime.not_stopped": "运行时 {runtime} 当前为 {state}；只有已停止的运行时可以启动",
+ "err.detail.runtime.runtime_available_host": "本机没有运行时 {runtime}"
+}

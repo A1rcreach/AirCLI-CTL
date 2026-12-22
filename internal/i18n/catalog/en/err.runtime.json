@@ -1,0 +1,5 @@
+{
+ "err.detail.runtime.missing": "The host agent has no runtime {runtime}",
+ "err.detail.runtime.not_stopped": "Runtime {runtime} is {state}; only a stopped runtime can be started",
+ "err.detail.runtime.runtime_available_host": "Runtime {runtime} is not available on this host"
+}

@@ -1,0 +1,16 @@
+{
+ "err.detail.systemd.has_no_action": "Systemd has no action {action}",
+ "err.detail.systemd.load_error": "{detail}",
+ "err.detail.systemd.load_failed": "The unit failed to load ({state})",
+ "err.detail.systemd.malformed_journal_cursor": "Malformed journal cursor",
+ "err.detail.systemd.masked": "The unit is masked",
+ "err.detail.systemd.no_reload": "The unit has no reload command (ExecReload=)",
+ "err.detail.systemd.not_a_systemd_unit_reference": "Not a systemd unit reference",
+ "err.detail.systemd.reconnect_to_systemd": "Could not reconnect to systemd",
+ "err.detail.systemd.stats_service_only": "Resource samples exist only for .service units",
+ "err.detail.systemd.systemd": "{detail}",
+ "err.detail.systemd.unit_keeps_no_resource_counters_resource": "Unit {unit} keeps no resource counters (resource accounting is off or it is not running)",
+ "err.detail.systemd.unit_masked": "The unit is masked",
+ "err.detail.systemd.unit_missing": "The unit does not exist",
+ "err.detail.systemd.unknown_state": "Unknown unit state {state}"
+}

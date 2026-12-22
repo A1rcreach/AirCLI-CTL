@@ -1,0 +1,4 @@
+{
+ "result.policy.role_deleted": "已删除角色 {name}",
+ "result.policy.template_dismissed": "已忽略托管模板 {digest}；用户继续使用其当前生效版本"
+}

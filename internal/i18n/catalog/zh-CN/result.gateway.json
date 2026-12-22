@@ -1,0 +1,5 @@
+{
+ "result.gateway.applied": "已放置、加载并健康检查 {n} 个站点",
+ "result.gateway.site_deleted": "已删除站点 {name}（运行 gateway apply 后生效）",
+ "result.gateway.site_stored": "已保存站点 {name}（运行 gateway apply 后生效）"
+}

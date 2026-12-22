@@ -1,0 +1,6 @@
+{
+ "result.sso.account_deleted": "SSO account {name} deleted",
+ "result.sso.groups_updated": "SSO groups updated for {user}",
+ "result.sso.oidc_deleted": "SSO OIDC client {name} deleted",
+ "result.sso.session_revoked": "SSO session revoked"
+}

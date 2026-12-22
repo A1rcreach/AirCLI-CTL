@@ -1,0 +1,7 @@
+{
+ "result.sshkey.added": "Key {fingerprint} added for {user}",
+ "result.sshkey.none_staged": "No staged keys for {user}",
+ "result.sshkey.replaced": "Key {old} replaced by {new}",
+ "result.sshkey.staged_deleted": "Staged private keys of {user} deleted",
+ "result.sshkey.status": "Key {fingerprint} of {user} {status}"
+}

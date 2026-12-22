@@ -1,0 +1,7 @@
+{
+ "result.system.package_installed": "Package {package} installed (unit {unit})",
+ "result.system.rekey_current": "The next master key is already current",
+ "result.system.rekey_promoted": "Next master key made current; {unit} restarts after this reply",
+ "result.system.rekey_sealed": "Next master key sealed; {unit} restarts after this reply and reseals its records",
+ "result.system.restart": "Receipt recorded; {unit} restarts after this reply"
+}

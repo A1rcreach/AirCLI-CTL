@@ -1,0 +1,4 @@
+{
+ "result.cert.deleted": "Certificate {name} deleted",
+ "result.cert.remote_revoked": "Remote certificate {name} ({serial}) revoked"
+}

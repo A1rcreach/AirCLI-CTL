@@ -1,0 +1,17 @@
+{
+ "err.detail.http.bad_body": "The request body is invalid",
+ "err.detail.http.bad_handshake": "The session channel handshake is invalid",
+ "err.detail.http.bad_origin": "The session channel request is not same-origin",
+ "err.detail.http.bad_since": "Since must be a non-negative integer",
+ "err.detail.http.host_unavailable": "The host agent is unavailable",
+ "err.detail.http.local_socket_fields": "The local socket takes no token, channel or web confirmation",
+ "err.detail.http.missing_request_header": "The request is missing the required header or JSON content type",
+ "err.detail.http.no_inbound": "No inbound session",
+ "err.detail.http.not_admitted": "The connection is not admitted",
+ "err.detail.http.not_signed_in": "Sign in to continue",
+ "err.detail.http.remote_channel": "The remote CLI entry takes channel {channel}, no web confirmation and no acting user",
+ "err.detail.http.session_valid": "The session is not valid",
+ "err.detail.http.too_many_connections": "Too many connections",
+ "err.detail.http.unknown_http_op": "The operation is unknown or not available on this entry",
+ "err.detail.http.wrong_host": "The request host is not allowed"
+}

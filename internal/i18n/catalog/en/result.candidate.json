@@ -1,0 +1,18 @@
+{
+ "result.candidate.blocked.interactive": "{comm} is an interactive program",
+ "result.candidate.blocked.kernel": "A kernel thread",
+ "result.candidate.blocked.managed": "Managed by {manager}",
+ "result.candidate.blocked.manager": "{comm} is a process manager",
+ "result.candidate.blocked.own_unit": "AirCreach's own unit",
+ "result.candidate.blocked.process_missing": "Process {pid} does not exist",
+ "result.candidate.blocked.tree": "It is part of process {pid}'s tree; adopt that",
+ "result.candidate.blocked.unit": "It belongs to {unit}; adopt that instead",
+ "result.candidate.blocked.young": "It has run for less than {age:duration}",
+ "result.candidate.observed.argo": "Argo CD ({annotation})",
+ "result.candidate.observed.managed_by": "{name} ({label})",
+ "result.candidate.summary.compose": "Compose project: {running} of {total} containers running",
+ "result.candidate.summary.container": "{state} ({image})",
+ "result.candidate.summary.process": "{exe} ({user}, pid {pid})",
+ "result.candidate.summary.unit": "{active}/{sub} ({file})",
+ "result.candidate.summary.workload": "{kind} {namespace}/{name} {ready}/{replicas} ready {images}"
+}

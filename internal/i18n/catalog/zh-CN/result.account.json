@@ -1,0 +1,12 @@
+{
+ "result.account.already": "用户 {name} 已经是 {state}",
+ "result.account.group_created": "已创建组 {name}",
+ "result.account.group_deleted": "已删除组 {name}",
+ "result.account.group_member": "{op}：{group} {user}",
+ "result.account.service_created": "已创建服务账号 {name}（uid {uid}，组 {group}，不可登录）",
+ "result.account.shell": "用户 {name} 的 shell 已设为 {shell}",
+ "result.account.sudo_granted": "已授予 {name} sudo（sudo 组 + sudoers drop-in）",
+ "result.account.sudo_revoked": "已撤销 {name} 的 sudo",
+ "result.account.user_created": "已创建 {kind} 用户 {name}（uid {uid}，密码已锁定；用 sshkey add 添加密钥）",
+ "result.account.user_deleted": "已删除用户 {name} 及其主目录"
+}

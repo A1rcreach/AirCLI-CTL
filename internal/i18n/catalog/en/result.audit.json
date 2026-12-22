@@ -1,0 +1,5 @@
+{
+ "result.audit.broken": "The audit chain is broken at seq {seq}",
+ "result.audit.exec_flushed": "Sent {n} exec_log records to journald",
+ "result.audit.intact": "The audit chain is intact"
+}

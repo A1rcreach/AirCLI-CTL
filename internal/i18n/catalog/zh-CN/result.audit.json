@@ -1,0 +1,5 @@
+{
+ "result.audit.broken": "审计链在序号 {seq} 处断开",
+ "result.audit.exec_flushed": "已向 journald 发送 {n} 条 exec_log 记录",
+ "result.audit.intact": "审计链完整"
+}

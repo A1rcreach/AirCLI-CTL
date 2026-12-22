@@ -1,0 +1,6 @@
+{
+ "err.detail.notify.bad_topic": "主题无效",
+ "err.detail.notify.give_1_500_notification_ids": "请提供 1..500 个通知 id",
+ "err.detail.notify.limit_must_be_1_200": "limit 必须是 1..200",
+ "err.detail.notify.severity_info_warning_error": "严重级别必须是 info、warning 或 error"
+}

@@ -1,0 +1,12 @@
+{
+ "result.adopt.compose": "{object} 已由 {name} 收养（{phase}）；service start、stop、restart 作用于其全部容器，service compose import 记录其文件",
+ "result.adopt.container": "{object} 已由 {name} 收养（{phase}）；service start、stop、restart 作用于它，service delete 只解除绑定（容器保留）",
+ "result.adopt.note.downtime": "从停止进程 {pid} 及其 {descendants} 个后代（SIGTERM，10 秒后 SIGKILL）起，服务会停到 {unit} 运行为止",
+ "result.adopt.note.need_grant": "先用这份契约创建服务并批准，再把进程收养进去",
+ "result.adopt.note.output": "它把输出写到 {file}；{unit} 会改写到 journal（service logs）",
+ "result.adopt.note.rollback": "若交接失败，主机代理会在临时 unit 里按原样重新启动该进程",
+ "result.adopt.preview": "{what} 将由 {name} 收养；带上这次预览再执行一次以记录",
+ "result.adopt.process": "进程 {pid} 已交给 {name}（{unit}）；它现在是托管服务",
+ "result.adopt.unit": "unit {unit} 已由 {name} 收养。运行 service install 加上 AirCreach 的 drop-in；service uninstall 会再去掉它。",
+ "result.adopt.workload": "{label} 已由 {name} 收养（{phase}）；service start、stop、restart 作用于它，service delete 只解除绑定（工作负载保留）"
+}

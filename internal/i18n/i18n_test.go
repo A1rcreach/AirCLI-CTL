@@ -6,6 +6,48 @@ import (
 	"testing"
 )
 
+// CatalogPrefixes are the key spaces the backend catalog owns.
+var CatalogPrefixes = []string{"cli.", "err.", "notify.", "reason.", "result.", "setting.", "trace."}
+
+func TestCatalogPrefixes(t *testing.T) {
+	for _, k := range For("en").Keys() {
+		ok := false
+		for _, p := range CatalogPrefixes {
+			if strings.HasPrefix(k, p) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			t.Errorf("%s is outside the catalog key spaces %v", k, CatalogPrefixes)
+		}
+		if k == "err.detail." || k == "result." {
+			t.Errorf("%s is not a catalog key", k)
+		}
+		if strings.HasPrefix(k, "err.detail.") {
+			rest := strings.TrimPrefix(k, "err.detail.")
+			kind := rest == "invalid" || rest == "denied" || rest == "not_found" || rest == "conflict" || rest == "safety_check" || rest == "service_failed" || rest == "command_failed" || rest == "unsupported" || rest == "unavailable" || rest == "interrupted" || rest == "contract" || rest == "internal"
+			if !kind && strings.Count(rest, ".") != 1 {
+				t.Errorf("%s is not err.detail.<kind> or err.detail.<module>.<name>", k)
+			}
+			if i := strings.LastIndex(rest, "_"); i >= 0 && len(rest)-i-1 == 6 {
+				hex := true
+				for _, c := range rest[i+1:] {
+					if c < '0' || c > '9' && (c < 'a' || c > 'f') {
+						hex = false
+					}
+				}
+				if hex {
+					t.Errorf("%s still has a hash suffix", k)
+				}
+			}
+		}
+		if strings.HasPrefix(k, "result.") && strings.Count(k, ".") < 2 {
+			t.Errorf("%s is not result.<module>.<name>", k)
+		}
+	}
+}
+
 // Every key exists in every locale, with the same placeholders.
 func TestCatalogsComplete(t *testing.T) {
 	if !slices.Contains(Locales(), "zh-CN") || !slices.Contains(Locales(), "en") {
@@ -32,6 +74,11 @@ func TestCatalogsComplete(t *testing.T) {
 			}
 			if strings.Count(a, "{") != len(placeholder.FindAllString(a, -1)) {
 				t.Errorf("%s: a brace that is no {name} or {name:kind} placeholder", k)
+			}
+			for _, p := range pa {
+				if len(p.Name) == 1 && p.Name[0] >= 'a' && p.Name[0] <= 'j' {
+					t.Errorf("%s: mechanical placeholder {%s}", k, p.Name)
+				}
 			}
 		}
 		for _, k := range c.Keys() {

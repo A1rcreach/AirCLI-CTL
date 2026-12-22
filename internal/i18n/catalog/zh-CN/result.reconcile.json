@@ -1,0 +1,4 @@
+{
+ "result.reconcile.applied": "已纠正 {n} 个服务；{reported} 项仅报告",
+ "result.reconcile.corrected": "服务 {service} 已纠正：{actions}"
+}

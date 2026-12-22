@@ -1,0 +1,12 @@
+{
+ "result.adopt.compose": "{object} adopted by {name} ({phase}); service start, stop and restart act on all its containers, service compose import records its file",
+ "result.adopt.container": "{object} adopted by {name} ({phase}); service start, stop and restart act on it, service delete releases it (the container stays)",
+ "result.adopt.note.downtime": "The service is down from the stop of process {pid} and its {descendants} descendants (SIGTERM, SIGKILL after 10s) until {unit} runs",
+ "result.adopt.note.need_grant": "Create the service with this contract, grant it, then adopt the process into it",
+ "result.adopt.note.output": "It wrote its output to {file}; {unit} writes it to the journal (service logs)",
+ "result.adopt.note.rollback": "If the handover fails, the host agent starts the process again as it was, in a transient unit",
+ "result.adopt.preview": "{what} would be adopted by {name}; adopt again with this preview to record it",
+ "result.adopt.process": "Process {pid} handed over to {name} ({unit}); it is a managed service now",
+ "result.adopt.unit": "Unit {unit} adopted by {name}. Run service install to add AirCreach's drop-in; service uninstall removes it again.",
+ "result.adopt.workload": "{label} adopted by {name} ({phase}); service start, stop and restart act on it, service delete releases it (the workload stays)"
+}

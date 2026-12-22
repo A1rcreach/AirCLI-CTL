@@ -1,0 +1,4 @@
+{
+ "result.cert.deleted": "已删除证书 {name}",
+ "result.cert.remote_revoked": "已吊销远程证书 {name}（{serial}）"
+}

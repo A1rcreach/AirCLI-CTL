@@ -1,0 +1,4 @@
+{
+ "result.reconcile.applied": "{n} service(s) corrected; {reported} item(s) are report-only",
+ "result.reconcile.corrected": "Service {service} corrected: {actions}"
+}

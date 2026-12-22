@@ -1,0 +1,7 @@
+{
+ "result.sshkey.added": "已为 {user} 添加密钥 {fingerprint}",
+ "result.sshkey.none_staged": "{user} 没有暂存密钥",
+ "result.sshkey.replaced": "密钥 {old} 已替换为 {new}",
+ "result.sshkey.staged_deleted": "已删除 {user} 的暂存私钥",
+ "result.sshkey.status": "{user} 的密钥 {fingerprint} 已{status}"
+}

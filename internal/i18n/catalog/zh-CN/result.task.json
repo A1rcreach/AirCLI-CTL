@@ -1,0 +1,3 @@
+{
+ "result.task.started": "{subject} 已启动；其日志：runtime.ext.task {id}"
+}

@@ -1,0 +1,17 @@
+{
+ "err.detail.http.bad_body": "请求体无效",
+ "err.detail.http.bad_handshake": "会话通道握手无效",
+ "err.detail.http.bad_origin": "会话通道请求不是同源",
+ "err.detail.http.bad_since": "since 必须是非负整数",
+ "err.detail.http.host_unavailable": "主机代理不可用",
+ "err.detail.http.local_socket_fields": "本地套接字不接受令牌、通道或网页确认",
+ "err.detail.http.missing_request_header": "请求缺少必需头或 JSON 内容类型",
+ "err.detail.http.no_inbound": "没有入站会话",
+ "err.detail.http.not_admitted": "连接未被准入",
+ "err.detail.http.not_signed_in": "请先登录",
+ "err.detail.http.remote_channel": "远程 CLI 入口只接受通道 {channel}，不接受网页确认和代理用户",
+ "err.detail.http.session_valid": "会话无效",
+ "err.detail.http.too_many_connections": "连接数过多",
+ "err.detail.http.unknown_http_op": "操作未知，或此入口不提供该操作",
+ "err.detail.http.wrong_host": "请求主机不被允许"
+}

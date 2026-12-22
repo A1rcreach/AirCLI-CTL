@@ -6,6 +6,7 @@ package fault
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Kind is an error kind; a Kind is itself an error, so errors.Is(err,
@@ -46,10 +47,51 @@ func (e *kinded) Is(target error) bool { return target == e.kind }
 func (e *kinded) Unwrap() error { return e.err }
 
 // New returns an error of kind k with a formatted message. A %w verb
-// wraps its operand as usual.
+// wraps its operand as usual. The message is a diagnostic; the
+// dispatcher maps an unadorned fault to the kind-level err.detail.* text.
 func New(k Kind, format string, a ...any) error {
 	err := fmt.Errorf(format, a...)
 	return &kinded{kind: k, msg: err.Error(), err: errors.Unwrap(err)}
+}
+
+// user is a fault that names the user-facing catalog text. The
+// diagnostic stays in Error() for logs and audit.
+type user struct {
+	kind Kind
+	key  string
+	args map[string]string
+	diag string
+	err  error
+}
+
+func (e *user) Error() string { return e.diag }
+
+func (e *user) Is(target error) bool { return target == e.kind }
+
+func (e *user) Unwrap() error { return e.err }
+
+// User returns an error of kind k whose user-facing text is the catalog
+// key (err.detail.*) and args. format and a are the diagnostic kept for
+// logs and audit; a %w verb wraps its operand as usual.
+func User(k Kind, key string, args map[string]string, format string, a ...any) error {
+	if !strings.HasPrefix(key, "err.detail.") {
+		panic("fault.User: key " + key + " is not an err.detail.* catalog key")
+	}
+	err := fmt.Errorf(format, a...)
+	diag := err.Error()
+	if diag == "" {
+		diag = key
+	}
+	return &user{kind: k, key: key, args: args, diag: diag, err: errors.Unwrap(err)}
+}
+
+// UserText is the catalog key and args User attached to err.
+func UserText(err error) (key string, args map[string]string, ok bool) {
+	var u *user
+	if errors.As(err, &u) && u.key != "" {
+		return u.key, u.args, true
+	}
+	return "", nil, false
 }
 
 // KindOf reports the kind of err ("" when it has none).

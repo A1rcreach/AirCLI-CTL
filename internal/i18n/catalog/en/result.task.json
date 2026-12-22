@@ -1,0 +1,3 @@
+{
+ "result.task.started": "{subject} started; its log: runtime.ext.task {id}"
+}

@@ -1,0 +1,12 @@
+{
+ "result.account.already": "User {name} is already {state}",
+ "result.account.group_created": "Group {name} created",
+ "result.account.group_deleted": "Group {name} deleted",
+ "result.account.group_member": "{op}: {group} {user}",
+ "result.account.service_created": "Service account {name} created (uid {uid}, group {group}, no login)",
+ "result.account.shell": "User {name} shell set to {shell}",
+ "result.account.sudo_granted": "Sudo granted to {name} (sudo group + sudoers drop-in)",
+ "result.account.sudo_revoked": "Sudo revoked from {name}",
+ "result.account.user_created": "{kind} user {name} created (uid {uid}, password locked; add a key with sshkey add)",
+ "result.account.user_deleted": "User {name} and home deleted"
+}

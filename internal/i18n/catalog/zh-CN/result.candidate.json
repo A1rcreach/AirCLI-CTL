@@ -1,0 +1,18 @@
+{
+ "result.candidate.blocked.interactive": "{comm} 是交互式程序",
+ "result.candidate.blocked.kernel": "内核线程",
+ "result.candidate.blocked.managed": "由 {manager} 管理",
+ "result.candidate.blocked.manager": "{comm} 是进程管理器",
+ "result.candidate.blocked.own_unit": "AirCreach 自己的 unit",
+ "result.candidate.blocked.process_missing": "进程 {pid} 不存在",
+ "result.candidate.blocked.tree": "它属于进程 {pid} 的进程树；请收养那个进程",
+ "result.candidate.blocked.unit": "它属于 {unit}；请改为收养该 unit",
+ "result.candidate.blocked.young": "它运行时间不足 {age:duration}",
+ "result.candidate.observed.argo": "Argo CD（{annotation}）",
+ "result.candidate.observed.managed_by": "{name}（{label}）",
+ "result.candidate.summary.compose": "Compose 项目：{total} 个容器中有 {running} 个在运行",
+ "result.candidate.summary.container": "{state}（{image}）",
+ "result.candidate.summary.process": "{exe}（{user}，pid {pid}）",
+ "result.candidate.summary.unit": "{active}/{sub}（{file}）",
+ "result.candidate.summary.workload": "{kind} {namespace}/{name} {ready}/{replicas} 就绪 {images}"
+}

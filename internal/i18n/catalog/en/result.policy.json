@@ -1,0 +1,4 @@
+{
+ "result.policy.role_deleted": "Role {name} deleted",
+ "result.policy.template_dismissed": "Managed template {digest} dismissed; user keeps its version in effect"
+}

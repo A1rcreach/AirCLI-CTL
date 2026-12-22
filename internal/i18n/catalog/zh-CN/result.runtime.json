@@ -1,0 +1,4 @@
+{
+ "result.runtime.ext_applied": "已应用 {runtime} {name}",
+ "result.runtime.started": "已启动 {runtime}"
+}

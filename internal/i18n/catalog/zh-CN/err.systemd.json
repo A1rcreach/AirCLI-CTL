@@ -1,0 +1,16 @@
+{
+ "err.detail.systemd.has_no_action": "systemd 没有动作 {action}",
+ "err.detail.systemd.load_error": "{detail}",
+ "err.detail.systemd.load_failed": "单元加载失败（{state}）",
+ "err.detail.systemd.malformed_journal_cursor": "journal 游标格式错误",
+ "err.detail.systemd.masked": "单元已被 mask",
+ "err.detail.systemd.no_reload": "单元没有 reload 命令（ExecReload=）",
+ "err.detail.systemd.not_a_systemd_unit_reference": "不是 systemd 单元引用",
+ "err.detail.systemd.reconnect_to_systemd": "无法重新连接 systemd",
+ "err.detail.systemd.stats_service_only": "资源采样只适用于 .service 单元",
+ "err.detail.systemd.systemd": "{detail}",
+ "err.detail.systemd.unit_keeps_no_resource_counters_resource": "单元 {unit} 没有资源计数（资源核算已关闭或它未在运行）",
+ "err.detail.systemd.unit_masked": "单元已被 mask",
+ "err.detail.systemd.unit_missing": "单元不存在",
+ "err.detail.systemd.unknown_state": "未知的单元状态 {state}"
+}

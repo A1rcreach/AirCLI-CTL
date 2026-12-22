@@ -1,0 +1,12 @@
+{
+ "result.identity.account_created": "已创建账号 {name}（角色 {held}）；用 identity passwd 设置密码",
+ "result.identity.account_created_norole": "已创建账号 {name}（无角色：只能访问自己的资源）；用 identity passwd 设置密码",
+ "result.identity.account_updated": "已更新账号 {name}",
+ "result.identity.password_set": "已为 {account} 设置密码",
+ "result.identity.session_revoked": "已撤销会话 {id}",
+ "result.identity.sessions_revoked": "已撤销 {account} 的 {n} 个会话",
+ "result.identity.signed_out": "已退出",
+ "result.identity.token_revoked": "已撤销 API 令牌 {id}",
+ "result.identity.totp_bound": "已为 {user} 绑定第二因子",
+ "result.identity.totp_removed": "已移除 {user} 的第二因子"
+}

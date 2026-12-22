@@ -1,9 +1,13 @@
-// Package i18n is the message catalog shared by the CLI, the local web
-// page and notification rendering: one embedded JSON file per locale
-// (catalog/<locale>.json, a flat key → text map). Key spaces: err.* (one
-// per API error code), cli.*, notify.* (by notification topic), web.*.
-// Texts use named placeholders, {name} or {name:kind}, filled from a map,
-// so each language may order them freely; the kind says what the value is
+// Package i18n is the backend message catalog: one directory per locale
+// (catalog/<locale>/*.json), each file a flat key → text map of one key
+// space or product module. The loader merges a locale's files into one
+// catalog; a duplicate key panics. Key spaces: err.* (one title per API
+// error code), err.detail.* (the detail of an API error), result.* (a
+// success receipt, an adoption note, a candidate reason), cli.*,
+// notify.* (by notification topic), reason.*, trace.*, setting.*.
+// Readers render a key in their own language. Texts use named
+// placeholders, {name} or {name:kind}, filled from a map, so each
+// language may order them freely; the kind says what the value is
 // (see the Kind constants) so a reader can localize it. Standard library only.
 package i18n
 
@@ -18,7 +22,7 @@ import (
 	"time"
 )
 
-//go:embed catalog/*.json
+//go:embed catalog/*/*.json
 var files embed.FS
 
 // Fallback is the locale used for keys a catalog lacks and when nothing
@@ -39,14 +43,33 @@ var catalogs = func() map[string]*Catalog {
 	}
 	m := map[string]*Catalog{}
 	for _, e := range es {
-		loc := strings.TrimSuffix(e.Name(), ".json")
-		b, err := files.ReadFile("catalog/" + e.Name())
+		if !e.IsDir() {
+			panic("i18n: catalog/" + e.Name() + " is not a locale directory")
+		}
+		loc := e.Name()
+		parts, err := files.ReadDir("catalog/" + loc)
 		if err != nil {
 			panic(err)
 		}
-		c := &Catalog{Locale: loc}
-		if err := json.Unmarshal(b, &c.messages); err != nil {
-			panic(fmt.Sprintf("i18n: catalog %s: %v", e.Name(), err))
+		c := &Catalog{Locale: loc, messages: map[string]string{}}
+		for _, p := range parts {
+			if p.IsDir() || !strings.HasSuffix(p.Name(), ".json") {
+				panic("i18n: catalog/" + loc + "/" + p.Name() + " is not a catalog file")
+			}
+			b, err := files.ReadFile("catalog/" + loc + "/" + p.Name())
+			if err != nil {
+				panic(err)
+			}
+			var chunk map[string]string
+			if err := json.Unmarshal(b, &chunk); err != nil {
+				panic(fmt.Sprintf("i18n: catalog %s/%s: %v", loc, p.Name(), err))
+			}
+			for k, v := range chunk {
+				if _, dup := c.messages[k]; dup {
+					panic(fmt.Sprintf("i18n: catalog %s: duplicate key %s", loc, k))
+				}
+				c.messages[k] = v
+			}
 		}
 		m[loc] = c
 	}

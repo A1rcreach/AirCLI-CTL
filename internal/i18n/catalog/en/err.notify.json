@@ -1,0 +1,6 @@
+{
+ "err.detail.notify.bad_topic": "Bad topic",
+ "err.detail.notify.give_1_500_notification_ids": "Give 1..500 notification ids",
+ "err.detail.notify.limit_must_be_1_200": "Limit must be 1..200",
+ "err.detail.notify.severity_info_warning_error": "Severity must be info, warning or error"
+}

@@ -1,0 +1,7 @@
+{
+ "result.system.package_installed": "已安装软件包 {package}（unit {unit}）",
+ "result.system.rekey_current": "下一把主密钥已经是当前密钥",
+ "result.system.rekey_promoted": "下一把主密钥已设为当前；{unit} 将在本次回复后重启",
+ "result.system.rekey_sealed": "下一把主密钥已密封；{unit} 将在本次回复后重启并重新密封记录",
+ "result.system.restart": "回执已记录；{unit} 将在本次回复后重启"
+}

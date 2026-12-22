@@ -1,0 +1,6 @@
+{
+ "result.sso.account_deleted": "已删除 SSO 账号 {name}",
+ "result.sso.groups_updated": "已更新 {user} 的 SSO 组",
+ "result.sso.oidc_deleted": "已删除 SSO OIDC 客户端 {name}",
+ "result.sso.session_revoked": "已撤销 SSO 会话"
+}

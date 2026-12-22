@@ -1,0 +1,4 @@
+{
+ "result.runtime.ext_applied": "{runtime} {name} applied",
+ "result.runtime.started": "{runtime} started"
+}

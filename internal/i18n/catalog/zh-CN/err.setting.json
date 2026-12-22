@@ -1,0 +1,21 @@
+{
+ "err.detail.setting.account_so_personal_settings": "{name} 没有账号，因此没有个人设置",
+ "err.detail.setting.cannot_be_locked": "{name} 不能锁定",
+ "err.detail.setting.cannot_have_a_floor": "{name} 不能设置下限",
+ "err.detail.setting.give_lock_floor_both": "{name}：请给出锁定、下限或两者",
+ "err.detail.setting.has_no_policy": "{name} 没有策略",
+ "err.detail.setting.is_a_item_not_a_one": "{name} 是 {scope} 项，不是 {want} 项",
+ "err.detail.setting.is_below_the_floor_set": "{name}：{value} 低于 {extra} 设置的下限 {floor}",
+ "err.detail.setting.is_locked_to_by": "{name} 被 {by} 锁定为 {value}",
+ "err.detail.setting.not_bool": "{key}：{value} 不是 true 或 false",
+ "err.detail.setting.not_enum": "{key}：{value} 不是 {values} 之一",
+ "err.detail.setting.not_in_range": "{key}：{value} 不在 {min}..{max} 内，步长为 {step}",
+ "err.detail.setting.not_list": "{key}：{value} 不是字符串列表",
+ "err.detail.setting.not_whole_number": "{key}：{value} 不是整数",
+ "err.detail.setting.pattern": "{key}：元素 {element} 不符合 {pattern}",
+ "err.detail.setting.repeated": "{key}：元素 {element} 重复",
+ "err.detail.setting.too_many": "{key}：有 {n} 个元素，最多 {max} 个",
+ "err.detail.setting.unknown_element": "{key}：元素 {element} 未知（可选：{values}）",
+ "err.detail.setting.unknown_kind": "{key}：未知种类 {kind}",
+ "err.detail.setting.unknown_setting_setting_catalog_lists_them": "未知设置 {setting}（setting.catalog 列出了它们）"
+}

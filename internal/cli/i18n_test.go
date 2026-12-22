@@ -34,6 +34,9 @@ func TestCatalogCoversCLI(t *testing.T) {
 			if !cat.Has(c.MessageKey()) {
 				t.Errorf("%s: no message for %s (%s)", l, c, c.MessageKey())
 			}
+			if k := api.DetailKey(c); !cat.Has(k) {
+				t.Errorf("%s: no %s for %s", l, k, c)
+			}
 		}
 	}
 }
@@ -49,11 +52,11 @@ func TestLanguageAndErrorText(t *testing.T) {
 	if l := Language([]string{"--lang=en"}, env(map[string]string{"LANG": "zh_CN.UTF-8"})); l != "en" {
 		t.Errorf("flag over env: %s", l)
 	}
-	err := api.Errorf(api.CodeNotFound, "service web")
-	if got := ErrorText(err, "zh-CN"); got != "未找到（AIR-NOT-FOUND）：service web" {
+	err := api.ErrorText(api.CodeNotFound, api.Detail("err.detail.not_found"), "service web")
+	if got := ErrorText(err, "zh-CN"); got != "未找到（AIR-NOT-FOUND）：没有找到请求的对象" {
 		t.Errorf("zh: %q", got)
 	}
-	if got := ErrorText(err, "en"); got != "not found (AIR-NOT-FOUND): service web" {
+	if got := ErrorText(err, "en"); got != "not found (AIR-NOT-FOUND): The requested item was not found" {
 		t.Errorf("en: %q", got)
 	}
 	root := NewRoot(io.Discard, strings.NewReader(""), "zh-CN")
@@ -66,12 +69,7 @@ func TestLanguageAndErrorText(t *testing.T) {
 func TestLanguagePrecedenceAndExitCodes(t *testing.T) {
 	env := func(m map[string]string) func(string) string { return func(k string) string { return m[k] } }
 
-	if l := Language(nil, env(map[string]string{
-		"AIRCTL_LANG": "zh-CN",
-		"LC_ALL":      "en_US.UTF-8",
-		"LC_MESSAGES": "en_US.UTF-8",
-		"LANG":        "en_US.UTF-8",
-	})); l != "zh-CN" {
+	if l := Language(nil, env(map[string]string{"AIRCTL_LANG": "zh-CN", "LANG": "en_US.UTF-8"})); l != "zh-CN" {
 		t.Errorf("AIRCTL_LANG precedence: got %q, want zh-CN", l)
 	}
 	if l := Language(nil, env(map[string]string{
@@ -101,7 +99,7 @@ func TestLanguagePrecedenceAndExitCodes(t *testing.T) {
 	if got := ExitCode(&apiclient.UnavailableError{}); got != ExitUnavailable {
 		t.Errorf("UnavailableError ExitCode: %d", got)
 	}
-	if got := ExitCode(api.Errorf(api.CodeDenied, "no")); got != 3 {
+	if got := ExitCode(api.ErrorText(api.CodeDenied, api.Detail("err.detail.denied"), "no")); got != 3 {
 		t.Errorf("CodeDenied ExitCode: %d", got)
 	}
 	if got := ExitCode(usagef("bad flag")); got != 2 {

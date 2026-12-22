@@ -1,0 +1,5 @@
+{
+ "result.gateway.applied": "{n} site(s) placed, loaded and health-checked",
+ "result.gateway.site_deleted": "Site {name} deleted (run gateway apply to make it effective)",
+ "result.gateway.site_stored": "Site {name} stored (run gateway apply to make it effective)"
+}

@@ -6,9 +6,7 @@
 package sshd
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"os"
 
@@ -18,6 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/sshdconf"
 )
@@ -78,9 +77,7 @@ func (m *Module) Intents() []api.Intent { return []api.Intent{api.IntentSshdFrag
 
 func fragment(s api.Step) (api.SshdFragment, error) {
 	var f api.SshdFragment
-	d := json.NewDecoder(bytes.NewReader(s.Payload))
-	d.DisallowUnknownFields()
-	if err := d.Decode(&f); err != nil {
+	if err := jsonstrict.Decode(s.Payload, &f); err != nil {
 		return f, fault.User(fault.Invalid, "err.detail.plan.payload", nil, "payload: %v", err)
 	}
 	return f, nil

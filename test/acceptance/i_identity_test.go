@@ -34,7 +34,11 @@ func TestI_LoginLockoutAndTOTP(t *testing.T) {
 	if err := linkLogin(t, user, pw, ""); err != nil {
 		t.Fatalf("login: %v", err)
 	}
-	for i := int64(0); i < setting.IntValue((&identity.Module{}).Settings().Default(identity.LoginMaxFailures)); i++ {
+	maxFail, err := setting.IntValue((&identity.Module{}).Settings().Default(identity.LoginMaxFailures))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := int64(0); i < maxFail; i++ {
 		_ = linkLogin(t, user, "wrong password", "")
 	}
 	if err := linkLogin(t, user, pw, ""); err == nil || lastLoginReason(t) != "login-locked" {

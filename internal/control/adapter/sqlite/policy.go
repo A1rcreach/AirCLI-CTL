@@ -9,6 +9,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // ---- policy: roles, versions, grants, template notice, authz revision ----
@@ -125,7 +126,7 @@ func (t *txn) versions(where string, args ...any) ([]policy.Version, error) {
 		if err := rows.Scan(&v.Role, &v.Version, &rules, &v.Digest, &v.Source, &v.TemplateDigest, &v.CreatedBy, &v.CreatedAt); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(rules), &v.Rules); err != nil {
+		if err := jsonstrict.Decode([]byte(rules), &v.Rules); err != nil {
 			return nil, fmt.Errorf("role %s version %d: %w", v.Role, v.Version, err)
 		}
 		out = append(out, v)
@@ -189,10 +190,10 @@ func (t *txn) TemplateNotice() (policy.TemplateNotice, error) {
 	if err != nil {
 		return n, err
 	}
-	if err := json.Unmarshal([]byte(added), &n.Added); err != nil {
+	if err := jsonstrict.Decode([]byte(added), &n.Added); err != nil {
 		return n, err
 	}
-	return n, json.Unmarshal([]byte(dropped), &n.Dropped)
+	return n, jsonstrict.Decode([]byte(dropped), &n.Dropped)
 }
 
 func (t *txn) PutTemplateNotice(n policy.TemplateNotice) error {
@@ -215,7 +216,7 @@ func scanGrant(sc interface{ Scan(...any) error }) (policy.Grant, error) {
 	if err != nil {
 		return g, err
 	}
-	if err := json.Unmarshal([]byte(rules), &g.Rules); err != nil {
+	if err := jsonstrict.Decode([]byte(rules), &g.Rules); err != nil {
 		return g, err
 	}
 	return g, nil

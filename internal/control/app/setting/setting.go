@@ -20,6 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // Repo is the module's view of a transaction.
@@ -150,30 +151,50 @@ func paramKey(p any) string {
 // the default while nobody changed it. It reads the database every time.
 func (m *Module) Int(ctx context.Context, key ds.Key) (int64, error) {
 	v, err := m.system(ctx, key, ds.Int)
-	return ds.IntValue(v), err
+	if err != nil {
+		return 0, err
+	}
+	return ds.IntValue(v)
 }
 
 // Bool returns the current value of a system bool item: the stored one, or
 // the default while nobody changed it.
 func (m *Module) Bool(ctx context.Context, key ds.Key) (bool, error) {
 	v, err := m.system(ctx, key, ds.Bool)
-	return v == "true", err
+	if err != nil {
+		return false, err
+	}
+	var b bool
+	if err := jsonstrict.Decode([]byte(v), &b); err != nil {
+		return false, err
+	}
+	return b, nil
 }
 
 // Enum returns the current value of a system enum item.
 func (m *Module) Enum(ctx context.Context, key ds.Key) (string, error) {
 	v, err := m.system(ctx, key, ds.Enum)
+	if err != nil {
+		return "", err
+	}
 	var s string
-	_ = json.Unmarshal([]byte(v), &s)
-	return s, err
+	if err := jsonstrict.Decode([]byte(v), &s); err != nil {
+		return "", err
+	}
+	return s, nil
 }
 
 // List returns the current value of a system list item.
 func (m *Module) List(ctx context.Context, key ds.Key) ([]string, error) {
 	v, err := m.system(ctx, key, ds.List)
+	if err != nil {
+		return nil, err
+	}
 	out := []string{}
-	_ = json.Unmarshal([]byte(v), &out)
-	return out, err
+	if err := jsonstrict.Decode([]byte(v), &out); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 // system reads the canonical value of a system item of kind: the stored
@@ -188,7 +209,11 @@ func (m *Module) system(ctx context.Context, key ds.Key, kind ds.Kind) (string, 
 		rows, err := r.ListSystemSettings()
 		for _, s := range rows {
 			if s.Key == string(key) {
-				v = s.Value
+				checked, cerr := d.Check(s.Value)
+				if cerr != nil {
+					return cerr
+				}
+				v = checked
 			}
 		}
 		return err
@@ -256,7 +281,7 @@ func policyOf(p port.SettingLock, ok bool) *ds.Policy {
 }
 
 // effective is every user item's value in force for the state's account.
-func (m *Module) effective(st state) map[string]json.RawMessage {
+func (m *Module) effective(st state) (map[string]json.RawMessage, error) {
 	out := map[string]json.RawMessage{}
 	for _, d := range m.reg.All() {
 		if d.Scope != ds.Account {
@@ -264,12 +289,20 @@ func (m *Module) effective(st state) map[string]json.RawMessage {
 		}
 		var v *string
 		if s, ok := st.values[string(d.Key)]; ok {
-			v = &s
+			checked, err := d.Check(s)
+			if err != nil {
+				return nil, err
+			}
+			v = &checked
 		}
 		p, ok := st.policies[string(d.Key)]
-		out[string(d.Key)] = json.RawMessage(ds.Effective(d, v, policyOf(p, ok)))
+		got, err := ds.Effective(d, v, policyOf(p, ok))
+		if err != nil {
+			return nil, err
+		}
+		out[string(d.Key)] = json.RawMessage(got)
 	}
-	return out
+	return out, nil
 }
 
 func apiPolicy(p port.SettingLock) api.SettingLock {
@@ -289,14 +322,22 @@ func (m *Module) show(c *module.Call) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
+	eff, err := m.effective(st)
+	if err != nil {
+		return nil, err
+	}
 	res := api.SettingShowResult{Account: c.Caller.User, CatalogDigest: m.catalog.Digest, Revision: st.revision,
-		Values: map[string]json.RawMessage{}, Locks: map[string]api.SettingLock{}, Effective: m.effective(st), SystemEffective: map[string]json.RawMessage{}}
+		Values: map[string]json.RawMessage{}, Locks: map[string]api.SettingLock{}, Effective: eff, SystemEffective: map[string]json.RawMessage{}}
 	for _, d := range m.reg.All() {
 		k := string(d.Key)
 		switch {
 		case d.Scope == ds.Account:
 			if v, ok := st.values[k]; ok {
-				res.Values[k] = json.RawMessage(v)
+				checked, err := d.Check(v)
+				if err != nil {
+					return nil, err
+				}
+				res.Values[k] = json.RawMessage(checked)
 			}
 			if p, ok := st.policies[k]; ok {
 				res.Locks[k] = apiPolicy(p)
@@ -304,7 +345,11 @@ func (m *Module) show(c *module.Call) (any, error) {
 		case d.Public:
 			v := d.Default
 			if s, ok := st.system[k]; ok {
-				v = s.Value
+				checked, err := d.Check(s.Value)
+				if err != nil {
+					return nil, err
+				}
+				v = checked
 			}
 			res.SystemEffective[k] = json.RawMessage(v)
 		}
@@ -328,8 +373,15 @@ func (m *Module) own(c *module.Call, change func(r Repo) error) (any, error) {
 			return err
 		}
 		st, err := m.read(r, c.Caller.User)
-		res = api.SettingWriteResult{Revision: st.revision, Effective: m.effective(st)}
-		return err
+		if err != nil {
+			return err
+		}
+		eff, err := m.effective(st)
+		if err != nil {
+			return err
+		}
+		res = api.SettingWriteResult{Revision: st.revision, Effective: eff}
+		return nil
 	})
 	return res, err
 }
@@ -370,12 +422,16 @@ func (m *Module) reset(c *module.Call) (any, error) {
 	return m.own(c, func(r Repo) error { return r.DeleteUserSettings(c.Caller.User, p.Keys) })
 }
 
-func (m *Module) systemValue(d ds.Desc, s port.SystemSetting, ok bool) api.SystemSettingValue {
+func (m *Module) systemValue(d ds.Desc, s port.SystemSetting, ok bool) (api.SystemSettingValue, error) {
 	v := api.SystemSettingValue{Key: string(d.Key), Current: json.RawMessage(d.Default), Default: json.RawMessage(d.Default)}
 	if ok {
-		v.Current, v.UpdatedBy, v.UpdatedAt = json.RawMessage(s.Value), s.UpdatedBy, s.UpdatedAt
+		checked, err := d.Check(s.Value)
+		if err != nil {
+			return v, err
+		}
+		v.Current, v.UpdatedBy, v.UpdatedAt = json.RawMessage(checked), s.UpdatedBy, s.UpdatedAt
 	}
-	return v
+	return v, nil
 }
 
 func (m *Module) systemShow(c *module.Call) (any, error) {
@@ -393,7 +449,11 @@ func (m *Module) systemShow(c *module.Call) (any, error) {
 	for _, d := range m.reg.All() {
 		if d.Scope == ds.System {
 			s, ok := rows[string(d.Key)]
-			res.Items = append(res.Items, m.systemValue(d, s, ok))
+			item, err := m.systemValue(d, s, ok)
+			if err != nil {
+				return nil, err
+			}
+			res.Items = append(res.Items, item)
 		}
 	}
 	return res, nil
@@ -413,7 +473,7 @@ func (m *Module) systemSet(c *module.Call) (any, error) {
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutSystemSetting(row) }); err != nil {
 		return nil, err
 	}
-	return m.systemValue(d, row, true), nil
+	return m.systemValue(d, row, true)
 }
 
 func (m *Module) policySet(c *module.Call) (any, error) {

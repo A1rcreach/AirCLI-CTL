@@ -13,6 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqliteopen"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlwhere"
 
@@ -149,7 +150,7 @@ func scanAudit(sc interface{ Scan(...any) error }) (audit.Record, error) {
 	err := sc.Scan(&r.Seq, &r.TS, &r.Phase, &r.RequestID, &r.Account, &r.Via, &r.Op, &r.Target, &r.Request, &r.Body, &r.Decision, &r.Rule, &r.Detail,
 		&r.Outcome, &r.Code, &r.ExecSeq, &r.ReasonCode, &roles, &r.AuthzRevision, &r.PrevHash, &r.Hash)
 	if err == nil {
-		err = json.Unmarshal([]byte(roles), &r.Roles)
+		err = jsonstrict.Decode([]byte(roles), &r.Roles)
 	}
 	return r, err
 }
@@ -259,7 +260,7 @@ func scanDrift(sc interface{ Scan(...any) error }) (reconcile.State, error) {
 	if err := sc.Scan(&st.Service, &st.Fingerprint, &raw, &st.Since, &st.CheckedAt, &st.Phase, &st.PhaseSince); err != nil {
 		return st, err
 	}
-	if err := json.Unmarshal([]byte(raw), &st.Drift); err != nil {
+	if err := jsonstrict.Decode([]byte(raw), &st.Drift); err != nil {
 		return st, fmt.Errorf("reconcile_drift %s: %w", st.Service, err)
 	}
 	return st, nil

@@ -2,13 +2,13 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 func apiRemapsToDomain(in []api.NodeRestoreRemap) []svc.RestoreRemap {
@@ -60,7 +60,7 @@ func (m *Module) loadRemapsSidecar(ctx context.Context, service, archive string)
 		return empty, fault.User(fault.Internal, "err.detail.service.remaps_sidecar_larger_than_one_chunk", nil, "remaps sidecar larger than one chunk")
 	}
 	var side dn.RemapsSidecar
-	if err := json.Unmarshal(raw, &side); err != nil {
+	if err := jsonstrict.Decode(raw, &side); err != nil {
 		return empty, fault.User(fault.Invalid, "err.detail.service.remaps_sidecar", nil, "remaps sidecar: %v", err)
 	}
 	return remapsSidecarInfo{

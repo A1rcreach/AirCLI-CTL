@@ -16,6 +16,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/composeyaml"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -572,7 +573,7 @@ func (b *Backend) composeAct(ctx context.Context, project string, params []byte)
 // composeUndoWrite puts the file back as it was.
 func (b *Backend) composeUndoWrite(undo []byte) error {
 	var u composeUndo
-	if err := json.Unmarshal(undo, &u); err != nil {
+	if err := jsonstrict.Decode(undo, &u); err != nil {
 		return err
 	}
 	if b.Files == nil {

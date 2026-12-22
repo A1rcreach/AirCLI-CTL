@@ -9,7 +9,6 @@ package audit
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -20,6 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -90,7 +90,11 @@ func (m *Module) Settle(ctx context.Context) (int, error) {
 			res := in
 			res.Phase, res.Body, res.Outcome, res.Code = audit.Result, "", "error", string(api.CodeInterrupted)
 			res.Detail = "interrupted: the host agent stopped while the request ran"
-			if op, ok := planOp(r, in); ok {
+			op, ok, err := planOp(r, in)
+			if err != nil {
+				return err
+			}
+			if ok {
 				res.OpID = op.ID
 				if op.State == "committed" {
 					res.Outcome, res.Code, res.Detail = "ok", "", in.Detail
@@ -110,18 +114,25 @@ func (m *Module) Settle(ctx context.Context) (int, error) {
 
 // planOp finds the journal operation of a plan.apply intent by the plan's
 // idempotency key (kept in the intent's redacted body).
-func planOp(r Repo, in audit.Entry) (port.Operation, bool) {
+func planOp(r Repo, in audit.Entry) (port.Operation, bool, error) {
 	if in.Op != string(api.OpPlanApply) {
-		return port.Operation{}, false
+		return port.Operation{}, false, nil
 	}
 	var body struct {
+		Op     api.Op   `json:"op"`
 		Params api.Plan `json:"params"`
 	}
-	if json.Unmarshal([]byte(in.Body), &body) != nil || body.Params.Key == "" {
-		return port.Operation{}, false
+	if err := jsonstrict.Decode([]byte(in.Body), &body); err != nil {
+		return port.Operation{}, false, err
+	}
+	if body.Op != api.OpPlanApply || body.Params.Key == "" {
+		return port.Operation{}, false, fmt.Errorf("plan.apply audit body is not a plan.apply document")
 	}
 	op, err := r.OpByKey(body.Params.Key)
-	return op, err == nil
+	if err != nil {
+		return port.Operation{}, false, nil
+	}
+	return op, true, nil
 }
 
 // PlanSeq is the seq of the audit record of the plan.apply request that

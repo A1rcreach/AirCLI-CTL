@@ -9,6 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/sso"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 func (t *txn) SSOAccountGet(username string) (sso.Account, bool, error) {
@@ -24,7 +25,7 @@ func (t *txn) SSOAccountGet(username string) (sso.Account, bool, error) {
 		return sso.Account{}, false, err
 	}
 	a.Disabled = disabled != 0
-	if err := json.Unmarshal([]byte(groupsJSON), &a.Groups); err != nil {
+	if err := jsonstrict.Decode([]byte(groupsJSON), &a.Groups); err != nil {
 		return sso.Account{}, false, err
 	}
 	return a, true, nil
@@ -58,7 +59,7 @@ func (t *txn) SSOAccountList() ([]sso.Account, error) {
 			return nil, err
 		}
 		a.Disabled = disabled != 0
-		if err := json.Unmarshal([]byte(groupsJSON), &a.Groups); err != nil {
+		if err := jsonstrict.Decode([]byte(groupsJSON), &a.Groups); err != nil {
 			return nil, err
 		}
 		out = append(out, a)
@@ -82,7 +83,7 @@ func (t *txn) SSOSessionGet(idHash string) (sso.Session, bool, error) {
 	if err != nil {
 		return sso.Session{}, false, err
 	}
-	if err := json.Unmarshal([]byte(groupsJSON), &s.Groups); err != nil {
+	if err := jsonstrict.Decode([]byte(groupsJSON), &s.Groups); err != nil {
 		return sso.Session{}, false, err
 	}
 	return s, true, nil
@@ -114,7 +115,7 @@ func (t *txn) SSOSessionList() ([]sso.Session, error) {
 		if err := rows.Scan(&s.IDHash, &s.Username, &groupsJSON, &s.ExpiresAt, &s.CreatedAt); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(groupsJSON), &s.Groups); err != nil {
+		if err := jsonstrict.Decode([]byte(groupsJSON), &s.Groups); err != nil {
 			return nil, err
 		}
 		out = append(out, s)
@@ -218,7 +219,7 @@ func scanSSOOIDCClient(sc interface{ Scan(...any) error }) (port.SSOOIDCClient, 
 	if err := sc.Scan(&c.ID, &c.SignAlg, &c.SecretSHA256, &uris, &c.Note, &c.CreatedBy, &c.CreatedAt); err != nil {
 		return c, err
 	}
-	return c, json.Unmarshal([]byte(uris), &c.RedirectURIs)
+	return c, jsonstrict.Decode([]byte(uris), &c.RedirectURIs)
 }
 
 func (t *txn) ListSSOOIDCClients() ([]port.SSOOIDCClient, error) {

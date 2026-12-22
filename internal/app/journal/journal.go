@@ -21,6 +21,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -86,7 +87,7 @@ func Compensate[P any](j *Journal, kind string, fn func(ctx context.Context, p P
 	}
 	j.compensators[kind] = func(ctx context.Context, raw json.RawMessage) error {
 		var p P
-		if err := json.Unmarshal(raw, &p); err != nil {
+		if err := jsonstrict.Decode(raw, &p); err != nil {
 			return fmt.Errorf("decode %s payload: %w", kind, err)
 		}
 		return fn(ctx, p)
@@ -109,7 +110,7 @@ type Recoverer struct {
 	// every other unfinished operation is decided (it may look at their
 	// outcome) and before this one is rolled back: a crash between the
 	// two settles it again, so Settle must notice its own earlier report.
-	Settle func(ctx context.Context, op port.Operation)
+	Settle func(ctx context.Context, op port.Operation) error
 }
 
 // Scope is a module's view of the journal: Begin's check and the changes
@@ -455,7 +456,7 @@ func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 			continue
 		}
 		o := &Op{j: j, rec: rec}
-		if err := json.Unmarshal([]byte(rec.Undo), &o.undo); err != nil {
+		if err := jsonstrict.Decode([]byte(rec.Undo), &o.undo); err != nil {
 			rep.Failed = append(rep.Failed, rec.ID)
 			continue
 		}
@@ -482,9 +483,12 @@ func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 		rep.RolledBack = append(rep.RolledBack, rec.ID)
 	}
 	for _, rec := range settle {
-		j.recoverers[rec.Type].Settle(ctx, rec)
+		if err := j.recoverers[rec.Type].Settle(ctx, rec); err != nil {
+			rep.Failed = append(rep.Failed, rec.ID)
+			continue
+		}
 		o := &Op{j: j, rec: rec}
-		if err := json.Unmarshal([]byte(rec.Undo), &o.undo); err != nil {
+		if err := jsonstrict.Decode([]byte(rec.Undo), &o.undo); err != nil {
 			rep.Failed = append(rep.Failed, rec.ID)
 			continue
 		}

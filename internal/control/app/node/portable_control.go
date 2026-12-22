@@ -11,6 +11,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // ControlPortable extracts and applies portable objects from the local control DB.
@@ -97,7 +98,7 @@ func (p *ControlPortable) Apply(ctx context.Context, payload dn.PortablePayload,
 		switch o.Kind {
 		case "role_template":
 			var body roleTemplateBody
-			if err := json.Unmarshal(o.Body, &body); err != nil {
+			if err := jsonstrict.Decode(o.Body, &body); err != nil {
 				return err
 			}
 			err := p.Policy.Write(ctx, func(repo port.PolicyRepo) error {
@@ -124,7 +125,7 @@ func (p *ControlPortable) Apply(ctx context.Context, payload dn.PortablePayload,
 			}
 		case "setting_policy":
 			var row port.SettingLock
-			if err := json.Unmarshal(o.Body, &row); err != nil {
+			if err := jsonstrict.Decode(o.Body, &row); err != nil {
 				return err
 			}
 			if err := p.Setting.Write(ctx, func(repo port.SettingRepo) error {
@@ -134,7 +135,7 @@ func (p *ControlPortable) Apply(ctx context.Context, payload dn.PortablePayload,
 			}
 		case "gateway_site_def":
 			var site gateway.Site
-			if err := json.Unmarshal(o.Body, &site); err != nil {
+			if err := jsonstrict.Decode(o.Body, &site); err != nil {
 				return err
 			}
 			if err := p.Gateway.Write(ctx, func(repo port.GatewayRepo) error {

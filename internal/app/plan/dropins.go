@@ -1,9 +1,7 @@
 package plan
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -15,6 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -59,9 +58,7 @@ func (d *DropIns) Intents() []api.Intent {
 
 func dropIn(s api.Step) (api.UnitDropin, error) {
 	var p api.UnitDropin
-	dec := json.NewDecoder(bytes.NewReader(s.Payload))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&p); err != nil {
+	if err := jsonstrict.Decode(s.Payload, &p); err != nil {
 		return p, fault.User(fault.Invalid, "err.detail.plan.payload", nil, "payload: %v", err)
 	}
 	return p, nil

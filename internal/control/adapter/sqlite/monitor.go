@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 func (t *txn) OpenFindingKeys() (map[string]bool, error) {
@@ -195,7 +196,7 @@ func (t *txn) TakeScanReport(scanID string) (port.ScanSummary, []byte, bool, err
 			return s, nil, false, err
 		}
 		var part []json.RawMessage
-		if err := json.Unmarshal(b, &part); err != nil {
+		if err := jsonstrict.Decode(b, &part); err != nil {
 			return s, nil, false, err
 		}
 		all = append(all, part...)

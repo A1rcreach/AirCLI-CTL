@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -598,13 +599,13 @@ func (b *Backend) ExtUndo(ctx context.Context, r *spi.Ref, name string, undo []b
 		return err
 	case extRecreate:
 		var u recreateUndo
-		if err := json.Unmarshal(undo, &u); err != nil {
+		if err := jsonstrict.Decode(undo, &u); err != nil {
 			return err
 		}
 		return b.restore(ctx, u)
 	case extCreate:
 		var u createUndo
-		if err := json.Unmarshal(undo, &u); err != nil {
+		if err := jsonstrict.Decode(undo, &u); err != nil {
 			return err
 		}
 		a, err := b.inspect(ctx, u.Name)

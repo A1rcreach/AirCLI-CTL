@@ -32,6 +32,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
@@ -134,7 +135,7 @@ func (c *CA) records() ([]Issued, error) {
 		return nil, err
 	}
 	var out []Issued
-	if err := json.Unmarshal(raw, &out); err != nil {
+	if err := jsonstrict.Decode(raw, &out); err != nil {
 		return nil, fmt.Errorf("link CA record: %w", err)
 	}
 	c.cached, c.cachedAt = out, &fi

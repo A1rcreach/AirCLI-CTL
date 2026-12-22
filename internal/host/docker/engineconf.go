@@ -15,6 +15,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
@@ -450,7 +451,7 @@ func (b *Backend) restoreDaemon(ctx context.Context, f daemonFile) error {
 // engineUndo takes engine.set back.
 func (b *Backend) engineUndo(ctx context.Context, undo []byte) error {
 	var f daemonFile
-	if err := json.Unmarshal(undo, &f); err != nil {
+	if err := jsonstrict.Decode(undo, &f); err != nil {
 		return err
 	}
 	return b.restoreDaemon(ctx, f)

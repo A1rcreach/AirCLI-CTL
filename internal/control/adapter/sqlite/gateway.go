@@ -9,6 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 func (t *txn) ListSites() ([]gateway.Site, error) {
@@ -24,7 +25,7 @@ func (t *txn) ListSites() ([]gateway.Site, error) {
 			return nil, err
 		}
 		var s gateway.Site
-		if err := json.Unmarshal([]byte(raw), &s); err != nil {
+		if err := jsonstrict.Decode([]byte(raw), &s); err != nil {
 			return nil, fmt.Errorf("gateway site: %w", err)
 		}
 		out = append(out, s)
@@ -42,7 +43,7 @@ func (t *txn) GetSite(name string) (gateway.Site, error) {
 		return gateway.Site{}, err
 	}
 	var s gateway.Site
-	return s, json.Unmarshal([]byte(raw), &s)
+	return s, jsonstrict.Decode([]byte(raw), &s)
 }
 
 func (t *txn) PutSite(s gateway.Site, at int64) error {
@@ -77,7 +78,7 @@ func (t *txn) Applied() ([]gateway.Site, bool, error) {
 		return nil, false, err
 	}
 	var sites []gateway.Site
-	if err := json.Unmarshal([]byte(raw), &sites); err != nil {
+	if err := jsonstrict.Decode([]byte(raw), &sites); err != nil {
 		return nil, false, fmt.Errorf("gateway applied sites: %w", err)
 	}
 	return sites, true, nil

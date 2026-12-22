@@ -8,6 +8,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/cert"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 const certCols = `name, source, domains, issuer, not_before, not_after, fingerprint, chain, notified_for, renew_after`
@@ -18,7 +19,7 @@ func scanCert(row interface{ Scan(...any) error }) (cert.Cert, error) {
 	if err := row.Scan(&c.Name, &c.Source, &domains, &c.Issuer, &c.NotBefore, &c.NotAfter, &c.Fingerprint, &c.Chain, &c.NotifiedFor, &c.RenewAfter); err != nil {
 		return c, err
 	}
-	return c, json.Unmarshal([]byte(domains), &c.Domains)
+	return c, jsonstrict.Decode([]byte(domains), &c.Domains)
 }
 
 func (t *txn) ListCerts() ([]cert.Cert, error) {

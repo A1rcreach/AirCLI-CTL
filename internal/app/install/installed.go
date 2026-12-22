@@ -1,11 +1,11 @@
 package install
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"path"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -124,9 +124,7 @@ func ParseInstalled(b []byte) (Installed, error) {
 		}
 	}
 	var in Installed
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&in); err != nil {
+	if err := jsonstrict.Decode(b, &in); err != nil {
 		return Installed{}, err
 	}
 	return in, in.Validate()

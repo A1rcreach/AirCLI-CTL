@@ -84,7 +84,11 @@ func (m *Module) Run(ctx context.Context) {
 
 // fallback is the configured period (the default when it cannot be read).
 func (m *Module) fallback(ctx context.Context) time.Duration {
-	v := setting.IntValue(m.Settings().Default(FallbackSeconds))
+	v, err := setting.IntValue(m.Settings().Default(FallbackSeconds))
+	if err != nil {
+		m.logErr("reconcile fallback default", "err", err)
+		v = 60
+	}
 	if m.Values != nil {
 		got, err := m.Values.Int(ctx, FallbackSeconds)
 		if err != nil {

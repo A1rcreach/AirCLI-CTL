@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -360,13 +361,13 @@ func (b *Backend) objUndo(ctx context.Context, r *spi.Ref, name string, undo []b
 	switch name {
 	case extNetworkCreate:
 		var u networkName
-		if err := json.Unmarshal(undo, &u); err != nil {
+		if err := jsonstrict.Decode(undo, &u); err != nil {
 			return err
 		}
 		return ok(b.api().call(ctx, http.MethodDelete, netPath(u.Network, ""), nil, nil, ActTimeout, 64<<10, nil))
 	case extVolumeCreate:
 		var u volumeName
-		if err := json.Unmarshal(undo, &u); err != nil {
+		if err := jsonstrict.Decode(undo, &u); err != nil {
 			return err
 		}
 		return ok(b.api().call(ctx, http.MethodDelete, volPath(u.Volume), nil, nil, ActTimeout, 64<<10, nil))
@@ -376,7 +377,7 @@ func (b *Backend) objUndo(ctx context.Context, r *spi.Ref, name string, undo []b
 			return err
 		}
 		var u networkConnect
-		if err := json.Unmarshal(undo, &u); err != nil {
+		if err := jsonstrict.Decode(undo, &u); err != nil {
 			return err
 		}
 		return ok(b.connect(ctx, c.ID, name == extNetworkDisconnect, u))

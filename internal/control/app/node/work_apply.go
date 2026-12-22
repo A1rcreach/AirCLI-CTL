@@ -9,6 +9,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/platsign"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
@@ -80,7 +81,7 @@ func (m *Module) ExecuteWork(ctx context.Context, item api.NodeWorkItem) (ok boo
 			return false, "", "", "portable store not configured"
 		}
 		var meta dn.SyncMeta
-		if err := json.Unmarshal([]byte(item.MetaJSON), &meta); err != nil {
+		if err := jsonstrict.Decode([]byte(item.MetaJSON), &meta); err != nil {
 			return false, "", "", err.Error()
 		}
 		payload, err := m.Portable.Extract(ctx, meta.Objects)
@@ -97,11 +98,14 @@ func (m *Module) ExecuteWork(ctx context.Context, item api.NodeWorkItem) (ok boo
 			return false, "", "", "portable store not configured"
 		}
 		var meta dn.SyncMeta
-		if err := json.Unmarshal([]byte(item.MetaJSON), &meta); err != nil {
+		if err := jsonstrict.Decode([]byte(item.MetaJSON), &meta); err != nil {
 			return false, "", "", err.Error()
 		}
+		if item.PayloadJSON == "" {
+			return false, "", "", "payload not written"
+		}
 		var payload dn.PortablePayload
-		if err := json.Unmarshal([]byte(item.PayloadJSON), &payload); err != nil {
+		if err := jsonstrict.Decode([]byte(item.PayloadJSON), &payload); err != nil {
 			return false, "", "", err.Error()
 		}
 		if err := m.Portable.Apply(ctx, payload, meta.Conflict); err != nil {
@@ -113,7 +117,7 @@ func (m *Module) ExecuteWork(ctx context.Context, item api.NodeWorkItem) (ok boo
 			return false, "", "", "archive store not configured"
 		}
 		var meta dn.RestoreMeta
-		if err := json.Unmarshal([]byte(item.MetaJSON), &meta); err != nil {
+		if err := jsonstrict.Decode([]byte(item.MetaJSON), &meta); err != nil {
 			return false, "", "", err.Error()
 		}
 		if err := m.Archives.AbortStagedRestore(ctx, meta.ServiceName, meta.Archive); err != nil {
@@ -142,7 +146,7 @@ func (m *Module) ApplyDesired(ctx context.Context, nodeID string, env api.NodeDe
 		return 0, err
 	}
 	var steps []api.Step
-	if err := json.Unmarshal([]byte(env.IntentsJSON), &steps); err != nil {
+	if err := jsonstrict.Decode([]byte(env.IntentsJSON), &steps); err != nil {
 		return 0, fault.User(fault.Invalid, "err.detail.node.intents_json_step_array", nil, "intents_json must be a step array")
 	}
 	if m.Plans == nil {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
 )
 
@@ -22,10 +23,10 @@ func scanService(sc interface{ Scan(...any) error }) (service.Record, error) {
 		}
 		return r, err
 	}
-	if err := json.Unmarshal([]byte(spec), &r.Spec); err != nil {
+	if err := jsonstrict.Decode([]byte(spec), &r.Spec); err != nil {
 		return r, fmt.Errorf("corrupt spec for %s: %w", name, err)
 	}
-	if err := json.Unmarshal([]byte(mon), &r.Monitor); err != nil {
+	if err := jsonstrict.Decode([]byte(mon), &r.Monitor); err != nil {
 		return r, fmt.Errorf("corrupt monitor for %s: %w", name, err)
 	}
 	if r.Spec.Name != name || r.Spec.Home != home || r.Spec.Group != grp || string(r.Spec.Runtime.Kind) != runtime {

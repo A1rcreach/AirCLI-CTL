@@ -7,7 +7,6 @@ package plan
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -19,6 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // Contract declares the module to the composition root.
@@ -213,7 +213,10 @@ func (m *Module) run(ctx context.Context, op *journal.Op, by map[api.Intent]Exec
 // effect; every other plan rolls back.
 func (m *Module) verify(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
 	var p api.Plan
-	if err := json.Unmarshal([]byte(op.Plan), &p); err != nil || len(p.Steps) != 1 {
+	if err := jsonstrict.Decode([]byte(op.Plan), &p); err != nil {
+		return false, journal.Change{}, err
+	}
+	if len(p.Steps) != 1 {
 		return false, journal.Change{}, nil
 	}
 	e, ok := m.executors()[p.Steps[0].Intent]

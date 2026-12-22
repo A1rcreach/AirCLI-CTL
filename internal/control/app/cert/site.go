@@ -20,6 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
@@ -110,7 +111,7 @@ func (m *Module) commit(c *module.Call, ch change, name string, steps ...api.Ste
 // is not applied again.
 func (m *Module) Finish(ctx context.Context, requestID string, data []byte) error {
 	var ch change
-	if err := json.Unmarshal(data, &ch); err != nil {
+	if err := jsonstrict.Decode(data, &ch); err != nil {
 		return err
 	}
 	installed := ""

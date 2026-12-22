@@ -13,6 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -250,7 +251,7 @@ func (m *Module) Revocations() Revocations { return Revocations{m} }
 func (f Revocations) Finish(ctx context.Context, requestID string, data []byte) error {
 	m := f.m
 	var ev api.CertRevoked
-	if err := json.Unmarshal(data, &ev); err != nil {
+	if err := jsonstrict.Decode(data, &ev); err != nil {
 		return err
 	}
 	if err := m.Store.Read(ctx, func(r Repo) error { _, err := r.GetPending(requestID); return err }); errors.Is(err, fault.NotFound) {

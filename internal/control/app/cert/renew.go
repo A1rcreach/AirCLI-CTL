@@ -50,7 +50,11 @@ func (m *Module) Scan(ctx context.Context) {
 	days, err := m.Values.Int(ctx, NoticeDays)
 	if err != nil {
 		m.log().Warn("certificate scan: setting unreadable, using the default", "err", err)
-		days = setting.IntValue(m.Settings().Default(NoticeDays))
+		days, err = setting.IntValue(m.Settings().Default(NoticeDays))
+		if err != nil {
+			m.log().Error("certificate scan: default unreadable", "err", err)
+			return
+		}
 	}
 	var certs []dcert.Cert
 	if err := m.Store.Read(ctx, func(r Repo) error {

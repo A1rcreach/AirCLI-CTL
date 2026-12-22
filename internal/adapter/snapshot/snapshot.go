@@ -4,7 +4,6 @@
 package snapshot
 
 import (
-	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,6 +14,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
@@ -171,9 +171,7 @@ func (s *Store) Load(id string) (*port.Manifest, error) {
 		return nil, err
 	}
 	var m port.Manifest
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&m); err != nil {
+	if err := jsonstrict.Decode(b, &m); err != nil {
 		return nil, fmt.Errorf("snapshot %s: %w", id, err)
 	}
 	return &m, nil

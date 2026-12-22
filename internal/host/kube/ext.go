@@ -13,6 +13,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -496,7 +497,7 @@ func (b *Backend) ExtUndo(ctx context.Context, r *spi.Ref, name string, undo []b
 		return unknown(name)
 	}
 	var u scaleParams
-	if err := json.Unmarshal(undo, &u); err != nil {
+	if err := jsonstrict.Decode(undo, &u); err != nil {
 		return err
 	}
 	k, c, err := b.object(r, name)

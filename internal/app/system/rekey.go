@@ -10,6 +10,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -185,7 +186,7 @@ func (p promised) Outcomes(work json.RawMessage) []string { return p.m.restart()
 func (p promised) Interrupted(ctx context.Context, work json.RawMessage, receipt string) {
 	r := p.m.restart()
 	var op api.Op
-	if json.Unmarshal(work, &op) == nil && (op == api.OpSystemControlRekey || op == api.OpSystemControlRekeyPromote) {
+	if jsonstrict.Decode(work, &op) == nil && (op == api.OpSystemControlRekey || op == api.OpSystemControlRekeyPromote) {
 		r.Unfinished = api.NotifyBody(api.EventControlRestartFailed) + "_rekey"
 	}
 	r.Interrupted(ctx, work, receipt)

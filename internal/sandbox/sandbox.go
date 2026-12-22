@@ -11,8 +11,6 @@
 package sandbox
 
 import (
-	"bytes"
-	"encoding/json"
 	"fmt"
 	"path"
 	"runtime"
@@ -22,6 +20,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // Policy is everything a confined program may touch; the rest of the
@@ -54,9 +53,7 @@ func (p Policy) Check() error {
 // ParsePolicy strictly decodes a policy (sandbox-exec's --policy).
 func ParsePolicy(b []byte) (Policy, error) {
 	var p Policy
-	dec := json.NewDecoder(bytes.NewReader(b))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&p); err != nil {
+	if err := jsonstrict.Decode(b, &p); err != nil {
 		return p, fault.User(fault.Invalid, "err.detail.host.sandbox_policy", nil, "sandbox policy: %v", err)
 	}
 	return p, p.Check()

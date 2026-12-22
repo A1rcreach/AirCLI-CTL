@@ -27,6 +27,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 type Repo = port.MonitorRepo
@@ -156,7 +157,7 @@ func (m *Module) Ingest(ctx context.Context, s api.FsScanned, key string) error 
 func (m *Module) acceptJSON(ctx context.Context, sum port.ScanSummary, findingsJSON []byte, key string) error {
 	var findings []api.FsFinding
 	if len(findingsJSON) > 0 && string(findingsJSON) != "null" {
-		if err := json.Unmarshal(findingsJSON, &findings); err != nil {
+		if err := jsonstrict.Decode(findingsJSON, &findings); err != nil {
 			return err
 		}
 	}

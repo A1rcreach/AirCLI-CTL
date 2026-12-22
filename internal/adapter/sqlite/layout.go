@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // serviceRootsKey is the meta row holding the service roots (JSON).
@@ -24,7 +25,7 @@ func (t *txn) ServiceRoots() ([]layout.ServiceRoot, bool, error) {
 		return nil, false, err
 	}
 	var roots []layout.ServiceRoot
-	if err := json.Unmarshal([]byte(v), &roots); err != nil {
+	if err := jsonstrict.Decode([]byte(v), &roots); err != nil {
 		return nil, false, fmt.Errorf("corrupt service roots: %w", err)
 	}
 	return roots, true, nil

@@ -24,6 +24,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // ErrNoFinisher reports a pending change whose kind has no registered Finisher.
@@ -264,7 +265,7 @@ func settlePending(ctx context.Context, pend Pendings, fin map[string]module.Fin
 // or conflict faults). Transient infrastructure errors (SQLITE_BUSY, I/O,
 // cancellation) return false so Settle preserves plan_pending and retries.
 func isPermanentSettleError(err error) bool {
-	if errors.Is(err, ErrNoFinisher) || errors.Is(err, fault.Invalid) || errors.Is(err, fault.Conflict) {
+	if errors.Is(err, ErrNoFinisher) || errors.Is(err, fault.Invalid) || errors.Is(err, fault.Conflict) || jsonstrict.Is(err) {
 		return true
 	}
 	var syn *json.SyntaxError

@@ -11,6 +11,7 @@ import (
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // change is the pending business change of one request: the record to
@@ -53,7 +54,7 @@ func (m *Module) Finish(ctx context.Context, requestID string, _ []byte) error {
 		if err != nil {
 			return err
 		}
-		if err := json.Unmarshal(p.Data, &ch); err != nil {
+		if err := jsonstrict.Decode(p.Data, &ch); err != nil {
 			return err
 		}
 		switch {
@@ -103,7 +104,7 @@ func (m *Module) bound(ctx context.Context, requestID string) (*string, error) {
 		if err != nil {
 			return err
 		}
-		return json.Unmarshal(p.Data, &ch)
+		return jsonstrict.Decode(p.Data, &ch)
 	})
 	if errors.Is(err, fault.NotFound) || err == nil && ch.Bind == "" {
 		return nil, nil

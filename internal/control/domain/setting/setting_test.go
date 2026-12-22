@@ -78,18 +78,24 @@ func TestEffective(t *testing.T) {
 	d := ints()
 	s := func(v string) *string { return &v }
 	n := func(v int64) *int64 { return &v }
-	if Effective(d, nil, nil) != "1200" || Effective(d, s("900"), nil) != "900" {
+	if got, err := Effective(d, nil, nil); err != nil || got != "1200" {
+		t.Error("value or default")
+	}
+	if got, err := Effective(d, s("900"), nil); err != nil || got != "900" {
 		t.Error("value or default")
 	}
 	floor := &Policy{Floor: n(1000), UpdatedBy: "root"}
-	if Effective(d, s("900"), floor) != "1000" || Effective(d, s("1500"), floor) != "1500" {
+	if got, err := Effective(d, s("900"), floor); err != nil || got != "1000" {
+		t.Error("floor")
+	}
+	if got, err := Effective(d, s("1500"), floor); err != nil || got != "1500" {
 		t.Error("floor")
 	}
 	if Allowed(d, "900", floor) == nil || Allowed(d, "1000", floor) != nil {
 		t.Error("floor allowed")
 	}
 	lock := &Policy{Lock: s("2000"), UpdatedBy: "root"}
-	if Effective(d, s("900"), lock) != "2000" || Allowed(d, "2000", lock) == nil {
+	if got, err := Effective(d, s("900"), lock); err != nil || got != "2000" || Allowed(d, "2000", lock) == nil {
 		t.Error("lock")
 	}
 }

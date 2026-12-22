@@ -172,7 +172,7 @@ func TestRecoverRollbackFailedAndSettleUndo(t *testing.T) {
 
 	// 2) A Settle-type op must unmarshal and replay its Undo steps.
 	settled := false
-	j.Recoverer("stl", Recoverer{Settle: func(context.Context, port.Operation) { settled = true }})
+	j.Recoverer("stl", Recoverer{Settle: func(context.Context, port.Operation) error { settled = true; return nil }})
 	op2, err := s.Begin(ctx, "stl", "svc2", 1, nil, nil)
 	if err != nil {
 		t.Fatal(err)

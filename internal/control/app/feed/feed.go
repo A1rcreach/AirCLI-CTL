@@ -15,7 +15,6 @@ package feed
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"reflect"
@@ -28,6 +27,7 @@ import (
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // Stream is the cursor name of the host agent's event log.
@@ -220,9 +220,8 @@ func (r *Reader) Handle(ctx context.Context, e api.Event) error {
 			var payload any
 			if h.PayloadType != nil {
 				payload = reflect.New(h.PayloadType).Interface()
-				if err := json.Unmarshal([]byte(e.Data), payload); err != nil {
-					r.log().Error("daemon event payload unreadable", "kind", e.Kind, "seq", e.Seq, "err", err)
-					return nil
+				if err := jsonstrict.Decode([]byte(e.Data), payload); err != nil {
+					return err
 				}
 			}
 			if err := h.Apply(ctx, e, Key(e.Seq), payload); err != nil {

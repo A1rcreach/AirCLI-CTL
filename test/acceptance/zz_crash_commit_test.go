@@ -614,7 +614,11 @@ func TestCR_CTLLoginCrash(t *testing.T) {
 			t.Fatalf("settled as %+v", res)
 		}
 		// the crashed failure counted: MaxFailures-1 more lock the account
-		for i := int64(1); i < setting.IntValue((&identity.Module{}).Settings().Default(identity.LoginMaxFailures)); i++ {
+		maxFail, err := setting.IntValue((&identity.Module{}).Settings().Default(identity.LoginMaxFailures))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for i := int64(1); i < maxFail; i++ {
 			if r := login("wrong password"); r.Code == 0 {
 				t.Fatal("login with a wrong password")
 			}

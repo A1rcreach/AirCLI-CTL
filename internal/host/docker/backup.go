@@ -18,6 +18,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -289,7 +290,7 @@ func (b *Backend) addMount(ctx context.Context, d *fsx.Dir, scratch string, tw *
 // backupUndo removes the archive (and what a crash left of it).
 func (b *Backend) backupUndo(undo []byte) error {
 	var p backupParams
-	if err := json.Unmarshal(undo, &p); err != nil {
+	if err := jsonstrict.Decode(undo, &p); err != nil {
 		return err
 	}
 	d, err := b.archiveDir(p.Name, false)

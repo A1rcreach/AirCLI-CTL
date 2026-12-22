@@ -17,6 +17,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // Key names an item: "<owner>.<name>", owner being the declaring set's.
@@ -100,7 +101,7 @@ func (d Desc) Check(raw string) (string, error) {
 	switch d.Kind {
 	case Int:
 		var v int64
-		if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		if err := jsonstrict.Decode([]byte(raw), &v); err != nil {
 			return bad("err.detail.setting.not_whole_number", fmt.Sprintf("%s: %s is not a whole number", d.Key, raw), map[string]string{"value": raw})
 		}
 		if v < d.Min || v > d.Max || (d.Step > 0 && (v-d.Min)%d.Step != 0) {
@@ -110,20 +111,20 @@ func (d Desc) Check(raw string) (string, error) {
 		return fmt.Sprint(v), nil
 	case Bool:
 		var v bool
-		if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		if err := jsonstrict.Decode([]byte(raw), &v); err != nil {
 			return bad("err.detail.setting.not_bool", fmt.Sprintf("%s: %s is not true or false", d.Key, raw), map[string]string{"value": raw})
 		}
 		return fmt.Sprint(v), nil
 	case Enum:
 		var v string
-		if err := json.Unmarshal([]byte(raw), &v); err != nil || !slices.Contains(d.Values, v) {
+		if err := jsonstrict.Decode([]byte(raw), &v); err != nil || !slices.Contains(d.Values, v) {
 			values := strings.Join(d.Values, ", ")
 			return bad("err.detail.setting.not_enum", fmt.Sprintf("%s: %s is not one of %s", d.Key, raw, values), map[string]string{"value": raw, "values": values})
 		}
 		return quote(v), nil
 	case List:
 		var v []string
-		if err := json.Unmarshal([]byte(raw), &v); err != nil || v == nil {
+		if err := jsonstrict.Decode([]byte(raw), &v); err != nil || v == nil {
 			return bad("err.detail.setting.not_list", fmt.Sprintf("%s: %s is not a list of strings", d.Key, raw), map[string]string{"value": raw})
 		}
 		if len(v) > d.MaxItems {
@@ -151,10 +152,12 @@ func (d Desc) Check(raw string) (string, error) {
 }
 
 // IntValue is the number a canonical Int value holds.
-func IntValue(raw string) int64 {
+func IntValue(raw string) (int64, error) {
 	var v int64
-	_ = json.Unmarshal([]byte(raw), &v)
-	return v
+	if err := jsonstrict.Decode([]byte(raw), &v); err != nil {
+		return 0, err
+	}
+	return v, nil
 }
 
 func quote(s string) string { b, _ := json.Marshal(s); return string(b) }
@@ -322,18 +325,24 @@ type Policy struct {
 
 // Effective resolves a Account item: the lock, else the account's value (or
 // the default) raised to the floor.
-func Effective(d Desc, value *string, p *Policy) string {
+func Effective(d Desc, value *string, p *Policy) (string, error) {
 	if p != nil && p.Lock != nil {
-		return *p.Lock
+		return *p.Lock, nil
 	}
 	v := d.Default
 	if value != nil {
 		v = *value
 	}
-	if p != nil && p.Floor != nil && IntValue(v) < *p.Floor {
-		return fmt.Sprint(*p.Floor)
+	if p != nil && p.Floor != nil {
+		n, err := IntValue(v)
+		if err != nil {
+			return "", err
+		}
+		if n < *p.Floor {
+			return fmt.Sprint(*p.Floor), nil
+		}
 	}
-	return v
+	return v, nil
 }
 
 // Allowed checks an account may set a Account item to a canonical value under
@@ -345,8 +354,14 @@ func Allowed(d Desc, value string, p *Policy) error {
 	if p.Lock != nil {
 		return fault.User(fault.Denied, "err.detail.setting.is_locked_to_by", map[string]string{"name": fmt.Sprint(d.Key), "value": fmt.Sprint(*p.Lock), "by": fmt.Sprint(p.UpdatedBy)}, "%s is locked to %s by %s", d.Key, *p.Lock, p.UpdatedBy)
 	}
-	if p.Floor != nil && IntValue(value) < *p.Floor {
-		return fault.User(fault.Denied, "err.detail.setting.is_below_the_floor_set", map[string]string{"name": fmt.Sprint(d.Key), "value": fmt.Sprint(value), "floor": fmt.Sprint(*p.Floor), "extra": fmt.Sprint(p.UpdatedBy)}, "%s: %s is below the floor %d %s set", d.Key, value, *p.Floor, p.UpdatedBy)
+	if p.Floor != nil {
+		n, err := IntValue(value)
+		if err != nil {
+			return err
+		}
+		if n < *p.Floor {
+			return fault.User(fault.Denied, "err.detail.setting.is_below_the_floor_set", map[string]string{"name": fmt.Sprint(d.Key), "value": fmt.Sprint(value), "floor": fmt.Sprint(*p.Floor), "extra": fmt.Sprint(p.UpdatedBy)}, "%s: %s is below the floor %d %s set", d.Key, value, *p.Floor, p.UpdatedBy)
+		}
 	}
 	return nil
 }

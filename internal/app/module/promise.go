@@ -3,10 +3,12 @@ package module
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // PromiseType is the journal type of the work a receipt promised: opened
@@ -75,20 +77,21 @@ func (p Promises) Recoverer() journal.Recoverer { return journal.Recoverer{Settl
 
 // settle reports nothing when the receipt never committed (no reply
 // promised anything) or the outcome was reported before the crash.
-func (p Promises) settle(ctx context.Context, op port.Operation) {
+func (p Promises) settle(ctx context.Context, op port.Operation) error {
 	var pr promise
-	if err := json.Unmarshal([]byte(op.Plan), &pr); err != nil {
-		return
+	if err := jsonstrict.Decode([]byte(op.Plan), &pr); err != nil {
+		return err
 	}
 	owner, ok := p.Owners[pr.Owner]
 	if !ok {
-		return
+		return fmt.Errorf("promise owner %q is not registered", pr.Owner)
 	}
 	receipt, err := p.Journal.Get(ctx, pr.Receipt)
 	if err != nil || receipt.State != journal.Committed || p.reported(ctx, pr.Receipt, owner.Outcomes(pr.Work)) {
-		return
+		return nil
 	}
 	owner.Interrupted(ctx, pr.Work, pr.Receipt)
+	return nil
 }
 
 // reported tells whether an outcome event of receipt opID is recorded.

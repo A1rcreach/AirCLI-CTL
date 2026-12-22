@@ -13,6 +13,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // change is the pending business change of one request: the records to
@@ -39,7 +40,7 @@ type generated struct {
 // change already finished is not applied again.
 func (m *Module) Finish(ctx context.Context, requestID string, data []byte) error {
 	var ch change
-	if err := json.Unmarshal(data, &ch); err != nil {
+	if err := jsonstrict.Decode(data, &ch); err != nil {
 		return err
 	}
 	if ch.Generated != nil {

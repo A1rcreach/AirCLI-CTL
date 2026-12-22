@@ -24,6 +24,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -243,7 +244,7 @@ func (p promised) Outcomes(json.RawMessage) []string {
 // whatever part of it the engine finished stays.
 func (p promised) Interrupted(ctx context.Context, raw json.RawMessage, receipt string) {
 	var w work
-	_ = json.Unmarshal(raw, &w)
+	_ = jsonstrict.Decode(raw, &w)
 	_ = p.m.Files.EnsureDir(p.m.taskDir(receipt), 0o700, 0, 0)
 	_ = p.m.Files.WriteFile(p.m.endPath(receipt), []byte("failed: the host agent stopped before the task ended"), 0o600, 0, 0)
 	p.m.Env.Events.Publish(ctx, api.EventServiceExtFailed, w.Call.Runtime+" "+w.Call.Name, receipt)

@@ -5,6 +5,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 func nonNilStrings(s []string) []string {
@@ -65,7 +66,7 @@ func (t *txn) ListItems(includeGone bool) ([]port.StoredItem, error) {
 			&it.UID, &it.GID, &it.Mode, &dir, &it.FirstSeen, &it.LastSeen, &it.GoneAt); err != nil {
 			return nil, err
 		}
-		if err := json.Unmarshal([]byte(svcs), &it.Services); err != nil {
+		if err := jsonstrict.Decode([]byte(svcs), &it.Services); err != nil {
 			return nil, err
 		}
 		it.Category, it.IsDir, it.Truncated = monitor.Category(cat), dir == 1, trunc == 1

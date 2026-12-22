@@ -11,6 +11,8 @@ import (
 	"fmt"
 	"io"
 	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // MaxFrame bounds a single frame (request or response).
@@ -202,17 +204,8 @@ func DecodeStrict(raw []byte, dst any) error {
 	if len(bytes.TrimSpace(raw)) == 0 {
 		raw = []byte("{}")
 	}
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(dst); err != nil {
+	if err := jsonstrict.Decode(raw, dst); err != nil {
 		return ErrorText(CodeInvalid, Detail("err.detail.host.invalid_params"), fmt.Sprintf("invalid params: %v", err))
-	}
-	if dec.More() {
-		return ErrorText(CodeInvalid, Detail("err.detail.host.invalid_params"), "invalid params: trailing data")
-	}
-	var extra json.RawMessage
-	if err := dec.Decode(&extra); err != io.EOF {
-		return ErrorText(CodeInvalid, Detail("err.detail.host.invalid_params"), "invalid params: trailing data")
 	}
 	return nil
 }

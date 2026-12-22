@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // registryDDL is the services table of the host agent's registrations (it
@@ -33,13 +34,13 @@ func scanRegistration(sc interface{ Scan(...any) error }) (machine.Service, erro
 	if err := sc.Scan(&s.Name, &s.Home, &s.Group, &s.Origin, &runtime, &ref, &s.Installed, &s.Revision, &s.RunUser, &s.RunGroup, &s.Program, &mon, &dirs, &s.UpdatedAt); err != nil {
 		return s, notFound(err)
 	}
-	if err := json.Unmarshal([]byte(ref), &s.Ref); err != nil || s.Ref.Kind != runtime {
+	if err := jsonstrict.Decode([]byte(ref), &s.Ref); err != nil || s.Ref.Kind != runtime {
 		return s, fmt.Errorf("corrupt runtime reference of service %s", s.Name)
 	}
-	if err := json.Unmarshal([]byte(mon), &s.Monitor); err != nil {
+	if err := jsonstrict.Decode([]byte(mon), &s.Monitor); err != nil {
 		return s, fmt.Errorf("corrupt monitor of service %s: %w", s.Name, err)
 	}
-	if err := json.Unmarshal([]byte(dirs), &s.Dirs); err != nil {
+	if err := jsonstrict.Decode([]byte(dirs), &s.Dirs); err != nil {
 		return s, fmt.Errorf("corrupt dirs of service %s: %w", s.Name, err)
 	}
 	return s, nil

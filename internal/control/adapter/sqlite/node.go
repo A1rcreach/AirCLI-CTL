@@ -6,6 +6,7 @@ import (
 	"errors"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 func (t *txn) HubGet() (node.HubState, error) {
@@ -57,10 +58,7 @@ func labelsJSON(m map[string]string) (string, error) {
 
 func parseLabels(raw string) (map[string]string, error) {
 	out := map[string]string{}
-	if raw == "" {
-		return out, nil
-	}
-	return out, json.Unmarshal([]byte(raw), &out)
+	return out, jsonstrict.Decode([]byte(raw), &out)
 }
 
 func capsJSON(c []string) (string, error) {
@@ -73,10 +71,7 @@ func capsJSON(c []string) (string, error) {
 
 func parseCaps(raw string) ([]string, error) {
 	var out []string
-	if raw == "" {
-		return []string{}, nil
-	}
-	return out, json.Unmarshal([]byte(raw), &out)
+	return out, jsonstrict.Decode([]byte(raw), &out)
 }
 
 func scanNode(s interface {
@@ -238,10 +233,7 @@ func syncObjectsJSON(objs []node.SyncObjectRef) (string, error) {
 
 func parseSyncObjects(raw string) ([]node.SyncObjectRef, error) {
 	var out []node.SyncObjectRef
-	if raw == "" {
-		return out, nil
-	}
-	return out, json.Unmarshal([]byte(raw), &out)
+	return out, jsonstrict.Decode([]byte(raw), &out)
 }
 
 func targetsJSON(tg []string) (string, error) {
@@ -251,10 +243,7 @@ func targetsJSON(tg []string) (string, error) {
 
 func parseTargets(raw string) ([]string, error) {
 	var out []string
-	if raw == "" {
-		return out, nil
-	}
-	return out, json.Unmarshal([]byte(raw), &out)
+	return out, jsonstrict.Decode([]byte(raw), &out)
 }
 
 func targetResultsJSON(r []node.TargetResult) (string, error) {
@@ -267,10 +256,10 @@ func targetResultsJSON(r []node.TargetResult) (string, error) {
 
 func parseTargetResults(raw string) ([]node.TargetResult, error) {
 	var out []node.TargetResult
-	if raw == "" || raw == "[]" {
+	if raw == "[]" {
 		return out, nil
 	}
-	return out, json.Unmarshal([]byte(raw), &out)
+	return out, jsonstrict.Decode([]byte(raw), &out)
 }
 
 func (t *txn) SyncGet(id string) (node.SyncJob, bool, error) {
@@ -352,10 +341,7 @@ func remapsJSON(r []node.RestoreRemap) (string, error) {
 
 func parseRemaps(raw string) ([]node.RestoreRemap, error) {
 	var out []node.RestoreRemap
-	if raw == "" {
-		return out, nil
-	}
-	return out, json.Unmarshal([]byte(raw), &out)
+	return out, jsonstrict.Decode([]byte(raw), &out)
 }
 
 func (t *txn) RestoreGet(id string) (node.RestoreJob, bool, error) {

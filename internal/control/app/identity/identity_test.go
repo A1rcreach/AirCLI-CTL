@@ -53,7 +53,8 @@ func (s *testSettings) Int(_ context.Context, k setting.Key) (int64, error) {
 	if v, ok := s.v[k]; ok {
 		return v, nil
 	}
-	return setting.IntValue((&Module{}).Settings().Default(k)), nil
+	n, err := setting.IntValue((&Module{}).Settings().Default(k))
+	return n, err
 }
 
 func (s *testSettings) set(k setting.Key, v int64) {
@@ -353,7 +354,8 @@ func TestLockoutConfigurableBounds(t *testing.T) {
 			}
 		}
 		ok := func(v int64) bool { _, err := d.Check(fmt.Sprint(v)); return err == nil }
-		if setting.IntValue(d.Default) != c.def || !ok(c.min) || !ok(c.max) || ok(c.min-1) || ok(c.max+1) {
+		got, err := setting.IntValue(d.Default)
+		if err != nil || got != c.def || !ok(c.min) || !ok(c.max) || ok(c.min-1) || ok(c.max+1) {
 			t.Errorf("%s: %+v", c.k, d)
 		}
 	}

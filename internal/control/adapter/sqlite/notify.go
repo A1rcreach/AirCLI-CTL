@@ -8,6 +8,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 const notCols = `n.id,n.topic,n.severity,n.subject,n.title,n.body,n.audience_kind,n.audience,n.dedupe_key,n.count,n.created_at,n.last_at`
@@ -18,7 +19,7 @@ func scanNotification(sc interface{ Scan(...any) error }, extra ...any) (notify.
 	err := sc.Scan(append([]any{&n.ID, &n.Topic, &sev, &n.Subject, &title, &body, &kind, &n.Audience.Value, &n.DedupeKey, &n.Count, &n.CreatedAt, &n.LastAt}, extra...)...)
 	n.Severity, n.Audience.Kind = notify.Severity(sev), notify.AudienceKind(kind)
 	if err == nil {
-		err = errors.Join(json.Unmarshal([]byte(title), &n.Title), json.Unmarshal([]byte(body), &n.Body))
+		err = errors.Join(jsonstrict.Decode([]byte(title), &n.Title), jsonstrict.Decode([]byte(body), &n.Body))
 	}
 	return n, err
 }

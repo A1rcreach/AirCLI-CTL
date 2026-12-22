@@ -173,14 +173,14 @@ func TestDeleteExpiredGrantsBumpsRevision(t *testing.T) {
 		}
 		if err := tx.PutAccessGrant(policy.Grant{
 			ID: "temp-1", Account: "alice", Source: policy.GrantTemporary,
-			Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{"service.list"}}},
+			Rules:     []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{"service.list"}}},
 			NotBefore: 100, NotAfter: 200, CreatedBy: "root", CreatedAt: 100,
 		}); err != nil {
 			return err
 		}
 		if err := tx.PutAccessGrant(policy.Grant{
 			ID: "direct-1", Account: "alice", Source: policy.GrantDirect,
-			Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{"service.status"}}},
+			Rules:     []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{"service.status"}}},
 			CreatedBy: "root", CreatedAt: 100,
 		}); err != nil {
 			return err

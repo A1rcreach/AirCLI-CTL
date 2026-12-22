@@ -49,7 +49,7 @@ func (k ExprKind) String() string {
 // Expr is a strictly typed operand: either a named attribute reference or a
 // typed literal (string, int64, or bool). Exactly one form is set.
 type Expr struct {
-	Ref  string `json:"ref,omitempty"`
+	Ref  string  `json:"ref,omitempty"`
 	Str  *string `json:"str,omitempty"`
 	Int  *int64  `json:"int,omitempty"`
 	Bool *bool   `json:"bool,omitempty"`
@@ -126,20 +126,20 @@ func refKind(ref string) (ExprKind, error) {
 //   - Scalar comparisons: eq, ne, prefix, in, lt, gt, le, ge, exists
 //   - Set comparisons: contains, intersects
 type Cond struct {
-	All        []Cond  `json:"all,omitempty"`
-	Any        []Cond  `json:"any,omitempty"`
-	Not        *Cond   `json:"not,omitempty"`
-	Eq         *Cmp    `json:"eq,omitempty"`
-	Ne         *Cmp    `json:"ne,omitempty"`
-	Prefix     *Cmp    `json:"prefix,omitempty"`
-	In         *InCmp  `json:"in,omitempty"`
-	Lt         *Cmp    `json:"lt,omitempty"`
-	Gt         *Cmp    `json:"gt,omitempty"`
-	Le         *Cmp    `json:"le,omitempty"`
-	Ge         *Cmp    `json:"ge,omitempty"`
-	Exists     string  `json:"exists,omitempty"`
-	Contains   *Cmp    `json:"contains,omitempty"`
-	Intersects *InCmp  `json:"intersects,omitempty"`
+	All        []Cond `json:"all,omitempty"`
+	Any        []Cond `json:"any,omitempty"`
+	Not        *Cond  `json:"not,omitempty"`
+	Eq         *Cmp   `json:"eq,omitempty"`
+	Ne         *Cmp   `json:"ne,omitempty"`
+	Prefix     *Cmp   `json:"prefix,omitempty"`
+	In         *InCmp `json:"in,omitempty"`
+	Lt         *Cmp   `json:"lt,omitempty"`
+	Gt         *Cmp   `json:"gt,omitempty"`
+	Le         *Cmp   `json:"le,omitempty"`
+	Ge         *Cmp   `json:"ge,omitempty"`
+	Exists     string `json:"exists,omitempty"`
+	Contains   *Cmp   `json:"contains,omitempty"`
+	Intersects *InCmp `json:"intersects,omitempty"`
 }
 
 // Cmp compares two typed expressions.
@@ -156,21 +156,29 @@ type InCmp struct {
 }
 
 // Convenience constructors.
-func EqStr(ref, val string) Cond          { return Cond{Eq: &Cmp{Left: RefExpr(ref), Right: StrExpr(val)}} }
-func EqRef(left, right string) Cond       { return Cond{Eq: &Cmp{Left: RefExpr(left), Right: RefExpr(right)}} }
-func NeStr(ref, val string) Cond          { return Cond{Ne: &Cmp{Left: RefExpr(ref), Right: StrExpr(val)}} }
-func PrefixStr(ref, prefix string) Cond   { return Cond{Prefix: &Cmp{Left: RefExpr(ref), Right: StrExpr(prefix)}} }
-func InStr(ref string, vals ...string) Cond { return Cond{In: &InCmp{Left: RefExpr(ref), Right: set(vals)}} }
-func ExistsRef(ref string) Cond           { return Cond{Exists: ref} }
-func LtInt(ref string, n int64) Cond      { return Cond{Lt: &Cmp{Left: RefExpr(ref), Right: IntExpr(n)}} }
-func GtInt(ref string, n int64) Cond      { return Cond{Gt: &Cmp{Left: RefExpr(ref), Right: IntExpr(n)}} }
-func LeInt(ref string, n int64) Cond      { return Cond{Le: &Cmp{Left: RefExpr(ref), Right: IntExpr(n)}} }
-func GeInt(ref string, n int64) Cond      { return Cond{Ge: &Cmp{Left: RefExpr(ref), Right: IntExpr(n)}} }
-func ContainsStr(ref, val string) Cond    { return Cond{Contains: &Cmp{Left: RefExpr(ref), Right: StrExpr(val)}} }
+func EqStr(ref, val string) Cond { return Cond{Eq: &Cmp{Left: RefExpr(ref), Right: StrExpr(val)}} }
+func EqRef(left, right string) Cond {
+	return Cond{Eq: &Cmp{Left: RefExpr(left), Right: RefExpr(right)}}
+}
+func NeStr(ref, val string) Cond { return Cond{Ne: &Cmp{Left: RefExpr(ref), Right: StrExpr(val)}} }
+func PrefixStr(ref, prefix string) Cond {
+	return Cond{Prefix: &Cmp{Left: RefExpr(ref), Right: StrExpr(prefix)}}
+}
+func InStr(ref string, vals ...string) Cond {
+	return Cond{In: &InCmp{Left: RefExpr(ref), Right: set(vals)}}
+}
+func ExistsRef(ref string) Cond      { return Cond{Exists: ref} }
+func LtInt(ref string, n int64) Cond { return Cond{Lt: &Cmp{Left: RefExpr(ref), Right: IntExpr(n)}} }
+func GtInt(ref string, n int64) Cond { return Cond{Gt: &Cmp{Left: RefExpr(ref), Right: IntExpr(n)}} }
+func LeInt(ref string, n int64) Cond { return Cond{Le: &Cmp{Left: RefExpr(ref), Right: IntExpr(n)}} }
+func GeInt(ref string, n int64) Cond { return Cond{Ge: &Cmp{Left: RefExpr(ref), Right: IntExpr(n)}} }
+func ContainsStr(ref, val string) Cond {
+	return Cond{Contains: &Cmp{Left: RefExpr(ref), Right: StrExpr(val)}}
+}
 func IntersectsStr(ref string, vals ...string) Cond {
 	return Cond{Intersects: &InCmp{Left: RefExpr(ref), Right: set(vals)}}
 }
-func NotCond(c Cond) Cond    { return Cond{Not: &c} }
+func NotCond(c Cond) Cond     { return Cond{Not: &c} }
 func AllCond(cs ...Cond) Cond { return Cond{All: cs} }
 func AnyCond(cs ...Cond) Cond { return Cond{Any: cs} }
 

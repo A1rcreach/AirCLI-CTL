@@ -210,7 +210,7 @@ type podTemplate struct {
 				HostPort      int    `json:"hostPort"`
 				Protocol      string `json:"protocol"`
 			} `json:"ports"`
-			Env   []struct {
+			Env []struct {
 				Name      string `json:"name"`
 				ValueFrom *struct {
 					ConfigMapKeyRef *struct {

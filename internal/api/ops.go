@@ -812,7 +812,7 @@ type ServiceAdoptResult struct {
 	// Unit is the unit the adoption writes. Neither it nor Spec carries an
 	// environment value: each is RedactedValue (the host agent reads the
 	// values from the process when the adoption is sent).
-	Unit  string   `json:"unit,omitempty"`
+	Unit  string `json:"unit,omitempty"`
 	Notes []Text `json:"notes,omitempty"`
 }
 
@@ -1171,16 +1171,16 @@ type ServiceInfo struct {
 	// the record: a registration, or a managed service not installed, has
 	// no lifecycle operation (the reason is the refusal the operation
 	// answers).
-	Phase        string         `json:"phase,omitempty"`
-	Reason Text           `json:"reason,omitempty"`
-	Native       *ServiceNative `json:"native,omitempty"`
-	Capabilities *Capabilities  `json:"capabilities,omitempty"`
-	Desired      *DesiredState  `json:"desired,omitempty"`
-	Ports          []int    `json:"ports,omitempty"`
-	ListeningPorts []int    `json:"listening_ports,omitempty"`
-	DependsOn      []string `json:"depends_on,omitempty"`
-	Target       string         `json:"target,omitempty"`
-	Note         string         `json:"note,omitempty"`
+	Phase          string         `json:"phase,omitempty"`
+	Reason         Text           `json:"reason,omitempty"`
+	Native         *ServiceNative `json:"native,omitempty"`
+	Capabilities   *Capabilities  `json:"capabilities,omitempty"`
+	Desired        *DesiredState  `json:"desired,omitempty"`
+	Ports          []int          `json:"ports,omitempty"`
+	ListeningPorts []int          `json:"listening_ports,omitempty"`
+	DependsOn      []string       `json:"depends_on,omitempty"`
+	Target         string         `json:"target,omitempty"`
+	Note           string         `json:"note,omitempty"`
 }
 
 // ServiceShowResult is a service's contract, facts and live summary.
@@ -1315,9 +1315,9 @@ type StatusResult struct {
 }
 
 type OpResult struct {
-	OpID    string `json:"op_id"`
+	OpID   string `json:"op_id"`
 	Text   Text   `json:"text"`
-	Detail  any    `json:"detail,omitempty"`
+	Detail any    `json:"detail,omitempty"`
 }
 
 // LogsResult is one chunk of logs: the lines, the cursor to follow from
@@ -1366,7 +1366,7 @@ type CandidatesResult struct {
 type CandidateRuntime struct {
 	Kind   string `json:"kind"`
 	Listed bool   `json:"listed"`
-	Error Text   `json:"error,omitempty"`
+	Error  Text   `json:"error,omitempty"`
 }
 
 // DockerCandidate is a container's or compose project's metadata (never
@@ -1490,7 +1490,7 @@ type StateObjectParams struct {
 // ServiceObservation).
 type StateObjectResult struct {
 	Phase        string        `json:"phase"`
-	Reason Text           `json:"reason,omitempty"`
+	Reason       Text          `json:"reason,omitempty"`
 	Present      bool          `json:"present"`
 	Replaced     string        `json:"replaced,omitempty"`
 	Native       ServiceNative `json:"native"`
@@ -1604,7 +1604,7 @@ type Collected struct {
 	Running  int     `json:"running"`
 	Desired  int     `json:"desired"`
 	Sample   *Sample `json:"sample,omitempty"`
-	Error Text   `json:"error,omitempty"`
+	Error    Text    `json:"error,omitempty"`
 }
 
 // StateHostResult is the host agent's fixed layout: the install root,
@@ -1697,7 +1697,7 @@ type RuntimeStatus struct {
 	State    string `json:"state"`
 	Version  string `json:"version,omitempty"`
 	Endpoint string `json:"endpoint,omitempty"`
-	Reason Text           `json:"reason,omitempty"`
+	Reason   Text   `json:"reason,omitempty"`
 	// Flavor is the engine behind the docker runtime's API (docker or
 	// podman; "" for the other runtimes).
 	Flavor string `json:"flavor,omitempty"`
@@ -1791,7 +1791,7 @@ type ServiceObservation struct {
 	// running, degraded, paused, stopping, failed, unknown) and Reason
 	// what the phase alone does not say.
 	Phase   string `json:"phase"`
-	Reason Text           `json:"reason,omitempty"`
+	Reason  Text   `json:"reason,omitempty"`
 	Present bool   `json:"present"`
 	// Replaced, for an absent object, is the identity of the object now
 	// under its name (a container recreated under the same name: its ID).
@@ -1808,7 +1808,7 @@ type ServiceObservation struct {
 	ListeningPorts []int        `json:"listening_ports,omitempty"`
 	// Artifact is the text of airctl's artifact (when asked for).
 	Artifact string `json:"artifact,omitempty"`
-	Error Text   `json:"error,omitempty"`
+	Error    Text   `json:"error,omitempty"`
 }
 
 // RuntimeRef is the object a service is in its runtime: exactly the
@@ -1955,8 +1955,8 @@ type Capabilities struct {
 
 // Support is whether one operation is possible now; Reason says why not.
 type Support struct {
-	OK     bool   `json:"ok"`
-	Reason Text           `json:"reason,omitempty"`
+	OK     bool `json:"ok"`
+	Reason Text `json:"reason,omitempty"`
 }
 
 type ProcessFact struct {
@@ -2025,7 +2025,7 @@ type AuditVerifyResult struct {
 	OK      bool   `json:"ok"`
 	BadSeq  int64  `json:"bad_seq,omitempty"`
 	Head    string `json:"head"`
-	Text   Text   `json:"text"`
+	Text    Text   `json:"text"`
 }
 
 type AccessResult struct {

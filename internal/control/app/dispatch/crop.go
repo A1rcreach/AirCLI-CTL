@@ -1,8 +1,8 @@
 package dispatch
 
 import (
-	"fmt"
 	"encoding/json"
+	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"

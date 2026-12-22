@@ -21,7 +21,7 @@ var writeInputs = map[string][]string{
 	"access role rollback":      {"--expect-version", "1", "--to", "1"},
 	"access grant create":       {"--account", "x", "--source", "role", "--role", "member"},
 	"identity account attr set": {"--value", "v"},
-	"cert channel revoke":  {"--serial", "ab", "--reason", "x"}, "cert remote-cli revoke": {"--reason", "x"},
+	"cert channel revoke":       {"--serial", "ab", "--reason", "x"}, "cert remote-cli revoke": {"--reason", "x"},
 	"sshkey add": {"--key", "ssh-ed25519 AAAA x"}, "sshkey rotate": {"--key", "ssh-ed25519 AAAA x"}, "notify read": {"1"}, "notify unread": {"1"},
 	"service register":    {"--unit", "x.service"},
 	"service compose set": {"--file", "/dev/null", "--path", "/srv/shop/compose.yaml"},

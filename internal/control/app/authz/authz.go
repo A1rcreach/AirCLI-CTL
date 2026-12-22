@@ -6,9 +6,9 @@
 package authz
 
 import (
-	"fmt"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"

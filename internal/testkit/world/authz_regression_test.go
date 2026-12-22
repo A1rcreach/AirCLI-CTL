@@ -563,8 +563,8 @@ func TestDockerPortCollisionFailClosed(t *testing.T) {
 	}, nil)
 	w.Procs.Listen = []spi.Listener{
 		{Port: 7777, PID: 2001, Unit: "secret.service", Comm: "pasta"}, // foreign .service spoofing comm
-		{Port: 7778, PID: 0},                                          // unknown holder PID 0
-		{Port: 7779, PID: 2003, Comm: "rootlesskit"},                  // legitimate rootless Docker proxy
+		{Port: 7778, PID: 0},                         // unknown holder PID 0
+		{Port: 7779, PID: 2003, Comm: "rootlesskit"}, // legitimate rootless Docker proxy
 	}
 	var st api.StatusResult
 	w.Must("alice", api.OpSystemStatus, api.Empty{}, &st)
@@ -845,7 +845,7 @@ func TestSystemStatusKubeHolderVerification(t *testing.T) {
 	w.Procs.Listen = []spi.Listener{
 		{Port: 9444, PID: 3001, Unit: "cri-containerd-" + cid + ".scope"}, // owned by running pod
 		{Port: 9443, PID: 3002, Unit: "secret-sd.service"},                // collides with declared hostPort!
-		{Port: 22, PID: 0},                                                // unowned socket
+		{Port: 22, PID: 0}, // unowned socket
 	}
 
 	w.Account("kube-viewer", "", "")
@@ -873,10 +873,10 @@ func TestSystemStatusKubeHolderVerification(t *testing.T) {
 }
 
 // TestHubEnableDisableReenableLocalAliasAndUUID verifies 6A end-to-end:
-//  - Rules bound to "local" survive Hub enable -> disable -> re-enable.
-//  - Rules bound to the Hub instance UUID match while that Hub instance is
-//    active, fail after hub.disable, and stay invalid after hub.enable issues
-//    a new UUID.
+//   - Rules bound to "local" survive Hub enable -> disable -> re-enable.
+//   - Rules bound to the Hub instance UUID match while that Hub instance is
+//     active, fail after hub.disable, and stay invalid after hub.enable issues
+//     a new UUID.
 func TestHubEnableDisableReenableLocalAliasAndUUID(t *testing.T) {
 	w := New(t)
 	var st1 api.NodeHubStatusResult
@@ -990,9 +990,9 @@ func TestReconcileApplyDenyAnyService(t *testing.T) {
 
 // TestServiceUpdateDenySeesExistingAndProposed verifies existential deny over
 // [existing, proposed] AttrSets on service.update:
-//  - escalating plain=true -> plain=false (relaxed) is denied;
-//  - updating an already plain=false service back to strict is also denied
-//    because existing matches deny (fail-closed).
+//   - escalating plain=true -> plain=false (relaxed) is denied;
+//   - updating an already plain=false service back to strict is also denied
+//     because existing matches deny (fail-closed).
 func TestServiceUpdateDenySeesExistingAndProposed(t *testing.T) {
 	w := New(t)
 	if err := create(w, "alice", "escalate-svc", nil); err != nil {

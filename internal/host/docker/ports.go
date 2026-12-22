@@ -16,6 +16,7 @@ var _ spi.PortReporter = (*Backend)(nil)
 //     naming the container's ID — covering --net=host); or
 //  2. an explicit container runtime engine unit or known proxy process
 //     listening on a TCP HostPort published by that running container.
+//
 // Unknown holders (PID 0, empty Unit with unknown Comm) and foreign systemd
 // services are always rejected (fail-closed, immune to prctl Comm spoofing).
 func (b *Backend) ObservedPorts(_ spi.Ref, o spi.Observation, listeners []spi.Listener) []int {

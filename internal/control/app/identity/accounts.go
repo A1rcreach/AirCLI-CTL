@@ -1,9 +1,9 @@
 package identity
 
 import (
-	"fmt"
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"

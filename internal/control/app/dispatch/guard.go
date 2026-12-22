@@ -7,7 +7,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // streamGuard enforces continuous authorization across streaming responses and
@@ -22,14 +22,14 @@ type streamGuard struct {
 	caller module.Caller
 	nodeID string
 	op     api.Op
-	meta   policy.OpMeta
+	meta   schema.ActionMeta
 	params any
 	raw    json.RawMessage
 	snap   authz.Snapshot
 	grant  module.Grant
 }
 
-func (d *Dispatcher) newStreamGuard(ctx context.Context, caller module.Caller, req api.Request, meta policy.OpMeta, snap authz.Snapshot, params any, grant module.Grant) *streamGuard {
+func (d *Dispatcher) newStreamGuard(ctx context.Context, caller module.Caller, req api.Request, meta schema.ActionMeta, snap authz.Snapshot, params any, grant module.Grant) *streamGuard {
 	return &streamGuard{
 		d:      d,
 		ctx:    ctx,
@@ -71,7 +71,7 @@ func (g *streamGuard) Recheck() error {
 func (g *streamGuard) Revision() int64 { return g.grant.Decision.Revision }
 
 // Fields returns the latest verified field scope.
-func (g *streamGuard) Fields() policy.FieldSet { return g.grant.Decision.Fields }
+func (g *streamGuard) Fields() schema.FieldSet { return g.grant.Decision.Fields }
 
 // GateRaw rechecks authorization and crops a streaming wire response in place.
 func (g *streamGuard) GateRaw(r api.Response) (api.Response, error) {

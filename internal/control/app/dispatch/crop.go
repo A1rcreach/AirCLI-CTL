@@ -5,13 +5,13 @@ import (
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // crop keeps only the fields allowed by fs.
 // Fails closed: any marshal/unmarshal failure or unexpected JSON shape returns
 // an error rather than leaking uncropped data.
-func crop(res any, fs policy.FieldSet) (json.RawMessage, error) {
+func crop(res any, fs schema.FieldSet) (json.RawMessage, error) {
 	if fs.All {
 		raw, err := json.Marshal(res)
 		if err != nil {
@@ -31,7 +31,7 @@ func crop(res any, fs policy.FieldSet) (json.RawMessage, error) {
 
 // cropRaw projects a raw JSON payload down to the fields allowed by fs.
 // Fails closed on malformed JSON or unsupported root value types.
-func cropRaw(raw json.RawMessage, fs policy.FieldSet) (json.RawMessage, error) {
+func cropRaw(raw json.RawMessage, fs schema.FieldSet) (json.RawMessage, error) {
 	if fs.All {
 		return raw, nil
 	}

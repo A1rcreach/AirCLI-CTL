@@ -1,12 +1,12 @@
 package service
 
 import (
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 )
 
 // factAttrs maps service domain classification facts into the generic
-// attribute map consumed by control/domain/policy. Keeping this mapping inside
+// attribute map consumed by air-kit/go/authz. Keeping this mapping inside
 // control/app/service prevents the policy algebra from coupling to services.
 func factAttrs(f svc.Facts) map[string]string {
 	plain := "false"
@@ -14,7 +14,7 @@ func factAttrs(f svc.Facts) map[string]string {
 		plain = "true"
 	}
 	return map[string]string{
-		"kind":      policy.Service,
+		"kind":      module.Service,
 		"name":      f.Name,
 		"home":      f.Home,
 		"runtime":   f.Runtime,

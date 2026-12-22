@@ -14,10 +14,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	acct "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/account"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Kind is the kind of the module's pending changes.
@@ -73,8 +73,8 @@ func (m *Module) Name() string { return "account" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
-	explicit := policy.OpMeta{Mode: policy.ModeAuthorized, ExplicitOnly: true}
+	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	explicit := schema.ActionMeta{Mode: schema.ModeAuthorized, ExplicitOnly: true}
 	r, w := module.Read, module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
@@ -94,7 +94,7 @@ func (m *Module) Ops() []module.OpDef {
 	}
 }
 
-func userResource(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+func userResource(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
 	var name string
 	switch p := params.(type) {
 	case *api.NameParams:
@@ -102,10 +102,10 @@ func userResource(_ context.Context, _ module.Caller, params any) (policy.Resour
 	case *api.UserCreateParams:
 		name = p.Name
 	}
-	return policy.NamedResource(policy.HostUser, name), nil
+	return module.NamedResource(module.HostUser, name), nil
 }
 
-func groupResource(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+func groupResource(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
 	var name string
 	switch p := params.(type) {
 	case *api.NameParams:
@@ -113,7 +113,7 @@ func groupResource(_ context.Context, _ module.Caller, params any) (policy.Resou
 	case *api.GroupMemberParams:
 		name = p.Group
 	}
-	return policy.NamedResource(policy.Group, name), nil
+	return module.NamedResource(module.Group, name), nil
 }
 
 type facts struct {
@@ -220,9 +220,9 @@ func refuseView(v acct.UserView) error {
 }
 
 func hostUserItems() *module.ListItems {
-	return module.SliceItems(api.OpHostUserShow, policy.HostUser, func(u api.UserInfo) string { return u.Name })
+	return module.SliceItems(api.OpHostUserShow, module.HostUser, func(u api.UserInfo) string { return u.Name })
 }
 
 func groupItems() *module.ListItems {
-	return module.SliceItems(api.OpGroupList, policy.Group, func(g api.GroupInfo) string { return g.Name })
+	return module.SliceItems(api.OpGroupList, module.Group, func(g api.GroupInfo) string { return g.Name })
 }

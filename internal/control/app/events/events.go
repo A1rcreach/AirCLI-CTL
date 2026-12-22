@@ -13,9 +13,9 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Log is the merged stream.
@@ -55,7 +55,7 @@ func (l *Log) Name() string { return "system.events" }
 
 func (l *Log) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpSystemEvents, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Read, Resource: module.NoResource, Handler: l.events},
+		{Op: api.OpSystemEvents, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read, Resource: module.NoResource, Handler: l.events},
 	}
 }
 

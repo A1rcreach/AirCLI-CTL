@@ -7,13 +7,12 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 )
 
 // A definition loads NoResource exactly when the operation table gives
 // its operation no target.
 func TestCompleteTargetFit(t *testing.T) {
-	loader := func(context.Context, module.Caller, any) (policy.Resource, error) { return policy.Resource{}, nil }
+	loader := func(context.Context, module.Caller, any) (module.Resource, error) { return module.Resource{}, nil }
 	err := complete(map[api.Op]module.OpDef{
 		api.OpIdentitySessionRevoke: {Op: api.OpIdentitySessionRevoke, Resource: module.NoResource},
 		api.OpAccessCheck:           {Op: api.OpAccessCheck, Resource: loader},

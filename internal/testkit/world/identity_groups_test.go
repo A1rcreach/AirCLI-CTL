@@ -8,7 +8,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
+	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 func strPtr(s string) *string { return &s }
@@ -101,9 +103,9 @@ func TestIdentityGroupAndAttrLifecycle(t *testing.T) {
 	// 4. Grant permission conditioned on contains(subject.groups, "ops").
 	w.Must("alice", api.OpAccessGrantCreate, api.AccessGrantCreateParams{
 		Account: "worker",
-		Source:  policy.GrantDirect,
+		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{{
-			Effect: policy.EffectAllow,
+			Effect: string(spi.EffectAllow),
 			Ops:    []string{string(api.OpServiceList)},
 			When: []api.Cond{{
 				Contains: &api.Cmp{
@@ -121,12 +123,12 @@ func TestIdentityGroupAndAttrLifecycle(t *testing.T) {
 	caller := module.Caller{User: "worker", Via: "cli"}
 	req := authz.DecideRequest{
 		Op:         api.OpServiceList,
-		Meta:       policy.OpMeta{Mode: policy.ModeAuthorized},
-		Resource:   policy.Resource{Kind: policy.Service},
+		Meta:       schema.ActionMeta{Mode: schema.ModeAuthorized},
+		Resource:   module.KindResource(module.Service),
 		Collection: true,
 	}
 	snap := w.CTL.Dispatcher.PDP.Snapshot(context.Background(), caller)
-	if dec, _ := snap.Decide(req); !dec.Allow {
+	if dec := snap.Decide(req); !dec.Allow {
 		t.Fatal("expected worker in ops to be allowed service.list before group delete")
 	}
 
@@ -176,9 +178,9 @@ func TestIdentityGroupAndAttrLifecycle(t *testing.T) {
 
 	w.Must("alice", api.OpAccessGrantCreate, api.AccessGrantCreateParams{
 		Account: "worker",
-		Source:  policy.GrantDirect,
+		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{{
-			Effect: policy.EffectAllow,
+			Effect: string(spi.EffectAllow),
 			Ops:    []string{string(api.OpRuntimeList)},
 			When: []api.Cond{{
 				Eq: &api.Cmp{

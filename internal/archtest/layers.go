@@ -119,7 +119,7 @@ var Layers = []Layer{
 	{"internal/archtest", SupportLevel, 0, "测试与工具", nil},
 	{"test", SupportLevel, 0, "测试与工具", []string{"internal"}},
 	{"tools/doccheck", SupportLevel, 0, "测试与工具", []string{"internal/api", "internal/app/install", "internal/control/server"}},
-	{"tools/apigen", SupportLevel, 0, "测试与工具", []string{"internal/runtimes", "internal/api", "internal/contract", "internal/app/wiring", "internal/control/app/module", "internal/control/app/wiring", "internal/control/domain/policy", "internal/control/domain/service", "internal/domain/access", "internal/i18n"}},
+	{"tools/apigen", SupportLevel, 0, "测试与工具", []string{"internal/runtimes", "internal/api", "internal/contract", "internal/app/wiring", "internal/control/app/module", "internal/control/app/wiring", "internal/control/app/authz", "internal/control/domain/service", "internal/domain/access", "internal/i18n"}},
 	{"tools/websync", SupportLevel, 0, "测试与工具", []string{"internal/contract"}},
 	{"tools/redactgen", SupportLevel, 0, "测试与工具", []string{"internal/api"}},
 	{"tools", SupportLevel, 0, "测试与工具", []string{"internal/archtest"}},

@@ -10,35 +10,35 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 const apiTokenPrefix = "actl_"
 
 func (m *Module) tokenOps() []module.OpDef {
-	owner := func(_ context.Context, c module.Caller, params any) (policy.Resource, error) {
+	owner := func(_ context.Context, c module.Caller, params any) (module.Resource, error) {
 		u := params.(*api.APITokenListParams).Account
 		if u == "" {
 			u = c.User
 		}
-		return policy.OwnedResource(policy.Session, u, u), nil
+		return module.OwnedResource(module.Session, u, u), nil
 	}
-	of := func(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
+	of := func(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
 		id := params.(*api.APITokenRevokeParams).ID
 		if id == "" {
-			return policy.NamedResource(policy.Session, ""), nil
+			return module.NamedResource(module.Session, ""), nil
 		}
 		var tok port.APIToken
 		err := m.Store.Read(ctx, func(tx Repo) error { var err error; tok, err = tx.APITokenByID(id); return err })
 		if errors.Is(err, fault.NotFound) {
-			return policy.NamedResource(policy.Session, id), nil
+			return module.NamedResource(module.Session, id), nil
 		}
-		return policy.OwnedResource(policy.Session, id, tok.Account), err
+		return module.OwnedResource(module.Session, id, tok.Account), err
 	}
-	self := policy.OpMeta{Mode: policy.ModeSelf}
-	ownMeta := policy.OpMeta{Mode: policy.ModeAuthorized, OwnerRelation: true}
+	self := schema.ActionMeta{Mode: schema.ModeSelf}
+	ownMeta := schema.ActionMeta{Mode: schema.ModeAuthorized, AllowedRelations: []string{"owner"}}
 	return []module.OpDef{
 		{Op: api.OpIdentityTokenCreate, Meta: self, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.tokenCreate},
 		{Op: api.OpIdentityTokenList, Meta: ownMeta, Effect: module.Read, Resource: owner, Handler: m.tokenList},

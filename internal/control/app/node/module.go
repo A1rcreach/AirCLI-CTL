@@ -8,8 +8,8 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is the module's persistence view.
@@ -52,7 +52,7 @@ type Module struct {
 	// SyncSSOKeys stores Hub ticket-verification keys locally on a Spoke.
 	SyncSSOKeys func(ctx context.Context, keys []port.SSOVerifyKey) error
 	// Target loads the authorization metadata and facts of an operation on this node.
-	Target func(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (policy.OpMeta, policy.Resource, error)
+	Target func(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (schema.ActionMeta, module.Resource, error)
 
 	tunnelInit sync.Once
 	startOnce  sync.Once
@@ -103,6 +103,9 @@ func (m *Module) Registry() *TunnelRegistry {
 func (m *Module) Router() *NodeRouter {
 	return &NodeRouter{
 		LocalNodeID: func() string {
+			if m.Store == nil {
+				return ""
+			}
 			var id string
 			_ = m.Store.Read(context.Background(), func(r Repo) error {
 				if h, err := r.HubGet(); err == nil {
@@ -140,23 +143,23 @@ func (m *Module) Name() string { return "node" }
 
 // Ops is the operation table.
 func (m *Module) Ops() []module.OpDef {
-	nodeID := module.Named(policy.Node, func(p *api.NodeShowParams) string { return p.ID })
-	renameID := module.Named(policy.Node, func(p *api.NodeRenameParams) string { return p.ID })
-	labelsID := module.Named(policy.Node, func(p *api.NodeLabelsSetParams) string { return p.ID })
-	revokeID := module.Named(policy.Node, func(p *api.NodeRevokeParams) string { return p.ID })
-	tokenID := module.Named(policy.Node, func(p *api.NodeTokenRevokeParams) string { return p.ID })
-	hbID := module.Named(policy.Node, func(p *api.NodeHeartbeatParams) string { return p.NodeID })
-	invID := module.Named(policy.Node, func(p *api.NodeInventoryReportParams) string { return p.NodeID })
-	desNode := module.Named(policy.Node, func(p *api.NodeDesiredSubmitParams) string { return p.NodeID })
-	desGet := module.Named(policy.Node, func(p *api.NodeDesiredGetParams) string { return p.NodeID })
-	desAck := module.Named(policy.Node, func(p *api.NodeDesiredAckParams) string { return p.NodeID })
-	syncID := module.Named(policy.Node, func(p *api.NodeSyncShowParams) string { return p.ID })
-	syncCancel := module.Named(policy.Node, func(p *api.NodeSyncCancelParams) string { return p.ID })
-	resID := module.Named(policy.Node, func(p *api.NodeRestoreShowParams) string { return p.ID })
-	resCancel := module.Named(policy.Node, func(p *api.NodeRestoreCancelParams) string { return p.ID })
-	kind := module.Kind(policy.Node)
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
-	internal := policy.OpMeta{Mode: policy.ModeInternal}
+	nodeID := module.Named(module.Node, func(p *api.NodeShowParams) string { return p.ID })
+	renameID := module.Named(module.Node, func(p *api.NodeRenameParams) string { return p.ID })
+	labelsID := module.Named(module.Node, func(p *api.NodeLabelsSetParams) string { return p.ID })
+	revokeID := module.Named(module.Node, func(p *api.NodeRevokeParams) string { return p.ID })
+	tokenID := module.Named(module.Node, func(p *api.NodeTokenRevokeParams) string { return p.ID })
+	hbID := module.Named(module.Node, func(p *api.NodeHeartbeatParams) string { return p.NodeID })
+	invID := module.Named(module.Node, func(p *api.NodeInventoryReportParams) string { return p.NodeID })
+	desNode := module.Named(module.Node, func(p *api.NodeDesiredSubmitParams) string { return p.NodeID })
+	desGet := module.Named(module.Node, func(p *api.NodeDesiredGetParams) string { return p.NodeID })
+	desAck := module.Named(module.Node, func(p *api.NodeDesiredAckParams) string { return p.NodeID })
+	syncID := module.Named(module.Node, func(p *api.NodeSyncShowParams) string { return p.ID })
+	syncCancel := module.Named(module.Node, func(p *api.NodeSyncCancelParams) string { return p.ID })
+	resID := module.Named(module.Node, func(p *api.NodeRestoreShowParams) string { return p.ID })
+	resCancel := module.Named(module.Node, func(p *api.NodeRestoreCancelParams) string { return p.ID })
+	kind := module.Kind(module.Node)
+	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	internal := schema.ActionMeta{Mode: schema.ModeInternal}
 	return []module.OpDef{
 		{Op: api.OpNodeHubStatus, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.hubStatus},
 		{Op: api.OpNodeHubEnable, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.hubEnable},
@@ -215,7 +218,7 @@ func (m *Module) now() int64 { return m.Env.Clock.Now().Unix() }
 func nodeItems() *module.ListItems {
 	return module.FieldItems(
 		api.OpNodeShow,
-		policy.Node,
+		module.Node,
 		func(r api.NodeListResult) []api.NodeInfo { return r.Nodes },
 		func(r api.NodeListResult, kept []api.NodeInfo) api.NodeListResult { r.Nodes = kept; return r },
 		func(n api.NodeInfo) string { return n.ID },

@@ -21,11 +21,12 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	ctlmodule "github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Dir is where the contract lives, relative to the repository root.
@@ -110,7 +111,7 @@ func messages() []Message {
 // dependencies), the error codes, the reason words and the setting
 // catalog.
 func collect() (Input, error) {
-	in := Input{Ops: map[api.Op]Op{}, ReasonCodes: slices.Concat(policy.ReasonCodes, access.ReasonCodes)}
+	in := Input{Ops: map[api.Op]Op{}, ReasonCodes: slices.Concat(authz.ReasonCodes, access.ReasonCodes)}
 	slices.Sort(in.ReasonCodes)
 	in.ReasonCodes = slices.Compact(in.ReasonCodes)
 	for _, c := range api.Codes {
@@ -127,7 +128,7 @@ func collect() (Input, error) {
 	for op, spec := range api.Ops {
 		o := Op{Spec: spec, Resource: spec.Resource}
 		if d, ok := ctl.Ops[op]; ok {
-			o.Meta = api.OpMeta{Mode: d.Meta.Mode.String(), OwnerRelation: d.Meta.OwnerRelation, ExplicitOnly: d.Meta.ExplicitOnly}
+			o.Meta = api.OpMeta{Mode: d.Meta.Mode.String(), OwnerRelation: d.Meta.AllowsRelation("owner"), ExplicitOnly: d.Meta.ExplicitOnly}
 			o.Class, o.Confirm = o.Meta.Mode, d.Confirm.String()
 			o.Effect = map[ctlmodule.Effect]string{ctlmodule.Read: string(api.EffectRead), ctlmodule.Write: string(api.EffectWrite), ctlmodule.SelfService: string(api.EffectSelfService)}[d.Effect]
 		} else {
@@ -136,7 +137,7 @@ func collect() (Input, error) {
 			if d, ok := daemon.Ops[op]; ok {
 				o.Meta = api.OpMeta{Mode: d.Meta.Mode.String(), OwnerRelation: d.Meta.OwnerRelation, ExplicitOnly: d.Meta.ExplicitOnly}
 			} else if op == api.OpStateTarget {
-				o.Meta = api.OpMeta{Mode: policy.ModeInternal.String()}
+				o.Meta = api.OpMeta{Mode: schema.ModeInternal.String()}
 			} else {
 				return Input{}, fmt.Errorf("daemon operation %s has no definition or metadata", op)
 			}

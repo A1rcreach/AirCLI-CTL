@@ -17,13 +17,13 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is what the module persists: the drift of the last pass.
@@ -97,19 +97,19 @@ func (m *Module) Name() string { return "reconcile" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
 	return []module.OpDef{
 		{Op: api.OpReconcilePlan, Meta: auth, Effect: module.Read, Resource: m.planScopeResource, Handler: m.plan, Items: m.planItems()},
 		{Op: api.OpReconcileStatus, Meta: auth, Effect: module.Read, Resource: m.statusScopeResource, Handler: m.status, Items: m.statusItems()},
 		{Op: api.OpReconcileApply, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: m.planResource, Handler: m.apply},
-		{Op: api.OpReconcileCorrect, Meta: policy.OpMeta{Mode: policy.ModeInternal}, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: correctResource, Handler: m.autoCorrect},
+		{Op: api.OpReconcileCorrect, Meta: schema.ActionMeta{Mode: schema.ModeInternal}, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: correctResource, Handler: m.autoCorrect},
 	}
 }
 
 func (m *Module) planItems() *module.ListItems {
 	return module.FieldItems(
 		api.OpServiceShow,
-		policy.Service,
+		module.Service,
 		func(r api.PlanResult) []api.ServicePlan { return r.Services },
 		func(r api.PlanResult, kept []api.ServicePlan) api.PlanResult {
 			if len(kept) < len(r.Services) {
@@ -140,7 +140,7 @@ func (m *Module) planItems() *module.ListItems {
 func (m *Module) statusItems() *module.ListItems {
 	return module.FieldItems(
 		api.OpServiceShow,
-		policy.Service,
+		module.Service,
 		func(r api.ReconcileStatusResult) []api.DriftStatus { return r.Services },
 		func(r api.ReconcileStatusResult, kept []api.DriftStatus) api.ReconcileStatusResult {
 			r.Services = kept
@@ -161,8 +161,9 @@ func (m *Module) statusItems() *module.ListItems {
 // load. It never returns NotFound or Conflict before authorization: missing
 // or hidden named services are mapped to an indistinguishable NotFound by
 // Hub follow-up authorization after the outer collection gate passes.
-func (m *Module) planScopeResource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
-	r := policy.Resource{Kind: policy.Service}
+func (m *Module) planScopeResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
+	r := module.KindResource(module.Service)
+	r.AttrSets = nil
 	p, _ := params.(*api.ReconcilePlanParams)
 	if p != nil && len(p.Services) > 0 {
 		for _, n := range p.Services {
@@ -211,8 +212,9 @@ func (m *Module) planScopeResource(ctx context.Context, _ module.Caller, params 
 // statusScopeResource loads the service facts covered by a reconcile.status
 // request. It never reads drift or returns NotFound for named services
 // before authorization (zero existence oracle).
-func (m *Module) statusScopeResource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
-	r := policy.Resource{Kind: policy.Service}
+func (m *Module) statusScopeResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
+	r := module.KindResource(module.Service)
+	r.AttrSets = nil
 	p, _ := params.(*api.ReconcilePlanParams)
 	var names []string
 	if p != nil && len(p.Services) > 0 {
@@ -305,9 +307,10 @@ func attrsFromServices(sel []Service) ([]map[string]string, error) {
 // AttrSets for a single Decide: every service must be allowed and none may
 // match a deny rule. (If a service in sp.scope was deleted after plan, m.apply
 // rejects the mismatch when re-taking the snapshot/digest.)
-func (m *Module) planResource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
+func (m *Module) planResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
 	id := params.(*api.ReconcileApplyParams).PlanID
-	r := policy.Resource{Kind: policy.Service, Name: "plan " + id}
+	r := module.NamedResource(module.Service, "plan "+id)
+	r.AttrSets = nil
 	m.mu.Lock()
 	sp, ok := m.plans[id]
 	m.mu.Unlock()
@@ -328,7 +331,7 @@ func serviceFactAttrs(f svc.Facts) map[string]string {
 		plain = "true"
 	}
 	return map[string]string{
-		"kind":      policy.Service,
+		"kind":      module.Service,
 		"name":      f.Name,
 		"home":      f.Home,
 		"runtime":   f.Runtime,
@@ -354,6 +357,6 @@ func (m *Module) logErr(msg string, args ...any) {
 
 // correctResource names the service an automatic correction is about (the
 // audit's reason names it; the principal's rule needs no facts).
-func correctResource(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
-	return policy.Resource{Kind: policy.Service, Name: params.(*api.ReconcileCorrectParams).Service}, nil
+func correctResource(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
+	return module.NamedResource(module.Service, params.(*api.ReconcileCorrectParams).Service), nil
 }

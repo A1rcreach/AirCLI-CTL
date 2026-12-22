@@ -9,7 +9,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 type streamTestNode struct {
@@ -37,15 +38,15 @@ func (n *streamTestNode) DropPlan(context.Context, string, string) error { retur
 func TestRemoteStreamGuardFastPathNoRedundantDescribe(t *testing.T) {
 	repo := &fakeAuthzRepo{
 		rev: 1,
-		grants: []policy.Grant{{
-			ID: "g1", Account: "alice", Source: policy.GrantDirect,
-			Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{string(api.OpServiceLogs)}}},
+		grants: []port.AccessGrant{{
+			ID: "g1", Account: "alice", Source: port.GrantDirect,
+			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceLogs)}}},
 		}},
 	}
 	pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}}
 	node := &streamTestNode{
 		local: "hub",
-		desc:  api.NodeDescribed{Kind: policy.Service, Name: "web"},
+		desc:  api.NodeDescribed{Kind: module.Service, Name: "web"},
 		onFwd: func(req api.Request, send func(api.Response) bool) api.Response {
 			for i := 0; i < 5; i++ {
 				if !send(api.Response{ID: req.ID, OK: true, More: true, Result: json.RawMessage(`{"lines":["ok"]}`)}) {
@@ -86,15 +87,15 @@ func TestRemoteStreamGuardRevisionChangeContinuesAndRevokes(t *testing.T) {
 	t.Run("continues_with_updated_revision", func(t *testing.T) {
 		repo := &fakeAuthzRepo{
 			rev: 1,
-			grants: []policy.Grant{{
-				ID: "g1", Account: "alice", Source: policy.GrantDirect,
-				Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{string(api.OpServiceLogs)}}},
+			grants: []port.AccessGrant{{
+				ID: "g1", Account: "alice", Source: port.GrantDirect,
+				Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceLogs)}}},
 			}},
 		}
 		pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}}
 		node := &streamTestNode{
 			local: "hub",
-			desc:  api.NodeDescribed{Kind: policy.Service, Name: "web"},
+			desc:  api.NodeDescribed{Kind: module.Service, Name: "web"},
 			onFwd: func(req api.Request, send func(api.Response) bool) api.Response {
 				if !send(api.Response{ID: req.ID, OK: true, More: true, Result: json.RawMessage(`{"lines":["a"]}`)}) {
 					return api.Response{}
@@ -133,15 +134,15 @@ func TestRemoteStreamGuardRevisionChangeContinuesAndRevokes(t *testing.T) {
 	t.Run("aborts_when_revoked", func(t *testing.T) {
 		repo := &fakeAuthzRepo{
 			rev: 1,
-			grants: []policy.Grant{{
-				ID: "g1", Account: "alice", Source: policy.GrantDirect,
-				Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{string(api.OpServiceLogs)}}},
+			grants: []port.AccessGrant{{
+				ID: "g1", Account: "alice", Source: port.GrantDirect,
+				Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceLogs)}}},
 			}},
 		}
 		pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}}
 		node := &streamTestNode{
 			local: "hub",
-			desc:  api.NodeDescribed{Kind: policy.Service, Name: "web"},
+			desc:  api.NodeDescribed{Kind: module.Service, Name: "web"},
 			onFwd: func(req api.Request, send func(api.Response) bool) api.Response {
 				if !send(api.Response{ID: req.ID, OK: true, More: true, Result: json.RawMessage(`{"lines":["a"]}`)}) {
 					return api.Response{}
@@ -175,9 +176,9 @@ func TestRemoteStreamGuardRevisionChangeContinuesAndRevokes(t *testing.T) {
 func TestRemoteSessionGuardFastPathAndRevoke(t *testing.T) {
 	repo := &fakeAuthzRepo{
 		rev: 1,
-		grants: []policy.Grant{{
-			ID: "g1", Account: "alice", Source: policy.GrantDirect,
-			Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{string(api.OpSessionExec)}}},
+		grants: []port.AccessGrant{{
+			ID: "g1", Account: "alice", Source: port.GrantDirect,
+			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpSessionExec)}}},
 		}},
 	}
 	pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}}
@@ -186,7 +187,7 @@ func TestRemoteSessionGuardFastPathAndRevoke(t *testing.T) {
 	spokeDone := make(chan struct{})
 	node := &streamTestNode{
 		local: "hub",
-		desc:  api.NodeDescribed{Kind: policy.System},
+		desc:  api.NodeDescribed{Kind: module.System},
 		onSession: func(req api.Request) (net.Conn, error) {
 			hubConn, spokeConn := net.Pipe()
 			go func() {

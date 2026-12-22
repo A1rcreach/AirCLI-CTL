@@ -6,9 +6,9 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // extOps are the operations of the service-scope extensions, generated
@@ -18,7 +18,7 @@ import (
 // selects held confirmation; it does not change grant matching.
 func (m *Module) extOps() []module.OpDef {
 	var out []module.OpDef
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
 	for _, d := range api.Extensions {
 		if d.PlanOnly || d.Scope != api.ExtScopeService {
 			continue

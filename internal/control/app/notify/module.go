@@ -17,10 +17,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/periodic"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Retention is how long notifications are kept after their last update.
@@ -64,11 +64,11 @@ func (m *Module) Name() string { return "notify" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	self := func(_ context.Context, s module.Caller, _ any) (policy.Resource, error) {
-		return policy.OwnedResource(policy.Notification, s.User, s.User), nil
+	self := func(_ context.Context, s module.Caller, _ any) (module.Resource, error) {
+		return module.OwnedResource(module.Notification, s.User, s.User), nil
 	}
-	selfMeta := policy.OpMeta{Mode: policy.ModeSelf}
-	ownMeta := policy.OpMeta{Mode: policy.ModeAuthorized, OwnerRelation: true}
+	selfMeta := schema.ActionMeta{Mode: schema.ModeSelf}
+	ownMeta := schema.ActionMeta{Mode: schema.ModeAuthorized, AllowedRelations: []string{"owner"}}
 	return []module.OpDef{
 		{Op: api.OpNotifyList, Meta: selfMeta, Effect: module.Read, Resource: self, Handler: m.list},
 		{Op: api.OpNotifyCount, Meta: selfMeta, Effect: module.Read, Resource: self, Handler: m.count},
@@ -272,7 +272,7 @@ func (m *Module) recipients(ctx context.Context, a dn.Audience) ([]port.Recipien
 			return nil, errors.New("notification member directory is unavailable")
 		}
 		var err error
-		users, err = m.Members.Members(ctx, policy.RoleAdmin)
+		users, err = m.Members.Members(ctx, port.RoleAdmin)
 		if err != nil {
 			return nil, err
 		}

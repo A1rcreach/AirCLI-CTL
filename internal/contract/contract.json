@@ -21056,19 +21056,6 @@
    }
   },
   {
-   "key": "err.detail.access.caller_cannot_delegate_v",
-   "params": [
-    {
-     "name": "value",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "The caller cannot delegate this grant: {value}",
-    "zh-CN": "调用者不能转授这项授权：{value}"
-   }
-  },
-  {
    "key": "err.detail.access.cannot_delegate",
    "params": [
     {
@@ -38892,19 +38879,6 @@
    }
   },
   {
-   "key": "trace.class",
-   "params": [
-    {
-     "name": "class",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Class {class}",
-    "zh-CN": "类别 {class}"
-   }
-  },
-  {
    "key": "trace.internal_allowed",
    "params": [
     {
@@ -38939,37 +38913,11 @@
    }
   },
   {
-   "key": "trace.list_opened",
-   "params": [
-    {
-     "name": "op",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "The list of {op} is opened to the caller",
-    "zh-CN": "已向调用者打开 {op} 列表"
-   }
-  },
-  {
    "key": "trace.no_account",
    "params": [],
    "text": {
     "en": "No account is signed in",
     "zh-CN": "没有登录账号"
-   }
-  },
-  {
-   "key": "trace.no_role",
-   "params": [
-    {
-     "name": "account",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Account {account} holds no role",
-    "zh-CN": "账号 {account} 没有任何角色"
    }
   },
   {
@@ -38983,19 +38931,6 @@
    "text": {
     "en": "The resource owner {owner} is the caller",
     "zh-CN": "资源属主 {owner} 就是调用者"
-   }
-  },
-  {
-   "key": "trace.roles",
-   "params": [
-    {
-     "name": "roles",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Roles {roles}, not admin",
-    "zh-CN": "角色 {roles}，不是 admin"
    }
   },
   {
@@ -39013,27 +38948,6 @@
    "text": {
     "en": "{version} rule {rule} matches",
     "zh-CN": "{version} 第 {rule} 条规则匹配"
-   }
-  },
-  {
-   "key": "trace.rule_not_covering",
-   "params": [
-    {
-     "name": "op",
-     "kind": "text"
-    },
-    {
-     "name": "rule",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} rule {rule} does not apply: it does not cover {op}",
-    "zh-CN": "{version} 第 {rule} 条规则不适用：不覆盖 {op}"
    }
   },
   {
@@ -39073,14 +38987,6 @@
    "text": {
     "en": "{op} has no built-in class",
     "zh-CN": "{op} 没有内置类别"
-   }
-  },
-  {
-   "key": "trace.when_not_held",
-   "params": [],
-   "text": {
-    "en": "The rule's conditions do not hold",
-    "zh-CN": "规则条件不成立"
    }
   }
  ]

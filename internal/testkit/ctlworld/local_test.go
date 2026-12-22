@@ -10,8 +10,6 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
-
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
@@ -126,12 +124,12 @@ func (r allowUIDRepo) Read(_ context.Context, fn func(authz.Repo) error) error  
 func (r allowUIDRepo) Write(_ context.Context, fn func(authz.Repo) error) error { return fn(r) }
 func (allowUIDRepo) AuthzRevision() (int64, error)                              { return 1, nil }
 func (allowUIDRepo) Account(u string) (port.Account, error)                     { return port.Account{User: u}, nil }
-func (allowUIDRepo) GrantsOf(u string) ([]policy.Grant, error) {
-	return []policy.Grant{{ID: "g-admin", Account: u, Source: policy.GrantRole, Role: policy.RoleAdmin}}, nil
+func (allowUIDRepo) GrantsOf(u string) ([]port.AccessGrant, error) {
+	return []port.AccessGrant{{ID: "g-admin", Account: u, Source: port.GrantRole, Role: port.RoleAdmin}}, nil
 }
-func (allowUIDRepo) Current([]string) ([]policy.Version, error) { return nil, nil }
-func (allowUIDRepo) GroupsOf(string) ([]string, error)          { return nil, nil }
-func (allowUIDRepo) AttrsOf(string) (map[string]string, error)  { return nil, nil }
+func (allowUIDRepo) Current([]string) ([]port.RoleVersion, error) { return nil, nil }
+func (allowUIDRepo) GroupsOf(string) ([]string, error)            { return nil, nil }
+func (allowUIDRepo) AttrsOf(string) (map[string]string, error)    { return nil, nil }
 
 func dial(t *testing.T, path string, r api.Request) api.Response {
 	t.Helper()

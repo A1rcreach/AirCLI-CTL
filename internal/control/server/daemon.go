@@ -11,7 +11,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 )
 
 // Daemon forwards the operations the control plane does not own over the
@@ -30,23 +29,23 @@ func acting(c module.Caller, g api.Grant) *api.Acting {
 
 // Describe asks the host agent for the facts of op's target.
 // Authorization metadata comes exclusively from api.Spec.Meta.
-func (d *Daemon) Describe(_ context.Context, c module.Caller, op api.Op, params json.RawMessage) (policy.Resource, error) {
+func (d *Daemon) Describe(_ context.Context, c module.Caller, op api.Op, params json.RawMessage) (module.Resource, error) {
 	cl, err := d.Link.Dial()
 	if err != nil {
-		return policy.Resource{}, unavailable(err)
+		return module.Resource{}, unavailable(err)
 	}
 	defer cl.Close()
 	var out api.Described
 	if err := cl.CallAs(apiclient.Envelope{Acting: acting(c, api.Grant{})}, api.OpStateTarget, api.DescribeParams{Op: op, Params: params}, &out); err != nil {
-		return policy.Resource{}, unavailable(err)
+		return module.Resource{}, unavailable(err)
 	}
 	return resourceOf(out.Resource), nil
 }
 
-func resourceOf(r api.Resource) policy.Resource {
-	res := policy.NamedResource(r.Kind, r.Name)
+func resourceOf(r api.Resource) module.Resource {
+	res := module.NamedResource(r.Kind, r.Name)
 	if r.Owner != "" {
-		res = policy.OwnedResource(r.Kind, r.Name, r.Owner)
+		res = module.OwnedResource(r.Kind, r.Name, r.Owner)
 	}
 	res.Revision = r.Revision
 	return res
@@ -54,7 +53,7 @@ func resourceOf(r api.Resource) policy.Resource {
 
 // Forward sends the request for c under the grant; streamed responses go
 // to send, the final one is returned.
-func (d *Daemon) Forward(_ context.Context, c module.Caller, dec policy.Decision, revision int64, req api.Request, send func(api.Response) bool) (api.Response, error) {
+func (d *Daemon) Forward(_ context.Context, c module.Caller, dec module.Decision, revision int64, req api.Request, send func(api.Response) bool) (api.Response, error) {
 	cl, err := d.Link.Dial()
 	if err != nil {
 		return api.Response{}, unavailable(err)

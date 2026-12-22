@@ -20,7 +20,7 @@ func TestNodeLocalOpsNoOwnerRelation(t *testing.T) {
 			continue
 		}
 		checked++
-		if m.OwnerRelation {
+		if m.AllowsRelation("owner") {
 			t.Errorf("NodeLocal op %s must not declare OwnerRelation: true (DescribeLocal runs with empty Caller{})", op)
 		}
 	}

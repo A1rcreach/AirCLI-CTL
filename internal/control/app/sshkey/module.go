@@ -18,10 +18,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/authkeys"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	acct "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/account"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Kind is the kind of the module's pending changes.
@@ -64,7 +64,7 @@ func (m *Module) Name() string { return "sshkey" }
 // Ops is the module's operation table. Every sshkey operation is
 // admin-only and must name the user.
 func (m *Module) Ops() []module.OpDef {
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized, ExplicitOnly: true}
+	auth := schema.ActionMeta{Mode: schema.ModeAuthorized, ExplicitOnly: true}
 	w := module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
@@ -79,7 +79,7 @@ func (m *Module) Ops() []module.OpDef {
 	}
 }
 
-func owner(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+func owner(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
 	var name string
 	switch p := params.(type) {
 	case *api.SSHKeyListParams:
@@ -95,7 +95,7 @@ func owner(_ context.Context, _ module.Caller, params any) (policy.Resource, err
 	case *api.UserParams:
 		name = p.User
 	}
-	return policy.NamedResource(policy.SSHKey, name), nil
+	return module.NamedResource(module.SSHKey, name), nil
 }
 
 // target checks CanKeys of the named user.

@@ -16,11 +16,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is the identity module's persistence view: accounts, groups, attributes,
@@ -241,18 +241,18 @@ func (m *Module) Name() string { return "identity" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	user := func(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+	user := func(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
 		p := params.(*api.PasswdParams)
-		return policy.OwnedResource(policy.Account, p.Account, p.Account), nil
+		return module.OwnedResource(module.Account, p.Account, p.Account), nil
 	}
-	totpUser := func(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+	totpUser := func(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
 		p := params.(*api.TOTPDisableParams)
-		return policy.OwnedResource(policy.Account, p.Account, p.Account), nil
+		return module.OwnedResource(module.Account, p.Account, p.Account), nil
 	}
 	local := module.Write
-	anon := policy.OpMeta{Mode: policy.ModeAnonymous}
-	self := policy.OpMeta{Mode: policy.ModeSelf}
-	owner := policy.OpMeta{Mode: policy.ModeAuthorized, OwnerRelation: true}
+	anon := schema.ActionMeta{Mode: schema.ModeAnonymous}
+	self := schema.ActionMeta{Mode: schema.ModeSelf}
+	owner := schema.ActionMeta{Mode: schema.ModeAuthorized, AllowedRelations: []string{"owner"}}
 	ops := []module.OpDef{
 		{Op: api.OpIdentityWhoami, Meta: self, Effect: module.Read, Resource: module.NoResource, Handler: m.whoami},
 		{Op: api.OpIdentityLogin, Meta: anon, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.login},
@@ -463,7 +463,7 @@ func (m *Module) totpDisable(c *module.Call) (any, error) {
 	if a.TOTPSecret == nil && a.TOTPPending == nil {
 		return nil, fault.User(fault.Conflict, "err.detail.identity.has_no_second_factor", map[string]string{"name": fmt.Sprint(p.Account)}, "%s has no second factor", p.Account)
 	}
-	ownOnly := p.Account == c.Caller.User && (!c.Grant.Decision.Allow || c.Grant.Decision.ReasonCode == policy.ReasonOwner)
+	ownOnly := p.Account == c.Caller.User && (!c.Grant.Decision.Allow || c.Grant.Decision.ReasonCode == "owner")
 	if ownOnly && a.TOTPSecret != nil {
 		secret, err := m.openTOTP(a.User, a.TOTPSecret)
 		if err != nil {

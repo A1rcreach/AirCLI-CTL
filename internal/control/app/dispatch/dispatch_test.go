@@ -12,9 +12,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
+	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 type memAudit struct{ records []audit.Record }
@@ -30,19 +31,19 @@ func (c *fakeClock) Now() time.Time { return time.Unix(c.now, 0) }
 
 type fakeAuthzRepo struct {
 	rev    int64
-	grants []policy.Grant
+	grants []port.AccessGrant
 }
 
 func (r *fakeAuthzRepo) Read(_ context.Context, fn func(authz.Repo) error) error  { return fn(r) }
 func (r *fakeAuthzRepo) Write(_ context.Context, fn func(authz.Repo) error) error { return fn(r) }
 func (r *fakeAuthzRepo) AuthzRevision() (int64, error)                            { return r.rev, nil }
 func (r *fakeAuthzRepo) Account(u string) (port.Account, error)                   { return port.Account{User: u}, nil }
-func (r *fakeAuthzRepo) GrantsOf(string) ([]policy.Grant, error)                  { return r.grants, nil }
-func (r *fakeAuthzRepo) Current([]string) ([]policy.Version, error)               { return nil, nil }
+func (r *fakeAuthzRepo) GrantsOf(string) ([]port.AccessGrant, error)              { return r.grants, nil }
+func (r *fakeAuthzRepo) Current([]string) ([]port.RoleVersion, error)             { return nil, nil }
 func (r *fakeAuthzRepo) GroupsOf(string) ([]string, error)                        { return nil, nil }
 func (r *fakeAuthzRepo) AttrsOf(string) (map[string]string, error)                { return nil, nil }
 
-func newTestPDP(clk *fakeClock, grants ...policy.Grant) *authz.Policy {
+func newTestPDP(clk *fakeClock, grants ...port.AccessGrant) *authz.Policy {
 	return &authz.Policy{
 		Store: &fakeAuthzRepo{rev: 1, grants: grants},
 		Clock: clk,
@@ -62,7 +63,7 @@ func TestSensitiveLoginProjectionDropsPassword(t *testing.T) {
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{
 			api.OpIdentityLogin: {
-				Op: api.OpIdentityLogin, Meta: policy.OpMeta{Mode: policy.ModeAnonymous}, Effect: module.Write, Confirm: api.ConfirmStandard,
+				Op: api.OpIdentityLogin, Meta: schema.ActionMeta{Mode: schema.ModeAnonymous}, Effect: module.Write, Confirm: api.ConfirmStandard,
 				Resource: module.NoResource,
 				Handler: func(*module.Call) (any, error) {
 					handlerCalls++
@@ -101,10 +102,10 @@ func TestSensitiveDenyKeepsProjection(t *testing.T) {
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{
 			api.OpIdentityPasswd: {
-				Op: api.OpIdentityPasswd, Meta: policy.OpMeta{Mode: policy.ModeAuthorized, OwnerRelation: true}, Effect: module.Write, Confirm: api.ConfirmStandard,
-				Resource: func(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+				Op: api.OpIdentityPasswd, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized, AllowedRelations: []string{"owner"}}, Effect: module.Write, Confirm: api.ConfirmStandard,
+				Resource: func(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
 					u := params.(*api.PasswdParams).Account
-					return policy.OwnedResource(policy.Account, u, u), nil
+					return module.OwnedResource(module.Account, u, u), nil
 				},
 				Handler: func(*module.Call) (any, error) { t.Fatal("handler must not run"); return nil, nil },
 			},
@@ -138,10 +139,10 @@ func TestContractMismatchStillProjectsSensitiveParams(t *testing.T) {
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{
 			api.OpIdentityPasswd: {
-				Op: api.OpIdentityPasswd, Meta: policy.OpMeta{Mode: policy.ModeAuthorized, OwnerRelation: true}, Effect: module.Write, Confirm: api.ConfirmStandard,
-				Resource: func(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+				Op: api.OpIdentityPasswd, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized, AllowedRelations: []string{"owner"}}, Effect: module.Write, Confirm: api.ConfirmStandard,
+				Resource: func(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
 					u := params.(*api.PasswdParams).Account
-					return policy.OwnedResource(policy.Account, u, u), nil
+					return module.OwnedResource(module.Account, u, u), nil
 				},
 				Handler: func(*module.Call) (any, error) { t.Fatal("must not run"); return nil, nil },
 			},
@@ -176,7 +177,7 @@ func TestNonSensitiveHashesRawParams(t *testing.T) {
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{
 			api.OpIdentityWhoami: {
-				Op: api.OpIdentityWhoami, Meta: policy.OpMeta{Mode: policy.ModeSelf}, Effect: module.Read,
+				Op: api.OpIdentityWhoami, Meta: schema.ActionMeta{Mode: schema.ModeSelf}, Effect: module.Read,
 				Resource: module.NoResource,
 				Handler:  func(*module.Call) (any, error) { return api.WhoamiResult{Account: "alice"}, nil },
 			},
@@ -208,21 +209,21 @@ func TestNonSensitiveHashesRawParams(t *testing.T) {
 func TestStreamRefreshesFieldsOnTempGrantExpiry(t *testing.T) {
 	clk := &fakeClock{now: 100}
 	pdp := newTestPDP(clk,
-		policy.Grant{
-			ID: "direct-narrow", Account: "alice", Source: policy.GrantDirect,
-			Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{"system.events"}, Fields: []string{"kind"}}},
+		port.AccessGrant{
+			ID: "direct-narrow", Account: "alice", Source: port.GrantDirect,
+			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"system.events"}, Fields: []string{"kind"}}},
 		},
-		policy.Grant{
-			ID: "temp-wide", Account: "alice", Source: policy.GrantTemporary,
+		port.AccessGrant{
+			ID: "temp-wide", Account: "alice", Source: port.GrantTemporary,
 			NotBefore: 100, NotAfter: 150,
-			Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{"system.events"}, Fields: []string{"kind", "subject"}}},
+			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"system.events"}, Fields: []string{"kind", "subject"}}},
 		},
 	)
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{
 			api.OpSystemEvents: {
 				Op:       api.OpSystemEvents,
-				Meta:     policy.OpMeta{Mode: policy.ModeAuthorized},
+				Meta:     schema.ActionMeta{Mode: schema.ModeAuthorized},
 				Effect:   module.Read,
 				Resource: module.NoResource,
 				Handler: func(c *module.Call) (any, error) {
@@ -277,21 +278,21 @@ func (f fakeNodeForwarder) DropPlan(context.Context, string, string) error { ret
 
 func TestNoOpenRemoteUnclaimedItemsPreserved(t *testing.T) {
 	pdp := newTestPDP(&fakeClock{now: 100},
-		policy.Grant{
-			ID: "g1", Account: "alice", Source: policy.GrantDirect,
-			Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{string(api.OpServiceCandidates)}}},
+		port.AccessGrant{
+			ID: "g1", Account: "alice", Source: port.GrantDirect,
+			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceCandidates)}}},
 		},
 	)
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{
 			api.OpServiceCandidates: {
 				Op:       api.OpServiceCandidates,
-				Meta:     policy.OpMeta{Mode: policy.ModeAuthorized, ExplicitOnly: true},
+				Meta:     schema.ActionMeta{Mode: schema.ModeAuthorized, ExplicitOnly: true},
 				Effect:   module.Read,
 				Resource: module.NoResource,
 				Items: &module.ListItems{
 					Op:     api.OpServiceShow,
-					Kind:   policy.Service,
+					Kind:   module.Service,
 					NoOpen: true,
 					Names: func(res any) []string {
 						r := res.(api.CandidatesResult)

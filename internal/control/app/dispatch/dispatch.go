@@ -20,10 +20,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Auditor appends audit records.
@@ -35,24 +35,24 @@ type Auditor interface {
 type PDP interface {
 	Revision(ctx context.Context) (int64, error)
 	Snapshot(ctx context.Context, c module.Caller) authz.Snapshot
-	StillValid(ctx context.Context, snap authz.Snapshot, caller module.Caller, req authz.DecideRequest) (authz.Snapshot, policy.Decision, bool, error)
+	StillValid(ctx context.Context, snap authz.Snapshot, caller module.Caller, req authz.DecideRequest) (authz.Snapshot, module.Decision, bool, error)
 }
 
 // Daemon is the link to the host agent for the operations the control plane
 // does not own (api/forward.go).
 type Daemon interface {
 	// Describe asks for the facts of op's target. OpMeta comes from the contract.
-	Describe(ctx context.Context, caller module.Caller, op api.Op, params json.RawMessage) (policy.Resource, error)
+	Describe(ctx context.Context, caller module.Caller, op api.Op, params json.RawMessage) (module.Resource, error)
 	// Forward sends the request for caller under grant and passes every
 	// response to send; it returns the last one.
-	Forward(ctx context.Context, caller module.Caller, grant policy.Decision, revision int64, req api.Request, send func(api.Response) bool) (api.Response, error)
+	Forward(ctx context.Context, caller module.Caller, grant module.Decision, revision int64, req api.Request, send func(api.Response) bool) (api.Response, error)
 }
 
 // Services gives the facts of a service from the control plane's own
 // records (control/app/service): a forwarded operation on a service (the
 // host agent names only the service) is decided on them.
 type Services interface {
-	Resource(ctx context.Context, name string) (policy.Resource, error)
+	Resource(ctx context.Context, name string) (module.Resource, error)
 }
 
 // NodeForwarder routes describe and authorized execution to a remote Spoke.
@@ -91,7 +91,7 @@ func (d *Dispatcher) isRemoteNode(op api.Op, nodeID string) bool {
 	return op.NodeLocal() && d.remoteNode(nodeID)
 }
 
-func actingControl(c module.Caller, dec policy.Decision, resourceRev int64) *api.Acting {
+func actingControl(c module.Caller, dec module.Decision, resourceRev int64) *api.Acting {
 	return &api.Acting{Account: c.User, UID: c.UID, Via: c.Via, Control: controlOf(dec, resourceRev)}
 }
 
@@ -127,7 +127,7 @@ func (d *Dispatcher) IsRemoteOp(op api.Op, nodeID string) bool { return d.isRemo
 
 // Facts returns the OpMeta and Resource facts of op on nodeID.
 // It loads the same resource Decide uses and does not authorize.
-func (d *Dispatcher) Facts(ctx context.Context, caller module.Caller, nodeID string, op api.Op, params any, raw json.RawMessage) (policy.OpMeta, policy.Resource, error) {
+func (d *Dispatcher) Facts(ctx context.Context, caller module.Caller, nodeID string, op api.Op, params any, raw json.RawMessage) (schema.ActionMeta, module.Resource, error) {
 	meta, res, _, err := d.loadFacts(ctx, caller, nodeID, string(op), params, raw)
 	return meta, res, err
 }
@@ -170,8 +170,8 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 	}
 	def, local := d.Ops[req.Op]
 	var params any
-	var meta policy.OpMeta
-	var res policy.Resource
+	var meta schema.ActionMeta
+	var res module.Resource
 	var decideErr error
 	var snap authz.Snapshot
 	write := false
@@ -221,7 +221,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 	case web(caller.Via) && caller.User != "" && req.Contract != d.Contract:
 		intent.Decision, decideErr = "invalid", api.ErrorText(api.CodeContract, api.Detail("err.detail.service.contract_mismatch", "console", fmt.Sprint(req.Contract), "service", fmt.Sprint(d.Contract)), fmt.Sprintf("contract mismatch: the console was built for contract %q, this service speaks %q (reload the console)", req.Contract, d.Contract))
 	case req.Acting != nil:
-		intent.Decision, intent.Rule, intent.ReasonCode, intent.Detail = "deny", "builtin/deny", policy.ReasonInternalOp, "clients may not send Acting"
+		intent.Decision, intent.Rule, intent.ReasonCode, intent.Detail = "deny", "builtin/deny", authz.ReasonInternalOp, "clients may not send Acting"
 		decideErr = api.ErrorText(api.CodeDenied, api.Detail("err.detail.ctl.s_internal", "value", fmt.Sprint(req.Op)), "clients may not send Acting")
 	default:
 		params = spec.New()
@@ -233,7 +233,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		tierOf, write = d.rule(req.Op)
 		tier, confirm := tierOf.String(), tierOf.Token(req.Op)
 		if req.Op == api.OpNodeDescribe {
-			intent.Decision, intent.Rule, intent.ReasonCode, intent.Detail = "deny", "builtin/deny", policy.ReasonInternalOp, "node.describe is internal"
+			intent.Decision, intent.Rule, intent.ReasonCode, intent.Detail = "deny", "builtin/deny", authz.ReasonInternalOp, "node.describe is internal"
 			decideErr = api.ErrorText(api.CodeDenied, api.Detail("err.detail.ctl.s_internal", "value", fmt.Sprint(req.Op)), fmt.Sprintf("%s: internal", req.Op))
 			break
 		}
@@ -264,8 +264,8 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		}
 		if decideErr == nil {
 			intent.Detail = dec.Detail
-			if res.Name != "" {
-				intent.Detail = dec.Detail + " (" + res.Kind + " " + res.Name + ")"
+			if res.ID != "" {
+				intent.Detail = dec.Detail + " (" + res.Type + " " + res.ID + ")"
 			}
 			grant := module.Grant{Decision: dec, Resource: res, Hub: got.Hub}
 			document()
@@ -294,7 +294,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 }
 
 func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID string, req api.Request, def module.OpDef, local bool,
-	meta policy.OpMeta, snap authz.Snapshot, params any, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
+	meta schema.ActionMeta, snap authz.Snapshot, params any, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
 	guard := d.newStreamGuard(ctx, caller, req, meta, snap, params, grant)
 	scopeRes := grant.Resource
 	if d.isRemoteNode(req.Op, req.NodeID) {
@@ -518,7 +518,7 @@ func (d *Dispatcher) result(ctx context.Context, intent audit.Record, outcome, d
 	return nil
 }
 
-func (d *Dispatcher) filterRemoteList(ctx context.Context, caller module.Caller, req api.Request, def module.OpDef, meta policy.OpMeta, params any, raw json.RawMessage, snap authz.Snapshot, scopeRes policy.Resource, grant module.Grant) (json.RawMessage, error) {
+func (d *Dispatcher) filterRemoteList(ctx context.Context, caller module.Caller, req api.Request, def module.OpDef, meta schema.ActionMeta, params any, raw json.RawMessage, snap authz.Snapshot, scopeRes module.Resource, grant module.Grant) (json.RawMessage, error) {
 	spec := api.Ops[req.Op]
 	if spec.Result == nil {
 		return raw, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.s_has_no_result_type", "value", fmt.Sprint(req.Op)), fmt.Sprintf("%s has no result type", req.Op))
@@ -540,7 +540,7 @@ func (d *Dispatcher) filterRemoteList(ctx context.Context, caller module.Caller,
 	return out, nil
 }
 
-func (d *Dispatcher) runRemoteSession(ctx context.Context, caller module.Caller, requestID string, req api.Request, meta policy.OpMeta, snap authz.Snapshot, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
+func (d *Dispatcher) runRemoteSession(ctx context.Context, caller module.Caller, requestID string, req api.Request, meta schema.ActionMeta, snap authz.Snapshot, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
 	guard := d.newStreamGuard(ctx, caller, req, meta, snap, nil, grant)
 	fwd := api.Request{ID: req.ID, Op: req.Op, Params: req.Params, NodeID: req.NodeID, Acting: actingControl(caller, grant.Decision, grant.Resource.Revision)}
 	st, err := d.Node.OpenSession(ctx, req.NodeID, fwd)
@@ -610,16 +610,16 @@ func (d *Dispatcher) runRemoteSession(ctx context.Context, caller module.Caller,
 
 // denied is the wire error of a refused decision. The English detail stays
 // in Error() for logs and audit.
-func denied(op api.Op, user string, dec policy.Decision) *api.Error {
+func denied(op api.Op, user string, dec module.Decision) *api.Error {
 	text := api.Detail("err.detail.host.op_denied", "op", fmt.Sprint(op))
 	switch dec.ReasonCode {
-	case policy.ReasonAccountDisabled:
+	case authz.ReasonAccountDisabled:
 		text = api.Detail("err.detail.identity.account_disabled", "name", user)
-	case policy.ReasonAccountDeleted:
+	case authz.ReasonAccountDeleted:
 		text = api.Detail("err.detail.identity.account_deleted", "name", user)
-	case policy.ReasonAuthzUnavailable:
+	case authz.ReasonAuthzUnavailable:
 		text = api.Detail("err.detail.host.authz_unavailable")
-	case policy.ReasonNoAccount:
+	case authz.ReasonNoAccount:
 		text = api.Detail("err.detail.http.not_signed_in")
 	}
 	return api.ErrorText(api.CodeDenied, text, fmt.Sprintf("%s: %s", op, dec.Detail))

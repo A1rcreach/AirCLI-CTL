@@ -10,9 +10,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	djit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/jit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is the persistence view owned by the JIT module.
@@ -34,9 +34,9 @@ type Module struct {
 func (m *Module) Name() string { return "jit" }
 
 func (m *Module) Ops() []module.OpDef {
-	kind := module.Kind(policy.Node)
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
-	explicit := policy.OpMeta{Mode: policy.ModeAuthorized, ExplicitOnly: true}
+	kind := module.Kind(module.Node)
+	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	explicit := schema.ActionMeta{Mode: schema.ModeAuthorized, ExplicitOnly: true}
 	return []module.OpDef{
 		{Op: api.OpJITGrantRequest, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opRequest},
 		{Op: api.OpJITGrantRevoke, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opRevoke},

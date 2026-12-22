@@ -9,7 +9,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 func TestClientActingRefusedOnCTLSocket(t *testing.T) {
@@ -102,10 +103,10 @@ func TestReconcileNamedHiddenMatchesMissingAcrossExecCheckExplain(t *testing.T) 
 	w.Account("ops-pub", "", "")
 	w.Must("alice", api.OpAccessGrantCreate, api.AccessGrantCreateParams{
 		Account: "ops-pub",
-		Source:  policy.GrantDirect,
+		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: policy.EffectAllow, Ops: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus)}},
-			{Effect: policy.EffectAllow, Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.name", "pub-svc")}},
+			{Effect: string(spi.EffectAllow), Ops: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus)}},
+			{Effect: string(spi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.name", "pub-svc")}},
 		},
 	}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "ops-pub", Password: "a-very-long-password-11"}, nil)
@@ -191,7 +192,7 @@ func TestReconcilePlanServiceAddedAfterDescribeSuppressesID(t *testing.T) {
 		Caller: module.Caller{User: "alice", Via: "cli"},
 		Params: &api.ReconcilePlanParams{},
 		Grant: module.Grant{
-			Decision: policy.Decision{Allow: true},
+			Decision: module.Decision{Allow: true},
 			// Simulate describe only seeing pub-svc before late-svc appeared.
 			Hub: module.HubDecision{Apply: true, Show: map[string]bool{"pub-svc": true}},
 		},

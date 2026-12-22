@@ -9,7 +9,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
 // DefaultAdminUser is the initial administrator admin install creates in
@@ -61,7 +61,7 @@ func (b adminBootstrap) run(c caller) error {
 	if len(accounts) > 0 && !resume {
 		var admins []string
 		for _, a := range accounts {
-			if slices.Contains(a.Roles, policy.RoleAdmin) {
+			if slices.Contains(a.Roles, port.RoleAdmin) {
 				admins = append(admins, a.Name)
 			}
 		}
@@ -79,9 +79,9 @@ func (b adminBootstrap) run(c caller) error {
 			return fmt.Errorf("initial administrator %s: %w", b.User, err)
 		}
 	}
-	if !resume || !slices.Contains(accounts[0].Roles, policy.RoleAdmin) {
+	if !resume || !slices.Contains(accounts[0].Roles, port.RoleAdmin) {
 		var gr api.AccessGrantResult
-		if err := c.Call(api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: b.User, Source: policy.GrantRole, Role: policy.RoleAdmin}, &gr); err != nil {
+		if err := c.Call(api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: b.User, Source: port.GrantRole, Role: port.RoleAdmin}, &gr); err != nil {
 			return fmt.Errorf("initial administrator %s: grant admin role: %w", b.User, err)
 		}
 	}

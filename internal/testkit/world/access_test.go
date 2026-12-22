@@ -10,8 +10,10 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	ctlmodule "github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // wantRule is the effect and confirmation tier the operation tables give
@@ -62,7 +64,7 @@ func TestCapabilities(t *testing.T) {
 		if e, c := wantRule(w, op); v.Effect != e || v.Confirm != c {
 			t.Errorf("%s: effect %s confirm %s, want %s %s", op, v.Effect, v.Confirm, e, c)
 		}
-		if !v.Allow && v.ReasonCode != policy.ReasonInternalOnly {
+		if !v.Allow && v.ReasonCode != authz.ReasonInternalOnly {
 			t.Errorf("admin denied %s: %s", op, v.ReasonCode)
 		}
 		if v.Allow && v.ReasonCode != "" {
@@ -82,15 +84,15 @@ func TestCapabilities(t *testing.T) {
 	for op, v := range bob.Ops {
 		d, local := w.CTL.Dispatcher.Ops[api.Op(op)]
 		switch {
-		case local && (d.Meta.Mode == policy.ModeSelf || d.Meta.Mode == policy.ModeAnonymous):
+		case local && (d.Meta.Mode == schema.ModeSelf || d.Meta.Mode == schema.ModeAnonymous):
 			if !v.Allow {
 				t.Errorf("bob denied %s of mode %s: %s", op, d.Meta.Mode, v.ReasonCode)
 			}
-		case local && d.Meta.OwnerRelation:
+		case local && d.Meta.AllowsRelation("owner"):
 			// his own resource (the caller's by default) or none named
 		case v.Allow:
 			t.Errorf("bob without roles allowed %s", op)
-		case v.ReasonCode != policy.ReasonNoRole && v.ReasonCode != policy.ReasonInternalOnly:
+		case v.ReasonCode != authz.ReasonNoRole && v.ReasonCode != authz.ReasonInternalOnly:
 			t.Errorf("bob denied %s for %s", op, v.ReasonCode)
 		}
 	}
@@ -347,8 +349,8 @@ func TestRevisionGrows(t *testing.T) {
 		params any
 		out    any
 	}{
-		{api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "carol", Source: policy.GrantRole, Role: "member"}, nil},
-		{api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "carol", Source: policy.GrantRole, Role: "admin"}, &gr},
+		{api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "carol", Source: port.GrantRole, Role: "member"}, nil},
+		{api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "carol", Source: port.GrantRole, Role: "admin"}, &gr},
 	} {
 		w.Must("alice", step.op, step.params, step.out)
 		next := capabilities(t, w, "alice").AuthzRevision

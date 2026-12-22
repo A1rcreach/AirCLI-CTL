@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 21,
-      "loc": 9238
+      "loc": 9234
     },
     {
       "level": 0,
@@ -39,8 +39,8 @@
         "控制面 L1 领域"
       ],
       "z": 90,
-      "packages": 27,
-      "loc": 11023
+      "packages": 26,
+      "loc": 8796
     },
     {
       "level": 2,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 2790
+      "loc": 2967
     },
     {
       "level": 3,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 49,
-      "loc": 21794
+      "loc": 21795
     },
     {
       "level": 4,
@@ -86,7 +86,7 @@
       ],
       "z": 360,
       "packages": 48,
-      "loc": 38231
+      "loc": 38869
     },
     {
       "level": 5,
@@ -108,7 +108,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 7952
+      "loc": 7951
     },
     {
       "level": 7,
@@ -193,7 +193,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 62,
+      "imports": 61,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -1074,12 +1074,12 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 804,
-      "testLoc": 647,
+      "loc": 800,
+      "testLoc": 681,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 541
+          "loc": 537
         },
         {
           "name": "layers.go",
@@ -1440,8 +1440,8 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 4192,
-      "testLoc": 1177,
+      "loc": 4193,
+      "testLoc": 1176,
       "files": [
         {
           "name": "account.go",
@@ -1489,7 +1489,7 @@
         },
         {
           "name": "policy.go",
-          "loc": 318
+          "loc": 319
         },
         {
           "name": "sealed.go",
@@ -1529,9 +1529,10 @@
         }
       ],
       "external": [
+        "github.com/A1rcreach/air-kit/go/authz/spi",
         "modernc.org/sqlite"
       ],
-      "imports": 17,
+      "imports": 16,
       "importedBy": 3,
       "x": -305.5,
       "y": 46.8,
@@ -1545,15 +1546,18 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package access serves the read-only authorization query operations (access.capabilities, access.check, access.explain).",
-      "loc": 235,
+      "loc": 227,
       "testLoc": 0,
       "files": [
         {
           "name": "module.go",
-          "loc": 235
+          "loc": 227
         }
       ],
-      "imports": 5,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 4,
       "importedBy": 1,
       "x": 327.8,
       "y": -9.9,
@@ -1587,7 +1591,10 @@
           "loc": 292
         }
       ],
-      "imports": 8,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 7,
       "importedBy": 1,
       "x": 324.8,
       "y": 17.2,
@@ -1617,7 +1624,10 @@
           "loc": 13
         }
       ],
-      "imports": 9,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 8,
       "importedBy": 2,
       "x": 316.1,
       "y": 43.1,
@@ -1630,17 +1640,28 @@
       "sub": 0,
       "group": "control",
       "module": "control/app",
-      "doc": "Package authz is the control plane's sole Policy Decision Point (PDP).",
-      "loc": 505,
-      "testLoc": 451,
+      "doc": "Package authz is the control plane's sole Policy Decision Point (PDP), built as a thin AirCreach domain adapter over github.com/A1rcreach/air-kit/go/authz.",
+      "loc": 924,
+      "testLoc": 234,
       "files": [
         {
           "name": "authz.go",
-          "loc": 505
+          "loc": 659
+        },
+        {
+          "name": "rules.go",
+          "loc": 265
         }
       ],
-      "imports": 7,
-      "importedBy": 4,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz",
+        "github.com/A1rcreach/air-kit/go/authz/audit",
+        "github.com/A1rcreach/air-kit/go/authz/expr",
+        "github.com/A1rcreach/air-kit/go/authz/schema",
+        "github.com/A1rcreach/air-kit/go/authz/spi"
+      ],
+      "imports": 6,
+      "importedBy": 5,
       "x": 302.1,
       "y": 66.4,
       "z": 360
@@ -1681,7 +1702,10 @@
           "loc": 296
         }
       ],
-      "imports": 13,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 12,
       "importedBy": 1,
       "x": 283.3,
       "y": 86.2,
@@ -1711,7 +1735,10 @@
           "loc": 83
         }
       ],
-      "imports": 8,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 7,
       "importedBy": 1,
       "x": 260.8,
       "y": 101.5,
@@ -1725,8 +1752,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the host agent with the grant) and write the audit result.",
-      "loc": 1573,
-      "testLoc": 1200,
+      "loc": 1575,
+      "testLoc": 1211,
       "files": [
         {
           "name": "crop.go",
@@ -1734,7 +1761,7 @@
         },
         {
           "name": "decide.go",
-          "loc": 261
+          "loc": 264
         },
         {
           "name": "dispatch.go",
@@ -1754,10 +1781,13 @@
         },
         {
           "name": "secondary.go",
-          "loc": 118
+          "loc": 117
         }
       ],
-      "imports": 8,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 7,
       "importedBy": 1,
       "x": 235.5,
       "y": 111.6,
@@ -1779,7 +1809,10 @@
           "loc": 186
         }
       ],
-      "imports": 5,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 4,
       "importedBy": 1,
       "x": 208.6,
       "y": 116,
@@ -1839,7 +1872,10 @@
           "loc": 74
         }
       ],
-      "imports": 10,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 9,
       "importedBy": 2,
       "x": 155.1,
       "y": 107.2,
@@ -1854,7 +1890,7 @@
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
       "loc": 1245,
-      "testLoc": 634,
+      "testLoc": 633,
       "files": [
         {
           "name": "accounts.go",
@@ -1885,7 +1921,10 @@
           "loc": 158
         }
       ],
-      "imports": 10,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 9,
       "importedBy": 3,
       "x": 131,
       "y": 94.4,
@@ -1907,7 +1946,10 @@
           "loc": 217
         }
       ],
-      "imports": 6,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 5,
       "importedBy": 1,
       "x": 110.3,
       "y": 76.8,
@@ -1943,7 +1985,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package module is the base of the control plane's use-case modules (L4.0): the operation table entry (OpDef: class, effect, confirmation tier, resource loader, handler), one authorized invocation (Call) and the environment every module gets (Env).",
-      "loc": 701,
+      "loc": 916,
       "testLoc": 47,
       "files": [
         {
@@ -1964,14 +2006,22 @@
         },
         {
           "name": "items.go",
-          "loc": 82
+          "loc": 81
         },
         {
           "name": "module.go",
-          "loc": 483
+          "loc": 501
+        },
+        {
+          "name": "resource.go",
+          "loc": 198
         }
       ],
-      "imports": 9,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz",
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 8,
       "importedBy": 32,
       "x": 82.4,
       "y": 30.4,
@@ -2009,7 +2059,10 @@
           "loc": 56
         }
       ],
-      "imports": 11,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 10,
       "importedBy": 1,
       "x": 76.5,
       "y": 3.8,
@@ -2022,7 +2075,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "loc": 4598,
+      "loc": 4601,
       "testLoc": 1791,
       "files": [
         {
@@ -2071,7 +2124,7 @@
         },
         {
           "name": "module.go",
-          "loc": 223
+          "loc": 226
         },
         {
           "name": "nodes.go",
@@ -2118,7 +2171,11 @@
           "loc": 160
         }
       ],
-      "imports": 11,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema",
+        "github.com/A1rcreach/air-kit/go/authz/spi"
+      ],
+      "imports": 10,
       "importedBy": 4,
       "x": 76.5,
       "y": -23.5,
@@ -2144,7 +2201,10 @@
           "loc": 12
         }
       ],
-      "imports": 8,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 7,
       "importedBy": 1,
       "x": 82.4,
       "y": -50.1,
@@ -2180,19 +2240,24 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package policy owns the access policy: roles, their immutable versions, and all access grants (role, direct, temporary).",
-      "loc": 899,
+      "loc": 900,
       "testLoc": 0,
       "files": [
         {
           "name": "policy.go",
-          "loc": 734
+          "loc": 736
         },
         {
           "name": "template.go",
-          "loc": 165
+          "loc": 164
         }
       ],
-      "imports": 8,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/expr",
+        "github.com/A1rcreach/air-kit/go/authz/schema",
+        "github.com/A1rcreach/air-kit/go/authz/spi"
+      ],
+      "imports": 7,
       "importedBy": 1,
       "x": 110.3,
       "y": -96.5,
@@ -2206,7 +2271,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package reconcile is the control service's desired-vs-actual use case: it compares the service records (Services) with the machine facts the host agent reports (state.service), keeps the drift of the last pass in ctl.db (reconcile_drift), announces only changed drift, offers authorized plans bound to the observed state (reconcile.plan / reconcile.apply) and issues the corrections the auto policy permits as plans of unit intents (plan.apply).",
-      "loc": 1246,
+      "loc": 1249,
       "testLoc": 0,
       "files": [
         {
@@ -2219,7 +2284,7 @@
         },
         {
           "name": "module.go",
-          "loc": 359
+          "loc": 362
         },
         {
           "name": "observe.go",
@@ -2242,7 +2307,10 @@
           "loc": 54
         }
       ],
-      "imports": 11,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 10,
       "importedBy": 1,
       "x": 131,
       "y": -114.1,
@@ -2268,7 +2336,10 @@
           "loc": 94
         }
       ],
-      "imports": 6,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 5,
       "importedBy": 1,
       "x": 155.1,
       "y": -126.9,
@@ -2298,7 +2369,10 @@
           "loc": 171
         }
       ],
-      "imports": 9,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 8,
       "importedBy": 1,
       "x": 181.4,
       "y": -134.2,
@@ -2396,7 +2470,10 @@
           "loc": 542
         }
       ],
-      "imports": 19,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 18,
       "importedBy": 1,
       "x": 208.6,
       "y": -135.7,
@@ -2422,7 +2499,10 @@
           "loc": 544
         }
       ],
-      "imports": 8,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 7,
       "importedBy": 1,
       "x": 235.5,
       "y": -131.3,
@@ -2444,7 +2524,10 @@
           "loc": 82
         }
       ],
-      "imports": 4,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 3,
       "importedBy": 1,
       "x": 260.8,
       "y": -121.2,
@@ -2474,7 +2557,10 @@
           "loc": 209
         }
       ],
-      "imports": 9,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 8,
       "importedBy": 1,
       "x": 283.3,
       "y": -105.9,
@@ -2504,7 +2590,10 @@
           "loc": 38
         }
       ],
-      "imports": 10,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 9,
       "importedBy": 2,
       "x": 302.1,
       "y": -86.1,
@@ -2526,7 +2615,10 @@
           "loc": 608
         }
       ],
-      "imports": 6,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 5,
       "importedBy": 2,
       "x": 316.1,
       "y": -62.8,
@@ -2540,8 +2632,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 615,
-      "testLoc": 189,
+      "loc": 618,
+      "testLoc": 188,
       "files": [
         {
           "name": "build.go",
@@ -2561,10 +2653,13 @@
         },
         {
           "name": "wiring.go",
-          "loc": 34
+          "loc": 37
         }
       ],
-      "imports": 37,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
+      ],
+      "imports": 36,
       "importedBy": 3,
       "x": 324.8,
       "y": -36.9,
@@ -2588,8 +2683,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 200.5,
-      "y": 46.7,
+      "x": 192.8,
+      "y": 45.2,
       "z": 102
     },
     {
@@ -2614,8 +2709,8 @@
       ],
       "imports": 2,
       "importedBy": 8,
-      "x": 196.1,
-      "y": 74.5,
+      "x": 188.2,
+      "y": 73.1,
       "z": 102
     },
     {
@@ -2636,8 +2731,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 183.3,
-      "y": 99.6,
+      "x": 174.7,
+      "y": 98,
       "z": 102
     },
     {
@@ -2662,8 +2757,8 @@
       ],
       "imports": 4,
       "importedBy": 2,
-      "x": 163.4,
-      "y": 119.5,
+      "x": 153.9,
+      "y": 117.2,
       "z": 102
     },
     {
@@ -2684,8 +2779,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": 138.3,
-      "y": 132.3,
+      "x": 128,
+      "y": 128.5,
       "z": 102
     },
     {
@@ -2706,8 +2801,8 @@
       ],
       "imports": 1,
       "importedBy": 9,
-      "x": 110.5,
-      "y": 136.7,
+      "x": 99.7,
+      "y": 130.9,
       "z": 102
     },
     {
@@ -2732,8 +2827,8 @@
       ],
       "imports": 2,
       "importedBy": 5,
-      "x": 82.7,
-      "y": 132.3,
+      "x": 72.3,
+      "y": 123.9,
       "z": 102
     },
     {
@@ -2754,8 +2849,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 57.6,
-      "y": 119.5,
+      "x": 48.6,
+      "y": 108.4,
       "z": 102
     },
     {
@@ -2792,8 +2887,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": 37.7,
-      "y": 99.6,
+      "x": 31.2,
+      "y": 86.1,
       "z": 102
     },
     {
@@ -2826,8 +2921,8 @@
       ],
       "imports": 2,
       "importedBy": 6,
-      "x": 24.9,
-      "y": 74.5,
+      "x": 22,
+      "y": 59.3,
       "z": 102
     },
     {
@@ -2848,8 +2943,8 @@
       ],
       "imports": 1,
       "importedBy": 15,
-      "x": 20.5,
-      "y": 46.7,
+      "x": 22,
+      "y": 31,
       "z": 102
     },
     {
@@ -2874,58 +2969,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 24.9,
-      "y": 18.9,
-      "z": 102
-    },
-    {
-      "id": "internal/control/domain/policy",
-      "layer": "控制面 L1 领域",
-      "level": 1,
-      "sub": 1,
-      "group": "control",
-      "module": "control/domain",
-      "doc": "Package policy is the control service's pure authorization algebra: orthogonal OpMeta, typed Kleene-K3 condition trees, explicit FieldSets, deny-wins Grant evaluation (across multiple touched AttrSets, any matched deny rejects the whole request while allow must satisfy every AttrSet), and polynomial-time attenuation (Covers).",
-      "loc": 2227,
-      "testLoc": 589,
-      "files": [
-        {
-          "name": "access.go",
-          "loc": 442
-        },
-        {
-          "name": "attenuate.go",
-          "loc": 507
-        },
-        {
-          "name": "change.go",
-          "loc": 44
-        },
-        {
-          "name": "cond.go",
-          "loc": 742
-        },
-        {
-          "name": "fields.go",
-          "loc": 70
-        },
-        {
-          "name": "grant.go",
-          "loc": 89
-        },
-        {
-          "name": "mode.go",
-          "loc": 51
-        },
-        {
-          "name": "role.go",
-          "loc": 282
-        }
-      ],
-      "imports": 3,
-      "importedBy": 32,
-      "x": 37.7,
-      "y": -6.2,
+      "x": 31.2,
+      "y": 4.2,
       "z": 102
     },
     {
@@ -2946,8 +2991,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 57.6,
-      "y": -26.1,
+      "x": 48.6,
+      "y": -18.1,
       "z": 102
     },
     {
@@ -2968,8 +3013,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 82.7,
-      "y": -38.9,
+      "x": 72.3,
+      "y": -33.6,
       "z": 102
     },
     {
@@ -3026,8 +3071,8 @@
       ],
       "imports": 6,
       "importedBy": 8,
-      "x": 110.5,
-      "y": -43.3,
+      "x": 99.7,
+      "y": -40.5,
       "z": 102
     },
     {
@@ -3048,8 +3093,8 @@
       ],
       "imports": 2,
       "importedBy": 14,
-      "x": 138.3,
-      "y": -38.9,
+      "x": 128,
+      "y": -38.2,
       "z": 102
     },
     {
@@ -3070,8 +3115,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 163.4,
-      "y": -26.1,
+      "x": 153.9,
+      "y": -26.8,
       "z": 102
     },
     {
@@ -3092,8 +3137,8 @@
       ],
       "imports": 2,
       "importedBy": 0,
-      "x": 183.3,
-      "y": -6.2,
+      "x": 174.7,
+      "y": -7.6,
       "z": 102
     },
     {
@@ -3118,8 +3163,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 196.1,
-      "y": 18.9,
+      "x": 188.2,
+      "y": 17.2,
       "z": 102
     },
     {
@@ -3130,7 +3175,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 1281,
+      "loc": 1458,
       "testLoc": 0,
       "files": [
         {
@@ -3195,7 +3240,7 @@
         },
         {
           "name": "policy.go",
-          "loc": 57
+          "loc": 234
         },
         {
           "name": "port.go",
@@ -3234,7 +3279,11 @@
           "loc": 33
         }
       ],
-      "imports": 11,
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/expr",
+        "github.com/A1rcreach/air-kit/go/authz/spi"
+      ],
+      "imports": 10,
       "importedBy": 38,
       "x": 30,
       "y": 0,
@@ -3248,7 +3297,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 3248,
+      "loc": 3247,
       "testLoc": 1859,
       "files": [
         {
@@ -3261,7 +3310,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 437
+          "loc": 436
         },
         {
           "name": "events.go",
@@ -3300,7 +3349,7 @@
           "loc": 79
         }
       ],
-      "imports": 19,
+      "imports": 18,
       "importedBy": 2,
       "x": 79.4,
       "y": 81.8,
@@ -3362,8 +3411,8 @@
       ],
       "imports": 0,
       "importedBy": 18,
-      "x": 45.1,
-      "y": 111.2,
+      "x": 43.6,
+      "y": 107.5,
       "z": 102
     },
     {
@@ -3384,8 +3433,8 @@
       ],
       "imports": 2,
       "importedBy": 4,
-      "x": -46.7,
-      "y": 110.5,
+      "x": -45.2,
+      "y": 106.8,
       "z": 102
     },
     {
@@ -3406,8 +3455,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": -111.2,
-      "y": 45.1,
+      "x": -107.5,
+      "y": 43.6,
       "z": 102
     },
     {
@@ -3432,8 +3481,8 @@
       ],
       "imports": 6,
       "importedBy": 2,
-      "x": -110.5,
-      "y": -46.7,
+      "x": -106.8,
+      "y": -45.2,
       "z": 102
     },
     {
@@ -3458,8 +3507,8 @@
       ],
       "imports": 2,
       "importedBy": 15,
-      "x": -45.1,
-      "y": -111.2,
+      "x": -43.6,
+      "y": -107.5,
       "z": 102
     },
     {
@@ -3504,8 +3553,8 @@
       ],
       "imports": 6,
       "importedBy": 15,
-      "x": 46.7,
-      "y": -110.5,
+      "x": 45.2,
+      "y": -106.8,
       "z": 102
     },
     {
@@ -3530,8 +3579,8 @@
       ],
       "imports": 5,
       "importedBy": 3,
-      "x": 111.2,
-      "y": -45.1,
+      "x": 107.5,
+      "y": -43.6,
       "z": 102
     },
     {
@@ -3551,7 +3600,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 80,
+      "importedBy": 79,
       "x": 38,
       "y": 0,
       "z": 0
@@ -4565,7 +4614,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 29,
+      "importedBy": 28,
       "x": 75.2,
       "y": 141.1,
       "z": 36
@@ -5245,8 +5294,8 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 933,
-      "testLoc": 12020,
+      "loc": 932,
+      "testLoc": 12028,
       "files": [
         {
           "name": "audit.go",
@@ -5258,10 +5307,10 @@
         },
         {
           "name": "world.go",
-          "loc": 717
+          "loc": 716
         }
       ],
-      "imports": 34,
+      "imports": 33,
       "importedBy": 0,
       "x": 63,
       "y": 39.8,
@@ -5335,7 +5384,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 33,
+      "importedBy": 32,
       "x": -7.3,
       "y": 249.9,
       "z": 48
@@ -5370,17 +5419,20 @@
       "group": "tools",
       "module": "tools/apigen",
       "doc": "Command apigen generates the API contract from the code: every operation's name, policy class, effect, confirmation tier, resource, framing, params and result structure, the error codes, the reason words and the setting items.",
-      "loc": 575,
+      "loc": 576,
       "testLoc": 142,
       "files": [
         {
           "name": "main.go",
-          "loc": 438
+          "loc": 439
         },
         {
           "name": "ts.go",
           "loc": 137
         }
+      ],
+      "external": [
+        "github.com/A1rcreach/air-kit/go/authz/schema"
       ],
       "imports": 7,
       "importedBy": 0,
@@ -5589,10 +5641,6 @@
     {
       "from": "cmd/airctl",
       "to": "internal/control/domain/identity"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "cmd/airctl",
@@ -6680,10 +6728,6 @@
     },
     {
       "from": "internal/control/adapter/sqlite",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/adapter/sqlite",
       "to": "internal/control/domain/reconcile"
     },
     {
@@ -6736,10 +6780,6 @@
     },
     {
       "from": "internal/control/app/access",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/app/access",
       "to": "internal/fault"
     },
     {
@@ -6753,10 +6793,6 @@
     {
       "from": "internal/control/app/account",
       "to": "internal/control/domain/account"
-    },
-    {
-      "from": "internal/control/app/account",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/account",
@@ -6785,10 +6821,6 @@
     {
       "from": "internal/control/app/audit",
       "to": "internal/control/domain/audit"
-    },
-    {
-      "from": "internal/control/app/audit",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/audit",
@@ -6824,10 +6856,6 @@
     },
     {
       "from": "internal/control/app/authz",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/app/authz",
       "to": "internal/control/port"
     },
     {
@@ -6857,10 +6885,6 @@
     {
       "from": "internal/control/app/cert",
       "to": "internal/control/domain/notify"
-    },
-    {
-      "from": "internal/control/app/cert",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/cert",
@@ -6904,10 +6928,6 @@
     },
     {
       "from": "internal/control/app/discovery",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/app/discovery",
       "to": "internal/control/domain/service"
     },
     {
@@ -6940,10 +6960,6 @@
     },
     {
       "from": "internal/control/app/dispatch",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/app/dispatch",
       "to": "internal/control/port"
     },
     {
@@ -6961,10 +6977,6 @@
     {
       "from": "internal/control/app/events",
       "to": "internal/control/app/module"
-    },
-    {
-      "from": "internal/control/app/events",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/events",
@@ -7020,10 +7032,6 @@
     },
     {
       "from": "internal/control/app/gateway",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/app/gateway",
       "to": "internal/control/domain/setting"
     },
     {
@@ -7056,10 +7064,6 @@
     },
     {
       "from": "internal/control/app/identity",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/app/identity",
       "to": "internal/control/domain/setting"
     },
     {
@@ -7089,10 +7093,6 @@
     {
       "from": "internal/control/app/jit",
       "to": "internal/control/domain/jit"
-    },
-    {
-      "from": "internal/control/app/jit",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/jit",
@@ -7144,10 +7144,6 @@
     },
     {
       "from": "internal/control/app/module",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/app/module",
       "to": "internal/control/domain/setting"
     },
     {
@@ -7181,10 +7177,6 @@
     {
       "from": "internal/control/app/monitor",
       "to": "internal/control/domain/notify"
-    },
-    {
-      "from": "internal/control/app/monitor",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/monitor",
@@ -7228,10 +7220,6 @@
     },
     {
       "from": "internal/control/app/node",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/app/node",
       "to": "internal/control/port"
     },
     {
@@ -7265,10 +7253,6 @@
     {
       "from": "internal/control/app/notify",
       "to": "internal/control/domain/notify"
-    },
-    {
-      "from": "internal/control/app/notify",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/notify",
@@ -7316,10 +7300,6 @@
     },
     {
       "from": "internal/control/app/policy",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/app/policy",
       "to": "internal/control/port"
     },
     {
@@ -7337,10 +7317,6 @@
     {
       "from": "internal/control/app/reconcile",
       "to": "internal/control/domain/notify"
-    },
-    {
-      "from": "internal/control/app/reconcile",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/reconcile",
@@ -7380,10 +7356,6 @@
     },
     {
       "from": "internal/control/app/runtimes",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/app/runtimes",
       "to": "internal/control/port"
     },
     {
@@ -7405,10 +7377,6 @@
     {
       "from": "internal/control/app/secret",
       "to": "internal/control/domain/notify"
-    },
-    {
-      "from": "internal/control/app/secret",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/secret",
@@ -7457,10 +7425,6 @@
     {
       "from": "internal/control/app/service",
       "to": "internal/control/domain/notify"
-    },
-    {
-      "from": "internal/control/app/service",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/service",
@@ -7516,10 +7480,6 @@
     },
     {
       "from": "internal/control/app/setting",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/app/setting",
       "to": "internal/control/domain/setting"
     },
     {
@@ -7548,10 +7508,6 @@
     },
     {
       "from": "internal/control/app/sshd",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/app/sshd",
       "to": "internal/sshdconf"
     },
     {
@@ -7569,10 +7525,6 @@
     {
       "from": "internal/control/app/sshkey",
       "to": "internal/control/domain/account"
-    },
-    {
-      "from": "internal/control/app/sshkey",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/sshkey",
@@ -7601,10 +7553,6 @@
     {
       "from": "internal/control/app/sso",
       "to": "internal/control/domain/oidc"
-    },
-    {
-      "from": "internal/control/app/sso",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/sso",
@@ -7637,10 +7585,6 @@
     {
       "from": "internal/control/app/telemetry",
       "to": "internal/control/app/module"
-    },
-    {
-      "from": "internal/control/app/telemetry",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/app/telemetry",
@@ -7784,10 +7728,6 @@
     },
     {
       "from": "internal/control/app/wiring",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/app/wiring",
       "to": "internal/control/domain/setting"
     },
     {
@@ -7873,18 +7813,6 @@
     {
       "from": "internal/control/domain/oidc",
       "to": "internal/fault"
-    },
-    {
-      "from": "internal/control/domain/policy",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/control/domain/policy",
-      "to": "internal/primitive/sha256hex"
-    },
-    {
-      "from": "internal/control/domain/policy",
-      "to": "internal/validate"
     },
     {
       "from": "internal/control/domain/reconcile",
@@ -7976,10 +7904,6 @@
     },
     {
       "from": "internal/control/port",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/control/port",
       "to": "internal/control/domain/reconcile"
     },
     {
@@ -8029,10 +7953,6 @@
     {
       "from": "internal/control/server",
       "to": "internal/control/domain/oidc"
-    },
-    {
-      "from": "internal/control/server",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "internal/control/server",
@@ -8620,10 +8540,6 @@
     },
     {
       "from": "internal/testkit/world",
-      "to": "internal/control/domain/policy"
-    },
-    {
-      "from": "internal/testkit/world",
       "to": "internal/control/port"
     },
     {
@@ -8708,15 +8624,15 @@
     },
     {
       "from": "tools/apigen",
+      "to": "internal/control/app/authz"
+    },
+    {
+      "from": "tools/apigen",
       "to": "internal/control/app/module"
     },
     {
       "from": "tools/apigen",
       "to": "internal/control/app/wiring"
-    },
-    {
-      "from": "tools/apigen",
-      "to": "internal/control/domain/policy"
     },
     {
       "from": "tools/apigen",
@@ -8740,10 +8656,10 @@
     }
   ],
   "stats": {
-    "packages": 170,
-    "loc": 102738,
-    "testLoc": 39529,
-    "edges": 814,
+    "packages": 169,
+    "loc": 101322,
+    "testLoc": 38773,
+    "edges": 780,
     "violations": 0,
     "unassigned": 0
   }

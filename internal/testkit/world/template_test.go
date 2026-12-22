@@ -7,13 +7,12 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	ctlport "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
 // putNotice replaces the managed-template notice (as an older build, or a crash
 // between a reset and its decision, left it).
-func putNotice(t *testing.T, w *World, n policy.TemplateNotice) {
+func putNotice(t *testing.T, w *World, n ctlport.TemplateNotice) {
 	t.Helper()
 	if err := w.CTLDB.Write(context.Background(), func(tx ctlport.Tx) error { return tx.PutTemplateNotice(n) }); err != nil {
 		t.Fatal(err)
@@ -42,16 +41,16 @@ func unreadOf(t *testing.T, w *World, as string) int64 {
 func TestTemplateChangeNotifiesOnly(t *testing.T) {
 	w := New(t)
 	ctx := context.Background()
-	d := policy.Digest(policy.MemberTemplate())
+	d := ctlport.RuleDigest(ctlport.MemberTemplate())
 	// a fresh database holds its own template, adopted: nothing to say
-	if f := templateShow(t, w); f.Digest != d || f.State != policy.TemplateAdopted || f.DecidedBy != "airctl" || f.Version != 1 {
+	if f := templateShow(t, w); f.Digest != d || f.State != ctlport.TemplateAdopted || f.DecidedBy != "airctl" || f.Version != 1 {
 		t.Fatalf("fresh notice %+v", f)
 	}
 	if err := w.CTL.Policy.CheckTemplate(ctx); err != nil || len(topicNotices(t, w, "alice", "access.template_changed")) != 0 {
 		t.Fatalf("unchanged template: %v", err)
 	}
 	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list", "group.list"}}}}, nil)
-	older := policy.TemplateNotice{Digest: "an-older-template", Version: 1, State: policy.TemplateAdopted, DecidedBy: "airctl"}
+	older := ctlport.TemplateNotice{Digest: "an-older-template", Version: 1, State: ctlport.TemplateAdopted, DecidedBy: "airctl"}
 	putNotice(t, w, older)
 	for range 2 {
 		if err := w.CTL.Policy.CheckTemplate(ctx); err != nil {
@@ -70,7 +69,7 @@ func TestTemplateChangeNotifiesOnly(t *testing.T) {
 		t.Error("a non-admin was told")
 	}
 	f := templateShow(t, w)
-	if f.Digest != d || f.State != policy.TemplatePending || f.Version != 2 || f.CurrentVersion != 2 || len(f.Added) == 0 || f.Added[0] != "cert.list" {
+	if f.Digest != d || f.State != ctlport.TemplatePending || f.Version != 2 || f.CurrentVersion != 2 || len(f.Added) == 0 || f.Added[0] != "cert.list" {
 		t.Fatalf("pending notice %+v", f)
 	}
 	if r := roleShow(t, w, "member"); r.Role.Version != 2 || r.Current.Source != "edit" {
@@ -89,7 +88,7 @@ func TestTemplateChangeNotifiesOnly(t *testing.T) {
 	}
 	before := unreadOf(t, w, "alice")
 	w.Must("alice", api.OpAccessTemplateDismiss, api.AccessTemplateDismissParams{Digest: d}, nil)
-	if f := templateShow(t, w); f.State != policy.TemplateDismissed || f.DecidedBy != "alice" || f.DecidedAt == 0 {
+	if f := templateShow(t, w); f.State != ctlport.TemplateDismissed || f.DecidedBy != "alice" || f.DecidedAt == 0 {
 		t.Fatalf("dismissed notice %+v", f)
 	}
 	if len(topicNotices(t, w, "alice", "access.template_changed")) != 0 || unreadOf(t, w, "alice") != before-1 {
@@ -116,30 +115,30 @@ func TestTemplateChangeNotifiesOnly(t *testing.T) {
 func TestTemplateAdoptedByReset(t *testing.T) {
 	w := New(t)
 	ctx := context.Background()
-	d := policy.Digest(policy.MemberTemplate())
+	d := ctlport.RuleDigest(ctlport.MemberTemplate())
 	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}}}}, nil)
-	putNotice(t, w, policy.TemplateNotice{Digest: "an-older-template", State: policy.TemplateAdopted})
+	putNotice(t, w, ctlport.TemplateNotice{Digest: "an-older-template", State: ctlport.TemplateAdopted})
 	if err := w.CTL.Policy.CheckTemplate(ctx); err != nil {
 		t.Fatal(err)
 	}
 	// a dry run decides nothing
 	w.Must("alice", api.OpAccessRoleReset, api.AccessRoleResetParams{Name: "member", ExpectVersion: 2, DryRun: true}, nil)
-	if f := templateShow(t, w); f.State != policy.TemplatePending {
+	if f := templateShow(t, w); f.State != ctlport.TemplatePending {
 		t.Fatalf("a dry run decided: %+v", f)
 	}
 	w.Must("alice", api.OpAccessRoleReset, api.AccessRoleResetParams{Name: "member", ExpectVersion: 2}, nil)
-	if f := templateShow(t, w); f.State != policy.TemplateAdopted || f.DecidedBy != "alice" || f.CurrentVersion != 3 {
+	if f := templateShow(t, w); f.State != ctlport.TemplateAdopted || f.DecidedBy != "alice" || f.CurrentVersion != 3 {
 		t.Fatalf("after the reset %+v", f)
 	}
 	if len(topicNotices(t, w, "alice", "access.template_changed")) != 0 {
 		t.Fatal("the notification outlived the adoption")
 	}
 	// a crash after the reset committed, before the decision
-	putNotice(t, w, policy.TemplateNotice{Digest: d, Version: 2, State: policy.TemplatePending})
+	putNotice(t, w, ctlport.TemplateNotice{Digest: d, Version: 2, State: ctlport.TemplatePending})
 	if err := w.CTL.Policy.CheckTemplate(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if f := templateShow(t, w); f.State != policy.TemplateAdopted || f.DecidedBy != "alice" {
+	if f := templateShow(t, w); f.State != ctlport.TemplateAdopted || f.DecidedBy != "alice" {
 		t.Fatalf("not adopted at start: %+v", f)
 	}
 	// a crash after a decision committed, before its notification ended:

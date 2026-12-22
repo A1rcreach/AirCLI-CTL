@@ -8,15 +8,15 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // accountOps is the administration of the account directory. Role grants belong
 // exclusively to control/app/policy (access.grant.*).
 func (m *Module) accountOps() []module.OpDef {
-	named := func(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+	named := func(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
 		var n string
 		switch p := params.(type) {
 		case *api.NameParams:
@@ -26,9 +26,9 @@ func (m *Module) accountOps() []module.OpDef {
 		case *api.AccountBindParams:
 			n = p.Name
 		}
-		return policy.OwnedResource(policy.Account, n, n), nil
+		return module.OwnedResource(module.Account, n, n), nil
 	}
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
 	local, standard, critical := module.Write, api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
 		{Op: api.OpIdentityAccountList, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.accountList, Items: accountItems()},
@@ -125,7 +125,7 @@ func (m *Module) accountCreate(c *module.Call) (any, error) {
 
 func (m *Module) change(revoke bool, f func(a *port.Account, params any) error) module.Handler {
 	return func(c *module.Call) (any, error) {
-		name := c.Grant.Resource.Name
+		name := c.Grant.Resource.ID
 		err := m.Store.Write(c.Ctx, func(r Repo) error {
 			a, err := r.Account(name)
 			if err != nil {
@@ -162,5 +162,5 @@ func (m *Module) bind(c *module.Call) (any, error) {
 }
 
 func accountItems() *module.ListItems {
-	return module.SliceItems(api.OpIdentityAccountList, policy.Account, func(a api.AccountInfo) string { return a.Name })
+	return module.SliceItems(api.OpIdentityAccountList, module.Account, func(a api.AccountInfo) string { return a.Name })
 }

@@ -3,6 +3,7 @@ module github.com/A1rcreach/AirCLI-CTL
 go 1.27.3
 
 require (
+	github.com/A1rcreach/air-kit/go v0.0.0-00010101000000-000000000000
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/spf13/cobra v1.10.2
 	golang.org/x/crypto v0.61.0
@@ -25,3 +26,5 @@ require (
 	modernc.org/mathutil v1.7.1 // indirect
 	modernc.org/memory v1.12.1 // indirect
 )
+
+replace github.com/A1rcreach/air-kit/go => ../air-kit/go

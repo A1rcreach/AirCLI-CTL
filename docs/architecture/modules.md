@@ -267,11 +267,11 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 
 ### 2.1 职责
 
-对每个账号请求**恰好一次**回答"这个主体能不能对这个资源做这个操作，凭哪条授予"。只在控制服务做（`control/app/authz`），主机代理不认账号。授权语言在 `control/domain/policy`：一条规则同时表达允许与拒绝，选择器比对资源属性，`when` 比对主体、资源和请求上下文，`fields` 收窄结果字段。求值只匹配加载器交来的 `AttrSets`。操作的授权元数据正交：`Mode` 决定该操作能否进入授予，`OwnerRelation` 决定属主能否在没有授予时通过，`ExplicitOnly` 决定授予能否以操作名前缀通配覆盖该操作。确认档由效果与危险级别决定，不参与授予匹配。`ExplicitOnly` 只用于能力不属于其名称前缀所代表家族的操作：未认领对象的发现、登记与收养，服务特权的批准与收回，授权本身的变更，以及主机提权。已登记服务的生命周期、备份、恢复与服务作用域扩展属于 `service.*` 家族；引擎及其运行时作用域扩展属于 `runtime.*` 家族；秘密操作属于 `secret.*` 家族。角色的权限是一串规则，按**不可变版本**保存：每次修改追加一个版本并移动角色的生效指针。一个账号可以持有任意多条授予（表 `access_grants`，来源 `role` / `direct` / `temporary`）；持有角色的人看到的是该角色当前版本。过期授予不生效；拒绝覆盖允许。账号 `admin` 走锁定模板 `AdminTemplate`，拒绝规则可以约束它。本机 root 是破窗入口，规则管不到。没有任何授予的账号只能做 `self` 类操作和本人资源上声明了 `OwnerRelation` 的操作。主机 JIT 是另一件事，不属于本节。
+对每个账号请求**恰好一次**回答"这个主体能不能对这个资源做这个操作，凭哪条授予"。只在控制服务做（`control/app/authz`），主机代理不认账号。授权语言与通用求值内核由基础库 `github.com/A1rcreach/air-kit/go/authz` 提供，`control/app/authz` 为其薄领域适配层：一条规则同时表达允许与拒绝，选择器比对资源属性，`when` 比对主体、资源和请求上下文，`fields` 收窄结果字段。求值只匹配加载器交来的 `AttrSets`。操作的授权元数据正交：`Mode` 决定该操作能否进入授予，`OwnerRelation` 决定属主能否在没有授予时通过，`ExplicitOnly` 决定授予能否以操作名前缀通配覆盖该操作。确认档由效果与危险级别决定，不参与授予匹配。`ExplicitOnly` 只用于能力不属于其名称前缀所代表家族的操作：未认领对象的发现、登记与收养，服务特权的批准与收回，授权本身的变更，以及主机提权。已登记服务的生命周期、备份、恢复与服务作用域扩展属于 `service.*` 家族；引擎及其运行时作用域扩展属于 `runtime.*` 家族；秘密操作属于 `secret.*` 家族。角色的权限是一串规则，按**不可变版本**保存：每次修改追加一个版本并移动角色的生效指针。一个账号可以持有任意多条授予（表 `access_grants`，来源 `role` / `direct` / `temporary`）；持有角色的人看到的是该角色当前版本。过期授予不生效；拒绝覆盖允许。账号 `admin` 走锁定模板 `AdminTemplate`，拒绝规则可以约束它。本机 root 是破窗入口，规则管不到。没有任何授予的账号只能做 `self` 类操作和本人资源上声明了 `OwnerRelation` 的操作。主机 JIT 是另一件事，不属于本节。
 
 ### 2.2 层与包
 
-- 模型与规则：控制面 L1 `internal/control/domain/policy`（正交 `OpMeta{Mode, OwnerRelation, ExplicitOnly}`、`Subject`（账号名 + 角色列表 + 绑定主机账号 + 组 + 属性 + root）、`Request`、`Resource`、`Decision`、`Grant`、`Evaluate`（判定并返回逐步记录）；角色模型 `Role`、`Version`、`Rule`（`effect` 为 `allow` 或 `deny`）、类型化 `Cond` AST（`Expr` + Kleene 三值逻辑）、`FieldSet`、`Window`、`Canonical`、`Digest`、`MemberTemplate`、`CheckRules`、`NormalizeLocalNode`）
+- 模型与规则：通用授权内核 `github.com/A1rcreach/air-kit/go/authz`（`schema.ActionMeta`、`expr.Cond` Kleene-K3 AST、`spi.Rule`/`spi.Grant`/`spi.Attenuation`、`authz.Engine`/`Snapshot`/`StillValid`/`AuthorizeDelegationInTx`、`audit.DecisionTrace`）；控制面 L2 `internal/control/port/policy.go` 持有持久化 DTO（`Role`、`RoleVersion`、`AccessGrant`、`TemplateNotice`、`MemberTemplate`、`CanonicalRules`、`RuleDigest`）；控制面 L4.0 `internal/control/app/authz` 为唯一 PDP 入口与领域薄适配层（`AdminTemplate`、`CheckRules`、`NormalizeLocalNode`、`TokenScopes` 衰减映射、原因码与审计 Trace 映射）
 - 求值器：控制面 L4.0 `internal/control/app/authz`（唯一 PDP：`Snapshot.Decide`、`StillValid`、`AuthorizeGrantInTx`）：在一个读事务里取账号的授予，丢掉时间窗外的项，角色授予填入该角色当前版本，读时将 `context.node` 的 `"local"` 别名归一为当前规范本地节点 ID，再交给 `Evaluate`。分派与委派只通过 PDP 判定，没有第二条生产入口
 - 角色与授予管理：控制面 L4.1 `internal/control/app/policy`（`access.show`、`access.role.show/history/create/edit/reset/rollback/delete`、`access.grant.create/list/revoke`）；写路径在事务外单次预取 `OpMetas`，事务内调 `authz.AuthorizeGrantInTx`
 - 调用点：控制面 L4.2 `internal/control/app/dispatch`（纯净 PEP：路由、调 PDP、审计、执行、转发）
@@ -320,7 +320,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 
 ### 2.6 依赖规则
 
-- `control/domain/policy` 只 import 控制面领域与 `fault`；主机代理的 `domain/access` 不含求值规则。
+- 只有 `control/app/authz` 可实例化或调用 `air-kit/go/authz` 引擎与委托证明（`archtest` `policy-entry` 规则）；主机代理的 `domain/access` 不含求值规则。
 - `control/app/authz` 只被 `control/app/dispatch` 使用；只通过 `control/port.PolicyRepo` 读角色的生效版本，不写任何东西，不做其它 I/O（数据在分派打开的同一个读事务里读入）。
 - 授权不依赖请求 JSON：`policy` 只接受 `access.Request`。
 

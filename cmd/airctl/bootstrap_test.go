@@ -12,7 +12,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
@@ -43,7 +43,7 @@ func (s *fakeStore) Call(op api.Op, params any, out any) error {
 		s.accounts = append(s.accounts, api.AccountInfo{Name: p.Name})
 	case api.OpAccessGrantCreate:
 		p := params.(api.AccessGrantCreateParams)
-		if p.Source == policy.GrantRole {
+		if p.Source == port.GrantRole {
 			for i := range s.accounts {
 				if s.accounts[i].Name == p.Account {
 					s.accounts[i].Roles = append(s.accounts[i].Roles, p.Role)
@@ -87,7 +87,7 @@ func TestAdminBootstrapEmptyStore(t *testing.T) {
 	if err := b.run(s); err != nil {
 		t.Fatal(err)
 	}
-	if len(s.accounts) != 1 || s.accounts[0].Name != "admin" || !slices.Equal(s.accounts[0].Roles, []string{policy.RoleAdmin}) {
+	if len(s.accounts) != 1 || s.accounts[0].Name != "admin" || !slices.Equal(s.accounts[0].Roles, []string{port.RoleAdmin}) {
 		t.Fatalf("accounts %+v", s.accounts)
 	}
 	pw := s.passwords["admin"]
@@ -131,9 +131,9 @@ func TestAdminBootstrapNamedWithPassword(t *testing.T) {
 // reset, and a store without administrators is reported, not changed.
 func TestAdminBootstrapKeepsExistingStore(t *testing.T) {
 	for name, accounts := range map[string][]api.AccountInfo{
-		"administrator": {{Name: "aircreach", Roles: []string{policy.RoleAdmin}, Password: true}},
+		"administrator": {{Name: "aircreach", Roles: []string{port.RoleAdmin}, Password: true}},
 		"no admin":      {{Name: "alice", Roles: []string{"user"}, Password: true}},
-		"passwordless":  {{Name: "admin", Roles: []string{policy.RoleAdmin}, Password: false}, {Name: "bob"}},
+		"passwordless":  {{Name: "admin", Roles: []string{port.RoleAdmin}, Password: false}, {Name: "bob"}},
 	} {
 		s, w := &fakeStore{accounts: accounts}, &written{}
 		var out bytes.Buffer

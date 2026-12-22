@@ -266,7 +266,7 @@ func checkFile(rel string, f *ast.File) []Violation {
 		if isPure(pkg) && !isTest {
 			if pureForbidden[ip] || strings.HasPrefix(ip, "golang.org/x/sys") {
 				add("pure", pkg+" (L1/L2) must not import "+ip)
-			} else if isThirdParty(ip) && !strings.HasPrefix(ip, Module+"/") {
+			} else if isThirdParty(ip) && !strings.HasPrefix(ip, Module+"/") && !strings.HasPrefix(ip, "github.com/A1rcreach/air-kit/go/authz/") {
 				add("pure", pkg+" (L1/L2) must not import third-party "+ip)
 			}
 		}
@@ -357,13 +357,9 @@ func checkFile(rel string, f *ast.File) []Violation {
 				add("read-only", pkg+" only observes; it may not reference spi."+x.Sel.Name)
 			}
 		case *ast.CallExpr:
-			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && pkg != "internal/control/app/authz" && pkg != "internal/control/domain/policy" && !isTest {
-				if sel.Sel.Name == "Evaluate" {
-					add("policy-entry", "only control/app/authz may call Evaluate (single PDP entry)")
-				} else if sel.Sel.Name == "Covers" {
-					if id, isIdent := sel.X.(*ast.Ident); isIdent && (id.Name == "policy" || id.Name == "dpolicy") {
-						add("policy-entry", "only control/app/authz may call policy.Covers (single PDP entry)")
-					}
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && pkg != "internal/control/app/authz" && !isTest {
+				if sel.Sel.Name == "Evaluate" || sel.Sel.Name == "AuthorizeDelegation" || sel.Sel.Name == "AuthorizeDelegationInTx" {
+					add("policy-entry", "only control/app/authz may call air-kit authz delegation proofs (single PDP entry)")
 				}
 			}
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "InternalCaller" && !isTest {

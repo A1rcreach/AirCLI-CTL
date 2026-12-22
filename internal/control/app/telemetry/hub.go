@@ -12,10 +12,10 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Sample is one whole-host telemetry point ingested from a node.
@@ -142,8 +142,8 @@ func NewHub(capacity int) *Hub {
 func (h *Hub) Name() string { return "telemetry" }
 
 func (h *Hub) Ops() []module.OpDef {
-	kind := module.Kind(policy.Node)
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	kind := module.Kind(module.Node)
+	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
 	return []module.OpDef{
 		{Op: api.OpNodeTelemetryLatest, Meta: auth, Effect: module.Read, Resource: kind, Handler: h.opLatest},
 		{Op: api.OpNodeTelemetrySeries, Meta: auth, Effect: module.Read, Resource: kind, Handler: h.opSeries},

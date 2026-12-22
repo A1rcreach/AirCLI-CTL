@@ -8,9 +8,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 func fresh(t *testing.T) *DB {
@@ -31,15 +31,15 @@ func TestFreshDBHasNoCustomRoles(t *testing.T) {
 	s := fresh(t)
 	if err := s.Read(context.Background(), func(tx port.Tx) error {
 		roles, err := tx.ListRoles()
-		if err != nil || len(roles) != 2 || roles[0].Name != policy.RoleAdmin || roles[0].Current != 0 || !roles[0].Builtin ||
-			roles[1].Name != policy.RoleMember || roles[1].Current != 1 || !roles[1].Builtin {
+		if err != nil || len(roles) != 2 || roles[0].Name != port.RoleAdmin || roles[0].Current != 0 || !roles[0].Builtin ||
+			roles[1].Name != port.RoleMember || roles[1].Current != 1 || !roles[1].Builtin {
 			t.Errorf("roles %+v %v", roles, err)
 		}
-		v, err := tx.Version(policy.RoleMember, 1)
-		if err != nil || v.Source != policy.SourceManaged || v.Digest != policy.Digest(policy.MemberTemplate()) || v.TemplateDigest != v.Digest {
+		v, err := tx.Version(port.RoleMember, 1)
+		if err != nil || v.Source != port.SourceManaged || v.Digest != port.RuleDigest(port.MemberTemplate()) || v.TemplateDigest != v.Digest {
 			t.Errorf("member version 1 %+v %v", v, err)
 		}
-		if vs, err := tx.Versions(policy.RoleAdmin); err != nil || len(vs) != 0 {
+		if vs, err := tx.Versions(port.RoleAdmin); err != nil || len(vs) != 0 {
 			t.Errorf("admin versions %v %v", vs, err)
 		}
 		held, err := tx.Assignments()
@@ -62,21 +62,21 @@ func TestVersionsImmutable(t *testing.T) {
 	}
 	s := fresh(t)
 	ctx := context.Background()
-	rules := []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{"service.stop"}}}
+	rules := []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"service.stop"}}}
 	if err := s.Write(ctx, func(tx port.Tx) error {
-		if err := tx.CreateRole(policy.Role{Name: "ops", CreatedBy: "a", CreatedAt: 1}, policy.Version{Role: "ops", Version: 1, Rules: rules, Digest: policy.Digest(rules), Source: policy.SourceEdit, CreatedBy: "a", CreatedAt: 1}); err != nil {
+		if err := tx.CreateRole(port.Role{Name: "ops", CreatedBy: "a", CreatedAt: 1}, port.RoleVersion{Role: "ops", Version: 1, Rules: rules, Digest: port.RuleDigest(rules), Source: port.SourceEdit, CreatedBy: "a", CreatedAt: 1}); err != nil {
 			return err
 		}
-		if err := tx.CreateRole(policy.Role{Name: "ops"}, policy.Version{Role: "ops", Version: 1, Source: policy.SourceEdit}); fault.KindOf(err) != fault.Conflict {
+		if err := tx.CreateRole(port.Role{Name: "ops"}, port.RoleVersion{Role: "ops", Version: 1, Source: port.SourceEdit}); fault.KindOf(err) != fault.Conflict {
 			t.Errorf("second create: %v", err)
 		}
-		if err := tx.AddVersion(policy.Version{Role: "ops", Version: 2, Rules: nil, Digest: policy.Digest(nil), Source: policy.SourceEdit, CreatedBy: "a", CreatedAt: 2}); err != nil {
+		if err := tx.AddVersion(port.RoleVersion{Role: "ops", Version: 2, Rules: nil, Digest: port.RuleDigest(nil), Source: port.SourceEdit, CreatedBy: "a", CreatedAt: 2}); err != nil {
 			return err
 		}
-		if err := tx.AddVersion(policy.Version{Role: "ops", Version: 2, Source: policy.SourceEdit}); err == nil {
+		if err := tx.AddVersion(port.RoleVersion{Role: "ops", Version: 2, Source: port.SourceEdit}); err == nil {
 			t.Error("version 2 written twice")
 		}
-		if err := tx.AddVersion(policy.Version{Role: policy.RoleAdmin, Version: 1, Source: policy.SourceEdit}); err == nil {
+		if err := tx.AddVersion(port.RoleVersion{Role: port.RoleAdmin, Version: 1, Source: port.SourceEdit}); err == nil {
 			t.Error("admin got a version")
 		}
 		return nil
@@ -92,8 +92,8 @@ func TestVersionsImmutable(t *testing.T) {
 	_ = s.Read(ctx, func(tx port.Tx) error {
 		r, _ := tx.Role("ops")
 		v, _ := tx.Version("ops", 1)
-		cur, _ := tx.Current([]string{"ops", policy.RoleAdmin, policy.RoleMember})
-		if r.Current != 2 || len(v.Rules) != 1 || len(cur) != 2 || cur[0].Version != 2 || cur[1].Role != policy.RoleMember {
+		cur, _ := tx.Current([]string{"ops", port.RoleAdmin, port.RoleMember})
+		if r.Current != 2 || len(v.Rules) != 1 || len(cur) != 2 || cur[0].Version != 2 || cur[1].Role != port.RoleMember {
 			t.Errorf("role %+v version 1 %+v current %+v", r, v, cur)
 		}
 		return nil
@@ -108,7 +108,7 @@ func TestVersionsImmutable(t *testing.T) {
 		return nil
 	})
 	_ = s.Write(ctx, func(tx port.Tx) error {
-		if err := tx.DeleteRole(policy.RoleMember); fault.KindOf(err) != fault.NotFound {
+		if err := tx.DeleteRole(port.RoleMember); fault.KindOf(err) != fault.NotFound {
 			t.Errorf("built-in role deleted: %v", err)
 		}
 		return nil
@@ -122,22 +122,22 @@ func TestRoleGrantsAndCascade(t *testing.T) {
 		if err := tx.PutAccount(port.Account{User: "ops", CreatedAt: 1, UpdatedAt: 1}); err != nil {
 			return err
 		}
-		if err := tx.CreateRole(policy.Role{Name: "stopper", CreatedBy: "a", CreatedAt: 1}, policy.Version{Role: "stopper", Version: 1, Source: policy.SourceEdit, CreatedBy: "a", CreatedAt: 1}); err != nil {
+		if err := tx.CreateRole(port.Role{Name: "stopper", CreatedBy: "a", CreatedAt: 1}, port.RoleVersion{Role: "stopper", Version: 1, Source: port.SourceEdit, CreatedBy: "a", CreatedAt: 1}); err != nil {
 			return err
 		}
-		if err := tx.PutAccessGrant(policy.Grant{ID: "g-bad", Account: "ops", Source: policy.GrantRole, Role: "nosuchrole", CreatedBy: "root", CreatedAt: 1}); err == nil {
+		if err := tx.PutAccessGrant(port.AccessGrant{ID: "g-bad", Account: "ops", Source: port.GrantRole, Role: "nosuchrole", CreatedBy: "root", CreatedAt: 1}); err == nil {
 			t.Error("assigned a role that does not exist")
 		}
-		if err := tx.PutAccessGrant(policy.Grant{ID: "g1", Account: "ops", Source: policy.GrantRole, Role: "stopper", CreatedBy: "root", CreatedAt: 1}); err != nil {
+		if err := tx.PutAccessGrant(port.AccessGrant{ID: "g1", Account: "ops", Source: port.GrantRole, Role: "stopper", CreatedBy: "root", CreatedAt: 1}); err != nil {
 			return err
 		}
-		if err := tx.PutAccessGrant(policy.Grant{ID: "g2", Account: "ops", Source: policy.GrantRole, Role: "member", CreatedBy: "root", CreatedAt: 2}); err != nil {
+		if err := tx.PutAccessGrant(port.AccessGrant{ID: "g2", Account: "ops", Source: port.GrantRole, Role: "member", CreatedBy: "root", CreatedAt: 2}); err != nil {
 			return err
 		}
-		if err := tx.PutAccessGrant(policy.Grant{ID: "g3", Account: "ops", Source: policy.GrantRole, Role: "member", CreatedBy: "root", CreatedAt: 3}); fault.KindOf(err) != fault.Conflict {
+		if err := tx.PutAccessGrant(port.AccessGrant{ID: "g3", Account: "ops", Source: port.GrantRole, Role: "member", CreatedBy: "root", CreatedAt: 3}); fault.KindOf(err) != fault.Conflict {
 			t.Errorf("duplicate role grant: %v", err)
 		}
-		if err := tx.PutAccessGrant(policy.Grant{ID: "g4", Account: "ghost", Source: policy.GrantRole, Role: "member", CreatedBy: "root", CreatedAt: 3}); err == nil {
+		if err := tx.PutAccessGrant(port.AccessGrant{ID: "g4", Account: "ghost", Source: port.GrantRole, Role: "member", CreatedBy: "root", CreatedAt: 3}); err == nil {
 			t.Error("assigned a role to no account")
 		}
 		if err := tx.DeleteAccessGrant("nope"); fault.KindOf(err) != fault.NotFound {
@@ -171,16 +171,16 @@ func TestDeleteExpiredGrantsBumpsRevision(t *testing.T) {
 		if err := tx.PutAccount(port.Account{User: "alice", CreatedAt: 1, UpdatedAt: 1}); err != nil {
 			return err
 		}
-		if err := tx.PutAccessGrant(policy.Grant{
-			ID: "temp-1", Account: "alice", Source: policy.GrantTemporary,
-			Rules:     []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{"service.list"}}},
+		if err := tx.PutAccessGrant(port.AccessGrant{
+			ID: "temp-1", Account: "alice", Source: port.GrantTemporary,
+			Rules:     []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"service.list"}}},
 			NotBefore: 100, NotAfter: 200, CreatedBy: "root", CreatedAt: 100,
 		}); err != nil {
 			return err
 		}
-		if err := tx.PutAccessGrant(policy.Grant{
-			ID: "direct-1", Account: "alice", Source: policy.GrantDirect,
-			Rules:     []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{"service.status"}}},
+		if err := tx.PutAccessGrant(port.AccessGrant{
+			ID: "direct-1", Account: "alice", Source: port.GrantDirect,
+			Rules:     []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"service.status"}}},
 			CreatedBy: "root", CreatedAt: 100,
 		}); err != nil {
 			return err

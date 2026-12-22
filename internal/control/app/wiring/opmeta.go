@@ -8,7 +8,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	dpolicy "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // opMetas builds the authorization metadata table from the control-plane
@@ -21,14 +21,14 @@ type opMetas struct {
 // daemonOpMetas parses api.Spec.Meta for every non-control-plane operation
 // and reports every missing or invalid entry. Both Build startup validation
 // and runtime OpMetas share this single source of truth.
-func daemonOpMetas() (map[string]dpolicy.OpMeta, []string) {
-	out := make(map[string]dpolicy.OpMeta, len(api.Ops))
+func daemonOpMetas() (map[string]schema.ActionMeta, []string) {
+	out := make(map[string]schema.ActionMeta, len(api.Ops))
 	var problems []string
 	for op, spec := range api.Ops {
 		if op.Control() {
 			continue
 		}
-		meta, ok := module.OpMetaOf(spec.Meta)
+		meta, ok := module.OpMetaOf(op, spec.Meta)
 		if !ok {
 			problems = append(problems, fmt.Sprintf("daemon op has missing or invalid contract OpMeta %q: %s", spec.Meta.Mode, op))
 			continue
@@ -38,7 +38,7 @@ func daemonOpMetas() (map[string]dpolicy.OpMeta, []string) {
 	return out, problems
 }
 
-func (m *opMetas) OpMetas(context.Context) (map[string]dpolicy.OpMeta, error) {
+func (m *opMetas) OpMetas(context.Context) (map[string]schema.ActionMeta, error) {
 	out, problems := daemonOpMetas()
 	if len(problems) > 0 {
 		sort.Strings(problems)

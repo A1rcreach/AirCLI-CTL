@@ -17,12 +17,12 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is what the module persists: service records and grants, and
@@ -125,9 +125,9 @@ func (m *Module) Name() string { return "service" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	one, none := m.resource, module.NoResource
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
-	explicit := policy.OpMeta{Mode: policy.ModeAuthorized, ExplicitOnly: true}
-	internal := policy.OpMeta{Mode: policy.ModeInternal}
+	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	explicit := schema.ActionMeta{Mode: schema.ModeAuthorized, ExplicitOnly: true}
+	internal := schema.ActionMeta{Mode: schema.ModeInternal}
 	r, w := module.Read, module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return append([]module.OpDef{
@@ -280,17 +280,17 @@ const modeManaged = "managed"
 
 // Resource is the policy resource of one service from its record (for a
 // forwarded operation on a service: monitor.check).
-func (m *Module) Resource(ctx context.Context, name string) (policy.Resource, error) {
+func (m *Module) Resource(ctx context.Context, name string) (module.Resource, error) {
 	return m.facts(ctx, name)
 }
 
 // factsWithRecord builds the policy resource and classified facts of one service.
-func (m *Module) factsWithRecord(ctx context.Context, name string) (policy.Resource, *svc.Facts, error) {
+func (m *Module) factsWithRecord(ctx context.Context, name string) (module.Resource, *svc.Facts, error) {
 	if name == "" {
-		return policy.NamedResource(policy.Service, ""), nil, nil
+		return module.NamedResource(module.Service, ""), nil, nil
 	}
 	if err := validate.ServiceName(name); err != nil {
-		return policy.NamedResource(policy.Service, name), nil, err
+		return module.NamedResource(module.Service, name), nil, err
 	}
 	var rec svc.Record
 	var apps svc.Grants
@@ -303,35 +303,35 @@ func (m *Module) factsWithRecord(ctx context.Context, name string) (policy.Resou
 		return err
 	})
 	if errors.Is(err, fault.NotFound) {
-		return policy.NamedResource(policy.Service, name), nil, nil
+		return module.NamedResource(module.Service, name), nil, nil
 	}
 	if err != nil {
-		return policy.NamedResource(policy.Service, name), nil, err
+		return module.NamedResource(module.Service, name), nil, err
 	}
 	ops, err := m.ops(ctx)
 	if err != nil {
-		return policy.NamedResource(policy.Service, name), nil, err
+		return module.NamedResource(module.Service, name), nil, err
 	}
 	f := svc.Classify(rec, apps.Kinds(), ops)
-	r := policy.WithAttrs(policy.Service, name, factAttrs(f))
+	r := module.WithAttrs(module.Service, name, factAttrs(f))
 	r.Revision = rec.Revision
 	return r, &f, nil
 }
 
 // facts builds the policy resource of one service from its record.
-func (m *Module) facts(ctx context.Context, name string) (policy.Resource, error) {
+func (m *Module) facts(ctx context.Context, name string) (module.Resource, error) {
 	r, _, err := m.factsWithRecord(ctx, name)
 	return r, err
 }
 
-func (m *Module) resource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
+func (m *Module) resource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
 	return m.facts(ctx, targetName(params))
 }
 
 // createResource adds the facts the proposed contract would have. Policy sees
 // both existing and proposed AttrSets in one Decide: allow must satisfy both,
 // deny matching either rejects the request.
-func (m *Module) createResource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
+func (m *Module) createResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
 	p := params.(*api.ServiceCreateParams)
 	r, existing, err := m.factsWithRecord(ctx, p.Name)
 	if err != nil {
@@ -349,7 +349,7 @@ func (m *Module) createResource(ctx context.Context, _ module.Caller, params any
 	s.Normalize(svc.OriginManaged, h.defaults())
 	f := svc.Proposed(s, svc.OriginManaged, nil, ops)
 	if existing == nil {
-		return policy.WithAttrs(policy.Service, p.Name, factAttrs(f)), nil
+		return module.WithAttrs(module.Service, p.Name, factAttrs(f)), nil
 	}
 	r.AttrSets = append(r.AttrSets, factAttrs(f))
 	return r, nil
@@ -359,7 +359,7 @@ func (m *Module) createResource(ctx context.Context, _ module.Caller, params any
 // carried over: the policy sees whether the result is still plain). Policy
 // sees both existing and proposed AttrSets in one Decide: allow must satisfy
 // both, deny matching either rejects the request.
-func (m *Module) updateResource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
+func (m *Module) updateResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
 	p := params.(*api.ServiceUpdateParams)
 	r, existing, err := m.factsWithRecord(ctx, p.Spec.Name)
 	if err != nil || existing == nil {
@@ -434,14 +434,14 @@ func (m *Module) publish(ctx context.Context, kind, subject, data string) {
 func reserved(name string) bool { return name == "airctl" || strings.HasPrefix(name, "airctl-") }
 
 // redeliverResource loads the facts of the service a re-delivery is about.
-func (m *Module) redeliverResource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
+func (m *Module) redeliverResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
 	return m.facts(ctx, params.(*api.ServiceRedeliverParams).Service)
 }
 
 // Notifier stores a notification once per dedupe key (control/app/notify).
 type Notifier = module.Notifier
 
-// ServiceFacts batch-loads full classified policy.Resource facts for the named
+// ServiceFacts batch-loads full classified module.Resource facts for the named
 // services in a single read transaction (missing records are omitted fail-closed).
 func (m *Module) ServiceFacts(ctx context.Context, names []string) ([]module.ItemFact, error) {
 	if len(names) == 0 {
@@ -471,7 +471,7 @@ func (m *Module) ServiceFacts(ctx context.Context, names []string) ([]module.Ite
 			// Record missing or disappeared between listing and filtering: fail closed.
 			continue
 		}
-		r := policy.WithAttrs(policy.Service, rec.Name(), factAttrs(svc.Classify(rec, apps[rec.Name()].Kinds(), ops)))
+		r := module.WithAttrs(module.Service, rec.Name(), factAttrs(svc.Classify(rec, apps[rec.Name()].Kinds(), ops)))
 		r.Revision = rec.Revision
 		out = append(out, module.ItemFact{Name: rec.Name(), Resource: r})
 	}
@@ -492,7 +492,7 @@ func (m *Module) loadServiceFacts(ctx context.Context, infos []api.ServiceInfo) 
 func (m *Module) candidateItems() *module.ListItems {
 	return &module.ListItems{
 		Op:     api.OpServiceShow,
-		Kind:   policy.Service,
+		Kind:   module.Service,
 		NoOpen: true,
 		Names: func(res any) []string {
 			r, _ := res.(api.CandidatesResult)
@@ -533,7 +533,7 @@ func (m *Module) candidateItems() *module.ListItems {
 func (m *Module) serviceItems() *module.ListItems {
 	return module.FieldItemsWithFacts(
 		api.OpServiceShow,
-		policy.Service,
+		module.Service,
 		func(r api.ServiceListResult) []api.ServiceInfo { return r.Services },
 		func(r api.ServiceListResult, kept []api.ServiceInfo) api.ServiceListResult {
 			r.Services = kept
@@ -547,7 +547,7 @@ func (m *Module) serviceItems() *module.ListItems {
 func (m *Module) statusItems() *module.ListItems {
 	return module.FieldItemsWithFacts(
 		api.OpServiceShow,
-		policy.Service,
+		module.Service,
 		func(r api.StatusResult) []api.ServiceInfo { return r.Services },
 		func(r api.StatusResult, kept []api.ServiceInfo) api.StatusResult {
 			allowedPorts := map[int]bool{}

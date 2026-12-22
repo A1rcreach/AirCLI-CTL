@@ -30,11 +30,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dd "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/discovery"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Tick is how often the loop looks for a due source.
@@ -94,7 +94,7 @@ func (m *Module) Name() string { return "discovery" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	explicit := policy.OpMeta{Mode: policy.ModeAuthorized, ExplicitOnly: true}
+	explicit := schema.ActionMeta{Mode: schema.ModeAuthorized, ExplicitOnly: true}
 	return []module.OpDef{
 		{Op: api.OpServiceDiscoveryPending, Meta: explicit, Effect: module.Read, Resource: module.NoResource, Handler: m.pending, Items: m.pendingItems()},
 		{Op: api.OpServiceDiscoveryIgnore, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.ignore},
@@ -112,7 +112,7 @@ func claimedDiscoveryService(it api.DiscoveryPendingItem) string {
 func (m *Module) pendingItems() *module.ListItems {
 	return &module.ListItems{
 		Op:     api.OpServiceShow,
-		Kind:   policy.Service,
+		Kind:   module.Service,
 		NoOpen: true,
 		Names: func(res any) []string {
 			r, _ := res.(api.DiscoveryPendingResult)

@@ -8,8 +8,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 func itemOpOf(def module.OpDef) api.Op {
@@ -19,12 +19,12 @@ func itemOpOf(def module.OpDef) api.Op {
 	return def.Items.Op
 }
 
-func (d *Dispatcher) collectionRequest(op api.Op, res policy.Resource) bool {
+func (d *Dispatcher) collectionRequest(op api.Op, res module.Resource) bool {
 	def, ok := d.Ops[op]
-	return ok && def.Items.OpensCollection() && res.Name == ""
+	return ok && def.Items.OpensCollection() && res.ID == ""
 }
 
-func (d *Dispatcher) decideReq(op api.Op, meta policy.OpMeta, res policy.Resource, nodeID string) authz.DecideRequest {
+func (d *Dispatcher) decideReq(op api.Op, meta schema.ActionMeta, res module.Resource, nodeID string) authz.DecideRequest {
 	req := authz.DecideRequest{
 		Op:         op,
 		Meta:       meta,
@@ -49,9 +49,9 @@ func (d *Dispatcher) decideReq(op api.Op, meta policy.OpMeta, res policy.Resourc
 	return req
 }
 
-func (d *Dispatcher) decide(ctx context.Context, caller module.Caller, op api.Op, meta policy.OpMeta, res policy.Resource, nodeID string) (authz.Snapshot, policy.Decision) {
+func (d *Dispatcher) decide(ctx context.Context, caller module.Caller, op api.Op, meta schema.ActionMeta, res module.Resource, nodeID string) (authz.Snapshot, module.Decision) {
 	snap := d.PDP.Snapshot(ctx, caller)
-	dec, _ := snap.Decide(d.decideReq(op, meta, res, nodeID))
+	dec := snap.Decide(d.decideReq(op, meta, res, nodeID))
 	return snap, dec
 }
 
@@ -60,7 +60,7 @@ func (d *Dispatcher) decide(ctx context.Context, caller module.Caller, op api.Op
 // precomputed Show map and re-evaluate on the already-loaded scopeRes if
 // authorization changed during execution (zero extra describes). Other
 // lists use preloaded Facts (O(1) DB txns) or one batched remote describe.
-func (d *Dispatcher) filterList(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, meta policy.OpMeta, params, res any, snap authz.Snapshot, scopeRes policy.Resource, grant module.Grant) (any, error) {
+func (d *Dispatcher) filterList(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, meta schema.ActionMeta, params, res any, snap authz.Snapshot, scopeRes module.Resource, grant module.Grant) (any, error) {
 	if def.Items == nil {
 		return res, nil
 	}
@@ -98,7 +98,7 @@ func (d *Dispatcher) filterList(ctx context.Context, caller module.Caller, nodeI
 	return out, nil
 }
 
-func (d *Dispatcher) filterScopedList(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, meta policy.OpMeta, params, res any, snap authz.Snapshot, scopeRes policy.Resource, hub module.HubDecision) (any, error) {
+func (d *Dispatcher) filterScopedList(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, meta schema.ActionMeta, params, res any, snap authz.Snapshot, scopeRes module.Resource, hub module.HubDecision) (any, error) {
 	nextSnap, _, changed, err := d.PDP.StillValid(ctx, snap, caller, d.decideReq(def.Op, meta, scopeRes, nodeID))
 	if err != nil {
 		return nil, err
@@ -142,7 +142,7 @@ func (d *Dispatcher) filterOnce(ctx context.Context, caller module.Caller, nodeI
 			return nil, err
 		}
 		for _, it := range facts {
-			dec, _ := snap.Decide(authz.DecideRequest{Op: op, Meta: itemMeta, Resource: it.Resource, NodeID: nodeID, NodeLocal: op.NodeLocal()})
+			dec := snap.Decide(authz.DecideRequest{Op: op, Meta: itemMeta, Resource: it.Resource, NodeID: nodeID, NodeLocal: op.NodeLocal()})
 			if dec.Allow {
 				keep[it.Name] = true
 			}
@@ -180,7 +180,7 @@ func (d *Dispatcher) filterOnce(ctx context.Context, caller module.Caller, nodeI
 				if err != nil {
 					return nil, err
 				}
-				dec, _ := snap.Decide(authz.DecideRequest{Op: op, Meta: m, Resource: r, NodeID: nodeID, NodeLocal: op.NodeLocal()})
+				dec := snap.Decide(authz.DecideRequest{Op: op, Meta: m, Resource: r, NodeID: nodeID, NodeLocal: op.NodeLocal()})
 				if dec.Allow {
 					keep[name] = true
 				}
@@ -195,7 +195,7 @@ func (d *Dispatcher) filterOnce(ctx context.Context, caller module.Caller, nodeI
 		if err != nil {
 			return nil, err
 		}
-		dec, _ := snap.Decide(authz.DecideRequest{Op: op, Meta: itemMeta, Resource: r, NodeID: nodeID, NodeLocal: op.NodeLocal()})
+		dec := snap.Decide(authz.DecideRequest{Op: op, Meta: itemMeta, Resource: r, NodeID: nodeID, NodeLocal: op.NodeLocal()})
 		if dec.Allow {
 			keep[name] = true
 		}
@@ -203,13 +203,13 @@ func (d *Dispatcher) filterOnce(ctx context.Context, caller module.Caller, nodeI
 	return def.Items.Keep(res, func(name string) bool { return keep[name] }), nil
 }
 
-// ItemResource builds the policy.Resource for one named item of a list.
-func (d *Dispatcher) ItemResource(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, op api.Op, name string) (policy.Resource, error) {
+// ItemResource builds the module.Resource for one named item of a list.
+func (d *Dispatcher) ItemResource(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, op api.Op, name string) (module.Resource, error) {
 	spec, ok := api.Ops[op]
 	if ok && spec.Resource.Field != "" && !d.isRemoteNode(op, nodeID) {
 		params, err := spec.Params(op, name)
 		if err != nil {
-			return policy.Resource{}, err
+			return module.Resource{}, err
 		}
 		raw, _ := json.Marshal(params)
 		_, res, err := d.Facts(ctx, caller, nodeID, op, params, raw)
@@ -220,7 +220,7 @@ func (d *Dispatcher) ItemResource(ctx context.Context, caller module.Caller, nod
 		kind = string(spec.Resource.Of())
 	}
 	if def.Items.Owner {
-		return policy.OwnedResource(kind, name, name), nil
+		return module.OwnedResource(kind, name, name), nil
 	}
-	return policy.NamedResource(kind, name), nil
+	return module.NamedResource(kind, name), nil
 }

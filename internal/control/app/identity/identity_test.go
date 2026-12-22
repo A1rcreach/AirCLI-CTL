@@ -12,7 +12,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -64,7 +63,7 @@ func (s *testSettings) set(k setting.Key, v int64) {
 	s.v[k] = v
 }
 
-var admin = module.Grant{Decision: policy.Decision{Allow: true}}
+var admin = module.Grant{Decision: module.Decision{Allow: true}}
 
 // newModule has accounts alice (admin, host alice uid 1000), bob (user,
 // host bob uid 1001) and carol (deployer, unbound).
@@ -77,7 +76,7 @@ func newModule(t *testing.T) (*Module, *hostfake.Clock) {
 	clk := &hostfake.Clock{}
 	db := ctlstore.New(t, "test")
 	if err := db.Write(context.Background(), func(tx port.Tx) error {
-		return tx.CreateRole(policy.Role{Name: "deployer", CreatedBy: "root"}, policy.Version{Role: "deployer", Version: 1, Source: policy.SourceEdit, CreatedBy: "root"})
+		return tx.CreateRole(port.Role{Name: "deployer", CreatedBy: "root"}, port.RoleVersion{Role: "deployer", Version: 1, Source: port.SourceEdit, CreatedBy: "root"})
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +105,7 @@ func call(ctx context.Context, s module.Caller, params any) *module.Call {
 
 func named(ctx context.Context, name string, params any) *module.Call {
 	return &module.Call{Ctx: ctx, Caller: RootCaller(), Grant: module.Grant{Decision: admin.Decision,
-		Resource: policy.Resource{Kind: policy.Account, Name: name, Owner: name}}, Params: params}
+		Resource: module.OwnedResource(module.Account, name, name)}, Params: params}
 }
 
 // Local connections: root is admin, the control service is itself, a bound
@@ -272,7 +271,7 @@ func TestTOTPBindLoginAndRemove(t *testing.T) {
 		t.Fatalf("removed without code: %v", err)
 	}
 	admin := &module.Call{Ctx: ctx, Caller: alice, Params: &api.TOTPDisableParams{Account: "alice"},
-		Grant: module.Grant{Decision: policy.Decision{Allow: true}}}
+		Grant: module.Grant{Decision: module.Decision{Allow: true}}}
 	if _, err := m.totpDisable(admin); err != nil {
 		t.Fatal(err)
 	}

@@ -15,12 +15,12 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is the module's view of a transaction.
@@ -105,14 +105,14 @@ func (m *Module) Load(sets []ds.Set) error {
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	own := func(_ context.Context, s module.Caller, p any) (policy.Resource, error) {
-		return policy.OwnedResource(policy.Setting, paramKey(p), s.User), nil
+	own := func(_ context.Context, s module.Caller, p any) (module.Resource, error) {
+		return module.OwnedResource(module.Setting, paramKey(p), s.User), nil
 	}
-	sys := func(_ context.Context, _ module.Caller, p any) (policy.Resource, error) {
-		return policy.NamedResource(policy.Setting, paramKey(p)), nil
+	sys := func(_ context.Context, _ module.Caller, p any) (module.Resource, error) {
+		return module.NamedResource(module.Setting, paramKey(p)), nil
 	}
-	self := policy.OpMeta{Mode: policy.ModeSelf}
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	self := schema.ActionMeta{Mode: schema.ModeSelf}
+	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
 	return []module.OpDef{
 		{Op: api.OpSettingCatalog, Meta: self, Effect: module.Read, Resource: own, Handler: m.catalogOp},
 		{Op: api.OpSettingShow, Meta: self, Effect: module.Read, Resource: own, Handler: m.show},

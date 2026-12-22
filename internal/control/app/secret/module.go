@@ -22,10 +22,10 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Kind is the kind of the module's pending changes.
@@ -79,7 +79,7 @@ func (m *Module) Name() string { return "secret" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	auth, w := policy.OpMeta{Mode: policy.ModeAuthorized}, module.Write
+	auth, w := schema.ActionMeta{Mode: schema.ModeAuthorized}, module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
 		{Op: api.OpSecretSet, Meta: auth, Effect: w, Confirm: standard, Resource: resource, Handler: m.set},
@@ -91,7 +91,7 @@ func (m *Module) Ops() []module.OpDef {
 	}
 }
 
-func resource(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+func resource(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
 	var name string
 	switch p := params.(type) {
 	case *api.SecretSetParams:
@@ -99,7 +99,7 @@ func resource(_ context.Context, _ module.Caller, params any) (policy.Resource, 
 	case *api.NameParams:
 		name = p.Name
 	}
-	return policy.NamedResource(policy.Secret, name), nil
+	return module.NamedResource(module.Secret, name), nil
 }
 
 // load reads a secret with its versions and bindings.
@@ -223,7 +223,7 @@ func plural(n int, one string) string {
 func secretItems() *module.ListItems {
 	return module.FieldItems(
 		api.OpSecretShow,
-		policy.Secret,
+		module.Secret,
 		func(r api.SecretListResult) []api.SecretInfo { return r.Secrets },
 		func(r api.SecretListResult, kept []api.SecretInfo) api.SecretListResult { r.Secrets = kept; return r },
 		func(s api.SecretInfo) string { return s.Name },

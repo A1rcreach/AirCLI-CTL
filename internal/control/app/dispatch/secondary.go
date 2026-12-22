@@ -8,7 +8,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
@@ -19,7 +18,7 @@ func hasScopedShow(op api.Op) bool {
 // followUp evaluates Hub's follow-up verdicts (show/apply/adopt) using the
 // outer Decide's PDP snapshot and already-loaded scope facts. It performs
 // zero database reads and zero remote describes.
-func (d *Dispatcher) followUp(snap authz.Snapshot, op api.Op, params any, res policy.Resource, execNode string) (module.HubDecision, error) {
+func (d *Dispatcher) followUp(snap authz.Snapshot, op api.Op, params any, res module.Resource, execNode string) (module.HubDecision, error) {
 	var hub module.HubDecision
 	switch op {
 	case api.OpReconcilePlan, api.OpReconcileStatus:
@@ -34,10 +33,10 @@ func (d *Dispatcher) followUp(snap authz.Snapshot, op api.Op, params any, res po
 			if name == "" {
 				return hub, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("%s: scope fact missing service name", op))
 			}
-			dec, _ := snap.Decide(authz.DecideRequest{
+			dec := snap.Decide(authz.DecideRequest{
 				Op:        api.OpServiceShow,
 				Meta:      showMeta,
-				Resource:  policy.WithAttrs(policy.Service, name, attrs),
+				Resource:  module.WithAttrs(module.Service, name, attrs),
 				NodeID:    execNode,
 				NodeLocal: true,
 			})
@@ -61,10 +60,10 @@ func (d *Dispatcher) followUp(snap authz.Snapshot, op api.Op, params any, res po
 			if err != nil {
 				return hub, err
 			}
-			dec, _ := snap.Decide(authz.DecideRequest{
+			dec := snap.Decide(authz.DecideRequest{
 				Op:        api.OpReconcileApply,
 				Meta:      applyMeta,
-				Resource:  policy.Resource{Kind: policy.Service, Name: "plan", AttrSets: res.AttrSets},
+				Resource:  module.WithAttrs(module.Service, "plan", res.AttrSets...),
 				NodeID:    execNode,
 				NodeLocal: true,
 			})
@@ -76,8 +75,8 @@ func (d *Dispatcher) followUp(snap authz.Snapshot, op api.Op, params any, res po
 			if err != nil {
 				return hub, err
 			}
-			adoptRes := policy.WithAttrs(policy.Service, res.Name, res.AttrSets[len(res.AttrSets)-1])
-			dec, _ := snap.Decide(authz.DecideRequest{
+			adoptRes := module.WithAttrs(module.Service, res.ID, res.AttrSets[len(res.AttrSets)-1])
+			dec := snap.Decide(authz.DecideRequest{
 				Op:        api.OpServiceAdopt,
 				Meta:      adoptMeta,
 				Resource:  adoptRes,

@@ -4,16 +4,16 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 func (m *Module) groupOps() []module.OpDef {
-	admin := policy.OpMeta{Mode: policy.ModeAuthorized}
+	admin := schema.ActionMeta{Mode: schema.ModeAuthorized}
 	sys, w, r := module.SystemResource, module.Write, module.Read
-	named := module.Named(policy.Account, func(p *api.AccountAttrSetParams) string { return p.Name })
-	listed := module.Named(policy.Account, func(p *api.AccountAttrListParams) string { return p.Name })
-	member := module.Named(policy.Account, func(p *api.IdentityGroupMemberParams) string { return p.Account })
+	named := module.Named(module.Account, func(p *api.AccountAttrSetParams) string { return p.Name })
+	listed := module.Named(module.Account, func(p *api.AccountAttrListParams) string { return p.Name })
+	member := module.Named(module.Account, func(p *api.IdentityGroupMemberParams) string { return p.Account })
 	return []module.OpDef{
 		{Op: api.OpIdentityGroupCreate, Meta: admin, Effect: w, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.groupCreate},
 		{Op: api.OpIdentityGroupList, Meta: admin, Effect: r, Resource: sys, Handler: m.groupList},

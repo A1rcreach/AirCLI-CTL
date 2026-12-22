@@ -11,7 +11,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
@@ -39,46 +38,46 @@ func templateKey(digest string) string { return "access.template.member:" + dige
 // the decision and the end), and a pending one whose template user was
 // reset to since is adopted.
 func (m *Module) CheckTemplate(ctx context.Context) error {
-	rules := policy.MemberTemplate()
-	d := policy.Digest(rules)
-	var n policy.TemplateNotice
-	var cur policy.Version
+	rules := port.MemberTemplate()
+	d := port.RuleDigest(rules)
+	var n port.TemplateNotice
+	var cur port.RoleVersion
 	if err := m.Store.Read(ctx, func(tx Repo) error {
 		var err error
 		if n, err = tx.TemplateNotice(); err != nil {
 			return err
 		}
-		r, err := tx.Role(policy.RoleMember)
+		r, err := tx.Role(port.RoleMember)
 		if err != nil {
 			return err
 		}
-		cur, err = tx.Version(policy.RoleMember, r.Current)
+		cur, err = tx.Version(port.RoleMember, r.Current)
 		return err
 	}); err != nil {
 		return err
 	}
 	if n.Digest == d {
-		if n.State == policy.TemplatePending && cur.Source == policy.SourceReset && cur.TemplateDigest == d {
-			return m.decide(ctx, d, policy.TemplateAdopted, cur.CreatedBy)
+		if n.State == port.TemplatePending && cur.Source == port.SourceReset && cur.TemplateDigest == d {
+			return m.decide(ctx, d, port.TemplateAdopted, cur.CreatedBy)
 		}
-		if n.State != policy.TemplatePending {
+		if n.State != port.TemplatePending {
 			return m.Notifier.Resolve(ctx, templateKey(d))
 		}
 		return nil
 	}
 	added, dropped := diffOps(cur.Rules, rules)
 	key := templateKey(d)
-	body := dn.T(api.NotifyBody(api.EventAccessTemplateChanged), "role", policy.RoleMember, "version", strconv.FormatInt(cur.Version, 10),
+	body := dn.T(api.NotifyBody(api.EventAccessTemplateChanged), "role", port.RoleMember, "version", strconv.FormatInt(cur.Version, 10),
 		"added", cmp.Or(strings.Join(added, ", "), "-"), "dropped", cmp.Or(strings.Join(dropped, ", "), "-"), "digest", d)
-	if err := m.Notifier.Notify(ctx, dn.Draft{Topic: api.EventAccessTemplateChanged, Severity: dn.Info, Subject: policy.RoleMember,
-		Title: dn.T(api.NotifyTitle(api.EventAccessTemplateChanged), "role", policy.RoleMember), Body: body, Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: key}, key); err != nil {
+	if err := m.Notifier.Notify(ctx, dn.Draft{Topic: api.EventAccessTemplateChanged, Severity: dn.Info, Subject: port.RoleMember,
+		Title: dn.T(api.NotifyTitle(api.EventAccessTemplateChanged), "role", port.RoleMember), Body: body, Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: key}, key); err != nil {
 		return err
 	}
 	if err := m.Store.Write(ctx, func(tx Repo) error {
-		if err := tx.PutTemplateNotice(policy.TemplateNotice{Digest: d, Version: cur.Version, Added: added, Dropped: dropped, State: policy.TemplatePending}); err != nil {
+		if err := tx.PutTemplateNotice(port.TemplateNotice{Digest: d, Version: cur.Version, Added: added, Dropped: dropped, State: port.TemplatePending}); err != nil {
 			return err
 		}
-		return m.changed(tx, d, policy.TemplatePending, "")
+		return m.changed(tx, d, port.TemplatePending, "")
 	}); err != nil {
 		return err
 	}
@@ -97,7 +96,7 @@ func (m *Module) decideTx(tx Repo, digest, state, by string) error {
 	if n.Digest != digest {
 		return fault.User(fault.Conflict, "err.detail.access.the_managed_template_of_member_is_s_now", map[string]string{"digest": fmt.Sprint(n.Digest), "want": fmt.Sprint(digest)}, "the managed template of member is %s now, not %s: show it again", n.Digest, digest)
 	}
-	if n.State != policy.TemplatePending {
+	if n.State != port.TemplatePending {
 		return fault.User(fault.Conflict, "err.detail.access.managed_template_already", map[string]string{"template": fmt.Sprint(digest), "already": fmt.Sprint(n.State), "value": fmt.Sprint(n.DecidedBy)}, "the managed template %s is already %s (by %s)", digest, n.State, n.DecidedBy)
 	}
 	n.State, n.DecidedBy, n.DecidedAt = state, by, m.Env.Now().Unix()
@@ -128,7 +127,7 @@ func (m *Module) decided(ctx context.Context, digest string) {
 
 func (m *Module) changed(tx Repo, digest, state, by string) error {
 	data, _ := json.Marshal(api.AccessTemplateChanged{Digest: digest, State: state, By: by})
-	return m.Events.Append(tx, api.EventAccessTemplateChanged, policy.RoleMember, string(data))
+	return m.Events.Append(tx, api.EventAccessTemplateChanged, port.RoleMember, string(data))
 }
 
 func (m *Module) templateShow(c *module.Call) (any, error) {
@@ -138,7 +137,7 @@ func (m *Module) templateShow(c *module.Call) (any, error) {
 		if err != nil {
 			return err
 		}
-		r, err := tx.Role(policy.RoleMember)
+		r, err := tx.Role(port.RoleMember)
 		res = api.AccessTemplateResult{Digest: n.Digest, Version: n.Version, CurrentVersion: r.Current, Added: append([]string{}, n.Added...),
 			Dropped: append([]string{}, n.Dropped...), State: n.State, DecidedBy: n.DecidedBy, DecidedAt: n.DecidedAt}
 		return err
@@ -148,7 +147,7 @@ func (m *Module) templateShow(c *module.Call) (any, error) {
 
 func (m *Module) templateDismiss(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccessTemplateDismissParams)
-	if err := m.decide(c.Ctx, p.Digest, policy.TemplateDismissed, c.Caller.User); err != nil {
+	if err := m.decide(c.Ctx, p.Digest, port.TemplateDismissed, c.Caller.User); err != nil {
 		return nil, err
 	}
 	return api.OpResult{Text: api.Result("result.policy.template_dismissed", "digest", p.Digest)}, nil
@@ -157,7 +156,7 @@ func (m *Module) templateDismiss(c *module.Call) (any, error) {
 // adoptTx adopts a pending notice of the managed template inside the
 // reset's transaction; adopted reports whether there was one.
 func (m *Module) adoptTx(tx Repo, by string) (adopted bool, err error) {
-	err = m.decideTx(tx, policy.Digest(policy.MemberTemplate()), policy.TemplateAdopted, by)
+	err = m.decideTx(tx, port.RuleDigest(port.MemberTemplate()), port.TemplateAdopted, by)
 	if fault.KindOf(err) == fault.Conflict {
 		return false, nil // no pending notice of this template: nothing to adopt
 	}

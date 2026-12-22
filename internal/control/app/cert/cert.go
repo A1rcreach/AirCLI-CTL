@@ -18,8 +18,8 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Machine reads the link CA's certificates.
@@ -86,24 +86,24 @@ type Module struct {
 func (m *Module) Name() string { return "cert" }
 
 // certName loads the site certificate a NameParams names.
-var certName = module.Named(policy.Cert, func(p *api.NameParams) string { return p.Name })
+var certName = module.Named(module.Cert, func(p *api.NameParams) string { return p.Name })
 
 // Ops is the module's operation table: administrators only. Revoking
 // cuts a remote host off or replaces the CTL link's certificate:
 // critical-confirmed.
 func (m *Module) Ops() []module.OpDef {
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
-	internal := policy.OpMeta{Mode: policy.ModeInternal}
+	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	internal := schema.ActionMeta{Mode: schema.ModeInternal}
 	return []module.OpDef{
-		{Op: api.OpCertChannelList, Meta: auth, Effect: module.Read, Resource: module.Kind(policy.ChannelCert), Handler: m.linkList},
-		{Op: api.OpCertChannelRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(policy.ChannelCert, func(p *api.CertChannelRevokeParams) string { return p.Channel }), Handler: m.linkRevoke},
-		{Op: api.OpCertRemoteCLIList, Meta: auth, Effect: module.Read, Resource: module.Kind(policy.RemoteCLICert), Handler: m.remoteList},
-		{Op: api.OpCertRemoteCLIIssue, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(policy.RemoteCLICert, func(p *api.CertRemoteIssueParams) string { return p.Name }), Handler: m.remoteIssue},
-		{Op: api.OpCertRemoteCLIRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(policy.RemoteCLICert, func(p *api.CertRemoteRevokeParams) string { return p.Name }), Handler: m.remoteRevoke},
-		{Op: api.OpCertList, Meta: auth, Effect: module.Read, Resource: module.Kind(policy.Cert), Handler: m.siteList, Items: certItems()},
+		{Op: api.OpCertChannelList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.ChannelCert), Handler: m.linkList},
+		{Op: api.OpCertChannelRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(module.ChannelCert, func(p *api.CertChannelRevokeParams) string { return p.Channel }), Handler: m.linkRevoke},
+		{Op: api.OpCertRemoteCLIList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.RemoteCLICert), Handler: m.remoteList},
+		{Op: api.OpCertRemoteCLIIssue, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.RemoteCLICert, func(p *api.CertRemoteIssueParams) string { return p.Name }), Handler: m.remoteIssue},
+		{Op: api.OpCertRemoteCLIRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(module.RemoteCLICert, func(p *api.CertRemoteRevokeParams) string { return p.Name }), Handler: m.remoteRevoke},
+		{Op: api.OpCertList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Cert), Handler: m.siteList, Items: certItems()},
 		{Op: api.OpCertShow, Meta: auth, Effect: module.Read, Resource: certName, Handler: m.siteShow},
-		{Op: api.OpCertImport, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(policy.Cert, func(p *api.CertImportParams) string { return p.Name }), Handler: m.siteImport},
-		{Op: api.OpCertACME, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(policy.Cert, func(p *api.CertACMEParams) string { return p.Name }), Handler: m.siteACME},
+		{Op: api.OpCertImport, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.Cert, func(p *api.CertImportParams) string { return p.Name }), Handler: m.siteImport},
+		{Op: api.OpCertACME, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.Cert, func(p *api.CertACMEParams) string { return p.Name }), Handler: m.siteACME},
 		{Op: api.OpCertDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: certName, Handler: m.siteDelete},
 		{Op: api.OpCertRenew, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: certName, Handler: m.siteRenew},
 	}
@@ -112,7 +112,7 @@ func (m *Module) Ops() []module.OpDef {
 func certItems() *module.ListItems {
 	return module.FieldItems(
 		api.OpCertShow,
-		policy.Cert,
+		module.Cert,
 		func(r api.CertListResult) []api.SiteCert { return r.Certs },
 		func(r api.CertListResult, kept []api.SiteCert) api.CertListResult { r.Certs = kept; return r },
 		func(c api.SiteCert) string { return c.Name },

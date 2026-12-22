@@ -7,11 +7,11 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
+	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 // ControlPortable extracts and applies portable objects from the local control DB.
@@ -23,9 +23,9 @@ type ControlPortable struct {
 }
 
 type roleTemplateBody struct {
-	Name    string        `json:"name"`
-	Rules   []policy.Rule `json:"rules"`
-	Version int64         `json:"n"`
+	Name    string     `json:"name"`
+	Rules   []spi.Rule `json:"rules"`
+	Version int64      `json:"n"`
 }
 
 func (p *ControlPortable) Extract(ctx context.Context, refs []dn.SyncObjectRef) (dn.PortablePayload, error) {
@@ -108,7 +108,7 @@ func (p *ControlPortable) Apply(ctx context.Context, payload dn.PortablePayload,
 					return fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "role", "name": fmt.Sprint(body.Name)}, "role %s exists", body.Name)
 				}
 				if !exists {
-					return repo.CreateRole(policy.Role{Name: body.Name}, policy.Version{Role: body.Name, Version: 1, Rules: body.Rules})
+					return repo.CreateRole(port.Role{Name: body.Name}, port.RoleVersion{Role: body.Name, Version: 1, Rules: body.Rules})
 				}
 				cur, err := repo.Versions(body.Name)
 				if err != nil {
@@ -118,7 +118,7 @@ func (p *ControlPortable) Apply(ctx context.Context, payload dn.PortablePayload,
 				if len(cur) > 0 {
 					n = cur[len(cur)-1].Version + 1
 				}
-				return repo.AddVersion(policy.Version{Role: body.Name, Version: n, Rules: body.Rules})
+				return repo.AddVersion(port.RoleVersion{Role: body.Name, Version: n, Rules: body.Rules})
 			})
 			if err != nil {
 				return err

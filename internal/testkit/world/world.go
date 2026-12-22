@@ -52,7 +52,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/linkca"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	dgateway "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
-	ctlpolicy "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
@@ -408,10 +407,10 @@ func (w *World) Account(name, role, host string) {
 		if err := tx.PutAccount(a); err != nil || role == "" {
 			return err
 		}
-		return tx.PutAccessGrant(ctlpolicy.Grant{
+		return tx.PutAccessGrant(ctlport.AccessGrant{
 			ID:        "grant-" + name + "-" + role,
 			Account:   name,
-			Source:    ctlpolicy.GrantRole,
+			Source:    ctlport.GrantRole,
 			Role:      role,
 			CreatedBy: "root",
 			CreatedAt: hostfake.Start.Unix(),
@@ -686,7 +685,7 @@ func (w *World) Permit(role string, ops ...string) {
 		w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: role, ExpectVersion: cur.Role.Version, Rules: append(cur.Current.Rules, rule)}, nil)
 	}
 	if role == "bob" {
-		if err := w.As("root", api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "bob", Source: ctlpolicy.GrantRole, Role: "bob"}, nil); err != nil && Code(err) != api.CodeConflict {
+		if err := w.As("root", api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "bob", Source: ctlport.GrantRole, Role: "bob"}, nil); err != nil && Code(err) != api.CodeConflict {
 			w.T.Fatal(err)
 		}
 	}

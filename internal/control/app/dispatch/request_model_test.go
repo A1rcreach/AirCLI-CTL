@@ -11,8 +11,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/air-kit/go/authz/expr"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
+	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 type panicPDP struct{}
@@ -21,7 +24,7 @@ func (panicPDP) Revision(context.Context) (int64, error) { panic("Authorize") }
 func (panicPDP) Snapshot(context.Context, module.Caller) authz.Snapshot {
 	panic("Authorize")
 }
-func (panicPDP) StillValid(context.Context, authz.Snapshot, module.Caller, authz.DecideRequest) (authz.Snapshot, policy.Decision, bool, error) {
+func (panicPDP) StillValid(context.Context, authz.Snapshot, module.Caller, authz.DecideRequest) (authz.Snapshot, module.Decision, bool, error) {
 	panic("Authorize")
 }
 
@@ -52,12 +55,12 @@ func (n *recNode) DropPlan(context.Context, string, string) error { return nil }
 
 func showOp(rev *int64, loads *int, ran *string, stamped *int64) module.OpDef {
 	return module.OpDef{
-		Op: api.OpHostUserShow, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Read,
-		Resource: func(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
+		Op: api.OpHostUserShow, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read,
+		Resource: func(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
 			if loads != nil {
 				*loads++
 			}
-			r := policy.NamedResource(policy.HostUser, params.(*api.NameParams).Name)
+			r := module.NamedResource(module.HostUser, params.(*api.NameParams).Name)
 			if rev != nil {
 				r.Revision = *rev
 			}
@@ -76,10 +79,10 @@ func showOp(rev *int64, loads *int, ran *string, stamped *int64) module.OpDef {
 	}
 }
 
-func allowShow() policy.Grant {
-	return policy.Grant{
-		ID: "g-show", Account: "alice", Source: policy.GrantDirect,
-		Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{string(api.OpHostUserShow)}}},
+func allowShow() port.AccessGrant {
+	return port.AccessGrant{
+		ID: "g-show", Account: "alice", Source: port.GrantDirect,
+		Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpHostUserShow)}}},
 	}
 }
 
@@ -110,7 +113,7 @@ func TestDescribeLocalFactsOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != "alice" || got.Revision != 9 || got.Kind != policy.HostUser {
+	if got.Name != "alice" || got.Revision != 9 || got.Kind != module.HostUser {
 		t.Fatalf("described %+v", got)
 	}
 }
@@ -131,7 +134,7 @@ func TestDecideSharedByAsk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dec.Allow != got.Decision.Allow || dec.Rule != got.Decision.Rule || res.Name != got.Resource.Name {
+	if dec.Allow != got.Decision.Allow || dec.Rule != got.Decision.Rule || res.ID != got.Resource.ID {
 		t.Fatalf("DecideAsk %+v vs Decide %+v", dec, got.Decision)
 	}
 }
@@ -143,7 +146,7 @@ func TestLocalAndRemoteSameVerdict(t *testing.T) {
 		PDP: newTestPDP(&fakeClock{now: 100}, allowShow()), Audit: &memAudit{},
 	}
 	node := &recNode{local: "hub", desc: api.NodeDescribed{
-		Kind: policy.HostUser, Name: "alice", Revision: 4,
+		Kind: module.HostUser, Name: "alice", Revision: 4,
 	}}
 	remote := &Dispatcher{
 		Ops: local.Ops, PDP: local.PDP, Audit: &memAudit{}, Node: node,
@@ -159,7 +162,7 @@ func TestLocalAndRemoteSameVerdict(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if a.Decision.Allow != b.Decision.Allow || a.Decision.Rule != b.Decision.Rule || a.Resource.Name != b.Resource.Name {
+	if a.Decision.Allow != b.Decision.Allow || a.Decision.Rule != b.Decision.Rule || a.Resource.ID != b.Resource.ID {
 		t.Fatalf("local %+v remote %+v", a.Decision, b.Decision)
 	}
 }
@@ -170,7 +173,7 @@ func TestHubLocalStampsDescribeRevision(t *testing.T) {
 	rev := int64(7)
 	op := showOp(&rev, &loads, nil, &stamped)
 	load := op.Resource
-	op.Resource = func(ctx context.Context, caller module.Caller, params any) (policy.Resource, error) {
+	op.Resource = func(ctx context.Context, caller module.Caller, params any) (module.Resource, error) {
 		r, err := load(ctx, caller, params)
 		rev++
 		return r, err
@@ -215,7 +218,7 @@ func TestSpokeExecuteDoesNotAuthorize(t *testing.T) {
 func TestHubAuditAndSpokeActing(t *testing.T) {
 	rev := int64(5)
 	node := &recNode{local: "hub", desc: api.NodeDescribed{
-		Kind: policy.HostUser, Name: "alice", Revision: 5,
+		Kind: module.HostUser, Name: "alice", Revision: 5,
 	}}
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{api.OpHostUserShow: showOp(&rev, nil, nil, nil)},
@@ -275,7 +278,7 @@ func TestNodeOfflineWritesHubFailure(t *testing.T) {
 
 func TestAccessCheckNodeIDUsesRemoteFacts(t *testing.T) {
 	node := &recNode{local: "hub", desc: api.NodeDescribed{
-		Kind: policy.HostUser, Name: "alice", Revision: 2,
+		Kind: module.HostUser, Name: "alice", Revision: 2,
 	}}
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{api.OpHostUserShow: showOp(nil, nil, nil, nil)},
@@ -285,7 +288,7 @@ func TestAccessCheckNodeIDUsesRemoteFacts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !dec.Allow || res.Name != "alice" || res.Revision != 2 {
+	if !dec.Allow || res.ID != "alice" || res.Revision != 2 {
 		t.Fatalf("check on spoke facts %+v %+v", dec, res)
 	}
 }
@@ -326,13 +329,15 @@ func (n *scriptedNode) DropPlan(_ context.Context, _ string, id string) error {
 
 func testPlanOpDef(handler module.Handler) module.OpDef {
 	return module.OpDef{
-		Op: api.OpReconcilePlan, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Read,
-		Resource: func(context.Context, module.Caller, any) (policy.Resource, error) {
-			return policy.Resource{Kind: policy.Service}, nil
+		Op: api.OpReconcilePlan, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read,
+		Resource: func(context.Context, module.Caller, any) (module.Resource, error) {
+			r := module.KindResource(module.Service)
+			r.AttrSets = nil
+			return r, nil
 		},
 		Handler: handler,
 		Items: module.FieldItems(
-			api.OpServiceShow, policy.Service,
+			api.OpServiceShow, module.Service,
 			func(r api.PlanResult) []api.ServicePlan { return r.Services },
 			func(r api.PlanResult, kept []api.ServicePlan) api.PlanResult {
 				if len(kept) < len(r.Services) {
@@ -348,13 +353,15 @@ func testPlanOpDef(handler module.Handler) module.OpDef {
 
 func testStatusOpDef() module.OpDef {
 	return module.OpDef{
-		Op: api.OpReconcileStatus, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Read,
-		Resource: func(context.Context, module.Caller, any) (policy.Resource, error) {
-			return policy.Resource{Kind: policy.Service}, nil
+		Op: api.OpReconcileStatus, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read,
+		Resource: func(context.Context, module.Caller, any) (module.Resource, error) {
+			r := module.KindResource(module.Service)
+			r.AttrSets = nil
+			return r, nil
 		},
 		Handler: func(*module.Call) (any, error) { return api.ReconcileStatusResult{Services: []api.DriftStatus{}}, nil },
 		Items: module.FieldItems(
-			api.OpServiceShow, policy.Service,
+			api.OpServiceShow, module.Service,
 			func(r api.ReconcileStatusResult) []api.DriftStatus { return r.Services },
 			func(r api.ReconcileStatusResult, kept []api.DriftStatus) api.ReconcileStatusResult {
 				r.Services = kept
@@ -366,41 +373,43 @@ func testStatusOpDef() module.OpDef {
 }
 
 func TestDescribedOfEncodesByOp(t *testing.T) {
-	a := map[string]string{"kind": policy.Service, "name": "alpha"}
-	b := map[string]string{"kind": policy.Service, "name": "beta"}
+	a := map[string]string{"kind": module.Service, "name": "alpha"}
+	b := map[string]string{"kind": module.Service, "name": "beta"}
 
 	for _, op := range []api.Op{api.OpReconcilePlan, api.OpReconcileStatus, api.OpReconcileApply} {
-		out := describedOf(op, policy.Resource{Kind: policy.Service, AttrSets: []map[string]string{a, b}})
+		out := describedOf(op, module.WithAttrs(module.Service, "", a, b))
 		if out.Service != nil || out.Proposed != nil || len(out.Services) != 2 {
 			t.Fatalf("%s: want Services[2], got %+v", op, out)
 		}
 		rt := resourceOfDescribed(out)
-		if rt.Name != "" || !reflect.DeepEqual(rt.AttrSets, []map[string]string{a, b}) {
+		if rt.ID != "" || !reflect.DeepEqual(rt.AttrSets, []map[string]string{a, b}) {
 			t.Fatalf("%s round-trip: %+v", op, rt)
 		}
 	}
 	for _, op := range []api.Op{api.OpServiceCreate, api.OpServiceUpdate} {
-		out := describedOf(op, policy.Resource{Kind: policy.Service, Name: "alpha", AttrSets: []map[string]string{a, b}})
+		out := describedOf(op, module.WithAttrs(module.Service, "alpha", a, b))
 		if out.Service == nil || out.Proposed == nil || len(out.Services) != 0 {
 			t.Fatalf("%s: want Service+Proposed, got %+v", op, out)
 		}
 	}
 	for _, op := range []api.Op{api.OpReconcilePlan, api.OpReconcileStatus} {
-		empty := describedOf(op, policy.Resource{Kind: policy.Service})
+		emptyRes := module.KindResource(module.Service)
+		emptyRes.AttrSets = nil
+		empty := describedOf(op, emptyRes)
 		rt := resourceOfDescribed(empty)
-		if rt.Kind != policy.Service || rt.Name != "" || len(rt.AttrSets) != 0 {
+		if rt.Type != module.Service || rt.ID != "" || len(rt.AttrSets) != 0 {
 			t.Fatalf("%s empty round-trip injected fake attrs: %+v", op, rt)
 		}
 	}
 }
 
 func TestRemoteUnnamedPlanSingleDescribeAndShowMap(t *testing.T) {
-	pub := map[string]string{"kind": policy.Service, "name": "pub-svc"}
-	sec := map[string]string{"kind": policy.Service, "name": "secret-svc"}
+	pub := map[string]string{"kind": module.Service, "name": "pub-svc"}
+	sec := map[string]string{"kind": module.Service, "name": "secret-svc"}
 	node := &scriptedNode{
 		local: "hub",
 		desc: api.NodeDescribed{
-			Kind:     policy.Service,
+			Kind:     module.Service,
 			Services: []map[string]string{pub, sec},
 		},
 		onFwd: func(req api.Request) api.Response {
@@ -411,18 +420,18 @@ func TestRemoteUnnamedPlanSingleDescribeAndShowMap(t *testing.T) {
 			return api.Response{ID: req.ID, OK: true, Result: raw}
 		},
 	}
-	pdp := newTestPDP(&fakeClock{now: 100}, policy.Grant{
-		ID: "g-pub", Account: "alice", Source: policy.GrantDirect,
-		Rules: []policy.Rule{
-			{Effect: policy.EffectAllow, Ops: []string{string(api.OpReconcilePlan)}},
-			{Effect: policy.EffectAllow, Ops: []string{string(api.OpServiceShow), string(api.OpReconcileApply)}, When: []policy.Cond{policy.EqStr("resource.name", "pub-svc")}},
+	pdp := newTestPDP(&fakeClock{now: 100}, port.AccessGrant{
+		ID: "g-pub", Account: "alice", Source: port.GrantDirect,
+		Rules: []spi.Rule{
+			{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}},
+			{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceShow), string(api.OpReconcileApply)}, When: []expr.Cond{expr.Eq("resource.name", "pub-svc")}},
 		},
 	})
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{
 			api.OpReconcilePlan:  testPlanOpDef(nil),
-			api.OpServiceShow:    {Op: api.OpServiceShow, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Read},
-			api.OpReconcileApply: {Op: api.OpReconcileApply, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Write},
+			api.OpServiceShow:    {Op: api.OpServiceShow, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read},
+			api.OpReconcileApply: {Op: api.OpReconcileApply, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Write},
 		},
 		PDP: pdp, Audit: &memAudit{}, Contract: "fp", Node: node,
 	}
@@ -452,9 +461,9 @@ func TestRemoteUnnamedPlanSingleDescribeAndShowMap(t *testing.T) {
 }
 
 func TestRemoteEmptyPlanAndStatusNoDescribeError(t *testing.T) {
-	pdp := newTestPDP(&fakeClock{now: 100}, policy.Grant{
-		ID: "g-all", Account: "alice", Source: policy.GrantDirect,
-		Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus), string(api.OpServiceShow)}}},
+	pdp := newTestPDP(&fakeClock{now: 100}, port.AccessGrant{
+		ID: "g-all", Account: "alice", Source: port.GrantDirect,
+		Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus), string(api.OpServiceShow)}}},
 	})
 	for _, tc := range []struct {
 		op   api.Op
@@ -465,13 +474,13 @@ func TestRemoteEmptyPlanAndStatusNoDescribeError(t *testing.T) {
 	} {
 		node := &scriptedNode{
 			local: "hub",
-			desc:  api.NodeDescribed{Kind: policy.Service},
+			desc:  api.NodeDescribed{Kind: module.Service},
 		}
 		d := &Dispatcher{
 			Ops: map[api.Op]module.OpDef{
 				api.OpReconcilePlan:   testPlanOpDef(nil),
 				api.OpReconcileStatus: testStatusOpDef(),
-				api.OpServiceShow:     {Op: api.OpServiceShow, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Read},
+				api.OpServiceShow:     {Op: api.OpServiceShow, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read},
 			},
 			PDP: pdp, Audit: &memAudit{}, Contract: "fp", Node: node,
 		}
@@ -485,28 +494,28 @@ func TestRemoteEmptyPlanAndStatusNoDescribeError(t *testing.T) {
 }
 
 func TestRemotePlanConcurrentApplyRevokeDropsPlan(t *testing.T) {
-	pub := map[string]string{"kind": policy.Service, "name": "pub-svc"}
+	pub := map[string]string{"kind": module.Service, "name": "pub-svc"}
 	repo := &fakeAuthzRepo{
 		rev: 1,
-		grants: []policy.Grant{{
-			ID: "g-admin", Account: "alice", Source: policy.GrantDirect,
-			Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{string(api.OpReconcilePlan), string(api.OpServiceShow), string(api.OpReconcileApply)}}},
+		grants: []port.AccessGrant{{
+			ID: "g-admin", Account: "alice", Source: port.GrantDirect,
+			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpServiceShow), string(api.OpReconcileApply)}}},
 		}},
 	}
 	pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}}
 	node := &scriptedNode{
 		local: "hub",
 		desc: api.NodeDescribed{
-			Kind:     policy.Service,
+			Kind:     module.Service,
 			Services: []map[string]string{pub},
 		},
 	}
 	node.onFwd = func(req api.Request) api.Response {
 		// Revoke reconcile.apply mid-execution without touching service.show.
 		repo.rev = 2
-		repo.grants = []policy.Grant{{
-			ID: "g-no-apply", Account: "alice", Source: policy.GrantDirect,
-			Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{string(api.OpReconcilePlan), string(api.OpServiceShow)}}},
+		repo.grants = []port.AccessGrant{{
+			ID: "g-no-apply", Account: "alice", Source: port.GrantDirect,
+			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpServiceShow)}}},
 		}}
 		raw, _ := json.Marshal(api.PlanResult{
 			ID: "p-issued", ExpiresAt: 999, Digest: "dig",
@@ -517,8 +526,8 @@ func TestRemotePlanConcurrentApplyRevokeDropsPlan(t *testing.T) {
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{
 			api.OpReconcilePlan:  testPlanOpDef(nil),
-			api.OpServiceShow:    {Op: api.OpServiceShow, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Read},
-			api.OpReconcileApply: {Op: api.OpReconcileApply, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Write},
+			api.OpServiceShow:    {Op: api.OpServiceShow, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read},
+			api.OpReconcileApply: {Op: api.OpReconcileApply, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Write},
 		},
 		PDP: pdp, Audit: &memAudit{}, Contract: "fp", Node: node,
 	}
@@ -570,11 +579,11 @@ func TestSpokeExecuteMissingShowMapFailClosed(t *testing.T) {
 func TestFollowUpRejectsNamelessAndStillRevokesNamed(t *testing.T) {
 	repo := &fakeAuthzRepo{
 		rev: 1,
-		grants: []policy.Grant{{
-			ID: "g1", Account: "alice", Source: policy.GrantDirect,
-			Rules: []policy.Rule{
-				{Effect: policy.EffectAllow, Ops: []string{string(api.OpReconcilePlan)}},
-				{Effect: policy.EffectAllow, Ops: []string{string(api.OpServiceShow)}, When: []policy.Cond{policy.EqStr("resource.name", "pub-svc")}},
+		grants: []port.AccessGrant{{
+			ID: "g1", Account: "alice", Source: port.GrantDirect,
+			Rules: []spi.Rule{
+				{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}},
+				{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceShow)}, When: []expr.Cond{expr.Eq("resource.name", "pub-svc")}},
 			},
 		}},
 	}
@@ -582,15 +591,15 @@ func TestFollowUpRejectsNamelessAndStillRevokesNamed(t *testing.T) {
 	node := &scriptedNode{
 		local: "hub",
 		desc: api.NodeDescribed{
-			Kind:     policy.Service,
-			Services: []map[string]string{{"kind": policy.Service, "name": "pub-svc"}},
+			Kind:     module.Service,
+			Services: []map[string]string{{"kind": module.Service, "name": "pub-svc"}},
 		},
 	}
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{
 			api.OpReconcilePlan:  testPlanOpDef(nil),
-			api.OpServiceShow:    {Op: api.OpServiceShow, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Read},
-			api.OpReconcileApply: {Op: api.OpReconcileApply, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Write},
+			api.OpServiceShow:    {Op: api.OpServiceShow, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read},
+			api.OpReconcileApply: {Op: api.OpReconcileApply, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Write},
 		},
 		PDP: pdp, Audit: &memAudit{}, Contract: "fp", Node: node,
 	}
@@ -602,15 +611,15 @@ func TestFollowUpRejectsNamelessAndStillRevokesNamed(t *testing.T) {
 	}
 	// Withdraw service.show for pub-svc while keeping reconcile.plan collection open.
 	repo.rev = 2
-	repo.grants = []policy.Grant{{
-		ID: "g2", Account: "alice", Source: policy.GrantDirect,
-		Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{string(api.OpReconcilePlan)}}},
+	repo.grants = []port.AccessGrant{{
+		ID: "g2", Account: "alice", Source: port.GrantDirect,
+		Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}}},
 	}}
 	if _, err := d.Decide(context.Background(), caller, "spoke-1", string(api.OpReconcilePlan), params, raw); err == nil || fault.KindOf(err) != fault.NotFound {
 		t.Fatalf("expected NotFound when named service became hidden, got %v", err)
 	}
 	// Nameless scope fact fails closed with AIR-INTERNAL.
-	node.desc.Services = []map[string]string{{"kind": policy.Service}}
+	node.desc.Services = []map[string]string{{"kind": module.Service}}
 	if _, err := d.Decide(context.Background(), caller, "spoke-1", string(api.OpReconcilePlan), params, raw); err == nil || module.Code(err) != api.CodeInternal {
 		t.Fatalf("expected AIR-INTERNAL for nameless scope fact, got %v", err)
 	}

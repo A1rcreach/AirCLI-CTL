@@ -26,9 +26,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dcert "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/cert"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is the module's view of a transaction.
@@ -88,13 +88,13 @@ func (m *Module) Name() string { return "gateway" }
 // Ops is the module's operation table. Deleting a site and applying can
 // take the console itself away: they are critical-confirmed.
 func (m *Module) Ops() []module.OpDef {
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpGatewaySiteList, Meta: auth, Effect: module.Read, Resource: module.Kind(policy.Site), Handler: m.list, Items: siteItems()},
-		{Op: api.OpGatewaySiteSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(policy.Site, func(p *api.GatewaySiteSetParams) string { return p.Site.Name }), Handler: m.set},
-		{Op: api.OpGatewaySiteDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(policy.Site, func(p *api.NameParams) string { return p.Name }), Handler: m.del},
-		{Op: api.OpGatewayApply, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Kind(policy.Site), Handler: m.apply},
-		{Op: api.OpGatewayStatus, Meta: auth, Effect: module.Read, Resource: module.Kind(policy.Site), Handler: m.status},
+		{Op: api.OpGatewaySiteList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site), Handler: m.list, Items: siteItems()},
+		{Op: api.OpGatewaySiteSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.Site, func(p *api.GatewaySiteSetParams) string { return p.Site.Name }), Handler: m.set},
+		{Op: api.OpGatewaySiteDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(module.Site, func(p *api.NameParams) string { return p.Name }), Handler: m.del},
+		{Op: api.OpGatewayApply, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Kind(module.Site), Handler: m.apply},
+		{Op: api.OpGatewayStatus, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site), Handler: m.status},
 	}
 }
 
@@ -279,7 +279,7 @@ func (m *Module) status(c *module.Call) (any, error) {
 func siteItems() *module.ListItems {
 	return module.FieldItems(
 		api.OpGatewaySiteList,
-		policy.Site,
+		module.Site,
 		func(r api.GatewaySiteListResult) []api.GatewaySite { return r.Sites },
 		func(r api.GatewaySiteListResult, kept []api.GatewaySite) api.GatewaySiteListResult {
 			r.Sites = kept

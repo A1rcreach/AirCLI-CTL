@@ -4,14 +4,13 @@ import (
 	"context"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 )
 
 // ItemFact pairs a list item name with its preloaded authorization Resource
 // so the PEP can filter the list in O(1) database transactions.
 type ItemFact struct {
 	Name     string
-	Resource policy.Resource
+	Resource Resource
 }
 
 // SliceItems builds a ListItems projection for handlers returning []Item.
@@ -70,7 +69,7 @@ func FieldItems[Res any, Item any](op api.Op, kind string, get func(Res) []Item,
 }
 
 // FieldItemsWithFacts builds a ListItems projection that batch-loads
-// authoritative policy.Resource facts for result items with ctx in O(1) DB
+// authoritative Resource facts for result items with ctx in O(1) DB
 // transactions rather than reconstructing facts from wire DTOs.
 func FieldItemsWithFacts[Res any, Item any](op api.Op, kind string, get func(Res) []Item, set func(Res, []Item) Res, nameOf func(Item) string, load func(ctx context.Context, items []Item) ([]ItemFact, error)) *ListItems {
 	li := FieldItems(op, kind, get, set, nameOf)

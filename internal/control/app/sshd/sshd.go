@@ -10,8 +10,8 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	dsshd "github.com/A1rcreach/AirCLI-CTL/internal/sshdconf"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // State reads what the machine has (the host agent's state.sshd).
@@ -40,7 +40,7 @@ func (m *Module) Name() string { return "sshd" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
 	return []module.OpDef{
 		{Op: api.OpSshdShow, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.show},
 		{Op: api.OpSshdSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.SystemResource, Handler: m.set},

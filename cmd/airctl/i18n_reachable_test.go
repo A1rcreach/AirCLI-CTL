@@ -16,6 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/cli"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/cert"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/discovery"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/gateway"
@@ -27,7 +28,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/sso"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	dmon "github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
@@ -56,7 +56,7 @@ func TestCatalogKeysReachable(t *testing.T) {
 	for _, code := range api.Codes {
 		add(code.MessageKey(), api.DetailKey(code))
 	}
-	for _, code := range policy.ReasonCodes {
+	for _, code := range authz.ReasonCodes {
 		add("reason." + code)
 	}
 	for _, code := range access.ReasonCodes {

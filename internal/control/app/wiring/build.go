@@ -18,10 +18,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/telemetry"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	dnotify "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
-	dpolicy "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/contract"
@@ -351,15 +351,15 @@ func assemble(d Deps, checkContractClasses bool) (*App, error) {
 	nodeMod.DescribeFacts = disp.DescribeLocal
 	nodeMod.DropPlan = rec.Drop
 	az.LocalNode = router.LocalID
-	nodeMod.Target = func(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (dpolicy.OpMeta, dpolicy.Resource, error) {
+	nodeMod.Target = func(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (schema.ActionMeta, module.Resource, error) {
 		spec, ok := api.Ops[op]
 		if !ok {
-			return dpolicy.OpMeta{}, dpolicy.Resource{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(op)), fmt.Sprintf("unknown operation %s", op))
+			return schema.ActionMeta{}, module.Resource{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(op)), fmt.Sprintf("unknown operation %s", op))
 		}
 		params := spec.New()
 		if len(raw) > 0 {
 			if err := api.DecodeStrict(raw, params); err != nil {
-				return dpolicy.OpMeta{}, dpolicy.Resource{}, err
+				return schema.ActionMeta{}, module.Resource{}, err
 			}
 		}
 		return disp.LoadLocal(ctx, caller, op, params, raw)

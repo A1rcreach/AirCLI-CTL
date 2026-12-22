@@ -8,8 +8,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/ctlstore"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
@@ -34,22 +34,22 @@ func (r allowAdminRepo) Read(_ context.Context, fn func(authz.Repo) error) error
 func (r allowAdminRepo) Write(_ context.Context, fn func(authz.Repo) error) error { return fn(r) }
 func (allowAdminRepo) AuthzRevision() (int64, error)                              { return 1, nil }
 func (allowAdminRepo) Account(u string) (port.Account, error)                     { return port.Account{User: u}, nil }
-func (allowAdminRepo) GrantsOf(u string) ([]policy.Grant, error) {
+func (allowAdminRepo) GrantsOf(u string) ([]port.AccessGrant, error) {
 	if u == "alice" {
-		return []policy.Grant{{ID: "g-admin", Account: "alice", Source: policy.GrantRole, Role: policy.RoleAdmin}}, nil
+		return []port.AccessGrant{{ID: "g-admin", Account: "alice", Source: port.GrantRole, Role: port.RoleAdmin}}, nil
 	}
 	return nil, nil
 }
-func (allowAdminRepo) Current([]string) ([]policy.Version, error) { return nil, nil }
-func (allowAdminRepo) GroupsOf(string) ([]string, error)          { return nil, nil }
-func (allowAdminRepo) AttrsOf(string) (map[string]string, error)  { return nil, nil }
+func (allowAdminRepo) Current([]string) ([]port.RoleVersion, error) { return nil, nil }
+func (allowAdminRepo) GroupsOf(string) ([]string, error)            { return nil, nil }
+func (allowAdminRepo) AttrsOf(string) (map[string]string, error)    { return nil, nil }
 
 type probeMetas struct{}
 
-func (probeMetas) OpMetas(context.Context) (map[string]policy.OpMeta, error) {
-	return map[string]policy.OpMeta{
-		string(probeRead):  {Mode: policy.ModeAuthorized},
-		string(probeWrite): {Mode: policy.ModeAuthorized},
+func (probeMetas) OpMetas(context.Context) (map[string]schema.ActionMeta, error) {
+	return map[string]schema.ActionMeta{
+		string(probeRead):  {Mode: schema.ModeAuthorized},
+		string(probeWrite): {Mode: schema.ModeAuthorized},
 	}, nil
 }
 
@@ -94,8 +94,8 @@ func (p *probe) Ops() []module.OpDef {
 		}
 	}
 	return []module.OpDef{
-		{Op: probeRead, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Read, Resource: module.NoResource, Handler: h(api.ServiceShowResult{})},
-		{Op: probeWrite, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: h(api.OpResult{Text: api.Result("result.probe.done")})},
+		{Op: probeRead, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read, Resource: module.NoResource, Handler: h(api.ServiceShowResult{})},
+		{Op: probeWrite, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: h(api.OpResult{Text: api.Result("result.probe.done")})},
 	}
 }
 

@@ -12,8 +12,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // PDP is the single Policy Decision Point.
@@ -26,8 +26,8 @@ type Targets interface {
 	IsWebReadOnly() bool
 	Rule(op api.Op) (api.Confirm, bool)
 	LocalOp(op api.Op) (module.OpDef, bool)
-	DecideAsk(ctx context.Context, caller module.Caller, nodeID, opName string, params any, raw json.RawMessage) (policy.Decision, policy.Resource, []policy.Step, error)
-	DecideBareAsk(ctx context.Context, caller module.Caller, nodeID string, op api.Op) (policy.Decision, policy.Resource, []policy.Step, error)
+	DecideAsk(ctx context.Context, caller module.Caller, nodeID, opName string, params any, raw json.RawMessage) (module.Decision, module.Resource, []api.Text, error)
+	DecideBareAsk(ctx context.Context, caller module.Caller, nodeID string, op api.Op) (module.Decision, module.Resource, []api.Text, error)
 }
 
 // Lookup resolves an account name into a Caller (for admin access.explain).
@@ -46,13 +46,13 @@ func (m *Module) Name() string { return "access" }
 // Ops returns the module's operation definitions.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpAccessCapabilities, Meta: policy.OpMeta{Mode: policy.ModeSelf}, Effect: module.Read, Resource: module.NoResource, Handler: m.capabilities},
-		{Op: api.OpAccessCheck, Meta: policy.OpMeta{Mode: policy.ModeSelf}, Effect: module.Read, Resource: module.NoResource, Handler: m.check},
-		{Op: api.OpAccessExplain, Meta: policy.OpMeta{Mode: policy.ModeAuthorized, OwnerRelation: true}, Effect: module.Read, Resource: m.explainResource, Handler: m.explain},
+		{Op: api.OpAccessCapabilities, Meta: schema.ActionMeta{Mode: schema.ModeSelf}, Effect: module.Read, Resource: module.NoResource, Handler: m.capabilities},
+		{Op: api.OpAccessCheck, Meta: schema.ActionMeta{Mode: schema.ModeSelf}, Effect: module.Read, Resource: module.NoResource, Handler: m.check},
+		{Op: api.OpAccessExplain, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized, AllowedRelations: []string{"owner"}}, Effect: module.Read, Resource: m.explainResource, Handler: m.explain},
 	}
 }
 
-func (m *Module) verdict(op api.Op, d policy.Decision) api.Verdict {
+func (m *Module) verdict(op api.Op, d module.Decision) api.Verdict {
 	tier, write := m.Targets.Rule(op)
 	v := api.Verdict{Allow: d.Allow, Effect: api.EffectRead, Confirm: tier.Tier()}
 	switch {
@@ -100,16 +100,16 @@ func askedParams(op api.Op, resource string, raw json.RawMessage) (any, json.Raw
 	return params, body, nil
 }
 
-func (m *Module) decideAsked(ctx context.Context, caller module.Caller, nodeID string, op api.Op, resource string, raw json.RawMessage) (policy.Decision, policy.Resource, []policy.Step, error) {
+func (m *Module) decideAsked(ctx context.Context, caller module.Caller, nodeID string, op api.Op, resource string, raw json.RawMessage) (module.Decision, module.Resource, []api.Text, error) {
 	if _, ok := api.Ops[op]; !ok {
-		return policy.Decision{}, policy.Resource{}, nil, fault.User(fault.Invalid, "err.detail.host.unknown_operation", map[string]string{"operation": fmt.Sprint(op)}, "unknown operation %q", op)
+		return module.Decision{}, module.Resource{}, nil, fault.User(fault.Invalid, "err.detail.host.unknown_operation", map[string]string{"operation": fmt.Sprint(op)}, "unknown operation %q", op)
 	}
 	if resource == "" && len(raw) == 0 {
 		return m.Targets.DecideBareAsk(ctx, caller, nodeID, op)
 	}
 	params, body, err := askedParams(op, resource, raw)
 	if err != nil {
-		return policy.Decision{}, policy.Resource{}, nil, err
+		return module.Decision{}, module.Resource{}, nil, err
 	}
 	return m.Targets.DecideAsk(ctx, caller, nodeID, string(op), params, body)
 }
@@ -136,7 +136,7 @@ func (m *Module) capabilities(c *module.Call) (any, error) {
 		}
 		if dec.Allow && !tokenAllows(c.Caller, op, node, "") {
 			dec.Allow = false
-			dec.ReasonCode = policy.ReasonDenied
+			dec.ReasonCode = authz.ReasonDenied
 		}
 		out.Ops[string(op)] = m.verdict(op, dec)
 	}
@@ -164,22 +164,22 @@ func (m *Module) check(c *module.Call) (any, error) {
 			}
 			return nil, err
 		}
-		if dec.Allow && !tokenAllows(c.Caller, op, node, res.Name) {
+		if dec.Allow && !tokenAllows(c.Caller, op, node, res.ID) {
 			dec.Allow = false
-			dec.ReasonCode = policy.ReasonDenied
+			dec.ReasonCode = authz.ReasonDenied
 		}
 		out.Results = append(out.Results, m.verdict(op, dec))
 	}
 	return out, nil
 }
 
-func (m *Module) explainResource(_ context.Context, caller module.Caller, params any) (policy.Resource, error) {
+func (m *Module) explainResource(_ context.Context, caller module.Caller, params any) (module.Resource, error) {
 	p := params.(*api.AccessExplainParams)
 	name := p.Account
 	if name == "" {
 		name = caller.User
 	}
-	return policy.OwnedResource(policy.Account, name, name), nil
+	return module.OwnedResource(module.Account, name, name), nil
 }
 
 func (m *Module) explain(c *module.Call) (any, error) {
@@ -203,9 +203,9 @@ func (m *Module) explain(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if dec.Allow && !tokenAllows(subj, op, node, res.Name) {
+	if dec.Allow && !tokenAllows(subj, op, node, res.ID) {
 		dec.Allow = false
-		dec.ReasonCode = policy.ReasonDenied
+		dec.ReasonCode = authz.ReasonDenied
 	}
 	return api.AccessExplainResult{
 		Account:  subj.User,
@@ -220,16 +220,8 @@ func (m *Module) explain(c *module.Call) (any, error) {
 			AuthzRevision: dec.Revision,
 			Fields:        dec.Fields.Slice(),
 		},
-		Trace: steps(trace),
+		Trace: trace,
 	}, nil
-}
-
-func steps(trace []policy.Step) []api.Text {
-	out := make([]api.Text, 0, len(trace))
-	for _, st := range trace {
-		out = append(out, api.Text{Key: st.Key, Args: st.Args})
-	}
-	return out
 }
 
 var _ = strconv.Itoa

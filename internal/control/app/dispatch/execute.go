@@ -8,22 +8,22 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 func callerOfControl(a api.Acting) module.Caller {
 	return module.Caller{User: a.Account, UID: a.UID, Via: a.Via}
 }
 
-func grantOfControl(c api.Control) policy.Decision {
-	return policy.Decision{
+func grantOfControl(c api.Control) module.Decision {
+	return module.Decision{
 		Allow: c.Allow, Rule: c.Rule, ReasonCode: c.ReasonCode, Detail: c.Detail,
-		Revision: c.AuthzRevision, Fields: policy.FieldSetFromRule(c.Scope),
+		Revision: c.AuthzRevision, Fields: schema.FieldSetFromRule(c.Scope),
 	}
 }
 
-func controlOf(dec policy.Decision, resourceRev int64) *api.Control {
+func controlOf(dec module.Decision, resourceRev int64) *api.Control {
 	return &api.Control{
 		Allow: dec.Allow, Rule: dec.Rule, ReasonCode: dec.ReasonCode, Detail: dec.Detail,
 		Scope: dec.Fields.Slice(), AuthzRevision: dec.Revision, ResourceRevision: resourceRev,
@@ -119,7 +119,7 @@ func (d *Dispatcher) DescribeLocal(ctx context.Context, p api.NodeDescribeParams
 
 // runLocal executes on this node after Decide (Hub local) or Execute
 // (Spoke): reload already happened; handler or Daemon.Forward.
-func (d *Dispatcher) runLocal(ctx context.Context, caller module.Caller, requestID string, req api.Request, def module.OpDef, local bool, dec policy.Decision, grant module.Grant, params any, send func(api.Response) bool) {
+func (d *Dispatcher) runLocal(ctx context.Context, caller module.Caller, requestID string, req api.Request, def module.OpDef, local bool, dec module.Decision, grant module.Grant, params any, send func(api.Response) bool) {
 	if !local {
 		last, err := d.Daemon.Forward(ctx, caller, grant.Decision, grant.Resource.Revision, req, send)
 		if err != nil {

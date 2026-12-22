@@ -15,6 +15,9 @@ func Ops(mods ...module.Module) (map[api.Op]module.OpDef, error) {
 	out := map[api.Op]module.OpDef{}
 	for _, m := range mods {
 		for _, d := range m.Ops() {
+			if d.Meta.Name == "" {
+				d.Meta.Name = string(d.Op)
+			}
 			if _, dup := out[d.Op]; dup {
 				return nil, fmt.Errorf("operation %s defined twice (module %s)", d.Op, m.Name())
 			}

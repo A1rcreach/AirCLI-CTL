@@ -17,12 +17,12 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/oidc"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	dsso "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/sso"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/platsign"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is the persistence port owned by the SSO module.
@@ -71,8 +71,8 @@ func (m *Module) Name() string { return "sso" }
 // Ops returns the control-plane administrative operations for managing the
 // isolated SSO user directory, sessions, signing keys, and OIDC clients.
 func (m *Module) Ops() []module.OpDef {
-	kind := module.Kind(policy.System)
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	kind := module.Kind(module.System)
+	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
 	return []module.OpDef{
 		{Op: api.OpSSOAccountCreate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.opAccountCreate},
 		{Op: api.OpSSOAccountList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.opAccountList},

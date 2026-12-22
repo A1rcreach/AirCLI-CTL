@@ -15,11 +15,12 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/air-kit/go/authz"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Effect says whether an operation changes state.
@@ -75,7 +76,7 @@ func (s *TokenScopes) Allows(op, nodeID, serviceName string, collection bool) bo
 	if s == nil {
 		return true
 	}
-	if len(s.Ops) > 0 && !(policy.Rule{Ops: s.Ops}).CoversOp(op) {
+	if len(s.Ops) > 0 && !matchesAnyPattern(s.Ops, op) {
 		return false
 	}
 	if len(s.Nodes) > 0 && (nodeID == "" || !slices.Contains(s.Nodes, nodeID)) {
@@ -116,15 +117,15 @@ func InternalCaller(principal string) Caller {
 // every entry).
 func (c Caller) Internal() string { return c.internal }
 
-// Subject is the caller identity as policy sees it (roles come from the PDP snapshot).
-func (c Caller) Subject() policy.Subject {
-	return policy.Subject{User: c.User}
+// Subject is the caller identity as air-kit authz sees it.
+func (c Caller) Subject() authz.Subject {
+	return authz.Subject{ID: c.User}
 }
 
 // Grant is the authorization a call runs under.
 type Grant struct {
-	Decision policy.Decision
-	Resource policy.Resource
+	Decision Decision
+	Resource Resource
 	// Hub holds Hub's precomputed follow-up decisions (service.adopt,
 	// reconcile.apply, per-service service.show) carried explicitly to
 	// handlers on both Hub local and Spoke execution.
@@ -213,49 +214,66 @@ func (d HubDecision) AllowsShow(name string) bool {
 type Handler func(c *Call) (any, error)
 
 // ResourceLoader loads the facts policy needs about the target.
-type ResourceLoader func(ctx context.Context, c Caller, params any) (policy.Resource, error)
+type ResourceLoader func(ctx context.Context, c Caller, params any) (Resource, error)
 
 // NoResource is the loader of operations about nothing in particular.
-func NoResource(context.Context, Caller, any) (policy.Resource, error) {
-	return policy.Resource{Kind: policy.None}, nil
+func NoResource(context.Context, Caller, any) (Resource, error) {
+	return Resource{Resource: authz.Resource{Type: None}}, nil
 }
 
 // SystemResource is the loader of host-wide operations.
-func SystemResource(context.Context, Caller, any) (policy.Resource, error) {
-	return policy.SystemResource(), nil
+func SystemResource(context.Context, Caller, any) (Resource, error) {
+	return SystemResourceValue(), nil
 }
 
 // Named is the loader of operations on a resource of kind named by the
 // params (name returns the name; "" = the kind as a whole).
 func Named[P any](kind string, name func(*P) string) ResourceLoader {
-	return func(_ context.Context, _ Caller, params any) (policy.Resource, error) {
+	return func(_ context.Context, _ Caller, params any) (Resource, error) {
 		if p, ok := params.(*P); ok {
-			return policy.NamedResource(kind, name(p)), nil
+			return NamedResource(kind, name(p)), nil
 		}
-		return policy.KindResource(kind), nil
+		return KindResource(kind), nil
 	}
 }
 
 // Kind is the loader of operations on a kind of resource as a whole.
 func Kind(kind string) ResourceLoader {
-	return func(context.Context, Caller, any) (policy.Resource, error) {
-		return policy.KindResource(kind), nil
+	return func(context.Context, Caller, any) (Resource, error) {
+		return KindResource(kind), nil
 	}
 }
 
-// OpMetaOf converts a wire api.OpMeta into the domain policy.OpMeta.
-func OpMetaOf(m api.OpMeta) (policy.OpMeta, bool) {
-	mode, ok := policy.ParseAuthMode(m.Mode)
+// OpMetaOf converts a wire api.OpMeta into an air-kit schema.ActionMeta.
+func OpMetaOf(op api.Op, m api.OpMeta) (schema.ActionMeta, bool) {
+	mode, ok := schema.ParseAuthMode(m.Mode)
 	if !ok {
-		return policy.OpMeta{}, false
+		return schema.ActionMeta{}, false
 	}
-	return policy.OpMeta{Mode: mode, OwnerRelation: m.OwnerRelation, ExplicitOnly: m.ExplicitOnly}, true
+	meta := schema.ActionMeta{
+		Name:         string(op),
+		Mode:         mode,
+		ExplicitOnly: m.ExplicitOnly,
+	}
+	if m.OwnerRelation {
+		meta.AllowedRelations = []string{"owner"}
+	}
+	return meta, true
+}
+
+func matchesAnyPattern(patterns []string, op string) bool {
+	for _, pat := range patterns {
+		if schema.MatchPattern(pat, op, false) {
+			return true
+		}
+	}
+	return false
 }
 
 // OpDef is one entry of the operation table.
 type OpDef struct {
 	Op       api.Op
-	Meta     policy.OpMeta
+	Meta     schema.ActionMeta
 	Effect   Effect
 	Confirm  api.Confirm
 	Resource ResourceLoader

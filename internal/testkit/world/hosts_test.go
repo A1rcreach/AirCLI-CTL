@@ -62,14 +62,14 @@ func TestUserDeleteThroughPlan(t *testing.T) {
 	w.Must("alice", api.OpHostUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
 	var u api.UserInfo
 	w.Must("alice", api.OpHostUserShow, api.NameParams{Name: "carol"}, &u)
-	if !u.Managed || u.Kind != "human" {
+	if !u.Manageable || u.Kind != "human" {
 		t.Fatalf("created %+v", u)
 	}
 	w.Must("alice", api.OpHostUserDelete, api.NameParams{Name: "carol"}, nil)
 	if err := w.As("alice", api.OpHostUserShow, api.NameParams{Name: "carol"}, nil); Code(err) != api.CodeNotFound {
 		t.Fatalf("deleted user still shown: %v", err)
 	}
-	if err := w.As("alice", api.OpHostUserDelete, api.NameParams{Name: "carol"}, nil); Code(err) != api.CodeDenied {
+	if err := w.As("alice", api.OpHostUserDelete, api.NameParams{Name: "carol"}, nil); Code(err) != api.CodeNotFound {
 		t.Fatalf("second delete: %v", err)
 	}
 }

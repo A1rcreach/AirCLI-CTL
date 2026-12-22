@@ -45,9 +45,8 @@ func CheckMemberGroup(name, opsGroup string) error {
 	return CheckHostGroupName(name, opsGroup)
 }
 
-// LoginUser reports whether u is an ordinary login account (uid
-// 1000..59999).
-func LoginUser(u account.User) bool { return u.UID >= 1000 && u.UID < 60000 }
+// LoginUser reports whether u is an ordinary login account.
+func LoginUser(u account.User) bool { return validate.LoginUID(u.UID) }
 
 // RemovableUser refuses deleting a live account that is neither an
 // ordinary login account nor a service account airctl creates (system
@@ -59,7 +58,7 @@ func RemovableUser(u account.User, primary account.Group) error {
 	if LoginUser(u) {
 		return nil
 	}
-	if u.UID < 1000 && u.Shell == validate.NoLoginShell && primary.Name == u.Name && primary.GID == u.GID {
+	if !validate.LoginUID(u.UID) && u.Shell == validate.NoLoginShell && primary.Name == u.Name && primary.GID == u.GID {
 		return nil
 	}
 	return fault.User(fault.SafetyCheck, "err.detail.host.user_uid_is_a_system_account", map[string]string{"user": fmt.Sprint(u.Name), "uid": fmt.Sprint(u.UID)}, "user %s (uid %d) is a system account", u.Name, u.UID)
@@ -69,7 +68,7 @@ func RemovableUser(u account.User, primary account.Group) error {
 // its uid range and shell, and no privileged group.
 func CheckCreatedUser(u account.User, kind string, groups []string) error {
 	if kind == validate.KindSystem {
-		if u.UID == 0 || u.UID >= 1000 || u.Shell != validate.NoLoginShell {
+		if u.UID == 0 || validate.LoginUID(u.UID) || u.Shell != validate.NoLoginShell {
 			return fault.User(fault.SafetyCheck, "err.detail.host.created_service_account_has_uid_shell", map[string]string{"account": fmt.Sprint(u.Name), "uid": fmt.Sprint(u.UID), "shell": fmt.Sprint(u.Shell)}, "created service account %s has uid %d shell %s", u.Name, u.UID, u.Shell)
 		}
 	} else if !LoginUser(u) || u.Shell != validate.LoginShell {

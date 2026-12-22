@@ -451,7 +451,7 @@ var Tables = []string{"meta", "identity_accounts", "identity_groups", "identity_
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
 	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "node_telemetry_1m", "node_traffic_monthly"}
 
-const ctlSchemaVersion = 2
+const ctlSchemaVersion = 3
 
 // DB is the control service's database with separated write and read pools.
 type DB struct {

@@ -2,7 +2,7 @@
 
 一个二进制 `airctl`。除本地管理的 `admin install|uninstall|rollback|doctor|backup|restore` 与内部进程命令 `daemon`、`ctl-service`、`__privdrop`、`__credexec`、`sandbox-exec` 外，所有命令都是**瘦客户端**：解析参数 → 发 API 请求 → 渲染结果。客户端不读写系统文件（`--from-file`/`--from-stdin` 只读调用者自己能读的输入）。
 
-全局参数：`--json`（机器可读输出，原样输出 API result）、`--socket PATH`（默认按请求选：root 的主机代理操作走主机代理的 `/run/airctl/api.sock`，其余一律走控制服务的 `/run/airctl-ctl/ctl.sock`；非 root 连 api.sock 得到 EACCES）。
+全局参数：`--json`（机器可读输出，原样输出 API result）、`--socket PATH`（默认按请求选：root 的主机代理操作走主机代理的 `/run/airctl/api.sock`，其余一律走控制服务的 `/run/airctl-ctl/ctl.sock`；非 root 连 api.sock 得到 EACCES）、`--node ID`（把请求的 `node_id` 写成该节点；Hub 全局 op 忽略远端执行含义）。
 
 退出码：0 成功；1 运行失败；2 用法/校验错误（AIR-INVALID）；3 拒绝（AIR-DENIED/AIR-SAFETY-CHECK）；4 不存在；5 冲突；6 不可用（连不上 socket，或控制服务连不上主机代理：AIR-UNAVAILABLE）。`monitor check` 另有：1 = warn，2 = fail（`--json` 时同样生效）。
 
@@ -16,8 +16,8 @@
 | 命令 | 选项 | 说明 |
 |---|---|---|
 | `airctl access capabilities [flags]` | --node | what you may do: the verdict of every operation on no particular resource |
-| `airctl access check OP[=RESOURCE]... [flags]` | --node | whether you may run operations on resources (at most 200) |
-| `airctl access explain OP [RESOURCE] [flags]` | --account --node | show how policy decides an operation |
+| `airctl access check OP[=RESOURCE]... [flags]` | --node --params | whether you may run operations on resources (at most 200) |
+| `airctl access explain OP [RESOURCE] [flags]` | --account --node --params | show how policy decides an operation |
 | `airctl access grant create [flags]` | --account --dry-run --not-after --not-before --role --rules --source --yes | give an account a role, direct, or temporary grant (admin) |
 | `airctl access grant list [flags]` | --account | grants of every account, or of one account (admin) |
 | `airctl access grant revoke ID [flags]` | --dry-run --yes | revoke a grant (admin) |
@@ -77,7 +77,7 @@
 | `airctl identity account attr list NAME [flags]` |  | list the attributes of an account (admin) |
 | `airctl identity account attr set NAME KEY [flags]` | --value --yes | set an attribute of an account (admin) |
 | `airctl identity account bind NAME HOST [flags]` | --yes | bind a host account to an account (admin) |
-| `airctl identity account create NAME [flags]` | --host --note --yes | create an account (admin) |
+| `airctl identity account create NAME [flags]` | --note --yes | create an account (admin) |
 | `airctl identity account delete NAME [flags]` | --yes | delete an account and end its sessions (admin) |
 | `airctl identity account disable NAME [flags]` | --yes | disable an account and end its sessions (admin) |
 | `airctl identity account enable NAME [flags]` | --yes | enable an account (admin) |
@@ -242,14 +242,14 @@
 | `airctl setting system show [flags]` |  | every system item's value (admin) |
 | `airctl sshd set KEY VALUE [flags]` | --yes | set an allow-listed sshd key (admin) |
 | `airctl sshd show [flags]` |  | effective sshd settings (allow-listed keys) |
-| `airctl sshkey add USER [flags]` | --key --key-file --name --yes | add one public key (self or admin) |
+| `airctl sshkey add USER [flags]` | --key --key-file --name --yes | add one public key (admin) |
 | `airctl sshkey disable USER FINGERPRINT [flags]` | --yes | disable a key |
 | `airctl sshkey enable USER FINGERPRINT [flags]` | --yes | enable a key |
 | `airctl sshkey generate USER [flags]` | --name --yes | generate a key pair; the private key stays in root's keys directory .airctl/secrets/keys (admin) |
-| `airctl sshkey list [USER] [flags]` |  | list keys (live file + airctl state) |
+| `airctl sshkey list USER [flags]` |  | list keys (live file + airctl state) |
 | `airctl sshkey prune HOST_USER [flags]` | --yes | delete staged private keys (admin) |
 | `airctl sshkey revoke USER FINGERPRINT [flags]` | --yes | revoke a key |
-| `airctl sshkey rotate USER [flags]` | --key --key-file --old --yes | add a new key, then revoke the old one (self or admin) |
+| `airctl sshkey rotate USER [flags]` | --key --key-file --old --yes | add a new key, then revoke the old one (admin) |
 | `airctl sso account create USERNAME [flags]` | --display-name --email --from-stdin --groups --password --yes | create an isolated business SSO account |
 | `airctl sso account delete USERNAME [flags]` | --yes | delete a business SSO account |
 | `airctl sso account groups set USERNAME [flags]` | --groups | replace groups for a business SSO account |

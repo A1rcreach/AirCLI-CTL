@@ -36,7 +36,7 @@ func ParseAuthMode(s string) (AuthMode, bool) {
 // OpMeta is the orthogonal authorization metadata of an operation.
 type OpMeta struct {
 	Mode AuthMode
-	// OwnerRelation allows the resource owner (Owner / HostOwner) without a grant,
+	// OwnerRelation allows the resource owner (Owner) without a grant,
 	// unless an explicit deny matches.
 	OwnerRelation bool
 	// ExplicitOnly forbids matching by "prefix.*" wildcards: a rule must list the

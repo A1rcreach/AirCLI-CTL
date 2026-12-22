@@ -85,8 +85,14 @@ func newModule(t *testing.T) (*Module, *hostfake.Clock) {
 		Values: &testSettings{}, Sealer: &hostfake.Sealer{}, Decoy: "plain:decoy"}
 	ctx := context.Background()
 	root := RootCaller()
-	for _, a := range []api.AccountCreateParams{{Name: "alice", Host: "alice"}, {Name: "bob", Host: "bob"}, {Name: "carol"}} {
+	for _, name := range []string{"alice", "bob", "carol"} {
+		a := api.AccountCreateParams{Name: name}
 		if _, err := m.accountCreate(&module.Call{Ctx: ctx, Caller: root, Grant: admin, Params: &a}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"alice", "bob"} {
+		if _, err := m.bind(named(ctx, name, &api.AccountBindParams{Name: name, Host: name})); err != nil {
 			t.Fatal(err)
 		}
 	}

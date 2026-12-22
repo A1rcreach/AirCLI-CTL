@@ -97,7 +97,7 @@ func (d *Dispatcher) describe(ctx context.Context, s *Session, subj access.Subje
 	if err != nil {
 		return fail("invalid", toAPI(err))
 	}
-	b, err := json.Marshal(api.Described{Meta: wireMeta(def.Meta), Resource: wireResource(res)})
+	b, err := json.Marshal(api.Described{Resource: wireResource(res)})
 	if err != nil {
 		return fail("allow", api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("encode: %v", err)))
 	}
@@ -108,36 +108,6 @@ func (d *Dispatcher) describe(ctx context.Context, s *Session, subj access.Subje
 	return send(api.Response{OK: true, Result: b})
 }
 
-func wireMeta(m access.OpMeta) api.OpMeta {
-	return api.OpMeta{Mode: m.Mode.String(), OwnerRelation: m.OwnerRelation, ExplicitOnly: m.ExplicitOnly}
-}
-
 func wireResource(r access.Resource) api.Resource {
-	return api.Resource{Kind: string(r.Kind), Name: r.Name, Owner: r.Owner, HostOwner: r.HostOwner, Revision: r.Revision}
-}
-
-// classes answers state.classes: the policy class of every operation,
-// for the control service itself or local root (never for an account).
-func (d *Dispatcher) classes(ctx context.Context, subj access.Subject, req api.Request, raw []byte, send func(api.Response) bool) bool {
-	dec := access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonNotReachable, Detail: "only the control service and local root list the classes"}
-	if req.Acting == nil && (subj.User == access.CTLService || subj.User == access.Root) {
-		dec = access.Decision{Allow: true, Rule: "builtin/control-service", ReasonCode: access.ReasonControlService, Detail: "operation classes for the control service"}
-	}
-	if !dec.Allow {
-		e := denied(req.Op, dec)
-		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, dec, "deny", e, "")})
-	}
-	if err := api.DecodeStrict(req.Params, &api.Empty{}); err != nil {
-		e := api.AsError(err)
-		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, dec, "invalid", e, "")})
-	}
-	res := api.ClassesResult{Classes: map[string]api.OpMeta{}}
-	for op, def := range d.defs {
-		res.Classes[string(op)] = wireMeta(def.Meta)
-	}
-	b, _ := json.Marshal(res)
-	if e := d.audit(ctx, subj, req.Op, raw, dec, "allow", nil, ""); e != nil {
-		return send(api.Response{Error: e})
-	}
-	return send(api.Response{OK: true, Result: b})
+	return api.Resource{Kind: string(r.Kind), Name: r.Name, Owner: r.Owner, Revision: r.Revision}
 }

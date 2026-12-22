@@ -1,5 +1,7 @@
 package api
 
+import "encoding/json"
+
 // The facts of the caller's own permissions (the web console's access
 // module and the CLI consume them; nothing is decided on the client).
 const (
@@ -50,9 +52,9 @@ type CapabilityCaller struct {
 }
 
 // CapabilitiesParams asks for the caller's verdicts on no particular
-// resource. Node, when set, is the node those verdicts are for.
+// resource. NodeID, when set, is the node those verdicts are for.
 type CapabilitiesParams struct {
-	Node string `json:"node,omitempty"`
+	NodeID string `json:"node_id,omitempty"`
 }
 
 // CapabilitiesResult is the verdict of every operation for the caller on
@@ -66,11 +68,14 @@ type CapabilitiesResult struct {
 }
 
 // AccessCheckItem is one operation on one resource (its name; empty for
-// none). Node is the node the request would run on.
+// none). NodeID is the node the asked operation would run on. Params,
+// when set, are the full params of that operation (service.create and
+// service.update send the complete contract).
 type AccessCheckItem struct {
-	Op       string `json:"op"`
-	Resource string `json:"resource"`
-	Node     string `json:"node,omitempty"`
+	Op       string          `json:"op"`
+	Resource string          `json:"resource"`
+	NodeID   string          `json:"node_id,omitempty"`
+	Params   json.RawMessage `json:"params,omitempty"`
 }
 
 // AccessCheckParams asks for the caller's verdicts on up to

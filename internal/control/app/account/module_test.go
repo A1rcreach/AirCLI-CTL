@@ -208,15 +208,16 @@ func TestDeleteUnbindsThenForgets(t *testing.T) {
 	}
 }
 
-// Sudo is refused for a user with sudo still granted on delete, for one's
-// own account and for service accounts.
+// Writes ask the live capability view: sudo still granted blocks delete,
+// reserved users are refused, and service accounts cannot be disabled or
+// given sudo. Binding a host user does not protect the caller's own account.
 func TestRefusals(t *testing.T) {
 	m, _, _, ma, st := setup(t)
 	st.users["carol"] = port.HostAccount{Name: "carol", Kind: "human"}
 	st.users["alice"] = port.HostAccount{Name: "alice", Kind: "human"}
 	st.users["svc"] = port.HostAccount{Name: "svc", Kind: "system"}
 	ma.res.Users = []api.HostUserFact{{Name: "carol", UID: 1001, GID: 1001, Shell: "/bin/bash"}, {Name: "alice", UID: 1002, GID: 1002, Shell: "/bin/bash"},
-		{Name: "svc", UID: 998, GID: 998, Shell: "/usr/sbin/nologin"}}
+		{Name: "svc", UID: 998, GID: 998, Shell: "/usr/sbin/nologin"}, {Name: "root", UID: 0, GID: 0, Shell: "/bin/bash"}}
 	ma.res.Groups[0].Members = []string{"carol"}
 	for _, c := range []struct {
 		op   api.Op
@@ -224,7 +225,7 @@ func TestRefusals(t *testing.T) {
 		code error
 	}{
 		{api.OpHostUserDelete, "carol", fault.Conflict},
-		{api.OpHostUserDisable, "alice", fault.Conflict},
+		{api.OpHostUserDisable, "svc", fault.Invalid},
 		{api.OpHostUserSudoGrant, "svc", fault.Invalid},
 		{api.OpHostUserDelete, "root", fault.Denied},
 	} {

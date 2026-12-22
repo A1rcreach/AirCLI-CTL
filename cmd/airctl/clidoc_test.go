@@ -60,7 +60,7 @@ func TestCLIDocMatchesCommands(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := string(raw)
+	doc := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	const start, end = "<!-- cli:begin -->\n", "<!-- cli:end -->"
 	i, j := strings.Index(doc, start), strings.Index(doc, end)
 	if i < 0 || j < i {

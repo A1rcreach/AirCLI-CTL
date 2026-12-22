@@ -88,7 +88,6 @@ type AccountAttr struct {
 // written separately via access.grant.create.
 type AccountCreateParams struct {
 	Name string `json:"name"`
-	Host string `json:"host,omitempty"` // host account to bind
 	Note string `json:"note,omitempty"`
 }
 

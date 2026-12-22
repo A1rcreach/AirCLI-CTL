@@ -54,7 +54,7 @@ func TestUserAndGroupAdministration(t *testing.T) {
 	w.Must("bob", api.OpGroupList, struct{}{}, &groups)
 	found := false
 	for _, g := range groups {
-		if g.Name == "team" && g.Managed && len(g.Members) == 1 {
+		if g.Name == "team" && g.Manageable && len(g.Members) == 1 {
 			found = true
 		}
 	}
@@ -77,11 +77,13 @@ func TestKeys(t *testing.T) {
 	w := New(t)
 	home := "/home/bob"
 	w.Dropped.Keys[home] = "# hand written\n" + keyB + "\n"
-	// bob manages his own keys, not alice's
-	if err := w.As("bob", api.OpSSHKeyAdd, api.SSHKeyAddParams{User: "alice", PublicKey: keyA, Name: "laptop"}, nil); Code(err) != api.CodeDenied {
-		t.Fatalf("bob added a key for alice: %v", err)
+	if err := w.As("bob", api.OpSSHKeyAdd, api.SSHKeyAddParams{User: "bob", PublicKey: keyA, Name: "laptop"}, nil); Code(err) != api.CodeDenied {
+		t.Fatalf("member added a key: %v", err)
 	}
-	w.Must("bob", api.OpSSHKeyAdd, api.SSHKeyAddParams{User: "bob", PublicKey: keyA, Name: "laptop"}, nil)
+	if err := w.As("alice", api.OpSSHKeyList, api.SSHKeyListParams{}, nil); Code(err) != api.CodeInvalid {
+		t.Fatalf("unnamed sshkey.list: %v", err)
+	}
+	w.Must("alice", api.OpSSHKeyAdd, api.SSHKeyAddParams{User: "bob", PublicKey: keyA, Name: "laptop"}, nil)
 	content := w.Dropped.Keys[home]
 	if !strings.Contains(content, "# hand written") || !strings.Contains(content, keyB) || !strings.Contains(content, "AAAAIOMqq") {
 		t.Fatalf("unmanaged content not preserved:\n%s", content)
@@ -92,7 +94,7 @@ func TestKeys(t *testing.T) {
 		}
 	}
 	var keys []api.SSHKeyInfo
-	w.Must("bob", api.OpSSHKeyList, api.SSHKeyListParams{User: "bob"}, &keys)
+	w.Must("alice", api.OpSSHKeyList, api.SSHKeyListParams{User: "bob"}, &keys)
 	var fp string
 	for _, k := range keys {
 		if k.Managed {
@@ -104,20 +106,20 @@ func TestKeys(t *testing.T) {
 	}
 	// SEC-C5: a concurrent edit by the user in between is not lost
 	w.Dropped.Keys[home] += "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA3Rd2rWl1p5GjwBdZbGSn9Uv8lU+V3HUv8b1Xb8l6yI c@x\n"
-	w.Must("bob", api.OpSSHKeyDisable, api.SSHKeyRefParams{User: "bob", Fingerprint: fp}, nil)
+	w.Must("alice", api.OpSSHKeyDisable, api.SSHKeyRefParams{User: "bob", Fingerprint: fp}, nil)
 	if !strings.Contains(w.Dropped.Keys[home], "c@x") {
 		t.Fatal("concurrent user edit lost")
 	}
 	if strings.Contains(w.Dropped.Keys[home], "laptop") && strings.Contains(w.Dropped.Keys[home], "\n"+keyA) {
 		t.Fatal("disabled key still active")
 	}
-	w.Must("bob", api.OpSSHKeyEnable, api.SSHKeyRefParams{User: "bob", Fingerprint: fp}, nil)
-	w.Must("bob", api.OpSSHKeyRevoke, api.SSHKeyRefParams{User: "bob", Fingerprint: fp}, nil)
+	w.Must("alice", api.OpSSHKeyEnable, api.SSHKeyRefParams{User: "bob", Fingerprint: fp}, nil)
+	w.Must("alice", api.OpSSHKeyRevoke, api.SSHKeyRefParams{User: "bob", Fingerprint: fp}, nil)
 	if strings.Contains(w.Dropped.Keys[home], "AAAAIOMqq") {
 		t.Fatal("revoked key still present")
 	}
 	// invalid key material is rejected
-	if err := w.As("bob", api.OpSSHKeyAdd, api.SSHKeyAddParams{User: "bob", PublicKey: "ssh-ed25519 AAAA\ncommand=\"x\" ssh-rsa AAA", Name: "x"}, nil); Code(err) != api.CodeInvalid {
+	if err := w.As("alice", api.OpSSHKeyAdd, api.SSHKeyAddParams{User: "bob", PublicKey: "ssh-ed25519 AAAA\ncommand=\"x\" ssh-rsa AAA", Name: "x"}, nil); Code(err) != api.CodeInvalid {
 		t.Fatalf("injected key accepted: %v", err)
 	}
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
@@ -27,7 +28,7 @@ func (e *env) capabilitiesCmd() *cobra.Command {
 		RunE: func(cmd *cobra.Command, _ []string) error {
 			node := e.accessNode(cmd)
 			var r api.CapabilitiesResult
-			return e.call(api.OpAccessCapabilities, api.CapabilitiesParams{Node: node}, &r, func() {
+			return e.call(api.OpAccessCapabilities, api.CapabilitiesParams{NodeID: node}, &r, func() {
 				line := e.cat.T("cli.status.capability.caller", map[string]string{"account": r.Caller.Account, "roles": strings.Join(r.Caller.Roles, ","), "revision": strconv.FormatInt(r.AuthzRevision, 10)})
 				if r.WebReadOnly {
 					line += e.cat.T("cli.status.capability.readonly", nil)
@@ -57,10 +58,15 @@ func (e *env) checkCmd() *cobra.Command {
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, a []string) error {
 			node := e.accessNode(cmd)
+			raw, _ := cmd.Flags().GetString("params")
+			var asked json.RawMessage
+			if raw != "" {
+				asked = json.RawMessage(raw)
+			}
 			var p api.AccessCheckParams
 			for _, s := range a {
 				op, res, _ := strings.Cut(s, "=")
-				p.Items = append(p.Items, api.AccessCheckItem{Op: op, Resource: res, Node: node})
+				p.Items = append(p.Items, api.AccessCheckItem{Op: op, Resource: res, NodeID: node, Params: asked})
 			}
 			var r api.AccessCheckResult
 			return e.call(api.OpAccessCheck, p, &r, func() {
@@ -72,6 +78,7 @@ func (e *env) checkCmd() *cobra.Command {
 			})
 		}}
 	cmd.Flags().String("node", "", "node the checked operations would run on")
+	cmd.Flags().String("params", "", "JSON params of the asked operation (service.create / service.update)")
 	return cmd
 }
 

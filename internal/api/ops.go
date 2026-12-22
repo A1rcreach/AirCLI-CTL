@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	"reflect"
 )
@@ -251,6 +252,11 @@ type Spec struct {
 	// access.explain build the params naming a resource from it, and
 	// the definitions' resource loaders agree with it.
 	Resource Target
+	// Class is the daemon operation's authorization metadata. The
+	// control plane reads this table exclusively. Control-plane
+	// operations leave it empty and take metadata from their module
+	// table. apigen generates it from the daemon operation tables.
+	Class OpMeta
 	// Result is the type of the result (of each message, for a stream):
 	// both dispatchers refuse to send a handler's answer of another type,
 	// and the contract (tools/apigen) describes it.
@@ -368,11 +374,11 @@ var Ops = withExtensions(map[Op]Spec{
 	OpSecretDelete: {New: p[NameParams](), Resource: Target{Kind: ResourceSecret, Field: "name"}, Result: res[OpResult]()},
 	OpSecretPrune:  {New: p[NameParams](), Resource: Target{Kind: ResourceSecret, Field: "name"}, Result: res[OpResult]()},
 
-	OpReconcilePlan:    {New: p[ReconcilePlanParams](), Result: res[PlanResult]()},
+	OpReconcilePlan:    {New: p[ReconcilePlanParams](), Resource: Target{Kind: ResourceService}, Result: res[PlanResult]()},
 	OpReconcileApply:   {New: p[ReconcileApplyParams](), Resource: Target{Kind: ResourceService, Field: "plan_id"}, Result: res[ApplyResult]()},
 	OpReconcileCorrect: {New: p[ReconcileCorrectParams](), Resource: Target{Kind: ResourceService, Field: "service"}, Result: res[OpResult]()},
 	OpServiceRedeliver: {New: p[ServiceRedeliverParams](), Resource: Target{Kind: ResourceService, Field: "service"}, Result: res[OpResult]()},
-	OpReconcileStatus:  {New: p[ReconcilePlanParams](), Result: res[ReconcileStatusResult]()},
+	OpReconcileStatus:  {New: p[ReconcilePlanParams](), Resource: Target{Kind: ResourceService}, Result: res[ReconcileStatusResult]()},
 
 	OpNotifyList:    {New: p[NotifyListParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyListResult]()},
 	OpNotifyCount:   {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyCountResult]()},
@@ -513,13 +519,12 @@ var Ops = withExtensions(map[Op]Spec{
 	OpNodeRestoreCancel:   {New: p[NodeRestoreCancelParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
 	OpNodeWorkReport:      {New: p[NodeWorkReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[OpResult]()},
 	OpNodeEnroll:          {New: p[NodeEnrollParams](), Sensitive: true, Resource: Target{Kind: ResourceNode}, Result: res[NodeEnrollResult]()},
-	OpNodeDescribe:        {New: p[NodeDescribeParams](), Result: res[NodeDescribeResult]()},
+	OpNodeDescribe:        {New: p[NodeDescribeParams](), Result: res[NodeDescribed]()},
 
-	OpAptInstall:   {New: p[AptInstallParams](), Confirm: ConfirmStandard, Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpPlanQuery:    {New: p[PlanQueryParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
-	OpPlanApply:    {New: p[Plan](), Sensitive: true, Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
-	OpStateTarget:  {New: p[DescribeParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Described]()},
-	OpStateClasses: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[ClassesResult]()},
+	OpAptInstall:  {New: p[AptInstallParams](), Confirm: ConfirmStandard, Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpPlanQuery:   {New: p[PlanQueryParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
+	OpPlanApply:   {New: p[Plan](), Sensitive: true, Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
+	OpStateTarget: {New: p[DescribeParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Described]()},
 
 	OpAuditExecList:   {New: p[AuditQuery](), Resource: Target{Kind: ResourceSystem}, Result: res[AuditExecListResult]()},
 	OpAuditExecVerify: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[AuditVerifyResult]()},
@@ -1117,10 +1122,11 @@ type AccessRoleRollbackParams struct {
 // account or key owner name, depending on the op). Node is the node the
 // request would run on.
 type AccessExplainParams struct {
-	Account  string `json:"account"`
-	Op       string `json:"op"`
-	Resource string `json:"resource"`
-	Node     string `json:"node,omitempty"`
+	Account  string          `json:"account"`
+	Op       string          `json:"op"`
+	Resource string          `json:"resource"`
+	NodeID   string          `json:"node_id,omitempty"`
+	Params   json.RawMessage `json:"params,omitempty"`
 }
 
 // ---- results ----
@@ -1436,21 +1442,29 @@ type Event struct {
 }
 
 type UserInfo struct {
-	Name     string       `json:"name"`
-	UID      uint32       `json:"uid"`
-	Kind     string       `json:"kind"`
-	Managed  bool         `json:"managed"`
-	Shell    string       `json:"shell"`
-	Disabled bool         `json:"disabled"`
-	Groups   []string     `json:"groups"`
-	Keys     []SSHKeyInfo `json:"keys,omitempty"`
+	Name         string       `json:"name"`
+	UID          uint32       `json:"uid"`
+	Kind         string       `json:"kind"`
+	Manageable   bool         `json:"manageable"`
+	Login        bool         `json:"login"`
+	Shell        string       `json:"shell"`
+	Disabled     bool         `json:"disabled"`
+	CanShell     bool         `json:"can_shell"`
+	CanSudo      bool         `json:"can_sudo"`
+	CanKeys      bool         `json:"can_keys"`
+	CanJoinGroup bool         `json:"can_join_group"`
+	Deny         string       `json:"deny,omitempty"`
+	SudoDeny     string       `json:"sudo_deny,omitempty"`
+	KeysDeny     string       `json:"keys_deny,omitempty"`
+	Groups       []string     `json:"groups"`
+	Keys         []SSHKeyInfo `json:"keys,omitempty"`
 }
 
 type GroupInfo struct {
-	Name    string   `json:"name"`
-	GID     uint32   `json:"gid"`
-	Managed bool     `json:"managed"`
-	Members []string `json:"members"`
+	Name       string   `json:"name"`
+	GID        uint32   `json:"gid"`
+	Manageable bool     `json:"manageable"`
+	Members    []string `json:"members"`
 }
 
 type SSHKeyInfo struct {
@@ -2501,13 +2515,16 @@ type StateAccountsResult struct {
 	Groups []HostGroupFact `json:"groups"`
 }
 
-// HostUserFact is one passwd entry.
+// HostUserFact is one passwd entry plus the two sudo sources the
+// observer reports.
 type HostUserFact struct {
-	Name  string `json:"name"`
-	UID   uint32 `json:"uid"`
-	GID   uint32 `json:"gid"`
-	Home  string `json:"home"`
-	Shell string `json:"shell"`
+	Name      string `json:"name"`
+	UID       uint32 `json:"uid"`
+	GID       uint32 `json:"gid"`
+	Home      string `json:"home"`
+	Shell     string `json:"shell"`
+	SudoGroup bool   `json:"sudo_group,omitempty"`
+	Sudoers   bool   `json:"sudoers,omitempty"`
 }
 
 // HostGroupFact is one group entry.

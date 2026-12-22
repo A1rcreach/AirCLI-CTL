@@ -1,10 +1,12 @@
 package account
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	acct "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -73,13 +75,21 @@ func (m *Module) userDelete(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := m.managedUser(c, f, name); err != nil {
+	_, view, rec, err := m.viewUser(c.Ctx, f, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := refuseView(view); err != nil {
 		return nil, err
 	}
 	if f.isMember(validate.SudoGroup, name) {
 		return nil, fault.User(fault.Conflict, "err.detail.identity.user_has_sudo_revoke_it_first", map[string]string{"user": fmt.Sprint(name)}, "user %s has sudo; revoke it first", name)
 	}
-	st, err := m.commit(c, change{Delete: name, Event: api.EventHostUserDeleted, Subject: name}, name, step(api.IntentHostUserRemove, name, nil))
+	ch := change{Event: api.EventHostUserDeleted, Subject: name}
+	if rec.Name != "" {
+		ch.Delete = name
+	}
+	st, err := m.commit(c, ch, name, step(api.IntentHostUserRemove, name, nil))
 	if err != nil {
 		return nil, err
 	}
@@ -93,9 +103,15 @@ func (m *Module) userShell(which api.Op) module.Handler {
 		if err != nil {
 			return nil, err
 		}
-		u, rec, err := m.loginManaged(c, f, name)
+		u, view, rec, err := m.viewUser(c.Ctx, f, name)
 		if err != nil {
 			return nil, err
+		}
+		if err := refuseView(view); err != nil {
+			return nil, err
+		}
+		if !view.CanShell {
+			return nil, fault.User(fault.Invalid, "err.detail.identity.user_service_account_never_logs_gets", map[string]string{"user": fmt.Sprint(name)}, "user %s is a service account; it never logs in or gets sudo", name)
 		}
 		want, ev, word := validate.LoginShell, api.EventHostUserEnabled, "enabled"
 		if which == api.OpHostUserDisable {
@@ -104,7 +120,11 @@ func (m *Module) userShell(which api.Op) module.Handler {
 		if u.Shell == want {
 			return api.OpResult{Text: api.Result("result.account.already", "name", name, "state", word)}, nil
 		}
-		st, err := m.commit(c, change{Event: ev, Subject: name, Data: want}, name, step(api.IntentHostUserEnsure, name, api.HostUser{Kind: rec.Kind, Shell: want}))
+		kind := rec.Kind
+		if kind == "" {
+			kind = view.Kind
+		}
+		st, err := m.commit(c, change{Event: ev, Subject: name, Data: want}, name, step(api.IntentHostUserEnsure, name, api.HostUser{Kind: kind, Shell: want}))
 		if err != nil {
 			return nil, err
 		}
@@ -118,7 +138,14 @@ func (m *Module) grantSudo(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := m.loginManaged(c, f, name); err != nil {
+	_, view, _, err := m.viewUser(c.Ctx, f, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := refuseView(view); err != nil {
+		return nil, err
+	}
+	if err := refuseSudo(name, view); err != nil {
 		return nil, err
 	}
 	steps := []api.Step{step(api.IntentHostSudoersPut, name, api.HostSudoers{Present: true})}
@@ -138,7 +165,11 @@ func (m *Module) revokeSudo(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, _, err := m.managedUser(c, f, name); err != nil {
+	_, view, _, err := m.viewUser(c.Ctx, f, name)
+	if err != nil {
+		return nil, err
+	}
+	if err := refuseView(view); err != nil {
 		return nil, err
 	}
 	var steps []api.Step
@@ -179,20 +210,35 @@ func (m *Module) groupCreate(c *module.Call) (any, error) {
 	return result(st, api.Result("result.account.group_created", "name", name)), nil
 }
 
+func (m *Module) viewGroup(ctx context.Context, f facts, name string) (acct.GroupFact, acct.GroupView, error) {
+	if err := validate.UserName(name, "group"); err != nil {
+		return acct.GroupFact{}, acct.GroupView{}, err
+	}
+	g, ok := f.groups[name]
+	if !ok {
+		return g, acct.GroupView{}, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "group", "name": fmt.Sprint(name)}, "group %s does not exist", name)
+	}
+	lay, err := m.layout(ctx)
+	if err != nil {
+		return g, acct.GroupView{}, err
+	}
+	return g, acct.ViewGroup(g, lay), nil
+}
+
 func (m *Module) groupDelete(c *module.Call) (any, error) {
 	name := c.Params.(*api.NameParams).Name
-	if err := m.managedGroup(c.Ctx, name); err != nil {
-		return nil, err
-	}
 	f, err := m.facts(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	g, ok := f.groups[name]
-	if !ok {
-		return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "group", "name": fmt.Sprint(name)}, "group %s does not exist", name)
+	g, view, err := m.viewGroup(c.Ctx, f, name)
+	if err != nil {
+		return nil, err
 	}
-	for _, u := range f.all.Users {
+	if !view.Manageable {
+		return nil, fault.User(fault.Denied, "err.detail.identity.group_privileged_never_managed_through_aircreach", map[string]string{"group": fmt.Sprint(name)}, "group %s is privileged and never managed through AirCreach", name)
+	}
+	for _, u := range f.allU {
 		if u.GID == g.GID {
 			return nil, fault.User(fault.Conflict, "err.detail.identity.group_is_the_primary_group_of", map[string]string{"group": fmt.Sprint(name), "value": fmt.Sprint(u.Name)}, "group %s is the primary group of %s", name, u.Name)
 		}
@@ -210,22 +256,22 @@ func (m *Module) member(which api.Op) module.Handler {
 		if err := validate.UserName(p.User, "user"); err != nil {
 			return nil, err
 		}
-		if err := m.managedGroup(c.Ctx, p.Group); err != nil {
-			return nil, err
-		}
 		f, err := m.facts(c.Ctx)
 		if err != nil {
 			return nil, err
 		}
-		u, ok := f.users[p.User]
-		if !ok {
-			return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "user", "name": fmt.Sprint(p.User)}, "user %s does not exist", p.User)
-		}
-		h, err := m.Machine.Host(c.Ctx)
+		_, gview, err := m.viewGroup(c.Ctx, f, p.Group)
 		if err != nil {
 			return nil, err
 		}
-		if u.UID < 1000 && p.User != h.OpsUser {
+		if !gview.Manageable {
+			return nil, fault.User(fault.Denied, "err.detail.identity.group_privileged_never_managed_through_aircreach", map[string]string{"group": fmt.Sprint(p.Group)}, "group %s is privileged and never managed through AirCreach", p.Group)
+		}
+		_, uview, _, err := m.viewUser(c.Ctx, f, p.User)
+		if err != nil {
+			return nil, err
+		}
+		if !uview.CanJoinGroup {
 			return nil, fault.User(fault.Denied, "err.detail.identity.user_is_a_system_account", map[string]string{"user": fmt.Sprint(p.User)}, "user %s is a system account", p.User)
 		}
 		add := which == api.OpGroupMemberAdd

@@ -22,6 +22,8 @@ import (
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Repo is what the module persists: the drift of the last pass.
@@ -74,14 +76,8 @@ type Module struct {
 	Events   Events
 	Values   SettingReader
 	Log      *slog.Logger
-	// CanApply reports whether caller is authorized to run reconcile.apply
-	// for the proposed plan resource (full AttrSets including name).
-	CanApply func(ctx context.Context, caller module.Caller, res policy.Resource) bool
-	// CanShow reports whether caller is authorized to view a named service
-	// (prevents existence oracles on named reconcile.plan / reconcile.status).
-	CanShow func(ctx context.Context, caller module.Caller, res policy.Resource) bool
 	// ServiceFacts batch-loads authoritative service facts in a single read
-	// transaction for O(1) list filtering and named-service gating.
+	// transaction for plan/status/apply scope loading.
 	ServiceFacts func(ctx context.Context, names []string) ([]module.ItemFact, error)
 	// PlanTTL is how long an executable plan can be applied (default 15m).
 	PlanTTL time.Duration
@@ -103,15 +99,15 @@ func (m *Module) Name() string { return "reconcile" }
 func (m *Module) Ops() []module.OpDef {
 	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpReconcilePlan, Meta: auth, Effect: module.Read, Resource: module.NoResource, Handler: m.plan, Items: m.planItems()},
-		{Op: api.OpReconcileStatus, Meta: auth, Effect: module.Read, Resource: module.NoResource, Handler: m.status, Items: m.statusItems()},
+		{Op: api.OpReconcilePlan, Meta: auth, Effect: module.Read, Resource: m.planScopeResource, Handler: m.plan, Items: m.planItems()},
+		{Op: api.OpReconcileStatus, Meta: auth, Effect: module.Read, Resource: m.statusScopeResource, Handler: m.status, Items: m.statusItems()},
 		{Op: api.OpReconcileApply, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: m.planResource, Handler: m.apply},
 		{Op: api.OpReconcileCorrect, Meta: policy.OpMeta{Mode: policy.ModeInternal}, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: correctResource, Handler: m.autoCorrect},
 	}
 }
 
 func (m *Module) planItems() *module.ListItems {
-	return module.FieldItemsWithFacts(
+	return module.FieldItems(
 		api.OpServiceShow,
 		policy.Service,
 		func(r api.PlanResult) []api.ServicePlan { return r.Services },
@@ -138,21 +134,11 @@ func (m *Module) planItems() *module.ListItems {
 			return r
 		},
 		func(s api.ServicePlan) string { return s.Name },
-		func(ctx context.Context, items []api.ServicePlan) ([]module.ItemFact, error) {
-			if len(items) == 0 || m.ServiceFacts == nil {
-				return nil, nil
-			}
-			names := make([]string, 0, len(items))
-			for _, s := range items {
-				names = append(names, s.Name)
-			}
-			return m.ServiceFacts(ctx, names)
-		},
 	)
 }
 
 func (m *Module) statusItems() *module.ListItems {
-	return module.FieldItemsWithFacts(
+	return module.FieldItems(
 		api.OpServiceShow,
 		policy.Service,
 		func(r api.ReconcileStatusResult) []api.DriftStatus { return r.Services },
@@ -167,17 +153,152 @@ func (m *Module) statusItems() *module.ListItems {
 			return r
 		},
 		func(s api.DriftStatus) string { return s.Name },
-		func(ctx context.Context, items []api.DriftStatus) ([]module.ItemFact, error) {
-			if len(items) == 0 || m.ServiceFacts == nil {
-				return nil, nil
-			}
-			names := make([]string, 0, len(items))
-			for _, s := range items {
-				names = append(names, s.Name)
-			}
-			return m.ServiceFacts(ctx, names)
-		},
 	)
+}
+
+// planScopeResource loads the service facts covered by a reconcile.plan
+// request so the outer Decide and follow-up show/apply checks share one
+// load. It never returns NotFound or Conflict before authorization: missing
+// or hidden named services are mapped to an indistinguishable NotFound by
+// Hub follow-up authorization after the outer collection gate passes.
+func (m *Module) planScopeResource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
+	r := policy.Resource{Kind: policy.Service}
+	p, _ := params.(*api.ReconcilePlanParams)
+	if p != nil && len(p.Services) > 0 {
+		for _, n := range p.Services {
+			if err := validate.ServiceName(n); err != nil {
+				return r, err
+			}
+		}
+		attrs, err := m.scopeServiceAttrs(ctx, p.Services)
+		if err != nil {
+			return r, err
+		}
+		r.AttrSets = attrs
+		return r, nil
+	}
+	all, err := m.Services.Services(ctx)
+	if err != nil {
+		return r, err
+	}
+	var names []string
+	var sel []Service
+	for _, s := range all {
+		if reconciled(s.Record) {
+			names = append(names, s.Record.Name)
+			sel = append(sel, s)
+		}
+	}
+	if len(names) == 0 {
+		return r, nil
+	}
+	if m.ServiceFacts != nil {
+		attrs, err := m.scopeServiceAttrs(ctx, names)
+		if err != nil {
+			return r, err
+		}
+		r.AttrSets = attrs
+		return r, nil
+	}
+	attrs, err := attrsFromServices(sel)
+	if err != nil {
+		return r, err
+	}
+	r.AttrSets = attrs
+	return r, nil
+}
+
+// statusScopeResource loads the service facts covered by a reconcile.status
+// request. It never reads drift or returns NotFound for named services
+// before authorization (zero existence oracle).
+func (m *Module) statusScopeResource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
+	r := policy.Resource{Kind: policy.Service}
+	p, _ := params.(*api.ReconcilePlanParams)
+	var names []string
+	if p != nil && len(p.Services) > 0 {
+		for _, n := range p.Services {
+			if err := validate.ServiceName(n); err != nil {
+				return r, err
+			}
+		}
+		names = p.Services
+	} else {
+		err := m.Store.Read(ctx, func(tx Repo) error {
+			all, err := tx.ListDrift()
+			if err != nil {
+				return err
+			}
+			for _, st := range all {
+				names = append(names, st.Service)
+			}
+			return nil
+		})
+		if err != nil {
+			return r, err
+		}
+	}
+	if len(names) == 0 {
+		return r, nil
+	}
+	attrs, err := m.scopeServiceAttrs(ctx, names)
+	if err != nil {
+		return r, err
+	}
+	r.AttrSets = attrs
+	return r, nil
+}
+
+// scopeServiceAttrs loads classified service facts for names, omitting
+// missing records (fail-closed) and rejecting facts that lack a name.
+func (m *Module) scopeServiceAttrs(ctx context.Context, names []string) ([]map[string]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	if m.ServiceFacts != nil {
+		facts, err := m.ServiceFacts(ctx, names)
+		if err != nil {
+			return nil, err
+		}
+		out := make([]map[string]string, 0, len(facts))
+		for _, f := range facts {
+			for _, attrs := range f.Resource.AttrSets {
+				if attrs["name"] == "" {
+					return nil, fault.User(fault.Internal, "err.detail.internal", nil, "service scope fact missing name")
+				}
+				out = append(out, attrs)
+			}
+		}
+		return out, nil
+	}
+	all, err := m.Services.Services(ctx)
+	if err != nil {
+		return nil, err
+	}
+	in := make(map[string]bool, len(names))
+	for _, n := range names {
+		in[n] = true
+	}
+	var sel []Service
+	seen := make(map[string]bool, len(names))
+	for _, s := range all {
+		if in[s.Record.Name] && !seen[s.Record.Name] {
+			seen[s.Record.Name] = true
+			sel = append(sel, s)
+		}
+	}
+	return attrsFromServices(sel)
+}
+
+func attrsFromServices(sel []Service) ([]map[string]string, error) {
+	out := make([]map[string]string, 0, len(sel))
+	for _, s := range sel {
+		attrs := serviceFactAttrs(s.Facts)
+		if attrs["name"] == "" {
+			return nil, fault.User(fault.Internal, "err.detail.internal", nil, "service scope fact missing name")
+		}
+		out = append(out, attrs)
+	}
+	return out, nil
 }
 
 // planResource loads the facts of every service a stored plan covers into
@@ -193,29 +314,11 @@ func (m *Module) planResource(ctx context.Context, _ module.Caller, params any) 
 	if !ok {
 		return r, nil
 	}
-	if m.ServiceFacts != nil {
-		facts, err := m.ServiceFacts(ctx, sp.scope)
-		if err != nil {
-			return r, err
-		}
-		for _, f := range facts {
-			r.AttrSets = append(r.AttrSets, f.Resource.AttrSets...)
-		}
-		return r, nil
-	}
-	all, err := m.Services.Services(ctx)
+	attrs, err := m.scopeServiceAttrs(ctx, sp.scope)
 	if err != nil {
 		return r, err
 	}
-	in := map[string]bool{}
-	for _, n := range sp.scope {
-		in[n] = true
-	}
-	for _, s := range all {
-		if in[s.Record.Name] {
-			r.AttrSets = append(r.AttrSets, serviceFactAttrs(s.Facts))
-		}
-	}
+	r.AttrSets = attrs
 	return r, nil
 }
 

@@ -56,13 +56,18 @@ func (d *Dispatcher) decide(ctx context.Context, caller module.Caller, op api.Op
 }
 
 // filterList drops list items the caller may not read using a single PDP
-// snapshot. Uses preloaded Facts when provided (0 extra DB txns), or a single
-// batched remote OpNodeDescribe when targeting a remote node.
-func (d *Dispatcher) filterList(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, meta policy.OpMeta, res any, grant module.Grant) (any, error) {
+// snapshot. Scoped ops (reconcile.plan / reconcile.status) reuse Hub's
+// precomputed Show map and re-evaluate on the already-loaded scopeRes if
+// authorization changed during execution (zero extra describes). Other
+// lists use preloaded Facts (O(1) DB txns) or one batched remote describe.
+func (d *Dispatcher) filterList(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, meta policy.OpMeta, params, res any, snap authz.Snapshot, scopeRes policy.Resource, grant module.Grant) (any, error) {
 	if def.Items == nil {
 		return res, nil
 	}
-	snap := d.PDP.Snapshot(ctx, caller)
+	if hasScopedShow(def.Op) {
+		return d.filterScopedList(ctx, caller, nodeID, def, meta, params, res, snap, scopeRes, grant.Hub)
+	}
+	snap = d.PDP.Snapshot(ctx, caller)
 	out, err := d.filterOnce(ctx, caller, nodeID, snap, def, res)
 	if err != nil {
 		return nil, err
@@ -89,6 +94,35 @@ func (d *Dispatcher) filterList(ctx context.Context, caller module.Caller, nodeI
 	}
 	if n != snap.Revision() {
 		return nil, fault.User(fault.Denied, "err.detail.dispatch.s_authorization_changed_while_listing", map[string]string{"value": fmt.Sprint(def.Op)}, "%s: authorization changed while listing", def.Op)
+	}
+	return out, nil
+}
+
+func (d *Dispatcher) filterScopedList(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, meta policy.OpMeta, params, res any, snap authz.Snapshot, scopeRes policy.Resource, hub module.HubDecision) (any, error) {
+	nextSnap, _, changed, err := d.PDP.StillValid(ctx, snap, caller, d.decideReq(def.Op, meta, scopeRes, nodeID))
+	if err != nil {
+		return nil, err
+	}
+	if changed {
+		hub, err = d.followUp(nextSnap, def.Op, params, scopeRes, nodeID)
+		if err != nil {
+			return nil, err
+		}
+		n, err := d.PDP.Revision(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if n != nextSnap.Revision() {
+			return nil, fault.User(fault.Denied, "err.detail.dispatch.s_authorization_changed_while_listing", map[string]string{"value": fmt.Sprint(def.Op)}, "%s: authorization changed while listing", def.Op)
+		}
+	}
+	out := def.Items.Keep(res, hub.AllowsShow)
+	if def.Op == api.OpReconcilePlan && !hub.Apply {
+		if pr, ok := out.(api.PlanResult); ok {
+			pr.ID = ""
+			pr.ExpiresAt = 0
+			out = pr
+		}
 	}
 	return out, nil
 }
@@ -134,7 +168,7 @@ func (d *Dispatcher) filterOnce(ctx context.Context, caller module.Caller, nodeI
 				raw, _ := json.Marshal(params)
 				asks = append(asks, api.NodeDescribeAsk{Op: op, Params: raw})
 			}
-			described, err := d.remoteDescribeManySlice(ctx, caller, nodeID, asks)
+			described, err := d.RemoteDescribeMany(ctx, nodeID, asks)
 			if err != nil {
 				return nil, err
 			}
@@ -142,7 +176,7 @@ func (d *Dispatcher) filterOnce(ctx context.Context, caller module.Caller, nodeI
 				if i >= len(described) {
 					continue
 				}
-				m, r, err := d.FactsOf(nodeID, op, described[i])
+				m, r, err := d.factsOfDescribed(op, described[i])
 				if err != nil {
 					return nil, err
 				}

@@ -14,7 +14,7 @@
 > 基本立场（用户决定）：
 > - **不保留任何兼容**：代码里没有任何旧格式、旧包结构、旧 op 名的处理分支；部署时的手动步骤见 `docs/operations/manual-migration.md`。
 > - **一个概念一个名字**：目录、包、类型、op、CLI 用同一个词（§8），不留别名。
-> - **产品定位"登记 + 监管"**：airctl 管理它登记的服务；没登记的东西不阻止，但一定看得见（monitor 列出"未登记"）。
+> - **产品定位"登记 + 监管"**：airctl 管理它登记的服务；没登记的东西不阻止，但一定看得见（monitor 列出"未登记"）。主机用户按该节点 daemon 现场直管，不走服务那套登记门闩。
 > - systemd 只走 D-Bus（`org.freedesktop.systemd1`），禁止解析 systemctl 文本，禁止 `sh -c`。
 
 ---
@@ -88,12 +88,12 @@ root（机器侧请求）── airctl ─────────────�
 
 | 层 | 包 | 可 import（internal） |
 |---|---|---|
-| 控制面 L1 领域 | `internal/control/domain/*`（`audit` 审计链、`cert`、`discovery`、`firewall`、`jit`、`node`、`oidc`、`policy`、`reconcile`、`service`、`setting`、`sso`、`timer`） | `control/domain`、`fault` |
+| 控制面 L1 领域 | `internal/control/domain/*`（`account` 主机用户资格、`audit` 审计链、`cert`、`discovery`、`firewall`、`jit`、`node`、`oidc`、`policy`、`reconcile`、`service`、`setting`、`sso`、`timer`） | `control/domain`、`fault` |
 | 控制面 L2 端口 | `internal/control/port` | `control/domain`、`fault` |
 | 控制面 L3b 适配器 | `internal/control/adapter/*`（`acme`、`argon2id`、`caddy`、`channel/email`、`channel/webhook`、`masterkey`、`procsup`、`signkey`、`sqlite`） | `control/port`、`control/domain`、`primitive`、`fault`、`sandbox` |
 | 控制面 L4.0 底座 | `internal/control/app/module`（`OpDef`、`Call`、`Caller`、`Effect`） | `api`、`control/domain`、`control/port`、`fault` |
 | 控制面 L4.1 用例 | `internal/control/app/*`（`account`、`audit`、`authz`、`cert`、`discovery`、`events`、`feed`、`gateway`、`identity`、`jit`、`machine`、`monitor`、`node`、`notify`、`plugin`、`policy`、`reconcile`、`secret`、`service`、`setting`、`settings`、`sshd`、`sshkey`、`sso`、`telemetry`）：账号请求唯一的授权求值器 `authz` 和全部业务模块 | 上一行 + `control/app/module` |
-| 控制面 L4.2 分派 | `internal/control/app/dispatch`：严格解码 → 授权一次 → 审计 intent（写不进即拒绝，读也一样）→ 处理 → 审计 result | 同 L4.1 用例 |
+| 控制面 L4.2 分派 | `internal/control/app/dispatch`：严格解码 → `Decide` 授权一次 → 审计 intent（写不进即拒绝，读也一样）→ 本机执行或把 `Acting.Control` 送给 Spoke `Execute` → 审计 result | 同 L4.1 用例 |
 | 控制面 L4.3 装配 | `internal/control/app/wiring`：拼 op 表、按模块收窄事务（`View`） | L4.1 用例 + `control/app/*` |
 | 控制面入口 | `internal/control/server` | `api`、`apiclient`、`control/*`、`primitive`、`fault` |
 
@@ -177,23 +177,67 @@ wiring.tables：每个 api op 恰好一个定义，类别/效果合法，Recover
 要点：
 - 主机代理的模块都是机器侧的：执行 `plan.apply` 的各个机器意图、记 owned 台账、发件箱、exec_log、机器事实的观察与扫描。业务数据与业务规则（控制台账号、角色与授权、业务单点登录与 OIDC、SSH 密钥、服务契约与审批、secret、gateway、reconcile、通知、设置）在控制服务的 `control/app/*`，经内部通道意图下发，用控制面自己的装配（`control/app/wiring`，按模块收窄事务 `View`）。
 - reconcile 在控制服务（`control/app/reconcile`）：它比较期望与 `state.*` 返回的机器事实，纠正经 `plan.apply` 下发，主机代理的 `owned` 只比较自己台账里的期望摘要与机器上的实际内容。
-- 主机账号和 SSH 密钥的记录在 ctl.db（`control/app/account`、`control/app/sshkey`），主机代理只执行 host.*、ssh.keys.* 意图；删除用户时 account 的 Finisher 在同一事务里删掉该用户的密钥记录。
+- 主机用户的权威是该节点 daemon 现场；`host_users` / `host_groups` 只保留本平台创建痕迹。SSH 密钥记录在 ctl.db（`control/app/sshkey`），主机代理只执行 host.*、ssh.keys.* 意图；删除用户时 account 的 Finisher 在同一事务里删掉该用户的密钥记录。
 - Scheduler 在主机代理只做恢复、补结算、exec_log 同步、unit 信号转发、owned 扫描与 monitor 扫描。
 ### 2.5 一个请求的完整路径
 
-账号请求（控制服务授权，主机代理执行）：
+每个请求从哪进、在哪取事实、在哪授权、在哪执行、失败记在哪，只有一套路径。RPC、`access.check`、`access.explain`、会话、事件流、`still()` 都走这一张图。本地节点与远端节点同一语义；差别只在描述：本机进程内装载，远端走 mTLS 隧道。
 
 ```
-airctl ─ ctl.sock ─ control/app/dispatch.Handle
-  1. params := api.Ops[op].New(); DecodeStrict
-  2. caller := identity.ResolveUID / Bearer(token)       // 账号与角色，只在 ctl.db
-  3. def := ops[op]; res := def.Resource(...)                // 控制面模块自己的读侧；主机代理的事实经 state.target 取
-  4. d := authz.Authorize(caller, op, def.Meta, res)         ← 唯一授权点（control/app/authz）
-  5. 审计 intent（写不进即拒绝，读也一样）；!d.Allow → 审计 result 并回 AIR-DENIED
-  6. handler：业务写入 ctl.db；涉及机器的部分组成 plan，经 plan.apply 内部通道意图（带 acting.grant）下发
-  7. 审计 result
-        │ control-service（内部通道认证，SO_PEERCRED 是控制服务账号）
-        ▼
+客户端（RPC / check / explain / session / events，必须能点名 node_id）
+  → Hub 入口（拒绝客户端 Acting）
+  → Hub.Decide
+       Control() 取控制面 op 表 class；非 Control() 读契约静态表 api.Spec.Class
+       NodeLocal() 且目标远端 → StreamDescribe 取该 Spoke 真实资源（含 reconcile.plan / reconcile.status 范围事实）
+       否则在本进程装载资源
+       同一 PDP Snapshot 先做外层判定（reconcile.plan / reconcile.status 为集合打开）
+       允许后再对这次已装载事实做跟进授权（show / apply / adopt），不二次描述、不靠事后剥 id
+       结果写入 Grant.Hub（远端写入 Acting.Control）
+  → 执行请求再跑 token scope、web 只读、确认词
+  → Hub 写授权审计 intent
+  → 目标是本机：本机重装资源并盖回判定时 revision，再走 handler（消费 Grant.Hub）或 Daemon.Forward（Acting.Grant）
+     目标是远端：隧道送 Acting.Control（含 show / apply / adopt）
+  → Spoke.Execute：重装资源，盖回判定时 revision，填入 Grant.Hub
+  → 控制面 handler（只消费 Grant.Hub），或本机 Daemon.Forward（Control 转成 daemon Grant）
+  → 列表过滤复用 Grant.Hub.Show（授权 revision 变化或临时授权到期时用已装载事实重算，不二次描述；若撤销计划签发则清空 ID 并清理计划簿）
+  → Hub 写授权审计 result
+     动手的控制面写执行 journal；daemon 写 exec_log
+```
+
+```mermaid
+flowchart TD
+  client[ClientNamesNode] --> hubEntry[HubEntry]
+  hubEntry --> decide[Hub.Decide]
+  decide --> axes["Control and NodeLocal"]
+  axes -->|remote NodeLocal| describe[StreamDescribe]
+  axes -->|local or Hub global| loadLocal[LoadLocalFacts]
+  describe --> authz[OuterAuthorizeOnSnapshot]
+  loadLocal --> authz
+  authz --> followup["FollowUpShowApplyAdopt (Same Snapshot)"]
+  followup --> gates[TokenScope Readonly Confirm]
+  gates --> hubAudit[HubAuthzAudit]
+  hubAudit -->|local target| localRun[LocalHandlerOrDaemon]
+  hubAudit -->|remote target| acting["Acting.Control (Show Apply Adopt)"]
+  acting --> execute[Spoke.Execute]
+  execute --> stamp[StampDescribeRevision]
+  stamp -->|Control| spokeHandler[SpokeHandler]
+  stamp -->|daemon op| daemonGrant[Daemon.Forward]
+  localRun --> filter["FilterByShowMap (No Second Describe)"]
+  spokeHandler --> filter
+```
+
+六条总规则：
+
+1. **两个正交轴。** `Control()` 决定控制面还是 daemon 拥有这个 op。`NodeLocal()` 决定集群里在哪台机器执行。`Control()==false` 的 op 一律 `NodeLocal()`。`access.*` 是 Hub 全局 op，判定条目里的 `node_id` 指向被问的那台机器。
+2. **Hub 与 Spoke 是角色。** 每个节点都跑完整控制面。Hub 是客户端面对的授权点。Spoke 收到隧道请求后只执行（`Grant.Hub` 由 `Acting.Control` 还原，不再次授权）。Hub 本机既是授权点也是执行点。
+3. **授权只有一个出口。** `Decide` 是唯一取资源、做外层判定并完成跟进授权的函数：`reconcile.plan` / `reconcile.status` 的范围事实由 `reconcile` 模块装载，跟进的 `service.show` / `reconcile.apply` 与 `service.create` 的 `service.adopt` 只消费这次已装载的事实和同一份 PDP snapshot，不二次描述；`Dispatch`、`still()`、`access.check`、`access.explain` 共用这一出口。
+4. **本地与远端同一语义。** 授权、确认词、token scope、revision 盖回、点名不可见返回不存在同一套；范围装载不在外层授权前报不存在或冲突。
+5. **事实、资格、底线三层。** 机器事实来自该节点 daemon。资格在 `control/domain/account`。机器底线在 `domain/machine`。服务权威是该节点 `ctl.db` 登记记录。主机用户权威是该节点 daemon 现场。
+6. **信任边界。** 本机套接字、远程 CLI、会话通道已经拒绝客户端 `Acting`。HTTP `/api/op/` 只收 params。`StreamDescribe` 只在 Hub 打开的节点隧道上受理，只返回事实（不含授权分类）。
+
+主机代理仍只认控制服务带来的 grant：
+
+```
 app/dispatch.Handle（主机代理）
   1. DecodeStrict；Resolver 认调用方：local-root 或 control-service
   2. def.Resource(...) 载入资源（账号请求：用 grant.revision）
@@ -218,7 +262,7 @@ app/dispatch.Handle（主机代理）
 | `control/app/monitor`（控制服务） | `service.monitor.findings`、`service.monitor.query`、`service.monitor.catalog`、`service.monitor.alerts`；时间序列编排循环（`Run`） | ctl.db monitor_findings、monitor_points |
 | `control/app/discovery`（控制服务） | `service.discovery.pending/ignore/run`；内部 `service.discovery.sync`（主体 `system:discovery`） | ctl.db discovery_ignored、discovery_seen、discovery_missing |
 | `control/app/notify`（控制服务） | `notify.*` | ctl.db notifications、notification_events、notification_reads、notification_deliveries |
-| `control/app/account`（控制服务） | `host_user.*`、`group.*` | ctl.db host_users、host_groups |
+| `control/app/account`（控制服务） | `host_user.*`、`group.*` | 该节点 daemon 现场；ctl.db host_users、host_groups 只记创建痕迹 |
 | `control/app/sshkey`（控制服务） | `sshkey.*` | ctl.db sshkeys |
 | `control/app/secret`（控制服务） | `secret.*` | ctl.db secrets、secret_versions、secret_bindings、secret_redeliveries |
 | `control/app/sshd`（控制服务） | `sshd.*`（主机代理 `app/sshd` 只执行 sshd 片段） | — |
@@ -306,7 +350,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 通知 | `control/domain/notify`、`control/app/notify`（主机代理的草稿经 `api.NotifyDraft`、事件 `notify.drafted` 送来） | `notify.Inbox`、`module.Notifier` | `notify.*` | `airctl notify` | `notify` |
 | 访问策略（自定义角色 + 角色权限） | `control/app/policy` | `policy.Module`、`control/port.PolicyRepo`、`policy.Permission` | `policy.*` | `airctl access` | — |
 | 授权求值（账号请求） | `control/domain/policy`、`control/app/authz` | `policy.Request`、`policy.OpMeta`、`authz.Policy` | `access.explain` | `airctl access explain` | — |
-| 主机账号（用户 + 组） | `domain/account`、`control/app/account`（控制服务）、`app/plan` host.* 执行器 | `account.User`、`account.Group`、`spi.Directory` | `host_user.*`、`group.*` | `airctl host-user`、`airctl group` | `host_user`、`group` |
+| 主机账号（用户 + 组） | `control/domain/account`、`control/app/account`（控制服务）、`app/plan` host.* 执行器 | `account.UserView`、`account.GroupView`、`spi.Directory` | `host_user.*`、`group.*` | `airctl host-user`、`airctl group` | `host_user`、`group` |
 | SSH 密钥 | `internal/authkeys`、`control/app/sshkey`（控制服务）、`app/plan` ssh.keys.* 执行器 | `authkeys.Key`、`control/port.SSHKeyRepo`、`api.SSHKeyInfo`、`policy.SSHKey` | `sshkey.*` | `airctl sshkey` | `sshkey` |
 | sshd 配置 | `internal/sshdconf`（两面共用的允许项、渲染与底线）、`control/app/sshd`、`app/sshd`、`host/sshd` | `spi.Sshd` | `sshd.*` | `airctl sshd` | `sshd` |
 | 执行审计 | `domain/audit`、`app/audit` | `audit.Entry`、`port.AuditRepo` | `audit.exec.*` | `airctl audit exec` | — |
@@ -480,4 +524,8 @@ scripts/docs.sh                         渲染架构文档站（mdBook）
 - 期望状态：node.desired.submit 签发带 generation 的 Ed25519 签名信封；节点 get/ack；严格 CAS。不做自动 GitOps reconcile。
 - 可选同步：node.sync.* 两阶段任务，对象限于可移植种类（角色模板、setting policy、网关站点定义）；默认冲突 reject。源节点经心跳取 extract work，目标节点取 apply work，Hub 本机作为源或目标时同样如此。
 - 异地恢复：node.restore.* 编排服务归档跨节点；要求 content sha256 与 remap；不做整库克隆或自动故障转移。目标收齐归档与 remaps 旁路后为 `staged`，任务停在 `committing`；管理员在目标本机执行带该旁路的 `service.restore` 后，确认先落盘再回报 Hub（kind `confirm`），成功才记 `applied`，全部 applied 后任务 succeeded。取消后 Hub 向目标下发 abort 清理暂存；取消后迟到的 apply 若重新写入暂存，会再次下发 abort。确认与清理对 Hub 本机目标同样生效。
+- 请求路径：客户端只对 Hub 说话。Hub 对每个请求调用 `Decide`：`Control()` 取控制面 op 表 class，非 `Control()` 读契约静态表 `api.Spec.Class`；`NodeLocal()` 且目标远端则经 `StreamDescribe`（`0x06`）取该 Spoke 的真实资源（不含授权分类），否则在本进程装载；然后基于同一 PDP Snapshot 做外层判定及必要的跟进授权（show / apply / adopt）。Hub 全局 op 忽略请求上的远端执行含义。`access.check` / `access.explain` 先判定“能否问”，再对每条被问的 op 调用 `Decide`，条目里的 `node_id` 装载被问 op 的资源。描述失败、节点离线、授权拒绝都在 Hub 写下授权审计 result。
+- Spoke 执行：Hub 经隧道把 `Acting.Control` 送给 Spoke。`StreamOpRPC` 与 `StreamSession` 共用 `Execute`：校验 `Acting.Control.allow=true`，重装本地资源，盖回判定时 revision，再走控制面 handler 或把 Control 转成 daemon `Grant` 后 `Daemon.Forward`。Spoke 不调用本地 `Authorize`，也不用 `system:node-tunnel` 做账号授权。Hub 本机目标可走进程内同一套描述与执行，不经 mTLS。
+- 审计分工：账号授权审计只在 Hub（intent 与 result）。执行记录在动手的那一侧：目标节点控制面 journal，以及该节点 daemon 的 `exec_log`。Spoke 执行 journal 记动手账号。
+- 对象权威：服务继续按该节点 `ctl.db` 登记记录监管。主机用户按该节点 daemon 现场直管；`host_users` / `host_groups` 只保留本平台创建痕迹，不再当写门闩。已有普通登录用户无需登记即可管。
 - 包：control/domain/node、control/app/node、control/port.NodeRepo、adapter/sqlite 表、control/server 节点会话、primitive/platsign。

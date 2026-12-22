@@ -4,7 +4,6 @@
  "err.detail.ctl.crop_encode_object_v": "The cropped object could not be encoded: {value}",
  "err.detail.ctl.crop_marshal_failed_v": "The result could not be prepared for field cropping: {value}",
  "err.detail.ctl.crop_unsupported_response_shape": "The response shape cannot be cropped",
- "err.detail.ctl.decode_classes_from_s_v": "Operation metadata from {node} could not be decoded: {other}",
  "err.detail.ctl.decode_facts_from_s_v": "Facts from {node} could not be decoded: {other}",
  "err.detail.ctl.decode_s_v": "{op} could not be decoded: {other}",
  "err.detail.ctl.decode_session_from_s_v": "The session from {node} could not be decoded: {other}",
@@ -12,13 +11,10 @@
  "err.detail.ctl.item_d_s_v": "Item {n} ({op}): {other}",
  "err.detail.ctl.node_describe_is_not_wired": "Node describe is not wired",
  "err.detail.ctl.node_s_described_d_operations_want_d": "Node {node} described {got} operations, want {want}",
- "err.detail.ctl.node_s_described_s_with_mode_q": "Node {node} described {op} with mode {mode}",
  "err.detail.ctl.read_session_from_s_v": "The session from {node} could not be read: {other}",
  "err.detail.ctl.s_has_no_result_type": "{value} has no result type",
  "err.detail.ctl.s_internal": "{value} is internal",
  "err.detail.ctl.s_takes_no_resource": "{value} takes no resource",
  "err.detail.ctl.s_the_node_tunnel_may_not_run_this": "{value}: the node tunnel may not run this operation",
- "err.detail.ctl.service_s_no_facts_to_authorize_against": "Service {value} has no facts to authorize against",
- "err.detail.ctl.the_host_agent_described_s_with_mode_q": "The host agent described {op} with mode {mode}",
- "err.detail.ctl.the_host_agent_listed_s_with_mode_q": "The host agent listed {op} with mode {mode}"
+ "err.detail.ctl.service_s_no_facts_to_authorize_against": "Service {value} has no facts to authorize against"
 }

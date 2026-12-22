@@ -128,8 +128,11 @@ func TestNoRoleOnlySelf(t *testing.T) {
 	if ex.Decision.Allow || ex.Decision.Rule != "builtin/deny" || ex.Decision.ReasonCode != "no-role" {
 		t.Errorf("explain %+v", ex.Decision)
 	}
-	if ex := explain(t, w, "nora", "", "sshkey.list", "nora"); !ex.Decision.Allow || ex.Decision.Rule != "builtin/owner" {
+	if ex := explain(t, w, "nora", "", "identity.session.list", "nora"); !ex.Decision.Allow || ex.Decision.Rule != "builtin/owner" {
 		t.Errorf("own resource: %+v", ex.Decision)
+	}
+	if ex := explain(t, w, "nora", "", "sshkey.list", "nora"); ex.Decision.Allow || ex.Decision.Rule != "builtin/deny" || ex.Decision.ReasonCode != "no-role" {
+		t.Errorf("sshkey.list without grant must deny: %+v", ex.Decision)
 	}
 }
 

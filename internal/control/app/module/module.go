@@ -103,9 +103,6 @@ const (
 	// DiscoveryPrincipal registers, refreshes and collects the services
 	// of the Docker objects discovery finds (control/app/discovery).
 	DiscoveryPrincipal = "system:discovery"
-	// NodeTunnelPrincipal forwards Hub-authorized operations into a
-	// Spoke's local dispatcher over the mTLS tunnel (control/app/node).
-	NodeTunnelPrincipal = "system:node-tunnel"
 )
 
 // InternalCaller is the caller of the control service's own background
@@ -121,13 +118,17 @@ func (c Caller) Internal() string { return c.internal }
 
 // Subject is the caller identity as policy sees it (roles come from the PDP snapshot).
 func (c Caller) Subject() policy.Subject {
-	return policy.Subject{User: c.User, Host: c.Host}
+	return policy.Subject{User: c.User}
 }
 
 // Grant is the authorization a call runs under.
 type Grant struct {
 	Decision policy.Decision
 	Resource policy.Resource
+	// Hub holds Hub's precomputed follow-up decisions (service.adopt,
+	// reconcile.apply, per-service service.show) carried explicitly to
+	// handlers on both Hub local and Spoke execution.
+	Hub HubDecision
 }
 
 // Field reports whether the grant's explicit FieldSet includes name.
@@ -142,6 +143,8 @@ type Call struct {
 	Grant     Grant
 	RequestID string
 	Params    any
+	// NodeID is the node this request executes on (empty = this node).
+	NodeID string
 	// ExecSeq is the host agent's exec_log sequence of a forwarded change.
 	ExecSeq int64
 	// Emit sends one streamed result before the final one (streamed
@@ -173,6 +176,37 @@ func WithInbound(ctx context.Context, next func() ([]byte, error)) context.Conte
 func InboundOf(ctx context.Context) func() ([]byte, error) {
 	next, _ := ctx.Value(inboundKey{}).(func() ([]byte, error))
 	return next
+}
+
+type nodeKey struct{}
+
+// WithNode records the execution node of this request.
+func WithNode(ctx context.Context, nodeID string) context.Context {
+	return context.WithValue(ctx, nodeKey{}, nodeID)
+}
+
+// NodeOf is the execution node WithNode gave ctx, or "".
+func NodeOf(ctx context.Context) string {
+	id, _ := ctx.Value(nodeKey{}).(string)
+	return id
+}
+
+// HubDecision is Hub's precomputed follow-up authorization carried on
+// Grant into both local execution and Spoke Execute. Handlers consume it;
+// they do not ask the PDP again.
+// Adopt is Hub's service.adopt decision for service.create.
+// Apply is Hub's reconcile.apply decision for issuing a plan id.
+// Show is Hub's service.show verdict per service name; missing entries
+// are denied (fail-closed).
+type HubDecision struct {
+	Adopt bool
+	Apply bool
+	Show  map[string]bool
+}
+
+// AllowsShow reports Hub's service.show verdict for name.
+func (d HubDecision) AllowsShow(name string) bool {
+	return d.Show[name]
 }
 
 // Handler runs an operation.
@@ -207,6 +241,15 @@ func Kind(kind string) ResourceLoader {
 	return func(context.Context, Caller, any) (policy.Resource, error) {
 		return policy.KindResource(kind), nil
 	}
+}
+
+// OpMetaOf converts a wire api.OpMeta into the domain policy.OpMeta.
+func OpMetaOf(m api.OpMeta) (policy.OpMeta, bool) {
+	mode, ok := policy.ParseAuthMode(m.Mode)
+	if !ok {
+		return policy.OpMeta{}, false
+	}
+	return policy.OpMeta{Mode: mode, OwnerRelation: m.OwnerRelation, ExplicitOnly: m.ExplicitOnly}, true
 }
 
 // OpDef is one entry of the operation table.

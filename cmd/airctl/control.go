@@ -28,7 +28,6 @@ import (
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
-	"github.com/A1rcreach/AirCLI-CTL/internal/host/passwd"
 	hostproc "github.com/A1rcreach/AirCLI-CTL/internal/host/proc"
 	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
@@ -36,12 +35,24 @@ import (
 )
 
 // hostDirectory looks up host accounts for the identity module (binding
-// an account; never used to authenticate).
-type hostDirectory struct{ sys *passwd.System }
+// an account; never used to authenticate). Lookup goes through this
+// node's daemon.
+type hostDirectory struct{ daemon *ctlserver.Daemon }
 
 func (h hostDirectory) User(name string) (port.HostUser, error) {
-	u, err := h.sys.User(name)
-	return port.HostUser{Name: u.Name, UID: u.UID}, err
+	if h.daemon == nil {
+		return port.HostUser{}, fmt.Errorf("host agent unavailable")
+	}
+	acc, err := h.daemon.Accounts(context.Background())
+	if err != nil {
+		return port.HostUser{}, err
+	}
+	for _, u := range acc.Users {
+		if u.Name == name {
+			return port.HostUser{Name: u.Name, UID: u.UID}, nil
+		}
+	}
+	return port.HostUser{}, fmt.Errorf("host account %s does not exist", name)
 }
 
 // loadMasterKeys loads the master key from the unit's credentials
@@ -110,7 +121,7 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 		return json.Marshal(s)
 	}
 	ctl, err = ctlwiring.Build(ctlwiring.Deps{Store: db, Clock: clock.System{}, IDs: gen, Passwords: passwords, LoginDecoy: decoy, Sealer: key,
-		KeyGen: signkey.Generator{}, Hosts: hostDirectory{&passwd.System{}}, Daemon: daemon, Channels: chans, Log: log,
+		KeyGen: signkey.Generator{}, Hosts: hostDirectory{daemon}, Daemon: daemon, Channels: chans, Log: log,
 		Console: console(cfg.Listen), Gateway: gateway, GatewayProcess: process, ACME: acme, ACMEDirectory: acmeDir, ACMEContact: acmeContact, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
 		SampleTelemetry: sampleTelemetry,
 		CTL: api.ControlSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,

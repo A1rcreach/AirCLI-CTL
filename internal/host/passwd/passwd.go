@@ -30,7 +30,10 @@ type System struct {
 	Etc string // "/etc" (tests may point elsewhere for reads)
 }
 
-var _ spi.Accounts = (*System)(nil)
+var (
+	_ spi.Accounts     = (*System)(nil)
+	_ spi.SudoObserver = (*System)(nil)
+)
 
 func (s *System) etc() string {
 	if s.Etc == "" {
@@ -174,6 +177,27 @@ func (s *System) GroupsOf(user string) ([]string, error) {
 		}
 	}
 	return slices.Sorted(maps.Keys(set)), nil
+}
+
+// InSudoGroup reports whether user is a member of the sudo group.
+func (s *System) InSudoGroup(user string) (bool, error) {
+	gs, err := s.GroupsOf(user)
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(gs, validate.SudoGroup), nil
+}
+
+// HasSudoers reports whether the airctl sudoers drop-in of user exists.
+func (s *System) HasSudoers(user string) (bool, error) {
+	_, err := os.Stat(s.sudoersPath(user))
+	if err == nil {
+		return true, nil
+	}
+	if os.IsNotExist(err) {
+		return false, nil
+	}
+	return false, err
 }
 
 func run(ctx context.Context, argv ...string) error {

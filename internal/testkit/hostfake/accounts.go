@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"sync"
 
@@ -240,6 +241,21 @@ func (a *Accounts) RemoveMember(ctx context.Context, group, user string) error {
 		g.Members = remove(g.Members, user)
 	}
 	return nil
+}
+
+// InSudoGroup reports whether user is a member of the sudo group.
+func (a *Accounts) InSudoGroup(user string) (bool, error) {
+	gs, err := a.GroupsOf(user)
+	if err != nil {
+		return false, err
+	}
+	return slices.Contains(gs, "sudo"), nil
+}
+
+// HasSudoers reports whether an airctl sudoers drop-in exists for user.
+func (a *Accounts) HasSudoers(user string) (bool, error) {
+	_, ok, err := a.ReadSudoers(user)
+	return ok, err
 }
 
 // SudoersPath returns the drop-in path.

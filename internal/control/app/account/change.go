@@ -84,7 +84,7 @@ func (m *Module) commit(c *module.Call, ch change, subject string, steps ...api.
 	if err != nil {
 		return api.PlanStatus{}, err
 	}
-	return m.Planner.Change(c, m, Kind, data, subject, 0, steps...)
+	return m.Planner.Change(c, m, Kind, data, subject, c.Grant.Resource.Revision, steps...)
 }
 
 func step(intent api.Intent, target string, payload any) api.Step {

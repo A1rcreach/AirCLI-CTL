@@ -24,7 +24,7 @@
 - 控制服务的成功响应带 `"authz_revision"`：读和流式消息是授权判断所用的授权版本号，写是处理完成后的版本号（不旧于这次写自己的变更）；错误响应和主机代理自己的响应不带。流在调用方失去权限后以 `AIR-DENIED` 结束。
 - HTTP 入口（`/api/...`）的每个应答，成功或错误，都是信封 `{"result": …, "authz_revision": n}` 或 `{"error": {"code", "text", "request_id"}, "authz_revision": n}`（`code` 是稳定的错误码 `AIR-*`，客户端按它分支；`text` 是 `{key, args}`，`key` 为目录的 `err.detail.*`，读者按自己的语言渲染；`AIR-INTERNAL` 的 `text` 是 `err.detail.internal`，诊断句留在日志与审计）；`n` 是应答时的当前授权版本号（读不到为 0），客户端见它增长就重新取 `access.capabilities`。令牌无效（过期、登出、会话被撤销）一律 401。
 - 网页会话通道：`GET /api/session/channel` 升级为 WebSocket（RFC 6455，`Sec-WebSocket-Protocol: airctl.session` 必须提供，服务端回同一个），承载会话 op（目前只有 `service.ext.docker.exec`），与 CLI 连接是同一个会话：同一套授权（管理员、critical）、同一份审计（intent 打开、result 关闭）、同一种帧。升级之前：`Origin` 必须是 `https://<请求的 Host>`（否则 403 `AIR-DENIED`），登录凭据是会话 cookie，或 `Authorization: Bearer` 提交的控制台会话令牌或 `actl_` 作用域 API 令牌（否则 401），握手不合规 400 `AIR-INVALID`，都是 JSON 信封。升级之后每条文本消息是一帧 JSON：客户端第一条是会话请求 `{"id","op","params","confirm","contract","node_id"}`（浏览器的 WebSocket 不能带头，确认与契约指纹放在消息里，规则同 `X-AirCreach-Confirm`/`X-AirCreach-Contract`；`node_id` 把会话送到该节点，Hub 先按该节点上的事实授权再转发），10 秒内不到则关闭 1008；之后是 `session.input` 帧（与 CLI 相同，`rows`/`cols` 同时给出即改终端大小）；服务端每条响应一条消息（`api.Response`：`{"id","ok","result","more","error":{"code","text"},"request_id","authz_revision"}`），最后一条 `"more":false` 之后以 1000 关闭。第一条消息不是会话 op、或带 `token`/`via`/`acting` → `AIR-INVALID` 后 1000；第一条就是 `session.input` → 分派器按会话外拒绝（`AIR-DENIED`，`outside-session`，审计 deny）。会话归属于这条连接：没有可以从别的连接接上的会话 id，别的连接（任何账号）发的 `session.input` 都在会话之外。每条输入帧与每 25 秒一次的保活（服务端发 ping）都重新核对登录凭据，失效（过期、登出、撤销）即以 1008 关闭，会话按 `client` 结束。限制：客户端单条消息（含分片重组）≤ 64 KiB（超过 1009），只收文本消息（二进制 1003，非 UTF-8 1007，协议错误 1002）；服务端单条消息写不出去超过 10 秒（控制台不读）即断开，会话按 `client` 结束；输入不排队（控制台发得比会话转发快时由它自己的连接限速）；空闲 30 分钟、最长 8 小时由会话本身限定（`idle`/`limit`）。关闭原因是消息目录键：`reason.session.open_timeout`、`reason.session.signed_out`、`reason.session.protocol`、`reason.session.binary`、`reason.session.not_utf8`、`reason.session.too_big`。契约常量 `SessionChannelPath`、`SessionProtocol` 给出路径与子协议。
-- 推送：`GET /api/events` 是合并事件流（`system.events` follow，与 `airctl events --follow` 同一条流、同样授权与审计）的 server-sent events：每个事件一条消息，`id` 为事件 seq、`data` 为 `api.Event` 的 JSON；EventSource 不能带头，契约指纹放查询参数 `?contract=`；断线重连带 `Last-Event-ID`（或 `?since=`）从该 seq 之后续传（最多 1000 条，丢得更多的页面自行重读），不带则从下一个新事件开始；空闲时每 25 秒一行注释保活；流打开之前的拒绝照常回 JSON 信封。服务的运行态变化是事件 `service.phase_changed`（data `{"phase","previous"}`），漂移是 `service.drifted`/`service.converged`。
+- 推送：`GET /api/events` 是合并事件流（`system.events` follow，与 `airctl events --follow` 同一条流、同样授权与审计）的 server-sent events：每个事件一条消息，`id` 为事件 seq、`data` 为 `api.Event` 的 JSON；EventSource 不能带头，契约指纹放查询参数 `?contract=`，目标节点放 `?node=`（写入请求 `node_id`）；断线重连带 `Last-Event-ID`（或 `?since=`）从该 seq 之后续传（最多 1000 条，丢得更多的页面自行重读），不带则从下一个新事件开始；空闲时每 25 秒一行注释保活；流打开之前的拒绝照常回 JSON 信封。服务的运行态变化是事件 `service.phase_changed`（data `{"phase","previous"}`），漂移是 `service.drifted`/`service.converged`。
 - 控制面 HTTP：`POST /api/op/{op}`、`GET /api/session`、`GET /api/events` 与会话通道接受 `airctl_session` cookie，或 `Authorization: Bearer` 提交的控制台会话令牌或 `actl_` 作用域 API 令牌。业务 SSO 会话 cookie 为 `airctl_sso_session`。OIDC 访问令牌用于 `/sso/oidc/userinfo`。
 - `/sso/*` 是业务单点登录与 OIDC HTTP。其余非 `/api/` 的 GET/HEAD 是网页控制台本身（`modules.md` §7.10）：存在的产物文件照原样提供，浏览器要页面的路径得到 `index.html`，其余 404。
 - 契约：`GET /api/contract`（无需登录）应答 `{"fingerprint", "contract"}`（信封的 `authz_revision` 固定为 0），按指纹可缓存：`ETag` 就是带引号的指纹、`Cache-Control: no-cache`，带 `If-None-Match` 且相同时 304、无正文（浏览器默认的 fetch 就会自己复用缓存）；`contract` 是 `tools/apigen` 从代码生成的 `internal/contract/contract.json`（全部 op 的类别、效果、确认档、资源、是否流式/敏感、参数与结果结构，错误码、原因词、设置项），`fingerprint` 是它的 sha256（十六进制；内容哈希，不是版本号）。已登录账号经网页的每个请求（会话 cookie）必须带头 `X-AirCreach-Contract: <指纹>`，缺少或不同 → 409 `AIR-CONTRACT`（专用错误码，在解析参数之前判定，审计为 `invalid`）；登录、登出、以 `Authorization: Bearer` 提交的请求与 CLI 不带。每个 op 的结果必须是操作表声明的结果类型（流式 op 的每条消息同样），不符是 `AIR-INTERNAL`。
@@ -38,7 +38,7 @@
 
 账号请求的授权只在控制服务（`control/app/authz`，由 `control/app/dispatch` 调用一次）；主机代理的 `app/dispatch.Decide` 只认本机 root 与控制服务内部通道（账号请求用控制服务带来的 `acting.grant`）。每个 op 在所属模块的 op 表里恰好声明一份授权元数据（`OpMeta{Mode, OwnerRelation, ExplicitOnly}`）和一种效果（`module.Effect`）。启动时 `app/wiring` 校验：每个 API op 恰好一个定义、模式与效果合法、只有入 journal 的 op 可以声明恢复器（没有声明的在崩溃后回滚），不一致拒绝启动。
 
-一次判定覆盖入口、列表项、流重判和权限事实。`X-AirCreach-Node`（会话通道用首帧 `node_id`，CLI 用 `--node` 写入 `node_id`）只作用于节点本地操作：Hub 向该节点取授权元数据与事实（`node.describe`，可一次批量取多个操作），按该节点上的具名资源授权，再转发。Hub 全局操作即使带了节点也留在 Hub。列表在 Hub 上按同一判定逐项过滤。Spoke 以 `system:node-tunnel` 准入 Hub 已授权的请求，处理函数使用 `Acting` 里的账号，不按账号重判。事实加载失败则拒绝。权限事实的节点与随后真实请求的执行节点相同。
+一次判定覆盖入口、列表项、流重判和权限事实。`X-AirCreach-Node`（会话通道用首帧 `node_id`，CLI 用 `--node` 写入 `node_id`）只作用于节点本地操作：Hub 调用 `Decide`，远端目标经隧道 `StreamDescribe` 取该节点真实资源（可一次批量取多个操作），按该节点上的具名资源授权一次，再把 `Acting.Control` 转发给 Spoke。Hub 全局操作即使带了节点也留在 Hub。列表在 Hub 上按同一判定逐项过滤。Spoke 的 `Execute` 只校验 `Acting.Control.allow=true`，重装本地资源并盖回判定时 revision，处理函数使用 `Acting` 里的账号，不按账号重判。事实加载失败则拒绝。权限事实的节点与随后真实请求的执行节点相同。
 
 | 模式 | 判定 |
 |---|---|
@@ -109,7 +109,7 @@
 | `system.remote.verify` | internal |  | `{serial, common_name}` |
 <!-- ops:end -->
 
-另有两个主机代理内部操作只对控制服务内部通道开放、不进上表：`state.target`（返回某个主机代理操作的类别与资源，供控制服务授权）、`state.classes`（列出全部主机代理操作的类别，供控制服务校验策略授权）。
+另有一个主机代理内部操作只对控制服务内部通道开放、不进上表：`state.target`（仅返回某个本机主机代理操作的资源事实，供 Hub `Decide`；class 统一取契约表 `api.Spec.Class`）。远端节点本地操作的事实走节点隧道 `StreamDescribe`。
 
 ### 控制面操作（ctl.sock，控制服务自己执行）
 
@@ -118,9 +118,9 @@
 <!-- ctl-ops:begin -->
 | op | 类别 | 效果 | params |
 |---|---|---|---|
-| `access.capabilities` | self |  | `{node}` |
+| `access.capabilities` | self |  | `{node_id}` |
 | `access.check` | self |  | `{items}` |
-| `access.explain` | authorized |  | `{account, op, resource, node}` |
+| `access.explain` | authorized |  | `{account, op, resource, node_id, params}` |
 | `access.grant.create` | authorized | 写 | `{account, source, role, rules, not_before, not_after, dry_run}` |
 | `access.grant.list` | authorized |  | `{account}` |
 | `access.grant.revoke` | authorized | 写 | `{id, dry_run}` |
@@ -168,7 +168,7 @@
 | `identity.account.attr.list` | authorized |  | `{name}` |
 | `identity.account.attr.set` | authorized | 写 | `{name, key, value}` |
 | `identity.account.bind` | authorized | 写 | `{name, host}` |
-| `identity.account.create` | authorized | 写 | `{name, host, note}` |
+| `identity.account.create` | authorized | 写 | `{name, note}` |
 | `identity.account.delete` | authorized | 写 | `{name}` |
 | `identity.account.disable` | authorized | 写 | `{name}` |
 | `identity.account.enable` | authorized | 写 | `{name}` |
@@ -388,8 +388,8 @@
 
 | op | 参数 | 结果 |
 |---|---|---|
-| `access.capabilities` | `{node?}` | `{authz_revision, caller{account, roles}, web_read_only, ops{op: verdict}}`：表里每个 op 一条，按“不指定资源”判定。`node` 是这些判定所对的节点；空则为本机。控制服务操作用该节点上的零参数资源加载器，主机代理操作用该节点主机代理报告的类别 |
-| `access.check` | `{items:[{op, resource, node?}]}` | `{authz_revision, results:[verdict]}`，与 `items` 一一对应、同一个快照；`resource` 为空时与 capabilities 的那一条相同，非空时填进该 op 的资源字段（`api.Target.Field`，点分路径）后按真实请求判定。`node` 与随后真实请求的目标节点相同。最多 `200` 项；未知 op、给不指定资源的 op 传资源 → 整个请求 `AIR-INVALID`，消息带项序号 |
+| `access.capabilities` | `{node_id?}` | `{authz_revision, caller{account, roles}, web_read_only, ops{op: verdict}}`：表里每个 op 一条，按“不指定资源”判定。`node_id` 是这些判定所对的节点；空则为本机。Hub 全局 op 忽略远端执行含义。节点本地 op 按该节点事实判定 |
+| `access.check` | `{items:[{op, resource, node_id?}]}` | `{authz_revision, results:[verdict]}`，与 `items` 一一对应、同一个快照；`resource` 为空时与 capabilities 的那一条相同，非空时填进该 op 的资源字段（`api.Target.Field`，点分路径）后按真实请求判定。条目 `node_id` 与随后真实请求的目标节点相同，Hub 对该节点事实调用 `Decide`。最多 `200` 项；未知 op、给不指定资源的 op 传资源 → 整个请求 `AIR-INVALID`，消息带项序号 |
 
 `verdict` 为 `{allow, reason_code?, effect, confirm}`：`reason_code` 只在拒绝时出现（与审计、explain 同一套固定词）；`effect` 是 `read`（不改任何东西）、`write`（改系统或其记录，有确认档，只读模式拒绝）或 `self_service`（只改调用者自己的界面设置或阅读状态，不要确认，只读模式放行；如 `setting.set`/`setting.reset`）；`confirm` 是网页确认档 `none`/`standard`/`critical`。internal 的 op 对任何账号（包括 admin）都是 `internal-only`。主机代理连不上时 capabilities 返回 `AIR-UNAVAILABLE`。
 

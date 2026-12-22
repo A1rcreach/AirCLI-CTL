@@ -1,6 +1,6 @@
 # SQLite schema 与操作日志
 
-两个数据库各自归属独立进程，互不跨进程访问：主机代理的 `airctl.db`（机器侧事实与操作日志）与控制服务的 `ctl.db`（账号、策略、SSO、JIT、多节点、通知、设置与授权审计）。两者均启用 WAL 模式、`foreign_keys=ON` 与 `busy_timeout=5000`；首次初始化按下方 DDL 建表，并在控制面写入内置角色 `admin`、`member`；打开时由 `sqlmigrate.Require` 核对 `PRAGMA user_version`（主机代理 stamp `1`，控制面 stamp `3`），不符即拒绝；开发阶段不做自动迁移。从早期部署重建见 `docs/operations/manual-migration.md`。下面两段 DDL 由适配层的常量生成（`TestSchemaDocMatchesDDL` 校验）。
+两个数据库各自归属独立进程，互不跨进程访问：主机代理的 `airctl.db`（机器侧事实与操作日志）与控制服务的 `ctl.db`（账号、策略、SSO、JIT、多节点、通知、设置与授权审计）。`host_users` / `host_groups` 只记本平台创建痕迹，主机用户权威是该节点 daemon 现场。两者均启用 WAL 模式、`foreign_keys=ON` 与 `busy_timeout=5000`；首次初始化按下方 DDL 建表，并在控制面写入内置角色 `admin`、`member`；打开时由 `sqlmigrate.Require` 核对 `PRAGMA user_version`（主机代理 stamp `1`，控制面 stamp `3`），不符即拒绝；开发阶段不做自动迁移。从早期部署重建见 `docs/operations/manual-migration.md`。下面两段 DDL 由适配层的常量生成（`TestSchemaDocMatchesDDL` 校验）。
 
 ## 主机代理库 `airctl.db`
 

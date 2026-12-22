@@ -60,8 +60,7 @@ var internalCallers = map[string]string{
 	"RenewPrincipal":      "internal/control/app/cert",
 	"ReconcilePrincipal":  "internal/control/app/reconcile",
 	"RotationPrincipal":   "internal/control/app/service",
-	"DiscoveryPrincipal":  "internal/control/app/discovery",
-	"NodeTunnelPrincipal": "internal/control/app/node",
+	"DiscoveryPrincipal": "internal/control/app/discovery",
 }
 
 // credsOpeners may call spi.Creds.Open: the link CA (the host agent's own

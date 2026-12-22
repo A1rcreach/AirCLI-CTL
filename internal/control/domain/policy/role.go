@@ -143,9 +143,14 @@ var memberTemplateOps = []string{
 	"host_user.list",
 }
 
-// memberHostUserFields are the public fields of host_user.show: SSH keys stay
-// with the owner or a grant that explicitly includes "keys".
-var memberHostUserFields = []string{"name", "uid", "kind", "managed", "shell", "disabled", "groups"}
+// memberHostUserFields are the public fields of host_user.show: capability
+// view fields are public; SSH keys stay with a grant that explicitly
+// includes "keys".
+var memberHostUserFields = []string{
+	"name", "uid", "kind", "manageable", "login", "shell", "disabled",
+	"can_shell", "can_sudo", "can_keys", "can_join_group",
+	"deny", "sudo_deny", "keys_deny", "groups",
+}
 
 // MemberTemplate is the managed template of the built-in role member.
 func MemberTemplate() []Rule {

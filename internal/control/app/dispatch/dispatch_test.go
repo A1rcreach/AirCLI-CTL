@@ -267,6 +267,9 @@ func (f fakeNodeForwarder) LocalID() string            { return f.local }
 func (f fakeNodeForwarder) ForwardOp(context.Context, string, api.Request, func(api.Response) bool) api.Response {
 	return api.Response{}
 }
+func (f fakeNodeForwarder) Describe(context.Context, string, api.NodeDescribeParams) (api.NodeDescribed, error) {
+	return api.NodeDescribed{}, nil
+}
 func (f fakeNodeForwarder) OpenSession(context.Context, string, api.Request) (net.Conn, error) {
 	return nil, nil
 }

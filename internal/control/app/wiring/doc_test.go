@@ -47,7 +47,7 @@ func TestAPIDocMatchesOps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doc := string(raw)
+	doc := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	const start, end = "<!-- ctl-ops:begin -->\n", "<!-- ctl-ops:end -->"
 	i, j := strings.Index(doc, start), strings.Index(doc, end)
 	if i < 0 || j < i {

@@ -21,19 +21,13 @@ type PDP interface {
 	Snapshot(ctx context.Context, c module.Caller) authz.Snapshot
 }
 
-// Targets resolves operation metadata, resource facts, and UI rule metadata.
+// Targets is the Decide exit used by access queries.
 type Targets interface {
 	IsWebReadOnly() bool
 	Rule(op api.Op) (api.Confirm, bool)
 	LocalOp(op api.Op) (module.OpDef, bool)
-	RemoteNode(nodeID string) bool
-	IsRemoteOp(op api.Op, nodeID string) bool
-	Target(ctx context.Context, caller module.Caller, nodeID string, op api.Op, params any, raw json.RawMessage) (policy.OpMeta, policy.Resource, error)
-	Bare(ctx context.Context, caller module.Caller, nodeID string, op api.Op) (policy.OpMeta, policy.Resource, error)
-	ItemResource(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, itemOp api.Op, name string) (policy.Resource, error)
-	RemoteDescribeMany(ctx context.Context, caller module.Caller, nodeID string, asks []api.NodeDescribeAsk) (map[api.Op]api.NodeDescribeResult, error)
-	RemoteMetas(ctx context.Context, caller module.Caller, nodeID string) (map[string]policy.OpMeta, error)
-	FactsOf(nodeID string, op api.Op, out api.NodeDescribeResult) (policy.OpMeta, policy.Resource, error)
+	DecideAsk(ctx context.Context, caller module.Caller, nodeID, opName string, params any, raw json.RawMessage) (policy.Decision, policy.Resource, []policy.Step, error)
+	DecideBareAsk(ctx context.Context, caller module.Caller, nodeID string, op api.Op) (policy.Decision, policy.Resource, []policy.Step, error)
 }
 
 // Lookup resolves an account name into a Caller (for admin access.explain).
@@ -58,37 +52,6 @@ func (m *Module) Ops() []module.OpDef {
 	}
 }
 
-func (m *Module) judge(snap authz.Snapshot, op api.Op, meta policy.OpMeta, res policy.Resource, resource, nodeID string) (policy.Decision, []policy.Step) {
-	req := authz.DecideRequest{
-		Op:         op,
-		Meta:       meta,
-		Resource:   res,
-		NodeID:     nodeID,
-		NodeLocal:  op.NodeLocal(),
-		Collection: false,
-	}
-	if def, ok := m.Targets.LocalOp(op); ok && def.Items.OpensCollection() {
-		if resource == "" {
-			req.Collection = true
-			if def.Items.Op != "" && def.Items.Op != op {
-				req.ItemOp = def.Items.Op
-				if itemDef, local := m.Targets.LocalOp(def.Items.Op); local {
-					req.ItemMeta = itemDef.Meta
-				} else {
-					req.ItemMeta = meta
-				}
-			}
-		} else if def.Items.Op != "" {
-			req.Op = def.Items.Op
-			if itemDef, local := m.Targets.LocalOp(def.Items.Op); local {
-				req.Meta = itemDef.Meta
-			}
-		}
-	}
-	req.NodeLocal = req.Op.NodeLocal()
-	return snap.Decide(req)
-}
-
 func (m *Module) verdict(op api.Op, d policy.Decision) api.Verdict {
 	tier, write := m.Targets.Rule(op)
 	v := api.Verdict{Allow: d.Allow, Effect: api.EffectRead, Confirm: tier.Tier()}
@@ -104,6 +67,53 @@ func (m *Module) verdict(op api.Op, d policy.Decision) api.Verdict {
 	return v
 }
 
+func tokenAllows(caller module.Caller, op api.Op, nodeID, resource string) bool {
+	if caller.TokenScopes == nil {
+		return true
+	}
+	return caller.TokenScopes.Allows(string(op), nodeID, resource, resource == "")
+}
+
+func askedParams(op api.Op, resource string, raw json.RawMessage) (any, json.RawMessage, error) {
+	spec, ok := api.Ops[op]
+	if !ok {
+		return nil, nil, fault.User(fault.Invalid, "err.detail.host.unknown_operation", map[string]string{"operation": fmt.Sprint(op)}, "unknown operation %q", op)
+	}
+	if len(raw) > 0 {
+		params := spec.New()
+		if err := api.DecodeStrict(raw, params); err != nil {
+			return nil, nil, err
+		}
+		return params, raw, nil
+	}
+	if resource == "" {
+		return spec.New(), json.RawMessage("{}"), nil
+	}
+	if spec.Resource.Field == "" {
+		return nil, nil, fault.User(fault.Invalid, "err.detail.ctl.s_takes_no_resource", map[string]string{"value": fmt.Sprint(op)}, "%s takes no resource", op)
+	}
+	params, err := spec.Params(op, resource)
+	if err != nil {
+		return nil, nil, err
+	}
+	body, _ := json.Marshal(params)
+	return params, body, nil
+}
+
+func (m *Module) decideAsked(ctx context.Context, caller module.Caller, nodeID string, op api.Op, resource string, raw json.RawMessage) (policy.Decision, policy.Resource, []policy.Step, error) {
+	if _, ok := api.Ops[op]; !ok {
+		return policy.Decision{}, policy.Resource{}, nil, fault.User(fault.Invalid, "err.detail.host.unknown_operation", map[string]string{"operation": fmt.Sprint(op)}, "unknown operation %q", op)
+	}
+	if resource == "" && len(raw) == 0 {
+		return m.Targets.DecideBareAsk(ctx, caller, nodeID, op)
+	}
+	params, body, err := askedParams(op, resource, raw)
+	if err != nil {
+		return policy.Decision{}, policy.Resource{}, nil, err
+	}
+	return m.Targets.DecideAsk(ctx, caller, nodeID, string(op), params, body)
+}
+
 func (m *Module) capabilities(c *module.Call) (any, error) {
 	p := c.Params.(*api.CapabilitiesParams)
 	ctx := context.WithoutCancel(c.Ctx)
@@ -115,53 +125,20 @@ func (m *Module) capabilities(c *module.Call) (any, error) {
 		WebReadOnly:    m.Targets.IsWebReadOnly(),
 		Ops:            map[string]api.Verdict{},
 	}
-	var described map[api.Op]api.NodeDescribeResult
-	var remoteMetas map[string]policy.OpMeta
-	if m.Targets.RemoteNode(p.Node) {
-		var asks []api.NodeDescribeAsk
-		for op := range api.Ops {
-			if _, local := m.Targets.LocalOp(op); local && op.NodeLocal() {
-				asks = append(asks, api.NodeDescribeAsk{Op: op, Params: json.RawMessage("{}")})
-			}
-		}
-		var err error
-		described, err = m.Targets.RemoteDescribeMany(ctx, c.Caller, p.Node, asks)
-		if err != nil {
-			return nil, err
-		}
-		remoteMetas, err = m.Targets.RemoteMetas(ctx, c.Caller, p.Node)
-		if err != nil {
-			return nil, err
-		}
-	}
 	for op := range api.Ops {
-		node := p.Node
+		node := p.NodeID
 		if !op.NodeLocal() {
 			node = ""
 		}
-		var meta policy.OpMeta
-		var res policy.Resource
-		var err error
-		if described != nil && op.NodeLocal() {
-			if item, ok := described[op]; ok {
-				meta, res, err = m.Targets.FactsOf(node, op, item)
-			} else {
-				spec := api.Ops[op]
-				var ok bool
-				meta, ok = remoteMetas[string(op)]
-				if !ok {
-					meta = policy.OpMeta{Mode: policy.ModeInternal}
-				}
-				res = policy.KindResource(string(spec.Resource.Of()))
-			}
-		} else {
-			meta, res, err = m.Targets.Bare(ctx, c.Caller, node, op)
-		}
+		dec, _, _, err := m.Targets.DecideBareAsk(ctx, c.Caller, node, op)
 		if err != nil {
 			return nil, err
 		}
-		d, _ := m.judge(snap, op, meta, res, "", node)
-		out.Ops[string(op)] = m.verdict(op, d)
+		if dec.Allow && !tokenAllows(c.Caller, op, node, "") {
+			dec.Allow = false
+			dec.ReasonCode = policy.ReasonDenied
+		}
+		out.Ops[string(op)] = m.verdict(op, dec)
 	}
 	return out, nil
 }
@@ -176,57 +153,24 @@ func (m *Module) check(c *module.Call) (any, error) {
 	out := api.AccessCheckResult{AuthzRevision: snap.Revision(), Results: make([]api.Verdict, 0, len(p.Items))}
 	for i, it := range p.Items {
 		op := api.Op(it.Op)
-		node := it.Node
+		node := it.NodeID
 		if !op.NodeLocal() {
 			node = ""
 		}
-		meta, res, err := m.decideTarget(ctx, c.Caller, node, op, it.Resource)
+		dec, res, _, err := m.decideAsked(ctx, c.Caller, node, op, it.Resource, it.Params)
 		if err != nil {
-			return nil, fault.User(fault.Invalid, "err.detail.ctl.item_d_s_v", map[string]string{"n": fmt.Sprint(i), "op": fmt.Sprint(it.Op), "other": fmt.Sprint(err)}, "item %d (%s): %v", i, it.Op, err)
+			if fault.KindOf(err) == fault.Invalid {
+				return nil, fault.User(fault.Invalid, "err.detail.ctl.item_d_s_v", map[string]string{"n": fmt.Sprint(i), "op": fmt.Sprint(it.Op), "other": fmt.Sprint(err)}, "item %d (%s): %v", i, it.Op, err)
+			}
+			return nil, err
 		}
-		d, _ := m.judge(snap, op, meta, res, it.Resource, node)
-		out.Results = append(out.Results, m.verdict(op, d))
+		if dec.Allow && !tokenAllows(c.Caller, op, node, res.Name) {
+			dec.Allow = false
+			dec.ReasonCode = policy.ReasonDenied
+		}
+		out.Results = append(out.Results, m.verdict(op, dec))
 	}
 	return out, nil
-}
-
-func (m *Module) decideTarget(ctx context.Context, caller module.Caller, nodeID string, op api.Op, resource string) (policy.OpMeta, policy.Resource, error) {
-	spec, ok := api.Ops[op]
-	if !ok {
-		return policy.OpMeta{}, policy.Resource{}, fault.User(fault.Invalid, "err.detail.host.unknown_operation", map[string]string{"operation": fmt.Sprint(op)}, "unknown operation %q", op)
-	}
-	if resource == "" {
-		return m.Targets.Bare(ctx, caller, nodeID, op)
-	}
-	if spec.Resource.Field == "" {
-		return policy.OpMeta{}, policy.Resource{}, fault.User(fault.Invalid, "err.detail.ctl.s_takes_no_resource", map[string]string{"value": fmt.Sprint(op)}, "%s takes no resource", op)
-	}
-	if def, local := m.Targets.LocalOp(op); local && def.Items.OpensCollection() {
-		itemOp := def.Items.Op
-		if itemOp == "" {
-			itemOp = op
-		}
-		res, err := m.Targets.ItemResource(ctx, caller, nodeID, def, itemOp, resource)
-		if err != nil {
-			return policy.OpMeta{}, policy.Resource{}, err
-		}
-		meta := def.Meta
-		if itemDef, ok := m.Targets.LocalOp(itemOp); ok {
-			meta = itemDef.Meta
-		}
-		return meta, res, nil
-	}
-	if spec.Resource.Field == "" && spec.Resource.Of() != api.ResourceNone && spec.Resource.Of() != api.ResourceSystem {
-		if def, local := m.Targets.LocalOp(op); local && !m.Targets.IsRemoteOp(op, nodeID) {
-			return def.Meta, policy.NamedResource(string(spec.Resource.Of()), resource), nil
-		}
-	}
-	params, err := spec.Params(op, resource)
-	if err != nil {
-		return policy.OpMeta{}, policy.Resource{}, err
-	}
-	raw, _ := json.Marshal(params)
-	return m.Targets.Target(ctx, caller, nodeID, op, params, raw)
 }
 
 func (m *Module) explainResource(_ context.Context, caller module.Caller, params any) (policy.Resource, error) {
@@ -251,16 +195,18 @@ func (m *Module) explain(c *module.Call) (any, error) {
 	}
 	ctx := context.WithoutCancel(c.Ctx)
 	op := api.Op(p.Op)
-	node := p.Node
+	node := p.NodeID
 	if !op.NodeLocal() {
 		node = ""
 	}
-	meta, res, err := m.decideTarget(ctx, subj, node, op, p.Resource)
+	dec, res, trace, err := m.decideAsked(ctx, subj, node, op, p.Resource, p.Params)
 	if err != nil {
 		return nil, err
 	}
-	snap := m.PDP.Snapshot(ctx, subj)
-	dec, trace := m.judge(snap, op, meta, res, p.Resource, node)
+	if dec.Allow && !tokenAllows(subj, op, node, res.Name) {
+		dec.Allow = false
+		dec.ReasonCode = policy.ReasonDenied
+	}
 	return api.AccessExplainResult{
 		Account:  subj.User,
 		Op:       p.Op,

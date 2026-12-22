@@ -25,13 +25,7 @@ type Group struct {
 }
 
 // IsDisabled reports whether the shell denies login.
-func (u User) IsDisabled() bool {
-	switch u.Shell {
-	case "/usr/sbin/nologin", "/sbin/nologin", "/bin/false", "/usr/bin/false":
-		return true
-	}
-	return false
-}
+func (u User) IsDisabled() bool { return validate.DisabledShell(u.Shell) }
 
 // Directory is what CheckRunAs looks up (module.Accounts adapts spi.Directory to it).
 type Directory interface {

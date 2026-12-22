@@ -44,3 +44,23 @@ const (
 	LoginShell   = "/bin/bash"
 	NoLoginShell = "/usr/sbin/nologin"
 )
+
+// LoginUID reports whether uid (or gid) is an ordinary login identity:
+// 1000..59999.
+func LoginUID(uid uint32) bool { return uid >= 1000 && uid <= 59999 }
+
+// DisabledShell reports whether shell is one of the four nologin/false
+// paths that deny login.
+func DisabledShell(shell string) bool {
+	switch shell {
+	case "/usr/sbin/nologin", "/sbin/nologin", "/bin/false", "/usr/bin/false":
+		return true
+	}
+	return false
+}
+
+// LoginShellPath reports whether shell can log in and is not a disabled
+// shell.
+func LoginShellPath(shell string) bool {
+	return shell != "" && !DisabledShell(shell)
+}

@@ -14,6 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
@@ -26,17 +27,31 @@ type clock struct{}
 
 func (clock) Now() time.Time { return time.Unix(1_800_000_000, 0) }
 
-// allowAdmin lets alice do anything and nobody else.
-type allowAdmin struct{}
+// allowAdminRepo lets alice hold admin and nobody else hold any grant.
+type allowAdminRepo struct{}
 
-func (allowAdmin) Authorize(_ context.Context, c module.Caller, _ api.Op, _ policy.Class, _ policy.Resource) (policy.Decision, error) {
-	if c.User == "alice" {
-		return policy.Decision{Allow: true, Rule: "builtin/admin", Scope: policy.ScopeFull}, nil
+func (r allowAdminRepo) Read(_ context.Context, fn func(authz.Repo) error) error  { return fn(r) }
+func (r allowAdminRepo) Write(_ context.Context, fn func(authz.Repo) error) error { return fn(r) }
+func (allowAdminRepo) AuthzRevision() (int64, error)                              { return 1, nil }
+func (allowAdminRepo) Account(u string) (port.Account, error)                     { return port.Account{User: u}, nil }
+func (allowAdminRepo) GrantsOf(u string) ([]policy.Grant, error) {
+	if u == "alice" {
+		return []policy.Grant{{ID: "g-admin", Account: "alice", Source: policy.GrantRole, Role: policy.RoleAdmin}}, nil
 	}
-	return policy.Decision{Rule: "builtin/deny", Detail: "no role grants it"}, nil
+	return nil, nil
 }
+func (allowAdminRepo) Current([]string) ([]policy.Version, error) { return nil, nil }
+func (allowAdminRepo) GroupsOf(string) ([]string, error)          { return nil, nil }
+func (allowAdminRepo) AttrsOf(string) (map[string]string, error)  { return nil, nil }
 
-func (allowAdmin) Revision(context.Context) (int64, error) { return 0, nil }
+type probeMetas struct{}
+
+func (probeMetas) OpMetas(context.Context) (map[string]policy.OpMeta, error) {
+	return map[string]policy.OpMeta{
+		string(probeRead):  {Mode: policy.ModeAuthorized},
+		string(probeWrite): {Mode: policy.ModeAuthorized},
+	}, nil
+}
 
 // run dispatches one request and returns its (last) response.
 func run(d *dispatch.Dispatcher, ctx context.Context, c module.Caller, id string, r api.Request) api.Response {
@@ -69,18 +84,18 @@ func (p *probe) Ops() []module.OpDef {
 				p.nest(c.Ctx)
 			}
 			if name == "missing" {
-				return nil, fault.User(fault.NotFound, "err.detail.host.no_such_thing", nil, "no such thing")
+				return nil, fault.New(fault.NotFound, "no such thing")
 			}
 			c.ExecSeq = 7
 			if name == "wrong" {
-				return nil, nil
+				return map[string]string{"ok": name}, nil
 			}
 			return result, nil
 		}
 	}
 	return []module.OpDef{
-		{Op: probeRead, Class: policy.RoleRead, Effect: module.Read, Resource: module.NoResource, Handler: h(api.ServiceShowResult{})},
-		{Op: probeWrite, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: h(api.OpResult{Text: api.Result("result.probe.done")})},
+		{Op: probeRead, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Read, Resource: module.NoResource, Handler: h(api.ServiceShowResult{})},
+		{Op: probeWrite, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: h(api.OpResult{Text: api.Result("result.probe.done")})},
 	}
 }
 
@@ -102,7 +117,9 @@ func setup(t *testing.T, store port.Store) (*dispatch.Dispatcher, *probe, *audit
 		t.Fatal(err)
 	}
 	log := &audit.Log{Store: wiring.View(store, wiring.AuditRepo), Clock: clock{}}
-	return &dispatch.Dispatcher{Ops: ops, Authz: allowAdmin{}, Audit: log}, p, log
+	pdp := &authz.Policy{Store: allowAdminRepo{}, Clock: clock{}, Metas: probeMetas{}}
+	d := &dispatch.Dispatcher{Ops: ops, PDP: pdp, Audit: log}
+	return d, p, log
 }
 
 func openDB(t *testing.T) *sqlite.DB { return ctlstore.New(t, "ctlworld") }
@@ -164,7 +181,7 @@ func TestEveryRequestAuditedTwice(t *testing.T) {
 			t.Errorf("%s: result %+v", c.id, out)
 		}
 	}
-	if rs[0].Decision != "allow" || rs[0].Rule != "builtin/admin" || rs[1].ExecSeq != 7 || rs[2].Decision != "deny" || rs[4].Decision != "invalid" {
+	if rs[0].Decision != "allow" || rs[0].Rule != "role/admin" || rs[1].ExecSeq != 7 || rs[2].Decision != "deny" || rs[4].Decision != "invalid" {
 		t.Errorf("decisions %+v", rs[:5])
 	}
 	if _, err := log.Verify(ctx); err != nil {

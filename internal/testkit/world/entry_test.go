@@ -29,7 +29,7 @@ func TestWebEntryFormsNeedNoConfirmation(t *testing.T) {
 	if e := call(ctlmodule.Caller{Via: "web"}, api.OpIdentityLogin, api.LoginParams{Account: "alice", Password: "not the password"}); e == nil || e.Code != api.CodeDenied {
 		t.Fatalf("anonymous web login: %+v", e)
 	}
-	if e := call(ctlmodule.Caller{User: "alice", Roles: []string{"admin"}, Via: "web"}, api.OpSettingSystemSet, api.SettingSetParams{Key: "cert.notice_days", Value: []byte("30")}); e == nil || e.Code != api.CodeInvalid {
+	if e := call(ctlmodule.Caller{User: "alice", Via: "web"}, api.OpSettingSystemSet, api.SettingSetParams{Key: "cert.notice_days", Value: []byte("30")}); e == nil || e.Code != api.CodeInvalid {
 		t.Fatalf("signed-in web write without confirmation: %+v", e)
 	}
 }

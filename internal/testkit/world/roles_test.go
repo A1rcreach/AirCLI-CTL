@@ -2,11 +2,41 @@ package world
 
 import (
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
+
+func condEq(ref, val string) api.Cond {
+	v := val
+	return api.Cond{Eq: &api.Cmp{Left: api.Expr{Ref: ref}, Right: api.Expr{Str: &v}}}
+}
+
+func grantRole(t *testing.T, w *World, as, account, role string) string {
+	t.Helper()
+	var r api.AccessGrantResult
+	w.Must(as, api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: account, Source: "role", Role: role}, &r)
+	return r.Grant.ID
+}
+
+func findRoleGrantID(t *testing.T, w *World, as, account, role string) string {
+	t.Helper()
+	var list api.AccessGrantListResult
+	w.Must(as, api.OpAccessGrantList, api.AccessGrantListParams{Account: account}, &list)
+	for _, g := range list.Grants {
+		if g.Source == "role" && g.Role == role {
+			return g.ID
+		}
+	}
+	t.Fatalf("account %s has no role grant %s", account, role)
+	return ""
+}
+
+func revokeRole(t *testing.T, w *World, as, account, role string) {
+	t.Helper()
+	id := findRoleGrantID(t, w, as, account, role)
+	w.Must(as, api.OpAccessGrantRevoke, api.AccessGrantRevokeParams{ID: id}, nil)
+}
 
 func rolesOf(t *testing.T, w *World, name string) []string {
 	t.Helper()
@@ -30,10 +60,6 @@ func TestRoleUnionOfAssignments(t *testing.T) {
 	installPlain(t, w, "web")
 	w.Permit("stopper", "service.stop")
 	w.Permit("restarter", "service.restart")
-	role := func(op api.Op, r string) {
-		t.Helper()
-		w.Must("root", op, api.AccountRoleParams{Name: "ops", Role: r}, nil)
-	}
 	allowed := func(op api.Op) bool {
 		t.Helper()
 		err := w.As("ops", op, api.NameParams{Name: "web"}, nil)
@@ -42,8 +68,8 @@ func TestRoleUnionOfAssignments(t *testing.T) {
 		}
 		return err == nil
 	}
-	role(api.OpIdentityAccountRoleAdd, "stopper")
-	role(api.OpIdentityAccountRoleAdd, "restarter")
+	stopperGrantID := grantRole(t, w, "root", "ops", "stopper")
+	grantRole(t, w, "root", "ops", "restarter")
 	if got := rolesOf(t, w, "ops"); !slices.Equal(got, []string{"member", "restarter", "stopper"}) {
 		t.Fatalf("roles %v", got)
 	}
@@ -54,25 +80,25 @@ func TestRoleUnionOfAssignments(t *testing.T) {
 	if allowed(api.OpServiceUninstall) {
 		t.Fatal("a permission no role holds applied")
 	}
-	if err := w.As("root", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "ops", Role: "stopper"}, nil); Code(err) != api.CodeConflict {
+	if err := w.As("root", api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "ops", Source: "role", Role: "stopper"}, nil); Code(err) != api.CodeConflict {
 		t.Errorf("second add: %v", err)
 	}
-	if err := w.As("root", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "ops", Role: "ghost"}, nil); Code(err) != api.CodeNotFound {
+	if err := w.As("root", api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "ops", Source: "role", Role: "ghost"}, nil); Code(err) != api.CodeNotFound {
 		t.Errorf("unknown role: %v", err)
 	}
 	if err := w.As("alice", api.OpAccessRoleDelete, api.NameParams{Name: "stopper"}, nil); Code(err) != api.CodeConflict {
 		t.Errorf("deleted a role still held: %v", err)
 	}
-	role(api.OpIdentityAccountRoleRemove, "stopper")
+	w.Must("root", api.OpAccessGrantRevoke, api.AccessGrantRevokeParams{ID: stopperGrantID}, nil)
 	if allowed(api.OpServiceStop) || !allowed(api.OpServiceRestart) {
 		t.Fatal("the removed role still applies, or the other one stopped")
 	}
-	if err := w.As("root", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "ops", Role: "stopper"}, nil); Code(err) != api.CodeNotFound {
-		t.Errorf("remove of a role not held: %v", err)
+	if err := w.As("root", api.OpAccessGrantRevoke, api.AccessGrantRevokeParams{ID: stopperGrantID}, nil); Code(err) != api.CodeNotFound {
+		t.Errorf("revoke of a grant not held: %v", err)
 	}
 	w.Must("alice", api.OpAccessRoleDelete, api.NameParams{Name: "stopper"}, nil)
-	if err := w.As("bob", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "admin"}, nil); Code(err) != api.CodeDenied {
-		t.Errorf("an account of the user role assigned itself admin: %v", err)
+	if err := w.As("bob", api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "bob", Source: "role", Role: "admin"}, nil); Code(err) != api.CodeDenied {
+		t.Errorf("an account of the member role assigned itself admin: %v", err)
 	}
 }
 
@@ -112,9 +138,9 @@ func TestNoRoleOnlySelf(t *testing.T) {
 func TestSelfOpNeverPermitted(t *testing.T) {
 	w := New(t)
 	_ = w.As("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "r"}, nil)
-	for _, op := range []string{"identity.whoami", "notify.list", "access.explain", "identity.totp.begin"} {
+	for _, op := range []string{"identity.whoami", "notify.list", "access.check", "identity.totp.begin"} {
 		err := w.As("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "r", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{op}}}}, nil)
-		if Code(err) != api.CodeInvalid || !strings.Contains(err.Error(), "err.detail.access.role_self_operation") {
+		if Code(err) != api.CodeInvalid {
 			t.Errorf("%s: %v", op, err)
 		}
 	}

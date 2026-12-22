@@ -32,12 +32,12 @@ func TestForwardedGrant(t *testing.T) {
 	if err := w.AsWith("bob", acting(api.Grant{}), api.OpStateTarget, api.DescribeParams{Op: api.OpAptInstall, Params: params}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob describes: %v", err)
 	}
-	full := api.Grant{Rule: "builtin/admin", Detail: "admin", Scope: api.ScopeFull}
+	full := api.Grant{Rule: "builtin/admin", Detail: "admin"}
 	if err := w.AsWith("bob", acting(full), api.OpAptInstall, create, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob acts: %v", err)
 	}
 	// a grant needs a scope
-	if err := w.AsWith(ctl, acting(api.Grant{Rule: "x", Scope: "all"}), api.OpAptInstall, create, nil); Code(err) != api.CodeInvalid {
+	if err := w.AsWith(ctl, acting(api.Grant{}), api.OpAptInstall, create, nil); Code(err) != api.CodeInvalid {
 		t.Fatalf("bad scope: %v", err)
 	}
 	if err := w.AsWith(ctl, acting(full), api.OpAptInstall, create, nil); err != nil {

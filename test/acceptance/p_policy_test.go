@@ -22,7 +22,7 @@ func TestP_PolicyRoles(t *testing.T) {
 		t.Fatalf("fixture policy: %+v", pol)
 	}
 	dep := decode[api.AccessRoleResult](t, ok(t, "adm1", "access", "role", "show", deployerRole))
-	if dep.Current == nil || len(dep.Current.Rules) != 1 || !slices.Equal(dep.Current.Rules[0].Selector.Attrs["plain"], []string{"true"}) {
+	if dep.Current == nil || len(dep.Current.Rules) != 1 || len(dep.Current.Rules[0].When) != 1 {
 		t.Fatalf("deployer: %+v", dep)
 	}
 
@@ -46,15 +46,14 @@ func TestP_PolicyRoles(t *testing.T) {
 	}
 	// an edit takes effect on the next request; a stale one is refused;
 	// a rollback publishes the earlier rules again
-	ok(t, "adm1", "access", "role", "create", "bobrole", "--rules", rulesFile("bobrole", "[{\"ops\":[\"service.restart\"],\"selector\":{\"names\":[\"pg1\"]}}]"), "--yes")
-	ok(t, "adm1", "identity", "account", "role", "add", "bob", "bobrole", "--yes")
+	ok(t, "adm1", "access", "role", "create", "bobrole", "--rules", rulesFile("bobrole", `[{"effect":"allow","ops":["service.restart"],"when":[{"eq":{"left":{"ref":"resource.name"},"right":{"str":"pg1"}}}]}]`), "--yes")
+	gr := decode[api.AccessGrantResult](t, ok(t, "adm1", "access", "grant", "create", "--account", "bob", "--source", "role", "--role", "bobrole", "--yes"))
 	ok(t, "bob", "service", "restart", "pg1", "--yes")
 	empty := rulesFile("empty", "[]")
 	ok(t, "adm1", "access", "role", "edit", "bobrole", "--expect-version", "1", "--rules", empty, "--yes")
 	deny(t, api.CodeDenied, "bob", "service", "restart", "pg1", "--yes")
 	deny(t, api.CodeConflict, "adm1", "access", "role", "edit", "bobrole", "--expect-version", "1", "--rules", empty, "--yes")
-	deny(t, api.CodeInvalid, "adm1", "access", "role", "edit", "bobrole", "--expect-version", "2", "--rules", rulesFile("bad", "[{\"ops\":[\"host_user.create\"]}]"), "--yes")
-	deny(t, api.CodeInvalid, "adm1", "access", "role", "edit", "bobrole", "--expect-version", "2", "--rules", rulesFile("sel", "[{\"effect\":\"allow\",\"ops\":[\"service.list\"],\"selector\":{\"attrs\":{\"plain\":[\"true\"]}}}]"), "--yes")
+	deny(t, api.CodeInvalid, "adm1", "access", "role", "edit", "bobrole", "--expect-version", "2", "--rules", rulesFile("bad", `[{"ops":["host_user.create"]}]`), "--yes")
 	ok(t, "adm1", "access", "role", "rollback", "bobrole", "--to", "1", "--expect-version", "2", "--yes")
 	ok(t, "bob", "service", "restart", "pg1", "--yes")
 	if h := decode[api.AccessRoleHistoryResult](t, ok(t, "adm1", "access", "role", "history", "bobrole")); len(h.Versions) != 3 || h.Versions[2].Source != "rollback" || h.Versions[2].Digest != h.Versions[0].Digest {
@@ -62,7 +61,7 @@ func TestP_PolicyRoles(t *testing.T) {
 	}
 	// a role still assigned is not deleted; taken away, it is
 	deny(t, api.CodeConflict, "adm1", "access", "role", "delete", "bobrole", "--yes")
-	ok(t, "adm1", "identity", "account", "role", "remove", "bob", "bobrole", "--yes")
+	ok(t, "adm1", "access", "grant", "revoke", gr.Grant.ID, "--yes")
 	ok(t, "adm1", "access", "role", "delete", "bobrole", "--yes")
 	if who := decode[api.WhoamiResult](t, ok(t, "bob", "identity", "whoami")); !slices.Equal(who.Roles, []string{"member"}) {
 		t.Fatalf("roles after removal: %+v", who)

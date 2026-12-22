@@ -9,7 +9,7 @@ import (
 
 // acting is a forwarded request's account with an admin grant.
 func acting(user, via string) map[string]any {
-	return map[string]any{"account": user, "via": via, "grant": map[string]any{"rule": "builtin/admin", "reason_code": "admin", "detail": "admin", "scope": "full"}}
+	return map[string]any{"account": user, "via": via, "grant": map[string]any{"rule": "builtin/admin", "reason_code": "admin", "detail": "admin"}}
 }
 
 // The control service's link acts for the named account per request; the

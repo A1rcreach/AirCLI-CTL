@@ -141,15 +141,14 @@ func setup() {
 	// through her own custom role; bob holds user.
 	a := filepath.Join(binDir, "airctl")
 	fmt.Print(must(a, "access", "role", "create", "alice", "--note", "acceptance", "--rules",
-		rulesFile("alice", `[{"effect":"allow","ops":["service.*"],"selector":{"attrs":{"plain":["true"]}}}]`), "--yes"))
+		rulesFile("alice", `[{"effect":"allow","ops":["service.*"],"when":[{"eq":{"left":{"ref":"resource.plain"},"right":{"str":"true"}}}]}]`), "--yes"))
 	fmt.Print(must(a, "access", "role", "create", deployerRole, "--note", "acceptance", "--rules",
-		rulesFile(deployerRole, `[{"effect":"allow","ops":["service.start","service.stop","service.restart","service.backup","service.monitor.check"],"selector":{"attrs":{"plain":["true"]}}}]`), "--yes"))
+		rulesFile(deployerRole, `[{"effect":"allow","ops":["service.start","service.stop","service.restart","service.backup","service.monitor.check"],"when":[{"eq":{"left":{"ref":"resource.plain"},"right":{"str":"true"}}}]}]`), "--yes"))
 	for _, acc := range [][]string{{"adm1", "admin"}, {"ops", deployerRole, "member"}, {"alice", "alice", "member"}, {"bob", "member"}} {
-		args := []string{"identity", "account", "create", acc[0], "--host", acc[0], "--yes"}
+		fmt.Print(must(a, "identity", "account", "create", acc[0], "--host", acc[0], "--yes"))
 		for _, r := range acc[1:] {
-			args = append(args, "--role", r)
+			fmt.Print(must(a, "access", "grant", "create", "--account", acc[0], "--source", "role", "--role", r, "--yes"))
 		}
-		fmt.Print(must(append([]string{a}, args...)...))
 	}
 	// the remote user's certificate for the remote CLI entry
 	issueRemoteCert(remoteCertName, remoteClientKey, remoteClientCert)

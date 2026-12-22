@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 21,
-      "loc": 9160
+      "loc": 9193
     },
     {
       "level": 0,
@@ -131,7 +131,7 @@
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
       "loc": 2072,
-      "testLoc": 1024,
+      "testLoc": 1033,
       "files": [
         {
           "name": "admin.go",
@@ -1041,7 +1041,7 @@
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
       "loc": 675,
-      "testLoc": 313,
+      "testLoc": 316,
       "files": [
         {
           "name": "assemble.go",
@@ -1071,7 +1071,7 @@
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
       "loc": 803,
-      "testLoc": 567,
+      "testLoc": 617,
       "files": [
         {
           "name": "archtest.go",
@@ -1437,7 +1437,7 @@
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
       "loc": 4184,
-      "testLoc": 1021,
+      "testLoc": 1068,
       "files": [
         {
           "name": "account.go",
@@ -1628,7 +1628,7 @@
       "module": "control/app",
       "doc": "Package authz is the control plane's sole Policy Decision Point (PDP).",
       "loc": 509,
-      "testLoc": 146,
+      "testLoc": 451,
       "files": [
         {
           "name": "authz.go",
@@ -1722,7 +1722,7 @@
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the host agent with the grant) and write the audit result.",
       "loc": 1080,
-      "testLoc": 184,
+      "testLoc": 331,
       "files": [
         {
           "name": "crop.go",
@@ -1834,7 +1834,7 @@
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
       "loc": 1223,
-      "testLoc": 536,
+      "testLoc": 518,
       "files": [
         {
           "name": "accounts.go",
@@ -2289,7 +2289,7 @@
       "module": "control/app",
       "doc": "Package service is the control service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege grants, kept in ctl.db.",
       "loc": 4351,
-      "testLoc": 729,
+      "testLoc": 760,
       "files": [
         {
           "name": "adopter.go",
@@ -2841,7 +2841,7 @@
       "module": "control/domain",
       "doc": "Package policy is the control service's pure authorization algebra: orthogonal OpMeta, typed Kleene-K3 condition trees, explicit FieldSets, deny-wins Grant evaluation (across multiple touched AttrSets, any matched deny rejects the whole request while allow must satisfy every AttrSet), and polynomial-time attenuation (Covers).",
       "loc": 2207,
-      "testLoc": 335,
+      "testLoc": 554,
       "files": [
         {
           "name": "access.go",
@@ -2877,7 +2877,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 31,
+      "importedBy": 32,
       "x": 31.2,
       "y": 4.2,
       "z": 102
@@ -3541,7 +3541,7 @@
       "module": "host",
       "doc": "Package docker is the Docker runtime: it reads containers and the engine's inventory, and starts and stops containers, through the Engine API (HTTP over the engine's unix socket), never through the docker command.",
       "loc": 5031,
-      "testLoc": 1830,
+      "testLoc": 1910,
       "files": [
         {
           "name": "backend.go",
@@ -3681,7 +3681,7 @@
       "module": "host",
       "doc": "Package kube is the Kubernetes runtime: Deployments, StatefulSets and DaemonSets of the host agent's cluster are services (adopted, never created), through the cluster's REST API with the administrator's kubeconfig (a client certificate or a static token; never client-go, never kubectl, never an exec plugin).",
       "loc": 2466,
-      "testLoc": 393,
+      "testLoc": 453,
       "files": [
         {
           "name": "api.go",
@@ -3875,7 +3875,7 @@
       "module": "host",
       "doc": "Package systemd is the systemd runtime: it reads and acts on a registered service's unit through the Units (D-Bus) and UnitFiles ports it is given.",
       "loc": 832,
-      "testLoc": 467,
+      "testLoc": 508,
       "files": [
         {
           "name": "backend.go",
@@ -4394,7 +4394,7 @@
       "module": "primitive",
       "doc": "Package procfs is the /proc primitive: it reads process identities and TCP listening sockets with their owning processes.",
       "loc": 672,
-      "testLoc": 174,
+      "testLoc": 189,
       "files": [
         {
           "name": "host.go",
@@ -4943,7 +4943,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakedocker is a Docker engine stand-in for tests: the subset of the Engine API airctl uses (_ping, version, info, containers/json, inspect, logs, stats, top, start, stop, restart, pause, unpause, kill, update, rename, create, delete, events, images with pull, tag, delete and prune, networks and volumes with their writes, system/df) on a unix socket, as Docker or as Podman's compatibility layer, with version negotiation, an authorization denial, a failing start, a registry needing a credential and a container recreated under its name injectable.",
-      "loc": 1580,
+      "loc": 1581,
       "testLoc": 0,
       "files": [
         {
@@ -4956,7 +4956,7 @@
         },
         {
           "name": "fakedocker.go",
-          "loc": 684
+          "loc": 685
         },
         {
           "name": "more.go",
@@ -5003,12 +5003,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakekube is a Kubernetes API server stand-in for tests: the subset of the REST API airctl uses (version; Deployments, StatefulSets and DaemonSets with list, get, watch, patch — merge, strategic merge as a merge, JSON patch test/replace — and the scale subresource; ReplicaSets and ControllerRevisions as revisions; pods with logs; HorizontalPodAutoscalers; Services; Ingresses; pod metrics) over TLS on a loopback port, with a client certificate it issues and a kubeconfig it writes.",
-      "loc": 964,
+      "loc": 979,
       "testLoc": 25,
       "files": [
         {
           "name": "fakekube.go",
-          "loc": 904
+          "loc": 919
         },
         {
           "name": "run.go",
@@ -5076,7 +5076,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1665,
+      "loc": 1671,
       "testLoc": 21,
       "files": [
         {
@@ -5101,7 +5101,7 @@
         },
         {
           "name": "host.go",
-          "loc": 186
+          "loc": 192
         },
         {
           "name": "sealer.go",
@@ -5178,8 +5178,8 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 918,
-      "testLoc": 10534,
+      "loc": 929,
+      "testLoc": 11612,
       "files": [
         {
           "name": "audit.go",
@@ -5191,10 +5191,10 @@
         },
         {
           "name": "world.go",
-          "loc": 702
+          "loc": 713
         }
       ],
-      "imports": 33,
+      "imports": 34,
       "importedBy": 0,
       "x": 63,
       "y": 39.8,
@@ -8417,6 +8417,10 @@
     },
     {
       "from": "internal/testkit/world",
+      "to": "internal/control/domain/policy"
+    },
+    {
+      "from": "internal/testkit/world",
       "to": "internal/control/port"
     },
     {
@@ -8534,9 +8538,9 @@
   ],
   "stats": {
     "packages": 168,
-    "loc": 101045,
-    "testLoc": 35225,
-    "edges": 779,
+    "loc": 101078,
+    "testLoc": 37292,
+    "edges": 780,
     "violations": 0,
     "unassigned": 0
   }

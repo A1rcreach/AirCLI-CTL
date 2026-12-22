@@ -27,9 +27,6 @@ func fresh(t *testing.T) *DB {
 	return s
 }
 
-// A fresh database presets the built-in roles only (no operator seed):
-// admin without versions, user at version 1, its managed template; no
-// assignment.
 func TestFreshDBHasNoCustomRoles(t *testing.T) {
 	s := fresh(t)
 	if err := s.Read(context.Background(), func(tx port.Tx) error {
@@ -40,7 +37,7 @@ func TestFreshDBHasNoCustomRoles(t *testing.T) {
 		}
 		v, err := tx.Version(policy.RoleMember, 1)
 		if err != nil || v.Source != policy.SourceManaged || v.Digest != policy.Digest(policy.MemberTemplate()) || v.TemplateDigest != v.Digest {
-			t.Errorf("user version 1 %+v %v", v, err)
+			t.Errorf("member version 1 %+v %v", v, err)
 		}
 		if vs, err := tx.Versions(policy.RoleAdmin); err != nil || len(vs) != 0 {
 			t.Errorf("admin versions %v %v", vs, err)
@@ -55,10 +52,6 @@ func TestFreshDBHasNoCustomRoles(t *testing.T) {
 	}
 }
 
-// A version is written once: the repository has no way to change or
-// delete one, the database refuses an update, and a change appends a
-// version and moves the pointer. Deleting a custom role takes its
-// versions along.
 func TestVersionsImmutable(t *testing.T) {
 	rt := reflect.TypeFor[port.PolicyRepo]()
 	for i := 0; i < rt.NumMethod(); i++ {
@@ -122,9 +115,7 @@ func TestVersionsImmutable(t *testing.T) {
 	})
 }
 
-// Assignments: unique per account and role, sorted, and deleted with the
-// account.
-func TestAssignments(t *testing.T) {
+func TestRoleGrantsAndCascade(t *testing.T) {
 	s := fresh(t)
 	ctx := context.Background()
 	if err := s.Write(ctx, func(tx port.Tx) error {
@@ -134,26 +125,27 @@ func TestAssignments(t *testing.T) {
 		if err := tx.CreateRole(policy.Role{Name: "stopper", CreatedBy: "a", CreatedAt: 1}, policy.Version{Role: "stopper", Version: 1, Source: policy.SourceEdit, CreatedBy: "a", CreatedAt: 1}); err != nil {
 			return err
 		}
-		if err := tx.Assign("ops", "nosuchrole"); err == nil {
+		if err := tx.PutAccessGrant(policy.Grant{ID: "g-bad", Account: "ops", Source: policy.GrantRole, Role: "nosuchrole", CreatedBy: "root", CreatedAt: 1}); err == nil {
 			t.Error("assigned a role that does not exist")
 		}
-		for _, r := range []string{"stopper", "member"} {
-			if err := tx.Assign("ops", r); err != nil {
-				return err
-			}
+		if err := tx.PutAccessGrant(policy.Grant{ID: "g1", Account: "ops", Source: policy.GrantRole, Role: "stopper", CreatedBy: "root", CreatedAt: 1}); err != nil {
+			return err
 		}
-		if err := tx.Assign("ops", "member"); fault.KindOf(err) != fault.Conflict {
-			t.Errorf("second assign: %v", err)
+		if err := tx.PutAccessGrant(policy.Grant{ID: "g2", Account: "ops", Source: policy.GrantRole, Role: "member", CreatedBy: "root", CreatedAt: 2}); err != nil {
+			return err
 		}
-		if err := tx.Assign("ghost", "member"); err == nil {
+		if err := tx.PutAccessGrant(policy.Grant{ID: "g3", Account: "ops", Source: policy.GrantRole, Role: "member", CreatedBy: "root", CreatedAt: 3}); fault.KindOf(err) != fault.Conflict {
+			t.Errorf("duplicate role grant: %v", err)
+		}
+		if err := tx.PutAccessGrant(policy.Grant{ID: "g4", Account: "ghost", Source: policy.GrantRole, Role: "member", CreatedBy: "root", CreatedAt: 3}); err == nil {
 			t.Error("assigned a role to no account")
 		}
-		if err := tx.Unassign("ops", "nope"); fault.KindOf(err) != fault.NotFound {
-			t.Errorf("unassign of a role not held: %v", err)
+		if err := tx.DeleteAccessGrant("nope"); fault.KindOf(err) != fault.NotFound {
+			t.Errorf("delete nonexistent grant: %v", err)
 		}
-		roles, err := tx.RolesOf("ops")
-		if err != nil || len(roles) != 2 || roles[0] != "member" || roles[1] != "stopper" {
-			t.Errorf("roles of ops %v %v", roles, err)
+		held, err := tx.Assignments()
+		if err != nil || len(held["ops"]) != 2 || held["ops"][0] != "member" || held["ops"][1] != "stopper" {
+			t.Errorf("assignments of ops %v %v", held, err)
 		}
 		holders, err := tx.RoleHolders("stopper")
 		if err != nil || len(holders) != 1 || holders[0] != "ops" {
@@ -166,6 +158,61 @@ func TestAssignments(t *testing.T) {
 	_ = s.Read(ctx, func(tx port.Tx) error {
 		if held, err := tx.Assignments(); err != nil || len(held) != 0 {
 			t.Errorf("assignments outlived the account: %v %v", held, err)
+		}
+		return nil
+	})
+}
+
+func TestDeleteExpiredGrantsBumpsRevision(t *testing.T) {
+	s := fresh(t)
+	ctx := context.Background()
+	var revBefore, revAfter int64
+	if err := s.Write(ctx, func(tx port.Tx) error {
+		if err := tx.PutAccount(port.Account{User: "alice", CreatedAt: 1, UpdatedAt: 1}); err != nil {
+			return err
+		}
+		if err := tx.PutAccessGrant(policy.Grant{
+			ID: "temp-1", Account: "alice", Source: policy.GrantTemporary,
+			Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{"service.list"}}},
+			NotBefore: 100, NotAfter: 200, CreatedBy: "root", CreatedAt: 100,
+		}); err != nil {
+			return err
+		}
+		if err := tx.PutAccessGrant(policy.Grant{
+			ID: "direct-1", Account: "alice", Source: policy.GrantDirect,
+			Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{"service.status"}}},
+			CreatedBy: "root", CreatedAt: 100,
+		}); err != nil {
+			return err
+		}
+		var err error
+		revBefore, err = tx.AuthzRevision()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var deleted int64
+	if err := s.Write(ctx, func(tx port.Tx) error {
+		var err error
+		deleted, err = tx.DeleteExpiredGrants(200)
+		if err != nil {
+			return err
+		}
+		revAfter, err = tx.AuthzRevision()
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 1 {
+		t.Fatalf("expected 1 expired grant deleted, got %d", deleted)
+	}
+	if revAfter <= revBefore {
+		t.Fatalf("expected authz_revision to advance after expiry deletion: before=%d after=%d", revBefore, revAfter)
+	}
+	_ = s.Read(ctx, func(tx port.Tx) error {
+		gs, err := tx.GrantsOf("alice")
+		if err != nil || len(gs) != 1 || gs[0].ID != "direct-1" {
+			t.Fatalf("expected only direct-1 to remain, got %+v err=%v", gs, err)
 		}
 		return nil
 	})

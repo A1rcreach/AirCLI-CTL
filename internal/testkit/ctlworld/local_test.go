@@ -14,6 +14,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -60,7 +61,8 @@ func TestCTLLocalSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := &audit.Log{Store: wiring.View(db, wiring.AuditRepo), Clock: clock{}}
-	disp := &dispatch.Dispatcher{Ops: ops, Authz: allowUID{}, Audit: log}
+	pdp := &authz.Policy{Store: allowUIDRepo{}, Clock: clock{}, Metas: probeMetas{}}
+	disp := &dispatch.Dispatcher{Ops: ops, PDP: pdp, Audit: log}
 	me := uint32(os.Getuid())
 	res := fixedResolver{uid: me}
 	path := filepath.Join(t.TempDir(), "ctl.sock")
@@ -118,11 +120,18 @@ func (f fixedResolver) ResolveUID(_ context.Context, uid uint32) (module.Caller,
 	return module.Caller{User: f.name(), Via: "cli"}, nil
 }
 
-type allowUID struct{}
+type allowUIDRepo struct{}
 
-func (allowUID) Authorize(context.Context, module.Caller, api.Op, policy.Class, policy.Resource) (policy.Decision, error) {
-	return policy.Decision{Allow: true, Rule: "test", Scope: policy.ScopeFull}, nil
+func (r allowUIDRepo) Read(_ context.Context, fn func(authz.Repo) error) error  { return fn(r) }
+func (r allowUIDRepo) Write(_ context.Context, fn func(authz.Repo) error) error { return fn(r) }
+func (allowUIDRepo) AuthzRevision() (int64, error)                              { return 1, nil }
+func (allowUIDRepo) Account(u string) (port.Account, error)                     { return port.Account{User: u}, nil }
+func (allowUIDRepo) GrantsOf(u string) ([]policy.Grant, error) {
+	return []policy.Grant{{ID: "g-admin", Account: u, Source: policy.GrantRole, Role: policy.RoleAdmin}}, nil
 }
+func (allowUIDRepo) Current([]string) ([]policy.Version, error) { return nil, nil }
+func (allowUIDRepo) GroupsOf(string) ([]string, error)          { return nil, nil }
+func (allowUIDRepo) AttrsOf(string) (map[string]string, error)  { return nil, nil }
 
 func dial(t *testing.T, path string, r api.Request) api.Response {
 	t.Helper()
@@ -144,5 +153,3 @@ func dial(t *testing.T, path string, r api.Request) api.Response {
 	}
 	return out
 }
-
-func (allowUID) Revision(context.Context) (int64, error) { return 0, nil }

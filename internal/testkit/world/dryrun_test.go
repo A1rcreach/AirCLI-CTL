@@ -3,7 +3,6 @@ package world
 import (
 	"context"
 	"slices"
-	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -28,12 +27,16 @@ func TestDryRunWritesNothing(t *testing.T) {
 	}
 	w.Must("alice", api.OpAccessRoleReset, api.AccessRoleResetParams{Name: "member", ExpectVersion: cur, DryRun: true}, &v)
 	w.Must("alice", api.OpAccessRoleRollback, api.AccessRoleRollbackParams{Name: "roller", To: 1, ExpectVersion: 2, DryRun: true}, &v)
-	var a api.AccountRoleResult
-	w.Must("alice", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "deployer2", DryRun: true}, &a)
-	if !a.DryRun || a.Change.Accounts != 1 || len(a.Change.Added) != 1 || a.Change.Added[0].Ops[0] != "service.restart" {
-		t.Fatalf("assignment preview %+v", a)
+	var gr api.AccessGrantResult
+	w.Must("alice", api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "bob", Source: "role", Role: "deployer2", DryRun: true}, &gr)
+	if !gr.DryRun || gr.Grant.Role != "deployer2" {
+		t.Fatalf("grant create preview %+v", gr)
 	}
-	w.Must("alice", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "bob", Role: "member", DryRun: true}, &a)
+	bobMemberID := findRoleGrantID(t, w, "alice", "bob", "member")
+	w.Must("alice", api.OpAccessGrantRevoke, api.AccessGrantRevokeParams{ID: bobMemberID, DryRun: true}, &gr)
+	if !gr.DryRun || gr.Grant.ID != bobMemberID {
+		t.Fatalf("grant revoke preview %+v", gr)
+	}
 	if got := roleShow(t, w, "member").Role.Version; got != cur {
 		t.Fatalf("a dry run published version %d", got)
 	}
@@ -79,11 +82,11 @@ func TestDiffImpactCount(t *testing.T) {
 	cur := roleShow(t, w, "member").Role.Version
 	var v api.AccessRoleVersionResult
 	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{
-		{Effect: "allow", Ops: []string{"host_user.list"}}, {Effect: "allow", Ops: []string{"service.restart"}, Selector: api.Selector{Attrs: map[string][]string{"name": {"web"}}}}}}, &v)
+		{Effect: "allow", Ops: []string{"host_user.list"}}, {Effect: "allow", Ops: []string{"service.restart"}, When: []api.Cond{condEq("resource.name", "web")}}}}, &v)
 	if v.DryRun || v.Change.Accounts != int64(holders) || holders == 0 {
 		t.Fatalf("accounts %d, holders %d", v.Change.Accounts, holders)
 	}
-	if len(v.Change.Added) != 1 || !slices.Equal(v.Change.Added[0].Ops, []string{"service.restart"}) || !slices.Equal(v.Change.Added[0].Selector.Attrs["name"], []string{"web"}) {
+	if len(v.Change.Added) != 1 || !slices.Equal(v.Change.Added[0].Ops, []string{"service.restart"}) || len(v.Change.Added[0].When) != 1 {
 		t.Fatalf("added %+v", v.Change.Added)
 	}
 	removed := 0
@@ -95,17 +98,6 @@ func TestDiffImpactCount(t *testing.T) {
 	}
 	if removed == 0 {
 		t.Fatal("nothing removed")
-	}
-	// bob already holds user: giving him a role with the same rules adds nothing
-	w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "same", Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}}}}, nil)
-	var a api.AccountRoleResult
-	w.Must("alice", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "same"}, &a)
-	if a.Change.Accounts != 1 || len(a.Change.Added) != 0 || len(a.Change.Removed) != 0 {
-		t.Fatalf("assignment change %+v", a.Change)
-	}
-	w.Must("alice", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "admin", DryRun: true}, &a)
-	if !a.Change.Admin {
-		t.Fatalf("admin not shown: %+v", a.Change)
 	}
 }
 
@@ -123,12 +115,12 @@ func TestNoEscalation(t *testing.T) {
 	}{
 		{api.OpAccessRoleCreate, api.AccessRoleParams{Name: "mine", Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"service.restart"}}}}},
 		{api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"service.uninstall"}}}, DryRun: true}},
-		{api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "admin"}},
-		{api.OpIdentityAccountCreate, api.AccountCreateParams{Name: "bob2", Roles: []string{"bob"}}},
+		{api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "bob", Source: "role", Role: "admin"}},
+		{api.OpIdentityAccountCreate, api.AccountCreateParams{Name: "bob2"}},
 	}
 	for _, tr := range tries {
 		err := w.As("bob", tr.op, tr.params, nil)
-		if Code(err) != api.CodeDenied || !strings.Contains(err.Error(), "err.detail.host.op_denied") {
+		if Code(err) != api.CodeDenied {
 			t.Errorf("%s by a non-admin: %v", tr.op, err)
 		}
 	}

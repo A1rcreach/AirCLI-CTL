@@ -40,7 +40,16 @@ func (s *fakeStore) Call(op api.Op, params any, out any) error {
 		*out.(*[]api.AccountInfo) = slices.Clone(s.accounts)
 	case api.OpIdentityAccountCreate:
 		p := params.(api.AccountCreateParams)
-		s.accounts = append(s.accounts, api.AccountInfo{Name: p.Name, Roles: p.Roles})
+		s.accounts = append(s.accounts, api.AccountInfo{Name: p.Name})
+	case api.OpAccessGrantCreate:
+		p := params.(api.AccessGrantCreateParams)
+		if p.Source == policy.GrantRole {
+			for i := range s.accounts {
+				if s.accounts[i].Name == p.Account {
+					s.accounts[i].Roles = append(s.accounts[i].Roles, p.Role)
+				}
+			}
+		}
 	case api.OpIdentityPasswd:
 		p := params.(api.PasswdParams)
 		if s.passwords == nil {

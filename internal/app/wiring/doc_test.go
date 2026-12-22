@@ -35,7 +35,7 @@ func opTableDoc(defs map[string]module.OpDef, wire func(op string) (params any, 
 		if sensitive {
 			effect = strings.TrimSpace(effect + " 敏感")
 		}
-		b.WriteString("| `" + op + "` | " + d.Class.String() + " | " + effect + " | `{" + strings.Join(jsonFields(reflect.TypeOf(p).Elem()), ", ") + "}` |\n")
+		b.WriteString("| `" + op + "` | " + d.Meta.Mode.String() + " | " + effect + " | `{" + strings.Join(jsonFields(reflect.TypeOf(p).Elem()), ", ") + "}` |\n")
 	}
 	return b.String()
 }

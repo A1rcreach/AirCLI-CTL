@@ -77,12 +77,27 @@ func TestFakeProc(t *testing.T) {
 	}
 	got := map[string]bool{}
 	for _, l := range ls {
-		got[strconv.Itoa(l.Port)+"/"+strconv.Itoa(int(l.PID))+"/"+l.Unit] = true
+		got[strconv.Itoa(l.Port)+"/"+strconv.Itoa(int(l.PID))+"/"+l.Unit+"/"+l.Cgroup+"/"+l.Comm] = true
 	}
-	for _, w := range []string{"8080/42/web.service", "8080/7/session-1.scope", "8081/0/"} {
+	for _, w := range []string{"8080/42/web.service//system.slice/web.service/we b) (x)", "8080/7/session-1.scope//user.slice/user-0.slice/session-1.scope/other", "8081/0///"} {
 		if !got[w] {
 			t.Errorf("missing listener %s in %v", w, ls)
 		}
+	}
+	// Missing both net/tcp and net/tcp6 must return an error, never empty slice.
+	empty := &Proc{Root: t.TempDir()}
+	if _, err := empty.Listeners(); err == nil {
+		t.Fatal("expected error when net/tcp and net/tcp6 are both missing")
+	}
+	if _, err := empty.Listening(); err == nil {
+		t.Fatal("expected Listening error when net/tcp and net/tcp6 are both missing")
+	}
+	// IPv4-only proc (net/tcp present, net/tcp6 absent) must still succeed.
+	ipv4Dir := t.TempDir()
+	write(t, ipv4Dir+"/net/tcp", tcpHeader+
+		"   0: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 111 1\n")
+	if ipv4Ports, err := (&Proc{Root: ipv4Dir}).Listening(); err != nil || len(ipv4Ports) != 1 || ipv4Ports[0] != 8080 {
+		t.Fatalf("IPv4-only Listening: ports=%v err=%v", ipv4Ports, err)
 	}
 }
 

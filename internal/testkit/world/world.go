@@ -52,6 +52,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/linkca"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	dgateway "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
+	ctlpolicy "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
@@ -407,7 +408,14 @@ func (w *World) Account(name, role, host string) {
 		if err := tx.PutAccount(a); err != nil || role == "" {
 			return err
 		}
-		return tx.Assign(name, role)
+		return tx.PutAccessGrant(ctlpolicy.Grant{
+			ID:        "grant-" + name + "-" + role,
+			Account:   name,
+			Source:    ctlpolicy.GrantRole,
+			Role:      role,
+			CreatedBy: "root",
+			CreatedAt: hostfake.Start.Unix(),
+		})
 	}); err != nil {
 		w.T.Fatal(err)
 	}
@@ -663,7 +671,14 @@ func Code(err error) api.Code {
 // convenience: bob is given it (on top of user).
 func (w *World) Permit(role string, ops ...string) {
 	w.T.Helper()
-	rule := api.RoleRule{Effect: "allow", Ops: ops, Selector: api.Selector{Attrs: map[string][]string{"plain": {"true"}}}}
+	plainTrue := "true"
+	rule := api.RoleRule{
+		Effect: "allow",
+		Ops:    ops,
+		When: []api.Cond{
+			{Eq: &api.Cmp{Left: api.Expr{Ref: "resource.plain"}, Right: api.Expr{Str: &plainTrue}}},
+		},
+	}
 	var cur api.AccessRoleResult
 	if err := w.As("alice", api.OpAccessRoleShow, api.NameParams{Name: role}, &cur); Code(err) == api.CodeNotFound {
 		w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: role, Note: "test", Rules: []api.RoleRule{rule}}, nil)
@@ -671,7 +686,7 @@ func (w *World) Permit(role string, ops ...string) {
 		w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: role, ExpectVersion: cur.Role.Version, Rules: append(cur.Current.Rules, rule)}, nil)
 	}
 	if role == "bob" {
-		if err := w.As("root", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "bob"}, nil); err != nil && Code(err) != api.CodeConflict {
+		if err := w.As("root", api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "bob", Source: ctlpolicy.GrantRole, Role: "bob"}, nil); err != nil && Code(err) != api.CodeConflict {
 			w.T.Fatal(err)
 		}
 	}

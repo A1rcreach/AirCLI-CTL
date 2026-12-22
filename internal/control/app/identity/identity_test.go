@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"fmt"
-	"slices"
 	"testing"
 	"time"
 
@@ -29,7 +28,7 @@ func (d hosts) User(name string) (port.HostUser, error) {
 	if u, ok := d.users[name]; ok {
 		return u, nil
 	}
-	return port.HostUser{}, fault.User(fault.NotFound, "err.detail.cert.no_user", nil, "no user")
+	return port.HostUser{}, fault.New(fault.NotFound, "no user")
 }
 
 type store struct{ s port.Store }
@@ -46,16 +45,6 @@ type plain struct{}
 
 func (plain) Hash(p string) (string, error) { return "plain:" + p, nil }
 func (plain) Verify(h, p string) bool       { return h == "plain:"+p }
-
-// roles knows the built-in roles and "deployer".
-type roles struct{}
-
-func (roles) RoleExists(_ context.Context, n string) error {
-	if policy.BuiltinRole(n) || n == "deployer" {
-		return nil
-	}
-	return fault.User(fault.NotFound, "err.detail.identity.no_role", map[string]string{"role": fmt.Sprint(n)}, "no role %s", n)
-}
 
 // testSettings are run-time settings a test changes directly.
 type testSettings struct{ v map[setting.Key]int64 }
@@ -74,7 +63,7 @@ func (s *testSettings) set(k setting.Key, v int64) {
 	s.v[k] = v
 }
 
-var admin = module.Grant{Decision: policy.Decision{Allow: true, Scope: policy.ScopeFull}}
+var admin = module.Grant{Decision: policy.Decision{Allow: true}}
 
 // newModule has accounts alice (admin, host alice uid 1000), bob (user,
 // host bob uid 1001) and carol (deployer, unbound).
@@ -92,11 +81,11 @@ func newModule(t *testing.T) (*Module, *hostfake.Clock) {
 		t.Fatal(err)
 	}
 	m := &Module{Env: module.Env{Clock: clk, IDs: &hostfake.IDs{}}, Store: store{db}, Hosts: dir, Passwords: plain{},
-		Roles: roles{}, ServiceUID: 900, Sessions: Sessions{TTL: time.Hour},
+		ServiceUID: 900, Sessions: Sessions{TTL: time.Hour},
 		Values: &testSettings{}, Sealer: &hostfake.Sealer{}, Decoy: "plain:decoy"}
 	ctx := context.Background()
 	root := RootCaller()
-	for _, a := range []api.AccountCreateParams{{Name: "alice", Roles: []string{"admin"}, Host: "alice"}, {Name: "bob", Roles: []string{"member"}, Host: "bob"}, {Name: "carol", Roles: []string{"deployer"}}} {
+	for _, a := range []api.AccountCreateParams{{Name: "alice", Host: "alice"}, {Name: "bob", Host: "bob"}, {Name: "carol"}} {
 		if _, err := m.accountCreate(&module.Call{Ctx: ctx, Caller: root, Grant: admin, Params: &a}); err != nil {
 			t.Fatal(err)
 		}
@@ -119,13 +108,13 @@ func named(ctx context.Context, name string, params any) *module.Call {
 func TestResolve(t *testing.T) {
 	m, _ := newModule(t)
 	ctx := context.Background()
-	if s, err := m.ResolveUID(ctx, 0); err != nil || s.User != "root" || !slices.Equal(s.Roles, []string{policy.RoleAdmin}) {
+	if s, err := m.ResolveUID(ctx, 0); err != nil || s.User != "root" {
 		t.Fatalf("root: %+v %v", s, err)
 	}
 	if s, err := m.ResolveUID(ctx, 900); err == nil {
 		t.Fatalf("the control service's own uid resolved: %+v", s)
 	}
-	if s, err := m.ResolveUID(ctx, 1001); err != nil || s.User != "bob" || !slices.Equal(s.Roles, []string{"member"}) || s.Host != "bob" {
+	if s, err := m.ResolveUID(ctx, 1001); err != nil || s.User != "bob" || s.Host != "bob" {
 		t.Fatalf("bob: %+v %v", s, err)
 	}
 	if _, err := m.ResolveUID(ctx, 1003); err == nil {
@@ -143,11 +132,8 @@ func TestResolve(t *testing.T) {
 	if _, err := m.bind(named(ctx, "carol", &api.AccountBindParams{Name: "carol", Host: "root"})); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("root bound: %v", err)
 	}
-	if _, err := m.accountCreate(named(ctx, "root", &api.AccountCreateParams{Name: "root", Roles: []string{"admin"}})); fault.KindOf(err) != fault.Invalid {
+	if _, err := m.accountCreate(named(ctx, "root", &api.AccountCreateParams{Name: "root"})); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("reserved name: %v", err)
-	}
-	if _, err := m.accountCreate(named(ctx, "eve", &api.AccountCreateParams{Name: "eve", Roles: []string{"ghost"}})); fault.KindOf(err) != fault.NotFound {
-		t.Fatalf("unknown role: %v", err)
 	}
 }
 
@@ -181,7 +167,7 @@ func TestLoginAndRepresent(t *testing.T) {
 	}
 	lr := res.(api.LoginResult)
 	s, err := m.Bearer(ctx, lr.Token, did.CTLService, "web")
-	if err != nil || s.User != "carol" || !slices.Equal(s.Roles, []string{"deployer"}) || s.Delegate != did.CTLService || s.Via != "web" {
+	if err != nil || s.User != "carol" || s.Delegate != did.CTLService || s.Via != "web" {
 		t.Fatalf("represent: %+v %v", s, err)
 	}
 	if _, err := m.login(call(ctx, module.Caller{Via: ViaCLI}, &api.LoginParams{Account: "carol", Password: "long enough password"})); fault.KindOf(err) != fault.Denied {
@@ -279,7 +265,7 @@ func TestTOTPBindLoginAndRemove(t *testing.T) {
 		t.Fatalf("removed without code: %v", err)
 	}
 	admin := &module.Call{Ctx: ctx, Caller: alice, Params: &api.TOTPDisableParams{Account: "alice"},
-		Grant: module.Grant{Decision: policy.Decision{Allow: true, Scope: policy.ScopeFull}}}
+		Grant: module.Grant{Decision: policy.Decision{Allow: true}}}
 	if _, err := m.totpDisable(admin); err != nil {
 		t.Fatal(err)
 	}
@@ -320,10 +306,6 @@ func TestLockoutDefaults(t *testing.T) {
 	if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: pw})); err != nil {
 		t.Fatalf("new password did not lift the lock: %v", err)
 	}
-}
-
-func (roles) Change(_, _ []policy.Rule, accounts int64) api.RoleChange {
-	return api.RoleChange{Accounts: accounts}
 }
 
 // TestLockoutHotReload: a changed lockout setting applies to the next

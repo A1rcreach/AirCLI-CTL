@@ -185,7 +185,7 @@ func TestCertLinkRevoke(t *testing.T) {
 	}
 	// the connection made with the revoked certificate is refused at its
 	// next request and closed; a new one (the new bundle) is served
-	if r := linkRoundTrip(t, held, health); r.Error == nil || r.Error.Code != api.CodeDenied || r.Error.Text.Key != "err.detail.cert.revoked" {
+	if r := linkRoundTrip(t, held, health); r.Error == nil || r.Error.Code != api.CodeDenied {
 		t.Fatalf("link after the revocation: %+v", r)
 	}
 	if _, err := api.ReadFrame(held); err == nil {

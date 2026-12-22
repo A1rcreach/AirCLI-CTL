@@ -415,6 +415,20 @@ func (s *Server) object(w *Workload) map[string]any {
 	return map[string]any{"metadata": md, "spec": spec, "status": status}
 }
 
+// PodUID returns the deterministic UID assigned to the i-th made-up pod of a workload.
+func PodUID(namespace, name string, i int) string {
+	sum := sha256.Sum256([]byte("pod:" + namespace + "/" + name + "/" + strconv.Itoa(i)))
+	h := hex.EncodeToString(sum[:])
+	return h[:8] + "-" + h[8:12] + "-" + h[12:16] + "-" + h[16:20] + "-" + h[20:32]
+}
+
+// PodContainerID returns the deterministic 64-hex container ID assigned to a
+// container in the i-th made-up pod of a workload.
+func PodContainerID(namespace, name string, i int, container string) string {
+	sum := sha256.Sum256([]byte("ctr:" + namespace + "/" + name + "/" + strconv.Itoa(i) + "/" + container))
+	return hex.EncodeToString(sum[:])
+}
+
 // pods are the made-up pods of a workload.
 func (s *Server) pods(w *Workload) []map[string]any {
 	t := s.template(w)
@@ -423,7 +437,8 @@ func (s *Server) pods(w *Workload) []map[string]any {
 		name := w.Name + "-" + hash(w.Template)[:5] + "-" + strconv.Itoa(i)
 		var cs, specCs []any
 		for _, c := range containers(t) {
-			st := map[string]any{"name": c, "ready": !w.CrashLoop, "restartCount": 0, "state": map[string]any{"running": map[string]any{}}}
+			cid := "containerd://" + PodContainerID(w.Namespace, w.Name, i, c)
+			st := map[string]any{"name": c, "containerID": cid, "ready": !w.CrashLoop, "restartCount": 0, "state": map[string]any{"running": map[string]any{}}}
 			if w.CrashLoop {
 				st["restartCount"] = 5
 				st["state"] = map[string]any{"waiting": map[string]any{"reason": "CrashLoopBackOff"}}
@@ -433,7 +448,7 @@ func (s *Server) pods(w *Workload) []map[string]any {
 		}
 		phase := "Running"
 		out = append(out, map[string]any{
-			"metadata": map[string]any{"name": name, "namespace": w.Namespace, "labels": podLabels(t),
+			"metadata": map[string]any{"name": name, "namespace": w.Namespace, "uid": PodUID(w.Namespace, w.Name, i), "labels": podLabels(t),
 				"ownerReferences": []any{map[string]any{"kind": "ReplicaSet", "name": w.Name, "uid": w.UID}}},
 			"spec":   map[string]any{"nodeName": "node1", "containers": specCs},
 			"status": map[string]any{"phase": phase, "podIP": "10.42.0." + strconv.Itoa(10+i), "startTime": "2026-01-01T00:00:00Z", "containerStatuses": cs}})

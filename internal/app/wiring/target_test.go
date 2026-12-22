@@ -27,8 +27,8 @@ func TestTablesTargetFit(t *testing.T) {
 		}
 	}
 	_, err := tables([]module.OpDef{
-		{Op: some, Class: access.AdminOnly, Effect: module.Read, Resource: module.NoResource, Handler: handler},
-		{Op: none, Class: access.AdminOnly, Effect: module.Read, Resource: loader, Handler: handler},
+		{Op: some, Meta: access.OpMeta{Mode: access.ModeAuthorized}, Effect: module.Read, Resource: module.NoResource, Handler: handler},
+		{Op: none, Meta: access.OpMeta{Mode: access.ModeAuthorized}, Effect: module.Read, Resource: loader, Handler: handler},
 	})
 	if err == nil {
 		t.Fatal("tables accepted misfitting loaders")

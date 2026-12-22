@@ -27,7 +27,7 @@ func TestAuditRecordsRoleVersions(t *testing.T) {
 	if len(got) != 2 {
 		t.Fatalf("intents %+v", got)
 	}
-	for i, want := range []string{"role", "admin-required"} {
+	for i, want := range []string{"role", "no-rule"} {
 		r := got[i]
 		slices.Sort(r.Roles)
 		if r.ReasonCode != want || !slices.Equal(r.Roles, held) || r.AuthzRevision != rev {
@@ -37,7 +37,7 @@ func TestAuditRecordsRoleVersions(t *testing.T) {
 	var ex api.AccessExplainResult
 	w.Must("alice", api.OpAccessExplain, api.AccessExplainParams{Account: "bob", Op: "access.show"}, &ex)
 	slices.Sort(ex.Decision.Roles)
-	if ex.Decision.ReasonCode != "admin-required" || !slices.Equal(ex.Decision.Roles, held) || ex.Decision.AuthzRevision != rev {
+	if ex.Decision.ReasonCode != "no-rule" || !slices.Equal(ex.Decision.Roles, held) || ex.Decision.AuthzRevision != rev {
 		t.Fatalf("explain %+v", ex.Decision)
 	}
 }

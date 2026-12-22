@@ -41,7 +41,7 @@ func TestTypeTable(t *testing.T) {
 	if (sample{quiet: "unexported"}).quiet == "" {
 		t.Fatal("unreachable")
 	}
-	tr := &translator{types: map[string][]Field{}}
+	tr := &translator{types: map[string][]Field{}, visiting: map[string]bool{}}
 	got, err := tr.of(reflect.TypeFor[*sample]())
 	if err != nil || got.Kind != "ref" || got.Ref != "apigen_sample" {
 		t.Fatalf("sample = %+v, %v", got, err)

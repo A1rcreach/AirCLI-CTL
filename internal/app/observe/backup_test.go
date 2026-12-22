@@ -23,7 +23,7 @@ func TestBackupReadAndStage(t *testing.T) {
 	for _, d := range m.Ops() {
 		switch d.Op {
 		case api.OpStateBackupStage:
-			if d.Class != access.Internal || !d.Effect.Write() {
+			if d.Meta.Mode != access.ModeInternal || !d.Effect.Write() {
 				t.Fatalf("stage op class/effect %+v", d)
 			}
 			stage = d.Handler

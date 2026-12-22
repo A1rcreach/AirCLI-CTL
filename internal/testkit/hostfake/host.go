@@ -32,8 +32,9 @@ func (p *Ports) Listening() ([]int, error) { return p.Open, nil }
 
 // Procs is a fake /proc: the main processes of fake units plus Listen.
 type Procs struct {
-	Units  *Units
-	Listen []spi.Listener
+	Units     *Units
+	Listen    []spi.Listener
+	ListenErr error
 	// Extra are processes outside fake units; Links their (and units')
 	// exe/cwd/fd paths.
 	Extra []spi.ProcessInfo
@@ -78,8 +79,13 @@ func (p *Procs) Process(pid uint32) (spi.ProcessInfo, error) {
 	return pi, nil
 }
 
-// Listeners returns Listen.
-func (p *Procs) Listeners() ([]spi.Listener, error) { return p.Listen, nil }
+// Listeners returns Listen, or ListenErr if set.
+func (p *Procs) Listeners() ([]spi.Listener, error) {
+	if p.ListenErr != nil {
+		return nil, p.ListenErr
+	}
+	return p.Listen, nil
+}
 
 // Snapshot returns Snaps[pid] (its ProcessInfo is the Extra entry).
 func (p *Procs) Snapshot(pid uint32) (spi.ProcessSnapshot, error) {

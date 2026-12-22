@@ -1,7 +1,6 @@
 package world
 
 import (
-	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -36,7 +35,7 @@ func TestPolicyMatrix(t *testing.T) {
 	// ops operates plain services through a custom role an administrator
 	// created (no role is preset)
 	w.Permit("deployer", "service.start", "service.stop", "service.restart", "service.backup", "service.monitor.check")
-	w.Must("root", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "ops", Role: "deployer"}, nil)
+	grantRole(t, w, "root", "ops", "deployer")
 
 	type row struct {
 		user string
@@ -46,8 +45,8 @@ func TestPolicyMatrix(t *testing.T) {
 		rule string
 	}
 	rows := []row{
-		{"alice", api.OpServiceStop, "web", "", "builtin/admin"},
-		{"root", api.OpServiceStop, "web", "", "builtin/admin"},
+		{"alice", api.OpServiceStop, "web", "", "role/admin"},
+		{"root", api.OpServiceStop, "web", "", "builtin/root"},
 		{"ops", api.OpServiceStop, "web", "", "role/deployer@1"},
 		{"ops", api.OpServiceStart, "web", "", "role/deployer@1"},
 		{"ops", api.OpServiceRestart, "web", "", "role/deployer@1"},
@@ -90,7 +89,7 @@ func TestPolicyMatrix(t *testing.T) {
 		t.Fatalf("removed rule still works: %v", err)
 	}
 	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "bob", ExpectVersion: 2, Rules: []api.RoleRule{
-		{Effect: "allow", Ops: []string{"service.stop"}, Selector: api.Selector{Attrs: map[string][]string{"name": {"priv"}}}}}}, nil)
+		{Effect: "allow", Ops: []string{"service.stop"}, When: []api.Cond{condEq("resource.name", "priv")}}}}, nil)
 	if ex := explain(t, w, "alice", "bob", "service.stop", "priv"); !ex.Decision.Allow || ex.Decision.Rule != "role/bob@3" {
 		t.Fatalf("rule without plain_only: %+v", ex)
 	}
@@ -105,14 +104,19 @@ func TestPolicyRuleValidation(t *testing.T) {
 	edit := func(as, role string, rules ...api.RoleRule) error {
 		return w.As(as, api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: role, ExpectVersion: 1, Rules: rules}, nil)
 	}
-	for _, ops := range [][]string{{"host_user.create"}, {"access.role.edit"}, {"reconcile.correct"}, {"service.run_as.grant"}, {"*"}, {"user.*"}} {
+	for _, ops := range [][]string{{"identity.whoami"}, {"reconcile.correct"}, {"*"}, {"user.*"}} {
 		if err := edit("alice", "bob", api.RoleRule{Effect: "allow", Ops: ops}); Code(err) != api.CodeInvalid {
 			t.Errorf("rule %v: %v", ops, err)
 		}
 	}
-	// a public read in a rule with a selector
-	if err := edit("alice", "bob", api.RoleRule{Effect: "allow", Ops: []string{"service.stop", "service.list"}, Selector: api.Selector{Attrs: map[string][]string{"plain": {"true"}}}}); Code(err) != api.CodeInvalid || !strings.Contains(err.Error(), "err.detail.access.role_public_read_selector") {
-		t.Errorf("public read with a selector: %v", err)
+	// ModeAuthorized operations, including ExplicitOnly ones, may enter a custom role by exact name
+	if err := edit("alice", "bob", api.RoleRule{Effect: "allow", Ops: []string{"host_user.create", "access.role.edit", "service.run_as.grant"}}); err != nil {
+		t.Errorf("delegable admin operations: %v", err)
+	}
+	// a public read may carry a condition
+	if err := w.As("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "bob", ExpectVersion: 2, Rules: []api.RoleRule{
+		{Effect: "allow", Ops: []string{"service.stop", "service.list"}, When: []api.Cond{condEq("resource.plain", "true")}}}}, nil); err != nil {
+		t.Errorf("public read with a condition: %v", err)
 	}
 	if err := edit("alice", "nosuchrole", api.RoleRule{Effect: "allow", Ops: []string{"service.stop"}}); Code(err) != api.CodeNotFound {
 		t.Errorf("rules for a missing role: %v", err)
@@ -131,7 +135,7 @@ func TestPolicyRuleValidation(t *testing.T) {
 	var pol api.AccessResult
 	w.Must("alice", api.OpAccessShow, api.Empty{}, &pol)
 	// no custom role is preset: only the built-in ones and bob's own
-	if len(pol.Roles) != 3 || pol.Roles[1].Version != 1 || pol.Roles[2].Name != "bob" || pol.Roles[2].Version != 1 {
+	if len(pol.Roles) != 3 || pol.Roles[1].Version != 1 || pol.Roles[2].Name != "bob" || pol.Roles[2].Version != 3 {
 		t.Errorf("roles %+v", pol.Roles)
 	}
 }
@@ -142,7 +146,7 @@ func TestRuleCoversProposedService(t *testing.T) {
 	w := New(t)
 	w.Permit("bob", "service.create", "service.install")
 	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "bob", ExpectVersion: 1, Rules: []api.RoleRule{
-		{Effect: "allow", Ops: []string{"service.create", "service.install"}, Selector: api.Selector{Attrs: map[string][]string{"home": {"services"}, "plain": {"true"}}}}}}, nil)
+		{Effect: "allow", Ops: []string{"service.create", "service.install"}, When: []api.Cond{condEq("resource.home", "services"), condEq("resource.plain", "true")}}}}, nil)
 	if err := create(w, "bob", "mine", nil); err != nil {
 		t.Fatalf("permitted create: %v", err)
 	}

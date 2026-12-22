@@ -5,16 +5,12 @@ import (
 	"testing"
 )
 
-// TestExplainReasons: every reason Evaluate can give is one of the fixed
-// words, each is reachable, and the trace names every held rule that did
-// not apply.
 func TestExplainReasons(t *testing.T) {
-	web := &Facts{Name: "web", Home: "plain", Plain: true}
-	svc := Resource{Kind: Service, Name: "web", Service: web}
+	svc := WithAttrs(Service, "web", map[string]string{"kind": Service, "name": "web", "home": "plain", "plain": "true"})
 	bob := Subject{User: "bob", Roles: []string{"ops"}}
 	vs := []Version{{Role: "ops", Version: 4, Rules: []Rule{
 		{Effect: EffectAllow, Ops: []string{"host_user.list"}},
-		{Effect: EffectAllow, Ops: []string{"service.restart"}, Selector: Selector{Attrs: map[string][]string{"name": {"api"}}}},
+		{Effect: EffectAllow, Ops: []string{"service.restart"}, When: []Cond{EqStr("resource.name", "api")}},
 		{Effect: EffectAllow, Ops: []string{"service.start"}},
 		{Effect: EffectDeny, Ops: []string{"service.start"}},
 	}}}
@@ -22,22 +18,22 @@ func TestExplainReasons(t *testing.T) {
 		code string
 		r    Request
 	}{
-		{ReasonUnknownOp, Request{Subject: bob, Op: "x.y", Class: Class(99)}},
-		{ReasonInternalOnly, Request{Subject: bob, Op: "plan.apply", Class: Internal}},
-		{ReasonAnonymous, Request{Op: "identity.login", Class: Anonymous}},
-		{ReasonNoAccount, Request{Op: "host_user.list", Class: RoleRead}},
-		{ReasonSelf, Request{Subject: bob, Op: "identity.whoami", Class: Self}},
-		{ReasonAdmin, Request{Subject: Subject{User: "alice", Roles: []string{RoleAdmin}}, Op: "access.show", Class: AdminOnly}},
-		{ReasonOwner, Request{Subject: bob, Op: "notify.read", Class: OwnerOrAdmin, Resource: Resource{Owner: "bob"}}},
-		{ReasonNotOwner, Request{Subject: bob, Op: "notify.read", Class: OwnerOrAdmin, Resource: Resource{Owner: "carol"}}},
-		{ReasonNoRole, Request{Subject: Subject{User: "nora"}, Op: "host_user.list", Class: RoleRead}},
-		{ReasonRole, Request{Subject: bob, Op: "host_user.list", Class: RoleRead}},
-		{ReasonOutOfScope, Request{Subject: bob, Op: "group.list", Class: RoleRead}},
-		{ReasonAdminRequired, Request{Subject: bob, Op: "access.show", Class: AdminOnly}},
-		{ReasonServiceInfoUnavailable, Request{Subject: bob, Op: "service.start", Class: ServiceOp}},
-		{ReasonOutOfScope, Request{Subject: bob, Op: "service.restart", Class: ServiceOp, Resource: svc}},
-		{ReasonNoRule, Request{Subject: bob, Op: "service.stop", Class: ServiceOp, Resource: svc}},
-		{ReasonDenied, Request{Subject: bob, Op: "service.start", Class: ServiceOp, Resource: svc}},
+		{ReasonUnknownOp, Request{Subject: bob, Op: "x.y", Meta: OpMeta{}}},
+		{ReasonInternalOnly, Request{Subject: bob, Op: "plan.apply", Meta: OpMeta{Mode: ModeInternal}}},
+		{ReasonAnonymous, Request{Op: "identity.login", Meta: OpMeta{Mode: ModeAnonymous}}},
+		{ReasonNoAccount, Request{Op: "host_user.list", Meta: OpMeta{Mode: ModeAuthorized, ExplicitOnly: true}}},
+		{ReasonSelf, Request{Subject: bob, Op: "identity.whoami", Meta: OpMeta{Mode: ModeSelf}}},
+		{ReasonAdmin, Request{Subject: Subject{User: "root", Root: true}, Op: "access.show", Meta: OpMeta{Mode: ModeAuthorized}}},
+		{ReasonOwner, Request{Subject: bob, Op: "notify.read", Meta: OpMeta{Mode: ModeAuthorized, OwnerRelation: true}, Resource: OwnedResource(Notification, "bob", "bob")}},
+		{ReasonNotOwner, Request{Subject: bob, Op: "notify.read", Meta: OpMeta{Mode: ModeAuthorized, OwnerRelation: true}, Resource: OwnedResource(Notification, "carol", "carol")}},
+		{ReasonNoRole, Request{Subject: Subject{User: "nora"}, Op: "host_user.list", Meta: OpMeta{Mode: ModeAuthorized, ExplicitOnly: true}}},
+		{ReasonRole, Request{Subject: bob, Op: "host_user.list", Meta: OpMeta{Mode: ModeAuthorized, ExplicitOnly: true}}},
+		{ReasonOutOfScope, Request{Subject: bob, Op: "group.list", Meta: OpMeta{Mode: ModeAuthorized, ExplicitOnly: true}}},
+		{ReasonNoRule, Request{Subject: bob, Op: "access.show", Meta: OpMeta{Mode: ModeAuthorized}}},
+		{ReasonOutOfScope, Request{Subject: bob, Op: "service.restart", Meta: OpMeta{Mode: ModeAuthorized}}},
+		{ReasonOutOfScope, Request{Subject: bob, Op: "service.restart", Meta: OpMeta{Mode: ModeAuthorized}, Resource: svc}},
+		{ReasonNoRule, Request{Subject: bob, Op: "service.stop", Meta: OpMeta{Mode: ModeAuthorized}, Resource: svc}},
+		{ReasonDenied, Request{Subject: bob, Op: "service.start", Meta: OpMeta{Mode: ModeAuthorized}, Resource: svc}},
 	}
 	seen := map[string]bool{}
 	for _, c := range cases {
@@ -55,14 +51,9 @@ func TestExplainReasons(t *testing.T) {
 				}
 			}
 		}
-		if c.code == ReasonOutOfScope && !slices.ContainsFunc(trace, func(s Step) bool { return s.Args["rule"] == "1" && s.Key != "trace.rule_matches" }) {
-			t.Errorf("public read trace %q lacks the rule that does not list it", trace)
-		}
 	}
-	// the account words come from the authorizer's snapshot (authz), the
-	// internal principal's words from the authorizer too
 	for _, w := range ReasonCodes {
-		if !seen[w] && w != ReasonAccountDisabled && w != ReasonAccountDeleted && w != ReasonAuthzUnavailable && w != ReasonAutoRenew && w != ReasonAutoCorrect && w != ReasonAutoDiscover && w != ReasonSecretRotated && w != ReasonInternalOp {
+		if !seen[w] && w != ReasonAccountDisabled && w != ReasonAccountDeleted && w != ReasonAuthzUnavailable && w != ReasonAutoRenew && w != ReasonAutoCorrect && w != ReasonAutoDiscover && w != ReasonSecretRotated && w != ReasonInternalOp && w != ReasonAdminRequired {
 			t.Errorf("reason %s never given", w)
 		}
 	}

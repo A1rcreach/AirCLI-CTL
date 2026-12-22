@@ -74,7 +74,7 @@ func TestCapabilities(t *testing.T) {
 			t.Errorf("%s: %+v", op, v)
 		}
 	}
-	w.Must("alice", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "bob", Role: "member"}, nil)
+	revokeRole(t, w, "alice", "bob", "member")
 	bob := capabilities(t, w, "bob")
 	if len(bob.Caller.Roles) != 0 || bob.AuthzRevision <= admin.AuthzRevision {
 		t.Fatalf("bob without roles: %+v at %d (before %d)", bob.Caller, bob.AuthzRevision, admin.AuthzRevision)
@@ -82,11 +82,11 @@ func TestCapabilities(t *testing.T) {
 	for op, v := range bob.Ops {
 		d, local := w.CTL.Dispatcher.Ops[api.Op(op)]
 		switch {
-		case local && (d.Class == policy.Self || d.Class == policy.Anonymous):
+		case local && (d.Meta.Mode == policy.ModeSelf || d.Meta.Mode == policy.ModeAnonymous):
 			if !v.Allow {
-				t.Errorf("bob denied %s of class %s: %s", op, d.Class, v.ReasonCode)
+				t.Errorf("bob denied %s of mode %s: %s", op, d.Meta.Mode, v.ReasonCode)
 			}
-		case local && d.Class == policy.OwnerOrAdmin:
+		case local && d.Meta.OwnerRelation:
 			// his own resource (the caller's by default) or none named
 		case v.Allow:
 			t.Errorf("bob without roles allowed %s", op)
@@ -117,7 +117,7 @@ func dispatched(w *World, c ctlmodule.Caller, op api.Op, params any) bool {
 func TestOneDecision(t *testing.T) {
 	w := New(t)
 	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "web", Ref: sdRef("web.service")}, nil)
-	w.Must("alice", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "ops", Role: "member"}, nil)
+	revokeRole(t, w, "alice", "ops", "member")
 	resources := []string{"", "nothing-here", "web", "bob", "alice"}
 	var ops []api.Op
 	for op := range api.Ops {
@@ -128,7 +128,7 @@ func TestOneDecision(t *testing.T) {
 	for _, u := range []string{"alice", "bob", "ops"} {
 		var who api.WhoamiResult
 		w.Must(u, api.OpIdentityWhoami, api.Empty{}, &who)
-		callers[u] = ctlmodule.Caller{UID: who.UID, User: who.Account, Roles: who.Roles, Host: who.Host, Via: "cli"}
+		callers[u] = ctlmodule.Caller{UID: who.UID, User: who.Account, Host: who.Host, Via: "cli"}
 	}
 	for _, u := range []string{"alice", "bob", "ops"} {
 		caps := capabilities(t, w, u)
@@ -217,7 +217,7 @@ func TestCheckLimits(t *testing.T) {
 	}
 	w.CTL.Dispatcher.WebReadOnly = true
 	defer func() { w.CTL.Dispatcher.WebReadOnly = false }()
-	web := ctlmodule.Caller{User: "bob", Roles: []string{"member"}, Host: "bob", Via: "web"}
+	web := ctlmodule.Caller{User: "bob", Host: "bob", Via: "web"}
 	for _, op := range []api.Op{api.OpAccessCapabilities, api.OpAccessCheck} {
 		if !dispatched(w, web, op, api.AccessCheckParams{}) {
 			t.Errorf("%s refused in the read-only mode", op)
@@ -340,13 +340,28 @@ func TestSessions(t *testing.T) {
 func TestRevisionGrows(t *testing.T) {
 	w := New(t)
 	rev := capabilities(t, w, "alice").AuthzRevision
+	w.Must("alice", api.OpIdentityAccountCreate, api.AccountCreateParams{Name: "carol"}, nil)
+	var gr api.AccessGrantResult
+	for _, step := range []struct {
+		op     api.Op
+		params any
+		out    any
+	}{
+		{api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "carol", Source: policy.GrantRole, Role: "member"}, nil},
+		{api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "carol", Source: policy.GrantRole, Role: "admin"}, &gr},
+	} {
+		w.Must("alice", step.op, step.params, step.out)
+		next := capabilities(t, w, "alice").AuthzRevision
+		if next <= rev {
+			t.Errorf("%s left the revision at %d", step.op, next)
+		}
+		rev = next
+	}
 	for _, step := range []struct {
 		op     api.Op
 		params any
 	}{
-		{api.OpIdentityAccountCreate, api.AccountCreateParams{Name: "carol", Roles: []string{"member"}}},
-		{api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "carol", Role: "admin"}},
-		{api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "carol", Role: "admin"}},
+		{api.OpAccessGrantRevoke, api.AccessGrantRevokeParams{ID: gr.Grant.ID}},
 		{api.OpIdentityAccountDisable, api.NameParams{Name: "carol"}},
 		{api.OpIdentityAccountEnable, api.NameParams{Name: "carol"}},
 		{api.OpIdentityAccountDelete, api.NameParams{Name: "carol"}},

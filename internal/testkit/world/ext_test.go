@@ -66,7 +66,7 @@ func TestDockerExtensions(t *testing.T) {
 	}
 	var show api.ServiceShowResult
 	w.Must("alice", api.OpServiceShow, api.NameParams{Name: "web"}, &show)
-	if caps := show.Info.Capabilities; caps == nil || caps.Ext[api.ExtDockerUnpause].OK || caps.Ext[api.ExtDockerUnpause].Reason.Key == "" || !caps.Ext[api.ExtDockerPause].OK || len(caps.Panels) == 0 {
+	if caps := show.Info.Capabilities; caps == nil || caps.Ext[api.ExtDockerCreate].OK || caps.Ext[api.ExtDockerCreate].Reason.Key != "" || !caps.Ext[api.ExtDockerPause].OK || len(caps.Panels) == 0 {
 		t.Fatalf("capabilities: %+v", caps)
 	}
 
@@ -213,17 +213,16 @@ func TestDockerImagePull(t *testing.T) {
 	}
 }
 
-// Every extension operation the contract generates has the class its
-// descriptor means: a service read is a public read; a service write a
-// service operation (click), a high-danger one admin only (hold); every
-// runtime-scope one admin only. A role may grant a service's extension
-// writes with the prefix wildcard, which never reaches the admin-only
-// ones; a plan holding a final extension beside another step is refused.
+// Every extension operation the contract generates is ModeAuthorized.
+// DangerHigh selects held confirmation; it does not mark the operation
+// ExplicitOnly. A service-scope extension write, including purge, remains
+// in the registered-service family and may be granted by prefix wildcard.
+// A plan holding a final extension beside another step is refused.
 func TestExtensionClasses(t *testing.T) {
 	w := New(t)
-	classes := map[string]policy.Class{}
+	metas := map[string]policy.OpMeta{}
 	for op, d := range w.CTL.Dispatcher.Ops {
-		classes[string(op)] = d.Class
+		metas[string(op)] = d.Meta
 	}
 	n := 0
 	for _, d := range api.Extensions {
@@ -235,32 +234,26 @@ func TestExtensionClasses(t *testing.T) {
 			continue
 		}
 		n++
-		want, confirm := policy.RoleRead, api.ConfirmNone
+		confirm := api.ConfirmNone
 		switch {
-		case d.Scope == api.ExtScopeRuntime && !d.Write():
-			want = policy.AdminOnly
-		case d.Raw:
-			want = policy.ServiceOp
 		case d.Write() && d.Danger == api.DangerHigh:
-			want, confirm = policy.AdminOnly, api.ConfirmCritical
-		case d.Write() && d.Scope == api.ExtScopeRuntime:
-			want, confirm = policy.AdminOnly, api.ConfirmStandard
+			confirm = api.ConfirmCritical
 		case d.Write():
-			want, confirm = policy.ServiceOp, api.ConfirmStandard
+			confirm = api.ConfirmStandard
 		}
-		if !ok || def.Class != want || def.Confirm != confirm {
-			t.Errorf("%s: %v %s %s, want %s %s", d.Op(), ok, def.Class, def.Confirm, want, confirm)
+		if !ok || def.Meta.Mode != policy.ModeAuthorized || def.Meta.ExplicitOnly || def.Confirm != confirm {
+			t.Errorf("%s: %v %+v %s, want authorized wildcard-coverable %s", d.Op(), ok, def.Meta, def.Confirm, confirm)
 		}
 	}
 	if n == 0 {
 		t.Fatal("no extension operations")
 	}
-	rule := policy.Rule{Effect: policy.EffectAllow, Ops: []string{"service.ext.docker.*"}, Selector: policy.Selector{Attrs: map[string][]string{"name": {"web"}}}}
-	if err := policy.CheckRules(classes, []policy.Rule{rule}); err != nil {
+	rule := policy.Rule{Effect: policy.EffectAllow, Ops: []string{"service.ext.docker.*"}, When: []policy.Cond{policy.EqStr("resource.name", "web")}}
+	if err := policy.CheckRules(metas, []policy.Rule{rule}, nil); err != nil {
 		t.Fatalf("a wildcard of extension writes: %v", err)
 	}
-	if !rule.CoversOp("service.ext.docker.pause") || !rule.CoversOp("service.ext.docker.purge") || classes["service.ext.docker.purge"] != policy.AdminOnly {
-		t.Fatal("the wildcard covers the extension operations; the admin-only ones stay admin only by class")
+	if !rule.CoversOp("service.ext.docker.pause") || !rule.CoversOp("service.ext.docker.purge") || metas["service.ext.docker.purge"].Mode != policy.ModeAuthorized {
+		t.Fatal("the wildcard covers the extension operations")
 	}
 
 	w.StartDocker(dockerState(), fakedocker.Options{})

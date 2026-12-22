@@ -30,6 +30,7 @@ import (
 type Container struct {
 	ID, Name, Image, ImageID string
 	Status, Health           string // created|running|…; starting|healthy|unhealthy
+	PID                      uint32
 	User                     string
 	ExitCode, RestartCount   int
 	Tty                      bool
@@ -471,7 +472,7 @@ func inspect(c Container, root string) map[string]any {
 	for _, m := range c.Mounts {
 		mounts = append(mounts, map[string]any{"Type": m.Type, "Name": m.Name, "Source": m.Source, "Destination": m.Destination, "RW": m.RW})
 	}
-	state := map[string]any{"Status": c.Status, "Running": c.Status == "running", "ExitCode": c.ExitCode, "OOMKilled": false,
+	state := map[string]any{"Status": c.Status, "Running": c.Status == "running", "Pid": c.PID, "ExitCode": c.ExitCode, "OOMKilled": false,
 		"StartedAt": "2026-12-01T00:00:00.000000000Z"}
 	if c.Health != "" {
 		state["Health"] = map[string]any{"Status": c.Health, "FailingStreak": 0}

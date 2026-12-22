@@ -27,7 +27,7 @@ func webEntry(t *testing.T, w *World) string {
 	t.Helper()
 	var n atomic.Int64
 	srv := httptest.NewServer(&ctlserver.Server{AllowedHosts: []string{webHost}, Dispatch: w.CTL.Dispatcher.Dispatch, Bearer: w.CTL.Identity.Bearer,
-		Revision: w.CTL.Dispatcher.Authz.Revision, NewID: func() string { return fmt.Sprintf("web-%d", n.Add(1)) }})
+		Revision: w.CTL.Dispatcher.PDP.Revision, NewID: func() string { return fmt.Sprintf("web-%d", n.Add(1)) }})
 	t.Cleanup(srv.Close)
 	return srv.URL
 }

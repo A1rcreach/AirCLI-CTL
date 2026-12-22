@@ -19,7 +19,8 @@ import (
 var highRisk = []string{
 	"cert.delete", "cert.channel.revoke", "cert.remote_cli.revoke", "gateway.apply", "gateway.site.delete",
 	"group.delete", "group.member.remove",
-	"identity.account.bind", "identity.account.delete", "identity.account.disable", "identity.account.role.add", "identity.account.role.remove", "identity.account.unbind",
+	"identity.account.bind", "identity.account.delete", "identity.account.disable", "identity.account.unbind",
+	"identity.group.delete",
 	"identity.session.revoke_all",
 	"jit.grant.request", "jit.grant.revoke",
 	"access.grant.create", "access.grant.revoke",
@@ -56,7 +57,7 @@ func TestConfirmTable(t *testing.T) {
 	// plane's declare it in their definitions
 	for op, def := range w.App.Ops {
 		c := api.Ops[op].Confirm
-		check(string(op), c == api.ConfirmCritical, def.Effect.Write() && def.Class != access.Internal, c != api.ConfirmNone)
+		check(string(op), c == api.ConfirmCritical, def.Effect.Write() && def.Meta.Mode != access.ModeInternal, c != api.ConfirmNone)
 	}
 	for op, def := range w.CTL.Dispatcher.Ops {
 		check(string(op), def.Confirm == api.ConfirmCritical, def.Effect == ctlmodule.Write, def.Confirm != api.ConfirmNone)
@@ -75,7 +76,7 @@ func TestConfirmTable(t *testing.T) {
 // need no confirmation and stay allowed in the read-only mode.
 func TestReadOnlyWebOnly(t *testing.T) {
 	w := New(t)
-	admin := ctlmodule.Caller{User: "alice", Roles: []string{"admin"}, Via: "web"}
+	admin := ctlmodule.Caller{User: "alice", Via: "web"}
 	call := func(op api.Op, params, confirm string) *api.Error {
 		var last api.Response
 		w.CTL.Dispatcher.Dispatch(context.Background(), admin, "rid", api.Request{ID: "1", Op: op, Params: []byte(params), Confirm: confirm, Contract: w.CTL.Dispatcher.Contract}, func(r api.Response) bool {

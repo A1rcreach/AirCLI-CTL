@@ -58,13 +58,13 @@ func setup(t *testing.T, uid uint32) *fixture {
 	st := store{f.store, &f.fail}
 	f.d = &Dispatcher{Audit: st, Resolver: Peers{CTLUID: ctlUID, CTLUser: "airctl-ctl"}, Clock: &hostfake.Clock{}, IDs: &hostfake.IDs{},
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil))}
-	pub, r := access.RoleRead, module.Read
+	auth, r := access.OpMeta{Mode: access.ModeAuthorized}, module.Read
 	f.d.defs = map[api.Op]module.OpDef{
-		api.OpIdentityWhoami: {Op: api.OpIdentityWhoami, Class: pub, Effect: r, Resource: module.NoResource, Handler: func(c *module.Call) (any, error) {
+		api.OpIdentityWhoami: {Op: api.OpIdentityWhoami, Meta: auth, Effect: r, Resource: module.NoResource, Handler: func(c *module.Call) (any, error) {
 			f.calls++
 			return api.WhoamiResult{UID: c.Subject.UID, Account: c.Subject.User}, nil
 		}},
-		api.OpSystemEvents: {Op: api.OpSystemEvents, Class: pub, Effect: r, Resource: module.NoResource, Handler: func(c *module.Call) (any, error) {
+		api.OpSystemEvents: {Op: api.OpSystemEvents, Meta: auth, Effect: r, Resource: module.NoResource, Handler: func(c *module.Call) (any, error) {
 			for i := 1; i <= 3; i++ {
 				if err := c.Emit([]api.Event{{Seq: int64(i)}}); err != nil {
 					return nil, err
@@ -72,12 +72,12 @@ func setup(t *testing.T, uid uint32) *fixture {
 			}
 			return []api.Event{}, nil
 		}},
-		api.OpAuditExecVerify: {Op: api.OpAuditExecVerify, Class: access.AdminOnly, Effect: r, Resource: module.SystemResource, Handler: func(*module.Call) (any, error) {
+		api.OpAuditExecVerify: {Op: api.OpAuditExecVerify, Meta: auth, Effect: r, Resource: module.SystemResource, Handler: func(*module.Call) (any, error) {
 			f.calls++
 			return api.AuditVerifyResult{}, nil
 		}},
-		api.OpSystemHealth: {Op: api.OpSystemHealth, Class: pub, Effect: r, Resource: module.NoResource, Handler: func(*module.Call) (any, error) { panic("boom") }},
-		api.OpSystemStatus: {Op: api.OpSystemStatus, Class: pub, Effect: r, Handler: func(*module.Call) (any, error) { return nil, nil },
+		api.OpSystemHealth: {Op: api.OpSystemHealth, Meta: auth, Effect: r, Resource: module.NoResource, Handler: func(*module.Call) (any, error) { panic("boom") }},
+		api.OpSystemStatus: {Op: api.OpSystemStatus, Meta: auth, Effect: r, Handler: func(*module.Call) (any, error) { return nil, nil },
 			Resource: func(context.Context, access.Subject, any) (access.Resource, error) { panic("loader boom") }},
 	}
 	return f
@@ -188,7 +188,7 @@ func TestStreamAndPanicIsolation(t *testing.T) {
 // leaves exactly an intent and then a result under one request id.
 func TestExecLogFailureRefusesAll(t *testing.T) {
 	f := setup(t, 0)
-	f.d.defs[api.OpServiceMonitorScan] = module.OpDef{Op: api.OpServiceMonitorScan, Class: access.AdminOnly, Effect: module.Local, Resource: module.NoResource,
+	f.d.defs[api.OpServiceMonitorScan] = module.OpDef{Op: api.OpServiceMonitorScan, Meta: access.OpMeta{Mode: access.ModeAuthorized}, Effect: module.Local, Resource: module.NoResource,
 		Handler: func(*module.Call) (any, error) { f.calls++; return api.OpResult{}, nil }}
 	s := session(t, f, 0)
 	f.fail = true

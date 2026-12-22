@@ -670,3 +670,34 @@ func (i *ids) New() string { i.n++; return "id-" + strconv.Itoa(i.n) }
 func (i *ids) Token() string { return i.New() }
 
 func (i *ids) Secret(n int) []byte { return make([]byte, n) }
+
+// TestStatusItemsFilterPortsAcrossJSONRoundTrip verifies that Track B1b
+// preserves attributed listening_ports for both systemd and Docker services
+// across a remote Spoke JSON round-trip while dropping unauthorized and
+// unattributed sockets.
+func TestStatusItemsFilterPortsAcrossJSONRoundTrip(t *testing.T) {
+	orig := api.StatusResult{
+		Services: []api.ServiceInfo{
+			{Name: "pub-sd", Ref: api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: "pub-sd.service"}}, Ports: []int{8080}, ListeningPorts: []int{8081}},
+			{Name: "pub-dk", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "pub-dk"}}, Ports: []int{3000}, ListeningPorts: []int{3000}},
+			{Name: "sec-sd", Ref: api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: "sec-sd.service"}}, Ports: []int{9090}, ListeningPorts: []int{9091}},
+		},
+		Ports: []int{22, 3000, 8081, 9091},
+	}
+	raw, err := json.Marshal(orig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded api.StatusResult
+	if err := json.Unmarshal(raw, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	items := (&Module{}).statusItems()
+	got := items.Keep(decoded, func(name string) bool { return name != "sec-sd" }).(api.StatusResult)
+	if len(got.Services) != 2 {
+		t.Fatalf("expected 2 kept services, got %+v", got.Services)
+	}
+	if !slices.Equal(got.Ports, []int{3000, 8081}) {
+		t.Fatalf("expected ports [3000 8081], got %v", got.Ports)
+	}
+}

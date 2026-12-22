@@ -9,48 +9,50 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 )
 
-// opClasses is the class of every operation a role's rules can name: the
-// host agent's (as it reports them over the link) and the control plane's.
-func opClasses(t *testing.T) map[string]policy.Class {
+// opMetas returns the orthogonal OpMeta of every operation a role's rules can
+// name: both the host agent's and the control plane's.
+func opMetas(t *testing.T) map[string]policy.OpMeta {
 	t.Helper()
 	daemon, err := dwiring.Build(dwiring.Deps{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	classes := map[string]policy.Class{}
+	metas := map[string]policy.OpMeta{}
 	for op, def := range daemon.Ops {
-		c, ok := policy.ParseClass(def.Class.String())
+		m, ok := policy.ParseAuthMode(def.Meta.Mode.String())
 		if !ok {
-			t.Fatalf("daemon op %s: class %s", op, def.Class)
+			t.Fatalf("daemon op %s: auth mode %s", op, def.Meta.Mode)
 		}
-		classes[string(op)] = c
+		metas[string(op)] = policy.OpMeta{
+			Mode:          m,
+			OwnerRelation: def.Meta.OwnerRelation,
+			ExplicitOnly:  def.Meta.ExplicitOnly,
+		}
 	}
 	app, err := wiring.Build(wiring.Deps{LoginDecoy: "archtest"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for op, def := range app.Dispatcher.Ops {
-		classes[string(op)] = def.Class
+		metas[string(op)] = def.Meta
 	}
-	return classes
+	return metas
 }
 
-// TestSelfOpsNeverInRoles: no operation of class self can be put into a
-// role's rules, by name or by a wildcard, checked by the policy layer over
-// the control plane's whole operation table.
+// TestSelfOpsNeverInRoles: no operation of ModeSelf can be put into a role's rules.
 func TestSelfOpsNeverInRoles(t *testing.T) {
-	classes := opClasses(t)
+	metas := opMetas(t)
 	n := 0
-	for op, c := range classes {
-		if c != policy.Self {
+	for op, m := range metas {
+		if m.Mode != policy.ModeSelf {
 			continue
 		}
 		n++
-		if err := policy.CheckRules(classes, []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{op}}}); err == nil {
+		if err := policy.CheckRules(metas, []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{op}}}, nil); err == nil {
 			t.Errorf("self operation %s can be part of a role", op)
 		}
-		if c.Delegable() {
-			t.Errorf("class self is delegable")
+		if m.Delegable() {
+			t.Errorf("ModeSelf is delegable")
 		}
 	}
 	if n == 0 {
@@ -58,28 +60,31 @@ func TestSelfOpsNeverInRoles(t *testing.T) {
 	}
 }
 
-// TestMemberTemplateIsTheRoleReads: the managed template of role member is
-// the explicit list of every public read of the operation table, and
-// nothing else.
-func TestMemberTemplateIsTheRoleReads(t *testing.T) {
-	var reads []string
-	for op, c := range opClasses(t) {
-		if c == policy.RoleRead {
-			reads = append(reads, op)
-		}
-	}
-	slices.Sort(reads)
+// TestMemberTemplateIsValidAndDelegable: every op in MemberTemplate exists, is
+// ModeAuthorized (delegable), and is not ExplicitOnly.
+func TestMemberTemplateIsValidAndDelegable(t *testing.T) {
+	metas := opMetas(t)
 	f := policy.MemberTemplate()
-	if len(f) != 1 || !f[0].Selector.Empty() || !slices.Equal(f[0].Ops, reads) {
-		t.Fatalf("managed template of user %+v, public reads %v", f, reads)
+	if err := policy.CheckRules(metas, f, nil); err != nil {
+		t.Fatalf("member template invalid: %v", err)
+	}
+	for _, r := range f {
+		for _, op := range r.Ops {
+			m, ok := metas[op]
+			if !ok || !m.Delegable() {
+				t.Errorf("member template op %s is not delegable: %+v", op, m)
+			}
+			if m.ExplicitOnly {
+				t.Errorf("member template op %s should not be ExplicitOnly", op)
+			}
+		}
 	}
 }
 
-// opsOf is the operations of a class, sorted.
-func opsOf(classes map[string]policy.Class, want ...policy.Class) []string {
+func opsOf(metas map[string]policy.OpMeta, mode policy.AuthMode) []string {
 	var out []string
-	for op, c := range classes {
-		if slices.Contains(want, c) {
+	for op, m := range metas {
+		if m.Mode == mode {
 			out = append(out, op)
 		}
 	}
@@ -87,8 +92,6 @@ func opsOf(classes map[string]policy.Class, want ...policy.Class) []string {
 	return out
 }
 
-// wildcards are the wildcards a stored rule could carry that match op
-// ("a.*" and "a.b.*" for "a.b.c").
 func wildcards(op string) []string {
 	var out []string
 	for i := range op {
@@ -99,32 +102,79 @@ func wildcards(op string) []string {
 	return out
 }
 
-// TestAdminOnlyNeverInNonAdminRole: no admin-only (or owner-or-admin)
-// operation can be put into a role, by name or wildcard, with or without
-// a selector; and even a stored version that names one (written past the
-// check) never grants it: the class decides first.
-func TestAdminOnlyNeverInNonAdminRole(t *testing.T) {
-	classes := opClasses(t)
-	ops := opsOf(classes, policy.AdminOnly, policy.OwnerOrAdmin)
+// TestAuthorizedOpsMayEnterARole: every ModeAuthorized operation can be written
+// into a custom role by exact name.
+func TestAuthorizedOpsMayEnterARole(t *testing.T) {
+	metas := opMetas(t)
+	ops := opsOf(metas, policy.ModeAuthorized)
 	if len(ops) == 0 {
-		t.Fatal("no admin-only operation in the table")
+		t.Fatal("no authorized operation in the table")
 	}
 	for _, op := range ops {
-		neverGranted(t, classes, op)
+		if err := policy.CheckRules(metas, []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{op}}}, nil); err != nil {
+			t.Errorf("%s cannot be part of a role: %v", op, err)
+		}
 	}
 }
 
-// TestInternalNeverInAnyRole: the control plane's internal operations
-// (internal: sent by the control service itself) are part of no role, user
-// included, and a forged version naming one grants nothing.
+// TestExplicitOnlyNotMatchedByWildcard: ExplicitOnly ops are rejected when
+// matched only via a prefix wildcard.
+func TestExplicitOnlyNotMatchedByWildcard(t *testing.T) {
+	metas := opMetas(t)
+	n := 0
+	for op, m := range metas {
+		if !m.ExplicitOnly {
+			continue
+		}
+		n++
+		for _, wc := range wildcards(op) {
+			g := policy.Grant{ID: "g1", Source: policy.GrantDirect, Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{wc}}}}
+			d, _ := policy.Evaluate(policy.Request{
+				Subject: policy.Subject{User: "bob"},
+				Op:      op,
+				Meta:    m,
+			}, []policy.Grant{g})
+			if d.Allow {
+				t.Errorf("ExplicitOnly op %s matched wildcard %s", op, wc)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("expected at least one ExplicitOnly op")
+	}
+}
+
+// TestAdminTemplateIsTheDelegableOps: the locked template of role admin covers
+// every delegable operation of the operation table.
+func TestAdminTemplateIsTheDelegableOps(t *testing.T) {
+	metas := opMetas(t)
+	var want []string
+	for op, m := range metas {
+		if m.Delegable() {
+			want = append(want, op)
+		}
+	}
+	slices.Sort(want)
+	var got []string
+	for _, r := range policy.AdminTemplate(metas) {
+		got = append(got, r.Ops...)
+	}
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("admin template %v, delegable %v", got, want)
+	}
+}
+
+// TestInternalNeverInAnyRole: internal operations are part of no role, and a
+// forged grant naming one grants nothing.
 func TestInternalNeverInAnyRole(t *testing.T) {
-	classes := opClasses(t)
-	ops := opsOf(classes, policy.Internal)
+	metas := opMetas(t)
+	ops := opsOf(metas, policy.ModeInternal)
 	if len(ops) == 0 {
 		t.Fatal("no internal operation in the table")
 	}
 	for _, op := range ops {
-		neverGranted(t, classes, op)
+		neverGranted(t, metas, op)
 		for _, r := range policy.MemberTemplate() {
 			if r.CoversOp(op) {
 				t.Errorf("the member template covers %s", op)
@@ -133,19 +183,19 @@ func TestInternalNeverInAnyRole(t *testing.T) {
 	}
 }
 
-func neverGranted(t *testing.T, classes map[string]policy.Class, op string) {
+func neverGranted(t *testing.T, metas map[string]policy.OpMeta, op string) {
 	t.Helper()
-	sel := policy.Selector{Attrs: map[string][]string{"name": {"web"}}}
-	for _, r := range []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{op}}, {Effect: policy.EffectAllow, Ops: []string{op}, Selector: sel}} {
-		if err := policy.CheckRules(classes, []policy.Rule{r}); err == nil {
-			t.Errorf("%s (class %s) can be part of a role: %+v", op, classes[op], r)
+	when := []policy.Cond{policy.EqStr("resource.name", "web")}
+	for _, r := range []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{op}}, {Effect: policy.EffectAllow, Ops: []string{op}, When: when}} {
+		if err := policy.CheckRules(metas, []policy.Rule{r}, nil); err == nil {
+			t.Errorf("%s (mode %s) can be part of a role: %+v", op, metas[op].Mode, r)
 		}
 	}
 	forged := []policy.Rule{{Effect: policy.EffectAllow, Ops: append([]string{op}, wildcards(op)...)}}
 	vs := []policy.Version{{Role: "forged", Version: 1, Rules: forged}}
-	res := policy.Resource{Kind: policy.Service, Name: "web", Service: &policy.Facts{Name: "web", Home: "plain", Plain: true}}
-	d, _ := policy.Evaluate(policy.Request{Subject: policy.Subject{User: "bob", Roles: []string{"forged"}}, Op: op, Class: classes[op], Resource: res}, policy.RoleGrants(vs))
+	res := policy.WithAttrs(policy.Service, "web", map[string]string{"kind": policy.Service, "name": "web", "home": "plain", "plain": "true"})
+	d, _ := policy.Evaluate(policy.Request{Subject: policy.Subject{User: "bob", Roles: []string{"forged"}}, Op: op, Meta: metas[op], Resource: res}, policy.RoleGrants(vs))
 	if d.Allow {
-		t.Errorf("a stored rule granted %s (class %s): %+v", op, classes[op], d)
+		t.Errorf("a stored rule granted %s (mode %s): %+v", op, metas[op].Mode, d)
 	}
 }

@@ -521,41 +521,59 @@ func TestCR_CTLAssignmentCrash(t *testing.T) {
 		t.Fatal("no account bob")
 		return false
 	}
+	grantID := func(t *testing.T) string {
+		for _, g := range decode[api.AccessGrantListResult](t, ok(t, "adm1", "access", "grant", "list", "--account", "bob")).Grants {
+			if g.Source == "role" && g.Role == role {
+				return g.ID
+			}
+		}
+		return ""
+	}
 	withCrashCTL(t, func() {
 		q("access", "role", "create", role)
 		defer q("access", "role", "delete", role)
-		defer q("identity", "account", "role", "remove", "bob", role)
-		for _, c := range []struct {
-			verb  string
-			setup string
-		}{{"add", "remove"}, {"remove", "add"}} {
+		defer func() {
+			if id := grantID(t); id != "" {
+				q("access", "grant", "revoke", id)
+			}
+		}()
+		for _, verb := range []string{"create", "revoke"} {
 			for _, point := range []string{"before-commit", "after"} {
-				t.Run(c.verb+"/"+point, func(t *testing.T) {
-					q("identity", "account", "role", c.setup, "bob", role)
+				t.Run(verb+"/"+point, func(t *testing.T) {
+					if verb == "create" {
+						if id := grantID(t); id != "" {
+							q("access", "grant", "revoke", id)
+						}
+					} else if grantID(t) == "" {
+						q("access", "grant", "create", "--account", "bob", "--source", "role", "--role", role)
+					}
 					was := holds(t)
 					head := auditHead(t)
-					if err := os.WriteFile(crashFile, []byte("ctl.assignment:"+point), 0o644); err != nil {
+					if err := os.WriteFile(crashFile, []byte("ctl.policy:"+point), 0o644); err != nil {
 						t.Fatal(err)
 					}
-					r := as("adm1", "identity", "account", "role", c.verb, "bob", role, "--yes")
+					var r result
+					if verb == "create" {
+						r = as("adm1", "access", "grant", "create", "--account", "bob", "--source", "role", "--role", role, "--yes")
+					} else {
+						r = as("adm1", "access", "grant", "revoke", grantID(t), "--yes")
+					}
 					_ = os.Remove(crashFile)
 					if r.Code == 0 {
-						t.Fatalf("role %s succeeded although the control service died at ctl.assignment:%s: %s", c.verb, point, r)
+						t.Fatalf("grant %s succeeded although the control service died at ctl.policy:%s: %s", verb, point, r)
 					}
 					ctlRestart(t)
-					op := string(api.OpIdentityAccountRoleAdd)
-					if c.verb == "remove" {
-						op = string(api.OpIdentityAccountRoleRemove)
+					op := string(api.OpAccessGrantCreate)
+					if verb == "revoke" {
+						op = string(api.OpAccessGrantRevoke)
 					}
 					res := settledResult(t, head, func(d api.DecisionRecord) bool { return d.Op == op && d.Account == "adm1" })
-					// committed in ctl.db: ok without an exec_log seq; not
-					// committed: interrupted
 					if point == "after" && (res.Outcome != "ok" || res.ExecSeq != 0) || point != "after" && res.Code != string(api.CodeInterrupted) {
 						t.Fatalf("settled as %+v", res)
 					}
 					want := was
 					if point == "after" {
-						want = c.verb == "add"
+						want = verb == "create"
 					}
 					if got := holds(t); got != want {
 						t.Fatalf("bob holds %s: %v, want %v (was %v)", role, got, want, was)

@@ -541,6 +541,5 @@ func (m *Module) adoptContainer(c *module.Call, p *api.ServiceAdoptParams) (any,
 	if p.Ref.Kind != string(svc.RuntimeDocker) || p.Ref.Docker == nil || p.Ref.Docker.Name == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.service.container_adoption_names_docker_container", nil, "a container adoption names a docker container")
 	}
-	return m.adoptDocker(c, p, api.DockerRef{Name: p.Ref.Docker.Name, ID: p.Ref.Docker.ID},
-		"service start, stop and restart act on it, service delete releases it (the container stays)")
+	return m.adoptDocker(c, p, api.DockerRef{Name: p.Ref.Docker.Name, ID: p.Ref.Docker.ID}, "result.adopt.container")
 }

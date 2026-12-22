@@ -457,9 +457,6 @@ func (m *Module) totpDisable(c *module.Call) (any, error) {
 	p := c.Params.(*api.TOTPDisableParams)
 	var a port.Account
 	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(p.Account); return err })
-	if errors.Is(err, fault.NotFound) {
-		return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(p.Account)}, "account %s does not exist", p.Account)
-	}
 	if err != nil {
 		return nil, err
 	}
@@ -514,9 +511,6 @@ func (m *Module) passwd(c *module.Call) (any, error) {
 	}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
 		a, err := r.Account(p.Account)
-		if errors.Is(err, fault.NotFound) {
-			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(p.Account)}, "account %s does not exist", p.Account)
-		}
 		if err != nil {
 			return err
 		}

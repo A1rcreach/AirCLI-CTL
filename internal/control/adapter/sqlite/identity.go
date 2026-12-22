@@ -8,6 +8,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // ---- identity ----
@@ -27,7 +28,7 @@ func scanAccount(sc interface{ Scan(...any) error }) (port.Account, error) {
 func (t *txn) Account(user string) (port.Account, error) {
 	a, err := scanAccount(t.tx.QueryRow(`SELECT `+accountCols+` FROM identity_accounts WHERE account=?`, user))
 	if errors.Is(err, sql.ErrNoRows) {
-		return a, fmt.Errorf("account %s: %w", user, fault.NotFound)
+		return a, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": user}, "account %s does not exist", user)
 	}
 	return a, err
 }
@@ -103,8 +104,21 @@ func (t *txn) GroupsOf(account string) ([]string, error) {
 	return t.column(`SELECT group_name FROM identity_group_members WHERE account=? ORDER BY group_name`, account)
 }
 
-func (t *txn) GroupMembers(group string) ([]string, error) {
-	return t.column(`SELECT account FROM identity_group_members WHERE group_name=? ORDER BY account`, group)
+func (t *txn) AllGroupMembers() (map[string][]string, error) {
+	rows, err := t.tx.Query(`SELECT group_name, account FROM identity_group_members ORDER BY group_name, account`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]string{}
+	for rows.Next() {
+		var g, a string
+		if err := rows.Scan(&g, &a); err != nil {
+			return nil, err
+		}
+		out[g] = append(out[g], a)
+	}
+	return out, rows.Err()
 }
 
 func (t *txn) AttrsOf(account string) (map[string]string, error) {
@@ -155,12 +169,25 @@ func (t *txn) DeleteGroup(name string) error {
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("group %s: %w", name, fault.NotFound)
+		return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "group", "name": name}, "group %s does not exist", name)
+	}
+	return nil
+}
+
+func (t *txn) requireGroup(name string) error {
+	var exists int
+	if err := t.tx.QueryRow(`SELECT 1 FROM identity_groups WHERE name=?`, name).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
+		return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "group", "name": name}, "group %s does not exist", name)
+	} else if err != nil {
+		return err
 	}
 	return nil
 }
 
 func (t *txn) AddGroupMember(group, account string) error {
+	if err := t.requireGroup(group); err != nil {
+		return err
+	}
 	_, err := t.exec(`INSERT INTO identity_group_members(group_name,account) VALUES(?,?)`, group, account)
 	if err != nil && isUniqueConstraint(err) {
 		return fault.User(fault.Conflict, "err.detail.store.s_is_already_in_group_s", map[string]string{"account": fmt.Sprint(account), "group": fmt.Sprint(group)}, "%s is already in group %s", account, group)
@@ -169,12 +196,15 @@ func (t *txn) AddGroupMember(group, account string) error {
 }
 
 func (t *txn) RemoveGroupMember(group, account string) error {
+	if err := t.requireGroup(group); err != nil {
+		return err
+	}
 	n, err := t.exec(`DELETE FROM identity_group_members WHERE group_name=? AND account=?`, group, account)
 	if err != nil {
 		return err
 	}
 	if n == 0 {
-		return fmt.Errorf("%s in group %s: %w", account, group, fault.NotFound)
+		return fault.User(fault.NotFound, "err.detail.identity.group_member_not_found", map[string]string{"account": account, "group": group}, "%s is not in group %s", account, group)
 	}
 	return nil
 }
@@ -286,13 +316,13 @@ func scanAPIToken(sc interface{ Scan(...any) error }) (port.APIToken, error) {
 		&t.ExpiresAt, &t.LastUsedAt, &t.RevokedAt, &t.CreatedAt); err != nil {
 		return t, err
 	}
-	if err := json.Unmarshal([]byte(opsJSON), &t.Ops); err != nil {
+	if err := jsonstrict.Decode([]byte(opsJSON), &t.Ops); err != nil {
 		return t, err
 	}
-	if err := json.Unmarshal([]byte(nodesJSON), &t.Nodes); err != nil {
+	if err := jsonstrict.Decode([]byte(nodesJSON), &t.Nodes); err != nil {
 		return t, err
 	}
-	if err := json.Unmarshal([]byte(svcsJSON), &t.Services); err != nil {
+	if err := jsonstrict.Decode([]byte(svcsJSON), &t.Services); err != nil {
 		return t, err
 	}
 	return t, nil

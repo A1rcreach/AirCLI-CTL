@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -108,8 +107,8 @@ func (m *Module) accountCreate(c *module.Call) (any, error) {
 	if err := accountName(p.Name); err != nil {
 		return nil, err
 	}
-	if len(p.Note) > 200 || strings.ContainsAny(p.Note, "\n\r") {
-		return nil, fault.User(fault.Invalid, "err.detail.access.note_one_line_most_200_characters", nil, "note: one line, at most 200 characters")
+	if err := did.ValidNote(p.Note); err != nil {
+		return nil, err
 	}
 	now := m.Env.Now().Unix()
 	a := port.Account{User: p.Name, Note: p.Note, CreatedAt: now, UpdatedAt: now}
@@ -135,9 +134,6 @@ func (m *Module) change(revoke bool, f func(a *port.Account, params any) error) 
 		name := c.Grant.Resource.Name
 		err := m.Store.Write(c.Ctx, func(r Repo) error {
 			a, err := r.Account(name)
-			if errors.Is(err, fault.NotFound) {
-				return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(name)}, "account %s does not exist", name)
-			}
 			if err != nil {
 				return err
 			}

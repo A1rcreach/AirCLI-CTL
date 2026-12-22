@@ -1,8 +1,11 @@
 {
- "result.identity.account_created": "已创建账号 {name}（角色 {held}）；用 identity passwd 设置密码",
+ "result.identity.account_attr_set": "已为 {name} 设置属性 {key}",
  "result.identity.account_created_grant": "已创建账号 {name}；用 identity passwd 设置密码",
- "result.identity.account_created_norole": "已创建账号 {name}（无角色：只能访问自己的资源）；用 identity passwd 设置密码",
  "result.identity.account_updated": "已更新账号 {name}",
+ "result.identity.group_created": "已创建组 {name}",
+ "result.identity.group_deleted": "已删除组 {name}",
+ "result.identity.group_member_added": "已将 {account} 加入组 {group}",
+ "result.identity.group_member_removed": "已将 {account} 移出组 {group}",
  "result.identity.password_set": "已为 {account} 设置密码",
  "result.identity.session_revoked": "已撤销会话 {id}",
  "result.identity.sessions_revoked": "已撤销 {account} 的 {n} 个会话",

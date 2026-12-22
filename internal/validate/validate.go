@@ -21,7 +21,11 @@ var (
 	containerRe   = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$`)
 	containerIDRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	labelRe       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._@:+-]{0,63}$`)
+	attrKeyRe     = regexp.MustCompile(`^[a-z][a-z0-9_.-]{0,63}$`)
 )
+
+// AttrKey reports whether s is a valid custom identity/resource attribute key.
+func AttrKey(s string) bool { return attrKeyRe.MatchString(s) }
 
 // UserName validates a POSIX account or group name.
 func UserName(s, what string) error {

@@ -54,8 +54,8 @@ type IdentityRepo interface {
 	DeleteAccount(user string) error
 	// GroupsOf lists the identity groups an account belongs to, sorted.
 	GroupsOf(account string) ([]string, error)
-	// GroupMembers lists the accounts belonging to group, sorted.
-	GroupMembers(group string) ([]string, error)
+	// AllGroupMembers returns every group's member list, sorted.
+	AllGroupMembers() (map[string][]string, error)
 	// AttrsOf returns the identity attributes of an account.
 	AttrsOf(account string) (map[string]string, error)
 	ListGroups() ([]Group, error)

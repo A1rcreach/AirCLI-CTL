@@ -225,13 +225,6 @@ func (m *Module) roleHistory(c *module.Call) (any, error) {
 	return res, err
 }
 
-func note(n string) error {
-	if len(n) > 200 || strings.ContainsAny(n, "\n\r") {
-		return fault.User(fault.Invalid, "err.detail.access.note_one_line_most_200_characters", nil, "note: one line, at most 200 characters")
-	}
-	return nil
-}
-
 // rules validates and canonicalizes rules written by a caller using the
 // caller-prefetched authorization metadata snapshot.
 func (m *Module) rules(metas map[string]policy.OpMeta, in []api.RoleRule) ([]policy.Rule, error) {
@@ -395,7 +388,7 @@ func (m *Module) roleCreate(c *module.Call) (any, error) {
 	if policy.BuiltinRole(p.Name) {
 		return nil, fault.User(fault.Invalid, "err.detail.access.is_a_built_in_role", map[string]string{"name": fmt.Sprint(p.Name)}, "%s is a built-in role", p.Name)
 	}
-	if err := note(p.Note); err != nil {
+	if err := identity.ValidNote(p.Note); err != nil {
 		return nil, err
 	}
 	metas, err := m.opMetas(c.Ctx)

@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 const (
@@ -111,9 +113,9 @@ func refKind(ref string) (ExprKind, error) {
 		return KindString, nil
 	case ref == "context.now":
 		return KindInt, nil
-	case strings.HasPrefix(ref, "subject.") && len(ref) > len("subject."):
+	case strings.HasPrefix(ref, "subject.") && validate.AttrKey(strings.TrimPrefix(ref, "subject.")):
 		return KindString, nil
-	case strings.HasPrefix(ref, "resource.") && len(ref) > len("resource."):
+	case strings.HasPrefix(ref, "resource.") && validate.AttrKey(strings.TrimPrefix(ref, "resource.")):
 		return KindString, nil
 	default:
 		return KindInvalid, fmt.Errorf("unknown condition reference %q", ref)

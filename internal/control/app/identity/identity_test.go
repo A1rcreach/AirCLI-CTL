@@ -478,3 +478,78 @@ func TestLoginFailureIndistinguishable(t *testing.T) {
 		t.Errorf("logins hashed %d times", pws.hashed-hashed)
 	}
 }
+
+func TestGroupsAndAttrs(t *testing.T) {
+	m, _ := newModule(t)
+	ctx := context.Background()
+	root := RootCaller()
+
+	// Invalid names fail at entry with AIR-INVALID before hitting storage.
+	for _, fn := range []func() error{
+		func() error { _, err := m.groupCreate(call(ctx, root, &api.IdentityGroupCreateParams{Name: "BAD!"})); return err },
+		func() error { _, err := m.groupDelete(call(ctx, root, &api.NameParams{Name: "BAD!"})); return err },
+		func() error { _, err := m.groupMemberAdd(call(ctx, root, &api.IdentityGroupMemberParams{Group: "BAD!", Account: "bob"})); return err },
+		func() error { _, err := m.groupMemberAdd(call(ctx, root, &api.IdentityGroupMemberParams{Group: "ops", Account: "BAD!"})); return err },
+		func() error { _, err := m.groupMemberRemove(call(ctx, root, &api.IdentityGroupMemberParams{Group: "BAD!", Account: "bob"})); return err },
+		func() error { _, err := m.groupMemberRemove(call(ctx, root, &api.IdentityGroupMemberParams{Group: "ops", Account: "BAD!"})); return err },
+		func() error { _, err := m.attrSet(call(ctx, root, &api.AccountAttrSetParams{Name: "BAD!", Key: "team", Value: "sre"})); return err },
+		func() error { _, err := m.attrList(call(ctx, root, &api.AccountAttrListParams{Name: "BAD!"})); return err },
+	} {
+		if e := module.APIError(fn()); e.Code != api.CodeInvalid {
+			t.Fatalf("expected AIR-INVALID, got %+v", e)
+		}
+	}
+
+	// Missing account & group return structured err.detail.identity.missing from adapter boundary.
+	if e := module.APIError(func() error { _, err := m.attrList(call(ctx, root, &api.AccountAttrListParams{Name: "nobody"})); return err }()); e.Code != api.CodeNotFound || e.Text.Key != "err.detail.identity.missing" {
+		t.Fatalf("attrList missing account = %+v", e)
+	}
+	if e := module.APIError(func() error { _, err := m.groupMemberAdd(call(ctx, root, &api.IdentityGroupMemberParams{Group: "nosuch", Account: "bob"})); return err }()); e.Code != api.CodeNotFound || e.Text.Key != "err.detail.identity.missing" {
+		t.Fatalf("groupMemberAdd missing group = %+v", e)
+	}
+	if e := module.APIError(func() error { _, err := m.groupMemberRemove(call(ctx, root, &api.IdentityGroupMemberParams{Group: "nosuch", Account: "bob"})); return err }()); e.Code != api.CodeNotFound || e.Text.Key != "err.detail.identity.missing" {
+		t.Fatalf("groupMemberRemove missing group = %+v", e)
+	}
+
+	// Happy path lifecycle with structured receipts and batch listing.
+	out, err := m.groupCreate(call(ctx, root, &api.IdentityGroupCreateParams{Name: "ops", Note: "team"}))
+	if err != nil || out.(api.OpResult).Text.Key != "result.identity.group_created" {
+		t.Fatalf("groupCreate: %+v %v", out, err)
+	}
+	out, err = m.groupMemberAdd(call(ctx, root, &api.IdentityGroupMemberParams{Group: "ops", Account: "bob"}))
+	if err != nil || out.(api.OpResult).Text.Key != "result.identity.group_member_added" {
+		t.Fatalf("groupMemberAdd: %+v %v", out, err)
+	}
+	gl, err := m.groupList(call(ctx, root, &api.Empty{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gs := gl.([]api.IdentityGroupInfo)
+	if len(gs) != 1 || gs[0].Name != "ops" || len(gs[0].Members) != 1 || gs[0].Members[0] != "bob" {
+		t.Fatalf("groupList = %+v", gs)
+	}
+	out, err = m.groupMemberRemove(call(ctx, root, &api.IdentityGroupMemberParams{Group: "ops", Account: "bob"}))
+	if err != nil || out.(api.OpResult).Text.Key != "result.identity.group_member_removed" {
+		t.Fatalf("groupMemberRemove: %+v %v", out, err)
+	}
+	if e := module.APIError(func() error { _, err := m.groupMemberRemove(call(ctx, root, &api.IdentityGroupMemberParams{Group: "ops", Account: "bob"})); return err }()); e.Code != api.CodeNotFound || e.Text.Key != "err.detail.identity.group_member_not_found" {
+		t.Fatalf("groupMemberRemove non-member = %+v", e)
+	}
+	out, err = m.groupDelete(call(ctx, root, &api.NameParams{Name: "ops"}))
+	if err != nil || out.(api.OpResult).Text.Key != "result.identity.group_deleted" {
+		t.Fatalf("groupDelete: %+v %v", out, err)
+	}
+
+	out, err = m.attrSet(call(ctx, root, &api.AccountAttrSetParams{Name: "bob", Key: "team", Value: "sre"}))
+	if err != nil || out.(api.OpResult).Text.Key != "result.identity.account_attr_set" {
+		t.Fatalf("attrSet: %+v %v", out, err)
+	}
+	al, err := m.attrList(call(ctx, root, &api.AccountAttrListParams{Name: "bob"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	attrs := al.([]api.AccountAttr)
+	if len(attrs) != 1 || attrs[0].Key != "team" || attrs[0].Text != "sre" {
+		t.Fatalf("attrList = %+v", attrs)
+	}
+}

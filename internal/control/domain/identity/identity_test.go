@@ -60,3 +60,40 @@ func TestLockout(t *testing.T) {
 		t.Fatalf("lock %+v", a)
 	}
 }
+
+func TestValidNote(t *testing.T) {
+	if err := ValidNote(""); err != nil {
+		t.Fatalf("empty note rejected: %v", err)
+	}
+	if err := ValidNote("normal note 123"); err != nil {
+		t.Fatalf("valid note rejected: %v", err)
+	}
+	if err := ValidNote("line1\nline2"); err == nil {
+		t.Fatal("multiline note accepted")
+	}
+	if err := ValidNote(strings.Repeat("a", 201)); err == nil {
+		t.Fatal("overlong note accepted")
+	}
+}
+
+func TestValidAttrKeyAndValue(t *testing.T) {
+	for _, ok := range []string{"team", "env_tier", "cost-center.1", "a"} {
+		if err := ValidAttrKey(ok); err != nil {
+			t.Errorf("valid key %q rejected: %v", ok, err)
+		}
+	}
+	for _, bad := range []string{"", "user", "host", "groups", "Team", "a b", "1abc", "a/b", strings.Repeat("a", 65)} {
+		if err := ValidAttrKey(bad); err == nil {
+			t.Errorf("bad key %q accepted", bad)
+		}
+	}
+	if err := ValidAttrValue("prod-eu-1"); err != nil {
+		t.Fatalf("valid value rejected: %v", err)
+	}
+	if err := ValidAttrValue("bad\nval"); err == nil {
+		t.Fatal("control char value accepted")
+	}
+	if err := ValidAttrValue(strings.Repeat("x", 257)); err == nil {
+		t.Fatal("overlong value accepted")
+	}
+}

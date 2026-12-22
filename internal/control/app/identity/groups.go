@@ -6,7 +6,6 @@ import (
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 func (m *Module) groupOps() []module.OpDef {
@@ -31,12 +30,15 @@ func (m *Module) groupCreate(c *module.Call) (any, error) {
 	if err := did.ValidName(p.Name, "group"); err != nil {
 		return nil, err
 	}
+	if err := did.ValidNote(p.Note); err != nil {
+		return nil, err
+	}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
 		return r.PutGroup(port.Group{Name: p.Name, Note: p.Note, CreatedAt: m.Env.Now().Unix()})
 	}); err != nil {
 		return nil, err
 	}
-	return api.OpResult{}, nil
+	return api.OpResult{Text: api.Result("result.identity.group_created", "name", p.Name)}, nil
 }
 
 func (m *Module) groupList(c *module.Call) (any, error) {
@@ -46,10 +48,14 @@ func (m *Module) groupList(c *module.Call) (any, error) {
 		if err != nil {
 			return err
 		}
+		all, err := r.AllGroupMembers()
+		if err != nil {
+			return err
+		}
 		for _, g := range gs {
-			ms, err := r.GroupMembers(g.Name)
-			if err != nil {
-				return err
+			ms := all[g.Name]
+			if ms == nil {
+				ms = []string{}
 			}
 			out = append(out, api.IdentityGroupInfo{Name: g.Name, Note: g.Note, Members: ms, CreatedAt: g.CreatedAt})
 		}
@@ -60,14 +66,23 @@ func (m *Module) groupList(c *module.Call) (any, error) {
 
 func (m *Module) groupDelete(c *module.Call) (any, error) {
 	p := c.Params.(*api.NameParams)
+	if err := did.ValidName(p.Name, "group"); err != nil {
+		return nil, err
+	}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.DeleteGroup(p.Name) }); err != nil {
 		return nil, err
 	}
-	return api.OpResult{}, nil
+	return api.OpResult{Text: api.Result("result.identity.group_deleted", "name", p.Name)}, nil
 }
 
 func (m *Module) groupMemberAdd(c *module.Call) (any, error) {
 	p := c.Params.(*api.IdentityGroupMemberParams)
+	if err := did.ValidName(p.Group, "group"); err != nil {
+		return nil, err
+	}
+	if err := did.ValidName(p.Account, "account"); err != nil {
+		return nil, err
+	}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
 		if _, err := r.Account(p.Account); err != nil {
 			return err
@@ -76,21 +91,38 @@ func (m *Module) groupMemberAdd(c *module.Call) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
-	return api.OpResult{}, nil
+	return api.OpResult{Text: api.Result("result.identity.group_member_added", "account", p.Account, "group", p.Group)}, nil
 }
 
 func (m *Module) groupMemberRemove(c *module.Call) (any, error) {
 	p := c.Params.(*api.IdentityGroupMemberParams)
-	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.RemoveGroupMember(p.Group, p.Account) }); err != nil {
+	if err := did.ValidName(p.Group, "group"); err != nil {
 		return nil, err
 	}
-	return api.OpResult{}, nil
+	if err := did.ValidName(p.Account, "account"); err != nil {
+		return nil, err
+	}
+	if err := m.Store.Write(c.Ctx, func(r Repo) error {
+		if _, err := r.Account(p.Account); err != nil {
+			return err
+		}
+		return r.RemoveGroupMember(p.Group, p.Account)
+	}); err != nil {
+		return nil, err
+	}
+	return api.OpResult{Text: api.Result("result.identity.group_member_removed", "account", p.Account, "group", p.Group)}, nil
 }
 
 func (m *Module) attrSet(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccountAttrSetParams)
-	if p.Key == "" {
-		return nil, fault.User(fault.Invalid, "err.detail.identity.key_required", nil, "key required")
+	if err := did.ValidName(p.Name, "account"); err != nil {
+		return nil, err
+	}
+	if err := did.ValidAttrKey(p.Key); err != nil {
+		return nil, err
+	}
+	if err := did.ValidAttrValue(p.Value); err != nil {
+		return nil, err
 	}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
 		if _, err := r.Account(p.Name); err != nil {
@@ -100,21 +132,27 @@ func (m *Module) attrSet(c *module.Call) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
-	return api.OpResult{}, nil
+	return api.OpResult{Text: api.Result("result.identity.account_attr_set", "name", p.Name, "key", p.Key)}, nil
 }
 
 func (m *Module) attrList(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccountAttrListParams)
+	if err := did.ValidName(p.Name, "account"); err != nil {
+		return nil, err
+	}
 	out := []api.AccountAttr{}
 	err := m.Store.Read(c.Ctx, func(r Repo) error {
 		if _, err := r.Account(p.Name); err != nil {
 			return err
 		}
 		as, err := r.ListAccountAttrs(p.Name)
+		if err != nil {
+			return err
+		}
 		for _, a := range as {
 			out = append(out, api.AccountAttr{Key: a.Key, Text: a.Value})
 		}
-		return err
+		return nil
 	})
 	return out, err
 }

@@ -358,8 +358,14 @@ func checkFile(rel string, f *ast.File) []Violation {
 				add("read-only", pkg+" only observes; it may not reference spi."+x.Sel.Name)
 			}
 		case *ast.CallExpr:
-			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Evaluate" && pkg != "internal/control/app/authz" && !isTest {
-				add("policy-entry", "only control/app/authz may call Evaluate (single policy entry)")
+			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && pkg != "internal/control/app/authz" && pkg != "internal/control/domain/policy" && !isTest {
+				if sel.Sel.Name == "Evaluate" {
+					add("policy-entry", "only control/app/authz may call Evaluate (single PDP entry)")
+				} else if sel.Sel.Name == "Covers" {
+					if id, isIdent := sel.X.(*ast.Ident); isIdent && (id.Name == "policy" || id.Name == "dpolicy") {
+						add("policy-entry", "only control/app/authz may call policy.Covers (single PDP entry)")
+					}
+				}
 			}
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "InternalCaller" && !isTest {
 				if name := principalArg(x); internalCallers[name] != pkg {

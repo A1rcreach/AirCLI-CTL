@@ -96,28 +96,28 @@ type Module struct {
 }
 
 func (m *Module) Ops() []module.OpDef {
-	link, r, w, sys := access.Internal, module.Read, module.Local, module.SystemResource
+	link, r, w, sys := access.OpMeta{Mode: access.ModeInternal}, module.Read, module.Local, module.SystemResource
 	return []module.OpDef{
-		{Op: api.OpStateService, Class: link, Effect: r, Resource: sys, Handler: m.state},
-		{Op: api.OpStateUnits, Class: link, Effect: r, Resource: sys, Handler: m.units},
-		{Op: api.OpStateLogs, Class: link, Effect: r, Resource: sys, Handler: m.logs},
-		{Op: api.OpStateStats, Class: link, Effect: r, Resource: sys, Handler: m.stats},
-		{Op: api.OpStateCollect, Class: link, Effect: r, Resource: sys, Handler: m.collect},
-		{Op: api.OpStateCandidates, Class: link, Effect: r, Resource: sys, Handler: m.candidates},
-		{Op: api.OpStateObject, Class: link, Effect: r, Resource: sys, Handler: m.object},
-		{Op: api.OpStateProcess, Class: link, Effect: r, Resource: sys, Handler: m.process},
-		{Op: api.OpStateExt, Class: link, Effect: r, Resource: sys, Handler: m.ext},
-		{Op: api.OpSessionExec, Class: link, Effect: r, Resource: sys, Handler: m.exec},
-		{Op: api.OpStateHost, Class: link, Effect: r, Resource: sys, Handler: m.host},
-		{Op: api.OpStateRoots, Class: link, Effect: r, Resource: sys, Handler: m.roots},
-		{Op: api.OpStateRuntimes, Class: link, Effect: r, Resource: sys, Handler: m.runtimesNow},
-		{Op: api.OpStateDockerInventory, Class: link, Effect: r, Resource: sys, Handler: m.dockerInventory},
-		{Op: api.OpStateAccounts, Class: link, Effect: r, Resource: sys, Handler: m.accounts},
-		{Op: api.OpStateAuthKeys, Class: link, Effect: r, Resource: sys, Handler: m.authKeys},
-		{Op: api.OpStateBackupRead, Class: link, Effect: r, Resource: sys, Handler: m.backupRead},
-		{Op: api.OpStateBackupStage, Class: link, Effect: w, Resource: sys, Handler: m.backupStage},
-		{Op: api.OpStateBackupStageChunk, Class: link, Effect: w, Resource: sys, Handler: m.backupStageChunk},
-		{Op: api.OpStateBackupRemove, Class: link, Effect: w, Resource: sys, Handler: m.backupRemove},
+		{Op: api.OpStateService, Meta: link, Effect: r, Resource: sys, Handler: m.state},
+		{Op: api.OpStateUnits, Meta: link, Effect: r, Resource: sys, Handler: m.units},
+		{Op: api.OpStateLogs, Meta: link, Effect: r, Resource: sys, Handler: m.logs},
+		{Op: api.OpStateStats, Meta: link, Effect: r, Resource: sys, Handler: m.stats},
+		{Op: api.OpStateCollect, Meta: link, Effect: r, Resource: sys, Handler: m.collect},
+		{Op: api.OpStateCandidates, Meta: link, Effect: r, Resource: sys, Handler: m.candidates},
+		{Op: api.OpStateObject, Meta: link, Effect: r, Resource: sys, Handler: m.object},
+		{Op: api.OpStateProcess, Meta: link, Effect: r, Resource: sys, Handler: m.process},
+		{Op: api.OpStateExt, Meta: link, Effect: r, Resource: sys, Handler: m.ext},
+		{Op: api.OpSessionExec, Meta: link, Effect: r, Resource: sys, Handler: m.exec},
+		{Op: api.OpStateHost, Meta: link, Effect: r, Resource: sys, Handler: m.host},
+		{Op: api.OpStateRoots, Meta: link, Effect: r, Resource: sys, Handler: m.roots},
+		{Op: api.OpStateRuntimes, Meta: link, Effect: r, Resource: sys, Handler: m.runtimesNow},
+		{Op: api.OpStateDockerInventory, Meta: link, Effect: r, Resource: sys, Handler: m.dockerInventory},
+		{Op: api.OpStateAccounts, Meta: link, Effect: r, Resource: sys, Handler: m.accounts},
+		{Op: api.OpStateAuthKeys, Meta: link, Effect: r, Resource: sys, Handler: m.authKeys},
+		{Op: api.OpStateBackupRead, Meta: link, Effect: r, Resource: sys, Handler: m.backupRead},
+		{Op: api.OpStateBackupStage, Meta: link, Effect: w, Resource: sys, Handler: m.backupStage},
+		{Op: api.OpStateBackupStageChunk, Meta: link, Effect: w, Resource: sys, Handler: m.backupStageChunk},
+		{Op: api.OpStateBackupRemove, Meta: link, Effect: w, Resource: sys, Handler: m.backupRemove},
 	}
 }
 
@@ -133,13 +133,20 @@ func (m *Module) state(c *module.Call) (any, error) {
 		return nil, err
 	}
 	res := api.StateServiceResult{Services: []api.ServiceObservation{}, Listeners: []api.ListenerFact{}}
+	hostListeners, err := m.Procs.Listeners()
+	if err != nil {
+		return nil, fault.User(fault.ServiceFailed, "err.detail.observe.read_listening_sockets_v", map[string]string{"value": fmt.Sprint(err)}, "read listening sockets: %v", err)
+	}
+	for _, l := range hostListeners {
+		res.Listeners = append(res.Listeners, api.ListenerFact{Port: l.Port, PID: l.PID, UID: l.UID, Unit: l.Unit})
+	}
 	found := map[string]bool{}
 	for _, s := range regs {
 		if len(p.Names) > 0 && !slices.Contains(p.Names, s.Name) {
 			continue
 		}
 		found[s.Name] = true
-		res.Services = append(res.Services, m.observe(c.Ctx, s, p.Artifacts))
+		res.Services = append(res.Services, m.observe(c.Ctx, s, p.Artifacts, hostListeners))
 	}
 	for _, n := range p.Names {
 		if !found[n] {
@@ -147,17 +154,12 @@ func (m *Module) state(c *module.Call) (any, error) {
 		}
 	}
 	sort.Slice(res.Services, func(i, j int) bool { return res.Services[i].Name < res.Services[j].Name })
-	if ls, err := m.Procs.Listeners(); err == nil {
-		for _, l := range ls {
-			res.Listeners = append(res.Listeners, api.ListenerFact{Port: l.Port, PID: l.PID, UID: l.UID, Unit: l.Unit})
-		}
-	}
 	return res, nil
 }
 
 // observe asks the service's backend; a failure is the phase unknown
 // with the error as reason.
-func (m *Module) observe(ctx context.Context, s machine.Service, artifact bool) api.ServiceObservation {
+func (m *Module) observe(ctx context.Context, s machine.Service, artifact bool, listeners []spi.Listener) api.ServiceObservation {
 	o := api.ServiceObservation{Name: s.Name, Runtime: s.Ref.Kind, Ref: module.WireRef(s.Ref), Phase: string(machine.PhaseUnknown), RunUID: -1, RunGID: -1,
 		Capabilities: api.Capabilities{Ops: map[string]api.Support{}, Read: map[string]api.Support{}, Ext: map[string]api.Support{}, Panels: []string{}}}
 	if s.RunUser != "" && m.Directory != nil {
@@ -177,12 +179,16 @@ func (m *Module) observe(ctx context.Context, s machine.Service, artifact bool) 
 	if err != nil {
 		return fail(err)
 	}
-	ob, v, err := look(ctx, b, module.BackendRef(s.Ref))
+	ref := module.BackendRef(s.Ref)
+	ob, v, err := look(ctx, b, ref)
 	if err != nil {
 		return fail(err)
 	}
 	o.Present, o.RunUser, o.Replaced = v.Present, ob.RunUser, v.Replaced
 	o.Native, o.Phase, o.Reason, o.Capabilities = v.Native, v.Phase, v.Reason, v.Capabilities
+	if pr, ok := b.(spi.PortReporter); ok {
+		o.ListeningPorts = pr.ObservedPorts(ref, ob, listeners)
+	}
 	if n := ob.Native.Systemd; n != nil && n.MainPID > 0 && m.Procs != nil {
 		if pi, err := m.Procs.Process(n.MainPID); err == nil {
 			o.Process = &api.ProcessFact{PID: pi.PID, UID: pi.UID, GID: pi.GID, Unit: pi.Unit}
@@ -251,8 +257,12 @@ func wireNative(n spi.Native) api.ServiceNative {
 	if c := n.Compose; c != nil {
 		w := &api.ComposeNative{Project: c.Project, WorkingDir: c.WorkingDir, ConfigFiles: c.ConfigFiles, Members: []api.ComposeMember{}}
 		for _, m := range c.Members {
-			w.Members = append(w.Members, api.ComposeMember{Service: m.Component, Name: m.Name, ID: m.ID, Status: m.Status, Health: m.Health,
-				ExitCode: m.ExitCode, RestartCount: m.RestartCount, Image: m.Image, ConfigHash: m.ConfigHash, Mounts: mounts(m.Mounts)})
+			cm := api.ComposeMember{Service: m.Component, Name: m.Name, ID: m.ID, Status: m.Status, Health: m.Health,
+				ExitCode: m.ExitCode, RestartCount: m.RestartCount, Image: m.Image, ConfigHash: m.ConfigHash, Ports: []api.DockerPort{}, Mounts: mounts(m.Mounts)}
+			for _, p := range m.Ports {
+				cm.Ports = append(cm.Ports, api.DockerPort{ContainerPort: p.ContainerPort, Proto: p.Proto, HostIP: p.HostIP, HostPort: p.HostPort})
+			}
+			w.Members = append(w.Members, cm)
 		}
 		out.Compose = w
 	}

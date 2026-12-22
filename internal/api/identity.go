@@ -31,30 +31,65 @@ const (
 	OpIdentityAccountDelete  Op = "identity.account.delete"
 	OpIdentityAccountDisable Op = "identity.account.disable"
 	OpIdentityAccountEnable  Op = "identity.account.enable"
-	// OpIdentityAccountRoleAdd and OpIdentityAccountRoleRemove assign a
-	// role to an account and take it away (an account's roles combine as
-	// a union).
-	OpIdentityAccountRoleAdd    Op = "identity.account.role.add"
-	OpIdentityAccountRoleRemove Op = "identity.account.role.remove"
 	// OpIdentityAccountBind binds a host account (its uid identifies the
 	// account on the local CLI; it owns host resources).
 	OpIdentityAccountBind   Op = "identity.account.bind"
 	OpIdentityAccountUnbind Op = "identity.account.unbind"
+	// Identity groups and account attributes: facts the authorizer reads,
+	// stored by identity, never interpreted here.
+	OpIdentityGroupCreate       Op = "identity.group.create"
+	OpIdentityGroupList         Op = "identity.group.list"
+	OpIdentityGroupDelete       Op = "identity.group.delete"
+	OpIdentityGroupMemberAdd    Op = "identity.group.member.add"
+	OpIdentityGroupMemberRemove Op = "identity.group.member.remove"
+	OpIdentityAccountAttrSet    Op = "identity.account.attr.set"
+	OpIdentityAccountAttrList   Op = "identity.account.attr.list"
 )
 
-// AccountCreateParams creates an account (no password yet).
-type AccountCreateParams struct {
-	Name  string   `json:"name"`
-	Roles []string `json:"roles,omitempty"` // none = only its own resources
-	Host  string   `json:"host,omitempty"`  // host account to bind
-	Note  string   `json:"note,omitempty"`
+// IdentityGroupCreateParams creates an identity group.
+type IdentityGroupCreateParams struct {
+	Name string `json:"name"`
+	Note string `json:"note,omitempty"`
 }
 
-// AccountRoleParams names an account and one role (role add/remove).
-type AccountRoleParams struct {
-	Name   string `json:"name"`
-	Role   string `json:"role"`
-	DryRun bool   `json:"dry_run,omitempty"`
+// IdentityGroupInfo is one identity group.
+type IdentityGroupInfo struct {
+	Name      string   `json:"name"`
+	Note      string   `json:"note"`
+	Members   []string `json:"members"`
+	CreatedAt int64    `json:"created_at"`
+}
+
+// IdentityGroupMemberParams adds or removes one account of an identity group.
+type IdentityGroupMemberParams struct {
+	Group   string `json:"group"`
+	Account string `json:"account"`
+}
+
+// AccountAttrSetParams sets one attribute of an account.
+type AccountAttrSetParams struct {
+	Name  string `json:"name"`
+	Key   string `json:"key"`
+	Value string `json:"value"`
+}
+
+// AccountAttrListParams lists the attributes of an account.
+type AccountAttrListParams struct {
+	Name string `json:"name"`
+}
+
+// AccountAttr is one attribute of an account.
+type AccountAttr struct {
+	Key  string `json:"key"`
+	Text string `json:"value"`
+}
+
+// AccountCreateParams creates an account (no password yet). Role grants are
+// written separately via access.grant.create.
+type AccountCreateParams struct {
+	Name string `json:"name"`
+	Host string `json:"host,omitempty"` // host account to bind
+	Note string `json:"note,omitempty"`
 }
 
 // AccountBindParams binds a host account to an account.

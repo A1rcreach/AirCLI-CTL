@@ -143,10 +143,11 @@ func (h *Hub) Name() string { return "telemetry" }
 
 func (h *Hub) Ops() []module.OpDef {
 	kind := module.Kind(policy.Node)
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpNodeTelemetryLatest, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: h.opLatest},
-		{Op: api.OpNodeTelemetrySeries, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: h.opSeries},
-		{Op: api.OpNodeTelemetryTraffic, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: h.opTraffic},
+		{Op: api.OpNodeTelemetryLatest, Meta: auth, Effect: module.Read, Resource: kind, Handler: h.opLatest},
+		{Op: api.OpNodeTelemetrySeries, Meta: auth, Effect: module.Read, Resource: kind, Handler: h.opSeries},
+		{Op: api.OpNodeTelemetryTraffic, Meta: auth, Effect: module.Read, Resource: kind, Handler: h.opTraffic},
 	}
 }
 

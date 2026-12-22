@@ -12,38 +12,36 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-// sessionOps list and revoke login sessions: an account its own, an
-// administrator anyone's, and every session of one account at once.
 func (m *Module) sessionOps() []module.OpDef {
 	owner := func(_ context.Context, c module.Caller, params any) (policy.Resource, error) {
 		u := params.(*api.SessionListParams).Account
 		if u == "" {
 			u = c.User
 		}
-		return policy.Resource{Kind: policy.Session, Name: u, Owner: u}, nil
+		return policy.OwnedResource(policy.Session, u, u), nil
 	}
 	of := func(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
 		id := params.(*api.SessionRevokeParams).ID
-		r := policy.Resource{Kind: policy.Session, Name: id}
 		if id == "" {
-			return r, nil
+			return policy.NamedResource(policy.Session, ""), nil
 		}
 		var s port.Session
 		err := m.Store.Read(ctx, func(tx Repo) error { var err error; s, err = tx.SessionByID(id); return err })
 		if errors.Is(err, fault.NotFound) {
-			return r, nil
+			return policy.NamedResource(policy.Session, id), nil
 		}
-		r.Owner = s.User
-		return r, err
+		return policy.OwnedResource(policy.Session, id, s.User), err
 	}
 	all := func(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
 		u := params.(*api.SessionRevokeAllParams).Account
-		return policy.Resource{Kind: policy.Session, Name: u, Owner: u}, nil
+		return policy.OwnedResource(policy.Session, u, u), nil
 	}
+	ownMeta := policy.OpMeta{Mode: policy.ModeAuthorized, OwnerRelation: true}
+	authMeta := policy.OpMeta{Mode: policy.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpIdentitySessionList, Class: policy.OwnerOrAdmin, Effect: module.Read, Resource: owner, Handler: m.sessionList},
-		{Op: api.OpIdentitySessionRevoke, Class: policy.OwnerOrAdmin, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: of, Handler: m.sessionRevoke},
-		{Op: api.OpIdentitySessionRevokeAll, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: all, Handler: m.sessionRevokeAll},
+		{Op: api.OpIdentitySessionList, Meta: ownMeta, Effect: module.Read, Resource: owner, Handler: m.sessionList},
+		{Op: api.OpIdentitySessionRevoke, Meta: ownMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: of, Handler: m.sessionRevoke},
+		{Op: api.OpIdentitySessionRevokeAll, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: all, Handler: m.sessionRevokeAll},
 	}
 }
 
@@ -75,8 +73,6 @@ func (m *Module) sessionList(c *module.Call) (any, error) {
 	return out, nil
 }
 
-// sessionRevoke ends a session: its token is refused from the next
-// request on (revoking the current one signs the caller out).
 func (m *Module) sessionRevoke(c *module.Call) (any, error) {
 	id := c.Params.(*api.SessionRevokeParams).ID
 	if id == "" {
@@ -88,9 +84,6 @@ func (m *Module) sessionRevoke(c *module.Call) (any, error) {
 	return api.OpResult{Text: api.Result("result.identity.session_revoked", "id", id)}, nil
 }
 
-// sessionRevokeAll ends every session of an account (an administrator's
-// answer to a lost device or a leaked cookie): each token is refused from
-// the next request on; the account itself stays as it is.
 func (m *Module) sessionRevokeAll(c *module.Call) (any, error) {
 	u := c.Params.(*api.SessionRevokeAllParams).Account
 	if u == "" {

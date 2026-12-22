@@ -221,6 +221,9 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 	if err := ctl.Identity.Sweep(ctx); err != nil {
 		return err
 	}
+	if _, err := ctl.Policy.SweepExpired(ctx); err != nil {
+		return err
+	}
 	if err := ctl.Policy.CheckTemplate(ctx); err != nil {
 		return err
 	}
@@ -229,6 +232,18 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 		return err
 	}
 	defer bg.Wait()
+	spawn(func() {
+		t := time.NewTicker(30 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				_, _ = ctl.Policy.SweepExpired(ctx)
+			}
+		}
+	})
 	spawn(func() { ctl.Gateway.Run(ctx) })
 	if gw != nil {
 		gw.process.attach(ctl.Gateway)
@@ -296,7 +311,7 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 		AllowedHosts: cfg.AllowedHosts,
 		Dispatch:     ctl.Dispatcher.Dispatch,
 		Bearer:       ctl.Identity.Bearer,
-		Revision:     ctl.Dispatcher.Authz.Revision,
+		Revision:     ctl.Dispatcher.PDP.Revision,
 		NewID:        ids.Random{Clock: clock.System{}}.New,
 		Challenge:    ctl.Challenges.Answer,
 		Site:         webui.Site(),

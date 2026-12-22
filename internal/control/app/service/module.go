@@ -9,9 +9,9 @@
 package service
 
 import (
+	"fmt"
 	"context"
 	"errors"
-	"fmt"
 	"strings"
 	"sync"
 
@@ -111,6 +111,9 @@ type Module struct {
 	Requests module.Requests
 	// RestoreConfirm reports cross-node restore confirm to the node hub.
 	RestoreConfirm RestoreConfirmReporter
+	// CanAdopt reports whether caller is authorized to adopt an existing unit
+	// for the proposed service resource (allows creating the record prior to adoption).
+	CanAdopt func(ctx context.Context, caller module.Caller, res policy.Resource) bool
 	// wake asks the re-delivery loop (Run) for a pass
 	once sync.Once
 	wake chan struct{}
@@ -125,47 +128,49 @@ func (m *Module) Name() string { return "service" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	one, none := m.resource, module.NoResource
-	svcOp, pub, admin := policy.ServiceOp, policy.RoleRead, policy.AdminOnly
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	explicit := policy.OpMeta{Mode: policy.ModeAuthorized, ExplicitOnly: true}
+	internal := policy.OpMeta{Mode: policy.ModeInternal}
 	r, w := module.Read, module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return append([]module.OpDef{
-		{Op: api.OpServiceCreate, Class: svcOp, Effect: w, Confirm: standard, Resource: m.createResource, Handler: m.create},
-		{Op: api.OpServiceRedeliver, Class: policy.Internal, Effect: w, Confirm: standard, Resource: redeliverResource, Handler: m.redeliverOne},
-		{Op: api.OpServiceDiscoverySync, Class: policy.Internal, Effect: w, Confirm: standard, Resource: one, Handler: m.syncDiscovered},
-		{Op: api.OpServiceUpdate, Class: svcOp, Effect: w, Confirm: standard, Resource: m.updateResource, Handler: m.update},
-		{Op: api.OpServiceDesiredStateSet, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.setDesired},
-		{Op: api.OpServiceDelete, Class: svcOp, Effect: w, Confirm: critical, Resource: one, Handler: m.delete},
-		{Op: api.OpServiceInstall, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.install},
-		{Op: api.OpServiceStart, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceStart)},
-		{Op: api.OpServiceStop, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceStop)},
-		{Op: api.OpServiceRestart, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceRestart)},
-		{Op: api.OpServiceReload, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceReload)},
-		{Op: api.OpServiceEnable, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceEnable)},
-		{Op: api.OpServiceDisable, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceDisable)},
-		{Op: api.OpServiceUninstall, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.uninstall},
-		{Op: api.OpServiceBackup, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.backup},
-		{Op: api.OpServiceList, Class: pub, Effect: r, Resource: none, Handler: m.list},
-		{Op: api.OpServiceShow, Class: pub, Effect: r, Resource: one, Handler: m.show},
-		{Op: api.OpServiceExport, Class: pub, Effect: r, Resource: one, Handler: m.export},
-		{Op: api.OpServiceStatus, Class: pub, Effect: r, Resource: one, Handler: m.status},
-		{Op: api.OpServiceLogs, Class: pub, Effect: r, Resource: one, Handler: m.logs},
-		{Op: api.OpServiceStats, Class: pub, Effect: r, Resource: one, Handler: m.stats},
-		{Op: api.OpServiceCandidates, Class: admin, Effect: r, Resource: none, Handler: m.candidates},
-		{Op: api.OpServiceBuiltinList, Class: pub, Effect: r, Resource: none, Handler: m.builtinList},
-		{Op: api.OpServiceUnit, Class: admin, Effect: r, Resource: one, Handler: m.unit},
-		{Op: api.OpServiceAdopt, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.adopt},
-		{Op: api.OpServiceRegister, Class: admin, Effect: w, Confirm: standard, Resource: one, Handler: m.register},
-		{Op: api.OpServiceRunAsGrant, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.grantRunAs},
-		{Op: api.OpServiceRunAsRevoke, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.revoke(svc.GrantRunAs)},
-		{Op: api.OpServiceSandboxGrant, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.grantSandbox},
-		{Op: api.OpServiceSandboxRevoke, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.revoke(svc.GrantSandbox)},
-		{Op: api.OpSystemStatus, Class: pub, Effect: r, Resource: none, Handler: m.statusAll},
-		{Op: api.OpServiceRestore, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.restore},
-		{Op: api.OpServiceTemplateList, Class: pub, Effect: r, Resource: none, Handler: m.templateList},
-		{Op: api.OpServiceComposeHistory, Class: pub, Effect: r, Resource: one, Handler: m.composeHistory},
-		{Op: api.OpServiceComposeShow, Class: svcOp, Effect: r, Resource: one, Handler: m.composeShow},
-		{Op: api.OpServiceComposeImport, Class: svcOp, Effect: w, Confirm: standard, Resource: one, Handler: m.composeImport},
-		{Op: api.OpServiceComposeSet, Class: admin, Effect: w, Confirm: critical, Resource: one, Handler: m.composeSet},
+		{Op: api.OpServiceCreate, Meta: auth, Effect: w, Confirm: standard, Resource: m.createResource, Handler: m.create},
+		{Op: api.OpServiceRedeliver, Meta: internal, Effect: w, Confirm: standard, Resource: m.redeliverResource, Handler: m.redeliverOne},
+		{Op: api.OpServiceDiscoverySync, Meta: internal, Effect: w, Confirm: standard, Resource: one, Handler: m.syncDiscovered},
+		{Op: api.OpServiceUpdate, Meta: auth, Effect: w, Confirm: standard, Resource: m.updateResource, Handler: m.update},
+		{Op: api.OpServiceDesiredStateSet, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.setDesired},
+		{Op: api.OpServiceDelete, Meta: auth, Effect: w, Confirm: critical, Resource: one, Handler: m.delete},
+		{Op: api.OpServiceInstall, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.install},
+		{Op: api.OpServiceStart, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceStart)},
+		{Op: api.OpServiceStop, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceStop)},
+		{Op: api.OpServiceRestart, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceRestart)},
+		{Op: api.OpServiceReload, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceReload)},
+		{Op: api.OpServiceEnable, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceEnable)},
+		{Op: api.OpServiceDisable, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceDisable)},
+		{Op: api.OpServiceUninstall, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.uninstall},
+		{Op: api.OpServiceBackup, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.backup},
+		{Op: api.OpServiceList, Meta: auth, Effect: r, Resource: none, Handler: m.list, Items: m.serviceItems()},
+		{Op: api.OpServiceShow, Meta: auth, Effect: r, Resource: one, Handler: m.show, Fields: []string{"id", "info", "spec", "monitor", "plain", "grants", "artifact_digest", "stale", "expected"}},
+		{Op: api.OpServiceExport, Meta: auth, Effect: r, Resource: one, Handler: m.export},
+		{Op: api.OpServiceStatus, Meta: auth, Effect: r, Resource: one, Handler: m.status},
+		{Op: api.OpServiceLogs, Meta: auth, Effect: r, Resource: one, Handler: m.logs},
+		{Op: api.OpServiceStats, Meta: auth, Effect: r, Resource: one, Handler: m.stats},
+		{Op: api.OpServiceCandidates, Meta: explicit, Effect: r, Resource: none, Handler: m.candidates, Items: m.candidateItems()},
+		{Op: api.OpServiceBuiltinList, Meta: auth, Effect: r, Resource: none, Handler: m.builtinList},
+		{Op: api.OpServiceUnit, Meta: auth, Effect: r, Resource: one, Handler: m.unit},
+		{Op: api.OpServiceAdopt, Meta: explicit, Effect: w, Confirm: critical, Resource: one, Handler: m.adopt},
+		{Op: api.OpServiceRegister, Meta: explicit, Effect: w, Confirm: standard, Resource: one, Handler: m.register},
+		{Op: api.OpServiceRunAsGrant, Meta: explicit, Effect: w, Confirm: critical, Resource: one, Handler: m.grantRunAs},
+		{Op: api.OpServiceRunAsRevoke, Meta: explicit, Effect: w, Confirm: critical, Resource: one, Handler: m.revoke(svc.GrantRunAs)},
+		{Op: api.OpServiceSandboxGrant, Meta: explicit, Effect: w, Confirm: critical, Resource: one, Handler: m.grantSandbox},
+		{Op: api.OpServiceSandboxRevoke, Meta: explicit, Effect: w, Confirm: critical, Resource: one, Handler: m.revoke(svc.GrantSandbox)},
+		{Op: api.OpSystemStatus, Meta: auth, Effect: r, Resource: none, Handler: m.statusAll, Items: m.statusItems()},
+		{Op: api.OpServiceRestore, Meta: auth, Effect: w, Confirm: critical, Resource: one, Handler: m.restore},
+		{Op: api.OpServiceTemplateList, Meta: auth, Effect: r, Resource: none, Handler: m.templateList},
+		{Op: api.OpServiceComposeHistory, Meta: auth, Effect: r, Resource: one, Handler: m.composeHistory},
+		{Op: api.OpServiceComposeShow, Meta: auth, Effect: r, Resource: one, Handler: m.composeShow},
+		{Op: api.OpServiceComposeImport, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.composeImport},
+		{Op: api.OpServiceComposeSet, Meta: auth, Effect: w, Confirm: critical, Resource: one, Handler: m.composeSet},
 	}, m.extOps()...)
 }
 
@@ -282,14 +287,13 @@ func (m *Module) Resource(ctx context.Context, name string) (policy.Resource, er
 	return m.facts(ctx, name)
 }
 
-// facts builds the policy resource of one service from its record.
-func (m *Module) facts(ctx context.Context, name string) (policy.Resource, error) {
-	r := policy.Resource{Kind: policy.Service, Name: name}
+// factsWithRecord builds the policy resource and classified facts of one service.
+func (m *Module) factsWithRecord(ctx context.Context, name string) (policy.Resource, *svc.Facts, error) {
 	if name == "" {
-		return r, nil
+		return policy.NamedResource(policy.Service, ""), nil, nil
 	}
 	if err := validate.ServiceName(name); err != nil {
-		return r, err
+		return policy.NamedResource(policy.Service, name), nil, err
 	}
 	var rec svc.Record
 	var apps svc.Grants
@@ -302,29 +306,37 @@ func (m *Module) facts(ctx context.Context, name string) (policy.Resource, error
 		return err
 	})
 	if errors.Is(err, fault.NotFound) {
-		return r, nil
+		return policy.NamedResource(policy.Service, name), nil, nil
 	}
 	if err != nil {
-		return r, err
+		return policy.NamedResource(policy.Service, name), nil, err
 	}
 	ops, err := m.ops(ctx)
 	if err != nil {
-		return r, err
+		return policy.NamedResource(policy.Service, name), nil, err
 	}
 	f := svc.Classify(rec, apps.Kinds(), ops)
-	r.Service, r.Revision = &f, rec.Revision
-	r.BindServiceAttrs()
-	return r, nil
+	r := policy.WithAttrs(policy.Service, name, factAttrs(f))
+	r.Revision = rec.Revision
+	return r, &f, nil
+}
+
+// facts builds the policy resource of one service from its record.
+func (m *Module) facts(ctx context.Context, name string) (policy.Resource, error) {
+	r, _, err := m.factsWithRecord(ctx, name)
+	return r, err
 }
 
 func (m *Module) resource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
 	return m.facts(ctx, targetName(params))
 }
 
-// createResource adds the facts the proposed contract would have.
+// createResource adds the facts the proposed contract would have. Policy sees
+// both existing and proposed AttrSets in one Decide: allow must satisfy both,
+// deny matching either rejects the request.
 func (m *Module) createResource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
 	p := params.(*api.ServiceCreateParams)
-	r, err := m.facts(ctx, p.Name)
+	r, existing, err := m.factsWithRecord(ctx, p.Name)
 	if err != nil {
 		return r, err
 	}
@@ -339,17 +351,21 @@ func (m *Module) createResource(ctx context.Context, _ module.Caller, params any
 	ops := h.ops()
 	s.Normalize(svc.OriginManaged, h.defaults())
 	f := svc.Proposed(s, svc.OriginManaged, nil, ops)
-	r.Proposed = &f
-	r.BindServiceAttrs()
+	if existing == nil {
+		return policy.WithAttrs(policy.Service, p.Name, factAttrs(f)), nil
+	}
+	r.AttrSets = append(r.AttrSets, factAttrs(f))
 	return r, nil
 }
 
 // updateResource adds the facts of the replacement contract (grants
-// carried over: the policy sees whether the result is still plain).
+// carried over: the policy sees whether the result is still plain). Policy
+// sees both existing and proposed AttrSets in one Decide: allow must satisfy
+// both, deny matching either rejects the request.
 func (m *Module) updateResource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
 	p := params.(*api.ServiceUpdateParams)
-	r, err := m.facts(ctx, p.Spec.Name)
-	if err != nil || r.Service == nil {
+	r, existing, err := m.factsWithRecord(ctx, p.Spec.Name)
+	if err != nil || existing == nil {
 		return r, err
 	}
 	s, err := specFromAPI(p.Spec)
@@ -361,11 +377,10 @@ func (m *Module) updateResource(ctx context.Context, _ module.Caller, params any
 		return r, err
 	}
 	ops := h.ops()
-	origin := svc.Origin(r.Service.Origin)
+	origin := svc.Origin(existing.Origin)
 	s.Normalize(origin, h.defaults())
-	f := svc.Proposed(s, origin, r.Service.Grants, ops)
-	r.Proposed = &f
-	r.BindServiceAttrs()
+	f := svc.Proposed(s, origin, existing.Grants, ops)
+	r.AttrSets = append(r.AttrSets, factAttrs(f))
 	return r, nil
 }
 
@@ -402,8 +417,10 @@ func safe(rec svc.Record) error {
 }
 
 // stale refuses a request decided on another revision of the service.
+func serviceExists(c *module.Call) bool { return c.Grant.Resource.Revision > 0 }
+
 func stale(c *module.Call, rec svc.Record) error {
-	if c.Grant.Resource.Service != nil && c.Grant.Resource.Revision != rec.Revision {
+	if c.Grant.Resource.Revision != 0 && c.Grant.Resource.Revision != rec.Revision {
 		return fault.User(fault.Conflict, "err.detail.service.service_changed_request_decided_revision_decided", map[string]string{"service": fmt.Sprint(rec.Name()), "revision": fmt.Sprint(rec.Revision), "value": fmt.Sprint(c.Grant.Resource.Revision)}, "service %s changed while the request was decided (revision %d, decided on %d)", rec.Name(), rec.Revision, c.Grant.Resource.Revision)
 	}
 	return nil
@@ -419,11 +436,140 @@ func (m *Module) publish(ctx context.Context, kind, subject, data string) {
 
 func reserved(name string) bool { return name == "airctl" || strings.HasPrefix(name, "airctl-") }
 
-// redeliverResource names the service a re-delivery is about (the audit's
-// reason names it; the principal's rule needs no facts).
-func redeliverResource(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
-	return policy.Resource{Kind: policy.Service, Name: params.(*api.ServiceRedeliverParams).Service}, nil
+// redeliverResource loads the facts of the service a re-delivery is about.
+func (m *Module) redeliverResource(ctx context.Context, _ module.Caller, params any) (policy.Resource, error) {
+	return m.facts(ctx, params.(*api.ServiceRedeliverParams).Service)
 }
 
 // Notifier stores a notification once per dedupe key (control/app/notify).
 type Notifier = module.Notifier
+
+// ServiceFacts batch-loads full classified policy.Resource facts for the named
+// services in a single read transaction (missing records are omitted fail-closed).
+func (m *Module) ServiceFacts(ctx context.Context, names []string) ([]module.ItemFact, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	recs, apps, err := m.records(ctx)
+	if err != nil {
+		return nil, err
+	}
+	ops, err := m.ops(ctx)
+	if err != nil {
+		return nil, err
+	}
+	byName := make(map[string]svc.Record, len(recs))
+	for _, rec := range recs {
+		byName[rec.Name()] = rec
+	}
+	seen := make(map[string]bool, len(names))
+	out := make([]module.ItemFact, 0, len(names))
+	for _, name := range names {
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		rec, ok := byName[name]
+		if !ok {
+			// Record missing or disappeared between listing and filtering: fail closed.
+			continue
+		}
+		r := policy.WithAttrs(policy.Service, rec.Name(), factAttrs(svc.Classify(rec, apps[rec.Name()].Kinds(), ops)))
+		r.Revision = rec.Revision
+		out = append(out, module.ItemFact{Name: rec.Name(), Resource: r})
+	}
+	return out, nil
+}
+
+func (m *Module) loadServiceFacts(ctx context.Context, infos []api.ServiceInfo) ([]module.ItemFact, error) {
+	if len(infos) == 0 {
+		return nil, nil
+	}
+	names := make([]string, 0, len(infos))
+	for _, s := range infos {
+		names = append(names, s.Name)
+	}
+	return m.ServiceFacts(ctx, names)
+}
+
+func (m *Module) candidateItems() *module.ListItems {
+	return &module.ListItems{
+		Op:     api.OpServiceShow,
+		Kind:   policy.Service,
+		NoOpen: true,
+		Names: func(res any) []string {
+			r, _ := res.(api.CandidatesResult)
+			var names []string
+			seen := map[string]bool{}
+			for _, x := range r.Candidates {
+				if x.Service != "" && !seen[x.Service] {
+					seen[x.Service] = true
+					names = append(names, x.Service)
+				}
+			}
+			return names
+		},
+		LoadFacts: func(ctx context.Context, res any) ([]module.ItemFact, error) {
+			r, _ := res.(api.CandidatesResult)
+			var names []string
+			for _, x := range r.Candidates {
+				if x.Service != "" {
+					names = append(names, x.Service)
+				}
+			}
+			return m.ServiceFacts(ctx, names)
+		},
+		Keep: func(res any, keep func(string) bool) any {
+			r, _ := res.(api.CandidatesResult)
+			out := make([]api.Candidate, 0, len(r.Candidates))
+			for _, x := range r.Candidates {
+				if x.Service == "" || keep(x.Service) {
+					out = append(out, x)
+				}
+			}
+			r.Candidates = out
+			return r
+		},
+	}
+}
+
+func (m *Module) serviceItems() *module.ListItems {
+	return module.FieldItemsWithFacts(
+		api.OpServiceShow,
+		policy.Service,
+		func(r api.ServiceListResult) []api.ServiceInfo { return r.Services },
+		func(r api.ServiceListResult, kept []api.ServiceInfo) api.ServiceListResult {
+			r.Services = kept
+			return r
+		},
+		func(s api.ServiceInfo) string { return s.Name },
+		m.loadServiceFacts,
+	)
+}
+
+func (m *Module) statusItems() *module.ListItems {
+	return module.FieldItemsWithFacts(
+		api.OpServiceShow,
+		policy.Service,
+		func(r api.StatusResult) []api.ServiceInfo { return r.Services },
+		func(r api.StatusResult, kept []api.ServiceInfo) api.StatusResult {
+			allowedPorts := map[int]bool{}
+			for _, s := range kept {
+				for _, p := range s.ListeningPorts {
+					allowedPorts[p] = true
+				}
+			}
+			filteredPorts := make([]int, 0, len(r.Ports))
+			for _, p := range r.Ports {
+				if allowedPorts[p] {
+					filteredPorts = append(filteredPorts, p)
+				}
+			}
+			r.Services = kept
+			r.Ports = filteredPorts
+			return r
+		},
+		func(s api.ServiceInfo) string { return s.Name },
+		m.loadServiceFacts,
+	)
+}

@@ -42,7 +42,7 @@ func (e Effect) Write() bool { return e == Local || e == Journaled }
 // policy classes and the CLI are checked against these tables.
 type OpDef struct {
 	Op     api.Op
-	Class  access.Class
+	Meta   access.OpMeta
 	Effect Effect
 	// Recover decides an unfinished operation at daemon start (journaled
 	// ops only; the zero value rolls back).

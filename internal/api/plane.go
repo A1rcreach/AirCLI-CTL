@@ -37,3 +37,24 @@ func (o Op) Control() bool {
 	}
 	return false
 }
+
+// nodeLocalPrefixes are the control-plane operations whose data lives on
+// the node that runs them. A remote NodeID forwards only these.
+var nodeLocalPrefixes = []string{"service.", "runtime.", "host_user.", "group.", "sshkey.", "secret.", "sshd.", "cert.", "reconcile."}
+
+// NodeLocal reports whether op executes on a node. Hub-global operations
+// ignore a remote NodeID and stay on the Hub.
+func (o Op) NodeLocal() bool {
+	if _, ok := hostExceptions[o]; ok {
+		return true
+	}
+	if !o.Control() {
+		return true
+	}
+	for _, p := range nodeLocalPrefixes {
+		if strings.HasPrefix(string(o), p) {
+			return true
+		}
+	}
+	return o == OpSystemStatus || o == OpSystemConfigShow
+}

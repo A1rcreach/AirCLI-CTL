@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -28,6 +27,7 @@ type env struct {
 	remote remote
 	json   bool
 	yes    bool
+	node   string
 	out    io.Writer
 	in     io.Reader
 	tty    bool // in is a terminal: questions may be asked
@@ -111,6 +111,7 @@ func NewRoot(out io.Writer, in io.Reader, lang string) *cobra.Command {
 	}
 	root.SetOut(out)
 	root.PersistentFlags().StringVar(&e.socket, "socket", "", "socket to use (default: the control service's "+apiclient.CTLSocket+"; root's machine-side requests: the host agent's "+apiclient.DefaultSocket+")")
+	root.PersistentFlags().StringVar(&e.node, "node", "", "node the request runs on")
 	root.PersistentFlags().BoolVar(&e.json, "json", false, "print the raw API result as JSON")
 	root.PersistentFlags().StringVar(&e.remote.addr, "remote", os.Getenv("AIRCTL_REMOTE"), "remote control service's CLI entry host:port (default AIRCTL_REMOTE; usually an SSH tunnel)")
 	root.PersistentFlags().StringVar(&e.remote.certFile, "remote-cert", os.Getenv("AIRCTL_REMOTE_CERT"), "--remote credential: your remote CLI certificate (from cert remote-cli issue; default AIRCTL_REMOTE_CERT)")
@@ -118,7 +119,7 @@ func NewRoot(out io.Writer, in io.Reader, lang string) *cobra.Command {
 	root.PersistentFlags().StringVar(&e.remote.sessionFile, "session-file", defaultSessionFile(), "where identity login keeps the remote session token")
 	root.PersistentFlags().String(LangFlag, lang, "message language ("+strings.Join(i18n.Locales(), ", ")+"; default from AIRCTL_LANG, LC_ALL, LC_MESSAGES, LANG)")
 	root.AddCommand(
-		group("identity", "accounts and who is asking", e.whoami(), e.login(), e.logout(), e.passwd(), e.totpCmd(), e.sessionCmd(), e.tokenCmd(), e.accountCmd()), e.ssoCmd(), e.status(), e.health(), e.events(),
+		group("identity", "accounts and who is asking", e.whoami(), e.login(), e.logout(), e.passwd(), e.totpCmd(), e.sessionCmd(), e.tokenCmd(), e.accountCmd(), e.identityGroupCmd()), e.ssoCmd(), e.status(), e.health(), e.events(),
 		e.serviceCmd(), e.userCmd(), e.groupCmd(), e.keyCmd(), e.sshdCmd(), e.gatewayCmd(), e.certCmd(), e.nodeCmd(), e.settingCmd(), e.systemCmd(),
 		e.aptCmd(), e.auditCmd(), e.policyCmd(), e.reconcileCmd(), e.secretCmd(), e.notifyCmd(), e.runtimeCmd(), e.jitCmd(),
 	)
@@ -290,8 +291,6 @@ func setDry(p api.DryRunner, dry bool) {
 		p.DryRun = dry
 	case *api.AccessRoleRollbackParams:
 		p.DryRun = dry
-	case *api.AccountRoleParams:
-		p.DryRun = dry
 	case *api.ServiceAdoptParams:
 		p.DryRun = dry
 	case *api.AccessGrantCreateParams:
@@ -307,10 +306,10 @@ func (e *env) change(c api.RoleChange, accounts string) {
 		e.say("cli.status.change.admin", nil)
 	}
 	for _, r := range c.Added {
-		fmt.Fprintf(e.out, "  + %s%s\n", strings.Join(r.Ops, " "), selectorText(r.Selector))
+		fmt.Fprintf(e.out, "  + %s%s\n", strings.Join(r.Ops, " "), whenText(r.When))
 	}
 	for _, r := range c.Removed {
-		fmt.Fprintf(e.out, "  - %s%s\n", strings.Join(r.Ops, " "), selectorText(r.Selector))
+		fmt.Fprintf(e.out, "  - %s%s\n", strings.Join(r.Ops, " "), whenText(r.When))
 	}
 	if !c.Admin && len(c.Added)+len(c.Removed) == 0 {
 		e.say("cli.status.change.none", nil)
@@ -320,23 +319,15 @@ func (e *env) change(c api.RoleChange, accounts string) {
 	}
 }
 
-func selectorText(s api.Selector) string {
-	var parts []string
-	if s.Kind != "" {
-		parts = append(parts, "kind="+s.Kind)
-	}
-	keys := make([]string, 0, len(s.Attrs))
-	for k := range s.Attrs {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		parts = append(parts, k+"="+strings.Join(s.Attrs[k], ","))
-	}
-	if len(parts) == 0 {
+func whenText(when []api.Cond) string {
+	if len(when) == 0 {
 		return ""
 	}
-	return " [" + strings.Join(parts, " ") + "]"
+	b, err := json.Marshal(when)
+	if err != nil {
+		return ""
+	}
+	return " when " + string(b)
 }
 
 func (e *env) yesFlag(c *cobra.Command) *cobra.Command {

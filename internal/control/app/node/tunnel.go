@@ -249,6 +249,7 @@ func (m *Module) RenewNodeCert(ctx context.Context, nodeID, pubHex string) (Cert
 }
 
 // MakeLocalOp binds a control dispatcher into a LocalOpFunc using NodeTunnelPrincipal.
+// The tunnel admits the request; Dispatch runs the handler as Acting.
 func (m *Module) MakeLocalOp(dispatch func(context.Context, module.Caller, string, api.Request, func(api.Response) bool)) LocalOpFunc {
 	return func(opCtx context.Context, req api.Request, send func(api.Response) bool) api.Response {
 		var final api.Response

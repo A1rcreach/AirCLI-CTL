@@ -1,27 +1,33 @@
 package access
 
-// Class is the built-in rule class of an operation: which subjects the
-// policy lets perform it before role permissions are considered. Every
-// operation declares exactly one class in its module's op table.
-type Class int
+// AuthMode is the orthogonal authorization mode of a host-agent operation.
+type AuthMode uint8
 
-// Classes.
 const (
-	RoleRead     Class = iota + 1 // anyone; Scope from the resource (own/public), admin full
-	AdminOnly                     // admin only
-	OwnerOrAdmin                  // the resource owner or admin
-	ServiceOp                     // admin, or a role permission on the service(s)
-	Internal                      // local root or the control service itself, never on behalf of an account
+	ModeAuthorized AuthMode = iota + 1 // delegated to control plane; host agent checks link grant
+	ModeInternal                       // local root or control service itself, never for an account
 )
 
-func (c Class) String() string {
-	if c < RoleRead || c > Internal {
+func (m AuthMode) String() string {
+	switch m {
+	case ModeAuthorized:
+		return "authorized"
+	case ModeInternal:
+		return "internal"
+	default:
 		return "invalid"
 	}
-	return [...]string{"", "role-read", "admin-only", "owner-or-admin", "service-op", "internal"}[c]
 }
 
-// Delegable reports whether operations of class c may be named by a role
-// permission: only service operations; everything else is admin-only by
-// nature (or open to everyone already).
-func (c Class) Delegable() bool { return c == ServiceOp }
+// OpMeta is the orthogonal authorization metadata of a host-agent operation.
+type OpMeta struct {
+	Mode          AuthMode
+	OwnerRelation bool
+	ExplicitOnly  bool
+}
+
+// Valid reports whether m names a known AuthMode.
+func (m OpMeta) Valid() bool { return m.Mode == ModeAuthorized || m.Mode == ModeInternal }
+
+// Delegable reports whether control-plane grants may name this operation.
+func (m OpMeta) Delegable() bool { return m.Mode == ModeAuthorized }

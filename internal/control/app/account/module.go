@@ -74,23 +74,24 @@ func (m *Module) Name() string { return "account" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	admin, pub := policy.AdminOnly, policy.RoleRead
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	explicit := policy.OpMeta{Mode: policy.ModeAuthorized, ExplicitOnly: true}
 	r, w := module.Read, module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
-		{Op: api.OpHostUserCreate, Class: admin, Effect: w, Confirm: standard, Resource: userResource, Handler: m.userCreate},
-		{Op: api.OpHostUserDelete, Class: admin, Effect: w, Confirm: critical, Resource: userResource, Handler: m.userDelete},
-		{Op: api.OpHostUserDisable, Class: admin, Effect: w, Confirm: standard, Resource: userResource, Handler: m.userShell(api.OpHostUserDisable)},
-		{Op: api.OpHostUserEnable, Class: admin, Effect: w, Confirm: standard, Resource: userResource, Handler: m.userShell(api.OpHostUserEnable)},
-		{Op: api.OpHostUserList, Class: pub, Effect: r, Resource: module.NoResource, Handler: m.userList},
-		{Op: api.OpHostUserShow, Class: pub, Effect: r, Resource: userResource, Handler: m.userShow},
-		{Op: api.OpHostUserSudoGrant, Class: admin, Effect: w, Confirm: critical, Resource: userResource, Handler: m.grantSudo},
-		{Op: api.OpHostUserSudoRevoke, Class: admin, Effect: w, Confirm: critical, Resource: userResource, Handler: m.revokeSudo},
-		{Op: api.OpGroupCreate, Class: admin, Effect: w, Confirm: standard, Resource: groupResource, Handler: m.groupCreate},
-		{Op: api.OpGroupDelete, Class: admin, Effect: w, Confirm: critical, Resource: groupResource, Handler: m.groupDelete},
-		{Op: api.OpGroupMemberAdd, Class: admin, Effect: w, Confirm: standard, Resource: groupResource, Handler: m.member(api.OpGroupMemberAdd)},
-		{Op: api.OpGroupMemberRemove, Class: admin, Effect: w, Confirm: critical, Resource: groupResource, Handler: m.member(api.OpGroupMemberRemove)},
-		{Op: api.OpGroupList, Class: pub, Effect: r, Resource: module.NoResource, Handler: m.groupList},
+		{Op: api.OpHostUserCreate, Meta: auth, Effect: w, Confirm: standard, Resource: userResource, Handler: m.userCreate},
+		{Op: api.OpHostUserDelete, Meta: auth, Effect: w, Confirm: critical, Resource: userResource, Handler: m.userDelete},
+		{Op: api.OpHostUserDisable, Meta: auth, Effect: w, Confirm: standard, Resource: userResource, Handler: m.userShell(api.OpHostUserDisable)},
+		{Op: api.OpHostUserEnable, Meta: auth, Effect: w, Confirm: standard, Resource: userResource, Handler: m.userShell(api.OpHostUserEnable)},
+		{Op: api.OpHostUserList, Meta: auth, Effect: r, Resource: module.NoResource, Handler: m.userList, Items: hostUserItems()},
+		{Op: api.OpHostUserShow, Meta: auth, Effect: r, Resource: userResource, Handler: m.userShow, Fields: []string{"name", "uid", "kind", "managed", "shell", "disabled", "groups", "keys"}},
+		{Op: api.OpHostUserSudoGrant, Meta: explicit, Effect: w, Confirm: critical, Resource: userResource, Handler: m.grantSudo},
+		{Op: api.OpHostUserSudoRevoke, Meta: explicit, Effect: w, Confirm: critical, Resource: userResource, Handler: m.revokeSudo},
+		{Op: api.OpGroupCreate, Meta: auth, Effect: w, Confirm: standard, Resource: groupResource, Handler: m.groupCreate},
+		{Op: api.OpGroupDelete, Meta: auth, Effect: w, Confirm: critical, Resource: groupResource, Handler: m.groupDelete},
+		{Op: api.OpGroupMemberAdd, Meta: auth, Effect: w, Confirm: standard, Resource: groupResource, Handler: m.member(api.OpGroupMemberAdd)},
+		{Op: api.OpGroupMemberRemove, Meta: auth, Effect: w, Confirm: critical, Resource: groupResource, Handler: m.member(api.OpGroupMemberRemove)},
+		{Op: api.OpGroupList, Meta: auth, Effect: r, Resource: module.NoResource, Handler: m.groupList, Items: groupItems()},
 	}
 }
 
@@ -102,7 +103,7 @@ func userResource(_ context.Context, _ module.Caller, params any) (policy.Resour
 	case *api.UserCreateParams:
 		name = p.Name
 	}
-	return policy.Resource{Kind: policy.HostUser, Name: name, HostOwner: name}, nil
+	return policy.HostOwnedResource(policy.HostUser, name, name), nil
 }
 
 func groupResource(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
@@ -113,7 +114,7 @@ func groupResource(_ context.Context, _ module.Caller, params any) (policy.Resou
 	case *api.GroupMemberParams:
 		name = p.Group
 	}
-	return policy.Resource{Kind: policy.Group, Name: name}, nil
+	return policy.NamedResource(policy.Group, name), nil
 }
 
 // facts are the host's users and groups as the host agent reports them.
@@ -223,4 +224,12 @@ func (m *Module) managedGroup(ctx context.Context, name string) error {
 		return fault.User(fault.Denied, "err.detail.identity.group_was_not_created_by_aircreach", map[string]string{"group": fmt.Sprint(name)}, "group %s was not created by AirCreach", name)
 	}
 	return nil
+}
+
+func hostUserItems() *module.ListItems {
+	return module.SliceItems(api.OpHostUserShow, policy.HostUser, func(u api.UserInfo) string { return u.Name })
+}
+
+func groupItems() *module.ListItems {
+	return module.SliceItems(api.OpGroupList, policy.Group, func(g api.GroupInfo) string { return g.Name })
 }

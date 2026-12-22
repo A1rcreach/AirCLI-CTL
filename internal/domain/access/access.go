@@ -100,20 +100,10 @@ func (r Resource) Target() string {
 type Request struct {
 	Subject  Subject
 	Op       string
-	Class    Class // from the operation's definition
+	Meta     OpMeta // from the operation's definition
 	Write    bool
 	Resource Resource
 }
-
-// Scope is the visibility a read operation was granted.
-type Scope string
-
-// Scopes.
-const (
-	ScopeFull   Scope = "full"   // admin: everything
-	ScopeOwn    Scope = "own"    // the subject's own resource
-	ScopePublic Scope = "public" // what anyone may see
-)
 
 // Decision is the policy's answer.
 type Decision struct {
@@ -127,7 +117,6 @@ type Decision struct {
 	// English.
 	ReasonCode string
 	Detail     string
-	Scope      Scope
 	// Target is the resource the decision was about, as the audit
 	// records it (Resource.Target).
 	Target string
@@ -158,6 +147,3 @@ type Grant struct {
 	Decision Decision
 	Resource Resource
 }
-
-// Full reports whether the grant carries full (admin) visibility.
-func (g Grant) Full() bool { return g.Decision.Scope == ScopeFull }

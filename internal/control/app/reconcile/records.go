@@ -4,8 +4,8 @@ import (
 	"context"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
+	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 )
 
 // Records reads the service records and what each means on the machine
@@ -46,7 +46,7 @@ func FromShow(sh api.ServiceShowResult) Service {
 		UID: sh.Expected.UID, GID: sh.Expected.GID,
 		Desired: dr.Desired{State: sp.Desired.State, Enabled: sp.Desired.Enabled, Policy: sp.Desired.Policy},
 		Ports:   sp.ListenPorts, Plain: sh.Plain}
-	f := policy.Facts{Name: in.Name, Home: in.Home, Origin: in.Origin, Runtime: in.Runtime, Grants: sh.Grants, Plain: sh.Plain}
+	f := svc.Facts{Name: in.Name, Home: in.Home, Origin: in.Origin, Runtime: in.Runtime, Grants: sh.Grants, Plain: sh.Plain}
 	if sd := sp.Runtime.Systemd; sd != nil {
 		r.Unit, r.User, r.Group = sd.Unit.Name, sd.Run.User, sd.Run.Group
 		f.RunUser, f.RunGroup, f.Hardening = sd.Run.User, sd.Run.Group, sd.Unit.Hardening

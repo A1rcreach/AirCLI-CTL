@@ -37,7 +37,7 @@ type Module struct {
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpStateSshd, Class: access.Internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.state},
+		{Op: api.OpStateSshd, Meta: access.OpMeta{Mode: access.ModeInternal}, Effect: module.Read, Resource: module.SystemResource, Handler: m.state},
 	}
 }
 

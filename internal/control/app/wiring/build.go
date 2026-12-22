@@ -2,6 +2,7 @@ package wiring
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -17,12 +18,14 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/telemetry"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	dnotify "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
+	dpolicy "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/contract"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
@@ -53,7 +56,7 @@ type Daemon interface {
 	dispatch.Daemon
 	setting.Daemon
 	feed.Source
-	policy.Classes
+	policy.OpMetas
 	machine.Link
 	sshd.State
 	runtimes.Machine
@@ -192,11 +195,12 @@ func Build(d Deps) (*App, error) {
 	env := module.Env{Clock: d.Clock, IDs: d.IDs}
 	challenges := &cert.Challenges{}
 	cls := &classes{daemon: d.Daemon}
-	pol := &policy.Module{Env: env, Store: View(d.Store, func(tx port.Tx) policy.Repo { return tx }), Classes: cls}
+	az := &authz.Policy{Store: View(d.Store, func(tx port.Tx) authz.Repo { return tx }), Clock: d.Clock, Metas: cls}
+	pol := &policy.Module{Env: env, Store: View(d.Store, func(tx port.Tx) policy.Repo { return tx }), Metas: cls, Authz: az}
 	set := &setting.Module{Env: env, Store: View(d.Store, func(tx port.Tx) setting.Repo { return tx }), CTL: d.CTL, Daemon: d.Daemon}
 	inbox := &notify.Inbox{Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx })}
 	id := &identity.Module{Env: env, Store: View(d.Store, func(tx port.Tx) identity.Repo { return tx }),
-		Hosts: d.Hosts, Passwords: d.Passwords, Decoy: d.LoginDecoy, Inbox: inbox, Roles: pol, Values: set,
+		Hosts: d.Hosts, Passwords: d.Passwords, Decoy: d.LoginDecoy, Inbox: inbox, Summary: az.Summary, Assignments: pol.Assignments, Values: set,
 		Sessions: d.Sessions, ServiceUID: d.ServiceUID, Sealer: d.Sealer}
 	ssoMod := &sso.Module{
 		Env:       env,
@@ -208,26 +212,53 @@ func Build(d Deps) (*App, error) {
 		Decoy:     d.LoginDecoy,
 		Values:    set,
 	}
-	note := &notify.Module{Env: env, Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx }), Members: id, Channels: d.Channels, Log: d.Log}
+	note := &notify.Module{Env: env, Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx }), Members: pol, Summary: az.Summary, Channels: d.Channels, Log: d.Log}
 	if err := note.ValidateChannels(); err != nil {
 		return nil, fmt.Errorf("control plane notification channels: %w", err)
 	}
 	pol.Notifier = note
-	az := &authz.Policy{Store: View(d.Store, func(tx port.Tx) authz.Repo { return tx }), Clock: d.Clock}
 	log := &audit.Log{Store: View(d.Store, AuditRepo), Clock: d.Clock}
 	planner := &machine.Planner{Link: d.Daemon, Pending: View(d.Store, func(tx port.Tx) port.PendingRepo { return tx }), Clock: d.Clock}
 	evlog := &events.Log{Store: View(d.Store, func(tx port.Tx) port.EventRepo { return tx }), Clock: d.Clock, Log: d.Log}
 	pol.Events = evlog
-	disp := &dispatch.Dispatcher{Authz: az, Audit: log,
+	disp := &dispatch.Dispatcher{PDP: az, Audit: log,
 		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly, Contract: contract.Fingerprint, Log: d.Log}
-	svcs := &service.Module{Env: env, Store: View(d.Store, func(tx port.Tx) service.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Requests: disp, Notifier: note}
+	svcs := &service.Module{Env: env, Store: View(d.Store, func(tx port.Tx) service.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Requests: disp, Notifier: note,
+		CanAdopt: func(ctx context.Context, caller module.Caller, res dpolicy.Resource) bool {
+			dec, _ := az.Snapshot(ctx, caller).Decide(authz.DecideRequest{
+				Op:        api.OpServiceAdopt,
+				Meta:      dpolicy.OpMeta{Mode: dpolicy.ModeAuthorized, ExplicitOnly: true},
+				Resource:  res,
+				NodeLocal: api.OpServiceAdopt.NodeLocal(),
+			})
+			return dec.Allow
+		}}
 	keys := &sshkey.Module{Env: env, Store: View(d.Store, func(tx port.Tx) sshkey.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog}
 	secrets := &secret.Module{Env: env, Store: View(d.Store, func(tx port.Tx) secret.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog,
 		Notifier: note, Redeliver: svcs}
 	accts := &account.Module{Env: env, Store: View(d.Store, func(tx port.Tx) account.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Unbind: id, Keys: keys}
 	rec := &reconcile.Module{Env: env, Store: View(d.Store, func(tx port.Tx) reconcile.Repo { return tx }),
 		Services: reconcile.RecordServices{Records: svcs}, Machine: d.Daemon, Planner: planner, Requests: disp,
-		Notifier: note, Events: evlog, Values: set, Log: d.Log}
+		Notifier: note, Events: evlog, Values: set, Log: d.Log,
+		CanApply: func(ctx context.Context, caller module.Caller, res dpolicy.Resource) bool {
+			dec, _ := az.Snapshot(ctx, caller).Decide(authz.DecideRequest{
+				Op:        api.OpReconcileApply,
+				Meta:      dpolicy.OpMeta{Mode: dpolicy.ModeAuthorized},
+				Resource:  res,
+				NodeLocal: api.OpReconcileApply.NodeLocal(),
+			})
+			return dec.Allow
+		},
+		CanShow: func(ctx context.Context, caller module.Caller, res dpolicy.Resource) bool {
+			dec, _ := az.Snapshot(ctx, caller).Decide(authz.DecideRequest{
+				Op:        api.OpServiceShow,
+				Meta:      dpolicy.OpMeta{Mode: dpolicy.ModeAuthorized},
+				Resource:  res,
+				NodeLocal: api.OpServiceShow.NodeLocal(),
+			})
+			return dec.Allow
+		},
+		ServiceFacts: svcs.ServiceFacts}
 	certs := &cert.Module{Env: env, Store: View(d.Store, func(tx port.Tx) cert.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog,
 		ACME:     cert.ACME{Client: d.ACME, Directory: d.ACMEDirectory, Contact: d.ACMEContact, Sealer: d.Sealer, Challenges: challenges},
 		Notifier: note, Values: set, Requests: disp, Log: d.Log}
@@ -238,7 +269,7 @@ func Build(d Deps) (*App, error) {
 		Values: set, Requests: disp, Log: d.Log}
 	mon := monitor.New(&monitor.Module{Env: env, Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Values: set,
 		Services: svcs, Collector: d.Daemon})
-	access := &dispatch.AccessModule{D: disp, Snapshots: func(ctx context.Context, c module.Caller) dispatch.Snapshot { return az.Snapshot(ctx, c) }, Lookup: id.Lookup}
+	accessMod := &access.Module{PDP: az, Targets: disp, Lookup: id.Lookup}
 	auditModule := &audit.Module{Log: log}
 	sshdModule := &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}
 	runtimeModule := &runtimes.Module{Machine: d.Daemon, Ext: d.Daemon, Secrets: View(d.Store, func(tx port.Tx) port.SecretRepo { return tx }), Planner: planner, Events: evlog}
@@ -294,7 +325,7 @@ func Build(d Deps) (*App, error) {
 		telemHub.ReconcileLocal(ctx, fromNodeID, toNodeID)
 	}
 	jitMod := &jit.Module{Env: env, Store: View(d.Store, func(tx port.Tx) jit.Repo { return tx })}
-	modules := []module.Module{id, ssoMod, pol, set, note, svcs, accts, keys, secrets, access, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod, disc, telemHub, jitMod}
+	modules := []module.Module{id, ssoMod, pol, set, note, svcs, accts, keys, secrets, accessMod, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod, disc, telemHub, jitMod}
 	ops, err := Ops(modules...)
 	if err != nil {
 		return nil, err
@@ -310,8 +341,24 @@ func Build(d Deps) (*App, error) {
 	}
 	disp.Ops = ops
 	cls.ops = ops
+	pol.Fields = cls.Fields
 	disp.Services = svcs
-	disp.Node = nodeMod.Router()
+	router := nodeMod.Router()
+	disp.Node = router
+	az.LocalNode = router.LocalID
+	nodeMod.Target = func(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (dpolicy.OpMeta, dpolicy.Resource, error) {
+		spec, ok := api.Ops[op]
+		if !ok {
+			return dpolicy.OpMeta{}, dpolicy.Resource{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(op)), fmt.Sprintf("unknown operation %s", op))
+		}
+		params := spec.New()
+		if len(raw) > 0 {
+			if err := api.DecodeStrict(raw, params); err != nil {
+				return dpolicy.OpMeta{}, dpolicy.Resource{}, err
+			}
+		}
+		return disp.Facts(ctx, caller, "", op, params, raw)
+	}
 	evlog.Subscribe(reconcile.BusinessKinds, rec.Trigger)
 	handlers := feed.Handlers(note, rec, mon)
 	if err := feed.ValidateHandlers(handlers, feed.ConsumedEvents(rec.Kinds())); err != nil {

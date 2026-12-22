@@ -53,10 +53,10 @@ var _ port.RootCatalog = (*Module)(nil)
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	admin, none := access.AdminOnly, module.NoResource
+	auth, none := access.OpMeta{Mode: access.ModeAuthorized}, module.NoResource
 	return []module.OpDef{
-		{Op: api.OpServiceDiscoveryConfigGet, Class: admin, Effect: module.Read, Resource: none, Handler: m.get},
-		{Op: api.OpServiceDiscoveryConfigSet, Class: admin, Effect: module.Local, Resource: none, Handler: m.set},
+		{Op: api.OpServiceDiscoveryConfigGet, Meta: auth, Effect: module.Read, Resource: none, Handler: m.get},
+		{Op: api.OpServiceDiscoveryConfigSet, Meta: auth, Effect: module.Local, Resource: none, Handler: m.set},
 	}
 }
 

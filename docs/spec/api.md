@@ -23,12 +23,12 @@
 
 - 控制服务的成功响应带 `"authz_revision"`：读和流式消息是授权判断所用的授权版本号，写是处理完成后的版本号（不旧于这次写自己的变更）；错误响应和主机代理自己的响应不带。流在调用方失去权限后以 `AIR-DENIED` 结束。
 - HTTP 入口（`/api/...`）的每个应答，成功或错误，都是信封 `{"result": …, "authz_revision": n}` 或 `{"error": {"code", "text", "request_id"}, "authz_revision": n}`（`code` 是稳定的错误码 `AIR-*`，客户端按它分支；`text` 是 `{key, args}`，`key` 为目录的 `err.detail.*`，读者按自己的语言渲染；`AIR-INTERNAL` 的 `text` 是 `err.detail.internal`，诊断句留在日志与审计）；`n` 是应答时的当前授权版本号（读不到为 0），客户端见它增长就重新取 `access.capabilities`。令牌无效（过期、登出、会话被撤销）一律 401。
-- 网页会话通道：`GET /api/session/channel` 升级为 WebSocket（RFC 6455，`Sec-WebSocket-Protocol: airctl.session` 必须提供，服务端回同一个），承载会话 op（目前只有 `service.ext.docker.exec`），与 CLI 连接是同一个会话：同一套授权（管理员、critical）、同一份审计（intent 打开、result 关闭）、同一种帧。升级之前：`Origin` 必须是 `https://<请求的 Host>`（否则 403 `AIR-DENIED`），登录凭据是会话 cookie，或 `Authorization: Bearer` 提交的控制台会话令牌或 `actl_` 作用域 API 令牌（否则 401），握手不合规 400 `AIR-INVALID`，都是 JSON 信封。升级之后每条文本消息是一帧 JSON：客户端第一条是会话请求 `{"id","op","params","confirm","contract"}`（浏览器的 WebSocket 不能带头，确认与契约指纹放在消息里，规则同 `X-AirCreach-Confirm`/`X-AirCreach-Contract`），10 秒内不到则关闭 1008；之后是 `session.input` 帧（与 CLI 相同，`rows`/`cols` 同时给出即改终端大小）；服务端每条响应一条消息（`api.Response`：`{"id","ok","result","more","error":{"code","text"},"request_id","authz_revision"}`），最后一条 `"more":false` 之后以 1000 关闭。第一条消息不是会话 op、或带 `token`/`via`/`acting` → `AIR-INVALID` 后 1000；第一条就是 `session.input` → 分派器按会话外拒绝（`AIR-DENIED`，`outside-session`，审计 deny）。会话归属于这条连接：没有可以从别的连接接上的会话 id，别的连接（任何账号）发的 `session.input` 都在会话之外。每条输入帧与每 25 秒一次的保活（服务端发 ping）都重新核对登录凭据，失效（过期、登出、撤销）即以 1008 关闭，会话按 `client` 结束。限制：客户端单条消息（含分片重组）≤ 64 KiB（超过 1009），只收文本消息（二进制 1003，非 UTF-8 1007，协议错误 1002）；服务端单条消息写不出去超过 10 秒（控制台不读）即断开，会话按 `client` 结束；输入不排队（控制台发得比会话转发快时由它自己的连接限速）；空闲 30 分钟、最长 8 小时由会话本身限定（`idle`/`limit`）。关闭原因是消息目录键：`reason.session.open_timeout`、`reason.session.signed_out`、`reason.session.protocol`、`reason.session.binary`、`reason.session.not_utf8`、`reason.session.too_big`。契约常量 `SessionChannelPath`、`SessionProtocol` 给出路径与子协议。
+- 网页会话通道：`GET /api/session/channel` 升级为 WebSocket（RFC 6455，`Sec-WebSocket-Protocol: airctl.session` 必须提供，服务端回同一个），承载会话 op（目前只有 `service.ext.docker.exec`），与 CLI 连接是同一个会话：同一套授权（管理员、critical）、同一份审计（intent 打开、result 关闭）、同一种帧。升级之前：`Origin` 必须是 `https://<请求的 Host>`（否则 403 `AIR-DENIED`），登录凭据是会话 cookie，或 `Authorization: Bearer` 提交的控制台会话令牌或 `actl_` 作用域 API 令牌（否则 401），握手不合规 400 `AIR-INVALID`，都是 JSON 信封。升级之后每条文本消息是一帧 JSON：客户端第一条是会话请求 `{"id","op","params","confirm","contract","node_id"}`（浏览器的 WebSocket 不能带头，确认与契约指纹放在消息里，规则同 `X-AirCreach-Confirm`/`X-AirCreach-Contract`；`node_id` 把会话送到该节点，Hub 先按该节点上的事实授权再转发），10 秒内不到则关闭 1008；之后是 `session.input` 帧（与 CLI 相同，`rows`/`cols` 同时给出即改终端大小）；服务端每条响应一条消息（`api.Response`：`{"id","ok","result","more","error":{"code","text"},"request_id","authz_revision"}`），最后一条 `"more":false` 之后以 1000 关闭。第一条消息不是会话 op、或带 `token`/`via`/`acting` → `AIR-INVALID` 后 1000；第一条就是 `session.input` → 分派器按会话外拒绝（`AIR-DENIED`，`outside-session`，审计 deny）。会话归属于这条连接：没有可以从别的连接接上的会话 id，别的连接（任何账号）发的 `session.input` 都在会话之外。每条输入帧与每 25 秒一次的保活（服务端发 ping）都重新核对登录凭据，失效（过期、登出、撤销）即以 1008 关闭，会话按 `client` 结束。限制：客户端单条消息（含分片重组）≤ 64 KiB（超过 1009），只收文本消息（二进制 1003，非 UTF-8 1007，协议错误 1002）；服务端单条消息写不出去超过 10 秒（控制台不读）即断开，会话按 `client` 结束；输入不排队（控制台发得比会话转发快时由它自己的连接限速）；空闲 30 分钟、最长 8 小时由会话本身限定（`idle`/`limit`）。关闭原因是消息目录键：`reason.session.open_timeout`、`reason.session.signed_out`、`reason.session.protocol`、`reason.session.binary`、`reason.session.not_utf8`、`reason.session.too_big`。契约常量 `SessionChannelPath`、`SessionProtocol` 给出路径与子协议。
 - 推送：`GET /api/events` 是合并事件流（`system.events` follow，与 `airctl events --follow` 同一条流、同样授权与审计）的 server-sent events：每个事件一条消息，`id` 为事件 seq、`data` 为 `api.Event` 的 JSON；EventSource 不能带头，契约指纹放查询参数 `?contract=`；断线重连带 `Last-Event-ID`（或 `?since=`）从该 seq 之后续传（最多 1000 条，丢得更多的页面自行重读），不带则从下一个新事件开始；空闲时每 25 秒一行注释保活；流打开之前的拒绝照常回 JSON 信封。服务的运行态变化是事件 `service.phase_changed`（data `{"phase","previous"}`），漂移是 `service.drifted`/`service.converged`。
 - 控制面 HTTP：`POST /api/op/{op}`、`GET /api/session`、`GET /api/events` 与会话通道接受 `airctl_session` cookie，或 `Authorization: Bearer` 提交的控制台会话令牌或 `actl_` 作用域 API 令牌。业务 SSO 会话 cookie 为 `airctl_sso_session`。OIDC 访问令牌用于 `/sso/oidc/userinfo`。
 - `/sso/*` 是业务单点登录与 OIDC HTTP。其余非 `/api/` 的 GET/HEAD 是网页控制台本身（`modules.md` §7.10）：存在的产物文件照原样提供，浏览器要页面的路径得到 `index.html`，其余 404。
 - 契约：`GET /api/contract`（无需登录）应答 `{"fingerprint", "contract"}`（信封的 `authz_revision` 固定为 0），按指纹可缓存：`ETag` 就是带引号的指纹、`Cache-Control: no-cache`，带 `If-None-Match` 且相同时 304、无正文（浏览器默认的 fetch 就会自己复用缓存）；`contract` 是 `tools/apigen` 从代码生成的 `internal/contract/contract.json`（全部 op 的类别、效果、确认档、资源、是否流式/敏感、参数与结果结构，错误码、原因词、设置项），`fingerprint` 是它的 sha256（十六进制；内容哈希，不是版本号）。已登录账号经网页的每个请求（会话 cookie）必须带头 `X-AirCreach-Contract: <指纹>`，缺少或不同 → 409 `AIR-CONTRACT`（专用错误码，在解析参数之前判定，审计为 `invalid`）；登录、登出、以 `Authorization: Bearer` 提交的请求与 CLI 不带。每个 op 的结果必须是操作表声明的结果类型（流式 op 的每条消息同样），不符是 `AIR-INTERNAL`。
-- 可预览的写（`access.role.edit/reset/rollback`、`identity.account.role.add/remove`）接受 `"dry_run": true`：照常检查，返回同样的结果（`dry_run: true`），但什么都不写，审计 result 的 outcome 为 `dry-run`。`access.explain` 的 `decision` 带 `reason_code`（固定词）、`roles`（所持角色版本）与 `authz_revision`；解释结果不含给人看的英文 `detail`，读者按 `reason_code` 渲染目录 `reason.<code>`。`audit.authz.list` 的记录同样带这三项。结果里的 `change` 是 `{added, removed, admin, accounts}`：`added`/`removed` 是按选择器分组的规则，`accounts` 是受影响的账号数。
+- 可预览的写（`access.role.edit/reset/rollback`、`access.grant.create/revoke`）接受 `"dry_run": true`：照常检查，返回同样的结果（`dry_run: true`），但什么都不写，审计 result 的 outcome 为 `dry-run`。`access.explain` 的 `decision` 带 `reason_code`（固定词）、`roles`（所持角色版本）与 `authz_revision`；解释结果不含给人看的英文 `detail`，读者按 `reason_code` 渲染目录 `reason.<code>`。`audit.authz.list` 的记录同样带这三项。结果里的 `change` 是 `{added, removed, admin, accounts}`：`added`/`removed` 是按条件分组的规则，`accounts` 是受影响的账号数。
 - 给人看的状态原因是 `api.Text`（`{key, args}`），读者按自己的语言渲染：`Support.reason`、`ServiceInfo.reason`、`RuntimeStatus.reason`、`RuntimeStatus.unsupported` 的值、`CandidateRuntime.error`、`ServiceObservation.reason` / `error`、`StateObjectResult.reason`、`Collected.error`。空键表示没有这句话。
 
 - `params` 按 Go 类型严格解码：未知字段、缺必填字段、类型不符 → `AIR-INVALID`。
@@ -36,16 +36,15 @@
 
 ## 授权
 
-账号请求的授权只在控制服务（`control/app/authz`，由 `control/app/dispatch` 调用一次）；主机代理的 `app/dispatch.Decide` 只认本机 root 与控制服务内部通道（账号请求用控制服务带来的 `acting.grant`）。每个 op 在所属模块的 op 表里恰好声明一条类别（`access.Class`）和一种效果（`module.Effect`）。启动时 `app/wiring` 校验：每个 API op 恰好一个定义、类别与效果合法、只有入 journal 的 op 可以声明恢复器（没有声明的在崩溃后回滚），不一致拒绝启动。
+账号请求的授权只在控制服务（`control/app/authz`，由 `control/app/dispatch` 调用一次）；主机代理的 `app/dispatch.Decide` 只认本机 root 与控制服务内部通道（账号请求用控制服务带来的 `acting.grant`）。每个 op 在所属模块的 op 表里恰好声明一份授权元数据（`OpMeta{Mode, OwnerRelation, ExplicitOnly}`）和一种效果（`module.Effect`）。启动时 `app/wiring` 校验：每个 API op 恰好一个定义、模式与效果合法、只有入 journal 的 op 可以声明恢复器（没有声明的在崩溃后回滚），不一致拒绝启动。
 
-| 类别 | 判定 |
+一次判定覆盖入口、列表项、流重判和权限事实。`X-AirCreach-Node`（会话通道用首帧 `node_id`，CLI 用 `--node` 写入 `node_id`）只作用于节点本地操作：Hub 向该节点取授权元数据与事实（`node.describe`，可一次批量取多个操作），按该节点上的具名资源授权，再转发。Hub 全局操作即使带了节点也留在 Hub。列表在 Hub 上按同一判定逐项过滤。Spoke 以 `system:node-tunnel` 准入 Hub 已授权的请求，处理函数使用 `Acting` 里的账号，不按账号重判。事实加载失败则拒绝。权限事实的节点与随后真实请求的执行节点相同。
+
+| 模式 | 判定 |
 |---|---|
-| `entry` | 入口在认出账号之前的表单（登录、登出），匿名也可以 |
+| `anonymous` | 入口在认出账号之前的表单（登录、登出），匿名也可以 |
 | `self` | 只作用于调用者自己的操作；任何已登录账号都可以（包括没有角色的账号），永远不能放进角色 |
-| `role-read` | 持有任一角色的账号；结果按资源可见范围裁剪（自己的 / 公开的），admin 全部可见 |
-| `admin-only` | 主体的角色里有内置 `admin`（本机 root 固定为 `admin`） |
-| `owner-or-admin` | 资源属主（未指定目标时即调用者）或 admin |
-| `service-op` | admin，或调用者任一自定义角色有匹配的权限（选择器 + op 列表，多个角色取并集）；不预置任何自定义角色 |
+| `authorized` | 由有效授予判定。未标 `ExplicitOnly` 的操作可被前缀通配覆盖；标了 `ExplicitOnly` 的操作必须由规则按名字列出。声明了 `OwnerRelation` 时，属主可在没有授予时通过，除非另有拒绝规则命中 |
 | `internal` | 只由控制服务经内部通道发出，从不代账号 |
 
 写操作分两种：
@@ -60,21 +59,21 @@
 <!-- ops:begin -->
 | op | 类别 | 效果 | params |
 |---|---|---|---|
-| `apt.install` | admin-only | 写（journal） | `{package}` |
-| `audit.exec.flush` | admin-only |  | `{}` |
-| `audit.exec.list` | admin-only |  | `{kind, account, op, outcome, target, via, request_id, since, until, cursor, limit}` |
-| `audit.exec.verify` | admin-only |  | `{}` |
+| `apt.install` | authorized | 写（journal） | `{package}` |
+| `audit.exec.flush` | authorized |  | `{}` |
+| `audit.exec.list` | authorized |  | `{kind, account, op, outcome, target, via, request_id, since, until, cursor, limit}` |
+| `audit.exec.verify` | authorized |  | `{}` |
 | `events.ack` | internal | 本地写 | `{through}` |
 | `events.fetch` | internal |  | `{since, limit, wait_ms}` |
 | `ext.start` | internal | 写（journal） | `{runtime, name, service, params, credential}` |
 | `plan.apply` | internal | 写（journal） 敏感 | `{request_id, idempotency_key, subject, target, revision, steps}` |
-| `plan.query` | admin-only |  | `{idempotency_key}` |
-| `service.discovery.config.get` | admin-only |  | `{}` |
-| `service.discovery.config.set` | admin-only | 本地写 | `{roots}` |
-| `service.discovery.items` | admin-only |  | `{category, root}` |
-| `service.monitor.check` | service-op |  | `{name, window_seconds}` |
-| `service.monitor.observe` | admin-only |  | `{path}` |
-| `service.monitor.scan` | admin-only | 本地写 | `{all, roots, runtimes, path}` |
+| `plan.query` | authorized |  | `{idempotency_key}` |
+| `service.discovery.config.get` | authorized |  | `{}` |
+| `service.discovery.config.set` | authorized | 本地写 | `{roots}` |
+| `service.discovery.items` | authorized |  | `{category, root}` |
+| `service.monitor.check` | authorized |  | `{name, window_seconds}` |
+| `service.monitor.observe` | authorized |  | `{path}` |
+| `service.monitor.scan` | authorized | 本地写 | `{all, roots, runtimes, path}` |
 | `session.exec` | internal | 流式 | `{session, service, cmd, user, tty, rows, cols}` |
 | `state.accounts` | internal |  | `{}` |
 | `state.authkeys` | internal |  | `{host_user}` |
@@ -98,15 +97,15 @@
 | `state.sshd` | internal |  | `{}` |
 | `state.stats` | internal |  | `{service}` |
 | `state.units` | internal |  | `{units}` |
-| `system.agent.settings` | admin-only |  | `{}` |
+| `system.agent.settings` | authorized |  | `{}` |
 | `system.cert.keygen` | internal |  | `{name, domains}` |
 | `system.cert.place` | internal | 写（journal） | `{target, chain, key}` |
 | `system.cert.prune` | internal | 写（journal） | `{keep}` |
 | `system.channel.certs` | internal |  | `{}` |
-| `system.control.rekey` | admin-only | 写（journal） | `{}` |
+| `system.control.rekey` | authorized | 写（journal） | `{}` |
 | `system.control.rekey.promote` | internal | 写（journal） | `{}` |
-| `system.control.restart` | admin-only | 写（journal） | `{}` |
-| `system.health` | role-read |  | `{}` |
+| `system.control.restart` | authorized | 写（journal） | `{}` |
+| `system.health` | authorized |  | `{}` |
 | `system.remote.verify` | internal |  | `{serial, common_name}` |
 <!-- ops:end -->
 
@@ -119,242 +118,248 @@
 <!-- ctl-ops:begin -->
 | op | 类别 | 效果 | params |
 |---|---|---|---|
-| `access.capabilities` | self |  | `{}` |
+| `access.capabilities` | self |  | `{node}` |
 | `access.check` | self |  | `{items}` |
-| `access.explain` | self |  | `{account, op, resource}` |
-| `access.grant.create` | admin-only | 写 | `{account, source, rules, not_before, not_after, dry_run}` |
-| `access.grant.list` | admin-only |  | `{account}` |
-| `access.grant.revoke` | admin-only | 写 | `{id, dry_run}` |
-| `access.role.create` | admin-only | 写 | `{name, note, rules}` |
-| `access.role.delete` | admin-only | 写 | `{name}` |
-| `access.role.edit` | admin-only | 写 | `{name, expect_version, rules, dry_run}` |
-| `access.role.history` | admin-only |  | `{name}` |
-| `access.role.reset` | admin-only | 写 | `{name, expect_version, dry_run}` |
-| `access.role.rollback` | admin-only | 写 | `{name, to, expect_version, dry_run}` |
-| `access.role.show` | admin-only |  | `{name}` |
-| `access.show` | admin-only |  | `{}` |
-| `access.template.dismiss` | admin-only | 写 | `{digest}` |
-| `access.template.show` | admin-only |  | `{}` |
-| `audit.authz.list` | admin-only |  | `{kind, account, op, outcome, target, via, request_id, since, until, cursor, limit}` |
-| `audit.authz.verify` | admin-only |  | `{}` |
-| `cert.acme` | admin-only | 写 | `{name, domains}` |
-| `cert.channel.list` | admin-only |  | `{}` |
-| `cert.channel.revoke` | admin-only | 写 | `{channel, serial, reason}` |
-| `cert.delete` | admin-only | 写 | `{name}` |
-| `cert.import` | admin-only | 写 敏感 | `{name, chain, key}` |
-| `cert.list` | role-read |  | `{}` |
-| `cert.remote_cli.issue` | admin-only | 写 | `{name, csr}` |
-| `cert.remote_cli.list` | admin-only |  | `{}` |
-| `cert.remote_cli.revoke` | admin-only | 写 | `{name, reason}` |
+| `access.explain` | authorized |  | `{account, op, resource, node}` |
+| `access.grant.create` | authorized | 写 | `{account, source, role, rules, not_before, not_after, dry_run}` |
+| `access.grant.list` | authorized |  | `{account}` |
+| `access.grant.revoke` | authorized | 写 | `{id, dry_run}` |
+| `access.role.create` | authorized | 写 | `{name, note, rules}` |
+| `access.role.delete` | authorized | 写 | `{name}` |
+| `access.role.edit` | authorized | 写 | `{name, expect_version, rules, dry_run}` |
+| `access.role.history` | authorized |  | `{name}` |
+| `access.role.reset` | authorized | 写 | `{name, expect_version, dry_run}` |
+| `access.role.rollback` | authorized | 写 | `{name, to, expect_version, dry_run}` |
+| `access.role.show` | authorized |  | `{name}` |
+| `access.show` | authorized |  | `{}` |
+| `access.template.dismiss` | authorized | 写 | `{digest}` |
+| `access.template.show` | authorized |  | `{}` |
+| `audit.authz.list` | authorized |  | `{kind, account, op, outcome, target, via, request_id, since, until, cursor, limit}` |
+| `audit.authz.verify` | authorized |  | `{}` |
+| `cert.acme` | authorized | 写 | `{name, domains}` |
+| `cert.channel.list` | authorized |  | `{}` |
+| `cert.channel.revoke` | authorized | 写 | `{channel, serial, reason}` |
+| `cert.delete` | authorized | 写 | `{name}` |
+| `cert.import` | authorized | 写 敏感 | `{name, chain, key}` |
+| `cert.list` | authorized |  | `{}` |
+| `cert.remote_cli.issue` | authorized | 写 | `{name, csr}` |
+| `cert.remote_cli.list` | authorized |  | `{}` |
+| `cert.remote_cli.revoke` | authorized | 写 | `{name, reason}` |
 | `cert.renew` | internal | 写 | `{name}` |
-| `cert.show` | role-read |  | `{name}` |
-| `gateway.apply` | admin-only | 写 | `{}` |
-| `gateway.site.delete` | admin-only | 写 | `{name}` |
-| `gateway.site.list` | role-read |  | `{}` |
-| `gateway.site.set` | admin-only | 写 | `{site}` |
-| `gateway.status` | role-read |  | `{}` |
-| `group.create` | admin-only | 写 | `{name}` |
-| `group.delete` | admin-only | 写 | `{name}` |
-| `group.list` | role-read |  | `{}` |
-| `group.member.add` | admin-only | 写 | `{group, host_user}` |
-| `group.member.remove` | admin-only | 写 | `{group, host_user}` |
-| `host_user.create` | admin-only | 写 | `{name, kind}` |
-| `host_user.delete` | admin-only | 写 | `{name}` |
-| `host_user.disable` | admin-only | 写 | `{name}` |
-| `host_user.enable` | admin-only | 写 | `{name}` |
-| `host_user.list` | role-read |  | `{kind, group}` |
-| `host_user.show` | role-read |  | `{name}` |
-| `host_user.sudo.grant` | admin-only | 写 | `{name}` |
-| `host_user.sudo.revoke` | admin-only | 写 | `{name}` |
-| `identity.account.bind` | admin-only | 写 | `{name, host}` |
-| `identity.account.create` | admin-only | 写 | `{name, roles, host, note}` |
-| `identity.account.delete` | admin-only | 写 | `{name}` |
-| `identity.account.disable` | admin-only | 写 | `{name}` |
-| `identity.account.enable` | admin-only | 写 | `{name}` |
-| `identity.account.list` | admin-only |  | `{}` |
-| `identity.account.role.add` | admin-only | 写 | `{name, role, dry_run}` |
-| `identity.account.role.remove` | admin-only | 写 | `{name, role, dry_run}` |
-| `identity.account.unbind` | admin-only | 写 | `{name}` |
+| `cert.show` | authorized |  | `{name}` |
+| `gateway.apply` | authorized | 写 | `{}` |
+| `gateway.site.delete` | authorized | 写 | `{name}` |
+| `gateway.site.list` | authorized |  | `{}` |
+| `gateway.site.set` | authorized | 写 | `{site}` |
+| `gateway.status` | authorized |  | `{}` |
+| `group.create` | authorized | 写 | `{name}` |
+| `group.delete` | authorized | 写 | `{name}` |
+| `group.list` | authorized |  | `{}` |
+| `group.member.add` | authorized | 写 | `{group, host_user}` |
+| `group.member.remove` | authorized | 写 | `{group, host_user}` |
+| `host_user.create` | authorized | 写 | `{name, kind}` |
+| `host_user.delete` | authorized | 写 | `{name}` |
+| `host_user.disable` | authorized | 写 | `{name}` |
+| `host_user.enable` | authorized | 写 | `{name}` |
+| `host_user.list` | authorized |  | `{kind, group}` |
+| `host_user.show` | authorized |  | `{name}` |
+| `host_user.sudo.grant` | authorized | 写 | `{name}` |
+| `host_user.sudo.revoke` | authorized | 写 | `{name}` |
+| `identity.account.attr.list` | authorized |  | `{name}` |
+| `identity.account.attr.set` | authorized | 写 | `{name, key, value}` |
+| `identity.account.bind` | authorized | 写 | `{name, host}` |
+| `identity.account.create` | authorized | 写 | `{name, host, note}` |
+| `identity.account.delete` | authorized | 写 | `{name}` |
+| `identity.account.disable` | authorized | 写 | `{name}` |
+| `identity.account.enable` | authorized | 写 | `{name}` |
+| `identity.account.list` | authorized |  | `{}` |
+| `identity.account.unbind` | authorized | 写 | `{name}` |
+| `identity.group.create` | authorized | 写 | `{name, note}` |
+| `identity.group.delete` | authorized | 写 | `{name}` |
+| `identity.group.list` | authorized |  | `{}` |
+| `identity.group.member.add` | authorized | 写 | `{group, account}` |
+| `identity.group.member.remove` | authorized | 写 | `{group, account}` |
 | `identity.login` | anonymous | 写 敏感 | `{account, password, totp}` |
 | `identity.logout` | anonymous | 写 敏感 | `{token}` |
-| `identity.passwd` | owner-or-admin | 写 敏感 | `{account, password}` |
-| `identity.session.list` | owner-or-admin |  | `{account}` |
-| `identity.session.revoke` | owner-or-admin | 写 | `{id}` |
-| `identity.session.revoke_all` | admin-only | 写 | `{account}` |
+| `identity.passwd` | authorized | 写 敏感 | `{account, password}` |
+| `identity.session.list` | authorized |  | `{account}` |
+| `identity.session.revoke` | authorized | 写 | `{id}` |
+| `identity.session.revoke_all` | authorized | 写 | `{account}` |
 | `identity.token.create` | self | 写 | `{name, ops, nodes, services, expires_in_seconds}` |
-| `identity.token.list` | owner-or-admin |  | `{account}` |
-| `identity.token.revoke` | owner-or-admin | 写 | `{id}` |
+| `identity.token.list` | authorized |  | `{account}` |
+| `identity.token.revoke` | authorized | 写 | `{id}` |
 | `identity.totp.begin` | self | 写 | `{}` |
 | `identity.totp.confirm` | self | 写 敏感 | `{code}` |
-| `identity.totp.disable` | owner-or-admin | 写 敏感 | `{account, code}` |
+| `identity.totp.disable` | authorized | 写 敏感 | `{account, code}` |
 | `identity.whoami` | self |  | `{}` |
-| `jit.grant.list` | admin-only |  | `{node_id}` |
-| `jit.grant.request` | admin-only | 写 | `{node_id, host_user, reason, ttl_seconds}` |
-| `jit.grant.revoke` | admin-only | 写 | `{id}` |
+| `jit.grant.list` | authorized |  | `{node_id}` |
+| `jit.grant.request` | authorized | 写 | `{node_id, host_user, reason, ttl_seconds}` |
+| `jit.grant.revoke` | authorized | 写 | `{id}` |
+| `node.describe` | internal |  | `{op, params, many}` |
 | `node.desired.ack` | internal | 写 | `{node_id, generation, ok, error}` |
 | `node.desired.get` | internal |  | `{node_id}` |
-| `node.desired.submit` | admin-only | 写 | `{node_id, intents_json, ttl_sec}` |
-| `node.enroll` | admin-only | 写 敏感 | `{hub_endpoint, ca_fingerprint, token, name, labels}` |
-| `node.hub.disable` | admin-only | 写 | `{}` |
-| `node.hub.enable` | admin-only | 写 | `{heartbeat_sec, offline_sec, listen}` |
-| `node.hub.status` | admin-only |  | `{}` |
+| `node.desired.submit` | authorized | 写 | `{node_id, intents_json, ttl_sec}` |
+| `node.enroll` | authorized | 写 敏感 | `{hub_endpoint, ca_fingerprint, token, name, labels}` |
+| `node.hub.disable` | authorized | 写 | `{}` |
+| `node.hub.enable` | authorized | 写 | `{heartbeat_sec, offline_sec, listen}` |
+| `node.hub.status` | authorized |  | `{}` |
 | `node.inventory.report` | internal | 写 | `{node_id, inventory_json}` |
 | `node.join` | internal | 写 敏感 | `{token, name, public_key, labels}` |
-| `node.labels.set` | admin-only | 写 | `{id, labels}` |
-| `node.leave` | admin-only | 写 | `{id}` |
-| `node.list` | admin-only |  | `{}` |
-| `node.rename` | admin-only | 写 | `{id, name}` |
-| `node.restore.cancel` | admin-only | 写 | `{id}` |
-| `node.restore.create` | admin-only | 写 | `{source_node_id, target_node_id, service_name, archive, content_sha256, remaps}` |
-| `node.restore.list` | admin-only |  | `{}` |
-| `node.restore.show` | admin-only |  | `{id}` |
-| `node.revoke` | admin-only | 写 | `{id}` |
+| `node.labels.set` | authorized | 写 | `{id, labels}` |
+| `node.leave` | authorized | 写 | `{id}` |
+| `node.list` | authorized |  | `{}` |
+| `node.rename` | authorized | 写 | `{id, name}` |
+| `node.restore.cancel` | authorized | 写 | `{id}` |
+| `node.restore.create` | authorized | 写 | `{source_node_id, target_node_id, service_name, archive, content_sha256, remaps}` |
+| `node.restore.list` | authorized |  | `{}` |
+| `node.restore.show` | authorized |  | `{id}` |
+| `node.revoke` | authorized | 写 | `{id}` |
 | `node.session.heartbeat` | internal | 写 | `{node_id, applied_generation, capabilities}` |
 | `node.session.work.report` | internal | 写 | `{node_id, work_id, ok, error, payload_json, payload_sha256, chunk_index, chunk_total}` |
-| `node.show` | admin-only |  | `{id}` |
-| `node.sync.cancel` | admin-only | 写 | `{id}` |
-| `node.sync.create` | admin-only | 写 | `{source_node_id, targets, objects, conflict}` |
-| `node.sync.list` | admin-only |  | `{}` |
-| `node.sync.show` | admin-only |  | `{id}` |
-| `node.telemetry.latest` | admin-only |  | `{}` |
-| `node.telemetry.series` | admin-only |  | `{node_id, since}` |
-| `node.telemetry.traffic` | admin-only |  | `{month}` |
-| `node.token.create` | admin-only | 写 | `{kind, label, expires_in, uses}` |
-| `node.token.list` | admin-only |  | `{}` |
-| `node.token.revoke` | admin-only | 写 | `{id}` |
+| `node.show` | authorized |  | `{id}` |
+| `node.sync.cancel` | authorized | 写 | `{id}` |
+| `node.sync.create` | authorized | 写 | `{source_node_id, targets, objects, conflict}` |
+| `node.sync.list` | authorized |  | `{}` |
+| `node.sync.show` | authorized |  | `{id}` |
+| `node.telemetry.latest` | authorized |  | `{}` |
+| `node.telemetry.series` | authorized |  | `{node_id, since}` |
+| `node.telemetry.traffic` | authorized |  | `{month}` |
+| `node.token.create` | authorized | 写 | `{kind, label, expires_in, uses}` |
+| `node.token.list` | authorized |  | `{}` |
+| `node.token.revoke` | authorized | 写 | `{id}` |
 | `notify.count` | self |  | `{}` |
 | `notify.list` | self |  | `{unread_only, topic, severity, before_id, limit}` |
-| `notify.read` | owner-or-admin | 自助 | `{ids}` |
-| `notify.read_all` | owner-or-admin | 自助 | `{}` |
-| `notify.unread` | owner-or-admin | 自助 | `{ids}` |
-| `reconcile.apply` | service-op | 写 | `{plan_id}` |
+| `notify.read` | authorized | 自助 | `{ids}` |
+| `notify.read_all` | authorized | 自助 | `{}` |
+| `notify.unread` | authorized | 自助 | `{ids}` |
+| `reconcile.apply` | authorized | 写 | `{plan_id}` |
 | `reconcile.correct` | internal | 写 | `{service, actions}` |
-| `reconcile.plan` | role-read |  | `{services}` |
-| `reconcile.status` | role-read |  | `{services}` |
-| `runtime.docker.inventory` | admin-only |  | `{}` |
-| `runtime.ext.docker.df` | admin-only |  | `{}` |
-| `runtime.ext.docker.engine.preview` | admin-only |  | `{live_restore, log_driver, log_max_size, log_max_file, max_concurrent_downloads, max_concurrent_uploads, shutdown_timeout, registry_mirrors, dns, debug}` |
-| `runtime.ext.docker.engine.set` | admin-only | 写 | `{live_restore, log_driver, log_max_size, log_max_file, max_concurrent_downloads, max_concurrent_uploads, shutdown_timeout, registry_mirrors, dns, debug}` |
-| `runtime.ext.docker.engine.show` | admin-only |  | `{}` |
-| `runtime.ext.docker.image.prune` | admin-only | 写 | `{}` |
-| `runtime.ext.docker.image.pull` | admin-only | 写 | `{image, auth}` |
-| `runtime.ext.docker.image.remove` | admin-only | 写 | `{image, force}` |
-| `runtime.ext.docker.image.tag` | admin-only | 写 | `{image, tag}` |
-| `runtime.ext.docker.network.create` | admin-only | 写 | `{network, driver, internal, subnet, gateway, parent}` |
-| `runtime.ext.docker.network.remove` | admin-only | 写 | `{network}` |
-| `runtime.ext.docker.volume.create` | admin-only | 写 | `{volume}` |
-| `runtime.ext.docker.volume.remove` | admin-only | 写 | `{volume}` |
-| `runtime.ext.task` | admin-only |  | `{op_id}` |
-| `runtime.list` | role-read |  | `{}` |
-| `runtime.start` | admin-only | 写 | `{runtime}` |
-| `secret.delete` | admin-only | 写 | `{name}` |
-| `secret.list` | admin-only |  | `{}` |
-| `secret.prune` | admin-only | 写 | `{name}` |
-| `secret.rotate` | admin-only | 写 敏感 | `{name, value, note}` |
-| `secret.set` | admin-only | 写 敏感 | `{name, value, note}` |
-| `secret.show` | admin-only |  | `{name}` |
-| `service.adopt` | admin-only | 写 | `{source, ref, process, env, name, home, group, dry_run, preview}` |
-| `service.backup` | service-op | 写 | `{name, mounts}` |
-| `service.builtin.list` | role-read |  | `{}` |
-| `service.candidates` | admin-only |  | `{}` |
-| `service.compose.history` | role-read |  | `{name}` |
-| `service.compose.import` | service-op | 写 | `{name, note}` |
-| `service.compose.set` | admin-only | 写 | `{name, path, text, expect_version, note}` |
-| `service.compose.show` | service-op |  | `{name, version}` |
-| `service.create` | service-op | 写 | `{name, home, group, description, runtime, listen_ports, desired, depends_on, monitor}` |
-| `service.delete` | service-op | 写 | `{name}` |
-| `service.desired_state.set` | service-op | 写 | `{name, desired}` |
-| `service.disable` | service-op | 写 | `{name}` |
-| `service.discovery.ignore` | admin-only | 写 | `{key, unignore}` |
-| `service.discovery.pending` | admin-only |  | `{}` |
-| `service.discovery.run` | admin-only | 写 | `{}` |
+| `reconcile.plan` | authorized |  | `{services}` |
+| `reconcile.status` | authorized |  | `{services}` |
+| `runtime.docker.inventory` | authorized |  | `{}` |
+| `runtime.ext.docker.df` | authorized |  | `{}` |
+| `runtime.ext.docker.engine.preview` | authorized |  | `{live_restore, log_driver, log_max_size, log_max_file, max_concurrent_downloads, max_concurrent_uploads, shutdown_timeout, registry_mirrors, dns, debug}` |
+| `runtime.ext.docker.engine.set` | authorized | 写 | `{live_restore, log_driver, log_max_size, log_max_file, max_concurrent_downloads, max_concurrent_uploads, shutdown_timeout, registry_mirrors, dns, debug}` |
+| `runtime.ext.docker.engine.show` | authorized |  | `{}` |
+| `runtime.ext.docker.image.prune` | authorized | 写 | `{}` |
+| `runtime.ext.docker.image.pull` | authorized | 写 | `{image, auth}` |
+| `runtime.ext.docker.image.remove` | authorized | 写 | `{image, force}` |
+| `runtime.ext.docker.image.tag` | authorized | 写 | `{image, tag}` |
+| `runtime.ext.docker.network.create` | authorized | 写 | `{network, driver, internal, subnet, gateway, parent}` |
+| `runtime.ext.docker.network.remove` | authorized | 写 | `{network}` |
+| `runtime.ext.docker.volume.create` | authorized | 写 | `{volume}` |
+| `runtime.ext.docker.volume.remove` | authorized | 写 | `{volume}` |
+| `runtime.ext.task` | authorized |  | `{op_id}` |
+| `runtime.list` | authorized |  | `{}` |
+| `runtime.start` | authorized | 写 | `{runtime}` |
+| `secret.delete` | authorized | 写 | `{name}` |
+| `secret.list` | authorized |  | `{}` |
+| `secret.prune` | authorized | 写 | `{name}` |
+| `secret.rotate` | authorized | 写 敏感 | `{name, value, note}` |
+| `secret.set` | authorized | 写 敏感 | `{name, value, note}` |
+| `secret.show` | authorized |  | `{name}` |
+| `service.adopt` | authorized | 写 | `{source, ref, process, env, name, home, group, dry_run, preview}` |
+| `service.backup` | authorized | 写 | `{name, mounts}` |
+| `service.builtin.list` | authorized |  | `{}` |
+| `service.candidates` | authorized |  | `{}` |
+| `service.compose.history` | authorized |  | `{name}` |
+| `service.compose.import` | authorized | 写 | `{name, note}` |
+| `service.compose.set` | authorized | 写 | `{name, path, text, expect_version, note}` |
+| `service.compose.show` | authorized |  | `{name, version}` |
+| `service.create` | authorized | 写 | `{name, home, group, description, runtime, listen_ports, desired, depends_on, monitor}` |
+| `service.delete` | authorized | 写 | `{name}` |
+| `service.desired_state.set` | authorized | 写 | `{name, desired}` |
+| `service.disable` | authorized | 写 | `{name}` |
+| `service.discovery.ignore` | authorized | 写 | `{key, unignore}` |
+| `service.discovery.pending` | authorized |  | `{}` |
+| `service.discovery.run` | authorized | 写 | `{}` |
 | `service.discovery.sync` | internal | 写 | `{action, service, object, revision}` |
-| `service.enable` | service-op | 写 | `{name}` |
-| `service.export` | role-read |  | `{name}` |
-| `service.ext.docker.backup.list` | role-read |  | `{name}` |
-| `service.ext.docker.compose.down` | service-op | 写 | `{name}` |
-| `service.ext.docker.compose.files` | service-op |  | `{name}` |
-| `service.ext.docker.compose.pull` | service-op | 写 | `{name}` |
-| `service.ext.docker.compose.rebuild` | service-op | 写 | `{name}` |
-| `service.ext.docker.compose.show` | role-read |  | `{name}` |
-| `service.ext.docker.compose.up` | service-op | 写 | `{name}` |
-| `service.ext.docker.exec` | admin-only | 写 流式 | `{name, cmd, user, tty, rows, cols}` |
-| `service.ext.docker.image.check` | role-read |  | `{name}` |
-| `service.ext.docker.kill` | service-op | 写 | `{name, signal}` |
-| `service.ext.docker.logs.clear` | service-op | 写 | `{name}` |
-| `service.ext.docker.logs.export` | role-read |  | `{name}` |
-| `service.ext.docker.network.connect` | service-op | 写 | `{name, network, aliases}` |
-| `service.ext.docker.network.disconnect` | service-op | 写 | `{name, network}` |
-| `service.ext.docker.pause` | service-op | 写 | `{name}` |
-| `service.ext.docker.purge` | admin-only | 写 | `{name, force}` |
-| `service.ext.docker.recreate` | service-op | 写 | `{name, image}` |
-| `service.ext.docker.remove` | service-op | 写 | `{name, force}` |
-| `service.ext.docker.top` | role-read |  | `{name}` |
-| `service.ext.docker.unpause` | service-op | 写 | `{name}` |
-| `service.ext.kube.history` | role-read |  | `{name}` |
-| `service.ext.kube.hpa` | role-read |  | `{name}` |
-| `service.ext.kube.pods` | role-read |  | `{name}` |
-| `service.ext.kube.related` | role-read |  | `{name}` |
-| `service.ext.kube.rollout.undo` | admin-only | 写 | `{name, revision}` |
-| `service.ext.kube.scale` | service-op | 写 | `{name, replicas}` |
-| `service.install` | service-op | 写 | `{name}` |
-| `service.list` | role-read |  | `{}` |
-| `service.logs` | role-read |  | `{name, tail, since, cursor}` |
-| `service.monitor.alerts` | admin-only |  | `{}` |
-| `service.monitor.catalog` | admin-only |  | `{}` |
-| `service.monitor.findings` | admin-only |  | `{open}` |
-| `service.monitor.query` | admin-only |  | `{name, metrics, since, until, last_seconds, step_seconds, agg}` |
+| `service.enable` | authorized | 写 | `{name}` |
+| `service.export` | authorized |  | `{name}` |
+| `service.ext.docker.backup.list` | authorized |  | `{name}` |
+| `service.ext.docker.compose.down` | authorized | 写 | `{name}` |
+| `service.ext.docker.compose.files` | authorized |  | `{name}` |
+| `service.ext.docker.compose.pull` | authorized | 写 | `{name}` |
+| `service.ext.docker.compose.rebuild` | authorized | 写 | `{name}` |
+| `service.ext.docker.compose.show` | authorized |  | `{name}` |
+| `service.ext.docker.compose.up` | authorized | 写 | `{name}` |
+| `service.ext.docker.exec` | authorized | 写 流式 | `{name, cmd, user, tty, rows, cols}` |
+| `service.ext.docker.image.check` | authorized |  | `{name}` |
+| `service.ext.docker.kill` | authorized | 写 | `{name, signal}` |
+| `service.ext.docker.logs.clear` | authorized | 写 | `{name}` |
+| `service.ext.docker.logs.export` | authorized |  | `{name}` |
+| `service.ext.docker.network.connect` | authorized | 写 | `{name, network, aliases}` |
+| `service.ext.docker.network.disconnect` | authorized | 写 | `{name, network}` |
+| `service.ext.docker.pause` | authorized | 写 | `{name}` |
+| `service.ext.docker.purge` | authorized | 写 | `{name, force}` |
+| `service.ext.docker.recreate` | authorized | 写 | `{name, image}` |
+| `service.ext.docker.remove` | authorized | 写 | `{name, force}` |
+| `service.ext.docker.top` | authorized |  | `{name}` |
+| `service.ext.docker.unpause` | authorized | 写 | `{name}` |
+| `service.ext.kube.history` | authorized |  | `{name}` |
+| `service.ext.kube.hpa` | authorized |  | `{name}` |
+| `service.ext.kube.pods` | authorized |  | `{name}` |
+| `service.ext.kube.related` | authorized |  | `{name}` |
+| `service.ext.kube.rollout.undo` | authorized | 写 | `{name, revision}` |
+| `service.ext.kube.scale` | authorized | 写 | `{name, replicas}` |
+| `service.install` | authorized | 写 | `{name}` |
+| `service.list` | authorized |  | `{}` |
+| `service.logs` | authorized |  | `{name, tail, since, cursor}` |
+| `service.monitor.alerts` | authorized |  | `{}` |
+| `service.monitor.catalog` | authorized |  | `{}` |
+| `service.monitor.findings` | authorized |  | `{open}` |
+| `service.monitor.query` | authorized |  | `{name, metrics, since, until, last_seconds, step_seconds, agg}` |
 | `service.redeliver` | internal | 写 | `{service, secret}` |
-| `service.register` | admin-only | 写 | `{name, ref, run, ports, paths, external_deps, note}` |
-| `service.reload` | service-op | 写 | `{name}` |
-| `service.restart` | service-op | 写 | `{name}` |
-| `service.restore` | admin-only | 写 | `{name, archive, mounts, remaps}` |
-| `service.run_as.grant` | admin-only | 写 | `{name, user, group, reason}` |
-| `service.run_as.revoke` | admin-only | 写 | `{name}` |
-| `service.sandbox.grant` | admin-only | 写 | `{name, reason}` |
-| `service.sandbox.revoke` | admin-only | 写 | `{name}` |
-| `service.show` | role-read |  | `{name}` |
-| `service.start` | service-op | 写 | `{name}` |
-| `service.stats` | role-read |  | `{name}` |
-| `service.status` | role-read |  | `{name}` |
-| `service.stop` | service-op | 写 | `{name}` |
-| `service.template.list` | role-read |  | `{}` |
-| `service.uninstall` | service-op | 写 | `{name, restart}` |
-| `service.unit` | admin-only |  | `{name}` |
-| `service.update` | service-op | 写 | `{spec, monitor, revision}` |
+| `service.register` | authorized | 写 | `{name, ref, run, ports, paths, external_deps, note}` |
+| `service.reload` | authorized | 写 | `{name}` |
+| `service.restart` | authorized | 写 | `{name}` |
+| `service.restore` | authorized | 写 | `{name, archive, mounts, remaps}` |
+| `service.run_as.grant` | authorized | 写 | `{name, user, group, reason}` |
+| `service.run_as.revoke` | authorized | 写 | `{name}` |
+| `service.sandbox.grant` | authorized | 写 | `{name, reason}` |
+| `service.sandbox.revoke` | authorized | 写 | `{name}` |
+| `service.show` | authorized |  | `{name}` |
+| `service.start` | authorized | 写 | `{name}` |
+| `service.stats` | authorized |  | `{name}` |
+| `service.status` | authorized |  | `{name}` |
+| `service.stop` | authorized | 写 | `{name}` |
+| `service.template.list` | authorized |  | `{}` |
+| `service.uninstall` | authorized | 写 | `{name, restart}` |
+| `service.unit` | authorized |  | `{name}` |
+| `service.update` | authorized | 写 | `{spec, monitor, revision}` |
 | `setting.catalog` | self |  | `{digest}` |
-| `setting.lock.clear` | admin-only | 写 | `{key}` |
-| `setting.lock.set` | admin-only | 写 | `{key, lock, floor}` |
+| `setting.lock.clear` | authorized | 写 | `{key}` |
+| `setting.lock.set` | authorized | 写 | `{key, lock, floor}` |
 | `setting.reset` | self | 自助 | `{keys}` |
 | `setting.set` | self | 自助 | `{key, value}` |
 | `setting.show` | self |  | `{}` |
-| `setting.system.set` | admin-only | 写 | `{key, value}` |
-| `setting.system.show` | admin-only |  | `{}` |
-| `sshd.set` | admin-only | 写 | `{key, value}` |
-| `sshd.show` | role-read |  | `{}` |
-| `sshkey.add` | owner-or-admin | 写 | `{host_user, public_key, name}` |
-| `sshkey.disable` | owner-or-admin | 写 | `{host_user, fingerprint}` |
-| `sshkey.enable` | owner-or-admin | 写 | `{host_user, fingerprint}` |
-| `sshkey.generate` | admin-only | 写 | `{host_user, name}` |
-| `sshkey.list` | owner-or-admin |  | `{host_user}` |
-| `sshkey.prune` | admin-only | 写 | `{host_user}` |
-| `sshkey.revoke` | owner-or-admin | 写 | `{host_user, fingerprint}` |
-| `sshkey.rotate` | owner-or-admin | 写 | `{host_user, old_fingerprint, public_key}` |
-| `sso.account.create` | admin-only | 写 敏感 | `{username, display_name, email, password, groups}` |
-| `sso.account.delete` | admin-only | 写 | `{name}` |
-| `sso.account.groups.set` | admin-only | 写 | `{username, groups}` |
-| `sso.account.list` | admin-only |  | `{}` |
-| `sso.key.rotate` | admin-only | 写 | `{}` |
-| `sso.oidc.client.create` | admin-only | 写 | `{id, sign_alg, redirect_uris, public, note}` |
-| `sso.oidc.client.delete` | admin-only | 写 | `{name}` |
-| `sso.oidc.client.list` | admin-only |  | `{}` |
-| `sso.oidc.key.list` | admin-only |  | `{alg}` |
-| `sso.oidc.key.rotate` | admin-only | 写 | `{alg}` |
-| `sso.session.list` | admin-only |  | `{}` |
-| `sso.session.revoke` | admin-only | 写 | `{id_hash}` |
-| `system.config.show` | admin-only |  | `{}` |
-| `system.events` | role-read | 流式 | `{since, before, limit, follow}` |
-| `system.status` | role-read |  | `{}` |
+| `setting.system.set` | authorized | 写 | `{key, value}` |
+| `setting.system.show` | authorized |  | `{}` |
+| `sshd.set` | authorized | 写 | `{key, value}` |
+| `sshd.show` | authorized |  | `{}` |
+| `sshkey.add` | authorized | 写 | `{host_user, public_key, name}` |
+| `sshkey.disable` | authorized | 写 | `{host_user, fingerprint}` |
+| `sshkey.enable` | authorized | 写 | `{host_user, fingerprint}` |
+| `sshkey.generate` | authorized | 写 | `{host_user, name}` |
+| `sshkey.list` | authorized |  | `{host_user}` |
+| `sshkey.prune` | authorized | 写 | `{host_user}` |
+| `sshkey.revoke` | authorized | 写 | `{host_user, fingerprint}` |
+| `sshkey.rotate` | authorized | 写 | `{host_user, old_fingerprint, public_key}` |
+| `sso.account.create` | authorized | 写 敏感 | `{username, display_name, email, password, groups}` |
+| `sso.account.delete` | authorized | 写 | `{name}` |
+| `sso.account.groups.set` | authorized | 写 | `{username, groups}` |
+| `sso.account.list` | authorized |  | `{}` |
+| `sso.key.rotate` | authorized | 写 | `{}` |
+| `sso.oidc.client.create` | authorized | 写 | `{id, sign_alg, redirect_uris, public, note}` |
+| `sso.oidc.client.delete` | authorized | 写 | `{name}` |
+| `sso.oidc.client.list` | authorized |  | `{}` |
+| `sso.oidc.key.list` | authorized |  | `{alg}` |
+| `sso.oidc.key.rotate` | authorized | 写 | `{alg}` |
+| `sso.session.list` | authorized |  | `{}` |
+| `sso.session.revoke` | authorized | 写 | `{id_hash}` |
+| `system.config.show` | authorized |  | `{}` |
+| `system.events` | authorized | 流式 | `{since, before, limit, follow}` |
+| `system.status` | authorized |  | `{}` |
 <!-- ctl-ops:end -->
 
 #### 设置（`setting.*`）
@@ -379,12 +384,12 @@
 
 #### 能做什么（`access.capabilities` / `access.check`）
 
-两者与 `access.explain` 走同一条判定路径（`control/app/dispatch.AccessModule`，类别与目标取自 dispatcher 自己的 op 表和资源加载器，授权数据取自一次读事务的 `authz.Snapshot`），不存在第二条判定。
+两者与 `access.explain` 走同一条判定路径（`control/app/dispatch` 的同一次判定：目标节点上的事实、`authz.Snapshot`、集合形状、令牌范围），不存在第二条判定。
 
 | op | 参数 | 结果 |
 |---|---|---|
-| `access.capabilities` | `{}` | `{authz_revision, caller{account, roles}, web_read_only, ops{op: verdict}}`：表里每个 op 一条，按“不指定资源”判定（控制服务操作用零参数跑资源加载器，主机代理操作用操作表声明的资源种类和主机代理报告的类别；`state.target`/`state.classes` 只有控制服务能发，为 internal） |
-| `access.check` | `{items:[{op, resource}]}` | `{authz_revision, results:[verdict]}`，与 `items` 一一对应、同一个快照；`resource` 为空时与 capabilities 的那一条相同，非空时填进该 op 的资源字段（`api.Target.Field`，点分路径）后按真实请求判定。最多 `200` 项；未知 op、给不指定资源的 op 传资源 → 整个请求 `AIR-INVALID`，消息带项序号 |
+| `access.capabilities` | `{node?}` | `{authz_revision, caller{account, roles}, web_read_only, ops{op: verdict}}`：表里每个 op 一条，按“不指定资源”判定。`node` 是这些判定所对的节点；空则为本机。控制服务操作用该节点上的零参数资源加载器，主机代理操作用该节点主机代理报告的类别 |
+| `access.check` | `{items:[{op, resource, node?}]}` | `{authz_revision, results:[verdict]}`，与 `items` 一一对应、同一个快照；`resource` 为空时与 capabilities 的那一条相同，非空时填进该 op 的资源字段（`api.Target.Field`，点分路径）后按真实请求判定。`node` 与随后真实请求的目标节点相同。最多 `200` 项；未知 op、给不指定资源的 op 传资源 → 整个请求 `AIR-INVALID`，消息带项序号 |
 
 `verdict` 为 `{allow, reason_code?, effect, confirm}`：`reason_code` 只在拒绝时出现（与审计、explain 同一套固定词）；`effect` 是 `read`（不改任何东西）、`write`（改系统或其记录，有确认档，只读模式拒绝）或 `self_service`（只改调用者自己的界面设置或阅读状态，不要确认，只读模式放行；如 `setting.set`/`setting.reset`）；`confirm` 是网页确认档 `none`/`standard`/`critical`。internal 的 op 对任何账号（包括 admin）都是 `internal-only`。主机代理连不上时 capabilities 返回 `AIR-UNAVAILABLE`。
 
@@ -413,9 +418,10 @@
 
 #### 控制面 API 令牌（`identity.token.*`）
 
-- `identity.token.create` `{name, ops, nodes, services, expires_in_seconds}`：为当前已登录账号签发受限范围的 API 令牌。明文以 `actl_` 开头，仅在创建响应中返回一次，服务端仅存 SHA-256 摘要。调用 `/api/op/*` 时以 `Authorization: Bearer` 提交该令牌。支持按操作模式（`ops`）、目标节点（`nodes`）与服务范围（`services`）收敛权限。
-- `identity.token.list` `{account?}`：列出令牌元数据与最近使用时间（查看他人令牌需管理员权限）。
-- `identity.token.revoke` `{id}`：立即吊销指定令牌，后续请求返回 401。
+- `identity.token.create` `{name, ops, nodes, services, expires_in_seconds}`：为当前已登录账号签发受限范围的 API 令牌。明文以 `actl_` 开头，仅在创建响应中返回一次，服务端仅存 SHA-256 摘要。调用 `/api/op/*` 时以 `Authorization: Bearer` 提交该令牌。`ops` 接受与角色规则相同的前缀通配（`service.*`）。`nodes` 只匹配请求执行节点。`services` 收敛服务范围。
+- `identity.token.list` `{account?}`：目标是该账号的 session 资源。列出令牌元数据与最近使用时间；查看他人令牌须持有覆盖该属主的授予。
+- `identity.token.revoke` `{id}`：目标是该令牌的 session 资源（属主为令牌所属账号）。普通账号可吊销自己的令牌；吊销他人令牌须持有覆盖该属主的授予。立即吊销后，后续请求返回 401。
+- 列表结果按项过滤：每一项用对应读操作的事实再判一次，并套上令牌范围，未覆盖的项不出现。集合由操作定义的 `Items` 识别，`system.status` 与 `reconcile.plan` 同样打开。只持有对应读操作时，集合仍可打开，打开后的行由过滤决定。令牌写了 `nodes` 或 `services` 而请求给不出对应目标时拒绝。
 
 #### 业务域单点登录与 OIDC（`sso.*`）
 

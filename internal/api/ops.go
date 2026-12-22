@@ -288,13 +288,18 @@ var Ops = withExtensions(map[Op]Spec{
 	OpIdentityAccountDelete:     {New: p[NameParams](), Resource: Target{Kind: ResourceAccount, Field: "name"}, Result: res[OpResult]()},
 	OpIdentityAccountDisable:    {New: p[NameParams](), Resource: Target{Kind: ResourceAccount, Field: "name"}, Result: res[OpResult]()},
 	OpIdentityAccountEnable:     {New: p[NameParams](), Resource: Target{Kind: ResourceAccount, Field: "name"}, Result: res[OpResult]()},
-	OpIdentityAccountRoleAdd:    {New: p[AccountRoleParams](), Resource: Target{Kind: ResourceAccount, Field: "name"}, Result: res[AccountRoleResult]()},
-	OpIdentityAccountRoleRemove: {New: p[AccountRoleParams](), Resource: Target{Kind: ResourceAccount, Field: "name"}, Result: res[AccountRoleResult]()},
 	OpIdentityAccountBind:       {New: p[AccountBindParams](), Resource: Target{Kind: ResourceAccount, Field: "name"}, Result: res[OpResult]()},
 	OpIdentityAccountUnbind:     {New: p[NameParams](), Resource: Target{Kind: ResourceAccount, Field: "name"}, Result: res[OpResult]()},
+	OpIdentityGroupCreate:       {New: p[IdentityGroupCreateParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpIdentityGroupList:         {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[[]IdentityGroupInfo]()},
+	OpIdentityGroupDelete:       {New: p[NameParams](), Resource: Target{Kind: ResourceSystem, Field: "name"}, Result: res[OpResult]()},
+	OpIdentityGroupMemberAdd:    {New: p[IdentityGroupMemberParams](), Resource: Target{Kind: ResourceAccount, Field: "account"}, Result: res[OpResult]()},
+	OpIdentityGroupMemberRemove: {New: p[IdentityGroupMemberParams](), Resource: Target{Kind: ResourceAccount, Field: "account"}, Result: res[OpResult]()},
+	OpIdentityAccountAttrSet:    {New: p[AccountAttrSetParams](), Resource: Target{Kind: ResourceAccount, Field: "name"}, Result: res[OpResult]()},
+	OpIdentityAccountAttrList:   {New: p[AccountAttrListParams](), Resource: Target{Kind: ResourceAccount, Field: "name"}, Result: res[[]AccountAttr]()},
 	OpIdentityTokenCreate:       {New: p[APITokenCreateParams](), Result: res[APITokenCreated]()},
-	OpIdentityTokenList:         {New: p[APITokenListParams](), Resource: Target{Kind: ResourceSystem}, Result: res[[]APITokenInfo]()},
-	OpIdentityTokenRevoke:       {New: p[APITokenRevokeParams](), Result: res[OpResult]()},
+	OpIdentityTokenList:         {New: p[APITokenListParams](), Resource: Target{Kind: ResourceSession, Field: "account"}, Result: res[[]APITokenInfo]()},
+	OpIdentityTokenRevoke:       {New: p[APITokenRevokeParams](), Resource: Target{Kind: ResourceSession, Field: "id"}, Result: res[OpResult]()},
 	OpSSOAccountCreate:          {New: p[SSOAccountCreateParams](), Sensitive: true, Resource: Target{Kind: ResourceSystem}, Result: res[SSOAccountInfo]()},
 	OpSSOAccountList:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[[]SSOAccountInfo]()},
 	OpSSOAccountDelete:          {New: p[NameParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
@@ -508,6 +513,7 @@ var Ops = withExtensions(map[Op]Spec{
 	OpNodeRestoreCancel:   {New: p[NodeRestoreCancelParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
 	OpNodeWorkReport:      {New: p[NodeWorkReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[OpResult]()},
 	OpNodeEnroll:          {New: p[NodeEnrollParams](), Sensitive: true, Resource: Target{Kind: ResourceNode}, Result: res[NodeEnrollResult]()},
+	OpNodeDescribe:        {New: p[NodeDescribeParams](), Result: res[NodeDescribeResult]()},
 
 	OpAptInstall:   {New: p[AptInstallParams](), Confirm: ConfirmStandard, Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
 	OpPlanQuery:    {New: p[PlanQueryParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
@@ -527,11 +533,11 @@ var Ops = withExtensions(map[Op]Spec{
 	OpAccessRoleEdit:        {New: p[AccessRoleEditParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessRoleVersionResult]()},
 	OpAccessRoleReset:       {New: p[AccessRoleResetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessRoleVersionResult]()},
 	OpAccessRoleRollback:    {New: p[AccessRoleRollbackParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessRoleVersionResult]()},
-	OpAccessExplain:         {New: p[AccessExplainParams](), Result: res[AccessExplainResult]()},
+	OpAccessExplain:         {New: p[AccessExplainParams](), Resource: Target{Kind: ResourceAccount, Field: "account"}, Result: res[AccessExplainResult]()},
 	OpAccessGrantCreate:     {New: p[AccessGrantCreateParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessGrantResult]()},
 	OpAccessGrantList:       {New: p[AccessGrantListParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessGrantListResult]()},
 	OpAccessGrantRevoke:     {New: p[AccessGrantRevokeParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessGrantResult]()},
-	OpAccessCapabilities:    {New: p[Empty](), Result: res[CapabilitiesResult]()},
+	OpAccessCapabilities:    {New: p[CapabilitiesParams](), Result: res[CapabilitiesResult]()},
 	OpAccessCheck:           {New: p[AccessCheckParams](), Result: res[AccessCheckResult]()},
 	OpAccessTemplateShow:    {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessTemplateResult]()},
 	OpAccessTemplateDismiss: {New: p[AccessTemplateDismissParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
@@ -806,7 +812,7 @@ type ServiceAdoptResult struct {
 	// Unit is the unit the adoption writes. Neither it nor Spec carries an
 	// environment value: each is RedactedValue (the host agent reads the
 	// values from the process when the adoption is sent).
-	Unit  string `json:"unit,omitempty"`
+	Unit  string   `json:"unit,omitempty"`
 	Notes []Text `json:"notes,omitempty"`
 }
 
@@ -971,28 +977,60 @@ type AccessRoleParams struct {
 	Rules []RoleRule `json:"rules"`
 }
 
-// Selector narrows a rule to resources of one kind whose attributes
-// equal the listed values (empty: the whole resource kind).
-type Selector struct {
-	Kind  string              `json:"kind,omitempty"`
-	Attrs map[string][]string `json:"attrs,omitempty"`
+// Expr is a strictly typed condition operand: exactly one of ref, str, int,
+// or bool is set.
+type Expr struct {
+	Ref  string  `json:"ref,omitempty"`
+	Str  *string `json:"str,omitempty"`
+	Int  *int64  `json:"int,omitempty"`
+	Bool *bool   `json:"bool,omitempty"`
 }
 
-// RoleRule is one allow or deny of operations: role reads (no selector)
-// and service operations on the resources the selector covers.
+// Cond is one node of a finite, strictly typed condition tree on a rule.
+type Cond struct {
+	All        []Cond `json:"all,omitempty"`
+	Any        []Cond `json:"any,omitempty"`
+	Not        *Cond  `json:"not,omitempty"`
+	Eq         *Cmp   `json:"eq,omitempty"`
+	Ne         *Cmp   `json:"ne,omitempty"`
+	Prefix     *Cmp   `json:"prefix,omitempty"`
+	In         *InCmp `json:"in,omitempty"`
+	Lt         *Cmp   `json:"lt,omitempty"`
+	Gt         *Cmp   `json:"gt,omitempty"`
+	Le         *Cmp   `json:"le,omitempty"`
+	Ge         *Cmp   `json:"ge,omitempty"`
+	Exists     string `json:"exists,omitempty"`
+	Contains   *Cmp   `json:"contains,omitempty"`
+	Intersects *InCmp `json:"intersects,omitempty"`
+}
+
+// Cmp compares two typed expressions.
+type Cmp struct {
+	Left  Expr `json:"left"`
+	Right Expr `json:"right"`
+}
+
+// InCmp checks scalar membership (in) or set intersection (intersects).
+type InCmp struct {
+	Left  Expr     `json:"left"`
+	Right []string `json:"right"`
+}
+
+// RoleRule is one allow or deny rule using the unified typed condition tree.
 type RoleRule struct {
-	Effect   string   `json:"effect"`
-	Ops      []string `json:"ops"`
-	Selector Selector `json:"selector"`
+	Effect string   `json:"effect"`
+	Ops    []string `json:"ops"`
+	When   []Cond   `json:"when,omitempty"`
+	Fields []string `json:"fields,omitempty"`
 }
 
-// AccessGrantCreateParams writes a direct or temporary grant. A
-// temporary grant must carry not_after. Role grants are written by
-// identity.account.role.add.
+// AccessGrantCreateParams writes a role, direct, or temporary grant.
+// Role grants set Source="role" and Role; temporary grants must carry NotAfter.
 type AccessGrantCreateParams struct {
 	Account   string     `json:"account"`
 	Source    string     `json:"source"`
-	Rules     []RoleRule `json:"rules"`
+	Role      string     `json:"role,omitempty"`
+	Rules     []RoleRule `json:"rules,omitempty"`
 	NotBefore int64      `json:"not_before,omitempty"`
 	NotAfter  int64      `json:"not_after,omitempty"`
 	DryRun    bool       `json:"dry_run,omitempty"`
@@ -1055,7 +1093,6 @@ type DryRunner interface{ Dry() bool }
 func (p *AccessRoleEditParams) Dry() bool     { return p.DryRun }
 func (p *AccessRoleResetParams) Dry() bool    { return p.DryRun }
 func (p *AccessRoleRollbackParams) Dry() bool { return p.DryRun }
-func (p *AccountRoleParams) Dry() bool        { return p.DryRun }
 func (p *ServiceAdoptParams) Dry() bool       { return p.DryRun }
 
 // AccessRoleResetParams publishes the managed template of the built-in
@@ -1077,11 +1114,13 @@ type AccessRoleRollbackParams struct {
 
 // AccessExplainParams asks how policy decides op for an account (another
 // account, admin only; empty = the caller) on a resource (a service,
-// account or key owner name, depending on the op).
+// account or key owner name, depending on the op). Node is the node the
+// request would run on.
 type AccessExplainParams struct {
 	Account  string `json:"account"`
 	Op       string `json:"op"`
 	Resource string `json:"resource"`
+	Node     string `json:"node,omitempty"`
 }
 
 // ---- results ----
@@ -1133,12 +1172,13 @@ type ServiceInfo struct {
 	// no lifecycle operation (the reason is the refusal the operation
 	// answers).
 	Phase        string         `json:"phase,omitempty"`
-	Reason       Text           `json:"reason,omitempty"`
+	Reason Text           `json:"reason,omitempty"`
 	Native       *ServiceNative `json:"native,omitempty"`
 	Capabilities *Capabilities  `json:"capabilities,omitempty"`
 	Desired      *DesiredState  `json:"desired,omitempty"`
-	Ports        []int          `json:"ports,omitempty"`
-	DependsOn    []string       `json:"depends_on,omitempty"`
+	Ports          []int    `json:"ports,omitempty"`
+	ListeningPorts []int    `json:"listening_ports,omitempty"`
+	DependsOn      []string `json:"depends_on,omitempty"`
 	Target       string         `json:"target,omitempty"`
 	Note         string         `json:"note,omitempty"`
 }
@@ -1275,9 +1315,9 @@ type StatusResult struct {
 }
 
 type OpResult struct {
-	OpID   string `json:"op_id"`
+	OpID    string `json:"op_id"`
 	Text   Text   `json:"text"`
-	Detail any    `json:"detail,omitempty"`
+	Detail  any    `json:"detail,omitempty"`
 }
 
 // LogsResult is one chunk of logs: the lines, the cursor to follow from
@@ -1326,7 +1366,7 @@ type CandidatesResult struct {
 type CandidateRuntime struct {
 	Kind   string `json:"kind"`
 	Listed bool   `json:"listed"`
-	Error  Text   `json:"error,omitempty"`
+	Error Text   `json:"error,omitempty"`
 }
 
 // DockerCandidate is a container's or compose project's metadata (never
@@ -1450,7 +1490,7 @@ type StateObjectParams struct {
 // ServiceObservation).
 type StateObjectResult struct {
 	Phase        string        `json:"phase"`
-	Reason       Text          `json:"reason,omitempty"`
+	Reason Text           `json:"reason,omitempty"`
 	Present      bool          `json:"present"`
 	Replaced     string        `json:"replaced,omitempty"`
 	Native       ServiceNative `json:"native"`
@@ -1564,7 +1604,7 @@ type Collected struct {
 	Running  int     `json:"running"`
 	Desired  int     `json:"desired"`
 	Sample   *Sample `json:"sample,omitempty"`
-	Error    Text    `json:"error,omitempty"`
+	Error Text   `json:"error,omitempty"`
 }
 
 // StateHostResult is the host agent's fixed layout: the install root,
@@ -1657,7 +1697,7 @@ type RuntimeStatus struct {
 	State    string `json:"state"`
 	Version  string `json:"version,omitempty"`
 	Endpoint string `json:"endpoint,omitempty"`
-	Reason   Text   `json:"reason,omitempty"`
+	Reason Text           `json:"reason,omitempty"`
 	// Flavor is the engine behind the docker runtime's API (docker or
 	// podman; "" for the other runtimes).
 	Flavor string `json:"flavor,omitempty"`
@@ -1751,7 +1791,7 @@ type ServiceObservation struct {
 	// running, degraded, paused, stopping, failed, unknown) and Reason
 	// what the phase alone does not say.
 	Phase   string `json:"phase"`
-	Reason  Text   `json:"reason,omitempty"`
+	Reason Text           `json:"reason,omitempty"`
 	Present bool   `json:"present"`
 	// Replaced, for an absent object, is the identity of the object now
 	// under its name (a container recreated under the same name: its ID).
@@ -1762,12 +1802,13 @@ type ServiceObservation struct {
 	ArtifactDigest string        `json:"artifact_digest,omitempty"`
 	// RunUID/RunGID resolve the registered run identity on this host (-1
 	// when it does not resolve).
-	RunUID  int64        `json:"run_uid"`
-	RunGID  int64        `json:"run_gid"`
-	Process *ProcessFact `json:"process,omitempty"`
+	RunUID         int64        `json:"run_uid"`
+	RunGID         int64        `json:"run_gid"`
+	Process        *ProcessFact `json:"process,omitempty"`
+	ListeningPorts []int        `json:"listening_ports,omitempty"`
 	// Artifact is the text of airctl's artifact (when asked for).
 	Artifact string `json:"artifact,omitempty"`
-	Error    Text   `json:"error,omitempty"`
+	Error Text   `json:"error,omitempty"`
 }
 
 // RuntimeRef is the object a service is in its runtime: exactly the
@@ -1914,8 +1955,8 @@ type Capabilities struct {
 
 // Support is whether one operation is possible now; Reason says why not.
 type Support struct {
-	OK     bool `json:"ok"`
-	Reason Text `json:"reason,omitempty"`
+	OK     bool   `json:"ok"`
+	Reason Text           `json:"reason,omitempty"`
 }
 
 type ProcessFact struct {
@@ -1984,7 +2025,7 @@ type AuditVerifyResult struct {
 	OK      bool   `json:"ok"`
 	BadSeq  int64  `json:"bad_seq,omitempty"`
 	Head    string `json:"head"`
-	Text    Text   `json:"text"`
+	Text   Text   `json:"text"`
 }
 
 type AccessResult struct {
@@ -2046,27 +2087,21 @@ type RoleChange struct {
 	Accounts int64      `json:"accounts"`
 }
 
-// AccountRoleResult answers identity.account.role.add/remove.
-type AccountRoleResult struct {
-	Account string     `json:"account"`
-	Role    string     `json:"role"`
-	DryRun  bool       `json:"dry_run,omitempty"`
-	Change  RoleChange `json:"change"`
-}
-
 type AccessDecision struct {
 	Allow bool   `json:"allow"`
 	Rule  string `json:"rule"`
 	// ReasonCode is the reason as a fixed word (the contract's
-	// reason_codes, catalog reason.<code>). Detail is the diagnostic
-	// English kept for audit; it is not part of the explain result.
+	// reason_codes, catalog reason.<code>); Detail says it in English
+	// for logs and errors.
 	ReasonCode string `json:"reason_code"`
-	Detail     string `json:"-"`
-	Scope      string `json:"scope"`
+	Detail     string `json:"detail"`
 	// Roles are the role versions held (role/<name>@<version>) and
 	// AuthzRevision the authorization revision the decision was made on.
 	Roles         []string `json:"roles"`
 	AuthzRevision int64    `json:"authz_revision"`
+	// Fields are the result fields the allow grants; empty means every
+	// field the operation declares.
+	Fields []string `json:"fields,omitempty"`
 }
 
 type AccessExplainResult struct {

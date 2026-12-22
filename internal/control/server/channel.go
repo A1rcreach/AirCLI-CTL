@@ -112,11 +112,6 @@ func (s *Server) sessionChannel(w http.ResponseWriter, r *http.Request) {
 		_ = c.Close(websocket.CloseNormal, "")
 		return
 	}
-	if req.NodeID != "" && s.NodeRouter != nil && !s.NodeRouter.IsLocal(req.NodeID) {
-		s.bridgeRemoteSession(ctx, c, in, signedIn, req, reply)
-		_ = c.Close(websocket.CloseNormal, "")
-		return
-	}
 	rctx := module.WithInbound(ctx, func() ([]byte, error) {
 		m, err := in.next(ctx, nil)
 		if err != nil {
@@ -129,55 +124,6 @@ func (s *Server) sessionChannel(w http.ResponseWriter, r *http.Request) {
 	})
 	s.Dispatch(rctx, caller, s.NewID(), req, reply)
 	_ = c.Close(websocket.CloseNormal, "")
-}
-
-func (s *Server) bridgeRemoteSession(ctx context.Context, c *websocket.Conn, in *inbox, signedIn func() bool, req api.Request, reply func(api.Response) bool) {
-	fwd := api.Request{ID: req.ID, Op: req.Op, Params: req.Params}
-	st, err := s.NodeRouter.OpenSession(ctx, req.NodeID, fwd)
-	if err != nil {
-		reply(api.Response{ID: req.ID, Error: api.AsError(err)})
-		return
-	}
-	defer st.Close()
-
-	sctx, cancel := context.WithCancel(ctx)
-	defer cancel()
-
-	// Forward WebSocket inbound frames -> Spoke StreamSession.
-	go func() {
-		defer cancel()
-		for {
-			m, err := in.next(sctx, nil)
-			if err != nil {
-				return
-			}
-			if !signedIn() {
-				return
-			}
-			var inReq api.Request
-			if err := api.DecodeStrict(m, &inReq); err != nil {
-				return
-			}
-			if api.WriteFrame(st, inReq) != nil {
-				return
-			}
-		}
-	}()
-
-	// Forward Spoke StreamSession responses -> WebSocket client.
-	for {
-		raw, err := api.ReadFrame(st)
-		if err != nil {
-			return
-		}
-		var resp api.Response
-		if err := json.Unmarshal(raw, &resp); err != nil {
-			return
-		}
-		if !reply(resp) || !resp.More {
-			return
-		}
-	}
 }
 
 // channelRefusal refuses a first message the channel does not carry: an

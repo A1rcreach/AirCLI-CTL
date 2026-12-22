@@ -32,6 +32,15 @@ CREATE TABLE identity_accounts(account TEXT PRIMARY KEY,
   settings_revision INTEGER NOT NULL DEFAULT 0,
   created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL,
   CHECK((host_user IS NULL) = (host_uid IS NULL)));
+CREATE TABLE identity_groups(name TEXT PRIMARY KEY, note TEXT NOT NULL DEFAULT '', created_at INTEGER NOT NULL);
+CREATE TABLE identity_group_members(
+  group_name TEXT NOT NULL REFERENCES identity_groups(name) ON DELETE CASCADE,
+  account TEXT NOT NULL REFERENCES identity_accounts(account) ON DELETE CASCADE,
+  PRIMARY KEY(group_name, account));
+CREATE TABLE identity_account_attrs(
+  account TEXT NOT NULL REFERENCES identity_accounts(account) ON DELETE CASCADE,
+  key TEXT NOT NULL, value TEXT NOT NULL,
+  PRIMARY KEY(account, key));
 CREATE TABLE identity_sessions(token_sha256 TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE, account TEXT NOT NULL,
   via TEXT NOT NULL, created_at INTEGER NOT NULL, last_seen_at INTEGER NOT NULL, expires_at INTEGER NOT NULL);
 CREATE INDEX identity_sessions_account ON identity_sessions(account);
@@ -84,6 +93,16 @@ CREATE TRIGGER authz_account_changed AFTER UPDATE ON identity_accounts
   WHEN OLD.disabled IS NOT NEW.disabled OR OLD.host_user IS NOT NEW.host_user
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TRIGGER authz_account_deleted AFTER DELETE ON identity_accounts
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_group_member_added AFTER INSERT ON identity_group_members
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_group_member_removed AFTER DELETE ON identity_group_members
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_account_attr_written AFTER INSERT ON identity_account_attrs
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_account_attr_changed AFTER UPDATE ON identity_account_attrs
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_account_attr_deleted AFTER DELETE ON identity_account_attrs
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TABLE services(
   id TEXT NOT NULL UNIQUE,
@@ -428,7 +447,7 @@ CREATE TABLE node_traffic_monthly(
 `
 
 // Tables are the tables of a fresh CTL database, in creation order.
-var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_api_tokens", "access_roles", "access_role_versions", "access_grants", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "compose_versions",
+var Tables = []string{"meta", "identity_accounts", "identity_groups", "identity_group_members", "identity_account_attrs", "identity_sessions", "identity_api_tokens", "access_roles", "access_role_versions", "access_grants", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "compose_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
 	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "node_telemetry_1m", "node_traffic_monthly"}
 

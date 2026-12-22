@@ -23,9 +23,9 @@
 
 1. **分层严格向下**：L0 契约（`api`、`contract`、`fault`）→ L1 领域（纯）→ L2 端口（接口）→ L3a 原语 / L3b 适配器（SQLite 也只是一个适配器）→ L4 应用（底座、用例模块、分派、装配）→ L5 主机代理入口 → L6 客户端。组合根 `cmd/airctl` 不编号。层表唯一来源是 `internal/archtest/layers.go`。
 2. **依赖倒置**：L4 在 L2 声明需要什么，L3 实现；L4 不能 import L3。端口按消费方拆分（`Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`，`UnitControl`/`UnitObserver`/`TransientRunner`），组合根才持有完整的 `spi.Accounts`、`spi.Units`。机器原语的接口在 L2 `internal/spi`（见 `daemon-spi.md`），存储接口在 L2 `internal/port`。
-3. **模块契约**：每个用例模块声明 `module.Contract`（拥有的仓库、依赖、提供、发出/订阅的事件来源）和 op 表 `[]module.OpDef`（策略类别、效果、恢复器、资源载入器、处理函数）。`app/wiring` 只按这些声明装配：拓扑排序，缺失/重复提供者、依赖环、仓库重复拥有、无人发出的订阅都是启动错误（有测试）。
+3. **模块契约**：每个用例模块声明 `module.Contract`（拥有的仓库、依赖、提供、发出/订阅的事件来源）和 op 表 `[]module.OpDef`（授权元数据 `OpMeta`、效果、恢复器、资源载入器、处理函数）。`app/wiring` 只按这些声明装配：拓扑排序，缺失/重复提供者、依赖环、仓库重复拥有、无人发出的订阅都是启动错误（有测试）。
 4. **作用域化的工作单元**：模块只拿到 `port.UnitOfWork[R]` / `journal.Scope[R]`，`R` 是它自己拥有的仓库；看不到 `port.Tx` 和 `port.Store`（archtest 规则 `unit-of-work`）。跨模块的原子提交用 `journal.Change`（命令对象）：例如删除服务时一并删除审批、轮换 secret 时一并重新交付服务。
-5. **账号授权只在控制服务，主机代理只有 `Decide`**：控制服务的 `control/app/dispatch` 对每个账号请求经 `control/app/authz` 授权一次（类别来自 op 表，`policy.Class`）；主机代理不认账号，`app/dispatch.Decide` 只接受两种调用方：本机 root（`local-root`）和经内部通道认证的控制服务（`control-service`），后者转发账号请求时带控制服务的授权结论 `acting.grant`。模块拿到的 `module.Call.Grant` 只是这个结论的证明，自己不判断角色。
+5. **账号授权只在控制服务，主机代理只有 `Decide`**：控制服务的 `control/app/dispatch` 对每个账号请求经 `control/app/authz` 授权一次（授权元数据来自 op 表，`policy.OpMeta`）；主机代理不认账号，`app/dispatch.Decide` 只接受两种调用方：本机 root（`local-root`）和经内部通道认证的控制服务（`control-service`），后者转发账号请求时带控制服务的授权结论 `acting.grant`。模块拿到的 `module.Call.Grant` 只是这个结论的证明，自己不判断角色。
 6. **journal 是通用的**：操作状态机 + 显式状态转换表；撤销步骤是不透明的 `Step{Kind, Payload}`，由各模块注册补偿器；journal 不 import 任何领域包。"需要入 journal ⇔ 有恢复器"由类型保证（`Effect == Journaled` 才允许 `Recover`）。
 7. **事件总线独立**：`app/event` 是带类型的观察者总线；每个模块拿到的发布器只能发自己声明的来源（越界即 panic），订阅按 `Contract.Subscribes` 接到模块的 `On`。
 8. **错误种类与错误码分离**：适配器和模块只返回 `fault` 种类，`AIR-*` 码只在 `api` 里定义、只在分派处映射（archtest 规则 `error-code`）。
@@ -188,7 +188,7 @@ airctl ─ ctl.sock ─ control/app/dispatch.Handle
   1. params := api.Ops[op].New(); DecodeStrict
   2. caller := identity.ResolveUID / Bearer(token)       // 账号与角色，只在 ctl.db
   3. def := ops[op]; res := def.Resource(...)                // 控制面模块自己的读侧；主机代理的事实经 state.target 取
-  4. d := authz.Authorize(caller, op, def.Class, res)        ← 唯一授权点（control/app/authz）
+  4. d := authz.Authorize(caller, op, def.Meta, res)         ← 唯一授权点（control/app/authz）
   5. 审计 intent（写不进即拒绝，读也一样）；!d.Allow → 审计 result 并回 AIR-DENIED
   6. handler：业务写入 ctl.db；涉及机器的部分组成 plan，经 plan.apply 内部通道意图（带 acting.grant）下发
   7. 审计 result
@@ -286,7 +286,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 
 1. **控制台交互形态**：通知与运维操作统一通过 CLI（`airctl …`）与控制服务托管的网页控制台访问。
 2. **多运行时支持**：当前支持 `systemd`、`docker`（含 Compose 项目）与 `kube`（Kubernetes 的 Deployment、StatefulSet、DaemonSet）三类运行时；服务对象由 `ref` 显式指明，生命周期由统一的 `service.*` 操作驱动，具体能力依据后端 `Describe` 与统一相位决定（不支持的动作返回 `AIR-UNSUPPORTED` 及原因）。
-3. **非管理员服务授权**：默认仅 `admin` 角色可变更服务；管理员可通过自定义角色（`service-op` 规则，可限定 `plain_only`）按需委托给其他控制台账号。
+3. **非管理员服务授权**：内置角色 `admin` 持有全部可授予操作，`member` 仅持有公开读。管理员可通过自定义角色授予 `ModeAuthorized` 操作；未标 `ExplicitOnly` 的操作可由前缀通配覆盖，规则可附加资源条件。
 4. **零 sudoers 原则**：系统不安装面向 `airctl` 的提权 sudoers 规则。
 5. **手动服务备份**：保留 `service.backup` 作为标准运维操作。
 
@@ -305,7 +305,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 | 秘密 | `internal/secretref`、`control/app/secret` | `secret.Resolver` | `secret.*` | `airctl secret` | `secret` |
 | 通知 | `control/domain/notify`、`control/app/notify`（主机代理的草稿经 `api.NotifyDraft`、事件 `notify.drafted` 送来） | `notify.Inbox`、`module.Notifier` | `notify.*` | `airctl notify` | `notify` |
 | 访问策略（自定义角色 + 角色权限） | `control/app/policy` | `policy.Module`、`control/port.PolicyRepo`、`policy.Permission` | `policy.*` | `airctl access` | — |
-| 授权求值（账号请求） | `control/domain/policy`、`control/app/authz` | `policy.Request`、`policy.Class`、`authz.Policy` | `access.explain` | `airctl access explain` | — |
+| 授权求值（账号请求） | `control/domain/policy`、`control/app/authz` | `policy.Request`、`policy.OpMeta`、`authz.Policy` | `access.explain` | `airctl access explain` | — |
 | 主机账号（用户 + 组） | `domain/account`、`control/app/account`（控制服务）、`app/plan` host.* 执行器 | `account.User`、`account.Group`、`spi.Directory` | `host_user.*`、`group.*` | `airctl host-user`、`airctl group` | `host_user`、`group` |
 | SSH 密钥 | `internal/authkeys`、`control/app/sshkey`（控制服务）、`app/plan` ssh.keys.* 执行器 | `authkeys.Key`、`control/port.SSHKeyRepo`、`api.SSHKeyInfo`、`policy.SSHKey` | `sshkey.*` | `airctl sshkey` | `sshkey` |
 | sshd 配置 | `internal/sshdconf`（两面共用的允许项、渲染与底线）、`control/app/sshd`、`app/sshd`、`host/sshd` | `spi.Sshd` | `sshd.*` | `airctl sshd` | `sshd` |

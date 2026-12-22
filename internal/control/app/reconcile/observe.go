@@ -1,8 +1,8 @@
 package reconcile
 
 import (
-	"context"
 	"fmt"
+	"context"
 	"path"
 	"sort"
 	"strings"
@@ -12,12 +12,14 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
+	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // subject is one reconciled service: desired, observed, drift.
 type subject struct {
 	rec    dr.Record
+	facts  svc.Facts
 	target dr.Target
 	drift  []dr.Drift
 	fp     string
@@ -38,15 +40,15 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, error
 	if err != nil {
 		return nil, err
 	}
-	byName := map[string]dr.Record{}
+	byName := map[string]Service{}
 	for _, s := range all {
-		byName[s.Record.Name] = s.Record
+		byName[s.Record.Name] = s
 	}
-	var sel []dr.Record
+	var sel []Service
 	if len(names) == 0 {
 		for _, s := range all {
 			if reconciled(s.Record) {
-				sel = append(sel, s.Record)
+				sel = append(sel, s)
 			}
 		}
 	} else {
@@ -55,26 +57,26 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, error
 			if err := validate.ServiceName(n); err != nil {
 				return nil, err
 			}
-			r, ok := byName[n]
+			s, ok := byName[n]
 			if !ok {
 				return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "service", "name": fmt.Sprint(n)}, "service %s is not registered", n)
 			}
-			if !reconciled(r) {
+			if !reconciled(s.Record) {
 				return nil, fault.User(fault.Conflict, "err.detail.service.service_installed_there_nothing_reconcile", map[string]string{"service": fmt.Sprint(n)}, "service %s is not installed; there is nothing to reconcile", n)
 			}
 			if !seen[n] {
 				seen[n] = true
-				sel = append(sel, r)
+				sel = append(sel, s)
 			}
 		}
 	}
-	sort.Slice(sel, func(i, j int) bool { return sel[i].Name < sel[j].Name })
+	sort.Slice(sel, func(i, j int) bool { return sel[i].Record.Name < sel[j].Record.Name })
 	if len(sel) == 0 {
 		return nil, nil
 	}
 	want := make([]string, len(sel))
-	for i, r := range sel {
-		want[i] = r.Name
+	for i, s := range sel {
+		want[i] = s.Record.Name
 	}
 	st, err := m.Machine.StateService(ctx, want)
 	if err != nil {
@@ -89,7 +91,8 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, error
 		listeners[l.Port] = append(listeners[l.Port], dr.Owner{PID: l.PID, UID: l.UID, Unit: l.Unit})
 	}
 	out := make([]subject, 0, len(sel))
-	for _, r := range sel {
+	for _, s := range sel {
+		r := s.Record
 		t := dr.TargetFrom(r)
 		o := observed(r, t, obs[r.Name])
 		if len(r.Ports) > 0 {
@@ -100,7 +103,7 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, error
 				}
 			}
 		}
-		out = append(out, subject{rec: r, target: t, drift: dr.Diff(t, o), fp: dr.Fingerprint(t, o), phase: o.Phase})
+		out = append(out, subject{rec: r, facts: s.Facts, target: t, drift: dr.Diff(t, o), fp: dr.Fingerprint(t, o), phase: o.Phase})
 	}
 	return out, nil
 }

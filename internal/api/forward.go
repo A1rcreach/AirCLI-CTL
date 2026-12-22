@@ -21,9 +21,9 @@ const OpStateTarget Op = "state.target"
 // operations a permission may name.
 const OpStateClasses Op = "state.classes"
 
-// ClassesResult maps each daemon operation to its policy class name.
+// ClassesResult maps each daemon operation to its orthogonal OpMeta.
 type ClassesResult struct {
-	Classes map[string]string `json:"classes"`
+	Classes map[string]OpMeta `json:"classes"`
 }
 
 // Acting is the account a forwarded request runs for and the grant the
@@ -40,14 +40,6 @@ type Acting struct {
 	Grant Grant  `json:"grant"`
 }
 
-// Scopes of a grant: what a read shows and whether a write may go beyond
-// the account's own resources.
-const (
-	ScopeFull   = "full"
-	ScopeOwn    = "own"
-	ScopePublic = "public"
-)
-
 // Grant is the control service's decision on a forwarded request.
 type Grant struct {
 	Rule string `json:"rule"`
@@ -55,7 +47,9 @@ type Grant struct {
 	// reason_codes); Detail says it in English for logs and errors.
 	ReasonCode string `json:"reason_code"`
 	Detail     string `json:"detail"`
-	Scope      string `json:"scope"`
+	// Fields are the result fields the allow grants; empty means every
+	// field the operation declares. The control service crops the reply.
+	Fields []string `json:"fields,omitempty"`
 	// Revision is the target's revision state.target reported: the
 	// host agent refuses a write when the target has changed since.
 	Revision int64 `json:"revision,omitempty"`
@@ -68,10 +62,10 @@ type DescribeParams struct {
 	Params json.RawMessage `json:"params"`
 }
 
-// Described is the answer to state.target: the built-in class of the
+// Described is the answer to state.target: the orthogonal metadata of the
 // operation and the facts of its target.
 type Described struct {
-	Class    string   `json:"class"`
+	Meta     OpMeta   `json:"meta"`
 	Resource Resource `json:"resource"`
 }
 

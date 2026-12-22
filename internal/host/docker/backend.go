@@ -185,6 +185,7 @@ type inspectAnswer struct {
 	RestartCount int
 	State        struct {
 		Status    string
+		Pid       uint32
 		ExitCode  int
 		OOMKilled bool
 		StartedAt string
@@ -224,7 +225,7 @@ func (b *Backend) inspect(ctx context.Context, id string) (inspectAnswer, error)
 func native(a inspectAnswer) *spi.DockerNative {
 	n := &spi.DockerNative{ID: a.ID, Name: strings.TrimPrefix(a.Name, "/"), Status: a.State.Status, ExitCode: a.State.ExitCode,
 		OOMKilled: a.State.OOMKilled, RestartCount: a.RestartCount, Restart: a.HostConfig.RestartPolicy.Name, LogDriver: a.HostConfig.LogConfig.Type,
-		Image: a.Config.Image, ImageID: a.Image, StartedAt: a.State.StartedAt, Labels: a.Config.Labels,
+		Image: a.Config.Image, ImageID: a.Image, StartedAt: a.State.StartedAt, PID: a.State.Pid, Labels: a.Config.Labels,
 		Ports: []spi.DockerPort{}, Mounts: []spi.DockerMount{}, Networks: []string{}}
 	if a.State.Health != nil {
 		n.Health = a.State.Health.Status

@@ -42,8 +42,16 @@ type PolicyRepo interface {
 	ListGrants(account string) ([]policy.Grant, error)
 	// AccessGrant returns one grant (ErrNotFound if none).
 	AccessGrant(id string) (policy.Grant, error)
-	// PutAccessGrant stores a new grant.
+	// PutAccessGrant stores a new grant (role, direct, or temporary).
 	PutAccessGrant(g policy.Grant) error
 	// DeleteAccessGrant removes a grant (ErrNotFound if none).
 	DeleteAccessGrant(id string) error
+	// DeleteExpiredGrants prunes expired temporary/time-bounded grants
+	// (not_after > 0 AND not_after <= now). SQLite's trigger bumps
+	// authz_revision for every deleted row.
+	DeleteExpiredGrants(now int64) (int64, error)
+	// RoleHolders lists the accounts holding a role grant, sorted.
+	RoleHolders(role string) ([]string, error)
+	// Assignments maps every account to its held role names.
+	Assignments() (map[string][]string, error)
 }

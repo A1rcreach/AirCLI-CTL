@@ -12,7 +12,7 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "Empty"
+    "ref": "CapabilitiesParams"
    },
    "result": {
     "kind": "ref",
@@ -39,14 +39,14 @@
    }
   },
   "access.explain": {
-   "class": "self",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "none",
-    "field": ""
+    "kind": "account",
+    "field": "account"
    },
    "params": {
     "kind": "ref",
@@ -58,7 +58,7 @@
    }
   },
   "access.grant.create": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -77,7 +77,7 @@
    }
   },
   "access.grant.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -96,7 +96,7 @@
    }
   },
   "access.grant.revoke": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -115,7 +115,7 @@
    }
   },
   "access.role.create": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -134,7 +134,7 @@
    }
   },
   "access.role.delete": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -153,7 +153,7 @@
    }
   },
   "access.role.edit": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -172,7 +172,7 @@
    }
   },
   "access.role.history": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -191,7 +191,7 @@
    }
   },
   "access.role.reset": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -210,7 +210,7 @@
    }
   },
   "access.role.rollback": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -229,7 +229,7 @@
    }
   },
   "access.role.show": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -248,7 +248,7 @@
    }
   },
   "access.show": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -267,7 +267,7 @@
    }
   },
   "access.template.dismiss": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -286,7 +286,7 @@
    }
   },
   "access.template.show": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -305,11 +305,12 @@
    }
   },
   "apt.install": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -324,7 +325,7 @@
    }
   },
   "audit.authz.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -343,7 +344,7 @@
    }
   },
   "audit.authz.verify": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -362,11 +363,12 @@
    }
   },
   "audit.exec.flush": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -381,11 +383,12 @@
    }
   },
   "audit.exec.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -400,11 +403,12 @@
    }
   },
   "audit.exec.verify": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -419,11 +423,12 @@
    }
   },
   "cert.acme": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "cert",
     "field": "name"
@@ -438,11 +443,12 @@
    }
   },
   "cert.channel.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "channel_cert",
     "field": ""
@@ -457,11 +463,12 @@
    }
   },
   "cert.channel.revoke": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "channel_cert",
     "field": "channel"
@@ -476,11 +483,12 @@
    }
   },
   "cert.delete": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "cert",
     "field": "name"
@@ -495,11 +503,12 @@
    }
   },
   "cert.import": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": true,
+   "node_local": true,
    "resource": {
     "kind": "cert",
     "field": "name"
@@ -514,11 +523,12 @@
    }
   },
   "cert.list": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "cert",
     "field": ""
@@ -533,11 +543,12 @@
    }
   },
   "cert.remote_cli.issue": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "remote_cli_cert",
     "field": "name"
@@ -552,11 +563,12 @@
    }
   },
   "cert.remote_cli.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "remote_cli_cert",
     "field": ""
@@ -571,11 +583,12 @@
    }
   },
   "cert.remote_cli.revoke": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "remote_cli_cert",
     "field": "name"
@@ -595,6 +608,7 @@
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "cert",
     "field": "name"
@@ -609,11 +623,12 @@
    }
   },
   "cert.show": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "cert",
     "field": "name"
@@ -633,6 +648,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -652,6 +668,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -674,6 +691,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -688,7 +706,7 @@
    }
   },
   "gateway.apply": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -707,7 +725,7 @@
    }
   },
   "gateway.site.delete": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -726,7 +744,7 @@
    }
   },
   "gateway.site.list": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -745,7 +763,7 @@
    }
   },
   "gateway.site.set": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -764,7 +782,7 @@
    }
   },
   "gateway.status": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -783,11 +801,12 @@
    }
   },
   "group.create": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "group",
     "field": "name"
@@ -802,11 +821,12 @@
    }
   },
   "group.delete": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "group",
     "field": "name"
@@ -821,11 +841,12 @@
    }
   },
   "group.list": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -843,11 +864,12 @@
    }
   },
   "group.member.add": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "group",
     "field": "group"
@@ -862,11 +884,12 @@
    }
   },
   "group.member.remove": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "group",
     "field": "group"
@@ -881,11 +904,12 @@
    }
   },
   "host_user.create": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "host_user",
     "field": "name"
@@ -900,11 +924,12 @@
    }
   },
   "host_user.delete": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "host_user",
     "field": "name"
@@ -919,11 +944,12 @@
    }
   },
   "host_user.disable": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "host_user",
     "field": "name"
@@ -938,11 +964,12 @@
    }
   },
   "host_user.enable": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "host_user",
     "field": "name"
@@ -957,11 +984,12 @@
    }
   },
   "host_user.list": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -979,11 +1007,12 @@
    }
   },
   "host_user.show": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "host_user",
     "field": "name"
@@ -998,11 +1027,12 @@
    }
   },
   "host_user.sudo.grant": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "host_user",
     "field": "name"
@@ -1017,11 +1047,12 @@
    }
   },
   "host_user.sudo.revoke": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "host_user",
     "field": "name"
@@ -1035,8 +1066,49 @@
     "ref": "OpResult"
    }
   },
+  "identity.account.attr.list": {
+   "class": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "account",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AccountAttrListParams"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "AccountAttr"
+    }
+   }
+  },
+  "identity.account.attr.set": {
+   "class": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "account",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "AccountAttrSetParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "identity.account.bind": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1055,7 +1127,7 @@
    }
   },
   "identity.account.create": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1074,7 +1146,7 @@
    }
   },
   "identity.account.delete": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1093,7 +1165,7 @@
    }
   },
   "identity.account.disable": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1112,7 +1184,7 @@
    }
   },
   "identity.account.enable": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1131,7 +1203,7 @@
    }
   },
   "identity.account.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1152,46 +1224,8 @@
     }
    }
   },
-  "identity.account.role.add": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "critical",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "account",
-    "field": "name"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "AccountRoleParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "AccountRoleResult"
-   }
-  },
-  "identity.account.role.remove": {
-   "class": "admin-only",
-   "effect": "write",
-   "confirm": "critical",
-   "stream": false,
-   "sensitive": false,
-   "resource": {
-    "kind": "account",
-    "field": "name"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "AccountRoleParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "AccountRoleResult"
-   }
-  },
   "identity.account.unbind": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1203,6 +1237,104 @@
    "params": {
     "kind": "ref",
     "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.group.create": {
+   "class": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "IdentityGroupCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.group.delete": {
+   "class": "authorized",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NameParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.group.list": {
+   "class": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "array",
+    "elem": {
+     "kind": "ref",
+     "ref": "IdentityGroupInfo"
+    }
+   }
+  },
+  "identity.group.member.add": {
+   "class": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "account",
+    "field": "account"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "IdentityGroupMemberParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "identity.group.member.remove": {
+   "class": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "account",
+    "field": "account"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "IdentityGroupMemberParams"
    },
    "result": {
     "kind": "ref",
@@ -1248,7 +1380,7 @@
    }
   },
   "identity.passwd": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1267,7 +1399,7 @@
    }
   },
   "identity.session.list": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1286,7 +1418,7 @@
    }
   },
   "identity.session.revoke": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1305,7 +1437,7 @@
    }
   },
   "identity.session.revoke_all": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1343,14 +1475,14 @@
    }
   },
   "identity.token.list": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "system",
-    "field": ""
+    "kind": "session",
+    "field": "account"
    },
    "params": {
     "kind": "ref",
@@ -1365,14 +1497,14 @@
    }
   },
   "identity.token.revoke": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
    "resource": {
-    "kind": "none",
-    "field": ""
+    "kind": "session",
+    "field": "id"
    },
    "params": {
     "kind": "ref",
@@ -1422,7 +1554,7 @@
    }
   },
   "identity.totp.disable": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1460,7 +1592,7 @@
    }
   },
   "jit.grant.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1482,7 +1614,7 @@
    }
   },
   "jit.grant.request": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1501,7 +1633,7 @@
    }
   },
   "jit.grant.revoke": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1517,6 +1649,25 @@
    "result": {
     "kind": "ref",
     "ref": "OpResult"
+   }
+  },
+  "node.describe": {
+   "class": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "none",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeDescribeParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeDescribeResult"
    }
   },
   "node.desired.ack": {
@@ -1558,7 +1709,7 @@
    }
   },
   "node.desired.submit": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1577,7 +1728,7 @@
    }
   },
   "node.enroll": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1596,7 +1747,7 @@
    }
   },
   "node.hub.disable": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1615,7 +1766,7 @@
    }
   },
   "node.hub.enable": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1634,7 +1785,7 @@
    }
   },
   "node.hub.status": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1691,7 +1842,7 @@
    }
   },
   "node.labels.set": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1710,7 +1861,7 @@
    }
   },
   "node.leave": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1729,7 +1880,7 @@
    }
   },
   "node.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1748,7 +1899,7 @@
    }
   },
   "node.rename": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1767,7 +1918,7 @@
    }
   },
   "node.restore.cancel": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1786,7 +1937,7 @@
    }
   },
   "node.restore.create": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1805,7 +1956,7 @@
    }
   },
   "node.restore.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1824,7 +1975,7 @@
    }
   },
   "node.restore.show": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1843,7 +1994,7 @@
    }
   },
   "node.revoke": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1900,7 +2051,7 @@
    }
   },
   "node.show": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1919,7 +2070,7 @@
    }
   },
   "node.sync.cancel": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1938,7 +2089,7 @@
    }
   },
   "node.sync.create": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1957,7 +2108,7 @@
    }
   },
   "node.sync.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1976,7 +2127,7 @@
    }
   },
   "node.sync.show": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1995,7 +2146,7 @@
    }
   },
   "node.telemetry.latest": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2017,7 +2168,7 @@
    }
   },
   "node.telemetry.series": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2039,7 +2190,7 @@
    }
   },
   "node.telemetry.traffic": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2061,7 +2212,7 @@
    }
   },
   "node.token.create": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -2080,7 +2231,7 @@
    }
   },
   "node.token.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2099,7 +2250,7 @@
    }
   },
   "node.token.revoke": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -2156,7 +2307,7 @@
    }
   },
   "notify.read": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "self_service",
    "confirm": "none",
    "stream": false,
@@ -2175,7 +2326,7 @@
    }
   },
   "notify.read_all": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "self_service",
    "confirm": "none",
    "stream": false,
@@ -2194,7 +2345,7 @@
    }
   },
   "notify.unread": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "self_service",
    "confirm": "none",
    "stream": false,
@@ -2218,6 +2369,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": true,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2232,11 +2384,12 @@
    }
   },
   "plan.query": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2251,11 +2404,12 @@
    }
   },
   "reconcile.apply": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "plan_id"
@@ -2275,6 +2429,7 @@
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "service"
@@ -2289,11 +2444,12 @@
    }
   },
   "reconcile.plan": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -2308,11 +2464,12 @@
    }
   },
   "reconcile.status": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -2327,11 +2484,12 @@
    }
   },
   "runtime.docker.inventory": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2346,11 +2504,12 @@
    }
   },
   "runtime.ext.docker.df": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2365,11 +2524,12 @@
    }
   },
   "runtime.ext.docker.engine.preview": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2384,11 +2544,12 @@
    }
   },
   "runtime.ext.docker.engine.set": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2403,11 +2564,12 @@
    }
   },
   "runtime.ext.docker.engine.show": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2422,11 +2584,12 @@
    }
   },
   "runtime.ext.docker.image.prune": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2441,11 +2604,12 @@
    }
   },
   "runtime.ext.docker.image.pull": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2460,11 +2624,12 @@
    }
   },
   "runtime.ext.docker.image.remove": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2479,11 +2644,12 @@
    }
   },
   "runtime.ext.docker.image.tag": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2498,11 +2664,12 @@
    }
   },
   "runtime.ext.docker.network.create": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2517,11 +2684,12 @@
    }
   },
   "runtime.ext.docker.network.remove": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2536,11 +2704,12 @@
    }
   },
   "runtime.ext.docker.volume.create": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2555,11 +2724,12 @@
    }
   },
   "runtime.ext.docker.volume.remove": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2574,11 +2744,12 @@
    }
   },
   "runtime.ext.task": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2593,11 +2764,12 @@
    }
   },
   "runtime.list": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2612,11 +2784,12 @@
    }
   },
   "runtime.start": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -2631,11 +2804,12 @@
    }
   },
   "secret.delete": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "secret",
     "field": "name"
@@ -2650,11 +2824,12 @@
    }
   },
   "secret.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -2669,11 +2844,12 @@
    }
   },
   "secret.prune": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "secret",
     "field": "name"
@@ -2688,11 +2864,12 @@
    }
   },
   "secret.rotate": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": true,
+   "node_local": true,
    "resource": {
     "kind": "secret",
     "field": "name"
@@ -2707,11 +2884,12 @@
    }
   },
   "secret.set": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": true,
+   "node_local": true,
    "resource": {
     "kind": "secret",
     "field": "name"
@@ -2726,11 +2904,12 @@
    }
   },
   "secret.show": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "secret",
     "field": "name"
@@ -2745,11 +2924,12 @@
    }
   },
   "service.adopt": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -2764,11 +2944,12 @@
    }
   },
   "service.backup": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -2783,11 +2964,12 @@
    }
   },
   "service.builtin.list": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -2802,11 +2984,12 @@
    }
   },
   "service.candidates": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -2821,11 +3004,12 @@
    }
   },
   "service.compose.history": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -2840,11 +3024,12 @@
    }
   },
   "service.compose.import": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -2859,11 +3044,12 @@
    }
   },
   "service.compose.set": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -2878,11 +3064,12 @@
    }
   },
   "service.compose.show": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -2897,11 +3084,12 @@
    }
   },
   "service.create": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -2916,11 +3104,12 @@
    }
   },
   "service.delete": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -2935,11 +3124,12 @@
    }
   },
   "service.desired_state.set": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -2954,11 +3144,12 @@
    }
   },
   "service.disable": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -2973,11 +3164,12 @@
    }
   },
   "service.discovery.config.get": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -2992,11 +3184,12 @@
    }
   },
   "service.discovery.config.set": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -3011,11 +3204,12 @@
    }
   },
   "service.discovery.ignore": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -3030,11 +3224,12 @@
    }
   },
   "service.discovery.items": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -3049,11 +3244,12 @@
    }
   },
   "service.discovery.pending": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -3068,11 +3264,12 @@
    }
   },
   "service.discovery.run": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -3092,6 +3289,7 @@
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "service"
@@ -3106,11 +3304,12 @@
    }
   },
   "service.enable": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3125,11 +3324,12 @@
    }
   },
   "service.export": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3144,11 +3344,12 @@
    }
   },
   "service.ext.docker.backup.list": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3163,11 +3364,12 @@
    }
   },
   "service.ext.docker.compose.down": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3182,11 +3384,12 @@
    }
   },
   "service.ext.docker.compose.files": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3201,11 +3404,12 @@
    }
   },
   "service.ext.docker.compose.pull": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3220,11 +3424,12 @@
    }
   },
   "service.ext.docker.compose.rebuild": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3239,11 +3444,12 @@
    }
   },
   "service.ext.docker.compose.show": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3258,11 +3464,12 @@
    }
   },
   "service.ext.docker.compose.up": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3277,11 +3484,12 @@
    }
   },
   "service.ext.docker.exec": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": true,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3296,11 +3504,12 @@
    }
   },
   "service.ext.docker.image.check": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3315,11 +3524,12 @@
    }
   },
   "service.ext.docker.kill": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3334,11 +3544,12 @@
    }
   },
   "service.ext.docker.logs.clear": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3353,11 +3564,12 @@
    }
   },
   "service.ext.docker.logs.export": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3372,11 +3584,12 @@
    }
   },
   "service.ext.docker.network.connect": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3391,11 +3604,12 @@
    }
   },
   "service.ext.docker.network.disconnect": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3410,11 +3624,12 @@
    }
   },
   "service.ext.docker.pause": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3429,11 +3644,12 @@
    }
   },
   "service.ext.docker.purge": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3448,11 +3664,12 @@
    }
   },
   "service.ext.docker.recreate": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3467,11 +3684,12 @@
    }
   },
   "service.ext.docker.remove": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3486,11 +3704,12 @@
    }
   },
   "service.ext.docker.top": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3505,11 +3724,12 @@
    }
   },
   "service.ext.docker.unpause": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3524,11 +3744,12 @@
    }
   },
   "service.ext.kube.history": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3543,11 +3764,12 @@
    }
   },
   "service.ext.kube.hpa": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3562,11 +3784,12 @@
    }
   },
   "service.ext.kube.pods": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3581,11 +3804,12 @@
    }
   },
   "service.ext.kube.related": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3600,11 +3824,12 @@
    }
   },
   "service.ext.kube.rollout.undo": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3619,11 +3844,12 @@
    }
   },
   "service.ext.kube.scale": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3638,11 +3864,12 @@
    }
   },
   "service.install": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3657,11 +3884,12 @@
    }
   },
   "service.list": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -3676,11 +3904,12 @@
    }
   },
   "service.logs": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3695,11 +3924,12 @@
    }
   },
   "service.monitor.alerts": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -3714,11 +3944,12 @@
    }
   },
   "service.monitor.catalog": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -3733,11 +3964,12 @@
    }
   },
   "service.monitor.check": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3752,11 +3984,12 @@
    }
   },
   "service.monitor.findings": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -3771,11 +4004,12 @@
    }
   },
   "service.monitor.observe": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -3790,11 +4024,12 @@
    }
   },
   "service.monitor.query": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3809,11 +4044,12 @@
    }
   },
   "service.monitor.scan": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -3833,6 +4069,7 @@
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "service"
@@ -3847,11 +4084,12 @@
    }
   },
   "service.register": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3866,11 +4104,12 @@
    }
   },
   "service.reload": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3885,11 +4124,12 @@
    }
   },
   "service.restart": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3904,11 +4144,12 @@
    }
   },
   "service.restore": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3923,11 +4164,12 @@
    }
   },
   "service.run_as.grant": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3942,11 +4184,12 @@
    }
   },
   "service.run_as.revoke": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3961,11 +4204,12 @@
    }
   },
   "service.sandbox.grant": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3980,11 +4224,12 @@
    }
   },
   "service.sandbox.revoke": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -3999,11 +4244,12 @@
    }
   },
   "service.show": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -4018,11 +4264,12 @@
    }
   },
   "service.start": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -4037,11 +4284,12 @@
    }
   },
   "service.stats": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -4056,11 +4304,12 @@
    }
   },
   "service.status": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -4075,11 +4324,12 @@
    }
   },
   "service.stop": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -4094,11 +4344,12 @@
    }
   },
   "service.template.list": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -4113,11 +4364,12 @@
    }
   },
   "service.uninstall": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -4132,11 +4384,12 @@
    }
   },
   "service.unit": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "name"
@@ -4151,11 +4404,12 @@
    }
   },
   "service.update": {
-   "class": "service-op",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "service",
     "field": "spec.name"
@@ -4175,6 +4429,7 @@
    "confirm": "none",
    "stream": true,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -4208,7 +4463,7 @@
    }
   },
   "setting.lock.clear": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4227,7 +4482,7 @@
    }
   },
   "setting.lock.set": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4303,7 +4558,7 @@
    }
   },
   "setting.system.set": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4322,7 +4577,7 @@
    }
   },
   "setting.system.show": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4341,11 +4596,12 @@
    }
   },
   "sshd.set": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -4360,11 +4616,12 @@
    }
   },
   "sshd.show": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -4379,11 +4636,12 @@
    }
   },
   "sshkey.add": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "sshkey",
     "field": "host_user"
@@ -4398,11 +4656,12 @@
    }
   },
   "sshkey.disable": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "sshkey",
     "field": "host_user"
@@ -4417,11 +4676,12 @@
    }
   },
   "sshkey.enable": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "sshkey",
     "field": "host_user"
@@ -4436,11 +4696,12 @@
    }
   },
   "sshkey.generate": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "sshkey",
     "field": "host_user"
@@ -4455,11 +4716,12 @@
    }
   },
   "sshkey.list": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "sshkey",
     "field": "host_user"
@@ -4477,11 +4739,12 @@
    }
   },
   "sshkey.prune": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "sshkey",
     "field": "host_user"
@@ -4496,11 +4759,12 @@
    }
   },
   "sshkey.revoke": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "sshkey",
     "field": "host_user"
@@ -4515,11 +4779,12 @@
    }
   },
   "sshkey.rotate": {
-   "class": "owner-or-admin",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "sshkey",
     "field": "host_user"
@@ -4534,7 +4799,7 @@
    }
   },
   "sso.account.create": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4553,7 +4818,7 @@
    }
   },
   "sso.account.delete": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4572,7 +4837,7 @@
    }
   },
   "sso.account.groups.set": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4591,7 +4856,7 @@
    }
   },
   "sso.account.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4613,7 +4878,7 @@
    }
   },
   "sso.key.rotate": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4632,7 +4897,7 @@
    }
   },
   "sso.oidc.client.create": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4651,7 +4916,7 @@
    }
   },
   "sso.oidc.client.delete": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4670,7 +4935,7 @@
    }
   },
   "sso.oidc.client.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4692,7 +4957,7 @@
    }
   },
   "sso.oidc.key.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4714,7 +4979,7 @@
    }
   },
   "sso.oidc.key.rotate": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4733,7 +4998,7 @@
    }
   },
   "sso.session.list": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4755,7 +5020,7 @@
    }
   },
   "sso.session.revoke": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4779,6 +5044,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -4798,6 +5064,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -4817,6 +5084,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -4836,6 +5104,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -4855,6 +5124,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -4874,6 +5144,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -4893,6 +5164,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -4912,6 +5184,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -4931,6 +5204,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -4950,6 +5224,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -4969,6 +5244,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -4988,6 +5264,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5007,6 +5284,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5026,6 +5304,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5045,6 +5324,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5064,6 +5344,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5083,6 +5364,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5102,6 +5384,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5121,6 +5404,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5140,6 +5424,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5159,6 +5444,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5178,6 +5464,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5197,6 +5484,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5216,6 +5504,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5230,11 +5519,12 @@
    }
   },
   "system.agent.settings": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5254,6 +5544,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5273,6 +5564,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5292,6 +5584,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5311,6 +5604,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5325,11 +5619,12 @@
    }
   },
   "system.config.show": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5344,11 +5639,12 @@
    }
   },
   "system.control.rekey": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5368,6 +5664,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5382,11 +5679,12 @@
    }
   },
   "system.control.restart": {
-   "class": "admin-only",
+   "class": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5401,7 +5699,7 @@
    }
   },
   "system.events": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": true,
@@ -5423,11 +5721,12 @@
    }
   },
   "system.health": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -5447,6 +5746,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "system",
     "field": ""
@@ -5461,11 +5761,12 @@
    }
   },
   "system.status": {
-   "class": "role-read",
+   "class": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -6470,6 +6771,13 @@
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "node",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    }
   ],
   "AccessCheckParams": [
@@ -6528,7 +6836,7 @@
     "optional": false
    },
    {
-    "name": "scope",
+    "name": "detail",
     "type": {
      "kind": "string"
     },
@@ -6550,6 +6858,16 @@
      "kind": "integer"
     },
     "optional": false
+   },
+   {
+    "name": "fields",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
    }
   ],
   "AccessExplainParams": [
@@ -6573,6 +6891,13 @@
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "node",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    }
   ],
   "AccessExplainResult": [
@@ -6702,6 +7027,13 @@
     "optional": false
    },
    {
+    "name": "role",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
     "name": "rules",
     "type": {
      "kind": "array",
@@ -6710,7 +7042,7 @@
       "ref": "RoleRule"
      }
     },
-    "optional": false
+    "optional": true
    },
    {
     "name": "not_before",
@@ -7058,6 +7390,54 @@
     "optional": true
    }
   ],
+  "AccountAttr": [
+   {
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "value",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "AccountAttrListParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "AccountAttrSetParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "value",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
   "AccountBindParams": [
    {
     "name": "name",
@@ -7081,16 +7461,6 @@
      "kind": "string"
     },
     "optional": false
-   },
-   {
-    "name": "roles",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": true
    },
    {
     "name": "host",
@@ -7178,60 +7548,6 @@
     "name": "created_at",
     "type": {
      "kind": "integer"
-    },
-    "optional": false
-   }
-  ],
-  "AccountRoleParams": [
-   {
-    "name": "name",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "role",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "dry_run",
-    "type": {
-     "kind": "boolean"
-    },
-    "optional": true
-   }
-  ],
-  "AccountRoleResult": [
-   {
-    "name": "account",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "role",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "dry_run",
-    "type": {
-     "kind": "boolean"
-    },
-    "optional": true
-   },
-   {
-    "name": "change",
-    "type": {
-     "kind": "ref",
-     "ref": "RoleChange"
     },
     "optional": false
    }
@@ -7942,6 +8258,15 @@
     "optional": false
    }
   ],
+  "CapabilitiesParams": [
+   {
+    "name": "node",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
   "CapabilitiesResult": [
    {
     "name": "authz_revision",
@@ -7949,6 +8274,13 @@
      "kind": "integer"
     },
     "optional": false
+   },
+   {
+    "name": "authz_expires_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
    },
    {
     "name": "caller",
@@ -8364,8 +8696,27 @@
     "type": {
      "kind": "map",
      "elem": {
-      "kind": "string"
+      "kind": "ref",
+      "ref": "OpMeta"
      }
+    },
+    "optional": false
+   }
+  ],
+  "Cmp": [
+   {
+    "name": "left",
+    "type": {
+     "kind": "ref",
+     "ref": "Expr"
+    },
+    "optional": false
+   },
+   {
+    "name": "right",
+    "type": {
+     "kind": "ref",
+     "ref": "Expr"
     },
     "optional": false
    }
@@ -8583,6 +8934,17 @@
     "name": "config_hash",
     "type": {
      "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "ports",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DockerPort"
+     }
     },
     "optional": true
    },
@@ -8809,6 +9171,125 @@
      "kind": "string"
     },
     "optional": false
+   }
+  ],
+  "Cond": [
+   {
+    "name": "all",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "Cond"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "any",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "Cond"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "not",
+    "type": {
+     "kind": "ref",
+     "ref": "Cond"
+    },
+    "optional": true
+   },
+   {
+    "name": "eq",
+    "type": {
+     "kind": "ref",
+     "ref": "Cmp"
+    },
+    "optional": true
+   },
+   {
+    "name": "ne",
+    "type": {
+     "kind": "ref",
+     "ref": "Cmp"
+    },
+    "optional": true
+   },
+   {
+    "name": "prefix",
+    "type": {
+     "kind": "ref",
+     "ref": "Cmp"
+    },
+    "optional": true
+   },
+   {
+    "name": "in",
+    "type": {
+     "kind": "ref",
+     "ref": "InCmp"
+    },
+    "optional": true
+   },
+   {
+    "name": "lt",
+    "type": {
+     "kind": "ref",
+     "ref": "Cmp"
+    },
+    "optional": true
+   },
+   {
+    "name": "gt",
+    "type": {
+     "kind": "ref",
+     "ref": "Cmp"
+    },
+    "optional": true
+   },
+   {
+    "name": "le",
+    "type": {
+     "kind": "ref",
+     "ref": "Cmp"
+    },
+    "optional": true
+   },
+   {
+    "name": "ge",
+    "type": {
+     "kind": "ref",
+     "ref": "Cmp"
+    },
+    "optional": true
+   },
+   {
+    "name": "exists",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "contains",
+    "type": {
+     "kind": "ref",
+     "ref": "Cmp"
+    },
+    "optional": true
+   },
+   {
+    "name": "intersects",
+    "type": {
+     "kind": "ref",
+     "ref": "InCmp"
+    },
+    "optional": true
    }
   ],
   "ControlSettings": [
@@ -9065,9 +9546,10 @@
   ],
   "Described": [
    {
-    "name": "class",
+    "name": "meta",
     "type": {
-     "kind": "string"
+     "kind": "ref",
+     "ref": "OpMeta"
     },
     "optional": false
    },
@@ -10526,6 +11008,36 @@
     "optional": true
    }
   ],
+  "Expr": [
+   {
+    "name": "ref",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "str",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "int",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "bool",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
   "ExtAnswer": [
    {
     "name": "result",
@@ -11800,6 +12312,91 @@
     "name": "shell",
     "type": {
      "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "IdentityGroupCreateParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "IdentityGroupInfo": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "members",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "IdentityGroupMemberParams": [
+   {
+    "name": "group",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "account",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "InCmp": [
+   {
+    "name": "left",
+    "type": {
+     "kind": "ref",
+     "ref": "Expr"
+    },
+    "optional": false
+   },
+   {
+    "name": "right",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
     },
     "optional": false
    }
@@ -13191,6 +13788,118 @@
      "kind": "string"
     },
     "optional": false
+   }
+  ],
+  "NodeDescribeAsk": [
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "params",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   }
+  ],
+  "NodeDescribeParams": [
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "params",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": true
+   },
+   {
+    "name": "many",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeDescribeAsk"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "NodeDescribeResult": [
+   {
+    "name": "meta",
+    "type": {
+     "kind": "ref",
+     "ref": "OpMeta"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "owner",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "host_owner",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "attr_sets",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "map",
+      "elem": {
+       "kind": "string"
+      }
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "many",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeDescribeResult"
+     }
+    },
+    "optional": true
    }
   ],
   "NodeDesiredAckParams": [
@@ -15042,6 +15751,29 @@
     "optional": false
    }
   ],
+  "OpMeta": [
+   {
+    "name": "mode",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "owner_relation",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "explicit_only",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
   "OpResult": [
    {
     "name": "op_id",
@@ -15730,12 +16462,25 @@
     "optional": false
    },
    {
-    "name": "selector",
+    "name": "when",
     "type": {
-     "kind": "ref",
-     "ref": "Selector"
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "Cond"
+     }
     },
-    "optional": false
+    "optional": true
+   },
+   {
+    "name": "fields",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
    }
   ],
   "RoleVersion": [
@@ -16541,28 +17286,6 @@
     "optional": false
    }
   ],
-  "Selector": [
-   {
-    "name": "kind",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "attrs",
-    "type": {
-     "kind": "map",
-     "elem": {
-      "kind": "array",
-      "elem": {
-       "kind": "string"
-      }
-     }
-    },
-    "optional": true
-   }
-  ],
   "ServiceAdoptParams": [
    {
     "name": "source",
@@ -17111,6 +17834,16 @@
     "optional": true
    },
    {
+    "name": "listening_ports",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "integer"
+     }
+    },
+    "optional": true
+   },
+   {
     "name": "depends_on",
     "type": {
      "kind": "array",
@@ -17361,6 +18094,16 @@
     "type": {
      "kind": "ref",
      "ref": "ProcessFact"
+    },
+    "optional": true
+   },
+   {
+    "name": "listening_ports",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "integer"
+     }
     },
     "optional": true
    },
@@ -19721,7 +20464,6 @@
   "role",
   "secret-rotated",
   "self",
-  "service-info-unavailable",
   "unknown-op"
  ],
  "settings": [

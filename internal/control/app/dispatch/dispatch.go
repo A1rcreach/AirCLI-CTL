@@ -6,15 +6,18 @@
 package dispatch
 
 import (
+	"fmt"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
+	"net"
+	"reflect"
 	"runtime/debug"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
@@ -28,24 +31,23 @@ type Auditor interface {
 	Append(ctx context.Context, r audit.Record) (int64, error)
 }
 
-// Authorizer decides whether a caller may perform an operation of a class
-// on a resource (control/app/authz).
-type Authorizer interface {
-	Authorize(ctx context.Context, caller module.Caller, op api.Op, class policy.Class, res policy.Resource) (policy.Decision, error)
-	// Revision is the current authorization revision.
+// PDP is the single Policy Decision Point (control/app/authz).
+type PDP interface {
 	Revision(ctx context.Context) (int64, error)
+	Snapshot(ctx context.Context, c module.Caller) authz.Snapshot
+	StillValid(ctx context.Context, snap authz.Snapshot, caller module.Caller, req authz.DecideRequest) (authz.Snapshot, policy.Decision, bool, error)
 }
 
 // Daemon is the link to the host agent for the operations the control plane
 // does not own (api/forward.go).
 type Daemon interface {
-	// Describe asks for the class of op and the facts of its target.
-	Describe(ctx context.Context, caller module.Caller, op api.Op, params json.RawMessage) (policy.Class, policy.Resource, error)
+	// Describe asks for the class label of op and the facts of its target.
+	Describe(ctx context.Context, caller module.Caller, op api.Op, params json.RawMessage) (policy.OpMeta, policy.Resource, error)
 	// Forward sends the request for caller under grant and passes every
 	// response to send; it returns the last one.
 	Forward(ctx context.Context, caller module.Caller, grant policy.Decision, revision int64, req api.Request, send func(api.Response) bool) (api.Response, error)
-	// Classes is the policy class of every operation the host agent defines.
-	Classes(ctx context.Context) (map[string]policy.Class, error)
+	// OpMetas returns the orthogonal authorization metadata of every host agent op.
+	OpMetas(ctx context.Context) (map[string]policy.OpMeta, error)
 }
 
 // Services gives the facts of a service from the control plane's own
@@ -58,50 +60,71 @@ type Services interface {
 // NodeForwarder routes an authorized request to a remote Spoke over its tunnel.
 type NodeForwarder interface {
 	IsLocal(nodeID string) bool
+	LocalID() string
 	ForwardOp(ctx context.Context, nodeID string, req api.Request, send func(api.Response) bool) api.Response
+	OpenSession(ctx context.Context, nodeID string, req api.Request) (net.Conn, error)
 }
 
-// Dispatcher routes, authorizes and audits requests.
+// Dispatcher is the control plane's Policy Enforcement Point (PEP).
 type Dispatcher struct {
 	Ops      map[api.Op]module.OpDef
-	Authz    Authorizer
+	PDP      PDP
 	Audit    Auditor
 	Daemon   Daemon
 	Services Services
 	Node     NodeForwarder
 	// WebReadOnly refuses every write that comes in over the web.
 	WebReadOnly bool
-	// Contract is the fingerprint of the API contract this build speaks
-	// (internal/contract): a signed-in account's web request must carry
-	// it, so a console built for another contract learns that before it
-	// misreads anything.
+	// Contract is the fingerprint of the API contract this build speaks.
 	Contract string
 	Log      *slog.Logger
 }
 
-// describe asks the host agent for the class and target of a forwarded
+// describe asks the host agent for the op metadata and target of a forwarded
 // operation; a service target gets its facts from the service records.
-func (d *Dispatcher) describe(ctx context.Context, caller module.Caller, nodeID string, op api.Op, raw json.RawMessage) (policy.Class, policy.Resource, error) {
-	class, res, err := d.Daemon.Describe(ctx, caller, op, raw)
-	if err != nil || res.Kind != policy.Service || res.Name == "" || d.Services == nil {
-		return class, res, err
+func (d *Dispatcher) describe(ctx context.Context, caller module.Caller, nodeID string, op api.Op, raw json.RawMessage) (policy.OpMeta, policy.Resource, error) {
+	if d.isRemoteNode(op, nodeID) {
+		return d.remoteFacts(ctx, caller, nodeID, op, raw)
 	}
-	if d.isRemoteNode(nodeID) {
-		return class, res, nil
+	meta, res, err := d.Daemon.Describe(ctx, caller, op, raw)
+	if err != nil {
+		return meta, res, err
+	}
+	if res.Kind != policy.Service || res.Name == "" || d.Services == nil {
+		return meta, res, nil
 	}
 	facts, err := d.Services.Resource(ctx, res.Name)
 	if err != nil {
-		return class, res, err
+		return meta, res, err
 	}
-	res.Service, res.Revision, res.AttrSets = facts.Service, facts.Revision, facts.AttrSets
-	if len(res.AttrSets) == 0 {
-		res.BindServiceAttrs()
+	res.Revision, res.AttrSets = facts.Revision, facts.AttrSets
+	if res.Name != "" && len(res.AttrSets) == 0 {
+		return meta, res, api.ErrorText(api.CodeDenied, api.Detail("err.detail.ctl.service_s_no_facts_to_authorize_against", "value", fmt.Sprint(res.Name)), fmt.Sprintf("service %s: no facts to authorize against", res.Name))
 	}
-	return class, res, nil
+	return meta, res, nil
 }
 
-func (d *Dispatcher) isRemoteNode(nodeID string) bool {
+func (d *Dispatcher) remoteNode(nodeID string) bool {
 	return nodeID != "" && d.Node != nil && !d.Node.IsLocal(nodeID)
+}
+
+func (d *Dispatcher) isRemoteNode(op api.Op, nodeID string) bool {
+	return op.NodeLocal() && d.remoteNode(nodeID)
+}
+
+func actingOf(c module.Caller) *api.Acting {
+	if c.User == "" {
+		return nil
+	}
+	return &api.Acting{Account: c.User, UID: c.UID, Host: c.Host, Via: c.Via}
+}
+
+func callerOfActing(a api.Acting) module.Caller {
+	return module.Caller{User: a.Account, UID: a.UID, Host: a.Host, Via: a.Via}
+}
+
+func tunnelOp(op api.Op) bool {
+	return op.NodeLocal() || op == api.OpNodeDescribe
 }
 
 // rule is how the web treats op: its confirmation tier (the definition's
@@ -116,21 +139,170 @@ func (d *Dispatcher) rule(op api.Op) (api.Confirm, bool) {
 	return c, c != api.ConfirmNone
 }
 
-// target is the policy class of op and the facts of the target params
-// name (raw: the params as sent, which a forwarded operation's daemon
-// describes).
-func (d *Dispatcher) target(ctx context.Context, caller module.Caller, nodeID string, op api.Op, params any, raw json.RawMessage) (policy.Class, policy.Resource, error) {
-	if def, ok := d.Ops[op]; ok {
-		if d.isRemoteNode(nodeID) {
-			return def.Class, policy.Resource{Kind: policy.Node, Name: nodeID}, nil
+// Rule returns the web confirmation tier and whether op is a write.
+func (d *Dispatcher) Rule(op api.Op) (api.Confirm, bool) { return d.rule(op) }
+
+// LocalOp returns the registered local OpDef for op, if any.
+// IsWebReadOnly reports whether web console writes are disabled.
+func (d *Dispatcher) IsWebReadOnly() bool { return d.WebReadOnly }
+
+// LocalOp looks up a registered local operation definition.
+func (d *Dispatcher) LocalOp(op api.Op) (module.OpDef, bool) {
+	def, ok := d.Ops[op]
+	return def, ok
+}
+
+// RemoteNode reports whether nodeID targets a remote Spoke.
+func (d *Dispatcher) RemoteNode(nodeID string) bool { return d.remoteNode(nodeID) }
+
+// IsRemoteOp reports whether op runs on a remote Spoke for nodeID.
+func (d *Dispatcher) IsRemoteOp(op api.Op, nodeID string) bool { return d.isRemoteNode(op, nodeID) }
+
+// Facts returns the OpMeta and Resource facts of op on nodeID.
+func (d *Dispatcher) Facts(ctx context.Context, caller module.Caller, nodeID string, op api.Op, params any, raw json.RawMessage) (policy.OpMeta, policy.Resource, error) {
+	return d.target(ctx, caller, nodeID, op, params, raw)
+}
+
+// Target resolves OpMeta and Resource facts for op.
+func (d *Dispatcher) Target(ctx context.Context, caller module.Caller, nodeID string, op api.Op, params any, raw json.RawMessage) (policy.OpMeta, policy.Resource, error) {
+	return d.target(ctx, caller, nodeID, op, params, raw)
+}
+
+// Bare returns the OpMeta and kind-level Resource for op with zero params.
+func (d *Dispatcher) Bare(ctx context.Context, caller module.Caller, nodeID string, op api.Op) (policy.OpMeta, policy.Resource, error) {
+	spec := api.Ops[op]
+	if def, local := d.Ops[op]; local {
+		if d.isRemoteNode(op, nodeID) {
+			return d.target(ctx, caller, nodeID, op, spec.New(), json.RawMessage("{}"))
 		}
-		res, err := def.Resource(ctx, caller, params)
-		return def.Class, res, err
+		res, err := def.Resource(ctx, caller, spec.New())
+		return def.Meta, res, err
+	}
+	metas, err := d.daemonOrRemoteMetas(ctx, caller, nodeID)
+	if err != nil {
+		return policy.OpMeta{}, policy.Resource{}, err
+	}
+	meta, ok := metas[string(op)]
+	if !ok {
+		meta = policy.OpMeta{Mode: policy.ModeInternal}
+	}
+	return meta, policy.KindResource(string(spec.Resource.Of())), nil
+}
+
+func (d *Dispatcher) daemonOrRemoteMetas(ctx context.Context, caller module.Caller, nodeID string) (map[string]policy.OpMeta, error) {
+	if d.remoteNode(nodeID) {
+		return d.RemoteMetas(ctx, caller, nodeID)
 	}
 	if d.Daemon == nil {
-		return 0, policy.Resource{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(op)), fmt.Sprintf("unknown operation %s", op))
+		return nil, nil
+	}
+	return d.Daemon.OpMetas(ctx)
+}
+
+func (d *Dispatcher) target(ctx context.Context, caller module.Caller, nodeID string, op api.Op, params any, raw json.RawMessage) (policy.OpMeta, policy.Resource, error) {
+	if d.isRemoteNode(op, nodeID) {
+		return d.remoteFacts(ctx, caller, nodeID, op, raw)
+	}
+	if def, ok := d.Ops[op]; ok {
+		res, err := def.Resource(ctx, caller, params)
+		return def.Meta, res, err
+	}
+	if d.Daemon == nil {
+		return policy.OpMeta{}, policy.Resource{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(op)), fmt.Sprintf("unknown operation %s", op))
 	}
 	return d.describe(ctx, caller, nodeID, op, raw)
+}
+
+func (d *Dispatcher) remoteFacts(ctx context.Context, caller module.Caller, nodeID string, op api.Op, raw json.RawMessage) (policy.OpMeta, policy.Resource, error) {
+	if d.Node == nil {
+		return policy.OpMeta{}, policy.Resource{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.offline", "node", fmt.Sprint(nodeID)), fmt.Sprintf("node %s is offline", nodeID))
+	}
+	if len(raw) == 0 {
+		raw = json.RawMessage("{}")
+	}
+	body, err := json.Marshal(api.NodeDescribeParams{Op: op, Params: raw})
+	if err != nil {
+		return policy.OpMeta{}, policy.Resource{}, err
+	}
+	resp := d.Node.ForwardOp(ctx, nodeID, api.Request{ID: "describe", Op: api.OpNodeDescribe, Params: body, Acting: actingOf(caller)}, nil)
+	if resp.Error != nil {
+		return policy.OpMeta{}, policy.Resource{}, resp.Error
+	}
+	var out api.NodeDescribeResult
+	if err := json.Unmarshal(resp.Result, &out); err != nil {
+		return policy.OpMeta{}, policy.Resource{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_facts_from_s_v", "value", fmt.Sprint(nodeID), "value2", fmt.Sprint(err)), fmt.Sprintf("decode facts from %s: %v", nodeID, err))
+	}
+	return d.FactsOf(nodeID, op, out)
+}
+
+// RemoteDescribeMany queries a remote node for multiple operations in one RPC.
+func (d *Dispatcher) RemoteDescribeMany(ctx context.Context, caller module.Caller, nodeID string, asks []api.NodeDescribeAsk) (map[api.Op]api.NodeDescribeResult, error) {
+	items, err := d.remoteDescribeManySlice(ctx, caller, nodeID, asks)
+	if err != nil {
+		return nil, err
+	}
+	got := make(map[api.Op]api.NodeDescribeResult, len(asks))
+	for i, ask := range asks {
+		got[ask.Op] = items[i]
+	}
+	return got, nil
+}
+
+func (d *Dispatcher) remoteDescribeManySlice(ctx context.Context, caller module.Caller, nodeID string, asks []api.NodeDescribeAsk) ([]api.NodeDescribeResult, error) {
+	if d.Node == nil {
+		return nil, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.offline", "node", fmt.Sprint(nodeID)), fmt.Sprintf("node %s is offline", nodeID))
+	}
+	body, err := json.Marshal(api.NodeDescribeParams{Many: asks})
+	if err != nil {
+		return nil, err
+	}
+	resp := d.Node.ForwardOp(ctx, nodeID, api.Request{ID: "describe", Op: api.OpNodeDescribe, Params: body, Acting: actingOf(caller)}, nil)
+	if resp.Error != nil {
+		return nil, resp.Error
+	}
+	var out api.NodeDescribeResult
+	if err := json.Unmarshal(resp.Result, &out); err != nil {
+		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_facts_from_s_v", "value", fmt.Sprint(nodeID), "value2", fmt.Sprint(err)), fmt.Sprintf("decode facts from %s: %v", nodeID, err))
+	}
+	if len(out.Many) != len(asks) {
+		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_s_described_d_operations_want_d", "value", fmt.Sprint(nodeID), "value2", fmt.Sprint(len(out.Many)), "value3", fmt.Sprint(len(asks))), fmt.Sprintf("node %s described %d operations, want %d", nodeID, len(out.Many), len(asks)))
+	}
+	return out.Many, nil
+}
+
+// FactsOf converts a NodeDescribeResult into control-plane OpMeta and Resource.
+func (d *Dispatcher) FactsOf(nodeID string, op api.Op, out api.NodeDescribeResult) (policy.OpMeta, policy.Resource, error) {
+	mode, ok := policy.ParseAuthMode(out.Meta.Mode)
+	if !ok {
+		return policy.OpMeta{}, policy.Resource{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_s_described_s_with_mode_q", "value", fmt.Sprint(nodeID), "value2", fmt.Sprint(op), "value3", fmt.Sprint(out.Meta.Mode)), fmt.Sprintf("node %s described %s with mode %q", nodeID, op, out.Meta.Mode))
+	}
+	meta := policy.OpMeta{Mode: mode, OwnerRelation: out.Meta.OwnerRelation, ExplicitOnly: out.Meta.ExplicitOnly}
+	res := policy.Resource{Kind: out.Kind, Name: out.Name, Owner: out.Owner, HostOwner: out.HostOwner, Revision: out.Revision, AttrSets: out.AttrSets}
+	if res.Name != "" && res.Kind == policy.Service && len(res.AttrSets) == 0 {
+		return meta, res, api.ErrorText(api.CodeDenied, api.Detail("err.detail.ctl.service_s_no_facts_to_authorize_against", "value", fmt.Sprint(res.Name)), fmt.Sprintf("service %s: no facts to authorize against", res.Name))
+	}
+	return meta, res, nil
+}
+
+// RemoteMetas fetches operation metadata from a remote node in one RPC.
+func (d *Dispatcher) RemoteMetas(ctx context.Context, caller module.Caller, nodeID string) (map[string]policy.OpMeta, error) {
+	resp := d.Node.ForwardOp(ctx, nodeID, api.Request{ID: "classes", Op: api.OpStateClasses, Params: json.RawMessage("{}"), Acting: actingOf(caller)}, nil)
+	if resp.Error != nil {
+		return nil, resp.Error
+	}
+	var out api.ClassesResult
+	if err := json.Unmarshal(resp.Result, &out); err != nil {
+		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_classes_from_s_v", "value", fmt.Sprint(nodeID), "value2", fmt.Sprint(err)), fmt.Sprintf("decode classes from %s: %v", nodeID, err))
+	}
+	metas := make(map[string]policy.OpMeta, len(out.Classes))
+	for op, wire := range out.Classes {
+		mode, ok := policy.ParseAuthMode(wire.Mode)
+		if !ok {
+			return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_s_described_s_with_mode_q", "value", fmt.Sprint(nodeID), "value2", fmt.Sprint(op), "value3", fmt.Sprint(wire.Mode)), fmt.Sprintf("node %s described %s with mode %q", nodeID, op, wire.Mode))
+		}
+		metas[op] = policy.OpMeta{Mode: mode, OwnerRelation: wire.OwnerRelation, ExplicitOnly: wire.ExplicitOnly}
+	}
+	return metas, nil
 }
 
 func web(via string) bool { return via == "web" || strings.HasPrefix(via, "web:") }
@@ -151,11 +323,17 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		return
 	}
 	spec, known := api.Ops[req.Op]
+	if known && !req.Op.NodeLocal() {
+		req.NodeID = ""
+	}
 	def, local := d.Ops[req.Op]
+	execCaller := caller
+	tunneled := caller.Internal() == module.NodeTunnelPrincipal
 	var params any
-	var class policy.Class
+	var meta policy.OpMeta
 	var res policy.Resource
 	var decideErr error
+	var snap authz.Snapshot
 	write := false
 	// kept is the raw params a forwarded sensitive request still has to send.
 	// Document clears the original; this copy is wiped when Dispatch returns.
@@ -211,17 +389,33 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		var tierOf api.Confirm
 		tierOf, write = d.rule(req.Op)
 		tier, confirm := tierOf.String(), tierOf.Token(req.Op)
+		if req.Op == api.OpNodeDescribe && !tunneled {
+			intent.Decision, intent.Rule, intent.ReasonCode, intent.Detail = "deny", "builtin/deny", policy.ReasonInternalOp, "node.describe is internal"
+			decideErr = api.ErrorText(api.CodeDenied, api.Detail("err.detail.ctl.s_internal", "value", fmt.Sprint(req.Op)), fmt.Sprintf("%s: internal", req.Op))
+			break
+		}
+		if tunneled && !tunnelOp(req.Op) {
+			intent.Decision, intent.Rule, intent.ReasonCode, intent.Detail = "deny", "builtin/deny", policy.ReasonInternalOp, "the node tunnel may not run "+string(req.Op)
+			decideErr = api.ErrorText(api.CodeDenied, api.Detail("err.detail.ctl.s_the_node_tunnel_may_not_run_this", "value", fmt.Sprint(req.Op)), fmt.Sprintf("%s: the node tunnel may not run this operation", req.Op))
+			break
+		}
+		factCaller := caller
+		if tunneled && req.Acting != nil {
+			execCaller = callerOfActing(*req.Acting)
+			factCaller = execCaller
+		}
 		var err error
-		class, res, err = d.target(ctx, caller, req.NodeID, req.Op, params, req.Params)
+		meta, res, err = d.target(ctx, factCaller, req.NodeID, req.Op, params, req.Params)
 		if err != nil {
 			intent.Decision, decideErr = "invalid", err
 			break
 		}
 		intent.Target = res.Target()
-		dec, err := d.Authz.Authorize(ctx, caller, req.Op, class, res)
-		if err != nil {
-			intent.Decision, decideErr = "invalid", err
-			break
+		var dec policy.Decision
+		if tunneled {
+			dec = policy.Decision{Allow: true, Rule: "internal/" + module.NodeTunnelPrincipal, Detail: module.NodeTunnelPrincipal + " runs " + string(req.Op), ReasonCode: policy.ReasonRole, Roles: []string{}, Fields: policy.AllFields()}
+		} else {
+			snap, dec = d.decide(ctx, caller, req.Op, meta, res, req.NodeID)
 		}
 		intent.Rule, intent.Detail = dec.Rule, dec.Detail
 		intent.ReasonCode, intent.Roles, intent.AuthzRevision = dec.ReasonCode, dec.Roles, dec.Revision
@@ -229,8 +423,6 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		switch {
 		case !dec.Allow:
 			intent.Decision, decideErr = "deny", denied(req.Op, caller.User, dec)
-		case caller.TokenScopes != nil && !caller.TokenScopes.Allows(string(req.Op), req.NodeID, res.Name):
-			intent.Decision, decideErr = "deny", api.ErrorText(api.CodeDenied, api.Detail("err.detail.host.token_scope", "op", fmt.Sprint(req.Op)), fmt.Sprintf("%s: api token scope denied", req.Op))
 		// the read-only mode and the confirmation tiers bind requests of
 		// signed-in accounts; an entry's anonymous forms (login, logout,
 		// the OIDC token endpoint) are the user's explicit action already
@@ -253,7 +445,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 					fail(api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "audit unavailable: request refused"))
 					return
 				}
-				d.run(ctx, caller, requestID, req, def, local, class, params, grant, intent, send)
+				d.run(ctx, execCaller, requestID, req, def, local, meta, snap, params, grant, intent, tunneled, send)
 				return
 			}
 		}
@@ -271,27 +463,30 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 }
 
 func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID string, req api.Request, def module.OpDef, local bool,
-	class policy.Class, params any, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
+	meta policy.OpMeta, snap authz.Snapshot, params any, grant module.Grant, intent audit.Record, tunneled bool, send func(api.Response) bool) {
 	rev := grant.Decision.Revision
-	// still re-decides a stream before each message once the
-	// authorization revision moved past the one it was allowed on: a
-	// stream whose caller lost the permission ends with AIR-DENIED.
+	// still re-decides a stream whenever either authz_revision moved OR a
+	// temporary grant transition timestamp was reached.
 	still := func() error {
-		n, err := d.Authz.Revision(ctx)
-		if err != nil || n == rev {
-			return err
+		if tunneled {
+			return nil
 		}
-		dec, err := d.Authz.Authorize(ctx, caller, req.Op, class, grant.Resource)
+		nextSnap, dec, changed, err := d.PDP.StillValid(ctx, snap, caller, d.decideReq(req.Op, meta, grant.Resource, req.NodeID))
 		if err != nil {
 			return err
 		}
-		if !dec.Allow {
-			return api.ErrorText(api.CodeDenied, api.Detail("err.detail.access.permission_withdrawn", "op", fmt.Sprint(req.Op)), fmt.Sprintf("%s: the permission was withdrawn: %s", req.Op, dec.Detail))
+		snap = nextSnap
+		if changed {
+			grant.Decision = dec
+			rev = dec.Revision
 		}
-		rev = dec.Revision
 		return nil
 	}
-	if d.isRemoteNode(req.NodeID) {
+	if d.isRemoteNode(req.Op, req.NodeID) {
+		if api.Ops[req.Op].Session {
+			d.runRemoteSession(ctx, caller, requestID, req, meta, snap, grant, intent, send)
+			return
+		}
 		var revoked error
 		fwdReq := api.Request{
 			ID:     req.ID,
@@ -307,7 +502,13 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			if revoked = still(); revoked != nil {
 				return false
 			}
+			cropped, cerr := cropRaw(r.Result, grant.Decision.Fields)
+			if cerr != nil {
+				revoked = cerr
+				return false
+			}
 			r.AuthzRevision = rev
+			r.Result = cropped
 			return send(r)
 		})
 		var err error
@@ -316,6 +517,22 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			err = revoked
 		case last.Error != nil:
 			err = last.Error
+		}
+		if err == nil && local && def.Items != nil && last.OK {
+			filtered, ferr := d.filterRemoteList(ctx, caller, req, def, meta, last.Result, grant)
+			if ferr != nil {
+				err = ferr
+			} else {
+				last.Result = filtered
+			}
+		}
+		if err == nil {
+			cropped, cerr := cropRaw(last.Result, grant.Decision.Fields)
+			if cerr != nil {
+				err = cerr
+			} else {
+				last.Result = cropped
+			}
 		}
 		if aerr := d.result(ctx, intent, "", "", 0, err); aerr != nil && err == nil {
 			err = aerr
@@ -338,7 +555,13 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			if revoked = still(); revoked != nil {
 				return false
 			}
+			cropped, cerr := cropRaw(r.Result, grant.Decision.Fields)
+			if cerr != nil {
+				revoked = cerr
+				return false
+			}
 			r.AuthzRevision = rev
+			r.Result = cropped
 			return send(r)
 		})
 		switch {
@@ -346,6 +569,14 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			err = revoked
 		case err == nil && last.Error != nil:
 			err = last.Error
+		}
+		if err == nil {
+			cropped, cerr := cropRaw(last.Result, grant.Decision.Fields)
+			if cerr != nil {
+				err = cerr
+			} else {
+				last.Result = cropped
+			}
 		}
 		if aerr := d.result(ctx, intent, "", "", 0, err); aerr != nil && err == nil {
 			err = aerr
@@ -365,11 +596,11 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		if err := api.Ops[req.Op].Conforms(req.Op, res); err != nil {
 			return err
 		}
-		r := reply(req.ID, requestID, res)
-		if r.Error != nil {
-			return r.Error
+		raw, err := crop(res, grant.Decision.Fields)
+		if err != nil {
+			return err
 		}
-		r.More, r.AuthzRevision = true, rev
+		r := api.Response{ID: req.ID, OK: true, Result: raw, RequestID: requestID, More: true, AuthzRevision: rev}
 		if !send(r) {
 			return errors.New("client gone")
 		}
@@ -393,6 +624,13 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 	if err == nil {
 		err = api.Ops[req.Op].Conforms(req.Op, res)
 	}
+	if err == nil && !tunneled {
+		res, err = d.filterList(ctx, caller, req.NodeID, def, meta, res, grant)
+	}
+	var raw json.RawMessage
+	if err == nil {
+		raw, err = crop(res, grant.Decision.Fields)
+	}
 	outcome := ""
 	if dr, ok := params.(api.DryRunner); ok && dr.Dry() {
 		outcome = "dry-run"
@@ -404,12 +642,9 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		send(api.Response{ID: req.ID, Error: module.APIError(err), RequestID: requestID})
 		return
 	}
-	last := reply(req.ID, requestID, res)
-	last.AuthzRevision = rev
-	// a write answers with a revision no older than its own change: the
-	// next decision the caller sees is made on it or a newer one
+	last := api.Response{ID: req.ID, OK: true, Result: raw, RequestID: requestID, AuthzRevision: rev}
 	if def.Effect == module.Write {
-		if n, err := d.Authz.Revision(ctx); err == nil {
+		if n, err := d.PDP.Revision(ctx); err == nil {
 			last.AuthzRevision = n
 		}
 	}
@@ -443,16 +678,118 @@ func (d *Dispatcher) result(ctx context.Context, intent audit.Record, outcome, d
 		// the real reason of a failure the caller is not told (a failed
 		// login) is recorded here only
 		r.Outcome, r.Code, r.ReasonCode = "error", string(module.Code(err)), fault.ReasonOf(err)
-		if r.Detail == "" {
-			r.Detail = err.Error()
-		} else {
-			r.Detail = r.Detail + ": " + err.Error()
-		}
 	}
 	if _, aerr := d.Audit.Append(context.WithoutCancel(ctx), r); aerr != nil {
 		return api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "the operation ran but its audit result could not be written")
 	}
 	return nil
+}
+
+func (d *Dispatcher) filterRemoteList(ctx context.Context, caller module.Caller, req api.Request, def module.OpDef, meta policy.OpMeta, raw json.RawMessage, grant module.Grant) (json.RawMessage, error) {
+	spec := api.Ops[req.Op]
+	if spec.Result == nil {
+		return raw, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.s_has_no_result_type", "value", fmt.Sprint(req.Op)), fmt.Sprintf("%s has no result type", req.Op))
+	}
+	ptr := reflect.New(spec.Result)
+	if len(raw) > 0 {
+		if err := json.Unmarshal(raw, ptr.Interface()); err != nil {
+			return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_s_v", "value", fmt.Sprint(req.Op), "value2", fmt.Sprint(err)), fmt.Sprintf("decode %s: %v", req.Op, err))
+		}
+	}
+	filtered, err := d.filterList(ctx, caller, req.NodeID, def, meta, ptr.Elem().Interface(), grant)
+	if err != nil {
+		return nil, err
+	}
+	out, err := json.Marshal(filtered)
+	if err != nil {
+		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.encode_s_v", "value", fmt.Sprint(req.Op), "value2", fmt.Sprint(err)), fmt.Sprintf("encode %s: %v", req.Op, err))
+	}
+	return out, nil
+}
+
+func (d *Dispatcher) runRemoteSession(ctx context.Context, caller module.Caller, requestID string, req api.Request, meta policy.OpMeta, snap authz.Snapshot, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
+	rev := grant.Decision.Revision
+	still := func() error {
+		nextSnap, dec, changed, err := d.PDP.StillValid(ctx, snap, caller, d.decideReq(req.Op, meta, grant.Resource, req.NodeID))
+		if err != nil {
+			return err
+		}
+		snap = nextSnap
+		if changed {
+			grant.Decision = dec
+			rev = dec.Revision
+		}
+		return nil
+	}
+	fwd := api.Request{ID: req.ID, Op: req.Op, Params: req.Params, Acting: actingOf(caller)}
+	st, err := d.Node.OpenSession(ctx, req.NodeID, fwd)
+	if err != nil {
+		_ = d.result(ctx, intent, "", "", 0, err)
+		send(api.Response{ID: req.ID, Error: module.APIError(err), RequestID: requestID})
+		return
+	}
+	defer st.Close()
+	sctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	if next := module.InboundOf(ctx); next != nil {
+		go func() {
+			defer cancel()
+			for {
+				raw, err := next()
+				if err != nil {
+					return
+				}
+				var inReq api.Request
+				if err := api.DecodeStrict(raw, &inReq); err != nil {
+					return
+				}
+				if api.WriteFrame(st, inReq) != nil {
+					return
+				}
+			}
+		}()
+	}
+	var last api.Response
+	for {
+		raw, err := api.ReadFrame(st)
+		if err != nil {
+			last = api.Response{ID: req.ID, Error: api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.ctl.read_session_from_s_v", "value", fmt.Sprint(req.NodeID), "value2", fmt.Sprint(err)), fmt.Sprintf("read session from %s: %v", req.NodeID, err))}
+			break
+		}
+		var resp api.Response
+		if err := json.Unmarshal(raw, &resp); err != nil {
+			last = api.Response{ID: req.ID, Error: api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_session_from_s_v", "value", fmt.Sprint(req.NodeID), "value2", fmt.Sprint(err)), fmt.Sprintf("decode session from %s: %v", req.NodeID, err))}
+			break
+		}
+		resp.ID, resp.RequestID = req.ID, requestID
+		if resp.OK && resp.More {
+			if revoked := still(); revoked != nil {
+				last = api.Response{ID: req.ID, Error: module.APIError(revoked), RequestID: requestID}
+				break
+			}
+			cropped, cerr := cropRaw(resp.Result, grant.Decision.Fields)
+			if cerr != nil {
+				last = api.Response{ID: req.ID, Error: module.APIError(cerr), RequestID: requestID}
+				break
+			}
+			resp.AuthzRevision = rev
+			resp.Result = cropped
+		}
+		last = resp
+		if !send(resp) || !resp.More {
+			break
+		}
+	}
+	var runErr error
+	if last.Error != nil {
+		runErr = last.Error
+	}
+	if aerr := d.result(context.WithoutCancel(sctx), intent, "", "", 0, runErr); aerr != nil && runErr == nil {
+		runErr = aerr
+	}
+	if runErr != nil && last.Error == nil {
+		send(api.Response{ID: req.ID, Error: module.APIError(runErr), RequestID: requestID})
+	}
 }
 
 // denied is the wire error of a refused decision. The English detail stays
@@ -470,12 +807,4 @@ func denied(op api.Op, user string, dec policy.Decision) *api.Error {
 		text = api.Detail("err.detail.http.not_signed_in")
 	}
 	return api.ErrorText(api.CodeDenied, text, fmt.Sprintf("%s: %s", op, dec.Detail))
-}
-
-func reply(id, requestID string, res any) api.Response {
-	raw, err := json.Marshal(res)
-	if err != nil {
-		return api.Response{ID: id, Error: api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("encode result: %v", err)), RequestID: requestID}
-	}
-	return api.Response{ID: id, OK: true, Result: raw, RequestID: requestID}
 }

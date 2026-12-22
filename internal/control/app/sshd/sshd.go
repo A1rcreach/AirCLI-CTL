@@ -40,9 +40,10 @@ func (m *Module) Name() string { return "sshd" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpSshdShow, Class: policy.RoleRead, Effect: module.Read, Resource: module.SystemResource, Handler: m.show},
-		{Op: api.OpSshdSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.SystemResource, Handler: m.set},
+		{Op: api.OpSshdShow, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.show},
+		{Op: api.OpSshdSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.SystemResource, Handler: m.set},
 	}
 }
 

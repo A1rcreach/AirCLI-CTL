@@ -72,19 +72,20 @@ func (m *Module) Name() string { return "sso" }
 // isolated SSO user directory, sessions, signing keys, and OIDC clients.
 func (m *Module) Ops() []module.OpDef {
 	kind := module.Kind(policy.System)
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpSSOAccountCreate, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.opAccountCreate},
-		{Op: api.OpSSOAccountList, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: m.opAccountList},
-		{Op: api.OpSSOAccountDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opAccountDelete},
-		{Op: api.OpSSOAccountGroupsSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.opAccountGroupsSet},
-		{Op: api.OpSSOSessionList, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: m.opSessionList},
-		{Op: api.OpSSOSessionRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.opSessionRevoke},
-		{Op: api.OpSSOKeyRotate, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opKeyRotate},
-		{Op: api.OpSSOOIDCClientList, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: m.opOIDCClientList},
-		{Op: api.OpSSOOIDCClientCreate, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opOIDCClientCreate},
-		{Op: api.OpSSOOIDCClientDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opOIDCClientDelete},
-		{Op: api.OpSSOOIDCKeyList, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: m.opOIDCKeyList},
-		{Op: api.OpSSOOIDCKeyRotate, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opOIDCKeyRotate},
+		{Op: api.OpSSOAccountCreate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.opAccountCreate},
+		{Op: api.OpSSOAccountList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.opAccountList},
+		{Op: api.OpSSOAccountDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opAccountDelete},
+		{Op: api.OpSSOAccountGroupsSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.opAccountGroupsSet},
+		{Op: api.OpSSOSessionList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.opSessionList},
+		{Op: api.OpSSOSessionRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.opSessionRevoke},
+		{Op: api.OpSSOKeyRotate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opKeyRotate},
+		{Op: api.OpSSOOIDCClientList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.opOIDCClientList},
+		{Op: api.OpSSOOIDCClientCreate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opOIDCClientCreate},
+		{Op: api.OpSSOOIDCClientDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opOIDCClientDelete},
+		{Op: api.OpSSOOIDCKeyList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.opOIDCKeyList},
+		{Op: api.OpSSOOIDCKeyRotate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opOIDCKeyRotate},
 	}
 }
 

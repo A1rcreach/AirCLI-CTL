@@ -49,20 +49,28 @@ type CapabilityCaller struct {
 	Roles   []string `json:"roles"`
 }
 
+// CapabilitiesParams asks for the caller's verdicts on no particular
+// resource. Node, when set, is the node those verdicts are for.
+type CapabilitiesParams struct {
+	Node string `json:"node,omitempty"`
+}
+
 // CapabilitiesResult is the verdict of every operation for the caller on
 // no particular resource, at one authorization revision.
 type CapabilitiesResult struct {
-	AuthzRevision int64              `json:"authz_revision"`
-	Caller        CapabilityCaller   `json:"caller"`
-	WebReadOnly   bool               `json:"web_read_only"`
-	Ops           map[string]Verdict `json:"ops"`
+	AuthzRevision  int64              `json:"authz_revision"`
+	AuthzExpiresAt int64              `json:"authz_expires_at,omitempty"`
+	Caller         CapabilityCaller   `json:"caller"`
+	WebReadOnly    bool               `json:"web_read_only"`
+	Ops            map[string]Verdict `json:"ops"`
 }
 
 // AccessCheckItem is one operation on one resource (its name; empty for
-// none).
+// none). Node is the node the request would run on.
 type AccessCheckItem struct {
 	Op       string `json:"op"`
 	Resource string `json:"resource"`
+	Node     string `json:"node,omitempty"`
 }
 
 // AccessCheckParams asks for the caller's verdicts on up to

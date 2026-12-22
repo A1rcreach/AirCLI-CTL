@@ -10,7 +10,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
-// Role is a role: the built-in admin (locked, no versions) and user
+// Role is a role: the built-in admin (locked, no stored versions) and member
 // (versioned, with a managed template), or a custom role. Current is the
 // version in effect (0 for admin).
 type Role struct {
@@ -26,7 +26,7 @@ type Role struct {
 const (
 	SourceManaged  = "managed"  // the managed template a fresh database starts member with
 	SourceEdit     = "edit"     // written by an administrator (create, edit)
-	SourceReset    = "reset"    // the managed template published again (user only)
+	SourceReset    = "reset"    // the managed template published again (member only)
 	SourceRollback = "rollback" // a copy of an earlier version
 )
 
@@ -39,7 +39,7 @@ type Version struct {
 	Digest  string // Digest(Rules)
 	Source  string
 	// TemplateDigest is the digest of the managed template when the
-	// version was written (user only; "" for custom roles).
+	// version was written (member only; "" for custom roles).
 	TemplateDigest string
 	CreatedBy      string
 	CreatedAt      int64
@@ -51,21 +51,25 @@ const (
 	EffectDeny  = "deny"
 )
 
-// Rule is one grant of operations: public reads, and service operations
-// on the resources the selector covers (an empty selector covers the
-// whole resource kind of the operation). Effect is allow or deny.
+// Rule is one authorization rule using a single typed condition list (When).
+// Effect is allow or deny. Fields, when non-empty, restricts the result fields
+// an allow grants; empty means unrestricted (AllFields).
 type Rule struct {
-	Effect   string   `json:"effect"`
-	Ops      []string `json:"ops"` // exact op names, or a "service.*" style prefix wildcard of service operations
-	Selector Selector `json:"selector"`
+	Effect string   `json:"effect"`
+	Ops    []string `json:"ops"`
+	When   []Cond   `json:"when,omitempty"`
+	Fields []string `json:"fields,omitempty"`
 }
 
-// Lists reports whether the rule names op exactly (how a public read is
-// permitted: a wildcard never covers one).
+// FieldSet returns the explicit FieldSet representation of r.Fields.
+func (r Rule) FieldSet() FieldSet {
+	return FieldSetFromRule(r.Fields)
+}
+
+// Lists reports whether the rule names op exactly (no wildcard).
 func (r Rule) Lists(op string) bool { return slices.Contains(r.Ops, op) }
 
-// CoversOp reports whether the rule names the service operation op, by
-// name or by a wildcard.
+// CoversOp reports whether the rule names op directly or by prefix wildcard.
 func (r Rule) CoversOp(op string) bool {
 	for _, o := range r.Ops {
 		if o == op || wildcard(o, op) {
@@ -80,46 +84,24 @@ func wildcard(pattern, op string) bool {
 	return ok && strings.HasSuffix(prefix, ".") && strings.HasPrefix(op, prefix) && len(op) > len(prefix)
 }
 
-// Label is the rule a decision by the version names: role/<name>@<version>.
+// Label is the rule label a decision names: role/<name>@<version>.
 func (v Version) Label() string { return fmt.Sprintf("role/%s@%d", v.Role, v.Version) }
 
-// Selector narrows a rule to resources of one kind whose attributes
-// equal the listed values. An empty selector covers the whole resource
-// kind of the operation.
-type Selector struct {
-	Kind  string              `json:"kind,omitempty"`
-	Attrs map[string][]string `json:"attrs,omitempty"`
-}
-
-// Empty reports whether the selector narrows nothing.
-func (s Selector) Empty() bool {
-	return s.Kind == "" && len(s.Attrs) == 0
-}
-
-// Canonical is the canonical form of rules: every list sorted without
-// duplicates, the rules sorted by their JSON and without duplicates.
-// Equal canonical forms mean equal permissions of the same form.
+// Canonical returns the sorted, deduplicated canonical form of rules.
 func Canonical(rules []Rule) []Rule {
 	out := make([]Rule, 0, len(rules))
 	for _, r := range rules {
-		out = append(out, Rule{Effect: r.Effect, Ops: set(r.Ops), Selector: canonSel(r.Selector)})
+		cr := Rule{Effect: r.Effect, Ops: set(r.Ops)}
+		if len(r.Fields) > 0 {
+			cr.Fields = set(r.Fields)
+		}
+		for _, c := range r.When {
+			cr.When = append(cr.When, canonCond(c))
+		}
+		out = append(out, cr)
 	}
 	slices.SortFunc(out, func(a, b Rule) int { return strings.Compare(key(a), key(b)) })
 	return slices.CompactFunc(out, func(a, b Rule) bool { return key(a) == key(b) })
-}
-
-func canonSel(s Selector) Selector {
-	if s.Empty() {
-		return Selector{}
-	}
-	out := Selector{Kind: s.Kind}
-	if len(s.Attrs) > 0 {
-		out.Attrs = make(map[string][]string, len(s.Attrs))
-		for k, vs := range s.Attrs {
-			out.Attrs[k] = set(vs)
-		}
-	}
-	return out
 }
 
 func key(r Rule) string {
@@ -128,6 +110,9 @@ func key(r Rule) string {
 }
 
 func set(in []string) []string {
+	if len(in) == 0 {
+		return nil
+	}
 	out := append([]string{}, in...)
 	slices.Sort(out)
 	return slices.Compact(out)
@@ -139,9 +124,8 @@ func Digest(rules []Rule) string {
 	return sha256hex.Sum(b)
 }
 
-// memberTemplateOps is the managed template of the built-in role member: every
-// public read, listed explicitly (archtest keeps it equal to the public
-// reads of the operation table), and nothing else.
+// memberTemplateOps is the managed template of the built-in role member:
+// every explicit-only public read, listed explicitly, and nothing else.
 var memberTemplateOps = []string{
 	"cert.list", "cert.show",
 	"gateway.site.list", "gateway.status",
@@ -156,30 +140,49 @@ var memberTemplateOps = []string{
 	"service.ext.kube.history", "service.ext.kube.hpa", "service.ext.kube.pods", "service.ext.kube.related",
 	"sshd.show",
 	"system.events", "system.health", "system.status",
-	"host_user.list", "host_user.show",
+	"host_user.list",
 }
+
+// memberHostUserFields are the public fields of host_user.show: SSH keys stay
+// with the owner or a grant that explicitly includes "keys".
+var memberHostUserFields = []string{"name", "uid", "kind", "managed", "shell", "disabled", "groups"}
 
 // MemberTemplate is the managed template of the built-in role member.
 func MemberTemplate() []Rule {
-	return Canonical([]Rule{{Effect: EffectAllow, Ops: memberTemplateOps}})
+	return Canonical([]Rule{
+		{Effect: EffectAllow, Ops: memberTemplateOps},
+		{Effect: EffectAllow, Ops: []string{"host_user.show"}, Fields: memberHostUserFields},
+	})
+}
+
+// AdminTemplate is the locked template of the built-in role admin: every
+// delegable operation of metas, listed explicitly.
+func AdminTemplate(metas map[string]OpMeta) []Rule {
+	var ops []string
+	for op, m := range metas {
+		if m.Delegable() {
+			ops = append(ops, op)
+		}
+	}
+	slices.Sort(ops)
+	var rules []Rule
+	for len(ops) > 0 {
+		n := min(MaxRuleOps, len(ops))
+		rules = append(rules, Rule{Effect: EffectAllow, Ops: ops[:n]})
+		ops = ops[n:]
+	}
+	return Canonical(rules)
 }
 
 // Limits of a role version.
 const (
-	MaxRules   = 32
-	MaxRuleOps = 64
+	MaxRules   = 256
+	MaxRuleOps = 128
 )
 
-// CheckRules checks that rules may be a role's: every rule names an
-// effect; every op exists and is a public read or a service operation; a
-// wildcard selects service operations only (public reads are listed by
-// name) and must select one; a selector narrows service operations only,
-// so a rule that carries one names no public read; a selector matches
-// attribute values exactly, so it holds no pattern. Self operations act
-// on the calling account and are never part of a role; admin-only,
-// internal and entry operations never are either (whatever a stored rule
-// says, Evaluate decides them by class first).
-func CheckRules(classes map[string]Class, rules []Rule) error {
+// CheckRules validates rules against the operation metadata table and declared
+// result-field table.
+func CheckRules(metas map[string]OpMeta, rules []Rule, fields map[string][]string) error {
 	if len(rules) > MaxRules {
 		return fault.User(fault.Invalid, "err.detail.access.role_too_many_rules", map[string]string{"max": fmt.Sprint(MaxRules)}, "at most %d rules", MaxRules)
 	}
@@ -192,73 +195,77 @@ func CheckRules(classes map[string]Class, rules []Rule) error {
 			return fault.User(fault.Invalid, "err.detail.access.role_rule_ops", map[string]string{"rule": n, "max": fmt.Sprint(MaxRuleOps)}, "rule %d: 1..%d operations required", i+1, MaxRuleOps)
 		}
 		for _, op := range r.Ops {
-			if err := checkOp(classes, op, !r.Selector.Empty()); err != nil {
-				return err
+			if err := checkOp(metas, op); err != nil {
+				return fault.User(fault.Invalid, "err.detail.access.rule_d_w", map[string]string{"n": fmt.Sprint(i+1)}, "rule %d: %v", i+1, err)
 			}
 		}
-		if err := checkSelector(r.Selector); err != nil {
-			return err
+		for _, c := range r.When {
+			if err := CheckCond(c); err != nil {
+				return fault.User(fault.Invalid, "err.detail.access.rule_d_w", map[string]string{"n": fmt.Sprint(i+1)}, "rule %d: %v", i+1, err)
+			}
+		}
+		for _, f := range r.Fields {
+			if f == "" || strings.ContainsAny(f, "*?[]") {
+				return fault.User(fault.Invalid, "err.detail.access.rule_d_invalid_field_q", map[string]string{"n": fmt.Sprint(i+1), "value": fmt.Sprint(f)}, "rule %d: invalid field %q", i+1, f)
+			}
+		}
+		if err := checkFields(metas, r, fields); err != nil {
+			return fault.User(fault.Invalid, "err.detail.access.rule_d_w", map[string]string{"n": fmt.Sprint(i+1)}, "rule %d: %v", i+1, err)
 		}
 	}
 	return nil
 }
 
-func checkSelector(s Selector) error {
-	if s.Kind != "" && (strings.ContainsAny(s.Kind, "*?[]") || strings.TrimSpace(s.Kind) != s.Kind) {
-		return fault.User(fault.Invalid, "err.detail.access.selector_kind", map[string]string{"kind": s.Kind}, "selector kind %q: a selector matches kinds exactly (no patterns, no empty entries)", s.Kind)
+func checkFields(metas map[string]OpMeta, r Rule, fields map[string][]string) error {
+	if len(r.Fields) == 0 || fields == nil {
+		return nil
 	}
-	for k, vs := range s.Attrs {
-		if k == "" || strings.ContainsAny(k, "*?[]") {
-			return fault.User(fault.Invalid, "err.detail.access.selector_attribute", map[string]string{"attr": k}, "selector attribute %q: a selector matches attributes exactly (no patterns, no empty entries)", k)
+	for _, op := range expandOps(metas, r.Ops) {
+		declared, ok := fields[op]
+		if !ok || len(declared) == 0 {
+			return fault.User(fault.Invalid, "err.detail.access.s_declares_no_crop_fields", map[string]string{"value": fmt.Sprint(op)}, "%s declares no crop fields", op)
 		}
-		if len(vs) == 0 {
-			return fault.User(fault.Invalid, "err.detail.access.selector_attribute_empty", map[string]string{"attr": k}, "selector attribute %q: at least one value", k)
-		}
-		for _, n := range vs {
-			if n == "" || strings.ContainsAny(n, "*?[]") {
-				return fault.User(fault.Invalid, "err.detail.access.selector_entry", map[string]string{"entry": n}, "selector entry %q: a selector matches attribute values exactly (no patterns, no empty entries)", n)
+		for _, f := range r.Fields {
+			if !slices.Contains(declared, f) {
+				return fault.User(fault.Invalid, "err.detail.access.s_has_no_field_q", map[string]string{"value": fmt.Sprint(op), "value2": fmt.Sprint(f)}, "%s has no field %q", op, f)
 			}
 		}
 	}
 	return nil
 }
 
-func checkOp(classes map[string]Class, op string, selector bool) error {
+func checkOp(metas map[string]OpMeta, op string) error {
 	if prefix, ok := strings.CutSuffix(op, "*"); ok {
 		if !strings.HasSuffix(prefix, ".") {
 			return fault.User(fault.Invalid, "err.detail.access.role_wildcard", map[string]string{"op": op}, "%s: a wildcard is a prefix ending in \".*\"", op)
 		}
-		for o, c := range classes {
-			if wildcard(op, o) && c == ServiceOp {
+		for o, m := range metas {
+			if wildcard(op, o) && m.Delegable() && !m.ExplicitOnly {
 				return nil
 			}
 		}
-		return fault.User(fault.Invalid, "err.detail.access.role_wildcard_empty", map[string]string{"op": op}, "%s selects no service operation (a wildcard never covers public reads: list them by name)", op)
+		return fault.User(fault.Invalid, "err.detail.access.s_selects_no_delegable_operation_explicit_only_reads", map[string]string{"value": fmt.Sprint(op)}, "%s selects no delegable operation (explicit-only reads must be listed by name)", op)
 	}
-	c, ok := classes[op]
+	m, ok := metas[op]
 	switch {
 	case !ok:
 		return fault.User(fault.Invalid, "err.detail.access.role_unknown_operation", map[string]string{"op": op}, "unknown operation %s", op)
-	case c == Self:
-		return fault.User(fault.Invalid, "err.detail.access.role_self_operation", map[string]string{"op": op}, "%s acts only on the calling account (class self): it is never part of a role", op)
-	case !c.Delegable():
-		return fault.User(fault.Invalid, "err.detail.access.role_class", map[string]string{"op": op, "class": fmt.Sprint(c)}, "%s is class %s: only public reads and service operations can be part of a role", op, c)
-	case selector && c == RoleRead:
-		return fault.User(fault.Invalid, "err.detail.access.role_public_read_selector", map[string]string{"op": op}, "%s is a public read: a selector narrows service operations only, put it in a rule without one", op)
+	case m.Mode == ModeSelf:
+		return fault.User(fault.Invalid, "err.detail.access.s_acts_only_on_the_calling_account_mode", map[string]string{"value": fmt.Sprint(op)}, "%s acts only on the calling account (mode self): it is never part of a grant", op)
+	case !m.Delegable():
+		return fault.User(fault.Invalid, "err.detail.access.s_has_mode_s_only_authorized_operations_can", map[string]string{"value": fmt.Sprint(op), "value2": fmt.Sprint(m.Mode)}, "%s has mode %s: only authorized operations can be part of a grant", op, m.Mode)
 	}
 	return nil
 }
 
-// The states of the notice that user's managed template changed.
+// States of the notice that member's managed template changed.
 const (
-	TemplatePending   = "pending"   // announced, nobody decided yet
-	TemplateDismissed = "dismissed" // an administrator ignored this template
-	TemplateAdopted   = "adopted"   // user was reset to this template
+	TemplatePending   = "pending"
+	TemplateDismissed = "dismissed"
+	TemplateAdopted   = "adopted"
 )
 
-// TemplateNotice is the notice that user's managed template changed: the
-// new template's digest, the version in effect when it was noticed, the
-// ops a reset adds and drops, and the decision on it.
+// TemplateNotice records a change to member's managed template.
 type TemplateNotice struct {
 	Digest    string
 	Version   int64

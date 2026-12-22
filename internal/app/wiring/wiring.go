@@ -323,7 +323,7 @@ func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 			if d.Resource == nil || d.Handler == nil {
 				problems = append(problems, "incomplete definition: "+string(d.Op))
 			}
-			if d.Class.String() == "invalid" {
+			if !d.Meta.Valid() {
 				problems = append(problems, "no policy class: "+string(d.Op))
 			}
 			if d.Effect.String() == "invalid" {
@@ -331,8 +331,8 @@ func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 			}
 			// the operation table exports the web confirmation tier: every
 			// write an account can send has one, nothing else does
-			if c := api.Ops[d.Op].Confirm; (d.Effect.Write() && d.Class != access.Internal) != (c != api.ConfirmNone) || c.String() == "invalid" {
-				problems = append(problems, "confirmation tier "+c.String()+" does not fit effect "+d.Effect.String()+" and class "+d.Class.String()+": "+string(d.Op))
+			if c := api.Ops[d.Op].Confirm; (d.Effect.Write() && d.Meta.Mode != access.ModeInternal) != (c != api.ConfirmNone) || c.String() == "invalid" {
+				problems = append(problems, "confirmation tier "+c.String()+" does not fit effect "+d.Effect.String()+" and mode "+d.Meta.Mode.String()+": "+string(d.Op))
 			}
 			if d.Effect != module.Journaled && d.Recover.Verify != nil {
 				problems = append(problems, "recoverer on a non-journaled op: "+string(d.Op))

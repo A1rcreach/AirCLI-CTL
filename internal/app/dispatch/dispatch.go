@@ -327,7 +327,7 @@ func (d *Dispatcher) decide(ctx context.Context, s access.Subject, def module.Op
 }
 
 func (d *Dispatcher) evaluate(ctx context.Context, s access.Subject, def module.OpDef, params any) (access.Request, access.Decision, error) {
-	r := access.Request{Subject: s, Op: string(def.Op), Class: def.Class, Write: def.Effect.Write()}
+	r := access.Request{Subject: s, Op: string(def.Op), Meta: def.Meta, Write: def.Effect.Write()}
 	res, err := def.Resource(ctx, s, params)
 	if err != nil {
 		return r, access.Decision{}, err
@@ -343,14 +343,14 @@ func Decide(r access.Request) access.Decision {
 	deny := func(code, detail string) access.Decision {
 		return access.Decision{Rule: "builtin/deny", ReasonCode: code, Detail: detail}
 	}
-	if r.Class < access.RoleRead || r.Class > access.Internal {
+	if !r.Meta.Valid() {
 		return deny(access.ReasonUnknownOp, "unknown operation")
 	}
 	switch r.Subject.User {
 	case access.Root:
-		return access.Decision{Allow: true, Rule: "builtin/local-root", ReasonCode: access.ReasonLocalRoot, Detail: "local root", Scope: access.ScopeFull}
+		return access.Decision{Allow: true, Rule: "builtin/local-root", ReasonCode: access.ReasonLocalRoot, Detail: "local root"}
 	case access.CTLService:
-		return access.Decision{Allow: true, Rule: "builtin/control-service", ReasonCode: access.ReasonControlService, Detail: "the control service", Scope: access.ScopeFull}
+		return access.Decision{Allow: true, Rule: "builtin/control-service", ReasonCode: access.ReasonControlService, Detail: "the control service"}
 	}
 	return deny(access.ReasonNotReachable, "only local root and the control service's channel reach the host agent")
 }

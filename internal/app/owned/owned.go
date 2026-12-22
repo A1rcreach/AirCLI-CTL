@@ -35,7 +35,7 @@ type Module struct {
 
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpStateOwned, Class: access.Internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.list},
+		{Op: api.OpStateOwned, Meta: access.OpMeta{Mode: access.ModeInternal}, Effect: module.Read, Resource: module.SystemResource, Handler: m.list},
 	}
 }
 

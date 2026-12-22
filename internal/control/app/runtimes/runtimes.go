@@ -46,10 +46,11 @@ func (m *Module) Name() string { return "runtime" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	sys := module.SystemResource
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
 	return append([]module.OpDef{
-		{Op: api.OpRuntimeList, Class: policy.RoleRead, Effect: module.Read, Resource: sys, Handler: m.list},
-		{Op: api.OpRuntimeStart, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.start},
-		{Op: api.OpRuntimeDockerInventory, Class: policy.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.dockerInventory},
+		{Op: api.OpRuntimeList, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.list},
+		{Op: api.OpRuntimeStart, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.start},
+		{Op: api.OpRuntimeDockerInventory, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.dockerInventory},
 	}, m.extOps()...)
 }
 

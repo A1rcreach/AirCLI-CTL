@@ -32,9 +32,10 @@ type Module struct {
 }
 
 func (m *Module) Ops() []module.OpDef {
+	internal := access.OpMeta{Mode: access.ModeInternal}
 	return []module.OpDef{
-		{Op: api.OpEventsFetch, Class: access.Internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.fetch},
-		{Op: api.OpEventsAck, Class: access.Internal, Effect: module.Local, Resource: module.SystemResource, Handler: m.ack},
+		{Op: api.OpEventsFetch, Meta: internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.fetch},
+		{Op: api.OpEventsAck, Meta: internal, Effect: module.Local, Resource: module.SystemResource, Handler: m.ack},
 	}
 }
 

@@ -26,6 +26,16 @@ type NodeRouter struct {
 	Local       LocalOpFunc
 }
 
+// LocalID is this node's id, or "local" when the hub has not named it.
+func (r *NodeRouter) LocalID() string {
+	if r.LocalNodeID != nil {
+		if id := r.LocalNodeID(); id != "" {
+			return id
+		}
+	}
+	return dn.LocalNodeID
+}
+
 // IsLocal reports whether nodeID targets this node (empty, "local", or matching LocalNodeID).
 func (r *NodeRouter) IsLocal(nodeID string) bool {
 	if nodeID == "" || nodeID == dn.LocalNodeID {

@@ -14,10 +14,11 @@
 //     own request (service.discovery.sync, principal system:discovery:
 //     authorized, audited and planned like any request).
 //
-// Admins read the verdicts (service.discovery.pending), keep discovery
-// off an object (service.discovery.ignore) and run a pass of every
-// source now (service.discovery.run). The settings discovery.<source>.*
-// steer each source.
+// Callers holding service.discovery.pending by name read the verdicts
+// (claimed, registered, and name-collision items filtered by service.show).
+// service.discovery.ignore and service.discovery.run are likewise named
+// grants: they act on the unclaimed discovery surface, not on registered
+// services, and are not covered by a service.* wildcard.
 package discovery
 
 import (
@@ -50,9 +51,11 @@ type Machine interface {
 	Roots(ctx context.Context) (api.StateRootsResult, error)
 }
 
-// Records lists the service records (control/app/service).
+// Records lists the service records and batch-loads their authorization facts
+// (control/app/service).
 type Records interface {
 	List(ctx context.Context) ([]svc.Record, error)
+	ServiceFacts(ctx context.Context, names []string) ([]module.ItemFact, error)
 }
 
 // SettingReader reads the discovery settings (control/app/setting).
@@ -91,11 +94,60 @@ func (m *Module) Name() string { return "discovery" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	admin := policy.AdminOnly
+	explicit := policy.OpMeta{Mode: policy.ModeAuthorized, ExplicitOnly: true}
 	return []module.OpDef{
-		{Op: api.OpServiceDiscoveryPending, Class: admin, Effect: module.Read, Resource: module.NoResource, Handler: m.pending},
-		{Op: api.OpServiceDiscoveryIgnore, Class: admin, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.ignore},
-		{Op: api.OpServiceDiscoveryRun, Class: admin, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.run},
+		{Op: api.OpServiceDiscoveryPending, Meta: explicit, Effect: module.Read, Resource: module.NoResource, Handler: m.pending, Items: m.pendingItems()},
+		{Op: api.OpServiceDiscoveryIgnore, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.ignore},
+		{Op: api.OpServiceDiscoveryRun, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.run},
+	}
+}
+
+func claimedDiscoveryService(it api.DiscoveryPendingItem) string {
+	if it.Service != "" && (it.Outcome == dd.OutcomeRegistered || it.Rule == dd.RuleClaimed || it.Rule == dd.RuleTaken) {
+		return it.Service
+	}
+	return ""
+}
+
+func (m *Module) pendingItems() *module.ListItems {
+	return &module.ListItems{
+		Op:     api.OpServiceShow,
+		Kind:   policy.Service,
+		NoOpen: true,
+		Names: func(res any) []string {
+			r, _ := res.(api.DiscoveryPendingResult)
+			var names []string
+			seen := map[string]bool{}
+			for _, it := range r.Items {
+				if svcName := claimedDiscoveryService(it); svcName != "" && !seen[svcName] {
+					seen[svcName] = true
+					names = append(names, svcName)
+				}
+			}
+			return names
+		},
+		LoadFacts: func(ctx context.Context, res any) ([]module.ItemFact, error) {
+			r, _ := res.(api.DiscoveryPendingResult)
+			var names []string
+			for _, it := range r.Items {
+				if svcName := claimedDiscoveryService(it); svcName != "" {
+					names = append(names, svcName)
+				}
+			}
+			return m.Records.ServiceFacts(ctx, names)
+		},
+		Keep: func(res any, keep func(string) bool) any {
+			r, _ := res.(api.DiscoveryPendingResult)
+			out := make([]api.DiscoveryPendingItem, 0, len(r.Items))
+			for _, it := range r.Items {
+				svcName := claimedDiscoveryService(it)
+				if svcName == "" || keep(svcName) {
+					out = append(out, it)
+				}
+			}
+			r.Items = out
+			return r
+		},
 	}
 }
 

@@ -60,12 +60,18 @@ func (b *Backend) Observe(ctx context.Context, r spi.Ref) (spi.Observation, erro
 	if st.LoadState == "" && errors.Is(err, fault.NotFound) {
 		st.LoadState = "not-found"
 	}
+	var sockUnits []string
+	for _, u := range st.TriggeredBy {
+		if strings.HasSuffix(u, ".socket") {
+			sockUnits = append(sockUnits, u)
+		}
+	}
 	o := spi.Observation{
 		Present: err == nil && st.LoadState != "not-found",
 		Native: spi.Native{Systemd: &spi.SystemdNative{LoadState: st.LoadState, LoadError: st.LoadError, ActiveState: st.ActiveState, SubState: st.SubState,
 			UnitFileState: st.UnitFileState, FragmentPath: st.FragmentPath, DropIns: b.foreign(unit, st.DropInPaths), ExecStart: st.ExecStart,
 			User: st.User, Group: st.Group, WorkingDir: st.WorkingDir, MainPID: st.MainPID, NRestarts: st.NRestarts, ExecMainStatus: st.ExecMainStatus,
-			CanReload: st.CanReload}},
+			CanReload: st.CanReload, SocketUnits: sockUnits, SocketPorts: st.SocketPorts}},
 		RunUser: st.User,
 	}
 	if text, _, err := b.UnitFiles.Read(unit); err == nil {

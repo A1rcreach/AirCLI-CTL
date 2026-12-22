@@ -88,12 +88,13 @@ func (m *Module) Name() string { return "gateway" }
 // Ops is the module's operation table. Deleting a site and applying can
 // take the console itself away: they are critical-confirmed.
 func (m *Module) Ops() []module.OpDef {
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpGatewaySiteList, Class: policy.RoleRead, Effect: module.Read, Resource: module.Kind(policy.Site), Handler: m.list},
-		{Op: api.OpGatewaySiteSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(policy.Site, func(p *api.GatewaySiteSetParams) string { return p.Site.Name }), Handler: m.set},
-		{Op: api.OpGatewaySiteDelete, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(policy.Site, func(p *api.NameParams) string { return p.Name }), Handler: m.del},
-		{Op: api.OpGatewayApply, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Kind(policy.Site), Handler: m.apply},
-		{Op: api.OpGatewayStatus, Class: policy.RoleRead, Effect: module.Read, Resource: module.Kind(policy.Site), Handler: m.status},
+		{Op: api.OpGatewaySiteList, Meta: auth, Effect: module.Read, Resource: module.Kind(policy.Site), Handler: m.list, Items: siteItems()},
+		{Op: api.OpGatewaySiteSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(policy.Site, func(p *api.GatewaySiteSetParams) string { return p.Site.Name }), Handler: m.set},
+		{Op: api.OpGatewaySiteDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(policy.Site, func(p *api.NameParams) string { return p.Name }), Handler: m.del},
+		{Op: api.OpGatewayApply, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Kind(policy.Site), Handler: m.apply},
+		{Op: api.OpGatewayStatus, Meta: auth, Effect: module.Read, Resource: module.Kind(policy.Site), Handler: m.status},
 	}
 }
 
@@ -273,4 +274,17 @@ func (m *Module) status(c *module.Call) (any, error) {
 		return nil, err
 	}
 	return res, nil
+}
+
+func siteItems() *module.ListItems {
+	return module.FieldItems(
+		api.OpGatewaySiteList,
+		policy.Site,
+		func(r api.GatewaySiteListResult) []api.GatewaySite { return r.Sites },
+		func(r api.GatewaySiteListResult, kept []api.GatewaySite) api.GatewaySiteListResult {
+			r.Sites = kept
+			return r
+		},
+		func(s api.GatewaySite) string { return s.Name },
+	)
 }

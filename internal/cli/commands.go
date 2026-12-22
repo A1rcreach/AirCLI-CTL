@@ -463,7 +463,7 @@ func (e *env) policyCmd() *cobra.Command {
 				v := r.Current
 				e.say("cli.status.role.version", map[string]string{"role": v.Role, "version": strconv.FormatInt(v.Version, 10), "source": v.Source, "by": v.CreatedBy, "digest": v.Digest})
 				for i, ru := range v.Rules {
-					e.say("cli.status.role.rule", map[string]string{"n": strconv.Itoa(i + 1), "effect": ru.Effect, "ops": strings.Join(ru.Ops, ","), "selector": selector(ru.Selector)})
+					e.say("cli.status.role.rule", map[string]string{"n": strconv.Itoa(i + 1), "effect": ru.Effect, "ops": strings.Join(ru.Ops, ","), "selector": whenText(ru.When)})
 				}
 			})
 		}}
@@ -546,8 +546,9 @@ func (e *env) policyCmd() *cobra.Command {
 		}})
 	var account string
 	explain := &cobra.Command{Use: "explain OP [RESOURCE]", Short: "show how policy decides an operation", Args: cobra.RangeArgs(1, 2),
-		RunE: func(_ *cobra.Command, a []string) error {
-			q := api.AccessExplainParams{Account: account, Op: a[0]}
+		RunE: func(cmd *cobra.Command, a []string) error {
+			node := e.accessNode(cmd)
+			q := api.AccessExplainParams{Account: account, Op: a[0], Node: node}
 			if len(a) == 2 {
 				q.Resource = a[1]
 			}
@@ -564,6 +565,7 @@ func (e *env) policyCmd() *cobra.Command {
 			})
 		}}
 	explain.Flags().StringVar(&account, "account", "", "explain for another account (admin)")
+	explain.Flags().String("node", "", "node the operation would run on")
 	templateShow := &cobra.Command{Use: "show", Short: "the notice of role member's new managed template: what a reset adds and drops, and its decision (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.AccessTemplateResult
@@ -580,29 +582,37 @@ func (e *env) policyCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			return e.write(api.OpAccessTemplateDismiss, api.AccessTemplateDismissParams{Digest: a[0]}, "cli.confirm.access.template.dismiss", nil)
 		}})
-	var grantAccount, grantSource, grantRules string
+	var grantAccount, grantSource, grantRole, grantRules string
 	var notBefore, notAfter int64
 	var grantDry bool
-	grantCreate := e.yesFlag(&cobra.Command{Use: "create", Short: "give an account a direct or temporary grant (admin)", Args: cobra.NoArgs,
+	grantCreate := e.yesFlag(&cobra.Command{Use: "create", Short: "give an account a role, direct, or temporary grant (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			rules, err := e.readRules(grantRules)
-			if err != nil {
-				return err
+			var rules []api.RoleRule
+			if grantSource != "role" {
+				if grantRules == "" {
+					return usagek("cli.usage.grant_rules", map[string]string{"source": grantSource})
+				}
+				var err error
+				if rules, err = e.readRules(grantRules); err != nil {
+					return err
+				}
+			} else if grantRole == "" {
+				return usagek("cli.usage.grant_role", nil)
 			}
-			params := api.AccessGrantCreateParams{Account: grantAccount, Source: grantSource, Rules: rules, NotBefore: notBefore, NotAfter: notAfter, DryRun: grantDry}
+			params := api.AccessGrantCreateParams{Account: grantAccount, Source: grantSource, Role: grantRole, Rules: rules, NotBefore: notBefore, NotAfter: notAfter, DryRun: grantDry}
 			var r api.AccessGrantResult
 			return e.previewed(api.OpAccessGrantCreate, &params, &grantDry, "cli.confirm.access.grant.create", nil, func(dry bool) {
 				e.say("cli.status.grant", map[string]string{"id": r.Grant.ID, "source": r.Grant.Source, "account": r.Grant.Account})
 			}, &r)
 		}})
 	grantCreate.Flags().StringVar(&grantAccount, "account", "", "the account that receives the grant")
-	grantCreate.Flags().StringVar(&grantSource, "source", "direct", "direct or temporary")
+	grantCreate.Flags().StringVar(&grantSource, "source", "direct", "role, direct, or temporary")
+	grantCreate.Flags().StringVar(&grantRole, "role", "", "role name (required when --source role)")
 	grantCreate.Flags().StringVar(&grantRules, "rules", "", "the rules: a JSON array in FILE, or - for stdin")
 	grantCreate.Flags().Int64Var(&notBefore, "not-before", 0, "unix time the grant starts (0 = now)")
 	grantCreate.Flags().Int64Var(&notAfter, "not-after", 0, "unix time the grant ends (required for temporary)")
 	grantCreate.Flags().BoolVar(&grantDry, "dry-run", false, "only show what would change; write nothing")
 	_ = grantCreate.MarkFlagRequired("account")
-	_ = grantCreate.MarkFlagRequired("rules")
 	var listAccount string
 	grantList := &cobra.Command{Use: "list", Short: "grants of every account, or of one account (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
@@ -666,12 +676,60 @@ func (e *env) readRules(path string) ([]api.RoleRule, error) {
 	return rules, nil
 }
 
-// selector describes the resources a rule covers.
-func selector(s api.Selector) string {
-	if s.Kind == "" && len(s.Attrs) == 0 {
-		return "any resource"
-	}
-	return strings.TrimPrefix(selectorText(s), " ")
+func (e *env) identityGroupCmd() *cobra.Command {
+	list := &cobra.Command{Use: "list", Short: "list identity groups (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r []api.IdentityGroupInfo
+			return e.call(api.OpIdentityGroupList, api.Empty{}, &r, func() {
+				var rows [][]string
+				for _, g := range r {
+					rows = append(rows, []string{g.Name, strings.Join(g.Members, ","), g.Note})
+				}
+				e.table("cli.table.identity.group", rows)
+			})
+		}}
+	var note string
+	create := e.yesFlag(&cobra.Command{Use: "create NAME", Short: "create an identity group (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpIdentityGroupCreate, api.IdentityGroupCreateParams{Name: a[0], Note: note}, "cli.confirm.identity.group.create", map[string]string{"name": a[0]})
+		}})
+	create.Flags().StringVar(&note, "note", "", "what the group is for")
+	del := e.yesFlag(&cobra.Command{Use: "delete NAME", Short: "delete an identity group (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpIdentityGroupDelete, api.NameParams{Name: a[0]}, "cli.confirm.identity.group.delete", map[string]string{"name": a[0]})
+		}})
+	add := e.yesFlag(&cobra.Command{Use: "add GROUP ACCOUNT", Short: "add an account to an identity group (admin)", Args: cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpIdentityGroupMemberAdd, api.IdentityGroupMemberParams{Group: a[0], Account: a[1]}, "cli.confirm.identity.group.member.add", map[string]string{"account": a[1], "group": a[0]})
+		}})
+	remove := e.yesFlag(&cobra.Command{Use: "remove GROUP ACCOUNT", Short: "remove an account from an identity group (admin)", Args: cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpIdentityGroupMemberRemove, api.IdentityGroupMemberParams{Group: a[0], Account: a[1]}, "cli.confirm.identity.group.member.remove", map[string]string{"account": a[1], "group": a[0]})
+		}})
+	return group("group", "identity groups of accounts (admin)", list, create, del,
+		group("member", "the accounts of an identity group (admin)", add, remove))
+}
+
+func (e *env) accountAttrCmd() *cobra.Command {
+	list := &cobra.Command{Use: "list NAME", Short: "list the attributes of an account (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			var r []api.AccountAttr
+			return e.call(api.OpIdentityAccountAttrList, api.AccountAttrListParams{Name: a[0]}, &r, func() {
+				var rows [][]string
+				for _, x := range r {
+					rows = append(rows, []string{x.Key, x.Text})
+				}
+				e.table("cli.table.account.attr", rows)
+			})
+		}}
+	var value string
+	set := e.yesFlag(&cobra.Command{Use: "set NAME KEY", Short: "set an attribute of an account (admin)", Args: cobra.ExactArgs(2),
+		RunE: func(_ *cobra.Command, a []string) error {
+			return e.write(api.OpIdentityAccountAttrSet, api.AccountAttrSetParams{Name: a[0], Key: a[1], Value: value}, "cli.confirm.identity.account.attr.set", map[string]string{"key": a[1], "name": a[0]})
+		}})
+	set.Flags().StringVar(&value, "value", "", "the attribute value")
+	_ = set.MarkFlagRequired("value")
+	return group("attr", "identity attributes of an account (admin)", list, set)
 }
 
 // accountCmd administers the account store (admin).
@@ -695,12 +753,11 @@ func (e *env) accountCmd() *cobra.Command {
 			})
 		}}
 	var cp api.AccountCreateParams
-	create := e.yesFlag(&cobra.Command{Use: "create NAME [--role ROLE]...", Short: "create an account (admin)", Args: cobra.ExactArgs(1),
+	create := e.yesFlag(&cobra.Command{Use: "create NAME", Short: "create an account (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			cp.Name = a[0]
-			return e.write(api.OpIdentityAccountCreate, cp, "cli.confirm.identity.account.create", map[string]string{"name": cp.Name, "roles": roles(cp.Roles)})
+			return e.write(api.OpIdentityAccountCreate, cp, "cli.confirm.identity.account.create", map[string]string{"name": cp.Name})
 		}})
-	create.Flags().StringArrayVar(&cp.Roles, "role", nil, "admin, user or a custom role (repeat for several; none = only its own resources)")
 	create.Flags().StringVar(&cp.Host, "host", "", "bind a host account (its uid is this account on the local CLI)")
 	create.Flags().StringVar(&cp.Note, "note", "", "who the account is for")
 	named := func(use, short string, op api.Op, confirm string) *cobra.Command {
@@ -708,27 +765,6 @@ func (e *env) accountCmd() *cobra.Command {
 			RunE: func(_ *cobra.Command, a []string) error {
 				return e.write(op, api.NameParams{Name: a[0]}, confirm, map[string]string{"name": a[0]})
 			}})
-	}
-	var dryRun bool
-	assigned := func(op api.Op, p *api.AccountRoleParams, confirm, done string) error {
-		var r api.AccountRoleResult
-		return e.previewed(op, p, &dryRun, confirm, map[string]string{"name": p.Name, "role": p.Role}, func(dry bool) {
-			if !dry {
-				e.say(done, map[string]string{"account": r.Account, "role": r.Role})
-			}
-			e.change(r.Change, "")
-		}, &r)
-	}
-	roleAdd := e.yesFlag(&cobra.Command{Use: "add NAME ROLE", Short: "assign a role to an account (admin)", Args: cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, a []string) error {
-			return assigned(api.OpIdentityAccountRoleAdd, &api.AccountRoleParams{Name: a[0], Role: a[1]}, "cli.confirm.identity.account.role.add", "cli.status.account.role.added")
-		}})
-	roleRemove := e.yesFlag(&cobra.Command{Use: "remove NAME ROLE", Short: "take a role from an account (admin)", Args: cobra.ExactArgs(2),
-		RunE: func(_ *cobra.Command, a []string) error {
-			return assigned(api.OpIdentityAccountRoleRemove, &api.AccountRoleParams{Name: a[0], Role: a[1]}, "cli.confirm.identity.account.role.remove", "cli.status.account.role.removed")
-		}})
-	for _, c := range []*cobra.Command{roleAdd, roleRemove} {
-		c.Flags().BoolVar(&dryRun, "dry-run", false, "only show what would change; write nothing")
 	}
 	bind := e.yesFlag(&cobra.Command{Use: "bind NAME HOST", Short: "bind a host account to an account (admin)", Args: cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, a []string) error {
@@ -738,8 +774,9 @@ func (e *env) accountCmd() *cobra.Command {
 		named("delete", "delete an account and end its sessions (admin)", api.OpIdentityAccountDelete, "cli.confirm.identity.account.delete"),
 		named("disable", "disable an account and end its sessions (admin)", api.OpIdentityAccountDisable, "cli.confirm.identity.account.disable"),
 		named("enable", "enable an account (admin)", api.OpIdentityAccountEnable, "cli.confirm.identity.account.enable"),
-		group("role", "the roles of an account (admin; they combine as a union)", roleAdd, roleRemove), bind,
-		named("unbind", "remove an account's host binding (admin)", api.OpIdentityAccountUnbind, "cli.confirm.identity.account.unbind"))
+		bind,
+		named("unbind", "remove an account's host binding (admin)", api.OpIdentityAccountUnbind, "cli.confirm.identity.account.unbind"),
+		e.accountAttrCmd())
 }
 
 // roles prints a list of roles ("-" for none).

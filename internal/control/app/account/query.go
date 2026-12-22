@@ -7,7 +7,6 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -98,7 +97,7 @@ func (m *Module) userShow(c *module.Call) (any, error) {
 		return nil, err
 	}
 	ui := info(f, u, recs)
-	if loginUser(u, h.OpsUser) && c.Grant.Decision.Scope != policy.ScopePublic {
+	if loginUser(u, h.OpsUser) && c.Grant.Field("keys") {
 		if ks, err := m.Keys.Describe(c.Ctx, name); err == nil {
 			ui.Keys = ks
 		}

@@ -23,10 +23,11 @@ func (e *env) verdictRow(op, resource string, v api.Verdict) []string {
 // capabilitiesCmd shows what the caller may do: every operation on no
 // particular resource.
 func (e *env) capabilitiesCmd() *cobra.Command {
-	return &cobra.Command{Use: "capabilities", Short: "what you may do: the verdict of every operation on no particular resource", Args: cobra.NoArgs,
-		RunE: func(*cobra.Command, []string) error {
+	cmd := &cobra.Command{Use: "capabilities", Short: "what you may do: the verdict of every operation on no particular resource", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			node := e.accessNode(cmd)
 			var r api.CapabilitiesResult
-			return e.call(api.OpAccessCapabilities, api.Empty{}, &r, func() {
+			return e.call(api.OpAccessCapabilities, api.CapabilitiesParams{Node: node}, &r, func() {
 				line := e.cat.T("cli.status.capability.caller", map[string]string{"account": r.Caller.Account, "roles": strings.Join(r.Caller.Roles, ","), "revision": strconv.FormatInt(r.AuthzRevision, 10)})
 				if r.WebReadOnly {
 					line += e.cat.T("cli.status.capability.readonly", nil)
@@ -45,18 +46,21 @@ func (e *env) capabilitiesCmd() *cobra.Command {
 				e.table("cli.table.capability", rows)
 			})
 		}}
+	cmd.Flags().String("node", "", "node the verdicts are for")
+	return cmd
 }
 
 // checkCmd asks for the caller's verdicts on operations, each on a
 // resource (OP=RESOURCE) or on none (OP).
 func (e *env) checkCmd() *cobra.Command {
-	return &cobra.Command{Use: "check OP[=RESOURCE]...", Short: fmt.Sprintf("whether you may run operations on resources (at most %d)", api.AccessCheckMax),
+	cmd := &cobra.Command{Use: "check OP[=RESOURCE]...", Short: fmt.Sprintf("whether you may run operations on resources (at most %d)", api.AccessCheckMax),
 		Args: cobra.MinimumNArgs(1),
-		RunE: func(_ *cobra.Command, a []string) error {
+		RunE: func(cmd *cobra.Command, a []string) error {
+			node := e.accessNode(cmd)
 			var p api.AccessCheckParams
 			for _, s := range a {
 				op, res, _ := strings.Cut(s, "=")
-				p.Items = append(p.Items, api.AccessCheckItem{Op: op, Resource: res})
+				p.Items = append(p.Items, api.AccessCheckItem{Op: op, Resource: res, Node: node})
 			}
 			var r api.AccessCheckResult
 			return e.call(api.OpAccessCheck, p, &r, func() {
@@ -67,6 +71,16 @@ func (e *env) checkCmd() *cobra.Command {
 				e.table("cli.table.capability.check", rows)
 			})
 		}}
+	cmd.Flags().String("node", "", "node the checked operations would run on")
+	return cmd
+}
+
+func (e *env) accessNode(cmd *cobra.Command) string {
+	node, _ := cmd.Flags().GetString("node")
+	if node == "" {
+		return e.node
+	}
+	return node
 }
 
 // sessionCmd lists and revokes login sessions.

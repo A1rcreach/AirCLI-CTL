@@ -34,6 +34,11 @@ type UnitStatus struct {
 	// Resource counters of a service (math.MaxUint64 = not kept: resource
 	// accounting is off or the service has no cgroup yet).
 	CPUUsageNSec, MemoryCurrent, MemoryMax, TasksCurrent, IOReadBytes, IOWriteBytes uint64
+	// TriggeredBy names units that trigger this unit (e.g. .socket units for
+	// socket activation); SocketPorts are the TCP ports configured on those
+	// .socket units.
+	TriggeredBy []string
+	SocketPorts []int
 }
 
 // UnitEvent kinds.

@@ -71,7 +71,7 @@ func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, 
 		return nil, fault.User(fault.Invalid, "err.detail.service.service_names_starting_airctl_reserved", nil, "service names starting with airctl are reserved")
 	}
 	next := svc.Record{Origin: svc.OriginAdopted, Pinned: true, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, true), Spec: svc.Spec{Name: p.Name, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeKube}}}
-	if c.Grant.Resource.Service != nil {
+	if serviceExists(c) {
 		rec, _, err := m.load(c.Ctx, p.Name)
 		if err != nil {
 			return nil, err

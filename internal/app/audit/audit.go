@@ -50,11 +50,11 @@ type Module struct {
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	sys := module.SystemResource
+	auth, sys := access.OpMeta{Mode: access.ModeAuthorized}, module.SystemResource
 	return []module.OpDef{
-		{Op: api.OpAuditExecList, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.list},
-		{Op: api.OpAuditExecVerify, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.verify},
-		{Op: api.OpAuditExecFlush, Class: access.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.flush},
+		{Op: api.OpAuditExecList, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.list},
+		{Op: api.OpAuditExecVerify, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.verify},
+		{Op: api.OpAuditExecFlush, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.flush},
 	}
 }
 

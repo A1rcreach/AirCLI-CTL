@@ -205,6 +205,11 @@ type podTemplate struct {
 		Containers []struct {
 			Name  string `json:"name"`
 			Image string `json:"image"`
+			Ports []struct {
+				ContainerPort int    `json:"containerPort"`
+				HostPort      int    `json:"hostPort"`
+				Protocol      string `json:"protocol"`
+			} `json:"ports"`
 			Env   []struct {
 				Name      string `json:"name"`
 				ValueFrom *struct {
@@ -286,6 +291,7 @@ type pod struct {
 		StartTime         string `json:"startTime"`
 		ContainerStatuses []struct {
 			Name         string `json:"name"`
+			ContainerID  string `json:"containerID"`
 			Ready        bool   `json:"ready"`
 			RestartCount int    `json:"restartCount"`
 			State        struct {

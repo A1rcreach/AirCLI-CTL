@@ -42,10 +42,12 @@ const ClockTicks = 100
 // Listener is one listening TCP socket and a process holding it (one
 // entry per holder; PID 0 when no holder was found).
 type Listener struct {
-	Port int
-	UID  uint32 // socket owner
-	PID  uint32
-	Unit string
+	Port   int
+	UID    uint32 // socket owner
+	PID    uint32
+	Unit   string
+	Cgroup string // unified cgroup path of the holding process ("" = none)
+	Comm   string // command name (/proc/<pid>/stat field 2; "" = none)
 }
 
 // Proc reads a proc filesystem mounted at Root ("" = /proc).
@@ -64,14 +66,25 @@ type sock struct {
 	inode string
 }
 
-// sockets parses LISTEN rows of net/tcp and net/tcp6.
-func (p *Proc) sockets() []sock {
+// sockets parses LISTEN rows of net/tcp and net/tcp6. Missing net/tcp6 alone
+// is allowed (IPv4-only kernels); any other open/read error or both files
+// missing returns an error.
+func (p *Proc) sockets() ([]sock, error) {
 	var out []sock
+	opened := 0
 	for _, f := range []string{"net/tcp", "net/tcp6"} {
 		fh, err := os.Open(path.Join(p.root(), f))
 		if err != nil {
-			continue
+			if errors.Is(err, os.ErrNotExist) && f == "net/tcp6" && opened > 0 {
+				continue
+			}
+			if errors.Is(err, os.ErrNotExist) && f == "net/tcp" {
+				// Defer failing if net/tcp6 exists.
+				continue
+			}
+			return nil, fmt.Errorf("read %s: %w", f, err)
 		}
+		opened++
 		sc := bufio.NewScanner(fh)
 		for sc.Scan() {
 			fs := strings.Fields(sc.Text())
@@ -89,15 +102,26 @@ func (p *Proc) sockets() []sock {
 			uid, _ := strconv.ParseUint(fs[7], 10, 32)
 			out = append(out, sock{int(port), uint32(uid), fs[9]})
 		}
+		serr := sc.Err()
 		fh.Close()
+		if serr != nil {
+			return nil, fmt.Errorf("scan %s: %w", f, serr)
+		}
 	}
-	return out
+	if opened == 0 {
+		return nil, fmt.Errorf("read net/tcp: %w", os.ErrNotExist)
+	}
+	return out, nil
 }
 
 // Listening returns sorted unique listening TCP ports.
 func (p *Proc) Listening() ([]int, error) {
+	socks, err := p.sockets()
+	if err != nil {
+		return nil, err
+	}
 	set := map[int]bool{}
-	for _, s := range p.sockets() {
+	for _, s := range socks {
 		set[s.port] = true
 	}
 	out := make([]int, 0, len(set))
@@ -292,7 +316,10 @@ func UnitOfCgroup(content string) string {
 // Listeners returns every listening TCP socket with each process holding
 // it (found through /proc/<pid>/fd links "socket:[inode]").
 func (p *Proc) Listeners() ([]Listener, error) {
-	socks := p.sockets()
+	socks, err := p.sockets()
+	if err != nil {
+		return nil, err
+	}
 	want := map[string]bool{}
 	for _, s := range socks {
 		want["socket:["+s.inode+"]"] = true
@@ -324,7 +351,12 @@ func (p *Proc) Listeners() ([]Listener, error) {
 			}
 		}
 	}
-	units := map[uint32]string{}
+	type procLoc struct {
+		unit   string
+		cgroup string
+		comm   string
+	}
+	locs := map[uint32]procLoc{}
 	var out []Listener
 	for _, s := range socks {
 		hs := holders["socket:["+s.inode+"]"]
@@ -333,14 +365,14 @@ func (p *Proc) Listeners() ([]Listener, error) {
 			continue
 		}
 		for _, pid := range hs {
-			u, ok := units[pid]
+			loc, ok := locs[pid]
 			if !ok {
 				if pi, err := p.Process(pid); err == nil {
-					u = pi.Unit
+					loc = procLoc{unit: pi.Unit, cgroup: pi.Cgroup, comm: pi.Comm}
 				}
-				units[pid] = u
+				locs[pid] = loc
 			}
-			out = append(out, Listener{Port: s.port, UID: s.uid, PID: pid, Unit: u})
+			out = append(out, Listener{Port: s.port, UID: s.uid, PID: pid, Unit: loc.unit, Cgroup: loc.cgroup, Comm: loc.comm})
 		}
 	}
 	sort.Slice(out, func(i, j int) bool {

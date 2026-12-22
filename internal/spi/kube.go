@@ -46,4 +46,8 @@ type KubePod struct {
 	// ImagePullBackOff, …; "" = none waits).
 	Waiting   string
 	StartedAt string // RFC 3339
+	// UID and ContainerIDs identify the pod's kernel cgroups for socket
+	// attribution (internal SPI facts; not exposed on the wire API).
+	UID          string
+	ContainerIDs []string
 }

@@ -37,6 +37,9 @@ type ComposeMember struct {
 	RestartCount int    `json:"restart_count"`
 	Image        string `json:"image"`
 	ConfigHash   string `json:"config_hash,omitempty"`
+	// Ports are the container's published ports (used by the host agent's
+	// PortReporter when attributing listeners to Compose projects).
+	Ports []DockerPort `json:"ports,omitempty"`
 	// Mounts are the container's mounts (the monitor attributes the
 	// host-backed ones to the project's service).
 	Mounts []DockerMount `json:"mounts"`

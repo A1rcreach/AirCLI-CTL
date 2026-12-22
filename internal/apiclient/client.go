@@ -67,6 +67,8 @@ func (c *Client) Stream(op api.Op, params any, fn func(raw json.RawMessage, more
 // send a token.
 type Envelope struct {
 	Token, Via string
+	// NodeID is the node the request runs on.
+	NodeID string
 	// Acting is the account a control service request is forwarded for.
 	Acting *api.Acting
 }
@@ -104,7 +106,7 @@ func (c *Client) exchange(env Envelope, op api.Op, params any, source func() (ap
 		return err
 	}
 	id := strconv.FormatInt(c.seq.Add(1), 10)
-	if err := api.WriteFrame(c.c, api.Request{ID: id, Op: op, Params: pb, Token: env.Token, Via: env.Via, Acting: env.Acting}); err != nil {
+	if err := api.WriteFrame(c.c, api.Request{ID: id, Op: op, Params: pb, Token: env.Token, Via: env.Via, Acting: env.Acting, NodeID: env.NodeID}); err != nil {
 		return &UnavailableError{err}
 	}
 	if source != nil {

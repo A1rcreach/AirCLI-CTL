@@ -35,7 +35,7 @@ func (m *Module) syncDiscovered(c *module.Call) (any, error) {
 // observed only (registered), its monitoring off until an admin turns it
 // on, collectable once the object is gone.
 func (m *Module) registerDiscovered(c *module.Call, p *api.ServiceDiscoverySyncParams, ref api.DockerRef) (any, error) {
-	if c.Grant.Resource.Service != nil {
+	if serviceExists(c) {
 		return nil, fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "service", "name": fmt.Sprint(p.Service)}, "service %s already exists", p.Service)
 	}
 	o, err := m.Adopter().Resolve(c.Ctx, ref)

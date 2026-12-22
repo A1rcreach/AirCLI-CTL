@@ -55,7 +55,7 @@ func (l *Log) Name() string { return "system.events" }
 
 func (l *Log) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpSystemEvents, Class: policy.RoleRead, Effect: module.Read, Resource: module.NoResource, Handler: l.events},
+		{Op: api.OpSystemEvents, Meta: policy.OpMeta{Mode: policy.ModeAuthorized}, Effect: module.Read, Resource: module.NoResource, Handler: l.events},
 	}
 }
 

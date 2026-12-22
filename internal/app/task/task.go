@@ -52,10 +52,10 @@ type Module struct {
 }
 
 func (m *Module) Ops() []module.OpDef {
-	link := access.Internal
+	link := access.OpMeta{Mode: access.ModeInternal}
 	return []module.OpDef{
-		{Op: api.OpExtStart, Class: link, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.start},
-		{Op: api.OpStateExtTask, Class: link, Effect: module.Read, Resource: module.SystemResource, Handler: m.read},
+		{Op: api.OpExtStart, Meta: link, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.start},
+		{Op: api.OpStateExtTask, Meta: link, Effect: module.Read, Resource: module.SystemResource, Handler: m.read},
 	}
 }
 

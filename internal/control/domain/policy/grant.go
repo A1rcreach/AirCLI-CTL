@@ -7,11 +7,45 @@ const (
 	GrantTemporary = "temporary"
 )
 
+// Window is the validity interval of a grant in unix seconds.
+// Zero bounds mean open (no lower / no upper bound).
+type Window struct {
+	NotBefore int64
+	NotAfter  int64
+}
+
+// Active reports whether the window is in force at now.
+func (w Window) Active(now int64) bool {
+	if w.NotBefore > 0 && now < w.NotBefore {
+		return false
+	}
+	if w.NotAfter > 0 && now >= w.NotAfter {
+		return false
+	}
+	return true
+}
+
+// Covers reports whether w is at least as long as target: it must begin no
+// later than target and end no earlier than target.
+func (w Window) Covers(target Window) bool {
+	// Lower bound: w.NotBefore <= target.NotBefore (0 means -infinity).
+	if w.NotBefore > 0 {
+		if target.NotBefore == 0 || target.NotBefore < w.NotBefore {
+			return false
+		}
+	}
+	// Upper bound: w.NotAfter >= target.NotAfter (0 means +infinity).
+	if w.NotAfter > 0 {
+		if target.NotAfter == 0 || target.NotAfter > w.NotAfter {
+			return false
+		}
+	}
+	return true
+}
+
 // Grant is one authorization given to an account: a role (the holder
 // sees the role's current version), a direct set of rules, or a
-// temporary set of rules. Empty time bounds mean the grant is always
-// in force. The evaluator sees only grants the snapshot has already
-// kept as active.
+// temporary set of rules.
 type Grant struct {
 	ID        string
 	Account   string
@@ -27,16 +61,14 @@ type Grant struct {
 	Version string
 }
 
-// Active reports whether the grant is in force at now. A zero bound is
-// open.
+// Window returns the grant's validity interval.
+func (g Grant) Window() Window {
+	return Window{NotBefore: g.NotBefore, NotAfter: g.NotAfter}
+}
+
+// Active reports whether the grant is in force at now. A zero bound is open.
 func (g Grant) Active(now int64) bool {
-	if g.NotBefore > 0 && now < g.NotBefore {
-		return false
-	}
-	if g.NotAfter > 0 && now >= g.NotAfter {
-		return false
-	}
-	return true
+	return g.Window().Active(now)
 }
 
 // Label is the grant a decision names: the role version, or grant/<id>.
@@ -47,8 +79,7 @@ func (g Grant) Label() string {
 	return "grant/" + g.ID
 }
 
-// RoleGrants turns role versions into grants, for tests and for a
-// snapshot that has already loaded the versions in effect.
+// RoleGrants turns role versions into grants, for tests and snapshots.
 func RoleGrants(vs []Version) []Grant {
 	out := make([]Grant, 0, len(vs))
 	for _, v := range vs {

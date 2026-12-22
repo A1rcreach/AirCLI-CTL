@@ -39,10 +39,9 @@ const (
 // Caller is who a request runs for, as the entry resolved it.
 type Caller struct {
 	// UID is the host uid of the account (0 when unbound or root).
-	UID   uint32
-	User  string   // account name
-	Roles []string // the roles assigned to the account
-	Host  string   // bound host user
+	UID  uint32
+	User string // account name
+	Host string // bound host user
 	// Delegate is the entry that presented the account ("ctl-service"
 	// for the web console, "remote-cli"; empty on ctl.sock).
 	Delegate string
@@ -53,7 +52,7 @@ type Caller struct {
 	// (empty for ctl.sock, an API token or an internal principal).
 	Session string
 	// TokenScopes optionally restricts a Scoped API Token (actl_...) to
-	// subsets of operations, nodes, and services, intersected with RBAC.
+	// subsets of operations, nodes, and services, intersected with grants.
 	TokenScopes *TokenScopes
 	// internal is the internal principal (InternalCaller); no entry can
 	// set it: the field is unexported and archtest allows InternalCaller
@@ -69,17 +68,20 @@ type TokenScopes struct {
 }
 
 // Allows reports whether the token scopes permit op on nodeID and serviceName.
-func (s *TokenScopes) Allows(op, nodeID, serviceName string) bool {
+// ops uses the same prefix wildcard as a role rule. nodes matches only the
+// request execution node. A written nodes or services axis fails closed when
+// that target is missing. collection leaves the services axis to the per-item judgment.
+func (s *TokenScopes) Allows(op, nodeID, serviceName string, collection bool) bool {
 	if s == nil {
 		return true
 	}
-	if len(s.Ops) > 0 && !slices.Contains(s.Ops, op) {
+	if len(s.Ops) > 0 && !(policy.Rule{Ops: s.Ops}).CoversOp(op) {
 		return false
 	}
-	if len(s.Nodes) > 0 && nodeID != "" && !slices.Contains(s.Nodes, nodeID) {
+	if len(s.Nodes) > 0 && (nodeID == "" || !slices.Contains(s.Nodes, nodeID)) {
 		return false
 	}
-	if len(s.Services) > 0 && serviceName != "" && !slices.Contains(s.Services, serviceName) {
+	if len(s.Services) > 0 && !collection && (serviceName == "" || !slices.Contains(s.Services, serviceName)) {
 		return false
 	}
 	return true
@@ -117,9 +119,9 @@ func InternalCaller(principal string) Caller {
 // every entry).
 func (c Caller) Internal() string { return c.internal }
 
-// Subject is the caller as policy sees it.
+// Subject is the caller identity as policy sees it (roles come from the PDP snapshot).
 func (c Caller) Subject() policy.Subject {
-	return policy.Subject{User: c.User, Roles: c.Roles, Host: c.Host}
+	return policy.Subject{User: c.User, Host: c.Host}
 }
 
 // Grant is the authorization a call runs under.
@@ -128,8 +130,10 @@ type Grant struct {
 	Resource policy.Resource
 }
 
-// Full reports whether the grant covers everything (admin).
-func (g Grant) Full() bool { return g.Decision.Scope == policy.ScopeFull }
+// Field reports whether the grant's explicit FieldSet includes name.
+func (g Grant) Field(name string) bool {
+	return g.Decision.Fields.Allows(name)
+}
 
 // Call is one authorized invocation.
 type Call struct {
@@ -184,7 +188,7 @@ func NoResource(context.Context, Caller, any) (policy.Resource, error) {
 
 // SystemResource is the loader of host-wide operations.
 func SystemResource(context.Context, Caller, any) (policy.Resource, error) {
-	return policy.Resource{Kind: policy.System}, nil
+	return policy.SystemResource(), nil
 }
 
 // Named is the loader of operations on a resource of kind named by the
@@ -192,28 +196,53 @@ func SystemResource(context.Context, Caller, any) (policy.Resource, error) {
 func Named[P any](kind string, name func(*P) string) ResourceLoader {
 	return func(_ context.Context, _ Caller, params any) (policy.Resource, error) {
 		if p, ok := params.(*P); ok {
-			return policy.Resource{Kind: kind, Name: name(p)}, nil
+			return policy.NamedResource(kind, name(p)), nil
 		}
-		return policy.Resource{Kind: kind}, nil
+		return policy.KindResource(kind), nil
 	}
 }
 
 // Kind is the loader of operations on a kind of resource as a whole.
 func Kind(kind string) ResourceLoader {
 	return func(context.Context, Caller, any) (policy.Resource, error) {
-		return policy.Resource{Kind: kind}, nil
+		return policy.KindResource(kind), nil
 	}
 }
 
 // OpDef is one entry of the operation table.
 type OpDef struct {
 	Op       api.Op
-	Class    policy.Class
+	Meta     policy.OpMeta
 	Effect   Effect
 	Confirm  api.Confirm
 	Resource ResourceLoader
 	Handler  Handler
+	// Fields are the result fields this operation can crop. Empty means
+	// the handler does not crop by field.
+	Fields []string
+	// Items, when set, filters a list result: each item is re-authorized
+	// with the matching read operation's facts.
+	Items *ListItems
 }
+
+// ListItems declares how a list result is filtered after the handler.
+type ListItems struct {
+	Op    api.Op
+	Kind  string
+	Owner bool
+	Names func(any) []string
+	Keep  func(any, func(string) bool) any
+	// LoadFacts optionally batch-loads authoritative policy.Resource facts for
+	// the handler result items using ctx (single read transaction, O(1) DB txns).
+	LoadFacts func(ctx context.Context, res any) ([]ItemFact, error)
+	// NoOpen disables collection opening and Op rewriting by ItemOp: callers
+	// must hold the list operation itself, and Items only post-filters results.
+	NoOpen bool
+}
+
+// OpensCollection reports whether requests for this list op may open a
+// collection or rewrite a named item check to Items.Op.
+func (l *ListItems) OpensCollection() bool { return l != nil && !l.NoOpen }
 
 // Module is a use-case module.
 type Module interface {

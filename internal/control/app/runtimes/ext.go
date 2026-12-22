@@ -22,16 +22,19 @@ type Extensions interface {
 }
 
 // extOps are the operations of the runtime-scope extensions, generated
-// from the operation contract (api.Extensions): the engine is the whole
-// machine's, so every one is admin only, a high-danger write held.
+// from the operation contract (api.Extensions). Every generated operation
+// is ModeAuthorized and belongs to the engine family, so a runtime.* or
+// runtime.ext.<runtime>.* grant may cover it. DangerHigh selects held
+// confirmation; it does not change grant matching.
 func (m *Module) extOps() []module.OpDef {
 	sys := module.SystemResource
-	out := []module.OpDef{{Op: api.OpRuntimeExtTask, Class: policy.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.extTask}}
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	out := []module.OpDef{{Op: api.OpRuntimeExtTask, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.extTask}}
 	for _, d := range api.Extensions {
 		if d.PlanOnly || d.Scope != api.ExtScopeRuntime {
 			continue
 		}
-		def := module.OpDef{Op: d.Op(), Class: policy.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.ext(d)}
+		def := module.OpDef{Op: d.Op(), Meta: auth, Effect: module.Read, Resource: sys, Handler: m.ext(d)}
 		if d.Write() {
 			def.Effect, def.Confirm = module.Write, api.ConfirmStandard
 			if d.Danger == api.DangerHigh {

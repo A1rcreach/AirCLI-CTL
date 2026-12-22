@@ -82,25 +82,27 @@ func (m *Module) info(r svc.Record, apps svc.Grants, ops svc.Identity, roots svc
 		si.Phase, si.Reason = "unknown", o.Error
 	default:
 		caps := capabilities(r, o.Capabilities)
-		si.Phase, si.Reason, si.Native, si.Capabilities = o.Phase, o.Reason, &o.Native, &caps
+		si.Phase, si.Reason, si.Native, si.Capabilities, si.ListeningPorts = o.Phase, o.Reason, &o.Native, &caps, o.ListeningPorts
 	}
 	return si
 }
 
-// infos builds the API view of every record.
-func (m *Module) infos(ctx context.Context) ([]api.ServiceInfo, []svc.Record, api.StateServiceResult, error) {
+// infos builds the API view of every record and also returns any host
+// observation error so callers can choose whether to degrade (service.list)
+// or fail explicitly (system.status).
+func (m *Module) infos(ctx context.Context) ([]api.ServiceInfo, []svc.Record, api.StateServiceResult, error, error) {
 	recs, apps, err := m.records(ctx)
 	if err != nil {
-		return nil, nil, api.StateServiceResult{}, err
+		return nil, nil, api.StateServiceResult{}, nil, err
 	}
 	h, err := m.layout(ctx)
 	if err != nil {
-		return nil, nil, api.StateServiceResult{}, err
+		return nil, nil, api.StateServiceResult{}, nil, err
 	}
 	ops := h.ops()
 	since, err := m.phaseSince(ctx)
 	if err != nil {
-		return nil, nil, api.StateServiceResult{}, err
+		return nil, nil, api.StateServiceResult{}, nil, err
 	}
 	obs, st, oerr := m.observed(ctx)
 	out := []api.ServiceInfo{}
@@ -108,11 +110,11 @@ func (m *Module) infos(ctx context.Context) ([]api.ServiceInfo, []svc.Record, ap
 		o, ok := obs[r.Name()]
 		out = append(out, m.info(r, apps[r.Name()], ops, h.Roots, o, ok && oerr == nil, since[r.Name()]))
 	}
-	return out, recs, st, nil
+	return out, recs, st, oerr, nil
 }
 
 func (m *Module) list(c *module.Call) (any, error) {
-	infos, _, _, err := m.infos(c.Ctx)
+	infos, _, _, _, err := m.infos(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -206,16 +208,23 @@ func expected(rec svc.Record, h layout, o api.ServiceObservation) api.ServiceExp
 }
 
 func (m *Module) statusAll(c *module.Call) (any, error) {
-	infos, _, st, err := m.infos(c.Ctx)
+	infos, _, st, oerr, err := m.infos(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	res := api.StatusResult{Services: infos, Ports: []int{}}
-	for _, l := range st.Listeners {
-		res.Ports = append(res.Ports, l.Port)
+	if oerr != nil {
+		return nil, oerr
 	}
-	sort.Ints(res.Ports)
-	return res, nil
+	seen := map[int]bool{}
+	ports := []int{}
+	for _, l := range st.Listeners {
+		if l.Port > 0 && !seen[l.Port] {
+			seen[l.Port] = true
+			ports = append(ports, l.Port)
+		}
+	}
+	sort.Ints(ports)
+	return api.StatusResult{Services: infos, Ports: ports}, nil
 }
 
 func (m *Module) logs(c *module.Call) (any, error) {

@@ -50,6 +50,11 @@ type UnitStatus struct {
 	// Resource counters of a service (math.MaxUint64 = not kept: resource
 	// accounting is off or the service has no cgroup yet).
 	CPUUsageNSec, MemoryCurrent, MemoryMax, TasksCurrent, IOReadBytes, IOWriteBytes uint64
+	// TriggeredBy names units that trigger this unit (e.g. .socket units for
+	// socket activation); SocketPorts are the TCP ports configured on those
+	// .socket units.
+	TriggeredBy []string
+	SocketPorts []int
 }
 
 // Event kinds.
@@ -409,6 +414,9 @@ func (m *Conn) Status(ctx context.Context, unit string) (UnitStatus, error) {
 		SubState: str(up, "SubState"), UnitFileState: str(up, "UnitFileState"), FragmentPath: str(up, "FragmentPath")}
 	st.DropInPaths, _ = up["DropInPaths"].Value().([]string)
 	st.CanReload, _ = up["CanReload"].Value().(bool)
+	if tb, ok := up["TriggeredBy"].Value().([]string); ok {
+		st.TriggeredBy = tb
+	}
 	if le, ok := up["LoadError"].Value().([]any); ok && len(le) == 2 {
 		st.LoadError, _ = le[1].(string)
 	}
@@ -416,6 +424,9 @@ func (m *Conn) Status(ctx context.Context, unit string) (UnitStatus, error) {
 		return st, &UnitError{NotFound, "unit " + unit + " not found"}
 	}
 	if strings.HasSuffix(unit, ".service") {
+		if len(st.TriggeredBy) > 0 {
+			st.SocketPorts = m.socketPorts(ctx, st.TriggeredBy)
+		}
 		var sp map[string]dbus.Variant
 		if err := obj.CallWithContext(ctx, propIface+".GetAll", 0, svcIface).Store(&sp); err == nil {
 			st.MainPID, _ = sp["MainPID"].Value().(uint32)
@@ -436,6 +447,57 @@ func (m *Conn) Status(ctx context.Context, unit string) (UnitStatus, error) {
 		}
 	}
 	return st, nil
+}
+
+const socketIface = "org.freedesktop.systemd1.Socket"
+
+// socketPorts extracts unique TCP Stream ports from triggered .socket units.
+func (m *Conn) socketPorts(ctx context.Context, triggeredBy []string) []int {
+	seen := map[int]bool{}
+	var out []int
+	for _, u := range triggeredBy {
+		if !strings.HasSuffix(u, ".socket") {
+			continue
+		}
+		p, err := m.unitPath(ctx, u)
+		if err != nil {
+			continue
+		}
+		var sp map[string]dbus.Variant
+		if err := m.conn.Object(busName, p).CallWithContext(ctx, propIface+".GetAll", 0, socketIface).Store(&sp); err != nil {
+			continue
+		}
+		rows, ok := sp["Listen"].Value().([][]string)
+		if !ok {
+			continue
+		}
+		for _, row := range rows {
+			if len(row) < 2 || row[0] != "Stream" {
+				continue
+			}
+			if port := parseListenPort(row[1]); port > 0 && !seen[port] {
+				seen[port] = true
+				out = append(out, port)
+			}
+		}
+	}
+	return out
+}
+
+func parseListenPort(addr string) int {
+	// Skip unix/abstract sockets.
+	if strings.HasPrefix(addr, "/") || strings.HasPrefix(addr, "@") {
+		return 0
+	}
+	s := addr
+	if i := strings.LastIndexByte(s, ':'); i >= 0 {
+		s = s[i+1:]
+	}
+	n, err := strconv.Atoi(s)
+	if err != nil || n <= 0 || n > 65535 {
+		return 0
+	}
+	return n
 }
 
 // execStart extracts argv of the first ExecStart entry, signature a(sasbttttuii).

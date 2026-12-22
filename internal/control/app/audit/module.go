@@ -24,9 +24,10 @@ func (m *Module) Name() string { return "audit.authz" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	sys := module.SystemResource
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpAuditAuthzList, Class: policy.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.list},
-		{Op: api.OpAuditAuthzVerify, Class: policy.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.verify},
+		{Op: api.OpAuditAuthzList, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.list},
+		{Op: api.OpAuditAuthzVerify, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.verify},
 	}
 }
 

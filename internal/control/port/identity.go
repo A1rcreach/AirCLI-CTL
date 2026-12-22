@@ -40,9 +40,9 @@ type Account struct {
 	UpdatedAt    int64
 }
 
-// IdentityRepo stores the own account store, the role grants of each
-// account (access_grants with source role) and the delegation sessions.
-// Owned by app/identity.
+// IdentityRepo stores accounts, identity groups, account attributes,
+// delegation sessions, and API tokens. It does NOT own access_grants
+// (owned exclusively by PolicyRepo).
 type IdentityRepo interface {
 	// Account returns an account (ErrNotFound if none).
 	Account(user string) (Account, error)
@@ -52,17 +52,19 @@ type IdentityRepo interface {
 	ListAccounts() ([]Account, error)
 	PutAccount(a Account) error
 	DeleteAccount(user string) error
-	// RolesOf lists the roles assigned to an account, sorted.
-	RolesOf(user string) ([]string, error)
-	// Assignments lists the roles of every account that holds one.
-	Assignments() (map[string][]string, error)
-	// Assign gives an account a role (Conflict if it holds it already).
-	Assign(user, role string) error
-	// Unassign takes a role from an account (NotFound if it does not
-	// hold it).
-	Unassign(user, role string) error
-	// RoleHolders lists the accounts a role is assigned to, sorted.
-	RoleHolders(role string) ([]string, error)
+	// GroupsOf lists the identity groups an account belongs to, sorted.
+	GroupsOf(account string) ([]string, error)
+	// GroupMembers lists the accounts belonging to group, sorted.
+	GroupMembers(group string) ([]string, error)
+	// AttrsOf returns the identity attributes of an account.
+	AttrsOf(account string) (map[string]string, error)
+	ListGroups() ([]Group, error)
+	PutGroup(g Group) error
+	DeleteGroup(name string) error
+	AddGroupMember(group, account string) error
+	RemoveGroupMember(group, account string) error
+	SetAccountAttr(account, key, value string) error
+	ListAccountAttrs(account string) ([]AccountAttr, error)
 	AddSession(s Session) error
 	// Session returns a session by token hash (ErrNotFound if none).
 	Session(tokenSHA256 string) (Session, error)
@@ -84,8 +86,22 @@ type IdentityRepo interface {
 	AddAPIToken(t APIToken) error
 	ListAPITokens(account string) ([]APIToken, error)
 	APITokenByHash(tokenSHA256 string) (APIToken, error)
+	APITokenByID(id string) (APIToken, error)
 	TouchAPIToken(id string, at int64) error
 	RevokeAPIToken(id string, at int64) error
+}
+
+// Group is one identity group: a name accounts can belong to.
+type Group struct {
+	Name      string
+	Note      string
+	CreatedAt int64
+}
+
+// AccountAttr is one identity attribute of an account.
+type AccountAttr struct {
+	Key   string
+	Value string
 }
 
 // APIToken is a scoped bearer credential belonging to a control-plane account.

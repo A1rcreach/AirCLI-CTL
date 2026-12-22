@@ -1,50 +1,54 @@
-// Package policy owns the access policy: the roles and their immutable
-// versions (access.show, access.role.show/history, access.role.create/
-// edit/reset/rollback/delete). admin is locked; member starts at its managed
-// template and is edited, reset and rolled back like a custom role. Every
-// change appends a version and moves the role's pointer in one
-// transaction, when the version in effect is the one the caller saw.
-// Which roles an account holds belongs to app/identity; deciding access
-// belongs to control/app/authz.
+// Package policy owns the access policy: roles, their immutable versions, and
+// all access grants (role, direct, temporary). Every grant or role mutation
+// enforces attenuation in the same database transaction via the sole PDP
+// (control/app/authz.AuthorizeGrantInTx).
 package policy
 
 import (
-	"context"
 	"fmt"
+	"context"
+	"errors"
 	"slices"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-// Repo is what the module persists: the roles and their versions, and
-// who holds a role that is to be deleted.
+// Repo is the policy module's persistence view: full PolicyRepo + EventRepo
+// plus read-only identity facts required by in-transaction attenuation checks.
 type Repo interface {
 	port.PolicyRepo
-	port.IdentityRepo
 	port.EventRepo
+	Account(user string) (port.Account, error)
+	GroupsOf(account string) ([]string, error)
+	AttrsOf(account string) (map[string]string, error)
+}
+
+// OpMetas provides the orthogonal authorization metadata of every operation.
+type OpMetas interface {
+	OpMetas(ctx context.Context) (map[string]policy.OpMeta, error)
+}
+
+// GrantAuthorizer enforces delegation attenuation inside a write transaction.
+type GrantAuthorizer interface {
+	AuthorizeGrantInTx(ctx context.Context, r authz.Repo, caller module.Caller, rules []policy.Rule, targetWindow policy.Window, metas map[string]policy.OpMeta) error
 }
 
 // Module is the policy use-case module.
 type Module struct {
-	Env   module.Env
-	Store port.UnitOfWork[Repo]
-	// Classes are the policy classes of every operation (the host agent's,
-	// asked over the link, and the control plane's own): a rule may name
-	// public reads and service operations only.
-	Classes Classes
-	// Notifier tells the administrators that the managed template of
-	// user changed (CheckTemplate) and ends that notification once it is
-	// decided.
+	Env      module.Env
+	Store    port.UnitOfWork[Repo]
+	Metas    OpMetas
+	Authz    GrantAuthorizer
+	Fields   func() map[string][]string
 	Notifier Notifier
-	// Events publishes access.template_changed.
-	Events Events
+	Events   Events
 }
 
 // diffOps is what replacing the rules have with want adds and drops.
@@ -74,38 +78,78 @@ func diffOps(have, want []policy.Rule) (added, dropped []string) {
 	return added, dropped
 }
 
-// Classes lists the operations' policy classes.
-type Classes interface {
-	Classes(ctx context.Context) (map[string]policy.Class, error)
+// Members lists the enabled accounts currently holding a role grant.
+func (m *Module) Members(ctx context.Context, role string) ([]string, error) {
+	var out []string
+	err := m.Store.Read(ctx, func(tx Repo) error {
+		users, err := tx.RoleHolders(role)
+		if err != nil {
+			return err
+		}
+		for _, u := range users {
+			a, err := tx.Account(u)
+			if errors.Is(err, fault.NotFound) {
+				continue
+			}
+			if err != nil {
+				return err
+			}
+			if !a.Disabled {
+				out = append(out, u)
+			}
+		}
+		return nil
+	})
+	return out, err
 }
 
-// RoleExists checks that a role can be assigned.
-func (m *Module) RoleExists(ctx context.Context, name string) error {
-	return m.Store.Read(ctx, func(r Repo) error { _, err := r.Role(name); return err })
+// Assignments maps every account name to its held role names (read-only view
+// for identity.account.list).
+func (m *Module) Assignments(ctx context.Context) (map[string][]string, error) {
+	var out map[string][]string
+	err := m.Store.Read(ctx, func(tx Repo) error {
+		var err error
+		out, err = tx.Assignments()
+		return err
+	})
+	return out, err
+}
+
+// SweepExpired prunes time-bounded grants whose not_after has elapsed.
+// Each deletion fires the SQLite trigger that advances authz_revision.
+func (m *Module) SweepExpired(ctx context.Context) (int64, error) {
+	now := m.Env.Now().Unix()
+	var n int64
+	err := m.Store.Write(ctx, func(tx Repo) error {
+		var err error
+		n, err = tx.DeleteExpiredGrants(now)
+		return err
+	})
+	return n, err
 }
 
 // Name is the module name.
 func (m *Module) Name() string { return "policy" }
 
-// Ops is the module's operation table. Its writes only touch ctl.db, one
-// transaction each.
+// Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	sys, w, r := module.SystemResource, module.Write, module.Read
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	explicit := policy.OpMeta{Mode: policy.ModeAuthorized, ExplicitOnly: true}
 	return []module.OpDef{
-		{Op: api.OpAccessShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.policyShow},
-		{Op: api.OpAccessRoleShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.roleShow},
-		{Op: api.OpAccessRoleHistory, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.roleHistory},
-		{Op: api.OpAccessRoleCreate, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.roleCreate},
-		{Op: api.OpAccessRoleEdit, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleEdit},
-		{Op: api.OpAccessRoleReset, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleReset},
-		{Op: api.OpAccessRoleRollback, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleRollback},
-		{Op: api.OpAccessRoleDelete, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleDelete},
-		{Op: api.OpAccessTemplateShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.templateShow},
-		// ignoring a template changes nothing an account may do: standard
-		{Op: api.OpAccessTemplateDismiss, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.templateDismiss},
-		{Op: api.OpAccessGrantCreate, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.grantCreate},
-		{Op: api.OpAccessGrantList, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.grantList},
-		{Op: api.OpAccessGrantRevoke, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.grantRevoke},
+		{Op: api.OpAccessShow, Meta: auth, Effect: r, Resource: sys, Handler: m.policyShow},
+		{Op: api.OpAccessRoleShow, Meta: auth, Effect: r, Resource: sys, Handler: m.roleShow},
+		{Op: api.OpAccessRoleHistory, Meta: auth, Effect: r, Resource: sys, Handler: m.roleHistory},
+		{Op: api.OpAccessRoleCreate, Meta: explicit, Effect: w, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.roleCreate},
+		{Op: api.OpAccessRoleEdit, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleEdit},
+		{Op: api.OpAccessRoleReset, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleReset},
+		{Op: api.OpAccessRoleRollback, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleRollback},
+		{Op: api.OpAccessRoleDelete, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleDelete},
+		{Op: api.OpAccessTemplateShow, Meta: auth, Effect: r, Resource: sys, Handler: m.templateShow},
+		{Op: api.OpAccessTemplateDismiss, Meta: auth, Effect: w, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.templateDismiss},
+		{Op: api.OpAccessGrantCreate, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.grantCreate},
+		{Op: api.OpAccessGrantList, Meta: auth, Effect: r, Resource: sys, Handler: m.grantList},
+		{Op: api.OpAccessGrantRevoke, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.grantRevoke},
 	}
 }
 
@@ -116,7 +160,11 @@ func roleAPI(r policy.Role) api.Role {
 func rulesAPI(rs []policy.Rule) []api.RoleRule {
 	out := []api.RoleRule{}
 	for _, r := range rs {
-		out = append(out, api.RoleRule{Effect: r.Effect, Ops: r.Ops, Selector: api.Selector{Kind: r.Selector.Kind, Attrs: r.Selector.Attrs}})
+		rr := api.RoleRule{Effect: r.Effect, Ops: r.Ops, Fields: r.Fields}
+		for _, c := range r.When {
+			rr.When = append(rr.When, condAPI(c))
+		}
+		out = append(out, rr)
 	}
 	return out
 }
@@ -184,25 +232,159 @@ func note(n string) error {
 	return nil
 }
 
-// rules validates and canonicalizes rules a caller wrote.
-func (m *Module) rules(ctx context.Context, in []api.RoleRule) ([]policy.Rule, error) {
+// rules validates and canonicalizes rules written by a caller using the
+// caller-prefetched authorization metadata snapshot.
+func (m *Module) rules(metas map[string]policy.OpMeta, in []api.RoleRule) ([]policy.Rule, error) {
 	rs := make([]policy.Rule, 0, len(in))
 	for _, r := range in {
-		for _, n := range r.Selector.Attrs["name"] {
-			if err := validate.ServiceName(n); err != nil {
-				return nil, err
-			}
-		}
-		rs = append(rs, policy.Rule{Effect: r.Effect, Ops: r.Ops, Selector: policy.Selector{Kind: r.Selector.Kind, Attrs: r.Selector.Attrs}})
+		rs = append(rs, ruleFromAPI(r))
 	}
-	classes, err := m.Classes.Classes(ctx)
-	if err != nil {
-		return nil, err
+	var fields map[string][]string
+	if m.Fields != nil {
+		fields = m.Fields()
 	}
-	if err := policy.CheckRules(classes, rs); err != nil {
+	if err := policy.CheckRules(metas, rs, fields); err != nil {
 		return nil, err
 	}
 	return policy.Canonical(rs), nil
+}
+
+func exprFromAPI(e api.Expr) policy.Expr {
+	out := policy.Expr{Ref: e.Ref}
+	if e.Str != nil {
+		v := *e.Str
+		out.Str = &v
+	}
+	if e.Int != nil {
+		v := *e.Int
+		out.Int = &v
+	}
+	if e.Bool != nil {
+		v := *e.Bool
+		out.Bool = &v
+	}
+	return out
+}
+
+func exprAPI(e policy.Expr) api.Expr {
+	out := api.Expr{Ref: e.Ref}
+	if e.Str != nil {
+		v := *e.Str
+		out.Str = &v
+	}
+	if e.Int != nil {
+		v := *e.Int
+		out.Int = &v
+	}
+	if e.Bool != nil {
+		v := *e.Bool
+		out.Bool = &v
+	}
+	return out
+}
+
+func cmpFromAPI(c *api.Cmp) *policy.Cmp {
+	if c == nil {
+		return nil
+	}
+	return &policy.Cmp{Left: exprFromAPI(c.Left), Right: exprFromAPI(c.Right)}
+}
+
+func cmpAPI(c *policy.Cmp) *api.Cmp {
+	if c == nil {
+		return nil
+	}
+	return &api.Cmp{Left: exprAPI(c.Left), Right: exprAPI(c.Right)}
+}
+
+func inFromAPI(c *api.InCmp) *policy.InCmp {
+	if c == nil {
+		return nil
+	}
+	return &policy.InCmp{Left: exprFromAPI(c.Left), Right: slices.Clone(c.Right)}
+}
+
+func inAPI(c *policy.InCmp) *api.InCmp {
+	if c == nil {
+		return nil
+	}
+	return &api.InCmp{Left: exprAPI(c.Left), Right: slices.Clone(c.Right)}
+}
+
+func ruleFromAPI(r api.RoleRule) policy.Rule {
+	out := policy.Rule{Effect: r.Effect, Ops: slices.Clone(r.Ops), Fields: slices.Clone(r.Fields)}
+	for _, c := range r.When {
+		out.When = append(out.When, condFromAPI(c))
+	}
+	return out
+}
+
+func condFromAPI(c api.Cond) policy.Cond {
+	out := policy.Cond{
+		Exists:     c.Exists,
+		Eq:         cmpFromAPI(c.Eq),
+		Ne:         cmpFromAPI(c.Ne),
+		Prefix:     cmpFromAPI(c.Prefix),
+		In:         inFromAPI(c.In),
+		Lt:         cmpFromAPI(c.Lt),
+		Gt:         cmpFromAPI(c.Gt),
+		Le:         cmpFromAPI(c.Le),
+		Ge:         cmpFromAPI(c.Ge),
+		Contains:   cmpFromAPI(c.Contains),
+		Intersects: inFromAPI(c.Intersects),
+	}
+	for _, x := range c.All {
+		out.All = append(out.All, condFromAPI(x))
+	}
+	for _, x := range c.Any {
+		out.Any = append(out.Any, condFromAPI(x))
+	}
+	if c.Not != nil {
+		n := condFromAPI(*c.Not)
+		out.Not = &n
+	}
+	return out
+}
+
+func condAPI(c policy.Cond) api.Cond {
+	out := api.Cond{
+		Exists:     c.Exists,
+		Eq:         cmpAPI(c.Eq),
+		Ne:         cmpAPI(c.Ne),
+		Prefix:     cmpAPI(c.Prefix),
+		In:         inAPI(c.In),
+		Lt:         cmpAPI(c.Lt),
+		Gt:         cmpAPI(c.Gt),
+		Le:         cmpAPI(c.Le),
+		Ge:         cmpAPI(c.Ge),
+		Contains:   cmpAPI(c.Contains),
+		Intersects: inAPI(c.Intersects),
+	}
+	for _, x := range c.All {
+		out.All = append(out.All, condAPI(x))
+	}
+	for _, x := range c.Any {
+		out.Any = append(out.Any, condAPI(x))
+	}
+	if c.Not != nil {
+		n := condAPI(*c.Not)
+		out.Not = &n
+	}
+	return out
+}
+
+func (m *Module) authorizeTx(c *module.Call, tx Repo, rules []policy.Rule, w policy.Window, metas map[string]policy.OpMeta) error {
+	if m.Authz == nil {
+		return fault.User(fault.Internal, "err.detail.access.grant_authorizer_not_wired", nil, "grant authorizer not wired")
+	}
+	return m.Authz.AuthorizeGrantInTx(c.Ctx, tx, c.Caller, rules, w, metas)
+}
+
+func (m *Module) opMetas(ctx context.Context) (map[string]policy.OpMeta, error) {
+	if m.Metas == nil {
+		return nil, fault.User(fault.Internal, "err.detail.access.authorization_metadata_unavailable", nil, "authorization metadata unavailable")
+	}
+	return m.Metas.OpMetas(ctx)
 }
 
 func (m *Module) roleCreate(c *module.Call) (any, error) {
@@ -216,13 +398,20 @@ func (m *Module) roleCreate(c *module.Call) (any, error) {
 	if err := note(p.Note); err != nil {
 		return nil, err
 	}
-	rules, err := m.rules(c.Ctx, p.Rules)
+	metas, err := m.opMetas(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
+	rules, err := m.rules(metas, p.Rules)
 	if err != nil {
 		return nil, err
 	}
 	now := m.Env.Now().Unix()
 	v := policy.Version{Role: p.Name, Version: 1, Rules: rules, Digest: policy.Digest(rules), Source: policy.SourceEdit, CreatedBy: c.Caller.User, CreatedAt: now}
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
+		if err := m.authorizeTx(c, tx, rules, policy.Window{}, metas); err != nil {
+			return err
+		}
 		if err := tx.CreateRole(policy.Role{Name: p.Name, Note: p.Note, CreatedBy: c.Caller.User, CreatedAt: now}, v); err != nil {
 			return err
 		}
@@ -242,12 +431,9 @@ func (m *Module) Change(have, want []policy.Rule, accounts int64) api.RoleChange
 	return api.RoleChange{Added: rulesAPI(added), Removed: rulesAPI(removed), Accounts: accounts}
 }
 
-// publish appends the next version of a role in one transaction, when
-// the version in effect is still expect; next builds it from the role's
-// versions read in the same transaction. The answer says what changed
-// for how many holders; a dry run computes the same in a read
-// transaction and writes nothing.
-func (m *Module) publish(c *module.Call, name string, expect int64, dry bool, next func(tx Repo) (policy.Version, error)) (any, error) {
+// publish appends the next version of a role in one transaction, enforcing
+// version CAS and in-transaction delegation attenuation atomically.
+func (m *Module) publishWithMetas(c *module.Call, name string, expect int64, dry bool, metas map[string]policy.OpMeta, next func(tx Repo) (policy.Version, error)) (any, error) {
 	if name == policy.RoleAdmin {
 		return nil, fault.User(fault.Invalid, "err.detail.access.admin_locked_rules_change", nil, "admin is locked: it has no rules to change")
 	}
@@ -256,6 +442,13 @@ func (m *Module) publish(c *module.Call, name string, expect int64, dry bool, ne
 	}
 	var v policy.Version
 	var change api.RoleChange
+	if metas == nil {
+		var err error
+		metas, err = m.opMetas(c.Ctx)
+		if err != nil {
+			return nil, err
+		}
+	}
 	run := m.Store.Write
 	if dry {
 		run = m.Store.Read
@@ -269,6 +462,9 @@ func (m *Module) publish(c *module.Call, name string, expect int64, dry bool, ne
 			return fault.User(fault.Conflict, "err.detail.access.role_version_show_again_retry", map[string]string{"role": fmt.Sprint(name), "version": fmt.Sprint(r.Current), "value": fmt.Sprint(expect)}, "role %s is at version %d, not %d: show it again and retry", name, r.Current, expect)
 		}
 		if v, err = next(tx); err != nil {
+			return err
+		}
+		if err := m.authorizeTx(c, tx, v.Rules, policy.Window{}, metas); err != nil {
 			return err
 		}
 		cur, err := tx.Version(name, r.Current)
@@ -309,13 +505,21 @@ func (m *Module) publish(c *module.Call, name string, expect int64, dry bool, ne
 	return api.AccessRoleVersionResult{Role: name, Version: v.Version, Digest: v.Digest, Change: change}, nil
 }
 
+func (m *Module) publish(c *module.Call, name string, expect int64, dry bool, next func(tx Repo) (policy.Version, error)) (any, error) {
+	return m.publishWithMetas(c, name, expect, dry, nil, next)
+}
+
 func (m *Module) roleEdit(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccessRoleEditParams)
-	rules, err := m.rules(c.Ctx, p.Rules)
+	metas, err := m.opMetas(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	return m.publish(c, p.Name, p.ExpectVersion, p.DryRun, func(Repo) (policy.Version, error) {
+	rules, err := m.rules(metas, p.Rules)
+	if err != nil {
+		return nil, err
+	}
+	return m.publishWithMetas(c, p.Name, p.ExpectVersion, p.DryRun, metas, func(Repo) (policy.Version, error) {
 		return policy.Version{Rules: rules, Source: policy.SourceEdit}, nil
 	})
 }
@@ -347,16 +551,16 @@ func (m *Module) roleRollback(c *module.Call) (any, error) {
 		return nil, fault.User(fault.Invalid, "err.detail.access.earlier_version_one_effect", nil, "to: an earlier version than the one in effect")
 	}
 	return m.publish(c, p.Name, p.ExpectVersion, p.DryRun, func(tx Repo) (policy.Version, error) {
-		old, err := tx.Version(p.Name, p.To)
+		v, err := tx.Version(p.Name, p.To)
 		if err != nil {
 			return policy.Version{}, err
 		}
-		return policy.Version{Rules: old.Rules, Source: policy.SourceRollback}, nil
+		return policy.Version{Rules: v.Rules, Source: policy.SourceRollback}, nil
 	})
 }
 
 // roleDelete deletes a custom role and its versions; a role still
-// assigned to an account is refused (take it away first).
+// assigned to an account is refused (revoke its grants first).
 func (m *Module) roleDelete(c *module.Call) (any, error) {
 	p := c.Params.(*api.NameParams)
 	if policy.BuiltinRole(p.Name) {
@@ -368,7 +572,7 @@ func (m *Module) roleDelete(c *module.Call) (any, error) {
 			return err
 		}
 		if len(holders) > 0 {
-			return fault.User(fault.Conflict, "err.detail.access.role_assigned_remove_them_first", map[string]string{"role": fmt.Sprint(p.Name), "value": fmt.Sprint(strings.Join(holders, ", "))}, "role %s is assigned to %s: remove it from them first", p.Name, strings.Join(holders, ", "))
+			return fault.User(fault.Conflict, "err.detail.access.role_s_is_assigned_to_s_revoke_its", map[string]string{"value": fmt.Sprint(p.Name), "value2": fmt.Sprint(strings.Join(holders, ", "))}, "role %s is assigned to %s: revoke its grants first", p.Name, strings.Join(holders, ", "))
 		}
 		if err := tx.DeleteRole(p.Name); err != nil {
 			return err
@@ -389,8 +593,10 @@ func grantAPI(g policy.Grant) api.AccessGrant {
 
 func (m *Module) grantCreate(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccessGrantCreateParams)
-	if p.Source != policy.GrantDirect && p.Source != policy.GrantTemporary {
-		return nil, fault.User(fault.Invalid, "err.detail.access.source_direct_temporary_role_grants_written", nil, "source: direct or temporary (role grants are written by identity.account.role.add)")
+	switch p.Source {
+	case policy.GrantRole, policy.GrantDirect, policy.GrantTemporary:
+	default:
+		return nil, fault.User(fault.Invalid, "err.detail.access.source_must_be_role_direct_or_temporary", nil, "source must be role, direct, or temporary")
 	}
 	if p.Source == policy.GrantTemporary && p.NotAfter <= 0 {
 		return nil, fault.User(fault.Invalid, "err.detail.access.temporary_grant_end", nil, "not_after: a temporary grant must end")
@@ -398,18 +604,68 @@ func (m *Module) grantCreate(c *module.Call) (any, error) {
 	if p.NotBefore > 0 && p.NotAfter > 0 && p.NotAfter <= p.NotBefore {
 		return nil, fault.User(fault.Invalid, "err.detail.access.not_after_must_be_after_not", nil, "not_after must be after not_before")
 	}
-	rules, err := m.rules(c.Ctx, p.Rules)
+	metas, err := m.opMetas(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
-	g := policy.Grant{ID: m.Env.IDs.New(), Account: p.Account, Source: p.Source, Rules: rules,
-		NotBefore: p.NotBefore, NotAfter: p.NotAfter, CreatedBy: c.Caller.User, CreatedAt: m.Env.Now().Unix()}
+	var rules []policy.Rule
+	if p.Source == policy.GrantRole {
+		if p.Role == "" {
+			return nil, fault.User(fault.Invalid, "err.detail.access.role_is_required_for_a_role_grant", nil, "role is required for a role grant")
+		}
+		if len(p.Rules) > 0 {
+			return nil, fault.User(fault.Invalid, "err.detail.access.role_grant_cannot_also_specify_inline_rules", nil, "role grant cannot also specify inline rules")
+		}
+	} else {
+		if p.Role != "" {
+			return nil, fault.User(fault.Invalid, "err.detail.access.role_is_only_valid_when_source_is_role", nil, "role is only valid when source is role")
+		}
+		rules, err = m.rules(metas, p.Rules)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	window := policy.Window{NotBefore: p.NotBefore, NotAfter: p.NotAfter}
+	g := policy.Grant{
+		ID:        m.Env.IDs.New(),
+		Account:   p.Account,
+		Source:    p.Source,
+		Role:      p.Role,
+		Rules:     rules,
+		NotBefore: p.NotBefore,
+		NotAfter:  p.NotAfter,
+		CreatedBy: c.Caller.User,
+		CreatedAt: m.Env.Now().Unix(),
+	}
 	run := m.Store.Write
 	if p.DryRun {
 		run = m.Store.Read
 	}
 	if err := run(c.Ctx, func(tx Repo) error {
 		if _, err := tx.Account(p.Account); err != nil {
+			if errors.Is(err, fault.NotFound) {
+				return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(p.Account)}, "account %s does not exist", p.Account)
+			}
+			return err
+		}
+		targetRules := rules
+		if p.Source == policy.GrantRole {
+			if p.Role == policy.RoleAdmin {
+				targetRules = policy.AdminTemplate(metas)
+			} else {
+				role, err := tx.Role(p.Role)
+				if err != nil {
+					return err
+				}
+				v, err := tx.Version(p.Role, role.Current)
+				if err != nil {
+					return err
+				}
+				targetRules = v.Rules
+			}
+		}
+		if err := m.authorizeTx(c, tx, targetRules, window, metas); err != nil {
 			return err
 		}
 		if p.DryRun {
@@ -431,12 +687,18 @@ func (m *Module) grantCreate(c *module.Call) (any, error) {
 
 func (m *Module) grantList(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccessGrantListParams)
+	metas, err := m.Metas.OpMetas(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
 	res := api.AccessGrantListResult{Grants: []api.AccessGrant{}}
-	err := m.Store.Read(c.Ctx, func(tx Repo) error {
+	err = m.Store.Read(c.Ctx, func(tx Repo) error {
 		gs, err := tx.ListGrants(p.Account)
 		for _, g := range gs {
 			if g.Source == policy.GrantRole {
-				if vs, err := tx.Current([]string{g.Role}); err != nil {
+				if g.Role == policy.RoleAdmin {
+					g.Rules = policy.AdminTemplate(metas)
+				} else if vs, err := tx.Current([]string{g.Role}); err != nil {
 					return err
 				} else if len(vs) == 1 {
 					g.Rules = vs[0].Rules

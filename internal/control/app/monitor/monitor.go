@@ -67,11 +67,12 @@ func New(m *Module) *Module {
 func (m *Module) Name() string { return "monitor" }
 
 func (m *Module) Ops() []module.OpDef {
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpServiceMonitorFindings, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.findings},
-		{Op: api.OpServiceMonitorQuery, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.query},
-		{Op: api.OpServiceMonitorCatalog, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.catalog},
-		{Op: api.OpServiceMonitorAlerts, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.alerts},
+		{Op: api.OpServiceMonitorFindings, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.findings},
+		{Op: api.OpServiceMonitorQuery, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.query},
+		{Op: api.OpServiceMonitorCatalog, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.catalog},
+		{Op: api.OpServiceMonitorAlerts, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.alerts},
 	}
 }
 

@@ -27,6 +27,8 @@ type ComposeMember struct {
 	ExitCode            int
 	RestartCount        int
 	Image, ConfigHash   string
+	PID                 uint32
+	Ports               []DockerPort
 	Mounts              []DockerMount
 }
 
@@ -43,6 +45,7 @@ type DockerNative struct {
 	Image        string // the image the container was created from, as named
 	ImageID      string
 	StartedAt    string // RFC 3339
+	PID          uint32
 	Ports        []DockerPort
 	Mounts       []DockerMount
 	Networks     []string

@@ -55,9 +55,9 @@ func (b adminBootstrap) run(c caller) error {
 	if err := c.Call(api.OpIdentityAccountList, api.Empty{}, &accounts); err != nil {
 		return fmt.Errorf("initial administrator: list the accounts: %w", err)
 	}
-	// resume a bootstrap that created the account but did not get to set
-	// its password: the store holds that account alone, without one
-	resume := len(accounts) == 1 && accounts[0].Name == b.User && !accounts[0].Password && slices.Contains(accounts[0].Roles, policy.RoleAdmin)
+	// resume a bootstrap that created the account but did not finish
+	// granting admin or setting its password: the store holds that account alone, without a password
+	resume := len(accounts) == 1 && accounts[0].Name == b.User && !accounts[0].Password
 	if len(accounts) > 0 && !resume {
 		var admins []string
 		for _, a := range accounts {
@@ -74,9 +74,15 @@ func (b adminBootstrap) run(c caller) error {
 	}
 	if !resume {
 		var r api.OpResult
-		if err := c.Call(api.OpIdentityAccountCreate, api.AccountCreateParams{Name: b.User, Roles: []string{policy.RoleAdmin},
+		if err := c.Call(api.OpIdentityAccountCreate, api.AccountCreateParams{Name: b.User,
 			Note: "initial administrator (airctl admin install)"}, &r); err != nil {
 			return fmt.Errorf("initial administrator %s: %w", b.User, err)
+		}
+	}
+	if !resume || !slices.Contains(accounts[0].Roles, policy.RoleAdmin) {
+		var gr api.AccessGrantResult
+		if err := c.Call(api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: b.User, Source: policy.GrantRole, Role: policy.RoleAdmin}, &gr); err != nil {
+			return fmt.Errorf("initial administrator %s: grant admin role: %w", b.User, err)
 		}
 	}
 	pw, generated := b.Password, b.Password == nil

@@ -41,10 +41,12 @@ type ProcessSnapshot struct {
 // Listener is one listening TCP socket and a process holding it (one
 // entry per holder; PID 0 when no holder was found).
 type Listener struct {
-	Port int
-	UID  uint32 // socket owner
-	PID  uint32
-	Unit string
+	Port   int
+	UID    uint32 // socket owner
+	PID    uint32
+	Unit   string
+	Cgroup string // unified cgroup path of the holding process ("" = none)
+	Comm   string // command name (/proc/<pid>/stat field 2; "" = none)
 }
 
 // Processes inspects processes and socket ownership (/proc).

@@ -79,15 +79,15 @@ func (m *Module) Name() string { return "secret" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	admin, w := policy.AdminOnly, module.Write
+	auth, w := policy.OpMeta{Mode: policy.ModeAuthorized}, module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
-		{Op: api.OpSecretSet, Class: admin, Effect: w, Confirm: standard, Resource: resource, Handler: m.set},
-		{Op: api.OpSecretRotate, Class: admin, Effect: w, Confirm: standard, Resource: resource, Handler: m.rotate},
-		{Op: api.OpSecretList, Class: admin, Effect: module.Read, Resource: module.NoResource, Handler: m.list},
-		{Op: api.OpSecretShow, Class: admin, Effect: module.Read, Resource: resource, Handler: m.show},
-		{Op: api.OpSecretDelete, Class: admin, Effect: w, Confirm: critical, Resource: resource, Handler: m.delete},
-		{Op: api.OpSecretPrune, Class: admin, Effect: w, Confirm: critical, Resource: resource, Handler: m.prune},
+		{Op: api.OpSecretSet, Meta: auth, Effect: w, Confirm: standard, Resource: resource, Handler: m.set},
+		{Op: api.OpSecretRotate, Meta: auth, Effect: w, Confirm: standard, Resource: resource, Handler: m.rotate},
+		{Op: api.OpSecretList, Meta: auth, Effect: module.Read, Resource: module.NoResource, Handler: m.list, Items: secretItems()},
+		{Op: api.OpSecretShow, Meta: auth, Effect: module.Read, Resource: resource, Handler: m.show},
+		{Op: api.OpSecretDelete, Meta: auth, Effect: w, Confirm: critical, Resource: resource, Handler: m.delete},
+		{Op: api.OpSecretPrune, Meta: auth, Effect: w, Confirm: critical, Resource: resource, Handler: m.prune},
 	}
 }
 
@@ -99,7 +99,7 @@ func resource(_ context.Context, _ module.Caller, params any) (policy.Resource, 
 	case *api.NameParams:
 		name = p.Name
 	}
-	return policy.Resource{Kind: policy.Secret, Name: name}, nil
+	return policy.NamedResource(policy.Secret, name), nil
 }
 
 // load reads a secret with its versions and bindings.
@@ -218,4 +218,14 @@ func plural(n int, one string) string {
 		return fmt.Sprintf("%d %s", n, one)
 	}
 	return fmt.Sprintf("%d %ss", n, one)
+}
+
+func secretItems() *module.ListItems {
+	return module.FieldItems(
+		api.OpSecretShow,
+		policy.Secret,
+		func(r api.SecretListResult) []api.SecretInfo { return r.Secrets },
+		func(r api.SecretListResult, kept []api.SecretInfo) api.SecretListResult { r.Secrets = kept; return r },
+		func(s api.SecretInfo) string { return s.Name },
+	)
 }

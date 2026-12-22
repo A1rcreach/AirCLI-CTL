@@ -25,7 +25,7 @@ type Danger string
 
 const (
 	DangerNormal Danger = "normal"
-	DangerHigh   Danger = "high" // held confirmation, admin only
+	DangerHigh   Danger = "high" // held confirmation
 )
 
 type Undo string

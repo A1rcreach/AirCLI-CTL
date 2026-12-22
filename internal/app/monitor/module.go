@@ -93,12 +93,12 @@ func (m *Module) Ops() []module.OpDef {
 	one := func(ctx context.Context, _ access.Subject, params any) (access.Resource, error) {
 		return m.Services.Resource(ctx, params.(*api.MonitorCheckParams).Name)
 	}
-	admin, none := access.AdminOnly, module.NoResource
+	auth, none := access.OpMeta{Mode: access.ModeAuthorized}, module.NoResource
 	return []module.OpDef{
-		{Op: api.OpServiceDiscoveryItems, Class: admin, Effect: module.Read, Resource: none, Handler: m.items},
-		{Op: api.OpServiceMonitorScan, Class: admin, Effect: module.Local, Resource: none, Handler: m.scanOp},
-		{Op: api.OpServiceMonitorCheck, Class: access.ServiceOp, Effect: module.Read, Resource: one, Handler: m.check},
-		{Op: api.OpServiceMonitorObserve, Class: admin, Effect: module.Read, Resource: none, Handler: m.observePath},
+		{Op: api.OpServiceDiscoveryItems, Meta: auth, Effect: module.Read, Resource: none, Handler: m.items},
+		{Op: api.OpServiceMonitorScan, Meta: auth, Effect: module.Local, Resource: none, Handler: m.scanOp},
+		{Op: api.OpServiceMonitorCheck, Meta: auth, Effect: module.Read, Resource: one, Handler: m.check},
+		{Op: api.OpServiceMonitorObserve, Meta: auth, Effect: module.Read, Resource: none, Handler: m.observePath},
 	}
 }
 

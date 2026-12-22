@@ -124,14 +124,14 @@ func collect() (Input, error) {
 	for op, spec := range api.Ops {
 		o := Op{Spec: spec, Resource: spec.Resource}
 		if d, ok := ctl.Dispatcher.Ops[op]; ok {
-			o.Class, o.Confirm = d.Class.String(), d.Confirm.String()
+			o.Class, o.Confirm = d.Meta.Mode.String(), d.Confirm.String()
 			o.Effect = map[ctlmodule.Effect]string{ctlmodule.Read: string(api.EffectRead), ctlmodule.Write: string(api.EffectWrite), ctlmodule.SelfService: string(api.EffectSelfService)}[d.Effect]
 		} else {
 			// a daemon operation: the web rule the control service applies to
 			// what it forwards (a confirmation tier makes it a write)
-			o.Class, o.Confirm, o.Effect = policy.Internal.String(), spec.Confirm.String(), string(api.EffectRead)
+			o.Class, o.Confirm, o.Effect = policy.ModeInternal.String(), spec.Confirm.String(), string(api.EffectRead)
 			if d, ok := daemon.Ops[op]; ok {
-				o.Class = d.Class.String()
+				o.Class = d.Meta.Mode.String()
 			}
 			if spec.Confirm != api.ConfirmNone {
 				o.Effect = string(api.EffectWrite)
@@ -172,6 +172,7 @@ type OpDoc struct {
 	Confirm   string   `json:"confirm"`
 	Stream    bool     `json:"stream"`
 	Sensitive bool     `json:"sensitive"`
+	NodeLocal bool     `json:"node_local,omitempty"`
 	Resource  Resource `json:"resource"`
 	Params    Type     `json:"params"`
 	Result    Type     `json:"result"`
@@ -240,7 +241,7 @@ func Generate(in Input) ([]byte, []byte, error) {
 		},
 		Runtimes:   slices.Clone(api.Runtimes),
 		ErrorCodes: sorted(in.ErrorCodes), ReasonCodes: sorted(in.ReasonCodes)}
-	tr := &translator{types: doc.Types, enums: doc.Enums}
+	tr := &translator{types: doc.Types, enums: doc.Enums, visiting: map[string]bool{}}
 	// Extensions are marshaled as their own table, not through Types; still
 	// export the closed sets their fields use.
 	for typ, vals := range stringEnums {
@@ -258,7 +259,7 @@ func Generate(in Input) ([]byte, []byte, error) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s result: %w", op, err)
 		}
-		doc.Ops[string(op)] = OpDoc{Class: o.Class, Effect: o.Effect, Confirm: o.Confirm, Stream: o.Spec.Stream, Sensitive: o.Spec.Sensitive,
+		doc.Ops[string(op)] = OpDoc{Class: o.Class, Effect: o.Effect, Confirm: o.Confirm, Stream: o.Spec.Stream, Sensitive: o.Spec.Sensitive, NodeLocal: op.NodeLocal(),
 			Resource: Resource{Kind: string(o.Resource.Of()), Field: o.Resource.Field}, Params: params, Result: result}
 	}
 	for _, s := range in.Settings {
@@ -296,8 +297,9 @@ func sorted(s []string) []string {
 // translator turns Go types into contract types, naming each struct type
 // once in types.
 type translator struct {
-	types map[string][]Field
-	enums map[string][]string
+	types    map[string][]Field
+	enums    map[string][]string
+	visiting map[string]bool
 }
 
 // stringEnums are the named string types whose values the contract exports.
@@ -348,16 +350,28 @@ func (tr *translator) of(t reflect.Type) (Type, error) {
 		e, err := tr.of(t.Elem())
 		return Type{Kind: "map", Elem: &e}, err
 	case reflect.Struct:
-		fields, err := tr.fields(t)
-		if err != nil {
-			return Type{}, err
-		}
 		if t.Name() == "" {
+			fields, err := tr.fields(t)
+			if err != nil {
+				return Type{}, err
+			}
 			return Type{Kind: "object", Fields: fields}, nil
 		}
 		name := t.Name()
 		if t.PkgPath() != reflect.TypeFor[api.Empty]().PkgPath() {
 			name = filepath.Base(t.PkgPath()) + "_" + name
+		}
+		if _, ok := tr.types[name]; ok || tr.visiting[name] {
+			return Type{Kind: "ref", Ref: name}, nil
+		}
+		if tr.visiting == nil {
+			tr.visiting = map[string]bool{}
+		}
+		tr.visiting[name] = true
+		fields, err := tr.fields(t)
+		delete(tr.visiting, name)
+		if err != nil {
+			return Type{}, err
 		}
 		tr.types[name] = fields
 		return Type{Kind: "ref", Ref: name}, nil

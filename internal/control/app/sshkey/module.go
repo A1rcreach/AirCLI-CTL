@@ -65,17 +65,19 @@ func (m *Module) Name() string { return "sshkey" }
 // of one user: the resource owner is that user (the caller's host user
 // when the request names nobody).
 func (m *Module) Ops() []module.OpDef {
-	self, admin, w := policy.OwnerOrAdmin, policy.AdminOnly, module.Write
+	own := policy.OpMeta{Mode: policy.ModeAuthorized, OwnerRelation: true}
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	w := module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
-		{Op: api.OpSSHKeyList, Class: self, Effect: module.Read, Resource: owner, Handler: m.list},
-		{Op: api.OpSSHKeyAdd, Class: self, Effect: w, Confirm: standard, Resource: owner, Handler: m.add},
-		{Op: api.OpSSHKeyDisable, Class: self, Effect: w, Confirm: standard, Resource: owner, Handler: m.toggle(api.OpSSHKeyDisable)},
-		{Op: api.OpSSHKeyEnable, Class: self, Effect: w, Confirm: standard, Resource: owner, Handler: m.toggle(api.OpSSHKeyEnable)},
-		{Op: api.OpSSHKeyRevoke, Class: self, Effect: w, Confirm: critical, Resource: owner, Handler: m.toggle(api.OpSSHKeyRevoke)},
-		{Op: api.OpSSHKeyRotate, Class: self, Effect: w, Confirm: standard, Resource: owner, Handler: m.rotate},
-		{Op: api.OpSSHKeyGenerate, Class: admin, Effect: w, Confirm: standard, Resource: owner, Handler: m.generate},
-		{Op: api.OpSSHKeyPrune, Class: admin, Effect: w, Confirm: standard, Resource: owner, Handler: m.cleanup},
+		{Op: api.OpSSHKeyList, Meta: own, Effect: module.Read, Resource: owner, Handler: m.list},
+		{Op: api.OpSSHKeyAdd, Meta: own, Effect: w, Confirm: standard, Resource: owner, Handler: m.add},
+		{Op: api.OpSSHKeyDisable, Meta: own, Effect: w, Confirm: standard, Resource: owner, Handler: m.toggle(api.OpSSHKeyDisable)},
+		{Op: api.OpSSHKeyEnable, Meta: own, Effect: w, Confirm: standard, Resource: owner, Handler: m.toggle(api.OpSSHKeyEnable)},
+		{Op: api.OpSSHKeyRevoke, Meta: own, Effect: w, Confirm: critical, Resource: owner, Handler: m.toggle(api.OpSSHKeyRevoke)},
+		{Op: api.OpSSHKeyRotate, Meta: own, Effect: w, Confirm: standard, Resource: owner, Handler: m.rotate},
+		{Op: api.OpSSHKeyGenerate, Meta: auth, Effect: w, Confirm: standard, Resource: owner, Handler: m.generate},
+		{Op: api.OpSSHKeyPrune, Meta: auth, Effect: w, Confirm: standard, Resource: owner, Handler: m.cleanup},
 	}
 }
 
@@ -98,7 +100,7 @@ func owner(_ context.Context, caller module.Caller, params any) (policy.Resource
 	if name == "" {
 		name = caller.Host
 	}
-	return policy.Resource{Kind: policy.SSHKey, Name: name, HostOwner: name}, nil
+	return policy.HostOwnedResource(policy.SSHKey, name, name), nil
 }
 
 // target checks that airctl manages the keys of a user: a login user

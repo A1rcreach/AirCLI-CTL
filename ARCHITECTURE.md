@@ -24,7 +24,7 @@
                └─ adapter / host / primitive：SQLite、快照、D-Bus systemd、Docker API、Kubernetes REST API、openat2、inotify、nftables、降权子进程
 ```
 
-- **身份与授权**：身份完全来自 `SO_PEERCRED`、会话令牌/Cookie、Scoped API Token 或 mTLS 证书。所有操作按类别划分（`anonymous` / `self` / `role-read` / `admin-only` / `owner-or-admin` / `service-op` / `internal`），账号授权求值仅在控制服务 `internal/control/app/authz` 完成一次，主机代理不解析账号角色，仅校验通道身份及控制服务签发的 `acting.grant`。
+- **身份与授权**：身份完全来自 `SO_PEERCRED`、会话令牌/Cookie、Scoped API Token 或 mTLS 证书。每个操作声明授权元数据 `OpMeta{Mode, OwnerRelation, ExplicitOnly}`（模式为 `anonymous` / `self` / `authorized` / `internal`）。账号授权求值仅在控制服务 `internal/control/app/authz` 完成一次，主机代理不解析账号角色，仅校验通道身份及控制服务签发的 `acting.grant`。
 - **零 sudo 提权**：系统不安装任何供 `airctl` 使用的 sudoers 规则，客户端无需经由 `sudo` 运行；用户 sudo 授权（`host-user sudo grant`）仅作为受管配置对象由管理员操作。
 - **安全原语**：systemd 仅通过 D-Bus 驱动，禁止解析 `systemctl` 文本或调用 `sh -c`；外部命令统一经由 `internal/primitive/execx`（固定 argv、清空环境变量）执行；涉及用户目录文件的读写在降权子进程（`__privdrop`）内通过 `openat2`（`RESOLVE_BENEATH|NO_SYMLINKS|NO_XDEV|NO_MAGICLINKS`）逐级打开。
 - **特权审批绑定**：运行身份（`run-as`）与沙箱豁免（`sandbox`）批准均与服务契约 `spec` 摘要绑定；契约一旦变更，既有批准立即失效。

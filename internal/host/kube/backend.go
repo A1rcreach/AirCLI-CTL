@@ -331,11 +331,14 @@ func (b *Backend) native(ctx context.Context, c *client, kind string, w workload
 		return nil, err
 	}
 	for _, p := range pods {
-		kp := spi.KubePod{Name: p.Metadata.Name, Phase: p.Status.Phase, Node: p.Spec.NodeName, IP: p.Status.PodIP, StartedAt: p.Status.StartTime,
+		kp := spi.KubePod{Name: p.Metadata.Name, UID: p.Metadata.UID, Phase: p.Status.Phase, Node: p.Spec.NodeName, IP: p.Status.PodIP, StartedAt: p.Status.StartTime,
 			Ready: len(p.Status.ContainerStatuses) > 0}
 		for _, cs := range p.Status.ContainerStatuses {
 			kp.Ready = kp.Ready && cs.Ready
 			kp.Restarts += cs.RestartCount
+			if id := stripContainerIDScheme(cs.ContainerID); id != "" {
+				kp.ContainerIDs = append(kp.ContainerIDs, id)
+			}
 			if cs.State.Waiting != nil && kp.Waiting == "" {
 				kp.Waiting = cs.State.Waiting.Reason
 			}

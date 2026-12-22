@@ -1,12 +1,16 @@
 package reconcile
 
 import (
+	"fmt"
 	"regexp"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	dr "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // storedPlan is an admin's plan kept in memory until applied or expired.
@@ -41,11 +45,33 @@ func driftAPI(ds []dr.Drift) []api.DriftItem {
 	return out
 }
 
-// plan implements reconcile.plan. Anyone may read a plan; only an admin's
-// plan is kept for apply (others cannot apply, and must not be able to
-// evict an admin's plan from the bounded book).
+// plan implements reconcile.plan. Callers must hold reconcile.plan (or
+// service.show for collection opening); a plan ID is issued only when
+// CanApply permits every service in the resulting plan scope (including
+// multi-service API token scope checks).
 func (m *Module) plan(c *module.Call) (any, error) {
 	p := c.Params.(*api.ReconcilePlanParams)
+	if len(p.Services) > 0 && m.ServiceFacts != nil && m.CanShow != nil {
+		for _, n := range p.Services {
+			if err := validate.ServiceName(n); err != nil {
+				return nil, err
+			}
+		}
+		facts, err := m.ServiceFacts(c.Ctx, p.Services)
+		if err != nil {
+			return nil, err
+		}
+		byName := make(map[string]policy.Resource, len(facts))
+		for _, f := range facts {
+			byName[f.Name] = f.Resource
+		}
+		for _, n := range p.Services {
+			if r, ok := byName[n]; ok && !m.CanShow(c.Ctx, c.Caller, r) {
+				// Indistinguishable from missing service (prevents Conflict/existence oracle).
+				return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "service", "name": fmt.Sprint(n)}, "service %s is not registered", n)
+			}
+		}
+	}
 	subs, err := m.snapshot(c.Ctx, p.Services)
 	if err != nil {
 		return nil, err
@@ -64,30 +90,45 @@ func (m *Module) plan(c *module.Call) (any, error) {
 		}
 		res.Services = append(res.Services, sp)
 	}
-	if c.Grant.Full() {
-		res.ID = "p-" + m.Env.IDs.New()
-		exp := now.Add(m.ttl())
-		res.ExpiresAt = exp.Unix()
-		m.mu.Lock()
-		if m.plans == nil {
-			m.plans = map[string]storedPlan{}
-		}
-		for id, sp := range m.plans {
-			if now.After(sp.expires) {
-				delete(m.plans, id)
+	if len(subs) > 0 && m.CanApply != nil {
+		allVisible := true
+		planRes := policy.Resource{Kind: policy.Service, Name: "plan"}
+		for _, s := range subs {
+			attrs := serviceFactAttrs(s.facts)
+			planRes.AttrSets = append(planRes.AttrSets, attrs)
+			if m.CanShow != nil && !m.CanShow(c.Ctx, c.Caller, policy.WithAttrs(policy.Service, s.rec.Name, attrs)) {
+				allVisible = false
 			}
 		}
-		for len(m.plans) >= maxPlans {
-			oldest := ""
+		// Never store a plan in the bounded book when any service in scope is
+		// hidden (planItems would strip its ID anyway, leaving an orphan slot).
+		// CanApply submits every service's AttrSet in one Decide: policy
+		// requires allow on all services and deny matching none.
+		if allVisible && m.CanApply(c.Ctx, c.Caller, planRes) {
+			res.ID = "p-" + m.Env.IDs.New()
+			exp := now.Add(m.ttl())
+			res.ExpiresAt = exp.Unix()
+			m.mu.Lock()
+			if m.plans == nil {
+				m.plans = map[string]storedPlan{}
+			}
 			for id, sp := range m.plans {
-				if oldest == "" || sp.expires.Before(m.plans[oldest].expires) {
-					oldest = id
+				if now.After(sp.expires) {
+					delete(m.plans, id)
 				}
 			}
-			delete(m.plans, oldest)
+			for len(m.plans) >= maxPlans {
+				oldest := ""
+				for id, sp := range m.plans {
+					if oldest == "" || sp.expires.Before(m.plans[oldest].expires) {
+						oldest = id
+					}
+				}
+				delete(m.plans, oldest)
+			}
+			m.plans[res.ID] = storedPlan{scope: scope(subs), digest: res.Digest, expires: exp}
+			m.mu.Unlock()
 		}
-		m.plans[res.ID] = storedPlan{scope: scope(subs), digest: res.Digest, expires: exp}
-		m.mu.Unlock()
 	}
 	return res, nil
 }

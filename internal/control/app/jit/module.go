@@ -35,10 +35,12 @@ func (m *Module) Name() string { return "jit" }
 
 func (m *Module) Ops() []module.OpDef {
 	kind := module.Kind(policy.Node)
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	explicit := policy.OpMeta{Mode: policy.ModeAuthorized, ExplicitOnly: true}
 	return []module.OpDef{
-		{Op: api.OpJITGrantRequest, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opRequest},
-		{Op: api.OpJITGrantRevoke, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opRevoke},
-		{Op: api.OpJITGrantList, Class: policy.AdminOnly, Effect: module.Read, Resource: kind, Handler: m.opList},
+		{Op: api.OpJITGrantRequest, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opRequest},
+		{Op: api.OpJITGrantRevoke, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opRevoke},
+		{Op: api.OpJITGrantList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.opList},
 	}
 }
 

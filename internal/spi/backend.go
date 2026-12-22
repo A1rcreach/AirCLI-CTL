@@ -110,6 +110,13 @@ type Vitals struct {
 	Running, Desired int
 }
 
+// PortReporter is an Observer that attributes actual host TCP listening ports
+// to an observed object using the object's observation and host socket
+// listeners. Per-runtime attribution lives exclusively in the backend.
+type PortReporter interface {
+	ObservedPorts(ref Ref, o Observation, listeners []Listener) []int
+}
+
 // HostPath is a host path an object uses: Kind is how (bind|volume|
 // hostPath), Detail which part of the object uses it ("container web").
 type HostPath struct {
@@ -135,6 +142,8 @@ type SystemdNative struct {
 	MainPID, NRestarts                                         uint32
 	ExecMainStatus                                             int32
 	CanReload                                                  bool
+	SocketUnits                                                []string
+	SocketPorts                                                []int
 }
 
 // Observation is one look at an object; Present=false: the runtime has

@@ -1,12 +1,12 @@
 package service
 
 import (
+	"fmt"
 	"bytes"
 	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,6 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dmon "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/monitor"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
@@ -155,7 +156,7 @@ func (m *Module) adoptDocker(c *module.Call, p *api.ServiceAdoptParams, ref api.
 		return nil, err
 	}
 	b := Binding{Name: p.Name, Origin: svc.OriginAdopted, Pinned: true, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, true)}
-	if c.Grant.Resource.Service != nil {
+	if serviceExists(c) {
 		rec, _, err := m.load(c.Ctx, p.Name)
 		if err != nil {
 			return nil, err
@@ -198,12 +199,14 @@ func (m *Module) create(c *module.Call) (any, error) {
 	if err := checkSpec(s, svc.OriginManaged, nil, ops); err != nil {
 		return nil, err
 	}
-	if c.Grant.Resource.Service != nil {
+	if serviceExists(c) {
 		return nil, fault.User(fault.Conflict, "err.detail.service.already_exists_use_service_updat", map[string]string{"service": fmt.Sprint(s.Name)}, "service %s already exists; use service update to change its contract", s.Name)
 	}
-	// An existing unit of the same name is only acceptable to an admin, who
-	// adopts it before install; install checks again either way.
-	if !c.Grant.Full() && s.Runtime.Systemd != nil {
+	// An existing unit of the same name is only acceptable to a caller
+	// authorized to adopt it before install; install checks again either way.
+	adoptRes := policy.WithAttrs(policy.Service, s.Name, factAttrs(svc.Proposed(s, svc.OriginManaged, nil, ops)))
+	canAdopt := m.CanAdopt != nil && m.CanAdopt(c.Ctx, c.Caller, adoptRes)
+	if !canAdopt && s.Runtime.Systemd != nil {
 		if err := m.unitFree(c.Ctx, s.Runtime.Systemd.Unit.Name); err != nil {
 			return nil, err
 		}
@@ -356,7 +359,7 @@ func (m *Module) register(c *module.Call) (any, error) {
 			return nil, err
 		}
 	}
-	if c.Grant.Resource.Service != nil {
+	if serviceExists(c) {
 		return nil, fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "service", "name": fmt.Sprint(p.Name)}, "service %s already exists", p.Name)
 	}
 	h, err := m.layout(c.Ctx)
@@ -508,7 +511,7 @@ func (m *Module) adoptUnit(c *module.Call, p *api.ServiceAdoptParams) (any, erro
 		return nil, fault.User(fault.NotFound, "err.detail.service.unit_does_not_exist", map[string]string{"unit": fmt.Sprint(unit)}, "unit %s does not exist", unit)
 	}
 	if why := cands.Candidates[i].Blocked; why.Key != "" {
-		return nil, fault.User(fault.SafetyCheck, "err.detail.service.unit_cannot_be_adopted", map[string]string{"unit": fmt.Sprint(unit)}, "unit %s cannot be adopted: %s", unit, why.Key)
+		return nil, fault.User(fault.SafetyCheck, "err.detail.service.unit_cannot_be_adopted", map[string]string{"unit": fmt.Sprint(unit)}, "unit %s cannot be adopted: %s", unit, why)
 	}
 	if err := m.unclaimed(c.Ctx, p.Ref, p.Name); err != nil {
 		return nil, err
@@ -538,5 +541,6 @@ func (m *Module) adoptContainer(c *module.Call, p *api.ServiceAdoptParams) (any,
 	if p.Ref.Kind != string(svc.RuntimeDocker) || p.Ref.Docker == nil || p.Ref.Docker.Name == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.service.container_adoption_names_docker_container", nil, "a container adoption names a docker container")
 	}
-	return m.adoptDocker(c, p, api.DockerRef{Name: p.Ref.Docker.Name, ID: p.Ref.Docker.ID}, "result.adopt.container")
+	return m.adoptDocker(c, p, api.DockerRef{Name: p.Ref.Docker.Name, ID: p.Ref.Docker.ID},
+		"service start, stop and restart act on it, service delete releases it (the container stays)")
 }

@@ -60,8 +60,8 @@ func typescript(doc Doc, fp string) []byte {
 	b.WriteString("}\n\nexport const ops = {\n")
 	for _, op := range ops {
 		o := doc.Ops[op]
-		fmt.Fprintf(&b, "  %q: { class: %q, effect: %q, confirm: %q, stream: %t, sensitive: %t, resource: { kind: %q, field: %q } },\n",
-			op, o.Class, o.Effect, o.Confirm, o.Stream, o.Sensitive, o.Resource.Kind, o.Resource.Field)
+		fmt.Fprintf(&b, "  %q: { class: %q, effect: %q, confirm: %q, stream: %t, sensitive: %t, node_local: %t, resource: { kind: %q, field: %q } },\n",
+			op, o.Class, o.Effect, o.Confirm, o.Stream, o.Sensitive, o.NodeLocal, o.Resource.Kind, o.Resource.Field)
 	}
 	b.WriteString("} as const;\n\n")
 	settings, _ := json.MarshalIndent(doc.Settings, "", "  ")

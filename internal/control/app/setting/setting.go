@@ -105,23 +105,25 @@ func (m *Module) Load(sets []ds.Set) error {
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	own := func(_ context.Context, s module.Caller, p any) (policy.Resource, error) {
-		return policy.Resource{Kind: policy.Setting, Name: paramKey(p), Owner: s.User}, nil
+		return policy.OwnedResource(policy.Setting, paramKey(p), s.User), nil
 	}
 	sys := func(_ context.Context, _ module.Caller, p any) (policy.Resource, error) {
-		return policy.Resource{Kind: policy.Setting, Name: paramKey(p)}, nil
+		return policy.NamedResource(policy.Setting, paramKey(p)), nil
 	}
+	self := policy.OpMeta{Mode: policy.ModeSelf}
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpSettingCatalog, Class: policy.Self, Effect: module.Read, Resource: own, Handler: m.catalogOp},
-		{Op: api.OpSettingShow, Class: policy.Self, Effect: module.Read, Resource: own, Handler: m.show},
-		{Op: api.OpSettingSet, Class: policy.Self, Effect: module.SelfService, Resource: own, Handler: m.set},
-		{Op: api.OpSettingReset, Class: policy.Self, Effect: module.SelfService, Resource: own, Handler: m.reset},
-		{Op: api.OpSettingSystemShow, Class: policy.AdminOnly, Effect: module.Read, Resource: sys, Handler: m.systemShow},
+		{Op: api.OpSettingCatalog, Meta: self, Effect: module.Read, Resource: own, Handler: m.catalogOp},
+		{Op: api.OpSettingShow, Meta: self, Effect: module.Read, Resource: own, Handler: m.show},
+		{Op: api.OpSettingSet, Meta: self, Effect: module.SelfService, Resource: own, Handler: m.set},
+		{Op: api.OpSettingReset, Meta: self, Effect: module.SelfService, Resource: own, Handler: m.reset},
+		{Op: api.OpSettingSystemShow, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.systemShow},
 		// loosening a system value or a policy weakens a defence (a lockout,
 		// a confirmation hold): critical-confirmed
-		{Op: api.OpSettingSystemSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.systemSet},
-		{Op: api.OpSettingLockSet, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.policySet},
-		{Op: api.OpSettingLockClear, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.policyClear},
-		{Op: api.OpSystemConfigShow, Class: policy.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.configShow},
+		{Op: api.OpSettingSystemSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.systemSet},
+		{Op: api.OpSettingLockSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.policySet},
+		{Op: api.OpSettingLockClear, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.policyClear},
+		{Op: api.OpSystemConfigShow, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.configShow},
 	}
 }
 

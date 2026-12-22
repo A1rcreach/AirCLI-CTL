@@ -1,5 +1,7 @@
 package api
 
+import "encoding/json"
+
 // Node operations: hub directory, join tokens, desired envelopes, sync and
 // cross-node restore. Inventory authority stays on each node; the hub
 // aggregates directory rows and orchestrates jobs.
@@ -39,7 +41,36 @@ const (
 
 	OpNodeWorkReport Op = "node.session.work.report"
 	OpNodeEnroll     Op = "node.enroll"
+	// OpNodeDescribe returns the class and facts of an operation on this
+	// node. Only the Hub asks, over the node tunnel, before it authorizes.
+	OpNodeDescribe Op = "node.describe"
 )
+
+// NodeDescribeAsk is one operation in a batch describe.
+type NodeDescribeAsk struct {
+	Op     Op              `json:"op"`
+	Params json.RawMessage `json:"params"`
+}
+
+// NodeDescribeParams asks this node for the facts of op, or of Many.
+type NodeDescribeParams struct {
+	Op     Op                `json:"op,omitempty"`
+	Params json.RawMessage   `json:"params,omitempty"`
+	Many   []NodeDescribeAsk `json:"many,omitempty"`
+}
+
+// NodeDescribeResult is the orthogonal metadata and facts of one operation on
+// this node. Many holds the batch answer, in the same order as the request.
+type NodeDescribeResult struct {
+	Meta      OpMeta               `json:"meta"`
+	Kind      string               `json:"kind"`
+	Name      string               `json:"name,omitempty"`
+	Owner     string               `json:"owner,omitempty"`
+	HostOwner string               `json:"host_owner,omitempty"`
+	Revision  int64                `json:"revision,omitempty"`
+	AttrSets  []map[string]string  `json:"attr_sets,omitempty"`
+	Many      []NodeDescribeResult `json:"many,omitempty"`
+}
 
 // NodeInfo is one directory row as the hub sees it (summary cache, not authority).
 type NodeInfo struct {

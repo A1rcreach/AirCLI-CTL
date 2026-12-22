@@ -93,6 +93,7 @@ func (s *Local) conn(ctx context.Context, c *net.UnixConn) {
 			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.ErrorText(api.CodeInvalid, api.Detail("err.detail.http.local_socket_fields"), "the local socket takes no token, channel or web confirmation")})
 			return
 		}
+		// node_id is accepted so the CLI --node flag can name the execution node.
 		alive := true
 		// a session operation reads its input frames off this connection
 		// and owns it: the connection closes when the session ends

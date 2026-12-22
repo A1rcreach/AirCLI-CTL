@@ -46,6 +46,7 @@ type Module struct {
 	Env      module.Env
 	Store    port.UnitOfWork[Repo]
 	Members  Members
+	Summary  func(ctx context.Context, caller module.Caller) (roles []string, admin bool, err error)
 	Channels []port.NotifyChannel
 	Log      *slog.Logger
 	// inflight stops this process from reclaiming its own in-flight delivery
@@ -64,14 +65,16 @@ func (m *Module) Name() string { return "notify" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	self := func(_ context.Context, s module.Caller, _ any) (policy.Resource, error) {
-		return policy.Resource{Kind: policy.Notification, Name: s.User, Owner: s.User}, nil
+		return policy.OwnedResource(policy.Notification, s.User, s.User), nil
 	}
+	selfMeta := policy.OpMeta{Mode: policy.ModeSelf}
+	ownMeta := policy.OpMeta{Mode: policy.ModeAuthorized, OwnerRelation: true}
 	return []module.OpDef{
-		{Op: api.OpNotifyList, Class: policy.Self, Effect: module.Read, Resource: self, Handler: m.list},
-		{Op: api.OpNotifyCount, Class: policy.Self, Effect: module.Read, Resource: self, Handler: m.count},
-		{Op: api.OpNotifyRead, Class: policy.OwnerOrAdmin, Effect: module.SelfService, Resource: self, Handler: m.mark(true)},
-		{Op: api.OpNotifyUnread, Class: policy.OwnerOrAdmin, Effect: module.SelfService, Resource: self, Handler: m.mark(false)},
-		{Op: api.OpNotifyReadAll, Class: policy.OwnerOrAdmin, Effect: module.SelfService, Resource: self, Handler: m.markAll},
+		{Op: api.OpNotifyList, Meta: selfMeta, Effect: module.Read, Resource: self, Handler: m.list},
+		{Op: api.OpNotifyCount, Meta: selfMeta, Effect: module.Read, Resource: self, Handler: m.count},
+		{Op: api.OpNotifyRead, Meta: ownMeta, Effect: module.SelfService, Resource: self, Handler: m.mark(true)},
+		{Op: api.OpNotifyUnread, Meta: ownMeta, Effect: module.SelfService, Resource: self, Handler: m.mark(false)},
+		{Op: api.OpNotifyReadAll, Meta: ownMeta, Effect: module.SelfService, Resource: self, Handler: m.markAll},
 	}
 }
 
@@ -283,16 +286,21 @@ func (m *Module) recipients(ctx context.Context, a dn.Audience) ([]port.Recipien
 	return out, nil
 }
 
-func reader(c *module.Call) port.NotifyReader {
-	return port.NotifyReader{User: c.Caller.User, Roles: c.Caller.Roles, Admin: c.Caller.Subject().Admin()}
+func (m *Module) reader(c *module.Call) port.NotifyReader {
+	var roles []string
+	var admin bool
+	if m.Summary != nil {
+		roles, admin, _ = m.Summary(c.Ctx, c.Caller)
+	}
+	return port.NotifyReader{User: c.Caller.User, Roles: roles, Admin: admin}
 }
 
 // Unread counts the subject's unread notifications (for whoami).
-func (in *Inbox) Unread(ctx context.Context, s module.Caller, admin bool) int64 {
+func (in *Inbox) Unread(ctx context.Context, s module.Caller, roles []string, admin bool) int64 {
 	var unread int64
 	_ = in.Store.Read(ctx, func(tx Repo) error {
 		var err error
-		_, unread, err = tx.CountNotifications(port.NotifyReader{User: s.User, Roles: s.Roles, Admin: admin})
+		_, unread, err = tx.CountNotifications(port.NotifyReader{User: s.User, Roles: roles, Admin: admin})
 		return err
 	})
 	return unread
@@ -321,8 +329,9 @@ func (m *Module) list(c *module.Call) (any, error) {
 		return nil, fault.User(fault.Invalid, "err.detail.notify.bad_topic", nil, "bad topic")
 	}
 	res := api.NotifyListResult{Notifications: []api.NotificationInfo{}}
+	r := m.reader(c)
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
-		vs, err := tx.ListNotifications(reader(c), f)
+		vs, err := tx.ListNotifications(r, f)
 		for _, v := range vs {
 			res.Notifications = append(res.Notifications, api.NotificationInfo{ID: v.ID, Topic: v.Topic, Severity: string(v.Severity),
 				Subject: v.Subject, Title: api.Text(v.Title), Body: api.Text(v.Body), Audience: audience(v.Audience), Count: v.Count,
@@ -335,9 +344,10 @@ func (m *Module) list(c *module.Call) (any, error) {
 
 func (m *Module) count(c *module.Call) (any, error) {
 	var res api.NotifyCountResult
+	r := m.reader(c)
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		var err error
-		res.Total, res.Unread, err = tx.CountNotifications(reader(c))
+		res.Total, res.Unread, err = tx.CountNotifications(r)
 		return err
 	})
 	return res, err
@@ -350,12 +360,13 @@ func (m *Module) mark(read bool) module.Handler {
 			return nil, fault.User(fault.Invalid, "err.detail.notify.give_1_500_notification_ids", nil, "give 1..500 notification ids")
 		}
 		var res api.NotifyMarkResult
+		r := m.reader(c)
 		err := m.Store.Write(c.Ctx, func(tx Repo) error {
 			var err error
 			if read {
-				res.Changed, err = tx.MarkRead(reader(c), p.IDs, m.Env.Now().Unix())
+				res.Changed, err = tx.MarkRead(r, p.IDs, m.Env.Now().Unix())
 			} else {
-				res.Changed, err = tx.MarkUnread(reader(c), p.IDs)
+				res.Changed, err = tx.MarkUnread(r, p.IDs)
 			}
 			return err
 		})
@@ -365,9 +376,10 @@ func (m *Module) mark(read bool) module.Handler {
 
 func (m *Module) markAll(c *module.Call) (any, error) {
 	var res api.NotifyMarkResult
+	r := m.reader(c)
 	err := m.Store.Write(c.Ctx, func(tx Repo) error {
 		var err error
-		res.Changed, err = tx.MarkAllRead(reader(c), m.Env.Now().Unix())
+		res.Changed, err = tx.MarkAllRead(r, m.Env.Now().Unix())
 		return err
 	})
 	return res, err

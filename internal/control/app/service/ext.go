@@ -12,23 +12,23 @@ import (
 )
 
 // extOps are the operations of the service-scope extensions, generated
-// from the operation contract (api.Extensions): a read is a public read
-// like service.logs (a raw one a service operation); a write is a service operation like service.restart
-// (standard confirmation), a high-danger one admin only (critical confirmation).
+// from the operation contract (api.Extensions). Every generated operation
+// is ModeAuthorized and belongs to the registered-service family, so a
+// service.* or service.ext.<runtime>.* grant may cover it. DangerHigh
+// selects held confirmation; it does not change grant matching.
 func (m *Module) extOps() []module.OpDef {
 	var out []module.OpDef
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
 	for _, d := range api.Extensions {
 		if d.PlanOnly || d.Scope != api.ExtScopeService {
 			continue
 		}
-		def := module.OpDef{Op: d.Op(), Class: policy.RoleRead, Effect: module.Read, Resource: m.resource, Handler: m.ext(d)}
+		def := module.OpDef{Op: d.Op(), Meta: auth, Effect: module.Read, Resource: m.resource, Handler: m.ext(d)}
 		switch {
-		case !d.Write() && d.Raw:
-			def.Class = policy.ServiceOp
 		case d.Write() && d.Danger == api.DangerHigh:
-			def.Class, def.Effect, def.Confirm = policy.AdminOnly, module.Write, api.ConfirmCritical
+			def.Effect, def.Confirm = module.Write, api.ConfirmCritical
 		case d.Write():
-			def.Class, def.Effect, def.Confirm = policy.ServiceOp, module.Write, api.ConfirmStandard
+			def.Effect, def.Confirm = module.Write, api.ConfirmStandard
 		}
 		out = append(out, def)
 	}

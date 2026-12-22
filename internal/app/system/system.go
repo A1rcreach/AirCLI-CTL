@@ -104,27 +104,29 @@ type LinkCA interface {
 // undone: a crashed install is committed if the package ended up
 // installed and rolled back (nothing to undo) otherwise.
 func (m *Module) Ops() []module.OpDef {
+	auth := access.OpMeta{Mode: access.ModeAuthorized}
+	internal := access.OpMeta{Mode: access.ModeInternal}
 	return []module.OpDef{
-		{Op: api.OpSystemHealth, Class: access.RoleRead, Effect: module.Read, Resource: module.NoResource, Handler: m.health},
-		{Op: api.OpSystemAgentSettings, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.daemonSettings},
+		{Op: api.OpSystemHealth, Meta: auth, Effect: module.Read, Resource: module.NoResource, Handler: m.health},
+		{Op: api.OpSystemAgentSettings, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.daemonSettings},
 		// the receipt commits before the restart, which follows the reply
 		// (a crash before the commit rolls back: nothing was restarted)
-		{Op: api.OpSystemControlRestart, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRestart,
+		{Op: api.OpSystemControlRestart, Meta: auth, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRestart,
 			Recover: journal.Recoverer{}},
 		// a master key rotation and its promotion roll back whole (the
 		// undo restores the key files and the drop-in, then reloads); the
 		// control service restarts only after the commit
-		{Op: api.OpSystemControlRekey, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRekey,
+		{Op: api.OpSystemControlRekey, Meta: auth, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRekey,
 			Recover: journal.Recoverer{}},
-		{Op: api.OpSystemControlRekeyPromote, Class: access.Internal, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRekeyPromote,
+		{Op: api.OpSystemControlRekeyPromote, Meta: internal, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.ctlRekeyPromote,
 			Recover: journal.Recoverer{}},
-		{Op: api.OpSystemChannelCerts, Class: access.Internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.channelCerts},
-		{Op: api.OpSystemCertKeygen, Class: access.Internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.certKeygen},
-		{Op: api.OpSystemCertPlace, Class: access.Internal, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.certPlace, Recover: placedRecoverer},
-		{Op: api.OpSystemCertPrune, Class: access.Internal, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.certPrune, Recover: placedRecoverer},
-		{Op: api.OpSystemRemoteVerify, Class: access.Internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteVerify},
-		{Op: api.OpPlanQuery, Class: access.AdminOnly, Effect: module.Read, Resource: module.SystemResource, Handler: m.planQuery},
-		{Op: api.OpAptInstall, Class: access.AdminOnly, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.apt,
+		{Op: api.OpSystemChannelCerts, Meta: internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.channelCerts},
+		{Op: api.OpSystemCertKeygen, Meta: internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.certKeygen},
+		{Op: api.OpSystemCertPlace, Meta: internal, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.certPlace, Recover: placedRecoverer},
+		{Op: api.OpSystemCertPrune, Meta: internal, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.certPrune, Recover: placedRecoverer},
+		{Op: api.OpSystemRemoteVerify, Meta: internal, Effect: module.Read, Resource: module.SystemResource, Handler: m.remoteVerify},
+		{Op: api.OpPlanQuery, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.planQuery},
+		{Op: api.OpAptInstall, Meta: auth, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.apt,
 			Recover: journal.Recoverer{Verify: func(ctx context.Context, op port.Operation) (bool, journal.Change, error) {
 				ok, err := m.Packages.Installed(ctx, op.Subject)
 				return err == nil && ok, journal.Change{}, err

@@ -178,7 +178,7 @@ func (p *Procs) Listeners() ([]spi.Listener, error) {
 	}
 	out := make([]spi.Listener, len(ls))
 	for i, l := range ls {
-		out[i] = spi.Listener{Port: l.Port, UID: l.UID, PID: l.PID, Unit: l.Unit}
+		out[i] = spi.Listener{Port: l.Port, UID: l.UID, PID: l.PID, Unit: l.Unit, Cgroup: l.Cgroup, Comm: l.Comm}
 	}
 	return out, nil
 }

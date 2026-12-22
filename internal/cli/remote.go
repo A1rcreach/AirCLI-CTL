@@ -78,10 +78,10 @@ func (e *env) socketFor(op api.Op) string {
 func (e *env) connect(op api.Op, withToken bool) (*apiclient.Client, apiclient.Envelope, error) {
 	if !e.remote.on() {
 		c, err := apiclient.Dial(e.socketFor(op))
-		return c, apiclient.Envelope{}, err
+		return c, apiclient.Envelope{NodeID: e.node}, err
 	}
 	c, err := e.remote.dial()
-	env := apiclient.Envelope{Via: ViaRemote}
+	env := apiclient.Envelope{Via: ViaRemote, NodeID: e.node}
 	if withToken {
 		env.Token = e.remote.token()
 		if env.Token == "" && c != nil {

@@ -1,0 +1,192 @@
+package dispatch
+
+import (
+	"fmt"
+	"context"
+	"encoding/json"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+func itemOpOf(def module.OpDef) api.Op {
+	if def.Items == nil || def.Items.Op == "" {
+		return def.Op
+	}
+	return def.Items.Op
+}
+
+func (d *Dispatcher) collectionRequest(op api.Op, res policy.Resource) bool {
+	def, ok := d.Ops[op]
+	return ok && def.Items.OpensCollection() && res.Name == ""
+}
+
+func (d *Dispatcher) decideReq(op api.Op, meta policy.OpMeta, res policy.Resource, nodeID string) authz.DecideRequest {
+	req := authz.DecideRequest{
+		Op:         op,
+		Meta:       meta,
+		Resource:   res,
+		NodeID:     nodeID,
+		NodeLocal:  op.NodeLocal(),
+		Collection: d.collectionRequest(op, res),
+	}
+	if req.Collection {
+		if def, ok := d.Ops[op]; ok && def.Items != nil {
+			itemOp := itemOpOf(def)
+			if itemOp != op {
+				req.ItemOp = itemOp
+				if itemDef, local := d.Ops[itemOp]; local {
+					req.ItemMeta = itemDef.Meta
+				} else {
+					req.ItemMeta = meta
+				}
+			}
+		}
+	}
+	return req
+}
+
+func (d *Dispatcher) decide(ctx context.Context, caller module.Caller, op api.Op, meta policy.OpMeta, res policy.Resource, nodeID string) (authz.Snapshot, policy.Decision) {
+	snap := d.PDP.Snapshot(ctx, caller)
+	dec, _ := snap.Decide(d.decideReq(op, meta, res, nodeID))
+	return snap, dec
+}
+
+// filterList drops list items the caller may not read using a single PDP
+// snapshot. Uses preloaded Facts when provided (0 extra DB txns), or a single
+// batched remote OpNodeDescribe when targeting a remote node.
+func (d *Dispatcher) filterList(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, meta policy.OpMeta, res any, grant module.Grant) (any, error) {
+	if def.Items == nil {
+		return res, nil
+	}
+	snap := d.PDP.Snapshot(ctx, caller)
+	out, err := d.filterOnce(ctx, caller, nodeID, snap, def, res)
+	if err != nil {
+		return nil, err
+	}
+	n, err := d.PDP.Revision(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if n == snap.Revision() && snap.Revision() == grant.Decision.Revision {
+		return out, nil
+	}
+	// Authorization changed during listing: re-authorize and re-filter once.
+	snap, dec := d.decide(ctx, caller, def.Op, meta, grant.Resource, nodeID)
+	if !dec.Allow {
+		return nil, fault.User(fault.Denied, "err.detail.dispatch.s_s", map[string]string{"value": fmt.Sprint(def.Op), "value2": fmt.Sprint(dec.Detail)}, "%s: %s", def.Op, dec.Detail)
+	}
+	out, err = d.filterOnce(ctx, caller, nodeID, snap, def, res)
+	if err != nil {
+		return nil, err
+	}
+	n, err = d.PDP.Revision(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if n != snap.Revision() {
+		return nil, fault.User(fault.Denied, "err.detail.dispatch.s_authorization_changed_while_listing", map[string]string{"value": fmt.Sprint(def.Op)}, "%s: authorization changed while listing", def.Op)
+	}
+	return out, nil
+}
+
+func (d *Dispatcher) filterOnce(ctx context.Context, caller module.Caller, nodeID string, snap authz.Snapshot, def module.OpDef, res any) (any, error) {
+	op := itemOpOf(def)
+	itemMeta := def.Meta
+	if itemDef, local := d.Ops[op]; local {
+		itemMeta = itemDef.Meta
+	}
+	keep := map[string]bool{}
+
+	// Fast path 1: batch-load authoritative resource facts (O(1) DB txns, fail-closed on error).
+	if def.Items.LoadFacts != nil && !d.isRemoteNode(op, nodeID) {
+		facts, err := def.Items.LoadFacts(ctx, res)
+		if err != nil {
+			return nil, err
+		}
+		for _, it := range facts {
+			dec, _ := snap.Decide(authz.DecideRequest{Op: op, Meta: itemMeta, Resource: it.Resource, NodeID: nodeID, NodeLocal: op.NodeLocal()})
+			if dec.Allow {
+				keep[it.Name] = true
+			}
+		}
+		return def.Items.Keep(res, func(name string) bool { return keep[name] }), nil
+	}
+
+	names := def.Items.Names(res)
+	if len(names) == 0 {
+		return def.Items.Keep(res, func(string) bool { return false }), nil
+	}
+
+	// Fast path 2: remote node list uses ONE batched OpNodeDescribe RPC instead of N RTTs.
+	if d.isRemoteNode(op, nodeID) {
+		spec, ok := api.Ops[op]
+		if ok && spec.Resource.Field != "" {
+			asks := make([]api.NodeDescribeAsk, 0, len(names))
+			for _, name := range names {
+				params, err := spec.Params(op, name)
+				if err != nil {
+					return nil, err
+				}
+				raw, _ := json.Marshal(params)
+				asks = append(asks, api.NodeDescribeAsk{Op: op, Params: raw})
+			}
+			described, err := d.remoteDescribeManySlice(ctx, caller, nodeID, asks)
+			if err != nil {
+				return nil, err
+			}
+			for i, name := range names {
+				if i >= len(described) {
+					continue
+				}
+				m, r, err := d.FactsOf(nodeID, op, described[i])
+				if err != nil {
+					return nil, err
+				}
+				dec, _ := snap.Decide(authz.DecideRequest{Op: op, Meta: m, Resource: r, NodeID: nodeID, NodeLocal: op.NodeLocal()})
+				if dec.Allow {
+					keep[name] = true
+				}
+			}
+			return def.Items.Keep(res, func(name string) bool { return keep[name] }), nil
+		}
+	}
+
+	// Fallback: resolve item resources locally (simple named/owned kinds require no DB txn).
+	for _, name := range names {
+		r, err := d.ItemResource(ctx, caller, nodeID, def, op, name)
+		if err != nil {
+			return nil, err
+		}
+		dec, _ := snap.Decide(authz.DecideRequest{Op: op, Meta: itemMeta, Resource: r, NodeID: nodeID, NodeLocal: op.NodeLocal()})
+		if dec.Allow {
+			keep[name] = true
+		}
+	}
+	return def.Items.Keep(res, func(name string) bool { return keep[name] }), nil
+}
+
+// ItemResource builds the policy.Resource for one named item of a list.
+func (d *Dispatcher) ItemResource(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, op api.Op, name string) (policy.Resource, error) {
+	spec, ok := api.Ops[op]
+	if ok && spec.Resource.Field != "" && !d.isRemoteNode(op, nodeID) {
+		params, err := spec.Params(op, name)
+		if err != nil {
+			return policy.Resource{}, err
+		}
+		raw, _ := json.Marshal(params)
+		_, res, err := d.Target(ctx, caller, nodeID, op, params, raw)
+		return res, err
+	}
+	kind := def.Items.Kind
+	if kind == "" && ok {
+		kind = string(spec.Resource.Of())
+	}
+	if def.Items.Owner {
+		return policy.OwnedResource(kind, name, name), nil
+	}
+	return policy.NamedResource(kind, name), nil
+}

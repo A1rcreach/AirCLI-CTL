@@ -213,6 +213,7 @@ const (
 	RuleClaimed = string(membership.Claimed)
 	RuleMember  = string(membership.Member)
 	RuleSplit   = string(membership.Split)
+	RuleTaken   = "taken"
 )
 
 // Item is the verdict of one object.
@@ -431,7 +432,7 @@ func Resolve(in Input) Resolution {
 		case strings.HasPrefix(it.Service, "airctl"):
 			it.Outcome, it.Reason = OutcomeSkipped, "service names starting with airctl are reserved"
 		case taken[it.Service]:
-			it.Outcome, it.Reason = OutcomeSkipped, "service name "+it.Service+" is taken by another service: adopt or register it under another name"
+			it.Outcome, it.Rule, it.Reason = OutcomeSkipped, RuleTaken, "service name "+it.Service+" is taken by another service: adopt or register it under another name"
 		case policyOf(in.Listings, it.Source).Mode == ModeAuto && it.StableAt == 0:
 			taken[it.Service] = true
 			p.Register = append(p.Register, *it)

@@ -15,10 +15,10 @@
 <!-- cli:begin -->
 | 命令 | 选项 | 说明 |
 |---|---|---|
-| `airctl access capabilities [flags]` |  | what you may do: the verdict of every operation on no particular resource |
-| `airctl access check OP[=RESOURCE]... [flags]` |  | whether you may run operations on resources (at most 200) |
-| `airctl access explain OP [RESOURCE] [flags]` | --account | show how policy decides an operation |
-| `airctl access grant create [flags]` | --account --dry-run --not-after --not-before --rules --source --yes | give an account a direct or temporary grant (admin) |
+| `airctl access capabilities [flags]` | --node | what you may do: the verdict of every operation on no particular resource |
+| `airctl access check OP[=RESOURCE]... [flags]` | --node | whether you may run operations on resources (at most 200) |
+| `airctl access explain OP [RESOURCE] [flags]` | --account --node | show how policy decides an operation |
+| `airctl access grant create [flags]` | --account --dry-run --not-after --not-before --role --rules --source --yes | give an account a role, direct, or temporary grant (admin) |
 | `airctl access grant list [flags]` | --account | grants of every account, or of one account (admin) |
 | `airctl access grant revoke ID [flags]` | --dry-run --yes | revoke a grant (admin) |
 | `airctl access role create NAME [flags]` | --note --rules --yes | create a custom role; --rules is its version 1 (admin) |
@@ -74,15 +74,20 @@
 | `airctl host-user show NAME [flags]` |  | show one user with keys |
 | `airctl host-user sudo grant NAME [flags]` | --yes | grant passwordless sudo (admin) |
 | `airctl host-user sudo revoke NAME [flags]` | --yes | revoke sudo (admin) |
+| `airctl identity account attr list NAME [flags]` |  | list the attributes of an account (admin) |
+| `airctl identity account attr set NAME KEY [flags]` | --value --yes | set an attribute of an account (admin) |
 | `airctl identity account bind NAME HOST [flags]` | --yes | bind a host account to an account (admin) |
-| `airctl identity account create NAME [--role ROLE]... [flags]` | --host --note --role --yes | create an account (admin) |
+| `airctl identity account create NAME [flags]` | --host --note --yes | create an account (admin) |
 | `airctl identity account delete NAME [flags]` | --yes | delete an account and end its sessions (admin) |
 | `airctl identity account disable NAME [flags]` | --yes | disable an account and end its sessions (admin) |
 | `airctl identity account enable NAME [flags]` | --yes | enable an account (admin) |
 | `airctl identity account list [flags]` |  | list accounts (admin) |
-| `airctl identity account role add NAME ROLE [flags]` | --dry-run --yes | assign a role to an account (admin) |
-| `airctl identity account role remove NAME ROLE [flags]` | --dry-run --yes | take a role from an account (admin) |
 | `airctl identity account unbind NAME [flags]` | --yes | remove an account's host binding (admin) |
+| `airctl identity group create NAME [flags]` | --note --yes | create an identity group (admin) |
+| `airctl identity group delete NAME [flags]` | --yes | delete an identity group (admin) |
+| `airctl identity group list [flags]` |  | list identity groups (admin) |
+| `airctl identity group member add GROUP ACCOUNT [flags]` | --yes | add an account to an identity group (admin) |
+| `airctl identity group member remove GROUP ACCOUNT [flags]` | --yes | remove an account from an identity group (admin) |
 | `airctl identity login ACCOUNT [flags]` | --from-stdin --totp | sign an account in on a remote control service (--remote) and keep its session token |
 | `airctl identity logout [flags]` |  | end the remote session (--remote) and forget its token |
 | `airctl identity passwd [ACCOUNT] [flags]` | --from-stdin | set an account password (argon2id; signs the account out everywhere) |

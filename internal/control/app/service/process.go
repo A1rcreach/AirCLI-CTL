@@ -75,7 +75,7 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 	run := svc.RunIdentity{User: snap.User, Group: snap.Group}
 	var next svc.Record
 	var apps svc.Grants
-	if c.Grant.Resource.Service != nil {
+	if serviceExists(c) {
 		rec, a, err := m.load(c.Ctx, p.Name)
 		if err != nil {
 			return nil, err
@@ -113,7 +113,7 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 	var notes []api.Text
 	if err := granted(next, apps, ops); err != nil {
 		if !p.DryRun {
-			if c.Grant.Resource.Service == nil {
+			if !serviceExists(c) {
 				return nil, fault.User(fault.Denied, "err.detail.service.create_with_this_contract_first_service", map[string]string{"name": fmt.Sprint(p.Name)}, "%v: create %s with this contract first (service create --from-file), grant it, then adopt the process into it", err, p.Name)
 			}
 			return nil, err

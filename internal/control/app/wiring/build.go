@@ -56,7 +56,6 @@ type Daemon interface {
 	dispatch.Daemon
 	setting.Daemon
 	feed.Source
-	policy.OpMetas
 	machine.Link
 	sshd.State
 	runtimes.Machine
@@ -186,15 +185,45 @@ func (a *App) Settle(ctx context.Context, upTo int64) (int, error) {
 	return open, err
 }
 
+// ControlCatalog holds the control-plane operation table and setting catalog
+// inspected by code generation (tools/apigen).
+type ControlCatalog struct {
+	Ops      map[api.Op]module.OpDef
+	Settings []api.SettingItem
+}
+
+// Inspect returns the control-plane metadata catalog for tools/apigen.
+// Unlike Build, it does not validate generated daemon contract classes in
+// api.Spec.Class because apigen itself generates internal/api/opclass_gen.go.
+func Inspect() (ControlCatalog, error) {
+	app, err := assemble(Deps{LoginDecoy: "apigen"}, false)
+	if err != nil {
+		return ControlCatalog{}, err
+	}
+	def := app.Dispatcher.Ops[api.OpSettingCatalog]
+	res, err := def.Handler(&module.Call{Ctx: context.Background(), Params: &api.SettingCatalogParams{}})
+	if err != nil {
+		return ControlCatalog{}, fmt.Errorf("setting catalog: %w", err)
+	}
+	return ControlCatalog{
+		Ops:      app.Dispatcher.Ops,
+		Settings: res.(api.SettingCatalogResult).Items,
+	}, nil
+}
+
 // Build assembles the control plane (the composition root of its use
 // cases; the control service's main and the test worlds both call it).
 func Build(d Deps) (*App, error) {
+	return assemble(d, true)
+}
+
+func assemble(d Deps, checkContractClasses bool) (*App, error) {
 	if d.LoginDecoy == "" {
 		return nil, errors.New("control plane: no login decoy hash (made at the start)")
 	}
 	env := module.Env{Clock: d.Clock, IDs: d.IDs}
 	challenges := &cert.Challenges{}
-	cls := &classes{daemon: d.Daemon}
+	cls := &classes{}
 	az := &authz.Policy{Store: View(d.Store, func(tx port.Tx) authz.Repo { return tx }), Clock: d.Clock, Metas: cls}
 	pol := &policy.Module{Env: env, Store: View(d.Store, func(tx port.Tx) policy.Repo { return tx }), Metas: cls, Authz: az}
 	set := &setting.Module{Env: env, Store: View(d.Store, func(tx port.Tx) setting.Repo { return tx }), CTL: d.CTL, Daemon: d.Daemon}
@@ -223,16 +252,7 @@ func Build(d Deps) (*App, error) {
 	pol.Events = evlog
 	disp := &dispatch.Dispatcher{PDP: az, Audit: log,
 		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly, Contract: contract.Fingerprint, Log: d.Log}
-	svcs := &service.Module{Env: env, Store: View(d.Store, func(tx port.Tx) service.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Requests: disp, Notifier: note,
-		CanAdopt: func(ctx context.Context, caller module.Caller, res dpolicy.Resource) bool {
-			dec, _ := az.Snapshot(ctx, caller).Decide(authz.DecideRequest{
-				Op:        api.OpServiceAdopt,
-				Meta:      dpolicy.OpMeta{Mode: dpolicy.ModeAuthorized, ExplicitOnly: true},
-				Resource:  res,
-				NodeLocal: api.OpServiceAdopt.NodeLocal(),
-			})
-			return dec.Allow
-		}}
+	svcs := &service.Module{Env: env, Store: View(d.Store, func(tx port.Tx) service.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Requests: disp, Notifier: note}
 	keys := &sshkey.Module{Env: env, Store: View(d.Store, func(tx port.Tx) sshkey.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog}
 	secrets := &secret.Module{Env: env, Store: View(d.Store, func(tx port.Tx) secret.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog,
 		Notifier: note, Redeliver: svcs}
@@ -240,24 +260,6 @@ func Build(d Deps) (*App, error) {
 	rec := &reconcile.Module{Env: env, Store: View(d.Store, func(tx port.Tx) reconcile.Repo { return tx }),
 		Services: reconcile.RecordServices{Records: svcs}, Machine: d.Daemon, Planner: planner, Requests: disp,
 		Notifier: note, Events: evlog, Values: set, Log: d.Log,
-		CanApply: func(ctx context.Context, caller module.Caller, res dpolicy.Resource) bool {
-			dec, _ := az.Snapshot(ctx, caller).Decide(authz.DecideRequest{
-				Op:        api.OpReconcileApply,
-				Meta:      dpolicy.OpMeta{Mode: dpolicy.ModeAuthorized},
-				Resource:  res,
-				NodeLocal: api.OpReconcileApply.NodeLocal(),
-			})
-			return dec.Allow
-		},
-		CanShow: func(ctx context.Context, caller module.Caller, res dpolicy.Resource) bool {
-			dec, _ := az.Snapshot(ctx, caller).Decide(authz.DecideRequest{
-				Op:        api.OpServiceShow,
-				Meta:      dpolicy.OpMeta{Mode: dpolicy.ModeAuthorized},
-				Resource:  res,
-				NodeLocal: api.OpServiceShow.NodeLocal(),
-			})
-			return dec.Allow
-		},
 		ServiceFacts: svcs.ServiceFacts}
 	certs := &cert.Module{Env: env, Store: View(d.Store, func(tx port.Tx) cert.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog,
 		ACME:     cert.ACME{Client: d.ACME, Directory: d.ACMEDirectory, Contact: d.ACMEContact, Sealer: d.Sealer, Challenges: challenges},
@@ -333,7 +335,7 @@ func Build(d Deps) (*App, error) {
 	if err := module.ValidateContracts(modules, controlContracts()); err != nil {
 		return nil, err
 	}
-	if err := complete(ops); err != nil {
+	if err := completeWith(ops, checkContractClasses); err != nil {
 		return nil, err
 	}
 	if err := set.Load(configured(id, ssoMod, pol, set, note, svcs, accts, keys, secrets, auditModule, rec, gw, mon, certs, pluginModule, disc)); err != nil {
@@ -343,8 +345,10 @@ func Build(d Deps) (*App, error) {
 	cls.ops = ops
 	pol.Fields = cls.Fields
 	disp.Services = svcs
+	disp.DropPlan = rec.Drop
 	router := nodeMod.Router()
 	disp.Node = router
+	nodeMod.DescribeFacts = disp.DescribeLocal
 	az.LocalNode = router.LocalID
 	nodeMod.Target = func(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (dpolicy.OpMeta, dpolicy.Resource, error) {
 		spec, ok := api.Ops[op]
@@ -357,7 +361,7 @@ func Build(d Deps) (*App, error) {
 				return dpolicy.OpMeta{}, dpolicy.Resource{}, err
 			}
 		}
-		return disp.Facts(ctx, caller, "", op, params, raw)
+		return disp.LoadLocal(ctx, caller, op, params, raw)
 	}
 	evlog.Subscribe(reconcile.BusinessKinds, rec.Trigger)
 	handlers := feed.Handlers(note, rec, mon)
@@ -384,8 +388,13 @@ func configured(mods ...module.Module) []ds.Set {
 // complete checks the control plane defines exactly the operations it
 // owns (api.Op.Control), each declaring its confirmation tier in its
 // definition only and loading NoResource exactly when the operation
-// table says it acts on nothing in particular.
+// table says it acts on nothing in particular, and that every daemon
+// operation carries a valid authorization class in api.Spec.Class.
 func complete(ops map[api.Op]module.OpDef) error {
+	return completeWith(ops, true)
+}
+
+func completeWith(ops map[api.Op]module.OpDef, checkContractClasses bool) error {
 	var problems []string
 	for op, spec := range api.Ops {
 		if _, ok := ops[op]; op.Control() && !ok {
@@ -394,11 +403,18 @@ func complete(ops map[api.Op]module.OpDef) error {
 		if op.Control() && spec.Result == nil {
 			problems = append(problems, "no result type: "+string(op))
 		}
+		if op.Control() && spec.Class.Mode != "" {
+			problems = append(problems, "control-plane op declares contract class: "+string(op))
+		}
 		if spec.Sensitive {
 			if _, err := api.RedactParams(op, spec.New()); err != nil {
 				problems = append(problems, "no sensitive projection: "+string(op))
 			}
 		}
+	}
+	if checkContractClasses {
+		_, classProblems := daemonClasses()
+		problems = append(problems, classProblems...)
 	}
 	for op, d := range ops {
 		if !op.Control() {

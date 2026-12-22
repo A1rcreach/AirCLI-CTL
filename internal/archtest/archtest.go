@@ -57,11 +57,10 @@ var thirdParty = map[string][]string{
 // constant): its own background code. No entry may make one, and no
 // package another's.
 var internalCallers = map[string]string{
-	"RenewPrincipal":      "internal/control/app/cert",
-	"ReconcilePrincipal":  "internal/control/app/reconcile",
-	"RotationPrincipal":   "internal/control/app/service",
-	"DiscoveryPrincipal":  "internal/control/app/discovery",
-	"NodeTunnelPrincipal": "internal/control/app/node",
+	"RenewPrincipal":     "internal/control/app/cert",
+	"ReconcilePrincipal": "internal/control/app/reconcile",
+	"RotationPrincipal":  "internal/control/app/service",
+	"DiscoveryPrincipal": "internal/control/app/discovery",
 }
 
 // credsOpeners may call spi.Creds.Open: the link CA (the host agent's own

@@ -243,7 +243,7 @@ func (h *Hosts) removeGroup(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	if g.GID < 1000 || g.GID >= 60000 {
+	if !validate.LoginUID(g.GID) {
 		return fault.User(fault.SafetyCheck, "err.detail.plan.group_gid_is_a_system_group", map[string]string{"group": fmt.Sprint(name), "gid": fmt.Sprint(g.GID)}, "group %s (gid %d) is a system group", name, g.GID)
 	}
 	users, err := h.Directory.Users()
@@ -266,7 +266,7 @@ func (h *Hosts) member(ctx context.Context, op *journal.Op, group string, p api.
 	if !machine.LoginUser(account.User(u)) && !(p.User == h.OpsUser && group != validate.SudoGroup) {
 		return fault.User(fault.SafetyCheck, "err.detail.plan.user_uid_login_account", map[string]string{"user": fmt.Sprint(p.User), "uid": fmt.Sprint(u.UID)}, "user %s (uid %d) is not a login account", p.User, u.UID)
 	}
-	if group == validate.SudoGroup && p.Present && u.Shell != validate.LoginShell {
+	if group == validate.SudoGroup && p.Present && !validate.LoginShellPath(u.Shell) {
 		return fault.User(fault.SafetyCheck, "err.detail.plan.user_cannot_log_in_no_sudo", map[string]string{"user": fmt.Sprint(p.User)}, "user %s cannot log in; no sudo", p.User)
 	}
 	if h.isMember(group, p.User) == p.Present {
@@ -291,7 +291,7 @@ func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name string, presen
 		if err != nil {
 			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "user", "name": fmt.Sprint(name)}, "user %s does not exist", name)
 		}
-		if !machine.LoginUser(account.User(u)) || u.Shell != validate.LoginShell {
+		if !machine.LoginUser(account.User(u)) || !validate.LoginShellPath(u.Shell) {
 			return fault.User(fault.SafetyCheck, "err.detail.plan.user_login_account_sudo", map[string]string{"user": fmt.Sprint(name)}, "user %s is not a login account; no sudo", name)
 		}
 	}

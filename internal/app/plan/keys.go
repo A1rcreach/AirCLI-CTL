@@ -107,7 +107,7 @@ func (k *Keys) user(name string) (spi.User, error) {
 	if err != nil {
 		return u, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "user", "name": fmt.Sprint(name)}, "user %s does not exist", name)
 	}
-	if u.UID == 0 || (u.UID < 1000 && name != k.OpsUser) {
+	if u.UID == 0 || (!validate.LoginUID(u.UID) && name != k.OpsUser) {
 		return u, fault.User(fault.SafetyCheck, "err.detail.host.keys_system_account_managed_aircreach", map[string]string{"account": fmt.Sprint(name)}, "keys of system account %s are not managed by AirCreach", name)
 	}
 	if u.Home == "" || !strings.HasPrefix(u.Home, "/") {

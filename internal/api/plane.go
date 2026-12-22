@@ -38,17 +38,39 @@ func (o Op) Control() bool {
 	return false
 }
 
-// nodeLocalPrefixes are the control-plane operations whose data lives on
-// the node that runs them. A remote NodeID forwards only these.
-var nodeLocalPrefixes = []string{"service.", "runtime.", "host_user.", "group.", "sshkey.", "secret.", "sshd.", "cert.", "reconcile."}
+// nodeLocalPrefixes are the NodeLocal control-plane prefixes from the
+// request model. Hub-global prefixes stay off this list.
+var nodeLocalPrefixes = []string{
+	"host_user.", "group.", "sshkey.", "sshd.", "service.", "runtime.",
+	"secret.", "gateway.", "reconcile.",
+}
+
+// nodeLocalNames are the NodeLocal control-plane operations named in full.
+var nodeLocalNames = map[Op]struct{}{
+	OpSystemStatus:              {},
+	OpSystemConfigShow:          {},
+	OpSystemEvents:              {},
+	OpSystemHealth:              {},
+	OpSystemControlRestart:      {},
+	OpSystemControlRekey:        {},
+	OpSystemControlRekeyPromote: {},
+	OpCertList:                  {},
+	OpCertShow:                  {},
+	OpCertImport:                {},
+	OpCertDelete:                {},
+	OpCertRenew:                 {},
+	OpCertACME:                  {},
+}
 
 // NodeLocal reports whether op executes on a node. Hub-global operations
-// ignore a remote NodeID and stay on the Hub.
+// ignore a remote NodeID and stay on the Hub. Control()==false ops are
+// always NodeLocal. access.* stays Hub-global; check items carry node_id
+// for the asked op.
 func (o Op) NodeLocal() bool {
-	if _, ok := hostExceptions[o]; ok {
+	if !o.Control() {
 		return true
 	}
-	if !o.Control() {
+	if _, ok := nodeLocalNames[o]; ok {
 		return true
 	}
 	for _, p := range nodeLocalPrefixes {
@@ -56,5 +78,5 @@ func (o Op) NodeLocal() bool {
 			return true
 		}
 	}
-	return o == OpSystemStatus || o == OpSystemConfigShow
+	return false
 }

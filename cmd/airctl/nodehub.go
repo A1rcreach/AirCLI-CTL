@@ -46,8 +46,9 @@ func serveNodeHub(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App,
 		}()
 		log.Info("node hub listening", "addr", cfg.NodeHub.Listen)
 	}
-	ctl.Node.LocalOp = ctl.Node.MakeLocalOp(ctl.Dispatcher.Dispatch)
-	ctl.Node.SessionStream = ctl.Node.MakeSessionStream(ctl.Dispatcher.Dispatch)
+	ctl.Node.LocalOp = ctl.Node.MakeLocalOp(ctl.Dispatcher.Execute)
+	ctl.Node.SessionStream = ctl.Node.MakeSessionStream(ctl.Dispatcher.Execute)
+	ctl.Node.DescribeFacts = ctl.Dispatcher.DescribeLocal
 	dial := func(ctx context.Context, endpoint, caPEM, certPEM, keyPEM string) (nodemod.SessionPeer, error) {
 		return ctlserver.DialNodeMux(ctx, endpoint, caPEM, certPEM, keyPEM, ids.Random{Clock: clock.System{}}.New)
 	}

@@ -109,7 +109,7 @@
 | `system.remote.verify` | internal |  | `{serial, common_name}` |
 <!-- ops:end -->
 
-另有两个主机代理内部操作只对控制服务内部通道开放、不进上表：`state.target`（返回某个主机代理操作的 `OpMeta` 与资源事实，供控制服务授权）、`state.meta`（列出全部主机代理操作的 `OpMeta`，供控制服务校验策略授权）。
+另有一个主机代理内部操作只对控制服务内部通道开放、不进上表：`state.target`（仅返回某个本机主机代理操作的资源事实，供 Hub `Decide`；class 统一取契约表 `api.Spec.Class`）。远端节点本地操作的事实走节点隧道 `StreamDescribe`。
 
 ### 控制面操作（ctl.sock，控制服务自己执行）
 
@@ -118,9 +118,9 @@
 <!-- ctl-ops:begin -->
 | op | 类别 | 效果 | params |
 |---|---|---|---|
-| `access.capabilities` | self |  | `{node}` |
+| `access.capabilities` | self |  | `{node_id}` |
 | `access.check` | self |  | `{items}` |
-| `access.explain` | authorized |  | `{account, op, resource, node}` |
+| `access.explain` | authorized |  | `{account, op, resource, node_id, params}` |
 | `access.grant.create` | authorized | 写 | `{account, source, role, rules, not_before, not_after, dry_run}` |
 | `access.grant.list` | authorized |  | `{account}` |
 | `access.grant.revoke` | authorized | 写 | `{id, dry_run}` |
@@ -168,7 +168,7 @@
 | `identity.account.attr.list` | authorized |  | `{name}` |
 | `identity.account.attr.set` | authorized | 写 | `{name, key, value}` |
 | `identity.account.bind` | authorized | 写 | `{name, host}` |
-| `identity.account.create` | authorized | 写 | `{name, host, note}` |
+| `identity.account.create` | authorized | 写 | `{name, note}` |
 | `identity.account.delete` | authorized | 写 | `{name}` |
 | `identity.account.disable` | authorized | 写 | `{name}` |
 | `identity.account.enable` | authorized | 写 | `{name}` |

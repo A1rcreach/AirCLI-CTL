@@ -33,6 +33,8 @@ type Module struct {
 	Tunnels *TunnelRegistry
 	// LocalOp executes OpRPC requests targeting this node in-process.
 	LocalOp LocalOpFunc
+	// DescribeFacts answers StreamDescribe: facts only, no Authorize.
+	DescribeFacts func(ctx context.Context, p api.NodeDescribeParams) (api.NodeDescribed, error)
 	// SessionStream handles inbound interactive StreamSession (0x04) connections.
 	SessionStream func(ctx context.Context, st net.Conn)
 	// Telemetry receives real-time telemetry frames pushed on StreamTelemetry (0x02).
@@ -109,7 +111,18 @@ func (m *Module) Router() *NodeRouter {
 			return id
 		},
 		Tunnels: m.Registry(),
-		Local:   m.LocalOp,
+		Local: func(ctx context.Context, req api.Request, send func(api.Response) bool) api.Response {
+			if m.LocalOp == nil {
+				return api.Response{ID: req.ID, Error: api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "local dispatcher unavailable")}
+			}
+			return m.LocalOp(ctx, req, send)
+		},
+		LocalDescribe: func(ctx context.Context, p api.NodeDescribeParams) (api.NodeDescribed, error) {
+			if m.DescribeFacts == nil {
+				return api.NodeDescribed{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_describe_is_not_wired"), "node describe is not wired")
+			}
+			return m.DescribeFacts(ctx, p)
+		},
 	}
 }
 
@@ -170,29 +183,10 @@ func (m *Module) Ops() []module.OpDef {
 
 func (m *Module) describe(c *module.Call) (any, error) {
 	p := c.Params.(*api.NodeDescribeParams)
-	if m.Target == nil {
+	if m.DescribeFacts == nil {
 		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_describe_is_not_wired"), "node describe is not wired")
 	}
-	one := func(op api.Op, raw json.RawMessage) (api.NodeDescribeResult, error) {
-		meta, res, err := m.Target(c.Ctx, c.Caller, op, raw)
-		if err != nil {
-			return api.NodeDescribeResult{}, err
-		}
-		wireMeta := api.OpMeta{Mode: meta.Mode.String(), OwnerRelation: meta.OwnerRelation, ExplicitOnly: meta.ExplicitOnly}
-		return api.NodeDescribeResult{Meta: wireMeta, Kind: res.Kind, Name: res.Name, Owner: res.Owner, HostOwner: res.HostOwner, Revision: res.Revision, AttrSets: res.AttrSets}, nil
-	}
-	if len(p.Many) > 0 {
-		out := api.NodeDescribeResult{Many: make([]api.NodeDescribeResult, 0, len(p.Many))}
-		for _, ask := range p.Many {
-			item, err := one(ask.Op, ask.Params)
-			if err != nil {
-				return nil, err
-			}
-			out.Many = append(out.Many, item)
-		}
-		return out, nil
-	}
-	return one(p.Op, p.Params)
+	return m.DescribeFacts(c.Ctx, *p)
 }
 
 type idReader struct {

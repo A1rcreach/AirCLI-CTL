@@ -77,8 +77,8 @@ func linkDial(t *testing.T, bundle []byte) (*apiclient.Client, bool) {
 
 func linkAlive(c *apiclient.Client) bool {
 	var out json.RawMessage
-	// state.meta: a daemon operation only the CTL link may call
-	return c.Call(api.OpStateMeta, api.Empty{}, &out) == nil
+	// state.host: an internal daemon operation only the CTL link (or root) may call
+	return c.Call(api.OpStateHost, api.Empty{}, &out) == nil
 }
 
 // The mutual TLS link's credential: the bundle the host agent's link CA

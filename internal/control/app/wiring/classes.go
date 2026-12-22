@@ -2,32 +2,47 @@ package wiring
 
 import (
 	"context"
-	"maps"
+	"fmt"
+	"sort"
+	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/policy"
 	dpolicy "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 )
 
-// classes adapts host-agent class labels and control-plane OpDefs into the
-// orthogonal policy.OpMeta table consumed by the sole PDP (app/authz) and
-// policy management (app/policy).
+// classes builds the authorization metadata table from the control-plane
+// operation table and the daemon classes written into api.Spec.Class.
+// It fails closed if any non-control operation lacks a valid contract class.
 type classes struct {
-	daemon policy.OpMetas
-	ops    map[api.Op]module.OpDef
+	ops map[api.Op]module.OpDef
 }
 
-func (c *classes) OpMetas(ctx context.Context) (map[string]dpolicy.OpMeta, error) {
-	var out map[string]dpolicy.OpMeta
-	if c.daemon != nil {
-		d, err := c.daemon.OpMetas(ctx)
-		if err != nil {
-			return nil, err
+// daemonClasses parses api.Spec.Class for every non-control-plane operation
+// and reports every missing or invalid entry. Both Build startup validation
+// and runtime OpMetas share this single source of truth.
+func daemonClasses() (map[string]dpolicy.OpMeta, []string) {
+	out := make(map[string]dpolicy.OpMeta, len(api.Ops))
+	var problems []string
+	for op, spec := range api.Ops {
+		if op.Control() {
+			continue
 		}
-		out = maps.Clone(d)
-	} else {
-		out = map[string]dpolicy.OpMeta{}
+		meta, ok := module.OpMetaOf(spec.Class)
+		if !ok {
+			problems = append(problems, fmt.Sprintf("daemon op has missing or invalid contract class %q: %s", spec.Class.Mode, op))
+			continue
+		}
+		out[string(op)] = meta
+	}
+	return out, problems
+}
+
+func (c *classes) OpMetas(context.Context) (map[string]dpolicy.OpMeta, error) {
+	out, problems := daemonClasses()
+	if len(problems) > 0 {
+		sort.Strings(problems)
+		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), strings.Join(problems, "; "))
 	}
 	for op, def := range c.ops {
 		out[string(op)] = def.Meta

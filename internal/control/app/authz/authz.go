@@ -198,7 +198,7 @@ func loadSnapshotTx(r Repo, c module.Caller, metas map[string]policy.OpMeta, now
 	if err != nil {
 		return Snapshot{}, err
 	}
-	s := policy.Subject{User: c.User, Host: c.Host}
+	s := policy.Subject{User: c.User}
 	if s.User == did.Root {
 		s.Root = true
 		return Snapshot{subject: s, revision: rev, now: now, via: c.Via, tokenScopes: c.TokenScopes, localNodeID: localNode}, nil
@@ -496,10 +496,6 @@ var internalOps = map[string]struct {
 }
 
 func internal(principal string, op api.Op) (policy.Decision, []policy.Step) {
-	if principal == module.NodeTunnelPrincipal {
-		why := principal + " runs " + string(op)
-		return policy.Decision{Allow: true, Rule: "internal/" + principal, Detail: why, ReasonCode: policy.ReasonRole, Roles: []string{}, Fields: policy.AllFields()}, []policy.Step{policy.NewStep("trace.internal_allowed", "principal", principal, "op", string(op))}
-	}
 	if a, ok := internalOps[principal]; ok && a.op == op {
 		why := principal + " runs " + string(op)
 		return policy.Decision{Allow: true, Rule: "internal/" + principal, Detail: why, ReasonCode: a.code, Roles: []string{}, Fields: policy.AllFields()}, []policy.Step{policy.NewStep("trace.internal_allowed", "principal", principal, "op", string(op))}

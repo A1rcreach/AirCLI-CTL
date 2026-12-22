@@ -248,14 +248,13 @@ func (m *Module) RenewNodeCert(ctx context.Context, nodeID, pubHex string) (Cert
 	return out, err
 }
 
-// MakeLocalOp binds a control dispatcher into a LocalOpFunc using NodeTunnelPrincipal.
-// The tunnel admits the request; Dispatch runs the handler as Acting.
-func (m *Module) MakeLocalOp(dispatch func(context.Context, module.Caller, string, api.Request, func(api.Response) bool)) LocalOpFunc {
+// MakeLocalOp binds Spoke Execute into a LocalOpFunc. The tunnel admits
+// the request; Execute runs the handler under Acting.Control.
+func (m *Module) MakeLocalOp(execute func(context.Context, string, api.Request, func(api.Response) bool)) LocalOpFunc {
 	return func(opCtx context.Context, req api.Request, send func(api.Response) bool) api.Response {
 		var final api.Response
-		caller := module.InternalCaller(module.NodeTunnelPrincipal)
 		id := m.Env.IDs.New()
-		dispatch(opCtx, caller, id, req, func(r api.Response) bool {
+		execute(opCtx, id, req, func(r api.Response) bool {
 			if r.More {
 				return send(r)
 			}
@@ -266,9 +265,8 @@ func (m *Module) MakeLocalOp(dispatch func(context.Context, module.Caller, strin
 	}
 }
 
-// MakeSessionStream binds a control dispatcher into a StreamSession (0x04) handler
-// on the Spoke using NodeTunnelPrincipal.
-func (m *Module) MakeSessionStream(dispatch func(context.Context, module.Caller, string, api.Request, func(api.Response) bool)) func(context.Context, net.Conn) {
+// MakeSessionStream binds Spoke Execute into a StreamSession (0x04) handler.
+func (m *Module) MakeSessionStream(execute func(context.Context, string, api.Request, func(api.Response) bool)) func(context.Context, net.Conn) {
 	return func(ctx context.Context, st net.Conn) {
 		raw, err := api.ReadFrame(st)
 		if err != nil {
@@ -280,8 +278,7 @@ func (m *Module) MakeSessionStream(dispatch func(context.Context, module.Caller,
 			return
 		}
 		rctx := module.WithInbound(ctx, func() ([]byte, error) { return api.ReadFrame(st) })
-		caller := module.InternalCaller(module.NodeTunnelPrincipal)
-		dispatch(rctx, caller, m.Env.IDs.New(), req, func(r api.Response) bool {
+		execute(rctx, m.Env.IDs.New(), req, func(r api.Response) bool {
 			return api.WriteFrame(st, r) == nil
 		})
 	}

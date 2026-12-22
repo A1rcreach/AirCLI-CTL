@@ -190,6 +190,26 @@ func TestCTLSchemaRecordsKeyID(t *testing.T) {
 	}
 }
 
+// A ctl.db stamped 2 is refused: the current stamp is 3.
+func TestCTLSchema2Refused(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "airctl")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "ctl.db")
+	s, err := Open(path, "k1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`PRAGMA user_version = 2`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if _, err := Open(path, "k1"); err == nil {
+		t.Fatal("schema stamp 2 was opened")
+	}
+}
+
 // The database refuses a directory or file others can read.
 func TestCTLDatabasePrivate(t *testing.T) {
 	open := filepath.Join(t.TempDir(), "open")

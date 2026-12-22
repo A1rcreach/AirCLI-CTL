@@ -13,11 +13,11 @@ import (
 	"errors"
 	"fmt"
 	"sort"
-	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/authkeys"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	acct "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -61,27 +61,25 @@ type Module struct {
 // Name is the module name.
 func (m *Module) Name() string { return "sshkey" }
 
-// Ops is the module's operation table. Key operations are about the keys
-// of one user: the resource owner is that user (the caller's host user
-// when the request names nobody).
+// Ops is the module's operation table. Every sshkey operation is
+// admin-only and must name the user.
 func (m *Module) Ops() []module.OpDef {
-	own := policy.OpMeta{Mode: policy.ModeAuthorized, OwnerRelation: true}
-	auth := policy.OpMeta{Mode: policy.ModeAuthorized}
+	auth := policy.OpMeta{Mode: policy.ModeAuthorized, ExplicitOnly: true}
 	w := module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
-		{Op: api.OpSSHKeyList, Meta: own, Effect: module.Read, Resource: owner, Handler: m.list},
-		{Op: api.OpSSHKeyAdd, Meta: own, Effect: w, Confirm: standard, Resource: owner, Handler: m.add},
-		{Op: api.OpSSHKeyDisable, Meta: own, Effect: w, Confirm: standard, Resource: owner, Handler: m.toggle(api.OpSSHKeyDisable)},
-		{Op: api.OpSSHKeyEnable, Meta: own, Effect: w, Confirm: standard, Resource: owner, Handler: m.toggle(api.OpSSHKeyEnable)},
-		{Op: api.OpSSHKeyRevoke, Meta: own, Effect: w, Confirm: critical, Resource: owner, Handler: m.toggle(api.OpSSHKeyRevoke)},
-		{Op: api.OpSSHKeyRotate, Meta: own, Effect: w, Confirm: standard, Resource: owner, Handler: m.rotate},
+		{Op: api.OpSSHKeyList, Meta: auth, Effect: module.Read, Resource: owner, Handler: m.list},
+		{Op: api.OpSSHKeyAdd, Meta: auth, Effect: w, Confirm: standard, Resource: owner, Handler: m.add},
+		{Op: api.OpSSHKeyDisable, Meta: auth, Effect: w, Confirm: standard, Resource: owner, Handler: m.toggle(api.OpSSHKeyDisable)},
+		{Op: api.OpSSHKeyEnable, Meta: auth, Effect: w, Confirm: standard, Resource: owner, Handler: m.toggle(api.OpSSHKeyEnable)},
+		{Op: api.OpSSHKeyRevoke, Meta: auth, Effect: w, Confirm: critical, Resource: owner, Handler: m.toggle(api.OpSSHKeyRevoke)},
+		{Op: api.OpSSHKeyRotate, Meta: auth, Effect: w, Confirm: standard, Resource: owner, Handler: m.rotate},
 		{Op: api.OpSSHKeyGenerate, Meta: auth, Effect: w, Confirm: standard, Resource: owner, Handler: m.generate},
 		{Op: api.OpSSHKeyPrune, Meta: auth, Effect: w, Confirm: standard, Resource: owner, Handler: m.cleanup},
 	}
 }
 
-func owner(_ context.Context, caller module.Caller, params any) (policy.Resource, error) {
+func owner(_ context.Context, _ module.Caller, params any) (policy.Resource, error) {
 	var name string
 	switch p := params.(type) {
 	case *api.SSHKeyListParams:
@@ -97,20 +95,16 @@ func owner(_ context.Context, caller module.Caller, params any) (policy.Resource
 	case *api.UserParams:
 		name = p.User
 	}
-	if name == "" {
-		name = caller.Host
-	}
-	return policy.HostOwnedResource(policy.SSHKey, name, name), nil
+	return policy.NamedResource(policy.SSHKey, name), nil
 }
 
-// target checks that airctl manages the keys of a user: a login user
-// (uid ≥ 1000, or the ops user) with an absolute home.
+// target checks CanKeys of the named user.
 func (m *Module) target(ctx context.Context, name string) error {
+	if name == "" {
+		return fault.User(fault.Invalid, "err.detail.host.bound_host_account_name_user", map[string]string{"name": ""}, "name the user")
+	}
 	if err := validate.UserName(name, "user"); err != nil {
 		return err
-	}
-	if validate.ReservedUsers[name] {
-		return fault.User(fault.Denied, "err.detail.host.keys_managed_aircreach", map[string]string{"value": fmt.Sprint(name)}, "keys of %s are not managed by AirCreach", name)
 	}
 	acc, err := m.Machine.Accounts(ctx)
 	if err != nil {
@@ -120,15 +114,21 @@ func (m *Module) target(ctx context.Context, name string) error {
 	if err != nil {
 		return err
 	}
-	for _, u := range acc.Users {
+	users, _ := module.MapAccounts(acc)
+	lay := acct.Layout{OpsUser: h.OpsUser, OpsGroup: h.OpsGroup}
+	for _, u := range users {
 		if u.Name != name {
 			continue
 		}
-		if u.UID == 0 || (u.UID < 1000 && name != h.OpsUser) {
+		view := acct.ViewUser(u, acct.Origin{}, lay)
+		if !view.CanKeys {
+			if view.KeysDeny == acct.DenyNoHome {
+				return fault.User(fault.SafetyCheck, "err.detail.host.user_has_no_absolute_home_directory", map[string]string{"user": fmt.Sprint(name)}, "user %s has no absolute home directory", name)
+			}
+			if view.Deny == acct.DenyReserved || view.Deny == acct.DenyOps {
+				return fault.User(fault.Denied, "err.detail.host.keys_managed_aircreach", map[string]string{"value": fmt.Sprint(name)}, "keys of %s are not managed by AirCreach", name)
+			}
 			return fault.User(fault.Denied, "err.detail.host.keys_system_account_managed_aircreach", map[string]string{"account": fmt.Sprint(name)}, "keys of system account %s are not managed by AirCreach", name)
-		}
-		if !strings.HasPrefix(u.Home, "/") {
-			return fault.User(fault.SafetyCheck, "err.detail.host.user_has_no_absolute_home_directory", map[string]string{"user": fmt.Sprint(name)}, "user %s has no absolute home directory", name)
 		}
 		return nil
 	}
@@ -224,10 +224,7 @@ func (m *Module) Describe(ctx context.Context, user string) ([]api.SSHKeyInfo, e
 func (m *Module) list(c *module.Call) (any, error) {
 	name := c.Params.(*api.SSHKeyListParams).User
 	if name == "" {
-		name = c.Caller.Host
-	}
-	if name == "" {
-		return nil, fault.User(fault.Invalid, "err.detail.host.bound_host_account_name_user", map[string]string{"name": fmt.Sprint(c.Caller.User)}, "%s is bound to no host account: name the user", c.Caller.User)
+		return nil, fault.User(fault.Invalid, "err.detail.host.bound_host_account_name_user", map[string]string{"name": fmt.Sprint(c.Caller.User)}, "%s: name the user", c.Caller.User)
 	}
 	if err := m.target(c.Ctx, name); err != nil {
 		return nil, err

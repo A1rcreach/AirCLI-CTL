@@ -14,7 +14,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dmon "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
@@ -204,9 +203,7 @@ func (m *Module) create(c *module.Call) (any, error) {
 	}
 	// An existing unit of the same name is only acceptable to a caller
 	// authorized to adopt it before install; install checks again either way.
-	adoptRes := policy.WithAttrs(policy.Service, s.Name, factAttrs(svc.Proposed(s, svc.OriginManaged, nil, ops)))
-	canAdopt := m.CanAdopt != nil && m.CanAdopt(c.Ctx, c.Caller, adoptRes)
-	if !canAdopt && s.Runtime.Systemd != nil {
+	if !c.Grant.Hub.Adopt && s.Runtime.Systemd != nil {
 		if err := m.unitFree(c.Ctx, s.Runtime.Systemd.Unit.Name); err != nil {
 			return nil, err
 		}

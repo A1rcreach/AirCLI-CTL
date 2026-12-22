@@ -280,7 +280,7 @@ func TestCR_CTLAccountCrash(t *testing.T) {
 	const name = "crctl"
 	managed := func(t *testing.T) bool {
 		r := as("adm1", "host-user", "show", name)
-		return r.Code == 0 && decode[api.UserInfo](t, r).Managed
+		return r.Code == 0 && decode[api.UserInfo](t, r).Manageable
 	}
 	withCrashCTL(t, func() {
 		defer q("host-user", "delete", name)

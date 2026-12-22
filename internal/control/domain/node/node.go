@@ -23,6 +23,7 @@ const (
 	StreamOpRPC     StreamKind = 0x03
 	StreamSession   StreamKind = 0x04
 	StreamBlob      StreamKind = 0x05
+	StreamDescribe  StreamKind = 0x06
 )
 
 // String returns a human-readable label for k.
@@ -38,6 +39,8 @@ func (k StreamKind) String() string {
 		return "session"
 	case StreamBlob:
 		return "blob"
+	case StreamDescribe:
+		return "describe"
 	default:
 		return fmt.Sprintf("unknown(0x%02x)", byte(k))
 	}

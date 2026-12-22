@@ -16,7 +16,7 @@ func TestSchemaDocMatchesDDL(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := string(raw)
+	s := strings.ReplaceAll(string(raw), "\r\n", "\n")
 	const start, end = "<!-- schema:ctl:begin -->\n", "<!-- schema:ctl:end -->"
 	i, j := strings.Index(s, start), strings.Index(s, end)
 	if i < 0 || j < i {

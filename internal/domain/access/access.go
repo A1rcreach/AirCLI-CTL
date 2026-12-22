@@ -76,12 +76,10 @@ const (
 // Resource are the facts policy may look at, loaded by the operation's
 // resource loader in one read transaction before evaluation.
 type Resource struct {
-	Kind  ResourceKind
-	Name  string
-	Owner string // account/notification: the owning account
-	// HostOwner is the host user owning a host resource (host user, SSH key).
-	HostOwner string
-	Revision  int64 // revision seen at authorization; writes CAS against it
+	Kind     ResourceKind
+	Name     string
+	Owner    string // account/notification: the owning account
+	Revision int64  // revision seen at authorization; writes CAS against it
 }
 
 // Target names the resource as the audit records it: "kind:name", the

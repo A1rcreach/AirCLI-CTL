@@ -1,6 +1,6 @@
 ﻿# 部署时手动迁移清单（Python 版 → Go 版）
 
-Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文件。本清单只是操作说明：维护窗口里由管理员按步骤手动迁移。步骤中凡是能用 `airctl` 命令完成的都用命令（走授权、journal 和审计链）；只有少数"把已有对象登记为 airctl 管理"的动作没有命令，用 `sqlite3` 在主机代理停止时直接写库，并在之后补一条审计锚点。
+Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文件。本清单只是操作说明：维护窗口里由管理员按步骤手动迁移。步骤中凡是能用 `airctl` 命令完成的都用命令（走授权、journal 和审计链）。主机用户与组按该节点现场直管，已有普通登录用户无需登记即可管。
 
 > 前提：服务器 systemd ≥ 255；已备份整个 `/aircreach/.system/state`、`/aircreach/inventory`、`/etc/sudoers.d`、`/etc/systemd/system/airctl-broker*`。全程以 root 执行。库 schema 核 stamp `1` 并比对当前 `sqlite_master`，戳不符或结构漂移即拒绝打开，不做自动改表（早期开发阶段历史记录见 `docs/archive/dev-migrations.md`）。
 
@@ -10,9 +10,9 @@ Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文�
 |---|---|---|---|
 | `/aircreach/inventory/installs.json` → `services[]` | 服务清单（name/kind/type/spec/status） | 表 `services` | 按服务类型逐个用命令重建，见 §3 |
 | `/aircreach/.system/state/approvals.json` → `run_as` / `sandbox` | 运行身份、沙箱例外批准 | 表 `service_grants`（绑定 spec 摘要） | 重建服务后重新 `service run-as grant NAME --user U --group G --reason …`（`--user`/`--group` 必须与契约的运行身份一致）/ `sandbox grant NAME --reason …`（旧批准绑定的是旧 spec，不能沿用） |
-| `/aircreach/.system/state/policy.json` | 管理组 / 管理用户 | 无（管理员是持有内置角色 `admin` 的账号） | 为每个管理员 `airctl identity account create NAME --role admin --host 主机账号`（root 本身无需账号） |
-| （旧版无对应：任何本地用户都能操作普通服务） | 谁能操作哪些服务 | 表 `access_roles`、`access_role_versions`（在控制服务的 ctl.db；只预置内置 `admin` 与 `member`） | 先 `airctl access role create R --rules FILE`（规则 JSON），再 `airctl identity account create NAME --role R --role member --host 主机账号`，见 §3.1 |
-| `/aircreach/.system/state/groups.json` | airctl 建的组（允许加减成员） | 表 `host_groups`（控制服务的 ctl.db） | 组已存在于 /etc/group，只需登记，见 §4 |
+| `/aircreach/.system/state/policy.json` | 管理组 / 管理用户 | 无（管理员是持有内置角色 `admin` 的账号） | 为每个管理员 `airctl identity account create NAME --role admin`（root 本身无需账号）。本机 CLI 认人如需绑定，另用 `airctl identity account bind NAME HOST` |
+| （旧版无对应：任何本地用户都能操作普通服务） | 谁能操作哪些服务 | 表 `access_roles`、`access_role_versions`（在控制服务的 ctl.db；只预置内置 `admin` 与 `member`） | 先 `airctl access role create R --rules FILE`（规则 JSON），再 `airctl identity account create NAME --role R --role member`，见 §3.1 |
+| `/aircreach/.system/state/groups.json` | airctl 建的组（允许加减成员） | 该节点现场 `/etc/group` | 组已存在即可直管，不必写库登记 |
 | `/aircreach/.system/state/unit-backups.json` + `state/backups/<b>/<unit>.orig` | 收编外部 unit 时的原文备份 | 无对应表（新版收编时自己备份） | 先在旧版 `restore` 回原文，再在新版 `service adopt` 重新收编，见 §3 |
 | 旧 spec / 旧 unit 里的明文 token、密码 | 服务密钥 | 表 `secrets`、`secret_versions`、`secret_bindings` + `<root>/.airctl/secrets/services/<name>/<N>.cred`（systemd-creds 加密，0600 root） | 不迁移明文：`airctl secret set`（能换新值的先换新值，如 komari-agent），见 §3 与 §3.2 |
 | `/aircreach/.system/state/keys/<b>/id_ed25519` | 生成后暂存的私钥 | `<root>/.airctl/secrets/keys/<user>/` | 不迁移：确认私钥已交付后删除；需要的话新版 `sshkey generate` 重新生成 |
@@ -84,19 +84,11 @@ komari-agent 从 1.1.33 起支持环境变量 `AGENT_TOKEN`（也支持 JSON 配
 2. 浏览器查看：通过控制服务托管的网页控制台访问（域名与网关配置详见网关章节）。
 3. 外发通道在控制服务配置 `<root>/.airctl/etc/ctl-service.json` 中配置：当前支持 `webhooks` 外发告警通道；`email` 通道尚未实现，未启用时请保持为空。
 
-## 4. 没有命令的登记动作（直接写库）
+## 4. 主机用户与托管密钥
 
-只有这些动作需要直接写库：把**已经在操作系统里的**组/用户登记为 airctl 管理（`host-user create` / `group create` 会在机器上新建账号，已有的账号不能用这两条）。账号、角色和权限都有命令，不要直接写 `identity_accounts` / `access_roles` / `access_role_versions` / `access_assignments` 表。
+已有普通登录用户无需登记即可管。没有 `host_users` 记录也可以删除现场可管的机器账号。不要直接写 `host_users` / `host_groups` / `identity_accounts` / `access_roles` / `access_role_versions` / `access_assignments` 表。
 
-1. 停控制服务和主机代理：`systemctl stop airctl.service airctld.socket airctld.service`
-2. 备份：`cp /aircreach/.airctl/data/control/ctl.db /root/migration/ctl.db.before-manual`
-3. 按需执行（`sqlite3 /aircreach/.airctl/data/control/ctl.db`）：
-   - 组（来自 groups.json，组必须已在 /etc/group）：`INSERT INTO host_groups(name, created_at) VALUES('''<组>'', strftime('''%s''',''now''));`
-   - 旧版创建的登录用户 / bot（bot = bots 组成员）：`INSERT INTO host_users(name, kind, created_at) VALUES('''<用户>'', ''human''|''bot''|''system'', strftime('''%s''',''now''));`
-4. 恢复文件权限与属主：`chmod 600 /aircreach/.airctl/data/control/ctl.db; chown <ctl>:<ctl> /aircreach/.airctl/data/control/ctl.db`（`<ctl>` 为控制服务运行账号及主组，即 `web.delegate_user`，切勿设为 `root:root`）；`chmod 600 <root>/.airctl/etc/config.json; chown root:root <root>/.airctl/etc/config.json`。先启动主机代理再启动控制服务：`systemctl start airctld.socket airctld.service airctl.service`。
-5. `airctl audit exec flush`，并在维护记录里写明直接写库的时间和内容（这几条不在审计链里）。
-
-托管密钥：对每个要托管的密钥，保持另一个 SSH 会话不断开，先从 `~USER/.ssh/authorized_keys` 删掉该行，再执行 `airctl sshkey add USER --key "<原行>" --name <名>`（文件里已有同一把时 `sshkey add` 会报 AIR-CONFLICT，不会重复写）。
+托管密钥：对每个要托管的密钥，保持另一个 SSH 会话不断开，先从 `~USER/.ssh/authorized_keys` 删掉该行，再执行 `airctl sshkey add USER --key "<原行>" --name <名>`（文件里已有同一把时 `sshkey add` 会报 AIR-CONFLICT，不会重复写）。`sshkey.*` 必须点名用户。
 
 ## 5. 回滚
 

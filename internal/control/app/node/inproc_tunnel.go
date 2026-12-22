@@ -167,6 +167,8 @@ func (m *Module) HandleInboundStream(ctx context.Context, kind dn.StreamKind, st
 	switch kind {
 	case dn.StreamOpRPC:
 		m.handleOpRPCStream(ctx, st)
+	case dn.StreamDescribe:
+		m.handleDescribeStream(ctx, st)
 	case dn.StreamBlob:
 		m.handleBlobStream(ctx, st)
 	case dn.StreamSession:
@@ -176,14 +178,44 @@ func (m *Module) HandleInboundStream(ctx context.Context, kind dn.StreamKind, st
 	}
 }
 
+func (m *Module) handleDescribeStream(ctx context.Context, st net.Conn) {
+	raw, err := api.ReadFrame(st)
+	if err != nil {
+		return
+	}
+	var p api.NodeDescribeParams
+	if err := api.DecodeStrict(raw, &p); err != nil {
+		_ = api.WriteFrame(st, api.Response{Error: api.AsError(err)})
+		return
+	}
+	if m.DescribeFacts == nil {
+		_ = api.WriteFrame(st, api.Response{Error: api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_describe_is_not_wired"), "node describe is not wired")})
+		return
+	}
+	out, err := m.DescribeFacts(ctx, p)
+	if err != nil {
+		_ = api.WriteFrame(st, api.Response{Error: api.AsError(err)})
+		return
+	}
+	_ = api.WriteFrame(st, api.Response{OK: true, Result: mustJSON(out)})
+}
+
+func mustJSON(v any) json.RawMessage {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return json.RawMessage("null")
+	}
+	return b
+}
+
 func (m *Module) handleOpRPCStream(ctx context.Context, st net.Conn) {
 	raw, err := api.ReadFrame(st)
 	if err != nil {
 		return
 	}
 	var req api.Request
-	if err := json.Unmarshal(raw, &req); err != nil {
-		_ = api.WriteFrame(st, api.Response{Error: api.ErrorText(api.CodeInvalid, api.Detail("err.detail.node.bad_request"), "bad request")})
+	if err := api.DecodeStrict(raw, &req); err != nil {
+		_ = api.WriteFrame(st, api.Response{Error: api.AsError(err)})
 		return
 	}
 	if m.LocalOp == nil {

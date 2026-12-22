@@ -5,20 +5,15 @@
  "err.detail.ctl.crop_marshal_failed_v": "结果无法准备字段裁剪：{value}",
  "err.detail.ctl.crop_unsupported_response_shape": "这种响应形态不能裁剪",
  "err.detail.ctl.decode_facts_from_s_v": "无法解码来自 {node} 的事实：{other}",
- "err.detail.ctl.decode_metas_from_s_v": "无法解码来自 {node} 的操作元数据：{other}",
  "err.detail.ctl.decode_s_v": "无法解码 {op}：{other}",
  "err.detail.ctl.decode_session_from_s_v": "无法解码来自 {node} 的会话：{other}",
  "err.detail.ctl.encode_s_v": "无法编码 {op}：{other}",
  "err.detail.ctl.item_d_s_v": "第 {n} 项（{op}）：{other}",
  "err.detail.ctl.node_describe_is_not_wired": "节点描述尚未接通",
  "err.detail.ctl.node_s_described_d_operations_want_d": "节点 {node} 描述了 {got} 个操作，应为 {want} 个",
- "err.detail.ctl.node_s_described_s_with_mode_q": "节点 {node} 把 {op} 描述为模式 {mode}",
  "err.detail.ctl.read_session_from_s_v": "无法读取来自 {node} 的会话：{other}",
  "err.detail.ctl.s_has_no_result_type": "{value} 没有结果类型",
  "err.detail.ctl.s_internal": "{value} 是内部操作",
  "err.detail.ctl.s_takes_no_resource": "{value} 不接受资源",
- "err.detail.ctl.s_the_node_tunnel_may_not_run_this": "{value}：节点通道不能执行这项操作",
- "err.detail.ctl.service_s_no_facts_to_authorize_against": "服务 {value} 没有可用于授权判定的事实",
- "err.detail.ctl.the_host_agent_described_s_with_mode_q": "主机代理把 {op} 描述为模式 {mode}",
- "err.detail.ctl.the_host_agent_listed_s_with_mode_q": "主机代理把 {op} 列为模式 {mode}"
+ "err.detail.ctl.service_s_no_facts_to_authorize_against": "服务 {value} 没有可用于授权判定的事实"
 }

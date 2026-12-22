@@ -31,6 +31,13 @@ type Directory interface {
 	GroupsOf(user string) ([]string, error)
 }
 
+// SudoObserver reports the two sudo sources of a user: membership of the
+// sudo group, and an airctl sudoers drop-in.
+type SudoObserver interface {
+	InSudoGroup(user string) (bool, error)
+	HasSudoers(user string) (bool, error)
+}
+
 // UserAdmin creates, changes and deletes local users.
 type UserAdmin interface {
 	CreateUser(ctx context.Context, name string) error
@@ -60,6 +67,7 @@ type Sudoers interface {
 // composition root holds it and hands each module the parts it uses.
 type Accounts interface {
 	Directory
+	SudoObserver
 	UserAdmin
 	GroupAdmin
 	Sudoers

@@ -41,7 +41,7 @@ func TestEventsStream(t *testing.T) {
 		}}
 	srv := httptest.NewServer(s)
 	defer srv.Close()
-	req, _ := http.NewRequest(http.MethodGet, srv.URL+EventsPath+"?contract=fp1", nil)
+	req, _ := http.NewRequest(http.MethodGet, srv.URL+EventsPath+"?contract=fp1&node=spoke-1", nil)
 	req.Host = "ctl.example"
 	req.Header.Set("Cookie", SessionCookie+"=t")
 	req.Header.Set("Last-Event-ID", "5")
@@ -90,7 +90,7 @@ func TestEventsStream(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	var p api.EventsParams
-	if len(got) != 1 || got[0].Op != api.OpSystemEvents || got[0].Contract != "fp1" || json.Unmarshal(got[0].Params, &p) != nil ||
+	if len(got) != 1 || got[0].Op != api.OpSystemEvents || got[0].Contract != "fp1" || got[0].NodeID != "spoke-1" || json.Unmarshal(got[0].Params, &p) != nil ||
 		p != (api.EventsParams{Since: 5, Limit: EventsReplay, Follow: true}) || callers[0].Via != Via || callers[0].User != "acct:t" {
 		t.Fatalf("dispatched %+v %+v (params %+v)", got, callers, p)
 	}

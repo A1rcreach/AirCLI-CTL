@@ -111,9 +111,6 @@ type Module struct {
 	Requests module.Requests
 	// RestoreConfirm reports cross-node restore confirm to the node hub.
 	RestoreConfirm RestoreConfirmReporter
-	// CanAdopt reports whether caller is authorized to adopt an existing unit
-	// for the proposed service resource (allows creating the record prior to adoption).
-	CanAdopt func(ctx context.Context, caller module.Caller, res policy.Resource) bool
 	// wake asks the re-delivery loop (Run) for a pass
 	once sync.Once
 	wake chan struct{}

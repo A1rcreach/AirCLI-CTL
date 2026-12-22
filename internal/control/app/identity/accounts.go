@@ -112,12 +112,6 @@ func (m *Module) accountCreate(c *module.Call) (any, error) {
 	}
 	now := m.Env.Now().Unix()
 	a := port.Account{User: p.Name, Note: p.Note, CreatedAt: now, UpdatedAt: now}
-	if p.Host != "" {
-		var err error
-		if a.HostUser, a.HostUID, err = m.host(p.Host); err != nil {
-			return nil, err
-		}
-	}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
 		if _, err := r.Account(p.Name); err == nil {
 			return fault.User(fault.Conflict, "err.detail.identity.account_exists", map[string]string{"account": fmt.Sprint(p.Name)}, "account %s exists", p.Name)

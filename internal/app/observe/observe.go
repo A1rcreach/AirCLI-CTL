@@ -84,6 +84,7 @@ type Module struct {
 	Units     spi.UnitObserver
 	Procs     spi.Processes
 	Directory spi.Directory
+	Sudo      spi.SudoObserver
 	Dropped   spi.Dropped
 	Files     spi.Files
 	Creds     spi.Creds
@@ -617,7 +618,16 @@ func (m *Module) accounts(*module.Call) (any, error) {
 	}
 	res := api.StateAccountsResult{Users: make([]api.HostUserFact, 0, len(us)), Groups: make([]api.HostGroupFact, 0, len(gs))}
 	for _, u := range us {
-		res.Users = append(res.Users, api.HostUserFact{Name: u.Name, UID: u.UID, GID: u.GID, Home: u.Home, Shell: u.Shell})
+		fact := api.HostUserFact{Name: u.Name, UID: u.UID, GID: u.GID, Home: u.Home, Shell: u.Shell}
+		if m.Sudo != nil {
+			if in, err := m.Sudo.InSudoGroup(u.Name); err == nil {
+				fact.SudoGroup = in
+			}
+			if has, err := m.Sudo.HasSudoers(u.Name); err == nil {
+				fact.Sudoers = has
+			}
+		}
+		res.Users = append(res.Users, fact)
 	}
 	for _, g := range gs {
 		members := g.Members

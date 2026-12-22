@@ -41,7 +41,7 @@ const (
 
 	OpNodeWorkReport Op = "node.session.work.report"
 	OpNodeEnroll     Op = "node.enroll"
-	// OpNodeDescribe returns the class and facts of an operation on this
+	// OpNodeDescribe returns the facts of an operation on this
 	// node. Only the Hub asks, over the node tunnel, before it authorizes.
 	OpNodeDescribe Op = "node.describe"
 )
@@ -59,17 +59,21 @@ type NodeDescribeParams struct {
 	Many   []NodeDescribeAsk `json:"many,omitempty"`
 }
 
-// NodeDescribeResult is the orthogonal metadata and facts of one operation on
-// this node. Many holds the batch answer, in the same order as the request.
-type NodeDescribeResult struct {
-	Meta      OpMeta               `json:"meta"`
-	Kind      string               `json:"kind"`
-	Name      string               `json:"name,omitempty"`
-	Owner     string               `json:"owner,omitempty"`
-	HostOwner string               `json:"host_owner,omitempty"`
-	Revision  int64                `json:"revision,omitempty"`
-	AttrSets  []map[string]string  `json:"attr_sets,omitempty"`
-	Many      []NodeDescribeResult `json:"many,omitempty"`
+// NodeDescribed is the facts of one operation on this node. Describe
+// returns facts only; it does not authorize. Many holds the batch
+// answer, in the same order as the request. Proposed is the service
+// contract a service.create or service.update would install. Services
+// holds every service a reconcile.plan / reconcile.status scope or a
+// multi-service reconcile.apply touches.
+type NodeDescribed struct {
+	Kind     string              `json:"kind"`
+	Name     string              `json:"name,omitempty"`
+	Owner    string              `json:"owner,omitempty"`
+	Revision int64               `json:"revision,omitempty"`
+	Service  map[string]string   `json:"service,omitempty"`
+	Proposed map[string]string   `json:"proposed,omitempty"`
+	Services []map[string]string `json:"services,omitempty"`
+	Many     []NodeDescribed     `json:"many,omitempty"`
 }
 
 // NodeInfo is one directory row as the hub sees it (summary cache, not authority).

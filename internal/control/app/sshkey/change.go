@@ -114,7 +114,7 @@ func (m *Module) commit(c *module.Call, ch change, user string, steps ...api.Ste
 	if err != nil {
 		return api.PlanStatus{}, err
 	}
-	return m.Planner.Change(c, m, Kind, data, user, 0, steps...)
+	return m.Planner.Change(c, m, Kind, data, user, c.Grant.Resource.Revision, steps...)
 }
 
 // apply is the ssh.keys.apply step of a delta against what was read.

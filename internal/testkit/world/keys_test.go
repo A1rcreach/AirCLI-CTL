@@ -35,7 +35,7 @@ func TestKeysApplyChecksDigest(t *testing.T) {
 		t.Fatalf("stale digest: %s", got)
 	}
 	var keys []api.SSHKeyInfo
-	w.Must("bob", api.OpSSHKeyList, api.SSHKeyListParams{}, &keys)
+	w.Must("alice", api.OpSSHKeyList, api.SSHKeyListParams{User: "bob"}, &keys)
 	if len(keys) != 0 {
 		t.Fatalf("keys %+v", keys)
 	}
@@ -52,7 +52,7 @@ func TestKeyGenerateAndCleanup(t *testing.T) {
 		t.Fatalf("generated %+v", res)
 	}
 	var keys []api.SSHKeyInfo
-	w.Must("bob", api.OpSSHKeyList, api.SSHKeyListParams{}, &keys)
+	w.Must("alice", api.OpSSHKeyList, api.SSHKeyListParams{User: "bob"}, &keys)
 	if len(keys) != 1 || keys[0].Fingerprint != res.Fingerprint || !keys[0].Managed || keys[0].Name != "deploy" || !keys[0].Live {
 		t.Fatalf("keys %+v", keys)
 	}
@@ -60,7 +60,7 @@ func TestKeyGenerateAndCleanup(t *testing.T) {
 	if w.Files.M[res.PrivatePath] != nil {
 		t.Fatal("private key kept")
 	}
-	w.Must("bob", api.OpSSHKeyList, api.SSHKeyListParams{}, &keys)
+	w.Must("alice", api.OpSSHKeyList, api.SSHKeyListParams{User: "bob"}, &keys)
 	if len(keys) != 1 || !keys[0].Managed {
 		t.Fatalf("after cleanup %+v", keys)
 	}

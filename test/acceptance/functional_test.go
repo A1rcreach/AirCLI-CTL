@@ -272,7 +272,11 @@ func TestF_USR_1_2_Users(t *testing.T) {
 	if _, err := sh("id", "carol"); err == nil {
 		t.Fatal("carol still exists")
 	}
-	deny(t, api.CodeDenied, "adm1", "host-user", "delete", "bob", "--yes") // not created by airctl
+	shown := decode[api.UserInfo](t, ok(t, "adm1", "host-user", "show", "bob"))
+	if !shown.Manageable {
+		t.Fatalf("unregistered login user %+v", shown)
+	}
+	deny(t, api.CodeDenied, "adm1", "host-user", "delete", "root", "--yes")
 }
 
 func TestF_GRP_1_Groups(t *testing.T) {
@@ -294,17 +298,18 @@ func TestF_KEY_1_2_Keys(t *testing.T) {
 		t.Fatalf("a uid bound to no account: %s", r)
 	}
 	ok(t, "adm1", "identity", "account", "create", "kuser", "--role", "member", "--host", "kuser", "--yes")
+	deny(t, api.CodeDenied, "kuser", "sshkey", "add", "kuser", "--key", keyA, "--name", "a", "--yes")
 	ok(t, "adm1", "sshkey", "add", "kuser", "--key", keyA, "--name", "a", "--yes")
-	keys := decode[[]api.SSHKeyInfo](t, ok(t, "kuser", "sshkey", "list", "kuser"))
+	keys := decode[[]api.SSHKeyInfo](t, ok(t, "adm1", "sshkey", "list", "kuser"))
 	if len(keys) != 1 {
 		t.Fatalf("%+v", keys)
 	}
 	fp := keys[0].Fingerprint
-	deny(t, api.CodeConflict, "kuser", "sshkey", "disable", "kuser", fp, "--yes") // last active key
-	ok(t, "kuser", "sshkey", "add", "kuser", "--key", keyB, "--name", "b", "--yes")
-	ok(t, "kuser", "sshkey", "disable", "kuser", fp, "--yes")
-	ok(t, "kuser", "sshkey", "enable", "kuser", fp, "--yes")
-	ok(t, "kuser", "sshkey", "rotate", "kuser", "--old", fp,
+	deny(t, api.CodeConflict, "adm1", "sshkey", "disable", "kuser", fp, "--yes") // last active key
+	ok(t, "adm1", "sshkey", "add", "kuser", "--key", keyB, "--name", "b", "--yes")
+	ok(t, "adm1", "sshkey", "disable", "kuser", fp, "--yes")
+	ok(t, "adm1", "sshkey", "enable", "kuser", fp, "--yes")
+	ok(t, "adm1", "sshkey", "rotate", "kuser", "--old", fp,
 		"--key", "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIA3Rd2rWl1p5GjwBdZbGSn9Uv8lU+V3HUv8b1Xb8l6yI c@x", "--yes")
 	ak := readFile(t, "/home/kuser/.ssh/authorized_keys")
 	if strings.Contains(ak, "AAAAIOMqq") || !strings.Contains(ak, "AAAAIA3Rd") {
@@ -314,12 +319,12 @@ func TestF_KEY_1_2_Keys(t *testing.T) {
 	f, _ := os.OpenFile("/home/kuser/.ssh/authorized_keys", os.O_APPEND|os.O_WRONLY, 0)
 	f.WriteString("ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGl5qbcsU8lG9M5KZp6Eo5cZ4pR2I2pXx3Yxw0hE2qZr ext@x\n")
 	f.Close()
-	for _, k := range decode[[]api.SSHKeyInfo](t, ok(t, "kuser", "sshkey", "list", "kuser")) {
+	for _, k := range decode[[]api.SSHKeyInfo](t, ok(t, "adm1", "sshkey", "list", "kuser")) {
 		if k.Comment == "ext@x" {
 			if k.Managed {
 				t.Fatal("external key marked managed")
 			}
-			deny(t, api.CodeDenied, "kuser", "sshkey", "revoke", "kuser", k.Fingerprint, "--yes")
+			deny(t, api.CodeDenied, "adm1", "sshkey", "revoke", "kuser", k.Fingerprint, "--yes")
 		}
 	}
 	// F-KEY-2

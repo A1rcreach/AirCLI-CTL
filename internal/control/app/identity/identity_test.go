@@ -86,8 +86,14 @@ func newModule(t *testing.T) (*Module, *hostfake.Clock) {
 		Values: &testSettings{}, Sealer: &hostfake.Sealer{}, Decoy: "plain:decoy"}
 	ctx := context.Background()
 	root := RootCaller()
-	for _, a := range []api.AccountCreateParams{{Name: "alice", Host: "alice"}, {Name: "bob", Host: "bob"}, {Name: "carol"}} {
+	for _, name := range []string{"alice", "bob", "carol"} {
+		a := api.AccountCreateParams{Name: name}
 		if _, err := m.accountCreate(&module.Call{Ctx: ctx, Caller: root, Grant: admin, Params: &a}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, name := range []string{"alice", "bob"} {
+		if _, err := m.bind(named(ctx, name, &api.AccountBindParams{Name: name, Host: name})); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -486,14 +492,35 @@ func TestGroupsAndAttrs(t *testing.T) {
 
 	// Invalid names fail at entry with AIR-INVALID before hitting storage.
 	for _, fn := range []func() error{
-		func() error { _, err := m.groupCreate(call(ctx, root, &api.IdentityGroupCreateParams{Name: "BAD!"})); return err },
+		func() error {
+			_, err := m.groupCreate(call(ctx, root, &api.IdentityGroupCreateParams{Name: "BAD!"}))
+			return err
+		},
 		func() error { _, err := m.groupDelete(call(ctx, root, &api.NameParams{Name: "BAD!"})); return err },
-		func() error { _, err := m.groupMemberAdd(call(ctx, root, &api.IdentityGroupMemberParams{Group: "BAD!", Account: "bob"})); return err },
-		func() error { _, err := m.groupMemberAdd(call(ctx, root, &api.IdentityGroupMemberParams{Group: "ops", Account: "BAD!"})); return err },
-		func() error { _, err := m.groupMemberRemove(call(ctx, root, &api.IdentityGroupMemberParams{Group: "BAD!", Account: "bob"})); return err },
-		func() error { _, err := m.groupMemberRemove(call(ctx, root, &api.IdentityGroupMemberParams{Group: "ops", Account: "BAD!"})); return err },
-		func() error { _, err := m.attrSet(call(ctx, root, &api.AccountAttrSetParams{Name: "BAD!", Key: "team", Value: "sre"})); return err },
-		func() error { _, err := m.attrList(call(ctx, root, &api.AccountAttrListParams{Name: "BAD!"})); return err },
+		func() error {
+			_, err := m.groupMemberAdd(call(ctx, root, &api.IdentityGroupMemberParams{Group: "BAD!", Account: "bob"}))
+			return err
+		},
+		func() error {
+			_, err := m.groupMemberAdd(call(ctx, root, &api.IdentityGroupMemberParams{Group: "ops", Account: "BAD!"}))
+			return err
+		},
+		func() error {
+			_, err := m.groupMemberRemove(call(ctx, root, &api.IdentityGroupMemberParams{Group: "BAD!", Account: "bob"}))
+			return err
+		},
+		func() error {
+			_, err := m.groupMemberRemove(call(ctx, root, &api.IdentityGroupMemberParams{Group: "ops", Account: "BAD!"}))
+			return err
+		},
+		func() error {
+			_, err := m.attrSet(call(ctx, root, &api.AccountAttrSetParams{Name: "BAD!", Key: "team", Value: "sre"}))
+			return err
+		},
+		func() error {
+			_, err := m.attrList(call(ctx, root, &api.AccountAttrListParams{Name: "BAD!"}))
+			return err
+		},
 	} {
 		if e := module.APIError(fn()); e.Code != api.CodeInvalid {
 			t.Fatalf("expected AIR-INVALID, got %+v", e)
@@ -501,13 +528,22 @@ func TestGroupsAndAttrs(t *testing.T) {
 	}
 
 	// Missing account & group return structured err.detail.identity.missing from adapter boundary.
-	if e := module.APIError(func() error { _, err := m.attrList(call(ctx, root, &api.AccountAttrListParams{Name: "nobody"})); return err }()); e.Code != api.CodeNotFound || e.Text.Key != "err.detail.identity.missing" {
+	if e := module.APIError(func() error {
+		_, err := m.attrList(call(ctx, root, &api.AccountAttrListParams{Name: "nobody"}))
+		return err
+	}()); e.Code != api.CodeNotFound || e.Text.Key != "err.detail.identity.missing" {
 		t.Fatalf("attrList missing account = %+v", e)
 	}
-	if e := module.APIError(func() error { _, err := m.groupMemberAdd(call(ctx, root, &api.IdentityGroupMemberParams{Group: "nosuch", Account: "bob"})); return err }()); e.Code != api.CodeNotFound || e.Text.Key != "err.detail.identity.missing" {
+	if e := module.APIError(func() error {
+		_, err := m.groupMemberAdd(call(ctx, root, &api.IdentityGroupMemberParams{Group: "nosuch", Account: "bob"}))
+		return err
+	}()); e.Code != api.CodeNotFound || e.Text.Key != "err.detail.identity.missing" {
 		t.Fatalf("groupMemberAdd missing group = %+v", e)
 	}
-	if e := module.APIError(func() error { _, err := m.groupMemberRemove(call(ctx, root, &api.IdentityGroupMemberParams{Group: "nosuch", Account: "bob"})); return err }()); e.Code != api.CodeNotFound || e.Text.Key != "err.detail.identity.missing" {
+	if e := module.APIError(func() error {
+		_, err := m.groupMemberRemove(call(ctx, root, &api.IdentityGroupMemberParams{Group: "nosuch", Account: "bob"}))
+		return err
+	}()); e.Code != api.CodeNotFound || e.Text.Key != "err.detail.identity.missing" {
 		t.Fatalf("groupMemberRemove missing group = %+v", e)
 	}
 
@@ -532,7 +568,10 @@ func TestGroupsAndAttrs(t *testing.T) {
 	if err != nil || out.(api.OpResult).Text.Key != "result.identity.group_member_removed" {
 		t.Fatalf("groupMemberRemove: %+v %v", out, err)
 	}
-	if e := module.APIError(func() error { _, err := m.groupMemberRemove(call(ctx, root, &api.IdentityGroupMemberParams{Group: "ops", Account: "bob"})); return err }()); e.Code != api.CodeNotFound || e.Text.Key != "err.detail.identity.group_member_not_found" {
+	if e := module.APIError(func() error {
+		_, err := m.groupMemberRemove(call(ctx, root, &api.IdentityGroupMemberParams{Group: "ops", Account: "bob"}))
+		return err
+	}()); e.Code != api.CodeNotFound || e.Text.Key != "err.detail.identity.group_member_not_found" {
 		t.Fatalf("groupMemberRemove non-member = %+v", e)
 	}
 	out, err = m.groupDelete(call(ctx, root, &api.NameParams{Name: "ops"}))

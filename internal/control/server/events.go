@@ -58,7 +58,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		p.Limit = EventsReplay
 	}
 	params, _ := json.Marshal(p)
-	req := api.Request{ID: "1", Op: api.OpSystemEvents, Params: params, Contract: r.URL.Query().Get("contract")}
+	req := api.Request{ID: "1", Op: api.OpSystemEvents, Params: params, Contract: r.URL.Query().Get("contract"), NodeID: r.URL.Query().Get("node")}
 
 	ctx, cancel := context.WithCancel(r.Context())
 	rc := http.NewResponseController(w)

@@ -21,9 +21,58 @@ type LocalOpFunc func(ctx context.Context, req api.Request, send func(api.Respon
 // transfers by node_id: local nodes run via Local (Inproc), while remote
 // Spokes run over their active multiplexed tunnel.
 type NodeRouter struct {
-	LocalNodeID func() string
-	Tunnels     *TunnelRegistry
-	Local       LocalOpFunc
+	LocalNodeID   func() string
+	Tunnels       *TunnelRegistry
+	Local         LocalOpFunc
+	LocalDescribe func(ctx context.Context, p api.NodeDescribeParams) (api.NodeDescribed, error)
+}
+
+// Describe asks nodeID for the facts of an operation. Local targets load
+// in-process; remote targets use StreamDescribe.
+func (r *NodeRouter) Describe(ctx context.Context, nodeID string, p api.NodeDescribeParams) (api.NodeDescribed, error) {
+	if r.IsLocal(nodeID) {
+		if r.LocalDescribe == nil {
+			return api.NodeDescribed{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "local describe unavailable")
+		}
+		return r.LocalDescribe(ctx, p)
+	}
+	t, ok := r.Tunnels.Get(nodeID)
+	if !ok {
+		return api.NodeDescribed{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.offline", "node", fmt.Sprint(nodeID)), fmt.Sprintf("node %s is offline", nodeID))
+	}
+	st, err := t.OpenStream(dn.StreamDescribe)
+	if err != nil {
+		return api.NodeDescribed{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.stream", "node", fmt.Sprint(nodeID)), fmt.Sprintf("open describe stream to %s: %v", nodeID, err))
+	}
+	defer st.Close()
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = st.Close()
+		case <-done:
+		}
+	}()
+	defer close(done)
+	if err := api.WriteFrame(st, p); err != nil {
+		return api.NodeDescribed{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.stream", "node", fmt.Sprint(nodeID)), fmt.Sprintf("send describe to %s: %v", nodeID, err))
+	}
+	raw, err := api.ReadFrame(st)
+	if err != nil {
+		return api.NodeDescribed{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.stream", "node", fmt.Sprint(nodeID)), fmt.Sprintf("read describe from %s: %v", nodeID, err))
+	}
+	var resp api.Response
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return api.NodeDescribed{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("decode describe from %s: %v", nodeID, err))
+	}
+	if resp.Error != nil {
+		return api.NodeDescribed{}, resp.Error
+	}
+	var out api.NodeDescribed
+	if err := json.Unmarshal(resp.Result, &out); err != nil {
+		return api.NodeDescribed{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_facts_from_s_v", "node", fmt.Sprint(nodeID), "other", fmt.Sprint(err)), fmt.Sprintf("decode facts from %s: %v", nodeID, err))
+	}
+	return out, nil
 }
 
 // LocalID is this node's id, or "local" when the hub has not named it.

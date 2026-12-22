@@ -20,54 +20,33 @@ import (
 type Daemon struct {
 	Link Link
 
-	mu    sync.Mutex
-	metas map[string]policy.OpMeta
-	host  *api.StateHostResult // the host agent's fixed layout (state.host: fixed while it runs; never the roots)
+	mu   sync.Mutex
+	host *api.StateHostResult // the host agent's fixed layout (state.host: fixed while it runs; never the roots)
 }
 
 func acting(c module.Caller, g api.Grant) *api.Acting {
 	return &api.Acting{Account: c.User, UID: c.UID, Host: c.Host, Via: c.Via, Grant: g}
 }
 
-// Describe asks the host agent for the OpMeta of op and the facts of its target.
-func (d *Daemon) Describe(_ context.Context, c module.Caller, op api.Op, params json.RawMessage) (policy.OpMeta, policy.Resource, error) {
+// Describe asks the host agent for the facts of op's target.
+// Authorization metadata comes exclusively from api.Spec.Class.
+func (d *Daemon) Describe(_ context.Context, c module.Caller, op api.Op, params json.RawMessage) (policy.Resource, error) {
 	cl, err := d.Link.Dial()
 	if err != nil {
-		return policy.OpMeta{}, policy.Resource{}, unavailable(err)
+		return policy.Resource{}, unavailable(err)
 	}
 	defer cl.Close()
 	var out api.Described
 	if err := cl.CallAs(apiclient.Envelope{Acting: acting(c, api.Grant{})}, api.OpStateTarget, api.DescribeParams{Op: op, Params: params}, &out); err != nil {
-		return policy.OpMeta{}, policy.Resource{}, unavailable(err)
+		return policy.Resource{}, unavailable(err)
 	}
-	meta, ok := policyMetaFromAPI(out.Meta)
-	if !ok {
-		return policy.OpMeta{}, policy.Resource{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.the_host_agent_described_s_with_mode_q", "op", fmt.Sprint(op), "mode", fmt.Sprint(out.Meta.Mode)), fmt.Sprintf("the host agent described %s with mode %q", op, out.Meta.Mode))
-	}
-	return meta, resourceOf(out.Resource), nil
-}
-
-func policyMetaFromAPI(m api.OpMeta) (policy.OpMeta, bool) {
-	mode, ok := policy.ParseAuthMode(m.Mode)
-	if !ok {
-		return policy.OpMeta{}, false
-	}
-	return policy.OpMeta{Mode: mode, OwnerRelation: m.OwnerRelation, ExplicitOnly: m.ExplicitOnly}, true
+	return resourceOf(out.Resource), nil
 }
 
 func resourceOf(r api.Resource) policy.Resource {
 	res := policy.NamedResource(r.Kind, r.Name)
 	if r.Owner != "" {
 		res = policy.OwnedResource(r.Kind, r.Name, r.Owner)
-	}
-	if r.HostOwner != "" {
-		res = policy.HostOwnedResource(r.Kind, r.Name, r.HostOwner)
-		if r.Owner != "" {
-			res.Owner = r.Owner
-			if len(res.AttrSets) > 0 {
-				res.AttrSets[0]["owner"] = r.Owner
-			}
-		}
 	}
 	res.Revision = r.Revision
 	return res
@@ -281,36 +260,6 @@ func (d *Daemon) Ack(_ context.Context, through int64) error {
 		return unavailable(err)
 	}
 	return nil
-}
-
-// OpMetas lists the orthogonal OpMeta of every daemon operation, asked as the
-// control service itself once and kept (the table is fixed per daemon build;
-// a failed ask is retried next time).
-func (d *Daemon) OpMetas(_ context.Context) (map[string]policy.OpMeta, error) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if d.metas != nil {
-		return d.metas, nil
-	}
-	cl, err := d.Link.Dial()
-	if err != nil {
-		return nil, unavailable(err)
-	}
-	defer cl.Close()
-	var out api.MetaResult
-	if err := cl.CallAs(apiclient.Envelope{}, api.OpStateMeta, api.Empty{}, &out); err != nil {
-		return nil, unavailable(err)
-	}
-	m := map[string]policy.OpMeta{}
-	for op, wire := range out.Metas {
-		meta, ok := policyMetaFromAPI(wire)
-		if !ok {
-			return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.the_host_agent_listed_s_with_mode_q", "op", fmt.Sprint(op), "mode", fmt.Sprint(wire.Mode)), fmt.Sprintf("the host agent listed %s with mode %q", op, wire.Mode))
-		}
-		m[op] = meta
-	}
-	d.metas = m
-	return m, nil
 }
 
 // ServiceState reads the machine facts of registered services

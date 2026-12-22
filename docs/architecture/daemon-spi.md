@@ -311,16 +311,16 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 
 ---
 
-### 7.4 账号请求的转发：`state.target`、`state.meta` 与 `acting`
+### 7.4 账号请求的转发：`StreamDescribe`、本机 `state.target` 与 `acting`
 
-授权全部在控制服务判定；主机代理只认两种调用方：经内部通道认证的控制服务（`control-service`）和本机 root（`local-root`），不认具体账号。控制服务处理主机代理的操作分两步：
+授权全部在 Hub 的 `Decide` 判定；主机代理只认两种调用方：经内部通道认证的控制服务（`control-service`）和本机 root（`local-root`），不认具体账号。本地与远端的差别只在描述：
 
-1. **取事实**：控制服务发 `state.target`（`{op, params}`，请求带 `acting` 说明为哪个账号问），主机代理用该操作的资源加载器读出策略要的事实（资源种类、名字、属主、属性集 `attr_sets`、修订号）原样返回，不做判断。只有控制服务内部通道能调用；这一问本身记一条审计（规则 `builtin/control-service`）。
-2. **判定并转发**：控制服务用自己的授权求值得出决定（`Decision{Allow, Fields, ...}`），允许时把原请求转发给主机代理，请求带 `acting{account, uid, host, via, grant{rule, reason, fields, revision}}`。主机代理只检查连接是控制服务内部通道，不持有也不解释 `scope`；读操作的字段裁剪统一由控制面 PEP 依据 `Decision.Fields` 完成，写操作把目标当前修订号和 `grant.revision` 比较，不一致回 `AIR-CONFLICT`（取事实到执行之间目标被改过）。主机代理的审计记下账号和 `ctl:<规则>`，exec_log 记下账号的 uid。
+1. **取事实**：本机 daemon 操作，控制服务发 `state.target`（`{op, params}`，请求带 `acting` 说明为哪个账号问），主机代理用该操作的资源加载器读出策略要的事实（资源种类、名字、属主、修订号）原样返回，不做判断。只有控制服务内部通道能调用；这一问本身记一条审计（规则 `builtin/control-service`）。远端节点本地操作走 Hub 打开的节点隧道 `StreamDescribe`（`0x06`），Spoke 的 `DescribeLocal` 只返回事实，不含授权分类、不授权。控制面操作在目标节点进程内装载。
+2. **判定并执行**：Hub `Decide` 基于同一 PDP Snapshot 得出决定（`Decision{Allow, Fields, ...}`）及必要的跟进授权（show / apply / adopt）。本机目标把原请求转发给本机主机代理，请求带 `acting{account, uid, host, via, grant{rule, reason, fields, revision}}`。远端目标经隧道送 `Acting.Control`；Spoke `Execute` 校验 `allow=true`，重装本地资源并盖回判定时 revision，再走控制面 handler 或把 Control 转成 daemon `Grant` 后转发。主机代理只检查连接是控制服务内部通道，不持有也不解释 `scope`；读操作的字段裁剪统一由控制面 PEP 依据 `Decision.Fields` 完成，写操作把目标当前修订号和 `grant.revision` 比较，不一致回 `AIR-CONFLICT`（取事实到执行之间目标被改过）。主机代理的审计记下账号和 `ctl:<规则>`，exec_log 记下账号的 uid。账号授权审计只在 Hub。
 
-3. **操作元数据表**：控制服务每次连上主机代理时发一次 `state.meta`（无参数），主机代理返回全部主机代理操作的正交授权元数据（`{metas: {op: {mode, owner_relation, explicit_only}}}`），控制服务缓存它，用于策略授权校验（角色与授予规则只接受 `authorized` 模式的操作，且 `explicit_only` 操作须写出全名）、archtest 对照 `member` 预置模板与 `access.explain`。同样只有控制服务内部通道能调用。
+3. **操作元数据表**：daemon 操作的正交授权元数据（`OpMeta{mode, owner_relation, explicit_only}`）由 `tools/apigen` 从 daemon 操作表与分派器自有内部操作（`state.target`）同源生成并写入 `api.Ops[op].Class`（`internal/api/opclass_gen.go`）。控制面授权与装配只读控制面 op 表和契约静态表，不向任何节点的 daemon 询问元数据。
 
-`state.target` 与 `state.meta` 不进主机代理的操作表（`docs/spec/api.md` 的主机代理操作表也不列），由分派器直接处理。只由控制服务自己或本机 root 发的内部通道操作（`mode` 为 `internal`，如 `plan.apply`）也不能经转发执行，控制服务的授权对任何账号都拒绝它；它没有确认档（确认已在控制服务的业务操作上完成）。主机代理自己的写操作的确认档由操作表 `api.Ops` 的 `Spec.Confirm` 导出，确认档和只读模式都在控制服务检查（主机代理不检查）：已登录账号经网页渠道（`via` 为 `web`）的写操作要带确认串；入口的匿名表单（登录、退出）不要求。主机代理连不上时控制服务回 `AIR-UNAVAILABLE`（HTTP 503）。
+`state.target` 不进主机代理的操作表（`docs/spec/api.md` 的主机代理操作表也不列），由分派器直接处理，仅返回目标资源事实，不返回 `OpMeta`。只由控制服务自己或本机 root 发的内部通道操作（`mode` 为 `internal`，如 `plan.apply`）也不能经转发执行，控制服务的授权对任何账号都拒绝它；它没有确认档（确认已在控制服务的业务操作上完成）。主机代理自己的写操作的确认档由操作表 `api.Ops` 的 `Spec.Confirm` 导出，确认档和只读模式都在控制服务检查（主机代理不检查）：已登录账号经网页渠道（`via` 为 `web`）的写操作要带确认串；入口的匿名表单（登录、退出）不要求。主机代理连不上时控制服务回 `AIR-UNAVAILABLE`（HTTP 503）。
 
 ### 7.5 内部通道只读 `state.service`：服务的机器事实
 

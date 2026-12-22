@@ -76,9 +76,9 @@ func TestBuildFromContracts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// state.target and state.meta are answered by the dispatcher;
+	// state.target is answered by the dispatcher;
 	// the control-plane operations are the control service's
-	want := len(api.Ops) - 2
+	want := len(api.Ops) - 1
 	for op := range api.Ops {
 		if op.Control() {
 			want--

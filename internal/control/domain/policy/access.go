@@ -70,12 +70,11 @@ const (
 // filled by the owning business module's loader. Policy never invents or
 // interprets business-specific fields.
 type Resource struct {
-	Kind      string
-	Name      string
-	Owner     string // owning account
-	HostOwner string // owning host user
-	AttrSets  []map[string]string
-	Revision  int64
+	Kind     string
+	Name     string
+	Owner    string // owning account
+	AttrSets []map[string]string
+	Revision int64
 }
 
 // NoResource returns a resource representing no specific target.
@@ -120,14 +119,20 @@ func OwnedResource(kind, name, owner string) Resource {
 	return r
 }
 
-// HostOwnedResource returns a resource owned by a host user.
-func HostOwnedResource(kind, name, hostOwner string) Resource {
-	r := NamedResource(kind, name)
-	r.HostOwner = hostOwner
-	if hostOwner != "" {
-		r.ensureAttr()["host_owner"] = hostOwner
+// BindServiceAttrs copies service facts onto r. Service is the current
+// record; Proposed is the contract a create or update would install;
+// Services holds every service a multi-service request touches.
+func (r *Resource) BindServiceAttrs(service, proposed map[string]string, services []map[string]string) {
+	switch {
+	case len(services) > 0:
+		r.AttrSets = services
+	case service != nil && proposed != nil:
+		r.AttrSets = []map[string]string{service, proposed}
+	case proposed != nil:
+		r.AttrSets = []map[string]string{proposed}
+	case service != nil:
+		r.AttrSets = []map[string]string{service}
 	}
-	return r
 }
 
 // WithAttrs returns a resource carrying explicit attribute sets (e.g. existing
@@ -433,5 +438,5 @@ func flat(args map[string]string) []string {
 }
 
 func owns(s Subject, res Resource) bool {
-	return res.Owner != "" && res.Owner == s.User || res.HostOwner != "" && res.HostOwner == s.Host
+	return res.Owner != "" && res.Owner == s.User
 }

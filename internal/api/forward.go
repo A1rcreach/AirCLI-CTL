@@ -13,18 +13,9 @@ import "encoding/json"
 // revision check (AIR-CONFLICT).
 
 // OpStateTarget reports the facts policy needs about the target of an
-// operation (the control service's link only).
+// operation (the control service's link only). Authorization metadata
+// comes from the contract table (api.Spec.Class), not from the host agent.
 const OpStateTarget Op = "state.target"
-
-// OpStateMeta lists the orthogonal authorization metadata (OpMeta) of every
-// daemon operation (the control service's link and local root only): the
-// control service checks which operations a permission may name.
-const OpStateMeta Op = "state.meta"
-
-// MetaResult maps each daemon operation to its orthogonal OpMeta.
-type MetaResult struct {
-	Metas map[string]OpMeta `json:"metas"`
-}
 
 // Acting is the account a forwarded request runs for and the grant the
 // control service decided on. Only the control service's link may send one.
@@ -38,6 +29,36 @@ type Acting struct {
 	// Via names the channel the account came in on ("cli", "web").
 	Via   string `json:"via"`
 	Grant Grant  `json:"grant"`
+	// Control is the Hub's decision sent to a Spoke. Only the node
+	// tunnel may carry it. The Spoke converts it to Grant for the
+	// local daemon.
+	Control *Control `json:"control,omitempty"`
+}
+
+// Control is the Hub's authorization decision for a Spoke execution.
+type Control struct {
+	Allow            bool     `json:"allow"`
+	Rule             string   `json:"rule"`
+	ReasonCode       string   `json:"reason_code"`
+	Detail           string   `json:"detail"`
+	Scope            []string `json:"scope,omitempty"`
+	AuthzRevision    int64    `json:"authz_revision,omitempty"`
+	ResourceRevision int64    `json:"resource_revision,omitempty"`
+	// Adopt is Hub's service.adopt decision for service.create when an
+	// existing unit may be taken over. Spoke Execute reads it; it does
+	// not authorize again.
+	Adopt bool `json:"adopt,omitempty"`
+	// Apply is Hub's reconcile.apply decision for issuing a plan id.
+	// Spoke Execute reads it; it does not authorize again.
+	Apply bool `json:"apply,omitempty"`
+	// Show is Hub's service.show verdict per service name for scoped
+	// reconcile.plan / reconcile.status execution. Missing entries are
+	// denied (fail-closed).
+	Show map[string]bool `json:"show,omitempty"`
+	// DropPlan asks Spoke Execute to delete a stored plan after a failed
+	// request or an authorization change that withdrew plan issuance.
+	// Clients cannot send Acting.
+	DropPlan string `json:"drop_plan,omitempty"`
 }
 
 // Grant is the control service's decision on a forwarded request.
@@ -62,18 +83,16 @@ type DescribeParams struct {
 	Params json.RawMessage `json:"params"`
 }
 
-// Described is the answer to state.target: the orthogonal metadata of the
-// operation and the facts of its target.
+// Described is the answer to state.target: the facts of the target.
+// Authorization metadata comes from api.Spec.Class, never from the daemon.
 type Described struct {
-	Meta     OpMeta   `json:"meta"`
 	Resource Resource `json:"resource"`
 }
 
 // Resource is what policy needs about the target of an operation.
 type Resource struct {
-	Kind      string `json:"kind"`
-	Name      string `json:"name,omitempty"`
-	Owner     string `json:"owner,omitempty"`
-	HostOwner string `json:"host_owner,omitempty"`
-	Revision  int64  `json:"revision,omitempty"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name,omitempty"`
+	Owner    string `json:"owner,omitempty"`
+	Revision int64  `json:"revision,omitempty"`
 }

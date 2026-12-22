@@ -448,7 +448,6 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
-   "node_local": true,
    "resource": {
     "kind": "channel_cert",
     "field": ""
@@ -468,7 +467,6 @@
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
-   "node_local": true,
    "resource": {
     "kind": "channel_cert",
     "field": "channel"
@@ -548,7 +546,6 @@
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
-   "node_local": true,
    "resource": {
     "kind": "remote_cli_cert",
     "field": "name"
@@ -568,7 +565,6 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
-   "node_local": true,
    "resource": {
     "kind": "remote_cli_cert",
     "field": ""
@@ -588,7 +584,6 @@
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
-   "node_local": true,
    "resource": {
     "kind": "remote_cli_cert",
     "field": "name"
@@ -711,6 +706,7 @@
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "site",
     "field": ""
@@ -730,6 +726,7 @@
    "confirm": "critical",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "site",
     "field": "name"
@@ -749,6 +746,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "site",
     "field": ""
@@ -768,6 +766,7 @@
    "confirm": "standard",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "site",
     "field": "site.name"
@@ -787,6 +786,7 @@
    "confirm": "none",
    "stream": false,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "site",
     "field": ""
@@ -1667,7 +1667,7 @@
    },
    "result": {
     "kind": "ref",
-    "ref": "NodeDescribeResult"
+    "ref": "NodeDescribed"
    }
   },
   "node.desired.ack": {
@@ -2451,7 +2451,7 @@
    "sensitive": false,
    "node_local": true,
    "resource": {
-    "kind": "none",
+    "kind": "service",
     "field": ""
    },
    "params": {
@@ -2471,7 +2471,7 @@
    "sensitive": false,
    "node_local": true,
    "resource": {
-    "kind": "none",
+    "kind": "service",
     "field": ""
    },
    "params": {
@@ -5298,26 +5298,6 @@
     "ref": "LogsResult"
    }
   },
-  "state.meta": {
-   "class": "internal",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "node_local": true,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "Empty"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "MetaResult"
-   }
-  },
   "state.object": {
    "class": "internal",
    "effect": "read",
@@ -5704,6 +5684,7 @@
    "confirm": "none",
    "stream": true,
    "sensitive": false,
+   "node_local": true,
    "resource": {
     "kind": "none",
     "field": ""
@@ -6773,9 +6754,16 @@
     "optional": false
    },
    {
-    "name": "node",
+    "name": "node_id",
     "type": {
      "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "params",
+    "type": {
+     "kind": "unknown"
     },
     "optional": true
    }
@@ -6893,9 +6881,16 @@
     "optional": false
    },
    {
-    "name": "node",
+    "name": "node_id",
     "type": {
      "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "params",
+    "type": {
+     "kind": "unknown"
     },
     "optional": true
    }
@@ -7461,13 +7456,6 @@
      "kind": "string"
     },
     "optional": false
-   },
-   {
-    "name": "host",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
    },
    {
     "name": "note",
@@ -8260,7 +8248,7 @@
   ],
   "CapabilitiesParams": [
    {
-    "name": "node",
+    "name": "node_id",
     "type": {
      "kind": "string"
     },
@@ -9532,14 +9520,6 @@
    }
   ],
   "Described": [
-   {
-    "name": "meta",
-    "type": {
-     "kind": "ref",
-     "ref": "OpMeta"
-    },
-    "optional": false
-   },
    {
     "name": "resource",
     "type": {
@@ -12163,7 +12143,7 @@
     "optional": false
    },
    {
-    "name": "managed",
+    "name": "manageable",
     "type": {
      "kind": "boolean"
     },
@@ -12301,6 +12281,20 @@
      "kind": "string"
     },
     "optional": false
+   },
+   {
+    "name": "sudo_group",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "sudoers",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
    }
   ],
   "IdentityGroupCreateParams": [
@@ -12954,19 +12948,6 @@
     "name": "cut",
     "type": {
      "kind": "boolean"
-    },
-    "optional": false
-   }
-  ],
-  "MetaResult": [
-   {
-    "name": "metas",
-    "type": {
-     "kind": "map",
-     "elem": {
-      "kind": "ref",
-      "ref": "OpMeta"
-     }
     },
     "optional": false
    }
@@ -13833,15 +13814,7 @@
     "optional": true
    }
   ],
-  "NodeDescribeResult": [
-   {
-    "name": "meta",
-    "type": {
-     "kind": "ref",
-     "ref": "OpMeta"
-    },
-    "optional": false
-   },
+  "NodeDescribed": [
    {
     "name": "kind",
     "type": {
@@ -13864,13 +13837,6 @@
     "optional": true
    },
    {
-    "name": "host_owner",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
     "name": "revision",
     "type": {
      "kind": "integer"
@@ -13878,7 +13844,27 @@
     "optional": true
    },
    {
-    "name": "attr_sets",
+    "name": "service",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "proposed",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "services",
     "type": {
      "kind": "array",
      "elem": {
@@ -13896,7 +13882,7 @@
      "kind": "array",
      "elem": {
       "kind": "ref",
-      "ref": "NodeDescribeResult"
+      "ref": "NodeDescribed"
      }
     },
     "optional": true
@@ -15751,29 +15737,6 @@
     "optional": false
    }
   ],
-  "OpMeta": [
-   {
-    "name": "mode",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "owner_relation",
-    "type": {
-     "kind": "boolean"
-    },
-    "optional": true
-   },
-   {
-    "name": "explicit_only",
-    "type": {
-     "kind": "boolean"
-    },
-    "optional": true
-   }
-  ],
   "OpResult": [
    {
     "name": "op_id",
@@ -16341,13 +16304,6 @@
    },
    {
     "name": "owner",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "host_owner",
     "type": {
      "kind": "string"
     },
@@ -20225,7 +20181,14 @@
     "optional": false
    },
    {
-    "name": "managed",
+    "name": "manageable",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "login",
     "type": {
      "kind": "boolean"
     },
@@ -20244,6 +20207,55 @@
      "kind": "boolean"
     },
     "optional": false
+   },
+   {
+    "name": "can_shell",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "can_sudo",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "can_keys",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "can_join_group",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "deny",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "sudo_deny",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "keys_deny",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    },
    {
     "name": "groups",
@@ -22322,23 +22334,6 @@
    }
   },
   {
-   "key": "err.detail.ctl.decode_metas_from_s_v",
-   "params": [
-    {
-     "name": "node",
-     "kind": "text"
-    },
-    {
-     "name": "other",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Operation metadata from {node} could not be decoded: {other}",
-    "zh-CN": "无法解码来自 {node} 的操作元数据：{other}"
-   }
-  },
-  {
    "key": "err.detail.ctl.decode_s_v",
    "params": [
     {
@@ -22440,27 +22435,6 @@
    }
   },
   {
-   "key": "err.detail.ctl.node_s_described_s_with_mode_q",
-   "params": [
-    {
-     "name": "mode",
-     "kind": "text"
-    },
-    {
-     "name": "node",
-     "kind": "text"
-    },
-    {
-     "name": "op",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Node {node} described {op} with mode {mode}",
-    "zh-CN": "节点 {node} 把 {op} 描述为模式 {mode}"
-   }
-  },
-  {
    "key": "err.detail.ctl.read_session_from_s_v",
    "params": [
     {
@@ -22517,19 +22491,6 @@
    }
   },
   {
-   "key": "err.detail.ctl.s_the_node_tunnel_may_not_run_this",
-   "params": [
-    {
-     "name": "value",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{value}: the node tunnel may not run this operation",
-    "zh-CN": "{value}：节点通道不能执行这项操作"
-   }
-  },
-  {
    "key": "err.detail.ctl.service_s_no_facts_to_authorize_against",
    "params": [
     {
@@ -22540,40 +22501,6 @@
    "text": {
     "en": "Service {value} has no facts to authorize against",
     "zh-CN": "服务 {value} 没有可用于授权判定的事实"
-   }
-  },
-  {
-   "key": "err.detail.ctl.the_host_agent_described_s_with_mode_q",
-   "params": [
-    {
-     "name": "mode",
-     "kind": "text"
-    },
-    {
-     "name": "op",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "The host agent described {op} with mode {mode}",
-    "zh-CN": "主机代理把 {op} 描述为模式 {mode}"
-   }
-  },
-  {
-   "key": "err.detail.ctl.the_host_agent_listed_s_with_mode_q",
-   "params": [
-    {
-     "name": "mode",
-     "kind": "text"
-    },
-    {
-     "name": "op",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "The host agent listed {op} with mode {mode}",
-    "zh-CN": "主机代理把 {op} 列为模式 {mode}"
    }
   },
   {
@@ -27531,19 +27458,6 @@
    }
   },
   {
-   "key": "err.detail.identity.group_was_not_created_by_aircreach",
-   "params": [
-    {
-     "name": "group",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Group {group} was not created by AirCreach",
-    "zh-CN": "组 {group} 不是 AirCreach 创建的"
-   }
-  },
-  {
    "key": "err.detail.identity.has_no_second_factor",
    "params": [
     {
@@ -27739,14 +27653,6 @@
    }
   },
   {
-   "key": "err.detail.identity.refusing_to_change_your_own_account",
-   "params": [],
-   "text": {
-    "en": "Refusing to change your own account",
-    "zh-CN": "拒绝更改你自己的账号"
-   }
-  },
-  {
    "key": "err.detail.identity.request_name_channel_via",
    "params": [],
    "text": {
@@ -27926,6 +27832,19 @@
    }
   },
   {
+   "key": "err.detail.identity.user_disabled_cannot_get_sudo",
+   "params": [
+    {
+     "name": "user",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "User {user} is disabled; it cannot get sudo",
+    "zh-CN": "用户 {user} 已停用；不能授予 sudo"
+   }
+  },
+  {
    "key": "err.detail.identity.user_has_sudo_revoke_it_first",
    "params": [
     {
@@ -27949,19 +27868,6 @@
    "text": {
     "en": "User {user} is a system account",
     "zh-CN": "用户 {user} 是系统账号"
-   }
-  },
-  {
-   "key": "err.detail.identity.user_is_not_managed_by_aircreach",
-   "params": [
-    {
-     "name": "user",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "User {user} is not managed by AirCreach",
-    "zh-CN": "用户 {user} 不由 AirCreach 管理"
    }
   },
   {
@@ -27992,6 +27898,19 @@
    "text": {
     "en": "User name {name} is reserved",
     "zh-CN": "用户名 {name} 已保留"
+   }
+  },
+  {
+   "key": "err.detail.identity.user_not_login_cannot_get_sudo",
+   "params": [
+    {
+     "name": "user",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "User {user} cannot log in; it cannot get sudo",
+    "zh-CN": "用户 {user} 不能登录；不能授予 sudo"
    }
   },
   {

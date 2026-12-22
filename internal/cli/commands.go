@@ -13,7 +13,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 )
 
 func (e *env) table(key string, rows [][]string) {
@@ -98,12 +97,12 @@ func (e *env) printEvent(ev api.Event) {
 }
 
 func (e *env) follow(since int64, limit int) error {
-	c, err := apiclient.Dial(e.socketFor(api.OpSystemEvents))
+	c, env, err := e.connect(api.OpSystemEvents, true)
 	if err != nil {
 		return err
 	}
 	defer c.Close()
-	return c.Stream(api.OpSystemEvents, api.EventsParams{Since: since, Limit: limit, Follow: true}, func(raw json.RawMessage, more bool) error {
+	return c.StreamAs(env, api.OpSystemEvents, api.EventsParams{Since: since, Limit: limit, Follow: true}, func(raw json.RawMessage, more bool) error {
 		var evs []api.Event
 		if err := json.Unmarshal(raw, &evs); err != nil {
 			return err
@@ -148,7 +147,7 @@ func (e *env) renderUsers(us []api.UserInfo) {
 		if u.Disabled {
 			state = "disabled"
 		}
-		rows = append(rows, []string{u.Name, strconv.FormatUint(uint64(u.UID), 10), u.Kind, strconv.FormatBool(u.Managed), state, strings.Join(u.Groups, ",")})
+		rows = append(rows, []string{u.Name, strconv.FormatUint(uint64(u.UID), 10), u.Kind, strconv.FormatBool(u.Manageable), state, strings.Join(u.Groups, ",")})
 	}
 	e.table("cli.table.user", rows)
 }
@@ -212,7 +211,7 @@ func (e *env) groupCmd() *cobra.Command {
 			return e.call(api.OpGroupList, api.Empty{}, &gs, func() {
 				var rows [][]string
 				for _, g := range gs {
-					rows = append(rows, []string{g.Name, strconv.FormatUint(uint64(g.GID), 10), strconv.FormatBool(g.Managed), strings.Join(g.Members, ",")})
+					rows = append(rows, []string{g.Name, strconv.FormatUint(uint64(g.GID), 10), strconv.FormatBool(g.Manageable), strings.Join(g.Members, ",")})
 				}
 				e.table("cli.table.group", rows)
 			})
@@ -241,17 +240,13 @@ func (e *env) keyCmd() *cobra.Command {
 				return e.write(op, api.SSHKeyRefParams{User: a[0], Fingerprint: a[1]}, confirm, map[string]string{"user": a[0], "fingerprint": a[1]})
 			}})
 	}
-	list := &cobra.Command{Use: "list [USER]", Short: "list keys (live file + airctl state)", Args: cobra.MaximumNArgs(1),
+	list := &cobra.Command{Use: "list USER", Short: "list keys (live file + airctl state)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			p := api.SSHKeyListParams{}
-			if len(a) == 1 {
-				p.User = a[0]
-			}
 			var ks []api.SSHKeyInfo
-			return e.call(api.OpSSHKeyList, p, &ks, func() { e.renderKeys(ks) })
+			return e.call(api.OpSSHKeyList, api.SSHKeyListParams{User: a[0]}, &ks, func() { e.renderKeys(ks) })
 		}}
 	var key, keyFile, kname string
-	add := e.yesFlag(&cobra.Command{Use: "add USER", Short: "add one public key (self or admin)", Args: cobra.ExactArgs(1),
+	add := e.yesFlag(&cobra.Command{Use: "add USER", Short: "add one public key (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			k, err := readKeyArg(key, keyFile)
 			if err != nil {
@@ -263,7 +258,7 @@ func (e *env) keyCmd() *cobra.Command {
 	add.Flags().StringVar(&keyFile, "key-file", "", "file with one public key")
 	add.Flags().StringVar(&kname, "name", "", "label")
 	var old, rkey, rfile string
-	rotate := e.yesFlag(&cobra.Command{Use: "rotate USER", Short: "add a new key, then revoke the old one (self or admin)", Args: cobra.ExactArgs(1),
+	rotate := e.yesFlag(&cobra.Command{Use: "rotate USER", Short: "add a new key, then revoke the old one (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			k, err := readKeyArg(rkey, rfile)
 			if err != nil {
@@ -548,9 +543,12 @@ func (e *env) policyCmd() *cobra.Command {
 	explain := &cobra.Command{Use: "explain OP [RESOURCE]", Short: "show how policy decides an operation", Args: cobra.RangeArgs(1, 2),
 		RunE: func(cmd *cobra.Command, a []string) error {
 			node := e.accessNode(cmd)
-			q := api.AccessExplainParams{Account: account, Op: a[0], Node: node}
+			q := api.AccessExplainParams{Account: account, Op: a[0], NodeID: node}
 			if len(a) == 2 {
 				q.Resource = a[1]
+			}
+			if raw, _ := cmd.Flags().GetString("params"); raw != "" {
+				q.Params = json.RawMessage(raw)
 			}
 			var r api.AccessExplainResult
 			return e.call(api.OpAccessExplain, q, &r, func() {
@@ -566,6 +564,7 @@ func (e *env) policyCmd() *cobra.Command {
 		}}
 	explain.Flags().StringVar(&account, "account", "", "explain for another account (admin)")
 	explain.Flags().String("node", "", "node the operation would run on")
+	explain.Flags().String("params", "", "JSON params of the asked operation (service.create / service.update)")
 	templateShow := &cobra.Command{Use: "show", Short: "the notice of role member's new managed template: what a reset adds and drops, and its decision (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.AccessTemplateResult
@@ -758,7 +757,6 @@ func (e *env) accountCmd() *cobra.Command {
 			cp.Name = a[0]
 			return e.write(api.OpIdentityAccountCreate, cp, "cli.confirm.identity.account.create", map[string]string{"name": cp.Name})
 		}})
-	create.Flags().StringVar(&cp.Host, "host", "", "bind a host account (its uid is this account on the local CLI)")
 	create.Flags().StringVar(&cp.Note, "note", "", "who the account is for")
 	named := func(use, short string, op api.Op, confirm string) *cobra.Command {
 		return e.yesFlag(&cobra.Command{Use: use + " NAME", Short: short, Args: cobra.ExactArgs(1),

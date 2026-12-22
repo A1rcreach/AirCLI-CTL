@@ -543,7 +543,7 @@ func resolveString(e Expr, r Request, attrs map[string]string, collection bool) 
 	case e.Ref == "subject.user":
 		return r.Subject.User, r.Subject.User != ""
 	case e.Ref == "subject.host":
-		return r.Subject.Host, r.Subject.Host != ""
+		return "", false
 	case e.Ref == "context.via":
 		return r.Context.Via, r.Context.Via != ""
 	case e.Ref == "context.node":

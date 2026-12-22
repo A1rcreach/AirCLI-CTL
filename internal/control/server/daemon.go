@@ -297,12 +297,12 @@ func (d *Daemon) OpMetas(_ context.Context) (map[string]policy.OpMeta, error) {
 		return nil, unavailable(err)
 	}
 	defer cl.Close()
-	var out api.ClassesResult
-	if err := cl.CallAs(apiclient.Envelope{}, api.OpStateClasses, api.Empty{}, &out); err != nil {
+	var out api.MetaResult
+	if err := cl.CallAs(apiclient.Envelope{}, api.OpStateMeta, api.Empty{}, &out); err != nil {
 		return nil, unavailable(err)
 	}
 	m := map[string]policy.OpMeta{}
-	for op, wire := range out.Classes {
+	for op, wire := range out.Metas {
 		meta, ok := policyMetaFromAPI(wire)
 		if !ok {
 			return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.the_host_agent_listed_s_with_mode_q", "op", fmt.Sprint(op), "mode", fmt.Sprint(wire.Mode)), fmt.Sprintf("the host agent listed %s with mode %q", op, wire.Mode))

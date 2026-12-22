@@ -515,11 +515,11 @@ var Ops = withExtensions(map[Op]Spec{
 	OpNodeEnroll:          {New: p[NodeEnrollParams](), Sensitive: true, Resource: Target{Kind: ResourceNode}, Result: res[NodeEnrollResult]()},
 	OpNodeDescribe:        {New: p[NodeDescribeParams](), Result: res[NodeDescribeResult]()},
 
-	OpAptInstall:   {New: p[AptInstallParams](), Confirm: ConfirmStandard, Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpPlanQuery:    {New: p[PlanQueryParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
-	OpPlanApply:    {New: p[Plan](), Sensitive: true, Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
-	OpStateTarget:  {New: p[DescribeParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Described]()},
-	OpStateClasses: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[ClassesResult]()},
+	OpAptInstall:  {New: p[AptInstallParams](), Confirm: ConfirmStandard, Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpPlanQuery:   {New: p[PlanQueryParams](), Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
+	OpPlanApply:   {New: p[Plan](), Sensitive: true, Resource: Target{Kind: ResourceSystem}, Result: res[PlanStatus]()},
+	OpStateTarget: {New: p[DescribeParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Described]()},
+	OpStateMeta:   {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[MetaResult]()},
 
 	OpAuditExecList:   {New: p[AuditQuery](), Resource: Target{Kind: ResourceSystem}, Result: res[AuditExecListResult]()},
 	OpAuditExecVerify: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[AuditVerifyResult]()},

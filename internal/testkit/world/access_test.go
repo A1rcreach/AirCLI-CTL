@@ -134,7 +134,7 @@ func TestOneDecision(t *testing.T) {
 		caps := capabilities(t, w, u)
 		var items []api.AccessCheckItem
 		for _, op := range ops {
-			if op == api.OpStateTarget || op == api.OpStateClasses {
+			if op == api.OpStateTarget || op == api.OpStateMeta {
 				continue // the host agent's dispatcher answers them to the control service only
 			}
 			for _, r := range resources {

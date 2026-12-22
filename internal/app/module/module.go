@@ -18,7 +18,7 @@ import (
 
 // Call is one authorized invocation. Grant is the only proof of
 // authorization; modules never decide roles themselves (the grant comes
-// from the control service). Read operations shape their output by Grant.Decision.Scope.
+// from the control service). Field cropping is applied by the control plane.
 type Call struct {
 	Ctx     context.Context
 	Subject access.Subject

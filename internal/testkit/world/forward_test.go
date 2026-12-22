@@ -36,9 +36,9 @@ func TestForwardedGrant(t *testing.T) {
 	if err := w.AsWith("bob", acting(full), api.OpAptInstall, create, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob acts: %v", err)
 	}
-	// a grant needs a scope
+	// a grant needs a rule
 	if err := w.AsWith(ctl, acting(api.Grant{}), api.OpAptInstall, create, nil); Code(err) != api.CodeInvalid {
-		t.Fatalf("bad scope: %v", err)
+		t.Fatalf("bad grant: %v", err)
 	}
 	if err := w.AsWith(ctl, acting(full), api.OpAptInstall, create, nil); err != nil {
 		t.Fatal(err)

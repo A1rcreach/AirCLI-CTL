@@ -286,16 +286,16 @@ func (d *Dispatcher) FactsOf(nodeID string, op api.Op, out api.NodeDescribeResul
 
 // RemoteMetas fetches operation metadata from a remote node in one RPC.
 func (d *Dispatcher) RemoteMetas(ctx context.Context, caller module.Caller, nodeID string) (map[string]policy.OpMeta, error) {
-	resp := d.Node.ForwardOp(ctx, nodeID, api.Request{ID: "classes", Op: api.OpStateClasses, Params: json.RawMessage("{}"), Acting: actingOf(caller)}, nil)
+	resp := d.Node.ForwardOp(ctx, nodeID, api.Request{ID: "metas", Op: api.OpStateMeta, Params: json.RawMessage("{}"), Acting: actingOf(caller)}, nil)
 	if resp.Error != nil {
 		return nil, resp.Error
 	}
-	var out api.ClassesResult
+	var out api.MetaResult
 	if err := json.Unmarshal(resp.Result, &out); err != nil {
-		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_classes_from_s_v", "node", fmt.Sprint(nodeID), "other", fmt.Sprint(err)), fmt.Sprintf("decode classes from %s: %v", nodeID, err))
+		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_metas_from_s_v", "node", fmt.Sprint(nodeID), "other", fmt.Sprint(err)), fmt.Sprintf("decode metas from %s: %v", nodeID, err))
 	}
-	metas := make(map[string]policy.OpMeta, len(out.Classes))
-	for op, wire := range out.Classes {
+	metas := make(map[string]policy.OpMeta, len(out.Metas))
+	for op, wire := range out.Metas {
 		mode, ok := policy.ParseAuthMode(wire.Mode)
 		if !ok {
 			return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_s_described_s_with_mode_q", "node", fmt.Sprint(nodeID), "op", fmt.Sprint(op), "mode", fmt.Sprint(wire.Mode)), fmt.Sprintf("node %s described %s with mode %q", nodeID, op, wire.Mode))

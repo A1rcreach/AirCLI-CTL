@@ -350,8 +350,8 @@ func tables(tabs ...[]module.OpDef) (map[api.Op]module.OpDef, error) {
 		if !op.Control() && spec.Result == nil {
 			problems = append(problems, "no result type: "+string(op))
 		}
-		if op == api.OpStateTarget || op == api.OpStateClasses || op.Control() {
-			continue // the dispatcher answers state.target and state.classes itself; the control service owns the control-plane ops
+		if op == api.OpStateTarget || op == api.OpStateMeta || op.Control() {
+			continue // the dispatcher answers state.target and state.meta itself; the control service owns the control-plane ops
 		}
 		if _, ok := defs[op]; !ok {
 			problems = append(problems, "no definition: "+string(op))

@@ -199,8 +199,8 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		e := api.ErrorText(api.CodeDenied, api.Detail("err.detail.identity.outside_session", "op", fmt.Sprint(req.Op)), fmt.Sprintf("%s outside a session: no session operation runs on this connection", req.Op))
 		return send(api.Response{Error: d.audit(ctx, subj, req.Op, nil, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonOutsideSession, Detail: "input outside a session"}, "deny", e, "")})
 	}
-	if req.Op == api.OpStateClasses {
-		return d.classes(ctx, subj, req, raw, send)
+	if req.Op == api.OpStateMeta {
+		return d.metas(ctx, subj, req, raw, send)
 	}
 	_, ok := d.defs[req.Op]
 	if !ok {

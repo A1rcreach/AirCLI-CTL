@@ -16,14 +16,14 @@ import "encoding/json"
 // operation (the control service's link only).
 const OpStateTarget Op = "state.target"
 
-// OpStateClasses lists the policy class of every daemon operation (the
-// control service's link and local root only): the control service checks which
-// operations a permission may name.
-const OpStateClasses Op = "state.classes"
+// OpStateMeta lists the orthogonal authorization metadata (OpMeta) of every
+// daemon operation (the control service's link and local root only): the
+// control service checks which operations a permission may name.
+const OpStateMeta Op = "state.meta"
 
-// ClassesResult maps each daemon operation to its orthogonal OpMeta.
-type ClassesResult struct {
-	Classes map[string]OpMeta `json:"classes"`
+// MetaResult maps each daemon operation to its orthogonal OpMeta.
+type MetaResult struct {
+	Metas map[string]OpMeta `json:"metas"`
 }
 
 // Acting is the account a forwarded request runs for and the grant the

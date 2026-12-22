@@ -109,7 +109,7 @@
 | `system.remote.verify` | internal |  | `{serial, common_name}` |
 <!-- ops:end -->
 
-另有两个主机代理内部操作只对控制服务内部通道开放、不进上表：`state.target`（返回某个主机代理操作的类别与资源，供控制服务授权）、`state.classes`（列出全部主机代理操作的类别，供控制服务校验策略授权）。
+另有两个主机代理内部操作只对控制服务内部通道开放、不进上表：`state.target`（返回某个主机代理操作的 `OpMeta` 与资源事实，供控制服务授权）、`state.meta`（列出全部主机代理操作的 `OpMeta`，供控制服务校验策略授权）。
 
 ### 控制面操作（ctl.sock，控制服务自己执行）
 

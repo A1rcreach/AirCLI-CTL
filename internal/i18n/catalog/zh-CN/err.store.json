@@ -1,0 +1,4 @@
+{
+ "err.detail.store.account_s_already_holds_role_s": "账号 {account} 已持有角色 {role}",
+ "err.detail.store.s_is_already_in_group_s": "{account} 已在身份组 {group} 中"
+}

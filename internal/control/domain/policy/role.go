@@ -196,21 +196,21 @@ func CheckRules(metas map[string]OpMeta, rules []Rule, fields map[string][]strin
 		}
 		for _, op := range r.Ops {
 			if err := checkOp(metas, op); err != nil {
-				return fault.User(fault.Invalid, "err.detail.access.rule_d_w", map[string]string{"n": fmt.Sprint(i+1)}, "rule %d: %v", i+1, err)
+				return fault.User(fault.Invalid, "err.detail.access.rule_d_w", map[string]string{"n": fmt.Sprint(i + 1)}, "rule %d: %v", i+1, err)
 			}
 		}
 		for _, c := range r.When {
 			if err := CheckCond(c); err != nil {
-				return fault.User(fault.Invalid, "err.detail.access.rule_d_w", map[string]string{"n": fmt.Sprint(i+1)}, "rule %d: %v", i+1, err)
+				return fault.User(fault.Invalid, "err.detail.access.rule_d_w", map[string]string{"n": fmt.Sprint(i + 1)}, "rule %d: %v", i+1, err)
 			}
 		}
 		for _, f := range r.Fields {
 			if f == "" || strings.ContainsAny(f, "*?[]") {
-				return fault.User(fault.Invalid, "err.detail.access.rule_d_invalid_field_q", map[string]string{"n": fmt.Sprint(i+1), "value": fmt.Sprint(f)}, "rule %d: invalid field %q", i+1, f)
+				return fault.User(fault.Invalid, "err.detail.access.rule_d_invalid_field_q", map[string]string{"n": fmt.Sprint(i + 1), "value": fmt.Sprint(f)}, "rule %d: invalid field %q", i+1, f)
 			}
 		}
 		if err := checkFields(metas, r, fields); err != nil {
-			return fault.User(fault.Invalid, "err.detail.access.rule_d_w", map[string]string{"n": fmt.Sprint(i+1)}, "rule %d: %v", i+1, err)
+			return fault.User(fault.Invalid, "err.detail.access.rule_d_w", map[string]string{"n": fmt.Sprint(i + 1)}, "rule %d: %v", i+1, err)
 		}
 	}
 	return nil
@@ -227,7 +227,7 @@ func checkFields(metas map[string]OpMeta, r Rule, fields map[string][]string) er
 		}
 		for _, f := range r.Fields {
 			if !slices.Contains(declared, f) {
-				return fault.User(fault.Invalid, "err.detail.access.s_has_no_field_q", map[string]string{"value": fmt.Sprint(op), "value2": fmt.Sprint(f)}, "%s has no field %q", op, f)
+				return fault.User(fault.Invalid, "err.detail.access.s_has_no_field_q", map[string]string{"op": fmt.Sprint(op), "field": fmt.Sprint(f)}, "%s has no field %q", op, f)
 			}
 		}
 	}
@@ -253,7 +253,7 @@ func checkOp(metas map[string]OpMeta, op string) error {
 	case m.Mode == ModeSelf:
 		return fault.User(fault.Invalid, "err.detail.access.s_acts_only_on_the_calling_account_mode", map[string]string{"value": fmt.Sprint(op)}, "%s acts only on the calling account (mode self): it is never part of a grant", op)
 	case !m.Delegable():
-		return fault.User(fault.Invalid, "err.detail.access.s_has_mode_s_only_authorized_operations_can", map[string]string{"value": fmt.Sprint(op), "value2": fmt.Sprint(m.Mode)}, "%s has mode %s: only authorized operations can be part of a grant", op, m.Mode)
+		return fault.User(fault.Invalid, "err.detail.access.s_has_mode_s_only_authorized_operations_can", map[string]string{"op": fmt.Sprint(op), "mode": fmt.Sprint(m.Mode)}, "%s has mode %s: only authorized operations can be part of a grant", op, m.Mode)
 	}
 	return nil
 }

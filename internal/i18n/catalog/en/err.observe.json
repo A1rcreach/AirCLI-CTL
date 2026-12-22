@@ -1,0 +1,3 @@
+{
+ "err.detail.observe.read_listening_sockets_v": "Listening sockets could not be read: {value}"
+}

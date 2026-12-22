@@ -273,7 +273,7 @@ func (t *txn) PutAccessGrant(g policy.Grant) error {
 		g.ID, g.Account, g.Source, role, string(rules), g.NotBefore, g.NotAfter, g.CreatedBy, g.CreatedAt)
 	if err != nil && isUniqueConstraint(err) {
 		if g.Source == policy.GrantRole {
-			return fault.User(fault.Conflict, "err.detail.store.account_s_already_holds_role_s", map[string]string{"value": fmt.Sprint(g.Account), "value2": fmt.Sprint(g.Role)}, "account %s already holds role %s", g.Account, g.Role)
+			return fault.User(fault.Conflict, "err.detail.store.account_s_already_holds_role_s", map[string]string{"account": fmt.Sprint(g.Account), "role": fmt.Sprint(g.Role)}, "account %s already holds role %s", g.Account, g.Role)
 		}
 		return fault.User(fault.Conflict, "err.detail.access.grant_exists", map[string]string{"grant": fmt.Sprint(g.ID)}, "grant %s exists", g.ID)
 	}

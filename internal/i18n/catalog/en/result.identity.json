@@ -1,5 +1,6 @@
 {
  "result.identity.account_created": "Account {name} created ({held}); set its password with identity passwd",
+ "result.identity.account_created_grant": "Account {name} created; set its password with identity passwd",
  "result.identity.account_created_norole": "Account {name} created (no role: only its own resources); set its password with identity passwd",
  "result.identity.account_updated": "Account {name} updated",
  "result.identity.password_set": "Password set for {account}",

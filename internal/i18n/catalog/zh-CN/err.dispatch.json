@@ -1,0 +1,4 @@
+{
+ "err.detail.dispatch.s_authorization_changed_while_listing": "{value}：列出期间授权已变化",
+ "err.detail.dispatch.s_s": "{op}：{detail}"
+}

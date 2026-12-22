@@ -9,6 +9,7 @@
  "trace.internal_allowed": "内部任务 {principal} 执行 {op}",
  "trace.internal_refused": "内部任务 {principal} 不能执行 {op}",
  "trace.kind_not_selected": "{version} 第 {rule} 条规则不适用：没有选中种类 {kind}",
+ "trace.list_opened": "已向调用者打开 {op} 列表",
  "trace.listed": "{version} 列出了 {op}",
  "trace.name_not_selected": "{version} 第 {rule} 条规则不适用：没有选中服务 {service}",
  "trace.no_account": "没有登录账号",
@@ -25,5 +26,7 @@
  "trace.rule_not_listing": "{version} 第 {rule} 条规则不适用：没有列出 {op}",
  "trace.runtime_not_selected": "{version} 第 {rule} 条规则不适用：没有选中服务 {service} 的运行时 {runtime}",
  "trace.self": "作用于调用者自己的账号 {account}",
- "trace.unknown_op": "{op} 没有内置类别"
+ "trace.token_denied": "令牌不允许 {op}",
+ "trace.unknown_op": "{op} 没有内置类别",
+ "trace.when_not_held": "规则条件不成立"
 }

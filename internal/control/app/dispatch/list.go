@@ -1,9 +1,9 @@
 package dispatch
 
 import (
-	"fmt"
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
@@ -77,7 +77,7 @@ func (d *Dispatcher) filterList(ctx context.Context, caller module.Caller, nodeI
 	// Authorization changed during listing: re-authorize and re-filter once.
 	snap, dec := d.decide(ctx, caller, def.Op, meta, grant.Resource, nodeID)
 	if !dec.Allow {
-		return nil, fault.User(fault.Denied, "err.detail.dispatch.s_s", map[string]string{"value": fmt.Sprint(def.Op), "value2": fmt.Sprint(dec.Detail)}, "%s: %s", def.Op, dec.Detail)
+		return nil, fault.User(fault.Denied, "err.detail.dispatch.s_s", map[string]string{"op": fmt.Sprint(def.Op), "detail": fmt.Sprint(dec.Detail)}, "%s: %s", def.Op, dec.Detail)
 	}
 	out, err = d.filterOnce(ctx, caller, nodeID, snap, def, res)
 	if err != nil {

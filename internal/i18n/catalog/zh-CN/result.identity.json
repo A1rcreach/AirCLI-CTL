@@ -1,5 +1,6 @@
 {
  "result.identity.account_created": "已创建账号 {name}（角色 {held}）；用 identity passwd 设置密码",
+ "result.identity.account_created_grant": "已创建账号 {name}；用 identity passwd 设置密码",
  "result.identity.account_created_norole": "已创建账号 {name}（无角色：只能访问自己的资源）；用 identity passwd 设置密码",
  "result.identity.account_updated": "已更新账号 {name}",
  "result.identity.password_set": "已为 {account} 设置密码",

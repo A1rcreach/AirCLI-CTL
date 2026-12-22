@@ -4,9 +4,9 @@
 package access
 
 import (
-	"fmt"
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -182,7 +182,7 @@ func (m *Module) check(c *module.Call) (any, error) {
 		}
 		meta, res, err := m.decideTarget(ctx, c.Caller, node, op, it.Resource)
 		if err != nil {
-			return nil, fault.User(fault.Invalid, "err.detail.ctl.item_d_s_v", map[string]string{"n": fmt.Sprint(i), "value": fmt.Sprint(it.Op), "value2": fmt.Sprint(err)}, "item %d (%s): %v", i, it.Op, err)
+			return nil, fault.User(fault.Invalid, "err.detail.ctl.item_d_s_v", map[string]string{"n": fmt.Sprint(i), "op": fmt.Sprint(it.Op), "other": fmt.Sprint(err)}, "item %d (%s): %v", i, it.Op, err)
 		}
 		d, _ := m.judge(snap, op, meta, res, it.Resource, node)
 		out.Results = append(out.Results, m.verdict(op, d))

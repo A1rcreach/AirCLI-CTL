@@ -1,0 +1,3 @@
+{
+ "err.detail.observe.read_listening_sockets_v": "无法读取监听套接字：{value}"
+}

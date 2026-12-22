@@ -5,9 +5,9 @@
 package policy
 
 import (
-	"fmt"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -572,7 +572,7 @@ func (m *Module) roleDelete(c *module.Call) (any, error) {
 			return err
 		}
 		if len(holders) > 0 {
-			return fault.User(fault.Conflict, "err.detail.access.role_s_is_assigned_to_s_revoke_its", map[string]string{"value": fmt.Sprint(p.Name), "value2": fmt.Sprint(strings.Join(holders, ", "))}, "role %s is assigned to %s: revoke its grants first", p.Name, strings.Join(holders, ", "))
+			return fault.User(fault.Conflict, "err.detail.access.role_s_is_assigned_to_s_revoke_its", map[string]string{"role": fmt.Sprint(p.Name), "value": fmt.Sprint(strings.Join(holders, ", "))}, "role %s is assigned to %s: revoke its grants first", p.Name, strings.Join(holders, ", "))
 		}
 		if err := tx.DeleteRole(p.Name); err != nil {
 			return err

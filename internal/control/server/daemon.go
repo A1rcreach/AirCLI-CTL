@@ -1,10 +1,10 @@
 package server
 
 import (
-	"fmt"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -42,7 +42,7 @@ func (d *Daemon) Describe(_ context.Context, c module.Caller, op api.Op, params 
 	}
 	meta, ok := policyMetaFromAPI(out.Meta)
 	if !ok {
-		return policy.OpMeta{}, policy.Resource{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.the_host_agent_described_s_with_mode_q", "value", fmt.Sprint(op), "value2", fmt.Sprint(out.Meta.Mode)), fmt.Sprintf("the host agent described %s with mode %q", op, out.Meta.Mode))
+		return policy.OpMeta{}, policy.Resource{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.the_host_agent_described_s_with_mode_q", "op", fmt.Sprint(op), "mode", fmt.Sprint(out.Meta.Mode)), fmt.Sprintf("the host agent described %s with mode %q", op, out.Meta.Mode))
 	}
 	return meta, resourceOf(out.Resource), nil
 }
@@ -305,7 +305,7 @@ func (d *Daemon) OpMetas(_ context.Context) (map[string]policy.OpMeta, error) {
 	for op, wire := range out.Classes {
 		meta, ok := policyMetaFromAPI(wire)
 		if !ok {
-			return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.the_host_agent_listed_s_with_mode_q", "value", fmt.Sprint(op), "value2", fmt.Sprint(wire.Mode)), fmt.Sprintf("the host agent listed %s with mode %q", op, wire.Mode))
+			return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.the_host_agent_listed_s_with_mode_q", "op", fmt.Sprint(op), "mode", fmt.Sprint(wire.Mode)), fmt.Sprintf("the host agent listed %s with mode %q", op, wire.Mode))
 		}
 		m[op] = meta
 	}

@@ -163,7 +163,7 @@ func (t *txn) DeleteGroup(name string) error {
 func (t *txn) AddGroupMember(group, account string) error {
 	_, err := t.exec(`INSERT INTO identity_group_members(group_name,account) VALUES(?,?)`, group, account)
 	if err != nil && isUniqueConstraint(err) {
-		return fault.User(fault.Conflict, "err.detail.store.s_is_already_in_group_s", map[string]string{"value": fmt.Sprint(account), "value2": fmt.Sprint(group)}, "%s is already in group %s", account, group)
+		return fault.User(fault.Conflict, "err.detail.store.s_is_already_in_group_s", map[string]string{"account": fmt.Sprint(account), "group": fmt.Sprint(group)}, "%s is already in group %s", account, group)
 	}
 	return err
 }

@@ -1,10 +1,10 @@
 package policy
 
 import (
-	"fmt"
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -95,7 +95,7 @@ func (m *Module) decideTx(tx Repo, digest, state, by string) error {
 		return err
 	}
 	if n.Digest != digest {
-		return fault.User(fault.Conflict, "err.detail.access.the_managed_template_of_member_is_s_now", map[string]string{"value": fmt.Sprint(n.Digest), "value2": fmt.Sprint(digest)}, "the managed template of member is %s now, not %s: show it again", n.Digest, digest)
+		return fault.User(fault.Conflict, "err.detail.access.the_managed_template_of_member_is_s_now", map[string]string{"digest": fmt.Sprint(n.Digest), "want": fmt.Sprint(digest)}, "the managed template of member is %s now, not %s: show it again", n.Digest, digest)
 	}
 	if n.State != policy.TemplatePending {
 		return fault.User(fault.Conflict, "err.detail.access.managed_template_already", map[string]string{"template": fmt.Sprint(digest), "already": fmt.Sprint(n.State), "value": fmt.Sprint(n.DecidedBy)}, "the managed template %s is already %s (by %s)", digest, n.State, n.DecidedBy)

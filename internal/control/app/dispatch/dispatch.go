@@ -6,10 +6,10 @@
 package dispatch
 
 import (
-	"fmt"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"reflect"
@@ -230,7 +230,7 @@ func (d *Dispatcher) remoteFacts(ctx context.Context, caller module.Caller, node
 	}
 	var out api.NodeDescribeResult
 	if err := json.Unmarshal(resp.Result, &out); err != nil {
-		return policy.OpMeta{}, policy.Resource{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_facts_from_s_v", "value", fmt.Sprint(nodeID), "value2", fmt.Sprint(err)), fmt.Sprintf("decode facts from %s: %v", nodeID, err))
+		return policy.OpMeta{}, policy.Resource{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_facts_from_s_v", "node", fmt.Sprint(nodeID), "other", fmt.Sprint(err)), fmt.Sprintf("decode facts from %s: %v", nodeID, err))
 	}
 	return d.FactsOf(nodeID, op, out)
 }
@@ -262,10 +262,10 @@ func (d *Dispatcher) remoteDescribeManySlice(ctx context.Context, caller module.
 	}
 	var out api.NodeDescribeResult
 	if err := json.Unmarshal(resp.Result, &out); err != nil {
-		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_facts_from_s_v", "value", fmt.Sprint(nodeID), "value2", fmt.Sprint(err)), fmt.Sprintf("decode facts from %s: %v", nodeID, err))
+		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_facts_from_s_v", "node", fmt.Sprint(nodeID), "other", fmt.Sprint(err)), fmt.Sprintf("decode facts from %s: %v", nodeID, err))
 	}
 	if len(out.Many) != len(asks) {
-		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_s_described_d_operations_want_d", "value", fmt.Sprint(nodeID), "value2", fmt.Sprint(len(out.Many)), "value3", fmt.Sprint(len(asks))), fmt.Sprintf("node %s described %d operations, want %d", nodeID, len(out.Many), len(asks)))
+		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_s_described_d_operations_want_d", "node", fmt.Sprint(nodeID), "got", fmt.Sprint(len(out.Many)), "want", fmt.Sprint(len(asks))), fmt.Sprintf("node %s described %d operations, want %d", nodeID, len(out.Many), len(asks)))
 	}
 	return out.Many, nil
 }
@@ -274,7 +274,7 @@ func (d *Dispatcher) remoteDescribeManySlice(ctx context.Context, caller module.
 func (d *Dispatcher) FactsOf(nodeID string, op api.Op, out api.NodeDescribeResult) (policy.OpMeta, policy.Resource, error) {
 	mode, ok := policy.ParseAuthMode(out.Meta.Mode)
 	if !ok {
-		return policy.OpMeta{}, policy.Resource{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_s_described_s_with_mode_q", "value", fmt.Sprint(nodeID), "value2", fmt.Sprint(op), "value3", fmt.Sprint(out.Meta.Mode)), fmt.Sprintf("node %s described %s with mode %q", nodeID, op, out.Meta.Mode))
+		return policy.OpMeta{}, policy.Resource{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_s_described_s_with_mode_q", "node", fmt.Sprint(nodeID), "op", fmt.Sprint(op), "mode", fmt.Sprint(out.Meta.Mode)), fmt.Sprintf("node %s described %s with mode %q", nodeID, op, out.Meta.Mode))
 	}
 	meta := policy.OpMeta{Mode: mode, OwnerRelation: out.Meta.OwnerRelation, ExplicitOnly: out.Meta.ExplicitOnly}
 	res := policy.Resource{Kind: out.Kind, Name: out.Name, Owner: out.Owner, HostOwner: out.HostOwner, Revision: out.Revision, AttrSets: out.AttrSets}
@@ -292,13 +292,13 @@ func (d *Dispatcher) RemoteMetas(ctx context.Context, caller module.Caller, node
 	}
 	var out api.ClassesResult
 	if err := json.Unmarshal(resp.Result, &out); err != nil {
-		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_classes_from_s_v", "value", fmt.Sprint(nodeID), "value2", fmt.Sprint(err)), fmt.Sprintf("decode classes from %s: %v", nodeID, err))
+		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_classes_from_s_v", "node", fmt.Sprint(nodeID), "other", fmt.Sprint(err)), fmt.Sprintf("decode classes from %s: %v", nodeID, err))
 	}
 	metas := make(map[string]policy.OpMeta, len(out.Classes))
 	for op, wire := range out.Classes {
 		mode, ok := policy.ParseAuthMode(wire.Mode)
 		if !ok {
-			return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_s_described_s_with_mode_q", "value", fmt.Sprint(nodeID), "value2", fmt.Sprint(op), "value3", fmt.Sprint(wire.Mode)), fmt.Sprintf("node %s described %s with mode %q", nodeID, op, wire.Mode))
+			return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_s_described_s_with_mode_q", "node", fmt.Sprint(nodeID), "op", fmt.Sprint(op), "mode", fmt.Sprint(wire.Mode)), fmt.Sprintf("node %s described %s with mode %q", nodeID, op, wire.Mode))
 		}
 		metas[op] = policy.OpMeta{Mode: mode, OwnerRelation: wire.OwnerRelation, ExplicitOnly: wire.ExplicitOnly}
 	}
@@ -693,7 +693,7 @@ func (d *Dispatcher) filterRemoteList(ctx context.Context, caller module.Caller,
 	ptr := reflect.New(spec.Result)
 	if len(raw) > 0 {
 		if err := json.Unmarshal(raw, ptr.Interface()); err != nil {
-			return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_s_v", "value", fmt.Sprint(req.Op), "value2", fmt.Sprint(err)), fmt.Sprintf("decode %s: %v", req.Op, err))
+			return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_s_v", "op", fmt.Sprint(req.Op), "other", fmt.Sprint(err)), fmt.Sprintf("decode %s: %v", req.Op, err))
 		}
 	}
 	filtered, err := d.filterList(ctx, caller, req.NodeID, def, meta, ptr.Elem().Interface(), grant)
@@ -702,7 +702,7 @@ func (d *Dispatcher) filterRemoteList(ctx context.Context, caller module.Caller,
 	}
 	out, err := json.Marshal(filtered)
 	if err != nil {
-		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.encode_s_v", "value", fmt.Sprint(req.Op), "value2", fmt.Sprint(err)), fmt.Sprintf("encode %s: %v", req.Op, err))
+		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.encode_s_v", "op", fmt.Sprint(req.Op), "other", fmt.Sprint(err)), fmt.Sprintf("encode %s: %v", req.Op, err))
 	}
 	return out, nil
 }
@@ -753,12 +753,12 @@ func (d *Dispatcher) runRemoteSession(ctx context.Context, caller module.Caller,
 	for {
 		raw, err := api.ReadFrame(st)
 		if err != nil {
-			last = api.Response{ID: req.ID, Error: api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.ctl.read_session_from_s_v", "value", fmt.Sprint(req.NodeID), "value2", fmt.Sprint(err)), fmt.Sprintf("read session from %s: %v", req.NodeID, err))}
+			last = api.Response{ID: req.ID, Error: api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.ctl.read_session_from_s_v", "node", fmt.Sprint(req.NodeID), "other", fmt.Sprint(err)), fmt.Sprintf("read session from %s: %v", req.NodeID, err))}
 			break
 		}
 		var resp api.Response
 		if err := json.Unmarshal(raw, &resp); err != nil {
-			last = api.Response{ID: req.ID, Error: api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_session_from_s_v", "value", fmt.Sprint(req.NodeID), "value2", fmt.Sprint(err)), fmt.Sprintf("decode session from %s: %v", req.NodeID, err))}
+			last = api.Response{ID: req.ID, Error: api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_session_from_s_v", "node", fmt.Sprint(req.NodeID), "other", fmt.Sprint(err)), fmt.Sprintf("decode session from %s: %v", req.NodeID, err))}
 			break
 		}
 		resp.ID, resp.RequestID = req.ID, requestID

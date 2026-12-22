@@ -9,6 +9,7 @@
  "trace.internal_allowed": "Internal task {principal} runs {op}",
  "trace.internal_refused": "Internal task {principal} may not run {op}",
  "trace.kind_not_selected": "{version} rule {rule} does not apply: kind {kind} is not selected",
+ "trace.list_opened": "The list of {op} is opened to the caller",
  "trace.listed": "{version} lists {op}",
  "trace.name_not_selected": "{version} rule {rule} does not apply: service {service} is not selected",
  "trace.no_account": "No account is signed in",
@@ -25,5 +26,7 @@
  "trace.rule_not_listing": "{version} rule {rule} does not apply: it does not list {op}",
  "trace.runtime_not_selected": "{version} rule {rule} does not apply: runtime {runtime} of service {service} is not selected",
  "trace.self": "Acts on the calling account {account}",
- "trace.unknown_op": "{op} has no built-in class"
+ "trace.token_denied": "The token does not allow {op}",
+ "trace.unknown_op": "{op} has no built-in class",
+ "trace.when_not_held": "The rule's conditions do not hold"
 }

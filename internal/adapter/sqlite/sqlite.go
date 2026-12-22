@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	"path/filepath"
 	"strconv"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
@@ -66,8 +65,6 @@ CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT N
 CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);`
 
-const hostSchemaVersion = 1
-
 // DB is the SQLite store.
 type DB struct {
 	db *sql.DB
@@ -81,7 +78,7 @@ func Open(path string) (*DB, error) {
 		return nil, err
 	}
 	s := &DB{db: db, ro: db}
-	if err := s.create(path); err != nil {
+	if err := s.create(); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -112,18 +109,18 @@ func (s *DB) Snapshot(dst string) error {
 	return sqliteopen.Snapshot(context.Background(), s.db, dst)
 }
 
-func (s *DB) create(path string) error {
-	var n int
-	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='meta'`).Scan(&n); err != nil {
+// RequireCurrent refuses db unless it is the current host schema.
+func RequireCurrent(ctx context.Context, db *sql.DB) error {
+	return sqlmigrate.Require(ctx, db, schema)
+}
+
+func (s *DB) create() error {
+	fresh, err := emptyDatabase(s.db)
+	if err != nil {
 		return err
 	}
-	if n == 1 {
-		snapDir, dbBase := "", ""
-		if !sqliteopen.IsMemory(path) {
-			snapDir = filepath.Join(filepath.Dir(path), "upgrades")
-			dbBase = filepath.Base(path)
-		}
-		return sqlmigrate.Require(context.Background(), s.db, hostSchemaVersion, snapDir, dbBase)
+	if !fresh {
+		return RequireCurrent(context.Background(), s.db)
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -133,10 +130,21 @@ func (s *DB) create(path string) error {
 	if _, err := tx.Exec(schema); err != nil {
 		return fmt.Errorf("create schema: %w", err)
 	}
-	if err := sqlmigrate.Stamp(tx, hostSchemaVersion); err != nil {
+	if err := sqlmigrate.Stamp(tx); err != nil {
 		return err
 	}
 	return tx.Commit()
+}
+
+func emptyDatabase(db *sql.DB) (bool, error) {
+	var n, ver int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'`).Scan(&n); err != nil {
+		return false, err
+	}
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
+		return false, err
+	}
+	return n == 0 && ver == 0, nil
 }
 
 // Read runs fn in a read-only transaction that is rolled back afterwards.

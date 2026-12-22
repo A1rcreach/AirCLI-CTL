@@ -1,6 +1,6 @@
 # SQLite schema 与操作日志
 
-两个数据库各自归属独立进程，互不跨进程访问：主机代理的 `airctl.db`（机器侧事实与操作日志）与控制服务的 `ctl.db`（账号、策略、SSO、JIT、多节点、通知、设置与授权审计）。两者均启用 WAL 模式、`foreign_keys=ON` 与 `busy_timeout=5000`；首次初始化按下方 DDL 建表，并在控制面写入内置角色 `admin`、`member`；打开时由 `sqlmigrate.Require` 核对 `PRAGMA user_version`（主机代理 stamp `1`，控制面 stamp `3`），不符即拒绝；开发阶段不做自动迁移。从早期部署重建见 `docs/operations/manual-migration.md`。下面两段 DDL 由适配层的常量生成（`TestSchemaDocMatchesDDL` 校验）。
+两个数据库各自归属独立进程，互不跨进程访问：主机代理的 `airctl.db`（机器侧事实与操作日志）与控制服务的 `ctl.db`（账号、策略、SSO、JIT、多节点、通知、设置与授权审计）。两者均启用 WAL 模式、`foreign_keys=ON`、`recursive_triggers=ON` 与 `busy_timeout=5000`；首次初始化按下方 DDL 建表，并在控制面写入内置角色 `admin`、`member`；打开时由 `sqlmigrate.Require` 核对 `PRAGMA user_version` 均为 stamp `1`，并比对当前 `sqlite_master` 用户对象，戳不符或结构漂移即拒绝；开发阶段不做自动迁移。从早期部署重建见 `docs/operations/manual-migration.md`。下面两段 DDL 由适配层的常量生成（`TestSchemaDocMatchesDDL` 校验）。
 
 ## 主机代理库 `airctl.db`
 
@@ -150,6 +150,8 @@ CREATE TRIGGER authz_account_changed AFTER UPDATE ON identity_accounts
   WHEN OLD.disabled IS NOT NEW.disabled OR OLD.host_user IS NOT NEW.host_user
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TRIGGER authz_account_deleted AFTER DELETE ON identity_accounts
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_group_deleted AFTER DELETE ON identity_groups
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TRIGGER authz_group_member_added AFTER INSERT ON identity_group_members
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;

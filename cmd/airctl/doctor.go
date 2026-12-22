@@ -1,12 +1,16 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"fmt"
 	"net"
 	"os"
 	"runtime"
 	"time"
 
+	hostsqlite "github.com/A1rcreach/AirCLI-CTL/internal/adapter/sqlite"
+	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqliteopen"
 	"github.com/spf13/cobra"
@@ -35,8 +39,8 @@ func doctorCmd() *cobra.Command {
 			}
 			check("ctl.local_socket", dialErr == nil, ctlserver.LocalSocket)
 
-			checkSQLite("control.db", l.ControlDB(), check)
-			checkSQLite("host.db", l.DB(), check)
+			checkSQLite("control.db", l.ControlDB(), ctlsqlite.RequireCurrent, check)
+			checkSQLite("host.db", l.DB(), hostsqlite.RequireCurrent, check)
 
 			_, lsmErr := os.ReadFile("/sys/kernel/security/lsm")
 			check("kernel.lsm", lsmErr == nil, "/sys/kernel/security/lsm")
@@ -64,7 +68,7 @@ func checkPath(name string, candidates []string, check func(string, bool, string
 	check(name, false, candidates[0])
 }
 
-func checkSQLite(name, path string, check func(string, bool, string)) {
+func checkSQLite(name, path string, require func(context.Context, *sql.DB) error, check func(string, bool, string)) {
 	st, err := os.Stat(path)
 	if err != nil {
 		check(name, false, err.Error())
@@ -79,11 +83,10 @@ func checkSQLite(name, path string, check func(string, bool, string)) {
 		return
 	}
 	defer db.Close()
-	var ver int
-	if err := db.QueryRow("PRAGMA user_version").Scan(&ver); err != nil {
+	if err := require(context.Background(), db); err != nil {
 		check(name+".version", false, err.Error())
 	} else {
-		check(name+".version", ver > 0, fmt.Sprintf("v%d", ver))
+		check(name+".version", true, "stamp 1 (schema ok)")
 	}
 	var integrity string
 	if err := db.QueryRow("PRAGMA integrity_check").Scan(&integrity); err != nil {

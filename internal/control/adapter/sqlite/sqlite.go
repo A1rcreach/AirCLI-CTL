@@ -94,6 +94,8 @@ CREATE TRIGGER authz_account_changed AFTER UPDATE ON identity_accounts
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TRIGGER authz_account_deleted AFTER DELETE ON identity_accounts
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
+CREATE TRIGGER authz_group_deleted AFTER DELETE ON identity_groups
+  BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TRIGGER authz_group_member_added AFTER INSERT ON identity_group_members
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TRIGGER authz_group_member_removed AFTER DELETE ON identity_group_members
@@ -451,8 +453,6 @@ var Tables = []string{"meta", "identity_accounts", "identity_groups", "identity_
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
 	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "node_telemetry_1m", "node_traffic_monthly"}
 
-const ctlSchemaVersion = 2
-
 // DB is the control service's database with separated write and read pools.
 type DB struct {
 	db *sql.DB
@@ -483,7 +483,7 @@ func Open(path, keyID string) (*DB, error) {
 		return nil, err
 	}
 	s := &DB{db: db, ro: db}
-	if err := s.create(path, keyID); err != nil {
+	if err := s.create(keyID); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -530,18 +530,18 @@ func (s *DB) Close() error {
 	return err1
 }
 
-func (s *DB) create(dbPath, keyID string) error {
-	var n int
-	if err := s.db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE type='table' AND name='meta'`).Scan(&n); err != nil {
+// RequireCurrent refuses db unless it is the current CTL schema.
+func RequireCurrent(ctx context.Context, db *sql.DB) error {
+	return sqlmigrate.Require(ctx, db, schema)
+}
+
+func (s *DB) create(keyID string) error {
+	fresh, err := emptyDatabase(s.db)
+	if err != nil {
 		return err
 	}
-	if n == 1 {
-		snapDir, dbBase := "", ""
-		if !sqliteopen.IsMemory(dbPath) {
-			snapDir = filepath.Join(filepath.Dir(dbPath), "upgrades")
-			dbBase = filepath.Base(dbPath)
-		}
-		return sqlmigrate.Require(context.Background(), s.db, ctlSchemaVersion, snapDir, dbBase)
+	if !fresh {
+		return RequireCurrent(context.Background(), s.db)
 	}
 	tx, err := s.db.Begin()
 	if err != nil {
@@ -560,8 +560,19 @@ func (s *DB) create(dbPath, keyID string) error {
 	if err := builtinRoles(&txn{tx: tx}); err != nil {
 		return fmt.Errorf("create the built-in roles: %w", err)
 	}
-	if err := sqlmigrate.Stamp(tx, ctlSchemaVersion); err != nil {
+	if err := sqlmigrate.Stamp(tx); err != nil {
 		return fmt.Errorf("stamp ctl schema version: %w", err)
 	}
 	return tx.Commit()
+}
+
+func emptyDatabase(db *sql.DB) (bool, error) {
+	var n, ver int
+	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'`).Scan(&n); err != nil {
+		return false, err
+	}
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
+		return false, err
+	}
+	return n == 0 && ver == 0, nil
 }

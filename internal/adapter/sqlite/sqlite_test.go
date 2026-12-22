@@ -114,3 +114,48 @@ func TestDaemonSchemaTables(t *testing.T) {
 		t.Fatalf("daemon tables %s, want %s", g, want)
 	}
 }
+
+func TestDaemonSchemaRefusesStamp(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "airctl.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.Exec(`PRAGMA user_version = 3`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if _, err := Open(path); err == nil {
+		t.Fatal("expected Open to refuse a schema stamp that is not 1")
+	}
+}
+
+func TestDaemonSchemaRefusesMissingIndex(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "airctl.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.Exec(`DROP INDEX operations_state`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if _, err := Open(path); err == nil {
+		t.Fatal("expected Open to refuse a database missing operations_state")
+	}
+}
+
+func TestDaemonSchemaRefusesForeignFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "airctl.db")
+	db, err := Open(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.db.Exec(`DROP TABLE meta`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if _, err := Open(path); err == nil {
+		t.Fatal("expected Open to refuse a file with tables but no meta")
+	}
+}

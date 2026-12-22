@@ -68,6 +68,95 @@ func TestCTLSchemaFresh(t *testing.T) {
 	if _, err := s.db.Exec(`INSERT INTO access_grants(id,account,source,role,rules,not_before,not_after,created_by,created_at) VALUES('g1','no-such-user','role','member','[]',0,0,'airctl',0)`); err == nil {
 		t.Error("a role assignment without its account was stored")
 	}
+	// parent delete trigger exists so ON DELETE CASCADE bumps authz_revision
+	var trig string
+	if err := s.db.QueryRow(`SELECT name FROM sqlite_master WHERE type='trigger' AND name='authz_group_deleted'`).Scan(&trig); err != nil {
+		t.Fatalf("missing authz_group_deleted trigger: %v", err)
+	}
+	var recursive int
+	if err := s.db.QueryRow(`PRAGMA recursive_triggers`).Scan(&recursive); err != nil || recursive != 1 {
+		t.Fatalf("recursive_triggers=%d %v, want 1", recursive, err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO identity_accounts(account,created_at,updated_at) VALUES('alice',1,1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO identity_groups(name,created_at) VALUES('ops',1)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`INSERT INTO identity_group_members(group_name,account) VALUES('ops','alice')`); err != nil {
+		t.Fatal(err)
+	}
+	var before, after int
+	if err := s.db.QueryRow(`SELECT CAST(value AS INTEGER) FROM meta WHERE key='authz_revision'`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`DELETE FROM identity_groups WHERE name='ops'`); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.QueryRow(`SELECT CAST(value AS INTEGER) FROM meta WHERE key='authz_revision'`).Scan(&after); err != nil {
+		t.Fatal(err)
+	}
+	if after <= before {
+		t.Fatalf("authz_revision did not advance after deleting a group with members: before=%d after=%d", before, after)
+	}
+}
+
+// An existing database whose stamp or structure is not current must fail closed on Open.
+func TestCTLSchemaRefusesOldVersion(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "airctl")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "ctl.db")
+	s, err := Open(path, "k1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`PRAGMA user_version = 3`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if _, err := Open(path, "k1"); err == nil {
+		t.Fatal("expected Open to refuse a schema stamp that is not 1")
+	}
+}
+
+func TestCTLSchemaRefusesMissingTrigger(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "airctl")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "ctl.db")
+	s, err := Open(path, "k1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`DROP TRIGGER authz_group_deleted`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if _, err := Open(path, "k1"); err == nil {
+		t.Fatal("expected Open to refuse a database missing authz_group_deleted")
+	}
+}
+
+func TestCTLSchemaRefusesForeignFile(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "airctl")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "ctl.db")
+	s, err := Open(path, "k1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.db.Exec(`DROP TABLE meta`); err != nil {
+		t.Fatal(err)
+	}
+	s.Close()
+	if _, err := Open(path, "k1"); err == nil {
+		t.Fatal("expected Open to refuse a file with tables but no meta")
+	}
 }
 
 // The schema's transaction records the master key ID; a reopened

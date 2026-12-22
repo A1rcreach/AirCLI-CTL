@@ -46,9 +46,9 @@ func OpenWriter(path string) (*sql.DB, error) {
 		if strings.Contains(base, "?") {
 			sep = "&"
 		}
-		dsn = base + sep + "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_txlock=immediate"
+		dsn = base + sep + "_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_txlock=immediate"
 	} else {
-		dsn = "file:" + escapeFilePath(path) + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=synchronous(NORMAL)&_txlock=immediate"
+		dsn = "file:" + escapeFilePath(path) + "?_pragma=journal_mode(WAL)&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=synchronous(NORMAL)&_txlock=immediate"
 	}
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
@@ -69,7 +69,7 @@ func OpenReader(path string, writer *sql.DB) (*sql.DB, error) {
 	if IsMemory(path) {
 		return writer, nil
 	}
-	dsn := "file:" + escapeFilePath(path) + "?mode=ro&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=query_only(1)"
+	dsn := "file:" + escapeFilePath(path) + "?mode=ro&_pragma=busy_timeout(5000)&_pragma=foreign_keys(1)&_pragma=recursive_triggers(1)&_pragma=query_only(1)"
 	ro, err := sql.Open("sqlite", dsn)
 	if err != nil {
 		return nil, err

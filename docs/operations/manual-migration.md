@@ -2,7 +2,7 @@
 
 Go 版**不读取、不导入**任何旧数据，也不认识旧版的任何文件。本清单只是操作说明：维护窗口里由管理员按步骤手动迁移。步骤中凡是能用 `airctl` 命令完成的都用命令（走授权、journal 和审计链）；只有少数"把已有对象登记为 airctl 管理"的动作没有命令，用 `sqlite3` 在主机代理停止时直接写库，并在之后补一条审计锚点。
 
-> 前提：服务器 systemd ≥ 255；已备份整个 `/aircreach/.system/state`、`/aircreach/inventory`、`/etc/sudoers.d`、`/etc/systemd/system/airctl-broker*`。全程以 root 执行。库 schema 只核版本戳，不符即拒绝打开，不做自动改表（早期开发阶段历史记录见 `docs/archive/dev-migrations.md`）。
+> 前提：服务器 systemd ≥ 255；已备份整个 `/aircreach/.system/state`、`/aircreach/inventory`、`/etc/sudoers.d`、`/etc/systemd/system/airctl-broker*`。全程以 root 执行。库 schema 核 stamp `1` 并比对当前 `sqlite_master`，戳不符或结构漂移即拒绝打开，不做自动改表（早期开发阶段历史记录见 `docs/archive/dev-migrations.md`）。
 
 ## 1. 旧数据在哪里，对应新库的哪张表
 

@@ -50,10 +50,52 @@ func Require(ctx context.Context, db *sql.DB, schema string) error {
 	return nil
 }
 
+// Ensure initializes db with schema (and optional seed) when empty, or
+// verifies that an existing database matches schema via Require. There is
+// no forward migration: any non-empty database that does not match schema
+// is refused.
+func Ensure(ctx context.Context, db *sql.DB, schema string, seed func(*sql.Tx) error) error {
+	fresh, err := emptyDatabase(ctx, db)
+	if err != nil {
+		return err
+	}
+	if !fresh {
+		return Require(ctx, db, schema)
+	}
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.ExecContext(ctx, schema); err != nil {
+		return fmt.Errorf("sqlmigrate: apply schema: %w", err)
+	}
+	if seed != nil {
+		if err := seed(tx); err != nil {
+			return err
+		}
+	}
+	if err := Stamp(tx); err != nil {
+		return fmt.Errorf("sqlmigrate: stamp schema version: %w", err)
+	}
+	return tx.Commit()
+}
+
 // Stamp sets PRAGMA user_version to Current inside an existing initialization tx.
 func Stamp(tx *sql.Tx) error {
 	_, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version = %d`, Current))
 	return err
+}
+
+func emptyDatabase(ctx context.Context, db *sql.DB) (bool, error) {
+	var n, ver int
+	if err := db.QueryRowContext(ctx, `SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'`).Scan(&n); err != nil {
+		return false, fmt.Errorf("sqlmigrate: count sqlite_master: %w", err)
+	}
+	if err := db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&ver); err != nil {
+		return false, fmt.Errorf("sqlmigrate: read user_version: %w", err)
+	}
+	return n == 0 && ver == 0, nil
 }
 
 func schemaObjects(ctx context.Context, schema string) ([]masterObject, error) {

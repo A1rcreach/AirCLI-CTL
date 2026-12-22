@@ -20209,6 +20209,13 @@
     "optional": false
    },
    {
+    "name": "has_sudo",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
     "name": "can_shell",
     "type": {
      "kind": "boolean"

@@ -52,7 +52,7 @@ func OriginOf(recs map[string]port.HostAccount, name string) acct.Origin {
 func UserInfoOf(v acct.UserView) api.UserInfo {
 	return api.UserInfo{
 		Name: v.Name, UID: v.UID, Kind: v.Kind, Manageable: v.Manageable,
-		Login: v.Login, Shell: v.Shell, Disabled: v.Disabled,
+		Login: v.Login, Shell: v.Shell, Disabled: v.Disabled, HasSudo: v.HasSudo,
 		CanShell: v.CanShell, CanSudo: v.CanSudo, CanKeys: v.CanKeys,
 		CanJoinGroup: v.CanJoinGroup, Deny: v.Deny, SudoDeny: v.SudoDeny,
 		KeysDeny: v.KeysDeny, Groups: v.Groups,

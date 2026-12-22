@@ -58,6 +58,7 @@ type UserView struct {
 	Manageable   bool
 	Login        bool
 	Disabled     bool
+	HasSudo      bool
 	CanShell     bool
 	CanSudo      bool
 	CanKeys      bool
@@ -109,7 +110,7 @@ func ViewUser(u UserFact, origin Origin, lay Layout) UserView {
 	v := UserView{
 		Name: u.Name, UID: u.UID, Kind: kind, Shell: u.Shell,
 		Login: validate.LoginUID(u.UID), Disabled: validate.DisabledShell(u.Shell),
-		Groups: u.Groups,
+		HasSudo: u.SudoGroup || u.Sudoers, Groups: u.Groups,
 	}
 	if deny := reservedUser(u.Name, lay.OpsUser); deny != "" {
 		v.Deny = deny

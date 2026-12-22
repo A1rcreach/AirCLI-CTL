@@ -24,7 +24,7 @@ func (r RuntimeRef) Key() string {
 func (r RuntimeRef) Object() string { return runtimes.Object(r.Kind, r.Key()) }
 
 // Label names the object for a message ("unit nginx.service", "compose
-// project komari", "container redis", "workload default/deployment/web").
+// project app-stack", "container redis", "workload default/deployment/web").
 func (r RuntimeRef) Label() string {
 	switch {
 	case r.Systemd != nil:

@@ -252,11 +252,11 @@ type Spec struct {
 	// access.explain build the params naming a resource from it, and
 	// the definitions' resource loaders agree with it.
 	Resource Target
-	// Class is the daemon operation's authorization metadata. The
+	// Meta is the daemon operation's authorization metadata. The
 	// control plane reads this table exclusively. Control-plane
 	// operations leave it empty and take metadata from their module
 	// table. apigen generates it from the daemon operation tables.
-	Class OpMeta
+	Meta OpMeta
 	// Result is the type of the result (of each message, for a stream):
 	// both dispatchers refuse to send a handler's answer of another type,
 	// and the contract (tools/apigen) describes it.
@@ -1449,6 +1449,7 @@ type UserInfo struct {
 	Login        bool         `json:"login"`
 	Shell        string       `json:"shell"`
 	Disabled     bool         `json:"disabled"`
+	HasSudo      bool         `json:"has_sudo"`
 	CanShell     bool         `json:"can_shell"`
 	CanSudo      bool         `json:"can_sudo"`
 	CanKeys      bool         `json:"can_keys"`

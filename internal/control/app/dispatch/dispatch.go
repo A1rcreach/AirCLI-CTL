@@ -41,7 +41,7 @@ type PDP interface {
 // Daemon is the link to the host agent for the operations the control plane
 // does not own (api/forward.go).
 type Daemon interface {
-	// Describe asks for the facts of op's target. Class comes from the contract.
+	// Describe asks for the facts of op's target. OpMeta comes from the contract.
 	Describe(ctx context.Context, caller module.Caller, op api.Op, params json.RawMessage) (policy.Resource, error)
 	// Forward sends the request for caller under grant and passes every
 	// response to send; it returns the last one.
@@ -62,6 +62,7 @@ type NodeForwarder interface {
 	Describe(ctx context.Context, nodeID string, p api.NodeDescribeParams) (api.NodeDescribed, error)
 	ForwardOp(ctx context.Context, nodeID string, req api.Request, send func(api.Response) bool) api.Response
 	OpenSession(ctx context.Context, nodeID string, req api.Request) (net.Conn, error)
+	DropPlan(ctx context.Context, nodeID, id string) error
 }
 
 // Dispatcher is the control plane's Policy Enforcement Point (PEP).
@@ -109,7 +110,6 @@ func (d *Dispatcher) rule(op api.Op) (api.Confirm, bool) {
 // Rule returns the web confirmation tier and whether op is a write.
 func (d *Dispatcher) Rule(op api.Op) (api.Confirm, bool) { return d.rule(op) }
 
-// LocalOp returns the registered local OpDef for op, if any.
 // IsWebReadOnly reports whether web console writes are disabled.
 func (d *Dispatcher) IsWebReadOnly() bool { return d.WebReadOnly }
 
@@ -130,11 +130,6 @@ func (d *Dispatcher) IsRemoteOp(op api.Op, nodeID string) bool { return d.isRemo
 func (d *Dispatcher) Facts(ctx context.Context, caller module.Caller, nodeID string, op api.Op, params any, raw json.RawMessage) (policy.OpMeta, policy.Resource, error) {
 	meta, res, _, err := d.loadFacts(ctx, caller, nodeID, string(op), params, raw)
 	return meta, res, err
-}
-
-// Target resolves OpMeta and Resource facts for op.
-func (d *Dispatcher) Target(ctx context.Context, caller module.Caller, nodeID string, op api.Op, params any, raw json.RawMessage) (policy.OpMeta, policy.Resource, error) {
-	return d.Facts(ctx, caller, nodeID, op, params, raw)
 }
 
 // RemoteDescribeMany queries a remote node for multiple operations in one describe.
@@ -300,22 +295,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 
 func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID string, req api.Request, def module.OpDef, local bool,
 	meta policy.OpMeta, snap authz.Snapshot, params any, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
-	rev := grant.Decision.Revision
-	still := func() error {
-		got, err := d.Decide(ctx, caller, req.NodeID, string(req.Op), params, req.Params)
-		if err != nil {
-			return err
-		}
-		snap = got.Snap
-		if !got.Decision.Allow {
-			return denied(req.Op, caller.User, got.Decision)
-		}
-		grant.Decision = got.Decision
-		grant.Resource = got.Resource
-		grant.Hub = got.Hub
-		rev = got.Decision.Revision
-		return nil
-	}
+	guard := d.newStreamGuard(ctx, caller, req, meta, snap, params, grant)
 	scopeRes := grant.Resource
 	if d.isRemoteNode(req.Op, req.NodeID) {
 		if api.Ops[req.Op].Session {
@@ -339,17 +319,12 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			if !r.OK || !r.More {
 				return true
 			}
-			if revoked = still(); revoked != nil {
+			gated, gerr := guard.GateRaw(r)
+			if gerr != nil {
+				revoked = gerr
 				return false
 			}
-			cropped, cerr := cropRaw(r.Result, grant.Decision.Fields)
-			if cerr != nil {
-				revoked = cerr
-				return false
-			}
-			r.AuthzRevision = rev
-			r.Result = cropped
-			return send(r)
+			return send(gated)
 		})
 		var err error
 		switch {
@@ -371,12 +346,12 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			}
 		}
 		if spokePlanID != "" && (err != nil || planIDOf(last.Result) == "") {
-			if derr := d.dropRemotePlan(ctx, caller, req, grant, spokePlanID); derr != nil && err == nil {
+			if derr := d.dropRemotePlan(ctx, req.NodeID, spokePlanID); derr != nil && err == nil {
 				err = derr
 			}
 		}
 		if err == nil {
-			cropped, cerr := cropRaw(last.Result, grant.Decision.Fields)
+			cropped, cerr := cropRaw(last.Result, guard.Fields())
 			if cerr != nil {
 				err = cerr
 			} else {
@@ -390,7 +365,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			send(api.Response{ID: req.ID, Error: module.APIError(err), RequestID: requestID})
 			return
 		}
-		last.ID, last.RequestID, last.AuthzRevision = req.ID, requestID, rev
+		last.ID, last.RequestID, last.AuthzRevision = req.ID, requestID, guard.Revision()
 		send(last)
 		return
 	}
@@ -408,17 +383,12 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			if !r.OK || !r.More {
 				return true
 			}
-			if revoked = still(); revoked != nil {
+			gated, gerr := guard.GateRaw(r)
+			if gerr != nil {
+				revoked = gerr
 				return false
 			}
-			cropped, cerr := cropRaw(r.Result, grant.Decision.Fields)
-			if cerr != nil {
-				revoked = cerr
-				return false
-			}
-			r.AuthzRevision = rev
-			r.Result = cropped
-			return send(r)
+			return send(gated)
 		})
 		switch {
 		case revoked != nil:
@@ -427,7 +397,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			err = last.Error
 		}
 		if err == nil {
-			cropped, cerr := cropRaw(last.Result, grant.Decision.Fields)
+			cropped, cerr := cropRaw(last.Result, guard.Fields())
 			if cerr != nil {
 				err = cerr
 			} else {
@@ -441,22 +411,22 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			send(api.Response{ID: req.ID, Error: module.APIError(err), RequestID: requestID})
 			return
 		}
-		last.ID, last.RequestID, last.AuthzRevision = req.ID, requestID, rev
+		last.ID, last.RequestID, last.AuthzRevision = req.ID, requestID, guard.Revision()
 		send(last)
 		return
 	}
 	emit := func(res any) error {
-		if err := still(); err != nil {
+		if err := guard.Recheck(); err != nil {
 			return err
 		}
 		if err := api.Ops[req.Op].Conforms(req.Op, res); err != nil {
 			return err
 		}
-		raw, err := crop(res, grant.Decision.Fields)
+		raw, err := crop(res, guard.Fields())
 		if err != nil {
 			return err
 		}
-		r := api.Response{ID: req.ID, OK: true, Result: raw, RequestID: requestID, More: true, AuthzRevision: rev}
+		r := api.Response{ID: req.ID, OK: true, Result: raw, RequestID: requestID, More: true, AuthzRevision: guard.Revision()}
 		if !send(r) {
 			return errors.New("client gone")
 		}
@@ -492,7 +462,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 	}
 	var raw json.RawMessage
 	if err == nil {
-		raw, err = crop(res, grant.Decision.Fields)
+		raw, err = crop(res, guard.Fields())
 	}
 	outcome := ""
 	if dr, ok := params.(api.DryRunner); ok && dr.Dry() {
@@ -505,7 +475,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		send(api.Response{ID: req.ID, Error: module.APIError(err), RequestID: requestID})
 		return
 	}
-	last := api.Response{ID: req.ID, OK: true, Result: raw, RequestID: requestID, AuthzRevision: rev}
+	last := api.Response{ID: req.ID, OK: true, Result: raw, RequestID: requestID, AuthzRevision: guard.Revision()}
 	if def.Effect == module.Write {
 		if n, err := d.PDP.Revision(ctx); err == nil {
 			last.AuthzRevision = n
@@ -571,22 +541,7 @@ func (d *Dispatcher) filterRemoteList(ctx context.Context, caller module.Caller,
 }
 
 func (d *Dispatcher) runRemoteSession(ctx context.Context, caller module.Caller, requestID string, req api.Request, meta policy.OpMeta, snap authz.Snapshot, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
-	rev := grant.Decision.Revision
-	still := func() error {
-		got, err := d.Decide(ctx, caller, req.NodeID, string(req.Op), nil, req.Params)
-		if err != nil {
-			return err
-		}
-		snap = got.Snap
-		if !got.Decision.Allow {
-			return denied(req.Op, caller.User, got.Decision)
-		}
-		grant.Decision = got.Decision
-		grant.Resource = got.Resource
-		grant.Hub = got.Hub
-		rev = got.Decision.Revision
-		return nil
-	}
+	guard := d.newStreamGuard(ctx, caller, req, meta, snap, nil, grant)
 	fwd := api.Request{ID: req.ID, Op: req.Op, Params: req.Params, NodeID: req.NodeID, Acting: actingControl(caller, grant.Decision, grant.Resource.Revision)}
 	st, err := d.Node.OpenSession(ctx, req.NodeID, fwd)
 	if err != nil {
@@ -629,17 +584,12 @@ func (d *Dispatcher) runRemoteSession(ctx context.Context, caller module.Caller,
 		}
 		resp.ID, resp.RequestID = req.ID, requestID
 		if resp.OK && resp.More {
-			if revoked := still(); revoked != nil {
-				last = api.Response{ID: req.ID, Error: module.APIError(revoked), RequestID: requestID}
+			gated, gerr := guard.GateRaw(resp)
+			if gerr != nil {
+				last = api.Response{ID: req.ID, Error: module.APIError(gerr), RequestID: requestID}
 				break
 			}
-			cropped, cerr := cropRaw(resp.Result, grant.Decision.Fields)
-			if cerr != nil {
-				last = api.Response{ID: req.ID, Error: module.APIError(cerr), RequestID: requestID}
-				break
-			}
-			resp.AuthzRevision = rev
-			resp.Result = cropped
+			resp = gated
 		}
 		last = resp
 		if !send(resp) || !resp.More {

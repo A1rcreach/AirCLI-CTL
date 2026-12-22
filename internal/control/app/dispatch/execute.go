@@ -42,19 +42,6 @@ func (d *Dispatcher) Execute(ctx context.Context, requestID string, req api.Requ
 		fail(api.ErrorText(api.CodeDenied, api.Detail("err.detail.ctl.s_internal", "value", fmt.Sprint(req.Op)), "spoke execute requires Acting.Control.allow"))
 		return
 	}
-	if req.Acting.Control.DropPlan != "" {
-		if req.Op != api.OpReconcilePlan {
-			fail(api.ErrorText(api.CodeDenied, api.Detail("err.detail.ctl.s_internal", "value", fmt.Sprint(req.Op)), "spoke execute drops plans on reconcile.plan only"))
-			return
-		}
-		if d.DropPlan == nil {
-			fail(api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "spoke execute cannot drop a plan"))
-			return
-		}
-		d.DropPlan(req.Acting.Control.DropPlan)
-		send(api.Response{ID: req.ID, OK: true, Result: json.RawMessage(`{}`), RequestID: requestID})
-		return
-	}
 	if !req.Op.NodeLocal() {
 		fail(api.ErrorText(api.CodeDenied, api.Detail("err.detail.ctl.s_internal", "value", fmt.Sprint(req.Op)), "spoke execute runs NodeLocal operations only"))
 		return

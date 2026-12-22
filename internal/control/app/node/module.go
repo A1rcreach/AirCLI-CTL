@@ -35,6 +35,8 @@ type Module struct {
 	LocalOp LocalOpFunc
 	// DescribeFacts answers StreamDescribe: facts only, no Authorize.
 	DescribeFacts func(ctx context.Context, p api.NodeDescribeParams) (api.NodeDescribed, error)
+	// DropPlan answers StreamDropPlan: deletes a stored reconcile plan on this node.
+	DropPlan func(id string)
 	// SessionStream handles inbound interactive StreamSession (0x04) connections.
 	SessionStream func(ctx context.Context, st net.Conn)
 	// Telemetry receives real-time telemetry frames pushed on StreamTelemetry (0x02).
@@ -122,6 +124,13 @@ func (m *Module) Router() *NodeRouter {
 				return api.NodeDescribed{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_describe_is_not_wired"), "node describe is not wired")
 			}
 			return m.DescribeFacts(ctx, p)
+		},
+		LocalDropPlan: func(id string) error {
+			if m.DropPlan == nil {
+				return api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "local plan drop unavailable")
+			}
+			m.DropPlan(id)
+			return nil
 		},
 	}
 }

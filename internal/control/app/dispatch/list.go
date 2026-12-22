@@ -212,7 +212,7 @@ func (d *Dispatcher) ItemResource(ctx context.Context, caller module.Caller, nod
 			return policy.Resource{}, err
 		}
 		raw, _ := json.Marshal(params)
-		_, res, err := d.Target(ctx, caller, nodeID, op, params, raw)
+		_, res, err := d.Facts(ctx, caller, nodeID, op, params, raw)
 		return res, err
 	}
 	kind := def.Items.Kind

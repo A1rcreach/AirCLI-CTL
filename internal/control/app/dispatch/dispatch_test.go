@@ -273,6 +273,7 @@ func (f fakeNodeForwarder) Describe(context.Context, string, api.NodeDescribePar
 func (f fakeNodeForwarder) OpenSession(context.Context, string, api.Request) (net.Conn, error) {
 	return nil, nil
 }
+func (f fakeNodeForwarder) DropPlan(context.Context, string, string) error { return nil }
 
 func TestNoOpenRemoteUnclaimedItemsPreserved(t *testing.T) {
 	pdp := newTestPDP(&fakeClock{now: 100},

@@ -24,9 +24,9 @@ type Decision struct {
 	NodeID   string
 }
 
-// ClassOf returns the authorization class of op: the control-plane
-// operation table for Control() ops, api.Spec.Class for daemon ops.
-func (d *Dispatcher) ClassOf(op api.Op) (policy.OpMeta, error) {
+// MetaOf returns the authorization metadata of op: the control-plane
+// operation table for Control() ops, api.Spec.Meta for daemon ops.
+func (d *Dispatcher) MetaOf(op api.Op) (policy.OpMeta, error) {
 	if def, ok := d.Ops[op]; ok {
 		return def.Meta, nil
 	}
@@ -34,12 +34,12 @@ func (d *Dispatcher) ClassOf(op api.Op) (policy.OpMeta, error) {
 	if !ok {
 		return policy.OpMeta{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(op)), fmt.Sprintf("unknown operation %s", op))
 	}
-	if spec.Class.Mode == "" {
-		return policy.OpMeta{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("operation %s has no class in the contract", op))
+	if spec.Meta.Mode == "" {
+		return policy.OpMeta{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("operation %s has no authorization metadata in the contract", op))
 	}
-	meta, ok := module.OpMetaOf(spec.Class)
+	meta, ok := module.OpMetaOf(spec.Meta)
 	if !ok {
-		return policy.OpMeta{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("operation %s has invalid class %q in the contract", op, spec.Class.Mode))
+		return policy.OpMeta{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("operation %s has invalid authorization metadata %q in the contract", op, spec.Meta.Mode))
 	}
 	return meta, nil
 }
@@ -87,7 +87,7 @@ func resourceOfDescribed(out api.NodeDescribed) policy.Resource {
 // through def.Resource, daemon ops through the local Daemon.Describe,
 // then service facts from this node's records.
 func (d *Dispatcher) LoadLocal(ctx context.Context, caller module.Caller, op api.Op, params any, raw json.RawMessage) (policy.OpMeta, policy.Resource, error) {
-	meta, err := d.ClassOf(op)
+	meta, err := d.MetaOf(op)
 	if err != nil {
 		return policy.OpMeta{}, policy.Resource{}, err
 	}
@@ -128,7 +128,7 @@ func (d *Dispatcher) describeRemote(ctx context.Context, nodeID string, op api.O
 }
 
 func (d *Dispatcher) factsOfDescribed(op api.Op, out api.NodeDescribed) (policy.OpMeta, policy.Resource, error) {
-	meta, err := d.ClassOf(op)
+	meta, err := d.MetaOf(op)
 	if err != nil {
 		return policy.OpMeta{}, policy.Resource{}, err
 	}
@@ -216,7 +216,7 @@ func (d *Dispatcher) DecideBare(ctx context.Context, caller module.Caller, nodeI
 	if !op.NodeLocal() {
 		execNode = ""
 	}
-	meta, err := d.ClassOf(op)
+	meta, err := d.MetaOf(op)
 	if err != nil {
 		return Decision{}, err
 	}

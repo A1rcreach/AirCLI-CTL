@@ -14,7 +14,7 @@ import "encoding/json"
 
 // OpStateTarget reports the facts policy needs about the target of an
 // operation (the control service's link only). Authorization metadata
-// comes from the contract table (api.Spec.Class), not from the host agent.
+// comes from the contract table (api.Spec.Meta), not from the host agent.
 const OpStateTarget Op = "state.target"
 
 // Acting is the account a forwarded request runs for and the grant the
@@ -55,10 +55,6 @@ type Control struct {
 	// reconcile.plan / reconcile.status execution. Missing entries are
 	// denied (fail-closed).
 	Show map[string]bool `json:"show,omitempty"`
-	// DropPlan asks Spoke Execute to delete a stored plan after a failed
-	// request or an authorization change that withdrew plan issuance.
-	// Clients cannot send Acting.
-	DropPlan string `json:"drop_plan,omitempty"`
 }
 
 // Grant is the control service's decision on a forwarded request.
@@ -84,7 +80,7 @@ type DescribeParams struct {
 }
 
 // Described is the answer to state.target: the facts of the target.
-// Authorization metadata comes from api.Spec.Class, never from the daemon.
+// Authorization metadata comes from api.Spec.Meta, never from the daemon.
 type Described struct {
 	Resource Resource `json:"resource"`
 }

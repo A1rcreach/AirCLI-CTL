@@ -105,3 +105,53 @@ func TestRequireRefusesDrift(t *testing.T) {
 		t.Fatalf("changed column: got %v", err)
 	}
 }
+
+func TestEnsureCreatesAndVerifies(t *testing.T) {
+	db := openMem(t)
+	seeded := false
+	err := Ensure(context.Background(), db, testSchema, func(tx *sql.Tx) error {
+		seeded = true
+		_, err := tx.Exec(`INSERT INTO meta(key, value) VALUES ('last', 'init')`)
+		return err
+	})
+	if err != nil {
+		t.Fatalf("Ensure fresh: %v", err)
+	}
+	if !seeded {
+		t.Fatal("expected seed callback to run on fresh db")
+	}
+	// Re-running Ensure on an initialized db verifies without re-seeding.
+	seeded = false
+	if err := Ensure(context.Background(), db, testSchema, func(tx *sql.Tx) error {
+		seeded = true
+		return nil
+	}); err != nil {
+		t.Fatalf("Ensure existing: %v", err)
+	}
+	if seeded {
+		t.Fatal("seed must not run on an existing db")
+	}
+}
+
+func TestEnsureRollsBackOnSeedError(t *testing.T) {
+	db := openMem(t)
+	want := errors.New("seed failed")
+	if err := Ensure(context.Background(), db, testSchema, func(*sql.Tx) error { return want }); !errors.Is(err, want) {
+		t.Fatalf("got %v, want %v", err, want)
+	}
+	fresh, err := emptyDatabase(context.Background(), db)
+	if err != nil || !fresh {
+		t.Fatalf("db should remain empty after seed rollback: fresh=%v err=%v", fresh, err)
+	}
+}
+
+func TestEnsureRefusesDriftedExisting(t *testing.T) {
+	db := openMem(t)
+	stampSchema(t, db, testSchema, Current)
+	if _, err := db.Exec(`DROP INDEX items_name`); err != nil {
+		t.Fatal(err)
+	}
+	if err := Ensure(context.Background(), db, testSchema, nil); err == nil || !errors.Is(err, fault.Conflict) {
+		t.Fatalf("got %v, want Conflict", err)
+	}
+}

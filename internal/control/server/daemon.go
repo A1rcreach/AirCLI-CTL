@@ -29,7 +29,7 @@ func acting(c module.Caller, g api.Grant) *api.Acting {
 }
 
 // Describe asks the host agent for the facts of op's target.
-// Authorization metadata comes exclusively from api.Spec.Class.
+// Authorization metadata comes exclusively from api.Spec.Meta.
 func (d *Daemon) Describe(_ context.Context, c module.Caller, op api.Op, params json.RawMessage) (policy.Resource, error) {
 	cl, err := d.Link.Dial()
 	if err != nil {

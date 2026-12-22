@@ -24,6 +24,7 @@ const (
 	StreamSession   StreamKind = 0x04
 	StreamBlob      StreamKind = 0x05
 	StreamDescribe  StreamKind = 0x06
+	StreamDropPlan  StreamKind = 0x07
 )
 
 // String returns a human-readable label for k.
@@ -41,6 +42,8 @@ func (k StreamKind) String() string {
 		return "blob"
 	case StreamDescribe:
 		return "describe"
+	case StreamDropPlan:
+		return "drop_plan"
 	default:
 		return fmt.Sprintf("unknown(0x%02x)", byte(k))
 	}

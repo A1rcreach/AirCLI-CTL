@@ -109,7 +109,7 @@
 | `system.remote.verify` | internal |  | `{serial, common_name}` |
 <!-- ops:end -->
 
-另有一个主机代理内部操作只对控制服务内部通道开放、不进上表：`state.target`（仅返回某个本机主机代理操作的资源事实，供 Hub `Decide`；class 统一取契约表 `api.Spec.Class`）。远端节点本地操作的事实走节点隧道 `StreamDescribe`。
+另有一个主机代理内部操作只对控制服务内部通道开放、不进上表：`state.target`（仅返回某个本机主机代理操作的资源事实，供 Hub `Decide`；授权元数据统一取契约表 `api.Spec.Meta`）。远端节点本地操作的事实走节点隧道 `StreamDescribe`。
 
 ### 控制面操作（ctl.sock，控制服务自己执行）
 

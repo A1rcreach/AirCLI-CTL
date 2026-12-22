@@ -18,7 +18,7 @@ const scheme = "secret://"
 var nameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{0,62}(/[a-z0-9][a-z0-9._-]{0,62})?$`)
 
 // Ref is a reference to a stored secret, for example
-// secret://komari-agent/token.
+// secret://app-agent/token.
 type Ref struct{ Name string }
 
 // Parse parses a reference. The error never repeats the input (a value

@@ -99,17 +99,17 @@ func TestCurrent(t *testing.T) {
 			t.Errorf("%s is not what the code generates: run go run ./tools/apigen", name)
 		}
 	}
-	wantClass := GenerateOpClass(in)
-	gotClass, err := os.ReadFile("../../internal/api/opclass_gen.go")
-	if err != nil || !bytes.Equal(gotClass, wantClass) {
-		t.Error("internal/api/opclass_gen.go is not what the code generates: run go run ./tools/apigen")
+	wantMeta := GenerateOpMeta(in)
+	gotMeta, err := os.ReadFile("../../internal/api/opmeta_gen.go")
+	if err != nil || !bytes.Equal(gotMeta, wantMeta) {
+		t.Error("internal/api/opmeta_gen.go is not what the code generates: run go run ./tools/apigen")
 	}
 	for op, spec := range api.Ops {
-		if !op.Control() && spec.Class.Mode == "" {
-			t.Errorf("daemon op %s has empty api.Spec.Class.Mode", op)
+		if !op.Control() && spec.Meta.Mode == "" {
+			t.Errorf("daemon op %s has empty api.Spec.Meta.Mode", op)
 		}
-		if op.Control() && spec.Class.Mode != "" {
-			t.Errorf("control-plane op %s must not set api.Spec.Class", op)
+		if op.Control() && spec.Meta.Mode != "" {
+			t.Errorf("control-plane op %s must not set api.Spec.Meta", op)
 		}
 	}
 	if contract.Fingerprint != fingerprint(js) || !strings.Contains(string(ts), contract.Fingerprint) {

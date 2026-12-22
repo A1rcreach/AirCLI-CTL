@@ -59,6 +59,12 @@ type NodeDescribeParams struct {
 	Many   []NodeDescribeAsk `json:"many,omitempty"`
 }
 
+// NodeDropPlanParams asks this node to delete a stored reconcile plan by ID
+// over StreamDropPlan.
+type NodeDropPlanParams struct {
+	ID string `json:"id"`
+}
+
 // NodeDescribed is the facts of one operation on this node. Describe
 // returns facts only; it does not authorize. Many holds the batch
 // answer, in the same order as the request. Proposed is the service

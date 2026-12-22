@@ -25,6 +25,7 @@ type NodeRouter struct {
 	Tunnels       *TunnelRegistry
 	Local         LocalOpFunc
 	LocalDescribe func(ctx context.Context, p api.NodeDescribeParams) (api.NodeDescribed, error)
+	LocalDropPlan func(id string) error
 }
 
 // Describe asks nodeID for the facts of an operation. Local targets load
@@ -73,6 +74,53 @@ func (r *NodeRouter) Describe(ctx context.Context, nodeID string, p api.NodeDesc
 		return api.NodeDescribed{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.decode_facts_from_s_v", "node", fmt.Sprint(nodeID), "other", fmt.Sprint(err)), fmt.Sprintf("decode facts from %s: %v", nodeID, err))
 	}
 	return out, nil
+}
+
+// DropPlan deletes a stored reconcile plan on nodeID. Local targets run
+// in-process; remote targets use StreamDropPlan.
+func (r *NodeRouter) DropPlan(ctx context.Context, nodeID, id string) error {
+	if r.IsLocal(nodeID) {
+		if r.LocalDropPlan == nil {
+			return api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "local plan drop unavailable")
+		}
+		return r.LocalDropPlan(id)
+	}
+	t, ok := r.Tunnels.Get(nodeID)
+	if !ok {
+		return api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.offline", "node", fmt.Sprint(nodeID)), fmt.Sprintf("node %s is offline", nodeID))
+	}
+	st, err := t.OpenStream(dn.StreamDropPlan)
+	if err != nil {
+		return api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.stream", "node", fmt.Sprint(nodeID)), fmt.Sprintf("open drop_plan stream to %s: %v", nodeID, err))
+	}
+	defer st.Close()
+	done := make(chan struct{})
+	go func() {
+		select {
+		case <-ctx.Done():
+			_ = st.Close()
+		case <-done:
+		}
+	}()
+	defer close(done)
+	if err := api.WriteFrame(st, api.NodeDropPlanParams{ID: id}); err != nil {
+		return api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.stream", "node", fmt.Sprint(nodeID)), fmt.Sprintf("send drop_plan to %s: %v", nodeID, err))
+	}
+	raw, err := api.ReadFrame(st)
+	if err != nil {
+		return api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.stream", "node", fmt.Sprint(nodeID)), fmt.Sprintf("read drop_plan from %s: %v", nodeID, err))
+	}
+	var resp api.Response
+	if err := json.Unmarshal(raw, &resp); err != nil {
+		return api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("decode drop_plan from %s: %v", nodeID, err))
+	}
+	if resp.Error != nil {
+		return resp.Error
+	}
+	if !resp.OK {
+		return api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "remote plan drop failed")
+	}
+	return nil
 }
 
 // LocalID is this node's id, or "local" when the hub has not named it.

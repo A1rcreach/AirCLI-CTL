@@ -48,6 +48,7 @@ func (n *recNode) ForwardOp(_ context.Context, _ string, req api.Request, send f
 func (n *recNode) OpenSession(context.Context, string, api.Request) (net.Conn, error) {
 	return nil, nil
 }
+func (n *recNode) DropPlan(context.Context, string, string) error { return nil }
 
 func showOp(rev *int64, loads *int, ran *string, stamped *int64) module.OpDef {
 	return module.OpDef{
@@ -290,11 +291,12 @@ func TestAccessCheckNodeIDUsesRemoteFacts(t *testing.T) {
 }
 
 type scriptedNode struct {
-	local string
-	desc  api.NodeDescribed
-	descN int
-	fwds  []api.Request
-	onFwd func(req api.Request) api.Response
+	local   string
+	desc    api.NodeDescribed
+	descN   int
+	fwds    []api.Request
+	dropped []string
+	onFwd   func(req api.Request) api.Response
 }
 
 func (n *scriptedNode) IsLocal(nodeID string) bool { return nodeID == "" || nodeID == n.local }
@@ -316,6 +318,10 @@ func (n *scriptedNode) ForwardOp(_ context.Context, _ string, req api.Request, s
 }
 func (n *scriptedNode) OpenSession(context.Context, string, api.Request) (net.Conn, error) {
 	return nil, nil
+}
+func (n *scriptedNode) DropPlan(_ context.Context, _ string, id string) error {
+	n.dropped = append(n.dropped, id)
+	return nil
 }
 
 func testPlanOpDef(handler module.Handler) module.OpDef {
@@ -429,8 +435,8 @@ func TestRemoteUnnamedPlanSingleDescribeAndShowMap(t *testing.T) {
 	if node.descN != 1 {
 		t.Fatalf("expected exactly 1 describe (no follow-up or filter re-describe), got %d", node.descN)
 	}
-	if len(node.fwds) != 1 {
-		t.Fatalf("expected exactly 1 ForwardOp (no DropPlan), got %d", len(node.fwds))
+	if len(node.fwds) != 1 || len(node.dropped) != 0 {
+		t.Fatalf("expected 1 ForwardOp and 0 DropPlan, got fwds=%d dropped=%v", len(node.fwds), node.dropped)
 	}
 	ctrl := node.fwds[0].Acting.Control
 	if ctrl.Apply || !ctrl.Show["pub-svc"] || ctrl.Show["secret-svc"] {
@@ -496,9 +502,6 @@ func TestRemotePlanConcurrentApplyRevokeDropsPlan(t *testing.T) {
 		},
 	}
 	node.onFwd = func(req api.Request) api.Response {
-		if req.Acting.Control.DropPlan != "" {
-			return api.Response{ID: req.ID, OK: true, Result: json.RawMessage(`{}`)}
-		}
 		// Revoke reconcile.apply mid-execution without touching service.show.
 		repo.rev = 2
 		repo.grants = []policy.Grant{{
@@ -535,8 +538,11 @@ func TestRemotePlanConcurrentApplyRevokeDropsPlan(t *testing.T) {
 	if out.ID != "" || out.ExpiresAt != 0 || out.Digest != "dig" {
 		t.Fatalf("expected stripped ID/ExpiresAt with kept Digest, got %+v", out)
 	}
-	if len(node.fwds) != 2 || node.fwds[1].Acting.Control.DropPlan != "p-issued" {
-		t.Fatalf("expected DropPlan p-issued RPC, got %+v", node.fwds)
+	if len(node.fwds) != 1 {
+		t.Fatalf("expected exactly 1 ForwardOp (DropPlan uses StreamDropPlan), got %d", len(node.fwds))
+	}
+	if len(node.dropped) != 1 || node.dropped[0] != "p-issued" {
+		t.Fatalf("expected DropPlan p-issued via StreamDropPlan, got %v", node.dropped)
 	}
 }
 

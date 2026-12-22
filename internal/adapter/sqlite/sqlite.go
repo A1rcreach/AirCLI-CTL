@@ -115,36 +115,7 @@ func RequireCurrent(ctx context.Context, db *sql.DB) error {
 }
 
 func (s *DB) create() error {
-	fresh, err := emptyDatabase(s.db)
-	if err != nil {
-		return err
-	}
-	if !fresh {
-		return RequireCurrent(context.Background(), s.db)
-	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(schema); err != nil {
-		return fmt.Errorf("create schema: %w", err)
-	}
-	if err := sqlmigrate.Stamp(tx); err != nil {
-		return err
-	}
-	return tx.Commit()
-}
-
-func emptyDatabase(db *sql.DB) (bool, error) {
-	var n, ver int
-	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'`).Scan(&n); err != nil {
-		return false, err
-	}
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
-		return false, err
-	}
-	return n == 0 && ver == 0, nil
+	return sqlmigrate.Ensure(context.Background(), s.db, schema, nil)
 }
 
 // Read runs fn in a read-only transaction that is rolled back afterwards.

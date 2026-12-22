@@ -23,7 +23,7 @@ func (d *Dispatcher) followUp(snap authz.Snapshot, op api.Op, params any, res po
 	var hub module.HubDecision
 	switch op {
 	case api.OpReconcilePlan, api.OpReconcileStatus:
-		showMeta, err := d.ClassOf(api.OpServiceShow)
+		showMeta, err := d.MetaOf(api.OpServiceShow)
 		if err != nil {
 			return hub, err
 		}
@@ -57,7 +57,7 @@ func (d *Dispatcher) followUp(snap authz.Snapshot, op api.Op, params any, res po
 			}
 		}
 		if op == api.OpReconcilePlan && allVisible && len(res.AttrSets) > 0 {
-			applyMeta, err := d.ClassOf(api.OpReconcileApply)
+			applyMeta, err := d.MetaOf(api.OpReconcileApply)
 			if err != nil {
 				return hub, err
 			}
@@ -72,7 +72,7 @@ func (d *Dispatcher) followUp(snap authz.Snapshot, op api.Op, params any, res po
 		}
 	case api.OpServiceCreate:
 		if len(res.AttrSets) > 0 {
-			adoptMeta, err := d.ClassOf(api.OpServiceAdopt)
+			adoptMeta, err := d.MetaOf(api.OpServiceAdopt)
 			if err != nil {
 				return hub, err
 			}
@@ -108,26 +108,11 @@ func planIDOfValue(v any) string {
 	return ""
 }
 
-// dropRemotePlan cleans up a stored plan on Spoke after a failed request
-// or an authorization change that withdrew plan issuance during execution.
-func (d *Dispatcher) dropRemotePlan(ctx context.Context, caller module.Caller, req api.Request, grant module.Grant, id string) error {
+// dropRemotePlan cleans up a stored plan on Spoke over StreamDropPlan after
+// a failed request or an authorization change that withdrew plan issuance.
+func (d *Dispatcher) dropRemotePlan(ctx context.Context, nodeID, id string) error {
 	if id == "" || d.Node == nil {
 		return api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "remote plan drop is unavailable")
 	}
-	acting := actingControl(caller, grant.Decision, grant.Resource.Revision)
-	acting.Control.DropPlan = id
-	last := d.Node.ForwardOp(ctx, req.NodeID, api.Request{
-		ID:     req.ID,
-		Op:     api.OpReconcilePlan,
-		Params: json.RawMessage(`{}`),
-		NodeID: req.NodeID,
-		Acting: acting,
-	}, func(api.Response) bool { return true })
-	if last.Error != nil {
-		return last.Error
-	}
-	if !last.OK {
-		return api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "remote plan drop failed")
-	}
-	return nil
+	return d.Node.DropPlan(ctx, nodeID, id)
 }

@@ -11,26 +11,26 @@ import (
 	dpolicy "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 )
 
-// classes builds the authorization metadata table from the control-plane
-// operation table and the daemon classes written into api.Spec.Class.
-// It fails closed if any non-control operation lacks a valid contract class.
-type classes struct {
+// opMetas builds the authorization metadata table from the control-plane
+// operation table and the daemon metadata written into api.Spec.Meta.
+// It fails closed if any non-control operation lacks valid contract metadata.
+type opMetas struct {
 	ops map[api.Op]module.OpDef
 }
 
-// daemonClasses parses api.Spec.Class for every non-control-plane operation
+// daemonOpMetas parses api.Spec.Meta for every non-control-plane operation
 // and reports every missing or invalid entry. Both Build startup validation
 // and runtime OpMetas share this single source of truth.
-func daemonClasses() (map[string]dpolicy.OpMeta, []string) {
+func daemonOpMetas() (map[string]dpolicy.OpMeta, []string) {
 	out := make(map[string]dpolicy.OpMeta, len(api.Ops))
 	var problems []string
 	for op, spec := range api.Ops {
 		if op.Control() {
 			continue
 		}
-		meta, ok := module.OpMetaOf(spec.Class)
+		meta, ok := module.OpMetaOf(spec.Meta)
 		if !ok {
-			problems = append(problems, fmt.Sprintf("daemon op has missing or invalid contract class %q: %s", spec.Class.Mode, op))
+			problems = append(problems, fmt.Sprintf("daemon op has missing or invalid contract OpMeta %q: %s", spec.Meta.Mode, op))
 			continue
 		}
 		out[string(op)] = meta
@@ -38,21 +38,21 @@ func daemonClasses() (map[string]dpolicy.OpMeta, []string) {
 	return out, problems
 }
 
-func (c *classes) OpMetas(context.Context) (map[string]dpolicy.OpMeta, error) {
-	out, problems := daemonClasses()
+func (m *opMetas) OpMetas(context.Context) (map[string]dpolicy.OpMeta, error) {
+	out, problems := daemonOpMetas()
 	if len(problems) > 0 {
 		sort.Strings(problems)
 		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), strings.Join(problems, "; "))
 	}
-	for op, def := range c.ops {
+	for op, def := range m.ops {
 		out[string(op)] = def.Meta
 	}
 	return out, nil
 }
 
-func (c *classes) Fields() map[string][]string {
+func (m *opMetas) Fields() map[string][]string {
 	out := map[string][]string{}
-	for op, def := range c.ops {
+	for op, def := range m.ops {
 		if len(def.Fields) > 0 {
 			out[string(op)] = def.Fields
 		}

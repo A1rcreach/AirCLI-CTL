@@ -53,7 +53,7 @@
 
 ## 请求与持久化路径
 
-1. **控制面入口**：客户端只对 Hub 说话。`airctl` CLI 或 Web 控制台通过 `ctl.sock`、mTLS 远程入口或 HTTPS 访问 `control/server`。四个入口拒绝客户端 `Acting`。`control/app/dispatch` 对每个请求调用 `Decide`：`Control()` 取控制面 op 表 class，非 `Control()` 读契约静态表 `api.Spec.Class`；`NodeLocal()` 且目标远端则经 `StreamDescribe` 取该 Spoke 真实资源（不含授权分类），否则在本进程装载，再基于同一 PDP Snapshot 完成外层判定与必要的跟进授权（show / apply / adopt）。执行请求随后跑 token scope、web 只读与确认词，写入授权审计 `intent`。本机目标重装资源并盖回判定时 revision，再走 handler 或 `Daemon.Forward`（`Acting.Grant`）。远端目标经隧道送 `Acting.Control`，Spoke `Execute` 只执行 Hub 的决定。Hub 写下授权审计 `result`。
+1. **控制面入口**：客户端只对 Hub 说话。`airctl` CLI 或 Web 控制台通过 `ctl.sock`、mTLS 远程入口或 HTTPS 访问 `control/server`。四个入口拒绝客户端 `Acting`。`control/app/dispatch` 对每个请求调用 `Decide`：`Control()` 取控制面 op 表 `OpMeta`，非 `Control()` 读契约静态表 `api.Spec.Meta`；`NodeLocal()` 且目标远端则经 `StreamDescribe` 取该 Spoke 真实资源（不含授权分类），否则在本进程装载，再基于同一 PDP Snapshot 完成外层判定与必要的跟进授权（show / apply / adopt）。执行请求随后跑 token scope、web 只读与确认词，写入授权审计 `intent`。本机目标重装资源并盖回判定时 revision，再走 handler 或 `Daemon.Forward`（`Acting.Grant`）。远端目标经隧道送 `Acting.Control`，Spoke `Execute` 只执行 Hub 的决定。Hub 写下授权审计 `result`。
 2. **主机代理执行**：`daemon` 校验 `SO_PEERCRED` 与请求帧后交由 `app/dispatch`；仅允许 `local-root` 与经认证的 `control-service` 接入。写入型 handler 通过 `journal.Begin` 登记意图与补偿步骤，执行并核对现场状态后在同一事务中提交对象与 `exec_log` 审计记录。执行 journal 记在动手的那一侧。
 3. **启动恢复与 schema 身份**：主机代理 `airctl.db` 与控制服务 `ctl.db` 的 schema 戳均为 `1`。打开已有库时 `sqlmigrate.Require` 核 `PRAGMA user_version` 并比对当前 `sqlite_master`，戳不符或结构漂移即拒绝打开。连接启用 `recursive_triggers=ON`。主机代理启动时 `Scheduler.Recover` 会自动结算或回滚非终态 `journal` 操作，清理孤儿密文/密钥材料，并启动监控扫描、事件推送及审计锚定循环。
 

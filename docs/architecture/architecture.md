@@ -188,7 +188,7 @@ wiring.tables：每个 api op 恰好一个定义，类别/效果合法，Recover
 客户端（RPC / check / explain / session / events，必须能点名 node_id）
   → Hub 入口（拒绝客户端 Acting）
   → Hub.Decide
-       Control() 取控制面 op 表 class；非 Control() 读契约静态表 api.Spec.Class
+       Control() 取控制面 op 表 OpMeta；非 Control() 读契约静态表 api.Spec.Meta
        NodeLocal() 且目标远端 → StreamDescribe 取该 Spoke 真实资源（含 reconcile.plan / reconcile.status 范围事实）
        否则在本进程装载资源
        同一 PDP Snapshot 先做外层判定（reconcile.plan / reconcile.status 为集合打开）
@@ -525,7 +525,7 @@ scripts/docs.sh                         渲染架构文档站（mdBook）
 - 期望状态：node.desired.submit 签发带 generation 的 Ed25519 签名信封；节点 get/ack；严格 CAS。不做自动 GitOps reconcile。
 - 可选同步：node.sync.* 两阶段任务，对象限于可移植种类（角色模板、setting policy、网关站点定义）；默认冲突 reject。源节点经心跳取 extract work，目标节点取 apply work，Hub 本机作为源或目标时同样如此。
 - 异地恢复：node.restore.* 编排服务归档跨节点；要求 content sha256 与 remap；不做整库克隆或自动故障转移。目标收齐归档与 remaps 旁路后为 `staged`，任务停在 `committing`；管理员在目标本机执行带该旁路的 `service.restore` 后，确认先落盘再回报 Hub（kind `confirm`），成功才记 `applied`，全部 applied 后任务 succeeded。取消后 Hub 向目标下发 abort 清理暂存；取消后迟到的 apply 若重新写入暂存，会再次下发 abort。确认与清理对 Hub 本机目标同样生效。
-- 请求路径：客户端只对 Hub 说话。Hub 对每个请求调用 `Decide`：`Control()` 取控制面 op 表 class，非 `Control()` 读契约静态表 `api.Spec.Class`；`NodeLocal()` 且目标远端则经 `StreamDescribe`（`0x06`）取该 Spoke 的真实资源（不含授权分类），否则在本进程装载；然后基于同一 PDP Snapshot 做外层判定及必要的跟进授权（show / apply / adopt）。Hub 全局 op 忽略请求上的远端执行含义。`access.check` / `access.explain` 先判定“能否问”，再对每条被问的 op 调用 `Decide`，条目里的 `node_id` 装载被问 op 的资源。描述失败、节点离线、授权拒绝都在 Hub 写下授权审计 result。
+- 请求路径：客户端只对 Hub 说话。Hub 对每个请求调用 `Decide`：`Control()` 取控制面 op 表 `OpMeta`，非 `Control()` 读契约静态表 `api.Spec.Meta`；`NodeLocal()` 且目标远端则经 `StreamDescribe`（`0x06`）取该 Spoke 的真实资源（不含授权分类），否则在本进程装载；然后基于同一 PDP Snapshot 做外层判定及必要的跟进授权（show / apply / adopt）。Hub 全局 op 忽略请求上的远端执行含义。`access.check` / `access.explain` 先判定“能否问”，再对每条被问的 op 调用 `Decide`，条目里的 `node_id` 装载被问 op 的资源。描述失败、节点离线、授权拒绝都在 Hub 写下授权审计 result。
 - Spoke 执行：Hub 经隧道把 `Acting.Control` 送给 Spoke。`StreamOpRPC` 与 `StreamSession` 共用 `Execute`：校验 `Acting.Control.allow=true`，重装本地资源，盖回判定时 revision，再走控制面 handler 或把 Control 转成 daemon `Grant` 后 `Daemon.Forward`。Spoke 不调用本地 `Authorize`，也不用 `system:node-tunnel` 做账号授权。Hub 本机目标可走进程内同一套描述与执行，不经 mTLS。
 - 审计分工：账号授权审计只在 Hub（intent 与 result）。执行记录在动手的那一侧：目标节点控制面 journal，以及该节点 daemon 的 `exec_log`。Spoke 执行 journal 记动手账号。
 - 对象权威：服务继续按该节点 `ctl.db` 登记记录监管。主机用户按该节点 daemon 现场直管；`host_users` / `host_groups` 只保留本平台创建痕迹，不再当写门闩。已有普通登录用户无需登记即可管。

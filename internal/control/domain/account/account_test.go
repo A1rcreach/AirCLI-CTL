@@ -33,3 +33,20 @@ func TestSudoGroupIsReadOnly(t *testing.T) {
 		t.Fatalf("%+v", g)
 	}
 }
+
+func TestViewUserHasSudo(t *testing.T) {
+	base := UserFact{Name: "bob", UID: 1001, Home: "/home/bob", Shell: "/bin/bash"}
+	if ViewUser(base, Origin{}, lay).HasSudo {
+		t.Fatal("expected HasSudo=false when neither sudo group nor sudoers")
+	}
+	u1 := base
+	u1.SudoGroup = true
+	if !ViewUser(u1, Origin{}, lay).HasSudo {
+		t.Fatal("expected HasSudo=true for SudoGroup")
+	}
+	u2 := base
+	u2.Sudoers = true
+	if !ViewUser(u2, Origin{}, lay).HasSudo {
+		t.Fatal("expected HasSudo=true for Sudoers")
+	}
+}

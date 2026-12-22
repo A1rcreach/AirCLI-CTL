@@ -169,6 +169,8 @@ func (m *Module) HandleInboundStream(ctx context.Context, kind dn.StreamKind, st
 		m.handleOpRPCStream(ctx, st)
 	case dn.StreamDescribe:
 		m.handleDescribeStream(ctx, st)
+	case dn.StreamDropPlan:
+		m.handleDropPlanStream(st)
 	case dn.StreamBlob:
 		m.handleBlobStream(ctx, st)
 	case dn.StreamSession:
@@ -226,6 +228,28 @@ func (m *Module) handleOpRPCStream(ctx context.Context, st net.Conn) {
 		return api.WriteFrame(st, r) == nil
 	})
 	_ = api.WriteFrame(st, final)
+}
+
+func (m *Module) handleDropPlanStream(st net.Conn) {
+	raw, err := api.ReadFrame(st)
+	if err != nil {
+		return
+	}
+	var p api.NodeDropPlanParams
+	if err := api.DecodeStrict(raw, &p); err != nil {
+		_ = api.WriteFrame(st, api.Response{Error: api.AsError(err)})
+		return
+	}
+	if p.ID == "" {
+		_ = api.WriteFrame(st, api.Response{Error: api.ErrorText(api.CodeInvalid, api.Detail("err.detail.node.bad_request"), "plan id is required")})
+		return
+	}
+	if m.DropPlan == nil {
+		_ = api.WriteFrame(st, api.Response{Error: api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "spoke cannot drop a plan")})
+		return
+	}
+	m.DropPlan(p.ID)
+	_ = api.WriteFrame(st, api.Response{OK: true, Result: json.RawMessage(`{}`)})
 }
 
 func (m *Module) handleBlobStream(ctx context.Context, st net.Conn) {

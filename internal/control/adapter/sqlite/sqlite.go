@@ -536,43 +536,16 @@ func RequireCurrent(ctx context.Context, db *sql.DB) error {
 }
 
 func (s *DB) create(keyID string) error {
-	fresh, err := emptyDatabase(s.db)
-	if err != nil {
-		return err
-	}
-	if !fresh {
-		return RequireCurrent(context.Background(), s.db)
-	}
-	tx, err := s.db.Begin()
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-	if _, err := tx.Exec(schema); err != nil {
-		return fmt.Errorf("create ctl schema: %w", err)
-	}
-	if keyID == "" {
-		return fmt.Errorf("create ctl schema: no master key ID")
-	}
-	if err := (&txn{tx: tx}).PutMasterKeyID(keyID); err != nil {
-		return fmt.Errorf("record the master key ID: %w", err)
-	}
-	if err := builtinRoles(&txn{tx: tx}); err != nil {
-		return fmt.Errorf("create the built-in roles: %w", err)
-	}
-	if err := sqlmigrate.Stamp(tx); err != nil {
-		return fmt.Errorf("stamp ctl schema version: %w", err)
-	}
-	return tx.Commit()
-}
-
-func emptyDatabase(db *sql.DB) (bool, error) {
-	var n, ver int
-	if err := db.QueryRow(`SELECT count(*) FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'`).Scan(&n); err != nil {
-		return false, err
-	}
-	if err := db.QueryRow(`PRAGMA user_version`).Scan(&ver); err != nil {
-		return false, err
-	}
-	return n == 0 && ver == 0, nil
+	return sqlmigrate.Ensure(context.Background(), s.db, schema, func(tx *sql.Tx) error {
+		if keyID == "" {
+			return fmt.Errorf("create ctl schema: no master key ID")
+		}
+		if err := (&txn{tx: tx}).PutMasterKeyID(keyID); err != nil {
+			return fmt.Errorf("record the master key ID: %w", err)
+		}
+		if err := builtinRoles(&txn{tx: tx}); err != nil {
+			return fmt.Errorf("create the built-in roles: %w", err)
+		}
+		return nil
+	})
 }

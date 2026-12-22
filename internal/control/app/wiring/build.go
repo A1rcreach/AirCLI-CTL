@@ -193,8 +193,8 @@ type ControlCatalog struct {
 }
 
 // Inspect returns the control-plane metadata catalog for tools/apigen.
-// Unlike Build, it does not validate generated daemon contract classes in
-// api.Spec.Class because apigen itself generates internal/api/opclass_gen.go.
+// Unlike Build, it does not validate generated daemon contract metadata in
+// api.Spec.Meta because apigen itself generates internal/api/opmeta_gen.go.
 func Inspect() (ControlCatalog, error) {
 	app, err := assemble(Deps{LoginDecoy: "apigen"}, false)
 	if err != nil {
@@ -223,7 +223,7 @@ func assemble(d Deps, checkContractClasses bool) (*App, error) {
 	}
 	env := module.Env{Clock: d.Clock, IDs: d.IDs}
 	challenges := &cert.Challenges{}
-	cls := &classes{}
+	cls := &opMetas{}
 	az := &authz.Policy{Store: View(d.Store, func(tx port.Tx) authz.Repo { return tx }), Clock: d.Clock, Metas: cls}
 	pol := &policy.Module{Env: env, Store: View(d.Store, func(tx port.Tx) policy.Repo { return tx }), Metas: cls, Authz: az}
 	set := &setting.Module{Env: env, Store: View(d.Store, func(tx port.Tx) setting.Repo { return tx }), CTL: d.CTL, Daemon: d.Daemon}
@@ -349,6 +349,7 @@ func assemble(d Deps, checkContractClasses bool) (*App, error) {
 	router := nodeMod.Router()
 	disp.Node = router
 	nodeMod.DescribeFacts = disp.DescribeLocal
+	nodeMod.DropPlan = rec.Drop
 	az.LocalNode = router.LocalID
 	nodeMod.Target = func(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (dpolicy.OpMeta, dpolicy.Resource, error) {
 		spec, ok := api.Ops[op]
@@ -389,12 +390,12 @@ func configured(mods ...module.Module) []ds.Set {
 // owns (api.Op.Control), each declaring its confirmation tier in its
 // definition only and loading NoResource exactly when the operation
 // table says it acts on nothing in particular, and that every daemon
-// operation carries a valid authorization class in api.Spec.Class.
+// operation carries valid authorization metadata in api.Spec.Meta.
 func complete(ops map[api.Op]module.OpDef) error {
 	return completeWith(ops, true)
 }
 
-func completeWith(ops map[api.Op]module.OpDef, checkContractClasses bool) error {
+func completeWith(ops map[api.Op]module.OpDef, checkContractOpMeta bool) error {
 	var problems []string
 	for op, spec := range api.Ops {
 		if _, ok := ops[op]; op.Control() && !ok {
@@ -403,8 +404,8 @@ func completeWith(ops map[api.Op]module.OpDef, checkContractClasses bool) error 
 		if op.Control() && spec.Result == nil {
 			problems = append(problems, "no result type: "+string(op))
 		}
-		if op.Control() && spec.Class.Mode != "" {
-			problems = append(problems, "control-plane op declares contract class: "+string(op))
+		if op.Control() && spec.Meta.Mode != "" {
+			problems = append(problems, "control-plane op declares contract OpMeta: "+string(op))
 		}
 		if spec.Sensitive {
 			if _, err := api.RedactParams(op, spec.New()); err != nil {
@@ -412,9 +413,9 @@ func completeWith(ops map[api.Op]module.OpDef, checkContractClasses bool) error 
 			}
 		}
 	}
-	if checkContractClasses {
-		_, classProblems := daemonClasses()
-		problems = append(problems, classProblems...)
+	if checkContractOpMeta {
+		_, metaProblems := daemonOpMetas()
+		problems = append(problems, metaProblems...)
 	}
 	for op, d := range ops {
 		if !op.Control() {

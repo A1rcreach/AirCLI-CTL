@@ -44,7 +44,6 @@
  "err.detail.plan.linkca_issue_malformed": "Linkca.issue: payload is malformed",
  "err.detail.plan.linkca_missing": "{intent}: no link CA (neither the TCP link nor a mutual_tls remote CLI entry)",
  "err.detail.plan.linkca_target": "The target must be {ctl} or remote/<name> (lower-case letters, digits and -)",
- "err.detail.plan.of_runtime": "{name} of runtime {runtime}: {other}",
  "err.detail.plan.payload": "The plan payload is malformed",
  "err.detail.plan.plan_step_intent_machine_module_yet": "Plan: step {step}: intent {intent} has no machine module yet",
  "err.detail.plan.plan_step_undone_plan_s_step": "Plan: step {step} ({value} {other}) cannot be undone; it must be the plan's only step",

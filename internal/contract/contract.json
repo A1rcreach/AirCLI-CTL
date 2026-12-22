@@ -5178,26 +5178,6 @@
     "ref": "CandidatesResult"
    }
   },
-  "state.classes": {
-   "class": "internal",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "node_local": true,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "Empty"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "ClassesResult"
-   }
-  },
   "state.collect": {
    "class": "internal",
    "effect": "read",
@@ -5316,6 +5296,26 @@
    "result": {
     "kind": "ref",
     "ref": "LogsResult"
+   }
+  },
+  "state.meta": {
+   "class": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "MetaResult"
    }
   },
   "state.object": {
@@ -8686,19 +8686,6 @@
     "name": "current",
     "type": {
      "kind": "integer"
-    },
-    "optional": false
-   }
-  ],
-  "ClassesResult": [
-   {
-    "name": "classes",
-    "type": {
-     "kind": "map",
-     "elem": {
-      "kind": "ref",
-      "ref": "OpMeta"
-     }
     },
     "optional": false
    }
@@ -12967,6 +12954,19 @@
     "name": "cut",
     "type": {
      "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "MetaResult": [
+   {
+    "name": "metas",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "ref",
+      "ref": "OpMeta"
+     }
     },
     "optional": false
    }
@@ -21082,8 +21082,8 @@
    "key": "err.detail.access.forward_grant",
    "params": [],
    "text": {
-    "en": "Acting.grant needs a rule and a scope (full, own or public)",
-    "zh-CN": "acting.grant 需要规则和范围（full、own 或 public）"
+    "en": "Acting.grant needs a rule",
+    "zh-CN": "acting.grant 需要规则"
    }
   },
   {
@@ -21172,36 +21172,6 @@
    }
   },
   {
-   "key": "err.detail.access.managed_template_user_now_show_again",
-   "params": [
-    {
-     "name": "digest",
-     "kind": "text"
-    },
-    {
-     "name": "want",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "The managed template of user is {digest} now, not {want}: show it again",
-    "zh-CN": "user 的受管模板现在是 {digest}，不是 {want}：请重新查看"
-   }
-  },
-  {
-   "key": "err.detail.access.no_account",
-   "params": [
-    {
-     "name": "account",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "No account {account}",
-    "zh-CN": "没有账号 {account}"
-   }
-  },
-  {
    "key": "err.detail.access.not_after_must_be_after_not",
    "params": [],
    "text": {
@@ -21228,40 +21198,6 @@
    "text": {
     "en": "The permission for {op} was withdrawn",
     "zh-CN": "{op} 的权限已被收回"
-   }
-  },
-  {
-   "key": "err.detail.access.role_assigned_remove_them_first",
-   "params": [
-    {
-     "name": "role",
-     "kind": "text"
-    },
-    {
-     "name": "value",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Role {role} is assigned to {value}: remove it from them first",
-    "zh-CN": "角色 {role} 已分配给 {value}：请先从他们身上移除"
-   }
-  },
-  {
-   "key": "err.detail.access.role_class",
-   "params": [
-    {
-     "name": "class",
-     "kind": "text"
-    },
-    {
-     "name": "op",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{op} is class {class}: only public reads and service operations can be part of a role",
-    "zh-CN": "{op} 属于 {class}：只有公开读取和服务操作可以写入角色"
    }
   },
   {
@@ -21319,19 +21255,6 @@
    }
   },
   {
-   "key": "err.detail.access.role_public_read_selector",
-   "params": [
-    {
-     "name": "op",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{op} is a public read: a selector narrows service operations only",
-    "zh-CN": "{op} 是公开读取：选择器只收窄服务操作"
-   }
-  },
-  {
    "key": "err.detail.access.role_rule_effect",
    "params": [
     {
@@ -21376,19 +21299,6 @@
    "text": {
     "en": "Role {role} is assigned to {value}: revoke those grants first",
     "zh-CN": "角色 {role} 已授予 {value}：请先撤销这些授权"
-   }
-  },
-  {
-   "key": "err.detail.access.role_self_operation",
-   "params": [
-    {
-     "name": "op",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{op} acts only on the calling account and is never part of a role",
-    "zh-CN": "{op} 只作用于当前账号，不能写入角色"
    }
   },
   {
@@ -21449,19 +21359,6 @@
    "text": {
     "en": "{op}: a wildcard is a prefix ending in \".*\"",
     "zh-CN": "{op}：通配符必须是以 \".*\" 结尾的前缀"
-   }
-  },
-  {
-   "key": "err.detail.access.role_wildcard_empty",
-   "params": [
-    {
-     "name": "op",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{op} selects no service operation",
-    "zh-CN": "{op} 没有选中任何服务操作"
    }
   },
   {
@@ -21565,66 +21462,6 @@
    "text": {
     "en": "{value} selects no delegable operation; name explicit-only reads in full",
     "zh-CN": "{value} 没有选中可转授的操作；仅能按全名列出的读取须写出全名"
-   }
-  },
-  {
-   "key": "err.detail.access.selector_attribute",
-   "params": [
-    {
-     "name": "attr",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Selector attribute {attr}: a selector matches attributes exactly",
-    "zh-CN": "选择器属性 {attr}：选择器按属性精确匹配"
-   }
-  },
-  {
-   "key": "err.detail.access.selector_attribute_empty",
-   "params": [
-    {
-     "name": "attr",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Selector attribute {attr}: at least one value",
-    "zh-CN": "选择器属性 {attr}：至少需要一个值"
-   }
-  },
-  {
-   "key": "err.detail.access.selector_entry",
-   "params": [
-    {
-     "name": "entry",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Selector entry {entry}: a selector matches attribute values exactly",
-    "zh-CN": "选择器条目 {entry}：选择器按属性值精确匹配"
-   }
-  },
-  {
-   "key": "err.detail.access.selector_kind",
-   "params": [
-    {
-     "name": "kind",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Selector kind {kind}: a selector matches kinds exactly",
-    "zh-CN": "选择器种类 {kind}：选择器按种类精确匹配"
-   }
-  },
-  {
-   "key": "err.detail.access.source_direct_temporary_role_grants_written",
-   "params": [],
-   "text": {
-    "en": "Source: role, direct, or temporary",
-    "zh-CN": "source：role、direct 或 temporary"
    }
   },
   {
@@ -22468,23 +22305,6 @@
    }
   },
   {
-   "key": "err.detail.ctl.decode_classes_from_s_v",
-   "params": [
-    {
-     "name": "node",
-     "kind": "text"
-    },
-    {
-     "name": "other",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Operation metadata from {node} could not be decoded: {other}",
-    "zh-CN": "无法解码来自 {node} 的操作元数据：{other}"
-   }
-  },
-  {
    "key": "err.detail.ctl.decode_facts_from_s_v",
    "params": [
     {
@@ -22499,6 +22319,23 @@
    "text": {
     "en": "Facts from {node} could not be decoded: {other}",
     "zh-CN": "无法解码来自 {node} 的事实：{other}"
+   }
+  },
+  {
+   "key": "err.detail.ctl.decode_metas_from_s_v",
+   "params": [
+    {
+     "name": "node",
+     "kind": "text"
+    },
+    {
+     "name": "other",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Operation metadata from {node} could not be decoded: {other}",
+    "zh-CN": "无法解码来自 {node} 的操作元数据：{other}"
    }
   },
   {
@@ -23125,19 +22962,6 @@
    }
   },
   {
-   "key": "err.detail.docker.compose_member_failed",
-   "params": [
-    {
-     "name": "detail",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "A container {detail}",
-    "zh-CN": "有一个容器 {detail}"
-   }
-  },
-  {
    "key": "err.detail.docker.compose_no_policy",
    "params": [],
    "text": {
@@ -23159,23 +22983,6 @@
    "text": {
     "en": "The service is one container, not a compose project",
     "zh-CN": "该服务是单个容器，不是 compose 项目"
-   }
-  },
-  {
-   "key": "err.detail.docker.compose_project",
-   "params": [
-    {
-     "name": "project",
-     "kind": "text"
-    },
-    {
-     "name": "value",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Compose project {project}: {value}",
-    "zh-CN": "compose 项目 {project}：{value}"
    }
   },
   {
@@ -24154,23 +23961,6 @@
    "text": {
     "en": "Invalid user {user} (name or uid, optionally:group)",
     "zh-CN": "无效的用户 {user}（名称或 uid，可选:group）"
-   }
-  },
-  {
-   "key": "err.detail.docker.is",
-   "params": [
-    {
-     "name": "detail",
-     "kind": "text"
-    },
-    {
-     "name": "state",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Docker is {state}: {detail}",
-    "zh-CN": "docker 处于 {state}：{detail}"
    }
   },
   {
@@ -25548,23 +25338,6 @@
    }
   },
   {
-   "key": "err.detail.host.check_item",
-   "params": [
-    {
-     "name": "item",
-     "kind": "text"
-    },
-    {
-     "name": "op",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Item {item} ({op}) failed",
-    "zh-CN": "第 {item} 项（{op}）失败"
-   }
-  },
-  {
    "key": "err.detail.host.confirm_required",
    "params": [
     {
@@ -25695,45 +25468,29 @@
    }
   },
   {
-   "key": "err.detail.host.database_schema_newer_binary_schema_upgrade",
+   "key": "err.detail.host.database_schema_mismatch_recreate_airctl",
    "params": [
     {
-     "name": "binary",
-     "kind": "text"
-    },
-    {
-     "name": "schema",
+     "name": "object",
      "kind": "text"
     }
    ],
    "text": {
-    "en": "Database schema {schema} is newer than binary schema {binary}; upgrade “airctl” or restore an earlier backup",
-    "zh-CN": "数据库 schema {schema} 新于二进制 schema {binary}；请升级 “airctl” 或恢复更早的备份"
-   }
-  },
-  {
-   "key": "err.detail.host.database_schema_older_binary_schema_recreate",
-   "params": [
-    {
-     "name": "binary",
-     "kind": "text"
-    },
-    {
-     "name": "schema",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Database schema {schema} is older than binary schema {binary}; recreate the database or restore a matching backup (no automatic migration)",
-    "zh-CN": "数据库 schema {schema} 旧于二进制 schema {binary}；请重建数据库或恢复匹配的备份（没有自动迁移）"
+    "en": "Database schema does not match this “airctl” ({object}); recreate the database or restore a matching backup",
+    "zh-CN": "数据库结构与此 “airctl” 不一致（{object}）；请重建数据库或恢复匹配的备份"
    }
   },
   {
    "key": "err.detail.host.database_schema_version_stamp_recreate_airctl",
-   "params": [],
+   "params": [
+    {
+     "name": "stamp",
+     "kind": "text"
+    }
+   ],
    "text": {
-    "en": "Database has no schema version stamp; recreate it with this “airctl” or restore a stamped backup",
-    "zh-CN": "数据库没有 schema 版本戳；请用此 “airctl” 重建，或恢复带戳的备份"
+    "en": "Database schema stamp {stamp} is not the current stamp; recreate it with this “airctl” or restore a matching backup",
+    "zh-CN": "数据库 schema 戳 {stamp} 不是当前戳；请用此 “airctl” 重建，或恢复匹配的备份"
    }
   },
   {
@@ -26012,14 +25769,6 @@
    "text": {
     "en": "Exactly one public key line expected",
     "zh-CN": "期望恰好一行公钥"
-   }
-  },
-  {
-   "key": "err.detail.host.explaining_another_user_s_decisions_requ",
-   "params": [],
-   "text": {
-    "en": "Explaining another user's decisions requires admin",
-    "zh-CN": "解释其他用户的判定需要管理员"
    }
   },
   {
@@ -26730,14 +26479,6 @@
    }
   },
   {
-   "key": "err.detail.host.no_such_thing",
-   "params": [],
-   "text": {
-    "en": "No such thing",
-    "zh-CN": "没有这样的对象"
-   }
-  },
-  {
    "key": "err.detail.host.no_task",
    "params": [
     {
@@ -27230,19 +26971,6 @@
    }
   },
   {
-   "key": "err.detail.host.token_scope",
-   "params": [
-    {
-     "name": "op",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "The API token scope does not allow {op}",
-    "zh-CN": "API 令牌范围不允许 {op}"
-   }
-  },
-  {
    "key": "err.detail.host.unknown_caller",
    "params": [],
    "text": {
@@ -27560,23 +27288,6 @@
    }
   },
   {
-   "key": "err.detail.identity.account_already_holds_the_role",
-   "params": [
-    {
-     "name": "account",
-     "kind": "text"
-    },
-    {
-     "name": "role",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Account {account} already holds the role {role}",
-    "zh-CN": "账号 {account} 已持有角色 {role}"
-   }
-  },
-  {
    "key": "err.detail.identity.account_deleted",
    "params": [
     {
@@ -27603,23 +27314,6 @@
    }
   },
   {
-   "key": "err.detail.identity.account_does_not_hold_the_role",
-   "params": [
-    {
-     "name": "account",
-     "kind": "text"
-    },
-    {
-     "name": "role",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Account {account} does not hold the role {role}",
-    "zh-CN": "账号 {account} 未持有角色 {role}"
-   }
-  },
-  {
    "key": "err.detail.identity.account_exists",
    "params": [
     {
@@ -27643,6 +27337,40 @@
    "text": {
     "en": "Account {account} not found",
     "zh-CN": "找不到账号 {account}"
+   }
+  },
+  {
+   "key": "err.detail.identity.attr_key_invalid",
+   "params": [
+    {
+     "name": "key",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Invalid attribute key {key}",
+    "zh-CN": "属性名 {key} 无效"
+   }
+  },
+  {
+   "key": "err.detail.identity.attr_key_reserved",
+   "params": [
+    {
+     "name": "key",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Attribute key {key} is reserved",
+    "zh-CN": "属性名 {key} 为保留字段"
+   }
+  },
+  {
+   "key": "err.detail.identity.attr_value_invalid",
+   "params": [],
+   "text": {
+    "en": "Attribute value must be at most 256 bytes without control characters",
+    "zh-CN": "属性值不能超过 256 字节且不能包含控制字符"
    }
   },
   {
@@ -27757,6 +27485,23 @@
    "text": {
     "en": "Group {group} is the primary group of {value}",
     "zh-CN": "组 {group} 是 {value} 的主组"
+   }
+  },
+  {
+   "key": "err.detail.identity.group_member_not_found",
+   "params": [
+    {
+     "name": "account",
+     "kind": "text"
+    },
+    {
+     "name": "group",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "{account} is not in group {group}",
+    "zh-CN": "{account} 不在组 {group} 中"
    }
   },
   {
@@ -27929,19 +27674,6 @@
    }
   },
   {
-   "key": "err.detail.identity.no_role",
-   "params": [
-    {
-     "name": "role",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "No role {role}",
-    "zh-CN": "没有角色 {role}"
-   }
-  },
-  {
    "key": "err.detail.identity.no_session",
    "params": [
     {
@@ -27952,19 +27684,6 @@
    "text": {
     "en": "No session {session}",
     "zh-CN": "没有会话 {session}"
-   }
-  },
-  {
-   "key": "err.detail.identity.open_totp_secret",
-   "params": [
-    {
-     "name": "account",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Could not open the TOTP secret of {account}",
-    "zh-CN": "无法打开 {account} 的 TOTP 秘密"
    }
   },
   {
@@ -30979,27 +30698,6 @@
    }
   },
   {
-   "key": "err.detail.plan.of_runtime",
-   "params": [
-    {
-     "name": "name",
-     "kind": "text"
-    },
-    {
-     "name": "other",
-     "kind": "text"
-    },
-    {
-     "name": "runtime",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{name} of runtime {runtime}: {other}",
-    "zh-CN": "运行时 {runtime} 的 {name}：{other}"
-   }
-  },
-  {
    "key": "err.detail.plan.payload",
    "params": [],
    "text": {
@@ -32098,23 +31796,6 @@
    }
   },
   {
-   "key": "err.detail.service.compose_file_of_service",
-   "params": [
-    {
-     "name": "service",
-     "kind": "text"
-    },
-    {
-     "name": "value",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Compose file of service {service}: {value}",
-    "zh-CN": "服务 {service} 的 compose 文件：{value}"
-   }
-  },
-  {
    "key": "err.detail.service.compose_project_is_gone",
    "params": [
     {
@@ -32537,23 +32218,6 @@
    "text": {
     "en": "Exec argv must have 1..64 arguments",
     "zh-CN": "exec argv 必须有 1..64 个参数"
-   }
-  },
-  {
-   "key": "err.detail.service.exec_in_service",
-   "params": [
-    {
-     "name": "service",
-     "kind": "text"
-    },
-    {
-     "name": "value",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Exec in service {service}: {value}",
-    "zh-CN": "在服务 {service} 中 exec：{value}"
    }
   },
   {
@@ -33573,27 +33237,6 @@
    }
   },
   {
-   "key": "err.detail.service.of_service",
-   "params": [
-    {
-     "name": "name",
-     "kind": "text"
-    },
-    {
-     "name": "other",
-     "kind": "text"
-    },
-    {
-     "name": "service",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{name} of service {service}: {other}",
-    "zh-CN": "服务 {service} 的 {name}：{other}"
-   }
-  },
-  {
    "key": "err.detail.service.path_must_be_absolute",
    "params": [],
    "text": {
@@ -34156,23 +33799,6 @@
    "text": {
     "en": "Restart_sec must be 1..600",
     "zh-CN": "restart_sec 必须是 1..600"
-   }
-  },
-  {
-   "key": "err.detail.service.restore_of_service",
-   "params": [
-    {
-     "name": "name",
-     "kind": "text"
-    },
-    {
-     "name": "reason",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Restore of service {name} is not offered: {reason}",
-    "zh-CN": "不能恢复服务 {name}：{reason}"
    }
   },
   {
@@ -37436,14 +37062,6 @@
    }
   },
   {
-   "key": "reason.service-info-unavailable",
-   "params": [],
-   "text": {
-    "en": "The service facts a rule is matched against are unavailable; requires admin",
-    "zh-CN": "无法取得用来匹配规则的服务信息，需要管理员"
-   }
-  },
-  {
    "key": "reason.session.binary",
    "params": [],
    "text": {
@@ -38204,10 +37822,10 @@
    }
   },
   {
-   "key": "result.identity.account_created",
+   "key": "result.identity.account_attr_set",
    "params": [
     {
-     "name": "held",
+     "name": "key",
      "kind": "text"
     },
     {
@@ -38216,8 +37834,8 @@
     }
    ],
    "text": {
-    "en": "Account {name} created ({held}); set its password with identity passwd",
-    "zh-CN": "已创建账号 {name}（角色 {held}）；用 identity passwd 设置密码"
+    "en": "Attribute {key} set for {name}",
+    "zh-CN": "已为 {name} 设置属性 {key}"
    }
   },
   {
@@ -38234,19 +37852,6 @@
    }
   },
   {
-   "key": "result.identity.account_created_norole",
-   "params": [
-    {
-     "name": "name",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Account {name} created (no role: only its own resources); set its password with identity passwd",
-    "zh-CN": "已创建账号 {name}（无角色：只能访问自己的资源）；用 identity passwd 设置密码"
-   }
-  },
-  {
    "key": "result.identity.account_updated",
    "params": [
     {
@@ -38257,6 +37862,66 @@
    "text": {
     "en": "Account {name} updated",
     "zh-CN": "已更新账号 {name}"
+   }
+  },
+  {
+   "key": "result.identity.group_created",
+   "params": [
+    {
+     "name": "name",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Group {name} created",
+    "zh-CN": "已创建组 {name}"
+   }
+  },
+  {
+   "key": "result.identity.group_deleted",
+   "params": [
+    {
+     "name": "name",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Group {name} deleted",
+    "zh-CN": "已删除组 {name}"
+   }
+  },
+  {
+   "key": "result.identity.group_member_added",
+   "params": [
+    {
+     "name": "account",
+     "kind": "text"
+    },
+    {
+     "name": "group",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Added {account} to group {group}",
+    "zh-CN": "已将 {account} 加入组 {group}"
+   }
+  },
+  {
+   "key": "result.identity.group_member_removed",
+   "params": [
+    {
+     "name": "account",
+     "kind": "text"
+    },
+    {
+     "name": "group",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Removed {account} from group {group}",
+    "zh-CN": "已将 {account} 移出组 {group}"
    }
   },
   {
@@ -39293,31 +38958,6 @@
    }
   },
   {
-   "key": "trace.attr_not_selected",
-   "params": [
-    {
-     "name": "attr",
-     "kind": "text"
-    },
-    {
-     "name": "rule",
-     "kind": "text"
-    },
-    {
-     "name": "value",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} rule {rule} does not apply: attribute {attr}={value} is not selected",
-    "zh-CN": "{version} 第 {rule} 条规则不适用：属性 {attr}={value} 未被选中"
-   }
-  },
-  {
    "key": "trace.authz_unavailable",
    "params": [],
    "text": {
@@ -39336,31 +38976,6 @@
    "text": {
     "en": "Class {class}",
     "zh-CN": "类别 {class}"
-   }
-  },
-  {
-   "key": "trace.home_not_selected",
-   "params": [
-    {
-     "name": "home",
-     "kind": "text"
-    },
-    {
-     "name": "rule",
-     "kind": "text"
-    },
-    {
-     "name": "service",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} rule {rule} does not apply: service root {home} of service {service} is not selected",
-    "zh-CN": "{version} 第 {rule} 条规则不适用：没有选中服务 {service} 所在的服务根 {home}"
    }
   },
   {
@@ -39398,27 +39013,6 @@
    }
   },
   {
-   "key": "trace.kind_not_selected",
-   "params": [
-    {
-     "name": "kind",
-     "kind": "text"
-    },
-    {
-     "name": "rule",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} rule {rule} does not apply: kind {kind} is not selected",
-    "zh-CN": "{version} 第 {rule} 条规则不适用：没有选中种类 {kind}"
-   }
-  },
-  {
    "key": "trace.list_opened",
    "params": [
     {
@@ -39429,44 +39023,6 @@
    "text": {
     "en": "The list of {op} is opened to the caller",
     "zh-CN": "已向调用者打开 {op} 列表"
-   }
-  },
-  {
-   "key": "trace.listed",
-   "params": [
-    {
-     "name": "op",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} lists {op}",
-    "zh-CN": "{version} 列出了 {op}"
-   }
-  },
-  {
-   "key": "trace.name_not_selected",
-   "params": [
-    {
-     "name": "rule",
-     "kind": "text"
-    },
-    {
-     "name": "service",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} rule {rule} does not apply: service {service} is not selected",
-    "zh-CN": "{version} 第 {rule} 条规则不适用：没有选中服务 {service}"
    }
   },
   {
@@ -39488,135 +39044,6 @@
    "text": {
     "en": "Account {account} holds no role",
     "zh-CN": "账号 {account} 没有任何角色"
-   }
-  },
-  {
-   "key": "trace.not_plain.grants",
-   "params": [
-    {
-     "name": "grants",
-     "kind": "text"
-    },
-    {
-     "name": "rule",
-     "kind": "text"
-    },
-    {
-     "name": "service",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} rule {rule} does not apply: service {service} is not plain (it has the grants {grants})",
-    "zh-CN": "{version} 第 {rule} 条规则不适用：服务 {service} 不是普通服务（有授权 {grants}）"
-   }
-  },
-  {
-   "key": "trace.not_plain.hardening",
-   "params": [
-    {
-     "name": "hardening",
-     "kind": "text"
-    },
-    {
-     "name": "rule",
-     "kind": "text"
-    },
-    {
-     "name": "service",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} rule {rule} does not apply: service {service} is not plain (hardening {hardening})",
-    "zh-CN": "{version} 第 {rule} 条规则不适用：服务 {service} 不是普通服务（加固级别 {hardening}）"
-   }
-  },
-  {
-   "key": "trace.not_plain.origin",
-   "params": [
-    {
-     "name": "origin",
-     "kind": "text"
-    },
-    {
-     "name": "rule",
-     "kind": "text"
-    },
-    {
-     "name": "service",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} rule {rule} does not apply: service {service} is not plain (origin {origin})",
-    "zh-CN": "{version} 第 {rule} 条规则不适用：服务 {service} 不是普通服务（来源 {origin}）"
-   }
-  },
-  {
-   "key": "trace.not_plain.run_as",
-   "params": [
-    {
-     "name": "group",
-     "kind": "text"
-    },
-    {
-     "name": "rule",
-     "kind": "text"
-    },
-    {
-     "name": "service",
-     "kind": "text"
-    },
-    {
-     "name": "user",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} rule {rule} does not apply: service {service} is not plain (runs as {user}:{group})",
-    "zh-CN": "{version} 第 {rule} 条规则不适用：服务 {service} 不是普通服务（以 {user}:{group} 运行）"
-   }
-  },
-  {
-   "key": "trace.not_plain.runtime",
-   "params": [
-    {
-     "name": "rule",
-     "kind": "text"
-    },
-    {
-     "name": "runtime",
-     "kind": "text"
-    },
-    {
-     "name": "service",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} rule {rule} does not apply: service {service} is not plain (runtime {runtime})",
-    "zh-CN": "{version} 第 {rule} 条规则不适用：服务 {service} 不是普通服务（运行时 {runtime}）"
    }
   },
   {
@@ -39681,52 +39108,6 @@
    "text": {
     "en": "{version} rule {rule} does not apply: it does not cover {op}",
     "zh-CN": "{version} 第 {rule} 条规则不适用：不覆盖 {op}"
-   }
-  },
-  {
-   "key": "trace.rule_not_listing",
-   "params": [
-    {
-     "name": "op",
-     "kind": "text"
-    },
-    {
-     "name": "rule",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} rule {rule} does not apply: it does not list {op}",
-    "zh-CN": "{version} 第 {rule} 条规则不适用：没有列出 {op}"
-   }
-  },
-  {
-   "key": "trace.runtime_not_selected",
-   "params": [
-    {
-     "name": "rule",
-     "kind": "text"
-    },
-    {
-     "name": "runtime",
-     "kind": "text"
-    },
-    {
-     "name": "service",
-     "kind": "text"
-    },
-    {
-     "name": "version",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{version} rule {rule} does not apply: runtime {runtime} of service {service} is not selected",
-    "zh-CN": "{version} 第 {rule} 条规则不适用：没有选中服务 {service} 的运行时 {runtime}"
    }
   },
   {

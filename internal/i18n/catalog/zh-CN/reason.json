@@ -31,7 +31,6 @@
  "reason.role": "账号所持角色的规则允许",
  "reason.secret-rotated": "密钥轮换后的重新投递",
  "reason.self": "作用于调用者自己的账号",
- "reason.service-info-unavailable": "无法取得用来匹配规则的服务信息，需要管理员",
  "reason.session.binary": "会话通道只接受文本消息",
  "reason.session.not_utf8": "会话消息不是有效的 UTF-8",
  "reason.session.open_timeout": "会话请求没有按时到达",

@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 21,
-      "loc": 9193
+      "loc": 9198
     },
     {
       "level": 0,
@@ -28,8 +28,8 @@
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 14,
-      "loc": 8695
+      "packages": 15,
+      "loc": 8736
     },
     {
       "level": 1,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 26,
-      "loc": 10778
+      "loc": 10846
     },
     {
       "level": 2,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 49,
-      "loc": 21658
+      "loc": 21774
     },
     {
       "level": 4,
@@ -86,7 +86,7 @@
       ],
       "z": 360,
       "packages": 48,
-      "loc": 37355
+      "loc": 37464
     },
     {
       "level": 5,
@@ -108,7 +108,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 7983
+      "loc": 7996
     },
     {
       "level": 7,
@@ -118,7 +118,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 2217
+      "loc": 2220
     }
   ],
   "nodes": [
@@ -130,8 +130,8 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 2072,
-      "testLoc": 1033,
+      "loc": 2075,
+      "testLoc": 1216,
       "files": [
         {
           "name": "admin.go",
@@ -163,7 +163,7 @@
         },
         {
           "name": "doctor.go",
-          "loc": 94
+          "loc": 97
         },
         {
           "name": "gatewayproc.go",
@@ -229,15 +229,15 @@
       "group": "adapter",
       "module": "adapter/snapshot",
       "doc": "Package snapshot implements port.Snapshots on the host filesystem: a manifest per snapshot plus content blobs, captured and restored fd by fd without following symlinks.",
-      "loc": 258,
+      "loc": 256,
       "testLoc": 0,
       "files": [
         {
           "name": "snapshot.go",
-          "loc": 258
+          "loc": 256
         }
       ],
-      "imports": 3,
+      "imports": 4,
       "importedBy": 1,
       "x": 311.3,
       "y": 131.6,
@@ -251,27 +251,27 @@
       "group": "adapter",
       "module": "adapter/sqlite",
       "doc": "Package sqlite implements port.Store on SQLite (modernc.org/sqlite, pure Go).",
-      "loc": 693,
-      "testLoc": 191,
+      "loc": 704,
+      "testLoc": 236,
       "files": [
         {
           "name": "layout.go",
-          "loc": 41
+          "loc": 42
         },
         {
           "name": "monitor.go",
-          "loc": 104
+          "loc": 105
         },
         {
           "name": "registry.go",
-          "loc": 100
+          "loc": 101
         },
         {
           "name": "sqlite.go",
-          "loc": 448
+          "loc": 456
         }
       ],
-      "imports": 10,
+      "imports": 11,
       "importedBy": 3,
       "x": -29,
       "y": 336.8,
@@ -285,7 +285,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 7006,
+      "loc": 6999,
       "testLoc": 345,
       "files": [
         {
@@ -426,10 +426,10 @@
         },
         {
           "name": "wire.go",
-          "loc": 218
+          "loc": 211
         }
       ],
-      "imports": 1,
+      "imports": 2,
       "importedBy": 52,
       "x": 70,
       "y": 29.6,
@@ -465,15 +465,15 @@
       "group": "app",
       "module": "app/audit",
       "doc": "Package audit keeps the host agent's execution log (exec_log): the dispatcher writes an intent record before a request runs (a request whose intent cannot be written is refused) and a result record after.",
-      "loc": 279,
+      "loc": 290,
       "testLoc": 100,
       "files": [
         {
           "name": "audit.go",
-          "loc": 279
+          "loc": 290
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 1,
       "x": 186.1,
       "y": 78.7,
@@ -542,7 +542,7 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 1697,
+      "loc": 1695,
       "testLoc": 1104,
       "files": [
         {
@@ -559,14 +559,14 @@
         },
         {
           "name": "installed.go",
-          "loc": 181
+          "loc": 179
         },
         {
           "name": "units.go",
           "loc": 154
         }
       ],
-      "imports": 9,
+      "imports": 10,
       "importedBy": 2,
       "x": 133.5,
       "y": 151.6,
@@ -580,7 +580,7 @@
       "group": "app",
       "module": "app/journal",
       "doc": "Package journal is the operation state machine that makes every write use case recoverable after a crash:",
-      "loc": 621,
+      "loc": 625,
       "testLoc": 247,
       "files": [
         {
@@ -597,10 +597,10 @@
         },
         {
           "name": "journal.go",
-          "loc": 509
+          "loc": 513
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 7,
       "x": 0,
       "y": 38,
@@ -636,7 +636,7 @@
       "group": "app",
       "module": "app/linkca",
       "doc": "Package linkca is the host agent's link CA, the root of trust of the mutual TLS links (D-13): it keeps the CA (the certificate in the clear, the private key sealed with systemd-creds and opened only here, archtest rule creds-open), issues and revokes the client certificates of the links and makes the host agent's server certificate.",
-      "loc": 616,
+      "loc": 617,
       "testLoc": 149,
       "files": [
         {
@@ -645,10 +645,10 @@
         },
         {
           "name": "linkca.go",
-          "loc": 520
+          "loc": 521
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 3,
       "x": -35.3,
       "y": 198.9,
@@ -662,7 +662,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 615,
+      "loc": 616,
       "testLoc": 43,
       "files": [
         {
@@ -679,7 +679,7 @@
         },
         {
           "name": "ext.go",
-          "loc": 24
+          "loc": 22
         },
         {
           "name": "module.go",
@@ -691,7 +691,7 @@
         },
         {
           "name": "promise.go",
-          "loc": 111
+          "loc": 114
         },
         {
           "name": "request.go",
@@ -710,7 +710,7 @@
           "loc": 105
         }
       ],
-      "imports": 12,
+      "imports": 13,
       "importedBy": 14,
       "x": -38,
       "y": 0,
@@ -874,7 +874,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the control service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3283,
+      "loc": 3281,
       "testLoc": 175,
       "files": [
         {
@@ -883,7 +883,7 @@
         },
         {
           "name": "dropins.go",
-          "loc": 268
+          "loc": 265
         },
         {
           "name": "extensions.go",
@@ -907,7 +907,7 @@
         },
         {
           "name": "plan.go",
-          "loc": 229
+          "loc": 232
         },
         {
           "name": "processes.go",
@@ -923,14 +923,14 @@
         },
         {
           "name": "services.go",
-          "loc": 374
+          "loc": 372
         },
         {
           "name": "sitecerts.go",
           "loc": 632
         }
       ],
-      "imports": 18,
+      "imports": 19,
       "importedBy": 1,
       "x": -133.5,
       "y": -151.6,
@@ -966,15 +966,15 @@
       "group": "app",
       "module": "app/sshd",
       "doc": "Package sshd is the host agent's sshd machine module: the internal read state.sshd (what airctl's drop-in holds and what sshd runs with) and the intent sshd.fragment.apply, which installs a drop-in the control service rendered after checking it against the safety floor, runs sshd -t and reloads ssh; a failure or a crash restores the old drop-in.",
-      "loc": 135,
+      "loc": 132,
       "testLoc": 0,
       "files": [
         {
           "name": "sshd.go",
-          "loc": 135
+          "loc": 132
         }
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 1,
       "x": 35.3,
       "y": -198.9,
@@ -988,7 +988,7 @@
       "group": "app",
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
-      "loc": 623,
+      "loc": 624,
       "testLoc": 0,
       "files": [
         {
@@ -997,14 +997,14 @@
         },
         {
           "name": "rekey.go",
-          "loc": 202
+          "loc": 203
         },
         {
           "name": "system.go",
           "loc": 385
         }
       ],
-      "imports": 11,
+      "imports": 12,
       "importedBy": 2,
       "x": 118.1,
       "y": -163.9,
@@ -1018,15 +1018,15 @@
       "group": "app",
       "module": "app/task",
       "doc": "Package task runs the long extension tasks (an image pull) the way the receipt-first operations run: ext.start answers with a receipt once the task is promised (module.Promise), the task runs after the reply, and its outcome is the event service.ext.done or service.ext.failed (data the receipt's operation id).",
-      "loc": 250,
+      "loc": 251,
       "testLoc": 0,
       "files": [
         {
           "name": "task.go",
-          "loc": 250
+          "loc": 251
         }
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 1,
       "x": 177.5,
       "y": -96.4,
@@ -1070,7 +1070,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 803,
+      "loc": 804,
       "testLoc": 617,
       "files": [
         {
@@ -1079,7 +1079,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 149
+          "loc": 150
         },
         {
           "name": "sealed.go",
@@ -1110,8 +1110,8 @@
       ],
       "imports": 3,
       "importedBy": 3,
-      "x": -234.5,
-      "y": 214.8,
+      "x": -240.4,
+      "y": 220.2,
       "z": 72
     },
     {
@@ -1122,8 +1122,8 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 4480,
-      "testLoc": 359,
+      "loc": 4493,
+      "testLoc": 391,
       "files": [
         {
           "name": "access.go",
@@ -1191,7 +1191,7 @@
         },
         {
           "name": "service.go",
-          "loc": 618
+          "loc": 631
         },
         {
           "name": "setting.go",
@@ -1206,7 +1206,7 @@
         "github.com/spf13/cobra",
         "golang.org/x/sys/unix"
       ],
-      "imports": 4,
+      "imports": 5,
       "importedBy": 1,
       "x": 70,
       "y": 29.6,
@@ -1436,8 +1436,8 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 4184,
-      "testLoc": 1068,
+      "loc": 4209,
+      "testLoc": 1157,
       "files": [
         {
           "name": "account.go",
@@ -1449,7 +1449,7 @@
         },
         {
           "name": "cert.go",
-          "loc": 71
+          "loc": 72
         },
         {
           "name": "compose.go",
@@ -1461,11 +1461,11 @@
         },
         {
           "name": "gateway.go",
-          "loc": 144
+          "loc": 145
         },
         {
           "name": "identity.go",
-          "loc": 358
+          "loc": 378
         },
         {
           "name": "jit.go",
@@ -1473,19 +1473,19 @@
         },
         {
           "name": "monitor.go",
-          "loc": 279
+          "loc": 280
         },
         {
           "name": "node.go",
-          "loc": 469
+          "loc": 455
         },
         {
           "name": "notify.go",
-          "loc": 254
+          "loc": 255
         },
         {
           "name": "policy.go",
-          "loc": 317
+          "loc": 318
         },
         {
           "name": "sealed.go",
@@ -1497,7 +1497,7 @@
         },
         {
           "name": "service.go",
-          "loc": 204
+          "loc": 205
         },
         {
           "name": "setting.go",
@@ -1505,7 +1505,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 567
+          "loc": 578
         },
         {
           "name": "sshkey.go",
@@ -1513,11 +1513,11 @@
         },
         {
           "name": "sso.go",
-          "loc": 306
+          "loc": 307
         },
         {
           "name": "store.go",
-          "loc": 331
+          "loc": 332
         },
         {
           "name": "telemetry.go",
@@ -1527,7 +1527,7 @@
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 16,
+      "imports": 17,
       "importedBy": 3,
       "x": -305.5,
       "y": 46.8,
@@ -1563,12 +1563,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package account is the control service's host account module: login users (human and bot), service accounts, sudo grants and airctl-owned groups.",
-      "loc": 716,
+      "loc": 717,
       "testLoc": 236,
       "files": [
         {
           "name": "change.go",
-          "loc": 100
+          "loc": 101
         },
         {
           "name": "module.go",
@@ -1583,7 +1583,7 @@
           "loc": 246
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 1,
       "x": 324.8,
       "y": 17.2,
@@ -1649,7 +1649,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package cert is the control service's certificate module.",
-      "loc": 1074,
+      "loc": 1080,
       "testLoc": 37,
       "files": [
         {
@@ -1662,11 +1662,11 @@
         },
         {
           "name": "link.go",
-          "loc": 303
+          "loc": 304
         },
         {
           "name": "renew.go",
-          "loc": 152
+          "loc": 156
         },
         {
           "name": "settings.go",
@@ -1674,10 +1674,10 @@
         },
         {
           "name": "site.go",
-          "loc": 295
+          "loc": 296
         }
       ],
-      "imports": 12,
+      "imports": 13,
       "importedBy": 1,
       "x": 283.3,
       "y": 86.2,
@@ -1773,15 +1773,15 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package feed reads the host agent's outbox into the control plane: every event is copied into the merged stream (event_stream), and the events a handler is registered for are acted on (a notification draft becomes an inbox notification, a scan report becomes monitor findings, a deleted host user unbinds its accounts).",
-      "loc": 363,
+      "loc": 362,
       "testLoc": 65,
       "files": [
         {
           "name": "feed.go",
-          "loc": 363
+          "loc": 362
         }
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 1,
       "x": 181.4,
       "y": 114.5,
@@ -1833,16 +1833,16 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 1223,
-      "testLoc": 518,
+      "loc": 1248,
+      "testLoc": 520,
       "files": [
         {
           "name": "accounts.go",
-          "loc": 176
+          "loc": 172
         },
         {
           "name": "groups.go",
-          "loc": 120
+          "loc": 149
         },
         {
           "name": "identity.go",
@@ -1901,15 +1901,15 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package machine is how the control plane changes the machine: a business operation renders its change into a plan of machine intents and the Planner sends it over the link under the idempotency key ctl:\u003crequest id\u003e.",
-      "loc": 279,
+      "loc": 280,
       "testLoc": 212,
       "files": [
         {
           "name": "machine.go",
-          "loc": 279
+          "loc": 280
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 1,
       "x": 93.8,
       "y": 55.1,
@@ -1961,7 +1961,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package monitor is the control plane's monitoring.",
-      "loc": 714,
+      "loc": 715,
       "testLoc": 0,
       "files": [
         {
@@ -1974,7 +1974,7 @@
         },
         {
           "name": "monitor.go",
-          "loc": 296
+          "loc": 297
         },
         {
           "name": "query.go",
@@ -1985,7 +1985,7 @@
           "loc": 56
         }
       ],
-      "imports": 10,
+      "imports": 11,
       "importedBy": 1,
       "x": 76.5,
       "y": 3.8,
@@ -1998,7 +1998,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "loc": 4440,
+      "loc": 4445,
       "testLoc": 1758,
       "files": [
         {
@@ -2055,7 +2055,7 @@
         },
         {
           "name": "portable_control.go",
-          "loc": 155
+          "loc": 156
         },
         {
           "name": "restore_ops.go",
@@ -2091,10 +2091,10 @@
         },
         {
           "name": "work_apply.go",
-          "loc": 156
+          "loc": 160
         }
       ],
-      "imports": 10,
+      "imports": 11,
       "importedBy": 4,
       "x": 76.5,
       "y": -23.5,
@@ -2156,12 +2156,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package policy owns the access policy: roles, their immutable versions, and all access grants (role, direct, temporary).",
-      "loc": 906,
+      "loc": 899,
       "testLoc": 0,
       "files": [
         {
           "name": "policy.go",
-          "loc": 741
+          "loc": 734
         },
         {
           "name": "template.go",
@@ -2182,7 +2182,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package reconcile is the control service's desired-vs-actual use case: it compares the service records (Services) with the machine facts the host agent reports (state.service), keeps the drift of the last pass in ctl.db (reconcile_drift), announces only changed drift, offers authorized plans bound to the observed state (reconcile.plan / reconcile.apply) and issues the corrections the auto policy permits as plans of unit intents (plan.apply).",
-      "loc": 1159,
+      "loc": 1163,
       "testLoc": 0,
       "files": [
         {
@@ -2191,7 +2191,7 @@
         },
         {
           "name": "loop.go",
-          "loc": 262
+          "loc": 266
         },
         {
           "name": "module.go",
@@ -2258,12 +2258,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package secret is the control service's secret module.",
-      "loc": 497,
+      "loc": 498,
       "testLoc": 0,
       "files": [
         {
           "name": "change.go",
-          "loc": 95
+          "loc": 96
         },
         {
           "name": "module.go",
@@ -2274,7 +2274,7 @@
           "loc": 171
         }
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 1,
       "x": 181.4,
       "y": -134.2,
@@ -2301,7 +2301,7 @@
         },
         {
           "name": "change.go",
-          "loc": 253
+          "loc": 254
         },
         {
           "name": "compose.go",
@@ -2369,10 +2369,10 @@
         },
         {
           "name": "write.go",
-          "loc": 546
+          "loc": 545
         }
       ],
-      "imports": 18,
+      "imports": 19,
       "importedBy": 1,
       "x": 208.6,
       "y": -135.7,
@@ -2386,7 +2386,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package setting is the configuration module: it joins the items every module declares (module.Configurer) into the registry, serves the catalog with its texts, keeps each account's user values, the system values and the administrators' policies on user items, and shows the System section's configured part (system.config.show).",
-      "loc": 515,
+      "loc": 575,
       "testLoc": 34,
       "files": [
         {
@@ -2395,10 +2395,10 @@
         },
         {
           "name": "setting.go",
-          "loc": 484
+          "loc": 544
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 1,
       "x": 235.5,
       "y": -131.3,
@@ -2434,12 +2434,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package sshkey is the control service's SSH key module: the keys of login users.",
-      "loc": 583,
+      "loc": 584,
       "testLoc": 286,
       "files": [
         {
           "name": "change.go",
-          "loc": 125
+          "loc": 126
         },
         {
           "name": "module.go",
@@ -2450,7 +2450,7 @@
           "loc": 209
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 1,
       "x": 283.3,
       "y": -105.9,
@@ -2672,8 +2672,8 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package identity is the pure part of the own account store: TOTP second factors (RFC 6238) and the login lockout rule.",
-      "loc": 130,
-      "testLoc": 62,
+      "loc": 172,
+      "testLoc": 99,
       "files": [
         {
           "name": "identity.go",
@@ -2681,7 +2681,7 @@
         },
         {
           "name": "name.go",
-          "loc": 25
+          "loc": 67
         }
       ],
       "imports": 1,
@@ -2840,8 +2840,8 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package policy is the control service's pure authorization algebra: orthogonal OpMeta, typed Kleene-K3 condition trees, explicit FieldSets, deny-wins Grant evaluation (across multiple touched AttrSets, any matched deny rejects the whole request while allow must satisfy every AttrSet), and polynomial-time attenuation (Covers).",
-      "loc": 2207,
-      "testLoc": 554,
+      "loc": 2218,
+      "testLoc": 589,
       "files": [
         {
           "name": "access.go",
@@ -2857,7 +2857,7 @@
         },
         {
           "name": "cond.go",
-          "loc": 732
+          "loc": 743
         },
         {
           "name": "fields.go",
@@ -2992,15 +2992,15 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package setting describes the configuration items the modules declare (module.Configurer): who holds a value (a user item: every account its own; a system item: one for the whole system, administrators only), its type and range, its default and how the panels group it.",
-      "loc": 352,
-      "testLoc": 95,
+      "loc": 367,
+      "testLoc": 101,
       "files": [
         {
           "name": "setting.go",
-          "loc": 352
+          "loc": 367
         }
       ],
-      "imports": 1,
+      "imports": 2,
       "importedBy": 14,
       "x": 128,
       "y": -38.2,
@@ -3540,7 +3540,7 @@
       "group": "host",
       "module": "host",
       "doc": "Package docker is the Docker runtime: it reads containers and the engine's inventory, and starts and stops containers, through the Engine API (HTTP over the engine's unix socket), never through the docker command.",
-      "loc": 5031,
+      "loc": 5037,
       "testLoc": 1910,
       "files": [
         {
@@ -3549,11 +3549,11 @@
         },
         {
           "name": "backup.go",
-          "loc": 685
+          "loc": 686
         },
         {
           "name": "compose.go",
-          "loc": 702
+          "loc": 703
         },
         {
           "name": "engine.go",
@@ -3561,11 +3561,11 @@
         },
         {
           "name": "engineconf.go",
-          "loc": 457
+          "loc": 458
         },
         {
           "name": "engineobj.go",
-          "loc": 411
+          "loc": 412
         },
         {
           "name": "exec.go",
@@ -3573,7 +3573,7 @@
         },
         {
           "name": "ext.go",
-          "loc": 1047
+          "loc": 1048
         },
         {
           "name": "hostpaths.go",
@@ -3585,14 +3585,14 @@
         },
         {
           "name": "ports.go",
-          "loc": 158
+          "loc": 159
         },
         {
           "name": "vitals.go",
           "loc": 40
         }
       ],
-      "imports": 10,
+      "imports": 11,
       "importedBy": 2,
       "x": 280.8,
       "y": -226.8,
@@ -3680,7 +3680,7 @@
       "group": "host",
       "module": "host",
       "doc": "Package kube is the Kubernetes runtime: Deployments, StatefulSets and DaemonSets of the host agent's cluster are services (adopted, never created), through the cluster's REST API with the administrator's kubeconfig (a client certificate or a static token; never client-go, never kubectl, never an exec plugin).",
-      "loc": 2466,
+      "loc": 2467,
       "testLoc": 453,
       "files": [
         {
@@ -3693,7 +3693,7 @@
         },
         {
           "name": "ext.go",
-          "loc": 547
+          "loc": 548
         },
         {
           "name": "hostpaths.go",
@@ -3724,7 +3724,7 @@
           "loc": 267
         }
       ],
-      "imports": 4,
+      "imports": 5,
       "importedBy": 2,
       "x": 180.2,
       "y": -203.8,
@@ -4193,8 +4193,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 90.5,
-      "y": 165.9,
+      "x": 95.9,
+      "y": 169.6,
       "z": 36
     },
     {
@@ -4245,6 +4245,28 @@
       "z": 270
     },
     {
+      "id": "internal/primitive/jsonstrict",
+      "layer": "L0 纯原语",
+      "level": 0,
+      "sub": 3,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package jsonstrict decodes JSON of the current model: unknown fields, trailing data and empty input are errors.",
+      "loc": 48,
+      "testLoc": 41,
+      "files": [
+        {
+          "name": "decode.go",
+          "loc": 48
+        }
+      ],
+      "imports": 0,
+      "importedBy": 28,
+      "x": 75.2,
+      "y": 198.2,
+      "z": 36
+    },
+    {
       "id": "internal/primitive/membership",
       "layer": "L0 纯原语",
       "level": 0,
@@ -4262,8 +4284,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 64.5,
-      "y": 191.9,
+      "x": 41.7,
+      "y": 187.3,
       "z": 36
     },
     {
@@ -4432,8 +4454,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 38.5,
-      "y": 165.9,
+      "x": 41.7,
+      "y": 152,
       "z": 36
     },
     {
@@ -4498,8 +4520,8 @@
       ],
       "imports": 0,
       "importedBy": 29,
-      "x": 64.5,
-      "y": 139.9,
+      "x": 75.2,
+      "y": 141.1,
       "z": 36
     },
     {
@@ -4534,14 +4556,17 @@
       "sub": 0,
       "group": "primitive",
       "module": "primitive",
-      "doc": "Package sqlmigrate stamps and requires a single current SQLite schema version (PRAGMA user_version).",
-      "loc": 47,
-      "testLoc": 87,
+      "doc": "Package sqlmigrate stamps and requires the current SQLite schema identity (PRAGMA user_version plus sqlite_master).",
+      "loc": 125,
+      "testLoc": 107,
       "files": [
         {
           "name": "migrate.go",
-          "loc": 47
+          "loc": 125
         }
+      ],
+      "external": [
+        "modernc.org/sqlite"
       ],
       "imports": 1,
       "importedBy": 2,
@@ -4678,7 +4703,7 @@
       "group": "sandbox",
       "module": "sandbox",
       "doc": "Package sandbox confines a program the control service runs as its child (the gateway program): a Policy says only what the program needs — what it may execute, read and write, and whether it may bind a TCP port — and nothing of how that is enforced.",
-      "loc": 233,
+      "loc": 230,
       "testLoc": 127,
       "files": [
         {
@@ -4687,13 +4712,13 @@
         },
         {
           "name": "sandbox.go",
-          "loc": 178
+          "loc": 175
         }
       ],
       "external": [
         "golang.org/x/sys/unix"
       ],
-      "imports": 2,
+      "imports": 3,
       "importedBy": 2,
       "x": -132,
       "y": 0,
@@ -4717,8 +4742,8 @@
       ],
       "imports": 1,
       "importedBy": 7,
-      "x": -116.5,
-      "y": 254.6,
+      "x": -119.9,
+      "y": 261.9,
       "z": 60
     },
     {
@@ -4843,8 +4868,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -335.4,
-      "y": 119.3,
+      "x": -343,
+      "y": 121.9,
       "z": 84
     },
     {
@@ -5178,8 +5203,8 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 929,
-      "testLoc": 11612,
+      "loc": 933,
+      "testLoc": 11795,
       "files": [
         {
           "name": "audit.go",
@@ -5191,7 +5216,7 @@
         },
         {
           "name": "world.go",
-          "loc": 713
+          "loc": 717
         }
       ],
       "imports": 34,
@@ -5243,8 +5268,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -393.3,
-      "y": -23,
+      "x": -401.3,
+      "y": -23.5,
       "z": 96
     },
     {
@@ -5269,8 +5294,8 @@
       ],
       "imports": 1,
       "importedBy": 30,
-      "x": -7.1,
-      "y": 241.9,
+      "x": -7.3,
+      "y": 249.9,
       "z": 48
     },
     {
@@ -5677,6 +5702,10 @@
     },
     {
       "from": "internal/adapter/snapshot",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
+      "from": "internal/adapter/snapshot",
       "to": "internal/primitive/sha256hex"
     },
     {
@@ -5709,6 +5738,10 @@
     },
     {
       "from": "internal/adapter/sqlite",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
+      "from": "internal/adapter/sqlite",
       "to": "internal/primitive/sqliteopen"
     },
     {
@@ -5718,6 +5751,10 @@
     {
       "from": "internal/adapter/sqlite",
       "to": "internal/primitive/sqlwhere"
+    },
+    {
+      "from": "internal/api",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/api",
@@ -5746,6 +5783,10 @@
     {
       "from": "internal/app/audit",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/app/audit",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/app/audit",
@@ -5825,6 +5866,10 @@
     },
     {
       "from": "internal/app/install",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
+      "from": "internal/app/install",
       "to": "internal/primitive/sha256hex"
     },
     {
@@ -5850,6 +5895,10 @@
     {
       "from": "internal/app/journal",
       "to": "internal/primitive/ids"
+    },
+    {
+      "from": "internal/app/journal",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/app/journal",
@@ -5902,6 +5951,10 @@
     {
       "from": "internal/app/linkca",
       "to": "internal/primitive/ids"
+    },
+    {
+      "from": "internal/app/linkca",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/app/linkca",
@@ -5954,6 +6007,10 @@
     {
       "from": "internal/app/module",
       "to": "internal/primitive/ids"
+    },
+    {
+      "from": "internal/app/module",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/app/module",
@@ -6165,6 +6222,10 @@
     },
     {
       "from": "internal/app/plan",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
+      "from": "internal/app/plan",
       "to": "internal/primitive/sha256hex"
     },
     {
@@ -6237,6 +6298,10 @@
     },
     {
       "from": "internal/app/sshd",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
+      "from": "internal/app/sshd",
       "to": "internal/spi"
     },
     {
@@ -6281,6 +6346,10 @@
     },
     {
       "from": "internal/app/system",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
+      "from": "internal/app/system",
       "to": "internal/spi"
     },
     {
@@ -6306,6 +6375,10 @@
     {
       "from": "internal/app/task",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/app/task",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/app/task",
@@ -6438,6 +6511,10 @@
     {
       "from": "internal/cli",
       "to": "internal/i18n"
+    },
+    {
+      "from": "internal/cli",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/cli",
@@ -6585,6 +6662,10 @@
     },
     {
       "from": "internal/control/adapter/sqlite",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
+      "from": "internal/control/adapter/sqlite",
       "to": "internal/primitive/sqliteopen"
     },
     {
@@ -6638,6 +6719,10 @@
     {
       "from": "internal/control/app/account",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/account",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/control/app/account",
@@ -6742,6 +6827,10 @@
     {
       "from": "internal/control/app/cert",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/cert",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/control/app/cert",
@@ -6858,6 +6947,10 @@
     {
       "from": "internal/control/app/feed",
       "to": "internal/primitive/clock"
+    },
+    {
+      "from": "internal/control/app/feed",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/control/app/gateway",
@@ -6988,6 +7081,10 @@
       "to": "internal/primitive/clock"
     },
     {
+      "from": "internal/control/app/machine",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
       "from": "internal/control/app/module",
       "to": "internal/api"
     },
@@ -7057,6 +7154,10 @@
     },
     {
       "from": "internal/control/app/monitor",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
+      "from": "internal/control/app/monitor",
       "to": "internal/primitive/periodic"
     },
     {
@@ -7090,6 +7191,10 @@
     {
       "from": "internal/control/app/node",
       "to": "internal/primitive/clock"
+    },
+    {
+      "from": "internal/control/app/node",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/control/app/node",
@@ -7269,6 +7374,10 @@
     },
     {
       "from": "internal/control/app/secret",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
+      "from": "internal/control/app/secret",
       "to": "internal/secretref"
     },
     {
@@ -7329,6 +7438,10 @@
     },
     {
       "from": "internal/control/app/service",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
+      "from": "internal/control/app/service",
       "to": "internal/primitive/sha256hex"
     },
     {
@@ -7372,6 +7485,10 @@
       "to": "internal/i18n"
     },
     {
+      "from": "internal/control/app/setting",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
       "from": "internal/control/app/sshd",
       "to": "internal/api"
     },
@@ -7410,6 +7527,10 @@
     {
       "from": "internal/control/app/sshkey",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/sshkey",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/control/app/sshkey",
@@ -7740,6 +7861,10 @@
       "to": "internal/fault"
     },
     {
+      "from": "internal/control/domain/setting",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
       "from": "internal/control/domain/timer",
       "to": "internal/fault"
     },
@@ -8021,6 +8146,10 @@
     },
     {
       "from": "internal/host/docker",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
+      "from": "internal/host/docker",
       "to": "internal/primitive/retry"
     },
     {
@@ -8082,6 +8211,10 @@
     {
       "from": "internal/host/kube",
       "to": "internal/primitive/clock"
+    },
+    {
+      "from": "internal/host/kube",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/host/kube",
@@ -8258,6 +8391,10 @@
     {
       "from": "internal/sandbox",
       "to": "internal/primitive/execx"
+    },
+    {
+      "from": "internal/sandbox",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/secretref",
@@ -8537,10 +8674,10 @@
     }
   ],
   "stats": {
-    "packages": 168,
-    "loc": 101078,
-    "testLoc": 37292,
-    "edges": 780,
+    "packages": 169,
+    "loc": 101433,
+    "testLoc": 37965,
+    "edges": 808,
     "violations": 0,
     "unassigned": 0
   }

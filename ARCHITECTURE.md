@@ -38,7 +38,7 @@
 | L0 契约与共享规则 | `internal/api`、`internal/contract`、`internal/fault`、`internal/i18n`、`internal/runtimes`、`internal/validate`、`internal/secretref`、`internal/authkeys`、`internal/sshdconf`、`internal/trustpath`、`internal/primitive/{membership,redact,hashchain,sha256hex}` | 仅标准库及 `fault`/`validate` 等指定 L0 包 |
 | L1 领域（纯） | 数据面 `internal/domain/*`；控制面 `internal/control/domain/*` | 同面 `domain` 与 L0；禁止 `os`/`net`/`syscall`/`database/sql` |
 | L2 端口与 SPI | `internal/port`、`internal/spi`、`internal/control/port` | 同面 `domain`、L0（`spi` 仅 `fault` 与 `primitive/*`） |
-| L3a 原语与沙箱 | `internal/primitive/*`（`activation`、`clock`、`dbusx`、`dirwalk`、`execx`、`fsx`、`ids`、`inotify`、`peercred`、`periodic`、`pidfd`、`platsign`、`procfs`、`retry`、`sqliteopen`、`sqlmigrate`、`sqlwhere`、`tlsbundle`、`unixhttp`、`websocket`）、`internal/sandbox` | `fault`（`x/sys/unix` 仅限原语与特定入口） |
+| L3a 原语与沙箱 | `internal/primitive/*`（`activation`、`clock`、`dbusx`、`dirwalk`、`execx`、`fsx`、`ids`、`inotify`、`peercred`、`periodic`、`pidfd`、`platsign`、`procfs`、`retry`、`sqliteopen`、`sqlmigrate`、`sqlwhere`、`tlsbundle`、`unixhttp`、`websocket`；L0 纯原语另有 `jsonstrict`、`hashchain`、`sha256hex`、`redact`、`membership`）、`internal/sandbox` | `fault`（`x/sys/unix` 仅限原语与特定入口） |
 | L3b 适配器与主机实现 | 数据面 `internal/adapter/{sqlite,snapshot}` 与 `internal/host/{creds,docker,files,fswatch,journald,kube,nftables,packages,passwd,proc,sshd,sshkeygen,systemd,useras}`；控制面 `internal/control/adapter/{acme,argon2id,caddy,channel,masterkey,procsup,signkey,sqlite}` | 同面 `port`/`spi`、`domain`、`primitive`、`fault`；兄弟适配器互不引用 |
 | L4.0 应用底座 | 数据面 `internal/app/{module,journal,event,placement}`；控制面 `internal/control/app/module` | 见 `layers.go` |
 | L4.1 用例模块 | 数据面 `internal/app/{audit,install,layout,linkca,monitor,observe,outbox,owned,plan,registry,sshd,system,task}`；控制面 `internal/control/app/{account,audit,authz,cert,discovery,events,feed,gateway,identity,jit,machine,monitor,node,notify,plugin,policy,reconcile,secret,service,setting,settings,sshd,sshkey,sso,telemetry}` | 同面 `api`、`domain`、`port`、`fault`、底座（同级模块互不直接 import，经契约协作；控制面与数据面互不 import） |
@@ -55,7 +55,7 @@
 
 1. **控制面入口**：`airctl` CLI 或 Web 控制台通过 `ctl.sock`、mTLS 远程入口或 HTTPS 访问 `control/server`。`control/app/dispatch` 执行严格解码、解析调用账号（含 API Token 范围校验）、通过 `control/app/authz` 完成授权求值、写入授权审计 `intent`，再由业务模块提交 `ctl.db` 变更并通过 `plan.apply` 内部通道下发机器意图，最终写入授权审计 `result`。
 2. **主机代理执行**：`daemon` 校验 `SO_PEERCRED` 与请求帧后交由 `app/dispatch`；仅允许 `local-root` 与经认证的 `control-service` 接入。写入型 handler 通过 `journal.Begin` 登记意图与补偿步骤，执行并核对现场状态后在同一事务中提交对象与 `exec_log` 审计记录。
-3. **启动恢复与 schema 戳**：主机代理 `airctl.db` 与控制服务 `ctl.db` 的 schema 戳均为 `1`。打开已有库时 `sqlmigrate.Require` 只核 `PRAGMA user_version`，与当前二进制不符即拒绝打开。主机代理启动时 `Scheduler.Recover` 会自动结算或回滚非终态 `journal` 操作，清理孤儿密文/密钥材料，并启动监控扫描、事件推送及审计锚定循环。
+3. **启动恢复与 schema 身份**：主机代理 `airctl.db` 与控制服务 `ctl.db` 的 schema 戳均为 `1`。打开已有库时 `sqlmigrate.Require` 核 `PRAGMA user_version` 并比对当前 `sqlite_master`，戳不符或结构漂移即拒绝打开。连接启用 `recursive_triggers=ON`。主机代理启动时 `Scheduler.Recover` 会自动结算或回滚非终态 `journal` 操作，清理孤儿密文/密钥材料，并启动监控扫描、事件推送及审计锚定循环。
 
 ## 核心子系统概览
 

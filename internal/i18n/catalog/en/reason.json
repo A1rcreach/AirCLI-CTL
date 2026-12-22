@@ -31,7 +31,6 @@
  "reason.role": "Allowed by a rule of a role the account holds",
  "reason.secret-rotated": "Re-delivery after a secret rotation",
  "reason.self": "Acts on the calling account itself",
- "reason.service-info-unavailable": "The service facts a rule is matched against are unavailable; requires admin",
  "reason.session.binary": "The session channel takes text messages only",
  "reason.session.not_utf8": "A session message was not valid UTF-8",
  "reason.session.open_timeout": "The session request did not arrive in time",

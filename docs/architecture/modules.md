@@ -314,7 +314,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 - 规则 `{effect, ops, when, fields}`：`effect` 为 `allow` 或 `deny`，缺省拒绝写入。op 必须满足 `OpMeta.Delegable()`（`ModeAuthorized`）；通配符不覆盖 `ExplicitOnly`、`Self`、`Anonymous`、`Internal`；`Self`、`Anonymous`、`Internal` 一律不能写进规则。`when` 是类型化 `Cond` AST，支持 all/any/not/eq/ne/in/prefix/exists/lt/gt/le/ge/contains/intersects，树深不超过 8、节点不超过 64；引用缺失失败关闭。`fields` 为空表示该操作声明的全部字段（显式 `FieldSet`）；写出的字段名必须落在所列操作的 `OpDef.Fields` 上。业务模块把资源属性填进 `AttrSets`，身份模块提供组与账号属性，策略只做匹配。
 - 内置角色：`admin` 锁死（不能建、改、重置、回滚、删除，`AIR-INVALID`），权限来自 `AdminTemplate`（全部可授予操作）；`member` 的预置模板 `policy.MemberTemplate` 是全部公开读的显式列表（archtest `TestMemberTemplateIsThePublicReads` 保证与操作表一致，`TestManagedTemplateDigestStable` 钉住摘要），可以 edit、reset（把预置模板发布为新版本）、rollback。不预置任何自定义角色。
 - 预置默认变化：建库时 `access_template` 记下模板摘要（状态 `adopted`）；控制服务启动时 `policy.Module.CheckTemplate` 发现摘要不同 → 记一条 `pending` 提示（摘要、发现时的版本、reset 会增加和去掉的 op），给管理员发一条去重通知（键 `access.template.member:<摘要>`），写事件 `access.template_changed`；从不改变 member 的生效版本（`TestTemplateChangeNotifiesOnly`）。管理员 `access.template.dismiss` 忽略，或 `access role reset member` 在重置的同一事务里采用（`TestTemplateAdoptedByReset`）；决定后经 `Notifier.Resolve` 结束通知，决定已提交而通知未结束的，下次启动补上。
-- 授权版本号 `meta.authz_revision`：触发器在角色创建删除、版本发布、授予写入与撤销、账号停用启用删除、绑定解绑的同一事务里加一；每个成功回复带上它（写操作带处理后的值）。
+- 授权版本号 `meta.authz_revision`：触发器在角色创建删除、版本发布、授予写入与撤销、账号停用启用删除、绑定解绑、组删除、组成员增删、账号属性增改删的同一事务里加一；每个成功回复带上它（写操作带处理后的值）。
 - 变更预览：角色写与分配增减的回复带 `change`（op × 选择器的新增与移除、受影响账号数）；带 `dry_run` 时只在读事务里算出它，不写库、不动版本号，审计 outcome 为 `dry-run`。写角色、授予、创建账号时分配的角色、重置与回滚时，授出的允许规则必须被调用者持有的允许规则按结构包含：操作、选择器的每个取值、`when` 与 `fields` 都不能更宽。调用者自己被拒绝规则盖住的取值不能再授出。写出拒绝规则不要求调用者持有该操作。本机 root 不受这条限制。
 - 写操作（一个请求一个 ctl.db 事务）：`create` = 角色行 + 第 1 版（source=edit）；`edit NAME --expect-version N --rules` 整版替换；`reset member --expect-version N`；`rollback NAME --to M --expect-version N` 追加 source=rollback 的新版本（内容复制第 M 版，历史不改写）；生效版本不是 N → `AIR-CONFLICT`，什么都不写。`delete` 只删没人持有的自定义角色（`AIR-CONFLICT`）。每个写在事务内与提交后各有崩溃点 `ctl.policy:before-commit` / `ctl.policy:after`。
 
@@ -501,7 +501,7 @@ reconcile 是控制服务的模块（`internal/control/app/reconcile`，纯规�
 - `Diff(Target, Observed) []Drift`、`Drift{Field, Expected, Actual, Action, Risk, Permit, Blocked}`；
 - 动作集合 start/stop/enable/disable 可执行，reinstall/investigate 只提示；
 - 任一高风险漂移阻止 start/enable（"不为说不清来历的 unit 背书"）；
-- `Fingerprint(Target, Observed)`：计划只在指纹仍匹配时可 apply；计划带 `ID` 和过期时间（15 分钟），只给能 apply 的主体（Scope full），存在控制服务内存里，重启即失效；
+- `Fingerprint(Target, Observed)`：计划只在指纹仍匹配时可 apply；计划带 `ID` 和过期时间（15 分钟），只给能 apply 的主体，存在控制服务内存里，重启即失效；
 - op：`reconcile.plan`、`reconcile.status`（authorized，均按 `service.show` 完整事实逐项过滤，点名无权服务统一返回 `NotFound`）、`reconcile.apply`（authorized，确认档 standard，单次 `Decide` 提交计划内全部服务的 `AttrSets` 并校验令牌服务轴；所有服务均须 `allow`，任一服务命中 `deny` 即整单拒绝）。
 
 ### 4.3 数据来源与端口
@@ -940,7 +940,7 @@ airctl 自带的服务分两层管理：
 
 ### 9.1 主机代理：exec_log（`internal/app/audit`，airctl.db）
 
-- **每个请求两条记录**：分派器（`app/dispatch`）在处理器运行之前写一条意图记录（`phase=intent`），运行之后写一条结果记录（`phase=result`），两条同一个 `request_id`。意图写不进，请求以 `AIR-INTERNAL` 拒绝，处理器不运行（`TestExecLogFailureRefusesAll`，读 `state.*` 也一样）。处理器之前就被拒绝的请求（参数错误、未授权、未确认、TCP 上的明文……）在一个事务里写意图和结果；写不进则回复 `AIR-INTERNAL`，请求照样不执行。`state.target`、`state.classes` 这类不改机器的应答在回复之前写这一对记录，写不进就不回复结果。
+- **每个请求两条记录**：分派器（`app/dispatch`）在处理器运行之前写一条意图记录（`phase=intent`），运行之后写一条结果记录（`phase=result`），两条同一个 `request_id`。意图写不进，请求以 `AIR-INTERNAL` 拒绝，处理器不运行（`TestExecLogFailureRefusesAll`，读 `state.*` 也一样）。处理器之前就被拒绝的请求（参数错误、未授权、未确认、TCP 上的明文……）在一个事务里写意图和结果；写不进则回复 `AIR-INTERNAL`，请求照样不执行。`state.target`、`state.meta` 这类不改机器的应答在回复之前写这一对记录，写不进就不回复结果。
 - **内容**：时间、阶段、调用者（uid、pid、用户、委托、via）、op、请求 sha256、决定与规则、结果（ok/error、错误码、原因）、journal 操作 id、链哈希。Journaled 操作（`plan.apply` 等）的意图记录在 `body` 里保存去掉敏感字段的请求（`Plan.Redacted`：secret 版本的明文不进库），结果记录保存回复：plan 的状态和各步骤的结果（`api.StepResult`：意图、目标、写下的机器对象）。读操作的 `body` 为空。
 - **结果写失败**：已经执行的不能撤回。分派器把失败报给调用者（"已执行但结果没写进，下次启动补结算"），不只记日志。
 - **启动补结算**：journal 恢复之后，`Module.Settle` 用专门查询 `OpenIntents`（索引 `(request_id, phase)`，只取没有结果的意图）找出崩溃留下的请求：`plan.apply` 按意图里的幂等键查 journal 操作，已提交写 ok（带 op id），否则写 `AIR-INTERRUPTED`；其它请求一律 `AIR-INTERRUPTED`（`TestSettleOpenIntents`；崩溃套件在每个 plan.apply 用例恢复后检查补结算的结果与 journal 状态一致，且没有悬空的 plan 意图）。

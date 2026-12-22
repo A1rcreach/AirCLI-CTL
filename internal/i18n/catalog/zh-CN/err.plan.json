@@ -44,7 +44,6 @@
  "err.detail.plan.linkca_issue_malformed": "linkca.issue：载荷格式无效",
  "err.detail.plan.linkca_missing": "{intent}：没有链路 CA（既未配置 TCP 链路，也未配置 mutual_tls 远程 CLI 入口）",
  "err.detail.plan.linkca_target": "目标必须是 {ctl} 或 remote/<name>（小写字母、数字和 -）",
- "err.detail.plan.of_runtime": "运行时 {runtime} 的 {name}：{other}",
  "err.detail.plan.payload": "计划载荷格式无效：",
  "err.detail.plan.plan_step_intent_machine_module_yet": "计划：第 {step} 步：意图 {intent} 还没有机器模块",
  "err.detail.plan.plan_step_undone_plan_s_step": "计划：第 {step} 步（{value} {other}）无法撤销；它必须是计划的唯一步骤",

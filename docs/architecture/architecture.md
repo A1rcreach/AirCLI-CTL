@@ -65,14 +65,15 @@ root（机器侧请求）── airctl ─────────────�
 
 | 层 | 名称 | 职责 | 包 | 可 import（internal） |
 |---|---|---|---|---|
-| **L0** | 契约 | op 名、请求/响应类型、`AIR-*` 码、帧格式、严格解码；错误种类；生成的接口契约与指纹（`internal/contract`，`control/app/wiring` 与 `control/server` 使用） | `internal/api`、`internal/contract`、`internal/fault` | 无（只标准库） |
+| **L0** | 契约 | op 名、请求/响应类型、`AIR-*` 码、帧格式、严格解码；错误种类；生成的接口契约与指纹（`internal/contract`，`control/app/wiring` 与 `control/server` 使用） | `internal/api`、`internal/contract`、`internal/fault` | `internal/runtimes`、`internal/primitive/jsonstrict` |
 | **L0** | 运行时描述表 | 每个运行时（systemd、docker、kube）的种类、origin 与规则：有无 enabled 状态、能否 plain、哪些 origin 要服务目录、有无程序文件；`api.Runtimes` 原样导出，两面的领域、策略、CLI、契约生成都取这一份 | `internal/runtimes` | 无（只标准库） |
 | **L0** | 两面共用的输入规则 | 名称、路径、文本的校验；`secret://` 引用语法与版本路径规则；OpenSSH 公钥与 authorized_keys 语法（主机代理和控制服务都引用这一份） | `internal/validate`、`internal/secretref`、`internal/authkeys` | `fault`（secretref 另可 `validate`；authkeys 另可 `fault`、`validate`、`primitive/sha256hex`） |
 | **L0** | 两面共用的对象独占规则 | compose 项目与容器只属于一个服务（R6 claimed、R7 member、R8 split）；主机的归属与控制面的自动登记共用这一份 | `internal/primitive/membership` | 无（只标准库） |
+| **L0** | 纯原语 | 自有落盘 JSON 的严格解码：未知字段、尾随数据与空输入一律拒绝 | `internal/primitive/jsonstrict` | 无（只标准库） |
 | **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{access, account, audit, layout, machine, monitor, notify, sshd}` | `domain`、L0 |
 | **L2** | 端口 | 存储接口和数据类型 | `internal/port` | `domain`、L0 |
 | **L2** | SPI | 机器原语的接口和数据类型（`daemon-spi.md`） | `internal/spi` | `fault`、`primitive/*` |
-| **L3a** | 原语 | 对内核/总线的最薄封装；时钟与随机源 | `internal/primitive/{activation, clock, dbusx, dirwalk, execx, fsx, ids, inotify, peercred, periodic, procfs, retry, tlsbundle, unixhttp}`（unixhttp：HTTP over unix socket 的拨号、超时与响应体上限，Docker 后端与 Caddy 适配器共用）；`internal/sandbox`（控制服务子进程的沙箱：Policy 只描述需要的权限，Landlock 实现，内核不支持即拒绝运行；入口 `airctl sandbox-exec` 先设 no_new_privs 再 exec）；`internal/trustpath` 是 L0 规则（root 配置点名要运行的程序，从 / 到它的整条路径只归 root）；socket 激活的解析只在 `primitive/activation` 一处（`primitive/redact`、`primitive/hashchain`、`primitive/sha256hex` 是 L0 纯原语：两条审计链共用 hashchain，内容摘要（十六进制 SHA-256）只在 sha256hex 一处写） | `fault` |
+| **L3a** | 原语 | 对内核/总线的最薄封装；时钟与随机源 | `internal/primitive/{activation, clock, dbusx, dirwalk, execx, fsx, ids, inotify, peercred, periodic, procfs, retry, tlsbundle, unixhttp}`（unixhttp：HTTP over unix socket 的拨号、超时与响应体上限，Docker 后端与 Caddy 适配器共用）；`internal/sandbox`（控制服务子进程的沙箱：Policy 只描述需要的权限，Landlock 实现，内核不支持即拒绝运行；入口 `airctl sandbox-exec` 先设 no_new_privs 再 exec）；`internal/trustpath` 是 L0 规则（root 配置点名要运行的程序，从 / 到它的整条路径只归 root）；socket 激活的解析只在 `primitive/activation` 一处（`primitive/redact`、`primitive/hashchain`、`primitive/sha256hex`、`primitive/jsonstrict` 是 L0 纯原语：两条审计链共用 hashchain，内容摘要（十六进制 SHA-256）只在 sha256hex 一处写，自有落盘 JSON 只经 jsonstrict 严格解码） | `fault` |
 | **L3b** | SPI 默认实现 | 实现 `spi`，按所封装的技术命名 | `internal/host/*` | `spi`、`primitive`、`fault`、`validate` |
 | **L3b** | 适配器 | 实现 `port`（SQLite、快照） | `internal/adapter/{sqlite, snapshot}` | `port`、`domain`、`primitive`、`fault` |
 | **L4** | 应用 | 见 §2.2 | `internal/app/*` | 见 §2.2 |
@@ -197,7 +198,7 @@ airctl ─ ctl.sock ─ control/app/dispatch.Handle
 app/dispatch.Handle（主机代理）
   1. DecodeStrict；Resolver 认调用方：local-root 或 control-service
   2. def.Resource(...) 载入资源（账号请求：用 grant.revision）
-  3. Decide：root、控制服务内部通道全权；账号请求用 acting.grant（只检查 scope 与规则名）
+  3. Decide：root、控制服务内部通道全权；账号请求用 acting.grant（只检查规则名）
   4. exec_log 意图（写不进即拒绝）→ Journaled 的 op 串行执行 handler（journal.Scope.Begin 比较 revision，不等 → AIR-CONFLICT）→ exec_log 结果
 ```
 ---
@@ -354,7 +355,7 @@ internal/
   port/                     L2 存储端口
   spi/                      L2 SPI（机器原语接口）；spitest/ 是契约测试
   primitive/                L3a 原语
-    activation/ clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ membership/（L0 纯规则） peercred/ periodic/ pidfd/ platsign/ procfs/ redact/ retry/ sha256hex/ sqliteopen/ sqlmigrate/ sqlwhere/ tlsbundle/ unixhttp/ websocket/
+    activation/ clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ jsonstrict/（L0 纯原语） membership/（L0 纯规则） peercred/ periodic/ pidfd/ platsign/ procfs/ redact/ retry/ sha256hex/ sqliteopen/ sqlmigrate/ sqlwhere/ tlsbundle/ unixhttp/ websocket/
   sandbox/                  L3a 沙箱（Landlock；airctl sandbox-exec）
   host/                     L3b SPI 默认实现（按技术命名）
     creds/ docker/ files/ fswatch/ journald/ kube/ nftables/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
@@ -454,7 +455,7 @@ scripts/docs.sh                         渲染架构文档站（mdBook）
 
 ### 12.1 与「开发阶段不留兼容」的关系
 
-- 库 schema 用 `PRAGMA user_version` 戳核对：不符即拒绝打开，**没有**前向迁移或升级链；旧数据按运维清单重建。
+- 库 schema 用 stamp `1` 与当前 `sqlite_master` 核对：戳不符或结构漂移即拒绝打开，**没有**前向迁移或升级链；旧数据按运维清单重建。打开时启用 `recursive_triggers=ON`。
 - 前后端契约用内容指纹表达（一样/不一样），不设版本号比较；不一致即构建错误或连接拒绝。
 
 ---

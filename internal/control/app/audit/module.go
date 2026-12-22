@@ -83,9 +83,9 @@ func (m *Module) verify(c *module.Call) (any, error) {
 		return nil, err
 	}
 	bad, head := audit.Verify(rs)
-	r := api.AuditVerifyResult{Records: int64(len(rs)), OK: bad == 0, BadSeq: bad, Head: head, Message: "chain intact"}
+	r := api.AuditVerifyResult{Records: int64(len(rs)), OK: bad == 0, BadSeq: bad, Head: head, Text: api.Result("result.audit.intact")}
 	if bad != 0 {
-		r.Message = fmt.Sprintf("chain broken at seq %d", bad)
+		r.Text = api.Result("result.audit.broken", "seq", fmt.Sprint(bad))
 	}
 	return r, nil
 }

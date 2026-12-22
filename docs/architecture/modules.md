@@ -199,9 +199,9 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 | `service.restore` | admin-only | 写 / critical | Docker 容器服务（接管的，或已安装的 managed）：计划步骤 `service.ext` `restore`（不可撤销，独占计划）；归档必须来自容器当前的镜像 |
 | `service.template.list` | role-read | 读 | 内置的受管容器模板（只读数据；`service.create` 用它的契约） |
 | `service.compose.history`；`service.compose.show`；`service.compose.import`；`service.compose.set` | role-read；service-op；service-op（写 / standard）；admin-only（写 / critical） | | compose 项目文件的版本（ctl.db `compose_versions`）；set 发计划步骤 `service.ext` `compose.write`，提交后同一事务记版本 |
-| `service.adopt` | admin-only | 写 / critical | 把已 create、未 install 的 managed 记录绑到一个候选 unit（`source=unit`、`ref`）：先 `dry_run` 得到将记录的契约与 `preview` 摘要（sha256(Digest + origin + revision)），再带 `preview` 提交；没有 preview 为 `AIR-INVALID`，摘要不符（记录或 unit 变了）为 `AIR-CONFLICT`；候选被排除（airctl 自己的 unit）为 `AIR-SAFETY-CHECK`；只改 ctl.db，登记随 install。容器（`source=container`）不需要先 create：dry run 经 `state.candidates` 解析 ID、`state.object` 读重启策略与相位，期望运行态取当前相位（running/starting/degraded/paused 为 running，其余 stopped），preview = sha256(Digest:state:revision)；提交时新建 adopted 记录并在同一 plan 里 `service.register`；同名的 docker 记录已在（容器被重建、身份漂移）就换绑到新 ID（重启策略沿用记录的）；收养的容器 install/uninstall/backup 一律 `AIR-CONFLICT`，`service delete` 释放它（只忘记登记，容器不动）。进程（`source=process`，参数 `process{pid,start}` 与要保留的环境变量名 `env`）：dry run 经 `state.process` 取快照，契约为 managed systemd 服务——argv[0] 换成 exe、其余参数原样，工作目录必须在服务目录内（否则 `AIR-INVALID`），运行身份是进程的账号，只保留所列变量（疑似秘密的名字被契约校验拒绝，要求改用 secret:// 凭据），监控端口取进程树监听的端口；结果另带进程快照（含 start，CLI 真跑时回填）、将安装的 unit 文本与交接说明（停机窗口、原日志文件、失败时原样拉起）；preview = sha256(Digest:pid:start:revision)。提交是一个计划：`service.register` → `unit.dropin.apply` → `service.enable` → `process.stop`（expect pid:start）→ `service.start`，任一步失败整组回滚并拉起原进程。名字不存在则新建记录；已存在则必须是已 create 未 install 的 managed 记录，且 argv、工作目录、运行身份与进程一致（`AIR-CONFLICT`），这是需要 run-as 等批准的契约的路径（新建记录需要批准时真跑为 `AIR-DENIED`，dry run 在 notes 里说明）；进程不可收养为 `AIR-SAFETY-CHECK` |
+| `service.adopt` | admin-only | 写 / critical | 把已 create、未 install 的 managed 记录绑到一个候选 unit（`source=unit`、`ref`）：先 `dry_run` 得到将记录的契约与 `preview` 摘要（sha256(Digest + origin + revision)），再带 `preview` 提交；没有 preview 为 `AIR-INVALID`，摘要不符（记录或 unit 变了）为 `AIR-CONFLICT`；候选被排除（airctl 自己的 unit）为 `AIR-SAFETY-CHECK`；只改 ctl.db，登记随 install。容器（`source=container`）不需要先 create：dry run 经 `state.candidates` 解析 ID、`state.object` 读重启策略与相位，期望运行态取当前相位（running/starting/degraded/paused 为 running，其余 stopped），preview = sha256(Digest:state:revision)；提交时新建 adopted 记录并在同一 plan 里 `service.register`；同名的 docker 记录已在（容器被重建、身份漂移）就换绑到新 ID（重启策略沿用记录的）；收养的容器 install/uninstall/backup 一律 `AIR-CONFLICT`，`service delete` 释放它（只忘记登记，容器不动）。进程（`source=process`，参数 `process{pid,start}` 与要保留的环境变量名 `env`）：dry run 经 `state.process` 取快照，契约为 managed systemd 服务——argv[0] 换成 exe、其余参数原样，工作目录必须在服务目录内（否则 `AIR-INVALID`），运行身份是进程的账号，只保留所列变量（疑似秘密的名字被契约校验拒绝，要求改用 secret:// 凭据），监控端口取进程树监听的端口；结果另带进程快照（含 start，CLI 真跑时回填）、将安装的 unit 文本与交接说明 `notes`（`result.adopt.note.*`：停机窗口、原日志文件、失败时原样拉起）；preview = sha256(Digest:pid:start:revision)。提交是一个计划：`service.register` → `unit.dropin.apply` → `service.enable` → `process.stop`（expect pid:start）→ `service.start`，任一步失败整组回滚并拉起原进程。名字不存在则新建记录；已存在则必须是已 create 未 install 的 managed 记录，且 argv、工作目录、运行身份与进程一致（`AIR-CONFLICT`），这是需要 run-as 等批准的契约的路径（新建记录需要批准时真跑为 `AIR-DENIED`，dry run 在 notes 里说明）；进程不可收养为 `AIR-SAFETY-CHECK` |
 | `service.register` | admin-only | 写 / standard | `service.register`（`ref` 必填）；容器或 Compose 项目（`ref.kind=docker`）传入名称或项目名，控制服务从 `state.candidates` 解析完整对象标识写入契约，找不到返回 `AIR-NOT-FOUND`，同一对象已有服务记录返回 `AIR-CONFLICT`，带运行身份参数返回 `AIR-INVALID` |
-| `service.candidates` | admin-only | 读 | 读 `state.candidates`：各就绪运行时里还没有服务记录的对象（systemd：非模板的 .service；docker：全部容器；process：可收养的进程树，见 daemon-spi 7.5），带不可收养原因 |
+| `service.candidates` | admin-only | 读 | 读 `state.candidates`：各就绪运行时里还没有服务记录的对象（systemd：非模板的 .service；docker：全部容器；process：可收养的进程树，见 daemon-spi 7.5）。`summary`、`blocked`、`observed` 是 `result.candidate.*` 键与参数 |
 | `service.run_as.grant/revoke`、`service.sandbox.grant/revoke` | admin-only | 写 / critical | 只改 ctl.db |
 | `service.redeliver` | internal | 写 / standard | 见 §4.4 的重投递 |
 | `service.list/show/status/logs/stats/builtin.list`、`system.status` | role-read | 读 | 读 `state.service`、`state.logs`（游标 → 起始时间 → 末尾行数，最多 2000 行、1 MiB，`cut` 表示截断）、`state.stats`（资源采样，不支持的计数为 -1）、`state.host`（固定布局）、`state.roots`（服务根，每次现读） |
@@ -264,16 +264,16 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 
 ### 2.1 职责
 
-对每个账号请求**恰好一次**回答"这个主体能不能对这个资源做这个操作，凭哪条规则，可见范围是什么"。只在控制服务做（`control/app/authz`），主机代理不认账号。角色的权限是一串规则，按**不可变版本**保存：每次修改追加一个版本并移动角色的生效指针。一个账号可以挂任意多个角色（表 `access_assignments`），权限取它们生效版本的并集；没有任何角色的账号只能做 `self` 类操作和本人资源上的 `owner-or-admin` 操作。
+对每个账号请求**恰好一次**回答"这个主体能不能对这个资源做这个操作，凭哪条授予，可见范围是什么"。只在控制服务做（`control/app/authz`），主机代理不认账号。授权语言在 `control/domain/policy`：一条规则同时表达允许与拒绝，选择器只比对资源属性。角色的权限是一串规则，按**不可变版本**保存：每次修改追加一个版本并移动角色的生效指针。一个账号可以持有任意多条授予（表 `access_grants`，来源 `role` / `direct` / `temporary`）；持有角色的人看到的是该角色当前版本。过期授予不生效；拒绝覆盖允许。没有任何授予的账号只能做 `self` 类操作和本人资源上的 `owner-or-admin` 操作。主机 JIT 是另一件事，不属于本节。
 
 ### 2.2 层与包
 
-- 模型与规则：控制面 L1 `internal/control/domain/policy`（`Class`、`Subject`（账号名 + 角色列表 + 绑定主机账号）、`Request`、`Resource`、`Decision`、`Evaluate`（判定并返回逐步记录）；角色模型 `Role`、`Version`、`Rule`、`Canonical`、`Digest`、`MemberTemplate`、`CheckRules`）
-- 求值器：控制面 L4.1 `internal/control/app/authz`（`Authorize`、`Explain`）：只在类别由角色规则决定（role-read、service-op）、主体不是 admin 且有角色时，在一个读事务里取所有角色的生效版本（`PolicyRepo.Current`）
-- 角色管理：控制面 L4.1 `internal/control/app/policy`（`access.show`、`access.role.show/history/create/edit/reset/rollback/delete`）
+- 模型与规则：控制面 L1 `internal/control/domain/policy`（`Class`、`Subject`（账号名 + 角色列表 + 绑定主机账号）、`Request`、`Resource`、`Decision`、`Grant`、`Evaluate`（判定并返回逐步记录）；角色模型 `Role`、`Version`、`Rule`（`effect` 为 `allow` 或 `deny`）、通用 `Selector`（`kind` 与 `attrs`）、`Canonical`、`Digest`、`MemberTemplate`、`CheckRules`）
+- 求值器：控制面 L4.1 `internal/control/app/authz`（`Authorize`、`Explain`）：在一个读事务里取账号的授予，丢掉时间窗外的项，角色授予填入该角色当前版本，再交给 `Evaluate`
+- 角色与授予管理：控制面 L4.1 `internal/control/app/policy`（`access.show`、`access.role.show/history/create/edit/reset/rollback/delete`、`access.grant.create/list/revoke`）
 - 调用点：控制面 L4.2 `internal/control/app/dispatch`（唯一）
 - 权限事实：同包的 `AccessModule` 提供 `access.capabilities`（每个 op 在“不指定资源”下的判定）、`access.check`（成批 op + 资源）与 `access.explain`（带规则逐步记录）；三者都用 dispatcher 自己的 op 表、资源加载器（`Dispatcher.target`）和一次读事务的 `authz.Snapshot` 判定，没有第二条判定路径。每个 op 的目标声明在 `api.Ops`（`Spec.Resource = api.Target{Kind, Field}`），两边的装配都校验模块定义加载 `NoResource` 当且仅当目标种类为 `none`。
-- 存储：`control/port.PolicyRepo`（ctl.db，表 `access_roles`、`access_role_versions`；版本只有插入与读取，没有修改或删除，只随自定义角色的删除级联删除）；角色分配 `access_assignments` 由 `control/port.IdentityRepo` 读写（`RolesOf`、`Assignments`、`Assign`、`Unassign`、`RoleHolders`），解析主体时与账号在同一个读事务里读出
+- 存储：`control/port.PolicyRepo`（ctl.db，表 `access_roles`、`access_role_versions`、`access_grants`；版本只有插入与读取，没有修改或删除，只随自定义角色的删除级联删除）；角色授予由 `control/port.IdentityRepo` 读写（`RolesOf`、`Assignments`、`Assign`、`Unassign`、`RoleHolders`），解析主体时与账号、全部授予在同一个读事务里读出
 - 主机代理：`internal/domain/access` 只留调用方、操作类别和授权证明（`Grant`）的类型；`app/dispatch.Decide` 只认 `local-root` 与 `control-service`，账号请求用控制服务带来的 `acting.grant`（见 daemon-spi 7.4）。
 
 ### 2.3 求值顺序
@@ -286,16 +286,16 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 5. `Self` → `builtin/self`，Scope=own：只作用于调用者自己的操作（`identity.whoami`、`identity.totp.begin`/`confirm`、`identity.token.create`、`notify.list`/`count`、`access.explain`），任何已登录账号都可以，永远不能写进角色规则（`CheckRules` 拒绝，archtest `TestSelfOpsNeverInRoles`）。
 6. 是否 admin：主体的角色里有内置角色 `admin`（root 在本机连接上固定为 `admin`）→ `builtin/admin`，Scope=full。角色是授权器在判断的读事务里从 ctl.db 读出的（见 2.4），求值器不看主机账号、用户组或 uid。
 7. `OwnerOrAdmin`：Owner==User（或绑定的主机账号）→ `builtin/self`；否则拒绝。
-8. 主体没有任何角色 → `no-role` 拒绝。
-9. `RoleRead`：某个所持角色的生效版本里有一条规则**按名字**列出该 op → 允许，规则写 `role/<名字>@<版本>`，Scope 按资源取 own/public；否则拒绝。通配符从不覆盖公开读。
+8. 主体没有任何有效授予且没有任何角色 → `no-role` 拒绝。
+9. `RoleRead`：有效授予里有一条允许规则**按名字**列出该 op → 允许；若另有拒绝规则列出该 op → 拒绝。规则写授予标签（角色为 `role/<名字>@<版本>`，直接或临时授予为 `grant/<id>`），Scope 按资源取 own/public。通配符从不覆盖公开读。
 10. `AdminOnly` → 拒绝。
-11. `ServiceOp`：对 `Resource.Service` **和** `Resource.Proposed`（两者都要满足）逐条匹配主体**所有**角色生效版本的规则（并集），规则按名字或 `service.*` 这类前缀通配符命中 op，选择器（名字、kind、`plain_only`）覆盖所有涉及的服务 → `role/<名字>@<版本>`。
-12. 其余 → 拒绝（每一步的结论另带固定词 `ReasonCode`），Reason 写明缺什么（"requires admin"、"service not plain: has run_as grant"、"no rule of roles … covers …"、"no role of … lists …"）。
+11. `ServiceOp`：对资源上的每一组属性逐条匹配有效授予的规则，规则按名字或 `service.*` 这类前缀通配符命中 op，选择器按属性等值覆盖所有涉及的资源。允许命中后再看拒绝；拒绝优先。
+12. 其余 → 拒绝（每一步的结论另带固定词 `ReasonCode`），Reason 写明缺什么（"requires admin"、"no grant covers …"、"no grant lists …"）。
 
 ### 2.4 调用位置与"只一次"的保证
 
 - 唯一调用：`control/app/dispatch` 的授权步骤（授权 → 审计 intent → 处理 → 审计 result，见总纲 §2.5）。
-- 一个快照：`control/app/authz` 在一个读事务里读 `meta.authz_revision`、账号行（不存在或停用 → 拒绝）、账号的角色与这些角色的生效版本，结论带上该版本号（`Decision.Revision`）。会话和 OIDC 令牌只认账号名。
+- 一个快照：`control/app/authz` 在一个读事务里读 `meta.authz_revision`、账号行（不存在或停用 → 拒绝）、账号的角色名与授予，角色授予再读这些角色的生效版本，丢掉过期授予，结论带上该版本号（`Decision.Revision`）。控制面会话令牌与 `actl_` 作用域 API 令牌只认账号名。
 - 长连接：分发器在每条流式消息前比较当前 `authz_revision`，变了就重新判断，不再允许则以 `AIR-DENIED` 结束流。
 - 主机代理的处理函数签名 `func(c *module.Call) (any, error)`，`module.Call.Grant` 是控制服务授权结论的证明；模块看不到角色，无从"再判一次"。需要按角色裁剪输出的读 op 只看 `c.Grant.Decision.Scope`。
 - TOCTOU：账号请求先用 `state.target` 取事实（含修订号），带 `acting.grant.revision` 转发；写 handler 在 `journal.Scope.Begin` 的检查函数里比较 `Grant.Resource.Revision` 与当前修订号，不等 → `AIR-CONFLICT`（不重新授权，客户端重试会重新走一次授权）。
@@ -304,11 +304,11 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 
 - `access_roles(name, builtin, note, current_version, created_by, created_at)`：建库时插入内置行 `admin`（`current_version` 为 NULL，没有版本）与 `member`（`current_version=1`）；CHECK 约束保证只有 `admin` 没有生效版本。
 - `access_role_versions(role, version, rules, digest, source, template_digest, created_by, created_at)`，主键 `(role, version)`，外键到 `access_roles`（自定义角色删除时级联）；`source` ∈ managed/edit/reset/rollback；触发器拒绝任何 UPDATE（版本不可变，`TestVersionsImmutable`）。`rules` 是规范化规则的 JSON（op 与选择器列表排序去重，规则按 JSON 排序去重），`digest` 是它的 sha256；`template_digest` 记下写入时 `member` 预置模板的摘要（自定义角色为空）。
-- `access_assignments(account, role)`：主键 `(account, role)`，账号删除时级联，`role` 外键到 `access_roles`（还有人持有的角色删不掉）。
-- 规则 `{ops, selector}`：op 只能是 role-read 或 service-op 类（`Class.Delegable`）；通配符只选 service-op；带选择器的规则不能列公开读（`AIR-INVALID`）；Self、Entry、AdminOnly、OwnerOrAdmin、Internal 一律 `AIR-INVALID`，库里伪造的这类规则也不生效（求值先看类别）。选择器按整串精确匹配名字和 kind，不接受模式字符和空串。
+- `access_grants(id, account, source, role, rules, not_before, not_after, created_by, created_at)`：账号删除时级联。`source` ∈ role/direct/temporary；角色授予的 `role` 外键到 `access_roles`（还有人持有的角色删不掉）；同一账号同一角色只有一条角色授予。空时间表示一直有效；临时授予必须有 `not_after`。插入和删除递增 `authz_revision`。
+- 规则 `{effect, ops, selector}`：`effect` 为 `allow` 或 `deny`，缺省拒绝写入。op 只能是 role-read 或 service-op 类（`Class.Delegable`）；通配符只选 service-op；带选择器的规则不能列公开读（`AIR-INVALID`）；Self、AdminOnly、Internal 一律不能写进规则，库里伪造的这类规则也不生效（求值先看类别）。选择器是通用的 `{kind, attrs}`，按属性等值匹配，不接受模式字符和空串。空选择器表示该操作的整个资源种类。服务名、服务根、运行时、是否普通服务由服务模块填进资源属性，策略只做等值匹配。
 - 内置角色：`admin` 锁死（不能建、改、重置、回滚、删除，`AIR-INVALID`）；`member` 的预置模板 `policy.MemberTemplate` 是全部公开读的显式列表（archtest `TestMemberTemplateIsThePublicReads` 保证与操作表一致，`TestManagedTemplateDigestStable` 钉住摘要），可以 edit、reset（把预置模板发布为新版本）、rollback。不预置任何自定义角色。
 - 预置默认变化：建库时 `access_template` 记下模板摘要（状态 `adopted`）；控制服务启动时 `policy.Module.CheckTemplate` 发现摘要不同 → 记一条 `pending` 提示（摘要、发现时的版本、reset 会增加和去掉的 op），给管理员发一条去重通知（键 `access.template.member:<摘要>`），写事件 `access.template_changed`；从不改变 member 的生效版本（`TestTemplateChangeNotifiesOnly`）。管理员 `access.template.dismiss` 忽略，或 `access role reset member` 在重置的同一事务里采用（`TestTemplateAdoptedByReset`）；决定后经 `Notifier.Resolve` 结束通知，决定已提交而通知未结束的，下次启动补上。
-- 授权版本号 `meta.authz_revision`：触发器在角色创建删除、版本发布、分配增减、账号停用启用删除、绑定解绑的同一事务里加一；每个成功回复带上它（写操作带处理后的值）。
+- 授权版本号 `meta.authz_revision`：触发器在角色创建删除、版本发布、授予写入与撤销、账号停用启用删除、绑定解绑的同一事务里加一；每个成功回复带上它（写操作带处理后的值）。
 - 变更预览：角色写与分配增减的回复带 `change`（op × 选择器的新增与移除、受影响账号数）；带 `dry_run` 时只在读事务里算出它，不写库、不动版本号，审计 outcome 为 `dry-run`。改变权限的操作全是 admin-only，admin-only 进不了角色，因此没有提权路径。
 - 写操作（一个请求一个 ctl.db 事务）：`create` = 角色行 + 第 1 版（source=edit）；`edit NAME --expect-version N --rules` 整版替换；`reset member --expect-version N`；`rollback NAME --to M --expect-version N` 追加 source=rollback 的新版本（内容复制第 M 版，历史不改写）；生效版本不是 N → `AIR-CONFLICT`，什么都不写。`delete` 只删没人持有的自定义角色（`AIR-CONFLICT`）。每个写在事务内与提交后各有崩溃点 `ctl.policy:before-commit` / `ctl.policy:after`。
 
@@ -325,7 +325,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 3. 每个请求的控制服务审计恰好一条意图、一条结果，且 `rule` 字段非空（`TestEveryRequestAuditedTwice`，含拒绝、含 handler 出错）。
 4. 角色规则不能越界：规则里写 `host_user.create`、`access.role.edit`、Self 类 op 或给公开读带选择器 → `access.role.edit`/`create` 返回 `AIR-INVALID`（`TestPolicyRuleValidation`、`TestSelfOpNeverPermitted`）。
 5. 版本：过期的 `expect_version` → `AIR-CONFLICT`（`TestEditStaleVersionConflict`）；reset 把预置模板发布为新版本（`TestResetPublishesTemplateAsNewVersion`）；rollback 追加副本并前移指针（`TestRollbackMovesPointer`）；崩溃前后版本与指针全有或全无（`TestCR_CTLPolicyCrash`）。
-6. `selector.plain_only=true` 时，自定义角色账号对有 run_as 批准的服务 `service.stop` → 拒绝，Reason 含 "not plain"。
+6. 选择器 `attrs.plain=["true"]` 时，自定义角色账号对有 run_as 批准的服务 `service.stop` → 拒绝。
 7. create/update 用 Proposed 事实：自定义角色账号提交 `run.user=root` 的 create → 拒绝（即使当前资源不存在）。
 8. TOCTOU：在授权后、Begin 前插入一次 revision 变更（测试钩子）→ `AIR-CONFLICT`，无副作用。
 9. `access.explain --account <账号> <op> <resource>` 输出与真实授权的决定一致（属性测试随机抽样 1000 组）。
@@ -669,8 +669,8 @@ type Draft struct {
 	Topic     string // "service.drifted"、"monitor.external_dep"、"secret-redeliver-failed" 一类
 	Severity  Severity
 	Subject   string
-	Title     string // ≤ 120 字节，无控制字符
-	Body      string // 纯文本，有上限；不得像是带着秘密
+	Title     Text // notify.* 目录键与占位符参数
+	Body      Text // 键为空表示没有正文
 	Audience  Audience
 	DedupeKey string // 空 = 不合并
 }
@@ -717,7 +717,7 @@ ctl.db `notifications`、`notification_reads`、`notification_events`（每个�
 ### 6.6 依赖规则
 
 - 生产者只依赖 `module.Notifier`（各自进程的那一个）；`control/app/notify` 不 import 任何生产者模块。
-- 通道由组合根按控制服务配置构造：`webhooks` 列表启用外发投递；配置启用 `email` 时控制服务启动失败并提示未实现。
+- 通道由组合根按控制服务配置构造：`webhooks` 列表启用外发投递，每条带 `locale`（`zh-CN` 或 `en`，缺省 `en`），组合根注入对应目录的 `Translate`；未注入则拒绝投递。配置启用 `email` 时控制服务启动失败并提示未实现。
 - 通知内容不得含秘密：`Draft.Validate` 拒绝看起来带着秘密的文本。
 
 ### 6.7 验收标准
@@ -750,11 +750,11 @@ type Spec struct {
 
 ### 7.2 身份 `internal/control/app/identity`（控制面 L4.1，控制服务）
 
-- 契约：拥有 `IdentityRepo`（ctl.db 表 `identity_accounts`、`access_assignments`、`identity_sessions`、`identity_api_tokens`）；纯逻辑在 `control/domain/identity`（TOTP、锁定规则）；业务 SSO 与 OIDC IdP 已彻底隔离至 `control/app/sso`（表 `sso_accounts`、`sso_sessions`、`sso_keys`、`sso_verify_keys`、`sso_oidc_keys`、`sso_oidc_clients`、`sso_oidc_codes`，仅由管理员通过 `sso.account.*`/`sso.session.*`/`sso.key.*`/`sso.oidc.*` 管理）；需要通知收件箱、角色表（分配角色时校验角色存在）、`settings.reader`；向其它模块提供账号解析与通知受众（admins 与 role:<名>）的成员查询；订阅 `user` 事件（主机账号删除 → 解除绑定）。
-- **独立账号库**：账号与主机账号、用户组、uid 规则无关。每个账号有零到多个角色（内置 `admin`/`member` 或 `control/app/policy` 定义的自定义角色，`identity account role add/remove`，权限取并集）、可选的绑定主机账号（名字 + uid，绑定时经 `spi.Directory` 查一次，只用于本机 CLI 认人和"本人的主机资源"）、停用标记、argon2id 口令、TOTP 与登录锁定。账号名不能是 `root`、`ctl-service`。
-- **主体解析（各入口换成同一种主体）**：本机 CLI 经 `ctl.sock`，按对端内核 uid 解析（`ResolveUID`）：uid 0 → `root`（角色 `admin`）；其余 uid 必须绑定到一个启用的账号，否则拒绝。带令牌的请求（网页、OIDC、远程 CLI）由 `Bearer` 验令牌换成账号主体：形如 JWT 的是 OIDC 访问令牌（按 `kid` 找密钥并核对 `alg`，验签名、签发者、`aud`、过期、客户端在册；令牌只带 `sub`，不带角色或权限），其余是会话令牌。之后全部交给 `control/app/authz` 一处判断；主机代理不参与，只认 root 与控制服务内部通道。
-- 操作：`identity.whoami`、`identity.login/logout`（只接受控制服务连接）、`identity.passwd`（本人或管理员）、`identity.totp.begin/confirm/disable`、`identity.token.create/list/revoke`、`identity.account.list/create/delete/disable/enable/role.add/role.remove/bind/unbind`（管理员；账号可挂多个角色，权限取并集；`delete`、`disable` 在同一事务里删除该账号全部会话）、`identity.session.list/revoke`（本人或管理员）、`identity.session.revoke_all`（管理员，critical：一次结束某账号的全部会话，账号本身不变）；隔离业务 SSO 与 OIDC 由 `sso` 模块提供：`sso.account.*`、`sso.session.*`、`sso.key.rotate`、`sso.oidc.client.list/create/delete`、`sso.oidc.key.list/rotate`（均由管理员操作，HTTP 端点为 `/sso/login`、`/sso/logout`、`/sso/ticket`、`/sso/forward-auth` 与 `/sso/oidc/*`）。会话有效期来自 `web.session_ttl_seconds`；过期会话由调度器清扫。
-- 验收：未绑定的 uid、停用账号、非控制服务连接登录或带令牌、伪造与过期令牌都被拒；停用或删除账号后会话立即失效；SSO 用户无权登录控制面，控制面 API 仅认本地会话或 `actl_` 作用域 API 令牌；SSO OIDC 仅支持授权码 + PKCE S256 与 `/sso/oidc/userinfo`。
+- 契约：拥有 `IdentityRepo`（ctl.db 表 `identity_accounts`、角色授予、`identity_sessions`、`identity_api_tokens`）；纯逻辑在 `control/domain/identity`（TOTP、锁定规则）。本模块只管理控制台账号、控制台会话与 `actl_` 作用域 API 令牌，并在 `identity.account.role.add` / `role.remove` 时写入或删除来源为 `role`、无期限的授予，不解释规则。业务单点登录与 OIDC 由 `sso` 模块提供，见 §18。需要通知收件箱、角色表（分配角色时校验角色存在）、`settings.reader`；向其它模块提供账号解析与通知受众（admins 与 role:<名>）的成员查询；订阅 `user` 事件（主机账号删除 → 解除绑定）。
+- **独立账号库**：账号与主机账号、用户组、uid 规则无关。每个账号有零到多个角色授予（内置 `admin`/`member` 或 `control/app/policy` 定义的自定义角色，`identity account role add/remove`）、可选的绑定主机账号（名字 + uid，绑定时经 `spi.Directory` 查一次，只用于本机 CLI 认人和"本人的主机资源"）、停用标记、argon2id 口令、TOTP 与登录锁定。账号名不能是 `root`、`ctl-service`。
+- **主体解析（各入口换成同一种主体）**：本机 CLI 经 `ctl.sock`，按对端内核 uid 解析（`ResolveUID`）：uid 0 → `root`（角色 `admin`）；其余 uid 必须绑定到一个启用的账号，否则拒绝。网页与远程 CLI 的带令牌请求由 `Bearer` 解析：以 `actl_` 开头的是作用域 API 令牌，其余是会话令牌。解析结果是该令牌所属的控制台账号。之后全部交给 `control/app/authz` 一处判断；主机代理不参与，只认 root 与控制服务内部通道。
+- 操作：`identity.whoami`、`identity.login/logout`（只接受控制服务连接）、`identity.passwd`（本人或管理员）、`identity.totp.begin/confirm/disable`、`identity.token.create/list/revoke`、`identity.account.list/create/delete/disable/enable/role.add/role.remove/bind/unbind`（管理员；账号可挂多个角色，权限取并集；`delete`、`disable` 在同一事务里删除该账号全部会话）、`identity.session.list/revoke`（本人或管理员）、`identity.session.revoke_all`（管理员，critical：一次结束某账号的全部会话，账号本身不变）。会话有效期来自 `web.session_ttl_seconds`；过期会话由调度器清扫。`identity.token.create` 签发的明文以 `actl_` 开头，只在创建响应中出现一次。
+- 验收：未绑定的 uid、停用账号、非控制服务连接登录或带令牌、伪造与过期令牌都被拒；停用或删除账号后会话立即失效；控制面 API 只认控制台会话令牌或 `actl_` 作用域 API 令牌。
 
 ### 7.3 journal `internal/app/journal`（L4.0）
 
@@ -805,7 +805,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 | `control/app/runtimes`（控制服务；机器侧为 `app/observe` 与 `app/plan.Runtimes`） | `runtime.list`（role-read）、`runtime.start`（admin-only，写 / standard）、`runtime.docker.inventory`（admin-only，读） | `runtime.list` 读 `state.runtimes`（每次现探测）；`runtime.start` 只接受 stopped 的运行时（其余为 `AIR-CONFLICT`，没有该运行时为 `AIR-NOT-FOUND`），plan 一步 `runtime.start`，提交后发 `runtime.started`；`runtime.docker.inventory` 读 `state.docker.inventory`（引擎不是 ready 为 `AIR-UNSUPPORTED`） |
 | `app/system`（主机代理） | `system.health`、`system.control.restart`、`system.control.rekey`、`system.control.rekey.promote`、`system.channel.certs`、`system.remote.verify`、`system.cert.keygen`、`system.agent.settings`、`apt.install` | `system.health` 给 journal 操作计数（总数、失败、未完成）与 exec_log 记录数和链状态；`apt.install` 在临时单元里运行 |
 | `app/audit`（主机代理）与 `control/app/audit`（控制服务） | `audit.exec.*`、`audit.authz.*` | 见 §9 |
-| `app/install` | （本地用例，不是 op） | 由 `airctl admin install/uninstall/rollback` 调用；只用端口（`port.Snapshots` 记录将被改动的路径，回滚逐字节还原）；有 web 段时经 `cred.seal` 生成控制服务主密钥并写控制服务 unit 的 drop-in。内置角色与授权数据由控制服务在建 ctl.db 时写入；初始管理员见 §7.6.1 |
+| `app/install` | （本地用例，不是 op） | 由 `airctl admin install/uninstall/rollback` 调用；只用端口（`port.Snapshots` 记录将被改动的路径，回滚逐字节还原）；自有 unit 名取解析后的 `units`（见 `docs/operations/units.md`）；有 web 段时经 `cred.seal` 生成控制服务主密钥并写控制服务 unit 的 drop-in。内置角色与授权数据由控制服务在建 ctl.db 时写入；初始管理员见 §7.6.1 |
 
 验收：每个模块的依赖只含它用到的端口（编译期保证）；SEC/F 系列验收场景按命令面通过。
 
@@ -820,7 +820,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 
 - `apiclient`：连接（`Dial`）、`Call`、`Stream`、`Raw`；不可用时返回 `UnavailableError`；无业务逻辑。
 - `cli`：cobra 命令树（`root.go` 注册各组命令），渲染文本或 `--json`；写命令需要 `--yes` 或交互确认；秘密输入只走 TTY/stdin；不做任何权限预判（被拒就显示服务给的 Reason）；命令路径与 op 名一一对应，由 `cli/ops_test.go` 遍历命令树核对。
-- 网页：由控制服务（`internal/control/server`）提供，不在 L6 客户端包里；网页前端的完整规划见 §13（规划中）。
+- 网页：由控制服务（`internal/control/server`）提供，不在 L6 客户端包里；网页控制台已实现，插件宿主未实现，见 §13。
 - 验收：archtest；`cli` 包里搜索不到 `Admin` 判断；`airctl secret set NAME --value x` 这种参数不存在（cobra 定义测试）。
 
 ---
@@ -830,7 +830,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 - 契约：拥有 ctl.db 表 `gateway_sites`、`gateway_applied`、`gateway_placed`（`control/port.GatewayRepo`）；网关程序端口 `control/port.Gateway`（唯一实现 `control/adapter/caddy.Runtime`）与网关进程端口 `control/port.GatewayProcess`（`cmd/airctl/gatewayproc.go` 把 `procsup.Supervisor` 与 `caddy.Runtime` 组合而成）；发出 `gateway` 事件（`gateway.site_updated`、`gateway.site_deleted`、`gateway.applied`、`gateway.load_failed`、`gateway.rolled_back`、`gateway.rollback_failed`、`gateway.placement_failed`、`gateway.placement_recovered`、`gateway.process_started`、`gateway.process_exited`、`gateway.process_failed`、`gateway.upgraded`、`gateway.upgrade_failed`）。
 - 模型：`control/domain/gateway`（站点、路由、上游；`ValidateSites` 保证主机名跨站点唯一；控制台路由 `console` 指向控制服务自己的监听：unix socket（0600，网关以控制服务账号运行）或回环地址，来自控制服务配置 `listen`）。模型里没有 `root`/`file_server` 一类能指向任意目录的指令，也没有凭证、admin 或全局块。
 - 网关进程（控制服务的子进程）：
-  - systemd 只启动控制服务。公网两个端口由 `airctl-http.socket`、`airctl-https.socket` 绑定（主机代理配置 `web.gateway_listen {http, https}`，`admin install` 写这两个 socket unit 和控制服务 unit 的 drop-in `airctl-gateway.conf`：`Wants=`/`After=`、`Sockets=`、`KillMode=control-group`；用 `Wants=` 不用 `Requires=`：卸载或回滚停掉 socket unit 时不连带停掉控制服务，它手里的监听描述符照常可用），控制服务启动时经 `primitive/activation` 按名字（`http`、`https`）取到这两个描述符。
+  - systemd 只启动控制服务。公网两个端口由默认的 `airctl-http.socket`、`airctl-https.socket` 绑定（主机代理配置 `web.gateway_listen {http, https}`，unit 名可被 `units.gateway_http` / `units.gateway_https` 覆盖；`admin install` 写这两个 socket unit 和控制服务 unit 的 drop-in `airctl-gateway.conf`：`Wants=`/`After=`、`Sockets=`、`KillMode=control-group`；用 `Wants=` 不用 `Requires=`：卸载或回滚停掉 socket unit 时不连带停掉控制服务，它手里的监听描述符照常可用），控制服务启动时经 `primitive/activation` 按名字（`http`、`https`）取到这两个描述符。
   - 监督（`control/adapter/procsup`，不认识网关）：每一代由 `Command(gen)` 给出命令，经 `execx.Start` 启动（自己的进程组、`Pdeathsig=SIGKILL`），`Ready` 每 100 ms 探测一次、15 秒没就绪就按确切进程组停掉；就绪报 `Started`，结束报 `Exited`，起不来或没就绪报 `Failed`。退避从 1 秒起翻倍、封顶 5 分钟，永不放弃；一代跑满 60 秒后退避清零。升级交接：监督者每 10 秒查看 `Watch`（网关程序文件，比较 inode、大小与修改时间），连续两次看到同一个新文件才动手；新的一代在旧的一代旁边启动并就绪，再过 `Gate`（见下“升级”），通过后成为当前一代（`Upgraded`），旧的一代 `Drain` 后最多再等 `Grace` 就按确切进程组停掉；失败（起不来、没就绪、没过 Gate）就停掉新的一代、旧的一代照常服务（`UpgradeFailed`），同一个文件不再重试，文件再变才再试。`Current` 是就绪的那一代，`Status` 是阶段（`starting`、`running`、`backoff`、`stopped`）、代号、进程号、启动时间、重启次数、下次启动时间与上次退出原因。控制服务停止时停掉子进程。
   - 一代的命令（`caddy.Runtime.Command(n)`）：在 `gateway.dir`（默认 `/run/airctl-ctl/gateway`，控制服务启动时清空）下建 `gen-<n>/`（启动配置 `caddyfile`、管理套接字 `admin.sock`、Caddy 的数据目录）；继承描述符 3、4 是公网 80、443，5 是这一代自己的回环监听（`127.0.0.1:0`，健康检查只拨它，升级时新旧两代共用公网描述符也能各自核对）；命令是 `airctl sandbox-exec --parent <控制服务 pid> --policy <json> -- <gateway.program> run --config <caddyfile> --adapter caddyfile`：沙箱只许执行网关程序、只读系统证书与解析文件和落位根目录、只写本代目录、不能绑定 TCP 端口，内核不支持 Landlock 时这一代起不来（`Failed`，不会不受限运行）。启动配置只有全局块：`admin unix/<sock>|0600`、`persist_config off`、`auto_https off`、`grace_period <gateway.grace_seconds>s`，没有站点、不监听任何端口。
 - 网关程序端口（`control/port.Gateway`，都带代号 `GatewayGeneration{Number, PID, Admin, Verify}`）：`Load(ctx, g, gateway.Config, GatewayPlacement)` 只加载自己从模型渲染的配置（不接受外部配置字节）：https 块 `bind fd/4 fd/5`、80 端口块 `bind fd/3`，证书标记换成落位文件路径，渲染文本里引用落位根目录的只能是 `tls <placed.crt> <placed.key>` 这一种行，再经 `/adapt` 检查返回的 JSON（指向落位根目录的字符串只能是已落位的文件，或同样通过检查的配置文本），最后 `/load`；`Verify` 健康检查：对每个有证书的站点用其主机名做 SNI 的 TLS 握手（拨这一代的回环地址），出示的叶子 sha256 必须等于落位的指纹，并且 `GET /config/` 里有落位文件路径；超时与重试次数有上限。
@@ -846,7 +846,7 @@ func (j *Journal) Counts(ctx) (port.OpCounts, error)             // system.healt
 ### 7.8.1 内置服务管理（两层）
 
 airctl 自带的服务分两层管理：
-- 总览在服务模块：`service.builtin.list`（`airctl service builtin list`，RoleRead）列出它们（名称、unit、状态、主进程）并给出各自的管理命令。服务模块只读状态，不认识任何一个内置服务的细节；清单是 `service.Builtins`（`ctl` → `web.control_unit`）。网关不是 unit，不在清单里：它是控制服务的子进程，状态看 `gateway.status`。
+- 总览在服务模块：`service.builtin.list`（`airctl service builtin list`，RoleRead）列出它们（名称、unit、状态、主进程）并给出各自的管理命令。服务模块只读状态，不认识任何一个内置服务的细节；清单是 `service.Builtins`（`control` → `units.control`）。网关不是 unit，不在清单里：它是控制服务的子进程，状态看 `gateway.status`。
 - 专属操作在所属模块：控制服务归系统模块（`system.control.restart`，先回执后重启，`app/module` 的 `SelfRestart`；网关随之重启）。
 - 网关程序的安装（`admin install`，`cmd/airctl/admin.go` 组合 `control/adapter/caddy.ProgramInstaller`）：网关模块开启（有 `web.gateway_listen`）时，生效的程序（控制服务配置的 `gateway.program`，没有则默认路径）若在受管目录 `<root>/.airctl/programs`（root 所有、0755）里，且缺失或不是本版本钉住的构建（`caddy.Pinned`：版本、每个平台归档的 SHA-512 与其中程序的 SHA-256），就按本机 `GOOS/GOARCH`（linux/amd64、linux/arm64）从官方发布页下载归档，两个摘要都核对通过后在同目录写临时文件、fsync、rename 原子替换（运行中的网关据此交接到新程序）；摘要不符拒绝安装，什么都不改。下载在改动主机之前进行，失败则整个安装中止。`--gateway-source` 换成 https 镜像或本地目录（同名归档，仍核对钉住的摘要），供内网与离线主机；`--gateway-program FILE` 或 `gateway.program` 指向受管目录之外时只核对信任链，绝不下载或改写，也绝不碰系统里其他同类程序及其 unit。单元测试用 httptest 与本地归档覆盖下载、核对与安装，从不访问外网。
 - 验收：world（`World.Gateway` 代替监督者，每一代是一个新的 fakecaddy）与真机 harness（控制服务配置 `gateway.program` 指向独立程序 `airctl-fakecaddy`，由控制服务经沙箱作为子进程运行；测试经管理接口 `GET /config/` 读当前配置）覆盖权限、重复主机、非回环上游、加载、加载失败回滚、子进程崩溃后重启并重新落位、控制服务重启后恢复。
@@ -913,7 +913,6 @@ airctl 自带的服务分两层管理：
 | `host/useras` | `spi.Dropped` |
 | `host/fswatch` | `spi.TreeWatcher`、`spi.TreeScanner` |
 | `host/proc` | `spi.Processes`、`spi.Ports` |
-| `host/docker` | `spi.Backend`（docker，加 `Stats`、`Watcher`、`Starter`、`DockerInventory`），Engine API over unix socket（`primitive/unixhttp`） |
 | `host/docker` | `spi.Backend`（docker，加 `Stats`、`Watcher`、`Starter`、`DockerInventory`、`Extension`），Docker Engine API over unix socket；不 import `execx` |
 | `host/journald` | `spi.Anchor`（exec_log 记录逐条写入 journald） |
 | `host/sshd`、`host/sshkeygen`、`host/packages` | `spi.Sshd`、`spi.KeyGen`、`spi.Packages` |
@@ -1314,7 +1313,7 @@ airctl metrics [--text]
 
 ## 13. 网页控制台（webui）
 
-> 网页控制台后端托管（`internal/webui`、`internal/control/server`）及前后端接口契约已实现；插件扩展（`plugin.*`、沙箱 iframe）仍处于规划阶段。
+> 网页控制台后端托管（`internal/webui`、`internal/control/server`）及前后端接口契约已实现；插件扩展（`plugin.*`、沙箱 iframe）仍未实现。前端路由、主题与组件细节以 AirCLI-Web 设计文档为准。
 
 ### 13.1 职责与架构位置
 
@@ -1334,106 +1333,52 @@ airctld（主机代理）→ dispatch → 计划执行与主机观测
 
 两个仓库：
 - `AirCLI-CTL`（Go）：主机代理、CLI、控制服务及嵌入的构建产物 `internal/webui/site/`。
-- `AirCLI-Web`（独立前端仓库）：React + TypeScript + Vite + Tailwind + TanStack Router/Query + ECharts + Motion 源码与设计规范。
+- `AirCLI-Web`（独立前端仓库）：React + TypeScript + Vite + Tailwind + TanStack Router/Query + ECharts + Motion。路由、外壳、主题与页面交互见该仓库的设计文档。
 
-Go 侧包（L6，`internal/webui` 前缀；实现时 `layers.go` 的 `internal/webui` 行需要把 `internal/webui` 自己加进允许列表，使子包可以互相引用，仍只能依赖 `api`、`apiclient`）：
+Go 侧包：
 
 | 包 | 内容 |
 |---|---|
-| `internal/webui` | 服务装配：监听、模式选择（本地/网关）、路由、安全头 |
-| `internal/control/server` | 控制服务：HTTP ↔ op 的翻译：路由表由 `api.Ops` 生成，不手写；错误映射；SSE 流 |
-| internal/webui auth（规划） | 两种身份模式（§13.7）；会话与 CSRF |
-| internal/webui plugin（规划） | 插件宿主：读清单与资源目录、CSP、资产服务、白名单检查 |
-| internal/webui assets（规划） | `//go:embed all:dist`：前端构建产物 |
+| `internal/webui` | 嵌入 `site/` 构建产物；没有产物时只提供占位页 |
+| `internal/control/server` | 控制服务：控制台登录与会话、契约、`POST /api/op/{op}`、SSE、会话 WebSocket、业务 SSO/OIDC HTTP、静态托管 |
 
-前端页面包（在 `AirCLI-Web` 里，一个页面包 = 一个路由级代码分割单元）：
+前端按 URL 作用域分为全局、单机工作区（`/hosts/$hostId`）与平台治理（`/governance`）。页面与导航清单见 AirCLI-Web 的页面与外壳设计文档。`gateway.apply` 已实现：站点增删改只改 ctl.db，应用到网关时落位证书并加载配置。
 
-| 页面包 | 主要 op | 说明 |
-|---|---|---|
-| `service` | service.list、service.show、service.status、service.logs、service.create、service.update、service.delete、service.install、service.uninstall、service.start、service.stop、service.restart、service.enable、service.disable、service.desired_state.set；reconcile.plan、reconcile.apply、reconcile.status | 服务目录、详情、生命周期、漂移 |
-| `secret` | `secret.list/show/set/rotate/delete/prune` | 只有元数据；值只在表单提交时出现，提交后立即清空 |
-| `monitor` | `service.discovery.items`、`service.monitor.findings/scan/check`、`system.health/events`；审计、备份、指标的查看页暂作为它的子路由 | 监管与观测 |
-| `notify` | `notify.list/count/read/unread/read_all` | 取代现有通知页 |
-| `gateway` | gateway.site.*、gateway.route.*、gateway.render、gateway.apply（规划，见 architecture.md §13.2） | 网关的数据模型（站点、路由、上游）与网关程序的驱动在控制服务（`control/app/gateway`、`control/port.Gateway`）；主机代理只运行 unit 并落位证书文件。站点只引用证书名（证书模块，`architecture.md` §13.3） |
-| `auth` | `identity.whoami`、`access.show/explain`、`host_user.list/show`、`group.list`、`sshkey.list` | 当前身份、权限解释、账号与密钥；策略的写操作不在网页上做（§13.7 的 `AdminConsole`） |
-
-### 13.3 技术栈
-
-| 项 | 选择 | 理由 |
-|---|---|---|
-| 语言与构建 | React + TypeScript + Vite | 用户已定；Vite 的产物是静态文件，可以 `embed` |
-| 组件基础 | Radix（按组件分包引入）+ Tailwind | Radix 只提供无样式的行为与可访问性；Tailwind 只在构建时存在，它的主题全部映射到 CSS 变量 |
-| 组件库 | 自研，抽成独立包 `@aircreach/ui`（`packages/ui`） | 视觉统一、可单独测试；页面包只能用它，不直接写颜色 |
-| 路由 | TanStack Router（`@tanstack/react-router` 文件式路由，`@tanstack/router-plugin` 生成带类型的路由树并自动拆包；history 模式，base 为 `/`） | 路径参数与搜索参数都受类型检查，按滚动区恢复位置；只有 `src/routing/` 引用它，对外接口不出现 TanStack 类型，可整体替换 |
-| 数据 | 自写的小钩子 `useOp(op, params)`（缓存、失败重试、请求去重，约 150 行） | 不引入大型状态库；需要时再评估 |
-| 虚拟列表 | 小型库（如 `@tanstack/react-virtual`）或自写 | 只此一处需要 |
-| 动画 | 不引入任何动画库 | CSS 变量 + `transition`/`@keyframes`/Web Animations API 足够（§13.6） |
-| 国际化 | 自写 30 行 `t(key, args)`，目录来自桥（§13.9） | 不引入 `i18next` |
-| 图标 | 内联 SVG 精灵 | 不用图标字体 |
-
-前端仓库的目标布局（现有脚手架是单包，迁移是前端仓库自己的任务）：
-
-```
-AirCLI-Web/
-  packages/ui/             @aircreach/ui：组件库 + tokens + themes（dark、light、glass）
-  apps/console/            SPA：shell、pages/{service,secret,monitor,notify,gateway,auth}、plugin-host、i18n、contract/
-  apps/gallery/            组件画廊（视觉回归用，不用 Storybook）
-  docs/design/             dark-theme.md、brand.md、本章对应的前端设计
-  scripts/                 budget.mjs（体积预算）、contrast.py、lint-tokens.mjs
-```
-
-### 13.4 视觉系统
-
-视觉与品牌的完整设计在前端仓库（`dark-theme.md`：背景层级、文字灰阶、边框、毛玻璃、渐变与噪点、三套主题、对比度、布局原则；`brand.md`：航迹青、破晓杏、标志、字体、品牌母题）。本章只定与架构相关的约束：
-
-1. **一切视觉属性都是 CSS 变量**：颜色、间距、圆角、字体、模糊、渐变、噪点、动效时长与缓动。组件的 CSS 里不出现颜色字面量、不出现硬编码的 `px` 间距（`scripts/lint-tokens.mjs` 与 stylelint 规则在 CI 里扫 `packages/ui` 与 `apps/console`，违规即失败；tokens 文件本身除外）。
-2. **三层令牌**：原始值（`--raw-*`）→ 语义变量（`--color-*`、`--shadow-*`、`--material-*`、`--space-*`、`--radius-*`、`--font-*`、`--motion-*`）→ 组件变量（`--button-*`、`--card-*` 等，默认指向语义变量）。组件只读后两层；原始值只出现在主题块内部。
-3. **主题 = 只换变量值**：根元素 `data-theme="dark|light|glass"`，每套主题是一个 CSS 文件，覆盖原始值与少量语义/材质变量；布局、尺寸、动效曲线不随主题变（主题不改 DOM 与结构）。内置三套：`dark`（黑色系，默认与主推）、`light`、`glass`（毛玻璃 + 渐变光晕 + 噪点的高端主题）。主题选择存在 `localStorage`，首屏前由内联极小脚本设置，避免闪烁；默认固定为 dark（不跟随系统配色）。
-4. **减少动效**：`@media (prefers-reduced-motion: reduce)` 把 `--motion-duration-*` 置为接近 0，关闭航迹描线、光晕漂移等装饰动画；界面里另有一个手动开关，写入同一个变量。
-5. **品牌**：品牌色、渐变、航迹线与节点、等高线背景都是变量（`--brand-*`），出现在登录页、概览页顶部、空状态与加载动画；字体 Sora、IBM Plex Sans、JetBrains Mono，自托管子集化的 `woff2`。
-6. **效果**：微交互、过渡、玻璃拟态都用变量表达——如 `--material-glass-bg/-blur/-border`、`--motion-duration-fast/-base/-slow`、`--motion-ease-standard/-emphasized`；不引入重型动画库。毛玻璃只用在顶栏、侧栏与浮层，不叠在大面积内容上（`backdrop-filter` 有成本，且低端设备上降级为不透明底，用 `@supports` 与一个 `--material-glass-enabled` 开关控制）。
-
-### 13.5 布局原则
-
-只在合适的地方使用，不是教条：
-- **视口固定的应用外壳**：`html, body, #root { height: 100%; overflow: hidden }`；外壳是网格（侧栏、列表、详情，窄屏依次收起为抽屉直至单栏）。
-- **组件有固定的外框尺寸，内部分区各自滚动**：每个滚动区域是 `overflow: auto` 的独立容器（弹性布局里祖先链上写 `min-height: 0`），滚动条按主题定制；整页不出现"瀑布式"一直往下滚。
-- 例外：日志、长文本、文档类内容在**自己的滚动区**里滚动；确实适合整页流式的页面（登录页、错误页）可以整页滚。
-- 因为列表在固定高度的容器里，长列表必须虚拟化（§13.10）。
-
-### 13.6 控制服务（`internal/control/server`，Go）
+### 13.3 控制服务（`internal/control/server`，Go）
 
 控制服务是网页控制台的 HTTP 服务进程，是**翻译器**，不是 API 设计：
 
 | 路由 | 说明 |
 |---|---|
-| `POST /api/op/{op}` | 请求体是 op 的 params（JSON），响应 `{"result": …}` 或 `{"error": {"code","message","request_id"}}`。`{op}` 必须在生成的白名单里（`api.Ops` 中除 `Internal` 类以外的全部）；用 `api.DecodeStrict` 解码，未知字段 400 |
+| `POST /api/login` | 登录；成功后会话令牌写入 `airctl_session` cookie |
+| `POST /api/logout` | 退出并删除会话 |
+| `POST /api/op/{op}` | 请求体是 op 的 params（JSON），响应 `{"result": …}` 或 `{"error": {"code","text","request_id"}}`。错误的 `text` 是 `{key, args}`，`key` 为具体的 `err.detail.*`。成功回执里给人看的句子是 `text`（`result.*`）。`{op}` 必须在生成的白名单里（`api.Ops` 中除 `Internal` 类以外的全部）；用 `api.DecodeStrict` 解码，未知字段 400 |
 | `GET /api/events` | 推送：合并事件流（`system.events` follow）的 `text/event-stream`，每个事件一条消息（`id` = seq），`?contract=` 带指纹，`Last-Event-ID` 续传，客户端断开即取消；其他流式 op 不经网页 |
 | `GET /api/session/channel` | 会话通道：WebSocket（子协议 `airctl.session`），承载会话 op（`service.ext.docker.exec`），帧与 CLI 连接相同（见 docs/spec/api.md 传输段） |
-| `GET /api/session` | 当前身份（`identity.whoami`）、环境、语言、已启用的插件列表 |
+| `GET /api/session` | 当前身份（`identity.whoami`） |
 | `GET /api/contract` | 契约指纹与契约（§14.1），无需登录；`ETag` = 指纹、`no-cache`，`If-None-Match` 命中 304 |
-| `GET /api/i18n/{lang}` | 消息目录（§13.9） |
-| `GET /plugins/{id}/…` | 插件资源（§13.8） |
-| 其它 `GET` | 嵌入的 SPA 静态资源；未知路径回落到 `index.html`（客户端路由） |
+| `/sso/*` | 业务单点登录与 OIDC，见 §18。与控制台会话、`/api/op/*` 分属两套身份 |
+| `/plugin-assets/` | 预留给插件资源；当前不回落到控制台页面，缺失即 404 |
+| 其它 `GET`/`HEAD` | 嵌入的 SPA 静态资源；浏览器请求的页面路径回落到 `index.html`（客户端路由）。`/assets/` 缺失文件不回落 |
 
 要点：
 - 路由表由 `api.Ops` 生成（同一个来源也生成前端的 TS 类型，§14.1），所以 CLI、控制服务、前端三处不会各写一份。读 op 也用 `POST`（避免缓存、统一 CSRF 规则）。
 - 错误映射（一处）：`AIR-INVALID` → 400、`AIR-DENIED` → 403、`AIR-NOT-FOUND` → 404、`AIR-CONFLICT`/`AIR-CONTRACT` → 409、`AIR-SAFETY-CHECK` → 422、`AIR-UNSUPPORTED` → 501、`AIR-SERVICE-FAILED`/`AIR-COMMAND-FAILED` → 502、`AIR-INTERNAL` → 500、主机代理不可用 → 503。
-- 安全：只接受同源请求；所有 `POST` 要求自定义头 `X-AirCreach-Request: 1`（强制预检）和 `Content-Type: application/json`；校验 `Host`（本地模式只接受 `127.0.0.1:<port>`，网关模式是配置的 `web.allowed_hosts`，防 DNS 重绑定）；请求体上限 1 MiB（插件安装不走网页）；响应带 `Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; frame-src 'self'; frame-ancestors 'none'; base-uri 'none'`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。
+- 安全：只接受同源请求；所有 `POST` 要求自定义头 `X-AirCreach-Request: 1`（强制预检）和 `Content-Type: application/json`；校验 `Host`（本地模式只接受 `127.0.0.1:<port>`，网关模式是配置的 `web.allowed_hosts`，防 DNS 重绑定）；请求体上限 1 MiB。默认响应带 `Content-Security-Policy: default-src 'none'; frame-ancestors 'none'`、`X-Content-Type-Options: nosniff`、`Referrer-Policy: no-referrer`。控制台页面另带 `Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`。
 - 控制服务不缓存、不持久化任何东西（密钥值只在请求内存里经过，敏感 op 的参数已由主机代理按 `Sensitive` 规则处理）。
 
-### 13.7 认证与身份
+### 13.4 认证与身份
 
 主机代理认人只有两种依据：直连时是 SO_PEERCRED；经控制服务时是控制服务连接（内部通道已被 `daemon.Admission` 验证）加每个请求里的委托令牌。
 
 **控制服务（`airctl ctl-service`，systemd 以专用账号运行，配置 `<root>/.airctl/etc/ctl-service.json`）**：浏览器经内置网关模块（Caddy 适配器渲染的反向代理）访问控制服务。网关与 Caddy 不持有控制台会话凭据。
 
 - **登录**：`POST /api/login` → 控制服务以无令牌请求调用 `identity.login`；主机代理只接受控制服务账号（`web.delegate_user`）的这个请求，用 argon2id 校验 `identity_accounts` 里的口令（绑定了 TOTP 时用主密钥解开封存的密钥同时校验验证码；连续失败次数与锁定时长来自系统设置 `identity.login.max_failures`、`identity.login.lock_seconds`，默认 5 次、15 分钟），签发随机令牌（库里只存 sha256，绑定账号名与过期时间）。令牌放进 `airctl_session` cookie（HttpOnly、Secure、SameSite=Strict），不出现在响应体里。
-- **每个请求**：控制服务把 cookie 里的令牌放进 `api.Request.token`，`via=web`，确认头 `X-AirCreach-Confirm` 原样放进 `confirm`。控制服务按令牌逐请求解析主体（`identity.Bearer`）：令牌存在、未过期、被代表的账号存在且未停用，否则 `AIR-DENIED`。授权按该账号的角色求值：网页用户和他在 CLI 上的权限完全相同，root 级操作也可在网页上做，用 `critical` 档确认。
+- **每个请求**：控制服务把 cookie 里的令牌放进 `api.Request.token`，`via=web`，确认头 `X-AirCreach-Confirm` 原样放进 `confirm`。非浏览器客户端用 `Authorization: Bearer` 提交控制台会话令牌或 `actl_` 作用域 API 令牌。控制服务按令牌逐请求解析主体（`identity.Bearer`）：令牌存在、未过期、被代表的账号存在且未停用，否则 `AIR-DENIED`。授权按该账号的角色求值：网页用户和他在 CLI 上的权限完全相同，root 级操作也可在网页上做，用 `critical` 档确认。
 - **确认档**：主机代理的操作不在定义里标档，而由操作表 `api.Ops` 的 `Spec.Confirm` 导出：`critical`（按住确认，高风险）或 `standard`（点击加确认气泡）。控制服务转发这些操作时按导出的档位检查网页请求的 `confirm`（必须等于 `"<档>:<op>"`）和只读模式，主机代理分派器不再检查。装配检查强制：账号能发的写操作（非 `internal`）必须有档；读操作和 `internal` 写操作（如 `plan.apply`，确认已在控制服务的业务操作上完成）必须没有。
 - **退出与吊销**：`POST /api/logout` 调 `identity.logout` 删除会话；`identity.passwd` 改口令后该账号全部会话失效；`identity.account.disable`、`identity.account.delete` 在同一事务里删除该账号的全部会话。
 - **上限**：委托连接总数 16（`daemon.MaxDelegate`），每个被代表用户另有并发上限；`web.read_only` 为真时（只用于内部测试）委托连接上的写操作一律拒绝并审计。
-- **OIDC**：控制服务额外提供 `/.well-known/openid-configuration`、`/oidc/jwks`（转发只读操作，按协议原样输出 JSON）、`/oidc/authorize`（302 到控制台同意页 `/console/oidc/authorize`）、`/oidc/token`（表单请求，`client_secret_basic` 或 `client_secret_post`；拒绝时按 RFC 6749 返回 `{"error":"invalid_client|invalid_grant|..."}`）。带 `Authorization: Bearer <访问令牌>` 的 `/api/op/*` 请求以 `via=oidc` 转发，与 cookie 会话走同一个 `Bearer`。
+- **控制面凭证**：`/api/op/*`、`/api/session`、`/api/events` 与会话通道只接受控制台会话令牌或 `actl_` 作用域 API 令牌。业务 SSO 会话与 OIDC 访问令牌只用于 §18 的业务端点。
 - 审计记录 `delegate`（控制服务账号）与 `via`；`via` 对任何连接都只是标注，不改变授权。
 
 **控制服务 → 主机代理的内部通道**（同一抽象：主机代理侧 `daemon.Admission` 验证，控制服务侧 `server.Link` 出示）：
@@ -1454,7 +1399,7 @@ AirCLI-Web/
 - **服务端证书**：只在内存里，30 天有效，到期前 7 天换新。
 - 带明文的 plan 仍然只走本机 unix 内部通道：双向 TLS 内部通道的 `Private()` 为 false，主机代理对任何 TCP 对端都拒绝。
 
-**系统分区**：主机代理与控制服务来自配置文件的设置归在 system 组：`airctl system config show`（op `system.config.show`，仅管理员）按分区列出主机代理（root、socket、unit 目录、对账间隔、远程 CLI 监听与会话期）、控制服务（unit、委托账号、会话期、只读开关、内部通道方式与监听、OIDC issuer）和各已配置内部通道的证书代数；不含任何密钥材料。同组还有 `system control restart`。改它们是改配置文件并重启主机代理。可在运行时改的设置全部走 `setting.*`（`airctl setting`，见 §7 `control/app/setting`），例如 `airctl setting system set sso.oidc.rotation_grace_seconds 1800`（仅管理员、网页上按住确认）。
+**系统分区**：主机代理与控制服务来自配置文件的设置归在 system 组：`airctl system config show`（op `system.config.show`，仅管理员）按分区列出主机代理（root、socket、unit 目录、对账间隔、远程 CLI 监听与会话期）、控制服务（unit、委托账号、会话期、只读开关、内部通道方式与监听、业务 SSO 的 OIDC issuer，配置键 `oidc_issuer`）和各已配置内部通道的证书代数；不含任何密钥材料。同组还有 `system control restart`。改它们是改配置文件并重启主机代理。可在运行时改的设置全部走 `setting.*`（`airctl setting`，见 §7 `control/app/setting`），例如 `airctl setting system set sso.oidc.rotation_grace_seconds 1800`（仅管理员、网页上按住确认）。
 **远程 CLI**（另一台机器上的 airctl）：入口在控制服务。控制服务配置 `remote_cli` 段 `{"listen":"0.0.0.0:7445","cert_file":"/aircreach/.airctl/secrets/channels/remote.pem","session_ttl_seconds":28800}` 后多开一个 TCP 监听（`control/server.Remote`），准入是双向 TLS（见下）。主机代理配置的 `remote_cli` 段只剩 `cert_file`（内部通道 CA 签发与续期入口证书包用，要求有 `web` 段）。准入后每个请求必须 `via=remote-cli`、不带确认与代理身份；不带令牌只能登录（`identity.login`），带令牌按会话解析为该账号（`Delegate=remote-cli`），授权与本机 CLI 相同，主机代理操作照常经内部通道转发。会话有效期取控制服务的 `remote_cli.session_ttl_seconds`。客户端：`airctl --remote 主机:7445 --remote-cert ~/.config/airctl/remote.pem --remote-cert-key ~/.config/airctl/remote.key identity login 账号`（也可用环境变量 `AIRCTL_REMOTE`、`AIRCTL_REMOTE_CERT`、`AIRCTL_REMOTE_CERT_KEY`），令牌存 `~/.config/airctl/session`（`0600`，不打印）；`identity logout` 删除会话与令牌文件。
 
 **远程 CLI 的信任方式（双向 TLS）**：
@@ -1469,113 +1414,35 @@ AirCLI-Web/
 - 准入：TLS 1.3，客户端证书须由内部通道 CA 签发；控制服务在握手时和之后每个请求之前都经内部通道问主机代理 `system.remote.verify`（仅内部通道），序列号必须是该名字当前未吊销、未过期的那张。吊销从下一个请求起生效：已建立的连接下一个请求得到 `AIR-DENIED` 并被关闭；主机代理不可达时拒绝。
 - 会话与之前一样：连接准入之后仍要 `identity login --remote` 拿会话令牌，证书只决定能不能连上。
 
-**重启控制服务（先回执后重启）**：`airctl system control restart`（op `system.control.restart`，仅管理员，按住确认）重启 `web.control_unit` 指定的 unit。网页上的这个请求本身经控制服务到达，先重启就收不到回复，所以顺序固定为：journal 操作提交（这就是回执，回复里带 op id）→ 回复发出 → 再经 D-Bus 重启 unit。"回复之后再做"由分派器的 `module.Receipt{Result, Then}` 统一提供：处理函数返回回执与后续动作，分派器先发 Result，再在后台（脱离请求的 context）执行 Then；重启本身是 `module.SelfRestart`（网关重启用同一个）。重启结果发事件 `control.restarted` 或 `control.restart_failed`，失败同时通知管理员。崩溃恢复：提交前崩溃一律回滚（尚未重启任何东西）；回执之后、重启之前崩溃，启动恢复时补发 `control.restart_failed` 并通知管理员，控制服务照旧运行，需再执行一次 `airctl system control restart`（见上文“回执之后的工作”）。
+**重启控制服务（先回执后重启）**：`airctl system control restart`（op `system.control.restart`，仅管理员，按住确认）重启 `units.control` 指定的 unit。网页上的这个请求本身经控制服务到达，先重启就收不到回复，所以顺序固定为：journal 操作提交（这就是回执，回复里带 op id）→ 回复发出 → 再经 D-Bus 重启 unit。"回复之后再做"由分派器的 `module.Receipt{Result, Then}` 统一提供：处理函数返回回执与后续动作，分派器先发 Result，再在后台（脱离请求的 context）执行 Then；重启本身是 `module.SelfRestart`（网关重启用同一个）。重启结果发事件 `control.restarted` 或 `control.restart_failed`，失败同时通知管理员。崩溃恢复：提交前崩溃一律回滚（尚未重启任何东西）；回执之后、重启之前崩溃，启动恢复时补发 `control.restart_failed` 并通知管理员，控制服务照旧运行，需再执行一次 `airctl system control restart`（见上文“回执之后的工作”）。
 
 **谁负责什么**：凭据模块（`app/secret`）只存取 `secret://` 引用的值并交付给服务；内部通道证书由主机代理的内部通道 CA 签发与续期，出示在控制服务，验证在主机代理；`__credexec` 只是凭据交付链的最后一步（服务启动时把 `$CREDENTIALS_DIRECTORY` 里的凭据按 `env:`/`arg:` 注入目标程序后 `execve`），不参与认证；身份模块管口令、令牌与主体解析。
 
-### 13.8 插件扩展点
+### 13.5 插件扩展点（未实现）
 
-目标：别人发布的插件可以在受限范围内扩展界面，但不能拿到宿主页面的权限。（参考上游 komari 的做法与它的缺点：主题与插件都与宿主同源、JS 全权限、iframe 同时开了同源与脚本，沙箱形同虚设；这里反过来设计。）
+网页插件宿主（`plugin.*`、沙箱 iframe、权限清单）尚未实现。静态托管为插件资源预留前缀 `/plugin-assets/`：该前缀下的请求不回落到控制台页面。
 
-**形态**：插件是一个目录（静态 HTML/JS/CSS），在宿主页面的**沙箱 iframe** 里运行。
+### 13.6 前端
 
-| 项 | 规定 |
-|---|---|
-| iframe | `sandbox="allow-scripts"`，**不带** `allow-same-origin`（插件是不透明源，读不到 cookie、`localStorage`，也碰不到宿主 DOM）；不带 `allow-forms`、`allow-popups`、`allow-modals`、`allow-top-navigation` |
-| 插件路径 | `/plugins/<id>/…`，每个响应带 `Content-Security-Policy: sandbox allow-scripts; default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`（`sandbox` 指令使直接打开该 URL 也在沙箱里；`connect-src 'none'` 使插件不能自己发网络请求）；资源另带 `Access-Control-Allow-Origin: *` 与 `Cross-Origin-Resource-Policy: cross-origin`，因为不透明源加载模块脚本需要 CORS |
-| 清单 `manifest.json` | `id`（小写短名）、`name`（按语言）、`entry`、`mounts`（挂载点列表）、`ops`（允许调用的 op 白名单，精确名字，无通配）。**没有版本字段**；内容摘要由安装时计算并记录 |
-| 挂载点 | 只开放三个：sidebar page（侧栏里的一个页面）、overview card（概览页的卡片，固定高度）、notify detail（通知详情的附加区） |
-| 通信 | 只有 `postMessage`。插件 → 宿主：`{type:"op", id, op, params}`；宿主 → 插件：`{type:"result"|"error", id, …}`、`{type:"theme", vars}`（把当前主题的 CSS 变量发给插件，iframe 不继承）、`{type:"locale", lang}`、`{type:"resize"}` 请求 |
-| 宿主校验 | 消息的 `event.source` 必须是该插件 iframe 的 `contentWindow`；`op` 必须在清单白名单内；参数 ≤ 256 KiB；每插件 20 次/秒；不支持流式 op |
-| 执行 | 宿主以**当前登录用户**的会话调 `POST /api/op/{op}`，带头 `X-AirCreach-Plugin: <id>`；桥再次校验"插件已启用且该 op 在其白名单内"，把 `via` 设成 `web:plugin:<id>`；主机代理照常按该用户本人的权限求值，写操作审计里带插件 id |
-| 不能进白名单的 op | `AdminConsole` 类（§13.7）；安装时清单含这类 op 直接拒绝 |
+控制台信息架构、三态外壳、五套主题与页面交互以网页控制台仓库的设计文档为准。界面词条按键的第一段分册，合并入口以 `zh-CN` 为键源、`en` 对齐。后端给人看的文字（通知、原因、权限说明、错误详情 `err.detail.*`、成功回执与采纳说明、候选原因 `result.*`、能力与运行时原因、设置项文案）由 `internal/i18n` 提供：源文件按语言目录和产品模块分册，启动时合并成每语言一份目录。契约 `messages` 与 `setting.catalog` 把键交给读者，读者按界面语言渲染。CLI 的确认提示、表头和状态行同样走 `cli.*`。
 
-**注册、发现、加载流程**：
-1. 管理员在本机运行 `airctl plugin install DIR`：CLI 把目录打成压缩包（≤ 2 MiB，受 4 MiB 帧上限约束），发 `plugin.install`（`AdminConsole`，journal 型）；主机代理校验清单、拒绝路径穿越与未知字段、计算内容摘要，解到 `<root>/.system/plugins/<id>/`（root:root 0755，桥以只读方式读取），写 `plugins` 表，**默认未启用**。
-2. `airctl plugin enable ID`：启用（`AdminConsole`）；摘要与记录不一致拒绝。`disable`、`remove` 同理。**安装与启用只能由管理员在本机命令行做，网页上没有上传入口。**
-3. SPA 启动时 `GET /api/session` 带回已启用插件及挂载点；侧栏/概览按挂载点创建 iframe，`src=/plugins/<id>/<entry>`。
-4. 桥启动时和每次插件列表变化时，对已启用插件的文件重新计算摘要，不一致则该插件不提供服务并发 `warning` 通知。
-
-**daemon 侧模块 `app/plugin`（L4.1）**：
-
-```go
-var Contract = module.Contract{
-	Module:   "plugin",
-	Owns:     []string{"PluginRepo"},
-	Requires: []module.Name{"notify.notifier"},
-	Provides: []module.Name{"plugin.registry"},
-	Emits:    []string{"plugin"},
-}
-```
-
-| op | 类别 | 效果 | 资源 | 说明 |
-|---|---|---|---|---|
-| `plugin.install` | AdminConsole | Journaled | plugin | 参数含压缩包；`Sensitive` 否，但审计只记摘要 |
-| `plugin.remove` | AdminConsole | Journaled | plugin | 删除文件与记录 |
-| `plugin.enable`、`plugin.disable` | AdminConsole | Local | plugin | 只改 `plugins` 表 |
-| `plugin.list`、`plugin.show` | RoleRead | Read | none / plugin | 普通用户只看到已启用的（桥用它生成会话里的插件列表） |
-
-`domain/access` 增加资源种类 `Plugin`。CLI：`airctl plugin install DIR | list | show ID | enable ID | disable ID | remove ID`。
-
-```sql
-CREATE TABLE plugins(
-  id TEXT PRIMARY KEY,
-  manifest TEXT NOT NULL,           -- 清单 JSON（已校验）
-  digest TEXT NOT NULL,             -- 目录内容摘要（sha256）
-  enabled INTEGER NOT NULL DEFAULT 0,
-  installed_by TEXT NOT NULL, installed_at INTEGER NOT NULL,
-  enabled_by TEXT NOT NULL DEFAULT '', enabled_at INTEGER NOT NULL DEFAULT 0);
-```
-
-### 13.9 国际化
-
-网页、CLI、站内通知**共用同一个消息目录**（Go 侧的嵌入式文件，至少 `zh-CN` 与 `en`；这是基础框架里 i18n 任务的产物，本规划只依赖它的键空间约定）：
-- 键空间：`err.*`（错误码对应的文案）、`cli.*`、`notify.*`、`web.*`（只有网页用）。
-- 前端**不自带目录副本**：运行时 `GET /api/i18n/{lang}` 取桥从嵌入目录输出的 JSON（`ETag` 是内容哈希，浏览器缓存），所以目录只有一个来源，不会漂移。
-- 要求通知存"键 + 参数"而不是渲染后的文本，这样每个读者按自己的语言显示；这是对通知模块的约束，由 i18n 任务落实。
-- 语言选择：用户设置（`localStorage`）→ `Accept-Language` → `zh-CN`；缺键时回落到 `en`，再缺则显示键名并在开发构建里报警。
-- CI 检查：前端源码里出现的每个 `t("web.…")` 键都必须存在于目录（扫描脚本读取桥的 `/api/i18n`）。
-
-### 13.10 性能
-
-目标值（在 CI 里用 `scripts/budget.mjs` 对 `dist/` 做体积预算，超出即构建失败；时间类指标作为手动/定期的度量目标）：
-
-| 项 | 目标 |
-|---|---|
-| 首屏 JS（外壳 + 首页路由，gzip） | ≤ 120 KiB |
-| 首屏 CSS（gzip） | ≤ 25 KiB |
-| 单个路由分片（gzip） | ≤ 60 KiB |
-| 字体 | 首屏只预加载展示字体与一个正文字重，合计 ≤ 80 KiB（子集化 `woff2`），`font-display: swap` |
-| 嵌入的 `dist/` 总大小 | ≤ 2 MiB（直接增加二进制体积） |
-| LCP / INP / CLS | ≤ 1.5 s（回环或局域网，冷缓存、普通笔记本）/ ≤ 200 ms / ≤ 0.05 |
-
-手段：
-- **路由级代码分割**：每个页面包是一个 `lazy` 路由；悬停导航项时预取。
-- **虚拟列表**：服务、通知、审计、日志等长列表只渲染可见行加上下各 10 行；固定行高（或带测量缓存）；目标是 1 万行保持 60 fps。
-- **骨架屏**：数据 150 ms 内到则不显示；显示了至少停留 300 ms，避免闪烁；骨架与真实布局同尺寸，CLS 为 0。
-- **图片懒加载**：`loading="lazy"` 加 `decoding="async"`，并预留固定宽高比的盒子。品牌图形尽量用内联 SVG/CSS（航迹、等高线），不用位图。
-- 数据：同一 op+参数的并发请求去重；列表轮询在标签页不可见时暂停。
-
-### 13.11 构建与两个仓库如何保持一致（不设版本兼容层）
+### 13.7 构建与两个仓库如何保持一致
 
 - Node 只在**构建时**使用：AirCLI-Web 自己构建出 `dist/`，`tools/websync` 核对指纹后放进 `internal/webui/site/`，再 `go build`（现行做法见 §7.10）。
 - `internal/webui/site/` 不提交构建产物，没有产物时二进制只带占位页，这样没有 Node 的环境也能 `go build`、`go test`。
-- 对齐靠两样东西，都不是版本号：
+- 对齐靠两样东西：
   1. **固定提交**：airctl 记录的子模块提交就是出货的前端，一对一；
-  2. **契约指纹**：op 表生成的 TS 类型与内容指纹（§14.1）——后端改了 op 的参数，前端换上新的 `contract.ts` 后编译就会在不匹配处失败，改完才能再固定新提交；连接时与每个请求都校验指纹。
+  2. **契约指纹**：op 表生成的 TS 类型与内容指纹（§14.1）——后端改了 op 的参数，前端换上新的 `contract.ts` 后编译就会在不匹配处失败；连接时与每个请求都校验指纹。
 - 改一个 op 的工作流：改 Go → `go run ./tools/apigen`（写 `internal/contract/`）→ 前端复制 `contract.ts` 并修类型错误 → 提交前端 → 更新子模块指针 → `scripts/check.sh` 与前端的构建都通过。
-- 开发期可以不嵌入：配置里的 `dev.web_assets_dir`（开发开关，prod/staging 拒绝）让桥直接从磁盘目录或 Vite 的构建输出提供静态资源，便于热更新。
 
-### 13.12 依赖规则与验收标准
+### 13.8 依赖规则与验收标准
 
-- 依赖：`internal/webui/*` 只 import `api`、`apiclient`、标准库（archtest 保证，不得 import `app/*`、`domain/*`）；不 import 任何数据库驱动；前端代码不直接发请求到桥以外的地方（CSP 的 `connect-src 'self'` 兜底）。
+- 依赖：`internal/webui` 只提供嵌入静态资源；控制服务不 import 数据库驱动以外的业务实现细节由既有分层规则约束。前端代码不直接发请求到控制服务以外的地方（页面 CSP 的 `connect-src 'self'` 兜底）。
 - 验收：
-  1. 桥：路由表与 `api.Ops` 一致（增删 op 自动变化）；每个错误码的 HTTP 映射有用例；未带 CSRF 头的 `POST` 被拒；错误的 `Host` 被拒；流式 op 断开即取消。
-  2. 网关模式：没有证明头、不在回环/unix socket、`Remote-User` 不对应账号，三种情况都得 403；伪造 `as` 的非委托连接得 `AIR-DENIED`；委托连接下 `AdminConsole` 类 op 被拒（对全部此类 op 做表驱动）。
-  3. 授权不被绕过：同一用户经网页与经 CLI 对同一 op 得到相同的允许/拒绝（world 测试里用同一份策略数据对照）。
-  4. 插件：iframe 的 `sandbox` 属性与响应头 CSP 的快照测试；白名单外的 op 在宿主与桥两处都被拒；插件写操作的审计带 `web:plugin:<id>`；目录被改动后不再提供服务。
-  5. 前端：令牌 lint 通过（组件里没有颜色字面量）；三套主题的对比度脚本通过；`prefers-reduced-motion` 下装饰动画关闭；体积预算通过；`t()` 键扫描通过。
-  6. archtest：`internal/webui` 的子包依赖规则；`layers.go` 对应行已更新。
+  1. 控制服务：每个错误码的 HTTP 映射有用例；未带 CSRF 头的 `POST` 被拒；错误的 `Host` 被拒；流式 op 断开即取消。
+  2. 授权不被绕过：同一用户经网页与经 CLI 对同一 op 得到相同的允许/拒绝。
+  3. 静态托管：浏览器请求的页面路径回落 `index.html`；`/assets/` 与 `/plugin-assets/` 不回落。
+  4. 前端验收见 AirCLI-Web 的 `npm run check` 与该仓库的设计文档。
 
 ---
 
@@ -1591,14 +1458,14 @@ CREATE TABLE plugins(
 
 **生成器** `tools/apigen`（开发工具，`go run ./tools/apigen`）：用两个平面的 `wiring.Build`（空依赖）取 op 表与设置目录，反射把 Go 类型转成结构描述（字符串、整数、数字、布尔、数组、映射、未知、引用、匿名对象；字段名取 JSON tag，`omitempty` 或指针即可选，嵌入结构展开，`[]byte` 与 `time.Time` 为字符串，`json.RawMessage` 为未知；命名结构体只在 `types` 里出现一次），写出 `internal/contract/contract.json`（键与列表排序，同一输入同一字节）与 `contract.ts`（指纹常量、错误码/原因词/设置键/op 名的联合类型、全部结构体的 interface、`OpParams` / `OpResults` 映射、`ops` 与 `settings` 常量表）。它的测试（`TestCurrent`）在提交的生成物与代码不一致时失败（`go test ./...` 与 `scripts/check.sh` 都跑），另有类型转换表、指纹随内容变化、缺结果类型拒绝的测试。
 
-**契约里的文案（`messages`）**：每项 `{key, params, text}`，`params` 是 `[{name, kind}]`（按名字排序），`kind` 来自目录文本里的 `{name:kind}` 写法：`text`（默认）、`time`（UTC 的 RFC3339 字符串，由 `api.TimeArg` 生成）、`duration`（整数秒，由 `api.DurationArg` 生成）。前端看到 `time` 就按用户时区格式化，看到 `duration` 就按用户语言格式化时长；`contract.ts` 的 `MessageParamKind` 是这三个词的联合类型。
+**契约里的文案（`messages`）**：收录 `notify.*`、`reason.*`、`trace.*`、`err.detail.*`、`result.*`。每项 `{key, params, text}`，`params` 是 `[{name, kind}]`（按名字排序），`kind` 来自目录文本里的 `{name:kind}` 写法：`text`（默认）、`time`（UTC 的 RFC3339 字符串，由 `api.TimeArg` 生成）、`duration`（整数秒，由 `api.DurationArg` 生成）。前端看到 `time` 就按用户时区格式化，看到 `duration` 就按用户语言格式化时长；`contract.ts` 的 `MessageParamKind` 是这三个词的联合类型。错误信封的 `text` 使用其中的 `err.detail.*`；成功回执、采纳说明与候选原因使用其中的 `result.*`。能力拒绝、服务阶段原因、运行时未就绪原因、候选列举失败同样是 `{key, args}`，键落在 `err.detail.*`。
 
 **指纹** = `contract.json` 字节的 sha256（十六进制），`internal/contract` 嵌入 `contract.json` 并算出 `contract.Fingerprint`。指纹是内容的哈希，不是有序的版本号：只有"一样"和"不一样"。
 
 **检查点（全部是拒绝，不降级）**：
 1. **后端提交时**：生成物与代码一致（上面的测试）。
 2. **页面连接时**：`GET /api/contract`（无需登录）应答 `{fingerprint, contract}`；SPA 与自己编进去的指纹比较，不一致就整页提示"前后端不匹配，请刷新"，不发任何 op。
-3. **每个请求**：已登录账号经网页的请求（`Via` 为 `web` 或 `web:*`）必须带头 `X-AirCreach-Contract: <指纹>`，控制服务分派器在解析参数之前比较（`dispatch.Dispatcher.Contract`，装配时取 `contract.Fingerprint`），缺少或不同 → 409 `AIR-CONTRACT`（专用错误码，信封 `error.code`；前端按代码判断，不再匹配文字），审计 intent 为 `invalid`。这一条专门对付"升级之后，浏览器里还开着旧页面"（§15）。登录、登出（还没有账号，用户的明确动作）、OIDC 的 Bearer 令牌（第三方客户端）与 CLI 不带。
+3. **每个请求**：已登录账号经网页的请求（`Via` 为 `web` 或 `web:*`）必须带头 `X-AirCreach-Contract: <指纹>`，控制服务分派器在解析参数之前比较（`dispatch.Dispatcher.Contract`，装配时取 `contract.Fingerprint`），缺少或不同 → 409 `AIR-CONTRACT`（专用错误码，信封 `error.code`；前端按代码判断，不再匹配文字），审计 intent 为 `invalid`。这一条专门对付"升级之后，浏览器里还开着旧页面"（§15）。登录、登出（还没有账号，用户的明确动作）、以 `Authorization: Bearer` 提交的请求与 CLI 不带。
 
 不变量：生成物不手改；前端仓库把 `contract.ts` 复制到自己的 `src/contract/` 后编译，后端不读前端仓库。
 
@@ -1608,8 +1475,8 @@ CREATE TABLE plugins(
 
 ### 15.1 现状
 
-`airctl admin install` 兼管首次安装与升级（"install or upgrade to this binary"）：对将被改动的路径与两个 unit 的状态做快照（`port.Snapshots`）→ 写 `<root>/.airctl/bin/airctl-<release>` → 原子替换 `/usr/local/bin/airctl` 链接 → 写配置与 unit → D-Bus `Reload`/`Enable`/`Start(socket)`/`Restart(service)`。已经具备的关键性质：
-- `airctld.socket` 由 systemd 持有（`Accept=no`），`install` 只 `Start` 它、不重启；`airctld.service` 是 `Requires=airctld.socket` 的 `Type=notify` 服务，所以重启服务时监听 socket 不关闭，连接请求在内核队列里等待，**不会被拒绝**；
+`airctl admin install` 兼管首次安装与升级（"install or upgrade to this binary"）：对将被改动的路径与自有 unit 的状态做快照（`port.Snapshots`）→ 写 `<root>/.airctl/bin/airctl-<release>` → 原子替换 `/usr/local/bin/airctl` 链接 → 写配置与 unit → D-Bus `Reload`/`Enable`/`Start(socket)`/`Restart(service)`。unit 名取解析后的 `units`（默认 `airctld.socket` / `airctld.service`）。已经具备的关键性质：
+- 主机代理 socket 由 systemd 持有（`Accept=no`），`install` 只 `Start` 它、不重启；主机代理服务是 `Requires=` 该 socket 的 `Type=notify` 服务，所以重启服务时监听 socket 不关闭，连接请求在内核队列里等待，**不会被拒绝**；
 - 数据库不被安装/回滚触碰；`rollback` 把快照逐条还原。
 
 缺口：没有升级前的预检；重启后只看 unit 是否启动，不核对"新版本真的健康"；失败时要人手 `rollback`；在途请求直接被断开。
@@ -1664,7 +1531,7 @@ systemd 侧要补的两项（实现时在 `RenderService` 里加）：`TimeoutSt
 
 ### 16.3 推荐：mdBook
 
-理由：单个二进制，**airctl 仓库继续不需要 Node**（Node 只存在于前端仓库，与 §13.11 的原则一致）；现有 Markdown 一个字不用改，只加一个 `SUMMARY.md`；高亮与静态文件复制开箱即用，3D 视图就是一个 `<iframe src="graph/index.html">`；品牌样式用附加 CSS 覆盖变量即可。
+理由：单个二进制，**airctl 仓库继续不需要 Node**（Node 只存在于前端仓库，与 §13.7 所述原则一致）；现有 Markdown 一个字不用改，只加一个 `SUMMARY.md`；高亮与静态文件复制开箱即用，3D 视图就是一个 `<iframe src="graph/index.html">`；品牌样式用附加 CSS 覆盖变量即可。
 
 已知的弱点与应对：
 - 页内标题不进侧栏、`modules.md` 很长：先用页内目录插件（如 `mdbook-pagetoc`，实装时核对），不急着拆文件——代码注释里有多处"`modules.md` §x.y"的引用，拆文件会让它们失效，真要拆时同步改这些引用；
@@ -1704,12 +1571,17 @@ docs/architecture/
 
 ## 18. 业务单点登录与 OIDC（sso）
 
-- **双域身份完全隔离**：业务 SSO（`control/app/sso`、`control/domain/{sso,oidc}`、`control/server/sso.go`）使用独立的 `sso_accounts`、`sso_sessions`、`sso_keys`、`sso_oidc_*` 表与独立 Cookie（`airctl_sso_session`），绝不访问控制台会话或控制台 API，从而将管理控制面与对外托管业务应用的认证面彻底隔离。
-- **前向认证与 OIDC IdP**：支持基于 Ed25519 票据签名的网关前向认证（`/sso/login`、`/sso/logout`、`/sso/ticket`、`/sso/forward-auth`）以及完整的 OIDC 提供方端点（授权码 + PKCE、`EdDSA`/`ES256`/`RS256` 多算法签名密钥及轮换、客户端管理），密钥材料经控制服务主密钥 AES-256-GCM 封存落库。
+- **职责**：为托管业务应用提供独立身份域。实现位于 `control/app/sso`、`control/domain/{sso,oidc}`、`control/server/sso.go`。业务账号、会话、前向认证票据与 OIDC 提供方都在这一域。
+- **两套身份**：控制台账号在 `identity_accounts`，会话 cookie 为 `airctl_session`，API 令牌前缀为 `actl_`。业务账号在 `sso_accounts`，会话 cookie 为 `airctl_sso_session`。控制台登录、控制台会话与 `/api/op/*` 只认控制台身份。业务会话与 OIDC 访问令牌只用于本节列名的业务端点。
+- **业务 HTTP**：`/sso/login`、`/sso/logout`、`/sso/ticket`、`/sso/forward-auth`。前向认证使用 Ed25519 票据签名。
+- **OIDC HTTP**：`/sso/oidc/.well-known/openid-configuration`、`/sso/oidc/jwks`、`/sso/oidc/authorize`、`/sso/oidc/token`、`/sso/oidc/userinfo`。授权码流程要求 PKCE S256。未持有 `airctl_sso_session` 的授权请求转到 `/sso/login?rd=` 并带回原授权地址。访问令牌以 `Authorization: Bearer` 提交给 `/sso/oidc/userinfo`，返回 `sub`、`preferred_username`、`name`、`email` 与 `groups`。
+- **签名与配置**：签名算法为 `EdDSA`、`ES256`、`RS256`，按算法轮换。宽限期由系统设置 `sso.oidc.rotation_grace_seconds` 决定。issuer 取控制服务配置 `oidc_issuer`；该值为空时 OIDC 提供方关闭。
+- **管理**：管理员通过 `sso.account.*`、`sso.session.*`、`sso.key.rotate`、`sso.oidc.client.list/create/delete`、`sso.oidc.key.list/rotate` 管理本域。控制台页面为 `/governance/sso/users`、`/governance/sso/oidc`、`/governance/sso/tickets`。CLI 为 `airctl sso`。
+- **密钥**：OIDC 签名私钥与前向认证票据私钥经控制服务主密钥 AES-256-GCM 封存，附加认证数据绑定表名、主键与算法。
 
 ---
 
 ## 19. 主机防火墙与外发通道（nftables / webhook）
 
 - **主机防火墙（`internal/host/nftables`、`internal/control/domain/firewall`）**：通过固定参数执行 `nft` 管理主机侧受控防火墙规则。
-- **Webhook 外发通道（`internal/control/adapter/channel/webhook`）**：在 `notify` 模块原有站内收件箱基础上，支持在控制服务配置中声明 Webhook 目标，按安全校验与退避策略异步投递告警事件。
+- **Webhook 外发通道（`internal/control/adapter/channel/webhook`）**：在 `notify` 模块原有站内收件箱基础上，支持在控制服务配置中声明 Webhook 目标。每条配置 `locale`（`zh-CN` 或 `en`，缺省 `en`）。组合根注入该语言的 `Translate`；未注入则拒绝投递。通用 JSON 带渲染后的标题与正文，并保留 `title_key`、`body_key` 与参数。

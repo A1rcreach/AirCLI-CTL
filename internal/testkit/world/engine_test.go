@@ -54,7 +54,7 @@ func TestDockerNetworksVolumes(t *testing.T) {
 	w.Must("alice", "service.ext.docker.network.disconnect", api.ExtNetworkDisconnectParams{Name: "web", Network: "backend"}, nil)
 	w.Must("alice", "runtime.ext.docker.network.remove", api.ExtNetworkParams{Network: "backend"}, nil)
 	w.Must("alice", "runtime.ext.docker.volume.create", api.ExtVolumeParams{Volume: "cache"}, nil)
-	if err := w.As("alice", "runtime.ext.docker.volume.remove", api.ExtVolumeParams{Volume: "data"}, nil); Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "used by db") {
+	if err := w.As("alice", "runtime.ext.docker.volume.remove", api.ExtVolumeParams{Volume: "data"}, nil); Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "err.detail.docker.volume_is_used_by") {
 		t.Fatalf("remove a used volume: %v", err)
 	}
 	w.Must("alice", "runtime.ext.docker.volume.remove", api.ExtVolumeParams{Volume: "cache"}, nil)
@@ -100,10 +100,10 @@ func TestDockerInventoryObjects(t *testing.T) {
 		t.Fatalf("cache %+v", c)
 	}
 	// the listed users are what the removals refuse on
-	if err := w.As("alice", "runtime.ext.docker.network.remove", api.ExtNetworkParams{Network: "backend"}, nil); Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "web") {
+	if err := w.As("alice", "runtime.ext.docker.network.remove", api.ExtNetworkParams{Network: "backend"}, nil); Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "err.detail.docker.network_is_used_by") {
 		t.Fatalf("remove a listed-used network: %v", err)
 	}
-	if err := w.As("alice", "runtime.ext.docker.volume.remove", api.ExtVolumeParams{Volume: "data"}, nil); Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "db") {
+	if err := w.As("alice", "runtime.ext.docker.volume.remove", api.ExtVolumeParams{Volume: "data"}, nil); Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "err.detail.docker.volume_is_used_by") {
 		t.Fatalf("remove a listed-used volume: %v", err)
 	}
 	w.Must("alice", "service.ext.docker.network.disconnect", api.ExtNetworkDisconnectParams{Name: "web", Network: "backend"}, nil)
@@ -203,7 +203,7 @@ func TestDockerEngineConfig(t *testing.T) {
 	_ = w.Docker.Close()
 	w.StartDocker(dockerState(), fakedocker.Options{Flavor: "podman", Version: "5.4.2", APIVersion: "1.41", MinAPIVersion: "1.24"})
 	st := dockerStatus(t, w)
-	if st.Flavor != "podman" || st.Unsupported["engine.set"] == "" {
+	if st.Flavor != "podman" || st.Unsupported["engine.set"].Key == "" {
 		t.Fatalf("podman: %+v", st)
 	}
 	if err := w.As("alice", "runtime.ext.docker.engine.show", api.Empty{}, nil); Code(err) != api.CodeUnsupported {

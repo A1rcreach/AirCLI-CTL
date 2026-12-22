@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"slices"
 	"testing"
@@ -26,7 +27,7 @@ type directory struct{ spi.Directory }
 
 func (directory) User(name string) (spi.User, error) {
 	if name != "gw" {
-		return spi.User{}, fault.New(fault.NotFound, "no user %s", name)
+		return spi.User{}, fault.User(fault.NotFound, "err.detail.cert.no_user", nil, "no user %s", name)
 	}
 	return spi.User{Name: name, UID: 990, GID: 991}, nil
 }
@@ -37,7 +38,7 @@ func (k keys) Sealed(ref SealedKeyRef) ([]byte, error) {
 	if c, ok := k[ref]; ok {
 		return c, nil
 	}
-	return nil, fault.New(fault.NotFound, "no sealed key %s", ref.Fingerprint)
+	return nil, fault.User(fault.NotFound, "err.detail.cert.no_sealed_key", map[string]string{"key": fmt.Sprint(ref.Fingerprint)}, "no sealed key %s", ref.Fingerprint)
 }
 
 // material makes a key, its sealed form and a self-signed chain.

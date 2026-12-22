@@ -26,13 +26,13 @@ func TestPodmanFlavor(t *testing.T) {
 		t.Fatalf("podman probe: %+v", st)
 	}
 	for _, name := range []string{extEngineShow, extEnginePreview, extEngineSet} {
-		if st.Unsupported[name] != NoDaemonJSON {
-			t.Errorf("%s on podman: %q", name, st.Unsupported[name])
+		if st.Unsupported[name].Key != NoDaemonJSON {
+			t.Errorf("%s on podman: %q", name, st.Unsupported[name].Key)
 		}
 	}
 	o, _ := b.Observe(ctx, ref("web"))
 	c := b.Describe(ctx, ref("web"), o).Ext
-	if c[extLogsClear].OK || c[extLogsClear].Reason != NoPodmanLogClear || !c[extPause].OK {
+	if c[extLogsClear].OK || c[extLogsClear].Reason.Key != NoPodmanLogClear || !c[extPause].OK {
 		t.Errorf("podman describe: %+v", c)
 	}
 	if !strings.HasPrefix(e.Requests()[len(e.Requests())-1], "/v1.40/") {

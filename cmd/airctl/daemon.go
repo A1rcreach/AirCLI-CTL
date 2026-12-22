@@ -109,7 +109,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 	unitFiles := &systemd.Store{UnitDir: cfg.UnitDir, ScratchDir: l.Tmp(), IDs: gen,
 		Base: func(unit string) []byte { return machine.BaseUnit(unit, systemd.DropIn) }, IsBase: machine.IsBaseUnit}
 	backends := spi.NewBackendSet(
-		&systemd.Backend{Units: units, UnitFiles: unitFiles, Protected: []string{install.ServiceUnit, ctlUnit(cfg)}, Clock: clk},
+		&systemd.Backend{Units: units, UnitFiles: unitFiles, Protected: cfg.ProtectedUnits(), Clock: clk},
 		&docker.Backend{Socket: cfg.Runtimes.Docker.Socket, EngineUnit: cfg.Runtimes.Docker.EngineUnit, SocketUnit: cfg.Runtimes.Docker.SocketUnit,
 			DaemonJSON: cfg.Runtimes.Docker.DaemonJSON, Units: units, Files: fs, Clock: clk, Archives: l.ServiceBackups()},
 		&kube.Backend{Kubeconfig: cfg.Runtimes.Kube.Kubeconfig, Namespaces: cfg.Runtimes.Kube.Namespaces, AllowRemote: cfg.Runtimes.Kube.AllowRemote, Clock: clk},
@@ -130,7 +130,8 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		Sink:     &journald.Sink{},
 		Sshd:     &sshd.Sshd{Binary: cfg.SshdBinary, ConfigDir: cfg.SshdConfig, DropIn: dsshd.DropInName},
 		SshUnit:  cfg.SshUnit, AptGet: cfg.AptGet,
-		Creds: creds, ControlUnit: ctlUnit(cfg), MasterKeyDropIn: install.MasterKeyDropIn(cfg), DaemonUnit: install.ServiceUnit,
+		Creds: creds, ControlUnit: ctlUnit(cfg), MasterKeyDropIn: install.MasterKeyDropIn(cfg), DaemonUnit: cfg.Units.Agent,
+		AgentSocket: cfg.Units.AgentSocket, GatewayHTTPSocket: cfg.Units.GatewayHTTP, GatewayHTTPSSocket: cfg.Units.GatewayHTTPS,
 		CredExec: layout.BinLink,
 		CTLUID:   ctlUID, CTLUser: ctlUser, AgentSettings: daemonSettings(cfg),
 	}
@@ -183,6 +184,10 @@ func runDaemon(configPath, listen string) error {
 	}
 	syscall.Umask(0o077)
 	cfg, err := install.LoadConfig(&files.Root{}, configPath)
+	if err != nil {
+		return err
+	}
+	cfg, err = applyInstalled(&files.Root{}, cfg)
 	if err != nil {
 		return err
 	}
@@ -257,12 +262,27 @@ func privdropCmd() *cobra.Command {
 		}}
 }
 
+// applyInstalled reads the applied unit record. With a record, the
+// daemon consumes those names and refuses to start when config.json
+// names a different set: changing units takes admin install. No record
+// keeps the configuration names.
+func applyInstalled(fs spi.Files, cfg install.Config) (install.Config, error) {
+	inst, present, err := install.LoadInstalled(fs, layout.Layout{Root: cfg.Root}.Installed())
+	if err != nil {
+		return cfg, err
+	}
+	if err := install.CheckApplied(cfg, inst, present); err != nil {
+		return cfg, err
+	}
+	return install.ApplyInstalled(cfg, inst, present), nil
+}
+
 // ctlUnit is the control service's unit ("" without a web section).
 func ctlUnit(cfg install.Config) string {
 	if cfg.Web == nil {
 		return ""
 	}
-	return cfg.Web.ControlUnit
+	return cfg.Units.Control
 }
 
 // ctlAccount is the control service's host account (web.delegate_user): its
@@ -388,7 +408,7 @@ func serveLink(ctx context.Context, a *app, cfg install.Config, bg *sync.WaitGro
 func daemonSettings(cfg install.Config) api.AgentSettings {
 	s := api.AgentSettings{Root: cfg.Root, Socket: cfg.Socket, UnitDir: cfg.UnitDir}
 	if w := cfg.Web; w != nil {
-		s.ControlUnit, s.CTLUser = w.ControlUnit, w.DelegateUser
+		s.ControlUnit, s.CTLUser = cfg.Units.Control, w.DelegateUser
 	}
 	return s
 }

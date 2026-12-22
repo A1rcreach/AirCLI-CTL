@@ -22,7 +22,7 @@ func (m *Module) composeService(c *module.Call, name string) (svc.Record, error)
 		return rec, err
 	}
 	if d := rec.Spec.Runtime.Docker; d == nil || d.Project == "" {
-		return rec, fault.New(fault.Unsupported, "service %s is not a compose project", name)
+		return rec, fault.User(fault.Unsupported, "err.detail.service.is_not_a_compose_project", map[string]string{"service": fmt.Sprint(name)}, "service %s is not a compose project", name)
 	}
 	return rec, nil
 }
@@ -55,7 +55,7 @@ func (m *Module) composeShow(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if p.Version < 0 {
-		return nil, fault.New(fault.Invalid, "version must be 1 or more (0 or none: the newest)")
+		return nil, fault.User(fault.Invalid, "err.detail.service.version_1_more_0_none_newest", nil, "version must be 1 or more (0 or none: the newest)")
 	}
 	var out api.ComposeVersionResult
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
@@ -134,14 +134,14 @@ func (m *Module) composeSet(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if len(p.Text) == 0 || len(p.Text) > api.ComposeMaxFile || !utf8.ValidString(p.Text) {
-		return nil, fault.New(fault.Invalid, "a compose file is 1 byte to %d bytes of UTF-8 text", api.ComposeMaxFile)
+		return nil, fault.User(fault.Invalid, "err.detail.docker.compose_file_1_byte_bytes_utf", map[string]string{"value": fmt.Sprint(api.ComposeMaxFile)}, "a compose file is 1 byte to %d bytes of UTF-8 text", api.ComposeMaxFile)
 	}
 	rec, err := m.composeService(c, p.Name)
 	if err != nil {
 		return nil, err
 	}
 	if rec.Origin != svc.OriginAdopted {
-		return nil, fault.New(fault.Conflict, "service %s is an external compose project (registered): read-only; adopt it to write its file", p.Name)
+		return nil, fault.User(fault.Conflict, "err.detail.service.service_external_compose_project_registered_read", map[string]string{"service": fmt.Sprint(p.Name)}, "service %s is an external compose project (registered): read-only; adopt it to write its file", p.Name)
 	}
 	if err := stale(c, rec); err != nil {
 		return nil, err
@@ -155,21 +155,21 @@ func (m *Module) composeSet(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if cur.Version != p.ExpectVersion {
-		return nil, fault.New(fault.Conflict, "the newest version of %s is %d, not %d: read it again (service compose show)", p.Path, cur.Version, p.ExpectVersion)
+		return nil, fault.User(fault.Conflict, "err.detail.service.newest_version_read_again_service_compose", map[string]string{"path": fmt.Sprint(p.Path), "version": fmt.Sprint(cur.Version), "expect": fmt.Sprint(p.ExpectVersion)}, "the newest version of %s is %d, not %d: read it again (service compose show)", p.Path, cur.Version, p.ExpectVersion)
 	}
 	sum := sha256hex.Sum([]byte(p.Text))
 	if cur.SHA256 == sum {
-		return nil, fault.New(fault.Conflict, "version %d of %s already has this text", cur.Version, p.Path)
+		return nil, fault.User(fault.Conflict, "err.detail.service.version_of_already_has_this_text", map[string]string{"version": fmt.Sprint(cur.Version), "value": fmt.Sprint(p.Path)}, "version %d of %s already has this text", cur.Version, p.Path)
 	}
 	before, err := m.observe(c.Ctx, p.Name, false)
 	if err != nil {
 		return nil, err
 	}
 	if sup := before.Capabilities.Ext[api.ExtDockerComposeWrite]; !sup.OK {
-		return nil, fault.New(fault.Unsupported, "compose file of service %s: %s", p.Name, sup.Reason)
+		return nil, refuseAPI(sup.Reason, "compose file of service %s: %s", p.Name, sup.Reason.Key)
 	}
 	if !slices.Contains(composeFiles(before), p.Path) {
-		return nil, fault.New(fault.Invalid, "%s is not a file of compose project %s", p.Path, rec.Spec.Runtime.Docker.Project)
+		return nil, fault.User(fault.Invalid, "err.detail.docker.file_compose_project", map[string]string{"name": fmt.Sprint(p.Path), "project": fmt.Sprint(rec.Spec.Runtime.Docker.Project)}, "%s is not a file of compose project %s", p.Path, rec.Spec.Runtime.Docker.Project)
 	}
 	write, err := extStep(p.Name, api.ExtDockerComposeWrite, rec.Spec.Identity(), api.ExtComposeWriteParams{Name: p.Name, Path: p.Path, Text: p.Text})
 	if err != nil {
@@ -185,7 +185,7 @@ func (m *Module) composeSet(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return result(st, fmt.Sprintf("%s of service %s written; recorded as a new version (bring the project up again with docker compose to apply it)", p.Path, p.Name)), nil
+	return result(st, api.Result("result.service.compose_written", "path", p.Path, "name", p.Name)), nil
 }
 
 // composeFiles are the files of an observed compose project.

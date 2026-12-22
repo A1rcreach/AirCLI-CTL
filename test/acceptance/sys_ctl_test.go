@@ -4,7 +4,6 @@ package acceptance
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -17,7 +16,7 @@ import (
 func restartedAfterReceipt(t *testing.T, units spi.UnitObserver, unit string, before uint32, out result) {
 	t.Helper()
 	r := decode[api.Receipt](t, out)
-	if r.OpID == "" || r.Unit != unit || !strings.Contains(r.Message, "after this reply") {
+	if r.OpID == "" || r.Unit != unit || (r.Text.Key != "result.system.restart" && r.Text.Key != "result.system.rekey_sealed" && r.Text.Key != "result.system.rekey_promoted") {
 		t.Fatalf("receipt %+v", r)
 	}
 	for i := 0; i < 100; i++ {

@@ -58,12 +58,19 @@ func eligible(p Proc) bool {
 	return p.Exe != "" && inSession(p) && !interactive[p.Comm] && supervisor(p.Comm) == ""
 }
 
+// Reason is why a process cannot be adopted: a result.candidate.blocked.*
+// catalog key and its placeholders. An empty Key means it can.
+type Reason struct {
+	Key  string
+	Args map[string]string
+}
+
 // ProcessCandidate is one adoptable tree: its root, the root's
-// descendants (stopped with it) and why it cannot be adopted ("" = it can).
+// descendants (stopped with it) and why it cannot be adopted (empty Key = it can).
 type ProcessCandidate struct {
 	PID     uint32
 	Tree    []uint32
-	Blocked string
+	Blocked Reason
 }
 
 // ProcessCandidates lists the trees ps holds that could be adopted: the
@@ -85,26 +92,30 @@ func ProcessCandidates(ps []Proc) []ProcessCandidate {
 	return out
 }
 
-// ProcessBlocked says why pid cannot be adopted now ("" = it can).
-func ProcessBlocked(ps []Proc, pid uint32) string {
+// ProcessBlocked says why pid cannot be adopted now (empty Key = it can).
+func ProcessBlocked(ps []Proc, pid uint32) Reason {
 	by := index(ps)
 	p, ok := by[pid]
 	switch {
 	case !ok:
-		return fmt.Sprintf("process %d does not exist", pid)
+		return Reason{Key: "result.candidate.blocked.process_missing", Args: map[string]string{"pid": fmt.Sprint(pid)}}
 	case p.Exe == "":
-		return "a kernel thread"
+		return Reason{Key: "result.candidate.blocked.kernel"}
 	case !inSession(p):
-		return "it belongs to " + p.Unit + "; adopt that instead"
+		return Reason{Key: "result.candidate.blocked.unit", Args: map[string]string{"unit": p.Unit}}
 	case interactive[p.Comm]:
-		return p.Comm + " is an interactive program"
+		return Reason{Key: "result.candidate.blocked.interactive", Args: map[string]string{"comm": p.Comm}}
 	case supervisor(p.Comm) != "":
-		return p.Comm + " is a process manager"
+		return Reason{Key: "result.candidate.blocked.manager", Args: map[string]string{"comm": p.Comm}}
 	case p.Age < MinProcessAge:
-		return fmt.Sprintf("it has run for less than %s", MinProcessAge)
+		n := int64(MinProcessAge / time.Second)
+		if n == 0 {
+			n = 1
+		}
+		return Reason{Key: "result.candidate.blocked.young", Args: map[string]string{"age": fmt.Sprint(n)}}
 	}
 	if parent, ok := by[p.PPID]; ok && eligible(parent) {
-		return fmt.Sprintf("it is part of process %d's tree; adopt that", parent.PID)
+		return Reason{Key: "result.candidate.blocked.tree", Args: map[string]string{"pid": fmt.Sprint(parent.PID)}}
 	}
 	return managedBy(by, p)
 }
@@ -120,18 +131,18 @@ func index(ps []Proc) map[uint32]Proc {
 	return by
 }
 
-func managedBy(by map[uint32]Proc, p Proc) string {
+func managedBy(by map[uint32]Proc, p Proc) Reason {
 	for seen, q := 0, p; seen < 64; seen++ {
 		parent, ok := by[q.PPID]
 		if !ok || parent.PID == q.PID {
-			return ""
+			return Reason{}
 		}
 		if s := supervisor(parent.Comm); s != "" {
-			return "managed by " + s
+			return Reason{Key: "result.candidate.blocked.managed", Args: map[string]string{"manager": s}}
 		}
 		q = parent
 	}
-	return ""
+	return Reason{}
 }
 
 func tree(ps []Proc, root uint32) []uint32 {

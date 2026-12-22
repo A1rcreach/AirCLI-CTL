@@ -13,9 +13,10 @@ func TestExplainReasons(t *testing.T) {
 	svc := Resource{Kind: Service, Name: "web", Service: web}
 	bob := Subject{User: "bob", Roles: []string{"ops"}}
 	vs := []Version{{Role: "ops", Version: 4, Rules: []Rule{
-		{Ops: []string{"host_user.list"}},
-		{Ops: []string{"service.restart"}, Selector: ServiceSelector{Names: []string{"api"}}},
-		{Ops: []string{"service.start"}},
+		{Effect: EffectAllow, Ops: []string{"host_user.list"}},
+		{Effect: EffectAllow, Ops: []string{"service.restart"}, Selector: Selector{Attrs: map[string][]string{"name": {"api"}}}},
+		{Effect: EffectAllow, Ops: []string{"service.start"}},
+		{Effect: EffectDeny, Ops: []string{"service.start"}},
 	}}}
 	cases := []struct {
 		code string
@@ -36,10 +37,11 @@ func TestExplainReasons(t *testing.T) {
 		{ReasonServiceInfoUnavailable, Request{Subject: bob, Op: "service.start", Class: ServiceOp}},
 		{ReasonOutOfScope, Request{Subject: bob, Op: "service.restart", Class: ServiceOp, Resource: svc}},
 		{ReasonNoRule, Request{Subject: bob, Op: "service.stop", Class: ServiceOp, Resource: svc}},
+		{ReasonDenied, Request{Subject: bob, Op: "service.start", Class: ServiceOp, Resource: svc}},
 	}
 	seen := map[string]bool{}
 	for _, c := range cases {
-		d, trace := Evaluate(c.r, vs)
+		d, trace := Evaluate(c.r, RoleGrants(vs))
 		if d.ReasonCode != c.code || !slices.Contains(ReasonCodes, d.ReasonCode) {
 			t.Errorf("%s: reason %q (%s), want %q", c.r.Op, d.ReasonCode, d.Detail, c.code)
 		}

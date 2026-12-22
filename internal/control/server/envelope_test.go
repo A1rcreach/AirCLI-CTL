@@ -34,17 +34,17 @@ func TestEnvelopeRevision(t *testing.T) {
 	check("success", do(s, http.MethodGet, "/api/session", "", cookie), 200, true)
 	check("no token", do(s, http.MethodGet, "/api/session", "", nil), 401, false)
 	for code, status := range map[api.Code]int{api.CodeDenied: 403, api.CodeConflict: 409, api.CodeInternal: 500} {
-		d.err = &api.Error{Code: code, Message: "x"}
+		d.err = &api.Error{Code: code, Text: api.DetailOf(code)}
 		check(string(code), do(s, http.MethodGet, "/api/session", "", cookie), status, false)
 	}
 	d.err = nil
 	s.Bearer = func(context.Context, string, string, string) (module.Caller, error) {
-		return module.Caller{}, &api.Error{Code: api.CodeDenied, Message: "the session is not valid"}
+		return module.Caller{}, api.ErrorText(api.CodeDenied, api.Detail("err.detail.identity.session_invalid"), "the session is not valid")
 	}
 	check("revoked token", do(s, http.MethodGet, "/api/session", "", cookie), 401, false)
 	// identity.Bearer reports a fault kind, not an API error
 	s.Bearer = func(context.Context, string, string, string) (module.Caller, error) {
-		return module.Caller{}, fault.New(fault.Denied, "the session is not valid")
+		return module.Caller{}, fault.User(fault.Denied, "err.detail.http.session_valid", nil, "the session is not valid")
 	}
 	check("revoked session", do(s, http.MethodGet, "/api/session", "", cookie), 401, false)
 }

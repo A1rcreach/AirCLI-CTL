@@ -35,8 +35,8 @@ func TestAuthzRevisionMovesWithEveryAuthzChange(t *testing.T) {
 			t.Errorf("%s: revision %d -> %d", what, before, after)
 		}
 	}
-	step("role create", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "ops2", Rules: []api.RoleRule{{Ops: []string{"host_user.list"}}}}, true)
-	step("role edit", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "ops2", ExpectVersion: 1, Rules: []api.RoleRule{{Ops: []string{"group.list"}}}}, true)
+	step("role create", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "ops2", Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}}}}, true)
+	step("role edit", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "ops2", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"group.list"}}}}, true)
 	step("role rollback", api.OpAccessRoleRollback, api.AccessRoleRollbackParams{Name: "ops2", To: 1, ExpectVersion: 2}, true)
 	step("role add", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "carol", Role: "ops2"}, true)
 	step("role remove", api.OpIdentityAccountRoleRemove, api.AccountRoleParams{Name: "carol", Role: "ops2"}, true)
@@ -55,18 +55,18 @@ func TestRevokedStreamDisconnects(t *testing.T) {
 	installPlain(t, w, "web") // something for bob's stream to start with
 	_, _, done := w.Follow("bob", api.OpSystemEvents, api.EventsParams{Follow: true})
 	// an unrelated authorization change keeps the stream
-	w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "other", Rules: []api.RoleRule{{Ops: []string{"host_user.list"}}}}, nil)
+	w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "other", Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}}}}, nil)
 	select {
 	case err := <-done:
 		t.Fatalf("an unrelated change ended the stream: %v", err)
 	case <-time.After(300 * time.Millisecond):
 	}
 	r := roleShow(t, w, "member")
-	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: r.Role.Version, Rules: []api.RoleRule{{Ops: []string{"host_user.list"}}}}, nil)
+	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: r.Role.Version, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}}}}, nil)
 	w.Must("alice", api.OpServiceRestart, api.NameParams{Name: "web"}, nil) // the next event
 	select {
 	case err := <-done:
-		if err == nil || !strings.Contains(err.Error(), "AIR-DENIED") || !strings.Contains(err.Error(), "withdrawn") {
+		if err == nil || !strings.Contains(err.Error(), "AIR-DENIED") || !strings.Contains(err.Error(), "err.detail.access.permission_withdrawn") {
 			t.Fatalf("stream ended with %v", err)
 		}
 	case <-time.After(10 * time.Second):
@@ -105,7 +105,7 @@ func TestSessionHoldsNoPermissions(t *testing.T) {
 		t.Fatalf("a removed role still applied: %+v", r)
 	}
 	w.Must("alice", api.OpIdentityAccountDisable, api.NameParams{Name: "dora"}, nil)
-	if r := call(stale, api.OpHostUserList, api.Empty{}); r.Error == nil || !strings.Contains(r.Error.Message, "disabled") {
+	if r := call(stale, api.OpHostUserList, api.Empty{}); r.Error == nil || r.Error.Code != api.CodeDenied || r.Error.Text.Key != "err.detail.identity.account_disabled" || r.Error.Text.Args["name"] != "dora" {
 		t.Fatalf("a disabled account was allowed: %+v", r)
 	}
 }

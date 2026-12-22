@@ -29,7 +29,7 @@ func (m *Module) set(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if _, _, _, err := m.load(c.Ctx, p.Name); err == nil {
-		return nil, fault.New(fault.Conflict, "secret %s exists; use secret rotate", p.Name)
+		return nil, fault.User(fault.Conflict, "err.detail.secret.exists_use_secret_rotate", map[string]string{"secret": fmt.Sprint(p.Name)}, "secret %s exists; use secret rotate", p.Name)
 	} else if !errors.Is(err, fault.NotFound) {
 		return nil, err
 	}
@@ -43,7 +43,7 @@ func (m *Module) set(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return api.OpResult{OpID: st.OpID, Message: fmt.Sprintf("secret %s stored (version 1); reference it as %s", p.Name, secretref.Ref{Name: p.Name})}, nil
+	return api.OpResult{OpID: st.OpID, Text: api.Result("result.secret.stored", "name", p.Name, "ref", fmt.Sprint(secretref.Ref{Name: p.Name}))}, nil
 }
 
 // rotate implements secret.rotate: version v+1 becomes current; the old
@@ -92,8 +92,7 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 			Audience: dn.Audience{Kind: dn.Admins}}, "")
 	}
 	m.Redeliver.Wake()
-	msg := fmt.Sprintf("secret %s rotated to version %d; re-delivery to %s queued (each service keeps the old version until it runs on the new one); prune the old version with secret prune afterwards", p.Name, next, plural(len(services), "bound service"))
-	return api.OpResult{OpID: st.OpID, Message: msg}, nil
+	return api.OpResult{OpID: st.OpID, Text: api.Result("result.secret.rotated", "name", p.Name, "version", fmt.Sprint(next), "n", fmt.Sprint(len(services)))}, nil
 }
 
 // delete implements secret.delete: refused while a service references
@@ -105,7 +104,7 @@ func (m *Module) delete(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if len(binds) > 0 {
-		return nil, fault.New(fault.Conflict, "secret %s is referenced by %s; remove the credentials first", name, strings.Join(boundServices(binds), ", "))
+		return nil, fault.User(fault.Conflict, "err.detail.secret.secret_referenced_remove_credentials_first", map[string]string{"secret": fmt.Sprint(name), "value": fmt.Sprint(strings.Join(boundServices(binds), ", "))}, "secret %s is referenced by %s; remove the credentials first", name, strings.Join(boundServices(binds), ", "))
 	}
 	var steps []api.Step
 	for _, v := range vs {
@@ -117,7 +116,7 @@ func (m *Module) delete(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return api.OpResult{OpID: st.OpID, Message: "secret " + name + " deleted"}, nil
+	return api.OpResult{OpID: st.OpID, Text: api.Result("result.secret.deleted", "name", name)}, nil
 }
 
 // prune implements secret.prune: the retiring versions no binding
@@ -151,9 +150,9 @@ func (m *Module) prune(c *module.Call) (any, error) {
 	}
 	switch {
 	case len(gone) == 0 && len(kept) > 0:
-		return nil, fault.New(fault.Conflict, "secret %s: %s; re-deliver the current version first", name, strings.Join(kept, "; "))
+		return nil, fault.User(fault.Conflict, "err.detail.secret.secret_re_deliver_current_version_first", map[string]string{"secret": fmt.Sprint(name), "value": fmt.Sprint(strings.Join(kept, "; "))}, "secret %s: %s; re-deliver the current version first", name, strings.Join(kept, "; "))
 	case len(gone) == 0:
-		return api.OpResult{Message: "secret " + name + " has no retiring version"}, nil
+		return api.OpResult{Text: api.Result("result.secret.no_retiring", "name", name)}, nil
 	}
 	steps := make([]api.Step, 0, len(gone))
 	for _, v := range gone {
@@ -164,9 +163,9 @@ func (m *Module) prune(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	msg := fmt.Sprintf("secret %s: %s removed", name, plural(len(gone), "old version"))
+	text := api.Result("result.secret.pruned", "name", name, "n", fmt.Sprint(len(gone)))
 	if len(kept) > 0 {
-		msg += "; kept " + strings.Join(kept, "; ")
+		text = api.Result("result.secret.pruned_kept", "name", name, "n", fmt.Sprint(len(gone)), "kept", strings.Join(kept, "; "))
 	}
-	return api.OpResult{OpID: st.OpID, Message: msg}, nil
+	return api.OpResult{OpID: st.OpID, Text: text}, nil
 }

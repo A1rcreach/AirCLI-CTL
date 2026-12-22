@@ -43,7 +43,7 @@ var Layers = []Layer{
 	// text) and the syntax of secret references (pure leaves)
 	{"internal/validate", 0, 4, "L0 输入规则", []string{"internal/fault"}},
 	{"internal/secretref", 0, 5, "L0 秘密引用语法", []string{"internal/fault", "internal/validate"}},
-	{"internal/authkeys", 0, 6, "L0 公钥与 authorized_keys 语法", []string{"internal/validate", "internal/primitive/sha256hex"}},
+	{"internal/authkeys", 0, 6, "L0 公钥与 authorized_keys 语法", []string{"internal/fault", "internal/validate", "internal/primitive/sha256hex"}},
 	{"internal/sshdconf", 0, 7, "L0 sshd 托管项语法", []string{"internal/fault"}},
 	{"internal/trustpath", 0, 8, "L0 可信程序路径规则", nil},
 	// the one table of the runtimes services live in (kinds, origins and

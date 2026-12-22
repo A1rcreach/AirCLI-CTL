@@ -1,11 +1,13 @@
 package service
 
 import (
+	"fmt"
 	"path"
 	"slices"
 	"sort"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -150,11 +152,11 @@ func NeedsHome(origin Origin, runtime RuntimeKind) bool {
 func (r RuntimeSpec) validate() error {
 	t, ok := Traits(r.Kind)
 	if !ok {
-		return validate.Invalid("invalid runtime %q (%s)", r.Kind, strings.Join(runtimes.Kinds(), "|"))
+		return fault.User(fault.Invalid, "err.detail.service.invalid_runtime_q_s", map[string]string{"runtime": fmt.Sprint(r.Kind), "value": fmt.Sprint(strings.Join(runtimes.Kinds(), "|"))}, "invalid runtime %q (%s)", r.Kind, strings.Join(runtimes.Kinds(), "|"))
 	}
 	for _, o := range traits {
 		if o.set(r) != (o.Kind == r.Kind) {
-			return validate.Invalid("a %s service has its %s part only", r.Kind, r.Kind)
+			return fault.User(fault.Invalid, "err.detail.service.service_part", map[string]string{"runtime": fmt.Sprint(r.Kind), "part": fmt.Sprint(r.Kind)}, "a %s service has its %s part only", r.Kind, r.Kind)
 		}
 	}
 	return t.checkRef(r)
@@ -164,7 +166,7 @@ func checkDockerRef(r RuntimeSpec) error {
 	d := r.Docker
 	if d.Project != "" {
 		if d.Container != "" || d.ID != "" || d.Restart != "" || d.Created() {
-			return validate.Invalid("a compose project service names its project only")
+			return fault.User(fault.Invalid, "err.detail.service.compose_project_service_names_project", nil, "a compose project service names its project only")
 		}
 		return validate.ComposeProject(d.Project)
 	}
@@ -172,7 +174,7 @@ func checkDockerRef(r RuntimeSpec) error {
 		return err
 	}
 	if !restartPolicyRe.MatchString(d.Restart) {
-		return validate.Invalid("invalid restart policy %q (no|always|unless-stopped|on-failure[:N])", d.Restart)
+		return fault.User(fault.Invalid, "err.detail.service.invalid_restart_policy_always_unless_stopped", map[string]string{"policy": fmt.Sprint(d.Restart)}, "invalid restart policy %q (no|always|unless-stopped|on-failure[:N])", d.Restart)
 	}
 	if d.ID == "" {
 		return nil

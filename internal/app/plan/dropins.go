@@ -62,7 +62,7 @@ func dropIn(s api.Step) (api.UnitDropin, error) {
 	dec := json.NewDecoder(bytes.NewReader(s.Payload))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&p); err != nil {
-		return p, fmt.Errorf("payload: %w", err)
+		return p, fault.User(fault.Invalid, "err.detail.plan.payload", nil, "payload: %v", err)
 	}
 	return p, nil
 }
@@ -76,14 +76,14 @@ func (d *DropIns) Check(s api.Step) error {
 		return err
 	}
 	if path.Ext(s.Target) != ".service" {
-		return fmt.Errorf("drop-ins are only written for .service units")
+		return fault.User(fault.SafetyCheck, "err.detail.plan.dropin_service_only", nil, "drop-ins are only written for .service units")
 	}
 	if slices.Contains(d.Protected, s.Target) {
-		return fmt.Errorf("unit %s is protected", s.Target)
+		return fault.User(fault.SafetyCheck, "err.detail.plan.unit_protected", map[string]string{"unit": s.Target}, "unit %s is protected", s.Target)
 	}
 	if s.Intent == api.IntentUnitDropinRemove {
 		if len(s.Payload) != 0 {
-			return fmt.Errorf("%s takes no payload", s.Intent)
+			return fault.User(fault.Invalid, "err.detail.plan.intent_no_payload", map[string]string{"intent": string(s.Intent)}, "%s takes no payload", s.Intent)
 		}
 		return nil
 	}
@@ -111,7 +111,7 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 		digest = sha256hex.Sum(cur)
 	}
 	if digest != s.Expect {
-		return nil, fault.New(fault.Conflict, "drop-in of %s changed since the plan was made (sha256 %q, expected %q)", s.Target, short(digest), short(s.Expect))
+		return nil, fault.User(fault.Conflict, "err.detail.plan.drop_changed_since_plan_made_sha256", map[string]string{"unit": fmt.Sprint(s.Target), "digest": fmt.Sprint(short(digest)), "expected": fmt.Sprint(short(s.Expect))}, "drop-in of %s changed since the plan was made (sha256 %q, expected %q)", s.Target, short(digest), short(s.Expect))
 	}
 	var run machine.Run
 	var base bool
@@ -128,7 +128,7 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 		}
 		regName = reg.Name
 		if run, err = machine.CheckDropIn(p.Content, d.Root, slices.Contains(d.Privileged, reg.Name)); err != nil {
-			return nil, fault.New(fault.SafetyCheck, "drop-in of %s: %v", s.Target, err)
+			return nil, err
 		}
 		if err := d.floor(ctx, s.Target, reg, run); err != nil {
 			return nil, err
@@ -137,7 +137,7 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 			return nil, err
 		}
 		if err := d.UnitFiles.Verify(ctx, s.Target, fragment, []byte(p.Content)); err != nil {
-			return nil, fault.New(fault.Invalid, "drop-in of %s does not verify: %v", s.Target, err)
+			return nil, fault.User(fault.Invalid, "err.detail.plan.drop_in_of_does_not_verify", map[string]string{"unit": fmt.Sprint(s.Target)}, "drop-in of %s does not verify: %v", s.Target, err)
 		}
 	}
 	restore, err := op.BackupFile(file)
@@ -175,7 +175,7 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 		return nil, err
 	}
 	if st.LoadState != "loaded" {
-		return nil, fault.New(fault.ServiceFailed, "unit %s did not load (%s)", s.Target, st.LoadState)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.plan.unit_did_not_load", map[string]string{"unit": fmt.Sprint(s.Target), "value": fmt.Sprint(st.LoadState)}, "unit %s did not load (%s)", s.Target, st.LoadState)
 	}
 	return []machine.Owned{obj}, nil
 }
@@ -186,7 +186,7 @@ func (d *DropIns) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machin
 // directory.
 func (d *DropIns) floor(ctx context.Context, unit string, reg machine.Service, run machine.Run) error {
 	if run.User != reg.RunUser || (reg.RunGroup != "" && run.Group != reg.RunGroup) {
-		return fault.New(fault.SafetyCheck, "drop-in of %s runs as %s:%s, the registration says %s:%s", unit, run.User, run.Group, reg.RunUser, reg.RunGroup)
+		return fault.User(fault.SafetyCheck, "err.detail.plan.drop_runs_registration_says", map[string]string{"unit": fmt.Sprint(unit), "user": fmt.Sprint(run.User), "group": fmt.Sprint(run.Group), "want_user": fmt.Sprint(reg.RunUser), "want_group": fmt.Sprint(reg.RunGroup)}, "drop-in of %s runs as %s:%s, the registration says %s:%s", unit, run.User, run.Group, reg.RunUser, reg.RunGroup)
 	}
 	if !run.Exception(d.OpsUser, d.OpsGroup) {
 		return nil
@@ -196,7 +196,7 @@ func (d *DropIns) floor(ctx context.Context, unit string, reg machine.Service, r
 			continue
 		}
 		if err := d.Files.AssertSealedChain(prog); err != nil {
-			return fault.New(fault.SafetyCheck, "exception service %s: program is not sealed: %v", reg.Name, err)
+			return fault.User(fault.SafetyCheck, "err.detail.plan.exception_service_program_is_not_sealed", map[string]string{"service": fmt.Sprint(reg.Name)}, "exception service %s: program is not sealed: %v", reg.Name, err)
 		}
 	}
 	roots, err := d.Roots.Catalog(ctx)
@@ -212,7 +212,7 @@ func (d *DropIns) floor(ctx context.Context, unit string, reg machine.Service, r
 		return err
 	}
 	if fi.Mode&0o022 != 0 || fi.UID != 0 {
-		return fault.New(fault.SafetyCheck, "exception service %s: directory must be root-owned and not group/other writable (mode %o)", reg.Name, fi.Mode)
+		return fault.User(fault.SafetyCheck, "err.detail.plan.exception_service_directory_must_be_root", map[string]string{"service": fmt.Sprint(reg.Name), "mode": fmt.Sprint(fi.Mode)}, "exception service %s: directory must be root-owned and not group/other writable (mode %o)", reg.Name, fi.Mode)
 	}
 	return nil
 }
@@ -232,7 +232,7 @@ func (d *DropIns) registration(ctx context.Context, unit string) (machine.Servic
 			return r, nil
 		}
 	}
-	return machine.Service{}, fault.New(fault.SafetyCheck, "unit %s belongs to no registered service; register it in the same plan before its drop-in", unit)
+	return machine.Service{}, fault.User(fault.SafetyCheck, "err.detail.plan.unit_belongs_registered_service_register_same", map[string]string{"unit": fmt.Sprint(unit)}, "unit %s belongs to no registered service; register it in the same plan before its drop-in", unit)
 }
 
 // fragment is the unit file the drop-in extends ("" with base = airctl

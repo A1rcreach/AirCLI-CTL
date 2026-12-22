@@ -9,6 +9,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"runtime/debug"
 	"strings"
@@ -92,7 +93,10 @@ func (d *Dispatcher) describe(ctx context.Context, caller module.Caller, nodeID 
 	if err != nil {
 		return class, res, err
 	}
-	res.Service, res.Revision = facts.Service, facts.Revision
+	res.Service, res.Revision, res.AttrSets = facts.Service, facts.Revision, facts.AttrSets
+	if len(res.AttrSets) == 0 {
+		res.BindServiceAttrs()
+	}
 	return class, res, nil
 }
 
@@ -124,7 +128,7 @@ func (d *Dispatcher) target(ctx context.Context, caller module.Caller, nodeID st
 		return def.Class, res, err
 	}
 	if d.Daemon == nil {
-		return 0, policy.Resource{}, api.Errorf(api.CodeInvalid, "unknown operation %s", op)
+		return 0, policy.Resource{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(op)), fmt.Sprintf("unknown operation %s", op))
 	}
 	return d.describe(ctx, caller, nodeID, op, raw)
 }
@@ -143,7 +147,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		// a handler dispatching another request: two write transactions
 		// and nested audit records in one request, and a wait on itself;
 		// work of its own a request queues, and a loop runs it afterwards
-		fail(fault.New(fault.Internal, "request %s dispatched inside request %s", requestID, r.ID))
+		fail(fault.User(fault.Internal, "err.detail.host.request_dispatched_inside_request", map[string]string{"request": fmt.Sprint(requestID), "outer": fmt.Sprint(r.ID)}, "request %s dispatched inside request %s", requestID, r.ID))
 		return
 	}
 	spec, known := api.Ops[req.Op]
@@ -188,16 +192,16 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 	refuseProjection := func() {
 		intent.Decision = "invalid"
 		intent.Detail = "sensitive request projection unavailable"
-		decideErr = api.Errorf(api.CodeInternal, "sensitive operation %s has no valid redaction projection", req.Op)
+		decideErr = api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("sensitive operation %s has no valid redaction projection", req.Op))
 	}
 	switch {
 	case req.Op == api.OpSessionInput:
 		intent.Decision, intent.Rule, intent.ReasonCode, intent.Detail = "deny", "builtin/deny", "outside-session", "input outside a session"
-		decideErr = api.Errorf(api.CodeDenied, "%s outside a session: no session operation runs on this connection", req.Op)
+		decideErr = api.ErrorText(api.CodeDenied, api.Detail("err.detail.identity.outside_session", "op", fmt.Sprint(req.Op)), fmt.Sprintf("%s outside a session: no session operation runs on this connection", req.Op))
 	case !known:
-		intent.Decision, decideErr = "invalid", api.Errorf(api.CodeInvalid, "unknown operation %s", req.Op)
+		intent.Decision, decideErr = "invalid", api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(req.Op)), fmt.Sprintf("unknown operation %s", req.Op))
 	case web(caller.Via) && caller.User != "" && req.Contract != d.Contract:
-		intent.Decision, decideErr = "invalid", api.Errorf(api.CodeContract, "contract mismatch: the console was built for contract %q, this service speaks %q (reload the console)", req.Contract, d.Contract)
+		intent.Decision, decideErr = "invalid", api.ErrorText(api.CodeContract, api.Detail("err.detail.service.contract_mismatch", "console", fmt.Sprint(req.Contract), "service", fmt.Sprint(d.Contract)), fmt.Sprintf("contract mismatch: the console was built for contract %q, this service speaks %q (reload the console)", req.Contract, d.Contract))
 	default:
 		params = spec.New()
 		if err := api.DecodeStrict(req.Params, params); err != nil {
@@ -224,16 +228,16 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		intent.Decision = "allow"
 		switch {
 		case !dec.Allow:
-			intent.Decision, decideErr = "deny", api.Errorf(api.CodeDenied, "%s: %s", req.Op, dec.Detail)
+			intent.Decision, decideErr = "deny", denied(req.Op, caller.User, dec)
 		case caller.TokenScopes != nil && !caller.TokenScopes.Allows(string(req.Op), req.NodeID, res.Name):
-			intent.Decision, decideErr = "deny", api.Errorf(api.CodeDenied, "%s: api token scope denied", req.Op)
+			intent.Decision, decideErr = "deny", api.ErrorText(api.CodeDenied, api.Detail("err.detail.host.token_scope", "op", fmt.Sprint(req.Op)), fmt.Sprintf("%s: api token scope denied", req.Op))
 		// the read-only mode and the confirmation tiers bind requests of
 		// signed-in accounts; an entry's anonymous forms (login, logout,
 		// the OIDC token endpoint) are the user's explicit action already
 		case write && web(caller.Via) && caller.User != "" && d.WebReadOnly:
-			intent.Decision, decideErr = "deny", api.Errorf(api.CodeDenied, "%s: the web is read-only in this deployment", req.Op)
+			intent.Decision, decideErr = "deny", api.ErrorText(api.CodeDenied, api.Detail("err.detail.host.web_readonly", "op", fmt.Sprint(req.Op)), fmt.Sprintf("%s: the web is read-only in this deployment", req.Op))
 		case web(caller.Via) && caller.User != "" && req.Confirm != confirm:
-			intent.Decision, decideErr = "invalid", api.Errorf(api.CodeInvalid, "%s needs the %s confirmation on the web (confirm=%q)", req.Op, tier, confirm)
+			intent.Decision, decideErr = "invalid", api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.confirm_required", "op", fmt.Sprint(req.Op), "tier", fmt.Sprint(tier), "confirm", fmt.Sprint(confirm)), fmt.Sprintf("%s needs the %s confirmation on the web (confirm=%q)", req.Op, tier, confirm))
 		}
 		if decideErr == nil {
 			intent.Detail = dec.Detail
@@ -246,7 +250,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 				refuseProjection()
 			} else {
 				if _, err := d.Audit.Append(ctx, intent); err != nil {
-					fail(api.Errorf(api.CodeInternal, "audit unavailable: request refused"))
+					fail(api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "audit unavailable: request refused"))
 					return
 				}
 				d.run(ctx, caller, requestID, req, def, local, class, params, grant, intent, send)
@@ -259,7 +263,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 		refuseProjection()
 	}
 	if _, err := d.Audit.Append(ctx, intent); err != nil {
-		fail(api.Errorf(api.CodeInternal, "audit unavailable: request refused"))
+		fail(api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "audit unavailable: request refused"))
 		return
 	}
 	d.result(ctx, intent, "", "", 0, decideErr)
@@ -282,7 +286,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			return err
 		}
 		if !dec.Allow {
-			return api.Errorf(api.CodeDenied, "%s: the permission was withdrawn: %s", req.Op, dec.Detail)
+			return api.ErrorText(api.CodeDenied, api.Detail("err.detail.access.permission_withdrawn", "op", fmt.Sprint(req.Op)), fmt.Sprintf("%s: the permission was withdrawn: %s", req.Op, dec.Detail))
 		}
 		rev = dec.Revision
 		return nil
@@ -420,7 +424,7 @@ func (d *Dispatcher) safe(h module.Handler, c *module.Call) (res any, err error)
 				log = slog.Default()
 			}
 			log.Error("control plane handler panic", "panic", r, "request_id", c.RequestID, "stack", string(debug.Stack()))
-			err = fault.New(fault.Internal, "internal error in the control plane (see its journal log for this request)")
+			err = fault.User(fault.Internal, "err.detail.host.internal_error_control_plane_see_journal", nil, "internal error in the control plane (see its journal log for this request)")
 		}
 	}()
 	return h(c)
@@ -439,17 +443,39 @@ func (d *Dispatcher) result(ctx context.Context, intent audit.Record, outcome, d
 		// the real reason of a failure the caller is not told (a failed
 		// login) is recorded here only
 		r.Outcome, r.Code, r.ReasonCode = "error", string(module.Code(err)), fault.ReasonOf(err)
+		if r.Detail == "" {
+			r.Detail = err.Error()
+		} else {
+			r.Detail = r.Detail + ": " + err.Error()
+		}
 	}
 	if _, aerr := d.Audit.Append(context.WithoutCancel(ctx), r); aerr != nil {
-		return api.Errorf(api.CodeInternal, "the operation ran but its audit result could not be written")
+		return api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "the operation ran but its audit result could not be written")
 	}
 	return nil
+}
+
+// denied is the wire error of a refused decision. The English detail stays
+// in Error() for logs and audit.
+func denied(op api.Op, user string, dec policy.Decision) *api.Error {
+	text := api.Detail("err.detail.host.op_denied", "op", fmt.Sprint(op))
+	switch dec.ReasonCode {
+	case policy.ReasonAccountDisabled:
+		text = api.Detail("err.detail.identity.account_disabled", "name", user)
+	case policy.ReasonAccountDeleted:
+		text = api.Detail("err.detail.identity.account_deleted", "name", user)
+	case policy.ReasonAuthzUnavailable:
+		text = api.Detail("err.detail.host.authz_unavailable")
+	case policy.ReasonNoAccount:
+		text = api.Detail("err.detail.http.not_signed_in")
+	}
+	return api.ErrorText(api.CodeDenied, text, fmt.Sprintf("%s: %s", op, dec.Detail))
 }
 
 func reply(id, requestID string, res any) api.Response {
 	raw, err := json.Marshal(res)
 	if err != nil {
-		return api.Response{ID: id, Error: api.Errorf(api.CodeInternal, "encode result: %v", err), RequestID: requestID}
+		return api.Response{ID: id, Error: api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("encode result: %v", err)), RequestID: requestID}
 	}
 	return api.Response{ID: id, OK: true, Result: raw, RequestID: requestID}
 }

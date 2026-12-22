@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
@@ -32,21 +33,21 @@ var execUserRe = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_.-]{0,31}(:[a-zA-Z0
 
 func checkExec(s spi.ExecArgs) error {
 	if len(s.Cmd) == 0 || len(s.Cmd) > ExecMaxArgs {
-		return fault.New(fault.Invalid, "a command has 1 to %d arguments", ExecMaxArgs)
+		return fault.User(fault.Invalid, "err.detail.docker.command_1_arguments", map[string]string{"value": fmt.Sprint(ExecMaxArgs)}, "a command has 1 to %d arguments", ExecMaxArgs)
 	}
 	for _, a := range s.Cmd {
 		if len(a) > ExecMaxArg || strings.ContainsRune(a, 0) {
-			return fault.New(fault.Invalid, "a command argument has at most %d bytes and no NUL", ExecMaxArg)
+			return fault.User(fault.Invalid, "err.detail.docker.command_argument_most_bytes_nul", map[string]string{"most": fmt.Sprint(ExecMaxArg)}, "a command argument has at most %d bytes and no NUL", ExecMaxArg)
 		}
 	}
 	if s.Cmd[0] == "" {
-		return fault.New(fault.Invalid, "the command is empty")
+		return fault.User(fault.Invalid, "err.detail.docker.command_empty", nil, "the command is empty")
 	}
 	if s.User != "" && !execUserRe.MatchString(s.User) {
-		return fault.New(fault.Invalid, "invalid user %q (name or uid, optionally :group)", s.User)
+		return fault.User(fault.Invalid, "err.detail.docker.invalid_user_name_uid_optionally_group", map[string]string{"user": fmt.Sprint(s.User)}, "invalid user %q (name or uid, optionally :group)", s.User)
 	}
 	if s.Rows < 0 || s.Cols < 0 || s.Rows > ExecMaxSize || s.Cols > ExecMaxSize {
-		return fault.New(fault.Invalid, "a terminal is 1 to %d rows and columns", ExecMaxSize)
+		return fault.User(fault.Invalid, "err.detail.docker.terminal_1_rows_columns", map[string]string{"value": fmt.Sprint(ExecMaxSize)}, "a terminal is 1 to %d rows and columns", ExecMaxSize)
 	}
 	return nil
 }
@@ -56,7 +57,7 @@ func checkExec(s spi.ExecArgs) error {
 // stream (hijacked), then the terminal's size.
 func (b *Backend) Exec(ctx context.Context, r spi.Ref, s spi.ExecArgs) (spi.ExecStream, error) {
 	if isProject(&r) {
-		return nil, fault.New(fault.Unsupported, NotOneObject)
+		return nil, fault.User(fault.Unsupported, "err.detail.docker.compose_not_one_object", nil, "%s", NotOneObject)
 	}
 	c, err := containerOf(r)
 	if err != nil {
@@ -70,7 +71,7 @@ func (b *Backend) Exec(ctx context.Context, r spi.Ref, s spi.ExecArgs) (spi.Exec
 		return nil, err
 	}
 	if a.State.Status != "running" {
-		return nil, fault.New(fault.Conflict, "container %s is %s, not running", c.Name, a.State.Status)
+		return nil, fault.User(fault.Conflict, "err.detail.docker.container_is_not_running", map[string]string{"container": fmt.Sprint(c.Name), "value": fmt.Sprint(a.State.Status)}, "container %s is %s, not running", c.Name, a.State.Status)
 	}
 	var created struct {
 		ID string `json:"Id"`
@@ -153,10 +154,10 @@ func (x *execSession) CloseWrite() error { return x.rw.CloseWrite() }
 
 func (x *execSession) Resize(ctx context.Context, rows, cols int) error {
 	if !x.tty {
-		return fault.New(fault.Invalid, "the session has no terminal to resize")
+		return fault.User(fault.Invalid, "err.detail.docker.session_terminal_resize", nil, "the session has no terminal to resize")
 	}
 	if rows < 1 || cols < 1 || rows > ExecMaxSize || cols > ExecMaxSize {
-		return fault.New(fault.Invalid, "a terminal is 1 to %d rows and columns", ExecMaxSize)
+		return fault.User(fault.Invalid, "err.detail.docker.terminal_1_rows_columns", map[string]string{"value": fmt.Sprint(ExecMaxSize)}, "a terminal is 1 to %d rows and columns", ExecMaxSize)
 	}
 	return x.b.api().call(ctx, http.MethodPost, "/exec/"+x.id+"/resize?h="+strconv.Itoa(rows)+"&w="+strconv.Itoa(cols), nil, nil, ActTimeout, 64<<10, nil)
 }

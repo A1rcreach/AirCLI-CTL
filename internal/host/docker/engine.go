@@ -80,13 +80,13 @@ func (e *engine) transport(err error) error {
 	e.mu.Unlock()
 	switch {
 	case errors.Is(err, syscall.EACCES), errors.Is(err, syscall.EPERM):
-		return fault.New(fault.ServiceFailed, "docker engine: permission denied on %s", e.socket)
+		return fault.User(fault.ServiceFailed, "err.detail.docker.engine_permission_denied_on", map[string]string{"value": fmt.Sprint(e.socket)}, "docker engine: permission denied on %s", e.socket)
 	case errors.Is(err, syscall.ENOENT):
-		return fault.New(fault.ServiceFailed, "docker engine: no socket at %s", e.socket)
+		return fault.User(fault.ServiceFailed, "err.detail.docker.engine_no_socket_at", map[string]string{"value": fmt.Sprint(e.socket)}, "docker engine: no socket at %s", e.socket)
 	case errors.Is(err, syscall.ECONNREFUSED):
-		return fault.New(fault.ServiceFailed, "docker engine: nothing listens on %s", e.socket)
+		return fault.User(fault.ServiceFailed, "err.detail.docker.engine_nothing_listens_on", map[string]string{"value": fmt.Sprint(e.socket)}, "docker engine: nothing listens on %s", e.socket)
 	}
-	return fault.New(fault.ServiceFailed, "docker engine: %v", err)
+	return fault.User(fault.ServiceFailed, "err.detail.docker.engine", map[string]string{"detail": err.Error()}, "docker engine: %v", err)
 }
 
 // ping is GET /_ping (unversioned).
@@ -111,7 +111,7 @@ func (e *engine) version(ctx context.Context) (versionInfo, string, error) {
 		return v, "", err
 	}
 	if err := json.Unmarshal(res.Body, &v); err != nil {
-		return v, "", fault.New(fault.ServiceFailed, "docker engine: unreadable /version: %v", err)
+		return v, "", fault.User(fault.ServiceFailed, "err.detail.docker.engine_unreadable_version", map[string]string{"detail": err.Error()}, "docker engine: unreadable /version: %v", err)
 	}
 	base := MinAPI
 	if v.flavor() == FlavorPodman {
@@ -130,17 +130,17 @@ func negotiate(api, min, base string) (string, error) {
 	target := base
 	if min != "" {
 		if _, ok := parseAPI(min); !ok {
-			return "", fault.New(fault.ServiceFailed, "docker engine: unreadable MinAPIVersion %q", min)
+			return "", fault.User(fault.ServiceFailed, "err.detail.docker.engine_unreadable_minapiversion", map[string]string{"minapiversion": fmt.Sprint(min)}, "docker engine: unreadable MinAPIVersion %q", min)
 		}
 		if older(target, min) {
 			target = min
 		}
 	}
 	if _, ok := parseAPI(api); !ok {
-		return "", fault.New(fault.ServiceFailed, "docker engine: unreadable ApiVersion %q", api)
+		return "", fault.User(fault.ServiceFailed, "err.detail.docker.engine_unreadable_apiversion", map[string]string{"apiversion": fmt.Sprint(api)}, "docker engine: unreadable ApiVersion %q", api)
 	}
 	if older(api, target) {
-		return "", fault.New(fault.ServiceFailed, "docker engine API %s is older than API %s AirCreach needs", api, target)
+		return "", fault.User(fault.ServiceFailed, "err.detail.docker.docker_engine_api_older_api_aircreach", map[string]string{"api": fmt.Sprint(api), "need": fmt.Sprint(target)}, "docker engine API %s is older than API %s AirCreach needs", api, target)
 	}
 	return target, nil
 }
@@ -226,10 +226,10 @@ func (e *engine) call(ctx context.Context, method, path string, header http.Head
 		return nil
 	}
 	if res.Cut {
-		return fault.New(fault.ServiceFailed, "docker engine: the answer to %s is larger than %d bytes", path, limit)
+		return fault.User(fault.ServiceFailed, "err.detail.docker.docker_engine_answer_larger_bytes", map[string]string{"path": fmt.Sprint(path), "max": fmt.Sprint(limit)}, "docker engine: the answer to %s is larger than %d bytes", path, limit)
 	}
 	if err := json.Unmarshal(res.Body, out); err != nil {
-		return fault.New(fault.ServiceFailed, "docker engine: unreadable answer to %s: %v", path, err)
+		return fault.User(fault.ServiceFailed, "err.detail.docker.engine_unreadable_answer_to", map[string]string{"path": fmt.Sprint(path), "detail": err.Error()}, "docker engine: unreadable answer to %s: %v", path, err)
 	}
 	return nil
 }
@@ -248,9 +248,9 @@ func status(code int, body []byte) error {
 		msg = http.StatusText(code)
 	}
 	if code == http.StatusNotFound {
-		return fault.New(fault.NotFound, "docker engine: %s", msg)
+		return fault.User(fault.NotFound, "err.detail.docker.engine", map[string]string{"detail": fmt.Sprint(msg)}, "docker engine: %s", msg)
 	}
-	return fault.New(fault.ServiceFailed, "docker engine: %d %s", code, msg)
+	return fault.User(fault.ServiceFailed, "err.detail.docker.engine", map[string]string{"detail": fmt.Sprintf("%d %s", code, msg)}, "docker engine: %d %s", code, msg)
 }
 
 // upload sends a versioned PUT whose body is a tar archive read as it

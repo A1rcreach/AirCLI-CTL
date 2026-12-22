@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"path"
 	"slices"
 	"strconv"
@@ -77,7 +78,7 @@ func ObjectRef(key string) (api.DockerRef, error) {
 	case ok:
 		return api.DockerRef{Name: name}, validate.ContainerName(name)
 	}
-	return api.DockerRef{}, fault.New(fault.Invalid, "invalid object %q (compose/<project> or container/<name>)", key)
+	return api.DockerRef{}, fault.User(fault.Invalid, "err.detail.service.invalid_object_compose_project_container_name", map[string]string{"object": fmt.Sprint(key)}, "invalid object %q (compose/<project> or container/<name>)", key)
 }
 
 // Resolve finds the object ref names (a compose project when it names
@@ -99,7 +100,7 @@ func (a Adopter) resolve(ctx context.Context, all api.CandidatesResult, ref api.
 			return x.Source == "compose" && x.Ref.Docker != nil && x.Ref.Docker.Project == ref.Project
 		})
 		if i < 0 {
-			return DockerObject{}, fault.New(fault.NotFound, "no compose project %s (no container carries its label; is the docker runtime ready?)", ref.Project)
+			return DockerObject{}, fault.User(fault.NotFound, "err.detail.service.no_compose_project_no_container_carries", map[string]string{"project": fmt.Sprint(ref.Project)}, "no compose project %s (no container carries its label; is the docker runtime ready?)", ref.Project)
 		}
 		cand := all.Candidates[i]
 		o, err := a.m.Machine.Object(ctx, api.StateObjectParams{Ref: cand.Ref})
@@ -107,7 +108,7 @@ func (a Adopter) resolve(ctx context.Context, all api.CandidatesResult, ref api.
 			return DockerObject{}, err
 		}
 		if !o.Present || o.Native.Compose == nil {
-			return DockerObject{}, fault.New(fault.Conflict, "compose project %s is gone (%s %s)", ref.Project, o.Phase, o.Reason)
+			return DockerObject{}, fault.User(fault.Conflict, "err.detail.service.compose_project_is_gone", map[string]string{"project": ref.Project, "value": o.Phase}, "compose project %s is gone (%s %s)", ref.Project, o.Phase, o.Reason.Key)
 		}
 		return DockerObject{Spec: svc.DockerSpec{Project: ref.Project}, Obs: o, Cand: cand, Anchors: anchors(cand)}, nil
 	}
@@ -118,7 +119,7 @@ func (a Adopter) resolve(ctx context.Context, all api.CandidatesResult, ref api.
 		return x.Source == "container" && x.Ref.Docker != nil && x.Ref.Docker.Name == ref.Name
 	})
 	if i < 0 {
-		return DockerObject{}, fault.New(fault.NotFound, "no container named %s (is the docker runtime ready? see runtime list)", ref.Name)
+		return DockerObject{}, fault.User(fault.NotFound, "err.detail.service.container_named_docker_runtime_ready_see", map[string]string{"named": fmt.Sprint(ref.Name)}, "no container named %s (is the docker runtime ready? see runtime list)", ref.Name)
 	}
 	cand := all.Candidates[i]
 	o, err := a.m.Machine.Object(ctx, api.StateObjectParams{Ref: cand.Ref})
@@ -126,10 +127,10 @@ func (a Adopter) resolve(ctx context.Context, all api.CandidatesResult, ref api.
 		return DockerObject{}, err
 	}
 	if !o.Present || o.Native.Docker == nil {
-		return DockerObject{}, fault.New(fault.Conflict, "container %s is gone (%s %s)", ref.Name, o.Phase, o.Reason)
+		return DockerObject{}, fault.User(fault.Conflict, "err.detail.service.container_is_gone", map[string]string{"container": ref.Name, "value": o.Phase}, "container %s is gone (%s %s)", ref.Name, o.Phase, o.Reason.Key)
 	}
 	if ref.ID != "" && ref.ID != cand.Ref.Docker.ID {
-		return DockerObject{}, fault.New(fault.Conflict, "container %s is %s now, not %s", ref.Name, cand.Ref.Docker.ID, ref.ID)
+		return DockerObject{}, fault.User(fault.Conflict, "err.detail.service.container_is_now_not", map[string]string{"container": fmt.Sprint(ref.Name), "id": fmt.Sprint(cand.Ref.Docker.ID), "want": fmt.Sprint(ref.ID)}, "container %s is %s now, not %s", ref.Name, cand.Ref.Docker.ID, ref.ID)
 	}
 	ds := svc.DockerSpec{Container: ref.Name, ID: cand.Ref.Docker.ID, Restart: o.Native.Docker.Restart}
 	return DockerObject{Spec: ds, Obs: o, Cand: cand, Anchors: anchors(cand)}, nil
@@ -178,10 +179,10 @@ func (a Adopter) Exclusive(ctx context.Context, o DockerObject, self string) err
 				if r.Name() == who && r.Collectable() {
 					// a discovered registration is taken over under its own
 					// name (adopting it pins it), never claimed twice
-					return fault.New(fault.Conflict, "%s %s service %s, which discovery registered: adopt it as %s to take it over", o.Label(), why, who, who)
+					return fault.User(fault.Conflict, "err.detail.service.which_discovery_registered_adopt", map[string]string{"name": fmt.Sprint(o.Label()), "origin": fmt.Sprint(why), "service": fmt.Sprint(who), "as": fmt.Sprint(who)}, "%s %s service %s, which discovery registered: adopt it as %s to take it over", o.Label(), why, who, who)
 				}
 			}
-			return fault.New(fault.Conflict, "%s %s service %s", o.Label(), why, who)
+			return fault.User(fault.Conflict, "err.detail.service.service", map[string]string{"service": fmt.Sprint(o.Label())}, "%s %s service %s", o.Label(), why, who)
 		}
 		return nil
 	})
@@ -254,7 +255,7 @@ type Binding struct {
 // observed state as desired; nothing on the machine changes.
 func (a Adopter) Bind(ctx context.Context, o DockerObject, b Binding) (svc.Record, error) {
 	if reserved(b.Name) {
-		return svc.Record{}, fault.New(fault.Invalid, "service names starting with airctl are reserved")
+		return svc.Record{}, fault.User(fault.Invalid, "err.detail.service.service_names_starting_airctl_reserved", nil, "service names starting with airctl are reserved")
 	}
 	next := svc.Record{Origin: b.Origin, Auto: b.Auto, Pinned: b.Pinned, Monitor: b.Monitor,
 		Spec: svc.Spec{Name: b.Name, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeDocker}}}

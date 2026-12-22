@@ -101,7 +101,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !slices.Contains(s.AllowedHosts, r.Host) {
-		s.fail(w, r, http.StatusForbidden, api.CodeDenied, "wrong host", "")
+		s.fail(w, r, http.StatusForbidden, api.CodeDenied, api.Detail("err.detail.http.wrong_host"), "")
 		return
 	}
 	if s.ssoRoute(w, r) || s.telemetryStreamRoute(w, r) {
@@ -110,7 +110,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method == http.MethodPost {
 		ct, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
 		if r.Header.Get(RequestHeader) != "1" || err != nil || ct != "application/json" {
-			s.fail(w, r, http.StatusForbidden, api.CodeDenied, "missing request header", "")
+			s.fail(w, r, http.StatusForbidden, api.CodeDenied, api.Detail("err.detail.http.missing_request_header"), "")
 			return
 		}
 	}
@@ -131,7 +131,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		op := api.Op(strings.TrimPrefix(r.URL.Path, "/api/op/"))
 		spec, ok := api.Ops[op]
 		if !ok || spec.Stream || op == api.OpIdentityLogin || op == api.OpIdentityLogout || op == api.OpNodeJoin {
-			s.fail(w, r, http.StatusNotFound, api.CodeNotFound, "unknown operation", "")
+			s.fail(w, r, http.StatusNotFound, api.CodeNotFound, api.Detail("err.detail.http.unknown_http_op"), "")
 			return
 		}
 		body, ok := s.readBody(w, r)
@@ -139,11 +139,11 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			s.forward(w, r, op, body)
 		}
 	case strings.HasPrefix(r.URL.Path, "/api/"):
-		s.fail(w, r, http.StatusNotFound, api.CodeNotFound, "not found", "")
+		s.fail(w, r, http.StatusNotFound, api.CodeNotFound, api.Detail("err.detail.http.unknown_http_op"), "")
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
 		s.static(w, r)
 	default:
-		s.fail(w, r, http.StatusNotFound, api.CodeNotFound, "not found", "")
+		s.fail(w, r, http.StatusNotFound, api.CodeNotFound, api.Detail("err.detail.http.unknown_http_op"), "")
 	}
 }
 
@@ -198,7 +198,7 @@ func etagMatch(header, tag string) bool {
 func (s *Server) readBody(w http.ResponseWriter, r *http.Request) (json.RawMessage, bool) {
 	body, err := io.ReadAll(io.LimitReader(r.Body, MaxBody+1))
 	if err != nil || len(body) > MaxBody || !json.Valid(body) {
-		s.fail(w, r, http.StatusBadRequest, api.CodeInvalid, "bad request body", "")
+		s.fail(w, r, http.StatusBadRequest, api.CodeInvalid, api.Detail("err.detail.http.bad_body"), "")
 		return nil, false
 	}
 	return body, true
@@ -253,7 +253,7 @@ func credential(r *http.Request) (string, string) {
 func (s *Server) caller(w http.ResponseWriter, r *http.Request) (module.Caller, bool) {
 	token, via := credential(r)
 	if token == "" {
-		s.fail(w, r, http.StatusUnauthorized, api.CodeDenied, "not signed in", "")
+		s.fail(w, r, http.StatusUnauthorized, api.CodeDenied, api.Detail("err.detail.http.not_signed_in"), "")
 		return module.Caller{}, false
 	}
 	caller, err := s.Bearer(r.Context(), token, did.CTLService, via)
@@ -315,22 +315,26 @@ var statuses = map[api.Code]int{
 }
 
 // mapError turns an error (an API error or a fault kind) into status,
-// code, message and request id.
-// Internal errors show only the request id (details stay in the journal).
-func mapError(err error) (int, api.Code, string, string) {
+// code, user text and request id.
+// Internal errors carry err.detail.internal (the diagnostic stays in the journal).
+func mapError(err error) (int, api.Code, api.Text, string) {
 	rid := ""
 	if m := requestIDRe.FindStringSubmatch(err.Error()); m != nil {
 		rid = m[1]
 	}
 	ae := module.APIError(err)
 	if ae.Code == api.CodeInternal {
-		return http.StatusInternalServerError, api.CodeInternal, "internal error (the journal has its details under the request id)", rid
+		return http.StatusInternalServerError, api.CodeInternal, api.DetailOf(api.CodeInternal), rid
 	}
 	status, ok := statuses[ae.Code]
 	if !ok {
 		status = http.StatusInternalServerError
 	}
-	return status, ae.Code, ae.Message, rid
+	text := ae.Text
+	if text.Key == "" {
+		text = api.DetailOf(ae.Code)
+	}
+	return status, ae.Code, text, rid
 }
 
 // revision is the authorization revision every envelope carries: the
@@ -354,11 +358,11 @@ func (s *Server) result(w http.ResponseWriter, r *http.Request, v any) {
 }
 
 // fail writes an error envelope: the stable code (api.Codes; a client
-// branches on it, never on the message), the message and the request id.
-func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, code api.Code, msg, rid string) {
+// branches on it, never on the text), the catalog text and the request id.
+func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, code api.Code, text api.Text, rid string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]string{"code": string(code), "message": msg, "request_id": rid}, "authz_revision": s.revision(r)})
+	_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"code": string(code), "text": text, "request_id": rid}, "authz_revision": s.revision(r)})
 }
 
 // acmeChallenge answers the ACME server's HTTP-01 validation for any
@@ -366,12 +370,12 @@ func (s *Server) fail(w http.ResponseWriter, r *http.Request, status int, code a
 // in progress, 404 for anything else. No session, no other interface.
 func (s *Server) acmeChallenge(w http.ResponseWriter, r *http.Request, token string) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead || token == "" || strings.Contains(token, "/") || s.Challenge == nil {
-		s.fail(w, r, http.StatusNotFound, api.CodeNotFound, "not found", "")
+		s.fail(w, r, http.StatusNotFound, api.CodeNotFound, api.DetailOf(api.CodeNotFound), "")
 		return
 	}
 	ka, ok := s.Challenge(token)
 	if !ok {
-		s.fail(w, r, http.StatusNotFound, api.CodeNotFound, "not found", "")
+		s.fail(w, r, http.StatusNotFound, api.CodeNotFound, api.DetailOf(api.CodeNotFound), "")
 		return
 	}
 	w.Header().Set("Content-Type", "text/plain")

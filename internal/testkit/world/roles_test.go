@@ -113,8 +113,8 @@ func TestSelfOpNeverPermitted(t *testing.T) {
 	w := New(t)
 	_ = w.As("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "r"}, nil)
 	for _, op := range []string{"identity.whoami", "notify.list", "access.explain", "identity.totp.begin"} {
-		err := w.As("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "r", ExpectVersion: 1, Rules: []api.RoleRule{{Ops: []string{op}}}}, nil)
-		if Code(err) != api.CodeInvalid || !strings.Contains(err.Error(), "never part of a role") {
+		err := w.As("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "r", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{op}}}}, nil)
+		if Code(err) != api.CodeInvalid || !strings.Contains(err.Error(), "err.detail.access.role_self_operation") {
 			t.Errorf("%s: %v", op, err)
 		}
 	}
@@ -131,7 +131,7 @@ func TestAdminImmutable(t *testing.T) {
 		if err := w.As(as, api.OpAccessRoleDelete, api.NameParams{Name: "admin"}, nil); Code(err) != api.CodeInvalid {
 			t.Errorf("%s deleted admin: %v", as, err)
 		}
-		if err := w.As(as, api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "admin", ExpectVersion: 1, Rules: []api.RoleRule{{Ops: []string{"service.stop"}}}}, nil); Code(err) != api.CodeInvalid {
+		if err := w.As(as, api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "admin", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"service.stop"}}}}, nil); Code(err) != api.CodeInvalid {
 			t.Errorf("%s added a rule to admin: %v", as, err)
 		}
 		if err := w.As(as, api.OpAccessRoleRollback, api.AccessRoleRollbackParams{Name: "admin", To: 1, ExpectVersion: 2}, nil); Code(err) != api.CodeInvalid {

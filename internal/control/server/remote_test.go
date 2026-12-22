@@ -47,7 +47,7 @@ func TestRemoteEntry(t *testing.T) {
 	r := &Remote{Admission: gate{revoked: revoked}, NewID: func() string { return "rid" }, Log: slog.New(slog.NewTextHandler(io.Discard, nil)),
 		Bearer: func(_ context.Context, token, delegate, via string) (module.Caller, error) {
 			if token != "good" {
-				return module.Caller{}, api.Errorf(api.CodeDenied, "the session is not valid")
+				return module.Caller{}, api.ErrorText(api.CodeDenied, api.Detail("err.detail.identity.session_invalid"), "the session is not valid")
 			}
 			return module.Caller{User: "alice", Delegate: delegate, Via: via}, nil
 		},

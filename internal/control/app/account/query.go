@@ -1,6 +1,7 @@
 package account
 
 import (
+	"fmt"
 	"slices"
 	"sort"
 
@@ -46,7 +47,7 @@ func loginUser(u api.HostUserFact, ops string) bool {
 func (m *Module) userList(c *module.Call) (any, error) {
 	p := c.Params.(*api.UserListParams)
 	if p.Kind != "" && !validate.UserKind(p.Kind) {
-		return nil, fault.New(fault.Invalid, "kind must be human, bot or system")
+		return nil, fault.User(fault.Invalid, "err.detail.identity.kind_human_bot_system", nil, "kind must be human, bot or system")
 	}
 	recs, err := m.records(c)
 	if err != nil {
@@ -86,7 +87,7 @@ func (m *Module) userShow(c *module.Call) (any, error) {
 	}
 	u, ok := f.users[name]
 	if !ok {
-		return nil, fault.New(fault.NotFound, "user %s does not exist", name)
+		return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "user", "name": fmt.Sprint(name)}, "user %s does not exist", name)
 	}
 	recs, err := m.records(c)
 	if err != nil {

@@ -147,13 +147,14 @@ type Observed struct {
 
 // Drift is one difference between desired and observed state.
 type Drift struct {
-	Field    string `json:"field"`
-	Expected string `json:"expected"`
-	Actual   string `json:"actual"`
-	Action   string `json:"action"`
-	Risk     string `json:"risk"`
-	Permit   string `json:"permit"`
-	Blocked  string `json:"blocked,omitempty"`
+	Field        string `json:"field"`
+	Expected     string `json:"expected"`
+	Actual       string `json:"actual"`
+	Action       string `json:"action"`
+	Risk         string `json:"risk"`
+	Permit       string `json:"permit"`
+	Blocked      string `json:"blocked,omitempty"`
+	BlockedField string `json:"blocked_field,omitempty"`
 }
 
 func transitional(active string) bool {
@@ -360,7 +361,7 @@ func decide(t Target, ds []Drift) []Drift {
 	for i := range ds {
 		d := &ds[i]
 		if high != "" && (d.Action == ActStart || d.Action == ActEnable) {
-			d.Blocked = "high-risk drift in " + high
+			d.Blocked, d.BlockedField = "result.drift.high_risk", high
 		}
 		d.Permit = Permit(t, *d)
 	}

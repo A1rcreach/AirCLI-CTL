@@ -46,12 +46,12 @@ func (m *Module) ReportRestoreConfirm(ctx context.Context, jobID, service, archi
 	}
 	if mode == dn.HubOn {
 		if nodeID == "" {
-			return fault.New(fault.Conflict, "hub local node_id missing; cannot report restore confirm")
+			return fault.User(fault.Conflict, "err.detail.node.hub_local_node_id_missing_report", nil, "hub local node_id missing; cannot report restore confirm")
 		}
 		pending.NodeID = nodeID
 	} else {
 		if nodeID == "" {
-			return fault.New(fault.Conflict, "not enrolled; cannot report restore confirm")
+			return fault.User(fault.Conflict, "err.detail.node.not_enrolled_cannot_report_restore_confirm", nil, "not enrolled; cannot report restore confirm")
 		}
 		pending.NodeID = nodeID
 	}
@@ -103,14 +103,14 @@ func (m *Module) deliverConfirm(ctx context.Context, p dn.PendingRestoreConfirm,
 			}
 			reportNode := j.TargetNodeID
 			if p.NodeID != "" && p.NodeID != j.TargetNodeID {
-				return fault.New(fault.Denied, "local node is not the restore target")
+				return fault.User(fault.Denied, "err.detail.node.local_node_restore_target", nil, "local node is not the restore target")
 			}
 			st, err := r.HubGet()
 			if err != nil {
 				return err
 			}
 			if st.NodeID != "" && st.NodeID != j.TargetNodeID {
-				return fault.New(fault.Denied, "local node is not the restore target")
+				return fault.User(fault.Denied, "err.detail.node.local_node_restore_target", nil, "local node is not the restore target")
 			}
 			rep := &api.NodeWorkReportParams{NodeID: reportNode, WorkID: workID(p.JobID, "confirm", reportNode), OK: p.OK, Error: p.Error}
 			return m.onRestoreConfirmReport(r, j, rep, m.now())
@@ -129,7 +129,7 @@ func (m *Module) deliverConfirm(ctx context.Context, p dn.PendingRestoreConfirm,
 
 func (m *Module) sendWorkReport(ctx context.Context, rep api.NodeWorkReportParams) error {
 	if m.OutboundDial == nil {
-		return fault.New(fault.Conflict, "outbound dial not configured")
+		return fault.User(fault.Conflict, "err.detail.node.outbound_dial_not_configured", nil, "outbound dial not configured")
 	}
 	var endpoint, ca, cert, key string
 	if err := m.Store.Read(ctx, func(r Repo) error {
@@ -138,7 +138,7 @@ func (m *Module) sendWorkReport(ctx context.Context, rep api.NodeWorkReportParam
 			return err
 		}
 		if st.HubEndpoint == "" || st.CACertPEM == "" || st.NodeCertPEM == "" || st.NodeKeyPEM == "" {
-			return fault.New(fault.Conflict, "spoke not enrolled")
+			return fault.User(fault.Conflict, "err.detail.node.spoke_not_enrolled", nil, "spoke not enrolled")
 		}
 		endpoint, ca, cert, key = st.HubEndpoint, st.CACertPEM, st.NodeCertPEM, st.NodeKeyPEM
 		return nil

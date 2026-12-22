@@ -6,12 +6,12 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
-	"fmt"
 	"net"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/platsign"
 )
 
@@ -142,7 +142,7 @@ func (s *SpokeLoop) sessionOnce(ctx context.Context) error {
 
 	if st.mode == dn.HubOn {
 		if st.nodeID == "" {
-			return fmt.Errorf("hub local node_id missing")
+			return fault.User(fault.Internal, "err.detail.node.hub_node_id_missing", nil, "hub local node_id missing")
 		}
 		lt := NewInprocTunnel(ctx, st.nodeID, s.Module)
 		s.Module.Registry().Register(st.nodeID, lt)
@@ -154,7 +154,7 @@ func (s *SpokeLoop) sessionOnce(ctx context.Context) error {
 	}
 
 	if st.nodeID == "" || st.endpoint == "" || st.cert == "" || st.key == "" || st.ca == "" {
-		return fmt.Errorf("spoke not enrolled")
+		return fault.User(fault.Invalid, "err.detail.node.spoke_not_enrolled", nil, "spoke not enrolled")
 	}
 	peer, err := s.Dial(ctx, st.endpoint, st.ca, st.cert, st.key)
 	if err != nil {
@@ -230,7 +230,7 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 		}
 		if hb.Desired != nil {
 			if hubPub == nil {
-				return fmt.Errorf("hub signing public key unavailable")
+				return fault.User(fault.Internal, "err.detail.node.hub_signing_key", nil, "hub signing public key unavailable")
 			}
 			gen, err := s.Module.ApplyDesired(sctx, nodeID, *hb.Desired, hubPub, appliedGen)
 			ack := api.NodeDesiredAckParams{NodeID: nodeID, Generation: hb.Desired.Generation, OK: err == nil}
@@ -335,7 +335,7 @@ func (s *SpokeLoop) rotateLeafCert(ctx context.Context, mp MuxPeer) error {
 func publicFromCAPEM(caPEM string) (ed25519.PublicKey, error) {
 	block, _ := pem.Decode([]byte(caPEM))
 	if block == nil {
-		return nil, fmt.Errorf("bad ca pem")
+		return nil, fault.User(fault.Invalid, "err.detail.node.bad_ca_pem", nil, "bad ca pem")
 	}
 	cert, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
@@ -343,7 +343,7 @@ func publicFromCAPEM(caPEM string) (ed25519.PublicKey, error) {
 	}
 	pub, ok := cert.PublicKey.(ed25519.PublicKey)
 	if !ok {
-		return nil, fmt.Errorf("ca not ed25519")
+		return nil, fault.User(fault.Invalid, "err.detail.node.ca_not_ed25519", nil, "ca not ed25519")
 	}
 	return pub, nil
 }

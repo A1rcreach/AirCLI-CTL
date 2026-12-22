@@ -4,7 +4,6 @@ import (
 	"crypto/tls"
 	"encoding/pem"
 	"errors"
-	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -44,7 +43,7 @@ func defaultSessionFile() string {
 // its name (api.RemoteServerName) against the CA in the certificate file.
 func (r remote) dial() (*apiclient.Client, error) {
 	if r.certFile == "" || r.certKeyFile == "" {
-		return nil, usagef("--remote needs --remote-cert and --remote-cert-key (or AIRCTL_REMOTE_CERT and AIRCTL_REMOTE_CERT_KEY)")
+		return nil, usagek("cli.usage.remote_cert", nil)
 	}
 	return r.dialTLS()
 }
@@ -87,7 +86,7 @@ func (e *env) connect(op api.Op, withToken bool) (*apiclient.Client, apiclient.E
 		env.Token = e.remote.token()
 		if env.Token == "" && c != nil {
 			c.Close()
-			return nil, env, usagef("not signed in on %s: run airctl identity login ACCOUNT --remote %s", e.remote.addr, e.remote.addr)
+			return nil, env, usagek("cli.usage.remote_signin", map[string]string{"addr": e.remote.addr})
 		}
 	}
 	return c, env, err
@@ -101,7 +100,7 @@ func (e *env) login() *cobra.Command {
 	c := &cobra.Command{Use: "login ACCOUNT", Short: "sign an account in on a remote control service (--remote) and keep its session token", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if !e.remote.on() {
-				return usagef("login is for a remote control service (--remote); the local CLI is identified by its uid")
+				return usagek("cli.usage.login_remote", nil)
 			}
 			pw, err := e.readSecret(fromStdin)
 			if err != nil {
@@ -122,7 +121,7 @@ func (e *env) login() *cobra.Command {
 			if err := os.WriteFile(e.remote.sessionFile, []byte(r.Token+"\n"), 0o600); err != nil {
 				return err
 			}
-			fmt.Fprintf(e.out, "signed in as %s until %s\n", r.Account, time.Unix(r.ExpiresAt, 0).UTC().Format(time.RFC3339))
+			e.say("cli.status.login", map[string]string{"account": r.Account, "until": time.Unix(r.ExpiresAt, 0).UTC().Format(time.RFC3339)})
 			return nil
 		}}
 	c.Flags().StringVar(&code, "totp", "", "current TOTP code (accounts with a second factor)")
@@ -135,11 +134,11 @@ func (e *env) logout() *cobra.Command {
 	return &cobra.Command{Use: "logout", Short: "end the remote session (--remote) and forget its token", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			if !e.remote.on() {
-				return usagef("logout is for a remote control service (--remote)")
+				return usagek("cli.usage.logout_remote", nil)
 			}
 			tok := e.remote.token()
 			if tok == "" {
-				return usagef("not signed in")
+				return usagek("cli.usage.not_signed_in", nil)
 			}
 			conn, env, err := e.connect(api.OpIdentityLogout, false)
 			if err != nil {
@@ -152,7 +151,7 @@ func (e *env) logout() *cobra.Command {
 			if err := os.Remove(e.remote.sessionFile); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
-			fmt.Fprintln(e.out, "signed out")
+			e.say("cli.status.logout", nil)
 			return nil
 		}}
 }
@@ -173,7 +172,7 @@ func (r remote) dialTLS() (*apiclient.Client, error) {
 	cfg, err := tlsbundle.ClientConfig(bundle, api.RemoteServerName)
 	clear(bundle)
 	if err != nil {
-		return nil, fmt.Errorf("--remote-cert %s with --remote-cert-key: %w", r.certFile, err)
+		return nil, usagek("cli.usage.remote_bundle", map[string]string{"cert": r.certFile})
 	}
 	c, err := tls.DialWithDialer(&net.Dialer{Timeout: 5 * time.Second}, "tcp", r.addr, cfg)
 	if err != nil {

@@ -3,6 +3,7 @@ package kube
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/url"
 	"os"
@@ -82,11 +83,11 @@ func (b *Backend) kubeconfigs() []string {
 func (b *Backend) api() (*client, error) {
 	p := b.path()
 	if p == "" {
-		return nil, fault.New(fault.Unsupported, "no kubeconfig at %s; set runtimes.kube.kubeconfig", strings.Join(Kubeconfigs, ", "))
+		return nil, fault.User(fault.Unsupported, "err.detail.kube.kubeconfig_set_runtimes_kube_kubeconfig", map[string]string{"value": fmt.Sprint(strings.Join(Kubeconfigs, ", "))}, "no kubeconfig at %s; set runtimes.kube.kubeconfig", strings.Join(Kubeconfigs, ", "))
 	}
 	fi, err := os.Stat(p)
 	if err != nil {
-		return nil, fault.New(fault.ServiceFailed, "kubeconfig %s: %v", p, err)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.kube.kubeconfig", map[string]string{"kubeconfig": fmt.Sprint(p)}, "kubeconfig %s: %v", p, err)
 	}
 	key := p + "@" + fi.ModTime().String() + "/" + strconv.FormatInt(fi.Size(), 10)
 	b.mu.Lock()
@@ -118,12 +119,12 @@ func (b *Backend) Probe(ctx context.Context) spi.RuntimeStatus {
 	st := spi.RuntimeStatus{Kind: spi.RuntimeKube}
 	p := b.path()
 	if p == "" {
-		st.State, st.Reason = spi.RuntimeNotInstalled, "no kubeconfig at "+strings.Join(b.kubeconfigs(), ", ")+" (runtimes.kube.kubeconfig)"
+		st.State, st.Reason = spi.RuntimeNotInstalled, spi.Key("err.detail.kube.no_kubeconfig", "paths", strings.Join(b.kubeconfigs(), ", "))
 		return st
 	}
 	c, err := b.api()
 	if err != nil {
-		st.State, st.Reason, st.Endpoint = spi.RuntimeUnreachable, err.Error(), p
+		st.State, st.Reason, st.Endpoint = spi.RuntimeUnreachable, spi.Key("err.detail.kube.unreachable", "detail", err.Error()), p
 		return st
 	}
 	st.Endpoint = c.cl.Server.String() + " (context " + c.cl.Context + ")"
@@ -131,7 +132,7 @@ func (b *Backend) Probe(ctx context.Context) spi.RuntimeStatus {
 		GitVersion string `json:"gitVersion"`
 	}
 	if err := c.get(ctx, "/version", &v); err != nil {
-		st.State, st.Reason = spi.RuntimeUnreachable, err.Error()
+		st.State, st.Reason = spi.RuntimeUnreachable, spi.Key("err.detail.kube.unreachable", "detail", err.Error())
 		return st
 	}
 	st.State, st.Version = spi.RuntimeReady, v.GitVersion
@@ -141,7 +142,7 @@ func (b *Backend) Probe(ctx context.Context) spi.RuntimeStatus {
 // workloadOf checks a reference names a workload.
 func workloadOf(r spi.Ref) (spi.KubeRef, error) {
 	if r.Kind != spi.RuntimeKube || r.Kube == nil || CheckRef(*r.Kube) != nil {
-		return spi.KubeRef{}, fault.New(fault.Invalid, "not a kubernetes workload reference")
+		return spi.KubeRef{}, fault.User(fault.Invalid, "err.detail.kube.not_a_kubernetes_workload_reference", nil, "not a kubernetes workload reference")
 	}
 	return *r.Kube, nil
 }
@@ -165,7 +166,7 @@ func CheckRef(k spi.KubeRef) error {
 		}
 	}
 	if k.Replicas < 0 {
-		return fault.New(fault.Invalid, "replicas below zero")
+		return fault.User(fault.Invalid, "err.detail.host.replicas_below_zero", nil, "replicas below zero")
 	}
 	return nil
 }
@@ -268,8 +269,12 @@ func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
 			}
 			cand := spi.Candidate{Source: spi.SourceWorkload,
 				Ref:     spi.Ref{Kind: spi.RuntimeKube, Kube: &spi.KubeRef{Namespace: w.Metadata.Namespace, Kind: kind, Name: w.Metadata.Name, UID: w.Metadata.UID, Replicas: n}},
-				Summary: kind + " " + w.Metadata.Namespace + "/" + w.Metadata.Name + " " + strconv.Itoa(ready) + "/" + strconv.Itoa(n) + " ready " + strings.Join(images, ",")}
-			cand.Observed, _ = managedBy(w.Metadata)
+				Summary: "result.candidate.summary.workload", SummaryArgs: map[string]string{"kind": kind, "namespace": w.Metadata.Namespace, "name": w.Metadata.Name, "ready": strconv.Itoa(ready), "replicas": strconv.Itoa(n), "images": strings.Join(images, ",")}}
+			if _, argo := w.Metadata.Annotations[ArgoTracking]; argo {
+				cand.Observed, cand.ObservedArgs = "result.candidate.observed.argo", map[string]string{"annotation": ArgoTracking}
+			} else if by, helm := managedBy(w.Metadata); by != "" && !helm {
+				cand.Observed, cand.ObservedArgs = "result.candidate.observed.managed_by", map[string]string{"name": w.Metadata.Labels[ManagedBy], "label": ManagedBy}
+			}
 			cand.Anchors = hostPaths(w)
 			out = append(out, cand)
 		}
@@ -361,22 +366,21 @@ func (b *Backend) pods(ctx context.Context, c *client, ns, sel string) ([]pod, e
 
 // Reasons Describe gives.
 const (
-	NoObject   = "the workload does not exist"
-	NoReplicas = "a DaemonSet runs one pod per node and has no replica count (AirCreach does not fake a stop through node selectors)"
-	NoReload   = "Kubernetes has no reload; restart rolls the pods"
-	NoEnable   = "Kubernetes runs a workload as long as it exists; there is nothing to enable or disable"
-	byHPA      = "HorizontalPodAutoscaler %s sets its replicas"
+	NoObject   = "err.detail.kube.workload_missing"
+	NoReplicas = "err.detail.kube.no_replicas_daemonset"
+	NoReload   = "err.detail.kube.no_reload"
+	NoEnable   = "err.detail.kube.no_enable"
 )
 
-// scalable is why a workload's replicas cannot be set ("" = they can).
-func scalable(n *spi.KubeNative) string {
+// scalable is why a workload's replicas cannot be set (empty Key = they can).
+func scalable(n *spi.KubeNative) spi.Text {
 	switch {
 	case n.Kind == spi.KubeDaemonSet:
-		return NoReplicas
+		return spi.Key(NoReplicas)
 	case n.HPA != "":
-		return strings.Replace(byHPA, "%s", n.HPA, 1)
+		return spi.Key("err.detail.kube.scaled_by_hpa", "hpa", n.HPA)
 	}
-	return ""
+	return spi.Text{}
 }
 
 // Describe: start from zero replicas, stop from any other count (both
@@ -384,7 +388,7 @@ func scalable(n *spi.KubeNative) string {
 // always; no reload, enable or disable.
 func (b *Backend) Describe(_ context.Context, _ spi.Ref, o spi.Observation) spi.Capabilities {
 	yes := spi.Support{OK: true}
-	no := func(why string) spi.Support { return spi.Support{Reason: why} }
+	no := func(key string, kv ...string) spi.Support { return spi.Support{Reason: spi.Key(key, kv...)} }
 	c := spi.Capabilities{Ops: map[spi.Action]spi.Support{spi.ActReload: no(NoReload), spi.ActEnable: no(NoEnable), spi.ActDisable: no(NoEnable)},
 		Read: map[string]spi.Support{spi.ReadLogs: yes, spi.ReadLogsFollow: yes, spi.ReadStats: yes}, Ext: describeExt(o)}
 	n := o.Native.Kube
@@ -398,13 +402,13 @@ func (b *Backend) Describe(_ context.Context, _ spi.Ref, o spi.Observation) spi.
 		return c
 	}
 	c.Ops[spi.ActRestart] = yes
-	if why := scalable(n); why != "" {
-		c.Ops[spi.ActStart], c.Ops[spi.ActStop] = no(why), no(why)
+	if why := scalable(n); why.Key != "" {
+		c.Ops[spi.ActStart], c.Ops[spi.ActStop] = spi.Support{Reason: why}, spi.Support{Reason: why}
 		return c
 	}
-	c.Ops[spi.ActStart], c.Ops[spi.ActStop] = yes, no("it runs no replicas")
+	c.Ops[spi.ActStart], c.Ops[spi.ActStop] = yes, no("err.detail.kube.no_replicas_running")
 	if n.Replicas > 0 {
-		c.Ops[spi.ActStart], c.Ops[spi.ActStop] = no("it already runs "+strconv.Itoa(n.Replicas)+" replicas"), yes
+		c.Ops[spi.ActStart], c.Ops[spi.ActStop] = no("err.detail.kube.already_replicas", "replicas", strconv.Itoa(n.Replicas)), yes
 	}
 	return c
 }
@@ -434,13 +438,13 @@ func (b *Backend) Act(ctx context.Context, r spi.Ref, a spi.Action) error {
 			"annotations": map[string]string{RestartedAt: b.Clock.Now().UTC().Format("2006-01-02T15:04:05Z07:00")}}}}}
 		return c.patch(ctx, workloadPath(k.Namespace, k.Kind, k.Name), strategicPatch, patch, nil)
 	}
-	return fault.New(fault.Unsupported, "%s of a kubernetes workload", a)
+	return fault.User(fault.Unsupported, "err.detail.kube.of_a_kubernetes_workload", map[string]string{"name": fmt.Sprint(a)}, "%s of a kubernetes workload", a)
 }
 
 // scale sets a workload's replicas (its scale subresource).
 func (b *Backend) scale(ctx context.Context, c *client, k spi.KubeRef, n int) error {
 	if k.Kind == spi.KubeDaemonSet {
-		return fault.New(fault.Unsupported, "%s", NoReplicas)
+		return fault.User(fault.Unsupported, "err.detail.kube.no_replicas", nil, "%s", NoReplicas)
 	}
 	return c.patch(ctx, workloadPath(k.Namespace, k.Kind, k.Name)+"/scale", mergePatch, map[string]any{"spec": map[string]int{"replicas": n}}, nil)
 }
@@ -464,7 +468,7 @@ func (b *Backend) Stats(ctx context.Context, r spi.Ref) (spi.Sample, error) {
 	var list podMetricsList
 	if err := c.get(ctx, metricsAPI+"/namespaces/"+url.PathEscape(k.Namespace)+"/pods?labelSelector="+url.QueryEscape(labels(w.Spec.Selector)), &list); err != nil {
 		if fault.KindOf(err) == fault.NotFound {
-			return spi.Sample{}, fault.New(fault.Unsupported, "the cluster serves no metrics API (metrics-server is not installed)")
+			return spi.Sample{}, fault.User(fault.Unsupported, "err.detail.kube.cluster_serves_metrics_api_metrics_server", nil, "the cluster serves no metrics API (metrics-server is not installed)")
 		}
 		return spi.Sample{}, err
 	}

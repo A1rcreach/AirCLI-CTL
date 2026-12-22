@@ -10,6 +10,7 @@ package setting
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -205,10 +206,10 @@ func (m *Module) catalogOp(c *module.Call) (any, error) {
 func (m *Module) lookup(key string, scope ds.Scope) (ds.Desc, error) {
 	d, ok := m.reg.Lookup(key)
 	if !ok {
-		return d, fault.New(fault.Invalid, "unknown setting %q (setting.catalog lists them)", key)
+		return d, fault.User(fault.Invalid, "err.detail.setting.unknown_setting_setting_catalog_lists_them", map[string]string{"setting": fmt.Sprint(key)}, "unknown setting %q (setting.catalog lists them)", key)
 	}
 	if d.Scope != scope {
-		return d, fault.New(fault.Invalid, "%s is a %s item, not a %s one", key, d.Scope, scope)
+		return d, fault.User(fault.Invalid, "err.detail.setting.is_a_item_not_a_one", map[string]string{"name": fmt.Sprint(key), "scope": fmt.Sprint(d.Scope), "want": fmt.Sprint(scope)}, "%s is a %s item, not a %s one", key, d.Scope, scope)
 	}
 	return d, nil
 }
@@ -317,7 +318,7 @@ func (m *Module) own(c *module.Call, change func(r Repo) error) (any, error) {
 		// first: a caller with no account (root on this host) is told so
 		if _, err := r.BumpSettingsRevision(c.Caller.User); err != nil {
 			if fault.KindOf(err) == fault.NotFound {
-				return fault.New(fault.Invalid, "%s has no account, so no personal settings", c.Caller.User)
+				return fault.User(fault.Invalid, "err.detail.setting.account_so_personal_settings", map[string]string{"name": fmt.Sprint(c.Caller.User)}, "%s has no account, so no personal settings", c.Caller.User)
 			}
 			return err
 		}
@@ -420,12 +421,12 @@ func (m *Module) policySet(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if len(p.Lock) == 0 && p.Floor == nil {
-		return nil, fault.New(fault.Invalid, "%s: give a lock, a floor or both", p.Key)
+		return nil, fault.User(fault.Invalid, "err.detail.setting.give_lock_floor_both", map[string]string{"name": fmt.Sprint(p.Key)}, "%s: give a lock, a floor or both", p.Key)
 	}
 	row := port.SettingLock{Key: p.Key, UpdatedBy: c.Caller.User, UpdatedAt: m.Env.Now().Unix()}
 	if len(p.Lock) > 0 {
 		if !d.Lockable {
-			return nil, fault.New(fault.Invalid, "%s cannot be locked", p.Key)
+			return nil, fault.User(fault.Invalid, "err.detail.setting.cannot_be_locked", map[string]string{"name": fmt.Sprint(p.Key)}, "%s cannot be locked", p.Key)
 		}
 		v, err := d.Check(string(p.Lock))
 		if err != nil {
@@ -435,7 +436,7 @@ func (m *Module) policySet(c *module.Call) (any, error) {
 	}
 	if p.Floor != nil {
 		if !d.Floor {
-			return nil, fault.New(fault.Invalid, "%s cannot have a floor", p.Key)
+			return nil, fault.User(fault.Invalid, "err.detail.setting.cannot_have_a_floor", map[string]string{"name": fmt.Sprint(p.Key)}, "%s cannot have a floor", p.Key)
 		}
 		if _, err := d.Check(strconv.FormatInt(*p.Floor, 10)); err != nil {
 			return nil, err
@@ -462,9 +463,9 @@ func (m *Module) policyClear(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if !found {
-		return nil, fault.New(fault.NotFound, "%s has no policy", p.Key)
+		return nil, fault.User(fault.NotFound, "err.detail.setting.has_no_policy", map[string]string{"name": fmt.Sprint(p.Key)}, "%s has no policy", p.Key)
 	}
-	return api.OpResult{Message: p.Key + ": policy cleared"}, nil
+	return api.OpResult{Text: api.Result("result.setting.policy_cleared", "key", p.Key)}, nil
 }
 
 func (m *Module) configShow(c *module.Call) (any, error) {

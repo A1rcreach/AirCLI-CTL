@@ -6,8 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
-	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
 
 // Role is a role: the built-in admin (locked, no versions) and user
@@ -45,11 +45,19 @@ type Version struct {
 	CreatedAt      int64
 }
 
-// Rule permits operations: public reads, and service operations on the
-// services the selector covers (an empty selector covers every service).
+// Effects of a rule.
+const (
+	EffectAllow = "allow"
+	EffectDeny  = "deny"
+)
+
+// Rule is one grant of operations: public reads, and service operations
+// on the resources the selector covers (an empty selector covers the
+// whole resource kind of the operation). Effect is allow or deny.
 type Rule struct {
-	Ops      []string        `json:"ops"` // exact op names, or a "service.*" style prefix wildcard of service operations
-	Selector ServiceSelector `json:"selector"`
+	Effect   string   `json:"effect"`
+	Ops      []string `json:"ops"` // exact op names, or a "service.*" style prefix wildcard of service operations
+	Selector Selector `json:"selector"`
 }
 
 // Lists reports whether the rule names op exactly (how a public read is
@@ -72,12 +80,20 @@ func wildcard(pattern, op string) bool {
 	return ok && strings.HasSuffix(prefix, ".") && strings.HasPrefix(op, prefix) && len(op) > len(prefix)
 }
 
-// Label is the rule a decision by the version names: role:<name>@<version>.
+// Label is the rule a decision by the version names: role/<name>@<version>.
 func (v Version) Label() string { return fmt.Sprintf("role/%s@%d", v.Role, v.Version) }
 
+// Selector narrows a rule to resources of one kind whose attributes
+// equal the listed values. An empty selector covers the whole resource
+// kind of the operation.
+type Selector struct {
+	Kind  string              `json:"kind,omitempty"`
+	Attrs map[string][]string `json:"attrs,omitempty"`
+}
+
 // Empty reports whether the selector narrows nothing.
-func (s ServiceSelector) Empty() bool {
-	return len(s.Names) == 0 && len(s.Homes) == 0 && len(s.Runtimes) == 0 && !s.PlainOnly
+func (s Selector) Empty() bool {
+	return s.Kind == "" && len(s.Attrs) == 0
 }
 
 // Canonical is the canonical form of rules: every list sorted without
@@ -86,10 +102,24 @@ func (s ServiceSelector) Empty() bool {
 func Canonical(rules []Rule) []Rule {
 	out := make([]Rule, 0, len(rules))
 	for _, r := range rules {
-		out = append(out, Rule{Ops: set(r.Ops), Selector: ServiceSelector{Names: set(r.Selector.Names), Homes: set(r.Selector.Homes), Runtimes: set(r.Selector.Runtimes), PlainOnly: r.Selector.PlainOnly}})
+		out = append(out, Rule{Effect: r.Effect, Ops: set(r.Ops), Selector: canonSel(r.Selector)})
 	}
 	slices.SortFunc(out, func(a, b Rule) int { return strings.Compare(key(a), key(b)) })
 	return slices.CompactFunc(out, func(a, b Rule) bool { return key(a) == key(b) })
+}
+
+func canonSel(s Selector) Selector {
+	if s.Empty() {
+		return Selector{}
+	}
+	out := Selector{Kind: s.Kind}
+	if len(s.Attrs) > 0 {
+		out.Attrs = make(map[string][]string, len(s.Attrs))
+		for k, vs := range s.Attrs {
+			out.Attrs[k] = set(vs)
+		}
+	}
+	return out
 }
 
 func key(r Rule) string {
@@ -130,7 +160,9 @@ var memberTemplateOps = []string{
 }
 
 // MemberTemplate is the managed template of the built-in role member.
-func MemberTemplate() []Rule { return Canonical([]Rule{{Ops: memberTemplateOps}}) }
+func MemberTemplate() []Rule {
+	return Canonical([]Rule{{Effect: EffectAllow, Ops: memberTemplateOps}})
+}
 
 // Limits of a role version.
 const (
@@ -138,36 +170,53 @@ const (
 	MaxRuleOps = 64
 )
 
-// CheckRules checks that rules may be a role's: every op exists and is a
-// public read or a service operation; a wildcard selects service
-// operations only (public reads are listed by name) and must select one;
-// a selector narrows service operations only, so a rule that carries one
-// names no public read; a selector matches service names, service roots
-// and runtimes exactly, so it holds no pattern. Self operations act on the calling
-// account and are never part of a role; admin-only, internal and entry
-// operations never are either (whatever a stored rule says, Evaluate
-// decides them by class first).
+// CheckRules checks that rules may be a role's: every rule names an
+// effect; every op exists and is a public read or a service operation; a
+// wildcard selects service operations only (public reads are listed by
+// name) and must select one; a selector narrows service operations only,
+// so a rule that carries one names no public read; a selector matches
+// attribute values exactly, so it holds no pattern. Self operations act
+// on the calling account and are never part of a role; admin-only,
+// internal and entry operations never are either (whatever a stored rule
+// says, Evaluate decides them by class first).
 func CheckRules(classes map[string]Class, rules []Rule) error {
 	if len(rules) > MaxRules {
-		return fmt.Errorf("at most %d rules", MaxRules)
+		return fault.User(fault.Invalid, "err.detail.access.role_too_many_rules", map[string]string{"max": fmt.Sprint(MaxRules)}, "at most %d rules", MaxRules)
 	}
 	for i, r := range rules {
+		n := fmt.Sprint(i + 1)
+		if r.Effect != EffectAllow && r.Effect != EffectDeny {
+			return fault.User(fault.Invalid, "err.detail.access.role_rule_effect", map[string]string{"rule": n}, "rule %d: effect must be allow or deny", i+1)
+		}
 		if len(r.Ops) == 0 || len(r.Ops) > MaxRuleOps {
-			return fmt.Errorf("rule %d: 1..%d operations required", i+1, MaxRuleOps)
+			return fault.User(fault.Invalid, "err.detail.access.role_rule_ops", map[string]string{"rule": n, "max": fmt.Sprint(MaxRuleOps)}, "rule %d: 1..%d operations required", i+1, MaxRuleOps)
 		}
 		for _, op := range r.Ops {
 			if err := checkOp(classes, op, !r.Selector.Empty()); err != nil {
-				return fmt.Errorf("rule %d: %w", i+1, err)
+				return err
 			}
 		}
-		for _, n := range slices.Concat(r.Selector.Names, r.Selector.Homes, r.Selector.Runtimes) {
+		if err := checkSelector(r.Selector); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func checkSelector(s Selector) error {
+	if s.Kind != "" && (strings.ContainsAny(s.Kind, "*?[]") || strings.TrimSpace(s.Kind) != s.Kind) {
+		return fault.User(fault.Invalid, "err.detail.access.selector_kind", map[string]string{"kind": s.Kind}, "selector kind %q: a selector matches kinds exactly (no patterns, no empty entries)", s.Kind)
+	}
+	for k, vs := range s.Attrs {
+		if k == "" || strings.ContainsAny(k, "*?[]") {
+			return fault.User(fault.Invalid, "err.detail.access.selector_attribute", map[string]string{"attr": k}, "selector attribute %q: a selector matches attributes exactly (no patterns, no empty entries)", k)
+		}
+		if len(vs) == 0 {
+			return fault.User(fault.Invalid, "err.detail.access.selector_attribute_empty", map[string]string{"attr": k}, "selector attribute %q: at least one value", k)
+		}
+		for _, n := range vs {
 			if n == "" || strings.ContainsAny(n, "*?[]") {
-				return fmt.Errorf("rule %d: selector entry %q: a selector matches names, service roots and runtimes exactly (no patterns, no empty entries)", i+1, n)
-			}
-		}
-		for _, rt := range r.Selector.Runtimes {
-			if !runtimes.Known(rt) {
-				return fmt.Errorf("rule %d: selector runtime %q (%s)", i+1, rt, strings.Join(runtimes.Kinds(), "|"))
+				return fault.User(fault.Invalid, "err.detail.access.selector_entry", map[string]string{"entry": n}, "selector entry %q: a selector matches attribute values exactly (no patterns, no empty entries)", n)
 			}
 		}
 	}
@@ -177,25 +226,25 @@ func CheckRules(classes map[string]Class, rules []Rule) error {
 func checkOp(classes map[string]Class, op string, selector bool) error {
 	if prefix, ok := strings.CutSuffix(op, "*"); ok {
 		if !strings.HasSuffix(prefix, ".") {
-			return fmt.Errorf("%s: a wildcard is a prefix ending in \".*\"", op)
+			return fault.User(fault.Invalid, "err.detail.access.role_wildcard", map[string]string{"op": op}, "%s: a wildcard is a prefix ending in \".*\"", op)
 		}
 		for o, c := range classes {
 			if wildcard(op, o) && c == ServiceOp {
 				return nil
 			}
 		}
-		return fmt.Errorf("%s selects no service operation (a wildcard never covers public reads: list them by name)", op)
+		return fault.User(fault.Invalid, "err.detail.access.role_wildcard_empty", map[string]string{"op": op}, "%s selects no service operation (a wildcard never covers public reads: list them by name)", op)
 	}
 	c, ok := classes[op]
 	switch {
 	case !ok:
-		return fmt.Errorf("unknown operation %s", op)
+		return fault.User(fault.Invalid, "err.detail.access.role_unknown_operation", map[string]string{"op": op}, "unknown operation %s", op)
 	case c == Self:
-		return fmt.Errorf("%s acts only on the calling account (class self): it is never part of a role", op)
+		return fault.User(fault.Invalid, "err.detail.access.role_self_operation", map[string]string{"op": op}, "%s acts only on the calling account (class self): it is never part of a role", op)
 	case !c.Delegable():
-		return fmt.Errorf("%s is class %s: only public reads and service operations can be part of a role", op, c)
+		return fault.User(fault.Invalid, "err.detail.access.role_class", map[string]string{"op": op, "class": fmt.Sprint(c)}, "%s is class %s: only public reads and service operations can be part of a role", op, c)
 	case selector && c == RoleRead:
-		return fmt.Errorf("%s is a public read: a selector narrows service operations only, put it in a rule without one", op)
+		return fault.User(fault.Invalid, "err.detail.access.role_public_read_selector", map[string]string{"op": op}, "%s is a public read: a selector narrows service operations only, put it in a rule without one", op)
 	}
 	return nil
 }

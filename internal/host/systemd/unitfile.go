@@ -201,7 +201,7 @@ func (s *Store) Logs(ctx context.Context, unit string, q spi.LogQuery) (spi.LogC
 	switch {
 	case q.Cursor != "":
 		if len(q.Cursor) > 512 || strings.ContainsAny(q.Cursor, " \n\x00") {
-			return spi.LogChunk{}, fault.New(fault.Invalid, "malformed journal cursor")
+			return spi.LogChunk{}, fault.User(fault.Invalid, "err.detail.systemd.malformed_journal_cursor", nil, "malformed journal cursor")
 		}
 		argv = append(argv, "--after-cursor="+q.Cursor)
 	case q.Since > 0:

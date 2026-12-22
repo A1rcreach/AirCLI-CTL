@@ -22,7 +22,7 @@ func TestP_PolicyRoles(t *testing.T) {
 		t.Fatalf("fixture policy: %+v", pol)
 	}
 	dep := decode[api.AccessRoleResult](t, ok(t, "adm1", "access", "role", "show", deployerRole))
-	if dep.Current == nil || len(dep.Current.Rules) != 1 || !dep.Current.Rules[0].Selector.PlainOnly {
+	if dep.Current == nil || len(dep.Current.Rules) != 1 || !slices.Equal(dep.Current.Rules[0].Selector.Attrs["plain"], []string{"true"}) {
 		t.Fatalf("deployer: %+v", dep)
 	}
 
@@ -54,7 +54,7 @@ func TestP_PolicyRoles(t *testing.T) {
 	deny(t, api.CodeDenied, "bob", "service", "restart", "pg1", "--yes")
 	deny(t, api.CodeConflict, "adm1", "access", "role", "edit", "bobrole", "--expect-version", "1", "--rules", empty, "--yes")
 	deny(t, api.CodeInvalid, "adm1", "access", "role", "edit", "bobrole", "--expect-version", "2", "--rules", rulesFile("bad", "[{\"ops\":[\"host_user.create\"]}]"), "--yes")
-	deny(t, api.CodeInvalid, "adm1", "access", "role", "edit", "bobrole", "--expect-version", "2", "--rules", rulesFile("sel", "[{\"ops\":[\"service.list\"],\"selector\":{\"plain_only\":true}}]"), "--yes")
+	deny(t, api.CodeInvalid, "adm1", "access", "role", "edit", "bobrole", "--expect-version", "2", "--rules", rulesFile("sel", "[{\"effect\":\"allow\",\"ops\":[\"service.list\"],\"selector\":{\"attrs\":{\"plain\":[\"true\"]}}}]"), "--yes")
 	ok(t, "adm1", "access", "role", "rollback", "bobrole", "--to", "1", "--expect-version", "2", "--yes")
 	ok(t, "bob", "service", "restart", "pg1", "--yes")
 	if h := decode[api.AccessRoleHistoryResult](t, ok(t, "adm1", "access", "role", "history", "bobrole")); len(h.Versions) != 3 || h.Versions[2].Source != "rollback" || h.Versions[2].Digest != h.Versions[0].Digest {

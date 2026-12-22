@@ -55,28 +55,28 @@ func (s *Secrets) Check(st api.Step) error {
 		return err
 	}
 	if st.Expect != "" {
-		return fmt.Errorf("%s takes no expect", st.Intent)
+		return fault.User(fault.Invalid, "err.detail.plan.intent_no_expect", map[string]string{"intent": string(st.Intent)}, "%s takes no expect", st.Intent)
 	}
 	if st.Intent == api.IntentSecretSeal {
 		var p api.SecretSeal
 		if err := decodeStrict(st.Payload, &p); err != nil {
-			return fmt.Errorf("secret.version.seal: payload is malformed")
+			return fault.User(fault.Invalid, "err.detail.secret.seal_malformed", nil, "secret.version.seal: payload is malformed")
 		}
 		defer clear(p.Value)
 		if p.Version < 1 {
-			return fmt.Errorf("secret.version.seal: version must be at least 1")
+			return fault.User(fault.Invalid, "err.detail.secret.version_min", map[string]string{"intent": string(st.Intent)}, "secret.version.seal: version must be at least 1")
 		}
 		if len(p.Value) == 0 || len(p.Value) > api.SecretMaxValue {
-			return fmt.Errorf("secret.version.seal: the value must be 1..%d bytes", api.SecretMaxValue)
+			return fault.User(fault.Invalid, "err.detail.secret.value_bounds", map[string]string{"max": fmt.Sprint(api.SecretMaxValue)}, "secret.version.seal: the value must be 1..%d bytes", api.SecretMaxValue)
 		}
 		return nil
 	}
 	var p api.SecretRemove
 	if err := decodeStrict(st.Payload, &p); err != nil {
-		return fmt.Errorf("secret.version.remove: %w", err)
+		return fault.User(fault.Invalid, "err.detail.plan.payload", nil, "secret.version.remove: %v", err)
 	}
 	if p.Version < 1 {
-		return fmt.Errorf("secret.version.remove: version must be at least 1")
+		return fault.User(fault.Invalid, "err.detail.secret.version_min", map[string]string{"intent": string(st.Intent)}, "secret.version.remove: version must be at least 1")
 	}
 	return nil
 }
@@ -90,7 +90,7 @@ func (s *Secrets) Run(ctx context.Context, op *journal.Op, st api.Step) ([]machi
 	if st.Intent == api.IntentSecretSeal {
 		var p api.SecretSeal
 		if err := decodeStrict(st.Payload, &p); err != nil {
-			return nil, fmt.Errorf("secret.version.seal: payload is malformed")
+			return nil, fault.User(fault.Invalid, "err.detail.secret.seal_malformed", nil, "secret.version.seal: payload is malformed")
 		}
 		defer clear(p.Value)
 		return s.seal(ctx, op, st.Target, p)
@@ -123,7 +123,7 @@ func (s *Secrets) seal(ctx context.Context, op *journal.Op, name string, p api.S
 		if err != nil {
 			return nil, err
 		}
-		return nil, fault.New(fault.Conflict, "version %d of secret %s already exists", p.Version, name)
+		return nil, fault.User(fault.Conflict, "err.detail.plan.version_of_secret_already_exists", map[string]string{"version": fmt.Sprint(p.Version), "secret": fmt.Sprint(name)}, "version %d of secret %s already exists", p.Version, name)
 	}
 	var created []string
 	for _, d := range s.dirs(name) {
@@ -147,7 +147,7 @@ func (s *Secrets) seal(ctx context.Context, op *journal.Op, name string, p api.S
 	}
 	cipher, err := s.Creds.Encrypt(ctx, p.Value)
 	if err != nil {
-		return nil, fmt.Errorf("encrypt secret %s: %w", name, err)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.plan.encrypt_secret", map[string]string{"secret": name}, "encrypt secret %s: %v", name, err)
 	}
 	if err := op.Undo(ctx, journal.RemoveFile(f)); err != nil {
 		return nil, err
@@ -156,7 +156,7 @@ func (s *Secrets) seal(ctx context.Context, op *journal.Op, name string, p api.S
 		return nil, err
 	}
 	if err := s.Creds.Check(ctx, cipher); err != nil {
-		return nil, fmt.Errorf("secret %s version %d does not decrypt: %w", name, p.Version, err)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.secret.does_not_decrypt", map[string]string{"secret": name, "version": fmt.Sprint(p.Version)}, "secret %s version %d does not decrypt: %v", name, p.Version, err)
 	}
 	return []machine.Owned{machine.Wrote(machine.KindCredFile, f, "", cipher)}, nil
 }
@@ -173,7 +173,7 @@ func (s *Secrets) remove(ctx context.Context, op *journal.Op, name string, v int
 	if unit, err := s.referrer(f); err != nil {
 		return err
 	} else if unit != "" {
-		return fault.New(fault.Conflict, "version %d of secret %s is still referred to by a drop-in of %s", v, name, unit)
+		return fault.User(fault.Conflict, "err.detail.plan.version_secret_still_referred_drop", map[string]string{"version": fmt.Sprint(v), "secret": fmt.Sprint(name), "value": fmt.Sprint(unit)}, "version %d of secret %s is still referred to by a drop-in of %s", v, name, unit)
 	}
 	backup, err := op.SaveBackup("secret.cred", cipher)
 	if err != nil {

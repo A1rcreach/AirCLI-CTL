@@ -95,6 +95,6 @@ func step(intent api.Intent, target string, payload any) api.Step {
 	return s
 }
 
-func result(st api.PlanStatus, msg string) api.OpResult {
-	return api.OpResult{OpID: st.OpID, Message: msg}
+func result(st api.PlanStatus, text api.Text) api.OpResult {
+	return api.OpResult{OpID: st.OpID, Text: text}
 }

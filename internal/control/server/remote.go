@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"time"
@@ -133,7 +134,7 @@ func (s *Remote) conn(ctx context.Context, raw net.Conn) {
 	if err != nil {
 		s.Log.Warn("remote cli: connection not admitted", "remote", raw.RemoteAddr().String(), "err", err)
 		if _, isTLS := s.Admission.(TLSAdmission); !isTLS {
-			_ = api.WriteFrame(raw, api.Response{Error: api.Errorf(api.CodeDenied, "connection not admitted")})
+			_ = api.WriteFrame(raw, api.Response{Error: api.ErrorText(api.CodeDenied, api.Detail("err.detail.http.not_admitted"), "connection not admitted")})
 		}
 		return
 	}
@@ -150,11 +151,11 @@ func (s *Remote) conn(ctx context.Context, raw net.Conn) {
 		}
 		if err := s.Admission.Recheck(ctx, peer); err != nil {
 			s.Log.Warn("remote cli: certificate no longer valid", "remote", raw.RemoteAddr().String(), "serial", peer.Serial, "err", err)
-			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.Errorf(api.CodeDenied, "certificate revoked")})
+			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.ErrorText(api.CodeDenied, api.Detail("err.detail.cert.revoked"), "certificate revoked")})
 			return
 		}
 		if req.Via != ViaRemote || req.Confirm != "" || req.Acting != nil {
-			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.Errorf(api.CodeInvalid, "the remote CLI entry takes channel %s, no web confirmation and no acting user", ViaRemote)})
+			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.ErrorText(api.CodeInvalid, api.Detail("err.detail.http.remote_channel", "channel", fmt.Sprint(ViaRemote)), fmt.Sprintf("the remote CLI entry takes channel %s, no web confirmation and no acting user", ViaRemote))})
 			return
 		}
 		caller := module.Caller{Delegate: did.RemoteCLI, Via: ViaRemote}

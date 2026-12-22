@@ -19,7 +19,7 @@ const (
 // ValidName checks an account or host user name (POSIX rules).
 func ValidName(s, what string) error {
 	if !nameRe.MatchString(s) {
-		return fault.New(fault.Invalid, "invalid %s %q", what, s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_name", map[string]string{"what": what, "name": s}, "invalid %s %q", what, s)
 	}
 	return nil
 }

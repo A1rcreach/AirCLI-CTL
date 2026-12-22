@@ -15,6 +15,8 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
+	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
@@ -64,6 +66,9 @@ type Installer struct {
 	// GatewayHTTP and GatewayHTTPS set web.gateway_listen in the
 	// configuration Install writes ("" keeps the address in force).
 	GatewayHTTP, GatewayHTTPS string
+
+	applied    Installed
+	hasApplied bool
 }
 
 func (in *Installer) say(format string, a ...any) { fmt.Fprintf(in.Out, format+"\n", a...) }
@@ -83,7 +88,7 @@ func MasterKeyDropIn(cfg Config) string {
 	if cfg.Web == nil {
 		return ""
 	}
-	return path.Join(cfg.UnitDir, cfg.Web.ControlUnit+".d", "airctl-master-key.conf")
+	return path.Join(cfg.UnitDir, cfg.Units.Control+".d", "airctl-master-key.conf")
 }
 
 // MasterKeyPlan is the plan that seals a fresh master key (key: a
@@ -101,43 +106,73 @@ func GatewayDropIn(cfg Config) string {
 	if cfg.Web == nil || cfg.Web.GatewayListen == nil {
 		return ""
 	}
-	return path.Join(cfg.UnitDir, cfg.Web.ControlUnit+".d", "airctl-gateway.conf")
+	return path.Join(cfg.UnitDir, cfg.Units.Control+".d", "airctl-gateway.conf")
 }
 
-// gatewayUnits are the gateway socket units (none without
-// web.gateway_listen).
 // snapshotUnits are the units whose state a snapshot records and a
-// rollback restores, in start order: the host agent's, the gateway
-// sockets, then the control service (it requires the host agent).
+// rollback restores: the applied names and the desired names, in start
+// order (the host agent's, the gateway sockets, then the control service).
 func (in *Installer) snapshotUnits() []string {
-	units := append([]string{SocketUnit, ServiceUnit}, in.gatewayUnits()...)
+	var units []string
+	if in.hasApplied {
+		units = addUnique(units, in.applied.OwnUnits()...)
+	}
+	units = addUnique(units, in.Config.Units.AgentSocket, in.Config.Units.Agent)
+	units = addUnique(units, in.gatewayUnits()...)
 	if in.Config.Web != nil {
-		units = append(units, in.Config.Web.ControlUnit)
+		units = addUnique(units, in.Config.Units.Control)
 	}
 	return units
 }
 
+func addUnique(dst []string, items ...string) []string {
+	for _, x := range items {
+		if x == "" || slices.Contains(dst, x) {
+			continue
+		}
+		dst = append(dst, x)
+	}
+	return dst
+}
+
+func controlDropInDir(unitDir, control string) string {
+	if control == "" {
+		return ""
+	}
+	return path.Join(unitDir, control+".d")
+}
+
+// gatewayUnits are the gateway socket units (none without
+// web.gateway_listen).
 func (in *Installer) gatewayUnits() []string {
 	if GatewayDropIn(in.Config) == "" {
 		return nil
 	}
-	return []string{GatewayHTTPSocket, GatewayHTTPSSocket}
+	return []string{in.Config.Units.GatewayHTTP, in.Config.Units.GatewayHTTPS}
 }
 
-// touched lists every file the install may replace or create.
+// touched lists every file the install may replace or create: the
+// applied paths, the desired paths, and installed.json.
 func (in *Installer) touched() (files, dirs []string) {
-	files = append(files, in.unitPath(SocketUnit), in.unitPath(ServiceUnit), BinLink, in.layout().Config(), BinaryPath(in.Config, in.Release))
+	files = addUnique(files, in.layout().Installed(), BinLink, in.layout().Config(), BinaryPath(in.Config, in.Release))
+	if in.hasApplied {
+		for _, u := range in.applied.OwnUnits() {
+			files = addUnique(files, in.unitPath(u))
+		}
+		files = addUnique(files, in.applied.MasterKeyDropIn(in.Config.UnitDir), in.applied.GatewayDropIn(in.Config.UnitDir))
+	}
+	files = addUnique(files, in.unitPath(in.Config.Units.AgentSocket), in.unitPath(in.Config.Units.Agent))
 	if d := MasterKeyDropIn(in.Config); d != "" {
-		files = append(files, d)
+		files = addUnique(files, d)
 	}
 	if d := GatewayDropIn(in.Config); d != "" {
-		files = append(files, d)
+		files = addUnique(files, d)
 		for _, u := range in.gatewayUnits() {
-			files = append(files, in.unitPath(u))
+			files = addUnique(files, in.unitPath(u))
 		}
 	}
 	if u := in.controlUnitPath(); u != "" {
-		files = append(files, u)
+		files = addUnique(files, u)
 	}
 	l := in.layout()
 	dirs = []string{l.Root}
@@ -145,6 +180,12 @@ func (in *Installer) touched() (files, dirs []string) {
 		dirs = append(dirs, d.Path)
 	}
 	dirs = append(dirs, l.Home(layout.BuiltinRoot))
+	if in.hasApplied && in.applied.Control {
+		dirs = addUnique(dirs, controlDropInDir(in.Config.UnitDir, in.applied.Units.Control))
+	}
+	if in.Config.Web != nil {
+		dirs = addUnique(dirs, controlDropInDir(in.Config.UnitDir, in.Config.Units.Control))
+	}
 	return files, dirs
 }
 
@@ -153,7 +194,7 @@ func (in *Installer) controlUnitPath() string {
 	if in.Config.Web == nil {
 		return ""
 	}
-	return in.unitPath(in.Config.Web.ControlUnit)
+	return in.unitPath(in.Config.Units.Control)
 }
 
 func (in *Installer) unitStates(ctx context.Context, units []string) []port.UnitState {
@@ -186,11 +227,26 @@ func (in *Installer) loadConfig() error {
 		in.Config = c
 	case !errors.Is(err, fault.NotFound) && !isNotExist(err):
 		return err
+	default:
+		if err := in.Config.completeUnits(); err != nil {
+			return err
+		}
 	}
 	if err := in.Config.SetGatewayListen(in.GatewayHTTP, in.GatewayHTTPS); err != nil {
 		return err
 	}
 	return in.Config.Validate()
+}
+
+// loadInstalled reads the applied record. A missing file is an empty
+// applied set.
+func (in *Installer) loadInstalled() error {
+	inst, ok, err := LoadInstalled(in.Files, in.layout().Installed())
+	if err != nil {
+		return err
+	}
+	in.applied, in.hasApplied = inst, ok
+	return nil
 }
 
 // Effective is the configuration Install writes: the one on the host (or
@@ -209,6 +265,9 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 		return nil, errors.New("no binary to install")
 	}
 	if err := in.loadConfig(); err != nil {
+		return nil, err
+	}
+	if err := in.loadInstalled(); err != nil {
 		return nil, err
 	}
 	opsGroup, err := in.ensureOps(ctx)
@@ -265,21 +324,28 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 		return m, err
 	}
 
-	// 4. units, over D-Bus
-	svc, err := RenderService(bin, l.Config())
+	// 4. retire applied units this install no longer wants, then write
+	// the desired units. An old socket that shares ListenStream with the
+	// new one must stop before the new unit is written.
+	if err := in.retire(ctx); err != nil {
+		return m, err
+	}
+
+	// 5. units, over D-Bus
+	svc, err := RenderService(bin, l.Config(), in.Config.Units.AgentSocket)
 	if err != nil {
 		return m, err
 	}
-	if err := in.Files.WriteFile(in.unitPath(SocketUnit), []byte(RenderSocket(in.Config.Socket, socketGroup)), 0o644, 0, 0); err != nil {
+	if err := in.Files.WriteFile(in.unitPath(in.Config.Units.AgentSocket), []byte(RenderSocket(in.Config.Socket, socketGroup, in.Config.Units.Agent)), 0o644, 0, 0); err != nil {
 		return m, err
 	}
-	if err := in.Files.WriteFile(in.unitPath(ServiceUnit), []byte(svc), 0o644, 0, 0); err != nil {
+	if err := in.Files.WriteFile(in.unitPath(in.Config.Units.Agent), []byte(svc), 0o644, 0, 0); err != nil {
 		return m, err
 	}
 	if in.Config.Web != nil {
 		l := in.layout()
 		u := in.Config.Web.DelegateUser
-		ctlUnit, err := RenderControlService(bin, l.CTLServiceConfig(), l.ControlDB(), u, socketGroup, l.ControlData())
+		ctlUnit, err := RenderControlService(bin, l.CTLServiceConfig(), l.ControlDB(), u, socketGroup, l.ControlData(), in.Config.Units.AgentSocket)
 		if err != nil {
 			return m, err
 		}
@@ -296,8 +362,8 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 		}
 	}
 	if d := GatewayDropIn(in.Config); d != "" {
-		l, unit := in.Config.Web.GatewayListen, in.Config.Web.ControlUnit
-		for _, s := range []struct{ unit, name, addr string }{{GatewayHTTPSocket, "http", l.HTTP}, {GatewayHTTPSSocket, "https", l.HTTPS}} {
+		l, unit := in.Config.Web.GatewayListen, in.Config.Units.Control
+		for _, s := range []struct{ unit, name, addr string }{{in.Config.Units.GatewayHTTP, "http", l.HTTP}, {in.Config.Units.GatewayHTTPS, "https", l.HTTPS}} {
 			if err := in.Files.WriteFile(in.unitPath(s.unit), []byte(RenderGatewaySocket(s.name, s.addr, unit)), 0o644, 0, 0); err != nil {
 				return m, err
 			}
@@ -305,16 +371,16 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 		if err := in.ensureDir(path.Dir(d), 0o755, 0); err != nil {
 			return m, err
 		}
-		if err := in.Files.WriteFile(d, []byte(RenderGatewayDropIn()), 0o644, 0, 0); err != nil {
+		if err := in.Files.WriteFile(d, []byte(RenderGatewayDropIn(in.Config.Units.GatewayHTTP, in.Config.Units.GatewayHTTPS)), 0o644, 0, 0); err != nil {
 			return m, err
 		}
 	}
 	if err := in.Units.DaemonReload(ctx); err != nil {
 		return m, err
 	}
-	enable := append([]string{SocketUnit, ServiceUnit}, in.gatewayUnits()...)
+	enable := append([]string{in.Config.Units.AgentSocket, in.Config.Units.Agent}, in.gatewayUnits()...)
 	if in.Config.Web != nil {
-		enable = append(enable, in.Config.Web.ControlUnit)
+		enable = append(enable, in.Config.Units.Control)
 	}
 	for _, u := range enable {
 		if err := in.Units.Enable(ctx, u); err != nil {
@@ -322,14 +388,111 @@ func (in *Installer) Install(ctx context.Context) (*port.Manifest, error) {
 		}
 	}
 	// the gateway sockets start with the CTL unit, which requires them
-	if _, err := in.Units.Start(ctx, SocketUnit); err != nil {
+	if _, err := in.Units.Start(ctx, in.Config.Units.AgentSocket); err != nil {
 		return m, err
 	}
-	if _, err := in.Units.Restart(ctx, ServiceUnit); err != nil {
-		return m, fmt.Errorf("%s did not start (see journalctl -u %s): %w", ServiceUnit, ServiceUnit, err)
+	if _, err := in.Units.Restart(ctx, in.Config.Units.Agent); err != nil {
+		return m, fmt.Errorf("%s did not start (see journalctl -u %s): %w", in.Config.Units.Agent, in.Config.Units.Agent, err)
 	}
-	in.say("installed AirCreach %s; %s and %s enabled and running", in.Release, SocketUnit, ServiceUnit)
+	if err := SaveInstalled(in.Files, in.layout().Installed(), DesiredInstalled(in.Config)); err != nil {
+		return m, err
+	}
+	in.say("installed AirCreach %s; %s and %s enabled and running", in.Release, in.Config.Units.AgentSocket, in.Config.Units.Agent)
 	return m, nil
+}
+
+// retire stops, disables and removes applied own units that the desired
+// set no longer names, and the drop-ins of a control unit that is going
+// away or changing name. Start order reversed: control, gateway sockets,
+// agent service, agent socket.
+func (in *Installer) retire(ctx context.Context) error {
+	if !in.hasApplied {
+		return nil
+	}
+	desired := DesiredInstalled(in.Config)
+	want := map[string]bool{}
+	for _, u := range desired.OwnUnits() {
+		want[u] = true
+	}
+	applied := in.applied
+	socketChanging := applied.Units.AgentSocket != "" && !want[applied.Units.AgentSocket]
+	gatewayChanging := false
+	if applied.Gateway {
+		for _, u := range []string{applied.Units.GatewayHTTP, applied.Units.GatewayHTTPS} {
+			if !want[u] {
+				gatewayChanging = true
+			}
+		}
+	}
+	stopAgent := applied.Units.Agent != "" && (!want[applied.Units.Agent] || socketChanging)
+	if applied.Control && (!want[applied.Units.Control] || socketChanging || gatewayChanging) {
+		if err := in.stopLoaded(ctx, applied.Units.Control); err != nil {
+			return err
+		}
+	}
+	if applied.Gateway {
+		for _, u := range []string{applied.Units.GatewayHTTPS, applied.Units.GatewayHTTP} {
+			if !want[u] {
+				if err := in.stopLoaded(ctx, u); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	if stopAgent {
+		if err := in.stopLoaded(ctx, applied.Units.Agent); err != nil {
+			return err
+		}
+	}
+	if applied.Units.AgentSocket != "" && !want[applied.Units.AgentSocket] {
+		if err := in.stopLoaded(ctx, applied.Units.AgentSocket); err != nil {
+			return err
+		}
+	}
+	for _, u := range applied.OwnUnits() {
+		if want[u] {
+			continue
+		}
+		if st, err := in.Units.Status(ctx, u); err == nil && st.LoadState != "not-found" {
+			if err := in.Units.Disable(ctx, u); err != nil {
+				return err
+			}
+		}
+		if err := in.Files.Remove(in.unitPath(u)); err != nil && !isNotExist(err) {
+			return err
+		}
+	}
+	if applied.Control {
+		switch {
+		case !desired.Control || applied.Units.Control != desired.Units.Control:
+			if err := in.Files.RemoveTree(controlDropInDir(in.Config.UnitDir, applied.Units.Control)); err != nil && !isNotExist(err) {
+				return err
+			}
+		case applied.Gateway && !desired.Gateway:
+			if d := applied.GatewayDropIn(in.Config.UnitDir); d != "" {
+				if err := in.Files.Remove(d); err != nil && !isNotExist(err) {
+					return err
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// stopLoaded stops u when systemd still has it.
+func (in *Installer) stopLoaded(ctx context.Context, u string) error {
+	if u == "" {
+		return nil
+	}
+	st, err := in.Units.Status(ctx, u)
+	if err != nil || st.LoadState == "not-found" {
+		return nil
+	}
+	if st.ActiveState == "inactive" {
+		return nil
+	}
+	_, err = in.Units.Stop(ctx, u)
+	return err
 }
 
 // StartControl (re)starts the control service unit after an install, once
@@ -341,7 +504,7 @@ func (in *Installer) StartControl(ctx context.Context) (started bool, err error)
 	if in.Config.Web == nil {
 		return false, nil
 	}
-	unit := in.Config.Web.ControlUnit
+	unit := in.Config.Units.Control
 	for _, p := range []string{in.layout().CTLServiceConfig(), MasterKeyFile(in.Config)} {
 		ok, err := in.Files.Exists(p)
 		if err != nil {
@@ -438,9 +601,17 @@ func (in *Installer) Uninstall(ctx context.Context) error {
 	if err := in.loadConfig(); err != nil {
 		return err
 	}
-	units := append(in.gatewayUnits(), ServiceUnit, SocketUnit)
-	if in.Config.Web != nil {
-		units = append([]string{in.Config.Web.ControlUnit}, units...)
+	if err := in.loadInstalled(); err != nil {
+		return err
+	}
+	units := in.appliedOwnUnits()
+	if !in.hasApplied {
+		units = append(in.gatewayUnits(), in.Config.Units.Agent, in.Config.Units.AgentSocket)
+		if in.Config.Web != nil {
+			units = append([]string{in.Config.Units.Control}, units...)
+		}
+	} else {
+		units = reverse(units)
 	}
 	for _, u := range units {
 		if st, err := in.Units.Status(ctx, u); err == nil && st.LoadState != "not-found" {
@@ -458,13 +629,20 @@ func (in *Installer) Uninstall(ctx context.Context) error {
 	if err := in.Files.Remove(BinLink); err != nil && !isNotExist(err) {
 		return err
 	}
-	for _, d := range []string{MasterKeyDropIn(in.Config), GatewayDropIn(in.Config)} {
+	dropIns := []string{MasterKeyDropIn(in.Config), GatewayDropIn(in.Config)}
+	if in.hasApplied {
+		dropIns = []string{in.applied.MasterKeyDropIn(in.Config.UnitDir), in.applied.GatewayDropIn(in.Config.UnitDir)}
+	}
+	for _, d := range dropIns {
 		if d == "" {
 			continue
 		}
 		if err := in.Files.Remove(d); err != nil && !isNotExist(err) {
 			return err
 		}
+	}
+	if err := in.Files.Remove(in.layout().Installed()); err != nil && !isNotExist(err) {
+		return err
 	}
 	if err := in.Units.DaemonReload(ctx); err != nil {
 		return err
@@ -473,11 +651,29 @@ func (in *Installer) Uninstall(ctx context.Context) error {
 	return nil
 }
 
+func (in *Installer) appliedOwnUnits() []string {
+	if !in.hasApplied {
+		return nil
+	}
+	return in.applied.OwnUnits()
+}
+
+func reverse(xs []string) []string {
+	out := slices.Clone(xs)
+	slices.Reverse(out)
+	return out
+}
+
 // Rollback restores the installation captured by snapshot id ("" = the
 // newest): the previous release, or no release at all after a first
 // install. Data and the database are never touched.
 func (in *Installer) Rollback(ctx context.Context, id string) (*port.Manifest, error) {
-	_ = in.loadConfig()
+	if err := in.loadConfig(); err != nil {
+		return nil, err
+	}
+	if err := in.loadInstalled(); err != nil {
+		return nil, err
+	}
 	m, err := in.Snapshots.Load(id)
 	if err != nil {
 		return nil, err
@@ -485,16 +681,7 @@ func (in *Installer) Rollback(ctx context.Context, id string) (*port.Manifest, e
 	// the gateway sockets stop only when the snapshot has no unit file
 	// for them: a running control service holds their listeners, which a
 	// socket unit started again could not bind
-	stop := []string{ServiceUnit, SocketUnit}
-	if in.Config.Web != nil {
-		stop = append([]string{in.Config.Web.ControlUnit}, stop...)
-	}
-	for _, u := range in.gatewayUnits() {
-		if !snapshotHas(m, in.unitPath(u)) {
-			stop = append([]string{u}, stop...)
-		}
-	}
-	for _, u := range stop {
+	for _, u := range in.rollbackStop(m) {
 		if st, err := in.Units.Status(ctx, u); err == nil && st.LoadState != "not-found" && st.ActiveState != "inactive" {
 			if _, err := in.Units.Stop(ctx, u); err != nil {
 				return m, err
@@ -533,6 +720,79 @@ func (in *Installer) Rollback(ctx context.Context, id string) (*port.Manifest, e
 	}
 	in.say("rolled back to the installation before %s", m.ID)
 	return m, nil
+}
+
+// rollbackStop is the union of applied, desired and snapshot units, in
+// stop order: control, gateway sockets the snapshot does not hold, the
+// host agent service, then sockets.
+func (in *Installer) rollbackStop(m *port.Manifest) []string {
+	agent, sockets, control, gateway := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	mark := func(dst map[string]bool, names ...string) {
+		for _, n := range names {
+			if n != "" {
+				dst[n] = true
+			}
+		}
+	}
+	if in.hasApplied {
+		mark(agent, in.applied.Units.Agent)
+		mark(sockets, in.applied.Units.AgentSocket)
+		if in.applied.Control {
+			mark(control, in.applied.Units.Control)
+		}
+		if in.applied.Gateway {
+			mark(gateway, in.applied.Units.GatewayHTTP, in.applied.Units.GatewayHTTPS)
+		}
+	}
+	mark(agent, in.Config.Units.Agent)
+	mark(sockets, in.Config.Units.AgentSocket)
+	if in.Config.Web != nil {
+		mark(control, in.Config.Units.Control)
+	}
+	for _, u := range in.gatewayUnits() {
+		mark(gateway, u)
+	}
+	var all []string
+	if in.hasApplied {
+		all = addUnique(all, in.applied.OwnUnits()...)
+	}
+	all = addUnique(all, in.snapshotDesired()...)
+	for _, u := range m.Units {
+		all = addUnique(all, u.Unit)
+	}
+	var stopControl, stopGateway, stopAgent, stopSocket []string
+	for _, u := range all {
+		switch {
+		case control[u]:
+			stopControl = addUnique(stopControl, u)
+		case gateway[u]:
+			if !snapshotHas(m, in.unitPath(u)) {
+				stopGateway = addUnique(stopGateway, u)
+			}
+		case agent[u]:
+			stopAgent = addUnique(stopAgent, u)
+		case sockets[u]:
+			stopSocket = addUnique(stopSocket, u)
+		case strings.HasSuffix(u, ".service"):
+			stopControl = addUnique(stopControl, u)
+		case strings.HasSuffix(u, ".socket"):
+			if !snapshotHas(m, in.unitPath(u)) {
+				stopGateway = addUnique(stopGateway, u)
+			}
+		}
+	}
+	stop := append(stopControl, stopGateway...)
+	stop = append(stop, stopAgent...)
+	return append(stop, stopSocket...)
+}
+
+func (in *Installer) snapshotDesired() []string {
+	units := []string{in.Config.Units.AgentSocket, in.Config.Units.Agent}
+	units = append(units, in.gatewayUnits()...)
+	if in.Config.Web != nil {
+		units = append(units, in.Config.Units.Control)
+	}
+	return units
 }
 
 // snapshotHas reports whether m holds file f as a file.

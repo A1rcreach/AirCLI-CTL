@@ -44,7 +44,7 @@ func (p Policy) Check() error {
 	for _, list := range [][]string{p.Exec, p.Read, p.Write} {
 		for _, f := range list {
 			if !path.IsAbs(f) || path.Clean(f) != f {
-				return fault.New(fault.Invalid, "sandbox policy: %q is not an absolute clean path", f)
+				return fault.User(fault.Invalid, "err.detail.host.sandbox_policy_absolute_clean_path", map[string]string{"name": fmt.Sprint(f)}, "sandbox policy: %q is not an absolute clean path", f)
 			}
 		}
 	}
@@ -57,7 +57,7 @@ func ParsePolicy(b []byte) (Policy, error) {
 	dec := json.NewDecoder(bytes.NewReader(b))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&p); err != nil {
-		return p, fault.New(fault.Invalid, "sandbox policy: %v", err)
+		return p, fault.User(fault.Invalid, "err.detail.host.sandbox_policy", nil, "sandbox policy: %v", err)
 	}
 	return p, p.Check()
 }
@@ -128,7 +128,7 @@ func Enter(p Policy, argv, env []string) error {
 	runtime.LockOSThread()
 	abi := ABI()
 	if abi < 1 {
-		return fault.New(fault.Unsupported, "sandbox: the kernel has no Landlock (or it is disabled): refusing to run %v unconfined", argv)
+		return fault.User(fault.Unsupported, "err.detail.host.sandbox_kernel_landlock_disabled_refusing_run", map[string]string{"run": fmt.Sprint(argv)}, "sandbox: the kernel has no Landlock (or it is disabled): refusing to run %v unconfined", argv)
 	}
 	if err := unix.Prctl(unix.PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0); err != nil {
 		return fmt.Errorf("sandbox: no_new_privs: %w", err)

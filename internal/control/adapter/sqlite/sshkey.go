@@ -14,7 +14,7 @@ func scanKey(sc interface{ Scan(...any) error }) (port.SSHKey, error) {
 	var k port.SSHKey
 	err := sc.Scan(&k.User, &k.Fingerprint, &k.Name, &k.PublicKey, &k.Status, &k.AddedBy, &k.CreatedAt, &k.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return k, fault.New(fault.NotFound, "no such key")
+		return k, fault.User(fault.NotFound, "err.detail.host.no_such_key", nil, "no such key")
 	}
 	return k, err
 }

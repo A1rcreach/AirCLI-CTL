@@ -38,7 +38,7 @@ func parseCursor(s string) (cursor, error) {
 	at, err1 := strconv.ParseInt(a, 10, 64)
 	n, err2 := strconv.Atoi(b)
 	if !ok || err1 != nil || err2 != nil || at <= 0 || n < 1 {
-		return cursor{}, fault.New(fault.Invalid, "malformed container log cursor")
+		return cursor{}, fault.User(fault.Invalid, "err.detail.docker.malformed_container_log_cursor", nil, "malformed container log cursor")
 	}
 	return cursor{at, n}, nil
 }
@@ -145,7 +145,7 @@ func collect(body io.Reader, tty bool, from cursor, q spi.LogQuery) ([]stampedLi
 		err = frames(body, emit)
 	}
 	if err != nil && !errors.Is(err, context.DeadlineExceeded) {
-		return out, cut, fault.New(fault.ServiceFailed, "docker engine: reading logs: %v", err)
+		return out, cut, fault.User(fault.ServiceFailed, "err.detail.docker.engine_reading_logs", map[string]string{"detail": err.Error()}, "docker engine: reading logs: %v", err)
 	}
 	return out, cut, nil
 }
@@ -232,7 +232,7 @@ func frames(r io.Reader, emit func([]byte) bool) error {
 		}
 		n := binary.BigEndian.Uint32(head[4:])
 		if n > maxLine {
-			return fault.New(fault.Invalid, "container log frame too large (%d bytes)", n)
+			return fault.User(fault.Invalid, "err.detail.docker.container_log_frame_too_large_bytes", map[string]string{"name": fmt.Sprint(n)}, "container log frame too large (%d bytes)", n)
 		}
 		s := head[0]
 		if s != 1 && s != 2 {

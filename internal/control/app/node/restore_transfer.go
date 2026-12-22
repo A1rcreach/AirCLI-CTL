@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"fmt"
 	"io"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -21,7 +22,7 @@ func (m *Module) RelayRestore(ctx context.Context, jobID string) error {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.NotFound, "restore %s not found", jobID)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "restore", "name": fmt.Sprint(jobID)}, "restore %s not found", jobID)
 		}
 		if terminal(cur.Phase) || cur.Phase != dn.PhasePrepared {
 			return nil
@@ -75,7 +76,7 @@ func (m *Module) RelayRestore(ctx context.Context, jobID string) error {
 	case stageErr != nil:
 		transferErr = stageErr
 	case !ack.OK:
-		transferErr = fault.New(fault.Internal, "stage restore: %s", ack.Error)
+		transferErr = fault.User(fault.Internal, "err.detail.node.stage_restore", nil, "stage restore: %s", ack.Error)
 	}
 
 	now := m.now()
@@ -112,7 +113,7 @@ func (m *Module) onRestoreConfirmReport(r Repo, j dn.RestoreJob, p *api.NodeWork
 		return nil
 	}
 	if p.NodeID != j.TargetNodeID {
-		return fault.New(fault.Denied, "confirm node_id is not the restore target")
+		return fault.User(fault.Denied, "err.detail.node.confirm_node_id_restore_target", nil, "confirm node_id is not the restore target")
 	}
 	var cur dn.TargetPhase
 	for _, tr := range j.TargetResults {
@@ -125,7 +126,7 @@ func (m *Module) onRestoreConfirmReport(r Repo, j dn.RestoreJob, p *api.NodeWork
 		if cur == dn.TargetApplied {
 			return nil
 		}
-		return fault.New(fault.Conflict, "restore target is not staged for confirm")
+		return fault.User(fault.Conflict, "err.detail.node.restore_target_staged_confirm", nil, "restore target is not staged for confirm")
 	}
 	if !p.OK {
 		j.TargetResults = dn.UpsertTargetResult(j.TargetResults, dn.TargetResult{
@@ -156,10 +157,10 @@ func (m *Module) onRestoreAbortReport(r Repo, j dn.RestoreJob, p *api.NodeWorkRe
 		if terminal(j.Phase) {
 			return nil
 		}
-		return fault.New(fault.Conflict, "restore is not cancelled")
+		return fault.User(fault.Conflict, "err.detail.node.restore_is_not_cancelled", nil, "restore is not cancelled")
 	}
 	if p.NodeID != j.TargetNodeID {
-		return fault.New(fault.Denied, "abort node_id is not the restore target")
+		return fault.User(fault.Denied, "err.detail.node.abort_node_id_restore_target", nil, "abort node_id is not the restore target")
 	}
 	if !p.OK {
 		j.TargetResults = dn.UpsertTargetResult(j.TargetResults, dn.TargetResult{

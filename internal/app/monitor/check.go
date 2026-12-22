@@ -3,6 +3,7 @@ package monitor
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -35,12 +36,12 @@ func (m *Module) check(c *module.Call) (any, error) {
 	if p.WindowSeconds != 0 {
 		window = time.Duration(p.WindowSeconds) * time.Second
 		if p.WindowSeconds < 0 || window > MaxWindow {
-			return nil, fault.New(fault.Invalid, "window must be 0..%d seconds", int(MaxWindow/time.Second))
+			return nil, fault.User(fault.Invalid, "err.detail.service.window_must_be_0_seconds", map[string]string{"name": fmt.Sprint(int(MaxWindow / time.Second))}, "window must be 0..%d seconds", int(MaxWindow/time.Second))
 		}
 	}
 	rec, err := m.Services.Get(c.Ctx, p.Name)
 	if errors.Is(err, fault.NotFound) {
-		return nil, fault.New(fault.NotFound, "service %s not found", p.Name)
+		return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "service", "name": fmt.Sprint(p.Name)}, "service %s not found", p.Name)
 	}
 	if err != nil {
 		return nil, err

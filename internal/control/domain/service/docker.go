@@ -1,10 +1,13 @@
 package service
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -84,64 +87,64 @@ func (d *DockerSpec) normalize(name string, origin Origin) {
 // names the container it is.
 func (d DockerSpec) validate(name string, origin Origin) error {
 	if origin == OriginManaged && d.Project != "" {
-		return validate.Invalid("a compose project is registered or adopted: AirCreach does not bring projects up")
+		return fault.User(fault.Invalid, "err.detail.service.compose_project_registered_adopted_aircreach_bri", nil, "a compose project is registered or adopted: AirCreach does not bring projects up")
 	}
 	if origin != OriginManaged {
 		if d.Created() {
-			return validate.Invalid("a registered or adopted container has no image, command, env, user, ports or mounts: AirCreach did not create it")
+			return fault.User(fault.Invalid, "err.detail.service.registered_adopted_container_image_command_env", nil, "a registered or adopted container has no image, command, env, user, ports or mounts: AirCreach did not create it")
 		}
 		return nil
 	}
 	if d.Container != name {
-		return validate.Invalid("a managed container is named like its service (%s)", name)
+		return fault.User(fault.Invalid, "err.detail.service.managed_container_named_like_service", map[string]string{"name": fmt.Sprint(name)}, "a managed container is named like its service (%s)", name)
 	}
 	if err := validate.ImageRef(d.Image); err != nil {
 		return err
 	}
 	if len(d.Command) > 64 {
-		return validate.Invalid("at most 64 command arguments")
+		return fault.User(fault.Invalid, "err.detail.service.at_most_64_command_arguments", nil, "at most 64 command arguments")
 	}
 	for i, a := range d.Command {
 		if err := validate.NoControl(a, "command argument"); err != nil {
 			return err
 		}
 		if len(a) > 4096 {
-			return validate.Invalid("command argument %d too long", i)
+			return fault.User(fault.Invalid, "err.detail.service.command_argument_d_too_long", map[string]string{"argument": fmt.Sprint(i)}, "command argument %d too long", i)
 		}
 		if secretFlagRe.MatchString(a) {
-			return validate.Unsafe("command argument %d passes a secret on the command line", i)
+			return fault.User(fault.SafetyCheck, "err.detail.service.command_secret_arg", map[string]string{"index": strconv.Itoa(i)}, "command argument %d passes a secret on the command line", i)
 		}
 	}
 	if d.User != "" && !dockerUserRe.MatchString(d.User) {
-		return validate.Invalid("invalid container user (name or uid, optionally :group)")
+		return fault.User(fault.Invalid, "err.detail.service.invalid_container_user_name_uid_optionally", nil, "invalid container user (name or uid, optionally :group)")
 	}
 	if len(d.Env) > 64 {
-		return validate.Invalid("at most 64 environment variables")
+		return fault.User(fault.Invalid, "err.detail.service.at_most_64_environment_variables", nil, "at most 64 environment variables")
 	}
 	for k, v := range d.Env {
 		if !envKeyRe.MatchString(k) {
-			return validate.Invalid("invalid environment key %q", k)
+			return fault.User(fault.Invalid, "err.detail.service.invalid_environment_key_q", map[string]string{"key": fmt.Sprint(k)}, "invalid environment key %q", k)
 		}
 		if secretKeyRe.MatchString(k) {
-			return validate.Unsafe("environment variable %s looks like a secret; a container gets no secret through its environment", k)
+			return fault.User(fault.SafetyCheck, "err.detail.service.container_env_secret", map[string]string{"name": k}, "environment variable %s looks like a secret; a container gets no secret through its environment", k)
 		}
 		if err := validate.NoControl(v, "environment value"); err != nil {
 			return err
 		}
 		if len(v) > 4096 {
-			return validate.Invalid("environment value of %s too long", k)
+			return fault.User(fault.Invalid, "err.detail.service.environment_value_of_s_too_long", map[string]string{"value": fmt.Sprint(k)}, "environment value of %s too long", k)
 		}
 	}
 	if len(d.Ports) > 32 {
-		return validate.Invalid("at most 32 ports")
+		return fault.User(fault.Invalid, "err.detail.service.at_most_32_ports", nil, "at most 32 ports")
 	}
 	seen := map[string]bool{}
 	for _, p := range d.Ports {
 		switch {
 		case p.Container < 1 || p.Container > 65535 || p.Host < 1 || p.Host > 65535:
-			return validate.Invalid("ports are 1..65535")
+			return fault.User(fault.Invalid, "err.detail.service.ports_are_1_65535", nil, "ports are 1..65535")
 		case p.Proto != "tcp" && p.Proto != "udp":
-			return validate.Invalid("invalid port protocol %q (tcp|udp)", p.Proto)
+			return fault.User(fault.Invalid, "err.detail.service.invalid_port_protocol_q_tcp_udp", map[string]string{"protocol": fmt.Sprint(p.Proto)}, "invalid port protocol %q (tcp|udp)", p.Proto)
 		}
 		if p.HostIP != "" {
 			if err := validate.IP(p.HostIP, "host address"); err != nil {
@@ -150,32 +153,32 @@ func (d DockerSpec) validate(name string, origin Origin) error {
 		}
 		key := p.HostIP + "/" + p.Proto + "/" + itoa(p.Host)
 		if seen[key] {
-			return validate.Invalid("host port %d/%s published twice", p.Host, p.Proto)
+			return fault.User(fault.Invalid, "err.detail.service.host_port_d_s_published_twice", map[string]string{"port": fmt.Sprint(p.Host), "value": fmt.Sprint(p.Proto)}, "host port %d/%s published twice", p.Host, p.Proto)
 		}
 		seen[key] = true
 	}
 	if len(d.Mounts) > 32 {
-		return validate.Invalid("at most 32 mounts")
+		return fault.User(fault.Invalid, "err.detail.service.at_most_32_mounts", nil, "at most 32 mounts")
 	}
 	targets := map[string]bool{}
 	for _, m := range d.Mounts {
 		switch m.Type {
 		case "bind":
 			if err := validate.RelPath(m.Source, false); err != nil {
-				return validate.Invalid("a bind source is relative to the service directory")
+				return fault.User(fault.Invalid, "err.detail.service.bind_source_relative_service_directory", nil, "a bind source is relative to the service directory")
 			}
 		case "volume":
 			if !dockerVolumeRe.MatchString(m.Source) {
-				return validate.Invalid("invalid volume name %q", m.Source)
+				return fault.User(fault.Invalid, "err.detail.service.invalid_volume_name_q", map[string]string{"name": fmt.Sprint(m.Source)}, "invalid volume name %q", m.Source)
 			}
 		default:
-			return validate.Invalid("invalid mount type %q (bind|volume)", m.Type)
+			return fault.User(fault.Invalid, "err.detail.service.invalid_mount_type_q_bind_volume", map[string]string{"type": fmt.Sprint(m.Type)}, "invalid mount type %q (bind|volume)", m.Type)
 		}
 		if !path.IsAbs(m.Target) || path.Clean(m.Target) != m.Target || m.Target == "/" {
-			return validate.Invalid("a mount target is a clean absolute path other than /")
+			return fault.User(fault.Invalid, "err.detail.service.mount_target_clean_absolute_path_other", nil, "a mount target is a clean absolute path other than /")
 		}
 		if targets[m.Target] {
-			return validate.Invalid("mount target %s used twice", m.Target)
+			return fault.User(fault.Invalid, "err.detail.service.mount_target_s_used_twice", map[string]string{"target": fmt.Sprint(m.Target)}, "mount target %s used twice", m.Target)
 		}
 		targets[m.Target] = true
 	}

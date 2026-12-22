@@ -29,6 +29,7 @@
 package discovery
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"slices"
@@ -559,5 +560,5 @@ func ParseKey(key string) (kind, name string, err error) {
 	case ok:
 		return KindContainer, n, validate.ContainerName(n)
 	}
-	return "", "", fault.New(fault.Invalid, "invalid object %q (compose/<project> or container/<name>)", key)
+	return "", "", fault.User(fault.Invalid, "err.detail.service.invalid_object_compose_project_container_name", map[string]string{"object": fmt.Sprint(key)}, "invalid object %q (compose/<project> or container/<name>)", key)
 }

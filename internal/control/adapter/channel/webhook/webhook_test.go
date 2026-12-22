@@ -24,7 +24,7 @@ func TestWebhookHMACAndFormatters(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	ch := &Channel{URL: srv.URL, Secret: "topsecret", Format: KindSlack, AllowInsecureHTTP: true, Client: srv.Client()}
+	ch := &Channel{URL: srv.URL, Secret: "topsecret", Format: KindSlack, AllowInsecureHTTP: true, Client: srv.Client(), Translate: func(key string, _ map[string]string) string { return key }}
 	n := notify.Notification{ID: 42, Topic: "node.offline", Severity: "error", Subject: "edge-1"}
 	if err := ch.Deliver(context.Background(), n, nil, "idem-42"); err != nil {
 		t.Fatalf("Deliver: %v", err)

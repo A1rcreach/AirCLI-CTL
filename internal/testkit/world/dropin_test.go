@@ -80,16 +80,19 @@ func TestPlanDropInFloor(t *testing.T) {
 	w := New(t)
 	addUnit(t, w, "planweb.service")
 	before, _, _ := w.UnitFiles.Read("planweb.service")
-	for name, s := range map[string]api.Step{
-		"root":      dropInStep(w, "planweb.service", "[Service]\nUser=root\n"),
-		"protected": dropInStep(w, ControlUnit, goodDropIn),
-		"timer":     dropInStep(w, "planweb.timer", goodDropIn),
-		"payload":   {Intent: api.IntentUnitDropinRemove, Target: "planweb.service", Payload: json.RawMessage(`{}`)},
+	for name, c := range map[string]struct {
+		step api.Step
+		code api.Code
+	}{
+		"root":      {dropInStep(w, "planweb.service", "[Service]\nUser=root\n"), api.CodeSafetyCheck},
+		"protected": {dropInStep(w, ControlUnit, goodDropIn), api.CodeSafetyCheck},
+		"timer":     {dropInStep(w, "planweb.timer", goodDropIn), api.CodeInvalid},
+		"payload":   {api.Step{Intent: api.IntentUnitDropinRemove, Target: "planweb.service", Payload: json.RawMessage(`{}`)}, api.CodeInvalid},
 		// systemd runs ExecReload= on every reload: a drop-in never sets it
-		"exec-reload": dropInStep(w, "planweb.service", goodDropIn+"ExecReload=/bin/kill -HUP $MAINPID\n"),
+		"exec-reload": {dropInStep(w, "planweb.service", goodDropIn+"ExecReload=/bin/kill -HUP $MAINPID\n"), api.CodeSafetyCheck},
 	} {
-		err := w.Daemon(api.OpPlanApply, unitPlan("ctl:floor-"+name, s), nil)
-		if Code(err) != api.CodeSafetyCheck {
+		err := w.Daemon(api.OpPlanApply, unitPlan("ctl:floor-"+name, c.step), nil)
+		if Code(err) != c.code {
 			t.Errorf("%s: %v", name, err)
 		}
 	}

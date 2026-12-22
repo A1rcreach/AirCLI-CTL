@@ -9,6 +9,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // BackupLink reads and stages service archives on the host agent over the
@@ -67,7 +68,7 @@ func (b *backupRangeReader) Close() error { return nil }
 // OpenArchive returns a streaming reader over the host agent's archive file.
 func (h *HostArchives) OpenArchive(ctx context.Context, service, archive string) (io.ReadCloser, error) {
 	if h == nil || h.Link == nil {
-		return nil, faultInvalid("archive store not configured")
+		return nil, fault.User(fault.Invalid, "err.detail.node.archive_store_not_configured", nil, "archive store not configured")
 	}
 	return &backupRangeReader{ctx: ctx, link: h.Link, service: service, archive: archive}, nil
 }
@@ -77,10 +78,10 @@ func (h *HostArchives) OpenArchive(ctx context.Context, service, archive string)
 // On failure the host deletes the partial (no half archive left behind).
 func (h *HostArchives) StageRestoreStream(ctx context.Context, service, archive string, size int64, r io.Reader, remaps []dn.RestoreRemap, contentSHA256, jobID string) error {
 	if h == nil || h.Link == nil {
-		return faultInvalid("archive store not configured")
+		return fault.User(fault.Invalid, "err.detail.node.archive_store_not_configured", nil, "archive store not configured")
 	}
 	if err := dn.RequireRestoreRemaps(remaps); err != nil {
-		return faultInvalid("%s", err.Error())
+		return err
 	}
 	knownTotal := 0
 	if size >= 0 {
@@ -137,7 +138,7 @@ func (h *HostArchives) StageRestoreStream(ctx context.Context, service, archive 
 			sum := hex.EncodeToString(hasher.Sum(nil))
 			if contentSHA256 != "" && sum != contentSHA256 {
 				_ = h.Link.BackupRemove(context.WithoutCancel(ctx), service, archive)
-				return faultInvalid("content hash mismatch")
+				return fault.User(fault.Invalid, "err.detail.node.content_hash_mismatch", nil, "content hash mismatch")
 			}
 			sha = sum
 		}
@@ -156,7 +157,7 @@ func (h *HostArchives) StageRestoreStream(ctx context.Context, service, archive 
 // AbortStagedRestore removes a staged archive, remaps sidecar and any partial.
 func (h *HostArchives) AbortStagedRestore(ctx context.Context, service, archive string) error {
 	if h == nil || h.Link == nil {
-		return faultInvalid("archive store not configured")
+		return fault.User(fault.Invalid, "err.detail.node.archive_store_not_configured", nil, "archive store not configured")
 	}
 	return h.Link.BackupRemove(ctx, service, archive)
 }

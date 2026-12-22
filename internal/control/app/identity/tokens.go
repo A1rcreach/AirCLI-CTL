@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -35,10 +36,10 @@ func (m *Module) tokenCreate(c *module.Call) (any, error) {
 	p := c.Params.(*api.APITokenCreateParams)
 	name := strings.TrimSpace(p.Name)
 	if name == "" {
-		return nil, fault.New(fault.Invalid, "token name required")
+		return nil, fault.User(fault.Invalid, "err.detail.identity.token_name_required", nil, "token name required")
 	}
 	if c.Caller.User == "" || c.Caller.User == "root" {
-		return nil, fault.New(fault.Denied, "scoped API tokens belong to a named control-plane account")
+		return nil, fault.User(fault.Denied, "err.detail.identity.scoped_api_tokens_belong_named_control", nil, "scoped API tokens belong to a named control-plane account")
 	}
 	now := m.Env.Now().Unix()
 	var exp int64
@@ -92,7 +93,7 @@ func (m *Module) tokenList(c *module.Call) (any, error) {
 func (m *Module) tokenRevoke(c *module.Call) (any, error) {
 	id := c.Params.(*api.APITokenRevokeParams).ID
 	if id == "" {
-		return nil, fault.New(fault.Invalid, "token id required")
+		return nil, fault.User(fault.Invalid, "err.detail.identity.token_id_required", nil, "token id required")
 	}
 	now := m.Env.Now().Unix()
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
@@ -100,7 +101,7 @@ func (m *Module) tokenRevoke(c *module.Call) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "api token " + id + " revoked"}, nil
+	return api.OpResult{Text: api.Result("result.identity.token_revoked", "id", id)}, nil
 }
 
 func (m *Module) bearerAPIToken(ctx context.Context, token, delegate, via string) (module.Caller, error) {
@@ -125,13 +126,13 @@ func (m *Module) bearerAPIToken(ctx context.Context, token, delegate, via string
 		return module.Caller{}, err
 	}
 	if errors.Is(tokErr, fault.NotFound) || tokErr != nil || tok.RevokedAt > 0 || (tok.ExpiresAt > 0 && tok.ExpiresAt <= now) {
-		return module.Caller{}, fault.New(fault.Denied, "invalid or expired API token")
+		return module.Caller{}, fault.User(fault.Denied, "err.detail.identity.invalid_or_expired_api_token", nil, "invalid or expired API token")
 	}
 	if accErr != nil {
 		return module.Caller{}, accErr
 	}
 	if a.Disabled {
-		return module.Caller{}, fault.New(fault.Denied, "account %s is disabled", a.User)
+		return module.Caller{}, fault.User(fault.Denied, "err.detail.identity.account_disabled", map[string]string{"name": fmt.Sprint(a.User)}, "account %s is disabled", a.User)
 	}
 	if now-tok.LastUsedAt >= int64(SessionTouch/time.Second) {
 		_ = m.Store.Write(ctx, func(r Repo) error { return r.TouchAPIToken(tok.ID, now) })

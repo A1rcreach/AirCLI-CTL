@@ -2,6 +2,7 @@ package sandbox
 
 import (
 	"encoding/json"
+	"fmt"
 	"strconv"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -32,10 +33,10 @@ func (l Landlock) Command(p Policy, argv []string) ([]string, error) {
 		return nil, err
 	}
 	if len(argv) == 0 {
-		return nil, fault.New(fault.Invalid, "sandbox: no command")
+		return nil, fault.User(fault.Invalid, "err.detail.host.sandbox_no_command", nil, "sandbox: no command")
 	}
 	if ABI() < 1 {
-		return nil, fault.New(fault.Unsupported, "sandbox: the kernel has no Landlock (or it is disabled): %s is not started unconfined", argv[0])
+		return nil, fault.User(fault.Unsupported, "err.detail.host.sandbox_kernel_landlock_disabled_started_unconfi", map[string]string{"name": fmt.Sprint(argv[0])}, "sandbox: the kernel has no Landlock (or it is disabled): %s is not started unconfined", argv[0])
 	}
 	b, err := json.Marshal(p)
 	if err != nil {

@@ -120,6 +120,9 @@ func ssrfSafeClient() *http.Client {
 // Deliver posts n to c.URL, signing the JSON payload with HMAC-SHA256 when
 // c.Secret is non-empty.
 func (c *Channel) Deliver(ctx context.Context, n notify.Notification, _ []port.Recipient, idempotencyKey string) error {
+	if c.Translate == nil {
+		return fmt.Errorf("webhook %s: translate is not set", c.ID())
+	}
 	if _, err := c.ValidateURL(); err != nil {
 		return err
 	}

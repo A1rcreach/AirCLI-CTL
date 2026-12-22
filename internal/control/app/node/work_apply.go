@@ -19,7 +19,7 @@ func (m *Module) onSyncExtractReport(r Repo, jobID string, p *api.NodeWorkReport
 		return err
 	}
 	if !ok {
-		return fault.New(fault.NotFound, "sync %s not found", jobID)
+		return fault.User(fault.NotFound, "err.detail.node.sync_not_found", map[string]string{"sync": fmt.Sprint(jobID)}, "sync %s not found", jobID)
 	}
 	if terminal(j.Phase) {
 		return nil
@@ -31,10 +31,10 @@ func (m *Module) onSyncExtractReport(r Repo, jobID string, p *api.NodeWorkReport
 		return r.SyncPut(j)
 	}
 	if p.PayloadJSON == "" || p.PayloadSHA256 == "" {
-		return fault.New(fault.Invalid, "extract report requires payload")
+		return fault.User(fault.Invalid, "err.detail.node.extract_report_requires_payload", nil, "extract report requires payload")
 	}
 	if sha256hex.Sum([]byte(p.PayloadJSON)) != p.PayloadSHA256 {
-		return fault.New(fault.Invalid, "payload sha256 mismatch")
+		return fault.User(fault.Invalid, "err.detail.node.payload_sha256_mismatch", nil, "payload sha256 mismatch")
 	}
 	j.PayloadJSON = p.PayloadJSON
 	j.PayloadSHA256 = p.PayloadSHA256
@@ -128,25 +128,25 @@ func (m *Module) ExecuteWork(ctx context.Context, item api.NodeWorkItem) (ok boo
 // ApplyDesired verifies a signed envelope and applies its intents through Plan.
 func (m *Module) ApplyDesired(ctx context.Context, nodeID string, env api.NodeDesiredEnvelope, hubPub ed25519.PublicKey, appliedGen int64) (newGen int64, err error) {
 	if env.NodeID != nodeID {
-		return 0, fault.New(fault.Denied, "envelope node_id mismatch")
+		return 0, fault.User(fault.Denied, "err.detail.node.envelope_node_id_mismatch", nil, "envelope node_id mismatch")
 	}
 	de := dn.DesiredEnvelope{NodeID: env.NodeID, Generation: env.Generation, IssuedAt: env.IssuedAt, ExpiresAt: env.ExpiresAt, IntentsJSON: env.IntentsJSON, Signature: env.Signature}
 	if err := platsign.Verify(hubPub, dn.CanonicalUnsigned(de), env.Signature); err != nil {
-		return 0, fault.New(fault.Denied, "bad envelope signature")
+		return 0, fault.User(fault.Denied, "err.detail.node.bad_envelope_signature", nil, "bad envelope signature")
 	}
 	now := m.now()
 	if err := dn.EnvelopeFresh(de, now); err != nil {
-		return 0, fault.New(fault.Invalid, "%s", err.Error())
+		return 0, err
 	}
 	if err := dn.NextGeneration(appliedGen, env.Generation); err != nil {
-		return 0, fault.New(fault.Conflict, "%s", err.Error())
+		return 0, err
 	}
 	var steps []api.Step
 	if err := json.Unmarshal([]byte(env.IntentsJSON), &steps); err != nil {
-		return 0, fault.New(fault.Invalid, "intents_json must be a step array")
+		return 0, fault.User(fault.Invalid, "err.detail.node.intents_json_step_array", nil, "intents_json must be a step array")
 	}
 	if m.Plans == nil {
-		return 0, fault.New(fault.Internal, "plan applier not configured")
+		return 0, fault.User(fault.Internal, "err.detail.node.plan_applier_not_configured", nil, "plan applier not configured")
 	}
 	key := fmt.Sprintf("node-desired:%s:%d", nodeID, env.Generation)
 	if err := m.Plans.ApplySteps(ctx, key, steps); err != nil {

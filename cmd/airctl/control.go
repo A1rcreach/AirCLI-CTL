@@ -30,6 +30,7 @@ import (
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/passwd"
 	hostproc "github.com/A1rcreach/AirCLI-CTL/internal/host/proc"
+	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
@@ -129,11 +130,17 @@ func channels(names []string, webhooks []ctlserver.WebhookConfig) ([]port.Notify
 		}
 	}
 	for _, w := range webhooks {
+		locale := w.Locale
+		if locale == "" {
+			locale = "en"
+		}
+		cat := i18n.For(locale)
 		ch := &webhook.Channel{
-			Name:   w.Name,
-			URL:    w.URL,
-			Secret: w.Secret,
-			Format: webhook.Kind(w.Format),
+			Name:      w.Name,
+			URL:       w.URL,
+			Secret:    w.Secret,
+			Format:    webhook.Kind(w.Format),
+			Translate: cat.T,
 		}
 		if _, err := ch.ValidateURL(); err != nil {
 			return nil, err

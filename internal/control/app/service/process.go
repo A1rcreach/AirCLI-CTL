@@ -27,10 +27,10 @@ import (
 // again as it was. The service is down between the stop and the start.
 func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, error) {
 	if p.Process == nil || p.Process.PID == 0 || p.Ref.Kind != "" {
-		return nil, fault.New(fault.Invalid, "a process adoption names a process (pid) and no runtime object")
+		return nil, fault.User(fault.Invalid, "err.detail.service.process_adoption_names_process_pid_runtime", nil, "a process adoption names a process (pid) and no runtime object")
 	}
 	if reserved(p.Name) {
-		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
+		return nil, fault.User(fault.Invalid, "err.detail.service.service_names_starting_airctl_reserved", nil, "service names starting with airctl are reserved")
 	}
 	h, err := m.layout(c.Ctx)
 	if err != nil {
@@ -42,11 +42,11 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 		return nil, err
 	}
 	pid := snap.Process.PID
-	if snap.Blocked != "" {
-		return nil, fault.New(fault.SafetyCheck, "process %d cannot be adopted: %s", pid, snap.Blocked)
+	if snap.Blocked.Key != "" {
+		return nil, fault.User(fault.SafetyCheck, "err.detail.plan.process_cannot_be_adopted", map[string]string{"process": fmt.Sprint(pid)}, "process %d cannot be adopted: %s", pid, snap.Blocked.Key)
 	}
 	if snap.User == "" || snap.Group == "" {
-		return nil, fault.New(fault.SafetyCheck, "process %d runs as uid %d gid %d, which have no account", pid, snap.UID, snap.GID)
+		return nil, fault.User(fault.SafetyCheck, "err.detail.service.process_runs_uid_gid_which_account", map[string]string{"process": fmt.Sprint(pid), "uid": fmt.Sprint(snap.UID), "gid": fmt.Sprint(snap.GID)}, "process %d runs as uid %d gid %d, which have no account", pid, snap.UID, snap.GID)
 	}
 	home := p.Home
 	if home == "" {
@@ -62,13 +62,13 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 	}
 	wd, ok := within(snap.Cwd, dir)
 	if !ok {
-		return nil, fault.New(fault.Invalid, "process %d runs in %s, outside the service directory %s: a service runs in its directory", pid, snap.Cwd, dir)
+		return nil, fault.User(fault.Invalid, "err.detail.service.process_runs_outside_service_directory_service", map[string]string{"process": fmt.Sprint(pid), "value": fmt.Sprint(snap.Cwd), "directory": fmt.Sprint(dir)}, "process %d runs in %s, outside the service directory %s: a service runs in its directory", pid, snap.Cwd, dir)
 	}
 	exec := svc.Exec{Argv: append([]string{snap.Exe}, snap.Argv[1:]...), WorkingDir: wd, Env: map[string]string{}}
 	for _, k := range p.Env {
 		v, ok := snap.Env[k]
 		if !ok {
-			return nil, fault.New(fault.Invalid, "process %d has no environment variable %s", pid, k)
+			return nil, fault.User(fault.Invalid, "err.detail.service.process_has_no_environment_variable", map[string]string{"process": fmt.Sprint(pid), "variable": fmt.Sprint(k)}, "process %d has no environment variable %s", pid, k)
 		}
 		exec.Env[k] = v // a secret-looking name is refused by the contract's validation
 	}
@@ -86,14 +86,13 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 		sd := rec.Spec.Runtime.Systemd
 		switch {
 		case rec.Origin != svc.OriginManaged || sd == nil || rec.Installed:
-			return nil, fault.New(fault.Conflict, "a process is handed over to a new service or to a created, not yet installed managed one; %s is neither", p.Name)
+			return nil, fault.User(fault.Conflict, "err.detail.service.process_handed_new_service_created_yet", map[string]string{"name": fmt.Sprint(p.Name)}, "a process is handed over to a new service or to a created, not yet installed managed one; %s is neither", p.Name)
 		case rec.Spec.Home != home || rec.Spec.Group != p.Group:
-			return nil, fault.New(fault.Conflict, "service %s lives in root %s group %q, not in %s", p.Name, rec.Spec.Home, rec.Spec.Group, dir)
+			return nil, fault.User(fault.Conflict, "err.detail.service.service_lives_root_group", map[string]string{"service": fmt.Sprint(p.Name), "root": fmt.Sprint(rec.Spec.Home), "group": fmt.Sprint(rec.Spec.Group), "value": fmt.Sprint(dir)}, "service %s lives in root %s group %q, not in %s", p.Name, rec.Spec.Home, rec.Spec.Group, dir)
 		case len(p.Env) > 0:
-			return nil, fault.New(fault.Invalid, "service %s exists: its contract sets the environment, adopt without env", p.Name)
+			return nil, fault.User(fault.Invalid, "err.detail.service.service_exists_contract_sets_environment_adopt", map[string]string{"service": fmt.Sprint(p.Name)}, "service %s exists: its contract sets the environment, adopt without env", p.Name)
 		case !slices.Equal(sd.Exec.Argv, exec.Argv) || clean(sd.Exec.WorkingDir) != clean(wd) || sd.Run != run:
-			return nil, fault.New(fault.Conflict, "service %s runs %q in %q as %s:%s; process %d is %q in %q as %s:%s", p.Name,
-				sd.Exec.Argv, clean(sd.Exec.WorkingDir), sd.Run.User, sd.Run.Group, pid, exec.Argv, clean(wd), run.User, run.Group)
+			return nil, fault.User(fault.Conflict, "err.detail.service.service_runs_process", map[string]string{"service": fmt.Sprint(p.Name), "runs": fmt.Sprint(sd.Exec.Argv), "workdir": fmt.Sprint(clean(sd.Exec.WorkingDir)), "user": fmt.Sprint(sd.Run.User), "group": fmt.Sprint(sd.Run.Group), "process": fmt.Sprint(pid), "process_runs": fmt.Sprint(exec.Argv), "process_workdir": fmt.Sprint(clean(wd)), "process_user": fmt.Sprint(run.User), "process_group": fmt.Sprint(run.Group)}, "service %s runs %q in %q as %s:%s; process %d is %q in %q as %s:%s", p.Name, sd.Exec.Argv, clean(sd.Exec.WorkingDir), sd.Run.User, sd.Run.Group, pid, exec.Argv, clean(wd), run.User, run.Group)
 		}
 		if err := safe(rec); err != nil {
 			return nil, err
@@ -111,15 +110,15 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 	if err := m.unitFree(c.Ctx, next.UnitName()); err != nil {
 		return nil, err
 	}
-	var notes []string
+	var notes []api.Text
 	if err := granted(next, apps, ops); err != nil {
 		if !p.DryRun {
 			if c.Grant.Resource.Service == nil {
-				return nil, fault.New(fault.Denied, "%v: create %s with this contract first (service create --from-file), grant it, then adopt the process into it", err, p.Name)
+				return nil, fault.User(fault.Denied, "err.detail.service.create_with_this_contract_first_service", map[string]string{"name": fmt.Sprint(p.Name)}, "%v: create %s with this contract first (service create --from-file), grant it, then adopt the process into it", err, p.Name)
 			}
 			return nil, err
 		}
-		notes = append(notes, fmt.Sprintf("%v: create the service with this contract, grant it, then adopt the process into it", err))
+		notes = append(notes, api.Result("result.adopt.note.need_grant"))
 	}
 	art, delivered, err := m.render(c.Ctx, next.Spec)
 	if err != nil {
@@ -151,7 +150,7 @@ func (m *Module) adoptProcess(c *module.Call, p *api.ServiceAdoptParams) (any, e
 	if err != nil || p.DryRun {
 		return res, err
 	}
-	res.Message = what + " handed over to " + p.Name + " (" + art.Unit + "); it is a managed service now"
+	res.Text = api.Result("result.adopt.process", "pid", strconv.FormatUint(uint64(pid), 10), "name", p.Name, "unit", art.Unit)
 	return res, nil
 }
 
@@ -180,16 +179,16 @@ func (m *Module) redacted(c *module.Call, s svc.Spec) (shownAdoption, error) {
 }
 
 // handover says what the handover does besides the contract.
-func handover(s api.ProcessSnapshot, unit string) []string {
-	n := []string{fmt.Sprintf("the service is down from the stop of process %d and its %d descendants (SIGTERM, SIGKILL after 10s) until %s runs", s.Process.PID, len(s.Tree), unit)}
+func handover(s api.ProcessSnapshot, unit string) []api.Text {
+	n := []api.Text{api.Result("result.adopt.note.downtime", "pid", strconv.FormatUint(uint64(s.Process.PID), 10), "descendants", strconv.Itoa(len(s.Tree)), "unit", unit)}
 	files := map[string]bool{}
 	for _, f := range []string{s.Stdout, s.Stderr} {
 		if strings.HasPrefix(f, "/") && !strings.HasPrefix(f, "/dev/") && !files[f] {
 			files[f] = true
-			n = append(n, fmt.Sprintf("it wrote its output to %s; %s writes it to the journal (service logs)", f, unit))
+			n = append(n, api.Result("result.adopt.note.output", "file", f, "unit", unit))
 		}
 	}
-	return append(n, "if the handover fails, the host agent starts the process again as it was, in a transient unit")
+	return append(n, api.Result("result.adopt.note.rollback"))
 }
 
 // within is dir-relative p when p is dir or below it.

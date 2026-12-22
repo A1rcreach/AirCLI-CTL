@@ -1,6 +1,6 @@
 # 架构速览（Go 版）
 
-详细架构总纲参见 [docs/architecture/architecture.md](docs/architecture/architecture.md)（模块契约 §2.4、术语表 §8、目录树 §9；各模块设计参见 [modules.md](docs/architecture/modules.md)，存储边界参见 [schema.md](docs/architecture/schema.md)）；线协议、操作表、命令树、DDL 与验收场景清单见 [docs/spec/](docs/spec/README.md)。规划中尚未实现的能力统一标注在 `docs/architecture/architecture.md` 的“规划（未实现）”章节内；本文仅描述**现有代码**结构，所有包依赖与分层规则均由 `internal/archtest` 在 `go test` 中强制校验。
+详细架构总纲参见 [docs/architecture/architecture.md](docs/architecture/architecture.md)（模块契约 §2.4、术语表 §8、目录树 §9；各模块设计参见 [modules.md](docs/architecture/modules.md)，存储边界参见 [schema.md](docs/architecture/schema.md)）；自有 systemd unit 名见 [docs/operations/units.md](docs/operations/units.md)；线协议、操作表、命令树、DDL 与验收场景清单见 [docs/spec/](docs/spec/README.md)。规划中尚未实现的能力统一标注在 `docs/architecture/architecture.md` 的“规划（未实现）”章节内；本文仅描述**现有代码**结构，所有包依赖与分层规则均由 `internal/archtest` 在 `go test` 中强制校验。
 
 ## 进程与信任边界
 
@@ -55,7 +55,7 @@
 
 1. **控制面入口**：`airctl` CLI 或 Web 控制台通过 `ctl.sock`、mTLS 远程入口或 HTTPS 访问 `control/server`。`control/app/dispatch` 执行严格解码、解析调用账号（含 API Token 范围校验）、通过 `control/app/authz` 完成授权求值、写入授权审计 `intent`，再由业务模块提交 `ctl.db` 变更并通过 `plan.apply` 内部通道下发机器意图，最终写入授权审计 `result`。
 2. **主机代理执行**：`daemon` 校验 `SO_PEERCRED` 与请求帧后交由 `app/dispatch`；仅允许 `local-root` 与经认证的 `control-service` 接入。写入型 handler 通过 `journal.Begin` 登记意图与补偿步骤，执行并核对现场状态后在同一事务中提交对象与 `exec_log` 审计记录。
-3. **启动恢复与迁移**：主机代理（`airctl.db` 当前基线 `v3`）与控制服务（`ctl.db` 当前基线 `v8`）均使用 `internal/primitive/sqlmigrate` 执行版本化自动迁移。主机代理启动时 `Scheduler.Recover` 会自动结算或回滚非终态 `journal` 操作，清理孤儿密文/密钥材料，并启动监控扫描、事件推送及审计锚定循环。
+3. **启动恢复与 schema 戳**：主机代理 `airctl.db` 与控制服务 `ctl.db` 的 schema 戳均为 `1`。打开已有库时 `sqlmigrate.Require` 只核 `PRAGMA user_version`，与当前二进制不符即拒绝打开。主机代理启动时 `Scheduler.Recover` 会自动结算或回滚非终态 `journal` 操作，清理孤儿密文/密钥材料，并启动监控扫描、事件推送及审计锚定循环。
 
 ## 核心子系统概览
 

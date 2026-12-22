@@ -183,11 +183,11 @@ func (m *Module) handleOpRPCStream(ctx context.Context, st net.Conn) {
 	}
 	var req api.Request
 	if err := json.Unmarshal(raw, &req); err != nil {
-		_ = api.WriteFrame(st, api.Response{Error: api.Errorf(api.CodeInvalid, "bad request")})
+		_ = api.WriteFrame(st, api.Response{Error: api.ErrorText(api.CodeInvalid, api.Detail("err.detail.node.bad_request"), "bad request")})
 		return
 	}
 	if m.LocalOp == nil {
-		_ = api.WriteFrame(st, api.Response{ID: req.ID, Error: api.Errorf(api.CodeInternal, "local op handler not configured")})
+		_ = api.WriteFrame(st, api.Response{ID: req.ID, Error: api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "local op handler not configured")})
 		return
 	}
 	final := m.LocalOp(ctx, req, func(r api.Response) bool {

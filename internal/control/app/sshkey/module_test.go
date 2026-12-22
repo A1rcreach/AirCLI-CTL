@@ -90,7 +90,7 @@ func (p *planner) Change(c *module.Call, f module.Finisher, kind string, data []
 	p.plans, p.data = append(p.plans, steps), data
 	if p.rollback {
 		_ = p.store.DeletePending(c.RequestID)
-		return api.PlanStatus{State: "rolled_back"}, &api.Error{Code: api.CodeCommandFailed, Message: "step failed"}
+		return api.PlanStatus{State: "rolled_back"}, api.ErrorText(api.CodeCommandFailed, api.Detail("err.detail.command_failed"), "step failed")
 	}
 	for _, s := range steps {
 		if s.Expect != p.ma.res.Digest {

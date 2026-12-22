@@ -1,6 +1,9 @@
 package api
 
-import "reflect"
+import (
+	"fmt"
+	"reflect"
+)
 
 // Op names one API operation.
 type Op string
@@ -223,6 +226,9 @@ const (
 	OpAccessRoleReset    Op = "access.role.reset"
 	OpAccessRoleRollback Op = "access.role.rollback"
 	OpAccessExplain      Op = "access.explain"
+	OpAccessGrantCreate  Op = "access.grant.create"
+	OpAccessGrantList    Op = "access.grant.list"
+	OpAccessGrantRevoke  Op = "access.grant.revoke"
 )
 
 // Spec describes an operation on the wire: its params type and framing.
@@ -260,7 +266,7 @@ func res[T any]() reflect.Type { return reflect.TypeFor[T]() }
 // AIR-INTERNAL instead of reaching the client.
 func (s Spec) Conforms(op Op, v any) error {
 	if t := reflect.TypeOf(v); t != s.Result {
-		return Errorf(CodeInternal, "%s answered %v, not its result type %v", op, t, s.Result)
+		return ErrorText(CodeInternal, DetailOf(CodeInternal), fmt.Sprintf("%s answered %v, not its result type %v", op, t, s.Result))
 	}
 	return nil
 }
@@ -522,6 +528,9 @@ var Ops = withExtensions(map[Op]Spec{
 	OpAccessRoleReset:       {New: p[AccessRoleResetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessRoleVersionResult]()},
 	OpAccessRoleRollback:    {New: p[AccessRoleRollbackParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessRoleVersionResult]()},
 	OpAccessExplain:         {New: p[AccessExplainParams](), Result: res[AccessExplainResult]()},
+	OpAccessGrantCreate:     {New: p[AccessGrantCreateParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessGrantResult]()},
+	OpAccessGrantList:       {New: p[AccessGrantListParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessGrantListResult]()},
+	OpAccessGrantRevoke:     {New: p[AccessGrantRevokeParams](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessGrantResult]()},
 	OpAccessCapabilities:    {New: p[Empty](), Result: res[CapabilitiesResult]()},
 	OpAccessCheck:           {New: p[AccessCheckParams](), Result: res[AccessCheckResult]()},
 	OpAccessTemplateShow:    {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[AccessTemplateResult]()},
@@ -787,7 +796,7 @@ type ServiceAdoptParams struct {
 // the handover installs and what the handover does.
 type ServiceAdoptResult struct {
 	OpID    string      `json:"op_id,omitempty"`
-	Message string      `json:"message"`
+	Text    Text        `json:"text"`
 	Preview string      `json:"preview"`
 	Spec    ServiceSpec `json:"spec"`
 	// Steps are the plan's steps in order (their intents: what the
@@ -797,8 +806,8 @@ type ServiceAdoptResult struct {
 	// Unit is the unit the adoption writes. Neither it nor Spec carries an
 	// environment value: each is RedactedValue (the host agent reads the
 	// values from the process when the adoption is sent).
-	Unit  string   `json:"unit,omitempty"`
-	Notes []string `json:"notes,omitempty"`
+	Unit  string `json:"unit,omitempty"`
+	Notes []Text `json:"notes,omitempty"`
 }
 
 // RedactedValue stands for an environment value an answer leaves out.
@@ -962,21 +971,71 @@ type AccessRoleParams struct {
 	Rules []RoleRule `json:"rules"`
 }
 
-// ServiceSelector narrows a rule to services (empty: every service).
-type ServiceSelector struct {
-	Names []string `json:"names"`
-	// Homes selects services living in these service roots.
-	Homes []string `json:"homes"`
-	// Runtimes selects services on these runtimes (systemd|docker|kube).
-	Runtimes  []string `json:"runtimes"`
-	PlainOnly bool     `json:"plain_only"`
+// Selector narrows a rule to resources of one kind whose attributes
+// equal the listed values (empty: the whole resource kind).
+type Selector struct {
+	Kind  string              `json:"kind,omitempty"`
+	Attrs map[string][]string `json:"attrs,omitempty"`
 }
 
-// RoleRule permits operations: role reads (no selector) and service
-// operations on the services the selector covers.
+// RoleRule is one allow or deny of operations: role reads (no selector)
+// and service operations on the resources the selector covers.
 type RoleRule struct {
-	Ops      []string        `json:"ops"`
-	Selector ServiceSelector `json:"selector"`
+	Effect   string   `json:"effect"`
+	Ops      []string `json:"ops"`
+	Selector Selector `json:"selector"`
+}
+
+// AccessGrantCreateParams writes a direct or temporary grant. A
+// temporary grant must carry not_after. Role grants are written by
+// identity.account.role.add.
+type AccessGrantCreateParams struct {
+	Account   string     `json:"account"`
+	Source    string     `json:"source"`
+	Rules     []RoleRule `json:"rules"`
+	NotBefore int64      `json:"not_before,omitempty"`
+	NotAfter  int64      `json:"not_after,omitempty"`
+	DryRun    bool       `json:"dry_run,omitempty"`
+}
+
+func (p *AccessGrantCreateParams) Dry() bool { return p.DryRun }
+
+// AccessGrantListParams lists grants, optionally of one account.
+type AccessGrantListParams struct {
+	Account string `json:"account,omitempty"`
+}
+
+// AccessGrantRevokeParams deletes one grant by id, when it is still the
+// grant the caller saw.
+type AccessGrantRevokeParams struct {
+	ID     string `json:"id"`
+	DryRun bool   `json:"dry_run,omitempty"`
+}
+
+func (p *AccessGrantRevokeParams) Dry() bool { return p.DryRun }
+
+// AccessGrant is one stored grant.
+type AccessGrant struct {
+	ID        string     `json:"id"`
+	Account   string     `json:"account"`
+	Source    string     `json:"source"`
+	Role      string     `json:"role,omitempty"`
+	Rules     []RoleRule `json:"rules,omitempty"`
+	NotBefore int64      `json:"not_before,omitempty"`
+	NotAfter  int64      `json:"not_after,omitempty"`
+	CreatedBy string     `json:"created_by"`
+	CreatedAt int64      `json:"created_at"`
+}
+
+// AccessGrantResult answers grant create and revoke.
+type AccessGrantResult struct {
+	Grant  AccessGrant `json:"grant"`
+	DryRun bool        `json:"dry_run,omitempty"`
+}
+
+// AccessGrantListResult answers access.grant.list.
+type AccessGrantListResult struct {
+	Grants []AccessGrant `json:"grants"`
 }
 
 // AccessRoleEditParams replaces a role's rules with a new version, when
@@ -1074,7 +1133,7 @@ type ServiceInfo struct {
 	// no lifecycle operation (the reason is the refusal the operation
 	// answers).
 	Phase        string         `json:"phase,omitempty"`
-	Reason       string         `json:"reason,omitempty"`
+	Reason       Text           `json:"reason,omitempty"`
 	Native       *ServiceNative `json:"native,omitempty"`
 	Capabilities *Capabilities  `json:"capabilities,omitempty"`
 	Desired      *DesiredState  `json:"desired,omitempty"`
@@ -1119,7 +1178,7 @@ type DriftItem struct {
 	Action   string `json:"action"` // start|stop|enable|disable|reinstall|investigate
 	Risk     string `json:"risk"`   // low|medium|high
 	Permit   string `json:"permit"` // auto|apply|report
-	Blocked  string `json:"blocked,omitempty"`
+	Blocked  Text   `json:"blocked,omitempty"`
 }
 
 // ServicePlan is the drift of one service.
@@ -1203,7 +1262,7 @@ type Correction struct {
 type ApplyResult struct {
 	PlanID  string       `json:"plan_id"`
 	Applied []Correction `json:"applied"`
-	Message string       `json:"message"`
+	Text    Text         `json:"text"`
 }
 
 type ServiceListResult struct {
@@ -1216,9 +1275,9 @@ type StatusResult struct {
 }
 
 type OpResult struct {
-	OpID    string `json:"op_id"`
-	Message string `json:"message"`
-	Detail  any    `json:"detail,omitempty"`
+	OpID   string `json:"op_id"`
+	Text   Text   `json:"text"`
+	Detail any    `json:"detail,omitempty"`
 }
 
 // LogsResult is one chunk of logs: the lines, the cursor to follow from
@@ -1267,7 +1326,7 @@ type CandidatesResult struct {
 type CandidateRuntime struct {
 	Kind   string `json:"kind"`
 	Listed bool   `json:"listed"`
-	Error  string `json:"error,omitempty"`
+	Error  Text   `json:"error,omitempty"`
 }
 
 // DockerCandidate is a container's or compose project's metadata (never
@@ -1307,11 +1366,11 @@ type Candidate struct {
 	Source  string           `json:"source"` // unit|container|compose|process|workload
 	Ref     RuntimeRef       `json:"ref"`    // empty for a process
 	Process *ProcessSnapshot `json:"process,omitempty"`
-	Summary string           `json:"summary"`
-	Blocked string           `json:"blocked,omitempty"`
+	Summary Text             `json:"summary"`
+	Blocked Text             `json:"blocked,omitempty"`
 	// Observed says why the object can only be registered (observed): a
 	// GitOps tool keeps it converged and would undo airctl's writes.
-	Observed string `json:"observed,omitempty"`
+	Observed Text `json:"observed,omitempty"`
 	// Docker is a container's or compose project's metadata.
 	Docker *DockerCandidate `json:"docker,omitempty"`
 	// Service is the service that claims the object ("" = none; the
@@ -1391,7 +1450,7 @@ type StateObjectParams struct {
 // ServiceObservation).
 type StateObjectResult struct {
 	Phase        string        `json:"phase"`
-	Reason       string        `json:"reason,omitempty"`
+	Reason       Text          `json:"reason,omitempty"`
 	Present      bool          `json:"present"`
 	Replaced     string        `json:"replaced,omitempty"`
 	Native       ServiceNative `json:"native"`
@@ -1437,7 +1496,7 @@ type ProcessSnapshot struct {
 	// Cgroup is the process's unified cgroup path (which unit, scope or
 	// container slice it runs in).
 	Cgroup  string `json:"cgroup"`
-	Blocked string `json:"blocked,omitempty"`
+	Blocked Text   `json:"blocked,omitempty"`
 }
 
 // StateUnitsParams names the units to read.
@@ -1505,7 +1564,7 @@ type Collected struct {
 	Running  int     `json:"running"`
 	Desired  int     `json:"desired"`
 	Sample   *Sample `json:"sample,omitempty"`
-	Error    string  `json:"error,omitempty"`
+	Error    Text    `json:"error,omitempty"`
 }
 
 // StateHostResult is the host agent's fixed layout: the install root,
@@ -1598,13 +1657,13 @@ type RuntimeStatus struct {
 	State    string `json:"state"`
 	Version  string `json:"version,omitempty"`
 	Endpoint string `json:"endpoint,omitempty"`
-	Reason   string `json:"reason,omitempty"`
+	Reason   Text   `json:"reason,omitempty"`
 	// Flavor is the engine behind the docker runtime's API (docker or
 	// podman; "" for the other runtimes).
 	Flavor string `json:"flavor,omitempty"`
 	// Unsupported are the runtime-scope extensions the engine cannot do,
 	// by name, each with why.
-	Unsupported map[string]string `json:"unsupported,omitempty"`
+	Unsupported map[string]Text `json:"unsupported,omitempty"`
 }
 
 // RuntimeListResult is every runtime's availability, by kind
@@ -1692,7 +1751,7 @@ type ServiceObservation struct {
 	// running, degraded, paused, stopping, failed, unknown) and Reason
 	// what the phase alone does not say.
 	Phase   string `json:"phase"`
-	Reason  string `json:"reason,omitempty"`
+	Reason  Text   `json:"reason,omitempty"`
 	Present bool   `json:"present"`
 	// Replaced, for an absent object, is the identity of the object now
 	// under its name (a container recreated under the same name: its ID).
@@ -1708,7 +1767,7 @@ type ServiceObservation struct {
 	Process *ProcessFact `json:"process,omitempty"`
 	// Artifact is the text of airctl's artifact (when asked for).
 	Artifact string `json:"artifact,omitempty"`
-	Error    string `json:"error,omitempty"`
+	Error    Text   `json:"error,omitempty"`
 }
 
 // RuntimeRef is the object a service is in its runtime: exactly the
@@ -1855,8 +1914,8 @@ type Capabilities struct {
 
 // Support is whether one operation is possible now; Reason says why not.
 type Support struct {
-	OK     bool   `json:"ok"`
-	Reason string `json:"reason,omitempty"`
+	OK     bool `json:"ok"`
+	Reason Text `json:"reason,omitempty"`
 }
 
 type ProcessFact struct {
@@ -1925,7 +1984,7 @@ type AuditVerifyResult struct {
 	OK      bool   `json:"ok"`
 	BadSeq  int64  `json:"bad_seq,omitempty"`
 	Head    string `json:"head"`
-	Message string `json:"message"`
+	Text    Text   `json:"text"`
 }
 
 type AccessResult struct {
@@ -1999,10 +2058,10 @@ type AccessDecision struct {
 	Allow bool   `json:"allow"`
 	Rule  string `json:"rule"`
 	// ReasonCode is the reason as a fixed word (the contract's
-	// reason_codes, catalog reason.<code>); Detail says it in English
-	// for logs and errors.
+	// reason_codes, catalog reason.<code>). Detail is the diagnostic
+	// English kept for audit; it is not part of the explain result.
 	ReasonCode string `json:"reason_code"`
-	Detail     string `json:"detail"`
+	Detail     string `json:"-"`
 	Scope      string `json:"scope"`
 	// Roles are the role versions held (role/<name>@<version>) and
 	// AuthzRevision the authorization revision the decision was made on.

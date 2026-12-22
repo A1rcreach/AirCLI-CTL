@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -41,7 +42,7 @@ func (d *Daemon) Describe(_ context.Context, c module.Caller, op api.Op, params 
 	}
 	class, ok := policy.ParseClass(out.Class)
 	if !ok {
-		return 0, policy.Resource{}, api.Errorf(api.CodeInternal, "the host agent described %s with class %q", op, out.Class)
+		return 0, policy.Resource{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("the host agent described %s with class %q", op, out.Class))
 	}
 	return class, resourceOf(out.Resource), nil
 }
@@ -90,7 +91,7 @@ func (d *Daemon) Forward(_ context.Context, c module.Caller, dec policy.Decision
 func unavailable(err error) error {
 	var un *apiclient.UnavailableError
 	if errors.As(err, &un) {
-		return api.Errorf(api.CodeUnavailable, "the host agent is unavailable: %v", un.Err)
+		return api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.http.host_unavailable"), fmt.Sprintf("the host agent is unavailable: %v", un.Err))
 	}
 	return err
 }
@@ -99,7 +100,7 @@ func unavailable(err error) error {
 // internal: no acting account).
 func (d *Daemon) Apply(_ context.Context, p api.Plan) (api.PlanStatus, error) {
 	if p.CarriesPlaintext() && !d.Link.Private() {
-		return api.PlanStatus{}, api.Errorf(api.CodeSafetyCheck, "the plan carries secret plaintext: it is sent only on the unix link, not over TCP")
+		return api.PlanStatus{}, api.ErrorText(api.CodeSafetyCheck, api.Detail("err.detail.secret.tcp_plan"), "the plan carries secret plaintext: it is sent only on the unix link, not over TCP")
 	}
 	return d.self(api.OpPlanApply, p)
 }
@@ -282,7 +283,7 @@ func (d *Daemon) Classes(_ context.Context) (map[string]policy.Class, error) {
 	for op, name := range out.Classes {
 		c, ok := policy.ParseClass(name)
 		if !ok {
-			return nil, api.Errorf(api.CodeInternal, "the host agent listed %s with class %q", op, name)
+			return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("the host agent listed %s with class %q", op, name))
 		}
 		m[op] = c
 	}

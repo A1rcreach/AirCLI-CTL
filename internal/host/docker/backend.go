@@ -106,16 +106,16 @@ func (b *Backend) Probe(ctx context.Context) spi.RuntimeStatus {
 	stopped := func() spi.RuntimeStatus {
 		st.State = spi.RuntimeStopped
 		if s, ok := units[b.engineUnit()]; ok {
-			st.Reason = b.engineUnit() + " is " + s
+			st.Reason = spi.Key("err.detail.docker.unit_state", "unit", b.engineUnit(), "state", s)
 		} else {
-			st.Reason = b.socketUnit() + " is " + units[b.socketUnit()]
+			st.Reason = spi.Key("err.detail.docker.unit_state", "unit", b.socketUnit(), "state", units[b.socketUnit()])
 		}
 		return st
 	}
 	active := units[b.engineUnit()] == "active" || units[b.socketUnit()] == "active"
 	if _, err := os.Stat(b.Socket); err != nil {
 		if len(units) == 0 {
-			st.State, st.Reason = spi.RuntimeNotInstalled, "no socket at "+b.Socket+" and no "+b.engineUnit()+" or "+b.socketUnit()
+			st.State, st.Reason = spi.RuntimeNotInstalled, spi.Key("err.detail.docker.not_installed", "socket", b.Socket, "engine", b.engineUnit(), "socket_unit", b.socketUnit())
 			return st
 		}
 		if !active {
@@ -126,12 +126,12 @@ func (b *Backend) Probe(ctx context.Context) spi.RuntimeStatus {
 		if len(units) > 0 && !active {
 			return stopped()
 		}
-		st.State, st.Reason = spi.RuntimeUnreachable, err.Error()
+		st.State, st.Reason = spi.RuntimeUnreachable, spi.Key("err.detail.docker.unreachable", "detail", err.Error())
 		return st
 	}
 	v, target, err := b.api().version(ctx)
 	if err != nil {
-		st.State, st.Reason = spi.RuntimeUnreachable, err.Error()
+		st.State, st.Reason = spi.RuntimeUnreachable, spi.Key("err.detail.docker.unreachable", "detail", err.Error())
 		return st
 	}
 	st.State, st.Version, st.Flavor = spi.RuntimeReady, v.Version+" (API "+target+")", v.flavor()
@@ -159,7 +159,7 @@ func (b *Backend) Stop(ctx context.Context) error { return b.job(ctx, false) }
 
 func (b *Backend) job(ctx context.Context, start bool) error {
 	if _, ok := b.units(ctx)[b.engineUnit()]; !ok {
-		return fault.New(fault.Unsupported, "%s is not installed", b.engineUnit())
+		return fault.User(fault.Unsupported, "err.detail.docker.is_not_installed", map[string]string{"name": fmt.Sprint(b.engineUnit())}, "%s is not installed", b.engineUnit())
 	}
 	var err error
 	if start {
@@ -172,7 +172,7 @@ func (b *Backend) job(ctx context.Context, start bool) error {
 
 func containerOf(r spi.Ref) (spi.DockerRef, error) {
 	if r.Kind != spi.RuntimeDocker || r.Docker == nil || validate.ContainerID(r.Docker.ID) != nil {
-		return spi.DockerRef{}, fault.New(fault.Invalid, "not a docker container reference")
+		return spi.DockerRef{}, fault.User(fault.Invalid, "err.detail.docker.not_a_docker_container_reference", nil, "not a docker container reference")
 	}
 	return *r.Docker, nil
 }
@@ -236,7 +236,7 @@ func native(a inspectAnswer) *spi.DockerNative {
 		n.Restart += ":" + strconv.Itoa(rp.MaximumRetryCount)
 	}
 	if n.Labels == nil {
-		n.Labels = map[string]string{}
+		n.Labels = nil
 	}
 	for key, binds := range a.NetworkSettings.Ports {
 		port, proto, _ := strings.Cut(key, "/")
@@ -307,11 +307,11 @@ func (b *Backend) Observe(ctx context.Context, r spi.Ref) (spi.Observation, erro
 
 // Reasons a container action is not offered.
 const (
-	NoReload  = "a container has no reload (a signal is not one)"
-	NoObject  = "the container does not exist"
-	Enabled   = "the engine restarts the container already (restart policy "
-	Disabled  = "the engine does not restart the container (restart policy no)"
-	notStatus = "not while the container is "
+	NoReload  = "err.detail.docker.container_no_reload"
+	NoObject  = "err.detail.docker.container_missing"
+	Enabled   = "err.detail.docker.restart_already"
+	Disabled  = "err.detail.docker.restart_off"
+	notStatus = "err.detail.docker.not_while_status"
 )
 
 // actStatuses are the container states each action starts from: start a
@@ -332,7 +332,7 @@ func (b *Backend) Describe(_ context.Context, r spi.Ref, o spi.Observation) spi.
 		return b.describeProject(o)
 	}
 	yes := spi.Support{OK: true}
-	no := func(why string) spi.Support { return spi.Support{Reason: why} }
+	no := func(key string, kv ...string) spi.Support { return spi.Support{Reason: spi.Key(key, kv...)} }
 	c := spi.Capabilities{Ops: map[spi.Action]spi.Support{spi.ActReload: no(NoReload)},
 		Read: map[string]spi.Support{spi.ReadLogs: yes, spi.ReadLogsFollow: yes, spi.ReadStats: yes}, Ext: describeExt(o)}
 	for _, e := range ComposeExtensions {
@@ -341,7 +341,7 @@ func (b *Backend) Describe(_ context.Context, r spi.Ref, o spi.Observation) spi.
 	if b.api().currentFlavor() == FlavorPodman {
 		for name, why := range PodmanServiceOff {
 			if _, ok := c.Ext[name]; ok {
-				c.Ext[name] = no(why)
+				c.Ext[name] = spi.Support{Reason: why}
 			}
 		}
 	}
@@ -359,15 +359,15 @@ func (b *Backend) Describe(_ context.Context, r spi.Ref, o spi.Observation) spi.
 	for a, from := range actStatuses {
 		c.Ops[a] = yes
 		if !slices.Contains(from, n.Status) {
-			c.Ops[a] = no(notStatus + n.Status)
+			c.Ops[a] = no(notStatus, "status", n.Status)
 		}
 	}
-	c.Ops[spi.ActEnable], c.Ops[spi.ActDisable] = no(Enabled+n.Restart+")"), yes
+	c.Ops[spi.ActEnable], c.Ops[spi.ActDisable] = no(Enabled, "policy", n.Restart), yes
 	if n.Restart == "no" {
 		c.Ops[spi.ActEnable], c.Ops[spi.ActDisable] = yes, no(Disabled)
 	}
 	if n.Status != "running" {
-		c.Read[spi.ReadStats] = no("the container is not running")
+		c.Read[spi.ReadStats] = no("err.detail.docker.container_not_running")
 	}
 	return c
 }
@@ -385,7 +385,7 @@ func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
 		return nil, err
 	}
 	if len(list) > DiscoverMax {
-		return nil, fault.New(fault.SafetyCheck, "the engine has more than %d containers", DiscoverMax)
+		return nil, fault.User(fault.SafetyCheck, "err.detail.docker.engine_more_containers", map[string]string{"value": fmt.Sprint(DiscoverMax)}, "the engine has more than %d containers", DiscoverMax)
 	}
 	out := make([]spi.Candidate, 0, len(list))
 	projects := map[string]*spi.DockerCandidate{}
@@ -405,7 +405,7 @@ func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
 			continue // removed meanwhile
 		}
 		out = append(out, spi.Candidate{Source: spi.SourceContainer, Ref: spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Name: name, ID: c.ID}},
-			Summary: c.State + " (" + c.Image + ")", Docker: dc, Anchors: slices.Clone(dc.Binds)})
+			Summary: "result.candidate.summary.container", SummaryArgs: map[string]string{"state": c.State, "image": c.Image}, Docker: dc, Anchors: slices.Clone(dc.Binds)})
 		p := dc.Project
 		if p == "" || dc.Oneoff || validate.ComposeProject(p) != nil {
 			continue
@@ -444,7 +444,7 @@ func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
 			anchors = append([]string{pc.WorkingDir}, anchors...)
 		}
 		out = append(out, spi.Candidate{Source: spi.SourceCompose, Ref: spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Project: p}},
-			Summary: fmt.Sprintf("compose project: %d of %d containers running", running, len(pc.Members)), Docker: pc, Anchors: anchors})
+			Summary: "result.candidate.summary.compose", SummaryArgs: map[string]string{"running": strconv.Itoa(running), "total": strconv.Itoa(len(pc.Members))}, Docker: pc, Anchors: anchors})
 	}
 	key := func(c spi.Candidate) string { return c.Source + "/" + c.Ref.Docker.Name + c.Ref.Docker.Project }
 	slices.SortFunc(out, func(x, y spi.Candidate) int { return strings.Compare(key(x), key(y)) })
@@ -474,7 +474,7 @@ func (b *Backend) Act(ctx context.Context, r spi.Ref, a spi.Action) error {
 		policy := map[spi.Action]string{spi.ActEnable: RestartEnabled, spi.ActDisable: "no"}[a]
 		return b.api().call(ctx, http.MethodPost, idPath(c.ID, "/update"), nil, map[string]any{"RestartPolicy": map[string]string{"Name": policy}}, ActTimeout, 64<<10, nil)
 	}
-	return fault.New(fault.Unsupported, NoReload)
+	return fault.User(fault.Unsupported, "err.detail.docker.container_no_reload", nil, "%s", NoReload)
 }
 
 // RestartEnabled is the restart policy enable sets.
@@ -527,7 +527,7 @@ func (b *Backend) Stats(ctx context.Context, r spi.Ref) (spi.Sample, error) {
 		return spi.Sample{}, err
 	}
 	if a.State.Status != "running" {
-		return spi.Sample{}, fault.New(fault.Unsupported, "container %s is not running", c.Name)
+		return spi.Sample{}, fault.User(fault.Unsupported, "err.detail.docker.container_is_not_running", map[string]string{"container": fmt.Sprint(c.Name), "value": fmt.Sprint(a.State.Status)}, "container %s is %s, not running", c.Name, a.State.Status)
 	}
 	var s statsAnswer
 	if err := b.api().get(ctx, idPath(c.ID, "/stats?stream=false&one-shot=true"), 1<<20, &s); err != nil {

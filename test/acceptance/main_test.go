@@ -141,9 +141,9 @@ func setup() {
 	// through her own custom role; bob holds user.
 	a := filepath.Join(binDir, "airctl")
 	fmt.Print(must(a, "access", "role", "create", "alice", "--note", "acceptance", "--rules",
-		rulesFile("alice", `[{"ops":["service.*"],"selector":{"plain_only":true}}]`), "--yes"))
+		rulesFile("alice", `[{"effect":"allow","ops":["service.*"],"selector":{"attrs":{"plain":["true"]}}}]`), "--yes"))
 	fmt.Print(must(a, "access", "role", "create", deployerRole, "--note", "acceptance", "--rules",
-		rulesFile(deployerRole, `[{"ops":["service.start","service.stop","service.restart","service.backup","service.monitor.check"],"selector":{"plain_only":true}}]`), "--yes"))
+		rulesFile(deployerRole, `[{"effect":"allow","ops":["service.start","service.stop","service.restart","service.backup","service.monitor.check"],"selector":{"attrs":{"plain":["true"]}}}]`), "--yes"))
 	for _, acc := range [][]string{{"adm1", "admin"}, {"ops", deployerRole, "member"}, {"alice", "alice", "member"}, {"bob", "member"}} {
 		args := []string{"identity", "account", "create", acc[0], "--host", acc[0], "--yes"}
 		for _, r := range acc[1:] {

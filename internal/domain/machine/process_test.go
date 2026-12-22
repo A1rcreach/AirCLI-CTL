@@ -29,25 +29,25 @@ func TestProcessCandidates(t *testing.T) {
 	if len(got) != 3 {
 		t.Fatalf("candidates %+v", got)
 	}
-	if c := got[21]; !slices.Equal(c.Tree, []uint32{22, 23}) || c.Blocked != "" {
+	if c := got[21]; !slices.Equal(c.Tree, []uint32{22, 23}) || c.Blocked.Key != "" {
 		t.Errorf("app: %+v", c)
 	}
 	if c := got[40]; c.PID != 0 {
 		t.Errorf("supervisord itself offered: %+v", c)
 	}
-	if c, ok := got[41]; !ok || c.Blocked != "managed by supervisord" {
+	if c, ok := got[41]; !ok || c.Blocked.Key != "result.candidate.blocked.managed" || c.Blocked.Args["manager"] != "supervisord" {
 		t.Errorf("job: %+v", c)
 	}
-	if c, ok := got[50]; !ok || c.Blocked != "" {
+	if c, ok := got[50]; !ok || c.Blocked.Key != "" {
 		t.Errorf("orphan: %+v", c)
 	}
 	for pid, want := range map[uint32]string{
-		21: "", 22: "it is part of process 21's tree; adopt that", 10: "it belongs to web.service; adopt that instead",
-		20: "bash is an interactive program", 30: "it has run for less than 1m0s", 60: "a kernel thread",
-		70: "it belongs to docker-abc.scope; adopt that instead", 99: "process 99 does not exist", 41: "managed by supervisord",
+		21: "", 22: "result.candidate.blocked.tree", 10: "result.candidate.blocked.unit",
+		20: "result.candidate.blocked.interactive", 30: "result.candidate.blocked.young", 60: "result.candidate.blocked.kernel",
+		70: "result.candidate.blocked.unit", 99: "result.candidate.blocked.process_missing", 41: "result.candidate.blocked.managed",
 	} {
-		if got := ProcessBlocked(ps, pid); got != want {
-			t.Errorf("%d: %q, want %q", pid, got, want)
+		if got := ProcessBlocked(ps, pid); got.Key != want {
+			t.Errorf("%d: %q, want %q", pid, got.Key, want)
 		}
 	}
 }

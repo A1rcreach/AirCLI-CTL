@@ -3,6 +3,7 @@
 package firewall
 
 import (
+	"fmt"
 	"net/netip"
 	"strings"
 
@@ -35,33 +36,33 @@ func ValidateRules(rules []Rule, floor FloorConfig) error {
 	}
 	for _, r := range rules {
 		if r.Proto != "tcp" && r.Proto != "udp" {
-			return fault.New(fault.Invalid, "firewall proto must be tcp or udp")
+			return fault.User(fault.Invalid, "err.detail.gateway.firewall_proto_tcp_udp", nil, "firewall proto must be tcp or udp")
 		}
 		if r.Port < 1 || r.Port > 65535 {
-			return fault.New(fault.Invalid, "firewall port %d out of range", r.Port)
+			return fault.User(fault.Invalid, "err.detail.gateway.firewall_port_out_of_range", map[string]string{"port": fmt.Sprint(r.Port)}, "firewall port %d out of range", r.Port)
 		}
 		if r.Action != "accept" && r.Action != "drop" {
-			return fault.New(fault.Invalid, "firewall action must be accept or drop")
+			return fault.User(fault.Invalid, "err.detail.gateway.firewall_action_accept_drop", nil, "firewall action must be accept or drop")
 		}
 		if r.SourceCIDR != "" {
 			pfx, err := netip.ParsePrefix(r.SourceCIDR)
 			if err != nil {
-				return fault.New(fault.Invalid, "invalid source_cidr %q: %v", r.SourceCIDR, err)
+				return fault.User(fault.Invalid, "err.detail.gateway.invalid_source_cidr", map[string]string{"source_cidr": fmt.Sprint(r.SourceCIDR)}, "invalid source_cidr %q: %v", r.SourceCIDR, err)
 			}
 			if r.Action == "drop" && pfx.Addr().IsLoopback() {
-				return fault.New(fault.SafetyCheck, "cannot drop loopback traffic (%s)", r.SourceCIDR)
+				return fault.User(fault.SafetyCheck, "err.detail.gateway.cannot_drop_loopback_traffic", map[string]string{"name": fmt.Sprint(r.SourceCIDR)}, "cannot drop loopback traffic (%s)", r.SourceCIDR)
 			}
 		}
 		if r.Action == "drop" && r.Proto == "tcp" {
 			if r.Port == sshPort {
-				return fault.New(fault.SafetyCheck, "cannot drop SSH port %d", sshPort)
+				return fault.User(fault.SafetyCheck, "err.detail.gateway.cannot_drop_ssh_port", map[string]string{"port": fmt.Sprint(sshPort)}, "cannot drop SSH port %d", sshPort)
 			}
 			if floor.HubPort > 0 && r.Port == floor.HubPort {
-				return fault.New(fault.SafetyCheck, "cannot drop Hub tunnel port %d", floor.HubPort)
+				return fault.User(fault.SafetyCheck, "err.detail.gateway.cannot_drop_hub_tunnel_port", map[string]string{"port": fmt.Sprint(floor.HubPort)}, "cannot drop Hub tunnel port %d", floor.HubPort)
 			}
 		}
 		if strings.ContainsAny(r.SourceCIDR, ";|\n\r{}") {
-			return fault.New(fault.Invalid, "unsafe characters in source_cidr")
+			return fault.User(fault.Invalid, "err.detail.gateway.unsafe_characters_in_source_cidr", nil, "unsafe characters in source_cidr")
 		}
 	}
 	return nil

@@ -19,9 +19,9 @@ const (
 // the control service, its master key rotation): the work follows this reply
 // and its outcome is an event (control.restarted / control.restart_failed).
 type Receipt struct {
-	OpID    string `json:"op_id"`
-	Unit    string `json:"unit"`
-	Message string `json:"message"`
+	OpID string `json:"op_id"`
+	Unit string `json:"unit"`
+	Text Text   `json:"text"`
 }
 
 // LinkServerName is the name in the host agent's server certificate on a

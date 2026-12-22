@@ -15,7 +15,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // Site is one set of host names with its routes.
@@ -67,34 +67,34 @@ var pathRe = regexp.MustCompile(`^/([a-z0-9._-]+(/[a-z0-9._-]+)*)?$`)
 // Validate checks a site and normalizes it (sorted hosts and routes).
 func (s *Site) Validate() error {
 	if !siteRe.MatchString(s.Name) {
-		return validate.Invalid("site name: lowercase letters, digits and -, at most 63")
+		return fault.User(fault.Invalid, "err.detail.gateway.site_name_lowercase_letters_digits_most", nil, "site name: lowercase letters, digits and -, at most 63")
 	}
 	if len(s.Hosts) == 0 || len(s.Hosts) > 16 {
-		return validate.Invalid("site %s: 1..16 hosts", s.Name)
+		return fault.User(fault.Invalid, "err.detail.gateway.site_s_1_16_hosts", map[string]string{"site": fmt.Sprint(s.Name)}, "site %s: 1..16 hosts", s.Name)
 	}
 	for _, h := range s.Hosts {
 		if len(h) > 253 || !hostRe.MatchString(h) {
-			return validate.Invalid("site %s: %q is not a host name", s.Name, h)
+			return fault.User(fault.Invalid, "err.detail.gateway.site_host_name", map[string]string{"site": fmt.Sprint(s.Name), "value": fmt.Sprint(h)}, "site %s: %q is not a host name", s.Name, h)
 		}
 	}
 	if s.Cert != "" && !siteRe.MatchString(s.Cert) {
-		return validate.Invalid("site %s: certificate name: lowercase letters, digits and -", s.Name)
+		return fault.User(fault.Invalid, "err.detail.gateway.site_certificate_name_lowercase_letters_digits", map[string]string{"site": fmt.Sprint(s.Name)}, "site %s: certificate name: lowercase letters, digits and -", s.Name)
 	}
 	if len(s.Routes) == 0 || len(s.Routes) > 32 {
-		return validate.Invalid("site %s: 1..32 routes", s.Name)
+		return fault.User(fault.Invalid, "err.detail.gateway.site_s_1_32_routes", map[string]string{"site": fmt.Sprint(s.Name)}, "site %s: 1..32 routes", s.Name)
 	}
 	seen := map[string]bool{}
 	for i := range s.Routes {
 		r := &s.Routes[i]
 		if !pathRe.MatchString(r.Path) || path.Clean(r.Path) != r.Path {
-			return validate.Invalid("site %s: route path %q: want /prefix", s.Name, r.Path)
+			return fault.User(fault.Invalid, "err.detail.gateway.site_route_path_want_prefix", map[string]string{"site": fmt.Sprint(s.Name), "path": fmt.Sprint(r.Path)}, "site %s: route path %q: want /prefix", s.Name, r.Path)
 		}
 		if seen[r.Path] {
-			return validate.Invalid("site %s: route %s appears twice", s.Name, r.Path)
+			return fault.User(fault.Invalid, "err.detail.gateway.site_s_route_s_appears_twice", map[string]string{"site": fmt.Sprint(s.Name), "route": fmt.Sprint(r.Path)}, "site %s: route %s appears twice", s.Name, r.Path)
 		}
 		seen[r.Path] = true
 		if err := checkUpstream(r.Upstream); err != nil {
-			return validate.Invalid("site %s: route %s: %v", s.Name, r.Path, err)
+			return err
 		}
 	}
 	slices.Sort(s.Hosts)
@@ -116,13 +116,13 @@ func checkUpstream(u string) error {
 	case strings.HasPrefix(u, "unix:"):
 		p := strings.TrimPrefix(u, "unix:")
 		if !path.IsAbs(p) || path.Clean(p) != p || hasUnsafeCaddyChars(p) {
-			return fmt.Errorf("unix upstream needs an absolute clean path without spaces or directives")
+			return fault.User(fault.Invalid, "err.detail.gateway.unix_upstream", nil, "unix upstream needs an absolute clean path without spaces or directives")
 		}
 		return nil
 	}
 	ap, err := netip.ParseAddrPort(u)
 	if err != nil || !ap.Addr().IsLoopback() || ap.Port() == 0 {
-		return fmt.Errorf("upstream %q: want console, unix:/path or a loopback host:port", u)
+		return fault.User(fault.Invalid, "err.detail.gateway.upstream_loopback", map[string]string{"upstream": u}, "upstream %q: want console, unix:/path or a loopback host:port", u)
 	}
 	return nil
 }
@@ -147,7 +147,7 @@ func ValidateSites(sites []Site) error {
 		}
 		for _, h := range sites[i].Hosts {
 			if o, dup := owner[h]; dup {
-				return validate.Invalid("host %s is served by both %s and %s", h, o, sites[i].Name)
+				return fault.User(fault.Invalid, "err.detail.gateway.host_served_both", map[string]string{"host": fmt.Sprint(h), "both": fmt.Sprint(o), "value": fmt.Sprint(sites[i].Name)}, "host %s is served by both %s and %s", h, o, sites[i].Name)
 			}
 			owner[h] = sites[i].Name
 		}
@@ -162,16 +162,16 @@ func (c Config) Validate() error {
 		return err
 	}
 	if (c.Console.Socket == "") == (c.Console.Addr == "") && c.usesConsole() {
-		return validate.Invalid("console route: set exactly one of the control service socket or address")
+		return fault.User(fault.Invalid, "err.detail.gateway.console_route_set_exactly_one_control", nil, "console route: set exactly one of the control service socket or address")
 	}
 	if c.Console.Socket != "" {
 		if err := checkUpstream("unix:" + c.Console.Socket); err != nil {
-			return validate.Invalid("console: %v", err)
+			return err
 		}
 	}
 	if c.Console.Addr != "" {
 		if err := checkUpstream(c.Console.Addr); err != nil {
-			return validate.Invalid("console: %v", err)
+			return err
 		}
 	}
 	return nil

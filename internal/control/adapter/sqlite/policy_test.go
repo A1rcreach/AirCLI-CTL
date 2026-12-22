@@ -69,7 +69,7 @@ func TestVersionsImmutable(t *testing.T) {
 	}
 	s := fresh(t)
 	ctx := context.Background()
-	rules := []policy.Rule{{Ops: []string{"service.stop"}}}
+	rules := []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{"service.stop"}}}
 	if err := s.Write(ctx, func(tx port.Tx) error {
 		if err := tx.CreateRole(policy.Role{Name: "ops", CreatedBy: "a", CreatedAt: 1}, policy.Version{Role: "ops", Version: 1, Rules: rules, Digest: policy.Digest(rules), Source: policy.SourceEdit, CreatedBy: "a", CreatedAt: 1}); err != nil {
 			return err

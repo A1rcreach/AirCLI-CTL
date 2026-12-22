@@ -5,22 +5,13 @@ import (
 	"strings"
 )
 
-// Unit names installed by airctl.
-const (
-	SocketUnit  = "airctld.socket"
-	ServiceUnit = "airctld.service"
-	// GatewayHTTPSocket and GatewayHTTPSSocket bind web.gateway_listen
-	// for the control service, which hands them to its gateway child.
-	GatewayHTTPSocket  = "airctl-http.socket"
-	GatewayHTTPSSocket = "airctl-https.socket"
-)
-
-// RenderSocket renders airctld.socket: api.sock is 0660 root:group, group
-// being the control service's primary group, so only root (machine-side
-// requests) and the control service (everyone else's requests, authorized
-// by the control plane and forwarded) may connect; other users get
-// EACCES and go through ctl.sock.
-func RenderSocket(socket, group string) string {
+// RenderSocket renders the host agent's socket unit: api.sock is 0660
+// root:group, group being the control service's primary group, so only
+// root (machine-side requests) and the control service (everyone else's
+// requests, authorized by the control plane and forwarded) may connect;
+// other users get EACCES and go through ctl.sock. Service= names the
+// agent service so a declared socket noun need not match the service.
+func RenderSocket(socket, group, agent string) string {
 	return "[Unit]\n" +
 		"Description=airctl API socket\n\n" +
 		"[Socket]\n" +
@@ -30,13 +21,14 @@ func RenderSocket(socket, group string) string {
 		"SocketGroup=" + group + "\n" +
 		"SocketMode=0660\n" +
 		"DirectoryMode=0755\n" +
-		"RemoveOnStop=yes\n\n" +
+		"RemoveOnStop=yes\n" +
+		"Service=" + agent + "\n\n" +
 		"[Install]\n" +
 		"WantedBy=sockets.target\n"
 }
 
-// RenderService renders airctld.service for the pinned binary.
-func RenderService(binary, config string) (string, error) {
+// RenderService renders the host agent service for the pinned binary.
+func RenderService(binary, config, agentSocket string) (string, error) {
 	for _, p := range []string{binary, config} {
 		if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, " \t\n\"'\\%$;") {
 			return "", fmt.Errorf("unsafe path for unit: %q", p)
@@ -44,8 +36,8 @@ func RenderService(binary, config string) (string, error) {
 	}
 	return "[Unit]\n" +
 		"Description=airctl daemon (airctld)\n" +
-		"Requires=" + SocketUnit + "\n" +
-		"After=" + SocketUnit + " dbus.service\n" +
+		"Requires=" + agentSocket + "\n" +
+		"After=" + agentSocket + " dbus.service\n" +
 		"StartLimitIntervalSec=60\n" +
 		"StartLimitBurst=10\n\n" +
 		"[Service]\n" +
@@ -92,8 +84,8 @@ func RenderGatewaySocket(name, addr, ctlUnit string) string {
 // not stop the control service, which keeps the listeners it holds; KillMode=
 // control-group ends the gateway child with the control service however it
 // stops (with the child's own parent-death signal).
-func RenderGatewayDropIn() string {
-	both := GatewayHTTPSocket + " " + GatewayHTTPSSocket
+func RenderGatewayDropIn(httpSocket, httpsSocket string) string {
+	both := httpSocket + " " + httpsSocket
 	return "# airctl: the gateway is this service's child. Do not edit.\n" +
 		"[Unit]\n" +
 		"Wants=" + both + "\n" +
@@ -119,7 +111,7 @@ const ControlRuntimeDir = "airctl-ctl"
 // It depends on the host agent's socket, not its service: api.sock starts
 // the host agent on demand, and a host agent restart (an upgrade, a crash,
 // a failed self-check) neither stops nor restarts the control service.
-func RenderControlService(binary, config, database, user, group, dataDir string) (string, error) {
+func RenderControlService(binary, config, database, user, group, dataDir, agentSocket string) (string, error) {
 	for _, p := range []string{binary, config, database, dataDir} {
 		if !strings.HasPrefix(p, "/") || strings.ContainsAny(p, " \t\n\"'\\%$;") {
 			return "", fmt.Errorf("unsafe path for unit: %q", p)
@@ -131,8 +123,8 @@ func RenderControlService(binary, config, database, user, group, dataDir string)
 	var b strings.Builder
 	fmt.Fprintf(&b, "[Unit]\n")
 	fmt.Fprintf(&b, "Description=AirCreach control plane\n")
-	fmt.Fprintf(&b, "After=network.target %s\n", SocketUnit)
-	fmt.Fprintf(&b, "Requires=%s\n\n", SocketUnit)
+	fmt.Fprintf(&b, "After=network.target %s\n", agentSocket)
+	fmt.Fprintf(&b, "Requires=%s\n\n", agentSocket)
 	fmt.Fprintf(&b, "[Service]\n")
 	fmt.Fprintf(&b, "Type=notify\n")
 	fmt.Fprintf(&b, "User=%s\n", user)

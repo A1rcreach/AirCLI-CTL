@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 
@@ -43,17 +44,17 @@ func (r *NodeRouter) IsLocal(nodeID string) bool {
 func (r *NodeRouter) ForwardOp(ctx context.Context, nodeID string, req api.Request, send func(api.Response) bool) api.Response {
 	if r.IsLocal(nodeID) {
 		if r.Local == nil {
-			return api.Response{ID: req.ID, Error: api.Errorf(api.CodeInternal, "local dispatcher unavailable")}
+			return api.Response{ID: req.ID, Error: api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "local dispatcher unavailable")}
 		}
 		return r.Local(ctx, req, send)
 	}
 	t, ok := r.Tunnels.Get(nodeID)
 	if !ok {
-		return api.Response{ID: req.ID, Error: api.Errorf(api.CodeUnavailable, "node %s is offline", nodeID)}
+		return api.Response{ID: req.ID, Error: api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.offline", "node", fmt.Sprint(nodeID)), fmt.Sprintf("node %s is offline", nodeID))}
 	}
 	st, err := t.OpenStream(dn.StreamOpRPC)
 	if err != nil {
-		return api.Response{ID: req.ID, Error: api.Errorf(api.CodeUnavailable, "open op stream to %s: %v", nodeID, err)}
+		return api.Response{ID: req.ID, Error: api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.stream", "node", fmt.Sprint(nodeID)), fmt.Sprintf("open op stream to %s: %v", nodeID, err))}
 	}
 	defer st.Close()
 
@@ -68,20 +69,20 @@ func (r *NodeRouter) ForwardOp(ctx context.Context, nodeID string, req api.Reque
 	defer close(done)
 
 	if err := api.WriteFrame(st, req); err != nil {
-		return api.Response{ID: req.ID, Error: api.Errorf(api.CodeUnavailable, "send op to %s: %v", nodeID, err)}
+		return api.Response{ID: req.ID, Error: api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.stream", "node", fmt.Sprint(nodeID)), fmt.Sprintf("send op to %s: %v", nodeID, err))}
 	}
 	for {
 		raw, err := api.ReadFrame(st)
 		if err != nil {
-			return api.Response{ID: req.ID, Error: api.Errorf(api.CodeUnavailable, "read op response from %s: %v", nodeID, err)}
+			return api.Response{ID: req.ID, Error: api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.stream", "node", fmt.Sprint(nodeID)), fmt.Sprintf("read op response from %s: %v", nodeID, err))}
 		}
 		var resp api.Response
 		if err := json.Unmarshal(raw, &resp); err != nil {
-			return api.Response{ID: req.ID, Error: api.Errorf(api.CodeInternal, "decode op response from %s: %v", nodeID, err)}
+			return api.Response{ID: req.ID, Error: api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("decode op response from %s: %v", nodeID, err))}
 		}
 		if resp.More {
 			if send != nil && !send(resp) {
-				return api.Response{ID: req.ID, Error: api.Errorf(api.CodeInterrupted, "stream cancelled")}
+				return api.Response{ID: req.ID, Error: api.ErrorText(api.CodeInterrupted, api.Detail("err.detail.interrupted"), "stream cancelled")}
 			}
 			continue
 		}
@@ -93,19 +94,19 @@ func (r *NodeRouter) ForwardOp(ctx context.Context, nodeID string, req api.Reque
 // the initial session request frame. The caller owns and closes the returned conn.
 func (r *NodeRouter) OpenSession(ctx context.Context, nodeID string, req api.Request) (net.Conn, error) {
 	if r.IsLocal(nodeID) {
-		return nil, api.Errorf(api.CodeInvalid, "local session does not use node tunnel")
+		return nil, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.node.local_session_no_tunnel"), "local session does not use node tunnel")
 	}
 	t, ok := r.Tunnels.Get(nodeID)
 	if !ok {
-		return nil, api.Errorf(api.CodeUnavailable, "node %s is offline", nodeID)
+		return nil, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.offline", "node", fmt.Sprint(nodeID)), fmt.Sprintf("node %s is offline", nodeID))
 	}
 	st, err := t.OpenStream(dn.StreamSession)
 	if err != nil {
-		return nil, api.Errorf(api.CodeUnavailable, "open session stream to %s: %v", nodeID, err)
+		return nil, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.stream", "node", fmt.Sprint(nodeID)), fmt.Sprintf("open session stream to %s: %v", nodeID, err))
 	}
 	if err := api.WriteFrame(st, req); err != nil {
 		_ = st.Close()
-		return nil, api.Errorf(api.CodeUnavailable, "send session start to %s: %v", nodeID, err)
+		return nil, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.stream", "node", fmt.Sprint(nodeID)), fmt.Sprintf("send session start to %s: %v", nodeID, err))
 	}
 	return st, nil
 }
@@ -115,11 +116,11 @@ func (r *NodeRouter) OpenSession(ctx context.Context, nodeID string, req api.Req
 func (r *NodeRouter) TransferBlob(ctx context.Context, nodeID string, hdr BlobHeader, src io.Reader) (BlobAck, error) {
 	t, ok := r.Tunnels.Get(nodeID)
 	if !ok {
-		return BlobAck{}, api.Errorf(api.CodeUnavailable, "node %s is offline", nodeID)
+		return BlobAck{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.offline", "node", fmt.Sprint(nodeID)), fmt.Sprintf("node %s is offline", nodeID))
 	}
 	st, err := t.OpenStream(dn.StreamBlob)
 	if err != nil {
-		return BlobAck{}, api.Errorf(api.CodeUnavailable, "open blob stream to %s: %v", nodeID, err)
+		return BlobAck{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.stream", "node", fmt.Sprint(nodeID)), fmt.Sprintf("open blob stream to %s: %v", nodeID, err))
 	}
 	defer st.Close()
 
@@ -134,19 +135,19 @@ func (r *NodeRouter) TransferBlob(ctx context.Context, nodeID string, hdr BlobHe
 	defer close(done)
 
 	if err := api.WriteFrame(st, hdr); err != nil {
-		return BlobAck{}, api.Errorf(api.CodeUnavailable, "write blob header: %v", err)
+		return BlobAck{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.internal"), fmt.Sprintf("write blob header: %v", err))
 	}
 	n, sum, err := writeBlobStream(st, src)
 	if err != nil {
-		return BlobAck{}, api.Errorf(api.CodeUnavailable, "stream blob body: %v", err)
+		return BlobAck{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.internal"), fmt.Sprintf("stream blob body: %v", err))
 	}
 	rawAck, err := api.ReadFrame(st)
 	if err != nil {
-		return BlobAck{}, api.Errorf(api.CodeUnavailable, "read blob ack: %v", err)
+		return BlobAck{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.internal"), fmt.Sprintf("read blob ack: %v", err))
 	}
 	var ack BlobAck
 	if err := json.Unmarshal(rawAck, &ack); err != nil {
-		return BlobAck{}, api.Errorf(api.CodeInternal, "decode blob ack: %v", err)
+		return BlobAck{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("decode blob ack: %v", err))
 	}
 	if ack.Size == 0 {
 		ack.Size = n
@@ -162,11 +163,11 @@ func (r *NodeRouter) TransferBlob(ctx context.Context, nodeID string, hdr BlobHe
 func (r *NodeRouter) FetchArchive(ctx context.Context, nodeID string, hdr BlobHeader, dst io.Writer) (BlobAck, error) {
 	t, ok := r.Tunnels.Get(nodeID)
 	if !ok {
-		return BlobAck{}, api.Errorf(api.CodeUnavailable, "node %s is offline", nodeID)
+		return BlobAck{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.offline", "node", fmt.Sprint(nodeID)), fmt.Sprintf("node %s is offline", nodeID))
 	}
 	st, err := t.OpenStream(dn.StreamBlob)
 	if err != nil {
-		return BlobAck{}, api.Errorf(api.CodeUnavailable, "open blob stream to %s: %v", nodeID, err)
+		return BlobAck{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.stream", "node", fmt.Sprint(nodeID)), fmt.Sprintf("open blob stream to %s: %v", nodeID, err))
 	}
 	defer st.Close()
 
@@ -182,38 +183,38 @@ func (r *NodeRouter) FetchArchive(ctx context.Context, nodeID string, hdr BlobHe
 
 	hdr.Op = "fetch_archive"
 	if err := api.WriteFrame(st, hdr); err != nil {
-		return BlobAck{}, api.Errorf(api.CodeUnavailable, "write blob header: %v", err)
+		return BlobAck{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.internal"), fmt.Sprintf("write blob header: %v", err))
 	}
 	rawStart, err := api.ReadFrame(st)
 	if err != nil {
-		return BlobAck{}, api.Errorf(api.CodeUnavailable, "read fetch start ack: %v", err)
+		return BlobAck{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.internal"), fmt.Sprintf("read fetch start ack: %v", err))
 	}
 	var startAck BlobAck
 	if err := json.Unmarshal(rawStart, &startAck); err != nil {
-		return BlobAck{}, api.Errorf(api.CodeInternal, "decode fetch start ack: %v", err)
+		return BlobAck{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("decode fetch start ack: %v", err))
 	}
 	if !startAck.OK {
-		return startAck, api.Errorf(api.CodeInternal, "fetch archive: %s", startAck.Error)
+		return startAck, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("fetch archive: %s", startAck.Error))
 	}
 	h := sha256.New()
 	br := &blobFrameReader{r: st, h: h}
 	if _, err := io.Copy(dst, br); err != nil {
-		return BlobAck{}, api.Errorf(api.CodeUnavailable, "stream fetched archive: %v", err)
+		return BlobAck{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.internal"), fmt.Sprintf("stream fetched archive: %v", err))
 	}
 	rawEnd, err := api.ReadFrame(st)
 	if err != nil {
-		return BlobAck{}, api.Errorf(api.CodeUnavailable, "read fetch end ack: %v", err)
+		return BlobAck{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.internal"), fmt.Sprintf("read fetch end ack: %v", err))
 	}
 	var endAck BlobAck
 	if err := json.Unmarshal(rawEnd, &endAck); err != nil {
-		return BlobAck{}, api.Errorf(api.CodeInternal, "decode fetch end ack: %v", err)
+		return BlobAck{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("decode fetch end ack: %v", err))
 	}
 	if !endAck.OK {
-		return endAck, api.Errorf(api.CodeInternal, "fetch archive: %s", endAck.Error)
+		return endAck, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("fetch archive: %s", endAck.Error))
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
 	if hdr.ContentSHA256 != "" && sum != hdr.ContentSHA256 {
-		return BlobAck{}, api.Errorf(api.CodeInvalid, "fetched archive content hash mismatch")
+		return BlobAck{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.node.archive_hash"), "fetched archive content hash mismatch")
 	}
 	return endAck, nil
 }

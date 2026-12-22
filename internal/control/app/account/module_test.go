@@ -98,7 +98,7 @@ func (p *planner) Change(c *module.Call, f module.Finisher, kind string, data []
 	if p.rollback {
 		p.log.add("rolled back")
 		_ = p.store.DeletePending(c.RequestID)
-		return api.PlanStatus{State: "rolled_back"}, &api.Error{Code: api.CodeCommandFailed, Message: "step failed"}
+		return api.PlanStatus{State: "rolled_back"}, api.ErrorText(api.CodeCommandFailed, api.Detail("err.detail.command_failed"), "step failed")
 	}
 	p.log.add("committed")
 	return api.PlanStatus{State: "committed"}, f.Finish(c.Ctx, c.RequestID, data)

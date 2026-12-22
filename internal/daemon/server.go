@@ -56,7 +56,7 @@ func (s *Server) revoked(peer access.Peer) bool {
 	return peer.Cert.Serial != "" && (s.Certs == nil || !s.Certs.Valid(peer.Cert.Link, peer.Cert.Serial))
 }
 
-var errRevoked = api.Errorf(api.CodeDenied, "certificate revoked")
+var errRevoked = api.ErrorText(api.CodeDenied, api.Detail("err.detail.cert.revoked"), "certificate revoked")
 
 // Serve accepts connections until ctx is cancelled; adm establishes the
 // peer of each one.
@@ -123,7 +123,7 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 	s.connMu.Lock()
 	if s.perUID[peer.UID] >= limit {
 		s.connMu.Unlock()
-		_ = api.WriteFrame(c, api.Response{OK: false, Error: api.Errorf(api.CodeDenied, "too many connections")})
+		_ = api.WriteFrame(c, api.Response{OK: false, Error: api.ErrorText(api.CodeDenied, api.Detail("err.detail.http.too_many_connections"), "too many connections")})
 		return
 	}
 	s.perUID[peer.UID]++

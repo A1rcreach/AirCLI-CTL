@@ -5,6 +5,7 @@ package audit
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -87,7 +88,7 @@ func (l *Log) Verify(ctx context.Context) (head string, err error) {
 		}
 		for _, r := range rs {
 			if r.Seq != after+1 || r.PrevHash != prev || audit.ComputeHash(r) != r.Hash {
-				return prev, fault.New(fault.Internal, "audit chain broken at seq %d", r.Seq)
+				return prev, fault.User(fault.Internal, "err.detail.audit.chain_broken_at_seq", map[string]string{"seq": fmt.Sprint(r.Seq)}, "audit chain broken at seq %d", r.Seq)
 			}
 			prev = r.Hash
 			after = r.Seq

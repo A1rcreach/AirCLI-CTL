@@ -49,6 +49,22 @@ type Config struct {
 	// Runtimes configures the service runtimes beside systemd (absent:
 	// the defaults).
 	Runtimes RuntimesConfig `json:"runtimes"`
+	// Units names AirCreach's own systemd units. The section may be
+	// omitted; completeUnits fills the defaults and derives an empty
+	// agent_socket from the agent service name.
+	Units UnitsConfig `json:"units,omitempty"`
+}
+
+// UnitsConfig is the units section: the control service, the host agent
+// and its socket, and the two gateway sockets. Empty fields take the
+// defaults; an empty AgentSocket is derived as the agent's noun plus
+// ".socket".
+type UnitsConfig struct {
+	Control      string `json:"control,omitempty"`
+	Agent        string `json:"agent,omitempty"`
+	AgentSocket  string `json:"agent_socket,omitempty"`
+	GatewayHTTP  string `json:"gateway_http,omitempty"`
+	GatewayHTTPS string `json:"gateway_https,omitempty"`
 }
 
 // RuntimesConfig is the runtimes section: where each runtime's engine
@@ -98,8 +114,8 @@ type PlacementConfig struct {
 }
 
 // WebConfig is the web section: the control service's account, the session
-// lifetime and the read-only switch. Every field but control_unit (default
-// DefaultControlUnit) is required when the section is present. Any enabled account of the account store with a
+// lifetime and the read-only switch. Every field is required when the
+// section is present. Any enabled account of the account store with a
 // password may sign in on the web; root is not an account.
 type WebConfig struct {
 	// DelegateUser is the account the control service runs as: the host agent
@@ -109,9 +125,6 @@ type WebConfig struct {
 	DelegateUser string `json:"delegate_user"`
 	// Link is how the control service reaches the host agent.
 	Channel ChannelConfig `json:"channel"`
-	// ControlUnit is the systemd unit the control service runs as (system ctl
-	// restart restarts it); default DefaultControlUnit.
-	ControlUnit string `json:"control_unit"`
 	// GatewayListen is where the control service's gateway child listens
 	// (absent: no gateway): admin install writes a socket unit for each
 	// address, which the control service's unit requires; systemd binds them
@@ -159,17 +172,82 @@ type LogConfig struct {
 // LogLevels are the accepted log levels.
 var LogLevels = map[string]slog.Level{"debug": slog.LevelDebug, "info": slog.LevelInfo, "warn": slog.LevelWarn, "error": slog.LevelError}
 
-// DefaultControlUnit is the control service's default unit name (the host agent's
-// own are fixed: SocketUnit, ServiceUnit).
-const DefaultControlUnit = "airctl.service"
+// Default unit names. AgentSocket stays empty in the base defaults so
+// ParseConfig can derive it after a file changes units.agent; DefaultConfig
+// then completes it to DefaultAgentSocket.
+const (
+	DefaultControlUnit        = "airctl.service"
+	DefaultAgentUnit          = "airctld.service"
+	DefaultAgentSocket        = "airctld.socket"
+	DefaultGatewayHTTPSocket  = "airctl-http.socket"
+	DefaultGatewayHTTPSSocket = "airctl-https.socket"
+)
+
+// Docker unit names used when the runtimes section leaves them empty.
+const (
+	defaultDockerEngineUnit = "docker.service"
+	defaultDockerSocketUnit = "docker.socket"
+)
 
 // DefaultConfig is used by admin install for a fresh configuration.
 func DefaultConfig() Config {
+	c := baseConfig()
+	_ = c.completeUnits()
+	return c
+}
+
+// baseConfig is DefaultConfig before units are completed: agent_socket
+// stays empty so a later completeUnits can derive it.
+func baseConfig() Config {
 	return Config{Root: layout.DefaultRoot, OpsUser: "ops", OpsGroup: "ops", UnitDir: "/etc/systemd/system",
 		SshdConfig: "/etc/ssh/sshd_config.d", SshdBinary: "/usr/sbin/sshd", SshUnit: "ssh.service",
 		AptGet: "/usr/bin/apt-get", Socket: "/run/airctl/api.sock", Log: LogConfig{Level: "info"},
-		Runtimes: RuntimesConfig{Docker: DockerRuntimeConfig{Socket: "/var/run/docker.sock", EngineUnit: "docker.service", SocketUnit: "docker.socket",
-			DaemonJSON: "/etc/docker/daemon.json"}}}
+		Runtimes: RuntimesConfig{Docker: DockerRuntimeConfig{Socket: "/var/run/docker.sock", EngineUnit: defaultDockerEngineUnit, SocketUnit: defaultDockerSocketUnit,
+			DaemonJSON: "/etc/docker/daemon.json"}},
+		Units: UnitsConfig{Control: DefaultControlUnit, Agent: DefaultAgentUnit,
+			GatewayHTTP: DefaultGatewayHTTPSocket, GatewayHTTPS: DefaultGatewayHTTPSSocket}}
+}
+
+// completeUnits fills empty unit names and derives an empty agent_socket
+// from the agent service name. It is the only place those defaults live.
+func (c *Config) completeUnits() error {
+	if c.Units.Control == "" {
+		c.Units.Control = DefaultControlUnit
+	}
+	if c.Units.Agent == "" {
+		c.Units.Agent = DefaultAgentUnit
+	}
+	if c.Units.GatewayHTTP == "" {
+		c.Units.GatewayHTTP = DefaultGatewayHTTPSocket
+	}
+	if c.Units.GatewayHTTPS == "" {
+		c.Units.GatewayHTTPS = DefaultGatewayHTTPSSocket
+	}
+	if c.Units.AgentSocket == "" {
+		if err := validate.UnitName(c.Units.Agent); err != nil {
+			return fmt.Errorf("field %q: %w", "units.agent", err)
+		}
+		c.Units.AgentSocket = strings.TrimSuffix(c.Units.Agent, ".service") + ".socket"
+	}
+	return nil
+}
+
+// ControlUnit is the control service's unit when a web section is present.
+func (c Config) ControlUnit() string {
+	if c.Web == nil {
+		return ""
+	}
+	return c.Units.Control
+}
+
+// ProtectedUnits are AirCreach's own units: the host agent service and
+// socket, the two gateway sockets, and the control service when web is on.
+func (c Config) ProtectedUnits() []string {
+	out := []string{c.Units.Agent, c.Units.AgentSocket, c.Units.GatewayHTTP, c.Units.GatewayHTTPS}
+	if u := c.ControlUnit(); u != "" {
+		out = append(out, u)
+	}
+	return out
 }
 
 // required are the fields a configuration file must set explicitly: a
@@ -214,7 +292,6 @@ func (c Config) Validate() error {
 				bad("web.gateway_listen", fmt.Errorf("http and https need two addresses"))
 			}
 		}
-		bad("web.control_unit", validate.UnitName(w.ControlUnit))
 		l := w.Channel
 		switch l.Mode {
 		case ChannelUnix:
@@ -263,6 +340,59 @@ func (c Config) Validate() error {
 	if _, ok := LogLevels[c.Log.Level]; !ok {
 		bad("log.level", fmt.Errorf("%q: want debug, info, warn or error", c.Log.Level))
 	}
+	bad("units.control", validate.UnitName(c.Units.Control))
+	bad("units.agent", validate.UnitName(c.Units.Agent))
+	bad("units.agent_socket", validate.SocketUnitName(c.Units.AgentSocket))
+	bad("units.gateway_http", validate.SocketUnitName(c.Units.GatewayHTTP))
+	bad("units.gateway_https", validate.SocketUnitName(c.Units.GatewayHTTPS))
+	seenUnits := map[string]string{}
+	for _, u := range []struct{ field, name string }{
+		{"units.control", c.Units.Control},
+		{"units.agent", c.Units.Agent},
+		{"units.agent_socket", c.Units.AgentSocket},
+		{"units.gateway_http", c.Units.GatewayHTTP},
+		{"units.gateway_https", c.Units.GatewayHTTPS},
+	} {
+		if u.name == "" {
+			continue
+		}
+		if prev, ok := seenUnits[u.name]; ok {
+			bad(u.field, fmt.Errorf("%q is already used by %s", u.name, prev))
+			continue
+		}
+		seenUnits[u.name] = u.field
+	}
+	engine, sock := c.Runtimes.Docker.EngineUnit, c.Runtimes.Docker.SocketUnit
+	if engine == "" {
+		engine = defaultDockerEngineUnit
+	}
+	if sock == "" {
+		sock = defaultDockerSocketUnit
+	}
+	reserved := map[string]string{}
+	if c.SshUnit != "" {
+		reserved[c.SshUnit] = "ssh_unit"
+	}
+	if engine != "" {
+		reserved[engine] = "runtimes.docker.engine_unit"
+	}
+	if sock != "" {
+		reserved[sock] = "runtimes.docker.socket_unit"
+	}
+	for _, u := range []struct{ field, name string }{
+		{"units.control", c.Units.Control},
+		{"units.agent", c.Units.Agent},
+		{"units.agent_socket", c.Units.AgentSocket},
+		{"units.gateway_http", c.Units.GatewayHTTP},
+		{"units.gateway_https", c.Units.GatewayHTTPS},
+	} {
+		if u.name == "" {
+			continue
+		}
+		if other, ok := reserved[u.name]; ok {
+			bad(u.field, fmt.Errorf("%q is already used by %s", u.name, other))
+		}
+	}
 	sort.Slice(errs, func(i, j int) bool { return errs[i].Error() < errs[j].Error() })
 	return errors.Join(errs...)
 }
@@ -293,7 +423,7 @@ func LoadConfig(fs spi.Files, path string) (Config, error) {
 // file must be one JSON object without unknown or repeated fields, set
 // every required field, and pass Validate.
 func ParseConfig(b []byte) (Config, error) {
-	c := DefaultConfig()
+	c := baseConfig()
 	keys, err := topLevelKeys(b)
 	if err != nil {
 		return c, err
@@ -312,8 +442,8 @@ func ParseConfig(b []byte) (Config, error) {
 	if err := dec.Decode(&c); err != nil {
 		return c, err
 	}
-	if c.Web != nil && c.Web.ControlUnit == "" {
-		c.Web.ControlUnit = DefaultControlUnit
+	if err := c.completeUnits(); err != nil {
+		return c, err
 	}
 	return c, c.Validate()
 }

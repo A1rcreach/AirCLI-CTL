@@ -48,7 +48,7 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 	if from != "" {
 		n, err := strconv.ParseInt(from, 10, 64)
 		if err != nil || n < 0 {
-			s.fail(w, r, http.StatusBadRequest, api.CodeInvalid, "since (or Last-Event-ID) is an event seq", "")
+			s.fail(w, r, http.StatusBadRequest, api.CodeInvalid, api.Detail("err.detail.http.bad_since"), "")
 			return
 		}
 		since = n

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 
@@ -19,35 +20,35 @@ import (
 // restores (its replicas now, at least 1; none for a DaemonSet), with the
 // host agent's observation and why it is only observed (a GitOps tool
 // manages it: "" = adoptable).
-func (m *Module) workload(ctx context.Context, r api.KubeRef) (svc.KubeSpec, api.StateObjectResult, string, error) {
+func (m *Module) workload(ctx context.Context, r api.KubeRef) (svc.KubeSpec, api.StateObjectResult, api.Text, error) {
 	k := svc.KubeSpec{Namespace: r.Namespace, Kind: r.Kind, Name: r.Name}
 	if err := validate.KubeName(r.Namespace, "namespace"); err != nil {
-		return k, api.StateObjectResult{}, "", err
+		return k, api.StateObjectResult{}, api.Text{}, err
 	}
 	if err := validate.KubeKind(r.Kind); err != nil {
-		return k, api.StateObjectResult{}, "", err
+		return k, api.StateObjectResult{}, api.Text{}, err
 	}
 	if err := validate.KubeName(r.Name, "workload name"); err != nil {
-		return k, api.StateObjectResult{}, "", err
+		return k, api.StateObjectResult{}, api.Text{}, err
 	}
 	label := runtimes.WorkloadKey(r.Namespace, r.Kind, r.Name)
 	all, err := m.Machine.Candidates(ctx)
 	if err != nil {
-		return k, api.StateObjectResult{}, "", err
+		return k, api.StateObjectResult{}, api.Text{}, err
 	}
 	i := slices.IndexFunc(all.Candidates, func(x api.Candidate) bool {
 		return x.Ref.Kube != nil && x.Ref.Kube.Namespace == r.Namespace && x.Ref.Kube.Kind == r.Kind && x.Ref.Kube.Name == r.Name
 	})
 	if i < 0 {
-		return k, api.StateObjectResult{}, "", fault.New(fault.NotFound, "no workload %s (is the kube runtime ready and the namespace allowed? see runtime list)", label)
+		return k, api.StateObjectResult{}, api.Text{}, fault.User(fault.NotFound, "err.detail.service.workload_kube_runtime_ready_namespace_allowed", map[string]string{"workload": fmt.Sprint(label)}, "no workload %s (is the kube runtime ready and the namespace allowed? see runtime list)", label)
 	}
 	cand := all.Candidates[i]
 	o, err := m.Machine.Object(ctx, api.StateObjectParams{Ref: cand.Ref})
 	if err != nil {
-		return k, o, "", err
+		return k, o, api.Text{}, err
 	}
 	if !o.Present || o.Native.Kube == nil {
-		return k, o, "", fault.New(fault.Conflict, "workload %s is gone (%s %s)", label, o.Phase, o.Reason)
+		return k, o, api.Text{}, fault.User(fault.Conflict, "err.detail.service.workload_is_gone", map[string]string{"workload": label, "value": o.Phase}, "workload %s is gone (%s %s)", label, o.Phase, o.Reason.Key)
 	}
 	k.UID, k.Replicas = cand.Ref.Kube.UID, o.Native.Kube.Replicas
 	return k, o, cand.Observed, nil
@@ -62,12 +63,12 @@ func (m *Module) workload(ctx context.Context, r api.KubeRef) (svc.KubeSpec, api
 // since airctl acting on it would fight that tool.
 func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, error) {
 	if p.Ref.Kind != string(svc.RuntimeKube) || p.Ref.Kube == nil {
-		return nil, fault.New(fault.Invalid, "a workload adoption names a Kubernetes workload")
+		return nil, fault.User(fault.Invalid, "err.detail.service.workload_adoption_names_kubernetes_workload", nil, "a workload adoption names a Kubernetes workload")
 	}
 	r := *p.Ref.Kube
 	label := r.Label()
 	if reserved(p.Name) {
-		return nil, fault.New(fault.Invalid, "service names starting with airctl are reserved")
+		return nil, fault.User(fault.Invalid, "err.detail.service.service_names_starting_airctl_reserved", nil, "service names starting with airctl are reserved")
 	}
 	next := svc.Record{Origin: svc.OriginAdopted, Pinned: true, Monitor: monitorFromAPI(api.ServiceMonitorConfig{}, true), Spec: svc.Spec{Name: p.Name, Runtime: svc.RuntimeSpec{Kind: svc.RuntimeKube}}}
 	if c.Grant.Resource.Service != nil {
@@ -79,7 +80,7 @@ func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, 
 			return nil, err
 		}
 		if k := rec.Spec.Runtime.Kube; k == nil || k.Namespace != r.Namespace || k.Kind != r.Kind || k.Name != r.Name {
-			return nil, fault.New(fault.Conflict, "service %s already exists and is not %s", p.Name, label)
+			return nil, fault.User(fault.Conflict, "err.detail.service.already_exists_and_is_not", map[string]string{"service": fmt.Sprint(p.Name), "value": fmt.Sprint(label)}, "service %s already exists and is not %s", p.Name, label)
 		}
 		next.ID, next.Revision, next.Note, next.Monitor, next.Spec.Description, next.Spec.DependsOn = rec.ID, rec.Revision, rec.Note, rec.Monitor, rec.Spec.Description, rec.Spec.DependsOn
 		next.Spec.Desired.Policy = rec.Spec.Desired.Policy
@@ -88,11 +89,11 @@ func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, 
 	if err != nil {
 		return nil, err
 	}
-	if observed != "" {
-		return nil, fault.New(fault.SafetyCheck, "%s is managed by %s: register it (observed) instead of adopting it", label, observed)
+	if observed.Key != "" {
+		return nil, fault.User(fault.SafetyCheck, "err.detail.service.managed_register_observed_instead_adopting", map[string]string{"name": fmt.Sprint(label), "value": observed.Key}, "%s is managed by %s: register it (observed) instead of adopting it", label, observed.Key)
 	}
 	if r.UID != "" && r.UID != ks.UID {
-		return nil, fault.New(fault.Conflict, "%s is %s now, not %s", label, ks.UID, r.UID)
+		return nil, fault.User(fault.Conflict, "err.detail.service.is_now_not", map[string]string{"name": fmt.Sprint(label), "id": fmt.Sprint(ks.UID), "want": fmt.Sprint(r.UID)}, "%s is %s now, not %s", label, ks.UID, r.UID)
 	}
 	if err := m.unclaimed(c.Ctx, api.RuntimeRef{Kind: string(svc.RuntimeKube), Kube: &api.KubeRef{Namespace: ks.Namespace, Kind: ks.Kind, Name: ks.Name, UID: ks.UID}}, p.Name); err != nil {
 		return nil, err
@@ -117,7 +118,7 @@ func (m *Module) adoptWorkload(c *module.Call, p *api.ServiceAdoptParams) (any, 
 	if err != nil || p.DryRun {
 		return res, err
 	}
-	res.Message = label + " adopted by " + p.Name + " (" + o.Phase + "); service start, stop and restart act on it, service delete releases it (the workload stays)"
+	res.Text = api.Result("result.adopt.workload", "label", label, "name", p.Name, "phase", o.Phase)
 	return res, nil
 }
 

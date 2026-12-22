@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -17,7 +18,7 @@ import (
 
 func reason(r string) error {
 	if err := validate.Text(r, "reason", 300); err != nil || strings.TrimSpace(r) == "" {
-		return fault.New(fault.Invalid, "a reason is required")
+		return fault.User(fault.Invalid, "err.detail.service.reason_required", nil, "a reason is required")
 	}
 	return nil
 }
@@ -32,7 +33,7 @@ func (m *Module) grant(c *module.Call, rec svc.Record, kind, reason string, ev e
 			return err
 		}
 		if cur.Revision != rec.Revision {
-			return fault.New(fault.Conflict, "service %s changed while it was being granted", rec.Name())
+			return fault.User(fault.Conflict, "err.detail.service.service_changed_granted", map[string]string{"service": fmt.Sprint(rec.Name())}, "service %s changed while it was being granted", rec.Name())
 		}
 		if err := tx.PutGrant(a); err != nil {
 			return err
@@ -61,22 +62,22 @@ func (m *Module) grantRunAs(c *module.Call) (any, error) {
 	}
 	s := rec.Spec
 	if rec.Origin != svc.OriginManaged || s.Runtime.Systemd == nil {
-		return nil, fault.New(fault.Conflict, "run-as exceptions apply to managed systemd services only")
+		return nil, fault.User(fault.Conflict, "err.detail.service.run_exceptions_apply_managed_systemd_services", nil, "run-as exceptions apply to managed systemd services only")
 	}
 	if s.Runtime.Systemd.Run.User != p.User || s.Runtime.Systemd.Run.Group != p.Group {
-		return nil, fault.New(fault.Conflict, "service %s runs as %s:%s; update its contract before granting %s:%s", p.Name, s.Runtime.Systemd.Run.User, s.Runtime.Systemd.Run.Group, p.User, p.Group)
+		return nil, fault.User(fault.Conflict, "err.detail.service.service_runs_update_contract_granting", map[string]string{"service": fmt.Sprint(p.Name), "value": fmt.Sprint(s.Runtime.Systemd.Run.User), "other": fmt.Sprint(s.Runtime.Systemd.Run.Group), "granting": fmt.Sprint(p.User), "more": fmt.Sprint(p.Group)}, "service %s runs as %s:%s; update its contract before granting %s:%s", p.Name, s.Runtime.Systemd.Run.User, s.Runtime.Systemd.Run.Group, p.User, p.Group)
 	}
 	ops, err := m.ops(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
 	if s.Runtime.Systemd.Run.User == ops.User && s.Runtime.Systemd.Run.Group == ops.Group {
-		return nil, fault.New(fault.Invalid, "service %s runs as the ops identity; there is nothing to grant", p.Name)
+		return nil, fault.User(fault.Invalid, "err.detail.service.service_runs_ops_identity_there_nothing", map[string]string{"service": fmt.Sprint(p.Name)}, "service %s runs as the ops identity; there is nothing to grant", p.Name)
 	}
 	if err := m.grant(c, rec, svc.GrantRunAs, p.Reason, event{api.EventServiceRunAsGranted, p.Name, p.User + ":" + p.Group}); err != nil {
 		return nil, err
 	}
-	return api.OpResult{OpID: c.RequestID, Message: "run-as " + p.User + ":" + p.Group + " granted for " + p.Name + " (bound to the current contract)"}, nil
+	return api.OpResult{OpID: c.RequestID, Text: api.Result("result.service.runas_granted", "user", p.User, "group", p.Group, "name", p.Name)}, nil
 }
 
 // grantSandbox approves the relaxed hardening of the current contract.
@@ -93,15 +94,15 @@ func (m *Module) grantSandbox(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if rec.Origin != svc.OriginManaged || rec.Spec.Runtime.Systemd == nil {
-		return nil, fault.New(fault.Conflict, "sandbox exceptions apply to managed systemd services only")
+		return nil, fault.User(fault.Conflict, "err.detail.service.sandbox_exceptions_apply_to_managed_syst", nil, "sandbox exceptions apply to managed systemd services only")
 	}
 	if rec.Spec.Runtime.Systemd.Unit.Hardening != svc.HardeningRelaxed {
-		return nil, fault.New(fault.Invalid, "service %s has strict hardening; there is nothing to grant", p.Name)
+		return nil, fault.User(fault.Invalid, "err.detail.service.service_strict_hardening_there_nothing_grant", map[string]string{"service": fmt.Sprint(p.Name)}, "service %s has strict hardening; there is nothing to grant", p.Name)
 	}
 	if err := m.grant(c, rec, svc.GrantSandbox, p.Reason, event{api.EventServiceSandboxGranted, p.Name, ""}); err != nil {
 		return nil, err
 	}
-	return api.OpResult{OpID: c.RequestID, Message: "relaxed hardening granted for " + p.Name + " (bound to the current contract)"}, nil
+	return api.OpResult{OpID: c.RequestID, Text: api.Result("result.service.sandbox_granted", "name", p.Name)}, nil
 }
 
 // revoke deletes an grant. An installed service would keep running
@@ -121,10 +122,10 @@ func (m *Module) revoke(kind string) module.Handler {
 			return nil, err
 		}
 		if _, ok := apps[kind]; !ok {
-			return nil, fault.New(fault.NotFound, "service %s has no %s grant", name, kind)
+			return nil, fault.User(fault.NotFound, "err.detail.service.has_no_grant", map[string]string{"service": fmt.Sprint(name), "value": fmt.Sprint(kind)}, "service %s has no %s grant", name, kind)
 		}
 		if rec.Installed {
-			return nil, fault.New(fault.Conflict, "service %s is installed; uninstall it before revoking", name)
+			return nil, fault.User(fault.Conflict, "err.detail.service.is_installed_uninstall_it_before", map[string]string{"service": fmt.Sprint(name)}, "service %s is installed; uninstall it before revoking", name)
 		}
 		if err := m.Store.Write(c.Ctx, func(tx Repo) error {
 			if err := tx.DeleteGrant(name, kind); err != nil {
@@ -135,6 +136,6 @@ func (m *Module) revoke(kind string) module.Handler {
 			return nil, err
 		}
 		m.Events.Published(revoked)
-		return api.OpResult{OpID: c.RequestID, Message: kind + " grant revoked for " + name}, nil
+		return api.OpResult{OpID: c.RequestID, Text: api.Result("result.service.grant_revoked", "kind", kind, "name", name)}, nil
 	}
 }

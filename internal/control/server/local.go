@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 
@@ -85,11 +86,11 @@ func (s *Local) conn(ctx context.Context, c *net.UnixConn) {
 		}
 		if err != nil {
 			// an unbound or disabled uid gets one refusal, then the connection closes
-			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.Errorf(api.CodeDenied, "%v", err)})
+			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.ErrorText(api.CodeDenied, api.Detail("err.detail.denied"), fmt.Sprintf("%v", err))})
 			return
 		}
 		if req.Token != "" || req.Via != "" || req.Confirm != "" || req.Acting != nil {
-			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.Errorf(api.CodeInvalid, "the local socket takes no token, channel or web confirmation")})
+			_ = api.WriteFrame(c, api.Response{ID: req.ID, Error: api.ErrorText(api.CodeInvalid, api.Detail("err.detail.http.local_socket_fields"), "the local socket takes no token, channel or web confirmation")})
 			return
 		}
 		alive := true

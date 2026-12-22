@@ -58,7 +58,7 @@ func TestExtDescribe(t *testing.T) {
 		t.Fatalf("no ID: %+v %v", o, err)
 	}
 	c = b.Describe(ctx, gone, o).Ext
-	if !c[extCreate].OK || c[extPause].Reason != NoObject {
+	if !c[extCreate].OK || c[extPause].Reason.Key != NoObject {
 		t.Fatalf("absent: %+v", c)
 	}
 	o, _ = b.Observe(ctx, spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Name: "web"}})

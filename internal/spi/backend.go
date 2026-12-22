@@ -2,6 +2,7 @@ package spi
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -43,19 +44,39 @@ const (
 	RuntimeReady        = "ready"
 )
 
+// Text is a catalog key and the values of its placeholders. Empty Key
+// means no text. Host adapters store keys; observe turns them into
+// api.Text for the wire.
+type Text struct {
+	Key  string
+	Args map[string]string
+}
+
+// Key builds a Text from a catalog key and name, value pairs.
+func Key(key string, kv ...string) Text {
+	t := Text{Key: key}
+	if len(kv) > 0 {
+		t.Args = make(map[string]string, len(kv)/2)
+		for i := 0; i+1 < len(kv); i += 2 {
+			t.Args[kv[i]] = kv[i+1]
+		}
+	}
+	return t
+}
+
 // RuntimeStatus is whether a runtime can be used now.
 type RuntimeStatus struct {
 	Kind     RuntimeKind
 	State    string // RuntimeNotInstalled … RuntimeReady
 	Version  string
 	Endpoint string // socket or API address, never a credential
-	Reason   string
+	Reason   Text
 	// Flavor is the engine behind a runtime's API when more than one
 	// speaks it (docker: docker or podman; "" for the others).
 	Flavor string
 	// Unsupported are the runtime-scope extensions this engine cannot do,
 	// each with why (its flavor lacks them).
-	Unsupported map[string]string
+	Unsupported map[string]Text
 }
 
 // PathReporter is an Observer that names the host paths an object it
@@ -134,14 +155,19 @@ type Observation struct {
 }
 
 // Candidate is an object of a runtime that no service may yet name.
-// Blocked, when set, says why it cannot be adopted; Observed why it can
-// only be registered (a tool other than airctl keeps it converged).
+// Summary, Blocked and Observed are result.* catalog keys; their Args
+// fill the placeholders. Blocked, when set, says why it cannot be
+// adopted; Observed why it can only be registered (a tool other than
+// airctl keeps it converged).
 type Candidate struct {
-	Source   string // unit|container|compose|workload
-	Ref      Ref
-	Summary  string
-	Blocked  string
-	Observed string
+	Source       string // unit|container|compose|workload
+	Ref          Ref
+	Summary      string
+	SummaryArgs  map[string]string
+	Blocked      string
+	BlockedArgs  map[string]string
+	Observed     string
+	ObservedArgs map[string]string
 	// Docker is a container's or compose project's metadata (never its
 	// environment or anything secret); nil for another source.
 	Docker *DockerCandidate
@@ -267,7 +293,7 @@ func Inverse(a Action) Action {
 // why not (Reason is set when OK is false).
 type Support struct {
 	OK     bool
-	Reason string
+	Reason Text
 }
 
 // The generic reads Capabilities.Read names.
@@ -412,7 +438,7 @@ func (s BackendSet) For(k RuntimeKind) (Backend, error) {
 	if b, ok := s[k]; ok {
 		return b, nil
 	}
-	return nil, fault.New(fault.Unsupported, "runtime %q is not available on this host", k)
+	return nil, fault.User(fault.Unsupported, "err.detail.runtime.runtime_available_host", map[string]string{"runtime": fmt.Sprint(k)}, "runtime %q is not available on this host", k)
 }
 
 // Observer returns the backend of kind k as an observer.

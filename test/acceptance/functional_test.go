@@ -139,7 +139,7 @@ func TestF_SVC_4_Candidates(t *testing.T) {
 	r := decode[api.CandidatesResult](t, ok(t, "adm1", "service", "candidates"))
 	blocked := map[string]string{}
 	for _, c := range r.Candidates {
-		blocked[c.Ref.Systemd.Unit] = c.Blocked
+		blocked[c.Ref.Systemd.Unit] = c.Blocked.Key
 	}
 	if b, ok := blocked["dbus.service"]; !ok || b != "" {
 		t.Fatalf("dbus.service: %q (listed %v)", b, ok)

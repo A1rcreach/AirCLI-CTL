@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"path"
 	"strings"
 
@@ -94,7 +95,7 @@ func (m *Module) generatedKey(ctx context.Context, g generated) (port.SSHKey, er
 		return port.SSHKey{User: g.User, Fingerprint: key.Fingerprint, Name: g.Name, PublicKey: key.Line(), Status: port.KeyActive,
 			AddedBy: port.KeyAddedByAirctl, CreatedAt: g.At, UpdatedAt: g.At}, nil
 	}
-	return port.SSHKey{}, fault.New(fault.NotFound, "generated key %s of %s is missing", g.File, g.User)
+	return port.SSHKey{}, fault.User(fault.NotFound, "err.detail.host.generated_key_of_is_missing", map[string]string{"key": fmt.Sprint(g.File), "value": fmt.Sprint(g.User)}, "generated key %s of %s is missing", g.File, g.User)
 }
 
 // commit sends the request's plan and commits ch once it is committed. A

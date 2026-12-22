@@ -134,17 +134,17 @@ func (m *Module) siteRenew(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if !found {
-		return nil, fault.New(fault.NotFound, "certificate %s not found", name)
+		return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "certificate", "name": fmt.Sprint(name)}, "certificate %s not found", name)
 	}
 	if cur.Source != dcert.SourceACME {
-		return nil, fault.New(fault.Invalid, "certificate %s is imported, not renewed automatically", name)
+		return nil, fault.User(fault.Invalid, "err.detail.cert.certificate_is_imported_not_renewed_auto", map[string]string{"certificate": fmt.Sprint(name)}, "certificate %s is imported, not renewed automatically", name)
 	}
 	st, err := m.Planner.Query(c.Ctx, c.RequestID)
 	switch {
 	case err == nil && st.State == "committed":
 		return api.CertResult{OpID: st.OpID, Cert: siteAPI(cur, false)}, nil
 	case err == nil:
-		return nil, fault.New(fault.Conflict, "the renewal %s already sent its plan: %s %s", c.RequestID, st.State, st.Error)
+		return nil, fault.User(fault.Conflict, "err.detail.cert.renewal_already_sent_plan", map[string]string{"renewal": fmt.Sprint(c.RequestID), "value": fmt.Sprint(st.State), "other": fmt.Sprint(st.Error)}, "the renewal %s already sent its plan: %s %s", c.RequestID, st.State, st.Error)
 	case api.AsError(err).Code != api.CodeNotFound:
 		return nil, err
 	}

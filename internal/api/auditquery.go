@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -62,11 +63,11 @@ func (q AuditQuery) filterDigest() string {
 func (q AuditQuery) Page() (before int64, limit int, err error) {
 	switch {
 	case q.Kind != "" && q.Kind != "intent" && q.Kind != "result":
-		return 0, 0, Errorf(CodeInvalid, "kind is intent or result, not %q", q.Kind)
+		return 0, 0, ErrorText(CodeInvalid, Detail("err.detail.host.audit_kind", "kind", q.Kind), fmt.Sprintf("kind is intent or result, not %q", q.Kind))
 	case q.Since < 0 || q.Until < 0 || q.Until != 0 && q.Until <= q.Since:
-		return 0, 0, Errorf(CodeInvalid, "the time range is since <= t < until (unix seconds)")
+		return 0, 0, ErrorText(CodeInvalid, Detail("err.detail.host.audit_range"), "the time range is since <= t < until (unix seconds)")
 	case q.Limit < 0 || q.Limit > AuditPageMax:
-		return 0, 0, Errorf(CodeInvalid, "limit is 1..%d", AuditPageMax)
+		return 0, 0, ErrorText(CodeInvalid, Detail("err.detail.host.audit_limit", "max", fmt.Sprintf("%d", AuditPageMax)), fmt.Sprintf("limit is 1..%d", AuditPageMax))
 	}
 	limit = q.Limit
 	if limit == 0 {
@@ -81,10 +82,10 @@ func (q AuditQuery) Page() (before int64, limit int, err error) {
 		err = json.Unmarshal(b, &c)
 	}
 	if err != nil || c.Before <= 0 {
-		return 0, 0, Errorf(CodeInvalid, "not a cursor of this audit layer")
+		return 0, 0, ErrorText(CodeInvalid, Detail("err.detail.audit.cursor"), "not a cursor of this audit layer")
 	}
 	if c.Filter != q.filterDigest() {
-		return 0, 0, Errorf(CodeInvalid, "the cursor belongs to other filters: start again without it")
+		return 0, 0, ErrorText(CodeInvalid, Detail("err.detail.host.audit_cursor_filters"), "the cursor belongs to other filters: start again without it")
 	}
 	return c.Before, limit, nil
 }

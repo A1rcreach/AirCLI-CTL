@@ -20,7 +20,7 @@ func TestLifecycleFollowsCapabilities(t *testing.T) {
 	if info.Phase != "running" || info.Capabilities == nil || info.Capabilities.Ops["start"].OK || !info.Capabilities.Ops["stop"].OK {
 		t.Fatalf("running web: %+v", info)
 	}
-	if why := info.Capabilities.Ops["reload"]; why.OK || why.Reason == "" {
+	if why := info.Capabilities.Ops["reload"]; why.OK || why.Reason.Key == "" {
 		t.Fatalf("reload of a unit without ExecReload: %+v", why)
 	}
 	calls := len(w.Units.CallLog())
@@ -114,13 +114,13 @@ func TestCandidatesAndAdoptPreview(t *testing.T) {
 		}
 		return c.Candidates[i], true
 	}
-	if l, ok := find("legacy.service"); !ok || l.Blocked != "" || l.Source != "unit" {
+	if l, ok := find("legacy.service"); !ok || l.Blocked.Key != "" || l.Source != "unit" {
 		t.Fatalf("legacy: %+v %v", l, ok)
 	}
 	if own, ok := find("web.service"); !ok || own.Service != "web" {
 		t.Fatalf("a service's own unit names its service: %+v %v", own, ok)
 	}
-	if own, ok := find(install.ServiceUnit); ok && own.Blocked == "" {
+	if own, ok := find(install.DefaultAgentUnit); ok && own.Blocked.Key == "" {
 		t.Fatalf("airctl's unit adoptable: %+v", own)
 	}
 	if err := w.As("bob", api.OpServiceCandidates, api.Empty{}, nil); Code(err) != api.CodeDenied {

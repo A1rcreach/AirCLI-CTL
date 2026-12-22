@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strconv"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -122,7 +123,7 @@ func (m *AccessModule) capabilities(c *module.Call) (any, error) {
 func (m *AccessModule) check(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccessCheckParams)
 	if len(p.Items) > api.AccessCheckMax {
-		return nil, fault.New(fault.Invalid, "at most %d items, got %d", api.AccessCheckMax, len(p.Items))
+		return nil, fault.User(fault.Invalid, "err.detail.host.at_most_items_got", map[string]string{"most": fmt.Sprint(api.AccessCheckMax), "got": fmt.Sprint(len(p.Items))}, "at most %d items, got %d", api.AccessCheckMax, len(p.Items))
 	}
 	ctx := context.WithoutCancel(c.Ctx)
 	snap := m.Snapshots(ctx, c.Caller)
@@ -132,7 +133,7 @@ func (m *AccessModule) check(c *module.Call) (any, error) {
 		class, res, err := m.decideTarget(ctx, c.Caller, op, it.Resource)
 		if err != nil {
 			e := module.APIError(err)
-			return nil, &api.Error{Code: e.Code, Message: fmt.Sprintf("item %d (%s): %s", i, it.Op, e.Message)}
+			return nil, api.ErrorText(e.Code, api.Detail("err.detail.host.check_item", "item", strconv.Itoa(i), "op", it.Op), e.Error())
 		}
 		d, _ := snap.Decide(op, class, res)
 		out.Results = append(out.Results, m.verdict(op, d))
@@ -144,7 +145,7 @@ func (m *AccessModule) check(c *module.Call) (any, error) {
 func (m *AccessModule) decideTarget(ctx context.Context, caller module.Caller, op api.Op, resource string) (policy.Class, policy.Resource, error) {
 	spec, ok := api.Ops[op]
 	if !ok {
-		return 0, policy.Resource{}, fault.New(fault.Invalid, "unknown operation %q", op)
+		return 0, policy.Resource{}, fault.User(fault.Invalid, "err.detail.host.unknown_operation", map[string]string{"operation": fmt.Sprint(op)}, "unknown operation %q", op)
 	}
 	if resource == "" {
 		return m.bare(ctx, caller, op)
@@ -162,7 +163,7 @@ func (m *AccessModule) explain(c *module.Call) (any, error) {
 	subj := c.Caller
 	if p.Account != "" && p.Account != subj.User {
 		if !c.Caller.Subject().Admin() {
-			return nil, fault.New(fault.Denied, "explaining another user's decisions requires admin")
+			return nil, fault.User(fault.Denied, "err.detail.host.explaining_another_user_s_decisions_requ", nil, "explaining another user's decisions requires admin")
 		}
 		s, err := m.Lookup(c.Ctx, p.Account)
 		if err != nil {

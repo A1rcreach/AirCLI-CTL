@@ -72,12 +72,12 @@ func MachineProcs(ps []spi.ProcessInfo) []machine.Proc {
 
 // Phase is the phase of an observed object and, where the phase alone
 // does not say it, the reason.
-func Phase(o spi.Observation) (machine.Phase, string) {
+func Phase(o spi.Observation) (machine.Phase, machine.Reason) {
 	switch {
 	case !o.Present && o.Replaced != "":
-		return machine.PhaseAbsent, "replaced: another object has its name now (" + short(o.Replaced) + ")"
+		return machine.PhaseAbsent, machine.Reason{Key: "err.detail.service.replaced", Args: map[string]string{"id": short(o.Replaced)}}
 	case !o.Present:
-		return machine.PhaseAbsent, ""
+		return machine.PhaseAbsent, machine.Reason{}
 	case o.Native.Systemd != nil:
 		n := o.Native.Systemd
 		return machine.SystemdPhase(machine.SystemdState{LoadState: n.LoadState, LoadError: n.LoadError, ActiveState: n.ActiveState})
@@ -101,5 +101,5 @@ func Phase(o spi.Observation) (machine.Phase, string) {
 		}
 		return machine.KubePhase(s)
 	}
-	return machine.PhaseUnknown, "the runtime reported nothing"
+	return machine.PhaseUnknown, machine.Reason{Key: "err.detail.service.runtime_silent"}
 }

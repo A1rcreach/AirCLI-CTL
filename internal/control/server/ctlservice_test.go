@@ -145,17 +145,18 @@ func TestRequestsRefusedBeforeTheDaemon(t *testing.T) {
 
 func TestErrorMapping(t *testing.T) {
 	s, d := newServer()
-	d.err = &api.Error{Code: api.CodeInternal, Message: "disk path /var/secret (request id-9)"}
-	w := do(s, http.MethodGet, "/api/session", "", map[string]string{"Cookie": SessionCookie + "=t"})
-	if w.Code != 500 || strings.Contains(w.Body.String(), "disk") || !strings.Contains(w.Body.String(), "id-9") {
+	cookie := map[string]string{"Cookie": SessionCookie + "=t"}
+	d.err = api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "disk path /var/secret (request id-9)")
+	w := do(s, http.MethodGet, "/api/session", "", cookie)
+	if w.Code != 500 || strings.Contains(w.Body.String(), "disk") || !strings.Contains(w.Body.String(), `"request_id":"id-9"`) || !strings.Contains(w.Body.String(), "err.detail.internal") {
 		t.Errorf("internal: %d %s", w.Code, w.Body)
 	}
-	d.err = &api.Error{Code: api.CodeDenied, Message: "confirmation required"}
-	if w := do(s, http.MethodGet, "/api/session", "", map[string]string{"Cookie": SessionCookie + "=t"}); w.Code != 403 {
+	d.err = api.ErrorText(api.CodeDenied, api.Detail("err.detail.denied"), "confirmation required")
+	if w := do(s, http.MethodGet, "/api/session", "", cookie); w.Code != 403 {
 		t.Errorf("denied: %d", w.Code)
 	}
-	d.err = &api.Error{Code: api.CodeUnavailable, Message: "the host agent is unavailable: dial"}
-	if w := do(s, http.MethodGet, "/api/session", "", map[string]string{"Cookie": SessionCookie + "=t"}); w.Code != 503 {
+	d.err = api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.http.host_unavailable"), "the host agent is unavailable: dial")
+	if w := do(s, http.MethodGet, "/api/session", "", cookie); w.Code != 503 {
 		t.Errorf("unavailable: %d", w.Code)
 	}
 }

@@ -1,6 +1,7 @@
 package reconcile
 
 import (
+	"fmt"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -41,7 +42,7 @@ func (m *Module) status(c *module.Call) (any, error) {
 		return nil, err
 	}
 	for n := range want {
-		return nil, fault.New(fault.NotFound, "service %s has no drift state (not reconciled yet)", n)
+		return nil, fault.User(fault.NotFound, "err.detail.service.service_drift_state_reconciled_yet", map[string]string{"service": fmt.Sprint(n)}, "service %s has no drift state (not reconciled yet)", n)
 	}
 	return res, nil
 }

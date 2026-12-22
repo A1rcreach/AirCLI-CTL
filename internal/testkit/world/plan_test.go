@@ -160,9 +160,9 @@ func TestPlanApplySafetyFloor(t *testing.T) {
 		step api.Step
 		code api.Code
 	}{
-		{api.Step{Intent: api.IntentServiceRegister, Target: "own", Payload: registration("airctld.service")}, api.CodeSafetyCheck},
-		{api.Step{Intent: api.IntentServiceRegister, Target: "ctl", Payload: registration(ControlUnit)}, api.CodeSafetyCheck},
-		{api.Step{Intent: api.IntentServiceStart, Target: "x", Expect: "abc"}, api.CodeSafetyCheck},
+		{api.Step{Intent: api.IntentServiceRegister, Target: "planweb", Payload: registration("airctld.service")}, api.CodeSafetyCheck},
+		{api.Step{Intent: api.IntentServiceRegister, Target: "planweb", Payload: registration(ControlUnit)}, api.CodeSafetyCheck},
+		{api.Step{Intent: api.IntentServiceStart, Target: "x", Expect: "abc"}, api.CodeInvalid},
 	} {
 		if got := Code(w.Daemon(api.OpPlanApply, unitPlan("ctl:plan-floor", c.step), nil)); got != c.code {
 			t.Errorf("%+v: %s, want %s", c.step, got, c.code)

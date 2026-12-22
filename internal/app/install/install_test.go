@@ -3,6 +3,8 @@ package install
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"fmt"
 	"path"
 	"slices"
 	"strings"
@@ -98,8 +100,28 @@ func TestInstallLayoutAndRollback(t *testing.T) {
 	if ok, _ := fs.Exists("/etc/airctl"); ok {
 		t.Fatal("/etc/airctl written")
 	}
-	if u, _, _ := fs.ReadFile(path.Join(unitDir, ServiceUnit), 1<<16); !strings.Contains(string(u), " daemon --config "+l.Config()) {
+	if u, _, _ := fs.ReadFile(path.Join(unitDir, DefaultAgentUnit), 1<<16); !strings.Contains(string(u), " daemon --config "+l.Config()) || !strings.Contains(string(u), "Requires="+DefaultAgentSocket+"\n") {
 		t.Fatalf("unit: %s", u)
+	}
+	if sock, _, _ := fs.ReadFile(path.Join(unitDir, DefaultAgentSocket), 1<<12); !strings.Contains(string(sock), "Service="+DefaultAgentUnit+"\n") {
+		t.Fatalf("socket unit: %s", sock)
+	}
+	if ok, _ := fs.Exists(path.Join(unitDir, DefaultControlUnit)); ok {
+		t.Fatal("control unit written without a web section")
+	}
+	b, _, err := fs.ReadFile(l.Config(), 1<<16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	written, err := ParseConfig(b)
+	if err != nil || written.Units != cfg.Units {
+		t.Fatalf("written units: %+v %v", written.Units, err)
+	}
+	if _, info, err := fs.ReadFile(l.Installed(), 1<<16); err != nil || info.Mode != 0o600 || info.UID != 0 {
+		t.Fatalf("installed %s: %+v %v", l.Installed(), info, err)
+	}
+	if !contains(sn.taken, l.Installed()) {
+		t.Fatalf("snapshot misses installed.json: %v", sn.taken)
 	}
 	if _, err := in.Rollback(ctx, ""); err != nil {
 		t.Fatal(err)
@@ -130,7 +152,7 @@ func contains(xs []string, x string) bool {
 func TestInstallSocketGroup(t *testing.T) {
 	setup := func(t *testing.T) (*Installer, *hostfake.Accounts, *hostfake.Files) {
 		cfg := DefaultConfig()
-		cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", ControlUnit: DefaultControlUnit, Channel: ChannelConfig{Mode: ChannelUnix}}
+		cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", Channel: ChannelConfig{Mode: ChannelUnix}}
 		fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
 		acc := hostfake.NewAccounts(fs)
 		var out bytes.Buffer
@@ -144,7 +166,7 @@ func TestInstallSocketGroup(t *testing.T) {
 		if _, err := in.Install(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		b, _, err := fs.ReadFile(path.Join(in.Config.UnitDir, SocketUnit), 1<<12)
+		b, _, err := fs.ReadFile(path.Join(in.Config.UnitDir, DefaultAgentSocket), 1<<12)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -174,7 +196,7 @@ func TestInstallSocketGroup(t *testing.T) {
 		if _, err := in.Install(context.Background()); err != nil {
 			t.Fatal(err)
 		}
-		b, _, _ := fs.ReadFile(path.Join(in.Config.UnitDir, SocketUnit), 1<<12)
+		b, _, _ := fs.ReadFile(path.Join(in.Config.UnitDir, DefaultAgentSocket), 1<<12)
 		if !strings.Contains(string(b), "SocketGroup=root\n") {
 			t.Errorf("socket unit without web:\n%s", b)
 		}
@@ -187,8 +209,9 @@ func TestInstallSocketGroup(t *testing.T) {
 // sockets are enabled, started by the CTL unit; uninstall removes them.
 func TestInstallGatewaySockets(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", ControlUnit: "airctl-ctl.service", Channel: ChannelConfig{Mode: ChannelUnix},
+	cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", Channel: ChannelConfig{Mode: ChannelUnix},
 		GatewayListen: &GatewayListen{HTTP: "0.0.0.0:80", HTTPS: "[::]:443"}}
+	cfg.Units.Control = "airctl-ctl.service"
 	fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
 	acc := hostfake.NewAccounts(fs)
 	acc.Groups_["airctl-ctl"] = &spi.Group{Name: "airctl-ctl", GID: 1500}
@@ -210,8 +233,8 @@ func TestInstallGatewaySockets(t *testing.T) {
 		return string(b)
 	}
 	for unit, want := range map[string][]string{
-		GatewayHTTPSocket:  {"ListenStream=0.0.0.0:80\n", "FileDescriptorName=http\n", "Service=airctl-ctl.service\n", "Accept=no\n"},
-		GatewayHTTPSSocket: {"ListenStream=[::]:443\n", "FileDescriptorName=https\n", "Service=airctl-ctl.service\n"},
+		DefaultGatewayHTTPSocket:  {"ListenStream=0.0.0.0:80\n", "FileDescriptorName=http\n", "Service=airctl-ctl.service\n", "Accept=no\n"},
+		DefaultGatewayHTTPSSocket: {"ListenStream=[::]:443\n", "FileDescriptorName=https\n", "Service=airctl-ctl.service\n"},
 	} {
 		text := read(path.Join(cfg.UnitDir, unit))
 		for _, w := range want {
@@ -230,20 +253,20 @@ func TestInstallGatewaySockets(t *testing.T) {
 	if GatewayDropIn(cfg) != path.Join(cfg.UnitDir, "airctl-ctl.service.d", "airctl-gateway.conf") {
 		t.Fatalf("drop-in path %s", GatewayDropIn(cfg))
 	}
-	for _, p := range []string{GatewayDropIn(cfg), path.Join(cfg.UnitDir, GatewayHTTPSocket), path.Join(cfg.UnitDir, GatewayHTTPSSocket)} {
+	for _, p := range []string{GatewayDropIn(cfg), path.Join(cfg.UnitDir, DefaultGatewayHTTPSocket), path.Join(cfg.UnitDir, DefaultGatewayHTTPSSocket)} {
 		if !contains(sn.taken, p) {
 			t.Errorf("snapshot misses %s", p)
 		}
 	}
 	calls := strings.Join(units.CallLog(), "\n")
-	if !strings.Contains(calls, "enable "+GatewayHTTPSocket) || !strings.Contains(calls, "enable "+GatewayHTTPSSocket) || strings.Contains(calls, "start "+GatewayHTTPSocket) {
+	if !strings.Contains(calls, "enable "+DefaultGatewayHTTPSocket) || !strings.Contains(calls, "enable "+DefaultGatewayHTTPSSocket) || strings.Contains(calls, "start "+DefaultGatewayHTTPSocket) {
 		t.Fatalf("calls:\n%s", calls)
 	}
 	// a rollback to a snapshot that has the socket units leaves them
 	// running (the control service holds their listeners); one without them
 	// stops them
 	for _, has := range []bool{true, false} {
-		for _, u := range []string{GatewayHTTPSocket, GatewayHTTPSSocket} {
+		for _, u := range []string{DefaultGatewayHTTPSocket, DefaultGatewayHTTPSSocket} {
 			if _, err := units.Start(ctx, u); err != nil {
 				t.Fatal(err)
 			}
@@ -258,14 +281,14 @@ func TestInstallGatewaySockets(t *testing.T) {
 			t.Fatal(err)
 		}
 		calls := strings.Join(units.CallLog()[before:], "\n")
-		if stopped := strings.Contains(calls, "stop "+GatewayHTTPSocket) && strings.Contains(calls, "stop "+GatewayHTTPSSocket); stopped == has {
+		if stopped := strings.Contains(calls, "stop "+DefaultGatewayHTTPSocket) && strings.Contains(calls, "stop "+DefaultGatewayHTTPSSocket); stopped == has {
 			t.Fatalf("snapshot has the socket units %v, calls:\n%s", has, calls)
 		}
 	}
 	if err := in.Uninstall(ctx); err != nil {
 		t.Fatal(err)
 	}
-	for _, p := range []string{GatewayDropIn(cfg), path.Join(cfg.UnitDir, GatewayHTTPSocket)} {
+	for _, p := range []string{GatewayDropIn(cfg), path.Join(cfg.UnitDir, DefaultGatewayHTTPSocket)} {
 		if ok, _ := fs.Exists(p); ok {
 			t.Errorf("%s left after uninstall", p)
 		}
@@ -284,7 +307,7 @@ func TestInstallGatewaySockets(t *testing.T) {
 // configuration and the sealed master key exist.
 func TestControlServiceStartsOnceConfiguredAndKeyed(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", ControlUnit: DefaultControlUnit, Channel: ChannelConfig{Mode: ChannelUnix}}
+	cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", Channel: ChannelConfig{Mode: ChannelUnix}}
 	fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
 	acc := hostfake.NewAccounts(fs)
 	acc.Groups_["airctl-ctl"] = &spi.Group{Name: "airctl-ctl", GID: 1500}
@@ -339,8 +362,8 @@ func TestControlServiceStartsOnceConfiguredAndKeyed(t *testing.T) {
 		t.Fatal(err)
 	}
 	calls := units.CallLog()
-	stopCtl, stopAgent := slices.Index(calls, "stop "+DefaultControlUnit), slices.Index(calls, "stop "+ServiceUnit)
-	startAgent, startCtl := slices.Index(calls, "start "+ServiceUnit), slices.Index(calls, "start "+DefaultControlUnit)
+	stopCtl, stopAgent := slices.Index(calls, "stop "+DefaultControlUnit), slices.Index(calls, "stop "+DefaultAgentUnit)
+	startAgent, startCtl := slices.Index(calls, "start "+DefaultAgentUnit), slices.Index(calls, "start "+DefaultControlUnit)
 	if stopCtl < 0 || stopAgent < stopCtl || startCtl < 0 || startCtl < startAgent {
 		t.Fatalf("rollback calls %v", calls)
 	}
@@ -351,7 +374,7 @@ func TestControlServiceStartsOnceConfiguredAndKeyed(t *testing.T) {
 // units it renders; ":320" binds every address (ListenStream=320).
 func TestInstallGatewayListenFromInstaller(t *testing.T) {
 	cfg := DefaultConfig()
-	cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", ControlUnit: DefaultControlUnit, Channel: ChannelConfig{Mode: ChannelUnix}}
+	cfg.Web = &WebConfig{DelegateUser: "airctl-ctl", Channel: ChannelConfig{Mode: ChannelUnix}}
 	fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
 	acc := hostfake.NewAccounts(fs)
 	acc.Groups_["airctl-ctl"] = &spi.Group{Name: "airctl-ctl", GID: 1500}
@@ -376,7 +399,7 @@ func TestInstallGatewayListenFromInstaller(t *testing.T) {
 	if err != nil || *written.Web.GatewayListen != (GatewayListen{HTTP: ":8080", HTTPS: ":320"}) {
 		t.Fatalf("written: %+v %v", written.Web, err)
 	}
-	unit, _, err := fs.ReadFile(path.Join(cfg.UnitDir, GatewayHTTPSSocket), 1<<12)
+	unit, _, err := fs.ReadFile(path.Join(cfg.UnitDir, DefaultGatewayHTTPSSocket), 1<<12)
 	if err != nil || !strings.Contains(string(unit), "ListenStream=320\n") {
 		t.Fatalf("https socket: %v\n%s", err, unit)
 	}
@@ -413,11 +436,277 @@ func TestInstallRefusesForeignRoot(t *testing.T) {
 	}
 }
 
+// Custom units.agent without units.agent_socket derives the socket noun;
+// install, rollback and uninstall use those resolved names.
+func TestInstallCustomUnits(t *testing.T) {
+	cfg := DefaultConfig()
+	fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
+	l := layout.Layout{Root: cfg.Root}
+	for _, d := range []string{l.Root, l.Airctl(), l.Etc()} {
+		if err := fs.EnsureDir(d, 0o755, 0, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	body := strings.TrimSuffix(validConfig, "}") + `,"units":{"agent":"airctl-host.service"}}`
+	if err := fs.WriteFile(l.Config(), []byte(body), 0o600, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	units := hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir))
+	var out bytes.Buffer
+	acc := hostfake.NewAccounts(fs)
+	in := &Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Files: fs, Snapshots: &snaps{}, Config: cfg,
+		Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
+	ctx := context.Background()
+	if _, err := in.Install(ctx); err != nil {
+		t.Fatalf("install: %v\n%s", err, out.String())
+	}
+	if in.Config.Units.Agent != "airctl-host.service" || in.Config.Units.AgentSocket != "airctl-host.socket" {
+		t.Fatalf("resolved units: %+v", in.Config.Units)
+	}
+	sock, _, err := fs.ReadFile(path.Join(cfg.UnitDir, "airctl-host.socket"), 1<<12)
+	if err != nil || !strings.Contains(string(sock), "Service=airctl-host.service\n") {
+		t.Fatalf("custom socket: %v\n%s", err, sock)
+	}
+	svc, _, err := fs.ReadFile(path.Join(cfg.UnitDir, "airctl-host.service"), 1<<16)
+	if err != nil || !strings.Contains(string(svc), "Requires=airctl-host.socket\n") {
+		t.Fatalf("custom service: %v\n%s", err, svc)
+	}
+	if ok, _ := fs.Exists(path.Join(cfg.UnitDir, DefaultAgentUnit)); ok {
+		t.Fatal("default agent unit written")
+	}
+	calls := strings.Join(units.CallLog(), "\n")
+	if !strings.Contains(calls, "start airctl-host.socket") || !strings.Contains(calls, "restart airctl-host.service") {
+		t.Fatalf("calls:\n%s", calls)
+	}
+	units.Calls = nil
+	if _, err := in.Rollback(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	rolled := strings.Join(units.CallLog(), "\n")
+	if !strings.Contains(rolled, "stop airctl-host.service") || !strings.Contains(rolled, "stop airctl-host.socket") {
+		t.Fatalf("rollback calls:\n%s", rolled)
+	}
+	if err := in.Uninstall(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []string{"airctl-host.service", "airctl-host.socket"} {
+		if ok, _ := fs.Exists(path.Join(cfg.UnitDir, u)); ok {
+			t.Errorf("%s left after uninstall", u)
+		}
+	}
+	if ok, _ := fs.Exists(l.Installed()); ok {
+		t.Fatal("installed.json left after uninstall")
+	}
+}
+
+// Changing units.agent and installing again retires the applied agent
+// and socket, places the new names, and points Service= at the new agent.
+func TestInstallRetiresRenamedUnits(t *testing.T) {
+	cfg := DefaultConfig()
+	fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
+	units := hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir))
+	sn := &fileSnaps{fs: fs}
+	var out bytes.Buffer
+	acc := hostfake.NewAccounts(fs)
+	in := &Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Files: fs, Snapshots: sn, Config: cfg,
+		Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
+	ctx := context.Background()
+	if _, err := in.Install(ctx); err != nil {
+		t.Fatalf("install: %v\n%s", err, out.String())
+	}
+	l := layout.Layout{Root: cfg.Root}
+	first, _, err := fs.ReadFile(l.Installed(), 1<<16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, err := ParseInstalled(first)
+	if err != nil || applied.Units.Agent != DefaultAgentUnit || applied.Control {
+		t.Fatalf("first installed: %+v %v", applied, err)
+	}
+	if err := rewriteAgent(t, fs, l.Config(), "airctl-host.service"); err != nil {
+		t.Fatal(err)
+	}
+	in.Release = "1.2.4"
+	units.Calls = nil
+	if _, err := in.Install(ctx); err != nil {
+		t.Fatalf("rename install: %v\n%s", err, out.String())
+	}
+	if ok, _ := fs.Exists(path.Join(cfg.UnitDir, DefaultAgentUnit)); ok {
+		t.Fatal("old agent unit left")
+	}
+	if ok, _ := fs.Exists(path.Join(cfg.UnitDir, DefaultAgentSocket)); ok {
+		t.Fatal("old agent socket left")
+	}
+	sock, _, err := fs.ReadFile(path.Join(cfg.UnitDir, "airctl-host.socket"), 1<<12)
+	if err != nil || !strings.Contains(string(sock), "Service=airctl-host.service\n") {
+		t.Fatalf("new socket: %v\n%s", err, sock)
+	}
+	calls := strings.Join(units.CallLog(), "\n")
+	if !strings.Contains(calls, "stop "+DefaultAgentUnit) || !strings.Contains(calls, "stop "+DefaultAgentSocket) {
+		t.Fatalf("retire calls:\n%s", calls)
+	}
+	got, _, err := fs.ReadFile(l.Installed(), 1<<16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	applied, err = ParseInstalled(got)
+	if err != nil || applied.Units.Agent != "airctl-host.service" || applied.Units.AgentSocket != "airctl-host.socket" {
+		t.Fatalf("renamed installed: %+v %v", applied, err)
+	}
+	if err := in.Uninstall(ctx); err != nil {
+		t.Fatal(err)
+	}
+	for _, u := range []string{"airctl-host.service", "airctl-host.socket", DefaultAgentUnit, DefaultAgentSocket} {
+		if ok, _ := fs.Exists(path.Join(cfg.UnitDir, u)); ok {
+			t.Errorf("%s left after uninstall", u)
+		}
+	}
+	if ok, _ := fs.Exists(l.Installed()); ok {
+		t.Fatal("installed.json left after uninstall")
+	}
+	if ok, _ := fs.Exists(l.Config()); !ok {
+		t.Fatal("uninstall removed config.json")
+	}
+}
+
+// Rollback of a rename install restores the previous unit files and
+// installed.json.
+func TestRollbackRestoresAppliedUnits(t *testing.T) {
+	cfg := DefaultConfig()
+	fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
+	units := hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir))
+	sn := &fileSnaps{fs: fs}
+	var out bytes.Buffer
+	acc := hostfake.NewAccounts(fs)
+	in := &Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Files: fs, Snapshots: sn, Config: cfg,
+		Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
+	ctx := context.Background()
+	if _, err := in.Install(ctx); err != nil {
+		t.Fatalf("install: %v\n%s", err, out.String())
+	}
+	l := layout.Layout{Root: cfg.Root}
+	oldInstalled, _, err := fs.ReadFile(l.Installed(), 1<<16)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rewriteAgent(t, fs, l.Config(), "airctl-host.service"); err != nil {
+		t.Fatal(err)
+	}
+	in.Release = "1.2.4"
+	if _, err := in.Install(ctx); err != nil {
+		t.Fatalf("rename install: %v\n%s", err, out.String())
+	}
+	if _, err := in.Rollback(ctx, ""); err != nil {
+		t.Fatal(err)
+	}
+	if ok, _ := fs.Exists(path.Join(cfg.UnitDir, DefaultAgentUnit)); !ok {
+		t.Fatal("rollback did not restore the previous agent unit")
+	}
+	if ok, _ := fs.Exists(path.Join(cfg.UnitDir, "airctl-host.service")); ok {
+		t.Fatal("rollback left the renamed agent unit")
+	}
+	got, _, err := fs.ReadFile(l.Installed(), 1<<16)
+	if err != nil || string(got) != string(oldInstalled) {
+		t.Fatalf("installed.json after rollback: %v\n%s", err, got)
+	}
+}
+
+// A failed install does not update installed.json.
+func TestFailedInstallKeepsInstalled(t *testing.T) {
+	cfg := DefaultConfig()
+	fs := hostfake.NewFiles(path.Dir(cfg.Root), cfg.UnitDir, "/usr/local/lib", "/usr/local/bin", "/etc")
+	units := hostfake.NewUnits(hostfake.NewUnitFiles(fs, cfg.UnitDir))
+	var out bytes.Buffer
+	acc := hostfake.NewAccounts(fs)
+	in := &Installer{Units: units, Directory: acc, Users: acc, Groups: acc, Files: fs, Snapshots: &snaps{}, Config: cfg,
+		Release: "1.2.3", Binary: []byte("ELF"), Out: &out, Clock: &hostfake.Clock{}}
+	units.FailOn[DefaultAgentUnit] = true
+	if _, err := in.Install(context.Background()); err == nil {
+		t.Fatal("failed start accepted")
+	}
+	if ok, _ := fs.Exists(layout.Layout{Root: cfg.Root}.Installed()); ok {
+		t.Fatal("failed install wrote installed.json")
+	}
+}
+
+func rewriteAgent(t *testing.T, fs *hostfake.Files, config, agent string) error {
+	t.Helper()
+	b, _, err := fs.ReadFile(config, 1<<16)
+	if err != nil {
+		return err
+	}
+	c, err := ParseConfig(b)
+	if err != nil {
+		return err
+	}
+	c.Units.Agent = agent
+	c.Units.AgentSocket = ""
+	out, err := json.MarshalIndent(c, "", "  ")
+	if err != nil {
+		return err
+	}
+	return fs.WriteFile(config, append(out, '\n'), 0o600, 0, 0)
+}
+
+// fileSnaps captures hostfake files so rollback can restore them.
+type fileSnaps struct {
+	fs    *hostfake.Files
+	m     *port.Manifest
+	blobs map[string][]byte
+	modes map[string]spi.FileInfo
+	n     int
+}
+
+func (s *fileSnaps) Take(v string, now time.Time, files, dirs []string, units []port.UnitState) (*port.Manifest, error) {
+	s.n++
+	s.blobs = map[string][]byte{}
+	s.modes = map[string]spi.FileInfo{}
+	s.m = &port.Manifest{ID: fmt.Sprintf("s%d", s.n), Version: v, CreatedAt: now, Units: units}
+	for _, p := range files {
+		e := port.SnapshotEntry{Path: p, Kind: port.SnapAbsent}
+		if b, info, err := s.fs.ReadFile(p, 1<<20); err == nil {
+			if strings.HasPrefix(string(b), "symlink:") {
+				e.Kind = port.SnapSymlink
+				e.Target = strings.TrimPrefix(string(b), "symlink:")
+			} else {
+				e.Kind, e.Mode, e.UID, e.GID = port.SnapFile, info.Mode, info.UID, info.GID
+				s.blobs[p] = append([]byte(nil), b...)
+				s.modes[p] = info
+			}
+		}
+		s.m.Entries = append(s.m.Entries, e)
+	}
+	for _, p := range dirs {
+		if st, err := s.fs.Stat(p); err == nil && st.IsDir {
+			s.m.Entries = append(s.m.Entries, port.SnapshotEntry{Path: p, Kind: port.SnapDir, Mode: st.Mode, UID: st.UID, GID: st.GID})
+		}
+	}
+	return s.m, nil
+}
+
+func (s *fileSnaps) Load(string) (*port.Manifest, error) { return s.m, nil }
+func (s *fileSnaps) Restore(_ *port.Manifest, e port.SnapshotEntry) error {
+	switch e.Kind {
+	case port.SnapAbsent:
+		_ = s.fs.Remove(e.Path)
+	case port.SnapDir:
+		_ = s.fs.EnsureDir(e.Path, e.Mode, int(e.UID), int(e.GID))
+	case port.SnapSymlink:
+		_ = s.fs.Symlink(e.Target, e.Path)
+	case port.SnapFile:
+		info := s.modes[e.Path]
+		return s.fs.WriteFile(e.Path, s.blobs[e.Path], info.Mode, int(info.UID), int(info.GID))
+	}
+	return nil
+}
+func (s *fileSnaps) Retire(string) error     { return nil }
+func (s *fileSnaps) List() ([]string, error) { return []string{s.m.ID}, nil }
+
 // The control service writes only its data directory: its configuration
 // and its link bundle (.airctl/secrets/channels) are read-only to it.
 func TestControlUnitWritesOnlyItsData(t *testing.T) {
 	l := layout.Layout{Root: "/aircreach"}
-	u, err := RenderControlService(l.Binary("1.0.0"), l.CTLServiceConfig(), l.ControlDB(), "airctl-ctl", "airctl-ctl", l.ControlData())
+	u, err := RenderControlService(l.Binary("1.0.0"), l.CTLServiceConfig(), l.ControlDB(), "airctl-ctl", "airctl-ctl", l.ControlData(), DefaultAgentSocket)
 	if err != nil {
 		t.Fatal(err)
 	}

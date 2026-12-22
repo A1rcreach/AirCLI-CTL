@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strings"
@@ -57,7 +58,7 @@ func (c *client) request(ctx context.Context, method, path, ct string, body []by
 	}
 	res, err := c.http.Do(req)
 	if err != nil {
-		return nil, fault.New(fault.ServiceFailed, "kubernetes API %s: %v", c.cl.Server.Host, err)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.kube.kubernetes_api", map[string]string{"detail": c.cl.Server.Host + ": " + err.Error()}, "kubernetes API %s: %v", c.cl.Server.Host, err)
 	}
 	return res, nil
 }
@@ -75,7 +76,7 @@ func (c *client) call(ctx context.Context, method, path, ct string, body []byte,
 	defer res.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(res.Body, maxAnswer+1))
 	if err != nil {
-		return fault.New(fault.ServiceFailed, "kubernetes API: read the answer to %s: %v", path, err)
+		return fault.User(fault.ServiceFailed, "err.detail.kube.kubernetes_api_read_the_answer_to", map[string]string{"value": path, "detail": err.Error()}, "kubernetes API: read the answer to %s: %v", path, err)
 	}
 	if err := status(res.StatusCode, b); err != nil {
 		return err
@@ -84,10 +85,10 @@ func (c *client) call(ctx context.Context, method, path, ct string, body []byte,
 		return nil
 	}
 	if len(b) > maxAnswer {
-		return fault.New(fault.ServiceFailed, "kubernetes API: the answer to %s is larger than %d bytes", path, maxAnswer)
+		return fault.User(fault.ServiceFailed, "err.detail.kube.kubernetes_api_answer_larger_bytes", map[string]string{"path": fmt.Sprint(path), "max": fmt.Sprint(maxAnswer)}, "kubernetes API: the answer to %s is larger than %d bytes", path, maxAnswer)
 	}
 	if err := json.Unmarshal(b, out); err != nil {
-		return fault.New(fault.ServiceFailed, "kubernetes API: unreadable answer to %s: %v", path, err)
+		return fault.User(fault.ServiceFailed, "err.detail.kube.kubernetes_api_unreadable_answer_to", map[string]string{"path": fmt.Sprint(path), "detail": err.Error()}, "kubernetes API: unreadable answer to %s: %v", path, err)
 	}
 	return nil
 }
@@ -147,17 +148,17 @@ func status(code int, body []byte) error {
 	}
 	switch code {
 	case http.StatusBadRequest:
-		return fault.New(fault.Invalid, "kubernetes API: %s", msg)
+		return fault.User(fault.Invalid, "err.detail.kube.kubernetes_api", map[string]string{"detail": fmt.Sprint(msg)}, "kubernetes API: %s", msg)
 	case http.StatusNotFound:
-		return fault.New(fault.NotFound, "kubernetes API: %s", msg)
+		return fault.User(fault.NotFound, "err.detail.kube.kubernetes_api", map[string]string{"detail": fmt.Sprint(msg)}, "kubernetes API: %s", msg)
 	case http.StatusConflict, http.StatusUnprocessableEntity:
-		return fault.New(fault.Conflict, "kubernetes API: %s", msg)
+		return fault.User(fault.Conflict, "err.detail.kube.kubernetes_api", map[string]string{"detail": fmt.Sprint(msg)}, "kubernetes API: %s", msg)
 	case http.StatusGone:
 		return errGone
 	case http.StatusUnauthorized, http.StatusForbidden:
-		return fault.New(fault.ServiceFailed, "kubernetes API refuses AirCreach's credentials: %d %s", code, msg)
+		return fault.User(fault.ServiceFailed, "err.detail.kube.kubernetes_api_refuses_aircreach_s_credentials", map[string]string{"detail": fmt.Sprintf("%d %s", code, msg)}, "kubernetes API refuses AirCreach's credentials: %d %s", code, msg)
 	}
-	return fault.New(fault.ServiceFailed, "kubernetes API: %d %s", code, msg)
+	return fault.User(fault.ServiceFailed, "err.detail.kube.kubernetes_api", map[string]string{"detail": fmt.Sprintf("%d %s", code, msg)}, "kubernetes API: %d %s", code, msg)
 }
 
 // meta is the object metadata airctl reads.

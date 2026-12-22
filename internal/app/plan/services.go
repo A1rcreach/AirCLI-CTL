@@ -65,14 +65,17 @@ func (m *Services) Intents() []api.Intent {
 func decodeStrict(raw []byte, v any) error {
 	d := json.NewDecoder(strings.NewReader(string(raw)))
 	d.DisallowUnknownFields()
-	return d.Decode(v)
+	if err := d.Decode(v); err != nil {
+		return fault.User(fault.Invalid, "err.detail.plan.payload", nil, "plan payload: %v", err)
+	}
+	return nil
 }
 
 // registration turns a register step into the registration it stores.
 func registration(s api.Step) (machine.Service, error) {
 	var p api.ServiceRegistration
 	if err := decodeStrict(s.Payload, &p); err != nil {
-		return machine.Service{}, fmt.Errorf("service.register: %w", err)
+		return machine.Service{}, err
 	}
 	r := machine.Service{Name: s.Target, Home: p.Home, Group: p.Group, ExpectDir: p.Dir, Origin: p.Origin, Ref: module.DomainRef(p.Ref), Installed: p.Installed, Revision: p.Revision,
 		RunUser: p.RunUser, RunGroup: p.RunGroup, Program: p.Program, Dirs: p.Dirs,
@@ -86,7 +89,7 @@ func (m *Services) Check(s api.Step) error {
 		return err
 	}
 	if s.Expect != "" {
-		return fmt.Errorf("a service step carries no expect")
+		return fault.User(fault.Invalid, "err.detail.service.step_no_expect", nil, "a service step carries no expect")
 	}
 	switch s.Intent {
 	case api.IntentServiceRegister:
@@ -95,19 +98,19 @@ func (m *Services) Check(s api.Step) error {
 			return err
 		}
 		if u := r.Ref.Unit(); slices.Contains(m.Protected, u) {
-			return fmt.Errorf("%s is protected", u)
+			return fault.User(fault.SafetyCheck, "err.detail.service.protected", map[string]string{"unit": u}, "%s is protected", u)
 		}
 	case api.IntentServiceForget:
 		if len(s.Payload) > 0 {
-			return fmt.Errorf("service.forget carries no payload")
+			return fault.User(fault.Invalid, "err.detail.plan.intent_no_payload", map[string]string{"intent": string(s.Intent)}, "service.forget carries no payload")
 		}
 	case api.IntentServiceBackup:
 		var p api.ServiceBackup
 		if err := decodeStrict(s.Payload, &p); err != nil {
-			return fmt.Errorf("service.backup: %w", err)
+			return err
 		}
 		if p.Archive == "" || path.Base(p.Archive) != p.Archive || strings.HasPrefix(p.Archive, ".") || !strings.HasSuffix(p.Archive, ".tar.gz") {
-			return fmt.Errorf("service.backup: %q is not an archive file name", p.Archive)
+			return fault.User(fault.Invalid, "err.detail.plan.backup_archive_name", map[string]string{"archive": p.Archive}, "service.backup: %q is not an archive file name", p.Archive)
 		}
 	}
 	return nil
@@ -189,11 +192,11 @@ func (m *Services) forget(ctx context.Context, op *journal.Op, name string) erro
 func (m *Services) opsIDs() (int, int, error) {
 	u, err := m.Directory.User(m.OpsUser)
 	if err != nil {
-		return 0, 0, fmt.Errorf("ops user: %w", err)
+		return 0, 0, err
 	}
 	g, err := m.Directory.Group(m.OpsGroup)
 	if err != nil {
-		return 0, 0, fmt.Errorf("ops group: %w", err)
+		return 0, 0, err
 	}
 	return int(u.UID), int(g.GID), nil
 }
@@ -215,7 +218,7 @@ func (m *Services) place(ctx context.Context, r machine.Service) (layout.Service
 		return home, "", err
 	}
 	if r.ExpectDir != "" && r.ExpectDir != dir {
-		return home, "", fault.New(fault.Conflict, "service %s: the control service placed it in %s, the service root %s places it in %s", r.Name, r.ExpectDir, home.Name, dir)
+		return home, "", fault.User(fault.Conflict, "err.detail.service.service_control_service_placed_service_root", map[string]string{"service": fmt.Sprint(r.Name), "placed": fmt.Sprint(r.ExpectDir), "root": fmt.Sprint(home.Name), "want": dir}, "service %s: the control service placed it in %s, the service root %s places it in %s", r.Name, r.ExpectDir, home.Name, dir)
 	}
 	return home, dir, nil
 }
@@ -246,7 +249,7 @@ func (m *Services) ensureDirs(ctx context.Context, op *journal.Op, home layout.S
 			dirs = append(dirs, dir{p, layout.HomeMode, 0})
 		}
 	} else {
-		return fault.New(fault.SafetyCheck, "service root %s (%s) is not below %s", home.Name, home.Path, m.Layout.Root)
+		return fault.User(fault.SafetyCheck, "err.detail.service.root_is_not_below", map[string]string{"root": fmt.Sprint(home.Name), "value": fmt.Sprint(home.Path), "below": fmt.Sprint(m.Layout.Root)}, "service root %s (%s) is not below %s", home.Name, home.Path, m.Layout.Root)
 	}
 	if r.Group != "" {
 		g := home.Path
@@ -299,12 +302,12 @@ func (m *Services) backup(ctx context.Context, op *journal.Op, name, archive str
 		return err
 	}); err != nil {
 		if errors.Is(err, fault.NotFound) {
-			return fault.New(fault.NotFound, "service %s is not registered", name)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "service", "name": fmt.Sprint(name)}, "service %s is not registered", name)
 		}
 		return err
 	}
 	if !r.HasDir() {
-		return fault.New(fault.Conflict, "service %s has no service directory", name)
+		return fault.User(fault.Conflict, "err.detail.service.has_no_service_directory", map[string]string{"service": fmt.Sprint(name)}, "service %s has no service directory", name)
 	}
 	_, src, err := m.place(ctx, r)
 	if err != nil {
@@ -323,7 +326,7 @@ func (m *Services) backup(ctx context.Context, op *journal.Op, name, archive str
 		return err
 	}
 	if u.UID == 0 || g.GID == 0 {
-		return fault.New(fault.SafetyCheck, "refusing to archive as uid/gid 0")
+		return fault.User(fault.SafetyCheck, "err.detail.plan.refusing_archive_uid_gid_0", nil, "refusing to archive as uid/gid 0")
 	}
 	_, opsGID, err := m.opsIDs()
 	if err != nil {

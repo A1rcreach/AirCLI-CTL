@@ -29,7 +29,7 @@ func (d hosts) User(name string) (port.HostUser, error) {
 	if u, ok := d.users[name]; ok {
 		return u, nil
 	}
-	return port.HostUser{}, fault.New(fault.NotFound, "no user")
+	return port.HostUser{}, fault.User(fault.NotFound, "err.detail.cert.no_user", nil, "no user")
 }
 
 type store struct{ s port.Store }
@@ -54,7 +54,7 @@ func (roles) RoleExists(_ context.Context, n string) error {
 	if policy.BuiltinRole(n) || n == "deployer" {
 		return nil
 	}
-	return fault.New(fault.NotFound, "no role %s", n)
+	return fault.User(fault.NotFound, "err.detail.identity.no_role", map[string]string{"role": fmt.Sprint(n)}, "no role %s", n)
 }
 
 // testSettings are run-time settings a test changes directly.
@@ -479,7 +479,7 @@ func TestLoginFailureIndistinguishable(t *testing.T) {
 		if first == nil {
 			first = e
 		}
-		if e.Code != api.CodeDenied || *e != *first {
+		if e.Code != api.CodeDenied || e.Text.Key != first.Text.Key {
 			t.Errorf("%s answered %+v, the others %+v", c.name, e, first)
 		}
 		if got := fault.ReasonOf(err); got != c.reason {

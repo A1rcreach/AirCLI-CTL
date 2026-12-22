@@ -175,7 +175,7 @@ func (m *Module) set(c *module.Call) (any, error) {
 		return nil, err
 	}
 	m.Events.Published(api.EventGatewaySiteUpdated)
-	return api.OpResult{Message: "site " + site.Name + " stored (run gateway apply to make it effective)"}, nil
+	return api.OpResult{Text: api.Result("result.gateway.site_stored", "name", site.Name)}, nil
 }
 
 func (m *Module) del(c *module.Call) (any, error) {
@@ -189,7 +189,7 @@ func (m *Module) del(c *module.Call) (any, error) {
 		return nil, err
 	}
 	m.Events.Published(api.EventGatewaySiteDeleted)
-	return api.OpResult{Message: "site " + name + " deleted (run gateway apply to make it effective)"}, nil
+	return api.OpResult{Text: api.Result("result.gateway.site_deleted", "name", name)}, nil
 }
 
 // apply makes the stored sites what the gateway's running generation
@@ -209,7 +209,7 @@ func (m *Module) apply(c *module.Call) (any, error) {
 		return nil, err
 	}
 	m.publish(ctx, api.EventGatewayApplied, "gateway")
-	return api.OpResult{Message: fmt.Sprintf("%d site(s) placed, loaded and health-checked", len(sites))}, nil
+	return api.OpResult{Text: api.Result("result.gateway.applied", "n", fmt.Sprint(len(sites)))}, nil
 }
 
 // StartWait bounds how long an apply waits for a gateway process that is
@@ -225,7 +225,7 @@ const (
 // once a starting one is (StartWait).
 func (m *Module) current(ctx context.Context) (port.GatewayGeneration, error) {
 	if m.Process == nil {
-		return port.GatewayGeneration{}, fault.New(fault.Unsupported, "no gateway is configured (gateway.program of the control service's configuration)")
+		return port.GatewayGeneration{}, fault.User(fault.Unsupported, "err.detail.gateway.no_gateway_is_configured_gateway_program", nil, "no gateway is configured (gateway.program of the control service's configuration)")
 	}
 	g, ok := m.Process.Current()
 	for deadline := m.Env.Now().Add(StartWait); !ok && m.Process.Status().Phase == "starting" && m.Env.Now().Before(deadline); {
@@ -244,7 +244,7 @@ func (m *Module) current(ctx context.Context) (port.GatewayGeneration, error) {
 		if st.LastExit != "" {
 			why += "; last: " + st.LastExit
 		}
-		return port.GatewayGeneration{}, fault.New(fault.ServiceFailed, "the gateway's process is not running (%s): it is restarted automatically", why)
+		return port.GatewayGeneration{}, fault.User(fault.ServiceFailed, "err.detail.gateway.gateway_s_process_running_restarted_automaticall", map[string]string{"name": fmt.Sprint(why)}, "the gateway's process is not running (%s): it is restarted automatically", why)
 	}
 	return g, nil
 }
@@ -253,7 +253,7 @@ func (m *Module) current(ctx context.Context) (port.GatewayGeneration, error) {
 // certificates.
 func (m *Module) status(c *module.Call) (any, error) {
 	if m.Process == nil {
-		return nil, fault.New(fault.Unsupported, "no gateway is configured (gateway.program of the control service's configuration)")
+		return nil, fault.User(fault.Unsupported, "err.detail.gateway.no_gateway_is_configured_gateway_program", nil, "no gateway is configured (gateway.program of the control service's configuration)")
 	}
 	sites, err := m.sites(c.Ctx)
 	if err != nil {

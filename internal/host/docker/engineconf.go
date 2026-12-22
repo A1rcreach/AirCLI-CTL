@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/netip"
 	"net/url"
 	"os"
@@ -15,6 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // Engine configuration extensions: the whitelisted part of daemon.json.
@@ -47,19 +49,19 @@ const (
 
 // Reasons the engine configuration is not offered on Podman, and the
 // runtime-scope extensions Podman lacks.
-const NoDaemonJSON = "podman has no daemon.json: its engine is configured in containers.conf, which AirCreach does not edit"
+const NoDaemonJSON = "err.detail.docker.podman_no_daemon_json"
 
-var PodmanRuntimeOff = map[string]string{extEngineShow: NoDaemonJSON, extEnginePreview: NoDaemonJSON, extEngineSet: NoDaemonJSON}
+var PodmanRuntimeOff = map[string]spi.Text{extEngineShow: spi.Key(NoDaemonJSON), extEnginePreview: spi.Key(NoDaemonJSON), extEngineSet: spi.Key(NoDaemonJSON)}
 
 // NoPodmanLogClear is why logs.clear is not offered on Podman.
-const NoPodmanLogClear = "podman writes the container log in its own format, not a json-file AirCreach can clear"
+const NoPodmanLogClear = "err.detail.docker.podman_log_clear"
 
 // PodmanServiceOff are the service-scope extensions Podman lacks.
-var PodmanServiceOff = map[string]string{extLogsClear: NoPodmanLogClear, extImageCheck: NoPodmanImageCheck}
+var PodmanServiceOff = map[string]spi.Text{extLogsClear: spi.Key(NoPodmanLogClear), extImageCheck: spi.Key(NoPodmanImageCheck)}
 
 // NoPodmanImageCheck: Podman's compatibility API is not known to answer
 // GET /distribution (not measured), so the update hint is off there.
-const NoPodmanImageCheck = "podman: the registry digest check (GET /distribution) is not offered on Podman"
+const NoPodmanImageCheck = "err.detail.docker.podman_image_check"
 
 // engineConfig is api.ExtEngineConfig: the whitelisted daemon.json keys.
 type engineConfig struct {
@@ -85,34 +87,33 @@ var (
 
 // check validates a configuration to write.
 func (c engineConfig) check() error {
-	bad := func(f string, a ...any) error { return fault.New(fault.Invalid, f, a...) }
 	switch {
 	case c.LogDriver != "" && !slices.Contains(EngineLogDrivers, c.LogDriver):
-		return bad("log driver %q is not one of json-file, local, journald", c.LogDriver)
+		return fault.User(fault.Invalid, "err.detail.docker.engine_log_driver", map[string]string{"driver": c.LogDriver}, "log driver %q is not one of json-file, local, journald", c.LogDriver)
 	case c.LogMaxSize != "" && !sizeRe.MatchString(c.LogMaxSize):
-		return bad("log max size %q is not a size like 10m (k, m or g)", c.LogMaxSize)
+		return fault.User(fault.Invalid, "err.detail.docker.engine_log_max_size", map[string]string{"size": c.LogMaxSize}, "log max size %q is not a size like 10m (k, m or g)", c.LogMaxSize)
 	case c.LogMaxFile < 0 || c.LogMaxFile > engineMaxLogFiles:
-		return bad("log max file must be 1 to %d", engineMaxLogFiles)
+		return fault.User(fault.Invalid, "err.detail.docker.engine_log_max_file", map[string]string{"max": fmt.Sprint(engineMaxLogFiles)}, "log max file must be 1 to %d", engineMaxLogFiles)
 	case c.LogDriver == "journald" && (c.LogMaxSize != "" || c.LogMaxFile != 0):
-		return bad("journald keeps its own log size; max size and max file are for json-file and local")
+		return fault.User(fault.Invalid, "err.detail.docker.engine_journald_size", nil, "journald keeps its own log size; max size and max file are for json-file and local")
 	case c.MaxConcurrentDownloads < 0 || c.MaxConcurrentDownloads > engineMaxTransfers, c.MaxConcurrentUploads < 0 || c.MaxConcurrentUploads > engineMaxTransfers:
-		return bad("concurrent downloads and uploads must be 1 to %d", engineMaxTransfers)
+		return fault.User(fault.Invalid, "err.detail.docker.engine_transfers", map[string]string{"max": fmt.Sprint(engineMaxTransfers)}, "concurrent downloads and uploads must be 1 to %d", engineMaxTransfers)
 	case c.ShutdownTimeout < 0 || c.ShutdownTimeout > engineMaxShutdown:
-		return bad("shutdown timeout must be 1 to %d seconds", engineMaxShutdown)
+		return fault.User(fault.Invalid, "err.detail.docker.engine_shutdown_timeout", map[string]string{"max": fmt.Sprint(engineMaxShutdown)}, "shutdown timeout must be 1 to %d seconds", engineMaxShutdown)
 	case len(c.RegistryMirrors) > engineMaxMirrors:
-		return bad("at most %d registry mirrors", engineMaxMirrors)
+		return fault.User(fault.Invalid, "err.detail.docker.engine_mirrors", map[string]string{"max": fmt.Sprint(engineMaxMirrors)}, "at most %d registry mirrors", engineMaxMirrors)
 	case len(c.DNS) > engineMaxDNS:
-		return bad("at most %d DNS servers", engineMaxDNS)
+		return fault.User(fault.Invalid, "err.detail.docker.engine_dns", map[string]string{"max": fmt.Sprint(engineMaxDNS)}, "at most %d DNS servers", engineMaxDNS)
 	}
 	for _, m := range c.RegistryMirrors {
 		u, err := url.Parse(m)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil || (u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" {
-			return bad("registry mirror %q is not an http(s) address of a registry", m)
+			return fault.User(fault.Invalid, "err.detail.docker.engine_mirror", map[string]string{"mirror": m}, "registry mirror %q is not an http(s) address of a registry", m)
 		}
 	}
 	for _, d := range c.DNS {
 		if _, err := netip.ParseAddr(d); err != nil {
-			return bad("DNS server %q is not an IP address", d)
+			return fault.User(fault.Invalid, "err.detail.docker.engine_dns_addr", map[string]string{"addr": d}, "DNS server %q is not an IP address", d)
 		}
 	}
 	return nil
@@ -137,12 +138,12 @@ func (b *Backend) readDaemon() (daemonFile, error) {
 		return f, nil
 	}
 	if err != nil {
-		return f, fault.New(fault.ServiceFailed, "reading %s: %v", b.daemonJSON(), err)
+		return f, fault.User(fault.ServiceFailed, "err.detail.docker.reading", map[string]string{"reading": fmt.Sprint(b.daemonJSON())}, "reading %s: %v", b.daemonJSON(), err)
 	}
 	f.Exists, f.Content, f.Mode, f.UID, f.GID = true, raw, st.Mode&0o7777, int(st.Uid), int(st.Gid)
 	if len(bytes.TrimSpace(raw)) > 0 {
 		if err := json.Unmarshal(raw, &f.keys); err != nil || f.keys == nil {
-			return f, fault.New(fault.SafetyCheck, "%s is not one JSON object; AirCreach leaves it alone", b.daemonJSON())
+			return f, fault.User(fault.SafetyCheck, "err.detail.docker.one_json_object_aircreach_leaves_alone", map[string]string{"name": fmt.Sprint(b.daemonJSON())}, "%s is not one JSON object; AirCreach leaves it alone", b.daemonJSON())
 		}
 	}
 	return f, nil
@@ -155,7 +156,7 @@ func decodeKey(m map[string]json.RawMessage, key string, v any) error {
 		return nil
 	}
 	if err := json.Unmarshal(raw, v); err != nil {
-		return fault.New(fault.SafetyCheck, "daemon.json key %s is not what AirCreach edits (%v); edit the file by hand", key, err)
+		return fault.User(fault.SafetyCheck, "err.detail.docker.daemon_json_key_what_aircreach_edits", map[string]string{"key": fmt.Sprint(key)}, "daemon.json key %s is not what AirCreach edits (%v); edit the file by hand", key, err)
 	}
 	return nil
 }
@@ -187,7 +188,7 @@ func (f daemonFile) config() (engineConfig, []string, error) {
 	if file != "" {
 		n, err := strconv.Atoi(file)
 		if err != nil {
-			return c, nil, fault.New(fault.SafetyCheck, "daemon.json log-opts max-file %q is not a number; edit the file by hand", file)
+			return c, nil, fault.User(fault.SafetyCheck, "err.detail.docker.daemon_json_log_opts_max_file", map[string]string{"maxfile": fmt.Sprint(file)}, "daemon.json log-opts max-file %q is not a number; edit the file by hand", file)
 		}
 		c.LogMaxFile = n
 	}
@@ -371,7 +372,7 @@ func (b *Backend) put(f daemonFile, data []byte) error {
 		err = fsx.WriteFileAt(b.daemonJSON(), data, f.Mode, f.UID, f.GID)
 	}
 	if err != nil {
-		return fault.New(fault.ServiceFailed, "writing %s: %v", b.daemonJSON(), err)
+		return fault.User(fault.ServiceFailed, "err.detail.docker.writing", map[string]string{"writing": fmt.Sprint(b.daemonJSON())}, "writing %s: %v", b.daemonJSON(), err)
 	}
 	return nil
 }
@@ -391,7 +392,7 @@ func (b *Backend) settle(ctx context.Context) error {
 	b.api().forget()
 	err := retry.Do(ctx, StartSettle, func(error) bool { return true }, func() error { return b.api().ping(ctx) })
 	if err != nil {
-		return fault.New(fault.ServiceFailed, "%s is active but the engine does not answer: %v", b.engineUnit(), err)
+		return fault.User(fault.ServiceFailed, "err.detail.docker.active_but_engine_answer", map[string]string{"name": fmt.Sprint(b.engineUnit())}, "%s is active but the engine does not answer: %v", b.engineUnit(), err)
 	}
 	return nil
 }
@@ -416,9 +417,9 @@ func (b *Backend) engineSet(ctx context.Context, params []byte) error {
 	}
 	if err := b.restartEngine(ctx); err != nil {
 		if rerr := b.restoreDaemon(ctx, f); rerr != nil {
-			return fault.New(fault.ServiceFailed, "%s did not come back with the new %s (%v); restoring the previous file failed too: %v", b.engineUnit(), b.daemonJSON(), err, rerr)
+			return fault.User(fault.ServiceFailed, "err.detail.docker.come_back_new_restoring_previous_file", map[string]string{"name": fmt.Sprint(b.engineUnit()), "new": fmt.Sprint(b.daemonJSON()), "extra": fmt.Sprint(rerr)}, "%s did not come back with the new %s (%v); restoring the previous file failed too: %v", b.engineUnit(), b.daemonJSON(), err, rerr)
 		}
-		return fault.New(fault.ServiceFailed, "%s did not come back with the new %s (%v); the previous file is back and the engine answers", b.engineUnit(), b.daemonJSON(), err)
+		return fault.User(fault.ServiceFailed, "err.detail.docker.come_back_new_previous_file_back", map[string]string{"name": fmt.Sprint(b.engineUnit()), "new": fmt.Sprint(b.daemonJSON())}, "%s did not come back with the new %s (%v); the previous file is back and the engine answers", b.engineUnit(), b.daemonJSON(), err)
 	}
 	return nil
 }

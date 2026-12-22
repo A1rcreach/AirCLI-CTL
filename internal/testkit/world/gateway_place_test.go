@@ -134,7 +134,7 @@ func TestGatewayLoadFailureRollsBack(t *testing.T) {
 	s := webSite()
 	s.Site.Hosts = append(s.Site.Hosts, fakecaddy.LoadRefusedHost)
 	w.Must("alice", api.OpGatewaySiteSet, s, nil)
-	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); err == nil || !strings.Contains(err.Error(), "rolled back") {
+	if err := w.As("alice", api.OpGatewayApply, api.Empty{}, nil); err == nil || !strings.Contains(err.Error(), "err.detail.gateway.rolled_back_configuration_last_passed") {
 		t.Fatalf("apply with a refused load: %v", err)
 	}
 	if got := w.caddyConfig(t); got != before {

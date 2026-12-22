@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"encoding/json"
+	"fmt"
 	"strconv"
 	"strings"
 
@@ -94,10 +95,10 @@ func (m *Module) decideTx(tx Repo, digest, state, by string) error {
 		return err
 	}
 	if n.Digest != digest {
-		return fault.New(fault.Conflict, "the managed template of user is %s now, not %s: show it again", n.Digest, digest)
+		return fault.User(fault.Conflict, "err.detail.access.managed_template_user_now_show_again", map[string]string{"digest": fmt.Sprint(n.Digest), "want": fmt.Sprint(digest)}, "the managed template of user is %s now, not %s: show it again", n.Digest, digest)
 	}
 	if n.State != policy.TemplatePending {
-		return fault.New(fault.Conflict, "the managed template %s is already %s (by %s)", digest, n.State, n.DecidedBy)
+		return fault.User(fault.Conflict, "err.detail.access.managed_template_already", map[string]string{"template": fmt.Sprint(digest), "already": fmt.Sprint(n.State), "value": fmt.Sprint(n.DecidedBy)}, "the managed template %s is already %s (by %s)", digest, n.State, n.DecidedBy)
 	}
 	n.State, n.DecidedBy, n.DecidedAt = state, by, m.Env.Now().Unix()
 	if err := tx.PutTemplateNotice(n); err != nil {
@@ -150,7 +151,7 @@ func (m *Module) templateDismiss(c *module.Call) (any, error) {
 	if err := m.decide(c.Ctx, p.Digest, policy.TemplateDismissed, c.Caller.User); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "managed template " + p.Digest + " dismissed; user keeps its version in effect"}, nil
+	return api.OpResult{Text: api.Result("result.policy.template_dismissed", "digest", p.Digest)}, nil
 }
 
 // adoptTx adopts a pending notice of the managed template inside the

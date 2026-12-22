@@ -4,13 +4,13 @@
 
 ## 0. 结论
 
-- **主机代理（airctld，root）只管机器。** 账号、会话、OIDC、角色权限、完整服务 spec、审批、凭据元数据、SSH 公钥元数据、网关站点、监控结论、通知和审计都归控制服务。主机代理只有 8 张表：`meta`、`operations`、`owned`、`services`、`exec_log`、`events`、`fs_items`、`fs_scans`。
+- **主机代理（airctld，root）只管机器。** 控制台账号与会话、业务单点登录与 OIDC、角色权限、完整服务 spec、审批、凭据元数据、SSH 公钥元数据、网关站点、监控结论、通知和审计都归控制服务。主机代理只有 8 张表：`meta`、`operations`、`owned`、`services`、`exec_log`、`events`、`fs_items`、`fs_scans`。
 - **SPI（服务提供者接口，`internal/spi`）是主机代理碰机器的唯一一层。** 它只有机器名词：文件、目录、unit、进程、端口、主机用户和组、凭据密文、反向代理的管理接口、文件系统事件。SPI 只依赖 `fault` 和 `primitive/*`，它的类型都是自己的。
 - **默认实现是 `host`**，包在 `internal/host/*`，按封装的技术分子包（`host/systemd`、`host/files` 等，见第 4 节）；测试替身是 `testkit/hostfake`，和 `host` 跑同一套契约测试 `spi/spitest`。
 - **记账不在 SPI 里。** `exec_log`、`operations`、`owned`、`events` 由 SPI 之上的模块写，SPI 实现不碰数据库。换掉一个实现，记账照样发生。
 - **渲染在控制服务。** 控制服务把业务 spec 渲染成机器意图，例如“把这段内容写成 `web-api.service` 的 drop-in 并重新加载”。主机代理不懂业务 spec，但用一条固定的机器安全底线检查渲染结果（7.3）。
 - **只接两种调用方**：经内部通道准入的控制服务（`control-service`），以及本机 root（`local-root`，应急通道）。授权只在控制服务判断。内部通道 CA 和准入判断在主机代理。
-- **unit 名**：主机代理是 `airctld.socket`（socket 激活）与 `airctld.service`；控制服务是 `airctl.service`（主机代理配置 `web.control_unit` 的默认值）。网关不是 unit：它是控制服务的子进程（控制服务配置 `gateway.program`），公网的两个端口由 `airctl-http.socket`、`airctl-https.socket` 绑定并交给控制服务（主机代理配置 `web.gateway_listen`，`admin install` 写这两个 socket unit 和控制服务 unit 的 drop-in `airctl-gateway.conf`）。
+- **unit 名**：主机代理默认是 `airctld.socket`（socket 激活）与 `airctld.service`；控制服务默认是 `airctl.service`（主机代理配置 `units.control`）。网关不是 unit：它是控制服务的子进程（控制服务配置 `gateway.program`），公网的两个端口由默认的 `airctl-http.socket`、`airctl-https.socket` 绑定并交给控制服务（主机代理配置 `web.gateway_listen`，unit 名可被 `units.gateway_http` / `units.gateway_https` 覆盖；`admin install` 写这两个 socket unit 和控制服务 unit 的 drop-in `airctl-gateway.conf`）。当前约定见 `docs/operations/units.md`。
 
 ---
 
@@ -60,7 +60,7 @@ flowchart TD
 
 ### 2.2 什么不能进 SPI
 
-- 业务概念：账号、角色、权限、会话、令牌、OIDC、审计、通知、审批、策略、租户、站点（网关意义上的）。
+- 业务概念：控制台账号、角色、权限、会话、令牌、业务单点登录与 OIDC、审计、通知、审批、策略、租户、站点（网关意义上的）。
 - 调用方身份：SPI 方法不收调用方，也不知道请求来自控制服务还是本机 root。
 - 记账：SPI 不写 `exec_log`、`operations`、`owned`、`events`，也不 import 存储。
 - 领域规则：SPI 不 import `domain/*`。实现需要的领域规则由组合根注入（第 4 节），例如 `host/systemd` 的底座 unit 渲染与识别、`host/sshd` 的 drop-in 文件名。
@@ -83,11 +83,11 @@ archtest（`internal/archtest`）的规则，每条在 `testdata/bad` 有反例�
 | 种类 | 含义 | 错误码 |
 |---|---|---|
 | `Invalid` | 参数不合法（相对路径、非法 unit 名） | `AIR-INVALID` |
-| `Unsafe` | 路径不在允许的根下、路径上有符号链接、属主或模式比规则宽 | `AIR-SAFETY-CHECK` |
+| `SafetyCheck` | 路径不在允许的根下、路径上有符号链接、属主或模式比规则宽 | `AIR-SAFETY-CHECK` |
 | `NotFound` | 对象不存在 | `AIR-NOT-FOUND` |
 | `Conflict` | 前置条件不满足：现有内容与期望不符，或对象已存在且不归 AirCreach 管 | `AIR-CONFLICT` |
-| `Unit` | systemd 作业失败或超时 | `AIR-SERVICE-FAILED` |
-| `Exec` | 外部程序非零退出或超时 | `AIR-COMMAND-FAILED` |
+| `ServiceFailed` | systemd 作业失败或超时 | `AIR-SERVICE-FAILED` |
+| `CommandFailed` | 外部程序非零退出或超时 | `AIR-COMMAND-FAILED` |
 | `Unsupported` | 这个实现或对象现在不提供该原语（例如 unit 没有 ExecReload= 时的 reload、停着的服务没有资源计数） | `AIR-UNSUPPORTED` |
 | 不带种类 | 内部错误 | `AIR-INTERNAL` |
 
@@ -320,7 +320,7 @@ plan 能带的意图是 `api.Intents`；它与 plan 执行器登记的意图一�
 
 3. **类别表**：控制服务每次连上主机代理时发一次 `state.classes`（无参数），主机代理返回全部主机代理操作的类别（`{classes: {op: class}}`），控制服务缓存它，用于校验角色规则（`access.role.create/edit` 只接受 RoleRead 与 ServiceOp 类的操作）、archtest 对照 `member` 预置模板与 `policy explain`。同样只有控制服务内部通道能调用。
 
-`state.target` 与 `state.classes` 不进主机代理的操作表（`docs/spec/api.md` 的主机代理操作表也不列），由分派器直接处理。只由控制服务自己或本机 root 发的内部通道操作（类别 `Internal`，如 `plan.apply`）也不能经转发执行，控制服务的授权对任何账号都拒绝它；它没有确认档（确认已在控制服务的业务操作上完成）。主机代理自己的写操作的确认档由操作表 `api.Ops` 的 `Spec.Confirm` 导出，确认档和只读模式都在控制服务检查（主机代理不检查）：已登录账号经网页渠道（`via` 为 `web`）的写操作要带确认串；入口的匿名表单（登录、退出、OIDC token）不要求。主机代理连不上时控制服务回 `AIR-UNAVAILABLE`（HTTP 503）。
+`state.target` 与 `state.classes` 不进主机代理的操作表（`docs/spec/api.md` 的主机代理操作表也不列），由分派器直接处理。只由控制服务自己或本机 root 发的内部通道操作（类别 `Internal`，如 `plan.apply`）也不能经转发执行，控制服务的授权对任何账号都拒绝它；它没有确认档（确认已在控制服务的业务操作上完成）。主机代理自己的写操作的确认档由操作表 `api.Ops` 的 `Spec.Confirm` 导出，确认档和只读模式都在控制服务检查（主机代理不检查）：已登录账号经网页渠道（`via` 为 `web`）的写操作要带确认串；入口的匿名表单（登录、退出）不要求。主机代理连不上时控制服务回 `AIR-UNAVAILABLE`（HTTP 503）。
 
 ### 7.5 内部通道只读 `state.service`：服务的机器事实
 

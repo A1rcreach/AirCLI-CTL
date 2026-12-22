@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"time"
@@ -55,7 +56,7 @@ var errOpenTimeout = errors.New("no session request in time")
 // each; the channel closes (1000) after the final one.
 func (s *Server) sessionChannel(w http.ResponseWriter, r *http.Request) {
 	if !sameOrigin(r) {
-		s.fail(w, r, http.StatusForbidden, api.CodeDenied, "the session channel takes only the console's own origin", "")
+		s.fail(w, r, http.StatusForbidden, api.CodeDenied, api.Detail("err.detail.http.bad_origin"), "")
 		return
 	}
 	caller, ok := s.caller(w, r)
@@ -67,7 +68,7 @@ func (s *Server) sessionChannel(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		var he *websocket.HandshakeError
 		if errors.As(err, &he) {
-			s.fail(w, r, http.StatusBadRequest, api.CodeInvalid, he.Error(), "")
+			s.fail(w, r, http.StatusBadRequest, api.CodeInvalid, api.Detail("err.detail.http.bad_handshake"), "")
 		}
 		return
 	}
@@ -185,10 +186,10 @@ func (s *Server) bridgeRemoteSession(ctx context.Context, c *websocket.Conn, in 
 // outside a session).
 func channelRefusal(req api.Request) *api.Error {
 	if req.Token != "" || req.Via != "" || req.Acting != nil {
-		return api.Errorf(api.CodeInvalid, "the session channel takes no token, channel or acting account")
+		return api.ErrorText(api.CodeInvalid, api.Detail("err.detail.identity.session_channel_fields"), "the session channel takes no token, channel or acting account")
 	}
 	if req.Op != api.OpSessionInput && !api.Ops[req.Op].Session {
-		return api.Errorf(api.CodeInvalid, "the session channel carries session operations only, not %q", req.Op)
+		return api.ErrorText(api.CodeInvalid, api.Detail("err.detail.identity.session_channel_op", "op", fmt.Sprint(req.Op)), fmt.Sprintf("the session channel carries session operations only, not %q", req.Op))
 	}
 	return nil
 }

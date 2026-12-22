@@ -38,7 +38,7 @@ func (p *Procs) Listening() ([]int, error) { return p.p.Listening() }
 func (p *Procs) Process(pid uint32) (spi.ProcessInfo, error) {
 	pi, err := p.p.Process(pid)
 	if errors.Is(err, procfs.ErrNoProcess) {
-		return spi.ProcessInfo{}, fmt.Errorf("process %d: %w", pid, fault.NotFound)
+		return spi.ProcessInfo{}, fault.User(fault.NotFound, "err.detail.host.process_not_found", map[string]string{"pid": fmt.Sprint(pid)}, "process %d: %v", pid, fault.NotFound)
 	}
 	if err != nil {
 		return spi.ProcessInfo{}, err
@@ -53,7 +53,7 @@ func info(pi procfs.ProcessInfo) spi.ProcessInfo {
 
 func notFound(pid uint32, err error) error {
 	if errors.Is(err, procfs.ErrNoProcess) {
-		return fmt.Errorf("process %d: %w", pid, fault.NotFound)
+		return fault.User(fault.NotFound, "err.detail.host.process_not_found", map[string]string{"pid": fmt.Sprint(pid)}, "process %d: %v", pid, fault.NotFound)
 	}
 	return err
 }
@@ -114,7 +114,7 @@ func (p *Procs) same(pid uint32, start uint64) error {
 		return notFound(pid, err)
 	}
 	if pi.Start != start {
-		return fault.New(fault.Conflict, "process %d is another process now (started at %d, not %d)", pid, pi.Start, start)
+		return fault.User(fault.Conflict, "err.detail.host.process_another_process_now_started", map[string]string{"process": fmt.Sprint(pid), "started": fmt.Sprint(pi.Start), "want": fmt.Sprint(start)}, "process %d is another process now (started at %d, not %d)", pid, pi.Start, start)
 	}
 	return nil
 }
@@ -140,7 +140,7 @@ func (p *Procs) Stop(ctx context.Context, ps []spi.ProcessID, grace time.Duratio
 		case err == nil:
 			procs = append(procs, fd)
 		case i == 0 && errors.Is(err, pidfd.ErrGone):
-			return fmt.Errorf("process %d: %w", x.PID, fault.NotFound)
+			return fault.User(fault.NotFound, "err.detail.host.process_not_found", map[string]string{"pid": fmt.Sprint(x.PID)}, "process %d: %v", x.PID, fault.NotFound)
 		case i == 0:
 			return err
 		}
@@ -164,7 +164,7 @@ func (p *Procs) Stop(ctx context.Context, ps []spi.ProcessID, grace time.Duratio
 		}
 		grace = killWait
 	}
-	return fault.New(fault.ServiceFailed, "process %d did not exit after SIGKILL", todo[0].PID)
+	return fault.User(fault.ServiceFailed, "err.detail.host.process_did_not_exit_after_sigkill", map[string]string{"process": fmt.Sprint(todo[0].PID)}, "process %d did not exit after SIGKILL", todo[0].PID)
 }
 
 // killWait is how long Stop waits for the processes SIGKILL was sent to.
@@ -200,7 +200,7 @@ func (p *Procs) All() ([]spi.ProcessInfo, error) {
 func (p *Procs) Paths(pid uint32) ([]spi.ProcessPath, error) {
 	ls, err := p.p.Links(pid)
 	if errors.Is(err, procfs.ErrNoProcess) {
-		return nil, fmt.Errorf("process %d: %w", pid, fault.NotFound)
+		return nil, fault.User(fault.NotFound, "err.detail.host.process_not_found", map[string]string{"pid": fmt.Sprint(pid)}, "process %d: %v", pid, fault.NotFound)
 	}
 	if err != nil {
 		return nil, err

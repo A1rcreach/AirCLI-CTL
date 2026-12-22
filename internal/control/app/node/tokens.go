@@ -1,6 +1,7 @@
 package node
 
 import (
+	"fmt"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
@@ -11,7 +12,7 @@ func (m *Module) tokenCreate(c *module.Call) (any, error) {
 	p := c.Params.(*api.NodeTokenCreateParams)
 	kind := dn.TokenKind(p.Kind)
 	if kind != dn.TokenOnce && kind != dn.TokenReusable {
-		return nil, fault.New(fault.Invalid, "kind must be once or reusable")
+		return nil, fault.User(fault.Invalid, "err.detail.node.kind_must_be_once_or_reusable", nil, "kind must be once or reusable")
 	}
 	uses := p.Uses
 	if kind == dn.TokenOnce {
@@ -19,7 +20,7 @@ func (m *Module) tokenCreate(c *module.Call) (any, error) {
 	} else if uses == 0 {
 		uses = -1
 	} else if uses < 0 {
-		return nil, fault.New(fault.Invalid, "uses must be >= 0")
+		return nil, fault.User(fault.Invalid, "err.detail.node.uses_must_be_0", nil, "uses must be >= 0")
 	}
 	secret := m.Env.IDs.Token()
 	id := m.Env.IDs.New()
@@ -65,7 +66,7 @@ func (m *Module) tokenRevoke(c *module.Call) (any, error) {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.NotFound, "token %s not found", p.ID)
+			return fault.User(fault.NotFound, "err.detail.node.token_not_found", map[string]string{"token": fmt.Sprint(p.ID)}, "token %s not found", p.ID)
 		}
 		if tok.RevokedAt > 0 {
 			return nil

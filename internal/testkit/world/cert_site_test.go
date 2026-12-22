@@ -124,7 +124,7 @@ func TestSiteCertIntents(t *testing.T) {
 		siteStep(api.IntentCertKeyImport, "www", "", api.CertKeyImport{Key: []byte("not a key")}),
 		siteStep(api.IntentCertInstall, "www", "", api.CertInstall{Chain: "junk"}),
 	} {
-		if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-bad-"+string(rune('a'+i)), bad), nil); Code(err) != api.CodeSafetyCheck {
+		if err := w.Daemon(api.OpPlanApply, sitePlan("ctl:site-bad-"+string(rune('a'+i)), bad), nil); Code(err) != api.CodeInvalid {
 			t.Errorf("%d: %v", i, err)
 		}
 	}

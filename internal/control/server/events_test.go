@@ -100,7 +100,7 @@ func TestEventsStream(t *testing.T) {
 // the code; no token, no stream; a bad Last-Event-ID is invalid.
 func TestEventsRefused(t *testing.T) {
 	s, d := newServer()
-	d.err = &api.Error{Code: api.CodeContract, Message: "contract mismatch: x"}
+	d.err = api.ErrorText(api.CodeContract, api.Detail("err.detail.contract"), "contract mismatch: x")
 	w := do(s, http.MethodGet, EventsPath, "", map[string]string{"Cookie": SessionCookie + "=t"})
 	if code, _ := envelopeError(t, w); w.Code != http.StatusConflict || code != string(api.CodeContract) {
 		t.Fatalf("refused stream %d %s", w.Code, w.Body)
@@ -114,33 +114,37 @@ func TestEventsRefused(t *testing.T) {
 	}
 }
 
-func envelopeError(t *testing.T, w *httptest.ResponseRecorder) (code, msg string) {
+func envelopeError(t *testing.T, w *httptest.ResponseRecorder) (code, key string) {
 	t.Helper()
 	var env struct {
 		Error struct {
-			Code    string `json:"code"`
-			Message string `json:"message"`
+			Code string `json:"code"`
+			Text struct {
+				Key string `json:"key"`
+			} `json:"text"`
 		} `json:"error"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &env); err != nil {
 		t.Fatalf("envelope %s: %v", w.Body, err)
 	}
-	return env.Error.Code, env.Error.Message
+	return env.Error.Code, env.Error.Text.Key
 }
 
-// The error envelope carries the stable code apart from the message: an
-// API error's own, AIR-INTERNAL without details, and a code for the
+// The error envelope carries the stable code apart from the catalog text: an
+// API error's own, AIR-INTERNAL without the diagnostic, and a code for the
 // server's own refusals.
 func TestErrorEnvelopeCode(t *testing.T) {
 	s, d := newServer()
 	cookie := map[string]string{"Cookie": SessionCookie + "=t"}
-	d.err = &api.Error{Code: api.CodeContract, Message: "contract mismatch: x"}
-	if code, msg := envelopeError(t, do(s, http.MethodGet, "/api/session", "", cookie)); code != "AIR-CONTRACT" || msg != "contract mismatch: x" {
-		t.Errorf("contract: %q %q", code, msg)
+	d.err = api.ErrorText(api.CodeContract, api.Detail("err.detail.contract"), "contract mismatch: x")
+	w := do(s, http.MethodGet, "/api/session", "", cookie)
+	if code, key := envelopeError(t, w); code != "AIR-CONTRACT" || key != "err.detail.contract" || strings.Contains(w.Body.String(), "mismatch") {
+		t.Errorf("contract: %q %q %s", code, key, w.Body)
 	}
-	d.err = &api.Error{Code: api.CodeInternal, Message: "secret detail"}
-	if code, msg := envelopeError(t, do(s, http.MethodGet, "/api/session", "", cookie)); code != "AIR-INTERNAL" || strings.Contains(msg, "secret") {
-		t.Errorf("internal: %q %q", code, msg)
+	d.err = api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "secret detail")
+	w = do(s, http.MethodGet, "/api/session", "", cookie)
+	if code, key := envelopeError(t, w); code != "AIR-INTERNAL" || key != "err.detail.internal" || strings.Contains(w.Body.String(), "secret") {
+		t.Errorf("internal: %q %q %s", code, key, w.Body)
 	}
 	d.err = nil
 	for _, c := range []struct {

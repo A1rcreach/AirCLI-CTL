@@ -125,7 +125,7 @@ func TestSessionRevokeAll(t *testing.T) {
 	if e := webCall(w, a1, api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{Account: "bob"}, &res); e != nil {
 		t.Fatal(e)
 	}
-	if !strings.HasPrefix(res.Message, "2 sessions of bob") {
+	if res.Text.Key != "result.identity.sessions_revoked" || res.Text.Args["n"] != "2" || res.Text.Args["account"] != "bob" {
 		t.Fatalf("result %+v", res)
 	}
 	for _, tok := range []string{tok1, tok2} {

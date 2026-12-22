@@ -79,6 +79,8 @@ type WebhookConfig struct {
 	URL    string `json:"url"`
 	Secret string `json:"secret,omitempty"`
 	Format string `json:"format,omitempty"`
+	// Locale is the catalog language of the rendered title and body (zh-CN or en). Empty means en.
+	Locale string `json:"locale,omitempty"`
 }
 
 // ControlRole returns the effective role (defaulting empty to RoleStandalone).
@@ -359,6 +361,13 @@ func (c Config) Validate() error {
 	if n := c.NodeHub; n != nil {
 		if h, p, err := net.SplitHostPort(n.Listen); err != nil || p == "" || p == "0" || (h != "" && net.ParseIP(h) == nil) {
 			bad("node_hub.listen", "want address:port")
+		}
+	}
+	for i, w := range c.Webhooks {
+		switch w.Locale {
+		case "", "en", "zh-CN":
+		default:
+			bad(fmt.Sprintf("webhooks[%d].locale", i), "want zh-CN or en")
 		}
 	}
 	if len(errs) == 0 {

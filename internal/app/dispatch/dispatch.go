@@ -83,7 +83,7 @@ func (d *Dispatcher) Open(ctx context.Context, p access.Peer) (*Session, error) 
 		ctx = d.request(ctx)
 		d.Log.ErrorContext(ctx, "resolve peer", "uid", p.UID, "err", err)
 		d.audit(ctx, unknown(p), "", nil, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonBadEnvelope, Detail: err.Error()}, "invalid", api.AsError(err), "")
-		return nil, api.Errorf(api.CodeDenied, "unknown caller")
+		return nil, api.ErrorText(api.CodeDenied, api.Detail("err.detail.host.unknown_caller"), "unknown caller")
 	}
 	return &Session{peer: p, opened: s, delegate: s.User == access.CTLService}, nil
 }
@@ -97,13 +97,13 @@ func unknown(p access.Peer) access.Subject {
 func (d *Dispatcher) subject(ctx context.Context, s *Session, req api.Request) (access.Subject, error) {
 	conn, err := d.Resolver.Resolve(ctx, s.peer)
 	if err != nil {
-		return unknown(s.peer), api.Errorf(api.CodeDenied, "unknown caller")
+		return unknown(s.peer), api.ErrorText(api.CodeDenied, api.Detail("err.detail.host.unknown_caller"), "unknown caller")
 	}
 	if req.Acting != nil {
 		return d.acting(conn, s, req)
 	}
 	if req.Token != "" {
-		return conn, api.Errorf(api.CodeInvalid, "the host agent takes no session tokens: accounts sign in at the control service")
+		return conn, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.identity.host_no_session_token"), "the host agent takes no session tokens: accounts sign in at the control service")
 	}
 	return conn, d.annotate(&conn, req.Via)
 }
@@ -113,7 +113,7 @@ func (d *Dispatcher) annotate(s *access.Subject, via string) error {
 		return nil
 	}
 	if len(via) > 64 {
-		return api.Errorf(api.CodeInvalid, "via: at most 64 characters")
+		return api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.via_too_long"), "via: at most 64 characters")
 	}
 	s.Via = via
 	return nil
@@ -186,7 +186,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	if subj.Delegate != "" {
 		release, ok := d.acquire(subj.User)
 		if !ok {
-			e := api.Errorf(api.CodeDenied, "too many requests in flight for %s", subj.User)
+			e := api.ErrorText(api.CodeDenied, api.Detail("err.detail.identity.too_many_inflight", "account", fmt.Sprint(subj.User)), fmt.Sprintf("too many requests in flight for %s", subj.User))
 			audited, _ := requestDocument(req.Op, req.Params, auditParams(req.Op, req.Params), raw)
 			return send(api.Response{Error: d.audit(ctx, subj, req.Op, audited, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonDelegateLimit, Detail: "delegate limit"}, "deny", e, "")})
 		}
@@ -196,7 +196,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 		return d.describe(ctx, s, subj, req, raw, send)
 	}
 	if req.Op == api.OpSessionInput {
-		e := api.Errorf(api.CodeDenied, "%s outside a session: no session operation runs on this connection", req.Op)
+		e := api.ErrorText(api.CodeDenied, api.Detail("err.detail.identity.outside_session", "op", fmt.Sprint(req.Op)), fmt.Sprintf("%s outside a session: no session operation runs on this connection", req.Op))
 		return send(api.Response{Error: d.audit(ctx, subj, req.Op, nil, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonOutsideSession, Detail: "input outside a session"}, "deny", e, "")})
 	}
 	if req.Op == api.OpStateClasses {
@@ -204,7 +204,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	}
 	_, ok := d.defs[req.Op]
 	if !ok {
-		e := api.Errorf(api.CodeInvalid, "unknown operation %q", req.Op)
+		e := api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(req.Op)), fmt.Sprintf("unknown operation %q", req.Op))
 		audited, _ := requestDocument(req.Op, req.Params, auditParams(req.Op, req.Params), raw)
 		return send(api.Response{Error: d.audit(ctx, subj, req.Op, audited, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonUnknownOp, Detail: "unknown operation"}, "invalid", e, "")})
 	}
@@ -217,13 +217,13 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	audited, err := requestDocument(req.Op, req.Params, params, raw)
 	if spec.Sensitive {
 		if err != nil {
-			e := api.Errorf(api.CodeInternal, "sensitive operation %s has no valid redaction projection", req.Op)
+			e := api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("sensitive operation %s has no valid redaction projection", req.Op))
 			return send(api.Response{Error: d.audit(ctx, subj, req.Op, audited, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonInvalidRequest, Detail: "redaction projection unavailable"}, "invalid", e, "")})
 		}
 		raw = audited
 	}
 	if p, ok := params.(api.Plaintext); ok && s.peer.TCP() && p.CarriesPlaintext() {
-		e := api.Errorf(api.CodeSafetyCheck, "%s carries secret plaintext: accepted only on the unix link, not over TCP", req.Op)
+		e := api.ErrorText(api.CodeSafetyCheck, api.Detail("err.detail.secret.tcp", "op", fmt.Sprint(req.Op)), fmt.Sprintf("%s carries secret plaintext: accepted only on the unix link, not over TCP", req.Op))
 		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, access.Decision{Rule: "builtin/deny", ReasonCode: access.ReasonPlaintext, Detail: "plaintext over tcp"}, "deny", e, "")})
 	}
 	alive = true
@@ -252,7 +252,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	if spec.Session {
 		recv = func() (api.SessionInput, error) {
 			if s.inbound == nil {
-				return api.SessionInput{}, api.Errorf(api.CodeInvalid, "this connection carries no session")
+				return api.SessionInput{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.identity.connection_no_session"), "this connection carries no session")
 			}
 			raw, err := s.inbound()
 			if err != nil {
@@ -275,7 +275,7 @@ func (d *Dispatcher) Handle(ctx context.Context, s *Session, raw []byte, reply f
 	}
 	b, err := json.Marshal(res)
 	if err != nil {
-		return send(api.Response{Error: api.Errorf(api.CodeInternal, "encode: %v", err)})
+		return send(api.Response{Error: api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("encode: %v", err))})
 	}
 	sent := send(api.Response{OK: true, Result: b})
 	if then != nil {
@@ -358,7 +358,7 @@ func Decide(r access.Request) access.Decision {
 func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, params any, raw []byte, emit func(any) error, recv func() (api.SessionInput, error), grant *api.Grant) (any, error) {
 	def, ok := d.defs[op]
 	if !ok {
-		return nil, api.Errorf(api.CodeInvalid, "unknown operation %q", op)
+		return nil, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(op)), fmt.Sprintf("unknown operation %q", op))
 	}
 	r, dec, err := d.decide(ctx, s, def, params, grant)
 	if err != nil {
@@ -370,7 +370,7 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 		dec.Target = t.AuditTarget()
 	}
 	if !dec.Allow {
-		e := api.Errorf(api.CodeDenied, "%s: %s", op, dec.Detail)
+		e := denied(op, dec)
 		return nil, d.audit(ctx, s, op, raw, dec, "deny", e, "")
 	}
 	if r.Resource.Name != "" {
@@ -391,7 +391,7 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 		intent.Body = string(raw)
 	}
 	if _, err := d.Audit.Record(context.WithoutCancel(ctx), intent); err != nil {
-		return nil, api.Errorf(api.CodeInternal, "exec_log unavailable, %s refused: %v", op, err)
+		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("exec_log unavailable, %s refused: %v", op, err))
 	}
 	// Journaled writes are serialized; Local writes (own bookkeeping
 	// tables only) rely on the store's single writer and may run long.
@@ -416,7 +416,7 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 		}
 		result := d.entry(ctx, s, op, raw, dec, decision, e, call.OpID)
 		if _, rerr := d.Audit.Record(context.WithoutCancel(ctx), result); rerr != nil {
-			return nil, api.Errorf(e.Code, "%s (its exec_log result was not written; settled at the next start: %v)", e.Message, rerr)
+			return nil, api.ErrorText(e.Code, api.Detail("err.detail.internal"), fmt.Sprintf("%s (its exec_log result was not written; settled at the next start: %v)", e.Error(), rerr))
 		}
 		return nil, e
 	}
@@ -431,7 +431,7 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 	}
 	seq, err := d.Audit.Record(context.WithoutCancel(ctx), result)
 	if err != nil {
-		return nil, api.Errorf(api.CodeInternal, "%s ran but its exec_log result was not written (settled at the next start): %v", op, err)
+		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("%s ran but its exec_log result was not written (settled at the next start): %v", op, err))
 	}
 	if r, ok := res.(execSeqer); ok {
 		res = r.WithExecSeq(seq)
@@ -462,7 +462,7 @@ func (d *Dispatcher) recovered(ctx context.Context, op string, err *error) {
 		return
 	}
 	d.Log.ErrorContext(ctx, "panic recovered", "op", op, "panic", fmt.Sprint(r), "stack", string(debug.Stack()))
-	*err = fault.New(fault.Internal, "internal error in %s (see the journal log for this request)", op)
+	*err = fault.User(fault.Internal, "err.detail.host.internal_error_see_journal_log_request", map[string]string{"value": fmt.Sprint(op)}, "internal error in %s (see the journal log for this request)", op)
 }
 
 // entry is a request's result record (Phase result); the intent is the
@@ -480,7 +480,7 @@ func (d *Dispatcher) entry(ctx context.Context, s access.Subject, op api.Op, raw
 	if e != nil {
 		entry.Outcome = "error"
 		entry.Code = string(e.Code)
-		msg := e.Message
+		msg := e.Error()
 		if len(msg) > 300 {
 			msg = msg[:300]
 		}
@@ -501,7 +501,7 @@ func (d *Dispatcher) audit(ctx context.Context, s access.Subject, op api.Op, raw
 		in.Body = string(raw)
 	}
 	if _, err := d.Audit.Record(context.WithoutCancel(ctx), in, res); err != nil {
-		return api.Errorf(api.CodeInternal, "exec_log unavailable, %s refused: %v", op, err)
+		return api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("exec_log unavailable, %s refused: %v", op, err))
 	}
 	return e
 }
@@ -514,15 +514,39 @@ var apiCodes = map[fault.Kind]api.Code{
 	fault.ServiceFailed: api.CodeServiceFailed, fault.CommandFailed: api.CodeCommandFailed, fault.Internal: api.CodeInternal,
 }
 
+// denied is the wire error of a refused decision. The English detail stays
+// in Error() for logs and audit.
+func denied(op api.Op, dec access.Decision) *api.Error {
+	text := api.Detail("err.detail.host.op_denied", "op", fmt.Sprint(op))
+	if dec.ReasonCode == access.ReasonNotReachable {
+		text = api.Detail("err.detail.service.not_reachable")
+	}
+	return api.ErrorText(api.CodeDenied, text, fmt.Sprintf("%s: %s", op, dec.Detail))
+}
+
 // toAPI converts an error from below into the API error sent to the client.
+// It does not change an existing *api.Error. The diagnostic stays in Error().
 func toAPI(err error) *api.Error {
 	var ae *api.Error
 	if errors.As(err, &ae) {
+		if ae.Text.Key == "" {
+			return api.ErrorText(ae.Code, api.DetailOf(ae.Code), ae.Error())
+		}
 		return ae
 	}
 	code, ok := apiCodes[fault.KindOf(err)]
 	if !ok {
 		code = api.CodeInternal
 	}
-	return api.Errorf(code, "%v", err)
+	diag := ""
+	if err != nil {
+		diag = err.Error()
+	}
+	text := api.DetailOf(code)
+	if code == api.CodeInternal {
+		text = api.DetailOf(api.CodeInternal)
+	} else if key, args, ok := fault.UserText(err); ok {
+		text = api.Text{Key: key, Args: args}
+	}
+	return api.ErrorText(code, text, diag)
 }

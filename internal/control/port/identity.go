@@ -40,8 +40,8 @@ type Account struct {
 	UpdatedAt    int64
 }
 
-// IdentityRepo stores the own account store, the roles assigned to each
-// account (access_assignments) and the delegation sessions.
+// IdentityRepo stores the own account store, the role grants of each
+// account (access_grants with source role) and the delegation sessions.
 // Owned by app/identity.
 type IdentityRepo interface {
 	// Account returns an account (ErrNotFound if none).

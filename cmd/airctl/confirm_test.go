@@ -19,6 +19,7 @@ var writeInputs = map[string][]string{
 	"cert acme": {"--domain", "a.example.org"}, "cert remote-cli issue": {"--csr", "/dev/null"},
 	"access role reset":    {"--expect-version", "1"},
 	"access role rollback": {"--expect-version", "1", "--to", "1"},
+	"access grant create":  {"--account", "a", "--rules", "/dev/null"},
 	"cert channel revoke":  {"--serial", "ab", "--reason", "x"}, "cert remote-cli revoke": {"--reason", "x"},
 	"sshkey add": {"--key", "ssh-ed25519 AAAA x"}, "sshkey rotate": {"--key", "ssh-ed25519 AAAA x"}, "notify read": {"1"}, "notify unread": {"1"},
 	"service register":    {"--unit", "x.service"},
@@ -38,11 +39,12 @@ var noQuestion = map[string]bool{"identity login": true, "identity logout": true
 var readsFirst = map[string]bool{"identity account role add": true, "identity account role remove": true, "identity passwd": true, "identity totp disable": true,
 	"service desired-state set": true, "service uninstall": true,
 	// the previewed writes ask for the change with dry_run first and show it
-	"access role reset": true, "access role rollback": true, "service adopt": true}
+	"access role reset": true, "access role rollback": true, "service adopt": true,
+	"access grant create": true, "access grant revoke": true}
 
 // fileInputs are the commands that read their input from files before
 // the question; the test leaves their file checks to their own tests.
-var fileInputs = map[string]bool{"cert import": true, "access role edit": true, "service update": true}
+var fileInputs = map[string]bool{"cert import": true, "access role edit": true, "access grant create": true, "service update": true}
 
 // TestEveryWriteOpPromptsYN: every command of a write operation asks
 // [y/N] before it sends anything, on this host and with --remote alike

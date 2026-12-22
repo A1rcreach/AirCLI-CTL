@@ -3,6 +3,7 @@
 package account
 
 import (
+	"fmt"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -50,24 +51,24 @@ func CheckRunAs(dir Directory, user, group string) error {
 		return err
 	}
 	if validate.ReservedUsers[user] {
-		return fault.New(fault.SafetyCheck, "user %s is reserved and cannot be a run-as identity", user)
+		return fault.User(fault.SafetyCheck, "err.detail.identity.user_reserved_run_identity", map[string]string{"user": fmt.Sprint(user)}, "user %s is reserved and cannot be a run-as identity", user)
 	}
 	if validate.PrivilegedGroups[group] {
-		return fault.New(fault.SafetyCheck, "group %s is privileged", group)
+		return fault.User(fault.SafetyCheck, "err.detail.identity.group_is_privileged", map[string]string{"group": fmt.Sprint(group)}, "group %s is privileged", group)
 	}
 	u, err := dir.User(user)
 	if err != nil {
-		return fault.New(fault.NotFound, "user %s does not exist", user)
+		return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "user", "name": fmt.Sprint(user)}, "user %s does not exist", user)
 	}
 	if u.UID == 0 || u.GID == 0 {
-		return fault.New(fault.SafetyCheck, "user %s has uid or primary gid 0", user)
+		return fault.User(fault.SafetyCheck, "err.detail.host.user_uid_primary_gid_0", map[string]string{"user": fmt.Sprint(user)}, "user %s has uid or primary gid 0", user)
 	}
 	g, err := dir.Group(group)
 	if err != nil {
-		return fault.New(fault.NotFound, "group %s does not exist", group)
+		return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "group", "name": fmt.Sprint(group)}, "group %s does not exist", group)
 	}
 	if g.GID == 0 {
-		return fault.New(fault.SafetyCheck, "group %s has gid 0", group)
+		return fault.User(fault.SafetyCheck, "err.detail.identity.group_has_gid_0", map[string]string{"group": fmt.Sprint(group)}, "group %s has gid 0", group)
 	}
 	groups, err := dir.GroupsOf(user)
 	if err != nil {
@@ -75,7 +76,7 @@ func CheckRunAs(dir Directory, user, group string) error {
 	}
 	for _, gn := range groups {
 		if validate.PrivilegedGroups[gn] {
-			return fault.New(fault.SafetyCheck, "user %s is a member of privileged group %s", user, gn)
+			return fault.User(fault.SafetyCheck, "err.detail.identity.user_member_privileged_group", map[string]string{"user": fmt.Sprint(user), "group": fmt.Sprint(gn)}, "user %s is a member of privileged group %s", user, gn)
 		}
 	}
 	return nil

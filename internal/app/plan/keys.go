@@ -64,13 +64,13 @@ func (k *Keys) Check(s api.Step) error {
 		return err
 	}
 	if validate.ReservedUsers[s.Target] {
-		return fault.New(fault.SafetyCheck, "keys of %s are not managed by AirCreach", s.Target)
+		return fault.User(fault.SafetyCheck, "err.detail.host.keys_managed_aircreach", map[string]string{"value": fmt.Sprint(s.Target)}, "keys of %s are not managed by AirCreach", s.Target)
 	}
 	switch s.Intent {
 	case api.IntentSSHKeysApply:
 		var p api.SSHKeysDelta
 		if err := decodeStrict(s.Payload, &p); err != nil {
-			return fmt.Errorf("ssh.keys.apply: %w", err)
+			return fault.User(fault.Invalid, "err.detail.plan.payload", nil, "ssh.keys.apply: %v", err)
 		}
 		for _, l := range p.Add {
 			if _, err := authkeys.ParseSingle(l); err != nil {
@@ -85,17 +85,17 @@ func (k *Keys) Check(s api.Step) error {
 	case api.IntentSSHKeysGenerate:
 		var p api.SSHKeysGenerate
 		if err := decodeStrict(s.Payload, &p); err != nil {
-			return fmt.Errorf("ssh.keys.generate: %w", err)
+			return fault.User(fault.Invalid, "err.detail.plan.payload", nil, "ssh.keys.generate: %v", err)
 		}
 		if err := validate.Label(p.File, "file"); err != nil || strings.ContainsAny(p.File, "/ ") || strings.HasPrefix(p.File, ".") {
-			return fmt.Errorf("ssh.keys.generate: %q is not a key file name", p.File)
+			return fault.User(fault.Invalid, "err.detail.plan.ssh_key_file", map[string]string{"file": p.File}, "ssh.keys.generate: %q is not a key file name", p.File)
 		}
 		if user, label, ok := strings.Cut(p.Comment, "@airctl-"); !ok || user != s.Target || validate.Label(label, "name") != nil {
-			return fmt.Errorf("ssh.keys.generate: comment %q is not %s@airctl-<name>", p.Comment, s.Target)
+			return fault.User(fault.Invalid, "err.detail.plan.ssh_key_comment", map[string]string{"comment": p.Comment, "user": s.Target}, "ssh.keys.generate: comment %q is not %s@airctl-<name>", p.Comment, s.Target)
 		}
 	default:
 		if len(s.Payload) > 0 || s.Expect != "" {
-			return fmt.Errorf("ssh.keys.cleanup carries no payload and no expect")
+			return fault.User(fault.Invalid, "err.detail.plan.ssh_cleanup_payload", nil, "ssh.keys.cleanup carries no payload and no expect")
 		}
 	}
 	return nil
@@ -105,13 +105,13 @@ func (k *Keys) Check(s api.Step) error {
 func (k *Keys) user(name string) (spi.User, error) {
 	u, err := k.Directory.User(name)
 	if err != nil {
-		return u, fault.New(fault.NotFound, "user %s does not exist", name)
+		return u, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "user", "name": fmt.Sprint(name)}, "user %s does not exist", name)
 	}
 	if u.UID == 0 || (u.UID < 1000 && name != k.OpsUser) {
-		return u, fault.New(fault.SafetyCheck, "keys of system account %s are not managed by AirCreach", name)
+		return u, fault.User(fault.SafetyCheck, "err.detail.host.keys_system_account_managed_aircreach", map[string]string{"account": fmt.Sprint(name)}, "keys of system account %s are not managed by AirCreach", name)
 	}
 	if u.Home == "" || !strings.HasPrefix(u.Home, "/") {
-		return u, fault.New(fault.SafetyCheck, "user %s has no absolute home directory", name)
+		return u, fault.User(fault.SafetyCheck, "err.detail.host.user_has_no_absolute_home_directory", map[string]string{"user": fmt.Sprint(name)}, "user %s has no absolute home directory", name)
 	}
 	return u, nil
 }
@@ -151,7 +151,7 @@ func (k *Keys) generate(ctx context.Context, op *journal.Op, user string, g api.
 	}
 	priv := path.Join(dir, g.File)
 	if ok, err := k.Files.Exists(priv); err != nil || ok {
-		return "", errors.Join(err, fault.New(fault.Conflict, "a key %s already exists", priv))
+		return "", errors.Join(err, fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "key", "name": fmt.Sprint(priv)}, "a key %s already exists", priv))
 	}
 	if err := op.Undo(ctx, journal.RemoveFile(priv), journal.RemoveFile(priv+".pub")); err != nil {
 		return "", err
@@ -176,7 +176,7 @@ func (k *Keys) apply(ctx context.Context, op *journal.Op, u spi.User, expect str
 		return err
 	}
 	if authkeys.Digest(content) != expect {
-		return fault.New(fault.Conflict, "authorized_keys of %s changed since it was read", u.Name)
+		return fault.User(fault.Conflict, "err.detail.plan.authorized_keys_changed_since_read", map[string]string{"value": fmt.Sprint(u.Name)}, "authorized_keys of %s changed since it was read", u.Name)
 	}
 	before := authkeys.ParseFile(content)
 	after := authkeys.ParseFile(content)
@@ -187,7 +187,7 @@ func (k *Keys) apply(ctx context.Context, op *journal.Op, u spi.User, expect str
 			return err
 		}
 		if after.Has(key.Fingerprint) {
-			return fault.New(fault.Conflict, "key %s is already in %s's authorized_keys", key.Fingerprint, u.Name)
+			return fault.User(fault.Conflict, "err.detail.host.key_already_s_authorized_keys", map[string]string{"key": fmt.Sprint(key.Fingerprint), "value": fmt.Sprint(u.Name)}, "key %s is already in %s's authorized_keys", key.Fingerprint, u.Name)
 		}
 		if err := after.Add(key); err != nil {
 			return err

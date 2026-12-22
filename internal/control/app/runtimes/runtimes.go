@@ -66,10 +66,10 @@ func (m *Module) start(c *module.Call) (any, error) {
 	}
 	st, ok := rs.Runtimes[p.Runtime]
 	if !ok {
-		return nil, api.Errorf(api.CodeNotFound, "runtime %q: the host agent has no such runtime", p.Runtime)
+		return nil, api.ErrorText(api.CodeNotFound, api.Detail("err.detail.runtime.missing", "runtime", fmt.Sprint(p.Runtime)), fmt.Sprintf("runtime %q: the host agent has no such runtime", p.Runtime))
 	}
 	if st.State != "stopped" {
-		return nil, api.Errorf(api.CodeConflict, "runtime %s is %s%s: only a stopped runtime can be started", p.Runtime, st.State, reason(st))
+		return nil, api.ErrorText(api.CodeConflict, api.Detail("err.detail.runtime.not_stopped", "runtime", fmt.Sprint(p.Runtime), "state", fmt.Sprint(st.State)), fmt.Sprintf("runtime %s is %s%s: only a stopped runtime can be started", p.Runtime, st.State, reason(st)))
 	}
 	ps, err := m.Planner.Apply(c, "runtime:"+p.Runtime, 0, api.Step{Intent: api.IntentRuntimeStart, Target: p.Runtime})
 	if err != nil {
@@ -78,14 +78,14 @@ func (m *Module) start(c *module.Call) (any, error) {
 	if m.Events != nil {
 		m.Events.Publish(c.Ctx, api.EventRuntimeStarted, p.Runtime, "")
 	}
-	return api.OpResult{OpID: ps.OpID, Message: p.Runtime + " started"}, nil
+	return api.OpResult{OpID: ps.OpID, Text: api.Result("result.runtime.started", "runtime", p.Runtime)}, nil
 }
 
 func reason(st api.RuntimeStatus) string {
-	if st.Reason == "" {
+	if st.Reason.Key == "" {
 		return ""
 	}
-	return fmt.Sprintf(" (%s)", st.Reason)
+	return fmt.Sprintf(" (%s)", st.Reason.Key)
 }
 
 func (m *Module) dockerInventory(c *module.Call) (any, error) {

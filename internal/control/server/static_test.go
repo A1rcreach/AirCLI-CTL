@@ -27,26 +27,30 @@ func TestStaticRules(t *testing.T) {
 	}{
 		{"GET", "/", html, 200, "console", "no-store"},
 		{"GET", "/", "", 200, "console", "no-store"},
-		{"GET", "/services/x", html, 200, "console", "no-store"},
+		{"GET", "/hosts/local/services/x", html, 200, "console", "no-store"},
 		{"GET", "/settings/ui?tab=1", html, 200, "console", "no-store"},
 		{"GET", "/index.html", "", 200, "console", "no-store"},
-		{"HEAD", "/services/x", html, 200, "", "no-store"},
-		{"GET", "/services/x", "application/json", 404, "not found", "no-store"},
-		{"GET", "/services/x", "", 404, "not found", "no-store"},
+		{"HEAD", "/hosts/local/services/x", html, 200, "", "no-store"},
+		{"GET", "/hosts/local/services/x", "application/json", 404, "err.detail.not_found", "no-store"},
+		{"GET", "/hosts/local/services/x", "", 404, "err.detail.not_found", "no-store"},
 		{"GET", "/assets/app-1a2b3c.js", "*/*", 200, "console.log(1)", "public, max-age=31536000, immutable"},
 		{"HEAD", "/assets/app-1a2b3c.js", "*/*", 200, "", "public, max-age=31536000, immutable"},
 		{"GET", "/assets/dir/x.css", html, 200, "body{}", "public, max-age=31536000, immutable"},
-		{"GET", "/assets/missing.js", html, 404, "not found", "no-store"},
-		{"GET", "/assets/dir", html, 404, "not found", "no-store"},
-		{"GET", "/plugin-assets/demo/index.html", html, 404, "not found", "no-store"},
+		{"GET", "/assets/missing.js", html, 404, "err.detail.not_found", "no-store"},
+		{"GET", "/assets/dir", html, 404, "err.detail.not_found", "no-store"},
+		{"GET", "/plugin-assets/demo/index.html", html, 404, "err.detail.not_found", "no-store"},
 		{"GET", "/favicon.ico", "*/*", 200, "icon", "no-cache"},
-		{"GET", "/api/nothing", html, 404, "not found", "no-store"},
-		{"GET", "/api/op/identity.whoami", html, 404, "not found", "no-store"},
+		{"GET", "/api/nothing", html, 404, "err.detail.http.unknown_http_op", "no-store"},
+		{"GET", "/api/op/identity.whoami", html, 404, "err.detail.http.unknown_http_op", "no-store"},
 		{"GET", "/../index.html", html, 200, "console", "no-store"},
-		{"DELETE", "/services/x", html, 404, "not found", "no-store"},
+		{"DELETE", "/hosts/local/services/x", html, 404, "err.detail.http.unknown_http_op", "no-store"},
 	}
 	for _, c := range cases {
-		w := do(s, c.method, c.path, "", map[string]string{"Accept": c.accept})
+		hdr := map[string]string{}
+		if c.accept != "" {
+			hdr["Accept"] = c.accept
+		}
+		w := do(s, c.method, c.path, "", hdr)
 		if w.Code != c.code || !strings.Contains(w.Body.String(), c.body) || w.Header().Get("Cache-Control") != c.cache {
 			t.Errorf("%s %s (Accept %q): %d %q cache %q", c.method, c.path, c.accept, w.Code, w.Body, w.Header().Get("Cache-Control"))
 		}

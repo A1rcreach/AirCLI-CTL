@@ -1,6 +1,7 @@
 package machine
 
 import (
+	"fmt"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -18,7 +19,7 @@ func CheckHostUserName(name, opsUser string) error {
 		return err
 	}
 	if validate.ReservedUsers[name] || validate.PrivilegedGroups[name] || name == opsUser {
-		return fault.New(fault.SafetyCheck, "user %s is reserved", name)
+		return fault.User(fault.SafetyCheck, "err.detail.host.user_is_reserved", map[string]string{"user": fmt.Sprint(name)}, "user %s is reserved", name)
 	}
 	return nil
 }
@@ -30,7 +31,7 @@ func CheckHostGroupName(name, opsGroup string) error {
 		return err
 	}
 	if validate.PrivilegedGroups[name] || validate.ReservedUsers[name] || name == opsGroup {
-		return fault.New(fault.SafetyCheck, "group %s is reserved or privileged", name)
+		return fault.User(fault.SafetyCheck, "err.detail.host.group_is_reserved_or_privileged", map[string]string{"group": fmt.Sprint(name)}, "group %s is reserved or privileged", name)
 	}
 	return nil
 }
@@ -53,7 +54,7 @@ func LoginUser(u account.User) bool { return u.UID >= 1000 && u.UID < 60000 }
 // uid, no login shell, primary group of its own name).
 func RemovableUser(u account.User, primary account.Group) error {
 	if u.UID == 0 || u.GID == 0 {
-		return fault.New(fault.SafetyCheck, "user %s has uid or primary gid 0", u.Name)
+		return fault.User(fault.SafetyCheck, "err.detail.host.user_uid_primary_gid_0", map[string]string{"user": fmt.Sprint(u.Name)}, "user %s has uid or primary gid 0", u.Name)
 	}
 	if LoginUser(u) {
 		return nil
@@ -61,7 +62,7 @@ func RemovableUser(u account.User, primary account.Group) error {
 	if u.UID < 1000 && u.Shell == validate.NoLoginShell && primary.Name == u.Name && primary.GID == u.GID {
 		return nil
 	}
-	return fault.New(fault.SafetyCheck, "user %s (uid %d) is a system account", u.Name, u.UID)
+	return fault.User(fault.SafetyCheck, "err.detail.host.user_uid_is_a_system_account", map[string]string{"user": fmt.Sprint(u.Name), "uid": fmt.Sprint(u.UID)}, "user %s (uid %d) is a system account", u.Name, u.UID)
 }
 
 // CheckCreatedUser verifies a user right after it was created as kind:
@@ -69,14 +70,14 @@ func RemovableUser(u account.User, primary account.Group) error {
 func CheckCreatedUser(u account.User, kind string, groups []string) error {
 	if kind == validate.KindSystem {
 		if u.UID == 0 || u.UID >= 1000 || u.Shell != validate.NoLoginShell {
-			return fault.New(fault.SafetyCheck, "created service account %s has uid %d shell %s", u.Name, u.UID, u.Shell)
+			return fault.User(fault.SafetyCheck, "err.detail.host.created_service_account_has_uid_shell", map[string]string{"account": fmt.Sprint(u.Name), "uid": fmt.Sprint(u.UID), "shell": fmt.Sprint(u.Shell)}, "created service account %s has uid %d shell %s", u.Name, u.UID, u.Shell)
 		}
 	} else if !LoginUser(u) || u.Shell != validate.LoginShell {
-		return fault.New(fault.SafetyCheck, "created user %s has uid %d shell %s", u.Name, u.UID, u.Shell)
+		return fault.User(fault.SafetyCheck, "err.detail.host.created_user_has_uid_shell", map[string]string{"user": fmt.Sprint(u.Name), "uid": fmt.Sprint(u.UID), "shell": fmt.Sprint(u.Shell)}, "created user %s has uid %d shell %s", u.Name, u.UID, u.Shell)
 	}
 	for _, g := range groups {
 		if validate.PrivilegedGroups[g] {
-			return fault.New(fault.SafetyCheck, "created user %s landed in privileged group %s", u.Name, g)
+			return fault.User(fault.SafetyCheck, "err.detail.host.created_user_landed_in_privileged_group", map[string]string{"user": fmt.Sprint(u.Name), "group": fmt.Sprint(g)}, "created user %s landed in privileged group %s", u.Name, g)
 		}
 	}
 	return nil

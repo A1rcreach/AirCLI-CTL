@@ -11,6 +11,7 @@ package sshkey
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -107,7 +108,7 @@ func (m *Module) target(ctx context.Context, name string) error {
 		return err
 	}
 	if validate.ReservedUsers[name] {
-		return fault.New(fault.Denied, "keys of %s are not managed by AirCreach", name)
+		return fault.User(fault.Denied, "err.detail.host.keys_managed_aircreach", map[string]string{"value": fmt.Sprint(name)}, "keys of %s are not managed by AirCreach", name)
 	}
 	acc, err := m.Machine.Accounts(ctx)
 	if err != nil {
@@ -122,14 +123,14 @@ func (m *Module) target(ctx context.Context, name string) error {
 			continue
 		}
 		if u.UID == 0 || (u.UID < 1000 && name != h.OpsUser) {
-			return fault.New(fault.Denied, "keys of system account %s are not managed by AirCreach", name)
+			return fault.User(fault.Denied, "err.detail.host.keys_system_account_managed_aircreach", map[string]string{"account": fmt.Sprint(name)}, "keys of system account %s are not managed by AirCreach", name)
 		}
 		if !strings.HasPrefix(u.Home, "/") {
-			return fault.New(fault.SafetyCheck, "user %s has no absolute home directory", name)
+			return fault.User(fault.SafetyCheck, "err.detail.host.user_has_no_absolute_home_directory", map[string]string{"user": fmt.Sprint(name)}, "user %s has no absolute home directory", name)
 		}
 		return nil
 	}
-	return fault.New(fault.NotFound, "user %s does not exist", name)
+	return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "user", "name": fmt.Sprint(name)}, "user %s does not exist", name)
 }
 
 // live is a user's authorized_keys as the host agent read it.
@@ -224,7 +225,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 		name = c.Caller.Host
 	}
 	if name == "" {
-		return nil, fault.New(fault.Invalid, "%s is bound to no host account: name the user", c.Caller.User)
+		return nil, fault.User(fault.Invalid, "err.detail.host.bound_host_account_name_user", map[string]string{"name": fmt.Sprint(c.Caller.User)}, "%s is bound to no host account: name the user", c.Caller.User)
 	}
 	if err := m.target(c.Ctx, name); err != nil {
 		return nil, err
@@ -240,7 +241,7 @@ func (m *Module) managedKey(ctx context.Context, user, fp string) (port.SSHKey, 
 	var k port.SSHKey
 	err := m.Store.Read(ctx, func(tx Repo) error { var err error; k, err = tx.GetKey(user, fp); return err })
 	if errors.Is(err, fault.NotFound) {
-		return k, fault.New(fault.Denied, "key %s of %s was not added through AirCreach (external keys are read-only)", fp, user)
+		return k, fault.User(fault.Denied, "err.detail.host.key_added_through_aircreach_external_keys", map[string]string{"key": fmt.Sprint(fp), "value": fmt.Sprint(user)}, "key %s of %s was not added through AirCreach (external keys are read-only)", fp, user)
 	}
 	return k, err
 }

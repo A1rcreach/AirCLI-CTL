@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path"
 	"strings"
@@ -80,7 +81,7 @@ func (m *Module) start(c *module.Call) (any, error) {
 	p := c.Params.(*api.ExtCall)
 	d, ok := api.Extension(p.Runtime, p.Name)
 	if !ok || !d.Long {
-		return nil, fault.New(fault.Invalid, "%s has no long task %q", p.Runtime, p.Name)
+		return nil, fault.User(fault.Invalid, "err.detail.host.has_no_long_task", map[string]string{"name": fmt.Sprint(p.Runtime), "task": fmt.Sprint(p.Name)}, "%s has no long task %q", p.Runtime, p.Name)
 	}
 	if err := module.ExtParams(d, p.Params); err != nil {
 		return nil, err
@@ -90,17 +91,20 @@ func (m *Module) start(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if _, ok := b.(spi.Extension); !ok {
-		return nil, fault.New(fault.Unsupported, "runtime %s has no extensions", p.Runtime)
+		return nil, fault.User(fault.Unsupported, "err.detail.host.runtime_has_no_extensions", map[string]string{"runtime": fmt.Sprint(p.Runtime)}, "runtime %s has no extensions", p.Runtime)
 	}
 	if st := b.Probe(c.Ctx); st.State != spi.RuntimeReady {
-		return nil, fault.New(fault.Unsupported, "runtime %s is %s: %s", p.Runtime, st.State, st.Reason)
+		if st.Reason.Key != "" {
+			return nil, fault.User(fault.Unsupported, st.Reason.Key, st.Reason.Args, "runtime %s is %s: %s", p.Runtime, st.State, st.Reason.Key)
+		}
+		return nil, fault.User(fault.Unsupported, "err.detail.host.runtime_is", map[string]string{"runtime": fmt.Sprint(p.Runtime), "value": fmt.Sprint(st.State)}, "runtime %s is %s", p.Runtime, st.State)
 	}
 	if cr := p.Credential; cr != nil {
 		if err := secretref.ValidName(cr.Name); err != nil || cr.Version < 1 {
-			return nil, fault.New(fault.Invalid, "credential %q version %d", cr.Name, cr.Version)
+			return nil, fault.User(fault.Invalid, "err.detail.host.credential_version", map[string]string{"credential": fmt.Sprint(cr.Name), "version": fmt.Sprint(cr.Version)}, "credential %q version %d", cr.Name, cr.Version)
 		}
 		if ok, err := m.Files.Exists(m.credPath(*cr)); err != nil || !ok {
-			return nil, fault.New(fault.NotFound, "secret %s version %d is not on this machine", cr.Name, cr.Version)
+			return nil, fault.User(fault.NotFound, "err.detail.secret.secret_version_machine", map[string]string{"secret": fmt.Sprint(cr.Name), "version": fmt.Sprint(cr.Version)}, "secret %s version %d is not on this machine", cr.Name, cr.Version)
 		}
 	}
 	subject := p.Runtime + " " + p.Name
@@ -135,7 +139,7 @@ func (m *Module) start(c *module.Call) (any, error) {
 		return nil, op.Abort(c.Ctx, err)
 	}
 	id := op.ID()
-	return module.Receipt{Result: api.OpResult{OpID: id, Message: subject + " started; its log: runtime.ext.task " + id},
+	return module.Receipt{Result: api.OpResult{OpID: id, Text: api.Result("result.task.started", "subject", subject, "id", id)},
 		Then: module.Keep(promise, string(api.OpExtStart), func(ctx context.Context) { m.run(ctx, id, *p) })}, nil
 }
 
@@ -187,7 +191,7 @@ func (m *Module) perform(ctx context.Context, id string, p api.ExtCall) error {
 	}
 	x, ok := b.(spi.Extension)
 	if !ok {
-		return fault.New(fault.Unsupported, "runtime %s has no extensions", p.Runtime)
+		return fault.User(fault.Unsupported, "err.detail.host.runtime_has_no_extensions", map[string]string{"runtime": fmt.Sprint(p.Runtime)}, "runtime %s has no extensions", p.Runtime)
 	}
 	return x.ExtLong(ctx, p.Name, p.Params, secret, progress)
 }
@@ -200,7 +204,7 @@ func (m *Module) read(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if ok, err := m.Files.Exists(m.taskDir(id)); err != nil || !ok {
-		return nil, fault.New(fault.NotFound, "no task %s", id)
+		return nil, fault.User(fault.NotFound, "err.detail.host.no_task", map[string]string{"task": fmt.Sprint(id)}, "no task %s", id)
 	}
 	log, _, err := m.Files.ReadFile(m.logPath(id), MaxLog+1)
 	if err != nil && !errors.Is(err, fault.NotFound) && !errors.Is(err, os.ErrNotExist) {

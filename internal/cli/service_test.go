@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 )
 
 // The service list's OBJECT is the object's one spelling
@@ -13,7 +14,7 @@ import (
 // project, never an empty container name.
 func TestServiceListObject(t *testing.T) {
 	var out bytes.Buffer
-	e := &env{out: &out}
+	e := &env{out: &out, cat: i18n.For("en")}
 	e.renderServices([]api.ServiceInfo{
 		{Name: "web", Origin: "managed", Ref: api.RuntimeRef{Kind: "systemd", Systemd: &api.SystemdRef{Unit: "airctl-web.service"}}},
 		{Name: "cache", Origin: "managed", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "cache", ID: strings.Repeat("a", 64)}}},
@@ -38,7 +39,7 @@ func TestServiceListObject(t *testing.T) {
 // default can move off the builtin root.
 func TestRootsTableFlags(t *testing.T) {
 	var out bytes.Buffer
-	e := &env{out: &out}
+	e := &env{out: &out, cat: i18n.For("en")}
 	e.rootsTable([]api.ServiceRoot{
 		{Name: "services", Path: "/aircreach/services", Pattern: "{service}", Mode: "managed", Builtin: true},
 		{Name: "server", Path: "/aircreach/server", Pattern: "{service}", Mode: "managed", Default: true},

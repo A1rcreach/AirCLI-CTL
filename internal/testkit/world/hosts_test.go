@@ -21,18 +21,21 @@ func hostStep(intent api.Intent, target string, payload any) api.Step {
 // sharing its plan.
 func TestHostPlanFloor(t *testing.T) {
 	w := New(t)
-	for i, steps := range [][]api.Step{
-		{hostStep(api.IntentHostUserEnsure, "root", api.HostUser{Kind: "human"})},
-		{hostStep(api.IntentHostUserEnsure, "carol", api.HostUser{Kind: "admin"})},
-		{hostStep(api.IntentHostUserEnsure, "carol", api.HostUser{Kind: "system", Shell: "/bin/bash"})},
-		{hostStep(api.IntentHostUserRemove, "ops", nil)},
-		{hostStep(api.IntentHostGroupEnsure, "docker", nil)},
-		{hostStep(api.IntentHostGroupMember, "docker", api.HostMember{User: "alice", Present: true})},
-		{hostStep(api.IntentHostSudoersPut, "root", api.HostSudoers{Present: true})},
-		{hostStep(api.IntentHostGroupEnsure, "crew", nil), hostStep(api.IntentHostGroupRemove, "crew", nil)},
+	for i, c := range []struct {
+		steps []api.Step
+		code  api.Code
+	}{
+		{[]api.Step{hostStep(api.IntentHostUserEnsure, "root", api.HostUser{Kind: "human"})}, api.CodeSafetyCheck},
+		{[]api.Step{hostStep(api.IntentHostUserEnsure, "carol", api.HostUser{Kind: "admin"})}, api.CodeInvalid},
+		{[]api.Step{hostStep(api.IntentHostUserEnsure, "carol", api.HostUser{Kind: "system", Shell: "/bin/bash"})}, api.CodeInvalid},
+		{[]api.Step{hostStep(api.IntentHostUserRemove, "ops", nil)}, api.CodeSafetyCheck},
+		{[]api.Step{hostStep(api.IntentHostGroupEnsure, "docker", nil)}, api.CodeSafetyCheck},
+		{[]api.Step{hostStep(api.IntentHostGroupMember, "docker", api.HostMember{User: "alice", Present: true})}, api.CodeSafetyCheck},
+		{[]api.Step{hostStep(api.IntentHostSudoersPut, "root", api.HostSudoers{Present: true})}, api.CodeSafetyCheck},
+		{[]api.Step{hostStep(api.IntentHostGroupEnsure, "crew", nil), hostStep(api.IntentHostGroupRemove, "crew", nil)}, api.CodeSafetyCheck},
 	} {
-		if got := Code(w.Daemon(api.OpPlanApply, unitPlan("ctl:host-floor", steps...), nil)); got != api.CodeSafetyCheck {
-			t.Errorf("case %d: %s, want %s", i, got, api.CodeSafetyCheck)
+		if got := Code(w.Daemon(api.OpPlanApply, unitPlan("ctl:host-floor", c.steps...), nil)); got != c.code {
+			t.Errorf("case %d: %s, want %s", i, got, c.code)
 		}
 	}
 }

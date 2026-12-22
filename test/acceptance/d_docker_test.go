@@ -82,7 +82,7 @@ func dockerReady(t *testing.T) {
 	}
 	var st api.RuntimeStatus
 	waitOr(t, "docker ready", func() bool { st = dockerRuntime(t); return st.State == "ready" },
-		func() string { return st.State + ": " + st.Reason })
+		func() string { return st.State + ": " + st.Reason.Key })
 }
 
 // serviceInfo is a service's status as adm1 sees it.
@@ -107,7 +107,7 @@ func TestD_DockerRuntime(t *testing.T) {
 		t.Fatalf("no docker: %+v", st)
 	}
 	dockerUp(t)
-	if st := dockerRuntime(t); st.State != "stopped" || !strings.Contains(st.Reason, "docker.service is inactive") {
+	if st := dockerRuntime(t); st.State != "stopped" || st.Reason.Key != "err.detail.docker.unit_state" {
 		t.Fatalf("stopped docker: %+v", st)
 	}
 	deny(t, api.CodeDenied, "bob", "runtime", "start", "docker", "--yes")
@@ -147,24 +147,24 @@ func TestD_DockerRuntime(t *testing.T) {
 	var st api.RuntimeStatus
 	waitOr(t, "docker unreachable (denied)", func() bool {
 		st = dockerRuntime(t)
-		return st.State == "unreachable" && strings.Contains(st.Reason, "authorization")
+		return st.State == "unreachable" && st.Reason.Key == "err.detail.docker.unreachable" && strings.Contains(st.Reason.Args["detail"], "authorization")
 	},
-		func() string { return st.State + ": " + st.Reason })
+		func() string { return st.State + ": " + st.Reason.Key })
 	dockerArgs(t, "--api 1.40 --min 1.24")
 	if _, err := units(t).Restart(ctx, "docker.service"); err != nil {
 		t.Fatal(err)
 	}
 	waitOr(t, "docker unreachable (old)", func() bool {
 		st = dockerRuntime(t)
-		return st.State == "unreachable" && strings.Contains(st.Reason, "older than")
+		return st.State == "unreachable" && st.Reason.Key == "err.detail.docker.unreachable" && strings.Contains(st.Reason.Args["detail"], "older than")
 	},
-		func() string { return st.State + ": " + st.Reason })
+		func() string { return st.State + ": " + st.Reason.Key })
 	dockerArgs(t, "")
 	if _, err := units(t).Restart(ctx, "docker.service"); err != nil {
 		t.Fatal(err)
 	}
 	waitOr(t, "docker ready again", func() bool { st = dockerRuntime(t); return st.State == "ready" },
-		func() string { return st.State + ": " + st.Reason })
+		func() string { return st.State + ": " + st.Reason.Key })
 }
 
 // D-3: a container adopted as a service (a dry run that records

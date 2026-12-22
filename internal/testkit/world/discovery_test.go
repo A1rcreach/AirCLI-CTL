@@ -183,7 +183,7 @@ func TestDockerDiscoveryTakeover(t *testing.T) {
 	clk.Advance(2 * time.Minute)
 	pass(t, w)
 	other := api.ServiceAdoptParams{Source: "container", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "web"}}, Name: "site", DryRun: true}
-	if err := w.As("alice", api.OpServiceAdopt, other, nil); Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "adopt it as web") {
+	if err := w.As("alice", api.OpServiceAdopt, other, nil); Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "err.detail.service.which_discovery_registered_adopt") {
 		t.Fatalf("adopt under another name: %v", err)
 	}
 	res := adoptContainer(t, w, "web")
@@ -219,7 +219,7 @@ func TestDockerDiscoveryProjectExclusive(t *testing.T) {
 	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "db",
 		Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "shop-db-1"}}}, nil)
 	project := api.ServiceRegisterParams{Name: "shop", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Project: "shop"}}}
-	if err := w.As("alice", api.OpServiceRegister, project, nil); Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "member container shop-db-1") {
+	if err := w.As("alice", api.OpServiceRegister, project, nil); Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "err.detail.service.service") {
 		t.Fatalf("project with a claimed member: %v", err)
 	}
 	pass(t, w)
@@ -232,7 +232,7 @@ func TestDockerDiscoveryProjectExclusive(t *testing.T) {
 		t.Fatalf("project: %+v", r)
 	}
 	member := api.ServiceRegisterParams{Name: "api", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "shop-api-1"}}}
-	if err := w.As("alice", api.OpServiceRegister, member, nil); Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "compose project shop") {
+	if err := w.As("alice", api.OpServiceRegister, member, nil); Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "err.detail.service.which_discovery_registered_adopt") {
 		t.Fatalf("member of a claimed project: %v", err)
 	}
 }

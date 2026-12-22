@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -48,26 +49,26 @@ func (q Query) Normalize(now int64) (Query, error) {
 		q.Until = now
 	}
 	if q.Last < 0 {
-		return q, fault.New(fault.Invalid, "last must not be negative")
+		return q, fault.User(fault.Invalid, "err.detail.service.last_must_not_be_negative", nil, "last must not be negative")
 	}
 	if q.Since == 0 {
 		q.Since = q.Until - cmp.Or(int64(q.Last)*1000, DefaultRange)
 	}
 	if q.Since > q.Until || q.Until-q.Since > MaxRange {
-		return q, fault.New(fault.Invalid, "range must run forward and span at most %d days", MaxRetention)
+		return q, fault.User(fault.Invalid, "err.detail.service.range_run_forward_span_most_days", map[string]string{"most": fmt.Sprint(MaxRetention)}, "range must run forward and span at most %d days", MaxRetention)
 	}
 	if q.Step < 0 {
-		return q, fault.New(fault.Invalid, "step must not be negative")
+		return q, fault.User(fault.Invalid, "err.detail.service.step_must_not_be_negative", nil, "step must not be negative")
 	}
 	if q.Agg == "" {
 		q.Agg = AggAvg
 	}
 	if !slices.Contains(Aggs, q.Agg) {
-		return q, fault.New(fault.Invalid, "unknown aggregation %q", q.Agg)
+		return q, fault.User(fault.Invalid, "err.detail.service.unknown_aggregation", map[string]string{"aggregation": fmt.Sprint(q.Agg)}, "unknown aggregation %q", q.Agg)
 	}
 	for _, m := range q.Metrics {
 		if _, ok := Desc(m); !ok {
-			return q, fault.New(fault.Invalid, "unknown metric %q", m)
+			return q, fault.User(fault.Invalid, "err.detail.service.unknown_metric", map[string]string{"metric": fmt.Sprint(m)}, "unknown metric %q", m)
 		}
 	}
 	return q, nil

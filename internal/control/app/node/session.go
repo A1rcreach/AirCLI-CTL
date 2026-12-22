@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -15,7 +16,7 @@ import (
 // TLS is authorization; these ops stay Internal on the public table.
 func (m *Module) SessionCall(ctx context.Context, nodeID string, op api.Op, params any) (any, error) {
 	if nodeID == "" {
-		return nil, fault.New(fault.Denied, "node identity required")
+		return nil, fault.User(fault.Denied, "err.detail.node.identity_required", nil, "node identity required")
 	}
 	switch op {
 	case api.OpNodeHeartbeat:
@@ -41,7 +42,7 @@ func (m *Module) SessionCall(ctx context.Context, nodeID string, op api.Op, para
 	case api.OpNodeJoin:
 		return m.join(&module.Call{Ctx: ctx, Params: params})
 	default:
-		return nil, fault.New(fault.Denied, "op %s not allowed on node session", op)
+		return nil, fault.User(fault.Denied, "err.detail.node.op_not_allowed_on_node_session", map[string]string{"op": fmt.Sprint(op)}, "op %s not allowed on node session", op)
 	}
 }
 
@@ -63,13 +64,13 @@ func (m *Module) heartbeat(c *module.Call) (any, error) {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.NotFound, "node %s not found", p.NodeID)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "node", "name": fmt.Sprint(p.NodeID)}, "node %s not found", p.NodeID)
 		}
 		if n.Status == dn.StatusRevoked {
-			return fault.New(fault.Denied, "node revoked")
+			return fault.User(fault.Denied, "err.detail.node.revoked", nil, "node revoked")
 		}
 		if len(p.Capabilities) > dn.MaxCapabilities {
-			return fault.New(fault.Invalid, "too many capabilities")
+			return fault.User(fault.Invalid, "err.detail.node.too_many_capabilities", nil, "too many capabilities")
 		}
 		dn.HeartbeatAdvance(&n, now, st.OfflineSec)
 		n.AppliedGen = p.AppliedGen
@@ -197,7 +198,7 @@ func (m *Module) workReport(c *module.Call) (any, error) {
 	now := m.now()
 	jobID, kind, _ := parseWorkID(p.WorkID)
 	if jobID == "" || kind == "" {
-		return nil, fault.New(fault.Invalid, "invalid work_id")
+		return nil, fault.User(fault.Invalid, "err.detail.node.invalid_work_id", nil, "invalid work_id")
 	}
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
 		if _, err := m.requireHub(r); err != nil {
@@ -208,7 +209,7 @@ func (m *Module) workReport(c *module.Call) (any, error) {
 			return err
 		}
 		if !ok || n.Status == dn.StatusRevoked {
-			return fault.New(fault.Denied, "node not admitted")
+			return fault.User(fault.Denied, "err.detail.node.not_admitted", nil, "node not admitted")
 		}
 		switch kind {
 		case "extract":
@@ -219,14 +220,14 @@ func (m *Module) workReport(c *module.Call) (any, error) {
 			} else if ok {
 				return m.onSyncApplyReport(r, job, p, now)
 			}
-			return fault.New(fault.NotFound, "job %s not found", jobID)
+			return fault.User(fault.NotFound, "err.detail.node.job_not_found", map[string]string{"job": fmt.Sprint(jobID)}, "job %s not found", jobID)
 		case "confirm":
 			job, ok, err := r.RestoreGet(jobID)
 			if err != nil {
 				return err
 			}
 			if !ok {
-				return fault.New(fault.NotFound, "restore %s not found", jobID)
+				return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "restore", "name": fmt.Sprint(jobID)}, "restore %s not found", jobID)
 			}
 			return m.onRestoreConfirmReport(r, job, p, now)
 		case "abort":
@@ -235,11 +236,11 @@ func (m *Module) workReport(c *module.Call) (any, error) {
 				return err
 			}
 			if !ok {
-				return fault.New(fault.NotFound, "restore %s not found", jobID)
+				return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "restore", "name": fmt.Sprint(jobID)}, "restore %s not found", jobID)
 			}
 			return m.onRestoreAbortReport(r, job, p, now)
 		default:
-			return fault.New(fault.Invalid, "unknown work kind %s", kind)
+			return fault.User(fault.Invalid, "err.detail.node.unknown_work_kind", map[string]string{"kind": fmt.Sprint(kind)}, "unknown work kind %s", kind)
 		}
 	})
 	if err != nil {

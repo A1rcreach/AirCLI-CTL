@@ -1,6 +1,6 @@
 package machine
 
-import "fmt"
+import "strconv"
 
 // Phase is the runtime-independent phase of a service object.
 type Phase string
@@ -18,6 +18,17 @@ const (
 	PhaseUnknown  Phase = "unknown"  // the runtime is unreachable or the observation failed
 )
 
+func phaseReason(key string, kv ...string) Reason {
+	r := Reason{Key: key}
+	if len(kv) > 0 {
+		r.Args = make(map[string]string, len(kv)/2)
+		for i := 0; i+1 < len(kv); i += 2 {
+			r.Args[kv[i]] = kv[i+1]
+		}
+	}
+	return r
+}
+
 // SystemdState is what the phase of a unit depends on.
 type SystemdState struct {
 	LoadState, LoadError, ActiveState string
@@ -25,31 +36,31 @@ type SystemdState struct {
 
 // SystemdPhase maps a unit's states to its phase and, where the phase
 // alone does not say it, the reason.
-func SystemdPhase(s SystemdState) (Phase, string) {
+func SystemdPhase(s SystemdState) (Phase, Reason) {
 	switch s.LoadState {
 	case "not-found", "":
-		return PhaseAbsent, ""
+		return PhaseAbsent, Reason{}
 	case "masked":
-		return PhaseStopped, "masked"
+		return PhaseStopped, phaseReason("err.detail.systemd.masked")
 	case "error", "bad-setting":
 		if s.LoadError != "" {
-			return PhaseFailed, s.LoadError
+			return PhaseFailed, phaseReason("err.detail.systemd.load_error", "detail", s.LoadError)
 		}
-		return PhaseFailed, "unit failed to load (" + s.LoadState + ")"
+		return PhaseFailed, phaseReason("err.detail.systemd.load_failed", "state", s.LoadState)
 	}
 	switch s.ActiveState {
 	case "active", "reloading", "refreshing":
-		return PhaseRunning, ""
+		return PhaseRunning, Reason{}
 	case "activating":
-		return PhaseStarting, ""
+		return PhaseStarting, Reason{}
 	case "deactivating":
-		return PhaseStopping, ""
+		return PhaseStopping, Reason{}
 	case "inactive", "maintenance":
-		return PhaseStopped, ""
+		return PhaseStopped, Reason{}
 	case "failed":
-		return PhaseFailed, ""
+		return PhaseFailed, Reason{}
 	}
-	return PhaseUnknown, "unknown unit state " + s.ActiveState
+	return PhaseUnknown, phaseReason("err.detail.systemd.unknown_state", "state", s.ActiveState)
 }
 
 // DockerState is what the phase of a container depends on.
@@ -61,33 +72,33 @@ type DockerState struct {
 
 // DockerPhase maps a container's states to its phase and, where the
 // phase alone does not say it, the reason.
-func DockerPhase(s DockerState) (Phase, string) {
+func DockerPhase(s DockerState) (Phase, Reason) {
 	switch s.Status {
 	case "created":
-		return PhaseStopped, "created, never started"
+		return PhaseStopped, phaseReason("err.detail.docker.created")
 	case "running":
 		switch s.Health {
 		case "starting":
-			return PhaseStarting, "health check starting"
+			return PhaseStarting, phaseReason("err.detail.docker.health_starting")
 		case "unhealthy":
-			return PhaseDegraded, "health check failing"
+			return PhaseDegraded, phaseReason("err.detail.docker.health_failing")
 		}
-		return PhaseRunning, ""
+		return PhaseRunning, Reason{}
 	case "paused":
-		return PhasePaused, ""
+		return PhasePaused, Reason{}
 	case "restarting":
-		return PhaseStarting, "restarting (restart policy)"
+		return PhaseStarting, phaseReason("err.detail.docker.restarting")
 	case "removing":
-		return PhaseStopping, "being removed"
+		return PhaseStopping, phaseReason("err.detail.docker.removing")
 	case "exited":
 		if s.ExitCode != 0 {
-			return PhaseFailed, fmt.Sprintf("exited with code %d", s.ExitCode)
+			return PhaseFailed, phaseReason("err.detail.docker.exited", "code", strconv.Itoa(s.ExitCode))
 		}
-		return PhaseStopped, ""
+		return PhaseStopped, Reason{}
 	case "dead":
-		return PhaseFailed, "dead (the engine could not remove or stop it)"
+		return PhaseFailed, phaseReason("err.detail.docker.dead")
 	}
-	return PhaseUnknown, "unknown container state " + s.Status
+	return PhaseUnknown, phaseReason("err.detail.docker.unknown_state", "state", s.Status)
 }
 
 // ComposePhase maps a compose project's containers to its phase: every
@@ -97,7 +108,7 @@ func DockerPhase(s DockerState) (Phase, string) {
 // A member that exited normally (code 0: an init or migration job that
 // finished) does not count while another member is left: it neither
 // degrades the project nor keeps it from running.
-func ComposePhase(ms []DockerState) (Phase, string) {
+func ComposePhase(ms []DockerState) (Phase, Reason) {
 	var left []DockerState
 	for _, m := range ms {
 		if m.Status != "exited" || m.ExitCode != 0 {
@@ -105,11 +116,11 @@ func ComposePhase(ms []DockerState) (Phase, string) {
 		}
 	}
 	if len(left) == 0 && len(ms) > 0 {
-		return PhaseStopped, ""
+		return PhaseStopped, Reason{}
 	}
 	ms = left
 	running, starting, degraded := 0, 0, 0
-	failed := ""
+	failed := Reason{}
 	for _, m := range ms {
 		ph, why := DockerPhase(m)
 		switch ph {
@@ -121,24 +132,24 @@ func ComposePhase(ms []DockerState) (Phase, string) {
 			running++
 			degraded++
 		case PhaseFailed:
-			if failed == "" {
+			if failed.Key == "" {
 				failed = why
 			}
 		}
 	}
 	switch {
 	case len(ms) == 0:
-		return PhaseAbsent, ""
+		return PhaseAbsent, Reason{}
 	case running == len(ms) && degraded == 0:
-		return PhaseRunning, ""
-	case starting > 0 && failed == "":
-		return PhaseStarting, fmt.Sprintf("%d of %d containers starting", starting, len(ms))
+		return PhaseRunning, Reason{}
+	case starting > 0 && failed.Key == "":
+		return PhaseStarting, phaseReason("err.detail.docker.compose_starting", "starting", strconv.Itoa(starting), "total", strconv.Itoa(len(ms)))
 	case running > 0:
-		return PhaseDegraded, fmt.Sprintf("%d of %d containers running, %d unhealthy", running, len(ms), degraded)
-	case failed != "":
-		return PhaseFailed, "a container " + failed
+		return PhaseDegraded, phaseReason("err.detail.docker.compose_degraded", "running", strconv.Itoa(running), "total", strconv.Itoa(len(ms)), "unhealthy", strconv.Itoa(degraded))
+	case failed.Key != "":
+		return PhaseFailed, failed
 	}
-	return PhaseStopped, ""
+	return PhaseStopped, Reason{}
 }
 
 // KubeState is what the phase of a workload depends on: what its spec
@@ -158,24 +169,24 @@ type KubeState struct {
 // reason, the only way a StatefulSet or DaemonSet fails), a spec the
 // controller has not seen or no ready pod yet starting, every pod ready
 // and updated running, else degraded.
-func KubePhase(s KubeState) (Phase, string) {
+func KubePhase(s KubeState) (Phase, Reason) {
 	switch {
 	case s.Replicas == 0 && s.DaemonSet:
-		return PhaseStopped, "no node matches the host agent set"
+		return PhaseStopped, phaseReason("err.detail.kube.no_matching_node")
 	case s.Replicas == 0 && s.Ready > 0:
-		return PhaseStopping, fmt.Sprintf("%d pods still ready", s.Ready)
+		return PhaseStopping, phaseReason("err.detail.kube.pods_still_ready", "ready", strconv.Itoa(s.Ready))
 	case s.Replicas == 0:
-		return PhaseStopped, "scaled to zero"
+		return PhaseStopped, phaseReason("err.detail.kube.scaled_to_zero")
 	case s.CrashLoop != "":
-		return PhaseFailed, "pod " + s.CrashLoop + " is in CrashLoopBackOff"
+		return PhaseFailed, phaseReason("err.detail.kube.crash_loop", "pod", s.CrashLoop)
 	case s.Observed < s.Generation:
-		return PhaseStarting, "rollout not yet seen by its controller"
+		return PhaseStarting, phaseReason("err.detail.kube.rollout_unseen")
 	case s.Ready >= s.Replicas && s.Updated >= s.Replicas:
-		return PhaseRunning, ""
+		return PhaseRunning, Reason{}
 	case s.Ready == 0:
-		return PhaseStarting, fmt.Sprintf("0/%d pods ready", s.Replicas)
+		return PhaseStarting, phaseReason("err.detail.kube.pods_ready_none", "replicas", strconv.Itoa(s.Replicas))
 	}
-	return PhaseDegraded, fmt.Sprintf("%d/%d pods ready, %d updated", s.Ready, s.Replicas, s.Updated)
+	return PhaseDegraded, phaseReason("err.detail.kube.pods_ready", "ready", strconv.Itoa(s.Ready), "replicas", strconv.Itoa(s.Replicas), "updated", strconv.Itoa(s.Updated))
 }
 
 // Allows reports whether action may run in phase p: start from stopped

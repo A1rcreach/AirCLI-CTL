@@ -42,7 +42,7 @@ func (c *Credentials) Intents() []api.Intent { return []api.Intent{api.IntentCre
 func credTarget(t string) (owner, name string, err error) {
 	owner, name, ok := strings.Cut(t, "/")
 	if !ok || !credPart.MatchString(owner) || !credPart.MatchString(name) {
-		return "", "", fmt.Errorf("cred.seal: target must be <owner>/<name> (lower-case letters, digits and -)")
+		return "", "", fault.User(fault.Invalid, "err.detail.plan.cred_seal_target", nil, "cred.seal: target must be <owner>/<name> (lower-case letters, digits and -)")
 	}
 	return owner, name, nil
 }
@@ -54,13 +54,13 @@ func (c *Credentials) Check(s api.Step) error {
 	}
 	var p api.CredSeal
 	if err := decodeStrict(s.Payload, &p); err != nil {
-		return fmt.Errorf("cred.seal: payload is malformed")
+		return fault.User(fault.Invalid, "err.detail.plan.cred_seal_malformed", nil, "cred.seal: payload is malformed")
 	}
 	if p.Generate == nil {
-		return fmt.Errorf("cred.seal: the payload needs a source (generate)")
+		return fault.User(fault.Invalid, "err.detail.plan.cred_seal_generate", nil, "cred.seal: the payload needs a source (generate)")
 	}
 	if p.Generate.Bytes < api.CredGenerateMin || p.Generate.Bytes > api.CredGenerateMax {
-		return fmt.Errorf("cred.seal: generate takes %d..%d bytes", api.CredGenerateMin, api.CredGenerateMax)
+		return fault.User(fault.Invalid, "err.detail.plan.cred_seal_bytes", map[string]string{"min": fmt.Sprint(api.CredGenerateMin), "max": fmt.Sprint(api.CredGenerateMax)}, "cred.seal: generate takes %d..%d bytes", api.CredGenerateMin, api.CredGenerateMax)
 	}
 	return nil
 }
@@ -75,7 +75,7 @@ func (c *Credentials) Run(ctx context.Context, op *journal.Op, s api.Step) ([]ma
 	}
 	var p api.CredSeal
 	if err := decodeStrict(s.Payload, &p); err != nil {
-		return nil, fmt.Errorf("cred.seal: payload is malformed")
+		return nil, fault.User(fault.Invalid, "err.detail.plan.cred_seal_malformed", nil, "cred.seal: payload is malformed")
 	}
 	f := c.Layout.CredFile(owner, name)
 	digest := ""
@@ -89,7 +89,7 @@ func (c *Credentials) Run(ctx context.Context, op *journal.Op, s api.Step) ([]ma
 		digest = sha256hex.Sum(cur)
 	}
 	if digest != s.Expect {
-		return nil, fault.New(fault.Conflict, "credential %s changed since the plan was made (sha256 %q, expected %q)", s.Target, short(digest), short(s.Expect))
+		return nil, fault.User(fault.Conflict, "err.detail.plan.credential_changed_since_plan_made_sha256", map[string]string{"credential": fmt.Sprint(s.Target), "digest": fmt.Sprint(short(digest)), "expected": fmt.Sprint(short(s.Expect))}, "credential %s changed since the plan was made (sha256 %q, expected %q)", s.Target, short(digest), short(s.Expect))
 	}
 	var created []string
 	for _, d := range []string{c.Layout.Creds(), path.Dir(f)} {
@@ -120,13 +120,13 @@ func (c *Credentials) Run(ctx context.Context, op *journal.Op, s api.Step) ([]ma
 	}
 	cipher, err := c.seal(ctx, p.Generate.Bytes)
 	if err != nil {
-		return nil, fmt.Errorf("seal credential %s: %w", s.Target, err)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.plan.seal_credential", map[string]string{"credential": s.Target}, "seal credential %s: %v", s.Target, err)
 	}
 	if err := c.Files.WriteFile(f, cipher, layout.PrivateFileMode, 0, 0); err != nil {
 		return nil, err
 	}
 	if err := c.Creds.Check(ctx, cipher); err != nil {
-		return nil, fmt.Errorf("credential %s does not decrypt: %w", s.Target, err)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.plan.credential_does_not_decrypt", map[string]string{"credential": s.Target}, "credential %s does not decrypt: %v", s.Target, err)
 	}
 	return []machine.Owned{machine.Wrote(machine.KindCredFile, f, "", cipher)}, nil
 }

@@ -12,6 +12,7 @@ package layout
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 
@@ -153,7 +154,7 @@ func (m *Module) inUse(ctx context.Context, root string) error {
 		return err
 	}
 	if i := slices.IndexFunc(all, func(s machine.Service) bool { return s.Home == root }); i >= 0 {
-		return fault.New(fault.Conflict, "service root %s holds service %s: delete its services before removing it or changing its mode, pattern or path", root, all[i].Name)
+		return fault.User(fault.Conflict, "err.detail.service.service_root_holds_service_delete_services", map[string]string{"root": fmt.Sprint(root), "service": fmt.Sprint(all[i].Name)}, "service root %s holds service %s: delete its services before removing it or changing its mode, pattern or path", root, all[i].Name)
 	}
 	return nil
 }

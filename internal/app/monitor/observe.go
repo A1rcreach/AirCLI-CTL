@@ -16,7 +16,7 @@ import (
 func (m *Module) observePath(c *module.Call) (any, error) {
 	p := c.Params.(*api.MonitorObserveParams)
 	if p.Path == "" || !path.IsAbs(p.Path) {
-		return nil, fault.New(fault.Invalid, "path must be absolute")
+		return nil, fault.User(fault.Invalid, "err.detail.service.path_must_be_absolute", nil, "path must be absolute")
 	}
 	if err := validate.AbsPath(p.Path); err != nil {
 		return nil, err

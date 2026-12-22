@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"regexp"
 	"slices"
 	"strings"
@@ -81,7 +82,7 @@ func (m *Module) remoteList(c *module.Call) (any, error) {
 
 func checkName(name string) error {
 	if !api.RemoteName.MatchString(name) {
-		return fault.New(fault.Invalid, "remote certificate name %q: lower-case letters, digits and -, at most 32", name)
+		return fault.User(fault.Invalid, "err.detail.cert.remote_certificate_name_lower_case_lette", map[string]string{"name": fmt.Sprint(name)}, "remote certificate name %q: lower-case letters, digits and -, at most 32", name)
 	}
 	return nil
 }
@@ -111,7 +112,7 @@ func (m *Module) remoteIssue(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if !ok {
-		return nil, fault.New(fault.Internal, "the link CA has no current certificate %s after issuing it", link)
+		return nil, fault.User(fault.Internal, "err.detail.cert.link_ca_current_certificate_issuing", map[string]string{"certificate": fmt.Sprint(link)}, "the link CA has no current certificate %s after issuing it", link)
 	}
 	return api.CertRemoteIssueResult{OpID: st.OpID, Cert: now}, nil
 }
@@ -138,7 +139,7 @@ func (m *Module) remoteRevoke(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if !ok {
-		return nil, fault.New(fault.NotFound, "remote certificate %s has no current certificate", p.Name)
+		return nil, fault.User(fault.NotFound, "err.detail.cert.remote_certificate_current_certificate", map[string]string{"certificate": fmt.Sprint(p.Name)}, "remote certificate %s has no current certificate", p.Name)
 	}
 	data, err := json.Marshal(revocation(c, cur, p.Reason))
 	if err != nil {
@@ -148,7 +149,7 @@ func (m *Module) remoteRevoke(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return api.OpResult{OpID: st.OpID, Message: "remote certificate " + p.Name + " (" + cur.Serial + ") revoked"}, nil
+	return api.OpResult{OpID: st.OpID, Text: api.Result("result.cert.remote_revoked", "name", p.Name, "serial", cur.Serial)}, nil
 }
 
 // linkRevoke revokes the CTL link's current certificate and has the
@@ -161,12 +162,12 @@ func (m *Module) linkRevoke(c *module.Call) (any, error) {
 	switch p.Channel {
 	case api.ChannelCTL:
 	case api.ChannelRemote:
-		return nil, fault.New(fault.Invalid, "the remote CLI entry's server certificate is not revoked: clients do not check a server certificate's revocation, it lives %s instead", "24 hours")
+		return nil, fault.User(fault.Invalid, "err.detail.cert.remote_cli_entry_s_server_certificate", map[string]string{"lives": "24 hours"}, "the remote CLI entry's server certificate is not revoked: clients do not check a server certificate's revocation, it lives %s instead", "24 hours")
 	default:
-		return nil, fault.New(fault.Invalid, "link %q: only %s can be revoked", p.Channel, api.ChannelCTL)
+		return nil, fault.User(fault.Invalid, "err.detail.cert.link_only_can_be_revoked", map[string]string{"link": fmt.Sprint(p.Channel), "value": fmt.Sprint(api.ChannelCTL)}, "link %q: only %s can be revoked", p.Channel, api.ChannelCTL)
 	}
 	if !serialPattern.MatchString(p.Serial) {
-		return nil, fault.New(fault.Invalid, "serial %q: lower-case hexadecimal, as cert channel list shows it", p.Serial)
+		return nil, fault.User(fault.Invalid, "err.detail.cert.serial_lower_case_hexadecimal_cert_channel", map[string]string{"serial": fmt.Sprint(p.Serial)}, "serial %q: lower-case hexadecimal, as cert channel list shows it", p.Serial)
 	}
 	if err := checkReason(p.Reason); err != nil {
 		return nil, err
@@ -191,10 +192,10 @@ func (m *Module) linkRevokeRun(c *module.Call, ev *api.CertRevoked) (api.CertCha
 		return api.CertChannelRevokeResult{}, err
 	}
 	if !ok {
-		return api.CertChannelRevokeResult{}, fault.New(fault.NotFound, "the CTL link has no certificate (web.channel is not tcp)")
+		return api.CertChannelRevokeResult{}, fault.User(fault.NotFound, "err.detail.cert.ctl_link_certificate_web_channel_tcp", nil, "the CTL link has no certificate (web.channel is not tcp)")
 	}
 	if cur.Serial != ev.Serial {
-		return api.CertChannelRevokeResult{}, fault.New(fault.Conflict, "the CTL link's current certificate is %s, not %s (renewed since?)", cur.Serial, ev.Serial)
+		return api.CertChannelRevokeResult{}, fault.User(fault.Conflict, "err.detail.cert.ctl_link_s_current_certificate_renewed", map[string]string{"serial": fmt.Sprint(cur.Serial), "want": fmt.Sprint(ev.Serial)}, "the CTL link's current certificate is %s, not %s (renewed since?)", cur.Serial, ev.Serial)
 	}
 	ev.Fingerprint, ev.Generation = cur.Fingerprint, cur.Generation
 	data, err := json.Marshal(ev)
@@ -214,7 +215,7 @@ func (m *Module) linkRevokeRun(c *module.Call, ev *api.CertRevoked) (api.CertCha
 		return api.CertChannelRevokeResult{}, err
 	}
 	if !ok {
-		return api.CertChannelRevokeResult{}, fault.New(fault.Internal, "the CTL link has no current certificate after the revocation")
+		return api.CertChannelRevokeResult{}, fault.User(fault.Internal, "err.detail.cert.ctl_link_current_certificate_revocation", nil, "the CTL link has no current certificate after the revocation")
 	}
 	return api.CertChannelRevokeResult{OpID: st.OpID, Revoked: revoked, Current: next}, nil
 }

@@ -77,5 +77,5 @@ func (m *Module) set(c *module.Call) (any, error) {
 	if m.Events != nil {
 		m.Events.Publish(c.Ctx, api.EventSshdUpdated, name, v)
 	}
-	return api.OpResult{OpID: st.OpID, Message: name + " " + v + " (sshd -t passed)"}, nil
+	return api.OpResult{OpID: st.OpID, Text: api.Result("result.sshd.reloaded", "name", name, "version", v)}, nil
 }

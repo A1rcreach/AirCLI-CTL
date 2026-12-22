@@ -1,7 +1,6 @@
 // Package authz is the control plane's authorizer (L4.1): it evaluates
-// the policy (control/domain/policy) against the versions in effect of
-// the roles the caller holds (their union). Every account request is
-// decided here, once, on one snapshot of ctl.db.
+// the policy (control/domain/policy) against the caller's active grants.
+// Every account request is decided here, once, on one snapshot of ctl.db.
 package authz
 
 import (
@@ -14,20 +13,30 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
 
 // Repo is what a decision reads: the authorization revision, the
-// account and its roles, and the roles' versions in effect.
+// account, its role names, its grants, and the roles' versions in effect.
 type Repo interface {
 	AuthzRevision() (int64, error)
 	Account(user string) (port.Account, error)
 	RolesOf(user string) ([]string, error)
+	GrantsOf(account string) ([]policy.Grant, error)
 	Current(roles []string) ([]policy.Version, error)
 }
 
 // Policy is the authorizer over ctl.db.
 type Policy struct {
 	Store port.UnitOfWork[Repo]
+	Clock clock.Clock
+}
+
+func (p *Policy) now() int64 {
+	if p.Clock != nil {
+		return p.Clock.Now().Unix()
+	}
+	return 0
 }
 
 // Authorize decides one request.
@@ -49,7 +58,7 @@ func (p *Policy) Revision(ctx context.Context) (int64, error) {
 type Snapshot struct {
 	internal string // the internal principal (no account read)
 	subject  policy.Subject
-	versions []policy.Version
+	grants   []policy.Grant
 	revision int64
 	// refused is the decision of every request when the account is gone,
 	// disabled or unreadable
@@ -64,17 +73,19 @@ func (s Snapshot) Revision() int64 { return s.revision }
 func (s Snapshot) Roles() []string { return append([]string{}, s.subject.Roles...) }
 
 // Snapshot reads everything a decision for c depends on in one read
-// transaction: the revision, the account and its roles as stored (the
+// transaction: the revision, the account and its grants as stored (the
 // caller was resolved in an earlier transaction; root, which is no
-// stored account, keeps its built-in admin role) and the versions in
-// effect of those roles.
+// stored account, keeps its built-in admin role). Role grants are
+// filled with the role's current version. Expired grants are dropped
+// before Evaluate.
 func (p *Policy) Snapshot(ctx context.Context, c module.Caller) Snapshot {
 	if in := c.Internal(); in != "" {
 		return Snapshot{internal: in}
 	}
 	s := c.Subject()
 	var rev int64
-	var versions []policy.Version
+	var grants []policy.Grant
+	now := p.now()
 	err := p.Store.Read(ctx, func(r Repo) error {
 		var err error
 		if rev, err = r.AuthzRevision(); err != nil {
@@ -93,12 +104,37 @@ func (p *Policy) Snapshot(ctx context.Context, c module.Caller) Snapshot {
 			if s.Roles, err = r.RolesOf(s.User); err != nil {
 				return err
 			}
+			held, err := r.GrantsOf(s.User)
+			if err != nil {
+				return err
+			}
+			var roles []string
+			for _, g := range held {
+				if g.Source == policy.GrantRole && g.Role != "" {
+					roles = append(roles, g.Role)
+				}
+			}
+			versions, err := r.Current(roles)
+			if err != nil {
+				return err
+			}
+			byRole := map[string]policy.Version{}
+			for _, v := range versions {
+				byRole[v.Role] = v
+			}
+			for _, g := range held {
+				if !g.Active(now) {
+					continue
+				}
+				if g.Source == policy.GrantRole {
+					if v, ok := byRole[g.Role]; ok {
+						g.Rules, g.Version = v.Rules, v.Label()
+					}
+				}
+				grants = append(grants, g)
+			}
 		}
-		if len(s.Roles) > 0 {
-			// read for every class: the decision records the versions held
-			versions, err = r.Current(s.Roles)
-		}
-		return err
+		return nil
 	})
 	switch {
 	case errors.Is(err, errDisabled), errors.Is(err, errGone):
@@ -112,7 +148,7 @@ func (p *Policy) Snapshot(ctx context.Context, c module.Caller) Snapshot {
 		return Snapshot{refused: &policy.Decision{Rule: "builtin/deny", Detail: "authorization data unreadable", ReasonCode: policy.ReasonAuthzUnavailable},
 			trace: []policy.Step{policy.NewStep("trace.authz_unavailable")}}
 	}
-	return Snapshot{subject: s, versions: versions, revision: rev}
+	return Snapshot{subject: s, grants: grants, revision: rev}
 }
 
 // Decide decides one request on the snapshot and returns the rule trace.
@@ -123,10 +159,10 @@ func (s Snapshot) Decide(op api.Op, class policy.Class, res policy.Resource) (po
 	if s.refused != nil {
 		return *s.refused, s.trace
 	}
-	d, trace := policy.Evaluate(policy.Request{Subject: s.subject, Op: string(op), Class: class, Resource: res}, s.versions)
+	d, trace := policy.Evaluate(policy.Request{Subject: s.subject, Op: string(op), Class: class, Resource: res}, s.grants)
 	d.Revision, d.Roles = s.revision, []string{}
-	for _, v := range s.versions {
-		d.Roles = append(d.Roles, v.Label())
+	for _, g := range s.grants {
+		d.Roles = append(d.Roles, g.Label())
 	}
 	return d, trace
 }

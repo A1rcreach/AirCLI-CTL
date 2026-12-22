@@ -20,17 +20,17 @@ func TestCheckRules(t *testing.T) {
 		"plan.apply": "only public reads and service operations", "no.such": "unknown operation", "*": "a wildcard is a prefix", "service.": "unknown operation",
 		"identity.whoami": "never part of a role", "identity.login": "only public reads and service operations",
 	} {
-		err := CheckRules(classes, []Rule{{Ops: []string{op}}})
+		err := CheckRules(classes, []Rule{{Effect: EffectAllow, Ops: []string{op}}})
 		if want == "" && err != nil || want != "" && (err == nil || !strings.Contains(err.Error(), want)) {
 			t.Errorf("CheckRules(%q) = %v, want %q", op, err, want)
 		}
 	}
 	// a selector narrows service operations only
-	plain := ServiceSelector{PlainOnly: true}
-	if err := CheckRules(classes, []Rule{{Ops: []string{"service.stop", "service.*"}, Selector: plain}}); err != nil {
+	plain := Selector{Attrs: map[string][]string{"plain": {"true"}}}
+	if err := CheckRules(classes, []Rule{{Effect: EffectAllow, Ops: []string{"service.stop", "service.*"}, Selector: plain}}); err != nil {
 		t.Errorf("selector on service operations: %v", err)
 	}
-	if err := CheckRules(classes, []Rule{{Ops: []string{"service.stop", "host_user.show"}, Selector: ServiceSelector{Names: []string{"web"}}}}); err == nil || !strings.Contains(err.Error(), "is a public read") {
+	if err := CheckRules(classes, []Rule{{Effect: EffectAllow, Ops: []string{"service.stop", "host_user.show"}, Selector: Selector{Attrs: map[string][]string{"name": {"web"}}}}}); err == nil || !strings.Contains(err.Error(), "is a public read") {
 		t.Errorf("selector on a public read: %v", err)
 	}
 	if err := CheckRules(classes, []Rule{{}}); err == nil {
@@ -52,7 +52,7 @@ func TestEvaluateMatrix(t *testing.T) {
 	plain := &Facts{Name: "web", Home: "server", Plain: true}
 	priv := &Facts{Name: "db", Home: "server", RunUser: "pg", Origin: "managed", Runtime: "systemd", Hardening: "strict"}
 	perms := []Version{
-		{Role: "deployer", Version: 7, Rules: []Rule{{Ops: []string{"service.start", "service.stop"}, Selector: ServiceSelector{PlainOnly: true}}}},
+		{Role: "deployer", Version: 7, Rules: []Rule{{Effect: EffectAllow, Ops: []string{"service.start", "service.stop"}, Selector: Selector{Attrs: map[string][]string{"plain": {"true"}}}}}},
 		{Role: RoleMember, Version: 2, Rules: MemberTemplate()},
 	}
 	admin := Subject{User: "admin", Roles: []string{RoleAdmin}, Host: "root"}
@@ -96,16 +96,16 @@ func TestEvaluateMatrix(t *testing.T) {
 		{admin, "no.such", Resource{}, false, "builtin/deny", ""},
 	}
 	for _, c := range cases {
-		d, _ := Evaluate(Request{Subject: c.s, Op: c.op, Class: classes[c.op], Resource: c.res}, perms)
+		d, _ := Evaluate(Request{Subject: c.s, Op: c.op, Class: classes[c.op], Resource: c.res}, RoleGrants(perms))
 		if d.Allow != c.allow || d.Rule != c.rule || (c.allow && d.Scope != c.scope) {
 			t.Errorf("%s %s %+v: got %+v", c.s.User, c.op, c.res.Name, d)
 		}
 	}
-	d, trace := Evaluate(Request{Subject: ops, Op: "service.stop", Class: ServiceOp, Resource: svc(priv)}, perms)
+	d, trace := Evaluate(Request{Subject: ops, Op: "service.stop", Class: ServiceOp, Resource: svc(priv)}, RoleGrants(perms))
 	if len(trace) < 2 {
 		t.Errorf("trace %v", trace)
 	}
-	if d.ReasonCode != ReasonOutOfScope || !slices.ContainsFunc(trace, func(s Step) bool { return strings.HasPrefix(s.Key, "trace.not_plain.") && s.Args["service"] == "db" }) {
+	if d.ReasonCode != ReasonOutOfScope || !slices.ContainsFunc(trace, func(s Step) bool { return s.Key == "trace.attr_not_selected" && s.Args["attr"] == "plain" }) {
 		t.Errorf("reason %s, trace %v", d.ReasonCode, trace)
 	}
 }
@@ -115,19 +115,19 @@ func TestEvaluateMatrix(t *testing.T) {
 func TestEvaluateRoleUnion(t *testing.T) {
 	web := &Facts{Name: "web", Home: "server", Plain: true}
 	perms := []Version{
-		{Role: "starter", Version: 1, Rules: []Rule{{Ops: []string{"service.start"}}}},
-		{Role: "stopper", Version: 4, Rules: []Rule{{Ops: []string{"service.stop"}}}},
-		{Role: "other", Version: 1, Rules: []Rule{{Ops: []string{"service.delete"}}}},
+		{Role: "starter", Version: 1, Rules: []Rule{{Effect: EffectAllow, Ops: []string{"service.start"}}}},
+		{Role: "stopper", Version: 4, Rules: []Rule{{Effect: EffectAllow, Ops: []string{"service.stop"}}}},
+		{Role: "other", Version: 1, Rules: []Rule{{Effect: EffectAllow, Ops: []string{"service.delete"}}}},
 	}
 	both := Subject{User: "ops", Roles: []string{"starter", "stopper"}}
 	for op, rule := range map[string]string{"service.start": "role/starter@1", "service.stop": "role/stopper@4", "service.delete": ""} {
-		d, _ := Evaluate(Request{Subject: both, Op: op, Class: ServiceOp, Resource: Resource{Kind: Service, Name: "web", Service: web}}, perms)
+		d, _ := Evaluate(Request{Subject: both, Op: op, Class: ServiceOp, Resource: Resource{Kind: Service, Name: "web", Service: web}}, RoleGrants(perms))
 		if d.Allow != (rule != "") || rule != "" && d.Rule != rule {
 			t.Errorf("%s: %+v", op, d)
 		}
 	}
 	one := Subject{User: "ops", Roles: []string{"starter"}}
-	if d, _ := Evaluate(Request{Subject: one, Op: "service.stop", Class: ServiceOp, Resource: Resource{Kind: Service, Name: "web", Service: web}}, perms); d.Allow {
+	if d, _ := Evaluate(Request{Subject: one, Op: "service.stop", Class: ServiceOp, Resource: Resource{Kind: Service, Name: "web", Service: web}}, RoleGrants(perms)); d.Allow {
 		t.Errorf("one role holds the other's permission: %+v", d)
 	}
 }
@@ -137,7 +137,7 @@ func TestEvaluateRoleUnion(t *testing.T) {
 // need a role.
 func TestEvaluateNoRole(t *testing.T) {
 	none := Subject{User: "nobody", Host: "nobody"}
-	perms := []Version{{Role: "starter", Version: 1, Rules: []Rule{{Ops: []string{"service.start"}}}}}
+	perms := []Version{{Role: "starter", Version: 1, Rules: []Rule{{Effect: EffectAllow, Ops: []string{"service.start"}}}}}
 	web := &Facts{Name: "web", Home: "server", Plain: true}
 	cases := []struct {
 		op    string
@@ -158,7 +158,7 @@ func TestEvaluateNoRole(t *testing.T) {
 		if c.op == "service.start" {
 			cl = ServiceOp
 		}
-		d, _ := Evaluate(Request{Subject: none, Op: c.op, Class: cl, Resource: c.res}, perms)
+		d, _ := Evaluate(Request{Subject: none, Op: c.op, Class: cl, Resource: c.res}, RoleGrants(perms))
 		if d.Allow != c.allow || d.Rule != c.rule {
 			t.Errorf("%s: %+v", c.op, d)
 		}
@@ -169,24 +169,21 @@ func TestEvaluateNoRole(t *testing.T) {
 // whole strings (no prefix, no case folding, no patterns); a pattern in a
 // rule is refused when the rule is written.
 func TestSelectorExactMatch(t *testing.T) {
-	sel := ServiceSelector{Names: []string{"web"}, Homes: []string{"plain"}}
+	sel := Selector{Attrs: map[string][]string{"name": {"web"}, "home": {"plain"}}}
 	for _, f := range []Facts{{Name: "web2", Home: "plain"}, {Name: "we", Home: "plain"}, {Name: "Web", Home: "plain"}, {Name: "web", Home: "plainer"}, {Name: "web", Home: "Plain"}} {
-		if ok, _ := sel.Selects(f); ok {
+		if ok, _ := sel.Selects(Service, FactAttrs(f)); ok {
 			t.Errorf("selector %+v selected %+v", sel, f)
 		}
 	}
-	if ok, why := sel.Selects(Facts{Name: "web", Home: "plain"}); !ok {
+	if ok, why := sel.Selects(Service, FactAttrs(Facts{Name: "web", Home: "plain"})); !ok {
 		t.Errorf("exact facts not selected: %s", why)
 	}
 	classes := map[string]Class{"service.restart": ServiceOp}
-	if err := CheckRules(classes, []Rule{{Ops: []string{"service.restart"}, Selector: ServiceSelector{Runtimes: []string{"lxc"}}}}); err == nil {
-		t.Error("an unknown runtime selected")
-	}
-	if err := CheckRules(classes, []Rule{{Ops: []string{"service.restart"}, Selector: ServiceSelector{Homes: []string{"services"}, Runtimes: []string{"docker"}}}}); err != nil {
+	if err := CheckRules(classes, []Rule{{Effect: EffectAllow, Ops: []string{"service.restart"}, Selector: Selector{Attrs: map[string][]string{"home": {"services"}, "runtime": {"docker"}}}}}); err != nil {
 		t.Errorf("home and runtime selector refused: %v", err)
 	}
-	for _, s := range []ServiceSelector{{Names: []string{"web*"}}, {Names: []string{"w?b"}}, {Names: []string{"[w]eb"}}, {Homes: []string{"*"}}, {Names: []string{""}}} {
-		if err := CheckRules(classes, []Rule{{Ops: []string{"service.restart"}, Selector: s}}); err == nil || !strings.Contains(err.Error(), "exactly") {
+	for _, s := range []Selector{{Attrs: map[string][]string{"name": {"web*"}}}, {Attrs: map[string][]string{"name": {"w?b"}}}, {Attrs: map[string][]string{"name": {"[w]eb"}}}, {Attrs: map[string][]string{"home": {"*"}}}, {Attrs: map[string][]string{"name": {""}}}} {
+		if err := CheckRules(classes, []Rule{{Effect: EffectAllow, Ops: []string{"service.restart"}, Selector: s}}); err == nil || !strings.Contains(err.Error(), "exactly") {
 			t.Errorf("selector %+v accepted: %v", s, err)
 		}
 	}

@@ -32,12 +32,12 @@ func Require(ctx context.Context, db *sql.DB, current int, snapshotDir, dbBase s
 		return nil
 	}
 	if cur == 0 {
-		return fault.New(fault.Conflict, "database has no schema version stamp; recreate it with this airctl or restore a stamped backup")
+		return fault.User(fault.Conflict, "err.detail.host.database_schema_version_stamp_recreate_airctl", nil, "database has no schema version stamp; recreate it with this airctl or restore a stamped backup")
 	}
 	if cur > current {
-		return fault.New(fault.Conflict, "database schema %d is newer than binary schema %d; upgrade airctl or restore an earlier backup", cur, current)
+		return fault.User(fault.Conflict, "err.detail.host.database_schema_newer_binary_schema_upgrade", map[string]string{"schema": fmt.Sprint(cur), "binary": fmt.Sprint(current)}, "database schema %d is newer than binary schema %d; upgrade airctl or restore an earlier backup", cur, current)
 	}
-	return fault.New(fault.Conflict, "database schema %d is older than binary schema %d; recreate the database or restore a matching backup (no automatic migration)", cur, current)
+	return fault.User(fault.Conflict, "err.detail.host.database_schema_older_binary_schema_recreate", map[string]string{"schema": fmt.Sprint(cur), "binary": fmt.Sprint(current)}, "database schema %d is older than binary schema %d; recreate the database or restore a matching backup (no automatic migration)", cur, current)
 }
 
 // Stamp sets PRAGMA user_version inside an existing initialization tx.

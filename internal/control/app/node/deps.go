@@ -8,6 +8,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // Portable extracts and applies portable control-plane objects in one local
@@ -47,7 +48,7 @@ func (m *MemPortable) Extract(_ context.Context, refs []dn.SyncObjectRef) (dn.Po
 	for _, r := range refs {
 		body, ok := m.Objects[m.key(r.Kind, r.Name)]
 		if !ok {
-			return out, faultInvalid("portable object %s/%s not found", r.Kind, r.Name)
+			return out, fault.User(fault.NotFound, "err.detail.node.portable_object_missing", map[string]string{"kind": r.Kind, "name": r.Name}, "portable object %s/%s not found", r.Kind, r.Name)
 		}
 		out.Objects = append(out.Objects, dn.PortableObject{Kind: r.Kind, Name: r.Name, Body: body})
 	}
@@ -56,7 +57,7 @@ func (m *MemPortable) Extract(_ context.Context, refs []dn.SyncObjectRef) (dn.Po
 
 func (m *MemPortable) Apply(_ context.Context, payload dn.PortablePayload, conflict dn.ConflictPolicy) error {
 	if m.FailApply {
-		return faultInvalid("portable apply refused")
+		return fault.User(fault.Invalid, "err.detail.node.portable_apply_refused", nil, "portable apply refused")
 	}
 	if m.Objects == nil {
 		m.Objects = map[string]json.RawMessage{}
@@ -69,7 +70,7 @@ func (m *MemPortable) Apply(_ context.Context, payload dn.PortablePayload, confl
 	for _, o := range payload.Objects {
 		k := m.key(o.Kind, o.Name)
 		if _, exists := next[k]; exists && conflict == dn.ConflictReject {
-			return faultInvalid("conflict on %s", k)
+			return fault.User(fault.Conflict, "err.detail.node.portable_conflict", map[string]string{"name": k}, "conflict on %s", k)
 		}
 		next[k] = o.Body
 	}
@@ -86,7 +87,7 @@ type MemPlan struct {
 
 func (m *MemPlan) ApplySteps(_ context.Context, key string, steps []api.Step) error {
 	if m.Fail {
-		return faultInvalid("plan apply refused")
+		return fault.User(fault.Invalid, "err.detail.node.plan_apply_refused", nil, "plan apply refused")
 	}
 	m.Keys = append(m.Keys, key)
 	cp := append([]api.Step(nil), steps...)
@@ -114,18 +115,18 @@ func (m *MemArchive) key(service, archive string) string { return service + "/" 
 
 func (m *MemArchive) OpenArchive(_ context.Context, service, archive string) (io.ReadCloser, error) {
 	if m.ByName == nil {
-		return nil, faultInvalid("archive %s/%s not found", service, archive)
+		return nil, fault.User(fault.NotFound, "err.detail.node.archive_missing", map[string]string{"service": service, "archive": archive}, "archive %s/%s not found", service, archive)
 	}
 	b, ok := m.ByName[m.key(service, archive)]
 	if !ok {
-		return nil, faultInvalid("archive %s/%s not found", service, archive)
+		return nil, fault.User(fault.NotFound, "err.detail.node.archive_missing", map[string]string{"service": service, "archive": archive}, "archive %s/%s not found", service, archive)
 	}
 	return io.NopCloser(bytes.NewReader(append([]byte(nil), b...))), nil
 }
 
 func (m *MemArchive) StageRestoreStream(_ context.Context, service, archive string, _ int64, r io.Reader, remaps []dn.RestoreRemap, _ string, jobID string) error {
 	if m.FailStage {
-		return faultInvalid("stage restore refused")
+		return fault.User(fault.Invalid, "err.detail.node.stage_restore_refused", nil, "stage restore refused")
 	}
 	data, err := io.ReadAll(io.LimitReader(r, (512<<20)+1))
 	if err != nil {

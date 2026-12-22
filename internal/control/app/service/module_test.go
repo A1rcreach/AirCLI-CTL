@@ -50,7 +50,7 @@ func (r *repo) ComposeVersion(service string, version int) (port.ComposeVersion,
 			return v, nil
 		}
 	}
-	return port.ComposeVersion{}, fault.New(fault.NotFound, "compose version %d", version)
+	return port.ComposeVersion{}, fault.User(fault.NotFound, "err.detail.service.compose_version", map[string]string{"version": fmt.Sprint(version)}, "compose version %d", version)
 }
 func (r *repo) AddComposeVersion(v port.ComposeVersion) (int, error) {
 	v.Version = 1
@@ -67,7 +67,7 @@ func (r *repo) GetService(name string) (svc.Record, error) {
 	if rec, ok := r.services[name]; ok {
 		return rec, nil
 	}
-	return svc.Record{}, fault.New(fault.NotFound, "service %s", name)
+	return svc.Record{}, fault.User(fault.NotFound, "err.detail.service.service", map[string]string{"service": fmt.Sprint(name)}, "service %s", name)
 }
 func (r *repo) ListServices() ([]svc.Record, error) {
 	var out []svc.Record
@@ -78,7 +78,7 @@ func (r *repo) ListServices() ([]svc.Record, error) {
 }
 func (r *repo) PutService(rec svc.Record, expect int64) error {
 	if cur, ok := r.services[rec.Name()]; (ok && cur.Revision != expect) || (!ok && expect != 0) {
-		return fault.New(fault.Conflict, "revision")
+		return fault.User(fault.Conflict, "err.detail.service.revision", nil, "revision")
 	}
 	rec.Revision = expect + 1
 	r.services[rec.Name()] = rec
@@ -87,7 +87,7 @@ func (r *repo) PutService(rec svc.Record, expect int64) error {
 }
 func (r *repo) DeleteService(name string, expect int64) error {
 	if cur, ok := r.services[name]; !ok || cur.Revision != expect {
-		return fault.New(fault.Conflict, "revision")
+		return fault.User(fault.Conflict, "err.detail.service.revision", nil, "revision")
 	}
 	delete(r.services, name)
 	delete(r.apps, name)
@@ -167,7 +167,7 @@ func (p *planner) Change(c *module.Call, f module.Finisher, kind string, data []
 	if p.rollback {
 		p.log.add("rolled back %s", c.RequestID)
 		_ = p.store.DeletePending(c.RequestID)
-		return api.PlanStatus{State: "rolled_back"}, &api.Error{Code: api.CodeCommandFailed, Message: "step failed"}
+		return api.PlanStatus{State: "rolled_back"}, api.ErrorText(api.CodeCommandFailed, api.Detail("err.detail.command_failed"), "step failed")
 	}
 	p.log.add("committed %s", c.RequestID)
 	return api.PlanStatus{State: "committed"}, f.Finish(c.Ctx, c.RequestID, data)
@@ -247,7 +247,7 @@ func observed(phase, digest string) api.ServiceObservation {
 		"reload": {"running"}, "enable": {phase}, "disable": {phase}}
 	caps := api.Capabilities{Ops: map[string]api.Support{}, Read: map[string]api.Support{"logs": {OK: true}}}
 	for a, in := range allowed {
-		caps.Ops[a] = api.Support{OK: slices.Contains(in, phase), Reason: "not while the service is " + phase}
+		caps.Ops[a] = api.Support{OK: slices.Contains(in, phase), Reason: api.Detail("err.detail.service.not_while_phase", "phase", phase)}
 		if caps.Ops[a].OK {
 			caps.Ops[a] = api.Support{OK: true}
 		}
@@ -268,15 +268,15 @@ func (w *world) adopt(name, unit string) error {
 	return err
 }
 func (m *machine) Process(context.Context, api.StateProcessParams) (api.ProcessSnapshot, error) {
-	return api.ProcessSnapshot{}, fault.New(fault.Unsupported, "the module tests have no processes")
+	return api.ProcessSnapshot{}, fault.User(fault.Unsupported, "err.detail.service.module_tests_processes", nil, "the module tests have no processes")
 }
 
 func (m *machine) Ext(context.Context, api.ExtCall) (api.ExtAnswer, error) {
-	return api.ExtAnswer{}, fault.New(fault.Unsupported, "the module tests have no extensions")
+	return api.ExtAnswer{}, fault.User(fault.Unsupported, "err.detail.service.module_tests_extensions", nil, "the module tests have no extensions")
 }
 
 func (m *machine) Object(context.Context, api.StateObjectParams) (api.StateObjectResult, error) {
-	return api.StateObjectResult{}, fault.New(fault.Unsupported, "the module tests have no runtime objects")
+	return api.StateObjectResult{}, fault.User(fault.Unsupported, "err.detail.service.module_tests_runtime_objects", nil, "the module tests have no runtime objects")
 }
 
 // roots are the host's service roots: the builtin default one and an
@@ -298,7 +298,7 @@ func (m *machine) Roots(context.Context) (api.StateRootsResult, error) {
 }
 
 func (m *machine) BackupReadRange(context.Context, string, string, int64, int64) ([]byte, int64, error) {
-	return nil, 0, fault.New(fault.NotFound, "no backup")
+	return nil, 0, fault.User(fault.NotFound, "err.detail.service.no_backup", nil, "no backup")
 }
 
 // Exec echoes the session's input until EOF, then exits 0.

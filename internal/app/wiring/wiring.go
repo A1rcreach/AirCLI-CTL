@@ -92,6 +92,9 @@ type Deps struct {
 	MasterKeyDropIn string
 	// DaemonUnit is the host agent's own unit; plans may not touch it.
 	DaemonUnit string
+	// AgentSocket, GatewayHTTPSocket and GatewayHTTPSSocket are the other
+	// own units plans may not touch.
+	AgentSocket, GatewayHTTPSocket, GatewayHTTPSSocket string
 	// PlacementRoot and PlacementUser configure system.cert.place (""
 	// root: not configured).
 	PlacementRoot, PlacementUser string
@@ -186,9 +189,9 @@ func Build(d Deps) (*App, error) {
 					siteCerts,
 					&plan.Keys{Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen, Layout: d.Layout, OpsUser: d.OpsUser},
 					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
-					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, Roots: need[port.RootCatalog](r, "layout.roots"), OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.ControlUnit), Privileged: d.PrivilegedServices},
+					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, Roots: need[port.RootCatalog](r, "layout.roots"), OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.AgentSocket, d.GatewayHTTPSocket, d.GatewayHTTPSSocket, d.ControlUnit), Privileged: d.PrivilegedServices},
 					&plan.Services{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Files: d.Files, Dropped: d.Dropped,
-						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, Privileged: d.PrivilegedServices, Protected: protected(d.DaemonUnit, d.ControlUnit),
+						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, Privileged: d.PrivilegedServices, Protected: protected(d.DaemonUnit, d.AgentSocket, d.GatewayHTTPSocket, d.GatewayHTTPSSocket, d.ControlUnit),
 						Roots: need[port.RootCatalog](r, "layout.roots")},
 					sshdMachine}}
 			return m

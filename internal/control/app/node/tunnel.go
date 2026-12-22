@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"crypto/ed25519"
+	"fmt"
 	"net"
 	"sync"
 
@@ -175,7 +176,7 @@ type TelemetrySink func(ctx context.Context, nodeID string, payload []byte)
 // (during atomic leaf rotation).
 func (m *Module) CheckNodeCert(ctx context.Context, nodeID, certFP string) error {
 	if certFP == "" {
-		return fault.New(fault.Denied, "node %s missing client certificate fingerprint", nodeID)
+		return fault.User(fault.Denied, "err.detail.node.node_missing_client_certificate_fingerprint", map[string]string{"node": fmt.Sprint(nodeID)}, "node %s missing client certificate fingerprint", nodeID)
 	}
 	return m.Store.Read(ctx, func(r Repo) error {
 		n, ok, err := r.NodeGet(nodeID)
@@ -183,13 +184,13 @@ func (m *Module) CheckNodeCert(ctx context.Context, nodeID, certFP string) error
 			return err
 		}
 		if !ok || n.Status == dn.StatusRevoked {
-			return fault.New(fault.Denied, "node %s revoked or unknown", nodeID)
+			return fault.User(fault.Denied, "err.detail.node.revoked_or_unknown", map[string]string{"node": fmt.Sprint(nodeID)}, "node %s revoked or unknown", nodeID)
 		}
 		if n.CertFP == "" {
-			return fault.New(fault.Denied, "node %s has no enrolled certificate fingerprint", nodeID)
+			return fault.User(fault.Denied, "err.detail.node.node_enrolled_certificate_fingerprint", map[string]string{"node": fmt.Sprint(nodeID)}, "node %s has no enrolled certificate fingerprint", nodeID)
 		}
 		if n.CertFP != certFP && (n.PrevCertFP == "" || n.PrevCertFP != certFP) {
-			return fault.New(fault.Denied, "node %s certificate fingerprint mismatch", nodeID)
+			return fault.User(fault.Denied, "err.detail.node.certificate_fingerprint_mismatch", map[string]string{"node": fmt.Sprint(nodeID)}, "node %s certificate fingerprint mismatch", nodeID)
 		}
 		return nil
 	})
@@ -222,18 +223,18 @@ func (m *Module) RenewNodeCert(ctx context.Context, nodeID, pubHex string) (Cert
 			return err
 		}
 		if !ok || n.Status == dn.StatusRevoked {
-			return fault.New(fault.Denied, "node %s revoked or unknown", nodeID)
+			return fault.User(fault.Denied, "err.detail.node.revoked_or_unknown", map[string]string{"node": fmt.Sprint(nodeID)}, "node %s revoked or unknown", nodeID)
 		}
 		privRaw, caPEM, haveKey, err := m.platformKeyGet(r)
 		if err != nil {
 			return err
 		}
 		if !haveKey {
-			return fault.New(fault.Internal, "hub signing key missing")
+			return fault.User(fault.Internal, "err.detail.node.hub_signing_key_missing", nil, "hub signing key missing")
 		}
 		certPEM, fp, err := issueNodeCert(m.rand(), ed25519.PrivateKey(privRaw), caPEM, nodeID, pubHex, now)
 		if err != nil {
-			return fault.New(fault.Internal, "issue renewed cert: %v", err)
+			return fault.User(fault.Internal, "err.detail.node.issue_renewed_cert", nil, "issue renewed cert: %v", err)
 		}
 		n.PrevCertFP = n.CertFP
 		n.CertFP = fp

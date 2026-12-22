@@ -4,12 +4,13 @@
 package secretref
 
 import (
+	"fmt"
 	"path"
 	"regexp"
 	"strconv"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 const scheme = "secret://"
@@ -24,7 +25,7 @@ type Ref struct{ Name string }
 // pasted by mistake must not be echoed).
 func Parse(s string) (Ref, error) {
 	if !strings.HasPrefix(s, scheme) {
-		return Ref{}, validate.Invalid("a secret reference has the form %s<name>", scheme)
+		return Ref{}, fault.User(fault.Invalid, "err.detail.secret.secret_reference_form_name", map[string]string{"form": fmt.Sprint(scheme)}, "a secret reference has the form %s<name>", scheme)
 	}
 	r := Ref{Name: strings.TrimPrefix(s, scheme)}
 	if err := ValidName(r.Name); err != nil {
@@ -37,7 +38,7 @@ func Parse(s string) (Ref, error) {
 // followed by one "/" and a second such segment.
 func ValidName(name string) error {
 	if !nameRe.MatchString(name) || strings.Contains(name, "..") {
-		return validate.Invalid("invalid secret name (lowercase letters, digits, . _ -, at most one /; %d characters given)", len(name))
+		return fault.User(fault.Invalid, "err.detail.secret.invalid_secret_name_lowercase_letters_digits", map[string]string{"name": fmt.Sprint(len(name))}, "invalid secret name (lowercase letters, digits, . _ -, at most one /; %d characters given)", len(name))
 	}
 	return nil
 }

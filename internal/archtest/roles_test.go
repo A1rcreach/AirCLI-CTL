@@ -46,7 +46,7 @@ func TestSelfOpsNeverInRoles(t *testing.T) {
 			continue
 		}
 		n++
-		if err := policy.CheckRules(classes, []policy.Rule{{Ops: []string{op}}}); err == nil {
+		if err := policy.CheckRules(classes, []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{op}}}); err == nil {
 			t.Errorf("self operation %s can be part of a role", op)
 		}
 		if c.Delegable() {
@@ -135,16 +135,16 @@ func TestInternalNeverInAnyRole(t *testing.T) {
 
 func neverGranted(t *testing.T, classes map[string]policy.Class, op string) {
 	t.Helper()
-	sel := policy.ServiceSelector{Names: []string{"web"}}
-	for _, r := range []policy.Rule{{Ops: []string{op}}, {Ops: []string{op}, Selector: sel}} {
+	sel := policy.Selector{Attrs: map[string][]string{"name": {"web"}}}
+	for _, r := range []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{op}}, {Effect: policy.EffectAllow, Ops: []string{op}, Selector: sel}} {
 		if err := policy.CheckRules(classes, []policy.Rule{r}); err == nil {
 			t.Errorf("%s (class %s) can be part of a role: %+v", op, classes[op], r)
 		}
 	}
-	forged := []policy.Rule{{Ops: append([]string{op}, wildcards(op)...)}}
+	forged := []policy.Rule{{Effect: policy.EffectAllow, Ops: append([]string{op}, wildcards(op)...)}}
 	vs := []policy.Version{{Role: "forged", Version: 1, Rules: forged}}
 	res := policy.Resource{Kind: policy.Service, Name: "web", Service: &policy.Facts{Name: "web", Home: "plain", Plain: true}}
-	d, _ := policy.Evaluate(policy.Request{Subject: policy.Subject{User: "bob", Roles: []string{"forged"}}, Op: op, Class: classes[op], Resource: res}, vs)
+	d, _ := policy.Evaluate(policy.Request{Subject: policy.Subject{User: "bob", Roles: []string{"forged"}}, Op: op, Class: classes[op], Resource: res}, policy.RoleGrants(vs))
 	if d.Allow {
 		t.Errorf("a stored rule granted %s (class %s): %+v", op, classes[op], d)
 	}

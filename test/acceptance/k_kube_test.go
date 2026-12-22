@@ -68,7 +68,7 @@ func kubeReady(t *testing.T) {
 	}
 	var st2 api.RuntimeStatus
 	waitOr(t, "kube ready", func() bool { st2 = kubeRuntime(t); return st2.State == "ready" },
-		func() string { return st2.State + ": " + st2.Reason })
+		func() string { return st2.State + ": " + st2.Reason.Key })
 }
 
 // kubeDown stops the fake cluster and removes its kubeconfig: the
@@ -94,7 +94,7 @@ func kubeRuntime(t *testing.T) api.RuntimeStatus {
 // mark a GitOps workload observed, which can be registered, not adopted.
 func TestK_KubeRuntime(t *testing.T) {
 	defer kubeDown(t)
-	if st := kubeRuntime(t); st.State != "not_installed" || !strings.Contains(st.Reason, kubeconfigFile) {
+	if st := kubeRuntime(t); st.State != "not_installed" || st.Reason.Key != "err.detail.kube.no_kubeconfig" || !strings.Contains(st.Reason.Args["paths"], kubeconfigFile) {
 		t.Fatalf("no cluster: %+v", st)
 	}
 	kubeReady(t)
@@ -102,10 +102,10 @@ func TestK_KubeRuntime(t *testing.T) {
 	seen := map[string]string{}
 	for _, c := range cands.Candidates {
 		if c.Ref.Kube != nil {
-			seen[c.Ref.Kube.Namespace+"/"+c.Ref.Kube.Name] = c.Observed
+			seen[c.Ref.Kube.Namespace+"/"+c.Ref.Kube.Name] = c.Observed.Key
 		}
 	}
-	if _, ok := seen["default/web"]; !ok || !strings.Contains(seen["default/argo"], "argo") {
+	if _, ok := seen["default/web"]; !ok || seen["default/argo"] != "result.candidate.observed.argo" {
 		t.Fatalf("candidates: %+v", seen)
 	}
 	if _, ok := seen["other/elsewhere"]; ok {
@@ -134,14 +134,14 @@ func TestK_KubeRuntime(t *testing.T) {
 		}
 		var st api.RuntimeStatus
 		waitOr(t, "kube refused ("+what+")", func() bool { st = kubeRuntime(t); return st.State == "unreachable" },
-			func() string { return st.State + ": " + st.Reason })
+			func() string { return st.State + ": " + st.Reason.Key })
 	}
 	if err := os.WriteFile(kubeconfigFile, good, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	var st api.RuntimeStatus
 	waitOr(t, "kube ready again", func() bool { st = kubeRuntime(t); return st.State == "ready" },
-		func() string { return st.State + ": " + st.Reason })
+		func() string { return st.State + ": " + st.Reason.Key })
 }
 
 // K-2: a workload adopted as a service is stopped (scaled to zero) and

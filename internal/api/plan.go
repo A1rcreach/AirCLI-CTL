@@ -239,20 +239,20 @@ func knownIntent(i Intent) bool {
 // 1..MaxPlanSteps steps, each a known intent with a target.
 func (p Plan) Check() error {
 	if !ValidKey(p.Key) {
-		return fmt.Errorf("plan: bad idempotency key")
+		return ErrorText(CodeInvalid, Detail("err.detail.host.plan_bad_key"), "plan: bad idempotency key")
 	}
 	if p.RequestID == "" || p.Subject == "" {
-		return fmt.Errorf("plan: request_id and subject are required")
+		return ErrorText(CodeInvalid, Detail("err.detail.host.plan_request_subject"), "plan: request_id and subject are required")
 	}
 	if len(p.Steps) == 0 || len(p.Steps) > MaxPlanSteps {
-		return fmt.Errorf("plan: %d steps (1..%d)", len(p.Steps), MaxPlanSteps)
+		return ErrorText(CodeInvalid, Detail("err.detail.host.plan_step_count", "n", fmt.Sprint(len(p.Steps)), "max", fmt.Sprint(MaxPlanSteps)), fmt.Sprintf("plan: %d steps (1..%d)", len(p.Steps), MaxPlanSteps))
 	}
 	for i, s := range p.Steps {
 		if !knownIntent(s.Intent) {
-			return fmt.Errorf("plan: step %d: unknown intent %q", i, s.Intent)
+			return ErrorText(CodeInvalid, Detail("err.detail.host.plan_unknown_intent", "step", fmt.Sprint(i), "intent", string(s.Intent)), fmt.Sprintf("plan: step %d: unknown intent %q", i, s.Intent))
 		}
 		if s.Target == "" {
-			return fmt.Errorf("plan: step %d: no target", i)
+			return ErrorText(CodeInvalid, Detail("err.detail.host.plan_no_target", "step", fmt.Sprint(i)), fmt.Sprintf("plan: step %d: no target", i))
 		}
 	}
 	return nil

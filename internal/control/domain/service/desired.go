@@ -1,8 +1,9 @@
 package service
 
 import (
+	"fmt"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
-	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
 // Desired run states.
@@ -58,23 +59,23 @@ func (d Desired) Validate(origin Origin, rt RuntimeKind) error {
 	switch {
 	case d.State == RunRunning || d.State == RunStopped:
 	default:
-		return validate.Invalid("invalid desired state %q (running|stopped)", d.State)
+		return fault.User(fault.Invalid, "err.detail.service.invalid_desired_state_q_running_stopped", map[string]string{"state": fmt.Sprint(d.State)}, "invalid desired state %q (running|stopped)", d.State)
 	}
 	switch {
 	case d.Enabled == nil && enabledRequired(origin, rt):
-		return validate.Invalid("desired enabled must be set")
+		return fault.User(fault.Invalid, "err.detail.service.desired_enabled_must_be_set", nil, "desired enabled must be set")
 	}
 	if rd, ok := runtimes.Of(string(rt)); ok && d.Enabled != nil && !rd.HasEnabled {
-		return validate.Invalid("%s", rd.NoEnabled)
+		return fault.User(fault.Invalid, "err.detail.service.no_enabled_state", map[string]string{"runtime": string(rt)}, "%s", rd.NoEnabled)
 	}
 	if !Policies[d.Policy] {
-		return validate.Invalid("invalid policy %q (report|apply|auto)", d.Policy)
+		return fault.User(fault.Invalid, "err.detail.service.invalid_policy_q_report_apply_auto", map[string]string{"policy": fmt.Sprint(d.Policy)}, "invalid policy %q (report|apply|auto)", d.Policy)
 	}
 	if origin == OriginRegistered && d.Policy != PolicyReport {
-		return validate.Invalid("registered services are never changed by AirCreach: policy must be report")
+		return fault.User(fault.Invalid, "err.detail.service.registered_services_never_changed_aircreach_poli", nil, "registered services are never changed by AirCreach: policy must be report")
 	}
 	if d.Policy == PolicyAuto && origin != OriginManaged {
-		return validate.Invalid("policy auto is only for services AirCreach renders itself (origin managed)")
+		return fault.User(fault.Invalid, "err.detail.service.policy_auto_services_aircreach_renders_itself", nil, "policy auto is only for services AirCreach renders itself (origin managed)")
 	}
 	return nil
 }

@@ -294,7 +294,7 @@ func owner(items []dm.Item, p string) (dm.Item, bool) {
 // adapters (module.Collect).
 func (m *Module) collect(ctx context.Context, r machine.Ref) (module.Collected, error) {
 	if m.Observers == nil {
-		return module.Collected{}, fault.New(fault.Unsupported, "no runtime observers")
+		return module.Collected{}, fault.User(fault.Unsupported, "err.detail.service.no_runtime_observers", nil, "no runtime observers")
 	}
 	return module.Collect(ctx, m.Observers, r)
 }

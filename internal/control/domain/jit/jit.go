@@ -3,7 +3,10 @@
 // revocation on expiry.
 package jit
 
-import "github.com/A1rcreach/AirCLI-CTL/internal/fault"
+import (
+	"fmt"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
 
 // Grant lifecycle states.
 const (
@@ -39,7 +42,7 @@ func ValidateTTL(ttl int) (int, error) {
 		return DefaultTTLSeconds, nil
 	}
 	if ttl < MinTTLSeconds || ttl > MaxTTLSeconds {
-		return 0, fault.New(fault.Invalid, "jit ttl must be between %d and %d seconds", MinTTLSeconds, MaxTTLSeconds)
+		return 0, fault.User(fault.Invalid, "err.detail.access.jit_ttl_between_seconds", map[string]string{"between": fmt.Sprint(MinTTLSeconds), "value": fmt.Sprint(MaxTTLSeconds)}, "jit ttl must be between %d and %d seconds", MinTTLSeconds, MaxTTLSeconds)
 	}
 	return ttl, nil
 }

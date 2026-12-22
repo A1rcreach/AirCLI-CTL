@@ -45,14 +45,14 @@ const undoCTLReload = "system.control.daemon-reload"
 func (m *Module) ctlRekey(c *module.Call) (any, error) {
 	k, unit := m.CTL.Key, m.CTL.Unit
 	if unit == "" || k.DropIn == "" {
-		return nil, fault.New(fault.Unsupported, "no control service is configured (web.control_unit)")
+		return nil, fault.User(fault.Unsupported, "err.detail.host.control_service_configured_units_control", nil, "no control service is configured (units.control)")
 	}
 	if ok, err := k.Files.Exists(k.Next); err != nil {
 		return nil, err
 	} else if ok {
-		return nil, fault.New(fault.Conflict, "a master key rotation is in progress: it completes once the control service restarts (airctl system control restart)")
+		return nil, fault.User(fault.Conflict, "err.detail.host.master_key_rotation_progress_completes_once", nil, "a master key rotation is in progress: it completes once the control service restarts (airctl system control restart)")
 	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemControlRekey), unit, c.Subject.UID, map[string]string{"unit": unit}, nil)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemControlRekey), unit, c.Subject.UID, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -72,7 +72,7 @@ func (m *Module) ctlRekey(c *module.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	return m.restartReceipt(c, op, "next master key sealed; "+unit+" restarts after this reply and reseals its records", k.Owned.Record(wrote...))
+	return m.restartReceipt(c, op, api.Result("result.system.rekey_sealed", "unit", unit), k.Owned.Record(wrote...))
 }
 
 // ctlRekeyPromote makes the next key the current one: its ciphertext
@@ -83,20 +83,20 @@ func (m *Module) ctlRekey(c *module.Call) (any, error) {
 func (m *Module) ctlRekeyPromote(c *module.Call) (any, error) {
 	k, unit := m.CTL.Key, m.CTL.Unit
 	if unit == "" || k.DropIn == "" {
-		return nil, fault.New(fault.Unsupported, "no control service is configured (web.control_unit)")
+		return nil, fault.User(fault.Unsupported, "err.detail.host.control_service_configured_units_control", nil, "no control service is configured (units.control)")
 	}
 	ok, err := k.Files.Exists(k.Next)
 	if err != nil {
 		return nil, err
 	}
 	if !ok {
-		return api.Receipt{Unit: unit, Message: "the next master key is already current"}, nil
+		return api.Receipt{Unit: unit, Text: api.Result("result.system.rekey_current")}, nil
 	}
 	next, _, err := k.Files.ReadFile(k.Next, 64<<10)
 	if err != nil {
 		return nil, err
 	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemControlRekeyPromote), unit, c.Subject.UID, map[string]string{"unit": unit}, nil)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemControlRekeyPromote), unit, c.Subject.UID, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -128,7 +128,7 @@ func (m *Module) ctlRekeyPromote(c *module.Call) (any, error) {
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
 	}
-	return m.restartReceipt(c, op, "next master key made current; "+unit+" restarts after this reply",
+	return m.restartReceipt(c, op, api.Result("result.system.rekey_promoted", "unit", unit),
 		k.Owned.Record(machine.Wrote(machine.KindCredFile, k.Current, "", next), machine.Removed(machine.KindCredFile, k.Next)))
 }
 
@@ -154,7 +154,7 @@ func (m *Module) writeDropIn(ctx context.Context, op *journal.Op, text string) e
 // crash after the receipt and before the restart is reported at recovery
 // (control.restart_failed and a notification); the control service keeps running
 // as it was and an administrator restarts it.
-func (m *Module) restartReceipt(c *module.Call, op *journal.Op, msg string, changes ...journal.Change) (any, error) {
+func (m *Module) restartReceipt(c *module.Call, op *journal.Op, text api.Text, changes ...journal.Change) (any, error) {
 	unit := m.CTL.Unit
 	promise, err := module.Promise(c.Ctx, m.Journal, op, Owner, unit, c.Subject.UID, op.Record().Type)
 	if err != nil {
@@ -164,7 +164,7 @@ func (m *Module) restartReceipt(c *module.Call, op *journal.Op, msg string, chan
 		_ = promise.Abort(c.Ctx, err)
 		return nil, op.Abort(c.Ctx, err)
 	}
-	return module.Receipt{Result: api.Receipt{OpID: op.ID(), Unit: unit, Message: msg},
+	return module.Receipt{Result: api.Receipt{OpID: op.ID(), Unit: unit, Text: text},
 		Then: module.Keep(promise, op.Record().Type, m.restart().After(op.ID()))}, nil
 }
 

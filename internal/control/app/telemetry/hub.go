@@ -529,7 +529,7 @@ func (h *Hub) opLatest(_ *module.Call) (any, error) {
 func (h *Hub) opSeries(c *module.Call) (any, error) {
 	p := c.Params.(*api.NodeTelemetrySeriesParams)
 	if p.NodeID == "" {
-		return nil, fault.New(fault.Invalid, "node_id required")
+		return nil, fault.User(fault.Invalid, "err.detail.node.id_required", nil, "node_id required")
 	}
 	nodeID := p.NodeID
 	if nodeID == LocalNodeID {

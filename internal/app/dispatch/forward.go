@@ -3,6 +3,7 @@ package dispatch
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
@@ -21,10 +22,10 @@ func (d *Dispatcher) ctlLink(s *Session, conn access.Subject) bool {
 // acting turns a forwarded request into the subject of its account.
 func (d *Dispatcher) acting(conn access.Subject, s *Session, req api.Request) (access.Subject, error) {
 	if !d.ctlLink(s, conn) {
-		return conn, api.Errorf(api.CodeDenied, "only the control service's link may act for an account")
+		return conn, api.ErrorText(api.CodeDenied, api.Detail("err.detail.identity.forward_link"), "only the control service's link may act for an account")
 	}
 	if req.Token != "" {
-		return conn, api.Errorf(api.CodeInvalid, "a forwarded request carries no token")
+		return conn, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.forward_token"), "a forwarded request carries no token")
 	}
 	a := req.Acting
 	if err := validate.UserName(a.Account, "acting.user"); err != nil {
@@ -37,7 +38,7 @@ func (d *Dispatcher) acting(conn access.Subject, s *Session, req api.Request) (a
 	}
 	subj := access.Subject{UID: a.UID, PID: conn.PID, User: a.Account, Host: a.Host, Delegate: access.CTLService}
 	if a.Via == "" {
-		return conn, api.Errorf(api.CodeInvalid, "a forwarded request must name its channel (acting.via)")
+		return conn, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.forward_via"), "a forwarded request must name its channel (acting.via)")
 	}
 	return subj, d.annotate(&subj, a.Via)
 }
@@ -50,7 +51,7 @@ func (d *Dispatcher) granted(ctx context.Context, s access.Subject, def module.O
 	r := access.Request{Subject: s, Op: string(def.Op), Class: def.Class, Write: def.Effect.Write()}
 	scope, ok := scopes[g.Scope]
 	if !ok || g.Rule == "" {
-		return r, access.Decision{}, api.Errorf(api.CodeInvalid, "acting.grant: want a rule and a scope (full, own or public)")
+		return r, access.Decision{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.access.forward_grant"), "acting.grant: want a rule and a scope (full, own or public)")
 	}
 	if def.Class == access.Internal {
 		return r, access.Decision{Allow: false, Rule: "builtin/deny", ReasonCode: access.ReasonInternalOnly, Detail: string(def.Op) + " is sent by the control service itself, never for an account"}, nil
@@ -72,7 +73,7 @@ func (d *Dispatcher) describe(ctx context.Context, s *Session, subj access.Subje
 		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, link, decision, e, "")})
 	}
 	if req.Acting == nil {
-		return fail("deny", api.Errorf(api.CodeDenied, "%s needs the account it describes for (acting)", req.Op))
+		return fail("deny", api.ErrorText(api.CodeDenied, api.Detail("err.detail.identity.forward_acting", "op", fmt.Sprint(req.Op)), fmt.Sprintf("%s needs the account it describes for (acting)", req.Op)))
 	}
 	var p api.DescribeParams
 	if err := api.DecodeStrict(req.Params, &p); err != nil {
@@ -81,7 +82,7 @@ func (d *Dispatcher) describe(ctx context.Context, s *Session, subj access.Subje
 	def, ok := d.defs[p.Op]
 	spec, known := api.Ops[p.Op]
 	if !ok || !known || p.Op == api.OpStateTarget {
-		return fail("invalid", api.Errorf(api.CodeInvalid, "unknown operation %q", p.Op))
+		return fail("invalid", api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(p.Op)), fmt.Sprintf("unknown operation %q", p.Op)))
 	}
 	params := spec.New()
 	if spec.Sensitive {
@@ -101,7 +102,7 @@ func (d *Dispatcher) describe(ctx context.Context, s *Session, subj access.Subje
 	}
 	b, err := json.Marshal(api.Described{Class: def.Class.String(), Resource: wireResource(res)})
 	if err != nil {
-		return fail("allow", api.Errorf(api.CodeInternal, "encode: %v", err))
+		return fail("allow", api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("encode: %v", err)))
 	}
 	link.Allow = true
 	if e := d.audit(ctx, subj, req.Op, raw, link, "allow", nil, ""); e != nil {
@@ -122,7 +123,7 @@ func (d *Dispatcher) classes(ctx context.Context, subj access.Subject, req api.R
 		dec = access.Decision{Allow: true, Rule: "builtin/control-service", ReasonCode: access.ReasonControlService, Detail: "operation classes for the control service", Scope: access.ScopeFull}
 	}
 	if !dec.Allow {
-		e := api.Errorf(api.CodeDenied, "%s: %s", req.Op, dec.Detail)
+		e := denied(req.Op, dec)
 		return send(api.Response{Error: d.audit(ctx, subj, req.Op, raw, dec, "deny", e, "")})
 	}
 	if err := api.DecodeStrict(req.Params, &api.Empty{}); err != nil {

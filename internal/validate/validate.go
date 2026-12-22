@@ -23,34 +23,10 @@ var (
 	labelRe       = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9 ._@:+-]{0,63}$`)
 )
 
-// Error is a validation failure of kind fault.Invalid (fault.SafetyCheck when
-// Unsafe: the input is well-formed but would leak or
-// weaken something, e.g. a secret in a plain field).
-type Error struct {
-	Msg    string
-	Unsafe bool
-}
-
-func (e *Error) Error() string { return e.Msg }
-
-// Is reports the error kind: fault.SafetyCheck when Unsafe, else fault.Invalid.
-func (e *Error) Is(target error) bool {
-	return target == fault.SafetyCheck && e.Unsafe || target == fault.Invalid && !e.Unsafe
-}
-
-// Invalid is a validation failure of kind fault.Invalid.
-func Invalid(format string, a ...any) error { return &Error{Msg: fmt.Sprintf(format, a...)} }
-
-// Unsafe is a validation failure of kind fault.SafetyCheck: the input is
-// well-formed but would leak or weaken something.
-func Unsafe(format string, a ...any) error {
-	return &Error{Msg: fmt.Sprintf(format, a...), Unsafe: true}
-}
-
 // UserName validates a POSIX account or group name.
 func UserName(s, what string) error {
 	if !userRe.MatchString(s) {
-		return Invalid("invalid %s %q", what, s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_user_name", map[string]string{"what": what, "name": s}, "invalid %s %q", what, s)
 	}
 	return nil
 }
@@ -58,7 +34,7 @@ func UserName(s, what string) error {
 // ServiceName validates an airctl service name.
 func ServiceName(s string) error {
 	if !serviceRe.MatchString(s) {
-		return Invalid("invalid service name %q (lowercase letters, digits, '-')", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_service_name", map[string]string{"name": s}, "invalid service name %q (lowercase letters, digits, '-')", s)
 	}
 	return nil
 }
@@ -66,7 +42,7 @@ func ServiceName(s string) error {
 // UnitName validates a systemd service unit name.
 func UnitName(s string) error {
 	if !unitRe.MatchString(s) || strings.Contains(s, "..") {
-		return Invalid("invalid unit name %q", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_unit_name", map[string]string{"name": s}, "invalid unit name %q", s)
 	}
 	return nil
 }
@@ -74,7 +50,7 @@ func UnitName(s string) error {
 // SocketUnitName validates a systemd socket unit name.
 func SocketUnitName(s string) error {
 	if !strings.HasSuffix(s, ".socket") || UnitName(strings.TrimSuffix(s, ".socket")+".service") != nil {
-		return Invalid("invalid socket unit name %q", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_socket_unit_name", map[string]string{"name": s}, "invalid socket unit name %q", s)
 	}
 	return nil
 }
@@ -83,7 +59,7 @@ func SocketUnitName(s string) error {
 // digits, '-' and '_', starting with a letter or digit; at most 63).
 func ComposeProject(s string) error {
 	if !composeProject.MatchString(s) {
-		return fault.New(fault.Invalid, "invalid compose project name %q (lowercase letters, digits, '-', '_')", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_compose_project_name_lowercase_l", map[string]string{"name": fmt.Sprint(s)}, "invalid compose project name %q (lowercase letters, digits, '-', '_')", s)
 	}
 	return nil
 }
@@ -93,7 +69,7 @@ var composeProject = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,62}$`)
 // ContainerName validates a Docker container name.
 func ContainerName(s string) error {
 	if !containerRe.MatchString(s) {
-		return Invalid("invalid container name %q", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_container_name", map[string]string{"name": s}, "invalid container name %q", s)
 	}
 	return nil
 }
@@ -102,7 +78,7 @@ func ContainerName(s string) error {
 // network alias (what names it), which follows a container name's rules.
 func EngineObjectName(what, s string) error {
 	if !containerRe.MatchString(s) {
-		return Invalid("invalid %s name %q", what, s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_engine_object_name", map[string]string{"what": what, "name": s}, "invalid %s name %q", what, s)
 	}
 	return nil
 }
@@ -110,7 +86,7 @@ func EngineObjectName(what, s string) error {
 // ContainerID validates a full Docker container ID (64 hex digits).
 func ContainerID(s string) error {
 	if !containerIDRe.MatchString(s) {
-		return Invalid("invalid container ID %q (64 hex digits)", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_container_id", map[string]string{"id": s}, "invalid container ID %q (64 hex digits)", s)
 	}
 	return nil
 }
@@ -122,7 +98,7 @@ var kubeNameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(.[a-z0-
 // KubeName validates a Kubernetes namespace or object name.
 func KubeName(s, what string) error {
 	if len(s) > 253 || !kubeNameRe.MatchString(s) {
-		return Invalid("invalid %s %q", what, s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_kube_name", map[string]string{"what": what, "name": s}, "invalid %s %q", what, s)
 	}
 	return nil
 }
@@ -136,13 +112,13 @@ func KubeKind(s string) error {
 	case "deployment", "statefulset", "daemonset":
 		return nil
 	}
-	return Invalid("workload kind %q is not deployment, statefulset or daemonset", s)
+	return fault.User(fault.Invalid, "err.detail.host.invalid_workload_kind", map[string]string{"kind": s}, "workload kind %q is not deployment, statefulset or daemonset", s)
 }
 
 // UID validates a Kubernetes object UID (a UUID in lowercase hex).
 func UID(s string) error {
 	if !uidRe.MatchString(s) {
-		return Invalid("invalid object UID %q", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_object_uid", map[string]string{"uid": s}, "invalid object UID %q", s)
 	}
 	return nil
 }
@@ -156,7 +132,7 @@ var imageRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]*(:[0-9]+)?(/[a-z0-9][a-z0
 // (sha256:<64 hex>).
 func ImageRef(s string) error {
 	if len(s) > 255 || strings.Contains(s, "..") || !imageRe.MatchString(s) && !imageIDRe.MatchString(s) {
-		return Invalid("invalid image reference %q", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_image_ref", map[string]string{"ref": s}, "invalid image reference %q", s)
 	}
 	return nil
 }
@@ -166,7 +142,7 @@ var imageIDRe = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 // Package validates a Debian package name.
 func Package(s string) error {
 	if !pkgRe.MatchString(s) {
-		return Invalid("invalid package name %q", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_package_name", map[string]string{"name": s}, "invalid package name %q", s)
 	}
 	return nil
 }
@@ -174,7 +150,7 @@ func Package(s string) error {
 // Fingerprint validates an OpenSSH SHA256 fingerprint.
 func Fingerprint(s string) error {
 	if !fpRe.MatchString(s) {
-		return Invalid("invalid fingerprint %q", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_fingerprint", map[string]string{"fingerprint": s}, "invalid fingerprint %q", s)
 	}
 	return nil
 }
@@ -182,7 +158,7 @@ func Fingerprint(s string) error {
 // Label validates a short human label (key names etc.).
 func Label(s, what string) error {
 	if !labelRe.MatchString(s) {
-		return Invalid("invalid %s %q", what, s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_label", map[string]string{"what": what, "name": s}, "invalid %s %q", what, s)
 	}
 	return nil
 }
@@ -191,7 +167,7 @@ func Label(s, what string) error {
 func Text(s, what string, max int) error {
 	t := strings.TrimSpace(s)
 	if t == "" || len([]rune(t)) > max {
-		return Invalid("%s must be 1..%d characters", what, max)
+		return fault.User(fault.Invalid, "err.detail.host.text_length", map[string]string{"what": what, "max": fmt.Sprint(max)}, "%s must be 1..%d characters", what, max)
 	}
 	return NoControl(s, what)
 }
@@ -200,7 +176,7 @@ func Text(s, what string, max int) error {
 func NoControl(s, what string) error {
 	for _, r := range s {
 		if r < 0x20 || r == 0x7f {
-			return Invalid("%s contains control characters", what)
+			return fault.User(fault.Invalid, "err.detail.host.text_control", map[string]string{"what": what}, "%s contains control characters", what)
 		}
 	}
 	return nil
@@ -213,17 +189,17 @@ func RelPath(s string, allowDot bool) error {
 		return nil
 	}
 	if s == "" || strings.HasPrefix(s, "/") || len(s) > 255 {
-		return Invalid("invalid relative path %q", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_relative_path", map[string]string{"path": s}, "invalid relative path %q", s)
 	}
 	if err := NoControl(s, "path"); err != nil {
 		return err
 	}
 	if path.Clean(s) != s {
-		return Invalid("path %q is not normalized", s)
+		return fault.User(fault.Invalid, "err.detail.host.path_not_normalized", map[string]string{"path": s}, "path %q is not normalized", s)
 	}
 	for _, c := range strings.Split(s, "/") {
 		if c == "" || c == "." || c == ".." {
-			return Invalid("invalid path component in %q", s)
+			return fault.User(fault.Invalid, "err.detail.host.invalid_path_component", map[string]string{"path": s}, "invalid path component in %q", s)
 		}
 	}
 	return nil
@@ -232,7 +208,7 @@ func RelPath(s string, allowDot bool) error {
 // AbsPath validates a normalized absolute path.
 func AbsPath(s string) error {
 	if !strings.HasPrefix(s, "/") || path.Clean(s) != s || len(s) > 1024 {
-		return Invalid("invalid absolute path %q", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_absolute_path", map[string]string{"path": s}, "invalid absolute path %q", s)
 	}
 	return NoControl(s, "path")
 }
@@ -248,15 +224,15 @@ func Within(base, p string) bool {
 // Version validates a release version ("1.2.3", "1.2.3-rc1", "dev").
 func Version(s string) error {
 	if s == "" || len(s) > 64 {
-		return Invalid("invalid version %q", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_version", map[string]string{"version": s}, "invalid version %q", s)
 	}
 	for _, r := range s {
 		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '.' || r == '-' || r == '+') {
-			return Invalid("invalid version %q", s)
+			return fault.User(fault.Invalid, "err.detail.host.invalid_version", map[string]string{"version": s}, "invalid version %q", s)
 		}
 	}
 	if s[0] == '.' || s[0] == '-' {
-		return Invalid("invalid version %q", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_version", map[string]string{"version": s}, "invalid version %q", s)
 	}
 	return nil
 }
@@ -266,11 +242,11 @@ func Version(s string) error {
 func HostPort(s string) error {
 	host, port, err := net.SplitHostPort(s)
 	if err != nil {
-		return Invalid("%q: want host:port", s)
+		return fault.User(fault.Invalid, "err.detail.host.want_host_port", map[string]string{"addr": s}, "%q: want host:port", s)
 	}
 	n, err := strconv.Atoi(port)
 	if err != nil || n < 1 || n > 65535 || host == "" || strings.ContainsAny(host, " \t\n/") {
-		return Invalid("%q: want host:port (port 1-65535)", s)
+		return fault.User(fault.Invalid, "err.detail.host.want_host_port_range", map[string]string{"addr": s}, "%q: want host:port (port 1-65535)", s)
 	}
 	return nil
 }
@@ -281,12 +257,12 @@ func ListenAddr(s string) error {
 	if strings.HasPrefix(s, ":") {
 		n, err := strconv.Atoi(s[1:])
 		if err != nil || n < 1 || n > 65535 || s[1:] != strconv.Itoa(n) {
-			return Invalid("%q: want host:port or :port (port 1-65535)", s)
+			return fault.User(fault.Invalid, "err.detail.host.want_listen_addr", map[string]string{"addr": s}, "%q: want host:port or :port (port 1-65535)", s)
 		}
 		return nil
 	}
 	if err := HostPort(s); err != nil {
-		return Invalid("%q: want host:port or :port (port 1-65535)", s)
+		return fault.User(fault.Invalid, "err.detail.host.want_listen_addr", map[string]string{"addr": s}, "%q: want host:port or :port (port 1-65535)", s)
 	}
 	return nil
 }
@@ -294,7 +270,7 @@ func ListenAddr(s string) error {
 // IP checks an IPv4 or IPv6 address.
 func IP(s, what string) error {
 	if net.ParseIP(s) == nil {
-		return Invalid("invalid %s %q", what, s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_ip", map[string]string{"what": what, "addr": s}, "invalid %s %q", what, s)
 	}
 	return nil
 }
@@ -303,7 +279,7 @@ func IP(s, what string) error {
 // shape as a service name.
 func ServiceHome(s string) error {
 	if !serviceRe.MatchString(s) {
-		return Invalid("invalid service root %q (lowercase letters, digits, '-')", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_service_root", map[string]string{"name": s}, "invalid service root %q (lowercase letters, digits, '-')", s)
 	}
 	return nil
 }
@@ -316,11 +292,11 @@ const MaxGroupDepth = 2
 func ServiceGroup(s string) error {
 	parts := strings.Split(s, "/")
 	if s == "" || len(parts) > MaxGroupDepth {
-		return Invalid("invalid service group %q (one or two segments joined by '/')", s)
+		return fault.User(fault.Invalid, "err.detail.host.invalid_service_group", map[string]string{"name": s}, "invalid service group %q (one or two segments joined by '/')", s)
 	}
 	for _, p := range parts {
 		if !serviceRe.MatchString(p) {
-			return Invalid("invalid service group %q (lowercase letters, digits, '-' per segment)", s)
+			return fault.User(fault.Invalid, "err.detail.host.invalid_service_group_segment", map[string]string{"name": s}, "invalid service group %q (lowercase letters, digits, '-' per segment)", s)
 		}
 	}
 	return nil

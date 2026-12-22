@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -16,13 +15,13 @@ func (e *env) jitCmd() *cobra.Command {
 		Short: "request a time-bounded JIT privilege grant on a node",
 		Args:  cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			if err := e.confirm(fmt.Sprintf("grant JIT escalation for %s on %s?", hostUser, nodeID)); err != nil {
+			if err := e.confirm("cli.confirm.jit.request", map[string]string{"user": hostUser, "node": nodeID}); err != nil {
 				return err
 			}
 			var r api.JITGrantInfo
 			p := api.JITGrantRequestParams{NodeID: nodeID, HostUser: hostUser, Reason: reason, TTLSeconds: ttl}
 			return e.call(api.OpJITGrantRequest, p, &r, func() {
-				fmt.Fprintf(e.out, "grant %s (%s) expires %s\n", r.ID, r.State, time.Unix(r.ExpiresAt, 0).Format(time.RFC3339))
+				e.say("cli.status.jit.grant", map[string]string{"id": r.ID, "state": r.State, "expires": time.Unix(r.ExpiresAt, 0).Format(time.RFC3339)})
 			})
 		},
 	})
@@ -36,7 +35,7 @@ func (e *env) jitCmd() *cobra.Command {
 		Short: "revoke an active JIT grant immediately",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpJITGrantRevoke, api.JITGrantRevokeParams{ID: a[0]}, "revoke JIT grant "+a[0]+"?")
+			return e.write(api.OpJITGrantRevoke, api.JITGrantRevokeParams{ID: a[0]}, "cli.confirm.jit.revoke", map[string]string{"id": a[0]})
 		},
 	})
 
@@ -52,7 +51,7 @@ func (e *env) jitCmd() *cobra.Command {
 				for _, g := range r {
 					rows = append(rows, []string{g.ID, g.NodeID, g.Account, g.HostUser, g.State, time.Unix(g.ExpiresAt, 0).Format(time.RFC3339)})
 				}
-				e.table("ID\tNODE\tACCOUNT\tHOST_USER\tSTATE\tEXPIRES", rows)
+				e.table("cli.table.jit", rows)
 			})
 		},
 	}

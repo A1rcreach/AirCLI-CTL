@@ -126,7 +126,7 @@ func (p *Planner) apply(c *module.Call, kind, subject string, revision int64, st
 	crashpoint("after", kind)
 	c.ExecSeq = st.ExecSeq
 	if st.State != "committed" {
-		return st, fault.New(fault.Conflict, "plan %s for %s: %s %s", st.Key, subject, st.State, st.Error)
+		return st, fault.User(fault.Conflict, "err.detail.service.plan_for", map[string]string{"plan": fmt.Sprint(st.Key), "value": fmt.Sprint(subject), "other": fmt.Sprint(st.State), "extra": fmt.Sprint(st.Error)}, "plan %s for %s: %s %s", st.Key, subject, st.State, st.Error)
 	}
 	return st, nil
 }
@@ -135,7 +135,7 @@ func (p *Planner) apply(c *module.Call, kind, subject string, revision int64, st
 // must not have written ctl.db before (only its pending change may).
 func planned(c *module.Call) error {
 	if r := port.RequestOf(c.Ctx); r != nil && !r.Plan() {
-		return fault.New(fault.Internal, "request %s wrote the CTL database before its plan: a plan request writes only its pending change", r.ID)
+		return fault.User(fault.Internal, "err.detail.service.request_wrote_ctl_database_plan_plan", map[string]string{"request": fmt.Sprint(r.ID)}, "request %s wrote the CTL database before its plan: a plan request writes only its pending change", r.ID)
 	}
 	return nil
 }

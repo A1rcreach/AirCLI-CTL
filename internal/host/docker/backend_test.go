@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"fmt"
 	"net"
 	"os"
 	"path/filepath"
@@ -31,7 +32,7 @@ type units struct {
 func (u *units) Status(_ context.Context, unit string) (spi.UnitStatus, error) {
 	s, ok := u.state[unit]
 	if !ok {
-		return spi.UnitStatus{}, fault.New(fault.NotFound, "unit %s not found", unit)
+		return spi.UnitStatus{}, fault.User(fault.NotFound, "err.detail.docker.unit_not_found", map[string]string{"unit": fmt.Sprint(unit)}, "unit %s not found", unit)
 	}
 	return spi.UnitStatus{Name: unit, LoadState: "loaded", ActiveState: s}, nil
 }
@@ -112,15 +113,15 @@ func TestProbeFourStates(t *testing.T) {
 	ctx := context.Background()
 	absent := filepath.Join(t.TempDir(), "docker.sock")
 	b := &Backend{Socket: absent, Units: &units{state: map[string]string{}}}
-	if st := b.Probe(ctx); st.State != spi.RuntimeNotInstalled || !strings.Contains(st.Reason, "no socket") {
+	if st := b.Probe(ctx); st.State != spi.RuntimeNotInstalled || st.Reason.Key != "err.detail.docker.not_installed" {
 		t.Fatalf("no socket, no unit: %+v", st)
 	}
 	b = &Backend{Socket: absent, Units: &units{state: map[string]string{DefaultEngineUnit: "inactive"}}}
-	if st := b.Probe(ctx); st.State != spi.RuntimeStopped || st.Reason != "docker.service is inactive" {
+	if st := b.Probe(ctx); st.State != spi.RuntimeStopped || st.Reason.Key != "err.detail.docker.unit_state" || st.Reason.Args["unit"] != DefaultEngineUnit || st.Reason.Args["state"] != "inactive" {
 		t.Fatalf("unit inactive: %+v", st)
 	}
 	b = &Backend{Socket: absent, Units: &units{state: map[string]string{DefaultSocketUnit: "failed"}}}
-	if st := b.Probe(ctx); st.State != spi.RuntimeStopped || st.Reason != "docker.socket is failed" {
+	if st := b.Probe(ctx); st.State != spi.RuntimeStopped || st.Reason.Key != "err.detail.docker.unit_state" || st.Reason.Args["unit"] != DefaultSocketUnit || st.Reason.Args["state"] != "failed" {
 		t.Fatalf("socket unit failed: %+v", st)
 	}
 	// a stale socket file: nothing listens
@@ -132,7 +133,7 @@ func TestProbeFourStates(t *testing.T) {
 	l.(*net.UnixListener).SetUnlinkOnClose(false)
 	l.Close()
 	b = &Backend{Socket: stale, Units: &units{state: map[string]string{DefaultEngineUnit: "active"}}}
-	if st := b.Probe(ctx); st.State != spi.RuntimeUnreachable || !strings.Contains(st.Reason, "nothing listens") {
+	if st := b.Probe(ctx); st.State != spi.RuntimeUnreachable || st.Reason.Key != "err.detail.docker.unreachable" {
 		t.Fatalf("stale socket, unit active: %+v", st)
 	}
 	b.Units = &units{state: map[string]string{DefaultEngineUnit: "failed"}}
@@ -140,11 +141,11 @@ func TestProbeFourStates(t *testing.T) {
 		t.Fatalf("stale socket, unit failed: %+v", st)
 	}
 	deny, _, _ := serveEngine(t, fakedocker.Options{Deny: true})
-	if st := deny.Probe(ctx); st.State != spi.RuntimeUnreachable || !strings.Contains(st.Reason, "authorization denied") {
+	if st := deny.Probe(ctx); st.State != spi.RuntimeUnreachable || st.Reason.Key != "err.detail.docker.unreachable" || !strings.Contains(st.Reason.Args["detail"], "authorization denied") {
 		t.Fatalf("authorization plugin: %+v", st)
 	}
 	old, _, _ := serveEngine(t, fakedocker.Options{APIVersion: "1.40", MinAPIVersion: "1.24"})
-	if st := old.Probe(ctx); st.State != spi.RuntimeUnreachable || st.Reason != "docker engine API 1.40 is older than API 1.41 AirCreach needs" {
+	if st := old.Probe(ctx); st.State != spi.RuntimeUnreachable || st.Reason.Key != "err.detail.docker.unreachable" || !strings.Contains(st.Reason.Args["detail"], "1.40") {
 		t.Fatalf("old engine: %+v", st)
 	}
 	ready, e, _ := serveEngine(t, fakedocker.Options{})
@@ -199,9 +200,9 @@ func TestObserveDescribe(t *testing.T) {
 		t.Fatalf("native %+v", n)
 	}
 	c := b.Describe(ctx, ref("web"), o)
-	for a, want := range map[spi.Action]string{spi.ActStart: "not while the container is running", spi.ActStop: "", spi.ActRestart: "",
-		spi.ActReload: NoReload, spi.ActEnable: Enabled + "unless-stopped)", spi.ActDisable: ""} {
-		if c.Ops[a].OK != (want == "") || c.Ops[a].Reason != want {
+	for a, want := range map[spi.Action]string{spi.ActStart: notStatus, spi.ActStop: "", spi.ActRestart: "",
+		spi.ActReload: NoReload, spi.ActEnable: Enabled, spi.ActDisable: ""} {
+		if c.Ops[a].OK != (want == "") || c.Ops[a].Reason.Key != want {
 			t.Errorf("running, %s: %+v", a, c.Ops[a])
 		}
 	}
@@ -220,7 +221,7 @@ func TestObserveDescribe(t *testing.T) {
 	if err != nil || o.Present || o.Replaced != "" {
 		t.Fatalf("absent: %+v %v", o, err)
 	}
-	if c := b.Describe(ctx, ref("gone"), o); c.Ops[spi.ActStop].Reason != NoObject || c.Read[spi.ReadLogs].Reason != NoObject {
+	if c := b.Describe(ctx, ref("gone"), o); c.Ops[spi.ActStop].Reason.Key != NoObject || c.Read[spi.ReadLogs].Reason.Key != NoObject {
 		t.Fatalf("absent: %+v", c)
 	}
 	if _, err := b.Observe(ctx, spi.Ref{Kind: spi.RuntimeDocker, Docker: &spi.DockerRef{Name: "web", ID: "short"}}); !errors.Is(err, fault.Invalid) {
@@ -287,7 +288,7 @@ func TestDiscoverAndInventory(t *testing.T) {
 	b, _, _ := serveEngine(t, fakedocker.Options{})
 	cs, err := b.Discover(ctx)
 	if err != nil || len(cs) != 2 || cs[0].Ref.Docker.Name != "job" || cs[1].Ref.Docker.ID != fakedocker.ID("web") ||
-		cs[0].Source != spi.SourceContainer || cs[1].Summary != "running (nginx:1.27)" || cs[0].Blocked != "" {
+		cs[0].Source != spi.SourceContainer || cs[1].Summary != "result.candidate.summary.container" || cs[1].SummaryArgs["image"] != "nginx:1.27" || cs[0].Blocked != "" {
 		t.Fatalf("%+v %v", cs, err)
 	}
 	is, err := b.Images(ctx)

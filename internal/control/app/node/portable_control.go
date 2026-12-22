@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
@@ -38,7 +39,7 @@ func (p *ControlPortable) Extract(ctx context.Context, refs []dn.SyncObjectRef) 
 					return err
 				}
 				if len(vers) == 0 {
-					return fault.New(fault.NotFound, "role %s has no versions", r.Name)
+					return fault.User(fault.NotFound, "err.detail.access.role_has_no_versions", map[string]string{"role": fmt.Sprint(r.Name)}, "role %s has no versions", r.Name)
 				}
 				v := vers[len(vers)-1]
 				b, err := json.Marshal(roleTemplateBody{Name: r.Name, Rules: v.Rules, Version: v.Version})
@@ -63,7 +64,7 @@ func (p *ControlPortable) Extract(ctx context.Context, refs []dn.SyncObjectRef) 
 						return err
 					}
 				}
-				return fault.New(fault.NotFound, "setting policy %s", r.Name)
+				return fault.User(fault.NotFound, "err.detail.node.setting_policy", map[string]string{"policy": fmt.Sprint(r.Name)}, "setting policy %s", r.Name)
 			})
 			if err != nil {
 				return out, err
@@ -85,7 +86,7 @@ func (p *ControlPortable) Extract(ctx context.Context, refs []dn.SyncObjectRef) 
 			}
 			out.Objects = append(out.Objects, dn.PortableObject{Kind: r.Kind, Name: r.Name, Body: body})
 		default:
-			return out, fault.New(fault.Invalid, "unknown portable kind %s", r.Kind)
+			return out, fault.User(fault.Invalid, "err.detail.node.unknown_portable_kind", map[string]string{"kind": fmt.Sprint(r.Kind)}, "unknown portable kind %s", r.Kind)
 		}
 	}
 	return out, nil
@@ -103,7 +104,7 @@ func (p *ControlPortable) Apply(ctx context.Context, payload dn.PortablePayload,
 				_, err := repo.Role(body.Name)
 				exists := err == nil
 				if exists && conflict == dn.ConflictReject {
-					return fault.New(fault.Conflict, "role %s exists", body.Name)
+					return fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "role", "name": fmt.Sprint(body.Name)}, "role %s exists", body.Name)
 				}
 				if !exists {
 					return repo.CreateRole(policy.Role{Name: body.Name}, policy.Version{Role: body.Name, Version: 1, Rules: body.Rules})
@@ -139,7 +140,7 @@ func (p *ControlPortable) Apply(ctx context.Context, payload dn.PortablePayload,
 			if err := p.Gateway.Write(ctx, func(repo port.GatewayRepo) error {
 				if conflict == dn.ConflictReject {
 					if _, err := repo.GetSite(o.Name); err == nil {
-						return fault.New(fault.Conflict, "site %s exists", o.Name)
+						return fault.User(fault.Conflict, "err.detail.node.site_exists", map[string]string{"site": fmt.Sprint(o.Name)}, "site %s exists", o.Name)
 					}
 				}
 				return repo.PutSite(site, p.Clock.Now().Unix())
@@ -147,7 +148,7 @@ func (p *ControlPortable) Apply(ctx context.Context, payload dn.PortablePayload,
 				return err
 			}
 		default:
-			return fault.New(fault.Invalid, "unknown portable kind %s", o.Kind)
+			return fault.User(fault.Invalid, "err.detail.node.unknown_portable_kind", map[string]string{"kind": fmt.Sprint(o.Kind)}, "unknown portable kind %s", o.Kind)
 		}
 	}
 	return nil

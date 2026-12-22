@@ -53,14 +53,14 @@ func (x *Extensions) Intents() []api.Intent { return []api.Intent{api.IntentServ
 func extOf(s api.Step) (api.ExtDescriptor, api.ExtStep, error) {
 	var p api.ExtStep
 	if err := decodeStrict(s.Payload, &p); err != nil {
-		return api.ExtDescriptor{}, p, fmt.Errorf("service.ext: %w", err)
+		return api.ExtDescriptor{}, p, fault.User(fault.Invalid, "err.detail.plan.payload", nil, "service.ext: %v", err)
 	}
 	d, ok := api.Extension(p.Runtime, p.Name)
 	switch {
 	case !ok:
-		return d, p, fmt.Errorf("%s has no extension %q", p.Runtime, p.Name)
+		return d, p, fault.User(fault.Invalid, "err.detail.plan.ext_unknown", map[string]string{"runtime": p.Runtime, "name": p.Name}, "%s has no extension %q", p.Runtime, p.Name)
 	case !d.Write() || d.Long:
-		return d, p, fmt.Errorf("%s %s is not a plan step (a read or a long task)", p.Runtime, p.Name)
+		return d, p, fault.User(fault.Invalid, "err.detail.plan.ext_not_plan", map[string]string{"runtime": p.Runtime, "name": p.Name}, "%s %s is not a plan step (a read or a long task)", p.Runtime, p.Name)
 	}
 	return d, p, nil
 }
@@ -78,7 +78,7 @@ func (x *Extensions) Check(s api.Step) error {
 	}
 	if d.Scope == api.ExtScopeRuntime {
 		if s.Target != p.Runtime || s.Expect != "" {
-			return fmt.Errorf("a runtime extension names its runtime as target and expects nothing")
+			return fault.User(fault.Invalid, "err.detail.plan.ext_runtime_target", nil, "a runtime extension names its runtime as target and expects nothing")
 		}
 		return nil
 	}
@@ -86,13 +86,13 @@ func (x *Extensions) Check(s api.Step) error {
 		return err
 	}
 	if s.Expect != "" && validate.ContainerID(s.Expect) != nil && validate.UID(s.Expect) != nil {
-		return fmt.Errorf("a service extension expects a container ID, a workload UID or nothing")
+		return fault.User(fault.Invalid, "err.detail.plan.ext_service_expect", nil, "a service extension expects a container ID, a workload UID or nothing")
 	}
 	var named struct {
 		Name *string `json:"name"`
 	}
 	if json.Unmarshal(p.Params, &named) == nil && named.Name != nil && *named.Name != s.Target {
-		return fmt.Errorf("the params name service %s, the step %s", *named.Name, s.Target)
+		return fault.User(fault.Invalid, "err.detail.plan.ext_params_name", map[string]string{"named": *named.Name, "step": s.Target}, "the params name service %s, the step %s", *named.Name, s.Target)
 	}
 	return nil
 }
@@ -125,7 +125,7 @@ func (x *Extensions) target(ctx context.Context, d api.ExtDescriptor, s api.Step
 	}
 	ex, ok := b.(spi.Extension)
 	if !ok {
-		return nil, nil, machine.Service{}, fault.New(fault.Unsupported, "runtime %s has no extensions", d.Runtime)
+		return nil, nil, machine.Service{}, fault.User(fault.Unsupported, "err.detail.host.runtime_has_no_extensions", map[string]string{"runtime": fmt.Sprint(d.Runtime)}, "runtime %s has no extensions", d.Runtime)
 	}
 	if d.Scope == api.ExtScopeRuntime {
 		return ex, nil, machine.Service{}, nil
@@ -135,7 +135,7 @@ func (x *Extensions) target(ctx context.Context, d api.ExtDescriptor, s api.Step
 		return nil, nil, reg, err
 	}
 	if reg.Ref.Kind != d.Runtime {
-		return nil, nil, reg, fault.New(fault.Invalid, "service %s is a %s service, not %s", s.Target, reg.Ref.Kind, d.Runtime)
+		return nil, nil, reg, fault.User(fault.Invalid, "err.detail.service.is_a_service_not", map[string]string{"service": fmt.Sprint(s.Target), "kind": fmt.Sprint(reg.Ref.Kind), "want": fmt.Sprint(d.Runtime)}, "service %s is a %s service, not %s", s.Target, reg.Ref.Kind, d.Runtime)
 	}
 	ref := module.BackendRef(reg.Ref)
 	return ex, &ref, reg, nil
@@ -155,19 +155,19 @@ func (x *Extensions) Run(ctx context.Context, op *journal.Op, s api.Step) ([]mac
 	b, _ := x.Backends.For(spi.RuntimeKind(d.Runtime))
 	if ref != nil {
 		if id := identity(reg.Ref); s.Expect != id {
-			return nil, fault.New(fault.Conflict, "service %s is %q on this machine, the plan expects %q", s.Target, id, s.Expect)
+			return nil, fault.User(fault.Conflict, "err.detail.service.service_machine_plan_expects", map[string]string{"service": fmt.Sprint(s.Target), "value": fmt.Sprint(id), "expects": fmt.Sprint(s.Expect)}, "service %s is %q on this machine, the plan expects %q", s.Target, id, s.Expect)
 		}
 		ob, err := b.Observe(ctx, *ref)
 		if err != nil {
 			return nil, err
 		}
 		if sup := b.Describe(ctx, *ref, ob).Ext[d.Name]; !sup.OK {
-			return nil, fault.New(fault.Unsupported, "%s of service %s: %s", d.Name, s.Target, sup.Reason)
+			return nil, refuseSPI(sup.Reason, "%s of service %s: %s", d.Name, s.Target, sup.Reason.Key)
 		}
 	} else if st := b.Probe(ctx); st.State != spi.RuntimeReady {
-		return nil, fault.New(fault.Unsupported, "runtime %s is %s: %s", d.Runtime, st.State, st.Reason)
+		return nil, refuseSPI(st.Reason, "runtime %s is %s: %s", d.Runtime, st.State, st.Reason.Key)
 	} else if why, off := st.Unsupported[d.Name]; off {
-		return nil, fault.New(fault.Unsupported, "%s of runtime %s: %s", d.Name, d.Runtime, why)
+		return nil, refuseSPI(why, "%s of runtime %s: %s", d.Name, d.Runtime, why.Key)
 	}
 	undo, err := ex.ExtUndoOf(ctx, ref, d.Name, p.Params)
 	if err != nil {
@@ -199,7 +199,7 @@ func (x *Extensions) RegisterCompensators(j *journal.Journal) {
 		}
 		ex, ok := b.(spi.Extension)
 		if !ok {
-			return fault.New(fault.Unsupported, "runtime %s has no extensions", u.Runtime)
+			return fault.User(fault.Unsupported, "err.detail.host.runtime_has_no_extensions", map[string]string{"runtime": fmt.Sprint(u.Runtime)}, "runtime %s has no extensions", u.Runtime)
 		}
 		return ex.ExtUndo(ctx, u.Ref, u.Name, u.Undo)
 	})

@@ -8,6 +8,7 @@ package plan
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"maps"
 	"slices"
 
@@ -127,7 +128,7 @@ func (m *Module) apply(c *module.Call) (any, error) {
 	}
 	safePlan, err := api.RedactParams(api.OpPlanApply, p)
 	if err != nil {
-		return nil, fault.New(fault.Internal, "plan redaction projection unavailable")
+		return nil, fault.User(fault.Internal, "err.detail.plan.redaction_projection_unavailable", nil, "plan redaction projection unavailable")
 	}
 	op, prior, err := m.Journal.BeginKeyed(c.Ctx, p.Key, string(api.OpPlanApply), p.Subject, c.Subject.UID, safePlan, nil)
 	if err != nil {
@@ -154,19 +155,22 @@ func (m *Module) apply(c *module.Call) (any, error) {
 // known and its executor's check passed, an irreversible step alone.
 func (m *Module) check(p *api.Plan) (map[api.Intent]Executor, error) {
 	if err := p.Check(); err != nil {
-		return nil, fault.New(fault.Invalid, "%v", err)
+		return nil, err
 	}
 	by := m.executors()
 	for i, s := range p.Steps {
 		e, ok := by[s.Intent]
 		if !ok {
-			return nil, fault.New(fault.Unsupported, "plan: step %d: intent %s has no machine module yet", i, s.Intent)
+			return nil, fault.User(fault.Unsupported, "err.detail.plan.plan_step_intent_machine_module_yet", map[string]string{"step": fmt.Sprint(i), "intent": fmt.Sprint(s.Intent)}, "plan: step %d: intent %s has no machine module yet", i, s.Intent)
 		}
 		if err := e.Check(s); err != nil {
-			return nil, fault.New(fault.SafetyCheck, "plan: step %d (%s %s): %v", i, s.Intent, s.Target, err)
+			if _, _, ok := fault.UserText(err); ok {
+				return nil, err
+			}
+			return nil, fault.User(fault.SafetyCheck, "err.detail.plan.step", map[string]string{"step": fmt.Sprint(i), "value": fmt.Sprint(s.Intent), "other": fmt.Sprint(s.Target)}, "plan: step %d (%s %s): %v", i, s.Intent, s.Target, err)
 		}
 		if _, ok := irreversible(e, s); ok && len(p.Steps) != 1 {
-			return nil, fault.New(fault.SafetyCheck, "plan: step %d (%s %s) cannot be undone; it must be the plan's only step", i, s.Intent, s.Target)
+			return nil, fault.User(fault.SafetyCheck, "err.detail.plan.plan_step_undone_plan_s_step", map[string]string{"step": fmt.Sprint(i), "value": fmt.Sprint(s.Intent), "other": fmt.Sprint(s.Target)}, "plan: step %d (%s %s) cannot be undone; it must be the plan's only step", i, s.Intent, s.Target)
 		}
 	}
 	return by, nil

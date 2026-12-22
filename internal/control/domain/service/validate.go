@@ -1,10 +1,12 @@
 package service
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
@@ -29,14 +31,14 @@ func (s Spec) Validate(origin Origin) error {
 		return err
 	}
 	if s.Name == "airctl" || strings.HasPrefix(s.Name, "airctl-") {
-		return validate.Invalid("service names airctl and airctl-* are reserved")
+		return fault.User(fault.Invalid, "err.detail.service.service_names_airctl_airctl_reserved", nil, "service names airctl and airctl-* are reserved")
 	}
 	if len(s.ListenPorts) > 32 {
-		return validate.Invalid("too many listen_ports")
+		return fault.User(fault.Invalid, "err.detail.service.too_many_listen_ports", nil, "too many listen_ports")
 	}
 	for _, p := range s.ListenPorts {
 		if p < 1 || p > 65535 {
-			return validate.Invalid("listen_ports: invalid port %d", p)
+			return fault.User(fault.Invalid, "err.detail.service.listen_ports_invalid_port_d", map[string]string{"port": fmt.Sprint(p)}, "listen_ports: invalid port %d", p)
 		}
 	}
 	if s.Description != "" {
@@ -48,7 +50,7 @@ func (s Spec) Validate(origin Origin) error {
 		return err
 	}
 	if !Origins[origin] {
-		return validate.Invalid("invalid origin %q", origin)
+		return fault.User(fault.Invalid, "err.detail.service.invalid_origin_q", map[string]string{"origin": fmt.Sprint(origin)}, "invalid origin %q", origin)
 	}
 	if err := s.validateHome(origin); err != nil {
 		return err
@@ -70,9 +72,9 @@ func (s Spec) validateHome(origin Origin) error {
 	need := NeedsHome(origin, s.Runtime.Kind)
 	switch {
 	case need && s.Home == "":
-		return validate.Invalid("a %s %s service lives in a managed service root: set home", origin, s.Runtime.Kind)
+		return fault.User(fault.Invalid, "err.detail.service.service_lives_managed_service_root_set", map[string]string{"origin": fmt.Sprint(origin), "runtime": fmt.Sprint(s.Runtime.Kind)}, "a %s %s service lives in a managed service root: set home", origin, s.Runtime.Kind)
 	case !need && (s.Home != "" || s.Group != ""):
-		return validate.Invalid("a %s %s service has no service directory: leave home and group empty", origin, s.Runtime.Kind)
+		return fault.User(fault.Invalid, "err.detail.service.service_service_directory_leave_home_group", map[string]string{"origin": fmt.Sprint(origin), "runtime": fmt.Sprint(s.Runtime.Kind)}, "a %s %s service has no service directory: leave home and group empty", origin, s.Runtime.Kind)
 	case !need:
 		return nil
 	}
@@ -106,7 +108,7 @@ func (s *SystemdSpec) validate(name string, origin Origin) error {
 			return err
 		}
 		if origin == OriginManaged && s.Unit.Name != UnitName(name) {
-			return validate.Invalid("a managed service's unit is %s", UnitName(name))
+			return fault.User(fault.Invalid, "err.detail.service.managed_service_s_unit", map[string]string{"value": fmt.Sprint(UnitName(name))}, "a managed service's unit is %s", UnitName(name))
 		}
 		if origin == OriginAdopted {
 			if err := validate.UnitName(s.Unit.Name); err != nil {
@@ -126,16 +128,16 @@ func (s *SystemdSpec) validate(name string, origin Origin) error {
 			}
 		}
 		if len(s.Exec.Argv) > 0 || len(s.Exec.Env) > 0 || len(s.Exec.EnvPaths) > 0 || (s.Exec.WorkingDir != "" && s.Exec.WorkingDir != ".") {
-			return validate.Invalid("a registered service has no exec: AirCreach does not start it")
+			return fault.User(fault.Invalid, "err.detail.service.registered_service_exec_aircreach_start", nil, "a registered service has no exec: AirCreach does not start it")
 		}
 		if err := validate.UnitName(s.Unit.Name); err != nil {
 			return err
 		}
 		if s.Unit.Restart != "" || s.Unit.RestartSec != 0 || s.Unit.Hardening != "" || len(s.Unit.ReadWritePaths) > 0 {
-			return validate.Invalid("a registered service has no unit configuration: AirCreach does not render it")
+			return fault.User(fault.Invalid, "err.detail.service.registered_service_unit_configuration_aircreach", nil, "a registered service has no unit configuration: AirCreach does not render it")
 		}
 		if len(s.Credentials) > 0 {
-			return validate.Invalid("a registered service cannot receive credentials: AirCreach does not deliver to what it does not run")
+			return fault.User(fault.Invalid, "err.detail.service.registered_service_receive_credentials_aircreach", nil, "a registered service cannot receive credentials: AirCreach does not deliver to what it does not run")
 		}
 	}
 	return nil
@@ -150,14 +152,14 @@ func (r RunIdentity) validate() error {
 
 func (e Exec) validate() error {
 	if len(e.Argv) == 0 || len(e.Argv) > 64 {
-		return validate.Invalid("exec argv must have 1..64 arguments")
+		return fault.User(fault.Invalid, "err.detail.service.exec_argv_1_64_arguments", nil, "exec argv must have 1..64 arguments")
 	}
 	for i, a := range e.Argv {
 		if err := validate.NoControl(a, "exec argument"); err != nil {
 			return err
 		}
 		if len(a) > 4096 || (i == 0 && a == "") {
-			return validate.Invalid("invalid exec argument %d", i)
+			return fault.User(fault.Invalid, "err.detail.service.invalid_exec_argument_d", map[string]string{"argument": fmt.Sprint(i)}, "invalid exec argument %d", i)
 		}
 	}
 	if bin := e.Argv[0]; strings.HasPrefix(bin, "/") {
@@ -165,13 +167,13 @@ func (e Exec) validate() error {
 			return err
 		}
 	} else if err := validate.RelPath(bin, false); err != nil {
-		return validate.Invalid("exec argv[0] must be absolute or relative to the service directory")
+		return fault.User(fault.Invalid, "err.detail.service.exec_argv_0_absolute_relative_service", nil, "exec argv[0] must be absolute or relative to the service directory")
 	}
 	for i := 1; i < len(e.Argv); i++ {
 		a := e.Argv[i]
 		if secretFlagRe.MatchString(a) || a == "-t" {
 			if strings.Contains(a, "=") || i+1 < len(e.Argv) {
-				return validate.Unsafe("exec argument %d passes a secret on the command line; use credentials (deliver arg:N)", i)
+				return fault.User(fault.SafetyCheck, "err.detail.service.exec_secret_arg", map[string]string{"index": strconv.Itoa(i)}, "exec argument %d passes a secret on the command line; use credentials (deliver arg:N)", i)
 			}
 		}
 	}
@@ -180,7 +182,7 @@ func (e Exec) validate() error {
 	}
 	for k, v := range e.EnvPaths {
 		if !EnvPathKeys[k] {
-			return validate.Invalid("unsupported env path key %q", k)
+			return fault.User(fault.Invalid, "err.detail.service.unsupported_env_path_key_q", map[string]string{"key": fmt.Sprint(k)}, "unsupported env path key %q", k)
 		}
 		if err := validate.RelPath(v, true); err != nil {
 			return err
@@ -188,16 +190,16 @@ func (e Exec) validate() error {
 	}
 	for k, v := range e.Env {
 		if !envKeyRe.MatchString(k) || EnvPathKeys[k] {
-			return validate.Invalid("invalid environment key %q", k)
+			return fault.User(fault.Invalid, "err.detail.service.invalid_environment_key_q", map[string]string{"key": fmt.Sprint(k)}, "invalid environment key %q", k)
 		}
 		if secretKeyRe.MatchString(k) {
-			return validate.Unsafe("environment variable %s looks like a secret; use credentials (deliver env:%s)", k, k)
+			return fault.User(fault.SafetyCheck, "err.detail.service.env_secret", map[string]string{"name": k}, "environment variable %s looks like a secret; use credentials (deliver env:%s)", k, k)
 		}
 		if err := validate.NoControl(v, "environment value"); err != nil {
 			return err
 		}
 		if len(v) > 4096 {
-			return validate.Invalid("environment value of %s too long", k)
+			return fault.User(fault.Invalid, "err.detail.service.environment_value_of_s_too_long", map[string]string{"value": fmt.Sprint(k)}, "environment value of %s too long", k)
 		}
 	}
 	return nil
@@ -205,16 +207,16 @@ func (e Exec) validate() error {
 
 func (u UnitConfig) validate() error {
 	if !Restarts[u.Restart] {
-		return validate.Invalid("invalid restart %q", u.Restart)
+		return fault.User(fault.Invalid, "err.detail.service.invalid_restart_q", map[string]string{"restart": fmt.Sprint(u.Restart)}, "invalid restart %q", u.Restart)
 	}
 	if u.RestartSec < 1 || u.RestartSec > 600 {
-		return validate.Invalid("restart_sec must be 1..600")
+		return fault.User(fault.Invalid, "err.detail.service.restart_sec_must_be_1_600", nil, "restart_sec must be 1..600")
 	}
 	if u.Hardening != HardeningStrict && u.Hardening != HardeningRelaxed {
-		return validate.Invalid("invalid hardening %q (strict|relaxed)", u.Hardening)
+		return fault.User(fault.Invalid, "err.detail.service.invalid_hardening_q_strict_relaxed", map[string]string{"hardening": fmt.Sprint(u.Hardening)}, "invalid hardening %q (strict|relaxed)", u.Hardening)
 	}
 	if len(u.ReadWritePaths) > 32 {
-		return validate.Invalid("at most 32 read_write_paths")
+		return fault.User(fault.Invalid, "err.detail.service.at_most_32_read_write_paths", nil, "at most 32 read_write_paths")
 	}
 	for _, p := range u.ReadWritePaths {
 		if err := validate.RelPath(p, false); err != nil {
@@ -226,31 +228,31 @@ func (u UnitConfig) validate() error {
 
 func validateCredentials(cs []Credential, argc int) error {
 	if len(cs) > 16 {
-		return validate.Invalid("at most 16 credentials")
+		return fault.User(fault.Invalid, "err.detail.service.at_most_16_credentials", nil, "at most 16 credentials")
 	}
 	seen := map[string]bool{}
 	for _, c := range cs {
 		if !credNameRe.MatchString(c.Name) || seen[c.Name] {
-			return validate.Invalid("invalid or duplicate credential name %q", c.Name)
+			return fault.User(fault.Invalid, "err.detail.service.invalid_or_duplicate_credential_name_q", map[string]string{"name": fmt.Sprint(c.Name)}, "invalid or duplicate credential name %q", c.Name)
 		}
 		seen[c.Name] = true
 		if _, err := secretref.Parse(c.Ref); err != nil {
-			return validate.Invalid("credential %s: %v", c.Name, err)
+			return err
 		}
 		switch {
 		case c.Deliver == "file":
 		case strings.HasPrefix(c.Deliver, "env:"):
 			k := strings.TrimPrefix(c.Deliver, "env:")
 			if !envKeyRe.MatchString(k) || EnvPathKeys[k] {
-				return validate.Invalid("credential %s: invalid environment key %q", c.Name, k)
+				return fault.User(fault.Invalid, "err.detail.service.credential_s_invalid_environment_key_q", map[string]string{"credential": fmt.Sprint(c.Name), "key": fmt.Sprint(k)}, "credential %s: invalid environment key %q", c.Name, k)
 			}
 		case strings.HasPrefix(c.Deliver, "arg:"):
 			n, err := strconv.Atoi(strings.TrimPrefix(c.Deliver, "arg:"))
 			if err != nil || n < 1 || n >= argc {
-				return validate.Invalid("credential %s: arg index must name an existing argument (1..%d)", c.Name, argc-1)
+				return fault.User(fault.Invalid, "err.detail.service.credential_arg_index_name_existing_argument", map[string]string{"credential": fmt.Sprint(c.Name), "value": fmt.Sprint(argc - 1)}, "credential %s: arg index must name an existing argument (1..%d)", c.Name, argc-1)
 			}
 		default:
-			return validate.Invalid("credential %s: deliver must be file, env:KEY or arg:N", c.Name)
+			return fault.User(fault.Invalid, "err.detail.service.credential_deliver_file_env_key_arg", map[string]string{"credential": fmt.Sprint(c.Name)}, "credential %s: deliver must be file, env:KEY or arg:N", c.Name)
 		}
 	}
 	return nil
@@ -258,11 +260,11 @@ func validateCredentials(cs []Credential, argc int) error {
 
 func validateDependsOn(ds []string) error {
 	if len(ds) > 16 {
-		return validate.Invalid("at most 16 depends_on entries")
+		return fault.User(fault.Invalid, "err.detail.service.at_most_16_depends_on_entries", nil, "at most 16 depends_on entries")
 	}
 	for _, r := range ds {
 		if r == "" || len(r) > 255 {
-			return validate.Invalid("depends_on entries must be 1..255 bytes")
+			return fault.User(fault.Invalid, "err.detail.service.depends_entries_1_255_bytes", nil, "depends_on entries must be 1..255 bytes")
 		}
 		if err := validate.NoControl(r, "depends_on"); err != nil {
 			return err

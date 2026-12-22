@@ -23,7 +23,7 @@ sudo airctl admin rollback              # 回滚至上一版 Go 发布物；首�
 sudo airctl admin uninstall             # 停用并移除 systemd unit 与命令链接，保留数据目录
 ```
 
-`admin install` 执行流程：校验配置与参数 → 快照即将修改的系统路径（`<root>/.airctl/backups/installs/<id>/`）→ 按需创建 `ops` 与控制服务专用账号/组 → 锁定 `<root>/.airctl` 目录树属主与权限（`domain/layout.Tree`）→ 部署 `<root>/.airctl/bin/airctl-<版本>` 并原子更新 `/usr/local/bin/airctl` → 写入 `<root>/.airctl/etc/config.json` 与 `ctl-service.json`（已有配置时保留）→ 安装并启动 `airctld.{socket,service}`、`airctl.service` 及网关 socket 单元（`airctl-http.socket`、`airctl-https.socket`）→ 执行健康检查并按需初始化唯一初始管理员密码。
+`admin install` 执行流程：校验配置与参数 → 快照即将修改的系统路径（`<root>/.airctl/backups/installs/<id>/`）→ 按需创建 `ops` 与控制服务专用账号/组 → 锁定 `<root>/.airctl` 目录树属主与权限（`domain/layout.Tree`）→ 部署 `<root>/.airctl/bin/airctl-<版本>` 并原子更新 `/usr/local/bin/airctl` → 写入 `<root>/.airctl/etc/config.json` 与 `ctl-service.json`（已有配置时保留）→ 按解析后的 `units` 安装并启动主机代理（默认 `airctld.socket` / `airctld.service`）、控制服务（默认 `airctl.service`）及网关 socket（默认 `airctl-http.socket`、`airctl-https.socket`）→ 执行健康检查并按需初始化唯一初始管理员密码。自有 unit 名见 [docs/operations/units.md](docs/operations/units.md)。
 
 启用网关模块（`web.gateway_listen` 或 `--gateway-http` / `--gateway-https`）时，`admin install` 在变更主机状态前先将内置网关程序按架构（`linux/amd64`、`linux/arm64`）安装到 root 专属目录 `<root>/.airctl/programs/`，并校验固定的 SHA-512/SHA-256 摘要；内网或离线环境可通过 `--gateway-source URL|DIR`（镜像或本地目录，仍校验摘要）或 `--gateway-program FILE`（使用自定义二进制）部署。
 
@@ -88,5 +88,6 @@ scripts/harness-test.sh   # 在独立命名空间真实 systemd 环境中运行�
 - [ARCHITECTURE.md](ARCHITECTURE.md)：当前架构总览（双面进程模型、分层依赖规则与安全边界）。
 - [docs/architecture/architecture.md](docs/architecture/architecture.md)、[modules.md](docs/architecture/modules.md)、[schema.md](docs/architecture/schema.md)、[daemon-spi.md](docs/architecture/daemon-spi.md)：系统架构总纲、各业务模块设计、存储边界与主机 SPI 协议。
 - [docs/spec/](docs/spec/README.md)：CLI 命令树（[cli.md](docs/spec/cli.md)）、线协议与操作表（[api.md](docs/spec/api.md)）、SQLite DDL（[schema.md](docs/spec/schema.md)）、systemd D-Bus 接口清单（[systemd-dbus.md](docs/spec/systemd-dbus.md)）及验收场景清单（[acceptance.md](docs/spec/acceptance.md)）。
+- [docs/operations/units.md](docs/operations/units.md)：自有 systemd unit 名、`units` 配置与默认名。
 - [docs/operations/manual-migration.md](docs/operations/manual-migration.md)：从 Python 版手动部署迁移的操作手册。
-- [docs/archive/python/](docs/archive/python/README.md)：早期 Python 版本归档文档（仅作历史参考，不反映当前实现）。
+- [docs/archive/](docs/archive/README.md)：历史参考，不描述当前实现。含早期 Python 版文档、[dev-migrations.md](docs/archive/dev-migrations.md) 与 [refactor-plan.md](docs/archive/refactor-plan.md)。

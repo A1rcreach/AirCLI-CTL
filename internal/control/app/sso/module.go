@@ -8,6 +8,7 @@ import (
 	"context"
 	"crypto/ed25519"
 	"encoding/hex"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -143,10 +144,10 @@ func (m *Module) Sweep(ctx context.Context) error {
 func (m *Module) CreateAccount(ctx context.Context, username, displayName, email, password string, groups []string) (dsso.Account, error) {
 	username = strings.TrimSpace(username)
 	if username == "" {
-		return dsso.Account{}, fault.New(fault.Invalid, "username required")
+		return dsso.Account{}, fault.User(fault.Invalid, "err.detail.sso.username_required", nil, "username required")
 	}
 	if len(password) < MinPassword {
-		return dsso.Account{}, fault.New(fault.Invalid, "password must be at least %d characters", MinPassword)
+		return dsso.Account{}, fault.User(fault.Invalid, "err.detail.identity.password_must_be_at_least_characters", map[string]string{"least": fmt.Sprint(MinPassword)}, "password must be at least %d characters", MinPassword)
 	}
 	hash, err := m.Passwords.Hash(password)
 	if err != nil {
@@ -158,7 +159,7 @@ func (m *Module) CreateAccount(ctx context.Context, username, displayName, email
 		if _, exists, err := r.SSOAccountGet(username); err != nil {
 			return err
 		} else if exists {
-			return fault.New(fault.Conflict, "sso account %s already exists", username)
+			return fault.User(fault.Conflict, "err.detail.sso.account_already_exists", map[string]string{"account": fmt.Sprint(username)}, "sso account %s already exists", username)
 		}
 		out = dsso.Account{
 			Username:     username,
@@ -182,7 +183,7 @@ func (m *Module) SetGroups(ctx context.Context, username string, groups []string
 			return err
 		}
 		if !ok {
-			return fault.New(fault.NotFound, "sso account %s not found", username)
+			return fault.User(fault.NotFound, "err.detail.sso.account_not_found", map[string]string{"account": fmt.Sprint(username)}, "sso account %s not found", username)
 		}
 		a.Groups = append([]string{}, groups...)
 		a.UpdatedAt = m.now()
@@ -224,11 +225,11 @@ func (m *Module) Login(ctx context.Context, username, password string) (string, 
 		if m.Decoy != "" {
 			_ = m.Passwords.Verify(m.Decoy, password)
 		}
-		return "", dsso.Account{}, fault.New(fault.Denied, "invalid credentials")
+		return "", dsso.Account{}, fault.User(fault.Denied, "err.detail.sso.invalid_credentials", nil, "invalid credentials")
 	}
 	if acct.LockedUntil > now {
 		_ = m.Passwords.Verify(acct.PasswordHash, password)
-		return "", dsso.Account{}, fault.New(fault.Denied, "invalid credentials")
+		return "", dsso.Account{}, fault.User(fault.Denied, "err.detail.sso.invalid_credentials", nil, "invalid credentials")
 	}
 	if !m.Passwords.Verify(acct.PasswordHash, password) {
 		_ = m.Store.Write(ctx, func(r Repo) error {
@@ -243,7 +244,7 @@ func (m *Module) Login(ctx context.Context, username, password string) (string, 
 			cur.UpdatedAt = now
 			return r.SSOAccountPut(cur)
 		})
-		return "", dsso.Account{}, fault.New(fault.Denied, "invalid credentials")
+		return "", dsso.Account{}, fault.User(fault.Denied, "err.detail.sso.invalid_credentials", nil, "invalid credentials")
 	}
 	if acct.Failures > 0 || acct.LockedUntil > 0 {
 		_ = m.Store.Write(ctx, func(r Repo) error {
@@ -284,7 +285,7 @@ func (m *Module) Logout(ctx context.Context, token string) error {
 // Authenticate validates an SSO session token and returns its active session.
 func (m *Module) Authenticate(ctx context.Context, token string) (dsso.Session, error) {
 	if token == "" {
-		return dsso.Session{}, fault.New(fault.Denied, "sso session required")
+		return dsso.Session{}, fault.User(fault.Denied, "err.detail.sso.session_required", nil, "sso session required")
 	}
 	now := m.now()
 	var sess dsso.Session
@@ -294,14 +295,14 @@ func (m *Module) Authenticate(ctx context.Context, token string) (dsso.Session, 
 			return err
 		}
 		if !ok || s.ExpiresAt <= now {
-			return fault.New(fault.Denied, "sso session expired")
+			return fault.User(fault.Denied, "err.detail.sso.session_expired", nil, "sso session expired")
 		}
 		a, aok, err := r.SSOAccountGet(s.Username)
 		if err != nil {
 			return err
 		}
 		if !aok || a.Disabled {
-			return fault.New(fault.Denied, "sso account disabled")
+			return fault.User(fault.Denied, "err.detail.sso.account_disabled", nil, "sso account disabled")
 		}
 		s.Groups = a.Groups
 		sess = s
@@ -451,7 +452,7 @@ func (m *Module) IssueTicket(ctx context.Context, sessionToken string) (string, 
 }
 
 // ErrGroupDenied indicates the user is authenticated but lacks required group membership (HTTP 403).
-var ErrGroupDenied = fault.New(fault.Denied, "sso group membership required")
+var ErrGroupDenied = fault.User(fault.Denied, "err.detail.sso.group_membership_required", nil, "sso group membership required")
 
 // VerifyForwardAuth verifies either a signed Ed25519 ticket (offline, using local or
 // Hub-synced keys) or an active SSO session cookie, optionally requiring membership in
@@ -500,7 +501,7 @@ func (m *Module) VerifyForwardAuth(ctx context.Context, sessionToken, ticketToke
 		t = dsso.Ticket{Sub: sess.Username, Email: email, Groups: sess.Groups, Aud: dsso.TicketAudience, ExpUnix: sess.ExpiresAt}
 	}
 	if t.Sub == "" {
-		return dsso.Ticket{}, fault.New(fault.Denied, "sso authentication required")
+		return dsso.Ticket{}, fault.User(fault.Denied, "err.detail.sso.authentication_required", nil, "sso authentication required")
 	}
 	if len(requiredGroups) > 0 {
 		allowed := false
@@ -545,7 +546,7 @@ func (m *Module) opAccountDelete(c *module.Call) (any, error) {
 	if err := m.DeleteAccount(c.Ctx, p.Name); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "sso account " + p.Name + " deleted"}, nil
+	return api.OpResult{Text: api.Result("result.sso.account_deleted", "name", p.Name)}, nil
 }
 
 func (m *Module) opAccountGroupsSet(c *module.Call) (any, error) {
@@ -553,7 +554,7 @@ func (m *Module) opAccountGroupsSet(c *module.Call) (any, error) {
 	if err := m.SetGroups(c.Ctx, p.Username, p.Groups); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "sso groups updated for " + p.Username}, nil
+	return api.OpResult{Text: api.Result("result.sso.groups_updated", "user", p.Username)}, nil
 }
 
 func (m *Module) opSessionList(c *module.Call) (any, error) {
@@ -583,7 +584,7 @@ func (m *Module) opSessionRevoke(c *module.Call) (any, error) {
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.SSOSessionDelete(p.IDHash) }); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "sso session revoked"}, nil
+	return api.OpResult{Text: api.Result("result.sso.session_revoked")}, nil
 }
 
 func (m *Module) opKeyRotate(c *module.Call) (any, error) {

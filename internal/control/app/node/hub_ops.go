@@ -3,7 +3,6 @@ package node
 import (
 	"context"
 	"crypto/ed25519"
-	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -112,7 +111,7 @@ func (m *Module) HubMaterial(ctx context.Context) (caPEM, certPEM, keyPEM string
 			return err
 		}
 		if st.Mode != dn.HubOn || st.HubServerCertPEM == "" || st.HubServerKeyPEM == "" || st.CACertPEM == "" {
-			return fmt.Errorf("hub not enabled or server material missing")
+			return fault.User(fault.Invalid, "err.detail.node.hub_not_enabled", nil, "hub not enabled or server material missing")
 		}
 		caPEM, certPEM, keyPEM = st.CACertPEM, st.HubServerCertPEM, st.HubServerKeyPEM
 		return nil
@@ -154,7 +153,7 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 		off = dn.DefaultOfflineSec
 	}
 	if off < hb*2 {
-		return nil, fault.New(fault.Invalid, "offline_sec must be at least 2x heartbeat_sec")
+		return nil, fault.User(fault.Invalid, "err.detail.node.offline_sec_least_2x_heartbeat_sec", nil, "offline_sec must be at least 2x heartbeat_sec")
 	}
 	now := m.now()
 	var fromTelemID, toTelemID string
@@ -164,7 +163,7 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 			return err
 		}
 		if spokeEnrolled(st) {
-			return fault.New(fault.Conflict, "this host is enrolled to a remote hub; leave before enabling local hub")
+			return fault.User(fault.Conflict, "err.detail.node.host_enrolled_remote_hub_leave_enabling", nil, "this host is enrolled to a remote hub; leave before enabling local hub")
 		}
 		if st.Mode == dn.HubOn {
 			st.HeartbeatSec, st.OfflineSec, st.UpdatedAt = hb, off, now
@@ -276,7 +275,7 @@ func (m *Module) requireHub(r Repo) (dn.HubState, error) {
 		return st, err
 	}
 	if st.Mode != dn.HubOn {
-		return st, fault.New(fault.Conflict, "hub is not enabled")
+		return st, fault.User(fault.Conflict, "err.detail.node.hub_is_not_enabled", nil, "hub is not enabled")
 	}
 	return st, nil
 }

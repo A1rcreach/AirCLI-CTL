@@ -36,7 +36,7 @@ func (t *txn) GetSite(name string) (gateway.Site, error) {
 	var raw string
 	err := t.tx.QueryRow(`SELECT site FROM gateway_sites WHERE name=?`, name).Scan(&raw)
 	if errors.Is(err, sql.ErrNoRows) {
-		return gateway.Site{}, fault.New(fault.NotFound, "gateway site %s not found", name)
+		return gateway.Site{}, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "gateway site", "name": fmt.Sprint(name)}, "gateway site %s not found", name)
 	}
 	if err != nil {
 		return gateway.Site{}, err
@@ -61,7 +61,7 @@ func (t *txn) DeleteSite(name string) error {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return fault.New(fault.NotFound, "gateway site %s not found", name)
+		return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "gateway site", "name": fmt.Sprint(name)}, "gateway site %s not found", name)
 	}
 	return nil
 }

@@ -23,11 +23,11 @@ func mapErr(err error) error {
 	}
 	switch ue.Kind {
 	case dbusx.NotFound:
-		return fault.New(fault.NotFound, "%s", ue.Msg)
+		return fault.User(fault.NotFound, "err.detail.systemd.systemd", map[string]string{"detail": ue.Msg}, "%s", ue.Msg)
 	case dbusx.Denied:
-		return fault.New(fault.Denied, "%s", ue.Msg)
+		return fault.User(fault.Denied, "err.detail.systemd.systemd", map[string]string{"detail": ue.Msg}, "%s", ue.Msg)
 	}
-	return fault.New(fault.ServiceFailed, "%s", ue.Msg)
+	return fault.User(fault.ServiceFailed, "err.detail.systemd.systemd", map[string]string{"detail": ue.Msg}, "%s", ue.Msg)
 }
 
 // Manager is spi.Units over a systemd bus connection. When the bus
@@ -80,7 +80,7 @@ func (m *Manager) live(ctx context.Context) (*dbusx.Conn, error) {
 		return err
 	})
 	if err != nil {
-		return nil, fault.New(fault.ServiceFailed, "reconnect to systemd: %w", err)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.systemd.reconnect_to_systemd", nil, "reconnect to systemd: %w", err)
 	}
 	return m.c, nil
 }

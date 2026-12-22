@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -76,13 +78,20 @@ func commandKey(c *cobra.Command) string {
 // ErrorText renders an error for the terminal: API errors get the
 // catalog title of their code, then the host agent's detail.
 func ErrorText(err error, lang string) string {
+	cat := i18n.For(lang)
+	var ue *usageError
+	if errors.As(err, &ue) && ue.key != "" {
+		return cat.T(ue.key, ue.args)
+	}
 	var ae *api.Error
 	if !errors.As(err, &ae) {
 		return err.Error()
 	}
-	cat := i18n.For(lang)
-	detail := strings.TrimPrefix(err.Error(), string(ae.Code)+": ")
-	return cat.T("cli.error", map[string]string{"title": cat.T(ae.Code.MessageKey(), nil), "code": string(ae.Code), "detail": detail})
+	text := ae.Text
+	if text.Key == "" {
+		text = api.DetailOf(ae.Code)
+	}
+	return cat.T("cli.error", map[string]string{"title": cat.T(ae.Code.MessageKey(), nil), "code": string(ae.Code), "detail": cat.T(text.Key, text.Args)})
 }
 
 // NewRoot builds the command tree. Extra local commands (daemon, admin)
@@ -143,11 +152,22 @@ func ExitCode(err error) int {
 	return 1
 }
 
-type usageError struct{ msg string }
+type usageError struct {
+	msg  string
+	key  string
+	args map[string]string
+}
 
-func (e *usageError) Error() string { return e.msg }
+func (e *usageError) Error() string {
+	if e.key != "" {
+		return i18n.For("en").T(e.key, e.args)
+	}
+	return e.msg
+}
 
-func usagef(format string, a ...any) error { return &usageError{fmt.Sprintf(format, a...)} }
+func usagef(format string, a ...any) error { return &usageError{msg: fmt.Sprintf(format, a...)} }
+
+func usagek(key string, args map[string]string) error { return &usageError{key: key, args: args} }
 
 // call sends one request and renders the result with render (or JSON).
 func (e *env) call(op api.Op, params any, out any, render func()) error {
@@ -200,29 +220,35 @@ func (e *env) printJSON(raw json.RawMessage) error {
 	return nil
 }
 
+// say prints one catalog sentence.
+func (e *env) say(key string, args map[string]string) {
+	fmt.Fprintln(e.out, e.cat.T(key, args))
+}
+
 // write performs a confirmed write operation and prints its OpResult.
-// confirm asks prompt unless --yes was given.
-func (e *env) confirm(prompt string) error {
-	if e.yes {
+// confirm asks the catalog sentence unless --yes was given. An empty key
+// skips the question (the caller already confirmed).
+func (e *env) confirm(key string, args map[string]string) error {
+	if e.yes || key == "" {
 		return nil
 	}
-	fmt.Fprintf(e.out, "%s %s ", prompt, e.cat.T("cli.confirm.suffix", nil))
+	fmt.Fprintf(e.out, "%s %s ", e.cat.T(key, args), e.cat.T("cli.confirm.suffix", nil))
 	line, _ := bufio.NewReader(e.in).ReadString('\n')
 	if a := strings.ToLower(strings.TrimSpace(line)); a != "y" && a != "yes" {
-		return usagef("%s", e.cat.T("cli.confirm.refused", nil))
+		return usagek("cli.confirm.refused", nil)
 	}
 	return nil
 }
 
-func (e *env) write(op api.Op, params any, prompt string) error {
-	if err := e.confirm(prompt); err != nil {
+func (e *env) write(op api.Op, params any, key string, args map[string]string) error {
+	if err := e.confirm(key, args); err != nil {
 		return err
 	}
 	var r api.OpResult
 	return e.call(op, params, &r, func() {
-		fmt.Fprintln(e.out, r.Message)
+		fmt.Fprintln(e.out, e.text(r.Text))
 		if r.OpID != "" {
-			fmt.Fprintln(e.out, "op:", r.OpID)
+			e.say("cli.status.op", map[string]string{"id": r.OpID})
 		}
 	})
 }
@@ -230,12 +256,12 @@ func (e *env) write(op api.Op, params any, prompt string) error {
 // previewed runs a write that can be previewed: it asks for the change
 // with dry_run first and shows it, then (unless dryRun) confirms and runs
 // it for real. show prints the result decoded into out.
-func (e *env) previewed(op api.Op, params api.DryRunner, dryRun *bool, prompt string, show func(dry bool), out any) error {
+func (e *env) previewed(op api.Op, params api.DryRunner, dryRun *bool, key string, args map[string]string, show func(dry bool), out any) error {
 	setDry(params, true)
 	if err := e.call(op, params, out, func() { show(true) }); err != nil || *dryRun {
 		return err
 	}
-	if err := e.confirm(prompt); err != nil {
+	if err := e.confirm(key, args); err != nil {
 		return err
 	}
 	setDry(params, false)
@@ -268,13 +294,17 @@ func setDry(p api.DryRunner, dry bool) {
 		p.DryRun = dry
 	case *api.ServiceAdoptParams:
 		p.DryRun = dry
+	case *api.AccessGrantCreateParams:
+		p.DryRun = dry
+	case *api.AccessGrantRevokeParams:
+		p.DryRun = dry
 	}
 }
 
 // change prints what a role change does.
 func (e *env) change(c api.RoleChange, accounts string) {
 	if c.Admin {
-		fmt.Fprintln(e.out, "  admin: every operation")
+		e.say("cli.status.change.admin", nil)
 	}
 	for _, r := range c.Added {
 		fmt.Fprintf(e.out, "  + %s%s\n", strings.Join(r.Ops, " "), selectorText(r.Selector))
@@ -283,26 +313,25 @@ func (e *env) change(c api.RoleChange, accounts string) {
 		fmt.Fprintf(e.out, "  - %s%s\n", strings.Join(r.Ops, " "), selectorText(r.Selector))
 	}
 	if !c.Admin && len(c.Added)+len(c.Removed) == 0 {
-		fmt.Fprintln(e.out, "  no permission changes")
+		e.say("cli.status.change.none", nil)
 	}
 	if accounts != "" {
-		fmt.Fprintf(e.out, "  %s: %d\n", accounts, c.Accounts)
+		e.say("cli.status.change.accounts", map[string]string{"label": accounts, "n": strconv.FormatInt(c.Accounts, 10)})
 	}
 }
 
-func selectorText(s api.ServiceSelector) string {
+func selectorText(s api.Selector) string {
 	var parts []string
-	if len(s.Names) > 0 {
-		parts = append(parts, "names="+strings.Join(s.Names, ","))
+	if s.Kind != "" {
+		parts = append(parts, "kind="+s.Kind)
 	}
-	if len(s.Homes) > 0 {
-		parts = append(parts, "homes="+strings.Join(s.Homes, ","))
+	keys := make([]string, 0, len(s.Attrs))
+	for k := range s.Attrs {
+		keys = append(keys, k)
 	}
-	if len(s.Runtimes) > 0 {
-		parts = append(parts, "runtimes="+strings.Join(s.Runtimes, ","))
-	}
-	if s.PlainOnly {
-		parts = append(parts, "plain_only")
+	sort.Strings(keys)
+	for _, k := range keys {
+		parts = append(parts, k+"="+strings.Join(s.Attrs[k], ","))
 	}
 	if len(parts) == 0 {
 		return ""
@@ -324,7 +353,7 @@ func group(use, short string, children ...*cobra.Command) *cobra.Command {
 func readKeyArg(key, file string) (string, error) {
 	switch {
 	case key != "" && file != "":
-		return "", usagef("use either --key or --key-file")
+		return "", usagek("cli.usage.key_choice", nil)
 	case key != "":
 		return key, nil
 	case file != "":
@@ -334,5 +363,5 @@ func readKeyArg(key, file string) (string, error) {
 		}
 		return strings.TrimSpace(string(b)), nil
 	}
-	return "", usagef("--key or --key-file is required")
+	return "", usagek("cli.usage.key_required", nil)
 }

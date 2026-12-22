@@ -113,7 +113,7 @@ func (f fixedResolver) name() string { return "u" }
 
 func (f fixedResolver) ResolveUID(_ context.Context, uid uint32) (module.Caller, error) {
 	if uid != f.uid || f.refuse {
-		return module.Caller{}, fault.New(fault.Denied, "uid %d is not bound to an account", uid)
+		return module.Caller{}, fault.User(fault.Denied, "err.detail.identity.uid_bound_account", map[string]string{"uid": fmt.Sprint(uid)}, "uid %d is not bound to an account", uid)
 	}
 	return module.Caller{User: f.name(), Via: "cli"}, nil
 }

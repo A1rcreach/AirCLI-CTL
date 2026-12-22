@@ -137,7 +137,7 @@ func (m *Module) Ops() []module.OpDef {
 func (m *Module) planQuery(c *module.Call) (any, error) {
 	p := c.Params.(*api.PlanQueryParams)
 	if !api.ValidKey(p.Key) {
-		return nil, fault.New(fault.Invalid, "bad idempotency key")
+		return nil, fault.User(fault.Invalid, "err.detail.host.bad_idempotency_key", nil, "bad idempotency key")
 	}
 	op, err := m.Plans.ByKey(c.Ctx, p.Key)
 	if err != nil {
@@ -185,7 +185,7 @@ func (m *Module) apt(c *module.Call) (any, error) {
 	argv := []string{m.AptGet, "install", "-y", "--no-install-recommends", "--", pkg}
 	res, code, err := m.Units.RunTransient(c.Ctx, unit, argv, []string{"DEBIAN_FRONTEND=noninteractive", "PATH=/usr/sbin:/usr/bin:/sbin:/bin"})
 	if err != nil {
-		return fail(fault.New(fault.CommandFailed, "apt-get install %s failed (job %s, exit %d); see journalctl -u %s", pkg, res, code, unit))
+		return fail(fault.User(fault.CommandFailed, "err.detail.host.apt_get_install_failed_job_exit", map[string]string{"install": fmt.Sprint(pkg), "job": fmt.Sprint(res), "exit": fmt.Sprint(code), "u": fmt.Sprint(unit)}, "apt-get install %s failed (job %s, exit %d); see journalctl -u %s", pkg, res, code, unit))
 	}
 	if err := op.Applied(c.Ctx); err != nil {
 		return fail(err)
@@ -194,7 +194,7 @@ func (m *Module) apt(c *module.Call) (any, error) {
 		return fail(err)
 	}
 	m.Env.Events.Publish(c.Ctx, api.EventAptInstalled, pkg, unit)
-	return api.OpResult{OpID: op.ID(), Message: "package " + pkg + " installed (unit " + unit + ")"}, nil
+	return api.OpResult{OpID: op.ID(), Text: api.Result("result.system.package_installed", "package", pkg, "unit", unit)}, nil
 }
 
 // SelfCheck verifies the control plane before the host agent serves (C6):
@@ -258,7 +258,7 @@ func privateTo(files spi.Files, p string, denied uint32) error {
 // service forwards.
 func (m *Module) daemonSettings(c *module.Call) (any, error) {
 	if u := c.Subject.User; u != access.Root && u != access.CTLService {
-		return nil, fault.New(fault.Denied, "only the control service and local root read the host agent's settings")
+		return nil, fault.User(fault.Denied, "err.detail.host.control_service_local_root_read_host", nil, "only the control service and local root read the host agent's settings")
 	}
 	res := api.AgentSettingsResult{Agent: m.Settings, Channels: []api.ChannelSummary{}}
 	for _, name := range []string{api.ChannelCTL, api.ChannelRemote} {
@@ -271,7 +271,7 @@ func (m *Module) daemonSettings(c *module.Call) (any, error) {
 
 func (m *Module) linkCA() (LinkCA, error) {
 	if m.LinkCA == nil {
-		return nil, fault.New(fault.Unsupported, "no link CA: neither the TCP link nor a mutual_tls remote CLI entry is configured")
+		return nil, fault.User(fault.Unsupported, "err.detail.host.link_ca_neither_tcp_link_nor", nil, "no link CA: neither the TCP link nor a mutual_tls remote CLI entry is configured")
 	}
 	return m.LinkCA, nil
 }
@@ -314,11 +314,11 @@ var placedRecoverer = journal.Recoverer{Verify: func(_ context.Context, op port.
 // The journal records the target and the fingerprints only.
 func (m *Module) certPlace(c *module.Call) (any, error) {
 	if m.Placement == nil {
-		return nil, fault.New(fault.Unsupported, "placement is not configured (placement section of the host agent configuration)")
+		return nil, fault.User(fault.Unsupported, "err.detail.host.placement_is_not_configured_placement_se", nil, "placement is not configured (placement section of the host agent configuration)")
 	}
 	p := c.Params.(*api.CertPlaceParams)
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemCertPlace), p.Target, c.Subject.UID,
-		map[string]string{"target": p.Target, "cert": p.Key.Cert, "key": p.Key.Fingerprint}, nil)
+		nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -339,7 +339,7 @@ func (m *Module) certPlace(c *module.Call) (any, error) {
 // certPrune removes the placed files whose target is not kept.
 func (m *Module) certPrune(c *module.Call) (any, error) {
 	if m.Placement == nil {
-		return nil, fault.New(fault.Unsupported, "placement is not configured (placement section of the host agent configuration)")
+		return nil, fault.User(fault.Unsupported, "err.detail.host.placement_is_not_configured_placement_se", nil, "placement is not configured (placement section of the host agent configuration)")
 	}
 	p := c.Params.(*api.CertPruneParams)
 	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemCertPrune), "placement", c.Subject.UID, map[string][]string{"keep": p.Keep}, nil)

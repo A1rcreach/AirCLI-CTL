@@ -34,7 +34,7 @@ func Backend(t *testing.T, b spi.Backend, refs []spi.Ref) {
 			if !ok {
 				t.Errorf("%+v: describe names no %s", r, a)
 			}
-			if !s.OK && s.Reason == "" {
+			if !s.OK && s.Reason.Key == "" {
 				t.Errorf("%+v: %s refused without a reason", r, a)
 			}
 		}
@@ -43,7 +43,7 @@ func Backend(t *testing.T, b spi.Backend, refs []spi.Ref) {
 		}
 		for _, k := range []string{spi.ReadLogs, spi.ReadLogsFollow, spi.ReadStats} {
 			s, ok := c.Read[k]
-			if !ok || (!s.OK && s.Reason == "") {
+			if !ok || (!s.OK && s.Reason.Key == "") {
 				t.Errorf("%+v: read %s: %+v (named %v)", r, k, s, ok)
 			}
 		}
@@ -52,7 +52,7 @@ func Backend(t *testing.T, b spi.Backend, refs []spi.Ref) {
 			t.Errorf("%+v: extensions described without spi.Extension", r)
 		}
 		for name, s := range c.Ext {
-			if !s.OK && s.Reason == "" {
+			if !s.OK && s.Reason.Key == "" {
 				t.Errorf("%+v: extension %s refused without a reason", r, name)
 			}
 		}

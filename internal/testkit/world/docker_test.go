@@ -53,7 +53,7 @@ func TestDockerRuntimeStates(t *testing.T) {
 		t.Fatalf("start of an engine that is not installed: %v", err)
 	}
 	_ = w.Files.WriteFile("/etc/systemd/system/docker.service", []byte("[Service]\nExecStart=/usr/bin/dockerd\n"), 0o644, 0, 0)
-	if st := dockerStatus(t, w); st.State != "stopped" || !strings.Contains(st.Reason, "docker.service is inactive") {
+	if st := dockerStatus(t, w); st.State != "stopped" || st.Reason.Key != "err.detail.docker.unit_state" || st.Reason.Args["state"] != "inactive" {
 		t.Fatalf("installed engine, unit inactive: %+v", st)
 	}
 	if err := w.As("bob", api.OpRuntimeStart, api.RuntimeStartParams{Runtime: "docker"}, nil); Code(err) != api.CodeDenied {
@@ -92,12 +92,12 @@ func TestDockerRuntimeStates(t *testing.T) {
 func TestDockerRuntimeUnreachable(t *testing.T) {
 	w := New(t)
 	e := w.StartDocker(dockerState(), fakedocker.Options{Deny: true})
-	if st := dockerStatus(t, w); st.State != "unreachable" || !strings.Contains(st.Reason, "authorization") {
+	if st := dockerStatus(t, w); st.State != "unreachable" || st.Reason.Key != "err.detail.docker.unreachable" || !strings.Contains(st.Reason.Args["detail"], "authorization") {
 		t.Fatalf("denied: %+v", st)
 	}
 	_ = e.Close()
 	w.StartDocker(dockerState(), fakedocker.Options{APIVersion: "1.40", MinAPIVersion: "1.24"})
-	if st := dockerStatus(t, w); st.State != "unreachable" || !strings.Contains(st.Reason, "older than") {
+	if st := dockerStatus(t, w); st.State != "unreachable" || st.Reason.Key != "err.detail.docker.unreachable" || !strings.Contains(st.Reason.Args["detail"], "older than") {
 		t.Fatalf("old engine: %+v", st)
 	}
 }
@@ -141,7 +141,7 @@ func TestDockerServiceObserved(t *testing.T) {
 	}
 	// a registration: no lifecycle operation, whatever the container could do
 	for _, op := range []string{"start", "stop", "restart", "reload", "enable", "disable"} {
-		if c := info.Capabilities.Ops[op]; c.OK || c.Reason != "service web is registered; AirCreach never changes it" {
+		if c := info.Capabilities.Ops[op]; c.OK || c.Reason.Key != "err.detail.service.registered" {
 			t.Fatalf("%s of a registered container: %+v", op, c)
 		}
 	}
@@ -332,7 +332,7 @@ func TestDockerLifecycle(t *testing.T) {
 	c, _ := e.ContainerByName("web")
 	c.FailStart = "driver failed programming external connectivity"
 	e.Set(c)
-	if err := w.As("alice", api.OpServiceStart, api.NameParams{Name: "web"}, nil); err == nil || !strings.Contains(err.Error(), "external connectivity") {
+	if err := w.As("alice", api.OpServiceStart, api.NameParams{Name: "web"}, nil); err == nil || !strings.Contains(err.Error(), "err.detail.docker.engine") {
 		t.Fatalf("refused start: %v", err)
 	}
 	w.Must("alice", api.OpServiceStatus, api.NameParams{Name: "web"}, &info)

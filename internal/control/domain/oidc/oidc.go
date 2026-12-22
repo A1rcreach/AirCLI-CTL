@@ -15,6 +15,8 @@ import (
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // Lifetimes.
@@ -72,13 +74,13 @@ func ClientID(id string) error {
 func RedirectURI(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || u.Fragment != "" || u.User != nil {
-		return errors.New("redirect uri " + raw + ": absolute URL without fragment or user info required")
+		return fault.User(fault.Invalid, "err.detail.sso.redirect_uri_absolute", map[string]string{"uri": raw}, "redirect uri %s: absolute URL without fragment or user info required", raw)
 	}
 	switch {
 	case u.Scheme == "https":
 	case u.Scheme == "http" && (u.Hostname() == "127.0.0.1" || u.Hostname() == "::1" || u.Hostname() == "localhost"):
 	default:
-		return errors.New("redirect uri " + raw + ": https, or http on a loopback host")
+		return fault.User(fault.Invalid, "err.detail.sso.redirect_uri_https", map[string]string{"uri": raw}, "redirect uri %s: https, or http on a loopback host", raw)
 	}
 	return nil
 }

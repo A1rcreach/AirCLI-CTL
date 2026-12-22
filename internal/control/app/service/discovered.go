@@ -1,6 +1,7 @@
 package service
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -27,7 +28,7 @@ func (m *Module) syncDiscovered(c *module.Call) (any, error) {
 	case api.SyncCollect:
 		return m.collectDiscovered(c, p)
 	}
-	return nil, fault.New(fault.Invalid, "invalid discovery action %q (register|refresh|collect)", p.Action)
+	return nil, fault.User(fault.Invalid, "err.detail.service.invalid_discovery_action_register_refres", map[string]string{"action": fmt.Sprint(p.Action)}, "invalid discovery action %q (register|refresh|collect)", p.Action)
 }
 
 // registerDiscovered registers the object as a new automatic service:
@@ -35,7 +36,7 @@ func (m *Module) syncDiscovered(c *module.Call) (any, error) {
 // on, collectable once the object is gone.
 func (m *Module) registerDiscovered(c *module.Call, p *api.ServiceDiscoverySyncParams, ref api.DockerRef) (any, error) {
 	if c.Grant.Resource.Service != nil {
-		return nil, fault.New(fault.Conflict, "service %s already exists", p.Service)
+		return nil, fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "service", "name": fmt.Sprint(p.Service)}, "service %s already exists", p.Service)
 	}
 	o, err := m.Adopter().Resolve(c.Ctx, ref)
 	if err != nil {
@@ -51,7 +52,7 @@ func (m *Module) registerDiscovered(c *module.Call, p *api.ServiceDiscoverySyncP
 	if err != nil {
 		return nil, err
 	}
-	return result(st, o.Label()+" registered as service "+p.Service+" (discovered)"), nil
+	return result(st, api.Result("result.service.discovered_registered", "object", o.Label(), "name", p.Service)), nil
 }
 
 // refreshDiscovered follows a bound object: a container recreated under
@@ -66,11 +67,11 @@ func (m *Module) refreshDiscovered(c *module.Call, p *api.ServiceDiscoverySyncPa
 	d := rec.Spec.Runtime.Docker
 	switch {
 	case p.Revision != rec.Revision:
-		return nil, fault.New(fault.Conflict, "service %s is at revision %d, not %d", p.Service, rec.Revision, p.Revision)
+		return nil, fault.User(fault.Conflict, "err.detail.service.is_at_revision_not", map[string]string{"service": fmt.Sprint(p.Service), "revision": fmt.Sprint(rec.Revision), "value": fmt.Sprint(p.Revision)}, "service %s is at revision %d, not %d", p.Service, rec.Revision, p.Revision)
 	case d == nil || d.Project != ref.Project || d.Container != ref.Name:
-		return nil, fault.New(fault.Conflict, "service %s is not %s", p.Service, p.Object)
+		return nil, fault.User(fault.Conflict, "err.detail.service.is_not", map[string]string{"service": fmt.Sprint(p.Service), "value": fmt.Sprint(p.Object)}, "service %s is not %s", p.Service, p.Object)
 	case managedContainer(rec):
-		return nil, fault.New(fault.Conflict, "service %s is managed: its install decides its container", p.Service)
+		return nil, fault.User(fault.Conflict, "err.detail.service.service_managed_install_decides_container", map[string]string{"service": fmt.Sprint(p.Service)}, "service %s is managed: its install decides its container", p.Service)
 	}
 	o, err := m.Adopter().Resolve(c.Ctx, ref)
 	if err != nil {
@@ -82,13 +83,13 @@ func (m *Module) refreshDiscovered(c *module.Call, p *api.ServiceDiscoverySyncPa
 	next.Spec.Runtime.Docker = &nd
 	next.Monitor.Anchors = slices.Clone(o.Anchors)
 	if nd.ID == d.ID && slices.Equal(next.Monitor.Anchors, rec.Monitor.Anchors) {
-		return api.OpResult{Message: "service " + p.Service + " is current"}, nil
+		return api.OpResult{Text: api.Result("result.service.current", "name", p.Service)}, nil
 	}
 	st, err := m.put(c, next, rec.Revision, event{api.EventServiceUpdated, p.Service, "follows " + o.Label()}, nil, nil)
 	if err != nil {
 		return nil, err
 	}
-	return result(st, "service "+p.Service+" follows "+o.Label()), nil
+	return result(st, api.Result("result.service.follows", "name", p.Service, "object", o.Label())), nil
 }
 
 // collectDiscovered deletes an automatic service whose object is gone:
@@ -101,26 +102,26 @@ func (m *Module) collectDiscovered(c *module.Call, p *api.ServiceDiscoverySyncPa
 	}
 	switch {
 	case p.Revision != rec.Revision:
-		return nil, fault.New(fault.Conflict, "service %s is at revision %d, not %d", p.Service, rec.Revision, p.Revision)
+		return nil, fault.User(fault.Conflict, "err.detail.service.is_at_revision_not", map[string]string{"service": fmt.Sprint(p.Service), "revision": fmt.Sprint(rec.Revision), "value": fmt.Sprint(p.Revision)}, "service %s is at revision %d, not %d", p.Service, rec.Revision, p.Revision)
 	case !rec.Collectable():
-		return nil, fault.New(fault.Conflict, "service %s was not discovered or was taken over: only an admin deletes it", p.Service)
+		return nil, fault.User(fault.Conflict, "err.detail.service.service_discovered_taken_admin_deletes", map[string]string{"service": fmt.Sprint(p.Service)}, "service %s was not discovered or was taken over: only an admin deletes it", p.Service)
 	case rec.Installed:
-		return nil, fault.New(fault.Conflict, "service %s is installed", p.Service)
+		return nil, fault.User(fault.Conflict, "err.detail.service.is_installed", map[string]string{"service": fmt.Sprint(p.Service)}, "service %s is installed", p.Service)
 	}
 	all, err := m.Machine.Candidates(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
 	if !slices.ContainsFunc(all.Runtimes, func(r api.CandidateRuntime) bool { return r.Kind == string(svc.RuntimeDocker) && r.Listed }) {
-		return nil, fault.New(fault.Conflict, "the docker runtime is not listed: nothing is proven gone")
+		return nil, fault.User(fault.Conflict, "err.detail.service.docker_runtime_listed_nothing_proven_gone", nil, "the docker runtime is not listed: nothing is proven gone")
 	}
 	key := refKey(wireRef(rec.Spec))
 	if slices.ContainsFunc(all.Candidates, func(x api.Candidate) bool { return x.Ref.Docker != nil && refKey(x.Ref) == key }) {
-		return nil, fault.New(fault.Conflict, "the object of service %s is back", p.Service)
+		return nil, fault.User(fault.Conflict, "err.detail.service.object_service_back", map[string]string{"service": fmt.Sprint(p.Service)}, "the object of service %s is back", p.Service)
 	}
 	st, err := m.commit(c, change{Delete: p.Service, Expect: rec.Revision}, event{api.EventServiceDeleted, p.Service, p.Object + " is gone (discovery)"}, p.Service, rec.Revision, forgetStep(p.Service))
 	if err != nil {
 		return nil, err
 	}
-	return result(st, "service "+p.Service+" removed: "+p.Object+" is gone"), nil
+	return result(st, api.Result("result.service.removed_gone", "name", p.Service, "object", p.Object)), nil
 }

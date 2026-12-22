@@ -108,7 +108,7 @@ func (m *Module) collectBatch(ctx context.Context, ts []dm.Target, sampled bool,
 	}
 	for _, t := range ts {
 		it, ok := byName[t.Name]
-		if !ok || it.Error != "" {
+		if !ok || it.Error.Key != "" {
 			if ok {
 				slog.Default().Warn("monitor collect", "service", t.Name, "err", it.Error)
 			}

@@ -3,6 +3,7 @@ package observe
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"sync"
 	"time"
@@ -24,7 +25,7 @@ import (
 func (m *Module) exec(c *module.Call) (any, error) {
 	p := c.Params.(*api.ExecCall)
 	if c.Recv == nil || c.Emit == nil {
-		return nil, fault.New(fault.Invalid, "%s runs only as a session", api.OpSessionExec)
+		return nil, fault.User(fault.Invalid, "err.detail.service.runs_only_as_a_session", map[string]string{"name": fmt.Sprint(api.OpSessionExec)}, "%s runs only as a session", api.OpSessionExec)
 	}
 	s, b, err := m.registered(c.Ctx, p.Service)
 	if err != nil {
@@ -32,7 +33,7 @@ func (m *Module) exec(c *module.Call) (any, error) {
 	}
 	term, ok := b.(spi.Terminal)
 	if !ok {
-		return nil, fault.New(fault.Unsupported, "service %s's runtime %s has no terminal", p.Service, b.Kind())
+		return nil, fault.User(fault.Unsupported, "err.detail.service.s_runtime_has_no_terminal", map[string]string{"service": fmt.Sprint(p.Service), "runtime": fmt.Sprint(b.Kind())}, "service %s's runtime %s has no terminal", p.Service, b.Kind())
 	}
 	r := module.BackendRef(s.Ref)
 	ob, err := b.Observe(c.Ctx, r)
@@ -40,7 +41,7 @@ func (m *Module) exec(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if sup := b.Describe(c.Ctx, r, ob).Ext[api.ExtDockerExec]; !sup.OK {
-		return nil, fault.New(fault.Unsupported, "exec in service %s: %s", p.Service, sup.Reason)
+		return nil, refuseText(sup.Reason, "exec in service %s: %s", p.Service, sup.Reason.Key)
 	}
 	x, err := term.Exec(c.Ctx, r, spi.ExecArgs{Cmd: p.Cmd, User: p.User, TTY: p.TTY, Rows: p.Rows, Cols: p.Cols})
 	if err != nil {

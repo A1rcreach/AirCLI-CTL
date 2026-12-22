@@ -1,10 +1,12 @@
 package service
 
 import (
+	"fmt"
 	"path"
 	"slices"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -49,9 +51,9 @@ func (rs Roots) Place(home, group string) (Root, error) {
 	r, ok := rs.Find(home)
 	switch {
 	case !ok:
-		return r, validate.Invalid("no service root %s (service discovery config lists the roots)", home)
+		return r, fault.User(fault.Invalid, "err.detail.service.service_root_service_discovery_config_lists", map[string]string{"root": fmt.Sprint(home)}, "no service root %s (service discovery config lists the roots)", home)
 	case !r.Managed:
-		return r, validate.Invalid("service root %s is a watch root: a service lives in a managed root", home)
+		return r, fault.User(fault.Invalid, "err.detail.service.service_root_watch_root_service_lives", map[string]string{"root": fmt.Sprint(home)}, "service root %s is a watch root: a service lives in a managed root", home)
 	}
 	if group != "" {
 		if err := validate.ServiceGroup(group); err != nil {
@@ -59,7 +61,7 @@ func (rs Roots) Place(home, group string) (Root, error) {
 		}
 	}
 	if want := strings.Count(r.Pattern, "{group}"); validate.GroupDepth(group) != want {
-		return r, validate.Invalid("service root %s is %s: a service there names %d group level(s), not %q", home, r.Pattern, want, group)
+		return r, fault.User(fault.Invalid, "err.detail.service.service_root_service_there_names_group", map[string]string{"root": fmt.Sprint(home), "pattern": fmt.Sprint(r.Pattern), "names": fmt.Sprint(want), "group": fmt.Sprint(group)}, "service root %s is %s: a service there names %d group level(s), not %q", home, r.Pattern, want, group)
 	}
 	return r, nil
 }

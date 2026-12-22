@@ -16,9 +16,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 )
 
-func (e *env) table(header string, rows [][]string) {
+func (e *env) table(key string, rows [][]string) {
 	w := tabwriter.NewWriter(e.out, 0, 2, 2, ' ', 0)
-	fmt.Fprintln(w, header)
+	fmt.Fprintln(w, e.cat.T(key, nil))
 	for _, r := range rows {
 		fmt.Fprintln(w, strings.Join(r, "\t"))
 	}
@@ -34,7 +34,7 @@ func (e *env) whoami() *cobra.Command {
 				if host == "" {
 					host = "-"
 				}
-				fmt.Fprintf(e.out, "account: %s (uid %d)\nroles: %s\nhost: %s\nunread notifications: %d\n", r.Account, r.UID, roles(r.Roles), host, r.Unread)
+				e.say("cli.status.whoami", map[string]string{"account": r.Account, "uid": strconv.FormatUint(uint64(r.UID), 10), "roles": roles(r.Roles), "host": host, "unread": strconv.FormatInt(r.Unread, 10)})
 			})
 		}}
 }
@@ -60,7 +60,7 @@ func (e *env) passwd() *cobra.Command {
 				return err
 			}
 			var r api.OpResult
-			return e.call(api.OpIdentityPasswd, api.PasswdParams{Account: user, Password: string(pw)}, &r, func() { fmt.Fprintln(e.out, r.Message) })
+			return e.call(api.OpIdentityPasswd, api.PasswdParams{Account: user, Password: string(pw)}, &r, func() { fmt.Fprintln(e.out, e.text(r.Text)) })
 		}}
 	c.Flags().BoolVar(&fromStdin, "from-stdin", false, "read the password from stdin")
 	return c
@@ -73,7 +73,7 @@ func (e *env) status() *cobra.Command {
 			var r api.StatusResult
 			if err := e.call(api.OpSystemStatus, api.Empty{}, &r, func() {
 				e.renderServices(r.Services)
-				fmt.Fprintf(e.out, "listening ports: %v (drift: airctl reconcile status)\n", r.Ports)
+				e.say("cli.status.ports", map[string]string{"ports": fmt.Sprint(r.Ports)})
 			}); err != nil || !watch {
 				return err
 			}
@@ -150,20 +150,20 @@ func (e *env) renderUsers(us []api.UserInfo) {
 		}
 		rows = append(rows, []string{u.Name, strconv.FormatUint(uint64(u.UID), 10), u.Kind, strconv.FormatBool(u.Managed), state, strings.Join(u.Groups, ",")})
 	}
-	e.table("USER\tUID\tKIND\tMANAGED\tSTATE\tGROUPS", rows)
+	e.table("cli.table.user", rows)
 }
 
 func (e *env) userCmd() *cobra.Command {
-	name := func(op api.Op, use, short string) *cobra.Command {
+	name := func(op api.Op, use, short, confirm string) *cobra.Command {
 		return e.yesFlag(&cobra.Command{Use: use + " NAME", Short: short, Args: cobra.ExactArgs(1),
 			RunE: func(_ *cobra.Command, a []string) error {
-				return e.write(op, api.NameParams{Name: a[0]}, fmt.Sprintf("%s user %s?", use, a[0]))
+				return e.write(op, api.NameParams{Name: a[0]}, confirm, map[string]string{"name": a[0]})
 			}})
 	}
 	var kind string
 	create := e.yesFlag(&cobra.Command{Use: "create NAME", Short: "create a login user (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpHostUserCreate, api.UserCreateParams{Name: a[0], Kind: kind}, fmt.Sprintf("create %s user %s?", kind, a[0]))
+			return e.write(api.OpHostUserCreate, api.UserCreateParams{Name: a[0], Kind: kind}, "cli.confirm.host.user.create", map[string]string{"kind": kind, "name": a[0]})
 		}})
 	create.Flags().StringVar(&kind, "kind", "human", "human|bot|system (system: service account, no login)")
 	var lp api.UserListParams
@@ -184,26 +184,26 @@ func (e *env) userCmd() *cobra.Command {
 		}}
 	return group("host-user", "host users: the Linux login accounts airctl creates",
 		create, list, show,
-		name(api.OpHostUserDisable, "disable", "disable login (admin)"),
-		name(api.OpHostUserEnable, "enable", "enable login (admin)"),
-		name(api.OpHostUserDelete, "delete", "delete user and home (admin)"),
+		name(api.OpHostUserDisable, "disable", "disable login (admin)", "cli.confirm.host.user.disable"),
+		name(api.OpHostUserEnable, "enable", "enable login (admin)", "cli.confirm.host.user.enable"),
+		name(api.OpHostUserDelete, "delete", "delete user and home (admin)", "cli.confirm.host.user.delete"),
 		group("sudo", "sudo grants",
-			name(api.OpHostUserSudoGrant, "grant", "grant passwordless sudo (admin)"),
-			name(api.OpHostUserSudoRevoke, "revoke", "revoke sudo (admin)")),
+			name(api.OpHostUserSudoGrant, "grant", "grant passwordless sudo (admin)", "cli.confirm.host.user.sudo.grant"),
+			name(api.OpHostUserSudoRevoke, "revoke", "revoke sudo (admin)", "cli.confirm.host.user.sudo.revoke")),
 	)
 }
 
 func (e *env) groupCmd() *cobra.Command {
-	name := func(op api.Op, use, short string) *cobra.Command {
+	name := func(op api.Op, use, short, confirm string) *cobra.Command {
 		return e.yesFlag(&cobra.Command{Use: use + " NAME", Short: short, Args: cobra.ExactArgs(1),
 			RunE: func(_ *cobra.Command, a []string) error {
-				return e.write(op, api.NameParams{Name: a[0]}, fmt.Sprintf("%s group %s?", use, a[0]))
+				return e.write(op, api.NameParams{Name: a[0]}, confirm, map[string]string{"name": a[0]})
 			}})
 	}
-	member := func(op api.Op, use, short string) *cobra.Command {
+	member := func(op api.Op, use, short, confirm string) *cobra.Command {
 		return e.yesFlag(&cobra.Command{Use: use + " GROUP HOST_USER", Short: short, Args: cobra.ExactArgs(2),
 			RunE: func(_ *cobra.Command, a []string) error {
-				return e.write(op, api.GroupMemberParams{Group: a[0], User: a[1]}, fmt.Sprintf("%s %s in group %s?", use, a[1], a[0]))
+				return e.write(op, api.GroupMemberParams{Group: a[0], User: a[1]}, confirm, map[string]string{"group": a[0], "user": a[1]})
 			}})
 	}
 	list := &cobra.Command{Use: "list", Short: "list groups", Args: cobra.NoArgs,
@@ -214,15 +214,15 @@ func (e *env) groupCmd() *cobra.Command {
 				for _, g := range gs {
 					rows = append(rows, []string{g.Name, strconv.FormatUint(uint64(g.GID), 10), strconv.FormatBool(g.Managed), strings.Join(g.Members, ",")})
 				}
-				e.table("GROUP\tGID\tMANAGED\tMEMBERS", rows)
+				e.table("cli.table.group", rows)
 			})
 		}}
 	return group("group", "groups",
-		name(api.OpGroupCreate, "create", "create a group (admin)"),
-		name(api.OpGroupDelete, "delete", "delete an airctl group (admin)"),
+		name(api.OpGroupCreate, "create", "create a group (admin)", "cli.confirm.group.create"),
+		name(api.OpGroupDelete, "delete", "delete an airctl group (admin)", "cli.confirm.group.delete"),
 		group("member", "the members of an airctl group",
-			member(api.OpGroupMemberAdd, "add", "add a host user to an airctl group (admin)"),
-			member(api.OpGroupMemberRemove, "remove", "remove a host user from an airctl group (admin)")),
+			member(api.OpGroupMemberAdd, "add", "add a host user to an airctl group (admin)", "cli.confirm.group.member.add"),
+			member(api.OpGroupMemberRemove, "remove", "remove a host user from an airctl group (admin)", "cli.confirm.group.member.remove")),
 		list)
 }
 
@@ -231,14 +231,14 @@ func (e *env) renderKeys(ks []api.SSHKeyInfo) {
 	for _, k := range ks {
 		rows = append(rows, []string{k.Fingerprint, k.Type, k.Name, k.Status, strconv.FormatBool(k.Live), k.Comment})
 	}
-	e.table("FINGERPRINT\tTYPE\tNAME\tSTATUS\tLIVE\tCOMMENT", rows)
+	e.table("cli.table.sshkey", rows)
 }
 
 func (e *env) keyCmd() *cobra.Command {
-	ref := func(op api.Op, use, short string) *cobra.Command {
+	ref := func(op api.Op, use, short, confirm string) *cobra.Command {
 		return e.yesFlag(&cobra.Command{Use: use + " USER FINGERPRINT", Short: short, Args: cobra.ExactArgs(2),
 			RunE: func(_ *cobra.Command, a []string) error {
-				return e.write(op, api.SSHKeyRefParams{User: a[0], Fingerprint: a[1]}, fmt.Sprintf("%s key %s of %s?", use, a[1], a[0]))
+				return e.write(op, api.SSHKeyRefParams{User: a[0], Fingerprint: a[1]}, confirm, map[string]string{"user": a[0], "fingerprint": a[1]})
 			}})
 	}
 	list := &cobra.Command{Use: "list [USER]", Short: "list keys (live file + airctl state)", Args: cobra.MaximumNArgs(1),
@@ -257,7 +257,7 @@ func (e *env) keyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return e.write(api.OpSSHKeyAdd, api.SSHKeyAddParams{User: a[0], PublicKey: k, Name: kname}, fmt.Sprintf("add key to %s?", a[0]))
+			return e.write(api.OpSSHKeyAdd, api.SSHKeyAddParams{User: a[0], PublicKey: k, Name: kname}, "cli.confirm.sshkey.add", map[string]string{"user": a[0]})
 		}})
 	add.Flags().StringVar(&key, "key", "", "public key line")
 	add.Flags().StringVar(&keyFile, "key-file", "", "file with one public key")
@@ -269,7 +269,7 @@ func (e *env) keyCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			return e.write(api.OpSSHKeyRotate, api.SSHKeyRotateParams{User: a[0], OldFingerprint: old, PublicKey: k}, fmt.Sprintf("rotate key %s of %s?", old, a[0]))
+			return e.write(api.OpSSHKeyRotate, api.SSHKeyRotateParams{User: a[0], OldFingerprint: old, PublicKey: k}, "cli.confirm.sshkey.rotate", map[string]string{"fingerprint": old, "user": a[0]})
 		}})
 	rotate.Flags().StringVar(&old, "old", "", "fingerprint to replace")
 	rotate.Flags().StringVar(&rkey, "key", "", "new public key line")
@@ -279,22 +279,22 @@ func (e *env) keyCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.SSHKeyGenerateResult
 			if !e.yes {
-				return usagef("sshkey generate requires --yes")
+				return usagek("cli.usage.sshkey_yes", nil)
 			}
 			return e.call(api.OpSSHKeyGenerate, api.SSHKeyGenerateParams{User: a[0], Name: gname}, &r, func() {
-				fmt.Fprintf(e.out, "fingerprint: %s\npublic key: %s\nprivate key (root only): %s\nop: %s\n", r.Fingerprint, r.PublicKey, r.PrivatePath, r.OpID)
+				e.say("cli.status.key.generated", map[string]string{"fingerprint": r.Fingerprint, "key": r.PublicKey, "path": r.PrivatePath, "op": r.OpID})
 			})
 		}})
 	generate.Flags().StringVar(&gname, "name", "", "label")
 	prune := e.yesFlag(&cobra.Command{Use: "prune HOST_USER", Short: "delete staged private keys (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpSSHKeyPrune, api.UserParams{User: a[0]}, fmt.Sprintf("delete staged private keys of %s?", a[0]))
+			return e.write(api.OpSSHKeyPrune, api.UserParams{User: a[0]}, "cli.confirm.sshkey.prune", map[string]string{"user": a[0]})
 		}})
 	return group("sshkey", "SSH keys",
 		list, add,
-		ref(api.OpSSHKeyDisable, "disable", "disable a key"),
-		ref(api.OpSSHKeyEnable, "enable", "enable a key"),
-		ref(api.OpSSHKeyRevoke, "revoke", "revoke a key"),
+		ref(api.OpSSHKeyDisable, "disable", "disable a key", "cli.confirm.sshkey.disable"),
+		ref(api.OpSSHKeyEnable, "enable", "enable a key", "cli.confirm.sshkey.enable"),
+		ref(api.OpSSHKeyRevoke, "revoke", "revoke a key", "cli.confirm.sshkey.revoke"),
 		rotate, generate, prune)
 }
 
@@ -308,12 +308,12 @@ func (e *env) sshdCmd() *cobra.Command {
 					rows = append(rows, []string{k, v, r.Managed[k]})
 				}
 				sortRows(rows)
-				e.table("KEY\tEFFECTIVE\tAIRCTL", rows)
+				e.table("cli.table.sshd", rows)
 			})
 		}}
 	set := e.yesFlag(&cobra.Command{Use: "set KEY VALUE", Short: "set an allow-listed sshd key (admin)", Args: cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpSshdSet, api.SshdSetParams{Key: a[0], Value: a[1]}, fmt.Sprintf("set sshd %s=%s?", a[0], a[1]))
+			return e.write(api.OpSshdSet, api.SshdSetParams{Key: a[0], Value: a[1]}, "cli.confirm.sshd.set", map[string]string{"key": a[0], "value": a[1]})
 		}})
 	return group("sshd", "sshd configuration", show, set)
 }
@@ -333,7 +333,7 @@ func (e *env) gatewayCmd() *cobra.Command {
 					}
 					rows = append(rows, []string{s.Name, strings.Join(s.Hosts, ","), s.Cert, strings.Join(routes, " ")})
 				}
-				e.table("NAME	HOSTS	CERT	ROUTES", rows)
+				e.table("cli.table.gateway.site", rows)
 			})
 		}}
 	var hosts, routes []string
@@ -344,36 +344,36 @@ func (e *env) gatewayCmd() *cobra.Command {
 			for _, r := range routes {
 				p, up, ok := strings.Cut(r, "=")
 				if !ok {
-					return usagef("--route %q: want PATH=UPSTREAM", r)
+					return usagek("cli.usage.route", map[string]string{"value": r})
 				}
 				site.Routes = append(site.Routes, api.GatewayRoute{Path: p, Upstream: up})
 			}
-			return e.write(api.OpGatewaySiteSet, api.GatewaySiteSetParams{Site: site}, fmt.Sprintf("store gateway site %s?", a[0]))
+			return e.write(api.OpGatewaySiteSet, api.GatewaySiteSetParams{Site: site}, "cli.confirm.gateway.site.set", map[string]string{"name": a[0]})
 		}})
 	set.Flags().StringArrayVar(&hosts, "host", nil, "host name served by the site (repeatable)")
 	set.Flags().StringArrayVar(&routes, "route", nil, "PATH=UPSTREAM; upstream is console, unix:/path or a loopback host:port (repeatable)")
 	set.Flags().StringVar(&cert, "cert", "", "certificate name (default: the gateway's own)")
 	del := e.yesFlag(&cobra.Command{Use: "delete NAME", Short: "delete a gateway site (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpGatewaySiteDelete, api.NameParams{Name: a[0]}, fmt.Sprintf("delete gateway site %s?", a[0]))
+			return e.write(api.OpGatewaySiteDelete, api.NameParams{Name: a[0]}, "cli.confirm.gateway.site.delete", map[string]string{"name": a[0]})
 		}})
 	apply := e.yesFlag(&cobra.Command{Use: "apply", Short: "place the sites' certificates, load the sites into the running gateway and health-check them (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			return e.write(api.OpGatewayApply, api.Empty{}, "apply the gateway configuration and reload the gateway?")
+			return e.write(api.OpGatewayApply, api.Empty{}, "cli.confirm.gateway.apply", nil)
 		}})
 	status := &cobra.Command{Use: "status", Short: "the gateway program's process (a child of the control service) and the placed certificates", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.GatewayStatusResult
 			return e.call(api.OpGatewayStatus, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "%s  generation %d  pid %d  restarts %d  sites %d  sandbox %s\n", r.Phase, r.Generation, r.PID, r.Restarts, r.Sites, r.Sandbox)
+				e.say("cli.status.gateway", map[string]string{"phase": r.Phase, "generation": strconv.FormatUint(r.Generation, 10), "pid": strconv.Itoa(r.PID), "restarts": strconv.Itoa(r.Restarts), "sites": strconv.Itoa(r.Sites), "sandbox": r.Sandbox})
 				if r.LastExit != "" {
-					fmt.Fprintf(e.out, "last exit: %s\n", r.LastExit)
+					e.say("cli.status.gateway.exit", map[string]string{"exit": r.LastExit})
 				}
 				if r.RetryAt != 0 {
-					fmt.Fprintf(e.out, "next start: %s\n", time.Unix(r.RetryAt, 0).Format(time.RFC3339))
+					e.say("cli.status.gateway.retry", map[string]string{"at": time.Unix(r.RetryAt, 0).Format(time.RFC3339)})
 				}
 				for _, c := range r.Certs {
-					fmt.Fprintf(e.out, "cert %s  %s  %s\n", c.Name, c.Target, c.Fingerprint)
+					e.say("cli.status.gateway.cert", map[string]string{"name": c.Name, "target": c.Target, "fingerprint": c.Fingerprint})
 				}
 			})
 		}}
@@ -383,7 +383,7 @@ func (e *env) gatewayCmd() *cobra.Command {
 func (e *env) aptCmd() *cobra.Command {
 	install := e.yesFlag(&cobra.Command{Use: "install PACKAGE", Short: "install a Debian package in a transient unit (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpAptInstall, api.AptInstallParams{Package: a[0]}, fmt.Sprintf("apt install %s?", a[0]))
+			return e.write(api.OpAptInstall, api.AptInstallParams{Package: a[0]}, "cli.confirm.apt.install", map[string]string{"package": a[0]})
 		}})
 	return group("apt", "packages", install)
 }
@@ -409,7 +409,7 @@ func (e *env) auditExecCmd() *cobra.Command {
 				for _, r := range rs.Records {
 					rows = append(rows, []string{strconv.FormatInt(r.Seq, 10), time.Unix(r.TS, 0).Format(time.RFC3339), r.Account, r.Op, r.Target, r.Decision, r.Outcome, r.Code})
 				}
-				e.table("SEQ\tTIME\tUSER\tOP\tTARGET\tDECISION\tOUTCOME\tCODE", rows)
+				e.table("cli.table.audit.exec", rows)
 				e.nextPage(rs.NextCursor)
 			})
 		}}
@@ -418,17 +418,17 @@ func (e *env) auditExecCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			var r api.AuditVerifyResult
 			err := e.call(api.OpAuditExecVerify, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "%s (records %d, head %s)\n", r.Message, r.Records, r.Head)
+				e.say("cli.status.audit.verify", map[string]string{"text": e.text(r.Text), "records": strconv.FormatInt(r.Records, 10), "head": r.Head})
 			})
 			if err == nil && !r.OK && !e.json {
-				return fmt.Errorf("audit chain broken at seq %d", r.BadSeq)
+				return usagek("cli.usage.audit_broken", map[string]string{"seq": strconv.FormatInt(r.BadSeq, 10)})
 			}
 			return err
 		}}
 	flush := &cobra.Command{Use: "flush", Short: "send the unsent exec_log records to journald now (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.OpResult
-			return e.call(api.OpAuditExecFlush, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message) })
+			return e.call(api.OpAuditExecFlush, api.Empty{}, &r, func() { fmt.Fprintln(e.out, e.text(r.Text)) })
 		}}
 	return group("exec", "the host agent's execution audit", list, verify, flush)
 }
@@ -449,7 +449,7 @@ func (e *env) policyCmd() *cobra.Command {
 					}
 					rows = append(rows, []string{ro.Name, kind, version, ro.Note})
 				}
-				e.table("ROLE\tKIND\tVERSION\tNOTE", rows)
+				e.table("cli.table.role", rows)
 			})
 		}}
 	roleShow := &cobra.Command{Use: "show NAME", Short: "a role and the rules of its version in effect (admin)", Args: cobra.ExactArgs(1),
@@ -457,13 +457,13 @@ func (e *env) policyCmd() *cobra.Command {
 			var r api.AccessRoleResult
 			return e.call(api.OpAccessRoleShow, api.NameParams{Name: a[0]}, &r, func() {
 				if r.Current == nil {
-					fmt.Fprintf(e.out, "%s: locked, everything (no versions)\n", r.Role.Name)
+					e.say("cli.status.role.locked", map[string]string{"name": r.Role.Name})
 					return
 				}
 				v := r.Current
-				fmt.Fprintf(e.out, "%s version %d (%s by %s), digest %s\n", v.Role, v.Version, v.Source, v.CreatedBy, v.Digest)
+				e.say("cli.status.role.version", map[string]string{"role": v.Role, "version": strconv.FormatInt(v.Version, 10), "source": v.Source, "by": v.CreatedBy, "digest": v.Digest})
 				for i, ru := range v.Rules {
-					fmt.Fprintf(e.out, "  %d. %s on %s\n", i+1, strings.Join(ru.Ops, ","), selector(ru.Selector))
+					e.say("cli.status.role.rule", map[string]string{"n": strconv.Itoa(i + 1), "effect": ru.Effect, "ops": strings.Join(ru.Ops, ","), "selector": selector(ru.Selector)})
 				}
 			})
 		}}
@@ -475,21 +475,21 @@ func (e *env) policyCmd() *cobra.Command {
 				for _, v := range r.Versions {
 					rows = append(rows, []string{fmt.Sprint(v.Version), v.Source, v.Digest[:12], v.CreatedBy, fmt.Sprint(len(v.Rules))})
 				}
-				e.table("VERSION\tSOURCE\tDIGEST\tBY\tRULES", rows)
+				e.table("cli.table.role.history", rows)
 			})
 		}}
 	var roleNote, rulesFile string
 	var expect, to int64
 	var dryRun bool
-	published := func(op api.Op, params api.DryRunner, prompt string) error {
+	published := func(op api.Op, params api.DryRunner, key string, args map[string]string) error {
 		var r api.AccessRoleVersionResult
-		return e.previewed(op, params, &dryRun, prompt, func(dry bool) {
+		return e.previewed(op, params, &dryRun, key, args, func(dry bool) {
 			if dry {
-				fmt.Fprintf(e.out, "role %s would be at version %d (digest %s)\n", r.Role, r.Version, r.Digest)
+				e.say("cli.status.role.would", map[string]string{"role": r.Role, "version": strconv.FormatInt(r.Version, 10), "digest": r.Digest})
 			} else {
-				fmt.Fprintf(e.out, "role %s is at version %d (digest %s)\n", r.Role, r.Version, r.Digest)
+				e.say("cli.status.role.at", map[string]string{"role": r.Role, "version": strconv.FormatInt(r.Version, 10), "digest": r.Digest})
 			}
-			e.change(r.Change, "accounts holding the role")
+			e.change(r.Change, e.cat.T("cli.status.change.accounts.holding", nil))
 		}, &r)
 	}
 	roleCreate := e.yesFlag(&cobra.Command{Use: "create NAME", Short: "create a custom role; --rules is its version 1 (admin)", Args: cobra.ExactArgs(1),
@@ -501,12 +501,12 @@ func (e *env) policyCmd() *cobra.Command {
 					return err
 				}
 			}
-			if err := e.confirm(fmt.Sprintf("create role %s?", a[0])); err != nil {
+			if err := e.confirm("cli.confirm.access.role.create", map[string]string{"name": a[0]}); err != nil {
 				return err
 			}
 			var r api.AccessRoleVersionResult
 			return e.call(api.OpAccessRoleCreate, api.AccessRoleParams{Name: a[0], Note: roleNote, Rules: rules}, &r, func() {
-				fmt.Fprintf(e.out, "role %s is at version %d (digest %s)\n", r.Role, r.Version, r.Digest)
+				e.say("cli.status.role.at", map[string]string{"role": r.Role, "version": strconv.FormatInt(r.Version, 10), "digest": r.Digest})
 				e.change(r.Change, "")
 			})
 		}})
@@ -519,18 +519,18 @@ func (e *env) policyCmd() *cobra.Command {
 				return err
 			}
 			return published(api.OpAccessRoleEdit, &api.AccessRoleEditParams{Name: a[0], ExpectVersion: expect, Rules: rules},
-				fmt.Sprintf("replace the rules of role %s (version %d) with %d rules?", a[0], expect, len(rules)))
+				"cli.confirm.access.role.edit", map[string]string{"name": a[0], "version": strconv.FormatInt(expect, 10), "n": strconv.Itoa(len(rules))})
 		}})
 	roleEdit.Flags().StringVar(&rulesFile, "rules", "", "the rules: a JSON array in FILE, or - for stdin")
 	roleReset := e.yesFlag(&cobra.Command{Use: "reset member --expect-version N", Short: "publish the managed template of role member as its new version (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			return published(api.OpAccessRoleReset, &api.AccessRoleResetParams{Name: a[0], ExpectVersion: expect},
-				fmt.Sprintf("reset role %s (version %d) to its managed template?", a[0], expect))
+				"cli.confirm.access.role.reset", map[string]string{"name": a[0], "version": strconv.FormatInt(expect, 10)})
 		}})
 	roleRollback := e.yesFlag(&cobra.Command{Use: "rollback NAME --to M --expect-version N", Short: "publish a copy of an earlier version as a role's new version (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			return published(api.OpAccessRoleRollback, &api.AccessRoleRollbackParams{Name: a[0], To: to, ExpectVersion: expect},
-				fmt.Sprintf("roll role %s back from version %d to the rules of version %d?", a[0], expect, to))
+				"cli.confirm.access.role.rollback", map[string]string{"name": a[0], "version": strconv.FormatInt(expect, 10), "to": strconv.FormatInt(to, 10)})
 		}})
 	roleRollback.Flags().Int64Var(&to, "to", 0, "the version to copy")
 	for _, c := range []*cobra.Command{roleEdit, roleReset, roleRollback} {
@@ -542,7 +542,7 @@ func (e *env) policyCmd() *cobra.Command {
 	_ = roleRollback.MarkFlagRequired("to")
 	roleDelete := e.yesFlag(&cobra.Command{Use: "delete NAME", Short: "delete a custom role and its versions; refused while an account holds it (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpAccessRoleDelete, api.NameParams{Name: a[0]}, fmt.Sprintf("delete role %s?", a[0]))
+			return e.write(api.OpAccessRoleDelete, api.NameParams{Name: a[0]}, "cli.confirm.access.role.delete", map[string]string{"name": a[0]})
 		}})
 	var account string
 	explain := &cobra.Command{Use: "explain OP [RESOURCE]", Short: "show how policy decides an operation", Args: cobra.RangeArgs(1, 2),
@@ -553,11 +553,11 @@ func (e *env) policyCmd() *cobra.Command {
 			}
 			var r api.AccessExplainResult
 			return e.call(api.OpAccessExplain, q, &r, func() {
-				verdict := "DENY"
+				verdict := e.cat.T("cli.status.verdict.deny.upper", nil)
 				if r.Decision.Allow {
-					verdict = "ALLOW"
+					verdict = e.cat.T("cli.status.verdict.allow.upper", nil)
 				}
-				fmt.Fprintf(e.out, "%s %s %s: %s by %s (%s)\n", r.Account, r.Op, r.Resource, verdict, r.Decision.Rule, e.cat.T("reason."+r.Decision.ReasonCode, nil))
+				e.say("cli.status.explain", map[string]string{"account": r.Account, "op": r.Op, "resource": r.Resource, "verdict": verdict, "rule": r.Decision.Rule, "reason": e.cat.T("reason."+r.Decision.ReasonCode, nil)})
 				for _, s := range r.Trace {
 					fmt.Fprintln(e.out, "  -", e.text(s))
 				}
@@ -568,19 +568,67 @@ func (e *env) policyCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			var r api.AccessTemplateResult
 			return e.call(api.OpAccessTemplateShow, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "template %s: %s", r.Digest, r.State)
+				line := e.cat.T("cli.status.template", map[string]string{"digest": r.Digest, "state": r.State})
 				if r.DecidedBy != "" {
-					fmt.Fprintf(e.out, " by %s at %s", r.DecidedBy, time.Unix(r.DecidedAt, 0).Format(time.RFC3339))
+					line += e.cat.T("cli.status.template.by", map[string]string{"by": r.DecidedBy, "at": time.Unix(r.DecidedAt, 0).Format(time.RFC3339)})
 				}
-				fmt.Fprintf(e.out, "\nnoticed at version %d, member is at version %d\nadds: %s\ndrops: %s\n", r.Version, r.CurrentVersion, strings.Join(r.Added, ", "), strings.Join(r.Dropped, ", "))
+				fmt.Fprintln(e.out, line)
+				e.say("cli.status.template.versions", map[string]string{"version": strconv.FormatInt(r.Version, 10), "current": strconv.FormatInt(r.CurrentVersion, 10), "added": strings.Join(r.Added, ", "), "dropped": strings.Join(r.Dropped, ", ")})
 			})
 		}}
 	templateDismiss := e.yesFlag(&cobra.Command{Use: "dismiss DIGEST", Short: "ignore this managed template of role member; it keeps its version in effect (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpAccessTemplateDismiss, api.AccessTemplateDismissParams{Digest: a[0]}, "ignore this managed template of role member?")
+			return e.write(api.OpAccessTemplateDismiss, api.AccessTemplateDismissParams{Digest: a[0]}, "cli.confirm.access.template.dismiss", nil)
 		}})
-	return group("access", "authorization: roles, their rules and your own permissions", show,
+	var grantAccount, grantSource, grantRules string
+	var notBefore, notAfter int64
+	var grantDry bool
+	grantCreate := e.yesFlag(&cobra.Command{Use: "create", Short: "give an account a direct or temporary grant (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			rules, err := e.readRules(grantRules)
+			if err != nil {
+				return err
+			}
+			params := api.AccessGrantCreateParams{Account: grantAccount, Source: grantSource, Rules: rules, NotBefore: notBefore, NotAfter: notAfter, DryRun: grantDry}
+			var r api.AccessGrantResult
+			return e.previewed(api.OpAccessGrantCreate, &params, &grantDry, "cli.confirm.access.grant.create", nil, func(dry bool) {
+				e.say("cli.status.grant", map[string]string{"id": r.Grant.ID, "source": r.Grant.Source, "account": r.Grant.Account})
+			}, &r)
+		}})
+	grantCreate.Flags().StringVar(&grantAccount, "account", "", "the account that receives the grant")
+	grantCreate.Flags().StringVar(&grantSource, "source", "direct", "direct or temporary")
+	grantCreate.Flags().StringVar(&grantRules, "rules", "", "the rules: a JSON array in FILE, or - for stdin")
+	grantCreate.Flags().Int64Var(&notBefore, "not-before", 0, "unix time the grant starts (0 = now)")
+	grantCreate.Flags().Int64Var(&notAfter, "not-after", 0, "unix time the grant ends (required for temporary)")
+	grantCreate.Flags().BoolVar(&grantDry, "dry-run", false, "only show what would change; write nothing")
+	_ = grantCreate.MarkFlagRequired("account")
+	_ = grantCreate.MarkFlagRequired("rules")
+	var listAccount string
+	grantList := &cobra.Command{Use: "list", Short: "grants of every account, or of one account (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.AccessGrantListResult
+			return e.call(api.OpAccessGrantList, api.AccessGrantListParams{Account: listAccount}, &r, func() {
+				var rows [][]string
+				for _, g := range r.Grants {
+					rows = append(rows, []string{g.ID, g.Account, g.Source, g.Role, fmt.Sprint(g.NotBefore), fmt.Sprint(g.NotAfter)})
+				}
+				e.table("cli.table.grant", rows)
+			})
+		}}
+	grantList.Flags().StringVar(&listAccount, "account", "", "only this account")
+	var revokeDry bool
+	grantRevoke := e.yesFlag(&cobra.Command{Use: "revoke ID", Short: "revoke a grant (admin)", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			params := api.AccessGrantRevokeParams{ID: a[0], DryRun: revokeDry}
+			var r api.AccessGrantResult
+			return e.previewed(api.OpAccessGrantRevoke, &params, &revokeDry, "cli.confirm.access.grant.revoke", map[string]string{"id": a[0]}, func(dry bool) {
+				e.say("cli.status.grant.revoked", map[string]string{"id": r.Grant.ID})
+			}, &r)
+		}})
+	grantRevoke.Flags().BoolVar(&revokeDry, "dry-run", false, "only show what would change; write nothing")
+	return group("access", "authorization: roles, grants and your own permissions", show,
 		group("role", "roles and their versions", roleShow, roleHistory, roleCreate, roleEdit, roleReset, roleRollback, roleDelete),
+		group("grant", "direct and temporary grants", grantCreate, grantList, grantRevoke),
 		group("template", "the managed template of role member", templateShow, templateDismiss), explain, e.capabilitiesCmd(), e.checkCmd())
 }
 
@@ -593,7 +641,7 @@ func (e *env) readRules(path string) ([]api.RoleRule, error) {
 	var r io.Reader
 	if path == "-" {
 		if !e.yes {
-			return nil, usagef("--rules - needs --yes (stdin carries the rules)")
+			return nil, usagek("cli.usage.rules_yes", nil)
 		}
 		r = e.in
 	} else {
@@ -609,31 +657,21 @@ func (e *env) readRules(path string) ([]api.RoleRule, error) {
 		return nil, err
 	}
 	if len(b) > maxRules {
-		return nil, usagef("the rules exceed %d bytes", maxRules)
+		return nil, usagek("cli.usage.rules_size", map[string]string{"max": strconv.Itoa(maxRules)})
 	}
 	rules := []api.RoleRule{}
 	if err := json.Unmarshal(b, &rules); err != nil {
-		return nil, usagef("rules: want a JSON array of {\"ops\": [...], \"selector\": {...}}: %v", err)
+		return nil, usagek("cli.usage.rules_json", nil)
 	}
 	return rules, nil
 }
 
-// selector describes the services a rule covers.
-func selector(s api.ServiceSelector) string {
-	sel := "any service"
-	if s.PlainOnly {
-		sel = "plain services"
+// selector describes the resources a rule covers.
+func selector(s api.Selector) string {
+	if s.Kind == "" && len(s.Attrs) == 0 {
+		return "any resource"
 	}
-	if len(s.Names) > 0 {
-		sel += " named " + strings.Join(s.Names, ",")
-	}
-	if len(s.Homes) > 0 {
-		sel += " in " + strings.Join(s.Homes, ",")
-	}
-	if len(s.Runtimes) > 0 {
-		sel += " on " + strings.Join(s.Runtimes, ",")
-	}
-	return sel
+	return strings.TrimPrefix(selectorText(s), " ")
 }
 
 // accountCmd administers the account store (admin).
@@ -653,55 +691,55 @@ func (e *env) accountCmd() *cobra.Command {
 					}
 					rows = append(rows, []string{a.Name, roles(a.Roles), host, state, fmt.Sprint(a.Password), fmt.Sprint(a.TOTP)})
 				}
-				e.table("ACCOUNT\tROLES\tHOST\tSTATE\tPASSWORD\tTOTP", rows)
+				e.table("cli.table.account", rows)
 			})
 		}}
 	var cp api.AccountCreateParams
 	create := e.yesFlag(&cobra.Command{Use: "create NAME [--role ROLE]...", Short: "create an account (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			cp.Name = a[0]
-			return e.write(api.OpIdentityAccountCreate, cp, fmt.Sprintf("create account %s with roles %s?", cp.Name, roles(cp.Roles)))
+			return e.write(api.OpIdentityAccountCreate, cp, "cli.confirm.identity.account.create", map[string]string{"name": cp.Name, "roles": roles(cp.Roles)})
 		}})
 	create.Flags().StringArrayVar(&cp.Roles, "role", nil, "admin, user or a custom role (repeat for several; none = only its own resources)")
 	create.Flags().StringVar(&cp.Host, "host", "", "bind a host account (its uid is this account on the local CLI)")
 	create.Flags().StringVar(&cp.Note, "note", "", "who the account is for")
-	named := func(use, short string, op api.Op, prompt string) *cobra.Command {
+	named := func(use, short string, op api.Op, confirm string) *cobra.Command {
 		return e.yesFlag(&cobra.Command{Use: use + " NAME", Short: short, Args: cobra.ExactArgs(1),
 			RunE: func(_ *cobra.Command, a []string) error {
-				return e.write(op, api.NameParams{Name: a[0]}, fmt.Sprintf(prompt, a[0]))
+				return e.write(op, api.NameParams{Name: a[0]}, confirm, map[string]string{"name": a[0]})
 			}})
 	}
 	var dryRun bool
-	assigned := func(op api.Op, p *api.AccountRoleParams, prompt, done string) error {
+	assigned := func(op api.Op, p *api.AccountRoleParams, confirm, done string) error {
 		var r api.AccountRoleResult
-		return e.previewed(op, p, &dryRun, prompt, func(dry bool) {
+		return e.previewed(op, p, &dryRun, confirm, map[string]string{"name": p.Name, "role": p.Role}, func(dry bool) {
 			if !dry {
-				fmt.Fprintf(e.out, done+"\n", r.Account, r.Role)
+				e.say(done, map[string]string{"account": r.Account, "role": r.Role})
 			}
 			e.change(r.Change, "")
 		}, &r)
 	}
 	roleAdd := e.yesFlag(&cobra.Command{Use: "add NAME ROLE", Short: "assign a role to an account (admin)", Args: cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return assigned(api.OpIdentityAccountRoleAdd, &api.AccountRoleParams{Name: a[0], Role: a[1]}, fmt.Sprintf("give %s the role %s?", a[0], a[1]), "account %s now holds the role %s")
+			return assigned(api.OpIdentityAccountRoleAdd, &api.AccountRoleParams{Name: a[0], Role: a[1]}, "cli.confirm.identity.account.role.add", "cli.status.account.role.added")
 		}})
 	roleRemove := e.yesFlag(&cobra.Command{Use: "remove NAME ROLE", Short: "take a role from an account (admin)", Args: cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return assigned(api.OpIdentityAccountRoleRemove, &api.AccountRoleParams{Name: a[0], Role: a[1]}, fmt.Sprintf("take the role %s from %s?", a[1], a[0]), "account %s no longer holds the role %s")
+			return assigned(api.OpIdentityAccountRoleRemove, &api.AccountRoleParams{Name: a[0], Role: a[1]}, "cli.confirm.identity.account.role.remove", "cli.status.account.role.removed")
 		}})
 	for _, c := range []*cobra.Command{roleAdd, roleRemove} {
 		c.Flags().BoolVar(&dryRun, "dry-run", false, "only show what would change; write nothing")
 	}
 	bind := e.yesFlag(&cobra.Command{Use: "bind NAME HOST", Short: "bind a host account to an account (admin)", Args: cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpIdentityAccountBind, api.AccountBindParams{Name: a[0], Host: a[1]}, fmt.Sprintf("bind host account %s to %s?", a[1], a[0]))
+			return e.write(api.OpIdentityAccountBind, api.AccountBindParams{Name: a[0], Host: a[1]}, "cli.confirm.identity.account.bind", map[string]string{"host": a[1], "name": a[0]})
 		}})
 	return group("account", "the account store (admin)", list, create,
-		named("delete", "delete an account and end its sessions (admin)", api.OpIdentityAccountDelete, "delete account %s?"),
-		named("disable", "disable an account and end its sessions (admin)", api.OpIdentityAccountDisable, "disable account %s?"),
-		named("enable", "enable an account (admin)", api.OpIdentityAccountEnable, "enable account %s?"),
+		named("delete", "delete an account and end its sessions (admin)", api.OpIdentityAccountDelete, "cli.confirm.identity.account.delete"),
+		named("disable", "disable an account and end its sessions (admin)", api.OpIdentityAccountDisable, "cli.confirm.identity.account.disable"),
+		named("enable", "enable an account (admin)", api.OpIdentityAccountEnable, "cli.confirm.identity.account.enable"),
 		group("role", "the roles of an account (admin; they combine as a union)", roleAdd, roleRemove), bind,
-		named("unbind", "remove an account's host binding (admin)", api.OpIdentityAccountUnbind, "unbind the host account of %s?"))
+		named("unbind", "remove an account's host binding (admin)", api.OpIdentityAccountUnbind, "cli.confirm.identity.account.unbind"))
 }
 
 // roles prints a list of roles ("-" for none).
@@ -737,26 +775,26 @@ func (e *env) systemCmd() *cobra.Command {
 						[]string{"control", "remote_cli_listen", c.RemoteCLIListen}, []string{"control", "remote_cli_session_ttl_seconds", fmt.Sprint(c.RemoteCLISessionTTL)})
 				}
 				for _, l := range r.Channels {
-					rows = append(rows, []string{"channel", l.Channel, fmt.Sprintf("generation %d", l.Current)})
+					rows = append(rows, []string{"channel", l.Channel, e.cat.T("cli.status.setting.channel", map[string]string{"n": strconv.Itoa(l.Current)})})
 				}
-				e.table("SECTION	SETTING	VALUE", rows)
+				e.table("cli.table.system.config", rows)
 			})
 		}}
 	ctlRestart := e.yesFlag(&cobra.Command{Use: "restart", Short: "restart the control service: the receipt comes back first, the restart follows it (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			if err := e.confirm("restart the control service?"); err != nil {
+			if err := e.confirm("cli.confirm.system.control.restart", nil); err != nil {
 				return err
 			}
 			var r api.Receipt
-			return e.call(api.OpSystemControlRestart, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
+			return e.call(api.OpSystemControlRestart, api.Empty{}, &r, func() { fmt.Fprintln(e.out, e.text(r.Text)); e.say("cli.status.op", map[string]string{"id": r.OpID}) })
 		}})
 	ctlRekey := e.yesFlag(&cobra.Command{Use: "rekey", Short: "rotate the control service's master key: a next key is sealed, the control service restarts, reseals every sealed record and makes the next key current (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			if err := e.confirm("rotate the control service's master key (the control service restarts twice)?"); err != nil {
+			if err := e.confirm("cli.confirm.system.control.rekey", nil); err != nil {
 				return err
 			}
 			var r api.Receipt
-			return e.call(api.OpSystemControlRekey, api.Empty{}, &r, func() { fmt.Fprintln(e.out, r.Message); fmt.Fprintln(e.out, "op:", r.OpID) })
+			return e.call(api.OpSystemControlRekey, api.Empty{}, &r, func() { fmt.Fprintln(e.out, e.text(r.Text)); e.say("cli.status.op", map[string]string{"id": r.OpID}) })
 		}})
 	return group("system", "the System section: configured settings, internal channel keys, control service",
 		group("config", "the configured settings (configuration files)", configShow),
@@ -768,16 +806,16 @@ func (e *env) totpCmd() *cobra.Command {
 	begin := &cobra.Command{Use: "begin", Short: "start binding a TOTP second factor to your own account (shows the secret once)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			var r api.TOTPBeginResult
-			if err := e.confirm("start binding a second factor? The secret is shown once."); err != nil {
+			if err := e.confirm("cli.confirm.identity.totp.begin", nil); err != nil {
 				return err
 			}
 			return e.call(api.OpIdentityTOTPBegin, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "secret %s\n%s\nconfirm with: airctl identity totp confirm CODE\n", r.Secret, r.URI)
+				e.say("cli.status.totp.begin", map[string]string{"secret": r.Secret, "uri": r.URI})
 			})
 		}}
 	confirm := &cobra.Command{Use: "confirm CODE", Short: "finish binding with the first code from your authenticator", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpIdentityTOTPConfirm, api.TOTPCodeParams{Code: a[0]}, "bind the second factor?")
+			return e.write(api.OpIdentityTOTPConfirm, api.TOTPCodeParams{Code: a[0]}, "cli.confirm.identity.totp.confirm", nil)
 		}}
 	var code string
 	disable := &cobra.Command{Use: "disable [ACCOUNT]", Short: "remove a second factor (your own with --code; an administrator for anyone)", Args: cobra.MaximumNArgs(1),
@@ -792,7 +830,7 @@ func (e *env) totpCmd() *cobra.Command {
 				}
 				user = who.Account
 			}
-			return e.write(api.OpIdentityTOTPDisable, api.TOTPDisableParams{Account: user, Code: code}, fmt.Sprintf("remove the second factor of %s?", user))
+			return e.write(api.OpIdentityTOTPDisable, api.TOTPDisableParams{Account: user, Code: code}, "cli.confirm.identity.totp.disable", map[string]string{"name": user})
 		}}
 	disable.Flags().StringVar(&code, "code", "", "a current code (required for your own account unless you are an administrator)")
 	return group("totp", "TOTP second factor of accounts", e.yesFlag(begin), e.yesFlag(confirm), e.yesFlag(disable))
@@ -815,7 +853,7 @@ func (e *env) auditAuthzCmd() *cobra.Command {
 					rows = append(rows, []string{strconv.FormatInt(r.Seq, 10), time.Unix(r.TS, 0).Format(time.RFC3339), r.Phase, r.Account, r.Via, r.Op, r.Target,
 						r.Decision, r.Rule, r.Outcome, r.Code, strconv.FormatInt(r.ExecSeq, 10)})
 				}
-				e.table("SEQ\tTIME\tPHASE\tUSER\tVIA\tOP\tTARGET\tDECISION\tRULE\tOUTCOME\tCODE\tEXEC", rows)
+				e.table("cli.table.audit.authz", rows)
 				e.nextPage(rs.NextCursor)
 			})
 		}}
@@ -824,10 +862,10 @@ func (e *env) auditAuthzCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			var r api.AuditVerifyResult
 			err := e.call(api.OpAuditAuthzVerify, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "%s (records %d, head %s)\n", r.Message, r.Records, r.Head)
+				e.say("cli.status.audit.verify", map[string]string{"text": e.text(r.Text), "records": strconv.FormatInt(r.Records, 10), "head": r.Head})
 			})
 			if err == nil && !r.OK && !e.json {
-				return fmt.Errorf("authorization audit chain broken at seq %d", r.BadSeq)
+				return usagek("cli.usage.authz_audit_broken", map[string]string{"seq": strconv.FormatInt(r.BadSeq, 10)})
 			}
 			return err
 		}}
@@ -866,7 +904,7 @@ func (f *auditFilter) query() (api.AuditQuery, error) {
 		}
 		v, err := time.Parse(time.RFC3339, t.s)
 		if err != nil {
-			return q, fmt.Errorf("not an RFC 3339 time: %s", t.s)
+			return q, usagek("cli.usage.rfc3339", map[string]string{"value": t.s})
 		}
 		*t.dst = v.Unix()
 	}
@@ -876,6 +914,6 @@ func (f *auditFilter) query() (api.AuditQuery, error) {
 // nextPage tells how to read the next page of a list, when there is one.
 func (e *env) nextPage(cursor string) {
 	if cursor != "" {
-		fmt.Fprintf(e.out, "more: --cursor %s\n", cursor)
+		e.say("cli.status.more", map[string]string{"cursor": cursor})
 	}
 }

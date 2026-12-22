@@ -2,6 +2,7 @@ package kube
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"net/url"
 	"sort"
@@ -50,7 +51,7 @@ func (b *Backend) Logs(ctx context.Context, r spi.Ref, q spi.LogQuery) (spi.LogC
 	switch {
 	case q.Cursor != "":
 		if after, err = time.Parse(time.RFC3339Nano, q.Cursor); err != nil {
-			return spi.LogChunk{}, fault.New(fault.Invalid, "invalid log cursor %q", q.Cursor)
+			return spi.LogChunk{}, fault.User(fault.Invalid, "err.detail.kube.invalid_log_cursor", map[string]string{"cursor": fmt.Sprint(q.Cursor)}, "invalid log cursor %q", q.Cursor)
 		}
 		params.Set("sinceTime", after.UTC().Truncate(time.Second).Format(time.RFC3339))
 	case q.Since > 0:
@@ -125,7 +126,7 @@ func (b *Backend) podLog(ctx context.Context, c *client, ns, name string, q url.
 	defer body.Close()
 	raw, err := io.ReadAll(io.LimitReader(body, maxPodLog))
 	if err != nil {
-		return nil, fault.New(fault.ServiceFailed, "kubernetes API: read the log of pod %s: %v", name, err)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.kube.kubernetes_api_read_log_pod", map[string]string{"pod": name, "detail": err.Error()}, "kubernetes API: read the log of pod %s: %v", name, err)
 	}
 	var out []logLine
 	for _, s := range strings.Split(strings.TrimRight(string(raw), "\n"), "\n") {

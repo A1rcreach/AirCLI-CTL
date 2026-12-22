@@ -184,7 +184,7 @@ type AgentSettings struct {
 	Socket  string `json:"socket"`
 	UnitDir string `json:"unit_dir"`
 	// ControlUnit and CTLUser are the host agent's view of the control service
-	// (web.control_unit, web.delegate_user; "" without a web section).
+	// (units.control, web.delegate_user; "" without a web section).
 	ControlUnit string `json:"control_unit"`
 	CTLUser     string `json:"control_user"`
 }

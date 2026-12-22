@@ -312,13 +312,13 @@ func (m *Module) list(c *module.Call) (any, error) {
 	case f.Limit == 0:
 		f.Limit = 50
 	case f.Limit < 0 || f.Limit > 200:
-		return nil, fault.New(fault.Invalid, "limit must be 1..200")
+		return nil, fault.User(fault.Invalid, "err.detail.notify.limit_must_be_1_200", nil, "limit must be 1..200")
 	}
 	if f.Severity != "" && f.Severity != string(dn.Info) && f.Severity != string(dn.Warn) && f.Severity != string(dn.Error) {
-		return nil, fault.New(fault.Invalid, "severity must be info, warning or error")
+		return nil, fault.User(fault.Invalid, "err.detail.notify.severity_info_warning_error", nil, "severity must be info, warning or error")
 	}
 	if len(f.Topic) > 64 || strings.ContainsAny(f.Topic, " \t\n") {
-		return nil, fault.New(fault.Invalid, "bad topic")
+		return nil, fault.User(fault.Invalid, "err.detail.notify.bad_topic", nil, "bad topic")
 	}
 	res := api.NotifyListResult{Notifications: []api.NotificationInfo{}}
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
@@ -347,7 +347,7 @@ func (m *Module) mark(read bool) module.Handler {
 	return func(c *module.Call) (any, error) {
 		p := c.Params.(*api.NotifyIDsParams)
 		if len(p.IDs) == 0 || len(p.IDs) > 500 {
-			return nil, fault.New(fault.Invalid, "give 1..500 notification ids")
+			return nil, fault.User(fault.Invalid, "err.detail.notify.give_1_500_notification_ids", nil, "give 1..500 notification ids")
 		}
 		var res api.NotifyMarkResult
 		err := m.Store.Write(c.Ctx, func(tx Repo) error {

@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"database/sql"
+	"fmt"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -79,7 +80,7 @@ func (t *txn) BumpSettingsRevision(account string) (int64, error) {
 	var rev int64
 	err := t.tx.QueryRow(`UPDATE identity_accounts SET settings_revision=settings_revision+1 WHERE account=? RETURNING settings_revision`, account).Scan(&rev)
 	if err == sql.ErrNoRows {
-		return 0, fault.New(fault.NotFound, "account %s not found", account)
+		return 0, fault.User(fault.NotFound, "err.detail.identity.account_not_found", map[string]string{"account": fmt.Sprint(account)}, "account %s not found", account)
 	}
 	return rev, err
 }

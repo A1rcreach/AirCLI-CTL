@@ -1,19 +1,15 @@
 // Package policy is the control service's authorization: who may perform
 // which operation on what (refactor-plan T-08: every account request is
-// decided here, the host agent only checks the link). It is the policy the
-// host agent used to evaluate: built-in classes per operation, the built-in
-// roles admin and user, and the rules of the roles' versions in effect
-// over public reads and service operations; an account holds any number
-// of roles and their union applies. Pure: the caller loads the versions
-// and the facts of the target (state.target for daemon-owned targets).
+// decided here, the host agent only checks the link). Built-in classes
+// short-circuit first; remaining decisions match the account's active
+// grants. A deny that matches overrides an allow. Pure: the caller loads
+// the grants and the facts of the target.
 package policy
 
 import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
 
 // Class is the built-in class of an operation.
@@ -115,7 +111,30 @@ type Resource struct {
 	Service   *Facts // existing service
 	Proposed  *Facts // the service after a create/update
 	Services  []Facts
-	Revision  int64
+	// AttrSets are the attribute maps a selector matches. The business
+	// loader fills them; Evaluate compares them by equality.
+	AttrSets []map[string]string
+	Revision int64
+}
+
+// FactAttrs is the attribute map of one service's facts: name, home,
+// runtime and whether it is plain. The service loader writes these onto
+// the resource; policy matches them as ordinary attributes.
+func FactAttrs(f Facts) map[string]string {
+	plain := "false"
+	if f.Plain {
+		plain = "true"
+	}
+	return map[string]string{"name": f.Name, "home": f.Home, "runtime": f.Runtime, "plain": plain}
+}
+
+// BindServiceAttrs fills AttrSets from the service facts already on the
+// resource.
+func (r *Resource) BindServiceAttrs() {
+	r.AttrSets = nil
+	for _, f := range targets(*r) {
+		r.AttrSets = append(r.AttrSets, FactAttrs(f))
+	}
 }
 
 // Target names the resource as the audit records it: "kind:name", the
@@ -179,6 +198,7 @@ const (
 	ReasonAdminRequired          = "admin-required"
 	ReasonServiceInfoUnavailable = "service-info-unavailable"
 	ReasonNoRule                 = "no-rule"
+	ReasonDenied                 = "denied"
 	ReasonAccountDisabled        = "account-disabled"
 	ReasonAccountDeleted         = "account-deleted"
 	ReasonAuthzUnavailable       = "authz-unavailable"
@@ -190,15 +210,7 @@ const (
 )
 
 // ReasonCodes are all the fixed reason words.
-var ReasonCodes = []string{ReasonAnonymous, ReasonSelf, ReasonAdmin, ReasonOwner, ReasonRole, ReasonUnknownOp, ReasonInternalOnly, ReasonNoAccount, ReasonNotOwner, ReasonNoRole, ReasonOutOfScope, ReasonAdminRequired, ReasonServiceInfoUnavailable, ReasonNoRule, ReasonAccountDisabled, ReasonAccountDeleted, ReasonAuthzUnavailable, ReasonAutoRenew, ReasonAutoCorrect, ReasonAutoDiscover, ReasonSecretRotated, ReasonInternalOp}
-
-// ServiceSelector selects the services a rule covers.
-type ServiceSelector struct {
-	Names     []string `json:"names"`      // empty = any
-	Homes     []string `json:"homes"`      // service roots; empty = any
-	Runtimes  []string `json:"runtimes"`   // systemd|docker|kube; empty = any
-	PlainOnly bool     `json:"plain_only"` // only plain services
-}
+var ReasonCodes = []string{ReasonAnonymous, ReasonSelf, ReasonAdmin, ReasonOwner, ReasonRole, ReasonUnknownOp, ReasonInternalOnly, ReasonNoAccount, ReasonNotOwner, ReasonNoRole, ReasonOutOfScope, ReasonAdminRequired, ReasonServiceInfoUnavailable, ReasonNoRule, ReasonDenied, ReasonAccountDisabled, ReasonAccountDeleted, ReasonAuthzUnavailable, ReasonAutoRenew, ReasonAutoCorrect, ReasonAutoDiscover, ReasonSecretRotated, ReasonInternalOp}
 
 // Step is one step of a decision's trace: a catalog key (trace.*) and
 // the values of its placeholders; access.explain hands the steps to the
@@ -220,47 +232,31 @@ func NewStep(key string, kv ...string) Step {
 	return st
 }
 
-// Selects reports whether the selector covers a service, and why not.
-func (s ServiceSelector) Selects(f Facts) (bool, Step) {
-	if len(s.Names) > 0 && !slices.Contains(s.Names, f.Name) {
-		return false, NewStep("trace.name_not_selected", "service", f.Name)
+// Selects reports whether the selector covers one resource attribute
+// set, and why not. Matching is equality: every listed attribute must
+// be present and equal to one of the listed values.
+func (s Selector) Selects(kind string, attrs map[string]string) (bool, Step) {
+	if s.Kind != "" && s.Kind != kind {
+		return false, NewStep("trace.kind_not_selected", "kind", kind)
 	}
-	if len(s.Homes) > 0 && !slices.Contains(s.Homes, f.Home) {
-		return false, NewStep("trace.home_not_selected", "service", f.Name, "home", f.Home)
-	}
-	if len(s.Runtimes) > 0 && !slices.Contains(s.Runtimes, f.Runtime) {
-		return false, NewStep("trace.runtime_not_selected", "service", f.Name, "runtime", f.Runtime)
-	}
-	if s.PlainOnly && !f.Plain {
-		return false, notPlain(f)
+	for key, want := range s.Attrs {
+		got := attrs[key]
+		if !slices.Contains(want, got) {
+			return false, NewStep("trace.attr_not_selected", "attr", key, "value", got)
+		}
 	}
 	return true, Step{}
-}
-
-// notPlain says why a service is not plain.
-func notPlain(f Facts) Step {
-	switch {
-	case len(f.Grants) > 0:
-		return NewStep("trace.not_plain.grants", "service", f.Name, "grants", strings.Join(f.Grants, ", "))
-	case f.Origin != runtimes.OriginManaged:
-		return NewStep("trace.not_plain.origin", "service", f.Name, "origin", f.Origin)
-	case !runtimes.MayBePlain(f.Runtime):
-		return NewStep("trace.not_plain.runtime", "service", f.Name, "runtime", f.Runtime)
-	case f.Hardening != "strict":
-		return NewStep("trace.not_plain.hardening", "service", f.Name, "hardening", f.Hardening)
-	default:
-		return NewStep("trace.not_plain.run_as", "service", f.Name, "user", f.RunUser, "group", f.RunGroup)
-	}
 }
 
 func deny(code, rule, detail string) Decision {
 	return Decision{Allow: false, Rule: rule, Detail: detail, ReasonCode: code}
 }
 
-// Evaluate decides a request against the versions in effect of the
-// subject's roles and records each step (access.explain). Only
-// control/app/authz calls it (archtest policy-entry).
-func Evaluate(r Request, versions []Version) (Decision, []Step) {
+// Evaluate decides a request against the subject's active grants and
+// records each step (access.explain). Only control/app/authz calls it
+// (archtest policy-entry). Expired grants must already have been
+// dropped by the caller.
+func Evaluate(r Request, held []Grant) (Decision, []Step) {
 	var trace []Step
 	step := func(key string, kv ...string) { trace = append(trace, NewStep(key, kv...)) }
 	class := r.Class
@@ -295,72 +291,121 @@ func Evaluate(r Request, versions []Version) (Decision, []Step) {
 		}
 		return deny(ReasonNotOwner, "builtin/deny", "requires admin or the owner"), trace
 	}
-	if len(r.Subject.Roles) == 0 {
+	held = applicable(r.Subject, held)
+	if len(held) == 0 && len(r.Subject.Roles) == 0 {
 		step("trace.no_role", "account", r.Subject.User)
-		return deny(ReasonNoRole, "builtin/deny", "the account holds no role: only its own resources"), trace
+		return deny(ReasonNoRole, "builtin/deny", "the account holds no grant: only its own resources"), trace
 	}
-	step("trace.roles", "roles", strings.Join(r.Subject.Roles, ", "))
+	if len(r.Subject.Roles) > 0 {
+		step("trace.roles", "roles", strings.Join(r.Subject.Roles, ", "))
+	}
 	switch class {
 	case RoleRead:
 		scope := ScopePublic
 		if own {
 			scope = ScopeOwn
 		}
-		for _, v := range versions {
-			if !slices.Contains(r.Subject.Roles, v.Role) {
-				continue
-			}
-			for i, ru := range v.Rules {
-				if !ru.Lists(r.Op) {
-					step("trace.rule_not_listing", "version", v.Label(), "rule", strconv.Itoa(i+1), "op", r.Op)
-				}
-			}
-			if slices.ContainsFunc(v.Rules, func(ru Rule) bool { return ru.Lists(r.Op) }) {
-				step("trace.listed", "version", v.Label(), "op", r.Op)
-				return Decision{Allow: true, Rule: v.Label(), Detail: "a read listed by role " + v.Role, Scope: scope, ReasonCode: ReasonRole}, trace
-			}
-		}
-		return deny(ReasonOutOfScope, "builtin/deny", "no role of "+strings.Join(r.Subject.Roles, ",")+" lists "+r.Op), trace
+		return matchReads(r, held, scope, step), trace
 	case AdminOnly:
 		return deny(ReasonAdminRequired, "builtin/deny", "requires admin"), trace
 	case ServiceOp:
-		return grants(r, versions, step), trace
+		return matchServices(r, held, step), trace
 	}
 	return deny(ReasonNoRule, "builtin/deny", "no rule"), trace
 }
 
-// grants matches the rules of the subject's roles (their union) for a
-// service operation: every service involved must be selected by one rule.
-func grants(r Request, versions []Version, step func(string, ...string)) Decision {
-	facts := targets(r.Resource)
-	if len(facts) == 0 {
-		return deny(ReasonServiceInfoUnavailable, "builtin/deny", "requires admin (no service facts to match a rule against)")
-	}
-	code, reason := ReasonNoRule, "no rule of roles "+strings.Join(r.Subject.Roles, ",")+" covers "+r.Op
-	for _, v := range versions {
-		if !slices.Contains(r.Subject.Roles, v.Role) {
+// applicable keeps the grants that belong to this subject: a role grant
+// only when the subject holds that role, and any grant only when its
+// account is empty or is the subject.
+func applicable(s Subject, held []Grant) []Grant {
+	out := make([]Grant, 0, len(held))
+	for _, g := range held {
+		if g.Account != "" && g.Account != s.User {
 			continue
 		}
-		for i, ru := range v.Rules {
+		if g.Source == GrantRole && g.Role != "" && !slices.Contains(s.Roles, g.Role) {
+			continue
+		}
+		out = append(out, g)
+	}
+	return out
+}
+
+func matchReads(r Request, held []Grant, scope Scope, step func(string, ...string)) Decision {
+	var allow *Decision
+	for _, g := range held {
+		label := g.Label()
+		for i, ru := range g.Rules {
+			if !ru.Lists(r.Op) {
+				step("trace.rule_not_listing", "version", label, "rule", strconv.Itoa(i+1), "op", r.Op)
+				continue
+			}
+			if ru.Effect == EffectDeny {
+				step("trace.listed", "version", label, "op", r.Op)
+				return deny(ReasonDenied, label, "denied by "+label)
+			}
+			if allow == nil {
+				step("trace.listed", "version", label, "op", r.Op)
+				d := Decision{Allow: true, Rule: label, Detail: "a read listed by " + label, Scope: scope, ReasonCode: ReasonRole}
+				allow = &d
+			}
+		}
+	}
+	if allow != nil {
+		return *allow
+	}
+	return deny(ReasonOutOfScope, "builtin/deny", "no grant lists "+r.Op)
+}
+
+// matchServices matches grants for a service operation: every involved
+// resource must be selected by one rule. A matching deny overrides any
+// matching allow.
+func matchServices(r Request, held []Grant, step func(string, ...string)) Decision {
+	sets := r.Resource.AttrSets
+	if len(sets) == 0 {
+		r.Resource.BindServiceAttrs()
+		sets = r.Resource.AttrSets
+	}
+	if len(sets) == 0 {
+		return deny(ReasonServiceInfoUnavailable, "builtin/deny", "requires admin (no service facts to match a rule against)")
+	}
+	code, reason := ReasonNoRule, "no grant covers "+r.Op
+	var allow *Decision
+	for _, g := range held {
+		label := g.Label()
+		for i, ru := range g.Rules {
 			if !ru.CoversOp(r.Op) {
-				step("trace.rule_not_covering", "version", v.Label(), "rule", strconv.Itoa(i+1), "op", r.Op)
+				step("trace.rule_not_covering", "version", label, "rule", strconv.Itoa(i+1), "op", r.Op)
 				continue
 			}
 			ok, why := true, Step{}
-			for _, f := range facts {
-				if ok, why = ru.Selector.Selects(f); !ok {
+			for _, attrs := range sets {
+				if ok, why = ru.Selector.Selects(r.Resource.Kind, attrs); !ok {
 					break
 				}
 			}
 			if !ok {
-				why.Args["version"], why.Args["rule"] = v.Label(), strconv.Itoa(i+1)
+				if why.Args == nil {
+					why.Args = map[string]string{}
+				}
+				why.Args["version"], why.Args["rule"] = label, strconv.Itoa(i+1)
 				step(why.Key, flat(why.Args)...)
-				code, reason = ReasonOutOfScope, "no rule of roles "+strings.Join(r.Subject.Roles, ",")+" selects the services of "+r.Op
+				code, reason = ReasonOutOfScope, "no grant selects the resources of "+r.Op
 				continue
 			}
-			step("trace.rule_matches", "version", v.Label(), "rule", strconv.Itoa(i+1))
-			return Decision{Allow: true, Rule: v.Label(), Detail: "permitted to role " + v.Role, Scope: ScopeOwn, ReasonCode: ReasonRole}
+			if ru.Effect == EffectDeny {
+				step("trace.rule_matches", "version", label, "rule", strconv.Itoa(i+1))
+				return deny(ReasonDenied, label, "denied by "+label)
+			}
+			if allow == nil {
+				step("trace.rule_matches", "version", label, "rule", strconv.Itoa(i+1))
+				d := Decision{Allow: true, Rule: label, Detail: "permitted by " + label, Scope: ScopeOwn, ReasonCode: ReasonRole}
+				allow = &d
+			}
 		}
+	}
+	if allow != nil {
+		return *allow
 	}
 	return deny(code, "builtin/deny", reason)
 }

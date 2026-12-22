@@ -58,10 +58,10 @@ var ComposeExtensions = []string{extComposeShow, extComposeFiles, extComposeWrit
 
 // Reasons a compose capability is not offered.
 const (
-	NotProject   = "the service is one container, not a compose project"
-	NotOneObject = "a compose project: act on one container by adopting it as its own service"
-	NoProject    = "no container carries the compose project's label"
-	NoPolicy     = "a compose project's restart policies are its file's"
+	NotProject   = "err.detail.docker.not_project"
+	NotOneObject = "err.detail.docker.not_one_object"
+	NoProject    = "err.detail.docker.project_missing"
+	NoPolicy     = "err.detail.docker.compose_no_policy"
 )
 
 // isProject reports a compose project reference.
@@ -72,7 +72,7 @@ func isProject(r *spi.Ref) bool {
 // composeRef is the project of a compose extension's reference.
 func composeRef(r *spi.Ref) (string, error) {
 	if !isProject(r) {
-		return "", fault.New(fault.Unsupported, NotProject)
+		return "", fault.User(fault.Unsupported, "err.detail.docker.compose_not_project", nil, "%s", NotProject)
 	}
 	return projectOf(*r)
 }
@@ -80,7 +80,7 @@ func composeRef(r *spi.Ref) (string, error) {
 // projectOf is the project a reference names.
 func projectOf(r spi.Ref) (string, error) {
 	if !isProject(&r) || validate.ComposeProject(r.Docker.Project) != nil {
-		return "", fault.New(fault.Invalid, "not a compose project reference")
+		return "", fault.User(fault.Invalid, "err.detail.docker.not_a_compose_project_reference", nil, "not a compose project reference")
 	}
 	return r.Docker.Project, nil
 }
@@ -148,7 +148,7 @@ func (b *Backend) members(ctx context.Context, project string) ([]member, error)
 			continue
 		}
 		if len(out) == ComposeMaxMembers {
-			return nil, fault.New(fault.SafetyCheck, "compose project %s has more than %d containers", project, ComposeMaxMembers)
+			return nil, fault.User(fault.SafetyCheck, "err.detail.docker.compose_project_has_more_than_containers", map[string]string{"project": fmt.Sprint(project), "value": fmt.Sprint(ComposeMaxMembers)}, "compose project %s has more than %d containers", project, ComposeMaxMembers)
 		}
 		a, err := b.inspect(ctx, l.ID)
 		if errors.Is(err, fault.NotFound) {
@@ -219,7 +219,7 @@ func (b *Backend) observeProject(ctx context.Context, project string) (spi.Obser
 // container ones.
 func (b *Backend) describeProject(o spi.Observation) spi.Capabilities {
 	yes := spi.Support{OK: true}
-	no := func(why string) spi.Support { return spi.Support{Reason: why} }
+	no := func(key string) spi.Support { return spi.Support{Reason: spi.Key(key)} }
 	c := spi.Capabilities{Ops: map[spi.Action]spi.Support{spi.ActReload: no(NoReload), spi.ActEnable: no(NoPolicy), spi.ActDisable: no(NoPolicy)},
 		Read: map[string]spi.Support{spi.ReadLogs: yes, spi.ReadLogsFollow: yes, spi.ReadStats: yes}, Ext: map[string]spi.Support{}}
 	for _, e := range ObjectExtensions {
@@ -247,22 +247,22 @@ func (b *Backend) describeProject(o spi.Observation) spi.Capabilities {
 	}
 	c.Ops[spi.ActStart], c.Ops[spi.ActStop], c.Ops[spi.ActRestart] = yes, yes, yes
 	if running == len(n.Members) {
-		c.Ops[spi.ActStart] = no("every container of the project runs")
+		c.Ops[spi.ActStart] = no("err.detail.docker.project_all_running")
 	}
 	if running == 0 {
-		c.Ops[spi.ActStop] = no("no container of the project runs")
-		c.Read[spi.ReadStats] = no("no container of the project runs")
+		c.Ops[spi.ActStop] = no("err.detail.docker.project_none_running")
+		c.Read[spi.ReadStats] = no("err.detail.docker.project_none_running")
 	}
 	for _, e := range ComposeExtensions {
 		c.Ext[e] = yes
 	}
 	if len(n.ConfigFiles) == 0 {
-		c.Ext[extComposeFiles] = no("the project's containers name no compose file")
+		c.Ext[extComposeFiles] = no("err.detail.docker.project_no_compose_file")
 		c.Ext[extComposeWrite] = c.Ext[extComposeFiles]
 	}
 	if b.api().currentFlavor() == FlavorPodman {
 		for name, why := range PodmanComposeOff {
-			c.Ext[name] = no(why)
+			c.Ext[name] = spi.Support{Reason: why}
 		}
 	}
 	return c
@@ -270,12 +270,12 @@ func (b *Backend) describeProject(o spi.Observation) spi.Capabilities {
 
 // PodmanComposeOff are the compose writes podman does not get: its
 // compose tools label projects their own way (read-only there).
-var PodmanComposeOff = map[string]string{
-	extComposeWrite:   "podman: compose projects are read-only (podman-compose and docker-compose label them differently)",
-	extComposeRebuild: "podman: compose projects are read-only (podman-compose and docker-compose label them differently)",
-	extComposePull:    "podman: compose projects are read-only (podman-compose and docker-compose label them differently)",
-	extComposeUp:      "podman: compose projects are read-only (podman-compose and docker-compose label them differently)",
-	extComposeDown:    "podman: compose projects are read-only (podman-compose and docker-compose label them differently)",
+var PodmanComposeOff = map[string]spi.Text{
+	extComposeWrite:   spi.Key("err.detail.docker.podman_compose_readonly"),
+	extComposeRebuild: spi.Key("err.detail.docker.podman_compose_readonly"),
+	extComposePull:    spi.Key("err.detail.docker.podman_compose_readonly"),
+	extComposeUp:      spi.Key("err.detail.docker.podman_compose_readonly"),
+	extComposeDown:    spi.Key("err.detail.docker.podman_compose_readonly"),
 }
 
 // actProject starts the members that do not run (by service), stops
@@ -283,17 +283,17 @@ var PodmanComposeOff = map[string]string{
 func (b *Backend) actProject(ctx context.Context, project string, a spi.Action) error {
 	switch a {
 	case spi.ActEnable, spi.ActDisable:
-		return fault.New(fault.Unsupported, NoPolicy)
+		return fault.User(fault.Unsupported, "err.detail.docker.compose_no_policy", nil, "%s", NoPolicy)
 	case spi.ActStart, spi.ActStop, spi.ActRestart:
 	default:
-		return fault.New(fault.Unsupported, NoReload)
+		return fault.User(fault.Unsupported, "err.detail.docker.container_no_reload", nil, "%s", NoReload)
 	}
 	ms, err := b.members(ctx, project)
 	if err != nil {
 		return err
 	}
 	if len(ms) == 0 {
-		return fault.New(fault.NotFound, "compose project %s: %s", project, NoProject)
+		return fault.User(fault.NotFound, "err.detail.docker.project_missing", map[string]string{"project": project}, "compose project %s: %s", project, NoProject)
 	}
 	if a == spi.ActStop {
 		slices.Reverse(ms)
@@ -349,7 +349,7 @@ func (b *Backend) statsProject(ctx context.Context, project string) (spi.Sample,
 		add(&sum.NetTx, s.NetTx)
 	}
 	if running == 0 {
-		return spi.Sample{}, fault.New(fault.Unsupported, "no container of compose project %s runs", project)
+		return spi.Sample{}, fault.User(fault.Unsupported, "err.detail.docker.no_container_of_compose_project_runs", map[string]string{"project": fmt.Sprint(project)}, "no container of compose project %s runs", project)
 	}
 	return sum, nil
 }
@@ -363,7 +363,7 @@ func (b *Backend) logsProject(ctx context.Context, project string, q spi.LogQuer
 		return spi.LogChunk{}, err
 	}
 	if len(ms) == 0 {
-		return spi.LogChunk{}, fault.New(fault.NotFound, "compose project %s: %s", project, NoProject)
+		return spi.LogChunk{}, fault.User(fault.NotFound, "err.detail.docker.project_missing", map[string]string{"project": project}, "compose project %s: %s", project, NoProject)
 	}
 	var from cursor
 	if q.Cursor != "" {
@@ -457,7 +457,7 @@ func (b *Backend) composeRead(ctx context.Context, project, name string) ([]byte
 		return nil, err
 	}
 	if len(ms) == 0 {
-		return nil, fault.New(fault.NotFound, "compose project %s: %s", project, NoProject)
+		return nil, fault.User(fault.NotFound, "err.detail.docker.project_missing", map[string]string{"project": project}, "compose project %s: %s", project, NoProject)
 	}
 	n := composeNative(project, ms)
 	if name == extComposeShow {
@@ -468,7 +468,7 @@ func (b *Backend) composeRead(ctx context.Context, project, name string) ([]byte
 		return json.Marshal(out)
 	}
 	if b.Files == nil {
-		return nil, fault.New(fault.SafetyCheck, "compose file access requires spi.Files")
+		return nil, fault.User(fault.SafetyCheck, "err.detail.docker.compose_file_access_requires_spi_files", nil, "compose file access requires spi.Files")
 	}
 	out := composeFilesResult{Project: project, WorkingDir: n.WorkingDir, Files: []composeFile{}, Missing: []string{}}
 	for _, f := range n.ConfigFiles {
@@ -478,7 +478,7 @@ func (b *Backend) composeRead(ctx context.Context, project, name string) ([]byte
 			continue
 		}
 		if err != nil {
-			return nil, fault.New(fault.SafetyCheck, "compose file %s: %v", f, err)
+			return nil, fault.User(fault.SafetyCheck, "err.detail.docker.compose_file", map[string]string{"file": fmt.Sprint(f)}, "compose file %s: %v", f, err)
 		}
 		out.Files = append(out.Files, composeFile{Path: f, Text: string(raw), SHA256: sha256hex.Sum(raw)})
 	}
@@ -511,23 +511,23 @@ func (b *Backend) composeTarget(ctx context.Context, project string, params []by
 		return p, err
 	}
 	if b.Files == nil {
-		return p, fault.New(fault.SafetyCheck, "compose file access requires spi.Files")
+		return p, fault.User(fault.SafetyCheck, "err.detail.docker.compose_file_access_requires_spi_files", nil, "compose file access requires spi.Files")
 	}
 	if len(p.Text) == 0 || len(p.Text) > ComposeMaxFile || bytes.IndexByte([]byte(p.Text), 0) >= 0 || !utf8.ValidString(p.Text) {
-		return p, fault.New(fault.Invalid, "a compose file is 1 byte to %d bytes of UTF-8 text", ComposeMaxFile)
+		return p, fault.User(fault.Invalid, "err.detail.docker.compose_file_1_byte_bytes_utf", map[string]string{"value": fmt.Sprint(ComposeMaxFile)}, "a compose file is 1 byte to %d bytes of UTF-8 text", ComposeMaxFile)
 	}
 	ms, err := b.members(ctx, project)
 	if err != nil {
 		return p, err
 	}
 	if len(ms) == 0 {
-		return p, fault.New(fault.NotFound, "compose project %s: %s", project, NoProject)
+		return p, fault.User(fault.NotFound, "err.detail.docker.project_missing", map[string]string{"project": project}, "compose project %s: %s", project, NoProject)
 	}
 	if !slices.Contains(composeNative(project, ms).ConfigFiles, p.Path) {
-		return p, fault.New(fault.Invalid, "%s is not a file of compose project %s", p.Path, project)
+		return p, fault.User(fault.Invalid, "err.detail.docker.file_compose_project", map[string]string{"name": fmt.Sprint(p.Path), "project": fmt.Sprint(project)}, "%s is not a file of compose project %s", p.Path, project)
 	}
 	if isForbiddenHostPath(p.Path) {
-		return p, fault.New(fault.SafetyCheck, "compose file %s is outside allowed roots", p.Path)
+		return p, fault.User(fault.SafetyCheck, "err.detail.docker.compose_file_is_outside_allowed_roots", map[string]string{"file": fmt.Sprint(p.Path)}, "compose file %s is outside allowed roots", p.Path)
 	}
 	if err := composeyaml.Validate(p.Text); err != nil {
 		return p, err
@@ -546,7 +546,7 @@ func (b *Backend) composeUndoOf(ctx context.Context, project string, params []by
 	switch {
 	case errors.Is(err, os.ErrNotExist) || errors.Is(err, fault.NotFound):
 	case err != nil:
-		return nil, fault.New(fault.SafetyCheck, "compose file %s: %v", p.Path, err)
+		return nil, fault.User(fault.SafetyCheck, "err.detail.docker.compose_file", map[string]string{"file": fmt.Sprint(p.Path)}, "compose file %s: %v", p.Path, err)
 	default:
 		u.Exists, u.Content, u.Mode, u.UID, u.GID = true, raw, st.Mode&0o7777, int(st.UID), int(st.GID)
 	}
@@ -564,7 +564,7 @@ func (b *Backend) composeAct(ctx context.Context, project string, params []byte)
 		mode, uid, gid = st.Mode&0o7777, int(st.UID), int(st.GID)
 	}
 	if err := b.Files.WriteFile(p.Path, []byte(p.Text), mode, uid, gid); err != nil {
-		return fault.New(fault.ServiceFailed, "writing %s: %v", p.Path, err)
+		return fault.User(fault.ServiceFailed, "err.detail.docker.writing", map[string]string{"writing": fmt.Sprint(p.Path)}, "writing %s: %v", p.Path, err)
 	}
 	return nil
 }
@@ -576,10 +576,10 @@ func (b *Backend) composeUndoWrite(undo []byte) error {
 		return err
 	}
 	if b.Files == nil {
-		return fault.New(fault.SafetyCheck, "compose file access requires spi.Files")
+		return fault.User(fault.SafetyCheck, "err.detail.docker.compose_file_access_requires_spi_files", nil, "compose file access requires spi.Files")
 	}
 	if isForbiddenHostPath(u.Path) {
-		return fault.New(fault.SafetyCheck, "compose file %s is outside allowed roots", u.Path)
+		return fault.User(fault.SafetyCheck, "err.detail.docker.compose_file_is_outside_allowed_roots", map[string]string{"file": fmt.Sprint(u.Path)}, "compose file %s is outside allowed roots", u.Path)
 	}
 	var err error
 	if !u.Exists {
@@ -595,7 +595,7 @@ func (b *Backend) composeUndoWrite(undo []byte) error {
 		err = b.Files.WriteFile(u.Path, data, u.Mode, u.UID, u.GID)
 	}
 	if err != nil {
-		return fault.New(fault.ServiceFailed, "restoring %s: %v", u.Path, err)
+		return fault.User(fault.ServiceFailed, "err.detail.docker.restoring", map[string]string{"restoring": fmt.Sprint(u.Path)}, "restoring %s: %v", u.Path, err)
 	}
 	return nil
 }
@@ -627,7 +627,7 @@ func (b *Backend) composeRebuild(ctx context.Context, project string) error {
 		return err
 	}
 	if len(ms) == 0 {
-		return fault.New(fault.NotFound, "compose project %s: %s", project, NoProject)
+		return fault.User(fault.NotFound, "err.detail.docker.project_missing", map[string]string{"project": project}, "compose project %s: %s", project, NoProject)
 	}
 	var rebuilt []string
 	for _, m := range ms {
@@ -646,7 +646,7 @@ func (b *Backend) composePull(ctx context.Context, project string) error {
 		return err
 	}
 	if len(ms) == 0 {
-		return fault.New(fault.NotFound, "compose project %s: %s", project, NoProject)
+		return fault.User(fault.NotFound, "err.detail.docker.project_missing", map[string]string{"project": project}, "compose project %s: %s", project, NoProject)
 	}
 	seen := map[string]struct{}{}
 	for _, m := range ms {

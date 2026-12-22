@@ -1,6 +1,6 @@
 # SQLite schema 与操作日志
 
-两个数据库各自归属独立进程，互不跨进程访问：主机代理的 `airctl.db`（机器侧事实与操作日志）与控制服务的 `ctl.db`（账号、策略、SSO、JIT、多节点、通知、设置与授权审计）。两者均启用 WAL 模式、`foreign_keys=ON` 与 `busy_timeout=5000`；首次初始化按下方 DDL 建表，并在控制面写入内置角色 `admin`、`member`；打开时由 `sqlmigrate.Require` 核对 `PRAGMA user_version`（主机代理与控制面当前均为 stamp `1`），不符即拒绝；开发阶段不做自动迁移。从早期部署重建见 `docs/operations/manual-migration.md`。下面两段 DDL 由适配层的常量生成（`TestSchemaDocMatchesDDL` 校验）。
+两个数据库各自归属独立进程，互不跨进程访问：主机代理的 `airctl.db`（机器侧事实与操作日志）与控制服务的 `ctl.db`（账号、策略、SSO、JIT、多节点、通知、设置与授权审计）。两者均启用 WAL 模式、`foreign_keys=ON` 与 `busy_timeout=5000`；首次初始化按下方 DDL 建表，并在控制面写入内置角色 `admin`、`member`；打开时由 `sqlmigrate.Require` 核对 `PRAGMA user_version`（主机代理 stamp `1`，控制面 stamp `2`），不符即拒绝；开发阶段不做自动迁移。从早期部署重建见 `docs/operations/manual-migration.md`。下面两段 DDL 由适配层的常量生成（`TestSchemaDocMatchesDDL` 校验）。
 
 ## 主机代理库 `airctl.db`
 
@@ -76,7 +76,7 @@ spec JSON 里的期望状态：
 
 ## 控制服务库 `ctl.db`
 
-位置 `<root>/.airctl/data/control/ctl.db`（默认 `/aircreach/.airctl/data/control/ctl.db`），属主为控制服务账号、权限 `0600`，所在目录由 `admin install` 创建并作为控制服务 unit 唯一的 `ReadWritePaths`（`0700`），仅由控制服务打开。敏感凭据与 OIDC 签名私钥使用控制服务主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master:<密文路径>` 交付）逐条 AES-256-GCM 加密后存储（如 `sso_oidc_keys.sealed`、`sso_keys.priv_sealed`、`node_hub.node_key_sealed`、`node_platform_keys.priv_sealed`），附加认证数据绑定表名、主键与算法；会话、API 令牌、授权码与客户端密钥仅存储 SHA-256 摘要。`event_cursor` 记录控制服务读取主机代理发件箱的位置（经内部通道 `events.fetch` 长轮询取件）；`event_stream` 为合并后的事件流：主机代理的机器事件按原序号复制写入（`source='agent'`，`source_seq` 唯一，复制与游标推进在同一事务内完成以防重放重复），控制服务业务事件在业务提交后追加（`source='control'`）；`system.events` 与 `airctl events --follow` 均读取该表。DDL 定义于 `internal/control/adapter/sqlite/sqlite.go`。
+位置 `<root>/.airctl/data/control/ctl.db`（默认 `/aircreach/.airctl/data/control/ctl.db`），属主为控制服务账号、权限 `0600`，所在目录由 `admin install` 创建并作为控制服务 unit 唯一的 `ReadWritePaths`（`0700`），仅由控制服务打开。敏感凭据与业务 SSO 的 OIDC 签名私钥使用控制服务主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master:<密文路径>` 交付）逐条 AES-256-GCM 加密后存储（如 `sso_oidc_keys.sealed`、`sso_keys.priv_sealed`、`node_hub.node_key_sealed`、`node_platform_keys.priv_sealed`），附加认证数据绑定表名、主键与算法；会话、API 令牌、授权码与客户端密钥仅存储 SHA-256 摘要。`event_cursor` 记录控制服务读取主机代理发件箱的位置（经内部通道 `events.fetch` 长轮询取件）；`event_stream` 为合并后的事件流：主机代理的机器事件按原序号复制写入（`source='agent'`，`source_seq` 唯一，复制与游标推进在同一事务内完成以防重放重复），控制服务业务事件在业务提交后追加（`source='control'`）；`system.events` 与 `airctl events --follow` 均读取该表。DDL 定义于 `internal/control/adapter/sqlite/sqlite.go`。
 
 <!-- schema:ctl:begin -->
 ```sql
@@ -112,11 +112,20 @@ CREATE TABLE access_role_versions(
   PRIMARY KEY(role, version));
 CREATE TRIGGER access_role_versions_immutable BEFORE UPDATE ON access_role_versions
   BEGIN SELECT RAISE(ABORT, 'role versions are immutable'); END;
-CREATE TABLE access_assignments(
+CREATE TABLE access_grants(
+  id TEXT PRIMARY KEY,
   account TEXT NOT NULL REFERENCES identity_accounts(account) ON DELETE CASCADE,
-  role TEXT NOT NULL REFERENCES access_roles(name),
-  PRIMARY KEY(account, role));
-CREATE INDEX access_assignments_role ON access_assignments(role);
+  source TEXT NOT NULL CHECK(source IN ('role','direct','temporary')),
+  role TEXT REFERENCES access_roles(name),
+  rules TEXT NOT NULL DEFAULT '[]',
+  not_before INTEGER NOT NULL DEFAULT 0,
+  not_after INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  CHECK((source = 'role') = (role IS NOT NULL)),
+  CHECK(source != 'temporary' OR not_after > 0));
+CREATE UNIQUE INDEX access_grants_role ON access_grants(account, role) WHERE source = 'role';
+CREATE INDEX access_grants_account ON access_grants(account);
 INSERT INTO meta(key,value) VALUES('authz_revision','0');
 CREATE TRIGGER authz_role_created AFTER INSERT ON access_roles
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
@@ -124,9 +133,9 @@ CREATE TRIGGER authz_role_deleted AFTER DELETE ON access_roles
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TRIGGER authz_version_published AFTER INSERT ON access_role_versions
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
-CREATE TRIGGER authz_assigned AFTER INSERT ON access_assignments
+CREATE TRIGGER authz_granted AFTER INSERT ON access_grants
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
-CREATE TRIGGER authz_unassigned AFTER DELETE ON access_assignments
+CREATE TRIGGER authz_revoked AFTER DELETE ON access_grants
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TRIGGER authz_account_changed AFTER UPDATE ON identity_accounts
   WHEN OLD.disabled IS NOT NEW.disabled OR OLD.host_user IS NOT NEW.host_user

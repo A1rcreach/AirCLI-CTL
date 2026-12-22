@@ -74,7 +74,7 @@ func extStep(name, ext, expect string, params any) (api.Step, error) {
 func (m *Module) installContainer(c *module.Call, rec svc.Record) (any, error) {
 	name := rec.Name()
 	if rec.Installed {
-		return nil, fault.New(fault.Conflict, "service %s is installed: uninstall it, then install it again to apply its contract", name)
+		return nil, fault.User(fault.Conflict, "err.detail.service.service_installed_uninstall_install_again_apply", map[string]string{"service": fmt.Sprint(name)}, "service %s is installed: uninstall it, then install it again to apply its contract", name)
 	}
 	h, err := m.layout(c.Ctx)
 	if err != nil {
@@ -98,7 +98,7 @@ func (m *Module) installContainer(c *module.Call, rec svc.Record) (any, error) {
 		return nil, err
 	}
 	after, _ := m.observe(c.Ctx, name, false)
-	return result(st, fmt.Sprintf("service %s installed (container %s %s)", name, rec.Spec.Runtime.Docker.Container, after.Phase)), nil
+	return result(st, api.Result("result.service.installed_container", "name", name, "container", rec.Spec.Runtime.Docker.Container, "phase", after.Phase)), nil
 }
 
 // uninstallContainer removes a managed service's container (its named
@@ -107,10 +107,10 @@ func (m *Module) installContainer(c *module.Call, rec svc.Record) (any, error) {
 func (m *Module) uninstallContainer(c *module.Call, rec svc.Record, p *api.ServiceUninstallParams) (any, error) {
 	name := rec.Name()
 	if !rec.Installed {
-		return nil, fault.New(fault.Conflict, "service %s is not installed", name)
+		return nil, fault.User(fault.Conflict, "err.detail.service.is_not_installed", map[string]string{"service": fmt.Sprint(name)}, "service %s is not installed", name)
 	}
 	if p.Restart != nil {
-		return nil, fault.New(fault.Invalid, "service %s is a managed container, which the uninstall removes: restart does not apply", name)
+		return nil, fault.User(fault.Invalid, "err.detail.service.service_managed_container_which_uninstall_remove", map[string]string{"service": fmt.Sprint(name)}, "service %s is a managed container, which the uninstall removes: restart does not apply", name)
 	}
 	remove, err := extStep(name, api.ExtDockerRemove, rec.Spec.Identity(), api.ExtRemoveParams{Name: name, Force: true})
 	if err != nil {
@@ -127,7 +127,7 @@ func (m *Module) uninstallContainer(c *module.Call, rec svc.Record, p *api.Servi
 	if err != nil {
 		return nil, err
 	}
-	return result(st, "service "+name+" uninstalled (container removed; record, service directory and volumes kept)"), nil
+	return result(st, api.Result("result.service.uninstalled_container", "name", name)), nil
 }
 
 func cloneDocker(d *svc.DockerSpec) *svc.DockerSpec {
@@ -146,22 +146,22 @@ func cloneDocker(d *svc.DockerSpec) *svc.DockerSpec {
 // it may): the container or workload a registration or adoption is
 // stays as recorded (a workload's replicas change by scale only); a
 // managed container keeps its name and the ID its install bound.
-func sameObject(rec svc.Record, s *svc.Spec) string {
+func sameObject(rec svc.Record, s *svc.Spec) error {
 	old, d := rec.Spec.Runtime.Docker, s.Runtime.Docker
 	if old == nil || d == nil {
-		return ""
+		return nil
 	}
 	if rec.Origin == svc.OriginManaged {
 		d.ID = old.ID
 		if d.Container != old.Container {
-			return "service " + s.Name + " is container " + old.Container + "; the container name cannot change"
+			return fault.User(fault.Conflict, "err.detail.service.container_name_fixed", map[string]string{"name": s.Name, "container": old.Container}, "service %s is container %s; the container name cannot change", s.Name, old.Container)
 		}
-		return ""
+		return nil
 	}
 	if d.Container != old.Container || d.ID != old.ID || d.Restart != old.Restart {
-		return "service " + s.Name + " is container " + old.Container + "; the container cannot change (adopt it again after it was recreated)"
+		return fault.User(fault.Conflict, "err.detail.service.container_fixed", map[string]string{"name": s.Name, "container": old.Container}, "service %s is container %s; the container cannot change (adopt it again after it was recreated)", s.Name, old.Container)
 	}
-	return ""
+	return nil
 }
 
 // export renders a managed container as a docker run command and a
@@ -173,7 +173,7 @@ func (m *Module) export(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if !managedContainer(rec) {
-		return nil, fault.New(fault.Conflict, "service %s is not a container AirCreach creates (a managed docker service)", name)
+		return nil, fault.User(fault.Conflict, "err.detail.service.service_container_aircreach_creates_managed_dock", map[string]string{"service": fmt.Sprint(name)}, "service %s is not a container AirCreach creates (a managed docker service)", name)
 	}
 	h, err := m.layout(c.Ctx)
 	if err != nil {

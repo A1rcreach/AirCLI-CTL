@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -86,16 +87,16 @@ func (r Ref) Check() error {
 	switch r.Kind {
 	case runtimes.Systemd:
 		if r.Systemd == nil || r.Docker != nil || r.Kube != nil {
-			return fmt.Errorf("a systemd reference names a unit only")
+			return fault.User(fault.Invalid, "err.detail.host.ref_systemd_unit_only", nil, "a systemd reference names a unit only")
 		}
 		return validate.UnitName(r.Systemd.Unit)
 	case runtimes.Docker:
 		if r.Docker == nil || r.Systemd != nil || r.Kube != nil {
-			return fmt.Errorf("a docker reference names a container only")
+			return fault.User(fault.Invalid, "err.detail.host.ref_docker_container_only", nil, "a docker reference names a container only")
 		}
 		if p := r.Docker.Project; p != "" {
 			if r.Docker.Name != "" || r.Docker.ID != "" {
-				return fmt.Errorf("a compose project reference names the project only")
+				return fault.User(fault.Invalid, "err.detail.host.ref_compose_project_only", nil, "a compose project reference names the project only")
 			}
 			return validate.ComposeProject(p)
 		}
@@ -109,7 +110,7 @@ func (r Ref) Check() error {
 	case runtimes.Kube:
 		k := r.Kube
 		if k == nil || r.Systemd != nil || r.Docker != nil {
-			return fmt.Errorf("a kube reference names a workload only")
+			return fault.User(fault.Invalid, "err.detail.host.ref_kube_workload_only", nil, "a kube reference names a workload only")
 		}
 		if err := validate.KubeName(k.Namespace, "namespace"); err != nil {
 			return err
@@ -121,11 +122,11 @@ func (r Ref) Check() error {
 			return err
 		}
 		if k.Replicas < 0 {
-			return fmt.Errorf("replicas below zero")
+			return fault.User(fault.Invalid, "err.detail.host.replicas_below_zero", nil, "replicas below zero")
 		}
 		return validate.UID(k.UID)
 	}
-	return fmt.Errorf("unknown runtime %q", r.Kind)
+	return fault.User(fault.Invalid, "err.detail.host.unknown_runtime", map[string]string{"runtime": fmt.Sprint(r.Kind)}, "unknown runtime %q", r.Kind)
 }
 
 // Monitor is what the monitor attributes to a service: the paths the
@@ -168,39 +169,39 @@ func (s Service) Check() error {
 	switch s.Origin {
 	case runtimes.OriginManaged, runtimes.OriginAdopted, runtimes.OriginRegistered:
 	default:
-		return fmt.Errorf("service %s: unknown origin %q", s.Name, s.Origin)
+		return fault.User(fault.Invalid, "err.detail.service.unknown_origin", map[string]string{"name": s.Name, "origin": s.Origin}, "service %s: unknown origin %q", s.Name, s.Origin)
 	}
 	switch need := runtimes.NeedsHome(s.Origin, s.Ref.Kind); {
 	case need && s.Home == "":
-		return fmt.Errorf("service %s: a %s %s service lives in a service root (home)", s.Name, s.Origin, s.Ref.Kind)
+		return fault.User(fault.Invalid, "err.detail.service.needs_home", map[string]string{"name": s.Name, "origin": s.Origin, "kind": string(s.Ref.Kind)}, "service %s: a %s %s service lives in a service root (home)", s.Name, s.Origin, s.Ref.Kind)
 	case !need && (s.Home != "" || s.Group != "" || s.ExpectDir != ""):
-		return fmt.Errorf("service %s: a %s %s service has no service directory (no home, group or dir)", s.Name, s.Origin, s.Ref.Kind)
+		return fault.User(fault.Invalid, "err.detail.service.no_directory", map[string]string{"name": s.Name, "origin": s.Origin, "kind": string(s.Ref.Kind)}, "service %s: a %s %s service has no service directory (no home, group or dir)", s.Name, s.Origin, s.Ref.Kind)
 	case need && (!path.IsAbs(s.ExpectDir) || path.Clean(s.ExpectDir) != s.ExpectDir || path.Base(s.ExpectDir) != s.Name):
-		return fmt.Errorf("service %s: directory %q is not a clean absolute path ending in the service's name", s.Name, s.ExpectDir)
+		return fault.User(fault.Invalid, "err.detail.service.expect_dir", map[string]string{"name": s.Name, "dir": s.ExpectDir}, "service %s: directory %q is not a clean absolute path ending in the service's name", s.Name, s.ExpectDir)
 	case need:
 		if err := validate.ServiceHome(s.Home); err != nil {
-			return fmt.Errorf("service %s: %w", s.Name, err)
+			return err
 		}
 		if s.Group != "" {
 			if err := validate.ServiceGroup(s.Group); err != nil {
-				return fmt.Errorf("service %s: %w", s.Name, err)
+				return err
 			}
 		}
 	}
 	if err := s.Ref.Check(); err != nil {
-		return fmt.Errorf("service %s: %w", s.Name, err)
+		return err
 	}
 	if s.Program != "" && (!path.IsAbs(s.Program) || path.Clean(s.Program) != s.Program) {
-		return fmt.Errorf("service %s: program %q is not a clean absolute path", s.Name, s.Program)
+		return fault.User(fault.Invalid, "err.detail.service.program", map[string]string{"name": s.Name, "program": s.Program}, "service %s: program %q is not a clean absolute path", s.Name, s.Program)
 	}
 	for _, d := range s.Dirs {
 		if d == "" || path.IsAbs(d) || path.Clean(d) != d || d == ".." || strings.HasPrefix(d, "../") {
-			return fmt.Errorf("service %s: directory %q is not a clean relative path inside the service directory", s.Name, d)
+			return fault.User(fault.Invalid, "err.detail.service.rel_dir", map[string]string{"name": s.Name, "dir": d}, "service %s: directory %q is not a clean relative path inside the service directory", s.Name, d)
 		}
 	}
 	for _, p := range append(slices.Clone(s.Monitor.Paths), s.Monitor.Anchors...) {
 		if !path.IsAbs(p) || path.Clean(p) != p {
-			return fmt.Errorf("service %s: monitored path %q is not a clean absolute path", s.Name, p)
+			return fault.User(fault.Invalid, "err.detail.service.monitor_path", map[string]string{"name": s.Name, "path": p}, "service %s: monitored path %q is not a clean absolute path", s.Name, p)
 		}
 	}
 	return nil

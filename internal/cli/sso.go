@@ -27,7 +27,7 @@ func (e *env) ssoAccountCmd() *cobra.Command {
 		Short: "create an isolated business SSO account",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			if err := e.confirm("create SSO account " + a[0] + "?"); err != nil {
+			if err := e.confirm("cli.confirm.sso.account.create", map[string]string{"name": a[0]}); err != nil {
 				return err
 			}
 			if password == "" {
@@ -46,7 +46,7 @@ func (e *env) ssoAccountCmd() *cobra.Command {
 				Groups:      groups,
 			}
 			return e.call(api.OpSSOAccountCreate, p, &r, func() {
-				fmt.Fprintf(e.out, "created SSO account %s (groups: %s)\n", r.Username, strings.Join(r.Groups, ","))
+				e.say("cli.status.sso.created", map[string]string{"name": r.Username, "groups": strings.Join(r.Groups, ",")})
 			})
 		},
 	})
@@ -67,7 +67,7 @@ func (e *env) ssoAccountCmd() *cobra.Command {
 				for _, acct := range r {
 					rows = append(rows, []string{acct.Username, acct.Email, strings.Join(acct.Groups, ","), fmt.Sprint(acct.Disabled)})
 				}
-				e.table("USERNAME\tEMAIL\tGROUPS\tDISABLED", rows)
+				e.table("cli.table.sso.account", rows)
 			})
 		},
 	}
@@ -77,7 +77,7 @@ func (e *env) ssoAccountCmd() *cobra.Command {
 		Short: "delete a business SSO account",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpSSOAccountDelete, api.NameParams{Name: a[0]}, "delete SSO account "+a[0]+"?")
+			return e.write(api.OpSSOAccountDelete, api.NameParams{Name: a[0]}, "cli.confirm.sso.account.delete", map[string]string{"name": a[0]})
 		},
 	})
 
@@ -88,7 +88,7 @@ func (e *env) ssoAccountCmd() *cobra.Command {
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			p := api.SSOAccountGroupsSetParams{Username: a[0], Groups: setGroupsList}
-			return e.write(api.OpSSOAccountGroupsSet, p, "")
+			return e.write(api.OpSSOAccountGroupsSet, p, "cli.confirm.sso.account.groups", map[string]string{"name": a[0]})
 		},
 	}
 	setGroups.Flags().StringSliceVar(&setGroupsList, "groups", nil, "comma-separated SSO groups")
@@ -114,7 +114,7 @@ func (e *env) ssoSessionCmd() *cobra.Command {
 						time.Unix(s.ExpiresAt, 0).Format(time.RFC3339),
 					})
 				}
-				e.table("ID_HASH\tUSERNAME\tGROUPS\tEXPIRES", rows)
+				e.table("cli.table.sso.session", rows)
 			})
 		},
 	}
@@ -123,7 +123,7 @@ func (e *env) ssoSessionCmd() *cobra.Command {
 		Short: "revoke a business SSO session",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpSSOSessionRevoke, api.SSOSessionRevokeParams{IDHash: a[0]}, "revoke SSO session "+a[0]+"?")
+			return e.write(api.OpSSOSessionRevoke, api.SSOSessionRevokeParams{IDHash: a[0]}, "cli.confirm.sso.session.revoke", map[string]string{"id": a[0]})
 		},
 	})
 	return group("session", "business SSO sessions", list, revoke)
@@ -137,12 +137,12 @@ func (e *env) ssoKeyCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			var r api.SSOKeyRotateResult
 			if !e.yes {
-				if err := e.confirm("rotate SSO ticket signing key?"); err != nil {
+				if err := e.confirm("cli.confirm.sso.key.rotate", nil); err != nil {
 					return err
 				}
 			}
 			return e.call(api.OpSSOKeyRotate, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "active key: %s\n", r.KeyID)
+				e.say("cli.status.sso.key", map[string]string{"id": r.KeyID})
 			})
 		},
 	})
@@ -158,7 +158,7 @@ func (e *env) ssoOIDCCmd() *cobra.Command {
 		Short: "register a business SSO OIDC relying party",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			if err := e.confirm("create SSO OIDC client " + a[0] + "?"); err != nil {
+			if err := e.confirm("cli.confirm.sso.oidc.client.create", map[string]string{"id": a[0]}); err != nil {
 				return err
 			}
 			var r api.OIDCClientCreated
@@ -170,9 +170,9 @@ func (e *env) ssoOIDCCmd() *cobra.Command {
 				Note:         note,
 			}
 			return e.call(api.OpSSOOIDCClientCreate, p, &r, func() {
-				fmt.Fprintf(e.out, "id: %s\n", r.ID)
+				e.say("cli.status.sso.client.id", map[string]string{"id": r.ID})
 				if r.Secret != "" {
-					fmt.Fprintf(e.out, "secret: %s\n", r.Secret)
+					e.say("cli.status.sso.client.secret", map[string]string{"secret": r.Secret})
 				}
 			})
 		},
@@ -193,7 +193,7 @@ func (e *env) ssoOIDCCmd() *cobra.Command {
 				for _, c := range r {
 					rows = append(rows, []string{c.ID, c.SignAlg, fmt.Sprint(c.Public), strings.Join(c.RedirectURIs, ",")})
 				}
-				e.table("ID\tALG\tPUBLIC\tREDIRECTS", rows)
+				e.table("cli.table.sso.client", rows)
 			})
 		},
 	}
@@ -202,7 +202,7 @@ func (e *env) ssoOIDCCmd() *cobra.Command {
 		Short: "delete a business SSO OIDC client",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpSSOOIDCClientDelete, api.NameParams{Name: a[0]}, "delete SSO OIDC client "+a[0]+"?")
+			return e.write(api.OpSSOOIDCClientDelete, api.NameParams{Name: a[0]}, "cli.confirm.sso.oidc.client.delete", map[string]string{"id": a[0]})
 		},
 	})
 	clientGroup := group("client", "SSO OIDC clients", clientCreate, clientList, clientDel)
@@ -219,7 +219,7 @@ func (e *env) ssoOIDCCmd() *cobra.Command {
 				for _, k := range r {
 					rows = append(rows, []string{k.ID, k.Alg, fmt.Sprint(k.Current)})
 				}
-				e.table("ID\tALG\tCURRENT", rows)
+				e.table("cli.table.sso.oidc.key", rows)
 			})
 		},
 	}
@@ -232,12 +232,12 @@ func (e *env) ssoOIDCCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.OIDCKeyInfo
 			if !e.yes {
-				if err := e.confirm("rotate SSO OIDC key for " + a[0] + "?"); err != nil {
+				if err := e.confirm("cli.confirm.sso.oidc.key.rotate", map[string]string{"alg": a[0]}); err != nil {
 					return err
 				}
 			}
 			return e.call(api.OpSSOOIDCKeyRotate, api.OIDCKeyRotateParams{Alg: a[0]}, &r, func() {
-				fmt.Fprintf(e.out, "rotated %s key: %s\n", r.Alg, r.ID)
+				e.say("cli.status.sso.oidc.rotated", map[string]string{"alg": r.Alg, "id": r.ID})
 			})
 		},
 	})

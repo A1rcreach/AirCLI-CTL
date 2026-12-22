@@ -1,6 +1,7 @@
 package node
 
 import (
+	"fmt"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
@@ -14,15 +15,15 @@ func (m *Module) syncCreate(c *module.Call) (any, error) {
 		conflict = dn.ConflictReject
 	}
 	if conflict != dn.ConflictReject && conflict != dn.ConflictSourceWins {
-		return nil, fault.New(fault.Invalid, "conflict must be reject or source_wins")
+		return nil, fault.User(fault.Invalid, "err.detail.node.conflict_reject_source_wins", nil, "conflict must be reject or source_wins")
 	}
 	if len(p.Targets) == 0 || len(p.Objects) == 0 {
-		return nil, fault.New(fault.Invalid, "targets and objects required")
+		return nil, fault.User(fault.Invalid, "err.detail.node.targets_and_objects_required", nil, "targets and objects required")
 	}
 	objs := make([]dn.SyncObjectRef, 0, len(p.Objects))
 	for _, o := range p.Objects {
 		if !dn.ValidPortable(o.Kind) || o.Name == "" {
-			return nil, fault.New(fault.Invalid, "invalid portable object %s/%s", o.Kind, o.Name)
+			return nil, fault.User(fault.Invalid, "err.detail.node.invalid_portable_object", map[string]string{"object": fmt.Sprint(o.Kind), "value": fmt.Sprint(o.Name)}, "invalid portable object %s/%s", o.Kind, o.Name)
 		}
 		objs = append(objs, dn.SyncObjectRef{Kind: o.Kind, Name: o.Name})
 	}
@@ -39,7 +40,7 @@ func (m *Module) syncCreate(c *module.Call) (any, error) {
 			src = st.NodeID
 		}
 		if src == "" {
-			return fault.New(fault.Invalid, "source node required")
+			return fault.User(fault.Invalid, "err.detail.node.source_node_required", nil, "source node required")
 		}
 		job.SourceNodeID = src
 		for _, nid := range append([]string{src}, p.Targets...) {
@@ -48,7 +49,7 @@ func (m *Module) syncCreate(c *module.Call) (any, error) {
 				return err
 			}
 			if !ok || n.Status == dn.StatusRevoked {
-				return fault.New(fault.NotFound, "node %s not found", nid)
+				return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "node", "name": fmt.Sprint(nid)}, "node %s not found", nid)
 			}
 		}
 		// Two-phase: mark preparing then prepared with payload digest of object list.
@@ -78,7 +79,7 @@ func (m *Module) syncShow(c *module.Call) (any, error) {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.NotFound, "sync job %s not found", p.ID)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "sync job", "name": fmt.Sprint(p.ID)}, "sync job %s not found", p.ID)
 		}
 		job = toSyncJob(j)
 		return nil
@@ -109,11 +110,11 @@ func (m *Module) syncCancel(c *module.Call) (any, error) {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.NotFound, "sync job %s not found", p.ID)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "sync job", "name": fmt.Sprint(p.ID)}, "sync job %s not found", p.ID)
 		}
 		switch j.Phase {
 		case dn.PhaseSucceeded, dn.PhaseFailed, dn.PhaseCancelled:
-			return fault.New(fault.Conflict, "job already %s", j.Phase)
+			return fault.User(fault.Conflict, "err.detail.node.job_already", map[string]string{"already": fmt.Sprint(j.Phase)}, "job already %s", j.Phase)
 		}
 		j.Phase = dn.PhaseCancelled
 		j.UpdatedAt = m.now()

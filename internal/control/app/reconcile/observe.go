@@ -2,6 +2,7 @@ package reconcile
 
 import (
 	"context"
+	"fmt"
 	"path"
 	"sort"
 	"strings"
@@ -56,10 +57,10 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, error
 			}
 			r, ok := byName[n]
 			if !ok {
-				return nil, fault.New(fault.NotFound, "service %s is not registered", n)
+				return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "service", "name": fmt.Sprint(n)}, "service %s is not registered", n)
 			}
 			if !reconciled(r) {
-				return nil, fault.New(fault.Conflict, "service %s is not installed; there is nothing to reconcile", n)
+				return nil, fault.User(fault.Conflict, "err.detail.service.service_installed_there_nothing_reconcile", map[string]string{"service": fmt.Sprint(n)}, "service %s is not installed; there is nothing to reconcile", n)
 			}
 			if !seen[n] {
 				seen[n] = true
@@ -108,9 +109,9 @@ func (m *Module) snapshot(ctx context.Context, names []string) ([]subject, error
 // failed observation (no native view) leaves only the monitor scope
 // observed.
 func observed(r dr.Record, t dr.Target, ob api.ServiceObservation) dr.Observed {
-	o := dr.Observed{Phase: ob.Phase, Reason: ob.Reason, Replaced: ob.Replaced}
+	o := dr.Observed{Phase: ob.Phase, Reason: ob.Reason.Key, Replaced: ob.Replaced}
 	if ob.Name == "" {
-		o.Phase, o.Reason = "unknown", "the host agent has no registration"
+		o.Phase, o.Reason = "unknown", "err.detail.service.host_agent_unregistered"
 	}
 	if d := ob.Native.Docker; d != nil {
 		o.Restart = d.Restart

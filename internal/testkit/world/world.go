@@ -70,6 +70,9 @@ const Root = "/aircreach"
 // ControlUnit is the control service unit of the world's daemon.
 const ControlUnit = install.DefaultControlUnit
 
+// ownUnits are the completed default own units of the world's daemon.
+var ownUnits = install.DefaultConfig().Units
+
 // World is one in-process daemon.
 type World struct {
 	T      *testing.T
@@ -270,13 +273,14 @@ func (w *World) start() {
 	app, err := wiring.Build(wiring.Deps{
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts, UnitFiles: w.UnitFiles,
-		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles, Protected: []string{install.ServiceUnit, ControlUnit}, Clock: clock.System{}},
+		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles, Protected: []string{ownUnits.Agent, ownUnits.AgentSocket, ownUnits.GatewayHTTP, ownUnits.GatewayHTTPS, ControlUnit}, Clock: clock.System{}},
 			&docker.Backend{Socket: w.DockerSocket, DaemonJSON: w.DaemonJSON, Units: w.Units, Files: w.Files, Clock: clock.System{}, Archives: w.DockerArchives},
 			&kube.Backend{Kubeconfig: w.Kubeconfig, Clock: clock.System{}}),
 		Dropped: w.Dropped, KeyGen: &hostfake.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Signal: w.Procs,
 		Watcher: w.Watcher, Scanner: w.Tree,
 		Packages: w.Packages, Sink: &hostfake.ExecSink{}, Sshd: w.Sshd, SshUnit: "ssh.service",
-		AptGet: "/usr/bin/apt-get", Creds: w.Creds, ControlUnit: ControlUnit, DaemonUnit: install.ServiceUnit, CredExec: "/usr/local/bin/airctl",
+		AptGet: "/usr/bin/apt-get", Creds: w.Creds, ControlUnit: ControlUnit, DaemonUnit: ownUnits.Agent,
+		AgentSocket: ownUnits.AgentSocket, GatewayHTTPSocket: ownUnits.GatewayHTTP, GatewayHTTPSSocket: ownUnits.GatewayHTTPS, CredExec: "/usr/local/bin/airctl",
 		CTLUID: w.ctlUID, CTLUser: w.ctl.Name,
 		PlacementRoot: PlacementRoot, PlacementUser: w.ctl.Name,
 		PrivilegedServices: w.Opts.PrivilegedServices, LinkCA: w.LinkCA, Links: links,
@@ -659,7 +663,7 @@ func Code(err error) api.Code {
 // convenience: bob is given it (on top of user).
 func (w *World) Permit(role string, ops ...string) {
 	w.T.Helper()
-	rule := api.RoleRule{Ops: ops, Selector: api.ServiceSelector{PlainOnly: true}}
+	rule := api.RoleRule{Effect: "allow", Ops: ops, Selector: api.Selector{Attrs: map[string][]string{"plain": {"true"}}}}
 	var cur api.AccessRoleResult
 	if err := w.As("alice", api.OpAccessRoleShow, api.NameParams{Name: role}, &cur); Code(err) == api.CodeNotFound {
 		w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: role, Note: "test", Rules: []api.RoleRule{rule}}, nil)

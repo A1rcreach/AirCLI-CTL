@@ -50,7 +50,7 @@ func TestTemplateChangeNotifiesOnly(t *testing.T) {
 	if err := w.CTL.Policy.CheckTemplate(ctx); err != nil || len(topicNotices(t, w, "alice", "access.template_changed")) != 0 {
 		t.Fatalf("unchanged template: %v", err)
 	}
-	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: 1, Rules: []api.RoleRule{{Ops: []string{"host_user.list", "group.list"}}}}, nil)
+	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list", "group.list"}}}}, nil)
 	older := policy.TemplateNotice{Digest: "an-older-template", Version: 1, State: policy.TemplateAdopted, DecidedBy: "airctl"}
 	putNotice(t, w, older)
 	for range 2 {
@@ -117,7 +117,7 @@ func TestTemplateAdoptedByReset(t *testing.T) {
 	w := New(t)
 	ctx := context.Background()
 	d := policy.Digest(policy.MemberTemplate())
-	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: 1, Rules: []api.RoleRule{{Ops: []string{"host_user.list"}}}}, nil)
+	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}}}}, nil)
 	putNotice(t, w, policy.TemplateNotice{Digest: "an-older-template", State: policy.TemplateAdopted})
 	if err := w.CTL.Policy.CheckTemplate(ctx); err != nil {
 		t.Fatal(err)

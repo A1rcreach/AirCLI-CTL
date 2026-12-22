@@ -11,6 +11,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 
@@ -312,6 +313,7 @@ func (m *Module) facts(ctx context.Context, name string) (policy.Resource, error
 	}
 	f := svc.Classify(rec, apps.Kinds(), ops)
 	r.Service, r.Revision = &f, rec.Revision
+	r.BindServiceAttrs()
 	return r, nil
 }
 
@@ -338,6 +340,7 @@ func (m *Module) createResource(ctx context.Context, _ module.Caller, params any
 	s.Normalize(svc.OriginManaged, h.defaults())
 	f := svc.Proposed(s, svc.OriginManaged, nil, ops)
 	r.Proposed = &f
+	r.BindServiceAttrs()
 	return r, nil
 }
 
@@ -362,6 +365,7 @@ func (m *Module) updateResource(ctx context.Context, _ module.Caller, params any
 	s.Normalize(origin, h.defaults())
 	f := svc.Proposed(s, origin, r.Service.Grants, ops)
 	r.Proposed = &f
+	r.BindServiceAttrs()
 	return r, nil
 }
 
@@ -381,7 +385,7 @@ func (m *Module) load(ctx context.Context, name string) (svc.Record, svc.Grants,
 		return err
 	})
 	if errors.Is(err, fault.NotFound) {
-		return rec, nil, fault.New(fault.NotFound, "service %s is not registered", name)
+		return rec, nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "service", "name": fmt.Sprint(name)}, "service %s is not registered", name)
 	}
 	return rec, apps, err
 }
@@ -391,9 +395,8 @@ func (m *Module) load(ctx context.Context, name string) (svc.Record, svc.Grants,
 // checked when a write builds on the record and at install, never on a
 // read, so one bad record does not break a listing.
 func safe(rec svc.Record) error {
-	var ve *validate.Error
-	if err := rec.Spec.Validate(rec.Origin); errors.As(err, &ve) && ve.Unsafe {
-		return fault.New(fault.SafetyCheck, "the stored contract of %s is unsafe (%s); fix it with service update before using it", rec.Name(), ve.Msg)
+	if err := rec.Spec.Validate(rec.Origin); errors.Is(err, fault.SafetyCheck) {
+		return fault.User(fault.SafetyCheck, "err.detail.service.stored_contract_unsafe", map[string]string{"name": rec.Name()}, "the stored contract of %s is unsafe (%s); fix it with service update before using it", rec.Name(), err.Error())
 	}
 	return nil
 }
@@ -401,7 +404,7 @@ func safe(rec svc.Record) error {
 // stale refuses a request decided on another revision of the service.
 func stale(c *module.Call, rec svc.Record) error {
 	if c.Grant.Resource.Service != nil && c.Grant.Resource.Revision != rec.Revision {
-		return fault.New(fault.Conflict, "service %s changed while the request was decided (revision %d, decided on %d)", rec.Name(), rec.Revision, c.Grant.Resource.Revision)
+		return fault.User(fault.Conflict, "err.detail.service.service_changed_request_decided_revision_decided", map[string]string{"service": fmt.Sprint(rec.Name()), "revision": fmt.Sprint(rec.Revision), "value": fmt.Sprint(c.Grant.Resource.Revision)}, "service %s changed while the request was decided (revision %d, decided on %d)", rec.Name(), rec.Revision, c.Grant.Resource.Revision)
 	}
 	return nil
 }

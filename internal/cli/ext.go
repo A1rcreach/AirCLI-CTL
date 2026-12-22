@@ -72,7 +72,7 @@ func (e *env) extLeaf(d api.ExtDescriptor, use string) *cobra.Command {
 			params := map[string]any{}
 			if raw != "" {
 				if err := json.Unmarshal([]byte(raw), &params); err != nil {
-					return usagef("--params is one JSON object: %v", err)
+					return usagek("cli.usage.params_json", nil)
 				}
 			}
 			subject := d.Runtime
@@ -82,7 +82,7 @@ func (e *env) extLeaf(d api.ExtDescriptor, use string) *cobra.Command {
 			if !d.Write() {
 				return e.call(d.Op(), params, nil, nil)
 			}
-			return e.write(d.Op(), params, fmt.Sprintf("%s %s on %s?", d.Runtime, d.Name, subject))
+			return e.write(d.Op(), params, "cli.confirm.ext", map[string]string{"runtime": d.Runtime, "name": d.Name, "subject": subject})
 		}}
 	c.Flags().StringVar(&raw, "params", "", "the extension's other params as one JSON object")
 	if d.Write() {
@@ -97,7 +97,7 @@ func (e *env) extTaskCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.ExtTaskResult
 			return e.call(api.OpRuntimeExtTask, api.ExtTaskParams{OpID: a[0]}, &r, func() {
-				fmt.Fprintln(e.out, r.State, r.Error)
+				e.say("cli.status.ext.task", map[string]string{"state": r.State, "error": r.Error})
 				for _, l := range r.Log {
 					fmt.Fprintln(e.out, l)
 				}

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
@@ -243,13 +244,13 @@ func HashToken(secret string) string {
 func ValidateName(name string) error {
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > MaxNameLen {
-		return fmt.Errorf("node name length")
+		return fault.User(fault.Invalid, "err.detail.node.name_length", map[string]string{"max": fmt.Sprint(MaxNameLen)}, "node name length")
 	}
 	for _, r := range name {
 		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' || r == '.' {
 			continue
 		}
-		return fmt.Errorf("node name charset")
+		return fault.User(fault.Invalid, "err.detail.node.name_charset", nil, "node name charset")
 	}
 	return nil
 }
@@ -257,11 +258,11 @@ func ValidateName(name string) error {
 // ValidateLabels checks label map bounds.
 func ValidateLabels(labels map[string]string) error {
 	if len(labels) > MaxLabels {
-		return fmt.Errorf("too many labels")
+		return fault.User(fault.Invalid, "err.detail.node.too_many_labels", map[string]string{"max": fmt.Sprint(MaxLabels)}, "too many labels")
 	}
 	for k, v := range labels {
 		if k == "" || len(k) > MaxLabelKeyLen || len(v) > MaxLabelValLen {
-			return fmt.Errorf("label bounds")
+			return fault.User(fault.Invalid, "err.detail.node.label_bounds", nil, "label bounds")
 		}
 	}
 	return nil
@@ -270,13 +271,13 @@ func ValidateLabels(labels map[string]string) error {
 // TokenUsable reports whether t may still enroll a node at now.
 func TokenUsable(t JoinToken, now int64) error {
 	if t.RevokedAt > 0 {
-		return fmt.Errorf("token revoked")
+		return fault.User(fault.Denied, "err.detail.node.token_revoked", nil, "token revoked")
 	}
 	if t.ExpiresAt > 0 && now >= t.ExpiresAt {
-		return fmt.Errorf("token expired")
+		return fault.User(fault.Denied, "err.detail.node.token_expired", nil, "token expired")
 	}
 	if t.UsesLeft == 0 {
-		return fmt.Errorf("token exhausted")
+		return fault.User(fault.Denied, "err.detail.node.token_exhausted", nil, "token exhausted")
 	}
 	return nil
 }
@@ -284,10 +285,10 @@ func TokenUsable(t JoinToken, now int64) error {
 // NextGeneration accepts only a strict increase over applied.
 func NextGeneration(applied, incoming int64) error {
 	if incoming <= 0 {
-		return fmt.Errorf("generation must be positive")
+		return fault.User(fault.Invalid, "err.detail.node.generation_must_be_positive", nil, "generation must be positive")
 	}
 	if incoming <= applied {
-		return fmt.Errorf("stale generation")
+		return fault.User(fault.Conflict, "err.detail.node.stale_generation", nil, "stale generation")
 	}
 	return nil
 }
@@ -295,10 +296,10 @@ func NextGeneration(applied, incoming int64) error {
 // EnvelopeFresh reports whether the envelope is within its lifetime.
 func EnvelopeFresh(e DesiredEnvelope, now int64) error {
 	if e.ExpiresAt > 0 && now >= e.ExpiresAt {
-		return fmt.Errorf("envelope expired")
+		return fault.User(fault.Invalid, "err.detail.node.envelope_expired", nil, "envelope expired")
 	}
 	if e.IssuedAt > 0 && e.IssuedAt > now+60 {
-		return fmt.Errorf("envelope from the future")
+		return fault.User(fault.Invalid, "err.detail.node.envelope_from_the_future", nil, "envelope from the future")
 	}
 	return nil
 }

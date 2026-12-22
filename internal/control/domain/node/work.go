@@ -3,6 +3,8 @@ package node
 import (
 	"fmt"
 	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // WorkKind is one unit of hub→node work delivered on the session.
@@ -50,7 +52,7 @@ type WorkItem struct {
 // RunAsUser and RunAsGroup are always required; any PathFrom/PortFrom must pair with To.
 func RequireRestoreRemaps(remaps []RestoreRemap) error {
 	if len(remaps) == 0 {
-		return fmt.Errorf("restore requires remaps (run_as_user and run_as_group)")
+		return fault.User(fault.Invalid, "err.detail.node.restore_requires_remaps", nil, "restore requires remaps (run_as_user and run_as_group)")
 	}
 	hasUser, hasGroup := false, false
 	for i, r := range remaps {
@@ -61,23 +63,23 @@ func RequireRestoreRemaps(remaps []RestoreRemap) error {
 			hasGroup = true
 		}
 		if r.PathFrom != "" && r.PathTo == "" {
-			return fmt.Errorf("remap[%d]: path_to required when path_from set", i)
+			return fault.User(fault.Invalid, "err.detail.node.remap_path_to_required", map[string]string{"index": fmt.Sprint(i)}, "remap[%d]: path_to required when path_from set", i)
 		}
 		if r.PathTo != "" && r.PathFrom == "" {
-			return fmt.Errorf("remap[%d]: path_from required when path_to set", i)
+			return fault.User(fault.Invalid, "err.detail.node.remap_path_from_required", map[string]string{"index": fmt.Sprint(i)}, "remap[%d]: path_from required when path_to set", i)
 		}
 		if r.PortFrom != 0 && r.PortTo == 0 {
-			return fmt.Errorf("remap[%d]: port_to required when port_from set", i)
+			return fault.User(fault.Invalid, "err.detail.node.remap_port_to_required", map[string]string{"index": fmt.Sprint(i)}, "remap[%d]: port_to required when port_from set", i)
 		}
 		if r.PortTo != 0 && r.PortFrom == 0 {
-			return fmt.Errorf("remap[%d]: port_from required when port_to set", i)
+			return fault.User(fault.Invalid, "err.detail.node.remap_port_from_required", map[string]string{"index": fmt.Sprint(i)}, "remap[%d]: port_from required when port_to set", i)
 		}
 	}
 	if !hasUser {
-		return fmt.Errorf("restore requires run_as_user in remaps")
+		return fault.User(fault.Invalid, "err.detail.node.restore_requires_run_as_user", nil, "restore requires run_as_user in remaps")
 	}
 	if !hasGroup {
-		return fmt.Errorf("restore requires run_as_group in remaps")
+		return fault.User(fault.Invalid, "err.detail.node.restore_requires_run_as_group", nil, "restore requires run_as_group in remaps")
 	}
 	return nil
 }

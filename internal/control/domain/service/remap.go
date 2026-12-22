@@ -3,6 +3,8 @@ package service
 import (
 	"fmt"
 	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // RestoreRemap is the cross-node restore adaptation (mirrors control/domain/node.RestoreRemap
@@ -20,10 +22,10 @@ type RestoreRemap struct {
 // host ports according to remaps. Missing required identity fields are refused.
 func ApplyRestoreRemaps(s *Spec, remaps []RestoreRemap) error {
 	if s == nil {
-		return fmt.Errorf("spec required")
+		return fault.User(fault.Invalid, "err.detail.service.spec_required", nil, "spec required")
 	}
 	if len(remaps) == 0 {
-		return fmt.Errorf("restore requires remaps (run_as_user and run_as_group)")
+		return fault.User(fault.Invalid, "err.detail.node.restore_requires_remaps", nil, "restore requires remaps (run_as_user and run_as_group)")
 	}
 	user, group := "", ""
 	for i, r := range remaps {
@@ -35,29 +37,29 @@ func ApplyRestoreRemaps(s *Spec, remaps []RestoreRemap) error {
 		}
 		if r.PathFrom != "" || r.PathTo != "" {
 			if r.PathFrom == "" || r.PathTo == "" {
-				return fmt.Errorf("remap[%d]: path_from and path_to required together", i)
+				return fault.User(fault.Invalid, "err.detail.service.remap_path_pair", map[string]string{"index": fmt.Sprint(i)}, "remap[%d]: path_from and path_to required together", i)
 			}
 			if err := remapPaths(s, r.PathFrom, r.PathTo); err != nil {
-				return fmt.Errorf("remap[%d]: %w", i, err)
+				return err
 			}
 		}
 		if r.PortFrom != 0 || r.PortTo != 0 {
 			if r.PortFrom == 0 || r.PortTo == 0 {
-				return fmt.Errorf("remap[%d]: port_from and port_to required together", i)
+				return fault.User(fault.Invalid, "err.detail.service.remap_port_pair", map[string]string{"index": fmt.Sprint(i)}, "remap[%d]: port_from and port_to required together", i)
 			}
 			if r.PortTo < 1 || r.PortTo > 65535 {
-				return fmt.Errorf("remap[%d]: port_to out of range", i)
+				return fault.User(fault.Invalid, "err.detail.service.remap_port_range", map[string]string{"index": fmt.Sprint(i)}, "remap[%d]: port_to out of range", i)
 			}
 			if err := remapPorts(s, r.PortFrom, r.PortTo); err != nil {
-				return fmt.Errorf("remap[%d]: %w", i, err)
+				return err
 			}
 		}
 	}
 	if user == "" {
-		return fmt.Errorf("restore requires run_as_user in remaps")
+		return fault.User(fault.Invalid, "err.detail.node.restore_requires_run_as_user", nil, "restore requires run_as_user in remaps")
 	}
 	if group == "" {
-		return fmt.Errorf("restore requires run_as_group in remaps")
+		return fault.User(fault.Invalid, "err.detail.node.restore_requires_run_as_group", nil, "restore requires run_as_group in remaps")
 	}
 	applyRunIdentity(s, user, group)
 	return nil
@@ -100,7 +102,7 @@ func remapPaths(s *Spec, from, to string) error {
 		}
 	}
 	if !found {
-		return fmt.Errorf("path %q not found on service for remapping", from)
+		return fault.User(fault.Invalid, "err.detail.service.remap_path_missing", map[string]string{"path": from}, "path %q not found on service for remapping", from)
 	}
 	return nil
 }
@@ -122,36 +124,36 @@ func remapPorts(s *Spec, from, to int) error {
 		}
 	}
 	if !found {
-		return fmt.Errorf("port %d not found on service for remapping", from)
+		return fault.User(fault.Invalid, "err.detail.service.remap_port_missing", map[string]string{"port": fmt.Sprint(from)}, "port %d not found on service for remapping", from)
 	}
 	return nil
 }
 
 // RemapPortConflict reports whether hostPort is already published by another
 // service's docker ports or listen_ports.
-func RemapPortConflict(others []Spec, selfName string, hostPort int) string {
+func RemapPortConflict(others []Spec, selfName string, hostPort int) error {
 	for _, o := range others {
 		if o.Name == selfName {
 			continue
 		}
 		for _, p := range o.ListenPorts {
 			if p == hostPort {
-				return fmt.Sprintf("port %d already used by service %s listen_ports", hostPort, o.Name)
+				return fault.User(fault.Conflict, "err.detail.service.remap_port_listen", map[string]string{"port": fmt.Sprint(hostPort), "service": o.Name}, "port %d already used by service %s listen_ports", hostPort, o.Name)
 			}
 		}
 		if o.Runtime.Docker != nil {
 			for _, dp := range o.Runtime.Docker.Ports {
 				if dp.Host == hostPort {
-					return fmt.Sprintf("port %d already published by service %s", hostPort, o.Name)
+					return fault.User(fault.Conflict, "err.detail.service.remap_port_published", map[string]string{"port": fmt.Sprint(hostPort), "service": o.Name}, "port %d already published by service %s", hostPort, o.Name)
 				}
 			}
 		}
 	}
-	return ""
+	return nil
 }
 
 // RemapPathConflict reports whether path is already a bind source of another service.
-func RemapPathConflict(others []Spec, selfName, path string) string {
+func RemapPathConflict(others []Spec, selfName, path string) error {
 	for _, o := range others {
 		if o.Name == selfName {
 			continue
@@ -161,9 +163,9 @@ func RemapPathConflict(others []Spec, selfName, path string) string {
 		}
 		for _, m := range o.Runtime.Docker.Mounts {
 			if m.Type == "bind" && m.Source == path {
-				return fmt.Sprintf("path %q already bound by service %s", path, o.Name)
+				return fault.User(fault.Conflict, "err.detail.service.remap_path_bound", map[string]string{"path": path, "service": o.Name}, "path %q already bound by service %s", path, o.Name)
 			}
 		}
 	}
-	return ""
+	return nil
 }

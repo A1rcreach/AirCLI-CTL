@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/netip"
 	"net/url"
@@ -57,31 +58,31 @@ func (p *networkCreate) check() error {
 		p.Driver = "bridge"
 	}
 	if !slices.Contains(NetworkDrivers, p.Driver) {
-		return fault.New(fault.Invalid, "network driver %q is not one of %s", p.Driver, strings.Join(NetworkDrivers, ", "))
+		return fault.User(fault.Invalid, "err.detail.docker.network_driver_is_not_one_of", map[string]string{"driver": fmt.Sprint(p.Driver), "value": fmt.Sprint(strings.Join(NetworkDrivers, ", "))}, "network driver %q is not one of %s", p.Driver, strings.Join(NetworkDrivers, ", "))
 	}
 	if slices.Contains(BuiltinNetworks, p.Network) {
-		return fault.New(fault.Invalid, "network %s is the engine's own", p.Network)
+		return fault.User(fault.Invalid, "err.detail.docker.network_is_the_engine_s_own", map[string]string{"network": fmt.Sprint(p.Network)}, "network %s is the engine's own", p.Network)
 	}
 	switch {
 	case p.Driver == "bridge" && p.Parent != "":
-		return fault.New(fault.Invalid, "a bridge network has no parent interface")
+		return fault.User(fault.Invalid, "err.detail.docker.bridge_network_parent_interface", nil, "a bridge network has no parent interface")
 	case p.Driver != "bridge" && !ifaceRe.MatchString(p.Parent):
-		return fault.New(fault.Invalid, "a %s network needs its parent host interface (got %q)", p.Driver, p.Parent)
+		return fault.User(fault.Invalid, "err.detail.docker.network_needs_parent_host_interface_got", map[string]string{"value": fmt.Sprint(p.Driver), "got": fmt.Sprint(p.Parent)}, "a %s network needs its parent host interface (got %q)", p.Driver, p.Parent)
 	}
 	if p.Subnet == "" {
 		if p.Gateway != "" {
-			return fault.New(fault.Invalid, "a gateway needs its subnet")
+			return fault.User(fault.Invalid, "err.detail.docker.gateway_needs_subnet", nil, "a gateway needs its subnet")
 		}
 		return nil
 	}
 	pfx, err := netip.ParsePrefix(p.Subnet)
 	if err != nil || pfx.Masked() != pfx {
-		return fault.New(fault.Invalid, "subnet %q is not a network in CIDR form", p.Subnet)
+		return fault.User(fault.Invalid, "err.detail.docker.subnet_network_cidr_form", map[string]string{"subnet": fmt.Sprint(p.Subnet)}, "subnet %q is not a network in CIDR form", p.Subnet)
 	}
 	if p.Gateway != "" {
 		gw, err := netip.ParseAddr(p.Gateway)
 		if err != nil || !pfx.Contains(gw) {
-			return fault.New(fault.Invalid, "gateway %q is not an address in %s", p.Gateway, p.Subnet)
+			return fault.User(fault.Invalid, "err.detail.gateway.is_not_an_address_in", map[string]string{"gateway": fmt.Sprint(p.Gateway), "value": fmt.Sprint(p.Subnet)}, "gateway %q is not an address in %s", p.Gateway, p.Subnet)
 		}
 	}
 	return nil
@@ -119,7 +120,7 @@ func (b *Backend) network(ctx context.Context, name string) (networkAnswer, erro
 func (b *Backend) absent(ctx context.Context, what, name, path string) error {
 	err := b.api().get(ctx, path, 4<<20, &struct{}{})
 	if err == nil {
-		return fault.New(fault.Conflict, "%s %s exists already", what, name)
+		return fault.User(fault.Conflict, "err.detail.docker.exists_already", map[string]string{"name": fmt.Sprint(what), "value": fmt.Sprint(name)}, "%s %s exists already", what, name)
 	}
 	if errors.Is(err, fault.NotFound) {
 		return nil
@@ -230,10 +231,10 @@ func (b *Backend) objUndoOf(ctx context.Context, r *spi.Ref, name string, params
 		}
 		aliases, on := eps[p.Network]
 		if name == extNetworkConnect && on {
-			return nil, fault.New(fault.Conflict, "container %s is on network %s already", c.Name, p.Network)
+			return nil, fault.User(fault.Conflict, "err.detail.docker.container_is_on_network_already", map[string]string{"container": fmt.Sprint(c.Name), "network": fmt.Sprint(p.Network)}, "container %s is on network %s already", c.Name, p.Network)
 		}
 		if name == extNetworkDisconnect && !on {
-			return nil, fault.New(fault.Conflict, "container %s is not on network %s", c.Name, p.Network)
+			return nil, fault.User(fault.Conflict, "err.detail.docker.container_is_not_on_network", map[string]string{"container": fmt.Sprint(c.Name), "network": fmt.Sprint(p.Network)}, "container %s is not on network %s", c.Name, p.Network)
 		}
 		return json.Marshal(networkConnect{Network: p.Network, Aliases: aliases})
 	}
@@ -274,7 +275,7 @@ func (b *Backend) objAct(ctx context.Context, r *spi.Ref, name string, params []
 			return err
 		}
 		if slices.Contains(BuiltinNetworks, p.Network) {
-			return fault.New(fault.SafetyCheck, "network %s is the engine's own; it stays", p.Network)
+			return fault.User(fault.SafetyCheck, "err.detail.docker.network_engine_s_own_stays", map[string]string{"network": fmt.Sprint(p.Network)}, "network %s is the engine's own; it stays", p.Network)
 		}
 		n, err := b.network(ctx, p.Network)
 		if err != nil {
@@ -286,7 +287,7 @@ func (b *Backend) objAct(ctx context.Context, r *spi.Ref, name string, params []
 				users = append(users, c.Name)
 			}
 			sort.Strings(users)
-			return fault.New(fault.Conflict, "network %s is used by %s", p.Network, strings.Join(users, ", "))
+			return fault.User(fault.Conflict, "err.detail.docker.network_is_used_by", map[string]string{"network": fmt.Sprint(p.Network), "value": fmt.Sprint(strings.Join(users, ", "))}, "network %s is used by %s", p.Network, strings.Join(users, ", "))
 		}
 		return e.call(ctx, http.MethodDelete, netPath(p.Network, ""), nil, nil, ActTimeout, 64<<10, nil)
 	case extVolumeCreate:
@@ -311,7 +312,7 @@ func (b *Backend) objAct(ctx context.Context, r *spi.Ref, name string, params []
 			return err
 		}
 		if len(users) > 0 {
-			return fault.New(fault.Conflict, "volume %s is used by %s", p.Volume, strings.Join(users, ", "))
+			return fault.User(fault.Conflict, "err.detail.docker.volume_is_used_by", map[string]string{"volume": fmt.Sprint(p.Volume), "value": fmt.Sprint(strings.Join(users, ", "))}, "volume %s is used by %s", p.Volume, strings.Join(users, ", "))
 		}
 		return e.call(ctx, http.MethodDelete, volPath(p.Volume), nil, nil, ActTimeout, 64<<10, nil)
 	case extNetworkConnect, extNetworkDisconnect:

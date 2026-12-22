@@ -6,7 +6,8 @@
 > - `daemon-spi.md`：主机代理的 SPI、默认实现 `host`、控制服务与主机代理之间的请求格式；
 > - `modules.md`：各模块的职责、op、验收标准；
 > - `schema.md`：两个库的 SQLite schema、API 操作表、CLI 命令面；
-> - `docs/spec/`：线协议、CLI、schema、systemd D-Bus 的规格与验收清单。
+> - `docs/spec/`：线协议、CLI、schema、systemd D-Bus 的规格与验收清单；
+> - `docs/operations/units.md`：自有 systemd unit 名与 `units` 配置。
 >
 > 文档约定：描述尚未实现的设计时，整节放在标题含“规划（未实现）”的小节里；其余内容均为当前代码事实。`tools/doccheck` 核对文档里的错误码、op、事件、配置键、unit 名、包路径和限定标识符，只跳过“规划（未实现）”小节里的名字和路径（错误码与 unit 名照样核对），历史变更记录文档（`docs/operations/manual-migration.md`）仅核对错误码。
 >
@@ -66,7 +67,7 @@ root（机器侧请求）── airctl ─────────────�
 |---|---|---|---|---|
 | **L0** | 契约 | op 名、请求/响应类型、`AIR-*` 码、帧格式、严格解码；错误种类；生成的接口契约与指纹（`internal/contract`，`control/app/wiring` 与 `control/server` 使用） | `internal/api`、`internal/contract`、`internal/fault` | 无（只标准库） |
 | **L0** | 运行时描述表 | 每个运行时（systemd、docker、kube）的种类、origin 与规则：有无 enabled 状态、能否 plain、哪些 origin 要服务目录、有无程序文件；`api.Runtimes` 原样导出，两面的领域、策略、CLI、契约生成都取这一份 | `internal/runtimes` | 无（只标准库） |
-| **L0** | 两面共用的输入规则 | 名称、路径、文本的校验；`secret://` 引用语法与版本路径规则；OpenSSH 公钥与 authorized_keys 语法（主机代理和控制服务都引用这一份） | `internal/validate`、`internal/secretref`、`internal/authkeys` | `fault`（secretref 另可 `validate`；authkeys 另可 `validate`、`primitive/sha256hex`） |
+| **L0** | 两面共用的输入规则 | 名称、路径、文本的校验；`secret://` 引用语法与版本路径规则；OpenSSH 公钥与 authorized_keys 语法（主机代理和控制服务都引用这一份） | `internal/validate`、`internal/secretref`、`internal/authkeys` | `fault`（secretref 另可 `validate`；authkeys 另可 `fault`、`validate`、`primitive/sha256hex`） |
 | **L0** | 两面共用的对象独占规则 | compose 项目与容器只属于一个服务（R6 claimed、R7 member、R8 split）；主机的归属与控制面的自动登记共用这一份 | `internal/primitive/membership` | 无（只标准库） |
 | **L1** | 领域 | 纯模型与纯规则 | `internal/domain/{access, account, audit, layout, machine, monitor, notify, sshd}` | `domain`、L0 |
 | **L2** | 端口 | 存储接口和数据类型 | `internal/port` | `domain`、L0 |
@@ -174,7 +175,7 @@ wiring.tables：每个 api op 恰好一个定义，类别/效果合法，Recover
 | system | — | journal.stats、audit.chain、event.log、notify.notifier | — | — |
 
 要点：
-- 主机代理的模块都是机器侧的：执行 `plan.apply` 的各个机器意图、记 owned 台账、发件箱、exec_log、机器事实的观察与扫描。业务数据与业务规则（账号、角色与授权、身份与 OIDC、SSH 密钥、服务契约与审批、secret、gateway、reconcile、通知、设置）在控制服务的 `control/app/*`，经内部通道意图下发，用控制面自己的装配（`control/app/wiring`，按模块收窄事务 `View`）。
+- 主机代理的模块都是机器侧的：执行 `plan.apply` 的各个机器意图、记 owned 台账、发件箱、exec_log、机器事实的观察与扫描。业务数据与业务规则（控制台账号、角色与授权、业务单点登录与 OIDC、SSH 密钥、服务契约与审批、secret、gateway、reconcile、通知、设置）在控制服务的 `control/app/*`，经内部通道意图下发，用控制面自己的装配（`control/app/wiring`，按模块收窄事务 `View`）。
 - reconcile 在控制服务（`control/app/reconcile`）：它比较期望与 `state.*` 返回的机器事实，纠正经 `plan.apply` 下发，主机代理的 `owned` 只比较自己台账里的期望摘要与机器上的实际内容。
 - 主机账号和 SSH 密钥的记录在 ctl.db（`control/app/account`、`control/app/sshkey`），主机代理只执行 host.*、ssh.keys.* 意图；删除用户时 account 的 Finisher 在同一事务里删掉该用户的密钥记录。
 - Scheduler 在主机代理只做恢复、补结算、exec_log 同步、unit 信号转发、owned 扫描与 monitor 扫描。
@@ -246,14 +247,14 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 
 ## 4. 横切约定
 
-- **错误**：模块与适配器返回 `fault` 种类（Invalid、Unsafe、Denied、NotFound、Conflict、Unsupported、Unit、Exec；不带种类的错误映射为 `AIR-INTERNAL`）；`api` 定义 `AIR-*` 码，分派处一次映射。
+- **错误**：模块与适配器返回 `fault` 种类（Invalid、SafetyCheck、Denied、NotFound、Conflict、Unsupported、ServiceFailed、CommandFailed、Internal；不带种类的错误映射为 `AIR-INTERNAL`）；`api` 定义 `AIR-*` 码，分派处一次映射。
 - **时间**一律注入 `clock.Clock`；只有 `primitive/clock` 调用 `time.Now`（archtest 规则 `clock`，`time.Now/Since/Until` 在生产代码其它位置都报错）。
 - **ID** 一律来自 `ids.IDs`（`New()` 时间有序的 ID，`Token()`、`Secret()` 256 位随机值）；只有 `primitive/ids` import `crypto/rand`/`math/rand`（archtest 规则 `ids`）。
 - **日志**：`log/slog` JSON 记录写 stderr → journald（每个 unit 自带字段）；级别取配置 `log.level`（debug/info/warn/error）。分派器为每个请求帧（和内部分派）用 `ids.IDs` 生成请求 ID，放进 context（`module.WithRequestID`）；`module.LogHandler` 把它加进每条带 context 的日志，审计记录的 `request_id` 列与响应的 `request_id` 是同一个值，CLI 出错时打印它。不记录请求参数原文，敏感 op 经 `api.Document` 投影后再哈希与记账（字段 audit:"keep"/audit:"drop"，由 tools/redactgen 生成）。
-- **自有目录（便携）**：AirCreach 自己的一切都在根下的 `<root>/.airctl` 里（`domain/layout`）：`bin/airctl-<release>`、`etc/`（`config.json` root 0600、`ctl-service.json` root:<控制服务组> 0640）、`programs/gateway`（AirCreach 管理的网关程序）、`data/`（0711；`host/` root 0700：`airctl.db`、`tasks/`；`control/` 控制服务账号 0700：`ctl.db`）、`secrets/`（0711；`services/`、`creds/`、`certs/`、`keys/`、`linkca/` 均 root 0700，`channels/` root:<控制服务组> 0750 放链路证书包，`admin-initial-password` root 0600）、`backups/`（0711；`services/` root:ops 2750 放服务归档，`operations/` 与 `installs/` root 0700 放操作撤销材料与安装快照）、`tmp/`（root 0700）。目录树、属主与模式只有 `layout.Tree` 一处定义，安装、主机代理启动与测试世界都按它建树；只可穿越的 0711 父目录让控制服务只到得了它的两个子目录、ops 只到得了服务归档；搬动或备份 `<root>` 就带走了 AirCreach。根外只留操作系统要求放在系统位置的东西：`unit_dir` 里的 unit 与 drop-in、`/run/airctl*` 运行时套接字与网关代际目录、命令链接 `/usr/local/bin/airctl`。二进制靠自己的位置找到所在的树（`layout.RootOf`：`<root>/.airctl/bin/airctl-<release>` → `<root>`；不在树里时看命令链接指向的树，再没有就是 `/aircreach`）；`admin install --root DIR` 可指定别的根，配置文件里的 `root` 必须就是它所在的树。
-- **配置**：`<root>/.airctl/etc/config.json` 必须是单个 JSON 对象；空文件、未知字段、重复字段、尾随数据、缺少必填字段（`root`、`ops_user`、`ops_group`、`unit_dir`、`sshd_config_dir`、`sshd`、`ssh_unit`、`apt_get`、`socket`）、类型或取值错误一律拒绝启动，错误一次列出全部问题并写明字段（`app/install.ParseConfig`）；文件必须是 root:root、组和他人无权限（0600 或 0400），否则拒绝启动（`LoadConfig`），因为它决定哪些服务能以 root 运行（`privileged_services`，见 daemon-spi 7.3）。
+- **自有目录（便携）**：AirCreach 自己的一切都在根下的 `<root>/.airctl` 里（`domain/layout`）：`bin/airctl-<release>`、`etc/`（`config.json` root 0600、`installed.json` root 0600、`ctl-service.json` root:<控制服务组> 0640）、`programs/gateway`（AirCreach 管理的网关程序）、`data/`（0711；`host/` root 0700：`airctl.db`、`tasks/`；`control/` 控制服务账号 0700：`ctl.db`）、`secrets/`（0711；`services/`、`creds/`、`certs/`、`keys/`、`linkca/` 均 root 0700，`channels/` root:<控制服务组> 0750 放链路证书包，`admin-initial-password` root 0600）、`backups/`（0711；`services/` root:ops 2750 放服务归档，`operations/` 与 `installs/` root 0700 放操作撤销材料与安装快照）、`tmp/`（root 0700）。目录树、属主与模式只有 `layout.Tree` 一处定义，安装、主机代理启动与测试世界都按它建树；只可穿越的 0711 父目录让控制服务只到得了它的两个子目录、ops 只到得了服务归档；搬动或备份 `<root>` 就带走了 AirCreach。根外只留操作系统要求放在系统位置的东西：`unit_dir` 里的 unit 与 drop-in、`/run/airctl*` 运行时套接字与网关代际目录、命令链接 `/usr/local/bin/airctl`。二进制靠自己的位置找到所在的树（`layout.RootOf`：`<root>/.airctl/bin/airctl-<release>` → `<root>`；不在树里时看命令链接指向的树，再没有就是 `/aircreach`）；`admin install --root DIR` 可指定别的根，配置文件里的 `root` 必须就是它所在的树。
+- **配置**：`<root>/.airctl/etc/config.json` 必须是单个 JSON 对象；空文件、未知字段、重复字段、尾随数据、缺少必填字段（`root`、`ops_user`、`ops_group`、`unit_dir`、`sshd_config_dir`、`sshd`、`ssh_unit`、`apt_get`、`socket`）、类型或取值错误一律拒绝启动，错误一次列出全部问题并写明字段（`app/install.ParseConfig`）；文件必须是 root:root、组和他人无权限（0600 或 0400），否则拒绝启动（`LoadConfig`），因为它决定哪些服务能以 root 运行（`privileged_services`，见 daemon-spi 7.3）。自有 systemd unit 名在可省略的 `units` 段，默认与推导见 `docs/operations/units.md`。自有 unit 的已落地记录是 `<root>/.airctl/etc/installed.json`，`admin install` 按它收敛。
 - **通用小工具**：不建 `common`/`utils` 包。切片与映射操作一律用标准库 `slices`、`maps`；"路径是否在目录之下"只有 `validate.Within` 一个实现，领域、用例与适配器共用；文件系统路径操作在 `primitive/fsx`。
-- **国际化**：L0 `internal/i18n` 是唯一的消息目录（嵌入 `catalog/en.json`、`catalog/zh-CN.json`，扁平键值，`{name}` 或 `{name:kind}` 命名占位符，只用标准库；kind 说明值是什么：省略即 `text`，`time` 是 UTC 的 RFC3339 时刻（`api.TimeArg`），`duration` 是整数秒（`api.DurationArg`），前端按用户时区与语言本地化，CLI 的渲染器原样显示时刻、把秒数显示成 Go 的时长写法；测试保证两种语言的占位符名与 kind 一致）。键空间：`err.*`（每个 `api.Code` 一条，`Code.MessageKey()`）、`cli.*`（命令帮助按命令路径 `cli.cmd.airctl.<路径>`、确认提示、通知计数）、`notify.<topic>`（通知标题，占位符 `{subject}`）、`web.*`。CLI 语言：`--lang` → `AIRCTL_LANG` → `LC_ALL` → `LC_MESSAGES` → `LANG` → `en`；错误显示为"本地化标题（`AIR-*` 码）：服务给的详情"。本地页面经 `GET /api/i18n/{lang}` 取同一目录渲染通知标题。测试保证每个键在每种语言都有、占位符一致、每个命令与每个错误码都有文案。
+- **国际化**：界面文案在网页控制台的消息目录（`zh-CN` 为基准，`en` 对齐）。后端目录是 L0 `internal/i18n`：源文件按语言分目录、再按键空间和产品模块分册（`catalog/<locale>/cli.json`、`err.json`、`err.<module>.json`、`result.json` 或 `result.<module>.json`、`notify.json`、`reason.json`、`trace.json`、`setting.json`）；启动时把该语言的全部 JSON 合并成一份目录，同一语言内重复键直接失败。运行时仍是每语言一份目录。文本是扁平键值，`{name}` 或 `{name:kind}` 命名占位符，只用标准库；kind 说明值是什么：省略即 `text`，`time` 是 UTC 的 RFC3339 时刻（`api.TimeArg`），`duration` 是整数秒（`api.DurationArg`）。读者按自己的语言渲染；CLI 的渲染器原样显示时刻、把秒数显示成 Go 的时长写法。键空间：`err.*`（每个 `api.Code` 一条标题，`Code.MessageKey()`）、`err.detail.<kind>`（种类级详情）与 `err.detail.<module>.<name>`（模块详情）、`result.<module>.<name>`（成功回执、采纳说明、候选原因）、`cli.*`、`notify.*`、`reason.*`、`trace.*`、`setting.*`。参数只用业务名。生产者只发键与参数（`api.Text`）；错误信封是 `{code, text, request_id}`，`text` 是具体的 `err.detail.*` 与参数。会回到调用方、且诊断句能区分用户动作的失败走 `fault.User`；种类级 `err.detail.<kind>` 只留给没有更具体原因的失败。`AIR-INTERNAL` 的信封是 `err.detail.internal`，诊断句留在日志与审计。成功回执、采纳 `notes`、候选 `summary` / `blocked` / `observed` 是 `result.*`。给人看的状态原因同样是 `api.Text`：`Support.reason`、`ServiceInfo.reason`、`RuntimeStatus.reason`、`RuntimeStatus.unsupported`、`CandidateRuntime.error`、`ServiceObservation.reason` / `error`、`StateObjectResult.reason`、`Collected.error`。SPI 只存目录键和参数，observe / 控制面用例转成 `api.Text`。`AccessDecision.detail` 不进入解释结果；解释页按 `reason_code` 渲染 `reason.<code>`，审计记录仍保存诊断英文。CLI 语言：`--lang` → `AIRCTL_LANG` → `LC_ALL` → `LC_MESSAGES` → `LANG` → `en`；错误显示为「本地化标题（`AIR-*` 码）：按目录渲染的详情」；确认提示、表头和状态行走 `cli.*`。契约 `messages` 收录 `notify.*`、`reason.*`、`trace.*`、`err.detail.*`、`result.*`。设置项文案由 `setting.catalog` 以 `setting.<key>.*` 下发。测试保证键落在这些前缀内、每种语言都有、占位符名与 kind 一致、禁止机械 `{a}`…`{j}` 与哈希后缀、每个命令与每个错误码都有标题。
 - **重试**：`primitive/retry` 是有限次数 + 指数退避的小原语（无熔断器，只有本机调用）。`host/systemd` 在 D-Bus 连接被断开后下次调用自动重连（4 次，约 1.5 s）；只读调用（Status/List/Watch/Reload）在调用中途断线时换新连接重试，改动 unit 的调用不盲目重试。`adapter/sqlite` 在 `busy_timeout(5000)` 之外对 `BEGIN IMMEDIATE` 遇到 SQLITE_BUSY/LOCKED 再退避重试 3 次，事务体本身从不重跑。
 - **事件 vs 通知**：`events` 是机器流（`status --watch`、调试，按 seq 追加）；`notifications` 是给人看的收件箱。两者不互相代替。
 - **后台循环**：主机代理的 `wiring.Scheduler` 启动 exec_log 同步到 journald（每 10 秒）、unit 信号转发、owned 扫描、monitor 扫描；控制服务启动事件读取、reconcile、密钥重投递、证书续期、通知清理。控制服务的写动作以内部主体经 `Dispatch` 发出，和普通请求一样授权与审计。
@@ -265,7 +266,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 - **部署前自动备份**：不做全量自动预部署备份。`service.backup` 用于手动归档单个服务目录或容器配置及所选挂载数据；控制服务支持离线加密快照导出与恢复（`airctl admin backup` / `airctl admin restore`）。收编外部 unit 时保存的原文属于撤销材料，不替代服务备份。
 - **spec 版本号**：spec 没有 `version`/`apiVersion` 字段；数据库使用 `revision` 进行 CAS 并发控制，不做 spec 历史。
 - **依赖强制**：`depends_on` 只存储、校验格式并展示；不生成 `After=/Requires=`、不排序启动、不参与漂移。
-- **外发通道**：通知外发支持控制服务配置的 `webhooks` 通道（`control/adapter/channel/webhook`）；`email`（`control/adapter/channel/email`）当前仅保留槽位，配置启用时控制服务拒绝启动。
+- **外发通道**：通知外发支持控制服务配置的 `webhooks` 通道（`control/adapter/channel/webhook`）。每条 webhook 有 `locale`（`zh-CN` 或 `en`，缺省 `en`）；组合根用该语言的目录注入 `Translate`。未注入 `Translate` 时拒绝投递。通用 JSON 同时带渲染后的 `title`/`body` 与 `title_key`/`body_key`/`args`。`email`（`control/adapter/channel/email`）当前仅保留槽位，配置启用时控制服务拒绝启动。
 - **边界约束**：主机代理不暴露 HTTP 服务，仅监听本地 Unix socket；控制服务的只读 Prometheus 指标端点（`/metrics`）按配置独立监听；不支持任意代码运行时插件加载（如 Go plugin / dlopen）与自动 GitOps reconcile。
 
 ---
@@ -342,7 +343,7 @@ internal/
   api/                      L0 线协议：op 表、类型、AIR-* 码、帧
   webui/                    L6 网页控制台产物（site/ 嵌入，没有时是占位页）
   contract/                 L0 生成的接口契约（contract.json、contract.ts，tools/apigen 写）与指纹
-  i18n/                     L0 消息目录（嵌入的 en、zh-CN）
+  i18n/                     L0 消息目录（catalog/<locale>/*.json，启动时按语言合并）
   fault/                    L0 错误种类
   runtimes/                 L0 运行时描述表（种类、origin、每个运行时的规则；api.Runtimes 导出）
   validate/                 L0 两面共用的输入规则（名称、路径、文本）
@@ -425,7 +426,7 @@ scripts/docs.sh                         渲染架构文档站（mdBook）
 
 ### 11.1 位置
 
-网页前端作为 L6 客户端，通过 HTTPS 经网关接入控制服务（`internal/control/server`），与 CLI 共用同一套操作表与授权求值路径。
+网页前端作为 L6 客户端，通过 HTTPS 经网关接入控制服务（`internal/control/server`），与 CLI 共用同一套操作表与授权求值路径。控制台信息架构以 AirCLI-Web 设计文档为准。
 
 ```
 浏览器 SPA ──HTTPS──▶ 网关（TLS、反向代理）──▶ control/server（登录、授权一次、审计）──内部通道（daemon-spi.md §1）──▶ L5 daemon
@@ -461,7 +462,7 @@ scripts/docs.sh                         渲染架构文档站（mdBook）
 
 ## 13. 网关与证书落位：职责与威胁模型
 
-- 职责：网关程序是控制服务的子进程（`control/adapter/procsup` 监督，`control/adapter/caddy` 给出每一代的命令并驱动它，`cmd/airctl` 把两者组合成 `control/port.GatewayProcess`）。systemd 只启动控制服务；公网 HTTP/HTTPS 两个监听（地址与端口由主机代理配置 `web.gateway_listen` 决定，可以是 `:80`/`:443`，也可以是 `:8080`/`:320` 之类，`admin install --gateway-http/--gateway-https` 可直接指定）由 `airctl-http.socket`、`airctl-https.socket` 绑定（`admin install` 写入），控制服务把这两个描述符原样传给子进程（Caddy `bind fd/3`、`fd/4`），每一代另有自己的回环监听（`fd/5`，健康检查只拨它）和自己的管理套接字（0600，在代际目录里）。子进程崩溃按 1 秒起翻倍、封顶 5 分钟的退避重启，永不放弃；新的一代就绪后放置循环把上次通过的配置重新加载（触发是监督者报告的代号）。控制服务一停，子进程随之结束（Pdeathsig 加控制服务 unit 的 `KillMode=control-group`）：控制服务每次重启都会断开在途连接，这是接受的代价。升级网关程序是零停机的：替换程序文件后监督者在旧的一代旁边起新的一代，控制服务把上次通过的配置加载进去并健康检查，通过后才切换，旧的一代停止接受新连接、在 `gateway.grace_seconds` 内做完在途请求后退出；新的一代不合格就停掉它，旧的一代照常服务。网关程序本身是 AirCreach 的内部实现：网关模块开启时 `admin install` 按本机架构下载钉住摘要的构建、核对后原子装进 root 专属目录 `<root>/.airctl/programs`，用户不需要另装（离线用 `--gateway-source` 或 `--gateway-program`，modules.md §7.8）。主机代理只落位证书文件（`system.cert.place` / `system.cert.prune`），不认识网关程序（archtest `no-caddy`）。
+- 职责：网关程序是控制服务的子进程（`control/adapter/procsup` 监督，`control/adapter/caddy` 给出每一代的命令并驱动它，`cmd/airctl` 把两者组合成 `control/port.GatewayProcess`）。systemd 只启动控制服务；公网 HTTP/HTTPS 两个监听（地址与端口由主机代理配置 `web.gateway_listen` 决定，可以是 `:80`/`:443`，也可以是 `:8080`/`:320` 之类，`admin install --gateway-http/--gateway-https` 可直接指定）由默认的 `airctl-http.socket`、`airctl-https.socket` 绑定（`admin install` 写入，unit 名可被 `units.gateway_http` / `units.gateway_https` 覆盖），控制服务把这两个描述符原样传给子进程（Caddy `bind fd/3`、`fd/4`），每一代另有自己的回环监听（`fd/5`，健康检查只拨它）和自己的管理套接字（0600，在代际目录里）。子进程崩溃按 1 秒起翻倍、封顶 5 分钟的退避重启，永不放弃；新的一代就绪后放置循环把上次通过的配置重新加载（触发是监督者报告的代号）。控制服务一停，子进程随之结束（Pdeathsig 加控制服务 unit 的 `KillMode=control-group`）：控制服务每次重启都会断开在途连接，这是接受的代价。升级网关程序是零停机的：替换程序文件后监督者在旧的一代旁边起新的一代，控制服务把上次通过的配置加载进去并健康检查，通过后才切换，旧的一代停止接受新连接、在 `gateway.grace_seconds` 内做完在途请求后退出；新的一代不合格就停掉它，旧的一代照常服务。网关程序本身是 AirCreach 的内部实现：网关模块开启时 `admin install` 按本机架构下载钉住摘要的构建、核对后原子装进 root 专属目录 `<root>/.airctl/programs`，用户不需要另装（离线用 `--gateway-source` 或 `--gateway-program`，modules.md §7.8）。主机代理只落位证书文件（`system.cert.place` / `system.cert.prune`），不认识网关程序（archtest `no-caddy`）。
 - 沙箱：子进程经 `airctl sandbox-exec` 进入 Landlock（`internal/sandbox`）：只能执行网关程序、只读系统证书与解析文件和落位根目录、只写本代目录、不能自己绑定 TCP 端口；内核不支持 Landlock 时拒绝启动（fail closed），不会不受限地运行。程序路径由 `trustpath.Check` 核对整条链只归 root。
 - 私钥：主机代理封存，落位时自己解封，明文只写到控制服务运行目录（tmpfs）下的落位根目录（`placement.root`，默认 `/run/airctl-ctl/certs`；0700，文件 0600，属控制服务账号），从不经过内部通道、从不落持久盘。
 - 威胁模型：被攻破的控制服务本来就掌握网关管理接口，能让网关加载任意配置，包括读取落位根目录下的私钥文件；主机代理不再兜底这一层（不再检查站点配置）。接受这一残余风险，在控制服务侧收紧：适配器的 `Load` 只加载自己从结构化 `gateway.Config` 渲染的配置，不接受外部配置字节；站点模型没有 `root`、`file_server` 这类能指向任意目录的指令；渲染文本和 `/adapt` 返回的 JSON 里，引用落位根目录的只能是已落位文件的 `tls` 用法，其余一律拒绝。主机代理守住的是：明文私钥不离开本机进程边界、只写到配置的落位根目录下、属主与权限由它自己的配置决定。

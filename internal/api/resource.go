@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 )
 
@@ -57,7 +58,7 @@ func (s Spec) Params(op Op, resource string) (any, error) {
 		return params, nil
 	}
 	if s.Resource.Field == "" {
-		return nil, Errorf(CodeInvalid, "%s names no resource", op)
+		return nil, ErrorText(CodeInvalid, Detail("err.detail.host.no_resource", "op", string(op)), fmt.Sprintf("%s names no resource", op))
 	}
 	path := strings.Split(s.Resource.Field, ".")
 	var v any = resource
@@ -66,7 +67,7 @@ func (s Spec) Params(op Op, resource string) (any, error) {
 	}
 	b, _ := json.Marshal(v)
 	if err := json.Unmarshal(b, params); err != nil {
-		return nil, Errorf(CodeInvalid, "%s: resource %q: %v", op, resource, err)
+		return nil, ErrorText(CodeInvalid, Detail("err.detail.host.bad_resource", "op", string(op), "resource", resource), fmt.Sprintf("%s: resource %q: %v", op, resource, err))
 	}
 	return params, nil
 }

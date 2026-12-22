@@ -29,10 +29,10 @@ func (r *Runtimes) Intents() []api.Intent { return []api.Intent{api.IntentRuntim
 // Check is the static floor: a runtime name, no expect, no payload.
 func (r *Runtimes) Check(s api.Step) error {
 	if !runtimeName.MatchString(s.Target) {
-		return fmt.Errorf("invalid runtime %q", s.Target)
+		return fault.User(fault.Invalid, "err.detail.plan.invalid_runtime", map[string]string{"runtime": s.Target}, "invalid runtime %q", s.Target)
 	}
 	if s.Expect != "" || len(s.Payload) > 0 {
-		return fmt.Errorf("a runtime step carries no expect and no payload")
+		return fault.User(fault.Invalid, "err.detail.plan.runtime_step_empty", nil, "a runtime step carries no expect and no payload")
 	}
 	return nil
 }
@@ -44,7 +44,7 @@ func (r *Runtimes) starter(kind spi.RuntimeKind) (spi.Backend, spi.Starter, erro
 	}
 	st, ok := b.(spi.Starter)
 	if !ok {
-		return nil, nil, fault.New(fault.Unsupported, "the %s runtime cannot be started by AirCreach", kind)
+		return nil, nil, fault.User(fault.Unsupported, "err.detail.plan.runtime_started_aircreach", map[string]string{"value": fmt.Sprint(kind)}, "the %s runtime cannot be started by AirCreach", kind)
 	}
 	return b, st, nil
 }
@@ -61,7 +61,7 @@ func (r *Runtimes) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machi
 		return nil, nil
 	case spi.RuntimeStopped:
 	default:
-		return nil, fault.New(fault.Unsupported, "the %s runtime is %s (%s); only a stopped runtime can be started", kind, p.State, p.Reason)
+		return nil, fault.User(fault.Unsupported, "err.detail.plan.runtime_stopped_runtime_started", map[string]string{"value": string(kind), "state": p.State}, "the %s runtime is %s (%s); only a stopped runtime can be started", kind, p.State, p.Reason.Key)
 	}
 	if err := op.Undo(ctx, journal.NewStep(undoRuntimeStop, kind)); err != nil {
 		return nil, err
@@ -70,7 +70,7 @@ func (r *Runtimes) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machi
 		return nil, err
 	}
 	if p := b.Probe(ctx); p.State != spi.RuntimeReady {
-		return nil, fault.New(fault.ServiceFailed, "the %s runtime is %s after start: %s", kind, p.State, p.Reason)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.plan.runtime_start", map[string]string{"value": string(kind), "state": p.State}, "the %s runtime is %s after start: %s", kind, p.State, p.Reason.Key)
 	}
 	return nil, nil
 }

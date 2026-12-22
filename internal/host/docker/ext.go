@@ -70,7 +70,7 @@ var Signals = []string{"KILL", "TERM", "INT", "HUP", "QUIT", "USR1", "USR2"}
 // container's state now.
 func describeExt(o spi.Observation) map[string]spi.Support {
 	yes := spi.Support{OK: true}
-	no := func(why string) spi.Support { return spi.Support{Reason: why} }
+	no := func(key string, kv ...string) spi.Support { return spi.Support{Reason: spi.Key(key, kv...)} }
 	out := map[string]spi.Support{}
 	n := o.Native.Docker
 	if !o.Present || n == nil {
@@ -79,31 +79,32 @@ func describeExt(o spi.Observation) map[string]spi.Support {
 		}
 		out[extCreate] = yes
 		if o.Replaced != "" {
-			out[extCreate] = no("another container has the name")
+			out[extCreate] = no("err.detail.docker.name_taken")
 		}
 		return out
 	}
-	when := func(why string, ok bool) spi.Support {
+	when := func(s spi.Support, ok bool) spi.Support {
 		if ok {
 			return yes
 		}
-		return no(why)
+		return s
 	}
 	st := n.Status
-	out[extPause] = when(notStatus+st, st == "running")
-	out[extUnpause] = when(notStatus+st, st == "paused")
-	out[extKill] = when(notStatus+st, slices.Contains([]string{"running", "paused", "restarting"}, st))
-	out[extTop] = when("the container is not running", st == "running")
+	blocked := no(notStatus, "status", st)
+	out[extPause] = when(blocked, st == "running")
+	out[extUnpause] = when(blocked, st == "paused")
+	out[extKill] = when(blocked, slices.Contains([]string{"running", "paused", "restarting"}, st))
+	out[extTop] = when(no("err.detail.docker.container_not_running"), st == "running")
 	out[extLogsExport] = yes
-	out[extLogsClear] = when("the container logs to "+n.LogDriver+", not a json-file AirCreach can clear", n.LogDriver == "json-file")
-	out[extRemove] = when(notStatus+st, st != "removing")
+	out[extLogsClear] = when(no("err.detail.docker.logs_not_json_file", "driver", n.LogDriver), n.LogDriver == "json-file")
+	out[extRemove] = when(blocked, st != "removing")
 	out[extPurge] = out[extRemove]
-	out[extRecreate] = when(notStatus+st, st != "removing" && st != "dead")
-	out[extCreate] = no("the container exists")
-	out[extNetworkConnect] = when(notStatus+st, st != "removing" && st != "dead")
+	out[extRecreate] = when(blocked, st != "removing" && st != "dead")
+	out[extCreate] = no("err.detail.docker.container_exists")
+	out[extNetworkConnect] = when(blocked, st != "removing" && st != "dead")
 	out[extNetworkDisconnect] = out[extNetworkConnect]
-	out[extExec] = when("the container is not running", st == "running")
-	out[extBackup] = when(notStatus+st, st != "removing" && st != "dead")
+	out[extExec] = when(no("err.detail.docker.container_not_running"), st == "running")
+	out[extBackup] = when(blocked, st != "removing" && st != "dead")
 	out[extRestore] = out[extBackup]
 	out[extBackups] = yes
 	out[extImageCheck] = yes
@@ -113,11 +114,11 @@ func describeExt(o spi.Observation) map[string]spi.Support {
 // object is the container of an object-scope extension.
 func object(r *spi.Ref, name string) (spi.DockerRef, error) {
 	if r == nil {
-		return spi.DockerRef{}, fault.New(fault.Invalid, "docker extension %s acts on a container", name)
+		return spi.DockerRef{}, fault.User(fault.Invalid, "err.detail.docker.extension_acts_on_a_container", map[string]string{"extension": fmt.Sprint(name)}, "docker extension %s acts on a container", name)
 	}
 	if name == extCreate {
 		if r.Kind != spi.RuntimeDocker || r.Docker == nil || validate.ContainerName(r.Docker.Name) != nil {
-			return spi.DockerRef{}, fault.New(fault.Invalid, "not a docker container reference")
+			return spi.DockerRef{}, fault.User(fault.Invalid, "err.detail.docker.not_a_docker_container_reference", nil, "not a docker container reference")
 		}
 		return *r.Docker, nil
 	}
@@ -131,7 +132,7 @@ func decode(params []byte, v any) error {
 	d := json.NewDecoder(bytes.NewReader(params))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
-		return fault.New(fault.Invalid, "extension params: %v", err)
+		return fault.User(fault.Invalid, "err.detail.docker.extension_params", nil, "extension params: %v", err)
 	}
 	return nil
 }
@@ -199,7 +200,7 @@ func (b *Backend) ExtRead(ctx context.Context, r *spi.Ref, name string, params [
 }
 
 func unknown(name string) error {
-	return fault.New(fault.Unsupported, "docker has no extension read or write %q", name)
+	return fault.User(fault.Unsupported, "err.detail.docker.docker_extension_read_write", map[string]string{"write": fmt.Sprint(name)}, "docker has no extension read or write %q", name)
 }
 
 // printable drops control characters but the tab.
@@ -341,7 +342,7 @@ func (b *Backend) ExtUndoOf(ctx context.Context, r *spi.Ref, name string, params
 			}
 			done()
 			if p.Create.Image != head.Image {
-				return nil, fault.New(fault.Conflict, "archive %s was made from image %s; create uses %s", p.Archive, head.Image, p.Create.Image)
+				return nil, fault.User(fault.Conflict, "err.detail.docker.archive_made_image_create_uses", map[string]string{"archive": fmt.Sprint(p.Archive), "image": fmt.Sprint(head.Image), "uses": fmt.Sprint(p.Create.Image)}, "archive %s was made from image %s; create uses %s", p.Archive, head.Image, p.Create.Image)
 			}
 			return nil, nil
 		}
@@ -371,7 +372,7 @@ func (b *Backend) ExtUndoOf(ctx context.Context, r *spi.Ref, name string, params
 			return nil, err
 		}
 		if err := b.api().get(ctx, imagePath(p.Tag, "/json"), 4<<20, &struct{}{}); err == nil {
-			return nil, fault.New(fault.Conflict, "image %s exists already", p.Tag)
+			return nil, fault.User(fault.Conflict, "err.detail.docker.image_exists_already", map[string]string{"image": fmt.Sprint(p.Tag)}, "image %s exists already", p.Tag)
 		} else if !errors.Is(err, fault.NotFound) {
 			return nil, err
 		}
@@ -459,7 +460,7 @@ func (b *Backend) ExtAct(ctx context.Context, r *spi.Ref, name string, params []
 func checkImages(refs ...string) error {
 	for _, ref := range refs {
 		if err := validate.ImageRef(ref); err != nil {
-			return fault.New(fault.Invalid, "%v", err)
+			return err
 		}
 	}
 	return nil
@@ -495,7 +496,7 @@ func (b *Backend) actObject(ctx context.Context, c spi.DockerRef, name string, p
 			p.Signal = "KILL"
 		}
 		if !slices.Contains(Signals, p.Signal) {
-			return nil, fault.New(fault.Invalid, "signal %q is not one of %s", p.Signal, strings.Join(Signals, ", "))
+			return nil, fault.User(fault.Invalid, "err.detail.docker.signal_is_not_one_of", map[string]string{"signal": fmt.Sprint(p.Signal), "value": fmt.Sprint(strings.Join(Signals, ", "))}, "signal %q is not one of %s", p.Signal, strings.Join(Signals, ", "))
 		}
 		return nil, e.post(ctx, idPath(c.ID, "/kill?signal="+p.Signal))
 	case extLogsClear:
@@ -528,7 +529,7 @@ func (b *Backend) actObject(ctx context.Context, c spi.DockerRef, name string, p
 			return nil, err
 		}
 		if p.Container != c.Name {
-			return nil, fault.New(fault.Invalid, "create names container %s, the service is container %s", p.Container, c.Name)
+			return nil, fault.User(fault.Invalid, "err.detail.docker.create_names_container_service_container", map[string]string{"container": fmt.Sprint(p.Container), "service": fmt.Sprint(c.Name)}, "create names container %s, the service is container %s", p.Container, c.Name)
 		}
 		return b.create(ctx, p)
 	}
@@ -547,7 +548,7 @@ func (b *Backend) clearLog(ctx context.Context, id string) error {
 		return err
 	}
 	if a.HostConfig.LogConfig.Type != "json-file" {
-		return fault.New(fault.Unsupported, "the container logs to %s, not a json-file AirCreach can clear", a.HostConfig.LogConfig.Type)
+		return fault.User(fault.Unsupported, "err.detail.docker.container_logs_json_file_aircreach_clear", map[string]string{"value": fmt.Sprint(a.HostConfig.LogConfig.Type)}, "the container logs to %s, not a json-file AirCreach can clear", a.HostConfig.LogConfig.Type)
 	}
 	var info struct{ DockerRootDir string }
 	if err := b.api().get(ctx, "/info", 1<<20, &info); err != nil {
@@ -555,10 +556,10 @@ func (b *Backend) clearLog(ctx context.Context, id string) error {
 	}
 	want := filepath.Join(info.DockerRootDir, "containers", id, id+"-json.log")
 	if info.DockerRootDir == "" || !filepath.IsAbs(want) || a.LogPath != want {
-		return fault.New(fault.SafetyCheck, "the container's log is at %q, not at %q", a.LogPath, want)
+		return fault.User(fault.SafetyCheck, "err.detail.docker.container_s_log", map[string]string{"path": fmt.Sprint(a.LogPath), "want": want}, "the container's log is at %q, not at %q", a.LogPath, want)
 	}
 	if err := os.Truncate(want, 0); err != nil {
-		return fault.New(fault.ServiceFailed, "clearing the container's log: %v", err)
+		return fault.User(fault.ServiceFailed, "err.detail.docker.clearing_the_container_s_log", nil, "clearing the container's log: %v", err)
 	}
 	return nil
 }
@@ -614,7 +615,7 @@ func (b *Backend) ExtUndo(ctx context.Context, r *spi.Ref, name string, undo []b
 			return err
 		}
 		if a.Config.Labels[LabelService] != u.Service || u.Service == "" {
-			return fault.New(fault.SafetyCheck, "container %s is not the one AirCreach created for service %s; it stays", u.Name, u.Service)
+			return fault.User(fault.SafetyCheck, "err.detail.docker.container_one_aircreach_created_service_stays", map[string]string{"container": fmt.Sprint(u.Name), "service": fmt.Sprint(u.Service)}, "container %s is not the one AirCreach created for service %s; it stays", u.Name, u.Service)
 		}
 		return e.call(ctx, http.MethodDelete, idPath(a.ID, "?force=true&v=true"), nil, nil, ActTimeout, 64<<10, nil)
 	case extNetworkCreate, extVolumeCreate, extNetworkConnect, extNetworkDisconnect:
@@ -722,7 +723,7 @@ func (b *Backend) ExtLong(ctx context.Context, name string, params, secret []byt
 	if secret != nil {
 		user, pass, ok := strings.Cut(string(secret), ":")
 		if !ok || user == "" {
-			return fault.New(fault.Invalid, "the registry credential is not user:password")
+			return fault.User(fault.Invalid, "err.detail.docker.registry_credential_user_password", nil, "the registry credential is not user:password")
 		}
 		js, _ := json.Marshal(map[string]string{"username": user, "password": pass, "serveraddress": registry(p.Image)})
 		h = http.Header{"X-Registry-Auth": {base64.URLEncoding.EncodeToString(js)}}
@@ -743,10 +744,10 @@ func (b *Backend) ExtLong(ctx context.Context, name string, params, secret []byt
 		if err := d.Decode(&m); errors.Is(err, io.EOF) {
 			return nil
 		} else if err != nil {
-			return fault.New(fault.ServiceFailed, "docker engine: reading the pull's progress: %v", err)
+			return fault.User(fault.ServiceFailed, "err.detail.docker.docker_engine_reading_pull_s_progress", nil, "docker engine: reading the pull's progress: %v", err)
 		}
 		if m.Error != "" {
-			return fault.New(fault.ServiceFailed, "docker engine: pull %s: %s", p.Image, printable(m.Error))
+			return fault.User(fault.ServiceFailed, "err.detail.docker.engine_pull", map[string]string{"pull": fmt.Sprint(p.Image), "value": fmt.Sprint(printable(m.Error))}, "docker engine: pull %s: %s", p.Image, printable(m.Error))
 		}
 		line := strings.TrimSpace(strings.Join(slices.DeleteFunc([]string{m.ID, m.Status, m.Progress}, func(s string) bool { return s == "" }), " "))
 		progress(printable(line))
@@ -799,7 +800,7 @@ type mountSpec struct {
 func (b *Backend) present(ctx context.Context, image string) error {
 	err := b.api().get(ctx, imagePath(image, "/json"), 4<<20, &struct{}{})
 	if errors.Is(err, fault.NotFound) {
-		return fault.New(fault.Invalid, "image %s is not on this host; pull it first (runtime.ext.docker.image.pull)", image)
+		return fault.User(fault.Invalid, "err.detail.docker.image_host_pull_first_runtime_ext", map[string]string{"image": fmt.Sprint(image)}, "image %s is not on this host; pull it first (runtime.ext.docker.image.pull)", image)
 	}
 	return err
 }
@@ -809,7 +810,7 @@ func (b *Backend) free(ctx context.Context, name string) error {
 	_, err := b.inspect(ctx, name)
 	switch {
 	case err == nil:
-		return fault.New(fault.Conflict, "a container named %s exists", name)
+		return fault.User(fault.Conflict, "err.detail.docker.container_named_exists", map[string]string{"named": fmt.Sprint(name)}, "a container named %s exists", name)
 	case errors.Is(err, fault.NotFound):
 		return nil
 	}
@@ -823,7 +824,7 @@ func (b *Backend) create(ctx context.Context, p createParams) (*spi.Ref, error) 
 		return nil, err
 	}
 	if p.Labels[LabelService] == "" {
-		return nil, fault.New(fault.Invalid, "a managed container carries the label %s", LabelService)
+		return nil, fault.User(fault.Invalid, "err.detail.docker.managed_container_carries_label", map[string]string{"label": fmt.Sprint(LabelService)}, "a managed container carries the label %s", LabelService)
 	}
 	if err := b.present(ctx, p.Image); err != nil {
 		return nil, err
@@ -839,17 +840,17 @@ func (b *Backend) create(ctx context.Context, p createParams) (*spi.Ref, error) 
 	}
 	for k := range p.Labels {
 		if strings.HasPrefix(k, "com.docker.compose.") {
-			return nil, fault.New(fault.SafetyCheck, "label %s is reserved for compose", k)
+			return nil, fault.User(fault.SafetyCheck, "err.detail.docker.label_is_reserved_for_compose", map[string]string{"label": fmt.Sprint(k)}, "label %s is reserved for compose", k)
 		}
 	}
 	mounts := []map[string]any{}
 	for _, m := range p.Mounts {
 		if m.Type == "bind" {
 			if !filepath.IsAbs(m.Source) || filepath.Clean(m.Source) != m.Source {
-				return nil, fault.New(fault.Invalid, "a bind's source is a clean absolute path")
+				return nil, fault.User(fault.Invalid, "err.detail.docker.bind_s_source_clean_absolute_path", nil, "a bind's source is a clean absolute path")
 			}
 			if isForbiddenHostPath(m.Source) {
-				return nil, fault.New(fault.SafetyCheck, "bind source %s is forbidden by the host safety floor", m.Source)
+				return nil, fault.User(fault.SafetyCheck, "err.detail.docker.bind_source_forbidden_host_safety_floor", map[string]string{"source": fmt.Sprint(m.Source)}, "bind source %s is forbidden by the host safety floor", m.Source)
 			}
 		}
 		mounts = append(mounts, map[string]any{"Type": m.Type, "Source": m.Source, "Target": m.Target, "ReadOnly": m.ReadOnly})
@@ -888,7 +889,7 @@ func (b *Backend) startChecked(ctx context.Context, id string) error {
 		return err
 	}
 	if a.State.Status != "running" {
-		return fault.New(fault.ServiceFailed, "the container is %s after its start (exit code %d)", a.State.Status, a.State.ExitCode)
+		return fault.User(fault.ServiceFailed, "err.detail.docker.container_start_exit_code", map[string]string{"value": fmt.Sprint(a.State.Status), "code": fmt.Sprint(a.State.ExitCode)}, "the container is %s after its start (exit code %d)", a.State.Status, a.State.ExitCode)
 	}
 	return nil
 }
@@ -931,7 +932,7 @@ func (b *Backend) recreate(ctx context.Context, c spi.DockerRef, image string) (
 	}
 	for _, n := range []string{c.Name + newSuffix, c.Name + oldSuffix} {
 		if err := b.free(ctx, n); err != nil {
-			return nil, fault.New(fault.Conflict, "%v: left by an interrupted recreate; remove it first", err)
+			return nil, fault.User(fault.Conflict, "err.detail.docker.left_interrupted_recreate_remove_first", nil, "%v: left by an interrupted recreate; remove it first", err)
 		}
 	}
 	cfg := old.Config

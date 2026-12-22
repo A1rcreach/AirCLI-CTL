@@ -102,12 +102,12 @@ func (f *fakeSession) dispatch(ctx context.Context, c module.Caller, _ string, r
 	f.reqs, f.callers = append(f.reqs, req), append(f.callers, c)
 	f.mu.Unlock()
 	if req.Op == api.OpSessionInput {
-		send(api.Response{ID: req.ID, Error: api.Errorf(api.CodeDenied, "outside a session")})
+		send(api.Response{ID: req.ID, Error: api.ErrorText(api.CodeDenied, api.Detail("err.detail.identity.outside_session", "op", ""), "outside a session")})
 		return
 	}
 	next := module.InboundOf(ctx)
 	if next == nil {
-		send(api.Response{ID: req.ID, Error: api.Errorf(api.CodeInvalid, "no inbound")})
+		send(api.Response{ID: req.ID, Error: api.ErrorText(api.CodeInvalid, api.Detail("err.detail.http.no_inbound"), "no inbound")})
 		return
 	}
 	for {
@@ -235,7 +235,7 @@ func TestSessionChannelSignedOut(t *testing.T) {
 	valid.Store(true)
 	check := func(ctx context.Context, token, delegate, via string) (module.Caller, error) {
 		if !valid.Load() {
-			return module.Caller{}, api.Errorf(api.CodeDenied, "the session is not valid")
+			return module.Caller{}, api.ErrorText(api.CodeDenied, api.Detail("err.detail.identity.session_invalid"), "the session is not valid")
 		}
 		return bearer(ctx, token, delegate, via)
 	}

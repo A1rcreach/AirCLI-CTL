@@ -2,7 +2,6 @@ package cli
 
 import (
 	"encoding/json"
-	"fmt"
 	"io"
 	"os"
 	"os/signal"
@@ -27,9 +26,9 @@ func (e *env) execCmd(d api.ExtDescriptor, use string) *cobra.Command {
 		Args: cobra.MinimumNArgs(2),
 		RunE: func(cmd *cobra.Command, a []string) error {
 			if at := cmd.ArgsLenAtDash(); at != -1 && at != 1 {
-				return usagef("usage: service ext docker exec NAME -- CMD [ARG...]")
+				return usagek("cli.usage.exec", nil)
 			}
-			if err := e.confirm(fmt.Sprintf("exec %s in service %s?", strings.Join(a[1:], " "), a[0])); err != nil {
+			if err := e.confirm("cli.confirm.exec", map[string]string{"command": strings.Join(a[1:], " "), "name": a[0]}); err != nil {
 				return err
 			}
 			return e.exec(d.Op(), a[0], a[1:], user, !plain)

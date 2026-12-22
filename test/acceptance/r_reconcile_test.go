@@ -212,7 +212,7 @@ func TestR_2_RunAsDriftOnlyReported(t *testing.T) {
 		t.Fatal(err)
 	}
 	stays(t, "auto must not start a unit with identity drift", func() bool { a, _ := unitState(t, "r2.service"); return a == "inactive" })
-	if d := driftOf(planOf(t, "adm1", "r2"), "r2")["state"]; d.Blocked == "" || d.Permit != "report" {
+	if d := driftOf(planOf(t, "adm1", "r2"), "r2")["state"]; d.Blocked.Key == "" || d.Permit != "report" {
 		t.Fatalf("start not blocked: %+v", d)
 	}
 }

@@ -19,6 +19,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	nodemod "github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/mux"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
@@ -110,11 +111,11 @@ func (s *NodeSession) handle(ctx context.Context, raw net.Conn) {
 		}
 		var req api.Request
 		if err := json.Unmarshal(rawFrame, &req); err != nil {
-			_ = api.WriteFrame(tc, api.Response{Error: api.Errorf(api.CodeInvalid, "bad request")})
+			_ = api.WriteFrame(tc, api.Response{Error: api.ErrorText(api.CodeInvalid, api.Detail("err.detail.node.bad_request"), "bad request")})
 			return
 		}
 		if req.Op != api.OpNodeJoin {
-			_ = api.WriteFrame(tc, api.Response{ID: req.ID, Error: api.Errorf(api.CodeDenied, "client certificate required")})
+			_ = api.WriteFrame(tc, api.Response{ID: req.ID, Error: api.ErrorText(api.CodeDenied, api.Detail("err.detail.node.client_cert_required"), "client certificate required")})
 			return
 		}
 		_ = api.WriteFrame(tc, s.dispatch(ctx, "", req))
@@ -192,7 +193,7 @@ func (s *NodeSession) handleControlStream(ctx context.Context, nodeID string, le
 		}
 		var req api.Request
 		if err := json.Unmarshal(rawFrame, &req); err != nil {
-			_ = api.WriteFrame(st, api.Response{Error: api.Errorf(api.CodeInvalid, "bad request")})
+			_ = api.WriteFrame(st, api.Response{Error: api.ErrorText(api.CodeInvalid, api.Detail("err.detail.node.bad_request"), "bad request")})
 			continue
 		}
 		var res api.Response
@@ -258,7 +259,7 @@ func (s *NodeSession) dispatch(ctx context.Context, nodeID string, req api.Reque
 	switch req.Op {
 	case api.OpNodeJoin:
 		if nodeID != "" {
-			return api.Response{ID: req.ID, Error: api.Errorf(api.CodeDenied, "join is bootstrap only")}
+			return api.Response{ID: req.ID, Error: api.ErrorText(api.CodeDenied, api.Detail("err.detail.node.join_bootstrap"), "join is bootstrap only")}
 		}
 		var p api.NodeJoinParams
 		if err := api.DecodeStrict(req.Params, &p); err != nil {
@@ -272,7 +273,7 @@ func (s *NodeSession) dispatch(ctx context.Context, nodeID string, req api.Reque
 		return api.Response{ID: req.ID, OK: true, Result: b}
 	default:
 		if nodeID == "" {
-			return api.Response{ID: req.ID, Error: api.Errorf(api.CodeDenied, "client certificate required")}
+			return api.Response{ID: req.ID, Error: api.ErrorText(api.CodeDenied, api.Detail("err.detail.node.client_cert_required"), "client certificate required")}
 		}
 		params, err := newParams(req.Op, req.Params)
 		if err != nil {
@@ -305,7 +306,7 @@ func newParams(op api.Op, raw json.RawMessage) (any, error) {
 		var p api.NodeWorkReportParams
 		return &p, api.DecodeStrict(raw, &p)
 	default:
-		return nil, api.Errorf(api.CodeDenied, "unsupported session op %s", op)
+		return nil, api.ErrorText(api.CodeDenied, api.Detail("err.detail.node.unsupported_session_op", "op", fmt.Sprint(op)), fmt.Sprintf("unsupported session op %s", op))
 	}
 }
 
@@ -327,7 +328,7 @@ func hubTLSConfig(caPEM, certPEM, keyPEM string) (*tls.Config, error) {
 	}
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM([]byte(caPEM)) {
-		return nil, fmt.Errorf("bad ca pem")
+		return nil, fault.User(fault.Invalid, "err.detail.node.bad_ca_pem", nil, "bad ca pem")
 	}
 	return &tls.Config{
 		Certificates: []tls.Certificate{cert},
@@ -343,7 +344,7 @@ func hubTLSConfig(caPEM, certPEM, keyPEM string) (*tls.Config, error) {
 func DialNodeMux(ctx context.Context, endpoint, caPEM, certPEM, keyPEM string, nextID func() string) (*MuxSessionPeer, error) {
 	pool := x509.NewCertPool()
 	if !pool.AppendCertsFromPEM([]byte(caPEM)) {
-		return nil, fmt.Errorf("bad ca pem")
+		return nil, fault.User(fault.Invalid, "err.detail.node.bad_ca_pem", nil, "bad ca pem")
 	}
 	cert, err := tls.X509KeyPair([]byte(certPEM), []byte(keyPEM))
 	if err != nil {
@@ -552,7 +553,7 @@ func BootstrapJoin(ctx context.Context, endpoint, caFingerprint string, p api.No
 // verifies the leaf against the pinned CA.
 func pinHubCAConfig(expectedFP string) (*tls.Config, error) {
 	if expectedFP == "" {
-		return nil, fmt.Errorf("ca fingerprint required")
+		return nil, fault.User(fault.Invalid, "err.detail.node.ca_fingerprint_required", nil, "ca fingerprint required")
 	}
 	return &tls.Config{
 		MinVersion:         tls.VersionTLS13,
@@ -560,7 +561,7 @@ func pinHubCAConfig(expectedFP string) (*tls.Config, error) {
 		InsecureSkipVerify: true, // pin hook only; VerifyPeerCertificate enforces expectedFP
 		VerifyPeerCertificate: func(rawCerts [][]byte, _ [][]*x509.Certificate) error {
 			if len(rawCerts) == 0 {
-				return fmt.Errorf("hub presented no certificate")
+				return fault.User(fault.Invalid, "err.detail.node.hub_no_certificate", nil, "hub presented no certificate")
 			}
 			var pinned *x509.Certificate
 			for _, der := range rawCerts {
@@ -575,7 +576,7 @@ func pinHubCAConfig(expectedFP string) (*tls.Config, error) {
 				break
 			}
 			if pinned == nil {
-				return fmt.Errorf("hub CA fingerprint mismatch")
+				return fault.User(fault.Denied, "err.detail.node.hub_ca_fingerprint_mismatch", nil, "hub CA fingerprint mismatch")
 			}
 			leaf, err := x509.ParseCertificate(rawCerts[0])
 			if err != nil {
@@ -624,7 +625,7 @@ func ParseNodeCN(cert *x509.Certificate) string {
 func PEMCertificate(pemBytes string) (*x509.Certificate, error) {
 	block, _ := pem.Decode([]byte(pemBytes))
 	if block == nil {
-		return nil, fmt.Errorf("bad pem")
+		return nil, fault.User(fault.Invalid, "err.detail.node.bad_pem", nil, "bad pem")
 	}
 	return x509.ParseCertificate(block.Bytes)
 }

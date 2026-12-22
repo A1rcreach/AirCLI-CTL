@@ -57,11 +57,11 @@ func (m *Module) loadRemapsSidecar(ctx context.Context, service, archive string)
 		return empty, nil
 	}
 	if int64(len(raw)) < size {
-		return empty, fault.New(fault.Internal, "remaps sidecar larger than one chunk")
+		return empty, fault.User(fault.Internal, "err.detail.service.remaps_sidecar_larger_than_one_chunk", nil, "remaps sidecar larger than one chunk")
 	}
 	var side dn.RemapsSidecar
 	if err := json.Unmarshal(raw, &side); err != nil {
-		return empty, fault.New(fault.Invalid, "remaps sidecar: %v", err)
+		return empty, fault.User(fault.Invalid, "err.detail.service.remaps_sidecar", nil, "remaps sidecar: %v", err)
 	}
 	return remapsSidecarInfo{
 		JobID: side.JobID, ContentSHA256: side.ContentSHA256,
@@ -88,7 +88,7 @@ func (m *Module) applyRemapsToRecord(c *module.Call, rec svc.Record, remaps []ap
 	next := rec
 	spec := next.Spec
 	if err := svc.ApplyRestoreRemaps(&spec, apiRemapsToDomain(remaps)); err != nil {
-		return rec, fault.New(fault.Invalid, "%s", err.Error())
+		return rec, err
 	}
 	others, err := m.List(c.Ctx)
 	if err != nil {
@@ -100,13 +100,13 @@ func (m *Module) applyRemapsToRecord(c *module.Call, rec svc.Record, remaps []ap
 	}
 	for _, r := range remaps {
 		if r.PortTo != 0 {
-			if msg := svc.RemapPortConflict(specs, rec.Name(), r.PortTo); msg != "" {
-				return rec, fault.New(fault.Conflict, "%s", msg)
+			if err := svc.RemapPortConflict(specs, rec.Name(), r.PortTo); err != nil {
+				return rec, err
 			}
 		}
 		if r.PathTo != "" {
-			if msg := svc.RemapPathConflict(specs, rec.Name(), r.PathTo); msg != "" {
-				return rec, fault.New(fault.Conflict, "%s", msg)
+			if err := svc.RemapPathConflict(specs, rec.Name(), r.PathTo); err != nil {
+				return rec, err
 			}
 		}
 	}

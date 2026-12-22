@@ -140,7 +140,7 @@ func (c *Client) exchange(env Envelope, op api.Op, params any, source func() (ap
 		}
 		if !resp.OK {
 			if resp.Error == nil {
-				return api.Errorf(api.CodeInternal, "malformed error response")
+				return api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "malformed error response")
 			}
 			if resp.RequestID != "" {
 				// the id finds the request in the audit chain and the journal log

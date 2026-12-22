@@ -141,7 +141,7 @@ func (m *Module) redeliverOne(c *module.Call) (any, error) {
 	}
 	i := slices.IndexFunc(rows, func(r port.Redelivery) bool { return r.Service == p.Service && r.Secret == p.Secret })
 	if i < 0 {
-		return nil, fault.New(fault.NotFound, "no re-delivery of secret %s to service %s is queued", p.Secret, p.Service)
+		return nil, fault.User(fault.NotFound, "err.detail.service.re_delivery_secret_service_queued", map[string]string{"secret": fmt.Sprint(p.Secret), "service": fmt.Sprint(p.Service)}, "no re-delivery of secret %s to service %s is queued", p.Secret, p.Service)
 	}
 	r := rows[i]
 	recs, apps, err := m.records(c.Ctx)
@@ -168,7 +168,7 @@ func (m *Module) drop(c *module.Call, r port.Redelivery) (any, error) {
 	if err := m.dequeue(c.Ctx, r); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "service " + r.Service + ": nothing to re-deliver for secret " + r.Secret}, nil
+	return api.OpResult{Text: api.Result("result.service.redeliver_none", "service", r.Service, "secret", r.Secret)}, nil
 }
 
 // dequeue drops a re-delivery that has nothing to do.
@@ -216,5 +216,5 @@ func (m *Module) redeliver(c *module.Call, rec svc.Record, r port.Redelivery) (a
 	if err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "secret " + secret + " re-delivered to service " + rec.Name()}, nil
+	return api.OpResult{Text: api.Result("result.service.redelivered", "secret", secret, "service", rec.Name())}, nil
 }

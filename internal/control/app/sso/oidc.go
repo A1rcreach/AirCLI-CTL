@@ -31,7 +31,7 @@ const (
 
 func (m *Module) requireIssuer() error {
 	if m.Issuer == "" {
-		return fault.New(fault.Unsupported, "oidc issuer is not configured")
+		return fault.User(fault.Unsupported, "err.detail.sso.oidc_issuer_is_not_configured", nil, "oidc issuer is not configured")
 	}
 	return nil
 }
@@ -146,7 +146,7 @@ func (m *Module) currentOIDCKey(ctx context.Context, alg oidc.Alg) (oidc.Key, er
 			return m.openOIDCKey(k)
 		}
 	}
-	return oidc.Key{}, fault.New(fault.Internal, "no active oidc signing key for %s", alg)
+	return oidc.Key{}, fault.User(fault.Internal, "err.detail.sso.no_active_oidc_signing_key_for", map[string]string{"value": fmt.Sprint(alg)}, "no active oidc signing key for %s", alg)
 }
 
 // OIDCDiscovery returns the OpenID Connect discovery document for the isolated SSO provider.
@@ -219,7 +219,7 @@ func (m *Module) OIDCAuthorize(ctx context.Context, sessionToken string, p api.O
 		return api.OIDCAuthorizeResult{}, err
 	}
 	if p.CodeChallengeMethod != "S256" || p.CodeChallenge == "" {
-		return api.OIDCAuthorizeResult{}, fault.New(fault.Invalid, "PKCE S256 code_challenge required")
+		return api.OIDCAuthorizeResult{}, fault.User(fault.Invalid, "err.detail.sso.pkce_s256_code_challenge_required", nil, "PKCE S256 code_challenge required")
 	}
 	var cl port.SSOOIDCClient
 	if err := m.Store.Read(ctx, func(r Repo) error {
@@ -230,7 +230,7 @@ func (m *Module) OIDCAuthorize(ctx context.Context, sessionToken string, p api.O
 		return api.OIDCAuthorizeResult{}, err
 	}
 	if !slices.Contains(cl.RedirectURIs, p.RedirectURI) {
-		return api.OIDCAuthorizeResult{}, fault.New(fault.Invalid, "unregistered redirect_uri")
+		return api.OIDCAuthorizeResult{}, fault.User(fault.Invalid, "err.detail.sso.unregistered_redirect_uri", nil, "unregistered redirect_uri")
 	}
 	rawCode := hex.EncodeToString(m.Env.IDs.Secret(24))
 	rec := port.SSOOIDCCode{
@@ -265,7 +265,7 @@ func (m *Module) OIDCToken(ctx context.Context, p api.OIDCTokenParams) (api.OIDC
 		return api.OIDCTokenResult{}, err
 	}
 	if p.GrantType != oidc.GrantCode {
-		return api.OIDCTokenResult{}, fault.New(fault.Invalid, "only authorization_code grant is supported")
+		return api.OIDCTokenResult{}, fault.User(fault.Invalid, "err.detail.sso.only_authorization_code_grant_is_supported", nil, "only authorization_code grant is supported")
 	}
 	var cl port.SSOOIDCClient
 	if err := m.Store.Read(ctx, func(r Repo) error {
@@ -273,16 +273,16 @@ func (m *Module) OIDCToken(ctx context.Context, p api.OIDCTokenParams) (api.OIDC
 		cl, err = r.SSOOIDCClient(p.ClientID)
 		return err
 	}); err != nil {
-		return api.OIDCTokenResult{}, fault.New(fault.Denied, "invalid client")
+		return api.OIDCTokenResult{}, fault.User(fault.Denied, "err.detail.sso.invalid_client", nil, "invalid client")
 	}
 	if cl.SecretSHA256 != "" {
 		h := sha256hex.Sum([]byte(p.ClientSecret))
 		if subtle.ConstantTimeCompare([]byte(h), []byte(cl.SecretSHA256)) != 1 {
-			return api.OIDCTokenResult{}, fault.New(fault.Denied, "invalid client credentials")
+			return api.OIDCTokenResult{}, fault.User(fault.Denied, "err.detail.sso.invalid_client_credentials", nil, "invalid client credentials")
 		}
 	}
 	if p.Code == "" || p.CodeVerifier == "" {
-		return api.OIDCTokenResult{}, fault.New(fault.Invalid, "code and code_verifier required")
+		return api.OIDCTokenResult{}, fault.User(fault.Invalid, "err.detail.sso.code_and_code_verifier_required", nil, "code and code_verifier required")
 	}
 	var code port.SSOOIDCCode
 	if err := m.Store.Write(ctx, func(r Repo) error {
@@ -290,15 +290,15 @@ func (m *Module) OIDCToken(ctx context.Context, p api.OIDCTokenParams) (api.OIDC
 		code, err = r.TakeSSOOIDCCode(sha256hex.Sum([]byte(p.Code)))
 		return err
 	}); err != nil {
-		return api.OIDCTokenResult{}, fault.New(fault.Denied, "invalid authorization code")
+		return api.OIDCTokenResult{}, fault.User(fault.Denied, "err.detail.sso.invalid_authorization_code", nil, "invalid authorization code")
 	}
 	now := m.now()
 	if code.ExpiresAt <= now || code.Client != cl.ID || code.RedirectURI != p.RedirectURI {
-		return api.OIDCTokenResult{}, fault.New(fault.Denied, "authorization code mismatch or expired")
+		return api.OIDCTokenResult{}, fault.User(fault.Denied, "err.detail.sso.authorization_code_mismatch_or_expired", nil, "authorization code mismatch or expired")
 	}
 	sum := sha256.Sum256([]byte(p.CodeVerifier))
 	if base64.RawURLEncoding.EncodeToString(sum[:]) != code.Challenge {
-		return api.OIDCTokenResult{}, fault.New(fault.Denied, "PKCE verification failed")
+		return api.OIDCTokenResult{}, fault.User(fault.Denied, "err.detail.sso.pkce_verification_failed", nil, "PKCE verification failed")
 	}
 	var acct port.SSORepo
 	_ = acct
@@ -313,7 +313,7 @@ func (m *Module) OIDCToken(ctx context.Context, p api.OIDCTokenParams) (api.OIDC
 			return err
 		}
 		if !ok {
-			return fault.New(fault.Denied, "sso account not found")
+			return fault.User(fault.Denied, "err.detail.identity.missing", map[string]string{"kind": "sso account", "name": ""}, "sso account not found")
 		}
 		user.username, user.displayName, user.email, user.groups, user.disabled = a.Username, a.DisplayName, a.Email, a.Groups, a.Disabled
 		return nil
@@ -321,7 +321,7 @@ func (m *Module) OIDCToken(ctx context.Context, p api.OIDCTokenParams) (api.OIDC
 		return api.OIDCTokenResult{}, err
 	}
 	if user.disabled {
-		return api.OIDCTokenResult{}, fault.New(fault.Denied, "sso account disabled")
+		return api.OIDCTokenResult{}, fault.User(fault.Denied, "err.detail.sso.account_disabled", nil, "sso account disabled")
 	}
 	key, err := m.currentOIDCKey(ctx, oidc.Alg(cl.SignAlg))
 	if err != nil {
@@ -394,11 +394,11 @@ func (m *Module) OIDCUserInfo(ctx context.Context, accessToken string) (api.OIDC
 	}
 	claims, err := verifyJWTMap(accessToken, pubs, m.Issuer, now)
 	if err != nil {
-		return api.OIDCUserInfoResult{}, fault.New(fault.Denied, "%s", err.Error())
+		return api.OIDCUserInfoResult{}, fault.User(fault.Denied, "err.detail.sso.invalid_access_token", nil, "%s", err.Error())
 	}
 	sub, _ := claims["sub"].(string)
 	if sub == "" {
-		return api.OIDCUserInfoResult{}, fault.New(fault.Denied, "missing sub")
+		return api.OIDCUserInfoResult{}, fault.User(fault.Denied, "err.detail.sso.missing_sub", nil, "missing sub")
 	}
 	var out api.OIDCUserInfoResult
 	if err := m.Store.Read(ctx, func(r Repo) error {
@@ -407,7 +407,7 @@ func (m *Module) OIDCUserInfo(ctx context.Context, accessToken string) (api.OIDC
 			return err
 		}
 		if !ok || a.Disabled {
-			return fault.New(fault.Denied, "sso account disabled or missing")
+			return fault.User(fault.Denied, "err.detail.sso.account_disabled_or_missing", nil, "sso account disabled or missing")
 		}
 		out = api.OIDCUserInfoResult{
 			Sub:               a.Username,
@@ -496,19 +496,19 @@ func (m *Module) opOIDCClientCreate(c *module.Call) (any, error) {
 	p := c.Params.(*api.OIDCClientCreateParams)
 	id := strings.TrimSpace(p.ID)
 	if id == "" {
-		return nil, fault.New(fault.Invalid, "client id required")
+		return nil, fault.User(fault.Invalid, "err.detail.sso.client_id_required", nil, "client id required")
 	}
 	alg := oidc.EdDSA
 	if p.SignAlg != "" {
 		parsed, err := oidc.ParseAlg(p.SignAlg)
 		if err != nil {
-			return nil, fault.New(fault.Invalid, "unsupported sign_alg %q", p.SignAlg)
+			return nil, fault.User(fault.Invalid, "err.detail.sso.unsupported_sign_alg", map[string]string{"sign_alg": fmt.Sprint(p.SignAlg)}, "unsupported sign_alg %q", p.SignAlg)
 		}
 		alg = parsed
 	}
 	for _, u := range p.RedirectURIs {
 		if err := oidc.RedirectURI(u); err != nil {
-			return nil, fault.New(fault.Invalid, "%s", err.Error())
+			return nil, err
 		}
 	}
 	var secret, secretHash string
@@ -532,7 +532,7 @@ func (m *Module) opOIDCClientDelete(c *module.Call) (any, error) {
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.DeleteSSOOIDCClient(p.Name) }); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "sso oidc client " + p.Name + " deleted"}, nil
+	return api.OpResult{Text: api.Result("result.sso.oidc_deleted", "name", p.Name)}, nil
 }
 
 func (m *Module) opOIDCKeyList(c *module.Call) (any, error) {
@@ -563,7 +563,7 @@ func (m *Module) opOIDCKeyRotate(c *module.Call) (any, error) {
 	p := c.Params.(*api.OIDCKeyRotateParams)
 	alg, err := oidc.ParseAlg(p.Alg)
 	if err != nil {
-		return nil, fault.New(fault.Invalid, "unsupported alg %q", p.Alg)
+		return nil, fault.User(fault.Invalid, "err.detail.sso.unsupported_alg", map[string]string{"alg": fmt.Sprint(p.Alg)}, "unsupported alg %q", p.Alg)
 	}
 	m.oidcMu.Lock()
 	defer m.oidcMu.Unlock()

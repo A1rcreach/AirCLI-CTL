@@ -108,7 +108,7 @@ func TestSecretRemoveRefusedWhileReferenced(t *testing.T) {
 	p := api.Plan{RequestID: "req-ctl:rm-1", Key: "ctl:rm-1", Subject: "agent/token",
 		Steps: []api.Step{{Intent: api.IntentSecretRemove, Target: "agent/token", Payload: payload}}}
 	err := w.Daemon(api.OpPlanApply, p, nil)
-	if Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "agent.service") {
+	if Code(err) != api.CodeConflict || !strings.Contains(err.Error(), "err.detail.plan.version_secret_still_referred_drop") {
 		t.Fatalf("remove of a referenced version: %v", err)
 	}
 	if w.Files.M[firstCred] == nil {

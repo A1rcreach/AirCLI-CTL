@@ -208,7 +208,7 @@ func TestDockerComposePodman(t *testing.T) {
 	w.Must("alice", api.OpServiceAdopt, p, nil)
 	var info api.ServiceInfo
 	w.Must("alice", api.OpServiceStatus, api.NameParams{Name: "shop"}, &info)
-	if c := info.Capabilities.Ext[api.ExtDockerComposeRebuild]; c.OK || !strings.HasPrefix(c.Reason, "podman:") {
+	if c := info.Capabilities.Ext[api.ExtDockerComposeRebuild]; c.OK || c.Reason.Key != "err.detail.docker.podman_compose_readonly" {
 		t.Fatalf("rebuild on podman: %+v", c)
 	}
 	if _, ok := info.Capabilities.Ext[api.ExtDockerComposeWrite]; ok {

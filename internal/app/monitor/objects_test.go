@@ -18,7 +18,7 @@ type fakeServices []machine.Service
 
 func (f fakeServices) All(context.Context) ([]machine.Service, error) { return f, nil }
 func (f fakeServices) Get(context.Context, string) (machine.Service, error) {
-	return machine.Service{}, fault.New(fault.NotFound, "no")
+	return machine.Service{}, fault.User(fault.NotFound, "err.detail.service.no", nil, "no")
 }
 func (f fakeServices) Resource(context.Context, string) (access.Resource, error) {
 	return access.Resource{}, nil

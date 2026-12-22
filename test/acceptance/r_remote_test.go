@@ -108,13 +108,13 @@ func TestR_RemoteCLI(t *testing.T) {
 	// a connection opened with the certificate before its revocation
 	held := remoteConn(t, tmpCert, tmpKey)
 	defer held.Close()
-	if r := remoteRequest(t, held, "1"); r.Error != nil && strings.Contains(r.Error.Message, "revoked") {
+	if r := remoteRequest(t, held, "1"); r.Error != nil && r.Error.Code == api.CodeDenied {
 		t.Fatalf("before the revocation: %+v", r)
 	}
 	deny(t, api.CodeDenied, "bob", "cert", "remote-cli", "revoke", "tmp", "--reason", "x", "--yes")
 	ok(t, "adm1", "cert", "remote-cli", "revoke", "tmp", "--reason", "acceptance", "--yes")
 	// its next request is refused and the connection closes
-	if r := remoteRequest(t, held, "2"); r.Error == nil || r.Error.Code != api.CodeDenied || !strings.Contains(r.Error.Message, "revoked") {
+	if r := remoteRequest(t, held, "2"); r.Error == nil || r.Error.Code != api.CodeDenied || r.Error.Text.Key != "err.detail.cert.revoked" {
 		t.Fatalf("an open connection's next request after the revocation: %+v", r)
 	}
 	if _, err := api.ReadFrame(held); err == nil {

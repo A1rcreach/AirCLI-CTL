@@ -4,6 +4,7 @@ package jit
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -58,7 +59,7 @@ func (m *Module) Run(ctx context.Context) {
 // RequestGrant validates, persists, and activates a temporary JIT grant.
 func (m *Module) RequestGrant(ctx context.Context, nodeID, account, hostUser, reason string, ttlSeconds int) (djit.Grant, error) {
 	if nodeID == "" || account == "" || hostUser == "" {
-		return djit.Grant{}, fault.New(fault.Invalid, "node_id, account, and host_user required")
+		return djit.Grant{}, fault.User(fault.Invalid, "err.detail.node.node_id_account_host_user_required", nil, "node_id, account, and host_user required")
 	}
 	ttl, err := djit.ValidateTTL(ttlSeconds)
 	if err != nil {
@@ -101,7 +102,7 @@ func (m *Module) RevokeGrant(ctx context.Context, id string) error {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.NotFound, "jit grant %s not found", id)
+			return fault.User(fault.NotFound, "err.detail.access.jit_grant_not_found", map[string]string{"grant": fmt.Sprint(id)}, "jit grant %s not found", id)
 		}
 		return nil
 	}); err != nil {

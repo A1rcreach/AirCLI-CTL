@@ -1,10 +1,10 @@
 package node
 
 import (
-	"fmt"
 	"strconv"
 	"strings"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
@@ -33,7 +33,7 @@ func DigestUnsigned(e DesiredEnvelope) string {
 // RequireOnline rejects operations that need a live session.
 func RequireOnline(n Node) error {
 	if n.Status != StatusOnline {
-		return fmt.Errorf("node offline")
+		return fault.User(fault.Invalid, "err.detail.node.must_be_online", map[string]string{"node": n.ID}, "node offline")
 	}
 	return nil
 }

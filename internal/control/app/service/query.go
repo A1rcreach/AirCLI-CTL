@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"sort"
 	"strings"
 
@@ -76,8 +77,8 @@ func (m *Module) info(r svc.Record, apps svc.Grants, ops svc.Identity, roots svc
 	}
 	switch {
 	case !ok:
-		si.Phase, si.Reason = "unknown", "the host agent could not be asked"
-	case o.Error != "":
+		si.Phase, si.Reason = "unknown", api.Detail("err.detail.service.host_agent_unreachable")
+	case o.Error.Key != "":
 		si.Phase, si.Reason = "unknown", o.Error
 	default:
 		caps := capabilities(r, o.Capabilities)
@@ -290,14 +291,14 @@ func (m *Module) unit(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if rec.UnitName() == "" {
-		return nil, fault.New(fault.Conflict, "service %s has no unit", name)
+		return nil, fault.User(fault.Conflict, "err.detail.service.has_no_unit", map[string]string{"service": fmt.Sprint(name)}, "service %s has no unit", name)
 	}
 	o, err := m.observe(c.Ctx, name, true)
 	if err != nil {
 		return nil, err
 	}
 	if o.Artifact == "" {
-		return nil, fault.New(fault.NotFound, "service %s has no AirCreach drop-in (not installed)", name)
+		return nil, fault.User(fault.NotFound, "err.detail.service.service_aircreach_drop_installed", map[string]string{"service": fmt.Sprint(name)}, "service %s has no AirCreach drop-in (not installed)", name)
 	}
 	return api.UnitTextResult{Unit: rec.UnitName(), Text: o.Artifact}, nil
 }

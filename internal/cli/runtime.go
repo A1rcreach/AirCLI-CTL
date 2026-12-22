@@ -24,14 +24,14 @@ func (e *env) runtimeCmd() *cobra.Command {
 				var rows [][]string
 				for _, k := range kinds {
 					s := r.Runtimes[k]
-					rows = append(rows, []string{k, s.State, s.Version, s.Endpoint, s.Reason})
+					rows = append(rows, []string{k, s.State, s.Version, s.Endpoint, e.text(s.Reason)})
 				}
-				e.table("RUNTIME\tSTATE\tVERSION\tENDPOINT\tREASON", rows)
+				e.table("cli.table.runtime", rows)
 			})
 		}}
 	start := e.yesFlag(&cobra.Command{Use: "start RUNTIME", Short: "start a stopped runtime's engine (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpRuntimeStart, api.RuntimeStartParams{Runtime: a[0]}, fmt.Sprintf("start the %s runtime?", a[0]))
+			return e.write(api.OpRuntimeStart, api.RuntimeStartParams{Runtime: a[0]}, "cli.confirm.runtime.start", map[string]string{"runtime": a[0]})
 		}})
 	inventory := &cobra.Command{Use: "inventory", Short: "the engine's images, networks and volumes (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
@@ -48,7 +48,7 @@ func (e *env) renderInventory(r api.DockerInventory) {
 	for _, i := range r.Images {
 		rows = append(rows, []string{shortID(i.ID), strings.Join(i.Tags, ","), fmt.Sprint(i.Size), time.Unix(i.Created, 0).UTC().Format(time.RFC3339)})
 	}
-	e.table("IMAGE	TAGS	SIZE	CREATED", rows)
+	e.table("cli.table.image", rows)
 	rows = nil
 	for _, n := range r.Networks {
 		var pools []string
@@ -58,13 +58,13 @@ func (e *env) renderInventory(r api.DockerInventory) {
 		rows = append(rows, []string{shortID(n.ID), n.Name, n.Driver, n.Scope, strings.Join(pools, ","), created(n.CreatedAt), usedBy(n.Users)})
 	}
 	fmt.Fprintln(e.out)
-	e.table("NETWORK	NAME	DRIVER	SCOPE	SUBNETS	CREATED	USED BY", rows)
+	e.table("cli.table.network", rows)
 	rows = nil
 	for _, v := range r.Volumes {
 		rows = append(rows, []string{v.Name, v.Driver, created(v.CreatedAt), usedBy(v.Users), v.Mountpoint})
 	}
 	fmt.Fprintln(e.out)
-	e.table("VOLUME	DRIVER	CREATED	USED BY	MOUNTPOINT", rows)
+	e.table("cli.table.volume", rows)
 }
 
 // created is a creation time (unix seconds; 0 = the engine did not say).

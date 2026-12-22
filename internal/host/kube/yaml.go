@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // parseYAML reads the YAML a kubeconfig is written in: block mappings
@@ -18,7 +20,7 @@ func parseYAML(text string) (any, error) {
 		raw = strings.TrimRight(raw, " \r")
 		body := strings.TrimLeft(raw, " ")
 		if strings.HasPrefix(body, "\t") {
-			return nil, fmt.Errorf("line %d: tab indentation", i+1)
+			return nil, fault.User(fault.Invalid, "err.detail.kube.yaml_tab", map[string]string{"line": fmt.Sprint(i + 1)}, "line %d: tab indentation", i+1)
 		}
 		body = uncomment(body)
 		if body == "" {
@@ -26,7 +28,7 @@ func parseYAML(text string) (any, error) {
 		}
 		if body == "---" {
 			if len(ls) > 0 {
-				return nil, fmt.Errorf("line %d: a second document", i+1)
+				return nil, fault.User(fault.Invalid, "err.detail.kube.yaml_second_document", map[string]string{"line": fmt.Sprint(i + 1)}, "line %d: a second document", i+1)
 			}
 			continue
 		}
@@ -41,7 +43,7 @@ func parseYAML(text string) (any, error) {
 		return nil, err
 	}
 	if p.i < len(p.ls) {
-		return nil, fmt.Errorf("line %d: unexpected indentation", p.ls[p.i].n)
+		return nil, fault.User(fault.Invalid, "err.detail.kube.yaml_indent", map[string]string{"line": fmt.Sprint(p.ls[p.i].n)}, "line %d: unexpected indentation", p.ls[p.i].n)
 	}
 	return v, nil
 }
@@ -84,7 +86,7 @@ func uncomment(s string) string {
 func (p *yparser) block(indent int) (any, error) {
 	l := p.ls[p.i]
 	if l.indent != indent {
-		return nil, fmt.Errorf("line %d: unexpected indentation", l.n)
+		return nil, fault.User(fault.Invalid, "err.detail.kube.yaml_indent", map[string]string{"line": fmt.Sprint(l.n)}, "line %d: unexpected indentation", l.n)
 	}
 	if l.text == "-" || strings.HasPrefix(l.text, "- ") {
 		return p.sequence(indent)
@@ -144,10 +146,10 @@ func (p *yparser) mapping(indent int) (any, error) {
 			return nil, err
 		}
 		if !isKey {
-			return nil, fmt.Errorf("line %d: expected a mapping key", l.n)
+			return nil, fault.User(fault.Invalid, "err.detail.kube.yaml_mapping_key", map[string]string{"line": fmt.Sprint(l.n)}, "line %d: expected a mapping key", l.n)
 		}
 		if _, dup := out[k]; dup {
-			return nil, fmt.Errorf("line %d: key %s twice", l.n, k)
+			return nil, fault.User(fault.Invalid, "err.detail.kube.yaml_key_twice", map[string]string{"line": fmt.Sprint(l.n), "key": k}, "line %d: key %s twice", l.n, k)
 		}
 		p.i++
 		if rest != "" {
@@ -184,7 +186,7 @@ func key(s string, n int) (string, string, bool, error) {
 	if s[0] == '"' || s[0] == '\'' {
 		end := closing(s)
 		if end < 0 {
-			return "", "", false, fmt.Errorf("line %d: unterminated quote", n)
+			return "", "", false, fault.User(fault.Invalid, "err.detail.kube.yaml_quote", map[string]string{"line": fmt.Sprint(n)}, "line %d: unterminated quote", n)
 		}
 		after := s[end+1:]
 		if !strings.HasPrefix(after, ":") {
@@ -206,7 +208,7 @@ func key(s string, n int) (string, string, bool, error) {
 	}
 	k := s[:i]
 	if strings.ContainsAny(k[:1], "&*!|>{[") {
-		return "", "", false, fmt.Errorf("line %d: unsupported YAML key %q", n, k)
+		return "", "", false, fault.User(fault.Invalid, "err.detail.kube.yaml_key", map[string]string{"line": fmt.Sprint(n), "key": k}, "line %d: unsupported YAML key %q", n, k)
 	}
 	rest := ""
 	if i+1 < len(s) {
@@ -246,20 +248,20 @@ func scalar(s string, n int) (any, error) {
 	switch s[0] {
 	case '"':
 		if closing(s) != len(s)-1 {
-			return nil, fmt.Errorf("line %d: text after a quoted scalar", n)
+			return nil, fault.User(fault.Invalid, "err.detail.kube.yaml_after_quote", map[string]string{"line": fmt.Sprint(n)}, "line %d: text after a quoted scalar", n)
 		}
 		v, err := strconv.Unquote(s)
 		if err != nil {
-			return nil, fmt.Errorf("line %d: %v", n, err)
+			return nil, fault.User(fault.Invalid, "err.detail.kube.yaml_detail", map[string]string{"line": fmt.Sprint(n)}, "line %d: %v", n, err)
 		}
 		return v, nil
 	case '\'':
 		if closing(s) != len(s)-1 {
-			return nil, fmt.Errorf("line %d: text after a quoted scalar", n)
+			return nil, fault.User(fault.Invalid, "err.detail.kube.yaml_after_quote", map[string]string{"line": fmt.Sprint(n)}, "line %d: text after a quoted scalar", n)
 		}
 		return strings.ReplaceAll(s[1:len(s)-1], "''", "'"), nil
 	case '&', '*', '!', '|', '>', '{', '[', '@', '%':
-		return nil, fmt.Errorf("line %d: unsupported YAML %q", n, s)
+		return nil, fault.User(fault.Invalid, "err.detail.kube.yaml_unsupported", map[string]string{"line": fmt.Sprint(n), "text": s}, "line %d: unsupported YAML %q", n, s)
 	}
 	return s, nil
 }

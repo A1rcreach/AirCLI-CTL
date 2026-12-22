@@ -3,6 +3,7 @@ package sqlite
 import (
 	"database/sql"
 	"errors"
+	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -12,7 +13,7 @@ func (t *txn) GetACMEAccount(dir string) (port.ACMEAccount, error) {
 	a := port.ACMEAccount{Directory: dir}
 	err := t.tx.QueryRow(`SELECT kid, sealed, created_at FROM acme_accounts WHERE directory=?`, dir).Scan(&a.KID, &a.Sealed, &a.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
-		return a, fault.New(fault.NotFound, "no ACME account for %s", dir)
+		return a, fault.User(fault.NotFound, "err.detail.host.no_acme_account_for", map[string]string{"value": fmt.Sprint(dir)}, "no ACME account for %s", dir)
 	}
 	return a, err
 }

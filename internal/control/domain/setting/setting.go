@@ -90,57 +90,64 @@ type Desc struct {
 
 // Check validates a value (JSON text) and returns it canonical.
 func (d Desc) Check(raw string) (string, error) {
-	bad := func(format string, a ...any) (string, error) {
-		return "", fault.New(fault.Invalid, "%s: "+format, append([]any{d.Key}, a...)...)
+	bad := func(key, diagnostic string, args map[string]string) (string, error) {
+		if args == nil {
+			args = map[string]string{}
+		}
+		args["key"] = string(d.Key)
+		return "", fault.User(fault.Invalid, key, args, "%s", diagnostic)
 	}
 	switch d.Kind {
 	case Int:
 		var v int64
 		if err := json.Unmarshal([]byte(raw), &v); err != nil {
-			return bad("%s is not a whole number", raw)
+			return bad("err.detail.setting.not_whole_number", fmt.Sprintf("%s: %s is not a whole number", d.Key, raw), map[string]string{"value": raw})
 		}
 		if v < d.Min || v > d.Max || (d.Step > 0 && (v-d.Min)%d.Step != 0) {
-			return bad("%d is not in %d..%d in steps of %d", v, d.Min, d.Max, max(d.Step, 1))
+			step := max(d.Step, 1)
+			return bad("err.detail.setting.not_in_range", fmt.Sprintf("%s: %d is not in %d..%d in steps of %d", d.Key, v, d.Min, d.Max, step), map[string]string{"value": fmt.Sprint(v), "min": fmt.Sprint(d.Min), "max": fmt.Sprint(d.Max), "step": fmt.Sprint(step)})
 		}
 		return fmt.Sprint(v), nil
 	case Bool:
 		var v bool
 		if err := json.Unmarshal([]byte(raw), &v); err != nil {
-			return bad("%s is not true or false", raw)
+			return bad("err.detail.setting.not_bool", fmt.Sprintf("%s: %s is not true or false", d.Key, raw), map[string]string{"value": raw})
 		}
 		return fmt.Sprint(v), nil
 	case Enum:
 		var v string
 		if err := json.Unmarshal([]byte(raw), &v); err != nil || !slices.Contains(d.Values, v) {
-			return bad("%s is not one of %s", raw, strings.Join(d.Values, ", "))
+			values := strings.Join(d.Values, ", ")
+			return bad("err.detail.setting.not_enum", fmt.Sprintf("%s: %s is not one of %s", d.Key, raw, values), map[string]string{"value": raw, "values": values})
 		}
 		return quote(v), nil
 	case List:
 		var v []string
 		if err := json.Unmarshal([]byte(raw), &v); err != nil || v == nil {
-			return bad("%s is not a list of strings", raw)
+			return bad("err.detail.setting.not_list", fmt.Sprintf("%s: %s is not a list of strings", d.Key, raw), map[string]string{"value": raw})
 		}
 		if len(v) > d.MaxItems {
-			return bad("%d elements, at most %d", len(v), d.MaxItems)
+			return bad("err.detail.setting.too_many", fmt.Sprintf("%s: %d elements, at most %d", d.Key, len(v), d.MaxItems), map[string]string{"n": fmt.Sprint(len(v)), "max": fmt.Sprint(d.MaxItems)})
 		}
 		seen := map[string]bool{}
 		for _, e := range v {
 			if seen[e] {
-				return bad("element %q is repeated", e)
+				return bad("err.detail.setting.repeated", fmt.Sprintf("%s: element %q is repeated", d.Key, e), map[string]string{"element": e})
 			}
 			seen[e] = true
 			if d.Pattern != "" {
 				if !regexp.MustCompile(`^(?:` + d.Pattern + `)$`).MatchString(e) {
-					return bad("element %q does not match %s", e, d.Pattern)
+					return bad("err.detail.setting.pattern", fmt.Sprintf("%s: element %q does not match %s", d.Key, e, d.Pattern), map[string]string{"element": e, "pattern": d.Pattern})
 				}
 			} else if !slices.Contains(d.Values, e) {
-				return bad("element %q is unknown (elements: %s)", e, strings.Join(d.Values, ", "))
+				values := strings.Join(d.Values, ", ")
+				return bad("err.detail.setting.unknown_element", fmt.Sprintf("%s: element %q is unknown (elements: %s)", d.Key, e, values), map[string]string{"element": e, "values": values})
 			}
 		}
 		b, _ := json.Marshal(v)
 		return string(b), nil
 	}
-	return bad("unknown kind %q", d.Kind)
+	return bad("err.detail.setting.unknown_kind", fmt.Sprintf("%s: unknown kind %q", d.Key, d.Kind), map[string]string{"kind": string(d.Kind)})
 }
 
 // IntValue is the number a canonical Int value holds.
@@ -336,10 +343,10 @@ func Allowed(d Desc, value string, p *Policy) error {
 		return nil
 	}
 	if p.Lock != nil {
-		return fault.New(fault.Denied, "%s is locked to %s by %s", d.Key, *p.Lock, p.UpdatedBy)
+		return fault.User(fault.Denied, "err.detail.setting.is_locked_to_by", map[string]string{"name": fmt.Sprint(d.Key), "value": fmt.Sprint(*p.Lock), "by": fmt.Sprint(p.UpdatedBy)}, "%s is locked to %s by %s", d.Key, *p.Lock, p.UpdatedBy)
 	}
 	if p.Floor != nil && IntValue(value) < *p.Floor {
-		return fault.New(fault.Denied, "%s: %s is below the floor %d %s set", d.Key, value, *p.Floor, p.UpdatedBy)
+		return fault.User(fault.Denied, "err.detail.setting.is_below_the_floor_set", map[string]string{"name": fmt.Sprint(d.Key), "value": fmt.Sprint(value), "floor": fmt.Sprint(*p.Floor), "extra": fmt.Sprint(p.UpdatedBy)}, "%s: %s is below the floor %d %s set", d.Key, value, *p.Floor, p.UpdatedBy)
 	}
 	return nil
 }

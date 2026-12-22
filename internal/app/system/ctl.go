@@ -22,9 +22,9 @@ type CTLService struct {
 func (m *Module) ctlRestart(c *module.Call) (any, error) {
 	unit := m.CTL.Unit
 	if unit == "" {
-		return nil, fault.New(fault.Unsupported, "no control service is configured (web.control_unit)")
+		return nil, fault.User(fault.Unsupported, "err.detail.host.control_service_configured_units_control", nil, "no control service is configured (units.control)")
 	}
-	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemControlRestart), unit, c.Subject.UID, map[string]string{"unit": unit}, nil)
+	op, err := m.Journal.Begin(c.Ctx, string(api.OpSystemControlRestart), unit, c.Subject.UID, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -32,5 +32,5 @@ func (m *Module) ctlRestart(c *module.Call) (any, error) {
 	if err := op.Prepared(c.Ctx); err != nil {
 		return nil, op.Abort(c.Ctx, err)
 	}
-	return m.restartReceipt(c, op, "receipt recorded; "+unit+" restarts after this reply")
+	return m.restartReceipt(c, op, api.Result("result.system.restart", "unit", unit))
 }

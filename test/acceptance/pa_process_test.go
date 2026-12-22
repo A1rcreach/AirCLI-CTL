@@ -92,7 +92,7 @@ func waitAdoptable(t *testing.T, pid uint32) {
 	for i := 0; i < 150; i++ {
 		last = decode[api.CandidatesResult](t, ok(t, "adm1", "service", "candidates"))
 		if slices.ContainsFunc(last.Candidates, func(c api.Candidate) bool {
-			return c.Process != nil && c.Process.Process.PID == pid && c.Blocked == ""
+			return c.Process != nil && c.Process.Process.PID == pid && c.Blocked.Key == ""
 		}) {
 			return
 		}
@@ -122,7 +122,9 @@ func TestPA_ProcessAdopt(t *testing.T) {
 		t.Fatalf("the preview carries the environment value or no steps: %s", out.Out)
 	}
 	if sd == nil || !slices.Equal(sd.Exec.Argv, []string{"/usr/bin/sleep", "4242"}) || sd.Exec.Env["APP_MODE"] != api.RedactedValue ||
-		sd.Run.User != "ops" || dry.Process == nil || dry.Process.Process.Start != id.Start || !strings.Contains(strings.Join(dry.Notes, "\n"), dir+"/nohup.out") {
+		sd.Run.User != "ops" || dry.Process == nil || dry.Process.Process.Start != id.Start || !slices.ContainsFunc(dry.Notes, func(n api.Text) bool {
+		return n.Key == "result.adopt.note.output" && n.Args["file"] == dir+"/nohup.out"
+	}) {
 		t.Fatalf("dry run: %+v", dry)
 	}
 	if !alive(id) {

@@ -213,7 +213,7 @@ func Build(d Deps) (*App, error) {
 		return nil, fmt.Errorf("control plane notification channels: %w", err)
 	}
 	pol.Notifier = note
-	az := &authz.Policy{Store: View(d.Store, func(tx port.Tx) authz.Repo { return tx })}
+	az := &authz.Policy{Store: View(d.Store, func(tx port.Tx) authz.Repo { return tx }), Clock: d.Clock}
 	log := &audit.Log{Store: View(d.Store, AuditRepo), Clock: d.Clock}
 	planner := &machine.Planner{Link: d.Daemon, Pending: View(d.Store, func(tx port.Tx) port.PendingRepo { return tx }), Clock: d.Clock}
 	evlog := &events.Log{Store: View(d.Store, func(tx port.Tx) port.EventRepo { return tx }), Clock: d.Clock, Log: d.Log}

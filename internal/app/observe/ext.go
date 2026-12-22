@@ -2,6 +2,7 @@ package observe
 
 import (
 	"encoding/json"
+	"fmt"
 	"reflect"
 	"strings"
 
@@ -21,7 +22,7 @@ func (m *Module) ext(c *module.Call) (any, error) {
 	p := c.Params.(*api.ExtCall)
 	d, ok := api.Extension(p.Runtime, p.Name)
 	if !ok || d.PlanOnly || d.Write() {
-		return nil, fault.New(fault.Invalid, "%s has no extension read %q", p.Runtime, p.Name)
+		return nil, fault.User(fault.Invalid, "err.detail.service.has_no_extension_read", map[string]string{"name": fmt.Sprint(p.Runtime), "read": fmt.Sprint(p.Name)}, "%s has no extension read %q", p.Runtime, p.Name)
 	}
 	if err := module.ExtParams(d, p.Params); err != nil {
 		return nil, err
@@ -32,7 +33,7 @@ func (m *Module) ext(c *module.Call) (any, error) {
 	}
 	x, ok := b.(spi.Extension)
 	if !ok {
-		return nil, fault.New(fault.Unsupported, "runtime %s has no extensions", p.Runtime)
+		return nil, fault.User(fault.Unsupported, "err.detail.host.runtime_has_no_extensions", map[string]string{"runtime": fmt.Sprint(p.Runtime)}, "runtime %s has no extensions", p.Runtime)
 	}
 	var ref *spi.Ref
 	if d.Scope == api.ExtScopeService {
@@ -41,7 +42,7 @@ func (m *Module) ext(c *module.Call) (any, error) {
 			return nil, err
 		}
 		if sb.Kind() != b.Kind() {
-			return nil, fault.New(fault.Invalid, "service %s is not a %s service", p.Service, p.Runtime)
+			return nil, fault.User(fault.Invalid, "err.detail.service.is_not_a_service", map[string]string{"service": fmt.Sprint(p.Service), "value": fmt.Sprint(p.Runtime)}, "service %s is not a %s service", p.Service, p.Runtime)
 		}
 		r := module.BackendRef(s.Ref)
 		ob, err := b.Observe(c.Ctx, r)
@@ -49,13 +50,13 @@ func (m *Module) ext(c *module.Call) (any, error) {
 			return nil, err
 		}
 		if sup := b.Describe(c.Ctx, r, ob).Ext[d.Name]; !sup.OK {
-			return nil, fault.New(fault.Unsupported, "%s of service %s: %s", d.Name, p.Service, sup.Reason)
+			return nil, refuseText(sup.Reason, "%s of service %s: %s", d.Name, p.Service, sup.Reason.Key)
 		}
 		ref = &r
 	} else if st := b.Probe(c.Ctx); st.State != spi.RuntimeReady {
-		return nil, fault.New(fault.Unsupported, "runtime %s is %s: %s", p.Runtime, st.State, st.Reason)
+		return nil, refuseText(st.Reason, "runtime %s is %s: %s", p.Runtime, st.State, st.Reason.Key)
 	} else if why, off := st.Unsupported[d.Name]; off {
-		return nil, fault.New(fault.Unsupported, "%s of runtime %s: %s", d.Name, p.Runtime, why)
+		return nil, refuseText(why, "%s of runtime %s: %s", d.Name, p.Runtime, why.Key)
 	}
 	raw, err := x.ExtRead(c.Ctx, ref, d.Name, p.Params)
 	if err != nil {
@@ -64,7 +65,7 @@ func (m *Module) ext(c *module.Call) (any, error) {
 	if d.Result == reflect.TypeFor[api.ExtLogsExportResult]() {
 		var lr api.ExtLogsExportResult
 		if err := json.Unmarshal(raw, &lr); err != nil {
-			return nil, fault.New(fault.ServiceFailed, "%s: unreadable answer: %v", d.Name, err)
+			return nil, fault.User(fault.ServiceFailed, "err.detail.service.unreadable_answer", map[string]string{"name": fmt.Sprint(d.Name)}, "%s: unreadable answer: %v", d.Name, err)
 		}
 		lines := strings.Split(lr.Text, "\n")
 		for i, l := range lines {

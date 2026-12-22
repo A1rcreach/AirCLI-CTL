@@ -13,7 +13,7 @@ import (
 // secret itself (notes are stored and shown in clear).
 func CheckNote(n string) error {
 	if len(n) > 200 || redact.Carries(n) || strings.ContainsFunc(n, func(r rune) bool { return r < 0x20 }) {
-		return fault.New(fault.Invalid, "the note must be at most 200 printable bytes and must not look like a secret")
+		return fault.User(fault.Invalid, "err.detail.secret.note_most_200_printable_bytes_look", nil, "the note must be at most 200 printable bytes and must not look like a secret")
 	}
 	return nil
 }

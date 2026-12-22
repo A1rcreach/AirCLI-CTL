@@ -10,6 +10,7 @@ package account
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -173,25 +174,25 @@ func (m *Module) managedUser(c *module.Call, f facts, name string) (api.HostUser
 		return api.HostUserFact{}, port.HostAccount{}, err
 	}
 	if validate.ReservedUsers[name] || name == h.OpsUser {
-		return api.HostUserFact{}, port.HostAccount{}, fault.New(fault.Denied, "user %s is reserved", name)
+		return api.HostUserFact{}, port.HostAccount{}, fault.User(fault.Denied, "err.detail.host.user_is_reserved", map[string]string{"user": fmt.Sprint(name)}, "user %s is reserved", name)
 	}
 	if name == c.Caller.Host {
-		return api.HostUserFact{}, port.HostAccount{}, fault.New(fault.Conflict, "refusing to change your own account")
+		return api.HostUserFact{}, port.HostAccount{}, fault.User(fault.Conflict, "err.detail.identity.refusing_to_change_your_own_account", nil, "refusing to change your own account")
 	}
 	var rec port.HostAccount
 	err = m.Store.Read(c.Ctx, func(tx Repo) error { var err error; rec, err = tx.GetHostAccount(name); return err })
 	if errors.Is(err, fault.NotFound) {
-		return api.HostUserFact{}, rec, fault.New(fault.Denied, "user %s is not managed by AirCreach", name)
+		return api.HostUserFact{}, rec, fault.User(fault.Denied, "err.detail.identity.user_is_not_managed_by_aircreach", map[string]string{"user": fmt.Sprint(name)}, "user %s is not managed by AirCreach", name)
 	}
 	if err != nil {
 		return api.HostUserFact{}, rec, err
 	}
 	u, ok := f.users[name]
 	if !ok {
-		return u, rec, fault.New(fault.NotFound, "user %s does not exist", name)
+		return u, rec, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "user", "name": fmt.Sprint(name)}, "user %s does not exist", name)
 	}
 	if u.UID < 1000 && rec.Kind != validate.KindSystem {
-		return u, rec, fault.New(fault.Denied, "user %s is a system account", name)
+		return u, rec, fault.User(fault.Denied, "err.detail.identity.user_is_a_system_account", map[string]string{"user": fmt.Sprint(name)}, "user %s is a system account", name)
 	}
 	return u, rec, nil
 }
@@ -201,7 +202,7 @@ func (m *Module) managedUser(c *module.Call, f facts, name string) (api.HostUser
 func (m *Module) loginManaged(c *module.Call, f facts, name string) (api.HostUserFact, port.HostAccount, error) {
 	u, rec, err := m.managedUser(c, f, name)
 	if err == nil && rec.Kind == validate.KindSystem {
-		return u, rec, fault.New(fault.Invalid, "user %s is a service account; it never logs in or gets sudo", name)
+		return u, rec, fault.User(fault.Invalid, "err.detail.identity.user_service_account_never_logs_gets", map[string]string{"user": fmt.Sprint(name)}, "user %s is a service account; it never logs in or gets sudo", name)
 	}
 	return u, rec, err
 }
@@ -212,14 +213,14 @@ func (m *Module) managedGroup(ctx context.Context, name string) error {
 		return err
 	}
 	if validate.PrivilegedGroups[name] {
-		return fault.New(fault.SafetyCheck, "group %s is privileged and never managed through AirCreach", name)
+		return fault.User(fault.SafetyCheck, "err.detail.identity.group_privileged_never_managed_through_aircreach", map[string]string{"group": fmt.Sprint(name)}, "group %s is privileged and never managed through AirCreach", name)
 	}
 	var ok bool
 	if err := m.Store.Read(ctx, func(tx Repo) error { var err error; ok, err = tx.HasHostGroup(name); return err }); err != nil {
 		return err
 	}
 	if !ok {
-		return fault.New(fault.Denied, "group %s was not created by AirCreach", name)
+		return fault.User(fault.Denied, "err.detail.identity.group_was_not_created_by_aircreach", map[string]string{"group": fmt.Sprint(name)}, "group %s was not created by AirCreach", name)
 	}
 	return nil
 }

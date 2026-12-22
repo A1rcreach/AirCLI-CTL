@@ -1,6 +1,7 @@
 package observe
 
 import (
+	"fmt"
 	"path"
 	"strings"
 
@@ -24,10 +25,10 @@ func (m *Module) authKeys(c *module.Call) (any, error) {
 	}
 	u, err := m.Directory.User(p.User)
 	if err != nil {
-		return nil, fault.New(fault.NotFound, "user %s does not exist", p.User)
+		return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "user", "name": fmt.Sprint(p.User)}, "user %s does not exist", p.User)
 	}
 	if !strings.HasPrefix(u.Home, "/") {
-		return nil, fault.New(fault.SafetyCheck, "user %s has no absolute home directory", p.User)
+		return nil, fault.User(fault.SafetyCheck, "err.detail.host.user_has_no_absolute_home_directory", map[string]string{"user": fmt.Sprint(p.User)}, "user %s has no absolute home directory", p.User)
 	}
 	content, _, err := m.Dropped.ReadKeys(c.Ctx, spi.Cred{UID: u.UID, GID: u.GID}, u.Home)
 	if err != nil {

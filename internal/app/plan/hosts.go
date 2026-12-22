@@ -78,50 +78,50 @@ func (h *Hosts) Done(_ context.Context, s api.Step) (bool, error) {
 // is checked when the step runs).
 func (h *Hosts) Check(s api.Step) error {
 	if s.Expect != "" {
-		return fmt.Errorf("a host step carries no expect")
+		return fault.User(fault.Invalid, "err.detail.plan.host_step_no_expect", nil, "a host step carries no expect")
 	}
 	switch s.Intent {
 	case api.IntentHostUserEnsure:
 		var p api.HostUser
 		if err := decodeStrict(s.Payload, &p); err != nil {
-			return fmt.Errorf("host.user.ensure: %w", err)
+			return fault.User(fault.Invalid, "err.detail.plan.payload", nil, "host.user.ensure: %v", err)
 		}
 		if !validate.UserKind(p.Kind) {
-			return fmt.Errorf("host.user.ensure: unknown kind %q", p.Kind)
+			return fault.User(fault.Invalid, "err.detail.plan.host_user_kind", map[string]string{"kind": p.Kind}, "host.user.ensure: unknown kind %q", p.Kind)
 		}
 		if p.Shell != "" && p.Shell != validate.LoginShell && p.Shell != validate.NoLoginShell {
-			return fmt.Errorf("host.user.ensure: shell %q is not one AirCreach sets", p.Shell)
+			return fault.User(fault.Invalid, "err.detail.plan.host_user_shell", map[string]string{"shell": p.Shell}, "host.user.ensure: shell %q is not one AirCreach sets", p.Shell)
 		}
 		if p.Kind == validate.KindSystem && p.Shell == validate.LoginShell {
-			return fmt.Errorf("host.user.ensure: a service account never logs in")
+			return fault.User(fault.Invalid, "err.detail.plan.host_user_service_login", nil, "host.user.ensure: a service account never logs in")
 		}
 		return machine.CheckHostUserName(s.Target, h.OpsUser)
 	case api.IntentHostUserRemove:
 		if len(s.Payload) > 0 {
-			return fmt.Errorf("host.user.remove carries no payload")
+			return fault.User(fault.Invalid, "err.detail.plan.intent_no_payload", map[string]string{"intent": string(s.Intent)}, "host.user.remove carries no payload")
 		}
 		return machine.CheckHostUserName(s.Target, h.OpsUser)
 	case api.IntentHostGroupEnsure, api.IntentHostGroupRemove:
 		if len(s.Payload) > 0 {
-			return fmt.Errorf("%s carries no payload", s.Intent)
+			return fault.User(fault.Invalid, "err.detail.plan.intent_no_payload", map[string]string{"intent": string(s.Intent)}, "%s carries no payload", s.Intent)
 		}
 		return machine.CheckHostGroupName(s.Target, h.OpsGroup)
 	case api.IntentHostGroupMember:
 		var p api.HostMember
 		if err := decodeStrict(s.Payload, &p); err != nil {
-			return fmt.Errorf("host.group.member: %w", err)
+			return fault.User(fault.Invalid, "err.detail.plan.payload", nil, "host.group.member: %v", err)
 		}
 		if err := validate.UserName(p.User, "user"); err != nil {
 			return err
 		}
 		if validate.ReservedUsers[p.User] {
-			return fault.New(fault.SafetyCheck, "user %s is reserved", p.User)
+			return fault.User(fault.SafetyCheck, "err.detail.host.user_is_reserved", map[string]string{"user": fmt.Sprint(p.User)}, "user %s is reserved", p.User)
 		}
 		return machine.CheckMemberGroup(s.Target, h.OpsGroup)
 	default:
 		var p api.HostSudoers
 		if err := decodeStrict(s.Payload, &p); err != nil {
-			return fmt.Errorf("host.sudoers.put: %w", err)
+			return fault.User(fault.Invalid, "err.detail.plan.payload", nil, "host.sudoers.put: %v", err)
 		}
 		return machine.CheckHostUserName(s.Target, h.OpsUser)
 	}
@@ -162,7 +162,7 @@ func (h *Hosts) ensureUser(ctx context.Context, op *journal.Op, name string, p a
 	switch {
 	case errors.Is(err, fault.NotFound):
 		if _, err := h.Directory.Group(name); err == nil {
-			return fault.New(fault.Conflict, "a group named %s already exists", name)
+			return fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "group", "name": fmt.Sprint(name)}, "a group named %s already exists", name)
 		}
 		if err := op.Undo(ctx, journal.NewStep(undoHostUserDelete, name)); err != nil {
 			return err
@@ -191,7 +191,7 @@ func (h *Hosts) ensureUser(ctx context.Context, op *journal.Op, name string, p a
 		return nil
 	}
 	if !machine.LoginUser(account.User(u)) {
-		return fault.New(fault.SafetyCheck, "user %s (uid %d) is not a login account", name, u.UID)
+		return fault.User(fault.SafetyCheck, "err.detail.plan.user_uid_login_account", map[string]string{"user": fmt.Sprint(name), "uid": fmt.Sprint(u.UID)}, "user %s (uid %d) is not a login account", name, u.UID)
 	}
 	if err := op.Undo(ctx, journal.NewStep(undoHostUserShell, hostShell{name, u.Shell})); err != nil {
 		return err
@@ -212,13 +212,13 @@ func (h *Hosts) removeUser(ctx context.Context, name string) error {
 		return err
 	}
 	if h.isMember(validate.SudoGroup, name) {
-		return fault.New(fault.Conflict, "user %s has sudo; revoke it first", name)
+		return fault.User(fault.Conflict, "err.detail.identity.user_has_sudo_revoke_it_first", map[string]string{"user": fmt.Sprint(name)}, "user %s has sudo; revoke it first", name)
 	}
 	if err := h.Users.DeleteUser(ctx, name); err != nil {
 		return err
 	}
 	if _, err := h.Directory.User(name); err == nil {
-		return fmt.Errorf("user %s still exists after userdel", name)
+		return fault.User(fault.ServiceFailed, "err.detail.plan.user_still_exists", map[string]string{"name": name}, "user %s still exists after userdel", name)
 	}
 	return nil
 }
@@ -244,7 +244,7 @@ func (h *Hosts) removeGroup(ctx context.Context, name string) error {
 		return err
 	}
 	if g.GID < 1000 || g.GID >= 60000 {
-		return fault.New(fault.SafetyCheck, "group %s (gid %d) is a system group", name, g.GID)
+		return fault.User(fault.SafetyCheck, "err.detail.plan.group_gid_is_a_system_group", map[string]string{"group": fmt.Sprint(name), "gid": fmt.Sprint(g.GID)}, "group %s (gid %d) is a system group", name, g.GID)
 	}
 	users, err := h.Directory.Users()
 	if err != nil {
@@ -252,7 +252,7 @@ func (h *Hosts) removeGroup(ctx context.Context, name string) error {
 	}
 	for _, u := range users {
 		if u.GID == g.GID {
-			return fault.New(fault.Conflict, "group %s is the primary group of %s", name, u.Name)
+			return fault.User(fault.Conflict, "err.detail.identity.group_is_the_primary_group_of", map[string]string{"group": fmt.Sprint(name), "value": fmt.Sprint(u.Name)}, "group %s is the primary group of %s", name, u.Name)
 		}
 	}
 	return h.Groups.DeleteGroup(ctx, name)
@@ -261,13 +261,13 @@ func (h *Hosts) removeGroup(ctx context.Context, name string) error {
 func (h *Hosts) member(ctx context.Context, op *journal.Op, group string, p api.HostMember) error {
 	u, err := h.Directory.User(p.User)
 	if err != nil {
-		return fault.New(fault.NotFound, "user %s does not exist", p.User)
+		return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "user", "name": fmt.Sprint(p.User)}, "user %s does not exist", p.User)
 	}
 	if !machine.LoginUser(account.User(u)) && !(p.User == h.OpsUser && group != validate.SudoGroup) {
-		return fault.New(fault.SafetyCheck, "user %s (uid %d) is not a login account", p.User, u.UID)
+		return fault.User(fault.SafetyCheck, "err.detail.plan.user_uid_login_account", map[string]string{"user": fmt.Sprint(p.User), "uid": fmt.Sprint(u.UID)}, "user %s (uid %d) is not a login account", p.User, u.UID)
 	}
 	if group == validate.SudoGroup && p.Present && u.Shell != validate.LoginShell {
-		return fault.New(fault.SafetyCheck, "user %s cannot log in; no sudo", p.User)
+		return fault.User(fault.SafetyCheck, "err.detail.plan.user_cannot_log_in_no_sudo", map[string]string{"user": fmt.Sprint(p.User)}, "user %s cannot log in; no sudo", p.User)
 	}
 	if h.isMember(group, p.User) == p.Present {
 		return nil
@@ -289,10 +289,10 @@ func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name string, presen
 	if present {
 		u, err := h.Directory.User(name)
 		if err != nil {
-			return fault.New(fault.NotFound, "user %s does not exist", name)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "user", "name": fmt.Sprint(name)}, "user %s does not exist", name)
 		}
 		if !machine.LoginUser(account.User(u)) || u.Shell != validate.LoginShell {
-			return fault.New(fault.SafetyCheck, "user %s is not a login account; no sudo", name)
+			return fault.User(fault.SafetyCheck, "err.detail.plan.user_login_account_sudo", map[string]string{"user": fmt.Sprint(name)}, "user %s is not a login account; no sudo", name)
 		}
 	}
 	restore, err := op.BackupFile(h.Sudoers.SudoersPath(name))

@@ -41,11 +41,11 @@ func (e *env) serviceDiscoveryCmd() *cobra.Command {
 					}
 					rows = append(rows, []string{it.Root, it.Category, it.Rule, p, strings.Join(it.Services, ","), fmt.Sprintf("%d:%d", it.UID, it.GID), fmt.Sprintf("%04o", it.Mode)})
 				}
-				e.table("ROOT\tCATEGORY\tRULE\tPATH\tSERVICES\tOWNER\tMODE", rows)
+				e.table("cli.table.monitor.item", rows)
 				if r.LastScan != nil {
-					fmt.Fprintf(e.out, "last full scan %s (complete=%v, %d entries)\n", ms(r.LastScan.StartedAt), r.LastScan.Complete, r.LastScan.Entries)
+					e.say("cli.status.monitor.scan", map[string]string{"at": ms(r.LastScan.StartedAt), "complete": strconv.FormatBool(r.LastScan.Complete), "n": strconv.Itoa(r.LastScan.Entries)})
 				} else {
-					fmt.Fprintln(e.out, "no full scan yet")
+					e.say("cli.status.monitor.none", nil)
 				}
 			})
 		}}
@@ -68,7 +68,7 @@ func (e *env) rootsTable(rs []api.ServiceRoot) {
 		}
 		rows = append(rows, []string{r.Name, r.Path, r.Pattern, r.Mode, strconv.FormatBool(r.MonitorDefault), strings.Join(r.Ignore, ","), strings.Join(flags, ",")})
 	}
-	e.table("NAME\tPATH\tPATTERN\tMODE\tMONITOR\tIGNORE\tFLAGS", rows)
+	e.table("cli.table.monitor.root", rows)
 }
 
 // discoveryConfigCmd reads and changes the service roots
@@ -93,10 +93,10 @@ func (e *env) discoveryConfigCmd() *cobra.Command {
 				}
 			}
 			if modes != 1 {
-				return usagef("name one root with --add, --remove or --default")
+				return usagek("cli.usage.root_one", nil)
 			}
 			if asDefault && add == "" {
-				return usagef("--as-default goes with --add")
+				return usagek("cli.usage.as_default", nil)
 			}
 			var cur api.DiscoveryConfigResult
 			if err := e.call(api.OpServiceDiscoveryConfigGet, api.Empty{}, &cur, nil); err != nil {
@@ -112,7 +112,7 @@ func (e *env) discoveryConfigCmd() *cobra.Command {
 				}
 			}
 			if remove != "" && len(roots) == len(cur.Roots) {
-				return usagef("no service root %s", remove)
+				return usagek("cli.usage.no_root", map[string]string{"name": remove})
 			}
 			if add != "" {
 				nr.Name, nr.MonitorDefault, nr.Default = add, !noMonitor, wasDefault || asDefault
@@ -131,7 +131,7 @@ func (e *env) discoveryConfigCmd() *cobra.Command {
 					found = found || roots[i].Default
 				}
 				if !found {
-					return usagef("no service root %s", makeDefault)
+					return usagek("cli.usage.no_root", map[string]string{"name": makeDefault})
 				}
 			}
 			var r api.DiscoveryConfigResult
@@ -164,23 +164,23 @@ func (e *env) discoveryDockerCmds() []*cobra.Command {
 					}
 					rows = append(rows, []string{it.Key, it.Outcome, it.Rule, it.Service, it.Status, why})
 				}
-				e.table("OBJECT\tOUTCOME\tRULE\tSERVICE\tSTATUS\tWHY", rows)
-				fmt.Fprintf(e.out, "mode %s, docker listed %v\n", r.Mode, r.Ready)
+				e.table("cli.table.discovery", rows)
+				e.say("cli.status.discovery.mode", map[string]string{"mode": r.Mode, "listed": strconv.FormatBool(r.Ready)})
 			})
 		}}
 	var undo bool
 	ignore := e.yesFlag(&cobra.Command{Use: "ignore OBJECT", Short: "keep Docker discovery off an object (compose/<project> or container/<name>; admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			q := fmt.Sprintf("keep Docker discovery off %s (it is not registered automatically)?", a[0])
+			key := "cli.confirm.discovery.ignore"
 			if undo {
-				q = fmt.Sprintf("let Docker discovery back on %s?", a[0])
+				key = "cli.confirm.discovery.unignore"
 			}
-			if err := e.confirm(q); err != nil {
+			if err := e.confirm(key, map[string]string{"object": a[0]}); err != nil {
 				return err
 			}
 			var r api.DiscoveryIgnoreResult
 			return e.call(api.OpServiceDiscoveryIgnore, api.DiscoveryIgnoreParams{Key: a[0], Unignore: undo}, &r, func() {
-				fmt.Fprintf(e.out, "ignored objects: %d\n", len(r.Ignored))
+				e.say("cli.status.discovery.ignored", map[string]string{"n": strconv.Itoa(len(r.Ignored))})
 				for _, k := range r.Ignored {
 					fmt.Fprintln(e.out, k)
 				}
@@ -189,15 +189,14 @@ func (e *env) discoveryDockerCmds() []*cobra.Command {
 	ignore.Flags().BoolVar(&undo, "undo", false, "let discovery back on the object")
 	run := e.yesFlag(&cobra.Command{Use: "run", Short: "run a Docker discovery pass now (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			if err := e.confirm("run a Docker discovery pass now (it may register or remove discovered services)?"); err != nil {
+			if err := e.confirm("cli.confirm.discovery.run", nil); err != nil {
 				return err
 			}
 			var r api.DiscoveryRunResult
 			return e.call(api.OpServiceDiscoveryRun, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "mode %s, docker listed %v: registered %d, refreshed %d, removed %d, pending %d, skipped %d\n",
-					r.Mode, r.Ready, len(r.Registered), len(r.Refreshed), len(r.Removed), r.Pending, r.Skipped)
+				e.say("cli.status.discovery.run", map[string]string{"mode": r.Mode, "listed": strconv.FormatBool(r.Ready), "registered": strconv.Itoa(len(r.Registered)), "refreshed": strconv.Itoa(len(r.Refreshed)), "removed": strconv.Itoa(len(r.Removed)), "pending": strconv.Itoa(r.Pending), "skipped": strconv.Itoa(r.Skipped)})
 				for _, x := range r.Errors {
-					fmt.Fprintln(e.out, "error: "+x)
+					e.say("cli.status.discovery.error", map[string]string{"detail": x})
 				}
 			})
 		}})
@@ -223,7 +222,7 @@ func (e *env) serviceMonitorCmd() *cobra.Command {
 					}
 					rows = append(rows, []string{strconv.FormatInt(f.ID, 10), f.Severity, f.Kind, f.Subject, f.Detail + decl, ms(f.LastSeen), state})
 				}
-				e.table("ID\tSEV\tKIND\tSUBJECT\tDETAIL\tLAST SEEN\tSTATE", rows)
+				e.table("cli.table.finding", rows)
 			})
 		}}
 	findings.Flags().BoolVar(&open, "open", false, "only open findings")
@@ -232,7 +231,7 @@ func (e *env) serviceMonitorCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			var r api.MonitorScanInfo
 			return e.call(api.OpServiceMonitorScan, sp, &r, func() {
-				fmt.Fprintf(e.out, "scan mode=%s complete=%v entries=%d findings=%d\n", r.Mode, r.Complete, r.Entries, r.Findings)
+				e.say("cli.status.monitor.pass", map[string]string{"mode": r.Mode, "complete": strconv.FormatBool(r.Complete), "entries": strconv.Itoa(r.Entries), "findings": strconv.Itoa(r.Findings)})
 			})
 		}}
 	scan.Flags().BoolVar(&sp.All, "all", false, "every root and runtime (a full scan: the only one whose absences resolve findings)")
@@ -247,8 +246,8 @@ func (e *env) serviceMonitorCmd() *cobra.Command {
 				for _, c := range r.Checks {
 					rows = append(rows, []string{c.Status, c.Name, c.Detail})
 				}
-				e.table("STATUS\tCHECK\tDETAIL", rows)
-				fmt.Fprintf(e.out, "%s: %s\n", r.Service, r.Status)
+				e.table("cli.table.check", rows)
+				e.say("cli.status.monitor.check", map[string]string{"service": r.Service, "status": r.Status})
 			}); err != nil {
 				return err
 			}
@@ -269,8 +268,8 @@ func (e *env) serviceMonitorCmd() *cobra.Command {
 				for _, c := range r.Checks {
 					rows = append(rows, []string{c.Status, c.Name, c.Detail})
 				}
-				e.table("STATUS\tCHECK\tDETAIL", rows)
-				fmt.Fprintf(e.out, "observe %s: %s\n", r.Path, r.Status)
+				e.table("cli.table.check", rows)
+				e.say("cli.status.monitor.observe", map[string]string{"path": r.Path, "status": r.Status})
 			})
 		}}
 	var qp api.MonitorQueryParams
@@ -287,7 +286,7 @@ func (e *env) serviceMonitorCmd() *cobra.Command {
 						rows = append(rows, []string{s.Metric, ms(p.At), strconv.FormatFloat(p.Measure, 'g', 6, 64), s.Unit})
 					}
 				}
-				e.table("METRIC\tAT\tVALUE\tUNIT", rows)
+				e.table("cli.table.metric.sample", rows)
 			})
 		}}
 	query.Flags().StringArrayVar(&qp.Metrics, "metric", nil, "a metric (repeatable; default those the service collects; see monitor catalog)")
@@ -306,11 +305,9 @@ func (e *env) serviceMonitorCmd() *cobra.Command {
 					}
 					rows = append(rows, []string{m.Name, m.Unit, m.Source, kind})
 				}
-				e.table("METRIC\tUNIT\tSOURCE\tKIND", rows)
+				e.table("cli.table.metric", rows)
 				l := r.Limits
-				fmt.Fprintf(e.out, "default metrics %s; interval %ds (min %ds, max %ds); retention %dd (max %dd); aggs %s\n",
-					strings.Join(r.DefaultMetrics, ","), l.DefaultIntervalSeconds, l.MinIntervalSeconds, l.MaxIntervalSeconds,
-					l.DefaultRetentionDays, l.MaxRetentionDays, strings.Join(r.Aggs, ","))
+				e.say("cli.status.metrics.defaults", map[string]string{"metrics": strings.Join(r.DefaultMetrics, ","), "interval": strconv.Itoa(l.DefaultIntervalSeconds), "min": strconv.Itoa(l.MinIntervalSeconds), "max": strconv.Itoa(l.MaxIntervalSeconds), "retention": strconv.Itoa(l.DefaultRetentionDays), "max_retention": strconv.Itoa(l.MaxRetentionDays), "aggs": strings.Join(r.Aggs, ",")})
 			})
 		}}
 	alerts := &cobra.Command{Use: "alerts", Short: "alert rules firing now (admin)", Args: cobra.NoArgs,
@@ -322,7 +319,7 @@ func (e *env) serviceMonitorCmd() *cobra.Command {
 					rows = append(rows, []string{x.Service, x.Rule.Metric + " " + x.Rule.Op + " " + strconv.FormatFloat(x.Rule.Threshold, 'g', -1, 64),
 						strconv.Itoa(x.Rule.ForSeconds), strconv.FormatFloat(x.Measure, 'g', 6, 64), ms(x.Since)})
 				}
-				e.table("SERVICE\tRULE\tFOR\tVALUE\tSINCE", rows)
+				e.table("cli.table.alert", rows)
 			})
 		}}
 	return group("monitor", "behavior monitoring, time series and alerts", findings, scan, check, observe, query, catalog, alerts)

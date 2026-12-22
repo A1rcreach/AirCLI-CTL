@@ -15,7 +15,7 @@ func ids(args []string) ([]int64, error) {
 	for _, a := range args {
 		n, err := strconv.ParseInt(a, 10, 64)
 		if err != nil || n <= 0 {
-			return nil, usagef("bad notification id %q", a)
+			return nil, usagek("cli.usage.notify_id", map[string]string{"id": a})
 		}
 		out = append(out, n)
 	}
@@ -47,12 +47,12 @@ func (e *env) notifyCmd() *cobra.Command {
 					}
 					count := ""
 					if n.Count > 1 {
-						count = fmt.Sprintf(" (x%d)", n.Count)
+						count = e.cat.T("cli.notify.count.repeat", map[string]string{"n": strconv.Itoa(n.Count)})
 					}
 					rows = append(rows, []string{mark + strconv.FormatInt(n.ID, 10), n.Severity, n.Topic, e.title(n) + count,
 						time.Unix(n.LastAt, 0).Format(time.DateTime)})
 				}
-				e.table("ID\tSEV\tTOPIC\tTITLE\tLAST", rows)
+				e.table("cli.table.notify", rows)
 			})
 		}}
 	list.Flags().BoolVar(&p.UnreadOnly, "unread", false, "only unread")
@@ -69,7 +69,7 @@ func (e *env) notifyCmd() *cobra.Command {
 			}
 			if all {
 				if len(a) > 0 {
-					return usagef("give ids or --all, not both")
+					return usagek("cli.usage.notify_ids_all", nil)
 				}
 				return e.call(api.OpNotifyReadAll, api.Empty{}, &r, done)
 			}
@@ -78,7 +78,7 @@ func (e *env) notifyCmd() *cobra.Command {
 				return err
 			}
 			if len(n) == 0 {
-				return usagef("give notification ids or --all")
+				return usagek("cli.usage.notify_ids", nil)
 			}
 			return e.call(api.OpNotifyRead, api.NotifyIDsParams{IDs: n}, &r, done)
 		}}

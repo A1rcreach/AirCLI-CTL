@@ -15,7 +15,7 @@ func (fakeCA) IssuedPath() string            { return "/secrets/linkca/issued.js
 func (f fakeCA) CurrentSerial(string) string { return f.serial }
 func (fakeCA) CheckRequest(csr string) error {
 	if csr != "good" {
-		return fault.New(fault.Invalid, "bad request")
+		return fault.User(fault.Invalid, "err.detail.node.bad_request", nil, "bad request")
 	}
 	return nil
 }
@@ -26,7 +26,7 @@ type fakeRotator struct{ serial string }
 
 func (f *fakeRotator) Rotate(expect string, before func() error) error {
 	if expect != f.serial {
-		return fault.New(fault.Conflict, "changed")
+		return fault.User(fault.Conflict, "err.detail.plan.changed", nil, "changed")
 	}
 	return before()
 }

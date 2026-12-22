@@ -65,7 +65,7 @@ func (l *LinkCA) Intents() []api.Intent {
 func remoteTarget(t string) (string, error) {
 	name, ok := strings.CutPrefix(t, api.ChannelRemotePrefix)
 	if !ok || !api.RemoteName.MatchString(name) {
-		return "", fmt.Errorf("the target must be %s or remote/<name> (lower-case letters, digits and -)", api.ChannelCTL)
+		return "", fault.User(fault.Invalid, "err.detail.plan.linkca_target", map[string]string{"ctl": api.ChannelCTL}, "the target must be %s or remote/<name> (lower-case letters, digits and -)", api.ChannelCTL)
 	}
 	return name, nil
 }
@@ -75,34 +75,37 @@ func remoteTarget(t string) (string, error) {
 // certificate request.
 func (l *LinkCA) Check(s api.Step) error {
 	if l.CA == nil {
-		return fmt.Errorf("%s: no link CA (neither the TCP link nor a mutual_tls remote CLI entry)", s.Intent)
+		return fault.User(fault.Invalid, "err.detail.plan.linkca_missing", map[string]string{"intent": string(s.Intent)}, "%s: no link CA (neither the TCP link nor a mutual_tls remote CLI entry)", s.Intent)
 	}
 	if s.Target == api.ChannelCTL {
 		switch {
 		case l.CTL == nil:
-			return fmt.Errorf("%s: the CTL link is not configured (web.channel is not tcp)", s.Intent)
+			return fault.User(fault.Invalid, "err.detail.plan.linkca_ctl_unconfigured", map[string]string{"intent": string(s.Intent)}, "%s: the CTL link is not configured (web.channel is not tcp)", s.Intent)
 		case s.Intent != api.IntentLinkCAIssue:
-			return fmt.Errorf("%s: the CTL link's certificate is only revoked by issuing the next one (linkca.issue)", s.Intent)
+			return fault.User(fault.Invalid, "err.detail.plan.linkca_ctl_revoke", map[string]string{"intent": string(s.Intent)}, "%s: the CTL link's certificate is only revoked by issuing the next one (linkca.issue)", s.Intent)
 		case len(s.Payload) != 0:
-			return fmt.Errorf("linkca.issue: the CTL link takes no payload (the host agent makes the key)")
+			return fault.User(fault.Invalid, "err.detail.plan.linkca_ctl_payload", nil, "linkca.issue: the CTL link takes no payload (the host agent makes the key)")
 		}
 		return nil
 	}
 	if _, err := remoteTarget(s.Target); err != nil {
-		return fmt.Errorf("%s: %v", s.Intent, err)
+		return err
 	}
 	switch s.Intent {
 	case api.IntentLinkCAIssue:
 		var p api.LinkCAIssue
 		if err := decodeStrict(s.Payload, &p); err != nil {
-			return fmt.Errorf("linkca.issue: payload is malformed")
+			return fault.User(fault.Invalid, "err.detail.plan.linkca_issue_malformed", nil, "linkca.issue: payload is malformed")
 		}
 		if err := l.CA.CheckRequest(p.CSR); err != nil {
-			return fmt.Errorf("linkca.issue: certificate request: %v", err)
+			if _, _, ok := fault.UserText(err); ok {
+				return err
+			}
+			return fault.User(fault.Invalid, "err.detail.plan.linkca_csr", nil, "linkca.issue: certificate request: %v", err)
 		}
 	default:
 		if len(s.Payload) != 0 {
-			return fmt.Errorf("linkca.revoke takes no payload")
+			return fault.User(fault.Invalid, "err.detail.plan.intent_no_payload", map[string]string{"intent": string(s.Intent)}, "linkca.revoke takes no payload")
 		}
 	}
 	return nil
@@ -113,7 +116,7 @@ func (l *LinkCA) Check(s api.Step) error {
 func (l *LinkCA) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.Owned, error) {
 	if s.Target == api.ChannelCTL {
 		if l.CTL == nil {
-			return nil, fault.New(fault.Unsupported, "the CTL link is not configured")
+			return nil, fault.User(fault.Unsupported, "err.detail.plan.ctl_link_configured", nil, "the CTL link is not configured")
 		}
 		return nil, l.CTL.Rotate(s.Expect, func() error {
 			return backup(ctx, op, l.CA.IssuedPath(), l.CTL.Bundle())
@@ -124,7 +127,7 @@ func (l *LinkCA) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine
 		return nil, err
 	}
 	if cur := l.CA.CurrentSerial(s.Target); cur != s.Expect {
-		return nil, fault.New(fault.Conflict, "remote certificate %s changed since the plan was made (serial %q, expected %q)", name, cur, s.Expect)
+		return nil, fault.User(fault.Conflict, "err.detail.plan.remote_certificate_changed_since_the_pla", map[string]string{"certificate": fmt.Sprint(name), "serial": fmt.Sprint(cur), "expected": fmt.Sprint(s.Expect)}, "remote certificate %s changed since the plan was made (serial %q, expected %q)", name, cur, s.Expect)
 	}
 	if err := backup(ctx, op, l.CA.IssuedPath()); err != nil {
 		return nil, err
@@ -132,13 +135,13 @@ func (l *LinkCA) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine
 	if s.Intent == api.IntentLinkCAIssue {
 		var p api.LinkCAIssue
 		if err := decodeStrict(s.Payload, &p); err != nil {
-			return nil, fmt.Errorf("linkca.issue: payload is malformed")
+			return nil, fault.User(fault.Invalid, "err.detail.plan.linkca_issue_malformed", nil, "linkca.issue: payload is malformed")
 		}
 		return nil, l.CA.SignRemote(name, p.CSR)
 	}
 	ok, err := l.CA.Revoke(s.Target)
 	if err == nil && !ok {
-		err = fault.New(fault.NotFound, "remote certificate %s has no current certificate", name)
+		err = fault.User(fault.NotFound, "err.detail.cert.remote_certificate_current_certificate", map[string]string{"certificate": fmt.Sprint(name)}, "remote certificate %s has no current certificate", name)
 	}
 	return nil, err
 }

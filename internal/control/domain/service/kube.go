@@ -1,6 +1,11 @@
 package service
 
-import "github.com/A1rcreach/AirCLI-CTL/internal/validate"
+import (
+	"fmt"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
+)
 
 // KubeSpec is the Kubernetes workload a service is: its namespace, kind
 // (deployment|statefulset|daemonset) and name, its UID (its identity:
@@ -39,7 +44,7 @@ func (k *KubeSpec) normalize() {
 // and identified.
 func (k KubeSpec) validate(origin Origin) error {
 	if origin == OriginManaged {
-		return validate.Invalid("AirCreach adopts or registers Kubernetes workloads, it never creates them")
+		return fault.User(fault.Invalid, "err.detail.service.aircreach_adopts_registers_kubernetes_workloads", nil, "AirCreach adopts or registers Kubernetes workloads, it never creates them")
 	}
 	if err := validate.KubeName(k.Namespace, "namespace"); err != nil {
 		return err
@@ -55,9 +60,9 @@ func (k KubeSpec) validate(origin Origin) error {
 	}
 	switch {
 	case k.Kind == KubeDaemonSet && k.Replicas != 0:
-		return validate.Invalid("a DaemonSet has no replica count")
+		return fault.User(fault.Invalid, "err.detail.service.daemonset_replica_count", nil, "a DaemonSet has no replica count")
 	case k.Kind != KubeDaemonSet && (k.Replicas < 1 || k.Replicas > MaxReplicas):
-		return validate.Invalid("replicas must be 1 to %d (stop scales to zero)", MaxReplicas)
+		return fault.User(fault.Invalid, "err.detail.service.replicas_1_stop_scales_zero", map[string]string{"value": fmt.Sprint(MaxReplicas)}, "replicas must be 1 to %d (stop scales to zero)", MaxReplicas)
 	}
 	return nil
 }

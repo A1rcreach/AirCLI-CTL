@@ -36,13 +36,13 @@ type Alert struct {
 // range.
 func (a Alert) Validate() error {
 	if _, ok := Desc(a.Metric); !ok {
-		return fault.New(fault.Invalid, "alert: unknown metric %q", a.Metric)
+		return fault.User(fault.Invalid, "err.detail.service.alert_unknown_metric", map[string]string{"metric": fmt.Sprint(a.Metric)}, "alert: unknown metric %q", a.Metric)
 	}
 	if a.Op != Above && a.Op != Below {
-		return fault.New(fault.Invalid, "alert: op must be > or <")
+		return fault.User(fault.Invalid, "err.detail.service.alert_op_must_be_or", nil, "alert: op must be > or <")
 	}
 	if a.For < 0 || a.For > MaxFor {
-		return fault.New(fault.Invalid, "alert: for must be 0..%d seconds", MaxFor)
+		return fault.User(fault.Invalid, "err.detail.service.alert_for_must_be_0_seconds", map[string]string{"name": fmt.Sprint(MaxFor)}, "alert: for must be 0..%d seconds", MaxFor)
 	}
 	return nil
 }
@@ -50,7 +50,7 @@ func (a Alert) Validate() error {
 // CheckAlerts validates a service's rules.
 func CheckAlerts(as []Alert) error {
 	if len(as) > MaxAlerts {
-		return fault.New(fault.Invalid, "at most %d alert rules", MaxAlerts)
+		return fault.User(fault.Invalid, "err.detail.service.at_most_alert_rules", map[string]string{"most": fmt.Sprint(MaxAlerts)}, "at most %d alert rules", MaxAlerts)
 	}
 	for _, a := range as {
 		if err := a.Validate(); err != nil {

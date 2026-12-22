@@ -20,12 +20,15 @@ func TestConfigValidate(t *testing.T) {
 }
 
 func TestRenderServiceRejectsUnsafePaths(t *testing.T) {
-	if _, err := RenderService("/aircreach/.airctl/bin/airctl-1 ; rm", configFile); err == nil {
+	if _, err := RenderService("/aircreach/.airctl/bin/airctl-1 ; rm", configFile, DefaultAgentSocket); err == nil {
 		t.Fatal("unsafe binary path accepted")
 	}
-	s, err := RenderService("/aircreach/.airctl/bin/airctl-1.0.0", configFile)
+	s, err := RenderService("/aircreach/.airctl/bin/airctl-1.0.0", configFile, DefaultAgentSocket)
 	if err != nil || s == "" {
 		t.Fatal(err)
+	}
+	if !strings.Contains(s, "Requires="+DefaultAgentSocket+"\n") {
+		t.Fatalf("agent service misses Requires=:\n%s", s)
 	}
 }
 
@@ -63,22 +66,22 @@ func TestWebSection(t *testing.T) {
 "sshd_config_dir":"/etc/ssh/sshd_config.d","sshd":"/usr/sbin/sshd","ssh_unit":"ssh.service",
 "apt_get":"/usr/bin/apt-get","socket":"/run/airctl/api.sock","web":`
 	unix := `{"delegate_user":"airctl-ctl","channel":{"mode":"unix"}}`
-	tcp := `{"delegate_user":"airctl-ctl","control_unit":"airctl-ctl.service","channel":{"mode":"tcp","listen":"0.0.0.0:7443","cert_file":"/aircreach/.airctl/secrets/channels/link.pem"}}`
+	tcp := `{"delegate_user":"airctl-ctl","channel":{"mode":"tcp","listen":"0.0.0.0:7443","cert_file":"/aircreach/.airctl/secrets/channels/link.pem"}}`
 	if c, err := ParseConfig([]byte(full + tcp + "}")); err != nil {
 		t.Errorf("tcp link refused: %v", err)
 	} else if c.Web.Channel.CertFile != "/aircreach/.airctl/secrets/channels/link.pem" {
 		t.Errorf("cert_file %q", c.Web.Channel.CertFile)
 	}
-	for w, unit := range map[string]string{unix: DefaultControlUnit, tcp: "airctl-ctl.service"} {
+	for _, w := range []string{unix, tcp} {
 		c, err := ParseConfig([]byte(full + w + "}"))
 		if err != nil {
 			t.Errorf("valid web section refused: %v", err)
-		} else if c.Web.ControlUnit != unit {
-			t.Errorf("control_unit %q, want %q", c.Web.ControlUnit, unit)
+		} else if c.Units.Control != DefaultControlUnit || c.ControlUnit() != DefaultControlUnit {
+			t.Errorf("units.control %q, want %q", c.Units.Control, DefaultControlUnit)
 		}
 	}
-	if DefaultControlUnit != "airctl.service" || ServiceUnit != "airctld.service" || SocketUnit != "airctld.socket" {
-		t.Errorf("unit names %s %s %s", DefaultControlUnit, ServiceUnit, SocketUnit)
+	if DefaultControlUnit != "airctl.service" || DefaultAgentUnit != "airctld.service" || DefaultAgentSocket != "airctld.socket" {
+		t.Errorf("unit names %s %s %s", DefaultControlUnit, DefaultAgentUnit, DefaultAgentSocket)
 	}
 	for name, w := range map[string]string{
 		"tcp without cert": strings.Replace(tcp, `,"cert_file":"/aircreach/.airctl/secrets/channels/link.pem"`, "", 1),
@@ -228,7 +231,7 @@ func TestSetGatewayListen(t *testing.T) {
 	if err := c.SetGatewayListen(":80", ":320"); err == nil {
 		t.Fatal("no web section: accepted")
 	}
-	c.Web = &WebConfig{DelegateUser: "airctl-ctl", ControlUnit: DefaultControlUnit, Channel: ChannelConfig{Mode: ChannelUnix}}
+	c.Web = &WebConfig{DelegateUser: "airctl-ctl", Channel: ChannelConfig{Mode: ChannelUnix}}
 	if err := c.SetGatewayListen("", ":320"); err == nil {
 		t.Fatal("turned on with one address")
 	}
@@ -244,5 +247,68 @@ func TestSetGatewayListen(t *testing.T) {
 	}
 	if err := c.SetGatewayListen("", ":80"); err == nil {
 		t.Fatal("same address accepted")
+	}
+}
+
+func wantDefaultUnits(t *testing.T, c Config) {
+	t.Helper()
+	want := UnitsConfig{Control: DefaultControlUnit, Agent: DefaultAgentUnit, AgentSocket: DefaultAgentSocket,
+		GatewayHTTP: DefaultGatewayHTTPSocket, GatewayHTTPS: DefaultGatewayHTTPSSocket}
+	if c.Units != want {
+		t.Fatalf("units %+v, want %+v", c.Units, want)
+	}
+}
+
+// units may be omitted; empty agent_socket is derived from the agent
+// service noun; a declared agent_socket wins; web.control_unit is unknown.
+func TestUnitsConfig(t *testing.T) {
+	wantDefaultUnits(t, DefaultConfig())
+	c, err := ParseConfig([]byte(validConfig))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantDefaultUnits(t, c)
+	if c.ControlUnit() != "" {
+		t.Fatalf("control unit without web: %q", c.ControlUnit())
+	}
+	got := c.ProtectedUnits()
+	want := []string{DefaultAgentUnit, DefaultAgentSocket, DefaultGatewayHTTPSocket, DefaultGatewayHTTPSSocket}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("protected without web: %v", got)
+	}
+
+	with := func(units string) string { return strings.TrimSuffix(validConfig, "}") + `,"units":` + units + "}" }
+	c, err = ParseConfig([]byte(with(`{"agent":"airctl-host.service"}`)))
+	if err != nil || c.Units.Agent != "airctl-host.service" || c.Units.AgentSocket != "airctl-host.socket" {
+		t.Fatalf("derived socket: %+v %v", c.Units, err)
+	}
+	c, err = ParseConfig([]byte(with(`{"agent":"airctl-host.service","agent_socket":"airctl-api.socket"}`)))
+	if err != nil || c.Units.AgentSocket != "airctl-api.socket" {
+		t.Fatalf("declared socket: %+v %v", c.Units, err)
+	}
+	c, err = ParseConfig([]byte(strings.TrimSuffix(validConfig, "}") + `,"web":{"delegate_user":"airctl-ctl","channel":{"mode":"unix"}},"units":{"control":"airctl-ctl.service"}}`))
+	if err != nil || c.Units.Control != "airctl-ctl.service" || c.ControlUnit() != "airctl-ctl.service" {
+		t.Fatalf("declared control: %+v %v", c.Units, err)
+	}
+	if got := c.ProtectedUnits(); got[len(got)-1] != "airctl-ctl.service" {
+		t.Fatalf("protected with web: %v", got)
+	}
+
+	old := strings.TrimSuffix(validConfig, "}") + `,"web":{"delegate_user":"airctl-ctl","control_unit":"airctl.service","channel":{"mode":"unix"}}}`
+	if _, err := ParseConfig([]byte(old)); err == nil {
+		t.Fatal("web.control_unit accepted")
+	}
+	for name, units := range map[string]string{
+		"control equals agent":  `{"control":"airctld.service"}`,
+		"socket equals gateway": `{"agent_socket":"airctl-http.socket"}`,
+		"gateway collision":     `{"gateway_http":"airctl-https.socket"}`,
+		"agent equals gateway":  `{"agent":"airctl-http.service","gateway_http":"airctl-http.socket","agent_socket":"airctl-http.socket"}`,
+		"agent equals ssh":      `{"agent":"ssh.service"}`,
+		"control equals docker": `{"control":"docker.service"}`,
+		"socket equals docker":  `{"agent_socket":"docker.socket"}`,
+	} {
+		if _, err := ParseConfig([]byte(with(units))); err == nil {
+			t.Errorf("%s: accepted", name)
+		}
 	}
 }

@@ -3,6 +3,7 @@ package hostfake
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"sort"
@@ -99,7 +100,7 @@ func (p *Procs) Environ(pid uint32, start uint64) (map[string]string, error) {
 		return nil, err
 	}
 	if pi.Start != start {
-		return nil, fault.New(fault.Conflict, "process %d is another process now", pid)
+		return nil, fault.User(fault.Conflict, "err.detail.host.process_is_another_process_now", map[string]string{"process": fmt.Sprint(pid)}, "process %d is another process now", pid)
 	}
 	return p.Env[pid], nil
 }
@@ -114,7 +115,7 @@ func (p *Procs) Stop(ctx context.Context, ps []spi.ProcessID, grace time.Duratio
 		j := slices.IndexFunc(p.Extra, func(e spi.ProcessInfo) bool { return e.PID == x.PID && e.Start == x.Start })
 		if j < 0 {
 			if i == 0 {
-				return fault.New(fault.Conflict, "process %d is another process now", x.PID)
+				return fault.User(fault.Conflict, "err.detail.host.process_is_another_process_now", map[string]string{"process": fmt.Sprint(x.PID)}, "process %d is another process now", x.PID)
 			}
 			continue
 		}

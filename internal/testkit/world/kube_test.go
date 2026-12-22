@@ -77,10 +77,10 @@ func TestKubeRuntimeAndCandidates(t *testing.T) {
 		}
 		return &cands.Candidates[i]
 	}
-	if c := find("web"); c == nil || c.Source != "workload" || c.Ref.Kube.UID != fakekube.UID("deployment/default/web") || c.Observed != "" {
+	if c := find("web"); c == nil || c.Source != "workload" || c.Ref.Kube.UID != fakekube.UID("deployment/default/web") || c.Observed.Key != "" {
 		t.Fatalf("web candidate: %+v", c)
 	}
-	if c := find("argo"); c == nil || !strings.Contains(c.Observed, "argo") {
+	if c := find("argo"); c == nil || c.Observed.Key != "result.candidate.observed.argo" {
 		t.Fatalf("argo candidate: %+v", c)
 	}
 	if find("coredns") != nil {

@@ -22,7 +22,7 @@ func TestDryRunWritesNothing(t *testing.T) {
 	rev := revision(t, w)
 	cur := roleShow(t, w, "member").Role.Version
 	var v api.AccessRoleVersionResult
-	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{{Ops: []string{"host_user.list"}}}, DryRun: true}, &v)
+	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}}}, DryRun: true}, &v)
 	if !v.DryRun || v.Version != cur+1 || len(v.Change.Removed) == 0 {
 		t.Fatalf("edit preview %+v", v)
 	}
@@ -79,11 +79,11 @@ func TestDiffImpactCount(t *testing.T) {
 	cur := roleShow(t, w, "member").Role.Version
 	var v api.AccessRoleVersionResult
 	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{
-		{Ops: []string{"host_user.list"}}, {Ops: []string{"service.restart"}, Selector: api.ServiceSelector{Names: []string{"web"}}}}}, &v)
+		{Effect: "allow", Ops: []string{"host_user.list"}}, {Effect: "allow", Ops: []string{"service.restart"}, Selector: api.Selector{Attrs: map[string][]string{"name": {"web"}}}}}}, &v)
 	if v.DryRun || v.Change.Accounts != int64(holders) || holders == 0 {
 		t.Fatalf("accounts %d, holders %d", v.Change.Accounts, holders)
 	}
-	if len(v.Change.Added) != 1 || !slices.Equal(v.Change.Added[0].Ops, []string{"service.restart"}) || !slices.Equal(v.Change.Added[0].Selector.Names, []string{"web"}) {
+	if len(v.Change.Added) != 1 || !slices.Equal(v.Change.Added[0].Ops, []string{"service.restart"}) || !slices.Equal(v.Change.Added[0].Selector.Attrs["name"], []string{"web"}) {
 		t.Fatalf("added %+v", v.Change.Added)
 	}
 	removed := 0
@@ -97,7 +97,7 @@ func TestDiffImpactCount(t *testing.T) {
 		t.Fatal("nothing removed")
 	}
 	// bob already holds user: giving him a role with the same rules adds nothing
-	w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "same", Rules: []api.RoleRule{{Ops: []string{"host_user.list"}}}}, nil)
+	w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "same", Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}}}}, nil)
 	var a api.AccountRoleResult
 	w.Must("alice", api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "same"}, &a)
 	if a.Change.Accounts != 1 || len(a.Change.Added) != 0 || len(a.Change.Removed) != 0 {
@@ -121,14 +121,14 @@ func TestNoEscalation(t *testing.T) {
 		op     api.Op
 		params any
 	}{
-		{api.OpAccessRoleCreate, api.AccessRoleParams{Name: "mine", Rules: []api.RoleRule{{Ops: []string{"service.restart"}}}}},
-		{api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{{Ops: []string{"service.uninstall"}}}, DryRun: true}},
+		{api.OpAccessRoleCreate, api.AccessRoleParams{Name: "mine", Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"service.restart"}}}}},
+		{api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"service.uninstall"}}}, DryRun: true}},
 		{api.OpIdentityAccountRoleAdd, api.AccountRoleParams{Name: "bob", Role: "admin"}},
 		{api.OpIdentityAccountCreate, api.AccountCreateParams{Name: "bob2", Roles: []string{"bob"}}},
 	}
 	for _, tr := range tries {
 		err := w.As("bob", tr.op, tr.params, nil)
-		if Code(err) != api.CodeDenied || !strings.Contains(err.Error(), "admin") {
+		if Code(err) != api.CodeDenied || !strings.Contains(err.Error(), "err.detail.host.op_denied") {
 			t.Errorf("%s by a non-admin: %v", tr.op, err)
 		}
 	}

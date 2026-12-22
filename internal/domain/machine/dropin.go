@@ -6,10 +6,12 @@ package machine
 
 import (
 	"fmt"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"path"
 	"slices"
 	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // dropInKeys are the only settings a unit drop-in may carry, by section.
@@ -65,22 +67,22 @@ func CheckDropIn(content, root string, privileged bool) (Run, error) {
 			continue
 		}
 		if strings.HasSuffix(line, "\\") {
-			return Run{}, fmt.Errorf("line %d: continuation lines are not allowed", i+1)
+			return Run{}, fault.User(fault.SafetyCheck, "err.detail.host.dropin_continuation", map[string]string{"line": fmt.Sprint(i + 1)}, "line %d: continuation lines are not allowed", i+1)
 		}
 		if strings.HasPrefix(line, "[") && strings.HasSuffix(line, "]") {
 			section = line[1 : len(line)-1]
 			if _, ok := dropInKeys[section]; !ok {
-				return Run{}, fmt.Errorf("line %d: section [%s] is not allowed", i+1, section)
+				return Run{}, fault.User(fault.SafetyCheck, "err.detail.host.dropin_section", map[string]string{"line": fmt.Sprint(i + 1), "section": section}, "line %d: section [%s] is not allowed", i+1, section)
 			}
 			continue
 		}
 		k, v, ok := strings.Cut(line, "=")
 		if !ok || section == "" {
-			return Run{}, fmt.Errorf("line %d: not a setting", i+1)
+			return Run{}, fault.User(fault.SafetyCheck, "err.detail.host.dropin_not_setting", map[string]string{"line": fmt.Sprint(i + 1)}, "line %d: not a setting", i+1)
 		}
 		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
 		if !slices.Contains(dropInKeys[section], k) {
-			return Run{}, fmt.Errorf("line %d: %s= is not allowed", i+1, k)
+			return Run{}, fault.User(fault.SafetyCheck, "err.detail.host.dropin_key", map[string]string{"line": fmt.Sprint(i + 1), "key": k}, "line %d: %s= is not allowed", i+1, k)
 		}
 		switch k {
 		case "ExecStart":
@@ -113,28 +115,28 @@ func CheckDropIn(content, root string, privileged bool) (Run, error) {
 	switch u := last["User"]; {
 	case privileged && u == "root":
 	case u == "" || u == "root" || strings.TrimLeft(u, "0") == "":
-		return Run{}, fmt.Errorf("the User= setting must name a non-root account (root only for a privileged service)")
+		return Run{}, fault.User(fault.SafetyCheck, "err.detail.host.dropin_user", nil, "the User= setting must name a non-root account (root only for a privileged service)")
 	}
 	switch g := last["Group"]; {
 	case privileged && g == "root":
 	case g == "root" || (g != "" && strings.TrimLeft(g, "0") == ""):
-		return Run{}, fmt.Errorf("the Group= setting must not be root (root only for a privileged service)")
+		return Run{}, fault.User(fault.SafetyCheck, "err.detail.host.dropin_group", nil, "the Group= setting must not be root (root only for a privileged service)")
 	}
 	for k, want := range hardening {
 		if last[k] != want {
-			return Run{}, fmt.Errorf("%s= must be %s", k, want)
+			return Run{}, fault.User(fault.SafetyCheck, "err.detail.host.dropin_hardening", map[string]string{"key": k, "want": want}, "%s= must be %s", k, want)
 		}
 	}
 	if nnp := last["NoNewPrivileges"]; nnp != "yes" && nnp != "no" {
-		return Run{}, fmt.Errorf("the NoNewPrivileges= setting must be set")
+		return Run{}, fault.User(fault.SafetyCheck, "err.detail.host.dropin_nnp", nil, "the NoNewPrivileges= setting must be set")
 	}
 	for _, k := range []string{"CapabilityBoundingSet", "SupplementaryGroups"} {
 		if !seen[k] || last[k] != "" {
-			return Run{}, fmt.Errorf("%s= must be reset to empty", k)
+			return Run{}, fault.User(fault.SafetyCheck, "err.detail.host.dropin_reset", map[string]string{"key": k}, "%s= must be reset to empty", k)
 		}
 	}
 	if len(exec) != 1 {
-		return Run{}, fmt.Errorf("exactly one ExecStart= is required")
+		return Run{}, fault.User(fault.SafetyCheck, "err.detail.host.dropin_execstart", nil, "exactly one ExecStart= is required")
 	}
 	if err := checkDropInValues(creds, rwPaths, envs, root); err != nil {
 		return Run{}, err
@@ -146,7 +148,7 @@ func CheckDropIn(content, root string, privileged bool) (Run, error) {
 	airctlDir := layout.Layout{Root: root}.Airctl()
 	roots := append([]string{root}, programRoots...)
 	if (root != "" && within(prog, airctlDir)) || !slices.ContainsFunc(roots, func(r string) bool { return r != "" && within(prog, r) }) {
-		return Run{}, fmt.Errorf("the ExecStart= program %s is outside the managed root and system directories", prog)
+		return Run{}, fault.User(fault.SafetyCheck, "err.detail.host.dropin_program_outside", map[string]string{"program": prog}, "the ExecStart= program %s is outside the managed root and system directories", prog)
 	}
 	return Run{User: last["User"], Group: last["Group"], Program: prog, Relaxed: last["NoNewPrivileges"] == "no"}, nil
 }
@@ -166,20 +168,20 @@ func checkDropInValues(creds, rwPaths, envs []string, root string) error {
 	for _, cred := range creds {
 		name, credPath, ok := strings.Cut(cred, ":")
 		if !ok || name == "" || !strings.HasPrefix(credPath, "/") || path.Clean(credPath) != credPath {
-			return fmt.Errorf("setting LoadCredentialEncrypted= must be <name>:<clean-abs-path>")
+			return fault.User(fault.SafetyCheck, "err.detail.host.dropin_cred", nil, "setting LoadCredentialEncrypted= must be <name>:<clean-abs-path>")
 		}
 		if root == "" || !within(credPath, secretsRoot) {
-			return fmt.Errorf("setting LoadCredentialEncrypted= path %s must be under %s", credPath, secretsRoot)
+			return fault.User(fault.SafetyCheck, "err.detail.host.dropin_cred_path", map[string]string{"path": credPath, "root": secretsRoot}, "setting LoadCredentialEncrypted= path %s must be under %s", credPath, secretsRoot)
 		}
 	}
 	airctlDir := layout.Layout{Root: root}.Airctl()
 	for _, rw := range rwPaths {
 		for _, p := range strings.Fields(rw) {
 			if !strings.HasPrefix(p, "/") || path.Clean(p) != p {
-				return fmt.Errorf("setting ReadWritePaths= entry %q must be a clean absolute path", p)
+				return fault.User(fault.SafetyCheck, "err.detail.host.dropin_rw_path", map[string]string{"path": p}, "setting ReadWritePaths= entry %q must be a clean absolute path", p)
 			}
 			if root == "" || !within(p, root) || within(p, airctlDir) || p == airctlDir {
-				return fmt.Errorf("setting ReadWritePaths= entry %q is outside the managed root", p)
+				return fault.User(fault.SafetyCheck, "err.detail.host.dropin_rw_outside", map[string]string{"path": p}, "setting ReadWritePaths= entry %q is outside the managed root", p)
 			}
 		}
 	}
@@ -187,7 +189,7 @@ func checkDropInValues(creds, rwPaths, envs []string, root string) error {
 		for _, tok := range splitQuotedFields(env) {
 			k, _, ok := strings.Cut(tok, "=")
 			if ok && dangerousEnvKeys[strings.ToUpper(strings.TrimSpace(k))] {
-				return fmt.Errorf("setting Environment= key %q is not allowed", k)
+				return fault.User(fault.SafetyCheck, "err.detail.host.dropin_env", map[string]string{"key": k}, "setting Environment= key %q is not allowed", k)
 			}
 		}
 	}
@@ -233,13 +235,13 @@ func splitQuotedFields(s string) []string {
 // refusing systemd's prefixes (+ ! !! | run privileged or skip checks).
 func program(v string) (string, error) {
 	if strings.ContainsAny(v[:1], "@-:+!|") {
-		return "", fmt.Errorf("prefixes on ExecStart= are not allowed")
+		return "", fault.User(fault.SafetyCheck, "err.detail.host.dropin_exec_prefix", nil, "prefixes on ExecStart= are not allowed")
 	}
 	var p string
 	if v[0] == '"' {
 		end := strings.IndexByte(v[1:], '"')
 		if end < 0 {
-			return "", fmt.Errorf("unterminated quote in ExecStart=")
+			return "", fault.User(fault.SafetyCheck, "err.detail.host.dropin_exec_quote", nil, "unterminated quote in ExecStart=")
 		}
 		p = v[1 : end+1]
 	} else {
@@ -250,7 +252,7 @@ func program(v string) (string, error) {
 		}
 	}
 	if !strings.HasPrefix(p, "/") || path.Clean(p) != p || strings.ContainsAny(p, "\\$%") {
-		return "", fmt.Errorf("the ExecStart= program %q must be a clean absolute path", p)
+		return "", fault.User(fault.SafetyCheck, "err.detail.host.dropin_exec_path", map[string]string{"program": p}, "the ExecStart= program %q must be a clean absolute path", p)
 	}
 	return p, nil
 }

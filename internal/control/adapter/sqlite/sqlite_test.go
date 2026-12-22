@@ -65,7 +65,7 @@ func TestCTLSchemaFresh(t *testing.T) {
 		t.Fatalf("reopen lost the data: %q %v", v, err)
 	}
 	// foreign keys are on: a role assignment needs its account and role
-	if _, err := s.db.Exec(`INSERT INTO access_assignments(account,role) VALUES('no-such-user','member')`); err == nil {
+	if _, err := s.db.Exec(`INSERT INTO access_grants(id,account,source,role,rules,not_before,not_after,created_by,created_at) VALUES('g1','no-such-user','role','member','[]',0,0,'airctl',0)`); err == nil {
 		t.Error("a role assignment without its account was stored")
 	}
 }

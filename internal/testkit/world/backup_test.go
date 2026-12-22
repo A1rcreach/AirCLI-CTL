@@ -120,7 +120,7 @@ func TestDockerImageCheck(t *testing.T) {
 		if flavor == "podman" {
 			var info api.ServiceInfo
 			w.Must("alice", api.OpServiceStatus, api.NameParams{Name: "web"}, &info)
-			if c := info.Capabilities.Ext[api.ExtDockerImageCheck]; c.OK || c.Reason != docker.NoPodmanImageCheck || Code(err) != api.CodeUnsupported {
+			if c := info.Capabilities.Ext[api.ExtDockerImageCheck]; c.OK || c.Reason.Key != docker.NoPodmanImageCheck || Code(err) != api.CodeUnsupported {
 				t.Fatalf("podman: %+v %v", c, err)
 			}
 			continue

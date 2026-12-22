@@ -69,18 +69,18 @@ func (p *probe) Ops() []module.OpDef {
 				p.nest(c.Ctx)
 			}
 			if name == "missing" {
-				return nil, fault.New(fault.NotFound, "no such thing")
+				return nil, fault.User(fault.NotFound, "err.detail.host.no_such_thing", nil, "no such thing")
 			}
 			c.ExecSeq = 7
 			if name == "wrong" {
-				return map[string]string{"ok": name}, nil
+				return nil, nil
 			}
 			return result, nil
 		}
 	}
 	return []module.OpDef{
 		{Op: probeRead, Class: policy.RoleRead, Effect: module.Read, Resource: module.NoResource, Handler: h(api.ServiceShowResult{})},
-		{Op: probeWrite, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: h(api.OpResult{Message: "done"})},
+		{Op: probeWrite, Class: policy.AdminOnly, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: h(api.OpResult{Text: api.Result("result.probe.done")})},
 	}
 }
 

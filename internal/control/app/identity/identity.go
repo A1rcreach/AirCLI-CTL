@@ -98,7 +98,7 @@ const (
 // loginRefused is the one answer of every failed login: it does not tell
 // a wrong password from a wrong code, an unknown, disabled or
 // passwordless account, or a locked one.
-var loginRefused = fault.New(fault.Denied, "sign-in refused: wrong user name, password or code, or the account is locked for now")
+var loginRefused = fault.User(fault.Denied, "err.detail.identity.sign_refused_wrong_user_name_password", nil, "sign-in refused: wrong user name, password or code, or the account is locked for now")
 
 // Channels an entry names on the callers it resolves.
 const (
@@ -144,11 +144,11 @@ func (m *Module) ResolveUID(ctx context.Context, uid uint32) (module.Caller, err
 	a, roles, err := m.account(ctx, func(r Repo) (port.Account, error) { return r.AccountByHostUID(uid) })
 	switch {
 	case errors.Is(err, fault.NotFound):
-		return module.Caller{}, fault.New(fault.Denied, "uid %d is not bound to an account", uid)
+		return module.Caller{}, fault.User(fault.Denied, "err.detail.identity.uid_bound_account", map[string]string{"uid": fmt.Sprint(uid)}, "uid %d is not bound to an account", uid)
 	case err != nil:
 		return module.Caller{}, err
 	case a.Disabled:
-		return module.Caller{}, fault.New(fault.Denied, "account %s is disabled", a.User)
+		return module.Caller{}, fault.User(fault.Denied, "err.detail.identity.account_disabled", map[string]string{"name": fmt.Sprint(a.User)}, "account %s is disabled", a.User)
 	}
 	c := callerOf(a, roles)
 	c.UID, c.Via = uid, ViaCLI
@@ -165,7 +165,7 @@ func (m *Module) Lookup(ctx context.Context, name string) (module.Caller, error)
 	}
 	a, roles, err := m.account(ctx, func(r Repo) (port.Account, error) { return r.Account(name) })
 	if err != nil {
-		return module.Caller{}, fault.New(fault.NotFound, "account %s does not exist", name)
+		return module.Caller{}, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(name)}, "account %s does not exist", name)
 	}
 	return callerOf(a, roles), nil
 }
@@ -196,7 +196,7 @@ func (m *Module) usable(ctx context.Context, name string) (port.Account, error) 
 	var a port.Account
 	err := m.Store.Read(ctx, func(r Repo) error { var err error; a, err = r.Account(name); return err })
 	if err != nil || a.Disabled {
-		return a, fault.New(fault.Denied, "%s cannot sign in", name)
+		return a, fault.User(fault.Denied, "err.detail.identity.cannot_sign_in", map[string]string{"name": fmt.Sprint(name)}, "%s cannot sign in", name)
 	}
 	return a, nil
 }
@@ -211,7 +211,7 @@ func tokenHash(token string) string {
 // caller of its account, on the channel via, presented by delegate.
 func (m *Module) Bearer(ctx context.Context, token, delegate, via string) (module.Caller, error) {
 	if !viaRe.MatchString(via) {
-		return module.Caller{}, fault.New(fault.Invalid, "a request must name its channel (via)")
+		return module.Caller{}, fault.User(fault.Invalid, "err.detail.identity.request_name_channel_via", nil, "a request must name its channel (via)")
 	}
 	if strings.HasPrefix(token, apiTokenPrefix) {
 		return m.bearerAPIToken(ctx, token, delegate, via)
@@ -254,13 +254,13 @@ func (m *Module) sessionWithRoles(ctx context.Context, token string) (port.Accou
 		return port.Account{}, "", nil, err
 	}
 	if sessErr != nil || sess.ExpiresAt <= now {
-		return port.Account{}, "", nil, fault.New(fault.Denied, "the session is not valid (expired, signed out or revoked)")
+		return port.Account{}, "", nil, fault.User(fault.Denied, "err.detail.identity.session_valid_expired_signed_out_revoked", nil, "the session is not valid (expired, signed out or revoked)")
 	}
 	if accErr != nil {
 		return port.Account{}, "", nil, accErr
 	}
 	if a.Disabled {
-		return port.Account{}, "", nil, fault.New(fault.Denied, "account %s is disabled", a.User)
+		return port.Account{}, "", nil, fault.User(fault.Denied, "err.detail.identity.account_disabled", map[string]string{"name": fmt.Sprint(a.User)}, "account %s is disabled", a.User)
 	}
 	if now-sess.LastSeenAt >= int64(SessionTouch/time.Second) {
 		if err := m.Store.Write(ctx, func(r Repo) error { return r.TouchSession(h, now) }); err != nil {
@@ -350,7 +350,7 @@ func (m *Module) whoami(c *module.Call) (any, error) {
 // result only (fault.WithReason).
 func (m *Module) login(c *module.Call) (any, error) {
 	if c.Caller.User != "" || (c.Caller.Via != ViaRemote && !strings.HasPrefix(c.Caller.Via, ViaWeb)) {
-		return nil, fault.New(fault.Denied, "only the web console and the remote CLI entry sign accounts in")
+		return nil, fault.User(fault.Denied, "err.detail.identity.web_console_remote_cli_entry_sign", nil, "only the web console and the remote CLI entry sign accounts in")
 	}
 	p := c.Params.(*api.LoginParams)
 	var a port.Account
@@ -410,7 +410,7 @@ func (m *Module) login(c *module.Call) (any, error) {
 		ttl = m.Sessions.RemoteTTL
 	}
 	if ttl <= 0 {
-		return nil, fault.New(fault.Denied, "sessions are off for %s", c.Caller.Via)
+		return nil, fault.User(fault.Denied, "err.detail.identity.sessions_are_off_for", map[string]string{"value": fmt.Sprint(c.Caller.Via)}, "sessions are off for %s", c.Caller.Via)
 	}
 	s := port.Session{TokenSHA256: tokenHash(token), ID: m.Env.IDs.New(), User: p.Account, Via: c.Caller.Via, CreatedAt: now.Unix(), LastSeenAt: now.Unix(),
 		ExpiresAt: now.Unix() + int64(ttl/time.Second)}
@@ -449,7 +449,7 @@ func totpBinding(user string) port.Binding {
 func (m *Module) openTOTP(user string, sealed []byte) ([]byte, error) {
 	secret, err := m.Sealer.Open(totpBinding(user), sealed)
 	if err != nil {
-		return nil, fmt.Errorf("open the TOTP secret of %s: %w", user, err)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.identity.open_totp_secret", map[string]string{"account": user}, "open the TOTP secret of %s: %v", user, err)
 	}
 	return secret, nil
 }
@@ -472,7 +472,7 @@ func (m *Module) ownAccount(c *module.Call) (port.Account, error) {
 	var a port.Account
 	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(c.Caller.User); return err })
 	if errors.Is(err, fault.NotFound) {
-		return a, fault.New(fault.Conflict, "%s is not an account of the account store", c.Caller.User)
+		return a, fault.User(fault.Conflict, "err.detail.identity.account_account_store", map[string]string{"name": fmt.Sprint(c.Caller.User)}, "%s is not an account of the account store", c.Caller.User)
 	}
 	return a, err
 }
@@ -486,7 +486,7 @@ func (m *Module) totpBegin(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if a.Hash == "" {
-		return nil, fault.New(fault.Conflict, "%s has no password: set one first (identity passwd)", a.User)
+		return nil, fault.User(fault.Conflict, "err.detail.identity.password_set_one_first_identity_passwd", map[string]string{"name": fmt.Sprint(a.User)}, "%s has no password: set one first (identity passwd)", a.User)
 	}
 	raw, err := hex.DecodeString(m.Env.IDs.Token())
 	if err != nil || len(raw) < did.SecretBytes {
@@ -512,7 +512,7 @@ func (m *Module) totpConfirm(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if a.TOTPPending == nil {
-		return nil, fault.New(fault.Conflict, "no second factor is being bound (identity totp begin first)")
+		return nil, fault.User(fault.Conflict, "err.detail.identity.second_factor_bound_identity_totp_begin", nil, "no second factor is being bound (identity totp begin first)")
 	}
 	secret, err := m.openTOTP(a.User, a.TOTPPending)
 	if err != nil {
@@ -521,7 +521,7 @@ func (m *Module) totpConfirm(c *module.Call) (any, error) {
 	step, ok := did.Verify(secret, p.Code, m.Env.Now(), 0)
 	clear(secret)
 	if !ok {
-		return nil, fault.New(fault.Invalid, "the code does not match the new secret")
+		return nil, fault.User(fault.Invalid, "err.detail.identity.code_match_new_secret", nil, "the code does not match the new secret")
 	}
 	// the same binding holds the bound and the pending secret: the sealed
 	// value moves as is
@@ -530,7 +530,7 @@ func (m *Module) totpConfirm(c *module.Call) (any, error) {
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutAccount(a) }); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "second factor bound to " + a.User}, nil
+	return api.OpResult{Text: api.Result("result.identity.totp_bound", "user", a.User)}, nil
 }
 
 // totpDisable removes the second factor: on one's own account with a
@@ -540,13 +540,13 @@ func (m *Module) totpDisable(c *module.Call) (any, error) {
 	var a port.Account
 	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(p.Account); return err })
 	if errors.Is(err, fault.NotFound) {
-		return nil, fault.New(fault.NotFound, "account %s does not exist", p.Account)
+		return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(p.Account)}, "account %s does not exist", p.Account)
 	}
 	if err != nil {
 		return nil, err
 	}
 	if a.TOTPSecret == nil && a.TOTPPending == nil {
-		return nil, fault.New(fault.Conflict, "%s has no second factor", p.Account)
+		return nil, fault.User(fault.Conflict, "err.detail.identity.has_no_second_factor", map[string]string{"name": fmt.Sprint(p.Account)}, "%s has no second factor", p.Account)
 	}
 	if !c.Grant.Full() && a.TOTPSecret != nil {
 		secret, err := m.openTOTP(a.User, a.TOTPSecret)
@@ -556,7 +556,7 @@ func (m *Module) totpDisable(c *module.Call) (any, error) {
 		_, ok := did.Verify(secret, p.Code, m.Env.Now(), a.TOTPLastStep)
 		clear(secret)
 		if !ok {
-			return nil, fault.New(fault.Invalid, "a current code is required to remove your second factor")
+			return nil, fault.User(fault.Invalid, "err.detail.identity.current_code_required_remove_your_second", nil, "a current code is required to remove your second factor")
 		}
 	}
 	a.TOTPSecret, a.TOTPPending, a.TOTPLastStep = nil, nil, 0
@@ -564,18 +564,18 @@ func (m *Module) totpDisable(c *module.Call) (any, error) {
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.PutAccount(a) }); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "second factor removed from " + a.User}, nil
+	return api.OpResult{Text: api.Result("result.identity.totp_removed", "user", a.User)}, nil
 }
 
 func (m *Module) logout(c *module.Call) (any, error) {
 	if c.Caller.Via != ViaRemote && !strings.HasPrefix(c.Caller.Via, ViaWeb) {
-		return nil, fault.New(fault.Denied, "only the web console and the remote CLI entry end sessions")
+		return nil, fault.User(fault.Denied, "err.detail.identity.web_console_remote_cli_entry_end", nil, "only the web console and the remote CLI entry end sessions")
 	}
 	p := c.Params.(*api.LogoutParams)
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.DeleteSession(tokenHash(p.Token)) }); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "signed out"}, nil
+	return api.OpResult{Text: api.Result("result.identity.signed_out")}, nil
 }
 
 // MinPassword is the shortest accepted password.
@@ -590,7 +590,7 @@ func (m *Module) passwd(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if len(p.Password) < MinPassword || len(p.Password) > 1024 {
-		return nil, fault.New(fault.Invalid, "the password must have %d..1024 characters", MinPassword)
+		return nil, fault.User(fault.Invalid, "err.detail.identity.password_1024_characters", map[string]string{"value": fmt.Sprint(MinPassword)}, "the password must have %d..1024 characters", MinPassword)
 	}
 	hash, err := m.Passwords.Hash(p.Password)
 	if err != nil {
@@ -599,7 +599,7 @@ func (m *Module) passwd(c *module.Call) (any, error) {
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
 		a, err := r.Account(p.Account)
 		if errors.Is(err, fault.NotFound) {
-			return fault.New(fault.NotFound, "account %s does not exist", p.Account)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(p.Account)}, "account %s does not exist", p.Account)
 		}
 		if err != nil {
 			return err
@@ -613,5 +613,5 @@ func (m *Module) passwd(c *module.Call) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "password set for " + p.Account}, nil
+	return api.OpResult{Text: api.Result("result.identity.password_set", "account", p.Account)}, nil
 }

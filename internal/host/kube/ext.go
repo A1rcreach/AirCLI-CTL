@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/url"
 	"reflect"
 	"slices"
@@ -38,12 +39,12 @@ const (
 )
 
 // NoRollback is why a StatefulSet or DaemonSet cannot be rolled back.
-const NoRollback = "only a Deployment's revisions (its ReplicaSets) can be returned to"
+const NoRollback = "err.detail.kube.no_rollback"
 
 // describeExt is what each extension needs of the workload now.
 func describeExt(o spi.Observation) map[string]spi.Support {
 	yes := spi.Support{OK: true}
-	no := func(why string) spi.Support { return spi.Support{Reason: why} }
+	no := func(key string) spi.Support { return spi.Support{Reason: spi.Key(key)} }
 	out := map[string]spi.Support{}
 	n := o.Native.Kube
 	if !o.Present || n == nil {
@@ -56,8 +57,8 @@ func describeExt(o spi.Observation) map[string]spi.Support {
 		out[e] = yes
 	}
 	out[extScale] = yes
-	if why := scalable(n); why != "" {
-		out[extScale] = no(why)
+	if why := scalable(n); why.Key != "" {
+		out[extScale] = spi.Support{Reason: why}
 	}
 	out[extRollback] = yes
 	if n.Kind != spi.KubeDeployment {
@@ -73,13 +74,13 @@ func decode(params []byte, v any) error {
 	d := json.NewDecoder(bytes.NewReader(params))
 	d.DisallowUnknownFields()
 	if err := d.Decode(v); err != nil {
-		return fault.New(fault.Invalid, "extension params: %v", err)
+		return fault.User(fault.Invalid, "err.detail.docker.extension_params", nil, "extension params: %v", err)
 	}
 	return nil
 }
 
 func unknown(name string) error {
-	return fault.New(fault.Unsupported, "kubernetes has no extension %q", name)
+	return fault.User(fault.Unsupported, "err.detail.kube.kubernetes_has_no_extension", map[string]string{"extension": fmt.Sprint(name)}, "kubernetes has no extension %q", name)
 }
 
 type scaleParams struct {
@@ -99,7 +100,7 @@ type nameParams struct {
 // object is the workload of an extension and the client.
 func (b *Backend) object(r *spi.Ref, name string) (spi.KubeRef, *client, error) {
 	if r == nil {
-		return spi.KubeRef{}, nil, fault.New(fault.Invalid, "kubernetes extension %s acts on a workload", name)
+		return spi.KubeRef{}, nil, fault.User(fault.Invalid, "err.detail.kube.kubernetes_extension_acts_on_a_workload", map[string]string{"extension": fmt.Sprint(name)}, "kubernetes extension %s acts on a workload", name)
 	}
 	k, err := workloadOf(*r)
 	if err != nil {
@@ -116,7 +117,7 @@ func current(ctx context.Context, c *client, k spi.KubeRef) (workload, error) {
 		return w, err
 	}
 	if k.UID != "" && w.Metadata.UID != k.UID {
-		return w, fault.New(fault.Conflict, "%s %s/%s is another object now (uid %s)", k.Kind, k.Namespace, k.Name, w.Metadata.UID)
+		return w, fault.User(fault.Conflict, "err.detail.kube.is_another_object_now_uid", map[string]string{"name": fmt.Sprint(k.Kind), "value": fmt.Sprint(k.Namespace), "other": fmt.Sprint(k.Name), "uid": fmt.Sprint(w.Metadata.UID)}, "%s %s/%s is another object now (uid %s)", k.Kind, k.Namespace, k.Name, w.Metadata.UID)
 	}
 	return w, nil
 }
@@ -408,7 +409,7 @@ func (b *Backend) target(ctx context.Context, c *client, k spi.KubeRef, w worklo
 		}
 		var t map[string]any
 		if err := json.Unmarshal(r.Template, &t); err != nil {
-			return nil, false, fault.New(fault.ServiceFailed, "kubernetes API: unreadable template of revision %d", n)
+			return nil, false, fault.User(fault.ServiceFailed, "err.detail.kube.kubernetes_api_unreadable_template_revision", map[string]string{"revision": fmt.Sprint(n)}, "kubernetes API: unreadable template of revision %d", n)
 		}
 		if md, ok := t["metadata"].(map[string]any); ok {
 			if ls, ok := md["labels"].(map[string]any); ok {
@@ -417,7 +418,7 @@ func (b *Backend) target(ctx context.Context, c *client, k spi.KubeRef, w worklo
 		}
 		return t, i == 0, nil
 	}
-	return nil, false, fault.New(fault.NotFound, "%s %s/%s has no revision %d", k.Kind, k.Namespace, k.Name, n)
+	return nil, false, fault.User(fault.NotFound, "err.detail.kube.has_no_revision", map[string]string{"name": fmt.Sprint(k.Kind), "value": fmt.Sprint(k.Namespace), "other": fmt.Sprint(k.Name), "revision": fmt.Sprint(n)}, "%s %s/%s has no revision %d", k.Kind, k.Namespace, k.Name, n)
 }
 
 // ExtUndoOf: a scale's undo is the replicas before it; a rollback has
@@ -452,7 +453,7 @@ func (b *Backend) ExtAct(ctx context.Context, r *spi.Ref, name string, params []
 			return nil, err
 		}
 		if p.Replicas < 0 || p.Replicas > MaxReplicas {
-			return nil, fault.New(fault.Invalid, "replicas must be 0 to %d", MaxReplicas)
+			return nil, fault.User(fault.Invalid, "err.detail.kube.replicas_must_be_0_to", map[string]string{"value": fmt.Sprint(MaxReplicas)}, "replicas must be 0 to %d", MaxReplicas)
 		}
 		if _, err := current(ctx, c, k); err != nil {
 			return nil, err
@@ -464,10 +465,10 @@ func (b *Backend) ExtAct(ctx context.Context, r *spi.Ref, name string, params []
 			return nil, err
 		}
 		if k.Kind != spi.KubeDeployment {
-			return nil, fault.New(fault.Unsupported, "%s", NoRollback)
+			return nil, fault.User(fault.Unsupported, "err.detail.kube.no_rollback", nil, "%s", NoRollback)
 		}
 		if p.Revision <= 0 {
-			return nil, fault.New(fault.Invalid, "name the revision to return to (history lists them)")
+			return nil, fault.User(fault.Invalid, "err.detail.kube.name_revision_return_history_lists_them", nil, "name the revision to return to (history lists them)")
 		}
 		w, err := current(ctx, c, k)
 		if err != nil {
@@ -478,7 +479,7 @@ func (b *Backend) ExtAct(ctx context.Context, r *spi.Ref, name string, params []
 			return nil, err
 		}
 		if now {
-			return nil, fault.New(fault.Conflict, "revision %d is the one running", p.Revision)
+			return nil, fault.User(fault.Conflict, "err.detail.kube.revision_is_the_one_running", map[string]string{"revision": fmt.Sprint(p.Revision)}, "revision %d is the one running", p.Revision)
 		}
 		patch := []map[string]any{{"op": "test", "path": "/metadata/uid", "value": w.Metadata.UID}, {"op": "replace", "path": "/spec/template", "value": t}}
 		return nil, c.patch(ctx, workloadPath(k.Namespace, k.Kind, k.Name), jsonPatch, patch, nil)

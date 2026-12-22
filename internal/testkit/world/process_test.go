@@ -2,7 +2,6 @@ package world
 
 import (
 	"encoding/json"
-	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -58,7 +57,7 @@ func TestProcessAdopt(t *testing.T) {
 		t.Fatalf("no process candidate: %+v", cands)
 	}
 	if c := cands.Candidates[i]; c.Process.Process.PID != 4000 || !slices.Equal(c.Process.Tree, []uint32{4001}) ||
-		!slices.Equal(c.Process.Ports, []int{8080}) || c.Process.User != "ops" || c.Blocked != "" || c.Process.Env != nil {
+		!slices.Equal(c.Process.Ports, []int{8080}) || c.Process.User != "ops" || c.Blocked.Key != "" || c.Process.Env != nil {
 		t.Fatalf("candidate: %+v %+v", c, c.Process)
 	}
 
@@ -68,7 +67,7 @@ func TestProcessAdopt(t *testing.T) {
 	sd := dry.Spec.Runtime.Systemd
 	if sd == nil || !slices.Equal(sd.Exec.Argv, []string{"/usr/bin/sleep", "infinity"}) || sd.Exec.Env["APP_MODE"] != api.RedactedValue || len(sd.Exec.Env) != 1 ||
 		sd.Run.User != "ops" || sd.Unit.Name != "papp.service" || !slices.Equal(dry.Spec.ListenPorts, []int{8080}) ||
-		dry.Process.Process.Start != 4700 || dry.Unit == "" || len(dry.Notes) != 3 || !strings.Contains(dry.Notes[1], dir+"/nohup.out") {
+		dry.Process.Process.Start != 4700 || dry.Unit == "" || len(dry.Notes) != 3 || dry.Notes[1].Key != "result.adopt.note.output" || dry.Notes[1].Args["file"] != dir+"/nohup.out" {
 		t.Fatalf("dry run: %+v\n%+v", dry, sd)
 	}
 	// the preview shows the variable's name, never its value (the host agent
@@ -168,7 +167,7 @@ func TestProcessHandoverRollback(t *testing.T) {
 	w.Procs.Extra = append(w.Procs.Extra, spi.ProcessInfo{PID: 6000, PPID: 1, Start: 1, Age: time.Hour, Comm: "supervisord", Exe: "/usr/bin/python3"})
 	nohup(w, 6001, Root+"/services/psup", ops.UID, ops.GID, 8082)
 	w.Procs.Extra[len(w.Procs.Extra)-2].PPID = 6000
-	if _, err := adoptProcess(w, "alice", 6001, "psup"); Code(err) != api.CodeSafetyCheck || !strings.Contains(err.Error(), "managed by supervisord") {
+	if _, err := adoptProcess(w, "alice", 6001, "psup"); Code(err) != api.CodeSafetyCheck || !strings.Contains(err.Error(), "err.detail.plan.process_cannot_be_adopted") {
 		t.Fatalf("a supervised process: %v", err)
 	}
 
@@ -177,7 +176,7 @@ func TestProcessHandoverRollback(t *testing.T) {
 	nohup(w, 7000, Root+"/services/pcarol", carol.UID, carol.GID, 8083)
 	p = api.ServiceAdoptParams{Source: "process", Process: &api.ProcessRef{PID: 7000}, Name: "pcarol", DryRun: true}
 	w.Must("alice", api.OpServiceAdopt, p, &dry)
-	if !strings.Contains(fmt.Sprint(dry.Notes), "run-as grant") {
+	if len(dry.Notes) == 0 || dry.Notes[0].Key != "result.adopt.note.need_grant" {
 		t.Fatalf("dry run notes: %v", dry.Notes)
 	}
 	if _, err := adoptProcess(w, "alice", 7000, "pcarol"); Code(err) != api.CodeDenied {

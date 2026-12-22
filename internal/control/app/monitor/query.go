@@ -2,6 +2,7 @@ package monitor
 
 import (
 	"context"
+	"fmt"
 	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -40,7 +41,7 @@ func (m *Module) query(c *module.Call) (any, error) {
 	}
 	i := slices.IndexFunc(recs, func(r recordT) bool { return r.Name() == p.Name })
 	if i < 0 {
-		return nil, fault.New(fault.NotFound, "service %s not found", p.Name)
+		return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "service", "name": fmt.Sprint(p.Name)}, "service %s not found", p.Name)
 	}
 	rec := recs[i]
 	q := dm.Query{Since: p.Since, Until: p.Until, Last: p.LastSeconds, Step: p.StepSeconds, Agg: dm.Agg(p.Agg)}

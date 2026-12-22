@@ -6,6 +6,7 @@ package systemd
 import (
 	"context"
 	"errors"
+	"fmt"
 	"math"
 	"slices"
 	"strings"
@@ -40,7 +41,7 @@ func (b *Backend) Probe(context.Context) spi.RuntimeStatus {
 
 func unitOf(r spi.Ref) (string, error) {
 	if r.Kind != spi.RuntimeSystemd || r.Systemd == nil || r.Systemd.Unit == "" {
-		return "", fault.New(fault.Invalid, "not a systemd unit reference")
+		return "", fault.User(fault.Invalid, "err.detail.systemd.not_a_systemd_unit_reference", nil, "not a systemd unit reference")
 	}
 	return r.Systemd.Unit, nil
 }
@@ -79,21 +80,21 @@ func (b *Backend) Observe(ctx context.Context, r spi.Ref) (spi.Observation, erro
 // started; reload needs ExecReload=; stats only for a .service unit.
 func (b *Backend) Describe(_ context.Context, r spi.Ref, o spi.Observation) spi.Capabilities {
 	yes := spi.Support{OK: true}
-	no := func(why string) spi.Support { return spi.Support{Reason: why} }
+	no := func(key string) spi.Support { return spi.Support{Reason: spi.Key(key)} }
 	c := spi.Capabilities{Ops: map[spi.Action]spi.Support{}, Read: map[string]spi.Support{spi.ReadLogs: yes, spi.ReadLogsFollow: yes, spi.ReadStats: yes}}
 	unit, _ := unitOf(r)
 	if !strings.HasSuffix(unit, ".service") {
-		c.Read[spi.ReadStats] = no("resource samples exist only for .service units")
+		c.Read[spi.ReadStats] = no("err.detail.systemd.stats_service_only")
 	}
 	n := o.Native.Systemd
 	for _, a := range spi.Actions {
 		switch {
 		case !o.Present || n == nil:
-			c.Ops[a] = no("the unit does not exist")
+			c.Ops[a] = no("err.detail.systemd.unit_missing")
 		case n.LoadState == "masked" && a != spi.ActStop:
-			c.Ops[a] = no("the unit is masked")
+			c.Ops[a] = no("err.detail.systemd.unit_masked")
 		case a == spi.ActReload && !n.CanReload:
-			c.Ops[a] = no("the unit has no reload command (ExecReload=)")
+			c.Ops[a] = no("err.detail.systemd.no_reload")
 		default:
 			c.Ops[a] = yes
 		}
@@ -114,9 +115,9 @@ func (b *Backend) Discover(ctx context.Context) ([]spi.Candidate, error) {
 			continue
 		}
 		c := spi.Candidate{Source: spi.SourceUnit, Ref: spi.Ref{Kind: spi.RuntimeSystemd, Systemd: &spi.SystemdRef{Unit: u.Name}},
-			Summary: u.ActiveState + "/" + u.SubState + " (" + u.FileState + ")"}
+			Summary: "result.candidate.summary.unit", SummaryArgs: map[string]string{"active": u.ActiveState, "sub": u.SubState, "file": u.FileState}}
 		if slices.Contains(b.Protected, u.Name) {
-			c.Blocked = "AirCreach's own unit"
+			c.Blocked = "result.candidate.blocked.own_unit"
 		}
 		out = append(out, c)
 	}
@@ -153,7 +154,7 @@ func (b *Backend) Act(ctx context.Context, r spi.Ref, a spi.Action) error {
 	case spi.ActDisable:
 		err = b.Units.Disable(ctx, unit)
 	default:
-		err = fault.New(fault.Unsupported, "systemd has no action %q", a)
+		err = fault.User(fault.Unsupported, "err.detail.systemd.has_no_action", map[string]string{"action": fmt.Sprint(a)}, "systemd has no action %q", a)
 	}
 	return err
 }
@@ -166,14 +167,14 @@ func (b *Backend) Stats(ctx context.Context, r spi.Ref) (spi.Sample, error) {
 		return spi.Sample{}, err
 	}
 	if !strings.HasSuffix(unit, ".service") {
-		return spi.Sample{}, fault.New(fault.Unsupported, "resource samples exist only for .service units")
+		return spi.Sample{}, fault.User(fault.Unsupported, "err.detail.systemd.stats_service_only", nil, "resource samples exist only for .service units")
 	}
 	st, err := b.Units.Status(ctx, unit)
 	if err != nil {
 		return spi.Sample{}, err
 	}
 	if st.CPUUsageNSec == math.MaxUint64 && st.MemoryCurrent == math.MaxUint64 && st.TasksCurrent == math.MaxUint64 {
-		return spi.Sample{}, fault.New(fault.Unsupported, "unit %s keeps no resource counters (resource accounting is off or it is not running)", unit)
+		return spi.Sample{}, fault.User(fault.Unsupported, "err.detail.systemd.unit_keeps_no_resource_counters_resource", map[string]string{"unit": fmt.Sprint(unit)}, "unit %s keeps no resource counters (resource accounting is off or it is not running)", unit)
 	}
 	n := func(v uint64) int64 {
 		if v == math.MaxUint64 {

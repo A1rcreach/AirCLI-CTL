@@ -69,7 +69,7 @@ func TestLoginFailureAuditedWithReason(t *testing.T) {
 	if got := reason(); got != identity.LoginBadPassword {
 		t.Fatalf("wrong password audited as %q", got)
 	}
-	if a == nil || b == nil || *a != *b {
+	if a == nil || b == nil || a.Code != b.Code || a.Text.Key != b.Text.Key {
 		t.Fatalf("the answers differ: %+v %+v", a, b)
 	}
 }

@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -40,17 +41,17 @@ type Collect struct {
 // maximum.
 func (c Collect) Validate() error {
 	if c.Interval < 0 || c.Interval > MaxInterval {
-		return fault.New(fault.Invalid, "collection interval must be 0..%d seconds", MaxInterval)
+		return fault.User(fault.Invalid, "err.detail.service.collection_interval_must_be_0_seconds", map[string]string{"name": fmt.Sprint(MaxInterval)}, "collection interval must be 0..%d seconds", MaxInterval)
 	}
 	if c.Retention < 0 || c.Retention > MaxRetention {
-		return fault.New(fault.Invalid, "retention must be 0..%d days", MaxRetention)
+		return fault.User(fault.Invalid, "err.detail.service.retention_must_be_0_days", map[string]string{"name": fmt.Sprint(MaxRetention)}, "retention must be 0..%d days", MaxRetention)
 	}
 	for i, m := range c.Metrics {
 		if _, ok := Desc(m); !ok {
-			return fault.New(fault.Invalid, "unknown metric %q", m)
+			return fault.User(fault.Invalid, "err.detail.service.unknown_metric", map[string]string{"metric": fmt.Sprint(m)}, "unknown metric %q", m)
 		}
 		if slices.Contains(c.Metrics[:i], m) {
-			return fault.New(fault.Invalid, "metric %s named twice", m)
+			return fault.User(fault.Invalid, "err.detail.service.metric_named_twice", map[string]string{"metric": fmt.Sprint(m)}, "metric %s named twice", m)
 		}
 	}
 	return nil

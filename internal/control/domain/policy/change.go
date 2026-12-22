@@ -15,9 +15,9 @@ func Change(have, want []Rule) (added, removed []Rule) {
 func pairs(rules []Rule) map[string]Rule {
 	out := map[string]Rule{}
 	for _, r := range Canonical(rules) {
-		sel := key(Rule{Selector: r.Selector})
+		sel := key(Rule{Effect: r.Effect, Selector: r.Selector})
 		for _, op := range r.Ops {
-			out[op+"\x00"+sel] = Rule{Ops: []string{op}, Selector: r.Selector}
+			out[op+"\x00"+sel] = Rule{Effect: r.Effect, Ops: []string{op}, Selector: r.Selector}
 		}
 	}
 	return out
@@ -34,7 +34,7 @@ func regroup(a, b map[string]Rule) []Rule {
 		if r, ok := by[sel]; ok {
 			r.Ops = append(r.Ops, g.Ops[0])
 		} else {
-			by[sel] = &Rule{Ops: []string{g.Ops[0]}, Selector: g.Selector}
+			by[sel] = &Rule{Effect: g.Effect, Ops: []string{g.Ops[0]}, Selector: g.Selector}
 		}
 	}
 	out := []Rule{}

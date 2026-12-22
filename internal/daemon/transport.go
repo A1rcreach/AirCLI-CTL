@@ -15,7 +15,7 @@ import (
 )
 
 // ActivatedListener returns the single socket systemd passes
-// (airctld.socket, primitive/activation).
+// (the host agent's socket unit, primitive/activation).
 func ActivatedListener() (*net.UnixListener, error) {
 	socks, err := activation.Sockets()
 	if err != nil {

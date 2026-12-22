@@ -14,6 +14,17 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
+func refuseAPI(t api.Text, format string, a ...any) error {
+	if t.Key == "" {
+		return fault.User(fault.Unsupported, "err.detail.unsupported", nil, format, a...)
+	}
+	return fault.User(fault.Unsupported, t.Key, t.Args, format, a...)
+}
+
+func refuseSPI(t spi.Text, format string, a ...any) error {
+	return refuseAPI(api.Text{Key: t.Key, Args: t.Args}, format, a...)
+}
+
 // Lifecycle is the machine module for a registered service's lifecycle:
 // service.start, service.stop, service.restart, service.reload,
 // service.enable and service.disable (Target = the service, Expect = the
@@ -51,10 +62,10 @@ func (l *Lifecycle) Check(s api.Step) error {
 		return err
 	}
 	if s.Expect != "" && validate.ContainerID(s.Expect) != nil && validate.UID(s.Expect) != nil {
-		return fmt.Errorf("a service lifecycle step expects a container ID, a workload UID or nothing")
+		return fault.User(fault.Invalid, "err.detail.plan.lifecycle_expect", nil, "a service lifecycle step expects a container ID, a workload UID or nothing")
 	}
 	if len(s.Payload) > 0 {
-		return fmt.Errorf("a service lifecycle step carries no payload")
+		return fault.User(fault.Invalid, "err.detail.plan.lifecycle_payload", nil, "a service lifecycle step carries no payload")
 	}
 	return nil
 }
@@ -81,7 +92,7 @@ func (l *Lifecycle) Run(ctx context.Context, op *journal.Op, s api.Step) ([]mach
 		return nil, err
 	}
 	if id := identity(reg.Ref); s.Expect != id {
-		return nil, fault.New(fault.Conflict, "service %s is %q on this machine, the plan expects %q", s.Target, id, s.Expect)
+		return nil, fault.User(fault.Conflict, "err.detail.service.service_machine_plan_expects", map[string]string{"service": fmt.Sprint(s.Target), "value": fmt.Sprint(id), "expects": fmt.Sprint(s.Expect)}, "service %s is %q on this machine, the plan expects %q", s.Target, id, s.Expect)
 	}
 	b, err := l.Backends.For(spi.RuntimeKind(reg.Ref.Kind))
 	if err != nil {
@@ -93,7 +104,7 @@ func (l *Lifecycle) Run(ctx context.Context, op *journal.Op, s api.Step) ([]mach
 		return nil, err
 	}
 	if c := b.Describe(ctx, ref, ob).Ops[a]; !c.OK {
-		return nil, fault.New(fault.Unsupported, "%s of service %s: %s", a, s.Target, c.Reason)
+		return nil, refuseSPI(c.Reason, "%s of service %s: %s", a, s.Target, c.Reason.Key)
 	}
 	if inv := spi.Inverse(a); inv != "" {
 		if err := op.Undo(ctx, journal.NewStep(undoAction(inv), ref)); err != nil {
@@ -118,7 +129,7 @@ func (l *Lifecycle) started(ctx context.Context, b spi.Backend, ref spi.Ref, nam
 		return err
 	}
 	if ph, why := module.Phase(ob); ph != machine.PhaseRunning && ph != machine.PhaseStarting {
-		return fault.New(fault.ServiceFailed, "service %s is %s after start %s", name, ph, why)
+		return fault.User(fault.ServiceFailed, "err.detail.service.is_after_start", map[string]string{"service": name, "value": string(ph)}, "service %s is %s after start %s", name, ph, why.Key)
 	}
 	return nil
 }
@@ -132,7 +143,7 @@ func registered(ctx context.Context, store port.UnitOfWork[port.RegistryRepo], n
 		return err
 	})
 	if err != nil {
-		return r, fault.New(fault.SafetyCheck, "service %s is not registered; register it in the same plan before %s", name, intent)
+		return r, fault.User(fault.SafetyCheck, "err.detail.service.service_registered_register_same_plan", map[string]string{"service": fmt.Sprint(name), "value": fmt.Sprint(intent)}, "service %s is not registered; register it in the same plan before %s", name, intent)
 	}
 	return r, nil
 }

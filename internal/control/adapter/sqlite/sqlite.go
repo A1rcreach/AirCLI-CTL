@@ -55,11 +55,20 @@ CREATE TABLE access_role_versions(
   PRIMARY KEY(role, version));
 CREATE TRIGGER access_role_versions_immutable BEFORE UPDATE ON access_role_versions
   BEGIN SELECT RAISE(ABORT, 'role versions are immutable'); END;
-CREATE TABLE access_assignments(
+CREATE TABLE access_grants(
+  id TEXT PRIMARY KEY,
   account TEXT NOT NULL REFERENCES identity_accounts(account) ON DELETE CASCADE,
-  role TEXT NOT NULL REFERENCES access_roles(name),
-  PRIMARY KEY(account, role));
-CREATE INDEX access_assignments_role ON access_assignments(role);
+  source TEXT NOT NULL CHECK(source IN ('role','direct','temporary')),
+  role TEXT REFERENCES access_roles(name),
+  rules TEXT NOT NULL DEFAULT '[]',
+  not_before INTEGER NOT NULL DEFAULT 0,
+  not_after INTEGER NOT NULL DEFAULT 0,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  CHECK((source = 'role') = (role IS NOT NULL)),
+  CHECK(source != 'temporary' OR not_after > 0));
+CREATE UNIQUE INDEX access_grants_role ON access_grants(account, role) WHERE source = 'role';
+CREATE INDEX access_grants_account ON access_grants(account);
 INSERT INTO meta(key,value) VALUES('authz_revision','0');
 CREATE TRIGGER authz_role_created AFTER INSERT ON access_roles
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
@@ -67,9 +76,9 @@ CREATE TRIGGER authz_role_deleted AFTER DELETE ON access_roles
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TRIGGER authz_version_published AFTER INSERT ON access_role_versions
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
-CREATE TRIGGER authz_assigned AFTER INSERT ON access_assignments
+CREATE TRIGGER authz_granted AFTER INSERT ON access_grants
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
-CREATE TRIGGER authz_unassigned AFTER DELETE ON access_assignments
+CREATE TRIGGER authz_revoked AFTER DELETE ON access_grants
   BEGIN UPDATE meta SET value=CAST(value AS INTEGER)+1 WHERE key='authz_revision'; END;
 CREATE TRIGGER authz_account_changed AFTER UPDATE ON identity_accounts
   WHEN OLD.disabled IS NOT NEW.disabled OR OLD.host_user IS NOT NEW.host_user
@@ -419,11 +428,11 @@ CREATE TABLE node_traffic_monthly(
 `
 
 // Tables are the tables of a fresh CTL database, in creation order.
-var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_api_tokens", "access_roles", "access_role_versions", "access_assignments", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "compose_versions",
+var Tables = []string{"meta", "identity_accounts", "identity_sessions", "identity_api_tokens", "access_roles", "access_role_versions", "access_grants", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "compose_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
 	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "node_telemetry_1m", "node_traffic_monthly"}
 
-const ctlSchemaVersion = 1
+const ctlSchemaVersion = 2
 
 // DB is the control service's database with separated write and read pools.
 type DB struct {
@@ -484,7 +493,7 @@ func private(p string, dir bool) error {
 		if dir {
 			want = "a directory with mode 0700"
 		}
-		return fault.New(fault.SafetyCheck, "ctl database: %s must be %s, not %s", p, want, st.Mode())
+		return fault.User(fault.SafetyCheck, "err.detail.host.ctl_database_must_be_not", map[string]string{"name": fmt.Sprint(p), "want": fmt.Sprint(want), "mode": fmt.Sprint(st.Mode())}, "ctl database: %s must be %s, not %s", p, want, st.Mode())
 	}
 	return nil
 }

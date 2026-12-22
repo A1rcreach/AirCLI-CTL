@@ -166,7 +166,7 @@ func TestReconcileIdentityDriftOnlyReported(t *testing.T) {
 	if active(t, w, "who.service") != "inactive" {
 		t.Fatal("auto started a unit with identity drift")
 	}
-	if d := fields(plan(t, w, "alice", "who"), "who")["state"]; d.Blocked == "" || d.Permit != "report" {
+	if d := fields(plan(t, w, "alice", "who"), "who")["state"]; d.Blocked.Key == "" || d.Permit != "report" {
 		t.Fatalf("start not blocked: %+v", d)
 	}
 }

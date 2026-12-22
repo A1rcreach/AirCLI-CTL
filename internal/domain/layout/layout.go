@@ -16,7 +16,7 @@
 //	<root>/<home>/[<group>/]<name>         root:ops    2770  service directory (ReadWritePaths); group directories 3770 like the root
 //	<root>/.airctl                         root:root   0755  AirCreach's own directory
 //	  bin/                                 root:root   0755  airctl-<release> (0755): the release binaries
-//	  etc/                                 root:root   0751  config.json (root:root 0600), ctl-service.json (root:<ctl> 0640)
+//	  etc/                                 root:root   0751  config.json (root:root 0600), installed.json (root:root 0600), ctl-service.json (root:<ctl> 0640)
 //	  programs/                            root:root   0755  programs AirCreach manages besides itself: gateway (0755)
 //	  data/                                root:root   0711  traverse only: each process identity has its own subdirectory
 //	    host/                              root:root   0700  host agent: airctl.db (0600), tasks/
@@ -154,6 +154,10 @@ func (l Layout) Etc() string { return path.Join(l.Airctl(), "etc") }
 
 // Config is the host agent configuration (root:root 0600).
 func (l Layout) Config() string { return path.Join(l.Etc(), "config.json") }
+
+// Installed is the applied own-unit record written by a successful
+// admin install (root:root 0600).
+func (l Layout) Installed() string { return path.Join(l.Etc(), "installed.json") }
 
 // CTLServiceConfig is the control service configuration
 // (root:<ctl account> 0640).

@@ -480,7 +480,7 @@ func (uf *UnitFiles) Logs(ctx context.Context, unit string, q spi.LogQuery) (spi
 	case q.Cursor != "":
 		n, err := strconv.Atoi(strings.TrimPrefix(q.Cursor, "c"))
 		if err != nil || !strings.HasPrefix(q.Cursor, "c") {
-			return spi.LogChunk{}, fault.New(fault.Invalid, "malformed journal cursor")
+			return spi.LogChunk{}, fault.User(fault.Invalid, "err.detail.systemd.malformed_journal_cursor", nil, "malformed journal cursor")
 		}
 		from = n + 1
 	case q.Since > 0:

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -119,7 +120,7 @@ func (m *Module) bound(ctx context.Context, requestID string) (*string, error) {
 			return &o.Ref.Docker.ID, nil
 		}
 	}
-	return nil, fault.New(fault.NotFound, "the host agent has no registration of service %s", ch.Bind)
+	return nil, fault.User(fault.NotFound, "err.detail.service.host_agent_registration_service", map[string]string{"service": fmt.Sprint(ch.Bind)}, "the host agent has no registration of service %s", ch.Bind)
 }
 
 // event is what a committed change publishes.
@@ -215,7 +216,7 @@ func (m *Module) registerStep(ctx context.Context, rec svc.Record) (api.Step, er
 	s := rec.Spec
 	t, ok := svc.Traits(s.Runtime.Kind)
 	if !ok {
-		return api.Step{}, fault.New(fault.Invalid, "service %s: unknown runtime %q", s.Name, s.Runtime.Kind)
+		return api.Step{}, fault.User(fault.Invalid, "err.detail.service.unknown_runtime", map[string]string{"service": fmt.Sprint(s.Name), "runtime": fmt.Sprint(s.Runtime.Kind)}, "service %s: unknown runtime %q", s.Name, s.Runtime.Kind)
 	}
 	dir, err := h.Roots.Dir(s)
 	if err != nil {
@@ -247,6 +248,6 @@ func nonNilInts(v []int) []int {
 	return v
 }
 
-func result(st api.PlanStatus, msg string) api.OpResult {
-	return api.OpResult{OpID: st.OpID, Message: msg}
+func result(st api.PlanStatus, text api.Text) api.OpResult {
+	return api.OpResult{OpID: st.OpID, Text: text}
 }

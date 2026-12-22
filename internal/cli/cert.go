@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -25,7 +26,7 @@ func (e *env) certCmd() *cobra.Command {
 	request := &cobra.Command{Use: "request", Short: "on the remote host: make (or reuse) your private key and print a certificate request for an administrator", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			if keyFile == "" {
-				return usagef("request needs --key FILE")
+				return usagek("cli.usage.cert_request", nil)
 			}
 			csr, err := certRequest(keyFile)
 			if err != nil {
@@ -44,23 +45,23 @@ func (e *env) certCmd() *cobra.Command {
 	issue := e.yesFlag(&cobra.Command{Use: "issue NAME", Short: "sign a remote host's certificate request with the internal CA; the one before is revoked (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if csrFile == "" {
-				return usagef("issue needs --csr FILE")
+				return usagek("cli.usage.cert_issue", nil)
 			}
 			csr, err := os.ReadFile(csrFile)
 			if err != nil {
 				return err
 			}
-			if err := e.confirm(fmt.Sprintf("issue remote certificate %s (any certificate of %s before it is revoked)?", a[0], a[0])); err != nil {
+			if err := e.confirm("cli.confirm.cert.remote.issue", map[string]string{"name": a[0]}); err != nil {
 				return err
 			}
 			var r api.CertRemoteIssueResult
 			return e.call(api.OpCertRemoteCLIIssue, api.CertRemoteIssueParams{Name: a[0], CSR: string(csr)}, &r, func() {
 				if out != "" {
 					if err := os.WriteFile(out, []byte(r.Cert.Certificate), 0o644); err != nil {
-						fmt.Fprintln(e.out, "write", out+":", err)
+						e.say("cli.status.cert.write_failed", map[string]string{"path": out})
 						return
 					}
-					fmt.Fprintf(e.out, "certificate %s (serial %s) written to %s\n", strings.TrimPrefix(r.Cert.Channel, api.ChannelRemotePrefix), r.Cert.Serial, out)
+					e.say("cli.status.cert.remote.written", map[string]string{"name": strings.TrimPrefix(r.Cert.Channel, api.ChannelRemotePrefix), "serial": r.Cert.Serial, "path": out})
 					return
 				}
 				fmt.Fprint(e.out, r.Cert.Certificate)
@@ -72,9 +73,9 @@ func (e *env) certCmd() *cobra.Command {
 	revoke := e.yesFlag(&cobra.Command{Use: "revoke NAME", Short: "revoke a remote host's current certificate (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if reason == "" {
-				return usagef("revoke needs --reason TEXT")
+				return usagek("cli.usage.cert_revoke_reason", nil)
 			}
-			return e.write(api.OpCertRemoteCLIRevoke, api.CertRemoteRevokeParams{Name: a[0], Reason: reason}, fmt.Sprintf("revoke remote certificate %s? Its next request is refused.", a[0]))
+			return e.write(api.OpCertRemoteCLIRevoke, api.CertRemoteRevokeParams{Name: a[0], Reason: reason}, "cli.confirm.cert.remote.revoke", map[string]string{"name": a[0]})
 		}})
 	revoke.Flags().StringVar(&reason, "reason", "", "why (1 to 200 characters, kept in the audit and the event)")
 	return group("cert", "certificates", e.certImportCmd(), e.certACMECmd(), e.certListCmd(), e.certShowCmd(), e.certDeleteCmd(),
@@ -94,15 +95,14 @@ func (e *env) certLinkCmd() *cobra.Command {
 	revoke := e.yesFlag(&cobra.Command{Use: "revoke CHANNEL", Short: "revoke the internal channel's current certificate; the host agent issues the next one at once (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if serial == "" || reason == "" {
-				return usagef("revoke needs --serial HEX and --reason TEXT")
+				return usagek("cli.usage.cert_revoke", nil)
 			}
-			if err := e.confirm(fmt.Sprintf("revoke internal channel certificate %s (serial %s)? The host agent issues the next one; a connection still using it is dropped at its next request.", a[0], serial)); err != nil {
+			if err := e.confirm("cli.confirm.cert.channel.revoke", map[string]string{"channel": a[0], "serial": serial}); err != nil {
 				return err
 			}
 			var r api.CertChannelRevokeResult
 			return e.call(api.OpCertChannelRevoke, api.CertChannelRevokeParams{Channel: a[0], Serial: serial, Reason: reason}, &r, func() {
-				fmt.Fprintf(e.out, "revoked %s gen %d %s; current gen %d %s (fingerprint %s), op %s\n", r.Revoked.Channel, r.Revoked.Generation, r.Revoked.Serial,
-					r.Current.Generation, r.Current.Serial, r.Current.Fingerprint, r.OpID)
+				e.say("cli.status.cert.channel.revoked", map[string]string{"channel": r.Revoked.Channel, "generation": strconv.FormatInt(int64(r.Revoked.Generation), 10), "serial": r.Revoked.Serial, "current": strconv.FormatInt(int64(r.Current.Generation), 10), "next": r.Current.Serial, "fingerprint": r.Current.Fingerprint, "op": r.OpID})
 			})
 		}})
 	revoke.Flags().StringVar(&serial, "serial", "", "the serial to revoke (lower-case hex, from cert channel list); a renewal in between is a conflict")
@@ -113,12 +113,11 @@ func (e *env) certLinkCmd() *cobra.Command {
 // printChannelCerts prints link CA certificates, one per line.
 func (e *env) printChannelCerts(r api.ChannelCertsResult) {
 	for _, c := range r.Certs {
-		state := "current"
+		state := e.cat.T("cli.status.cert.channel.current", nil)
 		if c.RevokedAt != 0 {
-			state = "revoked " + time.Unix(c.RevokedAt, 0).UTC().Format(time.RFC3339)
+			state = e.cat.T("cli.status.cert.channel.revoked_at", map[string]string{"at": time.Unix(c.RevokedAt, 0).UTC().Format(time.RFC3339)})
 		}
-		fmt.Fprintf(e.out, "%-24s gen %-3d %s  until %s  %s  sha256:%s\n", strings.TrimPrefix(c.Channel, api.ChannelRemotePrefix), c.Generation, c.Serial,
-			time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339), state, c.Fingerprint)
+		e.say("cli.status.cert.channel.line", map[string]string{"channel": strings.TrimPrefix(c.Channel, api.ChannelRemotePrefix), "generation": strconv.Itoa(c.Generation), "serial": c.Serial, "until": time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339), "state": state, "fingerprint": c.Fingerprint})
 	}
 }
 
@@ -130,7 +129,7 @@ func (e *env) certImportCmd() *cobra.Command {
 	c := e.yesFlag(&cobra.Command{Use: "import NAME", Short: "import a site certificate and its private key; the key goes to the host agent only (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if chainFile == "" || keyFile == "" {
-				return usagef("import needs --chain FILE and --key FILE")
+				return usagek("cli.usage.cert_import", nil)
 			}
 			chain, err := os.ReadFile(chainFile)
 			if err != nil {
@@ -141,12 +140,12 @@ func (e *env) certImportCmd() *cobra.Command {
 				return err
 			}
 			defer clear(key)
-			if err := e.confirm(fmt.Sprintf("import site certificate %s (replaces its key and chain if present)?", a[0])); err != nil {
+			if err := e.confirm("cli.confirm.cert.import", map[string]string{"name": a[0]}); err != nil {
 				return err
 			}
 			var r api.CertResult
 			return e.call(api.OpCertImport, api.CertImportParams{Name: a[0], Chain: string(chain), Key: key}, &r, func() {
-				fmt.Fprintf(e.out, "certificate %s imported: %s, until %s\n", r.Cert.Name, strings.Join(r.Cert.Domains, " "), time.Unix(r.Cert.NotAfter, 0).UTC().Format(time.RFC3339))
+				e.say("cli.status.cert.imported", map[string]string{"name": r.Cert.Name, "domains": strings.Join(r.Cert.Domains, " "), "until": time.Unix(r.Cert.NotAfter, 0).UTC().Format(time.RFC3339)})
 			})
 		}})
 	c.Flags().StringVar(&chainFile, "chain", "", "the PEM certificate chain, leaf first")
@@ -161,14 +160,14 @@ func (e *env) certACMECmd() *cobra.Command {
 	c := e.yesFlag(&cobra.Command{Use: "acme NAME", Short: "order a site certificate from the configured ACME directory; the host agent makes and keeps the key (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if len(domains) == 0 {
-				return usagef("acme needs --domain (repeatable)")
+				return usagek("cli.usage.cert_acme", nil)
 			}
-			if err := e.confirm(fmt.Sprintf("order site certificate %s for %s?", a[0], strings.Join(domains, " "))); err != nil {
+			if err := e.confirm("cli.confirm.cert.acme", map[string]string{"name": a[0], "domains": strings.Join(domains, " ")}); err != nil {
 				return err
 			}
 			var r api.CertResult
 			return e.call(api.OpCertACME, api.CertACMEParams{Name: a[0], Domains: domains}, &r, func() {
-				fmt.Fprintf(e.out, "certificate %s issued: %s, until %s\n", r.Cert.Name, strings.Join(r.Cert.Domains, " "), time.Unix(r.Cert.NotAfter, 0).UTC().Format(time.RFC3339))
+				e.say("cli.status.cert.issued", map[string]string{"name": r.Cert.Name, "domains": strings.Join(r.Cert.Domains, " "), "until": time.Unix(r.Cert.NotAfter, 0).UTC().Format(time.RFC3339)})
 			})
 		}})
 	c.Flags().StringArrayVar(&domains, "domain", nil, "a name of the certificate (repeatable; the first is the subject)")
@@ -181,7 +180,7 @@ func (e *env) certListCmd() *cobra.Command {
 			var r api.CertListResult
 			return e.call(api.OpCertList, api.Empty{}, &r, func() {
 				for _, c := range r.Certs {
-					fmt.Fprintf(e.out, "%-27s %-6s until %s  %s\n", c.Name, c.Source, time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339), strings.Join(c.Domains, " "))
+					e.say("cli.status.cert.list", map[string]string{"name": c.Name, "source": c.Source, "until": time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339), "domains": strings.Join(c.Domains, " ")})
 				}
 			})
 		}}
@@ -192,9 +191,7 @@ func (e *env) certShowCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			var c api.SiteCert
 			return e.call(api.OpCertShow, api.NameParams{Name: a[0]}, &c, func() {
-				fmt.Fprintf(e.out, "name:        %s\nsource:      %s\ndomains:     %s\nissuer:      %s\nvalid:       %s .. %s\nfingerprint: %s\n%s",
-					c.Name, c.Source, strings.Join(c.Domains, " "), c.Issuer,
-					time.Unix(c.NotBefore, 0).UTC().Format(time.RFC3339), time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339), c.Fingerprint, c.Chain)
+				e.say("cli.status.cert.show", map[string]string{"name": c.Name, "source": c.Source, "domains": strings.Join(c.Domains, " "), "issuer": c.Issuer, "from": time.Unix(c.NotBefore, 0).UTC().Format(time.RFC3339), "until": time.Unix(c.NotAfter, 0).UTC().Format(time.RFC3339), "fingerprint": c.Fingerprint, "chain": c.Chain})
 			})
 		}}
 }
@@ -202,7 +199,7 @@ func (e *env) certShowCmd() *cobra.Command {
 func (e *env) certDeleteCmd() *cobra.Command {
 	return e.yesFlag(&cobra.Command{Use: "delete NAME", Short: "delete a site certificate no gateway site uses (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpCertDelete, api.NameParams{Name: a[0]}, fmt.Sprintf("delete site certificate %s and its key?", a[0]))
+			return e.write(api.OpCertDelete, api.NameParams{Name: a[0]}, "cli.confirm.cert.delete", map[string]string{"name": a[0]})
 		}})
 }
 
@@ -215,7 +212,7 @@ func readPrivateFile(path string) ([]byte, error) {
 	}
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 || !ok || st.Uid != uint32(os.Getuid()) {
-		return nil, fmt.Errorf("%s: a private key file must be yours, a regular file, mode 0600 at most", path)
+		return nil, usagek("cli.usage.private_key_file", map[string]string{"path": path})
 	}
 	return os.ReadFile(path)
 }
@@ -250,7 +247,7 @@ func certRequest(path string) ([]byte, error) {
 	defer clear(der)
 	k, err := x509.ParseECPrivateKey(der)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", path, err)
+		return nil, usagek("cli.usage.file_detail", map[string]string{"file": path})
 	}
 	csr, err := x509.CreateCertificateRequest(nil, &x509.CertificateRequest{Subject: pkix.Name{CommonName: "airctl remote"}}, k)
 	if err != nil {
@@ -268,7 +265,7 @@ func readOwnKey(path string) ([]byte, error) {
 	}
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !fi.Mode().IsRegular() || fi.Mode().Perm()&0o077 != 0 || !ok || st.Uid != uint32(os.Getuid()) {
-		return nil, fmt.Errorf("%s: a private key file must be yours, a regular file, mode 0600 at most", path)
+		return nil, usagek("cli.usage.private_key_file", map[string]string{"path": path})
 	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
@@ -277,7 +274,7 @@ func readOwnKey(path string) ([]byte, error) {
 	defer clear(raw)
 	b, _ := pem.Decode(raw)
 	if b == nil || b.Type != "EC PRIVATE KEY" {
-		return nil, fmt.Errorf("%s: want one PEM EC PRIVATE KEY", path)
+		return nil, usagek("cli.usage.private_key_pem", map[string]string{"path": path})
 	}
 	return append([]byte(nil), b.Bytes...), nil
 }

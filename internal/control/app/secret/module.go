@@ -114,7 +114,7 @@ func (m *Module) load(ctx context.Context, name string) (port.SecretMeta, []port
 		var err error
 		if meta, err = tx.GetSecret(name); err != nil {
 			if errors.Is(err, fault.NotFound) {
-				return fault.New(fault.NotFound, "secret %s does not exist", name)
+				return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "secret", "name": fmt.Sprint(name)}, "secret %s does not exist", name)
 			}
 			return err
 		}
@@ -129,10 +129,10 @@ func (m *Module) load(ctx context.Context, name string) (port.SecretMeta, []port
 
 func checkValue(v []byte) error {
 	if len(v) == 0 {
-		return fault.New(fault.Invalid, "the secret value is empty")
+		return fault.User(fault.Invalid, "err.detail.secret.secret_value_empty", nil, "the secret value is empty")
 	}
 	if len(v) > api.SecretMaxValue {
-		return fault.New(fault.Invalid, "the secret value exceeds %d bytes", api.SecretMaxValue)
+		return fault.User(fault.Invalid, "err.detail.secret.secret_value_exceeds_bytes", map[string]string{"exceeds": fmt.Sprint(api.SecretMaxValue)}, "the secret value exceeds %d bytes", api.SecretMaxValue)
 	}
 	return nil
 }

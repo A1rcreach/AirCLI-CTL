@@ -87,17 +87,17 @@ type cluster struct {
 func trusted(path string) error {
 	fi, err := os.Stat(path)
 	if err != nil {
-		return fault.New(fault.NotFound, "kubeconfig %s: %v", path, err)
+		return fault.User(fault.NotFound, "err.detail.kube.kubeconfig", map[string]string{"kubeconfig": fmt.Sprint(path)}, "kubeconfig %s: %v", path, err)
 	}
 	st, ok := fi.Sys().(*syscall.Stat_t)
 	if !ok {
-		return fault.New(fault.Unsupported, "kubeconfig %s: no owner information", path)
+		return fault.User(fault.Unsupported, "err.detail.kube.kubeconfig_no_owner_information", map[string]string{"kubeconfig": fmt.Sprint(path)}, "kubeconfig %s: no owner information", path)
 	}
 	if st.Uid != 0 && int(st.Uid) != os.Geteuid() {
-		return fault.New(fault.SafetyCheck, "kubeconfig %s belongs to uid %d, not root", path, st.Uid)
+		return fault.User(fault.SafetyCheck, "err.detail.kube.kubeconfig_belongs_to_uid_not_root", map[string]string{"kubeconfig": fmt.Sprint(path), "uid": fmt.Sprint(st.Uid)}, "kubeconfig %s belongs to uid %d, not root", path, st.Uid)
 	}
 	if st.Mode&0o022 != 0 {
-		return fault.New(fault.SafetyCheck, "kubeconfig %s is writable by its group or others (mode %o)", path, st.Mode&0o777)
+		return fault.User(fault.SafetyCheck, "err.detail.kube.kubeconfig_writable_group_others_mode", map[string]string{"kubeconfig": fmt.Sprint(path), "mode": fmt.Sprint(st.Mode & 0o777)}, "kubeconfig %s is writable by its group or others (mode %o)", path, st.Mode&0o777)
 	}
 	return nil
 }
@@ -109,10 +109,10 @@ func readTrusted(path string) ([]byte, error) {
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fault.New(fault.Invalid, "kubeconfig: %v", err)
+		return nil, fault.User(fault.Invalid, "err.detail.kube.kubeconfig", map[string]string{"kubeconfig": path}, "kubeconfig: %v", err)
 	}
 	if len(b) > maxKubeconfig {
-		return nil, fault.New(fault.Invalid, "kubeconfig: %s is larger than %d bytes", path, maxKubeconfig)
+		return nil, fault.User(fault.Invalid, "err.detail.kube.kubeconfig_is_larger_than_bytes", map[string]string{"name": fmt.Sprint(path), "value": fmt.Sprint(maxKubeconfig)}, "kubeconfig: %s is larger than %d bytes", path, maxKubeconfig)
 	}
 	return b, nil
 }
@@ -129,7 +129,7 @@ func load(path string, remote bool) (cluster, error) {
 	}
 	var kc kubeconfig
 	if err := parseConfig(raw, &kc); err != nil {
-		return cluster{}, fault.New(fault.Invalid, "kubeconfig %s: %v", path, err)
+		return cluster{}, fault.User(fault.Invalid, "err.detail.kube.kubeconfig", map[string]string{"kubeconfig": fmt.Sprint(path)}, "kubeconfig %s: %v", path, err)
 	}
 	dir := filepath.Dir(path)
 	file := func(p string) ([]byte, error) {
@@ -146,7 +146,7 @@ func load(path string, remote bool) (cluster, error) {
 		}
 	}
 	if ci < 0 {
-		return cluster{}, fault.New(fault.Invalid, "kubeconfig %s: no current context %q", path, ctxName)
+		return cluster{}, fault.User(fault.Invalid, "err.detail.kube.kubeconfig_no_current_context", map[string]string{"kubeconfig": fmt.Sprint(path), "context": fmt.Sprint(ctxName)}, "kubeconfig %s: no current context %q", path, ctxName)
 	}
 	cx := kc.Contexts[ci].Context
 	out := cluster{Context: ctxName, TLS: &tls.Config{MinVersion: tls.VersionTLS12}}
@@ -158,14 +158,14 @@ func load(path string, remote bool) (cluster, error) {
 		found = true
 		cl := c.Cluster
 		if b, _ := strconv.ParseBool(cl.Insecure); b {
-			return cluster{}, fault.New(fault.SafetyCheck, "kubeconfig %s: insecure-skip-tls-verify is refused", path)
+			return cluster{}, fault.User(fault.SafetyCheck, "err.detail.kube.kubeconfig_insecure_skip_tls_verify_refused", map[string]string{"kubeconfig": fmt.Sprint(path)}, "kubeconfig %s: insecure-skip-tls-verify is refused", path)
 		}
 		if cl.Proxy != "" {
-			return cluster{}, fault.New(fault.Unsupported, "kubeconfig %s: proxy-url is not supported", path)
+			return cluster{}, fault.User(fault.Unsupported, "err.detail.kube.kubeconfig_proxy_url_is_not_supported", map[string]string{"kubeconfig": fmt.Sprint(path)}, "kubeconfig %s: proxy-url is not supported", path)
 		}
 		u, err := url.Parse(cl.Server)
 		if err != nil || u.Scheme != "https" || u.Host == "" {
-			return cluster{}, fault.New(fault.Invalid, "kubeconfig %s: server %q is not an https URL", path, cl.Server)
+			return cluster{}, fault.User(fault.Invalid, "err.detail.kube.kubeconfig_server_https_url", map[string]string{"kubeconfig": fmt.Sprint(path), "server": fmt.Sprint(cl.Server)}, "kubeconfig %s: server %q is not an https URL", path, cl.Server)
 		}
 		if !remote {
 			if err := local(u.Hostname()); err != nil {
@@ -178,7 +178,7 @@ func load(path string, remote bool) (cluster, error) {
 		switch {
 		case cl.CAData != "":
 			if ca, err = base64.StdEncoding.DecodeString(cl.CAData); err != nil {
-				return cluster{}, fault.New(fault.Invalid, "kubeconfig %s: certificate-authority-data: %v", path, err)
+				return cluster{}, fault.User(fault.Invalid, "err.detail.kube.kubeconfig_certificate_authority_data", map[string]string{"kubeconfig": fmt.Sprint(path)}, "kubeconfig %s: certificate-authority-data: %v", path, err)
 			}
 		case cl.CA != "":
 			if ca, err = file(cl.CA); err != nil {
@@ -188,13 +188,13 @@ func load(path string, remote bool) (cluster, error) {
 		if ca != nil {
 			pool := x509.NewCertPool()
 			if !pool.AppendCertsFromPEM(ca) {
-				return cluster{}, fault.New(fault.Invalid, "kubeconfig %s: the certificate authority holds no PEM certificate", path)
+				return cluster{}, fault.User(fault.Invalid, "err.detail.kube.kubeconfig_the_certificate_authority_hol", map[string]string{"kubeconfig": fmt.Sprint(path)}, "kubeconfig %s: the certificate authority holds no PEM certificate", path)
 			}
 			out.TLS.RootCAs = pool
 		}
 	}
 	if !found {
-		return cluster{}, fault.New(fault.Invalid, "kubeconfig %s: no cluster %q", path, cx.Cluster)
+		return cluster{}, fault.User(fault.Invalid, "err.detail.kube.kubeconfig_no_cluster", map[string]string{"kubeconfig": fmt.Sprint(path), "cluster": fmt.Sprint(cx.Cluster)}, "kubeconfig %s: no cluster %q", path, cx.Cluster)
 	}
 	found = false
 	for _, x := range kc.Users {
@@ -205,20 +205,20 @@ func load(path string, remote bool) (cluster, error) {
 		us := x.User
 		switch {
 		case plugin(us.Exec):
-			return cluster{}, fault.New(fault.SafetyCheck, "kubeconfig %s: user %s authenticates through an exec plugin (a program the host agent would run); use a client certificate or a token", path, x.Name)
+			return cluster{}, fault.User(fault.SafetyCheck, "err.detail.kube.kubeconfig_user_authenticates_through_an", map[string]string{"kubeconfig": fmt.Sprint(path), "user": fmt.Sprint(x.Name)}, "kubeconfig %s: user %s authenticates through an exec plugin (a program the host agent would run); use a client certificate or a token", path, x.Name)
 		case plugin(us.AuthProvider):
-			return cluster{}, fault.New(fault.SafetyCheck, "kubeconfig %s: user %s authenticates through an auth-provider plugin; use a client certificate or a token", path, x.Name)
+			return cluster{}, fault.User(fault.SafetyCheck, "err.detail.kube.kubeconfig_user_authenticates_through_an_2", map[string]string{"kubeconfig": fmt.Sprint(path), "user": fmt.Sprint(x.Name)}, "kubeconfig %s: user %s authenticates through an auth-provider plugin; use a client certificate or a token", path, x.Name)
 		case us.TokenFile != "":
-			return cluster{}, fault.New(fault.Unsupported, "kubeconfig %s: tokenFile is not supported; put the token in the kubeconfig", path)
+			return cluster{}, fault.User(fault.Unsupported, "err.detail.kube.kubeconfig_tokenfile_is_not_supported_pu", map[string]string{"kubeconfig": fmt.Sprint(path)}, "kubeconfig %s: tokenFile is not supported; put the token in the kubeconfig", path)
 		case us.Username != "":
-			return cluster{}, fault.New(fault.Unsupported, "kubeconfig %s: basic authentication is not supported", path)
+			return cluster{}, fault.User(fault.Unsupported, "err.detail.kube.kubeconfig_basic_authentication_supported", map[string]string{"kubeconfig": fmt.Sprint(path)}, "kubeconfig %s: basic authentication is not supported", path)
 		}
 		out.Token = us.Token
 		cert, key := []byte(nil), []byte(nil)
 		var err error
 		if us.CertData != "" {
 			if cert, err = base64.StdEncoding.DecodeString(us.CertData); err != nil {
-				return cluster{}, fault.New(fault.Invalid, "kubeconfig %s: client-certificate-data: %v", path, err)
+				return cluster{}, fault.User(fault.Invalid, "err.detail.kube.kubeconfig_client_certificate_data", map[string]string{"kubeconfig": fmt.Sprint(path)}, "kubeconfig %s: client-certificate-data: %v", path, err)
 			}
 		} else if us.Cert != "" {
 			if cert, err = file(us.Cert); err != nil {
@@ -227,7 +227,7 @@ func load(path string, remote bool) (cluster, error) {
 		}
 		if us.KeyData != "" {
 			if key, err = base64.StdEncoding.DecodeString(us.KeyData); err != nil {
-				return cluster{}, fault.New(fault.Invalid, "kubeconfig %s: client-key-data: %v", path, err)
+				return cluster{}, fault.User(fault.Invalid, "err.detail.kube.kubeconfig_client_key_data", map[string]string{"kubeconfig": fmt.Sprint(path)}, "kubeconfig %s: client-key-data: %v", path, err)
 			}
 		} else if us.Key != "" {
 			if key, err = file(us.Key); err != nil {
@@ -235,21 +235,21 @@ func load(path string, remote bool) (cluster, error) {
 			}
 		}
 		if (cert == nil) != (key == nil) {
-			return cluster{}, fault.New(fault.Invalid, "kubeconfig %s: user %s has a client certificate without its key or a key without its certificate", path, x.Name)
+			return cluster{}, fault.User(fault.Invalid, "err.detail.kube.kubeconfig_user_has_a_client_certificate", map[string]string{"kubeconfig": fmt.Sprint(path), "user": fmt.Sprint(x.Name)}, "kubeconfig %s: user %s has a client certificate without its key or a key without its certificate", path, x.Name)
 		}
 		if cert != nil {
 			pair, err := tls.X509KeyPair(cert, key)
 			if err != nil {
-				return cluster{}, fault.New(fault.Invalid, "kubeconfig %s: client certificate: %v", path, err)
+				return cluster{}, fault.User(fault.Invalid, "err.detail.kube.kubeconfig_client_certificate", map[string]string{"kubeconfig": fmt.Sprint(path)}, "kubeconfig %s: client certificate: %v", path, err)
 			}
 			out.TLS.Certificates = []tls.Certificate{pair}
 		}
 		if cert == nil && out.Token == "" {
-			return cluster{}, fault.New(fault.Invalid, "kubeconfig %s: user %s has neither a client certificate nor a token", path, x.Name)
+			return cluster{}, fault.User(fault.Invalid, "err.detail.kube.kubeconfig_user_neither_client_certificate_nor", map[string]string{"kubeconfig": fmt.Sprint(path), "user": fmt.Sprint(x.Name)}, "kubeconfig %s: user %s has neither a client certificate nor a token", path, x.Name)
 		}
 	}
 	if !found {
-		return cluster{}, fault.New(fault.Invalid, "kubeconfig %s: no user %q", path, cx.User)
+		return cluster{}, fault.User(fault.Invalid, "err.detail.kube.kubeconfig_no_user", map[string]string{"kubeconfig": fmt.Sprint(path), "user": fmt.Sprint(cx.User)}, "kubeconfig %s: no user %q", path, cx.User)
 	}
 	return out, nil
 }
@@ -269,21 +269,21 @@ func local(host string) error {
 	}
 	ip := net.ParseIP(host)
 	if ip == nil {
-		return fault.New(fault.SafetyCheck, "the cluster's server %s is a name, not an address of this machine (set runtimes.kube.allow_remote for a remote cluster)", host)
+		return fault.User(fault.SafetyCheck, "err.detail.kube.cluster_s_server_name_address_machine", map[string]string{"server": fmt.Sprint(host)}, "the cluster's server %s is a name, not an address of this machine (set runtimes.kube.allow_remote for a remote cluster)", host)
 	}
 	if ip.IsLoopback() {
 		return nil
 	}
 	addrs, err := net.InterfaceAddrs()
 	if err != nil {
-		return fault.New(fault.ServiceFailed, "list this machine's addresses: %v", err)
+		return fault.User(fault.ServiceFailed, "err.detail.kube.list_this_machine_s_addresses", nil, "list this machine's addresses: %v", err)
 	}
 	for _, a := range addrs {
 		if n, ok := a.(*net.IPNet); ok && n.IP.Equal(ip) {
 			return nil
 		}
 	}
-	return fault.New(fault.SafetyCheck, "the cluster's server %s is not an address of this machine (set runtimes.kube.allow_remote for a remote cluster)", host)
+	return fault.User(fault.SafetyCheck, "err.detail.kube.cluster_s_server_address_machine_set", map[string]string{"server": fmt.Sprint(host)}, "the cluster's server %s is not an address of this machine (set runtimes.kube.allow_remote for a remote cluster)", host)
 }
 
 // parseConfig reads a kubeconfig, JSON or YAML, into out with every

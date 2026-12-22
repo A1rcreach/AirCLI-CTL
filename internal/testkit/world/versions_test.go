@@ -17,10 +17,10 @@ func roleShow(t *testing.T, w *World, name string) api.AccessRoleResult {
 // (AIR-CONFLICT) and publishes nothing.
 func TestEditStaleVersionConflict(t *testing.T) {
 	w := New(t)
-	rules := []api.RoleRule{{Ops: []string{"service.stop"}}}
+	rules := []api.RoleRule{{Effect: "allow", Ops: []string{"service.stop"}}}
 	w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "ops", Rules: rules}, nil)
 	var v api.AccessRoleVersionResult
-	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "ops", ExpectVersion: 1, Rules: append(rules, api.RoleRule{Ops: []string{"service.start"}})}, &v)
+	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "ops", ExpectVersion: 1, Rules: append(rules, api.RoleRule{Effect: "allow", Ops: []string{"service.start"}})}, &v)
 	if v.Version != 2 {
 		t.Fatalf("edit published %+v", v)
 	}
@@ -43,7 +43,7 @@ func TestResetPublishesTemplateAsNewVersion(t *testing.T) {
 	if tmpl.Version != 1 || tmpl.Source != "managed" || tmpl.Digest != tmpl.TemplateDigest {
 		t.Fatalf("fresh member %+v", tmpl)
 	}
-	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: 1, Rules: []api.RoleRule{{Ops: []string{"host_user.list"}}}}, nil)
+	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}}}}, nil)
 	if err := w.As("bob", api.OpServiceList, api.Empty{}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("a public read the edited user role no longer lists: %v", err)
 	}

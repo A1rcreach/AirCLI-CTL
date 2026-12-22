@@ -7,6 +7,7 @@ package registry
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sort"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
@@ -46,7 +47,7 @@ func (r *Registry) Get(ctx context.Context, name string) (machine.Service, error
 		return err
 	})
 	if errors.Is(err, fault.NotFound) {
-		return s, fault.New(fault.NotFound, "service %s is not registered", name)
+		return s, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "service", "name": fmt.Sprint(name)}, "service %s is not registered", name)
 	}
 	return s, err
 }

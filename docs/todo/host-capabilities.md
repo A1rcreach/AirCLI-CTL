@@ -12,7 +12,7 @@
 
 ## 当前事实
 
-以下对照本地分支 `fix/remote-main-arch`。
+以下对照当前代码。
 
 - 节点实体（`internal/control/domain/node` 包中的 Node）描述一台被管服务器，包含名称、标签、状态和清单缓存。它有 `Capabilities` 字段，但节点启动时没有把 Docker 或 Kubernetes 写入这个字段，本机中心节点写入的是空列表。这个字段目前不是宿主机能力。
 - 节点清单 `InventorySummary` 汇总的是该节点上的服务。每条服务带自己的 `runtime`，不描述这台机器具备哪些运行时。

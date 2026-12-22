@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/cert"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -40,7 +41,7 @@ func (t *txn) ListCerts() ([]cert.Cert, error) {
 func (t *txn) GetCert(name string) (cert.Cert, error) {
 	c, err := scanCert(t.tx.QueryRow(`SELECT `+certCols+` FROM certs WHERE name=?`, name))
 	if errors.Is(err, sql.ErrNoRows) {
-		return cert.Cert{}, fault.New(fault.NotFound, "certificate %s not found", name)
+		return cert.Cert{}, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "certificate", "name": fmt.Sprint(name)}, "certificate %s not found", name)
 	}
 	return c, err
 }
@@ -64,7 +65,7 @@ func (t *txn) DeleteCert(name string) error {
 		return err
 	}
 	if n, _ := res.RowsAffected(); n == 0 {
-		return fault.New(fault.NotFound, "certificate %s not found", name)
+		return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "certificate", "name": fmt.Sprint(name)}, "certificate %s not found", name)
 	}
 	return nil
 }

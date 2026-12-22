@@ -70,7 +70,7 @@ func describe(t *testing.T, b *Backend, unit string) (spi.Observation, spi.Capab
 // reload needs ExecReload=, stats only a .service unit.
 func TestDescribe(t *testing.T) {
 	b, _ := fixture(t)
-	if o, c := describe(t, b, "gone.service"); o.Present || c.Ops[spi.ActStart].OK || c.Ops[spi.ActStart].Reason != "the unit does not exist" {
+	if o, c := describe(t, b, "gone.service"); o.Present || c.Ops[spi.ActStart].OK || c.Ops[spi.ActStart].Reason.Key != "err.detail.systemd.unit_missing" {
 		t.Fatalf("missing unit: %+v %+v", o, c)
 	}
 	if _, c := describe(t, b, "masked.service"); c.Ops[spi.ActStart].OK || c.Ops[spi.ActEnable].OK || !c.Ops[spi.ActStop].OK {

@@ -66,7 +66,7 @@ func TestDockerExtensions(t *testing.T) {
 	}
 	var show api.ServiceShowResult
 	w.Must("alice", api.OpServiceShow, api.NameParams{Name: "web"}, &show)
-	if caps := show.Info.Capabilities; caps == nil || caps.Ext[api.ExtDockerCreate] != (api.Support{}) || !caps.Ext[api.ExtDockerPause].OK || len(caps.Panels) == 0 {
+	if caps := show.Info.Capabilities; caps == nil || caps.Ext[api.ExtDockerUnpause].OK || caps.Ext[api.ExtDockerUnpause].Reason.Key == "" || !caps.Ext[api.ExtDockerPause].OK || len(caps.Panels) == 0 {
 		t.Fatalf("capabilities: %+v", caps)
 	}
 
@@ -255,7 +255,7 @@ func TestExtensionClasses(t *testing.T) {
 	if n == 0 {
 		t.Fatal("no extension operations")
 	}
-	rule := policy.Rule{Ops: []string{"service.ext.docker.*"}, Selector: policy.ServiceSelector{Names: []string{"web"}}}
+	rule := policy.Rule{Effect: policy.EffectAllow, Ops: []string{"service.ext.docker.*"}, Selector: policy.Selector{Attrs: map[string][]string{"name": {"web"}}}}
 	if err := policy.CheckRules(classes, []policy.Rule{rule}); err != nil {
 		t.Fatalf("a wildcard of extension writes: %v", err)
 	}

@@ -3,6 +3,7 @@ package identity
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -57,7 +58,7 @@ func accountName(n string) error {
 		return err
 	}
 	if n == did.Root || n == did.CTLService || n == did.RemoteCLI {
-		return fault.New(fault.Invalid, "%s is reserved", n)
+		return fault.User(fault.Invalid, "err.detail.identity.is_reserved", map[string]string{"name": fmt.Sprint(n)}, "%s is reserved", n)
 	}
 	return nil
 }
@@ -93,13 +94,13 @@ func (m *Module) host(name string) (string, uint32, error) {
 	}
 	u, err := m.Hosts.User(name)
 	if err != nil {
-		return "", 0, fault.New(fault.NotFound, "host account %s does not exist", name)
+		return "", 0, fault.User(fault.NotFound, "err.detail.identity.host_account_does_not_exist", map[string]string{"account": fmt.Sprint(name)}, "host account %s does not exist", name)
 	}
 	if u.UID == 0 {
-		return "", 0, fault.New(fault.Invalid, "root needs no binding: uid 0 is always admin")
+		return "", 0, fault.User(fault.Invalid, "err.detail.identity.root_needs_binding_uid_0_always", nil, "root needs no binding: uid 0 is always admin")
 	}
 	if m.ServiceUID != 0 && u.UID == m.ServiceUID {
-		return "", 0, fault.New(fault.Invalid, "%s is the control service account", name)
+		return "", 0, fault.User(fault.Invalid, "err.detail.identity.is_the_control_service_account", map[string]string{"name": fmt.Sprint(name)}, "%s is the control service account", name)
 	}
 	return u.Name, u.UID, nil
 }
@@ -110,7 +111,7 @@ func (m *Module) accountCreate(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if len(p.Note) > 200 || strings.ContainsAny(p.Note, "\n\r") {
-		return nil, fault.New(fault.Invalid, "note: one line, at most 200 characters")
+		return nil, fault.User(fault.Invalid, "err.detail.access.note_one_line_most_200_characters", nil, "note: one line, at most 200 characters")
 	}
 	roles := slices.Clone(p.Roles)
 	slices.Sort(roles)
@@ -130,7 +131,7 @@ func (m *Module) accountCreate(c *module.Call) (any, error) {
 	}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
 		if _, err := r.Account(p.Name); err == nil {
-			return fault.New(fault.Conflict, "account %s exists", p.Name)
+			return fault.User(fault.Conflict, "err.detail.identity.account_exists", map[string]string{"account": fmt.Sprint(p.Name)}, "account %s exists", p.Name)
 		}
 		if err := r.PutAccount(a); err != nil {
 			return err
@@ -144,11 +145,10 @@ func (m *Module) accountCreate(c *module.Call) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
-	held := "no role: only its own resources"
-	if len(roles) > 0 {
-		held = "roles " + strings.Join(roles, ",")
+	if len(roles) == 0 {
+		return api.OpResult{Text: api.Result("result.identity.account_created_norole", "name", p.Name)}, nil
 	}
-	return api.OpResult{Message: "account " + p.Name + " created (" + held + "); set its password with identity passwd"}, nil
+	return api.OpResult{Text: api.Result("result.identity.account_created", "name", p.Name, "held", strings.Join(roles, ","))}, nil
 }
 
 // change applies f to an existing account; revoke ends its sessions.
@@ -158,7 +158,7 @@ func (m *Module) change(revoke bool, f func(a *port.Account, params any) error) 
 		err := m.Store.Write(c.Ctx, func(r Repo) error {
 			a, err := r.Account(name)
 			if errors.Is(err, fault.NotFound) {
-				return fault.New(fault.NotFound, "account %s does not exist", name)
+				return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(name)}, "account %s does not exist", name)
 			}
 			if err != nil {
 				return err
@@ -180,11 +180,12 @@ func (m *Module) change(revoke bool, f func(a *port.Account, params any) error) 
 		if err != nil {
 			return nil, err
 		}
-		return api.OpResult{Message: "account " + name + " updated"}, nil
+		return api.OpResult{Text: api.Result("result.identity.account_updated", "name", name)}, nil
 	}
 }
 
-// roleAdd assigns a role to an account; its roles combine as a union.
+// roleAdd writes a role grant for an account; the identity module does
+// not interpret the role's rules.
 func (m *Module) roleAdd(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccountRoleParams)
 	if err := m.Roles.RoleExists(c.Ctx, p.Role); err != nil {
@@ -193,8 +194,8 @@ func (m *Module) roleAdd(c *module.Call) (any, error) {
 	return m.assignment(c, p, true)
 }
 
-// roleRemove takes a role from an account. The next request is decided
-// without it: sessions hold no rights.
+// roleRemove deletes the account's role grant. The next request is
+// decided without it: sessions hold no rights.
 func (m *Module) roleRemove(c *module.Call) (any, error) {
 	return m.assignment(c, c.Params.(*api.AccountRoleParams), false)
 }
@@ -211,7 +212,7 @@ func (m *Module) assignment(c *module.Call, p *api.AccountRoleParams, add bool) 
 	}
 	if err := run(c.Ctx, func(r Repo) error {
 		if _, err := r.Account(p.Name); errors.Is(err, fault.NotFound) {
-			return fault.New(fault.NotFound, "account %s does not exist", p.Name)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(p.Name)}, "account %s does not exist", p.Name)
 		} else if err != nil {
 			return err
 		}
@@ -221,9 +222,9 @@ func (m *Module) assignment(c *module.Call, p *api.AccountRoleParams, add bool) 
 		}
 		switch {
 		case add && slices.Contains(held, p.Role):
-			return fault.New(fault.Conflict, "account %s already holds the role %s", p.Name, p.Role)
+			return fault.User(fault.Conflict, "err.detail.identity.account_already_holds_the_role", map[string]string{"account": fmt.Sprint(p.Name), "role": fmt.Sprint(p.Role)}, "account %s already holds the role %s", p.Name, p.Role)
 		case !add && !slices.Contains(held, p.Role):
-			return fault.New(fault.NotFound, "account %s does not hold the role %s", p.Name, p.Role)
+			return fault.User(fault.NotFound, "err.detail.identity.account_does_not_hold_the_role", map[string]string{"account": fmt.Sprint(p.Name), "role": fmt.Sprint(p.Role)}, "account %s does not hold the role %s", p.Name, p.Role)
 		}
 		others := slices.DeleteFunc(slices.Clone(held), func(r string) bool { return r == p.Role })
 		if res.Change, err = m.assignmentChange(r, others, p.Role, add); err != nil {

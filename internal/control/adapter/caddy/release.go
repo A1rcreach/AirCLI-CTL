@@ -99,11 +99,11 @@ func (p ProgramInstaller) Ensure(ctx context.Context, program string) (ProgramSt
 	st := ProgramState{Path: program, Version: p.Release.Version}
 	a, ok := p.Release.Assets[p.Platform]
 	if !ok {
-		return st, fault.New(fault.Unsupported, "the AirCreach gateway has no build for %s (supported: linux/amd64, linux/arm64)", p.Platform)
+		return st, fault.User(fault.Unsupported, "err.detail.gateway.aircreach_gateway_build_supported_linux_amd64", map[string]string{"value": fmt.Sprint(p.Platform)}, "the AirCreach gateway has no build for %s (supported: linux/amd64, linux/arm64)", p.Platform)
 	}
 	st.SHA256 = a.ProgramSHA256
 	if !path.IsAbs(program) || path.Clean(program) != program || program == "/" {
-		return st, fault.New(fault.Invalid, "gateway program %q: want an absolute clean path", program)
+		return st, fault.User(fault.Invalid, "err.detail.gateway.gateway_program_want_absolute_clean_path", map[string]string{"program": fmt.Sprint(program)}, "gateway program %q: want an absolute clean path", program)
 	}
 	if cur, _, err := fsx.ReadFileAt(program, maxProgram); err == nil && sha256hex.Sum(cur) == a.ProgramSHA256 {
 		return st, nil
@@ -115,14 +115,14 @@ func (p ProgramInstaller) Ensure(ctx context.Context, program string) (ProgramSt
 		return st, err
 	}
 	if got := sum512(archive); got != a.ArchiveSHA512 {
-		return st, fault.New(fault.SafetyCheck, "gateway archive %s: SHA-512 %s, want %s (refusing to install)", from, got, a.ArchiveSHA512)
+		return st, fault.User(fault.SafetyCheck, "err.detail.gateway.gateway_archive_sha_512_want_refusing", map[string]string{"archive": fmt.Sprint(from), "digest": got, "want": fmt.Sprint(a.ArchiveSHA512)}, "gateway archive %s: SHA-512 %s, want %s (refusing to install)", from, got, a.ArchiveSHA512)
 	}
 	bin, err := extract(archive)
 	if err != nil {
 		return st, fmt.Errorf("gateway archive %s: %w", from, err)
 	}
 	if got := sha256hex.Sum(bin); got != a.ProgramSHA256 {
-		return st, fault.New(fault.SafetyCheck, "gateway program in %s: SHA-256 %s, want %s (refusing to install)", from, got, a.ProgramSHA256)
+		return st, fault.User(fault.SafetyCheck, "err.detail.gateway.gateway_program_sha_256_want_refusing", map[string]string{"path": fmt.Sprint(from), "digest": got, "want": fmt.Sprint(a.ProgramSHA256)}, "gateway program in %s: SHA-256 %s, want %s (refusing to install)", from, got, a.ProgramSHA256)
 	}
 	dir, err := p.ensureDir(path.Dir(program))
 	if err != nil {
@@ -153,7 +153,7 @@ func (p ProgramInstaller) fetch(ctx context.Context) ([]byte, string, error) {
 	}
 	u, err := url.Parse(src)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return nil, src, fault.New(fault.Invalid, "gateway source %q: want an https URL or an absolute directory", src)
+		return nil, src, fault.User(fault.Invalid, "err.detail.gateway.gateway_source_want_https_url_absolute", map[string]string{"source": fmt.Sprint(src)}, "gateway source %q: want an https URL or an absolute directory", src)
 	}
 	u = u.JoinPath(name)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
@@ -249,7 +249,7 @@ func (p ProgramInstaller) ensureDir(dir string) (*fsx.Dir, error) {
 	}
 	if st.Mode&0o022 != 0 || (p.UID >= 0 && int(st.Uid) != p.UID) {
 		d.Close()
-		return nil, fault.New(fault.SafetyCheck, "gateway program directory %s: owned by uid %d with mode %o (want uid %d, not group- or world-writable)", dir, st.Uid, st.Mode&0o7777, p.UID)
+		return nil, fault.User(fault.SafetyCheck, "err.detail.gateway.gateway_program_directory_owned_uid_mode", map[string]string{"directory": fmt.Sprint(dir), "uid": fmt.Sprint(st.Uid), "mode": fmt.Sprint(st.Mode & 0o7777), "want": fmt.Sprint(p.UID)}, "gateway program directory %s: owned by uid %d with mode %o (want uid %d, not group- or world-writable)", dir, st.Uid, st.Mode&0o7777, p.UID)
 	}
 	return d, nil
 }

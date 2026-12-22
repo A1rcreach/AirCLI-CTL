@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"bufio"
 	"fmt"
 	"strconv"
 	"strings"
@@ -17,20 +16,20 @@ func (e *env) renderPlan(r api.PlanResult) {
 	for _, s := range r.Services {
 		for _, d := range s.Drift {
 			permit := d.Permit
-			if d.Blocked != "" {
-				permit += " (" + d.Blocked + ")"
+			if d.Blocked.Key != "" {
+				permit += " (" + e.text(d.Blocked) + ")"
 			}
 			rows = append(rows, []string{s.Name, s.Policy, d.Field, d.Expected, d.Actual, d.Action, d.Risk, permit})
 		}
 	}
 	if len(rows) == 0 {
-		fmt.Fprintf(e.out, "no drift in %d service(s)\n", len(r.Services))
+		e.say("cli.status.plan.none", map[string]string{"n": strconv.Itoa(len(r.Services))})
 	} else {
-		e.table("SERVICE\tPOLICY\tFIELD\tEXPECTED\tACTUAL\tACTION\tRISK\tPERMIT", rows)
-		fmt.Fprintf(e.out, "%d of %d service(s) drifted; %d item(s) executable by apply\n", r.Drifted, len(r.Services), r.Executable)
+		e.table("cli.table.plan", rows)
+		e.say("cli.status.plan.drift", map[string]string{"drifted": strconv.Itoa(r.Drifted), "total": strconv.Itoa(len(r.Services)), "n": strconv.Itoa(r.Executable)})
 	}
 	if r.ID != "" {
-		fmt.Fprintf(e.out, "plan %s (expires %s); apply with: airctl reconcile apply %s\n", r.ID, time.Unix(r.ExpiresAt, 0).Format(time.RFC3339), r.ID)
+		e.say("cli.status.plan.id", map[string]string{"id": r.ID, "expires": time.Unix(r.ExpiresAt, 0).Format(time.RFC3339)})
 	}
 }
 
@@ -39,18 +38,18 @@ func (e *env) renderStatus(r api.ReconcileStatusResult) {
 	for _, s := range r.Services {
 		since := time.Unix(s.Since, 0).Format(time.RFC3339)
 		if len(s.Drift) == 0 {
-			rows = append(rows, []string{s.Name, "-", "in sync", "", since})
+			rows = append(rows, []string{s.Name, "-", e.cat.T("cli.status.plan.sync", nil), "", since})
 		}
 		for _, d := range s.Drift {
 			rows = append(rows, []string{s.Name, d.Field, d.Actual, d.Expected, since})
 		}
 	}
 	if len(rows) == 0 {
-		fmt.Fprintln(e.out, "no reconciled services")
+		e.say("cli.status.plan.empty", nil)
 		return
 	}
-	e.table("SERVICE\tFIELD\tACTUAL\tEXPECTED\tSINCE", rows)
-	fmt.Fprintf(e.out, "%d of %d service(s) drifted\n", r.Drifted, len(r.Services))
+	e.table("cli.table.drift", rows)
+	e.say("cli.status.plan.count", map[string]string{"drifted": strconv.Itoa(r.Drifted), "total": strconv.Itoa(len(r.Services))})
 }
 
 func (e *env) reconcileCmd() *cobra.Command {
@@ -61,19 +60,15 @@ func (e *env) reconcileCmd() *cobra.Command {
 		}}
 	apply := e.yesFlag(&cobra.Command{Use: "apply PLAN-ID", Short: "run the plan's permitted corrections if the state is unchanged (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			if !e.yes {
-				fmt.Fprintf(e.out, "apply plan %s? %s ", a[0], e.cat.T("cli.confirm.suffix", nil))
-				line, _ := bufio.NewReader(e.in).ReadString('\n')
-				if l := strings.ToLower(strings.TrimSpace(line)); l != "y" && l != "yes" {
-					return usagef("%s", e.cat.T("cli.confirm.refused", nil))
-				}
+			if err := e.confirm("cli.confirm.reconcile.apply", map[string]string{"id": a[0]}); err != nil {
+				return err
 			}
 			var r api.ApplyResult
 			return e.call(api.OpReconcileApply, api.ReconcileApplyParams{PlanID: a[0]}, &r, func() {
 				for _, c := range r.Applied {
-					fmt.Fprintf(e.out, "%s: %s (op %s)\n", c.Service, strings.Join(c.Actions, ","), c.OpID)
+					e.say("cli.status.plan.applied", map[string]string{"service": c.Service, "actions": strings.Join(c.Actions, ","), "op": c.OpID})
 				}
-				fmt.Fprintln(e.out, r.Message)
+				fmt.Fprintln(e.out, e.text(r.Text))
 			})
 		}})
 	status := &cobra.Command{Use: "status [NAME...]", Short: "drift found by the convergence loop's last pass (no new observation)",

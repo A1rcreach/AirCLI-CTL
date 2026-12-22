@@ -2,6 +2,7 @@ package module
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -17,7 +18,7 @@ func ExtParams(d api.ExtDescriptor, raw json.RawMessage) error {
 	dec := json.NewDecoder(strings.NewReader(string(raw)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(d.New()); err != nil {
-		return fault.New(fault.Invalid, "%s params: %v", d.Op(), err)
+		return fault.User(fault.Invalid, "err.detail.host.params", map[string]string{"name": fmt.Sprint(d.Op())}, "%s params: %v", d.Op(), err)
 	}
 	return nil
 }

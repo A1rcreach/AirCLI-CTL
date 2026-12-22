@@ -40,7 +40,7 @@ func (m *Module) render(ctx context.Context, s svc.Spec) (unit.DropIn, map[strin
 				}
 				meta, err := tx.GetSecret(ref.Name)
 				if errors.Is(err, fault.NotFound) {
-					return fault.New(fault.NotFound, "credential %s references secret %s, which does not exist", c.Name, ref.Name)
+					return fault.User(fault.NotFound, "err.detail.service.credential_references_secret_which_does", map[string]string{"credential": fmt.Sprint(c.Name), "secret": fmt.Sprint(ref.Name)}, "credential %s references secret %s, which does not exist", c.Name, ref.Name)
 				}
 				if err != nil {
 					return err
@@ -66,13 +66,13 @@ func (m *Module) observe(ctx context.Context, name string, artifact bool) (api.S
 	}
 	for _, o := range st.Services {
 		if o.Name == name {
-			if o.Error != "" {
-				return o, fault.New(fault.ServiceFailed, "service %s: %s", name, o.Error)
+			if o.Error.Key != "" {
+				return o, fault.User(fault.ServiceFailed, o.Error.Key, o.Error.Args, "service %s: %s", name, o.Error.Key)
 			}
 			return o, nil
 		}
 	}
-	return api.ServiceObservation{}, fault.New(fault.NotFound, "the host agent has no registration of service %s", name)
+	return api.ServiceObservation{}, fault.User(fault.NotFound, "err.detail.service.host_agent_registration_service", map[string]string{"service": fmt.Sprint(name)}, "the host agent has no registration of service %s", name)
 }
 
 // active: the service runs or is starting.
@@ -80,11 +80,18 @@ func active(o api.ServiceObservation) bool {
 	return o.Phase == "running" || o.Phase == "starting"
 }
 
+func refuseAPI(t api.Text, format string, a ...any) error {
+	if t.Key == "" {
+		return fault.User(fault.Unsupported, "err.detail.unsupported", nil, format, a...)
+	}
+	return fault.User(fault.Unsupported, t.Key, t.Args, format, a...)
+}
+
 // capable refuses an action the service's observation says is not
 // possible now (the runtime cannot, or not in this phase).
 func capable(name, action string, o api.ServiceObservation) error {
 	if c := o.Capabilities.Ops[action]; !c.OK {
-		return fault.New(fault.Unsupported, "%s of service %s: %s", action, name, c.Reason)
+		return refuseAPI(c.Reason, "%s of service %s: %s", action, name, c.Reason.Key)
 	}
 	return nil
 }
@@ -99,19 +106,19 @@ func granted(rec svc.Record, apps svc.Grants, ops svc.Identity) error {
 	if s.Runtime.Systemd.Run.User != ops.User || s.Runtime.Systemd.Run.Group != ops.Group {
 		has, valid := apps.Bound(svc.GrantRunAs, s)
 		if !has {
-			return fault.New(fault.Denied, "service %s runs as %s:%s without a run-as grant", name, s.Runtime.Systemd.Run.User, s.Runtime.Systemd.Run.Group)
+			return fault.User(fault.Denied, "err.detail.service.service_runs_without_run_grant", map[string]string{"service": fmt.Sprint(name), "value": fmt.Sprint(s.Runtime.Systemd.Run.User), "other": fmt.Sprint(s.Runtime.Systemd.Run.Group)}, "service %s runs as %s:%s without a run-as grant", name, s.Runtime.Systemd.Run.User, s.Runtime.Systemd.Run.Group)
 		}
 		if !valid {
-			return fault.New(fault.Denied, "run-as grant of %s does not match the current contract (changed after grant); re-grant", name)
+			return fault.User(fault.Denied, "err.detail.service.run_grant_match_current_contract_changed", map[string]string{"value": fmt.Sprint(name)}, "run-as grant of %s does not match the current contract (changed after grant); re-grant", name)
 		}
 	}
 	if s.Runtime.Systemd.Unit.Hardening == svc.HardeningRelaxed {
 		has, valid := apps.Bound(svc.GrantSandbox, s)
 		if !has {
-			return fault.New(fault.Denied, "service %s has relaxed hardening without a sandbox grant", name)
+			return fault.User(fault.Denied, "err.detail.service.has_relaxed_hardening_without_a", map[string]string{"service": fmt.Sprint(name)}, "service %s has relaxed hardening without a sandbox grant", name)
 		}
 		if !valid {
-			return fault.New(fault.Denied, "sandbox grant of %s does not match the current contract; re-grant", name)
+			return fault.User(fault.Denied, "err.detail.service.sandbox_grant_match_current_contract_re", map[string]string{"value": fmt.Sprint(name)}, "sandbox grant of %s does not match the current contract; re-grant", name)
 		}
 	}
 	return nil
@@ -131,11 +138,11 @@ func (m *Module) install(c *module.Call) (any, error) {
 	}
 	switch {
 	case rec.Origin == svc.OriginRegistered:
-		return nil, fault.New(fault.Conflict, "service %s is a registration and cannot be installed", name)
+		return nil, fault.User(fault.Conflict, "err.detail.service.service_registration_installed", map[string]string{"service": fmt.Sprint(name)}, "service %s is a registration and cannot be installed", name)
 	case managedContainer(rec):
 		return m.installContainer(c, rec)
 	case !rec.Renders():
-		return nil, fault.New(fault.Conflict, "service %s is a container: AirCreach installs nothing on it", name)
+		return nil, fault.User(fault.Conflict, "err.detail.service.is_a_container_aircreach_install", map[string]string{"service": fmt.Sprint(name)}, "service %s is a container: AirCreach installs nothing on it", name)
 	}
 	if err := safe(rec); err != nil {
 		return nil, err
@@ -156,7 +163,7 @@ func (m *Module) install(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if rec.Origin == svc.OriginManaged && !rec.Installed && before.Present && before.ArtifactDigest == "" {
-		return nil, fault.New(fault.Conflict, "unit %s already exists; an admin can adopt it", art.Unit)
+		return nil, fault.User(fault.Conflict, "err.detail.service.unit_already_exists_admin_adopt", map[string]string{"unit": fmt.Sprint(art.Unit)}, "unit %s already exists; an admin can adopt it", art.Unit)
 	}
 	dropin, err := step(api.IntentUnitDropinApply, art.Unit, before.ArtifactDigest, api.UnitDropin{Content: art.Text})
 	if err != nil {
@@ -177,7 +184,7 @@ func (m *Module) install(c *module.Call) (any, error) {
 		return nil, err
 	}
 	after, _ := m.observe(c.Ctx, name, false)
-	return result(st, fmt.Sprintf("service %s installed (%s %s)", name, art.Unit, after.Phase)), nil
+	return result(st, api.Result("result.service.installed", "name", name, "unit", art.Unit, "phase", after.Phase)), nil
 }
 
 // lifecycleIntent is the machine intent of each lifecycle operation, and
@@ -203,14 +210,24 @@ var lifecycleEvent = map[api.Op]string{
 // lifecycleRefusal is why the record itself rules out every lifecycle
 // operation ("" = the runtime decides): a registration airctl never
 // changes, a managed service not yet installed.
-func lifecycleRefusal(rec svc.Record) string {
+func lifecycleRefusal(rec svc.Record) api.Text {
 	switch {
 	case rec.Origin == svc.OriginRegistered:
-		return "service " + rec.Name() + " is registered; AirCreach never changes it"
+		return api.Detail("err.detail.service.registered", "name", rec.Name())
 	case rec.Origin == svc.OriginManaged && !rec.Installed:
-		return "service " + rec.Name() + " is not installed"
+		return api.Detail("err.detail.service.is_not_installed", "service", rec.Name())
 	}
-	return ""
+	return api.Text{}
+}
+
+func lifecycleError(rec svc.Record) error {
+	switch {
+	case rec.Origin == svc.OriginRegistered:
+		return fault.User(fault.Conflict, "err.detail.service.registered", map[string]string{"name": rec.Name()}, "service %s is registered; AirCreach never changes it", rec.Name())
+	case rec.Origin == svc.OriginManaged && !rec.Installed:
+		return fault.User(fault.Conflict, "err.detail.service.is_not_installed", map[string]string{"service": rec.Name()}, "service %s is not installed", rec.Name())
+	}
+	return nil
 }
 
 // capabilities are the runtime's capabilities of a service with what its
@@ -221,7 +238,7 @@ func lifecycleRefusal(rec svc.Record) string {
 // operation of the service.
 func capabilities(rec svc.Record, c api.Capabilities) api.Capabilities {
 	out := api.Capabilities{Ops: c.Ops, Read: c.Read, Ext: make(map[string]api.Support, len(c.Ext)), Panels: c.Panels}
-	if why := lifecycleRefusal(rec); why != "" {
+	if why := lifecycleRefusal(rec); why.Key != "" {
 		out.Ops = make(map[string]api.Support, len(c.Ops))
 		for op := range c.Ops {
 			out.Ops[op] = api.Support{Reason: why}
@@ -232,7 +249,7 @@ func capabilities(rec svc.Record, c api.Capabilities) api.Capabilities {
 		switch {
 		case !ok || d.PlanOnly:
 			continue
-		case extRefusal(rec, d) != "":
+		case extRefusal(rec, d).Key != "":
 			sup = api.Support{Reason: extRefusal(rec, d)}
 		}
 		out.Ext[name] = sup
@@ -250,8 +267,8 @@ func (m *Module) lifecycle(which api.Op) module.Handler {
 		if err := stale(c, rec); err != nil {
 			return nil, err
 		}
-		if why := lifecycleRefusal(rec); why != "" {
-			return nil, fault.New(fault.Conflict, "%s", why)
+		if err := lifecycleError(rec); err != nil {
+			return nil, err
 		}
 		verb := strings.TrimPrefix(string(which), "service.")
 		before, err := m.observe(c.Ctx, name, false)
@@ -285,7 +302,7 @@ func (m *Module) lifecycle(which api.Op) module.Handler {
 			return nil, err
 		}
 		after, _ := m.observe(c.Ctx, name, false)
-		return result(st, fmt.Sprintf("%s %s: %s", verb, name, after.Phase)), nil
+		return result(st, api.Result("result.service.lifecycle", "verb", verb, "name", name, "phase", after.Phase)), nil
 	}
 }
 
@@ -334,20 +351,20 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 		return m.uninstallContainer(c, rec, p)
 	}
 	if !rec.Renders() && rec.Origin == svc.OriginAdopted {
-		return nil, fault.New(fault.Conflict, "service %s is a container: AirCreach installed nothing on it; service delete releases it (the container stays)", name)
+		return nil, fault.User(fault.Conflict, "err.detail.service.is_a_container_aircreach_install_2", map[string]string{"service": fmt.Sprint(name)}, "service %s is a container: AirCreach installed nothing on it; service delete releases it (the container stays)", name)
 	}
 	adopted := rec.Origin == svc.OriginAdopted
 	if !adopted && rec.Origin != svc.OriginManaged {
-		return nil, fault.New(fault.Conflict, "service %s is %s and has no AirCreach unit", name, rec.Origin)
+		return nil, fault.User(fault.Conflict, "err.detail.service.service_aircreach_unit", map[string]string{"service": fmt.Sprint(name), "value": fmt.Sprint(rec.Origin)}, "service %s is %s and has no AirCreach unit", name, rec.Origin)
 	}
 	if !rec.Installed {
-		return nil, fault.New(fault.Conflict, "service %s is not installed", name)
+		return nil, fault.User(fault.Conflict, "err.detail.service.is_not_installed", map[string]string{"service": fmt.Sprint(name)}, "service %s is not installed", name)
 	}
 	switch {
 	case adopted && p.Restart == nil:
-		return nil, fault.New(fault.Invalid, "service %s is an adopted unit: choose whether it is restarted with its vendor settings after the uninstall (restart: true or false)", name)
+		return nil, fault.User(fault.Invalid, "err.detail.service.service_adopted_unit_choose_whether_restarted", map[string]string{"service": fmt.Sprint(name)}, "service %s is an adopted unit: choose whether it is restarted with its vendor settings after the uninstall (restart: true or false)", name)
 	case !adopted && p.Restart != nil && *p.Restart:
-		return nil, fault.New(fault.Invalid, "service %s is a managed unit, which the uninstall stops: restart does not apply", name)
+		return nil, fault.User(fault.Invalid, "err.detail.service.service_managed_unit_which_uninstall_stops", map[string]string{"service": fmt.Sprint(name)}, "service %s is a managed unit, which the uninstall stops: restart does not apply", name)
 	}
 	unitName := rec.UnitName()
 	before, err := m.observe(c.Ctx, name, false)
@@ -376,11 +393,11 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	msg := "service " + name + " uninstalled (record and data kept)"
+	text := api.Result("result.service.uninstalled", "name", name)
 	if adopted && !*p.Restart && active(before) {
-		msg += "; the running process keeps AirCreach's settings until its next restart"
+		text = api.Result("result.service.uninstalled_running", "name", name)
 	}
-	return result(st, msg), nil
+	return result(st, text), nil
 }
 
 // backup archives the service directory (service.backup: the host agent reads
@@ -400,10 +417,10 @@ func (m *Module) backup(c *module.Call) (any, error) {
 		return m.backupContainer(c, rec, p.Mounts)
 	}
 	if len(p.Mounts) > 0 {
-		return nil, fault.New(fault.Invalid, "service %s is a systemd service: its archive is its service directory (no mounts)", name)
+		return nil, fault.User(fault.Invalid, "err.detail.service.service_systemd_service_archive_service_director", map[string]string{"service": fmt.Sprint(name)}, "service %s is a systemd service: its archive is its service directory (no mounts)", name)
 	}
 	if !rec.Renders() {
-		return nil, fault.New(fault.Conflict, "service %s is %s %s and has no service directory", name, rec.Origin, rec.Spec.Runtime.Kind)
+		return nil, fault.User(fault.Conflict, "err.detail.service.service_service_directory", map[string]string{"service": fmt.Sprint(name), "value": fmt.Sprint(rec.Origin), "other": fmt.Sprint(rec.Spec.Runtime.Kind)}, "service %s is %s %s and has no service directory", name, rec.Origin, rec.Spec.Runtime.Kind)
 	}
 	h, err := m.Machine.Host(c.Ctx)
 	if err != nil {
@@ -419,5 +436,5 @@ func (m *Module) backup(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return api.OpResult{OpID: st.OpID, Message: "archive " + final, Detail: map[string]string{"path": final}}, nil
+	return api.OpResult{OpID: st.OpID, Text: api.Result("result.service.archive", "path", final), Detail: map[string]string{"path": final}}, nil
 }

@@ -25,15 +25,15 @@ func Validate(s Spec) error {
 		return err
 	}
 	if strings.TrimSpace(s.OnCalendar) == "" || strings.ContainsAny(s.OnCalendar, "\r\n;|`$") {
-		return fault.New(fault.Invalid, "invalid on_calendar schedule")
+		return fault.User(fault.Invalid, "err.detail.service.invalid_on_calendar_schedule", nil, "invalid on_calendar schedule")
 	}
 	exec := strings.TrimSpace(s.ExecStart)
 	if !strings.HasPrefix(exec, "/") || strings.ContainsAny(exec, "\r\n;|&$`><") {
-		return fault.New(fault.SafetyCheck, "timer exec_start must be a safe absolute command without shell metacharacters")
+		return fault.User(fault.SafetyCheck, "err.detail.service.timer_exec_start_safe_absolute_command", nil, "timer exec_start must be a safe absolute command without shell metacharacters")
 	}
 	bin, _, _ := strings.Cut(exec, " ")
 	if strings.Contains(path.Clean(bin), ".airctl") || strings.Contains(exec, ".airctl") {
-		return fault.New(fault.SafetyCheck, "timer exec_start cannot reference .airctl")
+		return fault.User(fault.SafetyCheck, "err.detail.service.timer_exec_start_cannot_reference_airctl", nil, "timer exec_start cannot reference .airctl")
 	}
 	if s.User != "" {
 		if err := validate.UserName(s.User, "timer user"); err != nil {

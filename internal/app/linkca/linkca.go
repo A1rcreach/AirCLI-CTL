@@ -333,7 +333,7 @@ func (c *CA) SignRemote(name, csrPEM string) error {
 func (c *CA) signRemote(name, csrPEM string) (Issued, error) {
 	req, err := CheckRequest(csrPEM)
 	if err != nil {
-		return Issued{}, fault.New(fault.Invalid, "certificate request: %v", err)
+		return Issued{}, fault.User(fault.Invalid, "err.detail.cert.certificate_request", nil, "certificate request: %v", err)
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -409,7 +409,7 @@ func (c *CA) Valid(link, serial string) bool {
 func (c *CA) VerifyRemote(serial, commonName string) (string, error) {
 	name, ok := strings.CutPrefix(commonName, "airctl-remote-")
 	if !ok || !api.RemoteName.MatchString(name) || !c.Valid(api.ChannelRemotePrefix+name, serial) {
-		return "", fault.New(fault.Denied, "remote certificate %s (%s) is not valid", serial, commonName)
+		return "", fault.User(fault.Denied, "err.detail.cert.remote_certificate_is_not_valid", map[string]string{"certificate": fmt.Sprint(serial), "value": fmt.Sprint(commonName)}, "remote certificate %s (%s) is not valid", serial, commonName)
 	}
 	return name, nil
 }
@@ -452,11 +452,11 @@ func (c *CA) ServerConfig(link string) *tls.Config {
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return c.serverCert() },
 		VerifyConnection: func(cs tls.ConnectionState) error {
 			if len(cs.PeerCertificates) == 0 {
-				return fault.New(fault.Denied, "no client certificate")
+				return fault.User(fault.Denied, "err.detail.cert.no_client_certificate", nil, "no client certificate")
 			}
 			leaf := cs.PeerCertificates[0]
 			if leaf.Subject.CommonName != ClientName(link) || !c.Valid(link, leaf.SerialNumber.Text(16)) {
-				return fault.New(fault.Denied, "client certificate %s (%s) is not a valid %s link certificate", leaf.SerialNumber.Text(16), leaf.Subject.CommonName, link)
+				return fault.User(fault.Denied, "err.detail.cert.client_certificate_valid_link_certificate", map[string]string{"certificate": fmt.Sprint(leaf.SerialNumber.Text(16)), "value": fmt.Sprint(leaf.Subject.CommonName), "valid": fmt.Sprint(link)}, "client certificate %s (%s) is not a valid %s link certificate", leaf.SerialNumber.Text(16), leaf.Subject.CommonName, link)
 			}
 			return nil
 		}}
@@ -497,7 +497,7 @@ func Fingerprint(certPEM string) string {
 func CheckRequest(csrPEM string) (*x509.CertificateRequest, error) {
 	b, rest := pem.Decode([]byte(csrPEM))
 	if b == nil || b.Type != "CERTIFICATE REQUEST" || len(bytes.TrimSpace(rest)) != 0 {
-		return nil, errors.New("want one PEM CERTIFICATE REQUEST")
+		return nil, fault.User(fault.Invalid, "err.detail.cert.linkca_csr_pem", nil, "want one PEM CERTIFICATE REQUEST")
 	}
 	req, err := x509.ParseCertificateRequest(b.Bytes)
 	if err != nil {
@@ -507,7 +507,7 @@ func CheckRequest(csrPEM string) (*x509.CertificateRequest, error) {
 		return nil, err
 	}
 	if k, ok := req.PublicKey.(*ecdsa.PublicKey); !ok || k.Curve != elliptic.P256() {
-		return nil, errors.New("the request's key must be ECDSA P-256")
+		return nil, fault.User(fault.Invalid, "err.detail.cert.linkca_csr_key", nil, "the request's key must be ECDSA P-256")
 	}
 	return req, nil
 }

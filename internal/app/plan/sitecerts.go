@@ -108,34 +108,34 @@ func (s *SiteCerts) dir(name string) string { return path.Join(s.Layout.Certs(),
 // first block is a certificate; only install carries an expect.
 func (s *SiteCerts) Check(st api.Step) error {
 	if !api.SiteCertName.MatchString(st.Target) {
-		return fmt.Errorf("%s: the target must be a certificate name ([a-z][a-z0-9-]{0,26})", st.Intent)
+		return fault.User(fault.Invalid, "err.detail.cert.target_name", map[string]string{"intent": string(st.Intent)}, "%s: the target must be a certificate name ([a-z][a-z0-9-]{0,26})", st.Intent)
 	}
 	if st.Expect != "" && st.Intent != api.IntentCertInstall {
-		return fmt.Errorf("%s takes no expect", st.Intent)
+		return fault.User(fault.Invalid, "err.detail.plan.intent_no_expect", map[string]string{"intent": string(st.Intent)}, "%s takes no expect", st.Intent)
 	}
 	switch st.Intent {
 	case api.IntentCertKeyImport:
 		var p api.CertKeyImport
 		if err := decodeStrict(st.Payload, &p); err != nil {
-			return fmt.Errorf("cert.key.import: payload is malformed")
+			return fault.User(fault.Invalid, "err.detail.cert.key_import_malformed", nil, "cert.key.import: payload is malformed")
 		}
 		defer clear(p.Key)
 		k, err := parseSiteKey(p.Key)
 		if err != nil {
-			return fmt.Errorf("cert.key.import: %v", err)
+			return err
 		}
 		clear(k)
 		return nil
 	case api.IntentCertInstall:
 		var p api.CertInstall
 		if err := decodeStrict(st.Payload, &p); err != nil {
-			return fmt.Errorf("cert.install: %w", err)
+			return fault.User(fault.Invalid, "err.detail.plan.payload", nil, "cert.install: %v", err)
 		}
 		_, err := leafKey(p.Chain)
 		return err
 	default:
 		if len(st.Payload) != 0 {
-			return fmt.Errorf("cert.remove takes no payload")
+			return fault.User(fault.Invalid, "err.detail.plan.intent_no_payload", map[string]string{"intent": string(st.Intent)}, "cert.remove takes no payload")
 		}
 		return nil
 	}
@@ -148,7 +148,7 @@ func (s *SiteCerts) Run(ctx context.Context, op *journal.Op, st api.Step) ([]mac
 	case api.IntentCertKeyImport:
 		var p api.CertKeyImport
 		if err := decodeStrict(st.Payload, &p); err != nil {
-			return nil, fmt.Errorf("cert.key.import: payload is malformed")
+			return nil, fault.User(fault.Invalid, "err.detail.cert.key_import_malformed", nil, "cert.key.import: payload is malformed")
 		}
 		defer clear(p.Key)
 		der, err := parseSiteKey(p.Key)
@@ -224,7 +224,7 @@ func (s *SiteCerts) seal(ctx context.Context, op *journal.Op, name string, der [
 	}
 	cipher, err := s.Creds.Encrypt(ctx, der)
 	if err != nil {
-		return nil, fmt.Errorf("seal the key of certificate %s: %w", name, err)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.plan.seal_certificate_key", map[string]string{"certificate": name}, "seal the key of certificate %s: %v", name, err)
 	}
 	if err := s.backup(ctx, op, name); err != nil {
 		return nil, err
@@ -234,7 +234,7 @@ func (s *SiteCerts) seal(ctx context.Context, op *journal.Op, name string, der [
 		return nil, err
 	}
 	if err := s.Creds.Check(ctx, cipher); err != nil {
-		return nil, fmt.Errorf("the key of certificate %s does not decrypt: %w", name, err)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.cert.key_certificate_decrypt", map[string]string{"certificate": name}, "the key of certificate %s does not decrypt: %v", name, err)
 	}
 	if err := s.Files.WriteFile(path.Join(d, certNextPub), pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}), 0o600, 0, 0); err != nil {
 		return nil, err
@@ -250,14 +250,14 @@ func (s *SiteCerts) install(ctx context.Context, op *journal.Op, name, expect, c
 		return nil, err
 	}
 	if have := chainDigest(cur); have != expect {
-		return nil, fault.New(fault.Conflict, "certificate %s changed since the plan was made (chain %q, expected %q)", name, have, expect)
+		return nil, fault.User(fault.Conflict, "err.detail.plan.certificate_changed_since_plan_made_chain", map[string]string{"certificate": fmt.Sprint(name), "chain": fmt.Sprint(have), "expected": fmt.Sprint(expect)}, "certificate %s changed since the plan was made (chain %q, expected %q)", name, have, expect)
 	}
 	next, err := s.read(path.Join(d, certNextPub))
 	if err != nil {
 		return nil, err
 	}
 	if next == nil {
-		return nil, fault.New(fault.NotFound, "certificate %s has no staged key (cert.key.import first)", name)
+		return nil, fault.User(fault.NotFound, "err.detail.plan.certificate_staged_key_cert_key_import", map[string]string{"certificate": fmt.Sprint(name)}, "certificate %s has no staged key (cert.key.import first)", name)
 	}
 	leaf, err := leafKey(chain)
 	if err != nil {
@@ -265,7 +265,7 @@ func (s *SiteCerts) install(ctx context.Context, op *journal.Op, name, expect, c
 	}
 	b, _ := pem.Decode(next)
 	if b == nil || string(b.Bytes) != string(leaf) {
-		return nil, fault.New(fault.Invalid, "the chain of certificate %s does not certify its staged key", name)
+		return nil, fault.User(fault.Invalid, "err.detail.plan.chain_certificate_certify_staged_key", map[string]string{"certificate": fmt.Sprint(name)}, "the chain of certificate %s does not certify its staged key", name)
 	}
 	cipher, err := s.read(path.Join(d, certNextKey))
 	if err != nil {
@@ -301,10 +301,10 @@ func (s *SiteCerts) install(ctx context.Context, op *journal.Op, name, expect, c
 // (the order is then made again).
 func (s *SiteCerts) Keygen(name string, domains []string) (api.CertKeygenResult, error) {
 	if !api.SiteCertName.MatchString(name) {
-		return api.CertKeygenResult{}, fault.New(fault.Invalid, "certificate name %q", name)
+		return api.CertKeygenResult{}, fault.User(fault.Invalid, "err.detail.plan.certificate_name", map[string]string{"name": fmt.Sprint(name)}, "certificate name %q", name)
 	}
 	if err := api.CheckCertDomains(domains); err != nil {
-		return api.CertKeygenResult{}, fault.New(fault.Invalid, "%v", err)
+		return api.CertKeygenResult{}, err
 	}
 	k, err := ecdsa.GenerateKey(elliptic.P256(), nil)
 	if err != nil {
@@ -381,12 +381,12 @@ func (s *SiteCerts) take(name, handle string) (*stagedKey, error) {
 	s.sweep(s.Clock.Now())
 	e := s.staged[handle]
 	if e == nil {
-		return nil, fault.New(fault.NotFound, "no staged key for certificate %s under this handle (used, expired, evicted or lost in a daemon restart: order again)", name)
+		return nil, fault.User(fault.NotFound, "err.detail.plan.staged_key_certificate_under_handle_used", map[string]string{"certificate": fmt.Sprint(name)}, "no staged key for certificate %s under this handle (used, expired, evicted or lost in a daemon restart: order again)", name)
 	}
 	delete(s.staged, handle)
 	if e.name != name {
 		e.drop()
-		return nil, fault.New(fault.Invalid, "the staged key of this handle is for certificate %s, not %s", e.name, name)
+		return nil, fault.User(fault.Invalid, "err.detail.plan.staged_key_handle_certificate", map[string]string{"certificate": fmt.Sprint(e.name), "value": fmt.Sprint(name)}, "the staged key of this handle is for certificate %s, not %s", e.name, name)
 	}
 	return e, nil
 }
@@ -406,7 +406,7 @@ func (s *SiteCerts) installGenerated(ctx context.Context, op *journal.Op, name, 
 		return nil, err
 	}
 	if have := chainDigest(cur); have != expect {
-		return nil, fault.New(fault.Conflict, "certificate %s changed since the plan was made (chain %q, expected %q)", name, have, expect)
+		return nil, fault.User(fault.Conflict, "err.detail.plan.certificate_changed_since_plan_made_chain", map[string]string{"certificate": fmt.Sprint(name), "chain": fmt.Sprint(have), "expected": fmt.Sprint(expect)}, "certificate %s changed since the plan was made (chain %q, expected %q)", name, have, expect)
 	}
 	leaf, err := leafKey(chain)
 	if err != nil {
@@ -414,11 +414,11 @@ func (s *SiteCerts) installGenerated(ctx context.Context, op *journal.Op, name, 
 	}
 	pubDER := k.pub
 	if string(pubDER) != string(leaf) {
-		return nil, fault.New(fault.Invalid, "the chain of certificate %s does not certify its staged key", name)
+		return nil, fault.User(fault.Invalid, "err.detail.plan.chain_certificate_certify_staged_key", map[string]string{"certificate": fmt.Sprint(name)}, "the chain of certificate %s does not certify its staged key", name)
 	}
 	cipher, err := s.Creds.Encrypt(ctx, k.der)
 	if err != nil {
-		return nil, fmt.Errorf("seal the key of certificate %s: %w", name, err)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.plan.seal_certificate_key", map[string]string{"certificate": name}, "seal the key of certificate %s: %v", name, err)
 	}
 	if err := s.backup(ctx, op, name); err != nil {
 		return nil, err
@@ -436,7 +436,7 @@ func (s *SiteCerts) installGenerated(ctx context.Context, op *journal.Op, name, 
 		return nil, err
 	}
 	if err := s.Creds.Check(ctx, cipher); err != nil {
-		return nil, fmt.Errorf("the key of certificate %s does not decrypt: %w", name, err)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.cert.key_certificate_decrypt", map[string]string{"certificate": name}, "the key of certificate %s does not decrypt: %v", name, err)
 	}
 	if err := s.Files.WriteFile(path.Join(d, certPub), pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pubDER}), 0o600, 0, 0); err != nil {
 		return nil, err
@@ -471,7 +471,7 @@ func (s *SiteCerts) keepPrevious(d string) ([]machine.Owned, error) {
 // fingerprint (placement.Keys).
 func (s *SiteCerts) Sealed(ref placement.SealedKeyRef) ([]byte, error) {
 	if !api.SiteCertName.MatchString(ref.Cert) {
-		return nil, fault.New(fault.Invalid, "certificate name %q", ref.Cert)
+		return nil, fault.User(fault.Invalid, "err.detail.plan.certificate_name", map[string]string{"name": fmt.Sprint(ref.Cert)}, "certificate name %q", ref.Cert)
 	}
 	d := s.dir(ref.Cert)
 	for _, f := range [][2]string{{certPub, certKey}, {certPrevPub, certPrevKey}} {
@@ -494,7 +494,7 @@ func (s *SiteCerts) Sealed(ref placement.SealedKeyRef) ([]byte, error) {
 			return cipher, nil
 		}
 	}
-	return nil, fault.New(fault.NotFound, "certificate %s has no sealed key %s (neither current nor previous)", ref.Cert, ref.Fingerprint)
+	return nil, fault.User(fault.NotFound, "err.detail.plan.certificate_sealed_key_neither_current_nor", map[string]string{"certificate": fmt.Sprint(ref.Cert), "key": fmt.Sprint(ref.Fingerprint)}, "certificate %s has no sealed key %s (neither current nor previous)", ref.Cert, ref.Fingerprint)
 }
 
 // remove deletes the certificate's files and directory.
@@ -505,7 +505,7 @@ func (s *SiteCerts) remove(ctx context.Context, op *journal.Op, name string) ([]
 		return nil, err
 	}
 	if !ok {
-		return nil, fault.New(fault.NotFound, "certificate %s has no files", name)
+		return nil, fault.User(fault.NotFound, "err.detail.plan.certificate_has_no_files", map[string]string{"certificate": fmt.Sprint(name)}, "certificate %s has no files", name)
 	}
 	if err := s.backup(ctx, op, name); err != nil {
 		return nil, err
@@ -552,15 +552,15 @@ func chainDigest(chain []byte) string {
 // leafKey is the PKIX public key of a chain's first certificate.
 func leafKey(chain string) ([]byte, error) {
 	if len(chain) > api.CertMaxChain {
-		return nil, fmt.Errorf("cert.install: the chain exceeds %d bytes", api.CertMaxChain)
+		return nil, fault.User(fault.Invalid, "err.detail.cert.chain_exceeds_bytes", map[string]string{"exceeds": fmt.Sprint(api.CertMaxChain)}, "cert.install: the chain exceeds %d bytes", api.CertMaxChain)
 	}
 	b, _ := pem.Decode([]byte(chain))
 	if b == nil || b.Type != "CERTIFICATE" {
-		return nil, fmt.Errorf("cert.install: the chain must start with a PEM certificate")
+		return nil, fault.User(fault.Invalid, "err.detail.cert.install_chain_start", nil, "cert.install: the chain must start with a PEM certificate")
 	}
 	c, err := x509.ParseCertificate(b.Bytes)
 	if err != nil {
-		return nil, fmt.Errorf("cert.install: %v", err)
+		return nil, fault.User(fault.Invalid, "err.detail.cert.chain_parse", nil, "cert.install: %v", err)
 	}
 	return x509.MarshalPKIXPublicKey(c.PublicKey)
 }
@@ -570,11 +570,11 @@ func leafKey(chain string) ([]byte, error) {
 // Ed25519 (what the gateway serves).
 func parseSiteKey(p []byte) ([]byte, error) {
 	if len(p) > api.CertMaxKey {
-		return nil, fmt.Errorf("the key exceeds %d bytes", api.CertMaxKey)
+		return nil, fault.User(fault.Invalid, "err.detail.cert.key_exceeds", map[string]string{"max": fmt.Sprint(api.CertMaxKey)}, "the key exceeds %d bytes", api.CertMaxKey)
 	}
 	b, _ := pem.Decode(p)
 	if b == nil {
-		return nil, fmt.Errorf("the key is not PEM")
+		return nil, fault.User(fault.Invalid, "err.detail.cert.key_not_pem", nil, "the key is not PEM")
 	}
 	defer clear(b.Bytes)
 	var k any
@@ -587,23 +587,23 @@ func parseSiteKey(p []byte) ([]byte, error) {
 	case "RSA PRIVATE KEY":
 		k, err = x509.ParsePKCS1PrivateKey(b.Bytes)
 	default:
-		return nil, fmt.Errorf("unsupported PEM block %q", b.Type)
+		return nil, fault.User(fault.Invalid, "err.detail.cert.key_pem_block", map[string]string{"type": b.Type}, "unsupported PEM block %q", b.Type)
 	}
 	if err != nil {
-		return nil, fmt.Errorf("the key does not parse")
+		return nil, fault.User(fault.Invalid, "err.detail.cert.key_parse", nil, "the key does not parse")
 	}
 	switch v := k.(type) {
 	case *ecdsa.PrivateKey:
 		if v.Curve != elliptic.P256() && v.Curve != elliptic.P384() {
-			return nil, fmt.Errorf("ECDSA keys must be P-256 or P-384")
+			return nil, fault.User(fault.Invalid, "err.detail.cert.key_ecdsa", nil, "ECDSA keys must be P-256 or P-384")
 		}
 	case *rsa.PrivateKey:
 		if v.N.BitLen() < 2048 {
-			return nil, fmt.Errorf("RSA keys must have at least 2048 bits")
+			return nil, fault.User(fault.Invalid, "err.detail.cert.key_rsa", nil, "RSA keys must have at least 2048 bits")
 		}
 	case ed25519.PrivateKey:
 	default:
-		return nil, fmt.Errorf("unsupported key type")
+		return nil, fault.User(fault.Invalid, "err.detail.cert.key_type", nil, "unsupported key type")
 	}
 	return x509.MarshalPKCS8PrivateKey(k)
 }
@@ -620,7 +620,7 @@ type certDir struct {
 func (s *SiteCerts) RegisterCompensators(j *journal.Journal) {
 	journal.Compensate(j, undoCertDir, func(ctx context.Context, d certDir) error {
 		if !api.SiteCertName.MatchString(d.Name) {
-			return fmt.Errorf("plan.cert.dir: invalid name %q", d.Name)
+			return fault.User(fault.Invalid, "err.detail.cert.dir_name", map[string]string{"name": d.Name}, "plan.cert.dir: invalid name %q", d.Name)
 		}
 		for _, p := range []string{s.Layout.Certs(), s.dir(d.Name)} {
 			if err := s.Files.EnsureDir(p, 0o700, 0, 0); err != nil {

@@ -14,6 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/install"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 // fakeStore is the control service's account store as admin install sees
@@ -196,7 +197,7 @@ func TestEnsureGatewayProgramDecisions(t *testing.T) {
 	if err := on.SetGatewayListen(":80", ":320"); err == nil {
 		t.Fatal("gateway without web")
 	}
-	on.Web = &install.WebConfig{DelegateUser: "airctl-ctl", ControlUnit: install.DefaultControlUnit, Channel: install.ChannelConfig{Mode: install.ChannelUnix}}
+	on.Web = &install.WebConfig{DelegateUser: "airctl-ctl", Channel: install.ChannelConfig{Mode: install.ChannelUnix}}
 	if err := on.SetGatewayListen(":80", ":320"); err != nil {
 		t.Fatal(err)
 	}
@@ -216,5 +217,45 @@ func TestEnsureGatewayProgramDecisions(t *testing.T) {
 	}
 	if err := ensureGatewayProgram(ctx, &out, on, installOptions{gatewaySource: "/srv/mirror"}); err == nil {
 		t.Fatal("--gateway-source for a program of the operator's accepted")
+	}
+}
+
+// Without a web section the host agent still has a default units.control,
+// but daemonSettings and ctlUnit report no control service.
+func TestDaemonSettingsWithoutWeb(t *testing.T) {
+	cfg := install.DefaultConfig()
+	if cfg.Units.Control != install.DefaultControlUnit {
+		t.Fatalf("default units.control %q", cfg.Units.Control)
+	}
+	if ctlUnit(cfg) != "" || daemonSettings(cfg).ControlUnit != "" {
+		t.Fatalf("control unit without web: ctl %q settings %q", ctlUnit(cfg), daemonSettings(cfg).ControlUnit)
+	}
+	cfg.Web = &install.WebConfig{DelegateUser: "airctl-ctl", Channel: install.ChannelConfig{Mode: install.ChannelUnix}}
+	if ctlUnit(cfg) != install.DefaultControlUnit || daemonSettings(cfg).ControlUnit != install.DefaultControlUnit {
+		t.Fatalf("control unit with web: ctl %q settings %q", ctlUnit(cfg), daemonSettings(cfg).ControlUnit)
+	}
+}
+
+// With an applied record, the daemon consumes those names and refuses to
+// start when config.json names a different set.
+func TestDaemonAppliedUnits(t *testing.T) {
+	cfg := install.DefaultConfig()
+	l := layout.Layout{Root: cfg.Root}
+	fs := hostfake.NewFiles(l.Etc())
+	got, err := applyInstalled(fs, cfg)
+	if err != nil || got.Units != cfg.Units {
+		t.Fatalf("no record: %+v %v", got.Units, err)
+	}
+	if err := install.SaveInstalled(fs, l.Installed(), install.DesiredInstalled(cfg)); err != nil {
+		t.Fatal(err)
+	}
+	got, err = applyInstalled(fs, cfg)
+	if err != nil || got.Units.Agent != cfg.Units.Agent {
+		t.Fatalf("matching record: %+v %v", got.Units, err)
+	}
+	cfg.Units.Agent = "airctl-host.service"
+	cfg.Units.AgentSocket = "airctl-host.socket"
+	if _, err := applyInstalled(fs, cfg); err == nil || !strings.Contains(err.Error(), "admin install") {
+		t.Fatalf("desired units differ: %v", err)
 	}
 }

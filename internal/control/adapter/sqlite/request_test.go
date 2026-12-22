@@ -90,7 +90,7 @@ func TestRequestOneWrite(t *testing.T) {
 func TestCommitWithRecordsOutcome(t *testing.T) {
 	s := fresh(t)
 	ctx := port.WithRequest(context.Background(), "r1")
-	bad := fault.New(fault.Denied, "wrong user name, password or code")
+	bad := fault.User(fault.Denied, "err.detail.host.wrong_user_name_password_or_code", nil, "wrong user name, password or code")
 	err := s.Write(ctx, func(tx port.Tx) error {
 		if err := tx.PutAccount(port.Account{User: "a", Failures: 1, CreatedAt: 1, UpdatedAt: 1}); err != nil {
 			return err

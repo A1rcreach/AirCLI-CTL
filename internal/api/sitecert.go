@@ -25,15 +25,16 @@ var certDomain = regexp.MustCompile(`^(\*\.)?([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?
 // distinct lower-case DNS names (a leading wildcard label allowed).
 func CheckCertDomains(ds []string) error {
 	if len(ds) == 0 || len(ds) > CertMaxDomains {
-		return fmt.Errorf("a certificate names 1..%d domains", CertMaxDomains)
+		return ErrorText(CodeInvalid, Detail("err.detail.cert.domain_count", "max", fmt.Sprint(CertMaxDomains)), fmt.Sprintf("a certificate names 1..%d domains", CertMaxDomains))
 	}
 	seen := map[string]bool{}
 	for _, d := range ds {
 		if len(d) > 253 || !certDomain.MatchString(d) {
-			return fmt.Errorf("invalid domain %q", strings.ToValidUTF8(d, "?"))
+			name := strings.ToValidUTF8(d, "?")
+			return ErrorText(CodeInvalid, Detail("err.detail.cert.domain_invalid", "domain", name), fmt.Sprintf("invalid domain %q", name))
 		}
 		if seen[d] {
-			return fmt.Errorf("domain %q is listed twice", d)
+			return ErrorText(CodeInvalid, Detail("err.detail.cert.domain_twice", "domain", d), fmt.Sprintf("domain %q is listed twice", d))
 		}
 		seen[d] = true
 	}

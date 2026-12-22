@@ -32,7 +32,18 @@ type PolicyRepo interface {
 	// AuthzRevision is the authorization revision: it only grows, and
 	// ctl.db triggers bump it in the transaction of every change to what
 	// an account may do (a role created or deleted, a version published,
-	// a role assigned or taken away, an account disabled, enabled,
+	// a grant written or revoked, an account disabled, enabled,
 	// deleted, bound or unbound).
 	AuthzRevision() (int64, error)
+	// GrantsOf lists every grant of an account, including ones outside
+	// their time window.
+	GrantsOf(account string) ([]policy.Grant, error)
+	// ListGrants lists grants, optionally of one account ("" = all).
+	ListGrants(account string) ([]policy.Grant, error)
+	// AccessGrant returns one grant (ErrNotFound if none).
+	AccessGrant(id string) (policy.Grant, error)
+	// PutAccessGrant stores a new grant.
+	PutAccessGrant(g policy.Grant) error
+	// DeleteAccessGrant removes a grant (ErrNotFound if none).
+	DeleteAccessGrant(id string) error
 }

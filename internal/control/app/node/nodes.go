@@ -2,6 +2,7 @@ package node
 
 import (
 	"crypto/ed25519"
+	"fmt"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -13,13 +14,13 @@ import (
 func (m *Module) join(c *module.Call) (any, error) {
 	p := c.Params.(*api.NodeJoinParams)
 	if err := dn.ValidateName(p.Name); err != nil {
-		return nil, fault.New(fault.Invalid, "invalid node name")
+		return nil, fault.User(fault.Invalid, "err.detail.node.invalid_node_name", nil, "invalid node name")
 	}
 	if err := dn.ValidateLabels(p.Labels); err != nil {
-		return nil, fault.New(fault.Invalid, "invalid labels")
+		return nil, fault.User(fault.Invalid, "err.detail.node.invalid_labels", nil, "invalid labels")
 	}
 	if strings.TrimSpace(p.Token) == "" || strings.TrimSpace(p.PublicKey) == "" {
-		return nil, fault.New(fault.Invalid, "token and public_key required")
+		return nil, fault.User(fault.Invalid, "err.detail.node.token_and_public_key_required", nil, "token and public_key required")
 	}
 	now := m.now()
 	nodeID := m.Env.IDs.New()
@@ -34,26 +35,26 @@ func (m *Module) join(c *module.Call) (any, error) {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.Denied, "invalid join token")
+			return fault.User(fault.Denied, "err.detail.node.invalid_join_token", nil, "invalid join token")
 		}
 		if err := dn.TokenUsable(tok, now); err != nil {
-			return fault.New(fault.Denied, "%s", err.Error())
+			return err
 		}
 		if _, exists, err := r.NodeByName(p.Name); err != nil {
 			return err
 		} else if exists {
-			return fault.New(fault.Conflict, "node name %s already exists", p.Name)
+			return fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "node", "name": fmt.Sprint(p.Name)}, "node name %s already exists", p.Name)
 		}
 		priv, caPEM, ok, err := m.platformKeyGet(r)
 		if err != nil {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.Internal, "hub signing key missing")
+			return fault.User(fault.Internal, "err.detail.node.hub_signing_key_missing", nil, "hub signing key missing")
 		}
 		nodeCert, certFP, err := issueNodeCert(m.rand(), ed25519.PrivateKey(priv), caPEM, nodeID, p.PublicKey, now)
 		if err != nil {
-			return fault.New(fault.Invalid, "public_key: %s", err.Error())
+			return fault.User(fault.Invalid, "err.detail.node.public_key", nil, "public_key: %s", err.Error())
 		}
 		n := dn.Node{
 			ID: nodeID, Name: p.Name, Labels: p.Labels, Status: dn.StatusJoining,
@@ -86,10 +87,10 @@ func (m *Module) leave(c *module.Call) (any, error) {
 				return err
 			}
 			if st.Mode == dn.HubOn {
-				return fault.New(fault.Conflict, "local hub is enabled; disable hub before leaving")
+				return fault.User(fault.Conflict, "err.detail.node.local_hub_enabled_disable_hub_leaving", nil, "local hub is enabled; disable hub before leaving")
 			}
 			if st.NodeID == "" {
-				return fault.New(fault.NotFound, "node is not enrolled to a hub")
+				return fault.User(fault.NotFound, "err.detail.node.node_enrolled_hub", nil, "node is not enrolled to a hub")
 			}
 			st.NodeID = ""
 			st.HubEndpoint = ""
@@ -102,7 +103,7 @@ func (m *Module) leave(c *module.Call) (any, error) {
 		if _, ok, err := r.NodeGet(p.ID); err != nil {
 			return err
 		} else if !ok {
-			return fault.New(fault.NotFound, "node %s not found", p.ID)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "node", "name": fmt.Sprint(p.ID)}, "node %s not found", p.ID)
 		}
 		kicked = p.ID
 		if err := r.DesiredDelete(p.ID); err != nil {
@@ -175,7 +176,7 @@ func (m *Module) show(c *module.Call) (any, error) {
 			return err
 		}
 		if !found {
-			return fault.New(fault.NotFound, "node %s not found", p.ID)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "node", "name": fmt.Sprint(p.ID)}, "node %s not found", p.ID)
 		}
 		return nil
 	}); err != nil {
@@ -193,7 +194,7 @@ func (m *Module) rename(c *module.Call) (any, error) {
 	p := c.Params.(*api.NodeRenameParams)
 	name := strings.TrimSpace(p.Name)
 	if err := dn.ValidateName(name); err != nil {
-		return nil, fault.New(fault.Invalid, "invalid node name")
+		return nil, fault.User(fault.Invalid, "err.detail.node.invalid_node_name", nil, "invalid node name")
 	}
 	now := m.now()
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
@@ -218,12 +219,12 @@ func (m *Module) rename(c *module.Call) (any, error) {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.NotFound, "node %s not found", p.ID)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "node", "name": fmt.Sprint(p.ID)}, "node %s not found", p.ID)
 		}
 		if other, exists, err := r.NodeByName(name); err != nil {
 			return err
 		} else if exists && other.ID != targetID {
-			return fault.New(fault.Conflict, "node name %s already exists", name)
+			return fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "node", "name": fmt.Sprint(name)}, "node name %s already exists", name)
 		}
 		n.Name = name
 		if err := r.NodePut(n); err != nil {
@@ -245,7 +246,7 @@ func (m *Module) rename(c *module.Call) (any, error) {
 func (m *Module) labelsSet(c *module.Call) (any, error) {
 	p := c.Params.(*api.NodeLabelsSetParams)
 	if err := dn.ValidateLabels(p.Labels); err != nil {
-		return nil, fault.New(fault.Invalid, "invalid labels")
+		return nil, fault.User(fault.Invalid, "err.detail.node.invalid_labels", nil, "invalid labels")
 	}
 	now := m.now()
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
@@ -270,7 +271,7 @@ func (m *Module) labelsSet(c *module.Call) (any, error) {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.NotFound, "node %s not found", p.ID)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "node", "name": fmt.Sprint(p.ID)}, "node %s not found", p.ID)
 		}
 		if st.Mode == dn.HubOn && targetID == st.NodeID {
 			userLabels := extractUserLabels(p.Labels)
@@ -299,7 +300,7 @@ func (m *Module) revoke(c *module.Call) (any, error) {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.NotFound, "node %s not found", p.ID)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "node", "name": fmt.Sprint(p.ID)}, "node %s not found", p.ID)
 		}
 		n.Status = dn.StatusRevoked
 		if err := r.DesiredDelete(p.ID); err != nil {
@@ -323,10 +324,10 @@ func (m *Module) inventoryReport(c *module.Call) (any, error) {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.NotFound, "node %s not found", p.NodeID)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "node", "name": fmt.Sprint(p.NodeID)}, "node %s not found", p.NodeID)
 		}
 		if n.Status == dn.StatusRevoked {
-			return fault.New(fault.Denied, "node revoked")
+			return fault.User(fault.Denied, "err.detail.node.revoked", nil, "node revoked")
 		}
 		n.InventoryJSON = p.InventoryJSON
 		n.InventoryAsOf = now

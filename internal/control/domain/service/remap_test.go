@@ -41,10 +41,10 @@ func TestApplyRestoreRemapsConflicts(t *testing.T) {
 		Ports:  []DockerPort{{Container: 80, Host: 18080}},
 		Mounts: []DockerMount{{Type: "bind", Source: "data-b", Target: "/data"}},
 	}}}
-	if msg := RemapPortConflict([]Spec{self, other}, "web", 18080); msg == "" {
+	if err := RemapPortConflict([]Spec{self, other}, "web", 18080); err == nil {
 		t.Fatal("expected port conflict")
 	}
-	if msg := RemapPathConflict([]Spec{self, other}, "web", "data-b"); msg == "" {
+	if err := RemapPathConflict([]Spec{self, other}, "web", "data-b"); err == nil {
 		t.Fatal("expected path conflict")
 	}
 	if err := ApplyRestoreRemaps(&self, []RestoreRemap{{RunAsUser: "a"}}); err == nil {

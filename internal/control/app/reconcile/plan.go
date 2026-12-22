@@ -31,8 +31,12 @@ func (m *Module) ttl() time.Duration {
 func driftAPI(ds []dr.Drift) []api.DriftItem {
 	out := make([]api.DriftItem, 0, len(ds))
 	for _, d := range ds {
-		out = append(out, api.DriftItem{Field: d.Field, Expected: d.Expected, Actual: d.Actual, Action: d.Action,
-			Risk: d.Risk, Permit: d.Permit, Blocked: d.Blocked})
+		item := api.DriftItem{Field: d.Field, Expected: d.Expected, Actual: d.Actual, Action: d.Action,
+			Risk: d.Risk, Permit: d.Permit}
+		if d.Blocked != "" {
+			item.Blocked = api.Result(d.Blocked, "field", d.BlockedField)
+		}
+		out = append(out, item)
 	}
 	return out
 }

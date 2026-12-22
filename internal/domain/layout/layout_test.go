@@ -11,6 +11,7 @@ func TestSelfContained(t *testing.T) {
 	l := Layout{Root: "/srv/ac"}
 	for got, want := range map[string]string{
 		l.Config():           "/srv/ac/.airctl/etc/config.json",
+		l.Installed():        "/srv/ac/.airctl/etc/installed.json",
 		l.CTLServiceConfig(): "/srv/ac/.airctl/etc/ctl-service.json",
 		l.GatewayProgram():   "/srv/ac/.airctl/programs/gateway",
 		l.DB():               "/srv/ac/.airctl/data/host/airctl.db",

@@ -10,7 +10,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -82,7 +81,7 @@ func fragment(s api.Step) (api.SshdFragment, error) {
 	d := json.NewDecoder(bytes.NewReader(s.Payload))
 	d.DisallowUnknownFields()
 	if err := d.Decode(&f); err != nil {
-		return f, fmt.Errorf("payload: %w", err)
+		return f, fault.User(fault.Invalid, "err.detail.plan.payload", nil, "payload: %v", err)
 	}
 	return f, nil
 }
@@ -91,10 +90,10 @@ func fragment(s api.Step) (api.SshdFragment, error) {
 // content passes dsshd.CheckDropIn (expected digests come with owned).
 func (m *Module) Check(s api.Step) error {
 	if s.Target != dsshd.DropInName {
-		return fmt.Errorf("the only sshd fragment is %s", dsshd.DropInName)
+		return fault.User(fault.SafetyCheck, "err.detail.host.sshd_fragment_only", map[string]string{"name": dsshd.DropInName}, "the only sshd fragment is %s", dsshd.DropInName)
 	}
 	if s.Expect != "" {
-		return fmt.Errorf("expected digests are not checked yet")
+		return fault.User(fault.SafetyCheck, "err.detail.host.sshd_expect_unchecked", nil, "expected digests are not checked yet")
 	}
 	f, err := fragment(s)
 	if err != nil {
@@ -121,7 +120,7 @@ func (m *Module) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine
 		return nil, err
 	}
 	if err := m.Sshd.Test(ctx); err != nil {
-		return nil, fault.New(fault.Invalid, "%v (drop-in restored)", err)
+		return nil, fault.User(fault.Invalid, "err.detail.host.drop_in_restored", nil, "%v (drop-in restored)", err)
 	}
 	if st, err := m.Units.Status(ctx, m.Unit); err == nil && st.ActiveState == "active" {
 		if _, err := m.Units.ReloadOrRestart(ctx, m.Unit); err != nil {

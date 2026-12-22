@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -157,7 +158,7 @@ func (m *Module) siteImport(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if len(p.Key) == 0 {
-		return nil, fault.New(fault.Invalid, "cert import needs the private key")
+		return nil, fault.User(fault.Invalid, "err.detail.cert.import_needs_the_private_key", nil, "cert import needs the private key")
 	}
 	cur, _, err := m.siteCurrent(c, p.Name)
 	if err != nil {
@@ -213,7 +214,7 @@ func (m *Module) siteDelete(c *module.Call) (any, error) {
 		}
 		if len(users) > 0 {
 			slices.Sort(users)
-			return fault.New(fault.Conflict, "certificate %s is used by gateway site(s) %v", name, users)
+			return fault.User(fault.Conflict, "err.detail.cert.certificate_used_gateway_site_s", map[string]string{"certificate": fmt.Sprint(name), "value": fmt.Sprint(users)}, "certificate %s is used by gateway site(s) %v", name, users)
 		}
 		return r.PutPending(m.Planner.Pend(c, Kind, data))
 	})
@@ -224,13 +225,13 @@ func (m *Module) siteDelete(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return api.OpResult{OpID: st.OpID, Message: "certificate " + name + " deleted"}, nil
+	return api.OpResult{OpID: st.OpID, Text: api.Result("result.cert.deleted", "name", name)}, nil
 }
 
 // ValidName checks a certificate name.
 func validName(name string) error {
 	if !api.SiteCertName.MatchString(name) {
-		return fault.New(fault.Invalid, "certificate name %q: a lower-case letter, then lower-case letters, digits and -, at most 27", name)
+		return fault.User(fault.Invalid, "err.detail.cert.certificate_name_lower_case_letter_lower", map[string]string{"name": fmt.Sprint(name)}, "certificate name %q: a lower-case letter, then lower-case letters, digits and -, at most 27", name)
 	}
 	return nil
 }
@@ -242,7 +243,7 @@ func parseChain(name, source, chain string) (dcert.Cert, error) {
 		return dcert.Cert{}, err
 	}
 	if len(chain) > api.CertMaxChain {
-		return dcert.Cert{}, fault.New(fault.Invalid, "the chain exceeds %d bytes", api.CertMaxChain)
+		return dcert.Cert{}, fault.User(fault.Invalid, "err.detail.cert.chain_exceeds_bytes", map[string]string{"exceeds": fmt.Sprint(api.CertMaxChain)}, "the chain exceeds %d bytes", api.CertMaxChain)
 	}
 	var certs []*x509.Certificate
 	rest := []byte(chain)
@@ -253,20 +254,20 @@ func parseChain(name, source, chain string) (dcert.Cert, error) {
 			break
 		}
 		if b.Type != "CERTIFICATE" {
-			return dcert.Cert{}, fault.New(fault.Invalid, "the chain holds a %q block (certificates only; the key goes separately)", b.Type)
+			return dcert.Cert{}, fault.User(fault.Invalid, "err.detail.cert.chain_holds_block_certificates_key_goes", map[string]string{"value": fmt.Sprint(b.Type)}, "the chain holds a %q block (certificates only; the key goes separately)", b.Type)
 		}
 		c, err := x509.ParseCertificate(b.Bytes)
 		if err != nil {
-			return dcert.Cert{}, fault.New(fault.Invalid, "the chain does not parse: %v", err)
+			return dcert.Cert{}, fault.User(fault.Invalid, "err.detail.cert.chain_parse", nil, "the chain does not parse: %v", err)
 		}
 		certs = append(certs, c)
 	}
 	if len(certs) == 0 || strings.TrimSpace(string(rest)) != "" {
-		return dcert.Cert{}, fault.New(fault.Invalid, "the chain must be PEM certificates, leaf first")
+		return dcert.Cert{}, fault.User(fault.Invalid, "err.detail.cert.chain_pem_certificates_leaf_first", nil, "the chain must be PEM certificates, leaf first")
 	}
 	leaf := certs[0]
 	if err := api.CheckCertDomains(leaf.DNSNames); err != nil {
-		return dcert.Cert{}, fault.New(fault.Invalid, "the leaf certificate's names: %v", err)
+		return dcert.Cert{}, err
 	}
 	return dcert.Cert{Name: name, Source: source, Domains: leaf.DNSNames, Issuer: leaf.Issuer.CommonName,
 		NotBefore: leaf.NotBefore.Unix(), NotAfter: leaf.NotAfter.Unix(), Fingerprint: sha256hex.Sum(leaf.Raw), Chain: chain}, nil

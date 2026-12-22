@@ -80,12 +80,12 @@ func (m *Module) sessionList(c *module.Call) (any, error) {
 func (m *Module) sessionRevoke(c *module.Call) (any, error) {
 	id := c.Params.(*api.SessionRevokeParams).ID
 	if id == "" {
-		return nil, fault.New(fault.Invalid, "name the session (id)")
+		return nil, fault.User(fault.Invalid, "err.detail.identity.name_the_session_id", nil, "name the session (id)")
 	}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.RevokeSession(id) }); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: "session " + id + " revoked"}, nil
+	return api.OpResult{Text: api.Result("result.identity.session_revoked", "id", id)}, nil
 }
 
 // sessionRevokeAll ends every session of an account (an administrator's
@@ -94,7 +94,7 @@ func (m *Module) sessionRevoke(c *module.Call) (any, error) {
 func (m *Module) sessionRevokeAll(c *module.Call) (any, error) {
 	u := c.Params.(*api.SessionRevokeAllParams).Account
 	if u == "" {
-		return nil, fault.New(fault.Invalid, "name the account (user)")
+		return nil, fault.User(fault.Invalid, "err.detail.identity.name_the_account_user", nil, "name the account (user)")
 	}
 	var n int64
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
@@ -107,5 +107,5 @@ func (m *Module) sessionRevokeAll(c *module.Call) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: fmt.Sprintf("%d sessions of %s revoked", n, u), Detail: map[string]any{"revoked": n}}, nil
+	return api.OpResult{Text: api.Result("result.identity.sessions_revoked", "n", fmt.Sprint(n), "account", u), Detail: map[string]any{"revoked": n}}, nil
 }

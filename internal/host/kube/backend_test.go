@@ -123,7 +123,7 @@ func TestProbeDiscoverObserveDescribe(t *testing.T) {
 	if st := b.Probe(ctx); st.State != spi.RuntimeReady || st.Version != "v1.31.0+fake" {
 		t.Fatalf("%+v", st)
 	}
-	if st := (&Backend{Kubeconfig: filepath.Join(t.TempDir(), "none")}).Probe(ctx); st.State != spi.RuntimeNotInstalled || !strings.Contains(st.Reason, "none") {
+	if st := (&Backend{Kubeconfig: filepath.Join(t.TempDir(), "none")}).Probe(ctx); st.State != spi.RuntimeNotInstalled || st.Reason.Key != "err.detail.kube.no_kubeconfig" || !strings.Contains(st.Reason.Args["paths"], "none") {
 		t.Fatalf("a missing configured kubeconfig: %+v", st)
 	}
 	cands, err := b.Discover(ctx)
@@ -162,7 +162,7 @@ func TestProbeDiscoverObserveDescribe(t *testing.T) {
 			t.Fatal(err)
 		}
 		c := b.Describe(ctx, x.r, o)
-		if c.Ops[spi.ActStop].OK || !strings.Contains(c.Ops[spi.ActStop].Reason, x.want) || c.Ext[extScale].OK {
+		if c.Ops[spi.ActStop].OK || c.Ops[spi.ActStop].Reason.Key == "" || (x.want == "DaemonSet" && c.Ops[spi.ActStop].Reason.Key != NoReplicas) || (x.want == "api-hpa" && c.Ops[spi.ActStop].Reason.Args["hpa"] != "api-hpa") || c.Ext[extScale].OK {
 			t.Fatalf("%s: %+v", x.r.Kube.Name, c)
 		}
 	}

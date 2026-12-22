@@ -77,7 +77,7 @@ type backupMount struct {
 // archiveName: a plain *.tar.gz file name.
 func archiveName(name string) error {
 	if name == "" || path.Base(name) != name || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".tar.gz") || len(name) > 200 {
-		return fault.New(fault.Invalid, "%q is not an archive file name", name)
+		return fault.User(fault.Invalid, "err.detail.docker.is_not_an_archive_file_name", map[string]string{"name": fmt.Sprint(name)}, "%q is not an archive file name", name)
 	}
 	return nil
 }
@@ -94,15 +94,15 @@ func (b *Backend) decodeBackup(params []byte) (backupParams, error) {
 		return p, err
 	}
 	if len(p.Mounts) > BackupMaxMounts {
-		return p, fault.New(fault.Invalid, "at most %d mounts", BackupMaxMounts)
+		return p, fault.User(fault.Invalid, "err.detail.docker.at_most_mounts", map[string]string{"most": fmt.Sprint(BackupMaxMounts)}, "at most %d mounts", BackupMaxMounts)
 	}
 	for _, m := range p.Mounts {
 		if !filepath.IsAbs(m) || filepath.Clean(m) != m || m == "/" {
-			return p, fault.New(fault.Invalid, "mount %q is not a container path", m)
+			return p, fault.User(fault.Invalid, "err.detail.docker.mount_is_not_a_container_path", map[string]string{"mount": fmt.Sprint(m)}, "mount %q is not a container path", m)
 		}
 	}
 	if b.Archives == "" {
-		return p, fault.New(fault.Unsupported, "the host agent has no archive directory")
+		return p, fault.User(fault.Unsupported, "err.detail.docker.host_agent_archive_directory", nil, "the host agent has no archive directory")
 	}
 	return p, nil
 }
@@ -152,11 +152,11 @@ func (i inspected) mountsOf(names []string) ([]backupMount, error) {
 	}
 	for _, n := range names {
 		if !slices.ContainsFunc(out, func(m backupMount) bool { return m.Target == n }) {
-			return nil, fault.New(fault.Invalid, "the container has no bind or volume mount at %s", n)
+			return nil, fault.User(fault.Invalid, "err.detail.docker.container_bind_volume_mount", map[string]string{"value": fmt.Sprint(n)}, "the container has no bind or volume mount at %s", n)
 		}
 	}
 	if len(out) > BackupMaxMounts {
-		return nil, fault.New(fault.Invalid, "the container has more than %d mounts: name the ones to keep", BackupMaxMounts)
+		return nil, fault.User(fault.Invalid, "err.detail.docker.container_more_mounts_name_ones_keep", map[string]string{"value": fmt.Sprint(BackupMaxMounts)}, "the container has more than %d mounts: name the ones to keep", BackupMaxMounts)
 	}
 	return out, nil
 }
@@ -171,7 +171,7 @@ func (b *Backend) backupUndoOf(r *spi.Ref, params []byte) ([]byte, error) {
 		return nil, err
 	}
 	if ok, _ := fsx.Exists(filepath.Join(b.Archives, p.Name, p.Archive)); ok {
-		return nil, fault.New(fault.Conflict, "archive %s of service %s exists", p.Archive, p.Name)
+		return nil, fault.User(fault.Conflict, "err.detail.docker.archive_of_service_exists", map[string]string{"archive": fmt.Sprint(p.Archive), "service": fmt.Sprint(p.Name)}, "archive %s of service %s exists", p.Archive, p.Name)
 	}
 	return json.Marshal(p)
 }
@@ -272,7 +272,7 @@ func (b *Backend) addMount(ctx context.Context, d *fsx.Dir, scratch string, tw *
 		return fmt.Errorf("reading %s: %w", m.Target, err)
 	}
 	if n > BackupMaxMount {
-		return fault.New(fault.SafetyCheck, "the data at %s is larger than %d bytes", m.Target, int64(BackupMaxMount))
+		return fault.User(fault.SafetyCheck, "err.detail.docker.data_larger_bytes", map[string]string{"path": fmt.Sprint(m.Target), "max": fmt.Sprint(int64(BackupMaxMount))}, "the data at %s is larger than %d bytes", m.Target, int64(BackupMaxMount))
 	}
 	spool, _, err := d.OpenFile(scratch)
 	if err != nil {
@@ -323,14 +323,14 @@ func (b *Backend) openArchive(service, archive string) (*tar.Reader, backupHead,
 	d, err := b.archiveDir(service, false)
 	if err != nil {
 		if fsx.IsNotExist(err) {
-			return nil, head, nil, fault.New(fault.NotFound, "service %s has no archive %s", service, archive)
+			return nil, head, nil, fault.User(fault.NotFound, "err.detail.service.has_no_archive", map[string]string{"service": fmt.Sprint(service), "archive": fmt.Sprint(archive)}, "service %s has no archive %s", service, archive)
 		}
 		return nil, head, nil, err
 	}
 	defer d.Close()
 	f, _, err := d.OpenFile(archive)
 	if fsx.IsNotExist(err) {
-		return nil, head, nil, fault.New(fault.NotFound, "service %s has no archive %s", service, archive)
+		return nil, head, nil, fault.User(fault.NotFound, "err.detail.service.has_no_archive", map[string]string{"service": fmt.Sprint(service), "archive": fmt.Sprint(archive)}, "service %s has no archive %s", service, archive)
 	}
 	if err != nil {
 		return nil, head, nil, err
@@ -338,18 +338,18 @@ func (b *Backend) openArchive(service, archive string) (*tar.Reader, backupHead,
 	gz, err := gzip.NewReader(f)
 	if err != nil {
 		f.Close()
-		return nil, head, nil, fault.New(fault.SafetyCheck, "archive %s: %v", archive, err)
+		return nil, head, nil, fault.User(fault.SafetyCheck, "err.detail.docker.archive", map[string]string{"name": fmt.Sprint(archive)}, "archive %s: %v", archive, err)
 	}
 	done := func() { gz.Close(); f.Close() }
 	tr := tar.NewReader(gz)
 	h, err := tr.Next()
 	if err != nil || h.Name != backupHeadEntry || h.Size > 4<<20 {
 		done()
-		return nil, head, nil, fault.New(fault.SafetyCheck, "archive %s does not start with %s", archive, backupHeadEntry)
+		return nil, head, nil, fault.User(fault.SafetyCheck, "err.detail.docker.archive_does_not_start_with", map[string]string{"archive": fmt.Sprint(archive), "value": fmt.Sprint(backupHeadEntry)}, "archive %s does not start with %s", archive, backupHeadEntry)
 	}
 	if err := json.NewDecoder(io.LimitReader(tr, h.Size)).Decode(&head); err != nil {
 		done()
-		return nil, head, nil, fault.New(fault.SafetyCheck, "archive %s: %s: %v", archive, backupHeadEntry, err)
+		return nil, head, nil, fault.User(fault.SafetyCheck, "err.detail.docker.archive", map[string]string{"name": fmt.Sprint(archive)}, "archive %s: %s: %v", archive, backupHeadEntry, err)
 	}
 	return tr, head, done, nil
 }
@@ -441,7 +441,7 @@ func (b *Backend) restoreArchiveTarget(ctx context.Context, r *spi.Ref, params [
 		return c, p, a, nil, err
 	}
 	if img := a.image(); img != head.Image {
-		return c, p, a, nil, fault.New(fault.Conflict, "archive %s was made from image %s; the container runs %s (recreate it from %s first)", p.Archive, head.Image, img, head.Image)
+		return c, p, a, nil, fault.User(fault.Conflict, "err.detail.docker.archive_made_image_container_runs_recreate", map[string]string{"archive": fmt.Sprint(p.Archive), "image": fmt.Sprint(head.Image), "runs": fmt.Sprint(img), "value": fmt.Sprint(head.Image)}, "archive %s was made from image %s; the container runs %s (recreate it from %s first)", p.Archive, head.Image, img, head.Image)
 	}
 	var pick []backupMount
 	for _, m := range head.Mounts {
@@ -451,16 +451,16 @@ func (b *Backend) restoreArchiveTarget(ctx context.Context, r *spi.Ref, params [
 	}
 	for _, n := range p.Mounts {
 		if !slices.ContainsFunc(pick, func(m backupMount) bool { return m.Target == n }) {
-			return c, p, a, nil, fault.New(fault.Invalid, "archive %s holds no data for %s", p.Archive, n)
+			return c, p, a, nil, fault.User(fault.Invalid, "err.detail.docker.archive_holds_no_data_for", map[string]string{"archive": fmt.Sprint(p.Archive), "value": fmt.Sprint(n)}, "archive %s holds no data for %s", p.Archive, n)
 		}
 	}
 	for _, m := range pick {
 		if !slices.ContainsFunc(a.Mounts, func(x struct{ Type, Name, Destination string }) bool { return x.Destination == m.Target }) {
-			return c, p, a, nil, fault.New(fault.Conflict, "the container has no mount at %s any more", m.Target)
+			return c, p, a, nil, fault.User(fault.Conflict, "err.detail.docker.container_mount_any_more", map[string]string{"value": fmt.Sprint(m.Target)}, "the container has no mount at %s any more", m.Target)
 		}
 	}
 	if len(pick) == 0 {
-		return c, p, a, nil, fault.New(fault.Invalid, "archive %s holds no mount data", p.Archive)
+		return c, p, a, nil, fault.User(fault.Invalid, "err.detail.docker.archive_holds_no_mount_data", map[string]string{"archive": fmt.Sprint(p.Archive)}, "archive %s holds no mount data", p.Archive)
 	}
 	return c, p, a, pick, nil
 }
@@ -519,7 +519,7 @@ func (b *Backend) restoreArchiveRemapped(ctx context.Context, r *spi.Ref, p back
 	}
 	defer done()
 	if create.Image != head.Image {
-		return nil, fault.New(fault.Conflict, "archive %s was made from image %s; create uses %s", p.Archive, head.Image, create.Image)
+		return nil, fault.User(fault.Conflict, "err.detail.docker.archive_made_image_create_uses", map[string]string{"archive": fmt.Sprint(p.Archive), "image": fmt.Sprint(head.Image), "uses": fmt.Sprint(create.Image)}, "archive %s was made from image %s; create uses %s", p.Archive, head.Image, create.Image)
 	}
 	var pick []backupMount
 	for _, m := range head.Mounts {
@@ -529,15 +529,15 @@ func (b *Backend) restoreArchiveRemapped(ctx context.Context, r *spi.Ref, p back
 	}
 	for _, n := range p.Mounts {
 		if !slices.ContainsFunc(pick, func(m backupMount) bool { return m.Target == n }) {
-			return nil, fault.New(fault.Invalid, "archive %s holds no data for %s", p.Archive, n)
+			return nil, fault.User(fault.Invalid, "err.detail.docker.archive_holds_no_data_for", map[string]string{"archive": fmt.Sprint(p.Archive), "value": fmt.Sprint(n)}, "archive %s holds no data for %s", p.Archive, n)
 		}
 	}
 	if len(pick) == 0 {
-		return nil, fault.New(fault.Invalid, "archive %s holds no mount data", p.Archive)
+		return nil, fault.User(fault.Invalid, "err.detail.docker.archive_holds_no_mount_data", map[string]string{"archive": fmt.Sprint(p.Archive)}, "archive %s holds no mount data", p.Archive)
 	}
 	for _, m := range pick {
 		if !slices.ContainsFunc(create.Mounts, func(x mountSpec) bool { return x.Target == m.Target }) {
-			return nil, fault.New(fault.Conflict, "create has no mount at %s for archive data", m.Target)
+			return nil, fault.User(fault.Conflict, "err.detail.docker.create_mount_archive_data", map[string]string{"value": fmt.Sprint(m.Target)}, "create has no mount at %s for archive data", m.Target)
 		}
 	}
 	final := create.Container
@@ -547,7 +547,7 @@ func (b *Backend) restoreArchiveRemapped(ctx context.Context, r *spi.Ref, p back
 	}
 	for _, n := range []string{final + newSuffix, final + oldSuffix} {
 		if err := b.free(ctx, n); err != nil {
-			return nil, fault.New(fault.Conflict, "%v: left by an interrupted remapped restore; remove it first", err)
+			return nil, fault.User(fault.Conflict, "err.detail.docker.left_by_an_interrupted_remapped_restore", nil, "%v: left by an interrupted remapped restore; remove it first", err)
 		}
 	}
 	temp := create
@@ -629,10 +629,10 @@ func (b *Backend) putMounts(ctx context.Context, tr *tar.Reader, id string, pick
 	for len(left) > 0 {
 		h, err := tr.Next()
 		if errors.Is(err, io.EOF) {
-			return fault.New(fault.SafetyCheck, "the archive ends before the data of %d mounts", len(left))
+			return fault.User(fault.SafetyCheck, "err.detail.docker.archive_ends_data_mounts", map[string]string{"value": fmt.Sprint(len(left))}, "the archive ends before the data of %d mounts", len(left))
 		}
 		if err != nil {
-			return fault.New(fault.SafetyCheck, "archive: %v", err)
+			return fault.User(fault.SafetyCheck, "err.detail.docker.archive_unreadable", nil, "archive: %v", err)
 		}
 		m, ok := left[h.Name]
 		if !ok {
@@ -654,7 +654,7 @@ func (b *Backend) imageCheck(ctx context.Context, r *spi.Ref) ([]byte, error) {
 		return nil, err
 	}
 	if b.api().currentFlavor() == FlavorPodman {
-		return nil, fault.New(fault.Unsupported, NoPodmanImageCheck)
+		return nil, fault.User(fault.Unsupported, "err.detail.docker.podman_image_check", nil, "%s", NoPodmanImageCheck)
 	}
 	var a inspected
 	if err := b.api().get(ctx, idPath(c.ID, "/json"), 4<<20, &a); err != nil {
@@ -662,7 +662,7 @@ func (b *Backend) imageCheck(ctx context.Context, r *spi.Ref) ([]byte, error) {
 	}
 	ref := a.image()
 	if ref == "" || strings.Contains(ref, "@") {
-		return nil, fault.New(fault.Unsupported, "the container's image %q is pinned by digest: nothing to update", ref)
+		return nil, fault.User(fault.Unsupported, "err.detail.docker.container_s_image_pinned_digest_nothing", map[string]string{"image": fmt.Sprint(ref)}, "the container's image %q is pinned by digest: nothing to update", ref)
 	}
 	var img struct{ RepoDigests []string }
 	if err := b.api().get(ctx, imagePath(ref, "/json"), 1<<20, &img); err != nil {

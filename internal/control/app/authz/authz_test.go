@@ -2,6 +2,7 @@ package authz
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -40,14 +41,18 @@ func (s *snapshot) AuthzRevision() (int64, error) { s.in(); return 7, nil }
 func (s *snapshot) Account(user string) (port.Account, error) {
 	s.in()
 	if s.gone {
-		return port.Account{}, fault.New(fault.NotFound, "no account %s", user)
+		return port.Account{}, fault.User(fault.NotFound, "err.detail.access.no_account", map[string]string{"account": fmt.Sprint(user)}, "no account %s", user)
 	}
 	return port.Account{User: user, Disabled: s.disabled}, nil
 }
 func (s *snapshot) RolesOf(string) ([]string, error) { s.in(); return []string{"ops"}, nil }
+func (s *snapshot) GrantsOf(string) ([]policy.Grant, error) {
+	s.in()
+	return []policy.Grant{{ID: "role:bob:ops", Account: "bob", Source: policy.GrantRole, Role: "ops"}}, nil
+}
 func (s *snapshot) Current([]string) ([]policy.Version, error) {
 	s.in()
-	return []policy.Version{{Role: "ops", Version: 3, Rules: []policy.Rule{{Ops: []string{"host_user.list"}}}}}, nil
+	return []policy.Version{{Role: "ops", Version: 3, Rules: []policy.Rule{{Effect: policy.EffectAllow, Ops: []string{"host_user.list"}}}}}, nil
 }
 
 // TestEvaluateSingleSnapshot: the revision, the account, its roles and

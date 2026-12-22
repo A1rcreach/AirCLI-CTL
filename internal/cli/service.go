@@ -44,7 +44,7 @@ func (e *env) renderServices(ss []api.ServiceInfo) {
 		}
 		rows = append(rows, []string{s.Name, home, origin, state, s.Ref.Object(), live, s.RunAs})
 	}
-	e.table("NAME\tHOME\tORIGIN\tSTATE\tOBJECT\tLIVE\tRUN-AS", rows)
+	e.table("cli.table.service", rows)
 }
 
 func nonEmpty(ss ...string) []string {
@@ -62,7 +62,7 @@ func kv(list []string, flag string) (map[string]string, error) {
 	for _, s := range list {
 		k, v, ok := strings.Cut(s, "=")
 		if !ok || k == "" {
-			return nil, usagef("--%s expects KEY=VALUE, got %q", flag, s)
+			return nil, usagek("cli.usage.key_value", map[string]string{"flag": flag, "value": s})
 		}
 		m[k] = v
 	}
@@ -76,13 +76,13 @@ func credentials(list []string) ([]api.ServiceCredential, error) {
 		head, opts, _ := strings.Cut(s, ",")
 		name, ref, ok := strings.Cut(head, "=")
 		if !ok || name == "" {
-			return nil, usagef("--credential expects NAME=REF[,deliver=file|env:KEY|arg:N] (REF: a secret reference), got %q", s)
+			return nil, usagek("cli.usage.credential", map[string]string{"value": s})
 		}
 		c := api.ServiceCredential{Name: name, Ref: ref}
 		if opts != "" {
 			k, v, ok := strings.Cut(opts, "=")
 			if !ok || k != "deliver" {
-				return nil, usagef("--credential option must be deliver=…, got %q", opts)
+				return nil, usagek("cli.usage.credential_deliver", map[string]string{"value": opts})
 			}
 			c.Deliver = v
 		}
@@ -101,7 +101,7 @@ func readSpec(file string) (api.ServiceSpec, error) {
 	dec := json.NewDecoder(strings.NewReader(string(b)))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&s); err != nil {
-		return s, usagef("%s: %v", file, err)
+		return s, usagek("cli.usage.file_detail", map[string]string{"file": file})
 	}
 	return s, nil
 }
@@ -124,7 +124,7 @@ func (e *env) serviceCreate() *cobra.Command {
 					return err
 				}
 				if req.Runtime.Systemd == nil && req.Runtime.Docker == nil {
-					return usagef("%s: the contract has no systemd or docker part", fromFile)
+					return usagek("cli.usage.contract_part", map[string]string{"file": fromFile})
 				}
 			}
 			req.Name = a[0]
@@ -132,7 +132,7 @@ func (e *env) serviceCreate() *cobra.Command {
 			switch {
 			case runtime == api.RuntimeDocker && fromFile == "":
 				if len(sd.Exec.Argv) > 0 || sd.Exec.WorkingDir != "" || len(envPaths) > 0 || len(creds) > 0 || sd.Run != (api.RunIdentity{}) || len(sd.Unit.ReadWritePaths) > 0 || sd.Unit.Hardening != "" {
-					return usagef("--exec, --workdir, --env-path, --credential, --run-user, --run-group, --rw-path and --hardening are for a systemd service")
+					return usagek("cli.usage.systemd_flags", nil)
 				}
 				d := dk
 				d.Restart = sd.Unit.Restart
@@ -146,14 +146,14 @@ func (e *env) serviceCreate() *cobra.Command {
 					return err
 				}
 				req.Runtime = api.RuntimeSpec{Kind: api.RuntimeDocker, Docker: &d}
-				return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req, Monitor: mon}, fmt.Sprintf("create service %s?", a[0]))
+				return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req, Monitor: mon}, "cli.confirm.service.create", map[string]string{"name": a[0]})
 			case runtime != api.RuntimeSystemd && runtime != api.RuntimeDocker:
-				return usagef("--runtime is systemd or docker")
+				return usagek("cli.usage.runtime", nil)
 			case dk.Image != "" || len(dk.Command) > 0 || dk.User != "" || len(ports) > 0 || len(mounts) > 0:
-				return usagef("--image, --cmd, --container-user, --publish and --mount are for --runtime docker")
+				return usagek("cli.usage.docker_flags", nil)
 			}
 			if req.Runtime.Systemd == nil {
-				return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req, Monitor: mon}, fmt.Sprintf("create service %s?", a[0]))
+				return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req, Monitor: mon}, "cli.confirm.service.create", map[string]string{"name": a[0]})
 			}
 			if len(envs) > 0 {
 				if req.Runtime.Systemd.Exec.Env, err = kv(envs, "env"); err != nil {
@@ -170,7 +170,7 @@ func (e *env) serviceCreate() *cobra.Command {
 					return err
 				}
 			}
-			return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req, Monitor: mon}, fmt.Sprintf("create service %s?", a[0]))
+			return e.write(api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: req, Monitor: mon}, "cli.confirm.service.create", map[string]string{"name": a[0]})
 		}})
 	f := c.Flags()
 	f.StringVar(&s.Home, "home", "", "managed service root the service directory lives in (default: the default root; see service discovery root list)")
@@ -206,14 +206,14 @@ func (e *env) serviceUpdate() *cobra.Command {
 	c := e.yesFlag(&cobra.Command{Use: "update NAME", Short: "replace a service's contract (compare-and-swap)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if fromFile == "" {
-				return usagef("--from-file is required")
+				return usagek("cli.usage.from_file", nil)
 			}
 			s, err := readSpec(fromFile)
 			if err != nil {
 				return err
 			}
 			s.Name = a[0]
-			return e.write(api.OpServiceUpdate, api.ServiceUpdateParams{Spec: s, Revision: revision}, fmt.Sprintf("replace the contract of %s?", a[0]))
+			return e.write(api.OpServiceUpdate, api.ServiceUpdateParams{Spec: s, Revision: revision}, "cli.confirm.service.update", map[string]string{"name": a[0]})
 		}})
 	c.Flags().StringVar(&fromFile, "from-file", "", "JSON contract (as printed by service show --json under spec)")
 	c.Flags().Int64Var(&revision, "revision", 0, "expected current revision (0 = the revision authorized now)")
@@ -229,7 +229,7 @@ func (e *env) serviceUninstall() *cobra.Command {
 	c := e.yesFlag(&cobra.Command{Use: "uninstall NAME", Short: "remove airctl's drop-in: a managed unit is stopped, disabled and removed; an adopted unit is released, restarted with its vendor settings only if chosen (--restart/--no-restart; record kept)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			if restart && noRestart {
-				return usagef("use either --restart or --no-restart")
+				return usagek("cli.usage.restart_choice", nil)
 			}
 			p := api.ServiceUninstallParams{Name: a[0]}
 			if restart || noRestart {
@@ -242,19 +242,19 @@ func (e *env) serviceUninstall() *cobra.Command {
 				}
 				if r.Info.Origin == "adopted" {
 					if !e.tty || e.yes {
-						return usagef("%s", e.cat.T("cli.service.uninstall.choose", map[string]string{"name": a[0]}))
+						return usagek("cli.service.uninstall.choose", map[string]string{"name": a[0]})
 					}
 					choice := e.ask(e.cat.T("cli.service.uninstall.restart", map[string]string{"name": a[0]}))
 					p.Restart = &choice
 				}
 			}
-			prompt := fmt.Sprintf("uninstall service %s? A managed unit is stopped, disabled and removed.", a[0])
+			key := "cli.confirm.service.uninstall"
 			if p.Restart != nil && *p.Restart {
-				prompt = fmt.Sprintf("uninstall service %s? An adopted unit that runs is RESTARTED with its vendor settings.", a[0])
+				key = "cli.confirm.service.uninstall.restart"
 			} else if p.Restart != nil {
-				prompt = fmt.Sprintf("uninstall service %s? An adopted unit that runs keeps running with airctl's settings until its next restart.", a[0])
+				key = "cli.confirm.service.uninstall.keep"
 			}
-			return e.write(api.OpServiceUninstall, p, prompt)
+			return e.write(api.OpServiceUninstall, p, key, map[string]string{"name": a[0]})
 		}})
 	c.Flags().BoolVar(&restart, "restart", false, "an adopted unit that runs is restarted with its vendor settings")
 	c.Flags().BoolVar(&noRestart, "no-restart", false, "an adopted unit keeps running (with airctl's settings until its next restart)")
@@ -278,11 +278,11 @@ func (e *env) serviceShow() *cobra.Command {
 			return e.call(api.OpServiceShow, api.NameParams{Name: a[0]}, &r, func() {
 				e.renderServices([]api.ServiceInfo{r.Info})
 				b, _ := json.MarshalIndent(r.Spec, "", "  ")
-				fmt.Fprintf(e.out, "revision: %d  plain: %t  grants: %s\n", r.Info.Revision, r.Plain, strings.Join(r.Grants, ","))
+				e.say("cli.status.service.show", map[string]string{"revision": strconv.FormatInt(r.Info.Revision, 10), "plain": strconv.FormatBool(r.Plain), "grants": strings.Join(r.Grants, ",")})
 				if r.Stale {
-					fmt.Fprintln(e.out, "the installed unit is behind the contract: run service install to apply it")
+					e.say("cli.status.service.stale", nil)
 				}
-				fmt.Fprintf(e.out, "contract:\n%s\n", b)
+				e.say("cli.status.service.contract", map[string]string{"text": string(b)})
 			})
 		}}
 }
@@ -303,7 +303,7 @@ func (e *env) setDesired() *cobra.Command {
 				return err
 			}
 			if si.Desired == nil {
-				return fmt.Errorf("service %s has no desired state", a[0])
+				return usagek("cli.usage.no_desired", map[string]string{"name": a[0]})
 			}
 			d := *si.Desired
 			f := cmd.Flags()
@@ -316,7 +316,7 @@ func (e *env) setDesired() *cobra.Command {
 			if f.Changed("policy") {
 				d.Policy = policy
 			}
-			return e.write(api.OpServiceDesiredStateSet, api.ServiceSetDesiredParams{Name: a[0], Desired: d}, fmt.Sprintf("set desired state of %s?", a[0]))
+			return e.write(api.OpServiceDesiredStateSet, api.ServiceSetDesiredParams{Name: a[0], Desired: d}, "cli.confirm.service.desired", map[string]string{"name": a[0]})
 		}})
 	f := c.Flags()
 	f.StringVar(&state, "state", "", "running|stopped")
@@ -326,10 +326,10 @@ func (e *env) setDesired() *cobra.Command {
 }
 
 func (e *env) serviceCmd() *cobra.Command {
-	name := func(op api.Op, use, short, verb string) *cobra.Command {
+	name := func(op api.Op, use, short, confirm string) *cobra.Command {
 		return e.yesFlag(&cobra.Command{Use: use + " NAME", Short: short, Args: cobra.ExactArgs(1),
 			RunE: func(_ *cobra.Command, a []string) error {
-				return e.write(op, api.NameParams{Name: a[0]}, fmt.Sprintf("%s service %s?", verb, a[0]))
+				return e.write(op, api.NameParams{Name: a[0]}, confirm, map[string]string{"name": a[0]})
 			}})
 	}
 	list := &cobra.Command{Use: "list", Short: "list managed and registered services", Args: cobra.NoArgs,
@@ -343,22 +343,22 @@ func (e *env) serviceCmd() *cobra.Command {
 			var s api.ServiceInfo
 			return e.call(api.OpServiceStatus, api.NameParams{Name: a[0]}, &s, func() {
 				e.renderServices([]api.ServiceInfo{s})
-				fmt.Fprintf(e.out, "target: %s\ndesired: %s\n", s.Target, desiredString(s.Desired))
-				if s.Reason != "" {
-					fmt.Fprintf(e.out, "reason: %s\n", s.Reason)
+				e.say("cli.status.service.target", map[string]string{"target": s.Target, "desired": desiredString(s.Desired)})
+				if s.Reason.Key != "" {
+					e.say("cli.status.service.reason", map[string]string{"reason": e.text(s.Reason)})
 				}
 				if s.Native != nil && s.Native.Systemd != nil {
-					fmt.Fprintf(e.out, "restarts: %d  unit file: %s\n", s.Native.Systemd.NRestarts, s.Native.Systemd.UnitFileState)
+					e.say("cli.status.service.systemd", map[string]string{"restarts": strconv.FormatUint(uint64(s.Native.Systemd.NRestarts), 10), "state": s.Native.Systemd.UnitFileState})
 				}
 				if s.Native != nil && s.Native.Docker != nil {
 					d := s.Native.Docker
-					fmt.Fprintf(e.out, "image: %s  restarts: %d  restart policy: %s  exit code: %d  oom killed: %t\n", d.Image, d.RestartCount, d.Restart, d.ExitCode, d.OOMKilled)
+					e.say("cli.status.service.docker", map[string]string{"image": d.Image, "restarts": strconv.Itoa(d.RestartCount), "policy": d.Restart, "code": strconv.Itoa(d.ExitCode), "oom": strconv.FormatBool(d.OOMKilled)})
 					for _, m := range d.Mounts {
-						fmt.Fprintf(e.out, "mount: %s\n", mountString(m))
+						e.say("cli.status.service.mount", map[string]string{"mount": mountString(m)})
 					}
 				}
 				if len(s.Ports) > 0 || len(s.DependsOn) > 0 {
-					fmt.Fprintf(e.out, "ports: %v  depends_on (not enforced): %s\n", s.Ports, strings.Join(s.DependsOn, ","))
+					e.say("cli.status.service.ports", map[string]string{"ports": fmt.Sprint(s.Ports), "depends": strings.Join(s.DependsOn, ",")})
 				}
 			})
 		}}
@@ -375,7 +375,7 @@ func (e *env) serviceCmd() *cobra.Command {
 						fmt.Fprintln(e.out, l.Text)
 					}
 					if r.Cut {
-						fmt.Fprintln(e.out, "(cut at the size limit)")
+						e.say("cli.status.service.logs.cut", nil)
 					}
 				}); err != nil || !follow {
 					return err
@@ -392,8 +392,7 @@ func (e *env) serviceCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.Sample
 			return e.call(api.OpServiceStats, api.NameParams{Name: a[0]}, &r, func() {
-				fmt.Fprintf(e.out, "cpu_ns: %d  cpu_rate: %d  mem: %d (limit %d)  tasks: %d  io read/write: %d/%d  net rx/tx: %d/%d  at: %d\n",
-					r.CPUNanos, r.CPURate, r.MemBytes, r.MemLimit, r.Pids, r.IORead, r.IOWrite, r.NetRx, r.NetTx, r.At)
+				e.say("cli.status.service.stats", map[string]string{"cpu": strconv.FormatInt(r.CPUNanos, 10), "rate": strconv.FormatInt(r.CPURate, 10), "mem": strconv.FormatInt(r.MemBytes, 10), "limit": strconv.FormatInt(r.MemLimit, 10), "tasks": strconv.FormatInt(r.Pids, 10), "read": strconv.FormatInt(r.IORead, 10), "write": strconv.FormatInt(r.IOWrite, 10), "rx": strconv.FormatInt(r.NetRx, 10), "tx": strconv.FormatInt(r.NetTx, 10), "at": strconv.FormatInt(r.At, 10)})
 			})
 		}}
 	candidates := &cobra.Command{Use: "candidates", Short: "objects of the runtimes no service records (admin)", Args: cobra.NoArgs,
@@ -406,9 +405,14 @@ func (e *env) serviceCmd() *cobra.Command {
 					if x.Process != nil {
 						cg = x.Process.Cgroup
 					}
-					rows = append(rows, []string{x.Source, x.Ref.Object(), x.Summary, cg, x.Observed, x.Blocked})
+					rows = append(rows, []string{x.Source, x.Ref.Object(), e.text(x.Summary), cg, e.text(x.Observed), e.text(x.Blocked)})
 				}
-				e.table("SOURCE\tOBJECT\tSTATE\tCGROUP\tOBSERVED\tBLOCKED", rows)
+				e.table("cli.table.candidate", rows)
+				for _, rt := range r.Runtimes {
+					if !rt.Listed && rt.Error.Key != "" {
+						e.say("cli.status.candidate.runtime", map[string]string{"runtime": rt.Kind, "reason": e.text(rt.Error)})
+					}
+				}
 			})
 		}}
 	unit := &cobra.Command{Use: "unit NAME", Short: "full unit text (admin)", Args: cobra.ExactArgs(1),
@@ -432,35 +436,34 @@ func (e *env) serviceCmd() *cobra.Command {
 			}
 			switch {
 			case n != 1:
-				return usagef("name exactly one of a unit, --container, --workload and --process")
+				return usagek("cli.usage.adopt_one", nil)
 			case len(req.Env) > 0 && adoptProcess == 0:
-				return usagef("--env keeps a variable of an adopted process")
+				return usagek("cli.usage.adopt_env", nil)
 			case len(a) == 1:
-				req.Source, req.Ref, what = "unit", api.RuntimeRef{Kind: api.RuntimeSystemd, Systemd: &api.SystemdRef{Unit: a[0]}}, "unit "+a[0]
+				req.Source, req.Ref, what = "unit", api.RuntimeRef{Kind: api.RuntimeSystemd, Systemd: &api.SystemdRef{Unit: a[0]}}, e.cat.T("cli.status.adopt.what.unit", map[string]string{"name": a[0]})
 			case adoptContainer != "":
-				req.Source, req.Ref, what = "container", api.RuntimeRef{Kind: api.RuntimeDocker, Docker: &api.DockerRef{Name: adoptContainer}}, "container "+adoptContainer
+				req.Source, req.Ref, what = "container", api.RuntimeRef{Kind: api.RuntimeDocker, Docker: &api.DockerRef{Name: adoptContainer}}, e.cat.T("cli.status.adopt.what.container", map[string]string{"name": adoptContainer})
 			case adoptWorkload != "":
 				k, err := workloadRef(adoptWorkload)
 				if err != nil {
 					return err
 				}
-				req.Source, req.Ref, what = "workload", api.RuntimeRef{Kind: api.RuntimeKube, Kube: k}, "workload "+adoptWorkload
+				req.Source, req.Ref, what = "workload", api.RuntimeRef{Kind: api.RuntimeKube, Kube: k}, e.cat.T("cli.status.adopt.what.workload", map[string]string{"name": adoptWorkload})
 			default:
-				req.Source, req.Process, what = "process", &api.ProcessRef{PID: adoptProcess}, fmt.Sprintf("process %d", adoptProcess)
+				req.Source, req.Process, what = "process", &api.ProcessRef{PID: adoptProcess}, e.cat.T("cli.status.adopt.what.process", map[string]string{"pid": strconv.FormatUint(uint64(adoptProcess), 10)})
 			}
 			var r api.ServiceAdoptResult
-			return e.previewed(api.OpServiceAdopt, &req, &adoptDry, fmt.Sprintf("adopt %s as %s?", what, ap.Name), func(dry bool) {
-				fmt.Fprintln(e.out, r.Message)
+			return e.previewed(api.OpServiceAdopt, &req, &adoptDry, "cli.confirm.service.adopt", map[string]string{"what": what, "name": ap.Name}, func(dry bool) {
+				fmt.Fprintln(e.out, e.text(r.Text))
 				if dry && r.Process != nil {
-					fmt.Fprintf(e.out, "process %d (%s:%s): %s in %s; descendants %v; ports %v\n", r.Process.Process.PID, r.Process.User,
-						r.Process.Group, strings.Join(r.Process.Argv, " "), r.Process.Cwd, r.Process.Tree, r.Process.Ports)
-					fmt.Fprintf(e.out, "unit:\n%s\n", r.Unit)
+					e.say("cli.status.adopt.process", map[string]string{"pid": strconv.FormatUint(uint64(r.Process.Process.PID), 10), "user": r.Process.User, "group": r.Process.Group, "argv": strings.Join(r.Process.Argv, " "), "cwd": r.Process.Cwd, "tree": fmt.Sprint(r.Process.Tree), "ports": fmt.Sprint(r.Process.Ports)})
+					e.say("cli.status.adopt.unit", map[string]string{"text": r.Unit})
 				}
 				for _, n := range r.Notes {
-					fmt.Fprintln(e.out, "note:", n)
+					e.say("cli.status.adopt.note", map[string]string{"note": e.text(n)})
 				}
 				if !dry && r.OpID != "" {
-					fmt.Fprintln(e.out, "op:", r.OpID)
+					e.say("cli.status.op", map[string]string{"id": r.OpID})
 				}
 			}, &r)
 		}})
@@ -486,7 +489,7 @@ func (e *env) serviceCmd() *cobra.Command {
 			}
 			switch {
 			case n != 1:
-				return usagef("name exactly one of --unit, --container, --compose and --workload")
+				return usagek("cli.usage.candidate_one", nil)
 			case regUnit != "":
 				req.Ref = api.RuntimeRef{Kind: api.RuntimeSystemd, Systemd: &api.SystemdRef{Unit: regUnit}}
 			case regContainer != "":
@@ -500,7 +503,7 @@ func (e *env) serviceCmd() *cobra.Command {
 				}
 				req.Ref = api.RuntimeRef{Kind: api.RuntimeKube, Kube: k}
 			}
-			return e.write(api.OpServiceRegister, req, fmt.Sprintf("register %s?", a[0]))
+			return e.write(api.OpServiceRegister, req, "cli.confirm.service.register", map[string]string{"name": a[0]})
 		}})
 	rf := register.Flags()
 	rf.StringVar(&regUnit, "unit", "", "existing systemd unit name")
@@ -519,7 +522,7 @@ func (e *env) serviceCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := ra
 			req.Name = a[0]
-			return e.write(api.OpServiceRunAsGrant, req, fmt.Sprintf("grant %s to run as %s:%s?", a[0], ra.User, ra.Group))
+			return e.write(api.OpServiceRunAsGrant, req, "cli.confirm.service.run_as.grant", map[string]string{"name": a[0], "user": ra.User, "group": ra.Group})
 		}})
 	raGrant.Flags().StringVar(&ra.User, "user", "", "run-as user (must be the contract's)")
 	raGrant.Flags().StringVar(&ra.Group, "group", "", "run-as group (must be the contract's)")
@@ -529,7 +532,7 @@ func (e *env) serviceCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			req := sb
 			req.Name = a[0]
-			return e.write(api.OpServiceSandboxGrant, req, fmt.Sprintf("grant relaxed hardening for %s?", a[0]))
+			return e.write(api.OpServiceSandboxGrant, req, "cli.confirm.service.sandbox.grant", map[string]string{"name": a[0]})
 		}})
 	sbGrant.Flags().StringVar(&sb.Reason, "reason", "", "reason")
 
@@ -541,30 +544,30 @@ func (e *env) serviceCmd() *cobra.Command {
 				for _, b := range r.Services {
 					rows = append(rows, []string{b.Name, b.Unit, b.ActiveState + "/" + b.SubState, fmt.Sprint(b.MainPID), b.Manage})
 				}
-				e.table("NAME\tUNIT\tSTATE\tPID\tMANAGE", rows)
+				e.table("cli.table.builtin", rows)
 			})
 		}}
 
 	return group("service", "managed services",
 		group("builtin", "airctl's own services", builtin), e.serviceCreate(), e.serviceUpdate(), e.serviceShow(), e.serviceExport(), e.serviceCompose(),
 		e.extCmd(api.ExtScopeService),
-		name(api.OpServiceInstall, "install", "render, write, enable and start the unit", "install"),
-		name(api.OpServiceStart, "start", "start the unit", "start"),
-		name(api.OpServiceStop, "stop", "stop the unit", "stop"),
-		name(api.OpServiceRestart, "restart", "restart the unit", "restart"),
-		name(api.OpServiceReload, "reload", "reload the unit (its reload command)", "reload"),
-		name(api.OpServiceEnable, "enable", "enable the unit", "enable"),
-		name(api.OpServiceDisable, "disable", "disable the unit", "disable"),
+		name(api.OpServiceInstall, "install", "render, write, enable and start the unit", "cli.confirm.service.install"),
+		name(api.OpServiceStart, "start", "start the unit", "cli.confirm.service.start"),
+		name(api.OpServiceStop, "stop", "stop the unit", "cli.confirm.service.stop"),
+		name(api.OpServiceRestart, "restart", "restart the unit", "cli.confirm.service.restart"),
+		name(api.OpServiceReload, "reload", "reload the unit (its reload command)", "cli.confirm.service.reload"),
+		name(api.OpServiceEnable, "enable", "enable the unit", "cli.confirm.service.enable"),
+		name(api.OpServiceDisable, "disable", "disable the unit", "cli.confirm.service.disable"),
 		e.serviceUninstall(),
-		name(api.OpServiceDelete, "delete", "delete the record (unit must be uninstalled; data kept)", "delete"),
+		name(api.OpServiceDelete, "delete", "delete the record (unit must be uninstalled; data kept)", "cli.confirm.service.delete"),
 		list, statusCmd, logs, stats, candidates, unit,
 		e.serviceBackup(), e.serviceRestore(), e.serviceTemplate(),
 		e.serviceDiscoveryCmd(), e.serviceMonitorCmd(),
 		adopt,
 		register,
 		group("desired-state", "the desired state reconcile converges to", e.setDesired()),
-		group("run-as", "run-as exceptions", raGrant, name(api.OpServiceRunAsRevoke, "revoke", "revoke the run-as exception", "revoke run-as for")),
-		group("sandbox", "sandbox exceptions", sbGrant, name(api.OpServiceSandboxRevoke, "revoke", "revoke the sandbox exception", "revoke sandbox exception for")),
+		group("run-as", "run-as exceptions", raGrant, name(api.OpServiceRunAsRevoke, "revoke", "revoke the run-as exception", "cli.confirm.service.run_as.revoke")),
+		group("sandbox", "sandbox exceptions", sbGrant, name(api.OpServiceSandboxRevoke, "revoke", "revoke the sandbox exception", "cli.confirm.service.sandbox.revoke")),
 	)
 }
 
@@ -575,7 +578,7 @@ func dockerPorts(vs []string) ([]api.DockerPortSpec, error) {
 		spec, proto, _ := strings.Cut(v, "/")
 		i := strings.LastIndex(spec, ":")
 		if i < 0 {
-			return nil, usagef("--publish %q: [IP:]HOST:CONTAINER[/tcp|udp]", v)
+			return nil, usagek("cli.usage.publish", map[string]string{"value": v})
 		}
 		hostPart, cport := spec[:i], spec[i+1:]
 		ip, hport := "", hostPart
@@ -585,7 +588,7 @@ func dockerPorts(vs []string) ([]api.DockerPortSpec, error) {
 		h, err1 := strconv.Atoi(hport)
 		c, err2 := strconv.Atoi(cport)
 		if err1 != nil || err2 != nil {
-			return nil, usagef("--publish %q: ports are numbers", v)
+			return nil, usagek("cli.usage.publish_ports", map[string]string{"value": v})
 		}
 		out = append(out, api.DockerPortSpec{Container: c, Host: h, Proto: proto, HostIP: ip})
 	}
@@ -598,7 +601,7 @@ func dockerMounts(vs []string) ([]api.DockerMountSpec, error) {
 	for _, v := range vs {
 		parts := strings.Split(v, ":")
 		if len(parts) < 3 || len(parts) > 4 || len(parts) == 4 && parts[3] != "ro" {
-			return nil, usagef("--mount %q: bind:SOURCE:TARGET[:ro] or volume:NAME:TARGET[:ro]", v)
+			return nil, usagek("cli.usage.mount", map[string]string{"value": v})
 		}
 		out = append(out, api.DockerMountSpec{Type: parts[0], Source: parts[1], Target: parts[2], ReadOnly: len(parts) == 4})
 	}
@@ -609,7 +612,7 @@ func dockerMounts(vs []string) ([]api.DockerMountSpec, error) {
 func workloadRef(s string) (*api.KubeRef, error) {
 	p := strings.Split(s, "/")
 	if len(p) != 3 || p[0] == "" || p[1] == "" || p[2] == "" {
-		return nil, usagef("--workload is namespace/kind/name, e.g. default/deployment/web")
+		return nil, usagek("cli.usage.workload", nil)
 	}
 	return &api.KubeRef{Namespace: p[0], Kind: p[1], Name: p[2]}, nil
 }

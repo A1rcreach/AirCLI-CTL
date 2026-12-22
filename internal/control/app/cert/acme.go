@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"slices"
 	"strings"
 	"sync"
@@ -96,7 +97,7 @@ func (m *Module) account(c *module.Call) (*ecdsa.PrivateKey, port.ACMEAccount, b
 		}
 		ek, ok := k.(*ecdsa.PrivateKey)
 		if !ok {
-			return nil, a, false, fault.New(fault.Internal, "the ACME account key is not ECDSA")
+			return nil, a, false, fault.User(fault.Internal, "err.detail.cert.acme_account_key_ecdsa", nil, "the ACME account key is not ECDSA")
 		}
 		return ek, a, false, nil
 	}
@@ -106,7 +107,7 @@ func (m *Module) account(c *module.Call) (*ecdsa.PrivateKey, port.ACMEAccount, b
 	}
 	kid, err := m.ACME.Client.Register(c.Ctx, dir, k, m.ACME.Contact)
 	if err != nil {
-		return nil, a, false, fault.New(fault.CommandFailed, "%v", err)
+		return nil, a, false, fault.User(fault.CommandFailed, "err.detail.cert.acme_register", map[string]string{"detail": err.Error()}, "ACME register: %v", err)
 	}
 	der, err := x509.MarshalPKCS8PrivateKey(k)
 	if err != nil {
@@ -133,13 +134,13 @@ func (m *Module) siteACME(c *module.Call) (any, error) {
 // change, applied when the plan commits.
 func (m *Module) order(c *module.Call, name string, domains []string) (any, error) {
 	if m.ACME.Client == nil || m.ACME.Directory == "" {
-		return nil, fault.New(fault.Unsupported, "no ACME directory configured (ctl-service acme.directory)")
+		return nil, fault.User(fault.Unsupported, "err.detail.cert.no_acme_directory_configured_ctl_service", nil, "no ACME directory configured (ctl-service acme.directory)")
 	}
 	if err := validName(name); err != nil {
 		return nil, err
 	}
 	if err := api.CheckCertDomains(domains); err != nil {
-		return nil, fault.New(fault.Invalid, "%v", err)
+		return nil, err
 	}
 	cur, _, err := m.siteCurrent(c, name)
 	if err != nil {
@@ -155,18 +156,18 @@ func (m *Module) order(c *module.Call, name string, domains []string) (any, erro
 	}
 	b, _ := pem.Decode([]byte(kg.CSR))
 	if b == nil || b.Type != "CERTIFICATE REQUEST" {
-		return nil, fault.New(fault.Internal, "the host agent's certificate request is not PEM")
+		return nil, fault.User(fault.Internal, "err.detail.cert.host_agent_s_certificate_request_pem", nil, "the host agent's certificate request is not PEM")
 	}
 	chain, err := m.ACME.Client.Issue(c.Ctx, m.ACME.Directory, key, acct.KID, domains, b.Bytes, m.ACME.Challenges)
 	if err != nil {
-		return nil, fault.New(fault.CommandFailed, "%v", err)
+		return nil, fault.User(fault.CommandFailed, "err.detail.cert.acme_issue", map[string]string{"detail": err.Error()}, "ACME issue: %v", err)
 	}
 	rec, err := parseChain(name, dcert.SourceACME, chain)
 	if err != nil {
 		return nil, err
 	}
 	if !slices.Equal(slices.Sorted(slices.Values(rec.Domains)), slices.Sorted(slices.Values(domains))) {
-		return nil, fault.New(fault.Invalid, "the issued certificate names %s, not the ordered %s", strings.Join(rec.Domains, " "), strings.Join(domains, " "))
+		return nil, fault.User(fault.Invalid, "err.detail.cert.issued_certificate_names_ordered", map[string]string{"names": fmt.Sprint(strings.Join(rec.Domains, " ")), "ordered": fmt.Sprint(strings.Join(domains, " "))}, "the issued certificate names %s, not the ordered %s", strings.Join(rec.Domains, " "), strings.Join(domains, " "))
 	}
 	payload, err := json.Marshal(api.CertInstall{Chain: chain, Handle: kg.Handle})
 	if err != nil {

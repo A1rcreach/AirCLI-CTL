@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"fmt"
 	"path"
 	"slices"
 
@@ -28,20 +29,20 @@ func Everything() Scope { return Scope{All: true} }
 // Check validates s against the configured roots.
 func (s Scope) Check(roots []layout.ServiceRoot) error {
 	if s.All && (len(s.Roots) > 0 || len(s.Runtimes) > 0 || s.Path != "") {
-		return fault.New(fault.Invalid, "discovery: a scan of everything takes no roots, runtimes or path")
+		return fault.User(fault.Invalid, "err.detail.service.discovery_scan_everything_takes_roots_runtimes", nil, "discovery: a scan of everything takes no roots, runtimes or path")
 	}
 	for _, n := range s.Roots {
 		if !slices.ContainsFunc(roots, func(r layout.ServiceRoot) bool { return r.Name == n }) {
-			return fault.New(fault.Invalid, "discovery: no service root %q", n)
+			return fault.User(fault.Invalid, "err.detail.service.discovery_no_service_root", map[string]string{"root": fmt.Sprint(n)}, "discovery: no service root %q", n)
 		}
 	}
 	for _, k := range s.Runtimes {
 		if !runtimes.Known(k) {
-			return fault.New(fault.Invalid, "discovery: no runtime %q", k)
+			return fault.User(fault.Invalid, "err.detail.service.discovery_no_runtime", map[string]string{"runtime": fmt.Sprint(k)}, "discovery: no runtime %q", k)
 		}
 	}
 	if s.Path != "" && (!path.IsAbs(s.Path) || path.Clean(s.Path) != s.Path) {
-		return fault.New(fault.Invalid, "discovery: scope path %q is not a clean absolute path", s.Path)
+		return fault.User(fault.Invalid, "err.detail.service.discovery_scope_path_clean_absolute_path", map[string]string{"path": fmt.Sprint(s.Path)}, "discovery: scope path %q is not a clean absolute path", s.Path)
 	}
 	return nil
 }

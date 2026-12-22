@@ -33,7 +33,7 @@ func (m *Module) add(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if l.has(k.Fingerprint) {
-		return nil, fault.New(fault.Conflict, "key %s is already in %s's authorized_keys", k.Fingerprint, p.User)
+		return nil, fault.User(fault.Conflict, "err.detail.host.key_already_s_authorized_keys", map[string]string{"key": fmt.Sprint(k.Fingerprint), "value": fmt.Sprint(p.User)}, "key %s is already in %s's authorized_keys", k.Fingerprint, p.User)
 	}
 	now := m.Env.Now().Unix()
 	ch := change{Put: []port.SSHKey{{User: p.User, Fingerprint: k.Fingerprint, Name: p.Name, PublicKey: k.Line(), Status: port.KeyActive,
@@ -42,7 +42,7 @@ func (m *Module) add(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return api.OpResult{OpID: st.OpID, Message: "key " + k.Fingerprint + " added for " + p.User}, nil
+	return api.OpResult{OpID: st.OpID, Text: api.Result("result.sshkey.added", "fingerprint", k.Fingerprint, "user", p.User)}, nil
 }
 
 func (m *Module) toggle(which api.Op) module.Handler {
@@ -65,20 +65,20 @@ func (m *Module) toggle(which api.Op) module.Handler {
 		switch which {
 		case api.OpSSHKeyEnable:
 			if !l.has(fp) || l.isActive(fp) {
-				return nil, fault.New(fault.Conflict, "key %s is not disabled", fp)
+				return nil, fault.User(fault.Conflict, "err.detail.host.key_is_not_disabled", map[string]string{"key": fmt.Sprint(fp)}, "key %s is not disabled", fp)
 			}
 			d.Enable, status, event = []string{fp}, port.KeyActive, api.EventSSHKeyEnabled
 		case api.OpSSHKeyDisable:
 			if !l.isActive(fp) {
-				return nil, fault.New(fault.Conflict, "key %s is not active", fp)
+				return nil, fault.User(fault.Conflict, "err.detail.host.key_is_not_active", map[string]string{"key": fmt.Sprint(fp)}, "key %s is not active", fp)
 			}
 			if len(l.active()) == 1 {
-				return nil, fault.New(fault.Conflict, "refusing to disable the last active key of %s", user)
+				return nil, fault.User(fault.Conflict, "err.detail.host.refusing_disable_last_active_key", map[string]string{"value": fmt.Sprint(user)}, "refusing to disable the last active key of %s", user)
 			}
 			d.Disable, status, event = []string{fp}, port.KeyDisabled, api.EventSSHKeyDisabled
 		default: // revoke
 			if l.isActive(fp) && len(l.active()) == 1 {
-				return nil, fault.New(fault.Conflict, "refusing to revoke the last active key of %s", user)
+				return nil, fault.User(fault.Conflict, "err.detail.host.refusing_revoke_last_active_key", map[string]string{"value": fmt.Sprint(user)}, "refusing to revoke the last active key of %s", user)
 			}
 			status, event = port.KeyRevoked, api.EventSSHKeyRevoked
 			if l.has(fp) {
@@ -95,7 +95,7 @@ func (m *Module) toggle(which api.Op) module.Handler {
 		if err != nil {
 			return nil, err
 		}
-		return api.OpResult{OpID: st.OpID, Message: fmt.Sprintf("key %s of %s %s", fp, user, status)}, nil
+		return api.OpResult{OpID: st.OpID, Text: api.Result("result.sshkey.status", "fingerprint", fp, "user", user, "status", status)}, nil
 	}
 }
 
@@ -117,7 +117,7 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if l.has(k.Fingerprint) {
-		return nil, fault.New(fault.Conflict, "new key is already present")
+		return nil, fault.User(fault.Conflict, "err.detail.host.new_key_is_already_present", nil, "new key is already present")
 	}
 	d := api.SSHKeysDelta{Add: []string{k.Line()}}
 	if l.has(old.Fingerprint) {
@@ -131,7 +131,7 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return api.OpResult{OpID: st.OpID, Message: "key " + old.Fingerprint + " replaced by " + k.Fingerprint}, nil
+	return api.OpResult{OpID: st.OpID, Text: api.Result("result.sshkey.replaced", "old", old.Fingerprint, "new", k.Fingerprint)}, nil
 }
 
 // generate has the host agent create a key pair whose private half stays in
@@ -161,7 +161,7 @@ func (m *Module) generate(c *module.Call) (any, error) {
 	file := fmt.Sprintf("%.32s-%s-%s", label, now.UTC().Format("20060102T150405"), tok[len(tok)-8:])
 	for _, g := range l.Generated {
 		if path.Base(g.Path) == file {
-			return nil, fault.New(fault.Conflict, "a key %s already exists", g.Path)
+			return nil, fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "key", "name": fmt.Sprint(g.Path)}, "a key %s already exists", g.Path)
 		}
 	}
 	payload, _ := json.Marshal(api.SSHKeysGenerate{File: file, Comment: p.User + "@airctl-" + label})
@@ -194,13 +194,13 @@ func (m *Module) cleanup(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if len(l.Generated) == 0 {
-		return api.OpResult{Message: "no staged keys for " + user}, nil
+		return api.OpResult{Text: api.Result("result.sshkey.none_staged", "user", user)}, nil
 	}
 	st, err := m.Planner.Change(c, m, Kind, mustJSON(change{Subject: user}), user, 0, api.Step{Intent: api.IntentSSHKeysCleanup, Target: user})
 	if err != nil {
 		return nil, err
 	}
-	return api.OpResult{OpID: st.OpID, Message: "staged private keys of " + user + " deleted"}, nil
+	return api.OpResult{OpID: st.OpID, Text: api.Result("result.sshkey.staged_deleted", "user", user)}, nil
 }
 
 func mustJSON(v any) []byte {

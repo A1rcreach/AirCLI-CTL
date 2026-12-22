@@ -3,6 +3,7 @@ package node
 import (
 	"crypto/ed25519"
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -15,10 +16,10 @@ import (
 func (m *Module) desiredSubmit(c *module.Call) (any, error) {
 	p := c.Params.(*api.NodeDesiredSubmitParams)
 	if strings.TrimSpace(p.IntentsJSON) == "" {
-		return nil, fault.New(fault.Invalid, "intents_json required")
+		return nil, fault.User(fault.Invalid, "err.detail.node.intents_json_required", nil, "intents_json required")
 	}
 	if !json.Valid([]byte(p.IntentsJSON)) {
-		return nil, fault.New(fault.Invalid, "intents_json must be JSON")
+		return nil, fault.User(fault.Invalid, "err.detail.node.intents_json_must_be_json", nil, "intents_json must be JSON")
 	}
 	ttl := p.TTLSec
 	if ttl <= 0 {
@@ -35,10 +36,10 @@ func (m *Module) desiredSubmit(c *module.Call) (any, error) {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.NotFound, "node %s not found", p.NodeID)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "node", "name": fmt.Sprint(p.NodeID)}, "node %s not found", p.NodeID)
 		}
 		if n.Status == dn.StatusRevoked {
-			return fault.New(fault.Denied, "node revoked")
+			return fault.User(fault.Denied, "err.detail.node.revoked", nil, "node revoked")
 		}
 		gen := n.PendingGen + 1
 		if gen <= n.AppliedGen {
@@ -49,7 +50,7 @@ func (m *Module) desiredSubmit(c *module.Call) (any, error) {
 			return err
 		}
 		if !okKey {
-			return fault.New(fault.Internal, "hub signing key missing")
+			return fault.User(fault.Internal, "err.detail.node.hub_signing_key_missing", nil, "hub signing key missing")
 		}
 		de := dn.DesiredEnvelope{NodeID: p.NodeID, Generation: gen, IssuedAt: now, ExpiresAt: now + int64(ttl), IntentsJSON: p.IntentsJSON}
 		sig, err := platsign.Sign(ed25519.PrivateKey(priv), dn.CanonicalUnsigned(de))
@@ -81,7 +82,7 @@ func (m *Module) desiredGet(c *module.Call) (any, error) {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.NotFound, "node %s not found", p.NodeID)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "node", "name": fmt.Sprint(p.NodeID)}, "node %s not found", p.NodeID)
 		}
 		e, ok, err := r.DesiredGet(p.NodeID)
 		if err != nil {
@@ -108,17 +109,17 @@ func (m *Module) desiredAck(c *module.Call) (any, error) {
 			return err
 		}
 		if !ok {
-			return fault.New(fault.NotFound, "node %s not found", p.NodeID)
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "node", "name": fmt.Sprint(p.NodeID)}, "node %s not found", p.NodeID)
 		}
 		if err := dn.NextGeneration(n.AppliedGen, p.Generation); err != nil && !(p.Generation == n.AppliedGen && !p.OK) {
 			// allow ack of current pending even if equal only on failure retry? require strict increase on success
 			if p.OK {
-				return fault.New(fault.Conflict, "%s", err.Error())
+				return err
 			}
 		}
 		if p.OK {
 			if err := dn.NextGeneration(n.AppliedGen, p.Generation); err != nil {
-				return fault.New(fault.Conflict, "%s", err.Error())
+				return err
 			}
 			n.AppliedGen = p.Generation
 			if n.PendingGen == p.Generation {

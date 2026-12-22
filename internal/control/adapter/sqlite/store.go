@@ -47,7 +47,7 @@ func (s *DB) Write(ctx context.Context, fn func(port.Tx) error) error {
 		req = nil
 	}
 	if req != nil && !req.Claim() {
-		return fault.New(fault.Internal, "request %s already wrote: a local write runs in one transaction", req.ID)
+		return fault.User(fault.Internal, "err.detail.host.request_already_wrote_local_write_runs", map[string]string{"request": fmt.Sprint(req.ID)}, "request %s already wrote: a local write runs in one transaction", req.ID)
 	}
 	tx, err := sqliteopen.BeginRetry(ctx, s.db, nil)
 	if err != nil {

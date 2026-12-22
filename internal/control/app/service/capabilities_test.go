@@ -14,7 +14,7 @@ import (
 // runtime reports.
 func TestCapabilitiesFoldOrigin(t *testing.T) {
 	runtime := api.Capabilities{
-		Ops:  map[string]api.Support{"start": {OK: true}, "stop": {OK: false, Reason: "not running"}, "reload": {OK: true}},
+		Ops:  map[string]api.Support{"start": {OK: true}, "stop": {OK: false, Reason: api.Detail("err.detail.systemd.unit_missing")}, "reload": {OK: true}},
 		Read: map[string]api.Support{"logs": {OK: true}},
 	}
 	rec := func(name string, o svc.Origin, rt svc.RuntimeKind, installed bool) svc.Record {
@@ -22,26 +22,26 @@ func TestCapabilitiesFoldOrigin(t *testing.T) {
 	}
 	for _, c := range []struct {
 		rec svc.Record
-		why string
+		key string
 	}{
-		{rec("minio", svc.OriginRegistered, svc.RuntimeDocker, false), "service minio is registered; AirCreach never changes it"},
-		{rec("ext", svc.OriginRegistered, svc.RuntimeSystemd, false), "service ext is registered; AirCreach never changes it"},
-		{rec("draft", svc.OriginManaged, svc.RuntimeSystemd, false), "service draft is not installed"},
+		{rec("minio", svc.OriginRegistered, svc.RuntimeDocker, false), "err.detail.service.registered"},
+		{rec("ext", svc.OriginRegistered, svc.RuntimeSystemd, false), "err.detail.service.registered"},
+		{rec("draft", svc.OriginManaged, svc.RuntimeSystemd, false), "err.detail.service.is_not_installed"},
 	} {
 		got := capabilities(c.rec, runtime)
 		if len(got.Ops) != len(runtime.Ops) {
 			t.Fatalf("%s: ops %v", c.rec.Name(), got.Ops)
 		}
 		for op, s := range got.Ops {
-			if s.OK || s.Reason != c.why {
+			if s.OK || s.Reason.Key != c.key {
 				t.Errorf("%s %s: %+v", c.rec.Name(), op, s)
 			}
 		}
 		if !got.Read["logs"].OK {
 			t.Errorf("%s: reads changed: %v", c.rec.Name(), got.Read)
 		}
-		if why := lifecycleRefusal(c.rec); why != c.why {
-			t.Errorf("%s: the operation refuses with %q", c.rec.Name(), why)
+		if why := lifecycleRefusal(c.rec); why.Key != c.key {
+			t.Errorf("%s: the operation refuses with %q", c.rec.Name(), why.Key)
 		}
 	}
 	if !runtime.Ops["start"].OK {
@@ -50,7 +50,7 @@ func TestCapabilitiesFoldOrigin(t *testing.T) {
 	for _, r := range []svc.Record{rec("web", svc.OriginManaged, svc.RuntimeSystemd, true), rec("app", svc.OriginAdopted, svc.RuntimeSystemd, false),
 		rec("db", svc.OriginAdopted, svc.RuntimeDocker, false)} {
 		got := capabilities(r, runtime)
-		if !got.Ops["start"].OK || got.Ops["stop"].Reason != "not running" {
+		if !got.Ops["start"].OK || got.Ops["stop"].Reason.Key != "err.detail.systemd.unit_missing" {
 			t.Errorf("%s: %v", r.Name(), got.Ops)
 		}
 	}

@@ -15,6 +15,7 @@ import (
 	"crypto"
 	"crypto/x509"
 	"encoding/pem"
+	"fmt"
 	"path"
 	"regexp"
 	"strings"
@@ -79,10 +80,10 @@ var targetName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
 // touched (spi.Files resolves every path without following one).
 func (p *Placer) checkTarget(target string) error {
 	if !strings.HasPrefix(target, "/") || path.Clean(target) != target || strings.Contains(target, "..") {
-		return fault.New(fault.Invalid, "placement target %q: not a normalized absolute path", target)
+		return fault.User(fault.Invalid, "err.detail.cert.placement_target_normalized_absolute_path", map[string]string{"target": fmt.Sprint(target)}, "placement target %q: not a normalized absolute path", target)
 	}
 	if path.Dir(target) != p.Root || !targetName.MatchString(path.Base(target)) {
-		return fault.New(fault.Invalid, "placement target %q: must be %s/<name> ([a-z0-9][a-z0-9_-]{0,63})", target, p.Root)
+		return fault.User(fault.Invalid, "err.detail.cert.placement_target_name_lowercase_letters_digits", map[string]string{"target": fmt.Sprint(target), "value": fmt.Sprint(p.Root)}, "placement target %q: must be %s/<name> ([a-z0-9][a-z0-9_-]{0,63})", target, p.Root)
 	}
 	return nil
 }
@@ -98,10 +99,10 @@ func (p *Placer) Place(ctx context.Context, target string, m CertMaterial) (Plac
 	}
 	pub, err := x509.MarshalPKIXPublicKey(leaf.PublicKey)
 	if err != nil {
-		return Placed{}, fault.New(fault.Invalid, "placement: %v", err)
+		return Placed{}, fault.User(fault.Invalid, "err.detail.cert.placement", nil, "placement: %v", err)
 	}
 	if sha256hex.Sum(pub) != m.Key.Fingerprint {
-		return Placed{}, fault.New(fault.Invalid, "placement: the chain's leaf does not certify key %s of certificate %s", m.Key.Fingerprint, m.Key.Cert)
+		return Placed{}, fault.User(fault.Invalid, "err.detail.cert.placement_chain_s_leaf_certify_key", map[string]string{"key": fmt.Sprint(m.Key.Fingerprint), "certificate": fmt.Sprint(m.Key.Cert)}, "placement: the chain's leaf does not certify key %s of certificate %s", m.Key.Fingerprint, m.Key.Cert)
 	}
 	cipher, err := p.Keys.Sealed(m.Key)
 	if err != nil {
@@ -109,17 +110,17 @@ func (p *Placer) Place(ctx context.Context, target string, m CertMaterial) (Plac
 	}
 	der, err := p.Creds.Open(ctx, cipher)
 	if err != nil {
-		return Placed{}, fault.New(fault.SafetyCheck, "the key of certificate %s does not decrypt: %v", m.Key.Cert, err)
+		return Placed{}, fault.User(fault.SafetyCheck, "err.detail.cert.key_certificate_decrypt", map[string]string{"certificate": fmt.Sprint(m.Key.Cert)}, "the key of certificate %s does not decrypt: %v", m.Key.Cert, err)
 	}
 	defer clear(der)
 	if err := matches(der, pub); err != nil {
-		return Placed{}, fault.New(fault.Invalid, "placement: the sealed key of certificate %s: %v", m.Key.Cert, err)
+		return Placed{}, fault.User(fault.Invalid, "err.detail.cert.placement_the_sealed_key_of_certificate", map[string]string{"certificate": fmt.Sprint(m.Key.Cert)}, "placement: the sealed key of certificate %s: %v", m.Key.Cert, err)
 	}
 	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
 	defer clear(keyPEM)
 	u, err := p.Directory.User(p.User)
 	if err != nil {
-		return Placed{}, fault.New(fault.SafetyCheck, "placement account %s: %v", p.User, err)
+		return Placed{}, fault.User(fault.SafetyCheck, "err.detail.cert.placement_account", map[string]string{"account": fmt.Sprint(p.User)}, "placement account %s: %v", p.User, err)
 	}
 	uid, gid := int(u.UID), int(u.GID)
 	if err := p.root(uid, gid); err != nil {
@@ -180,7 +181,7 @@ func (p *Placer) root(uid, gid int) error {
 		return err
 	}
 	if !ok {
-		return fault.New(fault.NotFound, "the placement root's parent %s does not exist", path.Dir(p.Root))
+		return fault.User(fault.NotFound, "err.detail.cert.placement_root_s_parent_exist", map[string]string{"parent": fmt.Sprint(path.Dir(p.Root))}, "the placement root's parent %s does not exist", path.Dir(p.Root))
 	}
 	if err := p.Files.EnsureDir(p.Root, 0o700, uid, gid); err != nil {
 		return err
@@ -211,15 +212,15 @@ func (p *Placer) write(f string, data []byte, uid, gid int) error {
 // leaf parses the first certificate of a PEM chain.
 func leaf(chain []byte) (*x509.Certificate, error) {
 	if len(chain) > MaxChain {
-		return nil, fault.New(fault.Invalid, "placement: the chain exceeds %d bytes", MaxChain)
+		return nil, fault.User(fault.Invalid, "err.detail.cert.placement_the_chain_exceeds_bytes", map[string]string{"exceeds": fmt.Sprint(MaxChain)}, "placement: the chain exceeds %d bytes", MaxChain)
 	}
 	b, _ := pem.Decode(chain)
 	if b == nil || b.Type != "CERTIFICATE" {
-		return nil, fault.New(fault.Invalid, "placement: the chain must start with a PEM certificate")
+		return nil, fault.User(fault.Invalid, "err.detail.cert.placement_chain_start_pem_certificate", nil, "placement: the chain must start with a PEM certificate")
 	}
 	c, err := x509.ParseCertificate(b.Bytes)
 	if err != nil {
-		return nil, fault.New(fault.Invalid, "placement: %v", err)
+		return nil, fault.User(fault.Invalid, "err.detail.cert.placement", nil, "placement: %v", err)
 	}
 	return c, nil
 }
@@ -232,14 +233,14 @@ func matches(der, pub []byte) error {
 	}
 	s, ok := k.(crypto.Signer)
 	if !ok {
-		return fault.New(fault.Invalid, "not a signing key")
+		return fault.User(fault.Invalid, "err.detail.cert.not_a_signing_key", nil, "not a signing key")
 	}
 	have, err := x509.MarshalPKIXPublicKey(s.Public())
 	if err != nil {
 		return err
 	}
 	if string(have) != string(pub) {
-		return fault.New(fault.Invalid, "it is not the key the chain certifies")
+		return fault.User(fault.Invalid, "err.detail.cert.key_chain_certifies", nil, "it is not the key the chain certifies")
 	}
 	return nil
 }

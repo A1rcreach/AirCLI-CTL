@@ -110,28 +110,57 @@ func (c Code) ExitCode() int {
 }
 
 // Error is the structured error carried on the wire and used inside the host agent.
+// Text is the user-facing detail (an err.detail.* catalog key). The
+// diagnostic English stays in Error() for logs and audit; it is not on
+// the wire.
 type Error struct {
-	Code    Code   `json:"code"`
-	Message string `json:"message"`
+	Code Code `json:"code"`
+	Text Text `json:"text"`
+	diag string
 }
 
-func (e *Error) Error() string { return string(e.Code) + ": " + e.Message }
+func (e *Error) Error() string {
+	if e == nil {
+		return ""
+	}
+	if e.diag != "" {
+		return string(e.Code) + ": " + e.diag
+	}
+	if e.Text.Key != "" {
+		return string(e.Code) + ": " + e.Text.Key
+	}
+	return string(e.Code)
+}
 
-// Errorf builds an *Error.
-func Errorf(code Code, format string, args ...any) *Error {
-	return &Error{Code: code, Message: fmt.Sprintf(format, args...)}
+// ErrorText builds an *Error whose user-facing detail is text.
+// diagnostic is the English sentence kept in Error() for logs and audit;
+// it is not on the wire. An empty diagnostic uses the text key.
+func ErrorText(code Code, text Text, diagnostic string) *Error {
+	if text.Key == "" {
+		text = DetailOf(code)
+	}
+	if diagnostic == "" {
+		diagnostic = text.Key
+	}
+	return &Error{Code: code, Text: text, diag: diagnostic}
 }
 
 // AsError converts any error into an *Error (unknown errors become AIR-INTERNAL).
+// It does not change an existing *Error.
 func AsError(err error) *Error {
 	if err == nil {
 		return nil
 	}
 	var e *Error
 	if errors.As(err, &e) {
+		if e.Text.Key == "" {
+			cp := *e
+			cp.Text = DetailOf(e.Code)
+			return &cp
+		}
 		return e
 	}
-	return &Error{Code: CodeInternal, Message: err.Error()}
+	return &Error{Code: CodeInternal, Text: DetailOf(CodeInternal), diag: err.Error()}
 }
 
 // WriteFrame writes one length-prefixed JSON frame.
@@ -141,7 +170,7 @@ func WriteFrame(w io.Writer, v any) error {
 		return err
 	}
 	if len(body) > MaxFrame {
-		return Errorf(CodeInvalid, "frame too large: %d bytes", len(body))
+		return ErrorText(CodeInvalid, Detail("err.detail.host.frame_too_large", "bytes", fmt.Sprintf("%d", len(body))), fmt.Sprintf("frame too large: %d bytes", len(body)))
 	}
 	var hdr [4]byte
 	binary.BigEndian.PutUint32(hdr[:], uint32(len(body)))
@@ -159,7 +188,7 @@ func ReadFrame(r io.Reader) ([]byte, error) {
 	}
 	n := binary.BigEndian.Uint32(hdr[:])
 	if n > MaxFrame {
-		return nil, Errorf(CodeInvalid, "frame too large: %d bytes", n)
+		return nil, ErrorText(CodeInvalid, Detail("err.detail.host.frame_too_large", "bytes", fmt.Sprintf("%d", n)), fmt.Sprintf("frame too large: %d bytes", n))
 	}
 	buf := make([]byte, n)
 	if _, err := io.ReadFull(r, buf); err != nil {
@@ -176,14 +205,14 @@ func DecodeStrict(raw []byte, dst any) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
-		return Errorf(CodeInvalid, "invalid params: %v", err)
+		return ErrorText(CodeInvalid, Detail("err.detail.host.invalid_params"), fmt.Sprintf("invalid params: %v", err))
 	}
 	if dec.More() {
-		return Errorf(CodeInvalid, "invalid params: trailing data")
+		return ErrorText(CodeInvalid, Detail("err.detail.host.invalid_params"), "invalid params: trailing data")
 	}
 	var extra json.RawMessage
 	if err := dec.Decode(&extra); err != io.EOF {
-		return Errorf(CodeInvalid, "invalid params: trailing data")
+		return ErrorText(CodeInvalid, Detail("err.detail.host.invalid_params"), "invalid params: trailing data")
 	}
 	return nil
 }

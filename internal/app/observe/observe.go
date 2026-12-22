@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"sort"
@@ -142,7 +143,7 @@ func (m *Module) state(c *module.Call) (any, error) {
 	}
 	for _, n := range p.Names {
 		if !found[n] {
-			return nil, fault.New(fault.NotFound, "service %s is not registered", n)
+			return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "service", "name": fmt.Sprint(n)}, "service %s is not registered", n)
 		}
 	}
 	sort.Slice(res.Services, func(i, j int) bool { return res.Services[i].Name < res.Services[j].Name })
@@ -168,7 +169,8 @@ func (m *Module) observe(ctx context.Context, s machine.Service, artifact bool) 
 		}
 	}
 	fail := func(err error) api.ServiceObservation {
-		o.Reason, o.Error = err.Error(), err.Error()
+		t := faultText(err)
+		o.Reason, o.Error = t, t
 		return o
 	}
 	b, err := m.Backends.For(spi.RuntimeKind(s.Ref.Kind))
@@ -204,11 +206,11 @@ func look(ctx context.Context, b spi.Backend, ref spi.Ref) (spi.Observation, api
 		return ob, api.StateObjectResult{}, err
 	}
 	ph, why := module.Phase(ob)
-	v := api.StateObjectResult{Phase: string(ph), Reason: why, Present: ob.Present, Replaced: ob.Replaced, Native: wireNative(ob.Native),
+	v := api.StateObjectResult{Phase: string(ph), Reason: reasonText(why), Present: ob.Present, Replaced: ob.Replaced, Native: wireNative(ob.Native),
 		Capabilities: wireCapabilities(ref.Kind, b.Describe(ctx, ref, ob))}
 	for a, s := range v.Capabilities.Ops {
 		if s.OK && !ph.Allows(a) {
-			v.Capabilities.Ops[a] = api.Support{Reason: "not while the service is " + v.Phase}
+			v.Capabilities.Ops[a] = api.Support{Reason: api.Detail("err.detail.service.not_while_phase", "phase", v.Phase)}
 		}
 	}
 	return ob, v, nil
@@ -218,7 +220,7 @@ func look(ctx context.Context, b spi.Backend, ref spi.Ref) (spi.Observation, api
 func (m *Module) object(c *module.Call) (any, error) {
 	r := module.DomainRef(c.Params.(*api.StateObjectParams).Ref)
 	if err := r.Check(); err != nil {
-		return nil, fault.New(fault.Invalid, "%v", err)
+		return nil, err
 	}
 	b, err := m.Backends.For(spi.RuntimeKind(r.Kind))
 	if err != nil {
@@ -272,13 +274,13 @@ func wireNative(n spi.Native) api.ServiceNative {
 func wireCapabilities(kind spi.RuntimeKind, c spi.Capabilities) api.Capabilities {
 	out := api.Capabilities{Ops: map[string]api.Support{}, Read: map[string]api.Support{}, Ext: map[string]api.Support{}, Panels: api.RuntimePanels(string(kind))}
 	for k, s := range c.Ext {
-		out.Ext[k] = api.Support{OK: s.OK, Reason: s.Reason}
+		out.Ext[k] = api.Support{OK: s.OK, Reason: spiText(s.Reason)}
 	}
 	for a, s := range c.Ops {
-		out.Ops[string(a)] = api.Support{OK: s.OK, Reason: s.Reason}
+		out.Ops[string(a)] = api.Support{OK: s.OK, Reason: spiText(s.Reason)}
 	}
 	for k, s := range c.Read {
-		out.Read[k] = api.Support{OK: s.OK, Reason: s.Reason}
+		out.Read[k] = api.Support{OK: s.OK, Reason: spiText(s.Reason)}
 	}
 	return out
 }
@@ -288,7 +290,7 @@ func (m *Module) units(c *module.Call) (any, error) {
 	p := c.Params.(*api.StateUnitsParams)
 	res := api.StateUnitsResult{Units: []api.UnitFact{}}
 	if len(p.Units) > 64 {
-		return nil, fault.New(fault.Invalid, "at most 64 units")
+		return nil, fault.User(fault.Invalid, "err.detail.service.at_most_64_units", nil, "at most 64 units")
 	}
 	for _, u := range p.Units {
 		if err := validate.UnitName(u); err != nil {
@@ -316,7 +318,7 @@ func (m *Module) registered(ctx context.Context, name string) (machine.Service, 
 	}
 	i := slices.IndexFunc(regs, func(s machine.Service) bool { return s.Name == name })
 	if i < 0 {
-		return machine.Service{}, nil, fault.New(fault.NotFound, "service %s is not registered", name)
+		return machine.Service{}, nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "service", "name": fmt.Sprint(name)}, "service %s is not registered", name)
 	}
 	b, err := m.Backends.For(spi.RuntimeKind(regs[i].Ref.Kind))
 	return regs[i], b, err
@@ -326,7 +328,7 @@ func (m *Module) registered(ctx context.Context, name string) (machine.Service, 
 func (m *Module) logs(c *module.Call) (any, error) {
 	p := c.Params.(*api.StateLogsParams)
 	if p.Tail < 0 || p.Tail > MaxLogLines || p.Since < 0 {
-		return nil, fault.New(fault.Invalid, "tail is 0 to %d lines, since a unix time", MaxLogLines)
+		return nil, fault.User(fault.Invalid, "err.detail.service.tail_0_lines_since_unix_time", map[string]string{"value": fmt.Sprint(MaxLogLines)}, "tail is 0 to %d lines, since a unix time", MaxLogLines)
 	}
 	s, b, err := m.registered(c.Ctx, p.Service)
 	if err != nil {
@@ -356,7 +358,7 @@ func (m *Module) stats(c *module.Call) (any, error) {
 	}
 	st, ok := b.(spi.Stats)
 	if !ok {
-		return nil, fault.New(fault.Unsupported, "the %s runtime takes no resource samples", s.Ref.Kind)
+		return nil, fault.User(fault.Unsupported, "err.detail.service.runtime_takes_resource_samples", map[string]string{"value": fmt.Sprint(s.Ref.Kind)}, "the %s runtime takes no resource samples", s.Ref.Kind)
 	}
 	x, err := st.Stats(c.Ctx, module.BackendRef(s.Ref))
 	if err != nil {
@@ -377,13 +379,13 @@ func sampleOf(x spi.Sample) api.Sample {
 func (m *Module) collect(c *module.Call) (any, error) {
 	p := c.Params.(*api.StateCollectParams)
 	if len(p.Services) > api.MaxCollect {
-		return nil, fault.New(fault.Invalid, "at most %d services per collection", api.MaxCollect)
+		return nil, fault.User(fault.Invalid, "err.detail.service.at_most_services_per_collection", map[string]string{"most": fmt.Sprint(api.MaxCollect)}, "at most %d services per collection", api.MaxCollect)
 	}
 	res := api.StateCollectResult{Items: make([]api.Collected, 0, len(p.Services))}
 	for _, name := range p.Services {
 		it := api.Collected{Service: name}
 		if err := m.collectOne(c.Ctx, name, p.Sample, &it); err != nil {
-			it.Error = err.Error()
+			it.Error = faultText(err)
 		}
 		res.Items = append(res.Items, it)
 	}
@@ -421,21 +423,27 @@ func (m *Module) candidates(c *module.Call) (any, error) {
 	for _, b := range m.Backends.All() {
 		rt := api.CandidateRuntime{Kind: string(b.Kind())}
 		if st := b.Probe(c.Ctx); st.State != spi.RuntimeReady {
-			rt.Error = st.State + ": " + st.Reason
+			rt.Error = spiText(st.Reason)
+			if rt.Error.Key == "" {
+				rt.Error = api.Detail("err.detail.service.candidate_runtime", "runtime", string(b.Kind()), "state", st.State)
+			}
 			res.Runtimes = append(res.Runtimes, rt)
 			continue
 		}
 		cs, err := b.Discover(c.Ctx)
 		if err != nil {
-			rt.Error = err.Error()
+			rt.Error = faultText(err)
+			if rt.Error.Key == "err.detail.service.observe_failed" {
+				rt.Error = api.Detail("err.detail.service.candidate_list_failed", "runtime", string(b.Kind()))
+			}
 			res.Runtimes = append(res.Runtimes, rt)
 			continue
 		}
 		rt.Listed = true
 		res.Runtimes = append(res.Runtimes, rt)
 		for _, x := range cs {
-			res.Candidates = append(res.Candidates, api.Candidate{Source: x.Source, Ref: module.SPIWireRef(x.Ref), Summary: x.Summary,
-				Blocked: x.Blocked, Observed: x.Observed, Docker: dockerCandidate(x.Docker)})
+			res.Candidates = append(res.Candidates, api.Candidate{Source: x.Source, Ref: module.SPIWireRef(x.Ref), Summary: catalogText(x.Summary, x.SummaryArgs),
+				Blocked: catalogText(x.Blocked, x.BlockedArgs), Observed: catalogText(x.Observed, x.ObservedArgs), Docker: dockerCandidate(x.Docker)})
 		}
 	}
 	ps, err := m.processCandidates()
@@ -452,14 +460,18 @@ func (m *Module) Probe(ctx context.Context) bool {
 	now := map[string]api.RuntimeStatus{}
 	for _, b := range m.Backends.All() {
 		st := b.Probe(ctx)
-		now[string(st.Kind)] = api.RuntimeStatus{State: st.State, Version: st.Version, Endpoint: st.Endpoint, Reason: st.Reason,
-			Flavor: st.Flavor, Unsupported: st.Unsupported}
+		uns := map[string]api.Text{}
+		for k, v := range st.Unsupported {
+			uns[k] = spiText(v)
+		}
+		now[string(st.Kind)] = api.RuntimeStatus{State: st.State, Version: st.Version, Endpoint: st.Endpoint, Reason: spiText(st.Reason),
+			Flavor: st.Flavor, Unsupported: uns}
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	changed := m.runtimes != nil && !maps.EqualFunc(m.runtimes, now, func(a, b api.RuntimeStatus) bool {
-		return a.State == b.State && a.Version == b.Version && a.Endpoint == b.Endpoint && a.Reason == b.Reason && a.Flavor == b.Flavor &&
-			maps.Equal(a.Unsupported, b.Unsupported)
+		return a.State == b.State && a.Version == b.Version && a.Endpoint == b.Endpoint && a.Reason.Key == b.Reason.Key && maps.Equal(a.Reason.Args, b.Reason.Args) && a.Flavor == b.Flavor &&
+			maps.EqualFunc(a.Unsupported, b.Unsupported, func(x, y api.Text) bool { return x.Key == y.Key && maps.Equal(x.Args, y.Args) })
 	})
 	m.runtimes = now
 	return changed
@@ -503,10 +515,10 @@ func (m *Module) dockerInventory(c *module.Call) (any, error) {
 	}
 	inv, ok := b.(spi.DockerInventory)
 	if !ok {
-		return nil, fault.New(fault.Unsupported, "the docker runtime keeps no inventory")
+		return nil, fault.User(fault.Unsupported, "err.detail.service.docker_runtime_keeps_inventory", nil, "the docker runtime keeps no inventory")
 	}
 	if st := b.Probe(c.Ctx); st.State != spi.RuntimeReady {
-		return nil, fault.New(fault.Unsupported, "docker is %s: %s", st.State, st.Reason)
+		return nil, refuseText(st.Reason, "docker is %s: %s", st.State, st.Reason.Key)
 	}
 	is, err := inv.Images(c.Ctx)
 	if err != nil {
@@ -692,4 +704,30 @@ func mounts(ms []spi.DockerMount) []api.DockerMount {
 		out = append(out, api.DockerMount{Type: x.Type, Source: x.Source, Destination: x.Destination, RW: x.RW})
 	}
 	return out
+}
+
+// catalogText turns a host catalog key and its args into wire text.
+func catalogText(key string, args map[string]string) api.Text {
+	if key == "" {
+		return api.Text{}
+	}
+	return api.Text{Key: key, Args: args}
+}
+
+func spiText(t spi.Text) api.Text {
+	return catalogText(t.Key, t.Args)
+}
+
+func refuseText(t spi.Text, format string, a ...any) error {
+	if t.Key == "" {
+		return fault.User(fault.Unsupported, "err.detail.unsupported", nil, format, a...)
+	}
+	return fault.User(fault.Unsupported, t.Key, t.Args, format, a...)
+}
+
+func faultText(err error) api.Text {
+	if key, args, ok := fault.UserText(err); ok {
+		return catalogText(key, args)
+	}
+	return api.Detail("err.detail.service.observe_failed")
 }

@@ -41,7 +41,7 @@ func TestMonitorSeriesAndAlerts(t *testing.T) {
 	}
 	spec.Name = "cache"
 	bad := api.ServiceMonitorConfig{Collect: api.ServiceCollectConfig{Enabled: true, Metrics: []string{"disk"}}}
-	if err := w.As("alice", api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: spec, Monitor: bad}, nil); err == nil || !strings.Contains(err.Error(), "unknown metric") {
+	if err := w.As("alice", api.OpServiceCreate, api.ServiceCreateParams{ServiceSpec: spec, Monitor: bad}, nil); err == nil || !strings.Contains(err.Error(), "err.detail.service.unknown_metric") {
 		t.Fatalf("an unknown metric: %v", err)
 	}
 	mon := api.ServiceMonitorConfig{Collect: api.ServiceCollectConfig{Enabled: true, IntervalSeconds: 30, Metrics: []string{"memory", "up", "restarts"}},

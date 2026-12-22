@@ -103,7 +103,7 @@ type Child struct {
 // "<program> run --config <file> --adapter caddyfile".
 func (r *Runtime) Command(n uint64) (Child, error) {
 	if r.HTTP == nil || r.HTTPS == nil {
-		return Child{}, fault.New(fault.Unsupported, "the gateway has no public listeners (the http and https sockets systemd passes the control service)")
+		return Child{}, fault.User(fault.Unsupported, "err.detail.gateway.gateway_public_listeners_http_https_sockets", nil, "the gateway has no public listeners (the http and https sockets systemd passes the control service)")
 	}
 	dir := filepath.Join(r.Dir, "gen-"+strconv.FormatUint(n, 10))
 	data := filepath.Join(dir, "data")
@@ -171,10 +171,10 @@ func (r *Runtime) Command(n uint64) (Child, error) {
 func (r *Runtime) Drain(ctx context.Context, g port.GatewayGeneration) error {
 	res, err := r.client(g.Admin).Do(ctx, http.MethodPost, "/stop", "", nil)
 	if err != nil {
-		return fault.New(fault.ServiceFailed, "gateway admin /stop: %v", err)
+		return fault.User(fault.ServiceFailed, "err.detail.gateway.admin_stop", nil, "gateway admin /stop: %v", err)
 	}
 	if res.Status != http.StatusOK {
-		return fault.New(fault.ServiceFailed, "gateway admin /stop: %d", res.Status)
+		return fault.User(fault.ServiceFailed, "err.detail.gateway.admin_stop", map[string]string{"name": fmt.Sprint(res.Status)}, "gateway admin /stop: %d", res.Status)
 	}
 	return nil
 }
@@ -198,7 +198,7 @@ func (r *Runtime) render(admin string, c gateway.Config, p port.GatewayPlacement
 		if len(f) == 3 && f[0] == "tls" && f[1] == certMarker {
 			pc, ok := p.Certs[f[2]]
 			if !ok {
-				return nil, fault.New(fault.NotFound, "certificate %s is not placed for the gateway", f[2])
+				return nil, fault.User(fault.NotFound, "err.detail.gateway.certificate_placed_gateway", map[string]string{"certificate": fmt.Sprint(f[2])}, "certificate %s is not placed for the gateway", f[2])
 			}
 			lines[i] = l[:len(l)-len(strings.TrimLeft(l, " \t"))] + "tls " + pc.Chain + " " + pc.Key
 		}
@@ -246,7 +246,7 @@ func checkText(conf string, p port.GatewayPlacement) error {
 		}
 		f := strings.Fields(l)
 		if len(f) != 3 || f[0] != "tls" || !files[f[1]] || !files[f[2]] {
-			return fault.New(fault.SafetyCheck, "gateway configuration line %d uses the placement root %s other than for placed certificate files", i+1, p.Root)
+			return fault.User(fault.SafetyCheck, "err.detail.gateway.configuration_line_uses_the_plac", map[string]string{"line": fmt.Sprint(i + 1), "root": fmt.Sprint(p.Root)}, "gateway configuration line %d uses the placement root %s other than for placed certificate files", i+1, p.Root)
 		}
 	}
 	return nil
@@ -282,7 +282,7 @@ func nameChar(c byte) bool {
 func checkAdapted(raw []byte, p port.GatewayPlacement) error {
 	var doc any
 	if err := json.Unmarshal(raw, &doc); err != nil {
-		return fault.New(fault.ServiceFailed, "gateway admin /adapt: unreadable result: %v", err)
+		return fault.User(fault.ServiceFailed, "err.detail.gateway.admin_adapt_unreadable_result", nil, "gateway admin /adapt: unreadable result: %v", err)
 	}
 	files := placedFiles(p)
 	var walk func(v any) error
@@ -291,7 +291,7 @@ func checkAdapted(raw []byte, p port.GatewayPlacement) error {
 		case map[string]any:
 			for k, e := range x {
 				if mentions(k, p.Root) {
-					return fault.New(fault.SafetyCheck, "the adapted gateway configuration uses the placement root as a key")
+					return fault.User(fault.SafetyCheck, "err.detail.gateway.adapted_gateway_configuration_uses_placement_roo", nil, "the adapted gateway configuration uses the placement root as a key")
 				}
 				if err := walk(e); err != nil {
 					return err
@@ -311,9 +311,9 @@ func checkAdapted(raw []byte, p port.GatewayPlacement) error {
 				return checkText(x, p)
 			}
 			if validate.Within(p.Root, x) {
-				return fault.New(fault.SafetyCheck, "the adapted gateway configuration names %s, not a placed certificate file", x)
+				return fault.User(fault.SafetyCheck, "err.detail.gateway.adapted_gateway_configuration_names_placed_certi", map[string]string{"names": fmt.Sprint(x)}, "the adapted gateway configuration names %s, not a placed certificate file", x)
 			}
-			return fault.New(fault.SafetyCheck, "the adapted gateway configuration uses the placement root other than for placed certificate files")
+			return fault.User(fault.SafetyCheck, "err.detail.gateway.adapted_gateway_configuration_uses_placement_roo_2", nil, "the adapted gateway configuration uses the placement root other than for placed certificate files")
 		}
 		return nil
 	}
@@ -335,7 +335,7 @@ func (r *Runtime) client(admin string) unixhttp.Client {
 func (r *Runtime) post(ctx context.Context, admin, endpoint string, conf []byte) ([]byte, error) {
 	res, err := r.client(admin).Do(ctx, http.MethodPost, endpoint, "text/caddyfile", conf)
 	if err != nil {
-		return nil, fault.New(fault.ServiceFailed, "gateway admin %s: %v", endpoint, err)
+		return nil, fault.User(fault.ServiceFailed, "err.detail.gateway.admin", map[string]string{"admin": fmt.Sprint(endpoint), "detail": err.Error()}, "gateway admin %s: %v", endpoint, err)
 	}
 	body := res.Body
 	if res.Status != http.StatusOK {
@@ -343,7 +343,7 @@ func (r *Runtime) post(ctx context.Context, admin, endpoint string, conf []byte)
 		if endpoint == "/adapt" && res.Status == http.StatusBadRequest {
 			kind = fault.Invalid
 		}
-		return nil, fault.New(kind, "gateway admin %s: %d %s", endpoint, res.Status, strings.TrimSpace(string(body[:min(len(body), 4<<10)])))
+		return nil, fault.User(kind, "err.detail.gateway.admin", map[string]string{"admin": fmt.Sprint(endpoint), "detail": fmt.Sprintf("%d %s", res.Status, strings.TrimSpace(string(body[:min(len(body), 4<<10)])))}, "gateway admin %s: %d %s", endpoint, res.Status, strings.TrimSpace(string(body[:min(len(body), 4<<10)])))
 	}
 	return body, nil
 }
@@ -358,7 +358,7 @@ func (r *Runtime) adapt(ctx context.Context, admin string, conf []byte, p port.G
 		Result json.RawMessage `json:"result"`
 	}
 	if err := json.Unmarshal(body, &out); err != nil || len(out.Result) == 0 {
-		return fault.New(fault.ServiceFailed, "gateway admin /adapt: unreadable result")
+		return fault.User(fault.ServiceFailed, "err.detail.gateway.admin_adapt_unreadable_result", nil, "gateway admin /adapt: unreadable result")
 	}
 	return checkAdapted(out.Result, p)
 }
@@ -381,10 +381,10 @@ func (r *Runtime) Load(ctx context.Context, g port.GatewayGeneration, c gateway.
 func (r *Runtime) running(ctx context.Context, g port.GatewayGeneration) (string, error) {
 	res, err := r.client(g.Admin).Do(ctx, http.MethodGet, "/config/", "", nil)
 	if err != nil {
-		return "", fault.New(fault.ServiceFailed, "gateway admin /config/: %v", err)
+		return "", fault.User(fault.ServiceFailed, "err.detail.gateway.admin_config", nil, "gateway admin /config/: %v", err)
 	}
 	if res.Status != http.StatusOK {
-		return "", fault.New(fault.ServiceFailed, "gateway admin /config/: %d", res.Status)
+		return "", fault.User(fault.ServiceFailed, "err.detail.gateway.admin_config", map[string]string{"status": fmt.Sprint(res.Status)}, "gateway admin /config/: %d", res.Status)
 	}
 	return string(res.Body), nil
 }
@@ -412,7 +412,7 @@ func (r *Runtime) Verify(ctx context.Context, g port.GatewayGeneration, c gatewa
 		case <-time.After(pause):
 		}
 	}
-	return fault.New(fault.ServiceFailed, "the gateway does not serve the placed certificates after %d attempts: %v", attempts, err)
+	return fault.User(fault.ServiceFailed, "err.detail.gateway.gateway_serve_placed_certificates_attempts", map[string]string{"attempts": fmt.Sprint(attempts), "detail": err.Error()}, "the gateway does not serve the placed certificates after %d attempts: %v", attempts, err)
 }
 
 func (r *Runtime) verify(ctx context.Context, g port.GatewayGeneration, c gateway.Config, p port.GatewayPlacement) error {
@@ -426,7 +426,7 @@ func (r *Runtime) verify(ctx context.Context, g port.GatewayGeneration, c gatewa
 		}
 		pc, ok := p.Certs[s.Cert]
 		if !ok {
-			return fault.New(fault.NotFound, "certificate %s is not placed for the gateway", s.Cert)
+			return fault.User(fault.NotFound, "err.detail.gateway.certificate_placed_gateway", map[string]string{"certificate": fmt.Sprint(s.Cert)}, "certificate %s is not placed for the gateway", s.Cert)
 		}
 		if !strings.Contains(conf, pc.Chain) {
 			return fmt.Errorf("the running configuration does not name %s", pc.Chain)

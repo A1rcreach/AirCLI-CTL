@@ -6,7 +6,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/hex"
 	"encoding/pem"
-	"fmt"
 	"io"
 	"math/big"
 	"strings"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
@@ -79,7 +79,7 @@ func (m *Module) selfSignedCA(priv ed25519.PrivateKey, now int64) (string, error
 func issueNodeCert(rnd interface{ Read([]byte) (int, error) }, caPriv ed25519.PrivateKey, caPEM, nodeID, publicKeyPEM string, now int64) (nodeCertPEM, fp string, err error) {
 	block, _ := pem.Decode([]byte(caPEM))
 	if block == nil {
-		return "", "", fmt.Errorf("bad ca pem")
+		return "", "", fault.User(fault.Invalid, "err.detail.node.bad_ca_pem", nil, "bad ca pem")
 	}
 	caCert, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
@@ -122,7 +122,7 @@ func parsePublicKey(s string) (ed25519.PublicKey, error) {
 		}
 		ed, ok := pub.(ed25519.PublicKey)
 		if !ok {
-			return nil, fmt.Errorf("not ed25519")
+			return nil, fault.User(fault.Invalid, "err.detail.node.not_ed25519", nil, "not ed25519")
 		}
 		return ed, nil
 	}
@@ -131,7 +131,7 @@ func parsePublicKey(s string) (ed25519.PublicKey, error) {
 		return nil, err
 	}
 	if len(raw) != ed25519.PublicKeySize {
-		return nil, fmt.Errorf("bad ed25519 length")
+		return nil, fault.User(fault.Invalid, "err.detail.node.bad_ed25519_length", nil, "bad ed25519 length")
 	}
 	return ed25519.PublicKey(raw), nil
 }

@@ -194,7 +194,7 @@ func (m *Module) Verify(ctx context.Context) (api.AuditVerifyResult, error) {
 					OK:      false,
 					BadSeq:  e.Seq,
 					Head:    prev,
-					Message: fmt.Sprintf("chain broken at seq %d", e.Seq),
+					Text:    api.Result("result.audit.broken", "seq", fmt.Sprint(e.Seq)),
 				}, nil
 			}
 			prev = e.Hash
@@ -204,7 +204,7 @@ func (m *Module) Verify(ctx context.Context) (api.AuditVerifyResult, error) {
 			break
 		}
 	}
-	return api.AuditVerifyResult{Records: total, OK: true, Head: prev, Message: "chain intact"}, nil
+	return api.AuditVerifyResult{Records: total, OK: true, Head: prev, Text: api.Result("result.audit.intact")}, nil
 }
 
 func (m *Module) verify(c *module.Call) (any, error) { return m.Verify(c.Ctx) }
@@ -257,7 +257,7 @@ func (m *Module) flush(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return api.OpResult{Message: fmt.Sprintf("sent %d exec_log records to journald", n), Detail: map[string]any{"sent": n}}, nil
+	return api.OpResult{Text: api.Result("result.audit.exec_flushed", "n", fmt.Sprint(n)), Detail: map[string]any{"sent": n}}, nil
 }
 
 // Run sends new records to journald every interval until ctx ends; a

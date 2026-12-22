@@ -3,6 +3,7 @@ package cli
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -11,10 +12,10 @@ import (
 )
 
 // verdictRow is one verdict as a table row.
-func verdictRow(op, resource string, v api.Verdict) []string {
-	allow := "deny"
+func (e *env) verdictRow(op, resource string, v api.Verdict) []string {
+	allow := e.cat.T("cli.status.verdict.deny", nil)
 	if v.Allow {
-		allow = "allow"
+		allow = e.cat.T("cli.status.verdict.allow", nil)
 	}
 	return []string{op, resource, allow, v.ReasonCode, string(v.Effect), string(v.Confirm)}
 }
@@ -26,11 +27,11 @@ func (e *env) capabilitiesCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			var r api.CapabilitiesResult
 			return e.call(api.OpAccessCapabilities, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "%s (roles %s), authorization revision %d", r.Caller.Account, strings.Join(r.Caller.Roles, ","), r.AuthzRevision)
+				line := e.cat.T("cli.status.capability.caller", map[string]string{"account": r.Caller.Account, "roles": strings.Join(r.Caller.Roles, ","), "revision": strconv.FormatInt(r.AuthzRevision, 10)})
 				if r.WebReadOnly {
-					fmt.Fprint(e.out, ", the web is read-only")
+					line += e.cat.T("cli.status.capability.readonly", nil)
 				}
-				fmt.Fprintln(e.out)
+				fmt.Fprintln(e.out, line)
 				ops := make([]string, 0, len(r.Ops))
 				for op := range r.Ops {
 					ops = append(ops, op)
@@ -38,10 +39,10 @@ func (e *env) capabilitiesCmd() *cobra.Command {
 				sort.Strings(ops)
 				var rows [][]string
 				for _, op := range ops {
-					row := verdictRow(op, "", r.Ops[op])
+					row := e.verdictRow(op, "", r.Ops[op])
 					rows = append(rows, append(row[:1:1], row[2:]...))
 				}
-				e.table("OP\tVERDICT\tREASON\tEFFECT\tCONFIRM", rows)
+				e.table("cli.table.capability", rows)
 			})
 		}}
 }
@@ -61,9 +62,9 @@ func (e *env) checkCmd() *cobra.Command {
 			return e.call(api.OpAccessCheck, p, &r, func() {
 				var rows [][]string
 				for i, v := range r.Results {
-					rows = append(rows, verdictRow(p.Items[i].Op, p.Items[i].Resource, v))
+					rows = append(rows, e.verdictRow(p.Items[i].Op, p.Items[i].Resource, v))
 				}
-				e.table("OP\tRESOURCE\tVERDICT\tREASON\tEFFECT\tCONFIRM", rows)
+				e.table("cli.table.capability.check", rows)
 			})
 		}}
 }
@@ -84,17 +85,17 @@ func (e *env) sessionCmd() *cobra.Command {
 					rows = append(rows, []string{s.ID + cur, s.Account, s.Via, time.Unix(s.CreatedAt, 0).Format(time.RFC3339),
 						time.Unix(s.LastSeenAt, 0).Format(time.RFC3339), time.Unix(s.ExpiresAt, 0).Format(time.RFC3339)})
 				}
-				e.table("ID\tACCOUNT\tVIA\tCREATED\tLAST SEEN\tEXPIRES", rows)
+				e.table("cli.table.session", rows)
 			})
 		}}
 	list.Flags().StringVar(&user, "account", "", "another account's sessions (admin)")
 	revoke := e.yesFlag(&cobra.Command{Use: "revoke ID", Short: "end a session: its token is refused from the next request on", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpIdentitySessionRevoke, api.SessionRevokeParams{ID: a[0]}, "revoke session "+a[0]+"?")
+			return e.write(api.OpIdentitySessionRevoke, api.SessionRevokeParams{ID: a[0]}, "cli.confirm.identity.session.revoke", map[string]string{"id": a[0]})
 		}})
 	revokeAll := e.yesFlag(&cobra.Command{Use: "revoke-all ACCOUNT", Short: "end every session of an account (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{Account: a[0]}, "revoke every session of "+a[0]+"?")
+			return e.write(api.OpIdentitySessionRevokeAll, api.SessionRevokeAllParams{Account: a[0]}, "cli.confirm.identity.session.revoke_all", map[string]string{"name": a[0]})
 		}})
 	return group("session", "login sessions of the web console and the remote CLI", list, revoke, revokeAll)
 }
@@ -108,7 +109,7 @@ func (e *env) tokenCmd() *cobra.Command {
 		Short: "create a scoped control-plane API token",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			if err := e.confirm("create scoped API token " + a[0] + "?"); err != nil {
+			if err := e.confirm("cli.confirm.identity.token.create", map[string]string{"name": a[0]}); err != nil {
 				return err
 			}
 			var r api.APITokenCreated
@@ -120,7 +121,7 @@ func (e *env) tokenCmd() *cobra.Command {
 				ExpiresIn: expiresIn,
 			}
 			return e.call(api.OpIdentityTokenCreate, p, &r, func() {
-				fmt.Fprintf(e.out, "id: %s\nname: %s\ntoken: %s\n", r.ID, r.Name, r.Token)
+				e.say("cli.status.token.created", map[string]string{"id": r.ID, "name": r.Name, "token": r.Token})
 			})
 		},
 	})
@@ -145,7 +146,7 @@ func (e *env) tokenCmd() *cobra.Command {
 					}
 					rows = append(rows, []string{t.ID, t.Account, t.Name, strings.Join(t.Ops, ","), exp})
 				}
-				e.table("ID\tACCOUNT\tNAME\tOPS\tEXPIRES", rows)
+				e.table("cli.table.token", rows)
 			})
 		},
 	}
@@ -156,7 +157,7 @@ func (e *env) tokenCmd() *cobra.Command {
 		Short: "revoke a scoped API token",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpIdentityTokenRevoke, api.APITokenRevokeParams{ID: a[0]}, "revoke API token "+a[0]+"?")
+			return e.write(api.OpIdentityTokenRevoke, api.APITokenRevokeParams{ID: a[0]}, "cli.confirm.identity.token.revoke", map[string]string{"id": a[0]})
 		},
 	})
 	return group("token", "scoped control-plane API tokens", create, list, revoke)

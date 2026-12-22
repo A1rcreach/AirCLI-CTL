@@ -44,11 +44,11 @@ func Normalize(key, value string) (string, string, error) {
 	k := strings.ToLower(key)
 	a, ok := Allowed[k]
 	if !ok {
-		return "", "", fault.New(fault.Invalid, "sshd key %q is not managed by AirCreach", key)
+		return "", "", fault.User(fault.Invalid, "err.detail.host.sshd_key_managed_aircreach", map[string]string{"key": fmt.Sprint(key)}, "sshd key %q is not managed by AirCreach", key)
 	}
 	v := strings.ToLower(strings.TrimSpace(value))
 	if !a.Re.MatchString(v) {
-		return "", "", fault.New(fault.Invalid, "invalid value %q for %s", value, a.Name)
+		return "", "", fault.User(fault.Invalid, "err.detail.host.invalid_value_for", map[string]string{"value": fmt.Sprint(value), "name": a.Name}, "invalid value %q for %s", value, a.Name)
 	}
 	return k, v, nil
 }
@@ -85,14 +85,14 @@ func CheckDropIn(content string) error {
 		}
 		f := strings.Fields(t)
 		if len(f) != 2 {
-			return fmt.Errorf("line %d: want a name and a value", i+1)
+			return fault.User(fault.SafetyCheck, "err.detail.host.sshd_line_pair", map[string]string{"line": fmt.Sprint(i + 1)}, "line %d: want a name and a value", i+1)
 		}
 		a, ok := Allowed[strings.ToLower(f[0])]
 		if !ok {
-			return fmt.Errorf("line %d: %s is not allow-listed", i+1, f[0])
+			return fault.User(fault.SafetyCheck, "err.detail.host.sshd_line_allow", map[string]string{"line": fmt.Sprint(i + 1), "name": f[0]}, "line %d: %s is not allow-listed", i+1, f[0])
 		}
 		if !a.Re.MatchString(strings.ToLower(f[1])) {
-			return fmt.Errorf("line %d: invalid value %q for %s", i+1, f[1], a.Name)
+			return fault.User(fault.SafetyCheck, "err.detail.host.sshd_line_value", map[string]string{"line": fmt.Sprint(i + 1), "value": f[1], "name": a.Name}, "line %d: invalid value %q for %s", i+1, f[1], a.Name)
 		}
 	}
 	return nil

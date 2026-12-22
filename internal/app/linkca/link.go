@@ -2,6 +2,7 @@ package linkca
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"time"
 
@@ -47,7 +48,7 @@ func (l *Link) Rotate(expect string, before func() error) error {
 // rotate is Rotate under the lock.
 func (l *Link) rotate(expect string, before func() error) error {
 	if cur := l.CA.CurrentSerial(l.Name); cur != expect {
-		return fault.New(fault.Conflict, "link %s certificate changed (serial %q, expected %q)", l.Name, cur, expect)
+		return fault.User(fault.Conflict, "err.detail.cert.link_certificate_changed_serial_expected", map[string]string{"link": fmt.Sprint(l.Name), "serial": fmt.Sprint(cur), "expected": fmt.Sprint(expect)}, "link %s certificate changed (serial %q, expected %q)", l.Name, cur, expect)
 	}
 	if before != nil {
 		if err := before(); err != nil {

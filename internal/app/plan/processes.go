@@ -82,14 +82,14 @@ func (p *Processes) Check(s api.Step) error {
 		return err
 	}
 	if _, ok := processID(s.Expect); !ok {
-		return fmt.Errorf("process.stop expects <pid>:<start>")
+		return fault.User(fault.Invalid, "err.detail.plan.process_stop_expect", nil, "process.stop expects <pid>:<start>")
 	}
 	var pl api.ProcessStop
 	if err := decodeStrict(s.Payload, &pl); err != nil {
 		return err
 	}
 	if len(pl.Env) > 64 {
-		return fmt.Errorf("process.stop keeps at most 64 environment variables")
+		return fault.User(fault.Invalid, "err.detail.plan.process_stop_env", nil, "process.stop keeps at most 64 environment variables")
 	}
 	return nil
 }
@@ -106,7 +106,7 @@ func (p *Processes) Run(ctx context.Context, op *journal.Op, s api.Step) ([]mach
 		return nil, err
 	}
 	if reg.Ref.Kind != runtimes.Systemd || reg.Origin != "managed" {
-		return nil, fault.New(fault.SafetyCheck, "a process is handed over only to a managed systemd service; %s is not", s.Target)
+		return nil, fault.User(fault.SafetyCheck, "err.detail.plan.process_handed_managed_systemd_service", map[string]string{"name": fmt.Sprint(s.Target)}, "a process is handed over only to a managed systemd service; %s is not", s.Target)
 	}
 	all, err := p.Procs.All()
 	if err != nil {
@@ -114,18 +114,18 @@ func (p *Processes) Run(ctx context.Context, op *journal.Op, s api.Step) ([]mach
 	}
 	i := slices.IndexFunc(all, func(x spi.ProcessInfo) bool { return x.PID == id.PID })
 	if i < 0 || all[i].Start != id.Start {
-		return nil, fault.New(fault.Conflict, "process %d is not the process the plan names (it exited or the PID was reused)", id.PID)
+		return nil, fault.User(fault.Conflict, "err.detail.plan.process_process_plan_names_exited_pid", map[string]string{"process": fmt.Sprint(id.PID)}, "process %d is not the process the plan names (it exited or the PID was reused)", id.PID)
 	}
 	ps := module.MachineProcs(all)
-	if why := machine.ProcessBlocked(ps, id.PID); why != "" {
-		return nil, fault.New(fault.SafetyCheck, "process %d cannot be adopted: %s", id.PID, why)
+	if why := machine.ProcessBlocked(ps, id.PID); why.Key != "" {
+		return nil, fault.User(fault.SafetyCheck, "err.detail.plan.process_cannot_be_adopted", map[string]string{"process": fmt.Sprint(id.PID)}, "process %d cannot be adopted: %s", id.PID, why.Key)
 	}
 	u, err := p.Directory.User(reg.RunUser)
 	if err != nil {
 		return nil, err
 	}
 	if u.UID != all[i].UID {
-		return nil, fault.New(fault.SafetyCheck, "process %d runs as uid %d, service %s as %s (uid %d)", id.PID, all[i].UID, s.Target, reg.RunUser, u.UID)
+		return nil, fault.User(fault.SafetyCheck, "err.detail.plan.process_runs_uid_service_uid", map[string]string{"process": fmt.Sprint(id.PID), "uid": fmt.Sprint(all[i].UID), "service": fmt.Sprint(s.Target), "user": fmt.Sprint(reg.RunUser), "service_uid": fmt.Sprint(u.UID)}, "process %d runs as uid %d, service %s as %s (uid %d)", id.PID, all[i].UID, s.Target, reg.RunUser, u.UID)
 	}
 	snap, err := p.Procs.Snapshot(id.PID)
 	if err != nil {

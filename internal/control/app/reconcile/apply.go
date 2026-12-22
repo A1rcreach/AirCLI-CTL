@@ -38,18 +38,18 @@ var intents = map[string]api.Intent{dr.ActStart: api.IntentServiceStart, dr.ActS
 func (m *Module) apply(c *module.Call) (any, error) {
 	id := c.Params.(*api.ReconcileApplyParams).PlanID
 	if !planIDRe.MatchString(id) {
-		return nil, fault.New(fault.Invalid, "invalid plan id %q", id)
+		return nil, fault.User(fault.Invalid, "err.detail.service.invalid_plan_id", map[string]string{"id": fmt.Sprint(id)}, "invalid plan id %q", id)
 	}
 	sp, ok := m.take(id)
 	if !ok {
-		return nil, fault.New(fault.NotFound, "plan %s does not exist or expired (plans live %s and not across restarts of the control service); run reconcile plan", id, m.ttl())
+		return nil, fault.User(fault.NotFound, "err.detail.service.plan_exist_expired_plans_live_across", map[string]string{"plan": fmt.Sprint(id), "live": fmt.Sprint(m.ttl())}, "plan %s does not exist or expired (plans live %s and not across restarts of the control service); run reconcile plan", id, m.ttl())
 	}
 	subs, err := m.snapshot(c.Ctx, sp.scope)
 	if err != nil {
-		return nil, fault.New(fault.Conflict, "plan %s no longer applies: %v", id, err)
+		return nil, fault.User(fault.Conflict, "err.detail.service.plan_no_longer_applies", map[string]string{"plan": fmt.Sprint(id)}, "plan %s no longer applies: %v", id, err)
 	}
 	if d := digest(subs); d != sp.digest {
-		return nil, fault.New(fault.Conflict, "actual state changed since plan %s was made (digest %s, now %s); nothing was changed, run reconcile plan again", id, sp.digest[:12], d[:12])
+		return nil, fault.User(fault.Conflict, "err.detail.service.actual_state_changed_since_plan_made", map[string]string{"plan": fmt.Sprint(id), "digest": fmt.Sprint(sp.digest[:12]), "now": fmt.Sprint(d[:12])}, "actual state changed since plan %s was made (digest %s, now %s); nothing was changed, run reconcile plan again", id, sp.digest[:12], d[:12])
 	}
 	res := api.ApplyResult{PlanID: id, Applied: []api.Correction{}}
 	var fix []fix
@@ -70,7 +70,7 @@ func (m *Module) apply(c *module.Call) (any, error) {
 			res.Applied = append(res.Applied, api.Correction{Service: f.s.rec.Name, OpID: opID, Actions: f.acts})
 		}
 	}
-	res.Message = fmt.Sprintf("%d service(s) corrected; %d item(s) are report-only", len(res.Applied), reported)
+	res.Text = api.Result("result.reconcile.applied", "n", fmt.Sprint(len(res.Applied)), "reported", fmt.Sprint(reported))
 	return res, nil
 }
 
@@ -104,7 +104,7 @@ func (m *Module) correct(c *module.Call, reason string, fs ...fix) (string, erro
 	}
 	now, err := m.Machine.StateService(c.Ctx, names)
 	if err != nil {
-		return st.OpID, fault.New(fault.ServiceFailed, "%s: corrected but the result could not be observed: %v", subject, err)
+		return st.OpID, fault.User(fault.ServiceFailed, "err.detail.service.corrected_but_result_could_observed", map[string]string{"name": fmt.Sprint(subject)}, "%s: corrected but the result could not be observed: %v", subject, err)
 	}
 	obs := map[string]api.ServiceObservation{}
 	for _, o := range now.Services {
@@ -114,7 +114,7 @@ func (m *Module) correct(c *module.Call, reason string, fs ...fix) (string, erro
 		o := obs[f.s.rec.Name]
 		for _, a := range f.acts {
 			if !verify(o, a) {
-				err := fault.New(fault.ServiceFailed, "%s %s did not converge: %s", a, f.s.rec.Name, describe(o))
+				err := fault.User(fault.ServiceFailed, "err.detail.service.did_not_converge", map[string]string{"name": fmt.Sprint(a), "value": fmt.Sprint(f.s.rec.Name), "other": fmt.Sprint(describe(o))}, "%s %s did not converge: %s", a, f.s.rec.Name, describe(o))
 				m.publish(c.Ctx, api.EventServiceCorrectionFailed, f.s.rec.Name, err.Error())
 				return st.OpID, err
 			}
@@ -161,15 +161,15 @@ func (m *Module) autoCorrect(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if len(subs) != 1 {
-		return nil, fault.New(fault.NotFound, "service %s is not reconciled", p.Service)
+		return nil, fault.User(fault.NotFound, "err.detail.service.is_not_reconciled", map[string]string{"service": fmt.Sprint(p.Service)}, "service %s is not reconciled", p.Service)
 	}
 	acts := actions(subs[0].drift, dr.PermitAuto)
 	if !slices.Equal(acts, p.Actions) {
-		return nil, fault.New(fault.Conflict, "service %s: the auto policy now permits %v, not %v", p.Service, acts, p.Actions)
+		return nil, fault.User(fault.Conflict, "err.detail.service.service_auto_policy_now_permits", map[string]string{"service": fmt.Sprint(p.Service), "permits": fmt.Sprint(acts), "value": fmt.Sprint(p.Actions)}, "service %s: the auto policy now permits %v, not %v", p.Service, acts, p.Actions)
 	}
 	if len(acts) == 0 {
-		return nil, fault.New(fault.Invalid, "service %s: no correction to apply", p.Service)
+		return nil, fault.User(fault.Invalid, "err.detail.service.no_correction_to_apply", map[string]string{"service": fmt.Sprint(p.Service)}, "service %s: no correction to apply", p.Service)
 	}
 	op, err := m.correct(c, "auto policy", fixOf(subs[0], acts))
-	return api.OpResult{OpID: op, Message: "service " + p.Service + " corrected: " + strings.Join(acts, ",")}, err
+	return api.OpResult{OpID: op, Text: api.Result("result.reconcile.corrected", "service", p.Service, "actions", strings.Join(acts, ","))}, err
 }

@@ -51,7 +51,7 @@ func (m *Module) converge(ctx context.Context, g port.GatewayGeneration, sites [
 		return err
 	}
 	if h.PlacementRoot == "" {
-		return fault.New(fault.Unsupported, "certificate placement is not configured (placement section of the host agent configuration)")
+		return fault.User(fault.Unsupported, "err.detail.gateway.certificate_placement_is_not_configured", nil, "certificate placement is not configured (placement section of the host agent configuration)")
 	}
 	root := h.PlacementRoot
 	var want, placed []port.GatewayPlaced
@@ -105,7 +105,7 @@ func (m *Module) attempt(ctx context.Context, g port.GatewayGeneration, root str
 			return fmt.Errorf("placing certificate %s: %w", r.Name, err)
 		}
 		if res.Fingerprint != c.LeafFingerprint {
-			return fault.New(fault.Internal, "placing certificate %s: the host agent wrote leaf %s, want %s", r.Name, res.Fingerprint, c.LeafFingerprint)
+			return fault.User(fault.Internal, "err.detail.gateway.placing_certificate_the_host_agent_wrote", map[string]string{"certificate": fmt.Sprint(r.Name), "leaf": fmt.Sprint(res.Fingerprint), "want": fmt.Sprint(c.LeafFingerprint)}, "placing certificate %s: the host agent wrote leaf %s, want %s", r.Name, res.Fingerprint, c.LeafFingerprint)
 		}
 		p.Certs[r.Name] = port.GatewayCert{Name: r.Name, Chain: res.Chain, Key: res.Key, Fingerprint: res.Fingerprint}
 	}
@@ -141,12 +141,12 @@ func (m *Module) rollback(ctx context.Context, g port.GatewayGeneration, cause e
 	if err := m.attempt(ctx, g, root, applied, prev); err != nil {
 		m.publish(ctx, api.EventGatewayRollbackFailed, "gateway", kindOf(err))
 		m.notify(ctx, api.EventGatewayRollbackFailed, dn.Error, "error", cause.Error(), "rollback_error", err.Error(), "root", root)
-		return loadError{fault.New(fault.KindOf(cause), "%v; the rollback to the configuration that last passed failed too: %v", cause, err)}
+		return loadError{fault.User(fault.KindOf(cause), "err.detail.gateway.rollback_configuration_last_passed_failed_too", nil, "%v; the rollback to the configuration that last passed failed too: %v", cause, err)}
 	}
 	m.prune(ctx, targets(prev))
 	m.publish(ctx, api.EventGatewayRolledBack, "gateway", kindOf(cause))
 	m.notify(ctx, api.EventGatewayRolledBack, dn.Warn, "error", cause.Error())
-	return loadError{fault.New(fault.KindOf(cause), "%v; rolled back to the configuration that last passed", cause)}
+	return loadError{fault.User(fault.KindOf(cause), "err.detail.gateway.rolled_back_configuration_last_passed", nil, "%v; rolled back to the configuration that last passed", cause)}
 }
 
 // notify tells the administrators about a gateway topic; the catalog
@@ -206,15 +206,15 @@ func targets(ps []port.GatewayPlaced) []string {
 // key) and of the leaf.
 func refOf(root string, c dcert.Cert) (port.GatewayCertRef, error) {
 	if c.Chain == "" {
-		return port.GatewayCertRef{}, fault.New(fault.NotFound, "certificate %s has no installed chain", c.Name)
+		return port.GatewayCertRef{}, fault.User(fault.NotFound, "err.detail.gateway.certificate_has_no_installed_chain", map[string]string{"certificate": fmt.Sprint(c.Name)}, "certificate %s has no installed chain", c.Name)
 	}
 	b, _ := pem.Decode([]byte(c.Chain))
 	if b == nil || b.Type != "CERTIFICATE" {
-		return port.GatewayCertRef{}, fault.New(fault.Invalid, "certificate %s: the chain does not start with a certificate", c.Name)
+		return port.GatewayCertRef{}, fault.User(fault.Invalid, "err.detail.gateway.certificate_chain_start_certificate", map[string]string{"certificate": fmt.Sprint(c.Name)}, "certificate %s: the chain does not start with a certificate", c.Name)
 	}
 	leaf, err := x509.ParseCertificate(b.Bytes)
 	if err != nil {
-		return port.GatewayCertRef{}, fault.New(fault.Invalid, "certificate %s: %v", c.Name, err)
+		return port.GatewayCertRef{}, fault.User(fault.Invalid, "err.detail.gateway.certificate", map[string]string{"certificate": fmt.Sprint(c.Name)}, "certificate %s: %v", c.Name, err)
 	}
 	return port.GatewayCertRef{Target: root + "/" + c.Name + "-" + c.Digest()[:16], Chain: c.Chain,
 		KeyFingerprint: sha256hex.Sum(leaf.RawSubjectPublicKeyInfo), LeafFingerprint: sha256hex.Sum(leaf.Raw)}, nil

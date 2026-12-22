@@ -36,14 +36,14 @@ func TestW_Console(t *testing.T) {
 		b, _ := io.ReadAll(resp.Body)
 		return resp.StatusCode, resp.Header, string(b)
 	}
-	for _, path := range []string{"/", "/services/x"} {
+	for _, path := range []string{"/", "/hosts/local/services/x"} {
 		st, h, body := get(path, "text/html,*/*;q=0.8", "")
 		hasPage := strings.Contains(body, "tools/websync") || strings.Contains(body, `id="root"`)
 		if st != http.StatusOK || !hasPage || h.Get("Cache-Control") != "no-store" || !strings.Contains(h.Get("Content-Security-Policy"), "script-src 'self'") {
 			t.Fatalf("GET %s: %d %v %s", path, st, h, body)
 		}
 	}
-	if st, _, _ := get("/services/x", "application/json", ""); st != http.StatusNotFound {
+	if st, _, _ := get("/hosts/local/services/x", "application/json", ""); st != http.StatusNotFound {
 		t.Fatalf("a non-page request fell back: %d", st)
 	}
 	if st, _, _ := get("/assets/none.js", "text/html", ""); st != http.StatusNotFound {

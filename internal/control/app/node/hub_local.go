@@ -6,6 +6,7 @@ import (
 	"crypto/x509"
 	"encoding/hex"
 	"encoding/pem"
+	"fmt"
 	"os"
 	"runtime"
 	"strings"
@@ -195,14 +196,14 @@ func (m *Module) ensureLocalHubNode(r Repo, st *dn.HubState, now int64) error {
 	if existing, exists, err := r.NodeByName(name); err != nil {
 		return err
 	} else if exists && existing.ID != id {
-		return fault.New(fault.Conflict, "node name %s already exists", name)
+		return fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "node", "name": fmt.Sprint(name)}, "node name %s already exists", name)
 	}
 	privRaw, caPEM, haveKey, err := m.platformKeyGet(r)
 	if err != nil {
 		return err
 	}
 	if !haveKey {
-		return fault.New(fault.Internal, "hub signing key missing")
+		return fault.User(fault.Internal, "err.detail.node.hub_signing_key_missing", nil, "hub signing key missing")
 	}
 	pub, priv, err := platsign.Generate(m.rand())
 	if err != nil {
@@ -211,7 +212,7 @@ func (m *Module) ensureLocalHubNode(r Repo, st *dn.HubState, now int64) error {
 	pubHex := hex.EncodeToString(pub)
 	nodeCert, certFP, err := issueNodeCert(m.rand(), ed25519.PrivateKey(privRaw), caPEM, id, pubHex, now)
 	if err != nil {
-		return fault.New(fault.Internal, "issue hub local cert: %s", err.Error())
+		return fault.User(fault.Internal, "err.detail.node.issue_hub_local_cert", nil, "issue hub local cert: %s", err.Error())
 	}
 	keyDER, err := x509.MarshalPKCS8PrivateKey(ed25519.PrivateKey(priv))
 	if err != nil {

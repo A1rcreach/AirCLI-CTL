@@ -2,6 +2,7 @@ package api
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 )
 
@@ -75,13 +76,13 @@ func ReadSessionInput(raw []byte) (SessionInput, error) {
 		return in, err
 	}
 	if req.Op != OpSessionInput {
-		return in, Errorf(CodeInvalid, "only %s frames are read inside a session, not %q", OpSessionInput, req.Op)
+		return in, ErrorText(CodeInvalid, Detail("err.detail.identity.session_frame", "op", string(req.Op)), fmt.Sprintf("only %s frames are read inside a session, not %q", OpSessionInput, req.Op))
 	}
 	if err := DecodeStrict(req.Params, &in); err != nil {
 		return in, err
 	}
 	if len(in.Data) > SessionChunk {
-		return in, Errorf(CodeInvalid, "a session input frame carries at most %d bytes", SessionChunk)
+		return in, ErrorText(CodeInvalid, Detail("err.detail.identity.session_chunk", "bytes", fmt.Sprintf("%d", SessionChunk)), fmt.Sprintf("a session input frame carries at most %d bytes", SessionChunk))
 	}
 	return in, nil
 }

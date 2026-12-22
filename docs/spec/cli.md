@@ -18,6 +18,9 @@
 | `airctl access capabilities [flags]` |  | what you may do: the verdict of every operation on no particular resource |
 | `airctl access check OP[=RESOURCE]... [flags]` |  | whether you may run operations on resources (at most 200) |
 | `airctl access explain OP [RESOURCE] [flags]` | --account | show how policy decides an operation |
+| `airctl access grant create [flags]` | --account --dry-run --not-after --not-before --rules --source --yes | give an account a direct or temporary grant (admin) |
+| `airctl access grant list [flags]` | --account | grants of every account, or of one account (admin) |
+| `airctl access grant revoke ID [flags]` | --dry-run --yes | revoke a grant (admin) |
 | `airctl access role create NAME [flags]` | --note --rules --yes | create a custom role; --rules is its version 1 (admin) |
 | `airctl access role delete NAME [flags]` | --yes | delete a custom role and its versions; refused while an account holds it (admin) |
 | `airctl access role edit NAME --expect-version N --rules FILE|- [flags]` | --dry-run --expect-version --rules --yes | replace a role's rules with a new version (admin) |

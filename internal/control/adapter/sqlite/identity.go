@@ -71,7 +71,7 @@ func (t *txn) PutAccount(a port.Account) error {
 		locked_until=excluded.locked_until, updated_at=excluded.updated_at`,
 		a.User, hu, huid, a.Disabled, a.Note, a.Hash, a.TOTPSecret, a.TOTPPending, a.TOTPLastStep, a.Failures, a.LockedUntil, a.CreatedAt, a.UpdatedAt)
 	if err != nil && isUniqueConstraint(err) {
-		return fault.New(fault.Conflict, "host account %s is already bound to another account", a.HostUser)
+		return fault.User(fault.Conflict, "err.detail.identity.host_account_already_bound_another_account", map[string]string{"account": fmt.Sprint(a.HostUser)}, "host account %s is already bound to another account", a.HostUser)
 	}
 	return err
 }
@@ -100,15 +100,15 @@ func (t *txn) column(q string, a ...any) ([]string, error) {
 }
 
 func (t *txn) RolesOf(user string) ([]string, error) {
-	return t.column(`SELECT role FROM access_assignments WHERE account=? ORDER BY role`, user)
+	return t.column(`SELECT role FROM access_grants WHERE account=? AND source='role' ORDER BY role`, user)
 }
 
 func (t *txn) RoleHolders(role string) ([]string, error) {
-	return t.column(`SELECT account FROM access_assignments WHERE role=? ORDER BY account`, role)
+	return t.column(`SELECT account FROM access_grants WHERE role=? AND source='role' ORDER BY account`, role)
 }
 
 func (t *txn) Assignments() (map[string][]string, error) {
-	rows, err := t.tx.Query(`SELECT account,role FROM access_assignments ORDER BY account,role`)
+	rows, err := t.tx.Query(`SELECT account,role FROM access_grants WHERE source='role' ORDER BY account,role`)
 	if err != nil {
 		return nil, err
 	}
@@ -125,23 +125,106 @@ func (t *txn) Assignments() (map[string][]string, error) {
 }
 
 func (t *txn) Assign(user, role string) error {
-	n, err := t.exec(`INSERT INTO access_assignments(account,role) VALUES(?,?) ON CONFLICT DO NOTHING`, user, role)
+	n, err := t.exec(`INSERT INTO access_grants(id,account,source,role,rules,not_before,not_after,created_by,created_at) VALUES(?,?,'role',?,'[]',0,0,'airctl',0) ON CONFLICT DO NOTHING`,
+		"role:"+user+":"+role, user, role)
 	if err != nil {
 		return err
 	}
 	if n == 0 {
-		return fault.New(fault.Conflict, "account %s holds the role %s already", user, role)
+		return fault.User(fault.Conflict, "err.detail.identity.account_already_holds_the_role", map[string]string{"account": fmt.Sprint(user), "role": fmt.Sprint(role)}, "account %s already holds the role %s", user, role)
 	}
 	return nil
 }
 
 func (t *txn) Unassign(user, role string) error {
-	n, err := t.exec(`DELETE FROM access_assignments WHERE account=? AND role=?`, user, role)
+	n, err := t.exec(`DELETE FROM access_grants WHERE account=? AND role=? AND source='role'`, user, role)
 	if err != nil {
 		return err
 	}
 	if n == 0 {
-		return fault.New(fault.NotFound, "account %s does not hold the role %s", user, role)
+		return fault.User(fault.NotFound, "err.detail.identity.account_does_not_hold_the_role", map[string]string{"account": fmt.Sprint(user), "role": fmt.Sprint(role)}, "account %s does not hold the role %s", user, role)
+	}
+	return nil
+}
+
+const grantCols = `id,account,source,coalesce(role,''),rules,not_before,not_after,created_by,created_at`
+
+func scanGrant(sc interface{ Scan(...any) error }) (policy.Grant, error) {
+	var g policy.Grant
+	var rules string
+	err := sc.Scan(&g.ID, &g.Account, &g.Source, &g.Role, &rules, &g.NotBefore, &g.NotAfter, &g.CreatedBy, &g.CreatedAt)
+	if err != nil {
+		return g, err
+	}
+	if err := json.Unmarshal([]byte(rules), &g.Rules); err != nil {
+		return g, err
+	}
+	return g, nil
+}
+
+func (t *txn) grants(where string, args ...any) ([]policy.Grant, error) {
+	rows, err := t.tx.Query(`SELECT `+grantCols+` FROM access_grants `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []policy.Grant{}
+	for rows.Next() {
+		g, err := scanGrant(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) GrantsOf(account string) ([]policy.Grant, error) {
+	return t.grants(`WHERE account=? ORDER BY created_at, id`, account)
+}
+
+func (t *txn) ListGrants(account string) ([]policy.Grant, error) {
+	if account == "" {
+		return t.grants(`ORDER BY account, created_at, id`)
+	}
+	return t.GrantsOf(account)
+}
+
+func (t *txn) AccessGrant(id string) (policy.Grant, error) {
+	gs, err := t.grants(`WHERE id=?`, id)
+	if err != nil {
+		return policy.Grant{}, err
+	}
+	if len(gs) == 0 {
+		return policy.Grant{}, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "grant", "name": fmt.Sprint(id)}, "grant %s does not exist", id)
+	}
+	return gs[0], nil
+}
+
+func (t *txn) PutAccessGrant(g policy.Grant) error {
+	rules, err := json.Marshal(append([]policy.Rule{}, g.Rules...))
+	if err != nil {
+		return err
+	}
+	var role any
+	if g.Role != "" {
+		role = g.Role
+	}
+	_, err = t.exec(`INSERT INTO access_grants(id,account,source,role,rules,not_before,not_after,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?)`,
+		g.ID, g.Account, g.Source, role, string(rules), g.NotBefore, g.NotAfter, g.CreatedBy, g.CreatedAt)
+	if err != nil && isUniqueConstraint(err) {
+		return fault.User(fault.Conflict, "err.detail.access.grant_exists", map[string]string{"grant": fmt.Sprint(g.ID)}, "grant %s exists", g.ID)
+	}
+	return err
+}
+
+func (t *txn) DeleteAccessGrant(id string) error {
+	n, err := t.exec(`DELETE FROM access_grants WHERE id=?`, id)
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "grant", "name": fmt.Sprint(id)}, "grant %s does not exist", id)
 	}
 	return nil
 }
@@ -199,7 +282,7 @@ func (t *txn) DeleteSession(tokenSHA256 string) error {
 func (t *txn) RevokeSession(id string) error {
 	n, err := t.exec(`DELETE FROM identity_sessions WHERE id=?`, id)
 	if err == nil && n == 0 {
-		err = fault.New(fault.NotFound, "no session %s", id)
+		err = fault.User(fault.NotFound, "err.detail.identity.no_session", map[string]string{"session": fmt.Sprint(id)}, "no session %s", id)
 	}
 	return err
 }
@@ -338,7 +421,7 @@ func (t *txn) ListRoles() ([]policy.Role, error) {
 func (t *txn) Role(name string) (policy.Role, error) {
 	r, err := scanRole(t.tx.QueryRow(`SELECT `+roleCols+` FROM access_roles WHERE name=?`, name))
 	if errors.Is(err, sql.ErrNoRows) {
-		return r, fault.New(fault.NotFound, "role %s does not exist", name)
+		return r, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "role", "name": fmt.Sprint(name)}, "role %s does not exist", name)
 	}
 	return r, err
 }
@@ -350,7 +433,7 @@ func (t *txn) CreateRole(r policy.Role, v policy.Version) error {
 		return err
 	}
 	if n == 0 {
-		return fault.New(fault.Conflict, "role %s exists", r.Name)
+		return fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "role", "name": fmt.Sprint(r.Name)}, "role %s exists", r.Name)
 	}
 	return t.insertVersion(v)
 }
@@ -361,7 +444,7 @@ func (t *txn) DeleteRole(name string) error {
 		return err
 	}
 	if n == 0 {
-		return fault.New(fault.NotFound, "role %s does not exist", name)
+		return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "role", "name": fmt.Sprint(name)}, "role %s does not exist", name)
 	}
 	return nil
 }
@@ -375,7 +458,7 @@ func (t *txn) AddVersion(v policy.Version) error {
 		return err
 	}
 	if n == 0 {
-		return fault.New(fault.NotFound, "role %s has no versions", v.Role)
+		return fault.User(fault.NotFound, "err.detail.access.role_has_no_versions", map[string]string{"role": fmt.Sprint(v.Role)}, "role %s has no versions", v.Role)
 	}
 	return nil
 }
@@ -419,7 +502,7 @@ func (t *txn) Version(role string, n int64) (policy.Version, error) {
 		return policy.Version{}, err
 	}
 	if len(vs) == 0 {
-		return policy.Version{}, fault.New(fault.NotFound, "role %s has no version %d", role, n)
+		return policy.Version{}, fault.User(fault.NotFound, "err.detail.access.role_has_no_version", map[string]string{"role": fmt.Sprint(role), "version": fmt.Sprint(n)}, "role %s has no version %d", role, n)
 	}
 	return vs[0], nil
 }

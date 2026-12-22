@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -77,7 +78,7 @@ func (m *Module) ext(d api.ExtDescriptor) module.Handler {
 		if err != nil {
 			return nil, err
 		}
-		return api.OpResult{OpID: ps.OpID, Message: d.Runtime + " " + d.Name + " applied"}, nil
+		return api.OpResult{OpID: ps.OpID, Text: api.Result("result.runtime.ext_applied", "runtime", d.Runtime, "name", d.Name)}, nil
 	}
 }
 
@@ -93,7 +94,7 @@ func (m *Module) current(ctx context.Context, ref string) (*api.SecretVersion, e
 		return err
 	})
 	if errors.Is(err, fault.NotFound) {
-		return nil, fault.New(fault.NotFound, "secret %s does not exist", r.Name)
+		return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "secret", "name": fmt.Sprint(r.Name)}, "secret %s does not exist", r.Name)
 	}
 	if err != nil {
 		return nil, err

@@ -16,7 +16,7 @@ func (m *Module) items(c *module.Call) (any, error) {
 	switch dm.Category(p.Category) {
 	case "", dm.Service, dm.Explained, dm.Unregistered, dm.Group, dm.Ignored:
 	default:
-		return nil, fault.New(fault.Invalid, "category must be service, explained, unregistered, group or ignored")
+		return nil, fault.User(fault.Invalid, "err.detail.service.category_must_be_service_explained_unreg", nil, "category must be service, explained, unregistered, group or ignored")
 	}
 	roots, err := m.Roots.Catalog(c.Ctx)
 	if err != nil {

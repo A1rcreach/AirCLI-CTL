@@ -10,6 +10,7 @@ package policy
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -102,6 +103,9 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpAccessTemplateShow, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.templateShow},
 		// ignoring a template changes nothing an account may do: standard
 		{Op: api.OpAccessTemplateDismiss, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.templateDismiss},
+		{Op: api.OpAccessGrantCreate, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.grantCreate},
+		{Op: api.OpAccessGrantList, Class: policy.AdminOnly, Effect: r, Resource: sys, Handler: m.grantList},
+		{Op: api.OpAccessGrantRevoke, Class: policy.AdminOnly, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.grantRevoke},
 	}
 }
 
@@ -112,7 +116,7 @@ func roleAPI(r policy.Role) api.Role {
 func rulesAPI(rs []policy.Rule) []api.RoleRule {
 	out := []api.RoleRule{}
 	for _, r := range rs {
-		out = append(out, api.RoleRule{Ops: r.Ops, Selector: api.ServiceSelector{Names: r.Selector.Names, Homes: r.Selector.Homes, Runtimes: r.Selector.Runtimes, PlainOnly: r.Selector.PlainOnly}})
+		out = append(out, api.RoleRule{Effect: r.Effect, Ops: r.Ops, Selector: api.Selector{Kind: r.Selector.Kind, Attrs: r.Selector.Attrs}})
 	}
 	return out
 }
@@ -175,7 +179,7 @@ func (m *Module) roleHistory(c *module.Call) (any, error) {
 
 func note(n string) error {
 	if len(n) > 200 || strings.ContainsAny(n, "\n\r") {
-		return fault.New(fault.Invalid, "note: one line, at most 200 characters")
+		return fault.User(fault.Invalid, "err.detail.access.note_one_line_most_200_characters", nil, "note: one line, at most 200 characters")
 	}
 	return nil
 }
@@ -184,19 +188,19 @@ func note(n string) error {
 func (m *Module) rules(ctx context.Context, in []api.RoleRule) ([]policy.Rule, error) {
 	rs := make([]policy.Rule, 0, len(in))
 	for _, r := range in {
-		for _, n := range r.Selector.Names {
+		for _, n := range r.Selector.Attrs["name"] {
 			if err := validate.ServiceName(n); err != nil {
 				return nil, err
 			}
 		}
-		rs = append(rs, policy.Rule{Ops: r.Ops, Selector: policy.ServiceSelector{Names: r.Selector.Names, Homes: r.Selector.Homes, Runtimes: r.Selector.Runtimes, PlainOnly: r.Selector.PlainOnly}})
+		rs = append(rs, policy.Rule{Effect: r.Effect, Ops: r.Ops, Selector: policy.Selector{Kind: r.Selector.Kind, Attrs: r.Selector.Attrs}})
 	}
 	classes, err := m.Classes.Classes(ctx)
 	if err != nil {
 		return nil, err
 	}
 	if err := policy.CheckRules(classes, rs); err != nil {
-		return nil, fault.New(fault.Invalid, "%v", err)
+		return nil, err
 	}
 	return policy.Canonical(rs), nil
 }
@@ -207,7 +211,7 @@ func (m *Module) roleCreate(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if policy.BuiltinRole(p.Name) {
-		return nil, fault.New(fault.Invalid, "%s is a built-in role", p.Name)
+		return nil, fault.User(fault.Invalid, "err.detail.access.is_a_built_in_role", map[string]string{"name": fmt.Sprint(p.Name)}, "%s is a built-in role", p.Name)
 	}
 	if err := note(p.Note); err != nil {
 		return nil, err
@@ -245,10 +249,10 @@ func (m *Module) Change(have, want []policy.Rule, accounts int64) api.RoleChange
 // transaction and writes nothing.
 func (m *Module) publish(c *module.Call, name string, expect int64, dry bool, next func(tx Repo) (policy.Version, error)) (any, error) {
 	if name == policy.RoleAdmin {
-		return nil, fault.New(fault.Invalid, "admin is locked: it has no rules to change")
+		return nil, fault.User(fault.Invalid, "err.detail.access.admin_locked_rules_change", nil, "admin is locked: it has no rules to change")
 	}
 	if expect <= 0 {
-		return nil, fault.New(fault.Invalid, "expect_version: the version in effect you are changing is required")
+		return nil, fault.User(fault.Invalid, "err.detail.access.expect_version_version_effect_you_changing", nil, "expect_version: the version in effect you are changing is required")
 	}
 	var v policy.Version
 	var change api.RoleChange
@@ -262,7 +266,7 @@ func (m *Module) publish(c *module.Call, name string, expect int64, dry bool, ne
 			return err
 		}
 		if r.Current != expect {
-			return fault.New(fault.Conflict, "role %s is at version %d, not %d: show it again and retry", name, r.Current, expect)
+			return fault.User(fault.Conflict, "err.detail.access.role_version_show_again_retry", map[string]string{"role": fmt.Sprint(name), "version": fmt.Sprint(r.Current), "value": fmt.Sprint(expect)}, "role %s is at version %d, not %d: show it again and retry", name, r.Current, expect)
 		}
 		if v, err = next(tx); err != nil {
 			return err
@@ -319,7 +323,7 @@ func (m *Module) roleEdit(c *module.Call) (any, error) {
 func (m *Module) roleReset(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccessRoleResetParams)
 	if p.Name != policy.RoleMember {
-		return nil, fault.New(fault.Invalid, "only the built-in role member has a managed template")
+		return nil, fault.User(fault.Invalid, "err.detail.access.built_role_member_managed_template", nil, "only the built-in role member has a managed template")
 	}
 	var adopted bool
 	res, err := m.publish(c, p.Name, p.ExpectVersion, p.DryRun, func(tx Repo) (policy.Version, error) {
@@ -340,7 +344,7 @@ func (m *Module) roleReset(c *module.Call) (any, error) {
 func (m *Module) roleRollback(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccessRoleRollbackParams)
 	if p.To <= 0 || p.To == p.ExpectVersion {
-		return nil, fault.New(fault.Invalid, "to: an earlier version than the one in effect")
+		return nil, fault.User(fault.Invalid, "err.detail.access.earlier_version_one_effect", nil, "to: an earlier version than the one in effect")
 	}
 	return m.publish(c, p.Name, p.ExpectVersion, p.DryRun, func(tx Repo) (policy.Version, error) {
 		old, err := tx.Version(p.Name, p.To)
@@ -356,7 +360,7 @@ func (m *Module) roleRollback(c *module.Call) (any, error) {
 func (m *Module) roleDelete(c *module.Call) (any, error) {
 	p := c.Params.(*api.NameParams)
 	if policy.BuiltinRole(p.Name) {
-		return nil, fault.New(fault.Invalid, "%s is a built-in role", p.Name)
+		return nil, fault.User(fault.Invalid, "err.detail.access.is_a_built_in_role", map[string]string{"name": fmt.Sprint(p.Name)}, "%s is a built-in role", p.Name)
 	}
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
 		holders, err := tx.RoleHolders(p.Name)
@@ -364,7 +368,7 @@ func (m *Module) roleDelete(c *module.Call) (any, error) {
 			return err
 		}
 		if len(holders) > 0 {
-			return fault.New(fault.Conflict, "role %s is assigned to %s: remove it from them first", p.Name, strings.Join(holders, ", "))
+			return fault.User(fault.Conflict, "err.detail.access.role_assigned_remove_them_first", map[string]string{"role": fmt.Sprint(p.Name), "value": fmt.Sprint(strings.Join(holders, ", "))}, "role %s is assigned to %s: remove it from them first", p.Name, strings.Join(holders, ", "))
 		}
 		if err := tx.DeleteRole(p.Name); err != nil {
 			return err
@@ -375,5 +379,101 @@ func (m *Module) roleDelete(c *module.Call) (any, error) {
 		return nil, err
 	}
 	module.Crashpoint("ctl.policy:after")
-	return api.OpResult{Message: "role " + p.Name + " deleted"}, nil
+	return api.OpResult{Text: api.Result("result.policy.role_deleted", "name", p.Name)}, nil
+}
+
+func grantAPI(g policy.Grant) api.AccessGrant {
+	return api.AccessGrant{ID: g.ID, Account: g.Account, Source: g.Source, Role: g.Role, Rules: rulesAPI(g.Rules),
+		NotBefore: g.NotBefore, NotAfter: g.NotAfter, CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt}
+}
+
+func (m *Module) grantCreate(c *module.Call) (any, error) {
+	p := c.Params.(*api.AccessGrantCreateParams)
+	if p.Source != policy.GrantDirect && p.Source != policy.GrantTemporary {
+		return nil, fault.User(fault.Invalid, "err.detail.access.source_direct_temporary_role_grants_written", nil, "source: direct or temporary (role grants are written by identity.account.role.add)")
+	}
+	if p.Source == policy.GrantTemporary && p.NotAfter <= 0 {
+		return nil, fault.User(fault.Invalid, "err.detail.access.temporary_grant_end", nil, "not_after: a temporary grant must end")
+	}
+	if p.NotBefore > 0 && p.NotAfter > 0 && p.NotAfter <= p.NotBefore {
+		return nil, fault.User(fault.Invalid, "err.detail.access.not_after_must_be_after_not", nil, "not_after must be after not_before")
+	}
+	rules, err := m.rules(c.Ctx, p.Rules)
+	if err != nil {
+		return nil, err
+	}
+	g := policy.Grant{ID: m.Env.IDs.New(), Account: p.Account, Source: p.Source, Rules: rules,
+		NotBefore: p.NotBefore, NotAfter: p.NotAfter, CreatedBy: c.Caller.User, CreatedAt: m.Env.Now().Unix()}
+	run := m.Store.Write
+	if p.DryRun {
+		run = m.Store.Read
+	}
+	if err := run(c.Ctx, func(tx Repo) error {
+		if _, err := tx.Account(p.Account); err != nil {
+			return err
+		}
+		if p.DryRun {
+			return nil
+		}
+		if err := tx.PutAccessGrant(g); err != nil {
+			return err
+		}
+		module.Crashpoint("ctl.policy:before-commit")
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if !p.DryRun {
+		module.Crashpoint("ctl.policy:after")
+	}
+	return api.AccessGrantResult{Grant: grantAPI(g), DryRun: p.DryRun}, nil
+}
+
+func (m *Module) grantList(c *module.Call) (any, error) {
+	p := c.Params.(*api.AccessGrantListParams)
+	res := api.AccessGrantListResult{Grants: []api.AccessGrant{}}
+	err := m.Store.Read(c.Ctx, func(tx Repo) error {
+		gs, err := tx.ListGrants(p.Account)
+		for _, g := range gs {
+			if g.Source == policy.GrantRole {
+				if vs, err := tx.Current([]string{g.Role}); err != nil {
+					return err
+				} else if len(vs) == 1 {
+					g.Rules = vs[0].Rules
+				}
+			}
+			res.Grants = append(res.Grants, grantAPI(g))
+		}
+		return err
+	})
+	return res, err
+}
+
+func (m *Module) grantRevoke(c *module.Call) (any, error) {
+	p := c.Params.(*api.AccessGrantRevokeParams)
+	var g policy.Grant
+	run := m.Store.Write
+	if p.DryRun {
+		run = m.Store.Read
+	}
+	if err := run(c.Ctx, func(tx Repo) error {
+		var err error
+		if g, err = tx.AccessGrant(p.ID); err != nil {
+			return err
+		}
+		if p.DryRun {
+			return nil
+		}
+		if err := tx.DeleteAccessGrant(p.ID); err != nil {
+			return err
+		}
+		module.Crashpoint("ctl.policy:before-commit")
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if !p.DryRun {
+		module.Crashpoint("ctl.policy:after")
+	}
+	return api.AccessGrantResult{Grant: grantAPI(g), DryRun: p.DryRun}, nil
 }

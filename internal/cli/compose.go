@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"fmt"
 	"os"
 	"strconv"
 	"time"
@@ -18,8 +17,7 @@ func (e *env) serviceCompose() *cobra.Command {
 			var r api.ComposeHistoryResult
 			return e.call(api.OpServiceComposeHistory, api.NameParams{Name: a[0]}, &r, func() {
 				for _, v := range r.Versions {
-					fmt.Fprintf(e.out, "%d\t%s\t%s\t%d bytes\t%s %s\t%s\t%s\n", v.Version, time.Unix(v.CreatedAt, 0).Format(time.DateTime),
-						v.Path, v.Size, v.Source, v.Author, v.SHA256[:12], v.Note)
+					e.say("cli.status.compose.history", map[string]string{"version": strconv.Itoa(v.Version), "at": time.Unix(v.CreatedAt, 0).Format(time.DateTime), "path": v.Path, "size": strconv.Itoa(v.Size), "source": v.Source, "author": v.Author, "digest": v.SHA256[:12], "note": v.Note})
 				}
 			})
 		}}
@@ -29,31 +27,31 @@ func (e *env) serviceCompose() *cobra.Command {
 			if len(a) == 2 {
 				n, err := strconv.Atoi(a[1])
 				if err != nil || n < 1 {
-					return fmt.Errorf("VERSION is a number from 1: %q", a[1])
+					return usagek("cli.usage.compose_version", map[string]string{"value": a[1]})
 				}
 				p.Version = n
 			}
 			var r api.ComposeVersionResult
 			return e.call(api.OpServiceComposeShow, p, &r, func() {
-				fmt.Fprintf(e.out, "# version %d of %s (%s by %s)\n%s", r.Version, r.Path, r.Source, r.Author, r.Text)
+				e.say("cli.status.compose.version", map[string]string{"version": strconv.Itoa(r.Version), "path": r.Path, "source": r.Source, "author": r.Author, "text": r.Text})
 			})
 		}}
 	var importNote string
 	imp := e.yesFlag(&cobra.Command{Use: "import NAME", Short: "record the project's files as they are on the machine", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			if err := e.confirm(fmt.Sprintf("record the compose files of service %s?", a[0])); err != nil {
+			if err := e.confirm("cli.confirm.service.compose.import", map[string]string{"name": a[0]}); err != nil {
 				return err
 			}
 			var r api.ComposeImportResult
 			return e.call(api.OpServiceComposeImport, api.ComposeImportParams{Name: a[0], Note: importNote}, &r, func() {
 				for _, v := range r.Recorded {
-					fmt.Fprintf(e.out, "recorded %s as version %d\n", v.Path, v.Version)
+					e.say("cli.status.compose.recorded", map[string]string{"path": v.Path, "version": strconv.Itoa(v.Version)})
 				}
 				for _, p := range r.Unchanged {
-					fmt.Fprintf(e.out, "unchanged %s\n", p)
+					e.say("cli.status.compose.unchanged", map[string]string{"path": p})
 				}
 				for _, p := range r.Missing {
-					fmt.Fprintf(e.out, "missing %s\n", p)
+					e.say("cli.status.compose.missing", map[string]string{"path": p})
 				}
 			})
 		}})
@@ -67,7 +65,7 @@ func (e *env) serviceCompose() *cobra.Command {
 				return err
 			}
 			return e.write(api.OpServiceComposeSet, api.ComposeSetParams{Name: a[0], Path: path, Text: string(text), ExpectVersion: expect, Note: note},
-				fmt.Sprintf("write %s of service %s (the project runs it when brought up again)?", path, a[0]))
+				"cli.confirm.service.compose.set", map[string]string{"path": path, "name": a[0]})
 		}})
 	set.Flags().StringVar(&file, "file", "", "local file with the new text")
 	set.Flags().StringVar(&path, "path", "", "the project's file to write (service compose history)")

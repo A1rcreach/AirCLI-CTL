@@ -9,9 +9,9 @@ func TestSystemdPhase(t *testing.T) {
 		reason                string
 	}{
 		{"not-found", "", "inactive", PhaseAbsent, ""},
-		{"masked", "", "inactive", PhaseStopped, "masked"},
-		{"error", "Unit x.service has a bad unit file setting.", "inactive", PhaseFailed, "Unit x.service has a bad unit file setting."},
-		{"bad-setting", "", "inactive", PhaseFailed, "unit failed to load (bad-setting)"},
+		{"masked", "", "inactive", PhaseStopped, "err.detail.systemd.masked"},
+		{"error", "Unit x.service has a bad unit file setting.", "inactive", PhaseFailed, "err.detail.systemd.load_error"},
+		{"bad-setting", "", "inactive", PhaseFailed, "err.detail.systemd.load_failed"},
 		{"loaded", "", "active", PhaseRunning, ""},
 		{"loaded", "", "reloading", PhaseRunning, ""},
 		{"loaded", "", "refreshing", PhaseRunning, ""},
@@ -20,11 +20,11 @@ func TestSystemdPhase(t *testing.T) {
 		{"loaded", "", "inactive", PhaseStopped, ""},
 		{"loaded", "", "maintenance", PhaseStopped, ""},
 		{"loaded", "", "failed", PhaseFailed, ""},
-		{"loaded", "", "odd", PhaseUnknown, "unknown unit state odd"},
+		{"loaded", "", "odd", PhaseUnknown, "err.detail.systemd.unknown_state"},
 	} {
 		p, why := SystemdPhase(SystemdState{LoadState: c.load, LoadError: c.loadErr, ActiveState: c.active})
-		if p != c.want || why != c.reason {
-			t.Errorf("%s/%s: %s %q, want %s %q", c.load, c.active, p, why, c.want, c.reason)
+		if p != c.want || why.Key != c.reason {
+			t.Errorf("%s/%s: %s %q, want %s %q", c.load, c.active, p, why.Key, c.want, c.reason)
 		}
 	}
 }
@@ -61,21 +61,21 @@ func TestDockerPhase(t *testing.T) {
 		phase  Phase
 		reason string
 	}{
-		{DockerState{Status: "created"}, PhaseStopped, "created, never started"},
+		{DockerState{Status: "created"}, PhaseStopped, "err.detail.docker.created"},
 		{DockerState{Status: "running"}, PhaseRunning, ""},
 		{DockerState{Status: "running", Health: "healthy"}, PhaseRunning, ""},
-		{DockerState{Status: "running", Health: "starting"}, PhaseStarting, "health check starting"},
-		{DockerState{Status: "running", Health: "unhealthy"}, PhaseDegraded, "health check failing"},
+		{DockerState{Status: "running", Health: "starting"}, PhaseStarting, "err.detail.docker.health_starting"},
+		{DockerState{Status: "running", Health: "unhealthy"}, PhaseDegraded, "err.detail.docker.health_failing"},
 		{DockerState{Status: "paused"}, PhasePaused, ""},
-		{DockerState{Status: "restarting"}, PhaseStarting, "restarting (restart policy)"},
-		{DockerState{Status: "removing"}, PhaseStopping, "being removed"},
+		{DockerState{Status: "restarting"}, PhaseStarting, "err.detail.docker.restarting"},
+		{DockerState{Status: "removing"}, PhaseStopping, "err.detail.docker.removing"},
 		{DockerState{Status: "exited"}, PhaseStopped, ""},
-		{DockerState{Status: "exited", ExitCode: 137}, PhaseFailed, "exited with code 137"},
-		{DockerState{Status: "dead"}, PhaseFailed, "dead (the engine could not remove or stop it)"},
-		{DockerState{Status: "weird"}, PhaseUnknown, "unknown container state weird"},
+		{DockerState{Status: "exited", ExitCode: 137}, PhaseFailed, "err.detail.docker.exited"},
+		{DockerState{Status: "dead"}, PhaseFailed, "err.detail.docker.dead"},
+		{DockerState{Status: "weird"}, PhaseUnknown, "err.detail.docker.unknown_state"},
 	} {
-		if p, r := DockerPhase(c.in); p != c.phase || r != c.reason {
-			t.Errorf("%+v: %s %q, want %s %q", c.in, p, r, c.phase, c.reason)
+		if p, r := DockerPhase(c.in); p != c.phase || r.Key != c.reason {
+			t.Errorf("%+v: %s %q, want %s %q", c.in, p, r.Key, c.phase, c.reason)
 		}
 	}
 }
@@ -96,7 +96,7 @@ func TestComposePhaseFinishedMember(t *testing.T) {
 		{nil, PhaseAbsent},
 	} {
 		if got, why := ComposePhase(c.ms); got != c.want {
-			t.Errorf("%+v: %s (%s), want %s", c.ms, got, why, c.want)
+			t.Errorf("%+v: %s (%s), want %s", c.ms, got, why.Key, c.want)
 		}
 	}
 }

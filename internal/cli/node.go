@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -13,21 +14,21 @@ func (e *env) nodeCmd() *cobra.Command {
 		RunE: func(*cobra.Command, []string) error {
 			var r api.NodeHubStatusResult
 			return e.call(api.OpNodeHubStatus, api.Empty{}, &r, func() {
-				fmt.Fprintf(e.out, "mode %s  node_id %s  heartbeat %ds  offline %ds  ca %s\n", r.Mode, r.NodeID, r.HeartbeatSec, r.OfflineSec, r.CAFingerprint)
+				e.say("cli.status.node.hub", map[string]string{"mode": r.Mode, "id": r.NodeID, "heartbeat": strconv.Itoa(r.HeartbeatSec), "offline": strconv.Itoa(r.OfflineSec), "ca": r.CAFingerprint})
 			})
 		}}
 	var hubListen string
 	var hubHB, hubOff int
 	hubEnable := e.yesFlag(&cobra.Command{Use: "enable", Short: "enable this control service as a hub (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			return e.write(api.OpNodeHubEnable, api.NodeHubEnableParams{Listen: hubListen, HeartbeatSec: hubHB, OfflineSec: hubOff}, "enable multi-node hub?")
+			return e.write(api.OpNodeHubEnable, api.NodeHubEnableParams{Listen: hubListen, HeartbeatSec: hubHB, OfflineSec: hubOff}, "cli.confirm.node.hub.enable", nil)
 		}})
 	hubEnable.Flags().StringVar(&hubListen, "listen", "", "node session listen address (host:port)")
 	hubEnable.Flags().IntVar(&hubHB, "heartbeat", 0, "heartbeat seconds")
 	hubEnable.Flags().IntVar(&hubOff, "offline", 0, "offline after seconds")
 	hubDisable := e.yesFlag(&cobra.Command{Use: "disable", Short: "disable hub mode (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			return e.write(api.OpNodeHubDisable, api.Empty{}, "disable multi-node hub?")
+			return e.write(api.OpNodeHubDisable, api.Empty{}, "cli.confirm.node.hub.disable", nil)
 		}})
 	hub := group("hub", "hub mode on this control service", hubStatus, hubEnable, hubDisable)
 
@@ -35,12 +36,12 @@ func (e *env) nodeCmd() *cobra.Command {
 	var tokenExpires, tokenUses int
 	tokenCreate := e.yesFlag(&cobra.Command{Use: "create", Short: "create a join token (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			if err := e.confirm("create join token?"); err != nil {
+			if err := e.confirm("cli.confirm.node.token.create", nil); err != nil {
 				return err
 			}
 			var r api.NodeTokenCreateResult
 			return e.call(api.OpNodeTokenCreate, api.NodeTokenCreateParams{Kind: tokenKind, Label: tokenLabel, ExpiresIn: tokenExpires, Uses: tokenUses}, &r, func() {
-				fmt.Fprintf(e.out, "id %s\ntoken %s\nkind %s uses_left %d expires_at %d\n", r.ID, r.Token, r.Kind, r.UsesLeft, r.ExpiresAt)
+				e.say("cli.status.node.token", map[string]string{"id": r.ID, "token": r.Token, "kind": r.Kind, "uses": strconv.Itoa(r.UsesLeft), "expires": strconv.FormatInt(r.ExpiresAt, 10)})
 			})
 		}})
 	tokenCreate.Flags().StringVar(&tokenKind, "kind", "once", "once|reusable")
@@ -52,25 +53,25 @@ func (e *env) nodeCmd() *cobra.Command {
 			var r api.NodeTokenListResult
 			return e.call(api.OpNodeTokenList, api.Empty{}, &r, func() {
 				for _, tok := range r.Tokens {
-					fmt.Fprintf(e.out, "%s  %s  uses=%d  exp=%d  revoked=%d  %s\n", tok.ID, tok.Kind, tok.UsesLeft, tok.ExpiresAt, tok.RevokedAt, tok.Label)
+					e.say("cli.status.node.token.line", map[string]string{"id": tok.ID, "kind": tok.Kind, "uses": strconv.Itoa(tok.UsesLeft), "expires": strconv.FormatInt(tok.ExpiresAt, 10), "revoked": strconv.FormatInt(tok.RevokedAt, 10), "label": tok.Label})
 				}
 			})
 		}}
 	tokenRevoke := e.yesFlag(&cobra.Command{Use: "revoke ID", Short: "revoke a join token (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpNodeTokenRevoke, api.NodeTokenRevokeParams{ID: a[0]}, fmt.Sprintf("revoke token %s?", a[0]))
+			return e.write(api.OpNodeTokenRevoke, api.NodeTokenRevokeParams{ID: a[0]}, "cli.confirm.node.token.revoke", map[string]string{"id": a[0]})
 		}})
 	token := group("token", "join tokens", tokenCreate, tokenList, tokenRevoke)
 
 	var joinToken, joinName, joinPub string
 	join := e.yesFlag(&cobra.Command{Use: "join", Short: "join this machine to a hub with a token", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			if err := e.confirm("join hub?"); err != nil {
+			if err := e.confirm("cli.confirm.node.join", nil); err != nil {
 				return err
 			}
 			var r api.NodeJoinResult
 			return e.call(api.OpNodeJoin, api.NodeJoinParams{Token: joinToken, Name: joinName, PublicKey: joinPub}, &r, func() {
-				fmt.Fprintf(e.out, "node_id %s\n", r.NodeID)
+				e.say("cli.status.node.id", map[string]string{"id": r.NodeID})
 			})
 		}})
 	join.Flags().StringVar(&joinToken, "token", "", "join token")
@@ -80,12 +81,12 @@ func (e *env) nodeCmd() *cobra.Command {
 	var enrollHub, enrollToken, enrollName, enrollCAFP string
 	enroll := e.yesFlag(&cobra.Command{Use: "enroll", Short: "enroll this machine to a remote hub (generates key, joins, saves session material)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			if err := e.confirm("enroll with hub?"); err != nil {
+			if err := e.confirm("cli.confirm.node.enroll", nil); err != nil {
 				return err
 			}
 			var r api.NodeEnrollResult
 			return e.call(api.OpNodeEnroll, api.NodeEnrollParams{HubEndpoint: enrollHub, CAFingerprint: enrollCAFP, Token: enrollToken, Name: enrollName}, &r, func() {
-				fmt.Fprintf(e.out, "node_id %s  hub %s  heartbeat %ds\n", r.NodeID, r.HubEndpoint, r.HeartbeatSec)
+				e.say("cli.status.node.enroll", map[string]string{"id": r.NodeID, "hub": r.HubEndpoint, "heartbeat": strconv.Itoa(r.HeartbeatSec)})
 			})
 		}})
 	enroll.Flags().StringVar(&enrollHub, "hub", "", "hub node-session address host:port")
@@ -98,7 +99,7 @@ func (e *env) nodeCmd() *cobra.Command {
 			if len(a) == 1 {
 				id = a[0]
 			}
-			return e.write(api.OpNodeLeave, api.NodeLeaveParams{ID: id}, "leave / remove node?")
+			return e.write(api.OpNodeLeave, api.NodeLeaveParams{ID: id}, "cli.confirm.node.leave", nil)
 		}})
 
 	list := &cobra.Command{Use: "list", Short: "list managed nodes (admin)", Args: cobra.NoArgs,
@@ -106,7 +107,7 @@ func (e *env) nodeCmd() *cobra.Command {
 			var r api.NodeListResult
 			return e.call(api.OpNodeList, api.Empty{}, &r, func() {
 				for _, n := range r.Nodes {
-					fmt.Fprintf(e.out, "%s  %s  %s  applied=%d pending=%d\n", n.ID, n.Name, n.Status, n.AppliedGen, n.PendingGen)
+					e.say("cli.status.node.line", map[string]string{"id": n.ID, "name": n.Name, "status": n.Status, "applied": strconv.FormatInt(n.AppliedGen, 10), "pending": strconv.FormatInt(n.PendingGen, 10)})
 				}
 			})
 		}}
@@ -115,7 +116,7 @@ func (e *env) nodeCmd() *cobra.Command {
 			var r api.NodeShowResult
 			return e.call(api.OpNodeShow, api.NodeShowParams{ID: a[0]}, &r, func() {
 				n := r.Node
-				fmt.Fprintf(e.out, "%s  %s  %s  cert=%s\n", n.ID, n.Name, n.Status, n.CertFP)
+				e.say("cli.status.node.show", map[string]string{"id": n.ID, "name": n.Name, "status": n.Status, "cert": n.CertFP})
 				if r.InventoryJSON != "" {
 					fmt.Fprintf(e.out, "%s\n", r.InventoryJSON)
 				}
@@ -123,11 +124,11 @@ func (e *env) nodeCmd() *cobra.Command {
 		}}
 	rename := e.yesFlag(&cobra.Command{Use: "rename ID NAME", Short: "rename a node (admin)", Args: cobra.ExactArgs(2),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpNodeRename, api.NodeRenameParams{ID: a[0], Name: a[1]}, fmt.Sprintf("rename node %s to %s?", a[0], a[1]))
+			return e.write(api.OpNodeRename, api.NodeRenameParams{ID: a[0], Name: a[1]}, "cli.confirm.node.rename", map[string]string{"id": a[0], "name": a[1]})
 		}})
 	revoke := e.yesFlag(&cobra.Command{Use: "revoke ID", Short: "revoke a node (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpNodeRevoke, api.NodeRevokeParams{ID: a[0]}, fmt.Sprintf("revoke node %s?", a[0]))
+			return e.write(api.OpNodeRevoke, api.NodeRevokeParams{ID: a[0]}, "cli.confirm.node.revoke", map[string]string{"id": a[0]})
 		}})
 
 	var labelKVs []string
@@ -137,11 +138,11 @@ func (e *env) nodeCmd() *cobra.Command {
 			for _, kv := range labelKVs {
 				i := strings.IndexByte(kv, '=')
 				if i <= 0 {
-					return fmt.Errorf("label must be key=value")
+					return usagek("cli.usage.label", nil)
 				}
 				labels[kv[:i]] = kv[i+1:]
 			}
-			return e.write(api.OpNodeLabelsSet, api.NodeLabelsSetParams{ID: a[0], Labels: labels}, fmt.Sprintf("set labels on %s?", a[0]))
+			return e.write(api.OpNodeLabelsSet, api.NodeLabelsSetParams{ID: a[0], Labels: labels}, "cli.confirm.node.labels", map[string]string{"id": a[0]})
 		}})
 	labelsSet.Flags().StringArrayVar(&labelKVs, "label", nil, "key=value")
 	labels := group("labels", "node labels", labelsSet)
@@ -150,7 +151,7 @@ func (e *env) nodeCmd() *cobra.Command {
 	var desiredTTL int
 	desiredSubmit := e.yesFlag(&cobra.Command{Use: "submit NODE", Short: "submit signed desired intents JSON (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpNodeDesiredSubmit, api.NodeDesiredSubmitParams{NodeID: a[0], IntentsJSON: desiredJSON, TTLSec: desiredTTL}, fmt.Sprintf("submit desired state to %s?", a[0]))
+			return e.write(api.OpNodeDesiredSubmit, api.NodeDesiredSubmitParams{NodeID: a[0], IntentsJSON: desiredJSON, TTLSec: desiredTTL}, "cli.confirm.node.desired", map[string]string{"id": a[0]})
 		}})
 	desiredSubmit.Flags().StringVar(&desiredJSON, "intents", "[]", "intents JSON")
 	desiredSubmit.Flags().IntVar(&desiredTTL, "ttl", 3600, "seconds")
@@ -164,11 +165,11 @@ func (e *env) nodeCmd() *cobra.Command {
 			for _, o := range syncObjects {
 				i := strings.IndexByte(o, '/')
 				if i <= 0 {
-					return fmt.Errorf("object must be kind/name")
+					return usagek("cli.usage.object", nil)
 				}
 				objs = append(objs, api.NodeSyncObjectRef{Kind: o[:i], Name: o[i+1:]})
 			}
-			return e.write(api.OpNodeSyncCreate, api.NodeSyncCreateParams{SourceNodeID: syncSource, Targets: syncTargets, Objects: objs, Conflict: syncConflict}, "create sync job?")
+			return e.write(api.OpNodeSyncCreate, api.NodeSyncCreateParams{SourceNodeID: syncSource, Targets: syncTargets, Objects: objs, Conflict: syncConflict}, "cli.confirm.node.sync.create", nil)
 		}})
 	syncCreate.Flags().StringVar(&syncSource, "source", "", "source node id (empty=hub)")
 	syncCreate.Flags().StringArrayVar(&syncTargets, "target", nil, "target node id")
@@ -179,7 +180,7 @@ func (e *env) nodeCmd() *cobra.Command {
 			var r api.NodeSyncListResult
 			return e.call(api.OpNodeSyncList, api.Empty{}, &r, func() {
 				for _, j := range r.Jobs {
-					fmt.Fprintf(e.out, "%s  %s  %s\n", j.ID, j.Phase, j.PayloadSHA256)
+					e.say("cli.status.node.job", map[string]string{"id": j.ID, "phase": j.Phase, "digest": j.PayloadSHA256})
 				}
 			})
 		}}
@@ -187,19 +188,19 @@ func (e *env) nodeCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.NodeSyncJob
 			return e.call(api.OpNodeSyncShow, api.NodeSyncShowParams{ID: a[0]}, &r, func() {
-				fmt.Fprintf(e.out, "%s  %s  err=%s\n", r.ID, r.Phase, r.Error)
+				e.say("cli.status.node.job.err", map[string]string{"id": r.ID, "phase": r.Phase, "error": r.Error})
 			})
 		}}
 	syncCancel := e.yesFlag(&cobra.Command{Use: "cancel ID", Short: "cancel a sync job (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpNodeSyncCancel, api.NodeSyncCancelParams{ID: a[0]}, fmt.Sprintf("cancel sync %s?", a[0]))
+			return e.write(api.OpNodeSyncCancel, api.NodeSyncCancelParams{ID: a[0]}, "cli.confirm.node.sync.cancel", map[string]string{"id": a[0]})
 		}})
 	sync := group("sync", "portable object sync", syncCreate, syncList, syncShow, syncCancel)
 
 	var restoreSource, restoreTarget, restoreService, restoreArchive, restoreHash string
 	restoreCreate := e.yesFlag(&cobra.Command{Use: "create", Short: "create a cross-node restore job (admin)", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			return e.write(api.OpNodeRestoreCreate, api.NodeRestoreCreateParams{SourceNodeID: restoreSource, TargetNodeID: restoreTarget, ServiceName: restoreService, Archive: restoreArchive, ContentSHA256: restoreHash}, "create restore job?")
+			return e.write(api.OpNodeRestoreCreate, api.NodeRestoreCreateParams{SourceNodeID: restoreSource, TargetNodeID: restoreTarget, ServiceName: restoreService, Archive: restoreArchive, ContentSHA256: restoreHash}, "cli.confirm.node.restore.create", nil)
 		}})
 	restoreCreate.Flags().StringVar(&restoreSource, "source", "", "source node id")
 	restoreCreate.Flags().StringVar(&restoreTarget, "target", "", "target node id")
@@ -211,7 +212,7 @@ func (e *env) nodeCmd() *cobra.Command {
 			var r api.NodeRestoreListResult
 			return e.call(api.OpNodeRestoreList, api.Empty{}, &r, func() {
 				for _, j := range r.Jobs {
-					fmt.Fprintf(e.out, "%s  %s  %s -> %s  %s\n", j.ID, j.Phase, j.SourceNodeID, j.TargetNodeID, j.ServiceName)
+					e.say("cli.status.node.restore", map[string]string{"id": j.ID, "phase": j.Phase, "source": j.SourceNodeID, "target": j.TargetNodeID, "service": j.ServiceName})
 				}
 			})
 		}}
@@ -219,12 +220,12 @@ func (e *env) nodeCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.NodeRestoreJob
 			return e.call(api.OpNodeRestoreShow, api.NodeRestoreShowParams{ID: a[0]}, &r, func() {
-				fmt.Fprintf(e.out, "%s  %s  err=%s\n", r.ID, r.Phase, r.Error)
+				e.say("cli.status.node.job.err", map[string]string{"id": r.ID, "phase": r.Phase, "error": r.Error})
 			})
 		}}
 	restoreCancel := e.yesFlag(&cobra.Command{Use: "cancel ID", Short: "cancel a restore job (admin)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpNodeRestoreCancel, api.NodeRestoreCancelParams{ID: a[0]}, fmt.Sprintf("cancel restore %s?", a[0]))
+			return e.write(api.OpNodeRestoreCancel, api.NodeRestoreCancelParams{ID: a[0]}, "cli.confirm.node.restore.cancel", map[string]string{"id": a[0]})
 		}})
 	restore := group("restore", "cross-node service restore", restoreCreate, restoreList, restoreShow, restoreCancel)
 
@@ -241,7 +242,7 @@ func (e *env) nodeCmd() *cobra.Command {
 						fmt.Sprintf("%.0f/%.0f", s.NetRxBytesPerSec, s.NetTxBytesPerSec),
 					})
 				}
-				e.table("NODE\tCPU\tMEM\tNET_RX_TX_BPS", rows)
+				e.table("cli.table.node.telemetry", rows)
 			})
 		}}
 	var telSince int64
@@ -258,7 +259,7 @@ func (e *env) nodeCmd() *cobra.Command {
 						fmt.Sprintf("%.0f/%.0f", s.NetRxBytesPerSec, s.NetTxBytesPerSec),
 					})
 				}
-				e.table("TS\tCPU\tMEM_USED\tNET_RX_TX_BPS", rows)
+				e.table("cli.table.node.telemetry.history", rows)
 			})
 		}}
 	telSeries.Flags().Int64Var(&telSince, "since", 0, "unix timestamp lower bound")
@@ -271,7 +272,7 @@ func (e *env) nodeCmd() *cobra.Command {
 				for _, t := range r {
 					rows = append(rows, []string{t.NodeID, t.Month, fmt.Sprint(t.RxBytes), fmt.Sprint(t.TxBytes)})
 				}
-				e.table("NODE\tMONTH\tRX_BYTES\tTX_BYTES", rows)
+				e.table("cli.table.node.traffic", rows)
 			})
 		}}
 	telTraffic.Flags().StringVar(&telMonth, "month", "", "YYYY-MM month (default current UTC month)")

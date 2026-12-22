@@ -4,7 +4,7 @@
 
 ## 传输
 
-- 主机代理：Unix 流 socket（默认 `/run/airctl/api.sock`，`0660 root:<控制服务账号的主组>`；组在安装时按 `web.delegate_user` 的 gid 解析，账号不存在则安装失败），由 `airctld.socket` 激活，`airctld.service` 常驻（`Accept=no`，`Type=notify`）。只有 root（机器侧请求）与控制服务能连，其他用户得到 EACCES。
+- 主机代理：Unix 流 socket（默认 `/run/airctl/api.sock`，`0660 root:<控制服务账号的主组>`；组在安装时按 `web.delegate_user` 的 gid 解析，账号不存在则安装失败），由默认的 `airctld.socket` 激活，`airctld.service` 常驻（`Accept=no`，`Type=notify`；unit 名可被 `units.agent_socket` / `units.agent` 覆盖）。只有 root（机器侧请求）与控制服务能连，其他用户得到 EACCES。
 - 控制服务：`/run/airctl-ctl/ctl.sock`（`0666`，按对端 uid 识别账号）。CLI 默认连它；root 的主机代理操作（非 `identity.`/`policy.`/`audit.authz.`/`notify.`/`setting.`/`system.config.`）直连 api.sock。主机代理连不上时控制服务返回 `AIR-UNAVAILABLE`（HTTP 503）。
 - 远程 CLI 入口在控制服务（`remote_cli` 段：监听地址、入口证书包 `root:<控制服务组> 0640`、会话有效期；准入是双向 TLS）。
 - 身份：两个进程都对每条连接取 `SO_PEERCRED`（uid、gid、pid）。控制服务按 uid 认出账号；主机代理只认本机 root 与控制服务（内部通道），账号请求的身份与授权结果由控制服务带来（`acting`）。请求里**没有**身份、根目录、确认字段。
@@ -16,18 +16,20 @@
 // 请求
 {"id":"c1","op":"service.install","params":{"name":"demo"}}
 // 响应
-{"id":"c1","ok":true,"result":{}}
-{"id":"c1","ok":false,"error":{"code":"AIR-DENIED","message":"…"}}
+{"id":"c1","ok":true,"result":{"op_id":"op-1","text":{"key":"result.service.lifecycle","args":{"verb":"start","name":"demo","phase":"running"}}}}
+{"id":"c1","ok":false,"error":{"code":"AIR-UNAVAILABLE","text":{"key":"err.detail.node.offline","args":{"node":"edge-1"}}}}
 // 流式（system.events follow=true）：多条 ok 响应带 "more":true，最后一条 "more":false
 ```
 
 - 控制服务的成功响应带 `"authz_revision"`：读和流式消息是授权判断所用的授权版本号，写是处理完成后的版本号（不旧于这次写自己的变更）；错误响应和主机代理自己的响应不带。流在调用方失去权限后以 `AIR-DENIED` 结束。
-- HTTP 入口（`/api/...`）的每个应答，成功或错误，都是信封 `{"result": …, "authz_revision": n}` 或 `{"error": {"code", "message", "request_id"}, "authz_revision": n}`（`code` 是稳定的错误码 `AIR-*`，客户端按它分支，`message` 只给人看、不带代码前缀；内部错误的 message 不含细节）；`n` 是应答时的当前授权版本号（读不到为 0），客户端见它增长就重新取 `access.capabilities`。令牌无效（过期、登出、会话被撤销）一律 401。
-- 网页会话通道：`GET /api/session/channel` 升级为 WebSocket（RFC 6455，`Sec-WebSocket-Protocol: airctl.session` 必须提供，服务端回同一个），承载会话 op（目前只有 `service.ext.docker.exec`），与 CLI 连接是同一个会话：同一套授权（管理员、critical）、同一份审计（intent 打开、result 关闭）、同一种帧。升级之前：`Origin` 必须是 `https://<请求的 Host>`（否则 403 `AIR-DENIED`），登录凭据是会话 cookie（或 `Authorization: Bearer`，否则 401），握手不合规 400 `AIR-INVALID`，都是 JSON 信封。升级之后每条文本消息是一帧 JSON：客户端第一条是会话请求 `{"id","op","params","confirm","contract"}`（浏览器的 WebSocket 不能带头，确认与契约指纹放在消息里，规则同 `X-AirCreach-Confirm`/`X-AirCreach-Contract`），10 秒内不到则关闭 1008；之后是 `session.input` 帧（与 CLI 相同，`rows`/`cols` 同时给出即改终端大小）；服务端每条响应一条消息（`api.Response`：`{"id","ok","result","more","error":{"code","message"},"request_id","authz_revision"}`），最后一条 `"more":false` 之后以 1000 关闭。第一条消息不是会话 op、或带 `token`/`via`/`acting` → `AIR-INVALID` 后 1000；第一条就是 `session.input` → 分派器按会话外拒绝（`AIR-DENIED`，`outside-session`，审计 deny）。会话归属于这条连接：没有可以从别的连接接上的会话 id，别的连接（任何账号）发的 `session.input` 都在会话之外。每条输入帧与每 25 秒一次的保活（服务端发 ping）都重新核对登录凭据，失效（过期、登出、撤销）即以 1008 关闭，会话按 `client` 结束。限制：客户端单条消息（含分片重组）≤ 64 KiB（超过 1009），只收文本消息（二进制 1003，非 UTF-8 1007，协议错误 1002）；服务端单条消息写不出去超过 10 秒（控制台不读）即断开，会话按 `client` 结束；输入不排队（控制台发得比会话转发快时由它自己的连接限速）；空闲 30 分钟、最长 8 小时由会话本身限定（`idle`/`limit`）。关闭原因是消息目录键：`reason.session.open_timeout`、`reason.session.signed_out`、`reason.session.protocol`、`reason.session.binary`、`reason.session.not_utf8`、`reason.session.too_big`。契约常量 `SessionChannelPath`、`SessionProtocol` 给出路径与子协议。
+- HTTP 入口（`/api/...`）的每个应答，成功或错误，都是信封 `{"result": …, "authz_revision": n}` 或 `{"error": {"code", "text", "request_id"}, "authz_revision": n}`（`code` 是稳定的错误码 `AIR-*`，客户端按它分支；`text` 是 `{key, args}`，`key` 为目录的 `err.detail.*`，读者按自己的语言渲染；`AIR-INTERNAL` 的 `text` 是 `err.detail.internal`，诊断句留在日志与审计）；`n` 是应答时的当前授权版本号（读不到为 0），客户端见它增长就重新取 `access.capabilities`。令牌无效（过期、登出、会话被撤销）一律 401。
+- 网页会话通道：`GET /api/session/channel` 升级为 WebSocket（RFC 6455，`Sec-WebSocket-Protocol: airctl.session` 必须提供，服务端回同一个），承载会话 op（目前只有 `service.ext.docker.exec`），与 CLI 连接是同一个会话：同一套授权（管理员、critical）、同一份审计（intent 打开、result 关闭）、同一种帧。升级之前：`Origin` 必须是 `https://<请求的 Host>`（否则 403 `AIR-DENIED`），登录凭据是会话 cookie，或 `Authorization: Bearer` 提交的控制台会话令牌或 `actl_` 作用域 API 令牌（否则 401），握手不合规 400 `AIR-INVALID`，都是 JSON 信封。升级之后每条文本消息是一帧 JSON：客户端第一条是会话请求 `{"id","op","params","confirm","contract"}`（浏览器的 WebSocket 不能带头，确认与契约指纹放在消息里，规则同 `X-AirCreach-Confirm`/`X-AirCreach-Contract`），10 秒内不到则关闭 1008；之后是 `session.input` 帧（与 CLI 相同，`rows`/`cols` 同时给出即改终端大小）；服务端每条响应一条消息（`api.Response`：`{"id","ok","result","more","error":{"code","text"},"request_id","authz_revision"}`），最后一条 `"more":false` 之后以 1000 关闭。第一条消息不是会话 op、或带 `token`/`via`/`acting` → `AIR-INVALID` 后 1000；第一条就是 `session.input` → 分派器按会话外拒绝（`AIR-DENIED`，`outside-session`，审计 deny）。会话归属于这条连接：没有可以从别的连接接上的会话 id，别的连接（任何账号）发的 `session.input` 都在会话之外。每条输入帧与每 25 秒一次的保活（服务端发 ping）都重新核对登录凭据，失效（过期、登出、撤销）即以 1008 关闭，会话按 `client` 结束。限制：客户端单条消息（含分片重组）≤ 64 KiB（超过 1009），只收文本消息（二进制 1003，非 UTF-8 1007，协议错误 1002）；服务端单条消息写不出去超过 10 秒（控制台不读）即断开，会话按 `client` 结束；输入不排队（控制台发得比会话转发快时由它自己的连接限速）；空闲 30 分钟、最长 8 小时由会话本身限定（`idle`/`limit`）。关闭原因是消息目录键：`reason.session.open_timeout`、`reason.session.signed_out`、`reason.session.protocol`、`reason.session.binary`、`reason.session.not_utf8`、`reason.session.too_big`。契约常量 `SessionChannelPath`、`SessionProtocol` 给出路径与子协议。
 - 推送：`GET /api/events` 是合并事件流（`system.events` follow，与 `airctl events --follow` 同一条流、同样授权与审计）的 server-sent events：每个事件一条消息，`id` 为事件 seq、`data` 为 `api.Event` 的 JSON；EventSource 不能带头，契约指纹放查询参数 `?contract=`；断线重连带 `Last-Event-ID`（或 `?since=`）从该 seq 之后续传（最多 1000 条，丢得更多的页面自行重读），不带则从下一个新事件开始；空闲时每 25 秒一行注释保活；流打开之前的拒绝照常回 JSON 信封。服务的运行态变化是事件 `service.phase_changed`（data `{"phase","previous"}`），漂移是 `service.drifted`/`service.converged`。
-- `/api/` 之外的 GET/HEAD 是网页控制台本身（`modules.md` §7.10）：存在的产物文件照原样提供，浏览器要页面的路径得到 `index.html`，其余 404。
-- 契约：`GET /api/contract`（无需登录）应答 `{"fingerprint", "contract"}`（信封的 `authz_revision` 固定为 0），按指纹可缓存：`ETag` 就是带引号的指纹、`Cache-Control: no-cache`，带 `If-None-Match` 且相同时 304、无正文（浏览器默认的 fetch 就会自己复用缓存）；`contract` 是 `tools/apigen` 从代码生成的 `internal/contract/contract.json`（全部 op 的类别、效果、确认档、资源、是否流式/敏感、参数与结果结构，错误码、原因词、设置项），`fingerprint` 是它的 sha256（十六进制；内容哈希，不是版本号）。已登录账号经网页的每个请求（会话 cookie）必须带头 `X-AirCreach-Contract: <指纹>`，缺少或不同 → 409 `AIR-CONTRACT`（专用错误码，在解析参数之前判定，审计为 `invalid`）；登录、登出、OIDC 端点与 Bearer 令牌、CLI 不带。每个 op 的结果必须是操作表声明的结果类型（流式 op 的每条消息同样），不符是 `AIR-INTERNAL`。
-- 可预览的写（`access.role.edit/reset/rollback`、`identity.account.role.add/remove`）接受 `"dry_run": true`：照常检查，返回同样的结果（`dry_run: true`），但什么都不写，审计 result 的 outcome 为 `dry-run`。`access.explain` 的 `decision` 带 `reason_code`（固定词）、`roles`（所持角色版本）与 `authz_revision`；`audit.authz.list` 的记录同样带这三项。结果里的 `change` 是 `{added, removed, admin, accounts}`：`added`/`removed` 是按选择器分组的规则，`accounts` 是受影响的账号数。
+- 控制面 HTTP：`POST /api/op/{op}`、`GET /api/session`、`GET /api/events` 与会话通道接受 `airctl_session` cookie，或 `Authorization: Bearer` 提交的控制台会话令牌或 `actl_` 作用域 API 令牌。业务 SSO 会话 cookie 为 `airctl_sso_session`。OIDC 访问令牌用于 `/sso/oidc/userinfo`。
+- `/sso/*` 是业务单点登录与 OIDC HTTP。其余非 `/api/` 的 GET/HEAD 是网页控制台本身（`modules.md` §7.10）：存在的产物文件照原样提供，浏览器要页面的路径得到 `index.html`，其余 404。
+- 契约：`GET /api/contract`（无需登录）应答 `{"fingerprint", "contract"}`（信封的 `authz_revision` 固定为 0），按指纹可缓存：`ETag` 就是带引号的指纹、`Cache-Control: no-cache`，带 `If-None-Match` 且相同时 304、无正文（浏览器默认的 fetch 就会自己复用缓存）；`contract` 是 `tools/apigen` 从代码生成的 `internal/contract/contract.json`（全部 op 的类别、效果、确认档、资源、是否流式/敏感、参数与结果结构，错误码、原因词、设置项），`fingerprint` 是它的 sha256（十六进制；内容哈希，不是版本号）。已登录账号经网页的每个请求（会话 cookie）必须带头 `X-AirCreach-Contract: <指纹>`，缺少或不同 → 409 `AIR-CONTRACT`（专用错误码，在解析参数之前判定，审计为 `invalid`）；登录、登出、以 `Authorization: Bearer` 提交的请求与 CLI 不带。每个 op 的结果必须是操作表声明的结果类型（流式 op 的每条消息同样），不符是 `AIR-INTERNAL`。
+- 可预览的写（`access.role.edit/reset/rollback`、`identity.account.role.add/remove`）接受 `"dry_run": true`：照常检查，返回同样的结果（`dry_run: true`），但什么都不写，审计 result 的 outcome 为 `dry-run`。`access.explain` 的 `decision` 带 `reason_code`（固定词）、`roles`（所持角色版本）与 `authz_revision`；解释结果不含给人看的英文 `detail`，读者按 `reason_code` 渲染目录 `reason.<code>`。`audit.authz.list` 的记录同样带这三项。结果里的 `change` 是 `{added, removed, admin, accounts}`：`added`/`removed` 是按选择器分组的规则，`accounts` 是受影响的账号数。
+- 给人看的状态原因是 `api.Text`（`{key, args}`），读者按自己的语言渲染：`Support.reason`、`ServiceInfo.reason`、`RuntimeStatus.reason`、`RuntimeStatus.unsupported` 的值、`CandidateRuntime.error`、`ServiceObservation.reason` / `error`、`StateObjectResult.reason`、`Collected.error`。空键表示没有这句话。
 
 - `params` 按 Go 类型严格解码：未知字段、缺必填字段、类型不符 → `AIR-INVALID`。
 - 请求没有协议版本字段；客户端与主机代理是同一个二进制的两端（`/usr/local/bin/airctl`）。
@@ -38,7 +40,7 @@
 
 | 类别 | 判定 |
 |---|---|
-| `entry` | 入口在认出账号之前的表单（登录、登出、OIDC 发现/JWKS/令牌端点），匿名也可以 |
+| `entry` | 入口在认出账号之前的表单（登录、登出），匿名也可以 |
 | `self` | 只作用于调用者自己的操作；任何已登录账号都可以（包括没有角色的账号），永远不能放进角色 |
 | `role-read` | 持有任一角色的账号；结果按资源可见范围裁剪（自己的 / 公开的），admin 全部可见 |
 | `admin-only` | 主体的角色里有内置 `admin`（本机 root 固定为 `admin`） |
@@ -120,6 +122,9 @@
 | `access.capabilities` | self |  | `{}` |
 | `access.check` | self |  | `{items}` |
 | `access.explain` | self |  | `{account, op, resource}` |
+| `access.grant.create` | admin-only | 写 | `{account, source, rules, not_before, not_after, dry_run}` |
+| `access.grant.list` | admin-only |  | `{account}` |
+| `access.grant.revoke` | admin-only | 写 | `{id, dry_run}` |
 | `access.role.create` | admin-only | 写 | `{name, note, rules}` |
 | `access.role.delete` | admin-only | 写 | `{name}` |
 | `access.role.edit` | admin-only | 写 | `{name, expect_version, rules, dry_run}` |
@@ -408,15 +413,17 @@
 
 #### 控制面 API 令牌（`identity.token.*`）
 
-- `identity.token.create` `{name, ops, nodes, services, expires_in_seconds}`：为当前已登录账号签发受限范围的 API 令牌，明文令牌仅在创建响应中返回一次，服务端仅存 SHA-256 摘要；支持按操作模式（`ops`）、目标节点（`nodes`）与服务范围（`services`）收敛权限。
+- `identity.token.create` `{name, ops, nodes, services, expires_in_seconds}`：为当前已登录账号签发受限范围的 API 令牌。明文以 `actl_` 开头，仅在创建响应中返回一次，服务端仅存 SHA-256 摘要。调用 `/api/op/*` 时以 `Authorization: Bearer` 提交该令牌。支持按操作模式（`ops`）、目标节点（`nodes`）与服务范围（`services`）收敛权限。
 - `identity.token.list` `{account?}`：列出令牌元数据与最近使用时间（查看他人令牌需管理员权限）。
 - `identity.token.revoke` `{id}`：立即吊销指定令牌，后续请求返回 401。
 
 #### 业务域单点登录与 OIDC（`sso.*`）
 
-控制面提供与控制台账号体系完全隔离的业务域身份认证（`sso_accounts`、`sso_sessions`、`sso_oidc_*`），仅管理员可管理：
+控制面提供与控制台账号体系分域的业务身份认证（`sso_accounts`、`sso_sessions`、`sso_oidc_*`），仅管理员可管理：
 - 账号与会话：`sso.account.create`/`list`/`delete`、`sso.account.groups.set`、`sso.session.list`/`revoke`；
 - 前向认证签名密钥与 OIDC 客户端：`sso.key.rotate` 轮换 Ed25519 票据签名密钥；`sso.oidc.client.create`/`list`/`delete` 与 `sso.oidc.key.list`/`rotate` 管理 OIDC 依赖方与签名密钥（支持 `EdDSA`/`ES256`/`RS256`）。
+- 业务 HTTP：`/sso/login`、`/sso/logout`、`/sso/ticket`、`/sso/forward-auth`，会话 cookie 为 `airctl_sso_session`。
+- OIDC HTTP：`/sso/oidc/.well-known/openid-configuration`、`/sso/oidc/jwks`、`/sso/oidc/authorize`、`/sso/oidc/token`、`/sso/oidc/userinfo`。授权码流程要求 PKCE S256。未持有 `airctl_sso_session` 的授权请求转到 `/sso/login?rd=`。OIDC 访问令牌以 `Authorization: Bearer` 提交给 `/sso/oidc/userinfo`，返回 `sub`、`preferred_username`、`name`、`email` 与 `groups`。`/api/op/*` 接受控制台会话令牌或 `actl_` 作用域 API 令牌。issuer 取控制服务配置 `oidc_issuer`；该值为空时 OIDC 提供方关闭。
 
 #### 节点实时遥测与月度流量（`node.telemetry.*`）
 

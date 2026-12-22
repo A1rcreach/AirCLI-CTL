@@ -21,7 +21,7 @@ import (
 func issueHubServerCert(rnd interface{ Read([]byte) (int, error) }, caPriv ed25519.PrivateKey, caPEM string, now int64) (certPEM, keyPEM string, err error) {
 	block, _ := pem.Decode([]byte(caPEM))
 	if block == nil {
-		return "", "", fault.New(fault.Internal, "bad ca pem")
+		return "", "", fault.User(fault.Internal, "err.detail.node.bad_ca_pem", nil, "bad ca pem")
 	}
 	caCert, err := x509.ParseCertificate(block.Bytes)
 	if err != nil {
@@ -65,10 +65,10 @@ type EnrollDialer func(ctx context.Context, hubEndpoint, caFingerprint string, p
 func (m *Module) enroll(c *module.Call) (any, error) {
 	p := c.Params.(*api.NodeEnrollParams)
 	if p.HubEndpoint == "" || p.Token == "" || p.Name == "" || p.CAFingerprint == "" {
-		return nil, fault.New(fault.Invalid, "hub_endpoint, ca_fingerprint, token and name required")
+		return nil, fault.User(fault.Invalid, "err.detail.node.hub_endpoint_ca_fingerprint_token_name", nil, "hub_endpoint, ca_fingerprint, token and name required")
 	}
 	if m.EnrollDial == nil {
-		return nil, fault.New(fault.Internal, "enroll dialer not configured")
+		return nil, fault.User(fault.Internal, "err.detail.node.enroll_dialer_not_configured", nil, "enroll dialer not configured")
 	}
 	if err := m.Store.Read(c.Ctx, func(r Repo) error {
 		st, err := m.hubGet(r)
@@ -76,7 +76,7 @@ func (m *Module) enroll(c *module.Call) (any, error) {
 			return err
 		}
 		if st.Mode == dn.HubOn {
-			return fault.New(fault.Conflict, "local hub is enabled; disable hub before enrolling to a remote hub")
+			return fault.User(fault.Conflict, "err.detail.node.local_hub_enabled_disable_hub_enrolling", nil, "local hub is enabled; disable hub before enrolling to a remote hub")
 		}
 		return nil
 	}); err != nil {

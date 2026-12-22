@@ -17,7 +17,7 @@ func (m *Module) userCreate(c *module.Call) (any, error) {
 		kind = validate.KindHuman
 	}
 	if !validate.UserKind(kind) {
-		return nil, fault.New(fault.Invalid, "kind must be human, bot or system")
+		return nil, fault.User(fault.Invalid, "err.detail.identity.kind_human_bot_system", nil, "kind must be human, bot or system")
 	}
 	if err := validate.UserName(p.Name, "user"); err != nil {
 		return nil, err
@@ -27,17 +27,17 @@ func (m *Module) userCreate(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if validate.ReservedUsers[p.Name] || validate.PrivilegedGroups[p.Name] || p.Name == h.OpsUser {
-		return nil, fault.New(fault.Denied, "user name %s is reserved", p.Name)
+		return nil, fault.User(fault.Denied, "err.detail.identity.user_name_is_reserved", map[string]string{"name": fmt.Sprint(p.Name)}, "user name %s is reserved", p.Name)
 	}
 	f, err := m.facts(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
 	if _, ok := f.users[p.Name]; ok {
-		return nil, fault.New(fault.Conflict, "user %s already exists", p.Name)
+		return nil, fault.User(fault.Conflict, "err.detail.identity.user_already_exists", map[string]string{"user": fmt.Sprint(p.Name)}, "user %s already exists", p.Name)
 	}
 	if _, ok := f.groups[p.Name]; ok {
-		return nil, fault.New(fault.Conflict, "a group named %s already exists", p.Name)
+		return nil, fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "group", "name": fmt.Sprint(p.Name)}, "a group named %s already exists", p.Name)
 	}
 	ch := change{Put: &port.HostAccount{Name: p.Name, Kind: kind, CreatedAt: m.Env.Now().Unix()}, Event: api.EventHostUserCreated, Subject: p.Name, Data: kind}
 	var steps []api.Step
@@ -62,9 +62,9 @@ func (m *Module) userCreate(c *module.Call) (any, error) {
 		}
 	}
 	if kind == validate.KindSystem {
-		return result(st, fmt.Sprintf("service account %s created (uid %s, group %s, no login)", p.Name, uid, p.Name)), nil
+		return result(st, api.Result("result.account.service_created", "name", p.Name, "uid", uid, "group", p.Name)), nil
 	}
-	return result(st, fmt.Sprintf("%s user %s created (uid %s, password locked; add a key with sshkey add)", kind, p.Name, uid)), nil
+	return result(st, api.Result("result.account.user_created", "kind", kind, "name", p.Name, "uid", uid)), nil
 }
 
 func (m *Module) userDelete(c *module.Call) (any, error) {
@@ -77,13 +77,13 @@ func (m *Module) userDelete(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if f.isMember(validate.SudoGroup, name) {
-		return nil, fault.New(fault.Conflict, "user %s has sudo; revoke it first", name)
+		return nil, fault.User(fault.Conflict, "err.detail.identity.user_has_sudo_revoke_it_first", map[string]string{"user": fmt.Sprint(name)}, "user %s has sudo; revoke it first", name)
 	}
 	st, err := m.commit(c, change{Delete: name, Event: api.EventHostUserDeleted, Subject: name}, name, step(api.IntentHostUserRemove, name, nil))
 	if err != nil {
 		return nil, err
 	}
-	return result(st, "user "+name+" and home deleted"), nil
+	return result(st, api.Result("result.account.user_deleted", "name", name)), nil
 }
 
 func (m *Module) userShell(which api.Op) module.Handler {
@@ -102,13 +102,13 @@ func (m *Module) userShell(which api.Op) module.Handler {
 			want, ev, word = validate.NoLoginShell, api.EventHostUserDisabled, "disabled"
 		}
 		if u.Shell == want {
-			return api.OpResult{Message: "user " + name + " already " + word}, nil
+			return api.OpResult{Text: api.Result("result.account.already", "name", name, "state", word)}, nil
 		}
 		st, err := m.commit(c, change{Event: ev, Subject: name, Data: want}, name, step(api.IntentHostUserEnsure, name, api.HostUser{Kind: rec.Kind, Shell: want}))
 		if err != nil {
 			return nil, err
 		}
-		return result(st, "user "+name+" shell set to "+want), nil
+		return result(st, api.Result("result.account.shell", "name", name, "shell", want)), nil
 	}
 }
 
@@ -129,7 +129,7 @@ func (m *Module) grantSudo(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return result(st, "sudo granted to "+name+" (sudo group + sudoers drop-in)"), nil
+	return result(st, api.Result("result.account.sudo_granted", "name", name)), nil
 }
 
 func (m *Module) revokeSudo(c *module.Call) (any, error) {
@@ -150,7 +150,7 @@ func (m *Module) revokeSudo(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return result(st, "sudo revoked from "+name), nil
+	return result(st, api.Result("result.account.sudo_revoked", "name", name)), nil
 }
 
 func (m *Module) groupCreate(c *module.Call) (any, error) {
@@ -163,20 +163,20 @@ func (m *Module) groupCreate(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if validate.PrivilegedGroups[name] || validate.ReservedUsers[name] || name == h.OpsGroup {
-		return nil, fault.New(fault.Denied, "group name %s is reserved", name)
+		return nil, fault.User(fault.Denied, "err.detail.identity.group_name_is_reserved", map[string]string{"name": fmt.Sprint(name)}, "group name %s is reserved", name)
 	}
 	f, err := m.facts(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
 	if _, ok := f.groups[name]; ok {
-		return nil, fault.New(fault.Conflict, "group %s already exists", name)
+		return nil, fault.User(fault.Conflict, "err.detail.identity.group_already_exists", map[string]string{"group": fmt.Sprint(name)}, "group %s already exists", name)
 	}
 	st, err := m.commit(c, change{AddGroup: name, Event: api.EventGroupCreated, Subject: name}, name, step(api.IntentHostGroupEnsure, name, nil))
 	if err != nil {
 		return nil, err
 	}
-	return result(st, "group "+name+" created"), nil
+	return result(st, api.Result("result.account.group_created", "name", name)), nil
 }
 
 func (m *Module) groupDelete(c *module.Call) (any, error) {
@@ -190,18 +190,18 @@ func (m *Module) groupDelete(c *module.Call) (any, error) {
 	}
 	g, ok := f.groups[name]
 	if !ok {
-		return nil, fault.New(fault.NotFound, "group %s does not exist", name)
+		return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "group", "name": fmt.Sprint(name)}, "group %s does not exist", name)
 	}
 	for _, u := range f.all.Users {
 		if u.GID == g.GID {
-			return nil, fault.New(fault.Conflict, "group %s is the primary group of %s", name, u.Name)
+			return nil, fault.User(fault.Conflict, "err.detail.identity.group_is_the_primary_group_of", map[string]string{"group": fmt.Sprint(name), "value": fmt.Sprint(u.Name)}, "group %s is the primary group of %s", name, u.Name)
 		}
 	}
 	st, err := m.commit(c, change{RemoveGroup: name, Event: api.EventGroupDeleted, Subject: name}, name, step(api.IntentHostGroupRemove, name, nil))
 	if err != nil {
 		return nil, err
 	}
-	return result(st, "group "+name+" deleted"), nil
+	return result(st, api.Result("result.account.group_deleted", "name", name)), nil
 }
 
 func (m *Module) member(which api.Op) module.Handler {
@@ -219,18 +219,18 @@ func (m *Module) member(which api.Op) module.Handler {
 		}
 		u, ok := f.users[p.User]
 		if !ok {
-			return nil, fault.New(fault.NotFound, "user %s does not exist", p.User)
+			return nil, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "user", "name": fmt.Sprint(p.User)}, "user %s does not exist", p.User)
 		}
 		h, err := m.Machine.Host(c.Ctx)
 		if err != nil {
 			return nil, err
 		}
 		if u.UID < 1000 && p.User != h.OpsUser {
-			return nil, fault.New(fault.Denied, "user %s is a system account", p.User)
+			return nil, fault.User(fault.Denied, "err.detail.identity.user_is_a_system_account", map[string]string{"user": fmt.Sprint(p.User)}, "user %s is a system account", p.User)
 		}
 		add := which == api.OpGroupMemberAdd
 		if f.isMember(p.Group, p.User) == add {
-			return api.OpResult{Message: "no change"}, nil
+			return api.OpResult{Text: api.Result("result.common.no_change")}, nil
 		}
 		ev := api.EventGroupMemberAdded
 		if !add {
@@ -241,6 +241,6 @@ func (m *Module) member(which api.Op) module.Handler {
 		if err != nil {
 			return nil, err
 		}
-		return result(st, fmt.Sprintf("%s: %s %s", which, p.Group, p.User)), nil
+		return result(st, api.Result("result.account.group_member", "op", string(which), "group", p.Group, "user", p.User)), nil
 	}
 }

@@ -69,9 +69,9 @@ type Input struct {
 }
 
 // MessagePrefixes are the catalog keys the backend's texts use: titles
-// and bodies of notifications, the reasons of decisions and the steps of
-// their traces.
-var MessagePrefixes = []string{"notify.", "reason.", "trace."}
+// and bodies of notifications, the reasons of decisions, the steps of
+// their traces, the details of API errors, and success receipts.
+var MessagePrefixes = []string{"notify.", "reason.", "trace.", "err.detail.", "result."}
 
 // Message is one catalog text the backend's texts (api.Text, reason
 // codes) name: its key, its placeholders and its text in every locale.

@@ -55,3 +55,71 @@ func TestRootsTableFlags(t *testing.T) {
 		}
 	}
 }
+
+func TestServiceStatusAndShowListeningPorts(t *testing.T) {
+	var out bytes.Buffer
+	e := &env{out: &out, cat: i18n.For("en")}
+	// Declared ports empty, actual listening ports non-empty.
+	e.renderServiceStatus(api.ServiceInfo{
+		Name:           "api",
+		Origin:         "registered",
+		Ref:            api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "api", ID: strings.Repeat("b", 64)}},
+		ListeningPorts: []int{8080, 9090},
+	})
+	got := out.String()
+	if !strings.Contains(got, "listening_ports: [8080 9090]") {
+		t.Fatalf("service status missing listening_ports:\n%s", got)
+	}
+
+	out.Reset()
+	e.renderServiceStatus(api.ServiceInfo{
+		Name:           "api",
+		Origin:         "registered",
+		Ref:            api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "api", ID: strings.Repeat("b", 64)}},
+		Ports:          []int{80},
+		ListeningPorts: []int{8080},
+	})
+	got = out.String()
+	if !strings.Contains(got, "ports: [80]") || !strings.Contains(got, "listening_ports: [8080]") {
+		t.Fatalf("service status missing declared or listening ports:\n%s", got)
+	}
+
+	out.Reset()
+	e.renderServiceShow(api.ServiceShowResult{
+		Info: api.ServiceInfo{
+			Name:           "api",
+			Origin:         "registered",
+			Ref:            api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "api", ID: strings.Repeat("b", 64)}},
+			Revision:       3,
+			Ports:          []int{80},
+			ListeningPorts: []int{8080},
+		},
+		Plain: true,
+	})
+	got = out.String()
+	if !strings.Contains(got, "ports: [80]") || !strings.Contains(got, "listening_ports: [8080]") {
+		t.Fatalf("service show missing declared or listening ports:\n%s", got)
+	}
+
+	out.Reset()
+	e.renderServiceShow(api.ServiceShowResult{
+		Info: api.ServiceInfo{
+			Name:           "api",
+			Origin:         "registered",
+			Ref:            api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "api", ID: strings.Repeat("b", 64)}},
+			Revision:       3,
+			ListeningPorts: []int{8080},
+		},
+		Plain: true,
+	})
+	got = out.String()
+	hasDeclaredPortsLine := false
+	for _, line := range strings.Split(got, "\n") {
+		if strings.HasPrefix(line, "ports:") {
+			hasDeclaredPortsLine = true
+		}
+	}
+	if hasDeclaredPortsLine || !strings.Contains(got, "listening_ports: [8080]") {
+		t.Fatalf("service show (empty declared ports) mismatch:\n%s", got)
+	}
+}

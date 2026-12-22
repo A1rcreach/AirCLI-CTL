@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 func (e *env) renderServices(ss []api.ServiceInfo) {
@@ -98,9 +99,7 @@ func readSpec(file string) (api.ServiceSpec, error) {
 	if err != nil {
 		return s, err
 	}
-	dec := json.NewDecoder(strings.NewReader(string(b)))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&s); err != nil {
+	if err := jsonstrict.Decode(b, &s); err != nil {
 		return s, usagek("cli.usage.file_detail", map[string]string{"file": file})
 	}
 	return s, nil
@@ -271,18 +270,51 @@ func (e *env) serviceExport() *cobra.Command {
 		}}
 }
 
+func (e *env) renderServicePorts(s api.ServiceInfo) {
+	if len(s.Ports) > 0 || len(s.DependsOn) > 0 {
+		e.say("cli.status.service.ports", map[string]string{"ports": fmt.Sprint(s.Ports), "depends": strings.Join(s.DependsOn, ",")})
+	}
+	if len(s.ListeningPorts) > 0 {
+		e.say("cli.status.service.listening", map[string]string{"ports": fmt.Sprint(s.ListeningPorts)})
+	}
+}
+
+func (e *env) renderServiceShow(r api.ServiceShowResult) {
+	e.renderServices([]api.ServiceInfo{r.Info})
+	b, _ := json.MarshalIndent(r.Spec, "", "  ")
+	e.say("cli.status.service.show", map[string]string{"revision": strconv.FormatInt(r.Info.Revision, 10), "plain": strconv.FormatBool(r.Plain), "grants": strings.Join(r.Grants, ",")})
+	e.renderServicePorts(r.Info)
+	if r.Stale {
+		e.say("cli.status.service.stale", nil)
+	}
+	e.say("cli.status.service.contract", map[string]string{"text": string(b)})
+}
+
+func (e *env) renderServiceStatus(s api.ServiceInfo) {
+	e.renderServices([]api.ServiceInfo{s})
+	e.say("cli.status.service.target", map[string]string{"target": s.Target, "desired": desiredString(s.Desired)})
+	if s.Reason.Key != "" {
+		e.say("cli.status.service.reason", map[string]string{"reason": e.text(s.Reason)})
+	}
+	if s.Native != nil && s.Native.Systemd != nil {
+		e.say("cli.status.service.systemd", map[string]string{"restarts": strconv.FormatUint(uint64(s.Native.Systemd.NRestarts), 10), "state": s.Native.Systemd.UnitFileState})
+	}
+	if s.Native != nil && s.Native.Docker != nil {
+		d := s.Native.Docker
+		e.say("cli.status.service.docker", map[string]string{"image": d.Image, "restarts": strconv.Itoa(d.RestartCount), "policy": d.Restart, "code": strconv.Itoa(d.ExitCode), "oom": strconv.FormatBool(d.OOMKilled)})
+		for _, m := range d.Mounts {
+			e.say("cli.status.service.mount", map[string]string{"mount": mountString(m)})
+		}
+	}
+	e.renderServicePorts(s)
+}
+
 func (e *env) serviceShow() *cobra.Command {
 	return &cobra.Command{Use: "show NAME", Short: "contract, facts and drift summary", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
 			var r api.ServiceShowResult
 			return e.call(api.OpServiceShow, api.NameParams{Name: a[0]}, &r, func() {
-				e.renderServices([]api.ServiceInfo{r.Info})
-				b, _ := json.MarshalIndent(r.Spec, "", "  ")
-				e.say("cli.status.service.show", map[string]string{"revision": strconv.FormatInt(r.Info.Revision, 10), "plain": strconv.FormatBool(r.Plain), "grants": strings.Join(r.Grants, ",")})
-				if r.Stale {
-					e.say("cli.status.service.stale", nil)
-				}
-				e.say("cli.status.service.contract", map[string]string{"text": string(b)})
+				e.renderServiceShow(r)
 			})
 		}}
 }
@@ -342,24 +374,7 @@ func (e *env) serviceCmd() *cobra.Command {
 		RunE: func(_ *cobra.Command, a []string) error {
 			var s api.ServiceInfo
 			return e.call(api.OpServiceStatus, api.NameParams{Name: a[0]}, &s, func() {
-				e.renderServices([]api.ServiceInfo{s})
-				e.say("cli.status.service.target", map[string]string{"target": s.Target, "desired": desiredString(s.Desired)})
-				if s.Reason.Key != "" {
-					e.say("cli.status.service.reason", map[string]string{"reason": e.text(s.Reason)})
-				}
-				if s.Native != nil && s.Native.Systemd != nil {
-					e.say("cli.status.service.systemd", map[string]string{"restarts": strconv.FormatUint(uint64(s.Native.Systemd.NRestarts), 10), "state": s.Native.Systemd.UnitFileState})
-				}
-				if s.Native != nil && s.Native.Docker != nil {
-					d := s.Native.Docker
-					e.say("cli.status.service.docker", map[string]string{"image": d.Image, "restarts": strconv.Itoa(d.RestartCount), "policy": d.Restart, "code": strconv.Itoa(d.ExitCode), "oom": strconv.FormatBool(d.OOMKilled)})
-					for _, m := range d.Mounts {
-						e.say("cli.status.service.mount", map[string]string{"mount": mountString(m)})
-					}
-				}
-				if len(s.Ports) > 0 || len(s.DependsOn) > 0 {
-					e.say("cli.status.service.ports", map[string]string{"ports": fmt.Sprint(s.Ports), "depends": strings.Join(s.DependsOn, ",")})
-				}
+				e.renderServiceStatus(s)
 			})
 		}}
 	var lp api.ServiceLogsParams

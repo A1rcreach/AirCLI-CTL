@@ -547,6 +547,7 @@
  "cli.status.secret.version_line": "版本 {n}",
  "cli.status.service.contract": "契约：\n{text}",
  "cli.status.service.docker": "镜像：{image}  重启次数：{restarts}  重启策略：{policy}  退出码：{code}  内存不足被杀：{oom}",
+ "cli.status.service.listening": "实际监听端口：{ports}",
  "cli.status.service.logs.cut": "（已按大小上限截断）",
  "cli.status.service.mount": "挂载：{mount}",
  "cli.status.service.ports": "端口：{ports}  depends_on（不强制）：{depends}",

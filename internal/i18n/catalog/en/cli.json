@@ -547,6 +547,7 @@
  "cli.status.secret.version_line": "version {n}",
  "cli.status.service.contract": "contract:\n{text}",
  "cli.status.service.docker": "image: {image}  restarts: {restarts}  restart policy: {policy}  exit code: {code}  oom killed: {oom}",
+ "cli.status.service.listening": "listening_ports: {ports}",
  "cli.status.service.logs.cut": "(cut at the size limit)",
  "cli.status.service.mount": "mount: {mount}",
  "cli.status.service.ports": "ports: {ports}  depends_on (not enforced): {depends}",

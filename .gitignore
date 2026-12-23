@@ -5,3 +5,6 @@
 
 # accidental `go build ./cmd/airctl` output
 /airctl
+
+# IDE
+.idea/

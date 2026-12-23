@@ -2618,6 +2618,44 @@
     "ref": "OpResult"
    }
   },
+  "node.session.backup.grant": {
+   "mode": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeBackupGrantParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeBackupGrantResult"
+   }
+  },
+  "node.session.backup.report": {
+   "mode": "internal",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeBackupReportParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "node.session.heartbeat": {
    "mode": "internal",
    "effect": "write",
@@ -4625,26 +4663,6 @@
     "ref": "ServiceExportResult"
    }
   },
-  "service.ext.docker.backup.list": {
-   "mode": "authorized",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "node_local": true,
-   "resource": {
-    "kind": "service",
-    "field": "name"
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "ExtServiceParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "ExtBackupsResult"
-   }
-  },
   "service.ext.docker.compose.down": {
    "mode": "authorized",
    "effect": "write",
@@ -6384,11 +6402,11 @@
     "ref": "StateAuthKeysResult"
    }
   },
-  "state.backup.read": {
+  "state.backup.stream": {
    "mode": "internal",
    "effect": "read",
    "confirm": "none",
-   "stream": false,
+   "stream": true,
    "sensitive": false,
    "node_local": true,
    "resource": {
@@ -6397,71 +6415,11 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "StateBackupReadParams"
+    "ref": "StateBackupStreamParams"
    },
    "result": {
     "kind": "ref",
-    "ref": "StateBackupReadResult"
-   }
-  },
-  "state.backup.remove": {
-   "mode": "internal",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "node_local": true,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "StateBackupRemoveParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
-   }
-  },
-  "state.backup.stage": {
-   "mode": "internal",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "node_local": true,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "StateBackupStageParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
-   }
-  },
-  "state.backup.stage.chunk": {
-   "mode": "internal",
-   "effect": "read",
-   "confirm": "none",
-   "stream": false,
-   "sensitive": false,
-   "node_local": true,
-   "resource": {
-    "kind": "system",
-    "field": ""
-   },
-   "params": {
-    "kind": "ref",
-    "ref": "StateBackupStageChunkParams"
-   },
-   "result": {
-    "kind": "ref",
-    "ref": "OpResult"
+    "ref": "StateBackupStreamFrame"
    }
   },
   "state.candidates": {
@@ -6702,6 +6660,26 @@
    "result": {
     "kind": "ref",
     "ref": "ProcessSnapshot"
+   }
+  },
+  "state.restore.stream": {
+   "mode": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": true,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "StateRestoreStreamParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "StateRestoreStreamResult"
    }
   },
   "state.roots": {
@@ -7446,14 +7424,6 @@
      "required": true
     }
    ]
-  },
-  {
-   "op": "service.ext.docker.backup.list",
-   "runtime": "docker",
-   "name": "backup.list",
-   "scope": "service",
-   "effect": "read",
-   "params": []
   },
   {
    "op": "service.ext.docker.compose.down",
@@ -9318,53 +9288,6 @@
     "name": "disabled",
     "type": {
      "kind": "boolean"
-    },
-    "optional": false
-   }
-  ],
-  "BackupArchive": [
-   {
-    "name": "archive",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "size",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "created_at",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "container",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "image",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "mounts",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
     },
     "optional": false
    }
@@ -12635,6 +12558,88 @@
     "optional": false
    }
   ],
+  "DockerCreate": [
+   {
+    "name": "container",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "image",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "command",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "env",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "user",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "ports",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DockerPortSpec"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "mounts",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "DockerMountSpec"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "restart",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "labels",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   }
+  ],
   "DockerImage": [
    {
     "name": "id",
@@ -13652,19 +13657,6 @@
     "name": "result",
     "type": {
      "kind": "unknown"
-    },
-    "optional": false
-   }
-  ],
-  "ExtBackupsResult": [
-   {
-    "name": "archives",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "BackupArchive"
-     }
     },
     "optional": false
    }
@@ -16467,6 +16459,271 @@
      "kind": "string"
     },
     "optional": false
+   }
+  ],
+  "NodeBackupGrantParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "run_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeBackupGrantResult": [
+   {
+    "name": "run_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "snapshot_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "policy_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "source_kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "source_spec_json",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "transfer_mode",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "installation_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "object_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "manifest_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "prev_manifest_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ciphertext_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "target_key_base64",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target_kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "target_config_json",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "target_network_scope",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "target_conditional_create",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "target_retention_lock_json",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "target_secret_base64",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "NodeBackupReportParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "run_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "phase",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "relay_token",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "snapshot_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "object_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "manifest_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "header_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "payload_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "manifest_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "prev_manifest_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "ciphertext_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "ciphertext_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "error_code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "error_detail",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    }
   ],
   "NodeDescribeAsk": [
@@ -22893,6 +23150,13 @@
     "optional": false
    },
    {
+    "name": "policy_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
     "name": "mounts",
     "type": {
      "kind": "array",
@@ -22900,7 +23164,7 @@
       "kind": "string"
      }
     },
-    "optional": true
+    "optional": false
    }
   ],
   "ServiceCollectConfig": [
@@ -23711,7 +23975,7 @@
     "optional": false
    },
    {
-    "name": "archive",
+    "name": "snapshot_id",
     "type": {
      "kind": "string"
     },
@@ -23725,7 +23989,7 @@
       "kind": "string"
      }
     },
-    "optional": true
+    "optional": false
    },
    {
     "name": "remaps",
@@ -23736,7 +24000,7 @@
       "ref": "NodeRestoreRemap"
      }
     },
-    "optional": true
+    "optional": false
    }
   ],
   "ServiceRoot": [
@@ -24751,147 +25015,63 @@
     "optional": false
    }
   ],
-  "StateBackupReadParams": [
-   {
-    "name": "service",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "archive",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "offset",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "limit",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   }
-  ],
-  "StateBackupReadResult": [
+  "StateBackupStreamFrame": [
    {
     "name": "data",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "size",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "offset",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   }
-  ],
-  "StateBackupRemoveParams": [
-   {
-    "name": "service",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "archive",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   }
-  ],
-  "StateBackupStageChunkParams": [
-   {
-    "name": "service",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "archive",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "index",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "total",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "data",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "content_sha256",
     "type": {
      "kind": "string"
     },
     "optional": true
    },
    {
-    "name": "remaps_json",
+    "name": "bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "sha256",
     "type": {
      "kind": "string"
     },
     "optional": true
    }
   ],
-  "StateBackupStageParams": [
+  "StateBackupStreamParams": [
    {
-    "name": "service",
+    "name": "source_kind",
     "type": {
      "kind": "string"
     },
     "optional": false
    },
    {
-    "name": "archive",
+    "name": "service_name",
     "type": {
      "kind": "string"
     },
-    "optional": false
+    "optional": true
    },
    {
-    "name": "data",
+    "name": "mounts",
     "type": {
-     "kind": "string"
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
     },
-    "optional": false
+    "optional": true
+   },
+   {
+    "name": "paths",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
    }
   ],
   "StateCollectParams": [
@@ -25115,6 +25295,56 @@
      "elem": {
       "kind": "string"
      }
+    },
+    "optional": true
+   }
+  ],
+  "StateRestoreStreamParams": [
+   {
+    "name": "source_kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "service_name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "mounts",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "create",
+    "type": {
+     "kind": "ref",
+     "ref": "DockerCreate"
+    },
+    "optional": true
+   }
+  ],
+  "StateRestoreStreamResult": [
+   {
+    "name": "bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "new_container_id",
+    "type": {
+     "kind": "string"
     },
     "optional": true
    }
@@ -28366,23 +28596,6 @@
    }
   },
   {
-   "key": "err.detail.docker.archive_of_service_exists",
-   "params": [
-    {
-     "name": "archive",
-     "kind": "text"
-    },
-    {
-     "name": "service",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Archive {archive} of service {service} exists",
-    "zh-CN": "服务 {service} 的归档 {archive} 已存在"
-   }
-  },
-  {
    "key": "err.detail.docker.archive_unreadable",
    "params": [],
    "text": {
@@ -29528,14 +29741,6 @@
    }
   },
   {
-   "key": "err.detail.docker.host_agent_archive_directory",
-   "params": [],
-   "text": {
-    "en": "The host agent has no archive directory",
-    "zh-CN": "主机代理没有归档目录"
-   }
-  },
-  {
    "key": "err.detail.docker.image_exists_already",
    "params": [
     {
@@ -29580,19 +29785,6 @@
    "text": {
     "en": "Invalid user {user} (name or uid, optionally:group)",
     "zh-CN": "无效的用户 {user}（名称或 uid，可选:group）"
-   }
-  },
-  {
-   "key": "err.detail.docker.is_not_an_archive_file_name",
-   "params": [
-    {
-     "name": "name",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{name} is not an archive file name",
-    "zh-CN": "{name} 不是归档文件名"
    }
   },
   {
@@ -34675,14 +34867,6 @@
    }
   },
   {
-   "key": "err.detail.node.archive_store_not_configured",
-   "params": [],
-   "text": {
-    "en": "The archive store is not configured",
-    "zh-CN": "归档存储未配置"
-   }
-  },
-  {
    "key": "err.detail.node.bad_ca_pem",
    "params": [],
    "text": {
@@ -34773,14 +34957,6 @@
    "text": {
     "en": "Conflict must be reject or source_wins",
     "zh-CN": "conflict 必须是 reject 或 source_wins"
-   }
-  },
-  {
-   "key": "err.detail.node.content_hash_mismatch",
-   "params": [],
-   "text": {
-    "en": "The content hash does not match",
-    "zh-CN": "内容哈希不匹配"
    }
   },
   {
@@ -35744,19 +35920,6 @@
    }
   },
   {
-   "key": "err.detail.plan.backup_archive_name",
-   "params": [
-    {
-     "name": "archive",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Service.backup: {archive} is not an archive file name",
-    "zh-CN": "service.backup：{archive} 不是归档文件名"
-   }
-  },
-  {
    "key": "err.detail.plan.certificate_changed_since_plan_made_chain",
    "params": [
     {
@@ -36444,14 +36607,6 @@
    "text": {
     "en": "Plan redaction projection unavailable",
     "zh-CN": "计划脱敏投影不可用"
-   }
-  },
-  {
-   "key": "err.detail.plan.refusing_archive_uid_gid_0",
-   "params": [],
-   "text": {
-    "en": "Refusing to archive as uid/gid 0",
-    "zh-CN": "拒绝以 uid/gid 0 归档"
    }
   },
   {
@@ -37169,48 +37324,6 @@
    }
   },
   {
-   "key": "err.detail.service.archive_data_required",
-   "params": [],
-   "text": {
-    "en": "Archive data required",
-    "zh-CN": "需要归档数据"
-   }
-  },
-  {
-   "key": "err.detail.service.archive_file_name_service_ext_docker",
-   "params": [
-    {
-     "name": "name",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "{name} is not an archive file name (service ext docker backup list)",
-    "zh-CN": "{name} 不是归档文件名（service ext docker backup list）"
-   }
-  },
-  {
-   "key": "err.detail.service.archive_larger_bytes_use_state_backup",
-   "params": [
-    {
-     "name": "value",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Archive larger than {value} bytes: use state.backup.stage.chunk",
-    "zh-CN": "归档大于 {value} 字节：请使用 state.backup.stage.chunk"
-   }
-  },
-  {
-   "key": "err.detail.service.assembled_archive_content_hash_mismatch",
-   "params": [],
-   "text": {
-    "en": "Assembled archive content hash mismatch",
-    "zh-CN": "组装后的归档内容哈希不匹配"
-   }
-  },
-  {
    "key": "err.detail.service.at_most_16_credentials",
    "params": [],
    "text": {
@@ -37344,19 +37457,6 @@
    "text": {
     "en": "Category must be service, explained, unregistered, group or ignored",
     "zh-CN": "类别必须是 service、explained、unregistered、group 或 ignored"
-   }
-  },
-  {
-   "key": "err.detail.service.chunk_larger_than_bytes",
-   "params": [
-    {
-     "name": "value",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Chunk larger than {value} bytes",
-    "zh-CN": "分块大于 {value} 字节"
    }
   },
   {
@@ -37564,14 +37664,6 @@
    "text": {
     "en": "No container named {named} (is the docker runtime ready? see runtime list)",
     "zh-CN": "没有名为 {named} 的容器（docker 运行时是否就绪？见 runtime list）"
-   }
-  },
-  {
-   "key": "err.detail.service.content_sha256_required_on_final_chunk",
-   "params": [],
-   "text": {
-    "en": "Content_sha256 required on final chunk",
-    "zh-CN": "最后一块需要 content_sha256"
    }
   },
   {
@@ -37891,23 +37983,6 @@
    }
   },
   {
-   "key": "err.detail.service.has_no_archive",
-   "params": [
-    {
-     "name": "archive",
-     "kind": "text"
-    },
-    {
-     "name": "service",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Service {service} has no archive {archive}",
-    "zh-CN": "服务 {service} 没有归档 {archive}"
-   }
-  },
-  {
    "key": "err.detail.service.has_no_extension_read",
    "params": [
     {
@@ -38037,14 +38112,6 @@
    "text": {
     "en": "Invalid adoption source {source} (unit|container|compose|workload|process)",
     "zh-CN": "无效的收养来源 {source}（unit|container|compose|workload|process）"
-   }
-  },
-  {
-   "key": "err.detail.service.invalid_chunk_index_total",
-   "params": [],
-   "text": {
-    "en": "Invalid chunk index/total",
-    "zh-CN": "分块序号/总数无效"
    }
   },
   {
@@ -38602,19 +38669,6 @@
    "text": {
     "en": "Metric {metric} named twice",
     "zh-CN": "指标 {metric} 被命名了两次"
-   }
-  },
-  {
-   "key": "err.detail.service.missing_partial_archive_for_chunk",
-   "params": [
-    {
-     "name": "chunk",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Missing partial archive for chunk {chunk}",
-    "zh-CN": "缺少分块 {chunk} 的部分归档"
    }
   },
   {
@@ -39326,30 +39380,6 @@
    "text": {
     "en": "Remapped restore requires service {service} installed on the target (service.install), then confirm restore so the remapped Spec can replace the container",
     "zh-CN": "重映射恢复要求服务 {service} 已在目标上安装（service.install），然后确认恢复，以便重映射后的 Spec 替换容器"
-   }
-  },
-  {
-   "key": "err.detail.service.remaps_json_must_be_json",
-   "params": [],
-   "text": {
-    "en": "Remaps_json must be JSON",
-    "zh-CN": "remaps_json 必须是 JSON"
-   }
-  },
-  {
-   "key": "err.detail.service.remaps_sidecar",
-   "params": [],
-   "text": {
-    "en": "Invalid remaps sidecar",
-    "zh-CN": "重映射旁路文件无效"
-   }
-  },
-  {
-   "key": "err.detail.service.remaps_sidecar_larger_than_one_chunk",
-   "params": [],
-   "text": {
-    "en": "Remaps sidecar larger than one chunk",
-    "zh-CN": "重映射旁路文件大于一个分块"
    }
   },
   {
@@ -40515,19 +40545,6 @@
    "text": {
     "en": "A service spec is required",
     "zh-CN": "需要服务规格"
-   }
-  },
-  {
-   "key": "err.detail.service.staged_archive_still_present_after_remove",
-   "params": [
-    {
-     "name": "name",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Staged archive still present after remove: {name}",
-    "zh-CN": "移除后暂存归档仍在：{name}"
    }
   },
   {

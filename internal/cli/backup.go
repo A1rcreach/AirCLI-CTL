@@ -9,27 +9,38 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
-// serviceBackup archives a service: a systemd service's directory, a
-// docker service's container configuration with the data of its mounts.
+// serviceBackup archives a service via its ACBK backup policy.
 func (e *env) serviceBackup() *cobra.Command {
+	var policyID string
 	var mounts []string
-	c := e.yesFlag(&cobra.Command{Use: "backup NAME", Short: "archive the service (a systemd service's directory; a container's configuration and mount data)", Args: cobra.ExactArgs(1),
+	c := e.yesFlag(&cobra.Command{Use: "backup NAME", Short: "archive the service via its ACBK backup policy", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpServiceBackup, api.ServiceBackupParams{Name: a[0], Mounts: mounts}, "cli.confirm.service.backup", map[string]string{"name": a[0]})
+			if mounts == nil {
+				mounts = []string{}
+			}
+			return e.write(api.OpServiceBackup, api.ServiceBackupParams{Name: a[0], PolicyID: policyID, Mounts: mounts}, "cli.confirm.service.backup", map[string]string{"name": a[0]})
 		}})
+	c.Flags().StringVar(&policyID, "policy", "", "backup policy ID (required)")
+	_ = c.MarkFlagRequired("policy")
 	c.Flags().StringArrayVar(&mounts, "mount", nil, "docker: a container path (mount target) to keep (repeatable; default every bind and volume mount)")
 	return c
 }
 
-// serviceRestore puts an archive's mount data back into a container.
+// serviceRestore restores an ACBK backup snapshot into a service.
 func (e *env) serviceRestore() *cobra.Command {
+	var snapshotID string
 	var mounts []string
-	c := e.yesFlag(&cobra.Command{Use: "restore NAME ARCHIVE", Short: "put an archive's mount data back into a docker service's container (admin, final)", Args: cobra.ExactArgs(2),
+	c := e.yesFlag(&cobra.Command{Use: "restore NAME", Short: "restore an ACBK backup snapshot into a service (admin, final)", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			return e.write(api.OpServiceRestore, api.ServiceRestoreParams{Name: a[0], Archive: a[1], Mounts: mounts},
-				"cli.confirm.service.restore", map[string]string{"archive": a[1], "name": a[0]})
+			if mounts == nil {
+				mounts = []string{}
+			}
+			return e.write(api.OpServiceRestore, api.ServiceRestoreParams{Name: a[0], SnapshotID: snapshotID, Mounts: mounts, Remaps: []api.NodeRestoreRemap{}},
+				"cli.confirm.service.restore", map[string]string{"archive": snapshotID, "name": a[0]})
 		}})
-	c.Flags().StringArrayVar(&mounts, "mount", nil, "a container path of the archive to restore (repeatable; default all it holds)")
+	c.Flags().StringVar(&snapshotID, "snapshot", "", "backup snapshot ID (required)")
+	_ = c.MarkFlagRequired("snapshot")
+	c.Flags().StringArrayVar(&mounts, "mount", nil, "a container path of the snapshot to restore (repeatable; default all it holds)")
 	return c
 }
 

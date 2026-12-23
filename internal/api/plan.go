@@ -31,7 +31,6 @@ type Intent string
 const (
 	IntentServiceRegister  Intent = "service.register"
 	IntentServiceForget    Intent = "service.forget"
-	IntentServiceBackup    Intent = "service.backup"
 	IntentUnitDropinApply  Intent = "unit.dropin.apply"
 	IntentUnitDropinRemove Intent = "unit.dropin.remove"
 	IntentServiceStart     Intent = "service.start"
@@ -65,7 +64,7 @@ const (
 
 // Intents are the intents a plan may hold, in the order of the list in
 // daemon-spi.md §7.2.
-var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentServiceBackup, IntentUnitDropinApply, IntentUnitDropinRemove,
+var Intents = []Intent{IntentServiceRegister, IntentServiceForget, IntentUnitDropinApply, IntentUnitDropinRemove,
 	IntentServiceStart, IntentServiceStop, IntentServiceRestart, IntentServiceReload, IntentServiceEnable, IntentServiceDisable, IntentRuntimeStart, IntentProcessStop, IntentServiceExt, IntentHostUserEnsure, IntentHostUserRemove,
 	IntentHostGroupEnsure, IntentHostGroupRemove, IntentHostGroupMember, IntentHostSudoersPut, IntentSSHKeysApply, IntentSSHKeysGenerate,
 	IntentSSHKeysCleanup, IntentSecretSeal, IntentSecretRemove, IntentCredSeal, IntentSshdFragment,
@@ -319,14 +318,6 @@ type MonitorTargets struct {
 	Anchors      []string `json:"anchors"`
 	Ports        []int    `json:"ports"`
 	ExternalDeps []string `json:"external_deps"`
-}
-
-// ServiceBackup is the payload of service.backup (target: the service
-// name): the archive file to write under the service's backup directory,
-// a name the control service chose. The host agent archives the service directory
-// as the registered run identity.
-type ServiceBackup struct {
-	Archive string `json:"archive"`
 }
 
 // SshdFragment is the payload of sshd.fragment.apply: the drop-in the control

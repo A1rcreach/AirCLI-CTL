@@ -1,17 +1,11 @@
 package api
 
-// Backup and restore of a docker service (its container configuration
-// with the data of chosen mounts), and the image update hint.
-// Backup and restore cover Docker services only (not systemd).
+// Image update hint for docker services.
 const (
-	ExtDockerBackup     = "backup"      // plan step of service.backup
-	ExtDockerRestore    = "restore"     // plan step of service.restore
-	ExtDockerBackups    = "backup.list" // the service archives
 	ExtDockerImageCheck = "image.check" // is the registry image newer
 )
 
-// OpServiceRestore puts the data of an archive service.backup made back
-// into a docker service container.
+// OpServiceRestore restores an ACBK backup snapshot into a service.
 const OpServiceRestore Op = "service.restore"
 
 const (
@@ -20,48 +14,21 @@ const (
 	BackupMaxList   = 200
 )
 
-// ServiceBackupParams: Mounts are the container paths (mount targets) a
-// docker service archive holds (none: every bind and volume mount).
+// ServiceBackupParams triggers a manual ACBK backup for a service via its
+// configured backup policy. Mounts is a required array (empty means all mounts).
 type ServiceBackupParams struct {
-	Name   string   `json:"name"`
-	Mounts []string `json:"mounts,omitempty"`
+	Name     string   `json:"name"`
+	PolicyID string   `json:"policy_id"`
+	Mounts   []string `json:"mounts"`
 }
 
-// ServiceRestoreParams: Archive is a file backup.list reports; Mounts
-// the ones of it to restore (none: all it holds). Remaps adapt run identity,
-// bind paths and host ports for cross-node restore (optional: when empty,
-// service.restore loads the remaps sidecar staged next to the archive).
-// With remaps, restore rebuilds the managed container from the remapped
-// Spec then writes archive data; the service is left stopped.
+// ServiceRestoreParams restores an ACBK snapshot into a service.
+// Remaps adapt run identity, bind paths and host ports for cross-node restore.
 type ServiceRestoreParams struct {
-	Name    string             `json:"name"`
-	Archive string             `json:"archive"`
-	Mounts  []string           `json:"mounts,omitempty"`
-	Remaps  []NodeRestoreRemap `json:"remaps,omitempty"`
-}
-
-// ExtBackupParams is the payload of the plan steps backup and restore.
-// Create, when set, rebuilds the managed container from that contract without
-// starting it, then writes mount data (cross-node remapped restore). Local
-// restore omits Create and keeps prior start-if-was-running.
-type ExtBackupParams struct {
-	Name    string        `json:"name"`
-	Archive string        `json:"archive"`
-	Mounts  []string      `json:"mounts,omitempty"`
-	Create  *DockerCreate `json:"create,omitempty"`
-}
-
-type ExtBackupsResult struct {
-	Archives []BackupArchive `json:"archives"`
-}
-
-type BackupArchive struct {
-	Archive   string   `json:"archive"`
-	Size      int64    `json:"size"`
-	CreatedAt int64    `json:"created_at"`
-	Container string   `json:"container"`
-	Image     string   `json:"image"`
-	Mounts    []string `json:"mounts"`
+	Name       string             `json:"name"`
+	SnapshotID string             `json:"snapshot_id"`
+	Mounts     []string           `json:"mounts"`
+	Remaps     []NodeRestoreRemap `json:"remaps"`
 }
 
 type ExtImageCheckResult struct {

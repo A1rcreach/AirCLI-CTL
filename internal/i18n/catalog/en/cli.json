@@ -251,8 +251,6 @@
   "cli.cmd.airctl.service.export": "a managed container as docker run and compose (read only)",
   "cli.cmd.airctl.service.ext": "runtime-specific operations on a service",
   "cli.cmd.airctl.service.ext.docker": "the container's own operations",
-  "cli.cmd.airctl.service.ext.docker.backup": "the service's archives",
-  "cli.cmd.airctl.service.ext.docker.backup.list": "the service's archives (newest first)",
   "cli.cmd.airctl.service.ext.docker.compose": "the compose project's own operations",
   "cli.cmd.airctl.service.ext.docker.compose.down": "stop all containers of a compose project",
   "cli.cmd.airctl.service.ext.docker.compose.files": "the project's compose files as they are on the machine",

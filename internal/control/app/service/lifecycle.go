@@ -4,13 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"path"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/unit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
 )
@@ -414,7 +414,7 @@ func (m *Module) backup(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if d := rec.Spec.Runtime.Docker; d != nil {
-		return m.backupContainer(c, rec, p.Mounts)
+		return m.backupContainer(c, rec, p)
 	}
 	if len(p.Mounts) > 0 {
 		return nil, fault.User(fault.Invalid, "err.detail.service.service_systemd_service_archive_service_director", map[string]string{"service": fmt.Sprint(name)}, "service %s is a systemd service: its archive is its service directory (no mounts)", name)
@@ -422,19 +422,25 @@ func (m *Module) backup(c *module.Call) (any, error) {
 	if !rec.Renders() {
 		return nil, fault.User(fault.Conflict, "err.detail.service.service_service_directory", map[string]string{"service": fmt.Sprint(name), "value": fmt.Sprint(rec.Origin), "other": fmt.Sprint(rec.Spec.Runtime.Kind)}, "service %s is %s %s and has no service directory", name, rec.Origin, rec.Spec.Runtime.Kind)
 	}
-	h, err := m.Machine.Host(c.Ctx)
+	if p.PolicyID == "" {
+		return nil, fault.User(fault.Invalid, "err.detail.service.policy_id_required", nil, "policy_id is required")
+	}
+	if m.Backups == nil {
+		return nil, fault.User(fault.Internal, "err.detail.internal", nil, "backup runner is not configured")
+	}
+	res, err := m.Backups.RunServiceBackup(c.Ctx, port.ServiceBackupRequest{
+		ServiceName: name,
+		PolicyID:    p.PolicyID,
+	})
 	if err != nil {
 		return nil, err
 	}
-	file := fmt.Sprintf("%s-%s.tar.gz", name, m.Env.Clock.Now().UTC().Format("20060102T150405"))
-	final := path.Join(h.ServiceBackups, name, file)
-	b, err := step(api.IntentServiceBackup, name, "", api.ServiceBackup{Archive: file})
-	if err != nil {
-		return nil, err
-	}
-	st, err := m.keep(c, rec, event{api.EventServiceBackedUp, name, final}, b)
-	if err != nil {
-		return nil, err
-	}
-	return api.OpResult{OpID: st.OpID, Text: api.Result("result.service.archive", "path", final), Detail: map[string]string{"path": final}}, nil
+	return api.OpResult{
+		Text: api.Result("result.service.archive", "path", res.ObjectKey),
+		Detail: map[string]string{
+			"run_id":      res.RunID,
+			"snapshot_id": res.SnapshotID,
+			"object_key":  res.ObjectKey,
+		},
+	}, nil
 }

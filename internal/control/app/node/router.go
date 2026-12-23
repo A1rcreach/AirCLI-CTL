@@ -288,7 +288,9 @@ func (r *NodeRouter) FetchArchive(ctx context.Context, nodeID string, hdr BlobHe
 	}()
 	defer close(done)
 
-	hdr.Op = "fetch_archive"
+	if hdr.Op == "" {
+		hdr.Op = "fetch_archive"
+	}
 	if err := api.WriteFrame(st, hdr); err != nil {
 		return BlobAck{}, api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.internal"), fmt.Sprintf("write blob header: %v", err))
 	}
@@ -324,4 +326,47 @@ func (r *NodeRouter) FetchArchive(ctx context.Context, nodeID string, hdr BlobHe
 		return BlobAck{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.node.archive_hash"), "fetched archive content hash mismatch")
 	}
 	return endAck, nil
+}
+
+// IsNodeOnline reports whether nodeID has an active tunnel (or is local).
+func (r *NodeRouter) IsNodeOnline(nodeID string) bool {
+	if r.IsLocal(nodeID) {
+		return true
+	}
+	_, ok := r.Tunnels.Get(nodeID)
+	return ok
+}
+
+// PullBackupBlob pulls an encrypted ACBK ciphertext stream from nodeID over
+// StreamBlob (0x05) into dst, verifying SHA-256 on the fly.
+func (r *NodeRouter) PullBackupBlob(ctx context.Context, nodeID, runID, token, expectedSHA string, dst io.Writer) (int64, string, error) {
+	ack, err := r.FetchArchive(ctx, nodeID, BlobHeader{
+		Op:            "fetch_backup_relay",
+		JobID:         runID,
+		Archive:       token,
+		ContentSHA256: expectedSHA,
+	}, dst)
+	if err != nil {
+		return 0, "", err
+	}
+	return ack.Size, ack.ContentSHA256, nil
+}
+
+// PushRestoreBlob pushes an encrypted ACBK ciphertext stream to nodeID over
+// StreamBlob (0x05) for hub_relay restore.
+func (r *NodeRouter) PushRestoreBlob(ctx context.Context, nodeID, restoreID, token, expectedSHA string, size int64, src io.Reader) (int64, string, error) {
+	ack, err := r.TransferBlob(ctx, nodeID, BlobHeader{
+		Op:            "push_backup_restore",
+		JobID:         restoreID,
+		Archive:       token,
+		Size:          size,
+		ContentSHA256: expectedSHA,
+	}, src)
+	if err != nil {
+		return 0, "", err
+	}
+	if !ack.OK {
+		return 0, "", api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("push restore blob: %s", ack.Error))
+	}
+	return ack.Size, ack.ContentSHA256, nil
 }

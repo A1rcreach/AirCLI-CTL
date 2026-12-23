@@ -375,6 +375,15 @@ func (fakeCodec) EncodeHubStream(w io.Writer, r io.Reader, _ port.HubEncodeParam
 		CiphertextBytes:  int64(len(payload)),
 	}, err
 }
+func (fakeCodec) EncodeServiceStream(w io.Writer, r io.Reader, _ port.ServiceEncodeParams) (port.HubEncodeResult, error) {
+	b, _ := io.ReadAll(r)
+	_, _ = w.Write(b)
+	return port.HubEncodeResult{HeaderSHA256: "h", PayloadSHA256: "p", CiphertextSHA256: "c", CiphertextBytes: int64(len(b))}, nil
+}
+func (fakeCodec) DecodeServiceStream(r io.Reader, w io.Writer, _ []byte) (port.ServiceDecodeResult, error) {
+	_, _ = io.Copy(w, r)
+	return port.ServiceDecodeResult{HeaderSHA256: "h", PayloadSHA256: "p"}, nil
+}
 func (fakeCodec) VerifyCiphertextStream(_ io.Reader) (port.ACBKHeader, string, string, int64, error) {
 	return port.ACBKHeader{}, "", "", 0, nil
 }

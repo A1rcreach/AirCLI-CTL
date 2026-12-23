@@ -59,7 +59,7 @@ type previous struct {
 
 // Intents names the intents the module performs.
 func (m *Services) Intents() []api.Intent {
-	return []api.Intent{api.IntentServiceRegister, api.IntentServiceForget, api.IntentServiceBackup}
+	return []api.Intent{api.IntentServiceRegister, api.IntentServiceForget}
 }
 
 func decodeStrict(raw []byte, v any) error {
@@ -102,14 +102,6 @@ func (m *Services) Check(s api.Step) error {
 		if len(s.Payload) > 0 {
 			return fault.User(fault.Invalid, "err.detail.plan.intent_no_payload", map[string]string{"intent": string(s.Intent)}, "service.forget carries no payload")
 		}
-	case api.IntentServiceBackup:
-		var p api.ServiceBackup
-		if err := decodeStrict(s.Payload, &p); err != nil {
-			return err
-		}
-		if p.Archive == "" || path.Base(p.Archive) != p.Archive || strings.HasPrefix(p.Archive, ".") || !strings.HasSuffix(p.Archive, ".tar.gz") {
-			return fault.User(fault.Invalid, "err.detail.plan.backup_archive_name", map[string]string{"archive": p.Archive}, "service.backup: %q is not an archive file name", p.Archive)
-		}
 	}
 	return nil
 }
@@ -123,14 +115,8 @@ func (m *Services) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machi
 			return nil, err
 		}
 		return nil, m.register(ctx, op, r)
-	case api.IntentServiceForget:
-		return nil, m.forget(ctx, op, s.Target)
 	default:
-		var p api.ServiceBackup
-		if err := decodeStrict(s.Payload, &p); err != nil {
-			return nil, err
-		}
-		return nil, m.backup(ctx, op, s.Target, p.Archive)
+		return nil, m.forget(ctx, op, s.Target)
 	}
 }
 
@@ -287,76 +273,6 @@ func (m *Services) ensureDirs(ctx context.Context, op *journal.Op, home layout.S
 		}
 	}
 	return nil
-}
-
-// backup archives the service directory, read by a child running as the
-// registered run identity (C3/L1), into a root-only partial file that is
-// published as root:ops 0640 under <root>/.airctl/backups/services/<name>/.
-func (m *Services) backup(ctx context.Context, op *journal.Op, name, archive string) error {
-	var r machine.Service
-	if err := m.Store.Read(ctx, func(tx port.RegistryRepo) error {
-		var err error
-		r, err = tx.Registration(name)
-		return err
-	}); err != nil {
-		if errors.Is(err, fault.NotFound) {
-			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "service", "name": fmt.Sprint(name)}, "service %s is not registered", name)
-		}
-		return err
-	}
-	if !r.HasDir() {
-		return fault.User(fault.Conflict, "err.detail.service.has_no_service_directory", map[string]string{"service": fmt.Sprint(name)}, "service %s has no service directory", name)
-	}
-	_, src, err := m.place(ctx, r)
-	if err != nil {
-		return err
-	}
-	user, group := r.RunUser, r.RunGroup
-	if user == "" {
-		user, group = m.OpsUser, m.OpsGroup
-	}
-	u, err := m.Directory.User(user)
-	if err != nil {
-		return err
-	}
-	g, err := m.Directory.Group(group)
-	if err != nil {
-		return err
-	}
-	if u.UID == 0 || g.GID == 0 {
-		return fault.User(fault.SafetyCheck, "err.detail.plan.refusing_archive_uid_gid_0", nil, "refusing to archive as uid/gid 0")
-	}
-	_, opsGID, err := m.opsIDs()
-	if err != nil {
-		return err
-	}
-	dir := path.Join(m.Layout.ServiceBackups(), name)
-	final := path.Join(dir, archive)
-	partial := path.Join(dir, "."+archive+".partial")
-	if err := op.Undo(ctx, journal.RemoveFile(final), journal.RemoveFile(partial)); err != nil {
-		return err
-	}
-	for _, d := range []string{m.Layout.ServiceBackups(), dir} {
-		if err := m.Files.EnsureDir(d, layout.ServiceBackupsMode, 0, opsGID); err != nil {
-			return err
-		}
-	}
-	w, err := m.Files.OpenCreate(partial, 0o600, 0, 0)
-	if err != nil {
-		return err
-	}
-	terr := m.Dropped.Tar(ctx, spi.Cred{UID: u.UID, GID: g.GID}, src, w)
-	cerr := w.Close()
-	if terr != nil {
-		return terr
-	}
-	if cerr != nil {
-		return cerr
-	}
-	if err := m.Files.SetOwnerMode(partial, layout.ArchiveMode, 0, opsGID); err != nil {
-		return err
-	}
-	return m.Files.Rename(partial, final)
 }
 
 // RegisterCompensators registers the registration undo with j.

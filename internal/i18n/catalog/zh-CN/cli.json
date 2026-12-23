@@ -251,8 +251,6 @@
   "cli.cmd.airctl.service.export": "把受管容器导出为 docker run 命令和 compose（只读）",
   "cli.cmd.airctl.service.ext": "服务的运行时专有操作",
   "cli.cmd.airctl.service.ext.docker": "容器自己的操作",
-  "cli.cmd.airctl.service.ext.docker.backup": "服务的归档",
-  "cli.cmd.airctl.service.ext.docker.backup.list": "服务的归档（新的在前）",
   "cli.cmd.airctl.service.ext.docker.compose": "compose 项目自身的操作",
   "cli.cmd.airctl.service.ext.docker.compose.down": "停止 Compose 项目中的所有容器",
   "cli.cmd.airctl.service.ext.docker.compose.files": "机器上项目 compose 文件的现状",

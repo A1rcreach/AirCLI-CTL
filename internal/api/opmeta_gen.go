@@ -94,24 +94,9 @@ func init() {
 		Ops["state.authkeys"] = s
 	}
 	{
-		s := Ops["state.backup.read"]
+		s := Ops["state.backup.stream"]
 		s.Meta = OpMeta{Mode: "internal", OwnerRelation: false, ExplicitOnly: false}
-		Ops["state.backup.read"] = s
-	}
-	{
-		s := Ops["state.backup.remove"]
-		s.Meta = OpMeta{Mode: "internal", OwnerRelation: false, ExplicitOnly: false}
-		Ops["state.backup.remove"] = s
-	}
-	{
-		s := Ops["state.backup.stage"]
-		s.Meta = OpMeta{Mode: "internal", OwnerRelation: false, ExplicitOnly: false}
-		Ops["state.backup.stage"] = s
-	}
-	{
-		s := Ops["state.backup.stage.chunk"]
-		s.Meta = OpMeta{Mode: "internal", OwnerRelation: false, ExplicitOnly: false}
-		Ops["state.backup.stage.chunk"] = s
+		Ops["state.backup.stream"] = s
 	}
 	{
 		s := Ops["state.candidates"]
@@ -172,6 +157,11 @@ func init() {
 		s := Ops["state.process"]
 		s.Meta = OpMeta{Mode: "internal", OwnerRelation: false, ExplicitOnly: false}
 		Ops["state.process"] = s
+	}
+	{
+		s := Ops["state.restore.stream"]
+		s.Meta = OpMeta{Mode: "internal", OwnerRelation: false, ExplicitOnly: false}
+		Ops["state.restore.stream"] = s
 	}
 	{
 		s := Ops["state.roots"]

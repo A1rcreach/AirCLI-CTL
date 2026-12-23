@@ -25,7 +25,7 @@ func (m *Module) startPolicyRunAsync(ctx context.Context, p dbackup.Policy, tg d
 		return dbackup.Run{}, fault.New(fault.Conflict, "backup target %q is disabled", tg.Name)
 	}
 	if p.SourceKind != dbackup.SourceHubControl {
-		return dbackup.Run{}, fault.New(fault.Unsupported, "service backup execution is implemented in Batch 3")
+		return m.startSpokePolicyRunAsync(ctx, p, tg, trigger, scheduledFor, "")
 	}
 
 	now := m.Clock.Now().Unix()

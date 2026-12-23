@@ -55,6 +55,10 @@ type recoveryEnvelopePlain struct {
 	MasterKeyID string `json:"master_key_id"`
 }
 
+type targetEnvelopePlain struct {
+	DEK string `json:"dek"`
+}
+
 // HubDecodeResult holds the decrypted Hub snapshot metadata and unwrapped ctl-master.
 type HubDecodeResult struct {
 	Header        port.ACBKHeader
@@ -195,6 +199,265 @@ func (c *Codec) EncodeHubStream(w io.Writer, r io.Reader, p port.HubEncodeParams
 		CiphertextSHA256: hex.EncodeToString(cw.h.Sum(nil)),
 		CiphertextBytes:  cw.n,
 	}, nil
+}
+
+// EncodeServiceStream writes a complete ACBK container for a service or
+// host_paths snapshot wrapped with target_key in a single streaming pass.
+func (c *Codec) EncodeServiceStream(w io.Writer, r io.Reader, p port.ServiceEncodeParams) (port.HubEncodeResult, error) {
+	if p.SnapshotID == "" || p.PolicyID == "" || p.InstallationID == "" || p.NodeID == "" {
+		return port.HubEncodeResult{}, errors.New("acbk: missing required service header fields")
+	}
+	switch dbackup.SourceKind(p.SourceKind) {
+	case dbackup.SourceServiceDocker, dbackup.SourceServiceSystemdDir, dbackup.SourceHostPaths:
+	default:
+		return port.HubEncodeResult{}, fmt.Errorf("acbk: invalid service source_kind %q", p.SourceKind)
+	}
+	if len(p.TargetKey) != 32 {
+		return port.HubEncodeResult{}, errors.New("acbk: invalid target_key length")
+	}
+
+	dek := c.IDs.Secret(aeadstream.KeySize)
+	defer clear(dek)
+	salt := c.IDs.Secret(aeadstream.SaltSize)
+	noncePrefix := c.IDs.Secret(aeadstream.NoncePrefixSize)
+
+	nodeID := p.NodeID
+	hdr := port.ACBKHeader{
+		Format:         acbkFormatName,
+		Version:        acbkFormatNum,
+		SnapshotID:     p.SnapshotID,
+		PolicyID:       p.PolicyID,
+		SourceKind:     p.SourceKind,
+		NodeID:         &nodeID,
+		CreatedAt:      p.CreatedAt,
+		Compression:    acbkCompression,
+		AEAD:           acbkAEAD,
+		ChunkSize:      aeadstream.ChunkSize,
+		StreamSalt:     base64.StdEncoding.EncodeToString(salt),
+		NoncePrefix:    base64.StdEncoding.EncodeToString(noncePrefix),
+		InstallationID: p.InstallationID,
+		SchemaIdentity: nil,
+		AuditAnchor:    nil,
+		Envelopes:      nil,
+	}
+
+	aad, err := headerEnvelopeAAD(hdr)
+	if err != nil {
+		return port.HubEncodeResult{}, err
+	}
+	env, err := c.sealTargetEnvelope(p.TargetKey, dek, aad)
+	if err != nil {
+		return port.HubEncodeResult{}, err
+	}
+	hdr.Envelopes = []port.ACBKEnvelope{env}
+
+	hdrBytes, err := marshalCanonicalHeader(hdr)
+	if err != nil {
+		return port.HubEncodeResult{}, err
+	}
+	if len(hdrBytes) > acbkHeaderMaxBytes {
+		return port.HubEncodeResult{}, errors.New("acbk: header exceeds 64 KiB limit")
+	}
+
+	var prefix [9]byte
+	copy(prefix[:4], acbkMagic)
+	prefix[4] = acbkFormatByte
+	binary.BigEndian.PutUint32(prefix[5:9], uint32(len(hdrBytes)))
+
+	hdrHash := sha256.New()
+	hdrHash.Write(prefix[:])
+	hdrHash.Write(hdrBytes)
+	headerDigest := hdrHash.Sum(nil)
+
+	cw := &countingHashWriter{w: w, h: sha256.New()}
+	if _, err := cw.Write(prefix[:]); err != nil {
+		return port.HubEncodeResult{}, err
+	}
+	if _, err := cw.Write(hdrBytes); err != nil {
+		return port.HubEncodeResult{}, err
+	}
+
+	sw, err := aeadstream.NewWriter(cw, aeadstream.Params{
+		Key:          dek,
+		Salt:         [16]byte(salt),
+		NoncePrefix:  [16]byte(noncePrefix),
+		Info:         acbkStreamInfo,
+		HeaderDigest: [32]byte(headerDigest),
+	})
+	if err != nil {
+		return port.HubEncodeResult{}, err
+	}
+
+	zw, err := zstd.NewWriter(sw,
+		zstd.WithEncoderLevel(zstd.SpeedDefault),
+		zstd.WithEncoderConcurrency(1),
+		zstd.WithWindowSize(zstdWindowSize),
+	)
+	if err != nil {
+		return port.HubEncodeResult{}, err
+	}
+
+	payloadHash := sha256.New()
+	if _, err := io.Copy(zw, io.TeeReader(r, payloadHash)); err != nil {
+		_ = zw.Close()
+		return port.HubEncodeResult{}, err
+	}
+	if err := zw.Close(); err != nil {
+		return port.HubEncodeResult{}, err
+	}
+	if err := sw.Close(); err != nil {
+		return port.HubEncodeResult{}, err
+	}
+
+	return port.HubEncodeResult{
+		HeaderSHA256:     hex.EncodeToString(headerDigest),
+		PayloadSHA256:    hex.EncodeToString(payloadHash.Sum(nil)),
+		CiphertextSHA256: hex.EncodeToString(cw.h.Sum(nil)),
+		CiphertextBytes:  cw.n,
+	}, nil
+}
+
+// DecodeServiceStream decrypts and decompresses a service/host_paths ACBK
+// stream into w using the 32-byte target_key.
+func (c *Codec) DecodeServiceStream(r io.Reader, w io.Writer, targetKey []byte) (port.ServiceDecodeResult, error) {
+	return DecodeServiceStream(r, w, targetKey)
+}
+
+// DecodeServiceStream decrypts and decompresses a service/host_paths ACBK
+// stream into w using the 32-byte target_key.
+func DecodeServiceStream(r io.Reader, w io.Writer, targetKey []byte) (port.ServiceDecodeResult, error) {
+	if len(targetKey) != 32 {
+		return port.ServiceDecodeResult{}, errors.New("acbk: invalid target_key length")
+	}
+	hdr, headerDigest, err := readAndValidateHeader(r)
+	if err != nil {
+		return port.ServiceDecodeResult{}, err
+	}
+	if hdr.SourceKind == string(dbackup.SourceHubControl) {
+		return port.ServiceDecodeResult{}, errors.New("acbk: expected service/host_paths source_kind, got hub_control")
+	}
+	if len(hdr.Envelopes) != 1 || hdr.Envelopes[0].Kind != string(dbackup.EnvelopeTargetKey) {
+		return port.ServiceDecodeResult{}, errors.New("acbk: service snapshot must contain exactly one target_key envelope")
+	}
+
+	aad, err := headerEnvelopeAAD(hdr)
+	if err != nil {
+		return port.ServiceDecodeResult{}, err
+	}
+	dek, err := openTargetEnvelope(hdr.Envelopes[0], targetKey, aad)
+	if err != nil {
+		return port.ServiceDecodeResult{}, err
+	}
+	defer clear(dek)
+
+	salt, err := base64.StdEncoding.DecodeString(hdr.StreamSalt)
+	if err != nil || len(salt) != aeadstream.SaltSize {
+		return port.ServiceDecodeResult{}, errors.New("acbk: invalid stream_salt")
+	}
+	noncePrefix, err := base64.StdEncoding.DecodeString(hdr.NoncePrefix)
+	if err != nil || len(noncePrefix) != aeadstream.NoncePrefixSize {
+		return port.ServiceDecodeResult{}, errors.New("acbk: invalid nonce_prefix")
+	}
+
+	sr, err := aeadstream.NewReader(r, aeadstream.Params{
+		Key:          dek,
+		Salt:         [16]byte(salt),
+		NoncePrefix:  [16]byte(noncePrefix),
+		Info:         acbkStreamInfo,
+		HeaderDigest: [32]byte(headerDigest),
+	})
+	if err != nil {
+		return port.ServiceDecodeResult{}, err
+	}
+
+	zr, err := zstd.NewReader(sr,
+		zstd.WithDecoderConcurrency(1),
+		zstd.WithDecoderMaxWindow(zstdWindowSize),
+		zstd.WithDecoderMaxMemory(zstdMaxDecoderMem),
+	)
+	if err != nil {
+		return port.ServiceDecodeResult{}, err
+	}
+	defer zr.Close()
+
+	payloadHash := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(w, payloadHash), zr); err != nil {
+		return port.ServiceDecodeResult{}, fmt.Errorf("acbk: stream decode: %w", err)
+	}
+	var tail [1]byte
+	if n, err := sr.Read(tail[:]); n > 0 || (err != nil && !errors.Is(err, io.EOF)) {
+		return port.ServiceDecodeResult{}, fmt.Errorf("acbk: trailing or unauthenticated data after zstd stream: %v", err)
+	}
+
+	return port.ServiceDecodeResult{
+		Header:        hdr,
+		HeaderSHA256:  hex.EncodeToString(headerDigest),
+		PayloadSHA256: hex.EncodeToString(payloadHash.Sum(nil)),
+	}, nil
+}
+
+func (c *Codec) sealTargetEnvelope(targetKey, dek, aad []byte) (port.ACBKEnvelope, error) {
+	wrapKey, err := hkdf.Key(sha256.New, targetKey, nil, acbkTargetEnvInfo, chacha20poly1305.KeySize)
+	if err != nil {
+		return port.ACBKEnvelope{}, err
+	}
+	defer clear(wrapKey)
+
+	aead, err := chacha20poly1305.NewX(wrapKey)
+	if err != nil {
+		return port.ACBKEnvelope{}, err
+	}
+	nonce := c.IDs.Secret(chacha20poly1305.NonceSizeX)
+	plain, err := json.Marshal(targetEnvelopePlain{DEK: base64.StdEncoding.EncodeToString(dek)})
+	if err != nil {
+		return port.ACBKEnvelope{}, err
+	}
+	defer clear(plain)
+	sealed := aead.Seal(nil, nonce, plain, aad)
+
+	fpSum := sha256.Sum256(targetKey)
+	return port.ACBKEnvelope{
+		Kind:   string(dbackup.EnvelopeTargetKey),
+		KeyFP:  hex.EncodeToString(fpSum[:8]),
+		Nonce:  base64.StdEncoding.EncodeToString(nonce),
+		Sealed: base64.StdEncoding.EncodeToString(sealed),
+	}, nil
+}
+
+func openTargetEnvelope(env port.ACBKEnvelope, targetKey, aad []byte) ([]byte, error) {
+	wrapKey, err := hkdf.Key(sha256.New, targetKey, nil, acbkTargetEnvInfo, chacha20poly1305.KeySize)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(wrapKey)
+
+	aead, err := chacha20poly1305.NewX(wrapKey)
+	if err != nil {
+		return nil, err
+	}
+	nonce, err := base64.StdEncoding.DecodeString(env.Nonce)
+	if err != nil || len(nonce) != chacha20poly1305.NonceSizeX {
+		return nil, errors.New("acbk: invalid target envelope nonce")
+	}
+	sealed, err := base64.StdEncoding.DecodeString(env.Sealed)
+	if err != nil {
+		return nil, errors.New("acbk: invalid target envelope ciphertext")
+	}
+	plain, err := aead.Open(nil, nonce, sealed, aad)
+	if err != nil {
+		return nil, errors.New("acbk: target envelope authentication failed")
+	}
+	defer clear(plain)
+
+	var p targetEnvelopePlain
+	if err := jsonstrict.Decode(plain, &p); err != nil {
+		return nil, fmt.Errorf("acbk: target envelope payload: %w", err)
+	}
+	dek, err := base64.StdEncoding.DecodeString(p.DEK)
+	if err != nil || len(dek) != aeadstream.KeySize {
+		return nil, errors.New("acbk: invalid dek in target envelope")
+	}
+	return dek, nil
 }
 
 // DecodeHubStream decrypts and decompresses a Hub ACBK stream into w using
@@ -387,12 +650,12 @@ func validateHeader(h port.ACBKHeader) error {
 		if h.Envelopes[0].Kind != string(dbackup.EnvelopeRecoveryX25519) {
 			return errors.New("acbk: hub_control requires recovery_x25519 envelope")
 		}
-	case dbackup.SourceServiceDocker, dbackup.SourceServiceSystemdDir:
+	case dbackup.SourceServiceDocker, dbackup.SourceServiceSystemdDir, dbackup.SourceHostPaths:
 		if h.NodeID == nil || *h.NodeID == "" {
-			return errors.New("acbk: service header requires node_id")
+			return errors.New("acbk: service/host_paths header requires node_id")
 		}
 		if h.Envelopes[0].Kind != string(dbackup.EnvelopeTargetKey) {
-			return errors.New("acbk: service snapshot requires target_key envelope")
+			return errors.New("acbk: service/host_paths snapshot requires target_key envelope")
 		}
 	default:
 		return fmt.Errorf("acbk: unknown source_kind %q", h.SourceKind)

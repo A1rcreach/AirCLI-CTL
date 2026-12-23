@@ -213,14 +213,10 @@ const (
 	// (service.discovery.config.set): a reader reads them per use and
 	// never keeps them.
 	OpStateRoots Op = "state.roots"
-	// OpStateBackupRead reads one service archive under the service backups directory (internal).
-	OpStateBackupRead Op = "state.backup.read"
-	// OpStateBackupStage writes one service archive under the service backups directory without starting a service (internal).
-	OpStateBackupStage Op = "state.backup.stage"
-	// OpStateBackupStageChunk writes one chunk of an archive under the service backups directory (internal).
-	OpStateBackupStageChunk Op = "state.backup.stage.chunk"
-	// OpStateBackupRemove deletes a staged archive and its remaps sidecar (internal).
-	OpStateBackupRemove Op = "state.backup.remove"
+	// OpStateBackupStream streams a deterministic tar for a service or whitelisted host_paths (internal).
+	OpStateBackupStream Op = "state.backup.stream"
+	// OpStateRestoreStream restores a decrypted tar stream into a service or host_paths (internal).
+	OpStateRestoreStream Op = "state.restore.stream"
 	// OpStateAccounts reads the host's users and groups (passwd and group;
 	// internal): the control service checks and lists accounts from it.
 	OpStateAccounts Op = "state.accounts"
@@ -543,36 +539,34 @@ var Ops = withExtensions(map[Op]Spec{
 	OpSSHKeyGenerate: {New: p[SSHKeyGenerateParams](), Resource: Target{Kind: ResourceSSHKey, Field: "host_user"}, Result: res[SSHKeyGenerateResult]()},
 	OpSSHKeyPrune:    {New: p[UserParams](), Resource: Target{Kind: ResourceSSHKey, Field: "host_user"}, Result: res[OpResult]()},
 
-	OpSshdShow:              {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
-	OpSshdSet:               {New: p[SshdSetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpStateSshd:             {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
-	OpStateOwned:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[OwnedResult]()},
-	OpStateService:          {New: p[StateServiceParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateServiceResult]()},
-	OpStateUnits:            {New: p[StateUnitsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateUnitsResult]()},
-	OpStateLogs:             {New: p[StateLogsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[LogsResult]()},
-	OpStateStats:            {New: p[StateStatsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Sample]()},
-	OpStateCollect:          {New: p[StateCollectParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateCollectResult]()},
-	OpStateCandidates:       {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[CandidatesResult]()},
-	OpStateObject:           {New: p[StateObjectParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateObjectResult]()},
-	OpStateProcess:          {New: p[StateProcessParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ProcessSnapshot]()},
-	OpStateExt:              {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtAnswer]()},
-	OpSessionExec:           {New: p[ExecCall](), Stream: true, Session: true, Resource: Target{Kind: ResourceSystem}, Result: res[ExecFrame]()},
-	OpExtStart:              {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpStateExtTask:          {New: p[ExtTaskParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtTaskResult]()},
-	OpStateHost:             {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
-	OpStateHostTelemetry:    {New: p[StateHostTelemetryParams](), Stream: true, Resource: Target{Kind: ResourceSystem}, Result: res[HostMetricsEnvelope]()},
-	OpStateHostTop:          {New: p[StateHostTopParams](), Resource: Target{Kind: ResourceSystem}, Result: res[NodeTelemetryTopResult]()},
-	OpStateRoots:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateRootsResult]()},
-	OpStateBackupRead:       {New: p[StateBackupReadParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateBackupReadResult]()},
-	OpStateBackupStage:      {New: p[StateBackupStageParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpStateBackupStageChunk: {New: p[StateBackupStageChunkParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpStateBackupRemove:     {New: p[StateBackupRemoveParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
-	OpStateRuntimes:         {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[RuntimeListResult]()},
-	OpStateDockerInventory:  {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[DockerInventory]()},
-	OpStateAccounts:         {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAccountsResult]()},
-	OpStateAuthKeys:         {New: p[UserParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAuthKeysResult]()},
-	OpEventsFetch:           {New: p[EventsFetchParams](), Resource: Target{Kind: ResourceSystem}, Result: res[[]Event]()},
-	OpEventsAck:             {New: p[EventsAckParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Empty]()},
+	OpSshdShow:             {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
+	OpSshdSet:              {New: p[SshdSetParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpStateSshd:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[SshdResult]()},
+	OpStateOwned:           {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[OwnedResult]()},
+	OpStateService:         {New: p[StateServiceParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateServiceResult]()},
+	OpStateUnits:           {New: p[StateUnitsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateUnitsResult]()},
+	OpStateLogs:            {New: p[StateLogsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[LogsResult]()},
+	OpStateStats:           {New: p[StateStatsParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Sample]()},
+	OpStateCollect:         {New: p[StateCollectParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateCollectResult]()},
+	OpStateCandidates:      {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[CandidatesResult]()},
+	OpStateObject:          {New: p[StateObjectParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateObjectResult]()},
+	OpStateProcess:         {New: p[StateProcessParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ProcessSnapshot]()},
+	OpStateExt:             {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtAnswer]()},
+	OpSessionExec:          {New: p[ExecCall](), Stream: true, Session: true, Resource: Target{Kind: ResourceSystem}, Result: res[ExecFrame]()},
+	OpExtStart:             {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpStateExtTask:         {New: p[ExtTaskParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtTaskResult]()},
+	OpStateHost:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
+	OpStateHostTelemetry:   {New: p[StateHostTelemetryParams](), Stream: true, Resource: Target{Kind: ResourceSystem}, Result: res[HostMetricsEnvelope]()},
+	OpStateHostTop:         {New: p[StateHostTopParams](), Resource: Target{Kind: ResourceSystem}, Result: res[NodeTelemetryTopResult]()},
+	OpStateRoots:           {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateRootsResult]()},
+	OpStateBackupStream:    {New: p[StateBackupStreamParams](), Stream: true, Resource: Target{Kind: ResourceSystem}, Result: res[StateBackupStreamFrame]()},
+	OpStateRestoreStream:   {New: p[StateRestoreStreamParams](), Stream: true, Session: true, Resource: Target{Kind: ResourceSystem}, Result: res[StateRestoreStreamResult]()},
+	OpStateRuntimes:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[RuntimeListResult]()},
+	OpStateDockerInventory: {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[DockerInventory]()},
+	OpStateAccounts:        {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAccountsResult]()},
+	OpStateAuthKeys:        {New: p[UserParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateAuthKeysResult]()},
+	OpEventsFetch:          {New: p[EventsFetchParams](), Resource: Target{Kind: ResourceSystem}, Result: res[[]Event]()},
+	OpEventsAck:            {New: p[EventsAckParams](), Resource: Target{Kind: ResourceSystem}, Result: res[Empty]()},
 
 	OpGatewaySiteList:   {New: p[Empty](), Resource: Target{Kind: ResourceSite}, Result: res[GatewaySiteListResult]()},
 	OpGatewaySiteSet:    {New: p[GatewaySiteSetParams](), Resource: Target{Kind: ResourceSite, Field: "site.name"}, Result: res[OpResult]()},
@@ -639,6 +633,8 @@ var Ops = withExtensions(map[Op]Spec{
 	OpNodeRestoreCancel:   {New: p[NodeRestoreCancelParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
 	OpNodeWorkReport:      {New: p[NodeWorkReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[OpResult]()},
 	OpNodeNotifyReport:    {New: p[NodeNotifyReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[NodeNotifyReportResult]()},
+	OpNodeBackupGrant:     {New: p[NodeBackupGrantParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[NodeBackupGrantResult]()},
+	OpNodeBackupReport:    {New: p[NodeBackupReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[OpResult]()},
 	OpNodeEnroll:          {New: p[NodeEnrollParams](), Sensitive: true, Resource: Target{Kind: ResourceNode}, Result: res[NodeEnrollResult]()},
 	OpNodeDescribe:        {New: p[NodeDescribeParams](), Result: res[NodeDescribed]()},
 
@@ -1784,48 +1780,36 @@ type StateRootsResult struct {
 // JSON/base64 wrapping.
 const ArchiveChunkBytes = 1 << 20
 
-// StateBackupReadParams selects a byte range of one archive under <backups>/<service>/.
-// Limit 0 means ArchiveChunkBytes.
-type StateBackupReadParams struct {
-	Service string `json:"service"`
-	Archive string `json:"archive"`
-	Offset  int64  `json:"offset"`
-	Limit   int64  `json:"limit"`
+// StateBackupStreamParams asks the host agent to stream a deterministic tar
+// for a service (docker/systemd) or whitelisted host_paths.
+type StateBackupStreamParams struct {
+	SourceKind  string   `json:"source_kind"`
+	ServiceName string   `json:"service_name,omitempty"`
+	Mounts      []string `json:"mounts,omitempty"`
+	Paths       []string `json:"paths,omitempty"`
 }
 
-// StateBackupReadResult is one archive range (JSON encodes Data as base64).
-type StateBackupReadResult struct {
-	Data   []byte `json:"data"`
-	Size   int64  `json:"size"`
-	Offset int64  `json:"offset"`
+// StateBackupStreamFrame is one streamed chunk (More=true) or final summary (More=false)
+// of state.backup.stream.
+type StateBackupStreamFrame struct {
+	Data   []byte `json:"data,omitempty"`
+	Bytes  int64  `json:"bytes,omitempty"`
+	SHA256 string `json:"sha256,omitempty"`
 }
 
-// StateBackupStageParams writes a whole small archive under the service backups directory (no service start).
-// Prefer stage.chunk for payloads that may exceed ArchiveChunkBytes.
-type StateBackupStageParams struct {
-	Service string `json:"service"`
-	Archive string `json:"archive"`
-	Data    []byte `json:"data"`
+// StateRestoreStreamParams asks the host agent to restore a decrypted tar stream
+// received via session.input frames into a service or host_paths.
+type StateRestoreStreamParams struct {
+	SourceKind  string        `json:"source_kind"`
+	ServiceName string        `json:"service_name,omitempty"`
+	Mounts      []string      `json:"mounts,omitempty"`
+	Create      *DockerCreate `json:"create,omitempty"`
 }
 
-// StateBackupStageChunkParams writes one chunk of an archive (scan-style index/total).
-// Index 0 may carry RemapsJSON (sidecar). The last chunk must carry ContentSHA256;
-// the host verifies the assembled file before renaming into place and deletes the
-// partial on mismatch.
-type StateBackupStageChunkParams struct {
-	Service       string `json:"service"`
-	Archive       string `json:"archive"`
-	Index         int    `json:"index"`
-	Total         int    `json:"total"`
-	Data          []byte `json:"data"`
-	ContentSHA256 string `json:"content_sha256,omitempty"`
-	RemapsJSON    []byte `json:"remaps_json,omitempty"`
-}
-
-// StateBackupRemoveParams deletes archive and remaps sidecar under the service backups directory.
-type StateBackupRemoveParams struct {
-	Service string `json:"service"`
-	Archive string `json:"archive"`
+// StateRestoreStreamResult summarizes a completed state.restore.stream operation.
+type StateRestoreStreamResult struct {
+	Bytes          int64  `json:"bytes"`
+	NewContainerID string `json:"new_container_id,omitempty"`
 }
 
 // RuntimeStatus is a runtime's availability: not_installed, stopped,

@@ -11,12 +11,38 @@ import (
 type WorkKind string
 
 const (
-	WorkSyncExtract  WorkKind = "sync.extract"
-	WorkSyncApply    WorkKind = "sync.apply"
-	WorkRestoreFetch WorkKind = "restore.fetch"
-	WorkRestoreApply WorkKind = "restore.apply"
-	WorkRestoreAbort WorkKind = "restore.abort"
+	WorkSyncExtract   WorkKind = "sync.extract"
+	WorkSyncApply     WorkKind = "sync.apply"
+	WorkRestoreFetch  WorkKind = "restore.fetch"
+	WorkRestoreApply  WorkKind = "restore.apply"
+	WorkRestoreAbort  WorkKind = "restore.abort"
+	WorkBackupRun     WorkKind = "backup.run"
+	WorkBackupRestore WorkKind = "backup.restore"
 )
+
+// BackupRunWorkMeta is the credential-free work item payload delivered on
+// heartbeat for WorkBackupRun. Spoke obtains scoped credentials via
+// node.session.backup.grant.
+type BackupRunWorkMeta struct {
+	RunID        string `json:"run_id"`
+	SnapshotID   string `json:"snapshot_id"`
+	PolicyID     string `json:"policy_id"`
+	SourceKind   string `json:"source_kind"`
+	SourceSpec   string `json:"source_spec_json"`
+	TransferMode string `json:"transfer_mode"`
+}
+
+// BackupRestoreWorkMeta is the credential-free work item payload delivered on
+// heartbeat for WorkBackupRestore.
+type BackupRestoreWorkMeta struct {
+	RestoreID    string         `json:"restore_id"`
+	SnapshotID   string         `json:"snapshot_id"`
+	ServiceName  string         `json:"service_name"`
+	SourceKind   string         `json:"source_kind"`
+	Mounts       []string       `json:"mounts,omitempty"`
+	Remaps       []RestoreRemap `json:"remaps,omitempty"`
+	TransferMode string         `json:"transfer_mode"`
+}
 
 // TargetPhase is per-target progress inside a sync or restore job.
 type TargetPhase string

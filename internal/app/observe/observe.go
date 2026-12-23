@@ -120,10 +120,8 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateDockerInventory, Meta: link, Effect: r, Resource: sys, Handler: m.dockerInventory},
 		{Op: api.OpStateAccounts, Meta: link, Effect: r, Resource: sys, Handler: m.accounts},
 		{Op: api.OpStateAuthKeys, Meta: link, Effect: r, Resource: sys, Handler: m.authKeys},
-		{Op: api.OpStateBackupRead, Meta: link, Effect: r, Resource: sys, Handler: m.backupRead},
-		{Op: api.OpStateBackupStage, Meta: link, Effect: w, Resource: sys, Handler: m.backupStage},
-		{Op: api.OpStateBackupStageChunk, Meta: link, Effect: w, Resource: sys, Handler: m.backupStageChunk},
-		{Op: api.OpStateBackupRemove, Meta: link, Effect: w, Resource: sys, Handler: m.backupRemove},
+		{Op: api.OpStateBackupStream, Meta: link, Effect: r, Resource: sys, Handler: m.backupStream},
+		{Op: api.OpStateRestoreStream, Meta: link, Effect: w, Resource: sys, Handler: m.restoreStream},
 	}
 }
 

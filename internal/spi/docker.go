@@ -1,6 +1,9 @@
 package spi
 
-import "context"
+import (
+	"context"
+	"io"
+)
 
 // DockerRef is a container: its name and its full 64-hex ID (the ID is
 // the container's identity; a container recreated under the same name
@@ -106,4 +109,11 @@ type DockerInventory interface {
 	Images(ctx context.Context) ([]DockerImage, error)
 	Networks(ctx context.Context) ([]DockerNetwork, error)
 	Volumes(ctx context.Context) ([]DockerVolume, error)
+}
+
+// DockerBackupStreamer streams a container's configuration and mount data as a
+// deterministic tar (no gzip, no local .tar.gz file) and restores from a tar stream.
+type DockerBackupStreamer interface {
+	StreamContainerBackup(ctx context.Context, r *Ref, mounts []string, w io.Writer) error
+	StreamContainerRestore(ctx context.Context, r *Ref, mounts []string, createJSON []byte, src io.Reader) (*Ref, error)
 }

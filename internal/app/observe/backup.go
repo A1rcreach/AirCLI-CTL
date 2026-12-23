@@ -1,238 +1,269 @@
 package observe
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"errors"
+	"io"
 	"path"
-	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-func archiveFileName(name string) error {
-	if name == "" || path.Base(name) != name || strings.HasPrefix(name, ".") || !strings.HasSuffix(name, ".tar.gz") || len(name) > 200 {
-		return fault.User(fault.Invalid, "err.detail.docker.is_not_an_archive_file_name", map[string]string{"name": fmt.Sprint(name)}, "%q is not an archive file name", name)
+const backupStreamChunkBytes = 64 * 1024
+
+type emitStreamWriter struct {
+	emit func(any) error
+	h    interface {
+		io.Writer
+		Sum([]byte) []byte
 	}
-	return nil
+	total int64
 }
 
-func (m *Module) backupPath(service, archive string) (string, error) {
-	if err := validate.ServiceName(service); err != nil {
-		return "", err
+func (e *emitStreamWriter) Write(p []byte) (int, error) {
+	written := 0
+	for len(p) > 0 {
+		n := len(p)
+		if n > backupStreamChunkBytes {
+			n = backupStreamChunkBytes
+		}
+		chunk := append([]byte(nil), p[:n]...)
+		if err := e.emit(api.StateBackupStreamFrame{Data: chunk}); err != nil {
+			return written, err
+		}
+		_, _ = e.h.Write(chunk)
+		e.total += int64(n)
+		written += n
+		p = p[n:]
 	}
-	if err := archiveFileName(archive); err != nil {
-		return "", err
-	}
-	if m.Host.ServiceBackups == "" {
-		return "", fault.User(fault.Unsupported, "err.detail.docker.host_agent_archive_directory", nil, "the host agent has no archive directory")
-	}
-	if m.Files == nil {
-		return "", fault.User(fault.Internal, "err.detail.service.files_not_configured", nil, "files not configured")
-	}
-	return path.Join(m.Host.ServiceBackups, service, archive), nil
+	return written, nil
 }
 
-func (m *Module) opsGID() (int, error) {
-	if m.Directory == nil || m.Host.OpsGroup == "" {
-		return 0, nil
+func (m *Module) findRegistration(ctx context.Context, name string) (machine.Service, error) {
+	if err := validate.ServiceName(name); err != nil {
+		return machine.Service{}, err
 	}
-	g, err := m.Directory.Group(m.Host.OpsGroup)
+	regs, err := m.Registry.All(ctx)
 	if err != nil {
-		return 0, err
+		return machine.Service{}, err
 	}
-	return int(g.GID), nil
-}
-
-func (m *Module) ensureBackupDirs(service string) (opsGID int, err error) {
-	opsGID, err = m.opsGID()
-	if err != nil {
-		return 0, err
-	}
-	dir := path.Join(m.Host.ServiceBackups, service)
-	for _, d := range []string{m.Host.ServiceBackups, dir} {
-		if err := m.Files.EnsureDir(d, layout.ServiceBackupsMode, 0, opsGID); err != nil {
-			return 0, err
+	for _, r := range regs {
+		if r.Name == name {
+			return r, nil
 		}
 	}
-	return opsGID, nil
+	return machine.Service{}, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "service", "name": name}, "service %s is not registered", name)
 }
 
-func remapsSidecar(archive string) string { return archive + ".remaps.json" }
-
-func partialName(archive string) string { return "." + archive + ".partial" }
-
-func (m *Module) backupRead(c *module.Call) (any, error) {
-	p := c.Params.(*api.StateBackupReadParams)
-	abs, err := m.backupPath(p.Service, p.Archive)
-	if err != nil {
-		return nil, err
+func (m *Module) allowedHostRoots(ctx context.Context) []string {
+	var out []string
+	if m.Host.Root != "" {
+		out = append(out, m.Host.Root)
 	}
-	st, err := m.Files.Stat(abs)
-	if err != nil {
-		return nil, err
+	if m.Root != "" && m.Root != m.Host.Root {
+		out = append(out, m.Root)
 	}
-	limit := p.Limit
-	if limit <= 0 {
-		limit = api.ArchiveChunkBytes
-	}
-	if limit > api.ArchiveChunkBytes {
-		limit = api.ArchiveChunkBytes
-	}
-	b, _, err := m.Files.ReadFileRange(abs, p.Offset, limit)
-	if err != nil {
-		return nil, err
-	}
-	return api.StateBackupReadResult{Data: b, Size: st.Size, Offset: p.Offset}, nil
-}
-
-func (m *Module) backupStage(c *module.Call) (any, error) {
-	p := c.Params.(*api.StateBackupStageParams)
-	if len(p.Data) == 0 {
-		return nil, fault.User(fault.Invalid, "err.detail.service.archive_data_required", nil, "archive data required")
-	}
-	if len(p.Data) > api.ArchiveChunkBytes {
-		return nil, fault.User(fault.Invalid, "err.detail.service.archive_larger_bytes_use_state_backup", map[string]string{"value": fmt.Sprint(api.ArchiveChunkBytes)}, "archive larger than %d bytes: use state.backup.stage.chunk", api.ArchiveChunkBytes)
-	}
-	abs, err := m.backupPath(p.Service, p.Archive)
-	if err != nil {
-		return nil, err
-	}
-	opsGID, err := m.ensureBackupDirs(p.Service)
-	if err != nil {
-		return nil, err
-	}
-	if err := m.Files.WriteFile(abs, p.Data, layout.ArchiveMode, 0, opsGID); err != nil {
-		return nil, err
-	}
-	return api.OpResult{}, nil
-}
-
-func (m *Module) backupStageChunk(c *module.Call) (any, error) {
-	p := c.Params.(*api.StateBackupStageChunkParams)
-	if p.Total <= 0 || p.Index < 0 || p.Index >= p.Total {
-		return nil, fault.User(fault.Invalid, "err.detail.service.invalid_chunk_index_total", nil, "invalid chunk index/total")
-	}
-	if len(p.Data) > api.ArchiveChunkBytes {
-		return nil, fault.User(fault.SafetyCheck, "err.detail.service.chunk_larger_than_bytes", map[string]string{"value": fmt.Sprint(api.ArchiveChunkBytes)}, "chunk larger than %d bytes", api.ArchiveChunkBytes)
-	}
-	abs, err := m.backupPath(p.Service, p.Archive)
-	if err != nil {
-		return nil, err
-	}
-	opsGID, err := m.ensureBackupDirs(p.Service)
-	if err != nil {
-		return nil, err
-	}
-	dir := path.Join(m.Host.ServiceBackups, p.Service)
-	partial := path.Join(dir, partialName(p.Archive))
-	sidecar := path.Join(dir, remapsSidecar(p.Archive))
-
-	abort := func() {
-		_ = m.Files.Remove(partial)
-		_ = m.Files.Remove(sidecar)
-	}
-
-	if p.Index == 0 {
-		_ = m.Files.Remove(partial)
-		_ = m.Files.Remove(sidecar)
-		if len(p.RemapsJSON) > 0 {
-			if !json.Valid(p.RemapsJSON) {
-				return nil, fault.User(fault.Invalid, "err.detail.service.remaps_json_must_be_json", nil, "remaps_json must be JSON")
-			}
-			if err := m.Files.WriteFile(sidecar, p.RemapsJSON, layout.ArchiveMode, 0, opsGID); err != nil {
-				return nil, err
+	if m.Roots != nil {
+		if cat, err := m.Roots.Catalog(ctx); err == nil {
+			for _, rt := range cat.Roots() {
+				if rt.Path != "" {
+					out = append(out, rt.Path)
+				}
 			}
 		}
-		if err := m.Files.WriteFile(partial, p.Data, layout.ArchiveMode, 0, opsGID); err != nil {
-			abort()
-			return nil, err
-		}
-	} else {
-		ok, err := m.Files.Exists(partial)
+	}
+	return out
+}
+
+func (m *Module) serviceDir(ctx context.Context, reg machine.Service) (string, error) {
+	if !reg.HasDir() {
+		return "", fault.User(fault.Conflict, "err.detail.service.has_no_service_directory", map[string]string{"service": reg.Name}, "service %s has no service directory", reg.Name)
+	}
+	if reg.ExpectDir != "" {
+		return reg.ExpectDir, nil
+	}
+	if m.Root != "" {
+		return path.Join(m.Root, reg.Home, reg.Name), nil
+	}
+	if m.Host.Root != "" {
+		return path.Join(m.Host.Root, reg.Home, reg.Name), nil
+	}
+	return "", fault.User(fault.Unsupported, "err.detail.service.has_no_service_directory", map[string]string{"service": reg.Name}, "service %s directory root is not configured", reg.Name)
+}
+
+// backupStream streams a deterministic tar for service_docker, service_systemd_dir,
+// or host_paths directly over the control↔host link without touching local .tar.gz files.
+func (m *Module) backupStream(c *module.Call) (any, error) {
+	p := c.Params.(*api.StateBackupStreamParams)
+	if c.Emit == nil {
+		return nil, fault.User(fault.Internal, "err.detail.internal", nil, "state.backup.stream requires streaming emit")
+	}
+	ew := &emitStreamWriter{emit: c.Emit, h: sha256.New()}
+	switch p.SourceKind {
+	case "service_docker":
+		reg, err := m.findRegistration(c.Ctx, p.ServiceName)
 		if err != nil {
 			return nil, err
 		}
+		if spi.RuntimeKind(reg.Ref.Kind) != spi.RuntimeDocker {
+			return nil, fault.User(fault.Unsupported, "err.detail.service.is_not_a_docker_service", map[string]string{"service": p.ServiceName}, "service %s is not a docker service", p.ServiceName)
+		}
+		b, err := m.Backends.For(spi.RuntimeDocker)
+		if err != nil {
+			return nil, err
+		}
+		ds, ok := b.(spi.DockerBackupStreamer)
 		if !ok {
-			return nil, fault.User(fault.Conflict, "err.detail.service.missing_partial_archive_for_chunk", map[string]string{"chunk": fmt.Sprint(p.Index)}, "missing partial archive for chunk %d", p.Index)
+			return nil, fault.User(fault.Unsupported, "err.detail.internal", nil, "docker backend does not support streaming backup")
 		}
-		if err := m.Files.AppendFile(partial, p.Data); err != nil {
-			abort()
+		ref := module.BackendRef(reg.Ref)
+		if err := ds.StreamContainerBackup(c.Ctx, &ref, p.Mounts, ew); err != nil {
 			return nil, err
 		}
-	}
-
-	if p.Index != p.Total-1 {
-		return api.OpResult{}, nil
-	}
-	if p.ContentSHA256 == "" {
-		abort()
-		return nil, fault.User(fault.Invalid, "err.detail.service.content_sha256_required_on_final_chunk", nil, "content_sha256 required on final chunk")
-	}
-	st, err := m.Files.Stat(partial)
-	if err != nil {
-		abort()
-		return nil, err
-	}
-	sum := sha256.New()
-	var off int64
-	for off < st.Size {
-		n := int64(api.ArchiveChunkBytes)
-		if off+n > st.Size {
-			n = st.Size - off
-		}
-		b, _, err := m.Files.ReadFileRange(partial, off, n)
+	case "service_systemd_dir":
+		reg, err := m.findRegistration(c.Ctx, p.ServiceName)
 		if err != nil {
-			abort()
 			return nil, err
 		}
-		_, _ = sum.Write(b)
-		off += int64(len(b))
+		dir, err := m.serviceDir(c.Ctx, reg)
+		if err != nil {
+			return nil, err
+		}
+		tf, ok := m.Files.(spi.TarFiles)
+		if !ok {
+			return nil, fault.User(fault.Internal, "err.detail.service.files_not_configured", nil, "tar files not configured")
+		}
+		if err := tf.StreamTar(c.Ctx, m.allowedHostRoots(c.Ctx), []string{dir}, ew); err != nil {
+			return nil, err
+		}
+	case "host_paths":
+		if len(p.Paths) == 0 {
+			return nil, fault.User(fault.Invalid, "err.detail.backup.paths_required", nil, "host_paths requires at least one path")
+		}
+		tf, ok := m.Files.(spi.TarFiles)
+		if !ok {
+			return nil, fault.User(fault.Internal, "err.detail.service.files_not_configured", nil, "tar files not configured")
+		}
+		if err := tf.StreamTar(c.Ctx, m.allowedHostRoots(c.Ctx), p.Paths, ew); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fault.User(fault.Invalid, "err.detail.internal", nil, "unsupported backup source_kind %q", p.SourceKind)
 	}
-	if hex.EncodeToString(sum.Sum(nil)) != p.ContentSHA256 {
-		abort()
-		return nil, fault.User(fault.SafetyCheck, "err.detail.service.assembled_archive_content_hash_mismatch", nil, "assembled archive content hash mismatch")
-	}
-	_ = m.Files.Remove(abs)
-	if err := m.Files.SetOwnerMode(partial, layout.ArchiveMode, 0, opsGID); err != nil {
-		abort()
-		return nil, err
-	}
-	if err := m.Files.Rename(partial, abs); err != nil {
-		abort()
-		return nil, err
-	}
-	return api.OpResult{}, nil
+	return api.StateBackupStreamFrame{
+		Bytes:  ew.total,
+		SHA256: hex.EncodeToString(ew.h.Sum(nil)),
+	}, nil
 }
 
-func (m *Module) backupRemove(c *module.Call) (any, error) {
-	p := c.Params.(*api.StateBackupRemoveParams)
-	abs, err := m.backupPath(p.Service, p.Archive)
-	if err != nil {
-		return nil, err
+// restoreStream reads a decrypted tar stream via session.input frames and
+// restores it into a docker container, systemd service dir, or whitelisted host_paths.
+func (m *Module) restoreStream(c *module.Call) (any, error) {
+	p := c.Params.(*api.StateRestoreStreamParams)
+	if c.Recv == nil {
+		return nil, fault.User(fault.Internal, "err.detail.internal", nil, "state.restore.stream requires session input")
 	}
-	if m.Files == nil {
-		return nil, fault.User(fault.Internal, "err.detail.service.files_not_configured", nil, "files not configured")
-	}
-	partial := path.Join(path.Dir(abs), partialName(p.Archive))
-	for _, f := range []string{abs, abs + ".remaps.json", partial} {
-		if err := m.Files.Remove(f); err != nil {
-			return nil, err
+	pr, pw := io.Pipe()
+	var totalBytes int64
+	readErrCh := make(chan error, 1)
+	go func() {
+		defer pw.Close()
+		for {
+			in, err := c.Recv()
+			if err != nil {
+				if errors.Is(err, io.EOF) {
+					readErrCh <- nil
+					return
+				}
+				_ = pw.CloseWithError(err)
+				readErrCh <- err
+				return
+			}
+			if len(in.Data) > 0 {
+				if _, werr := pw.Write(in.Data); werr != nil {
+					readErrCh <- werr
+					return
+				}
+				totalBytes += int64(len(in.Data))
+			}
+			if in.EOF {
+				readErrCh <- nil
+				return
+			}
 		}
-	}
-	for _, f := range []string{abs, abs + ".remaps.json", partial} {
-		ok, err := m.Files.Exists(f)
+	}()
+
+	var newContainerID string
+	var rerr error
+	switch p.SourceKind {
+	case "service_docker":
+		reg, err := m.findRegistration(c.Ctx, p.ServiceName)
 		if err != nil {
-			return nil, err
+			rerr = err
+			break
 		}
-		if ok {
-			return nil, fault.User(fault.Internal, "err.detail.service.staged_archive_still_present_after_remove", map[string]string{"name": fmt.Sprint(f)}, "staged archive still present after remove: %s", f)
+		if spi.RuntimeKind(reg.Ref.Kind) != spi.RuntimeDocker {
+			rerr = fault.User(fault.Unsupported, "err.detail.service.is_not_a_docker_service", map[string]string{"service": p.ServiceName}, "service %s is not a docker service", p.ServiceName)
+			break
 		}
+		b, err := m.Backends.For(spi.RuntimeDocker)
+		if err != nil {
+			rerr = err
+			break
+		}
+		ds, ok := b.(spi.DockerBackupStreamer)
+		if !ok {
+			rerr = fault.User(fault.Unsupported, "err.detail.internal", nil, "docker backend does not support streaming restore")
+			break
+		}
+		var createJSON []byte
+		if p.Create != nil {
+			createJSON, err = json.Marshal(p.Create)
+			if err != nil {
+				rerr = err
+				break
+			}
+		}
+		ref := module.BackendRef(reg.Ref)
+		newRef, err := ds.StreamContainerRestore(c.Ctx, &ref, p.Mounts, createJSON, pr)
+		if err != nil {
+			rerr = err
+			break
+		}
+		if newRef != nil && newRef.Docker != nil {
+			newContainerID = newRef.Docker.ID
+		}
+	case "service_systemd_dir", "host_paths":
+		tf, ok := m.Files.(spi.TarFiles)
+		if !ok {
+			rerr = fault.User(fault.Internal, "err.detail.service.files_not_configured", nil, "tar files not configured")
+			break
+		}
+		rerr = tf.RestoreTar(c.Ctx, m.allowedHostRoots(c.Ctx), pr)
+	default:
+		rerr = fault.User(fault.Invalid, "err.detail.internal", nil, "unsupported restore source_kind %q", p.SourceKind)
 	}
-	return api.OpResult{}, nil
+	if rerr == nil {
+		_, _ = io.Copy(io.Discard, pr)
+	}
+	_ = pr.CloseWithError(rerr)
+	recvErr := <-readErrCh
+	if rerr != nil {
+		return nil, rerr
+	}
+	if recvErr != nil {
+		return nil, recvErr
+	}
+	return api.StateRestoreStreamResult{
+		Bytes:          totalBytes,
+		NewContainerID: newContainerID,
+	}, nil
 }

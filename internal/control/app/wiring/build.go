@@ -997,6 +997,16 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 	disp.DropPlan = rec.Drop
 	router := nodeMod.Router()
 	disp.Node = router
+	svcs.Backups = backupMod
+	backupMod.Relay = router
+	backupMod.LocalNodeID = router.LocalID
+	nodeMod.BackupBridge = backupMod
+	nodeMod.BackupBlobs = d.BackupBlobs
+	nodeMod.BackupCodec = d.BackupCodec
+	if hs, ok := d.Daemon.(port.HostBackupStreamer); ok {
+		backupMod.HostStream = hs
+		nodeMod.HostBackup = hs
+	}
 	nodeMod.DescribeFacts = disp.DescribeLocal
 	nodeMod.DropPlan = rec.Drop
 	pdp.LocalNode = router.LocalID

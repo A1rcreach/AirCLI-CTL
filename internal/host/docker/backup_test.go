@@ -1,10 +1,10 @@
 package docker
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"os"
 	"path/filepath"
 	"testing"
 
@@ -12,62 +12,42 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
 )
 
-// An archive holds container.json and each mount's data; its undo removes
-// it; a restore puts the data back (files of the archive replace those of
-// the same name, others stay) and needs the image the archive came from.
-func TestBackupRestore(t *testing.T) {
+// StreamContainerBackup streams deterministic tar (container.json + mounts)
+// without writing any .tar.gz file; StreamContainerRestore puts mount data back.
+func TestBackupRestoreStream(t *testing.T) {
 	ctx := context.Background()
 	b, e, _ := serveEngine(t, fakedocker.Options{})
-	b.Archives = t.TempDir()
 	e.Set(fakedocker.Container{ID: fakedocker.ID("bk"), Name: "bk", Image: "nginx:1.27", Status: "running",
-		Mounts: []fakedocker.Mount{{Type: "volume", Name: "bkdata", Destination: "/data", RW: true}, {Type: "bind", Source: "/srv/bk", Destination: "/etc/bk"}, {Type: "tmpfs", Destination: "/tmp"}}})
+		Mounts: []fakedocker.Mount{
+			{Type: "volume", Name: "bkdata", Destination: "/data", RW: true},
+			{Type: "bind", Source: "/srv/bk", Destination: "/etc/bk"},
+			{Type: "tmpfs", Destination: "/tmp"},
+		}})
 	e.SetData("volume:bkdata", map[string]string{"a": "1", "d/b": "2"})
 	e.SetData("bind:/srv/bk", map[string]string{"conf": "x"})
 	r := ref("bk")
-	params := []byte(`{"name":"bk","archive":"bk-1.tar.gz"}`)
-	for _, bad := range []string{`{"name":"bk","archive":"../x.tar.gz"}`, `{"name":"bk","archive":"x.zip"}`, `{"name":"bk","archive":"b.tar.gz","mounts":["rel"]}`} {
-		if _, err := b.ExtUndoOf(ctx, &r, extBackup, []byte(bad)); !errors.Is(err, fault.Invalid) {
-			t.Errorf("%s: %v", bad, err)
-		}
+
+	if err := b.StreamContainerBackup(ctx, &r, []string{"rel"}, &bytes.Buffer{}); !errors.Is(err, fault.Invalid) {
+		t.Fatalf("relative mount: want Invalid, got %v", err)
 	}
-	undo, err := b.ExtUndoOf(ctx, &r, extBackup, params)
-	if err != nil {
+
+	var tarBuf bytes.Buffer
+	if err := b.StreamContainerBackup(ctx, &r, nil, &tarBuf); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := b.ExtAct(ctx, &r, extBackup, params); err != nil {
+	// Deterministic tar: second backup with same clock produces identical bytes.
+	var tarBuf2 bytes.Buffer
+	if err := b.StreamContainerBackup(ctx, &r, nil, &tarBuf2); err != nil {
 		t.Fatal(err)
 	}
-	file := filepath.Join(b.Archives, "bk", "bk-1.tar.gz")
-	if st, err := os.Stat(file); err != nil || st.Mode().Perm() != 0o600 {
-		t.Fatalf("archive %v %v", st, err)
+	if !bytes.Equal(tarBuf.Bytes(), tarBuf2.Bytes()) {
+		t.Fatal("expected deterministic tar output across repeated streams")
 	}
-	if ok, err := b.ExtDone(ctx, &r, extBackup, params); !ok || err != nil {
-		t.Fatalf("done %v %v", ok, err)
-	}
-	if _, err := b.ExtUndoOf(ctx, &r, extBackup, params); !errors.Is(err, fault.Conflict) {
-		t.Errorf("archive made twice: %v", err)
-	}
-	raw, err := b.ExtRead(ctx, &r, extBackups, []byte(`{"name":"bk"}`))
-	if err != nil {
-		t.Fatal(err)
-	}
-	var list struct {
-		Archives []struct {
-			Archive, Image, Container string
-			Mounts                    []string
-		}
-	}
-	if err := json.Unmarshal(raw, &list); err != nil || len(list.Archives) != 1 || list.Archives[0].Image != "nginx:1.27" ||
-		len(list.Archives[0].Mounts) != 2 || list.Archives[0].Mounts[0] != "/data" || list.Archives[0].Container != "bk" {
-		t.Fatalf("list %s %v", raw, err)
-	}
+
+	// Mutate mount data, then restore only /data.
 	e.SetData("volume:bkdata", map[string]string{"a": "changed", "c": "new"})
 	e.SetData("bind:/srv/bk", map[string]string{"conf": "y"})
-	only := []byte(`{"name":"bk","archive":"bk-1.tar.gz","mounts":["/data"]}`)
-	if _, err := b.ExtUndoOf(ctx, &r, extRestore, only); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := b.ExtAct(ctx, &r, extRestore, only); err != nil {
+	if _, err := b.StreamContainerRestore(ctx, &r, []string{"/data"}, nil, bytes.NewReader(tarBuf.Bytes())); err != nil {
 		t.Fatal(err)
 	}
 	if d := e.Data("volume:bkdata"); d["a"] != "1" || d["d/b"] != "2" || d["c"] != "new" {
@@ -79,30 +59,23 @@ func TestBackupRestore(t *testing.T) {
 	if c, _ := e.ContainerByName("bk"); c.Status != "running" {
 		t.Errorf("container %s after restore", c.Status)
 	}
-	if _, err := b.ExtUndoOf(ctx, &r, extRestore, []byte(`{"name":"bk","archive":"bk-1.tar.gz","mounts":["/tmp"]}`)); !errors.Is(err, fault.Invalid) {
-		t.Errorf("a mount the archive lacks: %v", err)
+
+	// Mount not present in stream -> Invalid.
+	if _, err := b.StreamContainerRestore(ctx, &r, []string{"/tmp"}, nil, bytes.NewReader(tarBuf.Bytes())); !errors.Is(err, fault.Invalid) {
+		t.Errorf("mount absent from stream: %v", err)
 	}
-	if _, err := b.ExtUndoOf(ctx, &r, extRestore, []byte(`{"name":"bk","archive":"gone.tar.gz"}`)); !errors.Is(err, fault.NotFound) {
-		t.Errorf("no such archive: %v", err)
+
+	// Reject raw non-tar/gzip input.
+	if _, err := b.StreamContainerRestore(ctx, &r, nil, nil, bytes.NewReader([]byte{0x1f, 0x8b, 0x08, 0x00})); !errors.Is(err, fault.SafetyCheck) {
+		t.Errorf("raw gzip input: want SafetyCheck, got %v", err)
 	}
+
+	// Image mismatch -> Conflict.
 	c, _ := e.ContainerByName("bk")
 	c.Image = "nginx:1.28"
 	e.Set(c)
-	if _, err := b.ExtUndoOf(ctx, &r, extRestore, only); !errors.Is(err, fault.Conflict) {
+	if _, err := b.StreamContainerRestore(ctx, &r, []string{"/data"}, nil, bytes.NewReader(tarBuf.Bytes())); !errors.Is(err, fault.Conflict) {
 		t.Errorf("another image: %v", err)
-	}
-	if ok, _ := b.ExtDone(ctx, &r, extRestore, only); ok {
-		t.Error("a restore is never known done")
-	}
-	if err := b.ExtUndo(ctx, &r, extBackup, undo); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := os.Stat(file); !os.IsNotExist(err) {
-		t.Errorf("undo left the archive: %v", err)
-	}
-	b.Archives = ""
-	if _, err := b.ExtUndoOf(ctx, &r, extBackup, params); !errors.Is(err, fault.Unsupported) {
-		t.Errorf("no archive directory: %v", err)
 	}
 }
 

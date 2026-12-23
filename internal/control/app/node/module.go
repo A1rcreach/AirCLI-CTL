@@ -70,8 +70,17 @@ type Module struct {
 	NotifyForward NotifyForwardReceiver
 	// NotifyForwardSource flushes coalesced Spoke notifications to the Hub (only when !localHub).
 	NotifyForwardSource NotifyForwardSource
+	// BackupBridge connects Hub node session/heartbeat to backup.Module.
+	BackupBridge port.BackupNodeBridge
+	// Spoke-side backup execution dependencies:
+	BackupBlobs   port.BlobStoreFactory
+	BackupCodec   port.BackupCodec
+	HostBackup    port.HostBackupStreamer
+	BackupTempDir string
 
 	tunnelInit sync.Once
+	relayMu    sync.Mutex
+	relayFiles map[string]string
 	startOnce  sync.Once
 	startedAt  int64
 	spokeMu    sync.Mutex
@@ -206,6 +215,8 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpNodeRestoreCancel, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: resCancel, Handler: m.restoreCancel},
 		{Op: api.OpNodeWorkReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.workReport},
 		{Op: api.OpNodeNotifyReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.notifyReport},
+		{Op: api.OpNodeBackupGrant, Meta: internal, Effect: module.Read, Resource: kind, Handler: m.backupGrant},
+		{Op: api.OpNodeBackupReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.backupReport},
 		{Op: api.OpNodeEnroll, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.enroll},
 		{Op: api.OpNodeDescribe, Meta: internal, Effect: module.Read, Resource: module.NoResource, Handler: m.describe},
 	}

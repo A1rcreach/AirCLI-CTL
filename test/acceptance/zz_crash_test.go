@@ -94,11 +94,6 @@ var crashFrames = map[string]crashFrame{
 	"forget": {api.IntentServiceForget, func(state string) string {
 		return rawPlan(state, "crreg", api.Step{Intent: api.IntentServiceForget, Target: "crreg"})
 	}},
-	"backup": {api.IntentServiceBackup, func(state string) string {
-		crashArchive = fmt.Sprintf("crash-%s-%d.tar.gz", state, time.Now().UnixNano())
-		b, _ := json.Marshal(api.ServiceBackup{Archive: crashArchive})
-		return rawPlan(state, "crbk", api.Step{Intent: api.IntentServiceBackup, Target: "crbk", Payload: b})
-	}},
 	"user-ensure": {api.IntentHostUserEnsure, func(state string) string {
 		return rawPlan(state, crh, hostStep(api.IntentHostUserEnsure, crh, api.HostUser{Kind: "human"}))
 	}},

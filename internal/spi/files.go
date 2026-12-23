@@ -61,3 +61,10 @@ type Files interface {
 	// AssertSealedStableLink checks a whitelist symlink then its sealed target.
 	AssertSealedStableLink(abs string) error
 }
+
+// TarFiles streams and restores deterministic tar archives over fsx with
+// strict allowed-root and no-symlink enforcement.
+type TarFiles interface {
+	StreamTar(ctx context.Context, allowedRoots []string, paths []string, w io.Writer) error
+	RestoreTar(ctx context.Context, allowedRoots []string, r io.Reader) error
+}

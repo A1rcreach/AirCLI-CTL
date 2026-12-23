@@ -222,7 +222,7 @@
 | `airctl secret set NAME [flags]` | --from-stdin --note --yes | store a new secret (value from the terminal or --from-stdin, never an argument) |
 | `airctl secret show NAME [flags]` |  | one secret's metadata and versions |
 | `airctl service adopt (UNIT | --container NAME | --workload NS/KIND/NAME | --process PID [--env NAME]...) [flags]` | --container --dry-run --env --group --home --name --process --workload --yes | take over an external unit, a container, a Kubernetes workload or a process (admin): shows what is recorded, then asks |
-| `airctl service backup NAME [flags]` | --mount --yes | archive the service (a systemd service's directory; a container's configuration and mount data) |
+| `airctl service backup NAME [flags]` | --mount --policy --yes | archive the service via its ACBK backup policy |
 | `airctl service builtin list [flags]` |  | airctl's own services (the control service) and the commands that manage them |
 | `airctl service candidates [flags]` |  | objects of the runtimes no service records (admin) |
 | `airctl service compose history NAME [flags]` |  | recorded versions of the project's compose files |
@@ -241,7 +241,6 @@
 | `airctl service discovery run [flags]` | --yes | run a Docker discovery pass now (admin) |
 | `airctl service enable NAME [flags]` | --yes | enable the unit |
 | `airctl service export NAME [flags]` |  | a managed container as docker run and compose (read only) |
-| `airctl service ext docker backup list NAME [flags]` | --params | docker backup.list |
 | `airctl service ext docker compose down NAME [flags]` | --params --yes | docker compose.down |
 | `airctl service ext docker compose files NAME [flags]` | --params | docker compose.files |
 | `airctl service ext docker compose pull NAME [flags]` | --params --yes | docker compose.pull |
@@ -280,7 +279,7 @@
 | `airctl service register NAME [flags]` | --compose --container --external-dep --monitor-path --note --port --run-group --run-user --unit --workload --yes | record a service airctl only supervises (admin) |
 | `airctl service reload NAME [flags]` | --yes | reload the unit (its reload command) |
 | `airctl service restart NAME [flags]` | --yes | restart the unit |
-| `airctl service restore NAME ARCHIVE [flags]` | --mount --yes | put an archive's mount data back into a docker service's container (admin, final) |
+| `airctl service restore NAME [flags]` | --mount --snapshot --yes | restore an ACBK backup snapshot into a service (admin, final) |
 | `airctl service run-as grant NAME [flags]` | --group --reason --user --yes | grant the contract's run-as identity (admin) |
 | `airctl service run-as revoke NAME [flags]` | --yes | revoke the run-as exception |
 | `airctl service sandbox grant NAME [flags]` | --reason --yes | grant the contract's relaxed hardening (admin) |

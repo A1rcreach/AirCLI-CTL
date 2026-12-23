@@ -45,11 +45,11 @@ func TestConfirmTable(t *testing.T) {
 	t.Parallel()
 	w := world.New(t)
 	var got []string
-	check := func(op string, hold, write, confirmed bool) {
+	check := func(op string, internal, hold, write, confirmed bool) {
 		if hold {
 			got = append(got, op)
 		}
-		if (strings.HasSuffix(op, ".delete") || strings.HasSuffix(op, ".grant") || strings.HasPrefix(op, "host_user.sudo.")) && !hold {
+		if !internal && (strings.HasSuffix(op, ".delete") || strings.HasSuffix(op, ".grant") || strings.HasPrefix(op, "host_user.sudo.")) && !hold {
 			t.Errorf("%s must be hold-confirmed on the web", op)
 		}
 		if write != confirmed {
@@ -61,10 +61,12 @@ func TestConfirmTable(t *testing.T) {
 	// plane's declare it in their definitions
 	for op, def := range w.App.Ops {
 		c := api.Ops[op].Confirm
-		check(string(op), c == api.ConfirmCritical, def.Effect.Write() && def.Meta.Mode != access.ModeInternal, c != api.ConfirmNone)
+		internal := def.Meta.Mode == access.ModeInternal
+		check(string(op), internal, c == api.ConfirmCritical, def.Effect.Write() && !internal, c != api.ConfirmNone)
 	}
 	for op, def := range w.CTL.Dispatcher.Ops {
-		check(string(op), def.Confirm == api.ConfirmCritical, def.Effect == ctlmodule.Write, def.Confirm != api.ConfirmNone)
+		internal := def.Meta.Mode == api.ModeInternal
+		check(string(op), internal, def.Confirm == api.ConfirmCritical, def.Effect == ctlmodule.Write, def.Confirm != api.ConfirmNone)
 	}
 	sort.Strings(got)
 	want := slices.Sorted(slices.Values(highRisk))

@@ -321,6 +321,10 @@ func (m *Module) handleBlobStream(ctx context.Context, st net.Conn) {
 			return
 		}
 		_ = api.WriteFrame(st, BlobAck{OK: true, Size: br.total, ContentSHA256: sum})
+	case "fetch_backup_relay":
+		m.handleFetchBackupRelay(ctx, st, hdr)
+	case "push_backup_restore":
+		m.handlePushBackupRestore(ctx, st, hdr)
 	default:
 		_ = api.WriteFrame(st, BlobAck{Error: "unknown blob op"})
 	}

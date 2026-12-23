@@ -77,10 +77,7 @@
 | `session.exec` | internal | 流式 | `{session, service, cmd, user, tty, rows, cols}` |
 | `state.accounts` | internal |  | `{}` |
 | `state.authkeys` | internal |  | `{host_user}` |
-| `state.backup.read` | internal |  | `{service, archive, offset, limit}` |
-| `state.backup.remove` | internal | 本地写 | `{service, archive}` |
-| `state.backup.stage` | internal | 本地写 | `{service, archive, data}` |
-| `state.backup.stage.chunk` | internal | 本地写 | `{service, archive, index, total, data, content_sha256, remaps_json}` |
+| `state.backup.stream` | internal | 流式 | `{source_kind, service_name, mounts, paths}` |
 | `state.candidates` | internal |  | `{}` |
 | `state.collect` | internal |  | `{services, sample}` |
 | `state.docker.inventory` | internal |  | `{}` |
@@ -93,6 +90,7 @@
 | `state.object` | internal |  | `{ref}` |
 | `state.owned` | internal |  | `{}` |
 | `state.process` | internal |  | `{process, env}` |
+| `state.restore.stream` | internal | 本地写 流式 | `{source_kind, service_name, mounts, create}` |
 | `state.roots` | internal |  | `{}` |
 | `state.runtimes` | internal |  | `{}` |
 | `state.service` | internal |  | `{names, artifacts}` |
@@ -246,6 +244,8 @@
 | `node.restore.list` | authorized |  | `{}` |
 | `node.restore.show` | authorized |  | `{id}` |
 | `node.revoke` | authorized | 写 | `{id}` |
+| `node.session.backup.grant` | internal |  | `{node_id, run_id, kind}` |
+| `node.session.backup.report` | internal | 写 | `{node_id, run_id, kind, phase, relay_token, snapshot_id, object_key, manifest_key, header_sha256, payload_sha256, manifest_sha256, prev_manifest_sha256, ciphertext_sha256, ciphertext_bytes, error_code, error_detail}` |
 | `node.session.heartbeat` | internal | 写 | `{node_id, applied_generation, capabilities}` |
 | `node.session.notify.report` | internal | 写 | `{node_id, spoke_epoch, hub_epoch, snapshot_id, snapshot_done, is_snapshot, lag_estimate, states, events, overflow}` |
 | `node.session.work.report` | internal | 写 | `{node_id, work_id, ok, error, payload_json, payload_sha256, chunk_index, chunk_total}` |
@@ -321,7 +321,7 @@
 | `secret.set` | authorized | 写 敏感 | `{name, value, note}` |
 | `secret.show` | authorized |  | `{name}` |
 | `service.adopt` | authorized | 写 | `{source, ref, process, env, name, home, group, dry_run, preview}` |
-| `service.backup` | authorized | 写 | `{name, mounts}` |
+| `service.backup` | authorized | 写 | `{name, policy_id, mounts}` |
 | `service.builtin.list` | authorized |  | `{}` |
 | `service.candidates` | authorized |  | `{}` |
 | `service.compose.history` | authorized |  | `{name}` |
@@ -338,7 +338,6 @@
 | `service.discovery.sync` | internal | 写 | `{action, service, object, revision}` |
 | `service.enable` | authorized | 写 | `{name}` |
 | `service.export` | authorized |  | `{name}` |
-| `service.ext.docker.backup.list` | authorized |  | `{name}` |
 | `service.ext.docker.compose.down` | authorized | 写 | `{name}` |
 | `service.ext.docker.compose.files` | authorized |  | `{name}` |
 | `service.ext.docker.compose.pull` | authorized | 写 | `{name}` |
@@ -375,7 +374,7 @@
 | `service.register` | authorized | 写 | `{name, ref, run, ports, paths, external_deps, note}` |
 | `service.reload` | authorized | 写 | `{name}` |
 | `service.restart` | authorized | 写 | `{name}` |
-| `service.restore` | authorized | 写 | `{name, archive, mounts, remaps}` |
+| `service.restore` | authorized | 写 | `{name, snapshot_id, mounts, remaps}` |
 | `service.run_as.grant` | authorized | 写 | `{name, user, group, reason}` |
 | `service.run_as.revoke` | authorized | 写 | `{name}` |
 | `service.sandbox.grant` | authorized | 写 | `{name, reason}` |

@@ -40,15 +40,18 @@ type pendingRecoveryKey struct {
 
 // Module is the control-plane backup module.
 type Module struct {
-	Store      port.UnitOfWork[port.BackupRepo]
-	Sealer     port.Sealer
-	Clock      clock.Clock
-	IDs        ids.IDs
-	Blobs      port.BlobStoreFactory
-	Codec      port.BackupCodec
-	RecCodec   port.RecoveryKeyCodec
-	Hub        port.HubSnapshotter
-	MasterKeys port.MasterKeySnapshotReader
+	Store       port.UnitOfWork[port.BackupRepo]
+	Sealer      port.Sealer
+	Clock       clock.Clock
+	IDs         ids.IDs
+	Blobs       port.BlobStoreFactory
+	Codec       port.BackupCodec
+	RecCodec    port.RecoveryKeyCodec
+	Hub         port.HubSnapshotter
+	MasterKeys  port.MasterKeySnapshotReader
+	Relay       port.NodeStreamRelay
+	HostStream  port.HostBackupStreamer
+	LocalNodeID func() string
 
 	mu           sync.Mutex
 	stopped      bool
@@ -63,6 +66,7 @@ type Module struct {
 	inflightWG   sync.WaitGroup
 	runCancels   map[string]context.CancelFunc
 	pendingKeys  map[string]pendingRecoveryKey
+	spokeWork    map[string]*spokeWorkEntry
 }
 
 var _ module.Module = (*Module)(nil)

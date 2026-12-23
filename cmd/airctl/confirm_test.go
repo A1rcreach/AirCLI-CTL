@@ -26,6 +26,8 @@ var writeInputs = map[string][]string{
 	"service register":            {"--unit", "x.service"},
 	"service compose set":         {"--file", "/dev/null", "--path", "/srv/shop/compose.yaml"},
 	"service adopt":               {"--container", "x"},
+	"service backup":              {"--policy", "p1"},
+	"service restore":             {"--snapshot", "s1"},
 	"backup recovery-key confirm": {"--pending-id", "p1", "--code", "12345678"},
 }
 

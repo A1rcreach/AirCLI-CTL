@@ -358,9 +358,7 @@ func (m *Module) tickScheduled(ctx context.Context) (time.Time, error) {
 		_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
 			return r.UpdateBackupPolicySchedule(p.ID, &nextFuture, p.NextVerifyAt, nowUnix)
 		})
-		if p.SourceKind == dbackup.SourceHubControl {
-			_, _ = m.startPolicyRunAsync(ctx, p, tg, dbackup.TriggerScheduled, &sched)
-		}
+		_, _ = m.startPolicyRunAsync(ctx, p, tg, dbackup.TriggerScheduled, &sched)
 		t := time.Unix(nextFuture, 0)
 		if earliest.IsZero() || t.Before(earliest) {
 			earliest = t

@@ -627,6 +627,19 @@ func (p *inprocTestPeer) NotifyReport(ctx context.Context, params api.NodeNotify
 	}
 	return out.(api.NodeNotifyReportResult), nil
 }
+func (p *inprocTestPeer) BackupGrant(ctx context.Context, params api.NodeBackupGrantParams) (api.NodeBackupGrantResult, error) {
+	out, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeBackupGrant, &params)
+	if err != nil {
+		return api.NodeBackupGrantResult{}, err
+	}
+	return out.(api.NodeBackupGrantResult), nil
+}
+
+func (p *inprocTestPeer) BackupReport(ctx context.Context, params api.NodeBackupReportParams) error {
+	_, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeBackupReport, &params)
+	return err
+}
+
 func (p *inprocTestPeer) Close() error { return nil }
 
 func driveNode(t *testing.T, hub, local *nodemod.Module, nodeID string) error {

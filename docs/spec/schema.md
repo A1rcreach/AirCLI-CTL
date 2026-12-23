@@ -738,7 +738,7 @@ CREATE TABLE backup_targets(
 CREATE TABLE backup_policies(
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
-  source_kind TEXT NOT NULL CHECK(source_kind IN ('hub_control', 'service_docker', 'service_systemd_dir')),
+  source_kind TEXT NOT NULL CHECK(source_kind IN ('hub_control', 'service_docker', 'service_systemd_dir', 'host_paths')),
   node_id TEXT REFERENCES nodes(id) ON DELETE RESTRICT,
   source_spec_json TEXT NOT NULL,
   target_id TEXT NOT NULL REFERENCES backup_targets(id) ON DELETE RESTRICT,
@@ -758,7 +758,7 @@ CREATE TABLE backup_policies(
   created_by TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,
-  CHECK((source_kind = 'hub_control') = (node_id IS NULL)));
+  CHECK(source_kind != 'hub_control' OR node_id IS NULL));
 CREATE INDEX backup_policies_due ON backup_policies(enabled, next_run_at);
 CREATE UNIQUE INDEX backup_policies_hub_control ON backup_policies(source_kind) WHERE source_kind = 'hub_control';
 CREATE TABLE backup_runs(

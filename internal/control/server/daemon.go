@@ -5,12 +5,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
 // Daemon forwards the operations the control plane does not own over the
@@ -341,26 +343,102 @@ func (d *Daemon) DockerInventory(context.Context) (api.DockerInventory, error) {
 	return out, d.own(api.OpStateDockerInventory, api.Empty{}, &out)
 }
 
-// BackupReadRange reads one range of a service archive under the host's service backups directory.
-func (d *Daemon) BackupReadRange(_ context.Context, service, archive string, offset, limit int64) ([]byte, int64, error) {
-	var out api.StateBackupReadResult
-	if err := d.own(api.OpStateBackupRead, api.StateBackupReadParams{Service: service, Archive: archive, Offset: offset, Limit: limit}, &out); err != nil {
-		return nil, 0, err
+// StreamBackup streams a deterministic tar from the host agent via state.backup.stream.
+func (d *Daemon) StreamBackup(ctx context.Context, req port.HostBackupStreamRequest) (io.ReadCloser, error) {
+	cl, err := d.Link.Dial()
+	if err != nil {
+		return nil, unavailable(err)
 	}
-	return out.Data, out.Size, nil
+	pr, pw := io.Pipe()
+	go func() {
+		defer cl.Close()
+		stop := context.AfterFunc(ctx, func() { _ = cl.Close() })
+		defer stop()
+		params := api.StateBackupStreamParams{
+			SourceKind:  req.SourceKind,
+			ServiceName: req.ServiceName,
+			Mounts:      req.Mounts,
+			Paths:       req.Paths,
+		}
+		err := cl.StreamAs(apiclient.Envelope{}, api.OpStateBackupStream, params, func(raw json.RawMessage, more bool) error {
+			var f api.StateBackupStreamFrame
+			if err := json.Unmarshal(raw, &f); err != nil {
+				return err
+			}
+			if more && len(f.Data) > 0 {
+				if _, werr := pw.Write(f.Data); werr != nil {
+					return werr
+				}
+			}
+			return nil
+		})
+		_ = pw.CloseWithError(err)
+	}()
+	return pr, nil
 }
 
-// BackupStageChunk writes one archive chunk under the service backups directory (scan-style index/total).
-func (d *Daemon) BackupStageChunk(_ context.Context, service, archive string, index, total int, data []byte, contentSHA256 string, remapsJSON []byte) error {
-	return d.own(api.OpStateBackupStageChunk, api.StateBackupStageChunkParams{
-		Service: service, Archive: archive, Index: index, Total: total, Data: data,
-		ContentSHA256: contentSHA256, RemapsJSON: remapsJSON,
-	}, &api.OpResult{})
-}
+// StreamRestore streams a decrypted tar into the host agent via state.restore.stream.
+func (d *Daemon) StreamRestore(ctx context.Context, req port.HostRestoreStreamRequest, r io.Reader) (string, error) {
+	cl, err := d.Link.Dial()
+	if err != nil {
+		return "", unavailable(err)
+	}
+	defer cl.Close()
+	stop := context.AfterFunc(ctx, func() { _ = cl.Close() })
+	defer stop()
 
-// BackupRemove deletes a staged archive and remaps sidecar under the service backups directory.
-func (d *Daemon) BackupRemove(_ context.Context, service, archive string) error {
-	return d.own(api.OpStateBackupRemove, api.StateBackupRemoveParams{Service: service, Archive: archive}, &api.OpResult{})
+	params := api.StateRestoreStreamParams{
+		SourceKind:  req.SourceKind,
+		ServiceName: req.ServiceName,
+		Mounts:      req.Mounts,
+	}
+	if len(req.CreateJSON) > 0 {
+		var create api.DockerCreate
+		if err := json.Unmarshal(req.CreateJSON, &create); err != nil {
+			return "", err
+		}
+		params.Create = &create
+	}
+
+	buf := make([]byte, 64*1024)
+	eofSent := false
+	done := make(chan struct{})
+	defer close(done)
+	recv := func() (api.SessionInput, error) {
+		if eofSent {
+			select {
+			case <-done:
+			case <-ctx.Done():
+			}
+			return api.SessionInput{}, io.EOF
+		}
+		n, rerr := r.Read(buf)
+		if n > 0 {
+			chunk := append([]byte(nil), buf[:n]...)
+			if errors.Is(rerr, io.EOF) {
+				eofSent = true
+				return api.SessionInput{Data: chunk, EOF: true}, nil
+			}
+			return api.SessionInput{Data: chunk}, nil
+		}
+		if errors.Is(rerr, io.EOF) {
+			eofSent = true
+			return api.SessionInput{EOF: true}, nil
+		}
+		return api.SessionInput{}, rerr
+	}
+
+	var out api.StateRestoreStreamResult
+	err = cl.SessionAs(apiclient.Envelope{}, api.OpStateRestoreStream, params, recv, func(raw json.RawMessage, more bool) error {
+		if !more {
+			return json.Unmarshal(raw, &out)
+		}
+		return nil
+	})
+	if err != nil {
+		return "", unavailable(err)
+	}
+	return out.NewContainerID, nil
 }
 
 // Host reads the host agent's fixed layout once (state.host) and keeps

@@ -308,6 +308,12 @@ func newParams(op api.Op, raw json.RawMessage) (any, error) {
 	case api.OpNodeNotifyReport:
 		var p api.NodeNotifyReportParams
 		return &p, api.DecodeStrict(raw, &p)
+	case api.OpNodeBackupGrant:
+		var p api.NodeBackupGrantParams
+		return &p, api.DecodeStrict(raw, &p)
+	case api.OpNodeBackupReport:
+		var p api.NodeBackupReportParams
+		return &p, api.DecodeStrict(raw, &p)
 	default:
 		return nil, api.ErrorText(api.CodeDenied, api.Detail("err.detail.node.unsupported_session_op", "op", fmt.Sprint(op)), fmt.Sprintf("unsupported session op %s", op))
 	}
@@ -479,6 +485,15 @@ func (p *MuxSessionPeer) InventoryReport(ctx context.Context, params api.NodeInv
 func (p *MuxSessionPeer) NotifyReport(ctx context.Context, params api.NodeNotifyReportParams) (api.NodeNotifyReportResult, error) {
 	var out api.NodeNotifyReportResult
 	return out, p.call(ctx, api.OpNodeNotifyReport, params, &out)
+}
+
+func (p *MuxSessionPeer) BackupGrant(ctx context.Context, params api.NodeBackupGrantParams) (api.NodeBackupGrantResult, error) {
+	var out api.NodeBackupGrantResult
+	return out, p.call(ctx, api.OpNodeBackupGrant, params, &out)
+}
+
+func (p *MuxSessionPeer) BackupReport(ctx context.Context, params api.NodeBackupReportParams) error {
+	return p.call(ctx, api.OpNodeBackupReport, params, &api.OpResult{})
 }
 
 func (p *MuxSessionPeer) OpenStream(kind dn.StreamKind) (net.Conn, error) {

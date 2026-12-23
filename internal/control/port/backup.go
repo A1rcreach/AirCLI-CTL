@@ -157,14 +157,164 @@ type HubEncodeResult struct {
 	CiphertextBytes  int64
 }
 
+// ServiceEncodeParams holds inputs for sealing a Spoke service or host_paths snapshot.
+type ServiceEncodeParams struct {
+	SnapshotID     string
+	PolicyID       string
+	SourceKind     string
+	NodeID         string
+	CreatedAt      int64
+	InstallationID string
+	TargetKey      []byte // 32-byte target_key_sealed plaintext
+}
+
+// ServiceDecodeResult holds the decrypted service/host_paths snapshot metadata.
+type ServiceDecodeResult struct {
+	Header        ACBKHeader
+	HeaderSHA256  string
+	PayloadSHA256 string
+}
+
 // BackupCodec encodes, inspects, and verifies encrypted backup containers.
 type BackupCodec interface {
 	EncodeHubStream(w io.Writer, r io.Reader, p HubEncodeParams) (HubEncodeResult, error)
+	EncodeServiceStream(w io.Writer, r io.Reader, p ServiceEncodeParams) (HubEncodeResult, error)
+	DecodeServiceStream(r io.Reader, w io.Writer, targetKey []byte) (ServiceDecodeResult, error)
 	VerifyCiphertextStream(r io.Reader) (ACBKHeader, string, string, int64, error)
 	MarshalManifest(m ACBKManifest) ([]byte, string, error)
 	UnmarshalManifest(raw []byte) (ACBKManifest, error)
 	MarshalTombstone(t ACBKTombstone) ([]byte, error)
 	UnmarshalTombstone(raw []byte) (ACBKTombstone, error)
+}
+
+// HostBackupStreamRequest asks the host agent to stream a deterministic tar
+// for a service or whitelisted host_paths without touching local .tar.gz files.
+type HostBackupStreamRequest struct {
+	SourceKind  string
+	ServiceName string
+	Mounts      []string
+	Paths       []string
+}
+
+// HostRestoreStreamRequest asks the host agent to restore a decrypted tar
+// stream into a docker container, systemd service directory, or host paths.
+type HostRestoreStreamRequest struct {
+	SourceKind  string
+	ServiceName string
+	Mounts      []string
+	CreateJSON  []byte // optional remapped docker create spec
+}
+
+// HostBackupStreamer streams deterministic tar payloads to and from the local
+// host agent via state.backup.stream and state.restore.stream.
+type HostBackupStreamer interface {
+	StreamBackup(ctx context.Context, req HostBackupStreamRequest) (io.ReadCloser, error)
+	StreamRestore(ctx context.Context, req HostRestoreStreamRequest, r io.Reader) (newContainerID string, err error)
+}
+
+// BackupWorkItem is a credential-free backup or restore work item offered to a
+// Spoke on heartbeat.
+type BackupWorkItem struct {
+	ID       string
+	Kind     string // "backup.run" or "backup.restore"
+	JobID    string
+	MetaJSON string
+}
+
+// BackupGrant is the short-lived, run-scoped credential bundle returned by
+// node.session.backup.grant. For hub_relay, TargetSecret is always nil and
+// TargetConfigJSON is empty (Spoke never sees external target credentials).
+type BackupGrant struct {
+	RunID              string
+	SnapshotID         string
+	PolicyID           string
+	SourceKind         string
+	SourceSpecJSON     string
+	TransferMode       string
+	InstallationID     string
+	ObjectKey          string
+	ManifestKey        string
+	PrevManifestSHA256 string
+	CiphertextSHA256   string // set for restore grants
+	TargetKey          []byte // 32B symmetric key; caller must clear
+	// Populated ONLY when TransferMode == "direct":
+	TargetKind              string
+	TargetConfigJSON        string
+	TargetNetworkScope      string
+	TargetConditionalCreate string
+	TargetRetentionLockJSON string
+	TargetSecret            []byte // caller must clear; nil for hub_relay and filesystem
+}
+
+// BackupNodeReport is reported by a Spoke via node.session.backup.report.
+type BackupNodeReport struct {
+	RunID              string
+	Kind               string // "backup.run" or "backup.restore"
+	Phase              string // "running" | "relay_ready" | "succeeded" | "failed" | "cancelled"
+	RelayToken         string
+	SnapshotID         string
+	ObjectKey          string
+	ManifestKey        string
+	HeaderSHA256       string
+	PayloadSHA256      string
+	ManifestSHA256     string
+	PrevManifestSHA256 string
+	CiphertextSHA256   string
+	CiphertextBytes    int64
+	ErrorCode          string
+	ErrorDetail        string
+}
+
+// BackupNodeBridge connects node.Module (Hub session/heartbeat) to backup.Module
+// without cross-module imports.
+type BackupNodeBridge interface {
+	PendingBackupWork(ctx context.Context, nodeID string) ([]BackupWorkItem, error)
+	HandleBackupGrant(ctx context.Context, nodeID, runID, kind string) (BackupGrant, error)
+	HandleBackupReport(ctx context.Context, nodeID string, rep BackupNodeReport) error
+}
+
+// NodeStreamRelay allows backup.Module to pull/push ciphertext over existing
+// StreamBlob (0x05) tunnels without importing control/app/node.
+type NodeStreamRelay interface {
+	IsNodeOnline(nodeID string) bool
+	PullBackupBlob(ctx context.Context, nodeID, runID, token, expectedSHA string, dst io.Writer) (int64, string, error)
+	PushRestoreBlob(ctx context.Context, nodeID, restoreID, token, expectedSHA string, size int64, src io.Reader) (int64, string, error)
+}
+
+// ServiceBackupRequest triggers a manual ACBK backup for a service via its policy.
+type ServiceBackupRequest struct {
+	ServiceName string
+	PolicyID    string
+	Mounts      []string
+}
+
+// ServiceBackupResult summarizes a completed manual service backup.
+type ServiceBackupResult struct {
+	RunID           string
+	SnapshotID      string
+	ObjectKey       string
+	CiphertextBytes int64
+}
+
+// ServiceRestoreRequest restores an ACBK snapshot into a service.
+type ServiceRestoreRequest struct {
+	ServiceName string
+	SnapshotID  string
+	Mounts      []string
+	CreateJSON  []byte // non-nil when remapped container rebuild is requested
+}
+
+// ServiceRestoreResult summarizes a completed service restore.
+type ServiceRestoreResult struct {
+	SnapshotID     string
+	NewContainerID string
+}
+
+// ServiceBackupRunner connects service.Module to backup.Module for unified ACBK
+// service.backup and service.restore.
+type ServiceBackupRunner interface {
+	RunServiceBackup(ctx context.Context, req ServiceBackupRequest) (ServiceBackupResult, error)
+	RunServiceRestore(ctx context.Context, req ServiceRestoreRequest) (ServiceRestoreResult, error)
 }
 
 // RecoveryKeyCodec generates and formats offline X25519 recovery keys.

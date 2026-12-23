@@ -25,6 +25,8 @@ type SessionPeer interface {
 	DesiredAck(ctx context.Context, p api.NodeDesiredAckParams) error
 	InventoryReport(ctx context.Context, p api.NodeInventoryReportParams) error
 	NotifyReport(ctx context.Context, p api.NodeNotifyReportParams) (api.NodeNotifyReportResult, error)
+	BackupGrant(ctx context.Context, p api.NodeBackupGrantParams) (api.NodeBackupGrantResult, error)
+	BackupReport(ctx context.Context, p api.NodeBackupReportParams) error
 	Close() error
 }
 
@@ -76,6 +78,19 @@ func (p *inprocPeer) NotifyReport(ctx context.Context, params api.NodeNotifyRepo
 		return api.NodeNotifyReportResult{}, err
 	}
 	return out.(api.NodeNotifyReportResult), nil
+}
+
+func (p *inprocPeer) BackupGrant(ctx context.Context, params api.NodeBackupGrantParams) (api.NodeBackupGrantResult, error) {
+	out, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeBackupGrant, &params)
+	if err != nil {
+		return api.NodeBackupGrantResult{}, err
+	}
+	return out.(api.NodeBackupGrantResult), nil
+}
+
+func (p *inprocPeer) BackupReport(ctx context.Context, params api.NodeBackupReportParams) error {
+	_, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeBackupReport, &params)
+	return err
 }
 
 func (p *inprocPeer) Close() error { return nil }
@@ -300,6 +315,12 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 			}
 		}
 		for _, w := range hb.Work {
+			if dn.WorkKind(w.Kind) == dn.WorkBackupRun || dn.WorkKind(w.Kind) == dn.WorkBackupRestore {
+				if err := s.Module.ExecuteBackupWork(sctx, peer, nodeID, w); err != nil && sctx.Err() != nil {
+					return err
+				}
+				continue
+			}
 			ok, payload, sha, errMsg := s.Module.ExecuteWork(sctx, w)
 			rep := api.NodeWorkReportParams{
 				NodeID: nodeID, WorkID: w.ID, OK: ok, Error: errMsg,

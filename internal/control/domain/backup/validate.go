@@ -243,12 +243,39 @@ func ParseSourceSpec(kind SourceKind, raw string) (SourceSpec, error) {
 	}
 	switch kind {
 	case SourceHubControl:
-		if s.ServiceName != "" || len(s.Mounts) > 0 {
+		if s.ServiceName != "" || len(s.Mounts) > 0 || len(s.Paths) > 0 {
 			return s, fault.New(fault.Invalid, "hub_control source_spec must be empty")
 		}
-	case SourceServiceDocker, SourceServiceSystemdDir:
+	case SourceServiceDocker:
 		if strings.TrimSpace(s.ServiceName) == "" {
-			return s, fault.New(fault.Invalid, "service source_spec requires service_name")
+			return s, fault.New(fault.Invalid, "service_docker source_spec requires service_name")
+		}
+		if len(s.Paths) > 0 {
+			return s, fault.New(fault.Invalid, "service_docker source_spec must not specify paths")
+		}
+	case SourceServiceSystemdDir:
+		if strings.TrimSpace(s.ServiceName) == "" {
+			return s, fault.New(fault.Invalid, "service_systemd_dir source_spec requires service_name")
+		}
+		if len(s.Mounts) > 0 || len(s.Paths) > 0 {
+			return s, fault.New(fault.Invalid, "service_systemd_dir source_spec must not specify mounts or paths")
+		}
+	case SourceHostPaths:
+		if s.ServiceName != "" || len(s.Mounts) > 0 {
+			return s, fault.New(fault.Invalid, "host_paths source_spec must not specify service_name or mounts")
+		}
+		if len(s.Paths) == 0 {
+			return s, fault.New(fault.Invalid, "host_paths source_spec requires non-empty paths")
+		}
+		for _, p := range s.Paths {
+			if p == "" || !strings.HasPrefix(p, "/") || p == "/" || path.Clean(p) != p || strings.Contains(p, "\x00") {
+				return s, fault.New(fault.Invalid, "host_paths entry %q must be a clean non-root absolute path", p)
+			}
+			for _, seg := range strings.Split(p, "/") {
+				if seg == ".." {
+					return s, fault.New(fault.Invalid, "host_paths entry %q must not contain '..'", p)
+				}
+			}
 		}
 	default:
 		return s, fault.New(fault.Invalid, "invalid source_kind %q", kind)
@@ -266,9 +293,9 @@ func ValidatePolicy(p Policy) error {
 		if p.NodeID != nil {
 			return fault.New(fault.Invalid, "hub_control policy must not specify node_id")
 		}
-	case SourceServiceDocker, SourceServiceSystemdDir:
-		if p.NodeID == nil || strings.TrimSpace(*p.NodeID) == "" {
-			return fault.New(fault.Invalid, "service policy requires node_id")
+	case SourceServiceDocker, SourceServiceSystemdDir, SourceHostPaths:
+		if p.NodeID != nil && strings.TrimSpace(*p.NodeID) == "" {
+			return fault.New(fault.Invalid, "backup policy node_id must be omitted for local hub or non-empty for spoke")
 		}
 	default:
 		return fault.New(fault.Invalid, "invalid source_kind %q", p.SourceKind)

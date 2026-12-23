@@ -1,0 +1,1045 @@
+package backup
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"sync"
+	"time"
+
+	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
+)
+
+var (
+	_ port.BackupNodeBridge    = (*Module)(nil)
+	_ port.ServiceBackupRunner = (*Module)(nil)
+)
+
+type spokeWorkEntry struct {
+	id                 string // runID or restoreID
+	kind               dn.WorkKind
+	nodeID             string
+	snapshotID         string
+	policy             dbackup.Policy
+	target             dbackup.Target
+	sourceSpecOverride string
+	run                dbackup.Run
+	objectKey          string
+	manifestKey        string
+	prevManifestSHA    string
+	ciphertextSHA      string
+	installationID     string
+	mounts             []string
+	remaps             []dn.RestoreRemap
+	serviceName        string
+	dispatched         bool
+	ctx                context.Context
+	cancel             context.CancelFunc
+	stopRenew          func()
+	doneCh             chan error
+	finishOnce         sync.Once
+}
+
+func (e *spokeWorkEntry) finish(err error) {
+	e.finishOnce.Do(func() {
+		if e.stopRenew != nil {
+			e.stopRenew()
+		}
+		if e.doneCh != nil {
+			e.doneCh <- err
+			close(e.doneCh)
+		}
+	})
+}
+
+func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy, tg dbackup.Target, trigger dbackup.TriggerKind, scheduledFor *int64, sourceSpecOverride string) (dbackup.Run, error) {
+	if p.NodeID == nil || *p.NodeID == "" {
+		return dbackup.Run{}, fault.New(fault.Invalid, "spoke policy %q missing node_id", p.Name)
+	}
+	if len(tg.TargetKeySealed) == 0 {
+		return dbackup.Run{}, fault.New(fault.Conflict, "target %q has no target_key_sealed", tg.Name)
+	}
+	nodeID := *p.NodeID
+	if m.Relay != nil && !m.Relay.IsNodeOnline(nodeID) {
+		return dbackup.Run{}, fault.New(fault.ServiceFailed, "spoke node %q is offline", nodeID)
+	}
+
+	var instID string
+	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
+		var err error
+		instID, err = r.InstallationID()
+		return err
+	}); err != nil {
+		return dbackup.Run{}, err
+	}
+
+	prefix, err := dbackup.TargetPrefix(tg)
+	if err != nil {
+		return dbackup.Run{}, err
+	}
+
+	now := m.Clock.Now().Unix()
+	runID := m.IDs.New()
+	snapshotID := m.IDs.New()
+	leaseToken := m.IDs.Token()
+	pid := p.ID
+	run := dbackup.Run{
+		ID:           runID,
+		PolicyID:     &pid,
+		PolicyName:   p.Name,
+		NodeID:       p.NodeID,
+		TriggerKind:  trigger,
+		ScheduledFor: scheduledFor,
+		State:        dbackup.RunPending,
+		LeaseToken:   leaseToken,
+		CreatedAt:    now,
+	}
+
+	if err := m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+		if err := r.InsertBackupRun(run); err != nil {
+			return err
+		}
+		ok, err := r.AcquireBackupLease(dbackup.Lease{
+			PolicyID:    p.ID,
+			RunID:       runID,
+			LeaseToken:  leaseToken,
+			LeasedUntil: now + int64(leaseDuration.Seconds()),
+		})
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fault.New(fault.Conflict, "policy %q already has an active run", p.Name)
+		}
+		return nil
+	}); err != nil {
+		return dbackup.Run{}, err
+	}
+
+	m.mu.Lock()
+	parent := m.baseCtx
+	if parent == nil {
+		parent = context.Background()
+	}
+	m.mu.Unlock()
+
+	runCtx, cancel := context.WithCancel(parent)
+	if !m.trackInflightStart(runID, cancel) {
+		cancel()
+		fin := m.Clock.Now().Unix()
+		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+			_, _ = r.UpdateBackupRunState(runID, leaseToken, dbackup.RunCancelled, nil, &fin, 0, "stopping", "backup module is stopping")
+			return r.ReleaseBackupLease(p.ID, leaseToken)
+		})
+		return dbackup.Run{}, fault.New(fault.Conflict, "backup module is stopping")
+	}
+
+	renewDone := make(chan struct{})
+	var closeRenewOnce sync.Once
+	stopRenew := func() { closeRenewOnce.Do(func() { close(renewDone) }) }
+
+	entry := &spokeWorkEntry{
+		id:                 runID,
+		kind:               dn.WorkBackupRun,
+		nodeID:             nodeID,
+		snapshotID:         snapshotID,
+		policy:             p,
+		target:             tg,
+		sourceSpecOverride: sourceSpecOverride,
+		run:                run,
+		objectKey:          func() string { k, _, _ := dbackup.ObjectKeys(prefix, instID, p.ID, snapshotID, now); return k }(),
+		manifestKey:        func() string { _, k, _ := dbackup.ObjectKeys(prefix, instID, p.ID, snapshotID, now); return k }(),
+		prevManifestSHA:    p.ChainHeadSHA256,
+		installationID:     instID,
+		ctx:                runCtx,
+		cancel:             cancel,
+		stopRenew:          stopRenew,
+		doneCh:             make(chan error, 1),
+	}
+
+	m.mu.Lock()
+	if m.spokeWork == nil {
+		m.spokeWork = map[string]*spokeWorkEntry{}
+	}
+	m.spokeWork[runID] = entry
+	m.mu.Unlock()
+
+	// Lease renewal and cancellation monitor for this Spoke run.
+	go func() {
+		defer m.trackInflightEnd(runID)
+		defer cancel()
+		defer stopRenew()
+		t := time.NewTicker(leaseRenewEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-renewDone:
+				return
+			case <-runCtx.Done():
+				m.cancelSpokeWorkEntry(runID)
+				return
+			case <-t.C:
+				until := m.Clock.Now().Unix() + int64(leaseDuration.Seconds())
+				_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+					_, err := r.RenewBackupLease(p.ID, leaseToken, until)
+					return err
+				})
+			}
+		}
+	}()
+
+	return run, nil
+}
+
+func (m *Module) cancelSpokeWorkEntry(runID string) {
+	m.mu.Lock()
+	entry, ok := m.spokeWork[runID]
+	if ok {
+		delete(m.spokeWork, runID)
+	}
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	if entry.kind == dn.WorkBackupRun {
+		fin := m.Clock.Now().Unix()
+		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+			_, _ = r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, dbackup.RunCancelled, nil, &fin, 0, "cancelled", "backup run cancelled")
+			return r.ReleaseBackupLease(entry.policy.ID, entry.run.LeaseToken)
+		})
+	}
+	entry.finish(context.Canceled)
+}
+
+// PendingBackupWork returns active backup/restore work items awaiting dispatch to nodeID.
+func (m *Module) PendingBackupWork(_ context.Context, nodeID string) ([]port.BackupWorkItem, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var out []port.BackupWorkItem
+	for _, e := range m.spokeWork {
+		if e.nodeID != nodeID || e.dispatched {
+			continue
+		}
+		if e.ctx.Err() != nil {
+			continue
+		}
+		switch e.kind {
+		case dn.WorkBackupRun:
+			specJSON := e.policy.SourceSpecJSON
+			if e.sourceSpecOverride != "" {
+				specJSON = e.sourceSpecOverride
+			}
+			meta, err := json.Marshal(dn.BackupRunWorkMeta{
+				RunID:        e.id,
+				SnapshotID:   e.snapshotID,
+				PolicyID:     e.policy.ID,
+				SourceKind:   string(e.policy.SourceKind),
+				SourceSpec:   specJSON,
+				TransferMode: string(e.target.TransferMode),
+			})
+			if err != nil {
+				continue
+			}
+			e.dispatched = true
+			out = append(out, port.BackupWorkItem{
+				ID:       e.id + ":backup.run:" + nodeID,
+				Kind:     string(dn.WorkBackupRun),
+				JobID:    e.id,
+				MetaJSON: string(meta),
+			})
+		case dn.WorkBackupRestore:
+			meta, err := json.Marshal(dn.BackupRestoreWorkMeta{
+				RestoreID:    e.id,
+				SnapshotID:   e.snapshotID,
+				ServiceName:  e.serviceName,
+				SourceKind:   string(e.policy.SourceKind),
+				Mounts:       e.mounts,
+				Remaps:       e.remaps,
+				TransferMode: string(e.target.TransferMode),
+			})
+			if err != nil {
+				continue
+			}
+			e.dispatched = true
+			out = append(out, port.BackupWorkItem{
+				ID:       e.id + ":backup.restore:" + nodeID,
+				Kind:     string(dn.WorkBackupRestore),
+				JobID:    e.id,
+				MetaJSON: string(meta),
+			})
+		}
+	}
+	return out, nil
+}
+
+// HandleBackupGrant validates that runID belongs to nodeID and is active, then
+// returns run-scoped credentials. For transfer_mode == "hub_relay", external
+// target credentials are NEVER opened or returned.
+func (m *Module) HandleBackupGrant(ctx context.Context, nodeID, runID, kind string) (port.BackupGrant, error) {
+	m.mu.Lock()
+	entry, ok := m.spokeWork[runID]
+	m.mu.Unlock()
+	if !ok {
+		return port.BackupGrant{}, fault.New(fault.NotFound, "backup work %q not active", runID)
+	}
+	if entry.nodeID != nodeID {
+		return port.BackupGrant{}, fault.New(fault.Denied, "backup work %q does not belong to node %q", runID, nodeID)
+	}
+	if string(entry.kind) != kind {
+		return port.BackupGrant{}, fault.New(fault.Invalid, "backup work %q kind mismatch", runID)
+	}
+	if entry.ctx.Err() != nil {
+		return port.BackupGrant{}, fault.New(fault.Conflict, "backup work %q has been cancelled", runID)
+	}
+
+	// Open target_key_sealed outside any SQLite write transaction.
+	targetKey, err := m.Sealer.Open(port.Binding{Table: "backup_targets", Row: entry.target.ID, Purpose: "backup-target-key"}, entry.target.TargetKeySealed)
+	if err != nil {
+		return port.BackupGrant{}, fmt.Errorf("open target_key_sealed: %w", err)
+	}
+
+	specJSON := entry.policy.SourceSpecJSON
+	if entry.sourceSpecOverride != "" {
+		specJSON = entry.sourceSpecOverride
+	}
+
+	grant := port.BackupGrant{
+		RunID:              entry.id,
+		SnapshotID:         entry.snapshotID,
+		PolicyID:           entry.policy.ID,
+		SourceKind:         string(entry.policy.SourceKind),
+		SourceSpecJSON:     specJSON,
+		TransferMode:       string(entry.target.TransferMode),
+		InstallationID:     entry.installationID,
+		ObjectKey:          entry.objectKey,
+		ManifestKey:        entry.manifestKey,
+		PrevManifestSHA256: entry.prevManifestSHA,
+		CiphertextSHA256:   entry.ciphertextSHA,
+		TargetKey:          targetKey,
+	}
+
+	// Strictly enforce transfer_mode credential boundary:
+	// - direct: Spoke receives target config + scoped secret (cleared by caller)
+	// - hub_relay: Spoke NEVER receives external target credentials or config
+	if entry.target.TransferMode == dbackup.TransferDirect {
+		grant.TargetKind = string(entry.target.Kind)
+		grant.TargetConfigJSON = entry.target.ConfigJSON
+		grant.TargetNetworkScope = string(entry.target.NetworkScope)
+		grant.TargetConditionalCreate = string(entry.target.ConditionalCreate)
+		grant.TargetRetentionLockJSON = entry.target.RetentionLockJSON
+		if len(entry.target.SecretSealed) > 0 {
+			sec, err := m.Sealer.Open(port.Binding{Table: "backup_targets", Row: entry.target.ID, Purpose: "backup-target-secret"}, entry.target.SecretSealed)
+			if err != nil {
+				clear(targetKey)
+				return port.BackupGrant{}, fmt.Errorf("open target secret_sealed: %w", err)
+			}
+			grant.TargetSecret = sec
+		}
+	}
+
+	if entry.kind == dn.WorkBackupRun {
+		startUnix := m.Clock.Now().Unix()
+		_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
+			_, err := r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, dbackup.RunRunning, &startUnix, nil, 0, "", "")
+			return err
+		})
+	}
+	return grant, nil
+}
+
+// HandleBackupReport processes phase transitions and completion reports from a
+// Spoke via node.session.backup.report.
+func (m *Module) HandleBackupReport(ctx context.Context, nodeID string, rep port.BackupNodeReport) error {
+	m.mu.Lock()
+	entry, ok := m.spokeWork[rep.RunID]
+	m.mu.Unlock()
+	if !ok {
+		return fault.New(fault.NotFound, "backup work %q not active", rep.RunID)
+	}
+	if entry.nodeID != nodeID {
+		return fault.New(fault.Denied, "backup work %q does not belong to node %q", rep.RunID, nodeID)
+	}
+
+	if entry.kind == dn.WorkBackupRestore {
+		return m.handleSpokeRestoreReport(entry, rep)
+	}
+
+	switch rep.Phase {
+	case "running":
+		until := m.Clock.Now().Unix() + int64(leaseDuration.Seconds())
+		return m.Store.Write(ctx, func(r port.BackupRepo) error {
+			_, err := r.RenewBackupLease(entry.policy.ID, entry.run.LeaseToken, until)
+			return err
+		})
+
+	case "relay_ready":
+		if entry.target.TransferMode != dbackup.TransferHubRelay {
+			return fault.New(fault.Invalid, "relay_ready report not allowed for transfer_mode %q", entry.target.TransferMode)
+		}
+		if m.Relay == nil {
+			return fault.New(fault.Internal, "node stream relay not configured")
+		}
+		return m.completeHubRelayBackup(ctx, entry, rep)
+
+	case "succeeded":
+		if entry.target.TransferMode != dbackup.TransferDirect {
+			return fault.New(fault.Invalid, "direct succeeded report not allowed for transfer_mode %q", entry.target.TransferMode)
+		}
+		return m.finalizeSpokeBackupSuccess(ctx, entry, rep.ManifestSHA256, rep.CiphertextSHA256, rep.CiphertextBytes)
+
+	case "failed", "cancelled":
+		return m.finalizeSpokeBackupFailure(ctx, entry, rep.Phase, rep.ErrorCode, rep.ErrorDetail)
+
+	default:
+		return fault.New(fault.Invalid, "unknown backup report phase %q", rep.Phase)
+	}
+}
+
+func (m *Module) completeHubRelayBackup(ctx context.Context, entry *spokeWorkEntry, rep port.BackupNodeReport) error {
+	runCtx := entry.ctx
+	if ctx != nil {
+		// Propagate caller cancellation as well.
+		var cancel context.CancelFunc
+		runCtx, cancel = context.WithCancel(entry.ctx)
+		go func() {
+			select {
+			case <-ctx.Done():
+				cancel()
+			case <-runCtx.Done():
+			}
+		}()
+		defer cancel()
+	}
+
+	bs, err := m.openTargetStore(runCtx, entry.target)
+	if err != nil {
+		_ = m.finalizeSpokeBackupFailure(context.Background(), entry, "failed", "target_open_failed", err.Error())
+		return err
+	}
+
+	putOpts := port.PutOptions{CreateOnly: entry.target.ConditionalCreate == dbackup.ConditionalRequired}
+	if lockCfg, lerr := dbackup.ParseRetentionLock(entry.target.RetentionLockJSON, entry.target.Kind); lerr == nil && lockCfg.Mode == "s3_object_lock" && lockCfg.Days > 0 {
+		putOpts.Retention = &port.BlobRetention{
+			Mode:        lockCfg.LockMode,
+			RetainUntil: m.Clock.Now().UTC().Add(time.Duration(lockCfg.Days) * 24 * time.Hour),
+		}
+	}
+
+	pr, pw := io.Pipe()
+	pullErrCh := make(chan error, 1)
+	var pulledBytes int64
+	var pulledSHA string
+	go func() {
+		n, sha, perr := m.Relay.PullBackupBlob(runCtx, entry.nodeID, entry.id, rep.RelayToken, rep.CiphertextSHA256, pw)
+		pulledBytes = n
+		pulledSHA = sha
+		_ = pw.CloseWithError(perr)
+		pullErrCh <- perr
+	}()
+
+	meta, putErr := bs.PutStream(runCtx, entry.objectKey, pr, putOpts)
+	_ = pr.Close()
+	pullErr := <-pullErrCh
+	if pullErr != nil {
+		phase := "failed"
+		if errors.Is(pullErr, context.Canceled) {
+			phase = "cancelled"
+		}
+		_ = m.finalizeSpokeBackupFailure(context.Background(), entry, phase, "relay_pull_failed", pullErr.Error())
+		return pullErr
+	}
+	if putErr != nil {
+		phase := "failed"
+		if errors.Is(putErr, context.Canceled) {
+			phase = "cancelled"
+		}
+		_ = m.finalizeSpokeBackupFailure(context.Background(), entry, phase, "upload_failed", putErr.Error())
+		return putErr
+	}
+
+	cipherBytes := meta.Size
+	if cipherBytes == 0 {
+		cipherBytes = pulledBytes
+	}
+	if cipherBytes == 0 {
+		cipherBytes = rep.CiphertextBytes
+	}
+	cipherSHA := pulledSHA
+	if cipherSHA == "" {
+		cipherSHA = rep.CiphertextSHA256
+	}
+
+	manifest := port.ACBKManifest{
+		SnapshotID:         entry.snapshotID,
+		PolicyID:           entry.policy.ID,
+		ObjectKey:          entry.objectKey,
+		HeaderSHA256:       rep.HeaderSHA256,
+		PayloadSHA256:      rep.PayloadSHA256,
+		CiphertextSHA256:   cipherSHA,
+		CiphertextBytes:    cipherBytes,
+		CreatedAt:          m.Clock.Now().Unix(),
+		PrevManifestSHA256: entry.prevManifestSHA,
+	}
+	manifestBytes, manifestSHA, err := m.Codec.MarshalManifest(manifest)
+	if err != nil {
+		_ = m.finalizeSpokeBackupFailure(context.Background(), entry, "failed", "manifest_marshal_failed", err.Error())
+		return err
+	}
+	if _, err := bs.PutStream(runCtx, entry.manifestKey, bytes.NewReader(manifestBytes), putOpts); err != nil {
+		_ = bs.Delete(context.Background(), entry.objectKey)
+		_ = m.finalizeSpokeBackupFailure(context.Background(), entry, "failed", "manifest_upload_failed", err.Error())
+		return err
+	}
+
+	return m.finalizeSpokeBackupSuccess(ctx, entry, manifestSHA, cipherSHA, cipherBytes)
+}
+
+func (m *Module) finalizeSpokeBackupSuccess(ctx context.Context, entry *spokeWorkEntry, manifestSHA, cipherSHA string, cipherBytes int64) error {
+	m.mu.Lock()
+	delete(m.spokeWork, entry.id)
+	m.mu.Unlock()
+
+	fin := m.Clock.Now().Unix()
+	snap := dbackup.Snapshot{
+		ID:                 entry.snapshotID,
+		PolicyID:           entry.policy.ID,
+		TargetID:           entry.target.ID,
+		RunID:              entry.run.ID,
+		ObjectKey:          entry.objectKey,
+		ManifestKey:        entry.manifestKey,
+		ManifestSHA256:     manifestSHA,
+		PrevManifestSHA256: entry.prevManifestSHA,
+		CiphertextSHA256:   cipherSHA,
+		CiphertextBytes:    cipherBytes,
+		EnvelopeKind:       dbackup.EnvelopeTargetKey,
+		RecoveryKeyFP:      nil,
+		VerifyState:        dbackup.VerifyUnverified,
+		CreatedAt:          fin,
+	}
+	if snap.PrevManifestSHA256 == "" {
+		snap.PrevManifestSHA256 = hashchain.Genesis
+	}
+
+	err := m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+		updated, err := r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, dbackup.RunSucceeded, nil, &fin, cipherBytes, "", "")
+		if err != nil {
+			return err
+		}
+		if !updated {
+			return fault.New(fault.Conflict, "backup lease lost for run %q", entry.run.ID)
+		}
+		if err := r.InsertBackupSnapshot(snap); err != nil {
+			return err
+		}
+		if err := r.UpdateBackupPolicyAfterRun(entry.policy.ID, fin, entry.policy.NextRunAt, 0, manifestSHA, fin); err != nil {
+			return err
+		}
+		return r.ReleaseBackupLease(entry.policy.ID, entry.run.LeaseToken)
+	})
+	entry.finish(err)
+	return err
+}
+
+func (m *Module) finalizeSpokeBackupFailure(ctx context.Context, entry *spokeWorkEntry, phase, errCode, errDetail string) error {
+	m.mu.Lock()
+	delete(m.spokeWork, entry.id)
+	m.mu.Unlock()
+
+	fin := m.Clock.Now().Unix()
+	st := dbackup.RunFailed
+	if phase == "cancelled" {
+		st = dbackup.RunCancelled
+		if errCode == "" {
+			errCode = "cancelled"
+		}
+	}
+	_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+		_, _ = r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, st, nil, &fin, 0, errCode, errDetail)
+		if st == dbackup.RunFailed {
+			if cur, ok, err := r.GetBackupPolicy(entry.policy.ID); err == nil && ok {
+				_ = r.UpdateBackupPolicyAfterRun(cur.ID, fin, cur.NextRunAt, cur.ConsecutiveFailures+1, cur.ChainHeadSHA256, fin)
+			}
+		}
+		return r.ReleaseBackupLease(entry.policy.ID, entry.run.LeaseToken)
+	})
+	entry.finish(fault.New(fault.Internal, "%s: %s", errCode, errDetail))
+	return nil
+}
+
+func (m *Module) handleSpokeRestoreReport(entry *spokeWorkEntry, rep port.BackupNodeReport) error {
+	m.mu.Lock()
+	delete(m.spokeWork, entry.id)
+	m.mu.Unlock()
+
+	if rep.Phase == "succeeded" {
+		entry.finish(nil)
+		return nil
+	}
+	err := fault.New(fault.Internal, "%s: %s", rep.ErrorCode, rep.ErrorDetail)
+	entry.finish(err)
+	return nil
+}
+
+// StartSpokeRestore dispatches a WorkBackupRestore to nodeID (and pushes the
+// ciphertext stream over StreamBlob 0x05 when transfer_mode == "hub_relay"),
+// returning a channel that receives the restore outcome.
+func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName string, mounts []string, remaps []dn.RestoreRemap) (<-chan error, error) {
+	var snap dbackup.Snapshot
+	var pol dbackup.Policy
+	var tg dbackup.Target
+	var instID string
+	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
+		var ok bool
+		var err error
+		snap, ok, err = r.GetBackupSnapshot(snapshotID)
+		if err != nil {
+			return err
+		}
+		if !ok || snap.DeletedAt != nil {
+			return fault.New(fault.NotFound, "backup snapshot %q not found", snapshotID)
+		}
+		pol, ok, err = r.GetBackupPolicy(snap.PolicyID)
+		if err != nil || !ok {
+			return fault.New(fault.NotFound, "backup policy %q not found", snap.PolicyID)
+		}
+		tg, ok, err = r.GetBackupTarget(snap.TargetID)
+		if err != nil || !ok {
+			return fault.New(fault.NotFound, "backup target %q not found", snap.TargetID)
+		}
+		instID, err = r.InstallationID()
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if pol.NodeID == nil || *pol.NodeID == "" {
+		return nil, fault.New(fault.Invalid, "snapshot %q does not belong to a spoke policy", snapshotID)
+	}
+	nodeID := *pol.NodeID
+	if m.Relay != nil && !m.Relay.IsNodeOnline(nodeID) {
+		return nil, fault.New(fault.ServiceFailed, "spoke node %q is offline", nodeID)
+	}
+
+	restoreID := m.IDs.New()
+	if tg.TransferMode == dbackup.TransferHubRelay {
+		if m.Relay == nil {
+			return nil, fault.New(fault.Internal, "node stream relay not configured")
+		}
+		bs, err := m.openTargetStore(ctx, tg)
+		if err != nil {
+			return nil, err
+		}
+		rc, meta, err := bs.GetStream(ctx, snap.ObjectKey)
+		if err != nil {
+			return nil, err
+		}
+		defer rc.Close()
+		size := meta.Size
+		if size <= 0 {
+			size = snap.CiphertextBytes
+		}
+		if _, _, err := m.Relay.PushRestoreBlob(ctx, nodeID, restoreID, restoreID, snap.CiphertextSHA256, size, rc); err != nil {
+			return nil, err
+		}
+	}
+
+	rctx, cancel := context.WithCancel(ctx)
+	entry := &spokeWorkEntry{
+		id:             restoreID,
+		kind:           dn.WorkBackupRestore,
+		nodeID:         nodeID,
+		snapshotID:     snap.ID,
+		policy:         pol,
+		target:         tg,
+		objectKey:      snap.ObjectKey,
+		ciphertextSHA:  snap.CiphertextSHA256,
+		installationID: instID,
+		serviceName:    serviceName,
+		mounts:         mounts,
+		remaps:         remaps,
+		ctx:            rctx,
+		cancel:         cancel,
+		doneCh:         make(chan error, 1),
+	}
+	m.mu.Lock()
+	if m.spokeWork == nil {
+		m.spokeWork = map[string]*spokeWorkEntry{}
+	}
+	m.spokeWork[restoreID] = entry
+	m.mu.Unlock()
+	return entry.doneCh, nil
+}
+
+func (m *Module) isLocalNode(nodeID string) bool {
+	if nodeID == "" || nodeID == dn.LocalNodeID {
+		return true
+	}
+	if m.LocalNodeID != nil && m.LocalNodeID() == nodeID {
+		return true
+	}
+	return false
+}
+
+// RunServiceBackup implements port.ServiceBackupRunner: executes a manual ACBK
+// backup for a service through its configured backup policy.
+func (m *Module) RunServiceBackup(ctx context.Context, req port.ServiceBackupRequest) (port.ServiceBackupResult, error) {
+	if req.PolicyID == "" {
+		return port.ServiceBackupResult{}, fault.New(fault.Invalid, "policy_id is required for service.backup")
+	}
+	var pol dbackup.Policy
+	var tg dbackup.Target
+	var instID string
+	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
+		var ok bool
+		var err error
+		pol, ok, err = r.GetBackupPolicy(req.PolicyID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fault.New(fault.NotFound, "backup policy %q not found", req.PolicyID)
+		}
+		tg, ok, err = r.GetBackupTarget(pol.TargetID)
+		if err != nil || !ok {
+			return fault.New(fault.NotFound, "backup target %q not found", pol.TargetID)
+		}
+		instID, err = r.InstallationID()
+		return err
+	}); err != nil {
+		return port.ServiceBackupResult{}, err
+	}
+	if !tg.Enabled {
+		return port.ServiceBackupResult{}, fault.New(fault.Conflict, "backup target %q is disabled", tg.Name)
+	}
+	if len(tg.TargetKeySealed) == 0 {
+		return port.ServiceBackupResult{}, fault.New(fault.Conflict, "backup target %q has no target_key_sealed", tg.Name)
+	}
+	if pol.SourceKind != dbackup.SourceServiceDocker && pol.SourceKind != dbackup.SourceServiceSystemdDir {
+		return port.ServiceBackupResult{}, fault.New(fault.Invalid, "policy %q has source_kind %q, not a service policy", pol.Name, pol.SourceKind)
+	}
+	spec, err := dbackup.ParseSourceSpec(pol.SourceKind, pol.SourceSpecJSON)
+	if err != nil {
+		return port.ServiceBackupResult{}, err
+	}
+	if spec.ServiceName != req.ServiceName {
+		return port.ServiceBackupResult{}, fault.New(fault.Invalid, "policy %q targets service %q, not %q", pol.Name, spec.ServiceName, req.ServiceName)
+	}
+	if pol.SourceKind == dbackup.SourceServiceDocker && len(req.Mounts) > 0 {
+		spec.Mounts = req.Mounts
+	}
+
+	// Local execution path (standalone or Hub local node): stream directly via HostStream -> ACBK -> BlobStore.
+	if m.HostStream != nil && (pol.NodeID == nil || m.isLocalNode(*pol.NodeID)) {
+		return m.runLocalServiceBackup(ctx, pol, tg, instID, spec)
+	}
+
+	// Remote Spoke path: dispatch WorkBackupRun and wait for completion.
+	specBytes, _ := json.Marshal(spec)
+	run, err := m.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, string(specBytes))
+	if err != nil {
+		return port.ServiceBackupResult{}, err
+	}
+	m.mu.Lock()
+	entry := m.spokeWork[run.ID]
+	m.mu.Unlock()
+	if entry == nil {
+		return port.ServiceBackupResult{}, fault.New(fault.Internal, "spoke backup run %q disappeared", run.ID)
+	}
+	select {
+	case err := <-entry.doneCh:
+		if err != nil {
+			return port.ServiceBackupResult{}, err
+		}
+		var snap dbackup.Snapshot
+		_ = m.Store.Read(ctx, func(r port.BackupRepo) error {
+			snaps, err := r.ListBackupSnapshots(pol.ID, false)
+			if err != nil {
+				return err
+			}
+			for _, s := range snaps {
+				if s.RunID == run.ID {
+					snap = s
+					break
+				}
+			}
+			return nil
+		})
+		return port.ServiceBackupResult{
+			RunID:           run.ID,
+			SnapshotID:      snap.ID,
+			ObjectKey:       snap.ObjectKey,
+			CiphertextBytes: snap.CiphertextBytes,
+		}, nil
+	case <-ctx.Done():
+		m.cancelSpokeWorkEntry(run.ID)
+		return port.ServiceBackupResult{}, ctx.Err()
+	}
+}
+
+func (m *Module) runLocalServiceBackup(ctx context.Context, pol dbackup.Policy, tg dbackup.Target, instID string, spec dbackup.SourceSpec) (port.ServiceBackupResult, error) {
+	prefix, err := dbackup.TargetPrefix(tg)
+	if err != nil {
+		return port.ServiceBackupResult{}, err
+	}
+	targetKey, err := m.Sealer.Open(port.Binding{Table: "backup_targets", Row: tg.ID, Purpose: "backup-target-key"}, tg.TargetKeySealed)
+	if err != nil {
+		return port.ServiceBackupResult{}, fmt.Errorf("open target_key_sealed: %w", err)
+	}
+	defer clear(targetKey)
+
+	bs, err := m.openTargetStore(ctx, tg)
+	if err != nil {
+		return port.ServiceBackupResult{}, err
+	}
+
+	now := m.Clock.Now().Unix()
+	runID := m.IDs.New()
+	snapshotID := m.IDs.New()
+	leaseToken := m.IDs.Token()
+	pid := pol.ID
+	run := dbackup.Run{
+		ID:          runID,
+		PolicyID:    &pid,
+		PolicyName:  pol.Name,
+		NodeID:      pol.NodeID,
+		TriggerKind: dbackup.TriggerManual,
+		State:       dbackup.RunRunning,
+		LeaseToken:  leaseToken,
+		StartedAt:   &now,
+		CreatedAt:   now,
+	}
+	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
+		if err := r.InsertBackupRun(run); err != nil {
+			return err
+		}
+		ok, err := r.AcquireBackupLease(dbackup.Lease{
+			PolicyID:    pol.ID,
+			RunID:       runID,
+			LeaseToken:  leaseToken,
+			LeasedUntil: now + int64(leaseDuration.Seconds()),
+		})
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fault.New(fault.Conflict, "policy %q already has an active run", pol.Name)
+		}
+		return nil
+	}); err != nil {
+		return port.ServiceBackupResult{}, err
+	}
+
+	failLocal := func(code string, err error) (port.ServiceBackupResult, error) {
+		fin := m.Clock.Now().Unix()
+		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+			_, _ = r.UpdateBackupRunState(runID, leaseToken, dbackup.RunFailed, nil, &fin, 0, code, err.Error())
+			return r.ReleaseBackupLease(pol.ID, leaseToken)
+		})
+		return port.ServiceBackupResult{}, err
+	}
+
+	hostStream, err := m.HostStream.StreamBackup(ctx, port.HostBackupStreamRequest{
+		SourceKind:  string(pol.SourceKind),
+		ServiceName: spec.ServiceName,
+		Mounts:      spec.Mounts,
+		Paths:       spec.Paths,
+	})
+	if err != nil {
+		return failLocal("host_stream_failed", err)
+	}
+	defer hostStream.Close()
+
+	nodeID := dn.LocalNodeID
+	if pol.NodeID != nil && *pol.NodeID != "" {
+		nodeID = *pol.NodeID
+	}
+	objectKey, manifestKey, _ := dbackup.ObjectKeys(prefix, instID, pol.ID, snapshotID, now)
+	putOpts := port.PutOptions{CreateOnly: tg.ConditionalCreate == dbackup.ConditionalRequired}
+	if lockCfg, lerr := dbackup.ParseRetentionLock(tg.RetentionLockJSON, tg.Kind); lerr == nil && lockCfg.Mode == "s3_object_lock" && lockCfg.Days > 0 {
+		putOpts.Retention = &port.BlobRetention{
+			Mode:        lockCfg.LockMode,
+			RetainUntil: m.Clock.Now().UTC().Add(time.Duration(lockCfg.Days) * 24 * time.Hour),
+		}
+	}
+
+	pr, pw := io.Pipe()
+	var encRes port.HubEncodeResult
+	encErrCh := make(chan error, 1)
+	go func() {
+		var eerr error
+		encRes, eerr = m.Codec.EncodeServiceStream(pw, hostStream, port.ServiceEncodeParams{
+			SnapshotID:     snapshotID,
+			PolicyID:       pol.ID,
+			SourceKind:     string(pol.SourceKind),
+			NodeID:         nodeID,
+			CreatedAt:      now,
+			InstallationID: instID,
+			TargetKey:      targetKey,
+		})
+		_ = pw.CloseWithError(eerr)
+		encErrCh <- eerr
+	}()
+
+	_, putErr := bs.PutStream(ctx, objectKey, pr, putOpts)
+	_ = pr.Close()
+	encErr := <-encErrCh
+	if encErr != nil {
+		return failLocal("encode_failed", encErr)
+	}
+	if putErr != nil {
+		return failLocal("upload_failed", putErr)
+	}
+
+	prevSHA := pol.ChainHeadSHA256
+	if prevSHA == "" {
+		prevSHA = hashchain.Genesis
+	}
+	manifest := port.ACBKManifest{
+		SnapshotID:         snapshotID,
+		PolicyID:           pol.ID,
+		ObjectKey:          objectKey,
+		HeaderSHA256:       encRes.HeaderSHA256,
+		PayloadSHA256:      encRes.PayloadSHA256,
+		CiphertextSHA256:   encRes.CiphertextSHA256,
+		CiphertextBytes:    encRes.CiphertextBytes,
+		CreatedAt:          now,
+		PrevManifestSHA256: prevSHA,
+	}
+	manifestBytes, manifestSHA, err := m.Codec.MarshalManifest(manifest)
+	if err != nil {
+		_ = bs.Delete(context.Background(), objectKey)
+		return failLocal("manifest_marshal_failed", err)
+	}
+	if _, err := bs.PutStream(ctx, manifestKey, bytes.NewReader(manifestBytes), putOpts); err != nil {
+		_ = bs.Delete(context.Background(), objectKey)
+		return failLocal("manifest_upload_failed", err)
+	}
+
+	fin := m.Clock.Now().Unix()
+	snap := dbackup.Snapshot{
+		ID:                 snapshotID,
+		PolicyID:           pol.ID,
+		TargetID:           tg.ID,
+		RunID:              runID,
+		ObjectKey:          objectKey,
+		ManifestKey:        manifestKey,
+		ManifestSHA256:     manifestSHA,
+		PrevManifestSHA256: prevSHA,
+		CiphertextSHA256:   encRes.CiphertextSHA256,
+		CiphertextBytes:    encRes.CiphertextBytes,
+		EnvelopeKind:       dbackup.EnvelopeTargetKey,
+		VerifyState:        dbackup.VerifyUnverified,
+		CreatedAt:          fin,
+	}
+	if err := m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+		if _, err := r.UpdateBackupRunState(runID, leaseToken, dbackup.RunSucceeded, nil, &fin, encRes.CiphertextBytes, "", ""); err != nil {
+			return err
+		}
+		if err := r.InsertBackupSnapshot(snap); err != nil {
+			return err
+		}
+		if err := r.UpdateBackupPolicyAfterRun(pol.ID, fin, pol.NextRunAt, 0, manifestSHA, fin); err != nil {
+			return err
+		}
+		return r.ReleaseBackupLease(pol.ID, leaseToken)
+	}); err != nil {
+		return failLocal("commit_failed", err)
+	}
+	return port.ServiceBackupResult{
+		RunID:           runID,
+		SnapshotID:      snapshotID,
+		ObjectKey:       objectKey,
+		CiphertextBytes: encRes.CiphertextBytes,
+	}, nil
+}
+
+// RunServiceRestore implements port.ServiceBackupRunner: downloads and decrypts
+// an ACBK snapshot (rejecting raw .tar.gz or tampered ciphertext) and streams
+// plaintext tar to the local host agent via state.restore.stream.
+func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreRequest) (port.ServiceRestoreResult, error) {
+	if req.SnapshotID == "" {
+		return port.ServiceRestoreResult{}, fault.New(fault.Invalid, "snapshot_id is required for service.restore")
+	}
+	if m.HostStream == nil {
+		return port.ServiceRestoreResult{}, fault.New(fault.Internal, "host backup streamer is not configured")
+	}
+	var snap dbackup.Snapshot
+	var pol dbackup.Policy
+	var tg dbackup.Target
+	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
+		var ok bool
+		var err error
+		snap, ok, err = r.GetBackupSnapshot(req.SnapshotID)
+		if err != nil {
+			return err
+		}
+		if !ok || snap.DeletedAt != nil {
+			return fault.New(fault.NotFound, "backup snapshot %q not found", req.SnapshotID)
+		}
+		pol, ok, err = r.GetBackupPolicy(snap.PolicyID)
+		if err != nil || !ok {
+			return fault.New(fault.NotFound, "backup policy %q not found", snap.PolicyID)
+		}
+		tg, ok, err = r.GetBackupTarget(snap.TargetID)
+		if err != nil || !ok {
+			return fault.New(fault.NotFound, "backup target %q not found", snap.TargetID)
+		}
+		return nil
+	}); err != nil {
+		return port.ServiceRestoreResult{}, err
+	}
+	if pol.SourceKind == dbackup.SourceHubControl {
+		return port.ServiceRestoreResult{}, fault.New(fault.Invalid, "cannot restore hub_control snapshot via service.restore")
+	}
+	if len(tg.TargetKeySealed) == 0 {
+		return port.ServiceRestoreResult{}, fault.New(fault.Conflict, "backup target %q has no target_key_sealed", tg.Name)
+	}
+	targetKey, err := m.Sealer.Open(port.Binding{Table: "backup_targets", Row: tg.ID, Purpose: "backup-target-key"}, tg.TargetKeySealed)
+	if err != nil {
+		return port.ServiceRestoreResult{}, fmt.Errorf("open target_key_sealed: %w", err)
+	}
+	defer clear(targetKey)
+
+	bs, err := m.openTargetStore(ctx, tg)
+	if err != nil {
+		return port.ServiceRestoreResult{}, err
+	}
+	rc, _, err := bs.GetStream(ctx, snap.ObjectKey)
+	if err != nil {
+		return port.ServiceRestoreResult{}, err
+	}
+	defer rc.Close()
+
+	pr, pw := io.Pipe()
+	decErrCh := make(chan error, 1)
+	go func() {
+		_, derr := m.Codec.DecodeServiceStream(rc, pw, targetKey)
+		_ = pw.CloseWithError(derr)
+		decErrCh <- derr
+	}()
+
+	newID, restoreErr := m.HostStream.StreamRestore(ctx, port.HostRestoreStreamRequest{
+		SourceKind:  string(pol.SourceKind),
+		ServiceName: req.ServiceName,
+		Mounts:      req.Mounts,
+		CreateJSON:  req.CreateJSON,
+	}, pr)
+	_ = pr.Close()
+	decErr := <-decErrCh
+	if decErr != nil {
+		return port.ServiceRestoreResult{}, fault.New(fault.SafetyCheck, "acbk decrypt failed: %v", decErr)
+	}
+	if restoreErr != nil {
+		return port.ServiceRestoreResult{}, restoreErr
+	}
+	return port.ServiceRestoreResult{
+		SnapshotID:     snap.ID,
+		NewContainerID: newID,
+	}, nil
+}

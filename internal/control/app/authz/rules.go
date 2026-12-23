@@ -94,7 +94,7 @@ var memberTemplateOps = []string{
 	"service.builtin.list", "service.export", "service.list", "service.logs", "service.show", "service.stats", "service.status",
 	"service.template.list",
 	"service.compose.history",
-	"service.ext.docker.backup.list", "service.ext.docker.compose.show", "service.ext.docker.image.check",
+	"service.ext.docker.compose.show", "service.ext.docker.image.check",
 	"service.ext.docker.logs.export", "service.ext.docker.top",
 	"service.ext.kube.history", "service.ext.kube.hpa", "service.ext.kube.pods", "service.ext.kube.related",
 	"sshd.show",

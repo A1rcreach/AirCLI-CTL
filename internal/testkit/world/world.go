@@ -30,7 +30,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakekube"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/backupfmt"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/blobstore"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/blobstore/filesystem"
 	ctlcaddy "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/caddy"
+	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
 
 	ctlaudit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 
@@ -353,7 +357,7 @@ func (w *World) startCTL() {
 		ctlClock = w.Opts.Clock
 	}
 	ctl, err := ctlwiring.Build(ctlwiring.Deps{Store: w.CTLDB, Clock: ctlClock, IDs: ids.Random{Clock: clock.System{}}, Passwords: plainPasswords{}, LoginDecoy: "plain:decoy",
-		Sealer: w.MasterKey, KeyGen: hostfake.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, ChannelSenders: w.Opts.ChannelSenders,
+		Sealer: w.MasterKey, BackupCodec: &backupfmt.Codec{IDs: ids.Random{Clock: clock.System{}}}, BackupBlobs: worldBlobFactory(ctlClock, ids.Random{Clock: clock.System{}}), KeyGen: hostfake.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, ChannelSenders: w.Opts.ChannelSenders,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ServiceUID: w.ctl.UID, Sessions: identity.Sessions{TTL: time.Hour, RemoteTTL: time.Hour},
 		OIDCIssuer: OIDCIssuer, Console: dgateway.Console{Socket: ConsoleSocket},
 		Gateway: &ctlcaddy.Runtime{Attempts: 3, Pause: 20 * time.Millisecond}, GatewayProcess: w.Gateway, ACME: acme, ACMEDirectory: acmeDir, CTL: api.ControlSettings{Configured: true, SessionTTLSeconds: 3600, ChannelMode: "unix", OIDCIssuer: OIDCIssuer}})
@@ -719,3 +723,15 @@ func (w *World) StartKube(st fakekube.State) *fakekube.Server {
 }
 
 // Stop stops the host agent (idempotent).
+
+func worldBlobFactory(clk clock.Clock, idGen ids.IDs) *blobstore.Factory {
+	return blobstore.NewFactory(clk, map[dbackup.TargetKind]blobstore.Opener{
+		dbackup.TargetFilesystem: func(_ context.Context, tg dbackup.Target, _ []byte) (ctlport.BlobStore, error) {
+			cfg, err := dbackup.ParseFilesystemConfig(tg.ConfigJSON)
+			if err != nil {
+				return nil, err
+			}
+			return filesystem.Open(cfg, idGen)
+		},
+	}, nil)
+}

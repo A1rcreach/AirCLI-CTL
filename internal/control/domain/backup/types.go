@@ -70,6 +70,7 @@ const (
 	SourceHubControl        SourceKind = "hub_control"
 	SourceServiceDocker     SourceKind = "service_docker"
 	SourceServiceSystemdDir SourceKind = "service_systemd_dir"
+	SourceHostPaths         SourceKind = "host_paths"
 )
 
 // MisfirePolicy decides how missed scheduled triggers are handled.
@@ -192,6 +193,7 @@ type RetentionLockConfig struct {
 type SourceSpec struct {
 	ServiceName string   `json:"service_name,omitempty"`
 	Mounts      []string `json:"mounts,omitempty"`
+	Paths       []string `json:"paths,omitempty"`
 }
 
 // RecoveryKey is a persisted X25519 recovery public key on the Hub.

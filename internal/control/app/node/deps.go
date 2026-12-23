@@ -144,7 +144,6 @@ func (m *MemArchive) AbortStagedRestore(_ context.Context, service, archive stri
 	if m.ByName != nil {
 		delete(m.ByName, key)
 		delete(m.ByName, key+".partial")
-		delete(m.ByName, key+".remaps.json")
 	}
 	kept := m.Staged[:0]
 	for _, s := range m.Staged {

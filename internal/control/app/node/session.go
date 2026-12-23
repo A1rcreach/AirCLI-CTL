@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -9,6 +10,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
@@ -43,6 +45,14 @@ func (m *Module) SessionCall(ctx context.Context, nodeID string, op api.Op, para
 		p := params.(*api.NodeNotifyReportParams)
 		p.NodeID = nodeID
 		return m.notifyReport(&module.Call{Ctx: ctx, Params: p})
+	case api.OpNodeBackupGrant:
+		p := params.(*api.NodeBackupGrantParams)
+		p.NodeID = nodeID
+		return m.backupGrant(&module.Call{Ctx: ctx, Params: p})
+	case api.OpNodeBackupReport:
+		p := params.(*api.NodeBackupReportParams)
+		p.NodeID = nodeID
+		return m.backupReport(&module.Call{Ctx: ctx, Params: p})
 	case api.OpNodeJoin:
 		return m.join(&module.Call{Ctx: ctx, Params: params})
 	default:
@@ -111,6 +121,18 @@ func (m *Module) heartbeat(c *module.Call) (any, error) {
 		work, err = m.collectWork(r, p.NodeID, st)
 		return err
 	})
+	if err == nil && m.BackupBridge != nil {
+		if bwork, berr := m.BackupBridge.PendingBackupWork(c.Ctx, p.NodeID); berr == nil {
+			for _, bw := range bwork {
+				work = append(work, api.NodeWorkItem{
+					ID:       bw.ID,
+					Kind:     bw.Kind,
+					JobID:    bw.JobID,
+					MetaJSON: bw.MetaJSON,
+				})
+			}
+		}
+	}
 	return api.NodeHeartbeatResult{PendingGen: pending, OfflineSec: offlineSec, Desired: desired, Work: work}, err
 }
 
@@ -259,4 +281,68 @@ func (m *Module) notifyReport(c *module.Call) (any, error) {
 		return nil, fault.New(fault.Internal, "notification forwarding is not wired")
 	}
 	return m.NotifyForward.HandleSpokeReport(c.Ctx, *p)
+}
+
+func (m *Module) backupGrant(c *module.Call) (any, error) {
+	p := c.Params.(*api.NodeBackupGrantParams)
+	if m.BackupBridge == nil {
+		return nil, fault.New(fault.Internal, "backup bridge is not wired")
+	}
+	g, err := m.BackupBridge.HandleBackupGrant(c.Ctx, p.NodeID, p.RunID, p.Kind)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(g.TargetKey)
+	defer clear(g.TargetSecret)
+	out := api.NodeBackupGrantResult{
+		RunID:                   g.RunID,
+		SnapshotID:              g.SnapshotID,
+		PolicyID:                g.PolicyID,
+		SourceKind:              g.SourceKind,
+		SourceSpecJSON:          g.SourceSpecJSON,
+		TransferMode:            g.TransferMode,
+		InstallationID:          g.InstallationID,
+		ObjectKey:               g.ObjectKey,
+		ManifestKey:             g.ManifestKey,
+		PrevManifestSHA256:      g.PrevManifestSHA256,
+		CiphertextSHA256:        g.CiphertextSHA256,
+		TargetKeyBase64:         base64.StdEncoding.EncodeToString(g.TargetKey),
+		TargetKind:              g.TargetKind,
+		TargetConfigJSON:        g.TargetConfigJSON,
+		TargetNetworkScope:      g.TargetNetworkScope,
+		TargetConditionalCreate: g.TargetConditionalCreate,
+		TargetRetentionLockJSON: g.TargetRetentionLockJSON,
+	}
+	if len(g.TargetSecret) > 0 {
+		out.TargetSecretBase64 = base64.StdEncoding.EncodeToString(g.TargetSecret)
+	}
+	return out, nil
+}
+
+func (m *Module) backupReport(c *module.Call) (any, error) {
+	p := c.Params.(*api.NodeBackupReportParams)
+	if m.BackupBridge == nil {
+		return nil, fault.New(fault.Internal, "backup bridge is not wired")
+	}
+	err := m.BackupBridge.HandleBackupReport(c.Ctx, p.NodeID, port.BackupNodeReport{
+		RunID:              p.RunID,
+		Kind:               p.Kind,
+		Phase:              p.Phase,
+		RelayToken:         p.RelayToken,
+		SnapshotID:         p.SnapshotID,
+		ObjectKey:          p.ObjectKey,
+		ManifestKey:        p.ManifestKey,
+		HeaderSHA256:       p.HeaderSHA256,
+		PayloadSHA256:      p.PayloadSHA256,
+		ManifestSHA256:     p.ManifestSHA256,
+		PrevManifestSHA256: p.PrevManifestSHA256,
+		CiphertextSHA256:   p.CiphertextSHA256,
+		CiphertextBytes:    p.CiphertextBytes,
+		ErrorCode:          p.ErrorCode,
+		ErrorDetail:        p.ErrorDetail,
+	})
+	if err != nil {
+		return nil, err
+	}
+	return api.OpResult{}, nil
 }

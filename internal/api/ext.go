@@ -237,11 +237,7 @@ var Extensions = []ExtDescriptor{
 	withParams(extWrite[ExtKubeRollbackParams]("kube", ExtKubeRollback, ExtScopeService, DangerHigh, UndoFinal),
 		ExtParam{Name: "revision", Kind: ExtParamInt, Required: true, Min: bound(1),
 			From: &ExtParamSource{Read: ExtKubeHistory, List: "revisions", Field: "revision"}}),
-	{Runtime: "docker", Name: ExtDockerBackup, Scope: ExtScopeService, Effect: ExtEffectWrite, Danger: DangerNormal, Undo: UndoReversible,
-		PlanOnly: true, New: p[ExtBackupParams](), Result: res[OpResult]()},
-	{Runtime: "docker", Name: ExtDockerRestore, Scope: ExtScopeService, Effect: ExtEffectWrite, Danger: DangerHigh, Undo: UndoReversible,
-		PlanOnly: true, New: p[ExtBackupParams](), Result: res[OpResult]()},
-	extRead[ExtServiceParams, ExtBackupsResult]("docker", ExtDockerBackups, ExtScopeService, ""),
+
 	extRead[ExtServiceParams, ExtImageCheckResult]("docker", ExtDockerImageCheck, ExtScopeService, ""),
 	extWrite[ExtServiceParams]("docker", ExtDockerLogsClear, ExtScopeService, DangerNormal, UndoFinal),
 	withParams(replacing(extWrite[ExtRemoveParams]("docker", ExtDockerRemove, ExtScopeService, DangerNormal, UndoFinal)),

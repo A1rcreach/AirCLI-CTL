@@ -61,8 +61,6 @@ type Machine interface {
 	// Roots are the service roots as configured now (state.roots; read
 	// per use case, never kept).
 	Roots(ctx context.Context) (api.StateRootsResult, error)
-	// BackupReadRange reads a byte range of a service archive (or remaps sidecar) under the host's service backups directory.
-	BackupReadRange(ctx context.Context, service, archive string, offset, limit int64) (data []byte, size int64, err error)
 	// Exec runs an exec session (session.exec): input recv gives goes to
 	// it, each streamed frame to emit; it answers the final frame.
 	Exec(ctx context.Context, call api.ExecCall, recv func() (api.SessionInput, error), emit func(api.ExecFrame) error) (api.ExecFrame, error)
@@ -110,6 +108,8 @@ type Module struct {
 	Requests module.Requests
 	// RestoreConfirm reports cross-node restore confirm to the node hub.
 	RestoreConfirm RestoreConfirmReporter
+	// Backups executes unified ACBK service.backup and service.restore.
+	Backups port.ServiceBackupRunner
 	// wake asks the re-delivery loop (Run) for a pass
 	once sync.Once
 	wake chan struct{}

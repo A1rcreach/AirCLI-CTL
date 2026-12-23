@@ -41,6 +41,8 @@ const (
 
 	OpNodeWorkReport   Op = "node.session.work.report"
 	OpNodeNotifyReport Op = "node.session.notify.report"
+	OpNodeBackupGrant  Op = "node.session.backup.grant"
+	OpNodeBackupReport Op = "node.session.backup.report"
 	OpNodeEnroll       Op = "node.enroll"
 	// OpNodeDescribe returns the facts of an operation on this
 	// node. Only the Hub asks, over the node tunnel, before it authorizes.
@@ -427,4 +429,55 @@ type NodeRestoreListResult struct {
 // NodeRestoreCancelParams cancels a non-terminal job.
 type NodeRestoreCancelParams struct {
 	ID string `json:"id"`
+}
+
+// NodeBackupGrantParams requests scoped credentials for an active backup/restore run.
+type NodeBackupGrantParams struct {
+	NodeID string `json:"node_id"`
+	RunID  string `json:"run_id"`
+	Kind   string `json:"kind"` // "backup.run" | "backup.restore"
+}
+
+// NodeBackupGrantResult carries short-lived run-scoped backup parameters.
+// For transfer_mode == "hub_relay", TargetSecretBase64 is always empty and
+// TargetConfigJSON is empty so Spoke never receives external target credentials.
+type NodeBackupGrantResult struct {
+	RunID                   string `json:"run_id"`
+	SnapshotID              string `json:"snapshot_id"`
+	PolicyID                string `json:"policy_id"`
+	SourceKind              string `json:"source_kind"`
+	SourceSpecJSON          string `json:"source_spec_json"`
+	TransferMode            string `json:"transfer_mode"`
+	InstallationID          string `json:"installation_id"`
+	ObjectKey               string `json:"object_key"`
+	ManifestKey             string `json:"manifest_key"`
+	PrevManifestSHA256      string `json:"prev_manifest_sha256"`
+	CiphertextSHA256        string `json:"ciphertext_sha256,omitempty"`
+	TargetKeyBase64         string `json:"target_key_base64"`
+	TargetKind              string `json:"target_kind,omitempty"`
+	TargetConfigJSON        string `json:"target_config_json,omitempty"`
+	TargetNetworkScope      string `json:"target_network_scope,omitempty"`
+	TargetConditionalCreate string `json:"target_conditional_create,omitempty"`
+	TargetRetentionLockJSON string `json:"target_retention_lock_json,omitempty"`
+	TargetSecretBase64      string `json:"target_secret_base64,omitempty"`
+}
+
+// NodeBackupReportParams reports Spoke backup/restore progress or completion.
+type NodeBackupReportParams struct {
+	NodeID             string `json:"node_id"`
+	RunID              string `json:"run_id"`
+	Kind               string `json:"kind"`  // "backup.run" | "backup.restore"
+	Phase              string `json:"phase"` // "running" | "relay_ready" | "succeeded" | "failed" | "cancelled"
+	RelayToken         string `json:"relay_token,omitempty"`
+	SnapshotID         string `json:"snapshot_id,omitempty"`
+	ObjectKey          string `json:"object_key,omitempty"`
+	ManifestKey        string `json:"manifest_key,omitempty"`
+	HeaderSHA256       string `json:"header_sha256,omitempty"`
+	PayloadSHA256      string `json:"payload_sha256,omitempty"`
+	ManifestSHA256     string `json:"manifest_sha256,omitempty"`
+	PrevManifestSHA256 string `json:"prev_manifest_sha256,omitempty"`
+	CiphertextSHA256   string `json:"ciphertext_sha256,omitempty"`
+	CiphertextBytes    int64  `json:"ciphertext_bytes,omitempty"`
+	ErrorCode          string `json:"error_code,omitempty"`
+	ErrorDetail        string `json:"error_detail,omitempty"`
 }

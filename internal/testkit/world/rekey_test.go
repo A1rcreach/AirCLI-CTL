@@ -38,6 +38,7 @@ func freshKey(t *testing.T) *masterkey.Key {
 // promotion (next loaded as current) the start is plain. A key that did
 // not seal the rows refuses the start.
 func TestRekeyResealsEveryRow(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	for _, alg := range []string{"EdDSA", "ES256", "RS256"} {
 		w.Must("root", api.OpSSOOIDCKeyRotate, api.OIDCKeyRotateParams{Alg: alg}, nil)

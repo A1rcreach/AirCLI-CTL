@@ -37,6 +37,7 @@ const firstCred = "/aircreach/.airctl/secrets/services/agent/token/1.cred"
 // service, secret and version, and the delivery is a service.redelivered
 // event naming the version.
 func TestSecretPruneKeepsVersionStillDelivered(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	agentWithSecret(t, w)
 	w.Units.FailOn["agent.service"] = true
@@ -102,6 +103,7 @@ func TestSecretPruneKeepsVersionStillDelivered(t *testing.T) {
 // still loads is refused with a conflict and the file stays, whatever
 // the control service believes about delivered versions.
 func TestSecretRemoveRefusedWhileReferenced(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	agentWithSecret(t, w)
 	payload, _ := json.Marshal(api.SecretRemove{Version: 1})
@@ -128,6 +130,7 @@ func TestSecretRemoveRefusedWhileReferenced(t *testing.T) {
 // A sealed version is an owned cred-file: the ledger keeps the sha256 of
 // its ciphertext (never the content) and forgets it once removed.
 func TestSecretVersionOwnedDigest(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := secretSet(w, "alice", "x", []byte("owned-value")); err != nil {
 		t.Fatal(err)

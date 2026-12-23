@@ -13,6 +13,7 @@ import (
 // The Planner sends a request's plan under ctl:<request id> as the control
 // service itself; the host agent commits it and the unit changes.
 func TestPlannerAppliesUnderRequestKey(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	addUnit(t, w, "planweb.service")
 	c := &module.Call{Ctx: context.Background(), RequestID: "20261212T0640-planner"}
@@ -30,6 +31,7 @@ func TestPlannerAppliesUnderRequestKey(t *testing.T) {
 // whose plan never reached the host agent an interrupted error; requests
 // above the head are left alone, and a second pass changes nothing.
 func TestSettleOpenRequests(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	addUnit(t, w, "planweb.service")
 	ctx := context.Background()
@@ -81,6 +83,7 @@ func TestSettleOpenRequests(t *testing.T) {
 // plan.apply is internal: no account reaches it through the control service,
 // not even an administrator.
 func TestPlanApplyLinkOnly(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	p := unitPlan("ctl:plan-acct", api.Step{Intent: api.IntentServiceStart, Target: "x"})
 	if got := Code(w.As("alice", api.OpPlanApply, p, nil)); got != api.CodeDenied {

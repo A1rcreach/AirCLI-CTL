@@ -10,6 +10,7 @@ import (
 // at the module that manages it (the gateway is the control service's child,
 // not a unit); the gateway module shows its process.
 func TestBuiltinServices(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := w.UnitFiles.FS.WriteFile("/etc/systemd/system/"+ControlUnit, []byte("[Service]\nExecStart=/bin/true\n"), 0o644, 0, 0); err != nil {
 		t.Fatal(err)

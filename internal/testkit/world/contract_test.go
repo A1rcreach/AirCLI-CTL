@@ -16,6 +16,7 @@ import (
 // one is refused (AIR-CONFLICT) before the params are read, and audited.
 // The entry forms and the OIDC and CLI channels carry none.
 func TestContractFingerprint(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if w.CTL.Dispatcher.Contract != contract.Fingerprint || len(contract.Fingerprint) != 64 {
 		t.Fatalf("the dispatcher speaks %q, the build %q", w.CTL.Dispatcher.Contract, contract.Fingerprint)
@@ -66,6 +67,7 @@ func TestContractFingerprint(t *testing.T) {
 // confirmation tier access.capabilities reports, the resource and
 // framing of the operation table.
 func TestContractAgreesWithCapabilities(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var doc struct {
 		Ops map[string]struct {

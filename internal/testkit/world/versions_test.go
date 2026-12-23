@@ -16,6 +16,7 @@ func roleShow(t *testing.T, w *World, name string) api.AccessRoleResult {
 // An edit names the version it changes: a stale one is refused
 // (AIR-CONFLICT) and publishes nothing.
 func TestEditStaleVersionConflict(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	rules := []api.RoleRule{{Effect: "allow", Ops: []string{"service.stop"}}}
 	w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "ops", Rules: rules}, nil)
@@ -38,6 +39,7 @@ func TestEditStaleVersionConflict(t *testing.T) {
 // Reset publishes the managed template of user as a new version (the
 // old versions stay); it applies to user only.
 func TestResetPublishesTemplateAsNewVersion(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	tmpl := roleShow(t, w, "member").Current
 	if tmpl.Version != 1 || tmpl.Source != "managed" || tmpl.Digest != tmpl.TemplateDigest {
@@ -67,6 +69,7 @@ func TestResetPublishesTemplateAsNewVersion(t *testing.T) {
 // Rollback publishes a copy of an earlier version as the next version:
 // the pointer moves forward, history is never rewritten.
 func TestRollbackMovesPointer(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	installPlain(t, w, "web")
 	w.Permit("bob", "service.stop")

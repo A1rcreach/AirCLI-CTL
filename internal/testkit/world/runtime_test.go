@@ -12,6 +12,7 @@ import (
 // the phase does not allow is AIR-UNSUPPORTED with the reason status
 // reports, and nothing is sent to the machine; the allowed one runs.
 func TestLifecycleFollowsCapabilities(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	installed(t, w, "web")
@@ -46,6 +47,7 @@ func TestLifecycleFollowsCapabilities(t *testing.T) {
 // service.reload reaches a unit that has a reload command (an adopted
 // vendor unit here); service.stats samples the running service.
 func TestReloadAndStats(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	_ = w.Files.WriteFile("/etc/systemd/system/legacy.service", []byte("[Service]\nExecStart=/usr/bin/legacy\nExecReload=/bin/kill -HUP $MAINPID\n"), 0o644, 0, 0)
 	_ = w.Files.EnsureDir("/aircreach/services/legacy", 0o2770, 0, 1000)
@@ -71,6 +73,7 @@ func TestReloadAndStats(t *testing.T) {
 // service.logs pages the journal by cursor: the tail answers the last
 // lines and a cursor; asked again with it, only what came since.
 func TestLogsCursor(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	installed(t, w, "web")
@@ -100,6 +103,7 @@ func TestLogsCursor(t *testing.T) {
 // (airctl's own blocked); an adoption needs a dry run's preview, and a preview goes
 // stale when the record changes.
 func TestCandidatesAndAdoptPreview(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	_ = w.Files.WriteFile("/etc/systemd/system/legacy.service", []byte("[Service]\nExecStart=/usr/bin/legacy\n"), 0o644, 0, 0)
 	_ = w.Files.EnsureDir("/aircreach/services/legacy", 0o2770, 0, 1000)

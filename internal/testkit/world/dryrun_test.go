@@ -14,6 +14,7 @@ import (
 // the change it would make and writes nothing: no version, no
 // assignment, no revision bump; its audit result says dry-run.
 func TestDryRunWritesNothing(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("deployer2", "service.restart")
 	w.Permit("roller", "service.stop")
@@ -66,6 +67,7 @@ func TestDryRunWritesNothing(t *testing.T) {
 // an assignment counts its one account and only what its other roles do
 // not grant already.
 func TestDiffImpactCount(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	holders := 0
 	if err := w.CTLDB.Read(context.Background(), func(tx ctlport.Tx) error {
@@ -106,6 +108,7 @@ func TestDiffImpactCount(t *testing.T) {
 // write a role nor assign one, so it cannot give anyone (itself
 // included) a permission it lacks.
 func TestNoEscalation(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.restart", "service.stop", "service.start")
 	cur := roleShow(t, w, "member").Role.Version

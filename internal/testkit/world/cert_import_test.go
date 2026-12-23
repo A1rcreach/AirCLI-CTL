@@ -17,6 +17,7 @@ import (
 // may name only a known certificate, and a certificate a site names is
 // not deleted (TestCertPrivateKeyNeverStored's CTL half).
 func TestCertImportListDelete(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	k, _ := ecdsa.GenerateKey(elliptic.P256(), nil)
 	der, _ := x509.MarshalPKCS8PrivateKey(k)

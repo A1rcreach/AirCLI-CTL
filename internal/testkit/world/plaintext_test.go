@@ -10,6 +10,7 @@ import (
 // link: on the TCP link (mutual TLS) it refuses it with AIR-SAFETY-CHECK before
 // any step runs, and a plan without plaintext still goes through.
 func TestPlaintextRefusedOverTCPLink(t *testing.T) {
+	t.Parallel()
 	w := NewWith(t, Options{TCPLink: true})
 	if err := secretSet(w, "alice", "x", []byte("tcp-value")); Code(err) != api.CodeSafetyCheck {
 		t.Fatalf("secret.set over the TCP link: %v", err)

@@ -16,6 +16,7 @@ import (
 // The System section's configured part is admin only; a world without
 // TCP links lists none.
 func TestSystemConfig(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var s api.SystemConfigResult
 	if err := w.As("bob", api.OpSystemConfigShow, api.Empty{}, &s); err == nil {
@@ -43,6 +44,7 @@ func systemValue(t *testing.T, w *World, key string) api.SystemSettingValue {
 // The catalog: every item with texts in both locales; the digest the
 // caller holds gets unchanged and no items; any account may read it.
 func TestSettingCatalog(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var c api.SettingCatalogResult
 	w.Must("bob", api.OpSettingCatalog, api.SettingCatalogParams{}, &c)
@@ -81,6 +83,7 @@ func TestSettingCatalog(t *testing.T) {
 // bound by the administrators' policies (a lock, a floor), reset to the
 // defaults; the effective values follow.
 func TestUserSettings(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	show := func(user string) api.SettingShowResult {
 		var s api.SettingShowResult
@@ -181,6 +184,7 @@ func TestUserSettings(t *testing.T) {
 // System values: changed by an admin only, validated, audited, in force
 // at once.
 func TestSystemSettings(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	const key = "sso.oidc.rotation_grace_seconds"
 	e := systemValue(t, w, key)
@@ -263,6 +267,7 @@ func TestSystemSettings(t *testing.T) {
 // shortcuts (a list of "keys=target", keys one to three space-separated
 // letters or digits, no element twice; what keys mean is the web's).
 func TestInteractionSettings(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var c api.SettingCatalogResult
 	w.Must("bob", api.OpSettingCatalog, api.SettingCatalogParams{}, &c)
@@ -308,6 +313,7 @@ func TestInteractionSettings(t *testing.T) {
 // The plugin items: a user's two, the administrators' four Public
 // allowances (every account reads them) and the allow/block rules.
 func TestPluginSettings(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var c api.SettingCatalogResult
 	w.Must("bob", api.OpSettingCatalog, api.SettingCatalogParams{}, &c)

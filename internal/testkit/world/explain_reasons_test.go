@@ -12,6 +12,7 @@ import (
 // word, the role versions the caller held and the authorization
 // revision; access.explain answers the same three.
 func TestAuditRecordsRoleVersions(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.restart")
 	rev := revision(t, w)

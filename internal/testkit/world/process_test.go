@@ -43,6 +43,7 @@ func adoptProcess(w *World, user string, pid uint32, name string, env ...string)
 // the dry run shows the contract, the unit and the handover and changes
 // nothing; the run stops the process tree and starts the unit.
 func TestProcessAdopt(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	ops, err := w.Accounts.User("ops")
 	if err != nil {
@@ -124,6 +125,7 @@ func TestProcessAdopt(t *testing.T) {
 // under a process manager, or of another account without a run-as
 // approval, is not handed over.
 func TestProcessHandoverRollback(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	ops, _ := w.Accounts.User("ops")
 	nohup(w, 5000, Root+"/services/pfail", ops.UID, ops.GID, 8081)

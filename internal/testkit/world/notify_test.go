@@ -35,6 +35,7 @@ func list(t *testing.T, w *World, user string) []api.NotificationInfo {
 // Notify acceptance 1–3: per-reader read marks, audience visibility
 // without existence leaks, deduplication that resurfaces as unread.
 func TestNotifyInbox(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Accounts.AddUser("dave")
 	w.Account("dave", "admin", "dave")
@@ -120,6 +121,7 @@ func (c *failingChannel) Deliver(context.Context, ctldn.Notification, []ctlport.
 // Notify acceptance 7: a failing channel never loses the notification nor
 // fails the producer.
 func TestNotifyChannelFailure(t *testing.T) {
+	t.Parallel()
 	ch := &failingChannel{}
 	w := NewWith(t, Options{Channels: []ctlport.NotifyChannel{ch}})
 	notifyAdmins(w, "k")
@@ -135,6 +137,7 @@ func TestNotifyChannelFailure(t *testing.T) {
 
 // Producers are wired: a new monitor finding reaches the admins' inbox.
 func TestMonitorFindingNotifiesAdmins(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	_ = w.Files.EnsureDir(Root+"/services/stray", layout.ServiceMode, 0, 0)
 	scan(t, w)

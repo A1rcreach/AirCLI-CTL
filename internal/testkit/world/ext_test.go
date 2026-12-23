@@ -21,6 +21,7 @@ import (
 // them by name: each backend's object extensions (docker) are
 // exactly the contract's service-scope extensions of its runtime.
 func TestExtensionsMatchBackend(t *testing.T) {
+	t.Parallel()
 	for runtime, backend := range map[string][]string{"docker": append(slices.Clone(docker.ObjectExtensions), docker.ComposeExtensions...)} {
 		var want []string
 		for _, d := range api.Extensions {
@@ -43,6 +44,7 @@ func TestExtensionsMatchBackend(t *testing.T) {
 // container that is no longer there (its volumes stay); a registered
 // container's extensions writes are refused, its reads stay.
 func TestDockerExtensions(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	st := dockerState()
 	st.Containers = append(st.Containers, fakedocker.Container{ID: fakedocker.ID("seen"), Name: "seen", Image: "nginx:1.27", Status: "running", RestartPolicy: "no"})
@@ -101,6 +103,7 @@ func TestDockerExtensions(t *testing.T) {
 // compose; removed only by its uninstall (the extension is refused),
 // which keeps the record, and installed again.
 func TestDockerManaged(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.StartDocker(dockerState(), fakedocker.Options{})
 	spec := api.ServiceSpec{Name: "site", Runtime: api.RuntimeSpec{Kind: "docker", Docker: &api.DockerSpec{
@@ -186,6 +189,7 @@ func waitTask(t *testing.T, w *World, op string) api.ExtTaskResult {
 // is a secret the host agent opens only for the pull; a wrong one fails the
 // task with the registry's answer; image tag and remove are plan steps.
 func TestDockerImagePull(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	st := dockerState()
 	st.Registry = []fakedocker.Image{{ID: "sha256:" + strings.Repeat("c", 64), Tags: []string{"registry.example.org/app:2"}, Size: 2 << 20, Created: 1796100000}}
@@ -222,6 +226,7 @@ func TestDockerImagePull(t *testing.T) {
 // in the registered-service family and may be granted by prefix wildcard.
 // A plan holding a final extension beside another step is refused.
 func TestExtensionClasses(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	metas := map[string]schema.ActionMeta{}
 	for op, d := range w.CTL.Dispatcher.Ops {

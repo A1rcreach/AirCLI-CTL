@@ -42,6 +42,7 @@ func dockerStatus(t *testing.T, w *World) api.RuntimeStatus {
 // and its answers; only a stopped engine can be started, by an admin,
 // through a plan whose start must leave it ready.
 func TestDockerRuntimeStates(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if st := dockerStatus(t, w); st.State != "not_installed" || st.Endpoint != w.DockerSocket {
 		t.Fatalf("no engine: %+v", st)
@@ -90,6 +91,7 @@ func TestDockerRuntimeStates(t *testing.T) {
 // An engine that refuses airctl (an authorization plugin) or is older
 // than the API airctl needs is unreachable, with the engine's reason.
 func TestDockerRuntimeUnreachable(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	e := w.StartDocker(dockerState(), fakedocker.Options{Deny: true})
 	if st := dockerStatus(t, w); st.State != "unreachable" || st.Reason.Key != "err.detail.docker.unreachable" || !strings.Contains(st.Reason.Args["detail"], "authorization") {
@@ -107,6 +109,7 @@ func TestDockerRuntimeUnreachable(t *testing.T) {
 // (airctl never acts on a registration), with its logs (redacted), a
 // sample, and drift that is reported only.
 func TestDockerServiceObserved(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	e := w.StartDocker(dockerState(), fakedocker.Options{})
 	var cands api.CandidatesResult
@@ -210,6 +213,7 @@ func drift(t *testing.T, w *World, name string) []api.DriftItem {
 // adoption starts and stops nothing); install, uninstall and backup do
 // not apply to it; reload and enable are unsupported.
 func TestDockerAdopt(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	e := w.StartDocker(dockerState(), fakedocker.Options{})
 	p := api.ServiceAdoptParams{Source: "container", Ref: api.RuntimeRef{Kind: "docker", Docker: &api.DockerRef{Name: "web"}}, Name: "web", DryRun: true}
@@ -280,6 +284,7 @@ func TestDockerAdopt(t *testing.T) {
 // refused whole (what it did before is undone); a start the engine
 // refuses rolls the plan back.
 func TestDockerLifecycle(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	st := dockerState()
 	st.Containers = append(st.Containers, fakedocker.Container{ID: fakedocker.ID("job"), Name: "job", Image: "busybox:1", Status: "exited", RestartPolicy: "no"})
@@ -347,6 +352,7 @@ func TestDockerLifecycle(t *testing.T) {
 // identity drift, its service acts on nothing until it is adopted again,
 // which binds the new ID.
 func TestDockerDrift(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	e := w.StartDocker(dockerState(), fakedocker.Options{})
 	adoptContainer(t, w, "web")
@@ -395,6 +401,7 @@ func TestDockerDrift(t *testing.T) {
 // bind mount outside the root is an external dependency of its service;
 // the health check follows the container's state.
 func TestDockerMonitor(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.App.Scheduler.Monitor.Sleep = func(context.Context, time.Duration) error { return nil }
 	w.StartDocker(dockerState(), fakedocker.Options{})

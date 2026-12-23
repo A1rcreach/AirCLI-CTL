@@ -26,6 +26,7 @@ import (
 // in progress and nothing else; the account key is sealed in ctl.db and
 // reused by the next order; without a configured directory it is refused.
 func TestCertACMEIssue(t *testing.T) {
+	t.Parallel()
 	w := NewWith(t, Options{ACME: true})
 	p := api.CertACMEParams{Name: "web", Domains: []string{"web.example.org", "www.example.org"}}
 	if err := w.As("bob", api.OpCertACME, p, nil); Code(err) != api.CodeDenied {
@@ -104,6 +105,7 @@ func TestCertACMEIssue(t *testing.T) {
 // file. The keygen read is the CTL link's alone, and the host agent's journal
 // keeps its name and fingerprint (never the handle).
 func TestCertACMERestartLosesTheKey(t *testing.T) {
+	t.Parallel()
 	w := NewWith(t, Options{ACME: true})
 	if err := w.As("alice", api.OpSystemCertKeygen, api.CertKeygenParams{Name: "web", Domains: []string{"web.example.org"}}, nil); err == nil {
 		t.Fatal("a user called system.cert.keygen")
@@ -144,6 +146,7 @@ func TestCertACMERestartLosesTheKey(t *testing.T) {
 
 // Without an acme section the order is refused.
 func TestCertACMEUnconfigured(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := w.As("alice", api.OpCertACME, api.CertACMEParams{Name: "web", Domains: []string{"web.example.org"}}, nil); Code(err) != api.CodeUnsupported {
 		t.Fatalf("order without a directory: %v", err)

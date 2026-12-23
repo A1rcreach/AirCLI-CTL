@@ -10,6 +10,7 @@ import (
 // fingerprint, a generated key commented for another user, and a cleanup
 // with a payload.
 func TestKeysPlanFloor(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	for i, s := range []api.Step{
 		hostStep(api.IntentSSHKeysApply, "root", api.SSHKeysDelta{Add: []string{keyA}}),
@@ -28,6 +29,7 @@ func TestKeysPlanFloor(t *testing.T) {
 // A key change applies only to the authorized_keys the control service read:
 // a stale digest is a conflict and nothing changes.
 func TestKeysApplyChecksDigest(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	s := hostStep(api.IntentSSHKeysApply, "bob", api.SSHKeysDelta{Add: []string{keyA}})
 	s.Expect = "0000"
@@ -45,6 +47,7 @@ func TestKeysApplyChecksDigest(t *testing.T) {
 // directory, the public half is authorized and recorded; cleanup deletes
 // the private halves and keeps the records.
 func TestKeyGenerateAndCleanup(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var res api.SSHKeyGenerateResult
 	w.Must("alice", api.OpSSHKeyGenerate, api.SSHKeyGenerateParams{User: "bob", Name: "deploy"}, &res)
@@ -69,6 +72,7 @@ func TestKeyGenerateAndCleanup(t *testing.T) {
 // Deleting a user deletes its key records with its account record: a new
 // user of the same name inherits none.
 func TestUserDeleteDropsKeys(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Must("alice", api.OpHostUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
 	w.Must("alice", api.OpSSHKeyAdd, api.SSHKeyAddParams{User: "carol", PublicKey: keyA, Name: "laptop"}, nil)

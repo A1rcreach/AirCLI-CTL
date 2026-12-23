@@ -9,6 +9,7 @@ import (
 // Everything the control service renders passes the host agent's floor, and the
 // floor refuses what is never allow-listed.
 func TestRenderedSshdDropInPassesFloor(t *testing.T) {
+	t.Parallel()
 	all := map[string]string{}
 	for k, a := range sshdconf.Allowed {
 		d, ok := sshdconf.Allowed[k]

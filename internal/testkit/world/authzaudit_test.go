@@ -10,6 +10,7 @@ import (
 // request leaves an intent and a result, a denial only an intent; only
 // administrators read it, and the chain verifies.
 func TestAuthorizationAuditQuery(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var whoami api.WhoamiResult
 	w.Must("bob", api.OpIdentityWhoami, api.Empty{}, &whoami)

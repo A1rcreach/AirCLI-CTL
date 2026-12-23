@@ -25,6 +25,7 @@ func detail(r api.OpResult, key string) string {
 // of another image is refused; a registered container is archived but
 // never restored into.
 func TestDockerBackupRestore(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	st := dockerState()
 	st.Containers[0].Mounts = append(st.Containers[0].Mounts, fakedocker.Mount{Type: "volume", Name: "data", Destination: "/data", RW: true})
@@ -108,6 +109,7 @@ func TestDockerBackupRestore(t *testing.T) {
 // The update hint compares the engine's digest of the image with the
 // registry's; Podman does not offer it.
 func TestDockerImageCheck(t *testing.T) {
+	t.Parallel()
 	for _, flavor := range []string{"", "podman"} {
 		w := New(t)
 		st := dockerState()
@@ -134,6 +136,7 @@ func TestDockerImageCheck(t *testing.T) {
 // The built-in templates are valid contracts: each one is created as a
 // managed service under a name of its own, and nginx installs.
 func TestServiceTemplates(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.StartDocker(dockerState(), fakedocker.Options{})
 	var r api.ServiceTemplateListResult
@@ -161,6 +164,7 @@ func TestServiceTemplates(t *testing.T) {
 // (run identity, bind path, host port), writes archive data into the new
 // bind, and leaves the service stopped for an explicit service.start.
 func TestDockerRemappedRestoreRebuildsContainer(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	st := dockerState()
 	st.Images = append(st.Images, fakedocker.Image{ID: "sha256:" + strings.Repeat("d", 64), Tags: []string{"redis:7"}, Size: 1 << 20, Created: 1796000000})

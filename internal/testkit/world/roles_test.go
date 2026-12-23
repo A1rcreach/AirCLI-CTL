@@ -56,6 +56,7 @@ func rolesOf(t *testing.T, w *World, name string) []string {
 // rules away on the next request; a role still held is not
 // deleted.
 func TestRoleUnionOfAssignments(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	installPlain(t, w, "web")
 	w.Permit("stopper", "service.stop")
@@ -106,6 +107,7 @@ func TestRoleUnionOfAssignments(t *testing.T) {
 // on itself (class self) and its own resources; role reads and
 // service operations need a role.
 func TestNoRoleOnlySelf(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	installPlain(t, w, "web")
 	w.Accounts.AddUser("nora")
@@ -139,6 +141,7 @@ func TestNoRoleOnlySelf(t *testing.T) {
 // A self operation acts on the calling account and is never part of a
 // role: the policy module refuses to permit one.
 func TestSelfOpNeverPermitted(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	_ = w.As("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "r"}, nil)
 	for _, op := range []string{"identity.whoami", "notify.list", "access.check", "identity.totp.begin"} {
@@ -152,6 +155,7 @@ func TestSelfOpNeverPermitted(t *testing.T) {
 // TestAdminImmutable: the built-in admin role is locked: it cannot be
 // created over, deleted or given rules (AIR-INVALID), even by root.
 func TestAdminImmutable(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	for _, as := range []string{"root", "alice"} {
 		if err := w.As(as, api.OpAccessRoleCreate, api.AccessRoleParams{Name: "admin", Note: "changed"}, nil); Code(err) != api.CodeInvalid {

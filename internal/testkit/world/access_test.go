@@ -48,6 +48,7 @@ func capabilities(t *testing.T, w *World, user string) api.CapabilitiesResult {
 // can send (the internal operations no account may); an account without
 // roles only the self class, the entries and its own resources.
 func TestCapabilities(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	admin := capabilities(t, w, "alice")
 	if admin.Caller.Account != "alice" || !slices.Equal(admin.Caller.Roles, []string{"admin"}) || admin.WebReadOnly || admin.AuthzRevision == 0 {
@@ -117,79 +118,91 @@ func dispatched(w *World, c ctlmodule.Caller, op api.Op, params any) bool {
 // operations, which the test can run) agree; capabilities equals the
 // check on no resource; the batch has one revision.
 func TestOneDecision(t *testing.T) {
-	w := New(t)
-	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "web", Ref: sdRef("web.service")}, nil)
-	revokeRole(t, w, "alice", "ops", "member")
+	t.Parallel()
 	resources := []string{"", "nothing-here", "web", "bob", "alice"}
 	var ops []api.Op
 	for op := range api.Ops {
 		ops = append(ops, op)
 	}
 	slices.Sort(ops)
-	callers := map[string]ctlmodule.Caller{}
-	for _, u := range []string{"alice", "bob", "ops"} {
-		var who api.WhoamiResult
-		w.Must(u, api.OpIdentityWhoami, api.Empty{}, &who)
-		callers[u] = ctlmodule.Caller{UID: who.UID, User: who.Account, Host: who.Host, Via: "cli"}
-	}
-	for _, u := range []string{"alice", "bob", "ops"} {
-		caps := capabilities(t, w, u)
-		var items []api.AccessCheckItem
-		for _, op := range ops {
-			if op == api.OpStateTarget {
-				continue // the host agent's dispatcher answers it to the control service only
-			}
-			for _, r := range resources {
-				if r != "" && api.Ops[op].Resource.Field == "" {
-					continue
-				}
-				items = append(items, api.AccessCheckItem{Op: string(op), Resource: r})
-			}
+	var allItems []api.AccessCheckItem
+	for _, op := range ops {
+		if op == api.OpStateTarget {
+			continue // the host agent's dispatcher answers it to the control service only
 		}
-		for start := 0; start < len(items); start += api.AccessCheckMax {
-			batch := items[start:min(start+api.AccessCheckMax, len(items))]
-			var res api.AccessCheckResult
-			w.Must(u, api.OpAccessCheck, api.AccessCheckParams{Items: batch}, &res)
-			if len(res.Results) != len(batch) {
-				t.Fatalf("%d results for %d items", len(res.Results), len(batch))
+		for _, r := range resources {
+			if r != "" && api.Ops[op].Resource.Field == "" {
+				continue
 			}
-			for i, it := range batch {
-				got := res.Results[i]
-				op := api.Op(it.Op)
-				var ex api.AccessExplainResult
-				w.Must(u, api.OpAccessExplain, api.AccessExplainParams{Op: it.Op, Resource: it.Resource}, &ex)
-				if ex.Decision.Allow != got.Allow || (!got.Allow && ex.Decision.ReasonCode != got.ReasonCode) {
-					t.Errorf("%s %s %q: check %+v, explain %+v", u, op, it.Resource, got, ex.Decision)
-				}
-				if it.Resource == "" && caps.Ops[it.Op] != got {
-					t.Errorf("%s %s: capabilities %+v, check %+v", u, op, caps.Ops[it.Op], got)
-				}
-				d, local := w.CTL.Dispatcher.Ops[op]
-				if local && d.Effect == ctlmodule.Read && op != api.OpSystemEvents {
-					params, err := api.Ops[op].Params(op, it.Resource)
-					if err != nil {
-						t.Fatal(err)
+			allItems = append(allItems, api.AccessCheckItem{Op: string(op), Resource: r})
+		}
+	}
+	const shards = 4
+	for _, u := range []string{"alice", "bob", "ops"} {
+		for s := range shards {
+			start := len(allItems) * s / shards
+			end := len(allItems) * (s + 1) / shards
+			shard := allItems[start:end]
+			t.Run(fmt.Sprintf("%s/%d", u, s), func(t *testing.T) {
+				t.Parallel()
+				w := New(t)
+				w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "web", Ref: sdRef("web.service")}, nil)
+				revokeRole(t, w, "alice", "ops", "member")
+				var who api.WhoamiResult
+				w.Must(u, api.OpIdentityWhoami, api.Empty{}, &who)
+				caller := ctlmodule.Caller{UID: who.UID, User: who.Account, Host: who.Host, Via: "cli"}
+				caps := capabilities(t, w, u)
+				for i := 0; i < len(shard); i += api.AccessCheckMax {
+					batch := shard[i:min(i+api.AccessCheckMax, len(shard))]
+					var res api.AccessCheckResult
+					w.Must(u, api.OpAccessCheck, api.AccessCheckParams{Items: batch}, &res)
+					if len(res.Results) != len(batch) {
+						t.Fatalf("%d results for %d items", len(res.Results), len(batch))
 					}
-					if run := dispatched(w, callers[u], op, params); run != got.Allow {
-						t.Errorf("%s %s %q: dispatcher runs %v, check allows %v", u, op, it.Resource, run, got.Allow)
+					for j, it := range batch {
+						got := res.Results[j]
+						op := api.Op(it.Op)
+						var ex api.AccessExplainResult
+						w.Must(u, api.OpAccessExplain, api.AccessExplainParams{Op: it.Op, Resource: it.Resource}, &ex)
+						if ex.Decision.Allow != got.Allow || (!got.Allow && ex.Decision.ReasonCode != got.ReasonCode) {
+							t.Errorf("%s %s %q: check %+v, explain %+v", u, op, it.Resource, got, ex.Decision)
+						}
+						if it.Resource == "" && caps.Ops[it.Op] != got {
+							t.Errorf("%s %s: capabilities %+v, check %+v", u, op, caps.Ops[it.Op], got)
+						}
+						d, local := w.CTL.Dispatcher.Ops[op]
+						if local && d.Effect == ctlmodule.Read && op != api.OpSystemEvents {
+							params, err := api.Ops[op].Params(op, it.Resource)
+							if err != nil {
+								t.Fatal(err)
+							}
+							if run := dispatched(w, caller, op, params); run != got.Allow {
+								t.Errorf("%s %s %q: dispatcher runs %v, check allows %v", u, op, it.Resource, run, got.Allow)
+							}
+						}
 					}
 				}
-			}
+			})
 		}
 	}
 	// a disabled account: everything refused, for its reason
-	w.Must("alice", api.OpIdentityAccountDisable, api.NameParams{Name: "bob"}, nil)
-	var res api.AccessCheckResult
-	if err := w.As("bob", api.OpAccessCheck, api.AccessCheckParams{Items: []api.AccessCheckItem{{Op: string(api.OpServiceList)}}}, &res); err == nil {
-		for _, v := range res.Results {
-			if v.Allow {
-				t.Errorf("a disabled account allowed: %+v", v)
+	t.Run("disabled", func(t *testing.T) {
+		t.Parallel()
+		w := New(t)
+		w.Must("alice", api.OpIdentityAccountDisable, api.NameParams{Name: "bob"}, nil)
+		var res api.AccessCheckResult
+		if err := w.As("bob", api.OpAccessCheck, api.AccessCheckParams{Items: []api.AccessCheckItem{{Op: string(api.OpServiceList)}}}, &res); err == nil {
+			for _, v := range res.Results {
+				if v.Allow {
+					t.Errorf("a disabled account allowed: %+v", v)
+				}
 			}
 		}
-	}
+	})
 }
 
 func TestCheckLimits(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	items := make([]api.AccessCheckItem, api.AccessCheckMax+1)
 	for i := range items {
@@ -281,6 +294,7 @@ func webCall(w *World, c ctlmodule.Caller, op api.Op, params, out any) *api.Erro
 // an administrator anyone's; revoking one refuses its token from the next
 // request on; another account's session is not the caller's to revoke.
 func TestSessions(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	const pw = "a long enough password"
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "bob", Password: pw}, nil)
@@ -340,6 +354,7 @@ func TestSessions(t *testing.T) {
 // The revision grows with every change a decision depends on: an
 // account, a role assignment, an account's state, a role's rules.
 func TestRevisionGrows(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	rev := capabilities(t, w, "alice").AuthzRevision
 	w.Must("alice", api.OpIdentityAccountCreate, api.AccountCreateParams{Name: "carol"}, nil)

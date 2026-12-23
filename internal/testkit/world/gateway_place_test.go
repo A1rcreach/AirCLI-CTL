@@ -57,6 +57,7 @@ func withCertSite(t *testing.T, w *World) {
 // certificate is a new target, written before the load; the old files go
 // after it, and the placement before is recorded as previous.
 func TestGatewayPlacesCertificates(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	k := importCert(t, w, "web", []string{"web.example.org"})
 	w.Must("alice", api.OpGatewaySiteSet, webSite(), nil)
@@ -105,6 +106,7 @@ func TestGatewayPlacesCertificates(t *testing.T) {
 // placed or loaded (AIR-NOT-FOUND); what the gateway runs and what last
 // passed stay.
 func TestGatewayApplyNeedsEveryCertificate(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org"}, consoleRoute), nil)
 	w.Must("alice", api.OpGatewayApply, api.Empty{}, nil)
@@ -127,6 +129,7 @@ func TestGatewayApplyNeedsEveryCertificate(t *testing.T) {
 // files are removed, gateway.load_failed and gateway.rolled_back say so,
 // and the request fails.
 func TestGatewayLoadFailureRollsBack(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	withCertSite(t, w)
 	before, refs := w.caddyConfig(t), w.placedRefs(t)
@@ -154,6 +157,7 @@ func TestGatewayLoadFailureRollsBack(t *testing.T) {
 // The adapter loads only what it renders from the model, and refuses an
 // upstream under the placement root before the program sees it.
 func TestGatewayRefusesThePlacementRootOutsideTLS(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	withCertSite(t, w)
 	loads := w.Gateway.Admin().Loads()
@@ -174,6 +178,7 @@ func TestGatewayRefusesThePlacementRootOutsideTLS(t *testing.T) {
 // once no site does, it goes, and the host agent removes it without a check
 // of its own.
 func TestCertDeleteRefusedWhileASiteReferences(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	withCertSite(t, w)
 	if err := w.As("alice", api.OpCertDelete, api.NameParams{Name: "web"}, nil); Code(err) != api.CodeConflict {

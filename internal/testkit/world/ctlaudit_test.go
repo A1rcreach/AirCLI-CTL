@@ -13,6 +13,7 @@ import (
 // level): the CTL audit is fail-closed. With ctl.db refusing audit records a
 // read and a write are refused with AIR-INTERNAL and change nothing.
 func TestCTLStoreAuditFailureRefuses(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	raw, err := sql.Open("sqlite", "file:"+w.CTLDBPath+"?_pragma=busy_timeout(5000)")
 	if err != nil {
@@ -40,6 +41,7 @@ func TestCTLStoreAuditFailureRefuses(t *testing.T) {
 // one result under its request id, writes included (TestWriteOpsAudited,
 // moved to the control plane with T-13), and none stays open.
 func TestWriteOpsAudited(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Must("alice", api.OpSecretSet, api.SecretSetParams{Name: "aud", Value: []byte("first")}, nil)
 	w.Must("alice", api.OpSecretRotate, api.SecretSetParams{Name: "aud", Value: []byte("second")}, nil)

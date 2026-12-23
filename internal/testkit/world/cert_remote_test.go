@@ -35,6 +35,7 @@ func remoteRequest(t *testing.T, curve elliptic.Curve) string {
 // revoked one is no longer admitted, a request with another key type or
 // a broken signature is refused, and without a link CA nothing is issued.
 func TestCertRemoteIssueRevoke(t *testing.T) {
+	t.Parallel()
 	w := NewWith(t, Options{LinkCA: true})
 	csr := remoteRequest(t, elliptic.P256())
 	if err := w.As("bob", api.OpCertRemoteCLIIssue, api.CertRemoteIssueParams{Name: "r1", CSR: csr}, nil); Code(err) != api.CodeDenied {
@@ -130,6 +131,7 @@ func ctlEvents(t *testing.T, w *World, kind string) []api.CertRevoked {
 // and the administrators' notification name both certificates. A stale
 // serial is a conflict, remote is refused, and bob may do neither.
 func TestCertLinkRevoke(t *testing.T) {
+	t.Parallel()
 	w := NewWith(t, Options{LinkCA: true, TCPLink: true})
 	var list api.ChannelCertsResult
 	w.Must("alice", api.OpCertChannelList, api.Empty{}, &list)
@@ -238,6 +240,7 @@ func TestCertLinkRevoke(t *testing.T) {
 
 // Without the TCP link the CTL link has no certificate to revoke.
 func TestCertLinkRevokeUnconfigured(t *testing.T) {
+	t.Parallel()
 	w := NewWith(t, Options{LinkCA: true})
 	if err := w.As("alice", api.OpCertChannelRevoke, api.CertChannelRevokeParams{Channel: "ctl", Serial: "ab", Reason: "x"}, nil); Code(err) != api.CodeNotFound {
 		t.Fatalf("revoke without the TCP link: %v", err)

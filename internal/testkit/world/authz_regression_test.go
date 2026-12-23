@@ -20,6 +20,7 @@ import (
 // 2. A caller using an ops-scoped API token cannot delegate ops outside its token scope.
 // 3. A caller holding a valid bounded temporary grant CAN delegate a narrower temporary grant.
 func TestGrantCreateAndRoleCreateUseAuthorizeGrantInTx(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Account("delegator", "", "")
 	w.Account("target", "", "")
@@ -118,6 +119,7 @@ func TestGrantCreateAndRoleCreateUseAuthorizeGrantInTx(t *testing.T) {
 // TestSystemStatusFiltersUnauthorizedPorts verifies that system.status does not
 // leak listening ports of services the caller is not authorized to see.
 func TestSystemStatusFiltersUnauthorizedPorts(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := create(w, "alice", "public-svc", func(s *api.ServiceSpec) { s.ListenPorts = []int{8080} }); err != nil {
 		t.Fatal(err)
@@ -177,6 +179,7 @@ func condIn(ref string, vals ...string) api.Cond {
 // is "local" to carol, allows carol to call a node-local operation without
 // naming --node (and denies remote spoke nodes).
 func TestNodeScopedTokenDelegationAllowsDefaultLocalCall(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Account("delegator", "", "")
 	w.Account("carol", "", "")
@@ -253,6 +256,7 @@ func TestNodeScopedTokenDelegationAllowsDefaultLocalCall(t *testing.T) {
 // TestPolicySweepExpiredBumpsRevision verifies that Policy.SweepExpired prunes
 // expired temporary grants and advances authz_revision.
 func TestPolicySweepExpiredBumpsRevision(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Must("alice", api.OpAccessGrantCreate, api.AccessGrantCreateParams{
 		Account:   "bob",
@@ -283,6 +287,7 @@ func TestPolicySweepExpiredBumpsRevision(t *testing.T) {
 //  3. Duplicate host listener rows (e.g. dual-stack sockets) are deduplicated
 //     in system.status.listening_ports.
 func TestSystemStatusDockerPortAttributionAndDedupe(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	pubID := fakedocker.ID("pub-ctr")
 	secID := fakedocker.ID("sec-ctr")
@@ -355,6 +360,7 @@ func TestSystemStatusDockerPortAttributionAndDedupe(t *testing.T) {
 // decisions across service.list, system.status (and listening_ports),
 // service.show, and access.check.
 func TestLocalListStatusAndShowShareFullServiceFacts(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := create(w, "alice", "strict-svc", func(s *api.ServiceSpec) {
 		s.Runtime.Systemd.Unit.Hardening = "strict"
@@ -436,6 +442,7 @@ func TestLocalListStatusAndShowShareFullServiceFacts(t *testing.T) {
 // TestSystemStatusFailsWhenListenersFail verifies that a /proc listener read
 // failure propagates loudly instead of returning an empty listening_ports list.
 func TestSystemStatusFailsWhenListenersFail(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Procs.ListenErr = errors.New("proc net tcp unavailable")
 	var st api.StatusResult
@@ -448,6 +455,7 @@ func TestSystemStatusFailsWhenListenersFail(t *testing.T) {
 // CanAdopt using full proposed service facts (e.g. resource.plain) rather
 // than only kind/name.
 func TestCanAdoptUsesFullProposedFacts(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	// Place a pre-existing systemd unit so service.create must check CanAdopt.
 	w.Units.State["preexist.service"] = &spi.UnitStatus{Name: "preexist.service", LoadState: "loaded", ActiveState: "active", SubState: "running"}
@@ -500,6 +508,7 @@ func TestCanAdoptUsesFullProposedFacts(t *testing.T) {
 // neither a zero-service host nor a narrow caller who sees all registered
 // services may ever receive unattributed host ports such as sshd:22.
 func TestSystemStatusZeroAndAllVisibleNeverLeakUnownedPorts(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Procs.Listen = []spi.Listener{
 		{Port: 22, PID: 1, Unit: "init.scope"},
@@ -544,6 +553,7 @@ func TestSystemStatusZeroAndAllVisibleNeverLeakUnownedPorts(t *testing.T) {
 // a published HostPort whose kernel listener is owned by a foreign service or
 // unknown PID 0 never claims or leaks that port.
 func TestDockerPortCollisionFailClosed(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	pubID := fakedocker.ID("pub-col")
 	w.StartDocker(fakedocker.State{
@@ -581,6 +591,7 @@ func TestDockerPortCollisionFailClosed(t *testing.T) {
 //  2. Explicit grants with narrowed service.show keep unclaimed items and
 //     allowed services while hiding unauthorized claimed services.
 func TestCandidatesAndDiscoveryExplicitOnlyAndFiltering(t *testing.T) {
+	t.Parallel()
 	w, _ := discoveryWorld(t, dockerState())
 	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{
 		Name: "pub-svc",
@@ -677,6 +688,7 @@ func TestCandidatesAndDiscoveryExplicitOnlyAndFiltering(t *testing.T) {
 //  2. Naming hidden secret-svc in reconcile.plan/status returns NotFound.
 //  3. Services-scoped API token can plan+apply its allowed service only.
 func TestReconcilePlanStatusDigestAndTokenScopes(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := create(w, "alice", "pub-svc", nil); err != nil {
 		t.Fatal(err)
@@ -759,6 +771,7 @@ func TestReconcilePlanStatusDigestAndTokenScopes(t *testing.T) {
 // conditions agree identically across service.list, system.status, service.show,
 // and access.check.
 func TestLocalListStatusAndShowRunUserFacts(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := create(w, "alice", "ops-svc", nil); err != nil {
 		t.Fatal(err)
@@ -826,6 +839,7 @@ func TestLocalListStatusAndShowRunUserFacts(t *testing.T) {
 // matches a running pod of the workload, never claiming colliding foreign
 // services even when declared as hostPort in the pod template.
 func TestSystemStatusKubeHolderVerification(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	tmpl := `{"metadata":{"labels":{"app":"web"}},"spec":{"containers":[{"name":"app","image":"web:1","ports":[{"containerPort":80,"hostPort":9443,"protocol":"TCP"}]}]}}`
 	w.StartKube(fakekube.State{
@@ -879,6 +893,7 @@ func TestSystemStatusKubeHolderVerification(t *testing.T) {
 //     active, fail after hub.disable, and stay invalid after hub.enable issues
 //     a new UUID.
 func TestHubEnableDisableReenableLocalAliasAndUUID(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var st1 api.NodeHubStatusResult
 	w.Must("alice", api.OpNodeHubEnable, api.NodeHubEnableParams{Listen: "127.0.0.1:0"}, &st1)
@@ -939,6 +954,7 @@ func TestHubEnableDisableReenableLocalAliasAndUUID(t *testing.T) {
 // secret-svc must not receive a plan ID for full or mixed plans, while a
 // pub-svc-only plan succeeds.
 func TestReconcileApplyDenyAnyService(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := create(w, "alice", "pub-svc", nil); err != nil {
 		t.Fatal(err)
@@ -995,6 +1011,7 @@ func TestReconcileApplyDenyAnyService(t *testing.T) {
 //   - updating an already plain=false service back to strict is also denied
 //     because existing matches deny (fail-closed).
 func TestServiceUpdateDenySeesExistingAndProposed(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := create(w, "alice", "escalate-svc", nil); err != nil {
 		t.Fatal(err)

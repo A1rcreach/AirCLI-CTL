@@ -17,6 +17,7 @@ import (
 // answers the page and the alert evaluation alike (a rule fires while the
 // container is missing and resolves once it runs).
 func TestMonitorSeriesAndAlerts(t *testing.T) {
+	t.Parallel()
 	clk := &hostfake.Clock{}
 	clk.Set(time.Unix(1_800_000_000, 0))
 	w := NewWith(t, Options{Clock: clk})

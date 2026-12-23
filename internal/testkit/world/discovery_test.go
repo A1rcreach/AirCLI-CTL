@@ -50,6 +50,7 @@ func showSvc(t *testing.T, w *World, name string) api.ServiceShowResult {
 // container is followed (its ID); a vanished one is removed only after
 // the grace and only while the engine is listed.
 func TestDockerDiscoveryRegistersFollowsAndCollects(t *testing.T) {
+	t.Parallel()
 	w, clk := discoveryWorld(t, dockerState())
 	if r := pass(t, w); r.Mode != "auto" || !r.Ready || len(r.Registered) != 0 || r.Pending != 1 {
 		t.Fatalf("first sight: %+v", r)
@@ -111,6 +112,7 @@ func TestDockerDiscoveryRegistersFollowsAndCollects(t *testing.T) {
 // An engine that does not answer judges nothing gone: a discovered
 // record outlives any grace while Docker is down.
 func TestDockerDiscoveryKeepsWhileEngineDown(t *testing.T) {
+	t.Parallel()
 	w, clk := discoveryWorld(t, dockerState())
 	pass(t, w)
 	clk.Advance(2 * time.Minute)
@@ -132,6 +134,7 @@ func TestDockerDiscoveryKeepsWhileEngineDown(t *testing.T) {
 // Mode suggest lists what auto would register and registers nothing; an
 // ignored object is never registered; mode off runs no step.
 func TestDockerDiscoveryModesAndIgnore(t *testing.T) {
+	t.Parallel()
 	w, clk := discoveryWorld(t, dockerState())
 	set := func(key, v string) {
 		w.Must("alice", api.OpSettingSystemSet, api.SettingSetParams{Key: key, Value: []byte(v)}, nil)
@@ -178,6 +181,7 @@ func TestDockerDiscoveryModesAndIgnore(t *testing.T) {
 // discovered name: the record is pinned and adopted, discovery never
 // removes it; another name is refused (one object, one service).
 func TestDockerDiscoveryTakeover(t *testing.T) {
+	t.Parallel()
 	w, clk := discoveryWorld(t, dockerState())
 	pass(t, w)
 	clk.Advance(2 * time.Minute)
@@ -209,6 +213,7 @@ func TestDockerDiscoveryTakeover(t *testing.T) {
 // project that is one; discovery registers the project, never its
 // members.
 func TestDockerDiscoveryProjectExclusive(t *testing.T) {
+	t.Parallel()
 	file := filepath.Join(t.TempDir(), "compose.yaml")
 	if err := os.WriteFile(file, []byte(composeText), 0o640); err != nil {
 		t.Fatal(err)

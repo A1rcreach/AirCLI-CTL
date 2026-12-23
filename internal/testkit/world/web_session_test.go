@@ -99,6 +99,7 @@ func refused(t *testing.T, c *wsdial.Conn, req api.Request, code api.Code) {
 // running session: it is outside a session on its own channel and never
 // reaches the running one; POST /api/op carries no session.input either.
 func TestWebExecSession(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.StartDocker(dockerState(), fakedocker.Options{})
 	adoptContainer(t, w, "web")

@@ -20,6 +20,7 @@ func hostStep(intent api.Intent, target string, payload any) api.Step {
 // kinds, a login shell for a service account, and an irreversible step
 // sharing its plan.
 func TestHostPlanFloor(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	for i, c := range []struct {
 		steps []api.Step
@@ -43,6 +44,7 @@ func TestHostPlanFloor(t *testing.T) {
 // Sudo goes only to login users: a service account is refused when the
 // step runs, and the whole plan rolls back.
 func TestHostSudoOnlyForLoginUsers(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Must("alice", api.OpHostUserCreate, api.UserCreateParams{Name: "svc1", Kind: "system"}, nil)
 	p := unitPlan("ctl:host-sudo1", hostStep(api.IntentHostSudoersPut, "svc1", api.HostSudoers{Present: true}),
@@ -58,6 +60,7 @@ func TestHostSudoOnlyForLoginUsers(t *testing.T) {
 // Deleting a user commits the record deletion only with the plan, and
 // unbinds the sign-in accounts bound to it.
 func TestUserDeleteThroughPlan(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Must("alice", api.OpHostUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
 	var u api.UserInfo

@@ -24,6 +24,7 @@ func credPlan(key string, steps ...api.Step) api.Plan {
 // sha256 as expect and replaces it; a failing plan removes the new file
 // and the directories it made.
 func TestCredSealGenerate(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	const f = "/aircreach/.airctl/secrets/creds/airctl/ctl-master.cred"
 	var st api.PlanStatus

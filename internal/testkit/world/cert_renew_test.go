@@ -76,6 +76,7 @@ func internalAs(w *World, principal, requestID string, op api.Op, params any) *a
 // no expiry notice is sent for it. Run again under the same request id
 // (a crash rerun) the renewal orders nothing.
 func TestCertAutoRenew(t *testing.T) {
+	t.Parallel()
 	w, clk := renewWorld(t)
 	w.Must("alice", api.OpCertACME, api.CertACMEParams{Name: "web", Domains: []string{"web.example.org"}}, nil)
 	first := certRec(t, w, "web")
@@ -109,6 +110,7 @@ func TestCertAutoRenew(t *testing.T) {
 // not tried again for six hours (the backoff is in the record); after the
 // backoff it is tried again and succeeds.
 func TestCertRenewBackoff(t *testing.T) {
+	t.Parallel()
 	w, clk := renewWorld(t)
 	w.Must("alice", api.OpCertACME, api.CertACMEParams{Name: "web", Domains: []string{"web.example.org"}}, nil)
 	first := certRec(t, w, "web")
@@ -149,6 +151,7 @@ func TestCertRenewBackoff(t *testing.T) {
 // An expiring certificate (here imported: never renewed) is notified once
 // per expiry date, within cert.notice_days.
 func TestExpiryNotice(t *testing.T) {
+	t.Parallel()
 	w, clk := renewWorld(t)
 	k, _ := ecdsa.GenerateKey(elliptic.P256(), nil)
 	der, _ := x509.MarshalPKCS8PrivateKey(k)
@@ -181,6 +184,7 @@ func TestExpiryNotice(t *testing.T) {
 // other request is denied (audited with internal-op) before its handler;
 // and no account, an administrator included, runs a principal's operation.
 func TestInternalPrincipalsOnlyOwnOp(t *testing.T) {
+	t.Parallel()
 	w, _ := renewWorld(t)
 	w.Must("alice", api.OpCertACME, api.CertACMEParams{Name: "web", Domains: []string{"web.example.org"}}, nil)
 	type req struct {

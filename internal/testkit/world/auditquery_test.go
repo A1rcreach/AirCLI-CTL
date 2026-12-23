@@ -11,6 +11,7 @@ import (
 // The audit query filters on the server: every record a page returns
 // matches every filter, newest first.
 func TestAuditFilters(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	for range 3 {
 		w.Must("bob", api.OpServiceList, api.Empty{}, nil)
@@ -70,6 +71,7 @@ func TestAuditFilters(t *testing.T) {
 // requests keep writing; a cursor holds only for the filters it came with;
 // a page is 1..500 records, 100 unless asked.
 func TestAuditPaging(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	for range 60 {
 		w.Must("bob", api.OpServiceList, api.Empty{}, nil)

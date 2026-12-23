@@ -14,6 +14,7 @@ import (
 )
 
 func TestClientActingRefusedOnCTLSocket(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	c, err := apiclient.Dial(w.CTLSock())
 	if err != nil {
@@ -27,6 +28,7 @@ func TestClientActingRefusedOnCTLSocket(t *testing.T) {
 }
 
 func TestCapabilityViewUnmanagedAndDisabledSudo(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var bob api.UserInfo
 	w.Must("alice", api.OpHostUserShow, api.NameParams{Name: "bob"}, &bob)
@@ -51,6 +53,7 @@ func TestCapabilityViewUnmanagedAndDisabledSudo(t *testing.T) {
 }
 
 func TestMemberHostUserShowIsPublic(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Must("alice", api.OpSSHKeyAdd, api.SSHKeyAddParams{User: "bob", PublicKey: keyA, Name: "laptop"}, nil)
 	var u api.UserInfo
@@ -67,6 +70,7 @@ func TestMemberHostUserShowIsPublic(t *testing.T) {
 }
 
 func TestAccessCheckNodeIDUsesAskedNode(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var local api.AccessCheckResult
 	w.Must("alice", api.OpAccessCheck, api.AccessCheckParams{Items: []api.AccessCheckItem{
@@ -87,6 +91,7 @@ func TestAccessCheckNodeIDUsesAskedNode(t *testing.T) {
 }
 
 func TestReconcileNamedHiddenMatchesMissingAcrossExecCheckExplain(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := create(w, "alice", "pub-svc", nil); err != nil {
 		t.Fatal(err)
@@ -176,6 +181,7 @@ func TestReconcileNamedHiddenMatchesMissingAcrossExecCheckExplain(t *testing.T) 
 }
 
 func TestReconcilePlanServiceAddedAfterDescribeSuppressesID(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := create(w, "alice", "pub-svc", nil); err != nil {
 		t.Fatal(err)

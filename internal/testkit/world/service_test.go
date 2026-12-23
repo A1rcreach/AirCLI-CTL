@@ -39,6 +39,7 @@ func updateMon(t *testing.T, w *World, user, name string, mon api.ServiceMonitor
 }
 
 func TestWhoami(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var r api.WhoamiResult
 	w.Must("alice", api.OpIdentityWhoami, struct{}{}, &r)
@@ -52,6 +53,7 @@ func TestWhoami(t *testing.T) {
 }
 
 func TestServiceLifecycle(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	if err := create(w, "bob", "web", nil); err != nil {
@@ -106,6 +108,7 @@ func TestServiceLifecycle(t *testing.T) {
 }
 
 func TestServiceUpdate(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	if err := create(w, "bob", "web", nil); err != nil {
@@ -153,6 +156,7 @@ func TestServiceUpdate(t *testing.T) {
 }
 
 func TestInstallFailureRollsBack(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	if err := create(w, "bob", "web", nil); err != nil {
@@ -229,6 +233,7 @@ func TestRunAsNeedsAdminApprovalBoundToSpec(t *testing.T) { // SEC-H1
 // Deleting a service deletes its grants in the same commit: a later
 // service of the same name and contract does not inherit them.
 func TestDeleteForgetsApprovals(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Accounts.AddUser("svcuser")
 	runAs := func(s *api.ServiceSpec) { s.Runtime.Systemd.Run = api.RunIdentity{User: "svcuser", Group: "svcuser"} }
@@ -249,6 +254,7 @@ func TestDeleteForgetsApprovals(t *testing.T) {
 }
 
 func TestRunAsRefusesPrivilegedIdentities(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	for _, c := range []struct{ u, g string }{{"root", "root"}, {"alice", "alice"}, {"ops", "sudo"}, {"ops", "docker"}} {
 		err := create(w, "alice", "x", func(s *api.ServiceSpec) { s.Runtime.Systemd.Run = api.RunIdentity{User: c.u, Group: c.g} })
@@ -259,6 +265,7 @@ func TestRunAsRefusesPrivilegedIdentities(t *testing.T) {
 }
 
 func TestRelaxedHardeningNeedsSandboxApproval(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := create(w, "alice", "jit", nil); err != nil {
 		t.Fatal(err)
@@ -282,6 +289,7 @@ func TestRelaxedHardeningNeedsSandboxApproval(t *testing.T) {
 }
 
 func TestDependsOnIsStoredNotEnforced(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := create(w, "alice", "app", func(s *api.ServiceSpec) { s.DependsOn = []string{"nosuchdb"} }); err != nil {
 		t.Fatal(err)
@@ -302,6 +310,7 @@ func TestDependsOnIsStoredNotEnforced(t *testing.T) {
 }
 
 func TestRegisteredServicesAreNeverChanged(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Must("alice", api.OpServiceRegister, api.ServiceRegisterParams{Name: "ext", Ref: sdRef("ext.service"), Paths: []string{"/opt/ext"}}, nil)
 	for _, op := range []api.Op{api.OpServiceStart, api.OpServiceStop, api.OpServiceInstall, api.OpServiceEnable} {

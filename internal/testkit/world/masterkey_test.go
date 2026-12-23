@@ -19,6 +19,7 @@ import (
 // made (and one rotated), the signing keys' private halves, opened with the master
 // key, appear nowhere in ctl.db, its WAL or shared memory.
 func TestCTLDBHoldsNoPlaintextPrivateKey(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	for _, alg := range []string{"EdDSA", "RS256", "EdDSA"} {
 		w.Must("root", api.OpSSOOIDCKeyRotate, api.OIDCKeyRotateParams{Alg: alg}, nil)

@@ -76,6 +76,7 @@ func (w *World) servesWeb(t *testing.T) bool {
 // new generation gets what last passed back after the debounce, once;
 // ready reports of the same generation afterwards load nothing.
 func TestPlacementFollowsGatewayProcess(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	withCertSite(t, w)
 	runLoop(t, w, 20*time.Millisecond)
@@ -99,10 +100,11 @@ func TestPlacementFollowsGatewayProcess(t *testing.T) {
 
 // Events within the debounce merge into one pass.
 func TestPlacementDebounceMerges(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	withCertSite(t, w)
-	runLoop(t, w, 200*time.Millisecond)
-	time.Sleep(300 * time.Millisecond) // the start pass (skipped)
+	runLoop(t, w, 120*time.Millisecond)
+	time.Sleep(180 * time.Millisecond) // the start pass (skipped)
 	for range 3 {
 		restartGateway(t, w)
 	}
@@ -115,7 +117,8 @@ func TestPlacementDebounceMerges(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	time.Sleep(700 * time.Millisecond)
+	eventually(t, "one load after the burst", func() bool { return w.Gateway.Admin().Loads() >= 1 })
+	time.Sleep(200 * time.Millisecond)
 	if n := w.Gateway.Admin().Loads(); n != 1 {
 		t.Fatalf("%d loads of the last generation for one burst, want 1", n)
 	}
@@ -124,6 +127,7 @@ func TestPlacementDebounceMerges(t *testing.T) {
 // A referenced certificate installed again is placed without an apply:
 // a new target loaded, the old files removed.
 func TestPlacementAfterCertInstall(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	withCertSite(t, w)
 	runLoop(t, w, 20*time.Millisecond)
@@ -140,6 +144,7 @@ func TestPlacementAfterCertInstall(t *testing.T) {
 // gateway.placement_failed, the first success after
 // gateway.placement_recovered.
 func TestPlacementFailureBacksOff(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	withCertSite(t, w)
 	key := w.Layout.Certs() + "/web/key.cred"

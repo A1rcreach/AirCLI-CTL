@@ -57,6 +57,7 @@ func replicasOf(w *World, kind, name string) int {
 // ready with the server's version; the candidates leave the system
 // namespaces out and mark a workload a GitOps tool manages as observed.
 func TestKubeRuntimeAndCandidates(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var r api.RuntimeListResult
 	w.Must("bob", api.OpRuntimeList, api.Empty{}, &r)
@@ -94,6 +95,7 @@ func TestKubeRuntimeAndCandidates(t *testing.T) {
 // restores; a GitOps workload can only be registered; an autoscaled one
 // is neither started, stopped nor scaled; a daemon set is not scaled.
 func TestKubeAdoptLifecycle(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	s := w.StartKube(kubeState())
 	argo := api.ServiceAdoptParams{Source: "workload", Ref: api.RuntimeRef{Kind: "kube", Kube: workloadRef("deployment", "argo")}, Name: "argo", DryRun: true}
@@ -207,6 +209,7 @@ func TestKubeAdoptLifecycle(t *testing.T) {
 // a workload created anew under the same name is identity drift until it
 // is adopted again, which binds the new UID.
 func TestKubeDrift(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	s := w.StartKube(kubeState())
 	adoptWorkload(t, w, "deployment", "web")

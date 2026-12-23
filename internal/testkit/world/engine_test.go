@@ -15,6 +15,7 @@ import (
 // The contract's network drivers, engine log drivers and restart warning
 // keys are the Docker backend's.
 func TestEngineContract(t *testing.T) {
+	t.Parallel()
 	if !reflect.DeepEqual(docker.NetworkDrivers, api.ExtNetworkDrivers) || !reflect.DeepEqual(docker.EngineLogDrivers, api.ExtEngineLogDrivers) {
 		t.Fatalf("drivers %v %v, contract %v %v", docker.NetworkDrivers, docker.EngineLogDrivers, api.ExtNetworkDrivers, api.ExtEngineLogDrivers)
 	}
@@ -31,6 +32,7 @@ func TestEngineContract(t *testing.T) {
 // service's container to a network, a volume in use is refused, and
 // removing a volume is held (critical) and admin only.
 func TestDockerNetworksVolumes(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	st := dockerState()
 	st.Containers = append(st.Containers, fakedocker.Container{ID: fakedocker.ID("db"), Name: "db", Status: "running",
@@ -73,6 +75,7 @@ func TestDockerNetworksVolumes(t *testing.T) {
 // containers too); the engine's own networks are marked builtin.
 // Admin only, and the same on Podman's compatibility layer.
 func TestDockerInventoryObjects(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	st := dockerState()
 	st.Containers = append(st.Containers, fakedocker.Container{ID: fakedocker.ID("db"), Name: "db", Status: "exited",
@@ -168,6 +171,7 @@ func volOf(t *testing.T) func(api.DockerInventory, string) api.DockerVolume {
 // preview that warns, a set that writes only the whitelist (other keys
 // stay) and restarts docker.service over D-Bus; Podman turns it off.
 func TestDockerEngineConfig(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	_ = w.Files.WriteFile("/etc/systemd/system/docker.service", []byte("[Service]\nExecStart=/usr/bin/dockerd\n"), 0o644, 0, 0)
 	w.StartDocker(dockerState(), fakedocker.Options{})

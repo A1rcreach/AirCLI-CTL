@@ -27,6 +27,7 @@ func registerAs(w *World, unit, user, group string) error {
 // drop-in runs it as root from its sealed directory; the rest of the floor still holds: a directive
 // off the whitelist and an unsealed program are refused.
 func TestPrivilegedServiceRunsAsRoot(t *testing.T) {
+	t.Parallel()
 	w := NewWith(t, Options{PrivilegedServices: []string{"planweb"}})
 	if err := registerAs(w, "planweb.service", "root", "root"); err != nil {
 		t.Fatal(err)
@@ -58,6 +59,7 @@ func TestPrivilegedServiceRunsAsRoot(t *testing.T) {
 // A service not in privileged_services neither registers as root nor
 // gets a root drop-in.
 func TestUnprivilegedServiceNotRoot(t *testing.T) {
+	t.Parallel()
 	w := NewWith(t, Options{PrivilegedServices: []string{"other"}})
 	if err := registerAs(w, "planweb.service", "root", "root"); Code(err) != api.CodeSafetyCheck {
 		t.Fatalf("root registration: %v", err)

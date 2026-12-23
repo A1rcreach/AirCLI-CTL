@@ -13,6 +13,7 @@ import (
 // becomes current; the old one ends; applies afterwards reach the new
 // one; gateway.upgraded.
 func TestHandoverCarriesApplied(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	withCertSite(t, w)
 	before := placedFiles(t, w)
@@ -49,6 +50,7 @@ func TestHandoverCarriesApplied(t *testing.T) {
 
 // Nothing applied: the new generation runs its startup configuration.
 func TestHandoverWithNothingApplied(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := w.Gateway.Handover(); err != nil {
 		t.Fatal(err)
@@ -65,6 +67,7 @@ func TestHandoverWithNothingApplied(t *testing.T) {
 // gone) is stopped: the old one keeps serving, nothing in ctl.db moves,
 // gateway.upgrade_failed with a notification.
 func TestHandoverFailureKeepsOld(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	withCertSite(t, w)
 	before := placedFiles(t, w)

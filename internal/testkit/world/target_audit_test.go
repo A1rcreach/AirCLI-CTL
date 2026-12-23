@@ -9,6 +9,7 @@ import (
 // Site and certificate operations audit the object they act on, so the
 // audit narrows to one site or one certificate by target.
 func TestSiteAndCertTargets(t *testing.T) {
+	t.Parallel()
 	w, _ := renewWorld(t)
 	w.Must("alice", api.OpGatewaySiteSet, api.GatewaySiteSetParams{Site: api.GatewaySite{Name: "aud", Hosts: []string{"aud.example.org"},
 		Routes: []api.GatewayRoute{{Path: "/", Upstream: "127.0.0.1:3000"}}}}, nil)

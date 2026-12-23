@@ -24,6 +24,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 // back first; the restart follows it; a failed restart notifies the
 // administrators. Only administrators may ask.
 func TestCTLReceiptFirst(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var r api.Receipt
 	if err := w.As("bob", api.OpSystemControlRestart, api.Empty{}, &r); err == nil {

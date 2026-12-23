@@ -17,6 +17,7 @@ import (
 // filter on the server by target, entry (via, a channel and its named
 // channels) and request id.
 func TestAuditTargetViaRequestID(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	installed(t, w, "web")
@@ -108,6 +109,7 @@ func TestAuditTargetViaRequestID(t *testing.T) {
 // one account (held confirmation on the web); others' sessions stay; a
 // non-administrator may not, not even for itself.
 func TestSessionRevokeAll(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	const pw = "a long enough password"
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "bob", Password: pw}, nil)
@@ -149,6 +151,7 @@ func TestSessionRevokeAll(t *testing.T) {
 // service with the click confirmation; without it, or without the rule,
 // it is refused. service.adopt needs the held confirmation.
 func TestServiceCreateFromWeb(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	const pw = "a long enough password"
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "bob", Password: pw}, nil)
@@ -189,6 +192,7 @@ func TestServiceCreateFromWeb(t *testing.T) {
 // merged stream (service.phase_changed: what /api/events pushes) and
 // moves the service's changed_at.
 func TestServicePhaseChangedEvent(t *testing.T) {
+	t.Parallel()
 	clk := &hostfake.Clock{}
 	clk.Set(time.Now())
 	w := NewWith(t, Options{Clock: clk})
@@ -236,6 +240,7 @@ func TestServicePhaseChangedEvent(t *testing.T) {
 // console request built for another contract is refused with its own
 // code.
 func TestContractCodes(t *testing.T) {
+	t.Parallel()
 	if !reflect.DeepEqual(docker.Signals, api.ExtKillSignals) {
 		t.Fatalf("signals %v, contract %v", docker.Signals, api.ExtKillSignals)
 	}

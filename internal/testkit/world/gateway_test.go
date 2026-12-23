@@ -19,6 +19,7 @@ var consoleRoute = api.GatewayRoute{Path: "/", Upstream: "console"}
 
 // Sites are stored by admins only; a host belongs to one site.
 func TestGatewaySites(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := w.As("bob", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org"}, consoleRoute), nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob set a site: %v", err)
@@ -47,6 +48,7 @@ func TestGatewaySites(t *testing.T) {
 // what last passed; with no generation running it is refused (the
 // supervisor restarts it by itself).
 func TestGatewayApply(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Must("alice", api.OpGatewaySiteSet, site("ctl", []string{"ctl.example.org"}, consoleRoute), nil)
 	if err := w.As("bob", api.OpGatewayApply, api.Empty{}, nil); Code(err) != api.CodeDenied {
@@ -74,6 +76,7 @@ func TestGatewayApply(t *testing.T) {
 // an ended one gateway.process_exited with a notification to the
 // administrators; status shows the process as the supervisor sees it.
 func TestGatewayProcessReports(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if n := w.ctlEvents(t, api.EventGatewayProcessStarted); n != 1 {
 		t.Fatalf("%d process_started events for the first generation", n)

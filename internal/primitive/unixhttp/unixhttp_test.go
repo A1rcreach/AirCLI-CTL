@@ -53,7 +53,12 @@ func TestDoLimitCuts(t *testing.T) {
 }
 
 func TestDoTimeoutAndAbsentSocket(t *testing.T) {
-	sock := serve(t, func(w http.ResponseWriter, r *http.Request) { time.Sleep(time.Second) })
+	sock := serve(t, func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-r.Context().Done():
+		case <-time.After(time.Second):
+		}
+	})
 	if _, err := (Client{Socket: sock, Timeout: 50 * time.Millisecond}).Do(context.Background(), http.MethodGet, "/", "", nil); err == nil {
 		t.Fatal("slow server: want a timeout")
 	}

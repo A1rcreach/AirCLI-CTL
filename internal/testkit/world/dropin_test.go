@@ -36,6 +36,7 @@ func current(w *World, unit string) string {
 // unit.dropin.apply writes airctl's drop-in and reloads systemd;
 // unit.dropin.remove takes it away again (the test unit starts with a drop-in of its own).
 func TestPlanDropInApplyRemove(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	addUnit(t, w, "planweb.service")
 	reloads := w.Units.Reloads
@@ -61,6 +62,7 @@ func TestPlanDropInApplyRemove(t *testing.T) {
 
 // A failing later step rolls the drop-in back with the rest of the plan.
 func TestPlanDropInRollsBack(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	addUnit(t, w, "planweb.service")
 	before, _, _ := w.UnitFiles.Read("planweb.service")
@@ -77,6 +79,7 @@ func TestPlanDropInRollsBack(t *testing.T) {
 // The floor refuses before any operation opens: root user, protected unit,
 // a non-service unit, a payload on remove.
 func TestPlanDropInFloor(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	addUnit(t, w, "planweb.service")
 	before, _, _ := w.UnitFiles.Read("planweb.service")
@@ -121,6 +124,7 @@ func vendorUnit(t *testing.T, w *World, unit string) (string, []byte) {
 // drop-in only: no unit file is written over or beside it, and the vendor
 // file keeps every byte through apply and remove.
 func TestVendorUnitUntouched(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	vp, text := vendorUnit(t, w, "planweb.service")
 	registerUnit(t, w, "planweb.service")
@@ -147,6 +151,7 @@ func TestVendorUnitUntouched(t *testing.T) {
 // multi-user.target (systemd does not load a unit with drop-ins only);
 // removing the drop-in removes the base, never an admin's own unit file.
 func TestBaseUnitMarkerAndInstall(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	registerUnit(t, w, "planweb.service")
 	if err := w.Daemon(api.OpPlanApply, unitPlan("ctl:base-1", dropInStep(w, "planweb.service", goodDropIn)), nil); err != nil {
@@ -186,6 +191,7 @@ func TestBaseUnitMarkerAndInstall(t *testing.T) {
 // TestDropInOnlyPath: applying a drop-in changes exactly one file,
 // <unit>.d/50-airctl.conf (plus the base unit when the unit has none).
 func TestDropInOnlyPath(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	vendorUnit(t, w, "planweb.service")
 	registerUnit(t, w, "planweb.service")

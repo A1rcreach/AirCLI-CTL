@@ -78,6 +78,7 @@ func closed(w *World) []string {
 // refused and audited on both planes; a client hanging up ends the
 // session as "client".
 func TestDockerExecSession(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.StartDocker(dockerState(), fakedocker.Options{})
 	adoptContainer(t, w, "web")

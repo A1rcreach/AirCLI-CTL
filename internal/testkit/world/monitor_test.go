@@ -80,6 +80,7 @@ func fsSnapshot(w *World) map[string]string {
 // Monitor acceptance 1, 3, 5, 8: columns, symlink escape without touching
 // the target, report-only, one fresh finding over ten scans.
 func TestMonitorItemsAndFindings(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := create(w, "alice", "a", nil); err != nil {
 		t.Fatal(err)
@@ -161,6 +162,7 @@ func TestMonitorItemsAndFindings(t *testing.T) {
 // count), neither does it mark unseen items gone; the default scope is
 // the managed roots; a scope naming nothing there is refused.
 func TestMonitorScopedScan(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	for _, n := range []string{"b", "c"} {
 		_ = w.Files.EnsureDir(Root+"/services/"+n, layout.ServiceMode, 1001, 1001)
@@ -200,6 +202,7 @@ func TestMonitorScopedScan(t *testing.T) {
 // Monitor acceptance 2: a tree event lists a new entry within 2s; with
 // only overflows, the full scan finds it.
 func TestMonitorTreeEventsAndOverflow(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	m := w.App.Scheduler.Monitor
 	m.Debounce = 10 * time.Millisecond
@@ -229,6 +232,7 @@ func TestMonitorTreeEventsAndOverflow(t *testing.T) {
 // Monitor acceptance 4: an fd outside the service is an external
 // dependency until declared.
 func TestMonitorExternalDependency(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := create(w, "alice", "a", nil); err != nil {
 		t.Fatal(err)
@@ -261,6 +265,7 @@ func TestMonitorExternalDependency(t *testing.T) {
 
 // Monitor acceptance 6: pass / fail (port) / warn (undeclared dependency).
 func TestMonitorCheck(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.App.Scheduler.Monitor.Sleep = func(context.Context, time.Duration) error { return nil }
 	w.Permit("bob", "service.*", "service.monitor.check")
@@ -290,6 +295,7 @@ func TestMonitorCheck(t *testing.T) {
 
 // Monitor acceptance 7: a scan that hits its entry budget says so.
 func TestMonitorScanBudget(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := create(w, "alice", "a", nil); err != nil {
 		t.Fatal(err)
@@ -309,6 +315,7 @@ func TestMonitorScanBudget(t *testing.T) {
 // hold files of its state. A unit or listener of nobody's below the root
 // still is one.
 func TestMonitorIgnoresOwnTree(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	l := layout.Layout{Root: Root}
 	bin := l.Binary("1.0.1")

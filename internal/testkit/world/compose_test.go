@@ -41,6 +41,7 @@ func composeState(file string) fakedocker.State {
 // one-off run), its logs are merged, its file is written through a plan
 // and versioned in ctl.db, its rebuild recreates every member.
 func TestDockerComposeProject(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := w.Files.EnsureDir("/home/ops/shop", 0o755, 0, 0); err != nil {
 		t.Fatal(err)
@@ -191,6 +192,7 @@ func TestDockerComposeProject(t *testing.T) {
 // Podman: a compose project is observed and acted on as a group, but its
 // file is not written and it is not rebuilt.
 func TestDockerComposePodman(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := w.Files.EnsureDir("/home/ops/shop", 0o755, 0, 0); err != nil {
 		t.Fatal(err)

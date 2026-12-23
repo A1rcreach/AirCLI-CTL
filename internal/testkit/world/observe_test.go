@@ -20,6 +20,7 @@ func observeService(t *testing.T, w *World, names ...string) (api.StateServiceRe
 // the unit's state follows a stop done behind airctl's back, and a
 // prepared (not installed) service is registered but has no unit yet.
 func TestStateServiceMachineFacts(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	installed(t, w, "web")
@@ -51,6 +52,7 @@ func TestStateServiceMachineFacts(t *testing.T) {
 // monitored scope may creep into it (it outlives the service records'
 // move to the control service).
 func TestStateServiceNoBusinessFields(t *testing.T) {
+	t.Parallel()
 	var names []string
 	for _, v := range []any{api.StateServiceResult{}, api.ServiceObservation{}, api.ProcessFact{}, api.ListenerFact{}} {
 		rt := reflect.TypeOf(v)
@@ -69,6 +71,7 @@ func TestStateServiceNoBusinessFields(t *testing.T) {
 
 // state.service is internal.
 func TestStateServiceLinkOnly(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if Code(w.As("alice", api.OpStateService, api.StateServiceParams{}, nil)) != api.CodeDenied {
 		t.Fatal("an administrator read state.service through the control service")

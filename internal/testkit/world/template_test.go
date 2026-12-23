@@ -40,6 +40,7 @@ func unreadOf(t *testing.T, w *World, as string) int64 {
 // template is an administrator's reset. Dismissing it ends the
 // notification for every administrator; the next start stays quiet.
 func TestTemplateChangeNotifiesOnly(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	ctx := context.Background()
 	d := authz.RuleDigest(authz.MemberTemplate())
@@ -114,6 +115,7 @@ func TestTemplateChangeNotifiesOnly(t *testing.T) {
 // adopts it and ends the notification; a crash between the reset and the
 // decision is adopted by the next start.
 func TestTemplateAdoptedByReset(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	ctx := context.Background()
 	d := authz.RuleDigest(authz.MemberTemplate())

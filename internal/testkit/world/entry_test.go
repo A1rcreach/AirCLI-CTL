@@ -15,6 +15,7 @@ import (
 // token: they are the user's explicit action. A signed-in account's web
 // write still does.
 func TestWebEntryFormsNeedNoConfirmation(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	call := func(c ctlmodule.Caller, op api.Op, params any) *api.Error {
 		raw, _ := json.Marshal(params)
@@ -37,6 +38,7 @@ func TestWebEntryFormsNeedNoConfirmation(t *testing.T) {
 // TestLoginFailureAuditedWithReason: failed web logins all answer the
 // same; their audit results record the real reason (reason_code).
 func TestLoginFailureAuditedWithReason(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	login := func(user, password string) *api.Error {
 		raw, _ := json.Marshal(api.LoginParams{Account: user, Password: password})

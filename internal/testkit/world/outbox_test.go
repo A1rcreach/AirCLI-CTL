@@ -11,6 +11,7 @@ import (
 // events.fetch reads after a cursor; with a wait it returns as soon as the
 // next event is recorded, without one it answers empty at once.
 func TestOutboxFetchWaits(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var all []api.Event
 	if err := w.Daemon(api.OpEventsFetch, api.EventsFetchParams{}, &all); err != nil {
@@ -26,7 +27,7 @@ func TestOutboxFetchWaits(t *testing.T) {
 		t.Fatalf("fetch without wait: %v %v", none, err)
 	}
 	go func() {
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(50 * time.Millisecond)
 		w.App.Scheduler.Daemon.Publish(context.Background(), "agent.test", "outbox", "")
 	}()
 	var got []api.Event
@@ -40,6 +41,7 @@ func TestOutboxFetchWaits(t *testing.T) {
 
 // events.fetch is internal: no account reaches it through the control service.
 func TestOutboxFetchLinkOnly(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if Code(w.As("alice", api.OpEventsFetch, api.EventsFetchParams{}, nil)) != api.CodeDenied {
 		t.Fatal("an administrator fetched the host agent's outbox through the control service")

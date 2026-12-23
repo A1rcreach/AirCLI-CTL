@@ -14,6 +14,7 @@ const (
 )
 
 func TestUserAndGroupAdministration(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := w.As("bob", api.OpHostUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob created a user: %v", err)
@@ -74,6 +75,7 @@ func TestUserAndGroupAdministration(t *testing.T) {
 }
 
 func TestKeys(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	home := "/home/bob"
 	w.Dropped.Keys[home] = "# hand written\n" + keyB + "\n"
@@ -125,6 +127,7 @@ func TestKeys(t *testing.T) {
 }
 
 func TestSshdSetRollsBackOnBadConfig(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Must("alice", api.OpSshdSet, api.SshdSetParams{Key: "PasswordAuthentication", Value: "no"}, nil)
 	before, _, err := w.Files.ReadFile(w.Sshd.Path, 1<<16)
@@ -148,6 +151,7 @@ func TestSshdSetRollsBackOnBadConfig(t *testing.T) {
 }
 
 func TestAptInstallRunsTransientUnit(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := w.As("bob", api.OpAptInstall, api.AptInstallParams{Package: "jq"}, nil); Code(err) != api.CodeDenied {
 		t.Fatalf("bob ran apt: %v", err)
@@ -198,6 +202,7 @@ func TestAdoptOverridesWithDropIn(t *testing.T) { // SEC-C2
 // --no-restart leaves the running process (same MainPID); --restart
 // restarts it with the vendor settings (new MainPID).
 func TestUninstallAdoptedRestartChoice(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	pid := func(unit string) uint32 {
 		st, _ := w.Units.Status(context.Background(), unit)
@@ -235,6 +240,7 @@ func TestUninstallAdoptedRestartChoice(t *testing.T) {
 }
 
 func TestHealthAndCrashRecovery(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	if err := create(w, "bob", "web", nil); err != nil {
@@ -252,6 +258,7 @@ func TestHealthAndCrashRecovery(t *testing.T) {
 }
 
 func TestInstallNeverOverwritesForeignUnit(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	_ = w.Files.WriteFile("/etc/systemd/system/foreign.service", []byte("[Service]\nExecStart=/x\n"), 0o644, 0, 0)

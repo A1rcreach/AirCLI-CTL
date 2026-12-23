@@ -27,6 +27,7 @@ func ownedOf(t *testing.T, w *World, path string) (api.OwnedItem, bool) {
 // records what it wrote (and forgets what it removed); a rolled-back plan
 // leaves the ledger as it was.
 func TestOwnedCommitSameTx(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	addUnit(t, w, "planweb.service")
 	path := w.UnitFiles.DropInPath("planweb.service")
@@ -57,6 +58,7 @@ func TestOwnedCommitSameTx(t *testing.T) {
 // A scan marks owned files changed or removed outside airctl, and clears
 // the mark when the content is back.
 func TestOwnedScanFindsDrift(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	addUnit(t, w, "planweb.service")
 	path := w.UnitFiles.DropInPath("planweb.service")
@@ -91,6 +93,7 @@ func TestOwnedScanFindsDrift(t *testing.T) {
 // state.owned is a internal read: no account reaches it through the control
 // service.
 func TestStateOwnedLinkOnly(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if Code(w.As("alice", api.OpStateOwned, api.Empty{}, nil)) != api.CodeDenied {
 		t.Fatal("an administrator read state.owned through the control service")

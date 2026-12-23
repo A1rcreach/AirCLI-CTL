@@ -59,6 +59,7 @@ func pemKey(k *ecdsa.PrivateKey) []byte {
 // with generated seals exactly that key; the plan as persisted carries no
 // key; remove deletes the directory and a failed plan puts it back.
 func TestSiteCertIntents(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	rd := func(p string) []byte { b, _, _ := w.Files.ReadFile(p, 1<<20); return b }
 	const d = "/aircreach/.airctl/secrets/certs/www/"

@@ -25,6 +25,7 @@ func revision(t *testing.T, w *World) int64 {
 // what an account may do moves the authorization revision; an ordinary
 // write does not.
 func TestAuthzRevisionMovesWithEveryAuthzChange(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Account("carol", "member", "")
 	step := func(what string, op api.Op, params any, moves bool) {
@@ -56,6 +57,7 @@ func TestAuthzRevisionMovesWithEveryAuthzChange(t *testing.T) {
 // decided again before its next message; one whose caller lost the
 // permission ends with AIR-DENIED.
 func TestRevokedStreamDisconnects(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	installPlain(t, w, "web") // something for bob's stream to start with
 	_, _, done := w.Follow("bob", api.OpSystemEvents, api.EventsParams{Follow: true})
@@ -84,6 +86,7 @@ func TestRevokedStreamDisconnects(t *testing.T) {
 // roles from ctl.db, so roles a caller claims or held when it signed in
 // do not count, and a role taken away applies to the next request.
 func TestSessionHoldsNoPermissions(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	call := func(c ctlmodule.Caller, op api.Op, params any) *api.Response {
 		raw, _ := json.Marshal(params)

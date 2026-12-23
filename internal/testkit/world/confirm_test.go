@@ -39,6 +39,7 @@ var highRisk = []string{
 }
 
 func TestConfirmTable(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	var got []string
 	check := func(op string, hold, write, confirmed bool) {
@@ -75,6 +76,7 @@ func TestConfirmTable(t *testing.T) {
 // neither. Self-service operations (the caller's own settings and reading state)
 // need no confirmation and stay allowed in the read-only mode.
 func TestReadOnlyWebOnly(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	admin := ctlmodule.Caller{User: "alice", Via: "web"}
 	call := func(op api.Op, params, confirm string) *api.Error {

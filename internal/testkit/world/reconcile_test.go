@@ -55,6 +55,7 @@ func active(t *testing.T, w *World, unit string) string {
 }
 
 func TestReconcileStoppedOutsideAirctlAuto(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	installed(t, w, "web")
@@ -113,6 +114,7 @@ func TestReconcileStoppedOutsideAirctlAuto(t *testing.T) {
 }
 
 func TestReconcileAutoRateLimited(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	installed(t, w, "flap")
@@ -145,6 +147,7 @@ func TestReconcileAutoRateLimited(t *testing.T) {
 }
 
 func TestReconcileIdentityDriftOnlyReported(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	installed(t, w, "who")
@@ -172,6 +175,7 @@ func TestReconcileIdentityDriftOnlyReported(t *testing.T) {
 }
 
 func TestReconcileApplyBoundToState(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	installed(t, w, "app")
@@ -218,6 +222,7 @@ func TestReconcileApplyBoundToState(t *testing.T) {
 }
 
 func TestReconcilePorts(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	installed(t, w, "net")
@@ -242,6 +247,7 @@ func TestReconcilePorts(t *testing.T) {
 }
 
 func TestSetDesiredRules(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	installed(t, w, "plain")
@@ -300,6 +306,7 @@ func countEvents(t *testing.T, w *World, kind, subject string) int {
 // Drift is persisted per service; an unchanged drift is news once, even
 // across 100 passes and a daemon restart; convergence is news once too.
 func TestDriftStatePersistedAndReportedOnce(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.*")
 	installed(t, w, "web")

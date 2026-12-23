@@ -24,6 +24,7 @@ func explain(t *testing.T, w *World, as, user, op, res string) api.AccessExplain
 
 // The permission matrix: who may do what to which service, by which rule.
 func TestPolicyMatrix(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Accounts.AddUser("svcuser")
 	installPlain(t, w, "web")
@@ -99,6 +100,7 @@ func TestPolicyMatrix(t *testing.T) {
 }
 
 func TestPolicyRuleValidation(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "bob"}, nil)
 	edit := func(as, role string, rules ...api.RoleRule) error {
@@ -143,6 +145,7 @@ func TestPolicyRuleValidation(t *testing.T) {
 // Rules cover new services by kind and the proposed facts: a
 // create that would make a service privileged is not covered.
 func TestRuleCoversProposedService(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Permit("bob", "service.create", "service.install")
 	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "bob", ExpectVersion: 1, Rules: []api.RoleRule{
@@ -163,6 +166,7 @@ func TestRuleCoversProposedService(t *testing.T) {
 
 // The audit names the rule that decided.
 func TestAuditRecordsRule(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	_ = w.As("bob", api.OpHostUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
 	// the control plane decides, so its audit holds the refusal

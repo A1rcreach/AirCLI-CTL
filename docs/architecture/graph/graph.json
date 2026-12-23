@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 21,
-      "loc": 9258
+      "loc": 9377
     },
     {
       "level": 0,
@@ -86,7 +86,7 @@
       ],
       "z": 360,
       "packages": 48,
-      "loc": 39024
+      "loc": 39026
     },
     {
       "level": 5,
@@ -2632,12 +2632,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 622,
+      "loc": 624,
       "testLoc": 188,
       "files": [
         {
           "name": "build.go",
-          "loc": 448
+          "loc": 450
         },
         {
           "name": "contracts.go",
@@ -3284,7 +3284,7 @@
         "github.com/A1rcreach/air-kit/go/authz/spi"
       ],
       "imports": 10,
-      "importedBy": 38,
+      "importedBy": 39,
       "x": 30,
       "y": 0,
       "z": 180
@@ -4722,7 +4722,7 @@
       "module": "primitive",
       "doc": "Package unixhttp is HTTP over a unix socket: the dial, the timeouts and the response size limit, for the local APIs airctl talks to (Caddy's admin API, the Docker Engine API).",
       "loc": 239,
-      "testLoc": 84,
+      "testLoc": 89,
       "files": [
         {
           "name": "unixhttp.go",
@@ -4971,15 +4971,15 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package ctlstore opens fresh CTL databases (ctl.db) for tests.",
-      "loc": 36,
+      "loc": 104,
       "testLoc": 0,
       "files": [
         {
           "name": "ctlstore.go",
-          "loc": 36
+          "loc": 104
         }
       ],
-      "imports": 2,
+      "imports": 3,
       "importedBy": 1,
       "x": 94.6,
       "y": 88.9,
@@ -5272,12 +5272,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package teststore opens a real daemon SQLite store (airctl.db) in a test's temp directory, as a fresh install creates it.",
-      "loc": 28,
+      "loc": 79,
       "testLoc": 0,
       "files": [
         {
           "name": "teststore.go",
-          "loc": 28
+          "loc": 79
         }
       ],
       "imports": 1,
@@ -5295,7 +5295,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 932,
-      "testLoc": 12029,
+      "testLoc": 12266,
       "files": [
         {
           "name": "audit.go",
@@ -8415,6 +8415,10 @@
       "to": "internal/control/app/authz"
     },
     {
+      "from": "internal/testkit/ctlstore",
+      "to": "internal/control/port"
+    },
+    {
       "from": "internal/testkit/fakecaddy",
       "to": "internal/primitive/unixhttp"
     },
@@ -8665,9 +8669,9 @@
   ],
   "stats": {
     "packages": 169,
-    "loc": 101427,
-    "testLoc": 38974,
-    "edges": 782,
+    "loc": 101548,
+    "testLoc": 39216,
+    "edges": 783,
     "violations": 0,
     "unassigned": 0
   }

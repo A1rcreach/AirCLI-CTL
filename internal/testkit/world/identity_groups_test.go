@@ -50,6 +50,7 @@ func authzRev(t *testing.T, w *World) int64 {
 //     and revokes subject.groups-based access immediately (including active stream StillValid).
 //  5. account.attr.set rejects reserved/invalid keys and enables eq(subject.<key>, ...) rules.
 func TestIdentityGroupAndAttrLifecycle(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Accounts.AddUser("worker")
 	w.Account("worker", "", "worker")

@@ -12,6 +12,7 @@ import (
 // forwards the request with its grant; the host agent only checks the link
 // and the revision the control service authorized.
 func TestForwardedGrant(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	ctl := w.ctl.Name
 	alice, _ := w.Accounts.User("alice")

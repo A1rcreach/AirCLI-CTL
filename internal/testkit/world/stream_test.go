@@ -23,6 +23,7 @@ func stream(t *testing.T, w *World) []api.Event {
 // sshd set publishes the business event sshd.updated from the control service
 // after the plan committed; a refused or failed set publishes nothing.
 func TestCTLBusinessEventAfterCommit(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	count := func() (n int, last api.Event) {
 		for _, e := range stream(t, w) {
@@ -60,6 +61,7 @@ func TestCTLBusinessEventAfterCommit(t *testing.T) {
 // only what is new, and a replay of events already copied (a crash between
 // acting and saving) adds no duplicates.
 func TestOutboxCursorResume(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	ctx := context.Background()
 	for i := 0; i < 3; i++ {
@@ -108,6 +110,7 @@ func TestOutboxCursorResume(t *testing.T) {
 // first, like tail; Before pages back and Since bounds from below. The
 // pages together are the whole stream, each event once.
 func TestEventsNewestFirstPaging(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	for range 12 {
 		w.Must("alice", api.OpGatewayStatus, api.Empty{}, nil)
@@ -164,6 +167,7 @@ func TestEventsNewestFirstPaging(t *testing.T) {
 // system.events with follow, like journalctl -f, first sends the newest
 // Limit events (an empty first message for 0), then each later one.
 func TestEventsFollowNewestThenStream(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	for range 4 {
 		w.Must("alice", api.OpSshdSet, api.SshdSetParams{Key: "MaxAuthTries", Value: "4"}, nil)

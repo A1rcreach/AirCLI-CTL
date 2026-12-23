@@ -14,6 +14,7 @@ import (
 // included), on both planes' one computation of the directory; the
 // builtin root stays protected and a root holding a service stays.
 func TestServiceRootsDefaultAndCustomPath(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	st := dockerState()
 	st.Images = append(st.Images, fakedocker.Image{ID: "sha256:" + strings.Repeat("d", 64), Tags: []string{"redis:7"}, Size: 1 << 20, Created: 1796000000})
@@ -93,6 +94,7 @@ func defaultRoot(t *testing.T, w *World) string {
 // the default and switches back, and every next create lands by the roots
 // as they are now, without restarting anything.
 func TestServiceRootsLiveWithoutRestart(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.StartDocker(dockerState(), fakedocker.Options{})
 	var list api.ServiceTemplateListResult

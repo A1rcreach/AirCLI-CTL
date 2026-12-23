@@ -70,6 +70,7 @@ func secretSet(w *World, user, name string, v []byte) error {
 // The full life cycle never lets the value out of the encrypted files:
 // set → bind → install → rotate → prune → uninstall → delete.
 func TestSecretLifecycleNeverLeaksTheValue(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	ctx := context.Background()
 	first, second := randomValue(t), randomValue(t)
@@ -156,6 +157,7 @@ func TestSecretLifecycleNeverLeaksTheValue(t *testing.T) {
 // neither the control service's record of secret.set nor the host agent's record
 // of the plan carrying it (Plan.Redacted) changes with the value.
 func TestSecretAuditHashExcludesTheValue(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	for _, v := range []string{"first-value", "second-value"} {
 		if err := secretSet(w, "alice", "x", []byte(v)); err != nil {
@@ -182,6 +184,7 @@ func TestSecretAuditHashExcludesTheValue(t *testing.T) {
 }
 
 func TestSecretRules(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := secretSet(w, "bob", "x", []byte("v")); Code(err) != api.CodeDenied {
 		t.Fatalf("non-admin set: %v", err)
@@ -230,6 +233,7 @@ func TestSecretRules(t *testing.T) {
 }
 
 func TestStoredPlaintextSecretRefused(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	if err := create(w, "alice", "leaky", nil); err != nil {
 		t.Fatal(err)
@@ -264,6 +268,7 @@ func TestStoredPlaintextSecretRefused(t *testing.T) {
 // The komari-agent shape: a service account that never logs in, its
 // token delivered as AGENT_TOKEN from an encrypted credential.
 func TestServiceAccountWithCredential(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.Must("alice", api.OpHostUserCreate, api.UserCreateParams{Name: "komari-agent", Kind: "system"}, nil)
 	u, err := w.Accounts.User("komari-agent")

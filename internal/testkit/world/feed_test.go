@@ -143,6 +143,7 @@ func init() {
 // Delivery to handlers is at least once: running a handler again on the
 // same event (a crash between acting and saving) must change nothing.
 func TestFeedHandlersIdempotent(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	for _, kind := range w.CTL.Feed.Kinds() {
 		f, ok := replayFixtures[kind]
@@ -177,6 +178,7 @@ func TestFeedHandlersIdempotent(t *testing.T) {
 
 // The host agent drops the events the control service saved (events.ack).
 func TestOutboxAckPrunes(t *testing.T) {
+	t.Parallel()
 	w := New(t)
 	w.App.Scheduler.Daemon.Publish(context.Background(), "agent.test", "ack", "")
 	w.Sync()

@@ -64,6 +64,10 @@ func (m *Module) runGC(ctx context.Context) {
 			continue
 		}
 		if tg, ok := targetByID[p.TargetID]; ok && tg.Enabled {
+			if isSpokeLocalTarget(tg) {
+				// Spoke-local filesystem: Hub-side GC must not touch (or probe) it.
+				continue
+			}
 			enabledTargets[tg.ID] = tg
 		}
 	}
@@ -166,8 +170,8 @@ func (m *Module) runGC(ctx context.Context) {
 	}
 
 	// 3. Clean stale local Hub backup staging directories when no Hub run is active.
-	if !hubBusy && m.Hub != nil && m.Hub.TempDir() != "" {
-		m.gcLocalTempDir(ctx, m.Hub.TempDir(), now)
+	if !hubBusy {
+		m.gcLocalTempDir(ctx, m.hubTempDir(), now)
 	}
 }
 
@@ -273,7 +277,7 @@ func (m *Module) gcLocalTempDir(ctx context.Context, dir string, now time.Time) 
 		if ctx.Err() != nil {
 			return
 		}
-		if !strings.HasPrefix(ent.Name(), "hub-backup-") {
+		if !isHubLocalTempResidual(ent.Name()) {
 			continue
 		}
 		info, err := ent.Info()
@@ -304,4 +308,11 @@ func latestTreeModTime(root string, fallback time.Time) time.Time {
 		return nil
 	})
 	return latest
+}
+
+// isHubLocalTempResidual matches Hub-local staging leftovers that a crashed or
+// SIGKILLed process may leave in the Hub temp dir: hub_control staging
+// directories and decrypted service restore plaintext files.
+func isHubLocalTempResidual(name string) bool {
+	return strings.HasPrefix(name, "hub-backup-") || strings.HasPrefix(name, "acbk-plain-")
 }

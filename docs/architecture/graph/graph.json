@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 50061
+      "loc": 50182
     },
     {
       "level": 5,
@@ -1884,8 +1884,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package backup implements the declarative backup scheduler, Hub self-backup pipeline, target/policy/snapshot/recovery-key management, and ciphertext integrity verification.",
-      "loc": 4934,
-      "testLoc": 2562,
+      "loc": 5055,
+      "testLoc": 3182,
       "files": [
         {
           "name": "activator.go",
@@ -1893,7 +1893,7 @@
         },
         {
           "name": "gc.go",
-          "loc": 307
+          "loc": 318
         },
         {
           "name": "hub_backup.go",
@@ -1909,7 +1909,7 @@
         },
         {
           "name": "spoke_orchestrator.go",
-          "loc": 1240
+          "loc": 1350
         },
         {
           "name": "verify.go",
@@ -9599,8 +9599,8 @@
   ],
   "stats": {
     "packages": 189,
-    "loc": 130587,
-    "testLoc": 37059,
+    "loc": 130708,
+    "testLoc": 37679,
     "edges": 879,
     "violations": 0,
     "unassigned": 0

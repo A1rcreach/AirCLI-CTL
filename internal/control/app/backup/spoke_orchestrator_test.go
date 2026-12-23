@@ -178,7 +178,7 @@ func TestSpokeHubRelayZeroCredentialsAndRestore(t *testing.T) {
 	}
 
 	// Restore via hub_relay: Hub pushes ciphertext over StreamBlob, Spoke gets zero external credentials.
-	doneCh, err := mod.StartSpokeRestore(ctx, snaps[0].ID, "", nil, nil, nil)
+	_, doneCh, err := mod.StartSpokeRestore(ctx, snaps[0].ID, "", nil, nil, nil)
 	if err != nil {
 		t.Fatalf("StartSpokeRestore: %v", err)
 	}
@@ -569,13 +569,14 @@ func TestDecryptServiceACBKToTempCleansOnFailure(t *testing.T) {
 	key := bytes.Repeat([]byte{0x42}, 32)
 	// Simulate partial plaintext written before trailing AEAD tag fails.
 	codec := failDecodeCodec{err: errors.New("acbk: trailing AEAD tag mismatch")}
+	tmpDir := t.TempDir()
 
-	before, _ := os.ReadDir(os.TempDir())
-	_, err := decryptServiceACBKToTemp(codec, bytes.NewReader([]byte("partial-ciphertext")), key)
+	before, _ := os.ReadDir(tmpDir)
+	_, err := decryptServiceACBKToTemp(codec, bytes.NewReader([]byte("partial-ciphertext")), key, t.TempDir())
 	if err == nil {
 		t.Fatal("expected decode failure")
 	}
-	after, _ := os.ReadDir(os.TempDir())
+	after, _ := os.ReadDir(tmpDir)
 	// No new acbk-plain-* leftovers.
 	count := func(entries []os.DirEntry) int {
 		n := 0

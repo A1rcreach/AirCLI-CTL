@@ -630,7 +630,7 @@ func (m *Module) finalizeSpokeBackupSuccess(ctx context.Context, entry *spokeWor
 				)
 				m.recordAudit(ctx, "backup-retention", "system", "backup.retention.prepare", entry.policy.ID, "error", "retention_prefix_failed",
 					formatAuditDetail("target=%s err=%v", entry.target.ID, perr))
-			} else {
+			} else if !isSpokeLocalTarget(entry.target) {
 				store, serr := m.openTargetStore(ctx, entry.target)
 				if serr != nil {
 					slog.Warn("backup spoke retention skipped: open target store failed",
@@ -649,9 +649,100 @@ func (m *Module) finalizeSpokeBackupSuccess(ctx context.Context, entry *spokeWor
 		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
 			return r.ReleaseBackupLease(entry.policy.ID, entry.run.LeaseToken)
 		})
+	} else {
+		m.abandonSpokeBackupCommit(entry, err)
 	}
 	entry.finish(err)
 	return err
+}
+
+// isSpokeLocalTarget reports whether tg is a filesystem target written directly
+// by the Spoke node onto its own local disk. Such paths are meaningless (or,
+// worse, collide with same-named Hub directories) on the Hub, so Hub-side
+// maintenance must never open them.
+func isSpokeLocalTarget(tg dbackup.Target) bool {
+	return tg.Kind == dbackup.TargetFilesystem && tg.TransferMode == dbackup.TransferDirect
+}
+
+// abandonSpokeBackupCommit converges a Spoke run whose success commit failed:
+// unless the lease was lost (another owner now controls the run), the run is
+// marked failed and its lease released; objects this hub_relay run uploaded are
+// removed best-effort when they were not recorded as a snapshot.
+func (m *Module) abandonSpokeBackupCommit(entry *spokeWorkEntry, cause error) {
+	leaseLost := errors.Is(cause, fault.Conflict)
+	if !leaseLost {
+		fin := m.Clock.Now().Unix()
+		detail := redact.Line(cause.Error())
+		consecutive := 0
+		if werr := m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+			_, _ = r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, dbackup.RunFailed, nil, &fin, 0, "commit_failed", detail)
+			if cur, ok, err := r.GetBackupPolicy(entry.policy.ID); err == nil && ok {
+				consecutive = cur.ConsecutiveFailures + 1
+				_ = r.UpdateBackupPolicyAfterRun(cur.ID, fin, cur.NextRunAt, consecutive, cur.ChainHeadSHA256, fin)
+			}
+			return r.ReleaseBackupLease(entry.policy.ID, entry.run.LeaseToken)
+		}); werr != nil {
+			slog.Warn("backup spoke commit-failure convergence write failed",
+				"event", "commit_failure_converge_failed",
+				"run_id", entry.run.ID,
+				"error", redact.Line(werr.Error()),
+			)
+		}
+		m.emitRunFailed(context.Background(), entry.policy, entry.target, consecutive, "commit_failed", detail)
+	}
+	m.recordAudit(context.Background(), "backup-spoke", "system", "backup.run.finish", entry.run.ID, "error", "commit_failed",
+		formatAuditDetail("policy=%s node=%s lease_lost=%t err=%v", entry.policy.Name, entry.nodeID, leaseLost, cause))
+
+	if entry.target.TransferMode != dbackup.TransferHubRelay || m.Blobs == nil {
+		return
+	}
+	// Only hub_relay uploads are performed by the Hub itself. Never delete an
+	// object that a snapshot row (this run's or any other) already references.
+	recorded := map[string]bool{}
+	if rerr := m.Store.Read(context.Background(), func(r port.BackupRepo) error {
+		snaps, err := r.ListBackupSnapshots(entry.policy.ID, true)
+		if err != nil {
+			return err
+		}
+		for _, s := range snaps {
+			recorded[s.ObjectKey] = true
+			recorded[s.ManifestKey] = true
+			if s.TombstoneKey != nil {
+				recorded[*s.TombstoneKey] = true
+			}
+		}
+		return nil
+	}); rerr != nil {
+		slog.Warn("backup spoke commit-failure rollback skipped: cannot confirm objects are unrecorded",
+			"event", "commit_rollback_skipped",
+			"run_id", entry.run.ID,
+			"error", redact.Line(rerr.Error()),
+		)
+		return
+	}
+	store, oerr := m.openTargetStore(context.Background(), entry.target)
+	if oerr != nil {
+		slog.Warn("backup spoke commit-failure rollback skipped: open target store failed",
+			"event", "commit_rollback_open_failed",
+			"run_id", entry.run.ID,
+			"target_id", entry.target.ID,
+			"error", redact.Line(oerr.Error()),
+		)
+		return
+	}
+	for _, key := range []string{entry.manifestKey, entry.objectKey} {
+		if key == "" || recorded[key] {
+			continue
+		}
+		if derr := store.Delete(context.Background(), key); derr != nil {
+			slog.Warn("backup spoke commit-failure rollback delete failed",
+				"event", "commit_rollback_delete_failed",
+				"run_id", entry.run.ID,
+				"key", key,
+				"error", redact.Line(derr.Error()),
+			)
+		}
+	}
 }
 
 func (m *Module) finalizeSpokeBackupFailure(ctx context.Context, entry *spokeWorkEntry, phase, errCode, errDetail string) error {
@@ -703,8 +794,8 @@ func (m *Module) handleSpokeRestoreReport(entry *spokeWorkEntry, rep port.Backup
 
 // StartSpokeRestore dispatches a WorkBackupRestore to nodeID (and pushes the
 // ciphertext stream over StreamBlob 0x05 when transfer_mode == "hub_relay"),
-// returning a channel that receives the restore outcome.
-func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName string, mounts []string, remaps []dn.RestoreRemap, createJSON []byte) (<-chan error, error) {
+// returning the restore work ID and a channel that receives the restore outcome.
+func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName string, mounts []string, remaps []dn.RestoreRemap, createJSON []byte) (string, <-chan error, error) {
 	var snap dbackup.Snapshot
 	var pol dbackup.Policy
 	var tg dbackup.Target
@@ -730,29 +821,29 @@ func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName 
 		instID, err = r.InstallationID()
 		return err
 	}); err != nil {
-		return nil, err
+		return "", nil, err
 	}
 	if pol.NodeID == nil || *pol.NodeID == "" {
-		return nil, fault.New(fault.Invalid, "snapshot %q does not belong to a spoke policy", snapshotID)
+		return "", nil, fault.New(fault.Invalid, "snapshot %q does not belong to a spoke policy", snapshotID)
 	}
 	nodeID := *pol.NodeID
 	if m.Relay != nil && !m.Relay.IsNodeOnline(nodeID) {
-		return nil, fault.New(fault.ServiceFailed, "spoke node %q is offline", nodeID)
+		return "", nil, fault.New(fault.ServiceFailed, "spoke node %q is offline", nodeID)
 	}
 
 	restoreID := m.IDs.New()
 	relayToken := m.IDs.Token()
 	if tg.TransferMode == dbackup.TransferHubRelay {
 		if m.Relay == nil {
-			return nil, fault.New(fault.Internal, "node stream relay not configured")
+			return "", nil, fault.New(fault.Internal, "node stream relay not configured")
 		}
 		bs, err := m.openTargetStore(ctx, tg)
 		if err != nil {
-			return nil, err
+			return "", nil, err
 		}
 		rc, meta, err := bs.GetStream(ctx, snap.ObjectKey)
 		if err != nil {
-			return nil, err
+			return "", nil, err
 		}
 		defer rc.Close()
 		size := meta.Size
@@ -760,7 +851,7 @@ func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName 
 			size = snap.CiphertextBytes
 		}
 		if _, _, err := m.Relay.PushRestoreBlob(ctx, nodeID, restoreID, relayToken, snap.CiphertextSHA256, size, rc); err != nil {
-			return nil, err
+			return "", nil, err
 		}
 	}
 
@@ -812,7 +903,7 @@ func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName 
 		}
 	}()
 
-	return entry.doneCh, nil
+	return restoreID, entry.doneCh, nil
 }
 
 func (m *Module) isLocalNode(nodeID string) bool {
@@ -1136,7 +1227,7 @@ func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreR
 
 	// Remote Spoke path: dispatch WorkBackupRestore and wait (mirrors RunServiceBackup).
 	if pol.NodeID != nil && *pol.NodeID != "" && !m.isLocalNode(*pol.NodeID) {
-		doneCh, err := m.StartSpokeRestore(ctx, req.SnapshotID, req.ServiceName, req.Mounts, nil, req.CreateJSON)
+		restoreID, doneCh, err := m.StartSpokeRestore(ctx, req.SnapshotID, req.ServiceName, req.Mounts, nil, req.CreateJSON)
 		if err != nil {
 			return port.ServiceRestoreResult{}, err
 		}
@@ -1147,16 +1238,20 @@ func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreR
 			}
 			return port.ServiceRestoreResult{SnapshotID: snap.ID}, nil
 		case <-ctx.Done():
+			// Cancel exactly this restore; a concurrent restore of the same
+			// snapshot must stay untouched.
 			m.mu.Lock()
-			for id, e := range m.spokeWork {
-				if e.kind == dn.WorkBackupRestore && e.snapshotID == snap.ID {
-					delete(m.spokeWork, id)
-					e.cancel()
-					e.finish(ctx.Err())
-					break
-				}
+			e, ok := m.spokeWork[restoreID]
+			if ok && e.kind == dn.WorkBackupRestore {
+				delete(m.spokeWork, restoreID)
+			} else {
+				ok = false
 			}
 			m.mu.Unlock()
+			if ok {
+				e.cancel()
+				e.finish(ctx.Err())
+			}
 			return port.ServiceRestoreResult{}, ctx.Err()
 		}
 	}
@@ -1184,7 +1279,7 @@ func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreR
 	defer rc.Close()
 
 	// Decrypt + AEAD-verify into a restricted temp file BEFORE touching live data.
-	plainPath, err := decryptServiceACBKToTemp(m.Codec, rc, targetKey)
+	plainPath, err := decryptServiceACBKToTemp(m.Codec, rc, targetKey, m.hubTempDir())
 	if err != nil {
 		return port.ServiceRestoreResult{}, fault.New(fault.SafetyCheck, "acbk decrypt failed: %v", err)
 	}
@@ -1214,8 +1309,23 @@ func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreR
 // decryptServiceACBKToTemp streams ACBK ciphertext through the codec into a
 // 0600 temp file. The file is only returned after full AEAD verification succeeds;
 // on any decode failure the temp file is removed and live data is untouched.
-func decryptServiceACBKToTemp(codec port.BackupCodec, r io.Reader, targetKey []byte) (string, error) {
-	tmp, err := os.CreateTemp("", "acbk-plain-*.tar")
+// hubTempDir returns the directory that gcLocalTempDir sweeps for stale Hub
+// staging residuals: the Hub snapshotter's temp dir when wired, otherwise the
+// system temp dir (which is also the production snapshotter's own fallback).
+func (m *Module) hubTempDir() string {
+	if m.Hub != nil {
+		if dir := m.Hub.TempDir(); dir != "" {
+			return dir
+		}
+	}
+	return os.TempDir()
+}
+
+func decryptServiceACBKToTemp(codec port.BackupCodec, r io.Reader, targetKey []byte, tempDir string) (string, error) {
+	if err := os.MkdirAll(tempDir, 0o700); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(tempDir, "acbk-plain-*.tar")
 	if err != nil {
 		return "", err
 	}

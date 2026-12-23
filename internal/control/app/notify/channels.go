@@ -146,8 +146,8 @@ func (m *Module) openChannelSecret(kind dn.ChannelKind, channelID string, sealed
 	}
 }
 
-func (m *Module) channelCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyChannelCreateParams)
+func (m *Module) channelCreate(c module.TypedCall[api.NotifyChannelCreateParams]) (any, error) {
+	p := c.Params
 	name := strings.TrimSpace(p.Name)
 	if err := dn.ValidateChannelName(name); err != nil {
 		return nil, fault.New(fault.Invalid, "%s", err.Error())
@@ -217,7 +217,7 @@ func (m *Module) channelCreate(c *module.Call) (any, error) {
 	return channelToAPI(ch), nil
 }
 
-func (m *Module) channelList(c *module.Call) (any, error) {
+func (m *Module) channelList(c module.TypedCall[api.Empty]) (any, error) {
 	res := api.NotifyChannelListResult{Channels: []api.NotifyChannelInfo{}}
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		list, err := tx.ListChannels()
@@ -232,8 +232,8 @@ func (m *Module) channelList(c *module.Call) (any, error) {
 	return res, err
 }
 
-func (m *Module) channelGet(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyChannelIDParams)
+func (m *Module) channelGet(c module.TypedCall[api.NotifyChannelIDParams]) (any, error) {
+	p := c.Params
 	if strings.TrimSpace(p.ID) == "" {
 		return nil, fault.New(fault.Invalid, "channel id is required")
 	}
@@ -252,8 +252,8 @@ func (m *Module) channelGet(c *module.Call) (any, error) {
 	return channelToAPI(out), nil
 }
 
-func (m *Module) channelUpdate(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyChannelUpdateParams)
+func (m *Module) channelUpdate(c module.TypedCall[api.NotifyChannelUpdateParams]) (any, error) {
+	p := c.Params
 	if strings.TrimSpace(p.ID) == "" {
 		return nil, fault.New(fault.Invalid, "channel id is required")
 	}
@@ -340,8 +340,8 @@ func (m *Module) channelUpdate(c *module.Call) (any, error) {
 	return channelToAPI(cur), nil
 }
 
-func (m *Module) channelDelete(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyChannelIDParams)
+func (m *Module) channelDelete(c module.TypedCall[api.NotifyChannelIDParams]) (any, error) {
+	p := c.Params
 	if strings.TrimSpace(p.ID) == "" {
 		return nil, fault.New(fault.Invalid, "channel id is required")
 	}
@@ -361,9 +361,9 @@ func (m *Module) channelDelete(c *module.Call) (any, error) {
 	return api.OpResult{}, nil
 }
 
-func (m *Module) channelTest(c *module.Call) (any, error) {
+func (m *Module) channelTest(c module.TypedCall[api.NotifyChannelIDParams]) (any, error) {
 	m.ensureInit()
-	p := c.Params.(*api.NotifyChannelIDParams)
+	p := c.Params
 	if strings.TrimSpace(p.ID) == "" {
 		return nil, fault.New(fault.Invalid, "channel id is required")
 	}
@@ -427,7 +427,7 @@ func (m *Module) channelTest(c *module.Call) (any, error) {
 	}, nil
 }
 
-func (m *Module) pipelineStatus(c *module.Call) (any, error) {
+func (m *Module) pipelineStatus(c module.TypedCall[api.Empty]) (any, error) {
 	m.ensureInit()
 	var stats dn.PipelineStats
 	var channels []dn.Channel

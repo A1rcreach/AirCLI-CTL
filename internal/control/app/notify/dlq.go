@@ -36,8 +36,8 @@ func attemptToAPI(a dn.DeliveryAttempt) api.NotifyDeliveryAttemptInfo {
 	}
 }
 
-func (m *Module) deliveryList(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyDeliveryListParams)
+func (m *Module) deliveryList(c module.TypedCall[api.NotifyDeliveryListParams]) (any, error) {
+	p := c.Params
 	var rows []dn.DeliveryRecord
 	var next string
 	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
@@ -61,8 +61,8 @@ func (m *Module) deliveryList(c *module.Call) (any, error) {
 	return api.NotifyDeliveryListResult{Deliveries: out, NextCursor: next}, nil
 }
 
-func (m *Module) deliveryGet(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyDeliveryIDParams)
+func (m *Module) deliveryGet(c module.TypedCall[api.NotifyDeliveryIDParams]) (any, error) {
+	p := c.Params
 	var rec dn.DeliveryRecord
 	var ok bool
 	var attempts []dn.DeliveryAttempt
@@ -90,8 +90,8 @@ func (m *Module) deliveryGet(c *module.Call) (any, error) {
 	}, nil
 }
 
-func (m *Module) deliveryReplay(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyDeliveryBatchParams)
+func (m *Module) deliveryReplay(c module.TypedCall[api.NotifyDeliveryBatchParams]) (any, error) {
+	p := c.Params
 	if len(p.IDs) == 0 {
 		return nil, fault.New(fault.Invalid, "at least one delivery id is required")
 	}
@@ -153,8 +153,8 @@ func (m *Module) deliveryReplay(c *module.Call) (any, error) {
 	return api.NotifyDeliveryBatchResult{Outcomes: outcomes}, nil
 }
 
-func (m *Module) deliveryDiscard(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyDeliveryBatchParams)
+func (m *Module) deliveryDiscard(c module.TypedCall[api.NotifyDeliveryBatchParams]) (any, error) {
+	p := c.Params
 	if len(p.IDs) == 0 {
 		return nil, fault.New(fault.Invalid, "at least one delivery id is required")
 	}

@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -321,6 +322,43 @@ func (c *Codec) EncodeServiceStream(w io.Writer, r io.Reader, p port.ServiceEnco
 // stream into w using the 32-byte target_key.
 func (c *Codec) DecodeServiceStream(r io.Reader, w io.Writer, targetKey []byte) (port.ServiceDecodeResult, error) {
 	return DecodeServiceStream(r, w, targetKey)
+}
+
+// DecodeServiceToTempFile streams ACBK ciphertext into a 0600 temp file under
+// tempDir and returns its path only after full AEAD verification succeeds.
+// On any error the temp file is removed before returning.
+func (c *Codec) DecodeServiceToTempFile(r io.Reader, targetKey []byte, tempDir string) (string, error) {
+	return DecodeServiceToTempFile(r, targetKey, tempDir)
+}
+
+// DecodeServiceToTempFile decrypts and AEAD-verifies an ACBK service stream into
+// a 0600 temp file in tempDir, removing the file on any failure.
+func DecodeServiceToTempFile(r io.Reader, targetKey []byte, tempDir string) (string, error) {
+	if err := os.MkdirAll(tempDir, 0o700); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(tempDir, "acbk-plain-*.tar")
+	if err != nil {
+		return "", err
+	}
+	path := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(path)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		cleanup()
+		return "", err
+	}
+	_, derr := DecodeServiceStream(r, tmp, targetKey)
+	if cerr := tmp.Close(); derr == nil && cerr != nil {
+		derr = cerr
+	}
+	if derr != nil {
+		_ = os.Remove(path)
+		return "", derr
+	}
+	return path, nil
 }
 
 // DecodeServiceStream decrypts and decompresses a service/host_paths ACBK

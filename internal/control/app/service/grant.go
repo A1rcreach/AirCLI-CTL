@@ -48,8 +48,8 @@ func (m *Module) grant(c *module.Call, rec svc.Record, kind, reason string, ev e
 
 // grantRunAs binds a run-as grant to the current contract. The admin
 // names the identity being granted; it must be the contract's.
-func (m *Module) grantRunAs(c *module.Call) (any, error) {
-	p := c.Params.(*api.GrantRunAsParams)
+func (m *Module) grantRunAs(c module.TypedCall[api.GrantRunAsParams]) (any, error) {
+	p := c.Params
 	if err := reason(p.Reason); err != nil {
 		return nil, err
 	}
@@ -57,7 +57,7 @@ func (m *Module) grantRunAs(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := stale(c, rec); err != nil {
+	if err := stale(c.Call, rec); err != nil {
 		return nil, err
 	}
 	s := rec.Spec
@@ -74,15 +74,15 @@ func (m *Module) grantRunAs(c *module.Call) (any, error) {
 	if s.Runtime.Systemd.Run.User == ops.User && s.Runtime.Systemd.Run.Group == ops.Group {
 		return nil, fault.User(fault.Invalid, "err.detail.service.service_runs_ops_identity_there_nothing", map[string]string{"service": fmt.Sprint(p.Name)}, "service %s runs as the ops identity; there is nothing to grant", p.Name)
 	}
-	if err := m.grant(c, rec, svc.GrantRunAs, p.Reason, event{api.EventServiceRunAsGranted, p.Name, p.User + ":" + p.Group}); err != nil {
+	if err := m.grant(c.Call, rec, svc.GrantRunAs, p.Reason, event{api.EventServiceRunAsGranted, p.Name, p.User + ":" + p.Group}); err != nil {
 		return nil, err
 	}
 	return api.OpResult{OpID: c.RequestID, Text: api.Result("result.service.runas_granted", "user", p.User, "group", p.Group, "name", p.Name)}, nil
 }
 
 // grantSandbox approves the relaxed hardening of the current contract.
-func (m *Module) grantSandbox(c *module.Call) (any, error) {
-	p := c.Params.(*api.GrantSandboxParams)
+func (m *Module) grantSandbox(c module.TypedCall[api.GrantSandboxParams]) (any, error) {
+	p := c.Params
 	if err := reason(p.Reason); err != nil {
 		return nil, err
 	}
@@ -90,7 +90,7 @@ func (m *Module) grantSandbox(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := stale(c, rec); err != nil {
+	if err := stale(c.Call, rec); err != nil {
 		return nil, err
 	}
 	if rec.Origin != svc.OriginManaged || rec.Spec.Runtime.Systemd == nil {
@@ -99,7 +99,7 @@ func (m *Module) grantSandbox(c *module.Call) (any, error) {
 	if rec.Spec.Runtime.Systemd.Unit.Hardening != svc.HardeningRelaxed {
 		return nil, fault.User(fault.Invalid, "err.detail.service.service_strict_hardening_there_nothing_grant", map[string]string{"service": fmt.Sprint(p.Name)}, "service %s has strict hardening; there is nothing to grant", p.Name)
 	}
-	if err := m.grant(c, rec, svc.GrantSandbox, p.Reason, event{api.EventServiceSandboxGranted, p.Name, ""}); err != nil {
+	if err := m.grant(c.Call, rec, svc.GrantSandbox, p.Reason, event{api.EventServiceSandboxGranted, p.Name, ""}); err != nil {
 		return nil, err
 	}
 	return api.OpResult{OpID: c.RequestID, Text: api.Result("result.service.sandbox_granted", "name", p.Name)}, nil
@@ -107,18 +107,18 @@ func (m *Module) grantSandbox(c *module.Call) (any, error) {
 
 // revoke deletes an grant. An installed service would keep running
 // with the revoked exception, so it must be uninstalled first.
-func (m *Module) revoke(kind string) module.Handler {
+func (m *Module) revoke(kind string) func(module.TypedCall[api.NameParams]) (any, error) {
 	revoked := api.EventServiceRunAsRevoked
 	if kind == svc.GrantSandbox {
 		revoked = api.EventServiceSandboxRevoked
 	}
-	return func(c *module.Call) (any, error) {
-		name := c.Params.(*api.NameParams).Name
+	return func(c module.TypedCall[api.NameParams]) (any, error) {
+		name := c.Params.Name
 		rec, apps, err := m.load(c.Ctx, name)
 		if err != nil {
 			return nil, err
 		}
-		if err := stale(c, rec); err != nil {
+		if err := stale(c.Call, rec); err != nil {
 			return nil, err
 		}
 		if _, ok := apps[kind]; !ok {

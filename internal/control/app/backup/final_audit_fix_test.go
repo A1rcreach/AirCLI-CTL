@@ -182,14 +182,14 @@ func TestFinalizeSpokeCommitFailureConvergesRunAndRollsBackRelayObjects(t *testi
 
 	m := &Module{
 		Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: fakeSealer{}, Blobs: fakeBlobFactory{store: bs}, Codec: fakeCodec{},
-		spokeWork: map[string]*spokeWorkEntry{},
+		spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}},
 	}
 	entry := &spokeWorkEntry{
 		id: run.ID, snapshotID: "s-new", objectKey: "p/inst-test/pol-relay/new.acbk",
 		manifestKey: "p/inst-test/pol-relay/new.manifest.json", policy: pol, target: tg, run: run,
 		nodeID: node, installationID: "inst-test", doneCh: make(chan error, 1),
 	}
-	m.spokeWork[entry.id] = entry
+	m.spokes.putWork(entry.id, entry)
 
 	err := m.finalizeSpokeBackupSuccess(ctx, entry, "sha-new", "cipher-new", 128)
 	if err == nil {
@@ -250,7 +250,7 @@ func TestFinalizeSpokeCommitLeaseLostDoesNotClobberNewOwner(t *testing.T) {
 	bs.objs["k-new.manifest.json"] = []byte("manifest")
 	m := &Module{
 		Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: fakeSealer{}, Blobs: fakeBlobFactory{store: bs}, Codec: fakeCodec{},
-		spokeWork: map[string]*spokeWorkEntry{},
+		spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}},
 	}
 	entry := &spokeWorkEntry{
 		id: run.ID, snapshotID: "s-new", objectKey: "k-new.acbk", manifestKey: "k-new.manifest.json",
@@ -287,7 +287,7 @@ func TestFinalizeSpokeCommitFailureDirectModeKeepsSpokeObjects(t *testing.T) {
 	run := seedSpokeRun(repo, pol, "run-1", "tok-1", clk.Now(), dbackup.RunRunning)
 	bs := newMemBlobStore()
 	bs.objs["k.acbk"] = []byte("cipher")
-	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: fakeSealer{}, Blobs: fakeBlobFactory{store: bs}, Codec: fakeCodec{}, spokeWork: map[string]*spokeWorkEntry{}}
+	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: fakeSealer{}, Blobs: fakeBlobFactory{store: bs}, Codec: fakeCodec{}, spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}}}
 	entry := &spokeWorkEntry{id: run.ID, snapshotID: "s-new", objectKey: "k.acbk", manifestKey: "k.manifest.json", policy: pol, target: tg, run: run, nodeID: node}
 	_ = m.finalizeSpokeBackupSuccess(ctx, entry, "sha", "cipher", 6)
 	if _, ok := bs.objs["k.acbk"]; !ok {
@@ -402,13 +402,13 @@ func TestFinalizeSpokeSuccessSkipsRetentionOnSpokeLocalTarget(t *testing.T) {
 	run := seedSpokeRun(repo, pol, "run-1", "tok-1", clk.Now(), dbackup.RunRunning)
 	fac := &fsDirFactory{}
 	aud := &recordingAuditor{}
-	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Blobs: fac, Codec: chainCodec{}, Audit: aud, spokeWork: map[string]*spokeWorkEntry{}}
+	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Blobs: fac, Codec: chainCodec{}, Audit: aud, spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}}}
 	entry := &spokeWorkEntry{
 		id: run.ID, snapshotID: "s-new", objectKey: "inst-test/pol-local/snapshots/new.acbk",
 		manifestKey: "inst-test/pol-local/manifests/new.manifest.json", policy: pol, target: tg, run: run,
 		nodeID: "spoke-1", installationID: "inst-test",
 	}
-	m.spokeWork[entry.id] = entry
+	m.spokes.putWork(entry.id, entry)
 	if err := m.finalizeSpokeBackupSuccess(ctx, entry, "sha-new", "cipher-new", 64); err != nil {
 		t.Fatalf("finalizeSpokeBackupSuccess: %v", err)
 	}
@@ -541,10 +541,10 @@ func TestRunServiceRestoreCancelIsolatedPerRestore(t *testing.T) {
 	bs.objs["p/snap.acbk"] = []byte("cipher")
 
 	restoreIDs := func() map[string]bool {
-		mod.mu.Lock()
-		defer mod.mu.Unlock()
+		mod.spokes.mu.Lock()
+		defer mod.spokes.mu.Unlock()
 		out := map[string]bool{}
-		for id, e := range mod.spokeWork {
+		for id, e := range mod.spokes.work {
 			if e.kind == dn.WorkBackupRestore {
 				out[id] = true
 			}

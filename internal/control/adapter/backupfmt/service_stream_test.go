@@ -3,6 +3,8 @@ package backupfmt_test
 import (
 	"bytes"
 	"strings"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/backupfmt"
@@ -71,5 +73,57 @@ func TestServiceStreamRoundTripAndRejects(t *testing.T) {
 				t.Fatalf("expected raw gzip stream to be rejected")
 			}
 		})
+	}
+}
+
+func TestDecodeServiceToTempFileVerifiedAndCleanedOnTamper(t *testing.T) {
+	t.Parallel()
+	key := bytes.Repeat([]byte{0x42}, 32)
+	plain := []byte("deterministic-service-tar-payload")
+	var enc bytes.Buffer
+	if _, err := (&backupfmt.Codec{IDs: ids.Random{Clock: clock.System{}}}).EncodeServiceStream(&enc, bytes.NewReader(plain), port.ServiceEncodeParams{
+		SnapshotID:     "snap-1",
+		PolicyID:       "pol-1",
+		SourceKind:     "service_docker",
+		NodeID:         "spoke-1",
+		CreatedAt:      1798000000,
+		InstallationID: "inst-1",
+		TargetKey:      key,
+	}); err != nil {
+		t.Fatalf("EncodeServiceStream: %v", err)
+	}
+
+	dir := filepath.Join(t.TempDir(), "nested-acbk")
+	path, err := backupfmt.DecodeServiceToTempFile(bytes.NewReader(enc.Bytes()), key, dir)
+	if err != nil {
+		t.Fatalf("DecodeServiceToTempFile: %v", err)
+	}
+	defer os.Remove(path)
+
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if perm := info.Mode().Perm(); perm != 0o600 {
+		t.Fatalf("perm=%o want 0600", perm)
+	}
+	got, err := os.ReadFile(path)
+	if err != nil || !bytes.Equal(got, plain) {
+		t.Fatalf("decoded mismatch: got=%q err=%v", got, err)
+	}
+
+	// Tampered ciphertext must fail and leave no residual acbk-plain-*.tar file.
+	tampered := append([]byte(nil), enc.Bytes()...)
+	tampered[len(tampered)-1] ^= 0xff
+	badDir := t.TempDir()
+	if badPath, err := backupfmt.DecodeServiceToTempFile(bytes.NewReader(tampered), key, badDir); err == nil || badPath != "" {
+		t.Fatalf("expected error on tampered stream, got (%q, %v)", badPath, err)
+	}
+	entries, err := os.ReadDir(badDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("expected 0 residual temp files after tamper, got %d", len(entries))
 	}
 }

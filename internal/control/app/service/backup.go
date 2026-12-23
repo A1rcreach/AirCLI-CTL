@@ -68,13 +68,13 @@ func (m *Module) backupContainer(c *module.Call, rec svc.Record, p *api.ServiceB
 // the managed container is rebuilt from the remapped Spec, snapshot data is
 // written into the new mounts, and the service is left stopped for an explicit
 // service.start.
-func (m *Module) restore(c *module.Call) (any, error) {
-	p := c.Params.(*api.ServiceRestoreParams)
+func (m *Module) restore(c module.TypedCall[api.ServiceRestoreParams]) (any, error) {
+	p := c.Params
 	rec, _, err := m.load(c.Ctx, p.Name)
 	if err != nil {
 		return nil, err
 	}
-	if err := stale(c, rec); err != nil {
+	if err := stale(c.Call, rec); err != nil {
 		return nil, err
 	}
 	if p.SnapshotID == "" {
@@ -87,9 +87,9 @@ func (m *Module) restore(c *module.Call) (any, error) {
 		return nil, fault.User(fault.Internal, "err.detail.internal", nil, "backup runner is not configured")
 	}
 	if len(p.Remaps) > 0 {
-		return m.restoreRemapped(c, rec, p, p.Remaps)
+		return m.restoreRemapped(c.Call, rec, p, p.Remaps)
 	}
-	return m.restoreLocal(c, rec, p)
+	return m.restoreLocal(c.Call, rec, p)
 }
 
 func (m *Module) restoreLocal(c *module.Call, rec svc.Record, p *api.ServiceRestoreParams) (any, error) {
@@ -166,7 +166,7 @@ func (m *Module) restoreRemapped(c *module.Call, rec svc.Record, p *api.ServiceR
 	}, nil
 }
 
-func (m *Module) templateList(*module.Call) (any, error) {
+func (m *Module) templateList(module.TypedCall[api.Empty]) (any, error) {
 	out := api.ServiceTemplateListResult{Templates: []api.ServiceTemplate{}}
 	for _, t := range svc.Templates() {
 		out.Templates = append(out.Templates, api.ServiceTemplate{ID: t.ID, Description: t.Description, Spec: SpecToAPI(t.Spec)})

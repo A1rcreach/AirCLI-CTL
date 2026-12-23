@@ -515,7 +515,7 @@ func (m *Module) executeBackupRestore(ctx context.Context, peer SessionPeer, nod
 		return reportFail("temp_dir_unconfigured", terr)
 	}
 	// Decrypt + AEAD-verify into a restricted temp file BEFORE touching live data.
-	plainPath, derr := decryptSpokeACBKToTemp(m.BackupCodec, cipherStream, targetKey, tmpDir)
+	plainPath, derr := m.BackupCodec.DecodeServiceToTempFile(cipherStream, targetKey, tmpDir)
 	if derr != nil {
 		return reportFail("decode_failed", derr)
 	}
@@ -549,27 +549,3 @@ func (m *Module) executeBackupRestore(ctx context.Context, peer SessionPeer, nod
 	})
 }
 
-func decryptSpokeACBKToTemp(codec port.BackupCodec, r io.Reader, targetKey []byte, dir string) (string, error) {
-	tmp, err := os.CreateTemp(dir, "acbk-plain-*.tar")
-	if err != nil {
-		return "", err
-	}
-	path := tmp.Name()
-	cleanup := func() {
-		_ = tmp.Close()
-		_ = os.Remove(path)
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		cleanup()
-		return "", err
-	}
-	_, derr := codec.DecodeServiceStream(r, tmp, targetKey)
-	if cerr := tmp.Close(); derr == nil && cerr != nil {
-		derr = cerr
-	}
-	if derr != nil {
-		_ = os.Remove(path)
-		return "", derr
-	}
-	return path, nil
-}

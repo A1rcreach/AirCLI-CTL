@@ -113,7 +113,7 @@ func (m *Module) infos(ctx context.Context) ([]api.ServiceInfo, []svc.Record, ap
 	return out, recs, st, oerr, nil
 }
 
-func (m *Module) list(c *module.Call) (any, error) {
+func (m *Module) list(c module.TypedCall[api.Empty]) (any, error) {
 	infos, _, _, _, err := m.infos(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -124,7 +124,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 // ServiceList and ServiceShow are the list and show views read by the
 // control plane itself (control/app/reconcile), without a caller.
 func (m *Module) ServiceList(ctx context.Context) (api.ServiceListResult, error) {
-	r, err := m.list(&module.Call{Ctx: ctx, Params: &api.Empty{}})
+	r, err := m.list(module.TypedCall[api.Empty]{Call: &module.Call{Ctx: ctx}, Params: &api.Empty{}})
 	if err != nil {
 		return api.ServiceListResult{}, err
 	}
@@ -132,7 +132,7 @@ func (m *Module) ServiceList(ctx context.Context) (api.ServiceListResult, error)
 }
 
 func (m *Module) ServiceShow(ctx context.Context, name string) (api.ServiceShowResult, error) {
-	r, err := m.show(&module.Call{Ctx: ctx, Params: &api.NameParams{Name: name}})
+	r, err := m.show(module.TypedCall[api.NameParams]{Call: &module.Call{Ctx: ctx}, Params: &api.NameParams{Name: name}})
 	if err != nil {
 		return api.ServiceShowResult{}, err
 	}
@@ -151,8 +151,8 @@ func (m *Module) one(ctx context.Context, h layout, rec svc.Record, apps svc.Gra
 	return m.info(rec, apps, h.ops(), h.Roots, o, ok && oerr == nil, since[rec.Name()]), o, nil
 }
 
-func (m *Module) status(c *module.Call) (any, error) {
-	rec, apps, err := m.load(c.Ctx, c.Params.(*api.NameParams).Name)
+func (m *Module) status(c module.TypedCall[api.NameParams]) (any, error) {
+	rec, apps, err := m.load(c.Ctx, c.Params.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -166,8 +166,8 @@ func (m *Module) status(c *module.Call) (any, error) {
 
 // show returns the contract, its facts and whether the installed artifact
 // is behind the contract.
-func (m *Module) show(c *module.Call) (any, error) {
-	rec, apps, err := m.load(c.Ctx, c.Params.(*api.NameParams).Name)
+func (m *Module) show(c module.TypedCall[api.NameParams]) (any, error) {
+	rec, apps, err := m.load(c.Ctx, c.Params.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -207,7 +207,7 @@ func expected(rec svc.Record, h layout, o api.ServiceObservation) api.ServiceExp
 	return e
 }
 
-func (m *Module) statusAll(c *module.Call) (any, error) {
+func (m *Module) statusAll(c module.TypedCall[api.Empty]) (any, error) {
 	infos, _, st, oerr, err := m.infos(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -227,8 +227,8 @@ func (m *Module) statusAll(c *module.Call) (any, error) {
 	return api.StatusResult{Services: infos, Ports: ports}, nil
 }
 
-func (m *Module) logs(c *module.Call) (any, error) {
-	p := c.Params.(*api.ServiceLogsParams)
+func (m *Module) logs(c module.TypedCall[api.ServiceLogsParams]) (any, error) {
+	p := c.Params
 	rec, _, err := m.load(c.Ctx, p.Name)
 	if err != nil {
 		return nil, err
@@ -237,8 +237,8 @@ func (m *Module) logs(c *module.Call) (any, error) {
 }
 
 // stats samples the service's resources.
-func (m *Module) stats(c *module.Call) (any, error) {
-	rec, _, err := m.load(c.Ctx, c.Params.(*api.NameParams).Name)
+func (m *Module) stats(c module.TypedCall[api.NameParams]) (any, error) {
+	rec, _, err := m.load(c.Ctx, c.Params.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -246,7 +246,7 @@ func (m *Module) stats(c *module.Call) (any, error) {
 }
 
 // candidates lists what the runtimes have that no service records.
-func (m *Module) candidates(c *module.Call) (any, error) {
+func (m *Module) candidates(c module.TypedCall[api.Empty]) (any, error) {
 	recs, _, err := m.records(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -293,8 +293,8 @@ func refKey(r api.RuntimeRef) string {
 	return r.Object()
 }
 
-func (m *Module) unit(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) unit(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
@@ -314,7 +314,7 @@ func (m *Module) unit(c *module.Call) (any, error) {
 
 // builtinList is the overview of the built-in services' units: the list
 // is business data; the host agent reports the units' state.
-func (m *Module) builtinList(c *module.Call) (any, error) {
+func (m *Module) builtinList(c module.TypedCall[api.Empty]) (any, error) {
 	res := api.BuiltinListResult{Services: []api.BuiltinService{}}
 	h, err := m.Machine.Host(c.Ctx)
 	if err != nil {

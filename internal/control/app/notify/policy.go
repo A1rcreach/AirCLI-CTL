@@ -137,8 +137,8 @@ func verifyChannelsExist(tx Repo, ids []string) error {
 
 // ---- Route CRUD & Preview ----
 
-func (m *Module) routeCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyRouteCreateParams)
+func (m *Module) routeCreate(c module.TypedCall[api.NotifyRouteCreateParams]) (any, error) {
+	p := c.Params
 	now := m.Env.Now().Unix()
 	enabled := true
 	if p.Enabled != nil {
@@ -177,7 +177,7 @@ func (m *Module) routeCreate(c *module.Call) (any, error) {
 	return routeToAPI(r), nil
 }
 
-func (m *Module) routeList(c *module.Call) (any, error) {
+func (m *Module) routeList(c module.TypedCall[api.Empty]) (any, error) {
 	var routes []dn.Route
 	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		var err error
@@ -193,8 +193,8 @@ func (m *Module) routeList(c *module.Call) (any, error) {
 	return api.NotifyRouteListResult{Routes: out}, nil
 }
 
-func (m *Module) routeGet(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyRouteIDParams)
+func (m *Module) routeGet(c module.TypedCall[api.NotifyRouteIDParams]) (any, error) {
+	p := c.Params
 	var r dn.Route
 	var ok bool
 	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
@@ -210,8 +210,8 @@ func (m *Module) routeGet(c *module.Call) (any, error) {
 	return routeToAPI(r), nil
 }
 
-func (m *Module) routeUpdate(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyRouteUpdateParams)
+func (m *Module) routeUpdate(c module.TypedCall[api.NotifyRouteUpdateParams]) (any, error) {
+	p := c.Params
 	var updated dn.Route
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
 		r, ok, err := tx.GetRoute(p.ID)
@@ -275,8 +275,8 @@ func (m *Module) routeUpdate(c *module.Call) (any, error) {
 	return routeToAPI(updated), nil
 }
 
-func (m *Module) routeDelete(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyRouteIDParams)
+func (m *Module) routeDelete(c module.TypedCall[api.NotifyRouteIDParams]) (any, error) {
+	p := c.Params
 	var deleted bool
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
 		var err error
@@ -298,8 +298,8 @@ func nonNilStrings(s []string) []string {
 	return s
 }
 
-func (m *Module) routePreview(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyRoutePreviewParams)
+func (m *Module) routePreview(c module.TypedCall[api.NotifyRoutePreviewParams]) (any, error) {
+	p := c.Params
 	now := m.Env.Now().Unix()
 	var dec dn.PolicyDecision
 	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
@@ -330,8 +330,8 @@ func (m *Module) routePreview(c *module.Call) (any, error) {
 
 // ---- Silence CRUD ----
 
-func (m *Module) silenceCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifySilenceCreateParams)
+func (m *Module) silenceCreate(c module.TypedCall[api.NotifySilenceCreateParams]) (any, error) {
+	p := c.Params
 	now := m.Env.Now().Unix()
 	starts := p.StartsAt
 	if starts <= 0 {
@@ -358,7 +358,7 @@ func (m *Module) silenceCreate(c *module.Call) (any, error) {
 	return silenceToAPI(s), nil
 }
 
-func (m *Module) silenceList(c *module.Call) (any, error) {
+func (m *Module) silenceList(c module.TypedCall[api.Empty]) (any, error) {
 	var list []dn.Silence
 	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		var err error
@@ -374,8 +374,8 @@ func (m *Module) silenceList(c *module.Call) (any, error) {
 	return api.NotifySilenceListResult{Silences: out}, nil
 }
 
-func (m *Module) silenceGet(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifySilenceIDParams)
+func (m *Module) silenceGet(c module.TypedCall[api.NotifySilenceIDParams]) (any, error) {
+	p := c.Params
 	var s dn.Silence
 	var ok bool
 	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
@@ -391,8 +391,8 @@ func (m *Module) silenceGet(c *module.Call) (any, error) {
 	return silenceToAPI(s), nil
 }
 
-func (m *Module) silenceUpdate(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifySilenceUpdateParams)
+func (m *Module) silenceUpdate(c module.TypedCall[api.NotifySilenceUpdateParams]) (any, error) {
+	p := c.Params
 	var updated dn.Silence
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
 		s, ok, err := tx.GetSilence(p.ID)
@@ -429,8 +429,8 @@ func (m *Module) silenceUpdate(c *module.Call) (any, error) {
 	return silenceToAPI(updated), nil
 }
 
-func (m *Module) silenceDelete(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifySilenceIDParams)
+func (m *Module) silenceDelete(c module.TypedCall[api.NotifySilenceIDParams]) (any, error) {
+	p := c.Params
 	var deleted bool
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
 		var err error
@@ -447,8 +447,8 @@ func (m *Module) silenceDelete(c *module.Call) (any, error) {
 
 // ---- Inhibit Rule CRUD ----
 
-func (m *Module) inhibitCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyInhibitCreateParams)
+func (m *Module) inhibitCreate(c module.TypedCall[api.NotifyInhibitCreateParams]) (any, error) {
+	p := c.Params
 	now := m.Env.Now().Unix()
 	enabled := true
 	if p.Enabled != nil {
@@ -475,7 +475,7 @@ func (m *Module) inhibitCreate(c *module.Call) (any, error) {
 	return inhibitToAPI(r), nil
 }
 
-func (m *Module) inhibitList(c *module.Call) (any, error) {
+func (m *Module) inhibitList(c module.TypedCall[api.Empty]) (any, error) {
 	var list []dn.InhibitRule
 	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		var err error
@@ -491,8 +491,8 @@ func (m *Module) inhibitList(c *module.Call) (any, error) {
 	return api.NotifyInhibitListResult{Rules: out}, nil
 }
 
-func (m *Module) inhibitGet(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyInhibitIDParams)
+func (m *Module) inhibitGet(c module.TypedCall[api.NotifyInhibitIDParams]) (any, error) {
+	p := c.Params
 	var r dn.InhibitRule
 	var ok bool
 	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
@@ -508,8 +508,8 @@ func (m *Module) inhibitGet(c *module.Call) (any, error) {
 	return inhibitToAPI(r), nil
 }
 
-func (m *Module) inhibitUpdate(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyInhibitUpdateParams)
+func (m *Module) inhibitUpdate(c module.TypedCall[api.NotifyInhibitUpdateParams]) (any, error) {
+	p := c.Params
 	var updated dn.InhibitRule
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
 		r, ok, err := tx.GetInhibitRule(p.ID)
@@ -549,8 +549,8 @@ func (m *Module) inhibitUpdate(c *module.Call) (any, error) {
 	return inhibitToAPI(updated), nil
 }
 
-func (m *Module) inhibitDelete(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyInhibitIDParams)
+func (m *Module) inhibitDelete(c module.TypedCall[api.NotifyInhibitIDParams]) (any, error) {
+	p := c.Params
 	var deleted bool
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
 		var err error

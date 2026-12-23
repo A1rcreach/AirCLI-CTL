@@ -127,20 +127,20 @@ func granted(rec svc.Record, apps svc.Grants, ops svc.Identity) error {
 // install writes airctl's drop-in, enables the unit and starts it (or
 // restarts it when it runs) in one plan; the host agent rolls the whole plan
 // back when the unit is not running afterwards.
-func (m *Module) install(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) install(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	rec, apps, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := stale(c, rec); err != nil {
+	if err := stale(c.Call, rec); err != nil {
 		return nil, err
 	}
 	switch {
 	case rec.Origin == svc.OriginRegistered:
 		return nil, fault.User(fault.Conflict, "err.detail.service.service_registration_installed", map[string]string{"service": fmt.Sprint(name)}, "service %s is a registration and cannot be installed", name)
 	case managedContainer(rec):
-		return m.installContainer(c, rec)
+		return m.installContainer(c.Call, rec)
 	case !rec.Renders():
 		return nil, fault.User(fault.Conflict, "err.detail.service.is_a_container_aircreach_install", map[string]string{"service": fmt.Sprint(name)}, "service %s is a container: AirCreach installs nothing on it", name)
 	}
@@ -178,7 +178,7 @@ func (m *Module) install(c *module.Call) (any, error) {
 	next.ArtifactDigest = art.Digest
 	next.Delivered = delivered
 	next.Spec.Desired.State, next.Spec.Desired.Enabled = svc.RunRunning, svc.Bool(true)
-	st, err := m.put(c, next, rec.Revision, event{api.EventServiceInstalled, name, art.Unit}, nil,
+	st, err := m.put(c.Call, next, rec.Revision, event{api.EventServiceInstalled, name, art.Unit}, nil,
 		[]api.Step{dropin, {Intent: api.IntentServiceEnable, Target: name}, {Intent: run, Target: name}})
 	if err != nil {
 		return nil, err
@@ -257,14 +257,14 @@ func capabilities(rec svc.Record, c api.Capabilities) api.Capabilities {
 	return out
 }
 
-func (m *Module) lifecycle(which api.Op) module.Handler {
-	return func(c *module.Call) (any, error) {
-		name := c.Params.(*api.NameParams).Name
+func (m *Module) lifecycle(which api.Op) func(module.TypedCall[api.NameParams]) (any, error) {
+	return func(c module.TypedCall[api.NameParams]) (any, error) {
+		name := c.Params.Name
 		rec, _, err := m.load(c.Ctx, name)
 		if err != nil {
 			return nil, err
 		}
-		if err := stale(c, rec); err != nil {
+		if err := stale(c.Call, rec); err != nil {
 			return nil, err
 		}
 		if err := lifecycleError(rec); err != nil {
@@ -294,9 +294,9 @@ func (m *Module) lifecycle(which api.Op) module.Handler {
 				nd.Restart = policy
 				next.Spec.Runtime.Docker = &nd
 			}
-			st, err = m.put(c, next, rec.Revision, ev, nil, []api.Step{act})
+			st, err = m.put(c.Call, next, rec.Revision, ev, nil, []api.Step{act})
 		} else {
-			st, err = m.keep(c, rec, ev, act)
+			st, err = m.keep(c.Call, rec, ev, act)
 		}
 		if err != nil {
 			return nil, err
@@ -337,18 +337,18 @@ func intent(d svc.Desired, which api.Op) (svc.Desired, bool) {
 // settings (D-11): without a choice the request is refused, never
 // guessed. The vendor unit is released: the record becomes a managed
 // one, not installed.
-func (m *Module) uninstall(c *module.Call) (any, error) {
-	p := c.Params.(*api.ServiceUninstallParams)
+func (m *Module) uninstall(c module.TypedCall[api.ServiceUninstallParams]) (any, error) {
+	p := c.Params
 	name := p.Name
 	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := stale(c, rec); err != nil {
+	if err := stale(c.Call, rec); err != nil {
 		return nil, err
 	}
 	if managedContainer(rec) {
-		return m.uninstallContainer(c, rec, p)
+		return m.uninstallContainer(c.Call, rec, p)
 	}
 	if !rec.Renders() && rec.Origin == svc.OriginAdopted {
 		return nil, fault.User(fault.Conflict, "err.detail.service.is_a_container_aircreach_install_2", map[string]string{"service": fmt.Sprint(name)}, "service %s is a container: AirCreach installed nothing on it; service delete releases it (the container stays)", name)
@@ -389,7 +389,7 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 		next.Origin = svc.OriginManaged
 		next.Spec.Runtime.Systemd.Unit.Name = svc.UnitName(name)
 	}
-	st, err := m.put(c, next, rec.Revision, event{api.EventServiceUninstalled, name, unitName}, steps, nil)
+	st, err := m.put(c.Call, next, rec.Revision, event{api.EventServiceUninstalled, name, unitName}, steps, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -403,18 +403,18 @@ func (m *Module) uninstall(c *module.Call) (any, error) {
 // backup archives the service directory (service.backup: the host agent reads
 // it as the registered run identity and publishes the archive under its
 // service backups directory).
-func (m *Module) backup(c *module.Call) (any, error) {
-	p := c.Params.(*api.ServiceBackupParams)
+func (m *Module) backup(c module.TypedCall[api.ServiceBackupParams]) (any, error) {
+	p := c.Params
 	name := p.Name
 	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := stale(c, rec); err != nil {
+	if err := stale(c.Call, rec); err != nil {
 		return nil, err
 	}
 	if d := rec.Spec.Runtime.Docker; d != nil {
-		return m.backupContainer(c, rec, p)
+		return m.backupContainer(c.Call, rec, p)
 	}
 	if len(p.Mounts) > 0 {
 		return nil, fault.User(fault.Invalid, "err.detail.service.service_systemd_service_archive_service_director", map[string]string{"service": fmt.Sprint(name)}, "service %s is a systemd service: its archive is its service directory (no mounts)", name)

@@ -30,11 +30,10 @@ func TestSnapshotDrillReportRejectsIllegalPredecessor(t *testing.T) {
 	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}}
 
 	for _, id := range []string{"s-unv", "s-fail"} {
-		_, err := m.snapshotDrillReport(&module.Call{
+		_, err := m.snapshotDrillReport(module.TypedCall[api.BackupSnapshotDrillReportParams]{Call: &module.Call{
 			Ctx:    ctx,
 			Caller: module.Caller{User: "admin"},
-			Params: &api.BackupSnapshotDrillReportParams{ID: id, Passed: true},
-		})
+		}, Params: &api.BackupSnapshotDrillReportParams{ID: id, Passed: true}})
 		if !errors.Is(err, fault.Conflict) {
 			t.Fatalf("snapshotDrillReport(%s, passed=true) err = %v, want fault.Conflict", id, err)
 		}
@@ -47,9 +46,10 @@ func TestSnapshotDrillReportRejectsIllegalPredecessor(t *testing.T) {
 	}
 
 	// Legal transition: verified_integrity -> verified_restore succeeds.
-	if _, err := m.snapshotDrillReport(&module.Call{
+	if _, err := m.snapshotDrillReport(module.TypedCall[api.BackupSnapshotDrillReportParams]{Call: &module.Call{
 		Ctx:    ctx,
 		Caller: module.Caller{User: "admin"},
+	},
 		Params: &api.BackupSnapshotDrillReportParams{ID: "s-int", Passed: true},
 	}); err != nil {
 		t.Fatalf("snapshotDrillReport(s-int, passed=true) failed: %v", err)

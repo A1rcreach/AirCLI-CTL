@@ -321,7 +321,7 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 		IDs:      ids.Random{Clock: clk},
 		Blobs:    bs,
 		Notifier: notif,
-		lcState:  stateActive,
+		sched:    schedulerState{lcState: stateActive},
 	}
 
 	tg1 := dbackup.Target{
@@ -340,7 +340,7 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 	_ = repo.InsertBackupTarget(tg2)
 
 	// 1. targetProbe on tg-1 with NO enabled bound policies -> MUST NOT emit backup.target.unreachable.
-	if _, err := m.targetProbe(&module.Call{Ctx: ctx, Params: &api.BackupIDParams{ID: "tg-1"}}); err != nil {
+	if _, err := m.targetProbe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "tg-1"}}); err != nil {
 		t.Fatalf("targetProbe unbound: %v", err)
 	}
 	for _, s := range notif.snapshot() {
@@ -361,7 +361,7 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 	_ = repo.InsertBackupPolicy(pol)
 
 	// 2. targetProbe on tg-1 with enabled bound policy -> emits backup.target.unreachable.
-	if _, err := m.targetProbe(&module.Call{Ctx: ctx, Params: &api.BackupIDParams{ID: "tg-1"}}); err != nil {
+	if _, err := m.targetProbe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "tg-1"}}); err != nil {
 		t.Fatalf("targetProbe bound: %v", err)
 	}
 	fired := false
@@ -378,9 +378,9 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 	enabledTrue := true
 	drillZero := 0
 	threshOne := 1
-	if _, err := m.policyUpdate(&module.Call{
+	if _, err := m.policyUpdate(module.TypedCall[api.BackupPolicyUpdateParams]{Call: &module.Call{
 		Ctx: ctx,
-		Params: &api.BackupPolicyUpdateParams{
+	}, Params: &api.BackupPolicyUpdateParams{
 			ID: "p-1", Name: "pol", SourceSpec: json.RawMessage(`{}`), TargetID: "tg-2",
 			ScheduleExpr: "0 2 * * *", Timezone: "UTC", MisfirePolicy: string(dbackup.MisfireSkip),
 			Retention:        json.RawMessage(`{"keep_last":2,"min_keep":1}`),
@@ -402,9 +402,9 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 	// 4. Disable tg-2 via targetUpdate -> resolves both tg-2 and bound policy p-1 alerts.
 	beforeCount := len(notif.snapshot())
 	enabledFalse := false
-	if _, err := m.targetUpdate(&module.Call{
+	if _, err := m.targetUpdate(module.TypedCall[api.BackupTargetUpdateParams]{Call: &module.Call{
 		Ctx: ctx,
-		Params: &api.BackupTargetUpdateParams{
+	}, Params: &api.BackupTargetUpdateParams{
 			ID: "tg-2", Name: "t2", Config: json.RawMessage(`{"path":"/tmp/t2"}`),
 			TransferMode: string(dbackup.TransferHubRelay), NetworkScope: string(dbackup.NetworkPublic),
 			ConditionalCreate: string(dbackup.ConditionalRequired), RetentionLock: json.RawMessage(`{"mode":"none"}`),
@@ -433,7 +433,7 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 
 	// 5. Delete tg-1 via targetDelete -> resolves tg-1 target-level alerts.
 	beforeDel := len(notif.snapshot())
-	if _, err := m.targetDelete(&module.Call{Ctx: ctx, Params: &api.BackupIDParams{ID: "tg-1"}}); err != nil {
+	if _, err := m.targetDelete(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "tg-1"}}); err != nil {
 		t.Fatalf("targetDelete tg-1: %v", err)
 	}
 	afterDel := notif.snapshot()[beforeDel:]
@@ -513,7 +513,7 @@ func TestApplyRetentionRunsInsidePolicyLease(t *testing.T) {
 		IDs:       ids.Random{Clock: clk},
 		Blobs:     bs,
 		Codec:     chainCodec{},
-		spokeWork: map[string]*spokeWorkEntry{},
+		spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}},
 	}
 	entry := &spokeWorkEntry{
 		id:             run.ID,
@@ -526,7 +526,7 @@ func TestApplyRetentionRunsInsidePolicyLease(t *testing.T) {
 		nodeID:         "node-1",
 		installationID: "inst-test",
 	}
-	m.spokeWork[entry.id] = entry
+	m.spokes.putWork(entry.id, entry)
 
 	if err := m.finalizeSpokeBackupSuccess(ctx, entry, "sha-new", "cipher-new", 128); err != nil {
 		t.Fatalf("finalizeSpokeBackupSuccess: %v", err)
@@ -553,7 +553,7 @@ func TestStartPolicyVerifyAsyncShutdownCancelsRunAndReleasesLease(t *testing.T) 
 		Store:   repo,
 		Clock:   clk,
 		IDs:     ids.Random{Clock: clk},
-		stopped: true,
+		sched: schedulerState{stopped: true},
 	}
 
 	_, err := m.startPolicyVerifyAsync(ctx, pol, tg, nil)

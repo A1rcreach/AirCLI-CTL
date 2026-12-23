@@ -652,7 +652,7 @@ func (d direct) Dispatch(ctx context.Context, caller module.Caller, id string, r
 	if err := json.Unmarshal(req.Params, &p); err != nil {
 		d.t.Fatal(err)
 	}
-	_, err := d.m.redeliverOne(&module.Call{Ctx: ctx, Caller: caller, RequestID: id, Params: &p})
+	_, err := d.m.redeliverOne(module.TypedCall[api.ServiceRedeliverParams]{Call: &module.Call{Ctx: ctx, Caller: caller, RequestID: id}, Params: &p})
 	var e *api.Error
 	if err != nil {
 		e = module.APIError(err)

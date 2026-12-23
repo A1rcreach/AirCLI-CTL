@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"fmt"
+	"reflect"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -22,12 +23,21 @@ func (m *Module) extOps() []module.OpDef {
 		if d.PlanOnly || d.Scope != api.ExtScopeService {
 			continue
 		}
-		def := module.OpDef{Op: d.Op(), Meta: auth, Effect: module.Read, Resource: m.resource, Handler: m.ext(d)}
+		def := module.OpDef{Op: d.Op(), Meta: auth, Effect: module.Read, Resource: m.resource}
 		switch {
 		case d.Write() && d.Danger == api.DangerHigh:
 			def.Effect, def.Confirm = module.Write, api.ConfirmCritical
 		case d.Write():
 			def.Effect, def.Confirm = module.Write, api.ConfirmStandard
+		}
+		switch {
+		case d.Session:
+			def = module.Typed(def, m.extSession(d))
+		case d.Runtime == string(svc.RuntimeKube) && d.Name == api.ExtKubeScale:
+			def = module.Typed(def, m.extKubeScale(d))
+		default:
+			def.Handler = m.ext(d)
+			def.ParamsType = reflect.TypeOf(d.New())
 		}
 		out = append(out, def)
 	}
@@ -73,10 +83,7 @@ func (m *Module) ext(d api.ExtDescriptor) module.Handler {
 		if string(rec.Spec.Runtime.Kind) != d.Runtime {
 			return nil, fault.User(fault.Unsupported, "err.detail.service.service_service_extension", map[string]string{"service": fmt.Sprint(name), "kind": fmt.Sprint(rec.Spec.Runtime.Kind), "extension": fmt.Sprint(d.Name), "runtime": fmt.Sprint(d.Runtime)}, "service %s is a %s service; %s is an extension of %s", name, rec.Spec.Runtime.Kind, d.Name, d.Runtime)
 		}
-		if d.Session {
-			// a session changes no spec: drift or adoption state do not hold it
-			return m.session(c, name)
-		}
+
 		if err := extError(rec, d); err != nil {
 			return nil, err
 		}
@@ -94,9 +101,7 @@ func (m *Module) ext(d api.ExtDescriptor) module.Handler {
 		if err := stale(c, rec); err != nil {
 			return nil, err
 		}
-		if p, ok := c.Params.(*api.ExtKubeScaleParams); ok && (p.Replicas < 1 || p.Replicas > svc.MaxReplicas) {
-			return nil, fault.User(fault.Invalid, "err.detail.service.replicas_1_service_stop_scales_zero", map[string]string{"value": fmt.Sprint(svc.MaxReplicas)}, "replicas must be 1 to %d (service stop scales to zero)", svc.MaxReplicas)
-		}
+
 		before, err := m.observe(c.Ctx, name, false)
 		if err != nil {
 			return nil, err
@@ -117,11 +122,70 @@ func (m *Module) ext(d api.ExtDescriptor) module.Handler {
 				ch.Bind = name
 			}
 			st, err = m.commit(c, ch, ev, name, rec.Revision, act)
-		case d.Runtime == string(svc.RuntimeKube) && d.Name == api.ExtKubeScale:
-			st, err = m.put(c, scaled(rec, c.Params.(*api.ExtKubeScaleParams).Replicas), rec.Revision, ev, nil, []api.Step{act})
+
 		default:
 			st, err = m.keep(c, rec, ev, act)
 		}
+		if err != nil {
+			return nil, err
+		}
+		after, _ := m.observe(c.Ctx, name, false)
+		return result(st, api.Result("result.service.ext_phase", "runtime", d.Name, "name", name, "phase", after.Phase)), nil
+	}
+}
+
+func (m *Module) extSession(d api.ExtDescriptor) func(module.TypedCall[api.ExecParams]) (any, error) {
+	return func(c module.TypedCall[api.ExecParams]) (any, error) {
+		name := c.Params.Name
+		rec, _, err := m.load(c.Ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if string(rec.Spec.Runtime.Kind) != d.Runtime {
+			return nil, fault.User(fault.Unsupported, "err.detail.service.service_service_extension", map[string]string{"service": fmt.Sprint(name), "kind": fmt.Sprint(rec.Spec.Runtime.Kind), "extension": fmt.Sprint(d.Name), "runtime": fmt.Sprint(d.Runtime)}, "service %s is a %s service; %s is an extension of %s", name, rec.Spec.Runtime.Kind, d.Name, d.Runtime)
+		}
+		// a session changes no spec: drift or adoption state do not hold it
+		return m.session(c.Call, name, c.Params)
+	}
+}
+
+func (m *Module) extKubeScale(d api.ExtDescriptor) func(module.TypedCall[api.ExtKubeScaleParams]) (any, error) {
+	return func(c module.TypedCall[api.ExtKubeScaleParams]) (any, error) {
+		p := c.Params
+		name := p.Name
+		rec, _, err := m.load(c.Ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if string(rec.Spec.Runtime.Kind) != d.Runtime {
+			return nil, fault.User(fault.Unsupported, "err.detail.service.service_service_extension", map[string]string{"service": fmt.Sprint(name), "kind": fmt.Sprint(rec.Spec.Runtime.Kind), "extension": fmt.Sprint(d.Name), "runtime": fmt.Sprint(d.Runtime)}, "service %s is a %s service; %s is an extension of %s", name, rec.Spec.Runtime.Kind, d.Name, d.Runtime)
+		}
+		if err := extError(rec, d); err != nil {
+			return nil, err
+		}
+		if err := stale(c.Call, rec); err != nil {
+			return nil, err
+		}
+		if p.Replicas < 1 || p.Replicas > svc.MaxReplicas {
+			return nil, fault.User(fault.Invalid, "err.detail.service.replicas_1_service_stop_scales_zero", map[string]string{"value": fmt.Sprint(svc.MaxReplicas)}, "replicas must be 1 to %d (service stop scales to zero)", svc.MaxReplicas)
+		}
+		params, err := json.Marshal(p)
+		if err != nil {
+			return nil, err
+		}
+		before, err := m.observe(c.Ctx, name, false)
+		if err != nil {
+			return nil, err
+		}
+		if sup := before.Capabilities.Ext[d.Name]; !sup.OK {
+			return nil, refuseAPI(sup.Reason, "%s of service %s: %s", d.Name, name, sup.Reason.Key)
+		}
+		act, err := step(api.IntentServiceExt, name, rec.Spec.Identity(), api.ExtStep{Runtime: d.Runtime, Name: d.Name, Params: params})
+		if err != nil {
+			return nil, err
+		}
+		ev := event{api.EventServiceExtApplied, name, d.Name}
+		st, err := m.put(c.Call, scaled(rec, p.Replicas), rec.Revision, ev, nil, []api.Step{act})
 		if err != nil {
 			return nil, err
 		}

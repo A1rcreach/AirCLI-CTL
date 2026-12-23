@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -263,6 +264,8 @@ type OpDef struct {
 	Confirm  api.Confirm
 	Resource ResourceLoader
 	Handler  Handler
+	// ParamsType, when set by Typed, records the expected *P params type for contract tests.
+	ParamsType reflect.Type
 	// Fields are the result fields this operation can crop. Empty means
 	// the handler does not crop by field.
 	Fields []string

@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
@@ -30,6 +31,203 @@ const (
 // completion. Package-level so tests can shorten it.
 var spokeWorkHardTimeout = 30 * time.Minute
 
+// schedulerState owns the Dormant/Active/Draining lifecycle, background loop
+// coordination, inflight counter, and periodic GC timestamp.
+// Never acquired while holding spokeRegistry.mu or pendingKeyStore.mu.
+type schedulerState struct {
+	mu           sync.Mutex
+	stopped      bool
+	lcState      lifecycleState
+	enabledCount int
+	inflight     int
+	loopRunning  bool
+	baseCtx      context.Context
+	baseCancel   context.CancelFunc
+	wakeCh       chan struct{}
+	loopDone     chan struct{}
+	lastGCAt     time.Time
+	inflightWG   sync.WaitGroup
+}
+
+func (s *schedulerState) start(ctx context.Context, enabledCount int, runLoop func(context.Context, chan struct{})) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopped = false
+	s.baseCtx, s.baseCancel = context.WithCancel(ctx)
+	s.enabledCount = enabledCount
+	if enabledCount > 0 {
+		s.startLoopLocked(runLoop)
+	}
+}
+
+func (s *schedulerState) stop() (context.CancelFunc, chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stopped = true
+	return s.baseCancel, s.loopDone
+}
+
+func (s *schedulerState) waitInflight() {
+	s.inflightWG.Wait()
+}
+
+func (s *schedulerState) baseContext() context.Context {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.baseCtx != nil {
+		return s.baseCtx
+	}
+	return context.Background()
+}
+
+func (s *schedulerState) activation() dbackup.ActivationState {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.lcState == stateDormant {
+		return dbackup.ActivationDormant
+	}
+	return dbackup.ActivationActive
+}
+
+func (s *schedulerState) goroutineActive() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loopRunning
+}
+
+func (s *schedulerState) inflightCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.inflight
+}
+
+func (s *schedulerState) reconcile(enabledCount int, runLoop func(context.Context, chan struct{})) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.enabledCount = enabledCount
+	if s.stopped {
+		return
+	}
+	switch {
+	case s.enabledCount > 0:
+		if !s.loopRunning {
+			if s.baseCtx == nil {
+				s.baseCtx, s.baseCancel = context.WithCancel(context.Background())
+			}
+			s.startLoopLocked(runLoop)
+		} else {
+			s.lcState = stateActive
+			s.signalWakeLocked()
+		}
+	case s.enabledCount == 0:
+		if s.loopRunning {
+			s.lcState = stateDraining
+			s.signalWakeLocked()
+		} else if s.inflight == 0 {
+			s.lcState = stateDormant
+		}
+	}
+}
+
+func (s *schedulerState) finishLoopLocked(done chan struct{}) {
+	if s.loopDone == done {
+		s.loopRunning = false
+		if s.enabledCount == 0 && s.inflight == 0 {
+			s.lcState = stateDormant
+		}
+	}
+}
+
+func (s *schedulerState) finishLoop(done chan struct{}) {
+	s.mu.Lock()
+	s.finishLoopLocked(done)
+	s.mu.Unlock()
+}
+
+func (s *schedulerState) startLoopLocked(runLoop func(context.Context, chan struct{})) {
+	if s.loopRunning || s.stopped {
+		return
+	}
+	s.lcState = stateActive
+	s.loopRunning = true
+	s.wakeCh = make(chan struct{}, 1)
+	done := make(chan struct{})
+	s.loopDone = done
+	loopCtx := s.baseCtx
+	go func() {
+		defer func() {
+			s.finishLoop(done)
+			close(done)
+		}()
+		runLoop(loopCtx, done)
+	}()
+}
+
+func (s *schedulerState) signalWakeLocked() {
+	if s.wakeCh == nil {
+		return
+	}
+	select {
+	case s.wakeCh <- struct{}{}:
+	default:
+	}
+}
+
+func (s *schedulerState) beginInflight() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped {
+		return false
+	}
+	s.inflight++
+	if s.lcState == stateDormant {
+		s.lcState = stateActive
+	}
+	s.inflightWG.Add(1)
+	return true
+}
+
+func (s *schedulerState) endInflight() {
+	s.mu.Lock()
+	s.inflight--
+	if s.enabledCount == 0 && s.inflight == 0 && !s.loopRunning {
+		s.lcState = stateDormant
+	}
+	s.signalWakeLocked()
+	s.mu.Unlock()
+	s.inflightWG.Done()
+}
+
+func (s *schedulerState) beforeTick(done chan struct{}) (stop bool, wakeCh chan struct{}) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped || (s.lcState == stateDraining && s.enabledCount == 0 && s.inflight == 0) {
+		s.finishLoopLocked(done)
+		return true, nil
+	}
+	return false, s.wakeCh
+}
+
+func (s *schedulerState) afterTick(done chan struct{}) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.stopped || (s.enabledCount == 0 && s.inflight == 0) {
+		s.finishLoopLocked(done)
+		return true
+	}
+	return false
+}
+
+func (s *schedulerState) claimGC(now time.Time, interval time.Duration) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if !s.lastGCAt.IsZero() && now.Sub(s.lastGCAt) < interval {
+		return false
+	}
+	s.lastGCAt = now
+	return true
+}
+
 // Start inspects the database with a single lightweight query. If orphan runs
 // exist from a prior crash, they are synchronously recovered to interrupted.
 // When enabled_count == 0, the module remains Dormant with zero goroutines.
@@ -53,62 +251,35 @@ func (m *Module) Start(ctx context.Context) error {
 		}
 	}
 
-	m.mu.Lock()
-	m.stopped = false
-	m.baseCtx, m.baseCancel = context.WithCancel(ctx)
-	m.enabledCount = st.EnabledCount
-	if st.EnabledCount > 0 {
-		m.startLoopLocked()
-	}
-	m.mu.Unlock()
+	m.sched.start(ctx, st.EnabledCount, m.schedulerLoop)
 	return nil
 }
 
 // Stop cancels any active scheduler goroutine and waits for it to exit.
 func (m *Module) Stop() {
-	m.mu.Lock()
-	m.stopped = true
-	cancel := m.baseCancel
-	done := m.loopDone
-	runCancels := make([]context.CancelFunc, 0, len(m.runCancels))
-	for _, rc := range m.runCancels {
-		runCancels = append(runCancels, rc)
-	}
-	m.mu.Unlock()
-
+	cancel, done := m.sched.stop()
 	if cancel != nil {
 		cancel()
 	}
-	for _, rc := range runCancels {
-		rc()
-	}
+	m.spokes.cancelAll()
 	if done != nil {
 		<-done
 	}
-	m.inflightWG.Wait()
+	m.sched.waitInflight()
 }
 
 // Activation returns the current Dormant/Active state.
 func (m *Module) Activation() dbackup.ActivationState {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.lcState == stateDormant {
-		return dbackup.ActivationDormant
-	}
-	return dbackup.ActivationActive
+	return m.sched.activation()
 }
 
 // GoroutineActive reports whether the background scheduler goroutine is running.
 func (m *Module) GoroutineActive() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.loopRunning
+	return m.sched.goroutineActive()
 }
 
 func (m *Module) inflightCount() int {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.inflight
+	return m.sched.inflightCount()
 }
 
 func (m *Module) reconcileActivation(ctx context.Context) {
@@ -120,130 +291,39 @@ func (m *Module) reconcileActivation(ctx context.Context) {
 	}); err != nil {
 		return
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	m.enabledCount = st.EnabledCount
-	if m.stopped {
-		return
-	}
-	switch {
-	case m.enabledCount > 0:
-		if !m.loopRunning {
-			if m.baseCtx == nil {
-				m.baseCtx, m.baseCancel = context.WithCancel(context.Background())
-			}
-			m.startLoopLocked()
-		} else {
-			m.lcState = stateActive
-			m.signalWakeLocked()
-		}
-	case m.enabledCount == 0:
-		if m.loopRunning {
-			m.lcState = stateDraining
-			m.signalWakeLocked()
-		} else if m.inflight == 0 {
-			m.lcState = stateDormant
-		}
-	}
-}
-
-func (m *Module) finishLoopLocked(done chan struct{}) {
-	if m.loopDone == done {
-		m.loopRunning = false
-		if m.enabledCount == 0 && m.inflight == 0 {
-			m.lcState = stateDormant
-		}
-	}
-}
-
-func (m *Module) startLoopLocked() {
-	if m.loopRunning || m.stopped {
-		return
-	}
-	m.lcState = stateActive
-	m.loopRunning = true
-	m.wakeCh = make(chan struct{}, 1)
-	done := make(chan struct{})
-	m.loopDone = done
-	loopCtx := m.baseCtx
-	go func() {
-		defer func() {
-			m.mu.Lock()
-			m.finishLoopLocked(done)
-			m.mu.Unlock()
-			close(done)
-		}()
-		m.schedulerLoop(loopCtx, done)
-	}()
-}
-
-func (m *Module) signalWakeLocked() {
-	if m.wakeCh == nil {
-		return
-	}
-	select {
-	case m.wakeCh <- struct{}{}:
-	default:
-	}
+	m.sched.reconcile(st.EnabledCount, m.schedulerLoop)
 }
 
 func (m *Module) trackInflightStart(runID string, cancel context.CancelFunc) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.stopped {
+	if !m.sched.beginInflight() {
 		return false
 	}
-	m.inflight++
-	if m.lcState == stateDormant {
-		m.lcState = stateActive
-	}
-	if m.runCancels == nil {
-		m.runCancels = map[string]context.CancelFunc{}
-	}
-	m.runCancels[runID] = cancel
-	m.inflightWG.Add(1)
+	m.spokes.registerCancel(runID, cancel)
 	return true
 }
 
 func (m *Module) trackInflightEnd(runID string) {
-	m.mu.Lock()
-	delete(m.runCancels, runID)
-	m.inflight--
-	if m.enabledCount == 0 && m.inflight == 0 && !m.loopRunning {
-		m.lcState = stateDormant
-	}
-	m.signalWakeLocked()
-	m.mu.Unlock()
-	m.inflightWG.Done()
+	m.spokes.deleteCancel(runID)
+	m.sched.endInflight()
 }
 
 func (m *Module) schedulerLoop(ctx context.Context, done chan struct{}) {
 	for {
-		m.mu.Lock()
-		if m.stopped || (m.lcState == stateDraining && m.enabledCount == 0 && m.inflight == 0) {
-			m.finishLoopLocked(done)
-			m.mu.Unlock()
+		stop, wakeCh := m.sched.beforeTick(done)
+		if stop {
 			return
 		}
-		wakeCh := m.wakeCh
-		m.mu.Unlock()
 
 		nextWake, err := m.tickScheduled(ctx)
 		if err != nil && ctx.Err() != nil {
-			m.mu.Lock()
-			m.finishLoopLocked(done)
-			m.mu.Unlock()
+			m.sched.finishLoop(done)
 			return
 		}
 
 		// Re-check draining after tick under the same lock that clears loopRunning.
-		m.mu.Lock()
-		if m.stopped || (m.enabledCount == 0 && m.inflight == 0) {
-			m.finishLoopLocked(done)
-			m.mu.Unlock()
+		if m.sched.afterTick(done) {
 			return
 		}
-		m.mu.Unlock()
 
 		wait := maxSleepSegment
 		if !nextWake.IsZero() {
@@ -259,9 +339,7 @@ func (m *Module) schedulerLoop(ctx context.Context, done chan struct{}) {
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			m.mu.Lock()
-			m.finishLoopLocked(done)
-			m.mu.Unlock()
+			m.sched.finishLoop(done)
 			return
 		case <-wakeCh:
 			timer.Stop()
@@ -412,12 +490,7 @@ func (m *Module) tickScheduled(ctx context.Context) (time.Time, error) {
 	m.checkRestoreDrills(ctx, policies, targets)
 
 	// 4. Periodic GC of expired incomplete uploads, stale temp dirs, and anchor-pruned tombstones.
-	m.mu.Lock()
-	runGCNow := m.lastGCAt.IsZero() || now.Sub(m.lastGCAt) >= gcInterval
-	if runGCNow {
-		m.lastGCAt = now
-	}
-	m.mu.Unlock()
+	runGCNow := m.sched.claimGC(now, gcInterval)
 	if runGCNow {
 		m.runGC(ctx)
 	}

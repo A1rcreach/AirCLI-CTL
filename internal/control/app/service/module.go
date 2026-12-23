@@ -130,43 +130,43 @@ func (m *Module) Ops() []module.OpDef {
 	r, w := module.Read, module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return append([]module.OpDef{
-		{Op: api.OpServiceCreate, Meta: auth, Effect: w, Confirm: standard, Resource: m.createResource, Handler: m.create},
-		{Op: api.OpServiceRedeliver, Meta: internal, Effect: w, Confirm: standard, Resource: m.redeliverResource, Handler: m.redeliverOne},
-		{Op: api.OpServiceDiscoverySync, Meta: internal, Effect: w, Confirm: standard, Resource: one, Handler: m.syncDiscovered},
-		{Op: api.OpServiceUpdate, Meta: auth, Effect: w, Confirm: standard, Resource: m.updateResource, Handler: m.update},
-		{Op: api.OpServiceDesiredStateSet, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.setDesired},
-		{Op: api.OpServiceDelete, Meta: auth, Effect: w, Confirm: critical, Resource: one, Handler: m.delete},
-		{Op: api.OpServiceInstall, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.install},
-		{Op: api.OpServiceStart, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceStart)},
-		{Op: api.OpServiceStop, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceStop)},
-		{Op: api.OpServiceRestart, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceRestart)},
-		{Op: api.OpServiceReload, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceReload)},
-		{Op: api.OpServiceEnable, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceEnable)},
-		{Op: api.OpServiceDisable, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.lifecycle(api.OpServiceDisable)},
-		{Op: api.OpServiceUninstall, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.uninstall},
-		{Op: api.OpServiceBackup, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.backup},
-		{Op: api.OpServiceList, Meta: auth, Effect: r, Resource: none, Handler: m.list, Items: m.serviceItems()},
-		{Op: api.OpServiceShow, Meta: auth, Effect: r, Resource: one, Handler: m.show, Fields: []string{"id", "info", "spec", "monitor", "plain", "grants", "artifact_digest", "stale", "expected"}},
-		{Op: api.OpServiceExport, Meta: auth, Effect: r, Resource: one, Handler: m.export},
-		{Op: api.OpServiceStatus, Meta: auth, Effect: r, Resource: one, Handler: m.status},
-		{Op: api.OpServiceLogs, Meta: auth, Effect: r, Resource: one, Handler: m.logs},
-		{Op: api.OpServiceStats, Meta: auth, Effect: r, Resource: one, Handler: m.stats},
-		{Op: api.OpServiceCandidates, Meta: explicit, Effect: r, Resource: none, Handler: m.candidates, Items: m.candidateItems()},
-		{Op: api.OpServiceBuiltinList, Meta: auth, Effect: r, Resource: none, Handler: m.builtinList},
-		{Op: api.OpServiceUnit, Meta: auth, Effect: r, Resource: one, Handler: m.unit},
-		{Op: api.OpServiceAdopt, Meta: explicit, Effect: w, Confirm: critical, Resource: one, Handler: m.adopt},
-		{Op: api.OpServiceRegister, Meta: explicit, Effect: w, Confirm: standard, Resource: one, Handler: m.register},
-		{Op: api.OpServiceRunAsGrant, Meta: explicit, Effect: w, Confirm: critical, Resource: one, Handler: m.grantRunAs},
-		{Op: api.OpServiceRunAsRevoke, Meta: explicit, Effect: w, Confirm: critical, Resource: one, Handler: m.revoke(svc.GrantRunAs)},
-		{Op: api.OpServiceSandboxGrant, Meta: explicit, Effect: w, Confirm: critical, Resource: one, Handler: m.grantSandbox},
-		{Op: api.OpServiceSandboxRevoke, Meta: explicit, Effect: w, Confirm: critical, Resource: one, Handler: m.revoke(svc.GrantSandbox)},
-		{Op: api.OpSystemStatus, Meta: auth, Effect: r, Resource: none, Handler: m.statusAll, Items: m.statusItems()},
-		{Op: api.OpServiceRestore, Meta: auth, Effect: w, Confirm: critical, Resource: one, Handler: m.restore},
-		{Op: api.OpServiceTemplateList, Meta: auth, Effect: r, Resource: none, Handler: m.templateList},
-		{Op: api.OpServiceComposeHistory, Meta: auth, Effect: r, Resource: one, Handler: m.composeHistory},
-		{Op: api.OpServiceComposeShow, Meta: auth, Effect: r, Resource: one, Handler: m.composeShow},
-		{Op: api.OpServiceComposeImport, Meta: auth, Effect: w, Confirm: standard, Resource: one, Handler: m.composeImport},
-		{Op: api.OpServiceComposeSet, Meta: auth, Effect: w, Confirm: critical, Resource: one, Handler: m.composeSet},
+		module.Typed(module.OpDef{Op: api.OpServiceCreate, Meta: auth, Effect: w, Confirm: standard, Resource: module.TypedResourceLoader(m.createResource)}, m.create),
+		module.Typed(module.OpDef{Op: api.OpServiceRedeliver, Meta: internal, Effect: w, Confirm: standard, Resource: module.TypedResourceLoader(m.redeliverResource)}, m.redeliverOne),
+		module.Typed(module.OpDef{Op: api.OpServiceDiscoverySync, Meta: internal, Effect: w, Confirm: standard, Resource: one}, m.syncDiscovered),
+		module.Typed(module.OpDef{Op: api.OpServiceUpdate, Meta: auth, Effect: w, Confirm: standard, Resource: module.TypedResourceLoader(m.updateResource)}, m.update),
+		module.Typed(module.OpDef{Op: api.OpServiceDesiredStateSet, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.setDesired),
+		module.Typed(module.OpDef{Op: api.OpServiceDelete, Meta: auth, Effect: w, Confirm: critical, Resource: one}, m.delete),
+		module.Typed(module.OpDef{Op: api.OpServiceInstall, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.install),
+		module.Typed(module.OpDef{Op: api.OpServiceStart, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceStart)),
+		module.Typed(module.OpDef{Op: api.OpServiceStop, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceStop)),
+		module.Typed(module.OpDef{Op: api.OpServiceRestart, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceRestart)),
+		module.Typed(module.OpDef{Op: api.OpServiceReload, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceReload)),
+		module.Typed(module.OpDef{Op: api.OpServiceEnable, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceEnable)),
+		module.Typed(module.OpDef{Op: api.OpServiceDisable, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceDisable)),
+		module.Typed(module.OpDef{Op: api.OpServiceUninstall, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.uninstall),
+		module.Typed(module.OpDef{Op: api.OpServiceBackup, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.backup),
+		module.Typed(module.OpDef{Op: api.OpServiceList, Meta: auth, Effect: r, Resource: none, Items: m.serviceItems()}, m.list),
+		module.Typed(module.OpDef{Op: api.OpServiceShow, Meta: auth, Effect: r, Resource: one, Fields: []string{"id", "info", "spec", "monitor", "plain", "grants", "artifact_digest", "stale", "expected"}}, m.show),
+		module.Typed(module.OpDef{Op: api.OpServiceExport, Meta: auth, Effect: r, Resource: one}, m.export),
+		module.Typed(module.OpDef{Op: api.OpServiceStatus, Meta: auth, Effect: r, Resource: one}, m.status),
+		module.Typed(module.OpDef{Op: api.OpServiceLogs, Meta: auth, Effect: r, Resource: one}, m.logs),
+		module.Typed(module.OpDef{Op: api.OpServiceStats, Meta: auth, Effect: r, Resource: one}, m.stats),
+		module.Typed(module.OpDef{Op: api.OpServiceCandidates, Meta: explicit, Effect: r, Resource: none, Items: m.candidateItems()}, m.candidates),
+		module.Typed(module.OpDef{Op: api.OpServiceBuiltinList, Meta: auth, Effect: r, Resource: none}, m.builtinList),
+		module.Typed(module.OpDef{Op: api.OpServiceUnit, Meta: auth, Effect: r, Resource: one}, m.unit),
+		module.Typed(module.OpDef{Op: api.OpServiceAdopt, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.adopt),
+		module.Typed(module.OpDef{Op: api.OpServiceRegister, Meta: explicit, Effect: w, Confirm: standard, Resource: one}, m.register),
+		module.Typed(module.OpDef{Op: api.OpServiceRunAsGrant, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.grantRunAs),
+		module.Typed(module.OpDef{Op: api.OpServiceRunAsRevoke, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.revoke(svc.GrantRunAs)),
+		module.Typed(module.OpDef{Op: api.OpServiceSandboxGrant, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.grantSandbox),
+		module.Typed(module.OpDef{Op: api.OpServiceSandboxRevoke, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.revoke(svc.GrantSandbox)),
+		module.Typed(module.OpDef{Op: api.OpSystemStatus, Meta: auth, Effect: r, Resource: none, Items: m.statusItems()}, m.statusAll),
+		module.Typed(module.OpDef{Op: api.OpServiceRestore, Meta: auth, Effect: w, Confirm: critical, Resource: one}, m.restore),
+		module.Typed(module.OpDef{Op: api.OpServiceTemplateList, Meta: auth, Effect: r, Resource: none}, m.templateList),
+		module.Typed(module.OpDef{Op: api.OpServiceComposeHistory, Meta: auth, Effect: r, Resource: one}, m.composeHistory),
+		module.Typed(module.OpDef{Op: api.OpServiceComposeShow, Meta: auth, Effect: r, Resource: one}, m.composeShow),
+		module.Typed(module.OpDef{Op: api.OpServiceComposeImport, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.composeImport),
+		module.Typed(module.OpDef{Op: api.OpServiceComposeSet, Meta: auth, Effect: w, Confirm: critical, Resource: one}, m.composeSet),
 	}, m.extOps()...)
 }
 
@@ -330,8 +330,7 @@ func (m *Module) resource(ctx context.Context, _ module.Caller, params any) (mod
 // createResource adds the facts the proposed contract would have. Policy sees
 // both existing and proposed AttrSets in one Decide: allow must satisfy both,
 // deny matching either rejects the request.
-func (m *Module) createResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
-	p := params.(*api.ServiceCreateParams)
+func (m *Module) createResource(ctx context.Context, _ module.Caller, p *api.ServiceCreateParams) (module.Resource, error) {
 	r, existing, err := m.factsWithRecord(ctx, p.Name)
 	if err != nil {
 		return r, err
@@ -358,8 +357,7 @@ func (m *Module) createResource(ctx context.Context, _ module.Caller, params any
 // carried over: the policy sees whether the result is still plain). Policy
 // sees both existing and proposed AttrSets in one Decide: allow must satisfy
 // both, deny matching either rejects the request.
-func (m *Module) updateResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
-	p := params.(*api.ServiceUpdateParams)
+func (m *Module) updateResource(ctx context.Context, _ module.Caller, p *api.ServiceUpdateParams) (module.Resource, error) {
 	r, existing, err := m.factsWithRecord(ctx, p.Spec.Name)
 	if err != nil || existing == nil {
 		return r, err
@@ -433,8 +431,8 @@ func (m *Module) publish(ctx context.Context, kind, subject, data string) {
 func reserved(name string) bool { return name == "airctl" || strings.HasPrefix(name, "airctl-") }
 
 // redeliverResource loads the facts of the service a re-delivery is about.
-func (m *Module) redeliverResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
-	return m.facts(ctx, params.(*api.ServiceRedeliverParams).Service)
+func (m *Module) redeliverResource(ctx context.Context, _ module.Caller, p *api.ServiceRedeliverParams) (module.Resource, error) {
+	return m.facts(ctx, p.Service)
 }
 
 // Notifier stores a notification once per dedupe key (control/app/notify).

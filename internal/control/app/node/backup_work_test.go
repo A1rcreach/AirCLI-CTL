@@ -83,6 +83,23 @@ func (fakeSpokeCodec) DecodeServiceStream(r io.Reader, w io.Writer, _ []byte) (p
 	}
 	return port.ServiceDecodeResult{}, nil
 }
+func (f fakeSpokeCodec) DecodeServiceToTempFile(r io.Reader, key []byte, dir string) (string, error) {
+	tmp, err := os.CreateTemp(dir, "acbk-plain-*.tar")
+	if err != nil {
+		return "", err
+	}
+	path := tmp.Name()
+	if _, err := f.DecodeServiceStream(r, tmp, key); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(path)
+		return "", err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", err
+	}
+	return path, nil
+}
 func (fakeSpokeCodec) InspectHeader(io.Reader) (port.ACBKHeader, string, error) {
 	return port.ACBKHeader{}, "", errors.New("unused")
 }
@@ -342,6 +359,21 @@ func TestSpokeRestoreRejectsTamperedBeforeHostWrite(t *testing.T) {
 type partialFailBackupCodec struct {
 	fakeSpokeCodec
 	err error
+}
+
+func (c partialFailBackupCodec) DecodeServiceToTempFile(r io.Reader, key []byte, dir string) (string, error) {
+	tmp, err := os.CreateTemp(dir, "acbk-plain-*.tar")
+	if err != nil {
+		return "", err
+	}
+	path := tmp.Name()
+	_, derr := c.DecodeServiceStream(r, tmp, key)
+	_ = tmp.Close()
+	if derr != nil {
+		_ = os.Remove(path)
+		return "", derr
+	}
+	return path, nil
 }
 
 func (c partialFailBackupCodec) DecodeServiceStream(r io.Reader, w io.Writer, _ []byte) (port.ServiceDecodeResult, error) {

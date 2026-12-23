@@ -180,8 +180,8 @@ func (m *Module) adoptDocker(c *module.Call, p *api.ServiceAdoptParams, ref api.
 	return res, nil
 }
 
-func (m *Module) create(c *module.Call) (any, error) {
-	p := c.Params.(*api.ServiceCreateParams)
+func (m *Module) create(c module.TypedCall[api.ServiceCreateParams]) (any, error) {
+	p := c.Params
 	s, err := specFromAPI(p.ServiceSpec)
 	if err != nil {
 		return nil, err
@@ -198,7 +198,7 @@ func (m *Module) create(c *module.Call) (any, error) {
 	if err := checkSpec(s, svc.OriginManaged, nil, ops); err != nil {
 		return nil, err
 	}
-	if serviceExists(c) {
+	if serviceExists(c.Call) {
 		return nil, fault.User(fault.Conflict, "err.detail.service.already_exists_use_service_updat", map[string]string{"service": fmt.Sprint(s.Name)}, "service %s already exists; use service update to change its contract", s.Name)
 	}
 	// An existing unit of the same name is only acceptable to a caller
@@ -218,7 +218,7 @@ func (m *Module) create(c *module.Call) (any, error) {
 	}
 	target = cmp.Or(target, s.Name)
 	rec := svc.Record{Spec: s, Monitor: monitorFromAPI(p.Monitor, on), Origin: svc.OriginManaged}
-	st, err := m.put(c, rec, 0, event{api.EventServiceCreated, s.Name, target}, nil, nil)
+	st, err := m.put(c.Call, rec, 0, event{api.EventServiceCreated, s.Name, target}, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -228,8 +228,8 @@ func (m *Module) create(c *module.Call) (any, error) {
 // update replaces the contract of an existing service (compare-and-swap
 // on the revision). Name, kind, backend and unit are fixed. An installed
 // service keeps running its installed artifact until the next install.
-func (m *Module) update(c *module.Call) (any, error) {
-	p := c.Params.(*api.ServiceUpdateParams)
+func (m *Module) update(c module.TypedCall[api.ServiceUpdateParams]) (any, error) {
+	p := c.Params
 	s, err := specFromAPI(p.Spec)
 	if err != nil {
 		return nil, err
@@ -238,7 +238,7 @@ func (m *Module) update(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := stale(c, rec); err != nil {
+	if err := stale(c.Call, rec); err != nil {
 		return nil, err
 	}
 	if p.Revision != 0 && p.Revision != rec.Revision {
@@ -276,7 +276,7 @@ func (m *Module) update(c *module.Call) (any, error) {
 		next.Monitor = monitorFromAPI(*p.Monitor, on)
 		next.Monitor.Anchors = anchors
 	}
-	st, err := m.put(c, next, rec.Revision, event{api.EventServiceUpdated, s.Name, ""}, nil, nil)
+	st, err := m.put(c.Call, next, rec.Revision, event{api.EventServiceUpdated, s.Name, ""}, nil, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -298,19 +298,19 @@ func (m *Module) update(c *module.Call) (any, error) {
 	return result(st, text), nil
 }
 
-func (m *Module) delete(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) delete(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
 	}
-	if err := stale(c, rec); err != nil {
+	if err := stale(c.Call, rec); err != nil {
 		return nil, err
 	}
 	if rec.Installed {
 		return nil, fault.User(fault.Conflict, "err.detail.service.is_installed_uninstall_it_first", map[string]string{"service": fmt.Sprint(name)}, "service %s is installed; uninstall it first", name)
 	}
-	st, err := m.commit(c, change{Delete: name, Expect: rec.Revision}, event{api.EventServiceDeleted, name, ""}, name, rec.Revision, forgetStep(name))
+	st, err := m.commit(c.Call, change{Delete: name, Expect: rec.Revision}, event{api.EventServiceDeleted, name, ""}, name, rec.Revision, forgetStep(name))
 	if err != nil {
 		return nil, err
 	}
@@ -320,13 +320,13 @@ func (m *Module) delete(c *module.Call) (any, error) {
 // setDesired replaces the desired runtime state the loop converges to. It
 // changes no artifact and runs nothing; reconcile's next pass (triggered
 // by the service.desired event) reports or corrects the difference.
-func (m *Module) setDesired(c *module.Call) (any, error) {
-	p := c.Params.(*api.ServiceSetDesiredParams)
+func (m *Module) setDesired(c module.TypedCall[api.ServiceSetDesiredParams]) (any, error) {
+	p := c.Params
 	rec, apps, err := m.load(c.Ctx, p.Name)
 	if err != nil {
 		return nil, err
 	}
-	if err := stale(c, rec); err != nil {
+	if err := stale(c.Call, rec); err != nil {
 		return nil, err
 	}
 	d := svc.Desired{State: p.Desired.State, Enabled: p.Desired.Enabled, Policy: p.Desired.Policy}
@@ -342,21 +342,21 @@ func (m *Module) setDesired(c *module.Call) (any, error) {
 	}
 	next := rec
 	next.Spec.Desired = d
-	st, err := m.put(c, next, rec.Revision, event{api.EventServiceDesiredStateChanged, rec.Name(), d.State + " policy=" + d.Policy}, nil, nil)
+	st, err := m.put(c.Call, next, rec.Revision, event{api.EventServiceDesiredStateChanged, rec.Name(), d.State + " policy=" + d.Policy}, nil, nil)
 	if err != nil {
 		return nil, err
 	}
 	return result(st, api.Result("result.service.desired", "name", rec.Name())), nil
 }
 
-func (m *Module) register(c *module.Call) (any, error) {
-	p := c.Params.(*api.ServiceRegisterParams)
+func (m *Module) register(c module.TypedCall[api.ServiceRegisterParams]) (any, error) {
+	p := c.Params
 	if p.Note != "" {
 		if err := validate.Text(p.Note, "note", 300); err != nil {
 			return nil, err
 		}
 	}
-	if serviceExists(c) {
+	if serviceExists(c.Call) {
 		return nil, fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "service", "name": fmt.Sprint(p.Name)}, "service %s already exists", p.Name)
 	}
 	h, err := m.layout(c.Ctx)
@@ -408,7 +408,7 @@ func (m *Module) register(c *module.Call) (any, error) {
 		return nil, err
 	}
 	rec := svc.Record{Spec: s, Monitor: mon, Origin: svc.OriginRegistered, Note: p.Note}
-	st, err := m.put(c, rec, 0, event{api.EventServiceRegistered, p.Name, strings.Join(mon.Paths, ",")}, nil, nil)
+	st, err := m.put(c.Call, rec, 0, event{api.EventServiceRegistered, p.Name, strings.Join(mon.Paths, ",")}, nil, nil)
 	if errors.Is(err, fault.Conflict) {
 		return nil, fault.User(fault.Conflict, "err.detail.node.exists", map[string]string{"kind": "service", "name": fmt.Sprint(p.Name)}, "service %s already exists", p.Name)
 	}
@@ -422,19 +422,19 @@ func (m *Module) register(c *module.Call) (any, error) {
 // container or workload), or hands a live process over to one (source process). A dry run answers the contract the adoption records and
 // its preview digest; the real run must carry that digest (nothing
 // changed since it was shown).
-func (m *Module) adopt(c *module.Call) (any, error) {
-	p := c.Params.(*api.ServiceAdoptParams)
+func (m *Module) adopt(c module.TypedCall[api.ServiceAdoptParams]) (any, error) {
+	p := c.Params
 	switch p.Source {
 	case "unit":
-		return m.adoptUnit(c, p)
+		return m.adoptUnit(c.Call, p)
 	case "container":
-		return m.adoptContainer(c, p)
+		return m.adoptContainer(c.Call, p)
 	case "compose":
-		return m.adoptProject(c, p)
+		return m.adoptProject(c.Call, p)
 	case "workload":
-		return m.adoptWorkload(c, p)
+		return m.adoptWorkload(c.Call, p)
 	case "process":
-		return m.adoptProcess(c, p)
+		return m.adoptProcess(c.Call, p)
 	}
 	return nil, fault.User(fault.Invalid, "err.detail.service.invalid_adoption_source_unit_container_c", map[string]string{"source": fmt.Sprint(p.Source)}, "invalid adoption source %q (unit|container|compose|workload|process)", p.Source)
 }

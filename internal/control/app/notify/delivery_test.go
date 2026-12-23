@@ -375,8 +375,8 @@ func TestChannelCRUDWriteOnlySecretAndRateLimitedTest(t *testing.T) {
 		Senders: map[dn.ChannelKind]port.ChannelSender{dn.ChannelWebhook: snd},
 	}
 
-	raw, err := m.channelCreate(&module.Call{
-		Ctx: context.Background(),
+	raw, err := m.channelCreate(module.TypedCall[api.NotifyChannelCreateParams]{
+		Call: &module.Call{Ctx: context.Background()},
 		Params: &api.NotifyChannelCreateParams{
 			Name:          "ops-hook",
 			Kind:          "webhook",
@@ -393,8 +393,8 @@ func TestChannelCRUDWriteOnlySecretAndRateLimitedTest(t *testing.T) {
 	}
 
 	// Update with empty SigningSecret must preserve the existing sealed secret.
-	rawUpd, err := m.channelUpdate(&module.Call{
-		Ctx: context.Background(),
+	rawUpd, err := m.channelUpdate(module.TypedCall[api.NotifyChannelUpdateParams]{
+		Call: &module.Call{Ctx: context.Background()},
 		Params: &api.NotifyChannelUpdateParams{
 			ID:   info.ID,
 			Name: "ops-hook-renamed",
@@ -409,12 +409,12 @@ func TestChannelCRUDWriteOnlySecretAndRateLimitedTest(t *testing.T) {
 
 	// Test endpoint works up to burst (3) and then rate-limits the 4th immediate call.
 	for i := range 3 {
-		res, err := m.channelTest(&module.Call{Ctx: context.Background(), Params: &api.NotifyChannelIDParams{ID: info.ID}})
+		res, err := m.channelTest(module.TypedCall[api.NotifyChannelIDParams]{Call: &module.Call{Ctx: context.Background()}, Params: &api.NotifyChannelIDParams{ID: info.ID}})
 		if err != nil || !res.(api.NotifyChannelTestResult).OK {
 			t.Fatalf("test %d failed: res=%+v err=%v", i, res, err)
 		}
 	}
-	if _, err := m.channelTest(&module.Call{Ctx: context.Background(), Params: &api.NotifyChannelIDParams{ID: info.ID}}); err == nil {
+	if _, err := m.channelTest(module.TypedCall[api.NotifyChannelIDParams]{Call: &module.Call{Ctx: context.Background()}, Params: &api.NotifyChannelIDParams{ID: info.ID}}); err == nil {
 		t.Fatalf("expected 4th immediate test call to be rate limited")
 	}
 }

@@ -26,6 +26,128 @@ var (
 	_ port.ServiceBackupRunner = (*Module)(nil)
 )
 
+
+// spokeRegistry owns active Spoke work entries and per-run cancel functions.
+// Never acquired while holding schedulerState.mu or pendingKeyStore.mu.
+type spokeRegistry struct {
+	mu         sync.Mutex
+	work       map[string]*spokeWorkEntry
+	runCancels map[string]context.CancelFunc
+}
+
+func (r *spokeRegistry) registerCancel(runID string, cancel context.CancelFunc) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.runCancels == nil {
+		r.runCancels = map[string]context.CancelFunc{}
+	}
+	r.runCancels[runID] = cancel
+}
+
+func (r *spokeRegistry) deleteCancel(runID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.runCancels, runID)
+}
+
+func (r *spokeRegistry) cancelRun(runID string) {
+	r.mu.Lock()
+	cancel := r.runCancels[runID]
+	r.mu.Unlock()
+	if cancel != nil {
+		cancel()
+	}
+}
+
+func (r *spokeRegistry) cancelAll() {
+	r.mu.Lock()
+	cancels := make([]context.CancelFunc, 0, len(r.runCancels))
+	for _, rc := range r.runCancels {
+		cancels = append(cancels, rc)
+	}
+	r.mu.Unlock()
+	for _, rc := range cancels {
+		rc()
+	}
+}
+
+func (r *spokeRegistry) putWork(id string, e *spokeWorkEntry) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.work == nil {
+		r.work = map[string]*spokeWorkEntry{}
+	}
+	r.work[id] = e
+}
+
+func (r *spokeRegistry) getWork(id string) (*spokeWorkEntry, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.work[id]
+	return e, ok
+}
+
+func (r *spokeRegistry) takeWork(id string) (*spokeWorkEntry, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.work[id]
+	if ok {
+		delete(r.work, id)
+	}
+	return e, ok
+}
+
+func (r *spokeRegistry) takeWorkIfKind(id string, kind dn.WorkKind) (*spokeWorkEntry, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e, ok := r.work[id]
+	if ok && e.kind == kind {
+		delete(r.work, id)
+		return e, true
+	}
+	return nil, false
+}
+
+func (r *spokeRegistry) deleteWork(id string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	delete(r.work, id)
+}
+
+func (r *spokeRegistry) resetDispatch(nodeID string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, e := range r.work {
+		if e.nodeID == nodeID && !e.granted {
+			e.dispatched = false
+		}
+	}
+}
+
+func (r *spokeRegistry) markGranted(e *spokeWorkEntry) (int, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	e.grantCount++
+	e.granted = true
+	return e.grantCount, e.grantCount > 1
+}
+
+func (r *spokeRegistry) pendingWork(nodeID string, encode func(*spokeWorkEntry) (port.BackupWorkItem, bool)) []port.BackupWorkItem {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []port.BackupWorkItem
+	for _, e := range r.work {
+		if e.nodeID != nodeID || e.dispatched || e.ctx.Err() != nil {
+			continue
+		}
+		if item, ok := encode(e); ok {
+			e.dispatched = true
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
 type spokeWorkEntry struct {
 	id                 string // runID or restoreID
 	kind               dn.WorkKind
@@ -132,12 +254,7 @@ func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy,
 		return dbackup.Run{}, err
 	}
 
-	m.mu.Lock()
-	parent := m.baseCtx
-	if parent == nil {
-		parent = context.Background()
-	}
-	m.mu.Unlock()
+	parent := m.sched.baseContext()
 
 	runCtx, cancel := context.WithCancel(parent)
 	if !m.trackInflightStart(runID, cancel) {
@@ -174,12 +291,7 @@ func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy,
 		doneCh:             make(chan error, 1),
 	}
 
-	m.mu.Lock()
-	if m.spokeWork == nil {
-		m.spokeWork = map[string]*spokeWorkEntry{}
-	}
-	m.spokeWork[runID] = entry
-	m.mu.Unlock()
+	m.spokes.putWork(runID, entry)
 
 	// Lease renewal, hard-timeout, and cancellation monitor for this Spoke run.
 	go func() {
@@ -214,12 +326,7 @@ func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy,
 }
 
 func (m *Module) cancelSpokeWorkEntry(runID string) {
-	m.mu.Lock()
-	entry, ok := m.spokeWork[runID]
-	if ok {
-		delete(m.spokeWork, runID)
-	}
-	m.mu.Unlock()
+	entry, ok := m.spokes.takeWork(runID)
 	if !ok {
 		return
 	}
@@ -235,12 +342,7 @@ func (m *Module) cancelSpokeWorkEntry(runID string) {
 
 // failSpokeWorkTimeout marks a silent Spoke run as failed, releases its lease, and finishes waiters.
 func (m *Module) failSpokeWorkTimeout(runID, code, detail string) {
-	m.mu.Lock()
-	entry, ok := m.spokeWork[runID]
-	if ok {
-		delete(m.spokeWork, runID)
-	}
-	m.mu.Unlock()
+	entry, ok := m.spokes.takeWork(runID)
 	if !ok {
 		return
 	}
@@ -267,25 +369,16 @@ func (m *Module) failSpokeWorkTimeout(runID, code, detail string) {
 // ResetSpokeDispatch implements port.BackupNodeBridge: after a session rebuild,
 // unfinished work that was listed but never granted can be offered again.
 func (m *Module) ResetSpokeDispatch(nodeID string) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, e := range m.spokeWork {
-		if e.nodeID == nodeID && !e.granted {
-			e.dispatched = false
-		}
-	}
+	m.spokes.resetDispatch(nodeID)
 }
 
 // PendingBackupWork returns active backup/restore work items awaiting dispatch to nodeID.
 func (m *Module) PendingBackupWork(_ context.Context, nodeID string) ([]port.BackupWorkItem, error) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
+	m.spokes.mu.Lock()
+	defer m.spokes.mu.Unlock()
 	var out []port.BackupWorkItem
-	for _, e := range m.spokeWork {
-		if e.nodeID != nodeID || e.dispatched {
-			continue
-		}
-		if e.ctx.Err() != nil {
+	for _, e := range m.spokes.work {
+		if e.nodeID != nodeID || e.dispatched || e.ctx.Err() != nil {
 			continue
 		}
 		switch e.kind {
@@ -343,9 +436,7 @@ func (m *Module) PendingBackupWork(_ context.Context, nodeID string) ([]port.Bac
 // returns run-scoped credentials. For transfer_mode == "hub_relay", external
 // target credentials are NEVER opened or returned.
 func (m *Module) HandleBackupGrant(ctx context.Context, nodeID, runID, kind string) (port.BackupGrant, error) {
-	m.mu.Lock()
-	entry, ok := m.spokeWork[runID]
-	m.mu.Unlock()
+	entry, ok := m.spokes.getWork(runID)
 	if !ok {
 		return port.BackupGrant{}, fault.New(fault.NotFound, "backup work %q not active", runID)
 	}
@@ -404,17 +495,13 @@ func (m *Module) HandleBackupGrant(ctx context.Context, nodeID, runID, kind stri
 		}
 	}
 
-	m.mu.Lock()
-	entry.grantCount++
-	regrant := entry.grantCount > 1
-	entry.granted = true
-	m.mu.Unlock()
+	grantCount, regrant := m.spokes.markGranted(entry)
 	if regrant {
 		slog.Warn("backup grant re-issued",
 			"run_id", entry.id,
 			"node_id", nodeID,
 			"kind", kind,
-			"grant_count", entry.grantCount,
+			"grant_count", grantCount,
 		)
 	}
 
@@ -435,9 +522,7 @@ func (m *Module) HandleBackupGrant(ctx context.Context, nodeID, runID, kind stri
 // HandleBackupReport processes phase transitions and completion reports from a
 // Spoke via node.session.backup.report.
 func (m *Module) HandleBackupReport(ctx context.Context, nodeID string, rep port.BackupNodeReport) error {
-	m.mu.Lock()
-	entry, ok := m.spokeWork[rep.RunID]
-	m.mu.Unlock()
+	entry, ok := m.spokes.getWork(rep.RunID)
 	if !ok {
 		return fault.New(fault.NotFound, "backup work %q not active", rep.RunID)
 	}
@@ -597,9 +682,7 @@ func (m *Module) completeHubRelayBackup(ctx context.Context, entry *spokeWorkEnt
 }
 
 func (m *Module) finalizeSpokeBackupSuccess(ctx context.Context, entry *spokeWorkEntry, manifestSHA, cipherSHA string, cipherBytes int64) error {
-	m.mu.Lock()
-	delete(m.spokeWork, entry.id)
-	m.mu.Unlock()
+	m.spokes.deleteWork(entry.id)
 
 	fin := m.Clock.Now().Unix()
 	snap := dbackup.Snapshot{
@@ -783,9 +866,7 @@ func (m *Module) abandonSpokeBackupCommit(entry *spokeWorkEntry, cause error) {
 }
 
 func (m *Module) finalizeSpokeBackupFailure(ctx context.Context, entry *spokeWorkEntry, phase, errCode, errDetail string) error {
-	m.mu.Lock()
-	delete(m.spokeWork, entry.id)
-	m.mu.Unlock()
+	m.spokes.deleteWork(entry.id)
 
 	fin := m.Clock.Now().Unix()
 	st := dbackup.RunFailed
@@ -818,9 +899,7 @@ func (m *Module) finalizeSpokeBackupFailure(ctx context.Context, entry *spokeWor
 }
 
 func (m *Module) handleSpokeRestoreReport(entry *spokeWorkEntry, rep port.BackupNodeReport) error {
-	m.mu.Lock()
-	delete(m.spokeWork, entry.id)
-	m.mu.Unlock()
+	m.spokes.deleteWork(entry.id)
 
 	if rep.Phase == "succeeded" {
 		entry.finish(nil)
@@ -919,12 +998,7 @@ func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName 
 		cancel:         cancel,
 		doneCh:         make(chan error, 1),
 	}
-	m.mu.Lock()
-	if m.spokeWork == nil {
-		m.spokeWork = map[string]*spokeWorkEntry{}
-	}
-	m.spokeWork[restoreID] = entry
-	m.mu.Unlock()
+	m.spokes.putWork(restoreID, entry)
 
 	go func() {
 		hard := time.NewTimer(spokeWorkHardTimeout)
@@ -933,12 +1007,7 @@ func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName 
 		case <-entry.ctx.Done():
 			return
 		case <-hard.C:
-			m.mu.Lock()
-			cur, ok := m.spokeWork[restoreID]
-			if ok {
-				delete(m.spokeWork, restoreID)
-			}
-			m.mu.Unlock()
+			cur, ok := m.spokes.takeWork(restoreID)
 			if ok {
 				cur.cancel()
 				cur.finish(fault.New(fault.ServiceFailed, "spoke_timeout: spoke restore exceeded hard timeout"))
@@ -1018,9 +1087,7 @@ func (m *Module) RunServiceBackup(ctx context.Context, req port.ServiceBackupReq
 	if err != nil {
 		return port.ServiceBackupResult{}, err
 	}
-	m.mu.Lock()
-	entry := m.spokeWork[run.ID]
-	m.mu.Unlock()
+	entry, _ := m.spokes.getWork(run.ID)
 	if entry == nil {
 		return port.ServiceBackupResult{}, fault.New(fault.Internal, "spoke backup run %q disappeared", run.ID)
 	}
@@ -1287,14 +1354,7 @@ func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreR
 		case <-ctx.Done():
 			// Cancel exactly this restore; a concurrent restore of the same
 			// snapshot must stay untouched.
-			m.mu.Lock()
-			e, ok := m.spokeWork[restoreID]
-			if ok && e.kind == dn.WorkBackupRestore {
-				delete(m.spokeWork, restoreID)
-			} else {
-				ok = false
-			}
-			m.mu.Unlock()
+			e, ok := m.spokes.takeWorkIfKind(restoreID, dn.WorkBackupRestore)
 			if ok {
 				e.cancel()
 				e.finish(ctx.Err())
@@ -1334,7 +1394,7 @@ func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreR
 		return port.ServiceRestoreResult{}, err
 	}
 	// Decrypt + AEAD-verify into a restricted temp file BEFORE touching live data.
-	plainPath, err := decryptServiceACBKToTemp(m.Codec, rc, targetKey, tmpDir)
+	plainPath, err := m.Codec.DecodeServiceToTempFile(rc, targetKey, tmpDir)
 	if err != nil {
 		return port.ServiceRestoreResult{}, fault.New(fault.SafetyCheck, "acbk decrypt failed: %v", err)
 	}
@@ -1361,9 +1421,6 @@ func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreR
 	}, nil
 }
 
-// decryptServiceACBKToTemp streams ACBK ciphertext through the codec into a
-// 0600 temp file. The file is only returned after full AEAD verification succeeds;
-// on any decode failure the temp file is removed and live data is untouched.
 // hubTempDir returns the directory that gcLocalTempDir sweeps for stale Hub
 // staging residuals: the Hub snapshotter's temp dir when wired, otherwise the
 // system temp dir (which is also the production snapshotter's own fallback).
@@ -1379,30 +1436,3 @@ func (m *Module) hubTempDir() (string, error) {
 	return "", fault.New(fault.Internal, "hub backup temp directory is not configured")
 }
 
-func decryptServiceACBKToTemp(codec port.BackupCodec, r io.Reader, targetKey []byte, tempDir string) (string, error) {
-	if err := os.MkdirAll(tempDir, 0o700); err != nil {
-		return "", err
-	}
-	tmp, err := os.CreateTemp(tempDir, "acbk-plain-*.tar")
-	if err != nil {
-		return "", err
-	}
-	path := tmp.Name()
-	cleanup := func() {
-		_ = tmp.Close()
-		_ = os.Remove(path)
-	}
-	if err := tmp.Chmod(0o600); err != nil {
-		cleanup()
-		return "", err
-	}
-	_, derr := codec.DecodeServiceStream(r, tmp, targetKey)
-	if cerr := tmp.Close(); derr == nil && cerr != nil {
-		derr = cerr
-	}
-	if derr != nil {
-		_ = os.Remove(path)
-		return "", derr
-	}
-	return path, nil
-}

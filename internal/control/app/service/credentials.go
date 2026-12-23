@@ -129,8 +129,8 @@ func (m *Module) failed(ctx context.Context, r port.Redelivery, err error) {
 // secret's current version in one plan, or, with nothing to do (not
 // installed, registered, no longer referencing the secret, no longer
 // granted, already current), only loses the entry.
-func (m *Module) redeliverOne(c *module.Call) (any, error) {
-	p := c.Params.(*api.ServiceRedeliverParams)
+func (m *Module) redeliverOne(c module.TypedCall[api.ServiceRedeliverParams]) (any, error) {
+	p := c.Params
 	var rows []port.Redelivery
 	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		var err error
@@ -154,13 +154,13 @@ func (m *Module) redeliverOne(c *module.Call) (any, error) {
 	}
 	ri := slices.IndexFunc(recs, func(x svc.Record) bool { return x.Name() == r.Service })
 	if ri < 0 {
-		return m.drop(c, r)
+		return m.drop(c.Call, r)
 	}
 	rec := recs[ri]
 	if !rec.Installed || rec.Origin == svc.OriginRegistered || !references(rec.Spec, r.Secret) || granted(rec, apps[rec.Name()], ops) != nil {
-		return m.drop(c, r)
+		return m.drop(c.Call, r)
 	}
-	return m.redeliver(c, rec, r)
+	return m.redeliver(c.Call, rec, r)
 }
 
 // drop answers a re-delivery with nothing to do: its entry goes.

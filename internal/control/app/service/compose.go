@@ -32,9 +32,9 @@ func versionInfo(v port.ComposeVersion) api.ComposeVersionInfo {
 }
 
 // composeHistory lists the recorded versions (service.compose.history).
-func (m *Module) composeHistory(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
-	if _, err := m.composeService(c, name); err != nil {
+func (m *Module) composeHistory(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
+	if _, err := m.composeService(c.Call, name); err != nil {
 		return nil, err
 	}
 	out := api.ComposeHistoryResult{Versions: []api.ComposeVersionInfo{}}
@@ -49,9 +49,9 @@ func (m *Module) composeHistory(c *module.Call) (any, error) {
 }
 
 // composeShow reads one version with its text (service.compose.show).
-func (m *Module) composeShow(c *module.Call) (any, error) {
-	p := c.Params.(*api.ComposeShowParams)
-	if _, err := m.composeService(c, p.Name); err != nil {
+func (m *Module) composeShow(c module.TypedCall[api.ComposeShowParams]) (any, error) {
+	p := c.Params
+	if _, err := m.composeService(c.Call, p.Name); err != nil {
 		return nil, err
 	}
 	if p.Version < 0 {
@@ -81,12 +81,12 @@ func newest(vs []port.ComposeVersion) map[string]port.ComposeVersion {
 // (compose.files): a new version for each file whose text differs from
 // its newest one. A registered (external) project may be imported too:
 // nothing on the machine changes (service.compose.import).
-func (m *Module) composeImport(c *module.Call) (any, error) {
-	p := c.Params.(*api.ComposeImportParams)
+func (m *Module) composeImport(c module.TypedCall[api.ComposeImportParams]) (any, error) {
+	p := c.Params
 	if err := validate.Text(p.Note, "note", 300); p.Note != "" && err != nil {
 		return nil, err
 	}
-	if _, err := m.composeService(c, p.Name); err != nil {
+	if _, err := m.composeService(c.Call, p.Name); err != nil {
 		return nil, err
 	}
 	params, _ := json.Marshal(api.ExtServiceParams{Name: p.Name})
@@ -128,22 +128,22 @@ func (m *Module) composeImport(c *module.Call) (any, error) {
 // compose.write, reversible) and records it as a new version once the
 // plan committed; the newest version of the file must be the one the
 // caller saw. A registered project is read-only (service.compose.set).
-func (m *Module) composeSet(c *module.Call) (any, error) {
-	p := c.Params.(*api.ComposeSetParams)
+func (m *Module) composeSet(c module.TypedCall[api.ComposeSetParams]) (any, error) {
+	p := c.Params
 	if err := validate.Text(p.Note, "note", 300); p.Note != "" && err != nil {
 		return nil, err
 	}
 	if len(p.Text) == 0 || len(p.Text) > api.ComposeMaxFile || !utf8.ValidString(p.Text) {
 		return nil, fault.User(fault.Invalid, "err.detail.docker.compose_file_1_byte_bytes_utf", map[string]string{"value": fmt.Sprint(api.ComposeMaxFile)}, "a compose file is 1 byte to %d bytes of UTF-8 text", api.ComposeMaxFile)
 	}
-	rec, err := m.composeService(c, p.Name)
+	rec, err := m.composeService(c.Call, p.Name)
 	if err != nil {
 		return nil, err
 	}
 	if rec.Origin != svc.OriginAdopted {
 		return nil, fault.User(fault.Conflict, "err.detail.service.service_external_compose_project_registered_read", map[string]string{"service": fmt.Sprint(p.Name)}, "service %s is an external compose project (registered): read-only; adopt it to write its file", p.Name)
 	}
-	if err := stale(c, rec); err != nil {
+	if err := stale(c.Call, rec); err != nil {
 		return nil, err
 	}
 	var cur port.ComposeVersion
@@ -181,7 +181,7 @@ func (m *Module) composeSet(c *module.Call) (any, error) {
 	}
 	v := port.ComposeVersion{Service: p.Name, Path: p.Path, Text: p.Text, SHA256: sum, Size: len(p.Text), Source: api.ComposeSourceSet,
 		Author: c.Caller.User, Note: p.Note, CreatedAt: m.Env.Clock.Now().Unix()}
-	st, err := m.commit(c, change{Compose: &v}, event{api.EventServiceExtApplied, p.Name, api.ExtDockerComposeWrite}, p.Name, rec.Revision, reg, write)
+	st, err := m.commit(c.Call, change{Compose: &v}, event{api.EventServiceExtApplied, p.Name, api.ExtDockerComposeWrite}, p.Name, rec.Revision, reg, write)
 	if err != nil {
 		return nil, err
 	}

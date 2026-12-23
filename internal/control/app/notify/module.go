@@ -153,38 +153,38 @@ func (m *Module) Ops() []module.OpDef {
 	ownMeta := api.OpMeta{Mode: api.ModeAuthorized, OwnerRelation: true}
 	authMeta := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpNotifyList, Meta: selfMeta, Effect: module.Read, Resource: self, Handler: m.list},
-		{Op: api.OpNotifyCount, Meta: selfMeta, Effect: module.Read, Resource: self, Handler: m.count},
-		{Op: api.OpNotifyRead, Meta: ownMeta, Effect: module.SelfService, Resource: self, Handler: m.mark(true)},
-		{Op: api.OpNotifyUnread, Meta: ownMeta, Effect: module.SelfService, Resource: self, Handler: m.mark(false)},
-		{Op: api.OpNotifyReadAll, Meta: ownMeta, Effect: module.SelfService, Resource: self, Handler: m.markAll},
-		{Op: api.OpNotifyChannelCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.channelCreate},
-		{Op: api.OpNotifyChannelList, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.channelList},
-		{Op: api.OpNotifyChannelGet, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.channelGet},
-		{Op: api.OpNotifyChannelUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.channelUpdate},
-		{Op: api.OpNotifyChannelDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes, Handler: m.channelDelete},
-		{Op: api.OpNotifyChannelTest, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.channelTest},
-		{Op: api.OpNotifyPipelineStatus, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.pipelineStatus},
-		{Op: api.OpNotifyRouteCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.routeCreate},
-		{Op: api.OpNotifyRouteList, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.routeList},
-		{Op: api.OpNotifyRouteGet, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.routeGet},
-		{Op: api.OpNotifyRouteUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.routeUpdate},
-		{Op: api.OpNotifyRouteDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes, Handler: m.routeDelete},
-		{Op: api.OpNotifyRoutePreview, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.routePreview},
-		{Op: api.OpNotifySilenceCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.silenceCreate},
-		{Op: api.OpNotifySilenceList, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.silenceList},
-		{Op: api.OpNotifySilenceGet, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.silenceGet},
-		{Op: api.OpNotifySilenceUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.silenceUpdate},
-		{Op: api.OpNotifySilenceDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes, Handler: m.silenceDelete},
-		{Op: api.OpNotifyInhibitCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.inhibitCreate},
-		{Op: api.OpNotifyInhibitList, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.inhibitList},
-		{Op: api.OpNotifyInhibitGet, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.inhibitGet},
-		{Op: api.OpNotifyInhibitUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.inhibitUpdate},
-		{Op: api.OpNotifyInhibitDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes, Handler: m.inhibitDelete},
-		{Op: api.OpNotifyDeliveryList, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.deliveryList},
-		{Op: api.OpNotifyDeliveryGet, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.deliveryGet},
-		{Op: api.OpNotifyDeliveryReplay, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.deliveryReplay},
-		{Op: api.OpNotifyDeliveryDiscard, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.deliveryDiscard},
+		module.Typed(module.OpDef{Op: api.OpNotifyList, Meta: selfMeta, Effect: module.Read, Resource: self}, m.list),
+		module.Typed(module.OpDef{Op: api.OpNotifyCount, Meta: selfMeta, Effect: module.Read, Resource: self}, m.count),
+		module.Typed(module.OpDef{Op: api.OpNotifyRead, Meta: ownMeta, Effect: module.SelfService, Resource: self}, m.mark(true)),
+		module.Typed(module.OpDef{Op: api.OpNotifyUnread, Meta: ownMeta, Effect: module.SelfService, Resource: self}, m.mark(false)),
+		module.Typed(module.OpDef{Op: api.OpNotifyReadAll, Meta: ownMeta, Effect: module.SelfService, Resource: self}, m.markAll),
+		module.Typed(module.OpDef{Op: api.OpNotifyChannelCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.channelCreate),
+		module.Typed(module.OpDef{Op: api.OpNotifyChannelList, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.channelList),
+		module.Typed(module.OpDef{Op: api.OpNotifyChannelGet, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.channelGet),
+		module.Typed(module.OpDef{Op: api.OpNotifyChannelUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.channelUpdate),
+		module.Typed(module.OpDef{Op: api.OpNotifyChannelDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes}, m.channelDelete),
+		module.Typed(module.OpDef{Op: api.OpNotifyChannelTest, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.channelTest),
+		module.Typed(module.OpDef{Op: api.OpNotifyPipelineStatus, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.pipelineStatus),
+		module.Typed(module.OpDef{Op: api.OpNotifyRouteCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.routeCreate),
+		module.Typed(module.OpDef{Op: api.OpNotifyRouteList, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.routeList),
+		module.Typed(module.OpDef{Op: api.OpNotifyRouteGet, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.routeGet),
+		module.Typed(module.OpDef{Op: api.OpNotifyRouteUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.routeUpdate),
+		module.Typed(module.OpDef{Op: api.OpNotifyRouteDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes}, m.routeDelete),
+		module.Typed(module.OpDef{Op: api.OpNotifyRoutePreview, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.routePreview),
+		module.Typed(module.OpDef{Op: api.OpNotifySilenceCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.silenceCreate),
+		module.Typed(module.OpDef{Op: api.OpNotifySilenceList, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.silenceList),
+		module.Typed(module.OpDef{Op: api.OpNotifySilenceGet, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.silenceGet),
+		module.Typed(module.OpDef{Op: api.OpNotifySilenceUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.silenceUpdate),
+		module.Typed(module.OpDef{Op: api.OpNotifySilenceDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes}, m.silenceDelete),
+		module.Typed(module.OpDef{Op: api.OpNotifyInhibitCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.inhibitCreate),
+		module.Typed(module.OpDef{Op: api.OpNotifyInhibitList, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.inhibitList),
+		module.Typed(module.OpDef{Op: api.OpNotifyInhibitGet, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.inhibitGet),
+		module.Typed(module.OpDef{Op: api.OpNotifyInhibitUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.inhibitUpdate),
+		module.Typed(module.OpDef{Op: api.OpNotifyInhibitDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes}, m.inhibitDelete),
+		module.Typed(module.OpDef{Op: api.OpNotifyDeliveryList, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.deliveryList),
+		module.Typed(module.OpDef{Op: api.OpNotifyDeliveryGet, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.deliveryGet),
+		module.Typed(module.OpDef{Op: api.OpNotifyDeliveryReplay, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.deliveryReplay),
+		module.Typed(module.OpDef{Op: api.OpNotifyDeliveryDiscard, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.deliveryDiscard),
 	}
 }
 
@@ -394,8 +394,8 @@ func audience(a dn.Audience) string {
 	return string(a.Kind) + ":" + a.Value
 }
 
-func (m *Module) list(c *module.Call) (any, error) {
-	p := c.Params.(*api.NotifyListParams)
+func (m *Module) list(c module.TypedCall[api.NotifyListParams]) (any, error) {
+	p := c.Params
 	f := port.NotifyFilter{UnreadOnly: p.UnreadOnly, Topic: p.Topic, Severity: p.Severity, BeforeID: p.BeforeID, Limit: p.Limit}
 	switch {
 	case f.Limit == 0:
@@ -410,7 +410,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 		return nil, fault.User(fault.Invalid, "err.detail.notify.bad_topic", nil, "bad topic")
 	}
 	res := api.NotifyListResult{Notifications: []api.NotificationInfo{}}
-	r := m.reader(c)
+	r := m.reader(c.Call)
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		vs, err := tx.ListNotifications(r, f)
 		for _, v := range vs {
@@ -423,9 +423,9 @@ func (m *Module) list(c *module.Call) (any, error) {
 	return res, err
 }
 
-func (m *Module) count(c *module.Call) (any, error) {
+func (m *Module) count(c module.TypedCall[api.Empty]) (any, error) {
 	var res api.NotifyCountResult
-	r := m.reader(c)
+	r := m.reader(c.Call)
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		var err error
 		res.Total, res.Unread, err = tx.CountNotifications(r)
@@ -434,14 +434,14 @@ func (m *Module) count(c *module.Call) (any, error) {
 	return res, err
 }
 
-func (m *Module) mark(read bool) module.Handler {
-	return func(c *module.Call) (any, error) {
-		p := c.Params.(*api.NotifyIDsParams)
+func (m *Module) mark(read bool) func(module.TypedCall[api.NotifyIDsParams]) (any, error) {
+	return func(c module.TypedCall[api.NotifyIDsParams]) (any, error) {
+		p := c.Params
 		if len(p.IDs) == 0 || len(p.IDs) > 500 {
 			return nil, fault.User(fault.Invalid, "err.detail.notify.give_1_500_notification_ids", nil, "give 1..500 notification ids")
 		}
 		var res api.NotifyMarkResult
-		r := m.reader(c)
+		r := m.reader(c.Call)
 		err := m.Store.Write(c.Ctx, func(tx Repo) error {
 			var err error
 			if read {
@@ -455,9 +455,9 @@ func (m *Module) mark(read bool) module.Handler {
 	}
 }
 
-func (m *Module) markAll(c *module.Call) (any, error) {
+func (m *Module) markAll(c module.TypedCall[api.Empty]) (any, error) {
 	var res api.NotifyMarkResult
-	r := m.reader(c)
+	r := m.reader(c.Call)
 	err := m.Store.Write(c.Ctx, func(tx Repo) error {
 		var err error
 		res.Changed, err = tx.MarkAllRead(r, m.Env.Now().Unix())

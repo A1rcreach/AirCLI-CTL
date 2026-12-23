@@ -166,8 +166,8 @@ func sameObject(rec svc.Record, s *svc.Spec) error {
 
 // export renders a managed container as a docker run command and a
 // compose service, for reading: airctl runs neither.
-func (m *Module) export(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) export(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	rec, _, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err

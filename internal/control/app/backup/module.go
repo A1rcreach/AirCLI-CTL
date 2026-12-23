@@ -10,7 +10,6 @@ import (
 	"errors"
 	"encoding/json"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -30,16 +29,6 @@ const (
 	maxPendingKeys = 16
 )
 
-type pendingRecoveryKey struct {
-	id          string
-	pub         []byte
-	fingerprint string
-	confirmCode string
-	isRotate    bool
-	createdBy   string
-	createdAt   int64
-}
-
 // Module is the control-plane backup module.
 type Module struct {
 	Store       port.UnitOfWork[port.BackupRepo]
@@ -58,23 +47,16 @@ type Module struct {
 	Notifier    module.Notifier
 	Audit       Auditor
 
-	mu                    sync.Mutex
-	lastGCAt              time.Time
 	retentionBlockedTotal atomic.Int64
 	gcAbortedTotal        atomic.Int64
-	stopped               bool
-	lcState               lifecycleState
-	enabledCount          int
-	inflight              int
-	loopRunning           bool
-	baseCtx               context.Context
-	baseCancel            context.CancelFunc
-	wakeCh                chan struct{}
-	loopDone              chan struct{}
-	inflightWG            sync.WaitGroup
-	runCancels            map[string]context.CancelFunc
-	pendingKeys           map[string]pendingRecoveryKey
-	spokeWork             map[string]*spokeWorkEntry
+
+	// Orthogonal concurrency domains (never nested across domains):
+	//   sched   -> lifecycle state, scheduler loop, inflight WG, GC cadence
+	//   spokes  -> active Spoke work entries and per-run cancel functions
+	//   pending -> in-flight recovery key ceremony cache
+	sched   schedulerState
+	spokes  spokeRegistry
+	pending pendingKeyStore
 }
 
 var _ module.Module = (*Module)(nil)
@@ -104,44 +86,44 @@ func (m *Module) Ops() []module.OpDef {
 	authMeta := api.OpMeta{Mode: api.ModeAuthorized}
 	sysRes := module.Kind(module.System)
 	return []module.OpDef{
-		{Op: api.OpBackupStatus, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.status},
-		{Op: api.OpBackupTargetList, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.targetList},
-		{Op: api.OpBackupTargetShow, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.targetShow},
-		{Op: api.OpBackupTargetCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.targetCreate},
-		{Op: api.OpBackupTargetUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.targetUpdate},
-		{Op: api.OpBackupTargetDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes, Handler: m.targetDelete},
-		{Op: api.OpBackupTargetProbe, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.targetProbe},
+		module.Typed(module.OpDef{Op: api.OpBackupStatus, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.status),
+		module.Typed(module.OpDef{Op: api.OpBackupTargetList, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.targetList),
+		module.Typed(module.OpDef{Op: api.OpBackupTargetShow, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.targetShow),
+		module.Typed(module.OpDef{Op: api.OpBackupTargetCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.targetCreate),
+		module.Typed(module.OpDef{Op: api.OpBackupTargetUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.targetUpdate),
+		module.Typed(module.OpDef{Op: api.OpBackupTargetDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes}, m.targetDelete),
+		module.Typed(module.OpDef{Op: api.OpBackupTargetProbe, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.targetProbe),
 
-		{Op: api.OpBackupRecoveryKeyStatus, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.recoveryKeyStatus},
-		{Op: api.OpBackupRecoveryKeyInit, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.recoveryKeyInit},
-		{Op: api.OpBackupRecoveryKeyConfirm, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.recoveryKeyConfirm},
-		{Op: api.OpBackupRecoveryKeyRotate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes, Handler: m.recoveryKeyRotate},
+		module.Typed(module.OpDef{Op: api.OpBackupRecoveryKeyStatus, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.recoveryKeyStatus),
+		module.Typed(module.OpDef{Op: api.OpBackupRecoveryKeyInit, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.recoveryKeyInit),
+		module.Typed(module.OpDef{Op: api.OpBackupRecoveryKeyConfirm, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.recoveryKeyConfirm),
+		module.Typed(module.OpDef{Op: api.OpBackupRecoveryKeyRotate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes}, m.recoveryKeyRotate),
 
-		{Op: api.OpBackupPolicyList, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.policyList},
-		{Op: api.OpBackupPolicyShow, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.policyShow},
-		{Op: api.OpBackupPolicyCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.policyCreate},
-		{Op: api.OpBackupPolicyUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.policyUpdate},
-		{Op: api.OpBackupPolicyEnable, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.policyEnable},
-		{Op: api.OpBackupPolicyDisable, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.policyDisable},
-		{Op: api.OpBackupPolicyDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes, Handler: m.policyDelete},
-		{Op: api.OpBackupPolicyPreview, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.policyPreview},
+		module.Typed(module.OpDef{Op: api.OpBackupPolicyList, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.policyList),
+		module.Typed(module.OpDef{Op: api.OpBackupPolicyShow, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.policyShow),
+		module.Typed(module.OpDef{Op: api.OpBackupPolicyCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.policyCreate),
+		module.Typed(module.OpDef{Op: api.OpBackupPolicyUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.policyUpdate),
+		module.Typed(module.OpDef{Op: api.OpBackupPolicyEnable, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.policyEnable),
+		module.Typed(module.OpDef{Op: api.OpBackupPolicyDisable, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.policyDisable),
+		module.Typed(module.OpDef{Op: api.OpBackupPolicyDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes}, m.policyDelete),
+		module.Typed(module.OpDef{Op: api.OpBackupPolicyPreview, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.policyPreview),
 
-		{Op: api.OpBackupRunStart, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.runStart},
-		{Op: api.OpBackupRunCancel, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.runCancel},
-		{Op: api.OpBackupRunList, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.runList},
-		{Op: api.OpBackupRunShow, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.runShow},
+		module.Typed(module.OpDef{Op: api.OpBackupRunStart, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.runStart),
+		module.Typed(module.OpDef{Op: api.OpBackupRunCancel, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.runCancel),
+		module.Typed(module.OpDef{Op: api.OpBackupRunList, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.runList),
+		module.Typed(module.OpDef{Op: api.OpBackupRunShow, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.runShow),
 
-		{Op: api.OpBackupSnapshotList, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.snapshotList},
-		{Op: api.OpBackupSnapshotShow, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.snapshotShow},
-		{Op: api.OpBackupSnapshotVerify, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.snapshotVerify},
-		{Op: api.OpBackupSnapshotPin, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.snapshotPin},
-		{Op: api.OpBackupSnapshotUnpin, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.snapshotUnpin},
-		{Op: api.OpBackupSnapshotDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes, Handler: m.snapshotDelete},
-		{Op: api.OpBackupSnapshotDrillReport, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.snapshotDrillReport},
+		module.Typed(module.OpDef{Op: api.OpBackupSnapshotList, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.snapshotList),
+		module.Typed(module.OpDef{Op: api.OpBackupSnapshotShow, Meta: authMeta, Effect: module.Read, Resource: sysRes}, m.snapshotShow),
+		module.Typed(module.OpDef{Op: api.OpBackupSnapshotVerify, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.snapshotVerify),
+		module.Typed(module.OpDef{Op: api.OpBackupSnapshotPin, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.snapshotPin),
+		module.Typed(module.OpDef{Op: api.OpBackupSnapshotUnpin, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.snapshotUnpin),
+		module.Typed(module.OpDef{Op: api.OpBackupSnapshotDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes}, m.snapshotDelete),
+		module.Typed(module.OpDef{Op: api.OpBackupSnapshotDrillReport, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes}, m.snapshotDrillReport),
 	}
 }
 
-func (m *Module) status(c *module.Call) (any, error) {
+func (m *Module) status(c module.TypedCall[api.Empty]) (any, error) {
 	ctx := c.Ctx
 	var (
 		st        dbackup.StartupState
@@ -237,7 +219,7 @@ func (m *Module) status(c *module.Call) (any, error) {
 	return res, nil
 }
 
-func (m *Module) targetList(c *module.Call) (any, error) {
+func (m *Module) targetList(c module.TypedCall[api.Empty]) (any, error) {
 	ctx := c.Ctx
 	var list []dbackup.Target
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
@@ -254,9 +236,9 @@ func (m *Module) targetList(c *module.Call) (any, error) {
 	return api.BackupTargetListResult{Targets: out}, nil
 }
 
-func (m *Module) targetShow(c *module.Call) (any, error) {
+func (m *Module) targetShow(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupIDParams)
+	p := c.Params
 	var tg dbackup.Target
 	var ok bool
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
@@ -272,9 +254,9 @@ func (m *Module) targetShow(c *module.Call) (any, error) {
 	return targetToAPI(tg), nil
 }
 
-func (m *Module) targetCreate(c *module.Call) (any, error) {
+func (m *Module) targetCreate(c module.TypedCall[api.BackupTargetCreateParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupTargetCreateParams)
+	p := c.Params
 	now := m.Clock.Now().Unix()
 	id := m.IDs.New()
 	var nodeID *string
@@ -351,9 +333,9 @@ func (m *Module) targetCreate(c *module.Call) (any, error) {
 	return targetToAPI(tg), nil
 }
 
-func (m *Module) targetUpdate(c *module.Call) (any, error) {
+func (m *Module) targetUpdate(c module.TypedCall[api.BackupTargetUpdateParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupTargetUpdateParams)
+	p := c.Params
 	if p.SecretAction != string(dbackup.SecretKeep) && p.SecretAction != string(dbackup.SecretReplace) {
 		return nil, fault.New(fault.Invalid, "secret_action must be 'keep' or 'replace'")
 	}
@@ -475,9 +457,9 @@ func (m *Module) targetUpdate(c *module.Call) (any, error) {
 	return targetToAPI(updated), nil
 }
 
-func (m *Module) targetDelete(c *module.Call) (any, error) {
+func (m *Module) targetDelete(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupIDParams)
+	p := c.Params
 	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
 		return r.DeleteBackupTarget(p.ID)
 	}); err != nil {
@@ -489,9 +471,9 @@ func (m *Module) targetDelete(c *module.Call) (any, error) {
 }
 
 // targetProbe is a pure synchronous RPC that NEVER wakes or activates the scheduler.
-func (m *Module) targetProbe(c *module.Call) (any, error) {
+func (m *Module) targetProbe(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupIDParams)
+	p := c.Params
 	var tg dbackup.Target
 	var ok bool
 	var bound []dbackup.Policy
@@ -571,7 +553,7 @@ func (m *Module) targetProbe(c *module.Call) (any, error) {
 	}, nil
 }
 
-func (m *Module) recoveryKeyStatus(c *module.Call) (any, error) {
+func (m *Module) recoveryKeyStatus(c module.TypedCall[api.Empty]) (any, error) {
 	ctx := c.Ctx
 	var keys []dbackup.RecoveryKey
 	counts := map[string]int{}
@@ -613,18 +595,18 @@ func (m *Module) recoveryKeyStatus(c *module.Call) (any, error) {
 	return api.BackupRecoveryKeyStatusResult{Active: active, Keys: out}, nil
 }
 
-func (m *Module) recoveryKeyInit(c *module.Call) (any, error) {
+func (m *Module) recoveryKeyInit(c module.TypedCall[api.BackupRecoveryKeyInitParams]) (any, error) {
 	ctx := c.Ctx
 	return m.startRecoveryCeremony(ctx, c, false)
 }
 
-func (m *Module) recoveryKeyRotate(c *module.Call) (any, error) {
+func (m *Module) recoveryKeyRotate(c module.TypedCall[api.BackupRecoveryKeyInitParams]) (any, error) {
 	ctx := c.Ctx
 	return m.startRecoveryCeremony(ctx, c, true)
 }
 
-func (m *Module) startRecoveryCeremony(ctx context.Context, c *module.Call, isRotate bool) (any, error) {
-	p := c.Params.(*api.BackupRecoveryKeyInitParams)
+func (m *Module) startRecoveryCeremony(ctx context.Context, c module.TypedCall[api.BackupRecoveryKeyInitParams], isRotate bool) (any, error) {
+	p := c.Params
 	var active dbackup.RecoveryKey
 	var hasActive bool
 	var prevSnaps int
@@ -687,12 +669,7 @@ func (m *Module) startRecoveryCeremony(ctx context.Context, c *module.Call, isRo
 	pendingID := m.IDs.New()
 	confirmCode := fp[len(fp)-8:]
 	nowUnix := m.Clock.Now().Unix()
-	m.mu.Lock()
-	if m.pendingKeys == nil {
-		m.pendingKeys = map[string]pendingRecoveryKey{}
-	}
-	m.prunePendingKeysLocked(nowUnix, true)
-	m.pendingKeys[pendingID] = pendingRecoveryKey{
+	m.pending.put(pendingID, pendingRecoveryKey{
 		id:          m.IDs.New(),
 		pub:         pub,
 		fingerprint: fp,
@@ -700,8 +677,7 @@ func (m *Module) startRecoveryCeremony(ctx context.Context, c *module.Call, isRo
 		isRotate:    isRotate,
 		createdBy:   c.Caller.User,
 		createdAt:   nowUnix,
-	}
-	m.mu.Unlock()
+	}, nowUnix)
 
 	res := api.BackupRecoveryKeyInitResult{
 		PendingID:     pendingID,
@@ -716,38 +692,10 @@ func (m *Module) startRecoveryCeremony(ctx context.Context, c *module.Call, isRo
 	return res, nil
 }
 
-func (m *Module) prunePendingKeysLocked(nowUnix int64, makeRoom bool) {
-	ttlSec := int64(pendingKeyTTL.Seconds())
-	for k, v := range m.pendingKeys {
-		if nowUnix-v.createdAt > ttlSec {
-			delete(m.pendingKeys, k)
-		}
-	}
-	if !makeRoom {
-		return
-	}
-	for len(m.pendingKeys) >= maxPendingKeys {
-		var oldestKey string
-		var oldestTS int64
-		first := true
-		for k, v := range m.pendingKeys {
-			if first || v.createdAt < oldestTS {
-				oldestKey = k
-				oldestTS = v.createdAt
-				first = false
-			}
-		}
-		delete(m.pendingKeys, oldestKey)
-	}
-}
-
-func (m *Module) recoveryKeyConfirm(c *module.Call) (any, error) {
+func (m *Module) recoveryKeyConfirm(c module.TypedCall[api.BackupRecoveryKeyConfirmParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupRecoveryKeyConfirmParams)
-	m.mu.Lock()
-	m.prunePendingKeysLocked(m.Clock.Now().Unix(), false)
-	pend, ok := m.pendingKeys[p.PendingID]
-	m.mu.Unlock()
+	p := c.Params
+	pend, ok := m.pending.get(p.PendingID, m.Clock.Now().Unix())
 	if !ok {
 		return nil, fault.New(fault.NotFound, "pending recovery key ceremony %q not found", p.PendingID)
 	}
@@ -775,9 +723,7 @@ func (m *Module) recoveryKeyConfirm(c *module.Call) (any, error) {
 		return nil, err
 	}
 
-	m.mu.Lock()
-	delete(m.pendingKeys, p.PendingID)
-	m.mu.Unlock()
+	m.pending.delete(p.PendingID)
 
 	return api.BackupRecoveryKeyInfo{
 		ID:          rk.ID,
@@ -788,7 +734,7 @@ func (m *Module) recoveryKeyConfirm(c *module.Call) (any, error) {
 	}, nil
 }
 
-func (m *Module) policyList(c *module.Call) (any, error) {
+func (m *Module) policyList(c module.TypedCall[api.Empty]) (any, error) {
 	ctx := c.Ctx
 	var list []dbackup.Policy
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
@@ -805,9 +751,9 @@ func (m *Module) policyList(c *module.Call) (any, error) {
 	return api.BackupPolicyListResult{Policies: out}, nil
 }
 
-func (m *Module) policyShow(c *module.Call) (any, error) {
+func (m *Module) policyShow(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupIDParams)
+	p := c.Params
 	var pol dbackup.Policy
 	var ok bool
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
@@ -823,9 +769,9 @@ func (m *Module) policyShow(c *module.Call) (any, error) {
 	return policyToAPI(pol), nil
 }
 
-func (m *Module) policyCreate(c *module.Call) (any, error) {
+func (m *Module) policyCreate(c module.TypedCall[api.BackupPolicyCreateParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupPolicyCreateParams)
+	p := c.Params
 	if p.Enabled == nil || p.RestoreDrillDays == nil || p.FailureAlertThreshold == nil {
 		return nil, fault.New(fault.Invalid, "enabled, restore_drill_days, and failure_alert_threshold are required")
 	}
@@ -901,9 +847,9 @@ func (m *Module) policyCreate(c *module.Call) (any, error) {
 	return policyToAPI(pol), nil
 }
 
-func (m *Module) policyUpdate(c *module.Call) (any, error) {
+func (m *Module) policyUpdate(c module.TypedCall[api.BackupPolicyUpdateParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupPolicyUpdateParams)
+	p := c.Params
 	if p.Enabled == nil || p.RestoreDrillDays == nil || p.FailureAlertThreshold == nil {
 		return nil, fault.New(fault.Invalid, "enabled, restore_drill_days, and failure_alert_threshold are required")
 	}
@@ -1001,14 +947,14 @@ func (m *Module) policyUpdate(c *module.Call) (any, error) {
 	return policyToAPI(pol), nil
 }
 
-func (m *Module) policyEnable(c *module.Call) (any, error) {
+func (m *Module) policyEnable(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	return m.setPolicyEnabled(ctx, c.Params.(*api.BackupIDParams).ID, true)
+	return m.setPolicyEnabled(ctx, c.Params.ID, true)
 }
 
-func (m *Module) policyDisable(c *module.Call) (any, error) {
+func (m *Module) policyDisable(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	return m.setPolicyEnabled(ctx, c.Params.(*api.BackupIDParams).ID, false)
+	return m.setPolicyEnabled(ctx, c.Params.ID, false)
 }
 
 func (m *Module) setPolicyEnabled(ctx context.Context, id string, enabled bool) (any, error) {
@@ -1086,9 +1032,9 @@ func checkEnablePrereqs(r port.BackupRepo, pol dbackup.Policy, tg dbackup.Target
 	return nil
 }
 
-func (m *Module) policyDelete(c *module.Call) (any, error) {
+func (m *Module) policyDelete(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupIDParams)
+	p := c.Params
 	var targetID string
 	_ = m.Store.Read(ctx, func(r port.BackupRepo) error {
 		if cur, ok, err := r.GetBackupPolicy(p.ID); err == nil && ok {
@@ -1106,9 +1052,9 @@ func (m *Module) policyDelete(c *module.Call) (any, error) {
 	return api.OpResult{}, nil
 }
 
-func (m *Module) policyPreview(c *module.Call) (any, error) {
+func (m *Module) policyPreview(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupIDParams)
+	p := c.Params
 	var pol dbackup.Policy
 	var snaps []dbackup.Snapshot
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
@@ -1169,9 +1115,9 @@ func (m *Module) policyPreview(c *module.Call) (any, error) {
 	}, nil
 }
 
-func (m *Module) runStart(c *module.Call) (any, error) {
+func (m *Module) runStart(c module.TypedCall[api.BackupRunStartParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupRunStartParams)
+	p := c.Params
 	var pol dbackup.Policy
 	var tg dbackup.Target
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
@@ -1202,9 +1148,9 @@ func (m *Module) runStart(c *module.Call) (any, error) {
 	return runToAPI(run), nil
 }
 
-func (m *Module) runCancel(c *module.Call) (any, error) {
+func (m *Module) runCancel(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupIDParams)
+	p := c.Params
 	var updated bool
 	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
 		var err error
@@ -1216,18 +1162,13 @@ func (m *Module) runCancel(c *module.Call) (any, error) {
 	if !updated {
 		return nil, fault.New(fault.Conflict, "backup run %q is not active", p.ID)
 	}
-	m.mu.Lock()
-	cancel := m.runCancels[p.ID]
-	m.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
+	m.spokes.cancelRun(p.ID)
 	return api.OpResult{}, nil
 }
 
-func (m *Module) runList(c *module.Call) (any, error) {
+func (m *Module) runList(c module.TypedCall[api.BackupRunListParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupRunListParams)
+	p := c.Params
 	var runs []dbackup.Run
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
 		var err error
@@ -1243,9 +1184,9 @@ func (m *Module) runList(c *module.Call) (any, error) {
 	return api.BackupRunListResult{Runs: out}, nil
 }
 
-func (m *Module) runShow(c *module.Call) (any, error) {
+func (m *Module) runShow(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupIDParams)
+	p := c.Params
 	var run dbackup.Run
 	var ok bool
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
@@ -1261,9 +1202,9 @@ func (m *Module) runShow(c *module.Call) (any, error) {
 	return runToAPI(run), nil
 }
 
-func (m *Module) snapshotList(c *module.Call) (any, error) {
+func (m *Module) snapshotList(c module.TypedCall[api.BackupSnapshotListParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupSnapshotListParams)
+	p := c.Params
 	var snaps []dbackup.Snapshot
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
 		var err error
@@ -1279,9 +1220,9 @@ func (m *Module) snapshotList(c *module.Call) (any, error) {
 	return api.BackupSnapshotListResult{Snapshots: out}, nil
 }
 
-func (m *Module) snapshotShow(c *module.Call) (any, error) {
+func (m *Module) snapshotShow(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupIDParams)
+	p := c.Params
 	var s dbackup.Snapshot
 	var ok bool
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
@@ -1297,9 +1238,9 @@ func (m *Module) snapshotShow(c *module.Call) (any, error) {
 	return snapshotToAPI(s), nil
 }
 
-func (m *Module) snapshotVerify(c *module.Call) (any, error) {
+func (m *Module) snapshotVerify(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupIDParams)
+	p := c.Params
 	snap, err := m.verifySnapshotIntegrity(ctx, p.ID)
 	if err != nil {
 		return snapshotToAPI(snap), err
@@ -1307,14 +1248,14 @@ func (m *Module) snapshotVerify(c *module.Call) (any, error) {
 	return snapshotToAPI(snap), nil
 }
 
-func (m *Module) snapshotPin(c *module.Call) (any, error) {
+func (m *Module) snapshotPin(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	return m.setSnapshotPin(ctx, c.Params.(*api.BackupIDParams).ID, true)
+	return m.setSnapshotPin(ctx, c.Params.ID, true)
 }
 
-func (m *Module) snapshotUnpin(c *module.Call) (any, error) {
+func (m *Module) snapshotUnpin(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	return m.setSnapshotPin(ctx, c.Params.(*api.BackupIDParams).ID, false)
+	return m.setSnapshotPin(ctx, c.Params.ID, false)
 }
 
 func (m *Module) setSnapshotPin(ctx context.Context, id string, pinned bool) (any, error) {
@@ -1332,9 +1273,9 @@ func (m *Module) setSnapshotPin(ctx context.Context, id string, pinned bool) (an
 	return snapshotToAPI(snap), nil
 }
 
-func (m *Module) snapshotDelete(c *module.Call) (any, error) {
+func (m *Module) snapshotDelete(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupIDParams)
+	p := c.Params
 	var snap dbackup.Snapshot
 	var pol dbackup.Policy
 	var polOK bool
@@ -1388,9 +1329,9 @@ func (m *Module) snapshotDelete(c *module.Call) (any, error) {
 	return api.OpResult{}, nil
 }
 
-func (m *Module) snapshotDrillReport(c *module.Call) (any, error) {
+func (m *Module) snapshotDrillReport(c module.TypedCall[api.BackupSnapshotDrillReportParams]) (any, error) {
 	ctx := c.Ctx
-	p := c.Params.(*api.BackupSnapshotDrillReportParams)
+	p := c.Params
 	next := dbackup.VerifyFailed
 	if p.Passed {
 		next = dbackup.VerifyRestore

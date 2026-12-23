@@ -17,11 +17,7 @@ import (
 // container, user, command (audit.Command), why it ended,
 // the exit code, the bytes each way and the duration. What was typed or
 // printed is not recorded.
-func (m *Module) session(c *module.Call, name string) (any, error) {
-	p, ok := c.Params.(*api.ExecParams)
-	if !ok {
-		return nil, fault.User(fault.Internal, "err.detail.service.exec_params", map[string]string{"type": fmt.Sprintf("%T", c.Params)}, "exec takes exec params, not %T", c.Params)
-	}
+func (m *Module) session(c *module.Call, name string, p *api.ExecParams) (any, error) {
 	if c.Recv == nil || c.Emit == nil {
 		return nil, fault.User(fault.Invalid, "err.detail.service.exec_runs_session_cli_connection_web", nil, "exec runs only as a session (a CLI connection or the web session channel)")
 	}

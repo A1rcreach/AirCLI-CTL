@@ -436,6 +436,24 @@ func (fakeCodec) EncodeServiceStream(w io.Writer, r io.Reader, _ port.ServiceEnc
 	_, _ = w.Write(b)
 	return port.HubEncodeResult{HeaderSHA256: "h", PayloadSHA256: "p", CiphertextSHA256: "c", CiphertextBytes: int64(len(b))}, nil
 }
+func (c fakeCodec) DecodeServiceToTempFile(r io.Reader, targetKey []byte, tempDir string) (string, error) {
+	if err := os.MkdirAll(tempDir, 0o700); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(tempDir, "acbk-plain-*.tar")
+	if err != nil {
+		return "", err
+	}
+	path := tmp.Name()
+	_, derr := c.DecodeServiceStream(r, tmp, targetKey)
+	_ = tmp.Close()
+	if derr != nil {
+		_ = os.Remove(path)
+		return "", derr
+	}
+	return path, nil
+}
+
 func (fakeCodec) DecodeServiceStream(r io.Reader, w io.Writer, _ []byte) (port.ServiceDecodeResult, error) {
 	_, _ = io.Copy(w, r)
 	return port.ServiceDecodeResult{HeaderSHA256: "h", PayloadSHA256: "p"}, nil
@@ -661,9 +679,11 @@ func TestPendingRecoveryKeysTTLExpiryAndCapacityEviction(t *testing.T) {
 	mod := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, RecCodec: fakeRecCodec{}}
 
 	callInit := func() api.BackupRecoveryKeyInitResult {
-		res, err := mod.recoveryKeyInit(&module.Call{
-			Ctx:    context.Background(),
-			Caller: module.Caller{User: "admin"},
+		res, err := mod.recoveryKeyInit(module.TypedCall[api.BackupRecoveryKeyInitParams]{
+			Call: &module.Call{
+				Ctx:    context.Background(),
+				Caller: module.Caller{User: "admin"},
+			},
 			Params: &api.BackupRecoveryKeyInitParams{Format: "bech32"},
 		})
 		if err != nil {
@@ -677,10 +697,7 @@ func TestPendingRecoveryKeysTTLExpiryAndCapacityEviction(t *testing.T) {
 		clk.Advance(time.Second)
 		callInit()
 	}
-	mod.mu.Lock()
-	nPending := len(mod.pendingKeys)
-	_, hasFirst := mod.pendingKeys[first.PendingID]
-	mod.mu.Unlock()
+	nPending, hasFirst := mod.pending.countAndHas(first.PendingID)
 	if nPending > maxPendingKeys {
 		t.Fatalf("pendingKeys exceeded cap: %d > %d", nPending, maxPendingKeys)
 	}
@@ -691,9 +708,10 @@ func TestPendingRecoveryKeysTTLExpiryAndCapacityEviction(t *testing.T) {
 	// TTL expiry test.
 	fresh := callInit()
 	clk.Advance(pendingKeyTTL + time.Second)
-	if _, err := mod.recoveryKeyConfirm(&module.Call{
+	if _, err := mod.recoveryKeyConfirm(module.TypedCall[api.BackupRecoveryKeyConfirmParams]{Call: &module.Call{
 		Ctx:    context.Background(),
 		Caller: module.Caller{User: "admin"},
+	},
 		Params: &api.BackupRecoveryKeyConfirmParams{
 			PendingID: fresh.PendingID,
 			Code:      fresh.Fingerprint[len(fresh.Fingerprint)-8:],
@@ -734,8 +752,9 @@ func TestTargetUpdateAndPolicyUpdateInvariants(t *testing.T) {
 	}
 
 	// Invalid S3 secret on replace must be rejected.
-	if _, err := mod.targetUpdate(&module.Call{
+	if _, err := mod.targetUpdate(module.TypedCall[api.BackupTargetUpdateParams]{Call: &module.Call{
 		Ctx: context.Background(),
+	},
 		Params: &api.BackupTargetUpdateParams{
 			ID: "t1", Name: "s3-1", Config: json.RawMessage(repo.targets["t1"].ConfigJSON),
 			SecretAction: "replace", Secret: json.RawMessage(`{"access_key_id":""}`),
@@ -747,9 +766,9 @@ func TestTargetUpdateAndPolicyUpdateInvariants(t *testing.T) {
 	}
 
 	// Valid config/secret change must reset probe_state to unprobed.
-	updRes, err := mod.targetUpdate(&module.Call{
+	updRes, err := mod.targetUpdate(module.TypedCall[api.BackupTargetUpdateParams]{Call: &module.Call{
 		Ctx: context.Background(),
-		Params: &api.BackupTargetUpdateParams{
+	}, Params: &api.BackupTargetUpdateParams{
 			ID: "t1", Name: "s3-1", Config: json.RawMessage(`{"endpoint":"https://s3.example.com","bucket":"b2","region":"us-east-1","prefix":"","addressing":"path"}`),
 			SecretAction: "replace", Secret: json.RawMessage(`{"access_key_id":"AKIA2","secret_access_key":"SEC2"}`),
 			TransferMode: "hub_relay", NetworkScope: "public", ConditionalCreate: "required",
@@ -772,9 +791,9 @@ func TestTargetUpdateAndPolicyUpdateInvariants(t *testing.T) {
 		ChainHeadSHA256: strings.Repeat("e", 64),
 	}
 	enFalse, drill, thresh := false, 30, 3
-	if _, err := mod.policyUpdate(&module.Call{
+	if _, err := mod.policyUpdate(module.TypedCall[api.BackupPolicyUpdateParams]{Call: &module.Call{
 		Ctx: context.Background(),
-		Params: &api.BackupPolicyUpdateParams{
+	}, Params: &api.BackupPolicyUpdateParams{
 			ID: "p1", Name: "hub-p", SourceSpec: json.RawMessage(`{}`), TargetID: "t2",
 			ScheduleExpr: "@daily", Timezone: "UTC", MisfirePolicy: "skip",
 			Retention:        json.RawMessage(repo.policies["p1"].RetentionJSON),

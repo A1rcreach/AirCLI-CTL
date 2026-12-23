@@ -614,7 +614,7 @@ func TestBatch4ScheduledVerifyTriggerAndCompletion(t *testing.T) {
 	if _, err := m.tickScheduled(ctx); err != nil {
 		t.Fatalf("tickScheduled: %v", err)
 	}
-	m.inflightWG.Wait()
+	m.sched.inflightWG.Wait()
 
 	if repo.snapshots[s1.ID].VerifyState != dbackup.VerifyIntegrity {
 		t.Fatalf("scheduled verify state = %s, want verified_integrity", repo.snapshots[s1.ID].VerifyState)

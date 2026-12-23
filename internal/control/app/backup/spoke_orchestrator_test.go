@@ -316,6 +316,24 @@ type failDecodeCodec struct {
 	err error
 }
 
+func (c failDecodeCodec) DecodeServiceToTempFile(r io.Reader, targetKey []byte, tempDir string) (string, error) {
+	if err := os.MkdirAll(tempDir, 0o700); err != nil {
+		return "", err
+	}
+	tmp, err := os.CreateTemp(tempDir, "acbk-plain-*.tar")
+	if err != nil {
+		return "", err
+	}
+	path := tmp.Name()
+	_, derr := c.DecodeServiceStream(r, tmp, targetKey)
+	_ = tmp.Close()
+	if derr != nil {
+		_ = os.Remove(path)
+		return "", derr
+	}
+	return path, nil
+}
+
 func (c failDecodeCodec) DecodeServiceStream(r io.Reader, w io.Writer, key []byte) (port.ServiceDecodeResult, error) {
 	_, _ = io.Copy(io.Discard, r)
 	if c.err != nil {
@@ -440,9 +458,7 @@ func TestSpokeLeaseHardTimeoutReleasesLease(t *testing.T) {
 		spokeWorkHardTimeout = prev
 		t.Fatalf("start: %v", err)
 	}
-	mod.mu.Lock()
-	entry := mod.spokeWork[run.ID]
-	mod.mu.Unlock()
+	entry, _ := mod.spokes.getWork(run.ID)
 	if entry == nil {
 		spokeWorkHardTimeout = prev
 		t.Fatal("missing spoke work entry")
@@ -572,7 +588,7 @@ func TestDecryptServiceACBKToTempCleansOnFailure(t *testing.T) {
 	tmpDir := t.TempDir()
 
 	before, _ := os.ReadDir(tmpDir)
-	_, err := decryptServiceACBKToTemp(codec, bytes.NewReader([]byte("partial-ciphertext")), key, t.TempDir())
+	_, err := codec.DecodeServiceToTempFile(bytes.NewReader([]byte("partial-ciphertext")), key, t.TempDir())
 	if err == nil {
 		t.Fatal("expected decode failure")
 	}

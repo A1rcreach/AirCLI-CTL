@@ -66,12 +66,7 @@ func (m *Module) startPolicyRunAsync(ctx context.Context, p dbackup.Policy, tg d
 		return dbackup.Run{}, err
 	}
 
-	m.mu.Lock()
-	parent := m.baseCtx
-	if parent == nil {
-		parent = context.Background()
-	}
-	m.mu.Unlock()
+	parent := m.sched.baseContext()
 
 	runCtx, cancel := context.WithCancel(parent)
 	if !m.trackInflightStart(runID, cancel) {

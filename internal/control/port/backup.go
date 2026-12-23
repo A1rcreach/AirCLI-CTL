@@ -180,6 +180,7 @@ type BackupCodec interface {
 	EncodeHubStream(w io.Writer, r io.Reader, p HubEncodeParams) (HubEncodeResult, error)
 	EncodeServiceStream(w io.Writer, r io.Reader, p ServiceEncodeParams) (HubEncodeResult, error)
 	DecodeServiceStream(r io.Reader, w io.Writer, targetKey []byte) (ServiceDecodeResult, error)
+	DecodeServiceToTempFile(r io.Reader, targetKey []byte, tempDir string) (string, error)
 	VerifyCiphertextStream(r io.Reader) (ACBKHeader, string, string, int64, error)
 	MarshalManifest(m ACBKManifest) ([]byte, string, error)
 	UnmarshalManifest(raw []byte) (ACBKManifest, error)

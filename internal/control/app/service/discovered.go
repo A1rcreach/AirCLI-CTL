@@ -14,19 +14,19 @@ import (
 // request, principal system:discovery): one step of its plan, decided
 // again from the record and the host agent's listing now, so a step the
 // plan made from an older view changes nothing it should not.
-func (m *Module) syncDiscovered(c *module.Call) (any, error) {
-	p := c.Params.(*api.ServiceDiscoverySyncParams)
+func (m *Module) syncDiscovered(c module.TypedCall[api.ServiceDiscoverySyncParams]) (any, error) {
+	p := c.Params
 	ref, err := ObjectRef(p.Object)
 	if err != nil {
 		return nil, err
 	}
 	switch p.Action {
 	case api.SyncRegister:
-		return m.registerDiscovered(c, p, ref)
+		return m.registerDiscovered(c.Call, p, ref)
 	case api.SyncRefresh:
-		return m.refreshDiscovered(c, p, ref)
+		return m.refreshDiscovered(c.Call, p, ref)
 	case api.SyncCollect:
-		return m.collectDiscovered(c, p)
+		return m.collectDiscovered(c.Call, p)
 	}
 	return nil, fault.User(fault.Invalid, "err.detail.service.invalid_discovery_action_register_refres", map[string]string{"action": fmt.Sprint(p.Action)}, "invalid discovery action %q (register|refresh|collect)", p.Action)
 }

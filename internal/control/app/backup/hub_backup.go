@@ -18,6 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
 )
 
 func (m *Module) startPolicyRunAsync(ctx context.Context, p dbackup.Policy, tg dbackup.Target, trigger dbackup.TriggerKind, scheduledFor *int64) (dbackup.Run, error) {
@@ -353,7 +354,6 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		CreatedAt:          createdAt,
 	}
 
-	stopRenew()
 	_ = os.Remove(snapPath)
 
 	if err := m.Store.Write(context.WithoutCancel(ctx), func(r port.BackupRepo) error {
@@ -372,7 +372,7 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 				return err
 			}
 		}
-		return r.ReleaseBackupLease(p.ID, run.LeaseToken)
+		return nil
 	}); err != nil {
 		failRun("commit_failed", err)
 		return
@@ -383,17 +383,35 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 	m.recordAudit(ctx, "backup-hub", "system", "backup.run.finish", run.ID, "ok", "",
 		formatAuditDetail("policy=%s snapshot=%s bytes=%d", p.Name, snap.ID, encOut.res.CiphertextBytes))
 
-	// 7. Retain: evaluate retention and execute atomic deletion order.
+	// 7. Retain: evaluate retention and execute atomic deletion order while holding the policy lease.
 	m.applyRetention(ctx, p, tg, store, prefix, dbInfo.InstallationID)
+
+	stopRenew()
+	_ = m.Store.Write(context.WithoutCancel(ctx), func(r port.BackupRepo) error {
+		return r.ReleaseBackupLease(p.ID, run.LeaseToken)
+	})
 }
 
 func (m *Module) applyRetention(ctx context.Context, p dbackup.Policy, tg dbackup.Target, store port.BlobStore, prefix, installationID string) {
 	retPol, err := dbackup.ParseRetentionPolicy(p.RetentionJSON)
 	if err != nil {
+		slog.Warn("backup retention skipped: invalid retention policy",
+			"event", "retention_config_invalid",
+			"policy_id", p.ID,
+			"target_id", tg.ID,
+			"error", redact.Line(err.Error()),
+		)
 		return
 	}
 	loc, err := time.LoadLocation(p.Timezone)
 	if err != nil {
+		slog.Warn("backup retention skipped: invalid timezone",
+			"event", "retention_tz_invalid",
+			"policy_id", p.ID,
+			"target_id", tg.ID,
+			"timezone", p.Timezone,
+			"error", redact.Line(err.Error()),
+		)
 		return
 	}
 	var snaps []dbackup.Snapshot
@@ -402,10 +420,26 @@ func (m *Module) applyRetention(ctx context.Context, p dbackup.Policy, tg dbacku
 		snaps, err = r.ListBackupSnapshots(p.ID, false)
 		return err
 	}); err != nil {
+		slog.Warn("backup retention skipped: list snapshots failed",
+			"event", "retention_list_failed",
+			"policy_id", p.ID,
+			"target_id", tg.ID,
+			"error", redact.Line(err.Error()),
+		)
 		return
 	}
-	dec, err := dbackup.Evaluate(snaps, m.Clock.Now(), retPol, loc)
-	if err != nil || len(dec.Delete) == 0 {
+	targetSnaps := filterSnapshotsByTarget(snaps, tg.ID)
+	dec, err := dbackup.Evaluate(targetSnaps, m.Clock.Now(), retPol, loc)
+	if err != nil {
+		slog.Warn("backup retention evaluate failed",
+			"event", "retention_eval_failed",
+			"policy_id", p.ID,
+			"target_id", tg.ID,
+			"error", redact.Line(err.Error()),
+		)
+		return
+	}
+	if len(dec.Delete) == 0 {
 		return
 	}
 	blocked := 0

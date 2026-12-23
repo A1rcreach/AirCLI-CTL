@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 3633
+      "loc": 3636
     },
     {
       "level": 3,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 59,
-      "loc": 31037
+      "loc": 31069
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 49789
+      "loc": 50061
     },
     {
       "level": 5,
@@ -1600,8 +1600,8 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 6894,
-      "testLoc": 1462,
+      "loc": 6926,
+      "testLoc": 1627,
       "files": [
         {
           "name": "account.go",
@@ -1613,7 +1613,7 @@
         },
         {
           "name": "backup.go",
-          "loc": 800
+          "loc": 822
         },
         {
           "name": "cert.go",
@@ -1657,7 +1657,7 @@
         },
         {
           "name": "notify_policy.go",
-          "loc": 501
+          "loc": 511
         },
         {
           "name": "policy.go",
@@ -1884,36 +1884,36 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package backup implements the declarative backup scheduler, Hub self-backup pipeline, target/policy/snapshot/recovery-key management, and ciphertext integrity verification.",
-      "loc": 4693,
-      "testLoc": 1968,
+      "loc": 4934,
+      "testLoc": 2562,
       "files": [
         {
           "name": "activator.go",
-          "loc": 421
+          "loc": 435
         },
         {
           "name": "gc.go",
-          "loc": 256
+          "loc": 307
         },
         {
           "name": "hub_backup.go",
-          "loc": 575
+          "loc": 609
         },
         {
           "name": "module.go",
-          "loc": 1485
+          "loc": 1496
         },
         {
           "name": "observability.go",
-          "loc": 372
+          "loc": 400
         },
         {
           "name": "spoke_orchestrator.go",
-          "loc": 1219
+          "loc": 1240
         },
         {
           "name": "verify.go",
-          "loc": 365
+          "loc": 447
         }
       ],
       "imports": 14,
@@ -2417,8 +2417,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package notify owns the durable notification inbox, alert signal state, grouping, and outbound channel delivery outbox.",
-      "loc": 3515,
-      "testLoc": 864,
+      "loc": 3546,
+      "testLoc": 1038,
       "files": [
         {
           "name": "channels.go",
@@ -2442,7 +2442,7 @@
         },
         {
           "name": "pipeline.go",
-          "loc": 435
+          "loc": 466
         },
         {
           "name": "policy.go",
@@ -3473,7 +3473,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 1904,
+      "loc": 1907,
       "testLoc": 40,
       "files": [
         {
@@ -3486,7 +3486,7 @@
         },
         {
           "name": "backup.go",
-          "loc": 403
+          "loc": 405
         },
         {
           "name": "cert.go",
@@ -3534,7 +3534,7 @@
         },
         {
           "name": "notify.go",
-          "loc": 171
+          "loc": 172
         },
         {
           "name": "pending.go",
@@ -9599,8 +9599,8 @@
   ],
   "stats": {
     "packages": 189,
-    "loc": 130280,
-    "testLoc": 36126,
+    "loc": 130587,
+    "testLoc": 37059,
     "edges": 879,
     "violations": 0,
     "unassigned": 0

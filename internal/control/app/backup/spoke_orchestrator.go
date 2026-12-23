@@ -17,6 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
 )
 
 var (
@@ -612,22 +613,42 @@ func (m *Module) finalizeSpokeBackupSuccess(ctx context.Context, entry *spokeWor
 		if err := r.InsertBackupSnapshot(snap); err != nil {
 			return err
 		}
-		if err := r.UpdateBackupPolicyAfterRun(entry.policy.ID, fin, entry.policy.NextRunAt, 0, manifestSHA, fin); err != nil {
-			return err
-		}
-		return r.ReleaseBackupLease(entry.policy.ID, entry.run.LeaseToken)
+		return r.UpdateBackupPolicyAfterRun(entry.policy.ID, fin, entry.policy.NextRunAt, 0, manifestSHA, fin)
 	})
 	if err == nil {
 		m.resolveRunAlerts(ctx, entry.policy.ID, entry.target.ID)
 		m.recordAudit(ctx, "backup-spoke", "system", "backup.run.finish", entry.run.ID, "ok", "",
 			formatAuditDetail("policy=%s node=%s snapshot=%s bytes=%d", entry.policy.Name, entry.nodeID, snap.ID, cipherBytes))
 		if m.Blobs != nil {
-			if prefix, perr := dbackup.TargetPrefix(entry.target); perr == nil {
-				if store, serr := m.openTargetStore(ctx, entry.target); serr == nil {
+			prefix, perr := dbackup.TargetPrefix(entry.target)
+			if perr != nil {
+				slog.Warn("backup spoke retention skipped: target prefix failed",
+					"event", "retention_prefix_failed",
+					"policy_id", entry.policy.ID,
+					"target_id", entry.target.ID,
+					"error", redact.Line(perr.Error()),
+				)
+				m.recordAudit(ctx, "backup-retention", "system", "backup.retention.prepare", entry.policy.ID, "error", "retention_prefix_failed",
+					formatAuditDetail("target=%s err=%v", entry.target.ID, perr))
+			} else {
+				store, serr := m.openTargetStore(ctx, entry.target)
+				if serr != nil {
+					slog.Warn("backup spoke retention skipped: open target store failed",
+						"event", "retention_open_failed",
+						"policy_id", entry.policy.ID,
+						"target_id", entry.target.ID,
+						"error", redact.Line(serr.Error()),
+					)
+					m.recordAudit(ctx, "backup-retention", "system", "backup.retention.prepare", entry.policy.ID, "error", "retention_open_failed",
+						formatAuditDetail("target=%s err=%v", entry.target.ID, serr))
+				} else {
 					m.applyRetention(ctx, entry.policy, entry.target, store, prefix, entry.installationID)
 				}
 			}
 		}
+		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+			return r.ReleaseBackupLease(entry.policy.ID, entry.run.LeaseToken)
+		})
 	}
 	entry.finish(err)
 	return err

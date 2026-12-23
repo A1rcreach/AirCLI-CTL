@@ -158,8 +158,9 @@ type NotificationRepo interface {
 	ListDueEscalations(now int64, limit int) ([]notify.GroupRecord, error)
 	MarkGroupEscalated(groupKey string, now int64) (bool, error)
 	CancelGroupEscalation(groupKey string, now int64) error
-	ListDueRepeats(now int64, limit int) ([]notify.GroupRecord, error)
+	ListDueRepeats(now, afterDueAt int64, afterGroupKey string, limit int) ([]notify.GroupRecord, error)
 	ClaimGroupRepeat(groupKey string, prevLastSentAt, now int64) (bool, error)
+	UpdateGroupRepeatInterval(groupKey string, repeatSec, now int64) error
 	ResolveEmptyGroup(groupKey string, now int64) error
 
 	// DLQ & delivery inspection

@@ -804,7 +804,7 @@ CREATE TABLE backup_snapshots(
   tombstone_key TEXT,
   UNIQUE(target_id, object_key),
   CHECK((envelope_kind = 'recovery_x25519') = (recovery_key_fp IS NOT NULL)),
-  CHECK((deleted_at IS NULL) = (tombstone_key IS NULL)));
+  CHECK(deleted_at IS NOT NULL OR tombstone_key IS NULL));
 CREATE INDEX backup_snapshots_policy ON backup_snapshots(policy_id, created_at DESC) WHERE deleted_at IS NULL;
 CREATE TABLE backup_leases(
   policy_id TEXT PRIMARY KEY REFERENCES backup_policies(id) ON DELETE CASCADE,

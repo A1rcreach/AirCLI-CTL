@@ -518,6 +518,23 @@ func (t *txn) ListBackupRuns(policyID string, limit int) ([]dbackup.Run, error) 
 	return out, rows.Err()
 }
 
+func (t *txn) ListActiveBackupRuns() ([]dbackup.Run, error) {
+	rows, err := t.tx.Query(`SELECT ` + runCols + ` FROM backup_runs WHERE state IN ('pending','running') ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []dbackup.Run{}
+	for rows.Next() {
+		r, err := scanBackupRun(rows.Scan)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 func (t *txn) UpdateBackupRunState(id, leaseToken string, state dbackup.RunState, startedAt, finishedAt *int64, bytesWritten int64, errCode, errDetail string) (bool, error) {
 	n, err := t.exec(`
 		UPDATE backup_runs
@@ -783,6 +800,11 @@ func (t *txn) MarkBackupSnapshotDeleted(id string, deletedAt int64, tombstoneKey
 		return fault.New(fault.NotFound, "backup snapshot %q not found or already deleted", id)
 	}
 	return nil
+}
+
+func (t *txn) ClearBackupSnapshotTombstone(id string) error {
+	_, err := t.exec(`UPDATE backup_snapshots SET tombstone_key=NULL WHERE id=? AND deleted_at IS NOT NULL`, id)
+	return err
 }
 
 func nullString(s *string) sql.NullString {

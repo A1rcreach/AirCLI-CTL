@@ -466,6 +466,9 @@ func (m *Module) targetUpdate(c *module.Call) (any, error) {
 		m.recordAudit(ctx, c.Caller.User, "api", "backup.target.private_allowed", updated.ID, "ok", "",
 			formatAuditDetail("target=%s kind=%s network_scope=private_allowed", updated.Name, updated.Kind))
 	}
+	if !updated.Enabled {
+		m.resolveTargetAlerts(ctx, updated.ID, true)
+	}
 	m.reconcileActivation(ctx)
 	return targetToAPI(updated), nil
 }
@@ -478,6 +481,7 @@ func (m *Module) targetDelete(c *module.Call) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
+	m.resolveTargetAlerts(ctx, p.ID, false)
 	m.reconcileActivation(ctx)
 	return api.OpResult{}, nil
 }
@@ -507,7 +511,7 @@ func (m *Module) targetProbe(c *module.Call) (any, error) {
 		_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
 			return r.UpdateBackupTargetProbe(tg.ID, dbackup.ProbeFailed, err.Error(), now)
 		})
-		m.emitTargetUnreachable(ctx, tg, tg.Enabled && m.Activation() == dbackup.ActivationActive, err.Error())
+		m.emitTargetUnreachable(ctx, tg, tg.Enabled && m.Activation() == dbackup.ActivationActive && m.hasEnabledBoundPolicy(ctx, tg.ID), err.Error())
 		return api.BackupTargetProbeResult{
 			TargetID:   tg.ID,
 			Reachable:  false,
@@ -529,7 +533,7 @@ func (m *Module) targetProbe(c *module.Call) (any, error) {
 		return r.UpdateBackupTargetProbe(tg.ID, state, detail, now)
 	})
 	if state == dbackup.ProbeFailed {
-		m.emitTargetUnreachable(ctx, tg, tg.Enabled && m.Activation() == dbackup.ActivationActive, detail)
+		m.emitTargetUnreachable(ctx, tg, tg.Enabled && m.Activation() == dbackup.ActivationActive && m.hasEnabledBoundPolicy(ctx, tg.ID), detail)
 	} else {
 		m.resolveTargetUnreachable(ctx, tg.ID)
 	}
@@ -883,7 +887,10 @@ func (m *Module) policyUpdate(c *module.Call) (any, error) {
 	}
 	now := m.Clock.Now()
 	nowUnix := now.Unix()
-	var pol dbackup.Policy
+	var (
+		pol         dbackup.Policy
+		oldTargetID string
+	)
 	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
 		cur, ok, err := r.GetBackupPolicy(p.ID)
 		if err != nil {
@@ -892,6 +899,7 @@ func (m *Module) policyUpdate(c *module.Call) (any, error) {
 		if !ok {
 			return fault.New(fault.NotFound, "backup policy %q not found", p.ID)
 		}
+		oldTargetID = cur.TargetID
 		if cur.TargetID != p.TargetID {
 			cur.ChainHeadSHA256 = ""
 			cur.ChainAnchorSHA256 = ""
@@ -963,6 +971,9 @@ func (m *Module) policyUpdate(c *module.Call) (any, error) {
 	}
 	if !pol.Enabled {
 		m.resolvePolicyAlerts(ctx, pol.ID, pol.TargetID)
+	}
+	if oldTargetID != "" && oldTargetID != pol.TargetID && !m.hasEnabledBoundPolicy(ctx, oldTargetID) {
+		m.resolveTargetAlerts(ctx, oldTargetID, false)
 	}
 	m.reconcileActivation(ctx)
 	return policyToAPI(pol), nil

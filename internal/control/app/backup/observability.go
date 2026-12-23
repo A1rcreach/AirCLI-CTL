@@ -284,17 +284,11 @@ func (m *Module) resolveRestoreDrillOverdue(ctx context.Context, policyID string
 	m.resolveAlert(ctx, backupRestoreDrillOverdueKey(policyID))
 }
 
-func (m *Module) resolvePolicyAlerts(ctx context.Context, policyID, targetID string) {
-	m.resolveAlert(ctx, backupRunFailedKey(policyID))
-	m.resolveAlert(ctx, backupRunConsecutiveKey(policyID))
-	m.resolveAlert(ctx, backupVerifyFailedKey(policyID))
-	m.resolveAlert(ctx, backupMisfireSkippedKey(policyID))
-	m.resolveAlert(ctx, backupRestoreDrillOverdueKey(policyID))
-	m.resolveAlert(ctx, backupRetentionBlockedKey(policyID))
-	if targetID == "" {
-		return
+func (m *Module) hasEnabledBoundPolicy(ctx context.Context, targetID string) bool {
+	if targetID == "" || m.Store == nil {
+		return false
 	}
-	var stillActive bool
+	var active bool
 	_ = m.Store.Read(ctx, func(r port.BackupRepo) error {
 		pols, err := r.ListBackupPoliciesByTarget(targetID)
 		if err != nil {
@@ -302,15 +296,49 @@ func (m *Module) resolvePolicyAlerts(ctx context.Context, policyID, targetID str
 		}
 		for _, p := range pols {
 			if p.Enabled {
-				stillActive = true
+				active = true
 				break
 			}
 		}
 		return nil
 	})
-	if !stillActive {
+	return active
+}
+
+func (m *Module) resolvePolicyOnlyAlerts(ctx context.Context, policyID string) {
+	m.resolveAlert(ctx, backupRunFailedKey(policyID))
+	m.resolveAlert(ctx, backupRunConsecutiveKey(policyID))
+	m.resolveAlert(ctx, backupVerifyFailedKey(policyID))
+	m.resolveAlert(ctx, backupMisfireSkippedKey(policyID))
+	m.resolveAlert(ctx, backupRestoreDrillOverdueKey(policyID))
+	m.resolveAlert(ctx, backupRetentionBlockedKey(policyID))
+}
+
+func (m *Module) resolvePolicyAlerts(ctx context.Context, policyID, targetID string) {
+	m.resolvePolicyOnlyAlerts(ctx, policyID)
+	if targetID != "" && !m.hasEnabledBoundPolicy(ctx, targetID) {
 		m.resolveAlert(ctx, backupTargetUnreachableKey(targetID))
 		m.resolveAlert(ctx, backupGCFailedKey(targetID))
+	}
+}
+
+func (m *Module) resolveTargetAlerts(ctx context.Context, targetID string, includeBoundPolicies bool) {
+	if targetID == "" {
+		return
+	}
+	m.resolveAlert(ctx, backupTargetUnreachableKey(targetID))
+	m.resolveAlert(ctx, backupGCFailedKey(targetID))
+	if !includeBoundPolicies || m.Store == nil {
+		return
+	}
+	var pols []dbackup.Policy
+	_ = m.Store.Read(ctx, func(r port.BackupRepo) error {
+		var err error
+		pols, err = r.ListBackupPoliciesByTarget(targetID)
+		return err
+	})
+	for _, p := range pols {
+		m.resolvePolicyOnlyAlerts(ctx, p.ID)
 	}
 }
 

@@ -548,6 +548,9 @@ func (s *memStore) ListActiveSignals() ([]dn.SignalRecord, error) {
 }
 func (s *memStore) ListDueEscalations(int64, int) ([]dn.GroupRecord, error) { return nil, nil }
 func (s *memStore) CancelGroupEscalation(string, int64) error               { return nil }
-func (s *memStore) ListDueRepeats(int64, int) ([]dn.GroupRecord, error)     { return nil, nil }
-func (s *memStore) ClaimGroupRepeat(string, int64, int64) (bool, error)     { return false, nil }
-func (s *memStore) ResolveEmptyGroup(string, int64) error                   { return nil }
+func (s *memStore) ListDueRepeats(int64, int64, string, int) ([]dn.GroupRecord, error) {
+	return nil, nil
+}
+func (s *memStore) ClaimGroupRepeat(string, int64, int64) (bool, error)  { return false, nil }
+func (s *memStore) UpdateGroupRepeatInterval(string, int64, int64) error { return nil }
+func (s *memStore) ResolveEmptyGroup(string, int64) error                { return nil }

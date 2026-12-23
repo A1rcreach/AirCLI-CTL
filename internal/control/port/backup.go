@@ -385,6 +385,7 @@ type BackupRepo interface {
 	InsertBackupRun(r dbackup.Run) error
 	GetBackupRun(id string) (dbackup.Run, bool, error)
 	ListBackupRuns(policyID string, limit int) ([]dbackup.Run, error)
+	ListActiveBackupRuns() ([]dbackup.Run, error)
 	UpdateBackupRunState(id, leaseToken string, state dbackup.RunState, startedAt, finishedAt *int64, bytesWritten int64, errCode, errDetail string) (bool, error)
 	RequestBackupRunCancel(id string) (bool, error)
 	RecoverAllInflightBackupRuns(now int64) ([]dbackup.Run, error)
@@ -400,4 +401,5 @@ type BackupRepo interface {
 	UpdateBackupSnapshotVerify(id string, state dbackup.VerifyState, verifiedAt int64) error
 	SetBackupSnapshotPinned(id string, pinned bool) error
 	MarkBackupSnapshotDeleted(id string, deletedAt int64, tombstoneKey string) error
+	ClearBackupSnapshotTombstone(id string) error
 }

@@ -2,11 +2,13 @@ package backup
 
 import (
 	"context"
+	"log/slog"
 	"strings"
 	"time"
 
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/schedule"
 )
 
@@ -365,7 +367,13 @@ func (m *Module) tickScheduled(ctx context.Context) (time.Time, error) {
 		if p.VerifyScheduleExpr != nil && strings.TrimSpace(*p.VerifyScheduleExpr) != "" {
 			if p.NextVerifyAt == nil {
 				nv, err := computeNext(*p.VerifyScheduleExpr, p.Timezone, now)
-				if err == nil {
+				if err != nil {
+					slog.Warn("backup verify schedule compute failed",
+						"event", "verify_schedule_invalid",
+						"policy_id", p.ID,
+						"error", redact.Line(err.Error()),
+					)
+				} else {
 					_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
 						return r.UpdateBackupPolicySchedule(p.ID, nextRunPtr, &nv, nowUnix)
 					})
@@ -376,7 +384,13 @@ func (m *Module) tickScheduled(ctx context.Context) (time.Time, error) {
 			} else {
 				dueVerify := *p.NextVerifyAt
 				nextVerify, err := computeNext(*p.VerifyScheduleExpr, p.Timezone, now)
-				if err == nil {
+				if err != nil {
+					slog.Warn("backup verify schedule compute failed",
+						"event", "verify_schedule_invalid",
+						"policy_id", p.ID,
+						"error", redact.Line(err.Error()),
+					)
+				} else {
 					_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
 						return r.UpdateBackupPolicySchedule(p.ID, nextRunPtr, &nextVerify, nowUnix)
 					})

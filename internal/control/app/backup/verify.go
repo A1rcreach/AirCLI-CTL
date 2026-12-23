@@ -12,6 +12,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
 )
 
 // verifySnapshotIntegrity performs Hub-side ciphertext integrity verification
@@ -57,47 +58,49 @@ func (m *Module) verifySnapshotIntegrity(ctx context.Context, snapshotID string)
 
 	store, err := m.openTargetStore(ctx, tg)
 	if err != nil {
-		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, err)
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, dbackup.VerifyFailed, err)
 	}
 
 	// 1. Object exists and Content-Length == ciphertext_bytes.
 	headMeta, found, err := store.Head(ctx, snap.ObjectKey)
 	if err != nil || !found {
-		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, fmt.Errorf("snapshot object missing: %v", err))
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, dbackup.VerifyFailed, fmt.Errorf("snapshot object missing: %v", err))
 	}
 	if headMeta.Size != snap.CiphertextBytes {
-		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, fmt.Errorf("size mismatch: got %d want %d", headMeta.Size, snap.CiphertextBytes))
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, dbackup.VerifyFailed, fmt.Errorf("size mismatch: got %d want %d", headMeta.Size, snap.CiphertextBytes))
 	}
 
 	// 2. Full stream download: validate header + AEAD stream frame boundaries + ciphertext SHA-256.
 	rc, _, err := store.GetStream(ctx, snap.ObjectKey)
 	if err != nil {
-		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, err)
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, dbackup.VerifyFailed, err)
 	}
 	hdr, headerSHA, cipherSHA, cipherBytes, verErr := m.Codec.VerifyCiphertextStream(rc)
 	_ = rc.Close()
 	if verErr != nil {
-		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, verErr)
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, dbackup.VerifyFailed, verErr)
 	}
 	if hdr.SnapshotID != snap.ID || cipherBytes != snap.CiphertextBytes || cipherSHA != snap.CiphertextSHA256 {
-		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, fmt.Errorf("ciphertext verification mismatch"))
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, dbackup.VerifyFailed, fmt.Errorf("ciphertext verification mismatch"))
 	}
 
 	// 3. Manifest object exists, digest matches manifest_sha256, and fields match.
 	manifest, err := m.fetchAndVerifyManifest(ctx, store, snap.ManifestKey, snap.ManifestSHA256)
 	if err != nil {
-		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, err)
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, dbackup.VerifyFailed, err)
 	}
 	if manifest.HeaderSHA256 != headerSHA || manifest.CiphertextSHA256 != snap.CiphertextSHA256 || manifest.PrevManifestSHA256 != snap.PrevManifestSHA256 {
-		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, fmt.Errorf("manifest fields mismatch"))
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, dbackup.VerifyFailed, fmt.Errorf("manifest fields mismatch"))
 	}
 
-	// 4. Verify manifest hash-chain continuity (including tombstones) back to chain_anchor_sha256 or Genesis.
-	if err := m.verifyManifestChain(ctx, store, pol, manifest.PrevManifestSHA256, allSnaps); err != nil {
-		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, err)
+	// 4. Verify manifest hash-chain continuity (including tombstones) back to chain_anchor_sha256 or Genesis,
+	// strictly scoped to snap.TargetID so snapshots from previous targets cannot pollute the chain.
+	targetSnaps := filterSnapshotsByTarget(allSnaps, snap.TargetID)
+	if err := m.verifyManifestChain(ctx, store, pol, manifest.PrevManifestSHA256, targetSnaps); err != nil {
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, dbackup.VerifyFailed, err)
 	}
 
-	return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyIntegrity, nil)
+	return m.recordVerifyOutcome(ctx, pol, tg, snap, dbackup.VerifyIntegrity, nil)
 }
 
 func (m *Module) fetchAndVerifyManifest(ctx context.Context, store port.BlobStore, key, expectedSHA string) (port.ACBKManifest, error) {
@@ -121,19 +124,44 @@ func (m *Module) fetchAndVerifyManifest(ctx context.Context, store port.BlobStor
 	return manifest, nil
 }
 
-func (m *Module) verifyManifestChain(ctx context.Context, store port.BlobStore, pol dbackup.Policy, startPrev string, allSnaps []dbackup.Snapshot) error {
+const maxManifestChainDepth = 100000
+
+func filterSnapshotsByTarget(allSnaps []dbackup.Snapshot, targetID string) []dbackup.Snapshot {
+	out := make([]dbackup.Snapshot, 0, len(allSnaps))
+	for _, s := range allSnaps {
+		if s.TargetID == targetID {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (m *Module) verifyManifestChain(ctx context.Context, store port.BlobStore, pol dbackup.Policy, startPrev string, targetSnaps []dbackup.Snapshot) error {
 	stopAnchor := pol.ChainAnchorSHA256
 	if stopAnchor == "" {
 		stopAnchor = hashchain.Genesis
 	}
-	byManifest := make(map[string]dbackup.Snapshot, len(allSnaps))
-	for _, s := range allSnaps {
+	byManifest := make(map[string]dbackup.Snapshot, len(targetSnaps))
+	for _, s := range targetSnaps {
 		byManifest[s.ManifestSHA256] = s
 	}
 
+	maxSteps := len(byManifest)
+	if maxSteps > maxManifestChainDepth {
+		maxSteps = maxManifestChainDepth
+	}
 	visited := map[string]bool{}
 	cur := startPrev
-	for cur != "" && cur != hashchain.Genesis && cur != stopAnchor {
+	for steps := 0; ; steps++ {
+		if cur == hashchain.Genesis || (stopAnchor != "" && cur == stopAnchor) {
+			return nil
+		}
+		if cur == "" {
+			return fmt.Errorf("manifest chain broken: empty predecessor digest")
+		}
+		if steps > maxSteps {
+			return fmt.Errorf("manifest chain exceeded max depth %d", maxSteps)
+		}
 		if visited[cur] {
 			return fmt.Errorf("manifest chain cycle detected at %s", cur)
 		}
@@ -174,27 +202,68 @@ func (m *Module) verifyManifestChain(ctx context.Context, store port.BlobStore, 
 		}
 		cur = tomb.PrevManifestSHA256
 	}
-	return nil
 }
 
-func computeNewChainAnchor(allSnaps []dbackup.Snapshot) string {
-	var oldest *dbackup.Snapshot
-	for i := range allSnaps {
-		s := &allSnaps[i]
-		if s.DeletedAt != nil {
-			continue
-		}
-		if oldest == nil || s.CreatedAt < oldest.CreatedAt {
-			oldest = s
-		}
-	}
-	if oldest == nil {
+// computeNewChainAnchor walks the verified manifest linked list from startManifest
+// back to currentAnchor (or Genesis when currentAnchor is empty), scoped strictly
+// to targetID. It returns a new chain_anchor_sha256 only when the chain is
+// continuous and the oldest alive snapshot's predecessor is strictly ahead of
+// currentAnchor (monotonic advancement, immune to same-second timestamps).
+func computeNewChainAnchor(targetID, startManifest, currentAnchor string, allSnaps []dbackup.Snapshot) string {
+	if startManifest == "" {
 		return ""
 	}
-	return oldest.PrevManifestSHA256
+	stopAnchor := currentAnchor
+	if stopAnchor == "" {
+		stopAnchor = hashchain.Genesis
+	}
+	targetSnaps := filterSnapshotsByTarget(allSnaps, targetID)
+	byManifest := make(map[string]dbackup.Snapshot, len(targetSnaps))
+	for _, s := range targetSnaps {
+		byManifest[s.ManifestSHA256] = s
+	}
+
+	visited := make(map[string]bool, len(byManifest))
+	var oldestAlive *dbackup.Snapshot
+	cur := startManifest
+	for steps := 0; steps <= len(byManifest) && steps <= maxManifestChainDepth; steps++ {
+		if cur == stopAnchor {
+			break
+		}
+		if cur == "" || visited[cur] {
+			return ""
+		}
+		visited[cur] = true
+		s, ok := byManifest[cur]
+		if !ok {
+			return ""
+		}
+		if s.DeletedAt == nil {
+			snapCopy := s
+			oldestAlive = &snapCopy
+		}
+		cur = s.PrevManifestSHA256
+	}
+	if cur != stopAnchor || oldestAlive == nil {
+		return ""
+	}
+	candidate := oldestAlive.PrevManifestSHA256
+	if candidate == "" {
+		return ""
+	}
+	if currentAnchor == "" {
+		if candidate == hashchain.Genesis || visited[candidate] {
+			return candidate
+		}
+		return ""
+	}
+	if candidate != currentAnchor && visited[candidate] {
+		return candidate
+	}
+	return ""
 }
 
-func (m *Module) recordVerifyOutcome(ctx context.Context, pol dbackup.Policy, tg dbackup.Target, snap dbackup.Snapshot, allSnaps []dbackup.Snapshot, next dbackup.VerifyState, cause error) (dbackup.Snapshot, error) {
+func (m *Module) recordVerifyOutcome(ctx context.Context, pol dbackup.Policy, tg dbackup.Target, snap dbackup.Snapshot, next dbackup.VerifyState, cause error) (dbackup.Snapshot, error) {
 	now := m.Clock.Now().Unix()
 	// Keep verified_restore if already at verified_restore and integrity still passes.
 	if snap.VerifyState == dbackup.VerifyRestore && next == dbackup.VerifyIntegrity {
@@ -204,15 +273,25 @@ func (m *Module) recordVerifyOutcome(ctx context.Context, pol dbackup.Policy, tg
 		return dbackup.Snapshot{}, err
 	}
 	newAnchor := ""
-	if next == dbackup.VerifyIntegrity || next == dbackup.VerifyRestore {
-		newAnchor = computeNewChainAnchor(allSnaps)
-	}
 	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
 		if err := r.UpdateBackupSnapshotVerify(snap.ID, next, now); err != nil {
 			return err
 		}
-		if newAnchor != "" && newAnchor != pol.ChainAnchorSHA256 {
-			return r.UpdateBackupPolicyChainAnchor(pol.ID, newAnchor, now)
+		if next != dbackup.VerifyIntegrity && next != dbackup.VerifyRestore {
+			return nil
+		}
+		curPol, ok, err := r.GetBackupPolicy(pol.ID)
+		if err != nil || !ok || curPol.TargetID != snap.TargetID {
+			return err
+		}
+		latestSnaps, err := r.ListBackupSnapshots(pol.ID, true)
+		if err != nil {
+			return err
+		}
+		candidate := computeNewChainAnchor(snap.TargetID, snap.ManifestSHA256, curPol.ChainAnchorSHA256, latestSnaps)
+		if candidate != "" && candidate != curPol.ChainAnchorSHA256 {
+			newAnchor = candidate
+			return r.UpdateBackupPolicyChainAnchor(pol.ID, candidate, now)
 		}
 		return nil
 	}); err != nil {
@@ -290,7 +369,9 @@ func (m *Module) startPolicyVerifyAsync(ctx context.Context, p dbackup.Policy, t
 	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	if !m.trackInflightStart(run.ID, cancel) {
 		cancel()
+		fin := m.Clock.Now().Unix()
 		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+			_, _ = r.UpdateBackupRunState(run.ID, leaseTok, dbackup.RunCancelled, run.StartedAt, &fin, 0, "cancelled", "backup module is shutting down")
 			return r.ReleaseBackupLease(p.ID, leaseTok)
 		})
 		return dbackup.Run{}, fault.New(fault.Conflict, "backup module is shutting down")
@@ -331,8 +412,9 @@ func (m *Module) executePolicyVerify(ctx context.Context, p dbackup.Policy, tg d
 			nextState = dbackup.RunFailed
 		}
 		fin := m.Clock.Now().Unix()
+		safeDetail := redact.Line(errDetail)
 		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
-			_, _ = r.UpdateBackupRunState(run.ID, run.LeaseToken, nextState, run.StartedAt, &fin, 0, errCode, errDetail)
+			_, _ = r.UpdateBackupRunState(run.ID, run.LeaseToken, nextState, run.StartedAt, &fin, 0, errCode, safeDetail)
 			return r.ReleaseBackupLease(p.ID, run.LeaseToken)
 		})
 	}

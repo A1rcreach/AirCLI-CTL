@@ -479,6 +479,7 @@ func TestBatch4GCAbortsExpiredUploadsSkipsFreshAndCleansOldTombstones(t *testing
 	p.ChainAnchorSHA256 = s1.ManifestSHA256
 	repo.policies["p-1"] = p
 
+	tombKey := *repo.snapshots[s1.ID].TombstoneKey
 	m.runGC(ctx)
 
 	if len(bs.aborted) != 1 || bs.aborted[0].UploadID != "up-old" {
@@ -493,7 +494,10 @@ func TestBatch4GCAbortsExpiredUploadsSkipsFreshAndCleansOldTombstones(t *testing
 	if _, err := os.Stat(freshDir); err != nil {
 		t.Fatalf("expected fresh temp dir preserved, err=%v", err)
 	}
-	if _, found, _ := bs.Head(ctx, *repo.snapshots[s1.ID].TombstoneKey); found {
+	if repo.snapshots[s1.ID].TombstoneKey != nil {
+		t.Fatalf("expected tombstone_key cleared in DB after GC, got %v", *repo.snapshots[s1.ID].TombstoneKey)
+	}
+	if _, found, _ := bs.Head(ctx, tombKey); found {
 		t.Fatal("expected tombstone older than chain_anchor_sha256 to be cleaned by GC")
 	}
 }

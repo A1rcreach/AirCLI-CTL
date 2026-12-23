@@ -199,6 +199,15 @@ func (f *fakeRepo) GetBackupRun(id string) (dbackup.Run, bool, error) {
 	return r, ok, nil
 }
 func (f *fakeRepo) ListBackupRuns(_ string, _ int) ([]dbackup.Run, error) { return nil, nil }
+func (f *fakeRepo) ListActiveBackupRuns() ([]dbackup.Run, error) {
+	var out []dbackup.Run
+	for _, r := range f.runs {
+		if r.State == dbackup.RunPending || r.State == dbackup.RunRunning {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
 func (f *fakeRepo) UpdateBackupRunState(id, leaseToken string, state dbackup.RunState, startedAt, finishedAt *int64, bw int64, code, detail string) (bool, error) {
 	r, ok := f.runs[id]
 	if !ok || r.LeaseToken != leaseToken {
@@ -312,6 +321,13 @@ func (f *fakeRepo) MarkBackupSnapshotDeleted(id string, deletedAt int64, tombsto
 	s.DeletedAt = &deletedAt
 	s.TombstoneKey = &tombstoneKey
 	f.snapshots[id] = s
+	return nil
+}
+func (f *fakeRepo) ClearBackupSnapshotTombstone(id string) error {
+	if s, ok := f.snapshots[id]; ok {
+		s.TombstoneKey = nil
+		f.snapshots[id] = s
+	}
 	return nil
 }
 
@@ -593,8 +609,8 @@ func TestApplyRetentionLogsRetentionBlockedOnErrBlobLocked(t *testing.T) {
 		RetentionJSON: `{"keep_last":1,"hourly":0,"daily":0,"weekly":0,"monthly":0,"yearly":0,"max_age_days":0,"min_keep":1}`,
 	}
 	tg := dbackup.Target{ID: "tg-1"}
-	repo.snapshots["s-new"] = dbackup.Snapshot{ID: "s-new", PolicyID: pol.ID, ObjectKey: "k-new", CreatedAt: clk.Now().Add(-1 * time.Hour).Unix()}
-	repo.snapshots["s-old"] = dbackup.Snapshot{ID: "s-old", PolicyID: pol.ID, ObjectKey: "k-old", CreatedAt: clk.Now().Add(-48 * time.Hour).Unix()}
+	repo.snapshots["s-new"] = dbackup.Snapshot{ID: "s-new", PolicyID: pol.ID, TargetID: tg.ID, ObjectKey: "k-new", CreatedAt: clk.Now().Add(-1 * time.Hour).Unix()}
+	repo.snapshots["s-old"] = dbackup.Snapshot{ID: "s-old", PolicyID: pol.ID, TargetID: tg.ID, ObjectKey: "k-old", CreatedAt: clk.Now().Add(-48 * time.Hour).Unix()}
 
 	var logBuf bytes.Buffer
 	prev := slog.Default()

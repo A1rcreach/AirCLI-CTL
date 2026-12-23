@@ -310,15 +310,18 @@ func (t *txn) CancelGroupEscalation(groupKey string, now int64) error {
 	return err
 }
 
-func (t *txn) ListDueRepeats(now int64, limit int) ([]notify.GroupRecord, error) {
+func (t *txn) ListDueRepeats(now, afterDueAt int64, afterGroupKey string, limit int) ([]notify.GroupRecord, error) {
 	if limit <= 0 {
 		limit = 50
 	}
 	rows, err := t.tx.Query(`SELECT group_key,group_wait_until,last_sent_at,repeat_interval_sec,
 		escalate_at,escalated_at,escalation_state,escalate_channel_ids_json,signal_id,updated_at
 		FROM notify_groups
-		WHERE state='sent' AND repeat_interval_sec>0 AND last_sent_at>0 AND last_sent_at+repeat_interval_sec<=?
-		ORDER BY (last_sent_at+repeat_interval_sec) ASC LIMIT ?`, now, limit)
+		WHERE state='sent' AND repeat_interval_sec>0 AND last_sent_at>0
+			AND (last_sent_at+repeat_interval_sec)<=?
+			AND ((last_sent_at+repeat_interval_sec)>? OR ((last_sent_at+repeat_interval_sec)=? AND group_key>?))
+		ORDER BY (last_sent_at+repeat_interval_sec) ASC, group_key ASC LIMIT ?`,
+		now, afterDueAt, afterDueAt, afterGroupKey, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -347,6 +350,13 @@ func (t *txn) ClaimGroupRepeat(groupKey string, prevLastSentAt, now int64) (bool
 		return false, err
 	}
 	return n > 0, nil
+}
+
+func (t *txn) UpdateGroupRepeatInterval(groupKey string, repeatSec, now int64) error {
+	_, err := t.exec(`UPDATE notify_groups
+		SET repeat_interval_sec=?, updated_at=?
+		WHERE group_key=? AND state='sent'`, repeatSec, now, groupKey)
+	return err
 }
 
 func (t *txn) ResolveEmptyGroup(groupKey string, now int64) error {

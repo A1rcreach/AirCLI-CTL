@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"sort"
 	"sync"
 	"testing"
 	"time"
@@ -109,24 +110,44 @@ func (s *repeatMemStore) FirstFiringSignalInGroup(groupKey string) (dn.SignalRec
 	return dn.SignalRecord{}, false, nil
 }
 
-func (s *repeatMemStore) ListDueRepeats(now int64, limit int) ([]dn.GroupRecord, error) {
-	var out []dn.GroupRecord
+func (s *repeatMemStore) ListDueRepeats(now, afterDueAt int64, afterGroupKey string, limit int) ([]dn.GroupRecord, error) {
+	var all []dn.GroupRecord
 	for gk, g := range s.rgroups {
-		if g.state == "sent" && g.repeatSec > 0 && g.lastSentAt > 0 && g.lastSentAt+g.repeatSec <= now {
-			out = append(out, dn.GroupRecord{
-				GroupKey:      gk,
-				WaitUntil:     g.waitUntil,
-				LastSentAt:    g.lastSentAt,
-				RepeatAfterAt: g.repeatSec,
-				SignalID:      g.signalID,
-				UpdatedAt:     g.updatedAt,
-			})
-			if limit > 0 && len(out) >= limit {
-				break
+		dueAt := g.lastSentAt + g.repeatSec
+		if g.state == "sent" && g.repeatSec > 0 && g.lastSentAt > 0 && dueAt <= now {
+			if dueAt > afterDueAt || (dueAt == afterDueAt && gk > afterGroupKey) {
+				all = append(all, dn.GroupRecord{
+					GroupKey:      gk,
+					WaitUntil:     g.waitUntil,
+					LastSentAt:    g.lastSentAt,
+					RepeatAfterAt: g.repeatSec,
+					SignalID:      g.signalID,
+					UpdatedAt:     g.updatedAt,
+				})
 			}
 		}
 	}
-	return out, nil
+	sort.Slice(all, func(i, j int) bool {
+		di := all[i].LastSentAt + all[i].RepeatAfterAt
+		dj := all[j].LastSentAt + all[j].RepeatAfterAt
+		if di != dj {
+			return di < dj
+		}
+		return all[i].GroupKey < all[j].GroupKey
+	})
+	if limit > 0 && len(all) > limit {
+		all = all[:limit]
+	}
+	return all, nil
+}
+
+func (s *repeatMemStore) UpdateGroupRepeatInterval(groupKey string, repeatSec, now int64) error {
+	if g, ok := s.rgroups[groupKey]; ok && g.state == "sent" {
+		g.repeatSec = repeatSec
+		g.updatedAt = now
+		s.rgroups[groupKey] = g
+	}
+	return nil
 }
 
 func (s *repeatMemStore) ClaimGroupRepeat(groupKey string, prevLastSentAt, now int64) (bool, error) {
@@ -307,5 +328,155 @@ func TestProcessRepeatsConcurrentIdempotency(t *testing.T) {
 	}
 	if snd.calls != 2 {
 		t.Fatalf("concurrent repeat sends = %d, want 2 (1 initial + 1 repeat)", snd.calls)
+	}
+}
+
+func TestProcessRepeatsDynamicRouteIntervalUpdates(t *testing.T) {
+	m, st, clk, snd := setupRepeatHarness(t, 60)
+	ctx := context.Background()
+
+	if err := m.Emit(ctx, dn.AlertSignal{
+		Origin: dn.OriginLocal, Topic: "backup.run.failed", Severity: dn.Error, State: dn.StateFiring,
+		Fingerprint: "backup:dyn", DedupeKey: "backup:dyn", Subject: "dyn",
+		Title: dn.T("notify.backup.run.failed.title", "policy", "dyn"), Audience: dn.Audience{Kind: dn.Admins},
+	}); err != nil {
+		t.Fatalf("Emit: %v", err)
+	}
+	_ = m.ProcessDeliveries(ctx)
+	if snd.calls != 1 {
+		t.Fatalf("initial sends = %d, want 1", snd.calls)
+	}
+
+	// 1. Lengthen RepeatIntervalSec from 60 -> 300 before t+60.
+	st.mu.Lock()
+	st.routes[0].RepeatIntervalSec = 300
+	st.mu.Unlock()
+
+	clk.Advance(60 * time.Second)
+	if err := m.ProcessDeliveries(ctx); err != nil {
+		t.Fatalf("ProcessDeliveries at +60s: %v", err)
+	}
+	if snd.calls != 1 {
+		t.Fatalf("sends at +60s after lengthening to 300s = %d, want 1 (must skip)", snd.calls)
+	}
+	st.mu.Lock()
+	gotInterval := st.rgroups["backup:dyn"].repeatSec
+	st.mu.Unlock()
+	if gotInterval != 300 {
+		t.Fatalf("DB repeat_interval_sec = %d, want 300", gotInterval)
+	}
+
+	// At +300s total, repeat fires.
+	clk.Advance(240 * time.Second)
+	if err := m.ProcessDeliveries(ctx); err != nil {
+		t.Fatalf("ProcessDeliveries at +300s: %v", err)
+	}
+	if snd.calls != 2 {
+		t.Fatalf("sends at +300s = %d, want 2", snd.calls)
+	}
+
+	// 2. Shorten RepeatIntervalSec from 300 -> 30, wait for next due and verify DB syncs to 30.
+	st.mu.Lock()
+	st.routes[0].RepeatIntervalSec = 30
+	st.mu.Unlock()
+	clk.Advance(300 * time.Second)
+	if err := m.ProcessDeliveries(ctx); err != nil {
+		t.Fatalf("ProcessDeliveries after shorten: %v", err)
+	}
+	if snd.calls != 3 {
+		t.Fatalf("sends = %d, want 3", snd.calls)
+	}
+	st.mu.Lock()
+	gotInterval = st.rgroups["backup:dyn"].repeatSec
+	st.mu.Unlock()
+	if gotInterval != 30 {
+		t.Fatalf("DB repeat_interval_sec after shorten = %d, want 30", gotInterval)
+	}
+	// Next repeat should fire after just 30s!
+	clk.Advance(30 * time.Second)
+	if err := m.ProcessDeliveries(ctx); err != nil {
+		t.Fatalf("ProcessDeliveries +30s: %v", err)
+	}
+	if snd.calls != 4 {
+		t.Fatalf("sends +30s after shorten = %d, want 4", snd.calls)
+	}
+
+	// 3. Disable repeat (30 -> 0) -> syncs DB to 0 and never repeats again.
+	st.mu.Lock()
+	st.routes[0].RepeatIntervalSec = 0
+	st.mu.Unlock()
+	clk.Advance(30 * time.Second)
+	if err := m.ProcessDeliveries(ctx); err != nil {
+		t.Fatalf("ProcessDeliveries after set 0: %v", err)
+	}
+	if snd.calls != 4 {
+		t.Fatalf("sends after set 0 = %d, want 4", snd.calls)
+	}
+	st.mu.Lock()
+	gotInterval = st.rgroups["backup:dyn"].repeatSec
+	st.mu.Unlock()
+	if gotInterval != 0 {
+		t.Fatalf("DB repeat_interval_sec after set 0 = %d, want 0", gotInterval)
+	}
+}
+
+func TestProcessRepeatsNoStarvationBehindFiftySilencedGroups(t *testing.T) {
+	m, st, clk, snd := setupRepeatHarness(t, 600)
+	ctx := context.Background()
+
+	// Create 60 silenced groups (earliest due) + 3 active groups behind them.
+	for i := range 60 {
+		key := "a-silenced-" + string(rune('a'+i/26)) + string(rune('a'+i%26))
+		if err := m.Emit(ctx, dn.AlertSignal{
+			Origin: dn.OriginLocal, Topic: "backup.misfire.skipped", Severity: dn.Warn, State: dn.StateFiring,
+			Fingerprint: key, DedupeKey: key, Subject: key,
+			Title: dn.T("notify.backup.misfire.skipped.title", "policy", key), Audience: dn.Audience{Kind: dn.Admins},
+		}); err != nil {
+			t.Fatalf("Emit silenced %d: %v", i, err)
+		}
+	}
+	for i := range 3 {
+		key := "z-active-" + string(rune('1'+i))
+		if err := m.Emit(ctx, dn.AlertSignal{
+			Origin: dn.OriginLocal, Topic: "backup.run.failed", Severity: dn.Error, State: dn.StateFiring,
+			Fingerprint: key, DedupeKey: key, Subject: key,
+			Title: dn.T("notify.backup.run.failed.title", "policy", key), Audience: dn.Audience{Kind: dn.Admins},
+		}); err != nil {
+			t.Fatalf("Emit active %d: %v", i, err)
+		}
+	}
+	// Deliver all 63 initial notifications (advancing 65s between rate-limited batches, well under 600s repeat interval).
+	for range 10 {
+		if err := m.ProcessDeliveries(ctx); err != nil {
+			t.Fatalf("initial ProcessDeliveries: %v", err)
+		}
+		if snd.calls >= 63 {
+			break
+		}
+		clk.Advance(65 * time.Second)
+	}
+	if snd.calls != 63 {
+		t.Fatalf("initial sends = %d, want 63", snd.calls)
+	}
+
+	// Silence the 60 backup.misfire.skipped groups.
+	now := clk.Now().Unix()
+	st.mu.Lock()
+	st.silences = []dn.Silence{{
+		ID:       "sil-misfire",
+		Matchers: []matcher.Spec{{Name: "topic", Op: matcher.OpEqual, Value: "backup.misfire.skipped"}},
+		StartsAt: now,
+		EndsAt:   now + 3600,
+	}}
+	st.mu.Unlock()
+
+	// Advance 600s: all 63 groups are due; cursor pagination must scan past all 60 silenced groups
+	// and repeat all 3 active groups in a single ProcessRepeats tick.
+	clk.Advance(600 * time.Second)
+	if err := m.ProcessDeliveries(ctx); err != nil {
+		t.Fatalf("ProcessDeliveries repeat pass: %v", err)
+	}
+	if snd.calls != 66 {
+		t.Fatalf("sends after repeat pass = %d, want 66 (63 initial + 3 active repeats, zero starvation)", snd.calls)
 	}
 }

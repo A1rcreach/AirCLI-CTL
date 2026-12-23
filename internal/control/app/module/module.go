@@ -394,31 +394,11 @@ func ValidateContracts(mods []Module, contracts []Contract) error {
 	return fmt.Errorf("control-plane module contracts: %s", strings.Join(problems, "; "))
 }
 
-// Notifier is the shared producer contract for user-facing notifications.
-// The durable inbox owns deduplication and delivery state.
+// Notifier is the single unified producer contract for notifications and
+// alert signals. The durable inbox and outbox own deduplication, grouping,
+// and channel delivery state.
 type Notifier interface {
-	Notify(ctx context.Context, d notify.Draft, eventKey string) error
-}
-
-// RemindableNotifier can re-fire a dedupe key after repeat_after (channels
-// deliver again; the inbox bumps count and clears reads).
-type RemindableNotifier interface {
-	Notifier
-	Remind(ctx context.Context, d notify.Draft, eventKey string) error
-}
-
-// ResolvableNotifier can also close a deduplicated notification.
-type ResolvableNotifier interface {
-	Notifier
-	Resolve(ctx context.Context, dedupeKey string) error
-}
-
-// FindingNotifier is what behavior-monitor producers need: first fire,
-// repeat, and resolve when the finding clears.
-type FindingNotifier interface {
-	Notifier
-	Remind(ctx context.Context, d notify.Draft, eventKey string) error
-	Resolve(ctx context.Context, dedupeKey string) error
+	Emit(ctx context.Context, sig notify.AlertSignal) error
 }
 
 // EventPublisher publishes a committed business fact.

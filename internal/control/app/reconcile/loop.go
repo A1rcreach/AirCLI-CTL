@@ -216,7 +216,7 @@ func (m *Module) announce(ctx context.Context, c change) {
 		d.Severity, d.Title, d.Body = severity(c.drift), dn.T(api.NotifyTitle(api.EventServiceDrifted), "service", c.name), dn.T(api.NotifyBody(api.EventServiceDrifted), "drift", truncate(sum, dn.MaxArg))
 	}
 	if m.Notifier != nil {
-		if err := m.Notifier.Notify(ctx, d, ""); err != nil {
+		if err := m.Notifier.Emit(ctx, dn.SignalFromDraft(d, "")); err != nil {
 			m.logErr("reconcile notification", "service", c.name, "err", err)
 		}
 	}

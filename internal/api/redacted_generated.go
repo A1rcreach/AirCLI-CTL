@@ -52,6 +52,18 @@ func redactSensitiveGenerated(op Op, value any) (any, error) {
 			return nil, invalidRedactionType(op, "NodeJoinParams", value)
 		}
 		return redactedNodeJoinParams(p), nil
+	case Op("notify.channel.create"):
+		p, ok := value.(*NotifyChannelCreateParams)
+		if !ok {
+			return nil, invalidRedactionType(op, "NotifyChannelCreateParams", value)
+		}
+		return redactedNotifyChannelCreateParams(p), nil
+	case Op("notify.channel.update"):
+		p, ok := value.(*NotifyChannelUpdateParams)
+		if !ok {
+			return nil, invalidRedactionType(op, "NotifyChannelUpdateParams", value)
+		}
+		return redactedNotifyChannelUpdateParams(p), nil
 	case Op("plan.apply"):
 		p, ok := value.(*Plan)
 		if !ok {
@@ -108,6 +120,20 @@ func redactedNodeJoinParams(p *NodeJoinParams) NodeJoinParams {
 		return NodeJoinParams{}
 	}
 	return NodeJoinParams{Name: p.Name, PublicKey: p.PublicKey}
+}
+
+func redactedNotifyChannelCreateParams(p *NotifyChannelCreateParams) NotifyChannelCreateParams {
+	if p == nil {
+		return NotifyChannelCreateParams{}
+	}
+	return NotifyChannelCreateParams{Name: p.Name, Kind: p.Kind, Disabled: p.Disabled, URL: p.URL, Locale: p.Locale, PayloadTemplate: p.PayloadTemplate}
+}
+
+func redactedNotifyChannelUpdateParams(p *NotifyChannelUpdateParams) NotifyChannelUpdateParams {
+	if p == nil {
+		return NotifyChannelUpdateParams{}
+	}
+	return NotifyChannelUpdateParams{ID: p.ID, Name: p.Name, State: p.State, URL: p.URL, Locale: p.Locale, PayloadTemplate: p.PayloadTemplate}
 }
 
 func redactedPasswdParams(p *PasswdParams) PasswdParams {

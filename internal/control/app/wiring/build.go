@@ -110,7 +110,7 @@ type Deps struct {
 	ACMEContact    []string
 	Hosts          port.Directory
 	Daemon         Daemon
-	Channels       []port.NotifyChannel
+	ChannelSenders map[dnotify.ChannelKind]port.ChannelSender
 	Log            *slog.Logger
 	ServiceUID     uint32
 	Sessions       identity.Sessions
@@ -214,7 +214,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 		{
 			contract: module.Contract{
 				Name:     "control.adapters",
-				Provides: []string{"control.store", "clock", "ids", "machine.link", "host.directory", "passwords", "sealer", "signing.keys", "notify.channels", "gateway.adapter", "acme.client", "host.metrics.stream"},
+				Provides: []string{"control.store", "clock", "ids", "machine.link", "host.directory", "passwords", "sealer", "signing.keys", "notify.senders", "gateway.adapter", "acme.client", "host.metrics.stream"},
 			},
 			build: func(r *registry) any {
 				r.provide("control.store", d.Store)
@@ -225,7 +225,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				r.provide("passwords", d.Passwords)
 				r.provide("sealer", d.Sealer)
 				r.provide("signing.keys", d.KeyGen)
-				r.provide("notify.channels", d.Channels)
+				r.provide("notify.senders", d.ChannelSenders)
 				r.provide("gateway.adapter", d.Gateway)
 				r.provide("acme.client", d.ACME)
 				r.provide("host.metrics.stream", d.RunHostMetrics)
@@ -402,17 +402,18 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 			contract: module.Contract{
 				Name:     "notify",
 				Provides: []string{"notifications.send"},
-				Requires: []string{"notification.repository", "policy.members", "notify.channels", "policy.pdp", "clock"},
+				Requires: []string{"notification.repository", "sealer", "policy.members", "notify.senders", "policy.pdp", "clock", "ids"},
 			},
 			build: func(r *registry) any {
 				az := need[*authz.PDP](r, "policy.pdp")
 				m := &notify.Module{
-					Env:      env,
-					Store:    need[port.UnitOfWork[notify.Repo]](r, "notification.repository"),
-					Members:  need[*policy.Module](r, "policy.members"),
-					Summary:  az.Summary,
-					Channels: need[[]port.NotifyChannel](r, "notify.channels"),
-					Log:      d.Log,
+					Env:     env,
+					Store:   need[port.UnitOfWork[notify.Repo]](r, "notification.repository"),
+					Sealer:  need[port.Sealer](r, "sealer"),
+					Members: need[*policy.Module](r, "policy.members"),
+					Summary: az.Summary,
+					Senders: need[map[dnotify.ChannelKind]port.ChannelSender](r, "notify.senders"),
+					Log:     d.Log,
 				}
 				return m
 			},
@@ -663,28 +664,40 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				if st != nil {
 					h.Store = View(st, func(tx port.Tx) port.TelemetryRepo { return tx })
 				}
-				h.Alert = func(ctx context.Context, nodeID, topic, severity, key string, args map[string]any) {
-					sev := dnotify.Warn
-					if severity == "critical" {
-						sev = dnotify.Error
+				h.Alert = func(ctx context.Context, ev telemetry.AlertEvent) {
+					sev := dnotify.Severity(ev.Severity)
+					switch sev {
+					case dnotify.Info, dnotify.Warn, dnotify.Error, dnotify.Critical:
+					default:
+						sev = dnotify.Warn
 					}
-					subject := dir.NodeDisplayName(ctx, nodeID)
+					state := dnotify.StateFiring
+					if ev.State == "resolved" {
+						state = dnotify.StateResolved
+					}
+					subject := dir.NodeDisplayName(ctx, ev.NodeID)
 					var kv []string
-					for k, v := range args {
+					for k, v := range ev.Args {
 						val := fmt.Sprint(v)
-						if k == "node" && val == nodeID {
+						if k == "node" && val == ev.NodeID {
 							val = subject
 						}
 						kv = append(kv, k, val)
 					}
-					_ = note.Notify(ctx, dnotify.Draft{
-						Topic:    topic,
-						Severity: sev,
-						Subject:  subject,
-						Title:    dnotify.T(key+".title", kv...),
-						Body:     dnotify.T(key+".body", kv...),
-						Audience: dnotify.Audience{Kind: dnotify.Admins},
-					}, topic+":"+nodeID)
+					_ = note.Emit(ctx, dnotify.AlertSignal{
+						Origin:      dnotify.OriginLocal,
+						NodeID:      ev.NodeID,
+						Topic:       ev.Topic,
+						Severity:    sev,
+						State:       state,
+						Fingerprint: ev.Fingerprint,
+						DedupeKey:   ev.Fingerprint,
+						Subject:     subject,
+						Title:       dnotify.T(ev.Key+".title", kv...),
+						Body:        dnotify.T(ev.Key+".body", kv...),
+						Audience:    dnotify.Audience{Kind: dnotify.Admins},
+						Labels:      map[string]string{"node_id": ev.NodeID, "topic": ev.Topic, "severity": string(sev)},
+					})
 				}
 				h.RunLocal = need[func(context.Context, time.Duration, func([]byte) error) error](r, "host.metrics.stream")
 				h.SampleTop = d.SampleTop
@@ -887,9 +900,6 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 	}
 
 	note := partOf[*notify.Module](reg, "notify")
-	if err := note.ValidateChannels(); err != nil {
-		return nil, fmt.Errorf("control plane notification channels: %w", err)
-	}
 
 	id := partOf[*identity.Module](reg, "identity")
 	ssoMod := partOf[*sso.Module](reg, "sso")

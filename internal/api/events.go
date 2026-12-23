@@ -220,7 +220,7 @@ const (
 // validates it (control/domain/notify) before it enters the inbox.
 type NotifyDraft struct {
 	Topic     string         `json:"topic"`
-	Severity  string         `json:"severity"` // NotifyInfo|NotifyWarn|NotifyError
+	Severity  string         `json:"severity"` // NotifyInfo|NotifyWarn|NotifyError|NotifyCritical
 	Subject   string         `json:"subject"`
 	Title     Text           `json:"title"`
 	Body      Text           `json:"body"` // Key "" = no body
@@ -237,8 +237,9 @@ type NotifyAudience struct {
 
 // Severities and the administrators' audience of a NotifyDraft.
 const (
-	NotifyInfo   = "info"
-	NotifyWarn   = "warning"
-	NotifyError  = "error"
-	NotifyAdmins = "admins"
+	NotifyInfo     = "info"
+	NotifyWarn     = "warning"
+	NotifyError    = "error"
+	NotifyCritical = "critical"
+	NotifyAdmins   = "admins"
 )

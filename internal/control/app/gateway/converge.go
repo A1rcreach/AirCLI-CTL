@@ -156,8 +156,8 @@ func (m *Module) notify(ctx context.Context, topic string, sev dn.Severity, kv .
 	if m.Notifier == nil {
 		return
 	}
-	if err := m.Notifier.Notify(ctx, dn.Draft{Topic: topic, Severity: sev, Subject: "gateway", Title: dn.T(api.NotifyTitle(topic)), Body: dn.T(api.NotifyBody(topic), kv...),
-		Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: topic}, ""); err != nil {
+	if err := m.Notifier.Emit(ctx, dn.SignalFromDraft(dn.Draft{Topic: topic, Severity: sev, Subject: "gateway", Title: dn.T(api.NotifyTitle(topic)), Body: dn.T(api.NotifyBody(topic), kv...),
+		Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: topic}, "")); err != nil {
 		m.logger().Error("gateway notification", "err", err)
 	}
 }

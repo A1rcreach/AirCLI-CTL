@@ -80,11 +80,18 @@ const (
 	// OpReconcileStatus reads the persisted drift of the last pass.
 	OpReconcileStatus Op = "reconcile.status"
 
-	OpNotifyList    Op = "notify.list"
-	OpNotifyCount   Op = "notify.count"
-	OpNotifyRead    Op = "notify.read"
-	OpNotifyUnread  Op = "notify.unread"
-	OpNotifyReadAll Op = "notify.read_all"
+	OpNotifyList           Op = "notify.list"
+	OpNotifyCount          Op = "notify.count"
+	OpNotifyRead           Op = "notify.read"
+	OpNotifyUnread         Op = "notify.unread"
+	OpNotifyReadAll        Op = "notify.read_all"
+	OpNotifyChannelCreate  Op = "notify.channel.create"
+	OpNotifyChannelList    Op = "notify.channel.list"
+	OpNotifyChannelGet     Op = "notify.channel.get"
+	OpNotifyChannelUpdate  Op = "notify.channel.update"
+	OpNotifyChannelDelete  Op = "notify.channel.delete"
+	OpNotifyChannelTest    Op = "notify.channel.test"
+	OpNotifyPipelineStatus Op = "notify.pipeline.status"
 
 	OpServiceDiscoveryItems     Op = "service.discovery.items"
 	OpServiceDiscoveryConfigGet Op = "service.discovery.config.get"
@@ -382,11 +389,18 @@ var Ops = withExtensions(map[Op]Spec{
 	OpServiceRedeliver: {New: p[ServiceRedeliverParams](), Resource: Target{Kind: ResourceService, Field: "service"}, Result: res[OpResult]()},
 	OpReconcileStatus:  {New: p[ReconcilePlanParams](), Resource: Target{Kind: ResourceService}, Result: res[ReconcileStatusResult]()},
 
-	OpNotifyList:    {New: p[NotifyListParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyListResult]()},
-	OpNotifyCount:   {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyCountResult]()},
-	OpNotifyRead:    {New: p[NotifyIDsParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
-	OpNotifyUnread:  {New: p[NotifyIDsParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
-	OpNotifyReadAll: {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
+	OpNotifyList:           {New: p[NotifyListParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyListResult]()},
+	OpNotifyCount:          {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyCountResult]()},
+	OpNotifyRead:           {New: p[NotifyIDsParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
+	OpNotifyUnread:         {New: p[NotifyIDsParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
+	OpNotifyReadAll:        {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
+	OpNotifyChannelCreate:  {New: p[NotifyChannelCreateParams](), Resource: Target{Kind: ResourceNotification}, Sensitive: true, Result: res[NotifyChannelInfo]()},
+	OpNotifyChannelList:    {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyChannelListResult]()},
+	OpNotifyChannelGet:     {New: p[NotifyChannelIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyChannelInfo]()},
+	OpNotifyChannelUpdate:  {New: p[NotifyChannelUpdateParams](), Resource: Target{Kind: ResourceNotification}, Sensitive: true, Result: res[NotifyChannelInfo]()},
+	OpNotifyChannelDelete:  {New: p[NotifyChannelIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[OpResult]()},
+	OpNotifyChannelTest:    {New: p[NotifyChannelIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyChannelTestResult]()},
+	OpNotifyPipelineStatus: {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyPipelineStatusResult]()},
 
 	OpServiceDiscoveryItems:     {New: p[MonitorItemsParams](), Result: res[MonitorItemsResult]()},
 	OpServiceDiscoveryConfigGet: {New: p[Empty](), Result: res[DiscoveryConfigResult]()},
@@ -2511,6 +2525,80 @@ type NotifyCountResult struct {
 // NotifyMarkResult is how many read marks changed.
 type NotifyMarkResult struct {
 	Changed int64 `json:"changed"`
+}
+
+// NotifyChannelIDParams identifies one notification channel.
+type NotifyChannelIDParams struct {
+	ID string `json:"id"`
+}
+
+// NotifyChannelCreateParams creates a notification delivery channel.
+type NotifyChannelCreateParams struct {
+	Name            string            `json:"name" audit:"keep"`
+	Kind            string            `json:"kind" audit:"keep"`
+	Disabled        bool              `json:"disabled,omitempty" audit:"keep"`
+	URL             string            `json:"url,omitempty" audit:"keep"`
+	Locale          string            `json:"locale,omitempty" audit:"keep"`
+	Headers         map[string]string `json:"headers,omitempty" audit:"drop"`
+	PayloadTemplate string            `json:"payload_template,omitempty" audit:"keep"`
+	SigningSecret   string            `json:"signing_secret,omitempty" audit:"drop"`
+}
+
+// NotifyChannelUpdateParams updates a notification delivery channel.
+// An empty SigningSecret preserves the existing sealed secret.
+type NotifyChannelUpdateParams struct {
+	ID              string            `json:"id" audit:"keep"`
+	Name            string            `json:"name,omitempty" audit:"keep"`
+	State           string            `json:"state,omitempty" audit:"keep"`
+	URL             string            `json:"url,omitempty" audit:"keep"`
+	Locale          string            `json:"locale,omitempty" audit:"keep"`
+	Headers         map[string]string `json:"headers,omitempty" audit:"drop"`
+	PayloadTemplate string            `json:"payload_template,omitempty" audit:"keep"`
+	SigningSecret   string            `json:"signing_secret,omitempty" audit:"drop"`
+}
+
+// NotifyChannelInfo is the read projection of a notification channel (write-only secrets).
+type NotifyChannelInfo struct {
+	ID              string            `json:"id"`
+	Name            string            `json:"name"`
+	Kind            string            `json:"kind"`
+	Enabled         bool              `json:"enabled"`
+	URL             string            `json:"url,omitempty"`
+	Locale          string            `json:"locale,omitempty"`
+	Headers         map[string]string `json:"headers,omitempty"`
+	PayloadTemplate string            `json:"payload_template,omitempty"`
+	HasSecret       bool              `json:"has_secret"`
+	CreatedAt       int64             `json:"created_at"`
+	UpdatedAt       int64             `json:"updated_at"`
+}
+
+// NotifyChannelListResult lists configured notification channels.
+type NotifyChannelListResult struct {
+	Channels []NotifyChannelInfo `json:"channels"`
+}
+
+// NotifyChannelTestResult reports the outcome of a test delivery.
+type NotifyChannelTestResult struct {
+	OK         bool   `json:"ok"`
+	StatusCode int    `json:"status_code,omitempty"`
+	LatencyMS  int64  `json:"latency_ms"`
+	Error      string `json:"error,omitempty"`
+}
+
+// NotifyKindSummary summarizes channels and circuit breaker states for one channel kind.
+type NotifyKindSummary struct {
+	Kind         string `json:"kind"`
+	Total        int64  `json:"total"`
+	Enabled      int64  `json:"enabled"`
+	OpenCircuits int64  `json:"open_circuits"`
+}
+
+// NotifyPipelineStatusResult reports the Hub notification delivery pipeline state.
+type NotifyPipelineStatusResult struct {
+	QueueByState  map[string]int64    `json:"queue_by_state"`
+	DeadCount     int64               `json:"dead_count"`
+	ActiveSignals int64               `json:"active_signals"`
+	Kinds         []NotifyKindSummary `json:"kinds"`
 }
 
 // StateAccountsResult is the reply to state.accounts: every local user

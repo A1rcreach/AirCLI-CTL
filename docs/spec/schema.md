@@ -276,7 +276,7 @@ CREATE TABLE access_template(role TEXT PRIMARY KEY CHECK(role='member'), digest 
 CREATE TABLE notifications(
   id INTEGER PRIMARY KEY,
   topic TEXT NOT NULL,
-  severity TEXT NOT NULL CHECK(severity IN ('info','warning','error')),
+  severity TEXT NOT NULL CHECK(severity IN ('info','warning','error','critical')),
   subject TEXT NOT NULL,
   title TEXT NOT NULL, body TEXT NOT NULL, -- JSON {key, args}
   audience_kind TEXT NOT NULL CHECK(audience_kind IN ('admins','account','role')),
@@ -294,10 +294,68 @@ CREATE TABLE notification_reads(
   account TEXT NOT NULL,
   read_at INTEGER NOT NULL,
   PRIMARY KEY(notification_id, account));
-CREATE TABLE notification_deliveries(
-  notification_id INTEGER NOT NULL REFERENCES notifications(id) ON DELETE CASCADE,
-  channel TEXT NOT NULL, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL,
-  PRIMARY KEY(notification_id, channel));
+CREATE TABLE notify_channels(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK(kind IN ('webhook')),
+  enabled INTEGER NOT NULL DEFAULT 1,
+  config_json TEXT NOT NULL,
+  secret_sealed BLOB,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE TABLE notify_signals(
+  id TEXT PRIMARY KEY,
+  origin TEXT NOT NULL CHECK(origin IN ('local','spoke','system')),
+  node_id TEXT NOT NULL DEFAULT '',
+  topic TEXT NOT NULL,
+  severity TEXT NOT NULL CHECK(severity IN ('info','warning','error','critical')),
+  state TEXT NOT NULL CHECK(state IN ('firing','resolved')),
+  fingerprint TEXT NOT NULL DEFAULT '',
+  dedupe_key TEXT NOT NULL DEFAULT '',
+  subject TEXT NOT NULL DEFAULT '',
+  title_json TEXT NOT NULL,
+  body_json TEXT NOT NULL,
+  labels_json TEXT NOT NULL DEFAULT '{}',
+  occurred_at INTEGER NOT NULL,
+  received_at INTEGER NOT NULL,
+  resolved_at INTEGER NOT NULL DEFAULT 0,
+  repeat_count INTEGER NOT NULL DEFAULT 1,
+  flap_count INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX notify_signals_fp ON notify_signals(fingerprint) WHERE fingerprint <> '';
+CREATE INDEX notify_signals_active ON notify_signals(state, node_id);
+CREATE TABLE notify_groups(
+  group_key TEXT PRIMARY KEY,
+  state TEXT NOT NULL CHECK(state IN ('pending','sent','resolved')),
+  group_wait_until INTEGER NOT NULL DEFAULT 0,
+  last_sent_at INTEGER NOT NULL DEFAULT 0,
+  repeat_interval_sec INTEGER NOT NULL DEFAULT 0,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE TABLE notify_deliveries(
+  id TEXT PRIMARY KEY,
+  channel_id TEXT NOT NULL,
+  signal_id TEXT NOT NULL REFERENCES notify_signals(id) ON DELETE CASCADE,
+  group_key TEXT NOT NULL DEFAULT '',
+  state TEXT NOT NULL CHECK(state IN ('queued','leased','sent','failed','dead','cancelled')),
+  attempt INTEGER NOT NULL DEFAULT 0,
+  next_attempt_at INTEGER NOT NULL DEFAULT 0,
+  lease_token TEXT NOT NULL DEFAULT '',
+  lease_until INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX notify_deliveries_due ON notify_deliveries(state, next_attempt_at);
+CREATE INDEX notify_deliveries_group ON notify_deliveries(group_key, state);
+CREATE TABLE notify_delivery_attempts(
+  id TEXT PRIMARY KEY,
+  delivery_id TEXT NOT NULL REFERENCES notify_deliveries(id) ON DELETE CASCADE,
+  attempt INTEGER NOT NULL,
+  outcome TEXT NOT NULL,
+  status_code INTEGER NOT NULL DEFAULT 0,
+  error TEXT NOT NULL DEFAULT '',
+  latency_ms INTEGER NOT NULL DEFAULT 0,
+  at INTEGER NOT NULL);
+CREATE INDEX notify_delivery_attempts_del ON notify_delivery_attempts(delivery_id, attempt);
 CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE account_settings(account TEXT NOT NULL REFERENCES identity_accounts(account) ON DELETE CASCADE,
   key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(account, key));

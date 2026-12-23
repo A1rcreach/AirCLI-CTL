@@ -27,7 +27,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/resilience"
 )
 
 func adminCmd() *cobra.Command {
@@ -140,8 +140,8 @@ func withInstaller(cmd *cobra.Command, root string, fn func(context.Context, *in
 func postInstall(ctx context.Context, out io.Writer, cfg install.Config) error {
 	var c *apiclient.Client
 	// the host agent starts on the first connection; give it about 20 s
-	wait := retry.Policy{Attempts: 100, Base: 200 * time.Millisecond, Max: 200 * time.Millisecond}
-	err := retry.Do(ctx, wait, func(error) bool { return true }, func() (err error) {
+	wait := resilience.Policy{Attempts: 100, Base: 200 * time.Millisecond, Max: 200 * time.Millisecond}
+	err := resilience.Do(ctx, wait, func(error) bool { return true }, func() (err error) {
 		if c, err = apiclient.Dial(cfg.Socket); err != nil {
 			return err
 		}
@@ -273,8 +273,8 @@ func bootstrapAdmin(ctx context.Context, out io.Writer, l layout.Layout, user st
 		}
 	}
 	var c *apiclient.Client
-	wait := retry.Policy{Attempts: 100, Base: 200 * time.Millisecond, Max: 200 * time.Millisecond}
-	err := retry.Do(ctx, wait, func(error) bool { return true }, func() (err error) {
+	wait := resilience.Policy{Attempts: 100, Base: 200 * time.Millisecond, Max: 200 * time.Millisecond}
+	err := resilience.Do(ctx, wait, func(error) bool { return true }, func() (err error) {
 		if c, err = apiclient.Dial(socket); err != nil {
 			return err
 		}

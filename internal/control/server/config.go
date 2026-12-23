@@ -53,10 +53,6 @@ type Config struct {
 	// OIDCIssuer is the https URL the service is reached at as an OIDC
 	// provider ("" = provider off).
 	OIDCIssuer string `json:"oidc_issuer,omitempty"`
-	// NotifyChannels enables notification channels beyond the inbox.
-	NotifyChannels []string `json:"notify_channels,omitempty"`
-	// Webhooks configures outbound HTTPS notification webhooks.
-	Webhooks []WebhookConfig `json:"webhooks,omitempty"`
 	// RemoteCLI is the listener remote airctl instances connect to
 	// (absent: none).
 	RemoteCLI *RemoteCLIConfig `json:"remote_cli,omitempty"`
@@ -71,16 +67,6 @@ type Config struct {
 	Gateway *GatewayConfig `json:"gateway,omitempty"`
 	// MetricsListen is an optional loopback host:port for /metrics (OpenMetrics).
 	MetricsListen string `json:"metrics_listen,omitempty"`
-}
-
-// WebhookConfig configures one outbound HTTPS notification webhook.
-type WebhookConfig struct {
-	Name   string `json:"name"`
-	URL    string `json:"url"`
-	Secret string `json:"secret,omitempty"`
-	Format string `json:"format,omitempty"`
-	// Locale is the catalog language of the rendered title and body (zh-CN or en). Empty means en.
-	Locale string `json:"locale,omitempty"`
 }
 
 // ControlRole returns the effective role (defaulting empty to RoleStandalone).
@@ -361,13 +347,6 @@ func (c Config) Validate() error {
 	if n := c.NodeHub; n != nil {
 		if h, p, err := net.SplitHostPort(n.Listen); err != nil || p == "" || p == "0" || (h != "" && net.ParseIP(h) == nil) {
 			bad("node_hub.listen", "want address:port")
-		}
-	}
-	for i, w := range c.Webhooks {
-		switch w.Locale {
-		case "", "en", "zh-CN":
-		default:
-			bad(fmt.Sprintf("webhooks[%d].locale", i), "want zh-CN or en")
 		}
 	}
 	if len(errs) == 0 {

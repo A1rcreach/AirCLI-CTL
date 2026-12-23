@@ -11,7 +11,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/dbusx"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/resilience"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -45,7 +45,7 @@ type Manager struct {
 var _ spi.Units = (*Manager)(nil)
 
 // redial bounds reconnecting: 4 tries over about 1.5 s.
-var redial = retry.Policy{Attempts: 4, Base: 100 * time.Millisecond, Max: time.Second}
+var redial = resilience.Policy{Attempts: 4, Base: 100 * time.Millisecond, Max: time.Second}
 
 // Dial connects to the bus at addr ("" = system bus).
 func Dial(addr string) (*Manager, error) {
@@ -71,7 +71,7 @@ func (m *Manager) live(ctx context.Context) (*dbusx.Conn, error) {
 	if m.c.Connected() {
 		return m.c, nil
 	}
-	err := retry.Do(ctx, redial, func(error) bool { return true }, func() error {
+	err := resilience.Do(ctx, redial, func(error) bool { return true }, func() error {
 		c, err := dbusx.Dial(m.addr)
 		if err == nil {
 			_ = m.c.Close()
@@ -93,7 +93,7 @@ func (m *Manager) call(ctx context.Context, idempotent bool, fn func(*dbusx.Conn
 		attempts = redial.Attempts
 	}
 	var c *dbusx.Conn
-	return retry.Do(ctx, retry.Policy{Attempts: attempts, Base: redial.Base, Max: redial.Max},
+	return resilience.Do(ctx, resilience.Policy{Attempts: attempts, Base: redial.Base, Max: redial.Max},
 		func(error) bool { return c != nil && !c.Connected() },
 		func() error {
 			var err error

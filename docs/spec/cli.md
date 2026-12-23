@@ -132,8 +132,15 @@
 | `airctl node token create [flags]` | --expires-in --kind --label --uses --yes | create a join token (admin) |
 | `airctl node token list [flags]` |  | list join tokens (admin) |
 | `airctl node token revoke ID [flags]` | --yes | revoke a join token (admin) |
+| `airctl notify channel create [flags]` | --credential-stdin --disabled --kind --locale --name --url | create a notification delivery channel |
+| `airctl notify channel delete ID [flags]` |  | delete a notification delivery channel |
+| `airctl notify channel get ID [flags]` |  | show one notification delivery channel |
+| `airctl notify channel list [flags]` |  | list notification delivery channels |
+| `airctl notify channel test ID [flags]` |  | send a test notification to a channel |
+| `airctl notify channel update ID [flags]` | --credential-stdin --locale --name --state --url | update a notification delivery channel |
 | `airctl notify count [flags]` |  | how many notifications (and unread) |
 | `airctl notify list [flags]` | --before --limit --severity --topic --unread | your notifications, newest first |
+| `airctl notify pipeline status [flags]` |  | show notification delivery pipeline status |
 | `airctl notify read ID...|--all [flags]` | --all | mark notifications read |
 | `airctl notify unread ID... [flags]` |  | mark notifications unread |
 | `airctl reconcile apply PLAN-ID [flags]` | --yes | run the plan's permitted corrections if the state is unchanged (admin) |

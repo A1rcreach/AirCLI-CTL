@@ -86,10 +86,10 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if m.Notifier != nil {
-		_ = m.Notifier.Notify(c.Ctx, dn.Draft{Topic: api.TopicSecretRotated, Severity: dn.Info, Subject: p.Name,
+		_ = m.Notifier.Emit(c.Ctx, dn.SignalFromDraft(dn.Draft{Topic: api.TopicSecretRotated, Severity: dn.Info, Subject: p.Name,
 			Title:    dn.T(api.NotifyTitle(api.TopicSecretRotated), "name", p.Name, "version", fmt.Sprint(next)),
 			Body:     dn.T(api.NotifyBody(api.TopicSecretRotated), "services", cmp.Or(strings.Join(services, ", "), "-")),
-			Audience: dn.Audience{Kind: dn.Admins}}, "")
+			Audience: dn.Audience{Kind: dn.Admins}}, ""))
 	}
 	m.Redeliver.Wake()
 	return api.OpResult{OpID: st.OpID, Text: api.Result("result.secret.rotated", "name", p.Name, "version", fmt.Sprint(next), "n", fmt.Sprint(len(services)))}, nil

@@ -276,9 +276,9 @@ func (f Revocations) Finish(ctx context.Context, requestID string, data []byte) 
 				ev.NewSerial, ev.NewFingerprint, ev.NewGeneration = c.Serial, c.Fingerprint, c.Generation
 			}
 		}
-		if err := m.Notifier.Notify(ctx, dn.Draft{Topic: api.EventCertChannelRevoked, Severity: dn.Warn, Subject: api.ChannelCTL,
+		if err := m.Notifier.Emit(ctx, dn.SignalFromDraft(dn.Draft{Topic: api.EventCertChannelRevoked, Severity: dn.Warn, Subject: api.ChannelCTL,
 			Title: dn.T(api.NotifyTitle(api.EventCertChannelRevoked), "serial", ev.Serial), Body: dn.T(api.NotifyBody(api.EventCertChannelRevoked), "by", ev.By, "reason", ev.Reason),
-			Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: api.EventCertChannelRevoked + ":" + ev.Serial}, ""); err != nil {
+			Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: api.EventCertChannelRevoked + ":" + ev.Serial}, "")); err != nil {
 			return err
 		}
 	}

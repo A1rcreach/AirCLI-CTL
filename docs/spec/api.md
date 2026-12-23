@@ -231,8 +231,15 @@
 | `node.token.create` | authorized | 写 | `{kind, label, expires_in, uses}` |
 | `node.token.list` | authorized |  | `{}` |
 | `node.token.revoke` | authorized | 写 | `{id}` |
+| `notify.channel.create` | authorized | 写 敏感 | `{name, kind, disabled, url, locale, headers, payload_template, signing_secret}` |
+| `notify.channel.delete` | authorized | 写 | `{id}` |
+| `notify.channel.get` | authorized |  | `{id}` |
+| `notify.channel.list` | authorized |  | `{}` |
+| `notify.channel.test` | authorized | 写 | `{id}` |
+| `notify.channel.update` | authorized | 写 敏感 | `{id, name, state, url, locale, headers, payload_template, signing_secret}` |
 | `notify.count` | self |  | `{}` |
 | `notify.list` | self |  | `{unread_only, topic, severity, before_id, limit}` |
+| `notify.pipeline.status` | authorized |  | `{}` |
 | `notify.read` | authorized | 自助 | `{ids}` |
 | `notify.read_all` | authorized | 自助 | `{}` |
 | `notify.unread` | authorized | 自助 | `{ids}` |

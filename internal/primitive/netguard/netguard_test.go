@@ -1,0 +1,175 @@
+package netguard
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"strings"
+	"testing"
+)
+
+type stubResolver struct {
+	addrs map[string][]netip.Addr
+	calls int
+}
+
+func (s *stubResolver) LookupNetIP(_ context.Context, _, host string) ([]netip.Addr, error) {
+	s.calls++
+	out, ok := s.addrs[host]
+	if !ok {
+		return nil, errors.New("no such host")
+	}
+	return out, nil
+}
+
+func TestCheckAddr(t *testing.T) {
+	blocked := []string{
+		"0.0.0.0",
+		"127.0.0.1",
+		"10.0.0.1",
+		"172.16.0.1",
+		"192.168.1.1",
+		"169.254.169.254",
+		"224.0.0.1",
+		"100.64.0.1",        // CGNAT
+		"100.127.255.254",   // CGNAT upper
+		"192.0.0.1",         // IETF protocol
+		"198.18.0.1",        // Benchmarking
+		"240.0.0.1",         // Reserved
+		"255.255.255.255",   // Broadcast
+		"::",                // Unspecified
+		"::1",               // Loopback
+		"fc00::1",           // Unique local
+		"fe80::1",           // Link-local
+		"fe80::1%eth0",      // Zone-scoped
+		"ff02::1",           // Multicast
+		"::ffff:127.0.0.1",  // IPv4-mapped loopback
+		"::ffff:10.0.0.5",   // IPv4-mapped private
+		"::ffff:100.64.1.2", // IPv4-mapped CGNAT
+		"64:ff9b::1.1.1.1",  // NAT64 well-known
+		"64:ff9b:1::1",      // NAT64 local-use
+		"2002:0a00:0001::1", // 6to4 embedding 10.0.0.1
+		"2002:7f00:0001::1", // 6to4 embedding 127.0.0.1
+	}
+	for _, raw := range blocked {
+		addr, err := netip.ParseAddr(raw)
+		if err != nil {
+			t.Fatalf("parse %q: %v", raw, err)
+		}
+		if err := CheckAddr(addr); !errors.Is(err, ErrBlockedAddress) {
+			t.Errorf("CheckAddr(%s) = %v, want ErrBlockedAddress", raw, err)
+		}
+	}
+
+	allowed := []string{
+		"1.1.1.1",
+		"8.8.8.8",
+		"93.184.216.34",
+		"::ffff:93.184.216.34", // IPv4-mapped public
+		"2606:4700:4700::1111",
+		"2002:5db8:d822::1", // 6to4 embedding 93.184.216.34 (public)
+	}
+	for _, raw := range allowed {
+		addr, err := netip.ParseAddr(raw)
+		if err != nil {
+			t.Fatalf("parse %q: %v", raw, err)
+		}
+		if err := CheckAddr(addr); err != nil {
+			t.Errorf("CheckAddr(%s) unexpected error: %v", raw, err)
+		}
+	}
+}
+
+func TestDialContextPinsResolvedIPAndBlocksRebinding(t *testing.T) {
+	res := &stubResolver{
+		addrs: map[string][]netip.Addr{
+			"hooks.example.com": {netip.MustParseAddr("93.184.216.34")},
+			"mixed.example.com": {netip.MustParseAddr("93.184.216.34"), netip.MustParseAddr("169.254.169.254")},
+		},
+	}
+	var dialed []string
+	g := New(Config{
+		Resolver: res,
+		RawDial: func(_ context.Context, _, address string) (net.Conn, error) {
+			dialed = append(dialed, address)
+			c1, c2 := net.Pipe()
+			_ = c2.Close()
+			return c1, nil
+		},
+	})
+
+	conn, err := g.DialContext(context.Background(), "tcp", "hooks.example.com:443")
+	if err != nil {
+		t.Fatalf("DialContext public: %v", err)
+	}
+	_ = conn.Close()
+	if len(dialed) != 1 || dialed[0] != "93.184.216.34:443" {
+		t.Fatalf("expected pinned IP 93.184.216.34:443, got %v", dialed)
+	}
+
+	// If any resolved IP is private/link-local, the dial must be rejected before connecting.
+	_, err = g.DialContext(context.Background(), "tcp", "mixed.example.com:443")
+	if !errors.Is(err, ErrBlockedAddress) {
+		t.Fatalf("expected ErrBlockedAddress for mixed resolution, got %v", err)
+	}
+	if len(dialed) != 1 {
+		t.Fatalf("mixed host should not have been dialed; dialed=%v", dialed)
+	}
+
+	// Zone-scoped literal host must be rejected.
+	_, err = g.DialContext(context.Background(), "tcp", "[fe80::1%eth0]:443")
+	if !errors.Is(err, ErrBlockedAddress) {
+		t.Fatalf("expected ErrBlockedAddress for zone-scoped host, got %v", err)
+	}
+}
+
+func TestHTTPClientBlocksRedirects(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, "http://127.0.0.1/secret", http.StatusFound)
+	}))
+	defer srv.Close()
+
+	client := New(Config{AllowLoopback: true}).HTTPClient()
+	resp, err := client.Get(srv.URL)
+	if resp != nil {
+		_ = resp.Body.Close()
+	}
+	if !errors.Is(err, ErrRedirectBlocked) {
+		t.Fatalf("expected ErrRedirectBlocked, got resp=%v err=%v", resp, err)
+	}
+}
+
+func TestDrainBodyCap(t *testing.T) {
+	payload := bytes.Repeat([]byte("a"), int(DefaultDrainLimit)+1024)
+	got, err := DrainBody(bytes.NewReader(payload), 0)
+	if err != nil {
+		t.Fatalf("DrainBody: %v", err)
+	}
+	if int64(len(got)) != DefaultDrainLimit {
+		t.Fatalf("got %d bytes, want %d", len(got), DefaultDrainLimit)
+	}
+}
+
+func TestValidateURL(t *testing.T) {
+	if _, err := ValidateURL("https://hooks.example.com/abc", false); err != nil {
+		t.Fatalf("valid https failed: %v", err)
+	}
+	for _, bad := range []string{
+		"http://hooks.example.com/abc",
+		"file:///etc/passwd",
+		"https://user:pass@hooks.example.com/abc",
+		"https:///no-host",
+		"https://[fe80::1%25eth0]/a",
+	} {
+		if _, err := ValidateURL(bad, false); err == nil {
+			t.Errorf("ValidateURL(%q) expected error", bad)
+		}
+	}
+	if u, err := ValidateURL("http://127.0.0.1:8080/hook", true); err != nil || !strings.HasPrefix(u.String(), "http://") {
+		t.Fatalf("allowHTTP failed: u=%v err=%v", u, err)
+	}
+}

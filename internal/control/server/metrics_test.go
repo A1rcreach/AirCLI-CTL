@@ -35,7 +35,7 @@ func TestNewMetricsHandlerSkipsOfflineAndNil(t *testing.T) {
 			Online:     false,
 			CPUPercent: &cpu,
 		},
-	}})
+	}}, nil)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))

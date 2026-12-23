@@ -111,25 +111,33 @@ func listTitles(ns []api.NotificationInfo) string {
 	return b.String()
 }
 
-type failingChannel struct{ calls int }
+type failingSender struct{ calls int }
 
-func (c *failingChannel) ID() string { return "fake" }
-func (c *failingChannel) Deliver(context.Context, ctldn.Notification, []ctlport.Recipient, string) error {
+func (*failingSender) Kind() ctldn.ChannelKind { return ctldn.ChannelWebhook }
+func (c *failingSender) Send(context.Context, ctldn.Channel, []byte, ctldn.DeliveryMessage) (ctlport.SendResult, error) {
 	c.calls++
-	return errors.New("smtp down")
+	return ctlport.SendResult{StatusCode: 503}, errors.New("webhook down")
 }
 
 // Notify acceptance 7: a failing channel never loses the notification nor
 // fails the producer.
 func TestNotifyChannelFailure(t *testing.T) {
 	t.Parallel()
-	ch := &failingChannel{}
-	w := world.NewWith(t, world.Options{Channels: []ctlport.NotifyChannel{ch}})
+	snd := &failingSender{}
+	w := world.NewWith(t, world.Options{
+		ChannelSenders: map[ctldn.ChannelKind]ctlport.ChannelSender{ctldn.ChannelWebhook: snd},
+	})
+	var chInfo api.NotifyChannelInfo
+	w.Must("alice", api.OpNotifyChannelCreate, api.NotifyChannelCreateParams{
+		Name: "ops-hook",
+		Kind: "webhook",
+		URL:  "https://hooks.example.com/alert",
+	}, &chInfo)
 	notifyAdmins(w, "k")
 	notifyAdmins(w, "k")
 	w.Sync()
-	if ch.calls != 1 {
-		t.Fatalf("delivered %d times (only new notifications are delivered)", ch.calls)
+	if snd.calls != 1 {
+		t.Fatalf("delivered %d times (only new notifications are delivered)", snd.calls)
 	}
 	if unread(t, w, "alice") != 1 {
 		t.Fatal("not stored")

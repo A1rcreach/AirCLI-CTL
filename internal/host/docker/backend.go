@@ -17,7 +17,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/resilience"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -53,7 +53,7 @@ type Backend struct {
 	Archives string
 	// Settle bounds how long Start and engine.set wait for the engine
 	// API to answer after a unit start/restart (zero = StartSettle).
-	Settle retry.Policy
+	Settle resilience.Policy
 
 	once   sync.Once
 	engine *engine
@@ -147,7 +147,7 @@ func (b *Backend) Probe(ctx context.Context) spi.RuntimeStatus {
 // StartSettle bounds how long Start waits for the engine to answer: its
 // unit is active before its API is (dockerd creates the socket and
 // answers seconds later). About 15 s in all.
-var StartSettle = retry.Policy{Attempts: 12, Base: 100 * time.Millisecond, Max: 2 * time.Second}
+var StartSettle = resilience.Policy{Attempts: 12, Base: 100 * time.Millisecond, Max: 2 * time.Second}
 
 // Start starts the engine's unit (D-Bus) and returns once the engine
 // answers (StartSettle); Stop stops the unit.

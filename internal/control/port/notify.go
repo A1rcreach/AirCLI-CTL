@@ -6,26 +6,16 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 )
 
-// Recipient is one person a channel delivers to.
-type Recipient struct {
-	User  string
-	Email string // email channel only; always empty for now
+// SendResult is the outcome metadata of a channel delivery attempt.
+type SendResult struct {
+	StatusCode int
+	RetryAfter string
 }
 
-// NotifyChannel delivers a stored notification outside the inbox. The
-// inbox itself is the notifications table (app/notify); other channels
-// are adapters.
-type NotifyChannel interface {
-	ID() string
-	// Deliver must treat idempotencyKey as the stable identity of this
-	// notification/channel pair. A retry after a process crash may repeat it.
-	Deliver(ctx context.Context, n notify.Notification, to []Recipient, idempotencyKey string) error
-}
-
-// NotificationDelivery is one durable channel delivery awaiting a retry.
-type NotificationDelivery struct {
-	Notification notify.Notification
-	Channel      string
+// ChannelSender delivers a message over one concrete channel adapter kind.
+type ChannelSender interface {
+	Kind() notify.ChannelKind
+	Send(ctx context.Context, ch notify.Channel, secret []byte, msg notify.DeliveryMessage) (SendResult, error)
 }
 
 // NotifyFilter selects notifications for a reader.
@@ -34,7 +24,7 @@ type NotifyFilter struct {
 	Topic      string
 	Severity   string
 	BeforeID   int64 // page: ids below this (0 = newest)
-	Limit      int   // ≤ 200
+	Limit      int   // <= 200
 }
 
 // NotifyView is a notification as one reader sees it.
@@ -61,25 +51,42 @@ const (
 	NotifyReplay                       // event key already applied; no change
 )
 
-// NotificationRepo is the inbox. Owned by app/notify. Read marks are per
-// reader; a reader only ever touches notifications visible to them.
+// NotificationRepo is the inbox and delivery outbox owned by app/notify.
 type NotificationRepo interface {
-	// NotifyUpsert is how UpsertNotification changed the inbox.
-	// UpsertNotification inserts, or for an existing dedupe key bumps
-	// count/last_at and clears read marks (unread again for everyone).
-	// NotifyReplay means the event key was already applied (no change).
+	// Inbox operations
 	UpsertNotification(n notify.Notification) (notify.Notification, NotifyUpsert, error)
 	ListNotifications(r NotifyReader, f NotifyFilter) ([]NotifyView, error)
 	CountNotifications(r NotifyReader) (total, unread int64, err error)
 	MarkRead(r NotifyReader, ids []int64, at int64) (int64, error)
 	MarkUnread(r NotifyReader, ids []int64) (int64, error)
 	MarkAllRead(r NotifyReader, at int64) (int64, error)
-	ListNotificationDeliveries(retryBefore, staleBefore int64, limit int) ([]NotificationDelivery, error)
-	ClaimNotificationDelivery(id int64, channel string, now, staleBefore int64) (bool, error)
-	RecordDelivery(id int64, channel, state, errText string, at int64) error
 	PruneNotifications(before int64) (int64, error)
-	// ResolveNotifications ends the open notification of a dedupe key: it
-	// leaves the lists and the unread counts (a later upsert of the key
-	// opens it again). It returns how many it ended.
 	ResolveNotifications(dedupeKey string, at int64) (int64, error)
+
+	// Channel CRUD
+	CreateChannel(ch notify.Channel) error
+	GetChannel(id string) (notify.Channel, bool, error)
+	GetChannelByName(name string) (notify.Channel, bool, error)
+	ListChannels() ([]notify.Channel, error)
+	ListEnabledChannels() ([]notify.Channel, error)
+	UpdateChannel(ch notify.Channel) error
+	DeleteChannel(id string) (bool, error)
+
+	// Signal & group tracking
+	UpsertSignal(s notify.SignalRecord) (notify.SignalRecord, bool, error)
+	ResolveSignalByFingerprint(fp string, resolvedAt int64) (notify.SignalRecord, bool, error)
+	GetSignal(id string) (notify.SignalRecord, bool, error)
+	CountActiveSignals(nodeID string) (nodeActive, globalActive int64, err error)
+	UpsertGroup(groupKey string, waitUntil, repeatSec, now int64) (alreadySent bool, err error)
+	MarkGroupSent(groupKey string, now int64) error
+	CancelUnsentGroupDeliveries(groupKey, reason string, now int64) (int64, error)
+
+	// Delivery outbox & attempts
+	EnqueueDelivery(d notify.DeliveryRecord) error
+	ListDueDeliveries(now int64, limit int) ([]notify.DeliveryRecord, error)
+	ClaimDelivery(id, leaseToken string, now, leaseUntil int64) (bool, error)
+	CompleteDelivery(id, leaseToken string, state notify.DeliveryState, lastErr string, nextAttemptAt int64, attempt int, now int64) (bool, error)
+	CancelDelivery(id, leaseToken, reason string, now int64) (bool, error)
+	RecordAttempt(a notify.DeliveryAttempt) error
+	PipelineStatus() (notify.PipelineStats, error)
 }

@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 22,
-      "loc": 9495
+      "loc": 9521
     },
     {
       "level": 0,
@@ -28,8 +28,8 @@
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 15,
-      "loc": 9604
+      "packages": 18,
+      "loc": 10425
     },
     {
       "level": 1,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 27,
-      "loc": 9019
+      "loc": 9386
     },
     {
       "level": 2,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 3100
+      "loc": 3129
     },
     {
       "level": 3,
@@ -65,8 +65,8 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 52,
-      "loc": 23946
+      "packages": 51,
+      "loc": 24552
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 48,
-      "loc": 41399
+      "loc": 42119
     },
     {
       "level": 5,
@@ -106,7 +106,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 8114
+      "loc": 8252
     },
     {
       "level": 7,
@@ -116,7 +116,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 2222
+      "loc": 2188
     }
   ],
   "nodes": [
@@ -128,8 +128,8 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 2077,
-      "testLoc": 1218,
+      "loc": 2043,
+      "testLoc": 1190,
       "files": [
         {
           "name": "admin.go",
@@ -145,7 +145,7 @@
         },
         {
           "name": "control.go",
-          "loc": 194
+          "loc": 160
         },
         {
           "name": "credexec.go",
@@ -191,7 +191,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 64,
+      "imports": 63,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -271,8 +271,8 @@
       ],
       "imports": 11,
       "importedBy": 3,
-      "x": 43.1,
-      "y": 347.3,
+      "x": -30,
+      "y": 348.7,
       "z": 282
     },
     {
@@ -283,7 +283,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 7843,
+      "loc": 7958,
       "testLoc": 399,
       "files": [
         {
@@ -312,7 +312,7 @@
         },
         {
           "name": "events.go",
-          "loc": 244
+          "loc": 245
         },
         {
           "name": "ext.go",
@@ -380,7 +380,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 2597
+          "loc": 2685
         },
         {
           "name": "plan.go",
@@ -392,7 +392,7 @@
         },
         {
           "name": "redacted_generated.go",
-          "loc": 148
+          "loc": 174
         },
         {
           "name": "redaction.go",
@@ -1084,7 +1084,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 848,
+      "loc": 873,
       "testLoc": 638,
       "files": [
         {
@@ -1093,7 +1093,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 148
+          "loc": 173
         },
         {
           "name": "sealed.go",
@@ -1124,8 +1124,8 @@
       ],
       "imports": 3,
       "importedBy": 3,
-      "x": -240.4,
-      "y": 220.2,
+      "x": -258.1,
+      "y": 236.4,
       "z": 72
     },
     {
@@ -1136,7 +1136,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 4569,
+      "loc": 4663,
       "testLoc": 653,
       "files": [
         {
@@ -1181,7 +1181,7 @@
         },
         {
           "name": "notify.go",
-          "loc": 105
+          "loc": 199
         },
         {
           "name": "reconcile.go",
@@ -1273,8 +1273,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -241.2,
-      "y": 211,
+      "x": -298.9,
+      "y": 79.2,
       "z": 282
     },
     {
@@ -1298,8 +1298,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -255.5,
-      "y": 240.7,
+      "x": -311.2,
+      "y": 108.9,
       "z": 282
     },
     {
@@ -1328,52 +1328,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": -287.7,
-      "y": 248.1,
-      "z": 282
-    },
-    {
-      "id": "internal/control/adapter/channel/email",
-      "layer": "控制面 L3b 适配器",
-      "level": 3,
-      "sub": 1,
-      "group": "control",
-      "module": "control/adapter/channel",
-      "doc": "Package email is the reserved email notification channel.",
-      "loc": 25,
-      "testLoc": 0,
-      "files": [
-        {
-          "name": "email.go",
-          "loc": 25
-        }
-      ],
-      "imports": 3,
-      "importedBy": 1,
-      "x": -304.4,
-      "y": -136.3,
-      "z": 282
-    },
-    {
-      "id": "internal/control/adapter/channel/webhook",
-      "layer": "控制面 L3b 适配器",
-      "level": 3,
-      "sub": 1,
-      "group": "control",
-      "module": "control/adapter/channel",
-      "doc": "Package webhook implements port.NotifyChannel over HTTPS webhooks with SSRF protection, HMAC-SHA256 payload signing, i18n message rendering, and pluggable formatters (generic, feishu, dingtalk, slack).",
-      "loc": 211,
-      "testLoc": 57,
-      "files": [
-        {
-          "name": "webhook.go",
-          "loc": 211
-        }
-      ],
-      "imports": 2,
-      "importedBy": 1,
-      "x": -340.4,
-      "y": -136.3,
+      "x": -340.9,
+      "y": 121.2,
       "z": 282
     },
     {
@@ -1394,8 +1350,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": -313.5,
-      "y": 227.5,
+      "x": -370.6,
+      "y": 108.9,
       "z": 282
     },
     {
@@ -1416,8 +1372,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -313.5,
-      "y": 194.5,
+      "x": -382.9,
+      "y": 79.2,
       "z": 282
     },
     {
@@ -1438,8 +1394,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -287.7,
-      "y": 174,
+      "x": -370.6,
+      "y": 49.5,
       "z": 282
     },
     {
@@ -1450,7 +1406,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 4439,
+      "loc": 4850,
       "testLoc": 1225,
       "files": [
         {
@@ -1495,7 +1451,7 @@
         },
         {
           "name": "notify.go",
-          "loc": 255
+          "loc": 608
         },
         {
           "name": "policy.go",
@@ -1519,7 +1475,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 613
+          "loc": 671
         },
         {
           "name": "sshkey.go",
@@ -1543,8 +1499,30 @@
       ],
       "imports": 17,
       "importedBy": 3,
-      "x": -255.5,
-      "y": 181.3,
+      "x": -340.9,
+      "y": 37.2,
+      "z": 282
+    },
+    {
+      "id": "internal/control/adapter/webhook",
+      "layer": "控制面 L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "control",
+      "module": "control/adapter",
+      "doc": "Package webhook implements port.ChannelSender for outbound HTTPS webhooks using netguard SSRF protection, allowlisted tmpl rendering, and timestamped HMAC-SHA256 signatures.",
+      "loc": 172,
+      "testLoc": 110,
+      "files": [
+        {
+          "name": "webhook.go",
+          "loc": 172
+        }
+      ],
+      "imports": 4,
+      "importedBy": 1,
+      "x": -311.2,
+      "y": 49.5,
       "z": 282
     },
     {
@@ -1972,7 +1950,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package module is the base of the control plane's use-case modules (L4.0): the operation table entry (OpDef: authorization mode, effect, confirmation tier, resource loader, handler), one authorized invocation (Call) and the environment every module gets (Env).",
-      "loc": 939,
+      "loc": 919,
       "testLoc": 47,
       "files": [
         {
@@ -1997,7 +1975,7 @@
         },
         {
           "name": "module.go",
-          "loc": 487
+          "loc": 467
         },
         {
           "name": "resource.go",
@@ -2018,7 +1996,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package monitor is the control plane's monitoring.",
-      "loc": 714,
+      "loc": 716,
       "testLoc": 36,
       "files": [
         {
@@ -2031,7 +2009,7 @@
         },
         {
           "name": "monitor.go",
-          "loc": 296
+          "loc": 298
         },
         {
           "name": "query.go",
@@ -2164,21 +2142,29 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package notify is the inbox: other modules hand in drafts through module.Notifier; notifications are stored (deduplicated), delivered to the enabled channels, and read and marked by their audience through the notify.* operations.",
-      "loc": 419,
-      "testLoc": 310,
+      "doc": "Package notify owns the durable notification inbox, alert signal state, grouping, and outbound channel delivery outbox.",
+      "loc": 1138,
+      "testLoc": 518,
       "files": [
         {
+          "name": "channels.go",
+          "loc": 372
+        },
+        {
           "name": "module.go",
-          "loc": 407
+          "loc": 503
+        },
+        {
+          "name": "pipeline.go",
+          "loc": 251
         },
         {
           "name": "settings.go",
           "loc": 12
         }
       ],
-      "imports": 7,
-      "importedBy": 1,
+      "imports": 9,
+      "importedBy": 2,
       "x": 82.4,
       "y": -50.1,
       "z": 372
@@ -2551,8 +2537,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package telemetry implements the Sentinel real-time host telemetry hub: unified envelope ingestion, in-memory live state and ring buffer (store.go), streaming 1m/10m rollups and traffic accounting (accumulator.go, runner.go), offline/threshold alerting (alert.go), and authorized RPC/SSE queries.",
-      "loc": 1428,
-      "testLoc": 552,
+      "loc": 1437,
+      "testLoc": 593,
       "files": [
         {
           "name": "accumulator.go",
@@ -2560,11 +2546,11 @@
         },
         {
           "name": "alert.go",
-          "loc": 244
+          "loc": 254
         },
         {
           "name": "hub.go",
-          "loc": 533
+          "loc": 532
         },
         {
           "name": "runner.go",
@@ -2589,7 +2575,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 1354,
+      "loc": 1364,
       "testLoc": 215,
       "files": [
         {
@@ -2598,7 +2584,7 @@
         },
         {
           "name": "build.go",
-          "loc": 1041
+          "loc": 1051
         },
         {
           "name": "opmeta.go",
@@ -2887,16 +2873,20 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package notify is the notification model: what producers hand in (Draft), who it is for (Audience) and the rules a draft must satisfy.",
-      "loc": 151,
+      "loc": 518,
       "testLoc": 46,
       "files": [
         {
+          "name": "alert.go",
+          "loc": 366
+        },
+        {
           "name": "notify.go",
-          "loc": 151
+          "loc": 152
         }
       ],
-      "imports": 1,
-      "importedBy": 15,
+      "imports": 2,
+      "importedBy": 16,
       "x": 20.5,
       "y": 46.7,
       "z": 102
@@ -3151,8 +3141,8 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 1388,
-      "testLoc": 0,
+      "loc": 1417,
+      "testLoc": 40,
       "files": [
         {
           "name": "account.go",
@@ -3208,7 +3198,7 @@
         },
         {
           "name": "notify.go",
-          "loc": 85
+          "loc": 92
         },
         {
           "name": "pending.go",
@@ -3227,8 +3217,12 @@
           "loc": 61
         },
         {
+          "name": "sealed.go",
+          "loc": 21
+        },
+        {
           "name": "sealer.go",
-          "loc": 76
+          "loc": 77
         },
         {
           "name": "secret.go",
@@ -3256,7 +3250,7 @@
         }
       ],
       "imports": 11,
-      "importedBy": 39,
+      "importedBy": 38,
       "x": 30,
       "y": 0,
       "z": 180
@@ -3269,7 +3263,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 3341,
+      "loc": 3385,
       "testLoc": 1976,
       "files": [
         {
@@ -3278,7 +3272,7 @@
         },
         {
           "name": "config.go",
-          "loc": 378
+          "loc": 357
         },
         {
           "name": "daemon.go",
@@ -3298,7 +3292,7 @@
         },
         {
           "name": "metrics.go",
-          "loc": 139
+          "loc": 204
         },
         {
           "name": "nodesession.go",
@@ -3325,7 +3319,7 @@
           "loc": 79
         }
       ],
-      "imports": 17,
+      "imports": 18,
       "importedBy": 2,
       "x": 79.4,
       "y": 81.8,
@@ -3576,7 +3570,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 79,
+      "importedBy": 78,
       "x": 38,
       "y": 0,
       "z": 0
@@ -3599,8 +3593,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 26.9,
-      "y": -347.3,
+      "x": -110.7,
+      "y": -299.8,
       "z": 282
     },
     {
@@ -3665,8 +3659,8 @@
       ],
       "imports": 11,
       "importedBy": 2,
-      "x": 20.8,
-      "y": -318.9,
+      "x": -116.7,
+      "y": -271.3,
       "z": 282
     },
     {
@@ -3691,8 +3685,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 3.7,
-      "y": -295.3,
+      "x": -133.9,
+      "y": -247.7,
       "z": 282
     },
     {
@@ -3717,8 +3711,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": -21.5,
-      "y": -280.8,
+      "x": -159.1,
+      "y": -233.2,
       "z": 282
     },
     {
@@ -3739,8 +3733,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -50.5,
-      "y": -277.7,
+      "x": -188,
+      "y": -230.1,
       "z": 282
     },
     {
@@ -3797,8 +3791,8 @@
       ],
       "imports": 5,
       "importedBy": 2,
-      "x": -78.1,
-      "y": -286.7,
+      "x": -215.7,
+      "y": -239.1,
       "z": 282
     },
     {
@@ -3819,8 +3813,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -99.8,
-      "y": -306.2,
+      "x": -237.3,
+      "y": -258.6,
       "z": 282
     },
     {
@@ -3841,8 +3835,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 279.2,
-      "y": -211,
+      "x": 229.2,
+      "y": -264.5,
       "z": 282
     },
     {
@@ -3863,8 +3857,8 @@
       ],
       "imports": 2,
       "importedBy": 0,
-      "x": -111.6,
-      "y": -332.8,
+      "x": -249.2,
+      "y": -285.2,
       "z": 282
     },
     {
@@ -3885,8 +3879,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -111.6,
-      "y": -361.9,
+      "x": -249.2,
+      "y": -314.3,
       "z": 282
     },
     {
@@ -3907,8 +3901,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": -99.8,
-      "y": -388.5,
+      "x": -237.3,
+      "y": -340.9,
       "z": 282
     },
     {
@@ -3929,8 +3923,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -78.1,
-      "y": -408,
+      "x": -215.7,
+      "y": -360.4,
       "z": 282
     },
     {
@@ -3951,8 +3945,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -50.5,
-      "y": -416.9,
+      "x": -188,
+      "y": -369.4,
       "z": 282
     },
     {
@@ -3973,8 +3967,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -21.5,
-      "y": -413.9,
+      "x": -159.1,
+      "y": -366.3,
       "z": 282
     },
     {
@@ -4015,8 +4009,8 @@
       ],
       "imports": 9,
       "importedBy": 2,
-      "x": 3.7,
-      "y": -399.4,
+      "x": -133.9,
+      "y": -351.8,
       "z": 282
     },
     {
@@ -4037,8 +4031,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 20.8,
-      "y": -375.8,
+      "x": -116.7,
+      "y": -328.2,
       "z": 282
     },
     {
@@ -4304,8 +4298,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 95.9,
-      "y": 169.6,
+      "x": 112.3,
+      "y": 180.8,
       "z": 36
     },
     {
@@ -4373,8 +4367,30 @@
       ],
       "imports": 0,
       "importedBy": 28,
-      "x": 75.2,
-      "y": 198.2,
+      "x": 100,
+      "y": 210.5,
+      "z": 36
+    },
+    {
+      "id": "internal/primitive/matcher",
+      "layer": "L0 纯原语",
+      "level": 0,
+      "sub": 3,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package matcher provides precompiled RE2 label matchers and generic rule evaluation for alert routing, silences, inhibitions, and policy filtering.",
+      "loc": 137,
+      "testLoc": 63,
+      "files": [
+        {
+          "name": "matcher.go",
+          "loc": 137
+        }
+      ],
+      "imports": 0,
+      "importedBy": 0,
+      "x": 70.3,
+      "y": 222.8,
       "z": 36
     },
     {
@@ -4395,8 +4411,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 41.7,
-      "y": 187.3,
+      "x": 40.6,
+      "y": 210.5,
       "z": 36
     },
     {
@@ -4425,6 +4441,28 @@
       "z": 270
     },
     {
+      "id": "internal/primitive/netguard",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package netguard builds SSRF-resistant HTTP clients and raw TCP/TLS dialers.",
+      "loc": 300,
+      "testLoc": 175,
+      "files": [
+        {
+          "name": "netguard.go",
+          "loc": 300
+        }
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": 44.2,
+      "y": 53,
+      "z": 270
+    },
+    {
       "id": "internal/primitive/peercred",
       "layer": "L3a 原语",
       "level": 3,
@@ -4445,8 +4483,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 44.2,
-      "y": 53,
+      "x": 33.6,
+      "y": 27.4,
       "z": 270
     },
     {
@@ -4467,8 +4505,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 33.6,
-      "y": 27.4,
+      "x": 30,
+      "y": 0,
       "z": 270
     },
     {
@@ -4492,8 +4530,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 30,
-      "y": 0,
+      "x": 33.6,
+      "y": -27.4,
       "z": 270
     },
     {
@@ -4514,8 +4552,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 33.6,
-      "y": -27.4,
+      "x": 44.2,
+      "y": -53,
       "z": 270
     },
     {
@@ -4551,8 +4589,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 44.2,
-      "y": -53,
+      "x": 61,
+      "y": -75,
       "z": 270
     },
     {
@@ -4573,31 +4611,43 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 41.7,
-      "y": 152,
+      "x": 28.3,
+      "y": 180.8,
       "z": 36
     },
     {
-      "id": "internal/primitive/retry",
-      "layer": "L3a 原语",
-      "level": 3,
-      "sub": 0,
+      "id": "internal/primitive/resilience",
+      "layer": "L0 纯原语",
+      "level": 0,
+      "sub": 3,
       "group": "primitive",
       "module": "primitive",
-      "doc": "Package retry runs an operation a bounded number of times with exponential backoff.",
-      "loc": 41,
-      "testLoc": 39,
+      "doc": "Package resilience provides pure-logic reliability primitives: deterministic jittered exponential backoff, Retry-After parsing, bounded keyed token-bucket rate limiters, keyed half-open circuit breakers, and bounded retry loops.",
+      "loc": 439,
+      "testLoc": 141,
       "files": [
         {
+          "name": "backoff.go",
+          "loc": 93
+        },
+        {
+          "name": "breaker.go",
+          "loc": 188
+        },
+        {
+          "name": "limiter.go",
+          "loc": 121
+        },
+        {
           "name": "retry.go",
-          "loc": 41
+          "loc": 37
         }
       ],
       "imports": 0,
-      "importedBy": 3,
-      "x": 61,
-      "y": -75,
-      "z": 270
+      "importedBy": 4,
+      "x": 40.6,
+      "y": 151.1,
+      "z": 36
     },
     {
       "id": "internal/primitive/sdnotify",
@@ -4639,8 +4689,8 @@
       ],
       "imports": 0,
       "importedBy": 28,
-      "x": 75.2,
-      "y": 141.1,
+      "x": 70.3,
+      "y": 138.8,
       "z": 36
     },
     {
@@ -4758,6 +4808,28 @@
       "x": 211,
       "y": -75,
       "z": 270
+    },
+    {
+      "id": "internal/primitive/tmpl",
+      "layer": "L0 纯原语",
+      "level": 0,
+      "sub": 3,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package tmpl renders strict allowlisted placeholder templates (\"{{ .field }}\") with context-appropriate escaping and zero code execution or template injection.",
+      "loc": 130,
+      "testLoc": 62,
+      "files": [
+        {
+          "name": "tmpl.go",
+          "loc": 130
+        }
+      ],
+      "imports": 0,
+      "importedBy": 2,
+      "x": 100,
+      "y": 151.1,
+      "z": 36
     },
     {
       "id": "internal/primitive/unixhttp",
@@ -4883,8 +4955,8 @@
       ],
       "imports": 1,
       "importedBy": 7,
-      "x": -119.9,
-      "y": 261.9,
+      "x": -129.8,
+      "y": 283.7,
       "z": 60
     },
     {
@@ -5005,8 +5077,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -343,
-      "y": 121.9,
+      "x": -365.6,
+      "y": 130,
       "z": 84
     },
     {
@@ -5362,7 +5434,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 936,
+      "loc": 937,
       "testLoc": 0,
       "files": [
         {
@@ -5375,10 +5447,10 @@
         },
         {
           "name": "world.go",
-          "loc": 720
+          "loc": 721
         }
       ],
-      "imports": 33,
+      "imports": 34,
       "importedBy": 0,
       "x": 70.1,
       "y": 39.8,
@@ -5427,8 +5499,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -401.3,
-      "y": -23.5,
+      "x": -425.3,
+      "y": -24.9,
       "z": 96
     },
     {
@@ -5453,8 +5525,8 @@
       ],
       "imports": 1,
       "importedBy": 32,
-      "x": -7.3,
-      "y": 249.9,
+      "x": -8,
+      "y": 273.9,
       "z": 48
     },
     {
@@ -5657,14 +5729,6 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/control/adapter/channel/email"
-    },
-    {
-      "from": "cmd/airctl",
-      "to": "internal/control/adapter/channel/webhook"
-    },
-    {
-      "from": "cmd/airctl",
       "to": "internal/control/adapter/masterkey"
     },
     {
@@ -5678,6 +5742,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/control/adapter/sqlite"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/adapter/webhook"
     },
     {
       "from": "cmd/airctl",
@@ -5710,6 +5778,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/control/domain/identity"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/domain/notify"
     },
     {
       "from": "cmd/airctl",
@@ -5805,10 +5877,6 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/i18n"
-    },
-    {
-      "from": "cmd/airctl",
       "to": "internal/primitive/activation"
     },
     {
@@ -5825,7 +5893,7 @@
     },
     {
       "from": "cmd/airctl",
-      "to": "internal/primitive/retry"
+      "to": "internal/primitive/resilience"
     },
     {
       "from": "cmd/airctl",
@@ -6732,26 +6800,6 @@
       "to": "internal/validate"
     },
     {
-      "from": "internal/control/adapter/channel/email",
-      "to": "internal/control/domain/notify"
-    },
-    {
-      "from": "internal/control/adapter/channel/email",
-      "to": "internal/control/port"
-    },
-    {
-      "from": "internal/control/adapter/channel/email",
-      "to": "internal/fault"
-    },
-    {
-      "from": "internal/control/adapter/channel/webhook",
-      "to": "internal/control/domain/notify"
-    },
-    {
-      "from": "internal/control/adapter/channel/webhook",
-      "to": "internal/control/port"
-    },
-    {
       "from": "internal/control/adapter/masterkey",
       "to": "internal/control/port"
     },
@@ -6846,6 +6894,22 @@
     {
       "from": "internal/control/adapter/sqlite",
       "to": "internal/secretref"
+    },
+    {
+      "from": "internal/control/adapter/webhook",
+      "to": "internal/control/domain/notify"
+    },
+    {
+      "from": "internal/control/adapter/webhook",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/adapter/webhook",
+      "to": "internal/primitive/netguard"
+    },
+    {
+      "from": "internal/control/adapter/webhook",
+      "to": "internal/primitive/tmpl"
     },
     {
       "from": "internal/control/app/access",
@@ -7361,7 +7425,15 @@
     },
     {
       "from": "internal/control/app/notify",
+      "to": "internal/i18n"
+    },
+    {
+      "from": "internal/control/app/notify",
       "to": "internal/primitive/periodic"
+    },
+    {
+      "from": "internal/control/app/notify",
+      "to": "internal/primitive/resilience"
     },
     {
       "from": "internal/control/app/plugin",
@@ -7912,6 +7984,10 @@
       "to": "internal/primitive/redact"
     },
     {
+      "from": "internal/control/domain/notify",
+      "to": "internal/primitive/tmpl"
+    },
+    {
       "from": "internal/control/domain/oidc",
       "to": "internal/fault"
     },
@@ -8038,6 +8114,10 @@
     {
       "from": "internal/control/server",
       "to": "internal/control/app/node"
+    },
+    {
+      "from": "internal/control/server",
+      "to": "internal/control/app/notify"
     },
     {
       "from": "internal/control/server",
@@ -8237,7 +8317,7 @@
     },
     {
       "from": "internal/host/docker",
-      "to": "internal/primitive/retry"
+      "to": "internal/primitive/resilience"
     },
     {
       "from": "internal/host/docker",
@@ -8433,7 +8513,7 @@
     },
     {
       "from": "internal/host/systemd",
-      "to": "internal/primitive/retry"
+      "to": "internal/primitive/resilience"
     },
     {
       "from": "internal/host/systemd",
@@ -8677,6 +8757,10 @@
     },
     {
       "from": "internal/testkit/world",
+      "to": "internal/control/domain/notify"
+    },
+    {
+      "from": "internal/testkit/world",
       "to": "internal/control/port"
     },
     {
@@ -8793,10 +8877,10 @@
     }
   ],
   "stats": {
-    "packages": 174,
-    "loc": 107346,
-    "testLoc": 29113,
-    "edges": 798,
+    "packages": 176,
+    "loc": 110019,
+    "testLoc": 29829,
+    "edges": 801,
     "violations": 0,
     "unassigned": 0
   }

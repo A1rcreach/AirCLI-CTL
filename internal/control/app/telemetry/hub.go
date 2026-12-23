@@ -55,7 +55,7 @@ type Hub struct {
 	capacity        int
 	Clock           clock.Clock
 	Store           port.UnitOfWork[port.TelemetryRepo]
-	Alert           func(ctx context.Context, nodeID, topic, severity, key string, args map[string]any)
+	Alert           func(ctx context.Context, ev AlertEvent)
 	RunLocal        func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error
 	SkipLocalStream bool
 	LocalIdentity   func(ctx context.Context) (LocalTarget, error)
@@ -158,7 +158,7 @@ func (h *Hub) IngestEnvelope(env api.HostMetricsEnvelope) {
 	h.mu.Lock()
 	ns := h.getOrCreateLocked(env.NodeID)
 	ns.lastSeen = ts
-	var onlineRecovered *pendingAlert
+	var onlineRecovered *AlertEvent
 	if ns.alerts != nil {
 		onlineRecovered = ns.alerts.onSample(env.NodeID, h.AlertPolicy)
 	}
@@ -229,8 +229,7 @@ func (h *Hub) IngestEnvelope(env api.HostMetricsEnvelope) {
 		if alertCtx == nil {
 			alertCtx = context.Background()
 		}
-		a := *onlineRecovered
-		h.Alert(alertCtx, a.nodeID, a.topic, a.severity, a.key, a.args)
+		h.Alert(alertCtx, *onlineRecovered)
 	}
 }
 

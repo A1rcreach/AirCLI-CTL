@@ -16,7 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/resilience"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -395,7 +395,7 @@ func (b *Backend) settle(ctx context.Context) error {
 	if p.Attempts == 0 {
 		p = StartSettle
 	}
-	err := retry.Do(ctx, p, func(error) bool { return true }, func() error { return b.api().ping(ctx) })
+	err := resilience.Do(ctx, p, func(error) bool { return true }, func() error { return b.api().ping(ctx) })
 	if err != nil {
 		return fault.User(fault.ServiceFailed, "err.detail.docker.active_but_engine_answer", map[string]string{"name": fmt.Sprint(b.engineUnit())}, "%s is active but the engine does not answer: %v", b.engineUnit(), err)
 	}

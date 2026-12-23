@@ -15,8 +15,8 @@ import (
 
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/channel/email"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/channel/webhook"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/webhook"
+	dnotify "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/argon2id"
@@ -27,7 +27,6 @@ import (
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
-	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
@@ -83,9 +82,8 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 	if err != nil {
 		return nil, false, err
 	}
-	chans, err := channels(cfg.NotifyChannels, cfg.Webhooks)
-	if err != nil {
-		return nil, false, err
+	senders := map[dnotify.ChannelKind]port.ChannelSender{
+		dnotify.ChannelWebhook: webhook.New(),
 	}
 	webTTL, remoteTTL := cfg.SessionTTLs()
 	// the login decoy hash is made here, with the rest of the start, so
@@ -111,44 +109,12 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 		gateway, process = gw.runtime, gw.process
 	}
 	ctl, err = ctlwiring.Build(ctlwiring.Deps{Store: db, Clock: clock.System{}, IDs: gen, Passwords: passwords, LoginDecoy: decoy, Sealer: key,
-		KeyGen: signkey.Generator{}, Hosts: hostDirectory{daemon}, Daemon: daemon, Channels: chans, Log: log,
+		KeyGen: signkey.Generator{}, Hosts: hostDirectory{daemon}, Daemon: daemon, ChannelSenders: senders, Log: log,
 		Console: console(cfg.Listen), Gateway: gateway, GatewayProcess: process, ACME: acme, ACMEDirectory: acmeDir, ACMEContact: acmeContact, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
 		RunHostMetrics: daemon.StreamHostTelemetry, SampleTop: daemon.TopProcesses,
 		CTL: api.ControlSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,
 			ChannelMode: cfg.Agent.Mode, OIDCIssuer: cfg.OIDCIssuer, RemoteCLIListen: remoteListen(cfg), RemoteCLISessionTTL: int(remoteTTL / time.Second)}})
 	return ctl, promote, err
-}
-
-// channels builds the enabled notification channels.
-func channels(names []string, webhooks []ctlserver.WebhookConfig) ([]port.NotifyChannel, error) {
-	var out []port.NotifyChannel
-	for _, n := range names {
-		switch n {
-		case email.Channel{}.ID():
-			return nil, fmt.Errorf("notify channel %q: email channel not implemented", n)
-		default:
-			return nil, fmt.Errorf("notify channel %q: unknown", n)
-		}
-	}
-	for _, w := range webhooks {
-		locale := w.Locale
-		if locale == "" {
-			locale = "en"
-		}
-		cat := i18n.For(locale)
-		ch := &webhook.Channel{
-			Name:      w.Name,
-			URL:       w.URL,
-			Secret:    w.Secret,
-			Format:    webhook.Kind(w.Format),
-			Translate: cat.T,
-		}
-		if _, err := ch.ValidateURL(); err != nil {
-			return nil, err
-		}
-		out = append(out, ch)
-	}
-	return out, nil
 }
 
 // remoteListen is the remote CLI entry's listener ("" without one).

@@ -41,6 +41,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
 	ctlmodule "github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
+	dnotify "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	ctlport "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/ctlstore"
@@ -145,8 +146,8 @@ type Options struct {
 	RealPeer bool
 	// MaxPerUID bounds connections per uid (default 64).
 	MaxPerUID int
-	// Channels are the control service's notification channels beyond the inbox.
-	Channels []ctlport.NotifyChannel
+	// ChannelSenders are the control service's notification channel adapters.
+	ChannelSenders map[dnotify.ChannelKind]ctlport.ChannelSender
 	// TCPLink admits the control service's link connections as the mutual TLS
 	// link (Peer.Cert), while the CTL side still dials the link socket:
 	// it shows the host agent's own refusal of plaintext. With LinkCA the
@@ -352,7 +353,7 @@ func (w *World) startCTL() {
 		ctlClock = w.Opts.Clock
 	}
 	ctl, err := ctlwiring.Build(ctlwiring.Deps{Store: w.CTLDB, Clock: ctlClock, IDs: ids.Random{Clock: clock.System{}}, Passwords: plainPasswords{}, LoginDecoy: "plain:decoy",
-		Sealer: w.MasterKey, KeyGen: hostfake.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, Channels: w.Opts.Channels,
+		Sealer: w.MasterKey, KeyGen: hostfake.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, ChannelSenders: w.Opts.ChannelSenders,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ServiceUID: w.ctl.UID, Sessions: identity.Sessions{TTL: time.Hour, RemoteTTL: time.Hour},
 		OIDCIssuer: OIDCIssuer, Console: dgateway.Console{Socket: ConsoleSocket},
 		Gateway: &ctlcaddy.Runtime{Attempts: 3, Pause: 20 * time.Millisecond}, GatewayProcess: w.Gateway, ACME: acme, ACMEDirectory: acmeDir, CTL: api.ControlSettings{Configured: true, SessionTTLSeconds: 3600, ChannelMode: "unix", OIDCIssuer: OIDCIssuer}})

@@ -118,10 +118,10 @@ func (m *Module) failed(ctx context.Context, r port.Redelivery, err error) {
 	if m.Notifier == nil {
 		return
 	}
-	_ = m.Notifier.Notify(ctx, dn.Draft{Topic: api.EventServiceRedeliveryFailed, Severity: dn.Warn, Subject: r.Service,
+	_ = m.Notifier.Emit(ctx, dn.SignalFromDraft(dn.Draft{Topic: api.EventServiceRedeliveryFailed, Severity: dn.Warn, Subject: r.Service,
 		Title:    dn.T(api.NotifyTitle(api.EventServiceRedeliveryFailed), "secret", r.Secret, "version", fmt.Sprint(r.Version), "service", r.Service),
 		Body:     dn.T(api.NotifyBody(api.EventServiceRedeliveryFailed), "error", err.Error(), "every", api.DurationArg(RedeliverEvery)),
-		Audience: dn.Audience{Kind: dn.Admins}}, fmt.Sprintf("secret-redeliver-failed:%s:%s:%d", r.Service, r.Secret, r.Version))
+		Audience: dn.Audience{Kind: dn.Admins}}, fmt.Sprintf("secret-redeliver-failed:%s:%s:%d", r.Service, r.Secret, r.Version)))
 }
 
 // redeliverOne implements service.redeliver (the rotation's principal

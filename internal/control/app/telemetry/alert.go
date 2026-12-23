@@ -64,9 +64,15 @@ type ruleState struct {
 	lastFiredAt  int64
 }
 
-type pendingAlert struct {
-	nodeID, topic, severity, key string
-	args                         map[string]any
+// AlertEvent is one Sentinel alert transition (firing or resolved) with a stable fingerprint.
+type AlertEvent struct {
+	NodeID      string
+	Topic       string
+	Severity    string
+	State       string // "firing" | "resolved"
+	Fingerprint string
+	Key         string
+	Args        map[string]any
 }
 
 type nodeAlertMachine struct {
@@ -84,7 +90,7 @@ func newNodeAlertMachine() *nodeAlertMachine {
 
 // onSample updates liveness on each received frame and returns a recovery
 // notification once an offline node has delivered RecoverFrames consecutive frames.
-func (m *nodeAlertMachine) onSample(nodeID string, policy AlertPolicy) *pendingAlert {
+func (m *nodeAlertMachine) onSample(nodeID string, policy AlertPolicy) *AlertEvent {
 	need := policy.RecoverFrames
 	if need <= 0 {
 		need = 2
@@ -94,9 +100,10 @@ func (m *nodeAlertMachine) onSample(nodeID string, policy AlertPolicy) *pendingA
 	case StateOffline:
 		if m.consecutiveOK >= need {
 			m.online = StateOnline
-			return &pendingAlert{
-				nodeID: nodeID, topic: "node.online", severity: "info",
-				key: "notify.node.online", args: map[string]any{"node": nodeID},
+			return &AlertEvent{
+				NodeID: nodeID, Topic: "node.online", Severity: "info",
+				State: "resolved", Fingerprint: "sentinel:" + nodeID + ":online",
+				Key: "notify.node.online", Args: map[string]any{"node": nodeID},
 			}
 		}
 	case StateUnknown, StateSuspect:
@@ -106,8 +113,8 @@ func (m *nodeAlertMachine) onSample(nodeID string, policy AlertPolicy) *pendingA
 }
 
 // evaluate runs the liveness state machine and all independent metric rules.
-func (m *nodeAlertMachine) evaluate(nodeID string, now, lastSeen int64, snap api.NodeTelemetrySnapshot, policy AlertPolicy) []pendingAlert {
-	var out []pendingAlert
+func (m *nodeAlertMachine) evaluate(nodeID string, now, lastSeen int64, snap api.NodeTelemetrySnapshot, policy AlertPolicy) []AlertEvent {
+	var out []AlertEvent
 
 	// 1. Online state machine: Unknown -> Online -> Suspect -> Offline
 	if now > 0 && lastSeen > 0 {
@@ -120,9 +127,10 @@ func (m *nodeAlertMachine) evaluate(nodeID string, now, lastSeen int64, snap api
 			m.consecutiveOK = 0
 			if m.online != StateOffline {
 				m.online = StateOffline
-				out = append(out, pendingAlert{
-					nodeID: nodeID, topic: "node.offline", severity: "critical",
-					key: "notify.node.offline", args: map[string]any{"node": nodeID},
+				out = append(out, AlertEvent{
+					NodeID: nodeID, Topic: "node.offline", Severity: "critical",
+					State: "firing", Fingerprint: "sentinel:" + nodeID + ":online",
+					Key: "notify.node.offline", Args: map[string]any{"node": nodeID},
 				})
 			}
 			// Do not evaluate stale threshold metrics while node is offline.
@@ -154,9 +162,10 @@ func (m *nodeAlertMachine) evaluate(nodeID string, now, lastSeen int64, snap api
 				if target != "" {
 					args["target"] = target
 				}
-				out = append(out, pendingAlert{
-					nodeID: nodeID, topic: "node.threshold", severity: severity,
-					key: "notify.node.threshold", args: args,
+				out = append(out, AlertEvent{
+					NodeID: nodeID, Topic: "node.threshold", Severity: severity,
+					State: "firing", Fingerprint: "sentinel:" + nodeID + ":" + key,
+					Key: "notify.node.threshold", Args: args,
 				})
 			}
 			return
@@ -173,9 +182,10 @@ func (m *nodeAlertMachine) evaluate(nodeID string, now, lastSeen int64, snap api
 				if target != "" {
 					args["target"] = target
 				}
-				out = append(out, pendingAlert{
-					nodeID: nodeID, topic: "node.threshold.resolved", severity: "info",
-					key: "notify.node.threshold.resolved", args: args,
+				out = append(out, AlertEvent{
+					NodeID: nodeID, Topic: "node.threshold.resolved", Severity: "info",
+					State: "resolved", Fingerprint: "sentinel:" + nodeID + ":" + key,
+					Key: "notify.node.threshold.resolved", Args: args,
 				})
 			}
 		} else {

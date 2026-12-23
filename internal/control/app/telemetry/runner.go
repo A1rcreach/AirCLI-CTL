@@ -76,7 +76,7 @@ func (h *Hub) Step(ctx context.Context) {
 		bucket10m int64
 	}
 
-	var alerts []pendingAlert
+	var alerts []AlertEvent
 	var rollups []port.TelemetryRollupRow
 	var traffics []pendingTraffic
 	var aggs10m []pending10m
@@ -124,7 +124,7 @@ func (h *Hub) Step(ctx context.Context) {
 
 	if h.Alert != nil {
 		for _, a := range alerts {
-			h.Alert(ctx, a.nodeID, a.topic, a.severity, a.key, a.args)
+			h.Alert(ctx, a)
 		}
 	}
 	if h.Store == nil || (len(rollups) == 0 && len(traffics) == 0 && len(aggs10m) == 0 && !doPrune) {

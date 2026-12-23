@@ -2440,6 +2440,120 @@
     "ref": "OpResult"
    }
   },
+  "notify.channel.create": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyChannelCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyChannelInfo"
+   }
+  },
+  "notify.channel.delete": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyChannelIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "notify.channel.get": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyChannelIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyChannelInfo"
+   }
+  },
+  "notify.channel.list": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyChannelListResult"
+   }
+  },
+  "notify.channel.test": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyChannelIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyChannelTestResult"
+   }
+  },
+  "notify.channel.update": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyChannelUpdateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyChannelInfo"
+   }
+  },
   "notify.count": {
    "mode": "self",
    "effect": "read",
@@ -2476,6 +2590,25 @@
    "result": {
     "kind": "ref",
     "ref": "NotifyListResult"
+   }
+  },
+  "notify.pipeline.status": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyPipelineStatusResult"
    }
   },
   "notify.read": {
@@ -16712,6 +16845,262 @@
     "optional": false
    }
   ],
+  "NotifyChannelCreateParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "disabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "url",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "locale",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "headers",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "payload_template",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "signing_secret",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "NotifyChannelIDParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NotifyChannelInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "url",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "locale",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "headers",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "payload_template",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "has_secret",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NotifyChannelListResult": [
+   {
+    "name": "channels",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyChannelInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NotifyChannelTestResult": [
+   {
+    "name": "ok",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "status_code",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "latency_ms",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "NotifyChannelUpdateParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "url",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "locale",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "headers",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "payload_template",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "signing_secret",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
   "NotifyCountResult": [
    {
     "name": "total",
@@ -16736,6 +17125,36 @@
      "elem": {
       "kind": "integer"
      }
+    },
+    "optional": false
+   }
+  ],
+  "NotifyKindSummary": [
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "total",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "open_circuits",
+    "type": {
+     "kind": "integer"
     },
     "optional": false
    }
@@ -16795,6 +17214,43 @@
     "name": "changed",
     "type": {
      "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NotifyPipelineStatusResult": [
+   {
+    "name": "queue_by_state",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "integer"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "dead_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "active_signals",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "kinds",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyKindSummary"
+     }
     },
     "optional": false
    }
@@ -22156,6 +22612,7 @@
    "default": "warning",
    "values": [
     "off",
+    "critical",
     "error",
     "warning",
     "info"
@@ -37587,6 +38044,36 @@
    "text": {
     "en": "Control service restart failed: {unit}",
     "zh-CN": "控制服务重启失败：{unit}"
+   }
+  },
+  {
+   "key": "notify.delivery.dead.body",
+   "params": [
+    {
+     "name": "channel",
+     "kind": "text"
+    },
+    {
+     "name": "error",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Delivery to channel {channel} exhausted retries and moved to the dead-letter queue: {error}",
+    "zh-CN": "向渠道 {channel} 的通知外送已耗尽重试并进入死信队列：{error}"
+   }
+  },
+  {
+   "key": "notify.delivery.dead.title",
+   "params": [
+    {
+     "name": "channel",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Notification delivery failed permanently: {channel}",
+    "zh-CN": "通知外送永久失败：{channel}"
    }
   },
   {

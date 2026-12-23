@@ -648,7 +648,7 @@ type SecretRepo interface {
 
 ### 6.1 职责
 
-给人看的收件箱，在控制服务。生产者（reconcile、monitor、secret、cert、gateway、service 的重投递、policy 的预置模板检查、telemetry 告警）交草稿；通知存 ctl.db、按受众投递到已启用的**通道**。首个通道是收件箱本身（已读/未读按账号记录），账号经 API、CLI 和网页控制台查看与标记；外发通道支持 `webhooks`（`control/adapter/channel/webhook`），`email` 只占通道槽、尚未实现。
+给人看的收件箱，在控制服务。生产者（reconcile、monitor、secret、cert、gateway、service 的重投递、policy 的预置模板检查、telemetry 告警）交草稿；通知存 ctl.db、按受众投递到已启用的**通道**。首个通道是收件箱本身（已读/未读按账号记录），账号经 API、CLI 和网页控制台查看与标记；外发通道支持 `webhooks`（`control/adapter/webhook`），`email` 只占通道槽、尚未实现。
 
 主机代理的模块也能产生通知：主机代理的 `module.Notifier` 把草稿作为 `notify.drafted` 事件写进发件箱，控制服务的读取器（§7.9）把它交给收件箱（每个事件键只入库一次）。
 
@@ -658,10 +658,9 @@ type SecretRepo interface {
 |---|---|
 | `internal/control/domain/notify` | 控制面 L1：草稿、受众、校验 |
 | `internal/api` 的 `NotifyDraft` | 主机代理送来的草稿的线格式（事件 `notify.drafted` 的数据，带 json 名）；控制服务的 feed 转成 `control/domain/notify.Draft` 后由收件箱校验，主机代理没有自己的通知模型 |
-| `internal/control/port`（`NotificationRepo`、`NotifyChannel`） | 控制面端口 |
+| `internal/control/port`（`NotificationRepo`、`ChannelSender`） | 控制面端口 |
 | `internal/control/app/notify` | 控制面 L4.1：用例、收件箱、通道投递、清理 |
-| `internal/control/adapter/channel/email` | 空实现，`Deliver` 返回 `fault.Unsupported` |
-| `internal/control/adapter/channel/webhook` | Webhook 外发通道实现 |
+| `internal/control/adapter/webhook` | Webhook 外发通道实现（`netguard` + `tmpl` + HMAC） |
 | `internal/cli`（`notify` 命令组）、`internal/control/server`（网页控制台的通知页） | 客户端 |
 
 ### 6.3 关键接口
@@ -928,7 +927,7 @@ airctl 自带的服务分两层管理：
 | `control/adapter/signkey` | `control/port.SigningKeys`（Ed25519、ECDSA P-256、RSA 3072 位密钥对） |
 | `control/adapter/masterkey` | 控制服务主密钥（systemd 解密交付）与 `control/port.Sealer` |
 | `control/adapter/acme` | `control/port.ACME` |
-| `control/adapter/channel/email` | `control/port.NotifyChannel`（未实现的空壳） |
+| `control/adapter/webhook` | `control/port.ChannelSender`（Webhook 外发适配器） |
 
 共同验收：host 包有针对 `testkit` 假实现的**契约测试**（`spi/spitest`：同一套测试同时跑真实现与假实现）；需要 root/systemd 的在 harness 里跑。
 
@@ -1590,4 +1589,4 @@ docs/architecture/
 ## 19. 主机防火墙与外发通道（nftables / webhook）
 
 - **主机防火墙（`internal/host/nftables`、`internal/control/domain/firewall`）**：通过固定参数执行 `nft` 管理主机侧受控防火墙规则。
-- **Webhook 外发通道（`internal/control/adapter/channel/webhook`）**：在 `notify` 模块原有站内收件箱基础上，支持在控制服务配置中声明 Webhook 目标。每条配置 `locale`（`zh-CN` 或 `en`，缺省 `en`）。组合根注入该语言的 `Translate`；未注入则拒绝投递。通用 JSON 带渲染后的标题与正文，并保留 `title_key`、`body_key` 与参数。
+- **Webhook 外发通道（`internal/control/adapter/webhook`）**：在 `notify` 模块原有站内收件箱基础上，支持在控制服务配置中声明 Webhook 目标。每条配置 `locale`（`zh-CN` 或 `en`，缺省 `en`）。组合根注入该语言的 `Translate`；未注入则拒绝投递。通用 JSON 带渲染后的标题与正文，并保留 `title_key`、`body_key` 与参数。

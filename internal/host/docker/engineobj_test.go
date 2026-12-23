@@ -12,7 +12,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/resilience"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
 )
@@ -162,7 +162,7 @@ func TestEngineConfig(t *testing.T) {
 	}
 	ru := &restarting{units: u}
 	b.Units, b.DaemonJSON = ru, path
-	b.Settle = retry.Policy{Attempts: 2, Base: 20 * time.Millisecond, Max: 50 * time.Millisecond}
+	b.Settle = resilience.Policy{Attempts: 2, Base: 20 * time.Millisecond, Max: 50 * time.Millisecond}
 	ru.restart = func() {
 		raw, _ := os.ReadFile(path)
 		_ = e.Close()

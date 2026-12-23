@@ -17,7 +17,7 @@ import (
 
 // Notifier stores a notification once per event key and ends the open
 // notification of a dedupe key (control/app/notify).
-type Notifier = module.ResolvableNotifier
+type Notifier = module.Notifier
 
 // Events appends business events: inside the change's transaction
 // (Append), announced once it committed (Published) (control/app/events).
@@ -61,7 +61,7 @@ func (m *Module) CheckTemplate(ctx context.Context) error {
 			return m.decide(ctx, d, port.TemplateAdopted, cur.CreatedBy)
 		}
 		if n.State != port.TemplatePending {
-			return m.Notifier.Resolve(ctx, templateKey(d))
+			return m.Notifier.Emit(ctx, dn.ResolveSignal(templateKey(d)))
 		}
 		return nil
 	}
@@ -69,8 +69,8 @@ func (m *Module) CheckTemplate(ctx context.Context) error {
 	key := templateKey(d)
 	body := dn.T(api.NotifyBody(api.EventAccessTemplateChanged), "role", port.RoleMember, "version", strconv.FormatInt(cur.Version, 10),
 		"added", cmp.Or(strings.Join(added, ", "), "-"), "dropped", cmp.Or(strings.Join(dropped, ", "), "-"), "digest", d)
-	if err := m.Notifier.Notify(ctx, dn.Draft{Topic: api.EventAccessTemplateChanged, Severity: dn.Info, Subject: port.RoleMember,
-		Title: dn.T(api.NotifyTitle(api.EventAccessTemplateChanged), "role", port.RoleMember), Body: body, Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: key}, key); err != nil {
+	if err := m.Notifier.Emit(ctx, dn.SignalFromDraft(dn.Draft{Topic: api.EventAccessTemplateChanged, Severity: dn.Info, Subject: port.RoleMember,
+		Title: dn.T(api.NotifyTitle(api.EventAccessTemplateChanged), "role", port.RoleMember), Body: body, Audience: dn.Audience{Kind: dn.Admins}, DedupeKey: key}, key)); err != nil {
 		return err
 	}
 	if err := m.Store.Write(ctx, func(tx Repo) error {
@@ -122,7 +122,7 @@ func (m *Module) decide(ctx context.Context, digest, state, by string) error {
 // the next start's CheckTemplate.
 func (m *Module) decided(ctx context.Context, digest string) {
 	m.Events.Published(api.EventAccessTemplateChanged)
-	_ = m.Notifier.Resolve(port.Detached(ctx), templateKey(digest))
+	_ = m.Notifier.Emit(port.Detached(ctx), dn.ResolveSignal(templateKey(digest)))
 }
 
 func (m *Module) changed(tx Repo, digest, state, by string) error {

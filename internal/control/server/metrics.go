@@ -1,12 +1,14 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"sort"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/notify"
 )
 
 // MetricsSource provides live Sentinel node telemetry snapshots for OpenMetrics /metrics.
@@ -14,10 +16,15 @@ type MetricsSource interface {
 	AllLatest() map[string]api.NodeTelemetrySnapshot
 }
 
+// NotifyMetricsSource provides bounded-cardinality notification pipeline metrics.
+type NotifyMetricsSource interface {
+	NotifyMetrics(ctx context.Context) notify.MetricsSnapshot
+}
+
 // NewMetricsHandler returns an HTTP handler serving OpenMetrics /metrics on a
 // dedicated loopback listener. Offline/stale nodes are omitted so Prometheus
 // does not scrape frozen gauges; nil metrics are skipped rather than exported as 0.
-func NewMetricsHandler(src MetricsSource) http.Handler {
+func NewMetricsHandler(src MetricsSource, notifySrc NotifyMetricsSource) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -25,6 +32,9 @@ func NewMetricsHandler(src MetricsSource) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
+		if notifySrc != nil {
+			writeNotifyMetrics(w, notifySrc.NotifyMetrics(r.Context()))
+		}
 		if src == nil {
 			return
 		}
@@ -136,4 +146,59 @@ func (s *Server) telemetryStreamRoute(w http.ResponseWriter, r *http.Request) bo
 		return []byte(fmt.Sprintf("event: telemetry\ndata: %s\n\n", raw)), true
 	})
 	return true
+}
+
+func writeNotifyMetrics(w http.ResponseWriter, snap notify.MetricsSnapshot) {
+	fmt.Fprintln(w, "# HELP airctl_notify_queue_depth Current notification delivery queue depth by state.")
+	fmt.Fprintln(w, "# TYPE airctl_notify_queue_depth gauge")
+	states := make([]string, 0, len(snap.QueueByState))
+	for s := range snap.QueueByState {
+		states = append(states, s)
+	}
+	sort.Strings(states)
+	for _, s := range states {
+		fmt.Fprintf(w, "airctl_notify_queue_depth{state=%q} %d\n", s, snap.QueueByState[s])
+	}
+
+	fmt.Fprintln(w, "# HELP airctl_notify_dead Current dead-lettered notification deliveries.")
+	fmt.Fprintln(w, "# TYPE airctl_notify_dead gauge")
+	fmt.Fprintf(w, "airctl_notify_dead %d\n", snap.DeadCount)
+
+	fmt.Fprintln(w, "# HELP airctl_notify_deliveries_total Cumulative notification deliveries by channel kind and outcome.")
+	fmt.Fprintln(w, "# TYPE airctl_notify_deliveries_total counter")
+	delKeys := make([][2]string, 0, len(snap.Deliveries))
+	for k := range snap.Deliveries {
+		delKeys = append(delKeys, k)
+	}
+	sort.Slice(delKeys, func(i, j int) bool {
+		if delKeys[i][0] != delKeys[j][0] {
+			return delKeys[i][0] < delKeys[j][0]
+		}
+		return delKeys[i][1] < delKeys[j][1]
+	})
+	for _, k := range delKeys {
+		fmt.Fprintf(w, "airctl_notify_deliveries_total{kind=%q,outcome=%q} %d\n", k[0], k[1], snap.Deliveries[k])
+	}
+
+	fmt.Fprintln(w, "# HELP airctl_notify_circuit_state Maximum circuit breaker state per channel kind (0=closed, 1=half_open, 2=open).")
+	fmt.Fprintln(w, "# TYPE airctl_notify_circuit_state gauge")
+	kinds := make([]string, 0, len(snap.CircuitState))
+	for k := range snap.CircuitState {
+		kinds = append(kinds, k)
+	}
+	sort.Strings(kinds)
+	for _, k := range kinds {
+		fmt.Fprintf(w, "airctl_notify_circuit_state{kind=%q} %d\n", k, snap.CircuitState[k])
+	}
+
+	fmt.Fprintln(w, "# HELP airctl_notify_signals_total Cumulative alert signals ingested by origin.")
+	fmt.Fprintln(w, "# TYPE airctl_notify_signals_total counter")
+	origins := make([]string, 0, len(snap.SignalsByOrigin))
+	for o := range snap.SignalsByOrigin {
+		origins = append(origins, o)
+	}
+	sort.Strings(origins)
+	for _, o := range origins {
+		fmt.Fprintf(w, "airctl_notify_signals_total{origin=%q} %d\n", o, snap.SignalsByOrigin[o])
+	}
 }

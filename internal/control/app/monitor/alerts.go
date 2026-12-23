@@ -46,11 +46,11 @@ func (m *Module) evaluate(ctx context.Context, ts []dm.Target, now int64) {
 			m.mu.Unlock()
 			switch {
 			case v.Firing && !was:
-				if err := m.Notifier.Notify(ctx, alertDraft(t.Name, key, a, v), "monitor:alert:"+key+":"+strconv.FormatInt(v.Since, 10)); err != nil {
+				if err := m.Notifier.Emit(ctx, dn.SignalFromDraft(alertDraft(t.Name, key, a, v), "monitor:alert:"+key+":"+strconv.FormatInt(v.Since, 10))); err != nil {
 					slog.Default().Warn("monitor alert: notify", "service", t.Name, "err", err)
 				}
 			case !v.Firing && was:
-				_ = m.Notifier.Resolve(ctx, alertDedupe(key))
+				_ = m.Notifier.Emit(ctx, dn.ResolveSignal(alertDedupe(key)))
 			}
 		}
 		m.mu.Lock()
@@ -63,7 +63,7 @@ func (m *Module) evaluate(ctx context.Context, ts []dm.Target, now int64) {
 		}
 		m.mu.Unlock()
 		for _, key := range gone {
-			_ = m.Notifier.Resolve(ctx, alertDedupe(key))
+			_ = m.Notifier.Emit(ctx, dn.ResolveSignal(alertDedupe(key)))
 		}
 	}
 }

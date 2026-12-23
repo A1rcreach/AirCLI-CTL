@@ -1,17 +1,15 @@
-// Package notify is the inbox: other modules hand in drafts through
-// module.Notifier; notifications are stored (deduplicated), delivered to the
-// enabled channels, and read and marked by their audience through the
-// notify.* operations. It imports no producer module.
+// Package notify owns the durable notification inbox, alert signal state,
+// grouping, and outbound channel delivery outbox. Producers emit signals
+// through module.Notifier.Emit; it imports no producer module.
 package notify
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log/slog"
-	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -19,61 +17,120 @@ import (
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/periodic"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/resilience"
 )
 
 // Retention is how long notifications are kept after their last update.
 const Retention = 90 * 24 * time.Hour
 
 const (
-	deliveryRetryDelay = 30 * time.Second
-	deliveryLease      = 2 * time.Minute
-	deliveryBatch      = 100
+	// Hub active firing signal cardinality caps.
+	MaxActiveSignalsPerNode = 2048
+	MaxActiveSignalsGlobal  = 10000
+
+	deliveryPollInterval = 5 * time.Second
+	deliveryLease        = 2 * time.Minute
+	deliveryBatch        = 100
+	maxDeliveryAttempts  = 6
 )
 
-// Repo is what the module persists: notifications, reads, deliveries.
+// Repo is what the module persists: notifications, channels, signals, groups, deliveries.
 type Repo = port.NotificationRepo
 
-// Members lists the accounts holding a role (audiences "admins" and
-// "role:<name>"; app/identity).
+// Members lists the accounts holding a role (audiences "admins" and "role:<name>").
 type Members interface {
 	Members(ctx context.Context, role string) ([]string, error)
 }
 
+// MetricsSnapshot is the bounded-cardinality OpenMetrics projection exported by /metrics.
+type MetricsSnapshot struct {
+	QueueByState    map[string]int64
+	DeadCount       int64
+	Deliveries      map[[2]string]int64 // [kind, outcome] -> count
+	CircuitState    map[string]int      // kind -> max breaker state (0=closed, 1=half_open, 2=open)
+	SignalsByOrigin map[string]int64    // origin -> count
+}
+
 // Module is the notify use-case module.
 type Module struct {
-	Env      module.Env
-	Store    port.UnitOfWork[Repo]
-	Members  Members
-	Summary  func(ctx context.Context, caller module.Caller) (roles []string, admin bool, err error)
-	Channels []port.NotifyChannel
-	Log      *slog.Logger
-	// inflight stops this process from reclaiming its own in-flight delivery
-	// when a lease expires mid-send. Crash recovery still uses the lease.
-	inflight sync.Map
+	Env     module.Env
+	Store   port.UnitOfWork[Repo]
+	Sealer  port.Sealer
+	Members Members
+	Summary func(ctx context.Context, caller module.Caller) (roles []string, admin bool, err error)
+	Senders map[dn.ChannelKind]port.ChannelSender
+	Log     *slog.Logger
+
+	// Optional overrides for deterministic tests.
+	GroupWait time.Duration
+
+	initOnce    sync.Once
+	breaker     *resilience.KeyedBreaker[string]
+	sendLimiter *resilience.KeyedLimiter[string]
+	testLimiter *resilience.KeyedLimiter[string]
+	inflight    sync.Map
+
+	metricsMu      sync.Mutex
+	deliveryCounts map[[2]string]int64
+	signalCounts   map[string]int64
+	jitterSeq      atomic.Uint64
 }
 
 // Inbox is the read side of the module.
 type Inbox struct{ Store port.UnitOfWork[Repo] }
 
-// Ops is the module's operation table: everyone reads and marks their own
-// inbox (marks are Local: they touch only notification_reads).
 // Name is the module name.
 func (m *Module) Name() string { return "notify" }
+
+func (m *Module) ensureInit() {
+	m.initOnce.Do(func() {
+		m.breaker = resilience.NewKeyedBreaker[string](resilience.BreakerConfig{
+			FailureThreshold: 5,
+			OpenDuration:     30 * time.Second,
+			HalfOpenProbes:   1,
+			MaxKeys:          512,
+		})
+		m.sendLimiter = resilience.NewKeyedLimiter[string](resilience.LimiterConfig{
+			Rate:    5,
+			Burst:   20,
+			MaxKeys: 512,
+			IdleTTL: 30 * time.Minute,
+		})
+		m.testLimiter = resilience.NewKeyedLimiter[string](resilience.LimiterConfig{
+			Rate:    0.2, // 1 test every 5s sustained
+			Burst:   3,
+			MaxKeys: 512,
+			IdleTTL: 30 * time.Minute,
+		})
+		m.deliveryCounts = map[[2]string]int64{}
+		m.signalCounts = map[string]int64{}
+	})
+}
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	self := func(_ context.Context, s module.Caller, _ any) (module.Resource, error) {
 		return module.OwnedResource(module.Notification, s.User, s.User), nil
 	}
+	sysRes := module.Kind(module.Notification)
 	selfMeta := api.OpMeta{Mode: api.ModeSelf}
 	ownMeta := api.OpMeta{Mode: api.ModeAuthorized, OwnerRelation: true}
+	authMeta := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
 		{Op: api.OpNotifyList, Meta: selfMeta, Effect: module.Read, Resource: self, Handler: m.list},
 		{Op: api.OpNotifyCount, Meta: selfMeta, Effect: module.Read, Resource: self, Handler: m.count},
 		{Op: api.OpNotifyRead, Meta: ownMeta, Effect: module.SelfService, Resource: self, Handler: m.mark(true)},
 		{Op: api.OpNotifyUnread, Meta: ownMeta, Effect: module.SelfService, Resource: self, Handler: m.mark(false)},
 		{Op: api.OpNotifyReadAll, Meta: ownMeta, Effect: module.SelfService, Resource: self, Handler: m.markAll},
+		{Op: api.OpNotifyChannelCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.channelCreate},
+		{Op: api.OpNotifyChannelList, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.channelList},
+		{Op: api.OpNotifyChannelGet, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.channelGet},
+		{Op: api.OpNotifyChannelUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.channelUpdate},
+		{Op: api.OpNotifyChannelDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes, Handler: m.channelDelete},
+		{Op: api.OpNotifyChannelTest, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.channelTest},
+		{Op: api.OpNotifyPipelineStatus, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.pipelineStatus},
 	}
 }
 
@@ -84,205 +141,189 @@ func (m *Module) log() *slog.Logger {
 	return m.Log
 }
 
-// ValidateChannels checks the channel identities used by the durable queue.
-func (m *Module) ValidateChannels() error {
-	seen := map[string]bool{}
-	for _, ch := range m.Channels {
-		if ch == nil || ch.ID() == "" {
-			return errors.New("notification channel has no ID")
-		}
-		if seen[ch.ID()] {
-			return fmt.Errorf("notification channel %q is configured twice", ch.ID())
-		}
-		seen[ch.ID()] = true
+func (m *Module) newID() string {
+	if m.Env.IDs != nil {
+		return m.Env.IDs.New()
 	}
-	if len(m.Channels) > 0 && m.Members == nil {
-		return errors.New("notification channels require an audience member directory")
-	}
-	return nil
+	return fmt.Sprintf("nid-%d-%d", m.Env.Now().UnixNano(), m.jitterSeq.Add(1))
 }
 
-// Notify stores a draft and delivers new notifications to the channels.
-// It never fails the producer: problems are logged and recorded as events.
-// Notify stores a draft; with an event key it is stored once per key (a
-// repeated event changes nothing and delivers nothing). A draft that fails
-// validation is logged and dropped; a store failure is returned so the
-// caller can retry.
-// Resolve ends the open notification of a dedupe key: it leaves every
-// list and unread count. Ending one already ended (or none) is no error.
-func (m *Module) Resolve(ctx context.Context, dedupeKey string) error {
-	now := m.Env.Now().Unix()
-	return m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
-		_, err := tx.ResolveNotifications(dedupeKey, now)
-		return err
-	})
+func (m *Module) recordSignalMetric(origin dn.SignalOrigin) {
+	m.ensureInit()
+	m.metricsMu.Lock()
+	m.signalCounts[string(origin)]++
+	m.metricsMu.Unlock()
 }
 
-func (m *Module) Notify(ctx context.Context, d dn.Draft, eventKey string) error {
-	return m.storeAndDeliver(ctx, d, eventKey, false)
+func (m *Module) recordDeliveryMetric(kind dn.ChannelKind, outcome string) {
+	m.ensureInit()
+	m.metricsMu.Lock()
+	m.deliveryCounts[[2]string{string(kind), outcome}]++
+	m.metricsMu.Unlock()
 }
 
-// Remind re-fires an existing dedupe key (Alertmanager-style repeat): bumps
-// count/last_at, clears reads, and re-queues channel deliveries. Idempotent
-// under eventKey like Notify. A brand-new key behaves like Notify.
-func (m *Module) Remind(ctx context.Context, d dn.Draft, eventKey string) error {
-	return m.storeAndDeliver(ctx, d, eventKey, true)
-}
-
-func (m *Module) storeAndDeliver(ctx context.Context, d dn.Draft, eventKey string, remind bool) error {
-	if err := d.Validate(); err != nil {
-		m.log().Error("notification refused", "topic", d.Topic, "err", err)
+// Emit is the single unified producer entry point implementing module.Notifier.
+// It validates sig, updates the inbox and signal state atomically inside one
+// Store.Write transaction, and enqueues outbound deliveries for enabled channels
+// (unless the topic is anti-loop or the signal is a replay/resolved absorption).
+func (m *Module) Emit(ctx context.Context, sig dn.AlertSignal) error {
+	m.ensureInit()
+	if err := sig.Validate(); err != nil {
+		m.log().Error("alert signal refused", "topic", sig.Topic, "err", err)
 		return nil
 	}
+
 	now := m.Env.Now().Unix()
-	var n dn.Notification
-	var status port.NotifyUpsert
+	origin := sig.EffectiveOrigin()
+	state := sig.EffectiveState()
+	fp := sig.EffectiveFingerprint()
+	m.recordSignalMetric(origin)
+
+	if state == dn.StateResolved {
+		return m.emitResolved(ctx, sig, fp, now)
+	}
+
+	occurredAt := sig.OccurredAt
+	if occurredAt <= 0 {
+		occurredAt = now
+	}
+	d := sig.Draft()
+	antiLoop := dn.IsAntiLoopTopic(d.Topic)
+	groupKey := groupKeyFor(sig, fp)
+	waitUntil := now + int64(m.GroupWait.Seconds())
+
+	var deliveryIDs []string
 	err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
-		var err error
-		n, status, err = tx.UpsertNotification(dn.Notification{Draft: d, CreatedAt: now, LastAt: now, EventKey: eventKey})
+		_, status, err := tx.UpsertNotification(dn.Notification{
+			Draft:     d,
+			CreatedAt: now,
+			LastAt:    now,
+			EventKey:  sig.EventKey,
+		})
 		if err != nil || status == port.NotifyReplay {
 			return err
 		}
-		if status == port.NotifyInserted || remind {
-			for _, ch := range m.Channels {
-				if err := tx.RecordDelivery(n.ID, ch.ID(), "queued", "", now); err != nil {
-					return err
-				}
-			}
+		if antiLoop {
+			return nil
 		}
-		return nil
-	})
-	if err != nil {
-		m.log().Error("notification not stored", "topic", d.Topic, "err", err)
-		return err
-	}
-	if status == port.NotifyReplay || len(m.Channels) == 0 {
-		return nil
-	}
-	if status != port.NotifyInserted && !remind {
-		return nil
-	}
-	for _, ch := range m.Channels {
-		if err := m.deliver(ctx, port.NotificationDelivery{Notification: n, Channel: ch.ID()}); err != nil {
-			m.log().Error("notification delivery state not recorded", "channel", ch.ID(), "notification", n.ID, "err", err)
-		}
-	}
-	return nil
-}
 
-func deliveryKey(id int64, channel string) string {
-	return fmt.Sprintf("%d:%s", id, channel)
-}
-
-func (m *Module) channel(id string) port.NotifyChannel {
-	for _, configured := range m.Channels {
-		if configured != nil && configured.ID() == id {
-			return configured
-		}
-	}
-	return nil
-}
-
-func (m *Module) deliver(ctx context.Context, item port.NotificationDelivery) error {
-	key := deliveryKey(item.Notification.ID, item.Channel)
-	if _, loaded := m.inflight.LoadOrStore(key, struct{}{}); loaded {
-		return nil
-	}
-	defer m.inflight.Delete(key)
-
-	ch := m.channel(item.Channel)
-	if ch == nil {
-		// Leave (or restore) queued so a process that has the adapter can take it.
-		return m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
-			return tx.RecordDelivery(item.Notification.ID, item.Channel, "queued", "channel not configured", m.Env.Now().Unix())
-		})
-	}
-
-	now := m.Env.Now().Unix()
-	var claimed bool
-	if err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
-		var err error
-		claimed, err = tx.ClaimNotificationDelivery(item.Notification.ID, item.Channel, now, now-int64(deliveryLease.Seconds()))
-		return err
-	}); err != nil {
-		return err
-	}
-	if !claimed {
-		return nil
-	}
-	to, err := m.recipients(ctx, item.Notification.Audience)
-	if err == nil {
-		err = ch.Deliver(ctx, item.Notification, to, fmt.Sprintf("notification:%d:%s", item.Notification.ID, item.Channel))
-	}
-	state, message := "delivered", ""
-	if err != nil {
-		state, message = "failed", dn.SafeError(err.Error())
-		m.log().Error("notification delivery failed", "channel", item.Channel, "notification", item.Notification.ID, "err", message)
-	}
-	return m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
-		return tx.RecordDelivery(item.Notification.ID, item.Channel, state, message, m.Env.Now().Unix())
-	})
-}
-
-// RetryDeliveries resumes channel deliveries committed with their notification.
-func (m *Module) RetryDeliveries(ctx context.Context) error {
-	for {
-		now := m.Env.Now().Unix()
-		var pending []port.NotificationDelivery
-		err := m.Store.Read(ctx, func(tx Repo) error {
-			var err error
-			pending, err = tx.ListNotificationDeliveries(now-int64(deliveryRetryDelay.Seconds()), now-int64(deliveryLease.Seconds()), deliveryBatch)
+		// Cardinality guard on new active firing signals.
+		nodeActive, globalActive, err := tx.CountActiveSignals(sig.NodeID)
+		if err != nil {
 			return err
+		}
+		if globalActive >= MaxActiveSignalsGlobal || (sig.NodeID != "" && nodeActive >= MaxActiveSignalsPerNode) {
+			m.log().Warn("active signal cap reached; inbox saved, outbound skipped",
+				"node_id", sig.NodeID, "node_active", nodeActive, "global_active", globalActive)
+			return nil
+		}
+
+		rec, becameActive, err := tx.UpsertSignal(dn.SignalRecord{
+			ID:          m.newID(),
+			Origin:      origin,
+			NodeID:      sig.NodeID,
+			Topic:       d.Topic,
+			Severity:    d.Severity,
+			State:       dn.StateFiring,
+			Fingerprint: fp,
+			DedupeKey:   d.DedupeKey,
+			Subject:     d.Subject,
+			Title:       d.Title,
+			Body:        d.Body,
+			Labels:      sig.Labels,
+			OccurredAt:  occurredAt,
+			ReceivedAt:  now,
 		})
 		if err != nil {
 			return err
 		}
-		if len(pending) == 0 {
+
+		shouldDeliver := status == port.NotifyInserted || becameActive || sig.Remind
+		if !shouldDeliver {
 			return nil
 		}
-		for _, item := range pending {
-			if err := m.deliver(ctx, item); err != nil {
+
+		channels, err := tx.ListEnabledChannels()
+		if err != nil || len(channels) == 0 {
+			return err
+		}
+
+		if groupKey != "" {
+			if _, err := tx.UpsertGroup(groupKey, waitUntil, 0, now); err != nil {
 				return err
 			}
 		}
-		if ctx.Err() != nil {
-			return ctx.Err()
+
+		for _, ch := range channels {
+			del := dn.DeliveryRecord{
+				ID:            m.newID(),
+				ChannelID:     ch.ID,
+				SignalID:      rec.ID,
+				GroupKey:      groupKey,
+				State:         dn.DeliveryQueued,
+				Attempt:       0,
+				NextAttemptAt: waitUntil,
+				CreatedAt:     now,
+				UpdatedAt:     now,
+			}
+			if err := tx.EnqueueDelivery(del); err != nil {
+				return err
+			}
+			deliveryIDs = append(deliveryIDs, del.ID)
 		}
+		return nil
+	})
+	if err != nil {
+		m.log().Error("alert signal not stored", "topic", sig.Topic, "err", err)
+		return err
 	}
+
+	// If GroupWait == 0, opportunistically kick the delivery worker outside the write tx.
+	if len(deliveryIDs) > 0 && m.GroupWait <= 0 {
+		_ = m.ProcessDeliveries(ctx)
+	}
+	return nil
 }
 
-// recipients expands an audience to users.
-func (m *Module) recipients(ctx context.Context, a dn.Audience) ([]port.Recipient, error) {
-	var users []string
-	switch a.Kind {
-	case dn.Account:
-		users = []string{a.Value}
-	case dn.Role:
-		if m.Members == nil {
-			return nil, errors.New("notification member directory is unavailable")
-		}
-		var err error
-		users, err = m.Members.Members(ctx, a.Value)
-		if err != nil {
-			return nil, err
-		}
-	case dn.Admins:
-		if m.Members == nil {
-			return nil, errors.New("notification member directory is unavailable")
-		}
-		var err error
-		users, err = m.Members.Members(ctx, port.RoleAdmin)
-		if err != nil {
-			return nil, err
-		}
+func (m *Module) emitResolved(ctx context.Context, sig dn.AlertSignal, fp string, now int64) error {
+	dedupeKey := sig.DedupeKey
+	if dedupeKey == "" {
+		dedupeKey = fp
 	}
-	slices.Sort(users)
-	users = slices.Compact(users)
-	out := make([]port.Recipient, 0, len(users))
-	for _, u := range users {
-		out = append(out, port.Recipient{User: u})
+	return m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
+		if dedupeKey != "" {
+			if _, err := tx.ResolveNotifications(dedupeKey, now); err != nil {
+				return err
+			}
+		}
+		if fp == "" {
+			return nil
+		}
+		rec, changed, err := tx.ResolveSignalByFingerprint(fp, now)
+		if err != nil || !changed {
+			return err
+		}
+		groupKey := groupKeyFor(sig, fp)
+		if groupKey == "" {
+			groupKey = rec.Fingerprint
+		}
+		// Absorb transient firing->resolved pairs if the group never sent a firing alert.
+		_, err = tx.CancelUnsentGroupDeliveries(groupKey, "resolved before initial delivery", now)
+		return err
+	})
+}
+
+func groupKeyFor(sig dn.AlertSignal, fp string) string {
+	if fp != "" {
+		return fp
 	}
-	return out, nil
+	if sig.Topic != "" {
+		if sig.NodeID != "" {
+			return sig.Topic + ":" + sig.NodeID
+		}
+		return sig.Topic
+	}
+	return ""
 }
 
 func (m *Module) reader(c *module.Call) port.NotifyReader {
@@ -321,8 +362,8 @@ func (m *Module) list(c *module.Call) (any, error) {
 	case f.Limit < 0 || f.Limit > 200:
 		return nil, fault.User(fault.Invalid, "err.detail.notify.limit_must_be_1_200", nil, "limit must be 1..200")
 	}
-	if f.Severity != "" && f.Severity != string(dn.Info) && f.Severity != string(dn.Warn) && f.Severity != string(dn.Error) {
-		return nil, fault.User(fault.Invalid, "err.detail.notify.severity_info_warning_error", nil, "severity must be info, warning or error")
+	if f.Severity != "" && f.Severity != string(dn.Info) && f.Severity != string(dn.Warn) && f.Severity != string(dn.Error) && f.Severity != string(dn.Critical) {
+		return nil, fault.User(fault.Invalid, "err.detail.notify.severity_info_warning_error", nil, "severity must be info, warning, error or critical")
 	}
 	if len(f.Topic) > 64 || strings.ContainsAny(f.Topic, " \t\n") {
 		return nil, fault.User(fault.Invalid, "err.detail.notify.bad_topic", nil, "bad topic")
@@ -392,11 +433,11 @@ func (m *Module) Prune(ctx context.Context) error {
 	})
 }
 
-// Run retries durable channel deliveries and prunes once a day until ctx ends.
+// Run processes durable channel deliveries and prunes once a day until ctx ends.
 func (m *Module) Run(ctx context.Context) {
-	go periodic.Run(ctx, deliveryRetryDelay, func(ctx context.Context) {
-		if err := m.RetryDeliveries(ctx); err != nil && ctx.Err() == nil {
-			m.log().Error("notification delivery retry", "err", err)
+	go periodic.Run(ctx, deliveryPollInterval, func(ctx context.Context) {
+		if err := m.ProcessDeliveries(ctx); err != nil && ctx.Err() == nil {
+			m.log().Error("notification delivery worker", "err", err)
 		}
 	})
 	periodic.Run(ctx, 24*time.Hour, func(ctx context.Context) {
@@ -404,4 +445,59 @@ func (m *Module) Run(ctx context.Context) {
 			m.log().Error("notification prune", "err", err)
 		}
 	})
+}
+
+// renderText translates a notify.Text catalog key for locale (defaulting to en).
+func renderText(locale string, t dn.Text) string {
+	if t.Key == "" {
+		return ""
+	}
+	lang := locale
+	if lang == "" {
+		lang = "en"
+	}
+	return i18n.For(lang).T(t.Key, t.Args)
+}
+
+// NotifyMetrics returns a bounded-cardinality snapshot for /metrics.
+func (m *Module) NotifyMetrics(ctx context.Context) MetricsSnapshot {
+	m.ensureInit()
+	snap := MetricsSnapshot{
+		QueueByState:    map[string]int64{},
+		Deliveries:      map[[2]string]int64{},
+		CircuitState:    map[string]int{},
+		SignalsByOrigin: map[string]int64{},
+	}
+	if m.Store != nil {
+		var stats dn.PipelineStats
+		var channels []dn.Channel
+		_ = m.Store.Read(ctx, func(tx Repo) error {
+			var err error
+			stats, err = tx.PipelineStatus()
+			if err == nil {
+				channels, err = tx.ListChannels()
+			}
+			return err
+		})
+		for st, cnt := range stats.QueueByState {
+			snap.QueueByState[string(st)] = cnt
+		}
+		snap.DeadCount = stats.DeadCount
+		now := m.Env.Now()
+		for _, ch := range channels {
+			st := int(m.breaker.State(ch.ID, now))
+			if st > snap.CircuitState[string(ch.Kind)] {
+				snap.CircuitState[string(ch.Kind)] = st
+			}
+		}
+	}
+	m.metricsMu.Lock()
+	for k, v := range m.deliveryCounts {
+		snap.Deliveries[k] = v
+	}
+	for k, v := range m.signalCounts {
+		snap.SignalsByOrigin[k] = v
+	}
+	m.metricsMu.Unlock()
+	return snap
 }

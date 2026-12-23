@@ -20,7 +20,8 @@ func TestAlertConcurrentMultiDimNoMaskingAndForDebounceAndRecovery(t *testing.T)
 		topic, severity, metric, target string
 	}
 	var events []fired
-	h.Alert = func(_ context.Context, _, topic, severity, _ string, args map[string]any) {
+	h.Alert = func(_ context.Context, ev AlertEvent) {
+		topic, severity, args := ev.Topic, ev.Severity, ev.Args
 		m, _ := args["metric"].(string)
 		tgt, _ := args["target"].(string)
 		events = append(events, fired{topic: topic, severity: severity, metric: m, target: tgt})
@@ -119,7 +120,8 @@ func TestOnlineStateMachineHysteresisAndRecovery(t *testing.T) {
 	h := NewHub(10)
 	h.Clock = clk
 	var topics []string
-	h.Alert = func(_ context.Context, _, topic, _, _ string, _ map[string]any) {
+	h.Alert = func(_ context.Context, ev AlertEvent) {
+		topic := ev.Topic
 		topics = append(topics, topic)
 	}
 	ctx := context.Background()
@@ -177,5 +179,43 @@ func TestOpTopExcludesCmdlineEnvironAndWorks(t *testing.T) {
 	tr := res.(api.NodeTelemetryTopResult)
 	if tr.NodeID != "local" || len(tr.ByCPU) != 1 || tr.ByCPU[0].ServiceName != "web" {
 		t.Fatalf("unexpected opTop result: %+v", tr)
+	}
+}
+
+func TestSentinelFireResolveRefireStableFingerprintAndCritical(t *testing.T) {
+	m := newNodeAlertMachine()
+	pol := DefaultAlertPolicy()
+	pol.ForSec = 0
+	pol.RecoverForSec = 0
+	pol.CooldownSec = 0
+
+	unhealthy := false
+	healthy := true
+	badSnap := api.NodeTelemetrySnapshot{
+		Capabilities: &api.NodeTelemetryCapabilities{
+			SMART: &api.NodeTelemetrySMARTCap{
+				Disks: []api.NodeTelemetrySMARTDisk{{Device: "/dev/sda", Healthy: &unhealthy}},
+			},
+		},
+	}
+	okSnap := api.NodeTelemetrySnapshot{
+		Capabilities: &api.NodeTelemetryCapabilities{
+			SMART: &api.NodeTelemetrySMARTCap{
+				Disks: []api.NodeTelemetrySMARTDisk{{Device: "/dev/sda", Healthy: &healthy}},
+			},
+		},
+	}
+
+	ev1 := m.evaluate("node-1", 100, 100, badSnap, pol)
+	if len(ev1) != 1 || ev1[0].State != "firing" || ev1[0].Severity != "critical" || ev1[0].Fingerprint != "sentinel:node-1:smart:/dev/sda" {
+		t.Fatalf("fire1 = %+v", ev1)
+	}
+	ev2 := m.evaluate("node-1", 110, 110, okSnap, pol)
+	if len(ev2) != 1 || ev2[0].State != "resolved" || ev2[0].Fingerprint != ev1[0].Fingerprint {
+		t.Fatalf("resolve = %+v", ev2)
+	}
+	ev3 := m.evaluate("node-1", 120, 120, badSnap, pol)
+	if len(ev3) != 1 || ev3[0].State != "firing" || ev3[0].Severity != "critical" || ev3[0].Fingerprint != ev1[0].Fingerprint {
+		t.Fatalf("refire = %+v", ev3)
 	}
 }

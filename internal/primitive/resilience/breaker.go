@@ -1,0 +1,188 @@
+package resilience
+
+import (
+	"container/list"
+	"sync"
+	"time"
+)
+
+// BreakerState is the state of a circuit breaker.
+type BreakerState int
+
+const (
+	StateClosed BreakerState = iota
+	StateHalfOpen
+	StateOpen
+)
+
+func (s BreakerState) String() string {
+	switch s {
+	case StateClosed:
+		return "closed"
+	case StateHalfOpen:
+		return "half_open"
+	case StateOpen:
+		return "open"
+	default:
+		return "unknown"
+	}
+}
+
+// BreakerConfig configures a KeyedBreaker.
+type BreakerConfig struct {
+	// FailureThreshold opens the circuit after this many consecutive failures (default 5).
+	FailureThreshold int
+	// OpenDuration is how long an open circuit rejects calls before probing (default 30s).
+	OpenDuration time.Duration
+	// HalfOpenProbes is max concurrent probe attempts in half_open (default 1).
+	HalfOpenProbes int
+	// MaxKeys caps tracked keys (default 1024).
+	MaxKeys int
+}
+
+type breakerEntry[K comparable] struct {
+	key              K
+	state            BreakerState
+	failures         int
+	openedAt         time.Time
+	halfOpenInFlight int
+	elem             *list.Element
+}
+
+// KeyedBreaker is a bounded per-key circuit breaker with half-open probing.
+type KeyedBreaker[K comparable] struct {
+	mu    sync.Mutex
+	cfg   BreakerConfig
+	items map[K]*breakerEntry[K]
+	lru   *list.List
+}
+
+// NewKeyedBreaker creates a bounded per-key circuit breaker.
+func NewKeyedBreaker[K comparable](cfg BreakerConfig) *KeyedBreaker[K] {
+	if cfg.FailureThreshold <= 0 {
+		cfg.FailureThreshold = 5
+	}
+	if cfg.OpenDuration <= 0 {
+		cfg.OpenDuration = 30 * time.Second
+	}
+	if cfg.HalfOpenProbes <= 0 {
+		cfg.HalfOpenProbes = 1
+	}
+	if cfg.MaxKeys <= 0 {
+		cfg.MaxKeys = 1024
+	}
+	return &KeyedBreaker[K]{
+		cfg:   cfg,
+		items: make(map[K]*breakerEntry[K]),
+		lru:   list.New(),
+	}
+}
+
+// Allow checks whether an attempt for key is allowed at time now.
+func (b *KeyedBreaker[K]) Allow(key K, now time.Time) bool {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	ent := b.getOrCreateLocked(key)
+	switch ent.state {
+	case StateClosed:
+		return true
+	case StateOpen:
+		if now.Sub(ent.openedAt) >= b.cfg.OpenDuration {
+			ent.state = StateHalfOpen
+			ent.halfOpenInFlight = 1
+			return true
+		}
+		return false
+	case StateHalfOpen:
+		if ent.halfOpenInFlight < b.cfg.HalfOpenProbes {
+			ent.halfOpenInFlight++
+			return true
+		}
+		return false
+	default:
+		return false
+	}
+}
+
+// RecordSuccess records a successful call for key, closing any half-open circuit.
+func (b *KeyedBreaker[K]) RecordSuccess(key K) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	ent, ok := b.items[key]
+	if !ok {
+		return
+	}
+	ent.state = StateClosed
+	ent.failures = 0
+	ent.halfOpenInFlight = 0
+	b.lru.MoveToFront(ent.elem)
+}
+
+// RecordFailure records a failed call for key at time now.
+func (b *KeyedBreaker[K]) RecordFailure(key K, now time.Time) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	ent := b.getOrCreateLocked(key)
+	switch ent.state {
+	case StateHalfOpen:
+		ent.state = StateOpen
+		ent.openedAt = now
+		ent.halfOpenInFlight = 0
+		ent.failures = b.cfg.FailureThreshold
+	case StateClosed:
+		ent.failures++
+		if ent.failures >= b.cfg.FailureThreshold {
+			ent.state = StateOpen
+			ent.openedAt = now
+		}
+	case StateOpen:
+		ent.openedAt = now
+	}
+}
+
+// State returns the current breaker state for key at time now (without mutating).
+func (b *KeyedBreaker[K]) State(key K, now time.Time) BreakerState {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	ent, ok := b.items[key]
+	if !ok {
+		return StateClosed
+	}
+	if ent.state == StateOpen && now.Sub(ent.openedAt) >= b.cfg.OpenDuration {
+		return StateHalfOpen
+	}
+	return ent.state
+}
+
+// Delete removes state for key (e.g. when a channel is deleted).
+func (b *KeyedBreaker[K]) Delete(key K) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if ent, ok := b.items[key]; ok {
+		b.lru.Remove(ent.elem)
+		delete(b.items, key)
+	}
+}
+
+func (b *KeyedBreaker[K]) getOrCreateLocked(key K) *breakerEntry[K] {
+	if ent, ok := b.items[key]; ok {
+		b.lru.MoveToFront(ent.elem)
+		return ent
+	}
+	if len(b.items) >= b.cfg.MaxKeys {
+		if back := b.lru.Back(); back != nil {
+			old := back.Value.(*breakerEntry[K])
+			b.lru.Remove(back)
+			delete(b.items, old.key)
+		}
+	}
+	ent := &breakerEntry[K]{key: key, state: StateClosed}
+	ent.elem = b.lru.PushFront(ent)
+	b.items[key] = ent
+	return ent
+}

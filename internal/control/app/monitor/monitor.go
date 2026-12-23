@@ -30,7 +30,7 @@ import (
 )
 
 type Repo = port.MonitorRepo
-type Notifier = module.FindingNotifier
+type Notifier = module.Notifier
 type Events = module.EventPublisher
 
 type SettingReader interface {
@@ -197,12 +197,14 @@ func (m *Module) Accept(ctx context.Context, sum port.ScanSummary, findings []ap
 		}
 	}
 	for _, f := range fresh {
-		if err := m.Notifier.Notify(ctx, findingDraft(f), key+":"+f.Key); err != nil {
+		if err := m.Notifier.Emit(ctx, dn.SignalFromDraft(findingDraft(f), key+":"+f.Key)); err != nil {
 			return err
 		}
 	}
 	for _, f := range remind {
-		if err := m.Notifier.Remind(ctx, findingDraft(f), key+":remind:"+f.Key); err != nil {
+		sig := dn.SignalFromDraft(findingDraft(f), key+":remind:"+f.Key)
+		sig.Remind = true
+		if err := m.Notifier.Emit(ctx, sig); err != nil {
 			return err
 		}
 	}
@@ -255,7 +257,7 @@ func (m *Module) Accept(ctx context.Context, sum port.ScanSummary, findings []ap
 		m.Events.Publish(ctx, api.EventMonitorFinding, f.Subject, f.Kind)
 	}
 	for _, k := range resolved {
-		_ = m.Notifier.Resolve(ctx, "monitor:"+k)
+		_ = m.Notifier.Emit(ctx, dn.ResolveSignal("monitor:"+k))
 	}
 	module.Crashpoint("ctl.monitor:after")
 	return nil

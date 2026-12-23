@@ -16,7 +16,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/retry"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/resilience"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi/spitest"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
@@ -513,7 +513,7 @@ func TestStartStop(t *testing.T) {
 	u := &units{state: map[string]string{DefaultEngineUnit: "inactive"}}
 	b := &Backend{Socket: filepath.Join(t.TempDir(), "s"), Units: u}
 	// the unit comes up but the engine never answers
-	b.Settle = retry.Policy{Attempts: 2, Base: 20 * time.Millisecond, Max: 50 * time.Millisecond}
+	b.Settle = resilience.Policy{Attempts: 2, Base: 20 * time.Millisecond, Max: 50 * time.Millisecond}
 	if err := b.Start(ctx); !errors.Is(err, fault.ServiceFailed) || !strings.Contains(err.Error(), "does not answer") {
 		t.Fatalf("engine silent after start: %v", err)
 	}

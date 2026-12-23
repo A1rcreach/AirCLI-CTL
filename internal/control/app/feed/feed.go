@@ -111,7 +111,7 @@ type Scans interface {
 func Handlers(n Notifier, r Reconciler, s Scans) []Handler {
 	hs := []Handler{
 		TypedHandler(KindDraft, func(ctx context.Context, _ api.Event, key string, d *api.NotifyDraft) error {
-			return n.Notify(ctx, draft(*d), key)
+			return n.Emit(ctx, dn.SignalFromDraft(draft(*d), key))
 		}),
 		TypedHandler(KindScan, func(ctx context.Context, _ api.Event, key string, report *api.FsScanned) error {
 			return s.IngestSummary(ctx, *report, key)

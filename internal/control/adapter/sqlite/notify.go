@@ -211,45 +211,398 @@ func (t *txn) MarkAllRead(r port.NotifyReader, at int64) (int64, error) {
 		append(append([]any{r.User, at}, args...), r.User)...)
 }
 
-func (t *txn) RecordDelivery(id int64, channel, state, errText string, at int64) error {
-	_, err := t.exec(`INSERT INTO notification_deliveries(notification_id,channel,state,error,at) VALUES(?,?,?,?,?)
-		ON CONFLICT(notification_id,channel) DO UPDATE SET state=excluded.state, error=excluded.error, at=excluded.at`, id, channel, state, errText, at)
-	return err
-}
-
-func (t *txn) ListNotificationDeliveries(retryBefore, staleBefore int64, limit int) ([]port.NotificationDelivery, error) {
-	rows, err := t.tx.Query(`SELECT `+notCols+`,d.channel FROM notification_deliveries d
-		JOIN notifications n ON n.id=d.notification_id
-		WHERE d.state='queued' OR (d.state='failed' AND d.at<=?) OR (d.state='sending' AND d.at<=?)
-		ORDER BY d.at,n.id,d.channel LIMIT ?`, retryBefore, staleBefore, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.NotificationDelivery
-	for rows.Next() {
-		var item port.NotificationDelivery
-		n, err := scanNotification(rows, &item.Channel)
-		if err != nil {
-			return nil, err
-		}
-		item.Notification = n
-		out = append(out, item)
-	}
-	return out, rows.Err()
-}
-
-func (t *txn) ClaimNotificationDelivery(id int64, channel string, now, staleBefore int64) (bool, error) {
-	n, err := t.exec(`UPDATE notification_deliveries SET state='sending',error='',at=?
-		WHERE notification_id=? AND channel=? AND (state IN ('queued','failed') OR (state='sending' AND at<=?))`,
-		now, id, channel, staleBefore)
-	return n == 1, err
-}
-
 func (t *txn) PruneNotifications(before int64) (int64, error) {
 	return t.exec(`DELETE FROM notifications WHERE last_at<?`, before)
 }
 
 func (t *txn) ResolveNotifications(dedupeKey string, at int64) (int64, error) {
 	return t.exec(`UPDATE notifications SET resolved_at=? WHERE dedupe_key=? AND dedupe_key<>'' AND resolved_at=0`, at, dedupeKey)
+}
+
+// ---- Channels ----
+
+func scanChannel(sc interface{ Scan(...any) error }) (notify.Channel, error) {
+	var ch notify.Channel
+	var kind, cfgJSON string
+	var enabled int
+	var sealed []byte
+	if err := sc.Scan(&ch.ID, &ch.Name, &kind, &enabled, &cfgJSON, &sealed, &ch.CreatedAt, &ch.UpdatedAt); err != nil {
+		return ch, err
+	}
+	ch.Kind = notify.ChannelKind(kind)
+	ch.Enabled = enabled != 0
+	ch.SecretSealed = sealed
+	ch.HasSecret = len(sealed) > 0
+	cfg, err := notify.ParseChannelConfig(ch.Kind, cfgJSON)
+	if err != nil {
+		return ch, err
+	}
+	ch.Config = cfg
+	return ch, nil
+}
+
+func boolInt(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func (t *txn) CreateChannel(ch notify.Channel) error {
+	cfgBytes, err := json.Marshal(ch.Config)
+	if err != nil {
+		return err
+	}
+	_, err = t.exec(`INSERT INTO notify_channels(id,name,kind,enabled,config_json,secret_sealed,created_at,updated_at)
+		VALUES(?,?,?,?,?,?,?,?)`,
+		ch.ID, ch.Name, string(ch.Kind), boolInt(ch.Enabled), string(cfgBytes), ch.SecretSealed, ch.CreatedAt, ch.UpdatedAt)
+	return err
+}
+
+func (t *txn) GetChannel(id string) (notify.Channel, bool, error) {
+	ch, err := scanChannel(t.tx.QueryRow(`SELECT id,name,kind,enabled,config_json,secret_sealed,created_at,updated_at FROM notify_channels WHERE id=?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return ch, false, nil
+	}
+	return ch, err == nil, err
+}
+
+func (t *txn) GetChannelByName(name string) (notify.Channel, bool, error) {
+	ch, err := scanChannel(t.tx.QueryRow(`SELECT id,name,kind,enabled,config_json,secret_sealed,created_at,updated_at FROM notify_channels WHERE name=?`, name))
+	if errors.Is(err, sql.ErrNoRows) {
+		return ch, false, nil
+	}
+	return ch, err == nil, err
+}
+
+func (t *txn) ListChannels() ([]notify.Channel, error) {
+	rows, err := t.tx.Query(`SELECT id,name,kind,enabled,config_json,secret_sealed,created_at,updated_at FROM notify_channels ORDER BY name ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []notify.Channel
+	for rows.Next() {
+		ch, err := scanChannel(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ch)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) ListEnabledChannels() ([]notify.Channel, error) {
+	rows, err := t.tx.Query(`SELECT id,name,kind,enabled,config_json,secret_sealed,created_at,updated_at FROM notify_channels WHERE enabled=1 ORDER BY name ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []notify.Channel
+	for rows.Next() {
+		ch, err := scanChannel(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, ch)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) UpdateChannel(ch notify.Channel) error {
+	cfgBytes, err := json.Marshal(ch.Config)
+	if err != nil {
+		return err
+	}
+	_, err = t.exec(`UPDATE notify_channels SET name=?, enabled=?, config_json=?, secret_sealed=?, updated_at=? WHERE id=?`,
+		ch.Name, boolInt(ch.Enabled), string(cfgBytes), ch.SecretSealed, ch.UpdatedAt, ch.ID)
+	return err
+}
+
+func (t *txn) DeleteChannel(id string) (bool, error) {
+	n, err := t.exec(`DELETE FROM notify_channels WHERE id=?`, id)
+	return n > 0, err
+}
+
+// ---- Signals & Groups ----
+
+const sigCols = `id,origin,node_id,topic,severity,state,fingerprint,dedupe_key,subject,title_json,body_json,labels_json,occurred_at,received_at,resolved_at,repeat_count,flap_count`
+
+func scanSignal(sc interface{ Scan(...any) error }) (notify.SignalRecord, error) {
+	var s notify.SignalRecord
+	var origin, sev, state, titleJSON, bodyJSON, labelsJSON string
+	err := sc.Scan(&s.ID, &origin, &s.NodeID, &s.Topic, &sev, &state, &s.Fingerprint, &s.DedupeKey,
+		&s.Subject, &titleJSON, &bodyJSON, &labelsJSON, &s.OccurredAt, &s.ReceivedAt, &s.ResolvedAt,
+		&s.RepeatCount, &s.FlapCount)
+	if err != nil {
+		return s, err
+	}
+	s.Origin = notify.SignalOrigin(origin)
+	s.Severity = notify.Severity(sev)
+	s.State = notify.SignalState(state)
+	err = errors.Join(
+		jsonstrict.Decode([]byte(titleJSON), &s.Title),
+		jsonstrict.Decode([]byte(bodyJSON), &s.Body),
+	)
+	if labelsJSON != "" && labelsJSON != "{}" {
+		if jerr := json.Unmarshal([]byte(labelsJSON), &s.Labels); jerr != nil {
+			err = errors.Join(err, jerr)
+		}
+	}
+	return s, err
+}
+
+func signalLabelsJSON(m map[string]string) string {
+	if len(m) == 0 {
+		return "{}"
+	}
+	b, _ := json.Marshal(m)
+	return string(b)
+}
+
+func (t *txn) UpsertSignal(s notify.SignalRecord) (notify.SignalRecord, bool, error) {
+	if s.Fingerprint != "" {
+		cur, err := scanSignal(t.tx.QueryRow(`SELECT `+sigCols+` FROM notify_signals WHERE fingerprint=?`, s.Fingerprint))
+		if err == nil {
+			wasResolved := cur.State == notify.StateResolved
+			cur.Origin = s.Origin
+			cur.NodeID = s.NodeID
+			cur.Topic = s.Topic
+			cur.Severity = s.Severity
+			cur.State = notify.StateFiring
+			cur.DedupeKey = s.DedupeKey
+			cur.Subject = s.Subject
+			cur.Title = s.Title
+			cur.Body = s.Body
+			cur.Labels = s.Labels
+			cur.OccurredAt = s.OccurredAt
+			cur.ReceivedAt = s.ReceivedAt
+			cur.ResolvedAt = 0
+			cur.RepeatCount++
+			if wasResolved {
+				cur.FlapCount++
+			}
+			_, err = t.exec(`UPDATE notify_signals SET origin=?,node_id=?,topic=?,severity=?,state='firing',dedupe_key=?,subject=?,title_json=?,body_json=?,labels_json=?,occurred_at=?,received_at=?,resolved_at=0,repeat_count=?,flap_count=? WHERE id=?`,
+				string(cur.Origin), cur.NodeID, cur.Topic, string(cur.Severity), cur.DedupeKey, cur.Subject,
+				textJSON(cur.Title), textJSON(cur.Body), signalLabelsJSON(cur.Labels), cur.OccurredAt, cur.ReceivedAt,
+				cur.RepeatCount, cur.FlapCount, cur.ID)
+			return cur, wasResolved, err
+		}
+		if !errors.Is(err, sql.ErrNoRows) {
+			return s, false, err
+		}
+	}
+	if s.RepeatCount <= 0 {
+		s.RepeatCount = 1
+	}
+	_, err := t.exec(`INSERT INTO notify_signals(`+sigCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+		s.ID, string(s.Origin), s.NodeID, s.Topic, string(s.Severity), string(s.State), s.Fingerprint, s.DedupeKey,
+		s.Subject, textJSON(s.Title), textJSON(s.Body), signalLabelsJSON(s.Labels), s.OccurredAt, s.ReceivedAt,
+		s.ResolvedAt, s.RepeatCount, s.FlapCount)
+	return s, true, err
+}
+
+func (t *txn) ResolveSignalByFingerprint(fp string, resolvedAt int64) (notify.SignalRecord, bool, error) {
+	cur, err := scanSignal(t.tx.QueryRow(`SELECT `+sigCols+` FROM notify_signals WHERE fingerprint=?`, fp))
+	if errors.Is(err, sql.ErrNoRows) {
+		return cur, false, nil
+	}
+	if err != nil {
+		return cur, false, err
+	}
+	if cur.State == notify.StateResolved {
+		return cur, false, nil
+	}
+	cur.State = notify.StateResolved
+	cur.ResolvedAt = resolvedAt
+	_, err = t.exec(`UPDATE notify_signals SET state='resolved', resolved_at=? WHERE id=?`, resolvedAt, cur.ID)
+	return cur, err == nil, err
+}
+
+func (t *txn) GetSignal(id string) (notify.SignalRecord, bool, error) {
+	s, err := scanSignal(t.tx.QueryRow(`SELECT `+sigCols+` FROM notify_signals WHERE id=?`, id))
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, false, nil
+	}
+	return s, err == nil, err
+}
+
+func (t *txn) CountActiveSignals(nodeID string) (int64, int64, error) {
+	var globalActive int64
+	if err := t.tx.QueryRow(`SELECT COUNT(*) FROM notify_signals WHERE state='firing'`).Scan(&globalActive); err != nil {
+		return 0, 0, err
+	}
+	var nodeActive int64
+	if nodeID != "" {
+		if err := t.tx.QueryRow(`SELECT COUNT(*) FROM notify_signals WHERE state='firing' AND node_id=?`, nodeID).Scan(&nodeActive); err != nil {
+			return 0, globalActive, err
+		}
+	}
+	return nodeActive, globalActive, nil
+}
+
+func (t *txn) UpsertGroup(groupKey string, waitUntil, repeatSec, now int64) (bool, error) {
+	var lastSent int64
+	err := t.tx.QueryRow(`SELECT last_sent_at FROM notify_groups WHERE group_key=?`, groupKey).Scan(&lastSent)
+	if errors.Is(err, sql.ErrNoRows) {
+		_, err = t.exec(`INSERT INTO notify_groups(group_key,state,group_wait_until,last_sent_at,repeat_interval_sec,created_at,updated_at)
+			VALUES(?,'pending',?,0,?,?,?)`, groupKey, waitUntil, repeatSec, now, now)
+		return false, err
+	}
+	if err != nil {
+		return false, err
+	}
+	_, err = t.exec(`UPDATE notify_groups SET state='pending', group_wait_until=?, updated_at=? WHERE group_key=?`, waitUntil, now, groupKey)
+	return lastSent > 0, err
+}
+
+func (t *txn) MarkGroupSent(groupKey string, now int64) error {
+	if groupKey == "" {
+		return nil
+	}
+	_, err := t.exec(`UPDATE notify_groups SET state='sent', last_sent_at=?, updated_at=? WHERE group_key=?`, now, now, groupKey)
+	return err
+}
+
+func (t *txn) CancelUnsentGroupDeliveries(groupKey, reason string, now int64) (int64, error) {
+	if groupKey == "" {
+		return 0, nil
+	}
+	var lastSent int64
+	err := t.tx.QueryRow(`SELECT last_sent_at FROM notify_groups WHERE group_key=?`, groupKey).Scan(&lastSent)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if lastSent > 0 {
+		// Group already sent a firing alert; do not absorb resolution.
+		return 0, nil
+	}
+	n, err := t.exec(`UPDATE notify_deliveries SET state='cancelled', last_error=?, updated_at=? WHERE group_key=? AND state IN ('queued','failed')`,
+		reason, now, groupKey)
+	if err != nil {
+		return n, err
+	}
+	_, err = t.exec(`UPDATE notify_groups SET state='resolved', updated_at=? WHERE group_key=?`, now, groupKey)
+	return n, err
+}
+
+// ---- Delivery Outbox & Attempts ----
+
+const delCols = `id,channel_id,signal_id,group_key,state,attempt,next_attempt_at,lease_token,lease_until,last_error,created_at,updated_at`
+
+func scanDelivery(sc interface{ Scan(...any) error }) (notify.DeliveryRecord, error) {
+	var d notify.DeliveryRecord
+	var state string
+	err := sc.Scan(&d.ID, &d.ChannelID, &d.SignalID, &d.GroupKey, &state, &d.Attempt,
+		&d.NextAttemptAt, &d.LeaseToken, &d.LeaseUntil, &d.LastError, &d.CreatedAt, &d.UpdatedAt)
+	d.State = notify.DeliveryState(state)
+	return d, err
+}
+
+func (t *txn) EnqueueDelivery(d notify.DeliveryRecord) error {
+	_, err := t.exec(`INSERT INTO notify_deliveries(`+delCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
+		d.ID, d.ChannelID, d.SignalID, d.GroupKey, string(d.State), d.Attempt,
+		d.NextAttemptAt, d.LeaseToken, d.LeaseUntil, d.LastError, d.CreatedAt, d.UpdatedAt)
+	return err
+}
+
+func (t *txn) ListDueDeliveries(now int64, limit int) ([]notify.DeliveryRecord, error) {
+	if limit <= 0 {
+		limit = 100
+	}
+	rows, err := t.tx.Query(`SELECT `+delCols+` FROM notify_deliveries
+		WHERE (state IN ('queued','failed') AND next_attempt_at<=?)
+		   OR (state='leased' AND lease_until<=?)
+		ORDER BY next_attempt_at ASC, created_at ASC LIMIT ?`, now, now, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []notify.DeliveryRecord
+	for rows.Next() {
+		d, err := scanDelivery(rows)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, d)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) ClaimDelivery(id, leaseToken string, now, leaseUntil int64) (bool, error) {
+	n, err := t.exec(`UPDATE notify_deliveries
+		SET state='leased', lease_token=?, lease_until=?, updated_at=?
+		WHERE id=? AND ((state IN ('queued','failed') AND next_attempt_at<=?) OR (state='leased' AND lease_until<=?))`,
+		leaseToken, leaseUntil, now, id, now, now)
+	return n == 1, err
+}
+
+func (t *txn) CompleteDelivery(id, leaseToken string, state notify.DeliveryState, lastErr string, nextAttemptAt int64, attempt int, now int64) (bool, error) {
+	n, err := t.exec(`UPDATE notify_deliveries
+		SET state=?, last_error=?, next_attempt_at=?, attempt=?, lease_token='', lease_until=0, updated_at=?
+		WHERE id=? AND lease_token=?`,
+		string(state), lastErr, nextAttemptAt, attempt, now, id, leaseToken)
+	return n == 1, err
+}
+
+func (t *txn) CancelDelivery(id, leaseToken, reason string, now int64) (bool, error) {
+	n, err := t.exec(`UPDATE notify_deliveries
+		SET state='cancelled', last_error=?, lease_token='', lease_until=0, updated_at=?
+		WHERE id=? AND lease_token=?`,
+		reason, now, id, leaseToken)
+	return n == 1, err
+}
+
+func (t *txn) RecordAttempt(a notify.DeliveryAttempt) error {
+	_, err := t.exec(`INSERT INTO notify_delivery_attempts(id,delivery_id,attempt,outcome,status_code,error,latency_ms,at)
+		VALUES(?,?,?,?,?,?,?,?)`,
+		a.ID, a.DeliveryID, a.Attempt, a.Outcome, a.StatusCode, a.Error, a.LatencyMS, a.At)
+	return err
+}
+
+func (t *txn) PipelineStatus() (notify.PipelineStats, error) {
+	st := notify.PipelineStats{
+		QueueByState:   map[notify.DeliveryState]int64{},
+		ChannelsByKind: map[notify.ChannelKind][2]int64{},
+	}
+	rows, err := t.tx.Query(`SELECT state, COUNT(*) FROM notify_deliveries GROUP BY state`)
+	if err != nil {
+		return st, err
+	}
+	for rows.Next() {
+		var state string
+		var cnt int64
+		if err := rows.Scan(&state, &cnt); err != nil {
+			rows.Close()
+			return st, err
+		}
+		ds := notify.DeliveryState(state)
+		st.QueueByState[ds] = cnt
+		if ds == notify.DeliveryDead {
+			st.DeadCount = cnt
+		}
+	}
+	rows.Close()
+
+	if err := t.tx.QueryRow(`SELECT COUNT(*) FROM notify_signals WHERE state='firing'`).Scan(&st.ActiveSignals); err != nil {
+		return st, err
+	}
+
+	crows, err := t.tx.Query(`SELECT kind, COUNT(*), COALESCE(SUM(CASE WHEN enabled=1 THEN 1 ELSE 0 END),0) FROM notify_channels GROUP BY kind`)
+	if err != nil {
+		return st, err
+	}
+	defer crows.Close()
+	for crows.Next() {
+		var kind string
+		var total, enabled int64
+		if err := crows.Scan(&kind, &total, &enabled); err != nil {
+			return st, err
+		}
+		st.ChannelsByKind[notify.ChannelKind(kind)] = [2]int64{total, enabled}
+	}
+	return st, crows.Err()
 }

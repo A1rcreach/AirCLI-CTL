@@ -313,7 +313,8 @@ func TestOfflineAndThresholdAlerts(t *testing.T) {
 	h.Clock = clk
 	h.AlertPolicy.ForSec = 0
 	var topics []string
-	h.Alert = func(_ context.Context, _, topic, _, _ string, _ map[string]any) {
+	h.Alert = func(_ context.Context, ev AlertEvent) {
+		topic := ev.Topic
 		topics = append(topics, topic)
 	}
 

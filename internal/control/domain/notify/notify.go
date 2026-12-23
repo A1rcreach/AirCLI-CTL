@@ -15,9 +15,10 @@ import (
 type Severity string
 
 const (
-	Info  Severity = "info"
-	Warn  Severity = "warning"
-	Error Severity = "error"
+	Info     Severity = "info"
+	Warn     Severity = "warning"
+	Error    Severity = "error"
+	Critical Severity = "critical"
 )
 
 // AudienceKind names who a notification is for.
@@ -116,8 +117,8 @@ func (d Draft) Validate() error {
 	switch {
 	case d.Topic == "" || len(d.Topic) > 64 || strings.ContainsFunc(d.Topic, unicode.IsSpace):
 		return errors.New("notification topic must be a short word")
-	case d.Severity != Info && d.Severity != Warn && d.Severity != Error:
-		return fmt.Errorf("notification severity %q is not info|warning|error", d.Severity)
+	case d.Severity != Info && d.Severity != Warn && d.Severity != Error && d.Severity != Critical:
+		return fmt.Errorf("notification severity %q is not info|warning|error|critical", d.Severity)
 	}
 	if err := d.Title.check("title", true); err != nil {
 		return err

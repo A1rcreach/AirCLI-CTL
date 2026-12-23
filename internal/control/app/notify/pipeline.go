@@ -1,0 +1,251 @@
+package notify
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/resilience"
+)
+
+var deliveryBackoff = resilience.BackoffConfig{
+	Base:           10 * time.Second,
+	Max:            15 * time.Minute,
+	JitterFraction: 0.25,
+}
+
+// ProcessDeliveries claims and executes due deliveries from the outbox.
+// All secret opening, template/i18n rendering, and outbound network I/O run
+// strictly OUTSIDE Store.Write transactions.
+func (m *Module) ProcessDeliveries(ctx context.Context) error {
+	m.ensureInit()
+	for {
+		now := m.Env.Now().Unix()
+		var due []dn.DeliveryRecord
+		if err := m.Store.Read(ctx, func(tx Repo) error {
+			var err error
+			due, err = tx.ListDueDeliveries(now, deliveryBatch)
+			return err
+		}); err != nil {
+			return err
+		}
+		if len(due) == 0 {
+			return nil
+		}
+		for _, item := range due {
+			if ctx.Err() != nil {
+				return ctx.Err()
+			}
+			if err := m.processOne(ctx, item); err != nil {
+				m.log().Error("delivery step error", "delivery", item.ID, "err", err)
+			}
+		}
+		if len(due) < deliveryBatch {
+			return nil
+		}
+	}
+}
+
+func (m *Module) processOne(ctx context.Context, item dn.DeliveryRecord) error {
+	if _, loaded := m.inflight.LoadOrStore(item.ID, struct{}{}); loaded {
+		return nil
+	}
+	defer m.inflight.Delete(item.ID)
+
+	nowTime := m.Env.Now()
+	now := nowTime.Unix()
+	leaseToken := m.newID()
+	leaseUntil := now + int64(deliveryLease.Seconds())
+
+	// 1. Atomically claim lease inside short write tx; also fetch channel & signal.
+	var claimed bool
+	var ch dn.Channel
+	var chFound bool
+	var sig dn.SignalRecord
+	var sigFound bool
+	if err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
+		var err error
+		claimed, err = tx.ClaimDelivery(item.ID, leaseToken, now, leaseUntil)
+		if err != nil || !claimed {
+			return err
+		}
+		ch, chFound, err = tx.GetChannel(item.ChannelID)
+		if err != nil {
+			return err
+		}
+		sig, sigFound, err = tx.GetSignal(item.SignalID)
+		return err
+	}); err != nil || !claimed {
+		return err
+	}
+
+	// 2. If channel was deleted or disabled, cancel immediately (no infinite retry loop).
+	if !chFound || !ch.Enabled {
+		reason := "channel deleted"
+		if chFound && !ch.Enabled {
+			reason = "channel disabled"
+		}
+		return m.cancelWithLease(ctx, item.ID, leaseToken, reason)
+	}
+	if !sigFound {
+		return m.cancelWithLease(ctx, item.ID, leaseToken, "signal missing")
+	}
+
+	sender := m.Senders[ch.Kind]
+	if sender == nil {
+		return m.cancelWithLease(ctx, item.ID, leaseToken, fmt.Sprintf("no sender for kind %s", ch.Kind))
+	}
+
+	// 3. Circuit breaker & rate limiter checks (do not burn retry attempt when throttled).
+	if !m.breaker.Allow(ch.ID, nowTime) {
+		return m.rescheduleWithLease(ctx, item, leaseToken, now+30, "circuit breaker open")
+	}
+	if !m.sendLimiter.Allow(ch.ID, nowTime) {
+		return m.rescheduleWithLease(ctx, item, leaseToken, now+5, "channel rate limited")
+	}
+
+	// 4. Outside any DB transaction: open secret, render localized text, send via netguard.
+	secretBytes, err := m.openWebhookSecret(ch.ID, ch.SecretSealed)
+	if err != nil {
+		return m.finalizeFailure(ctx, item, ch, leaseToken, 0, true, "", err, 0)
+	}
+	locale := ""
+	if wc, ok := ch.Config.(dn.WebhookConfig); ok {
+		locale = wc.Locale
+	}
+	msg := dn.DeliveryMessage{
+		IdempotencyKey: item.ID,
+		Signal:         sig,
+		TitleRendered:  renderText(locale, sig.Title),
+		BodyRendered:   renderText(locale, sig.Body),
+		Timestamp:      now,
+	}
+
+	start := m.Env.Now()
+	sendRes, sendErr := sender.Send(ctx, ch, secretBytes, msg)
+	latencyMS := m.Env.Now().Sub(start).Milliseconds()
+
+	if sendErr == nil {
+		m.breaker.RecordSuccess(ch.ID)
+		m.recordDeliveryMetric(ch.Kind, "sent")
+		return m.finalizeSuccess(ctx, item, leaseToken, sendRes.StatusCode, latencyMS)
+	}
+
+	var derr *dn.DeliveryError
+	permanent := false
+	statusCode := sendRes.StatusCode
+	retryAfter := sendRes.RetryAfter
+	if errors.As(sendErr, &derr) {
+		permanent = derr.Permanent
+		if derr.StatusCode != 0 {
+			statusCode = derr.StatusCode
+		}
+		if derr.RetryAfter != "" {
+			retryAfter = derr.RetryAfter
+		}
+	}
+	if !permanent {
+		m.breaker.RecordFailure(ch.ID, m.Env.Now())
+	}
+	return m.finalizeFailure(ctx, item, ch, leaseToken, statusCode, permanent, retryAfter, sendErr, latencyMS)
+}
+
+func (m *Module) cancelWithLease(ctx context.Context, id, leaseToken, reason string) error {
+	now := m.Env.Now().Unix()
+	return m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
+		_, err := tx.CancelDelivery(id, leaseToken, reason, now)
+		return err
+	})
+}
+
+func (m *Module) rescheduleWithLease(ctx context.Context, item dn.DeliveryRecord, leaseToken string, nextAt int64, reason string) error {
+	now := m.Env.Now().Unix()
+	return m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
+		_, err := tx.CompleteDelivery(item.ID, leaseToken, dn.DeliveryQueued, reason, nextAt, item.Attempt, now)
+		return err
+	})
+}
+
+func (m *Module) finalizeSuccess(ctx context.Context, item dn.DeliveryRecord, leaseToken string, statusCode int, latencyMS int64) error {
+	now := m.Env.Now().Unix()
+	attempt := item.Attempt + 1
+	return m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
+		ok, err := tx.CompleteDelivery(item.ID, leaseToken, dn.DeliverySent, "", 0, attempt, now)
+		if err != nil || !ok {
+			return err
+		}
+		if err := tx.MarkGroupSent(item.GroupKey, now); err != nil {
+			return err
+		}
+		return tx.RecordAttempt(dn.DeliveryAttempt{
+			ID:         m.newID(),
+			DeliveryID: item.ID,
+			Attempt:    attempt,
+			Outcome:    "sent",
+			StatusCode: statusCode,
+			LatencyMS:  latencyMS,
+			At:         now,
+		})
+	})
+}
+
+func (m *Module) finalizeFailure(ctx context.Context, item dn.DeliveryRecord, ch dn.Channel, leaseToken string, statusCode int, permanent bool, retryAfter string, sendErr error, latencyMS int64) error {
+	nowTime := m.Env.Now()
+	now := nowTime.Unix()
+	attempt := item.Attempt + 1
+	safeMsg := dn.SafeError(sendErr.Error())
+
+	nextState := dn.DeliveryFailed
+	var nextAt int64
+	if permanent || attempt >= maxDeliveryAttempts {
+		nextState = dn.DeliveryDead
+		m.recordDeliveryMetric(ch.Kind, "dead")
+	} else {
+		m.recordDeliveryMetric(ch.Kind, "failed")
+		delay, ok := resilience.ParseRetryAfter(retryAfter, nowTime, 15*time.Minute)
+		if !ok {
+			sample := float64(m.jitterSeq.Add(1)%100) / 100.0
+			delay = deliveryBackoff.Delay(attempt-1, sample)
+		}
+		nextAt = now + max(int64(delay.Seconds()), 1)
+	}
+
+	var completed bool
+	if err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
+		var err error
+		completed, err = tx.CompleteDelivery(item.ID, leaseToken, nextState, safeMsg, nextAt, attempt, now)
+		if err != nil || !completed {
+			return err
+		}
+		return tx.RecordAttempt(dn.DeliveryAttempt{
+			ID:         m.newID(),
+			DeliveryID: item.ID,
+			Attempt:    attempt,
+			Outcome:    string(nextState),
+			StatusCode: statusCode,
+			Error:      safeMsg,
+			LatencyMS:  latencyMS,
+			At:         now,
+		})
+	}); err != nil || !completed {
+		return err
+	}
+
+	if nextState == dn.DeliveryDead {
+		// Anti-loop signal: notify.delivery.dead writes to inbox ONLY.
+		_ = m.Emit(ctx, dn.AlertSignal{
+			Origin:    dn.OriginSystem,
+			Topic:     "notify.delivery.dead",
+			Severity:  dn.Error,
+			State:     dn.StateFiring,
+			Subject:   ch.Name,
+			DedupeKey: "notify.delivery.dead:" + ch.ID,
+			Title:     dn.T("notify.delivery.dead.title", "channel", ch.Name),
+			Body:      dn.T("notify.delivery.dead.body", "channel", ch.Name, "error", safeMsg),
+			Audience:  dn.Audience{Kind: dn.Admins},
+		})
+	}
+	return nil
+}

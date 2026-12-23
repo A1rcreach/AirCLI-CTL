@@ -8,6 +8,7 @@ import (
 	"sort"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/backup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/notify"
 )
 
@@ -21,10 +22,15 @@ type NotifyMetricsSource interface {
 	NotifyMetrics(ctx context.Context) notify.MetricsSnapshot
 }
 
+// BackupMetricsSource provides bounded-cardinality backup scheduler metrics.
+type BackupMetricsSource interface {
+	BackupMetrics(ctx context.Context) backup.MetricsSnapshot
+}
+
 // NewMetricsHandler returns an HTTP handler serving OpenMetrics /metrics on a
 // dedicated loopback listener. Offline/stale nodes are omitted so Prometheus
 // does not scrape frozen gauges; nil metrics are skipped rather than exported as 0.
-func NewMetricsHandler(src MetricsSource, notifySrc NotifyMetricsSource) http.Handler {
+func NewMetricsHandler(src MetricsSource, notifySrc NotifyMetricsSource, backupSrc BackupMetricsSource) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
@@ -34,6 +40,9 @@ func NewMetricsHandler(src MetricsSource, notifySrc NotifyMetricsSource) http.Ha
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		if notifySrc != nil {
 			writeNotifyMetrics(w, notifySrc.NotifyMetrics(r.Context()))
+		}
+		if backupSrc != nil {
+			writeBackupMetrics(w, backupSrc.BackupMetrics(r.Context()))
 		}
 		if src == nil {
 			return
@@ -209,4 +218,38 @@ func writeNotifyMetrics(w http.ResponseWriter, snap notify.MetricsSnapshot) {
 	fmt.Fprintln(w, "# HELP airctl_notify_spoke_overflow_nodes Number of enrolled Spoke nodes currently reporting notification outbox overflow.")
 	fmt.Fprintln(w, "# TYPE airctl_notify_spoke_overflow_nodes gauge")
 	fmt.Fprintf(w, "airctl_notify_spoke_overflow_nodes %d\n", snap.SpokeOverflowNodes)
+}
+
+func writeBackupMetrics(w http.ResponseWriter, snap backup.MetricsSnapshot) {
+	fmt.Fprintln(w, "# HELP aircreach_backup_activation Whether the backup scheduler is active (1) or dormant (0).")
+	fmt.Fprintln(w, "# TYPE aircreach_backup_activation gauge")
+	if !snap.Active {
+		fmt.Fprintln(w, "aircreach_backup_activation 0")
+		return
+	}
+	fmt.Fprintln(w, "aircreach_backup_activation 1")
+	fmt.Fprintln(w, "# HELP aircreach_backup_enabled_policies Number of enabled backup policies on enabled targets.")
+	fmt.Fprintln(w, "# TYPE aircreach_backup_enabled_policies gauge")
+	fmt.Fprintf(w, "aircreach_backup_enabled_policies %d\n", snap.EnabledPolicies)
+	fmt.Fprintln(w, "# HELP aircreach_backup_inflight_runs Current number of inflight backup or verify runs.")
+	fmt.Fprintln(w, "# TYPE aircreach_backup_inflight_runs gauge")
+	fmt.Fprintf(w, "aircreach_backup_inflight_runs %d\n", snap.InflightRuns)
+	fmt.Fprintln(w, "# HELP aircreach_backup_snapshots_total Current number of alive backup snapshots.")
+	fmt.Fprintln(w, "# TYPE aircreach_backup_snapshots_total gauge")
+	fmt.Fprintf(w, "aircreach_backup_snapshots_total %d\n", snap.SnapshotsTotal)
+	fmt.Fprintln(w, "# HELP aircreach_backup_verified_snapshots_total Current number of verified backup snapshots.")
+	fmt.Fprintln(w, "# TYPE aircreach_backup_verified_snapshots_total gauge")
+	fmt.Fprintf(w, "aircreach_backup_verified_snapshots_total %d\n", snap.VerifiedSnapshots)
+	fmt.Fprintln(w, "# HELP aircreach_backup_failed_verify_snapshots_total Current number of snapshots in verify_failed state.")
+	fmt.Fprintln(w, "# TYPE aircreach_backup_failed_verify_snapshots_total gauge")
+	fmt.Fprintf(w, "aircreach_backup_failed_verify_snapshots_total %d\n", snap.FailedVerifySnapshots)
+	fmt.Fprintln(w, "# HELP aircreach_backup_consecutive_failures_max Maximum consecutive failures across enabled policies.")
+	fmt.Fprintln(w, "# TYPE aircreach_backup_consecutive_failures_max gauge")
+	fmt.Fprintf(w, "aircreach_backup_consecutive_failures_max %d\n", snap.ConsecutiveFailuresMax)
+	fmt.Fprintln(w, "# HELP aircreach_backup_retention_blocked_total Cumulative snapshots whose retention delete was blocked by object lock.")
+	fmt.Fprintln(w, "# TYPE aircreach_backup_retention_blocked_total counter")
+	fmt.Fprintf(w, "aircreach_backup_retention_blocked_total %d\n", snap.RetentionBlockedTotal)
+	fmt.Fprintln(w, "# HELP aircreach_backup_gc_aborted_total Cumulative expired incomplete uploads aborted by backup GC.")
+	fmt.Fprintln(w, "# TYPE aircreach_backup_gc_aborted_total counter")
+	fmt.Fprintf(w, "aircreach_backup_gc_aborted_total %d\n", snap.GCAbortedTotal)
 }

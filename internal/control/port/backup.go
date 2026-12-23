@@ -379,6 +379,7 @@ type BackupRepo interface {
 	SetBackupPolicyEnabled(id string, enabled bool, nextRunAt, nextVerifyAt *int64, updatedAt int64) error
 	UpdateBackupPolicyAfterRun(id string, lastRunAt int64, nextRunAt *int64, consecutiveFailures int, chainHead string, updatedAt int64) error
 	UpdateBackupPolicySchedule(id string, nextRunAt, nextVerifyAt *int64, updatedAt int64) error
+	UpdateBackupPolicyChainAnchor(id, chainAnchor string, updatedAt int64) error
 	DeleteBackupPolicy(id string) error
 
 	InsertBackupRun(r dbackup.Run) error

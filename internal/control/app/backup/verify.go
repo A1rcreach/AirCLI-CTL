@@ -6,18 +6,25 @@ import (
 	"encoding/hex"
 	"fmt"
 	"io"
+	"time"
 
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
 )
 
 // verifySnapshotIntegrity performs Hub-side ciphertext integrity verification
 // without any Recovery private key: existence, Content-Length, ACBK header
-// validity, full-object ciphertext SHA-256, and manifest digest consistency.
+// validity, full-object ciphertext SHA-256, manifest digest consistency, and
+// manifest hash-chain continuity (including tombstones back to chain_anchor).
 func (m *Module) verifySnapshotIntegrity(ctx context.Context, snapshotID string) (dbackup.Snapshot, error) {
-	var snap dbackup.Snapshot
-	var tg dbackup.Target
+	var (
+		snap     dbackup.Snapshot
+		pol      dbackup.Policy
+		tg       dbackup.Target
+		allSnaps []dbackup.Snapshot
+	)
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
 		var ok bool
 		var err error
@@ -28,6 +35,13 @@ func (m *Module) verifySnapshotIntegrity(ctx context.Context, snapshotID string)
 		if !ok || snap.DeletedAt != nil {
 			return fault.New(fault.NotFound, "backup snapshot %q not found", snapshotID)
 		}
+		pol, ok, err = r.GetBackupPolicy(snap.PolicyID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fault.New(fault.NotFound, "backup policy %q not found", snap.PolicyID)
+		}
 		tg, ok, err = r.GetBackupTarget(snap.TargetID)
 		if err != nil {
 			return err
@@ -35,76 +49,317 @@ func (m *Module) verifySnapshotIntegrity(ctx context.Context, snapshotID string)
 		if !ok {
 			return fault.New(fault.NotFound, "backup target %q not found", snap.TargetID)
 		}
-		return nil
+		allSnaps, err = r.ListBackupSnapshots(snap.PolicyID, true)
+		return err
 	}); err != nil {
 		return dbackup.Snapshot{}, err
 	}
 
 	store, err := m.openTargetStore(ctx, tg)
 	if err != nil {
-		return m.recordVerifyOutcome(ctx, snap, dbackup.VerifyFailed, err)
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, err)
 	}
 
 	// 1. Object exists and Content-Length == ciphertext_bytes.
 	headMeta, found, err := store.Head(ctx, snap.ObjectKey)
 	if err != nil || !found {
-		return m.recordVerifyOutcome(ctx, snap, dbackup.VerifyFailed, fmt.Errorf("snapshot object missing: %v", err))
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, fmt.Errorf("snapshot object missing: %v", err))
 	}
 	if headMeta.Size != snap.CiphertextBytes {
-		return m.recordVerifyOutcome(ctx, snap, dbackup.VerifyFailed, fmt.Errorf("size mismatch: got %d want %d", headMeta.Size, snap.CiphertextBytes))
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, fmt.Errorf("size mismatch: got %d want %d", headMeta.Size, snap.CiphertextBytes))
 	}
 
-	// 2. Full stream download: validate header + compute ciphertext SHA-256.
+	// 2. Full stream download: validate header + AEAD stream frame boundaries + ciphertext SHA-256.
 	rc, _, err := store.GetStream(ctx, snap.ObjectKey)
 	if err != nil {
-		return m.recordVerifyOutcome(ctx, snap, dbackup.VerifyFailed, err)
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, err)
 	}
 	hdr, headerSHA, cipherSHA, cipherBytes, verErr := m.Codec.VerifyCiphertextStream(rc)
 	_ = rc.Close()
 	if verErr != nil {
-		return m.recordVerifyOutcome(ctx, snap, dbackup.VerifyFailed, verErr)
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, verErr)
 	}
 	if hdr.SnapshotID != snap.ID || cipherBytes != snap.CiphertextBytes || cipherSHA != snap.CiphertextSHA256 {
-		return m.recordVerifyOutcome(ctx, snap, dbackup.VerifyFailed, fmt.Errorf("ciphertext verification mismatch"))
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, fmt.Errorf("ciphertext verification mismatch"))
 	}
 
 	// 3. Manifest object exists, digest matches manifest_sha256, and fields match.
-	mrc, _, err := store.GetStream(ctx, snap.ManifestKey)
+	manifest, err := m.fetchAndVerifyManifest(ctx, store, snap.ManifestKey, snap.ManifestSHA256)
 	if err != nil {
-		return m.recordVerifyOutcome(ctx, snap, dbackup.VerifyFailed, err)
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, err)
+	}
+	if manifest.HeaderSHA256 != headerSHA || manifest.CiphertextSHA256 != snap.CiphertextSHA256 || manifest.PrevManifestSHA256 != snap.PrevManifestSHA256 {
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, fmt.Errorf("manifest fields mismatch"))
+	}
+
+	// 4. Verify manifest hash-chain continuity (including tombstones) back to chain_anchor_sha256 or Genesis.
+	if err := m.verifyManifestChain(ctx, store, pol, manifest.PrevManifestSHA256, allSnaps); err != nil {
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyFailed, err)
+	}
+
+	return m.recordVerifyOutcome(ctx, pol, tg, snap, allSnaps, dbackup.VerifyIntegrity, nil)
+}
+
+func (m *Module) fetchAndVerifyManifest(ctx context.Context, store port.BlobStore, key, expectedSHA string) (port.ACBKManifest, error) {
+	mrc, _, err := store.GetStream(ctx, key)
+	if err != nil {
+		return port.ACBKManifest{}, fmt.Errorf("fetch manifest %s: %w", key, err)
 	}
 	mraw, err := io.ReadAll(io.LimitReader(mrc, 128*1024))
 	_ = mrc.Close()
 	if err != nil {
-		return m.recordVerifyOutcome(ctx, snap, dbackup.VerifyFailed, err)
+		return port.ACBKManifest{}, fmt.Errorf("read manifest %s: %w", key, err)
 	}
 	sum := sha256.Sum256(mraw)
-	if hex.EncodeToString(sum[:]) != snap.ManifestSHA256 {
-		return m.recordVerifyOutcome(ctx, snap, dbackup.VerifyFailed, fmt.Errorf("manifest sha256 mismatch"))
+	if hex.EncodeToString(sum[:]) != expectedSHA {
+		return port.ACBKManifest{}, fmt.Errorf("manifest sha256 mismatch for %s", key)
 	}
 	manifest, err := m.Codec.UnmarshalManifest(mraw)
 	if err != nil {
-		return m.recordVerifyOutcome(ctx, snap, dbackup.VerifyFailed, err)
+		return port.ACBKManifest{}, fmt.Errorf("unmarshal manifest %s: %w", key, err)
 	}
-	if manifest.HeaderSHA256 != headerSHA || manifest.CiphertextSHA256 != snap.CiphertextSHA256 || manifest.PrevManifestSHA256 != snap.PrevManifestSHA256 {
-		return m.recordVerifyOutcome(ctx, snap, dbackup.VerifyFailed, fmt.Errorf("manifest fields mismatch"))
-	}
-
-	return m.recordVerifyOutcome(ctx, snap, dbackup.VerifyIntegrity, nil)
+	return manifest, nil
 }
 
-func (m *Module) recordVerifyOutcome(ctx context.Context, snap dbackup.Snapshot, next dbackup.VerifyState, cause error) (dbackup.Snapshot, error) {
+func (m *Module) verifyManifestChain(ctx context.Context, store port.BlobStore, pol dbackup.Policy, startPrev string, allSnaps []dbackup.Snapshot) error {
+	stopAnchor := pol.ChainAnchorSHA256
+	if stopAnchor == "" {
+		stopAnchor = hashchain.Genesis
+	}
+	byManifest := make(map[string]dbackup.Snapshot, len(allSnaps))
+	for _, s := range allSnaps {
+		byManifest[s.ManifestSHA256] = s
+	}
+
+	visited := map[string]bool{}
+	cur := startPrev
+	for cur != "" && cur != hashchain.Genesis && cur != stopAnchor {
+		if visited[cur] {
+			return fmt.Errorf("manifest chain cycle detected at %s", cur)
+		}
+		visited[cur] = true
+		pred, ok := byManifest[cur]
+		if !ok {
+			return fmt.Errorf("manifest chain broken: missing predecessor %s (suspected external deletion)", cur)
+		}
+		if pred.DeletedAt == nil {
+			pm, err := m.fetchAndVerifyManifest(ctx, store, pred.ManifestKey, pred.ManifestSHA256)
+			if err != nil {
+				return fmt.Errorf("manifest chain broken at snapshot %s: %w", pred.ID, err)
+			}
+			if pm.PrevManifestSHA256 != pred.PrevManifestSHA256 {
+				return fmt.Errorf("manifest chain prev mismatch at snapshot %s", pred.ID)
+			}
+			cur = pm.PrevManifestSHA256
+			continue
+		}
+		if pred.TombstoneKey == nil || *pred.TombstoneKey == "" {
+			return fmt.Errorf("manifest chain broken: deleted snapshot %s missing tombstone key", pred.ID)
+		}
+		trc, _, err := store.GetStream(ctx, *pred.TombstoneKey)
+		if err != nil {
+			return fmt.Errorf("manifest chain broken: tombstone %s missing: %w", *pred.TombstoneKey, err)
+		}
+		traw, err := io.ReadAll(io.LimitReader(trc, 64*1024))
+		_ = trc.Close()
+		if err != nil {
+			return fmt.Errorf("manifest chain broken: read tombstone %s: %w", *pred.TombstoneKey, err)
+		}
+		tomb, err := m.Codec.UnmarshalTombstone(traw)
+		if err != nil {
+			return fmt.Errorf("manifest chain broken: invalid tombstone %s: %w", *pred.TombstoneKey, err)
+		}
+		if tomb.SnapshotID != pred.ID || tomb.ManifestSHA256 != pred.ManifestSHA256 || tomb.PrevManifestSHA256 != pred.PrevManifestSHA256 {
+			return fmt.Errorf("manifest chain broken: tombstone %s digest mismatch", *pred.TombstoneKey)
+		}
+		cur = tomb.PrevManifestSHA256
+	}
+	return nil
+}
+
+func computeNewChainAnchor(allSnaps []dbackup.Snapshot) string {
+	var oldest *dbackup.Snapshot
+	for i := range allSnaps {
+		s := &allSnaps[i]
+		if s.DeletedAt != nil {
+			continue
+		}
+		if oldest == nil || s.CreatedAt < oldest.CreatedAt {
+			oldest = s
+		}
+	}
+	if oldest == nil {
+		return ""
+	}
+	return oldest.PrevManifestSHA256
+}
+
+func (m *Module) recordVerifyOutcome(ctx context.Context, pol dbackup.Policy, tg dbackup.Target, snap dbackup.Snapshot, allSnaps []dbackup.Snapshot, next dbackup.VerifyState, cause error) (dbackup.Snapshot, error) {
 	now := m.Clock.Now().Unix()
 	// Keep verified_restore if already at verified_restore and integrity still passes.
 	if snap.VerifyState == dbackup.VerifyRestore && next == dbackup.VerifyIntegrity {
 		next = dbackup.VerifyRestore
 	}
+	if err := dbackup.TransitionVerify(snap.VerifyState, next); err != nil {
+		return dbackup.Snapshot{}, err
+	}
+	newAnchor := ""
+	if next == dbackup.VerifyIntegrity || next == dbackup.VerifyRestore {
+		newAnchor = computeNewChainAnchor(allSnaps)
+	}
 	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
-		return r.UpdateBackupSnapshotVerify(snap.ID, next, now)
+		if err := r.UpdateBackupSnapshotVerify(snap.ID, next, now); err != nil {
+			return err
+		}
+		if newAnchor != "" && newAnchor != pol.ChainAnchorSHA256 {
+			return r.UpdateBackupPolicyChainAnchor(pol.ID, newAnchor, now)
+		}
+		return nil
 	}); err != nil {
 		return dbackup.Snapshot{}, err
 	}
 	snap.VerifyState = next
 	snap.VerifiedAt = &now
+
+	if next == dbackup.VerifyFailed {
+		m.emitVerifyFailed(ctx, pol, tg, snap.ID, cause)
+		m.recordAudit(ctx, "backup-verifier", "system", "backup.snapshot.verify", snap.ID, "error", "verify_failed",
+			formatAuditDetail("policy=%s err=%v", pol.ID, cause))
+	} else {
+		m.resolveVerifyFailed(ctx, pol.ID)
+		m.recordAudit(ctx, "backup-verifier", "system", "backup.snapshot.verify", snap.ID, "ok", "",
+			formatAuditDetail("policy=%s state=%s anchor=%s", pol.ID, next, newAnchor))
+	}
 	return snap, cause
+}
+
+// startPolicyVerifyAsync launches a scheduled background ciphertext integrity
+// verification run for the latest alive snapshot of policy p.
+func (m *Module) startPolicyVerifyAsync(ctx context.Context, p dbackup.Policy, tg dbackup.Target, scheduledFor *int64) (dbackup.Run, error) {
+	now := m.Clock.Now()
+	nowUnix := now.Unix()
+	runID := m.IDs.New()
+	leaseTok := m.IDs.Token()
+	pid := p.ID
+	run := dbackup.Run{
+		ID:           runID,
+		PolicyID:     &pid,
+		PolicyName:   p.Name,
+		NodeID:       p.NodeID,
+		TriggerKind:  dbackup.TriggerVerify,
+		ScheduledFor: scheduledFor,
+		State:        dbackup.RunPending,
+		LeaseToken:   leaseTok,
+		CreatedAt:    nowUnix,
+	}
+
+	nextState, err := dbackup.TransitionRun(run.State, dbackup.EventStart)
+	if err != nil {
+		return dbackup.Run{}, err
+	}
+	run.State = nextState
+	run.StartedAt = &nowUnix
+
+	var acquired bool
+	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
+		if err := r.InsertBackupRun(run); err != nil {
+			return err
+		}
+		ok, err := r.AcquireBackupLease(dbackup.Lease{
+			PolicyID:    p.ID,
+			RunID:       run.ID,
+			LeaseToken:  leaseTok,
+			LeasedUntil: now.Add(leaseDuration).Unix(),
+		})
+		if err != nil {
+			return err
+		}
+		acquired = ok
+		if !ok {
+			fin := nowUnix
+			_, _ = r.UpdateBackupRunState(run.ID, leaseTok, dbackup.RunCancelled, run.StartedAt, &fin, 0, "conflict", "another run holds policy lease")
+		}
+		return nil
+	}); err != nil {
+		return dbackup.Run{}, err
+	}
+	if !acquired {
+		return dbackup.Run{}, fault.New(fault.Conflict, "backup policy %q already has a running job", p.Name)
+	}
+
+	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	if !m.trackInflightStart(run.ID, cancel) {
+		cancel()
+		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+			return r.ReleaseBackupLease(p.ID, leaseTok)
+		})
+		return dbackup.Run{}, fault.New(fault.Conflict, "backup module is shutting down")
+	}
+
+	go func() {
+		defer m.trackInflightEnd(run.ID)
+		defer cancel()
+		m.executePolicyVerify(runCtx, p, tg, run)
+	}()
+	return run, nil
+}
+
+func (m *Module) executePolicyVerify(ctx context.Context, p dbackup.Policy, tg dbackup.Target, run dbackup.Run) {
+	renewDone := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(leaseRenewEvery)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-renewDone:
+				return
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+					_, err := r.RenewBackupLease(p.ID, run.LeaseToken, m.Clock.Now().Add(leaseDuration).Unix())
+					return err
+				})
+			}
+		}
+	}()
+	defer close(renewDone)
+
+	finish := func(ev dbackup.RunEvent, errCode, errDetail string) {
+		nextState, err := dbackup.TransitionRun(dbackup.RunRunning, ev)
+		if err != nil {
+			nextState = dbackup.RunFailed
+		}
+		fin := m.Clock.Now().Unix()
+		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+			_, _ = r.UpdateBackupRunState(run.ID, run.LeaseToken, nextState, run.StartedAt, &fin, 0, errCode, errDetail)
+			return r.ReleaseBackupLease(p.ID, run.LeaseToken)
+		})
+	}
+
+	var snaps []dbackup.Snapshot
+	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
+		var err error
+		snaps, err = r.ListBackupSnapshots(p.ID, false)
+		return err
+	}); err != nil {
+		finish(dbackup.EventFail, "verify_read_failed", err.Error())
+		return
+	}
+	if len(snaps) == 0 {
+		finish(dbackup.EventSucceed, "", "")
+		return
+	}
+
+	// ListBackupSnapshots orders by created_at DESC; index 0 is the latest alive snapshot.
+	latest := snaps[0]
+	if _, err := m.verifySnapshotIntegrity(ctx, latest.ID); err != nil {
+		if ctx.Err() != nil {
+			finish(dbackup.EventCancel, "cancelled", ctx.Err().Error())
+			return
+		}
+		finish(dbackup.EventFail, "verify_failed", err.Error())
+		return
+	}
+	finish(dbackup.EventSucceed, "", "")
 }

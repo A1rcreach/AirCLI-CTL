@@ -250,6 +250,7 @@ type Policy struct {
 	LastRunAt             *int64
 	ConsecutiveFailures   int
 	ChainHeadSHA256       string
+	ChainAnchorSHA256     string
 	CreatedBy             string
 	CreatedAt             int64
 	UpdatedAt             int64

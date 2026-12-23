@@ -213,6 +213,16 @@ const (
 	// TopicMonitorFinding is the prefix of a monitor finding's topic:
 	// monitor.<finding kind>.
 	TopicMonitorFinding = "monitor."
+
+	// Backup lifecycle notification topics.
+	TopicBackupRunFailed            = "backup.run.failed"
+	TopicBackupRunConsecutiveFailed = "backup.run.consecutive_failed"
+	TopicBackupVerifyFailed         = "backup.verify.failed"
+	TopicBackupMisfireSkipped       = "backup.misfire.skipped"
+	TopicBackupTargetUnreachable    = "backup.target.unreachable"
+	TopicBackupRestoreDrillOverdue  = "backup.restore_drill.overdue"
+	TopicBackupRetentionBlocked     = "backup.retention.blocked"
+	TopicBackupGCFailed             = "backup.gc.failed"
 )
 
 // NotifyDraft is the wire form of a notification the host agent hands to the

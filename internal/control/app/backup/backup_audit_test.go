@@ -175,6 +175,14 @@ func (f *fakeRepo) UpdateBackupPolicyAfterRun(id string, lastRunAt int64, nextRu
 	f.policies[id] = p
 	return nil
 }
+func (f *fakeRepo) UpdateBackupPolicyChainAnchor(id, chainAnchor string, updatedAt int64) error {
+	if p, ok := f.policies[id]; ok {
+		p.ChainAnchorSHA256 = chainAnchor
+		p.UpdatedAt = updatedAt
+		f.policies[id] = p
+	}
+	return nil
+}
 func (f *fakeRepo) UpdateBackupPolicySchedule(id string, nextRunAt, nextVerifyAt *int64, updatedAt int64) error {
 	p := f.policies[id]
 	p.NextRunAt, p.NextVerifyAt, p.UpdatedAt = nextRunAt, nextVerifyAt, updatedAt
@@ -290,7 +298,12 @@ func (f *fakeRepo) ListBackupSnapshots(policyID string, includeDeleted bool) ([]
 	}
 	return out, nil
 }
-func (f *fakeRepo) UpdateBackupSnapshotVerify(_ string, _ dbackup.VerifyState, _ int64) error {
+func (f *fakeRepo) UpdateBackupSnapshotVerify(id string, state dbackup.VerifyState, verifiedAt int64) error {
+	if s, ok := f.snapshots[id]; ok {
+		s.VerifyState = state
+		s.VerifiedAt = &verifiedAt
+		f.snapshots[id] = s
+	}
 	return nil
 }
 func (f *fakeRepo) SetBackupSnapshotPinned(_ string, _ bool) error { return nil }

@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -52,21 +53,26 @@ type Module struct {
 	Relay       port.NodeStreamRelay
 	HostStream  port.HostBackupStreamer
 	LocalNodeID func() string
+	Notifier    module.Notifier
+	Audit       Auditor
 
-	mu           sync.Mutex
-	stopped      bool
-	lcState      lifecycleState
-	enabledCount int
-	inflight     int
-	loopRunning  bool
-	baseCtx      context.Context
-	baseCancel   context.CancelFunc
-	wakeCh       chan struct{}
-	loopDone     chan struct{}
-	inflightWG   sync.WaitGroup
-	runCancels   map[string]context.CancelFunc
-	pendingKeys  map[string]pendingRecoveryKey
-	spokeWork    map[string]*spokeWorkEntry
+	mu                    sync.Mutex
+	lastGCAt              time.Time
+	retentionBlockedTotal atomic.Int64
+	gcAbortedTotal        atomic.Int64
+	stopped               bool
+	lcState               lifecycleState
+	enabledCount          int
+	inflight              int
+	loopRunning           bool
+	baseCtx               context.Context
+	baseCancel            context.CancelFunc
+	wakeCh                chan struct{}
+	loopDone              chan struct{}
+	inflightWG            sync.WaitGroup
+	runCancels            map[string]context.CancelFunc
+	pendingKeys           map[string]pendingRecoveryKey
+	spokeWork             map[string]*spokeWorkEntry
 }
 
 var _ module.Module = (*Module)(nil)
@@ -195,9 +201,17 @@ func (m *Module) status(c *module.Call) (any, error) {
 				break
 			}
 		}
+		drillOverdue := false
+		nowUnix := m.Clock.Now().Unix()
+		for _, p := range policies {
+			if p.Enabled && isPolicyDrillOverdue(p, snaps, nowUnix) {
+				drillOverdue = true
+				break
+			}
+		}
 		if degraded {
 			h = string(dbackup.HealthDegraded)
-		} else if len(snaps) > 0 && verified == 0 {
+		} else if (len(snaps) > 0 && verified == 0) || drillOverdue {
 			h = string(dbackup.HealthUnverified)
 		}
 		health = &h
@@ -327,6 +341,10 @@ func (m *Module) targetCreate(c *module.Call) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if tg.NetworkScope == dbackup.NetworkPrivateAllowed {
+		m.recordAudit(ctx, c.Caller.User, "api", "backup.target.private_allowed", tg.ID, "ok", "",
+			formatAuditDetail("target=%s kind=%s network_scope=private_allowed", tg.Name, tg.Kind))
+	}
 	m.reconcileActivation(ctx)
 	return targetToAPI(tg), nil
 }
@@ -444,6 +462,10 @@ func (m *Module) targetUpdate(c *module.Call) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
+	if updated.NetworkScope == dbackup.NetworkPrivateAllowed {
+		m.recordAudit(ctx, c.Caller.User, "api", "backup.target.private_allowed", updated.ID, "ok", "",
+			formatAuditDetail("target=%s kind=%s network_scope=private_allowed", updated.Name, updated.Kind))
+	}
 	m.reconcileActivation(ctx)
 	return targetToAPI(updated), nil
 }
@@ -485,6 +507,7 @@ func (m *Module) targetProbe(c *module.Call) (any, error) {
 		_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
 			return r.UpdateBackupTargetProbe(tg.ID, dbackup.ProbeFailed, err.Error(), now)
 		})
+		m.emitTargetUnreachable(ctx, tg, tg.Enabled && m.Activation() == dbackup.ActivationActive, err.Error())
 		return api.BackupTargetProbeResult{
 			TargetID:   tg.ID,
 			Reachable:  false,
@@ -505,6 +528,11 @@ func (m *Module) targetProbe(c *module.Call) (any, error) {
 	_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
 		return r.UpdateBackupTargetProbe(tg.ID, state, detail, now)
 	})
+	if state == dbackup.ProbeFailed {
+		m.emitTargetUnreachable(ctx, tg, tg.Enabled && m.Activation() == dbackup.ActivationActive, detail)
+	} else {
+		m.resolveTargetUnreachable(ctx, tg.ID)
+	}
 	return api.BackupTargetProbeResult{
 		TargetID:                   tg.ID,
 		Reachable:                  rep.Reachable,
@@ -831,6 +859,13 @@ func (m *Module) policyCreate(c *module.Call) (any, error) {
 				return err
 			}
 			pol.NextRunAt = &nxt
+			if pol.VerifyScheduleExpr != nil && strings.TrimSpace(*pol.VerifyScheduleExpr) != "" {
+				nv, err := computeNext(*pol.VerifyScheduleExpr, pol.Timezone, now)
+				if err != nil {
+					return err
+				}
+				pol.NextVerifyAt = &nv
+			}
 		}
 		return r.InsertBackupPolicy(pol)
 	}); err != nil {
@@ -859,6 +894,7 @@ func (m *Module) policyUpdate(c *module.Call) (any, error) {
 		}
 		if cur.TargetID != p.TargetID {
 			cur.ChainHeadSHA256 = ""
+			cur.ChainAnchorSHA256 = ""
 		}
 		cur.Name = strings.TrimSpace(p.Name)
 		cur.SourceSpecJSON = string(p.SourceSpec)
@@ -907,6 +943,15 @@ func (m *Module) policyUpdate(c *module.Call) (any, error) {
 				return err
 			}
 			cur.NextRunAt = &nxt
+			if cur.VerifyScheduleExpr != nil && strings.TrimSpace(*cur.VerifyScheduleExpr) != "" {
+				nv, err := computeNext(*cur.VerifyScheduleExpr, cur.Timezone, now)
+				if err != nil {
+					return err
+				}
+				cur.NextVerifyAt = &nv
+			} else {
+				cur.NextVerifyAt = nil
+			}
 		} else {
 			cur.NextRunAt = nil
 			cur.NextVerifyAt = nil
@@ -915,6 +960,9 @@ func (m *Module) policyUpdate(c *module.Call) (any, error) {
 		return r.UpdateBackupPolicy(cur)
 	}); err != nil {
 		return nil, err
+	}
+	if !pol.Enabled {
+		m.resolvePolicyAlerts(ctx, pol.ID, pol.TargetID)
 	}
 	m.reconcileActivation(ctx)
 	return policyToAPI(pol), nil
@@ -959,6 +1007,13 @@ func (m *Module) setPolicyEnabled(ctx context.Context, id string, enabled bool) 
 				return err
 			}
 			nextRun = &nxt
+			if cur.VerifyScheduleExpr != nil && strings.TrimSpace(*cur.VerifyScheduleExpr) != "" {
+				nv, err := computeNext(*cur.VerifyScheduleExpr, cur.Timezone, now)
+				if err != nil {
+					return err
+				}
+				nextVerify = &nv
+			}
 		}
 		if err := r.SetBackupPolicyEnabled(id, enabled, nextRun, nextVerify, nowUnix); err != nil {
 			return err
@@ -971,6 +1026,9 @@ func (m *Module) setPolicyEnabled(ctx context.Context, id string, enabled bool) 
 		return nil
 	}); err != nil {
 		return nil, err
+	}
+	if !enabled {
+		m.resolvePolicyAlerts(ctx, pol.ID, pol.TargetID)
 	}
 	m.reconcileActivation(ctx)
 	return policyToAPI(pol), nil
@@ -998,11 +1056,19 @@ func checkEnablePrereqs(r port.BackupRepo, pol dbackup.Policy, tg dbackup.Target
 func (m *Module) policyDelete(c *module.Call) (any, error) {
 	ctx := c.Ctx
 	p := c.Params.(*api.BackupIDParams)
+	var targetID string
+	_ = m.Store.Read(ctx, func(r port.BackupRepo) error {
+		if cur, ok, err := r.GetBackupPolicy(p.ID); err == nil && ok {
+			targetID = cur.TargetID
+		}
+		return nil
+	})
 	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
 		return r.DeleteBackupPolicy(p.ID)
 	}); err != nil {
 		return nil, err
 	}
+	m.resolvePolicyAlerts(ctx, p.ID, targetID)
 	m.reconcileActivation(ctx)
 	return api.OpResult{}, nil
 }
@@ -1284,6 +1350,8 @@ func (m *Module) snapshotDrillReport(c *module.Call) (any, error) {
 	}
 	var snap dbackup.Snapshot
 	now := m.Clock.Now().Unix()
+	var pol dbackup.Policy
+	var tg dbackup.Target
 	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
 		cur, ok, err := r.GetBackupSnapshot(p.ID)
 		if err != nil {
@@ -1295,12 +1363,24 @@ func (m *Module) snapshotDrillReport(c *module.Call) (any, error) {
 		if err := r.UpdateBackupSnapshotVerify(p.ID, next, now); err != nil {
 			return err
 		}
+		pol, _, _ = r.GetBackupPolicy(cur.PolicyID)
+		tg, _, _ = r.GetBackupTarget(cur.TargetID)
 		cur.VerifyState = next
 		cur.VerifiedAt = &now
 		snap = cur
 		return nil
 	}); err != nil {
 		return nil, err
+	}
+	if p.Passed {
+		m.resolveRestoreDrillOverdue(ctx, snap.PolicyID)
+		m.resolveVerifyFailed(ctx, snap.PolicyID)
+		m.recordAudit(ctx, c.Caller.User, "api", "backup.snapshot.drill_report", snap.ID, "ok", "",
+			formatAuditDetail("policy=%s passed=true", snap.PolicyID))
+	} else {
+		m.emitVerifyFailed(ctx, pol, tg, snap.ID, fault.New(fault.Invalid, "restore drill failed: %s", p.Detail))
+		m.recordAudit(ctx, c.Caller.User, "api", "backup.snapshot.drill_report", snap.ID, "error", "drill_failed",
+			formatAuditDetail("policy=%s passed=false detail=%s", snap.PolicyID, p.Detail))
 	}
 	return snapshotToAPI(snap), nil
 }

@@ -204,7 +204,7 @@ func startMetricsServer(ctx context.Context, cfg ctlserver.Config, ctl *ctlwirin
 		return err
 	}
 	mhs := &http.Server{
-		Handler:           ctlserver.NewMetricsHandler(ctl.Telemetry, ctl.Notify),
+		Handler:           ctlserver.NewMetricsHandler(ctl.Telemetry, ctl.Notify, ctl.Backup),
 		ReadHeaderTimeout: 5 * time.Second,
 		MaxHeaderBytes:    16 << 10,
 	}

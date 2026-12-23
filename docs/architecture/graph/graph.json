@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 21,
-      "loc": 12381
+      "loc": 12391
     },
     {
       "level": 1,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 28,
-      "loc": 11077
+      "loc": 11078
     },
     {
       "level": 2,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 3629
+      "loc": 3633
     },
     {
       "level": 3,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 59,
-      "loc": 30984
+      "loc": 31037
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 48661
+      "loc": 49789
     },
     {
       "level": 5,
@@ -106,7 +106,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 9244
+      "loc": 9287
     },
     {
       "level": 7,
@@ -287,7 +287,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 8670,
+      "loc": 8680,
       "testLoc": 399,
       "files": [
         {
@@ -320,7 +320,7 @@
         },
         {
           "name": "events.go",
-          "loc": 245
+          "loc": 255
         },
         {
           "name": "ext.go",
@@ -1600,8 +1600,8 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 6841,
-      "testLoc": 1346,
+      "loc": 6894,
+      "testLoc": 1462,
       "files": [
         {
           "name": "account.go",
@@ -1613,7 +1613,7 @@
         },
         {
           "name": "backup.go",
-          "loc": 794
+          "loc": 800
         },
         {
           "name": "cert.go",
@@ -1657,7 +1657,7 @@
         },
         {
           "name": "notify_policy.go",
-          "loc": 455
+          "loc": 501
         },
         {
           "name": "policy.go",
@@ -1681,7 +1681,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 887
+          "loc": 888
         },
         {
           "name": "sshkey.go",
@@ -1884,32 +1884,40 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package backup implements the declarative backup scheduler, Hub self-backup pipeline, target/policy/snapshot/recovery-key management, and ciphertext integrity verification.",
-      "loc": 3650,
-      "testLoc": 1325,
+      "loc": 4693,
+      "testLoc": 1968,
       "files": [
         {
           "name": "activator.go",
-          "loc": 388
+          "loc": 421
+        },
+        {
+          "name": "gc.go",
+          "loc": 256
         },
         {
           "name": "hub_backup.go",
-          "loc": 552
+          "loc": 575
         },
         {
           "name": "module.go",
-          "loc": 1405
+          "loc": 1485
+        },
+        {
+          "name": "observability.go",
+          "loc": 372
         },
         {
           "name": "spoke_orchestrator.go",
-          "loc": 1195
+          "loc": 1219
         },
         {
           "name": "verify.go",
-          "loc": 110
+          "loc": 365
         }
       ],
-      "imports": 11,
-      "importedBy": 1,
+      "imports": 14,
+      "importedBy": 2,
       "x": 292.7,
       "y": 86.6,
       "z": 372
@@ -2409,8 +2417,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package notify owns the durable notification inbox, alert signal state, grouping, and outbound channel delivery outbox.",
-      "loc": 3432,
-      "testLoc": 550,
+      "loc": 3515,
+      "testLoc": 864,
       "files": [
         {
           "name": "channels.go",
@@ -2434,7 +2442,7 @@
         },
         {
           "name": "pipeline.go",
-          "loc": 352
+          "loc": 435
         },
         {
           "name": "policy.go",
@@ -2857,7 +2865,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 1419,
+      "loc": 1421,
       "testLoc": 215,
       "files": [
         {
@@ -2866,7 +2874,7 @@
         },
         {
           "name": "build.go",
-          "loc": 1106
+          "loc": 1108
         },
         {
           "name": "opmeta.go",
@@ -2930,7 +2938,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 9,
+      "importedBy": 10,
       "x": 204,
       "y": 76,
       "z": 102
@@ -2943,7 +2951,7 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package backup holds the pure domain model, validation rules, run/verify state transitions, and retention evaluation for AirCreach declarative backups.",
-      "loc": 998,
+      "loc": 999,
       "testLoc": 254,
       "files": [
         {
@@ -2956,7 +2964,7 @@
         },
         {
           "name": "types.go",
-          "loc": 325
+          "loc": 326
         },
         {
           "name": "validate.go",
@@ -3210,7 +3218,7 @@
         }
       ],
       "imports": 4,
-      "importedBy": 19,
+      "importedBy": 20,
       "x": 21.3,
       "y": 34.3,
       "z": 102
@@ -3465,7 +3473,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 1900,
+      "loc": 1904,
       "testLoc": 40,
       "files": [
         {
@@ -3478,7 +3486,7 @@
         },
         {
           "name": "backup.go",
-          "loc": 402
+          "loc": 403
         },
         {
           "name": "cert.go",
@@ -3526,7 +3534,7 @@
         },
         {
           "name": "notify.go",
-          "loc": 168
+          "loc": 171
         },
         {
           "name": "pending.go",
@@ -3591,8 +3599,8 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 3497,
-      "testLoc": 1976,
+      "loc": 3540,
+      "testLoc": 2013,
       "files": [
         {
           "name": "channel.go",
@@ -3620,7 +3628,7 @@
         },
         {
           "name": "metrics.go",
-          "loc": 212
+          "loc": 255
         },
         {
           "name": "nodesession.go",
@@ -3647,7 +3655,7 @@
           "loc": 79
         }
       ],
-      "imports": 19,
+      "imports": 20,
       "importedBy": 2,
       "x": 79.4,
       "y": 81.8,
@@ -4967,7 +4975,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 4,
+      "importedBy": 5,
       "x": 22.8,
       "y": 207.2,
       "z": 36
@@ -7614,11 +7622,19 @@
     },
     {
       "from": "internal/control/app/backup",
+      "to": "internal/control/domain/audit"
+    },
+    {
+      "from": "internal/control/app/backup",
       "to": "internal/control/domain/backup"
     },
     {
       "from": "internal/control/app/backup",
       "to": "internal/control/domain/node"
+    },
+    {
+      "from": "internal/control/app/backup",
+      "to": "internal/control/domain/notify"
     },
     {
       "from": "internal/control/app/backup",
@@ -7639,6 +7655,10 @@
     {
       "from": "internal/control/app/backup",
       "to": "internal/primitive/ids"
+    },
+    {
+      "from": "internal/control/app/backup",
+      "to": "internal/primitive/redact"
     },
     {
       "from": "internal/control/app/backup",
@@ -8782,6 +8802,10 @@
     },
     {
       "from": "internal/control/server",
+      "to": "internal/control/app/backup"
+    },
+    {
+      "from": "internal/control/server",
       "to": "internal/control/app/module"
     },
     {
@@ -9575,9 +9599,9 @@
   ],
   "stats": {
     "packages": 189,
-    "loc": 129041,
-    "testLoc": 35016,
-    "edges": 875,
+    "loc": 130280,
+    "testLoc": 36126,
+    "edges": 879,
     "violations": 0,
     "unassigned": 0
   }

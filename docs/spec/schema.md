@@ -755,6 +755,7 @@ CREATE TABLE backup_policies(
   last_run_at INTEGER,
   consecutive_failures INTEGER NOT NULL DEFAULT 0,
   chain_head_sha256 TEXT NOT NULL DEFAULT '',
+  chain_anchor_sha256 TEXT NOT NULL DEFAULT '',
   created_by TEXT NOT NULL,
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL,

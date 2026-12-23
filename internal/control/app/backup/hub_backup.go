@@ -144,15 +144,22 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		if err != nil {
 			detail = err.Error()
 		}
+		consecutive := 0
 		_ = m.Store.Write(context.WithoutCancel(ctx), func(r port.BackupRepo) error {
 			_, _ = r.UpdateBackupRunState(run.ID, run.LeaseToken, st, nil, &fin, 0, code, detail)
 			if st == dbackup.RunFailed {
 				if cur, ok, _ := r.GetBackupPolicy(p.ID); ok {
-					_ = r.UpdateBackupPolicyAfterRun(p.ID, fin, cur.NextRunAt, cur.ConsecutiveFailures+1, cur.ChainHeadSHA256, fin)
+					consecutive = cur.ConsecutiveFailures + 1
+					_ = r.UpdateBackupPolicyAfterRun(p.ID, fin, cur.NextRunAt, consecutive, cur.ChainHeadSHA256, fin)
 				}
 			}
 			return r.ReleaseBackupLease(p.ID, run.LeaseToken)
 		})
+		if st == dbackup.RunFailed {
+			m.emitRunFailed(ctx, p, tg, consecutive, code, detail)
+		}
+		m.recordAudit(ctx, "backup-hub", "system", "backup.run.finish", run.ID, string(st), code,
+			formatAuditDetail("policy=%s trigger=%s err=%s", p.Name, run.TriggerKind, detail))
 	}
 
 	// 1. Preflight: Recovery Key active, statfs >= 2.5 * (ctl.db + wal).
@@ -372,6 +379,9 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 	}
 	// DB commit succeeded; discard remote object rollbacks.
 	rollbacks = nil
+	m.resolveRunAlerts(ctx, p.ID, tg.ID)
+	m.recordAudit(ctx, "backup-hub", "system", "backup.run.finish", run.ID, "ok", "",
+		formatAuditDetail("policy=%s snapshot=%s bytes=%d", p.Name, snap.ID, encOut.res.CiphertextBytes))
 
 	// 7. Retain: evaluate retention and execute atomic deletion order.
 	m.applyRetention(ctx, p, tg, store, prefix, dbInfo.InstallationID)
@@ -398,12 +408,17 @@ func (m *Module) applyRetention(ctx context.Context, p dbackup.Policy, tg dbacku
 	if err != nil || len(dec.Delete) == 0 {
 		return
 	}
+	blocked := 0
 	for _, s := range dec.Delete {
 		err := m.deleteSnapshotAtomic(ctx, store, s, prefix, installationID, "retention")
 		if err == nil {
+			m.recordAudit(ctx, "backup-retention", "system", "backup.snapshot.prune", s.ID, "ok", "",
+				formatAuditDetail("policy=%s reason=retention", p.Name))
 			continue
 		}
 		if errors.Is(err, port.ErrBlobLocked) {
+			blocked++
+			m.retentionBlockedTotal.Add(1)
 			slog.Warn("backup retention blocked by object lock",
 				"event", "retention_blocked",
 				"policy_id", p.ID,
@@ -413,6 +428,9 @@ func (m *Module) applyRetention(ctx context.Context, p dbackup.Policy, tg dbacku
 				"object_key", s.ObjectKey,
 				"error", err,
 			)
+			m.emitRetentionBlocked(ctx, p, tg, s.ID, err)
+			m.recordAudit(ctx, "backup-retention", "system", "backup.retention.blocked", s.ID, "blocked", "retention_blocked",
+				formatAuditDetail("policy=%s target=%s err=%v", p.Name, tg.ID, err))
 			continue
 		}
 		slog.Warn("backup retention delete failed",
@@ -424,6 +442,11 @@ func (m *Module) applyRetention(ctx context.Context, p dbackup.Policy, tg dbacku
 			"object_key", s.ObjectKey,
 			"error", err,
 		)
+		m.recordAudit(ctx, "backup-retention", "system", "backup.snapshot.prune", s.ID, "error", "retention_delete_failed",
+			formatAuditDetail("policy=%s target=%s err=%v", p.Name, tg.ID, err))
+	}
+	if blocked == 0 {
+		m.resolveRetentionBlocked(ctx, p.ID)
 	}
 }
 

@@ -1,0 +1,256 @@
+package backup
+
+import (
+	"context"
+	"log/slog"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+
+	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+)
+
+// Package-level GC intervals so tests can shorten them deterministically.
+var (
+	gcInterval          = 1 * time.Hour
+	gcUploadGracePeriod = 1 * time.Hour
+)
+
+// runGC cleans up expired incomplete multipart/staged uploads on enabled
+// targets, stale local Hub temp residuals, and tombstones older than a
+// policy's verified chain_anchor_sha256. Must only run while Active.
+func (m *Module) runGC(ctx context.Context) {
+	if m.Blobs == nil || m.Store == nil {
+		return
+	}
+	now := m.Clock.Now()
+
+	var (
+		policies []dbackup.Policy
+		targets  []dbackup.Target
+		instID   string
+		runs     []dbackup.Run
+	)
+	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
+		var err error
+		if policies, err = r.ListBackupPolicies(); err != nil {
+			return err
+		}
+		if targets, err = r.ListBackupTargets(); err != nil {
+			return err
+		}
+		if instID, err = r.InstallationID(); err != nil {
+			return err
+		}
+		runs, err = r.ListBackupRuns("", 200)
+		return err
+	}); err != nil {
+		return
+	}
+
+	targetByID := make(map[string]dbackup.Target, len(targets))
+	for _, tg := range targets {
+		targetByID[tg.ID] = tg
+	}
+	policyByID := make(map[string]dbackup.Policy, len(policies))
+	enabledTargets := map[string]dbackup.Target{}
+	for _, p := range policies {
+		policyByID[p.ID] = p
+		if !p.Enabled {
+			continue
+		}
+		if tg, ok := targetByID[p.TargetID]; ok && tg.Enabled {
+			enabledTargets[tg.ID] = tg
+		}
+	}
+
+	// Never abort uploads on a target with an active pending/running backup.
+	busyTargets := map[string]bool{}
+	hubBusy := false
+	for _, run := range runs {
+		if run.State != dbackup.RunPending && run.State != dbackup.RunRunning {
+			continue
+		}
+		if run.PolicyID != nil {
+			if p, ok := policyByID[*run.PolicyID]; ok {
+				busyTargets[p.TargetID] = true
+				if p.SourceKind == dbackup.SourceHubControl {
+					hubBusy = true
+				}
+			}
+		}
+	}
+
+	// 1. Abort expired incomplete uploads on enabled targets.
+	for _, tg := range enabledTargets {
+		if ctx.Err() != nil {
+			return
+		}
+		if busyTargets[tg.ID] {
+			continue
+		}
+		prefix, err := dbackup.TargetPrefix(tg)
+		if err != nil {
+			continue
+		}
+		store, err := m.openTargetStore(ctx, tg)
+		if err != nil {
+			m.emitGCFailed(ctx, tg, true, err)
+			m.recordAudit(ctx, "backup-gc", "system", "backup.gc", tg.ID, "error", "gc_open_failed", err.Error())
+			continue
+		}
+		fullPrefix := instID + "/"
+		if prefix != "" {
+			fullPrefix = strings.Trim(prefix, "/") + "/" + instID + "/"
+		}
+		uploads, err := store.ListIncompleteUploads(ctx, fullPrefix)
+		if err != nil {
+			m.emitGCFailed(ctx, tg, true, err)
+			m.recordAudit(ctx, "backup-gc", "system", "backup.gc", tg.ID, "error", "gc_list_failed", err.Error())
+			continue
+		}
+		var hadErr bool
+		for _, u := range uploads {
+			if ctx.Err() != nil {
+				return
+			}
+			if u.InitiatedAt.IsZero() || now.Sub(u.InitiatedAt) < gcUploadGracePeriod {
+				continue
+			}
+			if err := store.AbortUpload(ctx, u); err != nil {
+				hadErr = true
+				slog.Warn("backup gc abort incomplete upload failed",
+					"event", "gc_abort_failed",
+					"target_id", tg.ID,
+					"key", u.Key,
+					"upload_id", u.UploadID,
+					"error", err,
+				)
+				m.emitGCFailed(ctx, tg, true, err)
+				m.recordAudit(ctx, "backup-gc", "system", "backup.gc.abort_upload", tg.ID, "error", "gc_abort_failed",
+					formatAuditDetail("key=%s upload=%s err=%v", u.Key, u.UploadID, err))
+				continue
+			}
+			m.gcAbortedTotal.Add(1)
+			slog.Info("backup gc aborted incomplete upload",
+				"event", "gc_upload_aborted",
+				"target_id", tg.ID,
+				"key", u.Key,
+				"upload_id", u.UploadID,
+			)
+			m.recordAudit(ctx, "backup-gc", "system", "backup.gc.abort_upload", tg.ID, "ok", "",
+				formatAuditDetail("key=%s upload=%s", u.Key, u.UploadID))
+		}
+		if !hadErr {
+			m.resolveGCFailed(ctx, tg.ID)
+		}
+	}
+
+	// 2. Clean tombstones strictly older than each policy's verified chain_anchor_sha256.
+	for _, p := range policies {
+		if ctx.Err() != nil {
+			return
+		}
+		if !p.Enabled || p.ChainAnchorSHA256 == "" {
+			continue
+		}
+		tg, ok := enabledTargets[p.TargetID]
+		if !ok || busyTargets[tg.ID] {
+			continue
+		}
+		m.gcPrunedTombstones(ctx, p, tg)
+	}
+
+	// 3. Clean stale local Hub backup staging directories when no Hub run is active.
+	if !hubBusy && m.Hub != nil && m.Hub.TempDir() != "" {
+		m.gcLocalTempDir(ctx, m.Hub.TempDir(), now)
+	}
+}
+
+func (m *Module) gcPrunedTombstones(ctx context.Context, p dbackup.Policy, tg dbackup.Target) {
+	var all []dbackup.Snapshot
+	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
+		var err error
+		all, err = r.ListBackupSnapshots(p.ID, true)
+		return err
+	}); err != nil || len(all) == 0 {
+		return
+	}
+
+	byManifest := make(map[string]dbackup.Snapshot, len(all))
+	for _, s := range all {
+		byManifest[s.ManifestSHA256] = s
+	}
+
+	// Walk from ChainHeadSHA256 back to ChainAnchorSHA256; everything visited
+	// is still required for chain verification and MUST NOT be deleted.
+	needed := map[string]bool{}
+	cur := p.ChainHeadSHA256
+	for steps := 0; steps <= len(all) && cur != "" && cur != p.ChainAnchorSHA256; steps++ {
+		if needed[cur] {
+			break
+		}
+		needed[cur] = true
+		s, ok := byManifest[cur]
+		if !ok {
+			break
+		}
+		cur = s.PrevManifestSHA256
+	}
+
+	var stale []dbackup.Snapshot
+	for _, s := range all {
+		if s.DeletedAt == nil || s.TombstoneKey == nil || *s.TombstoneKey == "" {
+			continue
+		}
+		if needed[s.ManifestSHA256] {
+			continue
+		}
+		stale = append(stale, s)
+	}
+	if len(stale) == 0 {
+		return
+	}
+	store, err := m.openTargetStore(ctx, tg)
+	if err != nil {
+		return
+	}
+	for _, s := range stale {
+		if ctx.Err() != nil {
+			return
+		}
+		if err := store.Delete(ctx, *s.TombstoneKey); err == nil {
+			m.recordAudit(ctx, "backup-gc", "system", "backup.gc.tombstone", p.ID, "ok", "",
+				formatAuditDetail("snapshot=%s tombstone=%s", s.ID, *s.TombstoneKey))
+		}
+	}
+}
+
+func (m *Module) gcLocalTempDir(ctx context.Context, dir string, now time.Time) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, ent := range entries {
+		if ctx.Err() != nil {
+			return
+		}
+		if !strings.HasPrefix(ent.Name(), "hub-backup-") {
+			continue
+		}
+		info, err := ent.Info()
+		if err != nil {
+			continue
+		}
+		if now.Sub(info.ModTime()) < gcUploadGracePeriod {
+			continue
+		}
+		full := filepath.Join(dir, ent.Name())
+		if err := os.RemoveAll(full); err == nil {
+			m.recordAudit(ctx, "backup-gc", "system", "backup.gc.local_temp", ent.Name(), "ok", "",
+				formatAuditDetail("removed stale staging entry %s", ent.Name()))
+		}
+	}
+}

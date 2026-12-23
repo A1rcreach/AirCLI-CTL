@@ -882,7 +882,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				Name:     "backup",
 				Owns:     []string{"backup.recovery-keys", "backup.targets", "backup.policies", "backup.runs", "backup.snapshots", "backup.leases"},
 				Provides: []string{"backup.operations"},
-				Requires: []string{"control.store", "sealer", "clock", "ids"},
+				Requires: []string{"control.store", "sealer", "clock", "ids", "notifications.send", "audit.records"},
 			},
 			build: func(r *registry) any {
 				return &backup.Module{
@@ -890,6 +890,8 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 					Sealer:     need[port.Sealer](r, "sealer"),
 					Clock:      need[clock.Clock](r, "clock"),
 					IDs:        need[ids.IDs](r, "ids"),
+					Notifier:   need[*notify.Module](r, "notifications.send"),
+					Audit:      need[*audit.Log](r, "audit.records"),
 					Blobs:      d.BackupBlobs,
 					Codec:      d.BackupCodec,
 					RecCodec:   d.RecoveryCodec,

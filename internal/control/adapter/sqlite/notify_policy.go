@@ -310,6 +310,52 @@ func (t *txn) CancelGroupEscalation(groupKey string, now int64) error {
 	return err
 }
 
+func (t *txn) ListDueRepeats(now int64, limit int) ([]notify.GroupRecord, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	rows, err := t.tx.Query(`SELECT group_key,group_wait_until,last_sent_at,repeat_interval_sec,
+		escalate_at,escalated_at,escalation_state,escalate_channel_ids_json,signal_id,updated_at
+		FROM notify_groups
+		WHERE state='sent' AND repeat_interval_sec>0 AND last_sent_at>0 AND last_sent_at+repeat_interval_sec<=?
+		ORDER BY (last_sent_at+repeat_interval_sec) ASC LIMIT ?`, now, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []notify.GroupRecord
+	for rows.Next() {
+		var g notify.GroupRecord
+		var st, escJSON string
+		if err := rows.Scan(&g.GroupKey, &g.WaitUntil, &g.LastSentAt, &g.RepeatAfterAt,
+			&g.EscalateAt, &g.EscalatedAt, &st, &escJSON, &g.SignalID, &g.UpdatedAt); err != nil {
+			return nil, err
+		}
+		g.EscalationState = notify.EscalationState(st)
+		_ = json.Unmarshal([]byte(escJSON), &g.EscalateChannelIDs)
+		out = append(out, g)
+	}
+	return out, rows.Err()
+}
+
+func (t *txn) ClaimGroupRepeat(groupKey string, prevLastSentAt, now int64) (bool, error) {
+	n, err := t.exec(`UPDATE notify_groups
+		SET last_sent_at=?, updated_at=?
+		WHERE group_key=? AND state='sent' AND repeat_interval_sec>0 AND last_sent_at=? AND last_sent_at+repeat_interval_sec<=?`,
+		now, now, groupKey, prevLastSentAt, now)
+	if err != nil {
+		return false, err
+	}
+	return n > 0, nil
+}
+
+func (t *txn) ResolveEmptyGroup(groupKey string, now int64) error {
+	_, err := t.exec(`UPDATE notify_groups
+		SET state='resolved', escalation_state='none', escalate_at=0, escalated_at=0, updated_at=?
+		WHERE group_key=? AND state='sent'`, now, groupKey)
+	return err
+}
+
 // ---- DLQ & Delivery Inspection ----
 
 func (t *txn) ListDeliveries(f port.DeliveryFilter) ([]notify.DeliveryRecord, string, error) {

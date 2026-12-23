@@ -233,7 +233,7 @@ func (t *txn) DeleteBackupTarget(id string) error {
 const policyCols = `id, name, source_kind, node_id, source_spec_json, target_id,
 	schedule_expr, timezone, misfire_policy, retention_json, verify_schedule_expr,
 	restore_drill_days, failure_alert_threshold, enabled, next_run_at, next_verify_at,
-	last_run_at, consecutive_failures, chain_head_sha256, created_by, created_at, updated_at`
+	last_run_at, consecutive_failures, chain_head_sha256, chain_anchor_sha256, created_by, created_at, updated_at`
 
 func scanBackupPolicy(scan func(dest ...any) error) (dbackup.Policy, error) {
 	var p dbackup.Policy
@@ -245,7 +245,7 @@ func scanBackupPolicy(scan func(dest ...any) error) (dbackup.Policy, error) {
 		&p.ID, &p.Name, &srcKind, &nodeID, &p.SourceSpecJSON, &p.TargetID,
 		&p.ScheduleExpr, &p.Timezone, &misfire, &p.RetentionJSON, &verifyExpr,
 		&p.RestoreDrillDays, &p.FailureAlertThreshold, &enabled,
-		&nextRun, &nextVerify, &lastRun, &p.ConsecutiveFailures, &p.ChainHeadSHA256,
+		&nextRun, &nextVerify, &lastRun, &p.ConsecutiveFailures, &p.ChainHeadSHA256, &p.ChainAnchorSHA256,
 		&p.CreatedBy, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err != nil {
@@ -329,12 +329,12 @@ func (t *txn) InsertBackupPolicy(p dbackup.Policy) error {
 	}
 	_, err := t.tx.Exec(`
 		INSERT INTO backup_policies(`+policyCols+`)
-		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		VALUES(?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 	`, p.ID, p.Name, string(p.SourceKind), nullString(p.NodeID), p.SourceSpecJSON, p.TargetID,
 		p.ScheduleExpr, p.Timezone, string(p.MisfirePolicy), p.RetentionJSON, nullString(p.VerifyScheduleExpr),
 		p.RestoreDrillDays, p.FailureAlertThreshold, enabled,
 		nullInt64(p.NextRunAt), nullInt64(p.NextVerifyAt), nullInt64(p.LastRunAt),
-		p.ConsecutiveFailures, p.ChainHeadSHA256, p.CreatedBy, p.CreatedAt, p.UpdatedAt)
+		p.ConsecutiveFailures, p.ChainHeadSHA256, p.ChainAnchorSHA256, p.CreatedBy, p.CreatedAt, p.UpdatedAt)
 	if isUniqueConstraint(err) {
 		return fault.New(fault.Conflict, "backup policy %q conflicts with an existing policy", p.Name)
 	}
@@ -351,12 +351,12 @@ func (t *txn) UpdateBackupPolicy(p dbackup.Policy) error {
 		SET name=?, source_spec_json=?, target_id=?, schedule_expr=?, timezone=?,
 		    misfire_policy=?, retention_json=?, verify_schedule_expr=?,
 		    restore_drill_days=?, failure_alert_threshold=?, enabled=?,
-		    next_run_at=?, next_verify_at=?, chain_head_sha256=?, updated_at=?
+		    next_run_at=?, next_verify_at=?, chain_head_sha256=?, chain_anchor_sha256=?, updated_at=?
 		WHERE id=?
 	`, p.Name, p.SourceSpecJSON, p.TargetID, p.ScheduleExpr, p.Timezone,
 		string(p.MisfirePolicy), p.RetentionJSON, nullString(p.VerifyScheduleExpr),
 		p.RestoreDrillDays, p.FailureAlertThreshold, enabled,
-		nullInt64(p.NextRunAt), nullInt64(p.NextVerifyAt), p.ChainHeadSHA256, p.UpdatedAt, p.ID)
+		nullInt64(p.NextRunAt), nullInt64(p.NextVerifyAt), p.ChainHeadSHA256, p.ChainAnchorSHA256, p.UpdatedAt, p.ID)
 	if isUniqueConstraint(err) {
 		return fault.New(fault.Conflict, "backup policy %q conflicts with an existing policy", p.Name)
 	}
@@ -397,6 +397,12 @@ func (t *txn) UpdateBackupPolicyAfterRun(id string, lastRunAt int64, nextRunAt *
 func (t *txn) UpdateBackupPolicySchedule(id string, nextRunAt, nextVerifyAt *int64, updatedAt int64) error {
 	_, err := t.tx.Exec(`UPDATE backup_policies SET next_run_at=?, next_verify_at=?, updated_at=? WHERE id=?`,
 		nullInt64(nextRunAt), nullInt64(nextVerifyAt), updatedAt, id)
+	return err
+}
+
+func (t *txn) UpdateBackupPolicyChainAnchor(id, chainAnchor string, updatedAt int64) error {
+	_, err := t.tx.Exec(`UPDATE backup_policies SET chain_anchor_sha256=?, updated_at=? WHERE id=?`,
+		chainAnchor, updatedAt, id)
 	return err
 }
 

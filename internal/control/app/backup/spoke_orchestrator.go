@@ -244,13 +244,18 @@ func (m *Module) failSpokeWorkTimeout(runID, code, detail string) {
 	}
 	if entry.kind == dn.WorkBackupRun {
 		fin := m.Clock.Now().Unix()
+		consecutive := 0
 		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
 			_, _ = r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, dbackup.RunFailed, nil, &fin, 0, code, detail)
 			if cur, ok, err := r.GetBackupPolicy(entry.policy.ID); err == nil && ok {
-				_ = r.UpdateBackupPolicyAfterRun(cur.ID, fin, cur.NextRunAt, cur.ConsecutiveFailures+1, cur.ChainHeadSHA256, fin)
+				consecutive = cur.ConsecutiveFailures + 1
+				_ = r.UpdateBackupPolicyAfterRun(cur.ID, fin, cur.NextRunAt, consecutive, cur.ChainHeadSHA256, fin)
 			}
 			return r.ReleaseBackupLease(entry.policy.ID, entry.run.LeaseToken)
 		})
+		m.emitRunFailed(context.Background(), entry.policy, entry.target, consecutive, code, detail)
+		m.recordAudit(context.Background(), "backup-spoke", "system", "backup.run.finish", entry.run.ID, "failed", code,
+			formatAuditDetail("policy=%s node=%s err=%s", entry.policy.Name, entry.nodeID, detail))
 	}
 	entry.finish(fault.New(fault.ServiceFailed, "%s: %s", code, detail))
 }
@@ -612,6 +617,18 @@ func (m *Module) finalizeSpokeBackupSuccess(ctx context.Context, entry *spokeWor
 		}
 		return r.ReleaseBackupLease(entry.policy.ID, entry.run.LeaseToken)
 	})
+	if err == nil {
+		m.resolveRunAlerts(ctx, entry.policy.ID, entry.target.ID)
+		m.recordAudit(ctx, "backup-spoke", "system", "backup.run.finish", entry.run.ID, "ok", "",
+			formatAuditDetail("policy=%s node=%s snapshot=%s bytes=%d", entry.policy.Name, entry.nodeID, snap.ID, cipherBytes))
+		if m.Blobs != nil {
+			if prefix, perr := dbackup.TargetPrefix(entry.target); perr == nil {
+				if store, serr := m.openTargetStore(ctx, entry.target); serr == nil {
+					m.applyRetention(ctx, entry.policy, entry.target, store, prefix, entry.installationID)
+				}
+			}
+		}
+	}
 	entry.finish(err)
 	return err
 }
@@ -629,15 +646,22 @@ func (m *Module) finalizeSpokeBackupFailure(ctx context.Context, entry *spokeWor
 			errCode = "cancelled"
 		}
 	}
+	consecutive := 0
 	_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
 		_, _ = r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, st, nil, &fin, 0, errCode, errDetail)
 		if st == dbackup.RunFailed {
 			if cur, ok, err := r.GetBackupPolicy(entry.policy.ID); err == nil && ok {
-				_ = r.UpdateBackupPolicyAfterRun(cur.ID, fin, cur.NextRunAt, cur.ConsecutiveFailures+1, cur.ChainHeadSHA256, fin)
+				consecutive = cur.ConsecutiveFailures + 1
+				_ = r.UpdateBackupPolicyAfterRun(cur.ID, fin, cur.NextRunAt, consecutive, cur.ChainHeadSHA256, fin)
 			}
 		}
 		return r.ReleaseBackupLease(entry.policy.ID, entry.run.LeaseToken)
 	})
+	if st == dbackup.RunFailed {
+		m.emitRunFailed(ctx, entry.policy, entry.target, consecutive, errCode, errDetail)
+	}
+	m.recordAudit(ctx, "backup-spoke", "system", "backup.run.finish", entry.run.ID, string(st), errCode,
+		formatAuditDetail("policy=%s node=%s err=%s", entry.policy.Name, entry.nodeID, errDetail))
 	entry.finish(fault.New(fault.Internal, "%s: %s", errCode, errDetail))
 	return nil
 }

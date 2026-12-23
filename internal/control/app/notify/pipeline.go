@@ -24,6 +24,9 @@ func (m *Module) ProcessDeliveries(ctx context.Context) error {
 	if err := m.ProcessEscalations(ctx); err != nil {
 		m.log().Error("escalation pass error", "err", err)
 	}
+	if err := m.ProcessRepeats(ctx); err != nil {
+		m.log().Error("repeat pass error", "err", err)
+	}
 	for {
 		now := m.Env.Now().Unix()
 		var due []dn.DeliveryRecord
@@ -323,6 +326,86 @@ func (m *Module) ProcessEscalations(ctx context.Context) error {
 				return err
 			}
 			for _, chID := range g.EscalateChannelIDs {
+				ch, chOK, err := tx.GetChannel(chID)
+				if err != nil {
+					return err
+				}
+				if !chOK || !ch.Enabled {
+					continue
+				}
+				if err := tx.EnqueueDelivery(dn.DeliveryRecord{
+					ID:            m.newID(),
+					ChannelID:     ch.ID,
+					SignalID:      sig.ID,
+					GroupKey:      g.GroupKey,
+					State:         dn.DeliveryQueued,
+					NextAttemptAt: now,
+					CreatedAt:     now,
+					UpdatedAt:     now,
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ProcessRepeats re-enqueues outbound deliveries for unresolved groups whose
+// repeat_interval_sec has elapsed since last_sent_at. Groups with no remaining
+// firing signal are marked resolved; silenced or inhibited groups are skipped.
+func (m *Module) ProcessRepeats(ctx context.Context) error {
+	now := m.Env.Now().Unix()
+	var due []dn.GroupRecord
+	if err := m.Store.Read(ctx, func(tx Repo) error {
+		var err error
+		due, err = tx.ListDueRepeats(now, 50)
+		return err
+	}); err != nil {
+		return err
+	}
+	for _, g := range due {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
+			var sig dn.SignalRecord
+			var ok bool
+			var err error
+			if g.SignalID != "" {
+				sig, ok, err = tx.GetSignal(g.SignalID)
+				if err != nil {
+					return err
+				}
+			}
+			if !ok || sig.State != dn.StateFiring {
+				sig, ok, err = tx.FirstFiringSignalInGroup(g.GroupKey)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return tx.ResolveEmptyGroup(g.GroupKey, now)
+				}
+			}
+			ps, sources, err := loadPolicySet(tx)
+			if err != nil {
+				return err
+			}
+			dec := ps.Evaluate(sig.Fingerprint, signalLabels(sig), sources, now)
+			if dec.Silenced || dec.Inhibited {
+				return nil
+			}
+			if dec.RepeatIntervalSec == 0 || len(dec.ChannelIDs) == 0 {
+				return nil
+			}
+			claimed, err := tx.ClaimGroupRepeat(g.GroupKey, g.LastSentAt, now)
+			if err != nil || !claimed {
+				return err
+			}
+			for _, chID := range dec.ChannelIDs {
 				ch, chOK, err := tx.GetChannel(chID)
 				if err != nil {
 					return err

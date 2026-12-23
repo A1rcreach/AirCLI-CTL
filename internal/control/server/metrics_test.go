@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/backup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 )
 
@@ -17,6 +18,42 @@ type stubMetricsSource struct {
 }
 
 func (s stubMetricsSource) AllLatest() map[string]api.NodeTelemetrySnapshot { return s.data }
+
+type stubBackupMetricsSource struct{ snap backup.MetricsSnapshot }
+
+func (s stubBackupMetricsSource) BackupMetrics(context.Context) backup.MetricsSnapshot { return s.snap }
+
+func TestNewMetricsHandlerBackupDormantVsActive(t *testing.T) {
+	hDormant := NewMetricsHandler(nil, nil, stubBackupMetricsSource{snap: backup.MetricsSnapshot{Active: false}})
+	rec := httptest.NewRecorder()
+	hDormant.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body := rec.Body.String()
+	if !strings.Contains(body, "aircreach_backup_activation 0") {
+		t.Fatalf("missing dormant activation metric:\n%s", body)
+	}
+	if strings.Contains(body, "aircreach_backup_failed_verify") || strings.Contains(body, "aircreach_backup_snapshots_total") {
+		t.Fatalf("dormant must not export failure/snapshot metrics:\n%s", body)
+	}
+
+	hActive := NewMetricsHandler(nil, nil, stubBackupMetricsSource{snap: backup.MetricsSnapshot{
+		Active: true, EnabledPolicies: 2, SnapshotsTotal: 5, VerifiedSnapshots: 4, RetentionBlockedTotal: 1, GCAbortedTotal: 3,
+	}})
+	rec2 := httptest.NewRecorder()
+	hActive.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	body2 := rec2.Body.String()
+	for _, want := range []string{
+		"aircreach_backup_activation 1",
+		"aircreach_backup_enabled_policies 2",
+		"aircreach_backup_snapshots_total 5",
+		"aircreach_backup_verified_snapshots_total 4",
+		"aircreach_backup_retention_blocked_total 1",
+		"aircreach_backup_gc_aborted_total 3",
+	} {
+		if !strings.Contains(body2, want) {
+			t.Fatalf("missing %q in active metrics:\n%s", want, body2)
+		}
+	}
+}
 
 func TestNewMetricsHandlerSkipsOfflineAndNil(t *testing.T) {
 	cpu := 42.5
@@ -35,7 +72,7 @@ func TestNewMetricsHandlerSkipsOfflineAndNil(t *testing.T) {
 			Online:     false,
 			CPUPercent: &cpu,
 		},
-	}}, nil)
+	}}, nil, nil)
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))

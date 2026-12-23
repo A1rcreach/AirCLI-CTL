@@ -41713,6 +41713,262 @@
    }
   },
   {
+   "key": "notify.backup.gc.failed.body",
+   "params": [
+    {
+     "name": "error",
+     "kind": "text"
+    },
+    {
+     "name": "target",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Garbage collection failed on target {target}: {error}",
+    "zh-CN": "目标 {target} 垃圾回收失败：{error}"
+   }
+  },
+  {
+   "key": "notify.backup.gc.failed.title",
+   "params": [
+    {
+     "name": "target",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Backup GC failed on target {target}",
+    "zh-CN": "备份垃圾回收失败：{target}"
+   }
+  },
+  {
+   "key": "notify.backup.misfire.skipped.body",
+   "params": [
+    {
+     "name": "policy",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Scheduled backup for policy {policy} was missed and skipped per misfire policy.",
+    "zh-CN": "策略 {policy} 错过计划触发点，已按漏跑策略跳过。"
+   }
+  },
+  {
+   "key": "notify.backup.misfire.skipped.title",
+   "params": [
+    {
+     "name": "policy",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Backup skipped due to misfire: {policy}",
+    "zh-CN": "备份漏跑已跳过：{policy}"
+   }
+  },
+  {
+   "key": "notify.backup.restore_drill.overdue.body",
+   "params": [
+    {
+     "name": "days",
+     "kind": "text"
+    },
+    {
+     "name": "policy",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Policy {policy} has not completed a restore drill within {days} days.",
+    "zh-CN": "策略 {policy} 超过 {days} 天未完成恢复演练。"
+   }
+  },
+  {
+   "key": "notify.backup.restore_drill.overdue.title",
+   "params": [
+    {
+     "name": "policy",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Backup restore drill overdue: {policy}",
+    "zh-CN": "备份恢复演练已超期：{policy}"
+   }
+  },
+  {
+   "key": "notify.backup.retention.blocked.body",
+   "params": [
+    {
+     "name": "error",
+     "kind": "text"
+    },
+    {
+     "name": "policy",
+     "kind": "text"
+    },
+    {
+     "name": "snapshot",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Retention could not delete locked snapshot {snapshot} on policy {policy}: {error}",
+    "zh-CN": "策略 {policy} 快照 {snapshot} 受保留锁保护无法删除：{error}"
+   }
+  },
+  {
+   "key": "notify.backup.retention.blocked.title",
+   "params": [
+    {
+     "name": "policy",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Backup retention blocked by lock: {policy}",
+    "zh-CN": "备份保留清理受阻：{policy}"
+   }
+  },
+  {
+   "key": "notify.backup.run.consecutive_failed.body",
+   "params": [
+    {
+     "name": "count",
+     "kind": "text"
+    },
+    {
+     "name": "error",
+     "kind": "text"
+    },
+    {
+     "name": "policy",
+     "kind": "text"
+    },
+    {
+     "name": "threshold",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Policy {policy} has failed {count} times in a row (threshold {threshold}): {error}",
+    "zh-CN": "策略 {policy} 已连续失败 {count} 次（阈值 {threshold}）：{error}"
+   }
+  },
+  {
+   "key": "notify.backup.run.consecutive_failed.title",
+   "params": [
+    {
+     "name": "policy",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Backup repeatedly failing: {policy}",
+    "zh-CN": "备份连续失败：{policy}"
+   }
+  },
+  {
+   "key": "notify.backup.run.failed.body",
+   "params": [
+    {
+     "name": "code",
+     "kind": "text"
+    },
+    {
+     "name": "error",
+     "kind": "text"
+    },
+    {
+     "name": "policy",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Backup run for policy {policy} failed ({code}): {error}",
+    "zh-CN": "策略 {policy} 备份失败（{code}）：{error}"
+   }
+  },
+  {
+   "key": "notify.backup.run.failed.title",
+   "params": [
+    {
+     "name": "policy",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Backup failed: {policy}",
+    "zh-CN": "备份失败：{policy}"
+   }
+  },
+  {
+   "key": "notify.backup.target.unreachable.body",
+   "params": [
+    {
+     "name": "error",
+     "kind": "text"
+    },
+    {
+     "name": "target",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Backup target {target} is unreachable: {error}",
+    "zh-CN": "备份目标 {target} 不可达：{error}"
+   }
+  },
+  {
+   "key": "notify.backup.target.unreachable.title",
+   "params": [
+    {
+     "name": "target",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Backup target unreachable: {target}",
+    "zh-CN": "备份目标不可达：{target}"
+   }
+  },
+  {
+   "key": "notify.backup.verify.failed.body",
+   "params": [
+    {
+     "name": "error",
+     "kind": "text"
+    },
+    {
+     "name": "policy",
+     "kind": "text"
+    },
+    {
+     "name": "snapshot",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Integrity verification failed for snapshot {snapshot} on policy {policy}: {error}",
+    "zh-CN": "策略 {policy} 快照 {snapshot} 完整性校验失败：{error}"
+   }
+  },
+  {
+   "key": "notify.backup.verify.failed.title",
+   "params": [
+    {
+     "name": "policy",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Backup verification failed: {policy}",
+    "zh-CN": "备份校验失败：{policy}"
+   }
+  },
+  {
    "key": "notify.cert.channel_revoked.body",
    "params": [
     {

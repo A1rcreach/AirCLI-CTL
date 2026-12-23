@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"strings"
 	"time"
 
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
@@ -291,6 +292,13 @@ func (m *Module) tickScheduled(ctx context.Context) (time.Time, error) {
 	nowUnix := now.Unix()
 	var earliest time.Time
 
+	recordEarliest := func(ts int64) {
+		t := time.Unix(ts, 0)
+		if earliest.IsZero() || t.Before(earliest) {
+			earliest = t
+		}
+	}
+
 	for _, p := range policies {
 		if !p.Enabled {
 			continue
@@ -299,75 +307,100 @@ func (m *Module) tickScheduled(ctx context.Context) (time.Time, error) {
 		if !ok || !tg.Enabled {
 			continue
 		}
-		if p.NextRunAt == nil {
+
+		// 1. Backup run schedule.
+		nextRunPtr := p.NextRunAt
+		if nextRunPtr == nil {
 			nextAt, err := computeNext(p.ScheduleExpr, p.Timezone, now)
 			if err == nil {
+				nextRunPtr = &nextAt
 				_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
-					return r.UpdateBackupPolicySchedule(p.ID, &nextAt, p.NextVerifyAt, nowUnix)
+					return r.UpdateBackupPolicySchedule(p.ID, nextRunPtr, p.NextVerifyAt, nowUnix)
 				})
-				t := time.Unix(nextAt, 0)
-				if earliest.IsZero() || t.Before(earliest) {
-					earliest = t
+				recordEarliest(nextAt)
+			}
+		} else if *nextRunPtr > nowUnix {
+			recordEarliest(*nextRunPtr)
+		} else {
+			dueAt := *nextRunPtr
+			nextFuture, err := computeNext(p.ScheduleExpr, p.Timezone, now)
+			if err == nil {
+				nextRunPtr = &nextFuture
+				missed := nowUnix-dueAt > 60
+				if missed && p.MisfirePolicy == dbackup.MisfireSkip {
+					pid := p.ID
+					sched := dueAt
+					run := dbackup.Run{
+						ID:           m.IDs.New(),
+						PolicyID:     &pid,
+						PolicyName:   p.Name,
+						NodeID:       p.NodeID,
+						TriggerKind:  dbackup.TriggerScheduled,
+						ScheduledFor: &sched,
+						State:        dbackup.RunSkipped,
+						FinishedAt:   &nowUnix,
+						ErrorCode:    "misfire_skipped",
+						ErrorDetail:  "scheduled trigger missed and skipped per misfire_policy",
+						CreatedAt:    nowUnix,
+					}
+					_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
+						_ = r.InsertBackupRun(run)
+						return r.UpdateBackupPolicySchedule(p.ID, nextRunPtr, p.NextVerifyAt, nowUnix)
+					})
+					m.emitMisfireSkipped(ctx, p, tg)
+					m.recordAudit(ctx, "backup-scheduler", "system", "backup.misfire.skipped", p.ID, "skipped", "misfire_skipped",
+						formatAuditDetail("policy=%s scheduled_for=%d", p.Name, dueAt))
+				} else {
+					sched := dueAt
+					_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
+						return r.UpdateBackupPolicySchedule(p.ID, nextRunPtr, p.NextVerifyAt, nowUnix)
+					})
+					_, _ = m.startPolicyRunAsync(ctx, p, tg, dbackup.TriggerScheduled, &sched)
+				}
+				recordEarliest(nextFuture)
+			}
+		}
+
+		// 2. Periodic ciphertext integrity verification schedule.
+		if p.VerifyScheduleExpr != nil && strings.TrimSpace(*p.VerifyScheduleExpr) != "" {
+			if p.NextVerifyAt == nil {
+				nv, err := computeNext(*p.VerifyScheduleExpr, p.Timezone, now)
+				if err == nil {
+					_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
+						return r.UpdateBackupPolicySchedule(p.ID, nextRunPtr, &nv, nowUnix)
+					})
+					recordEarliest(nv)
+				}
+			} else if *p.NextVerifyAt > nowUnix {
+				recordEarliest(*p.NextVerifyAt)
+			} else {
+				dueVerify := *p.NextVerifyAt
+				nextVerify, err := computeNext(*p.VerifyScheduleExpr, p.Timezone, now)
+				if err == nil {
+					_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
+						return r.UpdateBackupPolicySchedule(p.ID, nextRunPtr, &nextVerify, nowUnix)
+					})
+					_, _ = m.startPolicyVerifyAsync(ctx, p, tg, &dueVerify)
+					recordEarliest(nextVerify)
 				}
 			}
-			continue
-		}
-
-		dueAt := *p.NextRunAt
-		if dueAt > nowUnix {
-			t := time.Unix(dueAt, 0)
-			if earliest.IsZero() || t.Before(earliest) {
-				earliest = t
-			}
-			continue
-		}
-
-		// Policy is due (or missed).
-		nextFuture, err := computeNext(p.ScheduleExpr, p.Timezone, now)
-		if err != nil {
-			continue
-		}
-
-		// Misfire detection: if more than 60s past scheduled instant and policy is skip.
-		missed := nowUnix-dueAt > 60
-		if missed && p.MisfirePolicy == dbackup.MisfireSkip {
-			pid := p.ID
-			sched := dueAt
-			run := dbackup.Run{
-				ID:           m.IDs.New(),
-				PolicyID:     &pid,
-				PolicyName:   p.Name,
-				NodeID:       p.NodeID,
-				TriggerKind:  dbackup.TriggerScheduled,
-				ScheduledFor: &sched,
-				State:        dbackup.RunSkipped,
-				FinishedAt:   &nowUnix,
-				ErrorCode:    "misfire_skipped",
-				ErrorDetail:  "scheduled trigger missed and skipped per misfire_policy",
-				CreatedAt:    nowUnix,
-			}
-			_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
-				_ = r.InsertBackupRun(run)
-				return r.UpdateBackupPolicySchedule(p.ID, &nextFuture, p.NextVerifyAt, nowUnix)
-			})
-			t := time.Unix(nextFuture, 0)
-			if earliest.IsZero() || t.Before(earliest) {
-				earliest = t
-			}
-			continue
-		}
-
-		// Dispatch run_once (either on-time or misfire run_once).
-		sched := dueAt
-		_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
-			return r.UpdateBackupPolicySchedule(p.ID, &nextFuture, p.NextVerifyAt, nowUnix)
-		})
-		_, _ = m.startPolicyRunAsync(ctx, p, tg, dbackup.TriggerScheduled, &sched)
-		t := time.Unix(nextFuture, 0)
-		if earliest.IsZero() || t.Before(earliest) {
-			earliest = t
 		}
 	}
+
+	// 3. Evaluate restore drill overdue alerts while Active.
+	m.checkRestoreDrills(ctx, policies, targets)
+
+	// 4. Periodic GC of expired incomplete uploads, stale temp dirs, and anchor-pruned tombstones.
+	m.mu.Lock()
+	runGCNow := m.lastGCAt.IsZero() || now.Sub(m.lastGCAt) >= gcInterval
+	if runGCNow {
+		m.lastGCAt = now
+	}
+	m.mu.Unlock()
+	if runGCNow {
+		m.runGC(ctx)
+	}
+
 	return earliest, nil
 }
 

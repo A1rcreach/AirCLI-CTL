@@ -194,3 +194,61 @@ func TestRetentionMaxAgeDaysSemantics(t *testing.T) {
 		t.Fatalf("expected 2 old snapshots deleted, got %+v", dec.Delete)
 	}
 }
+
+func TestValidateFilesystemNodeOwnership(t *testing.T) {
+	t.Parallel()
+	base := Target{
+		Name: "fs", Kind: TargetFilesystem,
+		ConfigJSON:        `{"path":"/var/backups","prefix":"p"}`,
+		NetworkScope:      NetworkPrivateAllowed,
+		ConditionalCreate: ConditionalRequired,
+		RetentionLockJSON: `{"mode":"none"}`,
+	}
+	spoke := "spoke-1"
+
+	directNoNode := base
+	directNoNode.TransferMode = TransferDirect
+	if err := ValidateTarget(directNoNode); err == nil {
+		t.Fatal("filesystem direct without node_id must fail")
+	}
+
+	directWithNode := base
+	directWithNode.TransferMode = TransferDirect
+	directWithNode.NodeID = &spoke
+	if err := ValidateTarget(directWithNode); err != nil {
+		t.Fatalf("filesystem direct with node_id: %v", err)
+	}
+
+	relayWithNode := base
+	relayWithNode.TransferMode = TransferHubRelay
+	relayWithNode.NodeID = &spoke
+	if err := ValidateTarget(relayWithNode); err == nil {
+		t.Fatal("filesystem hub_relay with node_id must fail")
+	}
+
+	relayNoNode := base
+	relayNoNode.TransferMode = TransferHubRelay
+	if err := ValidateTarget(relayNoNode); err != nil {
+		t.Fatalf("filesystem hub_relay without node_id: %v", err)
+	}
+}
+
+func TestValidatePolicyTargetOwnership(t *testing.T) {
+	t.Parallel()
+	spokeA, spokeB := "spoke-a", "spoke-b"
+	tgDirect := Target{
+		Name: "fs-a", Kind: TargetFilesystem, NodeID: &spokeA,
+		ConfigJSON: `{"path":"/mnt/bk"}`, TransferMode: TransferDirect,
+		NetworkScope: NetworkPrivateAllowed, ConditionalCreate: ConditionalRequired,
+		RetentionLockJSON: `{"mode":"none"}`,
+	}
+	if err := ValidatePolicyTargetOwnership(Policy{SourceKind: SourceHubControl}, tgDirect); err == nil {
+		t.Fatal("policy without node_id must not bind to filesystem direct target")
+	}
+	if err := ValidatePolicyTargetOwnership(Policy{SourceKind: SourceServiceDocker, NodeID: &spokeB}, tgDirect); err == nil {
+		t.Fatal("mismatched spoke node_id must fail")
+	}
+	if err := ValidatePolicyTargetOwnership(Policy{SourceKind: SourceServiceDocker, NodeID: &spokeA}, tgDirect); err != nil {
+		t.Fatalf("matching spoke node_id should pass: %v", err)
+	}
+}

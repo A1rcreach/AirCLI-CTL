@@ -816,6 +816,9 @@ func (m *Module) policyCreate(c *module.Call) (any, error) {
 		for i, o := range others {
 			otherKinds[i] = o.SourceKind
 		}
+		if err := dbackup.ValidatePolicyTargetOwnership(pol, tg); err != nil {
+			return err
+		}
 		if err := dbackup.ValidateTargetSharing(tg.TransferMode, pol.SourceKind, otherKinds); err != nil {
 			return err
 		}
@@ -888,6 +891,9 @@ func (m *Module) policyUpdate(c *module.Call) (any, error) {
 			if o.ID != cur.ID {
 				otherKinds = append(otherKinds, o.SourceKind)
 			}
+		}
+		if err := dbackup.ValidatePolicyTargetOwnership(cur, tg); err != nil {
+			return err
 		}
 		if err := dbackup.ValidateTargetSharing(tg.TransferMode, cur.SourceKind, otherKinds); err != nil {
 			return err
@@ -971,6 +977,12 @@ func (m *Module) setPolicyEnabled(ctx context.Context, id string, enabled bool) 
 }
 
 func checkEnablePrereqs(r port.BackupRepo, pol dbackup.Policy, tg dbackup.Target) error {
+	if err := dbackup.ValidateTarget(tg); err != nil {
+		return err
+	}
+	if err := dbackup.ValidatePolicyTargetOwnership(pol, tg); err != nil {
+		return err
+	}
 	if pol.SourceKind == dbackup.SourceHubControl {
 		if _, ok, err := r.ActiveRecoveryKey(); err != nil {
 			return err

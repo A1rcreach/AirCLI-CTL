@@ -211,6 +211,9 @@ func ValidateTarget(t Target) error {
 	if t.TransferMode != TransferDirect && t.TransferMode != TransferHubRelay {
 		return fault.New(fault.Invalid, "transfer_mode must be 'direct' or 'hub_relay'")
 	}
+	if err := validateFilesystemNodeOwnership(t); err != nil {
+		return err
+	}
 	if t.NetworkScope != NetworkPublic && t.NetworkScope != NetworkPrivateAllowed {
 		return fault.New(fault.Invalid, "network_scope must be 'public' or 'private_allowed'")
 	}
@@ -331,6 +334,45 @@ func ValidatePolicy(p Policy) error {
 	}
 	if p.FailureAlertThreshold < 1 {
 		return fault.New(fault.Invalid, "failure_alert_threshold must be >= 1")
+	}
+	return nil
+}
+
+// validateFilesystemNodeOwnership enforces spec §10.3:
+// - filesystem + direct requires an explicit node_id (Spoke-local mount)
+// - filesystem + hub_relay must leave node_id nil (Hub-local directory)
+func validateFilesystemNodeOwnership(t Target) error {
+	if t.Kind != TargetFilesystem {
+		return nil
+	}
+	hasNode := t.NodeID != nil && strings.TrimSpace(*t.NodeID) != ""
+	switch t.TransferMode {
+	case TransferDirect:
+		if !hasNode {
+			return fault.New(fault.Invalid, "filesystem direct target requires node_id (spoke-local mount ownership)")
+		}
+	case TransferHubRelay:
+		if hasNode {
+			return fault.New(fault.Invalid, "filesystem hub_relay target must not set node_id (hub-local path only)")
+		}
+	}
+	return nil
+}
+
+// ValidatePolicyTargetOwnership enforces spec §10.3 policy-to-target ownership:
+// a filesystem direct target belongs to a specific node_id, so only policies
+// targeting that same node_id may bind to it.
+func ValidatePolicyTargetOwnership(pol Policy, tg Target) error {
+	if err := validateFilesystemNodeOwnership(tg); err != nil {
+		return err
+	}
+	if tg.Kind == TargetFilesystem && tg.TransferMode == TransferDirect {
+		if pol.NodeID == nil || strings.TrimSpace(*pol.NodeID) == "" {
+			return fault.New(fault.Invalid, "policy without node_id cannot use filesystem direct target %q", tg.Name)
+		}
+		if tg.NodeID == nil || *pol.NodeID != *tg.NodeID {
+			return fault.New(fault.Invalid, "policy node_id %q does not match filesystem direct target node_id", *pol.NodeID)
+		}
 	}
 	return nil
 }

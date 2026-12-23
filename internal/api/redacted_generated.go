@@ -64,6 +64,12 @@ func redactSensitiveGenerated(op Op, value any) (any, error) {
 			return nil, invalidRedactionType(op, "NodeJoinParams", value)
 		}
 		return redactedNodeJoinParams(p), nil
+	case Op("node.session.backup.grant"):
+		p, ok := value.(*NodeBackupGrantParams)
+		if !ok {
+			return nil, invalidRedactionType(op, "NodeBackupGrantParams", value)
+		}
+		return redactedNodeBackupGrantParams(p), nil
 	case Op("notify.channel.create"):
 		p, ok := value.(*NotifyChannelCreateParams)
 		if !ok {
@@ -133,6 +139,13 @@ func redactedLoginParams(p *LoginParams) LoginParams {
 }
 
 func redactedLogoutParams(*LogoutParams) LogoutParams { return LogoutParams{} }
+
+func redactedNodeBackupGrantParams(p *NodeBackupGrantParams) NodeBackupGrantParams {
+	if p == nil {
+		return NodeBackupGrantParams{}
+	}
+	return NodeBackupGrantParams{NodeID: p.NodeID, RunID: p.RunID, Kind: p.Kind}
+}
 
 func redactedNodeEnrollParams(p *NodeEnrollParams) NodeEnrollParams {
 	if p == nil {

@@ -11,6 +11,8 @@ import (
 	"io"
 	"net"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -20,33 +22,62 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
-func (m *Module) registerRelayFile(token, filePath string) {
+type relayFileEntry struct {
+	path  string
+	jobID string
+}
+
+func (m *Module) registerRelayFile(token, jobID, filePath string) {
 	m.relayMu.Lock()
 	defer m.relayMu.Unlock()
 	if m.relayFiles == nil {
-		m.relayFiles = map[string]string{}
+		m.relayFiles = map[string]relayFileEntry{}
 	}
-	m.relayFiles[token] = filePath
+	if prev, ok := m.relayFiles[token]; ok && prev.path != "" && prev.path != filePath {
+		_ = os.Remove(prev.path)
+	}
+	m.relayFiles[token] = relayFileEntry{path: filePath, jobID: jobID}
 }
 
-func (m *Module) lookupRelayFile(token string) (string, bool) {
-	m.relayMu.Lock()
-	defer m.relayMu.Unlock()
-	p, ok := m.relayFiles[token]
-	return p, ok
+// cleanupRelayTempDir removes orphaned acbk relay/restore temp files left by a
+// prior process crash in the module's dedicated BackupTempDir.
+func (m *Module) cleanupRelayTempDir(dir string) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if !strings.HasPrefix(name, "acbk-relay-") && !strings.HasPrefix(name, "acbk-restore-") && !strings.HasPrefix(name, "acbk-plain-") {
+			continue
+		}
+		_ = os.Remove(filepath.Join(dir, name))
+	}
 }
 
-func (m *Module) unregisterRelayFile(token string) string {
+func (m *Module) lookupRelayFile(token string) (relayFileEntry, bool) {
 	m.relayMu.Lock()
 	defer m.relayMu.Unlock()
-	p := m.relayFiles[token]
+	e, ok := m.relayFiles[token]
+	return e, ok
+}
+
+func (m *Module) unregisterRelayFile(token string) relayFileEntry {
+	m.relayMu.Lock()
+	defer m.relayMu.Unlock()
+	e := m.relayFiles[token]
 	delete(m.relayFiles, token)
-	return p
+	return e
 }
 
 func (m *Module) backupTempDir() string {
 	if m.BackupTempDir != "" {
-		return m.BackupTempDir
+		dir := m.BackupTempDir
+		m.relayCleanupOnce.Do(func() { m.cleanupRelayTempDir(dir) })
+		return dir
 	}
 	return os.TempDir()
 }
@@ -54,12 +85,16 @@ func (m *Module) backupTempDir() string {
 // handleFetchBackupRelay serves an encrypted ACBK temp file to the Hub over
 // StreamBlob (0x05) for transfer_mode == "hub_relay".
 func (m *Module) handleFetchBackupRelay(_ context.Context, st net.Conn, hdr BlobHeader) {
-	p, ok := m.lookupRelayFile(hdr.Archive)
-	if !ok || p == "" {
+	entry, ok := m.lookupRelayFile(hdr.Archive)
+	if !ok || entry.path == "" {
 		_ = api.WriteFrame(st, BlobAck{Error: "backup relay token not found"})
 		return
 	}
-	f, err := os.Open(p)
+	if hdr.JobID == "" || entry.jobID != hdr.JobID {
+		_ = api.WriteFrame(st, BlobAck{Error: "backup relay job_id mismatch"})
+		return
+	}
+	f, err := os.Open(entry.path)
 	if err != nil {
 		_ = api.WriteFrame(st, BlobAck{Error: err.Error()})
 		return
@@ -81,6 +116,10 @@ func (m *Module) handleFetchBackupRelay(_ context.Context, st net.Conn, hdr Blob
 func (m *Module) handlePushBackupRestore(_ context.Context, st net.Conn, hdr BlobHeader) {
 	if hdr.Archive == "" {
 		_ = api.WriteFrame(st, BlobAck{Error: "restore relay token required"})
+		return
+	}
+	if hdr.JobID == "" {
+		_ = api.WriteFrame(st, BlobAck{Error: "restore job_id required"})
 		return
 	}
 	if hdr.Size < -1 || hdr.Size > maxBlobTotalSize {
@@ -132,7 +171,7 @@ func (m *Module) handlePushBackupRestore(_ context.Context, st net.Conn, hdr Blo
 		_ = api.WriteFrame(st, BlobAck{Error: "blob size mismatch"})
 		return
 	}
-	m.registerRelayFile(hdr.Archive, tmpPath)
+	m.registerRelayFile(hdr.Archive, hdr.JobID, tmpPath)
 	_ = api.WriteFrame(st, BlobAck{OK: true, Size: n, ContentSHA256: sum})
 }
 
@@ -335,7 +374,7 @@ func (m *Module) executeBackupRun(ctx context.Context, peer SessionPeer, nodeID 
 		}
 
 		relayToken := m.Env.IDs.Token()
-		m.registerRelayFile(relayToken, tmpPath)
+		m.registerRelayFile(relayToken, meta.RunID, tmpPath)
 		defer m.unregisterRelayFile(relayToken)
 
 		if err := peer.BackupReport(ctx, api.NodeBackupReportParams{
@@ -437,12 +476,18 @@ func (m *Module) executeBackupRestore(ctx context.Context, peer SessionPeer, nod
 		if grant.TargetSecretBase64 != "" || grant.TargetConfigJSON != "" {
 			return reportFail("credential_isolation_violation", errors.New("hub_relay restore grant must not carry external target credentials"))
 		}
-		tmpPath := m.unregisterRelayFile(meta.RestoreID)
-		if tmpPath == "" {
+		if meta.RelayToken == "" {
+			return reportFail("relay_token_missing", errors.New("hub_relay restore requires relay_token"))
+		}
+		entry := m.unregisterRelayFile(meta.RelayToken)
+		if entry.path == "" {
 			return reportFail("relay_missing", errors.New("hub_relay restore ciphertext not staged"))
 		}
-		defer os.Remove(tmpPath)
-		f, err := os.Open(tmpPath)
+		defer os.Remove(entry.path)
+		if entry.jobID != meta.RestoreID {
+			return reportFail("relay_job_mismatch", errors.New("hub_relay restore job_id mismatch"))
+		}
+		f, err := os.Open(entry.path)
 		if err != nil {
 			return reportFail("relay_open_failed", err)
 		}
@@ -452,24 +497,28 @@ func (m *Module) executeBackupRestore(ctx context.Context, peer SessionPeer, nod
 	}
 	defer cipherStream.Close()
 
-	pr, pw := io.Pipe()
-	decErrCh := make(chan error, 1)
-	go func() {
-		_, derr := m.BackupCodec.DecodeServiceStream(cipherStream, pw, targetKey)
-		_ = pw.CloseWithError(derr)
-		decErrCh <- derr
-	}()
+	// Decrypt + AEAD-verify into a restricted temp file BEFORE touching live data.
+	plainPath, derr := decryptSpokeACBKToTemp(m.BackupCodec, cipherStream, targetKey, m.backupTempDir())
+	if derr != nil {
+		return reportFail("decode_failed", derr)
+	}
+	defer os.Remove(plainPath)
+	pf, err := os.Open(plainPath)
+	if err != nil {
+		return reportFail("plain_open_failed", err)
+	}
+	defer pf.Close()
 
+	var createJSON []byte
+	if meta.CreateJSON != "" {
+		createJSON = []byte(meta.CreateJSON)
+	}
 	_, restoreErr := m.HostBackup.StreamRestore(ctx, port.HostRestoreStreamRequest{
 		SourceKind:  meta.SourceKind,
 		ServiceName: meta.ServiceName,
 		Mounts:      meta.Mounts,
-	}, pr)
-	_ = pr.Close()
-	decErr := <-decErrCh
-	if decErr != nil {
-		return reportFail("decode_failed", decErr)
-	}
+		CreateJSON:  createJSON,
+	}, pf)
 	if restoreErr != nil {
 		return reportFail("restore_failed", restoreErr)
 	}
@@ -481,4 +530,29 @@ func (m *Module) executeBackupRestore(ctx context.Context, peer SessionPeer, nod
 		Phase:      "succeeded",
 		SnapshotID: meta.SnapshotID,
 	})
+}
+
+func decryptSpokeACBKToTemp(codec port.BackupCodec, r io.Reader, targetKey []byte, dir string) (string, error) {
+	tmp, err := os.CreateTemp(dir, "acbk-plain-*.tar")
+	if err != nil {
+		return "", err
+	}
+	path := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(path)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		cleanup()
+		return "", err
+	}
+	_, derr := codec.DecodeServiceStream(r, tmp, targetKey)
+	if cerr := tmp.Close(); derr == nil && cerr != nil {
+		derr = cerr
+	}
+	if derr != nil {
+		_ = os.Remove(path)
+		return "", derr
+	}
+	return path, nil
 }

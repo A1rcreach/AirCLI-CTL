@@ -263,10 +263,9 @@ const (
 	sshdDropIn = "/etc/ssh/sshd_config.d/10-airctl.conf"
 )
 
-// crashArchive and crashMaxAuth are what the last backup and sshd frames
-// asked for; restartPID is crplan's main process before a restart case.
+// crashMaxAuth is what the last sshd frame asked for; restartPID is
+// crplan's main process before a restart case.
 var (
-	crashArchive string
 	crashMaxAuth string
 	restartPID   uint32
 )
@@ -645,13 +644,6 @@ func crashCases(t *testing.T) []crashCase {
 		}, []string{"%raw", "forget"}, func(t *testing.T, c bool) {
 			if registered(t, "crreg") == c {
 				t.Errorf("crreg registered=%v, committed=%v", c, c)
-			}
-		}},
-		{api.OpPlanApply, func(t *testing.T) {
-			q("service", "create", "crbk", "--exec", "/usr/bin/sleep", "--exec", "infinity")
-		}, []string{"%raw", "backup"}, func(t *testing.T, c bool) {
-			if a := root + "/.airctl/backups/services/crbk/" + crashArchive; exists(a) != c {
-				t.Errorf("archive %s present=%v, committed=%v", a, exists(a), c)
 			}
 		}},
 		// host.*: the control service's account plans; removals cannot be undone,

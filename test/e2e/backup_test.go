@@ -28,7 +28,7 @@ func setupBackupTargetAndPolicy(t *testing.T, w *world.World, targetDir, svcName
 		Kind:              "filesystem",
 		Config:            cfgJSON,
 		GenerateTargetKey: true,
-		TransferMode:      "direct",
+		TransferMode:      "hub_relay",
 		NetworkScope:      "private_allowed",
 		ConditionalCreate: "required",
 		RetentionLock:     json.RawMessage(`{"mode":"none"}`),

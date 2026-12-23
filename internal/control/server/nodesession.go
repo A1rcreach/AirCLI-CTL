@@ -138,6 +138,9 @@ func (s *NodeSession) handle(ctx context.Context, raw net.Conn) {
 	defer sess.Close()
 	tunnel := &MuxTunnel{id: nodeID, sess: sess}
 	s.Module.Registry().Register(nodeID, tunnel)
+	if s.Module.BackupBridge != nil {
+		s.Module.BackupBridge.ResetSpokeDispatch(nodeID)
+	}
 	defer s.Module.Registry().Unregister(nodeID, tunnel)
 
 	go func() {

@@ -2623,7 +2623,7 @@
    "effect": "read",
    "confirm": "none",
    "stream": false,
-   "sensitive": false,
+   "sensitive": true,
    "resource": {
     "kind": "node",
     "field": "node_id"

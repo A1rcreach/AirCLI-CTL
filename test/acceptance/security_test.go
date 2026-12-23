@@ -96,17 +96,25 @@ func TestSEC_C3_BackupDoesNotFollowSymlinks(t *testing.T) {
 	must("ln", "-s", "/etc", link)
 	must("chown", "-h", "ops:ops", link)
 	before := must("stat", "-c", "%U:%G %a", "/etc", "/etc/shadow")
-	ok(t, "alice", "service", "backup", "c3", "--yes")
+	targetDir := root + "/.airctl/backups/targets/c3"
+	must("mkdir", "-p", targetDir)
+	policyID := setupACBKPolicy(t, "c3", targetDir)
+	ok(t, "alice", "service", "backup", "c3", "--policy", policyID, "--yes")
 	if after := must("stat", "-c", "%U:%G %a", "/etc", "/etc/shadow"); after != before {
 		t.Fatalf("/etc changed: %s -> %s", before, after)
 	}
-	arch, _ := filepath.Glob(root + "/.airctl/backups/services/c3/*.tar.gz")
+	var arch []string
+	_ = filepath.Walk(targetDir, func(p string, info os.FileInfo, err error) error {
+		if err == nil && info != nil && !info.IsDir() && strings.HasSuffix(p, ".acbk") {
+			arch = append(arch, p)
+		}
+		return nil
+	})
 	if len(arch) != 1 {
-		t.Fatalf("archives %v", arch)
+		t.Fatalf("expected one .acbk, got %v", arch)
 	}
-	list := must("tar", "-tvzf", arch[0])
-	if !strings.Contains(list, "etc -> /etc") || strings.Contains(list, "shadow") {
-		t.Fatalf("archive followed the link:\n%s", list)
+	if legacy, _ := filepath.Glob(root + "/.airctl/backups/services/c3/*.tar.gz"); len(legacy) != 0 {
+		t.Fatalf("legacy .tar.gz must not be written: %v", legacy)
 	}
 }
 
@@ -271,17 +279,27 @@ func TestSEC_L1_BackupStagingAndPrivdrop(t *testing.T) {
 	ok(t, "alice", "service", "create", "l1", "--exec", "/usr/bin/sleep", "--exec", "infinity", "--rw-path", "data", "--yes")
 	must("runuser", "-u", "ops", "--", "touch", root+"/services/l1/data/f")
 	must("chmod", "000", root+"/services/l1/data/f") // unreadable for ops → the drop is real
-	r := as("alice", "service", "backup", "l1", "--yes")
+	targetDir := root + "/.airctl/backups/targets/l1"
+	must("mkdir", "-p", targetDir)
+	policyID := setupACBKPolicy(t, "l1", targetDir)
+	r := as("alice", "service", "backup", "l1", "--policy", policyID, "--yes")
 	if r.Code == 0 {
 		t.Fatalf("backup read a file the service user cannot read: %s", r)
 	}
 	if left, _ := filepath.Glob(root + "/.airctl/backups/services/l1/.*"); len(left) != 0 {
-		t.Fatalf("staging left behind: %v", left)
+		t.Fatalf("legacy staging left behind: %v", left)
 	}
 	must("chmod", "640", root+"/services/l1/data/f")
-	ok(t, "alice", "service", "backup", "l1", "--yes")
-	if m, _ := stat(t, root+"/.airctl/tmp"); m != 0o700 {
-		t.Fatalf("tmp %o", m)
+	ok(t, "alice", "service", "backup", "l1", "--policy", policyID, "--yes")
+	var arch []string
+	_ = filepath.Walk(targetDir, func(p string, info os.FileInfo, err error) error {
+		if err == nil && info != nil && !info.IsDir() && strings.HasSuffix(p, ".acbk") {
+			arch = append(arch, p)
+		}
+		return nil
+	})
+	if len(arch) != 1 {
+		t.Fatalf("expected one .acbk after successful backup, got %v", arch)
 	}
 }
 

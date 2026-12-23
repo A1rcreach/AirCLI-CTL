@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 
@@ -161,11 +162,11 @@ func TestSpokeBackupWorkHubRelayAndTempCleanup(t *testing.T) {
 			if !ok {
 				return errors.New("relay token not registered")
 			}
-			stagedPath = p
-			if st, err := os.Stat(p); err == nil && st.Mode().Perm() != 0o600 {
+			stagedPath = p.path
+			if st, err := os.Stat(p.path); err == nil && st.Mode().Perm() != 0o600 {
 				t.Errorf("expected 0600 mode on relay temp file, got %o", st.Mode().Perm())
 			}
-			b, err := os.ReadFile(p)
+			b, err := os.ReadFile(p.path)
 			if err != nil {
 				return err
 			}
@@ -198,8 +199,8 @@ func TestSpokeBackupWorkHubRelayAndTempCleanup(t *testing.T) {
 		grant: peer.grant,
 		onReport: func(rep api.NodeBackupReportParams) error {
 			if rep.Phase == "relay_ready" {
-				if p, ok := m.lookupRelayFile(rep.RelayToken); ok {
-					stagedPath = p
+				if e, ok := m.lookupRelayFile(rep.RelayToken); ok {
+					stagedPath = e.path
 				}
 				return errors.New("hub cancelled pull")
 			}
@@ -226,7 +227,7 @@ func TestSpokeBackupWorkHubRelayAndTempCleanup(t *testing.T) {
 	if err := os.WriteFile(rPath, []byte("ACBK:restored-tar-bytes"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	m.registerRelayFile("restore-1", rPath)
+	m.registerRelayFile("restore-1", "restore-1", rPath)
 
 	rPeer := &fakeBackupPeer{
 		grant: api.NodeBackupGrantResult{
@@ -237,7 +238,7 @@ func TestSpokeBackupWorkHubRelayAndTempCleanup(t *testing.T) {
 			TargetKeyBase64: base64.StdEncoding.EncodeToString(targetKey),
 		},
 	}
-	rMeta, _ := json.Marshal(dn.BackupRestoreWorkMeta{RestoreID: "restore-1", SnapshotID: "snap-1", SourceKind: "host_paths", TransferMode: "hub_relay"})
+	rMeta, _ := json.Marshal(dn.BackupRestoreWorkMeta{RestoreID: "restore-1", SnapshotID: "snap-1", SourceKind: "host_paths", TransferMode: "hub_relay", RelayToken: "restore-1"})
 	if err := m.ExecuteBackupWork(context.Background(), rPeer, "spoke-1", api.NodeWorkItem{
 		ID:       "restore-1:backup.restore:spoke-1",
 		Kind:     string(dn.WorkBackupRestore),
@@ -252,4 +253,94 @@ func TestSpokeBackupWorkHubRelayAndTempCleanup(t *testing.T) {
 	if _, err := os.Stat(rPath); !os.IsNotExist(err) {
 		t.Fatalf("expected restore relay temp file %q to be cleaned up, stat err=%v", rPath, err)
 	}
+}
+
+type countingHostBackupStreamer struct {
+	restoreCalls int
+}
+
+func (c *countingHostBackupStreamer) StreamBackup(_ context.Context, _ port.HostBackupStreamRequest) (io.ReadCloser, error) {
+	return io.NopCloser(bytes.NewReader(nil)), nil
+}
+
+func (c *countingHostBackupStreamer) StreamRestore(_ context.Context, _ port.HostRestoreStreamRequest, r io.Reader) (string, error) {
+	c.restoreCalls++
+	_, _ = io.Copy(io.Discard, r)
+	return "", nil
+}
+
+func TestSpokeRestoreRejectsTamperedBeforeHostWrite(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	// Plant an orphan temp file to verify startup GC in dedicated BackupTempDir.
+	orphan := filepath.Join(dir, "acbk-relay-orphan.tmp")
+	if err := os.WriteFile(orphan, []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	codec := partialFailBackupCodec{err: errors.New("acbk: trailing AEAD tag mismatch")}
+	host := &countingHostBackupStreamer{}
+	m := &Module{
+		BackupCodec:   codec,
+		HostBackup:    host,
+		BackupTempDir: dir,
+	}
+
+	// Verify registerRelayFile overwrites remove previous file.
+	prev := filepath.Join(dir, "prev.tmp")
+	next := filepath.Join(dir, "next.tmp")
+	_ = os.WriteFile(prev, []byte("1"), 0o600)
+	_ = os.WriteFile(next, []byte("2"), 0o600)
+	m.registerRelayFile("tok-dup", "job-1", prev)
+	m.registerRelayFile("tok-dup", "job-1", next)
+	if _, err := os.Stat(prev); !os.IsNotExist(err) {
+		t.Fatalf("expected overwritten relay file %s to be deleted", prev)
+	}
+	_ = os.Remove(next)
+
+	key := bytes.Repeat([]byte{0x55}, 32)
+	tampered := []byte("tampered-acbk-stream")
+
+	// Stage via backupTempDir (which also runs one-time orphan GC).
+	staged := filepath.Join(m.backupTempDir(), "staged-tamper.acbk")
+	if err := os.WriteFile(staged, tampered, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
+		t.Fatalf("expected startup GC to remove orphan %s", orphan)
+	}
+
+	m.registerRelayFile("tok-tamper", "restore-tamper", staged)
+	peer := &fakeBackupPeer{
+		grant: api.NodeBackupGrantResult{
+			RunID:           "restore-tamper",
+			SnapshotID:      "snap-1",
+			SourceKind:      "host_paths",
+			TransferMode:    "hub_relay",
+			TargetKeyBase64: base64.StdEncoding.EncodeToString(key),
+		},
+	}
+	rMeta, _ := json.Marshal(dn.BackupRestoreWorkMeta{
+		RestoreID: "restore-tamper", SnapshotID: "snap-1", SourceKind: "host_paths",
+		TransferMode: "hub_relay", RelayToken: "tok-tamper",
+	})
+	if err := m.ExecuteBackupWork(context.Background(), peer, "spoke-1", api.NodeWorkItem{
+		ID: "w-tamper", Kind: string(dn.WorkBackupRestore), JobID: "restore-tamper", MetaJSON: string(rMeta),
+	}); err == nil {
+		t.Fatal("expected tampered ACBK restore to fail")
+	}
+	if host.restoreCalls != 0 {
+		t.Fatalf("StreamRestore must not be called on tampered ACBK; calls=%d", host.restoreCalls)
+	}
+}
+
+type partialFailBackupCodec struct {
+	fakeSpokeCodec
+	err error
+}
+
+func (c partialFailBackupCodec) DecodeServiceStream(r io.Reader, w io.Writer, _ []byte) (port.ServiceDecodeResult, error) {
+	_, _ = io.Copy(io.Discard, r)
+	_, _ = w.Write([]byte("partial-plaintext-before-tag-failure"))
+	return port.ServiceDecodeResult{}, c.err
 }

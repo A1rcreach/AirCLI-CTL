@@ -271,6 +271,9 @@ type BackupNodeBridge interface {
 	PendingBackupWork(ctx context.Context, nodeID string) ([]BackupWorkItem, error)
 	HandleBackupGrant(ctx context.Context, nodeID, runID, kind string) (BackupGrant, error)
 	HandleBackupReport(ctx context.Context, nodeID string, rep BackupNodeReport) error
+	// ResetSpokeDispatch clears sticky dispatched flags for nodeID so a rebuilt
+	// session can re-offer unfinished (not-yet-granted) backup/restore work.
+	ResetSpokeDispatch(nodeID string)
 }
 
 // NodeStreamRelay allows backup.Module to pull/push ciphertext over existing

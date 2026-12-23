@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 21,
-      "loc": 12368
+      "loc": 12381
     },
     {
       "level": 1,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 28,
-      "loc": 11033
+      "loc": 11077
     },
     {
       "level": 2,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 3626
+      "loc": 3629
     },
     {
       "level": 3,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 48417
+      "loc": 48661
     },
     {
       "level": 5,
@@ -106,7 +106,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 9241
+      "loc": 9244
     },
     {
       "level": 7,
@@ -287,7 +287,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 8657,
+      "loc": 8670,
       "testLoc": 399,
       "files": [
         {
@@ -404,7 +404,7 @@
         },
         {
           "name": "redacted_generated.go",
-          "loc": 200
+          "loc": 213
         },
         {
           "name": "redaction.go",
@@ -1884,12 +1884,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package backup implements the declarative backup scheduler, Hub self-backup pipeline, target/policy/snapshot/recovery-key management, and ciphertext integrity verification.",
-      "loc": 3484,
-      "testLoc": 1027,
+      "loc": 3650,
+      "testLoc": 1325,
       "files": [
         {
           "name": "activator.go",
-          "loc": 384
+          "loc": 388
         },
         {
           "name": "hub_backup.go",
@@ -1897,11 +1897,11 @@
         },
         {
           "name": "module.go",
-          "loc": 1393
+          "loc": 1405
         },
         {
           "name": "spoke_orchestrator.go",
-          "loc": 1045
+          "loc": 1195
         },
         {
           "name": "verify.go",
@@ -2299,12 +2299,12 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "loc": 5199,
-      "testLoc": 2037,
+      "loc": 5277,
+      "testLoc": 2128,
       "files": [
         {
           "name": "backup_work.go",
-          "loc": 484
+          "loc": 558
         },
         {
           "name": "ca_pub.go",
@@ -2348,7 +2348,7 @@
         },
         {
           "name": "module.go",
-          "loc": 271
+          "loc": 272
         },
         {
           "name": "nodes.go",
@@ -2376,7 +2376,7 @@
         },
         {
           "name": "spoke.go",
-          "loc": 431
+          "loc": 434
         },
         {
           "name": "sync.go",
@@ -2943,8 +2943,8 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package backup holds the pure domain model, validation rules, run/verify state transitions, and retention evaluation for AirCreach declarative backups.",
-      "loc": 956,
-      "testLoc": 196,
+      "loc": 998,
+      "testLoc": 254,
       "files": [
         {
           "name": "retention.go",
@@ -2960,7 +2960,7 @@
         },
         {
           "name": "validate.go",
-          "loc": 389
+          "loc": 431
         }
       ],
       "imports": 3,
@@ -3155,7 +3155,7 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package node is the multi-node domain: hub directory, join tokens, signed desired envelopes, sync jobs and cross-node restore jobs.",
-      "loc": 601,
+      "loc": 603,
       "testLoc": 85,
       "files": [
         {
@@ -3172,7 +3172,7 @@
         },
         {
           "name": "work.go",
-          "loc": 158
+          "loc": 160
         }
       ],
       "imports": 2,
@@ -3465,7 +3465,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 1897,
+      "loc": 1900,
       "testLoc": 40,
       "files": [
         {
@@ -3478,7 +3478,7 @@
         },
         {
           "name": "backup.go",
-          "loc": 399
+          "loc": 402
         },
         {
           "name": "cert.go",
@@ -3591,7 +3591,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 3494,
+      "loc": 3497,
       "testLoc": 1976,
       "files": [
         {
@@ -3624,7 +3624,7 @@
         },
         {
           "name": "nodesession.go",
-          "loc": 654
+          "loc": 657
         },
         {
           "name": "remote.go",
@@ -9575,8 +9575,8 @@
   ],
   "stats": {
     "packages": 189,
-    "loc": 128734,
-    "testLoc": 34569,
+    "loc": 129041,
+    "testLoc": 35016,
     "edges": 875,
     "violations": 0,
     "unassigned": 0

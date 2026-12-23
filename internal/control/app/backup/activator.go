@@ -23,6 +23,10 @@ const (
 	leaseRenewEvery = 30 * time.Second
 )
 
+// spokeWorkHardTimeout caps how long Hub will renew a Spoke run's lease without
+// completion. Package-level so tests can shorten it.
+var spokeWorkHardTimeout = 30 * time.Minute
+
 // Start inspects the database with a single lightweight query. If orphan runs
 // exist from a prior crash, they are synchronously recovered to interrupted.
 // When enabled_count == 0, the module remains Dormant with zero goroutines.

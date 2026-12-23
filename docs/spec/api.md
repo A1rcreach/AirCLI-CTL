@@ -244,7 +244,7 @@
 | `node.restore.list` | authorized |  | `{}` |
 | `node.restore.show` | authorized |  | `{id}` |
 | `node.revoke` | authorized | 写 | `{id}` |
-| `node.session.backup.grant` | internal |  | `{node_id, run_id, kind}` |
+| `node.session.backup.grant` | internal | 敏感 | `{node_id, run_id, kind}` |
 | `node.session.backup.report` | internal | 写 | `{node_id, run_id, kind, phase, relay_token, snapshot_id, object_key, manifest_key, header_sha256, payload_sha256, manifest_sha256, prev_manifest_sha256, ciphertext_sha256, ciphertext_bytes, error_code, error_detail}` |
 | `node.session.heartbeat` | internal | 写 | `{node_id, applied_generation, capabilities}` |
 | `node.session.notify.report` | internal | 写 | `{node_id, spoke_epoch, hub_epoch, snapshot_id, snapshot_done, is_snapshot, lag_estimate, states, events, overflow}` |

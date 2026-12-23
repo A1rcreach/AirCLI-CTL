@@ -633,7 +633,7 @@ var Ops = withExtensions(map[Op]Spec{
 	OpNodeRestoreCancel:   {New: p[NodeRestoreCancelParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
 	OpNodeWorkReport:      {New: p[NodeWorkReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[OpResult]()},
 	OpNodeNotifyReport:    {New: p[NodeNotifyReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[NodeNotifyReportResult]()},
-	OpNodeBackupGrant:     {New: p[NodeBackupGrantParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[NodeBackupGrantResult]()},
+	OpNodeBackupGrant:     {New: p[NodeBackupGrantParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Sensitive: true, Result: res[NodeBackupGrantResult]()},
 	OpNodeBackupReport:    {New: p[NodeBackupReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[OpResult]()},
 	OpNodeEnroll:          {New: p[NodeEnrollParams](), Sensitive: true, Resource: Target{Kind: ResourceNode}, Result: res[NodeEnrollResult]()},
 	OpNodeDescribe:        {New: p[NodeDescribeParams](), Result: res[NodeDescribed]()},

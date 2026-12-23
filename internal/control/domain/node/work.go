@@ -42,6 +42,8 @@ type BackupRestoreWorkMeta struct {
 	Mounts       []string       `json:"mounts,omitempty"`
 	Remaps       []RestoreRemap `json:"remaps,omitempty"`
 	TransferMode string         `json:"transfer_mode"`
+	RelayToken   string         `json:"relay_token,omitempty"` // hub_relay: opaque staging token (≠ restore_id)
+	CreateJSON   string         `json:"create_json,omitempty"` // remapped docker recreate payload
 }
 
 // TargetPhase is per-target progress inside a sync or restore job.

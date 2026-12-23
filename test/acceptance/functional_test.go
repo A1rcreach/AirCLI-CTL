@@ -5,6 +5,7 @@ package acceptance
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,6 +18,40 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 )
+
+// setupACBKPolicy creates a Hub-local filesystem target (hub_relay) and an
+// enabled service_docker policy for svcName; returns the policy ID.
+func setupACBKPolicy(t *testing.T, svcName, targetDir string) string {
+	t.Helper()
+	tgFile := filepath.Join(os.TempDir(), "acbk-tg-"+svcName+".json")
+	tg := map[string]any{
+		"name": "fs-" + svcName, "kind": "filesystem",
+		"config":              map[string]any{"path": targetDir, "prefix": "svc"},
+		"generate_target_key": true, "transfer_mode": "hub_relay",
+		"network_scope": "private_allowed", "conditional_create": "required",
+		"retention_lock": map[string]any{"mode": "none"}, "enabled": true,
+	}
+	b, _ := json.Marshal(tg)
+	if err := os.WriteFile(tgFile, b, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tgOut := decode[api.BackupTargetInfo](t, ok(t, "adm1", "backup", "target", "create", "--file", tgFile, "--yes"))
+
+	polFile := filepath.Join(os.TempDir(), "acbk-pol-"+svcName+".json")
+	pol := map[string]any{
+		"name": "pol-" + svcName, "source_kind": "service_docker",
+		"source_spec": map[string]any{"service_name": svcName},
+		"target_id":   tgOut.ID, "schedule_expr": "@daily", "timezone": "UTC",
+		"misfire_policy": "skip", "retention": map[string]any{"keep_last": 5, "min_keep": 1},
+		"restore_drill_days": 0, "failure_alert_threshold": 1, "enabled": true,
+	}
+	pb, _ := json.Marshal(pol)
+	if err := os.WriteFile(polFile, pb, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	pOut := decode[api.BackupPolicyInfo](t, ok(t, "adm1", "backup", "policy", "create", "--file", polFile, "--yes"))
+	return pOut.ID
+}
 
 func createDemo(t *testing.T, name string) {
 	ok(t, "alice", "service", "create", name, "--exec", "/usr/bin/sleep", "--exec", "infinity",
@@ -212,13 +247,22 @@ func TestF_SVC_10_NativeServiceBaseAndDropIn(t *testing.T) {
 
 func TestF_SVC_6_Backup(t *testing.T) {
 	createDemo(t, "bk")
-	ok(t, "alice", "service", "backup", "bk", "--yes")
-	arch, _ := filepath.Glob(root + "/.airctl/backups/services/bk/*.tar.gz")
+	targetDir := root + "/.airctl/backups/targets/bk"
+	must("mkdir", "-p", targetDir)
+	policyID := setupACBKPolicy(t, "bk", targetDir)
+	ok(t, "alice", "service", "backup", "bk", "--policy", policyID, "--yes")
+	var arch []string
+	_ = filepath.Walk(targetDir, func(p string, info os.FileInfo, err error) error {
+		if err == nil && info != nil && !info.IsDir() && strings.HasSuffix(p, ".acbk") {
+			arch = append(arch, p)
+		}
+		return nil
+	})
 	if len(arch) != 1 {
-		t.Fatalf("%v", arch)
+		t.Fatalf("expected one .acbk under %s, got %v", targetDir, arch)
 	}
-	if m, o := stat(t, arch[0]); m != 0o640 || o != "root:ops" {
-		t.Fatalf("archive %o %s", m, o)
+	if m, _ := stat(t, arch[0]); m&0o077 != 0 {
+		t.Fatalf("acbk permissions too open: %o", m)
 	}
 }
 

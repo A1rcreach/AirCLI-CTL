@@ -197,6 +197,9 @@ func (s *SpokeLoop) sessionOnce(ctx context.Context) error {
 		}
 		lt := NewInprocTunnel(ctx, st.nodeID, s.Module)
 		s.Module.Registry().Register(st.nodeID, lt)
+		if s.Module.BackupBridge != nil {
+			s.Module.BackupBridge.ResetSpokeDispatch(st.nodeID)
+		}
 		defer func() {
 			s.Module.Registry().Unregister(st.nodeID, lt)
 			_ = lt.Close()

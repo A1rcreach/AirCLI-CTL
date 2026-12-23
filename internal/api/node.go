@@ -433,9 +433,9 @@ type NodeRestoreCancelParams struct {
 
 // NodeBackupGrantParams requests scoped credentials for an active backup/restore run.
 type NodeBackupGrantParams struct {
-	NodeID string `json:"node_id"`
-	RunID  string `json:"run_id"`
-	Kind   string `json:"kind"` // "backup.run" | "backup.restore"
+	NodeID string `json:"node_id" audit:"keep"`
+	RunID  string `json:"run_id" audit:"keep"`
+	Kind   string `json:"kind" audit:"keep"` // "backup.run" | "backup.restore"
 }
 
 // NodeBackupGrantResult carries short-lived run-scoped backup parameters.

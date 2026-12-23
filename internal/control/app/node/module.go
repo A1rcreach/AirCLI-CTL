@@ -78,13 +78,14 @@ type Module struct {
 	HostBackup    port.HostBackupStreamer
 	BackupTempDir string
 
-	tunnelInit sync.Once
-	relayMu    sync.Mutex
-	relayFiles map[string]string
-	startOnce  sync.Once
-	startedAt  int64
-	spokeMu    sync.Mutex
-	spokeStop  func()
+	tunnelInit       sync.Once
+	relayMu          sync.Mutex
+	relayFiles       map[string]relayFileEntry
+	relayCleanupOnce sync.Once
+	startOnce        sync.Once
+	startedAt        int64
+	spokeMu          sync.Mutex
+	spokeStop        func()
 }
 
 func (m *Module) localStartAt(now int64) int64 {

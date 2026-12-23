@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
+	"os"
 	"sync"
 	"time"
 
@@ -39,7 +41,12 @@ type spokeWorkEntry struct {
 	mounts             []string
 	remaps             []dn.RestoreRemap
 	serviceName        string
+	createJSON         []byte
+	relayToken         string // hub_relay restore staging token (≠ id)
 	dispatched         bool
+	granted            bool
+	grantCount         int
+	startedAt          time.Time
 	ctx                context.Context
 	cancel             context.CancelFunc
 	stopRenew          func()
@@ -158,6 +165,7 @@ func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy,
 		manifestKey:        func() string { _, k, _ := dbackup.ObjectKeys(prefix, instID, p.ID, snapshotID, now); return k }(),
 		prevManifestSHA:    p.ChainHeadSHA256,
 		installationID:     instID,
+		startedAt:          m.Clock.Now(),
 		ctx:                runCtx,
 		cancel:             cancel,
 		stopRenew:          stopRenew,
@@ -171,19 +179,24 @@ func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy,
 	m.spokeWork[runID] = entry
 	m.mu.Unlock()
 
-	// Lease renewal and cancellation monitor for this Spoke run.
+	// Lease renewal, hard-timeout, and cancellation monitor for this Spoke run.
 	go func() {
 		defer m.trackInflightEnd(runID)
 		defer cancel()
 		defer stopRenew()
 		t := time.NewTicker(leaseRenewEvery)
 		defer t.Stop()
+		hard := time.NewTimer(spokeWorkHardTimeout)
+		defer hard.Stop()
 		for {
 			select {
 			case <-renewDone:
 				return
 			case <-runCtx.Done():
 				m.cancelSpokeWorkEntry(runID)
+				return
+			case <-hard.C:
+				m.failSpokeWorkTimeout(runID, "spoke_timeout", "spoke backup run exceeded hard timeout without completion")
 				return
 			case <-t.C:
 				until := m.Clock.Now().Unix() + int64(leaseDuration.Seconds())
@@ -216,6 +229,42 @@ func (m *Module) cancelSpokeWorkEntry(runID string) {
 		})
 	}
 	entry.finish(context.Canceled)
+}
+
+// failSpokeWorkTimeout marks a silent Spoke run as failed, releases its lease, and finishes waiters.
+func (m *Module) failSpokeWorkTimeout(runID, code, detail string) {
+	m.mu.Lock()
+	entry, ok := m.spokeWork[runID]
+	if ok {
+		delete(m.spokeWork, runID)
+	}
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	if entry.kind == dn.WorkBackupRun {
+		fin := m.Clock.Now().Unix()
+		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+			_, _ = r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, dbackup.RunFailed, nil, &fin, 0, code, detail)
+			if cur, ok, err := r.GetBackupPolicy(entry.policy.ID); err == nil && ok {
+				_ = r.UpdateBackupPolicyAfterRun(cur.ID, fin, cur.NextRunAt, cur.ConsecutiveFailures+1, cur.ChainHeadSHA256, fin)
+			}
+			return r.ReleaseBackupLease(entry.policy.ID, entry.run.LeaseToken)
+		})
+	}
+	entry.finish(fault.New(fault.ServiceFailed, "%s: %s", code, detail))
+}
+
+// ResetSpokeDispatch implements port.BackupNodeBridge: after a session rebuild,
+// unfinished work that was listed but never granted can be offered again.
+func (m *Module) ResetSpokeDispatch(nodeID string) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, e := range m.spokeWork {
+		if e.nodeID == nodeID && !e.granted {
+			e.dispatched = false
+		}
+	}
 }
 
 // PendingBackupWork returns active backup/restore work items awaiting dispatch to nodeID.
@@ -263,6 +312,8 @@ func (m *Module) PendingBackupWork(_ context.Context, nodeID string) ([]port.Bac
 				Mounts:       e.mounts,
 				Remaps:       e.remaps,
 				TransferMode: string(e.target.TransferMode),
+				RelayToken:   e.relayToken,
+				CreateJSON:   string(e.createJSON),
 			})
 			if err != nil {
 				continue
@@ -344,12 +395,30 @@ func (m *Module) HandleBackupGrant(ctx context.Context, nodeID, runID, kind stri
 		}
 	}
 
+	m.mu.Lock()
+	entry.grantCount++
+	regrant := entry.grantCount > 1
+	entry.granted = true
+	m.mu.Unlock()
+	if regrant {
+		slog.Warn("backup grant re-issued",
+			"run_id", entry.id,
+			"node_id", nodeID,
+			"kind", kind,
+			"grant_count", entry.grantCount,
+		)
+	}
+
 	if entry.kind == dn.WorkBackupRun {
 		startUnix := m.Clock.Now().Unix()
-		_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
+		if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
 			_, err := r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, dbackup.RunRunning, &startUnix, nil, 0, "", "")
 			return err
-		})
+		}); err != nil {
+			clear(targetKey)
+			clear(grant.TargetSecret)
+			return port.BackupGrant{}, fmt.Errorf("update backup run state: %w", err)
+		}
 	}
 	return grant, nil
 }
@@ -590,7 +659,7 @@ func (m *Module) handleSpokeRestoreReport(entry *spokeWorkEntry, rep port.Backup
 // StartSpokeRestore dispatches a WorkBackupRestore to nodeID (and pushes the
 // ciphertext stream over StreamBlob 0x05 when transfer_mode == "hub_relay"),
 // returning a channel that receives the restore outcome.
-func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName string, mounts []string, remaps []dn.RestoreRemap) (<-chan error, error) {
+func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName string, mounts []string, remaps []dn.RestoreRemap, createJSON []byte) (<-chan error, error) {
 	var snap dbackup.Snapshot
 	var pol dbackup.Policy
 	var tg dbackup.Target
@@ -627,6 +696,7 @@ func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName 
 	}
 
 	restoreID := m.IDs.New()
+	relayToken := m.IDs.Token()
 	if tg.TransferMode == dbackup.TransferHubRelay {
 		if m.Relay == nil {
 			return nil, fault.New(fault.Internal, "node stream relay not configured")
@@ -644,7 +714,7 @@ func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName 
 		if size <= 0 {
 			size = snap.CiphertextBytes
 		}
-		if _, _, err := m.Relay.PushRestoreBlob(ctx, nodeID, restoreID, restoreID, snap.CiphertextSHA256, size, rc); err != nil {
+		if _, _, err := m.Relay.PushRestoreBlob(ctx, nodeID, restoreID, relayToken, snap.CiphertextSHA256, size, rc); err != nil {
 			return nil, err
 		}
 	}
@@ -663,6 +733,9 @@ func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName 
 		serviceName:    serviceName,
 		mounts:         mounts,
 		remaps:         remaps,
+		createJSON:     append([]byte(nil), createJSON...),
+		relayToken:     relayToken,
+		startedAt:      m.Clock.Now(),
 		ctx:            rctx,
 		cancel:         cancel,
 		doneCh:         make(chan error, 1),
@@ -673,6 +746,27 @@ func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName 
 	}
 	m.spokeWork[restoreID] = entry
 	m.mu.Unlock()
+
+	go func() {
+		hard := time.NewTimer(spokeWorkHardTimeout)
+		defer hard.Stop()
+		select {
+		case <-entry.ctx.Done():
+			return
+		case <-hard.C:
+			m.mu.Lock()
+			cur, ok := m.spokeWork[restoreID]
+			if ok {
+				delete(m.spokeWork, restoreID)
+			}
+			m.mu.Unlock()
+			if ok {
+				cur.cancel()
+				cur.finish(fault.New(fault.ServiceFailed, "spoke_timeout: spoke restore exceeded hard timeout"))
+			}
+		}
+	}()
+
 	return entry.doneCh, nil
 }
 
@@ -961,13 +1055,10 @@ func (m *Module) runLocalServiceBackup(ctx context.Context, pol dbackup.Policy, 
 
 // RunServiceRestore implements port.ServiceBackupRunner: downloads and decrypts
 // an ACBK snapshot (rejecting raw .tar.gz or tampered ciphertext) and streams
-// plaintext tar to the local host agent via state.restore.stream.
+// plaintext tar to the host (local) or dispatches WorkBackupRestore to a Spoke.
 func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreRequest) (port.ServiceRestoreResult, error) {
 	if req.SnapshotID == "" {
 		return port.ServiceRestoreResult{}, fault.New(fault.Invalid, "snapshot_id is required for service.restore")
-	}
-	if m.HostStream == nil {
-		return port.ServiceRestoreResult{}, fault.New(fault.Internal, "host backup streamer is not configured")
 	}
 	var snap dbackup.Snapshot
 	var pol dbackup.Policy
@@ -997,6 +1088,37 @@ func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreR
 	if pol.SourceKind == dbackup.SourceHubControl {
 		return port.ServiceRestoreResult{}, fault.New(fault.Invalid, "cannot restore hub_control snapshot via service.restore")
 	}
+
+	// Remote Spoke path: dispatch WorkBackupRestore and wait (mirrors RunServiceBackup).
+	if pol.NodeID != nil && *pol.NodeID != "" && !m.isLocalNode(*pol.NodeID) {
+		doneCh, err := m.StartSpokeRestore(ctx, req.SnapshotID, req.ServiceName, req.Mounts, nil, req.CreateJSON)
+		if err != nil {
+			return port.ServiceRestoreResult{}, err
+		}
+		select {
+		case err := <-doneCh:
+			if err != nil {
+				return port.ServiceRestoreResult{}, err
+			}
+			return port.ServiceRestoreResult{SnapshotID: snap.ID}, nil
+		case <-ctx.Done():
+			m.mu.Lock()
+			for id, e := range m.spokeWork {
+				if e.kind == dn.WorkBackupRestore && e.snapshotID == snap.ID {
+					delete(m.spokeWork, id)
+					e.cancel()
+					e.finish(ctx.Err())
+					break
+				}
+			}
+			m.mu.Unlock()
+			return port.ServiceRestoreResult{}, ctx.Err()
+		}
+	}
+
+	if m.HostStream == nil {
+		return port.ServiceRestoreResult{}, fault.New(fault.Internal, "host backup streamer is not configured")
+	}
 	if len(tg.TargetKeySealed) == 0 {
 		return port.ServiceRestoreResult{}, fault.New(fault.Conflict, "backup target %q has no target_key_sealed", tg.Name)
 	}
@@ -1016,25 +1138,25 @@ func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreR
 	}
 	defer rc.Close()
 
-	pr, pw := io.Pipe()
-	decErrCh := make(chan error, 1)
-	go func() {
-		_, derr := m.Codec.DecodeServiceStream(rc, pw, targetKey)
-		_ = pw.CloseWithError(derr)
-		decErrCh <- derr
-	}()
+	// Decrypt + AEAD-verify into a restricted temp file BEFORE touching live data.
+	plainPath, err := decryptServiceACBKToTemp(m.Codec, rc, targetKey)
+	if err != nil {
+		return port.ServiceRestoreResult{}, fault.New(fault.SafetyCheck, "acbk decrypt failed: %v", err)
+	}
+	defer os.Remove(plainPath)
+
+	pf, err := os.Open(plainPath)
+	if err != nil {
+		return port.ServiceRestoreResult{}, err
+	}
+	defer pf.Close()
 
 	newID, restoreErr := m.HostStream.StreamRestore(ctx, port.HostRestoreStreamRequest{
 		SourceKind:  string(pol.SourceKind),
 		ServiceName: req.ServiceName,
 		Mounts:      req.Mounts,
 		CreateJSON:  req.CreateJSON,
-	}, pr)
-	_ = pr.Close()
-	decErr := <-decErrCh
-	if decErr != nil {
-		return port.ServiceRestoreResult{}, fault.New(fault.SafetyCheck, "acbk decrypt failed: %v", decErr)
-	}
+	}, pf)
 	if restoreErr != nil {
 		return port.ServiceRestoreResult{}, restoreErr
 	}
@@ -1042,4 +1164,32 @@ func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreR
 		SnapshotID:     snap.ID,
 		NewContainerID: newID,
 	}, nil
+}
+
+// decryptServiceACBKToTemp streams ACBK ciphertext through the codec into a
+// 0600 temp file. The file is only returned after full AEAD verification succeeds;
+// on any decode failure the temp file is removed and live data is untouched.
+func decryptServiceACBKToTemp(codec port.BackupCodec, r io.Reader, targetKey []byte) (string, error) {
+	tmp, err := os.CreateTemp("", "acbk-plain-*.tar")
+	if err != nil {
+		return "", err
+	}
+	path := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(path)
+	}
+	if err := tmp.Chmod(0o600); err != nil {
+		cleanup()
+		return "", err
+	}
+	_, derr := codec.DecodeServiceStream(r, tmp, targetKey)
+	if cerr := tmp.Close(); derr == nil && cerr != nil {
+		derr = cerr
+	}
+	if derr != nil {
+		_ = os.Remove(path)
+		return "", derr
+	}
+	return path, nil
 }

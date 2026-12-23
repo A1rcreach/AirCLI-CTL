@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"os"
+	"path/filepath"
 	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -64,7 +65,12 @@ func crashRequest() string {
 // its serial.
 func ensureCrashRemote() {
 	if remoteSerial(crashRemote) == "" {
-		f := "/tmp/airctl-crca.csr"
+		dir, err := os.MkdirTemp("", "airctl-acc-*")
+		if err != nil {
+			panic(err)
+		}
+		defer os.RemoveAll(dir)
+		f := filepath.Join(dir, "crca.csr")
 		if err := os.WriteFile(f, []byte(crashRequest()), 0o644); err != nil {
 			panic(err)
 		}

@@ -171,7 +171,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		db.Close()
 		return nil, err
 	}
-	srv := &daemon.Server{Dispatcher: a.Dispatcher, Log: log, Clock: clk}
+	srv := &daemon.Server{Handler: daemon.AsHandler(a.Dispatcher), Log: log, Clock: clk}
 	if ca != nil {
 		srv.Certs = ca
 	}

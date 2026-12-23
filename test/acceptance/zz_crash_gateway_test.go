@@ -102,7 +102,8 @@ func crgwImport(t *testing.T, name, host string) []byte {
 		t.Fatal(err)
 	}
 	n, _ := strconv.Atoi(strings.TrimSpace(uid))
-	keyFile, chainFile := "/tmp/"+name+".key", "/tmp/"+name+".pem"
+	dir := t.TempDir()
+	keyFile, chainFile := filepath.Join(dir, name+".key"), filepath.Join(dir, name+".pem")
 	if err := os.WriteFile(keyFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: kd}), 0o600); err != nil {
 		t.Fatal(err)
 	}

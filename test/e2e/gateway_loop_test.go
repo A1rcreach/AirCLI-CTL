@@ -66,6 +66,40 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("never: %s", what)
 }
 
+// settle waits until get() stops changing for quiet, then returns the value.
+func settle(t *testing.T, what string, get func() int, quiet time.Duration) int {
+	t.Helper()
+	deadline := time.Now().Add(5 * time.Second)
+	last := get()
+	quietUntil := time.Now().Add(quiet)
+	for time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+		n := get()
+		if n != last {
+			last = n
+			quietUntil = time.Now().Add(quiet)
+			continue
+		}
+		if time.Now().After(quietUntil) {
+			return last
+		}
+	}
+	t.Fatalf("never settled: %s (last %d)", what, last)
+	return 0
+}
+
+// stable asserts get() stays at want for the whole window.
+func stable(t *testing.T, what string, get func() int, want int, window time.Duration) {
+	t.Helper()
+	deadline := time.Now().Add(window)
+	for time.Now().Before(deadline) {
+		if n := get(); n != want {
+			t.Fatalf("%s: got %d, want stable %d", what, n, want)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 // servesWeb reports whether the gateway runs the web site with its
 // certificate placed.
 func servesWeb(t *testing.T, w *world.World) bool {
@@ -81,22 +115,15 @@ func TestPlacementFollowsGatewayProcess(t *testing.T) {
 	w := world.New(t)
 	withCertSite(t, w)
 	runLoop(t, w, 20*time.Millisecond)
-	time.Sleep(150 * time.Millisecond) // the certificate import's pass
-	loads := w.Gateway.Admin().Loads()
-	time.Sleep(150 * time.Millisecond)
-	if n := w.Gateway.Admin().Loads(); n != loads {
-		t.Fatalf("the loaded process was loaded again: %d loads (was %d)", n, loads)
-	}
+	eventually(t, "certificate import placed", func() bool { return servesWeb(t, w) })
+	_ = settle(t, "certificate import pass", func() int { return w.Gateway.Admin().Loads() }, 100*time.Millisecond)
 	restartGateway(t, w)
 	eventually(t, "sites placed after the restart", func() bool { return servesWeb(t, w) })
-	loads = w.Gateway.Admin().Loads()
+	loads := w.Gateway.Admin().Loads()
 	for range 3 {
 		reportReady(w)
 	}
-	time.Sleep(150 * time.Millisecond)
-	if n := w.Gateway.Admin().Loads(); n != loads {
-		t.Fatalf("placement triggered itself: %d loads (was %d)", n, loads)
-	}
+	stable(t, "placement triggered itself", func() int { return w.Gateway.Admin().Loads() }, loads, 150*time.Millisecond)
 }
 
 // Events within the debounce merge into one pass.
@@ -105,7 +132,7 @@ func TestPlacementDebounceMerges(t *testing.T) {
 	w := world.New(t)
 	withCertSite(t, w)
 	runLoop(t, w, 120*time.Millisecond)
-	time.Sleep(180 * time.Millisecond) // the start pass (skipped)
+	_ = settle(t, "start pass idle", func() int { return w.Gateway.Admin().Loads() }, 120*time.Millisecond)
 	for range 3 {
 		restartGateway(t, w)
 	}
@@ -119,10 +146,7 @@ func TestPlacementDebounceMerges(t *testing.T) {
 	}
 	wg.Wait()
 	eventually(t, "one load after the burst", func() bool { return w.Gateway.Admin().Loads() >= 1 })
-	time.Sleep(200 * time.Millisecond)
-	if n := w.Gateway.Admin().Loads(); n != 1 {
-		t.Fatalf("%d loads of the last generation for one burst, want 1", n)
-	}
+	stable(t, "one load for the burst", func() int { return w.Gateway.Admin().Loads() }, 1, 200*time.Millisecond)
 }
 
 // A referenced certificate installed again is placed without an apply:

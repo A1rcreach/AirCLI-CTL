@@ -96,7 +96,7 @@
       ],
       "z": 450,
       "packages": 1,
-      "loc": 435
+      "loc": 447
     },
     {
       "level": 6,
@@ -879,7 +879,7 @@
       "module": "app/plan",
       "doc": "Package plan runs the control service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
       "loc": 3281,
-      "testLoc": 175,
+      "testLoc": 195,
       "files": [
         {
           "name": "creds.go",
@@ -993,7 +993,7 @@
       "module": "app/system",
       "doc": "Package system implements daemon-level use cases: health, the event stream, apt installs in transient units and the control-plane self-check.",
       "loc": 624,
-      "testLoc": 0,
+      "testLoc": 86,
       "files": [
         {
           "name": "ctl.go",
@@ -1105,7 +1105,7 @@
       "module": "authkeys",
       "doc": "Package authkeys is the syntax of OpenSSH public keys and authorized_keys content, shared by the control service (validating keys) and the host agent (editing the file).",
       "loc": 282,
-      "testLoc": 65,
+      "testLoc": 95,
       "files": [
         {
           "name": "authkeys.go",
@@ -1127,7 +1127,7 @@
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
       "loc": 4500,
-      "testLoc": 479,
+      "testLoc": 582,
       "files": [
         {
           "name": "access.go",
@@ -1849,7 +1849,7 @@
       "module": "control/app",
       "doc": "Package gateway is the control service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db and makes them what the gateway runs.",
       "loc": 795,
-      "testLoc": 0,
+      "testLoc": 75,
       "files": [
         {
           "name": "converge.go",
@@ -2241,7 +2241,7 @@
       "module": "control/app",
       "doc": "Package policy owns the access policy: roles, their immutable versions, and all access grants (role, direct, temporary).",
       "loc": 901,
-      "testLoc": 0,
+      "testLoc": 70,
       "files": [
         {
           "name": "policy.go",
@@ -2272,7 +2272,7 @@
       "module": "control/app",
       "doc": "Package reconcile is the control service's desired-vs-actual use case: it compares the service records (Services) with the machine facts the host agent reports (state.service), keeps the drift of the last pass in ctl.db (reconcile_drift), announces only changed drift, offers authorized plans bound to the observed state (reconcile.plan / reconcile.apply) and issues the corrections the auto policy permits as plans of unit intents (plan.apply).",
       "loc": 1249,
-      "testLoc": 0,
+      "testLoc": 75,
       "files": [
         {
           "name": "apply.go",
@@ -3363,8 +3363,8 @@
       "group": "daemon",
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
-      "loc": 435,
-      "testLoc": 337,
+      "loc": 447,
+      "testLoc": 338,
       "files": [
         {
           "name": "admission.go",
@@ -3372,7 +3372,7 @@
         },
         {
           "name": "server.go",
-          "loc": 248
+          "loc": 260
         },
         {
           "name": "transport.go",
@@ -4348,7 +4348,7 @@
       "module": "primitive",
       "doc": "Package jsonstrict decodes JSON of the current model: unknown fields, trailing data and empty input are errors.",
       "loc": 48,
-      "testLoc": 41,
+      "testLoc": 67,
       "files": [
         {
           "name": "decode.go",
@@ -4828,7 +4828,7 @@
       "module": "secretref",
       "doc": "Package secretref is the syntax of secret references: the only place that parses or builds \"secret://\u003cname\u003e\".",
       "loc": 93,
-      "testLoc": 50,
+      "testLoc": 96,
       "files": [
         {
           "name": "secretref.go",
@@ -4950,7 +4950,7 @@
       "module": "sshdconf",
       "doc": "Package sshdconf is the syntax of airctl's sshd drop-in, shared by both planes: the allow list of managed settings, normalizing a requested setting and rendering the drop-in (the control service), and the safety floor every rendered drop-in must pass plus the parsers of what the machine has (the host agent).",
       "loc": 129,
-      "testLoc": 0,
+      "testLoc": 144,
       "files": [
         {
           "name": "sshdconf.go",
@@ -5372,7 +5372,7 @@
       "module": "validate",
       "doc": "Package validate holds pure input validation rules shared by the domain.",
       "loc": 381,
-      "testLoc": 53,
+      "testLoc": 94,
       "files": [
         {
           "name": "account.go",
@@ -8669,8 +8669,8 @@
   ],
   "stats": {
     "packages": 169,
-    "loc": 101623,
-    "testLoc": 27085,
+    "loc": 101635,
+    "testLoc": 27802,
     "edges": 783,
     "violations": 0,
     "unassigned": 0

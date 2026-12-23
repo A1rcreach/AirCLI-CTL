@@ -289,7 +289,7 @@ func (w *World) start() {
 		t.Fatal(err)
 	}
 	w.App = app
-	srv := &daemon.Server{Dispatcher: app.Dispatcher, Log: log, Clock: clock.System{}, MaxPerUID: w.Opts.MaxPerUID, Certs: worldLinkCert{}}
+	srv := &daemon.Server{Handler: daemon.AsHandler(app.Dispatcher), Log: log, Clock: clock.System{}, MaxPerUID: w.Opts.MaxPerUID, Certs: worldLinkCert{}}
 	if w.LinkCA != nil {
 		srv.Certs = w.LinkCA
 	}

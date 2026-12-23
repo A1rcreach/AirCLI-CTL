@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -41,7 +42,12 @@ var remoteAddr = net.JoinHostPort(hostIP(), "7445")
 func issueRemoteCert(name, key, cert string) {
 	must("mkdir", "-p", "/root/.config/airctl")
 	csr := must("/usr/local/bin/airctl", "cert", "remote-cli", "request", "--key", key)
-	f := "/tmp/airctl-" + name + ".csr"
+	dir, err := os.MkdirTemp("", "airctl-acc-*")
+	if err != nil {
+		panic(err)
+	}
+	defer os.RemoveAll(dir)
+	f := filepath.Join(dir, name+".csr")
 	if err := os.WriteFile(f, []byte(csr), 0o644); err != nil {
 		panic(err)
 	}
@@ -91,11 +97,12 @@ func TestR_RemoteCLI(t *testing.T) {
 	// once revoked, its next request is refused
 	tmpKey, tmpCert, tmpSession := "/root/.config/airctl/tmp.key", "/root/.config/airctl/tmp.crt", "/root/.config/airctl/tmp-session"
 	csr := must("/usr/local/bin/airctl", "cert", "remote-cli", "request", "--key", tmpKey)
-	if err := os.WriteFile("/tmp/airctl-tmp.csr", []byte(csr), 0o644); err != nil {
+	csrFile := filepath.Join(t.TempDir(), "tmp.csr")
+	if err := os.WriteFile(csrFile, []byte(csr), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	deny(t, api.CodeDenied, "bob", "cert", "remote-cli", "issue", "tmp", "--csr", "/tmp/airctl-tmp.csr", "--yes")
-	issued := decode[api.CertRemoteIssueResult](t, ok(t, "adm1", "cert", "remote-cli", "issue", "tmp", "--csr", "/tmp/airctl-tmp.csr", "--yes"))
+	deny(t, api.CodeDenied, "bob", "cert", "remote-cli", "issue", "tmp", "--csr", csrFile, "--yes")
+	issued := decode[api.CertRemoteIssueResult](t, ok(t, "adm1", "cert", "remote-cli", "issue", "tmp", "--csr", csrFile, "--yes"))
 	if err := os.WriteFile(tmpCert, []byte(issued.Cert.Certificate), 0o644); err != nil {
 		t.Fatal(err)
 	}

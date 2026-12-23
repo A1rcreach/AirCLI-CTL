@@ -10,6 +10,7 @@ import (
 	"encoding/pem"
 	"math/big"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -40,7 +41,8 @@ func TestCERT_ImportListDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	n, _ := strconv.Atoi(strings.TrimSpace(uid))
-	keyFile, chainFile := "/tmp/cert-import.key", "/tmp/cert-import.pem"
+	dir := t.TempDir()
+	keyFile, chainFile := filepath.Join(dir, "cert-import.key"), filepath.Join(dir, "cert-import.pem")
 	if err := os.WriteFile(keyFile, key, 0o600); err != nil {
 		t.Fatal(err)
 	}

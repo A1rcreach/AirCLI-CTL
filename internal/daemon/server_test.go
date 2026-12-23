@@ -20,12 +20,31 @@ import (
 )
 
 type stubSession struct {
+	h        *stubHandler
 	peer     access.Peer
 	delegate bool
 }
 
 func (s *stubSession) Delegate() bool                 { return s.delegate }
 func (s *stubSession) Inbound(func() ([]byte, error)) {}
+
+func (s *stubSession) Handle(ctx context.Context, raw []byte, reply func(api.Response) bool) bool {
+	if s.h.onHandle != nil {
+		return s.h.onHandle(ctx, s, raw, reply)
+	}
+	var req api.Request
+	if err := json.Unmarshal(raw, &req); err != nil {
+		_ = reply(api.Response{OK: false, Error: api.ErrorText(api.CodeInvalid, api.Detail("err.detail.bad_json"), err.Error())})
+		return false
+	}
+	return reply(api.Response{ID: req.ID, OK: true, Result: json.RawMessage(`{}`)})
+}
+
+func (s *stubSession) Reject(_ context.Context, reason string, _ error) {
+	s.h.mu.Lock()
+	s.h.rejects = append(s.h.rejects, reason)
+	s.h.mu.Unlock()
+}
 
 type stubHandler struct {
 	delegate bool
@@ -40,25 +59,7 @@ func (h *stubHandler) Open(_ context.Context, peer access.Peer) (daemon.Session,
 	h.mu.Lock()
 	h.opened = append(h.opened, peer)
 	h.mu.Unlock()
-	return &stubSession{peer: peer, delegate: h.delegate}, nil
-}
-
-func (h *stubHandler) Handle(ctx context.Context, sess daemon.Session, raw []byte, reply func(api.Response) bool) bool {
-	if h.onHandle != nil {
-		return h.onHandle(ctx, sess.(*stubSession), raw, reply)
-	}
-	var req api.Request
-	if err := json.Unmarshal(raw, &req); err != nil {
-		_ = reply(api.Response{OK: false, Error: api.ErrorText(api.CodeInvalid, api.Detail("err.detail.bad_json"), err.Error())})
-		return false
-	}
-	return reply(api.Response{ID: req.ID, OK: true, Result: json.RawMessage(`{}`)})
-}
-
-func (h *stubHandler) Reject(_ context.Context, _ daemon.Session, reason string, _ error) {
-	h.mu.Lock()
-	h.rejects = append(h.rejects, reason)
-	h.mu.Unlock()
+	return &stubSession{h: h, peer: peer, delegate: h.delegate}, nil
 }
 
 func (h *stubHandler) rejectedReasons() []string {

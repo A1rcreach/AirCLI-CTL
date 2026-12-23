@@ -45,7 +45,7 @@ func (m *Module) SessionCall(ctx context.Context, nodeID string, op api.Op, para
 }
 
 func callSession[P any, R any](ctx context.Context, params any, bind func(*P), fn func(module.TypedCall[P]) (R, error)) (any, error) {
-	p, ok := params.(*P)
+	p, ok := module.DecodeTypedParams[P](params)
 	if !ok {
 		return nil, fault.New(fault.Internal, "node session params type mismatch: got %T, want *%T", params, *new(P))
 	}

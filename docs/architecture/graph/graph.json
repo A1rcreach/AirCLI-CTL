@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 22,
-      "loc": 9651
+      "loc": 9684
     },
     {
       "level": 0,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 50742
+      "loc": 50792
     },
     {
       "level": 5,
@@ -1096,12 +1096,12 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 987,
-      "testLoc": 641,
+      "loc": 1020,
+      "testLoc": 654,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 694
+          "loc": 727
         },
         {
           "name": "layers.go",
@@ -1888,12 +1888,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package backup implements the declarative backup scheduler, Hub self-backup pipeline, target/policy/snapshot/recovery-key management, and ciphertext integrity verification.",
-      "loc": 5473,
-      "testLoc": 3757,
+      "loc": 5511,
+      "testLoc": 4017,
       "files": [
         {
           "name": "activator.go",
-          "loc": 515
+          "loc": 526
         },
         {
           "name": "cleanup_ctx.go",
@@ -1921,7 +1921,7 @@
         },
         {
           "name": "spoke_orchestrator.go",
-          "loc": 1420
+          "loc": 1445
         },
         {
           "name": "target_access.go",
@@ -1929,7 +1929,7 @@
         },
         {
           "name": "verify.go",
-          "loc": 472
+          "loc": 474
         }
       ],
       "imports": 14,
@@ -2240,8 +2240,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package module is the base of the control plane's use-case modules (L4.0): the operation table entry (OpDef: authorization mode, effect, confirmation tier, resource loader, handler), one authorized invocation (Call) and the environment every module gets (Env).",
-      "loc": 981,
-      "testLoc": 104,
+      "loc": 993,
+      "testLoc": 177,
       "files": [
         {
           "name": "accountfacts.go",
@@ -2273,7 +2273,7 @@
         },
         {
           "name": "typed.go",
-          "loc": 59
+          "loc": 71
         }
       ],
       "imports": 8,
@@ -2328,7 +2328,7 @@
       "group": "control",
       "module": "control/app",
       "loc": 5266,
-      "testLoc": 2173,
+      "testLoc": 2219,
       "files": [
         {
           "name": "backup_work.go",
@@ -9653,8 +9653,8 @@
   ],
   "stats": {
     "packages": 190,
-    "loc": 130699,
-    "testLoc": 38975,
+    "loc": 130782,
+    "testLoc": 39367,
     "edges": 881,
     "violations": 0,
     "unassigned": 0

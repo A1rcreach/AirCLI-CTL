@@ -32,15 +32,36 @@ type spokeRegistry struct {
 	mu         sync.Mutex
 	work       map[string]*spokeWorkEntry
 	runCancels map[string]context.CancelFunc
+	// stopped is set by cancelAll (Module.Stop) and cleared by markRunning
+	// (Module.Start). Guarded by mu.
+	stopped bool
 }
 
+// markRunning reopens the registry for a new Module.Start lifecycle.
+func (r *spokeRegistry) markRunning() {
+	r.mu.Lock()
+	r.stopped = false
+	r.mu.Unlock()
+}
+
+// registerCancel records the cancel function of an inflight run. If the
+// registry has been stopped (Module.Stop), the cancel is invoked immediately
+// and never stored, so a run that passed beginInflight just before Stop can
+// never escape cancellation and wedge waitInflight.
 func (r *spokeRegistry) registerCancel(runID string, cancel context.CancelFunc) {
 	r.mu.Lock()
-	defer r.mu.Unlock()
+	if r.stopped {
+		r.mu.Unlock()
+		if cancel != nil {
+			cancel()
+		}
+		return
+	}
 	if r.runCancels == nil {
 		r.runCancels = map[string]context.CancelFunc{}
 	}
 	r.runCancels[runID] = cancel
+	r.mu.Unlock()
 }
 
 func (r *spokeRegistry) deleteCancel(runID string) {
@@ -58,12 +79,16 @@ func (r *spokeRegistry) cancelRun(runID string) {
 	}
 }
 
+// cancelAll marks the registry stopped and cancels every registered run.
+// Later registerCancel calls cancel immediately until markRunning.
 func (r *spokeRegistry) cancelAll() {
 	r.mu.Lock()
+	r.stopped = true
 	cancels := make([]context.CancelFunc, 0, len(r.runCancels))
 	for _, rc := range r.runCancels {
 		cancels = append(cancels, rc)
 	}
+	r.runCancels = nil
 	r.mu.Unlock()
 	for _, rc := range cancels {
 		rc()

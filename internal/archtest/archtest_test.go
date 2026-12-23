@@ -77,14 +77,27 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"internal/control/app/x/notempdir.go:no-os-tempdir":        false, // os.TempDir() in control-plane module
 		"internal/control/app/x/bgctx.go:bounded-bg-context":       false, // bare context.Background() passed to external/store I/O
 		"internal/control/app/x/rawparams.go:typed-handler-params": false, // raw .Params.(*api.X) assertion in control-plane module
+		"internal/control/app/x/createtemp.go:no-os-tempdir":       false, // os.CreateTemp/MkdirTemp("", ...) falls back to os.TempDir()
+		"internal/control/app/x/todoctx.go:bounded-bg-context":     false, // bare context.TODO() passed to external/store I/O
 	}
+	count := map[string]int{}
 	for _, x := range v {
 		k := x.File + ":" + x.Rule
+		count[k]++
 		if _, ok := want[k]; ok {
 			want[k] = true
 		}
 		if x.File == "tools/x/bad.go" && x.Rule == "exec" {
 			t.Errorf("dev tools may import os/exec: %s", x)
+		}
+	}
+	// Each violating call is reported exactly once; permitted variants are not.
+	for k, n := range map[string]int{
+		"internal/control/app/x/createtemp.go:no-os-tempdir":   3, // CreateTemp("", ...), MkdirTemp((""), ...), TempDir()
+		"internal/control/app/x/todoctx.go:bounded-bg-context": 2, // relay.Push(TODO), bs.Delete(TODO); WithTimeout(TODO) derives a bound
+	} {
+		if count[k] != n {
+			t.Errorf("%s reported %d times, want %d", k, count[k], n)
 		}
 	}
 	for k, seen := range want {

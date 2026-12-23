@@ -386,7 +386,9 @@ func (m *Module) startPolicyVerifyAsync(ctx context.Context, p dbackup.Policy, t
 		return dbackup.Run{}, fault.New(fault.Conflict, "backup policy %q already has a running job", p.Name)
 	}
 
-	runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	// Derive from the module lifecycle context (like Hub/Spoke runs): detached
+	// from the caller's request cancellation, but cancelled by Module.Stop.
+	runCtx, cancel := context.WithCancel(m.sched.baseContext())
 	if !m.trackInflightStart(run.ID, cancel) {
 		cancel()
 		fin := m.Clock.Now().Unix()

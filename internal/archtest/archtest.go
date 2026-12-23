@@ -439,10 +439,18 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 			if isControlApp && ctxAlias != "" {
 				if sel, ok := x.Fun.(*ast.SelectorExpr); ok && isExternalIOReceiver(sel.X) {
 					for _, arg := range x.Args {
-						if isContextBackgroundCall(arg, ctxAlias) {
+						if name := unboundedContextCall(arg, ctxAlias); name != "" {
 							line := fset.Position(arg.Pos()).Line
-							add("bounded-bg-context", fmt.Sprintf("line %d: bare context.Background() passed to %s.%s; use a bounded timeout context (e.g. cleanupContext / context.WithTimeout)", line, exprTailName(sel.X), sel.Sel.Name))
+							add("bounded-bg-context", fmt.Sprintf("line %d: bare context.%s() passed to %s.%s; use a bounded timeout context (e.g. cleanupContext / context.WithTimeout)", line, name, exprTailName(sel.X), sel.Sel.Name))
 						}
+					}
+				}
+			}
+			if isControlApp && osAlias != "" && osAlias != "." && osAlias != "_" {
+				if sel, ok := x.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "CreateTemp" || sel.Sel.Name == "MkdirTemp") && len(x.Args) > 0 {
+					if id, ok := sel.X.(*ast.Ident); ok && id.Name == osAlias && isEmptyStringLit(x.Args[0]) {
+						line := fset.Position(x.Pos()).Line
+						add("no-os-tempdir", fmt.Sprintf("line %d: os.%s(\"\", ...) falls back to os.TempDir() and is forbidden in control-plane modules; inject a controlled 0700 directory via wiring", line, sel.Sel.Name))
 					}
 				}
 			}
@@ -626,18 +634,43 @@ func declaredNames(f *ast.File) []string {
 	return out
 }
 
-// isContextBackgroundCall reports whether e is a direct context.Background() call.
-func isContextBackgroundCall(e ast.Expr, ctxAlias string) bool {
+// unboundedContextCall returns "Background" or "TODO" when e is a direct
+// context.Background() / context.TODO() call, and "" otherwise.
+func unboundedContextCall(e ast.Expr, ctxAlias string) string {
+	if ctxAlias == "." || ctxAlias == "_" {
+		return ""
+	}
 	call, ok := e.(*ast.CallExpr)
 	if !ok || len(call.Args) != 0 {
-		return false
+		return ""
 	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "Background" {
-		return false
+	if !ok || (sel.Sel.Name != "Background" && sel.Sel.Name != "TODO") {
+		return ""
 	}
 	id, ok := sel.X.(*ast.Ident)
-	return ok && id.Name == ctxAlias
+	if !ok || id.Name != ctxAlias {
+		return ""
+	}
+	return sel.Sel.Name
+}
+
+// isEmptyStringLit reports whether e is an empty string literal ("" or the
+// raw equivalent), possibly parenthesized.
+func isEmptyStringLit(e ast.Expr) bool {
+	for {
+		p, ok := e.(*ast.ParenExpr)
+		if !ok {
+			break
+		}
+		e = p.X
+	}
+	lit, ok := e.(*ast.BasicLit)
+	if !ok || lit.Kind != token.STRING {
+		return false
+	}
+	s, err := strconv.Unquote(lit.Value)
+	return err == nil && s == ""
 }
 
 // exprTailName extracts the trailing identifier of a receiver expression

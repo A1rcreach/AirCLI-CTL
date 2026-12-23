@@ -251,6 +251,10 @@ func (m *Module) Start(ctx context.Context) error {
 		}
 	}
 
+	// Reopen the spoke cancel registry before the scheduler accepts work, so a
+	// restart after Stop registers new runs normally. Doing it before
+	// sched.start means a concurrent Stop can only leave the registry closed.
+	m.spokes.markRunning()
 	m.sched.start(ctx, st.EnabledCount, m.schedulerLoop)
 	return nil
 }
@@ -298,9 +302,16 @@ func (m *Module) trackInflightStart(runID string, cancel context.CancelFunc) boo
 	if !m.sched.beginInflight() {
 		return false
 	}
+	if testAfterBeginInflight != nil {
+		testAfterBeginInflight()
+	}
 	m.spokes.registerCancel(runID, cancel)
 	return true
 }
+
+// testAfterBeginInflight, when non-nil (tests only), runs between beginInflight
+// and registerCancel to deterministically reproduce a Stop interleaving.
+var testAfterBeginInflight func()
 
 func (m *Module) trackInflightEnd(runID string) {
 	m.spokes.deleteCancel(runID)

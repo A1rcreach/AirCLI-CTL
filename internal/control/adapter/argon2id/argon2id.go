@@ -59,7 +59,7 @@ func parse(s string) (Hasher, []byte, []byte, error) {
 		return Hasher{}, nil, nil, errors.New("not an argon2id hash")
 	}
 	var h Hasher
-	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &h.Memory, &h.Time, &h.Threads); err != nil || h.Memory > 1<<20 || h.Time > 16 {
+	if _, err := fmt.Sscanf(parts[3], "m=%d,t=%d,p=%d", &h.Memory, &h.Time, &h.Threads); err != nil || h.Memory == 0 || h.Memory > 1<<20 || h.Time == 0 || h.Time > 16 || h.Threads == 0 || h.Threads > 8 {
 		return Hasher{}, nil, nil, errors.New("bad argon2id parameters")
 	}
 	salt, err := b64.DecodeString(parts[4])

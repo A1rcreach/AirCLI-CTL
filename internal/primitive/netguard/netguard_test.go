@@ -250,3 +250,71 @@ func TestDialTLSContextAppliesHandshakeTimeoutWhenNoDeadline(t *testing.T) {
 		t.Fatalf("DialTLSContext took %v, expected ~80ms timeout", elapsed)
 	}
 }
+
+func TestAllowPrivateAndHardRejects(t *testing.T) {
+	g := New(Config{AllowPrivate: true})
+
+	allowed := []string{
+		"10.0.0.1",
+		"172.16.5.4",
+		"192.168.1.50",
+		"fc00::1",
+		"fd12:3456::1",
+		"93.184.216.34",
+	}
+	for _, raw := range allowed {
+		addr := netip.MustParseAddr(raw)
+		if err := g.CheckAddr(addr); err != nil {
+			t.Fatalf("AllowPrivate should allow %s, got %v", raw, err)
+		}
+	}
+
+	// Default Guard still rejects private addresses.
+	def := New(Config{})
+	if err := def.CheckAddr(netip.MustParseAddr("10.0.0.1")); !errors.Is(err, ErrBlockedAddress) {
+		t.Fatalf("default guard should block 10.0.0.1, got %v", err)
+	}
+
+	// Even with AllowPrivate=true, loopback, unspecified, link-local/metadata,
+	// multicast, and CGNAT remain hard-blocked.
+	blocked := []string{
+		"127.0.0.1",
+		"::1",
+		"0.0.0.0",
+		"0.1.2.3",
+		"::",
+		"169.254.169.254",
+		"fe80::1",
+		"224.0.0.1",
+		"100.64.0.1",
+	}
+	for _, raw := range blocked {
+		addr := netip.MustParseAddr(raw)
+		if err := g.CheckAddr(addr); !errors.Is(err, ErrBlockedAddress) {
+			t.Fatalf("AllowPrivate must still block %s, got %v", raw, err)
+		}
+	}
+}
+
+func TestStreamBodyTimeoutPolicy(t *testing.T) {
+	defClient := New(Config{}).HTTPClient()
+	if defClient.Timeout != DefaultRequestTimeout {
+		t.Fatalf("default client Timeout = %v, want %v", defClient.Timeout, DefaultRequestTimeout)
+	}
+
+	streamGuard := New(Config{StreamBody: true})
+	streamClient := streamGuard.HTTPClient()
+	if streamClient.Timeout != 0 {
+		t.Fatalf("StreamBody client Timeout = %v, want 0", streamClient.Timeout)
+	}
+	tr, ok := streamClient.Transport.(*http.Transport)
+	if !ok {
+		t.Fatalf("unexpected transport %T", streamClient.Transport)
+	}
+	if tr.ResponseHeaderTimeout != DefaultResponseHeaderTimeout {
+		t.Fatalf("ResponseHeaderTimeout = %v, want %v", tr.ResponseHeaderTimeout, DefaultResponseHeaderTimeout)
+	}
+	if tr.TLSHandshakeTimeout != DefaultTLSHandshakeTimeout {
+		t.Fatalf("TLSHandshakeTimeout = %v, want %v", tr.TLSHandshakeTimeout, DefaultTLSHandshakeTimeout)
+	}
+}

@@ -1,9 +1,12 @@
 package fsx
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 func TestNoSymlinkIsEverFollowed(t *testing.T) {
@@ -78,5 +81,59 @@ func TestSealedChain(t *testing.T) {
 	}
 	if err := AssertSealedChain("/usr/../etc"); err == nil {
 		t.Fatal("non-normalized path accepted")
+	}
+}
+
+func TestOpenCreateExcl(t *testing.T) {
+	tmp := t.TempDir()
+	d, err := OpenDir(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+
+	// Normal creation, streaming write, mode check.
+	f, err := d.OpenCreateExcl("stream.part", 0o640)
+	if err != nil {
+		t.Fatalf("OpenCreateExcl: %v", err)
+	}
+	if _, err := f.WriteString("hello stream"); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Sync(); err != nil {
+		f.Close()
+		t.Fatal(err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := os.Lstat(filepath.Join(tmp, "stream.part"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Mode().Perm(); got != 0o640 {
+		t.Fatalf("mode = %o, want 0640", got)
+	}
+
+	// Duplicate name fails with os.ErrExist.
+	if _, err := d.OpenCreateExcl("stream.part", 0o600); !errors.Is(err, os.ErrExist) {
+		t.Fatalf("duplicate: got %v, want os.ErrExist", err)
+	}
+
+	// Symlink target is rejected.
+	if err := os.Symlink("/tmp/nowhere", filepath.Join(tmp, "link")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.OpenCreateExcl("link", 0o600); err == nil {
+		t.Fatal("expected symlink refusal")
+	}
+
+	// Invalid path components (traversal, empty, dot, NUL) are rejected.
+	for _, bad := range []string{"", ".", "..", "a/b", "../x", "a\x00b"} {
+		if _, err := d.OpenCreateExcl(bad, 0o600); !errors.Is(err, fault.SafetyCheck) {
+			t.Fatalf("bad name %q: got %v, want fault.SafetyCheck", bad, err)
+		}
 	}
 }

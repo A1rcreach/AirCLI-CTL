@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 22,
-      "loc": 9521
+      "loc": 9528
     },
     {
       "level": 0,
@@ -28,8 +28,8 @@
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 18,
-      "loc": 10925
+      "packages": 21,
+      "loc": 12019
     },
     {
       "level": 1,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 54,
-      "loc": 26099
+      "loc": 26136
     },
     {
       "level": 4,
@@ -1088,16 +1088,16 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 873,
+      "loc": 880,
       "testLoc": 638,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 588
+          "loc": 589
         },
         {
           "name": "layers.go",
-          "loc": 173
+          "loc": 179
         },
         {
           "name": "sealed.go",
@@ -1128,8 +1128,8 @@
       ],
       "imports": 3,
       "importedBy": 3,
-      "x": -258.1,
-      "y": 236.4,
+      "x": -275.8,
+      "y": 252.6,
       "z": 72
     },
     {
@@ -1294,7 +1294,7 @@
       "module": "control/adapter",
       "doc": "Package argon2id implements port.Passwords with argon2id in the PHC string format ($argon2id$v=19$m=65536,t=3,p=2$\u003csalt\u003e$\u003chash\u003e).",
       "loc": 74,
-      "testLoc": 22,
+      "testLoc": 45,
       "files": [
         {
           "name": "argon2id.go",
@@ -4231,6 +4231,31 @@
       "z": 270
     },
     {
+      "id": "internal/primitive/aeadstream",
+      "layer": "L0 纯原语",
+      "level": 0,
+      "sub": 3,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package aeadstream implements 64 KiB chunked XChaCha20-Poly1305 streaming encryption and decryption following the Rogaway/age STREAM construction.",
+      "loc": 372,
+      "testLoc": 185,
+      "files": [
+        {
+          "name": "aeadstream.go",
+          "loc": 372
+        }
+      ],
+      "external": [
+        "golang.org/x/crypto/chacha20poly1305"
+      ],
+      "imports": 0,
+      "importedBy": 0,
+      "x": 128.6,
+      "y": 192,
+      "z": 36
+    },
+    {
       "id": "internal/primitive/clock",
       "layer": "L3a 原语",
       "level": 3,
@@ -4357,12 +4382,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package fsx is the fd-based filesystem layer.",
-      "loc": 895,
-      "testLoc": 82,
+      "loc": 914,
+      "testLoc": 139,
       "files": [
         {
           "name": "fsx.go",
-          "loc": 574
+          "loc": 593
         },
         {
           "name": "lstat.go",
@@ -4404,8 +4429,8 @@
       ],
       "imports": 1,
       "importedBy": 4,
-      "x": 112.3,
-      "y": 180.8,
+      "x": 120.1,
+      "y": 221.2,
       "z": 36
     },
     {
@@ -4473,8 +4498,8 @@
       ],
       "imports": 0,
       "importedBy": 29,
-      "x": 100,
-      "y": 210.5,
+      "x": 97.1,
+      "y": 241.1,
       "z": 36
     },
     {
@@ -4495,8 +4520,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 70.3,
-      "y": 222.8,
+      "x": 67,
+      "y": 245.5,
       "z": 36
     },
     {
@@ -4517,8 +4542,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 40.6,
-      "y": 210.5,
+      "x": 39.3,
+      "y": 232.8,
       "z": 36
     },
     {
@@ -4554,12 +4579,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package netguard builds SSRF-resistant HTTP clients and raw TCP/TLS dialers.",
-      "loc": 337,
-      "testLoc": 252,
+      "loc": 355,
+      "testLoc": 320,
       "files": [
         {
           "name": "netguard.go",
-          "loc": 337
+          "loc": 355
         }
       ],
       "imports": 0,
@@ -4717,8 +4742,8 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 28.3,
-      "y": 180.8,
+      "x": 22.8,
+      "y": 207.2,
       "z": 36
     },
     {
@@ -4751,8 +4776,30 @@
       ],
       "imports": 0,
       "importedBy": 5,
-      "x": 40.6,
-      "y": 151.1,
+      "x": 22.8,
+      "y": 176.8,
+      "z": 36
+    },
+    {
+      "id": "internal/primitive/schedule",
+      "layer": "L0 纯原语",
+      "level": 0,
+      "sub": 3,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package schedule parses five-field cron expressions and computes trigger instants in an explicit IANA time zone.",
+      "loc": 354,
+      "testLoc": 208,
+      "files": [
+        {
+          "name": "schedule.go",
+          "loc": 354
+        }
+      ],
+      "imports": 0,
+      "importedBy": 0,
+      "x": 39.3,
+      "y": 151.2,
       "z": 36
     },
     {
@@ -4795,8 +4842,30 @@
       ],
       "imports": 0,
       "importedBy": 28,
-      "x": 70.3,
-      "y": 138.8,
+      "x": 67,
+      "y": 138.5,
+      "z": 36
+    },
+    {
+      "id": "internal/primitive/sigv4",
+      "layer": "L0 纯原语",
+      "level": 0,
+      "sub": 3,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package sigv4 implements AWS request signing using the standard library.",
+      "loc": 368,
+      "testLoc": 143,
+      "files": [
+        {
+          "name": "sigv4.go",
+          "loc": 368
+        }
+      ],
+      "imports": 0,
+      "importedBy": 0,
+      "x": 97.1,
+      "y": 142.9,
       "z": 36
     },
     {
@@ -4933,8 +5002,8 @@
       ],
       "imports": 0,
       "importedBy": 5,
-      "x": 100,
-      "y": 151.1,
+      "x": 120.1,
+      "y": 162.8,
       "z": 36
     },
     {
@@ -5061,8 +5130,8 @@
       ],
       "imports": 1,
       "importedBy": 7,
-      "x": -129.8,
-      "y": 283.7,
+      "x": -139.8,
+      "y": 305.5,
       "z": 60
     },
     {
@@ -5183,8 +5252,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -365.6,
-      "y": 130,
+      "x": -388.2,
+      "y": 138,
       "z": 84
     },
     {
@@ -5605,8 +5674,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -425.3,
-      "y": -24.9,
+      "x": -449.2,
+      "y": -26.3,
       "z": 96
     },
     {
@@ -5631,8 +5700,8 @@
       ],
       "imports": 1,
       "importedBy": 32,
-      "x": -8,
-      "y": 273.9,
+      "x": -8.7,
+      "y": 297.9,
       "z": 48
     },
     {
@@ -9063,9 +9132,9 @@
     }
   ],
   "stats": {
-    "packages": 179,
-    "loc": 115633,
-    "testLoc": 30790,
+    "packages": 182,
+    "loc": 116771,
+    "testLoc": 31474,
     "edges": 821,
     "violations": 0,
     "unassigned": 0

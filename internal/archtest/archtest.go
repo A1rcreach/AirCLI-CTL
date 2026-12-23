@@ -45,6 +45,7 @@ var thirdParty = map[string][]string{
 	"github.com/godbus/dbus":                {"internal/primitive/dbusx", "internal/testkit"},
 	"modernc.org/sqlite":                    {"internal/adapter/sqlite", "internal/control/adapter/sqlite", "internal/primitive/sqlmigrate", "internal/primitive/sqliteopen", "test"},
 	"golang.org/x/crypto/argon2":            {"internal/control/adapter/argon2id"},
+	"golang.org/x/crypto/chacha20poly1305":  {"internal/primitive/aeadstream"},
 	"golang.org/x/crypto/acme":              {"internal/control/adapter/acme"},
 	"golang.org/x/sys/unix":                 {"internal/primitive", "internal/sandbox", "internal/daemon", "internal/cli" /* terminal echo */},
 	"github.com/spf13/cobra":                {"internal/cli", "cmd"},

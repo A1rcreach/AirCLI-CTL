@@ -86,7 +86,7 @@ func (d *Dir) FD() int { return d.fd }
 func (d *Dir) join(rel string) string { return path.Join(d.path, rel) }
 
 func checkName(name string) error {
-	if name == "" || name == "." || name == ".." || strings.Contains(name, "/") {
+	if name == "" || name == "." || name == ".." || strings.ContainsAny(name, "/\x00") {
 		return unsafe(name, "invalid path component")
 	}
 	return nil
@@ -266,6 +266,25 @@ func (d *Dir) CreateExcl(name string, data []byte, mode uint32, uid, gid int) er
 		return err
 	}
 	return f.Sync()
+}
+
+// OpenCreateExcl creates a new regular file that must not exist using
+// O_WRONLY|O_CREAT|O_EXCL|O_NOFOLLOW and sets its permissions to mode. If
+// setting the mode fails, the created entry is unlinked before returning.
+func (d *Dir) OpenCreateExcl(name string, mode uint32) (*os.File, error) {
+	if err := checkName(name); err != nil {
+		return nil, err
+	}
+	fd, err := d.openat(name, unix.O_WRONLY|unix.O_CREAT|unix.O_EXCL|unix.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := unix.Fchmod(fd, mode); err != nil {
+		_ = unix.Close(fd)
+		_ = unix.Unlinkat(d.fd, name, 0)
+		return nil, wrap(d.join(name), err)
+	}
+	return os.NewFile(uintptr(fd), d.join(name)), nil
 }
 
 // OpenWriter creates a new file (O_EXCL) and returns it for streaming writes.

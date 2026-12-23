@@ -79,6 +79,14 @@ type Config struct {
 	TLSConfig             *tls.Config
 	// AllowLoopback permits loopback destinations (for local integration tests only).
 	AllowLoopback bool
+	// AllowPrivate permits RFC1918 and ULA private ranges (e.g. internal MinIO/NAS)
+	// while still refusing loopback, unspecified, link-local/cloud metadata, and
+	// multicast/reserved ranges.
+	AllowPrivate bool
+	// StreamBody disables http.Client.Timeout (setting it to 0) so long-lived
+	// streaming uploads/downloads are governed by request context deadlines while
+	// preserving DialTimeout, TLSHandshakeTimeout, and ResponseHeaderTimeout.
+	StreamBody bool
 	// Resolver overrides net.DefaultResolver when non-nil.
 	Resolver Resolver
 	// RawDial overrides net.Dialer.DialContext when non-nil.
@@ -101,7 +109,9 @@ func New(cfg Config) *Guard {
 	if cfg.ResponseHeaderTimeout <= 0 {
 		cfg.ResponseHeaderTimeout = DefaultResponseHeaderTimeout
 	}
-	if cfg.RequestTimeout <= 0 {
+	if cfg.StreamBody {
+		cfg.RequestTimeout = 0
+	} else if cfg.RequestTimeout <= 0 {
 		cfg.RequestTimeout = DefaultRequestTimeout
 	}
 	if cfg.Resolver == nil {
@@ -116,10 +126,15 @@ func New(cfg Config) *Guard {
 
 // CheckAddr validates that addr is a safe, publicly routable IP address.
 func CheckAddr(addr netip.Addr) error {
-	return checkAddr(addr, false)
+	return checkAddr(addr, false, false)
 }
 
-func checkAddr(addr netip.Addr, allowLoopback bool) error {
+// CheckAddr validates addr under this Guard's address policy.
+func (g *Guard) CheckAddr(addr netip.Addr) error {
+	return checkAddr(addr, g.cfg.AllowLoopback, g.cfg.AllowPrivate)
+}
+
+func checkAddr(addr netip.Addr, allowLoopback, allowPrivate bool) error {
 	if !addr.IsValid() {
 		return fmt.Errorf("%w: invalid address", ErrBlockedAddress)
 	}
@@ -130,9 +145,12 @@ func checkAddr(addr netip.Addr, allowLoopback bool) error {
 	if allowLoopback && addr.IsLoopback() {
 		return nil
 	}
-	if addr.IsUnspecified() || addr.IsLoopback() || addr.IsPrivate() ||
+	if addr.IsUnspecified() || addr.IsLoopback() ||
 		addr.IsLinkLocalUnicast() || addr.IsLinkLocalMulticast() ||
 		addr.IsInterfaceLocalMulticast() || addr.IsMulticast() {
+		return fmt.Errorf("%w: %s", ErrBlockedAddress, addr.String())
+	}
+	if !allowPrivate && addr.IsPrivate() {
 		return fmt.Errorf("%w: %s", ErrBlockedAddress, addr.String())
 	}
 	for _, p := range nonPublicPrefixes {
@@ -143,7 +161,7 @@ func checkAddr(addr netip.Addr, allowLoopback bool) error {
 	if prefix6to4.Contains(addr) {
 		b := addr.As16()
 		embedded := netip.AddrFrom4([4]byte{b[2], b[3], b[4], b[5]})
-		if err := checkAddr(embedded, allowLoopback); err != nil {
+		if err := checkAddr(embedded, allowLoopback, allowPrivate); err != nil {
 			return fmt.Errorf("%w: 6to4 %s embeds %v", ErrBlockedAddress, addr.String(), err)
 		}
 	}
@@ -200,7 +218,7 @@ func (g *Guard) DialContext(ctx context.Context, network, address string) (net.C
 
 	var addrs []netip.Addr
 	if literal, parseErr := netip.ParseAddr(host); parseErr == nil {
-		if err := checkAddr(literal, g.cfg.AllowLoopback); err != nil {
+		if err := g.CheckAddr(literal); err != nil {
 			return nil, err
 		}
 		addrs = []netip.Addr{literal.Unmap()}
@@ -214,7 +232,7 @@ func (g *Guard) DialContext(ctx context.Context, network, address string) (net.C
 		}
 		addrs = make([]netip.Addr, 0, len(resolved))
 		for _, a := range resolved {
-			if err := checkAddr(a, g.cfg.AllowLoopback); err != nil {
+			if err := g.CheckAddr(a); err != nil {
 				return nil, err
 			}
 			addrs = append(addrs, a.Unmap())

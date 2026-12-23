@@ -26,7 +26,6 @@ import (
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Dir is where the contract lives, relative to the repository root.
@@ -56,7 +55,7 @@ func main() {
 // Op is what the contract says of one operation beyond its wire types.
 type Op struct {
 	Meta     api.OpMeta
-	Class    string
+	Fields   []string
 	Effect   string // read | write | self_service
 	Confirm  string // none | standard | critical
 	Spec     api.Spec
@@ -128,8 +127,9 @@ func collect() (Input, error) {
 	for op, spec := range api.Ops {
 		o := Op{Spec: spec, Resource: spec.Resource}
 		if d, ok := ctl.Ops[op]; ok {
-			o.Meta = api.OpMeta{Mode: d.Meta.Mode.String(), OwnerRelation: d.Meta.AllowsRelation("owner"), ExplicitOnly: d.Meta.ExplicitOnly}
-			o.Class, o.Confirm = o.Meta.Mode, d.Confirm.String()
+			o.Meta = d.Meta
+			o.Fields = slices.Clone(d.Fields)
+			o.Confirm = d.Confirm.String()
 			o.Effect = map[ctlmodule.Effect]string{ctlmodule.Read: string(api.EffectRead), ctlmodule.Write: string(api.EffectWrite), ctlmodule.SelfService: string(api.EffectSelfService)}[d.Effect]
 		} else {
 			// A daemon operation: authorization metadata comes from the daemon
@@ -137,11 +137,11 @@ func collect() (Input, error) {
 			if d, ok := daemon.Ops[op]; ok {
 				o.Meta = api.OpMeta{Mode: d.Meta.Mode.String(), OwnerRelation: d.Meta.OwnerRelation, ExplicitOnly: d.Meta.ExplicitOnly}
 			} else if op == api.OpStateTarget {
-				o.Meta = api.OpMeta{Mode: schema.ModeInternal.String()}
+				o.Meta = api.OpMeta{Mode: api.ModeInternal}
 			} else {
 				return Input{}, fmt.Errorf("daemon operation %s has no definition or metadata", op)
 			}
-			o.Class, o.Confirm, o.Effect = o.Meta.Mode, spec.Confirm.String(), string(api.EffectRead)
+			o.Confirm, o.Effect = spec.Confirm.String(), string(api.EffectRead)
 			if spec.Confirm != api.ConfirmNone {
 				o.Effect = string(api.EffectWrite)
 			}
@@ -171,15 +171,18 @@ type Field struct {
 
 // OpDoc is one operation in contract.json.
 type OpDoc struct {
-	Class     string   `json:"class"`
-	Effect    string   `json:"effect"`
-	Confirm   string   `json:"confirm"`
-	Stream    bool     `json:"stream"`
-	Sensitive bool     `json:"sensitive"`
-	NodeLocal bool     `json:"node_local,omitempty"`
-	Resource  Resource `json:"resource"`
-	Params    Type     `json:"params"`
-	Result    Type     `json:"result"`
+	Mode          string   `json:"mode"`
+	OwnerRelation bool     `json:"owner_relation,omitempty"`
+	ExplicitOnly  bool     `json:"explicit_only,omitempty"`
+	Fields        []string `json:"fields,omitempty"`
+	Effect        string   `json:"effect"`
+	Confirm       string   `json:"confirm"`
+	Stream        bool     `json:"stream"`
+	Sensitive     bool     `json:"sensitive"`
+	NodeLocal     bool     `json:"node_local,omitempty"`
+	Resource      Resource `json:"resource"`
+	Params        Type     `json:"params"`
+	Result        Type     `json:"result"`
 }
 
 // Resource is what an operation acts on.
@@ -263,8 +266,20 @@ func Generate(in Input) ([]byte, []byte, error) {
 		if err != nil {
 			return nil, nil, fmt.Errorf("%s result: %w", op, err)
 		}
-		doc.Ops[string(op)] = OpDoc{Class: o.Class, Effect: o.Effect, Confirm: o.Confirm, Stream: o.Spec.Stream, Sensitive: o.Spec.Sensitive, NodeLocal: op.NodeLocal(),
-			Resource: Resource{Kind: string(o.Resource.Of()), Field: o.Resource.Field}, Params: params, Result: result}
+		doc.Ops[string(op)] = OpDoc{
+			Mode:          o.Meta.Mode,
+			OwnerRelation: o.Meta.OwnerRelation,
+			ExplicitOnly:  o.Meta.ExplicitOnly,
+			Fields:        slices.Clone(o.Fields),
+			Effect:        o.Effect,
+			Confirm:       o.Confirm,
+			Stream:        o.Spec.Stream,
+			Sensitive:     o.Spec.Sensitive,
+			NodeLocal:     op.NodeLocal(),
+			Resource:      Resource{Kind: string(o.Resource.Of()), Field: o.Resource.Field},
+			Params:        params,
+			Result:        result,
+		}
 	}
 	for _, s := range in.Settings {
 		doc.Settings = append(doc.Settings, Setting{Key: s.Key, Scope: s.Scope, Kind: s.Kind, Default: s.Default, Min: s.Min, Max: s.Max, Step: s.Step,

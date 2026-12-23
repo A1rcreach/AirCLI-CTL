@@ -11,32 +11,23 @@ import (
 	"strings"
 	"time"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/cert"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/gateway"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/monitor"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/sso"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/telemetry"
-	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
-	dnotify "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
-	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
-
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/contract"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/cert"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/discovery"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/dispatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/events"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/feed"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/jit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/plugin"
@@ -48,8 +39,44 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/sshd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/sshkey"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/sso"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/telemetry"
+	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	dnotify "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
+
+type policyGrantAuthorizer struct{ pdp *authz.PDP }
+
+func (a policyGrantAuthorizer) AuthorizeGrantInTx(ctx context.Context, r policy.Repo, caller module.Caller, rules []dpol.Rule, targetWindow dpol.Window, metas map[string]api.OpMeta) error {
+	return a.pdp.AuthorizeGrantInTx(ctx, r, caller, rules, targetWindow, metas)
+}
+
+type telemetrySinkBundle struct {
+	ingest    node.TelemetrySink
+	reconcile func(ctx context.Context, fromNodeID, toNodeID string)
+}
+
+type nodeDirReader interface {
+	NodeDisplayName(ctx context.Context, nodeID string) string
+	LocalTelemetryTarget(ctx context.Context) (nodeID string, active bool, err error)
+}
+
+type restoreConfirmSlot struct {
+	target *node.Module
+}
+
+func (s *restoreConfirmSlot) ReportRestoreConfirm(ctx context.Context, jobID, svc, archive, contentSHA string, ok bool, errMsg string) error {
+	if s.target == nil {
+		return nil
+	}
+	return s.target.ReportRestoreConfirm(ctx, jobID, svc, archive, contentSHA, ok, errMsg)
+}
 
 // Daemon is everything the control plane asks the host agent over the link.
 type Daemon interface {
@@ -71,92 +98,58 @@ type Daemon interface {
 
 // Deps are the adapters and settings the control plane runs on.
 type Deps struct {
-	Store     port.Store
-	Clock     clock.Clock
-	IDs       ids.IDs
-	Passwords port.Passwords
-	// LoginDecoy is a password hash made at the start (identity.Module.Decoy).
-	LoginDecoy string
-	// Sealer seals the OIDC signing keys (the master key).
-	Sealer port.Sealer
-	KeyGen port.SigningKeys
-	// ACME orders site certificates from ACMEDirectory (nil or "": the
-	// control service's configuration has no acme section).
-	ACME          port.ACME
-	ACMEDirectory string
-	ACMEContact   []string
-	Hosts         port.Directory
-	Daemon        Daemon
-	Channels      []port.NotifyChannel
-	Log           *slog.Logger
-	// ServiceUID is the control service's own uid (never bound to an account).
-	ServiceUID uint32
-	Sessions   identity.Sessions
-	OIDCIssuer string
-	// CTL is the control service's configured part of the System section;
-	// its ReadOnly refuses every write over the web.
-	CTL api.ControlSettings
-	// Console is where the gateway's console route reaches the control
-	// service (its own HTTP listener).
-	Console dgw.Console
-	// Gateway drives the gateway program (control/adapter/caddy).
-	Gateway port.Gateway
-	// GatewayProcess is the gateway program's process, the supervisor's
-	// (nil: no gateway configured).
+	Store          port.Store
+	Clock          clock.Clock
+	IDs            ids.IDs
+	Passwords      port.Passwords
+	LoginDecoy     string
+	Sealer         port.Sealer
+	KeyGen         port.SigningKeys
+	ACME           port.ACME
+	ACMEDirectory  string
+	ACMEContact    []string
+	Hosts          port.Directory
+	Daemon         Daemon
+	Channels       []port.NotifyChannel
+	Log            *slog.Logger
+	ServiceUID     uint32
+	Sessions       identity.Sessions
+	OIDCIssuer     string
+	CTL            api.ControlSettings
+	Console        dgw.Console
+	Gateway        port.Gateway
 	GatewayProcess port.GatewayProcess
-	// RunSentinel runs the local Sentinel telemetry agent loop.
-	RunSentinel func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error
-	// SampleTop performs an on-demand, non-persisted Top N process snapshot on this host.
-	SampleTop func(ctx context.Context, limit int) (api.NodeTelemetryTopResult, error)
+	RunSentinel    func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error
+	SampleTop      func(ctx context.Context, limit int) (api.NodeTelemetryTopResult, error)
 }
 
 // App is the assembled control plane.
 type App struct {
-	Dispatcher *dispatch.Dispatcher
-	Identity   *identity.Module
-	// Policy checks the managed template of user at startup.
-	Policy    *policy.Module
-	Notify    *notify.Module
-	Feed      *feed.Reader
-	Reconcile *reconcile.Module
-	// Gateway runs the gateway placement loop (Run).
-	Gateway *gateway.Module
-	// Audit is the control plane's audit chain.
-	Audit *audit.Log
-	// Planner sends the business operations' plans.
-	Planner *machine.Planner
-	// Challenges are the ACME HTTP-01 answers the HTTP server serves.
-	Challenges *cert.Challenges
-	// Cert scans the site certificates hourly (Run): expiry notices and
-	// automatic ACME renewal.
-	Cert *cert.Module
-	// Redeliveries is the re-delivery loop of rotated secrets (Run).
+	Dispatcher   *dispatch.Dispatcher
+	Identity     *identity.Module
+	Policy       *policy.Module
+	Notify       *notify.Module
+	Feed         *feed.Reader
+	Reconcile    *reconcile.Module
+	Gateway      *gateway.Module
+	Audit        *audit.Log
+	Planner      *machine.Planner
+	Challenges   *cert.Challenges
+	Cert         *cert.Module
 	Redeliveries *service.Module
-	// Discovery is the Docker discovery loop (Run).
-	Discovery *discovery.Module
-	// Monitor owns findings ingest and the time series: collection
-	// orchestration, query and alert evaluation (Run).
-	Monitor *monitor.Module
-	// Node is multi-node hub/spoke.
-	Node *node.Module
-	// SSO is the isolated business-plane SSO module.
-	SSO *sso.Module
-	// Telemetry is the real-time host telemetry ring buffer hub.
-	Telemetry *telemetry.Hub
-	// JIT manages time-bounded privilege escalation grants.
-	JIT    *jit.Module
-	link   machine.Link
-	finish map[string]module.Finisher // the Finisher of each pending change kind
-	log    *slog.Logger
+	Discovery    *discovery.Module
+	Monitor      *monitor.Module
+	Node         *node.Module
+	SSO          *sso.Module
+	Telemetry    *telemetry.Hub
+	JIT          *jit.Module
+	link         machine.Link
+	finish       map[string]module.Finisher
+	log          *slog.Logger
 }
 
-// Head is the newest seq of the audit chain (0 when empty).
-func (a *App) Head(ctx context.Context) (int64, error) {
-	return a.Audit.Head(ctx)
-}
+func (a *App) Head(ctx context.Context) (int64, error) { return a.Audit.Head(ctx) }
 
-// SettleOpen settles the requests open at or below upTo, retrying every
-// interval while the host agent is unavailable or still recovering a plan.
 func (a *App) SettleOpen(ctx context.Context, upTo int64, every time.Duration) {
 	for {
 		open, err := a.Settle(ctx, upTo)
@@ -174,11 +167,6 @@ func (a *App) SettleOpen(ctx context.Context, upTo int64, every time.Duration) {
 	}
 }
 
-// Settle writes the missing audit results of the requests a previous run
-// of the control service left open (intent at or below upTo, the chain head
-// when this run started); it returns how many are still open. Once none
-// is, it wakes the re-delivery loop, so the entries queued before are
-// resumed on settled records.
 func (a *App) Settle(ctx context.Context, upTo int64) (int, error) {
 	open, err := machine.Settle(ctx, a.Audit, a.link, a.Planner.Pending, a.finish, upTo)
 	if err == nil && open == 0 {
@@ -195,8 +183,6 @@ type ControlCatalog struct {
 }
 
 // Inspect returns the control-plane metadata catalog for tools/apigen.
-// Unlike Build, it does not validate generated daemon contract metadata in
-// api.Spec.Meta because apigen itself generates internal/api/opmeta_gen.go.
 func Inspect() (ControlCatalog, error) {
 	app, err := assemble(Deps{LoginDecoy: "apigen"}, false)
 	if err != nil {
@@ -213,123 +199,724 @@ func Inspect() (ControlCatalog, error) {
 	}, nil
 }
 
-// Build assembles the control plane (the composition root of its use
-// cases; the control service's main and the test worlds both call it).
+// Build assembles the control plane via contract-driven Kahn topological sorting.
 func Build(d Deps) (*App, error) {
 	return assemble(d, true)
 }
 
-func assemble(d Deps, checkContractClasses bool) (*App, error) {
+func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, planner *machine.Planner, disp *dispatch.Dispatcher) []part {
+	env := module.Env{Clock: d.Clock, IDs: d.IDs}
+	// Late-binding hook slot breaks the single runtime callback edge
+	// (service restore confirm -> node.Module) while keeping construction a strict DAG.
+	confirmSlot := &restoreConfirmSlot{}
+
+	return []part{
+		{
+			contract: module.Contract{
+				Name:     "control.adapters",
+				Provides: []string{"control.store", "clock", "ids", "machine.link", "host.directory", "passwords", "sealer", "signing.keys", "notify.channels", "gateway.adapter", "acme.client", "host.metrics.stream"},
+			},
+			build: func(r *registry) any {
+				r.provide("control.store", d.Store)
+				r.provide("clock", d.Clock)
+				r.provide("ids", d.IDs)
+				r.provide("machine.link", d.Daemon)
+				r.provide("host.directory", d.Hosts)
+				r.provide("passwords", d.Passwords)
+				r.provide("sealer", d.Sealer)
+				r.provide("signing.keys", d.KeyGen)
+				r.provide("notify.channels", d.Channels)
+				r.provide("gateway.adapter", d.Gateway)
+				r.provide("acme.client", d.ACME)
+				r.provide("host.metrics.stream", d.RunSentinel)
+				return nil
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "identity.directory",
+				Owns:     []string{"identity.accounts", "identity.groups", "identity.account-attrs"},
+				Provides: []string{"identity.accounts.read", "identity.host-binding"},
+				Requires: []string{"control.store"},
+			},
+			build: func(r *registry) any {
+				st := need[port.Store](r, "control.store")
+				dir := &identity.Module{Env: env, Store: View(st, func(tx port.Tx) identity.Repo { return tx }), ServiceUID: d.ServiceUID, Hosts: d.Hosts}
+				r.provide("identity.accounts.read", dir)
+				r.provide("identity.host-binding", dir)
+				return dir
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "notification.store",
+				Owns:     []string{"notification.records", "notification.reads", "notification.events", "notification.deliveries"},
+				Provides: []string{"notification.repository"},
+				Requires: []string{"control.store"},
+			},
+			build: func(r *registry) any {
+				return View(need[port.Store](r, "control.store"), func(tx port.Tx) notify.Repo { return tx })
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "notification.inbox",
+				Provides: []string{"notification.unread"},
+				Requires: []string{"notification.repository"},
+			},
+			build: func(r *registry) any {
+				return &notify.Inbox{Store: need[port.UnitOfWork[notify.Repo]](r, "notification.repository")}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "secret.metadata",
+				Owns:     []string{"secret.metadata-records"},
+				Provides: []string{"secret.metadata"},
+				Requires: []string{"control.store"},
+			},
+			build: func(r *registry) any {
+				return View(need[port.Store](r, "control.store"), func(tx port.Tx) port.SecretRepo { return tx })
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "cert.metadata",
+				Owns:     []string{"cert.site-records"},
+				Provides: []string{"cert.metadata"},
+				Requires: []string{"control.store"},
+			},
+			build: func(r *registry) any {
+				return View(need[port.Store](r, "control.store"), func(tx port.Tx) port.CertRepo { return tx })
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "system.events",
+				Owns:     []string{"event.stream"},
+				Provides: []string{"events.publisher"},
+				Requires: []string{"control.store", "clock"},
+			},
+			build: func(r *registry) any {
+				return &events.Log{
+					Store: View(need[port.Store](r, "control.store"), func(tx port.Tx) port.EventRepo { return tx }),
+					Clock: need[clock.Clock](r, "clock"),
+					Log:   d.Log,
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "authz",
+				Provides: []string{"policy.pdp"},
+				Requires: []string{"control.store", "clock"},
+			},
+			build: func(r *registry) any {
+				return &authz.PDP{
+					Store: View(need[port.Store](r, "control.store"), func(tx port.Tx) authz.Repo { return tx }),
+					Clock: need[clock.Clock](r, "clock"),
+					Metas: metas,
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "policy.directory",
+				Provides: []string{"policy.members", "policy.assignments"},
+				Requires: []string{"control.store", "identity.accounts.read"},
+			},
+			build: func(r *registry) any {
+				st := need[port.Store](r, "control.store")
+				view := &policy.Module{Env: env, Store: View(st, func(tx port.Tx) policy.Repo { return tx }), Metas: metas, Engine: authz.RuleBook{}}
+				r.provide("policy.members", view)
+				r.provide("policy.assignments", view)
+				return view
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "setting",
+				Owns:     []string{"settings.values", "settings.account-values", "settings.policies"},
+				Provides: []string{"setting.values"},
+				Requires: []string{"control.store", "machine.link"},
+			},
+			build: func(r *registry) any {
+				return &setting.Module{
+					Env:    env,
+					Store:  View(need[port.Store](r, "control.store"), func(tx port.Tx) setting.Repo { return tx }),
+					CTL:    d.CTL,
+					Daemon: d.Daemon,
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "identity",
+				Owns:     []string{"identity.sessions", "identity.api-tokens"},
+				Provides: []string{"identity.operations"},
+				Requires: []string{"control.store", "clock", "ids", "host.directory", "passwords", "sealer", "identity.accounts.read", "notification.unread", "policy.pdp", "policy.assignments", "setting.values"},
+			},
+			build: func(r *registry) any {
+				az := need[*authz.PDP](r, "policy.pdp")
+				assignments := need[*policy.Module](r, "policy.assignments")
+				return &identity.Module{
+					Env:         env,
+					Store:       View(need[port.Store](r, "control.store"), func(tx port.Tx) identity.Repo { return tx }),
+					Hosts:       need[port.Directory](r, "host.directory"),
+					Passwords:   need[port.Passwords](r, "passwords"),
+					Decoy:       d.LoginDecoy,
+					Inbox:       need[*notify.Inbox](r, "notification.unread"),
+					Summary:     az.Summary,
+					Assignments: assignments.Assignments,
+					Values:      need[*setting.Module](r, "setting.values"),
+					Sessions:    d.Sessions,
+					ServiceUID:  d.ServiceUID,
+					Sealer:      need[port.Sealer](r, "sealer"),
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "sso",
+				Owns:     []string{"sso.accounts", "sso.sessions", "sso.keys", "sso.oidc"},
+				Provides: []string{"sso.operations", "sso.ticket-keys"},
+				Requires: []string{"control.store", "clock", "ids", "passwords", "sealer", "signing.keys", "setting.values"},
+			},
+			build: func(r *registry) any {
+				m := &sso.Module{
+					Env:       env,
+					Store:     View(need[port.Store](r, "control.store"), func(tx port.Tx) sso.Repo { return tx }),
+					Passwords: need[port.Passwords](r, "passwords"),
+					Sealer:    need[port.Sealer](r, "sealer"),
+					KeyGen:    need[port.SigningKeys](r, "signing.keys"),
+					Issuer:    d.OIDCIssuer,
+					Decoy:     d.LoginDecoy,
+					Values:    need[*setting.Module](r, "setting.values"),
+				}
+				r.provide("sso.operations", m)
+				r.provide("sso.ticket-keys", m)
+				return m
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "notify",
+				Provides: []string{"notifications.send"},
+				Requires: []string{"notification.repository", "policy.members", "notify.channels", "policy.pdp", "clock"},
+			},
+			build: func(r *registry) any {
+				az := need[*authz.PDP](r, "policy.pdp")
+				m := &notify.Module{
+					Env:      env,
+					Store:    need[port.UnitOfWork[notify.Repo]](r, "notification.repository"),
+					Members:  need[*policy.Module](r, "policy.members"),
+					Summary:  az.Summary,
+					Channels: need[[]port.NotifyChannel](r, "notify.channels"),
+					Log:      d.Log,
+				}
+				return m
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "policy",
+				Owns:     []string{"access.roles", "access.role-versions", "access.grants", "access.template-notices"},
+				Provides: []string{"policy.roles"},
+				Requires: []string{"control.store", "clock", "ids", "identity.accounts.read", "policy.pdp", "notifications.send", "events.publisher"},
+			},
+			build: func(r *registry) any {
+				az := need[*authz.PDP](r, "policy.pdp")
+				return &policy.Module{
+					Env:      env,
+					Store:    View(need[port.Store](r, "control.store"), func(tx port.Tx) policy.Repo { return tx }),
+					Metas:    metas,
+					Authz:    policyGrantAuthorizer{az},
+					Engine:   authz.RuleBook{},
+					Notifier: need[*notify.Module](r, "notifications.send"),
+					Events:   need[*events.Log](r, "events.publisher"),
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "audit.authz",
+				Owns:     []string{"audit.chain"},
+				Provides: []string{"audit.records"},
+				Requires: []string{"control.store", "clock"},
+			},
+			build: func(r *registry) any {
+				return &audit.Log{
+					Store: View(need[port.Store](r, "control.store"), AuditRepo),
+					Clock: need[clock.Clock](r, "clock"),
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "service.inventory",
+				Owns:     []string{"service.records"},
+				Provides: []string{"service.records", "service.inventory.read", "service.inventory.view"},
+				Requires: []string{"control.store", "machine.link"},
+			},
+			build: func(r *registry) any {
+				st := need[port.Store](r, "control.store")
+				repo := View(st, func(tx port.Tx) service.Repo { return tx })
+				invMod := &service.Module{Env: env, Store: repo, Machine: d.Daemon}
+				r.provide("service.records", repo)
+				r.provide("service.inventory.read", node.ServiceListInventory{List: invMod.ServiceList})
+				r.provide("service.inventory.view", invMod)
+				return invMod
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "node.directory",
+				Provides: []string{"node.directory.read", "node.restore.confirm"},
+				Requires: []string{"control.store", "sealer"},
+			},
+			build: func(r *registry) any {
+				st := need[port.Store](r, "control.store")
+				dirMod := &node.Module{Env: env, Store: View(st, func(tx port.Tx) port.NodeRepo { return tx }), Sealer: need[port.Sealer](r, "sealer")}
+				r.provide("node.directory.read", dirMod)
+				r.provide("node.restore.confirm", confirmSlot)
+				return dirMod
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "monitor",
+				Owns:     []string{"service.monitor.findings"},
+				Provides: []string{"service.monitor.findings"},
+				Requires: []string{"control.store", "clock", "machine.link", "notifications.send", "events.publisher", "setting.values", "service.inventory.view"},
+			},
+			build: func(r *registry) any {
+				return monitor.New(&monitor.Module{
+					Env:       env,
+					Store:     View(need[port.Store](r, "control.store"), func(tx port.Tx) monitor.Repo { return tx }),
+					Notifier:  need[*notify.Module](r, "notifications.send"),
+					Events:    need[*events.Log](r, "events.publisher"),
+					Values:    need[*setting.Module](r, "setting.values"),
+					Services:  need[*service.Module](r, "service.inventory.view"),
+					Collector: d.Daemon,
+				})
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "reconcile",
+				Owns:     []string{"reconcile.drift"},
+				Provides: []string{"reconcile.run"},
+				Requires: []string{"control.store", "clock", "machine.link", "notifications.send", "events.publisher", "setting.values", "service.inventory.view"},
+			},
+			build: func(r *registry) any {
+				inv := need[*service.Module](r, "service.inventory.view")
+				return &reconcile.Module{
+					Env:          env,
+					Store:        View(need[port.Store](r, "control.store"), func(tx port.Tx) reconcile.Repo { return tx }),
+					Services:     reconcile.RecordServices{Records: inv},
+					Machine:      d.Daemon,
+					Planner:      planner,
+					Requests:     disp,
+					Notifier:     need[*notify.Module](r, "notifications.send"),
+					Events:       need[*events.Log](r, "events.publisher"),
+					Values:       need[*setting.Module](r, "setting.values"),
+					Log:          d.Log,
+					ServiceFacts: inv.ServiceFacts,
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "feed",
+				Owns:     []string{"event.cursor"},
+				Provides: []string{"events.feed"},
+				Requires: []string{"control.store", "clock", "machine.link", "events.publisher", "notifications.send", "reconcile.run", "service.monitor.findings"},
+			},
+			build: func(r *registry) any {
+				handlers := feed.Handlers(
+					need[*notify.Module](r, "notifications.send"),
+					need[*reconcile.Module](r, "reconcile.run"),
+					need[*monitor.Module](r, "service.monitor.findings"),
+				)
+				return &feed.Reader{
+					Source:   d.Daemon,
+					Store:    View(need[port.Store](r, "control.store"), func(tx port.Tx) feed.Repo { return tx }),
+					Follow:   need[*events.Log](r, "events.publisher"),
+					Handlers: handlers,
+					Clock:    need[clock.Clock](r, "clock"),
+					Log:      d.Log,
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "service",
+				Owns:     []string{"service.grants", "service.compose-versions"},
+				Provides: []string{"service.redelivery"},
+				Requires: []string{"service.records", "node.restore.confirm", "clock", "machine.link", "events.publisher", "notifications.send", "secret.metadata"},
+			},
+			build: func(r *registry) any {
+				m := &service.Module{
+					Env:            env,
+					Store:          need[port.UnitOfWork[service.Repo]](r, "service.records"),
+					Planner:        planner,
+					Machine:        d.Daemon,
+					Events:         need[*events.Log](r, "events.publisher"),
+					Requests:       disp,
+					Notifier:       need[*notify.Module](r, "notifications.send"),
+					RestoreConfirm: need[service.RestoreConfirmReporter](r, "node.restore.confirm"),
+				}
+				return m
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "sshkey",
+				Owns:     []string{"sshkey.records"},
+				Provides: []string{"sshkey.operations"},
+				Requires: []string{"control.store", "clock", "machine.link", "events.publisher"},
+			},
+			build: func(r *registry) any {
+				return &sshkey.Module{
+					Env:     env,
+					Store:   View(need[port.Store](r, "control.store"), func(tx port.Tx) sshkey.Repo { return tx }),
+					Planner: planner,
+					Machine: d.Daemon,
+					Events:  need[*events.Log](r, "events.publisher"),
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "account",
+				Provides: []string{"account.operations"},
+				Requires: []string{"control.store", "clock", "machine.link", "identity.host-binding", "sshkey.operations", "events.publisher"},
+			},
+			build: func(r *registry) any {
+				return &account.Module{
+					Env:     env,
+					Store:   View(need[port.Store](r, "control.store"), func(tx port.Tx) account.Repo { return tx }),
+					Planner: planner,
+					Machine: d.Daemon,
+					Events:  need[*events.Log](r, "events.publisher"),
+					Unbind:  need[*identity.Module](r, "identity.host-binding"),
+					Keys:    need[*sshkey.Module](r, "sshkey.operations"),
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "secret",
+				Provides: []string{"secret.operations"},
+				Requires: []string{"control.store", "clock", "machine.link", "events.publisher", "notifications.send", "service.redelivery", "secret.metadata"},
+			},
+			build: func(r *registry) any {
+				return &secret.Module{
+					Env:       env,
+					Store:     View(need[port.Store](r, "control.store"), func(tx port.Tx) secret.Repo { return tx }),
+					Planner:   planner,
+					Machine:   d.Daemon,
+					Events:    need[*events.Log](r, "events.publisher"),
+					Notifier:  need[*notify.Module](r, "notifications.send"),
+					Redeliver: need[*service.Module](r, "service.redelivery"),
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "access",
+				Provides: []string{"access.operations"},
+				Requires: []string{"policy.pdp", "identity.operations"},
+			},
+			build: func(r *registry) any {
+				id := need[*identity.Module](r, "identity.operations")
+				return &access.Module{Eval: disp, Lookup: id.Lookup}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "sshd",
+				Provides: []string{"sshd.operations"},
+				Requires: []string{"control.store", "machine.link", "events.publisher"},
+			},
+			build: func(r *registry) any {
+				return &sshd.Module{
+					State:   d.Daemon,
+					Planner: planner,
+					Events:  need[*events.Log](r, "events.publisher"),
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "telemetry",
+				Owns:     []string{"node.telemetry"},
+				Provides: []string{"node.telemetry", "node.telemetry.sink"},
+				Requires: []string{"control.store", "clock", "host.metrics.stream", "node.directory.read", "notifications.send"},
+			},
+			build: func(r *registry) any {
+				st := need[port.Store](r, "control.store")
+				dir := need[nodeDirReader](r, "node.directory.read")
+				note := need[*notify.Module](r, "notifications.send")
+				h := telemetry.NewHub(0)
+				h.Clock = need[clock.Clock](r, "clock")
+				if st != nil {
+					h.Store = View(st, func(tx port.Tx) port.TelemetryRepo { return tx })
+				}
+				h.Alert = func(ctx context.Context, nodeID, topic, severity, key string, args map[string]any) {
+					sev := dnotify.Warn
+					if severity == "critical" {
+						sev = dnotify.Error
+					}
+					subject := dir.NodeDisplayName(ctx, nodeID)
+					var kv []string
+					for k, v := range args {
+						val := fmt.Sprint(v)
+						if k == "node" && val == nodeID {
+							val = subject
+						}
+						kv = append(kv, k, val)
+					}
+					_ = note.Notify(ctx, dnotify.Draft{
+						Topic:    topic,
+						Severity: sev,
+						Subject:  subject,
+						Title:    dnotify.T(key+".title", kv...),
+						Body:     dnotify.T(key+".body", kv...),
+						Audience: dnotify.Audience{Kind: dnotify.Admins},
+					}, topic+":"+nodeID)
+				}
+				h.RunLocal = need[func(context.Context, time.Duration, func([]byte) error) error](r, "host.metrics.stream")
+				h.SampleTop = d.SampleTop
+				h.LocalIdentity = func(ctx context.Context) (telemetry.LocalTarget, error) {
+					id, active, err := dir.LocalTelemetryTarget(ctx)
+					if err != nil {
+						return telemetry.LocalTarget{}, err
+					}
+					return telemetry.LocalTarget{NodeID: id, Active: active}, nil
+				}
+				r.provide("node.telemetry", h)
+				r.provide("node.telemetry.sink", telemetrySinkBundle{ingest: h.Ingest, reconcile: h.ReconcileLocal})
+				return h
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "jit",
+				Owns:     []string{"jit.grants"},
+				Provides: []string{"jit.operations"},
+				Requires: []string{"control.store", "clock", "ids", "machine.link", "node.directory.read"},
+			},
+			build: func(r *registry) any {
+				dir := need[nodeDirReader](r, "node.directory.read")
+				return &jit.Module{
+					Env:   env,
+					Store: View(need[port.Store](r, "control.store"), func(tx port.Tx) jit.Repo { return tx }),
+					Escalator: &jit.PlanEscalator{
+						Link:  need[machine.Link](r, "machine.link"),
+						Clock: need[clock.Clock](r, "clock"),
+						IDs:   need[ids.IDs](r, "ids"),
+						IsLocal: func(nodeID string) bool {
+							if nodeID == "" || nodeID == dn.LocalNodeID {
+								return true
+							}
+							localID, active, err := dir.LocalTelemetryTarget(context.Background())
+							return err == nil && active && nodeID == localID
+						},
+					},
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "runtime",
+				Provides: []string{"runtime.operations"},
+				Requires: []string{"control.store", "machine.link", "secret.metadata", "events.publisher"},
+			},
+			build: func(r *registry) any {
+				return &runtimes.Module{
+					Machine: d.Daemon,
+					Ext:     d.Daemon,
+					Secrets: need[port.UnitOfWork[port.SecretRepo]](r, "secret.metadata"),
+					Planner: planner,
+					Events:  need[*events.Log](r, "events.publisher"),
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "gateway",
+				Owns:     []string{"gateway.sites", "gateway.applied-state"},
+				Provides: []string{"gateway.operations", "gateway.changed"},
+				Requires: []string{"control.store", "clock", "machine.link", "gateway.adapter", "cert.metadata", "notifications.send", "events.publisher"},
+			},
+			build: func(r *registry) any {
+				m := &gateway.Module{
+					Env:      env,
+					Store:    View(need[port.Store](r, "control.store"), func(tx port.Tx) gateway.Repo { return tx }),
+					Machine:  d.Daemon,
+					Events:   need[*events.Log](r, "events.publisher"),
+					Notifier: need[*notify.Module](r, "notifications.send"),
+					Gateway:  need[port.Gateway](r, "gateway.adapter"),
+					Process:  d.GatewayProcess,
+					Console:  d.Console,
+					Log:      d.Log,
+				}
+				r.provide("gateway.operations", m)
+				r.provide("gateway.changed", m)
+				return m
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "cert",
+				Owns:     []string{"cert.acme-orders", "cert.remote-cli-flow"},
+				Provides: []string{"cert.operations"},
+				Requires: []string{"control.store", "clock", "machine.link", "acme.client", "cert.metadata", "gateway.changed", "notifications.send", "events.publisher", "setting.values"},
+			},
+			build: func(r *registry) any {
+				return &cert.Module{
+					Env:      env,
+					Store:    View(need[port.Store](r, "control.store"), func(tx port.Tx) cert.Repo { return tx }),
+					Planner:  planner,
+					Machine:  d.Daemon,
+					Events:   need[*events.Log](r, "events.publisher"),
+					ACME:     cert.ACME{Client: need[port.ACME](r, "acme.client"), Directory: d.ACMEDirectory, Contact: d.ACMEContact, Sealer: d.Sealer, Challenges: challenges},
+					Notifier: need[*notify.Module](r, "notifications.send"),
+					Values:   need[*setting.Module](r, "setting.values"),
+					Requests: disp,
+					Log:      d.Log,
+					Changed:  need[*gateway.Module](r, "gateway.changed"),
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "node",
+				Owns:     []string{"node.directory", "node.tokens", "node.desired", "node.sync-jobs", "node.restore-jobs", "node.platform-keys"},
+				Provides: []string{"node.operations"},
+				Requires: []string{"control.store", "clock", "ids", "host.metrics.stream", "service.inventory.read", "node.telemetry.sink", "sso.ticket-keys", "policy.roles", "setting.values", "gateway.operations"},
+			},
+			build: func(r *registry) any {
+				st := need[port.Store](r, "control.store")
+				ssoMod := need[*sso.Module](r, "sso.ticket-keys")
+				sink := need[telemetrySinkBundle](r, "node.telemetry.sink")
+				m := &node.Module{
+					Env:         env,
+					Store:       View(st, func(tx port.Tx) port.NodeRepo { return tx }),
+					Sealer:      d.Sealer,
+					SSOKeys:     ssoMod.PublicTicketKeys,
+					SyncSSOKeys: ssoMod.SyncVerifyKeys,
+					RunSentinel: need[func(context.Context, time.Duration, func([]byte) error) error](r, "host.metrics.stream"),
+					Inventory:   need[node.InventorySource](r, "service.inventory.read"),
+					Telemetry:   sink.ingest,
+					OnLocalTelemetryChange: sink.reconcile,
+					Portable: &node.ControlPortable{
+						Clock:   need[clock.Clock](r, "clock"),
+						Policy:  View(st, func(tx port.Tx) port.PolicyRepo { return tx }),
+						Setting: View(st, func(tx port.Tx) port.SettingRepo { return tx }),
+						Gateway: View(st, func(tx port.Tx) port.GatewayRepo { return tx }),
+					},
+				}
+				confirmSlot.target = m
+				return m
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "discovery",
+				Owns:     []string{"discovery.ignored", "discovery.bookkeeping"},
+				Provides: []string{"discovery.operations"},
+				Requires: []string{"control.store", "clock", "ids", "machine.link", "setting.values", "service.inventory.view"},
+			},
+			build: func(r *registry) any {
+				return &discovery.Module{
+					Env:      env,
+					Store:    View(need[port.Store](r, "control.store"), func(tx port.Tx) discovery.Repo { return tx }),
+					Machine:  d.Daemon,
+					Records:  need[*service.Module](r, "service.inventory.view"),
+					Values:   need[*setting.Module](r, "setting.values"),
+					Requests: disp,
+					Log:      d.Log,
+				}
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "plugin",
+				Provides: []string{"plugin.configuration"},
+			},
+			build: func(_ *registry) any { return &plugin.Module{} },
+		},
+	}
+}
+
+// controlContracts derives the declared capability graph directly from parts
+// so contracts and runtime assembly share a single source of truth.
+func controlContracts() []module.Contract {
+	parts := controlPartsWith(Deps{}, &opMetas{}, &cert.Challenges{}, &machine.Planner{}, &dispatch.Dispatcher{})
+	out := make([]module.Contract, len(parts))
+	for i, p := range parts {
+		out[i] = p.contract
+	}
+	return out
+}
+
+func assemble(d Deps, checkContractModes bool) (*App, error) {
 	if d.LoginDecoy == "" {
 		return nil, errors.New("control plane: no login decoy hash (made at the start)")
 	}
-	env := module.Env{Clock: d.Clock, IDs: d.IDs}
+	metas := &opMetas{}
 	challenges := &cert.Challenges{}
-	cls := &opMetas{}
-	az := &authz.Policy{Store: View(d.Store, func(tx port.Tx) authz.Repo { return tx }), Clock: d.Clock, Metas: cls}
-	pol := &policy.Module{Env: env, Store: View(d.Store, func(tx port.Tx) policy.Repo { return tx }), Metas: cls, Authz: az}
-	set := &setting.Module{Env: env, Store: View(d.Store, func(tx port.Tx) setting.Repo { return tx }), CTL: d.CTL, Daemon: d.Daemon}
-	inbox := &notify.Inbox{Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx })}
-	id := &identity.Module{Env: env, Store: View(d.Store, func(tx port.Tx) identity.Repo { return tx }),
-		Hosts: d.Hosts, Passwords: d.Passwords, Decoy: d.LoginDecoy, Inbox: inbox, Summary: az.Summary, Assignments: pol.Assignments, Values: set,
-		Sessions: d.Sessions, ServiceUID: d.ServiceUID, Sealer: d.Sealer}
-	ssoMod := &sso.Module{
-		Env:       env,
-		Store:     View(d.Store, func(tx port.Tx) sso.Repo { return tx }),
-		Passwords: d.Passwords,
-		Sealer:    d.Sealer,
-		KeyGen:    d.KeyGen,
-		Issuer:    d.OIDCIssuer,
-		Decoy:     d.LoginDecoy,
-		Values:    set,
+	planner := &machine.Planner{
+		Link:    d.Daemon,
+		Pending: View(d.Store, func(tx port.Tx) port.PendingRepo { return tx }),
+		Clock:   d.Clock,
 	}
-	note := &notify.Module{Env: env, Store: View(d.Store, func(tx port.Tx) notify.Repo { return tx }), Members: pol, Summary: az.Summary, Channels: d.Channels, Log: d.Log}
+	disp := &dispatch.Dispatcher{
+		Daemon:      d.Daemon,
+		WebReadOnly: d.CTL.ReadOnly,
+		Contract:    contract.Fingerprint,
+		Log:         d.Log,
+	}
+
+	parts := controlPartsWith(d, metas, challenges, planner, disp)
+	reg, err := assembleParts(parts)
+	if err != nil {
+		return nil, err
+	}
+
+	note := partOf[*notify.Module](reg, "notify")
 	if err := note.ValidateChannels(); err != nil {
 		return nil, fmt.Errorf("control plane notification channels: %w", err)
 	}
-	pol.Notifier = note
-	log := &audit.Log{Store: View(d.Store, AuditRepo), Clock: d.Clock}
-	planner := &machine.Planner{Link: d.Daemon, Pending: View(d.Store, func(tx port.Tx) port.PendingRepo { return tx }), Clock: d.Clock}
-	evlog := &events.Log{Store: View(d.Store, func(tx port.Tx) port.EventRepo { return tx }), Clock: d.Clock, Log: d.Log}
-	pol.Events = evlog
-	disp := &dispatch.Dispatcher{PDP: az, Audit: log,
-		Daemon: d.Daemon, WebReadOnly: d.CTL.ReadOnly, Contract: contract.Fingerprint, Log: d.Log}
-	svcs := &service.Module{Env: env, Store: View(d.Store, func(tx port.Tx) service.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Requests: disp, Notifier: note}
-	keys := &sshkey.Module{Env: env, Store: View(d.Store, func(tx port.Tx) sshkey.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog}
-	secrets := &secret.Module{Env: env, Store: View(d.Store, func(tx port.Tx) secret.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog,
-		Notifier: note, Redeliver: svcs}
-	accts := &account.Module{Env: env, Store: View(d.Store, func(tx port.Tx) account.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog, Unbind: id, Keys: keys}
-	rec := &reconcile.Module{Env: env, Store: View(d.Store, func(tx port.Tx) reconcile.Repo { return tx }),
-		Services: reconcile.RecordServices{Records: svcs}, Machine: d.Daemon, Planner: planner, Requests: disp,
-		Notifier: note, Events: evlog, Values: set, Log: d.Log,
-		ServiceFacts: svcs.ServiceFacts}
-	certs := &cert.Module{Env: env, Store: View(d.Store, func(tx port.Tx) cert.Repo { return tx }), Planner: planner, Machine: d.Daemon, Events: evlog,
-		ACME:     cert.ACME{Client: d.ACME, Directory: d.ACMEDirectory, Contact: d.ACMEContact, Sealer: d.Sealer, Challenges: challenges},
-		Notifier: note, Values: set, Requests: disp, Log: d.Log}
-	gw := &gateway.Module{Env: env, Store: View(d.Store, func(tx port.Tx) gateway.Repo { return tx }), Machine: d.Daemon, Events: evlog,
-		Notifier: note, Gateway: d.Gateway, Process: d.GatewayProcess, Console: d.Console, Log: d.Log}
-	certs.Changed = gw
-	disc := &discovery.Module{Env: env, Store: View(d.Store, func(tx port.Tx) discovery.Repo { return tx }), Machine: d.Daemon, Records: svcs,
-		Values: set, Requests: disp, Log: d.Log}
-	mon := monitor.New(&monitor.Module{Env: env, Store: View(d.Store, func(tx port.Tx) monitor.Repo { return tx }), Notifier: note, Events: evlog, Values: set,
-		Services: svcs, Collector: d.Daemon})
-	accessMod := &access.Module{PDP: az, Targets: disp, Lookup: id.Lookup}
-	auditModule := &audit.Module{Log: log}
-	sshdModule := &sshd.Module{State: d.Daemon, Planner: planner, Events: evlog}
-	runtimeModule := &runtimes.Module{Machine: d.Daemon, Ext: d.Daemon, Secrets: View(d.Store, func(tx port.Tx) port.SecretRepo { return tx }), Planner: planner, Events: evlog}
-	pluginModule := &plugin.Module{}
-	nodeMod := &node.Module{Env: env, Store: View(d.Store, func(tx port.Tx) port.NodeRepo { return tx }), Sealer: d.Sealer,
-		SSOKeys: ssoMod.PublicTicketKeys, SyncSSOKeys: ssoMod.SyncVerifyKeys, RunSentinel: d.RunSentinel,
-		Portable: &node.ControlPortable{
-			Clock:   d.Clock,
-			Policy:  View(d.Store, func(tx port.Tx) port.PolicyRepo { return tx }),
-			Setting: View(d.Store, func(tx port.Tx) port.SettingRepo { return tx }),
-			Gateway: View(d.Store, func(tx port.Tx) port.GatewayRepo { return tx }),
-		}}
-	svcs.RestoreConfirm = nodeMod
-	nodeMod.Inventory = node.ServiceListInventory{List: svcs.ServiceList}
-	telemHub := telemetry.NewHub(0)
-	telemHub.Clock = d.Clock
-	if d.Store != nil {
-		telemHub.Store = View(d.Store, func(tx port.Tx) port.TelemetryRepo { return tx })
-	}
-	telemHub.Alert = func(ctx context.Context, nodeID, topic, severity, key string, args map[string]any) {
-		sev := dnotify.Warn
-		if severity == "critical" {
-			sev = dnotify.Error
-		}
-		subject := nodeMod.NodeDisplayName(ctx, nodeID)
-		var kv []string
-		for k, v := range args {
-			val := fmt.Sprint(v)
-			if k == "node" && val == nodeID {
-				val = subject
-			}
-			kv = append(kv, k, val)
-		}
-		_ = note.Notify(ctx, dnotify.Draft{
-			Topic:    topic,
-			Severity: sev,
-			Subject:  subject,
-			Title:    dnotify.T(key+".title", kv...),
-			Body:     dnotify.T(key+".body", kv...),
-			Audience: dnotify.Audience{Kind: dnotify.Admins},
-		}, topic+":"+nodeID)
-	}
-	nodeMod.Telemetry = telemHub.Ingest
-	telemHub.RunLocal = d.RunSentinel
-	telemHub.SampleTop = d.SampleTop
-	telemHub.LocalIdentity = func(ctx context.Context) (telemetry.LocalTarget, error) {
-		id, active, err := nodeMod.LocalTelemetryTarget(ctx)
-		if err != nil {
-			return telemetry.LocalTarget{}, err
-		}
-		return telemetry.LocalTarget{NodeID: id, Active: active}, nil
-	}
-	nodeMod.OnLocalTelemetryChange = func(ctx context.Context, fromNodeID, toNodeID string) {
-		telemHub.ReconcileLocal(ctx, fromNodeID, toNodeID)
-	}
-	jitMod := &jit.Module{Env: env, Store: View(d.Store, func(tx port.Tx) jit.Repo { return tx })}
+
+	id := partOf[*identity.Module](reg, "identity")
+	ssoMod := partOf[*sso.Module](reg, "sso")
+	pol := partOf[*policy.Module](reg, "policy")
+	set := partOf[*setting.Module](reg, "setting")
+	svcs := partOf[*service.Module](reg, "service")
+	accts := partOf[*account.Module](reg, "account")
+	keys := partOf[*sshkey.Module](reg, "sshkey")
+	secrets := partOf[*secret.Module](reg, "secret")
+	accessMod := partOf[*access.Module](reg, "access")
+	auditLog := partOf[*audit.Log](reg, "audit.authz")
+	auditModule := &audit.Module{Log: auditLog}
+	sshdModule := partOf[*sshd.Module](reg, "sshd")
+	runtimeModule := partOf[*runtimes.Module](reg, "runtime")
+	evlog := partOf[*events.Log](reg, "system.events")
+	rec := partOf[*reconcile.Module](reg, "reconcile")
+	gw := partOf[*gateway.Module](reg, "gateway")
+	mon := partOf[*monitor.Module](reg, "monitor")
+	certs := partOf[*cert.Module](reg, "cert")
+	pluginModule := partOf[*plugin.Module](reg, "plugin")
+	nodeMod := partOf[*node.Module](reg, "node")
+	disc := partOf[*discovery.Module](reg, "discovery")
+	telemHub := partOf[*telemetry.Hub](reg, "telemetry")
+	jitMod := partOf[*jit.Module](reg, "jit")
+	rd := partOf[*feed.Reader](reg, "feed")
+	pdp := partOf[*authz.PDP](reg, "authz")
+
 	modules := []module.Module{id, ssoMod, pol, set, note, svcs, accts, keys, secrets, accessMod, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod, disc, telemHub, jitMod}
 	ops, err := Ops(modules...)
 	if err != nil {
@@ -338,37 +925,40 @@ func assemble(d Deps, checkContractClasses bool) (*App, error) {
 	if err := module.ValidateContracts(modules, controlContracts()); err != nil {
 		return nil, err
 	}
-	if err := completeWith(ops, checkContractClasses); err != nil {
+	if err := completeWith(ops, checkContractModes); err != nil {
 		return nil, err
 	}
 	if err := set.Load(configured(id, ssoMod, pol, set, note, svcs, accts, keys, secrets, auditModule, rec, gw, mon, certs, pluginModule, disc)); err != nil {
 		return nil, err
 	}
+
+	disp.PDP = pdp
+	disp.Audit = auditLog
 	disp.Ops = ops
-	cls.ops = ops
-	pol.Fields = cls.Fields
-	az.Fields = cls.Fields
+	metas.ops = ops
+	pol.Fields = metas.Fields
+	pdp.Fields = metas.Fields
 	disp.Services = svcs
 	disp.DropPlan = rec.Drop
 	router := nodeMod.Router()
 	disp.Node = router
 	nodeMod.DescribeFacts = disp.DescribeLocal
 	nodeMod.DropPlan = rec.Drop
-	az.LocalNode = router.LocalID
-	if checkContractClasses {
-		if err := az.Init(context.Background()); err != nil {
+	pdp.LocalNode = router.LocalID
+	if checkContractModes {
+		if err := pdp.Init(context.Background()); err != nil {
 			return nil, err
 		}
 	}
-	nodeMod.Target = func(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (schema.ActionMeta, module.Resource, error) {
+	nodeMod.Target = func(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (api.OpMeta, module.Resource, error) {
 		spec, ok := api.Ops[op]
 		if !ok {
-			return schema.ActionMeta{}, module.Resource{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(op)), fmt.Sprintf("unknown operation %s", op))
+			return api.OpMeta{}, module.Resource{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(op)), fmt.Sprintf("unknown operation %s", op))
 		}
 		params := spec.New()
 		if len(raw) > 0 {
 			if err := api.DecodeStrict(raw, params); err != nil {
-				return schema.ActionMeta{}, module.Resource{}, err
+				return api.OpMeta{}, module.Resource{}, err
 			}
 		}
 		return disp.LoadLocal(ctx, caller, op, params, raw)
@@ -378,13 +968,19 @@ func assemble(d Deps, checkContractClasses bool) (*App, error) {
 	if err := feed.ValidateHandlers(handlers, feed.ConsumedEvents(rec.Kinds())); err != nil {
 		return nil, err
 	}
-	rd := &feed.Reader{Source: d.Daemon, Store: View(d.Store, func(tx port.Tx) feed.Repo { return tx }), Follow: evlog, Handlers: handlers,
-		Clock: d.Clock, Log: d.Log}
-	return &App{Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd, Reconcile: rec, Gateway: gw, Audit: log, Planner: planner, Challenges: challenges, Cert: certs, link: d.Daemon, finish: map[string]module.Finisher{service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys, secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations()}, Redeliveries: svcs, Discovery: disc, log: d.Log, Monitor: mon, Node: nodeMod, SSO: ssoMod, Telemetry: telemHub, JIT: jitMod}, nil
+	return &App{
+		Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd,
+		Reconcile: rec, Gateway: gw, Audit: auditLog, Planner: planner,
+		Challenges: challenges, Cert: certs, link: d.Daemon,
+		finish: map[string]module.Finisher{
+			service.Kind: svcs, account.Kind: accts, sshkey.Kind: keys,
+			secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations(),
+		},
+		Redeliveries: svcs, Discovery: disc, log: d.Log,
+		Monitor: mon, Node: nodeMod, SSO: ssoMod, Telemetry: telemHub, JIT: jitMod,
+	}, nil
 }
 
-// configured collects the configuration items of the modules that
-// declare some (module.Configurer).
 func configured(mods ...module.Module) []ds.Set {
 	var out []ds.Set
 	for _, m := range mods {
@@ -395,11 +991,6 @@ func configured(mods ...module.Module) []ds.Set {
 	return out
 }
 
-// complete checks the control plane defines exactly the operations it
-// owns (api.Op.Control), each declaring its confirmation tier in its
-// definition only and loading NoResource exactly when the operation
-// table says it acts on nothing in particular, and that every daemon
-// operation carries valid authorization metadata in api.Spec.Meta.
 func complete(ops map[api.Op]module.OpDef) error {
 	return completeWith(ops, true)
 }
@@ -431,8 +1022,6 @@ func completeWith(ops map[api.Op]module.OpDef, checkContractOpMeta bool) error {
 			problems = append(problems, "daemon op defined in the control plane: "+string(op))
 		}
 		spec := api.Ops[op]
-		// the definition declares the confirmation tier, the operation
-		// table only the host agent's
 		if spec.Confirm != api.ConfirmNone {
 			problems = append(problems, "confirmation tier in the operation table: "+string(op))
 		}
@@ -447,7 +1036,6 @@ func completeWith(ops map[api.Op]module.OpDef, checkContractOpMeta bool) error {
 	return nil
 }
 
-// noResource reports whether l is module.NoResource.
 func noResource(l module.ResourceLoader) bool {
 	return reflect.ValueOf(l).Pointer() == reflect.ValueOf(module.NoResource).Pointer()
 }

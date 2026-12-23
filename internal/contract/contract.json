@@ -1,7 +1,7 @@
 {
  "ops": {
   "access.capabilities": {
-   "class": "self",
+   "mode": "self",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -20,7 +20,7 @@
    }
   },
   "access.check": {
-   "class": "self",
+   "mode": "self",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -39,7 +39,8 @@
    }
   },
   "access.explain": {
-   "class": "authorized",
+   "mode": "authorized",
+   "owner_relation": true,
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -58,7 +59,8 @@
    }
   },
   "access.grant.create": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -77,7 +79,7 @@
    }
   },
   "access.grant.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -96,7 +98,8 @@
    }
   },
   "access.grant.revoke": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -115,7 +118,8 @@
    }
   },
   "access.role.create": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -134,7 +138,8 @@
    }
   },
   "access.role.delete": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -153,7 +158,8 @@
    }
   },
   "access.role.edit": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -172,7 +178,7 @@
    }
   },
   "access.role.history": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -191,7 +197,8 @@
    }
   },
   "access.role.reset": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -210,7 +217,8 @@
    }
   },
   "access.role.rollback": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -229,7 +237,7 @@
    }
   },
   "access.role.show": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -248,7 +256,7 @@
    }
   },
   "access.show": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -267,7 +275,7 @@
    }
   },
   "access.template.dismiss": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -286,7 +294,7 @@
    }
   },
   "access.template.show": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -305,7 +313,7 @@
    }
   },
   "apt.install": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -325,7 +333,7 @@
    }
   },
   "audit.authz.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -344,7 +352,7 @@
    }
   },
   "audit.authz.verify": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -363,7 +371,7 @@
    }
   },
   "audit.exec.flush": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -383,7 +391,7 @@
    }
   },
   "audit.exec.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -403,7 +411,7 @@
    }
   },
   "audit.exec.verify": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -423,7 +431,7 @@
    }
   },
   "cert.acme": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -443,7 +451,7 @@
    }
   },
   "cert.channel.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -462,7 +470,7 @@
    }
   },
   "cert.channel.revoke": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -481,7 +489,7 @@
    }
   },
   "cert.delete": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -501,7 +509,7 @@
    }
   },
   "cert.import": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -521,7 +529,7 @@
    }
   },
   "cert.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -541,7 +549,7 @@
    }
   },
   "cert.remote_cli.issue": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -560,7 +568,7 @@
    }
   },
   "cert.remote_cli.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -579,7 +587,7 @@
    }
   },
   "cert.remote_cli.revoke": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -598,7 +606,7 @@
    }
   },
   "cert.renew": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -618,7 +626,7 @@
    }
   },
   "cert.show": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -638,7 +646,7 @@
    }
   },
   "events.ack": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -658,7 +666,7 @@
    }
   },
   "events.fetch": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -681,7 +689,7 @@
    }
   },
   "ext.start": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -701,7 +709,7 @@
    }
   },
   "gateway.apply": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -721,7 +729,7 @@
    }
   },
   "gateway.site.delete": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -741,7 +749,7 @@
    }
   },
   "gateway.site.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -761,7 +769,7 @@
    }
   },
   "gateway.site.set": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -781,7 +789,7 @@
    }
   },
   "gateway.status": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -801,7 +809,7 @@
    }
   },
   "group.create": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -821,7 +829,7 @@
    }
   },
   "group.delete": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -841,7 +849,7 @@
    }
   },
   "group.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -864,7 +872,7 @@
    }
   },
   "group.member.add": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -884,7 +892,7 @@
    }
   },
   "group.member.remove": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -904,7 +912,7 @@
    }
   },
   "host_user.create": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -924,7 +932,7 @@
    }
   },
   "host_user.delete": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -944,7 +952,7 @@
    }
   },
   "host_user.disable": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -964,7 +972,7 @@
    }
   },
   "host_user.enable": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -984,7 +992,7 @@
    }
   },
   "host_user.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1007,7 +1015,25 @@
    }
   },
   "host_user.show": {
-   "class": "authorized",
+   "mode": "authorized",
+   "fields": [
+    "name",
+    "uid",
+    "kind",
+    "manageable",
+    "login",
+    "shell",
+    "disabled",
+    "can_shell",
+    "can_sudo",
+    "can_keys",
+    "can_join_group",
+    "deny",
+    "sudo_deny",
+    "keys_deny",
+    "groups",
+    "keys"
+   ],
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1027,7 +1053,8 @@
    }
   },
   "host_user.sudo.grant": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1047,7 +1074,8 @@
    }
   },
   "host_user.sudo.revoke": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1067,7 +1095,7 @@
    }
   },
   "identity.account.attr.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1089,7 +1117,7 @@
    }
   },
   "identity.account.attr.set": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1108,7 +1136,7 @@
    }
   },
   "identity.account.bind": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1127,7 +1155,7 @@
    }
   },
   "identity.account.create": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1146,7 +1174,7 @@
    }
   },
   "identity.account.delete": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1165,7 +1193,7 @@
    }
   },
   "identity.account.disable": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1184,7 +1212,7 @@
    }
   },
   "identity.account.enable": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1203,7 +1231,7 @@
    }
   },
   "identity.account.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1225,7 +1253,7 @@
    }
   },
   "identity.account.unbind": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1244,7 +1272,7 @@
    }
   },
   "identity.group.create": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1263,7 +1291,7 @@
    }
   },
   "identity.group.delete": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1282,7 +1310,7 @@
    }
   },
   "identity.group.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1304,7 +1332,7 @@
    }
   },
   "identity.group.member.add": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1323,7 +1351,7 @@
    }
   },
   "identity.group.member.remove": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1342,7 +1370,7 @@
    }
   },
   "identity.login": {
-   "class": "anonymous",
+   "mode": "anonymous",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1361,7 +1389,7 @@
    }
   },
   "identity.logout": {
-   "class": "anonymous",
+   "mode": "anonymous",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1380,7 +1408,8 @@
    }
   },
   "identity.passwd": {
-   "class": "authorized",
+   "mode": "authorized",
+   "owner_relation": true,
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1399,7 +1428,8 @@
    }
   },
   "identity.session.list": {
-   "class": "authorized",
+   "mode": "authorized",
+   "owner_relation": true,
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1418,7 +1448,8 @@
    }
   },
   "identity.session.revoke": {
-   "class": "authorized",
+   "mode": "authorized",
+   "owner_relation": true,
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1437,7 +1468,7 @@
    }
   },
   "identity.session.revoke_all": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1456,7 +1487,7 @@
    }
   },
   "identity.token.create": {
-   "class": "self",
+   "mode": "self",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1475,7 +1506,8 @@
    }
   },
   "identity.token.list": {
-   "class": "authorized",
+   "mode": "authorized",
+   "owner_relation": true,
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1497,7 +1529,8 @@
    }
   },
   "identity.token.revoke": {
-   "class": "authorized",
+   "mode": "authorized",
+   "owner_relation": true,
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1516,7 +1549,7 @@
    }
   },
   "identity.totp.begin": {
-   "class": "self",
+   "mode": "self",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1535,7 +1568,7 @@
    }
   },
   "identity.totp.confirm": {
-   "class": "self",
+   "mode": "self",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1554,7 +1587,8 @@
    }
   },
   "identity.totp.disable": {
-   "class": "authorized",
+   "mode": "authorized",
+   "owner_relation": true,
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1573,7 +1607,7 @@
    }
   },
   "identity.whoami": {
-   "class": "self",
+   "mode": "self",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1592,7 +1626,7 @@
    }
   },
   "jit.grant.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1614,7 +1648,8 @@
    }
   },
   "jit.grant.request": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1633,7 +1668,8 @@
    }
   },
   "jit.grant.revoke": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1652,7 +1688,7 @@
    }
   },
   "node.describe": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1671,7 +1707,7 @@
    }
   },
   "node.desired.ack": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1690,7 +1726,7 @@
    }
   },
   "node.desired.get": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1709,7 +1745,7 @@
    }
   },
   "node.desired.submit": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1728,7 +1764,7 @@
    }
   },
   "node.enroll": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1747,7 +1783,7 @@
    }
   },
   "node.hub.disable": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1766,7 +1802,7 @@
    }
   },
   "node.hub.enable": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1785,7 +1821,7 @@
    }
   },
   "node.hub.status": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1804,7 +1840,7 @@
    }
   },
   "node.inventory.report": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1823,7 +1859,7 @@
    }
   },
   "node.join": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1842,7 +1878,7 @@
    }
   },
   "node.labels.set": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1861,7 +1897,7 @@
    }
   },
   "node.leave": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1880,7 +1916,7 @@
    }
   },
   "node.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1899,7 +1935,7 @@
    }
   },
   "node.rename": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1918,7 +1954,7 @@
    }
   },
   "node.restore.cancel": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -1937,7 +1973,7 @@
    }
   },
   "node.restore.create": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -1956,7 +1992,7 @@
    }
   },
   "node.restore.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1975,7 +2011,7 @@
    }
   },
   "node.restore.show": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -1994,7 +2030,7 @@
    }
   },
   "node.revoke": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -2013,7 +2049,7 @@
    }
   },
   "node.session.heartbeat": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -2032,7 +2068,7 @@
    }
   },
   "node.session.work.report": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -2051,7 +2087,7 @@
    }
   },
   "node.show": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2070,7 +2106,7 @@
    }
   },
   "node.sync.cancel": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -2089,7 +2125,7 @@
    }
   },
   "node.sync.create": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -2108,7 +2144,7 @@
    }
   },
   "node.sync.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2127,7 +2163,7 @@
    }
   },
   "node.sync.show": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2146,7 +2182,57 @@
    }
   },
   "node.telemetry.latest": {
-   "class": "authorized",
+   "mode": "authorized",
+   "fields": [
+    "node_id",
+    "ts",
+    "online",
+    "cpu_percent",
+    "cpu_user_pct",
+    "cpu_system_pct",
+    "cpu_iowait_pct",
+    "cpu_steal_pct",
+    "cpu_irq_pct",
+    "load1",
+    "load5",
+    "load15",
+    "mem_used_bytes",
+    "mem_total_bytes",
+    "mem_available_bytes",
+    "mem_cached_bytes",
+    "mem_buffers_bytes",
+    "swap_used_bytes",
+    "swap_total_bytes",
+    "disk_used_bytes",
+    "disk_total_bytes",
+    "disk_mount",
+    "disk_inode_used_pct",
+    "net_rx_bps",
+    "net_tx_bps",
+    "net_rx_total_bytes",
+    "net_tx_total_bytes",
+    "uptime_sec",
+    "static",
+    "mounts",
+    "nics",
+    "disk_read_bps",
+    "disk_write_bps",
+    "disk_read_iops",
+    "disk_write_iops",
+    "disk_io_util_pct",
+    "tcp_conn",
+    "udp_conn",
+    "tcp_established",
+    "fd_used",
+    "fd_max",
+    "process_count",
+    "thread_count",
+    "psi_cpu_some",
+    "psi_mem_some",
+    "psi_io_some",
+    "clock_synced",
+    "capabilities"
+   ],
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2168,7 +2254,7 @@
    }
   },
   "node.telemetry.series": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2187,7 +2273,57 @@
    }
   },
   "node.telemetry.stream": {
-   "class": "authorized",
+   "mode": "authorized",
+   "fields": [
+    "node_id",
+    "ts",
+    "online",
+    "cpu_percent",
+    "cpu_user_pct",
+    "cpu_system_pct",
+    "cpu_iowait_pct",
+    "cpu_steal_pct",
+    "cpu_irq_pct",
+    "load1",
+    "load5",
+    "load15",
+    "mem_used_bytes",
+    "mem_total_bytes",
+    "mem_available_bytes",
+    "mem_cached_bytes",
+    "mem_buffers_bytes",
+    "swap_used_bytes",
+    "swap_total_bytes",
+    "disk_used_bytes",
+    "disk_total_bytes",
+    "disk_mount",
+    "disk_inode_used_pct",
+    "net_rx_bps",
+    "net_tx_bps",
+    "net_rx_total_bytes",
+    "net_tx_total_bytes",
+    "uptime_sec",
+    "static",
+    "mounts",
+    "nics",
+    "disk_read_bps",
+    "disk_write_bps",
+    "disk_read_iops",
+    "disk_write_iops",
+    "disk_io_util_pct",
+    "tcp_conn",
+    "udp_conn",
+    "tcp_established",
+    "fd_used",
+    "fd_max",
+    "process_count",
+    "thread_count",
+    "psi_cpu_some",
+    "psi_mem_some",
+    "psi_io_some",
+    "clock_synced",
+    "capabilities"
+   ],
    "effect": "read",
    "confirm": "none",
    "stream": true,
@@ -2206,7 +2342,7 @@
    }
   },
   "node.telemetry.top": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2226,7 +2362,7 @@
    }
   },
   "node.telemetry.traffic": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2248,7 +2384,7 @@
    }
   },
   "node.token.create": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -2267,7 +2403,7 @@
    }
   },
   "node.token.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2286,7 +2422,7 @@
    }
   },
   "node.token.revoke": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -2305,7 +2441,7 @@
    }
   },
   "notify.count": {
-   "class": "self",
+   "mode": "self",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2324,7 +2460,7 @@
    }
   },
   "notify.list": {
-   "class": "self",
+   "mode": "self",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2343,7 +2479,8 @@
    }
   },
   "notify.read": {
-   "class": "authorized",
+   "mode": "authorized",
+   "owner_relation": true,
    "effect": "self_service",
    "confirm": "none",
    "stream": false,
@@ -2362,7 +2499,8 @@
    }
   },
   "notify.read_all": {
-   "class": "authorized",
+   "mode": "authorized",
+   "owner_relation": true,
    "effect": "self_service",
    "confirm": "none",
    "stream": false,
@@ -2381,7 +2519,8 @@
    }
   },
   "notify.unread": {
-   "class": "authorized",
+   "mode": "authorized",
+   "owner_relation": true,
    "effect": "self_service",
    "confirm": "none",
    "stream": false,
@@ -2400,7 +2539,7 @@
    }
   },
   "plan.apply": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2420,7 +2559,7 @@
    }
   },
   "plan.query": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2440,7 +2579,7 @@
    }
   },
   "reconcile.apply": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -2460,7 +2599,7 @@
    }
   },
   "reconcile.correct": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -2480,7 +2619,7 @@
    }
   },
   "reconcile.plan": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2500,7 +2639,7 @@
    }
   },
   "reconcile.status": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2520,7 +2659,7 @@
    }
   },
   "runtime.docker.inventory": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2540,7 +2679,7 @@
    }
   },
   "runtime.ext.docker.df": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2560,7 +2699,7 @@
    }
   },
   "runtime.ext.docker.engine.preview": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2580,7 +2719,7 @@
    }
   },
   "runtime.ext.docker.engine.set": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -2600,7 +2739,7 @@
    }
   },
   "runtime.ext.docker.engine.show": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2620,7 +2759,7 @@
    }
   },
   "runtime.ext.docker.image.prune": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -2640,7 +2779,7 @@
    }
   },
   "runtime.ext.docker.image.pull": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -2660,7 +2799,7 @@
    }
   },
   "runtime.ext.docker.image.remove": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -2680,7 +2819,7 @@
    }
   },
   "runtime.ext.docker.image.tag": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -2700,7 +2839,7 @@
    }
   },
   "runtime.ext.docker.network.create": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -2720,7 +2859,7 @@
    }
   },
   "runtime.ext.docker.network.remove": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -2740,7 +2879,7 @@
    }
   },
   "runtime.ext.docker.volume.create": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -2760,7 +2899,7 @@
    }
   },
   "runtime.ext.docker.volume.remove": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -2780,7 +2919,7 @@
    }
   },
   "runtime.ext.task": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2800,7 +2939,7 @@
    }
   },
   "runtime.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2820,7 +2959,7 @@
    }
   },
   "runtime.start": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -2840,7 +2979,7 @@
    }
   },
   "secret.delete": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -2860,7 +2999,7 @@
    }
   },
   "secret.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2880,7 +3019,7 @@
    }
   },
   "secret.prune": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -2900,7 +3039,7 @@
    }
   },
   "secret.rotate": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -2920,7 +3059,7 @@
    }
   },
   "secret.set": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -2940,7 +3079,7 @@
    }
   },
   "secret.show": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -2960,7 +3099,8 @@
    }
   },
   "service.adopt": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -2980,7 +3120,7 @@
    }
   },
   "service.backup": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3000,7 +3140,7 @@
    }
   },
   "service.builtin.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3020,7 +3160,8 @@
    }
   },
   "service.candidates": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3040,7 +3181,7 @@
    }
   },
   "service.compose.history": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3060,7 +3201,7 @@
    }
   },
   "service.compose.import": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3080,7 +3221,7 @@
    }
   },
   "service.compose.set": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -3100,7 +3241,7 @@
    }
   },
   "service.compose.show": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3120,7 +3261,7 @@
    }
   },
   "service.create": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3140,7 +3281,7 @@
    }
   },
   "service.delete": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -3160,7 +3301,7 @@
    }
   },
   "service.desired_state.set": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3180,7 +3321,7 @@
    }
   },
   "service.disable": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3200,7 +3341,7 @@
    }
   },
   "service.discovery.config.get": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3220,7 +3361,7 @@
    }
   },
   "service.discovery.config.set": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3240,7 +3381,8 @@
    }
   },
   "service.discovery.ignore": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3260,7 +3402,7 @@
    }
   },
   "service.discovery.items": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3280,7 +3422,8 @@
    }
   },
   "service.discovery.pending": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3300,7 +3443,8 @@
    }
   },
   "service.discovery.run": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3320,7 +3464,7 @@
    }
   },
   "service.discovery.sync": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3340,7 +3484,7 @@
    }
   },
   "service.enable": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3360,7 +3504,7 @@
    }
   },
   "service.export": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3380,7 +3524,7 @@
    }
   },
   "service.ext.docker.backup.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3400,7 +3544,7 @@
    }
   },
   "service.ext.docker.compose.down": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3420,7 +3564,7 @@
    }
   },
   "service.ext.docker.compose.files": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3440,7 +3584,7 @@
    }
   },
   "service.ext.docker.compose.pull": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3460,7 +3604,7 @@
    }
   },
   "service.ext.docker.compose.rebuild": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3480,7 +3624,7 @@
    }
   },
   "service.ext.docker.compose.show": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3500,7 +3644,7 @@
    }
   },
   "service.ext.docker.compose.up": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3520,7 +3664,7 @@
    }
   },
   "service.ext.docker.exec": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": true,
@@ -3540,7 +3684,7 @@
    }
   },
   "service.ext.docker.image.check": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3560,7 +3704,7 @@
    }
   },
   "service.ext.docker.kill": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3580,7 +3724,7 @@
    }
   },
   "service.ext.docker.logs.clear": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3600,7 +3744,7 @@
    }
   },
   "service.ext.docker.logs.export": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3620,7 +3764,7 @@
    }
   },
   "service.ext.docker.network.connect": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3640,7 +3784,7 @@
    }
   },
   "service.ext.docker.network.disconnect": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3660,7 +3804,7 @@
    }
   },
   "service.ext.docker.pause": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3680,7 +3824,7 @@
    }
   },
   "service.ext.docker.purge": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -3700,7 +3844,7 @@
    }
   },
   "service.ext.docker.recreate": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3720,7 +3864,7 @@
    }
   },
   "service.ext.docker.remove": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3740,7 +3884,7 @@
    }
   },
   "service.ext.docker.top": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3760,7 +3904,7 @@
    }
   },
   "service.ext.docker.unpause": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3780,7 +3924,7 @@
    }
   },
   "service.ext.kube.history": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3800,7 +3944,7 @@
    }
   },
   "service.ext.kube.hpa": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3820,7 +3964,7 @@
    }
   },
   "service.ext.kube.pods": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3840,7 +3984,7 @@
    }
   },
   "service.ext.kube.related": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3860,7 +4004,7 @@
    }
   },
   "service.ext.kube.rollout.undo": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -3880,7 +4024,7 @@
    }
   },
   "service.ext.kube.scale": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3900,7 +4044,7 @@
    }
   },
   "service.install": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -3920,7 +4064,7 @@
    }
   },
   "service.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3940,7 +4084,7 @@
    }
   },
   "service.logs": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3960,7 +4104,7 @@
    }
   },
   "service.monitor.alerts": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -3980,7 +4124,7 @@
    }
   },
   "service.monitor.catalog": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4000,7 +4144,7 @@
    }
   },
   "service.monitor.check": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4020,7 +4164,7 @@
    }
   },
   "service.monitor.findings": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4040,7 +4184,7 @@
    }
   },
   "service.monitor.observe": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4060,7 +4204,7 @@
    }
   },
   "service.monitor.query": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4080,7 +4224,7 @@
    }
   },
   "service.monitor.scan": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4100,7 +4244,7 @@
    }
   },
   "service.redeliver": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4120,7 +4264,8 @@
    }
   },
   "service.register": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4140,7 +4285,7 @@
    }
   },
   "service.reload": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4160,7 +4305,7 @@
    }
   },
   "service.restart": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4180,7 +4325,7 @@
    }
   },
   "service.restore": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4200,7 +4345,8 @@
    }
   },
   "service.run_as.grant": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4220,7 +4366,8 @@
    }
   },
   "service.run_as.revoke": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4240,7 +4387,8 @@
    }
   },
   "service.sandbox.grant": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4260,7 +4408,8 @@
    }
   },
   "service.sandbox.revoke": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4280,7 +4429,18 @@
    }
   },
   "service.show": {
-   "class": "authorized",
+   "mode": "authorized",
+   "fields": [
+    "id",
+    "info",
+    "spec",
+    "monitor",
+    "plain",
+    "grants",
+    "artifact_digest",
+    "stale",
+    "expected"
+   ],
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4300,7 +4460,7 @@
    }
   },
   "service.start": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4320,7 +4480,7 @@
    }
   },
   "service.stats": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4340,7 +4500,7 @@
    }
   },
   "service.status": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4360,7 +4520,7 @@
    }
   },
   "service.stop": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4380,7 +4540,7 @@
    }
   },
   "service.template.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4400,7 +4560,7 @@
    }
   },
   "service.uninstall": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4420,7 +4580,7 @@
    }
   },
   "service.unit": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4440,7 +4600,7 @@
    }
   },
   "service.update": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4460,7 +4620,7 @@
    }
   },
   "session.exec": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": true,
@@ -4480,7 +4640,7 @@
    }
   },
   "setting.catalog": {
-   "class": "self",
+   "mode": "self",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4499,7 +4659,7 @@
    }
   },
   "setting.lock.clear": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4518,7 +4678,7 @@
    }
   },
   "setting.lock.set": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4537,7 +4697,7 @@
    }
   },
   "setting.reset": {
-   "class": "self",
+   "mode": "self",
    "effect": "self_service",
    "confirm": "none",
    "stream": false,
@@ -4556,7 +4716,7 @@
    }
   },
   "setting.set": {
-   "class": "self",
+   "mode": "self",
    "effect": "self_service",
    "confirm": "none",
    "stream": false,
@@ -4575,7 +4735,7 @@
    }
   },
   "setting.show": {
-   "class": "self",
+   "mode": "self",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4594,7 +4754,7 @@
    }
   },
   "setting.system.set": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4613,7 +4773,7 @@
    }
   },
   "setting.system.show": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4632,7 +4792,7 @@
    }
   },
   "sshd.set": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4652,7 +4812,7 @@
    }
   },
   "sshd.show": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4672,7 +4832,8 @@
    }
   },
   "sshkey.add": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4692,7 +4853,8 @@
    }
   },
   "sshkey.disable": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4712,7 +4874,8 @@
    }
   },
   "sshkey.enable": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4732,7 +4895,8 @@
    }
   },
   "sshkey.generate": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4752,7 +4916,8 @@
    }
   },
   "sshkey.list": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4775,7 +4940,8 @@
    }
   },
   "sshkey.prune": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4795,7 +4961,8 @@
    }
   },
   "sshkey.revoke": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4815,7 +4982,8 @@
    }
   },
   "sshkey.rotate": {
-   "class": "authorized",
+   "mode": "authorized",
+   "explicit_only": true,
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4835,7 +5003,7 @@
    }
   },
   "sso.account.create": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4854,7 +5022,7 @@
    }
   },
   "sso.account.delete": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4873,7 +5041,7 @@
    }
   },
   "sso.account.groups.set": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -4892,7 +5060,7 @@
    }
   },
   "sso.account.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4914,7 +5082,7 @@
    }
   },
   "sso.key.rotate": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4933,7 +5101,7 @@
    }
   },
   "sso.oidc.client.create": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4952,7 +5120,7 @@
    }
   },
   "sso.oidc.client.delete": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -4971,7 +5139,7 @@
    }
   },
   "sso.oidc.client.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -4993,7 +5161,7 @@
    }
   },
   "sso.oidc.key.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5015,7 +5183,7 @@
    }
   },
   "sso.oidc.key.rotate": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -5034,7 +5202,7 @@
    }
   },
   "sso.session.list": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5056,7 +5224,7 @@
    }
   },
   "sso.session.revoke": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "standard",
    "stream": false,
@@ -5075,7 +5243,7 @@
    }
   },
   "state.accounts": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5095,7 +5263,7 @@
    }
   },
   "state.authkeys": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5115,7 +5283,7 @@
    }
   },
   "state.backup.read": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5135,7 +5303,7 @@
    }
   },
   "state.backup.remove": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5155,7 +5323,7 @@
    }
   },
   "state.backup.stage": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5175,7 +5343,7 @@
    }
   },
   "state.backup.stage.chunk": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5195,7 +5363,7 @@
    }
   },
   "state.candidates": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5215,7 +5383,7 @@
    }
   },
   "state.collect": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5235,7 +5403,7 @@
    }
   },
   "state.docker.inventory": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5255,7 +5423,7 @@
    }
   },
   "state.ext": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5275,7 +5443,7 @@
    }
   },
   "state.ext.task": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5295,7 +5463,7 @@
    }
   },
   "state.host": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5314,8 +5482,48 @@
     "ref": "StateHostResult"
    }
   },
+  "state.host.telemetry": {
+   "mode": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": true,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "StateHostTelemetryParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "SentinelEnvelope"
+   }
+  },
+  "state.host.top": {
+   "mode": "internal",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "StateHostTopParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeTelemetryTopResult"
+   }
+  },
   "state.logs": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5335,7 +5543,7 @@
    }
   },
   "state.object": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5355,7 +5563,7 @@
    }
   },
   "state.owned": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5375,7 +5583,7 @@
    }
   },
   "state.process": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5395,7 +5603,7 @@
    }
   },
   "state.roots": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5415,7 +5623,7 @@
    }
   },
   "state.runtimes": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5435,7 +5643,7 @@
    }
   },
   "state.service": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5455,7 +5663,7 @@
    }
   },
   "state.sshd": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5475,7 +5683,7 @@
    }
   },
   "state.stats": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5495,7 +5703,7 @@
    }
   },
   "state.target": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5515,7 +5723,7 @@
    }
   },
   "state.units": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5535,7 +5743,7 @@
    }
   },
   "system.agent.settings": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5555,7 +5763,7 @@
    }
   },
   "system.cert.keygen": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5575,7 +5783,7 @@
    }
   },
   "system.cert.place": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5595,7 +5803,7 @@
    }
   },
   "system.cert.prune": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5615,7 +5823,7 @@
    }
   },
   "system.channel.certs": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5635,7 +5843,7 @@
    }
   },
   "system.config.show": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5655,7 +5863,7 @@
    }
   },
   "system.control.rekey": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -5675,7 +5883,7 @@
    }
   },
   "system.control.rekey.promote": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5695,7 +5903,7 @@
    }
   },
   "system.control.restart": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "write",
    "confirm": "critical",
    "stream": false,
@@ -5715,7 +5923,7 @@
    }
   },
   "system.events": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": true,
@@ -5738,7 +5946,7 @@
    }
   },
   "system.health": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5758,7 +5966,7 @@
    }
   },
   "system.remote.verify": {
-   "class": "internal",
+   "mode": "internal",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -5778,7 +5986,7 @@
    }
   },
   "system.status": {
-   "class": "authorized",
+   "mode": "authorized",
    "effect": "read",
    "confirm": "none",
    "stream": false,
@@ -18222,6 +18430,43 @@
     "optional": false
    }
   ],
+  "SentinelEnvelope": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "ts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "data",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   }
+  ],
   "ServiceAdoptParams": [
    {
     "name": "source",
@@ -20466,6 +20711,24 @@
     "name": "placement_root",
     "type": {
      "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "StateHostTelemetryParams": [
+   {
+    "name": "interval_ms",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "StateHostTopParams": [
+   {
+    "name": "limit",
+    "type": {
+     "kind": "integer"
     },
     "optional": true
    }

@@ -40,7 +40,7 @@ func TestAPIDocMatchesOps(t *testing.T) {
 		if s.Sensitive {
 			effect = strings.TrimSpace(effect + " 敏感")
 		}
-		b.WriteString("| `" + op + "` | " + d.Meta.Mode.String() + " | " + effect + " | `{" + strings.Join(jsonFields(reflect.TypeOf(s.New()).Elem()), ", ") + "}` |\n")
+		b.WriteString("| `" + op + "` | " + d.Meta.Mode + " | " + effect + " | `{" + strings.Join(jsonFields(reflect.TypeOf(s.New()).Elem()), ", ") + "}` |\n")
 	}
 	want := b.String()
 	raw, err := os.ReadFile(apiDoc)

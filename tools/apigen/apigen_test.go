@@ -135,7 +135,7 @@ func TestFingerprintFollowsContent(t *testing.T) {
 	if fingerprint(base) == fingerprint(changed) {
 		t.Fatal("changing a confirmation tier must change the fingerprint")
 	}
-	in.Ops[api.OpServiceRestart] = Op{Class: o.Class, Spec: api.Spec{New: o.Spec.New}}
+	in.Ops[api.OpServiceRestart] = Op{Meta: o.Meta, Spec: api.Spec{New: o.Spec.New}}
 	if _, _, err := Generate(in); err == nil {
 		t.Fatal("an operation without a result type must be refused")
 	}

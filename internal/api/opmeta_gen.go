@@ -144,6 +144,16 @@ func init() {
 		Ops["state.host"] = s
 	}
 	{
+		s := Ops["state.host.telemetry"]
+		s.Meta = OpMeta{Mode: "internal", OwnerRelation: false, ExplicitOnly: false}
+		Ops["state.host.telemetry"] = s
+	}
+	{
+		s := Ops["state.host.top"]
+		s.Meta = OpMeta{Mode: "internal", OwnerRelation: false, ExplicitOnly: false}
+		Ops["state.host.top"] = s
+	}
+	{
 		s := Ops["state.logs"]
 		s.Meta = OpMeta{Mode: "internal", OwnerRelation: false, ExplicitOnly: false}
 		Ops["state.logs"] = s

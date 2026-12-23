@@ -143,27 +143,28 @@ func TestJITRevokeDisconnectListAndValidation(t *testing.T) {
 		t.Fatalf("opList=%+v err=%v", res, err)
 	}
 
-	// RevokeGrant transitions active -> revoked and invokes Escalator once.
+	// RevokeGrant transitions active -> revoked and defers host RevokeSudo while
+	// another active grant (g2) still holds ("n1", "ops").
 	if err := m.RevokeGrant(ctx, "missing-id"); fault.KindOf(err) != fault.NotFound {
 		t.Fatalf("missing RevokeGrant err=%v, want NotFound", err)
 	}
 	if err := m.RevokeGrant(ctx, g1.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.RevokeGrant(ctx, g1.ID); err != nil || esc.revoked != 1 {
-		t.Fatalf("idempotent revoke: err=%v revoked=%d", err, esc.revoked)
+	if err := m.RevokeGrant(ctx, g1.ID); err != nil || esc.revoked != 0 {
+		t.Fatalf("overlapping grant must keep sudoers drop-in alive: err=%v revoked=%d", err, esc.revoked)
 	}
 	got1, _, _ := repo.JITGrantGet(g1.ID)
 	if got1.State != djit.StateRevoked || got1.RevokedAt == 0 {
 		t.Fatalf("g1 state=%+v", got1)
 	}
 
-	// RevokeOnDisconnect revokes only the disconnecting account's active grants on that node.
+	// RevokeOnDisconnect revokes bob's last active grant on ("n1", "ops") and calls RevokeSudo once.
 	if err := m.RevokeOnDisconnect(ctx, "n1", "bob"); err != nil {
 		t.Fatal(err)
 	}
 	got2, _, _ := repo.JITGrantGet(g2.ID)
-	if got2.State != djit.StateRevoked || esc.revoked != 2 {
+	if got2.State != djit.StateRevoked || esc.revoked != 1 {
 		t.Fatalf("g2 after disconnect: %+v revoked=%d", got2, esc.revoked)
 	}
 	if errors.Is(err, context.Canceled) {

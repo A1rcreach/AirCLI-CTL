@@ -5,6 +5,7 @@ package jit
 import (
 	"context"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -12,7 +13,6 @@ import (
 	djit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/jit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is the persistence view owned by the JIT module.
@@ -29,18 +29,39 @@ type Module struct {
 	Env       module.Env
 	Store     port.UnitOfWork[Repo]
 	Escalator Escalator
+	mu        sync.Mutex
 }
 
 func (m *Module) Name() string { return "jit" }
 
 func (m *Module) Ops() []module.OpDef {
-	kind := module.Kind(module.Node)
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
-	explicit := schema.ActionMeta{Mode: schema.ModeAuthorized, ExplicitOnly: true}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
+	explicit := api.OpMeta{Mode: api.ModeAuthorized, ExplicitOnly: true}
+	reqRes := module.Named(module.Node, func(p *api.JITGrantRequestParams) string { return p.NodeID })
+	listRes := module.Named(module.Node, func(p *api.JITGrantListParams) string { return p.NodeID })
+	revokeRes := func(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
+		id := params.(*api.JITGrantRevokeParams).ID
+		if id == "" || m.Store == nil {
+			return module.KindResource(module.Node), nil
+		}
+		var g djit.Grant
+		var ok bool
+		if err := m.Store.Read(ctx, func(r Repo) error {
+			var err error
+			g, ok, err = r.JITGrantGet(id)
+			return err
+		}); err != nil {
+			return module.Resource{}, err
+		}
+		if !ok {
+			return module.KindResource(module.Node), nil
+		}
+		return module.OwnedResource(module.Node, g.NodeID, g.Account), nil
+	}
 	return []module.OpDef{
-		{Op: api.OpJITGrantRequest, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opRequest},
-		{Op: api.OpJITGrantRevoke, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opRevoke},
-		{Op: api.OpJITGrantList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.opList},
+		{Op: api.OpJITGrantRequest, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: reqRes, Handler: m.opRequest},
+		{Op: api.OpJITGrantRevoke, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: revokeRes, Handler: m.opRevoke},
+		{Op: api.OpJITGrantList, Meta: auth, Effect: module.Read, Resource: listRes, Handler: m.opList},
 	}
 }
 
@@ -59,6 +80,8 @@ func (m *Module) Run(ctx context.Context) {
 }
 
 // RequestGrant validates, persists, and activates a temporary JIT grant.
+// Access is serialized with RevokeGrant/SweepExpired so overlapping grants on
+// the same (nodeID, hostUser) never tear down each other's sudoers drop-in.
 func (m *Module) RequestGrant(ctx context.Context, nodeID, account, hostUser, reason string, ttlSeconds int) (djit.Grant, error) {
 	if nodeID == "" || account == "" || hostUser == "" {
 		return djit.Grant{}, fault.User(fault.Invalid, "err.detail.node.node_id_account_host_user_required", nil, "node_id, account, and host_user required")
@@ -66,6 +89,11 @@ func (m *Module) RequestGrant(ctx context.Context, nodeID, account, hostUser, re
 	ttl, err := djit.ValidateTTL(ttlSeconds)
 	if err != nil {
 		return djit.Grant{}, err
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.Escalator == nil {
+		return djit.Grant{}, fault.User(fault.Unsupported, "err.detail.unsupported", nil, "JIT privilege escalator unavailable")
 	}
 	now := m.Env.Clock.Now().Unix()
 	g := djit.Grant{
@@ -79,13 +107,17 @@ func (m *Module) RequestGrant(ctx context.Context, nodeID, account, hostUser, re
 		GrantedAt:  now,
 		ExpiresAt:  now + int64(ttl),
 	}
-	if m.Escalator != nil {
+	hasOther, err := m.hasOtherActiveLocked(ctx, nodeID, hostUser, "")
+	if err != nil {
+		return djit.Grant{}, err
+	}
+	if !hasOther {
 		if err := m.Escalator.GrantSudo(ctx, nodeID, hostUser, ttl); err != nil {
 			return djit.Grant{}, err
 		}
 	}
 	if err := m.Store.Write(ctx, func(r Repo) error { return r.JITGrantPut(g) }); err != nil {
-		if m.Escalator != nil {
+		if !hasOther {
 			_ = m.Escalator.RevokeSudo(context.WithoutCancel(ctx), nodeID, hostUser)
 		}
 		return djit.Grant{}, err
@@ -93,8 +125,28 @@ func (m *Module) RequestGrant(ctx context.Context, nodeID, account, hostUser, re
 	return g, nil
 }
 
-// RevokeGrant immediately revokes an active grant.
+func (m *Module) hasOtherActiveLocked(ctx context.Context, nodeID, hostUser, excludeID string) (bool, error) {
+	var list []djit.Grant
+	if err := m.Store.Read(ctx, func(r Repo) error {
+		var err error
+		list, err = r.JITGrantList(nodeID)
+		return err
+	}); err != nil {
+		return false, err
+	}
+	for _, item := range list {
+		if item.ID != excludeID && item.State == djit.StateActive && item.HostUser == hostUser {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// RevokeGrant immediately revokes an active grant, removing the host sudoers
+// drop-in only when no other active grant holds it for (nodeID, hostUser).
 func (m *Module) RevokeGrant(ctx context.Context, id string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	var g djit.Grant
 	if err := m.Store.Read(ctx, func(r Repo) error {
 		var ok bool
@@ -113,7 +165,11 @@ func (m *Module) RevokeGrant(ctx context.Context, id string) error {
 	if g.State != djit.StateActive {
 		return nil
 	}
-	if m.Escalator != nil {
+	hasOther, err := m.hasOtherActiveLocked(ctx, g.NodeID, g.HostUser, g.ID)
+	if err != nil {
+		return err
+	}
+	if !hasOther && m.Escalator != nil {
 		if err := m.Escalator.RevokeSudo(ctx, g.NodeID, g.HostUser); err != nil {
 			return err
 		}
@@ -128,6 +184,8 @@ func (m *Module) RevokeGrant(ctx context.Context, id string) error {
 
 // SweepExpired revokes every active grant whose ExpiresAt <= now.
 func (m *Module) SweepExpired(ctx context.Context) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	now := m.Env.Clock.Now().Unix()
 	var expired []djit.Grant
 	if err := m.Store.Read(ctx, func(r Repo) error {
@@ -139,7 +197,11 @@ func (m *Module) SweepExpired(ctx context.Context) (int, error) {
 	}
 	count := 0
 	for _, g := range expired {
-		if m.Escalator != nil {
+		hasOther, err := m.hasOtherActiveLocked(ctx, g.NodeID, g.HostUser, g.ID)
+		if err != nil {
+			continue
+		}
+		if !hasOther && m.Escalator != nil {
 			if err := m.Escalator.RevokeSudo(ctx, g.NodeID, g.HostUser); err != nil {
 				continue
 			}

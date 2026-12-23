@@ -72,7 +72,7 @@ func TestRemoteEntryMutualTLS(t *testing.T) {
 	none := client.Clone()
 	none.Certificates = nil
 
-	adm := ctlserver.TLSAdmission{Bundle: bundle, Now: time.Now, Timeout: time.Second,
+	adm := ctlserver.TLSAdmission{Bundle: bundle, Now: time.Now, Timeout: 100 * time.Millisecond,
 		Verify: func(_ context.Context, serial, cn string) (string, error) { return ca.VerifyRemote(serial, cn) }}
 	var admitted ctlserver.RemotePeer
 	admit := func(cfg *tls.Config) error {
@@ -83,7 +83,8 @@ func TestRemoteEntryMutualTLS(t *testing.T) {
 		c, p, err := adm.Admit(context.Background(), srv)
 		if err == nil {
 			admitted = p
-			c.Close()
+			_ = cli.Close()
+			_ = c.Close()
 		}
 		return err
 	}

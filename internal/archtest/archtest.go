@@ -177,6 +177,8 @@ var VersionDocDirs = []string{"docs/architecture"}
 
 const secretScheme = "secret:" + "//"
 
+const legacyBrand = "kom" + "ari"
+
 // Check scans every Go file under root (a module root) and returns violations.
 func Check(root string) ([]Violation, error) {
 	var out []Violation
@@ -211,6 +213,15 @@ func Check(root string) ([]Violation, error) {
 			}
 			if strings.Contains(strings.ToLower(string(src)), "caddy") {
 				out = append(out, Violation{rel, "no-caddy", "the host agent knows no gateway program: Caddy (identifiers, import paths, strings, comments) belongs to internal/control/adapter/caddy"})
+			}
+		}
+		if strings.HasSuffix(rel, "_test.go") || strings.HasPrefix(rel, "internal/testkit/") {
+			src, err := os.ReadFile(p)
+			if err != nil {
+				return err
+			}
+			if strings.Contains(strings.ToLower(string(src)), legacyBrand) {
+				out = append(out, Violation{rel, "no-legacy-brand", "test and testkit code must not reference legacy brand fixture names"})
 			}
 		}
 		return nil
@@ -297,6 +308,16 @@ func checkFile(rel string, f *ast.File) []Violation {
 		target := strings.TrimPrefix(ip, Module+"/")
 		if target == pkg {
 			continue
+		}
+		if under(target, []string{"internal/testkit/world"}) {
+			if under(pkg, []string{"internal/testkit"}) && pkg != "internal/testkit/world" {
+				add("testkit-world", pkg+" must not import "+target+": internal/testkit subpackages must not depend on internal/testkit/world")
+				continue
+			}
+			if !worldCaller(pkg) {
+				add("world-layer", pkg+" must not import "+target+": only test/e2e and test/acceptance may import internal/testkit/world")
+				continue
+			}
 		}
 		if isTest && (under(target, []string{"internal/testkit"})) {
 			continue
@@ -497,6 +518,13 @@ var (
 // package's own tests).
 func hostCaller(pkg string, isTest bool) bool {
 	return under(pkg, []string{"cmd", "test", "internal/testkit/world"}) || isTest && strings.HasPrefix(pkg, "internal/host/")
+}
+
+// worldCaller reports whether pkg may import internal/testkit/world:
+// only the in-memory E2E suite (test/e2e), the acceptance suite
+// (test/acceptance), and internal/testkit/world itself.
+func worldCaller(pkg string) bool {
+	return under(pkg, []string{"test/e2e", "test/acceptance", "internal/testkit/world"})
 }
 
 // spiBusiness are words of the business model the SPI must not name: it

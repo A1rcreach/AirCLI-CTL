@@ -18,7 +18,10 @@ func TestSnapshotStop(t *testing.T) {
 	dir := t.TempDir()
 	child, err := os.StartProcess("/bin/sleep", []string{"sleep", "30"}, &os.ProcAttr{Dir: dir, Env: []string{"APP_MODE=prod"}})
 	if err != nil {
-		t.Skip(err)
+		if errors.Is(err, os.ErrNotExist) {
+			t.Skipf("/bin/sleep unavailable: %v", err)
+		}
+		t.Fatal(err)
 	}
 	defer func() { _ = child.Kill(); _, _ = child.Wait() }()
 	p := New("")

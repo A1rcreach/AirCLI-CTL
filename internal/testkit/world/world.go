@@ -478,6 +478,9 @@ func (w *World) LinkSock() string { return w.link }
 // CTLSock is the control service's local socket path.
 func (w *World) CTLSock() string { return w.ctlSock }
 
+// CTLUser returns the control service's host account.
+func (w *World) CTLUser() spi.User { return w.ctl }
+
 // Pass runs one reconcile pass of the control service synchronously.
 func (w *World) Pass(ctx context.Context) { w.CTL.Reconcile.Pass(ctx) }
 

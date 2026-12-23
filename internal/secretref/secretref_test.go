@@ -7,7 +7,7 @@ import (
 )
 
 func TestParse(t *testing.T) {
-	for _, ok := range []string{"secret://a", "secret://komari-agent/token", "secret://x.y_z-1"} {
+	for _, ok := range []string{"secret://a", "secret://probe-agent/token", "secret://x.y_z-1"} {
 		r, err := Parse(ok)
 		if err != nil || r.String() != ok {
 			t.Errorf("%s: %v %v", ok, r, err)
@@ -24,7 +24,7 @@ func TestParse(t *testing.T) {
 }
 
 func TestVersionPath(t *testing.T) {
-	if p := VersionPath("/s", Ref{Name: "komari-agent/token"}, 3); p != "/s/komari-agent/token/3.cred" {
+	if p := VersionPath("/s", Ref{Name: "probe-agent/token"}, 3); p != "/s/probe-agent/token/3.cred" {
 		t.Fatal(p)
 	}
 }

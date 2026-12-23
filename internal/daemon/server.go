@@ -23,8 +23,44 @@ const MaxDelegate = 16
 // Server is the socket transport: it accepts connections, reads kernel
 // peer credentials, frames requests and hands each to the dispatcher.
 // It makes no authorization decision and writes no audit itself.
+// Session is one admitted connection's dispatch state.
+type Session interface {
+	Delegate() bool
+	Inbound(func() ([]byte, error))
+}
+
+// Handler dispatches framed requests on admitted connections.
+// When Server.Handler is nil, Server adapts Server.Dispatcher.
+type Handler interface {
+	Open(ctx context.Context, peer access.Peer) (Session, error)
+	Handle(ctx context.Context, sess Session, raw []byte, reply func(api.Response) bool) bool
+	Reject(ctx context.Context, sess Session, reason string, err error)
+}
+
+type dispatchAdapter struct{ d *dispatch.Dispatcher }
+
+func (a dispatchAdapter) Open(ctx context.Context, peer access.Peer) (Session, error) {
+	return a.d.Open(ctx, peer)
+}
+
+func (a dispatchAdapter) Handle(ctx context.Context, sess Session, raw []byte, reply func(api.Response) bool) bool {
+	return a.d.Handle(ctx, sess.(*dispatch.Session), raw, reply)
+}
+
+func (a dispatchAdapter) Reject(ctx context.Context, sess Session, reason string, err error) {
+	a.d.Reject(ctx, sess.(*dispatch.Session), reason, err)
+}
+
+func (s *Server) handler() Handler {
+	if s.Handler != nil {
+		return s.Handler
+	}
+	return dispatchAdapter{s.Dispatcher}
+}
+
 type Server struct {
 	Dispatcher *dispatch.Dispatcher
+	Handler    Handler
 	Log        *slog.Logger
 	Clock      clock.Clock
 
@@ -111,7 +147,8 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 	// served on what admission returned (TLS for a mutual TLS link)
 	defer conn.Close()
 	c = conn
-	sess, err := s.Dispatcher.Open(ctx, peer)
+	h := s.handler()
+	sess, err := h.Open(ctx, peer)
 	if err != nil {
 		_ = api.WriteFrame(c, api.Response{OK: false, Error: api.AsError(err)})
 		return
@@ -160,7 +197,7 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 				// Audit a bad frame here: hangUp cancels the main loop's
 				// receive, so Reject would race away if left to it alone.
 				if !errors.Is(err, io.EOF) && !isTimeout(err) {
-					s.Dispatcher.Reject(ctx, sess, "bad frame", err)
+					h.Reject(ctx, sess, "bad frame", err)
 				}
 				hangUp()
 				select {
@@ -188,11 +225,11 @@ func (s *Server) handleConn(ctx context.Context, c net.Conn, adm Admission) {
 		}
 		_ = c.SetReadDeadline(time.Time{})
 		if s.revoked(peer) {
-			s.Dispatcher.Reject(ctx, sess, "certificate revoked", errRevoked)
+			h.Reject(ctx, sess, "certificate revoked", errRevoked)
 			_ = api.WriteFrame(c, api.Response{OK: false, Error: errRevoked})
 			return
 		}
-		if !s.Dispatcher.Handle(conCtx, sess, f.raw, reply) {
+		if !h.Handle(conCtx, sess, f.raw, reply) {
 			return
 		}
 		_ = c.SetReadDeadline(s.Clock.Now().Add(s.IdleTimeout))

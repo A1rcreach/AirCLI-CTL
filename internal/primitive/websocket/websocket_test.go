@@ -198,7 +198,8 @@ func TestReadHonorsContextCancel(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, _ = dialWS(t, srv, nil)
+	c0, _ := dialWS(t, srv, nil)
+	defer c0.CloseNow()
 	cancel()
 	select {
 	case err := <-readDone:
@@ -238,7 +239,8 @@ func TestWriteTimeoutAndClose(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	_, _ = dialWS(t, srv, nil)
+	c0, _ := dialWS(t, srv, nil)
+	defer c0.CloseNow()
 	select {
 	case err := <-done:
 		if !errors.Is(err, ErrClosed) {
@@ -249,8 +251,9 @@ func TestWriteTimeoutAndClose(t *testing.T) {
 	}
 
 	c, _ := dialWS(t, srv, http.Header{"X-Close": {"1"}})
-	<-closed
+	defer c.CloseNow()
 	_, _, err := c.Read(context.Background())
+	<-closed
 	var ce cws.CloseError
 	if !errors.As(err, &ce) || int(ce.Code) != ClosePolicy || ce.Reason != "reason.x" {
 		t.Fatalf("close = %v", err)

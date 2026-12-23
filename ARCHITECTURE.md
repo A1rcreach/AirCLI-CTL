@@ -70,5 +70,6 @@
 
 ## 测试体系
 
-- `scripts/check.sh`：静态格式与语义检查（`gofmt`、`go vet` 含 `crashtest`/`harness` 标签、`staticcheck`、`tools/redactgen`），以及全部单元测试、`internal/testkit/world` 全仿真集成测试、`internal/archtest` 架构规则测试、`tools/doccheck` 文档一致性校验与 `tools/archgraph` 依赖图一致性校验。
+- `scripts/check-fast.sh`：日常开发秒级入口，运行 `gofmt`、`internal/archtest`（L1 架构守卫）与除 `test/e2e` 外的全部 L2 单元测试。
+- `scripts/check.sh`：全量静态格式与语义检查（`gofmt`、并行 `go vet` 含 `crashtest`/`harness` 标签、`staticcheck`、`tools/redactgen`），以及全部 L2 单元测试、`test/e2e` 全仿真内存端到端测试（基于 `internal/testkit/world`）、`internal/archtest` 架构规则测试、`tools/doccheck` 文档一致性校验与 `tools/archgraph` 依赖图一致性校验。
 - `scripts/harness-test.sh`：在独立命名空间的真实 systemd 环境中以多账户运行 `test/acceptance`（`//go:build harness`）全套端到端验收测试与每写操作 × 每状态点的 `kill -9` 崩溃恢复测试（`crashtest` 构建）。

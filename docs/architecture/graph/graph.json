@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 21,
-      "loc": 9377
+      "loc": 9408
     },
     {
       "level": 0,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 49,
-      "loc": 21812
+      "loc": 21819
     },
     {
       "level": 4,
@@ -96,7 +96,7 @@
       ],
       "z": 450,
       "packages": 1,
-      "loc": 398
+      "loc": 435
     },
     {
       "level": 6,
@@ -131,7 +131,7 @@
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
       "loc": 2089,
-      "testLoc": 1216,
+      "testLoc": 1218,
       "files": [
         {
           "name": "admin.go",
@@ -1074,12 +1074,12 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 822,
-      "testLoc": 680,
+      "loc": 850,
+      "testLoc": 683,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 559
+          "loc": 587
         },
         {
           "name": "layers.go",
@@ -3363,8 +3363,8 @@
       "group": "daemon",
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
-      "loc": 398,
-      "testLoc": 230,
+      "loc": 435,
+      "testLoc": 337,
       "files": [
         {
           "name": "admission.go",
@@ -3372,7 +3372,7 @@
         },
         {
           "name": "server.go",
-          "loc": 211
+          "loc": 248
         },
         {
           "name": "transport.go",
@@ -3635,12 +3635,12 @@
       "group": "host",
       "module": "host",
       "doc": "Package docker is the Docker runtime: it reads containers and the engine's inventory, and starts and stops containers, through the Engine API (HTTP over the engine's unix socket), never through the docker command.",
-      "loc": 5037,
-      "testLoc": 1910,
+      "loc": 5044,
+      "testLoc": 1913,
       "files": [
         {
           "name": "backend.go",
-          "loc": 668
+          "loc": 671
         },
         {
           "name": "backup.go",
@@ -3656,7 +3656,7 @@
         },
         {
           "name": "engineconf.go",
-          "loc": 458
+          "loc": 462
         },
         {
           "name": "engineobj.go",
@@ -3900,7 +3900,7 @@
       "module": "host",
       "doc": "Package proc implements spi.Processes, spi.Ports and spi.Signaler on top of the /proc primitive (primitive/procfs) and process descriptors (primitive/pidfd).",
       "loc": 322,
-      "testLoc": 53,
+      "testLoc": 56,
       "files": [
         {
           "name": "proc.go",
@@ -4464,7 +4464,7 @@
       "module": "primitive",
       "doc": "Package pidfd signals processes through process file descriptors (pidfd_open, pidfd_send_signal): once open, a descriptor keeps naming the same process even when its PID is reused, so a signal never reaches a later process.",
       "loc": 102,
-      "testLoc": 32,
+      "testLoc": 42,
       "files": [
         {
           "name": "pidfd.go",
@@ -4511,7 +4511,7 @@
       "module": "primitive",
       "doc": "Package procfs is the /proc primitive: it reads process identities and TCP listening sockets with their owning processes.",
       "loc": 672,
-      "testLoc": 189,
+      "testLoc": 193,
       "files": [
         {
           "name": "host.go",
@@ -4748,7 +4748,7 @@
       "module": "primitive",
       "doc": "Package websocket is the server-side RFC 6455 transport backed by github.com/coder/websocket.",
       "loc": 222,
-      "testLoc": 258,
+      "testLoc": 261,
       "files": [
         {
           "name": "websocket.go",
@@ -5294,8 +5294,8 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 932,
-      "testLoc": 12266,
+      "loc": 935,
+      "testLoc": 0,
       "files": [
         {
           "name": "audit.go",
@@ -5307,7 +5307,7 @@
         },
         {
           "name": "world.go",
-          "loc": 716
+          "loc": 719
         }
       ],
       "imports": 33,
@@ -8669,8 +8669,8 @@
   ],
   "stats": {
     "packages": 169,
-    "loc": 101548,
-    "testLoc": 39216,
+    "loc": 101623,
+    "testLoc": 27085,
     "edges": 783,
     "violations": 0,
     "unassigned": 0

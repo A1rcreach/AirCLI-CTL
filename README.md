@@ -77,8 +77,9 @@ sudo airctl audit exec verify
 ## 开发与测试
 
 ```sh
-scripts/check.sh          # 执行 gofmt、go vet（含 crashtest/harness 标签）、staticcheck、redactgen 与 go test -race（无需 root）
-scripts/harness-test.sh   # 在独立命名空间真实 systemd 环境中运行适配器契约测试、验收套件及崩溃恢复测试（需免密 sudo）
+scripts/check-fast.sh     # 秒级本地反馈：gofmt + L1 架构守卫（internal/archtest）+ L2 全仓单元测试（跳过 test/e2e）
+scripts/check.sh          # 全量静态检查与 L1+L2+L3 测试：gofmt、并行 go vet/staticcheck/redactgen 与全量 go test -race（含 test/e2e，无需 root）
+scripts/harness-test.sh   # L4 真机验收：在独立命名空间真实 systemd 环境中运行适配器契约测试、test/acceptance 验收套件及崩溃恢复测试（需免密 sudo）
 ```
 
 验收 harness（`test/harness/`）在隔离的 PID/mount/net/uts/ipc/cgroup 命名空间中以 PID 1 启动真实 systemd；根文件系统采用以 tmpfs 为上层的 overlay 挂载，仓库以只读方式挂载，测试全程不会污染宿主机。

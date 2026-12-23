@@ -735,7 +735,7 @@ func TestCR_CTLAdoptCrash(t *testing.T) {
 				if err := os.WriteFile(crashFile, []byte("ctl.plan:"+point), 0o644); err != nil {
 					t.Fatal(err)
 				}
-				r := as("adm1", "service", "adopt", "--container", "komari", "--name", name, "--yes")
+				r := as("adm1", "service", "adopt", "--container", "webapp", "--name", name, "--yes")
 				_ = os.Remove(crashFile)
 				if r.Code == 0 {
 					t.Fatalf("adopt succeeded although the control service died at ctl.plan:%s: %s", point, r)

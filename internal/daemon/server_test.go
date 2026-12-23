@@ -1,31 +1,102 @@
 package daemon_test
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net"
 	"os"
+	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/world"
+	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 )
 
-// Transport tests run the real server with the kernel peer credential as
-// the caller: the test process's uid stands for the control service.
-func start(t *testing.T) *world.World {
-	t.Helper()
-	if os.Getuid() == 0 {
-		t.Skip("as root the test process is local root, not the control service")
-	}
-	return world.NewWith(t, world.Options{RealPeer: true, MaxPerUID: 4})
+type stubSession struct {
+	peer     access.Peer
+	delegate bool
 }
 
-func dial(t *testing.T, w *world.World) net.Conn {
+func (s *stubSession) Delegate() bool                 { return s.delegate }
+func (s *stubSession) Inbound(func() ([]byte, error)) {}
+
+type stubHandler struct {
+	delegate bool
+	onHandle func(ctx context.Context, sess *stubSession, raw []byte, reply func(api.Response) bool) bool
+
+	mu      sync.Mutex
+	opened  []access.Peer
+	rejects []string
+}
+
+func (h *stubHandler) Open(_ context.Context, peer access.Peer) (daemon.Session, error) {
+	h.mu.Lock()
+	h.opened = append(h.opened, peer)
+	h.mu.Unlock()
+	return &stubSession{peer: peer, delegate: h.delegate}, nil
+}
+
+func (h *stubHandler) Handle(ctx context.Context, sess daemon.Session, raw []byte, reply func(api.Response) bool) bool {
+	if h.onHandle != nil {
+		return h.onHandle(ctx, sess.(*stubSession), raw, reply)
+	}
+	var req api.Request
+	if err := json.Unmarshal(raw, &req); err != nil {
+		_ = reply(api.Response{OK: false, Error: api.ErrorText(api.CodeInvalid, api.Detail("err.detail.bad_json"), err.Error())})
+		return false
+	}
+	return reply(api.Response{ID: req.ID, OK: true, Result: json.RawMessage(`{}`)})
+}
+
+func (h *stubHandler) Reject(_ context.Context, _ daemon.Session, reason string, _ error) {
+	h.mu.Lock()
+	h.rejects = append(h.rejects, reason)
+	h.mu.Unlock()
+}
+
+func (h *stubHandler) rejectedReasons() []string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append([]string(nil), h.rejects...)
+}
+
+func startServer(t *testing.T, h *stubHandler, maxPerUID int) string {
 	t.Helper()
-	c, err := net.Dial("unix", w.Sock())
+	sock := filepath.Join(t.TempDir(), "daemon.sock")
+	l, err := net.Listen("unix", sock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	srv := &daemon.Server{
+		Handler:   h,
+		Log:       slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Clock:     clock.System{},
+		MaxPerUID: maxPerUID,
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_ = srv.Serve(ctx, l, daemon.PeerCredAdmission{})
+	}()
+	t.Cleanup(func() {
+		cancel()
+		_ = l.Close()
+		<-done
+	})
+	return sock
+}
+
+func dialSock(t *testing.T, sock string) net.Conn {
+	t.Helper()
+	c, err := net.Dial("unix", sock)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,50 +118,54 @@ func roundTrip(t *testing.T, c net.Conn, req any) (api.Response, error) {
 	return r, json.Unmarshal(raw, &r)
 }
 
-func whoami(id string) api.Request {
+func ping(id string) api.Request {
 	return api.Request{ID: id, Op: api.OpSystemHealth, Params: json.RawMessage(`{}`)}
 }
 
-// SEC-D3 (unit): identity is the kernel peer credential, not anything in the request.
+// SEC-D3 (unit): identity is the kernel peer credential (SO_PEERCRED),
+// not anything in the request.
 func TestPeerCredentialIsIdentity(t *testing.T) {
-	w := start(t)
-	r, err := roundTrip(t, dial(t, w), whoami("1"))
+	t.Parallel()
+	h := &stubHandler{delegate: true}
+	sock := startServer(t, h, 4)
+
+	r, err := roundTrip(t, dialSock(t, sock), ping("1"))
 	if err != nil || !r.OK || r.ID != "1" {
 		t.Fatalf("%+v %v", r, err)
 	}
-	// the host agent audited the request as the control service, with the
-	// kernel's uid and pid of this process
-	var recs api.AuditExecListResult
-	if err := w.Daemon(api.OpAuditExecList, api.AuditQuery{Limit: 20}, &recs); err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, a := range recs.Records {
-		if a.Op == string(api.OpSystemHealth) && a.Account == "control-service" && a.UID == uint32(os.Getuid()) && a.PID == int32(os.Getpid()) {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatalf("no audit record of the peer: %+v", recs)
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.opened) != 1 || h.opened[0].UID != uint32(os.Getuid()) || h.opened[0].PID != int32(os.Getpid()) {
+		t.Fatalf("peer credentials: %+v", h.opened)
 	}
 }
 
-// An unknown envelope field closes the connection.
-func TestBadEnvelopeClosesConnection(t *testing.T) {
-	w := start(t)
-	c := dial(t, w)
+// When Handle returns false (e.g. invalid envelope), Server closes the connection.
+func TestHandlerFalseClosesConnection(t *testing.T) {
+	t.Parallel()
+	h := &stubHandler{
+		delegate: true,
+		onHandle: func(_ context.Context, _ *stubSession, _ []byte, reply func(api.Response) bool) bool {
+			_ = reply(api.Response{OK: false, Error: api.ErrorText(api.CodeInvalid, api.Detail("err.detail.bad_envelope"), "bad envelope")})
+			return false
+		},
+	}
+	sock := startServer(t, h, 4)
+	c := dialSock(t, sock)
 	r, err := roundTrip(t, c, map[string]any{"id": "2", "op": "identity.whoami", "params": map[string]any{}, "user": "root"})
 	if err != nil || r.OK || r.Error.Code != api.CodeInvalid {
 		t.Fatalf("envelope: %+v %v", r, err)
 	}
-	if _, err := roundTrip(t, c, whoami("3")); err == nil {
+	if _, err := roundTrip(t, c, ping("3")); err == nil {
 		t.Fatal("connection should be closed")
 	}
 }
 
 func TestOversizeFrameClosesConnection(t *testing.T) {
-	w := start(t)
-	c := dial(t, w)
+	t.Parallel()
+	h := &stubHandler{delegate: true}
+	sock := startServer(t, h, 4)
+	c := dialSock(t, sock)
 	var hdr [4]byte
 	binary.BigEndian.PutUint32(hdr[:], 64<<20)
 	_, _ = c.Write(hdr[:])
@@ -98,58 +173,90 @@ func TestOversizeFrameClosesConnection(t *testing.T) {
 	if _, err := c.Read(make([]byte, 1)); err == nil {
 		t.Fatal("connection should be closed")
 	}
-	time.Sleep(50 * time.Millisecond)
-	recs := w.ExecAudit("root", api.AuditQuery{Limit: 20})
-	found := false
-	for _, a := range recs {
-		if a.Decision == "invalid" {
-			found = true
-			break
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		for _, reason := range h.rejectedReasons() {
+			if reason == "bad frame" {
+				return
+			}
 		}
-	}
-	if !found {
-		t.Fatalf("no invalid audit among %+v", recs)
+		if time.Now().After(deadline) {
+			t.Fatalf("no bad frame reject recorded: %v", h.rejectedReasons())
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 }
 
-// The control service's link may hold more connections than MaxPerUID (it
-// carries every account's requests).
+// The control service's link may hold more connections than MaxPerUID (up to
+// MaxDelegate), while a non-delegate peer is capped at MaxPerUID.
 func TestCTLLinkConnectionAllowance(t *testing.T) {
-	w := start(t)
+	t.Parallel()
+	h := &stubHandler{delegate: true}
+	sock := startServer(t, h, 4)
 	for i := 0; i < 6; i++ {
-		if r, err := roundTrip(t, dial(t, w), whoami("x")); err != nil || !r.OK {
-			t.Fatalf("conn %d: %+v %v", i, r, err)
+		if r, err := roundTrip(t, dialSock(t, sock), ping("x")); err != nil || !r.OK {
+			t.Fatalf("delegate conn %d: %+v %v", i, r, err)
 		}
+	}
+
+	nonDel := &stubHandler{delegate: false}
+	sock2 := startServer(t, nonDel, 2)
+	for i := 0; i < 2; i++ {
+		if r, err := roundTrip(t, dialSock(t, sock2), ping("ok")); err != nil || !r.OK {
+			t.Fatalf("non-delegate conn %d: %+v %v", i, r, err)
+		}
+	}
+	if r, err := roundTrip(t, dialSock(t, sock2), ping("over")); err != nil || r.OK || r.Error == nil || r.Error.Code != api.CodeDenied {
+		t.Fatalf("expected too many connections denial, got %+v %v", r, err)
 	}
 }
 
-// A peer that hangs up during a long wait (events.fetch) gives its
-// connection slot back at once, not when the wait ends: the control service
-// restarting many times in a row is not refused for its dead connections.
+// A peer that hangs up during a long wait cancels the request context and
+// gives its connection slot back at once.
 func TestHangUpEndsWait(t *testing.T) {
-	w := start(t)
-	fetch, _ := json.Marshal(api.EventsFetchParams{Since: 1 << 40, WaitMs: 20000})
+	t.Parallel()
+	entered := make(chan struct{}, daemon.MaxDelegate)
+	h := &stubHandler{
+		delegate: true,
+		onHandle: func(ctx context.Context, _ *stubSession, raw []byte, reply func(api.Response) bool) bool {
+			var req api.Request
+			_ = json.Unmarshal(raw, &req)
+			if req.Op == api.OpEventsFetch {
+				entered <- struct{}{}
+				<-ctx.Done()
+				return false
+			}
+			return reply(api.Response{ID: req.ID, OK: true, Result: json.RawMessage(`{}`)})
+		},
+	}
+	sock := startServer(t, h, 4)
 	var conns []net.Conn
 	for i := 0; i < daemon.MaxDelegate; i++ {
-		c := dial(t, w)
-		if err := api.WriteFrame(c, api.Request{ID: "f", Op: api.OpEventsFetch, Params: fetch}); err != nil {
+		c := dialSock(t, sock)
+		if err := api.WriteFrame(c, api.Request{ID: "f", Op: api.OpEventsFetch, Params: json.RawMessage(`{}`)}); err != nil {
 			t.Fatal(err)
 		}
 		conns = append(conns, c)
 	}
-	time.Sleep(200 * time.Millisecond) // every fetch is waiting
+	for i := 0; i < daemon.MaxDelegate; i++ {
+		select {
+		case <-entered:
+		case <-time.After(3 * time.Second):
+			t.Fatalf("only %d/%d waits entered", i, daemon.MaxDelegate)
+		}
+	}
 	for _, c := range conns {
 		c.Close()
 	}
 	deadline := time.Now().Add(3 * time.Second)
 	for {
-		r, err := roundTrip(t, dial(t, w), whoami("after"))
+		r, err := roundTrip(t, dialSock(t, sock), ping("after"))
 		if err == nil && r.OK {
 			return
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the slots of hung-up waits are still taken: %+v %v", r, err)
 		}
-		time.Sleep(50 * time.Millisecond)
+		time.Sleep(10 * time.Millisecond)
 	}
 }

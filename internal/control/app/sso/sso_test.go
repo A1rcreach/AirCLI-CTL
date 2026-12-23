@@ -324,17 +324,17 @@ func TestSSOOIDCPKCEAndUserInfo(t *testing.T) {
 	m, repo := newTestModule(clk)
 	ctx := context.Background()
 
-	if _, err := m.CreateAccount(ctx, "komari_user", "Komari User", "k@example.com", "correct-horse-battery", []string{"ops"}); err != nil {
+	if _, err := m.CreateAccount(ctx, "demo_user", "Demo User", "k@example.com", "correct-horse-battery", []string{"ops"}); err != nil {
 		t.Fatal(err)
 	}
-	sessTok, _, err := m.Login(ctx, "komari_user", "correct-horse-battery")
+	sessTok, _, err := m.Login(ctx, "demo_user", "correct-horse-battery")
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.AddSSOOIDCClient(port.SSOOIDCClient{
-		ID:           "komari",
+		ID:           "demo",
 		SignAlg:      "EdDSA",
-		RedirectURIs: []string{"https://komari.example/callback"},
+		RedirectURIs: []string{"https://demo.example/callback"},
 		CreatedBy:    "admin",
 		CreatedAt:    clk.Now().Unix(),
 	}); err != nil {
@@ -346,8 +346,8 @@ func TestSSOOIDCPKCEAndUserInfo(t *testing.T) {
 	challenge := base64.RawURLEncoding.EncodeToString(sum[:])
 
 	authRes, err := m.OIDCAuthorize(ctx, sessTok, api.OIDCAuthorizeParams{
-		ClientID:            "komari",
-		RedirectURI:         "https://komari.example/callback",
+		ClientID:            "demo",
+		RedirectURI:         "https://demo.example/callback",
 		Scope:               "openid profile email groups",
 		State:               "st1",
 		Nonce:               "nn1",
@@ -369,15 +369,15 @@ func TestSSOOIDCPKCEAndUserInfo(t *testing.T) {
 	tokRes, err := m.OIDCToken(ctx, api.OIDCTokenParams{
 		GrantType:    "authorization_code",
 		Code:         code,
-		RedirectURI:  "https://komari.example/callback",
-		ClientID:     "komari",
+		RedirectURI:  "https://demo.example/callback",
+		ClientID:     "demo",
 		CodeVerifier: verifier,
 	})
 	if err != nil || tokRes.AccessToken == "" || tokRes.IDToken == "" {
 		t.Fatalf("OIDCToken: %+v %v", tokRes, err)
 	}
 	info, err := m.OIDCUserInfo(ctx, tokRes.AccessToken)
-	if err != nil || info.Sub != "komari_user" || info.Email != "k@example.com" || len(info.Groups) != 1 || info.Groups[0] != "ops" {
+	if err != nil || info.Sub != "demo_user" || info.Email != "k@example.com" || len(info.Groups) != 1 || info.Groups[0] != "ops" {
 		t.Fatalf("OIDCUserInfo: %+v %v", info, err)
 	}
 }

@@ -6,8 +6,8 @@ func TestObjectNames(t *testing.T) {
 	for _, c := range []struct{ kind, key, want string }{
 		{Systemd, UnitKey("nginx.service"), "systemd:nginx.service"},
 		{Docker, DockerKey("redis", ""), "docker:container/redis"},
-		{Docker, DockerKey("", "komari"), "docker:compose/komari"},
-		{Docker, DockerKey("ignored", "komari"), "docker:compose/komari"},
+		{Docker, DockerKey("", "webapp"), "docker:compose/webapp"},
+		{Docker, DockerKey("ignored", "webapp"), "docker:compose/webapp"},
 		{Kube, WorkloadKey("default", "deployment", "web"), "kube:default/deployment/web"},
 		{Docker, "", "docker"},
 	} {
@@ -22,7 +22,7 @@ func TestParseDockerKey(t *testing.T) {
 		key, kind, name string
 		ok              bool
 	}{
-		{"compose/komari", DockerCompose, "komari", true},
+		{"compose/webapp", DockerCompose, "webapp", true},
 		{"container/redis", DockerContainer, "redis", true},
 		{"compose/", "", "", false},
 		{"volume/x", "", "", false},

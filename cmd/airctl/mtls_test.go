@@ -70,7 +70,7 @@ func TestMutualTLSAdmission(t *testing.T) {
 
 	// reopened from its files: the same CA, the same revocations
 	again := newCA(t, fs, "/secrets/linkca")
-	adm := daemon.MutualTLSAdmission{Config: again.ServerConfig("ctl"), Link: "ctl", Peer: access.Peer{UID: 900, GID: 900}, Clock: clock.System{}, Timeout: time.Second}
+	adm := daemon.MutualTLSAdmission{Config: again.ServerConfig("ctl"), Link: "ctl", Peer: access.Peer{UID: 900, GID: 900}, Clock: clock.System{}, Timeout: 100 * time.Millisecond}
 	for _, c := range []struct {
 		name string
 		cfg  *tls.Config
@@ -78,6 +78,7 @@ func TestMutualTLSAdmission(t *testing.T) {
 	}{{"current certificate", cur, true}, {"no certificate", none, false}, {"revoked certificate", old, false},
 		{"another CA", foreign, false}, {"another link's certificate", otherLink, false}} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			srv, cli := net.Pipe()
 			defer srv.Close()
 			defer cli.Close()

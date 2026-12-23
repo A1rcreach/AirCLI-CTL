@@ -391,7 +391,11 @@ func (b *Backend) restartEngine(ctx context.Context) error {
 // version it negotiates anew.
 func (b *Backend) settle(ctx context.Context) error {
 	b.api().forget()
-	err := retry.Do(ctx, StartSettle, func(error) bool { return true }, func() error { return b.api().ping(ctx) })
+	p := b.Settle
+	if p.Attempts == 0 {
+		p = StartSettle
+	}
+	err := retry.Do(ctx, p, func(error) bool { return true }, func() error { return b.api().ping(ctx) })
 	if err != nil {
 		return fault.User(fault.ServiceFailed, "err.detail.docker.active_but_engine_answer", map[string]string{"name": fmt.Sprint(b.engineUnit())}, "%s is active but the engine does not answer: %v", b.engineUnit(), err)
 	}

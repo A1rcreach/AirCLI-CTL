@@ -22,7 +22,7 @@ func TestPKCEAndRules(t *testing.T) {
 	if Issuer("https://ctl.example") != nil || Issuer("https://ctl.example/") == nil || Issuer("http://ctl.example") == nil {
 		t.Error("issuer")
 	}
-	if ClientID("komari-probe") != nil || ClientID("Bad") == nil {
+	if ClientID("demo-probe") != nil || ClientID("Bad") == nil {
 		t.Error("client id")
 	}
 }

@@ -28,16 +28,16 @@ const (
 )
 
 // dockerUp installs docker.service (stopped) with a state of one
-// healthy container "komari"; dockerArgs sets fakedocker's extra
+// healthy container "webapp"; dockerArgs sets fakedocker's extra
 // arguments for its next start.
 func dockerUp(t *testing.T) {
 	t.Helper()
 	at := time.Unix(1796112000, 0)
-	st := fakedocker.State{Containers: []fakedocker.Container{{ID: fakedocker.ID("komari"), Name: "komari", Image: "komari:1", ImageID: "sha256:" + strings.Repeat("c", 64),
+	st := fakedocker.State{Containers: []fakedocker.Container{{ID: fakedocker.ID("webapp"), Name: "webapp", Image: "webapp:1", ImageID: "sha256:" + strings.Repeat("c", 64),
 		Status: "running", Health: "healthy", RestartPolicy: "always", Memory: 128 << 20,
-		Mounts: []fakedocker.Mount{{Type: "bind", Source: "/srv/komari", Destination: "/data", RW: true}},
+		Mounts: []fakedocker.Mount{{Type: "bind", Source: "/srv/webapp", Destination: "/data", RW: true}},
 		Logs:   []fakedocker.LogEntry{{At: at, Text: "listening"}, {At: at.Add(time.Second), Text: "password=hunter2"}}}},
-		Images:   []fakedocker.Image{{ID: "sha256:" + strings.Repeat("c", 64), Tags: []string{"komari:1"}, Size: 1 << 20, Created: 1796000000}},
+		Images:   []fakedocker.Image{{ID: "sha256:" + strings.Repeat("c", 64), Tags: []string{"webapp:1"}, Size: 1 << 20, Created: 1796000000}},
 		Registry: []fakedocker.Image{{ID: "sha256:" + strings.Repeat("d", 64), Tags: []string{"registry.example.org/app:2"}, Size: 2 << 20, Created: 1796100000}}}
 	b, _ := json.Marshal(st)
 	must("mkdir", "-p", "/etc/airctl-test")
@@ -117,23 +117,23 @@ func TestD_DockerRuntime(t *testing.T) {
 	}
 	deny(t, api.CodeConflict, "adm1", "runtime", "start", "docker", "--yes")
 	inv := decode[api.DockerInventory](t, ok(t, "adm1", "runtime", "docker", "inventory"))
-	if len(inv.Images) != 1 || inv.Images[0].Tags[0] != "komari:1" {
+	if len(inv.Images) != 1 || inv.Images[0].Tags[0] != "webapp:1" {
 		t.Fatalf("inventory: %+v", inv)
 	}
 
-	ok(t, "adm1", "service", "register", "dkomari", "--container", "komari", "--yes")
-	defer q("service", "delete", "dkomari")
-	info := decode[api.ServiceInfo](t, ok(t, "bob", "service", "status", "dkomari"))
-	if info.Runtime != "docker" || info.Ref.Docker == nil || info.Ref.Docker.ID != fakedocker.ID("komari") || info.Phase != "running" ||
+	ok(t, "adm1", "service", "register", "dwebapp", "--container", "webapp", "--yes")
+	defer q("service", "delete", "dwebapp")
+	info := decode[api.ServiceInfo](t, ok(t, "bob", "service", "status", "dwebapp"))
+	if info.Runtime != "docker" || info.Ref.Docker == nil || info.Ref.Docker.ID != fakedocker.ID("webapp") || info.Phase != "running" ||
 		info.Native == nil || info.Native.Docker == nil || info.Native.Docker.Restart != "always" {
 		t.Fatalf("status: %+v", info)
 	}
-	deny(t, api.CodeConflict, "adm1", "service", "stop", "dkomari", "--yes")
-	logs := decode[api.LogsResult](t, ok(t, "bob", "service", "logs", "dkomari"))
+	deny(t, api.CodeConflict, "adm1", "service", "stop", "dwebapp", "--yes")
+	logs := decode[api.LogsResult](t, ok(t, "bob", "service", "logs", "dwebapp"))
 	if len(logs.Lines) != 2 || logs.Lines[0].Text != "listening" || strings.Contains(logs.Lines[1].Text, "hunter2") {
 		t.Fatalf("logs: %+v", logs)
 	}
-	s := decode[api.Sample](t, ok(t, "bob", "service", "stats", "dkomari"))
+	s := decode[api.Sample](t, ok(t, "bob", "service", "stats", "dwebapp"))
 	if s.MemBytes <= 0 || s.MemLimit != 128<<20 {
 		t.Fatalf("sample: %+v", s)
 	}
@@ -173,9 +173,9 @@ func TestD_DockerRuntime(t *testing.T) {
 func TestD_DockerAdopt(t *testing.T) {
 	defer dockerDown(t)
 	dockerReady(t)
-	adopt := []string{"service", "adopt", "--container", "komari", "--name", "dkadopt"}
+	adopt := []string{"service", "adopt", "--container", "webapp", "--name", "dkadopt"}
 	dry := decode[api.ServiceAdoptResult](t, ok(t, "adm1", append(adopt, "--dry-run")...))
-	if d := dry.Spec.Runtime.Docker; d == nil || d.ID != fakedocker.ID("komari") || d.Restart != "always" || dry.Spec.Desired.State != "running" {
+	if d := dry.Spec.Runtime.Docker; d == nil || d.ID != fakedocker.ID("webapp") || d.Restart != "always" || dry.Spec.Desired.State != "running" {
 		t.Fatalf("dry run: %+v", dry)
 	}
 	deny(t, api.CodeNotFound, "adm1", "service", "status", "dkadopt")

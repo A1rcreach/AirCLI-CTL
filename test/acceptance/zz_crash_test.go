@@ -146,18 +146,18 @@ var crashFrames = map[string]crashFrame{
 	"cert-place":       {"", placeFrame},
 	"cert-prune":       {"", pruneFrame},
 	"docker-start": {api.IntentServiceStart, func(state string) string {
-		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceStart, Target: "crdock", Expect: fakedocker.ID("komari")})
+		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceStart, Target: "crdock", Expect: fakedocker.ID("webapp")})
 	}},
 	"process-stop": {api.IntentProcessStop, func(state string) string {
 		return rawPlan(state, "crproc", api.Step{Intent: api.IntentProcessStop, Target: "crproc",
 			Expect: fmt.Sprintf("%d:%d", crprocID.PID, crprocID.Start), Payload: []byte(`{"env":["APP_MODE"]}`)})
 	}},
 	"docker-ext-pause": {api.IntentServiceExt, func(state string) string {
-		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceExt, Target: "crdock", Expect: fakedocker.ID("komari"),
+		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceExt, Target: "crdock", Expect: fakedocker.ID("webapp"),
 			Payload: []byte(`{"runtime":"docker","name":"pause","params":{"name":"crdock"}}`)})
 	}},
 	"docker-ext-kill": {api.IntentServiceExt, func(state string) string {
-		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceExt, Target: "crdock", Expect: fakedocker.ID("komari"),
+		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceExt, Target: "crdock", Expect: fakedocker.ID("webapp"),
 			Payload: []byte(`{"runtime":"docker","name":"kill","params":{"name":"crdock"}}`)})
 	}},
 	"ext-start": {"", func(string) string {
@@ -166,7 +166,7 @@ var crashFrames = map[string]crashFrame{
 		return string(b)
 	}},
 	"docker-stop": {api.IntentServiceStop, func(state string) string {
-		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceStop, Target: "crdock", Expect: fakedocker.ID("komari")})
+		return rawPlan(state, "crdock", api.Step{Intent: api.IntentServiceStop, Target: "crdock", Expect: fakedocker.ID("webapp")})
 	}},
 	"runtime-start": {api.IntentRuntimeStart, func(state string) string {
 		return rawPlan(state, "runtime:docker", api.Step{Intent: api.IntentRuntimeStart, Target: "docker"})
@@ -446,10 +446,10 @@ func crashCases(t *testing.T) []crashCase {
 		crprocID = nohupStart(t, root+"/services/crproc", "4343")
 		waitAdoptable(t, crprocID.PID)
 	}
-	// crdock is the container komari adopted, on a fresh engine
+	// crdock is the container webapp adopted, on a fresh engine
 	crdockUp := func(t *testing.T) {
 		dockerReady(t)
-		q("service", "adopt", "--container", "komari", "--name", "crdock")
+		q("service", "adopt", "--container", "webapp", "--name", "crdock")
 	}
 	crdockDown := func(t *testing.T) {
 		q("service", "delete", "crdock")

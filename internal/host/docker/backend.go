@@ -51,6 +51,9 @@ type Backend struct {
 	// Archives is the host agent's archive directory: backup writes a
 	// service's archives in <Archives>/<service>/ ("" = no backup).
 	Archives string
+	// Settle bounds how long Start and engine.set wait for the engine
+	// API to answer after a unit start/restart (zero = StartSettle).
+	Settle retry.Policy
 
 	once   sync.Once
 	engine *engine

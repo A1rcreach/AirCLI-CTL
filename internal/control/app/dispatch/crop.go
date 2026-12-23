@@ -12,7 +12,7 @@ import (
 // Fails closed: any marshal/unmarshal failure or unexpected JSON shape returns
 // an error rather than leaking uncropped data.
 func crop(res any, fs schema.FieldSet) (json.RawMessage, error) {
-	if fs.All {
+	if fs.IsAll() {
 		raw, err := json.Marshal(res)
 		if err != nil {
 			return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("encode result: %v", err))
@@ -32,14 +32,15 @@ func crop(res any, fs schema.FieldSet) (json.RawMessage, error) {
 // cropRaw projects a raw JSON payload down to the fields allowed by fs.
 // Fails closed on malformed JSON or unsupported root value types.
 func cropRaw(raw json.RawMessage, fs schema.FieldSet) (json.RawMessage, error) {
-	if fs.All {
+	if fs.IsAll() {
 		return raw, nil
 	}
 	if len(raw) == 0 {
 		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.crop_empty_response_payload"), "crop: empty response payload")
 	}
-	keep := make(map[string]struct{}, len(fs.List))
-	for _, f := range fs.List {
+	names := fs.Names()
+	keep := make(map[string]struct{}, len(names))
+	for _, f := range names {
 		keep[f] = struct{}{}
 	}
 	var obj map[string]json.RawMessage

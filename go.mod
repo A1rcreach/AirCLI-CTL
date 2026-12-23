@@ -3,7 +3,7 @@ module github.com/A1rcreach/AirCLI-CTL
 go 1.27.3
 
 require (
-	github.com/A1rcreach/air-kit/go v0.0.0-20261223031515-67f21ebd6e73
+	github.com/A1rcreach/air-kit/go v0.0.0-20261223033532-813e28f1a509
 	github.com/coder/websocket v1.8.16
 	github.com/godbus/dbus/v5 v5.2.4
 	github.com/hashicorp/yamux v0.1.2

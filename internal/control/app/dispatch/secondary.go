@@ -26,9 +26,10 @@ func (d *Dispatcher) followUp(snap authz.Snapshot, op api.Op, params any, res mo
 		if err != nil {
 			return hub, err
 		}
-		hub.Show = make(map[string]bool, len(res.AttrSets))
+		sets := res.StateAttrs()
+		hub.Show = make(map[string]bool, len(sets))
 		allVisible := true
-		for _, attrs := range res.AttrSets {
+		for _, attrs := range sets {
 			name := attrs["name"]
 			if name == "" {
 				return hub, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("%s: scope fact missing service name", op))
@@ -55,7 +56,7 @@ func (d *Dispatcher) followUp(snap authz.Snapshot, op api.Op, params any, res mo
 				}
 			}
 		}
-		if op == api.OpReconcilePlan && allVisible && len(res.AttrSets) > 0 {
+		if op == api.OpReconcilePlan && allVisible && len(sets) > 0 {
 			applyMeta, err := d.MetaOf(api.OpReconcileApply)
 			if err != nil {
 				return hub, err
@@ -63,19 +64,19 @@ func (d *Dispatcher) followUp(snap authz.Snapshot, op api.Op, params any, res mo
 			dec := snap.Decide(authz.DecideRequest{
 				Op:        api.OpReconcileApply,
 				Meta:      applyMeta,
-				Resource:  module.WithAttrs(module.Service, "plan", res.AttrSets...),
+				Resource:  module.WithAttrs(module.Service, "plan", sets...),
 				NodeID:    execNode,
 				NodeLocal: true,
 			})
 			hub.Apply = dec.Allow
 		}
 	case api.OpServiceCreate:
-		if len(res.AttrSets) > 0 {
+		if sets := res.StateAttrs(); len(sets) > 0 {
 			adoptMeta, err := d.MetaOf(api.OpServiceAdopt)
 			if err != nil {
 				return hub, err
 			}
-			adoptRes := module.WithAttrs(module.Service, res.ID, res.AttrSets[len(res.AttrSets)-1])
+			adoptRes := module.WithAttrs(module.Service, res.ID, sets[len(sets)-1])
 			dec := snap.Decide(authz.DecideRequest{
 				Op:        api.OpServiceAdopt,
 				Meta:      adoptMeta,

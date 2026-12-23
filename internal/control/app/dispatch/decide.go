@@ -46,26 +46,27 @@ func (d *Dispatcher) MetaOf(op api.Op) (schema.ActionMeta, error) {
 
 func describedOf(op api.Op, res module.Resource) api.NodeDescribed {
 	out := api.NodeDescribed{Kind: res.Type, Name: res.ID, Owner: res.Owner, Revision: res.Revision}
+	sets := res.StateAttrs()
 	switch {
-	case (op == api.OpServiceCreate || op == api.OpServiceUpdate) && len(res.AttrSets) == 2:
-		out.Service, out.Proposed = res.AttrSets[0], res.AttrSets[1]
+	case (op == api.OpServiceCreate || op == api.OpServiceUpdate) && len(sets) == 2:
+		out.Service, out.Proposed = sets[0], sets[1]
 	case op == api.OpReconcilePlan || op == api.OpReconcileStatus || op == api.OpReconcileApply:
-		if len(res.AttrSets) > 0 {
-			out.Services = res.AttrSets
+		if len(sets) > 0 {
+			out.Services = sets
 		}
-	case len(res.AttrSets) > 1:
-		out.Services = res.AttrSets
-	case len(res.AttrSets) == 1 && res.Type == module.Service:
-		out.Service = res.AttrSets[0]
+	case len(sets) > 1:
+		out.Services = sets
+	case len(sets) == 1 && res.Type == module.Service:
+		out.Service = sets[0]
 	}
 	return out
 }
 
 func resourceOfDescribed(out api.NodeDescribed) module.Resource {
 	if out.Kind == module.Service && out.Name == "" {
-		// Preserve empty AttrSets for unnamed scoped ops (0 reconciled/drifted services).
+		// Preserve empty states for unnamed scoped ops (0 reconciled/drifted services).
 		res := module.KindResource(out.Kind)
-		res.AttrSets = nil
+		res.SetStates()
 		res.Owner = out.Owner
 		res.Revision = out.Revision
 		res.BindServiceAttrs(out.Service, out.Proposed, out.Services)
@@ -75,7 +76,7 @@ func resourceOfDescribed(out api.NodeDescribed) module.Resource {
 	res.Owner = out.Owner
 	res.Revision = out.Revision
 	res.BindServiceAttrs(out.Service, out.Proposed, out.Services)
-	if out.Kind != "" && out.Kind != module.None && len(res.AttrSets) == 0 {
+	if out.Kind != "" && out.Kind != module.None && len(res.StateAttrs()) == 0 {
 		res = module.KindResource(out.Kind)
 		res.ID, res.Owner, res.Revision = out.Name, out.Owner, out.Revision
 		if out.Name != "" {
@@ -113,8 +114,8 @@ func (d *Dispatcher) LoadLocal(ctx context.Context, caller module.Caller, op api
 	if err != nil {
 		return meta, res, err
 	}
-	res.Revision, res.AttrSets = facts.Revision, facts.AttrSets
-	if res.ID != "" && len(res.AttrSets) == 0 {
+	res.Revision, res.State, res.States = facts.Revision, facts.State, facts.States
+	if res.ID != "" && len(res.StateAttrs()) == 0 {
 		return meta, res, api.ErrorText(api.CodeDenied, api.Detail("err.detail.ctl.service_s_no_facts_to_authorize_against", "value", fmt.Sprint(res.ID)), fmt.Sprintf("service %s: no facts to authorize against", res.ID))
 	}
 	return meta, res, nil
@@ -136,7 +137,7 @@ func (d *Dispatcher) factsOfDescribed(op api.Op, out api.NodeDescribed) (schema.
 		return schema.ActionMeta{}, module.Resource{}, err
 	}
 	res := resourceOfDescribed(out)
-	if res.ID != "" && res.Type == module.Service && len(res.AttrSets) == 0 {
+	if res.ID != "" && res.Type == module.Service && len(res.StateAttrs()) == 0 {
 		return meta, res, api.ErrorText(api.CodeDenied, api.Detail("err.detail.ctl.service_s_no_facts_to_authorize_against", "value", fmt.Sprint(res.ID)), fmt.Sprintf("service %s: no facts to authorize against", res.ID))
 	}
 	return meta, res, nil

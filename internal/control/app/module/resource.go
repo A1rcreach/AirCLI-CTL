@@ -36,17 +36,17 @@ type Resource struct {
 	Revision int64
 }
 
-// NoResource returns a resource representing no specific target.
+// EmptyResource returns a resource representing no specific target.
 func EmptyResource() Resource {
 	return Resource{Resource: authz.Resource{Type: None}}
 }
 
-// SystemResource returns a host/system-wide resource with bound kind/type attributes.
+// SystemResourceValue returns a host/system-wide resource with bound kind/type attributes.
 func SystemResourceValue() Resource {
 	return Resource{
 		Resource: authz.Resource{
-			Type:     System,
-			AttrSets: []map[string]string{{"kind": System, "type": System}},
+			Type:  System,
+			State: authz.State{Attrs: map[string]string{"kind": System, "type": System}},
 		},
 	}
 }
@@ -58,8 +58,8 @@ func KindResource(kind string) Resource {
 	}
 	return Resource{
 		Resource: authz.Resource{
-			Type:     kind,
-			AttrSets: []map[string]string{{"kind": kind, "type": kind}},
+			Type:  kind,
+			State: authz.State{Attrs: map[string]string{"kind": kind, "type": kind}},
 		},
 	}
 }
@@ -75,15 +75,15 @@ func NamedResource(kind, name string) Resource {
 		attrs["name"] = name
 		attrs["id"] = name
 	}
-	var sets []map[string]string
+	var st authz.State
 	if len(attrs) > 0 {
-		sets = []map[string]string{attrs}
+		st = authz.State{Attrs: attrs}
 	}
 	return Resource{
 		Resource: authz.Resource{
-			Type:     kind,
-			ID:       name,
-			AttrSets: sets,
+			Type:  kind,
+			ID:    name,
+			State: st,
 		},
 	}
 }
@@ -93,19 +93,22 @@ func OwnedResource(kind, name, owner string) Resource {
 	r := NamedResource(kind, name)
 	r.Owner = owner
 	if owner != "" {
-		r.ensureAttr()["owner"] = owner
+		if r.Attrs == nil {
+			r.Attrs = map[string]string{}
+		}
+		r.Attrs["owner"] = owner
 	}
 	return r
 }
 
-// WithAttrs returns a named resource whose AttrSets are the provided maps
-// (cloned with kind/type/name/id defaults merged in).
+// WithAttrs returns a named resource whose State / States are populated from
+// attrSets (cloned with kind/type/name/id defaults merged in).
 func WithAttrs(kind, name string, attrSets ...map[string]string) Resource {
 	r := NamedResource(kind, name)
 	if len(attrSets) == 0 {
 		return r
 	}
-	r.AttrSets = make([]map[string]string, 0, len(attrSets))
+	cloned := make([]map[string]string, 0, len(attrSets))
 	for _, src := range attrSets {
 		m := make(map[string]string, len(src)+4)
 		if kind != "" && kind != None {
@@ -117,9 +120,58 @@ func WithAttrs(kind, name string, attrSets ...map[string]string) Resource {
 			m["id"] = name
 		}
 		maps.Copy(m, src)
-		r.AttrSets = append(r.AttrSets, m)
+		cloned = append(cloned, m)
 	}
+	r.SetStates(cloned...)
 	return r
+}
+
+// SetStates replaces r's attribute state(s), keeping State and States mutually
+// exclusive: 0 sets clears both, 1 set uses embedded State, 2+ sets use States.
+func (r *Resource) SetStates(attrSets ...map[string]string) {
+	r.State = authz.State{}
+	r.States = nil
+	switch len(attrSets) {
+	case 0:
+		return
+	case 1:
+		r.State = authz.State{Attrs: attrSets[0]}
+	default:
+		r.States = make([]authz.State, len(attrSets))
+		for i, a := range attrSets {
+			r.States[i] = authz.State{Attrs: a}
+		}
+	}
+}
+
+// AppendState adds an additional state snapshot to r, promoting a single State
+// into States so State and States are never simultaneously populated.
+func (r *Resource) AppendState(attrs map[string]string) {
+	if len(r.States) == 0 {
+		if r.State.IsEmpty() {
+			r.State = authz.State{Attrs: attrs}
+			return
+		}
+		r.States = []authz.State{r.State, {Attrs: attrs}}
+		r.State = authz.State{}
+		return
+	}
+	r.States = append(r.States, authz.State{Attrs: attrs})
+}
+
+// StateAttrs returns the string attribute maps across r's state(s).
+func (r Resource) StateAttrs() []map[string]string {
+	if len(r.States) > 0 {
+		out := make([]map[string]string, len(r.States))
+		for i, s := range r.States {
+			out[i] = s.Attrs
+		}
+		return out
+	}
+	if !r.State.IsEmpty() {
+		return []map[string]string{r.State.Attrs}
+	}
+	return nil
 }
 
 // BindServiceAttrs copies service facts onto r. Service is the current service
@@ -147,27 +199,18 @@ func (r *Resource) BindServiceAttrs(service, proposed map[string]string, service
 	}
 	switch {
 	case len(services) > 0:
-		r.AttrSets = make([]map[string]string, 0, len(services))
+		cloned := make([]map[string]string, 0, len(services))
 		for _, s := range services {
-			r.AttrSets = append(r.AttrSets, cloneWithDefaults(s))
+			cloned = append(cloned, cloneWithDefaults(s))
 		}
+		r.SetStates(cloned...)
 	case len(service) > 0 && len(proposed) > 0:
-		r.AttrSets = []map[string]string{cloneWithDefaults(service), cloneWithDefaults(proposed)}
+		r.SetStates(cloneWithDefaults(service), cloneWithDefaults(proposed))
 	case len(service) > 0:
-		r.AttrSets = []map[string]string{cloneWithDefaults(service)}
+		r.SetStates(cloneWithDefaults(service))
 	case len(proposed) > 0:
-		r.AttrSets = []map[string]string{cloneWithDefaults(proposed)}
+		r.SetStates(cloneWithDefaults(proposed))
 	}
-}
-
-func (r *Resource) ensureAttr() map[string]string {
-	if len(r.AttrSets) == 0 {
-		r.AttrSets = []map[string]string{{}}
-	}
-	if r.AttrSets[0] == nil {
-		r.AttrSets[0] = map[string]string{}
-	}
-	return r.AttrSets[0]
 }
 
 // Target returns the audit target string ("<kind>:<name>", "<kind>", or "").

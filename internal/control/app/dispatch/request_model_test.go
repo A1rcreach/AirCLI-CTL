@@ -332,7 +332,7 @@ func testPlanOpDef(handler module.Handler) module.OpDef {
 		Op: api.OpReconcilePlan, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read,
 		Resource: func(context.Context, module.Caller, any) (module.Resource, error) {
 			r := module.KindResource(module.Service)
-			r.AttrSets = nil
+			r.SetStates()
 			return r, nil
 		},
 		Handler: handler,
@@ -356,7 +356,7 @@ func testStatusOpDef() module.OpDef {
 		Op: api.OpReconcileStatus, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read,
 		Resource: func(context.Context, module.Caller, any) (module.Resource, error) {
 			r := module.KindResource(module.Service)
-			r.AttrSets = nil
+			r.SetStates()
 			return r, nil
 		},
 		Handler: func(*module.Call) (any, error) { return api.ReconcileStatusResult{Services: []api.DriftStatus{}}, nil },
@@ -383,7 +383,7 @@ func TestDescribedOfEncodesByOp(t *testing.T) {
 			t.Fatalf("%s: want Services[2], got %+v", op, out)
 		}
 		rt := resourceOfDescribed(out)
-		if rt.ID != "" || !reflect.DeepEqual(rt.AttrSets, in.AttrSets) {
+		if rt.ID != "" || !reflect.DeepEqual(rt.StateAttrs(), in.StateAttrs()) {
 			t.Fatalf("%s round-trip: %+v", op, rt)
 		}
 	}
@@ -395,10 +395,10 @@ func TestDescribedOfEncodesByOp(t *testing.T) {
 	}
 	for _, op := range []api.Op{api.OpReconcilePlan, api.OpReconcileStatus} {
 		emptyRes := module.KindResource(module.Service)
-		emptyRes.AttrSets = nil
+		emptyRes.SetStates()
 		empty := describedOf(op, emptyRes)
 		rt := resourceOfDescribed(empty)
-		if rt.Type != module.Service || rt.ID != "" || len(rt.AttrSets) != 0 {
+		if rt.Type != module.Service || rt.ID != "" || len(rt.StateAttrs()) != 0 {
 			t.Fatalf("%s empty round-trip injected fake attrs: %+v", op, rt)
 		}
 	}

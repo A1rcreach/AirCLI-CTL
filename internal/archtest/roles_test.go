@@ -6,8 +6,8 @@ import (
 	"testing"
 
 	kitauthz "github.com/A1rcreach/air-kit/go/authz"
-	"github.com/A1rcreach/air-kit/go/authz/authztest"
 	"github.com/A1rcreach/air-kit/go/authz/expr"
+	"github.com/A1rcreach/air-kit/go/authz/memory"
 	"github.com/A1rcreach/air-kit/go/authz/schema"
 	"github.com/A1rcreach/air-kit/go/authz/spi"
 
@@ -144,7 +144,7 @@ func TestExplicitOnlyNotMatchedByWildcard(t *testing.T) {
 		}
 		n++
 		for _, wc := range wildcards(op) {
-			store := authztest.NewMemoryStore()
+			store := memory.NewStore()
 			store.SetPrincipal(spi.PrincipalRecord{ID: "bob", Status: spi.StatusActive})
 			store.AddGrant("", "bob", spi.Grant{
 				ID:     "g1",
@@ -218,7 +218,7 @@ func neverGranted(t *testing.T, reg *schema.Registry, metas map[string]schema.Ac
 		}
 	}
 	forged := []spi.Rule{{Effect: spi.EffectAllow, Actions: append([]string{op}, wildcards(op)...), Fields: schema.AllFields()}}
-	store := authztest.NewMemoryStore()
+	store := memory.NewStore()
 	store.SetPrincipal(spi.PrincipalRecord{ID: "bob", Status: spi.StatusActive})
 	store.SetRole("", "forged", forged...)
 	store.AddGrant("", "bob", spi.Grant{ID: "g1", Source: spi.GrantRole, Role: "forged"})

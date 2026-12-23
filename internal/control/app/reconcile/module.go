@@ -163,7 +163,7 @@ func (m *Module) statusItems() *module.ListItems {
 // Hub follow-up authorization after the outer collection gate passes.
 func (m *Module) planScopeResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
 	r := module.KindResource(module.Service)
-	r.AttrSets = nil
+	r.SetStates()
 	p, _ := params.(*api.ReconcilePlanParams)
 	if p != nil && len(p.Services) > 0 {
 		for _, n := range p.Services {
@@ -175,7 +175,7 @@ func (m *Module) planScopeResource(ctx context.Context, _ module.Caller, params 
 		if err != nil {
 			return r, err
 		}
-		r.AttrSets = attrs
+		r.SetStates(attrs...)
 		return r, nil
 	}
 	all, err := m.Services.Services(ctx)
@@ -198,14 +198,14 @@ func (m *Module) planScopeResource(ctx context.Context, _ module.Caller, params 
 		if err != nil {
 			return r, err
 		}
-		r.AttrSets = attrs
+		r.SetStates(attrs...)
 		return r, nil
 	}
 	attrs, err := attrsFromServices(sel)
 	if err != nil {
 		return r, err
 	}
-	r.AttrSets = attrs
+	r.SetStates(attrs...)
 	return r, nil
 }
 
@@ -214,7 +214,7 @@ func (m *Module) planScopeResource(ctx context.Context, _ module.Caller, params 
 // before authorization (zero existence oracle).
 func (m *Module) statusScopeResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
 	r := module.KindResource(module.Service)
-	r.AttrSets = nil
+	r.SetStates()
 	p, _ := params.(*api.ReconcilePlanParams)
 	var names []string
 	if p != nil && len(p.Services) > 0 {
@@ -246,7 +246,7 @@ func (m *Module) statusScopeResource(ctx context.Context, _ module.Caller, param
 	if err != nil {
 		return r, err
 	}
-	r.AttrSets = attrs
+	r.SetStates(attrs...)
 	return r, nil
 }
 
@@ -263,7 +263,7 @@ func (m *Module) scopeServiceAttrs(ctx context.Context, names []string) ([]map[s
 		}
 		out := make([]map[string]string, 0, len(facts))
 		for _, f := range facts {
-			for _, attrs := range f.Resource.AttrSets {
+			for _, attrs := range f.Resource.StateAttrs() {
 				if attrs["name"] == "" {
 					return nil, fault.User(fault.Internal, "err.detail.internal", nil, "service scope fact missing name")
 				}
@@ -310,7 +310,7 @@ func attrsFromServices(sel []Service) ([]map[string]string, error) {
 func (m *Module) planResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
 	id := params.(*api.ReconcileApplyParams).PlanID
 	r := module.NamedResource(module.Service, "plan "+id)
-	r.AttrSets = nil
+	r.SetStates()
 	m.mu.Lock()
 	sp, ok := m.plans[id]
 	m.mu.Unlock()
@@ -321,7 +321,7 @@ func (m *Module) planResource(ctx context.Context, _ module.Caller, params any) 
 	if err != nil {
 		return r, err
 	}
-	r.AttrSets = attrs
+	r.SetStates(attrs...)
 	return r, nil
 }
 

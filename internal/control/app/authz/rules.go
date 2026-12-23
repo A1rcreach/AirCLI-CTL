@@ -94,8 +94,8 @@ var memberHostUserFields = []string{
 // MemberTemplate is the managed template of the built-in role member.
 func MemberTemplate() []spi.Rule {
 	return spi.CanonicalRules([]spi.Rule{
-		{Effect: spi.EffectAllow, Actions: slices.Clone(memberTemplateOps), Fields: schema.AllFields()},
-		{Effect: spi.EffectAllow, Actions: []string{"host_user.show"}, Fields: schema.SomeFields(memberHostUserFields...)},
+		spi.Allow(schema.AllFields(), memberTemplateOps...),
+		spi.Allow(schema.SomeFields(memberHostUserFields...), "host_user.show"),
 	})
 }
 
@@ -112,7 +112,7 @@ func AdminTemplate(metas map[string]schema.ActionMeta) []spi.Rule {
 	var rules []spi.Rule
 	for len(ops) > 0 {
 		n := min(port.MaxRuleOps, len(ops))
-		rules = append(rules, spi.Rule{Effect: spi.EffectAllow, Actions: ops[:n], Fields: schema.AllFields()})
+		rules = append(rules, spi.Allow(schema.AllFields(), ops[:n]...))
 		ops = ops[n:]
 	}
 	return spi.CanonicalRules(rules)
@@ -143,13 +143,14 @@ func CheckRules(metas map[string]schema.ActionMeta, rules []spi.Rule, fields map
 				return fault.User(fault.Invalid, "err.detail.access.rule_d_w", map[string]string{"n": n}, "rule %d: %v", i+1, err)
 			}
 		}
-		if !r.Fields.All {
-			for _, f := range r.Fields.List {
+		if !r.Fields.IsAll() {
+			fieldNames := r.Fields.Names()
+			for _, f := range fieldNames {
 				if f == "" || strings.ContainsAny(f, "*?[]") {
 					return fault.User(fault.Invalid, "err.detail.access.rule_d_invalid_field_q", map[string]string{"n": n, "value": fmt.Sprint(f)}, "rule %d: invalid field %q", i+1, f)
 				}
 			}
-			if len(r.Fields.List) > 0 && fields != nil {
+			if len(fieldNames) > 0 && fields != nil {
 				if reg == nil {
 					var err error
 					reg, err = BuildRegistry(metas, fields)
@@ -172,7 +173,7 @@ func checkFields(reg *schema.Registry, r spi.Rule, fields map[string][]string) e
 		if !ok || len(declared) == 0 {
 			return fault.User(fault.Invalid, "err.detail.access.s_declares_no_crop_fields", map[string]string{"value": fmt.Sprint(op)}, "%s declares no crop fields", op)
 		}
-		for _, f := range r.Fields.List {
+		for _, f := range r.Fields.Names() {
 			if !slices.Contains(declared, f) {
 				return fault.User(fault.Invalid, "err.detail.access.s_has_no_field_q", map[string]string{"op": fmt.Sprint(op), "field": fmt.Sprint(f)}, "%s has no field %q", op, f)
 			}

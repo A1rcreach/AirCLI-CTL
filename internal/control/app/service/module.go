@@ -351,7 +351,7 @@ func (m *Module) createResource(ctx context.Context, _ module.Caller, params any
 	if existing == nil {
 		return module.WithAttrs(module.Service, p.Name, factAttrs(f)), nil
 	}
-	r.AttrSets = append(r.AttrSets, factAttrs(f))
+	r.AppendState(factAttrs(f))
 	return r, nil
 }
 
@@ -377,7 +377,7 @@ func (m *Module) updateResource(ctx context.Context, _ module.Caller, params any
 	origin := svc.Origin(existing.Origin)
 	s.Normalize(origin, h.defaults())
 	f := svc.Proposed(s, origin, existing.Grants, ops)
-	r.AttrSets = append(r.AttrSets, factAttrs(f))
+	r.AppendState(factAttrs(f))
 	return r, nil
 }
 

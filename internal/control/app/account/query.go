@@ -55,7 +55,7 @@ func (m *Module) userShow(c *module.Call) (any, error) {
 		return nil, err
 	}
 	ui := module.UserInfoOf(view)
-	if view.CanKeys && c.Grant.Decision.Fields.All {
+	if view.CanKeys && c.Grant.Decision.Fields.IsAll() {
 		if ks, err := m.Keys.Describe(c.Ctx, name); err == nil {
 			ui.Keys = ks
 		}

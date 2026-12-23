@@ -148,7 +148,7 @@ func (m *Module) deliveryReplay(c *module.Call) (any, error) {
 		return nil, err
 	}
 	if replayedAny && m.GroupWait <= 0 {
-		_ = m.ProcessDeliveries(c.Ctx)
+		m.wakeWorker()
 	}
 	return api.NotifyDeliveryBatchResult{Outcomes: outcomes}, nil
 }

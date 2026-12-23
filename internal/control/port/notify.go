@@ -71,6 +71,7 @@ type NotificationRepo interface {
 	MarkUnread(r NotifyReader, ids []int64) (int64, error)
 	MarkAllRead(r NotifyReader, at int64) (int64, error)
 	PruneNotifications(before int64) (int64, error)
+	PruneSignals(before int64) (int64, error)
 	ResolveNotifications(dedupeKey string, at int64) (int64, error)
 
 	// Channel CRUD
@@ -89,7 +90,7 @@ type NotificationRepo interface {
 	CountActiveSignals(nodeID string) (nodeActive, globalActive int64, err error)
 	UpsertGroup(groupKey string, waitUntil, repeatSec, now int64) (alreadySent bool, err error)
 	MarkGroupSent(groupKey string, now int64) error
-	CancelUnsentGroupDeliveries(groupKey, reason string, now int64) (int64, error)
+	CancelUnsentSignalDeliveries(signalID, defaultGroupKey, reason string, now int64) (int64, error)
 
 	// Delivery outbox & attempts
 	EnqueueDelivery(d notify.DeliveryRecord) error
@@ -115,6 +116,7 @@ type NotificationRepo interface {
 	ForwardEventInsert(r notify.ForwardEventRecord) (int64, error)
 	ForwardEventListPending(afterSeq int64, limit int) ([]notify.ForwardEventRecord, error)
 	ForwardEventStats() (count int, totalBytes int64, err error)
+	ForwardPendingCounts(ackedStateSeq, ackedEventSeq int64) (pendingStates, pendingEvents int64, err error)
 	ForwardEventEvictOne() (topic string, evicted bool, err error)
 	ForwardEventDeleteUpTo(seq int64) error
 	ForwardEventDeleteSeqs(seqs []int64) error
@@ -151,6 +153,7 @@ type NotificationRepo interface {
 
 	// Active signals & one-tier escalation
 	ListActiveSignals() ([]notify.SignalRecord, error)
+	FirstFiringSignalInGroup(groupKey string) (notify.SignalRecord, bool, error)
 	ArmGroupEscalation(groupKey, signalID string, escalateAt int64, channelIDs []string, now int64) error
 	ListDueEscalations(now int64, limit int) ([]notify.GroupRecord, error)
 	MarkGroupEscalated(groupKey string, now int64) (bool, error)

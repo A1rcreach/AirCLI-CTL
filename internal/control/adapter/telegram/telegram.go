@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -24,6 +25,20 @@ type Sender struct {
 	Guard     *netguard.Guard
 	BaseURL   string // optional override for tests
 	AllowHTTP bool
+
+	clientOnce sync.Once
+	client     *http.Client
+}
+
+func (s *Sender) httpClient() *http.Client {
+	s.clientOnce.Do(func() {
+		g := s.Guard
+		if g == nil {
+			g = netguard.New(netguard.Config{})
+		}
+		s.client = g.HTTPClient()
+	})
+	return s.client
 }
 
 // New constructs a production SSRF-guarded Telegram sender.
@@ -55,7 +70,7 @@ func (s *Sender) Send(ctx context.Context, ch dn.Channel, secret []byte, msg dn.
 		return port.SendResult{}, &dn.DeliveryError{Permanent: true, Err: fmt.Errorf("telegram sender received non-telegram config %T", ch.Config)}
 	}
 	var sec dn.TelegramSecret
-	if len(secret) == 0 || json.Unmarshal(secret, &sec) != nil || strings.TrimSpace(sec.BotToken) == "" {
+	if len(secret) == 0 || json.Unmarshal(secret, &sec) != nil || sec.Validate() != nil {
 		return port.SendResult{}, &dn.DeliveryError{Permanent: true, Err: fmt.Errorf("telegram bot_token missing or invalid")}
 	}
 	base := strings.TrimRight(s.BaseURL, "/")
@@ -65,7 +80,7 @@ func (s *Sender) Send(ctx context.Context, ch dn.Channel, secret []byte, msg dn.
 	endpoint := base + "/bot" + sec.BotToken + "/sendMessage"
 	u, err := netguard.ValidateURL(endpoint, s.AllowHTTP)
 	if err != nil {
-		return port.SendResult{}, &dn.DeliveryError{Permanent: true, Err: err}
+		return port.SendResult{}, &dn.DeliveryError{Permanent: true, Err: netguard.StripURL(err)}
 	}
 
 	var b strings.Builder
@@ -87,17 +102,13 @@ func (s *Sender) Send(ctx context.Context, ch dn.Channel, secret []byte, msg dn.
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
 	if err != nil {
-		return port.SendResult{}, &dn.DeliveryError{Permanent: true, Err: err}
+		return port.SendResult{}, &dn.DeliveryError{Permanent: true, Err: netguard.StripURL(err)}
 	}
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 
-	guard := s.Guard
-	if guard == nil {
-		guard = netguard.New(netguard.Config{})
-	}
-	resp, err := guard.HTTPClient().Do(req)
+	resp, err := s.httpClient().Do(req)
 	if err != nil {
-		return port.SendResult{}, &dn.DeliveryError{Permanent: false, Err: err}
+		return port.SendResult{}, &dn.DeliveryError{Permanent: false, Err: netguard.StripURL(err)}
 	}
 	defer resp.Body.Close()
 	respBody, _ := netguard.DrainBody(resp.Body, netguard.DefaultDrainLimit)

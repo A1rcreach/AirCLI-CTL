@@ -3,6 +3,7 @@ package resilience
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 	"time"
 )
@@ -22,12 +23,37 @@ func TestBackoffAndParseRetryAfter(t *testing.T) {
 		t.Fatalf("capped attempt = %v, want 10s", d)
 	}
 
+	// Max <= 0 boundary and huge attempt must never return 0 or negative.
+	unbounded := BackoffConfig{Base: time.Second, Max: 0, JitterFraction: 0.25}
+	if d := unbounded.Delay(100, 0.5); d <= 0 {
+		t.Fatalf("unbounded huge attempt returned %v, want > 0", d)
+	}
+	if d := unbounded.Delay(100, 1.0); d != time.Duration(math.MaxInt64) {
+		t.Fatalf("unbounded huge attempt max jitter = %v, want MaxInt64", d)
+	}
+	negMax := BackoffConfig{Base: time.Second, Max: -time.Second}
+	if d := negMax.Delay(80, 0.5); d != time.Duration(math.MaxInt64) {
+		t.Fatalf("negMax huge attempt = %v, want MaxInt64", d)
+	}
+
 	now := time.Date(2026, 12, 23, 10, 0, 0, 0, time.UTC)
 	if d, ok := ParseRetryAfter("42", now, time.Minute); !ok || d != 42*time.Second {
 		t.Fatalf("ParseRetryAfter delta = (%v, %v)", d, ok)
 	}
 	if d, ok := ParseRetryAfter("999", now, time.Minute); !ok || d != time.Minute {
 		t.Fatalf("ParseRetryAfter clamped = (%v, %v)", d, ok)
+	}
+	// Overflow boundaries: MaxInt64, MaxInt64+1, huge decimal
+	for _, huge := range []string{"9223372036854775807", "9223372036854775808", "99999999999999999999999"} {
+		if d, ok := ParseRetryAfter(huge, now, 15*time.Minute); !ok || d != 15*time.Minute {
+			t.Fatalf("ParseRetryAfter(%q, 15m) = (%v, %v), want (15m, true)", huge, d, ok)
+		}
+		if d, ok := ParseRetryAfter(huge, now, 0); !ok || d != time.Duration(math.MaxInt64) {
+			t.Fatalf("ParseRetryAfter(%q, 0) = (%v, %v), want (MaxInt64, true)", huge, d, ok)
+		}
+	}
+	if _, ok := ParseRetryAfter("-5", now, time.Minute); ok {
+		t.Fatalf("expected negative Retry-After to return false")
 	}
 	httpDate := now.Add(25 * time.Second).Format(time.RFC1123)
 	if d, ok := ParseRetryAfter(httpDate, now, time.Minute); !ok || d != 25*time.Second {
@@ -71,7 +97,7 @@ func TestKeyedLimiterEvictionAndRate(t *testing.T) {
 	}
 }
 
-func TestKeyedBreakerTransitions(t *testing.T) {
+func TestKeyedBreakerTransitionsAndProbeRelease(t *testing.T) {
 	br := NewKeyedBreaker[string](BreakerConfig{
 		FailureThreshold: 2,
 		OpenDuration:     10 * time.Second,
@@ -79,36 +105,62 @@ func TestKeyedBreakerTransitions(t *testing.T) {
 		MaxKeys:          4,
 	})
 	t0 := time.Unix(2000, 0)
-	if !br.Allow("ch1", t0) {
+	p, ok := br.Allow("ch1", t0)
+	if !ok {
 		t.Fatalf("closed breaker should allow")
 	}
-	br.RecordFailure("ch1", t0)
+	p.Failure(t0)
 	if br.State("ch1", t0) != StateClosed {
 		t.Fatalf("1 failure should remain closed")
 	}
-	br.RecordFailure("ch1", t0)
-	if br.State("ch1", t0) != StateOpen || br.Allow("ch1", t0.Add(5*time.Second)) {
+	p, ok = br.Allow("ch1", t0)
+	if !ok {
+		t.Fatalf("closed breaker should allow 2nd call")
+	}
+	p.Failure(t0)
+	if br.State("ch1", t0) != StateOpen {
 		t.Fatalf("2 failures should open circuit")
 	}
+	if _, ok := br.Allow("ch1", t0.Add(5*time.Second)); ok {
+		t.Fatalf("open breaker should reject before OpenDuration")
+	}
+
 	// After OpenDuration, one half-open probe is allowed; a second concurrent probe is blocked.
 	tProbe := t0.Add(10 * time.Second)
-	if !br.Allow("ch1", tProbe) {
+	p1, ok := br.Allow("ch1", tProbe)
+	if !ok {
 		t.Fatalf("expected half-open probe allowed")
 	}
-	if br.Allow("ch1", tProbe) {
+	if _, ok := br.Allow("ch1", tProbe); ok {
 		t.Fatalf("expected second concurrent half-open probe blocked")
 	}
+
+	// Release without Success/Failure (e.g. secret open error or permanent 4xx) must free probe slot!
+	p1.Release()
+	p1.Release() // idempotent
+	if br.State("ch1", tProbe) != StateHalfOpen {
+		t.Fatalf("released probe should remain half_open, got %v", br.State("ch1", tProbe))
+	}
+	p2, ok := br.Allow("ch1", tProbe)
+	if !ok {
+		t.Fatalf("expected new half-open probe allowed after Release")
+	}
+
 	// Probe fails -> re-opens.
-	br.RecordFailure("ch1", tProbe)
+	p2.Failure(tProbe)
+	p2.Release() // no-op after Failure
 	if br.State("ch1", tProbe) != StateOpen {
 		t.Fatalf("failed probe should re-open")
 	}
+
 	// Probe succeeds -> closes.
 	tProbe2 := tProbe.Add(10 * time.Second)
-	if !br.Allow("ch1", tProbe2) {
+	p3, ok := br.Allow("ch1", tProbe2)
+	if !ok {
 		t.Fatalf("expected second probe allowed")
 	}
-	br.RecordSuccess("ch1")
+	p3.Success()
+	p3.Release() // no-op after Success
 	if br.State("ch1", tProbe2) != StateClosed {
 		t.Fatalf("successful probe should close circuit")
 	}

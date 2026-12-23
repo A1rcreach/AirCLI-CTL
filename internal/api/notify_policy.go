@@ -188,8 +188,9 @@ type NotifyDeliveryListParams struct {
 	ChannelID string `json:"channel_id,omitempty"`
 	GroupKey  string `json:"group_key,omitempty"`
 	Topic     string `json:"topic,omitempty"`
-	Cursor    string `json:"cursor,omitempty"`
-	Limit     int    `json:"limit,omitempty"`
+	// Cursor is an opaque composite cursor ("<created_at>:<id>") ordered by (created_at DESC, id DESC).
+	Cursor string `json:"cursor,omitempty"`
+	Limit  int    `json:"limit,omitempty"`
 }
 
 type NotifyDeliveryListResult struct {

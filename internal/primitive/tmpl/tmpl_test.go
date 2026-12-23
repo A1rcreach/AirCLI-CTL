@@ -56,6 +56,9 @@ func TestParseRejectsInjectionAndUnknownFields(t *testing.T) {
 	if err := RejectCRLF("Subject: ok\r\nBcc: evil@example.com"); err == nil {
 		t.Fatalf("expected RejectCRLF error")
 	}
+	if err := RejectCRLF("Subject: ok\x00injected"); err == nil {
+		t.Fatalf("expected RejectCRLF error for NUL byte")
+	}
 	if err := RejectCRLF("Subject: ok"); err != nil {
 		t.Fatalf("unexpected RejectCRLF error: %v", err)
 	}

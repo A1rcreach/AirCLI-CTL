@@ -31,3 +31,47 @@ func TestValidate(t *testing.T) {
 		}
 	}
 }
+
+func TestParseChannelConfigAllKindsAndValidation(t *testing.T) {
+	cases := []struct {
+		kind ChannelKind
+		raw  string
+	}{
+		{ChannelWebhook, `{"url":"https://hooks.example.com/notify","locale":"en"}`},
+		{ChannelSlack, `{"locale":"zh-CN"}`},
+		{ChannelTelegram, `{"chat_id":"-100123456","locale":"en"}`},
+		{ChannelSMTP, `{"host":"smtp.example.com","port":587,"from":"alerts@example.com","to":["ops@example.com"]}`},
+	}
+	for _, tc := range cases {
+		cfg, err := ParseChannelConfig(tc.kind, tc.raw)
+		if err != nil {
+			t.Fatalf("ParseChannelConfig(%s) error: %v", tc.kind, err)
+		}
+		if cfg.Kind() != tc.kind {
+			t.Fatalf("ParseChannelConfig(%s).Kind() = %s", tc.kind, cfg.Kind())
+		}
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("Validate(%s) error: %v", tc.kind, err)
+		}
+	}
+
+	// Unknown fields must be rejected.
+	if _, err := ParseChannelConfig(ChannelSlack, `{"unknown":1}`); err == nil {
+		t.Fatal("expected unknown field in slack config to be rejected")
+	}
+
+	// Webhook must reject plain http://.
+	if err := (WebhookConfig{URL: "http://hooks.example.com/notify"}).Validate(); err == nil {
+		t.Fatal("expected http:// webhook URL to be rejected")
+	}
+
+	// TelegramSecret must reject disallowed URL/path characters.
+	for _, bad := range []string{"", "123:abc/evil", "123:abc?x=1", "123:abc#frag", "123:abc@host", "123:abc def"} {
+		if err := (TelegramSecret{BotToken: bad}).Validate(); err == nil {
+			t.Errorf("TelegramSecret(%q) expected validation error", bad)
+		}
+	}
+	if err := (TelegramSecret{BotToken: "123456789:AAH_valid-Token_09"}).Validate(); err != nil {
+		t.Fatalf("valid TelegramSecret rejected: %v", err)
+	}
+}

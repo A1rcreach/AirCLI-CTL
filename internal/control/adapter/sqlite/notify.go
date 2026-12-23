@@ -11,12 +11,12 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
-const notCols = `n.id,n.topic,n.severity,n.subject,n.title,n.body,n.audience_kind,n.audience,n.dedupe_key,n.count,n.created_at,n.last_at`
+const notCols = `n.id,n.node_id,n.topic,n.severity,n.subject,n.title,n.body,n.audience_kind,n.audience,n.dedupe_key,n.count,n.created_at,n.last_at`
 
 func scanNotification(sc interface{ Scan(...any) error }, extra ...any) (notify.Notification, error) {
 	var n notify.Notification
 	var sev, kind, title, body string
-	err := sc.Scan(append([]any{&n.ID, &n.Topic, &sev, &n.Subject, &title, &body, &kind, &n.Audience.Value, &n.DedupeKey, &n.Count, &n.CreatedAt, &n.LastAt}, extra...)...)
+	err := sc.Scan(append([]any{&n.ID, &n.NodeID, &n.Topic, &sev, &n.Subject, &title, &body, &kind, &n.Audience.Value, &n.DedupeKey, &n.Count, &n.CreatedAt, &n.LastAt}, extra...)...)
 	n.Severity, n.Audience.Kind = notify.Severity(sev), notify.AudienceKind(kind)
 	if err == nil {
 		err = errors.Join(jsonstrict.Decode([]byte(title), &n.Title), jsonstrict.Decode([]byte(body), &n.Body))
@@ -55,10 +55,11 @@ func (t *txn) upsertNotification(n notify.Notification) (notify.Notification, po
 		if err == nil {
 			cur.Count++
 			cur.LastAt = n.LastAt
+			cur.NodeID = n.NodeID
 			cur.Severity, cur.Title, cur.Body, cur.Subject = n.Severity, n.Title, n.Body, n.Subject
 			cur.EventKey = n.EventKey
-			if _, err := t.exec(`UPDATE notifications SET count=?, last_at=?, severity=?, title=?, body=?, subject=?, resolved_at=0 WHERE id=?`,
-				cur.Count, cur.LastAt, string(cur.Severity), textJSON(cur.Title), textJSON(cur.Body), cur.Subject, cur.ID); err != nil {
+			if _, err := t.exec(`UPDATE notifications SET node_id=?, count=?, last_at=?, severity=?, title=?, body=?, subject=?, resolved_at=0 WHERE id=?`,
+				cur.NodeID, cur.Count, cur.LastAt, string(cur.Severity), textJSON(cur.Title), textJSON(cur.Body), cur.Subject, cur.ID); err != nil {
 				return cur, 0, err
 			}
 			_, err := t.exec(`DELETE FROM notification_reads WHERE notification_id=?`, cur.ID)
@@ -69,8 +70,8 @@ func (t *txn) upsertNotification(n notify.Notification) (notify.Notification, po
 		}
 	}
 	n.Count = 1
-	r, err := t.tx.Exec(`INSERT INTO notifications(topic,severity,subject,title,body,audience_kind,audience,dedupe_key,count,created_at,last_at)
-		VALUES(?,?,?,?,?,?,?,?,1,?,?)`, n.Topic, string(n.Severity), n.Subject, textJSON(n.Title), textJSON(n.Body), string(n.Audience.Kind), n.Audience.Value,
+	r, err := t.tx.Exec(`INSERT INTO notifications(node_id,topic,severity,subject,title,body,audience_kind,audience,dedupe_key,count,created_at,last_at)
+		VALUES(?,?,?,?,?,?,?,?,?,1,?,?)`, n.NodeID, n.Topic, string(n.Severity), n.Subject, textJSON(n.Title), textJSON(n.Body), string(n.Audience.Kind), n.Audience.Value,
 		n.DedupeKey, n.CreatedAt, n.LastAt)
 	if err != nil {
 		return n, 0, err
@@ -213,6 +214,10 @@ func (t *txn) MarkAllRead(r port.NotifyReader, at int64) (int64, error) {
 
 func (t *txn) PruneNotifications(before int64) (int64, error) {
 	return t.exec(`DELETE FROM notifications WHERE last_at<?`, before)
+}
+
+func (t *txn) PruneSignals(before int64) (int64, error) {
+	return t.exec(`DELETE FROM notify_signals WHERE (state='resolved' AND resolved_at>0 AND resolved_at<?) OR (fingerprint='' AND received_at<?)`, before, before)
 }
 
 func (t *txn) ResolveNotifications(dedupeKey string, at int64) (int64, error) {
@@ -369,7 +374,7 @@ func (t *txn) UpsertSignal(s notify.SignalRecord) (notify.SignalRecord, bool, er
 			cur.NodeID = s.NodeID
 			cur.Topic = s.Topic
 			cur.Severity = s.Severity
-			cur.State = notify.StateFiring
+			cur.State = s.State
 			cur.DedupeKey = s.DedupeKey
 			cur.Subject = s.Subject
 			cur.Title = s.Title
@@ -377,7 +382,7 @@ func (t *txn) UpsertSignal(s notify.SignalRecord) (notify.SignalRecord, bool, er
 			cur.Labels = s.Labels
 			cur.OccurredAt = s.OccurredAt
 			cur.ReceivedAt = s.ReceivedAt
-			cur.ResolvedAt = 0
+			cur.ResolvedAt = s.ResolvedAt
 			if s.RepeatCount > cur.RepeatCount {
 				cur.RepeatCount = s.RepeatCount
 			} else {
@@ -444,12 +449,12 @@ func (t *txn) GetSignal(id string) (notify.SignalRecord, bool, error) {
 
 func (t *txn) CountActiveSignals(nodeID string) (int64, int64, error) {
 	var globalActive int64
-	if err := t.tx.QueryRow(`SELECT COUNT(*) FROM notify_signals WHERE state='firing'`).Scan(&globalActive); err != nil {
+	if err := t.tx.QueryRow(`SELECT COUNT(*) FROM notify_signals WHERE state='firing' AND fingerprint<>''`).Scan(&globalActive); err != nil {
 		return 0, 0, err
 	}
 	var nodeActive int64
 	if nodeID != "" {
-		if err := t.tx.QueryRow(`SELECT COUNT(*) FROM notify_signals WHERE state='firing' AND node_id=?`, nodeID).Scan(&nodeActive); err != nil {
+		if err := t.tx.QueryRow(`SELECT COUNT(*) FROM notify_signals WHERE state='firing' AND fingerprint<>'' AND node_id=?`, nodeID).Scan(&nodeActive); err != nil {
 			return 0, globalActive, err
 		}
 	}
@@ -457,8 +462,9 @@ func (t *txn) CountActiveSignals(nodeID string) (int64, int64, error) {
 }
 
 func (t *txn) UpsertGroup(groupKey string, waitUntil, repeatSec, now int64) (bool, error) {
+	var state string
 	var lastSent int64
-	err := t.tx.QueryRow(`SELECT last_sent_at FROM notify_groups WHERE group_key=?`, groupKey).Scan(&lastSent)
+	err := t.tx.QueryRow(`SELECT state, last_sent_at FROM notify_groups WHERE group_key=?`, groupKey).Scan(&state, &lastSent)
 	if errors.Is(err, sql.ErrNoRows) {
 		_, err = t.exec(`INSERT INTO notify_groups(group_key,state,group_wait_until,last_sent_at,repeat_interval_sec,created_at,updated_at)
 			VALUES(?,'pending',?,0,?,?,?)`, groupKey, waitUntil, repeatSec, now, now)
@@ -467,7 +473,15 @@ func (t *txn) UpsertGroup(groupKey string, waitUntil, repeatSec, now int64) (boo
 	if err != nil {
 		return false, err
 	}
-	_, err = t.exec(`UPDATE notify_groups SET state='pending', group_wait_until=?, updated_at=? WHERE group_key=?`, waitUntil, now, groupKey)
+	if state == "resolved" {
+		// Re-firing a previously resolved group starts a fresh incident cycle.
+		lastSent = 0
+		_, err = t.exec(`UPDATE notify_groups SET state='pending', last_sent_at=0, group_wait_until=?, repeat_interval_sec=?, updated_at=? WHERE group_key=?`,
+			waitUntil, repeatSec, now, groupKey)
+		return false, err
+	}
+	_, err = t.exec(`UPDATE notify_groups SET state='pending', group_wait_until=?, repeat_interval_sec=?, updated_at=? WHERE group_key=?`,
+		waitUntil, repeatSec, now, groupKey)
 	return lastSent > 0, err
 }
 
@@ -479,29 +493,56 @@ func (t *txn) MarkGroupSent(groupKey string, now int64) error {
 	return err
 }
 
-func (t *txn) CancelUnsentGroupDeliveries(groupKey, reason string, now int64) (int64, error) {
-	if groupKey == "" {
-		return 0, nil
+func (t *txn) CancelUnsentSignalDeliveries(signalID, defaultGroupKey, reason string, now int64) (int64, error) {
+	groupSet := map[string]struct{}{}
+	if defaultGroupKey != "" {
+		groupSet[defaultGroupKey] = struct{}{}
 	}
-	var lastSent int64
-	err := t.tx.QueryRow(`SELECT last_sent_at FROM notify_groups WHERE group_key=?`, groupKey).Scan(&lastSent)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
+	if signalID != "" {
+		rows, err := t.tx.Query(`SELECT DISTINCT group_key FROM notify_deliveries WHERE signal_id=? AND group_key<>''`, signalID)
+		if err != nil {
+			return 0, err
+		}
+		for rows.Next() {
+			var gk string
+			if err := rows.Scan(&gk); err != nil {
+				rows.Close()
+				return 0, err
+			}
+			groupSet[gk] = struct{}{}
+		}
+		if err := rows.Err(); err != nil {
+			rows.Close()
+			return 0, err
+		}
+		rows.Close()
 	}
-	if err != nil {
-		return 0, err
+
+	var cancelled int64
+	if signalID != "" {
+		var err error
+		cancelled, err = t.exec(`UPDATE notify_deliveries SET state='cancelled', last_error=?, updated_at=? WHERE signal_id=? AND state IN ('queued','failed')`,
+			reason, now, signalID)
+		if err != nil {
+			return cancelled, err
+		}
 	}
-	if lastSent > 0 {
-		// Group already sent a firing alert; do not absorb resolution.
-		return 0, nil
+
+	// For each affected group, if no other firing fingerprinted signal remains,
+	// mark the group resolved and reset one-tier escalation so future re-fires can re-arm.
+	for gk := range groupSet {
+		var remaining int64
+		err := t.tx.QueryRow(`SELECT COUNT(*) FROM notify_deliveries d JOIN notify_signals s ON s.id=d.signal_id WHERE d.group_key=? AND s.state='firing' AND s.fingerprint<>''`, gk).Scan(&remaining)
+		if err != nil {
+			return cancelled, err
+		}
+		if remaining == 0 {
+			if _, err := t.exec(`UPDATE notify_groups SET state='resolved', escalation_state='none', escalate_at=0, escalated_at=0, updated_at=? WHERE group_key=?`, now, gk); err != nil {
+				return cancelled, err
+			}
+		}
 	}
-	n, err := t.exec(`UPDATE notify_deliveries SET state='cancelled', last_error=?, updated_at=? WHERE group_key=? AND state IN ('queued','failed')`,
-		reason, now, groupKey)
-	if err != nil {
-		return n, err
-	}
-	_, err = t.exec(`UPDATE notify_groups SET state='resolved', updated_at=? WHERE group_key=?`, now, groupKey)
-	return n, err
+	return cancelled, nil
 }
 
 // ---- Delivery Outbox & Attempts ----
@@ -600,9 +641,13 @@ func (t *txn) PipelineStatus() (notify.PipelineStats, error) {
 			st.DeadCount = cnt
 		}
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return st, err
+	}
 	rows.Close()
 
-	if err := t.tx.QueryRow(`SELECT COUNT(*) FROM notify_signals WHERE state='firing'`).Scan(&st.ActiveSignals); err != nil {
+	if err := t.tx.QueryRow(`SELECT COUNT(*) FROM notify_signals WHERE state='firing' AND fingerprint<>''`).Scan(&st.ActiveSignals); err != nil {
 		return st, err
 	}
 

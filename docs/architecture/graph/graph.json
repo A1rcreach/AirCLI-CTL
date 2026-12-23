@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 18,
-      "loc": 10760
+      "loc": 10857
     },
     {
       "level": 1,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 27,
-      "loc": 10015
+      "loc": 10046
     },
     {
       "level": 2,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 3202
+      "loc": 3205
     },
     {
       "level": 3,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 54,
-      "loc": 25913
+      "loc": 26094
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 48,
-      "loc": 44343
+      "loc": 44406
     },
     {
       "level": 5,
@@ -283,7 +283,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 8293,
+      "loc": 8295,
       "testLoc": 399,
       "files": [
         {
@@ -368,7 +368,7 @@
         },
         {
           "name": "notify_policy.go",
-          "loc": 222
+          "loc": 223
         },
         {
           "name": "object.go",
@@ -384,7 +384,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 2797
+          "loc": 2798
         },
         {
           "name": "plan.go",
@@ -1414,12 +1414,12 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package slack implements port.ChannelSender for Slack incoming webhooks with netguard SSRF protection and Slack mrkdwn escaping.",
-      "loc": 95,
-      "testLoc": 59,
+      "loc": 106,
+      "testLoc": 81,
       "files": [
         {
           "name": "slack.go",
-          "loc": 95
+          "loc": 106
         }
       ],
       "imports": 4,
@@ -1436,12 +1436,12 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package smtp implements port.ChannelSender for outbound email over netguard TCP/TLS dialers with strict CRLF injection guards, RFC 2047 UTF-8 subject encoding, and fail-closed TLS (STARTTLS default).",
-      "loc": 184,
-      "testLoc": 192,
+      "loc": 195,
+      "testLoc": 220,
       "files": [
         {
           "name": "smtp.go",
-          "loc": 184
+          "loc": 195
         }
       ],
       "imports": 4,
@@ -1458,7 +1458,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 5806,
+      "loc": 5906,
       "testLoc": 1225,
       "files": [
         {
@@ -1503,15 +1503,15 @@
         },
         {
           "name": "notify.go",
-          "loc": 623
+          "loc": 668
         },
         {
           "name": "notify_forward.go",
-          "loc": 429
+          "loc": 449
         },
         {
           "name": "notify_policy.go",
-          "loc": 420
+          "loc": 452
         },
         {
           "name": "policy.go",
@@ -1535,7 +1535,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 763
+          "loc": 766
         },
         {
           "name": "sshkey.go",
@@ -1571,12 +1571,12 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package telegram implements port.ChannelSender for the Telegram Bot API with netguard SSRF protection, HTML escaping, and parameters.retry_after parsing.",
-      "loc": 126,
-      "testLoc": 59,
+      "loc": 137,
+      "testLoc": 83,
       "files": [
         {
           "name": "telegram.go",
-          "loc": 126
+          "loc": 137
         }
       ],
       "imports": 4,
@@ -1593,12 +1593,12 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package webhook implements port.ChannelSender for outbound HTTPS webhooks using netguard SSRF protection, allowlisted tmpl rendering, and timestamped HMAC-SHA256 signatures.",
-      "loc": 172,
+      "loc": 183,
       "testLoc": 110,
       "files": [
         {
           "name": "webhook.go",
-          "loc": 172
+          "loc": 183
         }
       ],
       "imports": 4,
@@ -2225,12 +2225,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package notify owns the durable notification inbox, alert signal state, grouping, and outbound channel delivery outbox.",
-      "loc": 3254,
-      "testLoc": 545,
+      "loc": 3317,
+      "testLoc": 550,
       "files": [
         {
           "name": "channels.go",
-          "loc": 477
+          "loc": 483
         },
         {
           "name": "dlq.go",
@@ -2238,19 +2238,19 @@
         },
         {
           "name": "forward_hub.go",
-          "loc": 460
+          "loc": 468
         },
         {
           "name": "forward_spoke.go",
-          "loc": 616
+          "loc": 628
         },
         {
           "name": "module.go",
-          "loc": 537
+          "loc": 565
         },
         {
           "name": "pipeline.go",
-          "loc": 343
+          "loc": 352
         },
         {
           "name": "policy.go",
@@ -2971,27 +2971,27 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package notify is the notification model: what producers hand in (Draft), who it is for (Audience) and the rules a draft must satisfy.",
-      "loc": 1147,
-      "testLoc": 164,
+      "loc": 1178,
+      "testLoc": 208,
       "files": [
         {
           "name": "alert.go",
-          "loc": 540
+          "loc": 569
         },
         {
           "name": "forward.go",
-          "loc": 114
+          "loc": 115
         },
         {
           "name": "notify.go",
-          "loc": 152
+          "loc": 153
         },
         {
           "name": "policy.go",
           "loc": 341
         }
       ],
-      "imports": 3,
+      "imports": 4,
       "importedBy": 19,
       "x": 20.5,
       "y": 46.7,
@@ -3247,7 +3247,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 1490,
+      "loc": 1493,
       "testLoc": 40,
       "files": [
         {
@@ -3304,7 +3304,7 @@
         },
         {
           "name": "notify.go",
-          "loc": 165
+          "loc": 168
         },
         {
           "name": "pending.go",
@@ -4472,7 +4472,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 28,
+      "importedBy": 29,
       "x": 100,
       "y": 210.5,
       "z": 36
@@ -4554,12 +4554,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package netguard builds SSRF-resistant HTTP clients and raw TCP/TLS dialers.",
-      "loc": 300,
-      "testLoc": 175,
+      "loc": 337,
+      "testLoc": 252,
       "files": [
         {
           "name": "netguard.go",
-          "loc": 300
+          "loc": 337
         }
       ],
       "imports": 0,
@@ -4729,16 +4729,16 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package resilience provides pure-logic reliability primitives: deterministic jittered exponential backoff, Retry-After parsing, bounded keyed token-bucket rate limiters, keyed half-open circuit breakers, and bounded retry loops.",
-      "loc": 439,
-      "testLoc": 141,
+      "loc": 534,
+      "testLoc": 193,
       "files": [
         {
           "name": "backoff.go",
-          "loc": 93
+          "loc": 129
         },
         {
           "name": "breaker.go",
-          "loc": 188
+          "loc": 247
         },
         {
           "name": "limiter.go",
@@ -4924,7 +4924,7 @@
       "module": "primitive",
       "doc": "Package tmpl renders strict allowlisted placeholder templates (\"{{ .field }}\") with context-appropriate escaping and zero code execution or template injection.",
       "loc": 130,
-      "testLoc": 62,
+      "testLoc": 65,
       "files": [
         {
           "name": "tmpl.go",
@@ -8159,6 +8159,10 @@
     },
     {
       "from": "internal/control/domain/notify",
+      "to": "internal/primitive/jsonstrict"
+    },
+    {
+      "from": "internal/control/domain/notify",
       "to": "internal/primitive/matcher"
     },
     {
@@ -9060,9 +9064,9 @@
   ],
   "stats": {
     "packages": 179,
-    "loc": 115065,
-    "testLoc": 30418,
-    "edges": 820,
+    "loc": 115440,
+    "testLoc": 30673,
+    "edges": 821,
     "violations": 0,
     "unassigned": 0
   }

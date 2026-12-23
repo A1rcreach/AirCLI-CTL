@@ -124,13 +124,15 @@ func (m *Module) processOne(ctx context.Context, item dn.DeliveryRecord) error {
 		return m.cancelWithLease(ctx, item.ID, leaseToken, fmt.Sprintf("no sender for kind %s", ch.Kind))
 	}
 
-	// 3. Circuit breaker & rate limiter checks (do not burn retry attempt when throttled).
-	if !m.breaker.Allow(ch.ID, nowTime) {
-		return m.rescheduleWithLease(ctx, item, leaseToken, now+30, "circuit breaker open")
-	}
+	// 3. Rate limiter BEFORE circuit breaker so local throttling never consumes a half-open probe slot.
 	if !m.sendLimiter.Allow(ch.ID, nowTime) {
 		return m.rescheduleWithLease(ctx, item, leaseToken, now+5, "channel rate limited")
 	}
+	probe, allowed := m.breaker.Allow(ch.ID, nowTime)
+	if !allowed {
+		return m.rescheduleWithLease(ctx, item, leaseToken, now+30, "circuit breaker open")
+	}
+	defer probe.Release()
 
 	// 4. Outside any DB transaction: open secret, render localized text, send via netguard.
 	secretBytes, err := m.openChannelSecret(ch.Kind, ch.ID, ch.SecretSealed)
@@ -151,7 +153,7 @@ func (m *Module) processOne(ctx context.Context, item dn.DeliveryRecord) error {
 	latencyMS := m.Env.Now().Sub(start).Milliseconds()
 
 	if sendErr == nil {
-		m.breaker.RecordSuccess(ch.ID)
+		probe.Success()
 		m.recordDeliveryMetric(ch.Kind, "sent")
 		return m.finalizeSuccess(ctx, item, leaseToken, sendRes.StatusCode, latencyMS)
 	}
@@ -170,7 +172,7 @@ func (m *Module) processOne(ctx context.Context, item dn.DeliveryRecord) error {
 		}
 	}
 	if !permanent {
-		m.breaker.RecordFailure(ch.ID, m.Env.Now())
+		probe.Failure(m.Env.Now())
 	}
 	return m.finalizeFailure(ctx, item, ch, leaseToken, statusCode, permanent, retryAfter, sendErr, latencyMS)
 }
@@ -296,7 +298,14 @@ func (m *Module) ProcessEscalations(ctx context.Context) error {
 				return err
 			}
 			if !ok || sig.State != dn.StateFiring {
-				return tx.CancelGroupEscalation(g.GroupKey, now)
+				// Custom GroupBy groups may still have another firing signal after g.SignalID resolved.
+				sig, ok, err = tx.FirstFiringSignalInGroup(g.GroupKey)
+				if err != nil {
+					return err
+				}
+				if !ok {
+					return tx.CancelGroupEscalation(g.GroupKey, now)
+				}
 			}
 			ps, sources, err := loadPolicySet(tx)
 			if err != nil {

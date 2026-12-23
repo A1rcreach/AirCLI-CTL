@@ -80,6 +80,7 @@ func recordOverflow(meta *dn.ForwardMeta, topic, fp string, now int64) {
 	}
 	meta.OverflowLastAt = now
 	meta.OverflowActive = true
+	meta.OverflowResolveSeq = 0
 	meta.NextStateSeq++
 	meta.OverflowSeq = meta.NextStateSeq
 }
@@ -373,18 +374,22 @@ func (m *Module) buildIncrementalBatch(ctx context.Context, now int64) (api.Node
 		req.HubEpoch = meta.HubEpoch
 
 		// Check if synthetic notify.spoke.overflow needs firing or 30m auto-resolve.
+		// Keep OverflowActive=true until the Hub actually ACKs OverflowResolveSeq.
 		var synthetic *api.NodeNotifyStateItem
 		if meta.OverflowActive {
 			if now-meta.OverflowLastAt >= dn.ForwardOverflowQuietSec {
-				meta.NextStateSeq++
-				meta.OverflowSeq = meta.NextStateSeq
-				meta.OverflowActive = false
-				if err := tx.ForwardMetaPut(meta); err != nil {
-					return err
+				if meta.OverflowResolveSeq == 0 {
+					meta.NextStateSeq++
+					meta.OverflowResolveSeq = meta.NextStateSeq
+					if err := tx.ForwardMetaPut(meta); err != nil {
+						return err
+					}
 				}
-				synthetic = buildOverflowItem(meta, dn.StateResolved, now)
+				if meta.OverflowResolveSeq > meta.AckedStateSeq {
+					synthetic = buildOverflowItem(meta, dn.StateResolved, meta.OverflowResolveSeq, now)
+				}
 			} else if meta.OverflowSeq > meta.AckedStateSeq {
-				synthetic = buildOverflowItem(meta, dn.StateFiring, now)
+				synthetic = buildOverflowItem(meta, dn.StateFiring, meta.OverflowSeq, now)
 			}
 		}
 
@@ -430,11 +435,14 @@ func (m *Module) buildIncrementalBatch(ctx context.Context, now int64) (api.Node
 				byteBudget -= sz
 			}
 		}
-		actCount, _, _ := tx.ForwardActiveStats()
-		evCount, _, _ := tx.ForwardEventStats()
-		pending := int64(len(req.States) + len(req.Events))
-		if total := int64(actCount + evCount); total > pending {
-			req.LagEstimate = total - pending
+		pendingStates, pendingEvents, _ := tx.ForwardPendingCounts(meta.AckedStateSeq, meta.AckedEventSeq)
+		totalPending := pendingStates + pendingEvents
+		if synthetic != nil {
+			totalPending++
+		}
+		sentInBatch := int64(len(req.States) + len(req.Events))
+		if totalPending > sentInBatch {
+			req.LagEstimate = totalPending - sentInBatch
 		}
 		hasWork = len(req.States) > 0 || len(req.Events) > 0
 		return nil
@@ -451,9 +459,9 @@ func (m *Module) runKeysetSnapshot(ctx context.Context, reporter SpokeReporter, 
 		if err != nil {
 			return err
 		}
-		meta.HubEpoch = hubEpoch
+		// Do NOT persist meta.HubEpoch yet; only commit it once the final snapshot page succeeds.
 		spokeEpoch = meta.SpokeEpoch
-		return tx.ForwardMetaPut(meta)
+		return nil
 	}); err != nil {
 		return err
 	}
@@ -536,6 +544,10 @@ func (m *Module) applyIncrementalAck(ctx context.Context, res api.NodeNotifyRepo
 				return err
 			}
 		}
+		if meta.OverflowActive && meta.OverflowResolveSeq > 0 && meta.AckedStateSeq >= meta.OverflowResolveSeq {
+			meta.OverflowActive = false
+			meta.OverflowResolveSeq = 0
+		}
 		if res.AckedEventSeq > meta.AckedEventSeq {
 			meta.AckedEventSeq = res.AckedEventSeq
 			if err := tx.ForwardEventDeleteUpTo(meta.AckedEventSeq); err != nil {
@@ -599,11 +611,11 @@ func eventToWire(r dn.ForwardEventRecord) api.NodeNotifyEventItem {
 	}
 }
 
-func buildOverflowItem(meta dn.ForwardMeta, state dn.SignalState, now int64) *api.NodeNotifyStateItem {
+func buildOverflowItem(meta dn.ForwardMeta, state dn.SignalState, seq int64, now int64) *api.NodeNotifyStateItem {
 	byTopic, _ := json.Marshal(meta.OverflowByTopic)
 	topFP, _ := json.Marshal(meta.OverflowTopFP)
 	return &api.NodeNotifyStateItem{
-		Seq:         meta.OverflowSeq,
+		Seq:         seq,
 		Fingerprint: "notify.spoke.overflow",
 		Topic:       "notify.spoke.overflow",
 		Severity:    string(dn.Critical),

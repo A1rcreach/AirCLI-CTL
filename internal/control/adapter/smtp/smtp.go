@@ -43,7 +43,9 @@ func (s *Sender) Send(ctx context.Context, ch dn.Channel, secret []byte, msg dn.
 	if err := cfg.Validate(); err != nil {
 		return port.SendResult{}, &dn.DeliveryError{Permanent: true, Err: err}
 	}
-	subject := fmt.Sprintf("[%s] %s", strings.ToUpper(string(msg.Signal.Severity)), msg.TitleRendered)
+	subject := strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(
+		fmt.Sprintf("[%s] %s", strings.ToUpper(string(msg.Signal.Severity)), msg.TitleRendered),
+	)
 	if err := tmpl.RejectCRLF(subject); err != nil {
 		return port.SendResult{}, &dn.DeliveryError{Permanent: true, Err: fmt.Errorf("smtp subject: %w", err)}
 	}
@@ -85,7 +87,16 @@ func (s *Sender) Send(ctx context.Context, ch dn.Channel, secret []byte, msg dn.
 			return port.SendResult{}, &dn.DeliveryError{Permanent: false, Err: derr}
 		}
 		tconn := tls.Client(rawConn, tlsCfg)
-		if herr := tconn.HandshakeContext(ctx); herr != nil {
+		hctx := ctx
+		var hcancel context.CancelFunc
+		if _, ok := ctx.Deadline(); !ok {
+			hctx, hcancel = context.WithTimeout(ctx, netguard.DefaultTLSHandshakeTimeout)
+		}
+		herr := tconn.HandshakeContext(hctx)
+		if hcancel != nil {
+			hcancel()
+		}
+		if herr != nil {
 			_ = rawConn.Close()
 			return port.SendResult{}, &dn.DeliveryError{Permanent: false, Err: fmt.Errorf("smtps handshake: %w", herr)}
 		}

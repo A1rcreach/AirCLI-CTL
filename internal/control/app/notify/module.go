@@ -78,6 +78,7 @@ type Module struct {
 	testLimiter        *resilience.KeyedLimiter[string]
 	spokeLimiter       *resilience.KeyedLimiter[string]
 	spokeGlobalLimiter *resilience.KeyedLimiter[string]
+	wakeCh             chan struct{}
 	inflight           sync.Map
 	quotaMu            sync.Mutex
 	topicQuota         map[string][]int64
@@ -127,9 +128,19 @@ func (m *Module) ensureInit() {
 			Burst:   1000,
 			MaxKeys: 8,
 		})
+		m.wakeCh = make(chan struct{}, 1)
 		m.deliveryCounts = map[[2]string]int64{}
 		m.signalCounts = map[string]int64{}
 	})
+}
+
+// wakeWorker nudges the background delivery loop without blocking hot paths.
+func (m *Module) wakeWorker() {
+	m.ensureInit()
+	select {
+	case m.wakeCh <- struct{}{}:
+	default:
+	}
 }
 
 // Ops is the module's operation table.
@@ -236,6 +247,7 @@ func (m *Module) Emit(ctx context.Context, sig dn.AlertSignal) error {
 	}
 	d := sig.Draft()
 	antiLoop := dn.IsAntiLoopTopic(d.Topic)
+	isSpoke := m.IsSpokeMode != nil && m.IsSpokeMode(ctx)
 	groupKey := groupKeyFor(sig, fp)
 
 	var deliveryIDs []string
@@ -249,7 +261,7 @@ func (m *Module) Emit(ctx context.Context, sig dn.AlertSignal) error {
 		if err != nil || status == port.NotifyReplay {
 			return err
 		}
-		if antiLoop {
+		if antiLoop || isSpoke {
 			return nil
 		}
 
@@ -301,14 +313,15 @@ func (m *Module) Emit(ctx context.Context, sig dn.AlertSignal) error {
 		return err
 	}
 
-	// When running as a Spoke (!isLocal), coalesce into the 3-table forward outbox.
-	if m.IsSpokeMode != nil && m.IsSpokeMode(ctx) {
+	// When running as a Spoke (!isLocal), coalesce into the 3-table forward outbox ONLY (no local delivery).
+	if isSpoke {
 		_ = m.BufferForSpoke(ctx, sig)
+		return nil
 	}
 
-	// If GroupWait == 0, opportunistically kick the delivery worker outside the write tx.
+	// Nudge background delivery worker asynchronously (never block Emit with network I/O).
 	if len(deliveryIDs) > 0 && m.GroupWait <= 0 {
-		_ = m.ProcessDeliveries(ctx)
+		m.wakeWorker()
 	}
 	return nil
 }
@@ -335,8 +348,8 @@ func (m *Module) emitResolved(ctx context.Context, sig dn.AlertSignal, fp string
 		if groupKey == "" {
 			groupKey = rec.Fingerprint
 		}
-		// Absorb transient firing->resolved pairs if the group never sent a firing alert.
-		_, err = tx.CancelUnsentGroupDeliveries(groupKey, "resolved before initial delivery", now)
+		// Cancel unsent deliveries for this signal (including custom GroupBy) and reset empty groups/escalations.
+		_, err = tx.CancelUnsentSignalDeliveries(rec.ID, groupKey, "resolved before initial delivery", now)
 		return err
 	})
 }
@@ -401,7 +414,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		vs, err := tx.ListNotifications(r, f)
 		for _, v := range vs {
-			res.Notifications = append(res.Notifications, api.NotificationInfo{ID: v.ID, Topic: v.Topic, Severity: string(v.Severity),
+			res.Notifications = append(res.Notifications, api.NotificationInfo{ID: v.ID, NodeID: v.NodeID, Topic: v.Topic, Severity: string(v.Severity),
 				Subject: v.Subject, Title: api.Text(v.Title), Body: api.Text(v.Body), Audience: audience(v.Audience), Count: v.Count,
 				CreatedAt: v.CreatedAt, LastAt: v.LastAt, Read: v.Read, ReadAt: v.ReadAt})
 		}
@@ -455,19 +468,34 @@ func (m *Module) markAll(c *module.Call) (any, error) {
 
 // Prune drops notifications past the retention.
 func (m *Module) Prune(ctx context.Context) error {
+	cutoff := m.Env.Now().Add(-Retention).Unix()
 	return m.Store.Write(ctx, func(tx Repo) error {
-		_, err := tx.PruneNotifications(m.Env.Now().Add(-Retention).Unix())
+		if _, err := tx.PruneNotifications(cutoff); err != nil {
+			return err
+		}
+		_, err := tx.PruneSignals(cutoff)
 		return err
 	})
 }
 
-// Run processes durable channel deliveries and prunes once a day until ctx ends.
+// Run processes durable channel deliveries (poll + async wake signal) and prunes once a day until ctx ends.
 func (m *Module) Run(ctx context.Context) {
-	go periodic.Run(ctx, deliveryPollInterval, func(ctx context.Context) {
-		if err := m.ProcessDeliveries(ctx); err != nil && ctx.Err() == nil {
-			m.log().Error("notification delivery worker", "err", err)
+	m.ensureInit()
+	go func() {
+		ticker := time.NewTicker(deliveryPollInterval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-m.wakeCh:
+			case <-ticker.C:
+			}
+			if err := m.ProcessDeliveries(ctx); err != nil && ctx.Err() == nil {
+				m.log().Error("notification delivery worker", "err", err)
+			}
 		}
-	})
+	}()
 	periodic.Run(ctx, 24*time.Hour, func(ctx context.Context) {
 		if err := m.Prune(ctx); err != nil && ctx.Err() == nil {
 			m.log().Error("notification prune", "err", err)

@@ -136,6 +136,9 @@ func TestPolicy_OneTierEscalationAndCancellation(t *testing.T) {
 		Severity: dn.Critical, State: dn.StateFiring, Fingerprint: "fp-esc-1",
 		Subject: "api", Title: rawText("api"), Audience: dn.Audience{Kind: dn.Admins},
 	})
+	if err := h.hubMod.ProcessDeliveries(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if h.sender.Count() != 1 {
 		t.Fatalf("initial delivery count = %d, want 1", h.sender.Count())
 	}
@@ -160,6 +163,9 @@ func TestPolicy_OneTierEscalationAndCancellation(t *testing.T) {
 		Severity: dn.Critical, State: dn.StateFiring, Fingerprint: "fp-esc-2",
 		Subject: "db", Title: rawText("db"), Audience: dn.Audience{Kind: dn.Admins},
 	})
+	if err := h.hubMod.ProcessDeliveries(ctx); err != nil {
+		t.Fatal(err)
+	}
 	h.hubClk.Advance(100 * time.Second)
 	_ = h.hubMod.Emit(ctx, dn.ResolveSignal("fp-esc-2"))
 	h.hubClk.Advance(300 * time.Second)
@@ -225,6 +231,9 @@ func TestDLQ_GovernanceCapsGuardsAndReplay(t *testing.T) {
 	res := outAny.(api.NotifyDeliveryBatchResult)
 	if len(res.Outcomes) != 3 || res.Outcomes[0].Status != "replayed" || res.Outcomes[1].Status != "skipped" || res.Outcomes[2].Status != "skipped" {
 		t.Fatalf("unexpected replay outcomes: %+v", res.Outcomes)
+	}
+	if err := h.hubMod.ProcessDeliveries(ctx); err != nil {
+		t.Fatal(err)
 	}
 	if h.sender.Count() != 1 {
 		t.Fatalf("expected replayed delivery to send immediately (1), got %d", h.sender.Count())

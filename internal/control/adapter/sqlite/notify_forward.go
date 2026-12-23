@@ -16,10 +16,10 @@ func (t *txn) ForwardMetaGet() (notify.ForwardMeta, bool, error) {
 	var byTopicJSON, topFPJSON string
 	var active int
 	err := t.tx.QueryRow(`SELECT spoke_epoch,hub_epoch,acked_state_seq,acked_event_seq,next_state_seq,next_event_seq,
-		overflow_dropped,overflow_by_topic_json,overflow_top_fp_json,overflow_last_at,overflow_active,overflow_seq
+		overflow_dropped,overflow_by_topic_json,overflow_top_fp_json,overflow_last_at,overflow_active,overflow_seq,overflow_resolve_seq
 		FROM notify_forward_meta WHERE id=1`).Scan(
 		&m.SpokeEpoch, &m.HubEpoch, &m.AckedStateSeq, &m.AckedEventSeq, &m.NextStateSeq, &m.NextEventSeq,
-		&m.OverflowDropped, &byTopicJSON, &topFPJSON, &m.OverflowLastAt, &active, &m.OverflowSeq)
+		&m.OverflowDropped, &byTopicJSON, &topFPJSON, &m.OverflowLastAt, &active, &m.OverflowSeq, &m.OverflowResolveSeq)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, false, nil
 	}
@@ -52,8 +52,8 @@ func (t *txn) ForwardMetaPut(m notify.ForwardMeta) error {
 		}
 	}
 	_, err := t.exec(`INSERT INTO notify_forward_meta(id,spoke_epoch,hub_epoch,acked_state_seq,acked_event_seq,next_state_seq,next_event_seq,
-		overflow_dropped,overflow_by_topic_json,overflow_top_fp_json,overflow_last_at,overflow_active,overflow_seq)
-		VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?)
+		overflow_dropped,overflow_by_topic_json,overflow_top_fp_json,overflow_last_at,overflow_active,overflow_seq,overflow_resolve_seq)
+		VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 			spoke_epoch=excluded.spoke_epoch,
 			hub_epoch=excluded.hub_epoch,
@@ -66,9 +66,10 @@ func (t *txn) ForwardMetaPut(m notify.ForwardMeta) error {
 			overflow_top_fp_json=excluded.overflow_top_fp_json,
 			overflow_last_at=excluded.overflow_last_at,
 			overflow_active=excluded.overflow_active,
-			overflow_seq=excluded.overflow_seq`,
+			overflow_seq=excluded.overflow_seq,
+			overflow_resolve_seq=excluded.overflow_resolve_seq`,
 		m.SpokeEpoch, m.HubEpoch, m.AckedStateSeq, m.AckedEventSeq, m.NextStateSeq, m.NextEventSeq,
-		m.OverflowDropped, byTopic, topFP, m.OverflowLastAt, boolInt(m.OverflowActive), m.OverflowSeq)
+		m.OverflowDropped, byTopic, topFP, m.OverflowLastAt, boolInt(m.OverflowActive), m.OverflowSeq, m.OverflowResolveSeq)
 	return err
 }
 
@@ -213,6 +214,10 @@ func (t *txn) ForwardActiveAck(maxSeq int64, rejected map[int64]bool, now int64)
 		}
 		list = append(list, it)
 	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return err
+	}
 	rows.Close()
 	for _, it := range list {
 		if rejected[it.seq] {
@@ -270,6 +275,17 @@ func (t *txn) ForwardEventListPending(afterSeq int64, limit int) ([]notify.Forwa
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+func (t *txn) ForwardPendingCounts(ackedStateSeq, ackedEventSeq int64) (int64, int64, error) {
+	var st, ev int64
+	if err := t.tx.QueryRow(`SELECT COUNT(*) FROM notify_forward_active WHERE state_seq > ?`, ackedStateSeq).Scan(&st); err != nil {
+		return 0, 0, err
+	}
+	if err := t.tx.QueryRow(`SELECT COUNT(*) FROM notify_forward_events WHERE event_seq > ?`, ackedEventSeq).Scan(&ev); err != nil {
+		return st, 0, err
+	}
+	return st, ev, nil
 }
 
 func (t *txn) ForwardEventStats() (int, int64, error) {
@@ -412,6 +428,10 @@ func (t *txn) ResolveNodeSignals(nodeID string, now int64) (int64, error) {
 			return 0, err
 		}
 		keys = append(keys, k)
+	}
+	if err := rows.Err(); err != nil {
+		rows.Close()
+		return 0, err
 	}
 	rows.Close()
 	for _, k := range keys {

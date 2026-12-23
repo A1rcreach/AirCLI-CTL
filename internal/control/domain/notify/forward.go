@@ -86,18 +86,19 @@ type ForwardEventRecord struct {
 
 // ForwardMeta is the single row in notify_forward_meta.
 type ForwardMeta struct {
-	SpokeEpoch      string
-	HubEpoch        string
-	AckedStateSeq   int64
-	AckedEventSeq   int64
-	NextStateSeq    int64
-	NextEventSeq    int64
-	OverflowDropped int64
-	OverflowByTopic map[string]int64
-	OverflowTopFP   map[string]int64
-	OverflowLastAt  int64
-	OverflowActive  bool
-	OverflowSeq     int64
+	SpokeEpoch         string
+	HubEpoch           string
+	AckedStateSeq      int64
+	AckedEventSeq      int64
+	NextStateSeq       int64
+	NextEventSeq       int64
+	OverflowDropped    int64
+	OverflowByTopic    map[string]int64
+	OverflowTopFP      map[string]int64
+	OverflowLastAt     int64
+	OverflowActive     bool
+	OverflowSeq        int64
+	OverflowResolveSeq int64
 }
 
 // NodeCursorRecord is one row in notify_node_cursors on the Hub.

@@ -1,13 +1,13 @@
 package notify
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 	"unicode"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/tmpl"
 )
 
@@ -52,6 +52,7 @@ type AlertSignal struct {
 func SignalFromDraft(d Draft, eventKey string) AlertSignal {
 	return AlertSignal{
 		Origin:      OriginLocal,
+		NodeID:      d.NodeID,
 		Topic:       d.Topic,
 		Severity:    d.Severity,
 		State:       StateFiring,
@@ -78,6 +79,7 @@ func ResolveSignal(dedupeKey string) AlertSignal {
 // Draft returns the inbox Draft projection of this signal.
 func (s AlertSignal) Draft() Draft {
 	return Draft{
+		NodeID:    s.NodeID,
 		Topic:     s.Topic,
 		Severity:  s.Severity,
 		Subject:   s.Subject,
@@ -238,11 +240,16 @@ type TelegramSecret struct {
 }
 
 func (s TelegramSecret) Validate() error {
-	if strings.TrimSpace(s.BotToken) == "" {
+	tok := strings.TrimSpace(s.BotToken)
+	if tok == "" {
 		return errors.New("telegram bot_token is required")
 	}
-	if err := tmpl.RejectCRLF(s.BotToken); err != nil {
-		return err
+	for i := 0; i < len(tok); i++ {
+		c := tok[i]
+		ok := (c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || c == ':' || c == '_' || c == '-'
+		if !ok {
+			return errors.New("telegram bot_token contains disallowed characters")
+		}
 	}
 	return nil
 }
@@ -339,7 +346,7 @@ func (c WebhookConfig) Validate() error {
 	if u.User != nil {
 		return errors.New("webhook url must not include userinfo")
 	}
-	if u.Scheme != "https" && u.Scheme != "http" {
+	if u.Scheme != "https" {
 		return fmt.Errorf("webhook url scheme %q must be https", u.Scheme)
 	}
 	if u.Hostname() == "" || strings.Contains(u.Hostname(), "%") {
@@ -373,13 +380,35 @@ func (c WebhookConfig) Validate() error {
 	return nil
 }
 
-// ParseChannelConfig decodes configJSON into the concrete sealed ChannelConfig for kind.
+// ParseChannelConfig strictly decodes configJSON into the concrete sealed ChannelConfig for kind.
 func ParseChannelConfig(kind ChannelKind, configJSON string) (ChannelConfig, error) {
+	raw := []byte(strings.TrimSpace(configJSON))
 	switch kind {
 	case ChannelWebhook:
 		var cfg WebhookConfig
-		if err := json.Unmarshal([]byte(configJSON), &cfg); err != nil {
+		if err := jsonstrict.Decode(raw, &cfg); err != nil {
 			return nil, fmt.Errorf("decode webhook config: %w", err)
+		}
+		return cfg, nil
+	case ChannelSlack:
+		if len(raw) == 0 {
+			return SlackConfig{}, nil
+		}
+		var cfg SlackConfig
+		if err := jsonstrict.Decode(raw, &cfg); err != nil {
+			return nil, fmt.Errorf("decode slack config: %w", err)
+		}
+		return cfg, nil
+	case ChannelTelegram:
+		var cfg TelegramConfig
+		if err := jsonstrict.Decode(raw, &cfg); err != nil {
+			return nil, fmt.Errorf("decode telegram config: %w", err)
+		}
+		return cfg, nil
+	case ChannelSMTP:
+		var cfg SMTPConfig
+		if err := jsonstrict.Decode(raw, &cfg); err != nil {
+			return nil, fmt.Errorf("decode smtp config: %w", err)
 		}
 		return cfg, nil
 	default:

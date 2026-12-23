@@ -4,10 +4,13 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/matcher"
 )
 
@@ -231,7 +234,7 @@ func (t *txn) ListInhibitRules() ([]notify.InhibitRule, error) {
 // ---- Active Signals & One-Tier Escalation ----
 
 func (t *txn) ListActiveSignals() ([]notify.SignalRecord, error) {
-	rows, err := t.tx.Query(`SELECT ` + sigCols + ` FROM notify_signals WHERE state='firing'`)
+	rows, err := t.tx.Query(`SELECT ` + sigCols + ` FROM notify_signals WHERE state='firing' AND fingerprint<>''`)
 	if err != nil {
 		return nil, err
 	}
@@ -245,6 +248,14 @@ func (t *txn) ListActiveSignals() ([]notify.SignalRecord, error) {
 		out = append(out, s)
 	}
 	return out, rows.Err()
+}
+
+func (t *txn) FirstFiringSignalInGroup(groupKey string) (notify.SignalRecord, bool, error) {
+	s, err := scanSignal(t.tx.QueryRow(`SELECT `+sigCols+` FROM notify_signals WHERE state='firing' AND fingerprint<>'' AND id IN (SELECT signal_id FROM notify_deliveries WHERE group_key=?) ORDER BY received_at ASC LIMIT 1`, groupKey))
+	if errors.Is(err, sql.ErrNoRows) {
+		return s, false, nil
+	}
+	return s, err == nil, err
 }
 
 func (t *txn) ArmGroupEscalation(groupKey, signalID string, escalateAt int64, channelIDs []string, now int64) error {
@@ -325,15 +336,19 @@ func (t *txn) ListDeliveries(f port.DeliveryFilter) ([]notify.DeliveryRecord, st
 		args = append(args, f.Topic)
 	}
 	if f.Cursor != "" {
-		conds = append(conds, "d.id < ?")
-		args = append(args, f.Cursor)
+		curTS, curID, ok := parseDeliveryCursor(f.Cursor)
+		if !ok {
+			return nil, "", fault.New(fault.Invalid, "invalid delivery cursor")
+		}
+		conds = append(conds, "(d.created_at < ? OR (d.created_at = ? AND d.id < ?))")
+		args = append(args, curTS, curTS, curID)
 	}
 	q := `SELECT d.id,d.channel_id,d.signal_id,d.group_key,d.state,d.attempt,d.next_attempt_at,d.lease_token,d.lease_until,d.last_error,d.created_at,d.updated_at
 		FROM notify_deliveries d LEFT JOIN notify_signals s ON s.id=d.signal_id`
 	if len(conds) > 0 {
 		q += " WHERE " + strings.Join(conds, " AND ")
 	}
-	q += " ORDER BY d.id DESC LIMIT ?"
+	q += " ORDER BY d.created_at DESC, d.id DESC LIMIT ?"
 	args = append(args, limit+1)
 
 	rows, err := t.tx.Query(q, args...)
@@ -357,9 +372,26 @@ func (t *txn) ListDeliveries(f port.DeliveryFilter) ([]notify.DeliveryRecord, st
 	var nextCursor string
 	if len(out) > limit {
 		out = out[:limit]
-		nextCursor = out[len(out)-1].ID
+		last := out[len(out)-1]
+		nextCursor = formatDeliveryCursor(last.CreatedAt, last.ID)
 	}
 	return out, nextCursor, nil
+}
+
+func formatDeliveryCursor(createdAt int64, id string) string {
+	return fmt.Sprintf("%d:%s", createdAt, id)
+}
+
+func parseDeliveryCursor(c string) (int64, string, bool) {
+	tsStr, id, ok := strings.Cut(c, ":")
+	if !ok || id == "" {
+		return 0, "", false
+	}
+	ts, err := strconv.ParseInt(tsStr, 10, 64)
+	if err != nil {
+		return 0, "", false
+	}
+	return ts, id, true
 }
 
 func (t *txn) GetDelivery(id string) (notify.DeliveryRecord, bool, error) {

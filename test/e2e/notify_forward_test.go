@@ -628,6 +628,9 @@ func TestForward_ClockSkewDoesNotAffectHubScheduling(t *testing.T) {
 		}
 		return nil
 	})
+	if err := h.hubMod.ProcessDeliveries(ctx); err != nil {
+		t.Fatal(err)
+	}
 	if h.sender.Count() == 0 {
 		t.Fatal("Hub delivery was delayed by Spoke future clock skew; want immediate Hub-clock delivery")
 	}

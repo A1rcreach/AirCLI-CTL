@@ -142,6 +142,9 @@ func TestNotifyChannelFailure(t *testing.T) {
 	notifyAdmins(w, "k")
 	notifyAdmins(w, "k")
 	w.Sync()
+	if err := w.CTL.Notify.ProcessDeliveries(context.Background()); err != nil {
+		t.Fatal(err)
+	}
 	if snd.calls != 1 {
 		t.Fatalf("delivered %d times (only new notifications are delivered)", snd.calls)
 	}

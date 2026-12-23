@@ -3,6 +3,7 @@ package resilience
 import (
 	"container/list"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -49,6 +50,47 @@ type breakerEntry[K comparable] struct {
 	elem             *list.Element
 }
 
+// BreakerProbe tracks one permitted attempt's lifecycle. Callers should always
+// "defer probe.Release()" so that early returns, panics, permanent errors, or
+// local failures never leak a half-open probe slot.
+type BreakerProbe[K comparable] struct {
+	b       *KeyedBreaker[K]
+	key     K
+	isProbe bool
+	settled atomic.Bool
+}
+
+// Success settles the probe as a success (idempotent).
+func (p *BreakerProbe[K]) Success() {
+	if p == nil || p.b == nil {
+		return
+	}
+	if p.settled.CompareAndSwap(false, true) {
+		p.b.RecordSuccess(p.key)
+	}
+}
+
+// Failure settles the probe as a channel failure (idempotent).
+func (p *BreakerProbe[K]) Failure(now time.Time) {
+	if p == nil || p.b == nil {
+		return
+	}
+	if p.settled.CompareAndSwap(false, true) {
+		p.b.RecordFailure(p.key, now)
+	}
+}
+
+// Release frees a half-open probe slot if neither Success nor Failure was called
+// (e.g. local secret open failure, permanent 4xx, cancellation, or panic). Idempotent.
+func (p *BreakerProbe[K]) Release() {
+	if p == nil || p.b == nil || !p.isProbe {
+		return
+	}
+	if p.settled.CompareAndSwap(false, true) {
+		p.b.ReleaseProbe(p.key)
+	}
+}
+
 // KeyedBreaker is a bounded per-key circuit breaker with half-open probing.
 type KeyedBreaker[K comparable] struct {
 	mu    sync.Mutex
@@ -78,30 +120,47 @@ func NewKeyedBreaker[K comparable](cfg BreakerConfig) *KeyedBreaker[K] {
 	}
 }
 
-// Allow checks whether an attempt for key is allowed at time now.
-func (b *KeyedBreaker[K]) Allow(key K, now time.Time) bool {
+// Allow checks whether an attempt for key is allowed at time now, returning an
+// idempotent BreakerProbe that callers should settle with Success/Failure and
+// guard with "defer probe.Release()".
+func (b *KeyedBreaker[K]) Allow(key K, now time.Time) (*BreakerProbe[K], bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	ent := b.getOrCreateLocked(key)
 	switch ent.state {
 	case StateClosed:
-		return true
+		return &BreakerProbe[K]{b: b, key: key, isProbe: false}, true
 	case StateOpen:
 		if now.Sub(ent.openedAt) >= b.cfg.OpenDuration {
 			ent.state = StateHalfOpen
 			ent.halfOpenInFlight = 1
-			return true
+			return &BreakerProbe[K]{b: b, key: key, isProbe: true}, true
 		}
-		return false
+		return nil, false
 	case StateHalfOpen:
 		if ent.halfOpenInFlight < b.cfg.HalfOpenProbes {
 			ent.halfOpenInFlight++
-			return true
+			return &BreakerProbe[K]{b: b, key: key, isProbe: true}, true
 		}
-		return false
+		return nil, false
 	default:
-		return false
+		return nil, false
+	}
+}
+
+// ReleaseProbe returns a half-open probe slot without changing the circuit
+// state (allowing subsequent attempts to probe).
+func (b *KeyedBreaker[K]) ReleaseProbe(key K) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	ent, ok := b.items[key]
+	if !ok {
+		return
+	}
+	if ent.state == StateHalfOpen && ent.halfOpenInFlight > 0 {
+		ent.halfOpenInFlight--
 	}
 }
 

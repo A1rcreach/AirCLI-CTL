@@ -57,3 +57,27 @@ func TestTelegramHTMLAndJSONRetryAfter(t *testing.T) {
 		t.Fatalf("expected transient 429 with parameters.retry_after=42, got res=%+v err=%v", res429, err)
 	}
 }
+
+func TestTelegramErrorNeverLeaksBotTokenAndReusesClient(t *testing.T) {
+	t.Parallel()
+	botToken := "987654321:SUPER_SECRET_TELEGRAM_TOKEN"
+	sender := &Sender{
+		Guard:   netguard.New(netguard.Config{AllowLoopback: false}),
+		BaseURL: "https://127.0.0.1:1",
+	}
+	ch := dn.Channel{ID: "ch-tg", Kind: dn.ChannelTelegram, Config: dn.TelegramConfig{ChatID: "-100123"}}
+	sec, _ := json.Marshal(dn.TelegramSecret{BotToken: botToken})
+	msg := dn.DeliveryMessage{Signal: dn.SignalRecord{Severity: dn.Critical, Topic: "disk.full"}, TitleRendered: "disk full"}
+
+	_, err := sender.Send(context.Background(), ch, sec, msg)
+	if err == nil {
+		t.Fatal("expected SSRF/dial error")
+	}
+	if strings.Contains(err.Error(), botToken) || strings.Contains(err.Error(), "SUPER_SECRET_TELEGRAM_TOKEN") {
+		t.Fatalf("Telegram error leaked BotToken: %q", err.Error())
+	}
+	c1, c2 := sender.httpClient(), sender.httpClient()
+	if c1 != c2 {
+		t.Fatal("expected Telegram Sender to reuse a single *http.Client")
+	}
+}

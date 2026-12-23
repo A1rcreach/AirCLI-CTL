@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"sync"
 
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -24,6 +25,20 @@ import (
 type Sender struct {
 	Guard     *netguard.Guard
 	AllowHTTP bool
+
+	clientOnce sync.Once
+	client     *http.Client
+}
+
+func (s *Sender) httpClient() *http.Client {
+	s.clientOnce.Do(func() {
+		g := s.Guard
+		if g == nil {
+			g = netguard.New(netguard.Config{})
+		}
+		s.client = g.HTTPClient()
+	})
+	return s.client
 }
 
 // New constructs a production SSRF-guarded webhook sender (HTTPS only, public IPs only).
@@ -60,7 +75,7 @@ func (s *Sender) Send(ctx context.Context, ch dn.Channel, secret []byte, msg dn.
 	}
 	u, err := netguard.ValidateURL(cfg.URL, s.AllowHTTP)
 	if err != nil {
-		return port.SendResult{}, &dn.DeliveryError{Permanent: true, Err: err}
+		return port.SendResult{}, &dn.DeliveryError{Permanent: true, Err: netguard.StripURL(err)}
 	}
 
 	body, err := renderPayload(cfg, msg)
@@ -70,7 +85,7 @@ func (s *Sender) Send(ctx context.Context, ch dn.Channel, secret []byte, msg dn.
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, u.String(), bytes.NewReader(body))
 	if err != nil {
-		return port.SendResult{}, &dn.DeliveryError{Permanent: true, Err: err}
+		return port.SendResult{}, &dn.DeliveryError{Permanent: true, Err: netguard.StripURL(err)}
 	}
 	req.Header.Set("Content-Type", "application/json; charset=utf-8")
 	req.Header.Set("User-Agent", "AirCreach-Notify")
@@ -94,13 +109,9 @@ func (s *Sender) Send(ctx context.Context, ch dn.Channel, secret []byte, msg dn.
 		}
 	}
 
-	g := s.Guard
-	if g == nil {
-		g = netguard.New(netguard.Config{})
-	}
-	resp, err := g.HTTPClient().Do(req)
+	resp, err := s.httpClient().Do(req)
 	if err != nil {
-		return port.SendResult{}, &dn.DeliveryError{Err: err}
+		return port.SendResult{}, &dn.DeliveryError{Err: netguard.StripURL(err)}
 	}
 	defer resp.Body.Close()
 

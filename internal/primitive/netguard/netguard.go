@@ -43,6 +43,7 @@ var (
 // nonPublicPrefixes are reserved, shared, or special-purpose ranges beyond
 // stdlib's IsPrivate/IsLoopback/IsLinkLocal/IsMulticast/IsUnspecified checks.
 var nonPublicPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"),       // "This host on this network" (RFC 1122/6890)
 	netip.MustParsePrefix("100.64.0.0/10"),   // CGNAT (RFC 6598)
 	netip.MustParsePrefix("192.0.0.0/24"),    // IETF protocol assignments (RFC 6890)
 	netip.MustParsePrefix("192.0.2.0/24"),    // TEST-NET-1
@@ -53,7 +54,10 @@ var nonPublicPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("64:ff9b::/96"),    // NAT64 well-known prefix (RFC 6052)
 	netip.MustParsePrefix("64:ff9b:1::/48"),  // NAT64 local-use prefix (RFC 8215)
 	netip.MustParsePrefix("100::/64"),        // Discard-only (RFC 6666)
+	netip.MustParsePrefix("2001::/32"),       // Teredo (RFC 4380)
 	netip.MustParsePrefix("2001:db8::/32"),   // Documentation
+	netip.MustParsePrefix("fec0::/10"),       // Deprecated site-local (RFC 3879)
+	netip.MustParsePrefix("::ffff:0:0:0/96"), // IPv4-translated (RFC 2765)
 }
 
 var prefix6to4 = netip.MustParsePrefix("2002::/16")
@@ -150,7 +154,7 @@ func checkAddr(addr netip.Addr, allowLoopback bool) error {
 func ValidateURL(rawURL string, allowHTTP bool) (*url.URL, error) {
 	u, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", ErrBlockedHost, err)
+		return nil, fmt.Errorf("%w: %w", ErrBlockedHost, StripURL(err))
 	}
 	if u.User != nil {
 		return nil, fmt.Errorf("%w: userinfo in URL is not allowed", ErrBlockedHost)
@@ -242,7 +246,13 @@ func (g *Guard) DialTLSContext(ctx context.Context, network, address string) (ne
 	}
 	tlsCfg := g.tlsConfig(host)
 	conn := tls.Client(raw, tlsCfg)
-	if err := conn.HandshakeContext(ctx); err != nil {
+	hctx := ctx
+	var cancel context.CancelFunc
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline && g.cfg.TLSHandshakeTimeout > 0 {
+		hctx, cancel = context.WithTimeout(ctx, g.cfg.TLSHandshakeTimeout)
+		defer cancel()
+	}
+	if err := conn.HandshakeContext(hctx); err != nil {
 		_ = raw.Close()
 		return nil, err
 	}
@@ -297,4 +307,31 @@ func DrainBody(r io.Reader, limit int64) ([]byte, error) {
 		limit = DefaultDrainLimit
 	}
 	return io.ReadAll(io.LimitReader(r, limit))
+}
+
+// StripURL redacts sensitive URL components (path, query, fragment, userinfo)
+// from any *url.Error in err, preserving only "scheme://host" and the
+// underlying error so credentials in URL paths (e.g. Telegram bot tokens,
+// Slack incoming webhook paths) are never leaked to logs, DBs, or APIs.
+func StripURL(err error) error {
+	if err == nil {
+		return nil
+	}
+	var uerr *url.Error
+	if errors.As(err, &uerr) {
+		return &url.Error{
+			Op:  uerr.Op,
+			URL: redactURL(uerr.URL),
+			Err: StripURL(uerr.Err),
+		}
+	}
+	return err
+}
+
+func redactURL(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Scheme == "" || u.Host == "" {
+		return "<redacted>"
+	}
+	return u.Scheme + "://" + u.Host
 }

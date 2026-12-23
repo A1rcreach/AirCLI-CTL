@@ -100,6 +100,12 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 		}
 		cur.SpokeEpoch = p.SpokeEpoch
 
+		// 4b. Never accept incremental batches while a snapshot is still incomplete.
+		if cur.SnapshotInProgress && !p.IsSnapshot {
+			res.SnapshotRequired = true
+			return nil
+		}
+
 		maxStateSeq := cur.LastStateSeq
 		maxEventSeq := cur.LastEventSeq
 
@@ -179,6 +185,7 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 					}
 					_, _, err = tx.UpsertNotification(dn.Notification{
 						Draft: dn.Draft{
+							NodeID:    p.NodeID,
 							Topic:     it.Topic,
 							Severity:  sev,
 							Subject:   it.Subject,
@@ -197,17 +204,17 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 					_, _ = tx.ResolveNotifications(prefixedFP, now)
 				} else {
 					_, _ = tx.ResolveNotifications(prefixedFP, now)
-					if _, changed, err := tx.ResolveSignalByFingerprint(prefixedFP, now); err != nil {
+					if rec, changed, err := tx.ResolveSignalByFingerprint(prefixedFP, now); err != nil {
 						return err
 					} else if changed {
-						_, _ = tx.CancelUnsentGroupDeliveries(groupKey, "resolved before initial delivery", now)
-						_ = tx.CancelGroupEscalation(groupKey, now)
+						_, _ = tx.CancelUnsentSignalDeliveries(rec.ID, groupKey, "resolved before initial delivery", now)
 					}
 				}
 			} else {
 				// Firing state
 				_, status, err := tx.UpsertNotification(dn.Notification{
 					Draft: dn.Draft{
+						NodeID:    p.NodeID,
 						Topic:     it.Topic,
 						Severity:  sev,
 						Subject:   it.Subject,
@@ -301,6 +308,7 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 
 			_, status, err := tx.UpsertNotification(dn.Notification{
 				Draft: dn.Draft{
+					NodeID:   p.NodeID,
 					Topic:    ev.Topic,
 					Severity: sev,
 					Subject:  ev.Subject,
@@ -368,7 +376,7 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 		m.recordSpokeAbuse(ctx, p.NodeID, abuseCount)
 	}
 	if enqueuedOutbound && m.GroupWait <= 0 {
-		_ = m.ProcessDeliveries(ctx)
+		m.wakeWorker()
 	}
 	return res, nil
 }

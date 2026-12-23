@@ -184,9 +184,37 @@ func TestSMTP_RFC2047_CRLF_FailClosed_And_STARTTLS(t *testing.T) {
 	}
 
 	_, err = senderTLS.Send(context.Background(), chTLS, sec, dn.DeliveryMessage{
-		Signal: dn.SignalRecord{Severity: dn.Error, Topic: "svc.down"}, TitleRendered: "ok\r\nX-Injected: yes", Timestamp: 1_750_000_000,
+		Signal: dn.SignalRecord{Severity: dn.Error, Topic: "svc.down"}, TitleRendered: "ok\x00X-Injected: yes", Timestamp: 1_750_000_000,
 	})
 	if !errors.As(err, &derr) || !derr.Permanent {
-		t.Fatalf("expected permanent CRLF subject rejection, got %v", err)
+		t.Fatalf("expected permanent NUL subject rejection, got %v", err)
+	}
+}
+
+func TestSMTPSubjectFoldsNewlines(t *testing.T) {
+	t.Parallel()
+	portPlain, gotCh := startFakeSMTP(t, false, nil)
+	sender := &Sender{Guard: netguard.New(netguard.Config{AllowLoopback: true})}
+	ch := dn.Channel{
+		ID: "ch-smtp-nl", Kind: dn.ChannelSMTP,
+		Config: dn.SMTPConfig{
+			Host:    "127.0.0.1",
+			Port:    portPlain,
+			From:    "alerts@example.test",
+			To:      []string{"ops@example.test"},
+			TLSMode: dn.SMTPPlainLocalOnly,
+		},
+	}
+	_, err := sender.Send(context.Background(), ch, nil, dn.DeliveryMessage{
+		Signal:        dn.SignalRecord{Severity: dn.Warn, Topic: "svc.flap"},
+		TitleRendered: "line1\r\nBcc: evil@example.com\nline3",
+		Timestamp:     1_750_000_000,
+	})
+	if err != nil {
+		t.Fatalf("expected newlines in rendered subject to be folded, got err: %v", err)
+	}
+	raw := <-gotCh
+	if strings.Contains(raw, "\r\nBcc:") || strings.Contains(raw, "\nBcc:") {
+		t.Fatalf("SMTP header injection occurred: %q", raw)
 	}
 }

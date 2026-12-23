@@ -36,10 +36,10 @@ func TelegramHTML(s string) string {
 	return html.EscapeString(s)
 }
 
-// RejectCRLF rejects strings containing CR or LF (prevents email/HTTP header injection).
+// RejectCRLF rejects strings containing CR, LF, or NUL (prevents email/HTTP header injection).
 func RejectCRLF(s string) error {
-	if strings.ContainsAny(s, "\r\n") {
-		return errors.New("tmpl: header value contains CR or LF")
+	if strings.ContainsAny(s, "\r\n\x00") {
+		return errors.New("tmpl: header value contains CR, LF, or NUL")
 	}
 	return nil
 }

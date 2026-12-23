@@ -2539,6 +2539,7 @@ type NotifyIDsParams struct {
 // NotificationInfo is a notification as the caller sees it.
 type NotificationInfo struct {
 	ID        int64  `json:"id"`
+	NodeID    string `json:"node_id,omitempty"`
 	Topic     string `json:"topic"`
 	Severity  string `json:"severity"`
 	Subject   string `json:"subject"`

@@ -91,6 +91,7 @@ func (t Text) check(what string, required bool) error {
 
 // Draft is what producers hand in.
 type Draft struct {
+	NodeID    string
 	Topic     string
 	Severity  Severity
 	Subject   string

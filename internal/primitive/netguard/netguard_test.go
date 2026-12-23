@@ -8,8 +8,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 type stubResolver struct {
@@ -29,6 +31,8 @@ func (s *stubResolver) LookupNetIP(_ context.Context, _, host string) ([]netip.A
 func TestCheckAddr(t *testing.T) {
 	blocked := []string{
 		"0.0.0.0",
+		"0.1.2.3",       // RFC 1122/6890 0.0.0.0/8
+		"0.255.255.254", // RFC 1122/6890 0.0.0.0/8
 		"127.0.0.1",
 		"10.0.0.1",
 		"172.16.0.1",
@@ -54,6 +58,15 @@ func TestCheckAddr(t *testing.T) {
 		"64:ff9b:1::1",      // NAT64 local-use
 		"2002:0a00:0001::1", // 6to4 embedding 10.0.0.1
 		"2002:7f00:0001::1", // 6to4 embedding 127.0.0.1
+		"2002:0001:0203::1", // 6to4 embedding 0.1.2.3
+		"192.0.2.1",         // TEST-NET-1
+		"198.51.100.1",      // TEST-NET-2
+		"203.0.113.1",       // TEST-NET-3
+		"2001::1",           // Teredo (RFC 4380)
+		"2001:0000:4136:e378:8000:63bf:3fff:fdd2", // Teredo
+		"2001:db8::1",      // Documentation
+		"fec0::1",          // Deprecated site-local (RFC 3879)
+		"::ffff:0:1.2.3.4", // IPv4-translated (RFC 2765)
 	}
 	for _, raw := range blocked {
 		addr, err := netip.ParseAddr(raw)
@@ -171,5 +184,69 @@ func TestValidateURL(t *testing.T) {
 	}
 	if u, err := ValidateURL("http://127.0.0.1:8080/hook", true); err != nil || !strings.HasPrefix(u.String(), "http://") {
 		t.Fatalf("allowHTTP failed: u=%v err=%v", u, err)
+	}
+}
+
+func TestStripURLRedactsSensitivePathAndQuery(t *testing.T) {
+	raw := &url.Error{
+		Op:  "Post",
+		URL: "https://api.telegram.org/bot123456:SUPER_SECRET_TOKEN/sendMessage?chat_id=99",
+		Err: errors.New("dial tcp: connection refused"),
+	}
+	clean := StripURL(raw)
+	if clean == nil {
+		t.Fatal("expected non-nil error")
+	}
+	msg := clean.Error()
+	if strings.Contains(msg, "SUPER_SECRET_TOKEN") || strings.Contains(msg, "sendMessage") || strings.Contains(msg, "chat_id") {
+		t.Fatalf("StripURL leaked secret URL components: %q", msg)
+	}
+	if !strings.Contains(msg, "https://api.telegram.org") || !strings.Contains(msg, "connection refused") {
+		t.Fatalf("StripURL dropped scheme/host or cause: %q", msg)
+	}
+
+	// ValidateURL parse error must also not leak raw URL.
+	_, err := ValidateURL("https://hooks.slack.com/services/T00/B00/SECRET\x7f", false)
+	if err == nil {
+		t.Fatal("expected ValidateURL error for control char")
+	}
+	if strings.Contains(err.Error(), "SECRET") {
+		t.Fatalf("ValidateURL leaked secret: %q", err.Error())
+	}
+}
+
+func TestDialTLSContextAppliesHandshakeTimeoutWhenNoDeadline(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer ln.Close()
+	// Accept and stall without speaking TLS.
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		if c, err := ln.Accept(); err == nil {
+			accepted <- c
+		}
+	}()
+	defer func() {
+		select {
+		case c := <-accepted:
+			_ = c.Close()
+		default:
+		}
+	}()
+
+	g := New(Config{
+		AllowLoopback:       true,
+		TLSHandshakeTimeout: 80 * time.Millisecond,
+	})
+	start := time.Now()
+	_, err = g.DialTLSContext(context.Background(), "tcp", ln.Addr().String())
+	elapsed := time.Since(start)
+	if err == nil {
+		t.Fatal("expected TLS handshake timeout error")
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("DialTLSContext took %v, expected ~80ms timeout", elapsed)
 	}
 }

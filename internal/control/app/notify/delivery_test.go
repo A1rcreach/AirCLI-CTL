@@ -218,7 +218,7 @@ func (s *memStore) GetSignal(id string) (dn.SignalRecord, bool, error) {
 func (s *memStore) CountActiveSignals(nodeID string) (int64, int64, error) {
 	var nodeC, globC int64
 	for _, sig := range s.signals {
-		if sig.State == dn.StateFiring {
+		if sig.State == dn.StateFiring && sig.Fingerprint != "" {
 			globC++
 			if nodeID != "" && sig.NodeID == nodeID {
 				nodeC++
@@ -235,13 +235,15 @@ func (s *memStore) MarkGroupSent(groupKey string, now int64) error {
 	s.groups[groupKey] = now
 	return nil
 }
-func (s *memStore) CancelUnsentGroupDeliveries(groupKey, reason string, now int64) (int64, error) {
-	if s.groups[groupKey] > 0 {
-		return 0, nil
-	}
+func (s *memStore) PruneSignals(int64) (int64, error)                       { return 0, nil }
+func (s *memStore) ForwardPendingCounts(int64, int64) (int64, int64, error) { return 0, 0, nil }
+func (s *memStore) FirstFiringSignalInGroup(string) (dn.SignalRecord, bool, error) {
+	return dn.SignalRecord{}, false, nil
+}
+func (s *memStore) CancelUnsentSignalDeliveries(signalID, defaultGroupKey, reason string, now int64) (int64, error) {
 	var n int64
 	for id, d := range s.deliveries {
-		if d.GroupKey == groupKey && (d.State == dn.DeliveryQueued || d.State == dn.DeliveryFailed) {
+		if d.SignalID == signalID && (d.State == dn.DeliveryQueued || d.State == dn.DeliveryFailed) {
 			d.State = dn.DeliveryCancelled
 			d.LastError = reason
 			d.UpdatedAt = now
@@ -453,6 +455,9 @@ func TestDeliveryDisabledChannelCancelsAndDeadLetterAntiLoop(t *testing.T) {
 		t.Fatalf("Emit: %v", err)
 	}
 
+	if err := m.ProcessDeliveries(context.Background()); err != nil {
+		t.Fatalf("ProcessDeliveries: %v", err)
+	}
 	if snd.calls != 1 {
 		t.Fatalf("expected exactly 1 delivery attempt (anti-loop prevents 2nd), got %d", snd.calls)
 	}

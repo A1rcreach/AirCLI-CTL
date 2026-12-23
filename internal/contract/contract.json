@@ -17505,6 +17505,13 @@
     "optional": false
    },
    {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
     "name": "topic",
     "type": {
      "kind": "string"

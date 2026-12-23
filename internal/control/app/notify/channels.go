@@ -163,6 +163,9 @@ func (m *Module) channelCreate(c *module.Call) (any, error) {
 		if err != nil {
 			return nil, fault.New(fault.Invalid, "%s", err.Error())
 		}
+		if err := cfg.Validate(); err != nil {
+			return nil, fault.New(fault.Invalid, "%s", err.Error())
+		}
 	} else {
 		switch kind {
 		case dn.ChannelWebhook:
@@ -285,6 +288,9 @@ func (m *Module) channelUpdate(c *module.Call) (any, error) {
 	if len(p.Config) > 0 {
 		newCfg, err := dn.ParseChannelConfig(cur.Kind, string(p.Config))
 		if err != nil {
+			return nil, fault.New(fault.Invalid, "%s", err.Error())
+		}
+		if err := newCfg.Validate(); err != nil {
 			return nil, fault.New(fault.Invalid, "%s", err.Error())
 		}
 		cur.Config = newCfg

@@ -275,6 +275,7 @@ CREATE TABLE access_template(role TEXT PRIMARY KEY CHECK(role='member'), digest 
   decided_by TEXT NOT NULL DEFAULT '', decided_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE notifications(
   id INTEGER PRIMARY KEY,
+  node_id TEXT NOT NULL DEFAULT '',
   topic TEXT NOT NULL,
   severity TEXT NOT NULL CHECK(severity IN ('info','warning','error','critical')),
   subject TEXT NOT NULL,
@@ -355,6 +356,7 @@ CREATE TABLE notify_deliveries(
   updated_at INTEGER NOT NULL);
 CREATE INDEX notify_deliveries_due ON notify_deliveries(state, next_attempt_at);
 CREATE INDEX notify_deliveries_group ON notify_deliveries(group_key, state);
+CREATE INDEX notify_deliveries_created ON notify_deliveries(created_at DESC, id DESC);
 CREATE TABLE notify_delivery_attempts(
   id TEXT PRIMARY KEY,
   delivery_id TEXT NOT NULL REFERENCES notify_deliveries(id) ON DELETE CASCADE,
@@ -403,7 +405,8 @@ CREATE TABLE notify_forward_meta(
   overflow_top_fp_json TEXT NOT NULL DEFAULT '{}',
   overflow_last_at INTEGER NOT NULL DEFAULT 0,
   overflow_active INTEGER NOT NULL DEFAULT 0,
-  overflow_seq INTEGER NOT NULL DEFAULT 0);
+  overflow_seq INTEGER NOT NULL DEFAULT 0,
+  overflow_resolve_seq INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE notify_routes(
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,

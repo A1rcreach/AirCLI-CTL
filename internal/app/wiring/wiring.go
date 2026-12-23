@@ -98,6 +98,10 @@ type Deps struct {
 	// PlacementRoot and PlacementUser configure system.cert.place (""
 	// root: not configured).
 	PlacementRoot, PlacementUser string
+	// Metrics and ProcessTop run inside the host agent so the control plane
+	// never touches /proc, sysfs, D-Bus, docker.sock, or smartctl directly.
+	Metrics    spi.HostMetricsSampler
+	ProcessTop spi.HostProcessTop
 }
 
 // App is the composed application.
@@ -165,7 +169,7 @@ func Build(d Deps) (*App, error) {
 		{observe.Contract, func(r *registry) any {
 			return &observe.Module{Env: env(observe.Contract, r), Root: d.Layout.Root, Registry: need[observe.Registry](r, "service.registry"), Backends: d.Backends, Units: d.Units,
 				Procs: d.Procs, Directory: d.Accounts, Sudo: d.Accounts, Dropped: d.Dropped, Files: d.Files, Creds: d.Creds,
-				Roots: need[port.RootCatalog](r, "layout.roots"), Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
+				Roots: need[port.RootCatalog](r, "layout.roots"), Metrics: d.Metrics, ProcessTop: d.ProcessTop, Host: observe.Host{Root: d.Layout.Root, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, CredExec: d.CredExec,
 					ServiceBackups: d.Layout.ServiceBackups(), Keys: d.Layout.Keys(), ServiceSecrets: d.Layout.ServiceSecrets(), Units: map[string]string{"control": d.ControlUnit},
 					PlacementRoot: d.PlacementRoot}}
 		}},

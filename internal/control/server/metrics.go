@@ -1,16 +1,12 @@
 package server
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"sort"
-	"sync"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 )
 
 // MetricsSource provides live Sentinel node telemetry snapshots for OpenMetrics /metrics.
@@ -115,19 +111,13 @@ func NewMetricsHandler(src MetricsSource) http.Handler {
 }
 
 // telemetryStreamRoute serves GET /api/nodes/telemetry/stream through the
-// control-plane dispatcher (OpNodeTelemetryStream), enforcing air-kit/go/authz
-// authorization, per-node scoping, FieldSet cropping, and live revocation.
+// control-plane dispatcher (OpNodeTelemetryStream) via the shared serveSSE engine.
 func (s *Server) telemetryStreamRoute(w http.ResponseWriter, r *http.Request) bool {
 	if r.URL.Path != "/api/nodes/telemetry/stream" {
 		return false
 	}
 	if r.Method != http.MethodGet {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return true
-	}
-	token, via := credential(r)
-	caller, ok := s.caller(w, r)
-	if !ok {
 		return true
 	}
 	nodeID := r.URL.Query().Get("node")
@@ -139,87 +129,11 @@ func (s *Server) telemetryStreamRoute(w http.ResponseWriter, r *http.Request) bo
 		Contract: r.URL.Query().Get("contract"),
 		NodeID:   nodeID,
 	}
-
-	ctx, cancel := context.WithCancel(r.Context())
-	rc := http.NewResponseController(w)
-	var mu sync.Mutex
-	open := false
-	write := func(b []byte) bool {
-		mu.Lock()
-		defer mu.Unlock()
-		if _, err := w.Write(b); err != nil {
-			return false
+	s.serveSSE(w, r, req, func(raw json.RawMessage) ([]byte, bool) {
+		if len(raw) == 0 || string(raw) == "null" {
+			return []byte(": open\n\n"), true
 		}
-		return rc.Flush() == nil
-	}
-
-	var wg sync.WaitGroup
-	defer wg.Wait()
-	defer cancel()
-	every := s.KeepAlive
-	if every <= 0 {
-		every = DefaultKeepAlive
-	}
-	wg.Add(1)
-	go func() {
-		defer wg.Done()
-		t := time.NewTicker(every)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-t.C:
-				if _, err := s.Bearer(ctx, token, did.CTLService, via); err != nil {
-					cancel()
-					return
-				}
-				mu.Lock()
-				started := open
-				mu.Unlock()
-				if started && !write([]byte(": keep-alive\n\n")) {
-					cancel()
-					return
-				}
-			}
-		}
-	}()
-
-	var refused *api.Error
-	var rid string
-	s.Dispatch(ctx, caller, s.NewID(), req, func(resp api.Response) bool {
-		if resp.Error != nil {
-			mu.Lock()
-			if !open {
-				refused, rid = resp.Error, resp.RequestID
-			}
-			mu.Unlock()
-			return false
-		}
-		mu.Lock()
-		if !open {
-			_ = rc.SetWriteDeadline(time.Time{})
-			h := w.Header()
-			h.Set("Content-Type", "text/event-stream")
-			h.Set("X-Accel-Buffering", "no")
-			w.WriteHeader(http.StatusOK)
-			open = true
-		}
-		mu.Unlock()
-		if len(resp.Result) == 0 || string(resp.Result) == "null" {
-			return write([]byte(": open\n\n"))
-		}
-		return write([]byte(fmt.Sprintf("event: telemetry\ndata: %s\n\n", resp.Result)))
+		return []byte(fmt.Sprintf("event: telemetry\ndata: %s\n\n", raw)), true
 	})
-	cancel()
-	wg.Wait()
-	if refused != nil {
-		var err error = refused
-		if rid != "" {
-			err = fmt.Errorf("%w (request %s)", refused, rid)
-		}
-		status, code, msg, id := mapError(err)
-		s.fail(w, r, status, code, msg, id)
-	}
 	return true
 }

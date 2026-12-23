@@ -10,7 +10,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is the module's persistence view.
@@ -53,7 +52,7 @@ type Module struct {
 	// SyncSSOKeys stores Hub ticket-verification keys locally on a Spoke.
 	SyncSSOKeys func(ctx context.Context, keys []port.SSOVerifyKey) error
 	// Target loads the authorization metadata and facts of an operation on this node.
-	Target func(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (schema.ActionMeta, module.Resource, error)
+	Target func(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (api.OpMeta, module.Resource, error)
 
 	tunnelInit sync.Once
 	startOnce  sync.Once
@@ -159,8 +158,8 @@ func (m *Module) Ops() []module.OpDef {
 	resID := module.Named(module.Node, func(p *api.NodeRestoreShowParams) string { return p.ID })
 	resCancel := module.Named(module.Node, func(p *api.NodeRestoreCancelParams) string { return p.ID })
 	kind := module.Kind(module.Node)
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
-	internal := schema.ActionMeta{Mode: schema.ModeInternal}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
+	internal := api.OpMeta{Mode: api.ModeInternal}
 	return []module.OpDef{
 		{Op: api.OpNodeHubStatus, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.hubStatus},
 		{Op: api.OpNodeHubEnable, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.hubEnable},

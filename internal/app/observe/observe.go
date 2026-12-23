@@ -90,10 +90,13 @@ type Module struct {
 	Creds     spi.Creds
 	Host      Host
 	// Roots are the service roots (state.roots answers them).
-	Roots port.RootCatalog
+	Roots      port.RootCatalog
+	Metrics    spi.HostMetricsSampler
+	ProcessTop spi.HostProcessTop
 
 	mu       sync.Mutex
 	runtimes map[string]api.RuntimeStatus // the last probe (nil before the first)
+	fanout   metricsFanout
 }
 
 func (m *Module) Ops() []module.OpDef {
@@ -110,6 +113,8 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateExt, Meta: link, Effect: r, Resource: sys, Handler: m.ext},
 		{Op: api.OpSessionExec, Meta: link, Effect: r, Resource: sys, Handler: m.exec},
 		{Op: api.OpStateHost, Meta: link, Effect: r, Resource: sys, Handler: m.host},
+		{Op: api.OpStateHostTelemetry, Meta: link, Effect: r, Resource: sys, Handler: m.hostTelemetry},
+		{Op: api.OpStateHostTop, Meta: link, Effect: r, Resource: sys, Handler: m.hostTop},
 		{Op: api.OpStateRoots, Meta: link, Effect: r, Resource: sys, Handler: m.roots},
 		{Op: api.OpStateRuntimes, Meta: link, Effect: r, Resource: sys, Handler: m.runtimesNow},
 		{Op: api.OpStateDockerInventory, Meta: link, Effect: r, Resource: sys, Handler: m.dockerInventory},

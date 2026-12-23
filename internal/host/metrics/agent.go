@@ -1,7 +1,7 @@
 // Package sentinel implements the Sentinel host-side telemetry agent,
 // collecting Static, Fast (P0), and Slow (P1) frames using monotonic clocks
 // and explicit presence semantics (missing/unbaselined readings stay nil).
-package sentinel
+package metrics
 
 import (
 	"context"
@@ -45,7 +45,7 @@ type Agent struct {
 	Clock        clock.Clock
 	SlowInterval time.Duration
 	CapInterval  time.Duration
-	Probes       spi.SentinelProber
+	Probes       spi.HostCapabilityProber
 	Readers      Readers
 
 	seq atomic.Uint64
@@ -180,12 +180,12 @@ func f64p(v float64) *float64 { return &v }
 func u64p(v uint64) *uint64   { return &v }
 func i64p(v int64) *int64     { return &v }
 
-func (a *Agent) wrap(kind spi.SentinelFrameKind, payload any) (spi.SentinelEnvelope, error) {
+func (a *Agent) wrap(kind spi.HostFrameKind, payload any) (spi.HostMetricsFrame, error) {
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return spi.SentinelEnvelope{}, err
+		return spi.HostMetricsFrame{}, err
 	}
-	return spi.SentinelEnvelope{
+	return spi.HostMetricsFrame{
 		Kind: kind,
 		Seq:  a.seq.Add(1),
 		TS:   a.nowUnix(),
@@ -194,9 +194,9 @@ func (a *Agent) wrap(kind spi.SentinelFrameKind, payload any) (spi.SentinelEnvel
 }
 
 // SampleStatic collects a Static Spec envelope.
-func (a *Agent) SampleStatic() (spi.SentinelEnvelope, error) {
+func (a *Agent) SampleStatic() (spi.HostMetricsFrame, error) {
 	s := a.readStaticSpec()
-	return a.wrap(spi.SentinelFrameStatic, spi.SentinelStatic{
+	return a.wrap(spi.HostFrameStatic, spi.HostStaticMetrics{
 		CPUModel:      s.CPUModel,
 		LogicalCores:  s.LogicalCores,
 		PhysicalCores: s.PhysicalCores,
@@ -209,9 +209,9 @@ func (a *Agent) SampleStatic() (spi.SentinelEnvelope, error) {
 
 // SampleFast collects one P0 Fast Tick envelope.
 // On the very first call (no baseline), rate/delta fields (CPU%, net bps) remain nil.
-func (a *Agent) SampleFast() (spi.SentinelEnvelope, error) {
+func (a *Agent) SampleFast() (spi.HostMetricsFrame, error) {
 	mono := a.nowMono()
-	var out spi.SentinelFast
+	var out spi.HostFastMetrics
 
 	cpuTicks, cpuErr := a.readCPU()
 	if load, err := a.readLoad(); err == nil {
@@ -296,21 +296,21 @@ func (a *Agent) SampleFast() (spi.SentinelEnvelope, error) {
 	a.haveFast = true
 	a.fastMu.Unlock()
 
-	return a.wrap(spi.SentinelFrameFast, out)
+	return a.wrap(spi.HostFrameFast, out)
 }
 
 // SampleSlow collects one P1 Slow Tick envelope.
-func (a *Agent) SampleSlow() (spi.SentinelEnvelope, error) {
+func (a *Agent) SampleSlow() (spi.HostMetricsFrame, error) {
 	mono := a.nowMono()
-	var out spi.SentinelSlow
+	var out spi.HostSlowMetrics
 
 	if mounts, err := a.readMounts(); err == nil && len(mounts) > 0 {
-		out.Mounts = make([]spi.SentinelMount, 0, len(mounts))
+		out.Mounts = make([]spi.HostMountMetric, 0, len(mounts))
 		var fullest *procfs.HostMount
 		fullestPct := -1.0
 		for i := range mounts {
 			m := &mounts[i]
-			out.Mounts = append(out.Mounts, spi.SentinelMount{
+			out.Mounts = append(out.Mounts, spi.HostMountMetric{
 				Mount:        m.Mount,
 				FS:           m.FSType,
 				UsedBytes:    m.UsedBytes,
@@ -343,10 +343,10 @@ func (a *Agent) SampleSlow() (spi.SentinelEnvelope, error) {
 	}
 	if netErr == nil {
 		nextNICs := make(map[string]procfs.HostNetDev, len(devs))
-		out.NICs = make([]spi.SentinelNIC, 0, len(devs))
+		out.NICs = make([]spi.HostNICMetric, 0, len(devs))
 		for _, d := range devs {
 			nextNICs[d.Name] = d
-			nic := spi.SentinelNIC{
+			nic := spi.HostNICMetric{
 				Name:   d.Name,
 				RxErrs: d.RxErrs,
 				TxErrs: d.TxErrs,
@@ -437,20 +437,20 @@ func (a *Agent) SampleSlow() (spi.SentinelEnvelope, error) {
 	}
 	out.ClockSynced = a.readClockSynced()
 
-	return a.wrap(spi.SentinelFrameSlow, out)
+	return a.wrap(spi.HostFrameSlow, out)
 }
 
 // SampleCapabilities collects one P2 capability-driven envelope.
-func (a *Agent) SampleCapabilities(ctx context.Context) (spi.SentinelEnvelope, error) {
+func (a *Agent) SampleCapabilities(ctx context.Context) (spi.HostMetricsFrame, error) {
 	if a.Probes == nil {
-		return spi.SentinelEnvelope{}, nil
+		return spi.HostMetricsFrame{}, nil
 	}
 	caps := a.Probes.Collect(ctx)
-	return a.wrap(spi.SentinelFrameCap, caps)
+	return a.wrap(spi.HostFrameCap, caps)
 }
 
 // Run drives multi-rate Sentinel collection until ctx is cancelled.
-func (a *Agent) Run(ctx context.Context, fastInterval time.Duration, sink spi.SentinelSink) error {
+func (a *Agent) Run(ctx context.Context, fastInterval time.Duration, sink spi.HostMetricsSink) error {
 	if sink == nil {
 		return nil
 	}
@@ -508,4 +508,28 @@ func (a *Agent) Run(ctx context.Context, fastInterval time.Duration, sink spi.Se
 			}
 		}
 	}
+}
+
+// SampleTop implements spi.HostProcessTop using /proc (without reading cmdline
+// or environ). Running inside the host agent ensures visibility under hidepid.
+func (a *Agent) SampleTop(ctx context.Context, limit int) (byCPU, byMem []spi.HostProcessTopEntry, err error) {
+	cpuList, memList, err := procfs.SampleTopProcesses(ctx, limit, 200*time.Millisecond)
+	if err != nil {
+		return nil, nil, err
+	}
+	conv := func(in []procfs.ProcessTopEntry) []spi.HostProcessTopEntry {
+		out := make([]spi.HostProcessTopEntry, 0, len(in))
+		for _, p := range in {
+			out = append(out, spi.HostProcessTopEntry{
+				PID:      p.PID,
+				Comm:     p.Comm,
+				State:    p.State,
+				CPUPct:   p.CPUPct,
+				RSSBytes: p.RSSBytes,
+				UnitName: p.UnitName,
+			})
+		}
+		return out
+	}
+	return conv(cpuList), conv(memList), nil
 }

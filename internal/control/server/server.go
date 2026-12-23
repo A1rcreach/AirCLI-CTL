@@ -7,7 +7,6 @@ import (
 	"io"
 	"io/fs"
 	"mime"
-	"net"
 	"net/http"
 	"regexp"
 	"slices"
@@ -49,13 +48,6 @@ var requestIDRe = regexp.MustCompile(`\(request ([A-Za-z0-9-]+)\)$`)
 // caller on a channel (identity.Module.Bearer).
 type Bearer func(ctx context.Context, token, delegate, via string) (module.Caller, error)
 
-// SessionRouter routes interactive session streams (StreamSession 0x04)
-// to remote Spokes.
-type SessionRouter interface {
-	IsLocal(nodeID string) bool
-	OpenSession(ctx context.Context, nodeID string, req api.Request) (net.Conn, error)
-}
-
 // Server is the control service's HTTP handler: it resolves the session
 // cookie or Bearer token to an account and hands each operation to the
 // control plane's dispatcher, which authorizes it and runs it or forwards
@@ -71,14 +63,10 @@ type Server struct {
 	// OpenWait bounds the wait for a session channel's request
 	// (SessionOpenWait when 0).
 	OpenWait time.Duration
-	// Revision is the current authorization revision (authz.Policy.Revision).
+	// Revision is the current authorization revision (authz.PDP.Revision).
 	Revision func(ctx context.Context) (int64, error)
 	// SSO handles isolated business-plane SSO and gateway forward-auth.
 	SSO SSOService
-	// Metrics exposes Prometheus metrics for node telemetry.
-	Metrics MetricsSource
-	// NodeRouter forwards interactive sessions to remote Spokes.
-	NodeRouter SessionRouter
 	// Challenge answers an ACME HTTP-01 token of an order in progress
 	// (control/app/cert.Challenges.Answer); nil answers none.
 	Challenge func(token string) (string, bool)

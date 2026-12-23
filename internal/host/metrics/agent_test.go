@@ -1,4 +1,4 @@
-package sentinel
+package metrics
 
 import (
 	"encoding/json"
@@ -71,7 +71,7 @@ func TestAgentFirstSampleHasNilRatesAndSecondComputesBreakdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var f1 spi.SentinelFast
+	var f1 spi.HostFastMetrics
 	if err := json.Unmarshal(e1.Data, &f1); err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestAgentFirstSampleHasNilRatesAndSecondComputesBreakdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var f2 spi.SentinelFast
+	var f2 spi.HostFastMetrics
 	if err := json.Unmarshal(e2.Data, &f2); err != nil {
 		t.Fatal(err)
 	}
@@ -105,7 +105,7 @@ func TestAgentFirstSampleHasNilRatesAndSecondComputesBreakdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var s1 spi.SentinelSlow
+	var s1 spi.HostSlowMetrics
 	if err := json.Unmarshal(s1Env.Data, &s1); err != nil {
 		t.Fatal(err)
 	}
@@ -122,7 +122,7 @@ func TestAgentFirstSampleHasNilRatesAndSecondComputesBreakdown(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var s2 spi.SentinelSlow
+	var s2 spi.HostSlowMetrics
 	if err := json.Unmarshal(s2Env.Data, &s2); err != nil {
 		t.Fatal(err)
 	}
@@ -151,7 +151,7 @@ func TestAgentMissingReadersStayNil(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var f spi.SentinelFast
+	var f spi.HostFastMetrics
 	if err := json.Unmarshal(e.Data, &f); err != nil {
 		t.Fatal(err)
 	}

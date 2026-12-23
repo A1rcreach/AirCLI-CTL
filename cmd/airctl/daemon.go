@@ -33,6 +33,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/fswatch"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/journald"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/kube"
+	hostmetrics "github.com/A1rcreach/AirCLI-CTL/internal/host/metrics"
+	metricsprobes "github.com/A1rcreach/AirCLI-CTL/internal/host/metrics/probes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/packages"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/passwd"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/proc"
@@ -115,6 +117,12 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		&kube.Backend{Kubeconfig: cfg.Runtimes.Kube.Kubeconfig, Namespaces: cfg.Runtimes.Kube.Namespaces, AllowRemote: cfg.Runtimes.Kube.AllowRemote, Clock: clk},
 	)
 	creds := &creds.SystemdCreds{Binary: "/usr/bin/systemd-creds"}
+	metricsSampler := hostmetrics.NewAgent(clk)
+	metricsSampler.Probes = &metricsprobes.Collector{
+		Clock:        clk,
+		Units:        units,
+		DockerSocket: cfg.Runtimes.Docker.Socket,
+	}
 	deps := wiring.Deps{
 		Layout: l, OpsUser: cfg.OpsUser, OpsGroup: cfg.OpsGroup, PrivilegedServices: cfg.PrivilegedServices, Clock: clk, IDs: gen, Log: log,
 		Store: db, Files: fs, Units: units, Backends: backends, UnitFiles: unitFiles,
@@ -134,6 +142,7 @@ func wire(cfg install.Config, log *slog.Logger) (*app, error) {
 		AgentSocket: cfg.Units.AgentSocket, GatewayHTTPSocket: cfg.Units.GatewayHTTP, GatewayHTTPSSocket: cfg.Units.GatewayHTTPS,
 		CredExec: layout.BinLink,
 		CTLUID:   ctlUID, CTLUser: ctlUser, AgentSettings: daemonSettings(cfg),
+		Metrics: metricsSampler, ProcessTop: metricsSampler,
 	}
 	// the watch lives as long as the process
 	ca, err := openCA(context.Background(), cfg, fs, creds, l, gen)

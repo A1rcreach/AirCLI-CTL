@@ -6,28 +6,28 @@ import (
 	"time"
 )
 
-// SentinelFrameKind identifies the payload type carried by a SentinelEnvelope.
-type SentinelFrameKind string
+// HostFrameKind identifies the payload type carried by a HostMetricsFrame.
+type HostFrameKind string
 
 const (
-	SentinelFrameStatic SentinelFrameKind = "static"
-	SentinelFrameFast   SentinelFrameKind = "fast"
-	SentinelFrameSlow   SentinelFrameKind = "slow"
-	SentinelFrameCap    SentinelFrameKind = "cap"
+	HostFrameStatic HostFrameKind = "static"
+	HostFrameFast   HostFrameKind = "fast"
+	HostFrameSlow   HostFrameKind = "slow"
+	HostFrameCap    HostFrameKind = "cap"
 )
 
-// SentinelEnvelope is the unified telemetry frame emitted by Sentinel agents
-// on both local (in-process) and remote (Spoke tunnel) lanes.
-type SentinelEnvelope struct {
-	NodeID string            `json:"node_id,omitempty"`
-	Kind   SentinelFrameKind `json:"kind"`
-	Seq    uint64            `json:"seq"`
-	TS     int64             `json:"ts"`
-	Data   json.RawMessage   `json:"data"`
+// HostMetricsFrame is the neutral machine-side telemetry frame emitted by the
+// host agent metrics sampler.
+type HostMetricsFrame struct {
+	NodeID string          `json:"node_id,omitempty"`
+	Kind   HostFrameKind   `json:"kind"`
+	Seq    uint64          `json:"seq"`
+	TS     int64           `json:"ts"`
+	Data   json.RawMessage `json:"data"`
 }
 
-// SentinelStatic holds slowly-changing host hardware and OS specifications.
-type SentinelStatic struct {
+// HostStaticMetrics holds slowly-changing host hardware and OS specifications.
+type HostStaticMetrics struct {
 	CPUModel      string `json:"cpu_model,omitempty"`
 	LogicalCores  int    `json:"logical_cores,omitempty"`
 	PhysicalCores int    `json:"physical_cores,omitempty"`
@@ -37,9 +37,9 @@ type SentinelStatic struct {
 	BootTimeUnix  int64  `json:"boot_time_unix,omitempty"`
 }
 
-// SentinelFast holds high-frequency (P0, default 2s) scalar host metrics.
+// HostFastMetrics holds high-frequency (default 2s) scalar host metrics.
 // Pointer fields distinguish missing/unbaselined readings (nil) from zero.
-type SentinelFast struct {
+type HostFastMetrics struct {
 	CPUPercent        *float64 `json:"cpu_percent,omitempty"`
 	CPUUserPct        *float64 `json:"cpu_user_pct,omitempty"`
 	CPUSystemPct      *float64 `json:"cpu_system_pct,omitempty"`
@@ -63,8 +63,8 @@ type SentinelFast struct {
 	UptimeSec         *int64   `json:"uptime_sec,omitempty"`
 }
 
-// SentinelMount holds capacity and inode metrics for one local mountpoint.
-type SentinelMount struct {
+// HostMountMetric holds capacity and inode metrics for one local mountpoint.
+type HostMountMetric struct {
 	Mount        string   `json:"mount"`
 	FS           string   `json:"fs"`
 	UsedBytes    uint64   `json:"used_bytes"`
@@ -72,8 +72,8 @@ type SentinelMount struct {
 	InodeUsedPct *float64 `json:"inode_used_pct,omitempty"`
 }
 
-// SentinelNIC holds per-interface throughput and error counters.
-type SentinelNIC struct {
+// HostNICMetric holds per-interface throughput and error counters.
+type HostNICMetric struct {
 	Name   string   `json:"name"`
 	RxBps  *float64 `json:"rx_bps,omitempty"`
 	TxBps  *float64 `json:"tx_bps,omitempty"`
@@ -83,33 +83,33 @@ type SentinelNIC struct {
 	TxDrop uint64   `json:"tx_drop"`
 }
 
-// SentinelSlow holds medium-frequency (P1, default 15s) operational metrics.
-type SentinelSlow struct {
-	DiskUsedBytes    *uint64         `json:"disk_used_bytes,omitempty"`
-	DiskTotalBytes   *uint64         `json:"disk_total_bytes,omitempty"`
-	DiskMount        string          `json:"disk_mount,omitempty"`
-	DiskInodeUsedPct *float64        `json:"disk_inode_used_pct,omitempty"`
-	Mounts           []SentinelMount `json:"mounts,omitempty"`
-	DiskReadBps      *float64        `json:"disk_read_bps,omitempty"`
-	DiskWriteBps     *float64        `json:"disk_write_bps,omitempty"`
-	DiskReadIOPS     *float64        `json:"disk_read_iops,omitempty"`
-	DiskWriteIOPS    *float64        `json:"disk_write_iops,omitempty"`
-	DiskIOUtilPct    *float64        `json:"disk_io_util_pct,omitempty"`
-	NICs             []SentinelNIC   `json:"nics,omitempty"`
-	TCPConn          *uint64         `json:"tcp_conn,omitempty"`
-	UDPConn          *uint64         `json:"udp_conn,omitempty"`
-	TCPEstablished   *uint64         `json:"tcp_established,omitempty"`
-	FDUsed           *uint64         `json:"fd_used,omitempty"`
-	FDMax            *uint64         `json:"fd_max,omitempty"`
-	ProcessCount     *uint64         `json:"process_count,omitempty"`
-	ThreadCount      *uint64         `json:"thread_count,omitempty"`
-	PSICPUSome       *float64        `json:"psi_cpu_some,omitempty"`
-	PSIMemSome       *float64        `json:"psi_mem_some,omitempty"`
-	PSIIOSome        *float64        `json:"psi_io_some,omitempty"`
-	ClockSynced      *bool           `json:"clock_synced,omitempty"`
+// HostSlowMetrics holds medium-frequency (default 15s) operational metrics.
+type HostSlowMetrics struct {
+	DiskUsedBytes    *uint64           `json:"disk_used_bytes,omitempty"`
+	DiskTotalBytes   *uint64           `json:"disk_total_bytes,omitempty"`
+	DiskMount        string            `json:"disk_mount,omitempty"`
+	DiskInodeUsedPct *float64          `json:"disk_inode_used_pct,omitempty"`
+	Mounts           []HostMountMetric `json:"mounts,omitempty"`
+	DiskReadBps      *float64          `json:"disk_read_bps,omitempty"`
+	DiskWriteBps     *float64          `json:"disk_write_bps,omitempty"`
+	DiskReadIOPS     *float64          `json:"disk_read_iops,omitempty"`
+	DiskWriteIOPS    *float64          `json:"disk_write_iops,omitempty"`
+	DiskIOUtilPct    *float64          `json:"disk_io_util_pct,omitempty"`
+	NICs             []HostNICMetric   `json:"nics,omitempty"`
+	TCPConn          *uint64           `json:"tcp_conn,omitempty"`
+	UDPConn          *uint64           `json:"udp_conn,omitempty"`
+	TCPEstablished   *uint64           `json:"tcp_established,omitempty"`
+	FDUsed           *uint64           `json:"fd_used,omitempty"`
+	FDMax            *uint64           `json:"fd_max,omitempty"`
+	ProcessCount     *uint64           `json:"process_count,omitempty"`
+	ThreadCount      *uint64           `json:"thread_count,omitempty"`
+	PSICPUSome       *float64          `json:"psi_cpu_some,omitempty"`
+	PSIMemSome       *float64          `json:"psi_mem_some,omitempty"`
+	PSIIOSome        *float64          `json:"psi_io_some,omitempty"`
+	ClockSynced      *bool             `json:"clock_synced,omitempty"`
 }
 
-// CapabilityStatus describes the observed readiness of a P2 hardware/runtime probe.
+// CapabilityStatus describes the observed readiness of a hardware/runtime probe.
 type CapabilityStatus string
 
 const (
@@ -189,8 +189,8 @@ type PowerCapability struct {
 	CapacityPct *int  `json:"capacity_pct,omitempty"`
 }
 
-// SentinelCapabilities holds low-frequency (P2) capability-driven observations.
-type SentinelCapabilities struct {
+// HostCapabilities holds low-frequency capability-driven host observations.
+type HostCapabilities struct {
 	Systemd *SystemdCapability `json:"systemd,omitempty"`
 	Docker  *DockerCapability  `json:"docker,omitempty"`
 	Kube    *KubeCapability    `json:"kube,omitempty"`
@@ -200,17 +200,33 @@ type SentinelCapabilities struct {
 	Power   *PowerCapability   `json:"power,omitempty"`
 }
 
-// SentinelProber collects P2 capability-driven observations.
-type SentinelProber interface {
-	Collect(ctx context.Context) SentinelCapabilities
+// HostProcessTopEntry is one process row from on-demand Top N sampling.
+// By design it never carries cmdline or environ.
+type HostProcessTopEntry struct {
+	PID         int
+	Comm        string
+	State       string
+	CPUPct      float64
+	RSSBytes    uint64
+	UnitName    string
 }
 
-// SentinelSink receives typed telemetry envelopes from a SentinelRunner.
-type SentinelSink interface {
-	Push(ctx context.Context, env SentinelEnvelope) error
+// HostCapabilityProber collects low-frequency capability-driven observations.
+type HostCapabilityProber interface {
+	Collect(ctx context.Context) HostCapabilities
 }
 
-// SentinelRunner runs multi-rate Sentinel host collection and pushes envelopes to sink.
-type SentinelRunner interface {
-	Run(ctx context.Context, fastInterval time.Duration, sink SentinelSink) error
+// HostMetricsSink receives typed metrics frames from a HostMetricsSampler.
+type HostMetricsSink interface {
+	Push(ctx context.Context, frame HostMetricsFrame) error
+}
+
+// HostMetricsSampler runs multi-rate host metrics collection and pushes frames.
+type HostMetricsSampler interface {
+	Run(ctx context.Context, fastInterval time.Duration, sink HostMetricsSink) error
+}
+
+// HostProcessTop samples on-demand Top N processes on the host.
+type HostProcessTop interface {
+	SampleTop(ctx context.Context, limit int) (byCPU, byMem []HostProcessTopEntry, err error)
 }

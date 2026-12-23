@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/dbusx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sysfs"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/unixhttp"
@@ -33,11 +32,12 @@ const (
 // when wired by the composition root.
 type KubeProbeFunc func(ctx context.Context) (ready bool, pods int, supported bool, err error)
 
-// Collector runs all P2 capability probes with independent SMART cadence caching.
+// Collector runs all capability probes with independent SMART cadence caching.
 type Collector struct {
 	Clock         clock.Clock
-	SysfsRoot     string // empty = /sys/class
-	DockerSocket  string // empty = /var/run/docker.sock
+	Units         spi.UnitObserver // reused host/systemd D-Bus observer (no extra dial)
+	SysfsRoot     string           // empty = /sys/class
+	DockerSocket  string           // empty = /var/run/docker.sock
 	SMARTInterval time.Duration
 	KubeProbe     KubeProbeFunc
 
@@ -61,11 +61,11 @@ func (c *Collector) now() time.Time {
 
 // Collect gathers all P2 capabilities, reusing the cached SMART observation
 // until SMARTInterval elapses so physical disks are not woken frequently.
-func (c *Collector) Collect(ctx context.Context) spi.SentinelCapabilities {
+func (c *Collector) Collect(ctx context.Context) spi.HostCapabilities {
 	nowT := c.now()
 	now := nowT.Unix()
 
-	return spi.SentinelCapabilities{
+	return spi.HostCapabilities{
 		Systemd: c.probeSystemd(ctx, now),
 		Docker:  c.probeDocker(ctx, now),
 		Kube:    c.probeKube(ctx, now),
@@ -80,17 +80,14 @@ func (c *Collector) probeSystemd(ctx context.Context, now int64) *spi.SystemdCap
 	if c.ProbeSystemdFn != nil {
 		return c.ProbeSystemdFn(ctx, now)
 	}
-	conn, err := dbusx.Dial("")
-	if err != nil {
+	if c.Units == nil {
 		return &spi.SystemdCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapUnsupported, ObservedAt: now, Note: "systemd dbus unavailable"},
+			CapabilityState: spi.CapabilityState{Status: spi.CapUnsupported, ObservedAt: now, Note: "systemd observer unavailable"},
 		}
 	}
-	defer func() { _ = conn.Close() }()
-
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
-	units, err := conn.List(pctx, "*.service")
+	units, err := c.Units.List(pctx, "*.service")
 	if err != nil {
 		return &spi.SystemdCapability{
 			CapabilityState: spi.CapabilityState{Status: spi.CapDegraded, ObservedAt: now, Note: err.Error()},

@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"math"
 	"sync"
 	"testing"
@@ -32,6 +33,7 @@ func (c *fakeClock) Set(t time.Time) {
 
 type memTelemetryStore struct {
 	mu          sync.Mutex
+	failWrite   error
 	rollups1m   []port.TelemetryRollupRow
 	rollups10m  []port.TelemetryRollupRow
 	traffic     map[string]port.TrafficMonthlyRow
@@ -52,6 +54,9 @@ func (s *memTelemetryStore) Read(_ context.Context, fn func(port.TelemetryRepo) 
 func (s *memTelemetryStore) Write(_ context.Context, fn func(port.TelemetryRepo) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if s.failWrite != nil {
+		return s.failWrite
+	}
 	return fn(s)
 }
 
@@ -188,7 +193,7 @@ func f64p(v float64) *float64 { return &v }
 func u64p(v uint64) *uint64   { return &v }
 
 func makeFastEnv(nodeID string, ts int64, cpu float64, memUsed, memTotal, rxTot, txTot uint64) api.SentinelEnvelope {
-	raw, _ := json.Marshal(fastFrame{
+	raw, _ := json.Marshal(api.NodeTelemetryFast{
 		CPUPercent:      f64p(cpu),
 		MemUsedBytes:    u64p(memUsed),
 		MemTotalBytes:   u64p(memTotal),
@@ -261,37 +266,44 @@ func TestTrueMinuteAccumulatorAvgMaxAndDualTierRouting(t *testing.T) {
 	}
 }
 
-func TestLocalRekeyAndStreamNodeScoping(t *testing.T) {
-	clk := &fakeClock{t: time.Unix(1700001000, 0)}
+func TestLocalRekeyPreservesAllStateAndRetryOnWriteError(t *testing.T) {
+	base := time.Unix(1700001000, 0)
+	clk := &fakeClock{t: base}
 	store := newMemStore()
 	h := NewHub(10)
 	h.Clock = clk
 	h.Store = store
 	ctx := context.Background()
 
-	h.IngestEnvelope(makeFastEnv(LocalNodeID, 1700001000, 25, 100, 400, 10, 20))
+	h.IngestEnvelope(makeFastEnv(LocalNodeID, base.Unix(), 25, 100, 400, 10, 20))
+	capRaw, _ := json.Marshal(api.NodeTelemetryCapabilities{
+		Systemd: &api.NodeTelemetrySystemdCap{
+			NodeTelemetryCapabilityState: api.NodeTelemetryCapabilityState{Status: "ready", ObservedAt: base.Unix()},
+		},
+	})
+	h.IngestEnvelope(api.SentinelEnvelope{NodeID: LocalNodeID, Kind: "cap", TS: base.Unix(), Data: capRaw})
+	h.IngestEnvelope(makeFastEnv("hub-uuid", base.Unix()-5, 10, 50, 400, 1, 2))
 	h.ReconcileLocal(ctx, LocalNodeID, "hub-uuid")
 
 	if _, ok := h.Latest(LocalNodeID); ok {
 		t.Fatal("expected old local key evicted after ReconcileLocal")
 	}
 	snap, ok := h.Latest("hub-uuid")
-	if !ok || snap.NodeID != "hub-uuid" {
-		t.Fatalf("expected rekeyed snapshot under hub-uuid, got %+v ok=%v", snap, ok)
+	if !ok || snap.NodeID != "hub-uuid" || snap.Capabilities == nil || snap.Capabilities.Systemd == nil {
+		t.Fatalf("expected rekeyed snapshot with preserved caps under hub-uuid, got %+v ok=%v", snap, ok)
 	}
 
-	// Verify TokenScopes.Nodes filtering in opLatest
-	h.IngestEnvelope(makeFastEnv("spoke-2", 1700001000, 50, 200, 400, 10, 20))
-	res, err := h.opLatest(&module.Call{
-		Ctx:    ctx,
-		Caller: module.Caller{User: "tok", TokenScopes: &module.TokenScopes{Nodes: []string{"spoke-2"}}},
-	})
-	if err != nil {
-		t.Fatal(err)
+	// Simulate transient write failure: rollups and dirty traffic must be retained and retried.
+	store.failWrite = errors.New("sqlite busy")
+	clk.Set(base.Add(65 * time.Second))
+	h.Step(ctx)
+	if len(store.rollups1m) != 0 {
+		t.Fatalf("expected 0 persisted rollups during DB failure, got %d", len(store.rollups1m))
 	}
-	list := res.([]api.NodeTelemetrySnapshot)
-	if len(list) != 1 || list[0].NodeID != "spoke-2" {
-		t.Fatalf("expected only spoke-2 under scoped token, got %+v", list)
+	store.failWrite = nil
+	h.Step(ctx)
+	if len(store.rollups1m) != 1 {
+		t.Fatalf("expected retained rollup to flush on retry, got %d", len(store.rollups1m))
 	}
 }
 

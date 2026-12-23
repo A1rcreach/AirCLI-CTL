@@ -1,0 +1,207 @@
+package telemetry
+
+import (
+	"context"
+	"sync"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+)
+
+// Run ticks every 5s to evaluate alerts, persist dual-tier rollups and monthly
+// traffic, prune expired buckets, and drives the local host metrics stream
+// unless SkipLocalStream is set (spoke mode reuses its single tunnel stream).
+// It waits for the local stream goroutine before returning so shutdown is clean.
+func (h *Hub) Run(ctx context.Context) {
+	h.mu.Lock()
+	h.alertCtx = ctx
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		h.alertCtx = nil
+		h.mu.Unlock()
+	}()
+
+	stepTicker := time.NewTicker(5 * time.Second)
+	defer stepTicker.Stop()
+
+	var wg sync.WaitGroup
+	defer wg.Wait()
+
+	if h.RunLocal != nil && !h.SkipLocalStream {
+		interval := h.SampleInterval
+		if interval <= 0 {
+			interval = defaultSampleInterval
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			_ = h.RunLocal(ctx, interval, func(raw []byte) error {
+				nodeID := h.resolveLocalTarget(ctx)
+				if nodeID == "" {
+					return nil
+				}
+				h.Ingest(ctx, nodeID, raw)
+				return nil
+			})
+		}()
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-stepTicker.C:
+			h.Step(ctx)
+		}
+	}
+}
+
+// Step performs one evaluation, rollup persistence, 10m aggregation, and
+// hourly retention pruning pass. Ready rollups and dirty traffic counters are
+// retained in memory if Store.Write fails so transient DB errors never drop data.
+func (h *Hub) Step(ctx context.Context) {
+	nowT := h.nowTime()
+	now := nowT.Unix()
+	month := nowT.UTC().Format("2006-01")
+	curBucket1m := (now / 60) * 60
+	curBucket10m := (now / 600) * 600
+
+	type pendingTraffic struct {
+		nodeID       string
+		rxTot, txTot uint64
+	}
+	type pending10m struct {
+		nodeID    string
+		bucket10m int64
+	}
+
+	var alerts []pendingAlert
+	var rollups []port.TelemetryRollupRow
+	var traffics []pendingTraffic
+	var aggs10m []pending10m
+	var doPrune bool
+
+	h.mu.Lock()
+	for id, ns := range h.nodes {
+		if ns.alerts == nil {
+			ns.alerts = newNodeAlertMachine()
+		}
+		alerts = append(alerts, ns.alerts.evaluate(id, now, ns.lastSeen, ns.snapshot(now), h.AlertPolicy)...)
+
+		if ns.curAcc != nil && curBucket1m > ns.curAcc.bucketTS {
+			ns.readyRollups = append(ns.readyRollups, ns.curAcc.toRow(id))
+			ns.curAcc = nil
+		}
+		if len(ns.readyRollups) > 0 {
+			rollups = append(rollups, ns.readyRollups...)
+		}
+		if ns.trafficDirty && ns.lastRxTot != nil && ns.lastTxTot != nil {
+			traffics = append(traffics, pendingTraffic{nodeID: id, rxTot: *ns.lastRxTot, txTot: *ns.lastTxTot})
+		}
+		if curBucket10m > 0 && ns.last10mBucket != curBucket10m {
+			prev10m := curBucket10m - 600
+			if ns.last10mBucket > 0 && prev10m >= 0 {
+				aggs10m = append(aggs10m, pending10m{nodeID: id, bucket10m: prev10m})
+			}
+			ns.last10mBucket = curBucket10m
+		}
+	}
+	if now > 0 && (h.lastPruneAt == 0 || now-h.lastPruneAt >= pruneEverySec) {
+		h.lastPruneAt = now
+		doPrune = true
+	}
+	h.mu.Unlock()
+
+	if h.Alert != nil {
+		for _, a := range alerts {
+			h.Alert(ctx, a.nodeID, a.topic, a.severity, a.key, a.args)
+		}
+	}
+	if h.Store == nil || (len(rollups) == 0 && len(traffics) == 0 && len(aggs10m) == 0 && !doPrune) {
+		return
+	}
+	err := h.Store.Write(ctx, func(r port.TelemetryRepo) error {
+		for _, row := range rollups {
+			if err := r.UpsertRollup1m(row); err != nil {
+				return err
+			}
+		}
+		for _, tr := range traffics {
+			if err := r.RecordTrafficSample(tr.nodeID, month, tr.rxTot, tr.txTot, now); err != nil {
+				return err
+			}
+		}
+		for _, a := range aggs10m {
+			row, ok, err := r.Aggregate1mTo10m(a.nodeID, a.bucket10m)
+			if err != nil {
+				return err
+			}
+			if ok {
+				if err := r.UpsertRollup10m(row); err != nil {
+					return err
+				}
+			}
+		}
+		if doPrune && now > retention1mSec {
+			if _, err := r.PruneRollup1m(now-retention1mSec, pruneBatchLimit); err != nil {
+				return err
+			}
+		}
+		if doPrune && now > retention10mSec {
+			if _, err := r.PruneRollup10m(now-retention10mSec, pruneBatchLimit); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		// Retain unpersisted rollups and dirty traffic flags for the next Step retry.
+		if doPrune {
+			h.mu.Lock()
+			h.lastPruneAt = 0
+			h.mu.Unlock()
+		}
+		return
+	}
+
+	// Acknowledge only the exact rows/samples that committed successfully.
+	flushedByNode := map[string]int64{}
+	for _, r := range rollups {
+		if r.BucketTS > flushedByNode[r.NodeID] {
+			flushedByNode[r.NodeID] = r.BucketTS
+		}
+	}
+	flushedTraffic := make(map[string]pendingTraffic, len(traffics))
+	for _, tr := range traffics {
+		flushedTraffic[tr.nodeID] = tr
+	}
+	h.mu.Lock()
+	for id, maxTS := range flushedByNode {
+		ns, ok := h.nodes[id]
+		if !ok || len(ns.readyRollups) == 0 {
+			continue
+		}
+		kept := ns.readyRollups[:0]
+		for _, r := range ns.readyRollups {
+			if r.BucketTS > maxTS {
+				kept = append(kept, r)
+			}
+		}
+		if len(kept) == 0 {
+			ns.readyRollups = nil
+		} else {
+			ns.readyRollups = kept
+		}
+	}
+	for id, tr := range flushedTraffic {
+		ns, ok := h.nodes[id]
+		if !ok || !ns.trafficDirty || ns.lastRxTot == nil || ns.lastTxTot == nil {
+			continue
+		}
+		if *ns.lastRxTot == tr.rxTot && *ns.lastTxTot == tr.txTot {
+			ns.trafficDirty = false
+		}
+	}
+	h.mu.Unlock()
+}

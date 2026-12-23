@@ -136,30 +136,13 @@ func runSpoke(ctx context.Context, stop context.CancelFunc, cmd *cobra.Command, 
 		stop()
 		return err
 	}
-	if cfg.MetricsListen != "" {
-		ml, err := net.Listen("tcp", cfg.MetricsListen)
-		if err != nil {
-			stop()
-			return err
-		}
-		mhs := &http.Server{
-			Handler:           ctlserver.NewMetricsHandler(ctl.Telemetry),
-			ReadHeaderTimeout: 5 * time.Second,
-			MaxHeaderBytes:    16 << 10,
-		}
-		bg.Add(1)
-		go func() {
-			defer bg.Done()
-			if err := mhs.Serve(ml); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				log.Error("metrics listener failed", "err", err)
-			}
-		}()
-		go func() {
-			<-ctx.Done()
-			shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_ = mhs.Shutdown(shutCtx)
-		}()
+	if ctl.Telemetry != nil {
+		ctl.Telemetry.SkipLocalStream = true
+		spawn(func() { ctl.Telemetry.Run(ctx) })
+	}
+	if err := startMetricsServer(ctx, cfg, ctl, bg, log); err != nil {
+		stop()
+		return err
 	}
 	if cfg.Listen.Mode != "" {
 		l, err := ctlserver.Listen(cfg.Listen)
@@ -179,7 +162,7 @@ func runSpoke(ctx context.Context, stop context.CancelFunc, cmd *cobra.Command, 
 			ReadHeaderTimeout: 10 * time.Second,
 			MaxHeaderBytes:    64 << 10,
 		}
-		bg.Add(1)
+		bg.Add(2)
 		go func() {
 			defer bg.Done()
 			if err := hs.Serve(l); err != nil && !errors.Is(err, http.ErrServerClosed) {
@@ -187,6 +170,7 @@ func runSpoke(ctx context.Context, stop context.CancelFunc, cmd *cobra.Command, 
 			}
 		}()
 		go func() {
+			defer bg.Done()
 			<-ctx.Done()
 			shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
@@ -208,6 +192,36 @@ func runSpoke(ctx context.Context, stop context.CancelFunc, cmd *cobra.Command, 
 	}
 	<-ctx.Done()
 	stop()
+	return nil
+}
+
+func startMetricsServer(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App, bg *sync.WaitGroup, log *slog.Logger) error {
+	if cfg.MetricsListen == "" {
+		return nil
+	}
+	ml, err := net.Listen("tcp", cfg.MetricsListen)
+	if err != nil {
+		return err
+	}
+	mhs := &http.Server{
+		Handler:           ctlserver.NewMetricsHandler(ctl.Telemetry),
+		ReadHeaderTimeout: 5 * time.Second,
+		MaxHeaderBytes:    16 << 10,
+	}
+	bg.Add(2)
+	go func() {
+		defer bg.Done()
+		if err := mhs.Serve(ml); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			log.Error("metrics listener failed", "err", err)
+		}
+	}()
+	go func() {
+		defer bg.Done()
+		<-ctx.Done()
+		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = mhs.Shutdown(shutCtx)
+	}()
 	return nil
 }
 
@@ -275,39 +289,14 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 		stop()
 		return err
 	}
-	if cfg.MetricsListen != "" {
-		ml, err := net.Listen("tcp", cfg.MetricsListen)
-		if err != nil {
-			stop()
-			return err
-		}
-		mhs := &http.Server{
-			Handler:           ctlserver.NewMetricsHandler(ctl.Telemetry),
-			ReadHeaderTimeout: 5 * time.Second,
-			MaxHeaderBytes:    16 << 10,
-		}
-		bg.Add(1)
-		go func() {
-			defer bg.Done()
-			if err := mhs.Serve(ml); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				log.Error("metrics listener failed", "err", err)
-			}
-		}()
-		go func() {
-			<-ctx.Done()
-			shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-			defer cancel()
-			_ = mhs.Shutdown(shutCtx)
-		}()
+	if err := startMetricsServer(ctx, cfg, ctl, bg, log); err != nil {
+		stop()
+		return err
 	}
 	l, err := ctlserver.Listen(cfg.Listen)
 	if err != nil {
 		stop()
 		return err
-	}
-	var nodeRouter ctlserver.SessionRouter
-	if ctl.Node != nil {
-		nodeRouter = ctl.Node.Router()
 	}
 	srv := &ctlserver.Server{
 		AllowedHosts: cfg.AllowedHosts,
@@ -318,11 +307,11 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 		Challenge:    ctl.Challenges.Answer,
 		Site:         webui.Site(),
 		SSO:          ctl.SSO,
-		Metrics:      ctl.Telemetry,
-		NodeRouter:   nodeRouter,
 	}
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
+	bg.Add(1)
 	go func() {
+		defer bg.Done()
 		<-ctx.Done()
 		shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

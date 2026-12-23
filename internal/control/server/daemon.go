@@ -59,7 +59,7 @@ func (d *Daemon) Forward(_ context.Context, c module.Caller, dec module.Decision
 		return api.Response{}, unavailable(err)
 	}
 	defer cl.Close()
-	g := api.Grant{Rule: dec.Rule, ReasonCode: dec.ReasonCode, Detail: dec.Detail, Fields: module.FieldsAPI(dec.Fields), Revision: revision}
+	g := api.Grant{Rule: dec.Rule, ReasonCode: dec.ReasonCode, Detail: dec.Detail, Fields: dec.Fields, Revision: revision}
 	params := req.Params
 	if len(params) == 0 {
 		params = json.RawMessage("{}")
@@ -433,4 +433,51 @@ func (d *Daemon) ChannelCerts(_ context.Context) (api.ChannelCertsResult, error)
 func (d *Daemon) VerifyRemote(_ context.Context, serial, commonName string) (string, error) {
 	var out api.RemoteVerifyResult
 	return out.Name, d.own(api.OpSystemRemoteVerify, api.RemoteVerifyParams{Serial: serial, CommonName: commonName}, &out)
+}
+
+// StreamHostTelemetry subscribes to the host agent's live metrics stream
+// (state.host.telemetry), reconnecting with bounded backoff until ctx is done.
+func (d *Daemon) StreamHostTelemetry(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error {
+	params := api.StateHostTelemetryParams{IntervalMs: int(interval / time.Millisecond)}
+	backoff := time.Second
+	for {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		cl, err := d.Link.Dial()
+		if err == nil {
+			stop := context.AfterFunc(ctx, func() { _ = cl.Close() })
+			err = cl.StreamAs(apiclient.Envelope{}, api.OpStateHostTelemetry, params, func(raw json.RawMessage, more bool) error {
+				if !more || len(raw) == 0 || string(raw) == "{}" {
+					return nil
+				}
+				return emit(raw)
+			})
+			stop()
+			_ = cl.Close()
+		}
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err == nil {
+			backoff = time.Second
+		}
+		t := time.NewTimer(backoff)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-t.C:
+		}
+		if backoff < 15*time.Second {
+			backoff *= 2
+		}
+	}
+}
+
+// TopProcesses requests an on-demand Top N process snapshot from the host
+// agent (state.host.top) so the control plane never reads /proc directly.
+func (d *Daemon) TopProcesses(_ context.Context, limit int) (api.NodeTelemetryTopResult, error) {
+	var out api.NodeTelemetryTopResult
+	return out, d.own(api.OpStateHostTop, api.StateHostTopParams{Limit: limit}, &out)
 }

@@ -15,13 +15,6 @@ func TestParseProcPIDStatAndCgroupService(t *testing.T) {
 	if comm != "my (worker)" || state != "R" || ticks != 200 || rss != 256*4096 {
 		t.Fatalf("unexpected parse: comm=%q state=%q ticks=%d rss=%d", comm, state, ticks, rss)
 	}
-
-	if svc := serviceNameFromCgroup("0::/system.slice/airctl-web.service\n"); svc != "web" {
-		t.Fatalf("expected web, got %q", svc)
-	}
-	if svc := serviceNameFromCgroup("0::/system.slice/sshd.service\n"); svc != "" {
-		t.Fatalf("expected empty for non-managed unit, got %q", svc)
-	}
 }
 
 func TestSampleTopProcessesLive(t *testing.T) {

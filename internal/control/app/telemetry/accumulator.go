@@ -1,6 +1,9 @@
 package telemetry
 
-import "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+import (
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+)
 
 type f64Stat struct {
 	sum   float64
@@ -106,7 +109,7 @@ func newMinuteAccumulator(bucketTS int64) *minuteAccumulator {
 	return &minuteAccumulator{bucketTS: bucketTS}
 }
 
-func (a *minuteAccumulator) addFast(f *fastFrame) {
+func (a *minuteAccumulator) addFast(f *api.NodeTelemetryFast) {
 	a.sampleCount++
 	a.cpu.add(f.CPUPercent)
 	a.cpuIOWait.add(f.CPUIOWaitPct)
@@ -120,7 +123,7 @@ func (a *minuteAccumulator) addFast(f *fastFrame) {
 	a.netTxBps.add(f.NetTxBytesPerSec)
 }
 
-func (a *minuteAccumulator) addSlow(s *slowFrame) {
+func (a *minuteAccumulator) addSlow(s *api.NodeTelemetrySlow) {
 	a.diskUsed.add(s.DiskUsedBytes)
 	a.diskTotal.add(s.DiskTotalBytes)
 	a.diskIOUtil.add(s.DiskIOUtilPct)

@@ -14,12 +14,12 @@ import (
 // ProcessTopEntry is one process entry returned by on-demand Top N diagnostics.
 // By design it NEVER collects cmdline or environ.
 type ProcessTopEntry struct {
-	PID         int
-	Comm        string
-	State       string
-	CPUPct      float64
-	RSSBytes    uint64
-	ServiceName string
+	PID      int
+	Comm     string
+	State    string
+	CPUPct   float64
+	RSSBytes uint64
+	UnitName string
 }
 
 type procStatSnap struct {
@@ -28,7 +28,7 @@ type procStatSnap struct {
 	state    string
 	cpuTicks uint64
 	rssBytes uint64
-	svcName  string
+	unitName string
 }
 
 func parseProcPIDStat(raw string, pageSize uint64) (comm, state string, cpuTicks, rssBytes uint64, ok bool) {
@@ -54,14 +54,6 @@ func parseProcPIDStat(raw string, pageSize uint64) (comm, state string, cpuTicks
 		rssBytes = uint64(rssPages) * pageSize
 	}
 	return comm, state, utime + stime, rssBytes, true
-}
-
-func serviceNameFromCgroup(raw string) string {
-	unit := UnitOfCgroup(raw)
-	if !strings.HasPrefix(unit, "airctl-") || !strings.HasSuffix(unit, ".service") {
-		return ""
-	}
-	return strings.TrimSuffix(strings.TrimPrefix(unit, "airctl-"), ".service")
 }
 
 func snapshotProcs(procRoot string, pageSize uint64) map[int]procStatSnap {
@@ -90,9 +82,9 @@ func snapshotProcs(procRoot string, pageSize uint64) map[int]procStatSnap {
 		if !ok {
 			continue
 		}
-		var svc string
+		var unit string
 		if cb, err := os.ReadFile(filepath.Join(procRoot, name, "cgroup")); err == nil {
-			svc = serviceNameFromCgroup(string(cb))
+			unit = UnitOfCgroup(string(cb))
 		}
 		out[pid] = procStatSnap{
 			pid:      pid,
@@ -100,7 +92,7 @@ func snapshotProcs(procRoot string, pageSize uint64) map[int]procStatSnap {
 			state:    state,
 			cpuTicks: ticks,
 			rssBytes: rss,
-			svcName:  svc,
+			unitName: unit,
 		}
 	}
 	return out
@@ -154,12 +146,12 @@ func SampleTopProcesses(ctx context.Context, limit int, window time.Duration) (b
 			pct = float64(s2.cpuTicks-s1.cpuTicks) / float64(totalDelta) * 100.0 * ncpu
 		}
 		all = append(all, ProcessTopEntry{
-			PID:         pid,
-			Comm:        s2.comm,
-			State:       s2.state,
-			CPUPct:      pct,
-			RSSBytes:    s2.rssBytes,
-			ServiceName: s2.svcName,
+			PID:      pid,
+			Comm:     s2.comm,
+			State:    s2.state,
+			CPUPct:   pct,
+			RSSBytes: s2.rssBytes,
+			UnitName: s2.unitName,
 		})
 	}
 

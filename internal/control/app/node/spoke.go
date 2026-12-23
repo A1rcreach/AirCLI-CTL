@@ -5,8 +5,10 @@ import (
 	"crypto/ed25519"
 	"crypto/x509"
 	"encoding/hex"
+	"encoding/json"
 	"encoding/pem"
 	"net"
+	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -186,6 +188,12 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 
 	inboundErr := make(chan error, 1)
 	telInterval := 2 * time.Second
+	var peerWG sync.WaitGroup
+	defer func() {
+		cancel()
+		_ = peer.Close()
+		peerWG.Wait()
+	}()
 	var muxPeer MuxPeer
 	if mp, ok := peer.(MuxPeer); ok {
 		muxPeer = mp
@@ -206,14 +214,24 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 		if len(welcome.SSOKeys) > 0 && s.Module.SyncSSOKeys != nil {
 			_ = s.Module.SyncSSOKeys(sctx, welcome.SSOKeys)
 		}
+		peerWG.Add(1)
 		go func() {
+			defer peerWG.Done()
 			inboundErr <- mp.AcceptInbound(sctx, func(kind dn.StreamKind, st net.Conn) {
-				go s.Module.HandleInboundStream(sctx, kind, st)
+				peerWG.Add(1)
+				go func() {
+					defer peerWG.Done()
+					s.Module.HandleInboundStream(sctx, kind, st)
+				}()
 			})
 		}()
 	}
 	if !localHub && s.Module.RunSentinel != nil {
-		go s.pushTelemetryLoop(sctx, muxPeer, telInterval)
+		peerWG.Add(1)
+		go func() {
+			defer peerWG.Done()
+			s.pushTelemetryLoop(sctx, muxPeer, telInterval)
+		}()
 	}
 
 	for {
@@ -282,6 +300,11 @@ func (s *SpokeLoop) pushTelemetryLoop(ctx context.Context, mp MuxPeer, interval 
 		if len(raw) == 0 {
 			return nil
 		}
+		// Feed the spoke's local read-only telemetry state from the same single
+		// daemon stream so /metrics works without opening a duplicate stream.
+		if s.Module.Telemetry != nil {
+			s.Module.Telemetry(ctx, dn.LocalNodeID, raw)
+		}
 		if st == nil {
 			var err error
 			st, err = mp.OpenStream(dn.StreamTelemetry)
@@ -290,7 +313,9 @@ func (s *SpokeLoop) pushTelemetryLoop(ctx context.Context, mp MuxPeer, interval 
 				return nil
 			}
 		}
-		if err := api.WriteFrame(st, raw); err != nil {
+		// raw is already encoded JSON bytes; wrap as json.RawMessage so WriteFrame
+		// does not base64-encode it as a JSON string.
+		if err := api.WriteFrame(st, json.RawMessage(raw)); err != nil {
 			_ = st.Close()
 			st = nil
 		}

@@ -7,11 +7,11 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
-	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 // ControlPortable extracts and applies portable objects from the local control DB.
@@ -23,9 +23,9 @@ type ControlPortable struct {
 }
 
 type roleTemplateBody struct {
-	Name    string     `json:"name"`
-	Rules   []spi.Rule `json:"rules"`
-	Version int64      `json:"n"`
+	Name    string      `json:"name"`
+	Rules   []dpol.Rule `json:"rules"`
+	Version int64       `json:"n"`
 }
 
 func (p *ControlPortable) Extract(ctx context.Context, refs []dn.SyncObjectRef) (dn.PortablePayload, error) {

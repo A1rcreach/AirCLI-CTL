@@ -29,7 +29,7 @@ func TestAlertConcurrentMultiDimNoMaskingAndForDebounceAndRecovery(t *testing.T)
 	ctx := context.Background()
 	pushBreach := func(ts int64, cpu float64, diskUsed uint64, inodePct float64, failedUnits int, smartHealthy bool) {
 		h.IngestEnvelope(makeFastEnv("n1", ts, cpu, 100, 400, 0, 0))
-		slowRaw, _ := json.Marshal(slowFrame{
+		slowRaw, _ := json.Marshal(api.NodeTelemetrySlow{
 			Mounts: []api.NodeTelemetryMount{
 				{Mount: "/", FS: "ext4", UsedBytes: 10, TotalBytes: 100, InodeUsedPct: f64p(inodePct)},
 				{Mount: "/data", FS: "xfs", UsedBytes: diskUsed, TotalBytes: 100},

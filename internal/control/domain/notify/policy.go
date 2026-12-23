@@ -295,7 +295,11 @@ func ComputeGroupKey(groupBy []string, labels matcher.Labels, fallbackFP string)
 
 // Evaluate produces the full routing, silence, inhibition, grouping, and escalation decision.
 func (p *PolicySet) Evaluate(targetFP string, labels matcher.Labels, sources []ActiveSource, now int64) PolicyDecision {
-	var dec PolicyDecision
+	dec := PolicyDecision{
+		MatchedRouteIDs:    []string{},
+		ChannelIDs:         []string{},
+		EscalateChannelIDs: []string{},
+	}
 	matched := p.EvaluateRoutes(labels)
 	seenCh := map[string]bool{}
 	seenEsc := map[string]bool{}

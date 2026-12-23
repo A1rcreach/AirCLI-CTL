@@ -342,6 +342,7 @@ CREATE TABLE notify_forward_meta(
   hub_epoch TEXT NOT NULL DEFAULT '',
   acked_state_seq INTEGER NOT NULL DEFAULT 0,
   acked_event_seq INTEGER NOT NULL DEFAULT 0,
+  acked_overflow_seq INTEGER NOT NULL DEFAULT 0,
   next_state_seq         INTEGER NOT NULL DEFAULT 0,
   next_event_seq         INTEGER NOT NULL DEFAULT 0,
   overflow_dropped INTEGER NOT NULL DEFAULT 0,
@@ -349,8 +350,7 @@ CREATE TABLE notify_forward_meta(
   overflow_top_fp_json TEXT NOT NULL DEFAULT '{}',
   overflow_last_at INTEGER NOT NULL DEFAULT 0,
   overflow_active INTEGER NOT NULL DEFAULT 0,
-  overflow_seq INTEGER NOT NULL DEFAULT 0,
-  overflow_resolve_seq INTEGER NOT NULL DEFAULT 0);
+  overflow_seq INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE notify_routes(
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
@@ -390,6 +390,7 @@ CREATE TABLE notify_node_cursors(
   spoke_epoch TEXT NOT NULL DEFAULT '',
   last_state_seq INTEGER NOT NULL DEFAULT 0,
   last_event_seq INTEGER NOT NULL DEFAULT 0,
+  last_overflow_seq INTEGER NOT NULL DEFAULT 0,
   last_snapshot_id TEXT NOT NULL DEFAULT '',
   snapshot_in_progress INTEGER NOT NULL DEFAULT 0,
   overflow_active INTEGER NOT NULL DEFAULT 0,

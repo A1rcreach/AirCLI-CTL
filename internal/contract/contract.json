@@ -15345,6 +15345,56 @@
     "optional": false
    }
   ],
+  "NodeNotifyOverflowState": [
+   {
+    "name": "seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "active",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "dropped",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "by_topic",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "integer"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "top_fp",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "integer"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "last_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
   "NodeNotifyRejected": [
    {
     "name": "seq",
@@ -15439,6 +15489,14 @@
      }
     },
     "optional": true
+   },
+   {
+    "name": "overflow",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeNotifyOverflowState"
+    },
+    "optional": true
    }
   ],
   "NodeNotifyReportResult": [
@@ -15465,6 +15523,13 @@
    },
    {
     "name": "acked_event_seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "acked_overflow_seq",
     "type": {
      "kind": "integer"
     },

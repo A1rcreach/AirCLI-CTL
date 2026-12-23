@@ -464,37 +464,35 @@ func TestAudit_OverflowAutoResolveRetrySafe(t *testing.T) {
 	h.spokeClk.Advance(31 * time.Minute)
 	h.hubClk.Advance(31 * time.Minute)
 
-	// Fail the first RPC carrying the resolve item!
+	// Fail the first RPC carrying the overflow resolve!
 	failResolve := true
 	rep.onCall = func(_ int, p api.NodeNotifyReportParams) bool {
-		for _, st := range p.States {
-			if st.Topic == "notify.spoke.overflow" && st.State == string(dn.StateResolved) && failResolve {
-				failResolve = false
-				return true
-			}
+		if p.Overflow != nil && !p.Overflow.Active && failResolve {
+			failResolve = false
+			return true
 		}
 		return false
 	}
 	if err := h.spokeMod.FlushToHub(ctx, rep); err == nil {
 		t.Fatal("expected injected RPC failure on resolve")
 	}
-	// OverflowActive must STILL be true on Spoke!
+	// OverflowSeq must still exceed AckedOverflowSeq on Spoke so retry re-sends!
 	_ = h.spokeStore.Read(ctx, func(tx port.Tx) error {
 		meta, ok, err := tx.ForwardMetaGet()
-		if err != nil || !ok || !meta.OverflowActive {
-			t.Fatalf("expected OverflowActive=true after failed resolve RPC, got %+v", meta)
+		if err != nil || !ok || meta.OverflowActive || meta.OverflowSeq <= meta.AckedOverflowSeq {
+			t.Fatalf("expected unacked inactive overflow after failed resolve RPC, got %+v", meta)
 		}
 		return nil
 	})
 
-	// Second FlushToHub succeeds and ACKs -> Hub marks OverflowActive=false and Spoke clears OverflowActive=false!
+	// Second FlushToHub succeeds and ACKs -> Hub marks OverflowActive=false and Spoke AckedOverflowSeq catches up!
 	if err := h.spokeMod.FlushToHub(ctx, rep); err != nil {
 		t.Fatalf("retry FlushToHub failed: %v", err)
 	}
 	_ = h.spokeStore.Read(ctx, func(tx port.Tx) error {
 		meta, _, _ := tx.ForwardMetaGet()
-		if meta.OverflowActive || meta.OverflowResolveSeq != 0 {
-			t.Fatalf("expected Spoke OverflowActive=false & ResolveSeq=0 after ACK, got %+v", meta)
+		if meta.OverflowActive || meta.AckedOverflowSeq != meta.OverflowSeq {
+			t.Fatalf("expected Spoke OverflowActive=false & AckedOverflowSeq==OverflowSeq after ACK, got %+v", meta)
 		}
 		return nil
 	})
@@ -774,10 +772,13 @@ func (h *forwardHarness) hubCursor(t *testing.T) dn.NodeCursorRecord {
 
 // restartHubEpoch simulates a Hub restart/restore that rotates notify_hub_epoch,
 // forcing the next Spoke report into a keyset snapshot.
+var restartEpochSeq atomic.Int64
+
 func (h *forwardHarness) restartHubEpoch(t *testing.T) {
 	t.Helper()
+	ep := fmt.Sprintf("hub-epoch-after-restart-%d", restartEpochSeq.Add(1))
 	if err := h.hubStore.Write(context.Background(), func(tx port.Tx) error {
-		return tx.MetaSet("notify_hub_epoch", "hub-epoch-after-restart")
+		return tx.MetaSet("notify_hub_epoch", ep)
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -809,7 +810,7 @@ func countSnapshots(reqs []api.NodeNotifyReportParams) int {
 // P1: overflow firing acked -> 30m quiet allocates OverflowResolveSeq=R, resolve send fails ->
 // new firing rows with seq > R -> Hub restart forces snapshot -> snapshot must carry the
 // synthetic resolve so the Hub overflow alert resolves and Spoke OverflowActive returns to false.
-func TestAudit_SnapshotCarriesPendingOverflowResolve(t *testing.T) {
+func TestAudit_OrthogonalOverflowConvergesAcrossHubRestartAndSnapshot(t *testing.T) {
 	t.Parallel()
 	h := newForwardHarness(t, "node-snap-ovf-resolve")
 	ctx := context.Background()
@@ -822,32 +823,36 @@ func TestAudit_SnapshotCarriesPendingOverflowResolve(t *testing.T) {
 	if sig, ok := h.signalByFP("spoke:" + h.nodeID + ":notify.spoke.overflow"); !ok || sig.State != dn.StateFiring {
 		t.Fatalf("expected overflow firing on Hub, ok=%v sig=%+v", ok, sig)
 	}
-	if m := h.spokeMeta(t); !m.OverflowActive || m.OverflowSeq > m.AckedStateSeq {
+	if m := h.spokeMeta(t); !m.OverflowActive || m.OverflowSeq != m.AckedOverflowSeq {
 		t.Fatalf("expected overflow firing acked on Spoke, got %+v", m)
 	}
 
-	// 31m quiet -> resolve seq R allocated; its RPC fails.
+	// Repeat overflow drops while still active: OverflowSeq advances & Hub updates dropped count.
+	overflowQuotaBurst(t, h, "noisy.topic", "a2", 3)
+	if err := h.spokeMod.FlushToHub(ctx, rep); err != nil {
+		t.Fatal(err)
+	}
+	if m := h.spokeMeta(t); m.OverflowDropped < 8 || m.AckedOverflowSeq != m.OverflowSeq {
+		t.Fatalf("expected stacked overflow drops acked, got %+v", m)
+	}
+
+	// 31m quiet -> OverflowActive flips false & OverflowSeq advances; its RPC fails.
 	h.spokeClk.Advance(31 * time.Minute)
 	h.hubClk.Advance(31 * time.Minute)
 	rep.onCall = func(_ int, p api.NodeNotifyReportParams) bool {
-		for _, st := range p.States {
-			if st.Topic == "notify.spoke.overflow" && st.State == string(dn.StateResolved) {
-				return true
-			}
-		}
-		return false
+		return p.Overflow != nil && !p.Overflow.Active
 	}
 	if err := h.spokeMod.FlushToHub(ctx, rep); err == nil {
 		t.Fatal("expected injected failure on overflow resolve")
 	}
 	rep.onCall = nil
 	m := h.spokeMeta(t)
-	if !m.OverflowActive || m.OverflowResolveSeq == 0 || m.OverflowResolveSeq <= m.AckedStateSeq {
-		t.Fatalf("expected pending OverflowResolveSeq, got %+v", m)
+	if m.OverflowActive || m.OverflowSeq <= m.AckedOverflowSeq {
+		t.Fatalf("expected pending inactive overflow transition, got %+v", m)
 	}
-	resolveSeq := m.OverflowResolveSeq
+	resolveSeq := m.OverflowSeq
 
-	// New firings on a fresh topic allocate seqs > R.
+	// New firings on a fresh topic advance state_seq independently of overflow_seq.
 	for i := range 3 {
 		fp := fmt.Sprintf("later-%d", i)
 		if err := h.spokeMod.BufferForSpoke(ctx, dn.AlertSignal{
@@ -859,7 +864,7 @@ func TestAudit_SnapshotCarriesPendingOverflowResolve(t *testing.T) {
 		}
 	}
 
-	// Hub restart -> snapshot. The snapshot RPC carrying the resolve fails once, then retries.
+	// Hub restart -> snapshot fails once, then retries and converges in one FlushToHub!
 	h.restartHubEpoch(t)
 	failedSnap := false
 	rep.onCall = func(_ int, p api.NodeNotifyReportParams) bool {
@@ -880,35 +885,29 @@ func TestAudit_SnapshotCarriesPendingOverflowResolve(t *testing.T) {
 	if countSnapshots(rep.seenReqs) == 0 {
 		t.Fatalf("expected snapshot after Hub restart, reqs=%+v", rep.seenReqs)
 	}
-	carried := false
+	// Snapshot pages must be pure notify_forward_active rows (never carry overflow in States).
+	sentResolve := false
 	for _, p := range rep.seenReqs {
-		if !p.IsSnapshot || !p.SnapshotDone {
-			continue
-		}
 		for _, st := range p.States {
-			if st.Topic == "notify.spoke.overflow" && st.State == string(dn.StateResolved) && st.Seq == resolveSeq {
-				carried = true
+			if st.Topic == "notify.spoke.overflow" {
+				t.Fatalf("notify.spoke.overflow must never appear in p.States: %+v", st)
 			}
 		}
-	}
-	if !carried {
-		t.Fatalf("final snapshot page must carry synthetic overflow resolve seq=%d, reqs=%+v", resolveSeq, rep.seenReqs)
-	}
-
-	// Converge.
-	for range 3 {
-		if err := h.spokeMod.FlushToHub(ctx, rep); err != nil {
-			t.Fatal(err)
+		if !p.IsSnapshot && p.Overflow != nil && !p.Overflow.Active && p.Overflow.Seq == resolveSeq {
+			sentResolve = true
 		}
+	}
+	if !sentResolve {
+		t.Fatalf("expected orthogonal Overflow resolve seq=%d after snapshot, reqs=%+v", resolveSeq, rep.seenReqs)
 	}
 	if sig, ok := h.signalByFP("spoke:" + h.nodeID + ":notify.spoke.overflow"); !ok || sig.State != dn.StateResolved {
 		t.Fatalf("Hub overflow alert must be resolved after snapshot, ok=%v state=%s", ok, sig.State)
 	}
-	if cur := h.hubCursor(t); cur.OverflowActive || cur.SnapshotInProgress {
-		t.Fatalf("expected Hub cursor OverflowActive=false after snapshot, got %+v", cur)
+	if cur := h.hubCursor(t); cur.OverflowActive || cur.SnapshotInProgress || cur.LastOverflowSeq != resolveSeq {
+		t.Fatalf("expected Hub cursor OverflowActive=false & LastOverflowSeq=%d, got %+v", resolveSeq, cur)
 	}
-	if m := h.spokeMeta(t); m.OverflowActive || m.OverflowResolveSeq != 0 {
-		t.Fatalf("expected Spoke OverflowActive=false after snapshot, got %+v", m)
+	if m := h.spokeMeta(t); m.OverflowActive || m.AckedOverflowSeq != resolveSeq {
+		t.Fatalf("expected Spoke OverflowActive=false & AckedOverflowSeq=%d, got %+v", resolveSeq, m)
 	}
 	for i := range 3 {
 		if sig, ok := h.signalByFP(fmt.Sprintf("spoke:%s:later-%d", h.nodeID, i)); !ok || sig.State != dn.StateFiring {
@@ -917,21 +916,21 @@ func TestAudit_SnapshotCarriesPendingOverflowResolve(t *testing.T) {
 	}
 }
 
-// P1: overflow firing itself unacked (never delivered) -> snapshot must carry the synthetic
-// firing so the Hub learns about the overflow.
-func TestAudit_SnapshotCarriesUnackedOverflowFiring(t *testing.T) {
+// Orthogonal overflow: unacked firing converges on first contact, already-acked firing
+// is not re-sent on Hub restart, and mid-snapshot overflow trigger/resolve converge cleanly.
+func TestAudit_OrthogonalOverflowFirstContactAndMidSnapshot(t *testing.T) {
 	t.Parallel()
 	h := newForwardHarness(t, "node-snap-ovf-fire")
 	ctx := context.Background()
 
 	overflowQuotaBurst(t, h, "noisy.topic", "b", 65)
 	m := h.spokeMeta(t)
-	if !m.OverflowActive || m.OverflowSeq <= m.AckedStateSeq {
+	if !m.OverflowActive || m.OverflowSeq <= m.AckedOverflowSeq {
 		t.Fatalf("expected unacked overflow firing, got %+v", m)
 	}
 	fireSeq := m.OverflowSeq
 
-	// First contact already requires a snapshot (Hub epoch unknown to Spoke).
+	// First contact triggers snapshot, then immediately sends orthogonal Overflow.
 	rep := &faultReporter{hub: h.hubMod, nodeID: h.nodeID}
 	if err := h.spokeMod.FlushToHub(ctx, rep); err != nil {
 		t.Fatal(err)
@@ -939,108 +938,135 @@ func TestAudit_SnapshotCarriesUnackedOverflowFiring(t *testing.T) {
 	if countSnapshots(rep.seenReqs) == 0 {
 		t.Fatalf("expected snapshot on first contact, reqs=%+v", rep.seenReqs)
 	}
-	carried := false
+	sentFire := false
 	for _, p := range rep.seenReqs {
-		if p.IsSnapshot && p.SnapshotDone {
-			for _, st := range p.States {
-				if st.Topic == "notify.spoke.overflow" && st.State == string(dn.StateFiring) && st.Seq == fireSeq {
-					carried = true
-				}
+		for _, st := range p.States {
+			if st.Topic == "notify.spoke.overflow" {
+				t.Fatalf("notify.spoke.overflow must never appear in p.States: %+v", st)
 			}
 		}
+		if !p.IsSnapshot && p.Overflow != nil && p.Overflow.Active && p.Overflow.Seq == fireSeq {
+			sentFire = true
+		}
 	}
-	if !carried {
-		t.Fatalf("final snapshot page must carry synthetic overflow firing seq=%d, reqs=%+v", fireSeq, rep.seenReqs)
+	if !sentFire {
+		t.Fatalf("expected orthogonal Overflow firing seq=%d after snapshot, reqs=%+v", fireSeq, rep.seenReqs)
 	}
 	if sig, ok := h.signalByFP("spoke:" + h.nodeID + ":notify.spoke.overflow"); !ok || sig.State != dn.StateFiring {
 		t.Fatalf("Hub must hold overflow firing after snapshot, ok=%v sig=%+v", ok, sig)
 	}
-	if cur := h.hubCursor(t); !cur.OverflowActive {
-		t.Fatalf("expected Hub cursor OverflowActive=true, got %+v", cur)
-	}
-	if m := h.spokeMeta(t); !m.OverflowActive || m.OverflowSeq > m.AckedStateSeq {
-		t.Fatalf("expected Spoke overflow still active and firing acked, got %+v", m)
+	if cur := h.hubCursor(t); !cur.OverflowActive || cur.LastOverflowSeq != fireSeq {
+		t.Fatalf("expected Hub cursor OverflowActive=true & LastOverflowSeq=%d, got %+v", fireSeq, cur)
 	}
 
-	// Later Hub restart while overflow firing is acked: snapshot must NOT re-carry it
-	// (no duplicate overflow notification), and state stays firing.
+	// Hub restart while overflow firing is already acked: must NOT re-send Overflow.
 	h.restartHubEpoch(t)
+	_ = h.spokeMod.BufferForSpoke(ctx, dn.AlertSignal{
+		Origin: dn.OriginLocal, NodeID: h.nodeID, Topic: "svc.ping",
+		Severity: dn.Info, State: dn.StateFiring, Fingerprint: "ping-1",
+		Subject: "ping", Title: rawText("ping"), Audience: dn.Audience{Kind: dn.Admins},
+	})
 	rep.seenReqs = nil
 	if err := h.spokeMod.FlushToHub(ctx, rep); err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range rep.seenReqs {
-		for _, st := range p.States {
-			if p.IsSnapshot && st.Topic == "notify.spoke.overflow" {
-				t.Fatalf("acked overflow firing must not be re-sent in snapshot: %+v", st)
-			}
+		if p.Overflow != nil {
+			t.Fatalf("already-acked overflow must not be re-sent on Hub restart: %+v", p.Overflow)
 		}
 	}
 
-	// Quiet 31m -> resolves normally through incremental path.
-	h.spokeClk.Advance(31 * time.Minute)
-	if err := h.spokeMod.FlushToHub(ctx, rep); err != nil {
-		t.Fatal(err)
-	}
-	if sig, ok := h.signalByFP("spoke:" + h.nodeID + ":notify.spoke.overflow"); !ok || sig.State != dn.StateResolved {
-		t.Fatalf("expected overflow resolved after quiet, ok=%v state=%s", ok, sig.State)
-	}
-	if m := h.spokeMeta(t); m.OverflowActive {
-		t.Fatalf("expected Spoke OverflowActive=false, got %+v", m)
-	}
-}
-
-// P1: a pending overflow resolve whose seq sits below the Hub watermark (e.g. acknowledged
-// by an older Spoke build's snapshot) must still be applied by the Hub when re-sent.
-func TestAudit_HubAppliesOverflowRealignmentBelowWatermark(t *testing.T) {
-	t.Parallel()
-	h := newForwardHarness(t, "node-ovf-realign")
-	ctx := context.Background()
-
-	overflowQuotaBurst(t, h, "noisy.topic", "c", 65)
-	rep := &faultReporter{hub: h.hubMod, nodeID: h.nodeID}
-	if err := h.spokeMod.FlushToHub(ctx, rep); err != nil {
-		t.Fatal(err)
-	}
-	h.spokeClk.Advance(31 * time.Minute)
+	// Mid-snapshot quiet elapse: advance clock during snapshot callback -> resolves cleanly.
+	h.restartHubEpoch(t)
+	_ = h.spokeMod.BufferForSpoke(ctx, dn.AlertSignal{
+		Origin: dn.OriginLocal, NodeID: h.nodeID, Topic: "svc.ping2",
+		Severity: dn.Info, State: dn.StateFiring, Fingerprint: "ping-2",
+		Subject: "ping2", Title: rawText("ping2"), Audience: dn.Audience{Kind: dn.Admins},
+	})
+	advanced := false
 	rep.onCall = func(_ int, p api.NodeNotifyReportParams) bool {
-		for _, st := range p.States {
-			if st.Topic == "notify.spoke.overflow" && st.State == string(dn.StateResolved) {
-				return true
-			}
+		if p.IsSnapshot && !advanced {
+			advanced = true
+			h.spokeClk.Advance(31 * time.Minute)
+			h.hubClk.Advance(31 * time.Minute)
 		}
 		return false
 	}
-	_ = h.spokeMod.FlushToHub(ctx, rep)
-	rep.onCall = nil
-	m := h.spokeMeta(t)
-	if m.OverflowResolveSeq == 0 {
-		t.Fatalf("expected resolve seq allocated, got %+v", m)
-	}
-	meta := h.spokeMeta(t)
-	// Simulate the Hub watermark having jumped past the resolve seq while Hub still
-	// believes overflow is active.
-	if _, err := h.hubMod.HandleSpokeReport(ctx, api.NodeNotifyReportParams{
-		NodeID: h.nodeID, SpokeEpoch: meta.SpokeEpoch, HubEpoch: meta.HubEpoch,
-		States: []api.NodeNotifyStateItem{{
-			Seq: meta.OverflowResolveSeq + 50, Fingerprint: "wm-fp", Topic: "svc.wm",
-			Severity: string(dn.Error), State: string(dn.StateFiring), Subject: "wm",
-			Title: rawAPIText("wm"), OccurredAt: h.hubClk.Now().Unix(),
-		}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if cur := h.hubCursor(t); cur.LastStateSeq < meta.OverflowResolveSeq || !cur.OverflowActive {
-		t.Fatalf("precondition failed: %+v", cur)
-	}
 	if err := h.spokeMod.FlushToHub(ctx, rep); err != nil {
 		t.Fatal(err)
 	}
+	rep.onCall = nil
+	if !advanced {
+		t.Fatal("expected mid-snapshot callback to run")
+	}
 	if sig, ok := h.signalByFP("spoke:" + h.nodeID + ":notify.spoke.overflow"); !ok || sig.State != dn.StateResolved {
-		t.Fatalf("Hub must apply overflow resolve below watermark, ok=%v state=%s", ok, sig.State)
+		t.Fatalf("expected overflow resolved after mid-snapshot quiet, ok=%v state=%s", ok, sig.State)
 	}
 	if cur := h.hubCursor(t); cur.OverflowActive {
 		t.Fatalf("expected Hub cursor OverflowActive=false, got %+v", cur)
+	}
+}
+
+// Forging notify.spoke.overflow inside p.States or p.Events must be rejected as a
+// reserved topic and counted toward Spoke abuse (zero backdoor compatibility).
+func TestAudit_HubRejectsForgedOverflowInStatesAsAbuse(t *testing.T) {
+	t.Parallel()
+	h := newForwardHarness(t, "node-forged-ovf")
+	ctx := context.Background()
+
+	rep := &faultReporter{hub: h.hubMod, nodeID: h.nodeID}
+	_ = h.spokeMod.BufferForSpoke(ctx, dn.AlertSignal{
+		Origin: dn.OriginLocal, NodeID: h.nodeID, Topic: "svc.init",
+		Severity: dn.Info, State: dn.StateFiring, Fingerprint: "init",
+		Subject: "init", Title: rawText("init"), Audience: dn.Audience{Kind: dn.Admins},
+	})
+	if err := h.spokeMod.FlushToHub(ctx, rep); err != nil {
+		t.Fatal(err)
+	}
+	meta := h.spokeMeta(t)
+
+	res, err := h.hubMod.HandleSpokeReport(ctx, api.NodeNotifyReportParams{
+		NodeID:     h.nodeID,
+		SpokeEpoch: meta.SpokeEpoch,
+		HubEpoch:   meta.HubEpoch,
+		States: []api.NodeNotifyStateItem{
+			{Seq: meta.AckedStateSeq + 1, Fingerprint: "notify.spoke.overflow", Topic: "notify.spoke.overflow", Severity: string(dn.Critical), State: string(dn.StateFiring), Subject: "fake", Title: rawAPIText("fake"), OccurredAt: h.hubClk.Now().Unix()},
+			{Seq: meta.AckedStateSeq + 2, Fingerprint: "notify.spoke.overflow", Topic: "notify.spoke.overflow", Severity: string(dn.Critical), State: string(dn.StateResolved), Subject: "fake", Title: rawAPIText("fake"), OccurredAt: h.hubClk.Now().Unix()},
+		},
+		Events: []api.NodeNotifyEventItem{
+			{Seq: meta.AckedEventSeq + 1, Topic: "notify.spoke.overflow", Severity: string(dn.Critical), Subject: "fake", Title: rawAPIText("fake"), OccurredAt: h.hubClk.Now().Unix()},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.RejectedSeqs) != 3 {
+		t.Fatalf("expected all 3 forged overflow items rejected, got %+v", res.RejectedSeqs)
+	}
+	for _, rej := range res.RejectedSeqs {
+		if rej.Reason != "forbidden scope or reserved topic" {
+			t.Fatalf("expected reserved topic rejection, got %+v", rej)
+		}
+	}
+	if _, ok := h.signalByFP("spoke:" + h.nodeID + ":notify.spoke.overflow"); ok {
+		t.Fatal("forged notify.spoke.overflow in p.States must NOT create a signal on Hub")
+	}
+	if cur := h.hubCursor(t); cur.OverflowActive || cur.LastOverflowSeq != 0 {
+		t.Fatalf("forged overflow in p.States must NOT mutate overflow cursor, got %+v", cur)
+	}
+	// 3 forged overflow items must emit inbox-only notify.spoke.abuse (never outbound signal).
+	_ = h.hubStore.Read(ctx, func(tx port.Tx) error {
+		views, err := tx.ListNotifications(port.NotifyReader{User: "admin", Admin: true}, port.NotifyFilter{Topic: "notify.spoke.abuse", Limit: 10})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(views) == 0 {
+			t.Fatal("expected notify.spoke.abuse inbox notification after 3 forged overflow items")
+		}
+		return nil
+	})
+	if _, ok := h.signalByFP("notify.spoke.abuse:" + h.nodeID); ok {
+		t.Fatal("notify.spoke.abuse must be inbox-only, not an outbound signal")
 	}
 }
 

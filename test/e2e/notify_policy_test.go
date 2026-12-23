@@ -2,8 +2,10 @@ package e2e_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -284,5 +286,37 @@ func TestForward_RealSpokeLagEstimate(t *testing.T) {
 	}
 	if maxObservedLag < 50 {
 		t.Fatalf("expected Spoke lag_estimate >= 50 on first batch of 150 pending items, got %d", maxObservedLag)
+	}
+}
+
+func TestPolicy_RoutePreviewEmptySlicesMarshalAsJSONArray(t *testing.T) {
+	t.Parallel()
+	h := newForwardHarness(t, "node-preview")
+
+	if _, err := callNotify(t, h.hubMod, api.OpNotifyRouteDelete, &api.NotifyRouteIDParams{ID: "rt-default"}); err != nil {
+		t.Fatal(err)
+	}
+
+	outAny, err := callNotify(t, h.hubMod, api.OpNotifyRoutePreview, &api.NotifyRoutePreviewParams{
+		Labels:      map[string]string{"topic": "unmatched.topic"},
+		Fingerprint: "fp-unmatched",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := outAny.(api.NotifyRoutePreviewResult)
+	if res.MatchedRouteIDs == nil || res.ChannelIDs == nil || res.EscalateChannelIDs == nil {
+		t.Fatalf("expected non-nil empty slices, got %#v", res)
+	}
+	raw, err := json.Marshal(res)
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := string(raw)
+	if !strings.Contains(body, `"matched_route_ids":[]`) || !strings.Contains(body, `"channel_ids":[]`) {
+		t.Fatalf("expected [] not null in JSON preview result, got %s", body)
+	}
+	if strings.Contains(body, ":null") {
+		t.Fatalf("preview JSON must not contain null slices, got %s", body)
 	}
 }

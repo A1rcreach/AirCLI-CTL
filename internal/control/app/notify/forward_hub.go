@@ -27,6 +27,9 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 	if len(p.States)+len(p.Events) > dn.MaxReportBatchItems {
 		return api.NodeNotifyReportResult{}, fault.New(fault.Invalid, "batch exceeds max 100 items")
 	}
+	if p.Overflow != nil && (p.Overflow.Seq <= 0 || p.Overflow.Dropped < 0) {
+		return api.NodeNotifyReportResult{}, fault.New(fault.Invalid, "invalid overflow state")
+	}
 	if raw, err := json.Marshal(p); err == nil && len(raw) > dn.MaxReportBatchBytes {
 		return api.NodeNotifyReportResult{}, fault.New(fault.Invalid, "batch exceeds max 256 KiB")
 	}
@@ -91,6 +94,7 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 			cur.SpokeEpoch = p.SpokeEpoch
 			cur.LastStateSeq = 0
 			cur.LastEventSeq = 0
+			cur.LastOverflowSeq = 0
 			cur.LastSnapshotID = ""
 			cur.SnapshotInProgress = true
 			cur.OverflowActive = false
@@ -111,7 +115,7 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 
 		// 5. Process fingerprinted state items.
 		for _, it := range p.States {
-			if !p.IsSnapshot && it.Seq <= cur.LastStateSeq && !isOverflowRealignment(cur, it) {
+			if !p.IsSnapshot && it.Seq <= cur.LastStateSeq {
 				continue // duplicate seq
 			}
 			if reason := validateSpokeStateItem(it); reason != "" {
@@ -132,10 +136,6 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 				eventKey = fmt.Sprintf("spoke:%s:%s:snap:%s:%s", p.NodeID, p.SpokeEpoch, p.SnapshotID, it.Fingerprint)
 			}
 
-			if it.Topic == "notify.spoke.overflow" {
-				cur.OverflowActive = it.State != string(dn.StateResolved)
-			}
-
 			// Authoritative Hub labels overwrite untrusted Spoke node labels.
 			labels := map[string]string{}
 			maps.Copy(labels, it.Labels)
@@ -150,10 +150,6 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 			}
 			sev := dn.Severity(it.Severity)
 			groupKey := prefixedFP
-			if it.Topic == "notify.spoke.overflow" {
-				// Group overflow signals by topic across all spokes to prevent alert storms.
-				groupKey = "notify.spoke.overflow"
-			}
 
 			if it.State == string(dn.StateResolved) {
 				if it.Transient {
@@ -355,6 +351,19 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 			}
 		}
 
+		// 6b. Process orthogonal Spoke outbox overflow level state.
+		if p.Overflow != nil && p.Overflow.Seq > cur.LastOverflowSeq {
+			ovfEnq, err := m.applySpokeOverflowLocked(tx, p, nodeLabels, now)
+			if err != nil {
+				return err
+			}
+			if ovfEnq {
+				enqueuedOutbound = true
+			}
+			cur.LastOverflowSeq = p.Overflow.Seq
+			cur.OverflowActive = p.Overflow.Active
+		}
+
 		// 7. Persist updated cursor.
 		cur.LastStateSeq = maxStateSeq
 		cur.LastEventSeq = maxEventSeq
@@ -366,6 +375,7 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 		cur.UpdatedAt = now
 		res.AckedStateSeq = cur.LastStateSeq
 		res.AckedEventSeq = cur.LastEventSeq
+		res.AckedOverflowSeq = cur.LastOverflowSeq
 		return tx.NodeCursorPut(cur)
 	})
 	if err != nil {
@@ -467,19 +477,106 @@ func validateSpokeEventItem(ev api.NodeNotifyEventItem) string {
 	return ""
 }
 
-// isOverflowRealignment reports whether an incremental synthetic
-// notify.spoke.overflow item at or below the Hub watermark must still be
-// applied because the Hub's recorded overflow state disagrees with it. A
-// snapshot watermark is the max seq of the firing rows it carried and may pass
-// an overflow transition that was never delivered. Overflow seqs are monotonic
-// within a Spoke epoch, so the Spoke only ever re-sends its latest transition
-// and applying it is idempotent.
-func isOverflowRealignment(cur dn.NodeCursorRecord, it api.NodeNotifyStateItem) bool {
-	if it.Topic != "notify.spoke.overflow" {
-		return false
+func (m *Module) applySpokeOverflowLocked(tx Repo, p api.NodeNotifyReportParams, nodeLabels map[string]string, now int64) (bool, error) {
+	ov := p.Overflow
+	const topic = "notify.spoke.overflow"
+	prefixedFP := "spoke:" + p.NodeID + ":" + topic
+	// Group overflow signals by topic across all spokes to prevent alert storms.
+	const groupKey = topic
+
+	if !ov.Active {
+		_, _ = tx.ResolveNotifications(prefixedFP, now)
+		if rec, changed, err := tx.ResolveSignalByFingerprint(prefixedFP, now); err != nil {
+			return false, err
+		} else if changed {
+			_, _ = tx.CancelUnsentSignalDeliveries(rec.ID, groupKey, "resolved before initial delivery", now)
+		}
+		return false, nil
 	}
-	if it.State == string(dn.StateResolved) {
-		return cur.OverflowActive
+
+	m.recordSignalMetric(dn.OriginSpoke)
+	byTopicMap := ov.ByTopic
+	if byTopicMap == nil {
+		byTopicMap = map[string]int64{}
 	}
-	return !cur.OverflowActive && it.State == string(dn.StateFiring)
+	topFPMap := ov.TopFP
+	if topFPMap == nil {
+		topFPMap = map[string]int64{}
+	}
+	byTopic, _ := json.Marshal(byTopicMap)
+	topFP, _ := json.Marshal(topFPMap)
+
+	title := dn.T("notify.spoke.overflow.title", "dropped", fmt.Sprint(ov.Dropped))
+	body := dn.T("notify.spoke.overflow.body", "dropped", fmt.Sprint(ov.Dropped), "topics", string(byTopic), "top", string(topFP))
+	eventKey := fmt.Sprintf("spoke:%s:%s:%d:overflow", p.NodeID, p.SpokeEpoch, ov.Seq)
+
+	labels := map[string]string{}
+	maps.Copy(labels, nodeLabels)
+	labels["node_id"] = p.NodeID
+	labels["topic"] = topic
+	labels["severity"] = string(dn.Critical)
+
+	occ := ov.LastAt
+	if occ <= 0 {
+		occ = now
+	}
+
+	_, status, err := tx.UpsertNotification(dn.Notification{
+		Draft: dn.Draft{
+			NodeID:    p.NodeID,
+			Topic:     topic,
+			Severity:  dn.Critical,
+			Subject:   "spoke-outbox",
+			Title:     title,
+			Body:      body,
+			Audience:  dn.Audience{Kind: dn.Admins},
+			DedupeKey: prefixedFP,
+		},
+		CreatedAt: now,
+		LastAt:    now,
+		EventKey:  eventKey,
+	})
+	if err != nil {
+		return false, err
+	}
+	if status == port.NotifyReplay {
+		return false, nil
+	}
+	nodeActive, globalActive, err := tx.CountActiveSignals(p.NodeID)
+	if err != nil {
+		return false, err
+	}
+	if globalActive >= MaxActiveSignalsGlobal || nodeActive >= MaxActiveSignalsPerNode {
+		return false, nil
+	}
+	rec, becameActive, err := tx.UpsertSignal(dn.SignalRecord{
+		ID:           m.newID(),
+		Origin:       dn.OriginSpoke,
+		NodeID:       p.NodeID,
+		Topic:        topic,
+		Severity:     dn.Critical,
+		State:        dn.StateFiring,
+		Fingerprint:  prefixedFP,
+		DedupeKey:    prefixedFP,
+		Subject:      "spoke-outbox",
+		Title:        title,
+		Body:         body,
+		Labels:       labels,
+		OccurredAt:   occ,
+		ReceivedAt:   now,
+		RepeatCount:  1,
+		SpokeEpoch:   p.SpokeEpoch,
+		FirstFiredAt: occ,
+	})
+	if err != nil {
+		return false, err
+	}
+	if status == port.NotifyInserted || becameActive {
+		ids, err := m.routeAndEnqueueLocked(tx, rec, groupKey, now)
+		if err != nil {
+			return false, err
+		}
+		return len(ids) > 0, nil
+	}
+	return false, nil
 }

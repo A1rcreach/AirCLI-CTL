@@ -2684,17 +2684,29 @@ type NodeNotifyEventItem struct {
 	OccurredAt int64             `json:"occurred_at"`
 }
 
+// NodeNotifyOverflowState carries the Spoke outbox overflow level state on its
+// own monotonic sequence space, orthogonal to fingerprinted state_seq and event_seq.
+type NodeNotifyOverflowState struct {
+	Seq     int64            `json:"seq"`
+	Active  bool             `json:"active"`
+	Dropped int64            `json:"dropped"`
+	ByTopic map[string]int64 `json:"by_topic,omitempty"`
+	TopFP   map[string]int64 `json:"top_fp,omitempty"`
+	LastAt  int64            `json:"last_at,omitempty"`
+}
+
 // NodeNotifyReportParams carries a Spoke->Hub notification forwarding batch or snapshot page.
 type NodeNotifyReportParams struct {
-	NodeID       string                `json:"node_id,omitempty"`
-	SpokeEpoch   string                `json:"spoke_epoch"`
-	HubEpoch     string                `json:"hub_epoch,omitempty"`
-	SnapshotID   string                `json:"snapshot_id,omitempty"`
-	SnapshotDone bool                  `json:"snapshot_done,omitempty"`
-	IsSnapshot   bool                  `json:"is_snapshot,omitempty"`
-	LagEstimate  int64                 `json:"lag_estimate,omitempty"`
-	States       []NodeNotifyStateItem `json:"states,omitempty"`
-	Events       []NodeNotifyEventItem `json:"events,omitempty"`
+	NodeID       string                   `json:"node_id,omitempty"`
+	SpokeEpoch   string                   `json:"spoke_epoch"`
+	HubEpoch     string                   `json:"hub_epoch,omitempty"`
+	SnapshotID   string                   `json:"snapshot_id,omitempty"`
+	SnapshotDone bool                     `json:"snapshot_done,omitempty"`
+	IsSnapshot   bool                     `json:"is_snapshot,omitempty"`
+	LagEstimate  int64                    `json:"lag_estimate,omitempty"`
+	States       []NodeNotifyStateItem    `json:"states,omitempty"`
+	Events       []NodeNotifyEventItem    `json:"events,omitempty"`
+	Overflow     *NodeNotifyOverflowState `json:"overflow,omitempty"`
 }
 
 // NodeNotifyRejected identifies a single rejected item so the Spoke advances past poison pills.
@@ -2710,6 +2722,7 @@ type NodeNotifyReportResult struct {
 	SnapshotRequired bool                 `json:"snapshot_required,omitempty"`
 	AckedStateSeq    int64                `json:"acked_state_seq"`
 	AckedEventSeq    int64                `json:"acked_event_seq"`
+	AckedOverflowSeq int64                `json:"acked_overflow_seq"`
 	RejectedSeqs     []NodeNotifyRejected `json:"rejected_seqs,omitempty"`
 	RetryAfterMS     int64                `json:"retry_after_ms,omitempty"`
 }

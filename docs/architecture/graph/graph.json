@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 18,
-      "loc": 10918
+      "loc": 10925
     },
     {
       "level": 1,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 27,
-      "loc": 10046
+      "loc": 10051
     },
     {
       "level": 2,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 54,
-      "loc": 26097
+      "loc": 26099
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 48,
-      "loc": 44512
+      "loc": 44521
     },
     {
       "level": 5,
@@ -283,7 +283,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 8295,
+      "loc": 8308,
       "testLoc": 399,
       "files": [
         {
@@ -384,7 +384,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 2798
+          "loc": 2811
         },
         {
           "name": "plan.go",
@@ -1458,7 +1458,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 5909,
+      "loc": 5911,
       "testLoc": 1225,
       "files": [
         {
@@ -1507,7 +1507,7 @@
         },
         {
           "name": "notify_forward.go",
-          "loc": 449
+          "loc": 450
         },
         {
           "name": "notify_policy.go",
@@ -1535,7 +1535,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 766
+          "loc": 767
         },
         {
           "name": "sshkey.go",
@@ -2225,7 +2225,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package notify owns the durable notification inbox, alert signal state, grouping, and outbound channel delivery outbox.",
-      "loc": 3423,
+      "loc": 3432,
       "testLoc": 550,
       "files": [
         {
@@ -2238,11 +2238,11 @@
         },
         {
           "name": "forward_hub.go",
-          "loc": 485
+          "loc": 582
         },
         {
           "name": "forward_spoke.go",
-          "loc": 717
+          "loc": 622
         },
         {
           "name": "module.go",
@@ -2254,7 +2254,7 @@
         },
         {
           "name": "policy.go",
-          "loc": 617
+          "loc": 624
         },
         {
           "name": "settings.go",
@@ -2971,7 +2971,7 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package notify is the notification model: what producers hand in (Draft), who it is for (Audience) and the rules a draft must satisfy.",
-      "loc": 1178,
+      "loc": 1183,
       "testLoc": 208,
       "files": [
         {
@@ -2980,7 +2980,7 @@
         },
         {
           "name": "forward.go",
-          "loc": 115
+          "loc": 116
         },
         {
           "name": "notify.go",
@@ -2988,7 +2988,7 @@
         },
         {
           "name": "policy.go",
-          "loc": 341
+          "loc": 345
         }
       ],
       "imports": 4,
@@ -4729,12 +4729,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package resilience provides pure-logic reliability primitives: deterministic jittered exponential backoff, Retry-After parsing, bounded keyed token-bucket rate limiters, keyed half-open circuit breakers, and bounded retry loops.",
-      "loc": 595,
+      "loc": 589,
       "testLoc": 310,
       "files": [
         {
           "name": "backoff.go",
-          "loc": 135
+          "loc": 129
         },
         {
           "name": "breaker.go",
@@ -9064,7 +9064,7 @@
   ],
   "stats": {
     "packages": 179,
-    "loc": 115610,
+    "loc": 115633,
     "testLoc": 30790,
     "edges": 821,
     "violations": 0,

@@ -43,13 +43,13 @@ func SeverityRank(s Severity) int {
 	}
 }
 
-// IsSpokeReservedTopic reports topics a Spoke is forbidden from forging on Hub.
-// Note: notify.spoke.overflow is allowed (synthesized by the Spoke outbox itself).
+// IsSpokeReservedTopic reports topics a Spoke is forbidden from forging on Hub
+// via p.States or p.Events (overflow travels exclusively on the dedicated Overflow field).
 func IsSpokeReservedTopic(topic string) bool {
 	if topic == "node.offline" || topic == "node.threshold" || strings.HasPrefix(topic, "node.threshold.") {
 		return true
 	}
-	if strings.HasPrefix(topic, "notify.delivery.") || topic == "notify.spoke.abuse" {
+	if strings.HasPrefix(topic, "notify.delivery.") || topic == "notify.spoke.abuse" || topic == "notify.spoke.overflow" {
 		return true
 	}
 	return false
@@ -86,19 +86,19 @@ type ForwardEventRecord struct {
 
 // ForwardMeta is the single row in notify_forward_meta.
 type ForwardMeta struct {
-	SpokeEpoch         string
-	HubEpoch           string
-	AckedStateSeq      int64
-	AckedEventSeq      int64
-	NextStateSeq       int64
-	NextEventSeq       int64
-	OverflowDropped    int64
-	OverflowByTopic    map[string]int64
-	OverflowTopFP      map[string]int64
-	OverflowLastAt     int64
-	OverflowActive     bool
-	OverflowSeq        int64
-	OverflowResolveSeq int64
+	SpokeEpoch       string
+	HubEpoch         string
+	AckedStateSeq    int64
+	AckedEventSeq    int64
+	AckedOverflowSeq int64
+	NextStateSeq     int64
+	NextEventSeq     int64
+	OverflowDropped  int64
+	OverflowByTopic  map[string]int64
+	OverflowTopFP    map[string]int64
+	OverflowLastAt   int64
+	OverflowActive   bool
+	OverflowSeq      int64
 }
 
 // NodeCursorRecord is one row in notify_node_cursors on the Hub.
@@ -107,6 +107,7 @@ type NodeCursorRecord struct {
 	SpokeEpoch         string
 	LastStateSeq       int64
 	LastEventSeq       int64
+	LastOverflowSeq    int64
 	LastSnapshotID     string
 	SnapshotInProgress bool
 	OverflowActive     bool

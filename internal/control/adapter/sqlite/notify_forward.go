@@ -15,11 +15,11 @@ func (t *txn) ForwardMetaGet() (notify.ForwardMeta, bool, error) {
 	var m notify.ForwardMeta
 	var byTopicJSON, topFPJSON string
 	var active int
-	err := t.tx.QueryRow(`SELECT spoke_epoch,hub_epoch,acked_state_seq,acked_event_seq,next_state_seq,next_event_seq,
-		overflow_dropped,overflow_by_topic_json,overflow_top_fp_json,overflow_last_at,overflow_active,overflow_seq,overflow_resolve_seq
+	err := t.tx.QueryRow(`SELECT spoke_epoch,hub_epoch,acked_state_seq,acked_event_seq,acked_overflow_seq,next_state_seq,next_event_seq,
+		overflow_dropped,overflow_by_topic_json,overflow_top_fp_json,overflow_last_at,overflow_active,overflow_seq
 		FROM notify_forward_meta WHERE id=1`).Scan(
-		&m.SpokeEpoch, &m.HubEpoch, &m.AckedStateSeq, &m.AckedEventSeq, &m.NextStateSeq, &m.NextEventSeq,
-		&m.OverflowDropped, &byTopicJSON, &topFPJSON, &m.OverflowLastAt, &active, &m.OverflowSeq, &m.OverflowResolveSeq)
+		&m.SpokeEpoch, &m.HubEpoch, &m.AckedStateSeq, &m.AckedEventSeq, &m.AckedOverflowSeq, &m.NextStateSeq, &m.NextEventSeq,
+		&m.OverflowDropped, &byTopicJSON, &topFPJSON, &m.OverflowLastAt, &active, &m.OverflowSeq)
 	if errors.Is(err, sql.ErrNoRows) {
 		return m, false, nil
 	}
@@ -51,14 +51,15 @@ func (t *txn) ForwardMetaPut(m notify.ForwardMeta) error {
 			topFP = string(b)
 		}
 	}
-	_, err := t.exec(`INSERT INTO notify_forward_meta(id,spoke_epoch,hub_epoch,acked_state_seq,acked_event_seq,next_state_seq,next_event_seq,
-		overflow_dropped,overflow_by_topic_json,overflow_top_fp_json,overflow_last_at,overflow_active,overflow_seq,overflow_resolve_seq)
+	_, err := t.exec(`INSERT INTO notify_forward_meta(id,spoke_epoch,hub_epoch,acked_state_seq,acked_event_seq,acked_overflow_seq,next_state_seq,next_event_seq,
+		overflow_dropped,overflow_by_topic_json,overflow_top_fp_json,overflow_last_at,overflow_active,overflow_seq)
 		VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
 			spoke_epoch=excluded.spoke_epoch,
 			hub_epoch=excluded.hub_epoch,
 			acked_state_seq=excluded.acked_state_seq,
 			acked_event_seq=excluded.acked_event_seq,
+			acked_overflow_seq=excluded.acked_overflow_seq,
 			next_state_seq=excluded.next_state_seq,
 			next_event_seq=excluded.next_event_seq,
 			overflow_dropped=excluded.overflow_dropped,
@@ -66,10 +67,9 @@ func (t *txn) ForwardMetaPut(m notify.ForwardMeta) error {
 			overflow_top_fp_json=excluded.overflow_top_fp_json,
 			overflow_last_at=excluded.overflow_last_at,
 			overflow_active=excluded.overflow_active,
-			overflow_seq=excluded.overflow_seq,
-			overflow_resolve_seq=excluded.overflow_resolve_seq`,
-		m.SpokeEpoch, m.HubEpoch, m.AckedStateSeq, m.AckedEventSeq, m.NextStateSeq, m.NextEventSeq,
-		m.OverflowDropped, byTopic, topFP, m.OverflowLastAt, boolInt(m.OverflowActive), m.OverflowSeq, m.OverflowResolveSeq)
+			overflow_seq=excluded.overflow_seq`,
+		m.SpokeEpoch, m.HubEpoch, m.AckedStateSeq, m.AckedEventSeq, m.AckedOverflowSeq, m.NextStateSeq, m.NextEventSeq,
+		m.OverflowDropped, byTopic, topFP, m.OverflowLastAt, boolInt(m.OverflowActive), m.OverflowSeq)
 	return err
 }
 
@@ -380,9 +380,9 @@ func (t *txn) NodeAuthInfo(nodeID string) (string, map[string]string, bool, erro
 func (t *txn) NodeCursorGet(nodeID string) (notify.NodeCursorRecord, bool, error) {
 	var c notify.NodeCursorRecord
 	var snapInProg, overflow int
-	err := t.tx.QueryRow(`SELECT node_id,spoke_epoch,last_state_seq,last_event_seq,last_snapshot_id,snapshot_in_progress,overflow_active,lag_estimate,updated_at
+	err := t.tx.QueryRow(`SELECT node_id,spoke_epoch,last_state_seq,last_event_seq,last_overflow_seq,last_snapshot_id,snapshot_in_progress,overflow_active,lag_estimate,updated_at
 		FROM notify_node_cursors WHERE node_id=?`, nodeID).Scan(
-		&c.NodeID, &c.SpokeEpoch, &c.LastStateSeq, &c.LastEventSeq, &c.LastSnapshotID,
+		&c.NodeID, &c.SpokeEpoch, &c.LastStateSeq, &c.LastEventSeq, &c.LastOverflowSeq, &c.LastSnapshotID,
 		&snapInProg, &overflow, &c.LagEstimate, &c.UpdatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, false, nil
@@ -393,18 +393,19 @@ func (t *txn) NodeCursorGet(nodeID string) (notify.NodeCursorRecord, bool, error
 }
 
 func (t *txn) NodeCursorPut(c notify.NodeCursorRecord) error {
-	_, err := t.exec(`INSERT INTO notify_node_cursors(node_id,spoke_epoch,last_state_seq,last_event_seq,last_snapshot_id,snapshot_in_progress,overflow_active,lag_estimate,updated_at)
-		VALUES(?,?,?,?,?,?,?,?,?)
+	_, err := t.exec(`INSERT INTO notify_node_cursors(node_id,spoke_epoch,last_state_seq,last_event_seq,last_overflow_seq,last_snapshot_id,snapshot_in_progress,overflow_active,lag_estimate,updated_at)
+		VALUES(?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(node_id) DO UPDATE SET
 			spoke_epoch=excluded.spoke_epoch,
 			last_state_seq=excluded.last_state_seq,
 			last_event_seq=excluded.last_event_seq,
+			last_overflow_seq=excluded.last_overflow_seq,
 			last_snapshot_id=excluded.last_snapshot_id,
 			snapshot_in_progress=excluded.snapshot_in_progress,
 			overflow_active=excluded.overflow_active,
 			lag_estimate=excluded.lag_estimate,
 			updated_at=excluded.updated_at`,
-		c.NodeID, c.SpokeEpoch, c.LastStateSeq, c.LastEventSeq, c.LastSnapshotID,
+		c.NodeID, c.SpokeEpoch, c.LastStateSeq, c.LastEventSeq, c.LastOverflowSeq, c.LastSnapshotID,
 		boolInt(c.SnapshotInProgress), boolInt(c.OverflowActive), c.LagEstimate, c.UpdatedAt)
 	return err
 }

@@ -291,6 +291,13 @@ func (m *Module) routeDelete(c *module.Call) (any, error) {
 	return api.OpResult{}, nil
 }
 
+func nonNilStrings(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
+}
+
 func (m *Module) routePreview(c *module.Call) (any, error) {
 	p := c.Params.(*api.NotifyRoutePreviewParams)
 	now := m.Env.Now().Unix()
@@ -306,8 +313,8 @@ func (m *Module) routePreview(c *module.Call) (any, error) {
 		return nil, err
 	}
 	return api.NotifyRoutePreviewResult{
-		MatchedRouteIDs:    dec.MatchedRouteIDs,
-		ChannelIDs:         dec.ChannelIDs,
+		MatchedRouteIDs:    nonNilStrings(dec.MatchedRouteIDs),
+		ChannelIDs:         nonNilStrings(dec.ChannelIDs),
 		GroupKey:           dec.GroupKey,
 		GroupWaitSec:       dec.GroupWaitSec,
 		RepeatIntervalSec:  dec.RepeatIntervalSec,
@@ -317,7 +324,7 @@ func (m *Module) routePreview(c *module.Call) (any, error) {
 		InhibitRuleID:      dec.InhibitRuleID,
 		InhibitSourceFP:    dec.InhibitSourceFP,
 		EscalateAfterSec:   dec.EscalateAfterSec,
-		EscalateChannelIDs: dec.EscalateChannelIDs,
+		EscalateChannelIDs: nonNilStrings(dec.EscalateChannelIDs),
 	}, nil
 }
 

@@ -2205,6 +2205,26 @@
     "ref": "NodeTelemetrySnapshot"
    }
   },
+  "node.telemetry.top": {
+   "class": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeTelemetryTopParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeTelemetryTopResult"
+   }
+  },
   "node.telemetry.traffic": {
    "class": "authorized",
    "effect": "read",
@@ -14984,6 +15004,216 @@
     "optional": false
    }
   ],
+  "NodeTelemetryCapabilities": [
+   {
+    "name": "systemd",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeTelemetrySystemdCap"
+    },
+    "optional": true
+   },
+   {
+    "name": "docker",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeTelemetryDockerCap"
+    },
+    "optional": true
+   },
+   {
+    "name": "kube",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeTelemetryKubeCap"
+    },
+    "optional": true
+   },
+   {
+    "name": "thermal",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeTelemetryThermalCap"
+    },
+    "optional": true
+   },
+   {
+    "name": "gpu",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeTelemetryGPUCap"
+    },
+    "optional": true
+   },
+   {
+    "name": "smart",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeTelemetrySMARTCap"
+    },
+    "optional": true
+   },
+   {
+    "name": "power",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeTelemetryPowerCap"
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryDockerCap": [
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "observed_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "running",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "stopped",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "total",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NodeTelemetryGPUCap": [
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "observed_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "devices",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTelemetryGPUDevice"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryGPUDevice": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "util_pct",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "mem_used_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "mem_total_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "temp_c",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryKubeCap": [
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "observed_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "node_ready",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "pod_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
   "NodeTelemetryMount": [
    {
     "name": "mount",
@@ -15070,6 +15300,158 @@
      "kind": "integer"
     },
     "optional": false
+   }
+  ],
+  "NodeTelemetryPowerCap": [
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "observed_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "on_battery",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "capacity_pct",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryProcess": [
+   {
+    "name": "pid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "comm",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "cpu_pct",
+    "type": {
+     "kind": "number"
+    },
+    "optional": false
+   },
+   {
+    "name": "rss_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "service_name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetrySMARTCap": [
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "observed_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "disks",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTelemetrySMARTDisk"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetrySMARTDisk": [
+   {
+    "name": "device",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "model",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "healthy",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "temp_c",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    }
   ],
   "NodeTelemetrySeriesParams": [
@@ -15460,6 +15842,14 @@
      "kind": "boolean"
     },
     "optional": true
+   },
+   {
+    "name": "capabilities",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeTelemetryCapabilities"
+    },
+    "optional": true
    }
   ],
   "NodeTelemetryStatic": [
@@ -15520,6 +15910,164 @@
      "kind": "string"
     },
     "optional": true
+   }
+  ],
+  "NodeTelemetrySystemdCap": [
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "observed_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "failed_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "failed_units",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryThermalCap": [
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "observed_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "max_temp_c",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "hot_sensor",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "sensors",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTelemetryThermalReading"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryThermalReading": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "temp_c",
+    "type": {
+     "kind": "number"
+    },
+    "optional": false
+   }
+  ],
+  "NodeTelemetryTopParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "limit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryTopResult": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "by_cpu",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTelemetryProcess"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "by_mem",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTelemetryProcess"
+     }
+    },
+    "optional": false
    }
   ],
   "NodeTelemetryTrafficParams": [

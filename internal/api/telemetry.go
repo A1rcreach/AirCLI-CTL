@@ -8,6 +8,7 @@ const (
 	OpNodeTelemetrySeries  Op = "node.telemetry.series"
 	OpNodeTelemetryTraffic Op = "node.telemetry.traffic"
 	OpNodeTelemetryStream  Op = "node.telemetry.stream"
+	OpNodeTelemetryTop     Op = "node.telemetry.top"
 )
 
 // SentinelEnvelope is the unified wire frame pushed by Sentinel agents on both
@@ -87,24 +88,25 @@ type NodeTelemetrySnapshot struct {
 	Static            *NodeTelemetryStatic `json:"static,omitempty"`
 
 	// Detail (P1 operational) fields
-	Mounts         []NodeTelemetryMount `json:"mounts,omitempty"`
-	NICs           []NodeTelemetryNIC   `json:"nics,omitempty"`
-	DiskReadBps    *float64             `json:"disk_read_bps,omitempty"`
-	DiskWriteBps   *float64             `json:"disk_write_bps,omitempty"`
-	DiskReadIOPS   *float64             `json:"disk_read_iops,omitempty"`
-	DiskWriteIOPS  *float64             `json:"disk_write_iops,omitempty"`
-	DiskIOUtilPct  *float64             `json:"disk_io_util_pct,omitempty"`
-	TCPConn        *uint64              `json:"tcp_conn,omitempty"`
-	UDPConn        *uint64              `json:"udp_conn,omitempty"`
-	TCPEstablished *uint64              `json:"tcp_established,omitempty"`
-	FDUsed         *uint64              `json:"fd_used,omitempty"`
-	FDMax          *uint64              `json:"fd_max,omitempty"`
-	ProcessCount   *uint64              `json:"process_count,omitempty"`
-	ThreadCount    *uint64              `json:"thread_count,omitempty"`
-	PSICPUSome     *float64             `json:"psi_cpu_some,omitempty"`
-	PSIMemSome     *float64             `json:"psi_mem_some,omitempty"`
-	PSIIOSome      *float64             `json:"psi_io_some,omitempty"`
-	ClockSynced    *bool                `json:"clock_synced,omitempty"`
+	Mounts         []NodeTelemetryMount       `json:"mounts,omitempty"`
+	NICs           []NodeTelemetryNIC         `json:"nics,omitempty"`
+	DiskReadBps    *float64                   `json:"disk_read_bps,omitempty"`
+	DiskWriteBps   *float64                   `json:"disk_write_bps,omitempty"`
+	DiskReadIOPS   *float64                   `json:"disk_read_iops,omitempty"`
+	DiskWriteIOPS  *float64                   `json:"disk_write_iops,omitempty"`
+	DiskIOUtilPct  *float64                   `json:"disk_io_util_pct,omitempty"`
+	TCPConn        *uint64                    `json:"tcp_conn,omitempty"`
+	UDPConn        *uint64                    `json:"udp_conn,omitempty"`
+	TCPEstablished *uint64                    `json:"tcp_established,omitempty"`
+	FDUsed         *uint64                    `json:"fd_used,omitempty"`
+	FDMax          *uint64                    `json:"fd_max,omitempty"`
+	ProcessCount   *uint64                    `json:"process_count,omitempty"`
+	ThreadCount    *uint64                    `json:"thread_count,omitempty"`
+	PSICPUSome     *float64                   `json:"psi_cpu_some,omitempty"`
+	PSIMemSome     *float64                   `json:"psi_mem_some,omitempty"`
+	PSIIOSome      *float64                   `json:"psi_io_some,omitempty"`
+	ClockSynced    *bool                      `json:"clock_synced,omitempty"`
+	Capabilities   *NodeTelemetryCapabilities `json:"capabilities,omitempty"`
 }
 
 // TelemetrySeriesPoint is one time-series point at raw, 1m, or 10m resolution.

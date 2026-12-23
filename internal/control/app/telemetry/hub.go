@@ -61,7 +61,7 @@ var (
 		"disk_read_bps", "disk_write_bps", "disk_read_iops", "disk_write_iops", "disk_io_util_pct",
 		"tcp_conn", "udp_conn", "tcp_established",
 		"fd_used", "fd_max", "process_count", "thread_count",
-		"psi_cpu_some", "psi_mem_some", "psi_io_some", "clock_synced",
+		"psi_cpu_some", "psi_mem_some", "psi_io_some", "clock_synced", "capabilities",
 	}
 	AllFields = append(slices.Clone(CoreFields), DetailFields...)
 )
@@ -146,20 +146,20 @@ func (r *seriesRing) all() []api.TelemetrySeriesPoint {
 }
 
 type nodeState struct {
-	nodeID         string
-	ring           *seriesRing
-	static         *api.NodeTelemetryStatic
-	fast           *fastFrame
-	slow           *slowFrame
-	lastSeen       int64
-	offlineAlerted bool
-	lastThreshAt   int64
-	curAcc         *minuteAccumulator
-	readyRollups   []port.TelemetryRollupRow
-	last10mBucket  int64
-	lastRxTot      *uint64
-	lastTxTot      *uint64
-	trafficDirty   bool
+	nodeID        string
+	ring          *seriesRing
+	static        *api.NodeTelemetryStatic
+	fast          *fastFrame
+	slow          *slowFrame
+	caps          *api.NodeTelemetryCapabilities
+	lastSeen      int64
+	alerts        *nodeAlertMachine
+	curAcc        *minuteAccumulator
+	readyRollups  []port.TelemetryRollupRow
+	last10mBucket int64
+	lastRxTot     *uint64
+	lastTxTot     *uint64
+	trafficDirty  bool
 }
 
 func (ns *nodeState) snapshot(nowUnix int64) api.NodeTelemetrySnapshot {
@@ -169,6 +169,7 @@ func (ns *nodeState) snapshot(nowUnix int64) api.NodeTelemetrySnapshot {
 		TimestampUnix: ns.lastSeen,
 		Online:        online,
 		Static:        ns.static,
+		Capabilities:  ns.caps,
 	}
 	if ns.fast != nil {
 		f := ns.fast
@@ -265,7 +266,9 @@ type Hub struct {
 	Alert          func(ctx context.Context, nodeID, topic, severity, key string, args map[string]any)
 	RunLocal       func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error
 	LocalIdentity  func(ctx context.Context) (LocalTarget, error)
+	SampleTop      func(ctx context.Context, limit int) (api.NodeTelemetryTopResult, error)
 	SampleInterval time.Duration
+	AlertPolicy    AlertPolicy
 
 	localMu     sync.Mutex
 	mu          sync.RWMutex
@@ -281,9 +284,10 @@ func NewHub(capacity int) *Hub {
 		capacity = defaultRingCapacity
 	}
 	return &Hub{
-		capacity: capacity,
-		nodes:    map[string]*nodeState{},
-		subs:     map[chan api.NodeTelemetrySnapshot]struct{}{},
+		capacity:    capacity,
+		AlertPolicy: DefaultAlertPolicy(),
+		nodes:       map[string]*nodeState{},
+		subs:        map[chan api.NodeTelemetrySnapshot]struct{}{},
 	}
 }
 
@@ -298,6 +302,7 @@ func (h *Hub) Ops() []module.OpDef {
 		{Op: api.OpNodeTelemetrySeries, Meta: auth, Effect: module.Read, Resource: kind, Handler: h.opSeries},
 		{Op: api.OpNodeTelemetryTraffic, Meta: auth, Effect: module.Read, Resource: kind, Handler: h.opTraffic},
 		{Op: api.OpNodeTelemetryStream, Meta: authFields, Effect: module.Read, Resource: kind, Handler: h.opStream},
+		{Op: api.OpNodeTelemetryTop, Meta: auth, Effect: module.Read, Resource: kind, Handler: h.opTop},
 	}
 }
 
@@ -314,6 +319,7 @@ func (h *Hub) getOrCreateLocked(nodeID string) *nodeState {
 		ns = &nodeState{
 			nodeID: nodeID,
 			ring:   newSeriesRing(h.capacity),
+			alerts: newNodeAlertMachine(),
 		}
 		h.nodes[nodeID] = ns
 	}
@@ -352,7 +358,10 @@ func (h *Hub) IngestEnvelope(env api.SentinelEnvelope) {
 	h.mu.Lock()
 	ns := h.getOrCreateLocked(env.NodeID)
 	ns.lastSeen = ts
-	ns.offlineAlerted = false
+	var onlineRecovered *pendingAlert
+	if ns.alerts != nil {
+		onlineRecovered = ns.alerts.onSample(env.NodeID, h.AlertPolicy)
+	}
 
 	ensureBucket := func() {
 		if ns.curAcc == nil {
@@ -397,6 +406,12 @@ func (h *Hub) IngestEnvelope(env api.SentinelEnvelope) {
 			}
 			broadcast = true
 		}
+	case "cap":
+		var caps api.NodeTelemetryCapabilities
+		if err := json.Unmarshal(env.Data, &caps); err == nil {
+			ns.caps = &caps
+			broadcast = true
+		}
 	}
 
 	if broadcast {
@@ -409,6 +424,9 @@ func (h *Hub) IngestEnvelope(env api.SentinelEnvelope) {
 		}
 	}
 	h.mu.Unlock()
+	if onlineRecovered != nil && h.Alert != nil {
+		h.Alert(context.Background(), onlineRecovered.nodeID, onlineRecovered.topic, onlineRecovered.severity, onlineRecovered.key, onlineRecovered.args)
+	}
 }
 
 // Forget evicts nodeID from in-memory telemetry state.
@@ -562,10 +580,6 @@ func (h *Hub) Step(ctx context.Context) {
 	curBucket1m := (now / 60) * 60
 	curBucket10m := (now / 600) * 600
 
-	type pendingAlert struct {
-		nodeID, topic, severity, key string
-		args                         map[string]any
-	}
 	type pendingTraffic struct {
 		nodeID       string
 		rxTot, txTot uint64
@@ -583,32 +597,10 @@ func (h *Hub) Step(ctx context.Context) {
 
 	h.mu.Lock()
 	for id, ns := range h.nodes {
-		if now > 0 && ns.lastSeen > 0 && now-ns.lastSeen > offlineAfterSec && !ns.offlineAlerted {
-			ns.offlineAlerted = true
-			alerts = append(alerts, pendingAlert{
-				nodeID: id, topic: "node.offline", severity: "critical",
-				key: "notify.node.offline", args: map[string]any{"node": id},
-			})
+		if ns.alerts == nil {
+			ns.alerts = newNodeAlertMachine()
 		}
-		if now == 0 || now-ns.lastThreshAt >= alertCooldownSec {
-			snap := ns.snapshot(now)
-			var metric string
-			var val float64
-			if snap.CPUPercent != nil && *snap.CPUPercent >= 95 {
-				metric, val = "cpu", *snap.CPUPercent
-			} else if snap.MemTotalBytes != nil && *snap.MemTotalBytes > 0 && snap.MemUsedBytes != nil && float64(*snap.MemUsedBytes)/float64(*snap.MemTotalBytes)*100 >= 95 {
-				metric, val = "memory", float64(*snap.MemUsedBytes)/float64(*snap.MemTotalBytes)*100
-			} else if snap.DiskTotalBytes != nil && *snap.DiskTotalBytes > 0 && snap.DiskUsedBytes != nil && float64(*snap.DiskUsedBytes)/float64(*snap.DiskTotalBytes)*100 >= 95 {
-				metric, val = "disk", float64(*snap.DiskUsedBytes)/float64(*snap.DiskTotalBytes)*100
-			}
-			if metric != "" {
-				ns.lastThreshAt = now
-				alerts = append(alerts, pendingAlert{
-					nodeID: id, topic: "node.threshold", severity: "warning",
-					key: "notify.node.threshold", args: map[string]any{"node": id, "metric": metric, "value": int(val)},
-				})
-			}
-		}
+		alerts = append(alerts, ns.alerts.evaluate(id, now, ns.lastSeen, ns.snapshot(now), h.AlertPolicy)...)
 
 		// Flush completed 1m buckets (either rolled over on Ingest or older than curBucket1m).
 		if ns.curAcc != nil && curBucket1m > ns.curAcc.bucketTS {
@@ -904,4 +896,38 @@ func (h *Hub) opStream(c *module.Call) (any, error) {
 			}
 		}
 	}
+}
+
+func (h *Hub) opTop(c *module.Call) (any, error) {
+	p := c.Params.(*api.NodeTelemetryTopParams)
+	if h.SampleTop == nil {
+		return nil, fault.User(fault.Unsupported, "err.detail.unsupported", nil, "on-demand process diagnostics unavailable")
+	}
+	res, err := h.SampleTop(c.Ctx, p.Limit)
+	if err != nil {
+		return nil, err
+	}
+	nodeID := p.NodeID
+	if nodeID == "" {
+		nodeID = c.NodeID
+	}
+	if nodeID == "" {
+		h.mu.RLock()
+		nodeID = h.localNodeID
+		h.mu.RUnlock()
+	}
+	if nodeID == "" {
+		nodeID = LocalNodeID
+	}
+	res.NodeID = nodeID
+	if res.TimestampUnix == 0 {
+		res.TimestampUnix = h.nowTime().Unix()
+	}
+	if res.ByCPU == nil {
+		res.ByCPU = []api.NodeTelemetryProcess{}
+	}
+	if res.ByMem == nil {
+		res.ByMem = []api.NodeTelemetryProcess{}
+	}
+	return res, nil
 }

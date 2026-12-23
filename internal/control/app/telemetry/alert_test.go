@@ -1,0 +1,181 @@
+package telemetry
+
+import (
+	"context"
+	"encoding/json"
+	"reflect"
+	"testing"
+	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+)
+
+func TestAlertConcurrentMultiDimNoMaskingAndForDebounceAndRecovery(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1700010000, 0)}
+	h := NewHub(10)
+	h.Clock = clk
+
+	type fired struct {
+		topic, severity, metric, target string
+	}
+	var events []fired
+	h.Alert = func(_ context.Context, _, topic, severity, _ string, args map[string]any) {
+		m, _ := args["metric"].(string)
+		tgt, _ := args["target"].(string)
+		events = append(events, fired{topic: topic, severity: severity, metric: m, target: tgt})
+	}
+
+	ctx := context.Background()
+	pushBreach := func(ts int64, cpu float64, diskUsed uint64, inodePct float64, failedUnits int, smartHealthy bool) {
+		h.IngestEnvelope(makeFastEnv("n1", ts, cpu, 100, 400, 0, 0))
+		slowRaw, _ := json.Marshal(slowFrame{
+			Mounts: []api.NodeTelemetryMount{
+				{Mount: "/", FS: "ext4", UsedBytes: 10, TotalBytes: 100, InodeUsedPct: f64p(inodePct)},
+				{Mount: "/data", FS: "xfs", UsedBytes: diskUsed, TotalBytes: 100},
+			},
+		})
+		h.IngestEnvelope(api.SentinelEnvelope{NodeID: "n1", Kind: "slow", TS: ts, Data: slowRaw})
+		capRaw, _ := json.Marshal(api.NodeTelemetryCapabilities{
+			Systemd: &api.NodeTelemetrySystemdCap{
+				NodeTelemetryCapabilityState: api.NodeTelemetryCapabilityState{Status: "ready", ObservedAt: ts},
+				FailedCount:                  failedUnits,
+			},
+			SMART: &api.NodeTelemetrySMARTCap{
+				NodeTelemetryCapabilityState: api.NodeTelemetryCapabilityState{Status: "degraded", ObservedAt: ts},
+				Disks:                        []api.NodeTelemetrySMARTDisk{{Device: "nvme0", Healthy: &smartHealthy}},
+			},
+		})
+		h.IngestEnvelope(api.SentinelEnvelope{NodeID: "n1", Kind: "cap", TS: ts, Data: capRaw})
+	}
+
+	// 1. T=0: transient spike (CPU=98, /data=97%, inode=96%, failed=1, SMART=unhealthy)
+	// SMART has ForSec=0 (immediate critical), while CPU/disk/inode/systemd require ForSec=60s!
+	pushBreach(1700010000, 98, 97, 96, 1, false)
+	h.Step(ctx)
+	if len(events) != 1 || events[0].metric != "smart" || events[0].severity != "critical" {
+		t.Fatalf("expected only immediate SMART critical alert at T=0, got %+v", events)
+	}
+
+	// 2. T=30: still below ForSec=60s -> no threshold alerts yet
+	clk.Set(time.Unix(1700010030, 0))
+	pushBreach(1700010030, 98, 97, 96, 1, false)
+	h.Step(ctx)
+	if len(events) != 1 {
+		t.Fatalf("expected no debounced alerts before 60s, got %+v", events)
+	}
+
+	// 3. T=60: sustained 60s -> ALL four dimensions (cpu, disk:/data, inode:/, systemd) fire concurrently without else-if masking!
+	clk.Set(time.Unix(1700010060, 0))
+	pushBreach(1700010060, 98, 97, 96, 1, false)
+	h.Step(ctx)
+	gotMetrics := map[string]bool{}
+	for _, ev := range events[1:] {
+		if ev.topic == "node.threshold" {
+			gotMetrics[ev.metric+":"+ev.target] = true
+		}
+	}
+	for _, want := range []string{"cpu:", "disk:/data", "inode:/", "systemd_failed:"} {
+		if !gotMetrics[want] {
+			t.Fatalf("expected concurrent alert %q to fire without masking, got %+v", want, gotMetrics)
+		}
+	}
+
+	// 4. Hysteresis band check: CPU drops to 90% (> 85% recover threshold) -> MUST NOT resolve
+	events = nil
+	clk.Set(time.Unix(1700010100, 0))
+	pushBreach(1700010100, 90, 50, 10, 0, true)
+	h.Step(ctx)
+	clk.Set(time.Unix(1700010135, 0))
+	pushBreach(1700010135, 90, 50, 10, 0, true)
+	h.Step(ctx)
+	for _, ev := range events {
+		if ev.metric == "cpu" && ev.topic == "node.threshold.resolved" {
+			t.Fatalf("cpu must not resolve while in hysteresis band (90%% > 85%%): %+v", events)
+		}
+	}
+
+	// 5. CPU drops to 70% (<= 85%) for 30s -> resolves!
+	events = nil
+	clk.Set(time.Unix(1700010140, 0))
+	pushBreach(1700010140, 70, 50, 10, 0, true)
+	h.Step(ctx)
+	clk.Set(time.Unix(1700010175, 0))
+	pushBreach(1700010175, 70, 50, 10, 0, true)
+	h.Step(ctx)
+	resolvedCPU := false
+	for _, ev := range events {
+		if ev.metric == "cpu" && ev.topic == "node.threshold.resolved" {
+			resolvedCPU = true
+		}
+	}
+	if !resolvedCPU {
+		t.Fatalf("expected cpu node.threshold.resolved after 30s below 85%%, got %+v", events)
+	}
+}
+
+func TestOnlineStateMachineHysteresisAndRecovery(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1700020000, 0)}
+	h := NewHub(10)
+	h.Clock = clk
+	var topics []string
+	h.Alert = func(_ context.Context, _, topic, _, _ string, _ map[string]any) {
+		topics = append(topics, topic)
+	}
+	ctx := context.Background()
+
+	h.IngestEnvelope(makeFastEnv("n1", 1700020000, 10, 100, 400, 0, 0))
+	// T+10s -> Suspect (no offline alert yet)
+	clk.Set(time.Unix(1700020010, 0))
+	h.Step(ctx)
+	if len(topics) != 0 {
+		t.Fatalf("expected suspect state without alert, got %v", topics)
+	}
+
+	// T+20s (>15s) -> Offline alert fires once
+	clk.Set(time.Unix(1700020020, 0))
+	h.Step(ctx)
+	if len(topics) != 1 || topics[0] != "node.offline" {
+		t.Fatalf("expected node.offline, got %v", topics)
+	}
+
+	// 1st frame back does NOT immediately fire node.online (needs 2 consecutive frames)
+	h.IngestEnvelope(makeFastEnv("n1", 1700020025, 10, 100, 400, 0, 0))
+	if len(topics) != 1 {
+		t.Fatalf("expected hysteresis before node.online on 1st frame, got %v", topics)
+	}
+
+	// 2nd consecutive frame -> node.online recovery fires!
+	h.IngestEnvelope(makeFastEnv("n1", 1700020027, 10, 100, 400, 0, 0))
+	if len(topics) != 2 || topics[1] != "node.online" {
+		t.Fatalf("expected node.online after 2 consecutive frames, got %v", topics)
+	}
+}
+
+func TestOpTopExcludesCmdlineEnvironAndWorks(t *testing.T) {
+	// Structural guard: api.NodeTelemetryProcess MUST NOT carry cmdline or environ fields
+	typ := reflect.TypeOf(api.NodeTelemetryProcess{})
+	for i := 0; i < typ.NumField(); i++ {
+		tag := typ.Field(i).Tag.Get("json")
+		if tag == "cmdline" || tag == "environ" || tag == "env" || tag == "args" {
+			t.Fatalf("forbidden sensitive field on NodeTelemetryProcess: %s", tag)
+		}
+	}
+
+	h := NewHub(10)
+	h.Clock = &fakeClock{t: time.Unix(1700030000, 0)}
+	h.SampleTop = func(_ context.Context, limit int) (api.NodeTelemetryTopResult, error) {
+		return api.NodeTelemetryTopResult{
+			ByCPU: []api.NodeTelemetryProcess{{PID: 42, Comm: "airctl", State: "S", CPUPct: 2.5, RSSBytes: 1024, ServiceName: "web"}},
+			ByMem: []api.NodeTelemetryProcess{{PID: 42, Comm: "airctl", State: "S", CPUPct: 2.5, RSSBytes: 1024, ServiceName: "web"}},
+		}, nil
+	}
+	res, err := h.opTop(&module.Call{Ctx: context.Background(), Params: &api.NodeTelemetryTopParams{NodeID: "local", Limit: 5}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	tr := res.(api.NodeTelemetryTopResult)
+	if tr.NodeID != "local" || len(tr.ByCPU) != 1 || tr.ByCPU[0].ServiceName != "web" {
+		t.Fatalf("unexpected opTop result: %+v", tr)
+	}
+}

@@ -18,6 +18,7 @@ import (
 const (
 	defaultFastInterval = 2 * time.Second
 	defaultSlowInterval = 15 * time.Second
+	defaultCapInterval  = 60 * time.Second
 	sectorBytes         = 512.0
 )
 
@@ -43,6 +44,8 @@ type Readers struct {
 type Agent struct {
 	Clock        clock.Clock
 	SlowInterval time.Duration
+	CapInterval  time.Duration
+	Probes       spi.SentinelProber
 	Readers      Readers
 
 	seq atomic.Uint64
@@ -62,7 +65,7 @@ type Agent struct {
 
 // NewAgent returns a Sentinel Agent wired to live Linux /proc and sysfs readers.
 func NewAgent(clk clock.Clock) *Agent {
-	return &Agent{Clock: clk, SlowInterval: defaultSlowInterval}
+	return &Agent{Clock: clk, SlowInterval: defaultSlowInterval, CapInterval: defaultCapInterval}
 }
 
 func (a *Agent) nowUnix() int64 {
@@ -437,6 +440,15 @@ func (a *Agent) SampleSlow() (spi.SentinelEnvelope, error) {
 	return a.wrap(spi.SentinelFrameSlow, out)
 }
 
+// SampleCapabilities collects one P2 capability-driven envelope.
+func (a *Agent) SampleCapabilities(ctx context.Context) (spi.SentinelEnvelope, error) {
+	if a.Probes == nil {
+		return spi.SentinelEnvelope{}, nil
+	}
+	caps := a.Probes.Collect(ctx)
+	return a.wrap(spi.SentinelFrameCap, caps)
+}
+
 // Run drives multi-rate Sentinel collection until ctx is cancelled.
 func (a *Agent) Run(ctx context.Context, fastInterval time.Duration, sink spi.SentinelSink) error {
 	if sink == nil {
@@ -449,6 +461,10 @@ func (a *Agent) Run(ctx context.Context, fastInterval time.Duration, sink spi.Se
 	if slowInterval <= 0 {
 		slowInterval = defaultSlowInterval
 	}
+	capInterval := a.CapInterval
+	if capInterval <= 0 {
+		capInterval = defaultCapInterval
+	}
 
 	if env, err := a.SampleStatic(); err == nil {
 		_ = sink.Push(ctx, env)
@@ -459,11 +475,18 @@ func (a *Agent) Run(ctx context.Context, fastInterval time.Duration, sink spi.Se
 	if env, err := a.SampleSlow(); err == nil {
 		_ = sink.Push(ctx, env)
 	}
+	if a.Probes != nil {
+		if env, err := a.SampleCapabilities(ctx); err == nil && env.Kind != "" {
+			_ = sink.Push(ctx, env)
+		}
+	}
 
 	fastTicker := time.NewTicker(fastInterval)
 	defer fastTicker.Stop()
 	slowTicker := time.NewTicker(slowInterval)
 	defer slowTicker.Stop()
+	capTicker := time.NewTicker(capInterval)
+	defer capTicker.Stop()
 
 	for {
 		select {
@@ -476,6 +499,12 @@ func (a *Agent) Run(ctx context.Context, fastInterval time.Duration, sink spi.Se
 		case <-slowTicker.C:
 			if env, err := a.SampleSlow(); err == nil {
 				_ = sink.Push(ctx, env)
+			}
+		case <-capTicker.C:
+			if a.Probes != nil {
+				if env, err := a.SampleCapabilities(ctx); err == nil && env.Kind != "" {
+					_ = sink.Push(ctx, env)
+				}
 			}
 		}
 	}

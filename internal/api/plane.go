@@ -60,6 +60,7 @@ var nodeLocalNames = map[Op]struct{}{
 	OpCertDelete:                {},
 	OpCertRenew:                 {},
 	OpCertACME:                  {},
+	OpNodeTelemetryTop:          {},
 }
 
 // NodeLocal reports whether op executes on a node. Hub-global operations

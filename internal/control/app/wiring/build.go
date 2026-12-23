@@ -106,6 +106,8 @@ type Deps struct {
 	GatewayProcess port.GatewayProcess
 	// RunSentinel runs the local Sentinel telemetry agent loop.
 	RunSentinel func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error
+	// SampleTop performs an on-demand, non-persisted Top N process snapshot on this host.
+	SampleTop func(ctx context.Context, limit int) (api.NodeTelemetryTopResult, error)
 }
 
 // App is the assembled control plane.
@@ -316,6 +318,7 @@ func assemble(d Deps, checkContractClasses bool) (*App, error) {
 	}
 	nodeMod.Telemetry = telemHub.Ingest
 	telemHub.RunLocal = d.RunSentinel
+	telemHub.SampleTop = d.SampleTop
 	telemHub.LocalIdentity = func(ctx context.Context) (telemetry.LocalTarget, error) {
 		id, active, err := nodeMod.LocalTelemetryTarget(ctx)
 		if err != nil {

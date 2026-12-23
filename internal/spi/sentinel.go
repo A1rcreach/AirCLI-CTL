@@ -13,6 +13,7 @@ const (
 	SentinelFrameStatic SentinelFrameKind = "static"
 	SentinelFrameFast   SentinelFrameKind = "fast"
 	SentinelFrameSlow   SentinelFrameKind = "slow"
+	SentinelFrameCap    SentinelFrameKind = "cap"
 )
 
 // SentinelEnvelope is the unified telemetry frame emitted by Sentinel agents
@@ -106,6 +107,102 @@ type SentinelSlow struct {
 	PSIMemSome       *float64        `json:"psi_mem_some,omitempty"`
 	PSIIOSome        *float64        `json:"psi_io_some,omitempty"`
 	ClockSynced      *bool           `json:"clock_synced,omitempty"`
+}
+
+// CapabilityStatus describes the observed readiness of a P2 hardware/runtime probe.
+type CapabilityStatus string
+
+const (
+	CapReady        CapabilityStatus = "ready"
+	CapUnprivileged CapabilityStatus = "unprivileged"
+	CapUnsupported  CapabilityStatus = "unsupported"
+	CapDegraded     CapabilityStatus = "degraded"
+)
+
+// CapabilityState records the observation status and timestamp of one probe.
+type CapabilityState struct {
+	Status     CapabilityStatus `json:"status"`
+	ObservedAt int64            `json:"observed_at"`
+	Note       string           `json:"note,omitempty"`
+}
+
+type SystemdCapability struct {
+	CapabilityState
+	FailedCount int      `json:"failed_count"`
+	FailedUnits []string `json:"failed_units,omitempty"`
+}
+
+type DockerCapability struct {
+	CapabilityState
+	Running int `json:"running"`
+	Stopped int `json:"stopped"`
+	Total   int `json:"total"`
+}
+
+type KubeCapability struct {
+	CapabilityState
+	NodeReady *bool `json:"node_ready,omitempty"`
+	PodCount  *int  `json:"pod_count,omitempty"`
+}
+
+type ThermalReading struct {
+	Name  string  `json:"name"`
+	TempC float64 `json:"temp_c"`
+}
+
+type ThermalCapability struct {
+	CapabilityState
+	MaxTempC  *float64         `json:"max_temp_c,omitempty"`
+	HotSensor string           `json:"hot_sensor,omitempty"`
+	Sensors   []ThermalReading `json:"sensors,omitempty"`
+}
+
+type GPUDevice struct {
+	Name          string   `json:"name"`
+	UtilPct       *float64 `json:"util_pct,omitempty"`
+	MemUsedBytes  *uint64  `json:"mem_used_bytes,omitempty"`
+	MemTotalBytes *uint64  `json:"mem_total_bytes,omitempty"`
+	TempC         *float64 `json:"temp_c,omitempty"`
+}
+
+type GPUCapability struct {
+	CapabilityState
+	Devices []GPUDevice `json:"devices,omitempty"`
+}
+
+type SMARTDisk struct {
+	Device  string   `json:"device"`
+	Model   string   `json:"model,omitempty"`
+	Healthy *bool    `json:"healthy,omitempty"`
+	TempC   *float64 `json:"temp_c,omitempty"`
+	State   string   `json:"state,omitempty"`
+}
+
+type SMARTCapability struct {
+	CapabilityState
+	Disks []SMARTDisk `json:"disks,omitempty"`
+}
+
+type PowerCapability struct {
+	CapabilityState
+	OnBattery   *bool `json:"on_battery,omitempty"`
+	CapacityPct *int  `json:"capacity_pct,omitempty"`
+}
+
+// SentinelCapabilities holds low-frequency (P2) capability-driven observations.
+type SentinelCapabilities struct {
+	Systemd *SystemdCapability `json:"systemd,omitempty"`
+	Docker  *DockerCapability  `json:"docker,omitempty"`
+	Kube    *KubeCapability    `json:"kube,omitempty"`
+	Thermal *ThermalCapability `json:"thermal,omitempty"`
+	GPU     *GPUCapability     `json:"gpu,omitempty"`
+	SMART   *SMARTCapability   `json:"smart,omitempty"`
+	Power   *PowerCapability   `json:"power,omitempty"`
+}
+
+// SentinelProber collects P2 capability-driven observations.
+type SentinelProber interface {
+	Collect(ctx context.Context) SentinelCapabilities
 }
 
 // SentinelSink receives typed telemetry envelopes from a SentinelRunner.

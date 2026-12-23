@@ -322,6 +322,7 @@ var Ops = withExtensions(map[Op]Spec{
 	OpNodeTelemetrySeries:       {New: p[NodeTelemetrySeriesParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[NodeTelemetrySeriesResult]()},
 	OpNodeTelemetryTraffic:      {New: p[NodeTelemetryTrafficParams](), Resource: Target{Kind: ResourceNode}, Result: res[[]NodeTrafficMonthly]()},
 	OpNodeTelemetryStream:       {New: p[NodeTelemetryStreamParams](), Stream: true, Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[NodeTelemetrySnapshot]()},
+	OpNodeTelemetryTop:          {New: p[NodeTelemetryTopParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[NodeTelemetryTopResult]()},
 	OpJITGrantRequest:           {New: p[JITGrantRequestParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[JITGrantInfo]()},
 	OpJITGrantRevoke:            {New: p[JITGrantRevokeParams](), Resource: Target{Kind: ResourceNode}, Result: res[OpResult]()},
 	OpJITGrantList:              {New: p[JITGrantListParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[[]JITGrantInfo]()},

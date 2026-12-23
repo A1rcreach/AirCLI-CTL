@@ -129,7 +129,7 @@ func newForwardHarness(t *testing.T, nodeID string) *forwardHarness {
 		}); err != nil {
 			return err
 		}
-		return tx.CreateChannel(dn.Channel{
+		if err := tx.CreateChannel(dn.Channel{
 			ID:        "ch-1",
 			Name:      "ops",
 			Kind:      dn.ChannelWebhook,
@@ -137,6 +137,17 @@ func newForwardHarness(t *testing.T, nodeID string) *forwardHarness {
 			Config:    dn.WebhookConfig{URL: "https://hooks.example.test/ops"},
 			CreatedAt: hubClk.Now().Unix(),
 			UpdatedAt: hubClk.Now().Unix(),
+		}); err != nil {
+			return err
+		}
+		return tx.CreateRoute(dn.Route{
+			ID:         "rt-default",
+			Name:       "default",
+			Priority:   100,
+			Enabled:    true,
+			ChannelIDs: []string{"ch-1"},
+			CreatedAt:  hubClk.Now().Unix(),
+			UpdatedAt:  hubClk.Now().Unix(),
 		})
 	}); err != nil {
 		t.Fatal(err)

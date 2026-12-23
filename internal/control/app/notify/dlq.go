@@ -1,0 +1,192 @@
+package notify
+
+import (
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+)
+
+func deliveryToAPI(d dn.DeliveryRecord) api.NotifyDeliveryInfo {
+	return api.NotifyDeliveryInfo{
+		ID:            d.ID,
+		ChannelID:     d.ChannelID,
+		SignalID:      d.SignalID,
+		GroupKey:      d.GroupKey,
+		State:         string(d.State),
+		Attempt:       d.Attempt,
+		NextAttemptAt: d.NextAttemptAt,
+		LastError:     d.LastError,
+		CreatedAt:     d.CreatedAt,
+		UpdatedAt:     d.UpdatedAt,
+	}
+}
+
+func attemptToAPI(a dn.DeliveryAttempt) api.NotifyDeliveryAttemptInfo {
+	return api.NotifyDeliveryAttemptInfo{
+		ID:         a.ID,
+		DeliveryID: a.DeliveryID,
+		Attempt:    a.Attempt,
+		Outcome:    a.Outcome,
+		StatusCode: a.StatusCode,
+		Error:      a.Error,
+		LatencyMS:  a.LatencyMS,
+		At:         a.At,
+	}
+}
+
+func (m *Module) deliveryList(c *module.Call) (any, error) {
+	p := c.Params.(*api.NotifyDeliveryListParams)
+	var rows []dn.DeliveryRecord
+	var next string
+	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
+		var err error
+		rows, next, err = tx.ListDeliveries(port.DeliveryFilter{
+			State:     p.State,
+			ChannelID: p.ChannelID,
+			GroupKey:  p.GroupKey,
+			Topic:     p.Topic,
+			Cursor:    p.Cursor,
+			Limit:     p.Limit,
+		})
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	out := make([]api.NotifyDeliveryInfo, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, deliveryToAPI(r))
+	}
+	return api.NotifyDeliveryListResult{Deliveries: out, NextCursor: next}, nil
+}
+
+func (m *Module) deliveryGet(c *module.Call) (any, error) {
+	p := c.Params.(*api.NotifyDeliveryIDParams)
+	var rec dn.DeliveryRecord
+	var ok bool
+	var attempts []dn.DeliveryAttempt
+	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
+		var err error
+		rec, ok, err = tx.GetDelivery(p.ID)
+		if err != nil || !ok {
+			return err
+		}
+		attempts, err = tx.ListDeliveryAttempts(p.ID)
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	if !ok {
+		return nil, fault.New(fault.NotFound, "delivery %q not found", p.ID)
+	}
+	attOut := make([]api.NotifyDeliveryAttemptInfo, 0, len(attempts))
+	for _, a := range attempts {
+		attOut = append(attOut, attemptToAPI(a))
+	}
+	return api.NotifyDeliveryGetResult{
+		Delivery: deliveryToAPI(rec),
+		Attempts: attOut,
+	}, nil
+}
+
+func (m *Module) deliveryReplay(c *module.Call) (any, error) {
+	p := c.Params.(*api.NotifyDeliveryBatchParams)
+	if len(p.IDs) == 0 {
+		return nil, fault.New(fault.Invalid, "at least one delivery id is required")
+	}
+	if len(p.IDs) > dn.MaxDLQBatchSize {
+		return nil, fault.New(fault.Invalid, "batch replay exceeds hard cap of %d ids", dn.MaxDLQBatchSize)
+	}
+	now := m.Env.Now().Unix()
+	outcomes := make([]api.NotifyDeliveryBatchOutcome, 0, len(p.IDs))
+	var replayedAny bool
+
+	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
+		for _, id := range p.IDs {
+			rec, ok, err := tx.GetDelivery(id)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				outcomes = append(outcomes, api.NotifyDeliveryBatchOutcome{ID: id, Status: "skipped", Reason: "not found"})
+				continue
+			}
+			if rec.State != dn.DeliveryDead {
+				outcomes = append(outcomes, api.NotifyDeliveryBatchOutcome{ID: id, Status: "skipped", Reason: "delivery is not in dead state"})
+				continue
+			}
+			ch, chOK, err := tx.GetChannel(rec.ChannelID)
+			if err != nil {
+				return err
+			}
+			if !chOK || !ch.Enabled {
+				outcomes = append(outcomes, api.NotifyDeliveryBatchOutcome{ID: id, Status: "skipped", Reason: "channel is disabled or deleted"})
+				continue
+			}
+			replayed, err := tx.ReplayDelivery(id, now)
+			if err != nil {
+				return err
+			}
+			if !replayed {
+				outcomes = append(outcomes, api.NotifyDeliveryBatchOutcome{ID: id, Status: "skipped", Reason: "state changed concurrently"})
+				continue
+			}
+			_ = tx.RecordAttempt(dn.DeliveryAttempt{
+				ID:         m.newID(),
+				DeliveryID: id,
+				Attempt:    0,
+				Outcome:    "replayed",
+				Error:      "replayed by " + c.Caller.User,
+				At:         now,
+			})
+			replayedAny = true
+			outcomes = append(outcomes, api.NotifyDeliveryBatchOutcome{ID: id, Status: "replayed"})
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	if replayedAny && m.GroupWait <= 0 {
+		_ = m.ProcessDeliveries(c.Ctx)
+	}
+	return api.NotifyDeliveryBatchResult{Outcomes: outcomes}, nil
+}
+
+func (m *Module) deliveryDiscard(c *module.Call) (any, error) {
+	p := c.Params.(*api.NotifyDeliveryBatchParams)
+	if len(p.IDs) == 0 {
+		return nil, fault.New(fault.Invalid, "at least one delivery id is required")
+	}
+	if len(p.IDs) > dn.MaxDLQBatchSize {
+		return nil, fault.New(fault.Invalid, "batch discard exceeds hard cap of %d ids", dn.MaxDLQBatchSize)
+	}
+	now := m.Env.Now().Unix()
+	outcomes := make([]api.NotifyDeliveryBatchOutcome, 0, len(p.IDs))
+
+	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
+		for _, id := range p.IDs {
+			discarded, err := tx.DiscardDelivery(id, p.Reason, now)
+			if err != nil {
+				return err
+			}
+			if !discarded {
+				outcomes = append(outcomes, api.NotifyDeliveryBatchOutcome{ID: id, Status: "skipped", Reason: "not found or already terminal"})
+				continue
+			}
+			_ = tx.RecordAttempt(dn.DeliveryAttempt{
+				ID:         m.newID(),
+				DeliveryID: id,
+				Attempt:    0,
+				Outcome:    "discarded",
+				Error:      p.Reason,
+				At:         now,
+			})
+			outcomes = append(outcomes, api.NotifyDeliveryBatchOutcome{ID: id, Status: "discarded"})
+		}
+		return nil
+	}); err != nil {
+		return nil, err
+	}
+	return api.NotifyDeliveryBatchResult{Outcomes: outcomes}, nil
+}

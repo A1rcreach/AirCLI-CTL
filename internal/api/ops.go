@@ -80,18 +80,38 @@ const (
 	// OpReconcileStatus reads the persisted drift of the last pass.
 	OpReconcileStatus Op = "reconcile.status"
 
-	OpNotifyList           Op = "notify.list"
-	OpNotifyCount          Op = "notify.count"
-	OpNotifyRead           Op = "notify.read"
-	OpNotifyUnread         Op = "notify.unread"
-	OpNotifyReadAll        Op = "notify.read_all"
-	OpNotifyChannelCreate  Op = "notify.channel.create"
-	OpNotifyChannelList    Op = "notify.channel.list"
-	OpNotifyChannelGet     Op = "notify.channel.get"
-	OpNotifyChannelUpdate  Op = "notify.channel.update"
-	OpNotifyChannelDelete  Op = "notify.channel.delete"
-	OpNotifyChannelTest    Op = "notify.channel.test"
-	OpNotifyPipelineStatus Op = "notify.pipeline.status"
+	OpNotifyList            Op = "notify.list"
+	OpNotifyCount           Op = "notify.count"
+	OpNotifyRead            Op = "notify.read"
+	OpNotifyUnread          Op = "notify.unread"
+	OpNotifyReadAll         Op = "notify.read_all"
+	OpNotifyChannelCreate   Op = "notify.channel.create"
+	OpNotifyChannelList     Op = "notify.channel.list"
+	OpNotifyChannelGet      Op = "notify.channel.get"
+	OpNotifyChannelUpdate   Op = "notify.channel.update"
+	OpNotifyChannelDelete   Op = "notify.channel.delete"
+	OpNotifyChannelTest     Op = "notify.channel.test"
+	OpNotifyPipelineStatus  Op = "notify.pipeline.status"
+	OpNotifyRouteCreate     Op = "notify.route.create"
+	OpNotifyRouteList       Op = "notify.route.list"
+	OpNotifyRouteGet        Op = "notify.route.get"
+	OpNotifyRouteUpdate     Op = "notify.route.update"
+	OpNotifyRouteDelete     Op = "notify.route.delete"
+	OpNotifyRoutePreview    Op = "notify.route.preview"
+	OpNotifySilenceCreate   Op = "notify.silence.create"
+	OpNotifySilenceList     Op = "notify.silence.list"
+	OpNotifySilenceGet      Op = "notify.silence.get"
+	OpNotifySilenceUpdate   Op = "notify.silence.update"
+	OpNotifySilenceDelete   Op = "notify.silence.delete"
+	OpNotifyInhibitCreate   Op = "notify.inhibit.create"
+	OpNotifyInhibitList     Op = "notify.inhibit.list"
+	OpNotifyInhibitGet      Op = "notify.inhibit.get"
+	OpNotifyInhibitUpdate   Op = "notify.inhibit.update"
+	OpNotifyInhibitDelete   Op = "notify.inhibit.delete"
+	OpNotifyDeliveryList    Op = "notify.delivery.list"
+	OpNotifyDeliveryGet     Op = "notify.delivery.get"
+	OpNotifyDeliveryReplay  Op = "notify.delivery.replay"
+	OpNotifyDeliveryDiscard Op = "notify.delivery.discard"
 
 	OpServiceDiscoveryItems     Op = "service.discovery.items"
 	OpServiceDiscoveryConfigGet Op = "service.discovery.config.get"
@@ -389,18 +409,38 @@ var Ops = withExtensions(map[Op]Spec{
 	OpServiceRedeliver: {New: p[ServiceRedeliverParams](), Resource: Target{Kind: ResourceService, Field: "service"}, Result: res[OpResult]()},
 	OpReconcileStatus:  {New: p[ReconcilePlanParams](), Resource: Target{Kind: ResourceService}, Result: res[ReconcileStatusResult]()},
 
-	OpNotifyList:           {New: p[NotifyListParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyListResult]()},
-	OpNotifyCount:          {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyCountResult]()},
-	OpNotifyRead:           {New: p[NotifyIDsParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
-	OpNotifyUnread:         {New: p[NotifyIDsParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
-	OpNotifyReadAll:        {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
-	OpNotifyChannelCreate:  {New: p[NotifyChannelCreateParams](), Resource: Target{Kind: ResourceNotification}, Sensitive: true, Result: res[NotifyChannelInfo]()},
-	OpNotifyChannelList:    {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyChannelListResult]()},
-	OpNotifyChannelGet:     {New: p[NotifyChannelIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyChannelInfo]()},
-	OpNotifyChannelUpdate:  {New: p[NotifyChannelUpdateParams](), Resource: Target{Kind: ResourceNotification}, Sensitive: true, Result: res[NotifyChannelInfo]()},
-	OpNotifyChannelDelete:  {New: p[NotifyChannelIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[OpResult]()},
-	OpNotifyChannelTest:    {New: p[NotifyChannelIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyChannelTestResult]()},
-	OpNotifyPipelineStatus: {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyPipelineStatusResult]()},
+	OpNotifyList:            {New: p[NotifyListParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyListResult]()},
+	OpNotifyCount:           {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyCountResult]()},
+	OpNotifyRead:            {New: p[NotifyIDsParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
+	OpNotifyUnread:          {New: p[NotifyIDsParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
+	OpNotifyReadAll:         {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyMarkResult]()},
+	OpNotifyChannelCreate:   {New: p[NotifyChannelCreateParams](), Resource: Target{Kind: ResourceNotification}, Sensitive: true, Result: res[NotifyChannelInfo]()},
+	OpNotifyChannelList:     {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyChannelListResult]()},
+	OpNotifyChannelGet:      {New: p[NotifyChannelIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyChannelInfo]()},
+	OpNotifyChannelUpdate:   {New: p[NotifyChannelUpdateParams](), Resource: Target{Kind: ResourceNotification}, Sensitive: true, Result: res[NotifyChannelInfo]()},
+	OpNotifyChannelDelete:   {New: p[NotifyChannelIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[OpResult]()},
+	OpNotifyChannelTest:     {New: p[NotifyChannelIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyChannelTestResult]()},
+	OpNotifyPipelineStatus:  {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyPipelineStatusResult]()},
+	OpNotifyRouteCreate:     {New: p[NotifyRouteCreateParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyRouteInfo]()},
+	OpNotifyRouteList:       {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyRouteListResult]()},
+	OpNotifyRouteGet:        {New: p[NotifyRouteIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyRouteInfo]()},
+	OpNotifyRouteUpdate:     {New: p[NotifyRouteUpdateParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyRouteInfo]()},
+	OpNotifyRouteDelete:     {New: p[NotifyRouteIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[OpResult]()},
+	OpNotifyRoutePreview:    {New: p[NotifyRoutePreviewParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyRoutePreviewResult]()},
+	OpNotifySilenceCreate:   {New: p[NotifySilenceCreateParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifySilenceInfo]()},
+	OpNotifySilenceList:     {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifySilenceListResult]()},
+	OpNotifySilenceGet:      {New: p[NotifySilenceIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifySilenceInfo]()},
+	OpNotifySilenceUpdate:   {New: p[NotifySilenceUpdateParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifySilenceInfo]()},
+	OpNotifySilenceDelete:   {New: p[NotifySilenceIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[OpResult]()},
+	OpNotifyInhibitCreate:   {New: p[NotifyInhibitCreateParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyInhibitInfo]()},
+	OpNotifyInhibitList:     {New: p[Empty](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyInhibitListResult]()},
+	OpNotifyInhibitGet:      {New: p[NotifyInhibitIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyInhibitInfo]()},
+	OpNotifyInhibitUpdate:   {New: p[NotifyInhibitUpdateParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyInhibitInfo]()},
+	OpNotifyInhibitDelete:   {New: p[NotifyInhibitIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[OpResult]()},
+	OpNotifyDeliveryList:    {New: p[NotifyDeliveryListParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyDeliveryListResult]()},
+	OpNotifyDeliveryGet:     {New: p[NotifyDeliveryIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyDeliveryGetResult]()},
+	OpNotifyDeliveryReplay:  {New: p[NotifyDeliveryBatchParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyDeliveryBatchResult]()},
+	OpNotifyDeliveryDiscard: {New: p[NotifyDeliveryBatchParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyDeliveryBatchResult]()},
 
 	OpServiceDiscoveryItems:     {New: p[MonitorItemsParams](), Result: res[MonitorItemsResult]()},
 	OpServiceDiscoveryConfigGet: {New: p[Empty](), Result: res[DiscoveryConfigResult]()},
@@ -2543,6 +2583,8 @@ type NotifyChannelCreateParams struct {
 	Headers         map[string]string `json:"headers,omitempty" audit:"drop"`
 	PayloadTemplate string            `json:"payload_template,omitempty" audit:"keep"`
 	SigningSecret   string            `json:"signing_secret,omitempty" audit:"drop"`
+	Config          json.RawMessage   `json:"config,omitempty" audit:"keep"`
+	Secret          json.RawMessage   `json:"secret,omitempty" audit:"drop"`
 }
 
 // NotifyChannelUpdateParams updates a notification delivery channel.
@@ -2556,6 +2598,8 @@ type NotifyChannelUpdateParams struct {
 	Headers         map[string]string `json:"headers,omitempty" audit:"drop"`
 	PayloadTemplate string            `json:"payload_template,omitempty" audit:"keep"`
 	SigningSecret   string            `json:"signing_secret,omitempty" audit:"drop"`
+	Config          json.RawMessage   `json:"config,omitempty" audit:"keep"`
+	Secret          json.RawMessage   `json:"secret,omitempty" audit:"drop"`
 }
 
 // NotifyChannelInfo is the read projection of a notification channel (write-only secrets).
@@ -2568,6 +2612,7 @@ type NotifyChannelInfo struct {
 	Locale          string            `json:"locale,omitempty"`
 	Headers         map[string]string `json:"headers,omitempty"`
 	PayloadTemplate string            `json:"payload_template,omitempty"`
+	Config          json.RawMessage   `json:"config,omitempty"`
 	HasSecret       bool              `json:"has_secret"`
 	CreatedAt       int64             `json:"created_at"`
 	UpdatedAt       int64             `json:"updated_at"`
@@ -2646,6 +2691,7 @@ type NodeNotifyReportParams struct {
 	SnapshotID   string                `json:"snapshot_id,omitempty"`
 	SnapshotDone bool                  `json:"snapshot_done,omitempty"`
 	IsSnapshot   bool                  `json:"is_snapshot,omitempty"`
+	LagEstimate  int64                 `json:"lag_estimate,omitempty"`
 	States       []NodeNotifyStateItem `json:"states,omitempty"`
 	Events       []NodeNotifyEventItem `json:"events,omitempty"`
 }

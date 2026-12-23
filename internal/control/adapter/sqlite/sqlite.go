@@ -241,7 +241,7 @@ CREATE TABLE notification_reads(
 CREATE TABLE notify_channels(
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
-  kind TEXT NOT NULL CHECK(kind IN ('webhook')),
+  kind TEXT NOT NULL CHECK(kind IN ('webhook','slack','telegram','smtp')),
   enabled INTEGER NOT NULL DEFAULT 1,
   config_json TEXT NOT NULL,
   secret_sealed BLOB,
@@ -276,8 +276,14 @@ CREATE TABLE notify_groups(
   group_wait_until INTEGER NOT NULL DEFAULT 0,
   last_sent_at INTEGER NOT NULL DEFAULT 0,
   repeat_interval_sec INTEGER NOT NULL DEFAULT 0,
+  escalate_at INTEGER NOT NULL DEFAULT 0,
+  escalated_at INTEGER NOT NULL DEFAULT 0,
+  escalation_state TEXT NOT NULL DEFAULT 'none' CHECK(escalation_state IN ('none','armed','fired','cancelled')),
+  escalate_channel_ids_json TEXT NOT NULL DEFAULT '[]',
+  signal_id TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL);
+CREATE INDEX notify_groups_escalate ON notify_groups(escalation_state, escalate_at);
 CREATE TABLE notify_deliveries(
   id TEXT PRIMARY KEY,
   channel_id TEXT NOT NULL,
@@ -342,6 +348,40 @@ CREATE TABLE notify_forward_meta(
   overflow_last_at INTEGER NOT NULL DEFAULT 0,
   overflow_active INTEGER NOT NULL DEFAULT 0,
   overflow_seq INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE notify_routes(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  priority INTEGER NOT NULL DEFAULT 100,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  matchers_json TEXT NOT NULL DEFAULT '[]',
+  channel_ids_json TEXT NOT NULL DEFAULT '[]',
+  continue_chain INTEGER NOT NULL DEFAULT 0,
+  group_by_json TEXT NOT NULL DEFAULT '[]',
+  group_wait_sec INTEGER NOT NULL DEFAULT 0,
+  repeat_interval_sec INTEGER NOT NULL DEFAULT 0,
+  escalate_after_sec INTEGER NOT NULL DEFAULT 0,
+  escalate_channel_ids_json TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE TABLE notify_silences(
+  id TEXT PRIMARY KEY,
+  matchers_json TEXT NOT NULL DEFAULT '[]',
+  starts_at INTEGER NOT NULL,
+  ends_at INTEGER NOT NULL,
+  comment TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX notify_silences_window ON notify_silences(starts_at, ends_at);
+CREATE TABLE notify_inhibit_rules(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  source_matchers_json TEXT NOT NULL DEFAULT '[]',
+  target_matchers_json TEXT NOT NULL DEFAULT '[]',
+  equal_labels_json TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
 CREATE TABLE notify_node_cursors(
   node_id TEXT PRIMARY KEY,
   spoke_epoch TEXT NOT NULL DEFAULT '',
@@ -610,7 +650,7 @@ CREATE TABLE telemetry_traffic_monthly(
 // Tables are the tables of a fresh CTL database, in creation order.
 var Tables = []string{"meta", "identity_accounts", "identity_groups", "identity_group_members", "identity_account_attrs", "identity_sessions", "identity_api_tokens", "access_roles", "access_role_versions", "access_grants", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "compose_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
-	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notify_channels", "notify_signals", "notify_groups", "notify_deliveries", "notify_delivery_attempts", "notify_forward_active", "notify_forward_events", "notify_forward_meta", "notify_node_cursors", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "telemetry_rollup_1m", "telemetry_rollup_10m", "telemetry_traffic_monthly"}
+	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notify_channels", "notify_signals", "notify_groups", "notify_deliveries", "notify_delivery_attempts", "notify_forward_active", "notify_forward_events", "notify_forward_meta", "notify_routes", "notify_silences", "notify_inhibit_rules", "notify_node_cursors", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "telemetry_rollup_1m", "telemetry_rollup_10m", "telemetry_traffic_monthly"}
 
 // DB is the control service's database with separated write and read pools.
 type DB struct {

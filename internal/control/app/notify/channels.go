@@ -23,46 +23,127 @@ func channelToAPI(ch dn.Channel) api.NotifyChannelInfo {
 		CreatedAt: ch.CreatedAt,
 		UpdatedAt: ch.UpdatedAt,
 	}
+	if raw, err := json.Marshal(ch.Config); err == nil {
+		info.Config = raw
+	}
 	switch cfg := ch.Config.(type) {
 	case dn.WebhookConfig:
 		info.URL = cfg.URL
 		info.Locale = cfg.Locale
 		info.Headers = cfg.Headers
 		info.PayloadTemplate = cfg.PayloadTemplate
+	case dn.SlackConfig:
+		info.Locale = cfg.Locale
+	case dn.TelegramConfig:
+		info.Locale = cfg.Locale
+	case dn.SMTPConfig:
+		info.Locale = cfg.Locale
 	}
 	return info
 }
 
-func (m *Module) sealWebhookSecret(channelID, signingSecret string) ([]byte, error) {
-	if signingSecret == "" {
+func (m *Module) sealChannelSecret(kind dn.ChannelKind, channelID string, signingSecret string, secretJSON json.RawMessage) ([]byte, error) {
+	raw := strings.TrimSpace(string(secretJSON))
+	if kind == dn.ChannelWebhook && raw == "" && signingSecret == "" {
+		return nil, nil
+	}
+	if kind == dn.ChannelSMTP && raw == "" {
 		return nil, nil
 	}
 	if m.Sealer == nil {
 		return nil, fault.New(fault.ServiceFailed, "master sealer is unavailable")
 	}
-	return port.SealJSON(m.Sealer, port.Binding{
+	b := port.Binding{
 		Table:   "notify_channels",
 		Row:     channelID,
 		Purpose: "notify-channel-secret",
-	}, dn.WebhookSecret{SigningSecret: signingSecret})
+	}
+	switch kind {
+	case dn.ChannelWebhook:
+		var sec dn.WebhookSecret
+		if raw != "" {
+			if err := json.Unmarshal([]byte(raw), &sec); err != nil {
+				return nil, fault.New(fault.Invalid, "invalid webhook secret: %s", err.Error())
+			}
+		} else {
+			sec.SigningSecret = signingSecret
+		}
+		if sec.SigningSecret == "" {
+			return nil, nil
+		}
+		return port.SealJSON(m.Sealer, b, sec)
+	case dn.ChannelSlack:
+		var sec dn.SlackSecret
+		if raw == "" || json.Unmarshal([]byte(raw), &sec) != nil {
+			return nil, fault.New(fault.Invalid, "slack secret JSON with webhook_url is required")
+		}
+		if err := sec.Validate(); err != nil {
+			return nil, fault.New(fault.Invalid, "%s", err.Error())
+		}
+		return port.SealJSON(m.Sealer, b, sec)
+	case dn.ChannelTelegram:
+		var sec dn.TelegramSecret
+		if raw == "" || json.Unmarshal([]byte(raw), &sec) != nil {
+			return nil, fault.New(fault.Invalid, "telegram secret JSON with bot_token is required")
+		}
+		if err := sec.Validate(); err != nil {
+			return nil, fault.New(fault.Invalid, "%s", err.Error())
+		}
+		return port.SealJSON(m.Sealer, b, sec)
+	case dn.ChannelSMTP:
+		var sec dn.SMTPSecret
+		if err := json.Unmarshal([]byte(raw), &sec); err != nil {
+			return nil, fault.New(fault.Invalid, "invalid smtp secret: %s", err.Error())
+		}
+		if sec.Password == "" {
+			return nil, nil
+		}
+		return port.SealJSON(m.Sealer, b, sec)
+	default:
+		return nil, fault.New(fault.Invalid, "unsupported channel kind %q", kind)
+	}
 }
 
-func (m *Module) openWebhookSecret(channelID string, sealed []byte) ([]byte, error) {
+func (m *Module) openChannelSecret(kind dn.ChannelKind, channelID string, sealed []byte) ([]byte, error) {
 	if len(sealed) == 0 {
 		return nil, nil
 	}
 	if m.Sealer == nil {
 		return nil, fault.New(fault.ServiceFailed, "master sealer is unavailable")
 	}
-	ws, err := port.OpenJSON[dn.WebhookSecret](m.Sealer, port.Binding{
+	b := port.Binding{
 		Table:   "notify_channels",
 		Row:     channelID,
 		Purpose: "notify-channel-secret",
-	}, sealed)
-	if err != nil {
-		return nil, err
 	}
-	return json.Marshal(ws)
+	switch kind {
+	case dn.ChannelWebhook:
+		ws, err := port.OpenJSON[dn.WebhookSecret](m.Sealer, b, sealed)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(ws)
+	case dn.ChannelSlack:
+		ss, err := port.OpenJSON[dn.SlackSecret](m.Sealer, b, sealed)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(ss)
+	case dn.ChannelTelegram:
+		ts, err := port.OpenJSON[dn.TelegramSecret](m.Sealer, b, sealed)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(ts)
+	case dn.ChannelSMTP:
+		es, err := port.OpenJSON[dn.SMTPSecret](m.Sealer, b, sealed)
+		if err != nil {
+			return nil, err
+		}
+		return json.Marshal(es)
+	default:
+		return nil, fault.New(fault.Invalid, "unsupported channel kind %q", kind)
+	}
 }
 
 func (m *Module) channelCreate(c *module.Call) (any, error) {
@@ -76,24 +157,34 @@ func (m *Module) channelCreate(c *module.Call) (any, error) {
 		kind = dn.ChannelWebhook
 	}
 	var cfg dn.ChannelConfig
-	switch kind {
-	case dn.ChannelWebhook:
-		wc := dn.WebhookConfig{
-			URL:             strings.TrimSpace(p.URL),
-			Locale:          strings.TrimSpace(p.Locale),
-			Headers:         p.Headers,
-			PayloadTemplate: p.PayloadTemplate,
-		}
-		if err := wc.Validate(); err != nil {
+	var err error
+	if len(p.Config) > 0 {
+		cfg, err = dn.ParseChannelConfig(kind, string(p.Config))
+		if err != nil {
 			return nil, fault.New(fault.Invalid, "%s", err.Error())
 		}
-		cfg = wc
-	default:
-		return nil, fault.New(fault.Invalid, "unsupported channel kind %q", kind)
+	} else {
+		switch kind {
+		case dn.ChannelWebhook:
+			wc := dn.WebhookConfig{
+				URL:             strings.TrimSpace(p.URL),
+				Locale:          strings.TrimSpace(p.Locale),
+				Headers:         p.Headers,
+				PayloadTemplate: p.PayloadTemplate,
+			}
+			if err := wc.Validate(); err != nil {
+				return nil, fault.New(fault.Invalid, "%s", err.Error())
+			}
+			cfg = wc
+		case dn.ChannelSlack:
+			cfg = dn.SlackConfig{Locale: strings.TrimSpace(p.Locale)}
+		default:
+			return nil, fault.New(fault.Invalid, "config JSON is required for channel kind %q", kind)
+		}
 	}
 
 	id := m.newID()
-	sealed, err := m.sealWebhookSecret(id, p.SigningSecret)
+	sealed, err := m.sealChannelSecret(kind, id, p.SigningSecret, p.Secret)
 	if err != nil {
 		return nil, err
 	}
@@ -191,29 +282,37 @@ func (m *Module) channelUpdate(c *module.Call) (any, error) {
 	default:
 		return nil, fault.New(fault.Invalid, "state must be enabled or disabled")
 	}
-	switch cfg := cur.Config.(type) {
-	case dn.WebhookConfig:
-		if strings.TrimSpace(p.URL) != "" {
-			cfg.URL = strings.TrimSpace(p.URL)
-		}
-		if p.Locale != "" {
-			cfg.Locale = strings.TrimSpace(p.Locale)
-		}
-		if p.Headers != nil {
-			cfg.Headers = p.Headers
-		}
-		if p.PayloadTemplate != "" {
-			cfg.PayloadTemplate = p.PayloadTemplate
-		}
-		if err := cfg.Validate(); err != nil {
+	if len(p.Config) > 0 {
+		newCfg, err := dn.ParseChannelConfig(cur.Kind, string(p.Config))
+		if err != nil {
 			return nil, fault.New(fault.Invalid, "%s", err.Error())
 		}
-		cur.Config = cfg
+		cur.Config = newCfg
+	} else {
+		switch cfg := cur.Config.(type) {
+		case dn.WebhookConfig:
+			if strings.TrimSpace(p.URL) != "" {
+				cfg.URL = strings.TrimSpace(p.URL)
+			}
+			if p.Locale != "" {
+				cfg.Locale = strings.TrimSpace(p.Locale)
+			}
+			if p.Headers != nil {
+				cfg.Headers = p.Headers
+			}
+			if p.PayloadTemplate != "" {
+				cfg.PayloadTemplate = p.PayloadTemplate
+			}
+			if err := cfg.Validate(); err != nil {
+				return nil, fault.New(fault.Invalid, "%s", err.Error())
+			}
+			cur.Config = cfg
+		}
 	}
 
-	// Write-only secret semantics: empty SigningSecret preserves existing sealed bytes.
-	if p.SigningSecret != "" {
-		sealed, err := m.sealWebhookSecret(cur.ID, p.SigningSecret)
+	// Write-only secret semantics: empty secret preserves existing sealed bytes.
+	if p.SigningSecret != "" || len(p.Secret) > 0 {
+		sealed, err := m.sealChannelSecret(cur.Kind, cur.ID, p.SigningSecret, p.Secret)
 		if err != nil {
 			return nil, err
 		}
@@ -284,7 +383,7 @@ func (m *Module) channelTest(c *module.Call) (any, error) {
 	}
 
 	// Open secret and send OUTSIDE any DB transaction.
-	secretBytes, err := m.openWebhookSecret(ch.ID, ch.SecretSealed)
+	secretBytes, err := m.openChannelSecret(ch.Kind, ch.ID, ch.SecretSealed)
 	if err != nil {
 		return api.NotifyChannelTestResult{OK: false, Error: dn.SafeError(err.Error())}, nil
 	}

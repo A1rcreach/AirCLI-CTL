@@ -132,16 +132,36 @@
 | `airctl node token create [flags]` | --expires-in --kind --label --uses --yes | create a join token (admin) |
 | `airctl node token list [flags]` |  | list join tokens (admin) |
 | `airctl node token revoke ID [flags]` | --yes | revoke a join token (admin) |
-| `airctl notify channel create [flags]` | --credential-stdin --disabled --kind --locale --name --url | create a notification delivery channel |
+| `airctl notify channel create [flags]` | --config-json --credential-stdin --disabled --kind --locale --name --url | create a notification delivery channel |
 | `airctl notify channel delete ID [flags]` |  | delete a notification delivery channel |
 | `airctl notify channel get ID [flags]` |  | show one notification delivery channel |
 | `airctl notify channel list [flags]` |  | list notification delivery channels |
 | `airctl notify channel test ID [flags]` |  | send a test notification to a channel |
-| `airctl notify channel update ID [flags]` | --credential-stdin --locale --name --state --url | update a notification delivery channel |
+| `airctl notify channel update ID [flags]` | --config-json --credential-stdin --kind --locale --name --state --url | update a notification delivery channel |
 | `airctl notify count [flags]` |  | how many notifications (and unread) |
+| `airctl notify delivery discard ID... [flags]` | --reason | discard dead or queued deliveries (max 100) |
+| `airctl notify delivery get ID [flags]` |  | show delivery detail and attempt timeline |
+| `airctl notify delivery list [flags]` | --channel --cursor --group --limit --state --topic | list notification deliveries (outbox & DLQ) |
+| `airctl notify delivery replay ID... [flags]` |  | replay dead-lettered deliveries (max 100) |
+| `airctl notify inhibit create [flags]` | --equal --name --source-matchers --target-matchers | create a notification inhibit rule |
+| `airctl notify inhibit delete ID [flags]` |  | delete a notification inhibit rule |
+| `airctl notify inhibit get ID [flags]` |  | show one notification inhibit rule |
+| `airctl notify inhibit list [flags]` |  | list notification inhibit rules |
+| `airctl notify inhibit update ID [flags]` | --enabled --name | update a notification inhibit rule |
 | `airctl notify list [flags]` | --before --limit --severity --topic --unread | your notifications, newest first |
 | `airctl notify pipeline status [flags]` |  | show notification delivery pipeline status |
 | `airctl notify read ID...|--all [flags]` | --all | mark notifications read |
+| `airctl notify route create [flags]` | --channel --continue --escalate-after --escalate-channel --group-by --group-wait --matchers --name --priority --repeat-interval | create a notification route |
+| `airctl notify route delete ID [flags]` |  | delete a notification route |
+| `airctl notify route get ID [flags]` |  | show one notification route |
+| `airctl notify route list [flags]` |  | list notification routes |
+| `airctl notify route preview [flags]` | --fingerprint --labels | preview routing, silence, and inhibition for labels |
+| `airctl notify route update ID [flags]` | --continue --enabled --matchers --name --priority | update a notification route |
+| `airctl notify silence create [flags]` | --comment --ends-at --matchers --starts-at | create a notification silence |
+| `airctl notify silence delete ID [flags]` |  | delete a notification silence |
+| `airctl notify silence get ID [flags]` |  | show one notification silence |
+| `airctl notify silence list [flags]` |  | list notification silences |
+| `airctl notify silence update ID [flags]` | --comment --ends-at | update a notification silence |
 | `airctl notify unread ID... [flags]` |  | mark notifications unread |
 | `airctl reconcile apply PLAN-ID [flags]` | --yes | run the plan's permitted corrections if the state is unchanged (admin) |
 | `airctl reconcile plan [NAME...] [flags]` |  | compare desired and actual state (an admin's plan can be applied) |

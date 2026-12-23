@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"strconv"
@@ -105,18 +106,22 @@ func (e *env) notifyCmd() *cobra.Command {
 		}}
 	// channel subcommands
 	var cp api.NotifyChannelCreateParams
+	var cpConfigJSON string
 	var credStdin bool
 	chCreate := &cobra.Command{Use: "create", Short: "create a notification delivery channel", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
 			if err := e.confirm("cli.confirm.notify.channel.create", map[string]string{"name": cp.Name}); err != nil {
 				return err
 			}
+			if strings.TrimSpace(cpConfigJSON) != "" {
+				cp.Config = json.RawMessage(cpConfigJSON)
+			}
 			if credStdin {
-				b, err := io.ReadAll(io.LimitReader(e.in, 4096))
+				b, err := io.ReadAll(io.LimitReader(e.in, 8192))
 				if err != nil {
 					return err
 				}
-				cp.SigningSecret = strings.TrimSpace(string(b))
+				cp.Secret, cp.SigningSecret = parseCredentialStdin(cp.Kind, strings.TrimSpace(string(b)))
 			}
 			var r api.NotifyChannelInfo
 			return e.call(api.OpNotifyChannelCreate, cp, &r, func() {
@@ -124,11 +129,12 @@ func (e *env) notifyCmd() *cobra.Command {
 			})
 		}}
 	chCreate.Flags().StringVar(&cp.Name, "name", "", "channel name")
-	chCreate.Flags().StringVar(&cp.Kind, "kind", "webhook", "channel kind (webhook)")
+	chCreate.Flags().StringVar(&cp.Kind, "kind", "webhook", "channel kind (webhook|slack|telegram|smtp)")
 	chCreate.Flags().StringVar(&cp.URL, "url", "", "webhook URL")
 	chCreate.Flags().StringVar(&cp.Locale, "locale", "", "message locale (en|zh-CN)")
+	chCreate.Flags().StringVar(&cpConfigJSON, "config-json", "", "channel config JSON (non-secret fields)")
 	chCreate.Flags().BoolVar(&cp.Disabled, "disabled", false, "create channel disabled")
-	chCreate.Flags().BoolVar(&credStdin, "credential-stdin", false, "read signing secret from stdin")
+	chCreate.Flags().BoolVar(&credStdin, "credential-stdin", false, "read channel secret JSON or value from stdin")
 
 	chList := &cobra.Command{Use: "list", Short: "list notification delivery channels", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
@@ -149,6 +155,8 @@ func (e *env) notifyCmd() *cobra.Command {
 		}}
 
 	var up api.NotifyChannelUpdateParams
+	var upConfigJSON string
+	var upKindHint string
 	var upCredStdin bool
 	chUpdate := &cobra.Command{Use: "update ID", Short: "update a notification delivery channel", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
@@ -156,12 +164,15 @@ func (e *env) notifyCmd() *cobra.Command {
 			if err := e.confirm("cli.confirm.notify.channel.update", map[string]string{"id": a[0]}); err != nil {
 				return err
 			}
+			if strings.TrimSpace(upConfigJSON) != "" {
+				up.Config = json.RawMessage(upConfigJSON)
+			}
 			if upCredStdin {
-				b, err := io.ReadAll(io.LimitReader(e.in, 4096))
+				b, err := io.ReadAll(io.LimitReader(e.in, 8192))
 				if err != nil {
 					return err
 				}
-				up.SigningSecret = strings.TrimSpace(string(b))
+				up.Secret, up.SigningSecret = parseCredentialStdin(upKindHint, strings.TrimSpace(string(b)))
 			}
 			var r api.NotifyChannelInfo
 			return e.call(api.OpNotifyChannelUpdate, up, &r, func() {
@@ -172,7 +183,9 @@ func (e *env) notifyCmd() *cobra.Command {
 	chUpdate.Flags().StringVar(&up.State, "state", "", "enabled|disabled")
 	chUpdate.Flags().StringVar(&up.URL, "url", "", "new webhook URL")
 	chUpdate.Flags().StringVar(&up.Locale, "locale", "", "message locale (en|zh-CN)")
-	chUpdate.Flags().BoolVar(&upCredStdin, "credential-stdin", false, "read new signing secret from stdin")
+	chUpdate.Flags().StringVar(&upConfigJSON, "config-json", "", "new channel config JSON")
+	chUpdate.Flags().StringVar(&upKindHint, "kind", "", "channel kind hint when passing raw stdin secret")
+	chUpdate.Flags().BoolVar(&upCredStdin, "credential-stdin", false, "read new secret JSON or value from stdin")
 
 	chDelete := &cobra.Command{Use: "delete ID", Short: "delete a notification delivery channel", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
@@ -207,5 +220,5 @@ func (e *env) notifyCmd() *cobra.Command {
 		}}
 	pipeGrp := group("pipeline", "inspect notification delivery pipeline", pipeStatus)
 
-	return group("notify", "your notification inbox", list, read, unread, count, channelGrp, pipeGrp)
+	return group("notify", "your notification inbox", list, read, unread, count, channelGrp, e.notifyRouteCmd(), e.notifySilenceCmd(), e.notifyInhibitCmd(), e.notifyDeliveryCmd(), pipeGrp)
 }

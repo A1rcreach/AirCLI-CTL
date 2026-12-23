@@ -142,7 +142,10 @@ func IsAntiLoopTopic(topic string) bool {
 type ChannelKind string
 
 const (
-	ChannelWebhook ChannelKind = "webhook"
+	ChannelWebhook  ChannelKind = "webhook"
+	ChannelSlack    ChannelKind = "slack"
+	ChannelTelegram ChannelKind = "telegram"
+	ChannelSMTP     ChannelKind = "smtp"
 )
 
 // ChannelConfig is a sealed interface implemented by each channel kind's
@@ -150,6 +153,7 @@ const (
 type ChannelConfig interface {
 	Kind() ChannelKind
 	Validate() error
+	LocaleCode() string
 	channelConfigSealed()
 }
 
@@ -178,7 +182,149 @@ type WebhookConfig struct {
 }
 
 func (WebhookConfig) Kind() ChannelKind    { return ChannelWebhook }
+func (c WebhookConfig) LocaleCode() string { return c.Locale }
 func (WebhookConfig) channelConfigSealed() {}
+
+// SlackConfig is the non-secret configuration of a Slack incoming webhook channel.
+type SlackConfig struct {
+	Locale string `json:"locale,omitempty"`
+}
+
+func (SlackConfig) Kind() ChannelKind    { return ChannelSlack }
+func (c SlackConfig) LocaleCode() string { return c.Locale }
+func (SlackConfig) channelConfigSealed() {}
+
+func (c SlackConfig) Validate() error { return nil }
+
+// SlackSecret is the sealed credential payload for a Slack channel.
+type SlackSecret struct {
+	WebhookURL string `json:"webhook_url"`
+}
+
+func (s SlackSecret) Validate() error {
+	if strings.TrimSpace(s.WebhookURL) == "" {
+		return errors.New("slack webhook_url is required")
+	}
+	u, err := url.Parse(s.WebhookURL)
+	if err != nil || u.Scheme != "https" || u.Host == "" {
+		return errors.New("slack webhook_url must be a valid https URL")
+	}
+	return nil
+}
+
+// TelegramConfig is the non-secret configuration of a Telegram Bot API channel.
+type TelegramConfig struct {
+	ChatID string `json:"chat_id"`
+	Locale string `json:"locale,omitempty"`
+}
+
+func (TelegramConfig) Kind() ChannelKind    { return ChannelTelegram }
+func (c TelegramConfig) LocaleCode() string { return c.Locale }
+func (TelegramConfig) channelConfigSealed() {}
+
+func (c TelegramConfig) Validate() error {
+	if strings.TrimSpace(c.ChatID) == "" {
+		return errors.New("telegram chat_id is required")
+	}
+	if err := tmpl.RejectCRLF(c.ChatID); err != nil {
+		return err
+	}
+	return nil
+}
+
+// TelegramSecret is the sealed credential payload for a Telegram channel.
+type TelegramSecret struct {
+	BotToken string `json:"bot_token"`
+}
+
+func (s TelegramSecret) Validate() error {
+	if strings.TrimSpace(s.BotToken) == "" {
+		return errors.New("telegram bot_token is required")
+	}
+	if err := tmpl.RejectCRLF(s.BotToken); err != nil {
+		return err
+	}
+	return nil
+}
+
+// SMTPMode controls transport security for SMTP channels (fail-closed default: starttls).
+type SMTPMode string
+
+const (
+	SMTPStartTLS       SMTPMode = "starttls"
+	SMTPSMTPS          SMTPMode = "smtps"
+	SMTPPlainLocalOnly SMTPMode = "plain_local_only"
+)
+
+// SMTPConfig is the non-secret configuration of an SMTP email channel.
+type SMTPConfig struct {
+	Host     string   `json:"host"`
+	Port     int      `json:"port"`
+	From     string   `json:"from"`
+	To       []string `json:"to"`
+	Username string   `json:"username,omitempty"`
+	TLSMode  SMTPMode `json:"tls_mode,omitempty"`
+	Locale   string   `json:"locale,omitempty"`
+}
+
+func (SMTPConfig) Kind() ChannelKind    { return ChannelSMTP }
+func (c SMTPConfig) LocaleCode() string { return c.Locale }
+func (SMTPConfig) channelConfigSealed() {}
+
+func (c SMTPConfig) EffectiveTLSMode() SMTPMode {
+	if c.TLSMode == "" {
+		return SMTPStartTLS
+	}
+	return c.TLSMode
+}
+
+func (c SMTPConfig) Validate() error {
+	if strings.TrimSpace(c.Host) == "" {
+		return errors.New("smtp host is required")
+	}
+	if err := tmpl.RejectCRLF(c.Host); err != nil {
+		return fmt.Errorf("smtp host: %w", err)
+	}
+	if c.Port <= 0 || c.Port > 65535 {
+		return errors.New("smtp port must be 1..65535")
+	}
+	if strings.TrimSpace(c.From) == "" || !strings.Contains(c.From, "@") {
+		return errors.New("smtp from must be a valid email address")
+	}
+	if err := tmpl.RejectCRLF(c.From); err != nil {
+		return fmt.Errorf("smtp from: %w", err)
+	}
+	if len(c.To) == 0 || len(c.To) > 50 {
+		return errors.New("smtp to must contain 1..50 recipients")
+	}
+	for _, rcpt := range c.To {
+		if strings.TrimSpace(rcpt) == "" || !strings.Contains(rcpt, "@") {
+			return fmt.Errorf("smtp recipient %q is invalid", rcpt)
+		}
+		if err := tmpl.RejectCRLF(rcpt); err != nil {
+			return fmt.Errorf("smtp recipient: %w", err)
+		}
+	}
+	if err := tmpl.RejectCRLF(c.Username); err != nil {
+		return fmt.Errorf("smtp username: %w", err)
+	}
+	switch c.EffectiveTLSMode() {
+	case SMTPStartTLS, SMTPSMTPS:
+	case SMTPPlainLocalOnly:
+		h := strings.ToLower(strings.TrimSpace(c.Host))
+		if h != "localhost" && h != "127.0.0.1" && h != "::1" {
+			return errors.New("smtp plain_local_only is restricted to loopback hosts (localhost, 127.0.0.1, ::1)")
+		}
+	default:
+		return fmt.Errorf("unsupported smtp tls_mode %q", c.TLSMode)
+	}
+	return nil
+}
+
+// SMTPSecret is the sealed credential payload for an SMTP channel.
+type SMTPSecret struct {
+	Password string `json:"password,omitempty"`
+}
 
 // Validate checks a WebhookConfig's syntax and safety invariants.
 func (c WebhookConfig) Validate() error {
@@ -367,4 +513,28 @@ type PipelineStats struct {
 	DeadCount      int64
 	ActiveSignals  int64
 	ChannelsByKind map[ChannelKind][2]int64 // [total, enabled]
+}
+
+// EscalationState is the explicit finite state machine for one-tier escalation.
+type EscalationState string
+
+const (
+	EscalationNone      EscalationState = "none"
+	EscalationArmed     EscalationState = "armed"
+	EscalationFired     EscalationState = "fired"
+	EscalationCancelled EscalationState = "cancelled"
+)
+
+// GroupRecord represents a notification aggregation & escalation group.
+type GroupRecord struct {
+	GroupKey           string
+	WaitUntil          int64
+	LastSentAt         int64
+	RepeatAfterAt      int64
+	EscalateAt         int64
+	EscalatedAt        int64
+	EscalationState    EscalationState
+	EscalateChannelIDs []string
+	SignalID           string
+	UpdatedAt          int64
 }

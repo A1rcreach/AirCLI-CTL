@@ -18,6 +18,16 @@ type ChannelSender interface {
 	Send(ctx context.Context, ch notify.Channel, secret []byte, msg notify.DeliveryMessage) (SendResult, error)
 }
 
+// DeliveryFilter filters notify_deliveries for DLQ & delivery inspection.
+type DeliveryFilter struct {
+	State     string
+	ChannelID string
+	GroupKey  string
+	Topic     string
+	Cursor    string
+	Limit     int
+}
+
 // NotifyFilter selects notifications for a reader.
 type NotifyFilter struct {
 	UnreadOnly bool
@@ -119,4 +129,37 @@ type NotificationRepo interface {
 	NodeCursorDelete(nodeID string) error
 	ResolveNodeSignals(nodeID string, now int64) (int64, error)
 	SpokeMetricsSummary() (lagMax int64, overflowNodes int64, err error)
+
+	// Policy engine: routes, silences, inhibit rules
+	CreateRoute(r notify.Route) error
+	UpdateRoute(r notify.Route) error
+	DeleteRoute(id string) (bool, error)
+	GetRoute(id string) (notify.Route, bool, error)
+	ListRoutes() ([]notify.Route, error)
+
+	CreateSilence(s notify.Silence) error
+	UpdateSilence(s notify.Silence) error
+	DeleteSilence(id string) (bool, error)
+	GetSilence(id string) (notify.Silence, bool, error)
+	ListSilences() ([]notify.Silence, error)
+
+	CreateInhibitRule(r notify.InhibitRule) error
+	UpdateInhibitRule(r notify.InhibitRule) error
+	DeleteInhibitRule(id string) (bool, error)
+	GetInhibitRule(id string) (notify.InhibitRule, bool, error)
+	ListInhibitRules() ([]notify.InhibitRule, error)
+
+	// Active signals & one-tier escalation
+	ListActiveSignals() ([]notify.SignalRecord, error)
+	ArmGroupEscalation(groupKey, signalID string, escalateAt int64, channelIDs []string, now int64) error
+	ListDueEscalations(now int64, limit int) ([]notify.GroupRecord, error)
+	MarkGroupEscalated(groupKey string, now int64) (bool, error)
+	CancelGroupEscalation(groupKey string, now int64) error
+
+	// DLQ & delivery inspection
+	ListDeliveries(f DeliveryFilter) ([]notify.DeliveryRecord, string, error)
+	GetDelivery(id string) (notify.DeliveryRecord, bool, error)
+	ListDeliveryAttempts(deliveryID string) ([]notify.DeliveryAttempt, error)
+	ReplayDelivery(id string, now int64) (bool, error)
+	DiscardDelivery(id, reason string, now int64) (bool, error)
 }

@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 18,
-      "loc": 10492
+      "loc": 10760
     },
     {
       "level": 1,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 27,
-      "loc": 9504
+      "loc": 10015
     },
     {
       "level": 2,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 3159
+      "loc": 3202
     },
     {
       "level": 3,
@@ -65,8 +65,8 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 51,
-      "loc": 25048
+      "packages": 54,
+      "loc": 25913
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 48,
-      "loc": 43365
+      "loc": 44343
     },
     {
       "level": 5,
@@ -106,7 +106,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 8280
+      "loc": 8670
     },
     {
       "level": 7,
@@ -116,7 +116,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 2188
+      "loc": 2194
     }
   ],
   "nodes": [
@@ -128,7 +128,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 2043,
+      "loc": 2049,
       "testLoc": 1190,
       "files": [
         {
@@ -145,7 +145,7 @@
         },
         {
           "name": "control.go",
-          "loc": 160
+          "loc": 166
         },
         {
           "name": "credexec.go",
@@ -191,7 +191,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 63,
+      "imports": 66,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -283,7 +283,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 8025,
+      "loc": 8293,
       "testLoc": 399,
       "files": [
         {
@@ -367,6 +367,10 @@
           "loc": 430
         },
         {
+          "name": "notify_policy.go",
+          "loc": 222
+        },
+        {
           "name": "object.go",
           "loc": 53
         },
@@ -380,7 +384,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 2751
+          "loc": 2797
         },
         {
           "name": "plan.go",
@@ -1136,7 +1140,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 4675,
+      "loc": 5065,
       "testLoc": 653,
       "files": [
         {
@@ -1181,7 +1185,11 @@
         },
         {
           "name": "notify.go",
-          "loc": 211
+          "loc": 224
+        },
+        {
+          "name": "notify_policy.go",
+          "loc": 377
         },
         {
           "name": "reconcile.go",
@@ -1273,7 +1281,7 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -298.9,
+      "x": -286.9,
       "y": 79.2,
       "z": 282
     },
@@ -1298,8 +1306,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -311.2,
-      "y": 108.9,
+      "x": -295.5,
+      "y": 108.4,
       "z": 282
     },
     {
@@ -1328,8 +1336,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": -340.9,
-      "y": 121.2,
+      "x": -318.5,
+      "y": 128.3,
       "z": 282
     },
     {
@@ -1350,8 +1358,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": -370.6,
-      "y": 108.9,
+      "x": -348.6,
+      "y": 132.7,
       "z": 282
     },
     {
@@ -1372,8 +1380,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -382.9,
-      "y": 79.2,
+      "x": -376.3,
+      "y": 120,
       "z": 282
     },
     {
@@ -1394,8 +1402,52 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -370.6,
-      "y": 49.5,
+      "x": -392.7,
+      "y": 94.4,
+      "z": 282
+    },
+    {
+      "id": "internal/control/adapter/slack",
+      "layer": "控制面 L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "control",
+      "module": "control/adapter",
+      "doc": "Package slack implements port.ChannelSender for Slack incoming webhooks with netguard SSRF protection and Slack mrkdwn escaping.",
+      "loc": 95,
+      "testLoc": 59,
+      "files": [
+        {
+          "name": "slack.go",
+          "loc": 95
+        }
+      ],
+      "imports": 4,
+      "importedBy": 1,
+      "x": -392.7,
+      "y": 64,
+      "z": 282
+    },
+    {
+      "id": "internal/control/adapter/smtp",
+      "layer": "控制面 L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "control",
+      "module": "control/adapter",
+      "doc": "Package smtp implements port.ChannelSender for outbound email over netguard TCP/TLS dialers with strict CRLF injection guards, RFC 2047 UTF-8 subject encoding, and fail-closed TLS (STARTTLS default).",
+      "loc": 184,
+      "testLoc": 192,
+      "files": [
+        {
+          "name": "smtp.go",
+          "loc": 184
+        }
+      ],
+      "imports": 4,
+      "importedBy": 1,
+      "x": -376.3,
+      "y": 38.4,
       "z": 282
     },
     {
@@ -1406,7 +1458,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 5346,
+      "loc": 5806,
       "testLoc": 1225,
       "files": [
         {
@@ -1458,6 +1510,10 @@
           "loc": 429
         },
         {
+          "name": "notify_policy.go",
+          "loc": 420
+        },
+        {
           "name": "policy.go",
           "loc": 322
         },
@@ -1479,7 +1535,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 723
+          "loc": 763
         },
         {
           "name": "sshkey.go",
@@ -1501,10 +1557,32 @@
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 17,
+      "imports": 18,
       "importedBy": 3,
-      "x": -340.9,
-      "y": 37.2,
+      "x": -348.6,
+      "y": 25.8,
+      "z": 282
+    },
+    {
+      "id": "internal/control/adapter/telegram",
+      "layer": "控制面 L3b 适配器",
+      "level": 3,
+      "sub": 1,
+      "group": "control",
+      "module": "control/adapter",
+      "doc": "Package telegram implements port.ChannelSender for the Telegram Bot API with netguard SSRF protection, HTML escaping, and parameters.retry_after parsing.",
+      "loc": 126,
+      "testLoc": 59,
+      "files": [
+        {
+          "name": "telegram.go",
+          "loc": 126
+        }
+      ],
+      "imports": 4,
+      "importedBy": 1,
+      "x": -318.5,
+      "y": 30.1,
       "z": 282
     },
     {
@@ -1525,8 +1603,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -311.2,
-      "y": 49.5,
+      "x": -295.5,
+      "y": 50,
       "z": 282
     },
     {
@@ -2147,35 +2225,43 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package notify owns the durable notification inbox, alert signal state, grouping, and outbound channel delivery outbox.",
-      "loc": 2276,
-      "testLoc": 521,
+      "loc": 3254,
+      "testLoc": 545,
       "files": [
         {
           "name": "channels.go",
-          "loc": 378
+          "loc": 477
+        },
+        {
+          "name": "dlq.go",
+          "loc": 192
         },
         {
           "name": "forward_hub.go",
-          "loc": 484
+          "loc": 460
         },
         {
           "name": "forward_spoke.go",
-          "loc": 610
+          "loc": 616
         },
         {
           "name": "module.go",
-          "loc": 541
+          "loc": 537
         },
         {
           "name": "pipeline.go",
-          "loc": 251
+          "loc": 343
+        },
+        {
+          "name": "policy.go",
+          "loc": 617
         },
         {
           "name": "settings.go",
           "loc": 12
         }
       ],
-      "imports": 9,
+      "imports": 10,
       "importedBy": 2,
       "x": 82.4,
       "y": -50.1,
@@ -2885,12 +2971,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package notify is the notification model: what producers hand in (Draft), who it is for (Audience) and the rules a draft must satisfy.",
-      "loc": 636,
-      "testLoc": 46,
+      "loc": 1147,
+      "testLoc": 164,
       "files": [
         {
           "name": "alert.go",
-          "loc": 370
+          "loc": 540
         },
         {
           "name": "forward.go",
@@ -2899,10 +2985,14 @@
         {
           "name": "notify.go",
           "loc": 152
+        },
+        {
+          "name": "policy.go",
+          "loc": 341
         }
       ],
-      "imports": 2,
-      "importedBy": 16,
+      "imports": 3,
+      "importedBy": 19,
       "x": 20.5,
       "y": 46.7,
       "z": 102
@@ -3157,7 +3247,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 1447,
+      "loc": 1490,
       "testLoc": 40,
       "files": [
         {
@@ -3214,7 +3304,7 @@
         },
         {
           "name": "notify.go",
-          "loc": 122
+          "loc": 165
         },
         {
           "name": "pending.go",
@@ -3266,7 +3356,7 @@
         }
       ],
       "imports": 11,
-      "importedBy": 38,
+      "importedBy": 41,
       "x": 30,
       "y": 0,
       "z": 180
@@ -4404,7 +4494,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 0,
+      "importedBy": 3,
       "x": 70.3,
       "y": 222.8,
       "z": 36
@@ -4473,7 +4563,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 1,
+      "importedBy": 4,
       "x": 44.2,
       "y": 53,
       "z": 270
@@ -4842,7 +4932,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 2,
+      "importedBy": 5,
       "x": 100,
       "y": 151.1,
       "z": 36
@@ -5757,7 +5847,19 @@
     },
     {
       "from": "cmd/airctl",
+      "to": "internal/control/adapter/slack"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/adapter/smtp"
+    },
+    {
+      "from": "cmd/airctl",
       "to": "internal/control/adapter/sqlite"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/adapter/telegram"
     },
     {
       "from": "cmd/airctl",
@@ -6844,6 +6946,38 @@
       "to": "internal/control/port"
     },
     {
+      "from": "internal/control/adapter/slack",
+      "to": "internal/control/domain/notify"
+    },
+    {
+      "from": "internal/control/adapter/slack",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/adapter/slack",
+      "to": "internal/primitive/netguard"
+    },
+    {
+      "from": "internal/control/adapter/slack",
+      "to": "internal/primitive/tmpl"
+    },
+    {
+      "from": "internal/control/adapter/smtp",
+      "to": "internal/control/domain/notify"
+    },
+    {
+      "from": "internal/control/adapter/smtp",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/adapter/smtp",
+      "to": "internal/primitive/netguard"
+    },
+    {
+      "from": "internal/control/adapter/smtp",
+      "to": "internal/primitive/tmpl"
+    },
+    {
       "from": "internal/control/adapter/sqlite",
       "to": "internal/control/domain/audit"
     },
@@ -6897,6 +7031,10 @@
     },
     {
       "from": "internal/control/adapter/sqlite",
+      "to": "internal/primitive/matcher"
+    },
+    {
+      "from": "internal/control/adapter/sqlite",
       "to": "internal/primitive/sqliteopen"
     },
     {
@@ -6910,6 +7048,22 @@
     {
       "from": "internal/control/adapter/sqlite",
       "to": "internal/secretref"
+    },
+    {
+      "from": "internal/control/adapter/telegram",
+      "to": "internal/control/domain/notify"
+    },
+    {
+      "from": "internal/control/adapter/telegram",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/control/adapter/telegram",
+      "to": "internal/primitive/netguard"
+    },
+    {
+      "from": "internal/control/adapter/telegram",
+      "to": "internal/primitive/tmpl"
     },
     {
       "from": "internal/control/adapter/webhook",
@@ -7446,6 +7600,10 @@
     {
       "from": "internal/control/app/notify",
       "to": "internal/i18n"
+    },
+    {
+      "from": "internal/control/app/notify",
+      "to": "internal/primitive/matcher"
     },
     {
       "from": "internal/control/app/notify",
@@ -7998,6 +8156,10 @@
     {
       "from": "internal/control/domain/node",
       "to": "internal/primitive/sha256hex"
+    },
+    {
+      "from": "internal/control/domain/notify",
+      "to": "internal/primitive/matcher"
     },
     {
       "from": "internal/control/domain/notify",
@@ -8897,10 +9059,10 @@
     }
   ],
   "stats": {
-    "packages": 176,
-    "loc": 112004,
-    "testLoc": 29966,
-    "edges": 802,
+    "packages": 179,
+    "loc": 115065,
+    "testLoc": 30418,
+    "edges": 820,
     "violations": 0,
     "unassigned": 0
   }

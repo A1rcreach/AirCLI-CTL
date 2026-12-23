@@ -21,6 +21,9 @@ var deliveryBackoff = resilience.BackoffConfig{
 // strictly OUTSIDE Store.Write transactions.
 func (m *Module) ProcessDeliveries(ctx context.Context) error {
 	m.ensureInit()
+	if err := m.ProcessEscalations(ctx); err != nil {
+		m.log().Error("escalation pass error", "err", err)
+	}
 	for {
 		now := m.Env.Now().Unix()
 		var due []dn.DeliveryRecord
@@ -92,6 +95,29 @@ func (m *Module) processOne(ctx context.Context, item dn.DeliveryRecord) error {
 	if !sigFound {
 		return m.cancelWithLease(ctx, item.ID, leaseToken, "signal missing")
 	}
+	// TOCTOU defense: re-check signal state, active silences, and active inhibitions right before send!
+	if sig.State == dn.StateResolved {
+		return m.cancelWithLease(ctx, item.ID, leaseToken, "signal resolved before delivery")
+	}
+	var suppressedReason string
+	_ = m.Store.Read(ctx, func(tx Repo) error {
+		ps, sources, err := loadPolicySet(tx)
+		if err != nil {
+			return err
+		}
+		labels := signalLabels(sig)
+		if sid, ok := ps.IsSilenced(labels, now); ok {
+			suppressedReason = "silenced by " + sid
+			return nil
+		}
+		if rid, _, ok := ps.IsInhibited(sig.Fingerprint, labels, sources); ok {
+			suppressedReason = "inhibited by " + rid
+		}
+		return nil
+	})
+	if suppressedReason != "" {
+		return m.cancelWithLease(ctx, item.ID, leaseToken, suppressedReason)
+	}
 
 	sender := m.Senders[ch.Kind]
 	if sender == nil {
@@ -107,14 +133,11 @@ func (m *Module) processOne(ctx context.Context, item dn.DeliveryRecord) error {
 	}
 
 	// 4. Outside any DB transaction: open secret, render localized text, send via netguard.
-	secretBytes, err := m.openWebhookSecret(ch.ID, ch.SecretSealed)
+	secretBytes, err := m.openChannelSecret(ch.Kind, ch.ID, ch.SecretSealed)
 	if err != nil {
 		return m.finalizeFailure(ctx, item, ch, leaseToken, 0, true, "", err, 0)
 	}
-	locale := ""
-	if wc, ok := ch.Config.(dn.WebhookConfig); ok {
-		locale = wc.Locale
-	}
+	locale := ch.Config.LocaleCode()
 	msg := dn.DeliveryMessage{
 		IdempotencyKey: item.ID,
 		Signal:         sig,
@@ -246,6 +269,75 @@ func (m *Module) finalizeFailure(ctx context.Context, item dn.DeliveryRecord, ch
 			Body:      dn.T("notify.delivery.dead.body", "channel", ch.Name, "error", safeMsg),
 			Audience:  dn.Audience{Kind: dn.Admins},
 		})
+	}
+	return nil
+}
+
+// ProcessEscalations evaluates armed one-tier escalations whose escalate_at has
+// elapsed. Escalations are cancelled if the signal resolved, was silenced, or
+// is inhibited; otherwise they fire exactly once (never arms a second tier).
+func (m *Module) ProcessEscalations(ctx context.Context) error {
+	now := m.Env.Now().Unix()
+	var due []dn.GroupRecord
+	if err := m.Store.Read(ctx, func(tx Repo) error {
+		var err error
+		due, err = tx.ListDueEscalations(now, 50)
+		return err
+	}); err != nil {
+		return err
+	}
+	for _, g := range due {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
+			sig, ok, err := tx.GetSignal(g.SignalID)
+			if err != nil {
+				return err
+			}
+			if !ok || sig.State != dn.StateFiring {
+				return tx.CancelGroupEscalation(g.GroupKey, now)
+			}
+			ps, sources, err := loadPolicySet(tx)
+			if err != nil {
+				return err
+			}
+			labels := signalLabels(sig)
+			if _, silenced := ps.IsSilenced(labels, now); silenced {
+				return tx.CancelGroupEscalation(g.GroupKey, now)
+			}
+			if _, _, inhibited := ps.IsInhibited(sig.Fingerprint, labels, sources); inhibited {
+				return tx.CancelGroupEscalation(g.GroupKey, now)
+			}
+			fired, err := tx.MarkGroupEscalated(g.GroupKey, now)
+			if err != nil || !fired {
+				return err
+			}
+			for _, chID := range g.EscalateChannelIDs {
+				ch, chOK, err := tx.GetChannel(chID)
+				if err != nil {
+					return err
+				}
+				if !chOK || !ch.Enabled {
+					continue
+				}
+				if err := tx.EnqueueDelivery(dn.DeliveryRecord{
+					ID:            m.newID(),
+					ChannelID:     ch.ID,
+					SignalID:      sig.ID,
+					GroupKey:      g.GroupKey,
+					State:         dn.DeliveryQueued,
+					NextAttemptAt: now,
+					CreatedAt:     now,
+					UpdatedAt:     now,
+				}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return err
+		}
 	}
 	return nil
 }

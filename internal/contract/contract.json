@@ -2592,6 +2592,177 @@
     "ref": "NotifyCountResult"
    }
   },
+  "notify.delivery.discard": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyDeliveryBatchParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyDeliveryBatchResult"
+   }
+  },
+  "notify.delivery.get": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyDeliveryIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyDeliveryGetResult"
+   }
+  },
+  "notify.delivery.list": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyDeliveryListParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyDeliveryListResult"
+   }
+  },
+  "notify.delivery.replay": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyDeliveryBatchParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyDeliveryBatchResult"
+   }
+  },
+  "notify.inhibit.create": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyInhibitCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyInhibitInfo"
+   }
+  },
+  "notify.inhibit.delete": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyInhibitIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "notify.inhibit.get": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyInhibitIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyInhibitInfo"
+   }
+  },
+  "notify.inhibit.list": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyInhibitListResult"
+   }
+  },
+  "notify.inhibit.update": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyInhibitUpdateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyInhibitInfo"
+   }
+  },
   "notify.list": {
    "mode": "self",
    "effect": "read",
@@ -2668,6 +2839,215 @@
    "result": {
     "kind": "ref",
     "ref": "NotifyMarkResult"
+   }
+  },
+  "notify.route.create": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyRouteCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyRouteInfo"
+   }
+  },
+  "notify.route.delete": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyRouteIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "notify.route.get": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyRouteIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyRouteInfo"
+   }
+  },
+  "notify.route.list": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyRouteListResult"
+   }
+  },
+  "notify.route.preview": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyRoutePreviewParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyRoutePreviewResult"
+   }
+  },
+  "notify.route.update": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifyRouteUpdateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifyRouteInfo"
+   }
+  },
+  "notify.silence.create": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifySilenceCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifySilenceInfo"
+   }
+  },
+  "notify.silence.delete": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifySilenceIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "notify.silence.get": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifySilenceIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifySilenceInfo"
+   }
+  },
+  "notify.silence.list": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifySilenceListResult"
+   }
+  },
+  "notify.silence.update": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "notification",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NotifySilenceUpdateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NotifySilenceInfo"
    }
   },
   "notify.unread": {
@@ -15032,6 +15412,13 @@
     "optional": true
    },
    {
+    "name": "lag_estimate",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
     "name": "states",
     "type": {
      "kind": "array",
@@ -17256,6 +17643,20 @@
      "kind": "string"
     },
     "optional": true
+   },
+   {
+    "name": "config",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": true
+   },
+   {
+    "name": "secret",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": true
    }
   ],
   "NotifyChannelIDParams": [
@@ -17324,6 +17725,13 @@
     "name": "payload_template",
     "type": {
      "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "config",
+    "type": {
+     "kind": "unknown"
     },
     "optional": true
    },
@@ -17451,6 +17859,20 @@
      "kind": "string"
     },
     "optional": true
+   },
+   {
+    "name": "config",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": true
+   },
+   {
+    "name": "secret",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": true
    }
   ],
   "NotifyCountResult": [
@@ -17469,6 +17891,285 @@
     "optional": false
    }
   ],
+  "NotifyDeliveryAttemptInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "delivery_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "attempt",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "outcome",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "status_code",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "latency_ms",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NotifyDeliveryBatchOutcome": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "NotifyDeliveryBatchParams": [
+   {
+    "name": "ids",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "NotifyDeliveryBatchResult": [
+   {
+    "name": "outcomes",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyDeliveryBatchOutcome"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NotifyDeliveryGetResult": [
+   {
+    "name": "delivery",
+    "type": {
+     "kind": "ref",
+     "ref": "NotifyDeliveryInfo"
+    },
+    "optional": false
+   },
+   {
+    "name": "attempts",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyDeliveryAttemptInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NotifyDeliveryIDParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NotifyDeliveryInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "channel_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "signal_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "group_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "attempt",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "next_attempt_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "last_error",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NotifyDeliveryListParams": [
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "channel_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "group_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "topic",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "cursor",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "limit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "NotifyDeliveryListResult": [
+   {
+    "name": "deliveries",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyDeliveryInfo"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "next_cursor",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
   "NotifyIDsParams": [
    {
     "name": "ids",
@@ -17479,6 +18180,200 @@
      }
     },
     "optional": false
+   }
+  ],
+  "NotifyInhibitCreateParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "source_matchers",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyMatcherSpec"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "target_matchers",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyMatcherSpec"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "equal_labels",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "NotifyInhibitIDParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NotifyInhibitInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "source_matchers",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyMatcherSpec"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "target_matchers",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyMatcherSpec"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "equal_labels",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NotifyInhibitListResult": [
+   {
+    "name": "rules",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyInhibitInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NotifyInhibitUpdateParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "source_matchers",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyMatcherSpec"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "target_matchers",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyMatcherSpec"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "equal_labels",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
    }
   ],
   "NotifyKindSummary": [
@@ -17570,6 +18465,29 @@
     "optional": false
    }
   ],
+  "NotifyMatcherSpec": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "op",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "pattern",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
   "NotifyPipelineStatusResult": [
    {
     "name": "queue_by_state",
@@ -17619,6 +18537,605 @@
      }
     },
     "optional": false
+   }
+  ],
+  "NotifyRouteCreateParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "priority",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "matchers",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyMatcherSpec"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "channel_ids",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "continue_chain",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "group_by",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "group_wait_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "repeat_interval_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "escalate_after_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "escalate_channel_ids",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "NotifyRouteIDParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NotifyRouteInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "priority",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "matchers",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyMatcherSpec"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "channel_ids",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "continue_chain",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "group_by",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "group_wait_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "repeat_interval_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "escalate_after_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "escalate_channel_ids",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NotifyRouteListResult": [
+   {
+    "name": "routes",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyRouteInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NotifyRoutePreviewParams": [
+   {
+    "name": "labels",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "NotifyRoutePreviewResult": [
+   {
+    "name": "matched_route_ids",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "channel_ids",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "group_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "group_wait_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "repeat_interval_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "silenced",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "silence_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "inhibited",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "inhibit_rule_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "inhibit_source_fp",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "escalate_after_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "escalate_channel_ids",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "NotifyRouteUpdateParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "priority",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "matchers",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyMatcherSpec"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "channel_ids",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "continue_chain",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "group_by",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "group_wait_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "repeat_interval_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "escalate_after_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "escalate_channel_ids",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "NotifySilenceCreateParams": [
+   {
+    "name": "matchers",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyMatcherSpec"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "starts_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "ends_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "comment",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "NotifySilenceIDParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NotifySilenceInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "matchers",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyMatcherSpec"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "starts_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "ends_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "comment",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "created_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NotifySilenceListResult": [
+   {
+    "name": "silences",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifySilenceInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NotifySilenceUpdateParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "matchers",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NotifyMatcherSpec"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "starts_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "ends_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "comment",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    }
   ],
   "OIDCClientCreateParams": [

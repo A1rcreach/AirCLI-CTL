@@ -430,6 +430,12 @@ func (m *Module) buildIncrementalBatch(ctx context.Context, now int64) (api.Node
 				byteBudget -= sz
 			}
 		}
+		actCount, _, _ := tx.ForwardActiveStats()
+		evCount, _, _ := tx.ForwardEventStats()
+		pending := int64(len(req.States) + len(req.Events))
+		if total := int64(actCount + evCount); total > pending {
+			req.LagEstimate = total - pending
+		}
 		hasWork = len(req.States) > 0 || len(req.Events) > 0
 		return nil
 	})

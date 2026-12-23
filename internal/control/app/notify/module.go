@@ -154,6 +154,26 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpNotifyChannelDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes, Handler: m.channelDelete},
 		{Op: api.OpNotifyChannelTest, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.channelTest},
 		{Op: api.OpNotifyPipelineStatus, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.pipelineStatus},
+		{Op: api.OpNotifyRouteCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.routeCreate},
+		{Op: api.OpNotifyRouteList, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.routeList},
+		{Op: api.OpNotifyRouteGet, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.routeGet},
+		{Op: api.OpNotifyRouteUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.routeUpdate},
+		{Op: api.OpNotifyRouteDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes, Handler: m.routeDelete},
+		{Op: api.OpNotifyRoutePreview, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.routePreview},
+		{Op: api.OpNotifySilenceCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.silenceCreate},
+		{Op: api.OpNotifySilenceList, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.silenceList},
+		{Op: api.OpNotifySilenceGet, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.silenceGet},
+		{Op: api.OpNotifySilenceUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.silenceUpdate},
+		{Op: api.OpNotifySilenceDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes, Handler: m.silenceDelete},
+		{Op: api.OpNotifyInhibitCreate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.inhibitCreate},
+		{Op: api.OpNotifyInhibitList, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.inhibitList},
+		{Op: api.OpNotifyInhibitGet, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.inhibitGet},
+		{Op: api.OpNotifyInhibitUpdate, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.inhibitUpdate},
+		{Op: api.OpNotifyInhibitDelete, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sysRes, Handler: m.inhibitDelete},
+		{Op: api.OpNotifyDeliveryList, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.deliveryList},
+		{Op: api.OpNotifyDeliveryGet, Meta: authMeta, Effect: module.Read, Resource: sysRes, Handler: m.deliveryGet},
+		{Op: api.OpNotifyDeliveryReplay, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.deliveryReplay},
+		{Op: api.OpNotifyDeliveryDiscard, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sysRes, Handler: m.deliveryDiscard},
 	}
 }
 
@@ -217,7 +237,6 @@ func (m *Module) Emit(ctx context.Context, sig dn.AlertSignal) error {
 	d := sig.Draft()
 	antiLoop := dn.IsAntiLoopTopic(d.Topic)
 	groupKey := groupKeyFor(sig, fp)
-	waitUntil := now + int64(m.GroupWait.Seconds())
 
 	var deliveryIDs []string
 	err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
@@ -270,34 +289,11 @@ func (m *Module) Emit(ctx context.Context, sig dn.AlertSignal) error {
 			return nil
 		}
 
-		channels, err := tx.ListEnabledChannels()
-		if err != nil || len(channels) == 0 {
+		ids, err := m.routeAndEnqueueLocked(tx, rec, groupKey, now)
+		if err != nil {
 			return err
 		}
-
-		if groupKey != "" {
-			if _, err := tx.UpsertGroup(groupKey, waitUntil, 0, now); err != nil {
-				return err
-			}
-		}
-
-		for _, ch := range channels {
-			del := dn.DeliveryRecord{
-				ID:            m.newID(),
-				ChannelID:     ch.ID,
-				SignalID:      rec.ID,
-				GroupKey:      groupKey,
-				State:         dn.DeliveryQueued,
-				Attempt:       0,
-				NextAttemptAt: waitUntil,
-				CreatedAt:     now,
-				UpdatedAt:     now,
-			}
-			if err := tx.EnqueueDelivery(del); err != nil {
-				return err
-			}
-			deliveryIDs = append(deliveryIDs, del.ID)
-		}
+		deliveryIDs = append(deliveryIDs, ids...)
 		return nil
 	})
 	if err != nil {

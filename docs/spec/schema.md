@@ -297,7 +297,7 @@ CREATE TABLE notification_reads(
 CREATE TABLE notify_channels(
   id TEXT PRIMARY KEY,
   name TEXT NOT NULL UNIQUE,
-  kind TEXT NOT NULL CHECK(kind IN ('webhook')),
+  kind TEXT NOT NULL CHECK(kind IN ('webhook','slack','telegram','smtp')),
   enabled INTEGER NOT NULL DEFAULT 1,
   config_json TEXT NOT NULL,
   secret_sealed BLOB,
@@ -332,8 +332,14 @@ CREATE TABLE notify_groups(
   group_wait_until INTEGER NOT NULL DEFAULT 0,
   last_sent_at INTEGER NOT NULL DEFAULT 0,
   repeat_interval_sec INTEGER NOT NULL DEFAULT 0,
+  escalate_at INTEGER NOT NULL DEFAULT 0,
+  escalated_at INTEGER NOT NULL DEFAULT 0,
+  escalation_state TEXT NOT NULL DEFAULT 'none' CHECK(escalation_state IN ('none','armed','fired','cancelled')),
+  escalate_channel_ids_json TEXT NOT NULL DEFAULT '[]',
+  signal_id TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
   updated_at INTEGER NOT NULL);
+CREATE INDEX notify_groups_escalate ON notify_groups(escalation_state, escalate_at);
 CREATE TABLE notify_deliveries(
   id TEXT PRIMARY KEY,
   channel_id TEXT NOT NULL,
@@ -398,6 +404,40 @@ CREATE TABLE notify_forward_meta(
   overflow_last_at INTEGER NOT NULL DEFAULT 0,
   overflow_active INTEGER NOT NULL DEFAULT 0,
   overflow_seq INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE notify_routes(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  priority INTEGER NOT NULL DEFAULT 100,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  matchers_json TEXT NOT NULL DEFAULT '[]',
+  channel_ids_json TEXT NOT NULL DEFAULT '[]',
+  continue_chain INTEGER NOT NULL DEFAULT 0,
+  group_by_json TEXT NOT NULL DEFAULT '[]',
+  group_wait_sec INTEGER NOT NULL DEFAULT 0,
+  repeat_interval_sec INTEGER NOT NULL DEFAULT 0,
+  escalate_after_sec INTEGER NOT NULL DEFAULT 0,
+  escalate_channel_ids_json TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE TABLE notify_silences(
+  id TEXT PRIMARY KEY,
+  matchers_json TEXT NOT NULL DEFAULT '[]',
+  starts_at INTEGER NOT NULL,
+  ends_at INTEGER NOT NULL,
+  comment TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX notify_silences_window ON notify_silences(starts_at, ends_at);
+CREATE TABLE notify_inhibit_rules(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  enabled INTEGER NOT NULL DEFAULT 1,
+  source_matchers_json TEXT NOT NULL DEFAULT '[]',
+  target_matchers_json TEXT NOT NULL DEFAULT '[]',
+  equal_labels_json TEXT NOT NULL DEFAULT '[]',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
 CREATE TABLE notify_node_cursors(
   node_id TEXT PRIMARY KEY,
   spoke_epoch TEXT NOT NULL DEFAULT '',

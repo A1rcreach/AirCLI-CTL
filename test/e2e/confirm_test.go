@@ -37,7 +37,7 @@ var highRisk = []string{
 	"host_user.delete", "host_user.sudo.grant", "host_user.sudo.revoke",
 	"node.desired.submit", "node.enroll", "node.hub.disable", "node.hub.enable", "node.join", "node.leave",
 	"node.restore.create", "node.revoke", "node.sync.create", "node.token.create", "node.token.revoke",
-	"notify.channel.delete",
+	"notify.channel.delete", "notify.route.delete", "notify.silence.delete", "notify.inhibit.delete",
 }
 
 func TestConfirmTable(t *testing.T) {

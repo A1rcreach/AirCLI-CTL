@@ -15,6 +15,9 @@ import (
 
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/slack"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/smtp"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/telegram"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/webhook"
 	dnotify "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 
@@ -83,7 +86,10 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 		return nil, false, err
 	}
 	senders := map[dnotify.ChannelKind]port.ChannelSender{
-		dnotify.ChannelWebhook: webhook.New(),
+		dnotify.ChannelWebhook:  webhook.New(),
+		dnotify.ChannelSlack:    slack.New(),
+		dnotify.ChannelTelegram: telegram.New(),
+		dnotify.ChannelSMTP:     smtp.New(),
 	}
 	webTTL, remoteTTL := cfg.SessionTTLs()
 	// the login decoy hash is made here, with the rest of the start, so

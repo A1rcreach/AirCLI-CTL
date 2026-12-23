@@ -217,7 +217,7 @@
 | `node.restore.show` | authorized |  | `{id}` |
 | `node.revoke` | authorized | 写 | `{id}` |
 | `node.session.heartbeat` | internal | 写 | `{node_id, applied_generation, capabilities}` |
-| `node.session.notify.report` | internal | 写 | `{node_id, spoke_epoch, hub_epoch, snapshot_id, snapshot_done, is_snapshot, states, events}` |
+| `node.session.notify.report` | internal | 写 | `{node_id, spoke_epoch, hub_epoch, snapshot_id, snapshot_done, is_snapshot, lag_estimate, states, events}` |
 | `node.session.work.report` | internal | 写 | `{node_id, work_id, ok, error, payload_json, payload_sha256, chunk_index, chunk_total}` |
 | `node.show` | authorized |  | `{id}` |
 | `node.sync.cancel` | authorized | 写 | `{id}` |
@@ -232,17 +232,37 @@
 | `node.token.create` | authorized | 写 | `{kind, label, expires_in, uses}` |
 | `node.token.list` | authorized |  | `{}` |
 | `node.token.revoke` | authorized | 写 | `{id}` |
-| `notify.channel.create` | authorized | 写 敏感 | `{name, kind, disabled, url, locale, headers, payload_template, signing_secret}` |
+| `notify.channel.create` | authorized | 写 敏感 | `{name, kind, disabled, url, locale, headers, payload_template, signing_secret, config, secret}` |
 | `notify.channel.delete` | authorized | 写 | `{id}` |
 | `notify.channel.get` | authorized |  | `{id}` |
 | `notify.channel.list` | authorized |  | `{}` |
 | `notify.channel.test` | authorized | 写 | `{id}` |
-| `notify.channel.update` | authorized | 写 敏感 | `{id, name, state, url, locale, headers, payload_template, signing_secret}` |
+| `notify.channel.update` | authorized | 写 敏感 | `{id, name, state, url, locale, headers, payload_template, signing_secret, config, secret}` |
 | `notify.count` | self |  | `{}` |
+| `notify.delivery.discard` | authorized | 写 | `{ids, reason}` |
+| `notify.delivery.get` | authorized |  | `{id}` |
+| `notify.delivery.list` | authorized |  | `{state, channel_id, group_key, topic, cursor, limit}` |
+| `notify.delivery.replay` | authorized | 写 | `{ids, reason}` |
+| `notify.inhibit.create` | authorized | 写 | `{name, enabled, source_matchers, target_matchers, equal_labels}` |
+| `notify.inhibit.delete` | authorized | 写 | `{id}` |
+| `notify.inhibit.get` | authorized |  | `{id}` |
+| `notify.inhibit.list` | authorized |  | `{}` |
+| `notify.inhibit.update` | authorized | 写 | `{id, name, enabled, source_matchers, target_matchers, equal_labels}` |
 | `notify.list` | self |  | `{unread_only, topic, severity, before_id, limit}` |
 | `notify.pipeline.status` | authorized |  | `{}` |
 | `notify.read` | authorized | 自助 | `{ids}` |
 | `notify.read_all` | authorized | 自助 | `{}` |
+| `notify.route.create` | authorized | 写 | `{name, priority, enabled, matchers, channel_ids, continue_chain, group_by, group_wait_sec, repeat_interval_sec, escalate_after_sec, escalate_channel_ids}` |
+| `notify.route.delete` | authorized | 写 | `{id}` |
+| `notify.route.get` | authorized |  | `{id}` |
+| `notify.route.list` | authorized |  | `{}` |
+| `notify.route.preview` | authorized |  | `{labels, fingerprint}` |
+| `notify.route.update` | authorized | 写 | `{id, name, priority, enabled, matchers, channel_ids, continue_chain, group_by, group_wait_sec, repeat_interval_sec, escalate_after_sec, escalate_channel_ids}` |
+| `notify.silence.create` | authorized | 写 | `{matchers, starts_at, ends_at, comment}` |
+| `notify.silence.delete` | authorized | 写 | `{id}` |
+| `notify.silence.get` | authorized |  | `{id}` |
+| `notify.silence.list` | authorized |  | `{}` |
+| `notify.silence.update` | authorized | 写 | `{id, matchers, starts_at, ends_at, comment}` |
 | `notify.unread` | authorized | 自助 | `{ids}` |
 | `reconcile.apply` | authorized | 写 | `{plan_id}` |
 | `reconcile.correct` | internal | 写 | `{service, actions}` |

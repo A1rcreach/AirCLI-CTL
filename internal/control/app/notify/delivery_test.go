@@ -519,3 +519,27 @@ func TestTransientFiringResolvedAbsorbedBeforeSend(t *testing.T) {
 }
 
 func (s *memStore) SpokeMetricsSummary() (int64, int64, error) { return 0, 0, nil }
+
+func (s *memStore) ListRoutes() ([]dn.Route, error) {
+	var chIDs []string
+	for _, ch := range s.channels {
+		chIDs = append(chIDs, ch.ID)
+	}
+	if len(chIDs) == 0 {
+		return nil, nil
+	}
+	return []dn.Route{{ID: "test-default", Name: "default", Priority: 100, Enabled: true, ChannelIDs: chIDs}}, nil
+}
+func (s *memStore) ListSilences() ([]dn.Silence, error)         { return nil, nil }
+func (s *memStore) ListInhibitRules() ([]dn.InhibitRule, error) { return nil, nil }
+func (s *memStore) ListActiveSignals() ([]dn.SignalRecord, error) {
+	var out []dn.SignalRecord
+	for _, sig := range s.signals {
+		if sig.State == dn.StateFiring {
+			out = append(out, sig)
+		}
+	}
+	return out, nil
+}
+func (s *memStore) ListDueEscalations(int64, int) ([]dn.GroupRecord, error) { return nil, nil }
+func (s *memStore) CancelGroupEscalation(string, int64) error               { return nil }

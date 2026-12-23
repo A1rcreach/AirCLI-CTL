@@ -133,6 +133,12 @@ func TestNotifyChannelFailure(t *testing.T) {
 		Kind: "webhook",
 		URL:  "https://hooks.example.com/alert",
 	}, &chInfo)
+	var rtInfo api.NotifyRouteInfo
+	w.Must("alice", api.OpNotifyRouteCreate, api.NotifyRouteCreateParams{
+		Name:       "default-route",
+		Priority:   100,
+		ChannelIDs: []string{chInfo.ID},
+	}, &rtInfo)
 	notifyAdmins(w, "k")
 	notifyAdmins(w, "k")
 	w.Sync()

@@ -100,11 +100,6 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 		}
 		cur.SpokeEpoch = p.SpokeEpoch
 
-		channels, err := tx.ListEnabledChannels()
-		if err != nil {
-			return err
-		}
-
 		maxStateSeq := cur.LastStateSeq
 		maxEventSeq := cur.LastEventSeq
 
@@ -206,6 +201,7 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 						return err
 					} else if changed {
 						_, _ = tx.CancelUnsentGroupDeliveries(groupKey, "resolved before initial delivery", now)
+						_ = tx.CancelGroupEscalation(groupKey, now)
 					}
 				}
 			} else {
@@ -256,24 +252,12 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 						if err != nil {
 							return err
 						}
-						if (status == port.NotifyInserted || becameActive) && len(channels) > 0 {
-							waitUntil := now + int64(m.GroupWait.Seconds())
-							if _, err := tx.UpsertGroup(groupKey, waitUntil, 0, now); err != nil {
+						if status == port.NotifyInserted || becameActive {
+							ids, err := m.routeAndEnqueueLocked(tx, rec, groupKey, now)
+							if err != nil {
 								return err
 							}
-							for _, ch := range channels {
-								if err := tx.EnqueueDelivery(dn.DeliveryRecord{
-									ID:            m.newID(),
-									ChannelID:     ch.ID,
-									SignalID:      rec.ID,
-									GroupKey:      groupKey,
-									State:         dn.DeliveryQueued,
-									NextAttemptAt: waitUntil,
-									CreatedAt:     now,
-									UpdatedAt:     now,
-								}); err != nil {
-									return err
-								}
+							if len(ids) > 0 {
 								enqueuedOutbound = true
 							}
 						}
@@ -350,20 +334,11 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 				if err != nil {
 					return err
 				}
-				waitUntil := now + int64(m.GroupWait.Seconds())
-				for _, ch := range channels {
-					if err := tx.EnqueueDelivery(dn.DeliveryRecord{
-						ID:            m.newID(),
-						ChannelID:     ch.ID,
-						SignalID:      rec.ID,
-						GroupKey:      ev.Topic + ":" + p.NodeID,
-						State:         dn.DeliveryQueued,
-						NextAttemptAt: waitUntil,
-						CreatedAt:     now,
-						UpdatedAt:     now,
-					}); err != nil {
-						return err
-					}
+				ids, err := m.routeAndEnqueueLocked(tx, rec, ev.Topic+":"+p.NodeID, now)
+				if err != nil {
+					return err
+				}
+				if len(ids) > 0 {
 					enqueuedOutbound = true
 				}
 			}
@@ -375,6 +350,7 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 		// 7. Persist updated cursor.
 		cur.LastStateSeq = maxStateSeq
 		cur.LastEventSeq = maxEventSeq
+		cur.LagEstimate = p.LagEstimate
 		if p.IsSnapshot {
 			cur.LastSnapshotID = p.SnapshotID
 			cur.SnapshotInProgress = !p.SnapshotDone

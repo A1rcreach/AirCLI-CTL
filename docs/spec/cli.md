@@ -43,6 +43,39 @@
 | `airctl audit exec flush [flags]` |  | send the unsent exec_log records to journald now (admin) |
 | `airctl audit exec list [flags]` | --account --cursor --kind --limit --op --outcome --request-id --since --target --until --via | records of the host agent's execution audit, newest first (admin) |
 | `airctl audit exec verify [flags]` |  | verify the host agent's execution audit hash chain (admin) |
+| `airctl backup policy create [flags]` | --file | create a backup policy from a JSON file |
+| `airctl backup policy delete ID [flags]` | --yes | delete a backup policy |
+| `airctl backup policy disable ID [flags]` |  | disable a backup policy |
+| `airctl backup policy enable ID [flags]` |  | enable a backup policy |
+| `airctl backup policy list [flags]` |  | list backup policies |
+| `airctl backup policy preview ID [flags]` |  | preview next 5 scheduled runs and retention simulation |
+| `airctl backup policy show ID [flags]` |  | show one backup policy |
+| `airctl backup policy update ID [flags]` | --file | update a backup policy from a JSON file |
+| `airctl backup recovery-key confirm [flags]` | --code --pending-id | confirm and persist a pending recovery public key |
+| `airctl backup recovery-key convert [flags]` | --in --out --passphrase-file --protect-passphrase-file --stdin --to | locally convert between airk1 Bech32, 24-word BIP-39 mnemonic, and airkp1 protected carriers |
+| `airctl backup recovery-key init [flags]` | --format --out | initiate a one-time offline recovery key ceremony |
+| `airctl backup recovery-key rotate [flags]` | --format | rotate the active recovery key (retires previous public key on confirm) |
+| `airctl backup recovery-key status [flags]` |  | show active and retired recovery public keys |
+| `airctl backup restore-hub [flags]` | --confirm-replace --drill-only --from --latest-verified --mnemonic-stdin --new-master-key-out --passphrase-file --recovery-key-file --recovery-key-stdin --replace-existing --snapshot --target-db | offline bare-metal restore of a Hub control-plane ACBK snapshot |
+| `airctl backup run cancel RUN [flags]` |  | cancel an active backup run |
+| `airctl backup run list [flags]` | --limit --policy | list backup runs |
+| `airctl backup run show RUN [flags]` |  | show one backup run |
+| `airctl backup run start POLICY [flags]` |  | manually trigger a backup policy run |
+| `airctl backup snapshot delete ID [flags]` | --yes | delete a backup snapshot (writes tombstone) |
+| `airctl backup snapshot drill report ID [flags]` | --detail --passed | record an offline recovery drill result for a snapshot |
+| `airctl backup snapshot list [flags]` | --include-deleted --policy | list backup snapshots |
+| `airctl backup snapshot pin ID [flags]` |  | pin a snapshot against retention deletion |
+| `airctl backup snapshot show ID [flags]` |  | show one backup snapshot |
+| `airctl backup snapshot unpin ID [flags]` |  | unpin a snapshot |
+| `airctl backup snapshot verify ID [flags]` |  | run Hub-side ciphertext integrity verification on a snapshot |
+| `airctl backup status [flags]` |  | show backup activation, health, and summary counts |
+| `airctl backup target create [flags]` | --file | create a backup target from a JSON file |
+| `airctl backup target delete ID [flags]` | --yes | delete a backup target |
+| `airctl backup target list [flags]` |  | list backup storage targets |
+| `airctl backup target probe ID [flags]` |  | synchronously probe target connectivity and conditional-create support |
+| `airctl backup target show ID [flags]` |  | show one backup target |
+| `airctl backup target update ID [flags]` | --file | update a backup target from a JSON file |
+| `airctl backup verify SNAPSHOT_ID [flags]` | --from --mnemonic-stdin --passphrase-file --recovery-key-file --recovery-key-stdin | offline recovery-key decryption drill in an isolated sandbox |
 | `airctl cert acme NAME [flags]` | --domain --yes | order a site certificate from the configured ACME directory; the host agent makes and keeps the key (admin) |
 | `airctl cert channel list [flags]` |  | the internal channel certificates (admin) |
 | `airctl cert channel revoke CHANNEL [flags]` | --reason --serial --yes | revoke the internal channel's current certificate; the host agent issues the next one at once (admin) |

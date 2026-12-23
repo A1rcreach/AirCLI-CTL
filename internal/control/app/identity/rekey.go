@@ -72,25 +72,7 @@ func (m *MasterKeys) reseal(ctx context.Context) (port.Sealer, bool, error) {
 		return nil, false, fmt.Errorf("master key: reseal refused, its audit intent was not written: %w", err)
 	}
 	err := m.Store.Write(ctx, func(r port.SealedRepo) error {
-		recs, err := r.SealedRecords()
-		if err != nil {
-			return err
-		}
-		for _, rec := range recs {
-			plain, err := m.Current.Open(rec.Binding, rec.Sealed)
-			if err != nil {
-				return err
-			}
-			rec.Sealed, err = m.Next.Seal(rec.Binding, plain)
-			clear(plain)
-			if err != nil {
-				return err
-			}
-			if err := r.PutSealed(rec); err != nil {
-				return err
-			}
-		}
-		return r.PutMasterKeyID(m.Next.ID())
+		return ResealAll(r, m.Current, m.Next, m.Next.ID())
 	})
 	out := base
 	out.Phase, out.Outcome = audit.Result, "ok"
@@ -104,4 +86,29 @@ func (m *MasterKeys) reseal(ctx context.Context) (port.Sealer, bool, error) {
 		return nil, false, fmt.Errorf("master key: reseal: %w", err)
 	}
 	return m.Next, true, nil
+}
+
+// ResealAll re-encrypts every registered sealed column in r from current to
+// next and updates meta.master_key_id to nextID. Shared by startup key
+// rotation and offline restore-hub.
+func ResealAll(r port.SealedRepo, current, next port.Sealer, nextID string) error {
+	recs, err := r.SealedRecords()
+	if err != nil {
+		return err
+	}
+	for _, rec := range recs {
+		plain, err := current.Open(rec.Binding, rec.Sealed)
+		if err != nil {
+			return err
+		}
+		rec.Sealed, err = next.Seal(rec.Binding, plain)
+		clear(plain)
+		if err != nil {
+			return err
+		}
+		if err := r.PutSealed(rec); err != nil {
+			return err
+		}
+	}
+	return r.PutMasterKeyID(nextID)
 }

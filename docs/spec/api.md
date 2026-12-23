@@ -138,6 +138,36 @@
 | `access.template.show` | authorized |  | `{}` |
 | `audit.authz.list` | authorized |  | `{kind, account, op, outcome, target, via, request_id, since, until, cursor, limit}` |
 | `audit.authz.verify` | authorized |  | `{}` |
+| `backup.policy.create` | authorized | 写 | `{name, source_kind, node_id, source_spec, target_id, schedule_expr, timezone, misfire_policy, retention, verify_schedule_expr, restore_drill_days, failure_alert_threshold, enabled}` |
+| `backup.policy.delete` | authorized | 写 | `{id}` |
+| `backup.policy.disable` | authorized | 写 | `{id}` |
+| `backup.policy.enable` | authorized | 写 | `{id}` |
+| `backup.policy.list` | authorized |  | `{}` |
+| `backup.policy.preview` | authorized |  | `{id}` |
+| `backup.policy.show` | authorized |  | `{id}` |
+| `backup.policy.update` | authorized | 写 | `{id, name, source_spec, target_id, schedule_expr, timezone, misfire_policy, retention, verify_schedule_expr, restore_drill_days, failure_alert_threshold, enabled}` |
+| `backup.recovery_key.confirm` | authorized | 写 | `{pending_id, code}` |
+| `backup.recovery_key.init` | authorized | 写 | `{format, pub_x25519_b64}` |
+| `backup.recovery_key.rotate` | authorized | 写 | `{format, pub_x25519_b64}` |
+| `backup.recovery_key.status` | authorized |  | `{}` |
+| `backup.run.cancel` | authorized | 写 | `{id}` |
+| `backup.run.list` | authorized |  | `{policy_id, limit}` |
+| `backup.run.show` | authorized |  | `{id}` |
+| `backup.run.start` | authorized | 写 | `{policy_id}` |
+| `backup.snapshot.delete` | authorized | 写 | `{id}` |
+| `backup.snapshot.drill.report` | authorized | 写 | `{id, passed, detail}` |
+| `backup.snapshot.list` | authorized |  | `{policy_id, include_deleted}` |
+| `backup.snapshot.pin` | authorized | 写 | `{id}` |
+| `backup.snapshot.show` | authorized |  | `{id}` |
+| `backup.snapshot.unpin` | authorized | 写 | `{id}` |
+| `backup.snapshot.verify` | authorized | 写 | `{id}` |
+| `backup.status` | authorized |  | `{}` |
+| `backup.target.create` | authorized | 写 敏感 | `{name, kind, node_id, config, secret, generate_target_key, transfer_mode, network_scope, conditional_create, retention_lock, enabled}` |
+| `backup.target.delete` | authorized | 写 | `{id}` |
+| `backup.target.list` | authorized |  | `{}` |
+| `backup.target.probe` | authorized | 写 | `{id}` |
+| `backup.target.show` | authorized |  | `{id}` |
+| `backup.target.update` | authorized | 写 敏感 | `{id, name, config, secret_action, secret, transfer_mode, network_scope, conditional_create, retention_lock, enabled}` |
 | `cert.acme` | authorized | 写 | `{name, domains}` |
 | `cert.channel.list` | authorized |  | `{}` |
 | `cert.channel.revoke` | authorized | 写 | `{channel, serial, reason}` |

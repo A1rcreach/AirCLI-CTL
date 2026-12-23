@@ -17,6 +17,7 @@ import (
 
 	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqliteopen"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlmigrate"
 )
@@ -649,12 +650,117 @@ CREATE TABLE telemetry_traffic_monthly(
   last_tx INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY(node_id, month));
+CREATE TABLE backup_recovery_keys(
+  id TEXT PRIMARY KEY,
+  fingerprint TEXT NOT NULL UNIQUE,
+  pub_x25519 BLOB NOT NULL CHECK(length(pub_x25519) = 32),
+  active INTEGER NOT NULL CHECK(active IN (0, 1)),
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  retired_at INTEGER);
+CREATE UNIQUE INDEX backup_recovery_keys_active ON backup_recovery_keys(active) WHERE active = 1;
+CREATE TABLE backup_targets(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK(kind IN ('s3', 'sftp', 'filesystem')),
+  node_id TEXT REFERENCES nodes(id) ON DELETE RESTRICT,
+  config_json TEXT NOT NULL,
+  secret_sealed BLOB,
+  target_key_sealed BLOB,
+  transfer_mode TEXT NOT NULL CHECK(transfer_mode IN ('direct', 'hub_relay')),
+  network_scope TEXT NOT NULL CHECK(network_scope IN ('public', 'private_allowed')),
+  conditional_create TEXT NOT NULL CHECK(conditional_create IN ('required', 'unsupported')),
+  retention_lock_json TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0, 1)),
+  probe_state TEXT NOT NULL DEFAULT 'unprobed' CHECK(probe_state IN ('unprobed', 'passed', 'failed')),
+  probe_detail TEXT NOT NULL DEFAULT '',
+  probed_at INTEGER,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  CHECK((kind = 'filesystem') = (secret_sealed IS NULL)),
+  CHECK(kind = 'filesystem' OR node_id IS NULL));
+CREATE TABLE backup_policies(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  source_kind TEXT NOT NULL CHECK(source_kind IN ('hub_control', 'service_docker', 'service_systemd_dir')),
+  node_id TEXT REFERENCES nodes(id) ON DELETE RESTRICT,
+  source_spec_json TEXT NOT NULL,
+  target_id TEXT NOT NULL REFERENCES backup_targets(id) ON DELETE RESTRICT,
+  schedule_expr TEXT NOT NULL,
+  timezone TEXT NOT NULL,
+  misfire_policy TEXT NOT NULL CHECK(misfire_policy IN ('skip', 'run_once')),
+  retention_json TEXT NOT NULL,
+  verify_schedule_expr TEXT,
+  restore_drill_days INTEGER NOT NULL CHECK(restore_drill_days >= 0),
+  failure_alert_threshold INTEGER NOT NULL CHECK(failure_alert_threshold >= 1),
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0, 1)),
+  next_run_at INTEGER,
+  next_verify_at INTEGER,
+  last_run_at INTEGER,
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  chain_head_sha256 TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  CHECK((source_kind = 'hub_control') = (node_id IS NULL)));
+CREATE INDEX backup_policies_due ON backup_policies(enabled, next_run_at);
+CREATE UNIQUE INDEX backup_policies_hub_control ON backup_policies(source_kind) WHERE source_kind = 'hub_control';
+CREATE TABLE backup_runs(
+  id TEXT PRIMARY KEY,
+  policy_id TEXT REFERENCES backup_policies(id) ON DELETE SET NULL,
+  policy_name TEXT NOT NULL,
+  node_id TEXT,
+  trigger_kind TEXT NOT NULL CHECK(trigger_kind IN ('scheduled', 'manual', 'verify')),
+  scheduled_for INTEGER,
+  state TEXT NOT NULL CHECK(state IN ('pending', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted', 'skipped')),
+  cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK(cancel_requested IN (0, 1)),
+  lease_token TEXT NOT NULL DEFAULT '',
+  started_at INTEGER,
+  finished_at INTEGER,
+  bytes_written INTEGER NOT NULL DEFAULT 0,
+  error_code TEXT NOT NULL DEFAULT '',
+  error_detail TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL);
+CREATE INDEX backup_runs_policy ON backup_runs(policy_id, created_at DESC);
+CREATE INDEX backup_runs_state ON backup_runs(state);
+CREATE UNIQUE INDEX backup_runs_scheduled_once ON backup_runs(policy_id, scheduled_for)
+  WHERE trigger_kind = 'scheduled' AND scheduled_for IS NOT NULL;
+CREATE TABLE backup_snapshots(
+  id TEXT PRIMARY KEY,
+  policy_id TEXT NOT NULL REFERENCES backup_policies(id) ON DELETE RESTRICT,
+  target_id TEXT NOT NULL REFERENCES backup_targets(id) ON DELETE RESTRICT,
+  run_id TEXT NOT NULL REFERENCES backup_runs(id) ON DELETE RESTRICT,
+  object_key TEXT NOT NULL,
+  manifest_key TEXT NOT NULL,
+  manifest_sha256 TEXT NOT NULL,
+  prev_manifest_sha256 TEXT NOT NULL,
+  ciphertext_sha256 TEXT NOT NULL,
+  ciphertext_bytes INTEGER NOT NULL CHECK(ciphertext_bytes > 0),
+  envelope_kind TEXT NOT NULL CHECK(envelope_kind IN ('recovery_x25519', 'target_key')),
+  recovery_key_fp TEXT,
+  verify_state TEXT NOT NULL DEFAULT 'unverified'
+    CHECK(verify_state IN ('unverified', 'verified_integrity', 'verified_restore', 'verify_failed')),
+  verified_at INTEGER,
+  pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0, 1)),
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  tombstone_key TEXT,
+  UNIQUE(target_id, object_key),
+  CHECK((envelope_kind = 'recovery_x25519') = (recovery_key_fp IS NOT NULL)),
+  CHECK((deleted_at IS NULL) = (tombstone_key IS NULL)));
+CREATE INDEX backup_snapshots_policy ON backup_snapshots(policy_id, created_at DESC) WHERE deleted_at IS NULL;
+CREATE TABLE backup_leases(
+  policy_id TEXT PRIMARY KEY REFERENCES backup_policies(id) ON DELETE CASCADE,
+  run_id TEXT NOT NULL UNIQUE REFERENCES backup_runs(id) ON DELETE CASCADE,
+  lease_token TEXT NOT NULL,
+  leased_until INTEGER NOT NULL);
 `
 
 // Tables are the tables of a fresh CTL database, in creation order.
 var Tables = []string{"meta", "identity_accounts", "identity_groups", "identity_group_members", "identity_account_attrs", "identity_sessions", "identity_api_tokens", "access_roles", "access_role_versions", "access_grants", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "compose_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
-	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notify_channels", "notify_signals", "notify_groups", "notify_deliveries", "notify_delivery_attempts", "notify_forward_active", "notify_forward_events", "notify_forward_meta", "notify_routes", "notify_silences", "notify_inhibit_rules", "notify_node_cursors", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "telemetry_rollup_1m", "telemetry_rollup_10m", "telemetry_traffic_monthly"}
+	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notify_channels", "notify_signals", "notify_groups", "notify_deliveries", "notify_delivery_attempts", "notify_forward_active", "notify_forward_events", "notify_forward_meta", "notify_routes", "notify_silences", "notify_inhibit_rules", "notify_node_cursors", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "telemetry_rollup_1m", "telemetry_rollup_10m", "telemetry_traffic_monthly", "backup_recovery_keys", "backup_targets", "backup_policies", "backup_runs", "backup_snapshots", "backup_leases"}
 
 // DB is the control service's database with separated write and read pools.
 type DB struct {
@@ -759,9 +865,23 @@ func (s *DB) create(keyID string, seed Seed) error {
 		if err := (&txn{tx: tx}).PutMasterKeyID(keyID); err != nil {
 			return fmt.Errorf("record the master key ID: %w", err)
 		}
+		if err := (&txn{tx: tx}).PutInstallationID(ids.Random{}.Token()[:32]); err != nil {
+			return fmt.Errorf("record the installation ID: %w", err)
+		}
 		if err := builtinRoles(&txn{tx: tx}, seed); err != nil {
 			return fmt.Errorf("create the built-in roles: %w", err)
 		}
 		return nil
 	})
+}
+
+// SchemaIdentity returns the deterministic schema identity digest of the
+// current CTL schema.
+func SchemaIdentity(ctx context.Context) (string, error) {
+	return sqlmigrate.SchemaIdentity(ctx, schema)
+}
+
+// DBIdentity returns the deterministic schema identity digest of db.
+func DBIdentity(ctx context.Context, db *sql.DB) (string, error) {
+	return sqlmigrate.Identity(ctx, db)
 }

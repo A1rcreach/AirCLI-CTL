@@ -276,6 +276,13 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 	if ctl.JIT != nil {
 		spawn(func() { ctl.JIT.Run(ctx) })
 	}
+	if ctl.Backup != nil {
+		if err := ctl.Backup.Start(ctx); err != nil {
+			stop()
+			return err
+		}
+		defer ctl.Backup.Stop()
+	}
 
 	if err := startLocalSocket(ctx, cfg, ctl, spawn, log); err != nil {
 		stop()

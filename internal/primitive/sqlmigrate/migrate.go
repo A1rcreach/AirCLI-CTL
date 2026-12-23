@@ -8,7 +8,9 @@ package sqlmigrate
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -164,4 +166,37 @@ func objectLess(a, b masterObject) bool {
 		return a.typ < b.typ
 	}
 	return a.name < b.name
+}
+
+// Identity returns a deterministic SHA-256 hex digest of db's PRAGMA
+// user_version and sqlite_master definitions.
+func Identity(ctx context.Context, db *sql.DB) (string, error) {
+	var ver int
+	if err := db.QueryRowContext(ctx, "PRAGMA user_version").Scan(&ver); err != nil {
+		return "", fmt.Errorf("sqlmigrate: read user_version: %w", err)
+	}
+	objs, err := readObjects(ctx, db)
+	if err != nil {
+		return "", err
+	}
+	return hashObjects(ver, objs), nil
+}
+
+// SchemaIdentity returns the deterministic SHA-256 hex digest of schema
+// stamped at Current.
+func SchemaIdentity(ctx context.Context, schema string) (string, error) {
+	objs, err := schemaObjects(ctx, schema)
+	if err != nil {
+		return "", err
+	}
+	return hashObjects(Current, objs), nil
+}
+
+func hashObjects(ver int, objs []masterObject) string {
+	h := sha256.New()
+	fmt.Fprintf(h, "user_version=%d\n", ver)
+	for _, o := range objs {
+		fmt.Fprintf(h, "%s\x00%s\x00%s\x00%s\n", o.typ, o.name, o.table, o.sql)
+	}
+	return hex.EncodeToString(h.Sum(nil))
 }

@@ -25,6 +25,22 @@ func (t *txn) PutMasterKeyID(id string) error {
 	return err
 }
 
+// InstallationID implements port.SealedRepo and port.BackupRepo.
+func (t *txn) InstallationID() (string, error) {
+	var v string
+	err := t.tx.QueryRow(`SELECT value FROM meta WHERE key='installation_id'`).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return v, err
+}
+
+// PutInstallationID implements port.SealedRepo.
+func (t *txn) PutInstallationID(id string) error {
+	_, err := t.tx.Exec(`INSERT INTO meta(key,value) VALUES('installation_id',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value`, id)
+	return err
+}
+
 // purposeExpr is the SQL expression of a column's binding purpose.
 func purposeExpr(c port.SealedColumn) string {
 	if c.PurposeColumn != "" {

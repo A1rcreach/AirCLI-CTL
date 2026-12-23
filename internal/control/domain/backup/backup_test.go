@@ -1,0 +1,168 @@
+package backup
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+	"time"
+)
+
+func TestTransitionRun(t *testing.T) {
+	valid := []struct {
+		from RunState
+		ev   RunEvent
+		want RunState
+	}{
+		{RunPending, EventStart, RunRunning},
+		{RunPending, EventCancel, RunCancelled},
+		{RunPending, EventSkip, RunSkipped},
+		{RunPending, EventInterrupt, RunInterrupted},
+		{RunRunning, EventSucceed, RunSucceeded},
+		{RunRunning, EventFail, RunFailed},
+		{RunRunning, EventCancel, RunCancelled},
+		{RunRunning, EventInterrupt, RunInterrupted},
+	}
+	for _, tc := range valid {
+		got, err := TransitionRun(tc.from, tc.ev)
+		if err != nil || got != tc.want {
+			t.Fatalf("TransitionRun(%s, %s) = (%s, %v), want (%s, nil)", tc.from, tc.ev, got, err, tc.want)
+		}
+	}
+	terminals := []RunState{RunSucceeded, RunFailed, RunCancelled, RunInterrupted, RunSkipped}
+	events := []RunEvent{EventStart, EventSucceed, EventFail, EventCancel, EventInterrupt, EventSkip}
+	for _, term := range terminals {
+		if !IsTerminalRunState(term) {
+			t.Fatalf("%s should be terminal", term)
+		}
+		for _, ev := range events {
+			if _, err := TransitionRun(term, ev); err == nil {
+				t.Fatalf("terminal state %s accepted event %s", term, ev)
+			}
+		}
+	}
+}
+
+func TestValidateTargetSharing(t *testing.T) {
+	if err := ValidateTargetSharing(TransferDirect, SourceHubControl, []SourceKind{SourceServiceDocker}); err == nil {
+		t.Fatal("expected conflict for hub_control sharing direct target with service_docker")
+	}
+	if err := ValidateTargetSharing(TransferDirect, SourceServiceDocker, []SourceKind{SourceHubControl}); err == nil {
+		t.Fatal("expected conflict for direct service_docker sharing target with hub_control")
+	}
+	if err := ValidateTargetSharing(TransferHubRelay, SourceHubControl, []SourceKind{SourceServiceDocker}); err != nil {
+		t.Fatalf("hub_relay sharing should be allowed: %v", err)
+	}
+}
+
+type fakeItem struct {
+	id       string
+	at       time.Time
+	verified bool
+	pinned   bool
+}
+
+func (f fakeItem) RetentionID() string      { return f.id }
+func (f fakeItem) CreatedAtTime() time.Time { return f.at }
+func (f fakeItem) Verified() bool           { return f.verified }
+func (f fakeItem) IsPinned() bool           { return f.pinned }
+
+func TestRetentionProperties(t *testing.T) {
+	loc, err := time.LoadLocation("America/New_York")
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 23, 12, 0, 0, 0, loc)
+
+	// Deterministic pseudo-random generator (no math/rand import per archtest).
+	var seed uint64 = 0x9e3779b97f4a7c15
+	next := func() uint64 {
+		seed ^= seed << 13
+		seed ^= seed >> 7
+		seed ^= seed << 17
+		return seed
+	}
+
+	for trial := 0; trial < 100; trial++ {
+		n := int(next()%35) + 1
+		items := make([]fakeItem, n)
+		for i := 0; i < n; i++ {
+			ageHours := int(next() % (24 * 400))
+			items[i] = fakeItem{
+				id:       fmt.Sprintf("snap-%02d-%02d", trial, i),
+				at:       now.Add(-time.Duration(ageHours) * time.Hour),
+				verified: next()%5 == 0,
+				pinned:   next()%7 == 0,
+			}
+		}
+		pol := RetentionPolicy{
+			KeepLast:   int(next()%4) + 1,
+			Hourly:     int(next() % 5),
+			Daily:      int(next() % 5),
+			Weekly:     int(next() % 4),
+			Monthly:    int(next() % 4),
+			Yearly:     int(next() % 2),
+			MaxAgeDays: int(next() % 30),
+			MinKeep:    int(next()%3) + 1,
+		}
+
+		dec, err := Evaluate(items, now, pol, loc)
+		if err != nil {
+			t.Fatalf("trial %d: %v", trial, err)
+		}
+
+		// Invariant 1: Keep and Delete partition items.
+		if len(dec.Keep)+len(dec.Delete) != len(items) {
+			t.Fatalf("trial %d: partition mismatch %d+%d != %d", trial, len(dec.Keep), len(dec.Delete), len(items))
+		}
+		seen := make(map[string]bool, len(items))
+		for _, k := range dec.Keep {
+			if seen[k.id] {
+				t.Fatalf("trial %d: duplicate kept %s", trial, k.id)
+			}
+			seen[k.id] = true
+		}
+		for _, d := range dec.Delete {
+			if seen[d.id] {
+				t.Fatalf("trial %d: item %s in both keep and delete", trial, d.id)
+			}
+			seen[d.id] = true
+			if d.pinned {
+				t.Fatalf("trial %d: pinned item %s deleted", trial, d.id)
+			}
+			if d.id == dec.Anchor {
+				t.Fatalf("trial %d: verified anchor %s deleted", trial, d.id)
+			}
+		}
+
+		// Invariant 2: MinKeep floor.
+		wantMin := min(pol.MinKeep, len(items))
+		if len(dec.Keep) < wantMin {
+			t.Fatalf("trial %d: kept %d < minKeep %d", trial, len(dec.Keep), wantMin)
+		}
+
+		// Invariant 3: Order independence (reversed input yields identical sets).
+		rev := append([]fakeItem(nil), items...)
+		slices.Reverse(rev)
+		decRev, err := Evaluate(rev, now, pol, loc)
+		if err != nil {
+			t.Fatalf("trial %d rev: %v", trial, err)
+		}
+		if len(decRev.Keep) != len(dec.Keep) || decRev.Anchor != dec.Anchor {
+			t.Fatalf("trial %d: order-dependent result", trial)
+		}
+		for i := range dec.Keep {
+			if dec.Keep[i].id != decRev.Keep[i].id {
+				t.Fatalf("trial %d: keep order/set differs at %d", trial, i)
+			}
+		}
+
+		// Invariant 4: Idempotence (re-evaluating Keep deletes nothing).
+		dec2, err := Evaluate(dec.Keep, now, pol, loc)
+		if err != nil {
+			t.Fatalf("trial %d idempotence: %v", trial, err)
+		}
+		if len(dec2.Delete) != 0 {
+			t.Fatalf("trial %d: not idempotent, second pass deleted %d items", trial, len(dec2.Delete))
+		}
+	}
+}

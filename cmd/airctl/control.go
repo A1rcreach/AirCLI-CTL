@@ -23,6 +23,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/argon2id"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/backupfmt"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/masterkey"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/signkey"
 	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
@@ -118,6 +119,11 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 		KeyGen: signkey.Generator{}, Hosts: hostDirectory{daemon}, Daemon: daemon, ChannelSenders: senders, Log: log,
 		Console: console(cfg.Listen), Gateway: gateway, GatewayProcess: process, ACME: acme, ACMEDirectory: acmeDir, ACMEContact: acmeContact, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
 		RunHostMetrics: daemon.StreamHostTelemetry, SampleTop: daemon.TopProcesses,
+		BackupBlobs:     newBackupBlobStoreFactory(clock.System{}, gen),
+		BackupCodec:     &backupfmt.Codec{IDs: gen},
+		RecoveryCodec:   &backupfmt.RecoveryCodec{IDs: gen},
+		HubSnapshotter:  ctlHubSnapshotter{db: db, dbPath: installLayout().ControlDB(), cfgPath: installLayout().CTLServiceConfig()},
+		MasterKeyReader: credDirMasterKeyReader{dir: os.Getenv("CREDENTIALS_DIRECTORY"), ids: gen},
 		CTL: api.ControlSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,
 			ChannelMode: cfg.Agent.Mode, OIDCIssuer: cfg.OIDCIssuer, RemoteCLIListen: remoteListen(cfg), RemoteCLISessionTTL: int(remoteTTL / time.Second)}})
 	return ctl, promote, err

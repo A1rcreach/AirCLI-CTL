@@ -1,0 +1,357 @@
+package backup
+
+import (
+	"context"
+	"time"
+
+	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/schedule"
+)
+
+type lifecycleState int
+
+const (
+	stateDormant lifecycleState = iota
+	stateActive
+	stateDraining
+)
+
+const (
+	maxSleepSegment = 1 * time.Minute
+	leaseDuration   = 120 * time.Second
+	leaseRenewEvery = 30 * time.Second
+)
+
+// Start inspects the database with a single lightweight query. If orphan runs
+// exist from a prior crash, they are synchronously recovered to interrupted.
+// When enabled_count == 0, the module remains Dormant with zero goroutines.
+func (m *Module) Start(ctx context.Context) error {
+	var st dbackup.StartupState
+	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
+		var err error
+		st, err = r.BackupStartupState()
+		return err
+	}); err != nil {
+		return err
+	}
+
+	if st.HasOrphans {
+		now := m.Clock.Now().Unix()
+		if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
+			_, err := r.RecoverOrphanBackupRuns(now)
+			return err
+		}); err != nil {
+			return err
+		}
+	}
+
+	m.mu.Lock()
+	m.baseCtx, m.baseCancel = context.WithCancel(ctx)
+	m.enabledCount = st.EnabledCount
+	if st.EnabledCount > 0 {
+		m.startLoopLocked()
+	}
+	m.mu.Unlock()
+	return nil
+}
+
+// Stop cancels any active scheduler goroutine and waits for it to exit.
+func (m *Module) Stop() {
+	m.mu.Lock()
+	cancel := m.baseCancel
+	done := m.loopDone
+	m.mu.Unlock()
+
+	if cancel != nil {
+		cancel()
+	}
+	if done != nil {
+		<-done
+	}
+	m.inflightWG.Wait()
+}
+
+// Activation returns the current Dormant/Active state.
+func (m *Module) Activation() dbackup.ActivationState {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.lcState == stateDormant {
+		return dbackup.ActivationDormant
+	}
+	return dbackup.ActivationActive
+}
+
+// GoroutineActive reports whether the background scheduler goroutine is running.
+func (m *Module) GoroutineActive() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.loopRunning
+}
+
+func (m *Module) inflightCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.inflight
+}
+
+func (m *Module) reconcileActivation(ctx context.Context) {
+	var st dbackup.StartupState
+	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
+		var err error
+		st, err = r.BackupStartupState()
+		return err
+	}); err != nil {
+		return
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.enabledCount = st.EnabledCount
+	switch {
+	case m.enabledCount > 0:
+		if !m.loopRunning {
+			if m.baseCtx == nil {
+				m.baseCtx, m.baseCancel = context.WithCancel(context.Background())
+			}
+			m.startLoopLocked()
+		} else {
+			m.lcState = stateActive
+			m.signalWakeLocked()
+		}
+	case m.enabledCount == 0:
+		if m.loopRunning {
+			m.lcState = stateDraining
+			m.signalWakeLocked()
+		} else if m.inflight == 0 {
+			m.lcState = stateDormant
+		}
+	}
+}
+
+func (m *Module) startLoopLocked() {
+	if m.loopRunning {
+		return
+	}
+	m.lcState = stateActive
+	m.loopRunning = true
+	m.wakeCh = make(chan struct{}, 1)
+	done := make(chan struct{})
+	m.loopDone = done
+	loopCtx := m.baseCtx
+	go func() {
+		defer func() {
+			m.mu.Lock()
+			m.loopRunning = false
+			if m.enabledCount == 0 && m.inflight == 0 {
+				m.lcState = stateDormant
+			}
+			m.mu.Unlock()
+			close(done)
+		}()
+		m.schedulerLoop(loopCtx)
+	}()
+}
+
+func (m *Module) signalWakeLocked() {
+	if m.wakeCh == nil {
+		return
+	}
+	select {
+	case m.wakeCh <- struct{}{}:
+	default:
+	}
+}
+
+func (m *Module) trackInflightStart(runID string, cancel context.CancelFunc) {
+	m.mu.Lock()
+	m.inflight++
+	if m.lcState == stateDormant {
+		m.lcState = stateActive
+	}
+	if m.runCancels == nil {
+		m.runCancels = map[string]context.CancelFunc{}
+	}
+	m.runCancels[runID] = cancel
+	m.mu.Unlock()
+	m.inflightWG.Add(1)
+}
+
+func (m *Module) trackInflightEnd(runID string) {
+	m.mu.Lock()
+	delete(m.runCancels, runID)
+	m.inflight--
+	if m.enabledCount == 0 && m.inflight == 0 && !m.loopRunning {
+		m.lcState = stateDormant
+	}
+	m.signalWakeLocked()
+	m.mu.Unlock()
+	m.inflightWG.Done()
+}
+
+func (m *Module) schedulerLoop(ctx context.Context) {
+	for {
+		m.mu.Lock()
+		draining := m.lcState == stateDraining && m.enabledCount == 0 && m.inflight == 0
+		wakeCh := m.wakeCh
+		m.mu.Unlock()
+		if draining {
+			return
+		}
+
+		nextWake, err := m.tickScheduled(ctx)
+		if err != nil && ctx.Err() != nil {
+			return
+		}
+
+		// Re-check draining after tick.
+		m.mu.Lock()
+		if m.enabledCount == 0 && m.inflight == 0 {
+			m.mu.Unlock()
+			return
+		}
+		m.mu.Unlock()
+
+		wait := maxSleepSegment
+		if !nextWake.IsZero() {
+			if d := nextWake.Sub(m.Clock.Now()); d < wait {
+				wait = d
+			}
+			if wait < 50*time.Millisecond {
+				wait = 50 * time.Millisecond
+			}
+		}
+
+		timer := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return
+		case <-wakeCh:
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+}
+
+func (m *Module) tickScheduled(ctx context.Context) (time.Time, error) {
+	var policies []dbackup.Policy
+	targets := map[string]dbackup.Target{}
+	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
+		var err error
+		policies, err = r.ListBackupPolicies()
+		if err != nil {
+			return err
+		}
+		tgs, err := r.ListBackupTargets()
+		if err != nil {
+			return err
+		}
+		for _, tg := range tgs {
+			targets[tg.ID] = tg
+		}
+		return nil
+	}); err != nil {
+		return time.Time{}, err
+	}
+
+	now := m.Clock.Now()
+	nowUnix := now.Unix()
+	var earliest time.Time
+
+	for _, p := range policies {
+		if !p.Enabled {
+			continue
+		}
+		tg, ok := targets[p.TargetID]
+		if !ok || !tg.Enabled {
+			continue
+		}
+		if p.NextRunAt == nil {
+			nextAt, err := computeNext(p.ScheduleExpr, p.Timezone, now)
+			if err == nil {
+				_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
+					return r.UpdateBackupPolicySchedule(p.ID, &nextAt, p.NextVerifyAt, nowUnix)
+				})
+				t := time.Unix(nextAt, 0)
+				if earliest.IsZero() || t.Before(earliest) {
+					earliest = t
+				}
+			}
+			continue
+		}
+
+		dueAt := *p.NextRunAt
+		if dueAt > nowUnix {
+			t := time.Unix(dueAt, 0)
+			if earliest.IsZero() || t.Before(earliest) {
+				earliest = t
+			}
+			continue
+		}
+
+		// Policy is due (or missed).
+		nextFuture, err := computeNext(p.ScheduleExpr, p.Timezone, now)
+		if err != nil {
+			continue
+		}
+
+		// Misfire detection: if more than 60s past scheduled instant and policy is skip.
+		missed := nowUnix-dueAt > 60
+		if missed && p.MisfirePolicy == dbackup.MisfireSkip {
+			pid := p.ID
+			sched := dueAt
+			run := dbackup.Run{
+				ID:           m.IDs.New(),
+				PolicyID:     &pid,
+				PolicyName:   p.Name,
+				NodeID:       p.NodeID,
+				TriggerKind:  dbackup.TriggerScheduled,
+				ScheduledFor: &sched,
+				State:        dbackup.RunSkipped,
+				FinishedAt:   &nowUnix,
+				ErrorCode:    "misfire_skipped",
+				ErrorDetail:  "scheduled trigger missed and skipped per misfire_policy",
+				CreatedAt:    nowUnix,
+			}
+			_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
+				_ = r.InsertBackupRun(run)
+				return r.UpdateBackupPolicySchedule(p.ID, &nextFuture, p.NextVerifyAt, nowUnix)
+			})
+			t := time.Unix(nextFuture, 0)
+			if earliest.IsZero() || t.Before(earliest) {
+				earliest = t
+			}
+			continue
+		}
+
+		// Dispatch run_once (either on-time or misfire run_once).
+		sched := dueAt
+		_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
+			return r.UpdateBackupPolicySchedule(p.ID, &nextFuture, p.NextVerifyAt, nowUnix)
+		})
+		if p.SourceKind == dbackup.SourceHubControl {
+			_, _ = m.startPolicyRunAsync(ctx, p, tg, dbackup.TriggerScheduled, &sched)
+		}
+		t := time.Unix(nextFuture, 0)
+		if earliest.IsZero() || t.Before(earliest) {
+			earliest = t
+		}
+	}
+	return earliest, nil
+}
+
+func computeNext(expr, tz string, after time.Time) (int64, error) {
+	loc, err := time.LoadLocation(tz)
+	if err != nil {
+		return 0, err
+	}
+	sp, err := schedule.Parse(expr)
+	if err != nil {
+		return 0, err
+	}
+	nxt, err := sp.Next(after.In(loc), loc)
+	if err != nil {
+		return 0, err
+	}
+	return nxt.UTC().Unix(), nil
+}

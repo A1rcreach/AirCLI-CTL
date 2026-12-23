@@ -591,3 +591,64 @@ func CredentialExists(dir, name string) (bool, error) {
 	}
 	return err == nil, err
 }
+
+// OpenRead opens a regular single-link file beneath d for streaming reads
+// without following symlinks, returning the file, its size, and its mtime.
+func (d *Dir) OpenRead(name string) (*os.File, int64, int64, error) {
+	if err := checkName(name); err != nil {
+		return nil, 0, 0, err
+	}
+	fd, err := d.openat(name, unix.O_RDONLY|unix.O_NOFOLLOW|unix.O_NOCTTY, 0)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	var st unix.Stat_t
+	if err := unix.Fstat(fd, &st); err != nil {
+		_ = unix.Close(fd)
+		return nil, 0, 0, wrap(d.join(name), err)
+	}
+	if st.Mode&unix.S_IFMT != unix.S_IFREG {
+		_ = unix.Close(fd)
+		return nil, 0, 0, unsafe(d.join(name), "not a regular file")
+	}
+	return os.NewFile(uintptr(fd), d.join(name)), st.Size, st.Mtim.Sec, nil
+}
+
+// StatEntry returns size, mtime (Unix seconds), and isDir for a direct child
+// without following symlinks.
+func (d *Dir) StatEntry(name string) (size int64, mtime int64, isDir bool, err error) {
+	st, err := d.Lstat(name)
+	if err != nil {
+		return 0, 0, false, err
+	}
+	typ := st.Mode & unix.S_IFMT
+	if typ == unix.S_IFLNK {
+		return 0, 0, false, unsafe(d.join(name), "symlink refused")
+	}
+	return st.Size, st.Mtim.Sec, typ == unix.S_IFDIR, nil
+}
+
+// RenameNoReplace atomically renames from to to only if to does not exist,
+// then fsyncs the directory. Returns os.ErrExist when to already exists.
+func (d *Dir) RenameNoReplace(from, to string) error {
+	if err := checkName(from); err != nil {
+		return err
+	}
+	if err := checkName(to); err != nil {
+		return err
+	}
+	if err := unix.Renameat2(d.fd, from, d.fd, to, unix.RENAME_NOREPLACE); err != nil {
+		return wrap(d.join(to), err)
+	}
+	return unix.Fsync(d.fd)
+}
+
+// StatfsAvailable returns available bytes for unprivileged callers on the
+// filesystem containing abs.
+func StatfsAvailable(abs string) (int64, error) {
+	var st unix.Statfs_t
+	if err := unix.Statfs(abs, &st); err != nil {
+		return 0, wrap(abs, err)
+	}
+	return int64(st.Bavail) * int64(st.Bsize), nil
+}

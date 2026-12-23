@@ -1,0 +1,701 @@
+package main
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/backupfmt"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/blobstore"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/blobstore/filesystem"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/blobstore/s3"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/blobstore/sftp"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/masterkey"
+	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
+	ctlaudit "github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/identity"
+	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
+	daudit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
+	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqliteopen"
+	"github.com/spf13/cobra"
+)
+
+const replaceConfirmPhrase = "REPLACE-HUB-DB"
+
+func newBackupBlobStoreFactory(clk clock.Clock, idGen ids.IDs) *blobstore.Factory {
+	return blobstore.NewFactory(clk, map[dbackup.TargetKind]blobstore.Opener{
+		dbackup.TargetFilesystem: func(_ context.Context, tg dbackup.Target, _ []byte) (port.BlobStore, error) {
+			cfg, err := dbackup.ParseFilesystemConfig(tg.ConfigJSON)
+			if err != nil {
+				return nil, err
+			}
+			return filesystem.Open(cfg, idGen)
+		},
+		dbackup.TargetS3: func(_ context.Context, tg dbackup.Target, sec []byte) (port.BlobStore, error) {
+			return s3.Open(tg, sec, clk, idGen, s3.Options{})
+		},
+		dbackup.TargetSFTP: func(_ context.Context, tg dbackup.Target, sec []byte) (port.BlobStore, error) {
+			return sftp.Open(tg, sec, idGen, sftp.Options{})
+		},
+	}, nil)
+}
+
+// credDirMasterKeyReader matches ctl-master / ctl-master-next in
+// $CREDENTIALS_DIRECTORY against the snapshot's meta.master_key_id and
+// refuses self-backup during an unpromoted master-key rotation window.
+type credDirMasterKeyReader struct {
+	dir string
+	ids ids.IDs
+}
+
+func (r credDirMasterKeyReader) ReadForBackup(masterKeyID string) ([]byte, error) {
+	if r.dir == "" {
+		return nil, errors.New("master key: CREDENTIALS_DIRECTORY is not set")
+	}
+	nextExists, err := fsx.CredentialExists(r.dir, api.CTLMasterKeyNext)
+	if err != nil {
+		return nil, err
+	}
+	if nextExists {
+		curRaw, err := fsx.ReadCredential(r.dir, api.CTLMasterKey, masterkey.Size)
+		if err != nil {
+			return nil, err
+		}
+		nextRaw, err := fsx.ReadCredential(r.dir, api.CTLMasterKeyNext, masterkey.Size)
+		if err != nil {
+			clear(curRaw)
+			return nil, err
+		}
+		curKey, err1 := masterkey.New(curRaw, r.ids)
+		nextKey, err2 := masterkey.New(nextRaw, r.ids)
+		if err1 != nil || err2 != nil {
+			clear(curRaw)
+			clear(nextRaw)
+			return nil, errors.New("master key: invalid credentials during rotation check")
+		}
+		if curKey.ID() != nextKey.ID() {
+			clear(curRaw)
+			clear(nextRaw)
+			return nil, errors.New("master key: unpromoted rotation in progress; promote master key before Hub self-backup")
+		}
+		clear(nextRaw)
+		if curKey.ID() != masterKeyID {
+			clear(curRaw)
+			return nil, fmt.Errorf("master key: snapshot key %s does not match active key %s", masterKeyID, curKey.ID())
+		}
+		return curRaw, nil
+	}
+
+	raw, err := fsx.ReadCredential(r.dir, api.CTLMasterKey, masterkey.Size)
+	if err != nil {
+		return nil, err
+	}
+	k, err := masterkey.New(raw, r.ids)
+	if err != nil {
+		clear(raw)
+		return nil, err
+	}
+	if k.ID() != masterKeyID {
+		clear(raw)
+		return nil, fmt.Errorf("master key: snapshot key %s does not match loaded key %s", masterKeyID, k.ID())
+	}
+	return raw, nil
+}
+
+// ctlHubSnapshotter implements port.HubSnapshotter for the running control service.
+type ctlHubSnapshotter struct {
+	db      *ctlsqlite.DB
+	dbPath  string
+	cfgPath string
+	tmpDir  string
+}
+
+func (h ctlHubSnapshotter) Snapshot(ctx context.Context, dst string) error {
+	return h.db.Snapshot(ctx, dst)
+}
+
+func (h ctlHubSnapshotter) DBSizeBytes() (int64, error) {
+	st, err := os.Stat(h.dbPath)
+	if err != nil {
+		return 0, err
+	}
+	total := st.Size()
+	if wst, err := os.Stat(h.dbPath + "-wal"); err == nil {
+		total += wst.Size()
+	}
+	return total, nil
+}
+
+func (h ctlHubSnapshotter) AvailableBytes(dir string) (int64, error) {
+	return fsx.StatfsAvailable(dir)
+}
+
+func (h ctlHubSnapshotter) ServiceConfigPath() string { return h.cfgPath }
+
+func (h ctlHubSnapshotter) TempDir() string {
+	if h.tmpDir != "" {
+		return h.tmpDir
+	}
+	return os.TempDir()
+}
+
+func (h ctlHubSnapshotter) VerifySnapshotDB(ctx context.Context, dbPath string) (port.HubDBInfo, error) {
+	return verifyHubSQLiteFile(ctx, dbPath)
+}
+
+// verifyHubSQLiteFile runs integrity_check, foreign_key_check, schema identity
+// verification, and full audit hash chain verification on a standalone ctl.db file.
+func verifyHubSQLiteFile(ctx context.Context, dbPath string) (port.HubDBInfo, error) {
+	rawDB, err := sqliteopen.OpenWriter(dbPath)
+	if err != nil {
+		return port.HubDBInfo{}, err
+	}
+	defer rawDB.Close()
+
+	var ic string
+	if err := rawDB.QueryRowContext(ctx, "PRAGMA integrity_check").Scan(&ic); err != nil {
+		return port.HubDBInfo{}, fmt.Errorf("integrity_check: %w", err)
+	}
+	if ic != "ok" {
+		return port.HubDBInfo{}, fmt.Errorf("integrity_check failed: %s", ic)
+	}
+
+	fkRows, err := rawDB.QueryContext(ctx, "PRAGMA foreign_key_check")
+	if err != nil {
+		return port.HubDBInfo{}, fmt.Errorf("foreign_key_check: %w", err)
+	}
+	hasFKViolation := fkRows.Next()
+	_ = fkRows.Close()
+	if hasFKViolation {
+		return port.HubDBInfo{}, errors.New("foreign_key_check failed")
+	}
+
+	if err := ctlsqlite.RequireCurrent(ctx, rawDB); err != nil {
+		return port.HubDBInfo{}, err
+	}
+	schemaID, err := ctlsqlite.DBIdentity(ctx, rawDB)
+	if err != nil {
+		return port.HubDBInfo{}, err
+	}
+	wantSchema, err := ctlsqlite.SchemaIdentity(ctx)
+	if err != nil {
+		return port.HubDBInfo{}, err
+	}
+	if schemaID != wantSchema {
+		return port.HubDBInfo{}, fmt.Errorf("schema identity mismatch: snapshot=%s binary=%s", schemaID, wantSchema)
+	}
+
+	var instID, mkID string
+	if err := rawDB.QueryRowContext(ctx, "SELECT value FROM meta WHERE key='installation_id'").Scan(&instID); err != nil || instID == "" {
+		return port.HubDBInfo{}, fmt.Errorf("missing meta.installation_id: %v", err)
+	}
+	if err := rawDB.QueryRowContext(ctx, "SELECT value FROM meta WHERE key='master_key_id'").Scan(&mkID); err != nil || mkID == "" {
+		return port.HubDBInfo{}, fmt.Errorf("missing meta.master_key_id: %v", err)
+	}
+
+	_ = rawDB.Close()
+	// Verify complete audit hash chain using the control plane's own audit.Log.Verify.
+	ctlDB, err := ctlsqlite.Open(dbPath, mkID)
+	if err != nil {
+		return port.HubDBInfo{}, fmt.Errorf("open ctl.db for audit verify: %w", err)
+	}
+	defer ctlDB.Close()
+	alog := &ctlaudit.Log{Store: ctlwiring.View(ctlDB, ctlwiring.AuditRepo), Clock: clock.System{}}
+	prev, err := alog.Verify(ctx)
+	if err != nil {
+		return port.HubDBInfo{}, err
+	}
+	var lastSeq int64
+	if err := ctlDB.Read(ctx, func(tx port.Tx) error {
+		last, err := tx.LastAudit()
+		if err != nil {
+			return err
+		}
+		lastSeq = last.Seq
+		if last.Seq == 0 {
+			prev = hashchain.Genesis
+		}
+		return nil
+	}); err != nil {
+		return port.HubDBInfo{}, err
+	}
+
+	return port.HubDBInfo{
+		InstallationID: instID,
+		MasterKeyID:    mkID,
+		SchemaIdentity: schemaID,
+		AuditAnchor:    port.AuditAnchor{Seq: lastSeq, Hash: prev},
+	}, nil
+}
+
+// attachBackupOfflineCommands attaches offline disaster-recovery commands at
+// the cmd/airctl composition root (RootLevel) so internal/cli never imports
+// crypto/storage adapters.
+func attachBackupOfflineCommands(root *cobra.Command) {
+	var backupGroup *cobra.Command
+	for _, c := range root.Commands() {
+		if c.Name() == "backup" {
+			backupGroup = c
+			break
+		}
+	}
+	if backupGroup == nil {
+		return
+	}
+	backupGroup.AddCommand(offlineRestoreHubCmd(), offlineVerifyCmd())
+	for _, c := range backupGroup.Commands() {
+		if c.Name() == "recovery-key" {
+			c.AddCommand(offlineRecoveryKeyConvertCmd())
+			break
+		}
+	}
+}
+
+type restoreHubOptions struct {
+	FromDir          string
+	SnapshotID       string
+	LatestVerified   bool
+	RecoveryKeyFile  string
+	RecoveryKeyStdin bool
+	MnemonicStdin    bool
+	PassphraseFile   string
+	TargetDB         string
+	ReplaceExisting  bool
+	ConfirmReplace   string
+	NewMasterKeyOut  string
+	DrillOnly        bool
+	Stdin            io.Reader
+}
+
+type restoreHubReport struct {
+	SnapshotID     string
+	InstallationID string
+	OldMasterKeyID string
+	NewMasterKeyID string
+	AuditSeq       int64
+	AuditHash      string
+	DrillOnly      bool
+}
+
+func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubReport, error) {
+	if (opts.SnapshotID == "") == (!opts.LatestVerified) {
+		return restoreHubReport{}, errors.New("specify exactly one of --snapshot or --latest-verified")
+	}
+	if !opts.DrillOnly && opts.TargetDB == "" {
+		return restoreHubReport{}, errors.New("--target-db is required unless --drill-only is set")
+	}
+
+	// Read recovery key material (never via CLI plaintext flag).
+	seed, err := loadRecoverySeed(opts.RecoveryKeyFile, opts.RecoveryKeyStdin || opts.MnemonicStdin, opts.PassphraseFile, opts.Stdin)
+	if err != nil {
+		return restoreHubReport{}, err
+	}
+	defer clear(seed)
+
+	// Open source store (supports file:///path or plain directory path).
+	fromPath := strings.TrimPrefix(opts.FromDir, "file://")
+	idGen := ids.Random{Clock: clock.System{}}
+	store, err := filesystem.Open(dbackup.FilesystemConfig{Path: fromPath}, idGen)
+	if err != nil {
+		return restoreHubReport{}, err
+	}
+
+	// Locate snapshot object and manifest.
+	var objKey, manKey string
+	var latestTS int64
+	for meta, err := range store.List(ctx, "") {
+		if err != nil {
+			return restoreHubReport{}, err
+		}
+		if !strings.HasSuffix(meta.Key, ".manifest.json") {
+			continue
+		}
+		rc, _, err := store.GetStream(ctx, meta.Key)
+		if err != nil {
+			return restoreHubReport{}, err
+		}
+		raw, rerr := io.ReadAll(io.LimitReader(rc, 128*1024))
+		_ = rc.Close()
+		if rerr != nil {
+			return restoreHubReport{}, rerr
+		}
+		m, merr := backupfmt.UnmarshalManifest(raw)
+		if merr != nil {
+			continue
+		}
+		if opts.SnapshotID != "" {
+			if m.SnapshotID == opts.SnapshotID {
+				objKey = m.ObjectKey
+				manKey = meta.Key
+				break
+			}
+		} else if opts.LatestVerified && m.CreatedAt >= latestTS {
+			latestTS = m.CreatedAt
+			objKey = m.ObjectKey
+			manKey = meta.Key
+		}
+	}
+	if objKey == "" || manKey == "" {
+		return restoreHubReport{}, errors.New("matching backup snapshot not found in target")
+	}
+
+	// Load manifest for payload_sha256 verification.
+	mrc, _, err := store.GetStream(ctx, manKey)
+	if err != nil {
+		return restoreHubReport{}, err
+	}
+	mraw, err := io.ReadAll(io.LimitReader(mrc, 128*1024))
+	_ = mrc.Close()
+	if err != nil {
+		return restoreHubReport{}, err
+	}
+	manifest, err := backupfmt.UnmarshalManifest(mraw)
+	if err != nil {
+		return restoreHubReport{}, err
+	}
+
+	// Fail-closed check before writing if not drill-only.
+	if !opts.DrillOnly {
+		if st, err := os.Stat(opts.TargetDB); err == nil && st.Size() > 0 {
+			if !opts.ReplaceExisting || opts.ConfirmReplace != replaceConfirmPhrase {
+				return restoreHubReport{}, fmt.Errorf("target database %s exists and is non-empty; pass --replace-existing and --confirm-replace %s to overwrite", opts.TargetDB, replaceConfirmPhrase)
+			}
+		}
+	}
+
+	// Stream decrypt to isolated temporary sandbox.
+	sandboxDir, err := os.MkdirTemp("", "airctl-restore-hub-*")
+	if err != nil {
+		return restoreHubReport{}, err
+	}
+	_ = os.Chmod(sandboxDir, 0o700)
+	defer os.RemoveAll(sandboxDir)
+
+	rc, _, err := store.GetStream(ctx, objKey)
+	if err != nil {
+		return restoreHubReport{}, err
+	}
+	defer rc.Close()
+
+	var tarBuf bytes.Buffer
+	decRes, err := backupfmt.DecodeHubStream(rc, &tarBuf, seed)
+	if err != nil {
+		return restoreHubReport{}, fmt.Errorf("decrypt snapshot: %w", err)
+	}
+	defer clear(decRes.MasterKeyRaw)
+
+	if decRes.PayloadSHA256 != manifest.PayloadSHA256 {
+		return restoreHubReport{}, fmt.Errorf("payload sha256 mismatch: got %s want %s", decRes.PayloadSHA256, manifest.PayloadSHA256)
+	}
+
+	// Extract ctl.db and audit-anchor.json into sandboxDir.
+	sandboxDB := filepath.Join(sandboxDir, "ctl.db")
+	var tarAnchor *port.AuditAnchor
+	tr := tar.NewReader(&tarBuf)
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return restoreHubReport{}, fmt.Errorf("read snapshot tar: %w", err)
+		}
+		switch hdr.Name {
+		case "ctl.db":
+			f, err := os.OpenFile(sandboxDB, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
+			if err != nil {
+				return restoreHubReport{}, err
+			}
+			_, cerr := io.Copy(f, tr)
+			_ = f.Close()
+			if cerr != nil {
+				return restoreHubReport{}, cerr
+			}
+		case "audit-anchor.json":
+			b, err := io.ReadAll(io.LimitReader(tr, 64*1024))
+			if err != nil {
+				return restoreHubReport{}, err
+			}
+			var a port.AuditAnchor
+			if err := json.Unmarshal(b, &a); err != nil {
+				return restoreHubReport{}, err
+			}
+			tarAnchor = &a
+		}
+	}
+
+	// Verify sandbox DB integrity, schema identity, and audit chain.
+	dbInfo, err := verifyHubSQLiteFile(ctx, sandboxDB)
+	if err != nil {
+		return restoreHubReport{}, fmt.Errorf("sandbox db verification failed: %w", err)
+	}
+	if decRes.Header.SchemaIdentity != nil && dbInfo.SchemaIdentity != *decRes.Header.SchemaIdentity {
+		return restoreHubReport{}, errors.New("snapshot schema_identity does not match extracted database")
+	}
+	if decRes.Header.AuditAnchor != nil && (dbInfo.AuditAnchor.Seq != decRes.Header.AuditAnchor.Seq || dbInfo.AuditAnchor.Hash != decRes.Header.AuditAnchor.Hash) {
+		return restoreHubReport{}, errors.New("audit chain anchor mismatch against header")
+	}
+	if tarAnchor != nil && (dbInfo.AuditAnchor.Seq != tarAnchor.Seq || dbInfo.AuditAnchor.Hash != tarAnchor.Hash) {
+		return restoreHubReport{}, errors.New("audit chain anchor mismatch against audit-anchor.json")
+	}
+	if dbInfo.InstallationID != decRes.Header.InstallationID {
+		return restoreHubReport{}, errors.New("installation_id mismatch between header and ctl.db")
+	}
+
+	rep := restoreHubReport{
+		SnapshotID:     manifest.SnapshotID,
+		InstallationID: dbInfo.InstallationID,
+		OldMasterKeyID: decRes.MasterKeyID,
+		AuditSeq:       dbInfo.AuditAnchor.Seq,
+		AuditHash:      dbInfo.AuditAnchor.Hash,
+		DrillOnly:      opts.DrillOnly,
+	}
+	if opts.DrillOnly {
+		return rep, nil
+	}
+
+	// Regenerate a brand-new ctl-master and reseal all port.SealedColumns.
+	oldKey, err := masterkey.New(decRes.MasterKeyRaw, idGen)
+	if err != nil {
+		return restoreHubReport{}, err
+	}
+	newRaw := idGen.Secret(masterkey.Size)
+	defer clear(newRaw)
+	newKey, err := masterkey.New(newRaw, idGen)
+	if err != nil {
+		return restoreHubReport{}, err
+	}
+
+	db, err := ctlsqlite.Open(sandboxDB, oldKey.ID())
+	if err != nil {
+		return restoreHubReport{}, fmt.Errorf("open sandbox ctl.db: %w", err)
+	}
+	if err := db.Write(ctx, func(tx port.Tx) error {
+		if err := identity.ResealAll(tx, oldKey, newKey, newKey.ID()); err != nil {
+			return err
+		}
+		// Preserve meta.installation_id verbatim.
+		return tx.PutInstallationID(dbInfo.InstallationID)
+	}); err != nil {
+		_ = db.Close()
+		return restoreHubReport{}, fmt.Errorf("reseal restored database: %w", err)
+	}
+
+	// Append backup.restore_hub audit record.
+	auditLog := &ctlaudit.Log{
+		Store: ctlwiring.View(db, ctlwiring.AuditRepo),
+		Clock: clock.System{},
+	}
+	seq, err := auditLog.Append(ctx, daudit.Record{
+		RequestID:  idGen.New(),
+		Phase:      daudit.Result,
+		Account:    "offline-restore",
+		Via:        "cli",
+		Op:         "backup.restore_hub",
+		Decision:   "allow",
+		Rule:       "offline/restore-hub",
+		Outcome:    "ok",
+		Detail:     fmt.Sprintf("restored snapshot %s (anchor seq=%d)", manifest.SnapshotID, dbInfo.AuditAnchor.Seq),
+		ReasonCode: "restore_hub",
+	})
+	if err != nil {
+		_ = db.Close()
+		return restoreHubReport{}, fmt.Errorf("append restore audit record: %w", err)
+	}
+	if err := db.Close(); err != nil {
+		return restoreHubReport{}, err
+	}
+
+	// Write new ctl-master raw bytes if requested (mode 0600).
+	if opts.NewMasterKeyOut != "" {
+		if err := os.WriteFile(opts.NewMasterKeyOut, newRaw, 0o600); err != nil {
+			return restoreHubReport{}, fmt.Errorf("write new master key: %w", err)
+		}
+	}
+
+	// Atomically move restored DB to target path with 0600 permissions.
+	targetDir := filepath.Dir(opts.TargetDB)
+	if err := os.MkdirAll(targetDir, 0o700); err != nil {
+		return restoreHubReport{}, err
+	}
+	data, err := os.ReadFile(sandboxDB)
+	if err != nil {
+		return restoreHubReport{}, err
+	}
+	tmpDst := opts.TargetDB + ".restore-tmp"
+	if err := os.WriteFile(tmpDst, data, 0o600); err != nil {
+		return restoreHubReport{}, err
+	}
+	if err := os.Rename(tmpDst, opts.TargetDB); err != nil {
+		_ = os.Remove(tmpDst)
+		return restoreHubReport{}, err
+	}
+
+	rep.NewMasterKeyID = newKey.ID()
+	rep.AuditSeq = seq
+	return rep, nil
+}
+
+func loadRecoverySeed(keyFile string, fromStdin bool, passFile string, stdin io.Reader) ([]byte, error) {
+	var raw []byte
+	var err error
+	switch {
+	case keyFile != "":
+		raw, err = os.ReadFile(keyFile)
+	case fromStdin:
+		if stdin == nil {
+			stdin = os.Stdin
+		}
+		raw, err = io.ReadAll(io.LimitReader(stdin, 64*1024))
+	default:
+		return nil, errors.New("one of --recovery-key-file, --recovery-key-stdin, or --mnemonic-stdin is required")
+	}
+	if err != nil {
+		return nil, err
+	}
+	var pass []byte
+	if passFile != "" {
+		pb, err := os.ReadFile(passFile)
+		if err != nil {
+			return nil, err
+		}
+		pass = bytes.TrimSpace(pb)
+		defer clear(pass)
+	}
+	return backupfmt.ParseCarrier(string(raw), pass)
+}
+
+func offlineRestoreHubCmd() *cobra.Command {
+	var opts restoreHubOptions
+	c := &cobra.Command{
+		Use:   "restore-hub",
+		Short: "offline bare-metal restore of a Hub control-plane ACBK snapshot",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			opts.Stdin = cmd.InOrStdin()
+			rep, err := runRestoreHub(cmd.Context(), opts)
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "snapshot=%s installation_id=%s old_master=%s new_master=%s audit_seq=%d drill_only=%v\n",
+				rep.SnapshotID, rep.InstallationID, rep.OldMasterKeyID, rep.NewMasterKeyID, rep.AuditSeq, rep.DrillOnly)
+			return nil
+		},
+	}
+	c.Flags().StringVar(&opts.FromDir, "from", "", "source target URI (file:///path)")
+	c.Flags().StringVar(&opts.SnapshotID, "snapshot", "", "snapshot ID to restore")
+	c.Flags().BoolVar(&opts.LatestVerified, "latest-verified", false, "restore the newest snapshot in target")
+	c.Flags().StringVar(&opts.RecoveryKeyFile, "recovery-key-file", "", "file containing offline recovery key carrier")
+	c.Flags().BoolVar(&opts.RecoveryKeyStdin, "recovery-key-stdin", false, "read offline recovery key carrier from stdin")
+	c.Flags().BoolVar(&opts.MnemonicStdin, "mnemonic-stdin", false, "read 24-word BIP-39 recovery mnemonic from stdin")
+	c.Flags().StringVar(&opts.PassphraseFile, "passphrase-file", "", "file containing passphrase for airkp1 protected key")
+	c.Flags().StringVar(&opts.TargetDB, "target-db", installLayout().ControlDB(), "destination ctl.db path")
+	c.Flags().BoolVar(&opts.ReplaceExisting, "replace-existing", false, "allow replacing a non-empty target ctl.db")
+	c.Flags().StringVar(&opts.ConfirmReplace, "confirm-replace", "", "confirmation phrase ("+replaceConfirmPhrase+") required with --replace-existing")
+	c.Flags().StringVar(&opts.NewMasterKeyOut, "new-master-key-out", "", "optional 0600 output path for regenerated ctl-master bytes")
+	c.Flags().BoolVar(&opts.DrillOnly, "drill-only", false, "decrypt and verify in an isolated sandbox without writing target-db")
+	_ = c.MarkFlagRequired("from")
+	return c
+}
+
+func offlineVerifyCmd() *cobra.Command {
+	var fromDir, keyFile, passFile string
+	var keyStdin, mnemStdin bool
+	c := &cobra.Command{
+		Use:   "verify SNAPSHOT_ID",
+		Short: "offline recovery-key decryption drill in an isolated sandbox",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, a []string) error {
+			rep, err := runRestoreHub(cmd.Context(), restoreHubOptions{
+				FromDir:          fromDir,
+				SnapshotID:       a[0],
+				RecoveryKeyFile:  keyFile,
+				RecoveryKeyStdin: keyStdin,
+				MnemonicStdin:    mnemStdin,
+				PassphraseFile:   passFile,
+				DrillOnly:        true,
+				Stdin:            cmd.InOrStdin(),
+			})
+			if err != nil {
+				return err
+			}
+			fmt.Fprintf(cmd.OutOrStdout(), "verified_restore snapshot=%s installation_id=%s audit_seq=%d\n",
+				rep.SnapshotID, rep.InstallationID, rep.AuditSeq)
+			return nil
+		},
+	}
+	c.Flags().StringVar(&fromDir, "from", "", "source target URI (file:///path)")
+	c.Flags().StringVar(&keyFile, "recovery-key-file", "", "file containing offline recovery key carrier")
+	c.Flags().BoolVar(&keyStdin, "recovery-key-stdin", false, "read recovery key carrier from stdin")
+	c.Flags().BoolVar(&mnemStdin, "mnemonic-stdin", false, "read 24-word recovery mnemonic from stdin")
+	c.Flags().StringVar(&passFile, "passphrase-file", "", "file containing passphrase for airkp1 protected key")
+	_ = c.MarkFlagRequired("from")
+	return c
+}
+
+func offlineRecoveryKeyConvertCmd() *cobra.Command {
+	var inFile, passFile, toFmt, protectPassFile, outFile string
+	var fromStdin bool
+	c := &cobra.Command{
+		Use:   "convert",
+		Short: "locally convert between airk1 Bech32, 24-word BIP-39 mnemonic, and airkp1 protected carriers",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			seed, err := loadRecoverySeed(inFile, fromStdin, passFile, cmd.InOrStdin())
+			if err != nil {
+				return err
+			}
+			defer clear(seed)
+			rc := &backupfmt.RecoveryCodec{IDs: ids.Random{Clock: clock.System{}}}
+			var out string
+			switch toFmt {
+			case "bech32":
+				out, err = rc.EncodeBech32(seed)
+			case "mnemonic":
+				out, err = rc.EncodeMnemonic(seed)
+			case "protected":
+				if protectPassFile == "" {
+					return errors.New("--protect-passphrase-file is required for --to protected")
+				}
+				pb, rerr := os.ReadFile(protectPassFile)
+				if rerr != nil {
+					return rerr
+				}
+				pass := bytes.TrimSpace(pb)
+				defer clear(pass)
+				out, err = rc.WrapPassphrase(seed, pass)
+			default:
+				return fmt.Errorf("invalid --to format %q (want bech32, mnemonic, or protected)", toFmt)
+			}
+			if err != nil {
+				return err
+			}
+			if outFile != "" {
+				return os.WriteFile(outFile, []byte(out+"\n"), 0o600)
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), out)
+			return nil
+		},
+	}
+	c.Flags().StringVar(&inFile, "in", "", "input recovery key file")
+	c.Flags().BoolVar(&fromStdin, "stdin", false, "read input recovery key from stdin")
+	c.Flags().StringVar(&passFile, "passphrase-file", "", "passphrase file if input is airkp1 protected")
+	c.Flags().StringVar(&toFmt, "to", "bech32", "output format: bech32, mnemonic, or protected")
+	c.Flags().StringVar(&protectPassFile, "protect-passphrase-file", "", "passphrase file for --to protected")
+	c.Flags().StringVar(&outFile, "out", "", "optional 0600 output file path")
+	return c
+}

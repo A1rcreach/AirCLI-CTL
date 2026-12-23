@@ -257,6 +257,37 @@ const (
 	OpAccessGrantCreate  Op = "access.grant.create"
 	OpAccessGrantList    Op = "access.grant.list"
 	OpAccessGrantRevoke  Op = "access.grant.revoke"
+
+	OpBackupStatus              Op = "backup.status"
+	OpBackupTargetList          Op = "backup.target.list"
+	OpBackupTargetShow          Op = "backup.target.show"
+	OpBackupTargetCreate        Op = "backup.target.create"
+	OpBackupTargetUpdate        Op = "backup.target.update"
+	OpBackupTargetDelete        Op = "backup.target.delete"
+	OpBackupTargetProbe         Op = "backup.target.probe"
+	OpBackupRecoveryKeyStatus   Op = "backup.recovery_key.status"
+	OpBackupRecoveryKeyInit     Op = "backup.recovery_key.init"
+	OpBackupRecoveryKeyConfirm  Op = "backup.recovery_key.confirm"
+	OpBackupRecoveryKeyRotate   Op = "backup.recovery_key.rotate"
+	OpBackupPolicyList          Op = "backup.policy.list"
+	OpBackupPolicyShow          Op = "backup.policy.show"
+	OpBackupPolicyCreate        Op = "backup.policy.create"
+	OpBackupPolicyUpdate        Op = "backup.policy.update"
+	OpBackupPolicyEnable        Op = "backup.policy.enable"
+	OpBackupPolicyDisable       Op = "backup.policy.disable"
+	OpBackupPolicyDelete        Op = "backup.policy.delete"
+	OpBackupPolicyPreview       Op = "backup.policy.preview"
+	OpBackupRunStart            Op = "backup.run.start"
+	OpBackupRunCancel           Op = "backup.run.cancel"
+	OpBackupRunList             Op = "backup.run.list"
+	OpBackupRunShow             Op = "backup.run.show"
+	OpBackupSnapshotList        Op = "backup.snapshot.list"
+	OpBackupSnapshotShow        Op = "backup.snapshot.show"
+	OpBackupSnapshotVerify      Op = "backup.snapshot.verify"
+	OpBackupSnapshotPin         Op = "backup.snapshot.pin"
+	OpBackupSnapshotUnpin       Op = "backup.snapshot.unpin"
+	OpBackupSnapshotDelete      Op = "backup.snapshot.delete"
+	OpBackupSnapshotDrillReport Op = "backup.snapshot.drill.report"
 )
 
 // Spec describes an operation on the wire: its params type and framing.
@@ -441,6 +472,37 @@ var Ops = withExtensions(map[Op]Spec{
 	OpNotifyDeliveryGet:     {New: p[NotifyDeliveryIDParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyDeliveryGetResult]()},
 	OpNotifyDeliveryReplay:  {New: p[NotifyDeliveryBatchParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyDeliveryBatchResult]()},
 	OpNotifyDeliveryDiscard: {New: p[NotifyDeliveryBatchParams](), Resource: Target{Kind: ResourceNotification}, Result: res[NotifyDeliveryBatchResult]()},
+
+	OpBackupStatus:              {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupStatusResult]()},
+	OpBackupTargetList:          {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupTargetListResult]()},
+	OpBackupTargetShow:          {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupTargetInfo]()},
+	OpBackupTargetCreate:        {New: p[BackupTargetCreateParams](), Resource: Target{Kind: ResourceSystem}, Sensitive: true, Result: res[BackupTargetInfo]()},
+	OpBackupTargetUpdate:        {New: p[BackupTargetUpdateParams](), Resource: Target{Kind: ResourceSystem}, Sensitive: true, Result: res[BackupTargetInfo]()},
+	OpBackupTargetDelete:        {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpBackupTargetProbe:         {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupTargetProbeResult]()},
+	OpBackupRecoveryKeyStatus:   {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupRecoveryKeyStatusResult]()},
+	OpBackupRecoveryKeyInit:     {New: p[BackupRecoveryKeyInitParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupRecoveryKeyInitResult]()},
+	OpBackupRecoveryKeyConfirm:  {New: p[BackupRecoveryKeyConfirmParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupRecoveryKeyInfo]()},
+	OpBackupRecoveryKeyRotate:   {New: p[BackupRecoveryKeyInitParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupRecoveryKeyInitResult]()},
+	OpBackupPolicyList:          {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupPolicyListResult]()},
+	OpBackupPolicyShow:          {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupPolicyInfo]()},
+	OpBackupPolicyCreate:        {New: p[BackupPolicyCreateParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupPolicyInfo]()},
+	OpBackupPolicyUpdate:        {New: p[BackupPolicyUpdateParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupPolicyInfo]()},
+	OpBackupPolicyEnable:        {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupPolicyInfo]()},
+	OpBackupPolicyDisable:       {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupPolicyInfo]()},
+	OpBackupPolicyDelete:        {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpBackupPolicyPreview:       {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupPolicyPreviewResult]()},
+	OpBackupRunStart:            {New: p[BackupRunStartParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupRunInfo]()},
+	OpBackupRunCancel:           {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpBackupRunList:             {New: p[BackupRunListParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupRunListResult]()},
+	OpBackupRunShow:             {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupRunInfo]()},
+	OpBackupSnapshotList:        {New: p[BackupSnapshotListParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupSnapshotListResult]()},
+	OpBackupSnapshotShow:        {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupSnapshotInfo]()},
+	OpBackupSnapshotVerify:      {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupSnapshotInfo]()},
+	OpBackupSnapshotPin:         {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupSnapshotInfo]()},
+	OpBackupSnapshotUnpin:       {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupSnapshotInfo]()},
+	OpBackupSnapshotDelete:      {New: p[BackupIDParams](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
+	OpBackupSnapshotDrillReport: {New: p[BackupSnapshotDrillReportParams](), Resource: Target{Kind: ResourceSystem}, Result: res[BackupSnapshotInfo]()},
 
 	OpServiceDiscoveryItems:     {New: p[MonitorItemsParams](), Result: res[MonitorItemsResult]()},
 	OpServiceDiscoveryConfigGet: {New: p[Empty](), Result: res[DiscoveryConfigResult]()},

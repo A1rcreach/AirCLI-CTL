@@ -17,6 +17,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/backup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/cert"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/discovery"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/dispatch"
@@ -107,29 +108,34 @@ type Daemon interface {
 
 // Deps are the adapters and settings the control plane runs on.
 type Deps struct {
-	Store          port.Store
-	Clock          clock.Clock
-	IDs            ids.IDs
-	Passwords      port.Passwords
-	LoginDecoy     string
-	Sealer         port.Sealer
-	KeyGen         port.SigningKeys
-	ACME           port.ACME
-	ACMEDirectory  string
-	ACMEContact    []string
-	Hosts          port.Directory
-	Daemon         Daemon
-	ChannelSenders map[dnotify.ChannelKind]port.ChannelSender
-	Log            *slog.Logger
-	ServiceUID     uint32
-	Sessions       identity.Sessions
-	OIDCIssuer     string
-	CTL            api.ControlSettings
-	Console        dgw.Console
-	Gateway        port.Gateway
-	GatewayProcess port.GatewayProcess
-	RunHostMetrics func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error
-	SampleTop      func(ctx context.Context, limit int) (api.NodeTelemetryTopResult, error)
+	Store           port.Store
+	Clock           clock.Clock
+	IDs             ids.IDs
+	Passwords       port.Passwords
+	LoginDecoy      string
+	Sealer          port.Sealer
+	KeyGen          port.SigningKeys
+	ACME            port.ACME
+	ACMEDirectory   string
+	ACMEContact     []string
+	Hosts           port.Directory
+	Daemon          Daemon
+	ChannelSenders  map[dnotify.ChannelKind]port.ChannelSender
+	Log             *slog.Logger
+	ServiceUID      uint32
+	Sessions        identity.Sessions
+	OIDCIssuer      string
+	CTL             api.ControlSettings
+	Console         dgw.Console
+	Gateway         port.Gateway
+	GatewayProcess  port.GatewayProcess
+	RunHostMetrics  func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error
+	SampleTop       func(ctx context.Context, limit int) (api.NodeTelemetryTopResult, error)
+	BackupBlobs     port.BlobStoreFactory
+	BackupCodec     port.BackupCodec
+	RecoveryCodec   port.RecoveryKeyCodec
+	HubSnapshotter  port.HubSnapshotter
+	MasterKeyReader port.MasterKeySnapshotReader
 }
 
 // App is the assembled control plane.
@@ -152,6 +158,7 @@ type App struct {
 	SSO          *sso.Module
 	Telemetry    *telemetry.Hub
 	JIT          *jit.Module
+	Backup       *backup.Module
 	link         machine.Link
 	finish       map[string]module.Finisher
 	log          *slog.Logger
@@ -872,6 +879,27 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 		},
 		{
 			contract: module.Contract{
+				Name:     "backup",
+				Owns:     []string{"backup.recovery-keys", "backup.targets", "backup.policies", "backup.runs", "backup.snapshots", "backup.leases"},
+				Provides: []string{"backup.operations"},
+				Requires: []string{"control.store", "sealer", "clock", "ids"},
+			},
+			build: func(r *registry) any {
+				return &backup.Module{
+					Store:      View(need[port.Store](r, "control.store"), func(tx port.Tx) port.BackupRepo { return tx }),
+					Sealer:     need[port.Sealer](r, "sealer"),
+					Clock:      need[clock.Clock](r, "clock"),
+					IDs:        need[ids.IDs](r, "ids"),
+					Blobs:      d.BackupBlobs,
+					Codec:      d.BackupCodec,
+					RecCodec:   d.RecoveryCodec,
+					Hub:        d.HubSnapshotter,
+					MasterKeys: d.MasterKeyReader,
+				}
+			},
+		},
+		{
+			contract: module.Contract{
 				Name:     "plugin",
 				Provides: []string{"plugin.configuration"},
 			},
@@ -940,10 +968,11 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 	disc := partOf[*discovery.Module](reg, "discovery")
 	telemHub := partOf[*telemetry.Hub](reg, "telemetry")
 	jitMod := partOf[*jit.Module](reg, "jit")
+	backupMod := partOf[*backup.Module](reg, "backup")
 	rd := partOf[*feed.Reader](reg, "feed")
 	pdp := partOf[*authz.PDP](reg, "authz")
 
-	modules := []module.Module{id, ssoMod, pol, set, note, svcs, accts, keys, secrets, accessMod, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod, disc, telemHub, jitMod}
+	modules := []module.Module{id, ssoMod, pol, set, note, svcs, accts, keys, secrets, accessMod, auditModule, sshdModule, runtimeModule, evlog, rec, gw, mon, certs, pluginModule, nodeMod, disc, telemHub, jitMod, backupMod}
 	ops, err := Ops(modules...)
 	if err != nil {
 		return nil, err
@@ -1003,7 +1032,7 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 			secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations(),
 		},
 		Redeliveries: svcs, Discovery: disc, log: d.Log,
-		Monitor: mon, Node: nodeMod, SSO: ssoMod, Telemetry: telemHub, JIT: jitMod,
+		Monitor: mon, Node: nodeMod, SSO: ssoMod, Telemetry: telemHub, JIT: jitMod, Backup: backupMod,
 	}, nil
 }
 

@@ -23,9 +23,10 @@ var writeInputs = map[string][]string{
 	"identity account attr set": {"--value", "v"},
 	"cert channel revoke":       {"--serial", "ab", "--reason", "x"}, "cert remote-cli revoke": {"--reason", "x"},
 	"sshkey add": {"--key", "ssh-ed25519 AAAA x"}, "sshkey rotate": {"--key", "ssh-ed25519 AAAA x"}, "notify read": {"1"}, "notify unread": {"1"},
-	"service register":    {"--unit", "x.service"},
-	"service compose set": {"--file", "/dev/null", "--path", "/srv/shop/compose.yaml"},
-	"service adopt":       {"--container", "x"},
+	"service register":            {"--unit", "x.service"},
+	"service compose set":         {"--file", "/dev/null", "--path", "/srv/shop/compose.yaml"},
+	"service adopt":               {"--container", "x"},
+	"backup recovery-key confirm": {"--pending-id", "p1", "--code", "12345678"},
 }
 
 // noQuestion are the writes without a [y/N]: signing in and out of a
@@ -44,7 +45,7 @@ var readsFirst = map[string]bool{"access grant create": true, "access grant revo
 
 // fileInputs are the commands that read their input from files before
 // the question; the test leaves their file checks to their own tests.
-var fileInputs = map[string]bool{"cert import": true, "access role edit": true, "service update": true}
+var fileInputs = map[string]bool{"cert import": true, "access role edit": true, "service update": true, "backup target create": true, "backup target update": true, "backup policy create": true, "backup policy update": true}
 
 // TestEveryWriteOpPromptsYN: every command of a write operation asks
 // [y/N] before it sends anything, on this host and with --remote alike

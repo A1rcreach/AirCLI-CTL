@@ -4,6 +4,18 @@ package api
 
 func redactSensitiveGenerated(op Op, value any) (any, error) {
 	switch op {
+	case Op("backup.target.create"):
+		p, ok := value.(*BackupTargetCreateParams)
+		if !ok {
+			return nil, invalidRedactionType(op, "BackupTargetCreateParams", value)
+		}
+		return redactedBackupTargetCreateParams(p), nil
+	case Op("backup.target.update"):
+		p, ok := value.(*BackupTargetUpdateParams)
+		if !ok {
+			return nil, invalidRedactionType(op, "BackupTargetUpdateParams", value)
+		}
+		return redactedBackupTargetUpdateParams(p), nil
 	case Op("cert.import"):
 		p, ok := value.(*CertImportParams)
 		if !ok {
@@ -88,6 +100,20 @@ func redactSensitiveGenerated(op Op, value any) (any, error) {
 	default:
 		return nil, invalidRedactionType(op, "registered sensitive params", value)
 	}
+}
+
+func redactedBackupTargetCreateParams(p *BackupTargetCreateParams) BackupTargetCreateParams {
+	if p == nil {
+		return BackupTargetCreateParams{}
+	}
+	return BackupTargetCreateParams{Name: p.Name, Kind: p.Kind, NodeID: p.NodeID, Config: p.Config, GenerateTargetKey: p.GenerateTargetKey, TransferMode: p.TransferMode, NetworkScope: p.NetworkScope, ConditionalCreate: p.ConditionalCreate, RetentionLock: p.RetentionLock, Enabled: p.Enabled}
+}
+
+func redactedBackupTargetUpdateParams(p *BackupTargetUpdateParams) BackupTargetUpdateParams {
+	if p == nil {
+		return BackupTargetUpdateParams{}
+	}
+	return BackupTargetUpdateParams{ID: p.ID, Name: p.Name, Config: p.Config, SecretAction: p.SecretAction, TransferMode: p.TransferMode, NetworkScope: p.NetworkScope, ConditionalCreate: p.ConditionalCreate, RetentionLock: p.RetentionLock, Enabled: p.Enabled}
 }
 
 func redactedCertImportParams(p *CertImportParams) CertImportParams {

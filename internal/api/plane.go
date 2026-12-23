@@ -12,7 +12,7 @@ import "strings"
 // Prefix "service." covers the service domain. Host-owned ops under that
 // prefix are listed in hostExceptions (scan/check/observe/discovery run on
 // the machine; findings and history stay on the control plane).
-var controlModules = []string{"identity.", "sso.", "jit.", "access.", "audit.authz.", "sshd.", "notify.", "system.config.", "setting.", "system.events", "reconcile.", "service.", "runtime.", "system.status", "host_user.", "group.", "sshkey.", "secret.", "gateway.", "cert.", "node."}
+var controlModules = []string{"identity.", "sso.", "jit.", "access.", "audit.authz.", "sshd.", "notify.", "system.config.", "setting.", "system.events", "reconcile.", "service.", "runtime.", "system.status", "host_user.", "group.", "sshkey.", "secret.", "gateway.", "cert.", "node.", "backup."}
 
 // hostExceptions are operations whose names sit under a controlModules
 // prefix but which the host agent owns and executes locally.

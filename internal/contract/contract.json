@@ -430,6 +430,576 @@
     "ref": "AuditVerifyResult"
    }
   },
+  "backup.policy.create": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupPolicyCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupPolicyInfo"
+   }
+  },
+  "backup.policy.delete": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "backup.policy.disable": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupPolicyInfo"
+   }
+  },
+  "backup.policy.enable": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupPolicyInfo"
+   }
+  },
+  "backup.policy.list": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupPolicyListResult"
+   }
+  },
+  "backup.policy.preview": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupPolicyPreviewResult"
+   }
+  },
+  "backup.policy.show": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupPolicyInfo"
+   }
+  },
+  "backup.policy.update": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupPolicyUpdateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupPolicyInfo"
+   }
+  },
+  "backup.recovery_key.confirm": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupRecoveryKeyConfirmParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupRecoveryKeyInfo"
+   }
+  },
+  "backup.recovery_key.init": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupRecoveryKeyInitParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupRecoveryKeyInitResult"
+   }
+  },
+  "backup.recovery_key.rotate": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupRecoveryKeyInitParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupRecoveryKeyInitResult"
+   }
+  },
+  "backup.recovery_key.status": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupRecoveryKeyStatusResult"
+   }
+  },
+  "backup.run.cancel": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "backup.run.list": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupRunListParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupRunListResult"
+   }
+  },
+  "backup.run.show": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupRunInfo"
+   }
+  },
+  "backup.run.start": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupRunStartParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupRunInfo"
+   }
+  },
+  "backup.snapshot.delete": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "backup.snapshot.drill.report": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupSnapshotDrillReportParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupSnapshotInfo"
+   }
+  },
+  "backup.snapshot.list": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupSnapshotListParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupSnapshotListResult"
+   }
+  },
+  "backup.snapshot.pin": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupSnapshotInfo"
+   }
+  },
+  "backup.snapshot.show": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupSnapshotInfo"
+   }
+  },
+  "backup.snapshot.unpin": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupSnapshotInfo"
+   }
+  },
+  "backup.snapshot.verify": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupSnapshotInfo"
+   }
+  },
+  "backup.status": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupStatusResult"
+   }
+  },
+  "backup.target.create": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupTargetCreateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupTargetInfo"
+   }
+  },
+  "backup.target.delete": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "backup.target.list": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "Empty"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupTargetListResult"
+   }
+  },
+  "backup.target.probe": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupTargetProbeResult"
+   }
+  },
+  "backup.target.show": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupIDParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupTargetInfo"
+   }
+  },
+  "backup.target.update": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": true,
+   "resource": {
+    "kind": "system",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "BackupTargetUpdateParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "BackupTargetInfo"
+   }
+  },
   "cert.acme": {
    "mode": "authorized",
    "effect": "write",
@@ -8795,6 +9365,1304 @@
      "elem": {
       "kind": "string"
      }
+    },
+    "optional": false
+   }
+  ],
+  "BackupIDParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "BackupPolicyCreateParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "source_kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "source_spec",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "target_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "schedule_expr",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "timezone",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "misfire_policy",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "retention",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "verify_schedule_expr",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "restore_drill_days",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "failure_alert_threshold",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "BackupPolicyInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "source_kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "source_spec",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "target_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "schedule_expr",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "timezone",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "misfire_policy",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "retention",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "verify_schedule_expr",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "restore_drill_days",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "failure_alert_threshold",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "next_run_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "next_verify_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "last_run_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "consecutive_failures",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "chain_head_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "BackupPolicyListResult": [
+   {
+    "name": "policies",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "BackupPolicyInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "BackupPolicyPreviewResult": [
+   {
+    "name": "policy_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "next_runs",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "integer"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "keep_ids",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "delete_ids",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "anchor_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "BackupPolicyUpdateParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "source_spec",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "target_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "schedule_expr",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "timezone",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "misfire_policy",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "retention",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "verify_schedule_expr",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "restore_drill_days",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "failure_alert_threshold",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "BackupRecoveryKeyConfirmParams": [
+   {
+    "name": "pending_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "BackupRecoveryKeyInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "active",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "snapshot_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "retired_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "BackupRecoveryKeyInitParams": [
+   {
+    "name": "format",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "pub_x25519_b64",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "BackupRecoveryKeyInitResult": [
+   {
+    "name": "pending_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "confirm_hint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "carrier",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "previous_key_fp",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "previous_snapshots",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "BackupRecoveryKeyStatusResult": [
+   {
+    "name": "active",
+    "type": {
+     "kind": "ref",
+     "ref": "BackupRecoveryKeyInfo"
+    },
+    "optional": true
+   },
+   {
+    "name": "keys",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "BackupRecoveryKeyInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "BackupRunInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "policy_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "policy_name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "trigger_kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "scheduled_for",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "cancel_requested",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "started_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "finished_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "bytes_written",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "error_code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "error_detail",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "BackupRunListParams": [
+   {
+    "name": "policy_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "limit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "BackupRunListResult": [
+   {
+    "name": "runs",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "BackupRunInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "BackupRunStartParams": [
+   {
+    "name": "policy_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "BackupSnapshotDrillReportParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "passed",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "detail",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "BackupSnapshotInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "policy_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "run_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "object_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "manifest_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "manifest_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "prev_manifest_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ciphertext_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ciphertext_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "envelope_kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "recovery_key_fp",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "verify_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "verified_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "pinned",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "deleted_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "tombstone_key",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "BackupSnapshotListParams": [
+   {
+    "name": "policy_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "include_deleted",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "BackupSnapshotListResult": [
+   {
+    "name": "snapshots",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "BackupSnapshotInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "BackupStatusResult": [
+   {
+    "name": "activation",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "health",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "enabled_policies",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "total_policies",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "total_targets",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "total_snapshots",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "verified_snapshots",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "inflight_runs",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "recovery_key_active",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "recovery_key_fp",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "installation_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "BackupTargetCreateParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "config",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "secret",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": true
+   },
+   {
+    "name": "generate_target_key",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "transfer_mode",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "network_scope",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "conditional_create",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "retention_lock",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "BackupTargetInfo": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "config",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "secret_set",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "target_key_set",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "transfer_mode",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "network_scope",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "conditional_create",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "retention_lock",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "probe_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "probe_detail",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "probed_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "created_by",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "updated_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "BackupTargetListResult": [
+   {
+    "name": "targets",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "BackupTargetInfo"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "BackupTargetProbeResult": [
+   {
+    "name": "target_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reachable",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "conditional_create_supported",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "object_lock_supported",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "fsync_supported",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "probe_state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "detail",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "probed_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "BackupTargetUpdateParams": [
+   {
+    "name": "id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "config",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "secret_action",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "secret",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": true
+   },
+   {
+    "name": "transfer_mode",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "network_scope",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "conditional_create",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "retention_lock",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   },
+   {
+    "name": "enabled",
+    "type": {
+     "kind": "boolean"
     },
     "optional": false
    }

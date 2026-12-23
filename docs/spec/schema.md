@@ -705,6 +705,111 @@ CREATE TABLE telemetry_traffic_monthly(
   last_tx INTEGER NOT NULL DEFAULT 0,
   updated_at INTEGER NOT NULL,
   PRIMARY KEY(node_id, month));
+CREATE TABLE backup_recovery_keys(
+  id TEXT PRIMARY KEY,
+  fingerprint TEXT NOT NULL UNIQUE,
+  pub_x25519 BLOB NOT NULL CHECK(length(pub_x25519) = 32),
+  active INTEGER NOT NULL CHECK(active IN (0, 1)),
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  retired_at INTEGER);
+CREATE UNIQUE INDEX backup_recovery_keys_active ON backup_recovery_keys(active) WHERE active = 1;
+CREATE TABLE backup_targets(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  kind TEXT NOT NULL CHECK(kind IN ('s3', 'sftp', 'filesystem')),
+  node_id TEXT REFERENCES nodes(id) ON DELETE RESTRICT,
+  config_json TEXT NOT NULL,
+  secret_sealed BLOB,
+  target_key_sealed BLOB,
+  transfer_mode TEXT NOT NULL CHECK(transfer_mode IN ('direct', 'hub_relay')),
+  network_scope TEXT NOT NULL CHECK(network_scope IN ('public', 'private_allowed')),
+  conditional_create TEXT NOT NULL CHECK(conditional_create IN ('required', 'unsupported')),
+  retention_lock_json TEXT NOT NULL,
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0, 1)),
+  probe_state TEXT NOT NULL DEFAULT 'unprobed' CHECK(probe_state IN ('unprobed', 'passed', 'failed')),
+  probe_detail TEXT NOT NULL DEFAULT '',
+  probed_at INTEGER,
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  CHECK((kind = 'filesystem') = (secret_sealed IS NULL)),
+  CHECK(kind = 'filesystem' OR node_id IS NULL));
+CREATE TABLE backup_policies(
+  id TEXT PRIMARY KEY,
+  name TEXT NOT NULL UNIQUE,
+  source_kind TEXT NOT NULL CHECK(source_kind IN ('hub_control', 'service_docker', 'service_systemd_dir')),
+  node_id TEXT REFERENCES nodes(id) ON DELETE RESTRICT,
+  source_spec_json TEXT NOT NULL,
+  target_id TEXT NOT NULL REFERENCES backup_targets(id) ON DELETE RESTRICT,
+  schedule_expr TEXT NOT NULL,
+  timezone TEXT NOT NULL,
+  misfire_policy TEXT NOT NULL CHECK(misfire_policy IN ('skip', 'run_once')),
+  retention_json TEXT NOT NULL,
+  verify_schedule_expr TEXT,
+  restore_drill_days INTEGER NOT NULL CHECK(restore_drill_days >= 0),
+  failure_alert_threshold INTEGER NOT NULL CHECK(failure_alert_threshold >= 1),
+  enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0, 1)),
+  next_run_at INTEGER,
+  next_verify_at INTEGER,
+  last_run_at INTEGER,
+  consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  chain_head_sha256 TEXT NOT NULL DEFAULT '',
+  created_by TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL,
+  CHECK((source_kind = 'hub_control') = (node_id IS NULL)));
+CREATE INDEX backup_policies_due ON backup_policies(enabled, next_run_at);
+CREATE UNIQUE INDEX backup_policies_hub_control ON backup_policies(source_kind) WHERE source_kind = 'hub_control';
+CREATE TABLE backup_runs(
+  id TEXT PRIMARY KEY,
+  policy_id TEXT REFERENCES backup_policies(id) ON DELETE SET NULL,
+  policy_name TEXT NOT NULL,
+  node_id TEXT,
+  trigger_kind TEXT NOT NULL CHECK(trigger_kind IN ('scheduled', 'manual', 'verify')),
+  scheduled_for INTEGER,
+  state TEXT NOT NULL CHECK(state IN ('pending', 'running', 'succeeded', 'failed', 'cancelled', 'interrupted', 'skipped')),
+  cancel_requested INTEGER NOT NULL DEFAULT 0 CHECK(cancel_requested IN (0, 1)),
+  lease_token TEXT NOT NULL DEFAULT '',
+  started_at INTEGER,
+  finished_at INTEGER,
+  bytes_written INTEGER NOT NULL DEFAULT 0,
+  error_code TEXT NOT NULL DEFAULT '',
+  error_detail TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL);
+CREATE INDEX backup_runs_policy ON backup_runs(policy_id, created_at DESC);
+CREATE INDEX backup_runs_state ON backup_runs(state);
+CREATE UNIQUE INDEX backup_runs_scheduled_once ON backup_runs(policy_id, scheduled_for)
+  WHERE trigger_kind = 'scheduled' AND scheduled_for IS NOT NULL;
+CREATE TABLE backup_snapshots(
+  id TEXT PRIMARY KEY,
+  policy_id TEXT NOT NULL REFERENCES backup_policies(id) ON DELETE RESTRICT,
+  target_id TEXT NOT NULL REFERENCES backup_targets(id) ON DELETE RESTRICT,
+  run_id TEXT NOT NULL REFERENCES backup_runs(id) ON DELETE RESTRICT,
+  object_key TEXT NOT NULL,
+  manifest_key TEXT NOT NULL,
+  manifest_sha256 TEXT NOT NULL,
+  prev_manifest_sha256 TEXT NOT NULL,
+  ciphertext_sha256 TEXT NOT NULL,
+  ciphertext_bytes INTEGER NOT NULL CHECK(ciphertext_bytes > 0),
+  envelope_kind TEXT NOT NULL CHECK(envelope_kind IN ('recovery_x25519', 'target_key')),
+  recovery_key_fp TEXT,
+  verify_state TEXT NOT NULL DEFAULT 'unverified'
+    CHECK(verify_state IN ('unverified', 'verified_integrity', 'verified_restore', 'verify_failed')),
+  verified_at INTEGER,
+  pinned INTEGER NOT NULL DEFAULT 0 CHECK(pinned IN (0, 1)),
+  created_at INTEGER NOT NULL,
+  deleted_at INTEGER,
+  tombstone_key TEXT,
+  UNIQUE(target_id, object_key),
+  CHECK((envelope_kind = 'recovery_x25519') = (recovery_key_fp IS NOT NULL)),
+  CHECK((deleted_at IS NULL) = (tombstone_key IS NULL)));
+CREATE INDEX backup_snapshots_policy ON backup_snapshots(policy_id, created_at DESC) WHERE deleted_at IS NULL;
+CREATE TABLE backup_leases(
+  policy_id TEXT PRIMARY KEY REFERENCES backup_policies(id) ON DELETE CASCADE,
+  run_id TEXT NOT NULL UNIQUE REFERENCES backup_runs(id) ON DELETE CASCADE,
+  lease_token TEXT NOT NULL,
+  leased_until INTEGER NOT NULL);
 
 ```
 <!-- schema:ctl:end -->

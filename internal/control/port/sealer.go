@@ -56,6 +56,8 @@ var SealedColumns = []SealedColumn{
 	{Table: "sso_keys", Key: "id", Column: "priv_sealed", Purpose: "sso-ticket-key"},
 	{Table: "sso_oidc_keys", Key: "id", Column: "sealed", PurposeColumn: "alg"},
 	{Table: "notify_channels", Key: "id", Column: "secret_sealed", Purpose: "notify-channel-secret"},
+	{Table: "backup_targets", Key: "id", Column: "secret_sealed", Purpose: "backup-target-secret"},
+	{Table: "backup_targets", Key: "id", Column: "target_key_sealed", Purpose: "backup-target-key"},
 }
 
 // SealedRecord is one sealed value with its binding and the registered
@@ -71,6 +73,8 @@ type SealedRecord struct {
 type SealedRepo interface {
 	MasterKeyID() (string, error)
 	PutMasterKeyID(id string) error
+	InstallationID() (string, error)
+	PutInstallationID(id string) error
 	// SealedRecords lists the rows of every registered sealed column.
 	SealedRecords() ([]SealedRecord, error)
 	PutSealed(r SealedRecord) error

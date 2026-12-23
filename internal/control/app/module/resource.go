@@ -190,8 +190,12 @@ type Decision struct {
 	ReasonCode string
 	Roles      []string
 	Revision   int64
-	ExpiresAt  int64
-	Fields     schema.FieldSet
+	// ExpiresAt is the decision-level ValidUntil from air-kit: the earliest
+	// future unix second at which this single decision can no longer be reused
+	// safely while policy content is unchanged (0 = no time bound). It is not
+	// the snapshot-level NextTransitionAt used by capability refresh.
+	ExpiresAt int64
+	Fields    schema.FieldSet
 }
 
 // CloneRoles returns a copy of d.Roles.

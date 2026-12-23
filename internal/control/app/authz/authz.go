@@ -332,7 +332,6 @@ func (s Snapshot) tokenDeniedDecision() module.Decision {
 		ReasonCode: ReasonDenied,
 		Roles:      roles,
 		Revision:   s.inner.Revision(),
-		ExpiresAt:  s.inner.NextTransitionAt(),
 	}
 }
 
@@ -346,7 +345,7 @@ func (s Snapshot) mapDecision(req DecideRequest, dec kitauthz.Decision) module.D
 		Detail:    dec.Detail,
 		Roles:     roles,
 		Revision:  dec.Revision,
-		ExpiresAt: dec.NextTransitionAt,
+		ExpiresAt: dec.ValidUntil,
 		Fields:    dec.Fields,
 	}
 	switch dec.Reason {

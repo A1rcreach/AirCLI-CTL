@@ -229,17 +229,41 @@ func (e *env) nodeCmd() *cobra.Command {
 		}})
 	restore := group("restore", "cross-node service restore", restoreCreate, restoreList, restoreShow, restoreCancel)
 
+	fmtPct := func(p *float64) string {
+		if p == nil {
+			return "—"
+		}
+		return fmt.Sprintf("%.1f%%", *p)
+	}
+	fmtU64Pair := func(a, b *uint64) string {
+		if a == nil || b == nil {
+			return "—"
+		}
+		return fmt.Sprintf("%d/%d", *a, *b)
+	}
+	fmtU64 := func(p *uint64) string {
+		if p == nil {
+			return "—"
+		}
+		return fmt.Sprint(*p)
+	}
+	fmtRatePair := func(a, b *float64) string {
+		if a == nil || b == nil {
+			return "—"
+		}
+		return fmt.Sprintf("%.0f/%.0f", *a, *b)
+	}
 	telLatest := &cobra.Command{Use: "latest", Short: "show latest host telemetry for all reporting nodes", Args: cobra.NoArgs,
 		RunE: func(*cobra.Command, []string) error {
-			var r []api.NodeTelemetrySample
+			var r []api.NodeTelemetrySnapshot
 			return e.call(api.OpNodeTelemetryLatest, api.Empty{}, &r, func() {
 				var rows [][]string
 				for _, s := range r {
 					rows = append(rows, []string{
 						s.NodeID,
-						fmt.Sprintf("%.1f%%", s.CPUPercent),
-						fmt.Sprintf("%d/%d", s.MemUsedBytes, s.MemTotalBytes),
-						fmt.Sprintf("%.0f/%.0f", s.NetRxBytesPerSec, s.NetTxBytesPerSec),
+						fmtPct(s.CPUPercent),
+						fmtU64Pair(s.MemUsedBytes, s.MemTotalBytes),
+						fmtRatePair(s.NetRxBytesPerSec, s.NetTxBytesPerSec),
 					})
 				}
 				e.table("cli.table.node.telemetry", rows)
@@ -248,15 +272,15 @@ func (e *env) nodeCmd() *cobra.Command {
 	var telSince int64
 	telSeries := &cobra.Command{Use: "series NODE", Short: "show recent telemetry series for a node", Args: cobra.ExactArgs(1),
 		RunE: func(_ *cobra.Command, a []string) error {
-			var r []api.NodeTelemetrySample
+			var r api.NodeTelemetrySeriesResult
 			return e.call(api.OpNodeTelemetrySeries, api.NodeTelemetrySeriesParams{NodeID: a[0], Since: telSince}, &r, func() {
 				var rows [][]string
-				for _, s := range r {
+				for _, s := range r.Points {
 					rows = append(rows, []string{
 						fmt.Sprint(s.TimestampUnix),
-						fmt.Sprintf("%.1f%%", s.CPUPercent),
-						fmt.Sprintf("%d", s.MemUsedBytes),
-						fmt.Sprintf("%.0f/%.0f", s.NetRxBytesPerSec, s.NetTxBytesPerSec),
+						fmtPct(s.CPUAvg),
+						fmtU64(s.MemUsedAvg),
+						fmtRatePair(s.NetRxBpsAvg, s.NetTxBpsAvg),
 					})
 				}
 				e.table("cli.table.node.telemetry.history", rows)

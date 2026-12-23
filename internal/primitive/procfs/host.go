@@ -26,7 +26,7 @@ func (c HostCPUTicks) Total() uint64 {
 	return c.User + c.Nice + c.System + c.Idle + c.IOWait + c.IRQ + c.SoftIRQ + c.Steal
 }
 
-// Busy returns non-idle ticks.
+// Busy returns non-idle ticks (excluding idle and iowait).
 func (c HostCPUTicks) Busy() uint64 {
 	return c.Total() - c.Idle - c.IOWait
 }
@@ -107,6 +107,8 @@ func ReadHostLoad() (HostLoad, error) {
 type HostMem struct {
 	MemTotal     uint64
 	MemAvailable uint64
+	Buffers      uint64
+	Cached       uint64
 	SwapTotal    uint64
 	SwapFree     uint64
 }
@@ -114,7 +116,7 @@ type HostMem struct {
 // ParseMemInfo parses /proc/meminfo.
 func ParseMemInfo(raw string) HostMem {
 	var m HostMem
-	var memFree, buffers, cached uint64
+	var memFree uint64
 	var haveAvailable bool
 	for _, line := range strings.Split(raw, "\n") {
 		k, rest, ok := strings.Cut(line, ":")
@@ -139,9 +141,9 @@ func ParseMemInfo(raw string) HostMem {
 		case "MemFree":
 			memFree = bytes
 		case "Buffers":
-			buffers = bytes
+			m.Buffers = bytes
 		case "Cached":
-			cached = bytes
+			m.Cached = bytes
 		case "SwapTotal":
 			m.SwapTotal = bytes
 		case "SwapFree":
@@ -149,7 +151,7 @@ func ParseMemInfo(raw string) HostMem {
 		}
 	}
 	if !haveAvailable {
-		m.MemAvailable = memFree + buffers + cached
+		m.MemAvailable = memFree + m.Buffers + m.Cached
 		if m.MemAvailable > m.MemTotal {
 			m.MemAvailable = m.MemTotal
 		}
@@ -166,10 +168,21 @@ func ReadHostMem() (HostMem, error) {
 	return ParseMemInfo(string(b)), nil
 }
 
-// HostNetTotals holds cumulative rx/tx bytes across non-loopback interfaces.
+// HostNetTotals holds cumulative rx/tx bytes across non-virtual interfaces.
 type HostNetTotals struct {
 	RxBytes uint64
 	TxBytes uint64
+}
+
+// HostNetDev holds cumulative counters for one physical/primary network interface.
+type HostNetDev struct {
+	Name    string
+	RxBytes uint64
+	TxBytes uint64
+	RxErrs  uint64
+	TxErrs  uint64
+	RxDrop  uint64
+	TxDrop  uint64
 }
 
 func isVirtualNetIface(iface string) bool {
@@ -184,9 +197,9 @@ func isVirtualNetIface(iface string) bool {
 	return false
 }
 
-// ParseNetDev sums physical/primary non-virtual rx/tx bytes from /proc/net/dev.
-func ParseNetDev(raw string) HostNetTotals {
-	var out HostNetTotals
+// ParseNetDevs extracts per-interface counters for non-virtual interfaces from /proc/net/dev.
+func ParseNetDevs(raw string) []HostNetDev {
+	var out []HostNetDev
 	for _, line := range strings.Split(raw, "\n") {
 		iface, rest, ok := strings.Cut(line, ":")
 		if !ok {
@@ -197,17 +210,47 @@ func ParseNetDev(raw string) HostNetTotals {
 			continue
 		}
 		fields := strings.Fields(rest)
-		if len(fields) < 9 {
+		if len(fields) < 12 {
 			continue
 		}
 		rx, err1 := strconv.ParseUint(fields[0], 10, 64)
-		tx, err2 := strconv.ParseUint(fields[8], 10, 64)
-		if err1 == nil && err2 == nil {
-			out.RxBytes += rx
-			out.TxBytes += tx
+		rxErrs, err2 := strconv.ParseUint(fields[2], 10, 64)
+		rxDrop, err3 := strconv.ParseUint(fields[3], 10, 64)
+		tx, err4 := strconv.ParseUint(fields[8], 10, 64)
+		txErrs, err5 := strconv.ParseUint(fields[10], 10, 64)
+		txDrop, err6 := strconv.ParseUint(fields[11], 10, 64)
+		if err1 == nil && err2 == nil && err3 == nil && err4 == nil && err5 == nil && err6 == nil {
+			out = append(out, HostNetDev{
+				Name:    iface,
+				RxBytes: rx,
+				TxBytes: tx,
+				RxErrs:  rxErrs,
+				TxErrs:  txErrs,
+				RxDrop:  rxDrop,
+				TxDrop:  txDrop,
+			})
 		}
 	}
 	return out
+}
+
+// ParseNetDev sums physical/primary non-virtual rx/tx bytes from /proc/net/dev.
+func ParseNetDev(raw string) HostNetTotals {
+	var out HostNetTotals
+	for _, d := range ParseNetDevs(raw) {
+		out.RxBytes += d.RxBytes
+		out.TxBytes += d.TxBytes
+	}
+	return out
+}
+
+// ReadHostNetDevs reads per-interface counters from /proc/net/dev.
+func ReadHostNetDevs() ([]HostNetDev, error) {
+	b, err := os.ReadFile("/proc/net/dev")
+	if err != nil {
+		return nil, err
+	}
+	return ParseNetDevs(string(b)), nil
 }
 
 // ReadHostNet reads /proc/net/dev.
@@ -236,10 +279,12 @@ func ReadHostUptime() (int64, error) {
 	return int64(sec), nil
 }
 
-// HostDisk holds total and used bytes for a filesystem mount.
+// HostDisk holds byte and inode usage for a filesystem mount.
 type HostDisk struct {
-	TotalBytes uint64
-	UsedBytes  uint64
+	TotalBytes  uint64
+	UsedBytes   uint64
+	InodesTotal uint64
+	InodesUsed  uint64
 }
 
 // ReadHostDisk returns filesystem usage for path via statfs(2).
@@ -255,5 +300,14 @@ func ReadHostDisk(path string) (HostDisk, error) {
 	if total >= free {
 		used = total - free
 	}
-	return HostDisk{TotalBytes: total, UsedBytes: used}, nil
+	var inodesUsed uint64
+	if st.Files >= st.Ffree {
+		inodesUsed = st.Files - st.Ffree
+	}
+	return HostDisk{
+		TotalBytes:  total,
+		UsedBytes:   used,
+		InodesTotal: st.Files,
+		InodesUsed:  inodesUsed,
+	}, nil
 }

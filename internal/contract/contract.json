@@ -2163,7 +2163,7 @@
     "kind": "array",
     "elem": {
      "kind": "ref",
-     "ref": "NodeTelemetrySample"
+     "ref": "NodeTelemetrySnapshot"
     }
    }
   },
@@ -2182,11 +2182,27 @@
     "ref": "NodeTelemetrySeriesParams"
    },
    "result": {
-    "kind": "array",
-    "elem": {
-     "kind": "ref",
-     "ref": "NodeTelemetrySample"
-    }
+    "kind": "ref",
+    "ref": "NodeTelemetrySeriesResult"
+   }
+  },
+  "node.telemetry.stream": {
+   "class": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": true,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeTelemetryStreamParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeTelemetrySnapshot"
    }
   },
   "node.telemetry.traffic": {
@@ -14968,121 +14984,88 @@
     "optional": false
    }
   ],
-  "NodeTelemetrySample": [
+  "NodeTelemetryMount": [
    {
-    "name": "node_id",
+    "name": "mount",
     "type": {
      "kind": "string"
     },
     "optional": false
    },
    {
-    "name": "ts",
+    "name": "fs",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "used_bytes",
     "type": {
      "kind": "integer"
     },
     "optional": false
    },
    {
-    "name": "cpu_percent",
+    "name": "total_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "inode_used_pct",
     "type": {
      "kind": "number"
     },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryNIC": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
     "optional": false
    },
    {
-    "name": "load1",
+    "name": "rx_bps",
     "type": {
      "kind": "number"
     },
-    "optional": false
+    "optional": true
    },
    {
-    "name": "load5",
+    "name": "tx_bps",
     "type": {
      "kind": "number"
     },
-    "optional": false
+    "optional": true
    },
    {
-    "name": "load15",
-    "type": {
-     "kind": "number"
-    },
-    "optional": false
-   },
-   {
-    "name": "mem_used_bytes",
+    "name": "rx_errs",
     "type": {
      "kind": "integer"
     },
     "optional": false
    },
    {
-    "name": "mem_total_bytes",
+    "name": "tx_errs",
     "type": {
      "kind": "integer"
     },
     "optional": false
    },
    {
-    "name": "swap_used_bytes",
+    "name": "rx_drop",
     "type": {
      "kind": "integer"
     },
     "optional": false
    },
    {
-    "name": "swap_total_bytes",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "disk_used_bytes",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "disk_total_bytes",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "net_rx_bps",
-    "type": {
-     "kind": "number"
-    },
-    "optional": false
-   },
-   {
-    "name": "net_tx_bps",
-    "type": {
-     "kind": "number"
-    },
-    "optional": false
-   },
-   {
-    "name": "net_rx_total_bytes",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "net_tx_total_bytes",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "uptime_sec",
+    "name": "tx_drop",
     "type": {
      "kind": "integer"
     },
@@ -15101,6 +15084,440 @@
     "name": "since",
     "type": {
      "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "until",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetrySeriesResult": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "resolution",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "points",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "TelemetrySeriesPoint"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "NodeTelemetrySnapshot": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "ts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "online",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "cpu_percent",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "cpu_user_pct",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "cpu_system_pct",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "cpu_iowait_pct",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "cpu_steal_pct",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "cpu_irq_pct",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "load1",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "load5",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "load15",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "mem_used_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "mem_total_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "mem_available_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "mem_cached_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "mem_buffers_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "swap_used_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "swap_total_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "disk_used_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "disk_total_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "disk_mount",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "disk_inode_used_pct",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "net_rx_bps",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "net_tx_bps",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "net_rx_total_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "net_tx_total_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "uptime_sec",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "static",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeTelemetryStatic"
+    },
+    "optional": true
+   },
+   {
+    "name": "mounts",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTelemetryMount"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "nics",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTelemetryNIC"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "disk_read_bps",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "disk_write_bps",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "disk_read_iops",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "disk_write_iops",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "disk_io_util_pct",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "tcp_conn",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "udp_conn",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "tcp_established",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "fd_used",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "fd_max",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "process_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "thread_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "psi_cpu_some",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "psi_mem_some",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "psi_io_some",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "clock_synced",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryStatic": [
+   {
+    "name": "cpu_model",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "logical_cores",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "physical_cores",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "arch",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "kernel",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "os",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "boot_time_unix",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryStreamParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
     },
     "optional": true
    }
@@ -20067,6 +20484,183 @@
     "name": "code",
     "type": {
      "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "TelemetrySeriesPoint": [
+   {
+    "name": "ts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "sample_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "cpu_avg",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "cpu_max",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "cpu_iowait_avg",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "cpu_steal_avg",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "load1_avg",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "load1_max",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "mem_used_avg",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "mem_used_max",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "mem_total",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "swap_used_max",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "swap_total",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "disk_used_max",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "disk_total",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "disk_io_util_avg",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "disk_read_bps_avg",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "disk_write_bps_avg",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "net_rx_bps_avg",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "net_rx_bps_max",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "net_tx_bps_avg",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "net_tx_bps_max",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "tcp_estab_max",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "psi_cpu_avg",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "psi_io_avg",
+    "type": {
+     "kind": "number"
     },
     "optional": true
    }

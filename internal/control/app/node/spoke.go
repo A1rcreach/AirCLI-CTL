@@ -212,7 +212,7 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 			})
 		}()
 	}
-	if !localHub && s.Module.SampleTelemetry != nil {
+	if !localHub && s.Module.RunSentinel != nil {
 		go s.pushTelemetryLoop(sctx, muxPeer, telInterval)
 	}
 
@@ -269,39 +269,33 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 }
 
 func (s *SpokeLoop) pushTelemetryLoop(ctx context.Context, mp MuxPeer, interval time.Duration) {
-	if mp == nil {
+	if mp == nil || s.Module.RunSentinel == nil {
 		return
 	}
-	t := time.NewTicker(interval)
-	defer t.Stop()
 	var st net.Conn
 	defer func() {
 		if st != nil {
 			_ = st.Close()
 		}
 	}()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			raw, err := s.Module.SampleTelemetry(ctx)
-			if err != nil || len(raw) == 0 {
-				continue
-			}
-			if st == nil {
-				st, err = mp.OpenStream(dn.StreamTelemetry)
-				if err != nil {
-					st = nil
-					continue
-				}
-			}
-			if err := api.WriteFrame(st, raw); err != nil {
-				_ = st.Close()
+	_ = s.Module.RunSentinel(ctx, interval, func(raw []byte) error {
+		if len(raw) == 0 {
+			return nil
+		}
+		if st == nil {
+			var err error
+			st, err = mp.OpenStream(dn.StreamTelemetry)
+			if err != nil {
 				st = nil
+				return nil
 			}
 		}
-	}
+		if err := api.WriteFrame(st, raw); err != nil {
+			_ = st.Close()
+			st = nil
+		}
+		return nil
+	})
 }
 
 func (s *SpokeLoop) saveAppliedGen(ctx context.Context, gen int64) error {

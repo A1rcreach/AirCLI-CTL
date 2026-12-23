@@ -80,6 +80,7 @@ var memberTemplateOps = []string{
 	"sshd.show",
 	"system.events", "system.health", "system.status",
 	"host_user.list",
+	"node.telemetry.series", "node.telemetry.traffic",
 }
 
 // memberHostUserFields are the public fields of host_user.show: capability
@@ -91,11 +92,26 @@ var memberHostUserFields = []string{
 	"deny", "sudo_deny", "keys_deny", "groups",
 }
 
+// memberTelemetryCoreFields are the core Sentinel fields granted to the
+// built-in member role; detail fields (mounts, nics, PSI, sockets, FDs)
+// require an explicit grant or admin role.
+var memberTelemetryCoreFields = []string{
+	"node_id", "ts", "online",
+	"cpu_percent", "cpu_user_pct", "cpu_system_pct", "cpu_iowait_pct", "cpu_steal_pct", "cpu_irq_pct",
+	"load1", "load5", "load15",
+	"mem_used_bytes", "mem_total_bytes", "mem_available_bytes", "mem_cached_bytes", "mem_buffers_bytes",
+	"swap_used_bytes", "swap_total_bytes",
+	"disk_used_bytes", "disk_total_bytes", "disk_mount", "disk_inode_used_pct",
+	"net_rx_bps", "net_tx_bps", "net_rx_total_bytes", "net_tx_total_bytes",
+	"uptime_sec", "static",
+}
+
 // MemberTemplate is the managed template of the built-in role member.
 func MemberTemplate() []spi.Rule {
 	return spi.CanonicalRules([]spi.Rule{
 		spi.Allow(schema.AllFields(), memberTemplateOps...),
 		spi.Allow(schema.SomeFields(memberHostUserFields...), "host_user.show"),
+		spi.Allow(schema.SomeFields(memberTelemetryCoreFields...), "node.telemetry.latest", "node.telemetry.stream"),
 	})
 }
 

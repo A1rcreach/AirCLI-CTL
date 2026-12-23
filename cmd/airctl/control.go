@@ -28,10 +28,11 @@ import (
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
-	hostproc "github.com/A1rcreach/AirCLI-CTL/internal/host/proc"
+	hostsentinel "github.com/A1rcreach/AirCLI-CTL/internal/host/sentinel"
 	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
 // hostDirectory looks up host accounts for the identity module (binding
@@ -112,18 +113,20 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 	if gw != nil {
 		gateway, process = gw.runtime, gw.process
 	}
-	sampler := &hostproc.HostSampler{Clock: clock.System{}}
-	sampleTelemetry := func(ctx context.Context) ([]byte, error) {
-		s, err := sampler.SampleHost(ctx)
-		if err != nil {
-			return nil, err
-		}
-		return json.Marshal(s)
+	agent := hostsentinel.NewAgent(clock.System{})
+	runSentinel := func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error {
+		return agent.Run(ctx, interval, sentinelSinkFunc(func(_ context.Context, env spi.SentinelEnvelope) error {
+			raw, err := json.Marshal(env)
+			if err != nil {
+				return err
+			}
+			return emit(raw)
+		}))
 	}
 	ctl, err = ctlwiring.Build(ctlwiring.Deps{Store: db, Clock: clock.System{}, IDs: gen, Passwords: passwords, LoginDecoy: decoy, Sealer: key,
 		KeyGen: signkey.Generator{}, Hosts: hostDirectory{daemon}, Daemon: daemon, Channels: chans, Log: log,
 		Console: console(cfg.Listen), Gateway: gateway, GatewayProcess: process, ACME: acme, ACMEDirectory: acmeDir, ACMEContact: acmeContact, ServiceUID: uint32(os.Getuid()), Sessions: identity.Sessions{TTL: webTTL, RemoteTTL: remoteTTL}, OIDCIssuer: cfg.OIDCIssuer,
-		SampleTelemetry: sampleTelemetry,
+		RunSentinel: runSentinel,
 		CTL: api.ControlSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,
 			ChannelMode: cfg.Agent.Mode, OIDCIssuer: cfg.OIDCIssuer, RemoteCLIListen: remoteListen(cfg), RemoteCLISessionTTL: int(remoteTTL / time.Second)}})
 	return ctl, promote, err
@@ -201,4 +204,10 @@ func console(l ctlserver.ListenConfig) dgw.Console {
 		return dgw.Console{Addr: l.Addr}
 	}
 	return dgw.Console{Socket: l.Path}
+}
+
+type sentinelSinkFunc func(ctx context.Context, env spi.SentinelEnvelope) error
+
+func (f sentinelSinkFunc) Push(ctx context.Context, env spi.SentinelEnvelope) error {
+	return f(ctx, env)
 }

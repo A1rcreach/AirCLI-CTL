@@ -428,17 +428,65 @@ CREATE TABLE jit_grants(
   expires_at INTEGER NOT NULL,
   revoked_at INTEGER NOT NULL DEFAULT 0);
 CREATE INDEX jit_grants_exp ON jit_grants(state, expires_at);
-CREATE TABLE node_telemetry_1m(
+CREATE TABLE telemetry_rollup_1m(
   node_id TEXT NOT NULL,
   bucket_ts INTEGER NOT NULL,
-  cpu_avg REAL NOT NULL,
-  mem_used INTEGER NOT NULL,
-  mem_total INTEGER NOT NULL,
-  disk_used INTEGER NOT NULL,
-  net_rx_bps REAL NOT NULL,
-  net_tx_bps REAL NOT NULL,
+  sample_count INTEGER NOT NULL,
+  cpu_avg REAL,
+  cpu_max REAL,
+  cpu_iowait_avg REAL,
+  cpu_steal_avg REAL,
+  load1_avg REAL,
+  load1_max REAL,
+  mem_used_avg INTEGER,
+  mem_used_max INTEGER,
+  mem_total INTEGER,
+  swap_used_max INTEGER,
+  swap_total INTEGER,
+  disk_used_max INTEGER,
+  disk_total INTEGER,
+  disk_io_util_avg REAL,
+  disk_read_bps_avg REAL,
+  disk_write_bps_avg REAL,
+  net_rx_bps_avg REAL,
+  net_rx_bps_max REAL,
+  net_tx_bps_avg REAL,
+  net_tx_bps_max REAL,
+  tcp_estab_max INTEGER,
+  psi_cpu_avg REAL,
+  psi_io_avg REAL,
   PRIMARY KEY(node_id, bucket_ts));
-CREATE TABLE node_traffic_monthly(
+CREATE INDEX telemetry_rollup_1m_ts ON telemetry_rollup_1m(bucket_ts);
+CREATE TABLE telemetry_rollup_10m(
+  node_id TEXT NOT NULL,
+  bucket_ts INTEGER NOT NULL,
+  sample_count INTEGER NOT NULL,
+  cpu_avg REAL,
+  cpu_max REAL,
+  cpu_iowait_avg REAL,
+  cpu_steal_avg REAL,
+  load1_avg REAL,
+  load1_max REAL,
+  mem_used_avg INTEGER,
+  mem_used_max INTEGER,
+  mem_total INTEGER,
+  swap_used_max INTEGER,
+  swap_total INTEGER,
+  disk_used_max INTEGER,
+  disk_total INTEGER,
+  disk_io_util_avg REAL,
+  disk_read_bps_avg REAL,
+  disk_write_bps_avg REAL,
+  net_rx_bps_avg REAL,
+  net_rx_bps_max REAL,
+  net_tx_bps_avg REAL,
+  net_tx_bps_max REAL,
+  tcp_estab_max INTEGER,
+  psi_cpu_avg REAL,
+  psi_io_avg REAL,
+  PRIMARY KEY(node_id, bucket_ts));
+CREATE INDEX telemetry_rollup_10m_ts ON telemetry_rollup_10m(bucket_ts);
+CREATE TABLE telemetry_traffic_monthly(
   node_id TEXT NOT NULL,
   month TEXT NOT NULL,
   rx_bytes INTEGER NOT NULL DEFAULT 0,
@@ -452,7 +500,7 @@ CREATE TABLE node_traffic_monthly(
 // Tables are the tables of a fresh CTL database, in creation order.
 var Tables = []string{"meta", "identity_accounts", "identity_groups", "identity_group_members", "identity_account_attrs", "identity_sessions", "identity_api_tokens", "access_roles", "access_role_versions", "access_grants", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "compose_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
-	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "node_telemetry_1m", "node_traffic_monthly"}
+	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notification_deliveries", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "telemetry_rollup_1m", "telemetry_rollup_10m", "telemetry_traffic_monthly"}
 
 // DB is the control service's database with separated write and read pools.
 type DB struct {

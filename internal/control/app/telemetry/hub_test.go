@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"encoding/json"
+	"math"
 	"sync"
 	"testing"
 	"time"
@@ -12,17 +13,33 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
-type fixedClock struct{ t time.Time }
-
-func (c fixedClock) Now() time.Time { return c.t }
-
-type memTelemetryStore struct {
-	mu      sync.Mutex
-	rollups []port.Telemetry1mRow
-	traffic map[string]port.TrafficMonthlyRow
+type fakeClock struct {
+	mu sync.Mutex
+	t  time.Time
 }
 
-func newMemTelemetryStore() *memTelemetryStore {
+func (c *fakeClock) Now() time.Time {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.t
+}
+
+func (c *fakeClock) Set(t time.Time) {
+	c.mu.Lock()
+	c.t = t
+	c.mu.Unlock()
+}
+
+type memTelemetryStore struct {
+	mu          sync.Mutex
+	rollups1m   []port.TelemetryRollupRow
+	rollups10m  []port.TelemetryRollupRow
+	traffic     map[string]port.TrafficMonthlyRow
+	pruned1mTS  int64
+	pruned10mTS int64
+}
+
+func newMemStore() *memTelemetryStore {
 	return &memTelemetryStore{traffic: map[string]port.TrafficMonthlyRow{}}
 }
 
@@ -38,28 +55,94 @@ func (s *memTelemetryStore) Write(_ context.Context, fn func(port.TelemetryRepo)
 	return fn(s)
 }
 
-func (s *memTelemetryStore) UpsertTelemetry1m(r port.Telemetry1mRow) error {
-	s.rollups = append(s.rollups, r)
+func (s *memTelemetryStore) UpsertRollup1m(r port.TelemetryRollupRow) error {
+	for i, x := range s.rollups1m {
+		if x.NodeID == r.NodeID && x.BucketTS == r.BucketTS {
+			s.rollups1m[i] = r
+			return nil
+		}
+	}
+	s.rollups1m = append(s.rollups1m, r)
 	return nil
 }
 
-func (s *memTelemetryStore) ListTelemetry1m(nodeID string, since int64) ([]port.Telemetry1mRow, error) {
-	var out []port.Telemetry1mRow
-	for _, r := range s.rollups {
-		if r.NodeID == nodeID && r.BucketTS >= since {
+func (s *memTelemetryStore) ListRollup1m(nodeID string, since, until int64) ([]port.TelemetryRollupRow, error) {
+	var out []port.TelemetryRollupRow
+	for _, r := range s.rollups1m {
+		if r.NodeID == nodeID && r.BucketTS >= since && (until == 0 || r.BucketTS <= until) {
 			out = append(out, r)
 		}
 	}
 	return out, nil
 }
 
-func (s *memTelemetryStore) RecordTrafficSample(nodeID, month string, rxTotal, txTotal uint64, now int64) error {
-	key := nodeID + "|" + month
-	cur, ok := s.traffic[key]
-	if !ok {
-		s.traffic[key] = port.TrafficMonthlyRow{
-			NodeID: nodeID, Month: month, LastRx: rxTotal, LastTx: txTotal, UpdatedAt: now,
+func (s *memTelemetryStore) UpsertRollup10m(r port.TelemetryRollupRow) error {
+	for i, x := range s.rollups10m {
+		if x.NodeID == r.NodeID && x.BucketTS == r.BucketTS {
+			s.rollups10m[i] = r
+			return nil
 		}
+	}
+	s.rollups10m = append(s.rollups10m, r)
+	return nil
+}
+
+func (s *memTelemetryStore) ListRollup10m(nodeID string, since, until int64) ([]port.TelemetryRollupRow, error) {
+	var out []port.TelemetryRollupRow
+	for _, r := range s.rollups10m {
+		if r.NodeID == nodeID && r.BucketTS >= since && (until == 0 || r.BucketTS <= until) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (s *memTelemetryStore) Aggregate1mTo10m(nodeID string, bucket10m int64) (port.TelemetryRollupRow, bool, error) {
+	var count int
+	var cpuSum, cpuMax float64
+	var cpuWeight int
+	var hasCPU bool
+	for _, r := range s.rollups1m {
+		if r.NodeID != nodeID || r.BucketTS < bucket10m || r.BucketTS >= bucket10m+600 {
+			continue
+		}
+		count += r.SampleCount
+		if r.CPUAvg != nil {
+			cpuSum += *r.CPUAvg * float64(r.SampleCount)
+			cpuWeight += r.SampleCount
+			hasCPU = true
+		}
+		if r.CPUMax != nil && (!hasCPU || *r.CPUMax > cpuMax) {
+			cpuMax = *r.CPUMax
+		}
+	}
+	if count == 0 {
+		return port.TelemetryRollupRow{}, false, nil
+	}
+	row := port.TelemetryRollupRow{NodeID: nodeID, BucketTS: bucket10m, SampleCount: count}
+	if cpuWeight > 0 {
+		v := cpuSum / float64(cpuWeight)
+		row.CPUAvg = &v
+		row.CPUMax = &cpuMax
+	}
+	return row, true, nil
+}
+
+func (s *memTelemetryStore) PruneRollup1m(beforeTS int64, _ int) (int64, error) {
+	s.pruned1mTS = beforeTS
+	return 0, nil
+}
+
+func (s *memTelemetryStore) PruneRollup10m(beforeTS int64, _ int) (int64, error) {
+	s.pruned10mTS = beforeTS
+	return 0, nil
+}
+
+func (s *memTelemetryStore) RecordTrafficSample(nodeID, month string, rxTotal, txTotal uint64, now int64) error {
+	k := nodeID + ":" + month
+	cur, ok := s.traffic[k]
+	if !ok {
+		s.traffic[k] = port.TrafficMonthlyRow{NodeID: nodeID, Month: month, LastRx: rxTotal, LastTx: txTotal, UpdatedAt: now}
 		return nil
 	}
 	if rxTotal >= cur.LastRx {
@@ -72,10 +155,8 @@ func (s *memTelemetryStore) RecordTrafficSample(nodeID, month string, rxTotal, t
 	} else {
 		cur.TxBytes += txTotal
 	}
-	cur.LastRx = rxTotal
-	cur.LastTx = txTotal
-	cur.UpdatedAt = now
-	s.traffic[key] = cur
+	cur.LastRx, cur.LastTx, cur.UpdatedAt = rxTotal, txTotal, now
+	s.traffic[k] = cur
 	return nil
 }
 
@@ -90,345 +171,148 @@ func (s *memTelemetryStore) ListTrafficMonthly(month string) ([]port.TrafficMont
 }
 
 func (s *memTelemetryStore) RekeyTelemetryNode(fromID, toID string) error {
-	if fromID == "" || toID == "" || fromID == toID {
-		return nil
-	}
-	for i := range s.rollups {
-		if s.rollups[i].NodeID == fromID {
-			s.rollups[i].NodeID = toID
+	for i := range s.rollups1m {
+		if s.rollups1m[i].NodeID == fromID {
+			s.rollups1m[i].NodeID = toID
 		}
 	}
-	var moved []port.TrafficMonthlyRow
-	for k, r := range s.traffic {
-		if r.NodeID == fromID {
-			moved = append(moved, r)
-			delete(s.traffic, k)
-		}
-	}
-	for _, r := range moved {
-		dstKey := toID + "|" + r.Month
-		if dst, ok := s.traffic[dstKey]; ok {
-			dst.RxBytes += r.RxBytes
-			dst.TxBytes += r.TxBytes
-			if r.UpdatedAt >= dst.UpdatedAt {
-				dst.LastRx = r.LastRx
-				dst.LastTx = r.LastTx
-				dst.UpdatedAt = r.UpdatedAt
-			}
-			s.traffic[dstKey] = dst
-		} else {
-			r.NodeID = toID
-			s.traffic[dstKey] = r
+	for i := range s.rollups10m {
+		if s.rollups10m[i].NodeID == fromID {
+			s.rollups10m[i].NodeID = toID
 		}
 	}
 	return nil
 }
 
-func TestTelemetryHubRingAndSubscribe(t *testing.T) {
-	h := NewHub(3)
-	ch, unsub := h.Subscribe()
-	defer unsub()
+func f64p(v float64) *float64 { return &v }
+func u64p(v uint64) *uint64   { return &v }
 
-	for i := 1; i <= 5; i++ {
-		raw, _ := json.Marshal(Sample{TimestampUnix: int64(i * 2), CPUPercent: float64(i * 10)})
-		h.Ingest(context.Background(), "n1", raw)
-	}
-	latest, ok := h.Latest("n1")
-	if !ok || latest.CPUPercent != 50 {
-		t.Fatalf("latest=%+v ok=%v", latest, ok)
-	}
-	series := h.Series("n1")
-	if len(series) != 3 || series[0].CPUPercent != 30 || series[2].CPUPercent != 50 {
-		t.Fatalf("series=%+v", series)
-	}
-	all := h.AllLatest()
-	if len(all) != 1 || all["n1"].CPUPercent != 50 {
-		t.Fatalf("all=%+v", all)
-	}
-	select {
-	case s := <-ch:
-		if s.NodeID != "n1" {
-			t.Fatalf("sub=%+v", s)
-		}
-	default:
-		t.Fatal("expected live subscriber sample")
-	}
-}
-
-func TestLocalLaneStandaloneAndModeTransitions(t *testing.T) {
-	ctx := context.Background()
-	now := time.Unix(1_700_000_000, 0)
-	h := NewHub(8)
-	h.Clock = fixedClock{t: now}
-
-	var alerts []string
-	h.Alert = func(_ context.Context, nodeID, topic, _, _ string, _ map[string]any) {
-		alerts = append(alerts, topic+":"+nodeID)
-	}
-
-	target := LocalTarget{NodeID: LocalNodeID, Active: true}
-	h.LocalIdentity = func(context.Context) (LocalTarget, error) { return target, nil }
-	sampleCalls := 0
-	h.LocalSample = func(context.Context) ([]byte, error) {
-		sampleCalls++
-		return json.Marshal(Sample{
-			TimestampUnix:    now.Unix(),
-			CPUPercent:       float64(10 * sampleCalls),
-			MemUsedBytes:     4 << 30,
-			MemTotalBytes:    8 << 30,
-			DiskUsedBytes:    20 << 30,
-			DiskTotalBytes:   100 << 30,
-			NetRxBytesPerSec: 1200,
-			NetTxBytesPerSec: 800,
-			NetRxTotalBytes:  uint64(1000 * sampleCalls),
-			NetTxTotalBytes:  uint64(500 * sampleCalls),
-			UptimeSec:        3600,
-		})
-	}
-
-	// 1. Standalone mode: samples flow under "local" and surface via ops.
-	if !h.SampleLocalOnce(ctx) {
-		t.Fatal("expected standalone sample to succeed")
-	}
-	latestRes, err := h.opLatest(&module.Call{Ctx: ctx})
-	if err != nil {
-		t.Fatal(err)
-	}
-	latest := latestRes.([]api.NodeTelemetrySample)
-	if len(latest) != 1 || latest[0].NodeID != LocalNodeID || latest[0].CPUPercent != 10 {
-		t.Fatalf("standalone opLatest=%+v", latest)
-	}
-	seriesRes, err := h.opSeries(&module.Call{Ctx: ctx, Params: &api.NodeTelemetrySeriesParams{NodeID: LocalNodeID}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s := seriesRes.([]api.NodeTelemetrySample); len(s) != 1 || s[0].NodeID != LocalNodeID {
-		t.Fatalf("standalone opSeries=%+v", s)
-	}
-
-	// 2. Switch to HubOn: "local" is evicted, new samples use hub node_id, no false offline alert.
-	target = LocalTarget{NodeID: "hub-node-1", Active: true}
-	if !h.SampleLocalOnce(ctx) {
-		t.Fatal("expected hub local sample to succeed")
-	}
-	all := h.AllLatest()
-	if len(all) != 1 {
-		t.Fatalf("expected only hub-node-1 after transition, got %+v", all)
-	}
-	if _, ok := all[LocalNodeID]; ok {
-		t.Fatal("stale local identity must be evicted on HubOn")
-	}
-	if all["hub-node-1"].CPUPercent != 20 {
-		t.Fatalf("hub-node-1 sample=%+v", all["hub-node-1"])
-	}
-	// Advance clock past offlineAfterSec: evicted "local" must NOT trigger offline alert.
-	h.Clock = fixedClock{t: now.Add(30 * time.Second)}
-	h.Ingest(ctx, "hub-node-1", []byte(`{"ts":1700000030,"cpu_percent":25}`))
-	h.Step(ctx)
-	if len(alerts) != 0 {
-		t.Fatalf("unexpected alerts after local eviction: %+v", alerts)
-	}
-
-	// 3. Switch to remote spoke (inactive): evicts hub-node-1 and pauses local sampling.
-	beforeCalls := sampleCalls
-	target = LocalTarget{NodeID: "", Active: false}
-	if h.SampleLocalOnce(ctx) {
-		t.Fatal("expected sampling to pause when local target is inactive")
-	}
-	if sampleCalls != beforeCalls {
-		t.Fatalf("LocalSample must not be called when inactive (%d -> %d)", beforeCalls, sampleCalls)
-	}
-	if len(h.AllLatest()) != 0 {
-		t.Fatalf("expected empty telemetry after pausing local lane, got %+v", h.AllLatest())
-	}
-
-	// 4. Switch back to standalone: resumes under "local".
-	target = LocalTarget{NodeID: LocalNodeID, Active: true}
-	if !h.SampleLocalOnce(ctx) {
-		t.Fatal("expected standalone sample to resume")
-	}
-	if s, ok := h.Latest(LocalNodeID); !ok || s.NodeID != LocalNodeID {
-		t.Fatalf("expected resumed local sample, got %+v ok=%v", s, ok)
-	}
-}
-
-func TestLocalLaneStandaloneRollupAndTraffic(t *testing.T) {
-	ctx := context.Background()
-	store := newMemTelemetryStore()
-	h := NewHub(8)
-	h.Store = store
-	t0 := time.Unix(1_700_000_040, 0).UTC()
-	h.Clock = fixedClock{t: t0}
-	rx := uint64(10_000)
-	tx := uint64(5_000)
-	h.LocalSample = func(context.Context) ([]byte, error) {
-		return json.Marshal(Sample{
-			TimestampUnix:   h.nowTime().Unix(),
-			CPUPercent:      35,
-			MemUsedBytes:    2 << 30,
-			MemTotalBytes:   8 << 30,
-			DiskUsedBytes:   10 << 30,
-			NetRxTotalBytes: rx,
-			NetTxTotalBytes: tx,
-		})
-	}
-
-	if !h.SampleLocalOnce(ctx) {
-		t.Fatal("expected first standalone sample")
-	}
-	h.Step(ctx)
-
-	// Next minute with additional traffic delta.
-	t1 := t0.Add(60 * time.Second)
-	h.Clock = fixedClock{t: t1}
-	rx = 12_500
-	tx = 6_200
-	if !h.SampleLocalOnce(ctx) {
-		t.Fatal("expected second standalone sample")
-	}
-	h.Step(ctx)
-
-	seriesRes, err := h.opSeries(&module.Call{
-		Ctx:    ctx,
-		Params: &api.NodeTelemetrySeriesParams{NodeID: LocalNodeID, Since: (t0.Unix() / 60) * 60},
+func makeFastEnv(nodeID string, ts int64, cpu float64, memUsed, memTotal, rxTot, txTot uint64) api.SentinelEnvelope {
+	raw, _ := json.Marshal(fastFrame{
+		CPUPercent:      f64p(cpu),
+		MemUsedBytes:    u64p(memUsed),
+		MemTotalBytes:   u64p(memTotal),
+		NetRxTotalBytes: u64p(rxTot),
+		NetTxTotalBytes: u64p(txTot),
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s := seriesRes.([]api.NodeTelemetrySample); len(s) != 2 {
-		t.Fatalf("want 2 persisted 1m rollups for local, got %+v", s)
-	}
-
-	trafficRes, err := h.opTraffic(&module.Call{
-		Ctx:    ctx,
-		Params: &api.NodeTelemetryTrafficParams{Month: t1.Format("2006-01")},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tr := trafficRes.([]api.NodeTrafficMonthly)
-	if len(tr) != 1 || tr[0].NodeID != LocalNodeID || tr[0].RxBytes != 2500 || tr[0].TxBytes != 1200 {
-		t.Fatalf("want local monthly traffic 2500/1200, got %+v", tr)
-	}
+	return api.SentinelEnvelope{NodeID: nodeID, Kind: "fast", TS: ts, Data: raw}
 }
 
-func TestLocalLaneRunSamplesImmediately(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	h := NewHub(4)
-	h.SampleInterval = 10 * time.Millisecond
-	ch, unsub := h.Subscribe()
-	defer unsub()
-
-	h.LocalSample = func(context.Context) ([]byte, error) {
-		return json.Marshal(Sample{TimestampUnix: 1_700_000_000, CPUPercent: 42})
-	}
-
-	done := make(chan struct{})
-	go func() {
-		h.Run(ctx)
-		close(done)
-	}()
-
-	select {
-	case s := <-ch:
-		if s.NodeID != LocalNodeID || s.CPUPercent != 42 {
-			t.Fatalf("unexpected sample=%+v", s)
-		}
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for immediate local telemetry sample")
-	}
-	cancel()
-	select {
-	case <-done:
-	case <-time.After(time.Second):
-		t.Fatal("Run did not exit on context cancel")
-	}
-}
-
-func TestReconcileLocalPreservesHistoryAcrossModeSwitch(t *testing.T) {
-	ctx := context.Background()
-	store := newMemTelemetryStore()
-	t0 := time.Date(2026, 5, 1, 10, 0, 0, 0, time.UTC)
-	clk := fixedClock{t: t0}
-
-	h := NewHub(16)
+func TestTrueMinuteAccumulatorAvgMaxAndDualTierRouting(t *testing.T) {
+	base := time.Unix(1700000400, 0) // aligned to 600s (10m)
+	clk := &fakeClock{t: base}
+	store := newMemStore()
+	h := NewHub(10)
 	h.Clock = clk
 	h.Store = store
-	target := LocalTarget{NodeID: LocalNodeID, Active: true}
-	h.LocalIdentity = func(context.Context) (LocalTarget, error) { return target, nil }
-	rxTotal, txTotal := uint64(1000), uint64(500)
-	h.LocalSample = func(context.Context) ([]byte, error) {
-		return json.Marshal(Sample{
-			TimestampUnix:   h.Clock.Now().Unix(),
-			CPUPercent:      25,
-			NetRxTotalBytes: rxTotal,
-			NetTxTotalBytes: txTotal,
-		})
-	}
+	ctx := context.Background()
 
-	// Standalone: record two 1m buckets so traffic delta accumulates.
-	if !h.SampleLocalOnce(ctx) {
-		t.Fatal("initial standalone sample failed")
-	}
+	// Ingest 3 fast samples in minute bucket 1700000400: cpu = 10, 40, 70 -> true avg = 40, max = 70
+	h.IngestEnvelope(makeFastEnv("n1", base.Unix()+1, 10, 1000, 4000, 100, 200))
+	h.IngestEnvelope(makeFastEnv("n1", base.Unix()+10, 40, 2000, 4000, 300, 400))
+	h.IngestEnvelope(makeFastEnv("n1", base.Unix()+20, 70, 3000, 4000, 600, 800))
+
+	// Advance clock past minute boundary and Step()
+	clk.Set(base.Add(65 * time.Second))
 	h.Step(ctx)
 
-	rxTotal, txTotal = 3500, 1700
-	h.Clock = fixedClock{t: t0.Add(time.Minute)}
-	if !h.SampleLocalOnce(ctx) {
-		t.Fatal("second standalone sample failed")
+	if len(store.rollups1m) != 1 {
+		t.Fatalf("expected 1 flushed 1m rollup, got %d", len(store.rollups1m))
 	}
-	h.Step(ctx)
+	r := store.rollups1m[0]
+	if r.SampleCount != 3 || r.CPUAvg == nil || math.Abs(*r.CPUAvg-40.0) > 1e-6 || r.CPUMax == nil || *r.CPUMax != 70.0 {
+		t.Fatalf("expected true avg=40 max=70 count=3, got %+v", r)
+	}
+	// Missing slow metrics stay nil (never 0)
+	if r.PSICPUAvg != nil || r.DiskIOUtilAvg != nil {
+		t.Fatalf("expected nil uncollected slow metrics, got psi=%v io=%v", r.PSICPUAvg, r.DiskIOUtilAvg)
+	}
 
-	// Switch to HubOn (hub-uuid): ReconcileLocal migrates ring + 1m rollups + monthly traffic.
-	target = LocalTarget{NodeID: "hub-uuid", Active: true}
-	h.Clock = fixedClock{t: t0.Add(2 * time.Minute)}
+	// Verify 10m rollup triggers when crossing 10m boundary
+	clk.Set(base.Add(605 * time.Second))
+	h.Step(ctx)
+	if len(store.rollups10m) != 1 || store.rollups10m[0].SampleCount != 3 {
+		t.Fatalf("expected 10m rollup from 1m bucket, got %+v", store.rollups10m)
+	}
+
+	// Verify opSeries window routing: <=15m -> raw, <=48h -> 1m, >48h -> 10m
+	resRaw, err := h.opSeries(&module.Call{Ctx: ctx, Params: &api.NodeTelemetrySeriesParams{NodeID: "n1", Since: clk.Now().Unix() - 700}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sr := resRaw.(api.NodeTelemetrySeriesResult); sr.Resolution != "raw" || len(sr.Points) != 3 {
+		t.Fatalf("expected raw 3 points, got %+v", sr)
+	}
+
+	res1m, err := h.opSeries(&module.Call{Ctx: ctx, Params: &api.NodeTelemetrySeriesParams{NodeID: "n1", Since: clk.Now().Unix() - 3600}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sr := res1m.(api.NodeTelemetrySeriesResult); sr.Resolution != "1m" || len(sr.Points) != 1 {
+		t.Fatalf("expected 1m 1 point, got %+v", sr)
+	}
+
+	res10m, err := h.opSeries(&module.Call{Ctx: ctx, Params: &api.NodeTelemetrySeriesParams{NodeID: "n1", Since: clk.Now().Unix() - 72*3600}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sr := res10m.(api.NodeTelemetrySeriesResult); sr.Resolution != "10m" || len(sr.Points) != 1 {
+		t.Fatalf("expected 10m 1 point, got %+v", sr)
+	}
+}
+
+func TestLocalRekeyAndStreamNodeScoping(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1700001000, 0)}
+	store := newMemStore()
+	h := NewHub(10)
+	h.Clock = clk
+	h.Store = store
+	ctx := context.Background()
+
+	h.IngestEnvelope(makeFastEnv(LocalNodeID, 1700001000, 25, 100, 400, 10, 20))
 	h.ReconcileLocal(ctx, LocalNodeID, "hub-uuid")
 
 	if _, ok := h.Latest(LocalNodeID); ok {
-		t.Fatal("stale local ring entry should be migrated")
+		t.Fatal("expected old local key evicted after ReconcileLocal")
 	}
-	if s := h.Series("hub-uuid"); len(s) != 3 {
-		t.Fatalf("expected 3 ring samples after migration + new sample, got %d", len(s))
-	}
-	// opSeries with "local" alias resolves to active hub-uuid.
-	aliasRes, err := h.opSeries(&module.Call{
-		Ctx:    ctx,
-		Params: &api.NodeTelemetrySeriesParams{NodeID: LocalNodeID, Since: t0.Unix()},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if pts := aliasRes.([]api.NodeTelemetrySample); len(pts) != 2 || pts[0].NodeID != "hub-uuid" {
-		t.Fatalf("expected 2 migrated 1m rollups under hub-uuid, got %+v", pts)
-	}
-	// Monthly traffic preserved under hub-uuid without resetting to zero.
-	trRes, err := h.opTraffic(&module.Call{
-		Ctx:    ctx,
-		Params: &api.NodeTelemetryTrafficParams{Month: "2026-05"},
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	tr := trRes.([]api.NodeTrafficMonthly)
-	if len(tr) != 1 || tr[0].NodeID != "hub-uuid" || tr[0].RxBytes != 2500 || tr[0].TxBytes != 1200 {
-		t.Fatalf("unexpected migrated monthly traffic: %+v", tr)
+	snap, ok := h.Latest("hub-uuid")
+	if !ok || snap.NodeID != "hub-uuid" {
+		t.Fatalf("expected rekeyed snapshot under hub-uuid, got %+v ok=%v", snap, ok)
 	}
 
-	// Switch back to Standalone ("local"): history migrates back seamlessly.
-	target = LocalTarget{NodeID: LocalNodeID, Active: true}
-	h.Clock = fixedClock{t: t0.Add(3 * time.Minute)}
-	h.ReconcileLocal(ctx, "hub-uuid", LocalNodeID)
-	trRes2, err := h.opTraffic(&module.Call{
+	// Verify TokenScopes.Nodes filtering in opLatest
+	h.IngestEnvelope(makeFastEnv("spoke-2", 1700001000, 50, 200, 400, 10, 20))
+	res, err := h.opLatest(&module.Call{
 		Ctx:    ctx,
-		Params: &api.NodeTelemetryTrafficParams{Month: "2026-05"},
+		Caller: module.Caller{User: "tok", TokenScopes: &module.TokenScopes{Nodes: []string{"spoke-2"}}},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	tr2 := trRes2.([]api.NodeTrafficMonthly)
-	if len(tr2) != 1 || tr2[0].NodeID != LocalNodeID || tr2[0].RxBytes != 2500 || tr2[0].TxBytes != 1200 {
-		t.Fatalf("unexpected post-disable monthly traffic: %+v", tr2)
+	list := res.([]api.NodeTelemetrySnapshot)
+	if len(list) != 1 || list[0].NodeID != "spoke-2" {
+		t.Fatalf("expected only spoke-2 under scoped token, got %+v", list)
+	}
+}
+
+func TestOfflineAndThresholdAlerts(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1700002000, 0)}
+	h := NewHub(10)
+	h.Clock = clk
+	var topics []string
+	h.Alert = func(_ context.Context, _, topic, _, _ string, _ map[string]any) {
+		topics = append(topics, topic)
+	}
+
+	h.IngestEnvelope(makeFastEnv("n1", 1700002000, 97.5, 100, 400, 0, 0))
+	h.Step(context.Background())
+	if len(topics) != 1 || topics[0] != "node.threshold" {
+		t.Fatalf("expected node.threshold alert, got %v", topics)
+	}
+
+	clk.Set(time.Unix(1700002030, 0))
+	h.Step(context.Background())
+	if len(topics) != 2 || topics[1] != "node.offline" {
+		t.Fatalf("expected node.offline alert, got %v", topics)
 	}
 }

@@ -1,11 +1,14 @@
-// Package telemetry implements the Sentinel real-time host telemetry ring
-// buffer, local host sampling lane, 1-minute SQLite rollups, monthly traffic
-// tracking, threshold/offline alerting, and live SSE broadcast hub.
+// Package telemetry implements the Sentinel real-time host telemetry hub:
+// unified Envelope ingestion, in-memory LiveState + FastRing, streaming
+// 1-minute accumulators, dual-tier SQLite rollups (1m/48h + 10m/30d),
+// automatic batched retention pruning, monthly traffic accounting,
+// offline/threshold alerting, and authorized live streaming.
 package telemetry
 
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -18,34 +21,11 @@ import (
 	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
-// Sample is one whole-host telemetry point ingested from a node.
-type Sample struct {
-	NodeID           string  `json:"node_id"`
-	TimestampUnix    int64   `json:"ts"`
-	CPUPercent       float64 `json:"cpu_percent"`
-	Load1            float64 `json:"load1"`
-	Load5            float64 `json:"load5"`
-	Load15           float64 `json:"load15"`
-	MemUsedBytes     uint64  `json:"mem_used_bytes"`
-	MemTotalBytes    uint64  `json:"mem_total_bytes"`
-	SwapUsedBytes    uint64  `json:"swap_used_bytes"`
-	SwapTotalBytes   uint64  `json:"swap_total_bytes"`
-	DiskUsedBytes    uint64  `json:"disk_used_bytes"`
-	DiskTotalBytes   uint64  `json:"disk_total_bytes"`
-	NetRxBytesPerSec float64 `json:"net_rx_bps"`
-	NetTxBytesPerSec float64 `json:"net_tx_bps"`
-	NetRxTotalBytes  uint64  `json:"net_rx_total_bytes"`
-	NetTxTotalBytes  uint64  `json:"net_tx_total_bytes"`
-	UptimeSec        int64   `json:"uptime_sec"`
-}
-
 // LocalNodeID is the canonical telemetry node_id of the local control-plane
 // host when running in standalone mode (Hub disabled, not enrolled as a spoke).
 const LocalNodeID = "local"
 
-// LocalTarget identifies the active telemetry lane for the local control-plane
-// host. When Active is false (for example, while enrolled as a remote spoke),
-// the local lane pauses and evicts any prior local node identity.
+// LocalTarget identifies the active telemetry lane for the local control-plane host.
 type LocalTarget struct {
 	NodeID string
 	Active bool
@@ -56,86 +36,254 @@ const (
 	defaultSampleInterval = 2 * time.Second
 	offlineAfterSec       = 15
 	alertCooldownSec      = 300
+	retention1mSec        = 48 * 3600
+	retention10mSec       = 30 * 24 * 3600
+	pruneEverySec         = 3600
+	pruneBatchLimit       = 5000
+	rawWindowMaxSec       = 15 * 60
+	rollup1mWindowMaxSec  = 48 * 3600
 )
 
-type ring struct {
-	buf  []Sample
+// Declared field sets for air-kit/go/authz FieldSet authorization.
+var (
+	CoreFields = []string{
+		"node_id", "ts", "online",
+		"cpu_percent", "cpu_user_pct", "cpu_system_pct", "cpu_iowait_pct", "cpu_steal_pct", "cpu_irq_pct",
+		"load1", "load5", "load15",
+		"mem_used_bytes", "mem_total_bytes", "mem_available_bytes", "mem_cached_bytes", "mem_buffers_bytes",
+		"swap_used_bytes", "swap_total_bytes",
+		"disk_used_bytes", "disk_total_bytes", "disk_mount", "disk_inode_used_pct",
+		"net_rx_bps", "net_tx_bps", "net_rx_total_bytes", "net_tx_total_bytes",
+		"uptime_sec", "static",
+	}
+	DetailFields = []string{
+		"mounts", "nics",
+		"disk_read_bps", "disk_write_bps", "disk_read_iops", "disk_write_iops", "disk_io_util_pct",
+		"tcp_conn", "udp_conn", "tcp_established",
+		"fd_used", "fd_max", "process_count", "thread_count",
+		"psi_cpu_some", "psi_mem_some", "psi_io_some", "clock_synced",
+	}
+	AllFields = append(slices.Clone(CoreFields), DetailFields...)
+)
+
+type fastFrame struct {
+	CPUPercent        *float64 `json:"cpu_percent,omitempty"`
+	CPUUserPct        *float64 `json:"cpu_user_pct,omitempty"`
+	CPUSystemPct      *float64 `json:"cpu_system_pct,omitempty"`
+	CPUIOWaitPct      *float64 `json:"cpu_iowait_pct,omitempty"`
+	CPUStealPct       *float64 `json:"cpu_steal_pct,omitempty"`
+	CPUIRQPct         *float64 `json:"cpu_irq_pct,omitempty"`
+	Load1             *float64 `json:"load1,omitempty"`
+	Load5             *float64 `json:"load5,omitempty"`
+	Load15            *float64 `json:"load15,omitempty"`
+	MemUsedBytes      *uint64  `json:"mem_used_bytes,omitempty"`
+	MemTotalBytes     *uint64  `json:"mem_total_bytes,omitempty"`
+	MemAvailableBytes *uint64  `json:"mem_available_bytes,omitempty"`
+	MemCachedBytes    *uint64  `json:"mem_cached_bytes,omitempty"`
+	MemBuffersBytes   *uint64  `json:"mem_buffers_bytes,omitempty"`
+	SwapUsedBytes     *uint64  `json:"swap_used_bytes,omitempty"`
+	SwapTotalBytes    *uint64  `json:"swap_total_bytes,omitempty"`
+	NetRxBytesPerSec  *float64 `json:"net_rx_bps,omitempty"`
+	NetTxBytesPerSec  *float64 `json:"net_tx_bps,omitempty"`
+	NetRxTotalBytes   *uint64  `json:"net_rx_total_bytes,omitempty"`
+	NetTxTotalBytes   *uint64  `json:"net_tx_total_bytes,omitempty"`
+	UptimeSec         *int64   `json:"uptime_sec,omitempty"`
+}
+
+type slowFrame struct {
+	DiskUsedBytes    *uint64                  `json:"disk_used_bytes,omitempty"`
+	DiskTotalBytes   *uint64                  `json:"disk_total_bytes,omitempty"`
+	DiskMount        string                   `json:"disk_mount,omitempty"`
+	DiskInodeUsedPct *float64                 `json:"disk_inode_used_pct,omitempty"`
+	Mounts           []api.NodeTelemetryMount `json:"mounts,omitempty"`
+	DiskReadBps      *float64                 `json:"disk_read_bps,omitempty"`
+	DiskWriteBps     *float64                 `json:"disk_write_bps,omitempty"`
+	DiskReadIOPS     *float64                 `json:"disk_read_iops,omitempty"`
+	DiskWriteIOPS    *float64                 `json:"disk_write_iops,omitempty"`
+	DiskIOUtilPct    *float64                 `json:"disk_io_util_pct,omitempty"`
+	NICs             []api.NodeTelemetryNIC   `json:"nics,omitempty"`
+	TCPConn          *uint64                  `json:"tcp_conn,omitempty"`
+	UDPConn          *uint64                  `json:"udp_conn,omitempty"`
+	TCPEstablished   *uint64                  `json:"tcp_established,omitempty"`
+	FDUsed           *uint64                  `json:"fd_used,omitempty"`
+	FDMax            *uint64                  `json:"fd_max,omitempty"`
+	ProcessCount     *uint64                  `json:"process_count,omitempty"`
+	ThreadCount      *uint64                  `json:"thread_count,omitempty"`
+	PSICPUSome       *float64                 `json:"psi_cpu_some,omitempty"`
+	PSIMemSome       *float64                 `json:"psi_mem_some,omitempty"`
+	PSIIOSome        *float64                 `json:"psi_io_some,omitempty"`
+	ClockSynced      *bool                    `json:"clock_synced,omitempty"`
+}
+
+type seriesRing struct {
+	buf  []api.TelemetrySeriesPoint
 	head int
 	full bool
 }
 
-func newRing(cap int) *ring {
-	return &ring{buf: make([]Sample, cap)}
+func newSeriesRing(cap int) *seriesRing {
+	return &seriesRing{buf: make([]api.TelemetrySeriesPoint, cap)}
 }
 
-func (r *ring) push(s Sample) {
-	r.buf[r.head] = s
+func (r *seriesRing) push(p api.TelemetrySeriesPoint) {
+	r.buf[r.head] = p
 	r.head = (r.head + 1) % len(r.buf)
 	if r.head == 0 {
 		r.full = true
 	}
 }
 
-func (r *ring) latest() (Sample, bool) {
-	if !r.full && r.head == 0 {
-		return Sample{}, false
-	}
-	idx := r.head - 1
-	if idx < 0 {
-		idx = len(r.buf) - 1
-	}
-	return r.buf[idx], true
-}
-
-func (r *ring) all() []Sample {
+func (r *seriesRing) all() []api.TelemetrySeriesPoint {
 	if !r.full {
-		out := make([]Sample, r.head)
+		out := make([]api.TelemetrySeriesPoint, r.head)
 		copy(out, r.buf[:r.head])
 		return out
 	}
-	out := make([]Sample, len(r.buf))
+	out := make([]api.TelemetrySeriesPoint, len(r.buf))
 	n := copy(out, r.buf[r.head:])
 	copy(out[n:], r.buf[:r.head])
 	return out
 }
 
-type nodeAlertState struct {
+type nodeState struct {
+	nodeID         string
+	ring           *seriesRing
+	static         *api.NodeTelemetryStatic
+	fast           *fastFrame
+	slow           *slowFrame
 	lastSeen       int64
 	offlineAlerted bool
 	lastThreshAt   int64
-	lastBucket     int64
+	curAcc         *minuteAccumulator
+	readyRollups   []port.TelemetryRollupRow
+	last10mBucket  int64
+	lastRxTot      *uint64
+	lastTxTot      *uint64
+	trafficDirty   bool
 }
 
-// Hub stores recent telemetry points per node in memory, runs the first-class
-// local host telemetry lane, persists 1m rollups and monthly traffic, fires
-// offline/threshold alerts, and notifies live subscribers.
+func (ns *nodeState) snapshot(nowUnix int64) api.NodeTelemetrySnapshot {
+	online := ns.lastSeen > 0 && (nowUnix == 0 || nowUnix-ns.lastSeen <= offlineAfterSec)
+	snap := api.NodeTelemetrySnapshot{
+		NodeID:        ns.nodeID,
+		TimestampUnix: ns.lastSeen,
+		Online:        online,
+		Static:        ns.static,
+	}
+	if ns.fast != nil {
+		f := ns.fast
+		snap.CPUPercent = f.CPUPercent
+		snap.CPUUserPct = f.CPUUserPct
+		snap.CPUSystemPct = f.CPUSystemPct
+		snap.CPUIOWaitPct = f.CPUIOWaitPct
+		snap.CPUStealPct = f.CPUStealPct
+		snap.CPUIRQPct = f.CPUIRQPct
+		snap.Load1 = f.Load1
+		snap.Load5 = f.Load5
+		snap.Load15 = f.Load15
+		snap.MemUsedBytes = f.MemUsedBytes
+		snap.MemTotalBytes = f.MemTotalBytes
+		snap.MemAvailableBytes = f.MemAvailableBytes
+		snap.MemCachedBytes = f.MemCachedBytes
+		snap.MemBuffersBytes = f.MemBuffersBytes
+		snap.SwapUsedBytes = f.SwapUsedBytes
+		snap.SwapTotalBytes = f.SwapTotalBytes
+		snap.NetRxBytesPerSec = f.NetRxBytesPerSec
+		snap.NetTxBytesPerSec = f.NetTxBytesPerSec
+		snap.NetRxTotalBytes = f.NetRxTotalBytes
+		snap.NetTxTotalBytes = f.NetTxTotalBytes
+		snap.UptimeSec = f.UptimeSec
+	}
+	if ns.slow != nil {
+		s := ns.slow
+		snap.DiskUsedBytes = s.DiskUsedBytes
+		snap.DiskTotalBytes = s.DiskTotalBytes
+		snap.DiskMount = s.DiskMount
+		snap.DiskInodeUsedPct = s.DiskInodeUsedPct
+		snap.Mounts = s.Mounts
+		snap.NICs = s.NICs
+		snap.DiskReadBps = s.DiskReadBps
+		snap.DiskWriteBps = s.DiskWriteBps
+		snap.DiskReadIOPS = s.DiskReadIOPS
+		snap.DiskWriteIOPS = s.DiskWriteIOPS
+		snap.DiskIOUtilPct = s.DiskIOUtilPct
+		snap.TCPConn = s.TCPConn
+		snap.UDPConn = s.UDPConn
+		snap.TCPEstablished = s.TCPEstablished
+		snap.FDUsed = s.FDUsed
+		snap.FDMax = s.FDMax
+		snap.ProcessCount = s.ProcessCount
+		snap.ThreadCount = s.ThreadCount
+		snap.PSICPUSome = s.PSICPUSome
+		snap.PSIMemSome = s.PSIMemSome
+		snap.PSIIOSome = s.PSIIOSome
+		snap.ClockSynced = s.ClockSynced
+	}
+	return snap
+}
+
+func (ns *nodeState) fastToSeriesPoint(ts int64, f *fastFrame) api.TelemetrySeriesPoint {
+	p := api.TelemetrySeriesPoint{
+		TimestampUnix: ts,
+		SampleCount:   1,
+		CPUAvg:        f.CPUPercent,
+		CPUMax:        f.CPUPercent,
+		CPUIOWaitAvg:  f.CPUIOWaitPct,
+		CPUStealAvg:   f.CPUStealPct,
+		Load1Avg:      f.Load1,
+		Load1Max:      f.Load1,
+		MemUsedAvg:    f.MemUsedBytes,
+		MemUsedMax:    f.MemUsedBytes,
+		MemTotal:      f.MemTotalBytes,
+		SwapUsedMax:   f.SwapUsedBytes,
+		SwapTotal:     f.SwapTotalBytes,
+		NetRxBpsAvg:   f.NetRxBytesPerSec,
+		NetRxBpsMax:   f.NetRxBytesPerSec,
+		NetTxBpsAvg:   f.NetTxBytesPerSec,
+		NetTxBpsMax:   f.NetTxBytesPerSec,
+	}
+	if ns.slow != nil {
+		p.DiskUsedMax = ns.slow.DiskUsedBytes
+		p.DiskTotal = ns.slow.DiskTotalBytes
+		p.DiskIOUtilAvg = ns.slow.DiskIOUtilPct
+		p.DiskReadBpsAvg = ns.slow.DiskReadBps
+		p.DiskWriteBpsAvg = ns.slow.DiskWriteBps
+		p.TCPEstabMax = ns.slow.TCPEstablished
+		p.PSICPUAvg = ns.slow.PSICPUSome
+		p.PSIIOAvg = ns.slow.PSIIOSome
+	}
+	return p
+}
+
+// Hub aggregates Sentinel frames per node in memory, runs the local Sentinel
+// lane, persists dual-tier SQLite rollups and monthly traffic, fires alerts,
+// and serves authorized RPC and live SSE queries.
 type Hub struct {
 	capacity       int
 	Clock          clock.Clock
 	Store          port.UnitOfWork[port.TelemetryRepo]
 	Alert          func(ctx context.Context, nodeID, topic, severity, key string, args map[string]any)
-	LocalSample    func(ctx context.Context) ([]byte, error)
+	RunLocal       func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error
 	LocalIdentity  func(ctx context.Context) (LocalTarget, error)
 	SampleInterval time.Duration
 
 	localMu     sync.Mutex
 	mu          sync.RWMutex
 	localNodeID string
-	nodes       map[string]*ring
-	states      map[string]*nodeAlertState
-	subs        map[chan Sample]struct{}
+	nodes       map[string]*nodeState
+	subs        map[chan api.NodeTelemetrySnapshot]struct{}
+	lastPruneAt int64
 }
 
-// NewHub creates a TelemetryHub with the given per-node ring capacity (default 450).
+// NewHub creates a Sentinel Hub with the given per-node ring capacity (default 450).
 func NewHub(capacity int) *Hub {
 	if capacity <= 0 {
 		capacity = defaultRingCapacity
 	}
 	return &Hub{
 		capacity: capacity,
-		nodes:    map[string]*ring{},
-		states:   map[string]*nodeAlertState{},
-		subs:     map[chan Sample]struct{}{},
+		nodes:    map[string]*nodeState{},
+		subs:     map[chan api.NodeTelemetrySnapshot]struct{}{},
 	}
 }
 
@@ -144,10 +292,12 @@ func (h *Hub) Name() string { return "telemetry" }
 func (h *Hub) Ops() []module.OpDef {
 	kind := module.Kind(module.Node)
 	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	authFields := schema.ActionMeta{Mode: schema.ModeAuthorized, DeclaredFields: slices.Clone(AllFields)}
 	return []module.OpDef{
-		{Op: api.OpNodeTelemetryLatest, Meta: auth, Effect: module.Read, Resource: kind, Handler: h.opLatest},
+		{Op: api.OpNodeTelemetryLatest, Meta: authFields, Effect: module.Read, Resource: kind, Handler: h.opLatest},
 		{Op: api.OpNodeTelemetrySeries, Meta: auth, Effect: module.Read, Resource: kind, Handler: h.opSeries},
 		{Op: api.OpNodeTelemetryTraffic, Meta: auth, Effect: module.Read, Resource: kind, Handler: h.opTraffic},
+		{Op: api.OpNodeTelemetryStream, Meta: authFields, Effect: module.Read, Resource: kind, Handler: h.opStream},
 	}
 }
 
@@ -158,57 +308,116 @@ func (h *Hub) nowTime() time.Time {
 	return time.Unix(0, 0)
 }
 
-// Ingest decodes a raw JSON telemetry frame from nodeID and records it.
-// Matches node.TelemetrySink.
-func (h *Hub) Ingest(_ context.Context, nodeID string, raw []byte) {
-	var s Sample
-	if err := json.Unmarshal(raw, &s); err != nil {
-		return
+func (h *Hub) getOrCreateLocked(nodeID string) *nodeState {
+	ns, ok := h.nodes[nodeID]
+	if !ok {
+		ns = &nodeState{
+			nodeID: nodeID,
+			ring:   newSeriesRing(h.capacity),
+		}
+		h.nodes[nodeID] = ns
 	}
-	s.NodeID = nodeID
-	if s.TimestampUnix == 0 && h.Clock != nil {
-		s.TimestampUnix = h.Clock.Now().Unix()
-	}
-	h.Record(s)
+	return ns
 }
 
-// Record stores s in nodeID's ring buffer and broadcasts to non-blocking subscribers.
-func (h *Hub) Record(s Sample) {
+// Ingest decodes one raw JSON SentinelEnvelope from nodeID and updates state.
+// Matches node.TelemetrySink.
+func (h *Hub) Ingest(_ context.Context, nodeID string, raw []byte) {
+	if nodeID == "" || len(raw) == 0 {
+		return
+	}
+	var env api.SentinelEnvelope
+	if err := json.Unmarshal(raw, &env); err != nil || env.Kind == "" {
+		return
+	}
+	env.NodeID = nodeID
+	if env.TS == 0 {
+		env.TS = h.nowTime().Unix()
+	}
+	h.IngestEnvelope(env)
+}
+
+// IngestEnvelope applies one typed SentinelEnvelope to node state and broadcasts
+// updated live snapshots.
+func (h *Hub) IngestEnvelope(env api.SentinelEnvelope) {
+	if env.NodeID == "" || env.Kind == "" {
+		return
+	}
+	ts := env.TS
+	if ts == 0 {
+		ts = h.nowTime().Unix()
+	}
+	bucket := (ts / 60) * 60
+
 	h.mu.Lock()
-	r, ok := h.nodes[s.NodeID]
-	if !ok {
-		r = newRing(h.capacity)
-		h.nodes[s.NodeID] = r
+	ns := h.getOrCreateLocked(env.NodeID)
+	ns.lastSeen = ts
+	ns.offlineAlerted = false
+
+	ensureBucket := func() {
+		if ns.curAcc == nil {
+			ns.curAcc = newMinuteAccumulator(bucket)
+		} else if bucket > ns.curAcc.bucketTS {
+			ns.readyRollups = append(ns.readyRollups, ns.curAcc.toRow(env.NodeID))
+			ns.curAcc = newMinuteAccumulator(bucket)
+		}
 	}
-	r.push(s)
-	st, ok := h.states[s.NodeID]
-	if !ok {
-		st = &nodeAlertState{}
-		h.states[s.NodeID] = st
+
+	broadcast := false
+	switch env.Kind {
+	case "static":
+		var st api.NodeTelemetryStatic
+		if err := json.Unmarshal(env.Data, &st); err == nil {
+			ns.static = &st
+			broadcast = true
+		}
+	case "fast":
+		var f fastFrame
+		if err := json.Unmarshal(env.Data, &f); err == nil {
+			ns.fast = &f
+			ns.ring.push(ns.fastToSeriesPoint(ts, &f))
+			ensureBucket()
+			if ns.curAcc.bucketTS == bucket {
+				ns.curAcc.addFast(&f)
+			}
+			if f.NetRxTotalBytes != nil && f.NetTxTotalBytes != nil {
+				ns.lastRxTot = f.NetRxTotalBytes
+				ns.lastTxTot = f.NetTxTotalBytes
+				ns.trafficDirty = true
+			}
+			broadcast = true
+		}
+	case "slow":
+		var s slowFrame
+		if err := json.Unmarshal(env.Data, &s); err == nil {
+			ns.slow = &s
+			ensureBucket()
+			if ns.curAcc.bucketTS == bucket {
+				ns.curAcc.addSlow(&s)
+			}
+			broadcast = true
+		}
 	}
-	ts := s.TimestampUnix
-	if ts == 0 && h.Clock != nil {
-		ts = h.Clock.Now().Unix()
-	}
-	st.lastSeen = ts
-	st.offlineAlerted = false
-	for ch := range h.subs {
-		select {
-		case ch <- s:
-		default:
+
+	if broadcast {
+		snap := ns.snapshot(ts)
+		for ch := range h.subs {
+			select {
+			case ch <- snap:
+			default:
+			}
 		}
 	}
 	h.mu.Unlock()
 }
 
-// Forget evicts nodeID from the in-memory ring buffer and alert state.
+// Forget evicts nodeID from in-memory telemetry state.
 func (h *Hub) Forget(nodeID string) {
 	if nodeID == "" {
 		return
 	}
 	h.mu.Lock()
 	delete(h.nodes, nodeID)
-	delete(h.states, nodeID)
 	if h.localNodeID == nodeID {
 		h.localNodeID = ""
 	}
@@ -219,24 +428,33 @@ func (h *Hub) rekeyMemoryLocked(fromID, toID string) {
 	if fromID == "" || toID == "" || fromID == toID {
 		return
 	}
-	if oldRing, ok := h.nodes[fromID]; ok {
-		dstRing, dstOK := h.nodes[toID]
-		if !dstOK {
-			dstRing = newRing(h.capacity)
-			h.nodes[toID] = dstRing
-		}
-		for _, s := range oldRing.all() {
-			s.NodeID = toID
-			dstRing.push(s)
-		}
-		delete(h.nodes, fromID)
+	oldNS, ok := h.nodes[fromID]
+	if !ok {
+		return
 	}
-	if oldSt, ok := h.states[fromID]; ok {
-		if _, dstOK := h.states[toID]; !dstOK {
-			h.states[toID] = oldSt
+	dstNS, dstOK := h.nodes[toID]
+	if !dstOK {
+		oldNS.nodeID = toID
+		h.nodes[toID] = oldNS
+	} else {
+		for _, p := range oldNS.ring.all() {
+			dstNS.ring.push(p)
 		}
-		delete(h.states, fromID)
+		if dstNS.static == nil {
+			dstNS.static = oldNS.static
+		}
+		if dstNS.fast == nil {
+			dstNS.fast = oldNS.fast
+		}
+		if dstNS.slow == nil {
+			dstNS.slow = oldNS.slow
+		}
+		for _, r := range oldNS.readyRollups {
+			r.NodeID = toID
+			dstNS.readyRollups = append(dstNS.readyRollups, r)
+		}
 	}
+	delete(h.nodes, fromID)
 }
 
 func (h *Hub) rekeyStore(ctx context.Context, fromID, toID string) {
@@ -257,7 +475,6 @@ func (h *Hub) reconcileLocalIdentity(ctx context.Context, nextID string) {
 			h.rekeyMemoryLocked(h.localNodeID, nextID)
 		} else {
 			delete(h.nodes, h.localNodeID)
-			delete(h.states, h.localNodeID)
 		}
 	}
 	h.localNodeID = nextID
@@ -268,7 +485,7 @@ func (h *Hub) reconcileLocalIdentity(ctx context.Context, nextID string) {
 }
 
 // ReconcileLocal migrates persisted and in-memory local telemetry from fromID
-// to toID on standalone <-> hub mode transitions, then samples once if active.
+// to toID on standalone <-> hub mode transitions.
 func (h *Hub) ReconcileLocal(ctx context.Context, fromID, toID string) {
 	h.localMu.Lock()
 	if fromID != "" && toID != "" && fromID != toID {
@@ -281,145 +498,142 @@ func (h *Hub) ReconcileLocal(ctx context.Context, fromID, toID string) {
 		h.rekeyStore(ctx, fromID, toID)
 	}
 	h.localMu.Unlock()
-	_ = h.SampleLocalOnce(ctx)
 }
 
-// SampleLocalOnce resolves the local host telemetry target, migrates or evicts
-// any prior local identity on mode transitions, and samples one frame when active.
-// Exposed for deterministic tests and immediate mode-switch reconciliation.
-func (h *Hub) SampleLocalOnce(ctx context.Context) bool {
+// resolveLocalTarget resolves the active local node_id and reconciles identity changes.
+func (h *Hub) resolveLocalTarget(ctx context.Context) string {
 	h.localMu.Lock()
 	defer h.localMu.Unlock()
-	if h.LocalSample == nil {
-		return false
-	}
 	target := LocalTarget{NodeID: LocalNodeID, Active: true}
 	if h.LocalIdentity != nil {
-		var err error
-		target, err = h.LocalIdentity(ctx)
+		t, err := h.LocalIdentity(ctx)
 		if err != nil {
-			return false
+			return ""
 		}
+		target = t
 	}
 	nextID := ""
 	if target.Active {
 		nextID = target.NodeID
 	}
 	h.reconcileLocalIdentity(ctx, nextID)
-	if nextID == "" {
-		return false
-	}
-	raw, err := h.LocalSample(ctx)
-	if err != nil || len(raw) == 0 {
-		return false
-	}
-	h.Ingest(ctx, nextID, raw)
-	return true
+	return nextID
 }
 
-// Run ticks every 5s to evaluate offline/threshold alerts and persist 1m rollups
-// and monthly traffic totals, and drives the local host sampling lane when
-// LocalSample is configured.
+// Run ticks every 5s to evaluate alerts, persist dual-tier rollups and monthly
+// traffic, prune expired buckets, and drives the local Sentinel agent lane.
 func (h *Hub) Run(ctx context.Context) {
 	stepTicker := time.NewTicker(5 * time.Second)
 	defer stepTicker.Stop()
 
-	var sampleC <-chan time.Time
-	if h.LocalSample != nil {
-		h.SampleLocalOnce(ctx)
+	if h.RunLocal != nil {
 		interval := h.SampleInterval
 		if interval <= 0 {
 			interval = defaultSampleInterval
 		}
-		sampleTicker := time.NewTicker(interval)
-		defer sampleTicker.Stop()
-		sampleC = sampleTicker.C
+		go func() {
+			_ = h.RunLocal(ctx, interval, func(raw []byte) error {
+				nodeID := h.resolveLocalTarget(ctx)
+				if nodeID == "" {
+					return nil
+				}
+				h.Ingest(ctx, nodeID, raw)
+				return nil
+			})
+		}()
 	}
 
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case <-sampleC:
-			h.SampleLocalOnce(ctx)
 		case <-stepTicker.C:
 			h.Step(ctx)
 		}
 	}
 }
 
-// Step performs one evaluation/persistence pass (exposed for deterministic tests).
+// Step performs one evaluation, rollup persistence, 10m aggregation, and
+// hourly retention pruning pass (exposed for deterministic tests).
 func (h *Hub) Step(ctx context.Context) {
 	nowT := h.nowTime()
 	now := nowT.Unix()
 	month := nowT.UTC().Format("2006-01")
-	bucket := (now / 60) * 60
+	curBucket1m := (now / 60) * 60
+	curBucket10m := (now / 600) * 600
 
 	type pendingAlert struct {
 		nodeID, topic, severity, key string
 		args                         map[string]any
 	}
-	type pendingFlush struct {
-		rollup port.Telemetry1mRow
-		rxTot  uint64
-		txTot  uint64
+	type pendingTraffic struct {
+		nodeID       string
+		rxTot, txTot uint64
 	}
+	type pending10m struct {
+		nodeID    string
+		bucket10m int64
+	}
+
 	var alerts []pendingAlert
-	var flushes []pendingFlush
+	var rollups []port.TelemetryRollupRow
+	var traffics []pendingTraffic
+	var aggs10m []pending10m
+	var doPrune bool
 
 	h.mu.Lock()
-	for id, r := range h.nodes {
-		s, ok := r.latest()
-		if !ok {
-			continue
-		}
-		st := h.states[id]
-		if st == nil {
-			st = &nodeAlertState{lastSeen: s.TimestampUnix}
-			h.states[id] = st
-		}
-		if now > 0 && st.lastSeen > 0 && now-st.lastSeen > offlineAfterSec && !st.offlineAlerted {
-			st.offlineAlerted = true
+	for id, ns := range h.nodes {
+		if now > 0 && ns.lastSeen > 0 && now-ns.lastSeen > offlineAfterSec && !ns.offlineAlerted {
+			ns.offlineAlerted = true
 			alerts = append(alerts, pendingAlert{
 				nodeID: id, topic: "node.offline", severity: "critical",
 				key: "notify.node.offline", args: map[string]any{"node": id},
 			})
 		}
-		if now == 0 || now-st.lastThreshAt >= alertCooldownSec {
+		if now == 0 || now-ns.lastThreshAt >= alertCooldownSec {
+			snap := ns.snapshot(now)
 			var metric string
 			var val float64
-			if s.CPUPercent >= 95 {
-				metric, val = "cpu", s.CPUPercent
-			} else if s.MemTotalBytes > 0 && float64(s.MemUsedBytes)/float64(s.MemTotalBytes)*100 >= 95 {
-				metric, val = "memory", float64(s.MemUsedBytes)/float64(s.MemTotalBytes)*100
-			} else if s.DiskTotalBytes > 0 && float64(s.DiskUsedBytes)/float64(s.DiskTotalBytes)*100 >= 95 {
-				metric, val = "disk", float64(s.DiskUsedBytes)/float64(s.DiskTotalBytes)*100
+			if snap.CPUPercent != nil && *snap.CPUPercent >= 95 {
+				metric, val = "cpu", *snap.CPUPercent
+			} else if snap.MemTotalBytes != nil && *snap.MemTotalBytes > 0 && snap.MemUsedBytes != nil && float64(*snap.MemUsedBytes)/float64(*snap.MemTotalBytes)*100 >= 95 {
+				metric, val = "memory", float64(*snap.MemUsedBytes)/float64(*snap.MemTotalBytes)*100
+			} else if snap.DiskTotalBytes != nil && *snap.DiskTotalBytes > 0 && snap.DiskUsedBytes != nil && float64(*snap.DiskUsedBytes)/float64(*snap.DiskTotalBytes)*100 >= 95 {
+				metric, val = "disk", float64(*snap.DiskUsedBytes)/float64(*snap.DiskTotalBytes)*100
 			}
 			if metric != "" {
-				st.lastThreshAt = now
+				ns.lastThreshAt = now
 				alerts = append(alerts, pendingAlert{
 					nodeID: id, topic: "node.threshold", severity: "warning",
 					key: "notify.node.threshold", args: map[string]any{"node": id, "metric": metric, "value": int(val)},
 				})
 			}
 		}
-		if h.Store != nil && bucket > 0 && st.lastBucket != bucket {
-			st.lastBucket = bucket
-			flushes = append(flushes, pendingFlush{
-				rollup: port.Telemetry1mRow{
-					NodeID:   id,
-					BucketTS: bucket,
-					CPUAvg:   s.CPUPercent,
-					MemUsed:  s.MemUsedBytes,
-					MemTotal: s.MemTotalBytes,
-					DiskUsed: s.DiskUsedBytes,
-					NetRxBps: s.NetRxBytesPerSec,
-					NetTxBps: s.NetTxBytesPerSec,
-				},
-				rxTot: s.NetRxTotalBytes,
-				txTot: s.NetTxTotalBytes,
-			})
+
+		// Flush completed 1m buckets (either rolled over on Ingest or older than curBucket1m).
+		if ns.curAcc != nil && curBucket1m > ns.curAcc.bucketTS {
+			ns.readyRollups = append(ns.readyRollups, ns.curAcc.toRow(id))
+			ns.curAcc = nil
 		}
+		if len(ns.readyRollups) > 0 {
+			rollups = append(rollups, ns.readyRollups...)
+			ns.readyRollups = nil
+		}
+		if ns.trafficDirty && ns.lastRxTot != nil && ns.lastTxTot != nil {
+			traffics = append(traffics, pendingTraffic{nodeID: id, rxTot: *ns.lastRxTot, txTot: *ns.lastTxTot})
+			ns.trafficDirty = false
+		}
+		if curBucket10m > 0 && ns.last10mBucket != curBucket10m {
+			prev10m := curBucket10m - 600
+			if ns.last10mBucket > 0 && prev10m >= 0 {
+				aggs10m = append(aggs10m, pending10m{nodeID: id, bucket10m: prev10m})
+			}
+			ns.last10mBucket = curBucket10m
+		}
+	}
+	if now > 0 && (h.lastPruneAt == 0 || now-h.lastPruneAt >= pruneEverySec) {
+		h.lastPruneAt = now
+		doPrune = true
 	}
 	h.mu.Unlock()
 
@@ -428,13 +642,36 @@ func (h *Hub) Step(ctx context.Context) {
 			h.Alert(ctx, a.nodeID, a.topic, a.severity, a.key, a.args)
 		}
 	}
-	if h.Store != nil && len(flushes) > 0 {
+	if h.Store != nil && (len(rollups) > 0 || len(traffics) > 0 || len(aggs10m) > 0 || doPrune) {
 		_ = h.Store.Write(ctx, func(r port.TelemetryRepo) error {
-			for _, f := range flushes {
-				if err := r.UpsertTelemetry1m(f.rollup); err != nil {
+			for _, row := range rollups {
+				if err := r.UpsertRollup1m(row); err != nil {
 					return err
 				}
-				if err := r.RecordTrafficSample(f.rollup.NodeID, month, f.rxTot, f.txTot, now); err != nil {
+			}
+			for _, tr := range traffics {
+				if err := r.RecordTrafficSample(tr.nodeID, month, tr.rxTot, tr.txTot, now); err != nil {
+					return err
+				}
+			}
+			for _, a := range aggs10m {
+				row, ok, err := r.Aggregate1mTo10m(a.nodeID, a.bucket10m)
+				if err != nil {
+					return err
+				}
+				if ok {
+					if err := r.UpsertRollup10m(row); err != nil {
+						return err
+					}
+				}
+			}
+			if doPrune && now > retention1mSec {
+				if _, err := r.PruneRollup1m(now-retention1mSec, pruneBatchLimit); err != nil {
+					return err
+				}
+			}
+			if doPrune && now > retention10mSec {
+				if _, err := r.PruneRollup10m(now-retention10mSec, pruneBatchLimit); err != nil {
 					return err
 				}
 			}
@@ -443,44 +680,44 @@ func (h *Hub) Step(ctx context.Context) {
 	}
 }
 
-// Latest returns the most recent Sample for nodeID.
-func (h *Hub) Latest(nodeID string) (Sample, bool) {
+// Latest returns the most recent merged snapshot for nodeID.
+func (h *Hub) Latest(nodeID string) (api.NodeTelemetrySnapshot, bool) {
+	now := h.nowTime().Unix()
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	r, ok := h.nodes[nodeID]
+	ns, ok := h.nodes[nodeID]
 	if !ok {
-		return Sample{}, false
+		return api.NodeTelemetrySnapshot{}, false
 	}
-	return r.latest()
+	return ns.snapshot(now), true
 }
 
-// Series returns the ordered history of recent samples for nodeID.
-func (h *Hub) Series(nodeID string) []Sample {
+// AllLatest returns the latest merged snapshot for every reporting node.
+func (h *Hub) AllLatest() map[string]api.NodeTelemetrySnapshot {
+	now := h.nowTime().Unix()
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	r, ok := h.nodes[nodeID]
-	if !ok {
-		return nil
-	}
-	return r.all()
-}
-
-// AllLatest returns the latest sample for every node that has reported.
-func (h *Hub) AllLatest() map[string]Sample {
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	out := make(map[string]Sample, len(h.nodes))
-	for id, r := range h.nodes {
-		if s, ok := r.latest(); ok {
-			out[id] = s
-		}
+	out := make(map[string]api.NodeTelemetrySnapshot, len(h.nodes))
+	for id, ns := range h.nodes {
+		out[id] = ns.snapshot(now)
 	}
 	return out
 }
 
-// Subscribe returns a buffered channel receiving live samples and an unsubscribe func.
-func (h *Hub) Subscribe() (<-chan Sample, func()) {
-	ch := make(chan Sample, 64)
+// Series returns the in-memory raw FastRing points for nodeID.
+func (h *Hub) Series(nodeID string) []api.TelemetrySeriesPoint {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	ns, ok := h.nodes[nodeID]
+	if !ok {
+		return nil
+	}
+	return ns.ring.all()
+}
+
+// Subscribe returns a buffered channel receiving live NodeTelemetrySnapshot updates.
+func (h *Hub) Subscribe() (<-chan api.NodeTelemetrySnapshot, func()) {
+	ch := make(chan api.NodeTelemetrySnapshot, 64)
 	h.mu.Lock()
 	h.subs[ch] = struct{}{}
 	h.mu.Unlock()
@@ -491,38 +728,66 @@ func (h *Hub) Subscribe() (<-chan Sample, func()) {
 	}
 }
 
-func toAPISample(s Sample) api.NodeTelemetrySample {
-	return api.NodeTelemetrySample{
-		NodeID:           s.NodeID,
-		TimestampUnix:    s.TimestampUnix,
-		CPUPercent:       s.CPUPercent,
-		Load1:            s.Load1,
-		Load5:            s.Load5,
-		Load15:           s.Load15,
-		MemUsedBytes:     s.MemUsedBytes,
-		MemTotalBytes:    s.MemTotalBytes,
-		SwapUsedBytes:    s.SwapUsedBytes,
-		SwapTotalBytes:   s.SwapTotalBytes,
-		DiskUsedBytes:    s.DiskUsedBytes,
-		DiskTotalBytes:   s.DiskTotalBytes,
-		NetRxBytesPerSec: s.NetRxBytesPerSec,
-		NetTxBytesPerSec: s.NetTxBytesPerSec,
-		NetRxTotalBytes:  s.NetRxTotalBytes,
-		NetTxTotalBytes:  s.NetTxTotalBytes,
-		UptimeSec:        s.UptimeSec,
+func rollupRowToPoint(r port.TelemetryRollupRow) api.TelemetrySeriesPoint {
+	return api.TelemetrySeriesPoint{
+		TimestampUnix:   r.BucketTS,
+		SampleCount:     r.SampleCount,
+		CPUAvg:          r.CPUAvg,
+		CPUMax:          r.CPUMax,
+		CPUIOWaitAvg:    r.CPUIOWaitAvg,
+		CPUStealAvg:     r.CPUStealAvg,
+		Load1Avg:        r.Load1Avg,
+		Load1Max:        r.Load1Max,
+		MemUsedAvg:      r.MemUsedAvg,
+		MemUsedMax:      r.MemUsedMax,
+		MemTotal:        r.MemTotal,
+		SwapUsedMax:     r.SwapUsedMax,
+		SwapTotal:       r.SwapTotal,
+		DiskUsedMax:     r.DiskUsedMax,
+		DiskTotal:       r.DiskTotal,
+		DiskIOUtilAvg:   r.DiskIOUtilAvg,
+		DiskReadBpsAvg:  r.DiskReadBpsAvg,
+		DiskWriteBpsAvg: r.DiskWriteBpsAvg,
+		NetRxBpsAvg:     r.NetRxBpsAvg,
+		NetRxBpsMax:     r.NetRxBpsMax,
+		NetTxBpsAvg:     r.NetTxBpsAvg,
+		NetTxBpsMax:     r.NetTxBpsMax,
+		TCPEstabMax:     r.TCPEstabMax,
+		PSICPUAvg:       r.PSICPUAvg,
+		PSIIOAvg:        r.PSIIOAvg,
 	}
 }
 
-func (h *Hub) opLatest(_ *module.Call) (any, error) {
+func nodeVisible(c *module.Call, nodeID string) bool {
+	if c == nil || c.Caller.TokenScopes == nil || len(c.Caller.TokenScopes.Nodes) == 0 {
+		return true
+	}
+	return slices.Contains(c.Caller.TokenScopes.Nodes, nodeID)
+}
+
+func (h *Hub) resolveQueryNodeID(nodeID string) string {
+	if nodeID == LocalNodeID {
+		h.mu.RLock()
+		if h.localNodeID != "" {
+			nodeID = h.localNodeID
+		}
+		h.mu.RUnlock()
+	}
+	return nodeID
+}
+
+func (h *Hub) opLatest(c *module.Call) (any, error) {
 	latest := h.AllLatest()
 	ids := make([]string, 0, len(latest))
 	for id := range latest {
-		ids = append(ids, id)
+		if nodeVisible(c, id) {
+			ids = append(ids, id)
+		}
 	}
 	sort.Strings(ids)
-	out := make([]api.NodeTelemetrySample, 0, len(ids))
+	out := make([]api.NodeTelemetrySnapshot, 0, len(ids))
 	for _, id := range ids {
-		out = append(out, toAPISample(latest[id]))
+		out = append(out, latest[id])
 	}
 	return out, nil
 }
@@ -532,49 +797,47 @@ func (h *Hub) opSeries(c *module.Call) (any, error) {
 	if p.NodeID == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.node.id_required", nil, "node_id required")
 	}
-	nodeID := p.NodeID
-	if nodeID == LocalNodeID {
-		h.mu.RLock()
-		if h.localNodeID != "" {
-			nodeID = h.localNodeID
-		}
-		h.mu.RUnlock()
+	nodeID := h.resolveQueryNodeID(p.NodeID)
+	now := h.nowTime().Unix()
+	until := p.Until
+	if until <= 0 {
+		until = now
 	}
-	var out []api.NodeTelemetrySample
-	if p.Since > 0 && h.Store != nil {
-		var rows []port.Telemetry1mRow
+	span := int64(0)
+	if p.Since > 0 && until >= p.Since {
+		span = until - p.Since
+	}
+
+	// Route by requested window: <=15m raw ring, <=48h 1m rollup, >48h 10m rollup.
+	if h.Store != nil && span > rawWindowMaxSec {
+		res := "1m"
+		var rows []port.TelemetryRollupRow
 		if err := h.Store.Read(c.Ctx, func(r port.TelemetryRepo) error {
 			var err error
-			rows, err = r.ListTelemetry1m(nodeID, p.Since)
+			if span > rollup1mWindowMaxSec {
+				res = "10m"
+				rows, err = r.ListRollup10m(nodeID, p.Since, p.Until)
+			} else {
+				rows, err = r.ListRollup1m(nodeID, p.Since, p.Until)
+			}
 			return err
 		}); err != nil {
 			return nil, err
 		}
+		pts := make([]api.TelemetrySeriesPoint, 0, len(rows))
 		for _, r := range rows {
-			out = append(out, api.NodeTelemetrySample{
-				NodeID:           r.NodeID,
-				TimestampUnix:    r.BucketTS,
-				CPUPercent:       r.CPUAvg,
-				MemUsedBytes:     r.MemUsed,
-				MemTotalBytes:    r.MemTotal,
-				DiskUsedBytes:    r.DiskUsed,
-				NetRxBytesPerSec: r.NetRxBps,
-				NetTxBytesPerSec: r.NetTxBps,
-			})
+			pts = append(pts, rollupRowToPoint(r))
 		}
-		if len(out) > 0 {
-			return out, nil
+		return api.NodeTelemetrySeriesResult{NodeID: p.NodeID, Resolution: res, Points: pts}, nil
+	}
+
+	pts := []api.TelemetrySeriesPoint{}
+	for _, pt := range h.Series(nodeID) {
+		if (p.Since == 0 || pt.TimestampUnix >= p.Since) && (p.Until == 0 || pt.TimestampUnix <= p.Until) {
+			pts = append(pts, pt)
 		}
 	}
-	for _, s := range h.Series(nodeID) {
-		if p.Since == 0 || s.TimestampUnix >= p.Since {
-			out = append(out, toAPISample(s))
-		}
-	}
-	if out == nil {
-		out = []api.NodeTelemetrySample{}
-	}
-	return out, nil
+	return api.NodeTelemetrySeriesResult{NodeID: p.NodeID, Resolution: "raw", Points: pts}, nil
 }
 
 func (h *Hub) opTraffic(c *module.Call) (any, error) {
@@ -596,6 +859,9 @@ func (h *Hub) opTraffic(c *module.Call) (any, error) {
 	}
 	out := make([]api.NodeTrafficMonthly, 0, len(rows))
 	for _, r := range rows {
+		if !nodeVisible(c, r.NodeID) {
+			continue
+		}
 		out = append(out, api.NodeTrafficMonthly{
 			NodeID:    r.NodeID,
 			Month:     r.Month,
@@ -605,4 +871,37 @@ func (h *Hub) opTraffic(c *module.Call) (any, error) {
 		})
 	}
 	return out, nil
+}
+
+func (h *Hub) opStream(c *module.Call) (any, error) {
+	p := c.Params.(*api.NodeTelemetryStreamParams)
+	filterNode := p.NodeID
+	if filterNode == "" {
+		filterNode = c.NodeID
+	}
+	if filterNode != "" {
+		filterNode = h.resolveQueryNodeID(filterNode)
+	}
+	ch, unsub := h.Subscribe()
+	defer unsub()
+
+	for {
+		select {
+		case <-c.Ctx.Done():
+			return nil, nil
+		case snap, open := <-ch:
+			if !open {
+				return nil, nil
+			}
+			if filterNode != "" && snap.NodeID != filterNode {
+				continue
+			}
+			if !nodeVisible(c, snap.NodeID) {
+				continue
+			}
+			if err := c.Emit(snap); err != nil {
+				return nil, err
+			}
+		}
+	}
 }

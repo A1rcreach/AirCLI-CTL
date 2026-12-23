@@ -104,8 +104,8 @@ type Deps struct {
 	// GatewayProcess is the gateway program's process, the supervisor's
 	// (nil: no gateway configured).
 	GatewayProcess port.GatewayProcess
-	// SampleTelemetry collects one local host telemetry JSON payload.
-	SampleTelemetry func(ctx context.Context) ([]byte, error)
+	// RunSentinel runs the local Sentinel telemetry agent loop.
+	RunSentinel func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error
 }
 
 // App is the assembled control plane.
@@ -277,7 +277,7 @@ func assemble(d Deps, checkContractClasses bool) (*App, error) {
 	runtimeModule := &runtimes.Module{Machine: d.Daemon, Ext: d.Daemon, Secrets: View(d.Store, func(tx port.Tx) port.SecretRepo { return tx }), Planner: planner, Events: evlog}
 	pluginModule := &plugin.Module{}
 	nodeMod := &node.Module{Env: env, Store: View(d.Store, func(tx port.Tx) port.NodeRepo { return tx }), Sealer: d.Sealer,
-		SSOKeys: ssoMod.PublicTicketKeys, SyncSSOKeys: ssoMod.SyncVerifyKeys, SampleTelemetry: d.SampleTelemetry,
+		SSOKeys: ssoMod.PublicTicketKeys, SyncSSOKeys: ssoMod.SyncVerifyKeys, RunSentinel: d.RunSentinel,
 		Portable: &node.ControlPortable{
 			Clock:   d.Clock,
 			Policy:  View(d.Store, func(tx port.Tx) port.PolicyRepo { return tx }),
@@ -315,7 +315,7 @@ func assemble(d Deps, checkContractClasses bool) (*App, error) {
 		}, topic+":"+nodeID)
 	}
 	nodeMod.Telemetry = telemHub.Ingest
-	telemHub.LocalSample = d.SampleTelemetry
+	telemHub.RunLocal = d.RunSentinel
 	telemHub.LocalIdentity = func(ctx context.Context) (telemetry.LocalTarget, error) {
 		id, active, err := nodeMod.LocalTelemetryTarget(ctx)
 		if err != nil {

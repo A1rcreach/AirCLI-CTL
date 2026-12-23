@@ -1,32 +1,56 @@
 package port
 
-// Telemetry1mRow is a 1-minute aggregated host telemetry rollup for one node.
-type Telemetry1mRow struct {
-	NodeID   string  `json:"node_id"`
-	BucketTS int64   `json:"bucket_ts"`
-	CPUAvg   float64 `json:"cpu_avg"`
-	MemUsed  uint64  `json:"mem_used"`
-	MemTotal uint64  `json:"mem_total"`
-	DiskUsed uint64  `json:"disk_used"`
-	NetRxBps float64 `json:"net_rx_bps"`
-	NetTxBps float64 `json:"net_tx_bps"`
+// TelemetryRollupRow is one aggregated 1-minute or 10-minute host telemetry bucket.
+// Nullable pointer fields distinguish uncollected metrics (SQL NULL) from 0.
+type TelemetryRollupRow struct {
+	NodeID          string
+	BucketTS        int64
+	SampleCount     int
+	CPUAvg          *float64
+	CPUMax          *float64
+	CPUIOWaitAvg    *float64
+	CPUStealAvg     *float64
+	Load1Avg        *float64
+	Load1Max        *float64
+	MemUsedAvg      *uint64
+	MemUsedMax      *uint64
+	MemTotal        *uint64
+	SwapUsedMax     *uint64
+	SwapTotal       *uint64
+	DiskUsedMax     *uint64
+	DiskTotal       *uint64
+	DiskIOUtilAvg   *float64
+	DiskReadBpsAvg  *float64
+	DiskWriteBpsAvg *float64
+	NetRxBpsAvg     *float64
+	NetRxBpsMax     *float64
+	NetTxBpsAvg     *float64
+	NetTxBpsMax     *float64
+	TCPEstabMax     *uint64
+	PSICPUAvg       *float64
+	PSIIOAvg        *float64
 }
 
 // TrafficMonthlyRow is the cumulative monthly network traffic counter for one node.
 type TrafficMonthlyRow struct {
-	NodeID    string `json:"node_id"`
-	Month     string `json:"month"`
-	RxBytes   uint64 `json:"rx_bytes"`
-	TxBytes   uint64 `json:"tx_bytes"`
-	LastRx    uint64 `json:"last_rx"`
-	LastTx    uint64 `json:"last_tx"`
-	UpdatedAt int64  `json:"updated_at"`
+	NodeID    string
+	Month     string
+	RxBytes   uint64
+	TxBytes   uint64
+	LastRx    uint64
+	LastTx    uint64
+	UpdatedAt int64
 }
 
-// TelemetryRepo persists 1-minute telemetry rollups and monthly traffic totals.
+// TelemetryRepo persists dual-tier Sentinel rollups and monthly traffic totals.
 type TelemetryRepo interface {
-	UpsertTelemetry1m(r Telemetry1mRow) error
-	ListTelemetry1m(nodeID string, since int64) ([]Telemetry1mRow, error)
+	UpsertRollup1m(r TelemetryRollupRow) error
+	ListRollup1m(nodeID string, since, until int64) ([]TelemetryRollupRow, error)
+	UpsertRollup10m(r TelemetryRollupRow) error
+	ListRollup10m(nodeID string, since, until int64) ([]TelemetryRollupRow, error)
+	Aggregate1mTo10m(nodeID string, bucket10m int64) (TelemetryRollupRow, bool, error)
+	PruneRollup1m(beforeTS int64, limit int) (int64, error)
+	PruneRollup10m(beforeTS int64, limit int) (int64, error)
 	RecordTrafficSample(nodeID, month string, rxTotal, txTotal uint64, now int64) error
 	ListTrafficMonthly(month string) ([]TrafficMonthlyRow, error)
 	RekeyTelemetryNode(fromID, toID string) error

@@ -1,9 +1,7 @@
 package sqlite
 
 import (
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -11,20 +9,14 @@ import (
 )
 
 func (t *txn) OpenFindingKeys() (map[string]bool, error) {
-	rows, err := t.tx.Query(`SELECT key FROM monitor_findings WHERE resolved_at=0`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := map[string]bool{}
-	for rows.Next() {
-		var k string
-		if err := rows.Scan(&k); err != nil {
+	for k, err := range querySeq(t.tx, scanScalar[string], `SELECT key FROM monitor_findings WHERE resolved_at=0`) {
+		if err != nil {
 			return nil, err
 		}
 		out[k] = true
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (t *txn) PutFinding(f port.Finding, now int64) (bool, error) {
@@ -51,26 +43,9 @@ func (t *txn) MarkNotified(keys []string, at int64) error {
 }
 
 func (t *txn) ResolveFindings(cutoff, now int64) ([]string, error) {
-	rows, err := t.tx.Query(`SELECT key FROM monitor_findings WHERE resolved_at=0 AND last_seen<?`, cutoff)
-	if err != nil {
-		return nil, err
-	}
-	var keys []string
-	for rows.Next() {
-		var k string
-		if err := rows.Scan(&k); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		keys = append(keys, k)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return nil, err
-	}
-	rows.Close()
-	if len(keys) == 0 {
-		return nil, nil
+	keys, err := queryAll(t.tx, scanScalar[string], `SELECT key FROM monitor_findings WHERE resolved_at=0 AND last_seen<?`, cutoff)
+	if err != nil || len(keys) == 0 {
+		return keys, err
 	}
 	_, err = t.tx.Exec(`UPDATE monitor_findings SET resolved_at=? WHERE resolved_at=0 AND last_seen<?`, now, cutoff)
 	return keys, err
@@ -90,20 +65,11 @@ func (t *txn) ListFindings(openOnly bool) ([]port.Finding, error) {
 	if openOnly {
 		q += ` WHERE resolved_at=0`
 	}
-	rows, err := t.tx.Query(q + ` ORDER BY id`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.Finding
-	for rows.Next() {
+	return queryAll(t.tx, func(r rowScanner) (port.Finding, error) {
 		var f port.Finding
-		if err := rows.Scan(&f.ID, &f.Key, &f.Kind, &f.Subject, &f.Detail, &f.Severity, &f.Declared, &f.FirstSeen, &f.LastSeen, &f.ResolvedAt, &f.LastNotified); err != nil {
-			return nil, err
-		}
-		out = append(out, f)
-	}
-	return out, rows.Err()
+		err := r.Scan(&f.ID, &f.Key, &f.Kind, &f.Subject, &f.Detail, &f.Severity, &f.Declared, &f.FirstSeen, &f.LastSeen, &f.ResolvedAt, &f.LastNotified)
+		return f, err
+	}, q+` ORDER BY id`)
 }
 
 func (t *txn) RecordCompleteScan(startedAt int64) error {
@@ -115,24 +81,9 @@ func (t *txn) CompleteScanCutoff(n int) (int64, bool, error) {
 	if n < 1 {
 		return 0, false, nil
 	}
-	rows, err := t.tx.Query(`SELECT started_at FROM monitor_complete_scans ORDER BY started_at DESC LIMIT ?`, n)
-	if err != nil {
+	times, err := queryAll(t.tx, scanScalar[int64], `SELECT started_at FROM monitor_complete_scans ORDER BY started_at DESC LIMIT ?`, n)
+	if err != nil || len(times) < n {
 		return 0, false, err
-	}
-	defer rows.Close()
-	var times []int64
-	for rows.Next() {
-		var at int64
-		if err := rows.Scan(&at); err != nil {
-			return 0, false, err
-		}
-		times = append(times, at)
-	}
-	if err := rows.Err(); err != nil {
-		return 0, false, err
-	}
-	if len(times) < n {
-		return 0, false, nil
 	}
 	return times[n-1], true, nil
 }
@@ -169,30 +120,23 @@ func (t *txn) scanReady(scanID string, chunks int) (bool, error) {
 }
 
 func (t *txn) TakeScanReport(scanID string) (port.ScanSummary, []byte, bool, error) {
-	var s port.ScanSummary
-	var complete int
-	err := t.tx.QueryRow(`SELECT scan_id,mode,complete,started_at,finding_count,chunks,resolve_before FROM monitor_scan_summaries WHERE scan_id=?`, scanID).
-		Scan(&s.ScanID, &s.Mode, &complete, &s.StartedAt, &s.FindingCount, &s.Chunks, &s.ResolveBefore)
-	if errors.Is(err, sql.ErrNoRows) {
-		return s, nil, false, nil
-	}
-	if err != nil {
+	s, ok, err := queryOne(t.tx, func(r rowScanner) (port.ScanSummary, error) {
+		var s port.ScanSummary
+		var complete int
+		err := r.Scan(&s.ScanID, &s.Mode, &complete, &s.StartedAt, &s.FindingCount, &s.Chunks, &s.ResolveBefore)
+		s.Complete = complete != 0
+		return s, err
+	}, `SELECT scan_id,mode,complete,started_at,finding_count,chunks,resolve_before FROM monitor_scan_summaries WHERE scan_id=?`, scanID)
+	if err != nil || !ok {
 		return s, nil, false, err
 	}
-	s.Complete = complete != 0
 	ready, err := t.scanReady(scanID, s.Chunks)
 	if err != nil || !ready {
 		return s, nil, false, err
 	}
-	rows, err := t.tx.Query(`SELECT findings FROM monitor_scan_chunks WHERE scan_id=? ORDER BY idx`, scanID)
-	if err != nil {
-		return s, nil, false, err
-	}
-	defer rows.Close()
 	var all []json.RawMessage
-	for rows.Next() {
-		var b []byte
-		if err := rows.Scan(&b); err != nil {
+	for b, err := range querySeq(t.tx, scanScalar[[]byte], `SELECT findings FROM monitor_scan_chunks WHERE scan_id=? ORDER BY idx`, scanID) {
+		if err != nil {
 			return s, nil, false, err
 		}
 		var part []json.RawMessage
@@ -200,9 +144,6 @@ func (t *txn) TakeScanReport(scanID string) (port.ScanSummary, []byte, bool, err
 			return s, nil, false, err
 		}
 		all = append(all, part...)
-	}
-	if err := rows.Err(); err != nil {
-		return s, nil, false, err
 	}
 	out, err := json.Marshal(all)
 	if err != nil {
@@ -263,18 +204,9 @@ func (t *txn) ListPoints(serviceID string, metrics []string, since, until int64)
 	}
 	q += ` ORDER BY at LIMIT ?`
 	args = append(args, port.MaxListPoints)
-	rows, err := t.tx.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.MetricPoint
-	for rows.Next() {
+	return queryAll(t.tx, func(r rowScanner) (port.MetricPoint, error) {
 		var p port.MetricPoint
-		if err := rows.Scan(&p.ServiceID, &p.Metric, &p.At, &p.Value); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
+		err := r.Scan(&p.ServiceID, &p.Metric, &p.At, &p.Value)
+		return p, err
+	}, q, args...)
 }

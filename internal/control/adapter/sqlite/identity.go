@@ -3,7 +3,6 @@ package sqlite
 import (
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -15,47 +14,47 @@ import (
 
 const accountCols = `account,host_user,host_uid,disabled,note,hash,totp_secret,totp_pending,totp_last_step,failures,locked_until,created_at,updated_at`
 
-func scanAccount(sc interface{ Scan(...any) error }) (port.Account, error) {
+func scanAccount(sc rowScanner) (port.Account, error) {
 	var a port.Account
-	var hu sql.NullString
-	var huid sql.NullInt64
+	var hu sql.Null[string]
+	var huid sql.Null[int64]
 	err := sc.Scan(&a.User, &hu, &huid, &a.Disabled, &a.Note, &a.Hash, &a.TOTPSecret, &a.TOTPPending, &a.TOTPLastStep,
 		&a.Failures, &a.LockedUntil, &a.CreatedAt, &a.UpdatedAt)
-	a.HostUser, a.HostUID = hu.String, uint32(huid.Int64)
+	a.HostUser, a.HostUID = hu.V, uint32(huid.V)
 	return a, err
 }
 
 func (t *txn) Account(user string) (port.Account, error) {
-	a, err := scanAccount(t.tx.QueryRow(`SELECT `+accountCols+` FROM identity_accounts WHERE account=?`, user))
-	if errors.Is(err, sql.ErrNoRows) {
+	a, ok, err := queryOne(t.tx, scanAccount, `SELECT `+accountCols+` FROM identity_accounts WHERE account=?`, user)
+	if err != nil {
+		return a, err
+	}
+	if !ok {
 		return a, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": user}, "account %s does not exist", user)
 	}
-	return a, err
+	return a, nil
 }
 
 func (t *txn) AccountByHostUID(uid uint32) (port.Account, error) {
-	a, err := scanAccount(t.tx.QueryRow(`SELECT `+accountCols+` FROM identity_accounts WHERE host_uid=?`, uid))
-	if errors.Is(err, sql.ErrNoRows) {
+	a, ok, err := queryOne(t.tx, scanAccount, `SELECT `+accountCols+` FROM identity_accounts WHERE host_uid=?`, uid)
+	if err != nil {
+		return a, err
+	}
+	if !ok {
 		return a, fmt.Errorf("account of uid %d: %w", uid, fault.NotFound)
 	}
-	return a, err
+	return a, nil
 }
 
 func (t *txn) ListAccounts() ([]port.Account, error) {
-	rows, err := t.tx.Query(`SELECT ` + accountCols + ` FROM identity_accounts ORDER BY account`)
+	out, err := queryAll(t.tx, scanAccount, `SELECT `+accountCols+` FROM identity_accounts ORDER BY account`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []port.Account{}
-	for rows.Next() {
-		a, err := scanAccount(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, a)
+	if out == nil {
+		return []port.Account{}, nil
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (t *txn) PutAccount(a port.Account) error {
@@ -82,20 +81,14 @@ func (t *txn) DeleteAccount(user string) error {
 
 // column runs a query of one text column.
 func (t *txn) column(q string, a ...any) ([]string, error) {
-	rows, err := t.tx.Query(q, a...)
+	out, err := queryAll(t.tx, scanScalar[string], q, a...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var v string
-		if err := rows.Scan(&v); err != nil {
-			return nil, err
-		}
-		out = append(out, v)
+	if out == nil {
+		return []string{}, nil
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // ---- identity groups and attributes ----
@@ -105,54 +98,50 @@ func (t *txn) GroupsOf(account string) ([]string, error) {
 }
 
 func (t *txn) AllGroupMembers() (map[string][]string, error) {
-	rows, err := t.tx.Query(`SELECT group_name, account FROM identity_group_members ORDER BY group_name, account`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	type pair struct{ g, a string }
 	out := map[string][]string{}
-	for rows.Next() {
-		var g, a string
-		if err := rows.Scan(&g, &a); err != nil {
+	for p, err := range querySeq(t.tx, func(r rowScanner) (pair, error) {
+		var p pair
+		err := r.Scan(&p.g, &p.a)
+		return p, err
+	}, `SELECT group_name, account FROM identity_group_members ORDER BY group_name, account`) {
+		if err != nil {
 			return nil, err
 		}
-		out[g] = append(out[g], a)
+		out[p.g] = append(out[p.g], p.a)
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (t *txn) AttrsOf(account string) (map[string]string, error) {
-	rows, err := t.tx.Query(`SELECT key,value FROM identity_account_attrs WHERE account=?`, account)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	type kv struct{ k, v string }
 	out := map[string]string{}
-	for rows.Next() {
-		var k, v string
-		if err := rows.Scan(&k, &v); err != nil {
+	for p, err := range querySeq(t.tx, func(r rowScanner) (kv, error) {
+		var p kv
+		err := r.Scan(&p.k, &p.v)
+		return p, err
+	}, `SELECT key,value FROM identity_account_attrs WHERE account=?`, account) {
+		if err != nil {
 			return nil, err
 		}
-		out[k] = v
+		out[p.k] = p.v
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (t *txn) ListGroups() ([]port.Group, error) {
-	rows, err := t.tx.Query(`SELECT name,note,created_at FROM identity_groups ORDER BY name`)
+	out, err := queryAll(t.tx, func(r rowScanner) (port.Group, error) {
+		var g port.Group
+		err := r.Scan(&g.Name, &g.Note, &g.CreatedAt)
+		return g, err
+	}, `SELECT name,note,created_at FROM identity_groups ORDER BY name`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []port.Group{}
-	for rows.Next() {
-		var g port.Group
-		if err := rows.Scan(&g.Name, &g.Note, &g.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, g)
+	if out == nil {
+		return []port.Group{}, nil
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (t *txn) PutGroup(g port.Group) error {
@@ -175,11 +164,12 @@ func (t *txn) DeleteGroup(name string) error {
 }
 
 func (t *txn) requireGroup(name string) error {
-	var exists int
-	if err := t.tx.QueryRow(`SELECT 1 FROM identity_groups WHERE name=?`, name).Scan(&exists); errors.Is(err, sql.ErrNoRows) {
-		return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "group", "name": name}, "group %s does not exist", name)
-	} else if err != nil {
+	_, ok, err := queryOne(t.tx, scanScalar[int], `SELECT 1 FROM identity_groups WHERE name=?`, name)
+	if err != nil {
 		return err
+	}
+	if !ok {
+		return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "group", "name": name}, "group %s does not exist", name)
 	}
 	return nil
 }
@@ -216,47 +206,39 @@ func (t *txn) SetAccountAttr(account, key, value string) error {
 }
 
 func (t *txn) ListAccountAttrs(account string) ([]port.AccountAttr, error) {
-	rows, err := t.tx.Query(`SELECT key,value FROM identity_account_attrs WHERE account=? ORDER BY key`, account)
+	out, err := queryAll(t.tx, func(r rowScanner) (port.AccountAttr, error) {
+		var a port.AccountAttr
+		err := r.Scan(&a.Key, &a.Value)
+		return a, err
+	}, `SELECT key,value FROM identity_account_attrs WHERE account=? ORDER BY key`, account)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []port.AccountAttr{}
-	for rows.Next() {
-		var a port.AccountAttr
-		if err := rows.Scan(&a.Key, &a.Value); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
+	if out == nil {
+		return []port.AccountAttr{}, nil
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // ---- sessions ----
 
 const sessionCols = `token_sha256,id,account,via,created_at,last_seen_at,expires_at`
 
-func scanSession(row interface{ Scan(...any) error }) (port.Session, error) {
+func scanSession(row rowScanner) (port.Session, error) {
 	var s port.Session
 	err := row.Scan(&s.TokenSHA256, &s.ID, &s.User, &s.Via, &s.CreatedAt, &s.LastSeenAt, &s.ExpiresAt)
 	return s, err
 }
 
 func (t *txn) ListSessions(user string) ([]port.Session, error) {
-	rows, err := t.tx.Query(`SELECT `+sessionCols+` FROM identity_sessions WHERE account=? ORDER BY created_at DESC, id `, user)
+	out, err := queryAll(t.tx, scanSession, `SELECT `+sessionCols+` FROM identity_sessions WHERE account=? ORDER BY created_at DESC, id `, user)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []port.Session{}
-	for rows.Next() {
-		s, err := scanSession(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, s)
+	if out == nil {
+		return []port.Session{}, nil
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (t *txn) AddSession(s port.Session) error {
@@ -266,11 +248,14 @@ func (t *txn) AddSession(s port.Session) error {
 }
 
 func (t *txn) session(where string, arg string) (port.Session, error) {
-	s, err := scanSession(t.tx.QueryRow(`SELECT `+sessionCols+` FROM identity_sessions WHERE `+where+`=?`, arg))
-	if errors.Is(err, sql.ErrNoRows) {
+	s, ok, err := queryOne(t.tx, scanSession, `SELECT `+sessionCols+` FROM identity_sessions WHERE `+where+`=?`, arg)
+	if err != nil {
+		return s, err
+	}
+	if !ok {
 		return s, fmt.Errorf("session: %w", fault.NotFound)
 	}
-	return s, err
+	return s, nil
 }
 
 func (t *txn) Session(tokenSHA256 string) (port.Session, error) {
@@ -309,7 +294,7 @@ func (t *txn) PruneSessions(now int64) (int64, error) {
 
 const apiTokenCols = `id,token_sha256,account,name,ops,nodes,services,expires_at,last_used_at,revoked_at,created_at`
 
-func scanAPIToken(sc interface{ Scan(...any) error }) (port.APIToken, error) {
+func scanAPIToken(sc rowScanner) (port.APIToken, error) {
 	var t port.APIToken
 	var opsJSON, nodesJSON, svcsJSON string
 	if err := sc.Scan(&t.ID, &t.TokenSHA256, &t.Account, &t.Name, &opsJSON, &nodesJSON, &svcsJSON,
@@ -339,36 +324,36 @@ func (t *txn) AddAPIToken(tok port.APIToken) error {
 }
 
 func (t *txn) ListAPITokens(account string) ([]port.APIToken, error) {
-	rows, err := t.tx.Query(`SELECT `+apiTokenCols+` FROM identity_api_tokens WHERE (?='' OR account=?) ORDER BY created_at DESC`, account, account)
+	out, err := queryAll(t.tx, scanAPIToken, `SELECT `+apiTokenCols+` FROM identity_api_tokens WHERE (?='' OR account=?) ORDER BY created_at DESC`, account, account)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []port.APIToken{}
-	for rows.Next() {
-		tok, err := scanAPIToken(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, tok)
+	if out == nil {
+		return []port.APIToken{}, nil
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (t *txn) APITokenByHash(tokenSHA256 string) (port.APIToken, error) {
-	tok, err := scanAPIToken(t.tx.QueryRow(`SELECT `+apiTokenCols+` FROM identity_api_tokens WHERE token_sha256=?`, tokenSHA256))
-	if errors.Is(err, sql.ErrNoRows) {
+	tok, ok, err := queryOne(t.tx, scanAPIToken, `SELECT `+apiTokenCols+` FROM identity_api_tokens WHERE token_sha256=?`, tokenSHA256)
+	if err != nil {
+		return tok, err
+	}
+	if !ok {
 		return tok, fmt.Errorf("api token: %w", fault.NotFound)
 	}
-	return tok, err
+	return tok, nil
 }
 
 func (t *txn) APITokenByID(id string) (port.APIToken, error) {
-	tok, err := scanAPIToken(t.tx.QueryRow(`SELECT `+apiTokenCols+` FROM identity_api_tokens WHERE id=?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
+	tok, ok, err := queryOne(t.tx, scanAPIToken, `SELECT `+apiTokenCols+` FROM identity_api_tokens WHERE id=?`, id)
+	if err != nil {
+		return tok, err
+	}
+	if !ok {
 		return tok, fmt.Errorf("api token: %w", fault.NotFound)
 	}
-	return tok, err
+	return tok, nil
 }
 
 func (t *txn) TouchAPIToken(id string, at int64) error {

@@ -12,20 +12,11 @@ import (
 // ---- settings ----
 
 func (t *txn) ListSystemSettings() ([]port.SystemSetting, error) {
-	rows, err := t.tx.Query(`SELECT key,value,updated_by,updated_at FROM settings ORDER BY key`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.SystemSetting
-	for rows.Next() {
+	return queryAll(t.tx, func(r rowScanner) (port.SystemSetting, error) {
 		var s port.SystemSetting
-		if err := rows.Scan(&s.Key, &s.Value, &s.UpdatedBy, &s.UpdatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
+		err := r.Scan(&s.Key, &s.Value, &s.UpdatedBy, &s.UpdatedAt)
+		return s, err
+	}, `SELECT key,value,updated_by,updated_at FROM settings ORDER BY key`)
 }
 
 func (t *txn) PutSystemSetting(s port.SystemSetting) error {
@@ -36,24 +27,16 @@ func (t *txn) PutSystemSetting(s port.SystemSetting) error {
 }
 
 func (t *txn) UserSettings(account string) ([]port.UserSetting, int64, error) {
-	var rev int64
-	if err := t.tx.QueryRow(`SELECT settings_revision FROM identity_accounts WHERE account=?`, account).Scan(&rev); err != nil && err != sql.ErrNoRows {
-		return nil, 0, err
-	}
-	rows, err := t.tx.Query(`SELECT key,value,updated_at FROM account_settings WHERE account=? ORDER BY key`, account)
+	rev, _, err := queryOne(t.tx, scanScalar[int64], `SELECT settings_revision FROM identity_accounts WHERE account=?`, account)
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
-	var out []port.UserSetting
-	for rows.Next() {
+	out, err := queryAll(t.tx, func(r rowScanner) (port.UserSetting, error) {
 		var s port.UserSetting
-		if err := rows.Scan(&s.Key, &s.Value, &s.UpdatedAt); err != nil {
-			return nil, 0, err
-		}
-		out = append(out, s)
-	}
-	return out, rev, rows.Err()
+		err := r.Scan(&s.Key, &s.Value, &s.UpdatedAt)
+		return s, err
+	}, `SELECT key,value,updated_at FROM account_settings WHERE account=? ORDER BY key`, account)
+	return out, rev, err
 }
 
 func (t *txn) PutUserSetting(account string, s port.UserSetting) error {
@@ -77,37 +60,28 @@ func (t *txn) DeleteUserSettings(account string, keys []string) error {
 }
 
 func (t *txn) BumpSettingsRevision(account string) (int64, error) {
-	var rev int64
-	err := t.tx.QueryRow(`UPDATE identity_accounts SET settings_revision=settings_revision+1 WHERE account=? RETURNING settings_revision`, account).Scan(&rev)
-	if err == sql.ErrNoRows {
+	rev, ok, err := queryOne(t.tx, scanScalar[int64], `UPDATE identity_accounts SET settings_revision=settings_revision+1 WHERE account=? RETURNING settings_revision`, account)
+	if err != nil {
+		return 0, err
+	}
+	if !ok {
 		return 0, fault.User(fault.NotFound, "err.detail.identity.account_not_found", map[string]string{"account": fmt.Sprint(account)}, "account %s not found", account)
 	}
-	return rev, err
+	return rev, nil
 }
 
 func (t *txn) ListSettingPolicies() ([]port.SettingLock, error) {
-	rows, err := t.tx.Query(`SELECT key,lock,floor,updated_by,updated_at FROM setting_policies ORDER BY key`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.SettingLock
-	for rows.Next() {
+	return queryAll(t.tx, func(r rowScanner) (port.SettingLock, error) {
 		var p port.SettingLock
-		var lock sql.NullString
-		var floor sql.NullInt64
-		if err := rows.Scan(&p.Key, &lock, &floor, &p.UpdatedBy, &p.UpdatedAt); err != nil {
-			return nil, err
+		var lock sql.Null[string]
+		var floor sql.Null[int64]
+		if err := r.Scan(&p.Key, &lock, &floor, &p.UpdatedBy, &p.UpdatedAt); err != nil {
+			return p, err
 		}
-		if lock.Valid {
-			p.Lock = &lock.String
-		}
-		if floor.Valid {
-			p.Floor = &floor.Int64
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
+		p.Lock = ptrOf(lock)
+		p.Floor = ptrOf(floor)
+		return p, nil
+	}, `SELECT key,lock,floor,updated_by,updated_at FROM setting_policies ORDER BY key`)
 }
 
 func (t *txn) PutSettingPolicy(p port.SettingLock) error {

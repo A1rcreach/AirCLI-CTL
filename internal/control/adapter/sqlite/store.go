@@ -95,11 +95,7 @@ func (t *txn) exec(q string, a ...any) (int64, error) {
 }
 
 func (t *txn) Cursor(stream string) (int64, error) {
-	var seq int64
-	err := t.tx.QueryRow(`SELECT seq FROM event_cursor WHERE stream=?`, stream).Scan(&seq)
-	if errors.Is(err, sql.ErrNoRows) {
-		return 0, nil
-	}
+	seq, _, err := queryOne(t.tx, scanScalar[int64], `SELECT seq FROM event_cursor WHERE stream=?`, stream)
 	return seq, err
 }
 
@@ -126,25 +122,16 @@ func (t *txn) LatestEvents(since, before int64, limit int) ([]port.Event, error)
 }
 
 func (t *txn) events(query string, args ...any) ([]port.Event, error) {
-	rows, err := t.tx.Query(query, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.Event
-	for rows.Next() {
+	return queryAll(t.tx, func(r rowScanner) (port.Event, error) {
 		var e port.Event
-		if err := rows.Scan(&e.Seq, &e.TS, &e.Source, &e.SourceSeq, &e.Kind, &e.Subject, &e.Data); err != nil {
-			return nil, err
-		}
-		out = append(out, e)
-	}
-	return out, rows.Err()
+		err := r.Scan(&e.Seq, &e.TS, &e.Source, &e.SourceSeq, &e.Kind, &e.Subject, &e.Data)
+		return e, err
+	}, query, args...)
 }
 
 const auditCols = `seq,ts,phase,request_id,account,via,op,target,request_sha256,body,decision,rule,detail,outcome,code,exec_seq,reason_code,roles,authz_revision,prev_hash,hash`
 
-func scanAudit(sc interface{ Scan(...any) error }) (audit.Record, error) {
+func scanAudit(sc rowScanner) (audit.Record, error) {
 	var r audit.Record
 	var roles string
 	err := sc.Scan(&r.Seq, &r.TS, &r.Phase, &r.RequestID, &r.Account, &r.Via, &r.Op, &r.Target, &r.Request, &r.Body, &r.Decision, &r.Rule, &r.Detail,
@@ -156,10 +143,7 @@ func scanAudit(sc interface{ Scan(...any) error }) (audit.Record, error) {
 }
 
 func (t *txn) LastAudit() (audit.Record, error) {
-	r, err := scanAudit(t.tx.QueryRow(`SELECT ` + auditCols + ` FROM audit ORDER BY seq DESC LIMIT 1`))
-	if errors.Is(err, sql.ErrNoRows) {
-		return audit.Record{}, nil
-	}
+	r, _, err := queryOne(t.tx, scanAudit, `SELECT `+auditCols+` FROM audit ORDER BY seq DESC LIMIT 1`)
 	return r, err
 }
 
@@ -175,30 +159,24 @@ func (t *txn) InsertAudit(r audit.Record) error {
 }
 
 func (t *txn) Committed(requestID string) (port.Commit, error) {
-	c := port.Commit{Done: true}
-	err := t.tx.QueryRow(`SELECT kind,reason FROM request_commits WHERE request_id=?`, requestID).Scan(&c.Kind, &c.Reason)
-	if errors.Is(err, sql.ErrNoRows) {
-		return port.Commit{}, nil
-	}
+	c, _, err := queryOne(t.tx, func(r rowScanner) (port.Commit, error) {
+		c := port.Commit{Done: true}
+		err := r.Scan(&c.Kind, &c.Reason)
+		return c, err
+	}, `SELECT kind,reason FROM request_commits WHERE request_id=?`, requestID)
 	return c, err
 }
 
 func (t *txn) QueryAudit(f port.AuditFilter) ([]audit.Record, error) {
 	where, args := auditWhere(f)
-	rows, err := t.tx.Query(`SELECT `+auditCols+` FROM audit`+where+` ORDER BY seq DESC LIMIT ?`, append(args, f.Limit)...)
+	out, err := queryAll(t.tx, scanAudit, `SELECT `+auditCols+` FROM audit`+where+` ORDER BY seq DESC LIMIT ?`, append(args, f.Limit)...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []audit.Record{}
-	for rows.Next() {
-		r, err := scanAudit(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
+	if out == nil {
+		return []audit.Record{}, nil
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // auditWhere is the condition of an audit filter.
@@ -218,43 +196,17 @@ func (t *txn) ListAudit(after int64, limit int) ([]audit.Record, error) {
 	if limit <= 0 {
 		limit = -1
 	}
-	rows, err := t.tx.Query(`SELECT `+auditCols+` FROM audit WHERE seq > ? ORDER BY seq LIMIT ?`, after, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []audit.Record
-	for rows.Next() {
-		r, err := scanAudit(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return queryAll(t.tx, scanAudit, `SELECT `+auditCols+` FROM audit WHERE seq > ? ORDER BY seq LIMIT ?`, after, limit)
 }
 
 func (t *txn) OpenIntents(upTo int64) ([]audit.Record, error) {
-	rows, err := t.tx.Query(`SELECT `+auditCols+` FROM audit i WHERE i.phase='intent' AND i.seq <= ? AND NOT EXISTS
+	return queryAll(t.tx, scanAudit, `SELECT `+auditCols+` FROM audit i WHERE i.phase='intent' AND i.seq <= ? AND NOT EXISTS
 	  (SELECT 1 FROM audit r WHERE r.request_id=i.request_id AND r.phase='result') ORDER BY i.seq`, upTo)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []audit.Record
-	for rows.Next() {
-		r, err := scanAudit(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }
 
 // ---- drift ----
 
-func scanDrift(sc interface{ Scan(...any) error }) (reconcile.State, error) {
+func scanDrift(sc rowScanner) (reconcile.State, error) {
 	var st reconcile.State
 	var raw string
 	if err := sc.Scan(&st.Service, &st.Fingerprint, &raw, &st.Since, &st.CheckedAt, &st.Phase, &st.PhaseSince); err != nil {
@@ -267,20 +219,7 @@ func scanDrift(sc interface{ Scan(...any) error }) (reconcile.State, error) {
 }
 
 func (t *txn) ListDrift() ([]reconcile.State, error) {
-	rows, err := t.tx.Query(`SELECT service,fingerprint,drift,since,checked_at,phase,phase_since FROM reconcile_drift ORDER BY service`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []reconcile.State
-	for rows.Next() {
-		st, err := scanDrift(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, st)
-	}
-	return out, rows.Err()
+	return queryAll(t.tx, scanDrift, `SELECT service,fingerprint,drift,since,checked_at,phase,phase_since FROM reconcile_drift ORDER BY service`)
 }
 
 func (t *txn) PutDrift(st reconcile.State) error {
@@ -309,12 +248,18 @@ func (t *txn) PutPending(p port.Pending) error {
 }
 
 func (t *txn) GetPending(requestID string) (port.Pending, error) {
-	var p port.Pending
-	err := t.tx.QueryRow(`SELECT request_id,kind,data,created_at FROM plan_pending WHERE request_id=?`, requestID).Scan(&p.RequestID, &p.Kind, &p.Data, &p.CreatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
+	p, ok, err := queryOne(t.tx, func(r rowScanner) (port.Pending, error) {
+		var p port.Pending
+		err := r.Scan(&p.RequestID, &p.Kind, &p.Data, &p.CreatedAt)
+		return p, err
+	}, `SELECT request_id,kind,data,created_at FROM plan_pending WHERE request_id=?`, requestID)
+	if err != nil {
+		return p, err
+	}
+	if !ok {
 		return p, fault.NotFound
 	}
-	return p, err
+	return p, nil
 }
 
 func (t *txn) DeletePending(requestID string) error {

@@ -1,9 +1,7 @@
 package sqlite
 
 import (
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/cert"
@@ -13,7 +11,7 @@ import (
 
 const certCols = `name, source, domains, issuer, not_before, not_after, fingerprint, chain, notified_for, renew_after`
 
-func scanCert(row interface{ Scan(...any) error }) (cert.Cert, error) {
+func scanCert(row rowScanner) (cert.Cert, error) {
 	var c cert.Cert
 	var domains string
 	if err := row.Scan(&c.Name, &c.Source, &domains, &c.Issuer, &c.NotBefore, &c.NotAfter, &c.Fingerprint, &c.Chain, &c.NotifiedFor, &c.RenewAfter); err != nil {
@@ -23,28 +21,18 @@ func scanCert(row interface{ Scan(...any) error }) (cert.Cert, error) {
 }
 
 func (t *txn) ListCerts() ([]cert.Cert, error) {
-	rows, err := t.tx.Query(`SELECT ` + certCols + ` FROM certs ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []cert.Cert
-	for rows.Next() {
-		c, err := scanCert(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+	return queryAll(t.tx, scanCert, `SELECT `+certCols+` FROM certs ORDER BY name`)
 }
 
 func (t *txn) GetCert(name string) (cert.Cert, error) {
-	c, err := scanCert(t.tx.QueryRow(`SELECT `+certCols+` FROM certs WHERE name=?`, name))
-	if errors.Is(err, sql.ErrNoRows) {
+	c, ok, err := queryOne(t.tx, scanCert, `SELECT `+certCols+` FROM certs WHERE name=?`, name)
+	if err != nil {
+		return cert.Cert{}, err
+	}
+	if !ok {
 		return cert.Cert{}, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "certificate", "name": fmt.Sprint(name)}, "certificate %s not found", name)
 	}
-	return c, err
+	return c, nil
 }
 
 func (t *txn) PutCert(c cert.Cert, at int64) error {

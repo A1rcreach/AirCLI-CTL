@@ -1,16 +1,13 @@
 package sqlite
 
 import (
-	"database/sql"
 	"encoding/json"
-	"errors"
-	"fmt"
-	"strconv"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/keyset"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/matcher"
 )
 
@@ -57,7 +54,7 @@ func (t *txn) DeleteRoute(id string) (bool, error) {
 	return n > 0, nil
 }
 
-func scanRoute(sc interface{ Scan(...any) error }) (notify.Route, error) {
+func scanRoute(sc rowScanner) (notify.Route, error) {
 	var r notify.Route
 	var enabled, cont int
 	var mJSON, chJSON, gbJSON, escJSON string
@@ -84,28 +81,11 @@ func scanRoute(sc interface{ Scan(...any) error }) (notify.Route, error) {
 const routeCols = `id,name,priority,enabled,matchers_json,channel_ids_json,continue_chain,group_by_json,group_wait_sec,repeat_interval_sec,escalate_after_sec,escalate_channel_ids_json,created_at,updated_at`
 
 func (t *txn) GetRoute(id string) (notify.Route, bool, error) {
-	r, err := scanRoute(t.tx.QueryRow(`SELECT `+routeCols+` FROM notify_routes WHERE id=?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return r, false, nil
-	}
-	return r, err == nil, err
+	return queryOne(t.tx, scanRoute, `SELECT `+routeCols+` FROM notify_routes WHERE id=?`, id)
 }
 
 func (t *txn) ListRoutes() ([]notify.Route, error) {
-	rows, err := t.tx.Query(`SELECT ` + routeCols + ` FROM notify_routes ORDER BY priority ASC, id ASC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []notify.Route
-	for rows.Next() {
-		r, err := scanRoute(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return queryAll(t.tx, scanRoute, `SELECT `+routeCols+` FROM notify_routes ORDER BY priority ASC, id ASC`)
 }
 
 // ---- Silences ----
@@ -131,7 +111,7 @@ func (t *txn) DeleteSilence(id string) (bool, error) {
 	return n > 0, nil
 }
 
-func scanSilence(sc interface{ Scan(...any) error }) (notify.Silence, error) {
+func scanSilence(sc rowScanner) (notify.Silence, error) {
 	var s notify.Silence
 	var mJSON string
 	if err := sc.Scan(&s.ID, &mJSON, &s.StartsAt, &s.EndsAt, &s.Comment, &s.CreatedBy, &s.CreatedAt, &s.UpdatedAt); err != nil {
@@ -145,28 +125,11 @@ func scanSilence(sc interface{ Scan(...any) error }) (notify.Silence, error) {
 }
 
 func (t *txn) GetSilence(id string) (notify.Silence, bool, error) {
-	s, err := scanSilence(t.tx.QueryRow(`SELECT id,matchers_json,starts_at,ends_at,comment,created_by,created_at,updated_at FROM notify_silences WHERE id=?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return s, false, nil
-	}
-	return s, err == nil, err
+	return queryOne(t.tx, scanSilence, `SELECT id,matchers_json,starts_at,ends_at,comment,created_by,created_at,updated_at FROM notify_silences WHERE id=?`, id)
 }
 
 func (t *txn) ListSilences() ([]notify.Silence, error) {
-	rows, err := t.tx.Query(`SELECT id,matchers_json,starts_at,ends_at,comment,created_by,created_at,updated_at FROM notify_silences ORDER BY ends_at DESC, id ASC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []notify.Silence
-	for rows.Next() {
-		s, err := scanSilence(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
+	return queryAll(t.tx, scanSilence, `SELECT id,matchers_json,starts_at,ends_at,comment,created_by,created_at,updated_at FROM notify_silences ORDER BY ends_at DESC, id ASC`)
 }
 
 // ---- Inhibit Rules ----
@@ -192,7 +155,7 @@ func (t *txn) DeleteInhibitRule(id string) (bool, error) {
 	return n > 0, nil
 }
 
-func scanInhibitRule(sc interface{ Scan(...any) error }) (notify.InhibitRule, error) {
+func scanInhibitRule(sc rowScanner) (notify.InhibitRule, error) {
 	var r notify.InhibitRule
 	var enabled int
 	var smJSON, tmJSON, eqJSON string
@@ -207,55 +170,21 @@ func scanInhibitRule(sc interface{ Scan(...any) error }) (notify.InhibitRule, er
 }
 
 func (t *txn) GetInhibitRule(id string) (notify.InhibitRule, bool, error) {
-	r, err := scanInhibitRule(t.tx.QueryRow(`SELECT id,name,enabled,source_matchers_json,target_matchers_json,equal_labels_json,created_at,updated_at FROM notify_inhibit_rules WHERE id=?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return r, false, nil
-	}
-	return r, err == nil, err
+	return queryOne(t.tx, scanInhibitRule, `SELECT id,name,enabled,source_matchers_json,target_matchers_json,equal_labels_json,created_at,updated_at FROM notify_inhibit_rules WHERE id=?`, id)
 }
 
 func (t *txn) ListInhibitRules() ([]notify.InhibitRule, error) {
-	rows, err := t.tx.Query(`SELECT id,name,enabled,source_matchers_json,target_matchers_json,equal_labels_json,created_at,updated_at FROM notify_inhibit_rules ORDER BY name ASC, id ASC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []notify.InhibitRule
-	for rows.Next() {
-		r, err := scanInhibitRule(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return queryAll(t.tx, scanInhibitRule, `SELECT id,name,enabled,source_matchers_json,target_matchers_json,equal_labels_json,created_at,updated_at FROM notify_inhibit_rules ORDER BY name ASC, id ASC`)
 }
 
 // ---- Active Signals & One-Tier Escalation ----
 
 func (t *txn) ListActiveSignals() ([]notify.SignalRecord, error) {
-	rows, err := t.tx.Query(`SELECT ` + sigCols + ` FROM notify_signals WHERE state='firing' AND fingerprint<>''`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []notify.SignalRecord
-	for rows.Next() {
-		s, err := scanSignal(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
+	return queryAll(t.tx, scanSignal, `SELECT `+sigCols+` FROM notify_signals WHERE state='firing' AND fingerprint<>''`)
 }
 
 func (t *txn) FirstFiringSignalInGroup(groupKey string) (notify.SignalRecord, bool, error) {
-	s, err := scanSignal(t.tx.QueryRow(`SELECT `+sigCols+` FROM notify_signals WHERE state='firing' AND fingerprint<>'' AND id IN (SELECT signal_id FROM notify_deliveries WHERE group_key=?) ORDER BY received_at ASC LIMIT 1`, groupKey))
-	if errors.Is(err, sql.ErrNoRows) {
-		return s, false, nil
-	}
-	return s, err == nil, err
+	return queryOne(t.tx, scanSignal, `SELECT `+sigCols+` FROM notify_signals WHERE state='firing' AND fingerprint<>'' AND id IN (SELECT signal_id FROM notify_deliveries WHERE group_key=?) ORDER BY received_at ASC LIMIT 1`, groupKey)
 }
 
 func (t *txn) ArmGroupEscalation(groupKey, signalID string, escalateAt int64, channelIDs []string, now int64) error {
@@ -266,31 +195,27 @@ func (t *txn) ArmGroupEscalation(groupKey, signalID string, escalateAt int64, ch
 	return err
 }
 
+const groupRecordCols = `group_key,group_wait_until,last_sent_at,repeat_interval_sec,escalate_at,escalated_at,escalation_state,escalate_channel_ids_json,signal_id,updated_at`
+
+func scanGroupRecord(sc rowScanner) (notify.GroupRecord, error) {
+	var g notify.GroupRecord
+	var st, escJSON string
+	if err := sc.Scan(&g.GroupKey, &g.WaitUntil, &g.LastSentAt, &g.RepeatAfterAt,
+		&g.EscalateAt, &g.EscalatedAt, &st, &escJSON, &g.SignalID, &g.UpdatedAt); err != nil {
+		return g, err
+	}
+	g.EscalationState = notify.EscalationState(st)
+	_ = json.Unmarshal([]byte(escJSON), &g.EscalateChannelIDs)
+	return g, nil
+}
+
 func (t *txn) ListDueEscalations(now int64, limit int) ([]notify.GroupRecord, error) {
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := t.tx.Query(`SELECT group_key,group_wait_until,last_sent_at,repeat_interval_sec,
-		escalate_at,escalated_at,escalation_state,escalate_channel_ids_json,signal_id,updated_at
+	return queryAll(t.tx, scanGroupRecord, `SELECT `+groupRecordCols+`
 		FROM notify_groups WHERE escalation_state='armed' AND escalate_at>0 AND escalate_at<=?
 		ORDER BY escalate_at ASC LIMIT ?`, now, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []notify.GroupRecord
-	for rows.Next() {
-		var g notify.GroupRecord
-		var st, escJSON string
-		if err := rows.Scan(&g.GroupKey, &g.WaitUntil, &g.LastSentAt, &g.RepeatAfterAt,
-			&g.EscalateAt, &g.EscalatedAt, &st, &escJSON, &g.SignalID, &g.UpdatedAt); err != nil {
-			return nil, err
-		}
-		g.EscalationState = notify.EscalationState(st)
-		_ = json.Unmarshal([]byte(escJSON), &g.EscalateChannelIDs)
-		out = append(out, g)
-	}
-	return out, rows.Err()
 }
 
 func (t *txn) MarkGroupEscalated(groupKey string, now int64) (bool, error) {
@@ -314,31 +239,13 @@ func (t *txn) ListDueRepeats(now, afterDueAt int64, afterGroupKey string, limit 
 	if limit <= 0 {
 		limit = 50
 	}
-	rows, err := t.tx.Query(`SELECT group_key,group_wait_until,last_sent_at,repeat_interval_sec,
-		escalate_at,escalated_at,escalation_state,escalate_channel_ids_json,signal_id,updated_at
+	return queryAll(t.tx, scanGroupRecord, `SELECT `+groupRecordCols+`
 		FROM notify_groups
 		WHERE state='sent' AND repeat_interval_sec>0 AND last_sent_at>0
 			AND (last_sent_at+repeat_interval_sec)<=?
 			AND ((last_sent_at+repeat_interval_sec)>? OR ((last_sent_at+repeat_interval_sec)=? AND group_key>?))
 		ORDER BY (last_sent_at+repeat_interval_sec) ASC, group_key ASC LIMIT ?`,
 		now, afterDueAt, afterDueAt, afterGroupKey, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []notify.GroupRecord
-	for rows.Next() {
-		var g notify.GroupRecord
-		var st, escJSON string
-		if err := rows.Scan(&g.GroupKey, &g.WaitUntil, &g.LastSentAt, &g.RepeatAfterAt,
-			&g.EscalateAt, &g.EscalatedAt, &st, &escJSON, &g.SignalID, &g.UpdatedAt); err != nil {
-			return nil, err
-		}
-		g.EscalationState = notify.EscalationState(st)
-		_ = json.Unmarshal([]byte(escJSON), &g.EscalateChannelIDs)
-		out = append(out, g)
-	}
-	return out, rows.Err()
 }
 
 func (t *txn) ClaimGroupRepeat(groupKey string, prevLastSentAt, now int64) (bool, error) {
@@ -392,12 +299,12 @@ func (t *txn) ListDeliveries(f port.DeliveryFilter) ([]notify.DeliveryRecord, st
 		args = append(args, f.Topic)
 	}
 	if f.Cursor != "" {
-		curTS, curID, ok := parseDeliveryCursor(f.Cursor)
-		if !ok {
+		cur, err := keyset.Parse(f.Cursor, keyset.DefaultMaxIDLen)
+		if err != nil {
 			return nil, "", fault.New(fault.Invalid, "invalid delivery cursor")
 		}
 		conds = append(conds, "(d.created_at < ? OR (d.created_at = ? AND d.id < ?))")
-		args = append(args, curTS, curTS, curID)
+		args = append(args, cur.TS, cur.TS, cur.ID)
 	}
 	q := `SELECT d.id,d.channel_id,d.signal_id,d.group_key,d.state,d.attempt,d.next_attempt_at,d.lease_token,d.lease_until,d.last_error,d.created_at,d.updated_at
 		FROM notify_deliveries d LEFT JOIN notify_signals s ON s.id=d.signal_id`
@@ -407,84 +314,30 @@ func (t *txn) ListDeliveries(f port.DeliveryFilter) ([]notify.DeliveryRecord, st
 	q += " ORDER BY d.created_at DESC, d.id DESC LIMIT ?"
 	args = append(args, limit+1)
 
-	rows, err := t.tx.Query(q, args...)
+	out, err := queryAll(t.tx, scanDelivery, q, args...)
 	if err != nil {
-		return nil, "", err
-	}
-	defer rows.Close()
-	var out []notify.DeliveryRecord
-	for rows.Next() {
-		var d notify.DeliveryRecord
-		var st string
-		if err := rows.Scan(&d.ID, &d.ChannelID, &d.SignalID, &d.GroupKey, &st, &d.Attempt, &d.NextAttemptAt, &d.LeaseToken, &d.LeaseUntil, &d.LastError, &d.CreatedAt, &d.UpdatedAt); err != nil {
-			return nil, "", err
-		}
-		d.State = notify.DeliveryState(st)
-		out = append(out, d)
-	}
-	if err := rows.Err(); err != nil {
 		return nil, "", err
 	}
 	var nextCursor string
 	if len(out) > limit {
 		out = out[:limit]
 		last := out[len(out)-1]
-		nextCursor = formatDeliveryCursor(last.CreatedAt, last.ID)
+		nextCursor = keyset.Format(last.CreatedAt, last.ID)
 	}
 	return out, nextCursor, nil
 }
 
-func formatDeliveryCursor(createdAt int64, id string) string {
-	return fmt.Sprintf("%d:%s", createdAt, id)
-}
-
-func parseDeliveryCursor(c string) (int64, string, bool) {
-	tsStr, id, ok := strings.Cut(c, ":")
-	if !ok || id == "" {
-		return 0, "", false
-	}
-	ts, err := strconv.ParseInt(tsStr, 10, 64)
-	if err != nil || ts < 0 || len(id) > maxDeliveryCursorIDLen {
-		return 0, "", false
-	}
-	return ts, id, true
-}
-
-// maxDeliveryCursorIDLen bounds the id part of a "<created_at>:<id>" cursor.
-const maxDeliveryCursorIDLen = 128
-
 func (t *txn) GetDelivery(id string) (notify.DeliveryRecord, bool, error) {
-	var d notify.DeliveryRecord
-	var st string
-	err := t.tx.QueryRow(`SELECT id,channel_id,signal_id,group_key,state,attempt,next_attempt_at,lease_token,lease_until,last_error,created_at,updated_at
-		FROM notify_deliveries WHERE id=?`, id).
-		Scan(&d.ID, &d.ChannelID, &d.SignalID, &d.GroupKey, &st, &d.Attempt, &d.NextAttemptAt, &d.LeaseToken, &d.LeaseUntil, &d.LastError, &d.CreatedAt, &d.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return d, false, nil
-	}
-	if err != nil {
-		return d, false, err
-	}
-	d.State = notify.DeliveryState(st)
-	return d, true, nil
+	return queryOne(t.tx, scanDelivery, `SELECT `+delCols+` FROM notify_deliveries WHERE id=?`, id)
 }
 
 func (t *txn) ListDeliveryAttempts(deliveryID string) ([]notify.DeliveryAttempt, error) {
-	rows, err := t.tx.Query(`SELECT id,delivery_id,attempt,outcome,status_code,error,latency_ms,at
-		FROM notify_delivery_attempts WHERE delivery_id=? ORDER BY attempt ASC, at ASC`, deliveryID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []notify.DeliveryAttempt
-	for rows.Next() {
+	return queryAll(t.tx, func(r rowScanner) (notify.DeliveryAttempt, error) {
 		var a notify.DeliveryAttempt
-		if err := rows.Scan(&a.ID, &a.DeliveryID, &a.Attempt, &a.Outcome, &a.StatusCode, &a.Error, &a.LatencyMS, &a.At); err != nil {
-			return nil, err
-		}
-		out = append(out, a)
-	}
-	return out, rows.Err()
+		err := r.Scan(&a.ID, &a.DeliveryID, &a.Attempt, &a.Outcome, &a.StatusCode, &a.Error, &a.LatencyMS, &a.At)
+		return a, err
+	}, `SELECT id,delivery_id,attempt,outcome,status_code,error,latency_ms,at
+		FROM notify_delivery_attempts WHERE delivery_id=? ORDER BY attempt ASC, at ASC`, deliveryID)
 }
 
 func (t *txn) ReplayDelivery(id string, now int64) (bool, error) {

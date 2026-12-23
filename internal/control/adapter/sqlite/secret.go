@@ -1,8 +1,6 @@
 package sqlite
 
 import (
-	"database/sql"
-	"errors"
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -11,34 +9,25 @@ import (
 
 const secretCols = `name,current,revision,note,created_by,created_at,rotated_at`
 
-func scanSecret(sc interface{ Scan(...any) error }) (port.SecretMeta, error) {
+func scanSecret(sc rowScanner) (port.SecretMeta, error) {
 	var m port.SecretMeta
 	err := sc.Scan(&m.Name, &m.Current, &m.Revision, &m.Note, &m.CreatedBy, &m.CreatedAt, &m.RotatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return m, fault.NotFound
-	}
 	return m, err
 }
 
 func (t *txn) GetSecret(name string) (port.SecretMeta, error) {
-	return scanSecret(t.tx.QueryRow(`SELECT `+secretCols+` FROM secrets WHERE name=?`, name))
+	m, ok, err := queryOne(t.tx, scanSecret, `SELECT `+secretCols+` FROM secrets WHERE name=?`, name)
+	if err != nil {
+		return m, err
+	}
+	if !ok {
+		return m, fault.NotFound
+	}
+	return m, nil
 }
 
 func (t *txn) ListSecrets() ([]port.SecretMeta, error) {
-	rows, err := t.tx.Query(`SELECT ` + secretCols + ` FROM secrets ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.SecretMeta
-	for rows.Next() {
-		m, err := scanSecret(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, m)
-	}
-	return out, rows.Err()
+	return queryAll(t.tx, scanSecret, `SELECT `+secretCols+` FROM secrets ORDER BY name`)
 }
 
 func (t *txn) PutSecret(m port.SecretMeta, expect int64) error {
@@ -79,37 +68,19 @@ func (t *txn) PutVersion(v port.SecretVersion) error {
 }
 
 func (t *txn) ListVersions(name string) ([]port.SecretVersion, error) {
-	rows, err := t.tx.Query(`SELECT name,version,state,created_at FROM secret_versions WHERE name=? ORDER BY version`, name)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.SecretVersion
-	for rows.Next() {
+	return queryAll(t.tx, func(r rowScanner) (port.SecretVersion, error) {
 		var v port.SecretVersion
-		if err := rows.Scan(&v.Name, &v.Version, &v.State, &v.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, v)
-	}
-	return out, rows.Err()
+		err := r.Scan(&v.Name, &v.Version, &v.State, &v.CreatedAt)
+		return v, err
+	}, `SELECT name,version,state,created_at FROM secret_versions WHERE name=? ORDER BY version`, name)
 }
 
 func (t *txn) Bindings(name string) ([]port.SecretBinding, error) {
-	rows, err := t.tx.Query(`SELECT secret,service,credential,delivered FROM secret_bindings WHERE secret=? ORDER BY service,credential`, name)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.SecretBinding
-	for rows.Next() {
+	return queryAll(t.tx, func(r rowScanner) (port.SecretBinding, error) {
 		var b port.SecretBinding
-		if err := rows.Scan(&b.Secret, &b.Service, &b.Credential, &b.Delivered); err != nil {
-			return nil, err
-		}
-		out = append(out, b)
-	}
-	return out, rows.Err()
+		err := r.Scan(&b.Secret, &b.Service, &b.Credential, &b.Delivered)
+		return b, err
+	}, `SELECT secret,service,credential,delivered FROM secret_bindings WHERE secret=? ORDER BY service,credential`, name)
 }
 
 func (t *txn) PutRedelivery(r port.Redelivery) error {
@@ -123,18 +94,9 @@ func (t *txn) DeleteRedelivery(r port.Redelivery) error {
 }
 
 func (t *txn) ListRedeliveries() ([]port.Redelivery, error) {
-	rows, err := t.tx.Query(`SELECT secret,service,version,created_at FROM secret_redeliveries ORDER BY created_at,secret,service`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.Redelivery
-	for rows.Next() {
-		var r port.Redelivery
-		if err := rows.Scan(&r.Secret, &r.Service, &r.Version, &r.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return queryAll(t.tx, func(r rowScanner) (port.Redelivery, error) {
+		var rd port.Redelivery
+		err := r.Scan(&rd.Secret, &rd.Service, &rd.Version, &rd.CreatedAt)
+		return rd, err
+	}, `SELECT secret,service,version,created_at FROM secret_redeliveries ORDER BY created_at,secret,service`)
 }

@@ -1,8 +1,6 @@
 package sqlite
 
 import (
-	"database/sql"
-	"errors"
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -10,20 +8,18 @@ import (
 )
 
 func (t *txn) ComposeVersions(service string) ([]port.ComposeVersion, error) {
-	rows, err := t.tx.Query(`SELECT service,version,path,length(CAST(text AS BLOB)),sha256,source,author,note,created_at FROM compose_versions WHERE service=? ORDER BY version DESC`, service)
+	out, err := queryAll(t.tx, func(r rowScanner) (port.ComposeVersion, error) {
+		var v port.ComposeVersion
+		err := r.Scan(&v.Service, &v.Version, &v.Path, &v.Size, &v.SHA256, &v.Source, &v.Author, &v.Note, &v.CreatedAt)
+		return v, err
+	}, `SELECT service,version,path,length(CAST(text AS BLOB)),sha256,source,author,note,created_at FROM compose_versions WHERE service=? ORDER BY version DESC`, service)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []port.ComposeVersion{}
-	for rows.Next() {
-		var v port.ComposeVersion
-		if err := rows.Scan(&v.Service, &v.Version, &v.Path, &v.Size, &v.SHA256, &v.Source, &v.Author, &v.Note, &v.CreatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, v)
+	if out == nil {
+		return []port.ComposeVersion{}, nil
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (t *txn) ComposeVersion(service string, version int) (port.ComposeVersion, error) {
@@ -33,13 +29,19 @@ func (t *txn) ComposeVersion(service string, version int) (port.ComposeVersion, 
 		q = `SELECT service,version,path,text,sha256,source,author,note,created_at FROM compose_versions WHERE service=? ORDER BY version DESC LIMIT 1`
 		args = args[:1]
 	}
-	var v port.ComposeVersion
-	err := t.tx.QueryRow(q, args...).Scan(&v.Service, &v.Version, &v.Path, &v.Text, &v.SHA256, &v.Source, &v.Author, &v.Note, &v.CreatedAt)
-	v.Size = len(v.Text)
-	if errors.Is(err, sql.ErrNoRows) {
+	v, ok, err := queryOne(t.tx, func(r rowScanner) (port.ComposeVersion, error) {
+		var v port.ComposeVersion
+		err := r.Scan(&v.Service, &v.Version, &v.Path, &v.Text, &v.SHA256, &v.Source, &v.Author, &v.Note, &v.CreatedAt)
+		v.Size = len(v.Text)
+		return v, err
+	}, q, args...)
+	if err != nil {
+		return v, err
+	}
+	if !ok {
 		return v, fmt.Errorf("%w: service %s has no compose version %d", fault.NotFound, service, version)
 	}
-	return v, err
+	return v, nil
 }
 
 func (t *txn) AddComposeVersion(v port.ComposeVersion) (int, error) {

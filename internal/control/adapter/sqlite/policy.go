@@ -1,9 +1,7 @@
 package sqlite
 
 import (
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -37,35 +35,32 @@ func builtinRoles(t *txn, seed Seed) error {
 
 const roleCols = `name,builtin,note,coalesce(current_version,0),created_by,created_at`
 
-func scanRole(row interface{ Scan(...any) error }) (port.Role, error) {
+func scanRole(row rowScanner) (port.Role, error) {
 	var r port.Role
 	err := row.Scan(&r.Name, &r.Builtin, &r.Note, &r.Current, &r.CreatedBy, &r.CreatedAt)
 	return r, err
 }
 
 func (t *txn) ListRoles() ([]port.Role, error) {
-	rows, err := t.tx.Query(`SELECT ` + roleCols + ` FROM access_roles ORDER BY builtin DESC, name`)
+	out, err := queryAll(t.tx, scanRole, `SELECT `+roleCols+` FROM access_roles ORDER BY builtin DESC, name`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []port.Role{}
-	for rows.Next() {
-		r, err := scanRole(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
+	if out == nil {
+		return []port.Role{}, nil
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (t *txn) Role(name string) (port.Role, error) {
-	r, err := scanRole(t.tx.QueryRow(`SELECT `+roleCols+` FROM access_roles WHERE name=?`, name))
-	if errors.Is(err, sql.ErrNoRows) {
+	r, ok, err := queryOne(t.tx, scanRole, `SELECT `+roleCols+` FROM access_roles WHERE name=?`, name)
+	if err != nil {
+		return r, err
+	}
+	if !ok {
 		return r, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "role", "name": fmt.Sprint(name)}, "role %s does not exist", name)
 	}
-	return r, err
+	return r, nil
 }
 
 func (t *txn) CreateRole(r port.Role, v port.RoleVersion) error {
@@ -117,25 +112,27 @@ func (t *txn) insertVersion(v port.RoleVersion) error {
 
 const versionCols = `role,version,rules,digest,source,template_digest,created_by,created_at`
 
+func scanRoleVersion(r rowScanner) (port.RoleVersion, error) {
+	var v port.RoleVersion
+	var rules string
+	if err := r.Scan(&v.Role, &v.Version, &rules, &v.Digest, &v.Source, &v.TemplateDigest, &v.CreatedBy, &v.CreatedAt); err != nil {
+		return v, err
+	}
+	if err := jsonstrict.Decode([]byte(rules), &v.Rules); err != nil {
+		return v, fmt.Errorf("role %s version %d: %w", v.Role, v.Version, err)
+	}
+	return v, nil
+}
+
 func (t *txn) versions(where string, args ...any) ([]port.RoleVersion, error) {
-	rows, err := t.tx.Query(`SELECT `+versionCols+` FROM access_role_versions `+where, args...)
+	out, err := queryAll(t.tx, scanRoleVersion, `SELECT `+versionCols+` FROM access_role_versions `+where, args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []port.RoleVersion{}
-	for rows.Next() {
-		var v port.RoleVersion
-		var rules string
-		if err := rows.Scan(&v.Role, &v.Version, &rules, &v.Digest, &v.Source, &v.TemplateDigest, &v.CreatedBy, &v.CreatedAt); err != nil {
-			return nil, err
-		}
-		if err := jsonstrict.Decode([]byte(rules), &v.Rules); err != nil {
-			return nil, fmt.Errorf("role %s version %d: %w", v.Role, v.Version, err)
-		}
-		out = append(out, v)
+	if out == nil {
+		return []port.RoleVersion{}, nil
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (t *txn) Version(role string, n int64) (port.RoleVersion, error) {
@@ -213,7 +210,7 @@ func (t *txn) PutTemplateNotice(n port.TemplateNotice) error {
 
 const grantCols = `id,account,source,coalesce(role,''),rules,not_before,not_after,created_by,created_at`
 
-func scanGrant(sc interface{ Scan(...any) error }) (port.AccessGrant, error) {
+func scanGrant(sc rowScanner) (port.AccessGrant, error) {
 	var g port.AccessGrant
 	var rules string
 	err := sc.Scan(&g.ID, &g.Account, &g.Source, &g.Role, &rules, &g.NotBefore, &g.NotAfter, &g.CreatedBy, &g.CreatedAt)
@@ -227,20 +224,14 @@ func scanGrant(sc interface{ Scan(...any) error }) (port.AccessGrant, error) {
 }
 
 func (t *txn) grants(where string, args ...any) ([]port.AccessGrant, error) {
-	rows, err := t.tx.Query(`SELECT `+grantCols+` FROM access_grants `+where, args...)
+	out, err := queryAll(t.tx, scanGrant, `SELECT `+grantCols+` FROM access_grants `+where, args...)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []port.AccessGrant{}
-	for rows.Next() {
-		g, err := scanGrant(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, g)
+	if out == nil {
+		return []port.AccessGrant{}, nil
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (t *txn) GrantsOf(account string) ([]port.AccessGrant, error) {
@@ -305,18 +296,17 @@ func (t *txn) RoleHolders(role string) ([]string, error) {
 }
 
 func (t *txn) Assignments() (map[string][]string, error) {
-	rows, err := t.tx.Query(`SELECT account,role FROM access_grants WHERE source='role' ORDER BY account,role`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
+	type pair struct{ a, r string }
 	out := map[string][]string{}
-	for rows.Next() {
-		var a, r string
-		if err := rows.Scan(&a, &r); err != nil {
+	for p, err := range querySeq(t.tx, func(r rowScanner) (pair, error) {
+		var p pair
+		err := r.Scan(&p.a, &p.r)
+		return p, err
+	}, `SELECT account,role FROM access_grants WHERE source='role' ORDER BY account,role`) {
+		if err != nil {
 			return nil, err
 		}
-		out[a] = append(out[a], r)
+		out[p.a] = append(out[p.a], p.r)
 	}
-	return out, rows.Err()
+	return out, nil
 }

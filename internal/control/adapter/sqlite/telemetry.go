@@ -7,41 +7,26 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
-func nullF64(p *float64) any {
+func nullU64(p *uint64) sql.Null[int64] {
 	if p == nil {
-		return nil
+		return sql.Null[int64]{}
 	}
-	return *p
+	return sql.Null[int64]{V: int64(*p), Valid: true}
 }
 
-func nullU64(p *uint64) any {
-	if p == nil {
+func ptrU64(n sql.Null[int64]) *uint64 {
+	if !n.Valid || n.V < 0 {
 		return nil
 	}
-	return int64(*p)
-}
-
-func ptrF64(n sql.NullFloat64) *float64 {
-	if !n.Valid {
-		return nil
-	}
-	v := n.Float64
+	v := uint64(n.V)
 	return &v
 }
 
-func ptrU64(n sql.NullInt64) *uint64 {
-	if !n.Valid || n.Int64 < 0 {
+func ptrU64FromF64(n sql.Null[float64]) *uint64 {
+	if !n.Valid || n.V < 0 {
 		return nil
 	}
-	v := uint64(n.Int64)
-	return &v
-}
-
-func ptrU64FromF64(n sql.NullFloat64) *uint64 {
-	if !n.Valid || n.Float64 < 0 {
-		return nil
-	}
-	v := uint64(n.Float64 + 0.5)
+	v := uint64(n.V + 0.5)
 	return &v
 }
 
@@ -65,62 +50,54 @@ func (t *txn) upsertRollup(table string, r port.TelemetryRollupRow) error {
 			psi_cpu_avg=excluded.psi_cpu_avg, psi_io_avg=excluded.psi_io_avg`, table)
 	_, err := t.tx.Exec(q,
 		r.NodeID, r.BucketTS, r.SampleCount,
-		nullF64(r.CPUAvg), nullF64(r.CPUMax), nullF64(r.CPUIOWaitAvg), nullF64(r.CPUStealAvg),
-		nullF64(r.Load1Avg), nullF64(r.Load1Max),
+		nullVal(r.CPUAvg), nullVal(r.CPUMax), nullVal(r.CPUIOWaitAvg), nullVal(r.CPUStealAvg),
+		nullVal(r.Load1Avg), nullVal(r.Load1Max),
 		nullU64(r.MemUsedAvg), nullU64(r.MemUsedMax), nullU64(r.MemTotal),
 		nullU64(r.SwapUsedMax), nullU64(r.SwapTotal),
 		nullU64(r.DiskUsedMax), nullU64(r.DiskTotal),
-		nullF64(r.DiskIOUtilAvg), nullF64(r.DiskReadBpsAvg), nullF64(r.DiskWriteBpsAvg),
-		nullF64(r.NetRxBpsAvg), nullF64(r.NetRxBpsMax), nullF64(r.NetTxBpsAvg), nullF64(r.NetTxBpsMax),
+		nullVal(r.DiskIOUtilAvg), nullVal(r.DiskReadBpsAvg), nullVal(r.DiskWriteBpsAvg),
+		nullVal(r.NetRxBpsAvg), nullVal(r.NetRxBpsMax), nullVal(r.NetTxBpsAvg), nullVal(r.NetTxBpsMax),
 		nullU64(r.TCPEstabMax),
-		nullF64(r.PSICPUAvg), nullF64(r.PSIIOAvg),
+		nullVal(r.PSICPUAvg), nullVal(r.PSIIOAvg),
 	)
 	return err
 }
 
+func scanTelemetryRollup(sc rowScanner) (port.TelemetryRollupRow, error) {
+	var r port.TelemetryRollupRow
+	var cpuAvg, cpuMax, iowait, steal, loadAvg, loadMax sql.Null[float64]
+	var memAvg, memMax, memTot, swapMax, swapTot, diskMax, diskTot, tcpMax sql.Null[int64]
+	var ioUtil, diskR, diskW, rxAvg, rxMax, txAvg, txMax, psiCPU, psiIO sql.Null[float64]
+	if err := sc.Scan(
+		&r.NodeID, &r.BucketTS, &r.SampleCount,
+		&cpuAvg, &cpuMax, &iowait, &steal, &loadAvg, &loadMax,
+		&memAvg, &memMax, &memTot, &swapMax, &swapTot, &diskMax, &diskTot,
+		&ioUtil, &diskR, &diskW, &rxAvg, &rxMax, &txAvg, &txMax,
+		&tcpMax, &psiCPU, &psiIO,
+	); err != nil {
+		return r, err
+	}
+	r.CPUAvg, r.CPUMax = ptrOf(cpuAvg), ptrOf(cpuMax)
+	r.CPUIOWaitAvg, r.CPUStealAvg = ptrOf(iowait), ptrOf(steal)
+	r.Load1Avg, r.Load1Max = ptrOf(loadAvg), ptrOf(loadMax)
+	r.MemUsedAvg, r.MemUsedMax, r.MemTotal = ptrU64(memAvg), ptrU64(memMax), ptrU64(memTot)
+	r.SwapUsedMax, r.SwapTotal = ptrU64(swapMax), ptrU64(swapTot)
+	r.DiskUsedMax, r.DiskTotal = ptrU64(diskMax), ptrU64(diskTot)
+	r.DiskIOUtilAvg, r.DiskReadBpsAvg, r.DiskWriteBpsAvg = ptrOf(ioUtil), ptrOf(diskR), ptrOf(diskW)
+	r.NetRxBpsAvg, r.NetRxBpsMax = ptrOf(rxAvg), ptrOf(rxMax)
+	r.NetTxBpsAvg, r.NetTxBpsMax = ptrOf(txAvg), ptrOf(txMax)
+	r.TCPEstabMax = ptrU64(tcpMax)
+	r.PSICPUAvg, r.PSIIOAvg = ptrOf(psiCPU), ptrOf(psiIO)
+	return r, nil
+}
+
 func (t *txn) listRollup(table, nodeID string, since, until int64) ([]port.TelemetryRollupRow, error) {
-	var rows *sql.Rows
-	var err error
 	if until > 0 {
 		q := fmt.Sprintf(`SELECT `+rollupCols+` FROM %s WHERE node_id=? AND bucket_ts>=? AND bucket_ts<=? ORDER BY bucket_ts ASC`, table)
-		rows, err = t.tx.Query(q, nodeID, since, until)
-	} else {
-		q := fmt.Sprintf(`SELECT `+rollupCols+` FROM %s WHERE node_id=? AND bucket_ts>=? ORDER BY bucket_ts ASC`, table)
-		rows, err = t.tx.Query(q, nodeID, since)
+		return queryAll(t.tx, scanTelemetryRollup, q, nodeID, since, until)
 	}
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.TelemetryRollupRow
-	for rows.Next() {
-		var r port.TelemetryRollupRow
-		var cpuAvg, cpuMax, iowait, steal, loadAvg, loadMax sql.NullFloat64
-		var memAvg, memMax, memTot, swapMax, swapTot, diskMax, diskTot, tcpMax sql.NullInt64
-		var ioUtil, diskR, diskW, rxAvg, rxMax, txAvg, txMax, psiCPU, psiIO sql.NullFloat64
-		if err := rows.Scan(
-			&r.NodeID, &r.BucketTS, &r.SampleCount,
-			&cpuAvg, &cpuMax, &iowait, &steal, &loadAvg, &loadMax,
-			&memAvg, &memMax, &memTot, &swapMax, &swapTot, &diskMax, &diskTot,
-			&ioUtil, &diskR, &diskW, &rxAvg, &rxMax, &txAvg, &txMax,
-			&tcpMax, &psiCPU, &psiIO,
-		); err != nil {
-			return nil, err
-		}
-		r.CPUAvg, r.CPUMax = ptrF64(cpuAvg), ptrF64(cpuMax)
-		r.CPUIOWaitAvg, r.CPUStealAvg = ptrF64(iowait), ptrF64(steal)
-		r.Load1Avg, r.Load1Max = ptrF64(loadAvg), ptrF64(loadMax)
-		r.MemUsedAvg, r.MemUsedMax, r.MemTotal = ptrU64(memAvg), ptrU64(memMax), ptrU64(memTot)
-		r.SwapUsedMax, r.SwapTotal = ptrU64(swapMax), ptrU64(swapTot)
-		r.DiskUsedMax, r.DiskTotal = ptrU64(diskMax), ptrU64(diskTot)
-		r.DiskIOUtilAvg, r.DiskReadBpsAvg, r.DiskWriteBpsAvg = ptrF64(ioUtil), ptrF64(diskR), ptrF64(diskW)
-		r.NetRxBpsAvg, r.NetRxBpsMax = ptrF64(rxAvg), ptrF64(rxMax)
-		r.NetTxBpsAvg, r.NetTxBpsMax = ptrF64(txAvg), ptrF64(txMax)
-		r.TCPEstabMax = ptrU64(tcpMax)
-		r.PSICPUAvg, r.PSIIOAvg = ptrF64(psiCPU), ptrF64(psiIO)
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	q := fmt.Sprintf(`SELECT `+rollupCols+` FROM %s WHERE node_id=? AND bucket_ts>=? ORDER BY bucket_ts ASC`, table)
+	return queryAll(t.tx, scanTelemetryRollup, q, nodeID, since)
 }
 
 func (t *txn) UpsertRollup1m(r port.TelemetryRollupRow) error {
@@ -165,9 +142,9 @@ func (t *txn) Aggregate1mTo10m(nodeID string, bucket10m int64) (port.TelemetryRo
 		wAvg("psi_cpu_avg"), wAvg("psi_io_avg"),
 	)
 	var count int
-	var cpuAvg, cpuMax, iowait, steal, loadAvg, loadMax, memAvg sql.NullFloat64
-	var memMax, memTot, swapMax, swapTot, diskMax, diskTot, tcpMax sql.NullInt64
-	var ioUtil, diskR, diskW, rxAvg, rxMax, txAvg, txMax, psiCPU, psiIO sql.NullFloat64
+	var cpuAvg, cpuMax, iowait, steal, loadAvg, loadMax, memAvg sql.Null[float64]
+	var memMax, memTot, swapMax, swapTot, diskMax, diskTot, tcpMax sql.Null[int64]
+	var ioUtil, diskR, diskW, rxAvg, rxMax, txAvg, txMax, psiCPU, psiIO sql.Null[float64]
 	err := t.tx.QueryRow(q, nodeID, bucket10m, bucket10m+600).Scan(
 		&count,
 		&cpuAvg, &cpuMax, &iowait, &steal, &loadAvg, &loadMax,
@@ -185,12 +162,12 @@ func (t *txn) Aggregate1mTo10m(nodeID string, bucket10m int64) (port.TelemetryRo
 		NodeID:          nodeID,
 		BucketTS:        bucket10m,
 		SampleCount:     count,
-		CPUAvg:          ptrF64(cpuAvg),
-		CPUMax:          ptrF64(cpuMax),
-		CPUIOWaitAvg:    ptrF64(iowait),
-		CPUStealAvg:     ptrF64(steal),
-		Load1Avg:        ptrF64(loadAvg),
-		Load1Max:        ptrF64(loadMax),
+		CPUAvg:          ptrOf(cpuAvg),
+		CPUMax:          ptrOf(cpuMax),
+		CPUIOWaitAvg:    ptrOf(iowait),
+		CPUStealAvg:     ptrOf(steal),
+		Load1Avg:        ptrOf(loadAvg),
+		Load1Max:        ptrOf(loadMax),
 		MemUsedAvg:      ptrU64FromF64(memAvg),
 		MemUsedMax:      ptrU64(memMax),
 		MemTotal:        ptrU64(memTot),
@@ -198,16 +175,16 @@ func (t *txn) Aggregate1mTo10m(nodeID string, bucket10m int64) (port.TelemetryRo
 		SwapTotal:       ptrU64(swapTot),
 		DiskUsedMax:     ptrU64(diskMax),
 		DiskTotal:       ptrU64(diskTot),
-		DiskIOUtilAvg:   ptrF64(ioUtil),
-		DiskReadBpsAvg:  ptrF64(diskR),
-		DiskWriteBpsAvg: ptrF64(diskW),
-		NetRxBpsAvg:     ptrF64(rxAvg),
-		NetRxBpsMax:     ptrF64(rxMax),
-		NetTxBpsAvg:     ptrF64(txAvg),
-		NetTxBpsMax:     ptrF64(txMax),
+		DiskIOUtilAvg:   ptrOf(ioUtil),
+		DiskReadBpsAvg:  ptrOf(diskR),
+		DiskWriteBpsAvg: ptrOf(diskW),
+		NetRxBpsAvg:     ptrOf(rxAvg),
+		NetRxBpsMax:     ptrOf(rxMax),
+		NetTxBpsAvg:     ptrOf(txAvg),
+		NetTxBpsMax:     ptrOf(txMax),
 		TCPEstabMax:     ptrU64(tcpMax),
-		PSICPUAvg:       ptrF64(psiCPU),
-		PSIIOAvg:        ptrF64(psiIO),
+		PSICPUAvg:       ptrOf(psiCPU),
+		PSIIOAvg:        ptrOf(psiIO),
 	}, true, nil
 }
 
@@ -232,58 +209,47 @@ func (t *txn) PruneRollup10m(beforeTS int64, limit int) (int64, error) {
 }
 
 func (t *txn) RecordTrafficSample(nodeID, month string, rxTotal, txTotal uint64, now int64) error {
-	var rxBytes, txBytes, lastRx, lastTx uint64
-	err := t.tx.QueryRow(
-		`SELECT rx_bytes,tx_bytes,last_rx,last_tx FROM telemetry_traffic_monthly WHERE node_id=? AND month=?`,
-		nodeID, month,
-	).Scan(&rxBytes, &txBytes, &lastRx, &lastTx)
-	if err == sql.ErrNoRows {
+	type sample struct{ rxBytes, txBytes, lastRx, lastTx uint64 }
+	cur, ok, err := queryOne(t.tx, func(r rowScanner) (sample, error) {
+		var s sample
+		err := r.Scan(&s.rxBytes, &s.txBytes, &s.lastRx, &s.lastTx)
+		return s, err
+	}, `SELECT rx_bytes,tx_bytes,last_rx,last_tx FROM telemetry_traffic_monthly WHERE node_id=? AND month=?`, nodeID, month)
+	if err != nil {
+		return err
+	}
+	if !ok {
 		_, err = t.tx.Exec(
 			`INSERT INTO telemetry_traffic_monthly(node_id,month,rx_bytes,tx_bytes,last_rx,last_tx,updated_at) VALUES(?,?,0,0,?,?,?)`,
 			nodeID, month, rxTotal, txTotal, now,
 		)
 		return err
 	}
-	if err != nil {
-		return err
-	}
 	// Handle both normal monotonic growth and host reboot counter reset (curr < last).
 	var dRx, dTx uint64
-	if rxTotal >= lastRx {
-		dRx = rxTotal - lastRx
+	if rxTotal >= cur.lastRx {
+		dRx = rxTotal - cur.lastRx
 	} else {
 		dRx = rxTotal
 	}
-	if txTotal >= lastTx {
-		dTx = txTotal - lastTx
+	if txTotal >= cur.lastTx {
+		dTx = txTotal - cur.lastTx
 	} else {
 		dTx = txTotal
 	}
 	_, err = t.tx.Exec(
 		`UPDATE telemetry_traffic_monthly SET rx_bytes=?, tx_bytes=?, last_rx=?, last_tx=?, updated_at=? WHERE node_id=? AND month=?`,
-		rxBytes+dRx, txBytes+dTx, rxTotal, txTotal, now, nodeID, month,
+		cur.rxBytes+dRx, cur.txBytes+dTx, rxTotal, txTotal, now, nodeID, month,
 	)
 	return err
 }
 
 func (t *txn) ListTrafficMonthly(month string) ([]port.TrafficMonthlyRow, error) {
-	rows, err := t.tx.Query(
-		`SELECT node_id,month,rx_bytes,tx_bytes,last_rx,last_tx,updated_at FROM telemetry_traffic_monthly WHERE month=? ORDER BY node_id ASC`,
-		month,
-	)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.TrafficMonthlyRow
-	for rows.Next() {
-		var r port.TrafficMonthlyRow
-		if err := rows.Scan(&r.NodeID, &r.Month, &r.RxBytes, &r.TxBytes, &r.LastRx, &r.LastTx, &r.UpdatedAt); err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
+	return queryAll(t.tx, func(r rowScanner) (port.TrafficMonthlyRow, error) {
+		var row port.TrafficMonthlyRow
+		err := r.Scan(&row.NodeID, &row.Month, &row.RxBytes, &row.TxBytes, &row.LastRx, &row.LastTx, &row.UpdatedAt)
+		return row, err
+	}, `SELECT node_id,month,rx_bytes,tx_bytes,last_rx,last_tx,updated_at FROM telemetry_traffic_monthly WHERE month=? ORDER BY node_id ASC`, month)
 }
 
 func (t *txn) rekeyRollupTable(table, fromID, toID string) error {
@@ -307,38 +273,29 @@ func (t *txn) RekeyTelemetryNode(fromID, toID string) error {
 	if err := t.rekeyRollupTable("telemetry_rollup_10m", fromID, toID); err != nil {
 		return err
 	}
-	rows, err := t.tx.Query(
-		`SELECT month,rx_bytes,tx_bytes,last_rx,last_tx,updated_at FROM telemetry_traffic_monthly WHERE node_id=?`,
-		fromID,
-	)
-	if err != nil {
-		return err
-	}
 	type trafficRow struct {
 		month            string
 		rx, tx, lRx, lTx uint64
 		updated          int64
 	}
-	var src []trafficRow
-	for rows.Next() {
-		var r trafficRow
-		if err := rows.Scan(&r.month, &r.rx, &r.tx, &r.lRx, &r.lTx, &r.updated); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		src = append(src, r)
-	}
-	if err := rows.Close(); err != nil {
+	src, err := queryAll(t.tx, func(r rowScanner) (trafficRow, error) {
+		var row trafficRow
+		err := r.Scan(&row.month, &row.rx, &row.tx, &row.lRx, &row.lTx, &row.updated)
+		return row, err
+	}, `SELECT month,rx_bytes,tx_bytes,last_rx,last_tx,updated_at FROM telemetry_traffic_monthly WHERE node_id=?`, fromID)
+	if err != nil {
 		return err
 	}
 	for _, r := range src {
-		var dRx, dTx, dLRx, dLTx uint64
-		var dUpdated int64
-		err := t.tx.QueryRow(
-			`SELECT rx_bytes,tx_bytes,last_rx,last_tx,updated_at FROM telemetry_traffic_monthly WHERE node_id=? AND month=?`,
-			toID, r.month,
-		).Scan(&dRx, &dTx, &dLRx, &dLTx, &dUpdated)
-		if err == sql.ErrNoRows {
+		dst, ok, err := queryOne(t.tx, func(sc rowScanner) (trafficRow, error) {
+			var d trafficRow
+			err := sc.Scan(&d.rx, &d.tx, &d.lRx, &d.lTx, &d.updated)
+			return d, err
+		}, `SELECT rx_bytes,tx_bytes,last_rx,last_tx,updated_at FROM telemetry_traffic_monthly WHERE node_id=? AND month=?`, toID, r.month)
+		if err != nil {
+			return err
+		}
+		if !ok {
 			if _, err := t.tx.Exec(
 				`UPDATE telemetry_traffic_monthly SET node_id=? WHERE node_id=? AND month=?`,
 				toID, fromID, r.month,
@@ -347,16 +304,13 @@ func (t *txn) RekeyTelemetryNode(fromID, toID string) error {
 			}
 			continue
 		}
-		if err != nil {
-			return err
-		}
-		lastRx, lastTx, updated := dLRx, dLTx, dUpdated
-		if r.updated >= dUpdated {
+		lastRx, lastTx, updated := dst.lRx, dst.lTx, dst.updated
+		if r.updated >= dst.updated {
 			lastRx, lastTx, updated = r.lRx, r.lTx, r.updated
 		}
 		if _, err := t.tx.Exec(
 			`UPDATE telemetry_traffic_monthly SET rx_bytes=?, tx_bytes=?, last_rx=?, last_tx=?, updated_at=? WHERE node_id=? AND month=?`,
-			dRx+r.rx, dTx+r.tx, lastRx, lastTx, updated, toID, r.month,
+			dst.rx+r.rx, dst.tx+r.tx, lastRx, lastTx, updated, toID, r.month,
 		); err != nil {
 			return err
 		}

@@ -1,8 +1,6 @@
 package sqlite
 
 import (
-	"database/sql"
-	"errors"
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -10,12 +8,18 @@ import (
 )
 
 func (t *txn) GetACMEAccount(dir string) (port.ACMEAccount, error) {
-	a := port.ACMEAccount{Directory: dir}
-	err := t.tx.QueryRow(`SELECT kid, sealed, created_at FROM acme_accounts WHERE directory=?`, dir).Scan(&a.KID, &a.Sealed, &a.CreatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return a, fault.User(fault.NotFound, "err.detail.host.no_acme_account_for", map[string]string{"value": fmt.Sprint(dir)}, "no ACME account for %s", dir)
+	a, ok, err := queryOne(t.tx, func(r rowScanner) (port.ACMEAccount, error) {
+		a := port.ACMEAccount{Directory: dir}
+		err := r.Scan(&a.KID, &a.Sealed, &a.CreatedAt)
+		return a, err
+	}, "SELECT kid, sealed, created_at FROM acme_accounts WHERE directory=?", dir)
+	if err != nil {
+		return a, err
 	}
-	return a, err
+	if !ok {
+		return port.ACMEAccount{Directory: dir}, fault.User(fault.NotFound, "err.detail.host.no_acme_account_for", map[string]string{"value": fmt.Sprint(dir)}, "no ACME account for %s", dir)
+	}
+	return a, nil
 }
 
 func (t *txn) PutACMEAccount(a port.ACMEAccount) error {

@@ -1,8 +1,6 @@
 package sqlite
 
 import (
-	"database/sql"
-	"errors"
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -11,11 +9,7 @@ import (
 // MasterKeyID implements port.SealedRepo (recorded when the schema was
 // created, Open).
 func (t *txn) MasterKeyID() (string, error) {
-	var v string
-	err := t.tx.QueryRow(`SELECT value FROM meta WHERE key='master_key_id'`).Scan(&v)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
+	v, _, err := queryOne(t.tx, scanScalar[string], `SELECT value FROM meta WHERE key='master_key_id'`)
 	return v, err
 }
 
@@ -27,11 +21,7 @@ func (t *txn) PutMasterKeyID(id string) error {
 
 // InstallationID implements port.SealedRepo and port.BackupRepo.
 func (t *txn) InstallationID() (string, error) {
-	var v string
-	err := t.tx.QueryRow(`SELECT value FROM meta WHERE key='installation_id'`).Scan(&v)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil
-	}
+	v, _, err := queryOne(t.tx, scanScalar[string], `SELECT value FROM meta WHERE key='installation_id'`)
 	return v, err
 }
 
@@ -54,24 +44,19 @@ func purposeExpr(c port.SealedColumn) string {
 func (t *txn) SealedRecords() ([]port.SealedRecord, error) {
 	var out []port.SealedRecord
 	for _, c := range port.SealedColumns {
-		rows, err := t.tx.Query(fmt.Sprintf("SELECT %s, %s, %s FROM %s WHERE %s IS NOT NULL ORDER BY %s", c.Key, purposeExpr(c), c.Column, c.Table, c.Column, c.Key))
-		if err != nil {
-			return nil, err
-		}
-		for rows.Next() {
+		q := fmt.Sprintf("SELECT %s, %s, %s FROM %s WHERE %s IS NOT NULL ORDER BY %s", c.Key, purposeExpr(c), c.Column, c.Table, c.Column, c.Key)
+		for r, err := range querySeq(t.tx, func(sc rowScanner) (port.SealedRecord, error) {
 			// the table comes from the registry itself (archtest rule sealed
 			// checks the literal bindings of the code that seals)
 			var r port.SealedRecord
 			r.Binding.Table, r.Column = c.Table, c.Column
-			if err := rows.Scan(&r.Binding.Row, &r.Binding.Purpose, &r.Sealed); err != nil {
-				rows.Close()
+			err := sc.Scan(&r.Binding.Row, &r.Binding.Purpose, &r.Sealed)
+			return r, err
+		}, q) {
+			if err != nil {
 				return nil, err
 			}
 			out = append(out, r)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, err
 		}
 	}
 	return out, nil

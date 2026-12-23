@@ -1,9 +1,7 @@
 package sqlite
 
 import (
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
@@ -14,13 +12,10 @@ import (
 
 const svcCols = `id,name,home,grp,origin,auto,pinned,runtime,spec,monitor,revision,installed,artifact_digest,note,created_at,updated_at`
 
-func scanService(sc interface{ Scan(...any) error }) (service.Record, error) {
+func scanService(sc rowScanner) (service.Record, error) {
 	var r service.Record
 	var name, home, grp, runtime, spec, mon string
 	if err := sc.Scan(&r.ID, &name, &home, &grp, &r.Origin, &r.Auto, &r.Pinned, &runtime, &spec, &mon, &r.Revision, &r.Installed, &r.ArtifactDigest, &r.Note, &r.CreatedAt, &r.UpdatedAt); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return r, fault.NotFound
-		}
 		return r, err
 	}
 	if err := jsonstrict.Decode([]byte(spec), &r.Spec); err != nil {
@@ -36,9 +31,12 @@ func scanService(sc interface{ Scan(...any) error }) (service.Record, error) {
 }
 
 func (t *txn) GetService(name string) (service.Record, error) {
-	r, err := scanService(t.tx.QueryRow(`SELECT `+svcCols+` FROM services WHERE name=?`, name))
+	r, ok, err := queryOne(t.tx, scanService, `SELECT `+svcCols+` FROM services WHERE name=?`, name)
 	if err != nil {
 		return r, err
+	}
+	if !ok {
+		return r, fault.NotFound
 	}
 	r.Delivered, err = t.delivered(name)
 	return r, err
@@ -46,21 +44,22 @@ func (t *txn) GetService(name string) (service.Record, error) {
 
 // delivered reads a service's bindings: credential → delivered version.
 func (t *txn) delivered(name string) (map[string]int, error) {
-	rows, err := t.tx.Query(`SELECT credential,delivered FROM secret_bindings WHERE service=? AND delivered>0`, name)
-	if err != nil {
-		return nil, err
+	type credVer struct {
+		c string
+		v int
 	}
-	defer rows.Close()
 	out := map[string]int{}
-	for rows.Next() {
-		var c string
-		var v int
-		if err := rows.Scan(&c, &v); err != nil {
+	for cv, err := range querySeq(t.tx, func(r rowScanner) (credVer, error) {
+		var cv credVer
+		err := r.Scan(&cv.c, &cv.v)
+		return cv, err
+	}, `SELECT credential,delivered FROM secret_bindings WHERE service=? AND delivered>0`, name) {
+		if err != nil {
 			return nil, err
 		}
-		out[c] = v
+		out[cv.c] = cv.v
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // bind replaces a service's bindings: one per credential, with the
@@ -82,46 +81,29 @@ func (t *txn) bind(r service.Record) error {
 }
 
 func (t *txn) ListServices() ([]service.Record, error) {
-	rows, err := t.tx.Query(`SELECT ` + svcCols + ` FROM services ORDER BY name`)
-	if err != nil {
-		return nil, err
+	out, err := queryAll(t.tx, scanService, `SELECT `+svcCols+` FROM services ORDER BY name`)
+	if err != nil || len(out) == 0 {
+		return out, err
 	}
-	var out []service.Record
-	for rows.Next() {
-		r, err := scanService(rows)
-		if err != nil {
-			rows.Close()
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	if err := rows.Close(); err != nil {
-		return nil, err
-	}
-	if len(out) == 0 {
-		return out, nil
+	type binding struct {
+		svc, cred string
+		ver       int
 	}
 	byService := map[string]map[string]int{}
-	drows, err := t.tx.Query(`SELECT service, credential, delivered FROM secret_bindings WHERE delivered > 0`)
-	if err != nil {
-		return nil, err
-	}
-	for drows.Next() {
-		var svcName, cred string
-		var ver int
-		if err := drows.Scan(&svcName, &cred, &ver); err != nil {
-			drows.Close()
+	for b, err := range querySeq(t.tx, func(r rowScanner) (binding, error) {
+		var b binding
+		err := r.Scan(&b.svc, &b.cred, &b.ver)
+		return b, err
+	}, `SELECT service, credential, delivered FROM secret_bindings WHERE delivered > 0`) {
+		if err != nil {
 			return nil, err
 		}
-		m := byService[svcName]
+		m := byService[b.svc]
 		if m == nil {
 			m = map[string]int{}
-			byService[svcName] = m
+			byService[b.svc] = m
 		}
-		m[cred] = ver
-	}
-	if err := drows.Close(); err != nil {
-		return nil, err
+		m[b.cred] = b.ver
 	}
 	for i := range out {
 		if m := byService[out[i].Spec.Name]; m != nil {
@@ -176,20 +158,18 @@ func (t *txn) DeleteService(name string, expect int64) error {
 }
 
 func (t *txn) Grants(name string) (service.Grants, error) {
-	rows, err := t.tx.Query(`SELECT service,kind,spec_digest,reason,granted_by,created_at FROM service_grants WHERE service=?`, name)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	out := service.Grants{}
-	for rows.Next() {
+	for a, err := range querySeq(t.tx, func(r rowScanner) (service.Grant, error) {
 		var a service.Grant
-		if err := rows.Scan(&a.Service, &a.Kind, &a.SpecDigest, &a.Reason, &a.GrantedBy, &a.CreatedAt); err != nil {
+		err := r.Scan(&a.Service, &a.Kind, &a.SpecDigest, &a.Reason, &a.GrantedBy, &a.CreatedAt)
+		return a, err
+	}, `SELECT service,kind,spec_digest,reason,granted_by,created_at FROM service_grants WHERE service=?`, name) {
+		if err != nil {
 			return nil, err
 		}
 		out[a.Kind] = a
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 func (t *txn) PutGrant(a service.Grant) error {

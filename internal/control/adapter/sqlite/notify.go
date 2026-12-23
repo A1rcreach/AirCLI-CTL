@@ -1,7 +1,6 @@
 package sqlite
 
 import (
-	"database/sql"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -13,7 +12,11 @@ import (
 
 const notCols = `n.id,n.node_id,n.topic,n.severity,n.subject,n.title,n.body,n.audience_kind,n.audience,n.dedupe_key,n.count,n.created_at,n.last_at`
 
-func scanNotification(sc interface{ Scan(...any) error }, extra ...any) (notify.Notification, error) {
+func scanNotification(sc rowScanner) (notify.Notification, error) {
+	return scanNotificationExtra(sc)
+}
+
+func scanNotificationExtra(sc rowScanner, extra ...any) (notify.Notification, error) {
 	var n notify.Notification
 	var sev, kind, title, body string
 	err := sc.Scan(append([]any{&n.ID, &n.NodeID, &n.Topic, &sev, &n.Subject, &title, &body, &kind, &n.Audience.Value, &n.DedupeKey, &n.Count, &n.CreatedAt, &n.LastAt}, extra...)...)
@@ -32,14 +35,13 @@ func textJSON(t notify.Text) string {
 
 func (t *txn) UpsertNotification(n notify.Notification) (notify.Notification, port.NotifyUpsert, error) {
 	if n.EventKey != "" {
-		var id int64
-		err := t.tx.QueryRow(`SELECT notification_id FROM notification_events WHERE event_key=?`, n.EventKey).Scan(&id)
-		if err == nil {
+		id, ok, err := queryOne(t.tx, scanScalar[int64], `SELECT notification_id FROM notification_events WHERE event_key=?`, n.EventKey)
+		if err != nil {
+			return n, 0, err
+		}
+		if ok {
 			n.ID = id
 			return n, port.NotifyReplay, nil // this event was already applied
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return n, 0, err
 		}
 	}
 	n, status, err := t.upsertNotification(n)
@@ -51,8 +53,11 @@ func (t *txn) UpsertNotification(n notify.Notification) (notify.Notification, po
 
 func (t *txn) upsertNotification(n notify.Notification) (notify.Notification, port.NotifyUpsert, error) {
 	if n.DedupeKey != "" {
-		cur, err := scanNotification(t.tx.QueryRow(`SELECT `+notCols+` FROM notifications n WHERE dedupe_key=?`, n.DedupeKey))
-		if err == nil {
+		cur, ok, err := queryOne(t.tx, scanNotification, `SELECT `+notCols+` FROM notifications n WHERE dedupe_key=?`, n.DedupeKey)
+		if err != nil {
+			return n, 0, err
+		}
+		if ok {
 			cur.Count++
 			cur.LastAt = n.LastAt
 			cur.NodeID = n.NodeID
@@ -64,9 +69,6 @@ func (t *txn) upsertNotification(n notify.Notification) (notify.Notification, po
 			}
 			_, err := t.exec(`DELETE FROM notification_reads WHERE notification_id=?`, cur.ID)
 			return cur, port.NotifyUpdated, err
-		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return n, 0, err
 		}
 	}
 	n.Count = 1
@@ -118,22 +120,15 @@ func (t *txn) ListNotifications(r port.NotifyReader, f port.NotifyFilter) ([]por
 	}
 	q += ` ORDER BY n.id DESC LIMIT ?`
 	args = append(args, f.Limit)
-	rows, err := t.tx.Query(q, args...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.NotifyView
-	for rows.Next() {
+	return queryAll(t.tx, func(sc rowScanner) (port.NotifyView, error) {
 		var v port.NotifyView
-		n, err := scanNotification(rows, &v.ReadAt)
+		n, err := scanNotificationExtra(sc, &v.ReadAt)
 		if err != nil {
-			return nil, err
+			return v, err
 		}
 		v.Notification, v.Read = n, v.ReadAt != 0
-		out = append(out, v)
-	}
-	return out, rows.Err()
+		return v, nil
+	}, q, args...)
 }
 
 func (t *txn) CountNotifications(r port.NotifyReader) (int64, int64, error) {
@@ -156,20 +151,7 @@ func (t *txn) visibleIDs(r port.NotifyReader, ids []int64) ([]int64, error) {
 	for _, id := range ids {
 		a = append(a, id)
 	}
-	rows, err := t.tx.Query(q, append(a, args...)...)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			return nil, err
-		}
-		out = append(out, id)
-	}
-	return out, rows.Err()
+	return queryAll(t.tx, scanScalar[int64], q, append(a, args...)...)
 }
 
 func (t *txn) MarkRead(r port.NotifyReader, ids []int64, at int64) (int64, error) {
@@ -226,7 +208,7 @@ func (t *txn) ResolveNotifications(dedupeKey string, at int64) (int64, error) {
 
 // ---- Channels ----
 
-func scanChannel(sc interface{ Scan(...any) error }) (notify.Channel, error) {
+func scanChannel(sc rowScanner) (notify.Channel, error) {
 	var ch notify.Channel
 	var kind, cfgJSON string
 	var enabled int
@@ -265,53 +247,19 @@ func (t *txn) CreateChannel(ch notify.Channel) error {
 }
 
 func (t *txn) GetChannel(id string) (notify.Channel, bool, error) {
-	ch, err := scanChannel(t.tx.QueryRow(`SELECT id,name,kind,enabled,config_json,secret_sealed,created_at,updated_at FROM notify_channels WHERE id=?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return ch, false, nil
-	}
-	return ch, err == nil, err
+	return queryOne(t.tx, scanChannel, `SELECT id,name,kind,enabled,config_json,secret_sealed,created_at,updated_at FROM notify_channels WHERE id=?`, id)
 }
 
 func (t *txn) GetChannelByName(name string) (notify.Channel, bool, error) {
-	ch, err := scanChannel(t.tx.QueryRow(`SELECT id,name,kind,enabled,config_json,secret_sealed,created_at,updated_at FROM notify_channels WHERE name=?`, name))
-	if errors.Is(err, sql.ErrNoRows) {
-		return ch, false, nil
-	}
-	return ch, err == nil, err
+	return queryOne(t.tx, scanChannel, `SELECT id,name,kind,enabled,config_json,secret_sealed,created_at,updated_at FROM notify_channels WHERE name=?`, name)
 }
 
 func (t *txn) ListChannels() ([]notify.Channel, error) {
-	rows, err := t.tx.Query(`SELECT id,name,kind,enabled,config_json,secret_sealed,created_at,updated_at FROM notify_channels ORDER BY name ASC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []notify.Channel
-	for rows.Next() {
-		ch, err := scanChannel(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, ch)
-	}
-	return out, rows.Err()
+	return queryAll(t.tx, scanChannel, `SELECT id,name,kind,enabled,config_json,secret_sealed,created_at,updated_at FROM notify_channels ORDER BY name ASC`)
 }
 
 func (t *txn) ListEnabledChannels() ([]notify.Channel, error) {
-	rows, err := t.tx.Query(`SELECT id,name,kind,enabled,config_json,secret_sealed,created_at,updated_at FROM notify_channels WHERE enabled=1 ORDER BY name ASC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []notify.Channel
-	for rows.Next() {
-		ch, err := scanChannel(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, ch)
-	}
-	return out, rows.Err()
+	return queryAll(t.tx, scanChannel, `SELECT id,name,kind,enabled,config_json,secret_sealed,created_at,updated_at FROM notify_channels WHERE enabled=1 ORDER BY name ASC`)
 }
 
 func (t *txn) UpdateChannel(ch notify.Channel) error {
@@ -333,7 +281,7 @@ func (t *txn) DeleteChannel(id string) (bool, error) {
 
 const sigCols = `id,origin,node_id,topic,severity,state,fingerprint,dedupe_key,subject,title_json,body_json,labels_json,occurred_at,received_at,resolved_at,repeat_count,flap_count,spoke_epoch,first_fired_at,last_resolved_at`
 
-func scanSignal(sc interface{ Scan(...any) error }) (notify.SignalRecord, error) {
+func scanSignal(sc rowScanner) (notify.SignalRecord, error) {
 	var s notify.SignalRecord
 	var origin, sev, state, titleJSON, bodyJSON, labelsJSON string
 	err := sc.Scan(&s.ID, &origin, &s.NodeID, &s.Topic, &sev, &state, &s.Fingerprint, &s.DedupeKey,
@@ -367,8 +315,11 @@ func signalLabelsJSON(m map[string]string) string {
 
 func (t *txn) UpsertSignal(s notify.SignalRecord) (notify.SignalRecord, bool, error) {
 	if s.Fingerprint != "" {
-		cur, err := scanSignal(t.tx.QueryRow(`SELECT `+sigCols+` FROM notify_signals WHERE fingerprint=?`, s.Fingerprint))
-		if err == nil {
+		cur, ok, err := queryOne(t.tx, scanSignal, `SELECT `+sigCols+` FROM notify_signals WHERE fingerprint=?`, s.Fingerprint)
+		if err != nil {
+			return s, false, err
+		}
+		if ok {
 			wasResolved := cur.State == notify.StateResolved
 			cur.Origin = s.Origin
 			cur.NodeID = s.NodeID
@@ -408,9 +359,6 @@ func (t *txn) UpsertSignal(s notify.SignalRecord) (notify.SignalRecord, bool, er
 				s.ResolvedAt, cur.RepeatCount, cur.FlapCount, cur.SpokeEpoch, cur.FirstFiredAt, cur.LastResolvedAt, cur.ID)
 			return cur, wasResolved, err
 		}
-		if !errors.Is(err, sql.ErrNoRows) {
-			return s, false, err
-		}
 	}
 	if s.RepeatCount <= 0 {
 		s.RepeatCount = 1
@@ -423,15 +371,9 @@ func (t *txn) UpsertSignal(s notify.SignalRecord) (notify.SignalRecord, bool, er
 }
 
 func (t *txn) ResolveSignalByFingerprint(fp string, resolvedAt int64) (notify.SignalRecord, bool, error) {
-	cur, err := scanSignal(t.tx.QueryRow(`SELECT `+sigCols+` FROM notify_signals WHERE fingerprint=?`, fp))
-	if errors.Is(err, sql.ErrNoRows) {
-		return cur, false, nil
-	}
-	if err != nil {
+	cur, ok, err := queryOne(t.tx, scanSignal, `SELECT `+sigCols+` FROM notify_signals WHERE fingerprint=?`, fp)
+	if err != nil || !ok || cur.State == notify.StateResolved {
 		return cur, false, err
-	}
-	if cur.State == notify.StateResolved {
-		return cur, false, nil
 	}
 	cur.State = notify.StateResolved
 	cur.ResolvedAt = resolvedAt
@@ -440,11 +382,7 @@ func (t *txn) ResolveSignalByFingerprint(fp string, resolvedAt int64) (notify.Si
 }
 
 func (t *txn) GetSignal(id string) (notify.SignalRecord, bool, error) {
-	s, err := scanSignal(t.tx.QueryRow(`SELECT `+sigCols+` FROM notify_signals WHERE id=?`, id))
-	if errors.Is(err, sql.ErrNoRows) {
-		return s, false, nil
-	}
-	return s, err == nil, err
+	return queryOne(t.tx, scanSignal, `SELECT `+sigCols+` FROM notify_signals WHERE id=?`, id)
 }
 
 func (t *txn) CountActiveSignals(nodeID string) (int64, int64, error) {
@@ -462,27 +400,32 @@ func (t *txn) CountActiveSignals(nodeID string) (int64, int64, error) {
 }
 
 func (t *txn) UpsertGroup(groupKey string, waitUntil, repeatSec, now int64) (bool, error) {
-	var state string
-	var lastSent int64
-	err := t.tx.QueryRow(`SELECT state, last_sent_at FROM notify_groups WHERE group_key=?`, groupKey).Scan(&state, &lastSent)
-	if errors.Is(err, sql.ErrNoRows) {
+	type grp struct {
+		state    string
+		lastSent int64
+	}
+	g, ok, err := queryOne(t.tx, func(r rowScanner) (grp, error) {
+		var g grp
+		err := r.Scan(&g.state, &g.lastSent)
+		return g, err
+	}, `SELECT state, last_sent_at FROM notify_groups WHERE group_key=?`, groupKey)
+	if err != nil {
+		return false, err
+	}
+	if !ok {
 		_, err = t.exec(`INSERT INTO notify_groups(group_key,state,group_wait_until,last_sent_at,repeat_interval_sec,created_at,updated_at)
 			VALUES(?,'pending',?,0,?,?,?)`, groupKey, waitUntil, repeatSec, now, now)
 		return false, err
 	}
-	if err != nil {
-		return false, err
-	}
-	if state == "resolved" {
+	if g.state == "resolved" {
 		// Re-firing a previously resolved group starts a fresh incident cycle.
-		lastSent = 0
 		_, err = t.exec(`UPDATE notify_groups SET state='pending', last_sent_at=0, group_wait_until=?, repeat_interval_sec=?, updated_at=? WHERE group_key=?`,
 			waitUntil, repeatSec, now, groupKey)
 		return false, err
 	}
 	_, err = t.exec(`UPDATE notify_groups SET state='pending', group_wait_until=?, repeat_interval_sec=?, updated_at=? WHERE group_key=?`,
 		waitUntil, repeatSec, now, groupKey)
-	return lastSent > 0, err
+	return g.lastSent > 0, err
 }
 
 func (t *txn) MarkGroupSent(groupKey string, now int64) error {
@@ -499,23 +442,12 @@ func (t *txn) CancelUnsentSignalDeliveries(signalID, defaultGroupKey, reason str
 		groupSet[defaultGroupKey] = struct{}{}
 	}
 	if signalID != "" {
-		rows, err := t.tx.Query(`SELECT DISTINCT group_key FROM notify_deliveries WHERE signal_id=? AND group_key<>''`, signalID)
-		if err != nil {
-			return 0, err
-		}
-		for rows.Next() {
-			var gk string
-			if err := rows.Scan(&gk); err != nil {
-				rows.Close()
+		for gk, err := range querySeq(t.tx, scanScalar[string], `SELECT DISTINCT group_key FROM notify_deliveries WHERE signal_id=? AND group_key<>''`, signalID) {
+			if err != nil {
 				return 0, err
 			}
 			groupSet[gk] = struct{}{}
 		}
-		if err := rows.Err(); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		rows.Close()
 	}
 
 	var cancelled int64
@@ -549,7 +481,7 @@ func (t *txn) CancelUnsentSignalDeliveries(signalID, defaultGroupKey, reason str
 
 const delCols = `id,channel_id,signal_id,group_key,state,attempt,next_attempt_at,lease_token,lease_until,last_error,created_at,updated_at`
 
-func scanDelivery(sc interface{ Scan(...any) error }) (notify.DeliveryRecord, error) {
+func scanDelivery(sc rowScanner) (notify.DeliveryRecord, error) {
 	var d notify.DeliveryRecord
 	var state string
 	err := sc.Scan(&d.ID, &d.ChannelID, &d.SignalID, &d.GroupKey, &state, &d.Attempt,
@@ -569,23 +501,10 @@ func (t *txn) ListDueDeliveries(now int64, limit int) ([]notify.DeliveryRecord, 
 	if limit <= 0 {
 		limit = 100
 	}
-	rows, err := t.tx.Query(`SELECT `+delCols+` FROM notify_deliveries
+	return queryAll(t.tx, scanDelivery, `SELECT `+delCols+` FROM notify_deliveries
 		WHERE (state IN ('queued','failed') AND next_attempt_at<=?)
 		   OR (state='leased' AND lease_until<=?)
 		ORDER BY next_attempt_at ASC, created_at ASC LIMIT ?`, now, now, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []notify.DeliveryRecord
-	for rows.Next() {
-		d, err := scanDelivery(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, d)
-	}
-	return out, rows.Err()
 }
 
 func (t *txn) ClaimDelivery(id, leaseToken string, now, leaseUntil int64) (bool, error) {
@@ -624,45 +543,42 @@ func (t *txn) PipelineStatus() (notify.PipelineStats, error) {
 		QueueByState:   map[notify.DeliveryState]int64{},
 		ChannelsByKind: map[notify.ChannelKind][2]int64{},
 	}
-	rows, err := t.tx.Query(`SELECT state, COUNT(*) FROM notify_deliveries GROUP BY state`)
-	if err != nil {
-		return st, err
+	type stateCount struct {
+		state string
+		cnt   int64
 	}
-	for rows.Next() {
-		var state string
-		var cnt int64
-		if err := rows.Scan(&state, &cnt); err != nil {
-			rows.Close()
+	for sc, err := range querySeq(t.tx, func(r rowScanner) (stateCount, error) {
+		var sc stateCount
+		err := r.Scan(&sc.state, &sc.cnt)
+		return sc, err
+	}, `SELECT state, COUNT(*) FROM notify_deliveries GROUP BY state`) {
+		if err != nil {
 			return st, err
 		}
-		ds := notify.DeliveryState(state)
-		st.QueueByState[ds] = cnt
+		ds := notify.DeliveryState(sc.state)
+		st.QueueByState[ds] = sc.cnt
 		if ds == notify.DeliveryDead {
-			st.DeadCount = cnt
+			st.DeadCount = sc.cnt
 		}
 	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return st, err
-	}
-	rows.Close()
 
 	if err := t.tx.QueryRow(`SELECT COUNT(*) FROM notify_signals WHERE state='firing' AND fingerprint<>''`).Scan(&st.ActiveSignals); err != nil {
 		return st, err
 	}
 
-	crows, err := t.tx.Query(`SELECT kind, COUNT(*), COALESCE(SUM(CASE WHEN enabled=1 THEN 1 ELSE 0 END),0) FROM notify_channels GROUP BY kind`)
-	if err != nil {
-		return st, err
+	type kindCount struct {
+		kind           string
+		total, enabled int64
 	}
-	defer crows.Close()
-	for crows.Next() {
-		var kind string
-		var total, enabled int64
-		if err := crows.Scan(&kind, &total, &enabled); err != nil {
+	for kc, err := range querySeq(t.tx, func(r rowScanner) (kindCount, error) {
+		var kc kindCount
+		err := r.Scan(&kc.kind, &kc.total, &kc.enabled)
+		return kc, err
+	}, `SELECT kind, COUNT(*), COALESCE(SUM(CASE WHEN enabled=1 THEN 1 ELSE 0 END),0) FROM notify_channels GROUP BY kind`) {
+		if err != nil {
 			return st, err
 		}
-		st.ChannelsByKind[notify.ChannelKind(kind)] = [2]int64{total, enabled}
+		st.ChannelsByKind[notify.ChannelKind(kc.kind)] = [2]int64{kc.total, kc.enabled}
 	}
-	return st, crows.Err()
+	return st, nil
 }

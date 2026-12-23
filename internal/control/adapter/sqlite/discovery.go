@@ -2,20 +2,14 @@ package sqlite
 
 // IgnoredObjects lists the object keys discovery is kept off.
 func (t *txn) IgnoredObjects() ([]string, error) {
-	rows, err := t.tx.Query(`SELECT key FROM discovery_ignored ORDER BY key`)
+	out, err := queryAll(t.tx, scanScalar[string], `SELECT key FROM discovery_ignored ORDER BY key`)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	out := []string{}
-	for rows.Next() {
-		var k string
-		if err := rows.Scan(&k); err != nil {
-			return nil, err
-		}
-		out = append(out, k)
+	if out == nil {
+		return []string{}, nil
 	}
-	return out, rows.Err()
+	return out, nil
 }
 
 // IgnoreObject keeps discovery off key (again: no change).
@@ -63,19 +57,20 @@ func (t *txn) PutDiscoveryBookkeeping(seen, missing map[string]int64) error {
 }
 
 func (t *txn) pairs(q string) (map[string]int64, error) {
-	rows, err := t.tx.Query(q)
-	if err != nil {
-		return nil, err
+	type kv struct {
+		k string
+		v int64
 	}
-	defer rows.Close()
 	out := map[string]int64{}
-	for rows.Next() {
-		var k string
-		var v int64
-		if err := rows.Scan(&k, &v); err != nil {
+	for p, err := range querySeq(t.tx, func(r rowScanner) (kv, error) {
+		var p kv
+		err := r.Scan(&p.k, &p.v)
+		return p, err
+	}, q) {
+		if err != nil {
 			return nil, err
 		}
-		out[k] = v
+		out[p.k] = p.v
 	}
-	return out, rows.Err()
+	return out, nil
 }

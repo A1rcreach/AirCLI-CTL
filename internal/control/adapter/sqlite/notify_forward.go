@@ -1,9 +1,7 @@
 package sqlite
 
 import (
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
@@ -12,30 +10,29 @@ import (
 // ---- Spoke 3-table Dual-Layer Forward Outbox ----
 
 func (t *txn) ForwardMetaGet() (notify.ForwardMeta, bool, error) {
-	var m notify.ForwardMeta
-	var byTopicJSON, topFPJSON string
-	var active int
-	err := t.tx.QueryRow(`SELECT spoke_epoch,hub_epoch,acked_state_seq,acked_event_seq,acked_overflow_seq,next_state_seq,next_event_seq,
+	return queryOne(t.tx, func(r rowScanner) (notify.ForwardMeta, error) {
+		var m notify.ForwardMeta
+		var byTopicJSON, topFPJSON string
+		var active int
+		if err := r.Scan(
+			&m.SpokeEpoch, &m.HubEpoch, &m.AckedStateSeq, &m.AckedEventSeq, &m.AckedOverflowSeq, &m.NextStateSeq, &m.NextEventSeq,
+			&m.OverflowDropped, &byTopicJSON, &topFPJSON, &m.OverflowLastAt, &active, &m.OverflowSeq,
+		); err != nil {
+			return m, err
+		}
+		m.OverflowActive = active != 0
+		m.OverflowByTopic = map[string]int64{}
+		m.OverflowTopFP = map[string]int64{}
+		if byTopicJSON != "" && byTopicJSON != "{}" {
+			_ = json.Unmarshal([]byte(byTopicJSON), &m.OverflowByTopic)
+		}
+		if topFPJSON != "" && topFPJSON != "{}" {
+			_ = json.Unmarshal([]byte(topFPJSON), &m.OverflowTopFP)
+		}
+		return m, nil
+	}, `SELECT spoke_epoch,hub_epoch,acked_state_seq,acked_event_seq,acked_overflow_seq,next_state_seq,next_event_seq,
 		overflow_dropped,overflow_by_topic_json,overflow_top_fp_json,overflow_last_at,overflow_active,overflow_seq
-		FROM notify_forward_meta WHERE id=1`).Scan(
-		&m.SpokeEpoch, &m.HubEpoch, &m.AckedStateSeq, &m.AckedEventSeq, &m.AckedOverflowSeq, &m.NextStateSeq, &m.NextEventSeq,
-		&m.OverflowDropped, &byTopicJSON, &topFPJSON, &m.OverflowLastAt, &active, &m.OverflowSeq)
-	if errors.Is(err, sql.ErrNoRows) {
-		return m, false, nil
-	}
-	if err != nil {
-		return m, false, err
-	}
-	m.OverflowActive = active != 0
-	m.OverflowByTopic = map[string]int64{}
-	m.OverflowTopFP = map[string]int64{}
-	if byTopicJSON != "" && byTopicJSON != "{}" {
-		_ = json.Unmarshal([]byte(byTopicJSON), &m.OverflowByTopic)
-	}
-	if topFPJSON != "" && topFPJSON != "{}" {
-		_ = json.Unmarshal([]byte(topFPJSON), &m.OverflowTopFP)
-	}
-	return m, true, nil
+		FROM notify_forward_meta WHERE id=1`)
 }
 
 func (t *txn) ForwardMetaPut(m notify.ForwardMeta) error {
@@ -75,7 +72,7 @@ func (t *txn) ForwardMetaPut(m notify.ForwardMeta) error {
 
 const fwdActiveCols = `fingerprint,state,acked_state,state_seq,severity,topic,scope,repeat_count,flap_count,first_fired_at,last_fired_at,last_resolved_at,payload_json,updated_at,resolved_at`
 
-func scanForwardActive(sc interface{ Scan(...any) error }) (notify.ForwardActiveRecord, error) {
+func scanForwardActive(sc rowScanner) (notify.ForwardActiveRecord, error) {
 	var r notify.ForwardActiveRecord
 	var state, acked, sev string
 	err := sc.Scan(&r.Fingerprint, &state, &acked, &r.StateSeq, &sev, &r.Topic, &r.Scope,
@@ -88,11 +85,7 @@ func scanForwardActive(sc interface{ Scan(...any) error }) (notify.ForwardActive
 }
 
 func (t *txn) ForwardActiveGet(fp string) (notify.ForwardActiveRecord, bool, error) {
-	r, err := scanForwardActive(t.tx.QueryRow(`SELECT `+fwdActiveCols+` FROM notify_forward_active WHERE fingerprint=?`, fp))
-	if errors.Is(err, sql.ErrNoRows) {
-		return r, false, nil
-	}
-	return r, err == nil, err
+	return queryOne(t.tx, scanForwardActive, `SELECT `+fwdActiveCols+` FROM notify_forward_active WHERE fingerprint=?`, fp)
 }
 
 func (t *txn) ForwardActivePut(r notify.ForwardActiveRecord) error {
@@ -128,21 +121,8 @@ func (t *txn) ForwardActiveListPending(afterSeq int64, limit int) ([]notify.Forw
 	if limit <= 0 {
 		limit = notify.MaxReportBatchItems
 	}
-	rows, err := t.tx.Query(`SELECT `+fwdActiveCols+` FROM notify_forward_active
+	return queryAll(t.tx, scanForwardActive, `SELECT `+fwdActiveCols+` FROM notify_forward_active
 		WHERE state_seq > ? ORDER BY state_seq ASC LIMIT ?`, afterSeq, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []notify.ForwardActiveRecord
-	for rows.Next() {
-		r, err := scanForwardActive(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }
 
 // ForwardActiveListSnapshot uses keyset pagination (fingerprint > ?) — never OFFSET.
@@ -150,21 +130,8 @@ func (t *txn) ForwardActiveListSnapshot(afterFP string, limit int) ([]notify.For
 	if limit <= 0 {
 		limit = notify.MaxReportBatchItems
 	}
-	rows, err := t.tx.Query(`SELECT `+fwdActiveCols+` FROM notify_forward_active
+	return queryAll(t.tx, scanForwardActive, `SELECT `+fwdActiveCols+` FROM notify_forward_active
 		WHERE state='firing' AND fingerprint > ? ORDER BY fingerprint ASC LIMIT ?`, afterFP, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []notify.ForwardActiveRecord
-	for rows.Next() {
-		r, err := scanForwardActive(rows)
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, r)
-	}
-	return out, rows.Err()
 }
 
 func (t *txn) ForwardActiveStats() (int, int64, error) {
@@ -175,50 +142,41 @@ func (t *txn) ForwardActiveStats() (int, int64, error) {
 }
 
 func (t *txn) ForwardActiveEvictOne() (string, string, bool, error) {
-	var fp, topic string
-	err := t.tx.QueryRow(`SELECT fingerprint, topic FROM notify_forward_active
+	type victim struct{ fp, topic string }
+	v, ok, err := queryOne(t.tx, func(r rowScanner) (victim, error) {
+		var v victim
+		err := r.Scan(&v.fp, &v.topic)
+		return v, err
+	}, `SELECT fingerprint, topic FROM notify_forward_active
 		ORDER BY
 			CASE state WHEN 'resolved' THEN 0 ELSE 1 END ASC,
 			CASE severity WHEN 'info' THEN 1 WHEN 'warning' THEN 2 WHEN 'error' THEN 3 ELSE 4 END ASC,
 			updated_at ASC
-		LIMIT 1`).Scan(&fp, &topic)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", "", false, nil
-	}
-	if err != nil {
+		LIMIT 1`)
+	if err != nil || !ok {
 		return "", "", false, err
 	}
-	_, err = t.exec(`DELETE FROM notify_forward_active WHERE fingerprint=?`, fp)
-	return fp, topic, err == nil, err
+	_, err = t.exec(`DELETE FROM notify_forward_active WHERE fingerprint=?`, v.fp)
+	return v.fp, v.topic, err == nil, err
 }
 
 func (t *txn) ForwardActiveAck(maxSeq int64, rejected map[int64]bool, now int64) error {
 	if maxSeq <= 0 {
 		return nil
 	}
-	rows, err := t.tx.Query(`SELECT fingerprint, state, state_seq FROM notify_forward_active WHERE state_seq > 0 AND state_seq <= ?`, maxSeq)
-	if err != nil {
-		return err
-	}
 	type item struct {
 		fp    string
 		state string
 		seq   int64
 	}
-	var list []item
-	for rows.Next() {
+	list, err := queryAll(t.tx, func(r rowScanner) (item, error) {
 		var it item
-		if err := rows.Scan(&it.fp, &it.state, &it.seq); err != nil {
-			rows.Close()
-			return err
-		}
-		list = append(list, it)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
+		err := r.Scan(&it.fp, &it.state, &it.seq)
+		return it, err
+	}, `SELECT fingerprint, state, state_seq FROM notify_forward_active WHERE state_seq > 0 AND state_seq <= ?`, maxSeq)
+	if err != nil {
 		return err
 	}
-	rows.Close()
 	for _, it := range list {
 		if rejected[it.seq] {
 			// Permanently acknowledge past poison pill by removing it.
@@ -258,23 +216,14 @@ func (t *txn) ForwardEventListPending(afterSeq int64, limit int) ([]notify.Forwa
 	if limit <= 0 {
 		limit = notify.MaxReportBatchItems
 	}
-	rows, err := t.tx.Query(`SELECT event_seq,severity,topic,scope,payload_json,created_at FROM notify_forward_events
-		WHERE event_seq > ? ORDER BY event_seq ASC LIMIT ?`, afterSeq, limit)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []notify.ForwardEventRecord
-	for rows.Next() {
+	return queryAll(t.tx, func(sc rowScanner) (notify.ForwardEventRecord, error) {
 		var r notify.ForwardEventRecord
 		var sev string
-		if err := rows.Scan(&r.EventSeq, &sev, &r.Topic, &r.Scope, &r.PayloadJSON, &r.CreatedAt); err != nil {
-			return nil, err
-		}
+		err := sc.Scan(&r.EventSeq, &sev, &r.Topic, &r.Scope, &r.PayloadJSON, &r.CreatedAt)
 		r.Severity = notify.Severity(sev)
-		out = append(out, r)
-	}
-	return out, rows.Err()
+		return r, err
+	}, `SELECT event_seq,severity,topic,scope,payload_json,created_at FROM notify_forward_events
+		WHERE event_seq > ? ORDER BY event_seq ASC LIMIT ?`, afterSeq, limit)
 }
 
 func (t *txn) ForwardPendingCounts(ackedStateSeq, ackedEventSeq int64) (int64, int64, error) {
@@ -296,21 +245,24 @@ func (t *txn) ForwardEventStats() (int, int64, error) {
 }
 
 func (t *txn) ForwardEventEvictOne() (string, bool, error) {
-	var seq int64
-	var topic string
-	err := t.tx.QueryRow(`SELECT event_seq, topic FROM notify_forward_events
+	type victim struct {
+		seq   int64
+		topic string
+	}
+	v, ok, err := queryOne(t.tx, func(r rowScanner) (victim, error) {
+		var v victim
+		err := r.Scan(&v.seq, &v.topic)
+		return v, err
+	}, `SELECT event_seq, topic FROM notify_forward_events
 		ORDER BY
 			CASE severity WHEN 'info' THEN 1 WHEN 'warning' THEN 2 WHEN 'error' THEN 3 ELSE 4 END ASC,
 			event_seq ASC
-		LIMIT 1`).Scan(&seq, &topic)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
-	if err != nil {
+		LIMIT 1`)
+	if err != nil || !ok {
 		return "", false, err
 	}
-	_, err = t.exec(`DELETE FROM notify_forward_events WHERE event_seq=?`, seq)
-	return topic, err == nil, err
+	_, err = t.exec(`DELETE FROM notify_forward_events WHERE event_seq=?`, v.seq)
+	return v.topic, err == nil, err
 }
 
 func (t *txn) ForwardEventDeleteUpTo(seq int64) error {
@@ -348,12 +300,7 @@ func (t *txn) ForwardWipeAll() error {
 // ---- Hub Spoke-Report Receiver (Meta, Node Auth, Cursors) ----
 
 func (t *txn) MetaGet(key string) (string, bool, error) {
-	var val string
-	err := t.tx.QueryRow(`SELECT value FROM meta WHERE key=?`, key).Scan(&val)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", false, nil
-	}
-	return val, err == nil, err
+	return queryOne(t.tx, scanScalar[string], `SELECT value FROM meta WHERE key=?`, key)
 }
 
 func (t *txn) MetaSet(key, val string) error {
@@ -362,34 +309,37 @@ func (t *txn) MetaSet(key, val string) error {
 }
 
 func (t *txn) NodeAuthInfo(nodeID string) (string, map[string]string, bool, error) {
-	var status, rawLabels string
-	err := t.tx.QueryRow(`SELECT status, labels FROM nodes WHERE id=?`, nodeID).Scan(&status, &rawLabels)
-	if errors.Is(err, sql.ErrNoRows) {
-		return "", nil, false, nil
+	type authInfo struct {
+		status string
+		labels map[string]string
 	}
-	if err != nil {
-		return "", nil, false, err
-	}
-	labels := map[string]string{}
-	if rawLabels != "" && rawLabels != "{}" {
-		_ = json.Unmarshal([]byte(rawLabels), &labels)
-	}
-	return status, labels, true, nil
+	info, ok, err := queryOne(t.tx, func(r rowScanner) (authInfo, error) {
+		var status, rawLabels string
+		if err := r.Scan(&status, &rawLabels); err != nil {
+			return authInfo{}, err
+		}
+		labels := map[string]string{}
+		if rawLabels != "" && rawLabels != "{}" {
+			_ = json.Unmarshal([]byte(rawLabels), &labels)
+		}
+		return authInfo{status: status, labels: labels}, nil
+	}, `SELECT status, labels FROM nodes WHERE id=?`, nodeID)
+	return info.status, info.labels, ok, err
 }
 
 func (t *txn) NodeCursorGet(nodeID string) (notify.NodeCursorRecord, bool, error) {
-	var c notify.NodeCursorRecord
-	var snapInProg, overflow int
-	err := t.tx.QueryRow(`SELECT node_id,spoke_epoch,last_state_seq,last_event_seq,last_overflow_seq,last_snapshot_id,snapshot_in_progress,overflow_active,lag_estimate,updated_at
-		FROM notify_node_cursors WHERE node_id=?`, nodeID).Scan(
-		&c.NodeID, &c.SpokeEpoch, &c.LastStateSeq, &c.LastEventSeq, &c.LastOverflowSeq, &c.LastSnapshotID,
-		&snapInProg, &overflow, &c.LagEstimate, &c.UpdatedAt)
-	if errors.Is(err, sql.ErrNoRows) {
-		return c, false, nil
-	}
-	c.SnapshotInProgress = snapInProg != 0
-	c.OverflowActive = overflow != 0
-	return c, err == nil, err
+	return queryOne(t.tx, func(r rowScanner) (notify.NodeCursorRecord, error) {
+		var c notify.NodeCursorRecord
+		var snapInProg, overflow int
+		err := r.Scan(
+			&c.NodeID, &c.SpokeEpoch, &c.LastStateSeq, &c.LastEventSeq, &c.LastOverflowSeq, &c.LastSnapshotID,
+			&snapInProg, &overflow, &c.LagEstimate, &c.UpdatedAt,
+		)
+		c.SnapshotInProgress = snapInProg != 0
+		c.OverflowActive = overflow != 0
+		return c, err
+	}, `SELECT node_id,spoke_epoch,last_state_seq,last_event_seq,last_overflow_seq,last_snapshot_id,snapshot_in_progress,overflow_active,lag_estimate,updated_at
+		FROM notify_node_cursors WHERE node_id=?`, nodeID)
 }
 
 func (t *txn) NodeCursorPut(c notify.NodeCursorRecord) error {
@@ -417,24 +367,10 @@ func (t *txn) NodeCursorDelete(nodeID string) error {
 
 func (t *txn) ResolveNodeSignals(nodeID string, now int64) (int64, error) {
 	// Resolve both active notify_signals and their corresponding inbox notifications.
-	rows, err := t.tx.Query(`SELECT dedupe_key FROM notify_signals WHERE node_id=? AND state='firing' AND dedupe_key<>''`, nodeID)
+	keys, err := queryAll(t.tx, scanScalar[string], `SELECT dedupe_key FROM notify_signals WHERE node_id=? AND state='firing' AND dedupe_key<>''`, nodeID)
 	if err != nil {
 		return 0, err
 	}
-	var keys []string
-	for rows.Next() {
-		var k string
-		if err := rows.Scan(&k); err != nil {
-			rows.Close()
-			return 0, err
-		}
-		keys = append(keys, k)
-	}
-	if err := rows.Err(); err != nil {
-		rows.Close()
-		return 0, err
-	}
-	rows.Close()
 	for _, k := range keys {
 		if _, err := t.exec(`UPDATE notifications SET resolved_at=? WHERE dedupe_key=? AND resolved_at=0`, now, k); err != nil {
 			return 0, err

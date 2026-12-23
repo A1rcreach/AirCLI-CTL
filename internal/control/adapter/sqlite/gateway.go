@@ -1,9 +1,7 @@
 package sqlite
 
 import (
-	"database/sql"
 	"encoding/json"
-	"errors"
 	"fmt"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
@@ -12,35 +10,29 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
+func scanGatewaySite(r rowScanner) (gateway.Site, error) {
+	var raw string
+	if err := r.Scan(&raw); err != nil {
+		return gateway.Site{}, err
+	}
+	var s gateway.Site
+	if err := jsonstrict.Decode([]byte(raw), &s); err != nil {
+		return gateway.Site{}, fmt.Errorf("gateway site: %w", err)
+	}
+	return s, nil
+}
+
 func (t *txn) ListSites() ([]gateway.Site, error) {
-	rows, err := t.tx.Query(`SELECT site FROM gateway_sites ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []gateway.Site
-	for rows.Next() {
-		var raw string
-		if err := rows.Scan(&raw); err != nil {
-			return nil, err
-		}
-		var s gateway.Site
-		if err := jsonstrict.Decode([]byte(raw), &s); err != nil {
-			return nil, fmt.Errorf("gateway site: %w", err)
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
+	return queryAll(t.tx, scanGatewaySite, `SELECT site FROM gateway_sites ORDER BY name`)
 }
 
 func (t *txn) GetSite(name string) (gateway.Site, error) {
-	var raw string
-	err := t.tx.QueryRow(`SELECT site FROM gateway_sites WHERE name=?`, name).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return gateway.Site{}, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "gateway site", "name": fmt.Sprint(name)}, "gateway site %s not found", name)
-	}
+	raw, ok, err := queryOne(t.tx, scanScalar[string], `SELECT site FROM gateway_sites WHERE name=?`, name)
 	if err != nil {
 		return gateway.Site{}, err
+	}
+	if !ok {
+		return gateway.Site{}, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "gateway site", "name": fmt.Sprint(name)}, "gateway site %s not found", name)
 	}
 	var s gateway.Site
 	return s, jsonstrict.Decode([]byte(raw), &s)
@@ -69,12 +61,8 @@ func (t *txn) DeleteSite(name string) error {
 
 // Applied is the last configuration the gateway ran with successfully.
 func (t *txn) Applied() ([]gateway.Site, bool, error) {
-	var raw string
-	err := t.tx.QueryRow(`SELECT sites FROM gateway_applied WHERE id=1`).Scan(&raw)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, false, nil
-	}
-	if err != nil {
+	raw, ok, err := queryOne(t.tx, scanScalar[string], `SELECT sites FROM gateway_applied WHERE id=1`)
+	if err != nil || !ok {
 		return nil, false, err
 	}
 	var sites []gateway.Site
@@ -127,19 +115,10 @@ func (t *txn) PutApplied(sites []gateway.Site, placed []port.GatewayPlaced, at i
 
 // ListPlaced is every certificate's current and previous placement.
 func (t *txn) ListPlaced() ([]port.GatewayPlaced, error) {
-	rows, err := t.tx.Query(`SELECT name,target,chain,key_fp,leaf_fp,prev_target,prev_chain,prev_key_fp,prev_leaf_fp FROM gateway_placed ORDER BY name`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []port.GatewayPlaced
-	for rows.Next() {
+	return queryAll(t.tx, func(r rowScanner) (port.GatewayPlaced, error) {
 		var p port.GatewayPlaced
 		c, v := &p.Current, &p.Previous
-		if err := rows.Scan(&p.Name, &c.Target, &c.Chain, &c.KeyFingerprint, &c.LeafFingerprint, &v.Target, &v.Chain, &v.KeyFingerprint, &v.LeafFingerprint); err != nil {
-			return nil, err
-		}
-		out = append(out, p)
-	}
-	return out, rows.Err()
+		err := r.Scan(&p.Name, &c.Target, &c.Chain, &c.KeyFingerprint, &c.LeafFingerprint, &v.Target, &v.Chain, &v.KeyFingerprint, &v.LeafFingerprint)
+		return p, err
+	}, `SELECT name,target,chain,key_fp,leaf_fp,prev_target,prev_chain,prev_key_fp,prev_leaf_fp FROM gateway_placed ORDER BY name`)
 }

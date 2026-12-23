@@ -271,7 +271,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 
 ### 2.2 层与包
 
-- 模型与规则：通用授权内核 `github.com/A1rcreach/air-kit/go/authz`（`schema.ActionMeta`、`expr.Cond` Kleene-K3 AST、`spi.Rule`/`spi.Grant`/`spi.Attenuation`、`authz.Engine`/`Snapshot`/`StillValid`/`AuthorizeDelegationInTx`、`audit.DecisionTrace`）；控制面 L2 `internal/control/port/policy.go` 持有持久化 DTO（`Role`、`RoleVersion`、`AccessGrant`、`TemplateNotice`、`MemberTemplate`、`CanonicalRules`、`RuleDigest`）；控制面 L4.0 `internal/control/app/authz` 为唯一 PDP 入口与领域薄适配层（`AdminTemplate`、`CheckRules`、`NormalizeLocalNode`、`TokenScopes` 衰减映射、原因码与审计 Trace 映射）
+- 模型与规则：通用授权内核 `github.com/A1rcreach/air-kit/go/authz`（`schema.ActionMeta`、`expr.Cond` Kleene-K3 AST、`authz/spi` 的 `Rule`/`Grant`/`Attenuation`、`authz.Engine`/`Snapshot`/`StillValid`/`AuthorizeDelegationInTx`、`audit.DecisionTrace`）；控制面 L2 `internal/control/port/policy.go` 仅持有纯持久化 DTO（`Role`、`RoleVersion`、`AccessGrant`、`TemplateNotice`）与 `PolicyRepo` 接口；控制面 L4.0 `internal/control/app/authz` 为唯一 PDP 入口与领域薄适配层（单例不可变 `Engine`、`AdminTemplate`、`MemberTemplate`、`RuleDigest`、`CheckRules`、`NormalizeLocalNode`、`TokenScopes` 衰减映射、原因码与审计 Trace 映射）
 - 求值器：控制面 L4.0 `internal/control/app/authz`（唯一 PDP：`Snapshot.Decide`、`StillValid`、`AuthorizeGrantInTx`）：在一个读事务里取账号的授予，丢掉时间窗外的项，角色授予填入该角色当前版本，读时将 `context.node` 的 `"local"` 别名归一为当前规范本地节点 ID，再交给 `Evaluate`。分派与委派只通过 PDP 判定，没有第二条生产入口
 - 角色与授予管理：控制面 L4.1 `internal/control/app/policy`（`access.show`、`access.role.show/history/create/edit/reset/rollback/delete`、`access.grant.create/list/revoke`）；写路径在事务外单次预取 `OpMetas`，事务内调 `authz.AuthorizeGrantInTx`
 - 调用点：控制面 L4.2 `internal/control/app/dispatch`（纯净 PEP：路由、调 PDP、审计、执行、转发）
@@ -291,7 +291,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 7. 属主关系：操作声明 `OwnerRelation`，且资源 `Owner` 等于调用账号名 → `builtin/owner`，除非另有拒绝规则命中；否则继续匹配授予。绑定的主机账号只服务本机 CLI 认人，不参与授权。属主不从类别 `owner-or-admin` 推断。
 8. 主体没有任何有效授予且没有任何角色 → `no-role` 拒绝。
 9. 其余可授予操作走同一套授予匹配：标记 `ExplicitOnly` 的操作必须被规则按名字列出，其它操作可被前缀通配覆盖。条件树 `when` 统一比对 `AttrSets`、主体和上下文；引用缺失时条件得 `TriUnknown` 并失败关闭，`not` 不能把缺失翻成允许。非集合请求的 `AttrSets` 代表本次请求触及的全部状态（单服务变更的 `existing`+`proposed`，或多服务计划中的全部服务）：**`allow` 用全称量词**（每个 `AttrSet` 上全部 `when` 均须为 `TriTrue`，两条独立 `allow` 规则不跨多个 `AttrSet` 求并），**`deny` 用存在量词**（只要存在某个 `AttrSet` 使全部 `when` 在该同一 `AttrSet` 上同时为 `TriTrue`，即整单拒绝；禁止把不同 `AttrSet` 上的条件拼接命中）。因此 `service.create`/`service.update` 同时受当前状态与拟建状态约束，`reconcile.apply` 与 `reconcile.plan` 跟进授权（`Grant.Hub.Apply`）在混合计划里任一服务命中 `deny` 即整单拒绝。拒绝优先。允许结果带上合并后的 `FieldSet`（并集）。
-10. 其余 → 拒绝（每一步的结论另带固定词 `ReasonCode`），Reason 写明缺什么（`no-rule`、`out-of-scope`、"no grant covers …"、"no grant lists …"）。
+10. 其余 → 拒绝（每一步的结论另带固定词 `ReasonCode`），Reason 写明缺什么（`no-rule`、`no-role`、"no grant covers …"、"no grant lists …"）。
 
 ### 2.4 调用位置与"只一次"的保证
 
@@ -312,7 +312,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 - `access_role_versions(role, version, rules, digest, source, template_digest, created_by, created_at)`，主键 `(role, version)`，外键到 `access_roles`（自定义角色删除时级联）；`source` ∈ managed/edit/reset/rollback；触发器拒绝任何 UPDATE（版本不可变，`TestVersionsImmutable`）。`rules` 是规范化规则的 JSON（op 与选择器列表排序去重，规则按 JSON 排序去重），`digest` 是它的 sha256；`template_digest` 记下写入时 `member` 预置模板的摘要（自定义角色为空）。
 - `access_grants(id, account, source, role, rules, not_before, not_after, created_by, created_at)`：账号删除时级联。`source` ∈ role/direct/temporary；角色授予的 `role` 外键到 `access_roles`（还有人持有的角色删不掉）；同一账号同一角色只有一条角色授予。空时间表示一直有效；临时授予必须有 `not_after`。插入和删除递增 `authz_revision`。
 - 规则 `{effect, ops, when, fields}`：`effect` 为 `allow` 或 `deny`，缺省拒绝写入。op 必须满足 `OpMeta.Delegable()`（`ModeAuthorized`）；通配符不覆盖 `ExplicitOnly`、`Self`、`Anonymous`、`Internal`；`Self`、`Anonymous`、`Internal` 一律不能写进规则。`when` 是类型化 `Cond` AST，支持 all/any/not/eq/ne/in/prefix/exists/lt/gt/le/ge/contains/intersects，树深不超过 8、节点不超过 64；引用缺失失败关闭。`fields` 为空表示该操作声明的全部字段（显式 `FieldSet`）；写出的字段名必须落在所列操作的 `OpDef.Fields` 上。业务模块把资源属性填进 `AttrSets`，身份模块提供组与账号属性，策略只做匹配。
-- 内置角色：`admin` 锁死（不能建、改、重置、回滚、删除，`AIR-INVALID`），权限来自 `AdminTemplate`（全部可授予操作）；`member` 的预置模板 `policy.MemberTemplate` 是全部公开读的显式列表（archtest `TestMemberTemplateIsThePublicReads` 保证与操作表一致，`TestManagedTemplateDigestStable` 钉住摘要），可以 edit、reset（把预置模板发布为新版本）、rollback。不预置任何自定义角色。
+- 内置角色：`admin` 锁死（不能建、改、重置、回滚、删除，`AIR-INVALID`），权限来自 `AdminTemplate`（全部可授予操作）；`member` 的预置模板 `authz.MemberTemplate` 是全部公开读的显式列表（archtest `TestMemberTemplateIsThePublicReads` 保证与操作表一致，`TestManagedTemplateDigestStable` 钉住摘要），可以 edit、reset（把预置模板发布为新版本）、rollback。不预置任何自定义角色。
 - 预置默认变化：建库时 `access_template` 记下模板摘要（状态 `adopted`）；控制服务启动时 `policy.Module.CheckTemplate` 发现摘要不同 → 记一条 `pending` 提示（摘要、发现时的版本、reset 会增加和去掉的 op），给管理员发一条去重通知（键 `access.template.member:<摘要>`），写事件 `access.template_changed`；从不改变 member 的生效版本（`TestTemplateChangeNotifiesOnly`）。管理员 `access.template.dismiss` 忽略，或 `access role reset member` 在重置的同一事务里采用（`TestTemplateAdoptedByReset`）；决定后经 `Notifier.Resolve` 结束通知，决定已提交而通知未结束的，下次启动补上。
 - 授权版本号 `meta.authz_revision`：触发器在角色创建删除、版本发布、授予写入与撤销、账号停用启用删除、绑定解绑、组删除、组成员增删、账号属性增改删的同一事务里加一；每个成功回复带上它（写操作带处理后的值）。
 - 变更预览：角色写与分配增减的回复带 `change`（op × 选择器的新增与移除、受影响账号数）；带 `dry_run` 时只在读事务里算出它，不写库、不动版本号，审计 outcome 为 `dry-run`。写角色、授予、创建账号时分配的角色、重置与回滚时，授出的允许规则必须被调用者持有的允许规则按结构包含：操作、选择器的每个取值、`when` 与 `fields` 都不能更宽。调用者自己被拒绝规则盖住的取值不能再授出。写出拒绝规则不要求调用者持有该操作。本机 root 不受这条限制。

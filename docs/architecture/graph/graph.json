@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 21,
-      "loc": 9234
+      "loc": 9258
     },
     {
       "level": 0,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 2967
+      "loc": 2874
     },
     {
       "level": 3,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 49,
-      "loc": 21795
+      "loc": 21812
     },
     {
       "level": 4,
@@ -86,7 +86,7 @@
       ],
       "z": 360,
       "packages": 48,
-      "loc": 38869
+      "loc": 39024
     },
     {
       "level": 5,
@@ -118,7 +118,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 2232
+      "loc": 2234
     }
   ],
   "nodes": [
@@ -130,7 +130,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 2087,
+      "loc": 2089,
       "testLoc": 1216,
       "files": [
         {
@@ -155,7 +155,7 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 348
+          "loc": 350
         },
         {
           "name": "daemon.go",
@@ -193,7 +193,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 61,
+      "imports": 62,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -1074,12 +1074,12 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 800,
-      "testLoc": 681,
+      "loc": 822,
+      "testLoc": 680,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 537
+          "loc": 559
         },
         {
           "name": "layers.go",
@@ -1440,7 +1440,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 4193,
+      "loc": 4210,
       "testLoc": 1176,
       "files": [
         {
@@ -1489,7 +1489,7 @@
         },
         {
           "name": "policy.go",
-          "loc": 319
+          "loc": 322
         },
         {
           "name": "sealed.go",
@@ -1509,7 +1509,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 551
+          "loc": 565
         },
         {
           "name": "sshkey.go",
@@ -1641,16 +1641,16 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package authz is the control plane's sole Policy Decision Point (PDP), built as a thin AirCreach domain adapter over github.com/A1rcreach/air-kit/go/authz.",
-      "loc": 924,
-      "testLoc": 234,
+      "loc": 1039,
+      "testLoc": 396,
       "files": [
         {
           "name": "authz.go",
-          "loc": 659
+          "loc": 743
         },
         {
           "name": "rules.go",
-          "loc": 265
+          "loc": 296
         }
       ],
       "external": [
@@ -1661,7 +1661,7 @@
         "github.com/A1rcreach/air-kit/go/authz/spi"
       ],
       "imports": 6,
-      "importedBy": 5,
+      "importedBy": 7,
       "x": 302.1,
       "y": 66.4,
       "z": 360
@@ -1752,8 +1752,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the host agent with the grant) and write the audit result.",
-      "loc": 1575,
-      "testLoc": 1211,
+      "loc": 1610,
+      "testLoc": 1250,
       "files": [
         {
           "name": "crop.go",
@@ -1761,11 +1761,11 @@
         },
         {
           "name": "decide.go",
-          "loc": 264
+          "loc": 288
         },
         {
           "name": "dispatch.go",
-          "loc": 626
+          "loc": 627
         },
         {
           "name": "execute.go",
@@ -1773,11 +1773,11 @@
         },
         {
           "name": "guard.go",
-          "loc": 88
+          "loc": 96
         },
         {
           "name": "list.go",
-          "loc": 226
+          "loc": 228
         },
         {
           "name": "secondary.go",
@@ -2240,7 +2240,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package policy owns the access policy: roles, their immutable versions, and all access grants (role, direct, temporary).",
-      "loc": 900,
+      "loc": 901,
       "testLoc": 0,
       "files": [
         {
@@ -2249,7 +2249,7 @@
         },
         {
           "name": "template.go",
-          "loc": 164
+          "loc": 165
         }
       ],
       "external": [
@@ -2632,12 +2632,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 618,
+      "loc": 622,
       "testLoc": 188,
       "files": [
         {
           "name": "build.go",
-          "loc": 444
+          "loc": 448
         },
         {
           "name": "contracts.go",
@@ -3175,7 +3175,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 1458,
+      "loc": 1365,
       "testLoc": 0,
       "files": [
         {
@@ -3240,7 +3240,7 @@
         },
         {
           "name": "policy.go",
-          "loc": 234
+          "loc": 141
         },
         {
           "name": "port.go",
@@ -4971,15 +4971,15 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package ctlstore opens fresh CTL databases (ctl.db) for tests.",
-      "loc": 34,
+      "loc": 36,
       "testLoc": 0,
       "files": [
         {
           "name": "ctlstore.go",
-          "loc": 34
+          "loc": 36
         }
       ],
-      "imports": 1,
+      "imports": 2,
       "importedBy": 1,
       "x": 94.6,
       "y": 88.9,
@@ -5295,7 +5295,7 @@
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
       "loc": 932,
-      "testLoc": 12028,
+      "testLoc": 12029,
       "files": [
         {
           "name": "audit.go",
@@ -5617,6 +5617,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/control/app/audit"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/app/authz"
     },
     {
       "from": "cmd/airctl",
@@ -8407,6 +8411,10 @@
       "to": "internal/control/adapter/sqlite"
     },
     {
+      "from": "internal/testkit/ctlstore",
+      "to": "internal/control/app/authz"
+    },
+    {
       "from": "internal/testkit/fakecaddy",
       "to": "internal/primitive/unixhttp"
     },
@@ -8657,9 +8665,9 @@
   ],
   "stats": {
     "packages": 169,
-    "loc": 101322,
-    "testLoc": 38773,
-    "edges": 780,
+    "loc": 101427,
+    "testLoc": 38974,
+    "edges": 782,
     "violations": 0,
     "unassigned": 0
   }

@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	ctlport "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
@@ -41,7 +42,7 @@ func unreadOf(t *testing.T, w *World, as string) int64 {
 func TestTemplateChangeNotifiesOnly(t *testing.T) {
 	w := New(t)
 	ctx := context.Background()
-	d := ctlport.RuleDigest(ctlport.MemberTemplate())
+	d := authz.RuleDigest(authz.MemberTemplate())
 	// a fresh database holds its own template, adopted: nothing to say
 	if f := templateShow(t, w); f.Digest != d || f.State != ctlport.TemplateAdopted || f.DecidedBy != "airctl" || f.Version != 1 {
 		t.Fatalf("fresh notice %+v", f)
@@ -115,7 +116,7 @@ func TestTemplateChangeNotifiesOnly(t *testing.T) {
 func TestTemplateAdoptedByReset(t *testing.T) {
 	w := New(t)
 	ctx := context.Background()
-	d := ctlport.RuleDigest(ctlport.MemberTemplate())
+	d := authz.RuleDigest(authz.MemberTemplate())
 	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}}}}, nil)
 	putNotice(t, w, ctlport.TemplateNotice{Digest: "an-older-template", State: ctlport.TemplateAdopted})
 	if err := w.CTL.Policy.CheckTemplate(ctx); err != nil {

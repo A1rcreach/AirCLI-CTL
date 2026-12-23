@@ -17,15 +17,18 @@ import (
 
 // builtinRoles presets the built-in roles of a fresh database: admin
 // (locked, no version) and member at version 1, its managed template.
-func builtinRoles(t *txn) error {
+func builtinRoles(t *txn, seed Seed) error {
 	if _, err := t.exec(`INSERT INTO access_roles(name,builtin,note,current_version,created_by,created_at) VALUES(?,1,'everything',NULL,'airctl',0)`, port.RoleAdmin); err != nil {
 		return err
 	}
 	if _, err := t.exec(`INSERT INTO access_roles(name,builtin,note,current_version,created_by,created_at) VALUES(?,1,'the default role: everyday reads',1,'airctl',0)`, port.RoleMember); err != nil {
 		return err
 	}
-	rules := port.MemberTemplate()
-	d := port.RuleDigest(rules)
+	rules := seed.MemberRules
+	if rules == nil {
+		rules = []spi.Rule{}
+	}
+	d := seed.MemberDigest
 	if err := t.PutTemplateNotice(port.TemplateNotice{Digest: d, Version: 1, State: port.TemplateAdopted, DecidedBy: "airctl"}); err != nil {
 		return err
 	}

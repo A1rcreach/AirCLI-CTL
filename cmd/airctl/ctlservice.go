@@ -16,6 +16,7 @@ import (
 	"github.com/spf13/cobra"
 
 	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
@@ -49,7 +50,8 @@ func ctlServiceCmd() *cobra.Command {
 			if err != nil {
 				return err
 			}
-			db, err := ctlsqlite.Open(database, cur.ID())
+			memberRules := authz.MemberTemplate()
+			db, err := ctlsqlite.Open(database, cur.ID(), ctlsqlite.Seed{MemberRules: memberRules, MemberDigest: authz.RuleDigest(memberRules)})
 			if err != nil {
 				return err
 			}

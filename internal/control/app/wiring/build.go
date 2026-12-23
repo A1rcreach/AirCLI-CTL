@@ -344,6 +344,7 @@ func assemble(d Deps, checkContractClasses bool) (*App, error) {
 	disp.Ops = ops
 	cls.ops = ops
 	pol.Fields = cls.Fields
+	az.Fields = cls.Fields
 	disp.Services = svcs
 	disp.DropPlan = rec.Drop
 	router := nodeMod.Router()
@@ -351,6 +352,11 @@ func assemble(d Deps, checkContractClasses bool) (*App, error) {
 	nodeMod.DescribeFacts = disp.DescribeLocal
 	nodeMod.DropPlan = rec.Drop
 	az.LocalNode = router.LocalID
+	if checkContractClasses {
+		if err := az.Init(context.Background()); err != nil {
+			return nil, err
+		}
+	}
 	nodeMod.Target = func(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (schema.ActionMeta, module.Resource, error) {
 		spec, ok := api.Ops[op]
 		if !ok {

@@ -170,7 +170,7 @@ func (r *Resource) ensureAttr() map[string]string {
 	return r.AttrSets[0]
 }
 
-// Target returns the audit target string ("<kind>/<name>", "<kind>", or "").
+// Target returns the audit target string ("<kind>:<name>", "<kind>", or "").
 func (r Resource) Target() string {
 	if r.Type == "" || r.Type == None {
 		return ""

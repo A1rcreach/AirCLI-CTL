@@ -2,6 +2,6 @@ package svc2
 
 const ref = "secret://x"
 
-type ev interface{ Evaluate() bool }
+type deleg interface{ AuthorizeDelegation() error }
 
-func f(e ev) bool { return e.Evaluate() }
+func f(d deleg) error { return d.AuthorizeDelegation() }

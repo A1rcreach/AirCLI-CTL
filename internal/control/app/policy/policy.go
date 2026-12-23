@@ -241,7 +241,7 @@ func (m *Module) rules(metas map[string]schema.ActionMeta, in []api.RoleRule) ([
 	if err := authz.CheckRules(metas, rs, fields); err != nil {
 		return nil, err
 	}
-	return port.CanonicalRules(rs), nil
+	return spi.CanonicalRules(rs), nil
 }
 
 func exprFromAPI(e api.Expr) expr.Expr {
@@ -402,7 +402,7 @@ func (m *Module) roleCreate(c *module.Call) (any, error) {
 		return nil, err
 	}
 	now := m.Env.Now().Unix()
-	v := port.RoleVersion{Role: p.Name, Version: 1, Rules: rules, Digest: port.RuleDigest(rules), Source: port.SourceEdit, CreatedBy: c.Caller.User, CreatedAt: now}
+	v := port.RoleVersion{Role: p.Name, Version: 1, Rules: rules, Digest: authz.RuleDigest(rules), Source: port.SourceEdit, CreatedBy: c.Caller.User, CreatedAt: now}
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
 		if err := m.authorizeTx(c, tx, rules, expr.Window{}, metas); err != nil {
 			return err
@@ -422,7 +422,7 @@ func (m *Module) roleCreate(c *module.Call) (any, error) {
 // Change is the API form of what replacing have with want does for
 // accounts holders.
 func (m *Module) Change(have, want []spi.Rule, accounts int64) api.RoleChange {
-	added, removed := port.DiffRules(have, want)
+	added, removed := spi.Diff(have, want)
 	return api.RoleChange{Added: rulesAPI(added), Removed: rulesAPI(removed), Accounts: accounts}
 }
 
@@ -481,9 +481,9 @@ func (m *Module) publishWithMetas(c *module.Call, name string, expect int64, dry
 			v.Version = r.Current + 1
 			return nil
 		}
-		v.Role, v.Version, v.Digest, v.CreatedBy, v.CreatedAt = name, r.Current+1, port.RuleDigest(v.Rules), c.Caller.User, m.Env.Now().Unix()
+		v.Role, v.Version, v.Digest, v.CreatedBy, v.CreatedAt = name, r.Current+1, authz.RuleDigest(v.Rules), c.Caller.User, m.Env.Now().Unix()
 		if name == port.RoleMember {
-			v.TemplateDigest = port.RuleDigest(port.MemberTemplate())
+			v.TemplateDigest = authz.RuleDigest(authz.MemberTemplate())
 		}
 		if err := tx.AddVersion(v); err != nil {
 			return err
@@ -494,7 +494,7 @@ func (m *Module) publishWithMetas(c *module.Call, name string, expect int64, dry
 		return nil, err
 	}
 	if dry {
-		return api.AccessRoleVersionResult{Role: name, Version: v.Version, Digest: port.RuleDigest(v.Rules), DryRun: true, Change: change}, nil
+		return api.AccessRoleVersionResult{Role: name, Version: v.Version, Digest: authz.RuleDigest(v.Rules), DryRun: true, Change: change}, nil
 	}
 	module.Crashpoint("ctl.policy:after")
 	return api.AccessRoleVersionResult{Role: name, Version: v.Version, Digest: v.Digest, Change: change}, nil
@@ -532,10 +532,10 @@ func (m *Module) roleReset(c *module.Call) (any, error) {
 				return port.RoleVersion{}, err
 			}
 		}
-		return port.RoleVersion{Rules: port.MemberTemplate(), Source: port.SourceReset}, nil
+		return port.RoleVersion{Rules: authz.MemberTemplate(), Source: port.SourceReset}, nil
 	})
 	if err == nil && adopted {
-		m.decided(c.Ctx, port.RuleDigest(port.MemberTemplate()))
+		m.decided(c.Ctx, authz.RuleDigest(authz.MemberTemplate()))
 	}
 	return res, err
 }

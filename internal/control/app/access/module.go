@@ -26,8 +26,8 @@ type Targets interface {
 	IsWebReadOnly() bool
 	Rule(op api.Op) (api.Confirm, bool)
 	LocalOp(op api.Op) (module.OpDef, bool)
-	DecideAsk(ctx context.Context, caller module.Caller, nodeID, opName string, params any, raw json.RawMessage) (module.Decision, module.Resource, []api.Text, error)
-	DecideBareAsk(ctx context.Context, caller module.Caller, nodeID string, op api.Op) (module.Decision, module.Resource, []api.Text, error)
+	DecideAsk(ctx context.Context, caller module.Caller, nodeID, opName string, params any, raw json.RawMessage, explain bool) (module.Decision, module.Resource, []api.Text, error)
+	DecideBareAsk(ctx context.Context, caller module.Caller, nodeID string, op api.Op, explain bool) (module.Decision, module.Resource, []api.Text, error)
 }
 
 // Lookup resolves an account name into a Caller (for admin access.explain).
@@ -100,18 +100,18 @@ func askedParams(op api.Op, resource string, raw json.RawMessage) (any, json.Raw
 	return params, body, nil
 }
 
-func (m *Module) decideAsked(ctx context.Context, caller module.Caller, nodeID string, op api.Op, resource string, raw json.RawMessage) (module.Decision, module.Resource, []api.Text, error) {
+func (m *Module) decideAsked(ctx context.Context, caller module.Caller, nodeID string, op api.Op, resource string, raw json.RawMessage, explain bool) (module.Decision, module.Resource, []api.Text, error) {
 	if _, ok := api.Ops[op]; !ok {
 		return module.Decision{}, module.Resource{}, nil, fault.User(fault.Invalid, "err.detail.host.unknown_operation", map[string]string{"operation": fmt.Sprint(op)}, "unknown operation %q", op)
 	}
 	if resource == "" && len(raw) == 0 {
-		return m.Targets.DecideBareAsk(ctx, caller, nodeID, op)
+		return m.Targets.DecideBareAsk(ctx, caller, nodeID, op, explain)
 	}
 	params, body, err := askedParams(op, resource, raw)
 	if err != nil {
 		return module.Decision{}, module.Resource{}, nil, err
 	}
-	return m.Targets.DecideAsk(ctx, caller, nodeID, string(op), params, body)
+	return m.Targets.DecideAsk(ctx, caller, nodeID, string(op), params, body, explain)
 }
 
 func (m *Module) capabilities(c *module.Call) (any, error) {
@@ -130,7 +130,7 @@ func (m *Module) capabilities(c *module.Call) (any, error) {
 		if !op.NodeLocal() {
 			node = ""
 		}
-		dec, _, _, err := m.Targets.DecideBareAsk(ctx, c.Caller, node, op)
+		dec, _, _, err := m.Targets.DecideBareAsk(ctx, c.Caller, node, op, false)
 		if err != nil {
 			return nil, err
 		}
@@ -157,7 +157,7 @@ func (m *Module) check(c *module.Call) (any, error) {
 		if !op.NodeLocal() {
 			node = ""
 		}
-		dec, res, _, err := m.decideAsked(ctx, c.Caller, node, op, it.Resource, it.Params)
+		dec, res, _, err := m.decideAsked(ctx, c.Caller, node, op, it.Resource, it.Params, false)
 		if err != nil {
 			if fault.KindOf(err) == fault.Invalid {
 				return nil, fault.User(fault.Invalid, "err.detail.ctl.item_d_s_v", map[string]string{"n": fmt.Sprint(i), "op": fmt.Sprint(it.Op), "other": fmt.Sprint(err)}, "item %d (%s): %v", i, it.Op, err)
@@ -199,7 +199,7 @@ func (m *Module) explain(c *module.Call) (any, error) {
 	if !op.NodeLocal() {
 		node = ""
 	}
-	dec, res, trace, err := m.decideAsked(ctx, subj, node, op, p.Resource, p.Params)
+	dec, res, trace, err := m.decideAsked(ctx, subj, node, op, p.Resource, p.Params, true)
 	if err != nil {
 		return nil, err
 	}

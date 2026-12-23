@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 )
 
 // New opens a fresh ctl.db in a private directory, closed at cleanup,
@@ -25,7 +26,8 @@ func NewPath(t testing.TB, keyID string) (*ctlsqlite.DB, string) {
 		t.Fatal(err)
 	}
 	p := filepath.Join(dir, "ctl.db")
-	db, err := ctlsqlite.Open(p, keyID)
+	memberRules := authz.MemberTemplate()
+	db, err := ctlsqlite.Open(p, keyID, ctlsqlite.Seed{MemberRules: memberRules, MemberDigest: authz.RuleDigest(memberRules)})
 	if err != nil {
 		t.Fatal(err)
 	}

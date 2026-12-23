@@ -258,8 +258,18 @@ func checkFile(rel string, f *ast.File) []Violation {
 	testkit := strings.HasPrefix(pkg, "internal/testkit")
 	// production is code linked into airctl (not tests, test support or dev tools)
 	production := !isTest && !testkit && !strings.HasPrefix(pkg, "test") && !devTool(pkg) && pkg != "internal/archtest"
+	var kitAuthzAlias string
 	for _, im := range f.Imports {
 		ip, _ := strconv.Unquote(im.Path.Value)
+		if ip == "github.com/A1rcreach/air-kit/go/authz" {
+			kitAuthzAlias = "authz"
+			if im.Name != nil && im.Name.Name != "" && im.Name.Name != "_" && im.Name.Name != "." {
+				kitAuthzAlias = im.Name.Name
+			}
+			if !isTest && pkg != "internal/control/app/authz" && pkg != "internal/control/app/module" {
+				add("policy-entry", "only control/app/authz may import air-kit/go/authz engine (control/app/module may embed value types only)")
+			}
+		}
 		if ip == "os/exec" && pkg != "internal/primitive/execx" && !devTool(pkg) {
 			add("exec", "os/exec may only be imported by internal/primitive/execx (and dev tools); tests and test support start processes through execx too")
 		}
@@ -341,6 +351,18 @@ func checkFile(rel string, f *ast.File) []Violation {
 				add("version", "version marker in identifier "+x.Name)
 			}
 		case *ast.SelectorExpr:
+			if kitAuthzAlias != "" && !isTest && pkg != "internal/control/app/authz" {
+				if id, ok := x.X.(*ast.Ident); ok && id.Name == kitAuthzAlias {
+					switch x.Sel.Name {
+					case "New", "Engine", "Snapshot", "Filter", "FilterWithDecisions", "DelegationRequest", "Option":
+						add("policy-entry", "only control/app/authz may reference air-kit/go/authz."+x.Sel.Name+" (single PDP entry)")
+					default:
+						if strings.HasPrefix(x.Sel.Name, "With") {
+							add("policy-entry", "only control/app/authz may reference air-kit/go/authz."+x.Sel.Name+" (single PDP entry)")
+						}
+					}
+				}
+			}
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "time" && x.Sel.Name == "Now" && isPure(pkg) && !isTest {
 				add("pure", "L1/L2 must not read the clock (time.Now); inject clock.Clock")
 			}
@@ -358,8 +380,8 @@ func checkFile(rel string, f *ast.File) []Violation {
 			}
 		case *ast.CallExpr:
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && pkg != "internal/control/app/authz" && !isTest {
-				if sel.Sel.Name == "Evaluate" || sel.Sel.Name == "AuthorizeDelegation" || sel.Sel.Name == "AuthorizeDelegationInTx" {
-					add("policy-entry", "only control/app/authz may call air-kit authz delegation proofs (single PDP entry)")
+				if sel.Sel.Name == "AuthorizeDelegation" || sel.Sel.Name == "AuthorizeDelegationInTx" || sel.Sel.Name == "DecideBatch" {
+					add("policy-entry", "only control/app/authz may call air-kit authz engine/delegation entrypoints (single PDP entry)")
 				}
 			}
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "InternalCaller" && !isTest {
@@ -371,7 +393,7 @@ func checkFile(rel string, f *ast.File) []Violation {
 				add("creds-open", "only internal/app/linkca (the link CA key), internal/app/placement (the site keys) and internal/app/task (a long task's registry credential) open a sealed credential (spi.Creds.Open)")
 			}
 		case *ast.FuncDecl:
-			if (pkg == "internal/port" || pkg == "internal/spi" || strings.HasPrefix(pkg, "internal/port/")) && !isTest && x.Body != nil &&
+			if (pkg == "internal/port" || pkg == "internal/spi" || strings.HasPrefix(pkg, "internal/port/") || pkg == "internal/control/port" || strings.HasPrefix(pkg, "internal/control/port/")) && !isTest && x.Body != nil &&
 				len(x.Body.List) > 3 && !(strings.HasPrefix(x.Name.Name, "New") && strings.HasSuffix(x.Name.Name, "Error")) && x.Name.Name != "String" {
 				add("port-shape", "port holds interfaces and data types; "+x.Name.Name+" has logic")
 			}

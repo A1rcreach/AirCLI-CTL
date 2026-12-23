@@ -143,7 +143,7 @@ func TestIdentityGroupAndAttrLifecycle(t *testing.T) {
 		t.Fatalf("authz_revision did not advance after deleting group with members: before=%d after=%d", revBefore, revAfter)
 	}
 	expectAPIError(t, w.As("worker", api.OpServiceList, api.Empty{}, nil), api.CodeDenied, "")
-	afterSnap, dec, rechecked, err := w.CTL.Dispatcher.PDP.StillValid(context.Background(), snap, caller, req)
+	afterSnap, dec, rechecked, err := w.CTL.Dispatcher.PDP.StillValid(context.Background(), snap, req)
 	expectAPIError(t, err, api.CodeDenied, "err.detail.access.permission_withdrawn")
 	if !rechecked || dec.Allow {
 		t.Fatalf("StillValid did not recheck and deny after group delete: rechecked=%v dec=%+v", rechecked, dec)

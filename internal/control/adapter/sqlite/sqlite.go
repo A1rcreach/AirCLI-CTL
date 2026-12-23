@@ -18,6 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqliteopen"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlmigrate"
+	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 // schema creates a fresh database. PRAGMA user_version is stamped to the
@@ -464,7 +465,16 @@ type DB struct {
 // key the rows are sealed under, port.SealedRepo) in one transaction. The directory must be private to its owner (no group or other
 // bits) and so must an existing file: the database holds password
 // hashes, session token hashes and sealed key material.
-func Open(path, keyID string) (*DB, error) {
+// Seed holds the initial built-in member role template written when creating
+// a brand-new ctl.db. Callers at the composition root inject the domain
+// template (authz.MemberTemplate / authz.RuleDigest) so L2 port and L3 sqlite
+// stay free of authorization rule policy.
+type Seed struct {
+	MemberRules  []spi.Rule
+	MemberDigest string
+}
+
+func Open(path, keyID string, seed ...Seed) (*DB, error) {
 	if !sqliteopen.IsMemory(path) {
 		if err := private(filepath.Dir(path), true); err != nil {
 			return nil, err
@@ -483,7 +493,11 @@ func Open(path, keyID string) (*DB, error) {
 		return nil, err
 	}
 	s := &DB{db: db, ro: db}
-	if err := s.create(keyID); err != nil {
+	var sd Seed
+	if len(seed) > 0 {
+		sd = seed[0]
+	}
+	if err := s.create(keyID, sd); err != nil {
 		_ = db.Close()
 		return nil, err
 	}
@@ -535,7 +549,7 @@ func RequireCurrent(ctx context.Context, db *sql.DB) error {
 	return sqlmigrate.Require(ctx, db, schema)
 }
 
-func (s *DB) create(keyID string) error {
+func (s *DB) create(keyID string, seed Seed) error {
 	return sqlmigrate.Ensure(context.Background(), s.db, schema, func(tx *sql.Tx) error {
 		if keyID == "" {
 			return fmt.Errorf("create ctl schema: no master key ID")
@@ -543,7 +557,7 @@ func (s *DB) create(keyID string) error {
 		if err := (&txn{tx: tx}).PutMasterKeyID(keyID); err != nil {
 			return fmt.Errorf("record the master key ID: %w", err)
 		}
-		if err := builtinRoles(&txn{tx: tx}); err != nil {
+		if err := builtinRoles(&txn{tx: tx}, seed); err != nil {
 			return fmt.Errorf("create the built-in roles: %w", err)
 		}
 		return nil

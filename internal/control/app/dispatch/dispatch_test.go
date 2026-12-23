@@ -43,10 +43,46 @@ func (r *fakeAuthzRepo) Current([]string) ([]port.RoleVersion, error)           
 func (r *fakeAuthzRepo) GroupsOf(string) ([]string, error)                        { return nil, nil }
 func (r *fakeAuthzRepo) AttrsOf(string) (map[string]string, error)                { return nil, nil }
 
+type testOpMetas map[api.Op]module.OpDef
+
+func (m testOpMetas) OpMetas(context.Context) (map[string]schema.ActionMeta, error) {
+	out := make(map[string]schema.ActionMeta, len(api.Ops)+len(m)+10)
+	for op, spec := range api.Ops {
+		if meta, ok := module.OpMetaOf(op, spec.Meta); ok {
+			out[string(op)] = meta
+		}
+	}
+	defaults := map[api.Op]schema.ActionMeta{
+		api.OpIdentityLogin:     {Name: string(api.OpIdentityLogin), Mode: schema.ModeAnonymous},
+		api.OpIdentityPasswd:    {Name: string(api.OpIdentityPasswd), Mode: schema.ModeAuthorized, AllowedRelations: []string{"owner"}},
+		api.OpIdentityWhoami:    {Name: string(api.OpIdentityWhoami), Mode: schema.ModeSelf},
+		api.OpSystemEvents:      {Name: string(api.OpSystemEvents), Mode: schema.ModeAuthorized},
+		api.OpServiceCandidates: {Name: string(api.OpServiceCandidates), Mode: schema.ModeAuthorized, ExplicitOnly: true},
+		api.OpServiceShow:       {Name: string(api.OpServiceShow), Mode: schema.ModeAuthorized},
+		api.OpServiceLogs:       {Name: string(api.OpServiceLogs), Mode: schema.ModeAuthorized},
+		api.OpHostUserShow:      {Name: string(api.OpHostUserShow), Mode: schema.ModeAuthorized},
+		api.OpReconcilePlan:     {Name: string(api.OpReconcilePlan), Mode: schema.ModeAuthorized},
+		api.OpReconcileStatus:   {Name: string(api.OpReconcileStatus), Mode: schema.ModeAuthorized},
+		api.OpReconcileApply:    {Name: string(api.OpReconcileApply), Mode: schema.ModeAuthorized},
+	}
+	for op, meta := range defaults {
+		out[string(op)] = meta
+	}
+	for op, def := range m {
+		meta := def.Meta
+		if meta.Name == "" {
+			meta.Name = string(op)
+		}
+		out[string(op)] = meta
+	}
+	return out, nil
+}
+
 func newTestPDP(clk *fakeClock, grants ...port.AccessGrant) *authz.Policy {
 	return &authz.Policy{
 		Store: &fakeAuthzRepo{rev: 1, grants: grants},
 		Clock: clk,
+		Metas: testOpMetas(nil),
 	}
 }
 

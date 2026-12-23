@@ -20456,7 +20456,6 @@
   "account-deleted",
   "account-disabled",
   "admin",
-  "admin-required",
   "anonymous",
   "authz-unavailable",
   "auto-correct",
@@ -20476,7 +20475,6 @@
   "no-rule",
   "not-owner",
   "not-reachable",
-  "out-of-scope",
   "outside-session",
   "owner",
   "plaintext-over-tcp",
@@ -36733,14 +36731,6 @@
    }
   },
   {
-   "key": "reason.admin-required",
-   "params": [],
-   "text": {
-    "en": "Requires admin",
-    "zh-CN": "需要管理员"
-   }
-  },
-  {
    "key": "reason.anonymous",
    "params": [],
    "text": {
@@ -36916,14 +36906,6 @@
    "text": {
     "en": "Only local root and the control service reach the host agent",
     "zh-CN": "只有本机 root 和控制服务能访问主机代理"
-   }
-  },
-  {
-   "key": "reason.out-of-scope",
-   "params": [],
-   "text": {
-    "en": "No rule of the account's roles covers this operation on this resource",
-    "zh-CN": "账号所持角色的规则都不覆盖对这个资源的这项操作"
    }
   },
   {

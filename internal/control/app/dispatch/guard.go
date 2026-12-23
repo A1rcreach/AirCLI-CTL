@@ -46,24 +46,32 @@ func (d *Dispatcher) newStreamGuard(ctx context.Context, caller module.Caller, r
 
 // Recheck verifies that the stream's authorization is still valid.
 func (g *streamGuard) Recheck() error {
-	_, _, changed, err := g.d.PDP.StillValid(g.ctx, g.snap, g.caller, g.d.decideReq(g.op, g.meta, g.grant.Resource, g.nodeID))
+	nextSnap, _, changed, err := g.d.PDP.StillValid(g.ctx, g.snap, g.d.decideReq(g.op, g.meta, g.grant.Resource, g.nodeID))
 	if !changed {
 		return err
 	}
 	if err != nil && module.Code(err) != api.CodeDenied {
 		return err
 	}
-	got, derr := g.d.Decide(g.ctx, g.caller, g.nodeID, string(g.op), g.params, g.raw)
-	if derr != nil {
-		return derr
+	// Authorization revision or grant window changed: reload target facts once
+	// and re-evaluate against the freshly rebuilt nextSnap (no second Snapshot).
+	meta, res, execNode, lerr := g.d.loadFacts(g.ctx, g.caller, g.nodeID, string(g.op), g.params, g.raw)
+	if lerr != nil {
+		return lerr
 	}
-	g.snap = got.Snap
-	if !got.Decision.Allow {
-		return denied(g.op, g.caller.User, got.Decision)
+	g.snap = nextSnap
+	g.meta = meta
+	dec := nextSnap.Decide(g.d.decideReq(g.op, meta, res, execNode))
+	if !dec.Allow {
+		return denied(g.op, g.caller.User, dec)
 	}
-	g.grant.Decision = got.Decision
-	g.grant.Resource = got.Resource
-	g.grant.Hub = got.Hub
+	hub, herr := g.d.followUp(nextSnap, g.op, g.params, res, execNode)
+	if herr != nil {
+		return herr
+	}
+	g.grant.Decision = dec
+	g.grant.Resource = res
+	g.grant.Hub = hub
 	return nil
 }
 

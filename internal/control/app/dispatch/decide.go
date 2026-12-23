@@ -177,10 +177,21 @@ func (d *Dispatcher) loadFacts(ctx context.Context, caller module.Caller, nodeID
 }
 
 // Decide is the single authorization exit: it loads the target facts once
-// (in-process or over one StreamDescribe), evaluates the outer decision,
-// and when allowed runs follow-up authorization (show/apply/adopt) on the
-// same PDP snapshot and loaded facts with no second describe.
+// (in-process or over one StreamDescribe), evaluates the outer decision on the
+// zero-trace hot path (snap.Decide), and when allowed runs follow-up
+// authorization (show/apply/adopt) on the same PDP snapshot and loaded facts
+// with no second describe.
 func (d *Dispatcher) Decide(ctx context.Context, caller module.Caller, nodeID, opName string, params any, raw json.RawMessage) (Decision, error) {
+	return d.decideWith(ctx, caller, nodeID, opName, params, raw, false)
+}
+
+// Explain is Decide with full structured audit trace enabled (snap.Explain),
+// used exclusively by access.explain diagnostic queries.
+func (d *Dispatcher) Explain(ctx context.Context, caller module.Caller, nodeID, opName string, params any, raw json.RawMessage) (Decision, error) {
+	return d.decideWith(ctx, caller, nodeID, opName, params, raw, true)
+}
+
+func (d *Dispatcher) decideWith(ctx context.Context, caller module.Caller, nodeID, opName string, params any, raw json.RawMessage, withTrace bool) (Decision, error) {
 	op := api.Op(opName)
 	if params == nil {
 		spec, ok := api.Ops[op]
@@ -198,7 +209,7 @@ func (d *Dispatcher) Decide(ctx context.Context, caller module.Caller, nodeID, o
 	if err != nil {
 		return Decision{}, err
 	}
-	snap, dec, trace := d.authorize(ctx, caller, op, meta, res, execNode)
+	snap, dec, trace := d.authorize(ctx, caller, op, meta, res, execNode, withTrace)
 	var hub module.HubDecision
 	if dec.Allow {
 		hub, err = d.followUp(snap, op, params, res, execNode)
@@ -210,11 +221,20 @@ func (d *Dispatcher) Decide(ctx context.Context, caller module.Caller, nodeID, o
 }
 
 // DecideBare authorizes op on no particular resource (capabilities and bare
-// access.check / access.explain). OwnerRelation control-plane ops resolve
-// their zero-params resource so self-defaulted own-resource ops (such as
-// access.explain, identity.session.list, identity.token.list) agree with
+// access.check) on the zero-trace hot path. OwnerRelation control-plane ops
+// resolve their zero-params resource so self-defaulted own-resource ops (such
+// as access.explain, identity.session.list, identity.token.list) agree with
 // Dispatch.
 func (d *Dispatcher) DecideBare(ctx context.Context, caller module.Caller, nodeID string, op api.Op) (Decision, error) {
+	return d.decideBareWith(ctx, caller, nodeID, op, false)
+}
+
+// ExplainBare is DecideBare with full structured audit trace enabled.
+func (d *Dispatcher) ExplainBare(ctx context.Context, caller module.Caller, nodeID string, op api.Op) (Decision, error) {
+	return d.decideBareWith(ctx, caller, nodeID, op, true)
+}
+
+func (d *Dispatcher) decideBareWith(ctx context.Context, caller module.Caller, nodeID string, op api.Op, withTrace bool) (Decision, error) {
 	execNode := nodeID
 	if !op.NodeLocal() {
 		execNode = ""
@@ -231,25 +251,29 @@ func (d *Dispatcher) DecideBare(ctx context.Context, caller module.Caller, nodeI
 			return Decision{}, err
 		}
 	}
-	snap, dec, trace := d.authorize(ctx, caller, op, meta, res, execNode)
+	snap, dec, trace := d.authorize(ctx, caller, op, meta, res, execNode, withTrace)
 	return Decision{Snap: snap, Decision: dec, Meta: meta, Resource: res, Trace: trace, NodeID: execNode}, nil
 }
 
-func (d *Dispatcher) authorize(ctx context.Context, caller module.Caller, op api.Op, meta schema.ActionMeta, res module.Resource, nodeID string) (authz.Snapshot, module.Decision, []api.Text) {
+func (d *Dispatcher) authorize(ctx context.Context, caller module.Caller, op api.Op, meta schema.ActionMeta, res module.Resource, nodeID string, withTrace bool) (authz.Snapshot, module.Decision, []api.Text) {
 	snap := d.PDP.Snapshot(ctx, caller)
-	dec, trace := snap.Explain(d.decideReq(op, meta, res, nodeID))
-	return snap, dec, trace
+	req := d.decideReq(op, meta, res, nodeID)
+	if withTrace {
+		dec, trace := snap.Explain(req)
+		return snap, dec, trace
+	}
+	return snap, snap.Decide(req), nil
 }
 
-// DecideAsk is Decide for access queries: decision, resource and trace.
-func (d *Dispatcher) DecideAsk(ctx context.Context, caller module.Caller, nodeID, opName string, params any, raw json.RawMessage) (module.Decision, module.Resource, []api.Text, error) {
-	got, err := d.Decide(ctx, caller, nodeID, opName, params, raw)
+// DecideAsk is Decide/Explain for access queries: decision, resource and optional trace.
+func (d *Dispatcher) DecideAsk(ctx context.Context, caller module.Caller, nodeID, opName string, params any, raw json.RawMessage, explain bool) (module.Decision, module.Resource, []api.Text, error) {
+	got, err := d.decideWith(ctx, caller, nodeID, opName, params, raw, explain)
 	return got.Decision, got.Resource, got.Trace, err
 }
 
-// DecideBareAsk is DecideBare for access.capabilities and bare access.check / access.explain.
-func (d *Dispatcher) DecideBareAsk(ctx context.Context, caller module.Caller, nodeID string, op api.Op) (module.Decision, module.Resource, []api.Text, error) {
-	got, err := d.DecideBare(ctx, caller, nodeID, op)
+// DecideBareAsk is DecideBare/ExplainBare for access.capabilities and bare access.check / access.explain.
+func (d *Dispatcher) DecideBareAsk(ctx context.Context, caller module.Caller, nodeID string, op api.Op, explain bool) (module.Decision, module.Resource, []api.Text, error) {
+	got, err := d.decideBareWith(ctx, caller, nodeID, op, explain)
 	return got.Decision, got.Resource, got.Trace, err
 }
 

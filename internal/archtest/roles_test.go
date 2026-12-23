@@ -15,7 +15,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
 // opMetas returns the orthogonal ActionMeta of every operation a role's rules can
@@ -77,7 +76,7 @@ func TestSelfOpsNeverInRoles(t *testing.T) {
 // ModeAuthorized (delegable), and is not ExplicitOnly.
 func TestMemberTemplateIsValidAndDelegable(t *testing.T) {
 	metas := opMetas(t)
-	f := port.MemberTemplate()
+	f := authz.MemberTemplate()
 	if err := authz.CheckRules(metas, f, nil); err != nil {
 		t.Fatalf("member template invalid: %v", err)
 	}
@@ -202,7 +201,7 @@ func TestInternalNeverInAnyRole(t *testing.T) {
 	}
 	for _, op := range ops {
 		neverGranted(t, reg, metas, op)
-		for _, r := range port.MemberTemplate() {
+		for _, r := range authz.MemberTemplate() {
 			if r.MatchesAction(op, false) {
 				t.Errorf("the member template covers %s", op)
 			}

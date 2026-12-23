@@ -35,7 +35,7 @@ type Auditor interface {
 type PDP interface {
 	Revision(ctx context.Context) (int64, error)
 	Snapshot(ctx context.Context, c module.Caller) authz.Snapshot
-	StillValid(ctx context.Context, snap authz.Snapshot, caller module.Caller, req authz.DecideRequest) (authz.Snapshot, module.Decision, bool, error)
+	StillValid(ctx context.Context, snap authz.Snapshot, req authz.DecideRequest) (authz.Snapshot, module.Decision, bool, error)
 }
 
 // Daemon is the link to the host agent for the operations the control plane
@@ -587,6 +587,7 @@ func (d *Dispatcher) runRemoteSession(ctx context.Context, caller module.Caller,
 			gated, gerr := guard.GateRaw(resp)
 			if gerr != nil {
 				last = api.Response{ID: req.ID, Error: module.APIError(gerr), RequestID: requestID}
+				send(last)
 				break
 			}
 			resp = gated

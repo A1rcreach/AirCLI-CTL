@@ -24,7 +24,7 @@ func TestAuthzRevisionBumpsSameTx(t *testing.T) {
 		return n
 	}
 	start := read()
-	v := port.RoleVersion{Role: port.RoleMember, Version: 2, Digest: port.RuleDigest(nil), Source: port.SourceEdit, CreatedBy: "a", CreatedAt: 2}
+	v := port.RoleVersion{Role: port.RoleMember, Version: 2, Digest: "d-empty", Source: port.SourceEdit, CreatedBy: "a", CreatedAt: 2}
 	errAbort := errors.New("abort")
 	err := s.Write(ctx, func(tx port.Tx) error {
 		if err := tx.AddVersion(v); err != nil {

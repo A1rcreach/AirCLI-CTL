@@ -176,14 +176,14 @@ func TestStillValidFastPathAndTransition(t *testing.T) {
 	}
 
 	// Within window and same revision -> O(1) fast path, changed == false.
-	nextSnap, dec, changed, err := p.StillValid(context.Background(), snap, caller, req)
+	nextSnap, dec, changed, err := p.StillValid(context.Background(), snap, req)
 	if err != nil || changed || !dec.Allow {
 		t.Fatalf("fast path: changed=%v dec=%+v err=%v", changed, dec, err)
 	}
 
 	// Advance past expiry -> withdrawn!
 	clk.t = time.Unix(1060, 0)
-	_, dec, changed, err = p.StillValid(context.Background(), nextSnap, caller, req)
+	_, dec, changed, err = p.StillValid(context.Background(), nextSnap, req)
 	if err == nil || !changed || dec.Allow {
 		t.Fatalf("after expiry: expected denied, got changed=%v dec=%+v err=%v", changed, dec, err)
 	}
@@ -232,3 +232,165 @@ func TestTokenScopesAttenuationAndDelegation(t *testing.T) {
 		t.Fatalf("root delegation failed: %v", err)
 	}
 }
+
+type countingMetas struct {
+	calls int
+	m     map[string]schema.ActionMeta
+}
+
+func (c *countingMetas) OpMetas(context.Context) (map[string]schema.ActionMeta, error) {
+	c.calls++
+	return c.m, nil
+}
+
+type countingRepo struct {
+	fakeRepo
+	currentCalls int
+}
+
+func (r *countingRepo) Read(_ context.Context, fn func(Repo) error) error {
+	if r.err != nil {
+		return r.err
+	}
+	return fn(r)
+}
+
+func (r *countingRepo) Current(roles []string) ([]port.RoleVersion, error) {
+	r.currentCalls++
+	return r.fakeRepo.Current(roles)
+}
+
+func TestSingletonEngineFieldsAndSingleCurrentQuery(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1000, 0)}
+	cm := &countingMetas{m: testMetas()}
+	fieldsCalls := 0
+	repo := &countingRepo{
+		fakeRepo: fakeRepo{
+			rev:      3,
+			accounts: map[string]port.Account{"alice": {User: "alice"}},
+			grants: map[string][]port.AccessGrant{
+				"alice": {{ID: "g-role", Account: "alice", Source: port.GrantRole, Role: "viewer"}},
+			},
+			versions: map[string]port.RoleVersion{
+				"viewer": {
+					Role:    "viewer",
+					Version: 1,
+					Rules:   []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"service.show"}, Fields: []string{"name"}}},
+				},
+			},
+		},
+	}
+	p := &Policy{
+		Store: repo,
+		Clock: clk,
+		Metas: cm,
+		Fields: func() map[string][]string {
+			fieldsCalls++
+			return map[string][]string{"service.show": {"name", "env"}}
+		},
+	}
+	if err := p.Init(context.Background()); err != nil {
+		t.Fatalf("Init: %v", err)
+	}
+	caller := module.Caller{User: "alice", Via: "cli"}
+	for i := 0; i < 3; i++ {
+		snap := p.Snapshot(context.Background(), caller)
+		d := snap.Decide(DecideRequest{Op: api.OpServiceShow, Resource: module.NamedResource(module.Service, "web")})
+		if !d.Allow || !d.Fields.Allows("name") || d.Fields.Allows("env") {
+			t.Fatalf("iter %d: unexpected decision %+v", i, d)
+		}
+	}
+	if cm.calls != 1 {
+		t.Fatalf("OpMetas called %d times, want 1 (singleton engine)", cm.calls)
+	}
+	if fieldsCalls != 1 {
+		t.Fatalf("Fields called %d times, want 1 (singleton engine)", fieldsCalls)
+	}
+	if repo.currentCalls != 3 {
+		t.Fatalf("Repo.Current called %d times across 3 snapshots, want 3 (1 per snapshot, no double query)", repo.currentCalls)
+	}
+}
+
+func TestTokenScopesDelegationPreventsCrossKindAndStillValidBlocksEmptyNode(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1000, 0)}
+	metas := testMetas()
+	metas["node.show"] = schema.ActionMeta{Name: "node.show", Mode: schema.ModeAuthorized, Effect: schema.EffectRead}
+	metas["system.status"] = schema.ActionMeta{Name: "system.status", Mode: schema.ModeAuthorized, Effect: schema.EffectRead}
+	repo := &fakeRepo{
+		rev:      1,
+		accounts: map[string]port.Account{"alice": {User: "alice"}},
+		grants: map[string][]port.AccessGrant{
+			"alice": {{ID: "g-adm", Account: "alice", Source: port.GrantRole, Role: port.RoleAdmin}},
+		},
+	}
+	p := &Policy{Store: repo, Clock: clk, Metas: testMetasMap(metas), LocalNode: func() string { return "hub-1" }}
+
+	// 1. Service-scoped token must NOT delegate node.show with resource.name == "api" (cross-kind escalation).
+	svcTok := module.Caller{
+		User: "alice",
+		Via:  "token",
+		TokenScopes: &module.TokenScopes{
+			Ops:      []string{"service.show", "node.show"},
+			Services: []string{"api"},
+		},
+	}
+	if err := p.AuthorizeGrantInTx(context.Background(), repo, svcTok, []spi.Rule{
+		{Effect: spi.EffectAllow, Actions: []string{"node.show"}, When: []expr.Cond{expr.Eq("resource.name", "api")}},
+	}, expr.Window{}, metas); err == nil {
+		t.Fatal("service-scoped token delegated node.show without resource.kind==service")
+	}
+	// Delegating service.show with explicit resource.kind=="service" && resource.name=="api" succeeds.
+	if err := p.AuthorizeGrantInTx(context.Background(), repo, svcTok, []spi.Rule{
+		{Effect: spi.EffectAllow, Actions: []string{"service.show"}, When: []expr.Cond{
+			expr.Eq("resource.kind", module.Service),
+			expr.Eq("resource.name", "api"),
+		}},
+	}, expr.Window{}, metas); err != nil {
+		t.Fatalf("service-scoped token valid delegation failed: %v", err)
+	}
+
+	// 2. Node-scoped token calling StillValid on empty-node hub-global op must fail closed.
+	nodeTok := module.Caller{
+		User: "alice",
+		Via:  "token",
+		TokenScopes: &module.TokenScopes{
+			Ops:   []string{"system.status"},
+			Nodes: []string{"hub-1"},
+		},
+	}
+	snap := p.Snapshot(context.Background(), nodeTok)
+	_, dec, changed, err := p.StillValid(context.Background(), snap, DecideRequest{
+		Op:        api.OpSystemStatus,
+		Resource:  module.SystemResourceValue(),
+		NodeID:    "",
+		NodeLocal: false,
+	})
+	if err == nil || !changed || dec.Allow || dec.ReasonCode != ReasonDenied {
+		t.Fatalf("StillValid must fail closed for node-scoped token on empty node: changed=%v dec=%+v err=%v", changed, dec, err)
+	}
+}
+
+func TestStillValidInternalPrincipalChecksAllowlist(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1000, 0)}
+	metas := testMetas()
+	metas[string(api.OpCertRenew)] = schema.ActionMeta{Name: string(api.OpCertRenew), Mode: schema.ModeInternal, Effect: schema.EffectWrite}
+	repo := &fakeRepo{rev: 1}
+	p := &Policy{Store: repo, Clock: clk, Metas: testMetasMap(metas)}
+	caller := module.InternalCaller(module.RenewPrincipal)
+	snap := p.Snapshot(context.Background(), caller)
+
+	// Allowed op for RenewPrincipal passes StillValid.
+	_, dec, changed, err := p.StillValid(context.Background(), snap, DecideRequest{Op: api.OpCertRenew})
+	if err != nil || changed || !dec.Allow {
+		t.Fatalf("expected RenewPrincipal allowed on cert.renew, got changed=%v dec=%+v err=%v", changed, dec, err)
+	}
+	// Disallowed op for RenewPrincipal is denied by StillValid (no blind Allow shortcut).
+	_, dec, changed, err = p.StillValid(context.Background(), snap, DecideRequest{Op: api.OpServiceShow})
+	if err == nil || !changed || dec.Allow {
+		t.Fatalf("expected RenewPrincipal denied on service.show, got changed=%v dec=%+v err=%v", changed, dec, err)
+	}
+}
+
+type testMetasMap map[string]schema.ActionMeta
+
+func (m testMetasMap) OpMetas(context.Context) (map[string]schema.ActionMeta, error) { return m, nil }

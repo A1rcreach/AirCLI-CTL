@@ -24,7 +24,7 @@ func (panicPDP) Revision(context.Context) (int64, error) { panic("Authorize") }
 func (panicPDP) Snapshot(context.Context, module.Caller) authz.Snapshot {
 	panic("Authorize")
 }
-func (panicPDP) StillValid(context.Context, authz.Snapshot, module.Caller, authz.DecideRequest) (authz.Snapshot, module.Decision, bool, error) {
+func (panicPDP) StillValid(context.Context, authz.Snapshot, authz.DecideRequest) (authz.Snapshot, module.Decision, bool, error) {
 	panic("Authorize")
 }
 
@@ -130,7 +130,7 @@ func TestDecideSharedByAsk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dec, res, _, err := d.DecideAsk(context.Background(), caller, "", string(api.OpHostUserShow), params, raw)
+	dec, res, _, err := d.DecideAsk(context.Background(), caller, "", string(api.OpHostUserShow), params, raw, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,7 +284,7 @@ func TestAccessCheckNodeIDUsesRemoteFacts(t *testing.T) {
 		Ops: map[api.Op]module.OpDef{api.OpHostUserShow: showOp(nil, nil, nil, nil)},
 		PDP: newTestPDP(&fakeClock{now: 100}, allowShow()), Node: node,
 	}
-	dec, res, _, err := d.DecideAsk(context.Background(), module.Caller{User: "alice", Via: "cli"}, "spoke-1", string(api.OpHostUserShow), &api.NameParams{Name: "alice"}, json.RawMessage(`{"name":"alice"}`))
+	dec, res, _, err := d.DecideAsk(context.Background(), module.Caller{User: "alice", Via: "cli"}, "spoke-1", string(api.OpHostUserShow), &api.NameParams{Name: "alice"}, json.RawMessage(`{"name":"alice"}`), true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -373,16 +373,17 @@ func testStatusOpDef() module.OpDef {
 }
 
 func TestDescribedOfEncodesByOp(t *testing.T) {
-	a := map[string]string{"kind": module.Service, "name": "alpha"}
-	b := map[string]string{"kind": module.Service, "name": "beta"}
+	a := map[string]string{"kind": module.Service, "type": module.Service, "name": "alpha", "id": "alpha"}
+	b := map[string]string{"kind": module.Service, "type": module.Service, "name": "beta", "id": "beta"}
 
 	for _, op := range []api.Op{api.OpReconcilePlan, api.OpReconcileStatus, api.OpReconcileApply} {
-		out := describedOf(op, module.WithAttrs(module.Service, "", a, b))
+		in := module.WithAttrs(module.Service, "", a, b)
+		out := describedOf(op, in)
 		if out.Service != nil || out.Proposed != nil || len(out.Services) != 2 {
 			t.Fatalf("%s: want Services[2], got %+v", op, out)
 		}
 		rt := resourceOfDescribed(out)
-		if rt.ID != "" || !reflect.DeepEqual(rt.AttrSets, []map[string]string{a, b}) {
+		if rt.ID != "" || !reflect.DeepEqual(rt.AttrSets, in.AttrSets) {
 			t.Fatalf("%s round-trip: %+v", op, rt)
 		}
 	}
@@ -502,7 +503,7 @@ func TestRemotePlanConcurrentApplyRevokeDropsPlan(t *testing.T) {
 			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpServiceShow), string(api.OpReconcileApply)}}},
 		}},
 	}
-	pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}}
+	pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
 	node := &scriptedNode{
 		local: "hub",
 		desc: api.NodeDescribed{
@@ -587,7 +588,7 @@ func TestFollowUpRejectsNamelessAndStillRevokesNamed(t *testing.T) {
 			},
 		}},
 	}
-	pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}}
+	pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
 	node := &scriptedNode{
 		local: "hub",
 		desc: api.NodeDescribed{

@@ -1,6 +1,9 @@
 package authz
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,8 +28,6 @@ const (
 	ReasonNoAccount        = "no-account"
 	ReasonNotOwner         = "not-owner"
 	ReasonNoRole           = "no-role"
-	ReasonOutOfScope       = "out-of-scope"
-	ReasonAdminRequired    = "admin-required"
 	ReasonNoRule           = "no-rule"
 	ReasonDenied           = "denied"
 	ReasonAccountDisabled  = "account-disabled"
@@ -44,16 +45,58 @@ const (
 var ReasonCodes = []string{
 	ReasonAnonymous, ReasonSelf, ReasonAdmin, ReasonOwner, ReasonRole,
 	ReasonUnknownOp, ReasonInternalOnly, ReasonNoAccount, ReasonNotOwner,
-	ReasonNoRole, ReasonOutOfScope, ReasonAdminRequired, ReasonNoRule,
-	ReasonDenied, ReasonAccountDisabled, ReasonAccountDeleted,
-	ReasonAuthzUnavailable, ReasonAutoRenew, ReasonAutoCorrect,
-	ReasonAutoDiscover, ReasonSecretRotated, ReasonInternalOp,
+	ReasonNoRole, ReasonNoRule, ReasonDenied, ReasonAccountDisabled,
+	ReasonAccountDeleted, ReasonAuthzUnavailable, ReasonAutoRenew,
+	ReasonAutoCorrect, ReasonAutoDiscover, ReasonSecretRotated, ReasonInternalOp,
 }
 
 // condCheckOpts configures air-kit/go/authz/expr validation for AirCLI-CTL:
 // context.node is an opaque identifier so prefix and ordering operators are forbidden.
 var condCheckOpts = expr.CheckOptions{
 	OpaqueRefs: []string{"context.node"},
+}
+
+// RuleDigest returns the hex sha256 digest of the canonical rules JSON.
+func RuleDigest(rules []spi.Rule) string {
+	b, _ := json.Marshal(spi.CanonicalRules(rules))
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])
+}
+
+// memberTemplateOps is the managed template of the built-in role member:
+// every explicit-only public read, listed explicitly, and nothing else.
+var memberTemplateOps = []string{
+	"cert.list", "cert.show",
+	"gateway.site.list", "gateway.status",
+	"group.list",
+	"reconcile.plan", "reconcile.status",
+	"runtime.list",
+	"service.builtin.list", "service.export", "service.list", "service.logs", "service.show", "service.stats", "service.status",
+	"service.template.list",
+	"service.compose.history",
+	"service.ext.docker.backup.list", "service.ext.docker.compose.show", "service.ext.docker.image.check",
+	"service.ext.docker.logs.export", "service.ext.docker.top",
+	"service.ext.kube.history", "service.ext.kube.hpa", "service.ext.kube.pods", "service.ext.kube.related",
+	"sshd.show",
+	"system.events", "system.health", "system.status",
+	"host_user.list",
+}
+
+// memberHostUserFields are the public fields of host_user.show: capability
+// view fields are public; SSH keys stay with a grant that explicitly
+// includes "keys".
+var memberHostUserFields = []string{
+	"name", "uid", "kind", "manageable", "login", "shell", "disabled",
+	"can_shell", "can_sudo", "can_keys", "can_join_group",
+	"deny", "sudo_deny", "keys_deny", "groups",
+}
+
+// MemberTemplate is the managed template of the built-in role member.
+func MemberTemplate() []spi.Rule {
+	return spi.CanonicalRules([]spi.Rule{
+		{Effect: spi.EffectAllow, Actions: slices.Clone(memberTemplateOps)},
+		{Effect: spi.EffectAllow, Actions: []string{"host_user.show"}, Fields: slices.Clone(memberHostUserFields)},
+	})
 }
 
 // AdminTemplate is the locked template of the built-in role admin: every
@@ -72,7 +115,7 @@ func AdminTemplate(metas map[string]schema.ActionMeta) []spi.Rule {
 		rules = append(rules, spi.Rule{Effect: spi.EffectAllow, Actions: ops[:n]})
 		ops = ops[n:]
 	}
-	return port.CanonicalRules(rules)
+	return spi.CanonicalRules(rules)
 }
 
 // CheckRules validates rules against the operation metadata table and declared
@@ -81,6 +124,7 @@ func CheckRules(metas map[string]schema.ActionMeta, rules []spi.Rule, fields map
 	if len(rules) > port.MaxRules {
 		return fault.User(fault.Invalid, "err.detail.access.role_too_many_rules", map[string]string{"max": fmt.Sprint(port.MaxRules)}, "at most %d rules", port.MaxRules)
 	}
+	var reg *schema.Registry
 	for i, r := range rules {
 		n := fmt.Sprint(i + 1)
 		if r.Effect != spi.EffectAllow && r.Effect != spi.EffectDeny {
@@ -104,18 +148,24 @@ func CheckRules(metas map[string]schema.ActionMeta, rules []spi.Rule, fields map
 				return fault.User(fault.Invalid, "err.detail.access.rule_d_invalid_field_q", map[string]string{"n": n, "value": fmt.Sprint(f)}, "rule %d: invalid field %q", i+1, f)
 			}
 		}
-		if err := checkFields(metas, r, fields); err != nil {
-			return fault.User(fault.Invalid, "err.detail.access.rule_d_w", map[string]string{"n": n}, "rule %d: %v", i+1, err)
+		if len(r.Fields) > 0 && fields != nil {
+			if reg == nil {
+				var err error
+				reg, err = BuildRegistry(metas, fields)
+				if err != nil {
+					return fault.User(fault.Invalid, "err.detail.access.rule_d_w", map[string]string{"n": n}, "rule %d: %v", i+1, err)
+				}
+			}
+			if err := checkFields(reg, r, fields); err != nil {
+				return fault.User(fault.Invalid, "err.detail.access.rule_d_w", map[string]string{"n": n}, "rule %d: %v", i+1, err)
+			}
 		}
 	}
 	return nil
 }
 
-func checkFields(metas map[string]schema.ActionMeta, r spi.Rule, fields map[string][]string) error {
-	if len(r.Fields) == 0 || fields == nil {
-		return nil
-	}
-	for _, op := range expandOps(metas, r.Actions) {
+func checkFields(reg *schema.Registry, r spi.Rule, fields map[string][]string) error {
+	for _, op := range reg.Expand(r.Actions) {
 		declared, ok := fields[op]
 		if !ok || len(declared) == 0 {
 			return fault.User(fault.Invalid, "err.detail.access.s_declares_no_crop_fields", map[string]string{"value": fmt.Sprint(op)}, "%s declares no crop fields", op)
@@ -151,25 +201,6 @@ func checkOp(metas map[string]schema.ActionMeta, op string) error {
 		return fault.User(fault.Invalid, "err.detail.access.s_has_mode_s_only_authorized_operations_can", map[string]string{"op": fmt.Sprint(op), "mode": fmt.Sprint(m.Mode)}, "%s has mode %s: only authorized operations can be part of a grant", op, m.Mode)
 	}
 	return nil
-}
-
-func expandOps(metas map[string]schema.ActionMeta, patterns []string) []string {
-	var out []string
-	for _, pat := range patterns {
-		if strings.HasSuffix(pat, "*") {
-			for op, m := range metas {
-				if m.Delegable() && schema.MatchPattern(pat, op, m.ExplicitOnly) {
-					out = append(out, op)
-				}
-			}
-			continue
-		}
-		if m, ok := metas[pat]; ok && m.Delegable() {
-			out = append(out, pat)
-		}
-	}
-	slices.Sort(out)
-	return slices.Compact(out)
 }
 
 // NormalizeLocalNode rewrites literal "local" comparisons against context.node

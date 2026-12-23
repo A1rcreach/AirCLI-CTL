@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"sync"
 
 	kitauthz "github.com/A1rcreach/air-kit/go/authz"
 	"github.com/A1rcreach/air-kit/go/authz/audit"
@@ -44,13 +45,19 @@ type OpMetas interface {
 	OpMetas(ctx context.Context) (map[string]schema.ActionMeta, error)
 }
 
-// Policy is the control plane's sole PDP over ctl.db, backed by air-kit/go/authz.
+// Policy is the control plane's sole PDP over ctl.db, backed by a singleton
+// immutable air-kit/go/authz.Engine initialized once via Init or lazy sync.Once.
 type Policy struct {
 	Store     port.UnitOfWork[Repo]
 	Clock     clock.Clock
 	Metas     OpMetas
 	Fields    func() map[string][]string
 	LocalNode func() string
+
+	once    sync.Once
+	eng     *kitauthz.Engine
+	metas   map[string]schema.ActionMeta
+	initErr error
 }
 
 func (p *Policy) localNodeID() string {
@@ -93,7 +100,33 @@ func canonicalNodes(nodes []string, local string) []string {
 	return out
 }
 
-func (p *Policy) engineFor(ctx context.Context, metas map[string]schema.ActionMeta) (*kitauthz.Engine, error) {
+// Init eagerly compiles and caches the schema.Registry and immutable
+// air-kit/go/authz.Engine. Safe to call during startup; if omitted (e.g. in
+// unit tests), ensureInit compiles once lazily on first use.
+func (p *Policy) Init(ctx context.Context) error {
+	_, _, err := p.ensureInit(ctx)
+	return err
+}
+
+func (p *Policy) ensureInit(ctx context.Context) (*kitauthz.Engine, map[string]schema.ActionMeta, error) {
+	p.once.Do(func() {
+		metas, err := p.loadMetas(ctx)
+		if err != nil {
+			p.initErr = err
+			return
+		}
+		eng, err := p.buildEngine(metas)
+		if err != nil {
+			p.initErr = err
+			return
+		}
+		p.metas = metas
+		p.eng = eng
+	})
+	return p.eng, p.metas, p.initErr
+}
+
+func (p *Policy) buildEngine(metas map[string]schema.ActionMeta) (*kitauthz.Engine, error) {
 	var fields map[string][]string
 	if p.Fields != nil {
 		fields = p.Fields()
@@ -108,7 +141,7 @@ func (p *Policy) engineFor(ctx context.Context, metas map[string]schema.ActionMe
 		kitauthz.WithTransactor(&uowTransactor{
 			store:     p.Store,
 			metas:     metas,
-			localNode: p.localNodeID(),
+			localNode: p.localNodeID,
 		}),
 		kitauthz.WithCheckOptions(condCheckOpts),
 		kitauthz.WithInternalPrincipal(module.RenewPrincipal, string(api.OpCertRenew)),
@@ -160,6 +193,10 @@ type Snapshot struct {
 	loadErr     bool
 }
 
+// Valid reports whether this snapshot was successfully loaded and can evaluate
+// decisions.
+func (s Snapshot) Valid() bool { return !s.loadErr && s.inner != nil }
+
 // Revision returns the authorization revision captured by this snapshot.
 func (s Snapshot) Revision() int64 { return s.inner.Revision() }
 
@@ -178,15 +215,11 @@ func (s Snapshot) NextTransitionAt() int64 { return s.inner.NextTransitionAt() }
 // Snapshot reads everything a decision for c depends on in one read transaction.
 func (p *Policy) Snapshot(ctx context.Context, c module.Caller) Snapshot {
 	localNode := p.localNodeID()
-	metas, merr := p.loadMetas(ctx)
-	if merr != nil {
-		return Snapshot{caller: c, localNodeID: localNode, loadErr: true}
-	}
-	eng, err := p.engineFor(ctx, metas)
+	eng, metas, err := p.ensureInit(ctx)
 	if err != nil {
 		return Snapshot{caller: c, localNodeID: localNode, loadErr: true}
 	}
-	subj := toKitSubject(c, localNode, false)
+	subj := toKitSubject(c, localNode)
 	inner := eng.Snapshot(ctx, subj)
 	return Snapshot{
 		engine:      eng,
@@ -197,7 +230,7 @@ func (p *Policy) Snapshot(ctx context.Context, c module.Caller) Snapshot {
 	}
 }
 
-func toKitSubject(c module.Caller, localNode string, forDelegation bool) kitauthz.Subject {
+func toKitSubject(c module.Caller, localNode string) kitauthz.Subject {
 	if in := c.Internal(); in != "" {
 		return kitauthz.Subject{ID: in, Internal: in}
 	}
@@ -214,26 +247,37 @@ func toKitSubject(c module.Caller, localNode string, forDelegation bool) kitauth
 			att.When = append(att.When, expr.In("context.node", canonicalNodes(c.TokenScopes.Nodes, localNode)...))
 		}
 		if len(c.TokenScopes.Services) > 0 {
-			if forDelegation {
-				att.When = append(att.When, expr.In("resource.name", c.TokenScopes.Services...))
-			} else {
-				att.When = append(att.When,
-					expr.Eq("resource.kind", module.Service),
-					expr.In("resource.name", c.TokenScopes.Services...),
-				)
-			}
+			att.When = append(att.When,
+				expr.Eq("resource.kind", module.Service),
+				expr.In("resource.name", c.TokenScopes.Services...),
+			)
 		}
 		subj.Attenuations = []spi.Attenuation{att}
 	}
 	return subj
 }
 
+func (s Snapshot) nodeScopeBlocked(req DecideRequest) bool {
+	return s.caller.TokenScopes != nil && len(s.caller.TokenScopes.Nodes) > 0 &&
+		canonicalNode(req.NodeID, s.localNodeID, req.NodeLocal) == ""
+}
+
 func (s Snapshot) toKitRequest(req DecideRequest) kitauthz.Request {
 	node := canonicalNode(req.NodeID, s.localNodeID, req.NodeLocal)
+	var attrs map[string]string
+	if s.caller.Via != "" || node != "" {
+		attrs = make(map[string]string, 2)
+		if s.caller.Via != "" {
+			attrs["via"] = s.caller.Via
+		}
+		if node != "" {
+			attrs["node"] = node
+		}
+	}
 	return kitauthz.Request{
 		Action:     string(req.Op),
 		Resource:   req.Resource.Resource,
-		Context:    kitauthz.Context{Via: s.caller.Via, Node: node},
+		Context:    kitauthz.Context{Attrs: attrs},
 		Collection: req.Collection,
 		ItemAction: string(req.ItemOp),
 	}
@@ -249,8 +293,8 @@ func (s Snapshot) Decide(req DecideRequest) module.Decision {
 			ReasonCode: ReasonAuthzUnavailable,
 		}
 	}
-	// Hub-global collection ops have empty node: a node-scoped token must fail closed.
-	if s.caller.TokenScopes != nil && len(s.caller.TokenScopes.Nodes) > 0 && canonicalNode(req.NodeID, s.localNodeID, req.NodeLocal) == "" {
+	// Hub-global ops have empty node: a node-scoped token must fail closed.
+	if s.nodeScopeBlocked(req) {
 		return s.tokenDeniedDecision()
 	}
 	kitReq := s.toKitRequest(req)
@@ -268,7 +312,7 @@ func (s Snapshot) Explain(req DecideRequest) (module.Decision, []api.Text) {
 			ReasonCode: ReasonAuthzUnavailable,
 		}, []api.Text{{Key: "trace.authz_unavailable"}}
 	}
-	if s.caller.TokenScopes != nil && len(s.caller.TokenScopes.Nodes) > 0 && canonicalNode(req.NodeID, s.localNodeID, req.NodeLocal) == "" {
+	if s.nodeScopeBlocked(req) {
 		return s.tokenDeniedDecision(), []api.Text{{Key: "trace.token_denied", Args: map[string]string{"op": string(req.Op)}}}
 	}
 	kitReq := s.toKitRequest(req)
@@ -438,13 +482,14 @@ func mapTrace(trace audit.DecisionTrace, caller module.Caller) []api.Text {
 // StillValid re-checks an active stream/session decision via air-kit/go/authz's
 // O(1) revision/transition fast path. changed is true whenever re-evaluation
 // rebuilt the snapshot or withdrew authorization.
-func (p *Policy) StillValid(ctx context.Context, snap Snapshot, caller module.Caller, req DecideRequest) (Snapshot, module.Decision, bool, error) {
-	if snap.caller.Internal() != "" {
-		return snap, module.Decision{Allow: true, Fields: schema.AllFields()}, false, nil
-	}
+func (p *Policy) StillValid(ctx context.Context, snap Snapshot, req DecideRequest) (Snapshot, module.Decision, bool, error) {
 	if snap.loadErr || snap.engine == nil || snap.inner == nil {
 		return snap, module.Decision{Rule: "builtin/deny", Detail: "authorization data unreadable", ReasonCode: ReasonAuthzUnavailable}, true,
 			api.ErrorText(api.CodeDenied, api.Detail("err.detail.access.permission_withdrawn", "op", fmt.Sprint(req.Op)), fmt.Sprintf("%s: the permission was withdrawn: authorization data unreadable", req.Op))
+	}
+	if snap.nodeScopeBlocked(req) {
+		dec := snap.tokenDeniedDecision()
+		return snap, dec, true, api.ErrorText(api.CodeDenied, api.Detail("err.detail.access.permission_withdrawn", "op", fmt.Sprint(req.Op)), fmt.Sprintf("%s: the permission was withdrawn: %s", req.Op, dec.Detail))
 	}
 	kitReq := snap.toKitRequest(req)
 	allowed, nextInner, kitDec := snap.engine.StillValid(ctx, snap.inner, kitReq)
@@ -468,17 +513,24 @@ func (p *Policy) AuthorizeGrantInTx(ctx context.Context, r Repo, caller module.C
 	if metas == nil {
 		return fault.User(fault.Internal, "err.detail.access.authorization_metadata_unavailable", nil, "authorization metadata unavailable")
 	}
-	eng, err := p.engineFor(ctx, metas)
+	var (
+		eng *kitauthz.Engine
+		err error
+	)
+	if p.Metas != nil {
+		eng, _, err = p.ensureInit(ctx)
+	} else {
+		eng, err = p.buildEngine(metas)
+	}
 	if err != nil {
 		return fault.User(fault.Internal, "err.detail.access.authorization_metadata_unavailable", nil, "authorization metadata unavailable")
 	}
 	localNode := p.localNodeID()
 	view := &repoReadView{r: r, metas: metas, localNode: localNode}
-	subj := toKitSubject(caller, localNode, true)
+	subj := toKitSubject(caller, localNode)
 	delReq := kitauthz.DelegationRequest{
 		Rules:  NormalizeLocalNode(rules, localNode),
 		Window: targetWindow,
-		Via:    caller.Via,
 	}
 	if err := eng.AuthorizeDelegationInTx(ctx, view, subj, delReq); err != nil {
 		return fault.User(fault.Denied, "err.detail.access.cannot_delegate", map[string]string{"detail": err.Error()}, "%v", err)
@@ -510,20 +562,28 @@ func (p *Policy) Summary(ctx context.Context, caller module.Caller) (roles []str
 type uowTransactor struct {
 	store     port.UnitOfWork[Repo]
 	metas     map[string]schema.ActionMeta
-	localNode string
+	localNode func() string
 }
 
 func (u *uowTransactor) Read(ctx context.Context, fn func(spi.ReadView) error) error {
+	localID := "local"
+	if u.localNode != nil {
+		localID = u.localNode()
+	}
 	return u.store.Read(ctx, func(r Repo) error {
-		return fn(&repoReadView{r: r, metas: u.metas, localNode: u.localNode})
+		return fn(&repoReadView{r: r, metas: u.metas, localNode: localID})
 	})
 }
 
 // repoReadView adapts a single AirCLI-CTL Repo transaction to air-kit's spi.ReadView.
+// Role versions fetched during GrantsOf are cached for the transaction lifetime
+// so RoleVersions avoids a duplicate SQLite Current() query.
 type repoReadView struct {
 	r         Repo
 	metas     map[string]schema.ActionMeta
 	localNode string
+	roles     map[string]port.RoleVersion
+	queried   map[string]bool
 }
 
 func (v *repoReadView) Revision(_ context.Context, _ string) (int64, error) {
@@ -567,6 +627,36 @@ func (v *repoReadView) GetPrincipal(_ context.Context, _, subjectID string) (spi
 	}, nil
 }
 
+func (v *repoReadView) loadRoles(roleNames []string) error {
+	if len(roleNames) == 0 {
+		return nil
+	}
+	if v.roles == nil {
+		v.roles = make(map[string]port.RoleVersion, len(roleNames))
+		v.queried = make(map[string]bool, len(roleNames))
+	}
+	var missing []string
+	for _, name := range roleNames {
+		if !v.queried[name] {
+			missing = append(missing, name)
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	vs, err := v.r.Current(missing)
+	if err != nil {
+		return err
+	}
+	for _, name := range missing {
+		v.queried[name] = true
+	}
+	for _, rv := range vs {
+		v.roles[rv.Role] = rv
+	}
+	return nil
+}
+
 func (v *repoReadView) GrantsOf(_ context.Context, _, subjectID string) ([]spi.Grant, error) {
 	held, err := v.r.GrantsOf(subjectID)
 	if err != nil {
@@ -578,15 +668,8 @@ func (v *repoReadView) GrantsOf(_ context.Context, _, subjectID string) ([]spi.G
 			roleNames = append(roleNames, g.Role)
 		}
 	}
-	byRole := map[string]port.RoleVersion{}
-	if len(roleNames) > 0 {
-		vs, err := v.r.Current(roleNames)
-		if err != nil {
-			return nil, err
-		}
-		for _, rv := range vs {
-			byRole[rv.Role] = rv
-		}
+	if err := v.loadRoles(roleNames); err != nil {
+		return nil, err
 	}
 	out := make([]spi.Grant, 0, len(held))
 	for _, g := range held {
@@ -601,7 +684,7 @@ func (v *repoReadView) GrantsOf(_ context.Context, _, subjectID string) ([]spi.G
 				})
 				continue
 			}
-			rv, ok := byRole[g.Role]
+			rv, ok := v.roles[g.Role]
 			if !ok {
 				continue
 			}
@@ -642,18 +725,19 @@ func (v *repoReadView) RoleVersions(_ context.Context, _ string, roles []string)
 		}
 		query = append(query, role)
 	}
-	if len(query) > 0 {
-		vs, err := v.r.Current(query)
-		if err != nil {
-			return nil, err
+	if err := v.loadRoles(query); err != nil {
+		return nil, err
+	}
+	for _, role := range query {
+		rv, ok := v.roles[role]
+		if !ok {
+			continue
 		}
-		for _, rv := range vs {
-			out = append(out, spi.RoleVersion{
-				Role:    rv.Role,
-				Version: rv.Version,
-				Rules:   NormalizeLocalNode(rv.Rules, v.localNode),
-			})
-		}
+		out = append(out, spi.RoleVersion{
+			Role:    rv.Role,
+			Version: rv.Version,
+			Rules:   NormalizeLocalNode(rv.Rules, v.localNode),
+		})
 	}
 	return out, nil
 }

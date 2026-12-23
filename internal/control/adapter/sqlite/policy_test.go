@@ -19,7 +19,7 @@ func fresh(t *testing.T) *DB {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(filepath.Join(dir, "ctl.db"), "k1")
+	s, err := Open(filepath.Join(dir, "ctl.db"), "k1", Seed{MemberRules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"system.status"}}}, MemberDigest: "seed-member-digest"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestFreshDBHasNoCustomRoles(t *testing.T) {
 			t.Errorf("roles %+v %v", roles, err)
 		}
 		v, err := tx.Version(port.RoleMember, 1)
-		if err != nil || v.Source != port.SourceManaged || v.Digest != port.RuleDigest(port.MemberTemplate()) || v.TemplateDigest != v.Digest {
+		if err != nil || v.Source != port.SourceManaged || v.Digest != "seed-member-digest" || v.TemplateDigest != v.Digest {
 			t.Errorf("member version 1 %+v %v", v, err)
 		}
 		if vs, err := tx.Versions(port.RoleAdmin); err != nil || len(vs) != 0 {
@@ -64,13 +64,13 @@ func TestVersionsImmutable(t *testing.T) {
 	ctx := context.Background()
 	rules := []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"service.stop"}}}
 	if err := s.Write(ctx, func(tx port.Tx) error {
-		if err := tx.CreateRole(port.Role{Name: "ops", CreatedBy: "a", CreatedAt: 1}, port.RoleVersion{Role: "ops", Version: 1, Rules: rules, Digest: port.RuleDigest(rules), Source: port.SourceEdit, CreatedBy: "a", CreatedAt: 1}); err != nil {
+		if err := tx.CreateRole(port.Role{Name: "ops", CreatedBy: "a", CreatedAt: 1}, port.RoleVersion{Role: "ops", Version: 1, Rules: rules, Digest: "d-rules", Source: port.SourceEdit, CreatedBy: "a", CreatedAt: 1}); err != nil {
 			return err
 		}
 		if err := tx.CreateRole(port.Role{Name: "ops"}, port.RoleVersion{Role: "ops", Version: 1, Source: port.SourceEdit}); fault.KindOf(err) != fault.Conflict {
 			t.Errorf("second create: %v", err)
 		}
-		if err := tx.AddVersion(port.RoleVersion{Role: "ops", Version: 2, Rules: nil, Digest: port.RuleDigest(nil), Source: port.SourceEdit, CreatedBy: "a", CreatedAt: 2}); err != nil {
+		if err := tx.AddVersion(port.RoleVersion{Role: "ops", Version: 2, Rules: nil, Digest: "d-empty", Source: port.SourceEdit, CreatedBy: "a", CreatedAt: 2}); err != nil {
 			return err
 		}
 		if err := tx.AddVersion(port.RoleVersion{Role: "ops", Version: 2, Source: port.SourceEdit}); err == nil {

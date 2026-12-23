@@ -67,7 +67,9 @@ func (d *Dispatcher) filterList(ctx context.Context, caller module.Caller, nodeI
 	if hasScopedShow(def.Op) {
 		return d.filterScopedList(ctx, caller, nodeID, def, meta, params, res, snap, scopeRes, grant.Hub)
 	}
-	snap = d.PDP.Snapshot(ctx, caller)
+	if !snap.Valid() {
+		snap = d.PDP.Snapshot(ctx, caller)
+	}
 	out, err := d.filterOnce(ctx, caller, nodeID, snap, def, res)
 	if err != nil {
 		return nil, err
@@ -99,7 +101,7 @@ func (d *Dispatcher) filterList(ctx context.Context, caller module.Caller, nodeI
 }
 
 func (d *Dispatcher) filterScopedList(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, meta schema.ActionMeta, params, res any, snap authz.Snapshot, scopeRes module.Resource, hub module.HubDecision) (any, error) {
-	nextSnap, _, changed, err := d.PDP.StillValid(ctx, snap, caller, d.decideReq(def.Op, meta, scopeRes, nodeID))
+	nextSnap, _, changed, err := d.PDP.StillValid(ctx, snap, d.decideReq(def.Op, meta, scopeRes, nodeID))
 	if err != nil {
 		return nil, err
 	}

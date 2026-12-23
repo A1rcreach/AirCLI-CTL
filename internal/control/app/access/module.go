@@ -36,27 +36,25 @@ func (m *Module) Name() string { return "access" }
 // Ops returns the module's operation definitions.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpAccessCapabilities, Meta: api.OpMeta{Mode: api.ModeSelf}, Effect: module.Read, Resource: module.NoResource, Handler: m.capabilities},
-		{Op: api.OpAccessCheck, Meta: api.OpMeta{Mode: api.ModeSelf}, Effect: module.Read, Resource: module.NoResource, Handler: m.check},
-		{Op: api.OpAccessExplain, Meta: api.OpMeta{Mode: api.ModeAuthorized, OwnerRelation: true}, Effect: module.Read, Resource: m.explainResource, Handler: m.explain},
+		module.Typed(module.OpDef{Op: api.OpAccessCapabilities, Meta: api.OpMeta{Mode: api.ModeSelf}, Effect: module.Read, Resource: module.NoResource}, m.capabilities),
+		module.Typed(module.OpDef{Op: api.OpAccessCheck, Meta: api.OpMeta{Mode: api.ModeSelf}, Effect: module.Read, Resource: module.NoResource}, m.check),
+		module.Typed(module.OpDef{Op: api.OpAccessExplain, Meta: api.OpMeta{Mode: api.ModeAuthorized, OwnerRelation: true}, Effect: module.Read, Resource: module.TypedResourceLoader(m.explainResource)}, m.explain),
 	}
 }
 
-func (m *Module) capabilities(c *module.Call) (any, error) {
-	p := c.Params.(*api.CapabilitiesParams)
-	return m.Eval.Capabilities(context.WithoutCancel(c.Ctx), c.Caller, p.NodeID)
+func (m *Module) capabilities(c module.TypedCall[api.CapabilitiesParams]) (api.CapabilitiesResult, error) {
+	return m.Eval.Capabilities(context.WithoutCancel(c.Ctx), c.Caller, c.Params.NodeID)
 }
 
-func (m *Module) check(c *module.Call) (any, error) {
-	p := c.Params.(*api.AccessCheckParams)
+func (m *Module) check(c module.TypedCall[api.AccessCheckParams]) (any, error) {
+	p := c.Params
 	if len(p.Items) > api.AccessCheckMax {
 		return nil, fault.User(fault.Invalid, "err.detail.host.at_most_items_got", map[string]string{"most": fmt.Sprint(api.AccessCheckMax), "got": fmt.Sprint(len(p.Items))}, "at most %d items, got %d", api.AccessCheckMax, len(p.Items))
 	}
 	return m.Eval.CheckBatch(context.WithoutCancel(c.Ctx), c.Caller, p.Items)
 }
 
-func (m *Module) explainResource(_ context.Context, caller module.Caller, params any) (module.Resource, error) {
-	p := params.(*api.AccessExplainParams)
+func (m *Module) explainResource(_ context.Context, caller module.Caller, p *api.AccessExplainParams) (module.Resource, error) {
 	name := p.Account
 	if name == "" {
 		name = caller.User
@@ -64,8 +62,8 @@ func (m *Module) explainResource(_ context.Context, caller module.Caller, params
 	return module.OwnedResource(module.Account, name, name), nil
 }
 
-func (m *Module) explain(c *module.Call) (any, error) {
-	p := c.Params.(*api.AccessExplainParams)
+func (m *Module) explain(c module.TypedCall[api.AccessExplainParams]) (any, error) {
+	p := c.Params
 	subj := c.Caller
 	if p.Account != "" && p.Account != subj.User {
 		s, err := m.Lookup(c.Ctx, p.Account)

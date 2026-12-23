@@ -35,8 +35,8 @@ var intents = map[string]api.Intent{dr.ActStart: api.IntentServiceStart, dr.ActS
 
 // apply implements reconcile.apply (admin): the plan must still describe
 // the actual state — every service fingerprint is recomputed and compared.
-func (m *Module) apply(c *module.Call) (any, error) {
-	id := c.Params.(*api.ReconcileApplyParams).PlanID
+func (m *Module) apply(c module.TypedCall[api.ReconcileApplyParams]) (any, error) {
+	id := c.Params.PlanID
 	if !planIDRe.MatchString(id) {
 		return nil, fault.User(fault.Invalid, "err.detail.service.invalid_plan_id", map[string]string{"id": fmt.Sprint(id)}, "invalid plan id %q", id)
 	}
@@ -62,7 +62,7 @@ func (m *Module) apply(c *module.Call) (any, error) {
 		}
 	}
 	if len(fix) > 0 {
-		opID, err := m.correct(c, "apply "+id, fix...)
+		opID, err := m.correct(c.Call, "apply "+id, fix...)
 		if err != nil {
 			return nil, err
 		}
@@ -154,8 +154,8 @@ func describe(o api.ServiceObservation) string {
 // autoCorrect implements reconcile.correct (the reconciler's principal
 // only): the service is observed again and the corrections must still be
 // exactly what the auto policy permits; then they are the request's plan.
-func (m *Module) autoCorrect(c *module.Call) (any, error) {
-	p := c.Params.(*api.ReconcileCorrectParams)
+func (m *Module) autoCorrect(c module.TypedCall[api.ReconcileCorrectParams]) (any, error) {
+	p := c.Params
 	subs, err := m.snapshot(c.Ctx, []string{p.Service})
 	if err != nil {
 		return nil, err
@@ -170,6 +170,6 @@ func (m *Module) autoCorrect(c *module.Call) (any, error) {
 	if len(acts) == 0 {
 		return nil, fault.User(fault.Invalid, "err.detail.service.no_correction_to_apply", map[string]string{"service": fmt.Sprint(p.Service)}, "service %s: no correction to apply", p.Service)
 	}
-	op, err := m.correct(c, "auto policy", fixOf(subs[0], acts))
+	op, err := m.correct(c.Call, "auto policy", fixOf(subs[0], acts))
 	return api.OpResult{OpID: op, Text: api.Result("result.reconcile.corrected", "service", p.Service, "actions", strings.Join(acts, ","))}, err
 }

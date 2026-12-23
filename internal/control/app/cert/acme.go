@@ -122,9 +122,9 @@ func (m *Module) account(c *module.Call) (*ecdsa.PrivateKey, port.ACMEAccount, b
 }
 
 // siteACME orders a certificate (source acme) for the given names.
-func (m *Module) siteACME(c *module.Call) (any, error) {
-	p := c.Params.(*api.CertACMEParams)
-	return m.order(c, p.Name, p.Domains)
+func (m *Module) siteACME(c module.TypedCall[api.CertACMEParams]) (any, error) {
+	p := c.Params
+	return m.order(c.Call, p.Name, p.Domains)
 }
 
 // order orders name's certificate for domains: the host agent makes the key

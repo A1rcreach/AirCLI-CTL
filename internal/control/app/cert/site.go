@@ -42,7 +42,7 @@ func siteAPI(c dcert.Cert, chain bool) api.SiteCert {
 	return out
 }
 
-func (m *Module) siteList(c *module.Call) (any, error) {
+func (m *Module) siteList(c module.TypedCall[api.Empty]) (any, error) {
 	res := api.CertListResult{Certs: []api.SiteCert{}}
 	err := m.Store.Read(c.Ctx, func(r Repo) error {
 		all, err := r.ListCerts()
@@ -54,8 +54,8 @@ func (m *Module) siteList(c *module.Call) (any, error) {
 	return res, err
 }
 
-func (m *Module) siteShow(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) siteShow(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	var out dcert.Cert
 	err := m.Store.Read(c.Ctx, func(r Repo) error {
 		var err error
@@ -151,8 +151,8 @@ func (m *Module) Finish(ctx context.Context, requestID string, data []byte) erro
 // only, redacted before anything is persisted) and installs the chain in
 // the same plan, then stores the public record. The key is dropped when
 // the request ends; it is never in ctl.db.
-func (m *Module) siteImport(c *module.Call) (any, error) {
-	p := c.Params.(*api.CertImportParams)
+func (m *Module) siteImport(c module.TypedCall[api.CertImportParams]) (any, error) {
+	p := c.Params
 	defer clear(p.Key)
 	rec, err := parseChain(p.Name, dcert.SourceImport, p.Chain)
 	if err != nil {
@@ -161,7 +161,7 @@ func (m *Module) siteImport(c *module.Call) (any, error) {
 	if len(p.Key) == 0 {
 		return nil, fault.User(fault.Invalid, "err.detail.cert.import_needs_the_private_key", nil, "cert import needs the private key")
 	}
-	cur, _, err := m.siteCurrent(c, p.Name)
+	cur, _, err := m.siteCurrent(c.Call, p.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -174,7 +174,7 @@ func (m *Module) siteImport(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := m.commit(c, change{Put: &rec}, p.Name,
+	st, err := m.commit(c.Call, change{Put: &rec}, p.Name,
 		api.Step{Intent: api.IntentCertKeyImport, Target: p.Name, Payload: key},
 		api.Step{Intent: api.IntentCertInstall, Target: p.Name, Expect: cur.Digest(), Payload: install})
 	if err != nil {
@@ -185,8 +185,8 @@ func (m *Module) siteImport(c *module.Call) (any, error) {
 
 // siteDelete refuses a certificate a gateway site names, removes the
 // host agent's files (cert.remove) and then the record.
-func (m *Module) siteDelete(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) siteDelete(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	if err := validName(name); err != nil {
 		return nil, err
 	}
@@ -196,7 +196,7 @@ func (m *Module) siteDelete(c *module.Call) (any, error) {
 	}
 	// the reference check and the pending deletion are one transaction:
 	// the host agent does not know the sites, this is the only check
-	if err := m.Planner.Begin(c); err != nil {
+	if err := m.Planner.Begin(c.Call); err != nil {
 		return nil, err
 	}
 	err = m.Store.Write(c.Ctx, func(r Repo) error {
@@ -217,12 +217,12 @@ func (m *Module) siteDelete(c *module.Call) (any, error) {
 			slices.Sort(users)
 			return fault.User(fault.Conflict, "err.detail.cert.certificate_used_gateway_site_s", map[string]string{"certificate": fmt.Sprint(name), "value": fmt.Sprint(users)}, "certificate %s is used by gateway site(s) %v", name, users)
 		}
-		return r.PutPending(m.Planner.Pend(c, Kind, data))
+		return r.PutPending(m.Planner.Pend(c.Call, Kind, data))
 	})
 	if err != nil {
 		return nil, err
 	}
-	st, err := m.Planner.Recorded(c, m, Kind, data, "cert-"+name, 0, api.Step{Intent: api.IntentCertRemove, Target: name})
+	st, err := m.Planner.Recorded(c.Call, m, Kind, data, "cert-"+name, 0, api.Step{Intent: api.IntentCertRemove, Target: name})
 	if err != nil {
 		return nil, err
 	}

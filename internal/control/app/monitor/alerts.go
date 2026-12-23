@@ -79,7 +79,7 @@ func alertDraft(service, key string, a dm.Alert, v dm.Verdict) dn.Draft {
 }
 
 // alerts lists the rules firing now (service.monitor.alerts).
-func (m *Module) alerts(*module.Call) (any, error) {
+func (m *Module) alerts(module.TypedCall[api.Empty]) (any, error) {
 	m.mu.Lock()
 	out := make([]api.MonitorAlert, 0, len(m.firing))
 	for _, f := range m.firing {

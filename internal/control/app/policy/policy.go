@@ -148,19 +148,19 @@ func (m *Module) Ops() []module.OpDef {
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	explicit := api.OpMeta{Mode: api.ModeAuthorized, ExplicitOnly: true}
 	return []module.OpDef{
-		{Op: api.OpAccessShow, Meta: auth, Effect: r, Resource: sys, Handler: m.policyShow},
-		{Op: api.OpAccessRoleShow, Meta: auth, Effect: r, Resource: sys, Handler: m.roleShow},
-		{Op: api.OpAccessRoleHistory, Meta: auth, Effect: r, Resource: sys, Handler: m.roleHistory},
-		{Op: api.OpAccessRoleCreate, Meta: explicit, Effect: w, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.roleCreate},
-		{Op: api.OpAccessRoleEdit, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleEdit},
-		{Op: api.OpAccessRoleReset, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleReset},
-		{Op: api.OpAccessRoleRollback, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleRollback},
-		{Op: api.OpAccessRoleDelete, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.roleDelete},
-		{Op: api.OpAccessTemplateShow, Meta: auth, Effect: r, Resource: sys, Handler: m.templateShow},
-		{Op: api.OpAccessTemplateDismiss, Meta: auth, Effect: w, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.templateDismiss},
-		{Op: api.OpAccessGrantCreate, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.grantCreate},
-		{Op: api.OpAccessGrantList, Meta: auth, Effect: r, Resource: sys, Handler: m.grantList},
-		{Op: api.OpAccessGrantRevoke, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.grantRevoke},
+		module.Typed(module.OpDef{Op: api.OpAccessShow, Meta: auth, Effect: r, Resource: sys}, m.policyShow),
+		module.Typed(module.OpDef{Op: api.OpAccessRoleShow, Meta: auth, Effect: r, Resource: sys}, m.roleShow),
+		module.Typed(module.OpDef{Op: api.OpAccessRoleHistory, Meta: auth, Effect: r, Resource: sys}, m.roleHistory),
+		module.Typed(module.OpDef{Op: api.OpAccessRoleCreate, Meta: explicit, Effect: w, Confirm: api.ConfirmStandard, Resource: sys}, m.roleCreate),
+		module.Typed(module.OpDef{Op: api.OpAccessRoleEdit, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys}, m.roleEdit),
+		module.Typed(module.OpDef{Op: api.OpAccessRoleReset, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys}, m.roleReset),
+		module.Typed(module.OpDef{Op: api.OpAccessRoleRollback, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys}, m.roleRollback),
+		module.Typed(module.OpDef{Op: api.OpAccessRoleDelete, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys}, m.roleDelete),
+		module.Typed(module.OpDef{Op: api.OpAccessTemplateShow, Meta: auth, Effect: r, Resource: sys}, m.templateShow),
+		module.Typed(module.OpDef{Op: api.OpAccessTemplateDismiss, Meta: auth, Effect: w, Confirm: api.ConfirmStandard, Resource: sys}, m.templateDismiss),
+		module.Typed(module.OpDef{Op: api.OpAccessGrantCreate, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys}, m.grantCreate),
+		module.Typed(module.OpDef{Op: api.OpAccessGrantList, Meta: auth, Effect: r, Resource: sys}, m.grantList),
+		module.Typed(module.OpDef{Op: api.OpAccessGrantRevoke, Meta: explicit, Effect: w, Confirm: api.ConfirmCritical, Resource: sys}, m.grantRevoke),
 	}
 }
 
@@ -361,7 +361,7 @@ func (m *Module) opMetas(ctx context.Context) (map[string]api.OpMeta, error) {
 	return m.Metas.OpMetas(ctx)
 }
 
-func (m *Module) policyShow(c *module.Call) (any, error) {
+func (m *Module) policyShow(c module.TypedCall[api.Empty]) (any, error) {
 	res := api.AccessResult{Roles: []api.Role{}}
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		rs, err := tx.ListRoles()
@@ -373,8 +373,8 @@ func (m *Module) policyShow(c *module.Call) (any, error) {
 	return res, err
 }
 
-func (m *Module) roleShow(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) roleShow(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	var res api.AccessRoleResult
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		r, err := tx.Role(name)
@@ -396,8 +396,8 @@ func (m *Module) roleShow(c *module.Call) (any, error) {
 	return res, err
 }
 
-func (m *Module) roleHistory(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) roleHistory(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	res := api.AccessRoleHistoryResult{Versions: []api.RoleVersion{}}
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		if _, err := tx.Role(name); err != nil {
@@ -412,8 +412,8 @@ func (m *Module) roleHistory(c *module.Call) (any, error) {
 	return res, err
 }
 
-func (m *Module) roleCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.AccessRoleParams)
+func (m *Module) roleCreate(c module.TypedCall[api.AccessRoleParams]) (any, error) {
+	p := c.Params
 	if err := identity.ValidName(p.Name, "role"); err != nil {
 		return nil, err
 	}
@@ -434,7 +434,7 @@ func (m *Module) roleCreate(c *module.Call) (any, error) {
 	now := m.Env.Now().Unix()
 	v := port.RoleVersion{Role: p.Name, Version: 1, Rules: rules, Digest: m.Engine.RuleDigest(rules), Source: port.SourceEdit, CreatedBy: c.Caller.User, CreatedAt: now}
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
-		if err := m.authorizeTx(c, tx, rules, dpol.Window{}, metas); err != nil {
+		if err := m.authorizeTx(c.Call, tx, rules, dpol.Window{}, metas); err != nil {
 			return err
 		}
 		if err := tx.CreateRole(port.Role{Name: p.Name, Note: p.Note, CreatedBy: c.Caller.User, CreatedAt: now}, v); err != nil {
@@ -537,8 +537,8 @@ func (m *Module) publish(c *module.Call, name string, expect int64, dry bool, ne
 	return m.publishWithMetas(c, name, expect, dry, nil, next)
 }
 
-func (m *Module) roleEdit(c *module.Call) (any, error) {
-	p := c.Params.(*api.AccessRoleEditParams)
+func (m *Module) roleEdit(c module.TypedCall[api.AccessRoleEditParams]) (any, error) {
+	p := c.Params
 	metas, err := m.opMetas(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -547,19 +547,19 @@ func (m *Module) roleEdit(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.publishWithMetas(c, p.Name, p.ExpectVersion, p.DryRun, metas, func(Repo) (port.RoleVersion, error) {
+	return m.publishWithMetas(c.Call, p.Name, p.ExpectVersion, p.DryRun, metas, func(Repo) (port.RoleVersion, error) {
 		return port.RoleVersion{Rules: rules, Source: port.SourceEdit}, nil
 	})
 }
 
-func (m *Module) roleReset(c *module.Call) (any, error) {
-	p := c.Params.(*api.AccessRoleResetParams)
+func (m *Module) roleReset(c module.TypedCall[api.AccessRoleResetParams]) (any, error) {
+	p := c.Params
 	if p.Name != port.RoleMember {
 		return nil, fault.User(fault.Invalid, "err.detail.access.built_role_member_managed_template", nil, "only the built-in role member has a managed template")
 	}
 	var adopted bool
 	tpl := m.Engine.MemberTemplate()
-	res, err := m.publish(c, p.Name, p.ExpectVersion, p.DryRun, func(tx Repo) (port.RoleVersion, error) {
+	res, err := m.publish(c.Call, p.Name, p.ExpectVersion, p.DryRun, func(tx Repo) (port.RoleVersion, error) {
 		if !p.DryRun {
 			var err error
 			if adopted, err = m.adoptTx(tx, c.Caller.User); err != nil {
@@ -574,12 +574,12 @@ func (m *Module) roleReset(c *module.Call) (any, error) {
 	return res, err
 }
 
-func (m *Module) roleRollback(c *module.Call) (any, error) {
-	p := c.Params.(*api.AccessRoleRollbackParams)
+func (m *Module) roleRollback(c module.TypedCall[api.AccessRoleRollbackParams]) (any, error) {
+	p := c.Params
 	if p.To <= 0 || p.To == p.ExpectVersion {
 		return nil, fault.User(fault.Invalid, "err.detail.access.earlier_version_one_effect", nil, "to: an earlier version than the one in effect")
 	}
-	return m.publish(c, p.Name, p.ExpectVersion, p.DryRun, func(tx Repo) (port.RoleVersion, error) {
+	return m.publish(c.Call, p.Name, p.ExpectVersion, p.DryRun, func(tx Repo) (port.RoleVersion, error) {
 		v, err := tx.Version(p.Name, p.To)
 		if err != nil {
 			return port.RoleVersion{}, err
@@ -588,8 +588,8 @@ func (m *Module) roleRollback(c *module.Call) (any, error) {
 	})
 }
 
-func (m *Module) roleDelete(c *module.Call) (any, error) {
-	p := c.Params.(*api.NameParams)
+func (m *Module) roleDelete(c module.TypedCall[api.NameParams]) (any, error) {
+	p := c.Params
 	if port.BuiltinRole(p.Name) {
 		return nil, fault.User(fault.Invalid, "err.detail.access.is_a_built_in_role", map[string]string{"name": fmt.Sprint(p.Name)}, "%s is a built-in role", p.Name)
 	}
@@ -636,8 +636,8 @@ func (m *Module) grantRules(tx Repo, g port.AccessGrant, metas map[string]api.Op
 	return v.Rules, nil
 }
 
-func (m *Module) grantCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.AccessGrantCreateParams)
+func (m *Module) grantCreate(c module.TypedCall[api.AccessGrantCreateParams]) (any, error) {
+	p := c.Params
 	switch p.Source {
 	case port.GrantRole, port.GrantDirect, port.GrantTemporary:
 	default:
@@ -698,7 +698,7 @@ func (m *Module) grantCreate(c *module.Call) (any, error) {
 		if err != nil {
 			return err
 		}
-		if err := m.authorizeTx(c, tx, targetRules, window, metas); err != nil {
+		if err := m.authorizeTx(c.Call, tx, targetRules, window, metas); err != nil {
 			return err
 		}
 		if p.DryRun {
@@ -718,8 +718,8 @@ func (m *Module) grantCreate(c *module.Call) (any, error) {
 	return api.AccessGrantResult{Grant: grantAPI(g), DryRun: p.DryRun}, nil
 }
 
-func (m *Module) grantList(c *module.Call) (any, error) {
-	p := c.Params.(*api.AccessGrantListParams)
+func (m *Module) grantList(c module.TypedCall[api.AccessGrantListParams]) (any, error) {
+	p := c.Params
 	metas, err := m.opMetas(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -765,8 +765,8 @@ func (m *Module) grantList(c *module.Call) (any, error) {
 	return res, err
 }
 
-func (m *Module) grantRevoke(c *module.Call) (any, error) {
-	p := c.Params.(*api.AccessGrantRevokeParams)
+func (m *Module) grantRevoke(c module.TypedCall[api.AccessGrantRevokeParams]) (any, error) {
+	p := c.Params
 	metas, err := m.opMetas(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -785,7 +785,7 @@ func (m *Module) grantRevoke(c *module.Call) (any, error) {
 		if err != nil && fault.KindOf(err) != fault.NotFound {
 			return err
 		}
-		if err := m.authorizeTx(c, tx, targetRules, g.Window(), metas); err != nil {
+		if err := m.authorizeTx(c.Call, tx, targetRules, g.Window(), metas); err != nil {
 			return err
 		}
 		if p.DryRun {

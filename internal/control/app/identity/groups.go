@@ -14,18 +14,18 @@ func (m *Module) groupOps() []module.OpDef {
 	listed := module.Named(module.Account, func(p *api.AccountAttrListParams) string { return p.Name })
 	member := module.Named(module.Account, func(p *api.IdentityGroupMemberParams) string { return p.Account })
 	return []module.OpDef{
-		{Op: api.OpIdentityGroupCreate, Meta: admin, Effect: w, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.groupCreate},
-		{Op: api.OpIdentityGroupList, Meta: admin, Effect: r, Resource: sys, Handler: m.groupList},
-		{Op: api.OpIdentityGroupDelete, Meta: admin, Effect: w, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.groupDelete},
-		{Op: api.OpIdentityGroupMemberAdd, Meta: admin, Effect: w, Confirm: api.ConfirmStandard, Resource: member, Handler: m.groupMemberAdd},
-		{Op: api.OpIdentityGroupMemberRemove, Meta: admin, Effect: w, Confirm: api.ConfirmStandard, Resource: member, Handler: m.groupMemberRemove},
-		{Op: api.OpIdentityAccountAttrSet, Meta: admin, Effect: w, Confirm: api.ConfirmStandard, Resource: named, Handler: m.attrSet},
-		{Op: api.OpIdentityAccountAttrList, Meta: admin, Effect: r, Resource: listed, Handler: m.attrList},
+		module.Typed(module.OpDef{Op: api.OpIdentityGroupCreate, Meta: admin, Effect: w, Confirm: api.ConfirmStandard, Resource: sys}, m.groupCreate),
+		module.Typed(module.OpDef{Op: api.OpIdentityGroupList, Meta: admin, Effect: r, Resource: sys}, m.groupList),
+		module.Typed(module.OpDef{Op: api.OpIdentityGroupDelete, Meta: admin, Effect: w, Confirm: api.ConfirmCritical, Resource: sys}, m.groupDelete),
+		module.Typed(module.OpDef{Op: api.OpIdentityGroupMemberAdd, Meta: admin, Effect: w, Confirm: api.ConfirmStandard, Resource: member}, m.groupMemberAdd),
+		module.Typed(module.OpDef{Op: api.OpIdentityGroupMemberRemove, Meta: admin, Effect: w, Confirm: api.ConfirmStandard, Resource: member}, m.groupMemberRemove),
+		module.Typed(module.OpDef{Op: api.OpIdentityAccountAttrSet, Meta: admin, Effect: w, Confirm: api.ConfirmStandard, Resource: named}, m.attrSet),
+		module.Typed(module.OpDef{Op: api.OpIdentityAccountAttrList, Meta: admin, Effect: r, Resource: listed}, m.attrList),
 	}
 }
 
-func (m *Module) groupCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.IdentityGroupCreateParams)
+func (m *Module) groupCreate(c module.TypedCall[api.IdentityGroupCreateParams]) (any, error) {
+	p := c.Params
 	if err := did.ValidName(p.Name, "group"); err != nil {
 		return nil, err
 	}
@@ -40,7 +40,7 @@ func (m *Module) groupCreate(c *module.Call) (any, error) {
 	return api.OpResult{Text: api.Result("result.identity.group_created", "name", p.Name)}, nil
 }
 
-func (m *Module) groupList(c *module.Call) (any, error) {
+func (m *Module) groupList(c module.TypedCall[api.Empty]) (any, error) {
 	out := []api.IdentityGroupInfo{}
 	err := m.Store.Read(c.Ctx, func(r Repo) error {
 		gs, err := r.ListGroups()
@@ -63,8 +63,8 @@ func (m *Module) groupList(c *module.Call) (any, error) {
 	return out, err
 }
 
-func (m *Module) groupDelete(c *module.Call) (any, error) {
-	p := c.Params.(*api.NameParams)
+func (m *Module) groupDelete(c module.TypedCall[api.NameParams]) (any, error) {
+	p := c.Params
 	if err := did.ValidName(p.Name, "group"); err != nil {
 		return nil, err
 	}
@@ -74,8 +74,8 @@ func (m *Module) groupDelete(c *module.Call) (any, error) {
 	return api.OpResult{Text: api.Result("result.identity.group_deleted", "name", p.Name)}, nil
 }
 
-func (m *Module) groupMemberAdd(c *module.Call) (any, error) {
-	p := c.Params.(*api.IdentityGroupMemberParams)
+func (m *Module) groupMemberAdd(c module.TypedCall[api.IdentityGroupMemberParams]) (any, error) {
+	p := c.Params
 	if err := did.ValidName(p.Group, "group"); err != nil {
 		return nil, err
 	}
@@ -93,8 +93,8 @@ func (m *Module) groupMemberAdd(c *module.Call) (any, error) {
 	return api.OpResult{Text: api.Result("result.identity.group_member_added", "account", p.Account, "group", p.Group)}, nil
 }
 
-func (m *Module) groupMemberRemove(c *module.Call) (any, error) {
-	p := c.Params.(*api.IdentityGroupMemberParams)
+func (m *Module) groupMemberRemove(c module.TypedCall[api.IdentityGroupMemberParams]) (any, error) {
+	p := c.Params
 	if err := did.ValidName(p.Group, "group"); err != nil {
 		return nil, err
 	}
@@ -112,8 +112,8 @@ func (m *Module) groupMemberRemove(c *module.Call) (any, error) {
 	return api.OpResult{Text: api.Result("result.identity.group_member_removed", "account", p.Account, "group", p.Group)}, nil
 }
 
-func (m *Module) attrSet(c *module.Call) (any, error) {
-	p := c.Params.(*api.AccountAttrSetParams)
+func (m *Module) attrSet(c module.TypedCall[api.AccountAttrSetParams]) (any, error) {
+	p := c.Params
 	if err := did.ValidName(p.Name, "account"); err != nil {
 		return nil, err
 	}
@@ -134,8 +134,8 @@ func (m *Module) attrSet(c *module.Call) (any, error) {
 	return api.OpResult{Text: api.Result("result.identity.account_attr_set", "name", p.Name, "key", p.Key)}, nil
 }
 
-func (m *Module) attrList(c *module.Call) (any, error) {
-	p := c.Params.(*api.AccountAttrListParams)
+func (m *Module) attrList(c module.TypedCall[api.AccountAttrListParams]) (any, error) {
+	p := c.Params
 	if err := did.ValidName(p.Name, "account"); err != nil {
 		return nil, err
 	}

@@ -89,11 +89,11 @@ func (m *Module) Name() string { return "gateway" }
 func (m *Module) Ops() []module.OpDef {
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpGatewaySiteList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site), Handler: m.list, Items: siteItems()},
-		{Op: api.OpGatewaySiteSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.Site, func(p *api.GatewaySiteSetParams) string { return p.Site.Name }), Handler: m.set},
-		{Op: api.OpGatewaySiteDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(module.Site, func(p *api.NameParams) string { return p.Name }), Handler: m.del},
-		{Op: api.OpGatewayApply, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Kind(module.Site), Handler: m.apply},
-		{Op: api.OpGatewayStatus, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site), Handler: m.status},
+		module.Typed(module.OpDef{Op: api.OpGatewaySiteList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site), Items: siteItems()}, m.list),
+		module.Typed(module.OpDef{Op: api.OpGatewaySiteSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.Site, func(p *api.GatewaySiteSetParams) string { return p.Site.Name })}, m.set),
+		module.Typed(module.OpDef{Op: api.OpGatewaySiteDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(module.Site, func(p *api.NameParams) string { return p.Name })}, m.del),
+		module.Typed(module.OpDef{Op: api.OpGatewayApply, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Kind(module.Site)}, m.apply),
+		module.Typed(module.OpDef{Op: api.OpGatewayStatus, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site)}, m.status),
 	}
 }
 
@@ -129,7 +129,7 @@ func (m *Module) publish(ctx context.Context, kind, subject string, data ...stri
 	}
 }
 
-func (m *Module) list(c *module.Call) (any, error) {
+func (m *Module) list(c module.TypedCall[api.Empty]) (any, error) {
 	sites, err := m.sites(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -142,8 +142,8 @@ func (m *Module) list(c *module.Call) (any, error) {
 }
 
 // set stores a site (a ctl.db record only; apply makes it effective).
-func (m *Module) set(c *module.Call) (any, error) {
-	site := fromAPI(c.Params.(*api.GatewaySiteSetParams).Site)
+func (m *Module) set(c module.TypedCall[api.GatewaySiteSetParams]) (any, error) {
+	site := fromAPI(c.Params.Site)
 	if err := site.Validate(); err != nil {
 		return nil, err
 	}
@@ -178,8 +178,8 @@ func (m *Module) set(c *module.Call) (any, error) {
 	return api.OpResult{Text: api.Result("result.gateway.site_stored", "name", site.Name)}, nil
 }
 
-func (m *Module) del(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) del(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
 		if err := r.DeleteSite(name); err != nil {
 			return err
@@ -195,7 +195,7 @@ func (m *Module) del(c *module.Call) (any, error) {
 // apply makes the stored sites what the gateway's running generation
 // runs (converge): placed, loaded, health-checked, or rolled back to what
 // last passed.
-func (m *Module) apply(c *module.Call) (any, error) {
+func (m *Module) apply(c module.TypedCall[api.Empty]) (any, error) {
 	g, err := m.current(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -251,7 +251,7 @@ func (m *Module) current(ctx context.Context) (port.GatewayGeneration, error) {
 
 // status is the gateway's process, the stored sites count and the placed
 // certificates.
-func (m *Module) status(c *module.Call) (any, error) {
+func (m *Module) status(c module.TypedCall[api.Empty]) (any, error) {
 	if m.Process == nil {
 		return nil, fault.User(fault.Unsupported, "err.detail.gateway.no_gateway_is_configured_gateway_program", nil, "no gateway is configured (gateway.program of the control service's configuration)")
 	}

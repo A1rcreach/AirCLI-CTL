@@ -81,12 +81,12 @@ func (m *Module) Ops() []module.OpDef {
 	auth, w := api.OpMeta{Mode: api.ModeAuthorized}, module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
-		{Op: api.OpSecretSet, Meta: auth, Effect: w, Confirm: standard, Resource: resource, Handler: m.set},
-		{Op: api.OpSecretRotate, Meta: auth, Effect: w, Confirm: standard, Resource: resource, Handler: m.rotate},
-		{Op: api.OpSecretList, Meta: auth, Effect: module.Read, Resource: module.NoResource, Handler: m.list, Items: secretItems()},
-		{Op: api.OpSecretShow, Meta: auth, Effect: module.Read, Resource: resource, Handler: m.show},
-		{Op: api.OpSecretDelete, Meta: auth, Effect: w, Confirm: critical, Resource: resource, Handler: m.delete},
-		{Op: api.OpSecretPrune, Meta: auth, Effect: w, Confirm: critical, Resource: resource, Handler: m.prune},
+		module.Typed(module.OpDef{Op: api.OpSecretSet, Meta: auth, Effect: w, Confirm: standard, Resource: resource}, m.set),
+		module.Typed(module.OpDef{Op: api.OpSecretRotate, Meta: auth, Effect: w, Confirm: standard, Resource: resource}, m.rotate),
+		module.Typed(module.OpDef{Op: api.OpSecretList, Meta: auth, Effect: module.Read, Resource: module.NoResource, Items: secretItems()}, m.list),
+		module.Typed(module.OpDef{Op: api.OpSecretShow, Meta: auth, Effect: module.Read, Resource: resource}, m.show),
+		module.Typed(module.OpDef{Op: api.OpSecretDelete, Meta: auth, Effect: w, Confirm: critical, Resource: resource}, m.delete),
+		module.Typed(module.OpDef{Op: api.OpSecretPrune, Meta: auth, Effect: w, Confirm: critical, Resource: resource}, m.prune),
 	}
 }
 
@@ -166,15 +166,15 @@ func (m *Module) info(ctx context.Context, meta port.SecretMeta, vs []port.Secre
 	return in, nil
 }
 
-func (m *Module) show(c *module.Call) (any, error) {
-	meta, vs, bs, err := m.load(c.Ctx, c.Params.(*api.NameParams).Name)
+func (m *Module) show(c module.TypedCall[api.NameParams]) (any, error) {
+	meta, vs, bs, err := m.load(c.Ctx, c.Params.Name)
 	if err != nil {
 		return nil, err
 	}
 	return m.info(c.Ctx, meta, vs, bs)
 }
 
-func (m *Module) list(c *module.Call) (any, error) {
+func (m *Module) list(c module.TypedCall[api.Empty]) (any, error) {
 	type one struct {
 		meta port.SecretMeta
 		vs   []port.SecretVersion

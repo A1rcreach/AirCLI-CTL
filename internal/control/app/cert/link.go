@@ -73,11 +73,11 @@ func (m *Module) bySerial(ctx context.Context, link, serial string) (api.Channel
 	return api.ChannelCert{}, false, err
 }
 
-func (m *Module) linkList(c *module.Call) (any, error) {
+func (m *Module) linkList(c module.TypedCall[api.Empty]) (any, error) {
 	return m.channelCerts(c.Ctx, isCTL)
 }
 
-func (m *Module) remoteList(c *module.Call) (any, error) {
+func (m *Module) remoteList(c module.TypedCall[api.Empty]) (any, error) {
 	return m.channelCerts(c.Ctx, isRemote)
 }
 
@@ -90,8 +90,8 @@ func checkName(name string) error {
 
 // remoteIssue signs the request as name's next certificate; the one
 // before (if any) is revoked in the same step.
-func (m *Module) remoteIssue(c *module.Call) (any, error) {
-	p := c.Params.(*api.CertRemoteIssueParams)
+func (m *Module) remoteIssue(c module.TypedCall[api.CertRemoteIssueParams]) (any, error) {
+	p := c.Params
 	if err := checkName(p.Name); err != nil {
 		return nil, err
 	}
@@ -104,7 +104,7 @@ func (m *Module) remoteIssue(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := m.Planner.Apply(c, link, 0, api.Step{Intent: api.IntentLinkCAIssue, Target: link, Expect: cur.Serial, Payload: payload})
+	st, err := m.Planner.Apply(c.Call, link, 0, api.Step{Intent: api.IntentLinkCAIssue, Target: link, Expect: cur.Serial, Payload: payload})
 	if err != nil {
 		return nil, err
 	}
@@ -126,8 +126,8 @@ func revocation(c *module.Call, cur api.ChannelCert, reason string) api.CertRevo
 
 // remoteRevoke revokes name's current certificate: the next request on
 // a connection made with it is refused.
-func (m *Module) remoteRevoke(c *module.Call) (any, error) {
-	p := c.Params.(*api.CertRemoteRevokeParams)
+func (m *Module) remoteRevoke(c module.TypedCall[api.CertRemoteRevokeParams]) (any, error) {
+	p := c.Params
 	if err := checkName(p.Name); err != nil {
 		return nil, err
 	}
@@ -142,11 +142,11 @@ func (m *Module) remoteRevoke(c *module.Call) (any, error) {
 	if !ok {
 		return nil, fault.User(fault.NotFound, "err.detail.cert.remote_certificate_current_certificate", map[string]string{"certificate": fmt.Sprint(p.Name)}, "remote certificate %s has no current certificate", p.Name)
 	}
-	data, err := json.Marshal(revocation(c, cur, p.Reason))
+	data, err := json.Marshal(revocation(c.Call, cur, p.Reason))
 	if err != nil {
 		return nil, err
 	}
-	st, err := m.Planner.Change(c, Revocations{m}, KindRevoke, data, link, 0, api.Step{Intent: api.IntentLinkCARevoke, Target: link, Expect: cur.Serial})
+	st, err := m.Planner.Change(c.Call, Revocations{m}, KindRevoke, data, link, 0, api.Step{Intent: api.IntentLinkCARevoke, Target: link, Expect: cur.Serial})
 	if err != nil {
 		return nil, err
 	}
@@ -158,8 +158,8 @@ func (m *Module) remoteRevoke(c *module.Call) (any, error) {
 // target ctl): the CTL link is never without a certificate, the control
 // service reads the new bundle at its next dial, and a connection still
 // on the revoked certificate is dropped at its next frame.
-func (m *Module) linkRevoke(c *module.Call) (any, error) {
-	p := c.Params.(*api.CertChannelRevokeParams)
+func (m *Module) linkRevoke(c module.TypedCall[api.CertChannelRevokeParams]) (any, error) {
+	p := c.Params
 	switch p.Channel {
 	case api.ChannelCTL:
 	case api.ChannelRemote:
@@ -176,7 +176,7 @@ func (m *Module) linkRevoke(c *module.Call) (any, error) {
 	// from here on a failure is recorded (cert.channel_revoke_failed): the
 	// request was well-formed and the revocation did not happen
 	ev := api.CertRevoked{RequestID: c.RequestID, By: c.Caller.User, Via: c.Caller.Via, Channel: api.ChannelCTL, Serial: p.Serial, Reason: p.Reason}
-	res, err := m.linkRevokeRun(c, &ev)
+	res, err := m.linkRevokeRun(c.Call, &ev)
 	if err != nil {
 		ev.Code = string(module.Code(err))
 		m.publish(c.Ctx, api.EventCertChannelRevokeFailed, ev)

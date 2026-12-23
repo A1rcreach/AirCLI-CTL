@@ -17,15 +17,15 @@ import (
 const apiTokenPrefix = "actl_"
 
 func (m *Module) tokenOps() []module.OpDef {
-	owner := func(_ context.Context, c module.Caller, params any) (module.Resource, error) {
-		u := params.(*api.APITokenListParams).Account
+	owner := module.TypedResourceLoader(func(_ context.Context, c module.Caller, p *api.APITokenListParams) (module.Resource, error) {
+		u := p.Account
 		if u == "" {
 			u = c.User
 		}
 		return module.OwnedResource(module.Session, u, u), nil
-	}
-	of := func(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
-		id := params.(*api.APITokenRevokeParams).ID
+	})
+	of := module.TypedResourceLoader(func(ctx context.Context, _ module.Caller, p *api.APITokenRevokeParams) (module.Resource, error) {
+		id := p.ID
 		if id == "" {
 			return module.NamedResource(module.Session, ""), nil
 		}
@@ -35,18 +35,18 @@ func (m *Module) tokenOps() []module.OpDef {
 			return module.NamedResource(module.Session, id), nil
 		}
 		return module.OwnedResource(module.Session, id, tok.Account), err
-	}
+	})
 	self := api.OpMeta{Mode: api.ModeSelf}
 	ownMeta := api.OpMeta{Mode: api.ModeAuthorized, OwnerRelation: true}
 	return []module.OpDef{
-		{Op: api.OpIdentityTokenCreate, Meta: self, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.tokenCreate},
-		{Op: api.OpIdentityTokenList, Meta: ownMeta, Effect: module.Read, Resource: owner, Handler: m.tokenList},
-		{Op: api.OpIdentityTokenRevoke, Meta: ownMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: of, Handler: m.tokenRevoke},
+		module.Typed(module.OpDef{Op: api.OpIdentityTokenCreate, Meta: self, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource}, m.tokenCreate),
+		module.Typed(module.OpDef{Op: api.OpIdentityTokenList, Meta: ownMeta, Effect: module.Read, Resource: owner}, m.tokenList),
+		module.Typed(module.OpDef{Op: api.OpIdentityTokenRevoke, Meta: ownMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: of}, m.tokenRevoke),
 	}
 }
 
-func (m *Module) tokenCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.APITokenCreateParams)
+func (m *Module) tokenCreate(c module.TypedCall[api.APITokenCreateParams]) (any, error) {
+	p := c.Params
 	name := strings.TrimSpace(p.Name)
 	if name == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.identity.token_name_required", nil, "token name required")
@@ -85,8 +85,8 @@ func (m *Module) tokenCreate(c *module.Call) (any, error) {
 	return api.APITokenCreated{ID: id, Name: name, Token: rawSecret, ExpiresAt: exp}, nil
 }
 
-func (m *Module) tokenList(c *module.Call) (any, error) {
-	u := c.Params.(*api.APITokenListParams).Account
+func (m *Module) tokenList(c module.TypedCall[api.APITokenListParams]) (any, error) {
+	u := c.Params.Account
 	if u == "" {
 		u = c.Caller.User
 	}
@@ -108,8 +108,8 @@ func (m *Module) tokenList(c *module.Call) (any, error) {
 	return out, nil
 }
 
-func (m *Module) tokenRevoke(c *module.Call) (any, error) {
-	id := c.Params.(*api.APITokenRevokeParams).ID
+func (m *Module) tokenRevoke(c module.TypedCall[api.APITokenRevokeParams]) (any, error) {
+	id := c.Params.ID
 	if id == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.identity.token_id_required", nil, "token id required")
 	}

@@ -473,7 +473,7 @@ func verifyJWTMap(token string, pubs map[string]oidc.PublicKey, issuer string, n
 
 // ---- admin OIDC client / key Ops ----
 
-func (m *Module) opOIDCClientList(c *module.Call) (any, error) {
+func (m *Module) opOIDCClientList(c module.TypedCall[api.Empty]) (any, error) {
 	var list []port.SSOOIDCClient
 	if err := m.Store.Read(c.Ctx, func(r Repo) error {
 		var err error
@@ -492,8 +492,8 @@ func (m *Module) opOIDCClientList(c *module.Call) (any, error) {
 	return out, nil
 }
 
-func (m *Module) opOIDCClientCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.OIDCClientCreateParams)
+func (m *Module) opOIDCClientCreate(c module.TypedCall[api.OIDCClientCreateParams]) (any, error) {
+	p := c.Params
 	id := strings.TrimSpace(p.ID)
 	if id == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.sso.client_id_required", nil, "client id required")
@@ -527,16 +527,16 @@ func (m *Module) opOIDCClientCreate(c *module.Call) (any, error) {
 	return api.OIDCClientCreated{ID: id, Secret: secret}, nil
 }
 
-func (m *Module) opOIDCClientDelete(c *module.Call) (any, error) {
-	p := c.Params.(*api.NameParams)
+func (m *Module) opOIDCClientDelete(c module.TypedCall[api.NameParams]) (any, error) {
+	p := c.Params
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.DeleteSSOOIDCClient(p.Name) }); err != nil {
 		return nil, err
 	}
 	return api.OpResult{Text: api.Result("result.sso.oidc_deleted", "name", p.Name)}, nil
 }
 
-func (m *Module) opOIDCKeyList(c *module.Call) (any, error) {
-	p := c.Params.(*api.OIDCKeyListParams)
+func (m *Module) opOIDCKeyList(c module.TypedCall[api.OIDCKeyListParams]) (any, error) {
+	p := c.Params
 	var ks []port.SSOOIDCKey
 	if err := m.Store.Read(c.Ctx, func(r Repo) error {
 		var err error
@@ -559,8 +559,8 @@ func (m *Module) opOIDCKeyList(c *module.Call) (any, error) {
 	return out, nil
 }
 
-func (m *Module) opOIDCKeyRotate(c *module.Call) (any, error) {
-	p := c.Params.(*api.OIDCKeyRotateParams)
+func (m *Module) opOIDCKeyRotate(c module.TypedCall[api.OIDCKeyRotateParams]) (any, error) {
+	p := c.Params
 	alg, err := oidc.ParseAlg(p.Alg)
 	if err != nil {
 		return nil, fault.User(fault.Invalid, "err.detail.sso.unsupported_alg", map[string]string{"alg": fmt.Sprint(p.Alg)}, "unsupported alg %q", p.Alg)

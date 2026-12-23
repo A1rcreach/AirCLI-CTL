@@ -130,7 +130,7 @@ func (m *Module) changed(tx Repo, digest, state, by string) error {
 	return m.Events.Append(tx, api.EventAccessTemplateChanged, port.RoleMember, string(data))
 }
 
-func (m *Module) templateShow(c *module.Call) (any, error) {
+func (m *Module) templateShow(c module.TypedCall[api.Empty]) (any, error) {
 	var res api.AccessTemplateResult
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		n, err := tx.TemplateNotice()
@@ -145,8 +145,8 @@ func (m *Module) templateShow(c *module.Call) (any, error) {
 	return res, err
 }
 
-func (m *Module) templateDismiss(c *module.Call) (any, error) {
-	p := c.Params.(*api.AccessTemplateDismissParams)
+func (m *Module) templateDismiss(c module.TypedCall[api.AccessTemplateDismissParams]) (any, error) {
+	p := c.Params
 	if err := m.decide(c.Ctx, p.Digest, port.TemplateDismissed, c.Caller.User); err != nil {
 		return nil, err
 	}

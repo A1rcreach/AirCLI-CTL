@@ -50,8 +50,8 @@ func driftAPI(ds []dr.Drift) []api.DriftItem {
 // the full scope snapshot is returned so Hub filtering detects dropped
 // items and clears Digest, and a plan ID is issued only when every
 // observed service is visible in Hub.Show and Hub.Apply is true.
-func (m *Module) plan(c *module.Call) (any, error) {
-	p := c.Params.(*api.ReconcilePlanParams)
+func (m *Module) plan(c module.TypedCall[api.ReconcilePlanParams]) (any, error) {
+	p := c.Params
 	for _, n := range p.Services {
 		if err := validate.ServiceName(n); err != nil {
 			return nil, err

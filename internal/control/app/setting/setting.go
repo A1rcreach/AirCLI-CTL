@@ -113,17 +113,17 @@ func (m *Module) Ops() []module.OpDef {
 	self := api.OpMeta{Mode: api.ModeSelf}
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpSettingCatalog, Meta: self, Effect: module.Read, Resource: own, Handler: m.catalogOp},
-		{Op: api.OpSettingShow, Meta: self, Effect: module.Read, Resource: own, Handler: m.show},
-		{Op: api.OpSettingSet, Meta: self, Effect: module.SelfService, Resource: own, Handler: m.set},
-		{Op: api.OpSettingReset, Meta: self, Effect: module.SelfService, Resource: own, Handler: m.reset},
-		{Op: api.OpSettingSystemShow, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.systemShow},
+		module.Typed(module.OpDef{Op: api.OpSettingCatalog, Meta: self, Effect: module.Read, Resource: own}, m.catalogOp),
+		module.Typed(module.OpDef{Op: api.OpSettingShow, Meta: self, Effect: module.Read, Resource: own}, m.show),
+		module.Typed(module.OpDef{Op: api.OpSettingSet, Meta: self, Effect: module.SelfService, Resource: own}, m.set),
+		module.Typed(module.OpDef{Op: api.OpSettingReset, Meta: self, Effect: module.SelfService, Resource: own}, m.reset),
+		module.Typed(module.OpDef{Op: api.OpSettingSystemShow, Meta: auth, Effect: module.Read, Resource: sys}, m.systemShow),
 		// loosening a system value or a policy weakens a defence (a lockout,
 		// a confirmation hold): critical-confirmed
-		{Op: api.OpSettingSystemSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.systemSet},
-		{Op: api.OpSettingLockSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.policySet},
-		{Op: api.OpSettingLockClear, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys, Handler: m.policyClear},
-		{Op: api.OpSystemConfigShow, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.configShow},
+		module.Typed(module.OpDef{Op: api.OpSettingSystemSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys}, m.systemSet),
+		module.Typed(module.OpDef{Op: api.OpSettingLockSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys}, m.policySet),
+		module.Typed(module.OpDef{Op: api.OpSettingLockClear, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: sys}, m.policyClear),
+		module.Typed(module.OpDef{Op: api.OpSystemConfigShow, Meta: auth, Effect: module.Read, Resource: module.SystemResource}, m.configShow),
 	}
 }
 
@@ -220,8 +220,8 @@ func (m *Module) system(ctx context.Context, key ds.Key, kind ds.Kind) (string, 
 	return v, err
 }
 
-func (m *Module) catalogOp(c *module.Call) (any, error) {
-	p := c.Params.(*api.SettingCatalogParams)
+func (m *Module) catalogOp(c module.TypedCall[api.SettingCatalogParams]) (any, error) {
+	p := c.Params
 	if p.Digest == m.catalog.Digest {
 		return api.SettingCatalogResult{Digest: m.catalog.Digest, Unchanged: true}, nil
 	}
@@ -312,7 +312,7 @@ func apiPolicy(p port.SettingLock) api.SettingLock {
 	return out
 }
 
-func (m *Module) show(c *module.Call) (any, error) {
+func (m *Module) show(c module.TypedCall[api.Empty]) (any, error) {
 	var st state
 	if err := m.Store.Read(c.Ctx, func(r Repo) error {
 		var err error
@@ -385,8 +385,8 @@ func (m *Module) own(c *module.Call, change func(r Repo) error) (any, error) {
 	return res, err
 }
 
-func (m *Module) set(c *module.Call) (any, error) {
-	p := c.Params.(*api.SettingSetParams)
+func (m *Module) set(c module.TypedCall[api.SettingSetParams]) (any, error) {
+	p := c.Params
 	d, err := m.lookup(p.Key, ds.Account)
 	if err != nil {
 		return nil, err
@@ -395,7 +395,7 @@ func (m *Module) set(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return m.own(c, func(r Repo) error {
+	return m.own(c.Call, func(r Repo) error {
 		ps, err := r.ListSettingPolicies()
 		if err != nil {
 			return err
@@ -411,14 +411,14 @@ func (m *Module) set(c *module.Call) (any, error) {
 	})
 }
 
-func (m *Module) reset(c *module.Call) (any, error) {
-	p := c.Params.(*api.SettingResetParams)
+func (m *Module) reset(c module.TypedCall[api.SettingResetParams]) (any, error) {
+	p := c.Params
 	for _, k := range p.Keys {
 		if _, err := m.lookup(k, ds.Account); err != nil {
 			return nil, err
 		}
 	}
-	return m.own(c, func(r Repo) error { return r.DeleteUserSettings(c.Caller.User, p.Keys) })
+	return m.own(c.Call, func(r Repo) error { return r.DeleteUserSettings(c.Caller.User, p.Keys) })
 }
 
 func (m *Module) systemValue(d ds.Desc, s port.SystemSetting, ok bool) (api.SystemSettingValue, error) {
@@ -433,7 +433,7 @@ func (m *Module) systemValue(d ds.Desc, s port.SystemSetting, ok bool) (api.Syst
 	return v, nil
 }
 
-func (m *Module) systemShow(c *module.Call) (any, error) {
+func (m *Module) systemShow(c module.TypedCall[api.Empty]) (any, error) {
 	rows := map[string]port.SystemSetting{}
 	if err := m.Store.Read(c.Ctx, func(r Repo) error {
 		ss, err := r.ListSystemSettings()
@@ -458,8 +458,8 @@ func (m *Module) systemShow(c *module.Call) (any, error) {
 	return res, nil
 }
 
-func (m *Module) systemSet(c *module.Call) (any, error) {
-	p := c.Params.(*api.SettingSetParams)
+func (m *Module) systemSet(c module.TypedCall[api.SettingSetParams]) (any, error) {
+	p := c.Params
 	d, err := m.lookup(p.Key, ds.System)
 	if err != nil {
 		return nil, err
@@ -475,8 +475,8 @@ func (m *Module) systemSet(c *module.Call) (any, error) {
 	return m.systemValue(d, row, true)
 }
 
-func (m *Module) policySet(c *module.Call) (any, error) {
-	p := c.Params.(*api.SettingLockSetParams)
+func (m *Module) policySet(c module.TypedCall[api.SettingLockSetParams]) (any, error) {
+	p := c.Params
 	d, err := m.lookup(p.Key, ds.Account)
 	if err != nil {
 		return nil, err
@@ -510,8 +510,8 @@ func (m *Module) policySet(c *module.Call) (any, error) {
 	return api.SettingLockResult{Key: p.Key, SettingLock: apiPolicy(row)}, nil
 }
 
-func (m *Module) policyClear(c *module.Call) (any, error) {
-	p := c.Params.(*api.SettingKeyParams)
+func (m *Module) policyClear(c module.TypedCall[api.SettingKeyParams]) (any, error) {
+	p := c.Params
 	if _, err := m.lookup(p.Key, ds.Account); err != nil {
 		return nil, err
 	}
@@ -529,7 +529,7 @@ func (m *Module) policyClear(c *module.Call) (any, error) {
 	return api.OpResult{Text: api.Result("result.setting.policy_cleared", "key", p.Key)}, nil
 }
 
-func (m *Module) configShow(c *module.Call) (any, error) {
+func (m *Module) configShow(c module.TypedCall[api.Empty]) (any, error) {
 	d, err := m.Daemon.Settings(c.Ctx)
 	if err != nil {
 		return nil, err

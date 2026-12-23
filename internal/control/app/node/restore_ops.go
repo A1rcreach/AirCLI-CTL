@@ -11,8 +11,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-func (m *Module) restoreCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeRestoreCreateParams)
+func (m *Module) restoreCreate(c module.TypedCall[api.NodeRestoreCreateParams]) (any, error) {
+	p := c.Params
 	if p.SourceNodeID == "" || p.TargetNodeID == "" || p.ServiceName == "" || p.Archive == "" || p.ContentSHA256 == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.node.source_target_service_name_archive_content", nil, "source, target, service_name, archive and content_sha256 required")
 	}
@@ -88,8 +88,8 @@ func (m *Module) restoreCreate(c *module.Call) (any, error) {
 	return out, nil
 }
 
-func (m *Module) restoreShow(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeRestoreShowParams)
+func (m *Module) restoreShow(c module.TypedCall[api.NodeRestoreShowParams]) (any, error) {
+	p := c.Params
 	var job api.NodeRestoreJob
 	err := m.Store.Read(c.Ctx, func(r Repo) error {
 		j, ok, err := r.RestoreGet(p.ID)
@@ -105,7 +105,7 @@ func (m *Module) restoreShow(c *module.Call) (any, error) {
 	return job, err
 }
 
-func (m *Module) restoreList(c *module.Call) (any, error) {
+func (m *Module) restoreList(c module.TypedCall[api.Empty]) (any, error) {
 	var out []api.NodeRestoreJob
 	err := m.Store.Read(c.Ctx, func(r Repo) error {
 		list, err := r.RestoreList()
@@ -120,8 +120,8 @@ func (m *Module) restoreList(c *module.Call) (any, error) {
 	return api.NodeRestoreListResult{Jobs: out}, err
 }
 
-func (m *Module) restoreCancel(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeRestoreCancelParams)
+func (m *Module) restoreCancel(c module.TypedCall[api.NodeRestoreCancelParams]) (any, error) {
+	p := c.Params
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
 		j, ok, err := r.RestoreGet(p.ID)
 		if err != nil {

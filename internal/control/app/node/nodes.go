@@ -11,8 +11,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-func (m *Module) join(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeJoinParams)
+func (m *Module) join(c module.TypedCall[api.NodeJoinParams]) (any, error) {
+	p := c.Params
 	if err := dn.ValidateName(p.Name); err != nil {
 		return nil, fault.User(fault.Invalid, "err.detail.node.invalid_node_name", nil, "invalid node name")
 	}
@@ -76,8 +76,8 @@ func (m *Module) join(c *module.Call) (any, error) {
 	return result, err
 }
 
-func (m *Module) leave(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeLeaveParams)
+func (m *Module) leave(c module.TypedCall[api.NodeLeaveParams]) (any, error) {
+	p := c.Params
 	var kicked string
 	var spokeLeft bool
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
@@ -130,7 +130,7 @@ func (m *Module) leave(c *module.Call) (any, error) {
 	return api.OpResult{}, nil
 }
 
-func (m *Module) list(c *module.Call) (any, error) {
+func (m *Module) list(c module.TypedCall[api.Empty]) (any, error) {
 	now := m.now()
 	var st dn.HubState
 	var rows []dn.Node
@@ -157,8 +157,8 @@ func (m *Module) list(c *module.Call) (any, error) {
 	return api.NodeListResult{Nodes: out}, nil
 }
 
-func (m *Module) show(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeShowParams)
+func (m *Module) show(c module.TypedCall[api.NodeShowParams]) (any, error) {
+	p := c.Params
 	now := m.now()
 	var st dn.HubState
 	var found bool
@@ -196,8 +196,8 @@ func (m *Module) show(c *module.Call) (any, error) {
 	return api.NodeShowResult{Node: toInfo(n, now), InventoryJSON: n.InventoryJSON}, nil
 }
 
-func (m *Module) rename(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeRenameParams)
+func (m *Module) rename(c module.TypedCall[api.NodeRenameParams]) (any, error) {
+	p := c.Params
 	name := strings.TrimSpace(p.Name)
 	if err := dn.ValidateName(name); err != nil {
 		return nil, fault.User(fault.Invalid, "err.detail.node.invalid_node_name", nil, "invalid node name")
@@ -249,8 +249,8 @@ func (m *Module) rename(c *module.Call) (any, error) {
 	return api.OpResult{}, nil
 }
 
-func (m *Module) labelsSet(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeLabelsSetParams)
+func (m *Module) labelsSet(c module.TypedCall[api.NodeLabelsSetParams]) (any, error) {
+	p := c.Params
 	if err := dn.ValidateLabels(p.Labels); err != nil {
 		return nil, fault.User(fault.Invalid, "err.detail.node.invalid_labels", nil, "invalid labels")
 	}
@@ -298,8 +298,8 @@ func (m *Module) labelsSet(c *module.Call) (any, error) {
 	return api.OpResult{}, nil
 }
 
-func (m *Module) revoke(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeRevokeParams)
+func (m *Module) revoke(c module.TypedCall[api.NodeRevokeParams]) (any, error) {
+	p := c.Params
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
 		n, ok, err := r.NodeGet(p.ID)
 		if err != nil {
@@ -324,8 +324,8 @@ func (m *Module) revoke(c *module.Call) (any, error) {
 	return api.OpResult{}, nil
 }
 
-func (m *Module) inventoryReport(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeInventoryReportParams)
+func (m *Module) inventoryReport(c module.TypedCall[api.NodeInventoryReportParams]) (any, error) {
+	p := c.Params
 	now := m.now()
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
 		n, ok, err := r.NodeGet(p.NodeID)

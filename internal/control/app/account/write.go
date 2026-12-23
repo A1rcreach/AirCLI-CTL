@@ -12,8 +12,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-func (m *Module) userCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.UserCreateParams)
+func (m *Module) userCreate(c module.TypedCall[api.UserCreateParams]) (any, error) {
+	p := c.Params
 	kind := p.Kind
 	if kind == "" {
 		kind = validate.KindHuman
@@ -53,7 +53,7 @@ func (m *Module) userCreate(c *module.Call) (any, error) {
 	if kind == validate.KindBot {
 		steps = append(steps, step(api.IntentHostGroupMember, validate.BotsGroup, api.HostMember{User: p.Name, Present: true}))
 	}
-	st, err := m.commit(c, ch, p.Name, steps...)
+	st, err := m.commit(c.Call, ch, p.Name, steps...)
 	if err != nil {
 		return nil, err
 	}
@@ -69,8 +69,8 @@ func (m *Module) userCreate(c *module.Call) (any, error) {
 	return result(st, api.Result("result.account.user_created", "kind", kind, "name", p.Name, "uid", uid)), nil
 }
 
-func (m *Module) userDelete(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) userDelete(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	f, err := m.facts(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -89,16 +89,16 @@ func (m *Module) userDelete(c *module.Call) (any, error) {
 	if rec.Name != "" {
 		ch.Delete = name
 	}
-	st, err := m.commit(c, ch, name, step(api.IntentHostUserRemove, name, nil))
+	st, err := m.commit(c.Call, ch, name, step(api.IntentHostUserRemove, name, nil))
 	if err != nil {
 		return nil, err
 	}
 	return result(st, api.Result("result.account.user_deleted", "name", name)), nil
 }
 
-func (m *Module) userShell(which api.Op) module.Handler {
-	return func(c *module.Call) (any, error) {
-		name := c.Params.(*api.NameParams).Name
+func (m *Module) userShell(which api.Op) func(module.TypedCall[api.NameParams]) (any, error) {
+	return func(c module.TypedCall[api.NameParams]) (any, error) {
+		name := c.Params.Name
 		f, err := m.facts(c.Ctx)
 		if err != nil {
 			return nil, err
@@ -124,7 +124,7 @@ func (m *Module) userShell(which api.Op) module.Handler {
 		if kind == "" {
 			kind = view.Kind
 		}
-		st, err := m.commit(c, change{Event: ev, Subject: name, Data: want}, name, step(api.IntentHostUserEnsure, name, api.HostUser{Kind: kind, Shell: want}))
+		st, err := m.commit(c.Call, change{Event: ev, Subject: name, Data: want}, name, step(api.IntentHostUserEnsure, name, api.HostUser{Kind: kind, Shell: want}))
 		if err != nil {
 			return nil, err
 		}
@@ -132,8 +132,8 @@ func (m *Module) userShell(which api.Op) module.Handler {
 	}
 }
 
-func (m *Module) grantSudo(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) grantSudo(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	f, err := m.facts(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -152,15 +152,15 @@ func (m *Module) grantSudo(c *module.Call) (any, error) {
 	if !f.isMember(validate.SudoGroup, name) {
 		steps = append(steps, step(api.IntentHostGroupMember, validate.SudoGroup, api.HostMember{User: name, Present: true}))
 	}
-	st, err := m.commit(c, change{Event: api.EventHostUserSudoGranted, Subject: name}, name, steps...)
+	st, err := m.commit(c.Call, change{Event: api.EventHostUserSudoGranted, Subject: name}, name, steps...)
 	if err != nil {
 		return nil, err
 	}
 	return result(st, api.Result("result.account.sudo_granted", "name", name)), nil
 }
 
-func (m *Module) revokeSudo(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) revokeSudo(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	f, err := m.facts(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -177,15 +177,15 @@ func (m *Module) revokeSudo(c *module.Call) (any, error) {
 		steps = append(steps, step(api.IntentHostGroupMember, validate.SudoGroup, api.HostMember{User: name, Present: false}))
 	}
 	steps = append(steps, step(api.IntentHostSudoersPut, name, api.HostSudoers{Present: false}))
-	st, err := m.commit(c, change{Event: api.EventHostUserSudoRevoked, Subject: name}, name, steps...)
+	st, err := m.commit(c.Call, change{Event: api.EventHostUserSudoRevoked, Subject: name}, name, steps...)
 	if err != nil {
 		return nil, err
 	}
 	return result(st, api.Result("result.account.sudo_revoked", "name", name)), nil
 }
 
-func (m *Module) groupCreate(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) groupCreate(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	if err := validate.UserName(name, "group"); err != nil {
 		return nil, err
 	}
@@ -203,7 +203,7 @@ func (m *Module) groupCreate(c *module.Call) (any, error) {
 	if _, ok := f.groups[name]; ok {
 		return nil, fault.User(fault.Conflict, "err.detail.identity.group_already_exists", map[string]string{"group": fmt.Sprint(name)}, "group %s already exists", name)
 	}
-	st, err := m.commit(c, change{AddGroup: name, Event: api.EventGroupCreated, Subject: name}, name, step(api.IntentHostGroupEnsure, name, nil))
+	st, err := m.commit(c.Call, change{AddGroup: name, Event: api.EventGroupCreated, Subject: name}, name, step(api.IntentHostGroupEnsure, name, nil))
 	if err != nil {
 		return nil, err
 	}
@@ -225,8 +225,8 @@ func (m *Module) viewGroup(ctx context.Context, f facts, name string) (acct.Grou
 	return g, acct.ViewGroup(g, lay), nil
 }
 
-func (m *Module) groupDelete(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) groupDelete(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	f, err := m.facts(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -243,16 +243,16 @@ func (m *Module) groupDelete(c *module.Call) (any, error) {
 			return nil, fault.User(fault.Conflict, "err.detail.identity.group_is_the_primary_group_of", map[string]string{"group": fmt.Sprint(name), "value": fmt.Sprint(u.Name)}, "group %s is the primary group of %s", name, u.Name)
 		}
 	}
-	st, err := m.commit(c, change{RemoveGroup: name, Event: api.EventGroupDeleted, Subject: name}, name, step(api.IntentHostGroupRemove, name, nil))
+	st, err := m.commit(c.Call, change{RemoveGroup: name, Event: api.EventGroupDeleted, Subject: name}, name, step(api.IntentHostGroupRemove, name, nil))
 	if err != nil {
 		return nil, err
 	}
 	return result(st, api.Result("result.account.group_deleted", "name", name)), nil
 }
 
-func (m *Module) member(which api.Op) module.Handler {
-	return func(c *module.Call) (any, error) {
-		p := c.Params.(*api.GroupMemberParams)
+func (m *Module) member(which api.Op) func(module.TypedCall[api.GroupMemberParams]) (any, error) {
+	return func(c module.TypedCall[api.GroupMemberParams]) (any, error) {
+		p := c.Params
 		if err := validate.UserName(p.User, "user"); err != nil {
 			return nil, err
 		}
@@ -282,7 +282,7 @@ func (m *Module) member(which api.Op) module.Handler {
 		if !add {
 			ev = api.EventGroupMemberRemoved
 		}
-		st, err := m.commit(c, change{Event: ev, Subject: p.Group, Data: p.User}, p.Group,
+		st, err := m.commit(c.Call, change{Event: ev, Subject: p.Group, Data: p.User}, p.Group,
 			step(api.IntentHostGroupMember, p.Group, api.HostMember{User: p.User, Present: add}))
 		if err != nil {
 			return nil, err

@@ -13,8 +13,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/platsign"
 )
 
-func (m *Module) desiredSubmit(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeDesiredSubmitParams)
+func (m *Module) desiredSubmit(c module.TypedCall[api.NodeDesiredSubmitParams]) (any, error) {
+	p := c.Params
 	if strings.TrimSpace(p.IntentsJSON) == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.node.intents_json_required", nil, "intents_json required")
 	}
@@ -71,8 +71,8 @@ func (m *Module) desiredSubmit(c *module.Call) (any, error) {
 	return api.NodeDesiredSubmitResult{Envelope: env}, err
 }
 
-func (m *Module) desiredGet(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeDesiredGetParams)
+func (m *Module) desiredGet(c module.TypedCall[api.NodeDesiredGetParams]) (any, error) {
+	p := c.Params
 	now := m.now()
 	var present bool
 	var env api.NodeDesiredEnvelope
@@ -101,8 +101,8 @@ func (m *Module) desiredGet(c *module.Call) (any, error) {
 	return api.NodeDesiredGetResult{Present: present, Envelope: env}, err
 }
 
-func (m *Module) desiredAck(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeDesiredAckParams)
+func (m *Module) desiredAck(c module.TypedCall[api.NodeDesiredAckParams]) (any, error) {
+	p := c.Params
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
 		n, ok, err := r.NodeGet(p.NodeID)
 		if err != nil {

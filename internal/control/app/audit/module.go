@@ -25,8 +25,8 @@ func (m *Module) Ops() []module.OpDef {
 	sys := module.SystemResource
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpAuditAuthzList, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.list},
-		{Op: api.OpAuditAuthzVerify, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.verify},
+		module.Typed(module.OpDef{Op: api.OpAuditAuthzList, Meta: auth, Effect: module.Read, Resource: sys}, m.list),
+		module.Typed(module.OpDef{Op: api.OpAuditAuthzVerify, Meta: auth, Effect: module.Read, Resource: sys}, m.verify),
 	}
 }
 
@@ -65,8 +65,8 @@ func decisionRecord(r audit.Record) api.DecisionRecord {
 		ExecSeq: r.ExecSeq, PrevHash: r.PrevHash, Hash: r.Hash}
 }
 
-func (m *Module) list(c *module.Call) (any, error) {
-	rs, next, err := m.Log.Query(c.Ctx, *c.Params.(*api.AuditQuery))
+func (m *Module) list(c module.TypedCall[api.AuditQuery]) (any, error) {
+	rs, next, err := m.Log.Query(c.Ctx, *c.Params)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +77,7 @@ func (m *Module) list(c *module.Call) (any, error) {
 	return out, nil
 }
 
-func (m *Module) verify(c *module.Call) (any, error) {
+func (m *Module) verify(c module.TypedCall[api.Empty]) (any, error) {
 	rs, err := m.Log.List(c.Ctx, 0, 0)
 	if err != nil {
 		return nil, err

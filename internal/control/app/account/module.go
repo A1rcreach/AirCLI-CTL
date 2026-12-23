@@ -77,19 +77,19 @@ func (m *Module) Ops() []module.OpDef {
 	r, w := module.Read, module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
-		{Op: api.OpHostUserCreate, Meta: auth, Effect: w, Confirm: standard, Resource: userResource, Handler: m.userCreate},
-		{Op: api.OpHostUserDelete, Meta: auth, Effect: w, Confirm: critical, Resource: userResource, Handler: m.userDelete},
-		{Op: api.OpHostUserDisable, Meta: auth, Effect: w, Confirm: standard, Resource: userResource, Handler: m.userShell(api.OpHostUserDisable)},
-		{Op: api.OpHostUserEnable, Meta: auth, Effect: w, Confirm: standard, Resource: userResource, Handler: m.userShell(api.OpHostUserEnable)},
-		{Op: api.OpHostUserList, Meta: auth, Effect: r, Resource: module.NoResource, Handler: m.userList, Items: hostUserItems()},
-		{Op: api.OpHostUserShow, Meta: auth, Effect: r, Resource: userResource, Handler: m.userShow, Fields: []string{"name", "uid", "kind", "manageable", "login", "shell", "disabled", "can_shell", "can_sudo", "can_keys", "can_join_group", "deny", "sudo_deny", "keys_deny", "groups", "keys"}},
-		{Op: api.OpHostUserSudoGrant, Meta: explicit, Effect: w, Confirm: critical, Resource: userResource, Handler: m.grantSudo},
-		{Op: api.OpHostUserSudoRevoke, Meta: explicit, Effect: w, Confirm: critical, Resource: userResource, Handler: m.revokeSudo},
-		{Op: api.OpGroupCreate, Meta: auth, Effect: w, Confirm: standard, Resource: groupResource, Handler: m.groupCreate},
-		{Op: api.OpGroupDelete, Meta: auth, Effect: w, Confirm: critical, Resource: groupResource, Handler: m.groupDelete},
-		{Op: api.OpGroupMemberAdd, Meta: auth, Effect: w, Confirm: standard, Resource: groupResource, Handler: m.member(api.OpGroupMemberAdd)},
-		{Op: api.OpGroupMemberRemove, Meta: auth, Effect: w, Confirm: critical, Resource: groupResource, Handler: m.member(api.OpGroupMemberRemove)},
-		{Op: api.OpGroupList, Meta: auth, Effect: r, Resource: module.NoResource, Handler: m.groupList, Items: groupItems()},
+		module.Typed(module.OpDef{Op: api.OpHostUserCreate, Meta: auth, Effect: w, Confirm: standard, Resource: userResource}, m.userCreate),
+		module.Typed(module.OpDef{Op: api.OpHostUserDelete, Meta: auth, Effect: w, Confirm: critical, Resource: userResource}, m.userDelete),
+		module.Typed(module.OpDef{Op: api.OpHostUserDisable, Meta: auth, Effect: w, Confirm: standard, Resource: userResource}, m.userShell(api.OpHostUserDisable)),
+		module.Typed(module.OpDef{Op: api.OpHostUserEnable, Meta: auth, Effect: w, Confirm: standard, Resource: userResource}, m.userShell(api.OpHostUserEnable)),
+		module.Typed(module.OpDef{Op: api.OpHostUserList, Meta: auth, Effect: r, Resource: module.NoResource, Items: hostUserItems()}, m.userList),
+		module.Typed(module.OpDef{Op: api.OpHostUserShow, Meta: auth, Effect: r, Resource: userResource, Fields: []string{"name", "uid", "kind", "manageable", "login", "shell", "disabled", "can_shell", "can_sudo", "can_keys", "can_join_group", "deny", "sudo_deny", "keys_deny", "groups", "keys"}}, m.userShow),
+		module.Typed(module.OpDef{Op: api.OpHostUserSudoGrant, Meta: explicit, Effect: w, Confirm: critical, Resource: userResource}, m.grantSudo),
+		module.Typed(module.OpDef{Op: api.OpHostUserSudoRevoke, Meta: explicit, Effect: w, Confirm: critical, Resource: userResource}, m.revokeSudo),
+		module.Typed(module.OpDef{Op: api.OpGroupCreate, Meta: auth, Effect: w, Confirm: standard, Resource: groupResource}, m.groupCreate),
+		module.Typed(module.OpDef{Op: api.OpGroupDelete, Meta: auth, Effect: w, Confirm: critical, Resource: groupResource}, m.groupDelete),
+		module.Typed(module.OpDef{Op: api.OpGroupMemberAdd, Meta: auth, Effect: w, Confirm: standard, Resource: groupResource}, m.member(api.OpGroupMemberAdd)),
+		module.Typed(module.OpDef{Op: api.OpGroupMemberRemove, Meta: auth, Effect: w, Confirm: critical, Resource: groupResource}, m.member(api.OpGroupMemberRemove)),
+		module.Typed(module.OpDef{Op: api.OpGroupList, Meta: auth, Effect: r, Resource: module.NoResource, Items: groupItems()}, m.groupList),
 	}
 }
 

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"reflect"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -28,17 +29,23 @@ type Extensions interface {
 func (m *Module) extOps() []module.OpDef {
 	sys := module.SystemResource
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
-	out := []module.OpDef{{Op: api.OpRuntimeExtTask, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.extTask}}
+	out := []module.OpDef{module.Typed(module.OpDef{Op: api.OpRuntimeExtTask, Meta: auth, Effect: module.Read, Resource: sys}, m.extTask)}
 	for _, d := range api.Extensions {
 		if d.PlanOnly || d.Scope != api.ExtScopeRuntime {
 			continue
 		}
-		def := module.OpDef{Op: d.Op(), Meta: auth, Effect: module.Read, Resource: sys, Handler: m.ext(d)}
+		def := module.OpDef{Op: d.Op(), Meta: auth, Effect: module.Read, Resource: sys}
 		if d.Write() {
 			def.Effect, def.Confirm = module.Write, api.ConfirmStandard
 			if d.Danger == api.DangerHigh {
 				def.Confirm = api.ConfirmCritical
 			}
+		}
+		if d.Name == api.ExtDockerImagePull {
+			def = module.Typed(def, m.extImagePull(d))
+		} else {
+			def.Handler = m.ext(d)
+			def.ParamsType = reflect.TypeOf(d.New())
 		}
 		out = append(out, def)
 	}
@@ -65,11 +72,6 @@ func (m *Module) ext(d api.ExtDescriptor) module.Handler {
 			}
 			return module.ExtResult(d, a)
 		case d.Long:
-			if p, ok := c.Params.(*api.ExtImagePullParams); ok && p.Auth != "" {
-				if call.Credential, err = m.current(c.Ctx, p.Auth); err != nil {
-					return nil, err
-				}
-			}
 			return m.Ext.ExtStart(c.Ctx, call)
 		}
 		payload, err := json.Marshal(api.ExtStep{Runtime: d.Runtime, Name: d.Name, Params: params})
@@ -104,6 +106,22 @@ func (m *Module) current(ctx context.Context, ref string) (*api.SecretVersion, e
 	return &api.SecretVersion{Name: r.Name, Version: meta.Current}, nil
 }
 
-func (m *Module) extTask(c *module.Call) (any, error) {
-	return m.Ext.ExtTask(c.Ctx, *c.Params.(*api.ExtTaskParams))
+func (m *Module) extImagePull(d api.ExtDescriptor) func(module.TypedCall[api.ExtImagePullParams]) (api.OpResult, error) {
+	return func(c module.TypedCall[api.ExtImagePullParams]) (api.OpResult, error) {
+		params, err := json.Marshal(c.Params)
+		if err != nil {
+			return api.OpResult{}, err
+		}
+		call := api.ExtCall{Runtime: d.Runtime, Name: d.Name, Params: params}
+		if c.Params.Auth != "" {
+			if call.Credential, err = m.current(c.Ctx, c.Params.Auth); err != nil {
+				return api.OpResult{}, err
+			}
+		}
+		return m.Ext.ExtStart(c.Ctx, call)
+	}
+}
+
+func (m *Module) extTask(c module.TypedCall[api.ExtTaskParams]) (api.ExtTaskResult, error) {
+	return m.Ext.ExtTask(c.Ctx, *c.Params)
 }

@@ -16,8 +16,8 @@ import (
 )
 
 // set implements secret.set: a new secret with version 1.
-func (m *Module) set(c *module.Call) (any, error) {
-	p := c.Params.(*api.SecretSetParams)
+func (m *Module) set(c module.TypedCall[api.SecretSetParams]) (any, error) {
+	p := c.Params
 	defer clear(p.Value)
 	if err := secretref.ValidName(p.Name); err != nil {
 		return nil, err
@@ -39,7 +39,7 @@ func (m *Module) set(c *module.Call) (any, error) {
 	ch := change{Put: &port.SecretMeta{Name: p.Name, Current: 1, Note: p.Note, CreatedBy: c.Caller.User, CreatedAt: now},
 		Versions: []port.SecretVersion{{Name: p.Name, Version: 1, State: port.SecretActive, CreatedAt: now}},
 		Event:    api.EventSecretUpdated, Subject: p.Name, Data: "version 1"}
-	st, err := m.commit(c, ch, p.Name, step)
+	st, err := m.commit(c.Call, ch, p.Name, step)
 	if err != nil {
 		return nil, err
 	}
@@ -49,8 +49,8 @@ func (m *Module) set(c *module.Call) (any, error) {
 // rotate implements secret.rotate: version v+1 becomes current; the old
 // versions are kept (retiring) until pruned. After the rotation committed
 // the bound services are re-delivered the new version.
-func (m *Module) rotate(c *module.Call) (any, error) {
-	p := c.Params.(*api.SecretSetParams)
+func (m *Module) rotate(c module.TypedCall[api.SecretSetParams]) (any, error) {
+	p := c.Params
 	defer clear(p.Value)
 	if err := checkValue(p.Value); err != nil {
 		return nil, err
@@ -81,7 +81,7 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 	ch.Redeliver, ch.At = services, now
 	step := seal(p.Name, next, p.Value)
 	defer clear(step.Payload)
-	st, err := m.commit(c, ch, p.Name, step)
+	st, err := m.commit(c.Call, ch, p.Name, step)
 	if err != nil {
 		return nil, err
 	}
@@ -97,8 +97,8 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 
 // delete implements secret.delete: refused while a service references
 // the secret; every version file goes in the same plan.
-func (m *Module) delete(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) delete(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	meta, vs, binds, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
@@ -112,7 +112,7 @@ func (m *Module) delete(c *module.Call) (any, error) {
 			steps = append(steps, remove(name, v.Version))
 		}
 	}
-	st, err := m.commit(c, change{Delete: name, Expect: meta.Revision, Event: api.EventSecretDeleted, Subject: name}, name, steps...)
+	st, err := m.commit(c.Call, change{Delete: name, Expect: meta.Revision, Event: api.EventSecretDeleted, Subject: name}, name, steps...)
 	if err != nil {
 		return nil, err
 	}
@@ -123,8 +123,8 @@ func (m *Module) delete(c *module.Call) (any, error) {
 // delivers any more are deleted; a version still delivered (a failed
 // re-delivery) is kept, and the prune is refused when it would delete
 // nothing but such versions.
-func (m *Module) prune(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) prune(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	meta, vs, binds, err := m.load(c.Ctx, name)
 	if err != nil {
 		return nil, err
@@ -159,7 +159,7 @@ func (m *Module) prune(c *module.Call) (any, error) {
 		steps = append(steps, remove(name, v.Version))
 	}
 	ch := change{Versions: gone, Event: api.EventSecretPruned, Subject: name, Data: plural(len(gone), "version")}
-	st, err := m.commit(c, ch, name, steps...)
+	st, err := m.commit(c.Call, ch, name, steps...)
 	if err != nil {
 		return nil, err
 	}

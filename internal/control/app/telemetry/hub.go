@@ -98,11 +98,11 @@ func (h *Hub) Ops() []module.OpDef {
 	streamResource := module.Named(module.Node, func(p *api.NodeTelemetryStreamParams) string { return p.NodeID })
 	topResource := module.Named(module.Node, func(p *api.NodeTelemetryTopParams) string { return p.NodeID })
 	return []module.OpDef{
-		{Op: api.OpNodeTelemetryLatest, Meta: auth, Effect: module.Read, Resource: kind, Fields: slices.Clone(AllFields), Items: latestItems, Handler: h.opLatest},
-		{Op: api.OpNodeTelemetrySeries, Meta: auth, Effect: module.Read, Resource: seriesResource, Handler: h.opSeries},
-		{Op: api.OpNodeTelemetryTraffic, Meta: auth, Effect: module.Read, Resource: kind, Items: trafficItems, Handler: h.opTraffic},
-		{Op: api.OpNodeTelemetryStream, Meta: auth, Effect: module.Read, Resource: streamResource, Fields: slices.Clone(AllFields), Items: streamItems, Handler: h.opStream},
-		{Op: api.OpNodeTelemetryTop, Meta: auth, Effect: module.Read, Resource: topResource, Handler: h.opTop},
+		module.Typed(module.OpDef{Op: api.OpNodeTelemetryLatest, Meta: auth, Effect: module.Read, Resource: kind, Fields: slices.Clone(AllFields), Items: latestItems}, h.opLatest),
+		module.Typed(module.OpDef{Op: api.OpNodeTelemetrySeries, Meta: auth, Effect: module.Read, Resource: seriesResource}, h.opSeries),
+		module.Typed(module.OpDef{Op: api.OpNodeTelemetryTraffic, Meta: auth, Effect: module.Read, Resource: kind, Items: trafficItems}, h.opTraffic),
+		module.Typed(module.OpDef{Op: api.OpNodeTelemetryStream, Meta: auth, Effect: module.Read, Resource: streamResource, Fields: slices.Clone(AllFields), Items: streamItems}, h.opStream),
+		module.Typed(module.OpDef{Op: api.OpNodeTelemetryTop, Meta: auth, Effect: module.Read, Resource: topResource}, h.opTop),
 	}
 }
 
@@ -367,7 +367,7 @@ func (h *Hub) resolveQueryNodeID(nodeID string) string {
 	return nodeID
 }
 
-func (h *Hub) opLatest(_ *module.Call) (any, error) {
+func (h *Hub) opLatest(_ module.TypedCall[api.Empty]) (any, error) {
 	latest := h.AllLatest()
 	ids := make([]string, 0, len(latest))
 	for id := range latest {
@@ -381,8 +381,8 @@ func (h *Hub) opLatest(_ *module.Call) (any, error) {
 	return out, nil
 }
 
-func (h *Hub) opSeries(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeTelemetrySeriesParams)
+func (h *Hub) opSeries(c module.TypedCall[api.NodeTelemetrySeriesParams]) (any, error) {
+	p := c.Params
 	if p.NodeID == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.node.id_required", nil, "node_id required")
 	}
@@ -428,8 +428,8 @@ func (h *Hub) opSeries(c *module.Call) (any, error) {
 	return api.NodeTelemetrySeriesResult{NodeID: p.NodeID, Resolution: "raw", Points: pts}, nil
 }
 
-func (h *Hub) opTraffic(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeTelemetryTrafficParams)
+func (h *Hub) opTraffic(c module.TypedCall[api.NodeTelemetryTrafficParams]) (any, error) {
+	p := c.Params
 	month := p.Month
 	if month == "" {
 		month = h.nowTime().UTC().Format("2006-01")
@@ -458,8 +458,8 @@ func (h *Hub) opTraffic(c *module.Call) (any, error) {
 	return out, nil
 }
 
-func (h *Hub) opStream(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeTelemetryStreamParams)
+func (h *Hub) opStream(c module.TypedCall[api.NodeTelemetryStreamParams]) (any, error) {
+	p := c.Params
 	filterNode := p.NodeID
 	if filterNode == "" {
 		filterNode = c.NodeID
@@ -488,8 +488,8 @@ func (h *Hub) opStream(c *module.Call) (any, error) {
 	}
 }
 
-func (h *Hub) opTop(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeTelemetryTopParams)
+func (h *Hub) opTop(c module.TypedCall[api.NodeTelemetryTopParams]) (any, error) {
+	p := c.Params
 	if h.SampleTop == nil {
 		return nil, fault.User(fault.Unsupported, "err.detail.unsupported", nil, "on-demand process diagnostics unavailable")
 	}

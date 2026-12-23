@@ -240,31 +240,29 @@ func (m *Module) Name() string { return "identity" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	user := func(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
-		p := params.(*api.PasswdParams)
+	user := module.TypedResourceLoader(func(_ context.Context, _ module.Caller, p *api.PasswdParams) (module.Resource, error) {
 		return module.OwnedResource(module.Account, p.Account, p.Account), nil
-	}
-	totpUser := func(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
-		p := params.(*api.TOTPDisableParams)
+	})
+	totpUser := module.TypedResourceLoader(func(_ context.Context, _ module.Caller, p *api.TOTPDisableParams) (module.Resource, error) {
 		return module.OwnedResource(module.Account, p.Account, p.Account), nil
-	}
+	})
 	local := module.Write
 	anon := api.OpMeta{Mode: api.ModeAnonymous}
 	self := api.OpMeta{Mode: api.ModeSelf}
 	owner := api.OpMeta{Mode: api.ModeAuthorized, OwnerRelation: true}
 	ops := []module.OpDef{
-		{Op: api.OpIdentityWhoami, Meta: self, Effect: module.Read, Resource: module.NoResource, Handler: m.whoami},
-		{Op: api.OpIdentityLogin, Meta: anon, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.login},
-		{Op: api.OpIdentityLogout, Meta: anon, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.logout},
-		{Op: api.OpIdentityPasswd, Meta: owner, Effect: local, Confirm: api.ConfirmStandard, Resource: user, Handler: m.passwd},
-		{Op: api.OpIdentityTOTPBegin, Meta: self, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.totpBegin},
-		{Op: api.OpIdentityTOTPConfirm, Meta: self, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.totpConfirm},
-		{Op: api.OpIdentityTOTPDisable, Meta: owner, Effect: local, Confirm: api.ConfirmStandard, Resource: totpUser, Handler: m.totpDisable},
+		module.Typed(module.OpDef{Op: api.OpIdentityWhoami, Meta: self, Effect: module.Read, Resource: module.NoResource}, m.whoami),
+		module.Typed(module.OpDef{Op: api.OpIdentityLogin, Meta: anon, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource}, m.login),
+		module.Typed(module.OpDef{Op: api.OpIdentityLogout, Meta: anon, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource}, m.logout),
+		module.Typed(module.OpDef{Op: api.OpIdentityPasswd, Meta: owner, Effect: local, Confirm: api.ConfirmStandard, Resource: user}, m.passwd),
+		module.Typed(module.OpDef{Op: api.OpIdentityTOTPBegin, Meta: self, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource}, m.totpBegin),
+		module.Typed(module.OpDef{Op: api.OpIdentityTOTPConfirm, Meta: self, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource}, m.totpConfirm),
+		module.Typed(module.OpDef{Op: api.OpIdentityTOTPDisable, Meta: owner, Effect: local, Confirm: api.ConfirmStandard, Resource: totpUser}, m.totpDisable),
 	}
 	return append(append(append(append(ops, m.accountOps()...), m.groupOps()...), m.sessionOps()...), m.tokenOps()...)
 }
 
-func (m *Module) whoami(c *module.Call) (any, error) {
+func (m *Module) whoami(c module.TypedCall[api.Empty]) (any, error) {
 	var roles []string
 	var admin bool
 	if m.Summary != nil {
@@ -281,11 +279,11 @@ func (m *Module) whoami(c *module.Call) (any, error) {
 	return r, nil
 }
 
-func (m *Module) login(c *module.Call) (any, error) {
+func (m *Module) login(c module.TypedCall[api.LoginParams]) (any, error) {
 	if c.Caller.User != "" || (c.Caller.Via != ViaRemote && !strings.HasPrefix(c.Caller.Via, ViaWeb)) {
 		return nil, fault.User(fault.Denied, "err.detail.identity.web_console_remote_cli_entry_sign", nil, "only the web console and the remote CLI entry sign accounts in")
 	}
-	p := c.Params.(*api.LoginParams)
+	p := c.Params
 	var a port.Account
 	err := did.ValidName(p.Account, "account")
 	if err == nil {
@@ -402,8 +400,8 @@ func (m *Module) ownAccount(c *module.Call) (port.Account, error) {
 	return a, err
 }
 
-func (m *Module) totpBegin(c *module.Call) (any, error) {
-	a, err := m.ownAccount(c)
+func (m *Module) totpBegin(c module.TypedCall[api.Empty]) (any, error) {
+	a, err := m.ownAccount(c.Call)
 	if err != nil {
 		return nil, err
 	}
@@ -426,9 +424,9 @@ func (m *Module) totpBegin(c *module.Call) (any, error) {
 	return api.TOTPBeginResult{Account: a.User, Secret: did.EncodeSecret(secret), URI: did.URI(TOTPIssuer, a.User, secret)}, nil
 }
 
-func (m *Module) totpConfirm(c *module.Call) (any, error) {
-	p := c.Params.(*api.TOTPCodeParams)
-	a, err := m.ownAccount(c)
+func (m *Module) totpConfirm(c module.TypedCall[api.TOTPCodeParams]) (any, error) {
+	p := c.Params
+	a, err := m.ownAccount(c.Call)
 	if err != nil {
 		return nil, err
 	}
@@ -452,8 +450,8 @@ func (m *Module) totpConfirm(c *module.Call) (any, error) {
 	return api.OpResult{Text: api.Result("result.identity.totp_bound", "user", a.User)}, nil
 }
 
-func (m *Module) totpDisable(c *module.Call) (any, error) {
-	p := c.Params.(*api.TOTPDisableParams)
+func (m *Module) totpDisable(c module.TypedCall[api.TOTPDisableParams]) (any, error) {
+	p := c.Params
 	var a port.Account
 	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(p.Account); return err })
 	if err != nil {
@@ -482,11 +480,11 @@ func (m *Module) totpDisable(c *module.Call) (any, error) {
 	return api.OpResult{Text: api.Result("result.identity.totp_removed", "user", a.User)}, nil
 }
 
-func (m *Module) logout(c *module.Call) (any, error) {
+func (m *Module) logout(c module.TypedCall[api.LogoutParams]) (any, error) {
 	if c.Caller.Via != ViaRemote && !strings.HasPrefix(c.Caller.Via, ViaWeb) {
 		return nil, fault.User(fault.Denied, "err.detail.identity.web_console_remote_cli_entry_end", nil, "only the web console and the remote CLI entry end sessions")
 	}
-	p := c.Params.(*api.LogoutParams)
+	p := c.Params
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.DeleteSession(tokenHash(p.Token)) }); err != nil {
 		return nil, err
 	}
@@ -496,8 +494,8 @@ func (m *Module) logout(c *module.Call) (any, error) {
 // MinPassword is the shortest accepted password.
 const MinPassword = 12
 
-func (m *Module) passwd(c *module.Call) (any, error) {
-	p := c.Params.(*api.PasswdParams)
+func (m *Module) passwd(c module.TypedCall[api.PasswdParams]) (any, error) {
+	p := c.Params
 	if err := did.ValidName(p.Account, "account"); err != nil {
 		return nil, err
 	}

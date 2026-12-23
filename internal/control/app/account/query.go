@@ -11,8 +11,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-func (m *Module) userList(c *module.Call) (any, error) {
-	p := c.Params.(*api.UserListParams)
+func (m *Module) userList(c module.TypedCall[api.UserListParams]) (any, error) {
+	p := c.Params
 	if p.Kind != "" && !validate.UserKind(p.Kind) {
 		return nil, fault.User(fault.Invalid, "err.detail.identity.kind_human_bot_system", nil, "kind must be human, bot or system")
 	}
@@ -44,8 +44,8 @@ func (m *Module) userList(c *module.Call) (any, error) {
 	return out, nil
 }
 
-func (m *Module) userShow(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
+func (m *Module) userShow(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
 	f, err := m.facts(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -63,7 +63,7 @@ func (m *Module) userShow(c *module.Call) (any, error) {
 	return ui, nil
 }
 
-func (m *Module) groupList(c *module.Call) (any, error) {
+func (m *Module) groupList(c module.TypedCall[api.Empty]) (any, error) {
 	f, err := m.facts(c.Ctx)
 	if err != nil {
 		return nil, err

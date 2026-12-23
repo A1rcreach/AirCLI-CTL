@@ -131,9 +131,9 @@ func (m *Module) mark(ctx context.Context, c dcert.Cert, f func(*dcert.Cert)) {
 // (after a crash) it orders nothing when the plan already went out: a
 // committed plan is the renewal (its record is applied when the request
 // is settled); any other state is a failure.
-func (m *Module) siteRenew(c *module.Call) (any, error) {
-	name := c.Params.(*api.NameParams).Name
-	cur, found, err := m.siteCurrent(c, name)
+func (m *Module) siteRenew(c module.TypedCall[api.NameParams]) (any, error) {
+	name := c.Params.Name
+	cur, found, err := m.siteCurrent(c.Call, name)
 	if err != nil {
 		return nil, err
 	}
@@ -152,5 +152,5 @@ func (m *Module) siteRenew(c *module.Call) (any, error) {
 	case api.AsError(err).Code != api.CodeNotFound:
 		return nil, err
 	}
-	return m.order(c, name, cur.Domains)
+	return m.order(c.Call, name, cur.Domains)
 }

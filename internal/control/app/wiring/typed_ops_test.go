@@ -5,26 +5,28 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/backup"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/notify"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/service"
 )
 
-// TestTypedOpParamsMatchAPISpec verifies two invariants:
-//  1. Every registered control-plane OpDef that declares ParamsType matches
-//     reflect.TypeOf(api.Ops[op].New()) exactly.
-//  2. Every OpDef in the migrated core modules (backup, notify, service)
-//     declares ParamsType via module.Typed / TypedHandler.
+// TestTypedOpParamsMatchAPISpec verifies that 100% of registered control-plane
+// OpDefs declare ParamsType via module.Typed / TypedHandler (or runtime/service
+// extension contract registration) and match reflect.TypeOf(api.Ops[op].New())
+// exactly, explicitly distinguishing parameterless (*api.Empty) from
+// parameterized operations.
 func TestTypedOpParamsMatchAPISpec(t *testing.T) {
 	app, err := Build(Deps{LoginDecoy: "test"})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if len(app.Dispatcher.Ops) == 0 {
+		t.Fatal("dispatcher registered 0 ops")
+	}
 
-	var checked int
+	emptyType := reflect.TypeFor[*api.Empty]()
+	var emptyOps, paramOps int
+
 	for op, def := range app.Dispatcher.Ops {
 		if def.ParamsType == nil {
+			t.Errorf("op %s registered in dispatcher without ParamsType (not migrated to module.Typed)", op)
 			continue
 		}
 		spec, ok := api.Ops[op]
@@ -35,39 +37,17 @@ func TestTypedOpParamsMatchAPISpec(t *testing.T) {
 		want := reflect.TypeOf(spec.New())
 		if def.ParamsType != want {
 			t.Errorf("op %s declares ParamsType %v, but api.Ops[%s].New() returns %v", op, def.ParamsType, op, want)
+			continue
 		}
-		checked++
-	}
-	if checked == 0 {
-		t.Fatal("expected at least one typed OpDef in dispatcher")
+		if def.ParamsType == emptyType {
+			emptyOps++
+		} else {
+			paramOps++
+		}
 	}
 
-	migrated := []struct {
-		name string
-		ops  []module.OpDef
-	}{
-		{"backup", (&backup.Module{}).Ops()},
-		{"notify", (&notify.Module{}).Ops()},
-		{"service", (&service.Module{}).Ops()},
+	if emptyOps == 0 || paramOps == 0 {
+		t.Fatalf("unexpected op distribution: emptyOps=%d paramOps=%d total=%d", emptyOps, paramOps, len(app.Dispatcher.Ops))
 	}
-	for _, m := range migrated {
-		if len(m.ops) == 0 {
-			t.Fatalf("module %s returned 0 ops", m.name)
-		}
-		for _, def := range m.ops {
-			if def.ParamsType == nil {
-				t.Errorf("module %s op %s missing ParamsType (not migrated to module.Typed)", m.name, def.Op)
-				continue
-			}
-			spec, ok := api.Ops[def.Op]
-			if !ok {
-				t.Errorf("module %s op %s missing from api.Ops", m.name, def.Op)
-				continue
-			}
-			want := reflect.TypeOf(spec.New())
-			if def.ParamsType != want {
-				t.Errorf("module %s op %s declares ParamsType %v, want %v", m.name, def.Op, def.ParamsType, want)
-			}
-		}
-	}
+	t.Logf("verified %d/%d registered ops (parameterized=%d, empty=%d)", emptyOps+paramOps, len(app.Dispatcher.Ops), paramOps, emptyOps)
 }

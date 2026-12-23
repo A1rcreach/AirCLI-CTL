@@ -33,8 +33,8 @@ func (m *Module) Query(ctx context.Context, serviceID string, q dm.Query) ([]dm.
 	return dm.Shape(q, pts), nil
 }
 
-func (m *Module) query(c *module.Call) (any, error) {
-	p := c.Params.(*api.MonitorQueryParams)
+func (m *Module) query(c module.TypedCall[api.MonitorQueryParams]) (any, error) {
+	p := c.Params
 	recs, err := m.Services.List(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -71,7 +71,7 @@ func (m *Module) query(c *module.Call) (any, error) {
 }
 
 // catalog is what a monitoring page offers, under the settings now.
-func (m *Module) catalog(c *module.Call) (any, error) {
+func (m *Module) catalog(c module.TypedCall[api.Empty]) (any, error) {
 	l := m.limits(c.Ctx)
 	res := api.MonitorCatalogResult{Metrics: []api.MonitorMetric{}, DefaultMetrics: []string{}, Aggs: []string{}, Ops: []string{string(dm.Above), string(dm.Below)},
 		Limits: api.MonitorLimits{DefaultIntervalSeconds: l.DefaultInterval, MinIntervalSeconds: l.MinInterval, MaxIntervalSeconds: dm.MaxInterval,

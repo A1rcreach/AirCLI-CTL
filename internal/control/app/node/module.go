@@ -188,38 +188,38 @@ func (m *Module) Ops() []module.OpDef {
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	internal := api.OpMeta{Mode: api.ModeInternal}
 	return []module.OpDef{
-		{Op: api.OpNodeHubStatus, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.hubStatus},
-		{Op: api.OpNodeHubEnable, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.hubEnable},
-		{Op: api.OpNodeHubDisable, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.hubDisable},
-		{Op: api.OpNodeTokenCreate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.tokenCreate},
-		{Op: api.OpNodeTokenList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.tokenList},
-		{Op: api.OpNodeTokenRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: tokenID, Handler: m.tokenRevoke},
-		{Op: api.OpNodeJoin, Meta: internal, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.join},
-		{Op: api.OpNodeLeave, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.leave},
-		{Op: api.OpNodeList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.list, Items: nodeItems()},
-		{Op: api.OpNodeShow, Meta: auth, Effect: module.Read, Resource: nodeID, Handler: m.show},
-		{Op: api.OpNodeRename, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: renameID, Handler: m.rename},
-		{Op: api.OpNodeLabelsSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: labelsID, Handler: m.labelsSet},
-		{Op: api.OpNodeRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: revokeID, Handler: m.revoke},
-		{Op: api.OpNodeHeartbeat, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: hbID, Handler: m.heartbeat},
-		{Op: api.OpNodeInventoryReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: invID, Handler: m.inventoryReport},
-		{Op: api.OpNodeDesiredSubmit, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: desNode, Handler: m.desiredSubmit},
-		{Op: api.OpNodeDesiredGet, Meta: internal, Effect: module.Read, Resource: desGet, Handler: m.desiredGet},
-		{Op: api.OpNodeDesiredAck, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: desAck, Handler: m.desiredAck},
-		{Op: api.OpNodeSyncCreate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.syncCreate},
-		{Op: api.OpNodeSyncShow, Meta: auth, Effect: module.Read, Resource: syncID, Handler: m.syncShow},
-		{Op: api.OpNodeSyncList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.syncList},
-		{Op: api.OpNodeSyncCancel, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: syncCancel, Handler: m.syncCancel},
-		{Op: api.OpNodeRestoreCreate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.restoreCreate},
-		{Op: api.OpNodeRestoreShow, Meta: auth, Effect: module.Read, Resource: resID, Handler: m.restoreShow},
-		{Op: api.OpNodeRestoreList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.restoreList},
-		{Op: api.OpNodeRestoreCancel, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: resCancel, Handler: m.restoreCancel},
-		{Op: api.OpNodeWorkReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.workReport},
-		{Op: api.OpNodeNotifyReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.notifyReport},
-		{Op: api.OpNodeBackupGrant, Meta: internal, Effect: module.Read, Resource: kind, Handler: m.backupGrant},
-		{Op: api.OpNodeBackupReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.backupReport},
-		{Op: api.OpNodeEnroll, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.enroll},
-		{Op: api.OpNodeDescribe, Meta: internal, Effect: module.Read, Resource: module.NoResource, Handler: m.describe},
+		module.Typed(module.OpDef{Op: api.OpNodeHubStatus, Meta: auth, Effect: module.Read, Resource: kind}, m.hubStatus),
+		module.Typed(module.OpDef{Op: api.OpNodeHubEnable, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.hubEnable),
+		module.Typed(module.OpDef{Op: api.OpNodeHubDisable, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.hubDisable),
+		module.Typed(module.OpDef{Op: api.OpNodeTokenCreate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.tokenCreate),
+		module.Typed(module.OpDef{Op: api.OpNodeTokenList, Meta: auth, Effect: module.Read, Resource: kind}, m.tokenList),
+		module.Typed(module.OpDef{Op: api.OpNodeTokenRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: tokenID}, m.tokenRevoke),
+		module.Typed(module.OpDef{Op: api.OpNodeJoin, Meta: internal, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.join),
+		module.Typed(module.OpDef{Op: api.OpNodeLeave, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.leave),
+		module.Typed(module.OpDef{Op: api.OpNodeList, Meta: auth, Effect: module.Read, Resource: kind, Items: nodeItems()}, m.list),
+		module.Typed(module.OpDef{Op: api.OpNodeShow, Meta: auth, Effect: module.Read, Resource: nodeID}, m.show),
+		module.Typed(module.OpDef{Op: api.OpNodeRename, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: renameID}, m.rename),
+		module.Typed(module.OpDef{Op: api.OpNodeLabelsSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: labelsID}, m.labelsSet),
+		module.Typed(module.OpDef{Op: api.OpNodeRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: revokeID}, m.revoke),
+		module.Typed(module.OpDef{Op: api.OpNodeHeartbeat, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: hbID}, m.heartbeat),
+		module.Typed(module.OpDef{Op: api.OpNodeInventoryReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: invID}, m.inventoryReport),
+		module.Typed(module.OpDef{Op: api.OpNodeDesiredSubmit, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: desNode}, m.desiredSubmit),
+		module.Typed(module.OpDef{Op: api.OpNodeDesiredGet, Meta: internal, Effect: module.Read, Resource: desGet}, m.desiredGet),
+		module.Typed(module.OpDef{Op: api.OpNodeDesiredAck, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: desAck}, m.desiredAck),
+		module.Typed(module.OpDef{Op: api.OpNodeSyncCreate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.syncCreate),
+		module.Typed(module.OpDef{Op: api.OpNodeSyncShow, Meta: auth, Effect: module.Read, Resource: syncID}, m.syncShow),
+		module.Typed(module.OpDef{Op: api.OpNodeSyncList, Meta: auth, Effect: module.Read, Resource: kind}, m.syncList),
+		module.Typed(module.OpDef{Op: api.OpNodeSyncCancel, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: syncCancel}, m.syncCancel),
+		module.Typed(module.OpDef{Op: api.OpNodeRestoreCreate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.restoreCreate),
+		module.Typed(module.OpDef{Op: api.OpNodeRestoreShow, Meta: auth, Effect: module.Read, Resource: resID}, m.restoreShow),
+		module.Typed(module.OpDef{Op: api.OpNodeRestoreList, Meta: auth, Effect: module.Read, Resource: kind}, m.restoreList),
+		module.Typed(module.OpDef{Op: api.OpNodeRestoreCancel, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: resCancel}, m.restoreCancel),
+		module.Typed(module.OpDef{Op: api.OpNodeWorkReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind}, m.workReport),
+		module.Typed(module.OpDef{Op: api.OpNodeNotifyReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind}, m.notifyReport),
+		module.Typed(module.OpDef{Op: api.OpNodeBackupGrant, Meta: internal, Effect: module.Read, Resource: kind}, m.backupGrant),
+		module.Typed(module.OpDef{Op: api.OpNodeBackupReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind}, m.backupReport),
+		module.Typed(module.OpDef{Op: api.OpNodeEnroll, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.enroll),
+		module.Typed(module.OpDef{Op: api.OpNodeDescribe, Meta: internal, Effect: module.Read, Resource: module.NoResource}, m.describe),
 	}
 }
 
@@ -239,8 +239,8 @@ func (m *Module) IsSpokeMode(ctx context.Context) bool {
 	return spoke
 }
 
-func (m *Module) describe(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeDescribeParams)
+func (m *Module) describe(c module.TypedCall[api.NodeDescribeParams]) (any, error) {
+	p := c.Params
 	if m.DescribeFacts == nil {
 		return nil, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.node_describe_is_not_wired"), "node describe is not wired")
 	}

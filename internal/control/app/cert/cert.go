@@ -94,17 +94,17 @@ func (m *Module) Ops() []module.OpDef {
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	internal := api.OpMeta{Mode: api.ModeInternal}
 	return []module.OpDef{
-		{Op: api.OpCertChannelList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.ChannelCert), Handler: m.linkList},
-		{Op: api.OpCertChannelRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(module.ChannelCert, func(p *api.CertChannelRevokeParams) string { return p.Channel }), Handler: m.linkRevoke},
-		{Op: api.OpCertRemoteCLIList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.RemoteCLICert), Handler: m.remoteList},
-		{Op: api.OpCertRemoteCLIIssue, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.RemoteCLICert, func(p *api.CertRemoteIssueParams) string { return p.Name }), Handler: m.remoteIssue},
-		{Op: api.OpCertRemoteCLIRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(module.RemoteCLICert, func(p *api.CertRemoteRevokeParams) string { return p.Name }), Handler: m.remoteRevoke},
-		{Op: api.OpCertList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Cert), Handler: m.siteList, Items: certItems()},
-		{Op: api.OpCertShow, Meta: auth, Effect: module.Read, Resource: certName, Handler: m.siteShow},
-		{Op: api.OpCertImport, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.Cert, func(p *api.CertImportParams) string { return p.Name }), Handler: m.siteImport},
-		{Op: api.OpCertACME, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.Cert, func(p *api.CertACMEParams) string { return p.Name }), Handler: m.siteACME},
-		{Op: api.OpCertDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: certName, Handler: m.siteDelete},
-		{Op: api.OpCertRenew, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: certName, Handler: m.siteRenew},
+		module.Typed(module.OpDef{Op: api.OpCertChannelList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.ChannelCert)}, m.linkList),
+		module.Typed(module.OpDef{Op: api.OpCertChannelRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(module.ChannelCert, func(p *api.CertChannelRevokeParams) string { return p.Channel })}, m.linkRevoke),
+		module.Typed(module.OpDef{Op: api.OpCertRemoteCLIList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.RemoteCLICert)}, m.remoteList),
+		module.Typed(module.OpDef{Op: api.OpCertRemoteCLIIssue, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.RemoteCLICert, func(p *api.CertRemoteIssueParams) string { return p.Name })}, m.remoteIssue),
+		module.Typed(module.OpDef{Op: api.OpCertRemoteCLIRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(module.RemoteCLICert, func(p *api.CertRemoteRevokeParams) string { return p.Name })}, m.remoteRevoke),
+		module.Typed(module.OpDef{Op: api.OpCertList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Cert), Items: certItems()}, m.siteList),
+		module.Typed(module.OpDef{Op: api.OpCertShow, Meta: auth, Effect: module.Read, Resource: certName}, m.siteShow),
+		module.Typed(module.OpDef{Op: api.OpCertImport, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.Cert, func(p *api.CertImportParams) string { return p.Name })}, m.siteImport),
+		module.Typed(module.OpDef{Op: api.OpCertACME, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.Cert, func(p *api.CertACMEParams) string { return p.Name })}, m.siteACME),
+		module.Typed(module.OpDef{Op: api.OpCertDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: certName}, m.siteDelete),
+		module.Typed(module.OpDef{Op: api.OpCertRenew, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: certName}, m.siteRenew),
 	}
 }
 

@@ -8,8 +8,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-func (m *Module) tokenCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeTokenCreateParams)
+func (m *Module) tokenCreate(c module.TypedCall[api.NodeTokenCreateParams]) (any, error) {
+	p := c.Params
 	kind := dn.TokenKind(p.Kind)
 	if kind != dn.TokenOnce && kind != dn.TokenReusable {
 		return nil, fault.User(fault.Invalid, "err.detail.node.kind_must_be_once_or_reusable", nil, "kind must be once or reusable")
@@ -42,7 +42,7 @@ func (m *Module) tokenCreate(c *module.Call) (any, error) {
 	return api.NodeTokenCreateResult{ID: id, Token: secret, Kind: string(kind), Label: p.Label, ExpiresAt: exp, UsesLeft: uses}, nil
 }
 
-func (m *Module) tokenList(c *module.Call) (any, error) {
+func (m *Module) tokenList(c module.TypedCall[api.Empty]) (any, error) {
 	var out []api.NodeTokenInfo
 	err := m.Store.Read(c.Ctx, func(r Repo) error {
 		list, err := r.TokenList()
@@ -57,8 +57,8 @@ func (m *Module) tokenList(c *module.Call) (any, error) {
 	return api.NodeTokenListResult{Tokens: out}, err
 }
 
-func (m *Module) tokenRevoke(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeTokenRevokeParams)
+func (m *Module) tokenRevoke(c module.TypedCall[api.NodeTokenRevokeParams]) (any, error) {
+	p := c.Params
 	now := m.now()
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
 		tok, ok, err := r.TokenGet(p.ID)

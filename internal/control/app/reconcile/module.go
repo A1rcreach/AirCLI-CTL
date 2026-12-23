@@ -98,10 +98,10 @@ func (m *Module) Name() string { return "reconcile" }
 func (m *Module) Ops() []module.OpDef {
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpReconcilePlan, Meta: auth, Effect: module.Read, Resource: m.planScopeResource, Handler: m.plan, Items: m.planItems()},
-		{Op: api.OpReconcileStatus, Meta: auth, Effect: module.Read, Resource: m.statusScopeResource, Handler: m.status, Items: m.statusItems()},
-		{Op: api.OpReconcileApply, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: m.planResource, Handler: m.apply},
-		{Op: api.OpReconcileCorrect, Meta: api.OpMeta{Mode: api.ModeInternal}, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: correctResource, Handler: m.autoCorrect},
+		module.Typed(module.OpDef{Op: api.OpReconcilePlan, Meta: auth, Effect: module.Read, Resource: module.TypedResourceLoader(m.planScopeResource), Items: m.planItems()}, m.plan),
+		module.Typed(module.OpDef{Op: api.OpReconcileStatus, Meta: auth, Effect: module.Read, Resource: module.TypedResourceLoader(m.statusScopeResource), Items: m.statusItems()}, m.status),
+		module.Typed(module.OpDef{Op: api.OpReconcileApply, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.TypedResourceLoader(m.planResource)}, m.apply),
+		module.Typed(module.OpDef{Op: api.OpReconcileCorrect, Meta: api.OpMeta{Mode: api.ModeInternal}, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.TypedResourceLoader(correctResource)}, m.autoCorrect),
 	}
 }
 
@@ -160,10 +160,9 @@ func (m *Module) statusItems() *module.ListItems {
 // load. It never returns NotFound or Conflict before authorization: missing
 // or hidden named services are mapped to an indistinguishable NotFound by
 // Hub follow-up authorization after the outer collection gate passes.
-func (m *Module) planScopeResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
+func (m *Module) planScopeResource(ctx context.Context, _ module.Caller, p *api.ReconcilePlanParams) (module.Resource, error) {
 	r := module.KindResource(module.Service)
 	r.SetStates()
-	p, _ := params.(*api.ReconcilePlanParams)
 	if p != nil && len(p.Services) > 0 {
 		for _, n := range p.Services {
 			if err := validate.ServiceName(n); err != nil {
@@ -211,10 +210,9 @@ func (m *Module) planScopeResource(ctx context.Context, _ module.Caller, params 
 // statusScopeResource loads the service facts covered by a reconcile.status
 // request. It never reads drift or returns NotFound for named services
 // before authorization (zero existence oracle).
-func (m *Module) statusScopeResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
+func (m *Module) statusScopeResource(ctx context.Context, _ module.Caller, p *api.ReconcilePlanParams) (module.Resource, error) {
 	r := module.KindResource(module.Service)
 	r.SetStates()
-	p, _ := params.(*api.ReconcilePlanParams)
 	var names []string
 	if p != nil && len(p.Services) > 0 {
 		for _, n := range p.Services {
@@ -306,8 +304,8 @@ func attrsFromServices(sel []Service) ([]map[string]string, error) {
 // AttrSets for a single Decide: every service must be allowed and none may
 // match a deny rule. (If a service in sp.scope was deleted after plan, m.apply
 // rejects the mismatch when re-taking the snapshot/digest.)
-func (m *Module) planResource(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
-	id := params.(*api.ReconcileApplyParams).PlanID
+func (m *Module) planResource(ctx context.Context, _ module.Caller, p *api.ReconcileApplyParams) (module.Resource, error) {
+	id := p.PlanID
 	r := module.NamedResource(module.Service, "plan "+id)
 	r.SetStates()
 	m.mu.Lock()
@@ -356,6 +354,6 @@ func (m *Module) logErr(msg string, args ...any) {
 
 // correctResource names the service an automatic correction is about (the
 // audit's reason names it; the principal's rule needs no facts).
-func correctResource(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
-	return module.NamedResource(module.Service, params.(*api.ReconcileCorrectParams).Service), nil
+func correctResource(_ context.Context, _ module.Caller, p *api.ReconcileCorrectParams) (module.Resource, error) {
+	return module.NamedResource(module.Service, p.Service), nil
 }

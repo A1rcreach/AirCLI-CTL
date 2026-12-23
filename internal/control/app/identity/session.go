@@ -12,15 +12,15 @@ import (
 )
 
 func (m *Module) sessionOps() []module.OpDef {
-	owner := func(_ context.Context, c module.Caller, params any) (module.Resource, error) {
-		u := params.(*api.SessionListParams).Account
+	owner := module.TypedResourceLoader(func(_ context.Context, c module.Caller, p *api.SessionListParams) (module.Resource, error) {
+		u := p.Account
 		if u == "" {
 			u = c.User
 		}
 		return module.OwnedResource(module.Session, u, u), nil
-	}
-	of := func(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
-		id := params.(*api.SessionRevokeParams).ID
+	})
+	of := module.TypedResourceLoader(func(ctx context.Context, _ module.Caller, p *api.SessionRevokeParams) (module.Resource, error) {
+		id := p.ID
 		if id == "" {
 			return module.NamedResource(module.Session, ""), nil
 		}
@@ -30,22 +30,22 @@ func (m *Module) sessionOps() []module.OpDef {
 			return module.NamedResource(module.Session, id), nil
 		}
 		return module.OwnedResource(module.Session, id, s.User), err
-	}
-	all := func(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
-		u := params.(*api.SessionRevokeAllParams).Account
+	})
+	all := module.TypedResourceLoader(func(_ context.Context, _ module.Caller, p *api.SessionRevokeAllParams) (module.Resource, error) {
+		u := p.Account
 		return module.OwnedResource(module.Session, u, u), nil
-	}
+	})
 	ownMeta := api.OpMeta{Mode: api.ModeAuthorized, OwnerRelation: true}
 	authMeta := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpIdentitySessionList, Meta: ownMeta, Effect: module.Read, Resource: owner, Handler: m.sessionList},
-		{Op: api.OpIdentitySessionRevoke, Meta: ownMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: of, Handler: m.sessionRevoke},
-		{Op: api.OpIdentitySessionRevokeAll, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: all, Handler: m.sessionRevokeAll},
+		module.Typed(module.OpDef{Op: api.OpIdentitySessionList, Meta: ownMeta, Effect: module.Read, Resource: owner}, m.sessionList),
+		module.Typed(module.OpDef{Op: api.OpIdentitySessionRevoke, Meta: ownMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: of}, m.sessionRevoke),
+		module.Typed(module.OpDef{Op: api.OpIdentitySessionRevokeAll, Meta: authMeta, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: all}, m.sessionRevokeAll),
 	}
 }
 
-func (m *Module) sessionList(c *module.Call) (any, error) {
-	u := c.Params.(*api.SessionListParams).Account
+func (m *Module) sessionList(c module.TypedCall[api.SessionListParams]) (any, error) {
+	u := c.Params.Account
 	if u == "" {
 		u = c.Caller.User
 	}
@@ -72,8 +72,8 @@ func (m *Module) sessionList(c *module.Call) (any, error) {
 	return out, nil
 }
 
-func (m *Module) sessionRevoke(c *module.Call) (any, error) {
-	id := c.Params.(*api.SessionRevokeParams).ID
+func (m *Module) sessionRevoke(c module.TypedCall[api.SessionRevokeParams]) (any, error) {
+	id := c.Params.ID
 	if id == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.identity.name_the_session_id", nil, "name the session (id)")
 	}
@@ -83,8 +83,8 @@ func (m *Module) sessionRevoke(c *module.Call) (any, error) {
 	return api.OpResult{Text: api.Result("result.identity.session_revoked", "id", id)}, nil
 }
 
-func (m *Module) sessionRevokeAll(c *module.Call) (any, error) {
-	u := c.Params.(*api.SessionRevokeAllParams).Account
+func (m *Module) sessionRevokeAll(c module.TypedCall[api.SessionRevokeAllParams]) (any, error) {
+	u := c.Params.Account
 	if u == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.identity.name_the_account_user", nil, "name the account (user)")
 	}

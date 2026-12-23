@@ -22,46 +22,41 @@ func (m *Module) SessionCall(ctx context.Context, nodeID string, op api.Op, para
 	}
 	switch op {
 	case api.OpNodeHeartbeat:
-		p := params.(*api.NodeHeartbeatParams)
-		p.NodeID = nodeID
-		return m.heartbeat(&module.Call{Ctx: ctx, Params: p})
+		return callSession(ctx, params, func(p *api.NodeHeartbeatParams) { p.NodeID = nodeID }, m.heartbeat)
 	case api.OpNodeInventoryReport:
-		p := params.(*api.NodeInventoryReportParams)
-		p.NodeID = nodeID
-		return m.inventoryReport(&module.Call{Ctx: ctx, Params: p})
+		return callSession(ctx, params, func(p *api.NodeInventoryReportParams) { p.NodeID = nodeID }, m.inventoryReport)
 	case api.OpNodeDesiredGet:
-		p := params.(*api.NodeDesiredGetParams)
-		p.NodeID = nodeID
-		return m.desiredGet(&module.Call{Ctx: ctx, Params: p})
+		return callSession(ctx, params, func(p *api.NodeDesiredGetParams) { p.NodeID = nodeID }, m.desiredGet)
 	case api.OpNodeDesiredAck:
-		p := params.(*api.NodeDesiredAckParams)
-		p.NodeID = nodeID
-		return m.desiredAck(&module.Call{Ctx: ctx, Params: p})
+		return callSession(ctx, params, func(p *api.NodeDesiredAckParams) { p.NodeID = nodeID }, m.desiredAck)
 	case api.OpNodeWorkReport:
-		p := params.(*api.NodeWorkReportParams)
-		p.NodeID = nodeID
-		return m.workReport(&module.Call{Ctx: ctx, Params: p})
+		return callSession(ctx, params, func(p *api.NodeWorkReportParams) { p.NodeID = nodeID }, m.workReport)
 	case api.OpNodeNotifyReport:
-		p := params.(*api.NodeNotifyReportParams)
-		p.NodeID = nodeID
-		return m.notifyReport(&module.Call{Ctx: ctx, Params: p})
+		return callSession(ctx, params, func(p *api.NodeNotifyReportParams) { p.NodeID = nodeID }, m.notifyReport)
 	case api.OpNodeBackupGrant:
-		p := params.(*api.NodeBackupGrantParams)
-		p.NodeID = nodeID
-		return m.backupGrant(&module.Call{Ctx: ctx, Params: p})
+		return callSession(ctx, params, func(p *api.NodeBackupGrantParams) { p.NodeID = nodeID }, m.backupGrant)
 	case api.OpNodeBackupReport:
-		p := params.(*api.NodeBackupReportParams)
-		p.NodeID = nodeID
-		return m.backupReport(&module.Call{Ctx: ctx, Params: p})
+		return callSession(ctx, params, func(p *api.NodeBackupReportParams) { p.NodeID = nodeID }, m.backupReport)
 	case api.OpNodeJoin:
-		return m.join(&module.Call{Ctx: ctx, Params: params})
+		return callSession(ctx, params, nil, m.join)
 	default:
 		return nil, fault.User(fault.Denied, "err.detail.node.op_not_allowed_on_node_session", map[string]string{"op": fmt.Sprint(op)}, "op %s not allowed on node session", op)
 	}
 }
 
-func (m *Module) heartbeat(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeHeartbeatParams)
+func callSession[P any, R any](ctx context.Context, params any, bind func(*P), fn func(module.TypedCall[P]) (R, error)) (any, error) {
+	p, ok := params.(*P)
+	if !ok {
+		return nil, fault.New(fault.Internal, "node session params type mismatch: got %T, want *%T", params, *new(P))
+	}
+	if bind != nil {
+		bind(p)
+	}
+	return fn(module.TypedCall[P]{Call: &module.Call{Ctx: ctx, Params: p}, Params: p})
+}
+
+func (m *Module) heartbeat(c module.TypedCall[api.NodeHeartbeatParams]) (any, error) {
+	p := c.Params
 	now := m.now()
 	var pending int64
 	var offlineSec int
@@ -219,8 +214,8 @@ func parseWorkID(id string) (jobID, kind, nodeID string) {
 	return jobID, kind, nodeID
 }
 
-func (m *Module) workReport(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeWorkReportParams)
+func (m *Module) workReport(c module.TypedCall[api.NodeWorkReportParams]) (any, error) {
+	p := c.Params
 	now := m.now()
 	jobID, kind, _ := parseWorkID(p.WorkID)
 	if jobID == "" || kind == "" {
@@ -275,16 +270,16 @@ func (m *Module) workReport(c *module.Call) (any, error) {
 	return api.OpResult{}, nil
 }
 
-func (m *Module) notifyReport(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeNotifyReportParams)
+func (m *Module) notifyReport(c module.TypedCall[api.NodeNotifyReportParams]) (any, error) {
+	p := c.Params
 	if m.NotifyForward == nil {
 		return nil, fault.New(fault.Internal, "notification forwarding is not wired")
 	}
 	return m.NotifyForward.HandleSpokeReport(c.Ctx, *p)
 }
 
-func (m *Module) backupGrant(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeBackupGrantParams)
+func (m *Module) backupGrant(c module.TypedCall[api.NodeBackupGrantParams]) (any, error) {
+	p := c.Params
 	if m.BackupBridge == nil {
 		return nil, fault.New(fault.Internal, "backup bridge is not wired")
 	}
@@ -319,8 +314,8 @@ func (m *Module) backupGrant(c *module.Call) (any, error) {
 	return out, nil
 }
 
-func (m *Module) backupReport(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeBackupReportParams)
+func (m *Module) backupReport(c module.TypedCall[api.NodeBackupReportParams]) (any, error) {
+	p := c.Params
 	if m.BackupBridge == nil {
 		return nil, fault.New(fault.Internal, "backup bridge is not wired")
 	}

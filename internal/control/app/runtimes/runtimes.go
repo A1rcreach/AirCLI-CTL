@@ -47,19 +47,19 @@ func (m *Module) Ops() []module.OpDef {
 	sys := module.SystemResource
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return append([]module.OpDef{
-		{Op: api.OpRuntimeList, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.list},
-		{Op: api.OpRuntimeStart, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.start},
-		{Op: api.OpRuntimeDockerInventory, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.dockerInventory},
+		module.Typed(module.OpDef{Op: api.OpRuntimeList, Meta: auth, Effect: module.Read, Resource: sys}, m.list),
+		module.Typed(module.OpDef{Op: api.OpRuntimeStart, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sys}, m.start),
+		module.Typed(module.OpDef{Op: api.OpRuntimeDockerInventory, Meta: auth, Effect: module.Read, Resource: sys}, m.dockerInventory),
 	}, m.extOps()...)
 }
 
-func (m *Module) list(c *module.Call) (any, error) { return m.Machine.Runtimes(c.Ctx) }
+func (m *Module) list(c module.TypedCall[api.Empty]) (any, error) { return m.Machine.Runtimes(c.Ctx) }
 
 // start starts a stopped runtime: only "stopped" can be started (ready
 // has nothing to do, not_installed and unreachable are not airctl's to
 // fix).
-func (m *Module) start(c *module.Call) (any, error) {
-	p := c.Params.(*api.RuntimeStartParams)
+func (m *Module) start(c module.TypedCall[api.RuntimeStartParams]) (any, error) {
+	p := c.Params
 	rs, err := m.Machine.Runtimes(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -71,7 +71,7 @@ func (m *Module) start(c *module.Call) (any, error) {
 	if st.State != "stopped" {
 		return nil, api.ErrorText(api.CodeConflict, api.Detail("err.detail.runtime.not_stopped", "runtime", fmt.Sprint(p.Runtime), "state", fmt.Sprint(st.State)), fmt.Sprintf("runtime %s is %s%s: only a stopped runtime can be started", p.Runtime, st.State, reason(st)))
 	}
-	ps, err := m.Planner.Apply(c, "runtime:"+p.Runtime, 0, api.Step{Intent: api.IntentRuntimeStart, Target: p.Runtime})
+	ps, err := m.Planner.Apply(c.Call, "runtime:"+p.Runtime, 0, api.Step{Intent: api.IntentRuntimeStart, Target: p.Runtime})
 	if err != nil {
 		return nil, err
 	}
@@ -88,6 +88,6 @@ func reason(st api.RuntimeStatus) string {
 	return fmt.Sprintf(" (%s)", st.Reason.Key)
 }
 
-func (m *Module) dockerInventory(c *module.Call) (any, error) {
+func (m *Module) dockerInventory(c module.TypedCall[api.Empty]) (any, error) {
 	return m.Machine.DockerInventory(c.Ctx)
 }

@@ -62,8 +62,8 @@ type EnrollDialer func(ctx context.Context, hubEndpoint, caFingerprint string, p
 // The hub endpoint kept locally is always the administrator-supplied address
 // that was fingerprint-checked; a HubEndpoint returned by join is ignored for
 // reconnect so the node never switches to an unchecked address.
-func (m *Module) enroll(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeEnrollParams)
+func (m *Module) enroll(c module.TypedCall[api.NodeEnrollParams]) (any, error) {
+	p := c.Params
 	if p.HubEndpoint == "" || p.Token == "" || p.Name == "" || p.CAFingerprint == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.node.hub_endpoint_ca_fingerprint_token_name", nil, "hub_endpoint, ca_fingerprint, token and name required")
 	}

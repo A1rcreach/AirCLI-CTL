@@ -14,8 +14,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
-func (m *Module) add(c *module.Call) (any, error) {
-	p := c.Params.(*api.SSHKeyAddParams)
+func (m *Module) add(c module.TypedCall[api.SSHKeyAddParams]) (any, error) {
+	p := c.Params
 	if err := m.target(c.Ctx, p.User); err != nil {
 		return nil, err
 	}
@@ -38,16 +38,16 @@ func (m *Module) add(c *module.Call) (any, error) {
 	now := m.Env.Now().Unix()
 	ch := change{Put: []port.SSHKey{{User: p.User, Fingerprint: k.Fingerprint, Name: p.Name, PublicKey: k.Line(), Status: port.KeyActive,
 		AddedBy: port.KeyAddedByAirctl, CreatedAt: now, UpdatedAt: now}}, Event: api.EventSSHKeyAdded, Subject: p.User, Data: k.Fingerprint}
-	st, err := m.commit(c, ch, p.User, apply(p.User, l, api.SSHKeysDelta{Add: []string{k.Line()}}))
+	st, err := m.commit(c.Call, ch, p.User, apply(p.User, l, api.SSHKeysDelta{Add: []string{k.Line()}}))
 	if err != nil {
 		return nil, err
 	}
 	return api.OpResult{OpID: st.OpID, Text: api.Result("result.sshkey.added", "fingerprint", k.Fingerprint, "user", p.User)}, nil
 }
 
-func (m *Module) toggle(which api.Op) module.Handler {
-	return func(c *module.Call) (any, error) {
-		p := c.Params.(*api.SSHKeyRefParams)
+func (m *Module) toggle(which api.Op) func(module.TypedCall[api.SSHKeyRefParams]) (any, error) {
+	return func(c module.TypedCall[api.SSHKeyRefParams]) (any, error) {
+		p := c.Params
 		if err := m.target(c.Ctx, p.User); err != nil {
 			return nil, err
 		}
@@ -91,7 +91,7 @@ func (m *Module) toggle(which api.Op) module.Handler {
 		if len(d.Enable)+len(d.Disable)+len(d.Remove) > 0 {
 			steps = append(steps, apply(user, l, d))
 		}
-		st, err := m.commit(c, ch, user, steps...)
+		st, err := m.commit(c.Call, ch, user, steps...)
 		if err != nil {
 			return nil, err
 		}
@@ -99,8 +99,8 @@ func (m *Module) toggle(which api.Op) module.Handler {
 	}
 }
 
-func (m *Module) rotate(c *module.Call) (any, error) {
-	p := c.Params.(*api.SSHKeyRotateParams)
+func (m *Module) rotate(c module.TypedCall[api.SSHKeyRotateParams]) (any, error) {
+	p := c.Params
 	if err := m.target(c.Ctx, p.User); err != nil {
 		return nil, err
 	}
@@ -127,7 +127,7 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 	old.Status, old.UpdatedAt = port.KeyRevoked, now
 	ch := change{Put: []port.SSHKey{old, {User: p.User, Fingerprint: k.Fingerprint, Name: old.Name, PublicKey: k.Line(), Status: port.KeyActive,
 		AddedBy: port.KeyAddedByAirctl, CreatedAt: now, UpdatedAt: now}}, Event: api.EventSSHKeyRotated, Subject: p.User, Data: joined(old.Fingerprint, k.Fingerprint)}
-	st, err := m.commit(c, ch, p.User, apply(p.User, l, d))
+	st, err := m.commit(c.Call, ch, p.User, apply(p.User, l, d))
 	if err != nil {
 		return nil, err
 	}
@@ -137,8 +137,8 @@ func (m *Module) rotate(c *module.Call) (any, error) {
 // generate has the host agent create a key pair whose private half stays in
 // root's generated keys directory and installs the public half for the
 // user.
-func (m *Module) generate(c *module.Call) (any, error) {
-	p := c.Params.(*api.SSHKeyGenerateParams)
+func (m *Module) generate(c module.TypedCall[api.SSHKeyGenerateParams]) (any, error) {
+	p := c.Params
 	if err := m.target(c.Ctx, p.User); err != nil {
 		return nil, err
 	}
@@ -166,7 +166,7 @@ func (m *Module) generate(c *module.Call) (any, error) {
 	}
 	payload, _ := json.Marshal(api.SSHKeysGenerate{File: file, Comment: p.User + "@airctl-" + label})
 	ch := change{Generated: &generated{User: p.User, File: file, Name: label, At: now.Unix()}, Event: api.EventSSHKeyGenerated, Subject: p.User}
-	st, err := m.commit(c, ch, p.User, api.Step{Intent: api.IntentSSHKeysGenerate, Target: p.User, Expect: l.Digest, Payload: payload})
+	st, err := m.commit(c.Call, ch, p.User, api.Step{Intent: api.IntentSSHKeysGenerate, Target: p.User, Expect: l.Digest, Payload: payload})
 	if err != nil {
 		return nil, err
 	}
@@ -184,8 +184,8 @@ func (m *Module) generate(c *module.Call) (any, error) {
 
 // cleanup has the host agent delete a user's generated private keys (their
 // records stay: the public halves remain authorized until revoked).
-func (m *Module) cleanup(c *module.Call) (any, error) {
-	user := c.Params.(*api.UserParams).User
+func (m *Module) cleanup(c module.TypedCall[api.UserParams]) (any, error) {
+	user := c.Params.User
 	if err := m.target(c.Ctx, user); err != nil {
 		return nil, err
 	}
@@ -196,7 +196,7 @@ func (m *Module) cleanup(c *module.Call) (any, error) {
 	if len(l.Generated) == 0 {
 		return api.OpResult{Text: api.Result("result.sshkey.none_staged", "user", user)}, nil
 	}
-	st, err := m.Planner.Change(c, m, Kind, mustJSON(change{Subject: user}), user, 0, api.Step{Intent: api.IntentSSHKeysCleanup, Target: user})
+	st, err := m.Planner.Change(c.Call, m, Kind, mustJSON(change{Subject: user}), user, 0, api.Step{Intent: api.IntentSSHKeysCleanup, Target: user})
 	if err != nil {
 		return nil, err
 	}

@@ -30,13 +30,13 @@ func (m *Module) accountOps() []module.OpDef {
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	local, standard, critical := module.Write, api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
-		{Op: api.OpIdentityAccountList, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.accountList, Items: accountItems()},
-		{Op: api.OpIdentityAccountCreate, Meta: auth, Effect: local, Confirm: standard, Resource: named, Handler: m.accountCreate},
-		{Op: api.OpIdentityAccountDelete, Meta: auth, Effect: local, Confirm: critical, Resource: named, Handler: m.change(true, func(a *port.Account, _ any) error { return errDelete })},
-		{Op: api.OpIdentityAccountDisable, Meta: auth, Effect: local, Confirm: critical, Resource: named, Handler: m.change(true, func(a *port.Account, _ any) error { a.Disabled = true; return nil })},
-		{Op: api.OpIdentityAccountEnable, Meta: auth, Effect: local, Confirm: standard, Resource: named, Handler: m.change(false, func(a *port.Account, _ any) error { a.Disabled = false; return nil })},
-		{Op: api.OpIdentityAccountBind, Meta: auth, Effect: local, Confirm: critical, Resource: named, Handler: m.bind},
-		{Op: api.OpIdentityAccountUnbind, Meta: auth, Effect: local, Confirm: critical, Resource: named, Handler: m.change(false, func(a *port.Account, _ any) error { a.HostUser, a.HostUID = "", 0; return nil })},
+		module.Typed(module.OpDef{Op: api.OpIdentityAccountList, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Items: accountItems()}, m.accountList),
+		module.Typed(module.OpDef{Op: api.OpIdentityAccountCreate, Meta: auth, Effect: local, Confirm: standard, Resource: named}, m.accountCreate),
+		module.Typed(module.OpDef{Op: api.OpIdentityAccountDelete, Meta: auth, Effect: local, Confirm: critical, Resource: named}, m.change(true, func(a *port.Account) error { return errDelete })),
+		module.Typed(module.OpDef{Op: api.OpIdentityAccountDisable, Meta: auth, Effect: local, Confirm: critical, Resource: named}, m.change(true, func(a *port.Account) error { a.Disabled = true; return nil })),
+		module.Typed(module.OpDef{Op: api.OpIdentityAccountEnable, Meta: auth, Effect: local, Confirm: standard, Resource: named}, m.change(false, func(a *port.Account) error { a.Disabled = false; return nil })),
+		module.Typed(module.OpDef{Op: api.OpIdentityAccountBind, Meta: auth, Effect: local, Confirm: critical, Resource: named}, m.bind),
+		module.Typed(module.OpDef{Op: api.OpIdentityAccountUnbind, Meta: auth, Effect: local, Confirm: critical, Resource: named}, m.change(false, func(a *port.Account) error { a.HostUser, a.HostUID = "", 0; return nil })),
 	}
 }
 
@@ -60,7 +60,7 @@ func info(a port.Account, roles []string) api.AccountInfo {
 		Password: a.Hash != "", TOTP: a.TOTPSecret != nil, LockedUntil: a.LockedUntil, Note: a.Note, CreatedAt: a.CreatedAt}
 }
 
-func (m *Module) accountList(c *module.Call) (any, error) {
+func (m *Module) accountList(c module.TypedCall[api.Empty]) (any, error) {
 	var as []port.Account
 	if err := m.Store.Read(c.Ctx, func(r Repo) error {
 		var err error
@@ -101,8 +101,8 @@ func (m *Module) host(name string) (string, uint32, error) {
 	return u.Name, u.UID, nil
 }
 
-func (m *Module) accountCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.AccountCreateParams)
+func (m *Module) accountCreate(c module.TypedCall[api.AccountCreateParams]) (any, error) {
+	p := c.Params
 	if err := accountName(p.Name); err != nil {
 		return nil, err
 	}
@@ -122,42 +122,46 @@ func (m *Module) accountCreate(c *module.Call) (any, error) {
 	return api.OpResult{Text: api.Result("result.identity.account_created_grant", "name", p.Name)}, nil
 }
 
-func (m *Module) change(revoke bool, f func(a *port.Account, params any) error) module.Handler {
-	return func(c *module.Call) (any, error) {
-		name := c.Grant.Resource.ID
-		err := m.Store.Write(c.Ctx, func(r Repo) error {
-			a, err := r.Account(name)
-			if err != nil {
-				return err
-			}
-			if revoke {
-				if _, err := r.DeleteSessionsOf(name); err != nil {
-					return err
-				}
-			}
-			switch err := f(&a, c.Params); {
-			case errors.Is(err, errDelete):
-				return r.DeleteAccount(name)
-			case err != nil:
-				return err
-			}
-			a.UpdatedAt = m.Env.Now().Unix()
-			return r.PutAccount(a)
-		})
-		if err != nil {
-			return nil, err
-		}
-		return api.OpResult{Text: api.Result("result.identity.account_updated", "name", name)}, nil
+func (m *Module) change(revoke bool, f func(a *port.Account) error) func(module.TypedCall[api.NameParams]) (any, error) {
+	return func(c module.TypedCall[api.NameParams]) (any, error) {
+		return m.applyChange(c.Call, revoke, f)
 	}
 }
 
-func (m *Module) bind(c *module.Call) (any, error) {
-	p := c.Params.(*api.AccountBindParams)
+func (m *Module) applyChange(c *module.Call, revoke bool, f func(a *port.Account) error) (any, error) {
+	name := c.Grant.Resource.ID
+	err := m.Store.Write(c.Ctx, func(r Repo) error {
+		a, err := r.Account(name)
+		if err != nil {
+			return err
+		}
+		if revoke {
+			if _, err := r.DeleteSessionsOf(name); err != nil {
+				return err
+			}
+		}
+		switch err := f(&a); {
+		case errors.Is(err, errDelete):
+			return r.DeleteAccount(name)
+		case err != nil:
+			return err
+		}
+		a.UpdatedAt = m.Env.Now().Unix()
+		return r.PutAccount(a)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return api.OpResult{Text: api.Result("result.identity.account_updated", "name", name)}, nil
+}
+
+func (m *Module) bind(c module.TypedCall[api.AccountBindParams]) (any, error) {
+	p := c.Params
 	name, uid, err := m.host(p.Host)
 	if err != nil {
 		return nil, err
 	}
-	return m.change(false, func(a *port.Account, _ any) error { a.HostUser, a.HostUID = name, uid; return nil })(c)
+	return m.applyChange(c.Call, false, func(a *port.Account) error { a.HostUser, a.HostUID = name, uid; return nil })
 }
 
 func accountItems() *module.ListItems {

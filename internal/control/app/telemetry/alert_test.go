@@ -172,7 +172,7 @@ func TestOpTopExcludesCmdlineEnvironAndWorks(t *testing.T) {
 			ByMem: []api.NodeTelemetryProcess{{PID: 42, Comm: "airctl", State: "S", CPUPct: 2.5, RSSBytes: 1024, ServiceName: "web"}},
 		}, nil
 	}
-	res, err := h.opTop(&module.Call{Ctx: context.Background(), Params: &api.NodeTelemetryTopParams{NodeID: "local", Limit: 5}})
+	res, err := h.opTop(module.TypedCall[api.NodeTelemetryTopParams]{Call: &module.Call{Ctx: context.Background()}, Params: &api.NodeTelemetryTopParams{NodeID: "local", Limit: 5}})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -241,7 +241,7 @@ func TestTrueMinuteAccumulatorAvgMaxAndDualTierRouting(t *testing.T) {
 	}
 
 	// Verify opSeries window routing: <=15m -> raw, <=48h -> 1m, >48h -> 10m
-	resRaw, err := h.opSeries(&module.Call{Ctx: ctx, Params: &api.NodeTelemetrySeriesParams{NodeID: "n1", Since: clk.Now().Unix() - 700}})
+	resRaw, err := h.opSeries(module.TypedCall[api.NodeTelemetrySeriesParams]{Call: &module.Call{Ctx: ctx}, Params: &api.NodeTelemetrySeriesParams{NodeID: "n1", Since: clk.Now().Unix() - 700}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -249,7 +249,7 @@ func TestTrueMinuteAccumulatorAvgMaxAndDualTierRouting(t *testing.T) {
 		t.Fatalf("expected raw 3 points, got %+v", sr)
 	}
 
-	res1m, err := h.opSeries(&module.Call{Ctx: ctx, Params: &api.NodeTelemetrySeriesParams{NodeID: "n1", Since: clk.Now().Unix() - 3600}})
+	res1m, err := h.opSeries(module.TypedCall[api.NodeTelemetrySeriesParams]{Call: &module.Call{Ctx: ctx}, Params: &api.NodeTelemetrySeriesParams{NodeID: "n1", Since: clk.Now().Unix() - 3600}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +257,7 @@ func TestTrueMinuteAccumulatorAvgMaxAndDualTierRouting(t *testing.T) {
 		t.Fatalf("expected 1m 1 point, got %+v", sr)
 	}
 
-	res10m, err := h.opSeries(&module.Call{Ctx: ctx, Params: &api.NodeTelemetrySeriesParams{NodeID: "n1", Since: clk.Now().Unix() - 72*3600}})
+	res10m, err := h.opSeries(module.TypedCall[api.NodeTelemetrySeriesParams]{Call: &module.Call{Ctx: ctx}, Params: &api.NodeTelemetrySeriesParams{NodeID: "n1", Since: clk.Now().Unix() - 72*3600}})
 	if err != nil {
 		t.Fatal(err)
 	}

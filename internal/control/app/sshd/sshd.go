@@ -41,15 +41,15 @@ func (m *Module) Name() string { return "sshd" }
 func (m *Module) Ops() []module.OpDef {
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpSshdShow, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.show},
-		{Op: api.OpSshdSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.SystemResource, Handler: m.set},
+		module.Typed(module.OpDef{Op: api.OpSshdShow, Meta: auth, Effect: module.Read, Resource: module.SystemResource}, m.show),
+		module.Typed(module.OpDef{Op: api.OpSshdSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.SystemResource}, m.set),
 	}
 }
 
-func (m *Module) show(c *module.Call) (any, error) { return m.State.SshdState(c.Ctx) }
+func (m *Module) show(c module.TypedCall[api.Empty]) (api.SshdResult, error) { return m.State.SshdState(c.Ctx) }
 
-func (m *Module) set(c *module.Call) (any, error) {
-	p := c.Params.(*api.SshdSetParams)
+func (m *Module) set(c module.TypedCall[api.SshdSetParams]) (any, error) {
+	p := c.Params
 	k, v, err := dsshd.Normalize(p.Key, p.Value)
 	if err != nil {
 		return nil, err
@@ -69,7 +69,7 @@ func (m *Module) set(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	st, err := m.Planner.Apply(c, "sshd", 0, api.Step{Intent: api.IntentSshdFragment, Target: dsshd.DropInName, Payload: payload})
+	st, err := m.Planner.Apply(c.Call, "sshd", 0, api.Step{Intent: api.IntentSshdFragment, Target: dsshd.DropInName, Payload: payload})
 	if err != nil {
 		return nil, err
 	}

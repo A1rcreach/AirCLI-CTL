@@ -69,10 +69,10 @@ func (m *Module) Name() string { return "monitor" }
 func (m *Module) Ops() []module.OpDef {
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpServiceMonitorFindings, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.findings},
-		{Op: api.OpServiceMonitorQuery, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.query},
-		{Op: api.OpServiceMonitorCatalog, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.catalog},
-		{Op: api.OpServiceMonitorAlerts, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.alerts},
+		module.Typed(module.OpDef{Op: api.OpServiceMonitorFindings, Meta: auth, Effect: module.Read, Resource: module.SystemResource}, m.findings),
+		module.Typed(module.OpDef{Op: api.OpServiceMonitorQuery, Meta: auth, Effect: module.Read, Resource: module.SystemResource}, m.query),
+		module.Typed(module.OpDef{Op: api.OpServiceMonitorCatalog, Meta: auth, Effect: module.Read, Resource: module.SystemResource}, m.catalog),
+		module.Typed(module.OpDef{Op: api.OpServiceMonitorAlerts, Meta: auth, Effect: module.Read, Resource: module.SystemResource}, m.alerts),
 	}
 }
 
@@ -276,8 +276,8 @@ func (m *Module) Prune(ctx context.Context) error {
 	})
 }
 
-func (m *Module) findings(c *module.Call) (any, error) {
-	p := c.Params.(*api.MonitorFindingsParams)
+func (m *Module) findings(c module.TypedCall[api.MonitorFindingsParams]) (any, error) {
+	p := c.Params
 	res := api.MonitorFindingsResult{Findings: []api.MonitorFinding{}}
 	err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		fs, err := tx.ListFindings(p.Open)

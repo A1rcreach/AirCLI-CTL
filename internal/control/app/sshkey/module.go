@@ -67,14 +67,14 @@ func (m *Module) Ops() []module.OpDef {
 	w := module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
-		{Op: api.OpSSHKeyList, Meta: auth, Effect: module.Read, Resource: owner, Handler: m.list},
-		{Op: api.OpSSHKeyAdd, Meta: auth, Effect: w, Confirm: standard, Resource: owner, Handler: m.add},
-		{Op: api.OpSSHKeyDisable, Meta: auth, Effect: w, Confirm: standard, Resource: owner, Handler: m.toggle(api.OpSSHKeyDisable)},
-		{Op: api.OpSSHKeyEnable, Meta: auth, Effect: w, Confirm: standard, Resource: owner, Handler: m.toggle(api.OpSSHKeyEnable)},
-		{Op: api.OpSSHKeyRevoke, Meta: auth, Effect: w, Confirm: critical, Resource: owner, Handler: m.toggle(api.OpSSHKeyRevoke)},
-		{Op: api.OpSSHKeyRotate, Meta: auth, Effect: w, Confirm: standard, Resource: owner, Handler: m.rotate},
-		{Op: api.OpSSHKeyGenerate, Meta: auth, Effect: w, Confirm: standard, Resource: owner, Handler: m.generate},
-		{Op: api.OpSSHKeyPrune, Meta: auth, Effect: w, Confirm: standard, Resource: owner, Handler: m.cleanup},
+		module.Typed(module.OpDef{Op: api.OpSSHKeyList, Meta: auth, Effect: module.Read, Resource: owner}, m.list),
+		module.Typed(module.OpDef{Op: api.OpSSHKeyAdd, Meta: auth, Effect: w, Confirm: standard, Resource: owner}, m.add),
+		module.Typed(module.OpDef{Op: api.OpSSHKeyDisable, Meta: auth, Effect: w, Confirm: standard, Resource: owner}, m.toggle(api.OpSSHKeyDisable)),
+		module.Typed(module.OpDef{Op: api.OpSSHKeyEnable, Meta: auth, Effect: w, Confirm: standard, Resource: owner}, m.toggle(api.OpSSHKeyEnable)),
+		module.Typed(module.OpDef{Op: api.OpSSHKeyRevoke, Meta: auth, Effect: w, Confirm: critical, Resource: owner}, m.toggle(api.OpSSHKeyRevoke)),
+		module.Typed(module.OpDef{Op: api.OpSSHKeyRotate, Meta: auth, Effect: w, Confirm: standard, Resource: owner}, m.rotate),
+		module.Typed(module.OpDef{Op: api.OpSSHKeyGenerate, Meta: auth, Effect: w, Confirm: standard, Resource: owner}, m.generate),
+		module.Typed(module.OpDef{Op: api.OpSSHKeyPrune, Meta: auth, Effect: w, Confirm: standard, Resource: owner}, m.cleanup),
 	}
 }
 
@@ -220,8 +220,8 @@ func (m *Module) Describe(ctx context.Context, user string) ([]api.SSHKeyInfo, e
 	return out, nil
 }
 
-func (m *Module) list(c *module.Call) (any, error) {
-	name := c.Params.(*api.SSHKeyListParams).User
+func (m *Module) list(c module.TypedCall[api.SSHKeyListParams]) (any, error) {
+	name := c.Params.User
 	if name == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.host.bound_host_account_name_user", map[string]string{"name": fmt.Sprint(c.Caller.User)}, "%s: name the user", c.Caller.User)
 	}

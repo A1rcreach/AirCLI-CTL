@@ -73,18 +73,18 @@ func (m *Module) Ops() []module.OpDef {
 	kind := module.Kind(module.System)
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
-		{Op: api.OpSSOAccountCreate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.opAccountCreate},
-		{Op: api.OpSSOAccountList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.opAccountList},
-		{Op: api.OpSSOAccountDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opAccountDelete},
-		{Op: api.OpSSOAccountGroupsSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.opAccountGroupsSet},
-		{Op: api.OpSSOSessionList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.opSessionList},
-		{Op: api.OpSSOSessionRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.opSessionRevoke},
-		{Op: api.OpSSOKeyRotate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opKeyRotate},
-		{Op: api.OpSSOOIDCClientList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.opOIDCClientList},
-		{Op: api.OpSSOOIDCClientCreate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opOIDCClientCreate},
-		{Op: api.OpSSOOIDCClientDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opOIDCClientDelete},
-		{Op: api.OpSSOOIDCKeyList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.opOIDCKeyList},
-		{Op: api.OpSSOOIDCKeyRotate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.opOIDCKeyRotate},
+		module.Typed(module.OpDef{Op: api.OpSSOAccountCreate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind}, m.opAccountCreate),
+		module.Typed(module.OpDef{Op: api.OpSSOAccountList, Meta: auth, Effect: module.Read, Resource: kind}, m.opAccountList),
+		module.Typed(module.OpDef{Op: api.OpSSOAccountDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.opAccountDelete),
+		module.Typed(module.OpDef{Op: api.OpSSOAccountGroupsSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind}, m.opAccountGroupsSet),
+		module.Typed(module.OpDef{Op: api.OpSSOSessionList, Meta: auth, Effect: module.Read, Resource: kind}, m.opSessionList),
+		module.Typed(module.OpDef{Op: api.OpSSOSessionRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind}, m.opSessionRevoke),
+		module.Typed(module.OpDef{Op: api.OpSSOKeyRotate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.opKeyRotate),
+		module.Typed(module.OpDef{Op: api.OpSSOOIDCClientList, Meta: auth, Effect: module.Read, Resource: kind}, m.opOIDCClientList),
+		module.Typed(module.OpDef{Op: api.OpSSOOIDCClientCreate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.opOIDCClientCreate),
+		module.Typed(module.OpDef{Op: api.OpSSOOIDCClientDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.opOIDCClientDelete),
+		module.Typed(module.OpDef{Op: api.OpSSOOIDCKeyList, Meta: auth, Effect: module.Read, Resource: kind}, m.opOIDCKeyList),
+		module.Typed(module.OpDef{Op: api.OpSSOOIDCKeyRotate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.opOIDCKeyRotate),
 	}
 }
 
@@ -520,8 +520,8 @@ func (m *Module) VerifyForwardAuth(ctx context.Context, sessionToken, ticketToke
 
 // ---- control-plane admin Op handlers ----
 
-func (m *Module) opAccountCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.SSOAccountCreateParams)
+func (m *Module) opAccountCreate(c module.TypedCall[api.SSOAccountCreateParams]) (any, error) {
+	p := c.Params
 	acct, err := m.CreateAccount(c.Ctx, p.Username, p.DisplayName, p.Email, p.Password, p.Groups)
 	if err != nil {
 		return nil, err
@@ -529,7 +529,7 @@ func (m *Module) opAccountCreate(c *module.Call) (any, error) {
 	return toAccountInfo(acct), nil
 }
 
-func (m *Module) opAccountList(c *module.Call) (any, error) {
+func (m *Module) opAccountList(c module.TypedCall[api.Empty]) (any, error) {
 	list, err := m.ListAccounts(c.Ctx)
 	if err != nil {
 		return nil, err
@@ -541,23 +541,23 @@ func (m *Module) opAccountList(c *module.Call) (any, error) {
 	return out, nil
 }
 
-func (m *Module) opAccountDelete(c *module.Call) (any, error) {
-	p := c.Params.(*api.NameParams)
+func (m *Module) opAccountDelete(c module.TypedCall[api.NameParams]) (any, error) {
+	p := c.Params
 	if err := m.DeleteAccount(c.Ctx, p.Name); err != nil {
 		return nil, err
 	}
 	return api.OpResult{Text: api.Result("result.sso.account_deleted", "name", p.Name)}, nil
 }
 
-func (m *Module) opAccountGroupsSet(c *module.Call) (any, error) {
-	p := c.Params.(*api.SSOAccountGroupsSetParams)
+func (m *Module) opAccountGroupsSet(c module.TypedCall[api.SSOAccountGroupsSetParams]) (any, error) {
+	p := c.Params
 	if err := m.SetGroups(c.Ctx, p.Username, p.Groups); err != nil {
 		return nil, err
 	}
 	return api.OpResult{Text: api.Result("result.sso.groups_updated", "user", p.Username)}, nil
 }
 
-func (m *Module) opSessionList(c *module.Call) (any, error) {
+func (m *Module) opSessionList(c module.TypedCall[api.Empty]) (any, error) {
 	now := m.now()
 	var list []dsso.Session
 	if err := m.Store.Read(c.Ctx, func(r Repo) error {
@@ -579,15 +579,15 @@ func (m *Module) opSessionList(c *module.Call) (any, error) {
 	return out, nil
 }
 
-func (m *Module) opSessionRevoke(c *module.Call) (any, error) {
-	p := c.Params.(*api.SSOSessionRevokeParams)
+func (m *Module) opSessionRevoke(c module.TypedCall[api.SSOSessionRevokeParams]) (any, error) {
+	p := c.Params
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.SSOSessionDelete(p.IDHash) }); err != nil {
 		return nil, err
 	}
 	return api.OpResult{Text: api.Result("result.sso.session_revoked")}, nil
 }
 
-func (m *Module) opKeyRotate(c *module.Call) (any, error) {
+func (m *Module) opKeyRotate(c module.TypedCall[api.Empty]) (any, error) {
 	kid, err := m.RotateTicketKey(c.Ctx)
 	if err != nil {
 		return nil, err

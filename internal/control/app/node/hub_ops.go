@@ -119,7 +119,7 @@ func (m *Module) HubMaterial(ctx context.Context) (caPEM, certPEM, keyPEM string
 	return caPEM, certPEM, keyPEM, err
 }
 
-func (m *Module) hubStatus(c *module.Call) (any, error) {
+func (m *Module) hubStatus(c module.TypedCall[api.Empty]) (any, error) {
 	var st dn.HubState
 	var caFP string
 	err := m.Store.Read(c.Ctx, func(r Repo) error {
@@ -143,8 +143,8 @@ func (m *Module) hubStatus(c *module.Call) (any, error) {
 	return api.NodeHubStatusResult{Mode: string(st.Mode), NodeID: st.NodeID, HubEndpoint: st.HubEndpoint, HeartbeatSec: st.HeartbeatSec, OfflineSec: st.OfflineSec, CAFingerprint: caFP}, nil
 }
 
-func (m *Module) hubEnable(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeHubEnableParams)
+func (m *Module) hubEnable(c module.TypedCall[api.NodeHubEnableParams]) (any, error) {
+	p := c.Params
 	hb, off := p.HeartbeatSec, p.OfflineSec
 	if hb <= 0 {
 		hb = dn.DefaultHeartbeatSec
@@ -223,10 +223,10 @@ func (m *Module) hubEnable(c *module.Call) (any, error) {
 	}
 	m.Registry().KickAll()
 	m.notifyLocalTelemetryChange(c.Ctx, fromTelemID, toTelemID)
-	return m.hubStatus(c)
+	return m.hubStatus(module.TypedCall[api.Empty]{Call: c.Call, Params: &api.Empty{}})
 }
 
-func (m *Module) hubDisable(c *module.Call) (any, error) {
+func (m *Module) hubDisable(c module.TypedCall[api.Empty]) (any, error) {
 	now := m.now()
 	var prevNodeID string
 	err := m.Store.Write(c.Ctx, func(r Repo) error {

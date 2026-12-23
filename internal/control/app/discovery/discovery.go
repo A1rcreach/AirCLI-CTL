@@ -95,9 +95,9 @@ func (m *Module) Name() string { return "discovery" }
 func (m *Module) Ops() []module.OpDef {
 	explicit := api.OpMeta{Mode: api.ModeAuthorized, ExplicitOnly: true}
 	return []module.OpDef{
-		{Op: api.OpServiceDiscoveryPending, Meta: explicit, Effect: module.Read, Resource: module.NoResource, Handler: m.pending, Items: m.pendingItems()},
-		{Op: api.OpServiceDiscoveryIgnore, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.ignore},
-		{Op: api.OpServiceDiscoveryRun, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.run},
+		module.Typed(module.OpDef{Op: api.OpServiceDiscoveryPending, Meta: explicit, Effect: module.Read, Resource: module.NoResource, Items: m.pendingItems()}, m.pending),
+		module.Typed(module.OpDef{Op: api.OpServiceDiscoveryIgnore, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource}, m.ignore),
+		module.Typed(module.OpDef{Op: api.OpServiceDiscoveryRun, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource}, m.run),
 	}
 }
 
@@ -368,11 +368,11 @@ func claimKey(r svc.Record) string {
 	return runtimes.DockerKey(d.Container, d.Project)
 }
 
-func (m *Module) run(c *module.Call) (any, error) { return m.Pass(c.Ctx) }
+func (m *Module) run(c module.TypedCall[api.Empty]) (any, error) { return m.Pass(c.Ctx) }
 
 // pending answers the verdict of every object now, and the automatic
 // registrations whose object is gone.
-func (m *Module) pending(c *module.Call) (any, error) {
+func (m *Module) pending(c module.TypedCall[api.Empty]) (any, error) {
 	v, err := m.look(c.Ctx, nil)
 	if err != nil {
 		return nil, err
@@ -410,8 +410,8 @@ func (m *Module) pending(c *module.Call) (any, error) {
 }
 
 // ignore keeps discovery off an object or lets it back on.
-func (m *Module) ignore(c *module.Call) (any, error) {
-	p := c.Params.(*api.DiscoveryIgnoreParams)
+func (m *Module) ignore(c module.TypedCall[api.DiscoveryIgnoreParams]) (any, error) {
+	p := c.Params
 	if _, _, err := dd.ParseKey(p.Key); err != nil {
 		return nil, err
 	}

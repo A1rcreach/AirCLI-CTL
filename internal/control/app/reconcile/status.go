@@ -14,8 +14,8 @@ import (
 // the drift count the health views show. Unnamed requests return the full
 // drift list so Hub filters by Grant.Hub.Show; named hidden/missing
 // services fail with NotFound.
-func (m *Module) status(c *module.Call) (any, error) {
-	p := c.Params.(*api.ReconcilePlanParams)
+func (m *Module) status(c module.TypedCall[api.ReconcilePlanParams]) (any, error) {
+	p := c.Params
 	want := map[string]bool{}
 	for _, n := range p.Services {
 		if err := validate.ServiceName(n); err != nil {

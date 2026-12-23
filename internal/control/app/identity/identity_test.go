@@ -87,7 +87,7 @@ func newModule(t *testing.T) (*Module, *hostfake.Clock) {
 	root := RootCaller()
 	for _, name := range []string{"alice", "bob", "carol"} {
 		a := api.AccountCreateParams{Name: name}
-		if _, err := m.accountCreate(&module.Call{Ctx: ctx, Caller: root, Grant: admin, Params: &a}); err != nil {
+		if _, err := m.accountCreate(module.TypedCall[api.AccountCreateParams]{Call: &module.Call{Ctx: ctx, Caller: root, Grant: admin, Params: &a}, Params: &a}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -99,13 +99,16 @@ func newModule(t *testing.T) (*Module, *hostfake.Clock) {
 	return m, clk
 }
 
-func call(ctx context.Context, s module.Caller, params any) *module.Call {
-	return &module.Call{Ctx: ctx, Caller: s, Params: params}
+func call[P any](ctx context.Context, s module.Caller, params *P) module.TypedCall[P] {
+	return module.TypedCall[P]{Call: &module.Call{Ctx: ctx, Caller: s, Params: params}, Params: params}
 }
 
-func named(ctx context.Context, name string, params any) *module.Call {
-	return &module.Call{Ctx: ctx, Caller: RootCaller(), Grant: module.Grant{Decision: admin.Decision,
-		Resource: module.OwnedResource(module.Account, name, name)}, Params: params}
+func named[P any](ctx context.Context, name string, params *P) module.TypedCall[P] {
+	return module.TypedCall[P]{
+		Call: &module.Call{Ctx: ctx, Caller: RootCaller(), Grant: module.Grant{Decision: admin.Decision,
+			Resource: module.OwnedResource(module.Account, name, name)}, Params: params},
+		Params: params,
+	}
 }
 
 // Local connections: root is admin, the control service is itself, a bound
@@ -126,7 +129,7 @@ func TestResolve(t *testing.T) {
 	if _, err := m.ResolveUID(ctx, 1003); err == nil {
 		t.Fatal("unbound uid resolved")
 	}
-	if _, err := m.change(true, func(a *port.Account, _ any) error { a.Disabled = true; return nil })(named(ctx, "bob", &api.NameParams{Name: "bob"})); err != nil {
+	if _, err := m.change(true, func(a *port.Account) error { a.Disabled = true; return nil })(named(ctx, "bob", &api.NameParams{Name: "bob"})); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := m.ResolveUID(ctx, 1001); err == nil {
@@ -205,7 +208,7 @@ func TestAccountChangesRevokeSessions(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := op(m)(named(ctx, "carol", &api.NameParams{Name: "carol"})); err != nil {
+		if _, err := op(m)(named(ctx, "carol", &api.NameParams{Name: "carol"}).Call); err != nil {
 			t.Fatal(err)
 		}
 		if _, err := m.Bearer(ctx, res.(api.LoginResult).Token, did.CTLService, "web"); fault.KindOf(err) != fault.Denied {
@@ -266,12 +269,17 @@ func TestTOTPBindLoginAndRemove(t *testing.T) {
 	if _, err := m.login(call(ctx, ctl, &api.LoginParams{Account: "alice", Password: pw, TOTP: c})); fault.KindOf(err) != fault.Denied {
 		t.Fatalf("code replayed: %v", err)
 	}
-	self := &module.Call{Ctx: ctx, Caller: alice, Params: &api.TOTPDisableParams{Account: "alice"}}
+	selfParams := &api.TOTPDisableParams{Account: "alice"}
+	self := module.TypedCall[api.TOTPDisableParams]{Call: &module.Call{Ctx: ctx, Caller: alice, Params: selfParams}, Params: selfParams}
 	if _, err := m.totpDisable(self); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("removed without code: %v", err)
 	}
-	admin := &module.Call{Ctx: ctx, Caller: alice, Params: &api.TOTPDisableParams{Account: "alice"},
-		Grant: module.Grant{Decision: module.Decision{Allow: true}}}
+	adminParams := &api.TOTPDisableParams{Account: "alice"}
+	admin := module.TypedCall[api.TOTPDisableParams]{
+		Call: &module.Call{Ctx: ctx, Caller: alice, Params: adminParams,
+			Grant: module.Grant{Decision: module.Decision{Allow: true}}},
+		Params: adminParams,
+	}
 	if _, err := m.totpDisable(admin); err != nil {
 		t.Fatal(err)
 	}
@@ -381,7 +389,7 @@ func TestTOTPSecretEncryptedAtRest(t *testing.T) {
 	}
 	secret, _ := did.DecodeSecret(res.(api.TOTPBeginResult).Secret)
 	stored := func() port.Account {
-		a, err := m.ownAccount(call(ctx, alice, nil))
+		a, err := m.ownAccount(&module.Call{Ctx: ctx, Caller: alice})
 		if err != nil {
 			t.Fatal(err)
 		}

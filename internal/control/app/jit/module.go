@@ -39,8 +39,8 @@ func (m *Module) Ops() []module.OpDef {
 	explicit := api.OpMeta{Mode: api.ModeAuthorized, ExplicitOnly: true}
 	reqRes := module.Named(module.Node, func(p *api.JITGrantRequestParams) string { return p.NodeID })
 	listRes := module.Named(module.Node, func(p *api.JITGrantListParams) string { return p.NodeID })
-	revokeRes := func(ctx context.Context, _ module.Caller, params any) (module.Resource, error) {
-		id := params.(*api.JITGrantRevokeParams).ID
+	revokeRes := module.TypedResourceLoader(func(ctx context.Context, _ module.Caller, p *api.JITGrantRevokeParams) (module.Resource, error) {
+		id := p.ID
 		if id == "" || m.Store == nil {
 			return module.KindResource(module.Node), nil
 		}
@@ -57,11 +57,11 @@ func (m *Module) Ops() []module.OpDef {
 			return module.KindResource(module.Node), nil
 		}
 		return module.OwnedResource(module.Node, g.NodeID, g.Account), nil
-	}
+	})
 	return []module.OpDef{
-		{Op: api.OpJITGrantRequest, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: reqRes, Handler: m.opRequest},
-		{Op: api.OpJITGrantRevoke, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: revokeRes, Handler: m.opRevoke},
-		{Op: api.OpJITGrantList, Meta: auth, Effect: module.Read, Resource: listRes, Handler: m.opList},
+		module.Typed(module.OpDef{Op: api.OpJITGrantRequest, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: reqRes}, m.opRequest),
+		module.Typed(module.OpDef{Op: api.OpJITGrantRevoke, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: revokeRes}, m.opRevoke),
+		module.Typed(module.OpDef{Op: api.OpJITGrantList, Meta: auth, Effect: module.Read, Resource: listRes}, m.opList),
 	}
 }
 
@@ -244,8 +244,8 @@ func toGrantInfo(g djit.Grant) api.JITGrantInfo {
 	}
 }
 
-func (m *Module) opRequest(c *module.Call) (any, error) {
-	p := c.Params.(*api.JITGrantRequestParams)
+func (m *Module) opRequest(c module.TypedCall[api.JITGrantRequestParams]) (any, error) {
+	p := c.Params
 	g, err := m.RequestGrant(c.Ctx, p.NodeID, c.Caller.User, p.HostUser, p.Reason, p.TTLSeconds)
 	if err != nil {
 		return nil, err
@@ -253,16 +253,16 @@ func (m *Module) opRequest(c *module.Call) (any, error) {
 	return toGrantInfo(g), nil
 }
 
-func (m *Module) opRevoke(c *module.Call) (any, error) {
-	p := c.Params.(*api.JITGrantRevokeParams)
+func (m *Module) opRevoke(c module.TypedCall[api.JITGrantRevokeParams]) (any, error) {
+	p := c.Params
 	if err := m.RevokeGrant(c.Ctx, p.ID); err != nil {
 		return nil, err
 	}
 	return api.OpResult{}, nil
 }
 
-func (m *Module) opList(c *module.Call) (any, error) {
-	p := c.Params.(*api.JITGrantListParams)
+func (m *Module) opList(c module.TypedCall[api.JITGrantListParams]) (any, error) {
+	p := c.Params
 	var list []djit.Grant
 	if err := m.Store.Read(c.Ctx, func(r Repo) error {
 		var err error

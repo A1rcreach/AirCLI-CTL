@@ -8,8 +8,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-func (m *Module) syncCreate(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeSyncCreateParams)
+func (m *Module) syncCreate(c module.TypedCall[api.NodeSyncCreateParams]) (any, error) {
+	p := c.Params
 	conflict := dn.ConflictPolicy(p.Conflict)
 	if conflict == "" {
 		conflict = dn.ConflictReject
@@ -70,8 +70,8 @@ func (m *Module) syncCreate(c *module.Call) (any, error) {
 	return api.NodeSyncCreateResult{Job: toSyncJob(job)}, nil
 }
 
-func (m *Module) syncShow(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeSyncShowParams)
+func (m *Module) syncShow(c module.TypedCall[api.NodeSyncShowParams]) (any, error) {
+	p := c.Params
 	var job api.NodeSyncJob
 	err := m.Store.Read(c.Ctx, func(r Repo) error {
 		j, ok, err := r.SyncGet(p.ID)
@@ -87,7 +87,7 @@ func (m *Module) syncShow(c *module.Call) (any, error) {
 	return job, err
 }
 
-func (m *Module) syncList(c *module.Call) (any, error) {
+func (m *Module) syncList(c module.TypedCall[api.Empty]) (any, error) {
 	var out []api.NodeSyncJob
 	err := m.Store.Read(c.Ctx, func(r Repo) error {
 		list, err := r.SyncList()
@@ -102,8 +102,8 @@ func (m *Module) syncList(c *module.Call) (any, error) {
 	return api.NodeSyncListResult{Jobs: out}, err
 }
 
-func (m *Module) syncCancel(c *module.Call) (any, error) {
-	p := c.Params.(*api.NodeSyncCancelParams)
+func (m *Module) syncCancel(c module.TypedCall[api.NodeSyncCancelParams]) (any, error) {
+	p := c.Params
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
 		j, ok, err := r.SyncGet(p.ID)
 		if err != nil {

@@ -135,7 +135,7 @@ func TestJITRevokeDisconnectListAndValidation(t *testing.T) {
 	}
 
 	// opList filters by node_id and returns all matching grants.
-	res, err := m.opList(&module.Call{Ctx: ctx, Params: &api.JITGrantListParams{NodeID: "n1"}})
+	res, err := m.opList(module.TypedCall[api.JITGrantListParams]{Call: &module.Call{Ctx: ctx}, Params: &api.JITGrantListParams{NodeID: "n1"}})
 	if err != nil {
 		t.Fatal(err)
 	}

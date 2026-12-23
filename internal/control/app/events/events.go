@@ -54,7 +54,7 @@ func (l *Log) Name() string { return "system.events" }
 
 func (l *Log) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpSystemEvents, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Read, Resource: module.NoResource, Handler: l.events},
+		module.Typed(module.OpDef{Op: api.OpSystemEvents, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Read, Resource: module.NoResource}, l.events),
 	}
 }
 
@@ -134,8 +134,8 @@ func (l *Log) list(ctx context.Context, read func(port.EventRepo) ([]port.Event,
 }
 
 // events implements system.events (streams when follow=true).
-func (l *Log) events(c *module.Call) (any, error) {
-	p := c.Params.(*api.EventsParams)
+func (l *Log) events(c module.TypedCall[api.EventsParams]) (any, error) {
+	p := c.Params
 	if !p.Follow {
 		limit := p.Limit
 		if limit <= 0 || limit > 1000 {

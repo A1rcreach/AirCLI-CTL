@@ -34,7 +34,6 @@ import (
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Tick is how often the loop looks for a due source.
@@ -94,7 +93,7 @@ func (m *Module) Name() string { return "discovery" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	explicit := schema.ActionMeta{Mode: schema.ModeAuthorized, ExplicitOnly: true}
+	explicit := api.OpMeta{Mode: api.ModeAuthorized, ExplicitOnly: true}
 	return []module.OpDef{
 		{Op: api.OpServiceDiscoveryPending, Meta: explicit, Effect: module.Read, Resource: module.NoResource, Handler: m.pending, Items: m.pendingItems()},
 		{Op: api.OpServiceDiscoveryIgnore, Meta: explicit, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.ignore},

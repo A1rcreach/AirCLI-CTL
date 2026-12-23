@@ -39,6 +39,21 @@ func SliceItems[Item any](op api.Op, kind string, nameOf func(Item) string) *Lis
 	}
 }
 
+// StreamItems builds a ListItems filter for streaming handlers emitting one Item per frame.
+func StreamItems[Item any](op api.Op, kind string, nameOf func(Item) string) *ListItems {
+	return &ListItems{
+		Op:   op,
+		Kind: kind,
+		ItemName: func(v any) string {
+			it, ok := v.(Item)
+			if !ok {
+				return ""
+			}
+			return nameOf(it)
+		},
+	}
+}
+
 // FieldItems builds a ListItems projection for handlers returning a struct Res
 // containing a slice field of Item.
 func FieldItems[Res any, Item any](op api.Op, kind string, get func(Res) []Item, set func(Res, []Item) Res, nameOf func(Item) string) *ListItems {

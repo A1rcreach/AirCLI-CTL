@@ -61,7 +61,7 @@ func TestCTLLocalSocket(t *testing.T) {
 		t.Fatal(err)
 	}
 	log := &audit.Log{Store: wiring.View(db, wiring.AuditRepo), Clock: fixedClock{}}
-	pdp := &authz.Policy{Store: allowUIDRepo{}, Clock: fixedClock{}, Metas: probeMetas{}}
+	pdp := &authz.PDP{Store: allowUIDRepo{}, Clock: fixedClock{}, Metas: probeMetas{}}
 	disp := &dispatch.Dispatcher{Ops: ops, PDP: pdp, Audit: log}
 	me := uint32(os.Getuid())
 	res := fixedResolver{uid: me}

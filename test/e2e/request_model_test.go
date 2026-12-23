@@ -8,10 +8,10 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/apiclient"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 func TestClientActingRefusedOnCTLSocket(t *testing.T) {
@@ -111,8 +111,8 @@ func TestReconcileNamedHiddenMatchesMissingAcrossExecCheckExplain(t *testing.T) 
 		Account: "ops-pub",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: string(spi.EffectAllow), Ops: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus)}, Fields: api.AllFields()},
-			{Effect: string(spi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.name", "pub-svc")}, Fields: api.AllFields()},
+			{Effect: string(dpol.EffectAllow), Ops: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus)}, Fields: api.AllFields()},
+			{Effect: string(dpol.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.name", "pub-svc")}, Fields: api.AllFields()},
 		},
 	}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "ops-pub", Password: "a-very-long-password-11"}, nil)

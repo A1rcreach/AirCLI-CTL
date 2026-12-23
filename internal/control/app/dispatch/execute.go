@@ -18,14 +18,14 @@ func callerOfControl(a api.Acting) module.Caller {
 func grantOfControl(c api.Control) module.Decision {
 	return module.Decision{
 		Allow: c.Allow, Rule: c.Rule, ReasonCode: c.ReasonCode, Detail: c.Detail,
-		Revision: c.AuthzRevision, Fields: module.FieldsSchema(c.Scope),
+		Revision: c.AuthzRevision, Fields: c.Scope,
 	}
 }
 
 func controlOf(dec module.Decision, resourceRev int64) *api.Control {
 	return &api.Control{
 		Allow: dec.Allow, Rule: dec.Rule, ReasonCode: dec.ReasonCode, Detail: dec.Detail,
-		Scope: module.FieldsAPI(dec.Fields), AuthzRevision: dec.Revision, ResourceRevision: resourceRev,
+		Scope: dec.Fields, AuthzRevision: dec.Revision, ResourceRevision: resourceRev,
 	}
 }
 

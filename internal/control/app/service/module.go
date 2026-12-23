@@ -22,7 +22,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is what the module persists: service records and grants, and
@@ -125,9 +124,9 @@ func (m *Module) Name() string { return "service" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	one, none := m.resource, module.NoResource
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
-	explicit := schema.ActionMeta{Mode: schema.ModeAuthorized, ExplicitOnly: true}
-	internal := schema.ActionMeta{Mode: schema.ModeInternal}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
+	explicit := api.OpMeta{Mode: api.ModeAuthorized, ExplicitOnly: true}
+	internal := api.OpMeta{Mode: api.ModeInternal}
 	r, w := module.Read, module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return append([]module.OpDef{

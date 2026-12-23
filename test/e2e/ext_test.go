@@ -12,11 +12,10 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/host/docker"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakedocker"
-	"github.com/A1rcreach/air-kit/go/authz/expr"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
-	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 // The operation contract declares the extensions, the backend implements
@@ -227,7 +226,7 @@ func TestDockerImagePull(t *testing.T) {
 func TestExtensionClasses(t *testing.T) {
 	t.Parallel()
 	w := world.New(t)
-	metas := map[string]schema.ActionMeta{}
+	metas := map[string]api.OpMeta{}
 	for op, d := range w.CTL.Dispatcher.Ops {
 		metas[string(op)] = d.Meta
 	}
@@ -248,18 +247,24 @@ func TestExtensionClasses(t *testing.T) {
 		case d.Write():
 			confirm = api.ConfirmStandard
 		}
-		if !ok || def.Meta.Mode != schema.ModeAuthorized || def.Meta.ExplicitOnly || def.Confirm != confirm {
+		if !ok || def.Meta.Mode != api.ModeAuthorized || def.Meta.ExplicitOnly || def.Confirm != confirm {
 			t.Errorf("%s: %v %+v %s, want authorized wildcard-coverable %s", d.Op(), ok, def.Meta, def.Confirm, confirm)
 		}
 	}
 	if n == 0 {
 		t.Fatal("no extension operations")
 	}
-	rule := spi.Rule{Effect: spi.EffectAllow, Actions: []string{"service.ext.docker.*"}, When: []expr.Cond{expr.Eq("resource.name", "web")}, Fields: schema.AllFields()}
-	if err := authz.CheckRules(metas, []spi.Rule{rule}, nil); err != nil {
+	webName := "web"
+	rule := dpol.Rule{
+		Effect:  dpol.EffectAllow,
+		Actions: []string{"service.ext.docker.*"},
+		When:    []dpol.Cond{{Eq: &dpol.Cmp{Left: dpol.Expr{Ref: "resource.name"}, Right: dpol.Expr{Str: &webName}}}},
+		Fields:  dpol.AllFields(),
+	}
+	if err := authz.CheckRules(metas, []dpol.Rule{rule}, nil); err != nil {
 		t.Fatalf("a wildcard of extension writes: %v", err)
 	}
-	if !rule.MatchesAction("service.ext.docker.pause", false) || !rule.MatchesAction("service.ext.docker.purge", false) || metas["service.ext.docker.purge"].Mode != schema.ModeAuthorized {
+	if !module.MatchOpPattern(rule.Actions[0], "service.ext.docker.pause") || !module.MatchOpPattern(rule.Actions[0], "service.ext.docker.purge") || metas["service.ext.docker.purge"].Mode != api.ModeAuthorized {
 		t.Fatal("the wildcard covers the extension operations")
 	}
 

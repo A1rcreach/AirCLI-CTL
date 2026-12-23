@@ -9,7 +9,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 func itemOpOf(def module.OpDef) api.Op {
@@ -24,7 +23,7 @@ func (d *Dispatcher) collectionRequest(op api.Op, res module.Resource) bool {
 	return ok && def.Items.OpensCollection() && res.ID == ""
 }
 
-func (d *Dispatcher) decideReq(op api.Op, meta schema.ActionMeta, res module.Resource, nodeID string) authz.DecideRequest {
+func (d *Dispatcher) decideReq(op api.Op, meta api.OpMeta, res module.Resource, nodeID string) authz.DecideRequest {
 	req := authz.DecideRequest{
 		Op:         op,
 		Meta:       meta,
@@ -49,7 +48,7 @@ func (d *Dispatcher) decideReq(op api.Op, meta schema.ActionMeta, res module.Res
 	return req
 }
 
-func (d *Dispatcher) decide(ctx context.Context, caller module.Caller, op api.Op, meta schema.ActionMeta, res module.Resource, nodeID string) (authz.Snapshot, module.Decision) {
+func (d *Dispatcher) decide(ctx context.Context, caller module.Caller, op api.Op, meta api.OpMeta, res module.Resource, nodeID string) (authz.Snapshot, module.Decision) {
 	snap := d.PDP.Snapshot(ctx, caller)
 	dec := snap.Decide(d.decideReq(op, meta, res, nodeID))
 	return snap, dec
@@ -60,7 +59,7 @@ func (d *Dispatcher) decide(ctx context.Context, caller module.Caller, op api.Op
 // precomputed Show map and re-evaluate on the already-loaded scopeRes if
 // authorization changed during execution (zero extra describes). Other
 // lists use preloaded Facts (O(1) DB txns) or one batched remote describe.
-func (d *Dispatcher) filterList(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, meta schema.ActionMeta, params, res any, snap authz.Snapshot, scopeRes module.Resource, grant module.Grant) (any, error) {
+func (d *Dispatcher) filterList(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, meta api.OpMeta, params, res any, snap authz.Snapshot, scopeRes module.Resource, grant module.Grant) (any, error) {
 	if def.Items == nil {
 		return res, nil
 	}
@@ -100,7 +99,7 @@ func (d *Dispatcher) filterList(ctx context.Context, caller module.Caller, nodeI
 	return out, nil
 }
 
-func (d *Dispatcher) filterScopedList(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, meta schema.ActionMeta, params, res any, snap authz.Snapshot, scopeRes module.Resource, hub module.HubDecision) (any, error) {
+func (d *Dispatcher) filterScopedList(ctx context.Context, caller module.Caller, nodeID string, def module.OpDef, meta api.OpMeta, params, res any, snap authz.Snapshot, scopeRes module.Resource, hub module.HubDecision) (any, error) {
 	nextSnap, _, changed, err := d.PDP.StillValid(ctx, snap, d.decideReq(def.Op, meta, scopeRes, nodeID))
 	if err != nil {
 		return nil, err
@@ -203,6 +202,26 @@ func (d *Dispatcher) filterOnce(ctx context.Context, caller module.Caller, nodeI
 		}
 	}
 	return def.Items.Keep(res, func(name string) bool { return keep[name] }), nil
+}
+
+// allowStreamItem authorizes one emitted frame of a streaming op against the
+// active PDP snapshot using the op's declared Items metadata.
+func (d *Dispatcher) allowStreamItem(ctx context.Context, caller module.Caller, nodeID string, snap authz.Snapshot, def module.OpDef, item any) (bool, error) {
+	if def.Items == nil || def.Items.ItemName == nil {
+		return true, nil
+	}
+	name := def.Items.ItemName(item)
+	op := itemOpOf(def)
+	itemMeta, err := d.MetaOf(op)
+	if err != nil {
+		return false, err
+	}
+	r, err := d.ItemResource(ctx, caller, nodeID, def, op, name)
+	if err != nil {
+		return false, err
+	}
+	dec := snap.Decide(authz.DecideRequest{Op: op, Meta: itemMeta, Resource: r, NodeID: nodeID, NodeLocal: op.NodeLocal()})
+	return dec.Allow, nil
 }
 
 // ItemResource builds the module.Resource for one named item of a list.

@@ -23,7 +23,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is what the module persists: the drift of the last pass.
@@ -97,12 +96,12 @@ func (m *Module) Name() string { return "reconcile" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
 		{Op: api.OpReconcilePlan, Meta: auth, Effect: module.Read, Resource: m.planScopeResource, Handler: m.plan, Items: m.planItems()},
 		{Op: api.OpReconcileStatus, Meta: auth, Effect: module.Read, Resource: m.statusScopeResource, Handler: m.status, Items: m.statusItems()},
 		{Op: api.OpReconcileApply, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: m.planResource, Handler: m.apply},
-		{Op: api.OpReconcileCorrect, Meta: schema.ActionMeta{Mode: schema.ModeInternal}, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: correctResource, Handler: m.autoCorrect},
+		{Op: api.OpReconcileCorrect, Meta: api.OpMeta{Mode: api.ModeInternal}, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: correctResource, Handler: m.autoCorrect},
 	}
 }
 

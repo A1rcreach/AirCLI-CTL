@@ -1,7 +1,7 @@
 // Package policy owns the access policy: roles, their immutable versions, and
 // all access grants (role, direct, temporary). Every grant or role mutation
-// enforces attenuation in the same database transaction via the sole PDP
-// (control/app/authz.AuthorizeGrantInTx).
+// enforces attenuation in the same database transaction via the injected
+// GrantAuthorizer (backed by the sole PDP in control/app/authz).
 package policy
 
 import (
@@ -12,14 +12,11 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/air-kit/go/authz/expr"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
-	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 // Repo is the policy module's persistence view: full PolicyRepo + EventRepo
@@ -34,12 +31,23 @@ type Repo interface {
 
 // OpMetas provides the orthogonal authorization metadata of every operation.
 type OpMetas interface {
-	OpMetas(ctx context.Context) (map[string]schema.ActionMeta, error)
+	OpMetas(ctx context.Context) (map[string]api.OpMeta, error)
 }
 
 // GrantAuthorizer enforces delegation attenuation inside a write transaction.
 type GrantAuthorizer interface {
-	AuthorizeGrantInTx(ctx context.Context, r authz.Repo, caller module.Caller, rules []spi.Rule, targetWindow expr.Window, metas map[string]schema.ActionMeta) error
+	AuthorizeGrantInTx(ctx context.Context, r Repo, caller module.Caller, rules []dpol.Rule, targetWindow dpol.Window, metas map[string]api.OpMeta) error
+}
+
+// RuleEngine provides canonicalization, validation, digesting, diffing, and
+// built-in templates without coupling this module to any policy engine package.
+type RuleEngine interface {
+	CheckRules(metas map[string]api.OpMeta, rules []dpol.Rule, fields map[string][]string) error
+	CanonicalRules(rules []dpol.Rule) []dpol.Rule
+	RuleDigest(rules []dpol.Rule) string
+	DiffRules(have, want []dpol.Rule) (added, removed []dpol.Rule)
+	MemberTemplate() []dpol.Rule
+	AdminTemplate(metas map[string]api.OpMeta) []dpol.Rule
 }
 
 // Module is the policy use-case module.
@@ -48,14 +56,15 @@ type Module struct {
 	Store    port.UnitOfWork[Repo]
 	Metas    OpMetas
 	Authz    GrantAuthorizer
+	Engine   RuleEngine
 	Fields   func() map[string][]string
 	Notifier Notifier
 	Events   Events
 }
 
 // diffOps is what replacing the rules have with want adds and drops.
-func diffOps(have, want []spi.Rule) (added, dropped []string) {
-	ops := func(rs []spi.Rule) map[string]bool {
+func diffOps(have, want []dpol.Rule) (added, dropped []string) {
+	ops := func(rs []dpol.Rule) map[string]bool {
 		set := map[string]bool{}
 		for _, r := range rs {
 			for _, o := range r.Actions {
@@ -136,8 +145,8 @@ func (m *Module) Name() string { return "policy" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	sys, w, r := module.SystemResource, module.Write, module.Read
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
-	explicit := schema.ActionMeta{Mode: schema.ModeAuthorized, ExplicitOnly: true}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
+	explicit := api.OpMeta{Mode: api.ModeAuthorized, ExplicitOnly: true}
 	return []module.OpDef{
 		{Op: api.OpAccessShow, Meta: auth, Effect: r, Resource: sys, Handler: m.policyShow},
 		{Op: api.OpAccessRoleShow, Meta: auth, Effect: r, Resource: sys, Handler: m.roleShow},
@@ -159,10 +168,30 @@ func roleAPI(r port.Role) api.Role {
 	return api.Role{Name: r.Name, Builtin: r.Builtin, Note: r.Note, Version: r.Current, CreatedBy: r.CreatedBy, CreatedAt: r.CreatedAt}
 }
 
-func rulesAPI(rs []spi.Rule) []api.RoleRule {
+func fieldsToAPI(f dpol.FieldSet) api.FieldSet {
+	if f.All {
+		return api.AllFields()
+	}
+	if len(f.List) == 0 {
+		return api.NoFields()
+	}
+	return api.FieldSet{List: slices.Clone(f.List)}
+}
+
+func fieldsFromAPI(f api.FieldSet) dpol.FieldSet {
+	if f.All {
+		return dpol.AllFields()
+	}
+	if len(f.List) == 0 {
+		return dpol.NoFields()
+	}
+	return dpol.SomeFields(f.List...)
+}
+
+func rulesAPI(rs []dpol.Rule) []api.RoleRule {
 	out := []api.RoleRule{}
 	for _, r := range rs {
-		rr := api.RoleRule{Effect: string(r.Effect), Ops: r.Actions, Fields: module.FieldsAPI(r.Fields)}
+		rr := api.RoleRule{Effect: string(r.Effect), Ops: slices.Clone(r.Actions), Fields: fieldsToAPI(r.Fields)}
 		for _, c := range r.When {
 			rr.When = append(rr.When, condAPI(c))
 		}
@@ -174,6 +203,162 @@ func rulesAPI(rs []spi.Rule) []api.RoleRule {
 func versionAPI(v port.RoleVersion) api.RoleVersion {
 	return api.RoleVersion{Role: v.Role, Version: v.Version, Rules: rulesAPI(v.Rules), Digest: v.Digest, Source: v.Source,
 		TemplateDigest: v.TemplateDigest, CreatedBy: v.CreatedBy, CreatedAt: v.CreatedAt}
+}
+
+func (m *Module) rules(metas map[string]api.OpMeta, in []api.RoleRule) ([]dpol.Rule, error) {
+	if m.Engine == nil {
+		return nil, fault.User(fault.Internal, "err.detail.access.authorization_metadata_unavailable", nil, "rule engine not wired")
+	}
+	rs := make([]dpol.Rule, 0, len(in))
+	for _, r := range in {
+		rs = append(rs, ruleFromAPI(r))
+	}
+	var fields map[string][]string
+	if m.Fields != nil {
+		fields = m.Fields()
+	}
+	if err := m.Engine.CheckRules(metas, rs, fields); err != nil {
+		return nil, err
+	}
+	return m.Engine.CanonicalRules(rs), nil
+}
+
+func exprFromAPI(e api.Expr) dpol.Expr {
+	out := dpol.Expr{Ref: e.Ref}
+	if e.Str != nil {
+		v := *e.Str
+		out.Str = &v
+	}
+	if e.Int != nil {
+		v := *e.Int
+		out.Int = &v
+	}
+	if e.Bool != nil {
+		v := *e.Bool
+		out.Bool = &v
+	}
+	return out
+}
+
+func exprAPI(e dpol.Expr) api.Expr {
+	out := api.Expr{Ref: e.Ref}
+	if e.Str != nil {
+		v := *e.Str
+		out.Str = &v
+	}
+	if e.Int != nil {
+		v := *e.Int
+		out.Int = &v
+	}
+	if e.Bool != nil {
+		v := *e.Bool
+		out.Bool = &v
+	}
+	return out
+}
+
+func cmpFromAPI(c *api.Cmp) *dpol.Cmp {
+	if c == nil {
+		return nil
+	}
+	return &dpol.Cmp{Left: exprFromAPI(c.Left), Right: exprFromAPI(c.Right)}
+}
+
+func cmpAPI(c *dpol.Cmp) *api.Cmp {
+	if c == nil {
+		return nil
+	}
+	return &api.Cmp{Left: exprAPI(c.Left), Right: exprAPI(c.Right)}
+}
+
+func inFromAPI(c *api.InCmp) *dpol.InCmp {
+	if c == nil {
+		return nil
+	}
+	return &dpol.InCmp{Left: exprFromAPI(c.Left), Right: slices.Clone(c.Right)}
+}
+
+func inAPI(c *dpol.InCmp) *api.InCmp {
+	if c == nil {
+		return nil
+	}
+	return &api.InCmp{Left: exprAPI(c.Left), Right: slices.Clone(c.Right)}
+}
+
+func ruleFromAPI(r api.RoleRule) dpol.Rule {
+	out := dpol.Rule{Effect: dpol.Effect(r.Effect), Actions: slices.Clone(r.Ops), Fields: fieldsFromAPI(r.Fields)}
+	for _, c := range r.When {
+		out.When = append(out.When, condFromAPI(c))
+	}
+	return out
+}
+
+func condFromAPI(c api.Cond) dpol.Cond {
+	out := dpol.Cond{
+		Exists:     c.Exists,
+		Eq:         cmpFromAPI(c.Eq),
+		Ne:         cmpFromAPI(c.Ne),
+		Prefix:     cmpFromAPI(c.Prefix),
+		In:         inFromAPI(c.In),
+		Lt:         cmpFromAPI(c.Lt),
+		Gt:         cmpFromAPI(c.Gt),
+		Le:         cmpFromAPI(c.Le),
+		Ge:         cmpFromAPI(c.Ge),
+		Contains:   cmpFromAPI(c.Contains),
+		Intersects: inFromAPI(c.Intersects),
+	}
+	for _, x := range c.All {
+		out.All = append(out.All, condFromAPI(x))
+	}
+	for _, x := range c.Any {
+		out.Any = append(out.Any, condFromAPI(x))
+	}
+	if c.Not != nil {
+		n := condFromAPI(*c.Not)
+		out.Not = &n
+	}
+	return out
+}
+
+func condAPI(c dpol.Cond) api.Cond {
+	out := api.Cond{
+		Exists:     c.Exists,
+		Eq:         cmpAPI(c.Eq),
+		Ne:         cmpAPI(c.Ne),
+		Prefix:     cmpAPI(c.Prefix),
+		In:         inAPI(c.In),
+		Lt:         cmpAPI(c.Lt),
+		Gt:         cmpAPI(c.Gt),
+		Le:         cmpAPI(c.Le),
+		Ge:         cmpAPI(c.Ge),
+		Contains:   cmpAPI(c.Contains),
+		Intersects: inAPI(c.Intersects),
+	}
+	for _, x := range c.All {
+		out.All = append(out.All, condAPI(x))
+	}
+	for _, x := range c.Any {
+		out.Any = append(out.Any, condAPI(x))
+	}
+	if c.Not != nil {
+		n := condAPI(*c.Not)
+		out.Not = &n
+	}
+	return out
+}
+
+func (m *Module) authorizeTx(c *module.Call, tx Repo, rules []dpol.Rule, w dpol.Window, metas map[string]api.OpMeta) error {
+	if m.Authz == nil {
+		return fault.User(fault.Internal, "err.detail.access.grant_authorizer_not_wired", nil, "grant authorizer not wired")
+	}
+	return m.Authz.AuthorizeGrantInTx(c.Ctx, tx, c.Caller, rules, w, metas)
+}
+
+func (m *Module) opMetas(ctx context.Context) (map[string]api.OpMeta, error) {
+	if m.Metas == nil {
+		return nil, fault.User(fault.Internal, "err.detail.access.authorization_metadata_unavailable", nil, "authorization metadata unavailable")
+	}
+	return m.Metas.OpMetas(ctx)
 }
 
 func (m *Module) policyShow(c *module.Call) (any, error) {
@@ -227,161 +412,6 @@ func (m *Module) roleHistory(c *module.Call) (any, error) {
 	return res, err
 }
 
-// rules validates and canonicalizes rules written by a caller using the
-// caller-prefetched authorization metadata snapshot.
-func (m *Module) rules(metas map[string]schema.ActionMeta, in []api.RoleRule) ([]spi.Rule, error) {
-	rs := make([]spi.Rule, 0, len(in))
-	for _, r := range in {
-		rs = append(rs, ruleFromAPI(r))
-	}
-	var fields map[string][]string
-	if m.Fields != nil {
-		fields = m.Fields()
-	}
-	if err := authz.CheckRules(metas, rs, fields); err != nil {
-		return nil, err
-	}
-	return spi.CanonicalRules(rs), nil
-}
-
-func exprFromAPI(e api.Expr) expr.Expr {
-	out := expr.Expr{Ref: e.Ref}
-	if e.Str != nil {
-		v := *e.Str
-		out.Str = &v
-	}
-	if e.Int != nil {
-		v := *e.Int
-		out.Int = &v
-	}
-	if e.Bool != nil {
-		v := *e.Bool
-		out.Bool = &v
-	}
-	return out
-}
-
-func exprAPI(e expr.Expr) api.Expr {
-	out := api.Expr{Ref: e.Ref}
-	if e.Str != nil {
-		v := *e.Str
-		out.Str = &v
-	}
-	if e.Int != nil {
-		v := *e.Int
-		out.Int = &v
-	}
-	if e.Bool != nil {
-		v := *e.Bool
-		out.Bool = &v
-	}
-	return out
-}
-
-func cmpFromAPI(c *api.Cmp) *expr.Cmp {
-	if c == nil {
-		return nil
-	}
-	return &expr.Cmp{Left: exprFromAPI(c.Left), Right: exprFromAPI(c.Right)}
-}
-
-func cmpAPI(c *expr.Cmp) *api.Cmp {
-	if c == nil {
-		return nil
-	}
-	return &api.Cmp{Left: exprAPI(c.Left), Right: exprAPI(c.Right)}
-}
-
-func inFromAPI(c *api.InCmp) *expr.InCmp {
-	if c == nil {
-		return nil
-	}
-	return &expr.InCmp{Left: exprFromAPI(c.Left), Right: slices.Clone(c.Right)}
-}
-
-func inAPI(c *expr.InCmp) *api.InCmp {
-	if c == nil {
-		return nil
-	}
-	return &api.InCmp{Left: exprAPI(c.Left), Right: slices.Clone(c.Right)}
-}
-
-func ruleFromAPI(r api.RoleRule) spi.Rule {
-	out := spi.Rule{Effect: spi.Effect(r.Effect), Actions: slices.Clone(r.Ops), Fields: module.FieldsSchema(r.Fields)}
-	for _, c := range r.When {
-		out.When = append(out.When, condFromAPI(c))
-	}
-	return out
-}
-
-func condFromAPI(c api.Cond) expr.Cond {
-	out := expr.Cond{
-		Exists:     c.Exists,
-		Eq:         cmpFromAPI(c.Eq),
-		Ne:         cmpFromAPI(c.Ne),
-		Prefix:     cmpFromAPI(c.Prefix),
-		In:         inFromAPI(c.In),
-		Lt:         cmpFromAPI(c.Lt),
-		Gt:         cmpFromAPI(c.Gt),
-		Le:         cmpFromAPI(c.Le),
-		Ge:         cmpFromAPI(c.Ge),
-		Contains:   cmpFromAPI(c.Contains),
-		Intersects: inFromAPI(c.Intersects),
-	}
-	for _, x := range c.All {
-		out.All = append(out.All, condFromAPI(x))
-	}
-	for _, x := range c.Any {
-		out.Any = append(out.Any, condFromAPI(x))
-	}
-	if c.Not != nil {
-		n := condFromAPI(*c.Not)
-		out.Not = &n
-	}
-	return out
-}
-
-func condAPI(c expr.Cond) api.Cond {
-	out := api.Cond{
-		Exists:     c.Exists,
-		Eq:         cmpAPI(c.Eq),
-		Ne:         cmpAPI(c.Ne),
-		Prefix:     cmpAPI(c.Prefix),
-		In:         inAPI(c.In),
-		Lt:         cmpAPI(c.Lt),
-		Gt:         cmpAPI(c.Gt),
-		Le:         cmpAPI(c.Le),
-		Ge:         cmpAPI(c.Ge),
-		Contains:   cmpAPI(c.Contains),
-		Intersects: inAPI(c.Intersects),
-	}
-	for _, x := range c.All {
-		out.All = append(out.All, condAPI(x))
-	}
-	for _, x := range c.Any {
-		out.Any = append(out.Any, condAPI(x))
-	}
-	if c.Not != nil {
-		n := condAPI(*c.Not)
-		out.Not = &n
-	}
-	return out
-}
-
-func (m *Module) authorizeTx(c *module.Call, tx Repo, rules []spi.Rule, w expr.Window, metas map[string]schema.ActionMeta) error {
-	if m.Authz == nil {
-		return fault.User(fault.Internal, "err.detail.access.grant_authorizer_not_wired", nil, "grant authorizer not wired")
-	}
-	return m.Authz.AuthorizeGrantInTx(c.Ctx, tx, c.Caller, rules, w, metas)
-}
-
-func (m *Module) opMetas(ctx context.Context) (map[string]schema.ActionMeta, error) {
-	if m.Metas == nil {
-		return nil, fault.User(fault.Internal, "err.detail.access.authorization_metadata_unavailable", nil, "authorization metadata unavailable")
-	}
-	return m.Metas.OpMetas(ctx)
-}
-
 func (m *Module) roleCreate(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccessRoleParams)
 	if err := identity.ValidName(p.Name, "role"); err != nil {
@@ -402,9 +432,9 @@ func (m *Module) roleCreate(c *module.Call) (any, error) {
 		return nil, err
 	}
 	now := m.Env.Now().Unix()
-	v := port.RoleVersion{Role: p.Name, Version: 1, Rules: rules, Digest: authz.RuleDigest(rules), Source: port.SourceEdit, CreatedBy: c.Caller.User, CreatedAt: now}
+	v := port.RoleVersion{Role: p.Name, Version: 1, Rules: rules, Digest: m.Engine.RuleDigest(rules), Source: port.SourceEdit, CreatedBy: c.Caller.User, CreatedAt: now}
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
-		if err := m.authorizeTx(c, tx, rules, expr.Window{}, metas); err != nil {
+		if err := m.authorizeTx(c, tx, rules, dpol.Window{}, metas); err != nil {
 			return err
 		}
 		if err := tx.CreateRole(port.Role{Name: p.Name, Note: p.Note, CreatedBy: c.Caller.User, CreatedAt: now}, v); err != nil {
@@ -421,14 +451,17 @@ func (m *Module) roleCreate(c *module.Call) (any, error) {
 
 // Change is the API form of what replacing have with want does for
 // accounts holders.
-func (m *Module) Change(have, want []spi.Rule, accounts int64) api.RoleChange {
-	added, removed := spi.Diff(have, want)
+func (m *Module) Change(have, want []dpol.Rule, accounts int64) api.RoleChange {
+	if m.Engine == nil {
+		return api.RoleChange{Added: []api.RoleRule{}, Removed: []api.RoleRule{}, Accounts: accounts}
+	}
+	added, removed := m.Engine.DiffRules(have, want)
 	return api.RoleChange{Added: rulesAPI(added), Removed: rulesAPI(removed), Accounts: accounts}
 }
 
-// publish appends the next version of a role in one transaction, enforcing
-// version CAS and in-transaction delegation attenuation atomically.
-func (m *Module) publishWithMetas(c *module.Call, name string, expect int64, dry bool, metas map[string]schema.ActionMeta, next func(tx Repo) (port.RoleVersion, error)) (any, error) {
+// publishWithMetas appends the next version of a role in one transaction,
+// enforcing version CAS and in-transaction delegation attenuation atomically.
+func (m *Module) publishWithMetas(c *module.Call, name string, expect int64, dry bool, metas map[string]api.OpMeta, next func(tx Repo) (port.RoleVersion, error)) (any, error) {
 	if name == port.RoleAdmin {
 		return nil, fault.User(fault.Invalid, "err.detail.access.admin_locked_rules_change", nil, "admin is locked: it has no rules to change")
 	}
@@ -459,7 +492,7 @@ func (m *Module) publishWithMetas(c *module.Call, name string, expect int64, dry
 		if v, err = next(tx); err != nil {
 			return err
 		}
-		if err := m.authorizeTx(c, tx, v.Rules, expr.Window{}, metas); err != nil {
+		if err := m.authorizeTx(c, tx, v.Rules, dpol.Window{}, metas); err != nil {
 			return err
 		}
 		cur, err := tx.Version(name, r.Current)
@@ -481,9 +514,9 @@ func (m *Module) publishWithMetas(c *module.Call, name string, expect int64, dry
 			v.Version = r.Current + 1
 			return nil
 		}
-		v.Role, v.Version, v.Digest, v.CreatedBy, v.CreatedAt = name, r.Current+1, authz.RuleDigest(v.Rules), c.Caller.User, m.Env.Now().Unix()
+		v.Role, v.Version, v.Digest, v.CreatedBy, v.CreatedAt = name, r.Current+1, m.Engine.RuleDigest(v.Rules), c.Caller.User, m.Env.Now().Unix()
 		if name == port.RoleMember {
-			v.TemplateDigest = authz.RuleDigest(authz.MemberTemplate())
+			v.TemplateDigest = m.Engine.RuleDigest(m.Engine.MemberTemplate())
 		}
 		if err := tx.AddVersion(v); err != nil {
 			return err
@@ -494,7 +527,7 @@ func (m *Module) publishWithMetas(c *module.Call, name string, expect int64, dry
 		return nil, err
 	}
 	if dry {
-		return api.AccessRoleVersionResult{Role: name, Version: v.Version, Digest: authz.RuleDigest(v.Rules), DryRun: true, Change: change}, nil
+		return api.AccessRoleVersionResult{Role: name, Version: v.Version, Digest: m.Engine.RuleDigest(v.Rules), DryRun: true, Change: change}, nil
 	}
 	module.Crashpoint("ctl.policy:after")
 	return api.AccessRoleVersionResult{Role: name, Version: v.Version, Digest: v.Digest, Change: change}, nil
@@ -525,6 +558,7 @@ func (m *Module) roleReset(c *module.Call) (any, error) {
 		return nil, fault.User(fault.Invalid, "err.detail.access.built_role_member_managed_template", nil, "only the built-in role member has a managed template")
 	}
 	var adopted bool
+	tpl := m.Engine.MemberTemplate()
 	res, err := m.publish(c, p.Name, p.ExpectVersion, p.DryRun, func(tx Repo) (port.RoleVersion, error) {
 		if !p.DryRun {
 			var err error
@@ -532,10 +566,10 @@ func (m *Module) roleReset(c *module.Call) (any, error) {
 				return port.RoleVersion{}, err
 			}
 		}
-		return port.RoleVersion{Rules: authz.MemberTemplate(), Source: port.SourceReset}, nil
+		return port.RoleVersion{Rules: tpl, Source: port.SourceReset}, nil
 	})
 	if err == nil && adopted {
-		m.decided(c.Ctx, authz.RuleDigest(authz.MemberTemplate()))
+		m.decided(c.Ctx, m.Engine.RuleDigest(tpl))
 	}
 	return res, err
 }
@@ -554,8 +588,6 @@ func (m *Module) roleRollback(c *module.Call) (any, error) {
 	})
 }
 
-// roleDelete deletes a custom role and its versions; a role still
-// assigned to an account is refused (revoke its grants first).
 func (m *Module) roleDelete(c *module.Call) (any, error) {
 	p := c.Params.(*api.NameParams)
 	if port.BuiltinRole(p.Name) {
@@ -586,6 +618,24 @@ func grantAPI(g port.AccessGrant) api.AccessGrant {
 		NotBefore: g.NotBefore, NotAfter: g.NotAfter, CreatedBy: g.CreatedBy, CreatedAt: g.CreatedAt}
 }
 
+func (m *Module) grantRules(tx Repo, g port.AccessGrant, metas map[string]api.OpMeta) ([]dpol.Rule, error) {
+	if g.Source != port.GrantRole {
+		return g.Rules, nil
+	}
+	if g.Role == port.RoleAdmin {
+		return m.Engine.AdminTemplate(metas), nil
+	}
+	role, err := tx.Role(g.Role)
+	if err != nil {
+		return nil, err
+	}
+	v, err := tx.Version(g.Role, role.Current)
+	if err != nil {
+		return nil, err
+	}
+	return v.Rules, nil
+}
+
 func (m *Module) grantCreate(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccessGrantCreateParams)
 	switch p.Source {
@@ -603,7 +653,7 @@ func (m *Module) grantCreate(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	var rules []spi.Rule
+	var rules []dpol.Rule
 	if p.Source == port.GrantRole {
 		if p.Role == "" {
 			return nil, fault.User(fault.Invalid, "err.detail.access.role_is_required_for_a_role_grant", nil, "role is required for a role grant")
@@ -621,7 +671,7 @@ func (m *Module) grantCreate(c *module.Call) (any, error) {
 		}
 	}
 
-	window := expr.Window{NotBefore: p.NotBefore, NotAfter: p.NotAfter}
+	window := dpol.Window{NotBefore: p.NotBefore, NotAfter: p.NotAfter}
 	g := port.AccessGrant{
 		ID:        m.Env.IDs.New(),
 		Account:   p.Account,
@@ -644,21 +694,9 @@ func (m *Module) grantCreate(c *module.Call) (any, error) {
 			}
 			return err
 		}
-		targetRules := rules
-		if p.Source == port.GrantRole {
-			if p.Role == port.RoleAdmin {
-				targetRules = authz.AdminTemplate(metas)
-			} else {
-				role, err := tx.Role(p.Role)
-				if err != nil {
-					return err
-				}
-				v, err := tx.Version(p.Role, role.Current)
-				if err != nil {
-					return err
-				}
-				targetRules = v.Rules
-			}
+		targetRules, err := m.grantRules(tx, g, metas)
+		if err != nil {
+			return err
 		}
 		if err := m.authorizeTx(c, tx, targetRules, window, metas); err != nil {
 			return err
@@ -682,32 +720,57 @@ func (m *Module) grantCreate(c *module.Call) (any, error) {
 
 func (m *Module) grantList(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccessGrantListParams)
-	metas, err := m.Metas.OpMetas(c.Ctx)
+	metas, err := m.opMetas(c.Ctx)
 	if err != nil {
 		return nil, err
 	}
 	res := api.AccessGrantListResult{Grants: []api.AccessGrant{}}
 	err = m.Store.Read(c.Ctx, func(tx Repo) error {
 		gs, err := tx.ListGrants(p.Account)
+		if err != nil {
+			return err
+		}
+		var roleNames []string
+		for _, g := range gs {
+			if g.Source == port.GrantRole && g.Role != "" && g.Role != port.RoleAdmin && !slices.Contains(roleNames, g.Role) {
+				roleNames = append(roleNames, g.Role)
+			}
+		}
+		versions := map[string][]dpol.Rule{}
+		if len(roleNames) > 0 {
+			vs, err := tx.Current(roleNames)
+			if err != nil {
+				return err
+			}
+			for _, v := range vs {
+				versions[v.Role] = v.Rules
+			}
+		}
+		var adminRules []dpol.Rule
 		for _, g := range gs {
 			if g.Source == port.GrantRole {
 				if g.Role == port.RoleAdmin {
-					g.Rules = authz.AdminTemplate(metas)
-				} else if vs, err := tx.Current([]string{g.Role}); err != nil {
-					return err
-				} else if len(vs) == 1 {
-					g.Rules = vs[0].Rules
+					if adminRules == nil && m.Engine != nil {
+						adminRules = m.Engine.AdminTemplate(metas)
+					}
+					g.Rules = adminRules
+				} else if rs, ok := versions[g.Role]; ok {
+					g.Rules = rs
 				}
 			}
 			res.Grants = append(res.Grants, grantAPI(g))
 		}
-		return err
+		return nil
 	})
 	return res, err
 }
 
 func (m *Module) grantRevoke(c *module.Call) (any, error) {
 	p := c.Params.(*api.AccessGrantRevokeParams)
+	metas, err := m.opMetas(c.Ctx)
+	if err != nil {
+		return nil, err
+	}
 	var g port.AccessGrant
 	run := m.Store.Write
 	if p.DryRun {
@@ -716,6 +779,13 @@ func (m *Module) grantRevoke(c *module.Call) (any, error) {
 	if err := run(c.Ctx, func(tx Repo) error {
 		var err error
 		if g, err = tx.AccessGrant(p.ID); err != nil {
+			return err
+		}
+		targetRules, err := m.grantRules(tx, g, metas)
+		if err != nil && fault.KindOf(err) != fault.NotFound {
+			return err
+		}
+		if err := m.authorizeTx(c, tx, targetRules, g.Window(), metas); err != nil {
 			return err
 		}
 		if p.DryRun {

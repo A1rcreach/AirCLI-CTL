@@ -27,7 +27,6 @@ import (
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 type Repo = port.MonitorRepo
@@ -68,7 +67,7 @@ func New(m *Module) *Module {
 func (m *Module) Name() string { return "monitor" }
 
 func (m *Module) Ops() []module.OpDef {
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
 		{Op: api.OpServiceMonitorFindings, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.findings},
 		{Op: api.OpServiceMonitorQuery, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.query},

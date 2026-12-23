@@ -12,7 +12,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 const apiTokenPrefix = "actl_"
@@ -37,8 +36,8 @@ func (m *Module) tokenOps() []module.OpDef {
 		}
 		return module.OwnedResource(module.Session, id, tok.Account), err
 	}
-	self := schema.ActionMeta{Mode: schema.ModeSelf}
-	ownMeta := schema.ActionMeta{Mode: schema.ModeAuthorized, AllowedRelations: []string{"owner"}}
+	self := api.OpMeta{Mode: api.ModeSelf}
+	ownMeta := api.OpMeta{Mode: api.ModeAuthorized, OwnerRelation: true}
 	return []module.OpDef{
 		{Op: api.OpIdentityTokenCreate, Meta: self, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.tokenCreate},
 		{Op: api.OpIdentityTokenList, Meta: ownMeta, Effect: module.Read, Resource: owner, Handler: m.tokenList},

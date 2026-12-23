@@ -10,7 +10,6 @@ import (
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // accountOps is the administration of the account directory. Role grants belong
@@ -28,7 +27,7 @@ func (m *Module) accountOps() []module.OpDef {
 		}
 		return module.OwnedResource(module.Account, n, n), nil
 	}
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	local, standard, critical := module.Write, api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
 		{Op: api.OpIdentityAccountList, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Handler: m.accountList, Items: accountItems()},

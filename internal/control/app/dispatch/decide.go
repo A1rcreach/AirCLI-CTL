@@ -8,16 +8,15 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
-// Decision is the outcome of Decide: the authorization, the class and
+// Decision is the outcome of Decide: the authorization, the metadata and
 // resource it was made on, any precomputed Hub follow-up verdicts, and
 // the snapshot still() and list filtering reuse.
 type Decision struct {
 	Snap     authz.Snapshot
 	Decision module.Decision
-	Meta     schema.ActionMeta
+	Meta     api.OpMeta
 	Resource module.Resource
 	Hub      module.HubDecision
 	Trace    []api.Text
@@ -26,22 +25,21 @@ type Decision struct {
 
 // MetaOf returns the authorization metadata of op: the control-plane
 // operation table for Control() ops, api.Spec.Meta for daemon ops.
-func (d *Dispatcher) MetaOf(op api.Op) (schema.ActionMeta, error) {
+func (d *Dispatcher) MetaOf(op api.Op) (api.OpMeta, error) {
 	if def, ok := d.Ops[op]; ok {
 		return def.Meta, nil
 	}
 	spec, ok := api.Ops[op]
 	if !ok {
-		return schema.ActionMeta{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(op)), fmt.Sprintf("unknown operation %s", op))
+		return api.OpMeta{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(op)), fmt.Sprintf("unknown operation %s", op))
 	}
 	if spec.Meta.Mode == "" {
-		return schema.ActionMeta{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("operation %s has no authorization metadata in the contract", op))
+		return api.OpMeta{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("operation %s has no authorization metadata in the contract", op))
 	}
-	meta, ok := module.OpMetaOf(op, spec.Meta)
-	if !ok {
-		return schema.ActionMeta{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("operation %s has invalid authorization metadata %q in the contract", op, spec.Meta.Mode))
+	if !api.ValidMode(spec.Meta.Mode) {
+		return api.OpMeta{}, api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), fmt.Sprintf("operation %s has invalid authorization metadata %q in the contract", op, spec.Meta.Mode))
 	}
-	return meta, nil
+	return spec.Meta, nil
 }
 
 func describedOf(op api.Op, res module.Resource) api.NodeDescribed {
@@ -90,10 +88,10 @@ func resourceOfDescribed(out api.NodeDescribed) module.Resource {
 // LoadLocal loads the facts of op in this process: control-plane ops
 // through def.Resource, daemon ops through the local Daemon.Describe,
 // then service facts from this node's records.
-func (d *Dispatcher) LoadLocal(ctx context.Context, caller module.Caller, op api.Op, params any, raw json.RawMessage) (schema.ActionMeta, module.Resource, error) {
+func (d *Dispatcher) LoadLocal(ctx context.Context, caller module.Caller, op api.Op, params any, raw json.RawMessage) (api.OpMeta, module.Resource, error) {
 	meta, err := d.MetaOf(op)
 	if err != nil {
-		return schema.ActionMeta{}, module.Resource{}, err
+		return api.OpMeta{}, module.Resource{}, err
 	}
 	if def, ok := d.Ops[op]; ok {
 		res, err := def.Resource(ctx, caller, params)
@@ -106,7 +104,7 @@ func (d *Dispatcher) LoadLocal(ctx context.Context, caller module.Caller, op api
 	if err != nil {
 		return meta, res, err
 	}
-	// Authorization class comes exclusively from the contract table.
+	// Authorization mode comes exclusively from the contract table.
 	if res.Type != module.Service || res.ID == "" || d.Services == nil {
 		return meta, res, nil
 	}
@@ -114,7 +112,7 @@ func (d *Dispatcher) LoadLocal(ctx context.Context, caller module.Caller, op api
 	if err != nil {
 		return meta, res, err
 	}
-	res.Revision, res.State, res.States = facts.Revision, facts.State, facts.States
+	res.Revision, res.States = facts.Revision, facts.States
 	if res.ID != "" && len(res.StateAttrs()) == 0 {
 		return meta, res, api.ErrorText(api.CodeDenied, api.Detail("err.detail.ctl.service_s_no_facts_to_authorize_against", "value", fmt.Sprint(res.ID)), fmt.Sprintf("service %s: no facts to authorize against", res.ID))
 	}
@@ -131,10 +129,10 @@ func (d *Dispatcher) describeRemote(ctx context.Context, nodeID string, op api.O
 	return d.Node.Describe(ctx, nodeID, api.NodeDescribeParams{Op: op, Params: raw})
 }
 
-func (d *Dispatcher) factsOfDescribed(op api.Op, out api.NodeDescribed) (schema.ActionMeta, module.Resource, error) {
+func (d *Dispatcher) factsOfDescribed(op api.Op, out api.NodeDescribed) (api.OpMeta, module.Resource, error) {
 	meta, err := d.MetaOf(op)
 	if err != nil {
-		return schema.ActionMeta{}, module.Resource{}, err
+		return api.OpMeta{}, module.Resource{}, err
 	}
 	res := resourceOfDescribed(out)
 	if res.ID != "" && res.Type == module.Service && len(res.StateAttrs()) == 0 {
@@ -147,7 +145,7 @@ func (d *Dispatcher) factsOfDescribed(op api.Op, out api.NodeDescribed) (schema.
 // ops ignore the remote-execution meaning of nodeID. A NodeLocal remote
 // target is described over StreamDescribe; otherwise facts load in this
 // process.
-func (d *Dispatcher) loadFacts(ctx context.Context, caller module.Caller, nodeID, opName string, params any, raw json.RawMessage) (schema.ActionMeta, module.Resource, string, error) {
+func (d *Dispatcher) loadFacts(ctx context.Context, caller module.Caller, nodeID, opName string, params any, raw json.RawMessage) (api.OpMeta, module.Resource, string, error) {
 	op := api.Op(opName)
 	execNode := nodeID
 	if !op.NodeLocal() {
@@ -156,7 +154,7 @@ func (d *Dispatcher) loadFacts(ctx context.Context, caller module.Caller, nodeID
 	if d.isRemoteNode(op, execNode) {
 		out, err := d.describeRemote(ctx, execNode, op, raw)
 		if err != nil {
-			return schema.ActionMeta{}, module.Resource{}, execNode, err
+			return api.OpMeta{}, module.Resource{}, execNode, err
 		}
 		meta, res, err := d.factsOfDescribed(op, out)
 		return meta, res, execNode, err
@@ -164,12 +162,12 @@ func (d *Dispatcher) loadFacts(ctx context.Context, caller module.Caller, nodeID
 	if params == nil {
 		spec, ok := api.Ops[op]
 		if !ok {
-			return schema.ActionMeta{}, module.Resource{}, execNode, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(op)), fmt.Sprintf("unknown operation %s", op))
+			return api.OpMeta{}, module.Resource{}, execNode, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_op", "op", fmt.Sprint(op)), fmt.Sprintf("unknown operation %s", op))
 		}
 		params = spec.New()
 		if len(raw) > 0 {
 			if err := api.DecodeStrict(raw, params); err != nil {
-				return schema.ActionMeta{}, module.Resource{}, execNode, err
+				return api.OpMeta{}, module.Resource{}, execNode, err
 			}
 		}
 	}
@@ -256,7 +254,7 @@ func (d *Dispatcher) decideBareWith(ctx context.Context, caller module.Caller, n
 	return Decision{Snap: snap, Decision: dec, Meta: meta, Resource: res, Trace: trace, NodeID: execNode}, nil
 }
 
-func (d *Dispatcher) authorize(ctx context.Context, caller module.Caller, op api.Op, meta schema.ActionMeta, res module.Resource, nodeID string, withTrace bool) (authz.Snapshot, module.Decision, []api.Text) {
+func (d *Dispatcher) authorize(ctx context.Context, caller module.Caller, op api.Op, meta api.OpMeta, res module.Resource, nodeID string, withTrace bool) (authz.Snapshot, module.Decision, []api.Text) {
 	snap := d.PDP.Snapshot(ctx, caller)
 	req := d.decideReq(op, meta, res, nodeID)
 	if withTrace {
@@ -266,16 +264,177 @@ func (d *Dispatcher) authorize(ctx context.Context, caller module.Caller, op api
 	return snap, snap.Decide(req), nil
 }
 
-// DecideAsk is Decide/Explain for access queries: decision, resource and optional trace.
-func (d *Dispatcher) DecideAsk(ctx context.Context, caller module.Caller, nodeID, opName string, params any, raw json.RawMessage, explain bool) (module.Decision, module.Resource, []api.Text, error) {
-	got, err := d.decideWith(ctx, caller, nodeID, opName, params, raw, explain)
-	return got.Decision, got.Resource, got.Trace, err
+func (d *Dispatcher) decideBareOnSnap(ctx context.Context, snap authz.Snapshot, caller module.Caller, nodeID string, op api.Op, withTrace bool) (Decision, error) {
+	execNode := nodeID
+	if !op.NodeLocal() {
+		execNode = ""
+	}
+	meta, err := d.MetaOf(op)
+	if err != nil {
+		return Decision{}, err
+	}
+	spec := api.Ops[op]
+	res := module.KindResource(string(spec.Resource.Of()))
+	if def, ok := d.Ops[op]; ok && meta.AllowsRelation("owner") && !d.isRemoteNode(op, execNode) {
+		res, err = def.Resource(ctx, caller, spec.New())
+		if err != nil {
+			return Decision{}, err
+		}
+	}
+	req := d.decideReq(op, meta, res, execNode)
+	if withTrace {
+		dec, trace := snap.Explain(req)
+		return Decision{Snap: snap, Decision: dec, Meta: meta, Resource: res, Trace: trace, NodeID: execNode}, nil
+	}
+	return Decision{Snap: snap, Decision: snap.Decide(req), Meta: meta, Resource: res, NodeID: execNode}, nil
 }
 
-// DecideBareAsk is DecideBare/ExplainBare for access.capabilities and bare access.check / access.explain.
-func (d *Dispatcher) DecideBareAsk(ctx context.Context, caller module.Caller, nodeID string, op api.Op, explain bool) (module.Decision, module.Resource, []api.Text, error) {
-	got, err := d.decideBareWith(ctx, caller, nodeID, op, explain)
-	return got.Decision, got.Resource, got.Trace, err
+func (d *Dispatcher) verdictOf(op api.Op, dec module.Decision) api.Verdict {
+	tier, write := d.rule(op)
+	v := api.Verdict{Allow: dec.Allow, Effect: api.EffectRead, Confirm: tier.Tier()}
+	switch {
+	case write:
+		v.Effect = api.EffectWrite
+	case func() bool { def, ok := d.Ops[op]; return ok && def.Effect == module.SelfService }():
+		v.Effect = api.EffectSelfService
+	}
+	if !dec.Allow {
+		v.ReasonCode = dec.ReasonCode
+	}
+	return v
+}
+
+// Capabilities evaluates every registered op against a SINGLE PDP Snapshot
+// transaction, guaranteeing a consistent authz_revision and zero N+1 DB reads.
+func (d *Dispatcher) Capabilities(ctx context.Context, caller module.Caller, nodeID string) (api.CapabilitiesResult, error) {
+	snap := d.PDP.Snapshot(ctx, caller)
+	out := api.CapabilitiesResult{
+		AuthzRevision:  snap.Revision(),
+		AuthzExpiresAt: snap.NextTransitionAt(),
+		Caller:         api.CapabilityCaller{Account: caller.User, Roles: snap.Roles()},
+		WebReadOnly:    d.WebReadOnly,
+		Ops:            make(map[string]api.Verdict, len(api.Ops)),
+	}
+	for op := range api.Ops {
+		got, err := d.decideBareOnSnap(ctx, snap, caller, nodeID, op, false)
+		if err != nil {
+			return api.CapabilitiesResult{}, err
+		}
+		out.Ops[string(op)] = d.verdictOf(op, got.Decision)
+	}
+	return out, nil
+}
+
+// CheckBatch evaluates all items against a SINGLE PDP Snapshot transaction.
+func (d *Dispatcher) CheckBatch(ctx context.Context, caller module.Caller, items []api.AccessCheckItem) (api.AccessCheckResult, error) {
+	snap := d.PDP.Snapshot(ctx, caller)
+	out := api.AccessCheckResult{
+		AuthzRevision: snap.Revision(),
+		Results:       make([]api.Verdict, 0, len(items)),
+	}
+	for i, it := range items {
+		op := api.Op(it.Op)
+		if _, ok := api.Ops[op]; !ok {
+			return api.AccessCheckResult{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.ctl.item_d_s_v", "n", fmt.Sprint(i), "op", fmt.Sprint(it.Op), "other", "unknown operation"), fmt.Sprintf("item %d (%s): unknown operation", i, it.Op))
+		}
+		node := it.NodeID
+		if !op.NodeLocal() {
+			node = ""
+		}
+		var (
+			got Decision
+			err error
+		)
+		if it.Resource == "" && len(it.Params) == 0 {
+			got, err = d.decideBareOnSnap(ctx, snap, caller, node, op, false)
+		} else {
+			params, body, perr := askedParams(op, it.Resource, it.Params)
+			if perr != nil {
+				return api.AccessCheckResult{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.ctl.item_d_s_v", "n", fmt.Sprint(i), "op", fmt.Sprint(it.Op), "other", fmt.Sprint(perr)), fmt.Sprintf("item %d (%s): %v", i, it.Op, perr))
+			}
+			meta, res, execNode, lerr := d.loadFacts(ctx, caller, node, string(op), params, body)
+			if lerr != nil {
+				err = lerr
+			} else {
+				dec := snap.Decide(d.decideReq(op, meta, res, execNode))
+				var hub module.HubDecision
+				if dec.Allow {
+					hub, err = d.followUp(snap, op, params, res, execNode)
+				}
+				got = Decision{Snap: snap, Decision: dec, Meta: meta, Resource: res, Hub: hub, NodeID: execNode}
+			}
+		}
+		if err != nil {
+			if module.Code(err) == api.CodeInvalid {
+				return api.AccessCheckResult{}, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.ctl.item_d_s_v", "n", fmt.Sprint(i), "op", fmt.Sprint(it.Op), "other", fmt.Sprint(err)), fmt.Sprintf("item %d (%s): %v", i, it.Op, err))
+			}
+			return api.AccessCheckResult{}, err
+		}
+		out.Results = append(out.Results, d.verdictOf(op, got.Decision))
+	}
+	return out, nil
+}
+
+// ExplainAsk evaluates one access.explain query with full structured trace.
+func (d *Dispatcher) ExplainAsk(ctx context.Context, caller module.Caller, nodeID string, op api.Op, resource string, raw json.RawMessage) (api.AccessDecision, []api.Text, error) {
+	if _, ok := api.Ops[op]; !ok {
+		return api.AccessDecision{}, nil, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_operation", "operation", fmt.Sprint(op)), fmt.Sprintf("unknown operation %q", op))
+	}
+	node := nodeID
+	if !op.NodeLocal() {
+		node = ""
+	}
+	var (
+		got Decision
+		err error
+	)
+	if resource == "" && len(raw) == 0 {
+		got, err = d.decideBareWith(ctx, caller, node, op, true)
+	} else {
+		params, body, perr := askedParams(op, resource, raw)
+		if perr != nil {
+			return api.AccessDecision{}, nil, perr
+		}
+		got, err = d.decideWith(ctx, caller, node, string(op), params, body, true)
+	}
+	if err != nil {
+		return api.AccessDecision{}, nil, err
+	}
+	return api.AccessDecision{
+		Allow:         got.Decision.Allow,
+		Rule:          got.Decision.Rule,
+		Detail:        got.Decision.Detail,
+		ReasonCode:    got.Decision.ReasonCode,
+		Roles:         got.Decision.Roles,
+		AuthzRevision: got.Decision.Revision,
+		Fields:        got.Decision.Fields,
+	}, got.Trace, nil
+}
+
+func askedParams(op api.Op, resource string, raw json.RawMessage) (any, json.RawMessage, error) {
+	spec, ok := api.Ops[op]
+	if !ok {
+		return nil, nil, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.host.unknown_operation", "operation", fmt.Sprint(op)), fmt.Sprintf("unknown operation %q", op))
+	}
+	if len(raw) > 0 {
+		params := spec.New()
+		if err := api.DecodeStrict(raw, params); err != nil {
+			return nil, nil, err
+		}
+		return params, raw, nil
+	}
+	if resource == "" {
+		return spec.New(), json.RawMessage("{}"), nil
+	}
+	if spec.Resource.Field == "" {
+		return nil, nil, api.ErrorText(api.CodeInvalid, api.Detail("err.detail.ctl.s_takes_no_resource", "value", fmt.Sprint(op)), fmt.Sprintf("%s takes no resource", op))
+	}
+	params, err := spec.Params(op, resource)
+	if err != nil {
+		return nil, nil, err
+	}
+	body, _ := json.Marshal(params)
+	return params, body, nil
 }
 
 // Reload stamps the describe-time revision onto a freshly loaded local resource.

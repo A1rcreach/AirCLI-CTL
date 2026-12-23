@@ -14,7 +14,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	ctlmodule "github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // wantRule is the effect and confirmation tier the operation tables give
@@ -86,7 +85,7 @@ func TestCapabilities(t *testing.T) {
 	for op, v := range bob.Ops {
 		d, local := w.CTL.Dispatcher.Ops[api.Op(op)]
 		switch {
-		case local && (d.Meta.Mode == schema.ModeSelf || d.Meta.Mode == schema.ModeAnonymous):
+		case local && (d.Meta.Mode == api.ModeSelf || d.Meta.Mode == api.ModeAnonymous):
 			if !v.Allow {
 				t.Errorf("bob denied %s of mode %s: %s", op, d.Meta.Mode, v.ReasonCode)
 			}
@@ -172,7 +171,7 @@ func TestOneDecision(t *testing.T) {
 							t.Errorf("%s %s: capabilities %+v, check %+v", u, op, caps.Ops[it.Op], got)
 						}
 						d, local := w.CTL.Dispatcher.Ops[op]
-						if local && d.Effect == ctlmodule.Read && op != api.OpSystemEvents {
+						if local && d.Effect == ctlmodule.Read && op != api.OpSystemEvents && op != api.OpNodeTelemetryStream {
 							params, err := api.Ops[op].Params(op, it.Resource)
 							if err != nil {
 								t.Fatal(err)

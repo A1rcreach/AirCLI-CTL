@@ -17,7 +17,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Kind is the kind of the module's pending changes.
@@ -73,8 +72,8 @@ func (m *Module) Name() string { return "account" }
 
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
-	explicit := schema.ActionMeta{Mode: schema.ModeAuthorized, ExplicitOnly: true}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
+	explicit := api.OpMeta{Mode: api.ModeAuthorized, ExplicitOnly: true}
 	r, w := module.Read, module.Write
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{

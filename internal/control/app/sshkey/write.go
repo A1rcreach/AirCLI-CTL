@@ -186,7 +186,7 @@ func (m *Module) generate(c *module.Call) (any, error) {
 // records stay: the public halves remain authorized until revoked).
 func (m *Module) cleanup(c *module.Call) (any, error) {
 	user := c.Params.(*api.UserParams).User
-	if err := validate.UserName(user, "user"); err != nil {
+	if err := m.target(c.Ctx, user); err != nil {
 		return nil, err
 	}
 	l, err := m.live(c.Ctx, user)

@@ -41,7 +41,8 @@ var readOnly = map[string][]string{"internal/app/monitor": {"Backend", "Backends
 // listed (prefixes). Imports not listed here are free for L3+ and
 // forbidden for L0–L2 by the purity rule.
 var thirdParty = map[string][]string{
-	"github.com/godbus/dbus":     {"internal/primitive/dbusx", "internal/testkit"},
+	"github.com/A1rcreach/air-kit/go/authz": {"internal/control/app/authz"},
+	"github.com/godbus/dbus":                {"internal/primitive/dbusx", "internal/testkit"},
 	"modernc.org/sqlite":         {"internal/adapter/sqlite", "internal/control/adapter/sqlite", "internal/primitive/sqlmigrate", "internal/primitive/sqliteopen", "test"},
 	"golang.org/x/crypto/argon2": {"internal/control/adapter/argon2id"},
 	"golang.org/x/crypto/acme":   {"internal/control/adapter/acme"},
@@ -277,9 +278,9 @@ func checkFile(rel string, f *ast.File) []Violation {
 			if im.Name != nil && im.Name.Name != "" && im.Name.Name != "_" && im.Name.Name != "." {
 				kitAuthzAlias = im.Name.Name
 			}
-			if !isTest && pkg != "internal/control/app/authz" && pkg != "internal/control/app/module" {
-				add("policy-entry", "only control/app/authz may import air-kit/go/authz engine (control/app/module may embed value types only)")
-			}
+		}
+		if isThirdParty(ip) && strings.HasPrefix(ip, "github.com/A1rcreach/air-kit/go/authz") && !isTest && pkg != "internal/control/app/authz" && pkg != "internal/archtest" {
+			add("policy-entry", "only control/app/authz may import github.com/A1rcreach/air-kit/go/authz* (single anti-corruption layer)")
 		}
 		if ip == "os/exec" && pkg != "internal/primitive/execx" && !devTool(pkg) {
 			add("exec", "os/exec may only be imported by internal/primitive/execx (and dev tools); tests and test support start processes through execx too")
@@ -287,7 +288,7 @@ func checkFile(rel string, f *ast.File) []Violation {
 		if isPure(pkg) && !isTest {
 			if pureForbidden[ip] || strings.HasPrefix(ip, "golang.org/x/sys") {
 				add("pure", pkg+" (L1/L2) must not import "+ip)
-			} else if isThirdParty(ip) && !strings.HasPrefix(ip, Module+"/") && !strings.HasPrefix(ip, "github.com/A1rcreach/air-kit/go/authz/") {
+			} else if isThirdParty(ip) && !strings.HasPrefix(ip, Module+"/") {
 				add("pure", pkg+" (L1/L2) must not import third-party "+ip)
 			}
 		}
@@ -531,7 +532,7 @@ func worldCaller(pkg string) bool {
 // knows files, units, processes, ports, host accounts and ciphertext,
 // not what airctl makes of them.
 var spiBusiness = []string{"Service", "Gateway", "Secret", "Policy", "Role", "Grant", "Site", "Cert", "Notif", "Audit",
-	"Monitor", "Finding", "Spec", "Revision", "Session", "Identity", "Tenant", "Airctl", "Business"}
+	"Monitor", "Finding", "Spec", "Revision", "Session", "Identity", "Tenant", "Airctl", "Business", "Sentinel"}
 
 func businessWord(name string) string {
 	if name == "" {

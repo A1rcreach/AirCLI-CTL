@@ -11,7 +11,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Extensions is what the runtime-scope extensions reach on the host agent.
@@ -28,7 +27,7 @@ type Extensions interface {
 // confirmation; it does not change grant matching.
 func (m *Module) extOps() []module.OpDef {
 	sys := module.SystemResource
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	out := []module.OpDef{{Op: api.OpRuntimeExtTask, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.extTask}}
 	for _, d := range api.Extensions {
 		if d.PlanOnly || d.Scope != api.ExtScopeRuntime {

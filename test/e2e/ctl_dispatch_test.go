@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/ctlstore"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
@@ -46,10 +45,10 @@ func (allowAdminRepo) AttrsOf(string) (map[string]string, error)    { return nil
 
 type probeMetas struct{}
 
-func (probeMetas) OpMetas(context.Context) (map[string]schema.ActionMeta, error) {
-	return map[string]schema.ActionMeta{
-		string(probeRead):  {Mode: schema.ModeAuthorized},
-		string(probeWrite): {Mode: schema.ModeAuthorized},
+func (probeMetas) OpMetas(context.Context) (map[string]api.OpMeta, error) {
+	return map[string]api.OpMeta{
+		string(probeRead):  {Mode: api.ModeAuthorized},
+		string(probeWrite): {Mode: api.ModeAuthorized},
 	}, nil
 }
 
@@ -94,8 +93,8 @@ func (p *probe) Ops() []module.OpDef {
 		}
 	}
 	return []module.OpDef{
-		{Op: probeRead, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read, Resource: module.NoResource, Handler: h(api.ServiceShowResult{})},
-		{Op: probeWrite, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: h(api.OpResult{Text: api.Result("result.probe.done")})},
+		{Op: probeRead, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Read, Resource: module.NoResource, Handler: h(api.ServiceShowResult{})},
+		{Op: probeWrite, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: h(api.OpResult{Text: api.Result("result.probe.done")})},
 	}
 }
 
@@ -117,7 +116,7 @@ func setup(t *testing.T, store port.Store) (*dispatch.Dispatcher, *probe, *audit
 		t.Fatal(err)
 	}
 	log := &audit.Log{Store: wiring.View(store, wiring.AuditRepo), Clock: fixedClock{}}
-	pdp := &authz.Policy{Store: allowAdminRepo{}, Clock: fixedClock{}, Metas: probeMetas{}}
+	pdp := &authz.PDP{Store: allowAdminRepo{}, Clock: fixedClock{}, Metas: probeMetas{}}
 	d := &dispatch.Dispatcher{Ops: ops, PDP: pdp, Audit: log}
 	return d, p, log
 }

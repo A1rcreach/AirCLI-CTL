@@ -7,10 +7,10 @@ import (
 	"fmt"
 	"strings"
 
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
-	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 // ---- policy: roles, versions, grants, template notice, authz revision ----
@@ -26,7 +26,7 @@ func builtinRoles(t *txn, seed Seed) error {
 	}
 	rules := seed.MemberRules
 	if rules == nil {
-		rules = []spi.Rule{}
+		rules = []dpol.Rule{}
 	}
 	d := seed.MemberDigest
 	if err := t.PutTemplateNotice(port.TemplateNotice{Digest: d, Version: 1, State: port.TemplateAdopted, DecidedBy: "airctl"}); err != nil {
@@ -266,7 +266,7 @@ func (t *txn) AccessGrant(id string) (port.AccessGrant, error) {
 }
 
 func (t *txn) PutAccessGrant(g port.AccessGrant) error {
-	rules, err := json.Marshal(append([]spi.Rule{}, g.Rules...))
+	rules, err := json.Marshal(append([]dpol.Rule{}, g.Rules...))
 	if err != nil {
 		return err
 	}

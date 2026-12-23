@@ -8,10 +8,9 @@ import (
 	"strings"
 	"testing"
 
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	kitschema "github.com/A1rcreach/air-kit/go/authz/schema"
-	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 func fresh(t *testing.T) *DB {
@@ -20,7 +19,7 @@ func fresh(t *testing.T) *DB {
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	s, err := Open(filepath.Join(dir, "ctl.db"), "k1", Seed{MemberRules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"system.status"}, Fields: kitschema.AllFields()}}, MemberDigest: "seed-member-digest"})
+	s, err := Open(filepath.Join(dir, "ctl.db"), "k1", Seed{MemberRules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{"system.status"}, Fields: dpol.AllFields()}}, MemberDigest: "seed-member-digest"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +62,7 @@ func TestVersionsImmutable(t *testing.T) {
 	}
 	s := fresh(t)
 	ctx := context.Background()
-	rules := []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"service.stop"}, Fields: kitschema.AllFields()}}
+	rules := []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{"service.stop"}, Fields: dpol.AllFields()}}
 	if err := s.Write(ctx, func(tx port.Tx) error {
 		if err := tx.CreateRole(port.Role{Name: "ops", CreatedBy: "a", CreatedAt: 1}, port.RoleVersion{Role: "ops", Version: 1, Rules: rules, Digest: "d-rules", Source: port.SourceEdit, CreatedBy: "a", CreatedAt: 1}); err != nil {
 			return err
@@ -174,14 +173,14 @@ func TestDeleteExpiredGrantsBumpsRevision(t *testing.T) {
 		}
 		if err := tx.PutAccessGrant(port.AccessGrant{
 			ID: "temp-1", Account: "alice", Source: port.GrantTemporary,
-			Rules:     []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"service.list"}, Fields: kitschema.AllFields()}},
+			Rules:     []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{"service.list"}, Fields: dpol.AllFields()}},
 			NotBefore: 100, NotAfter: 200, CreatedBy: "root", CreatedAt: 100,
 		}); err != nil {
 			return err
 		}
 		if err := tx.PutAccessGrant(port.AccessGrant{
 			ID: "direct-1", Account: "alice", Source: port.GrantDirect,
-			Rules:     []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"service.status"}, Fields: kitschema.AllFields()}},
+			Rules:     []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{"service.status"}, Fields: dpol.AllFields()}},
 			CreatedBy: "root", CreatedAt: 100,
 		}); err != nil {
 			return err

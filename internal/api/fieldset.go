@@ -33,9 +33,25 @@ func SomeFields(fields ...string) FieldSet {
 	return FieldSet{List: uniqueSortedFields(fields)}
 }
 
+// IsAll reports whether every field is permitted.
+func (f FieldSet) IsAll() bool { return f.All }
+
 // IsEmpty reports whether no fields at all are permitted.
 func (f FieldSet) IsEmpty() bool {
 	return !f.All && len(f.List) == 0
+}
+
+// Allows reports whether name is included in the projection.
+func (f FieldSet) Allows(name string) bool {
+	return f.All || slices.Contains(f.List, name)
+}
+
+// Names returns a copy of the explicitly listed field names (nil when All).
+func (f FieldSet) Names() []string {
+	if f.All {
+		return nil
+	}
+	return slices.Clone(f.List)
 }
 
 // Equal reports whether f and other represent the exact same projection.

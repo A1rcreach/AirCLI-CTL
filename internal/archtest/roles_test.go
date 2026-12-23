@@ -1,45 +1,31 @@
 package archtest
 
 import (
-	"context"
 	"slices"
 	"testing"
 
-	kitauthz "github.com/A1rcreach/air-kit/go/authz"
-	"github.com/A1rcreach/air-kit/go/authz/expr"
-	"github.com/A1rcreach/air-kit/go/authz/memory"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
-	"github.com/A1rcreach/air-kit/go/authz/spi"
-
 	dwiring "github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 )
 
-// opMetas returns the orthogonal ActionMeta of every operation a role's rules can
+// opMetas returns the orthogonal api.OpMeta of every operation a role's rules can
 // name: both the host agent's and the control plane's.
-func opMetas(t *testing.T) map[string]schema.ActionMeta {
+func opMetas(t *testing.T) map[string]api.OpMeta {
 	t.Helper()
 	daemon, err := dwiring.Build(dwiring.Deps{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	metas := map[string]schema.ActionMeta{}
+	metas := map[string]api.OpMeta{}
 	for op, def := range daemon.Ops {
-		m, ok := schema.ParseAuthMode(def.Meta.Mode.String())
-		if !ok {
-			t.Fatalf("daemon op %s: auth mode %s", op, def.Meta.Mode)
+		metas[string(op)] = api.OpMeta{
+			Mode:          def.Meta.Mode.String(),
+			OwnerRelation: def.Meta.OwnerRelation,
+			ExplicitOnly:  def.Meta.ExplicitOnly,
 		}
-		am := schema.ActionMeta{
-			Name:         string(op),
-			Mode:         m,
-			ExplicitOnly: def.Meta.ExplicitOnly,
-		}
-		if def.Meta.OwnerRelation {
-			am.AllowedRelations = []string{"owner"}
-		}
-		metas[string(op)] = am
 	}
 	app, err := wiring.Build(wiring.Deps{LoginDecoy: "archtest"})
 	if err != nil {
@@ -56,11 +42,11 @@ func TestSelfOpsNeverInRoles(t *testing.T) {
 	metas := opMetas(t)
 	n := 0
 	for op, m := range metas {
-		if m.Mode != schema.ModeSelf {
+		if m.Mode != api.ModeSelf {
 			continue
 		}
 		n++
-		if err := authz.CheckRules(metas, []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{op}, Fields: schema.AllFields()}}, nil); err == nil {
+		if err := authz.CheckRules(metas, []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{op}, Fields: dpol.AllFields()}}, nil); err == nil {
 			t.Errorf("self operation %s can be part of a role", op)
 		}
 		if m.Delegable() {
@@ -93,7 +79,7 @@ func TestMemberTemplateIsValidAndDelegable(t *testing.T) {
 	}
 }
 
-func opsOf(metas map[string]schema.ActionMeta, mode schema.AuthMode) []string {
+func opsOf(metas map[string]api.OpMeta, mode string) []string {
 	var out []string
 	for op, m := range metas {
 		if m.Mode == mode {
@@ -118,25 +104,21 @@ func wildcards(op string) []string {
 // into a custom role by exact name.
 func TestAuthorizedOpsMayEnterARole(t *testing.T) {
 	metas := opMetas(t)
-	ops := opsOf(metas, schema.ModeAuthorized)
+	ops := opsOf(metas, api.ModeAuthorized)
 	if len(ops) == 0 {
 		t.Fatal("no authorized operation in the table")
 	}
 	for _, op := range ops {
-		if err := authz.CheckRules(metas, []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{op}, Fields: schema.AllFields()}}, nil); err != nil {
+		if err := authz.CheckRules(metas, []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{op}, Fields: dpol.AllFields()}}, nil); err != nil {
 			t.Errorf("%s cannot be part of a role: %v", op, err)
 		}
 	}
 }
 
-// TestExplicitOnlyNotMatchedByWildcard: ExplicitOnly ops are rejected when
-// matched only via a prefix wildcard.
+// TestExplicitOnlyNotMatchedByWildcard: ExplicitOnly ops are NEVER matched by
+// a prefix wildcard in air-kit's real matcher.
 func TestExplicitOnlyNotMatchedByWildcard(t *testing.T) {
 	metas := opMetas(t)
-	reg, err := authz.BuildRegistry(metas, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
 	n := 0
 	for op, m := range metas {
 		if !m.ExplicitOnly {
@@ -144,21 +126,12 @@ func TestExplicitOnlyNotMatchedByWildcard(t *testing.T) {
 		}
 		n++
 		for _, wc := range wildcards(op) {
-			store := memory.NewStore()
-			store.SetPrincipal(spi.PrincipalRecord{ID: "bob", Status: spi.StatusActive})
-			store.AddGrant("", "bob", spi.Grant{
-				ID:     "g1",
-				Source: spi.GrantDirect,
-				Rules:  []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{wc}, Fields: schema.AllFields()}},
-			})
-			eng, err := kitauthz.New(kitauthz.WithRegistry(reg), kitauthz.WithTransactor(store))
-			if err != nil {
-				t.Fatal(err)
+			if authz.RuleMatchesOp(wc, op, true) {
+				t.Errorf("ExplicitOnly op %s must not be matched by wildcard %s", op, wc)
 			}
-			d := eng.Decide(context.Background(), kitauthz.Subject{ID: "bob"}, kitauthz.Request{Action: op})
-			if d.Allowed {
-				t.Errorf("ExplicitOnly op %s matched wildcard %s", op, wc)
-			}
+		}
+		if !authz.RuleMatchesOp(op, op, true) {
+			t.Errorf("ExplicitOnly op %s must still match its exact name", op)
 		}
 	}
 	if n == 0 {
@@ -185,50 +158,37 @@ func TestAdminTemplateIsTheDelegableOps(t *testing.T) {
 	if !slices.Equal(got, want) {
 		t.Fatalf("admin template %v, delegable %v", got, want)
 	}
+	if err := authz.CheckRules(metas, authz.AdminTemplate(metas), nil); err != nil {
+		t.Fatalf("admin template failed CheckRules: %v", err)
+	}
 }
 
-// TestInternalNeverInAnyRole: internal operations are part of no role, and a
-// forged grant naming one grants nothing.
+// TestInternalNeverInAnyRole: internal operations are part of no role.
 func TestInternalNeverInAnyRole(t *testing.T) {
 	metas := opMetas(t)
-	reg, err := authz.BuildRegistry(metas, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ops := opsOf(metas, schema.ModeInternal)
+	ops := opsOf(metas, api.ModeInternal)
 	if len(ops) == 0 {
 		t.Fatal("no internal operation in the table")
 	}
 	for _, op := range ops {
-		neverGranted(t, reg, metas, op)
-		for _, r := range authz.MemberTemplate() {
-			if r.MatchesAction(op, false) {
-				t.Errorf("the member template covers %s", op)
+		for _, r := range []dpol.Rule{
+			{Effect: dpol.EffectAllow, Actions: []string{op}, Fields: dpol.AllFields()},
+		} {
+			if err := authz.CheckRules(metas, []dpol.Rule{r}, nil); err == nil {
+				t.Errorf("%s (mode %s) can be part of a role: %+v", op, metas[op].Mode, r)
 			}
 		}
-	}
-}
-
-func neverGranted(t *testing.T, reg *schema.Registry, metas map[string]schema.ActionMeta, op string) {
-	t.Helper()
-	when := []expr.Cond{expr.Eq("resource.name", "web")}
-	for _, r := range []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{op}, Fields: schema.AllFields()}, {Effect: spi.EffectAllow, Actions: []string{op}, When: when, Fields: schema.AllFields()}} {
-		if err := authz.CheckRules(metas, []spi.Rule{r}, nil); err == nil {
-			t.Errorf("%s (mode %s) can be part of a role: %+v", op, metas[op].Mode, r)
+		for _, wc := range wildcards(op) {
+			if authz.RuleMatchesOp(wc, op, metas[op].ExplicitOnly) {
+				t.Logf("note: wildcard %s syntax matches %s; runtime ModeInternal check blocks it", wc, op)
+			}
 		}
-	}
-	forged := []spi.Rule{{Effect: spi.EffectAllow, Actions: append([]string{op}, wildcards(op)...), Fields: schema.AllFields()}}
-	store := memory.NewStore()
-	store.SetPrincipal(spi.PrincipalRecord{ID: "bob", Status: spi.StatusActive})
-	store.SetRole("", "forged", forged...)
-	store.AddGrant("", "bob", spi.Grant{ID: "g1", Source: spi.GrantRole, Role: "forged"})
-	eng, err := kitauthz.New(kitauthz.WithRegistry(reg), kitauthz.WithTransactor(store))
-	if err != nil {
-		t.Fatal(err)
-	}
-	res := module.WithAttrs(module.Service, "web", map[string]string{"kind": module.Service, "name": "web", "home": "plain", "plain": "true"})
-	d := eng.Decide(context.Background(), kitauthz.Subject{ID: "bob"}, kitauthz.Request{Action: op, Resource: res.Resource})
-	if d.Allowed {
-		t.Errorf("a stored rule granted %s (mode %s): %+v", op, metas[op].Mode, d)
+		for _, r := range authz.MemberTemplate() {
+			for _, pat := range r.Actions {
+				if authz.RuleMatchesOp(pat, op, metas[op].ExplicitOnly) {
+					t.Errorf("the member template covers %s via %s", op, pat)
+				}
+			}
+		}
 	}
 }

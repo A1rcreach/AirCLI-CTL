@@ -22,7 +22,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/platsign"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is the persistence port owned by the SSO module.
@@ -72,7 +71,7 @@ func (m *Module) Name() string { return "sso" }
 // isolated SSO user directory, sessions, signing keys, and OIDC clients.
 func (m *Module) Ops() []module.OpDef {
 	kind := module.Kind(module.System)
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
 		{Op: api.OpSSOAccountCreate, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.opAccountCreate},
 		{Op: api.OpSSOAccountList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.opAccountList},

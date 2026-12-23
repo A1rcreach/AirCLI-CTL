@@ -19,7 +19,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Machine reads the link CA's certificates.
@@ -92,8 +91,8 @@ var certName = module.Named(module.Cert, func(p *api.NameParams) string { return
 // cuts a remote host off or replaces the CTL link's certificate:
 // critical-confirmed.
 func (m *Module) Ops() []module.OpDef {
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
-	internal := schema.ActionMeta{Mode: schema.ModeInternal}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
+	internal := api.OpMeta{Mode: api.ModeInternal}
 	return []module.OpDef{
 		{Op: api.OpCertChannelList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.ChannelCert), Handler: m.linkList},
 		{Op: api.OpCertChannelRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(module.ChannelCert, func(p *api.CertChannelRevokeParams) string { return p.Channel }), Handler: m.linkRevoke},

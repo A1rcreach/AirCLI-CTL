@@ -15,10 +15,10 @@ import (
 	"os"
 	"path/filepath"
 
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqliteopen"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sqlmigrate"
-	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 // schema creates a fresh database. PRAGMA user_version is stamped to the
@@ -518,7 +518,7 @@ type DB struct {
 // template (authz.MemberTemplate / authz.RuleDigest) so L2 port and L3 sqlite
 // stay free of authorization rule policy.
 type Seed struct {
-	MemberRules  []spi.Rule
+	MemberRules  []dpol.Rule
 	MemberDigest string
 }
 

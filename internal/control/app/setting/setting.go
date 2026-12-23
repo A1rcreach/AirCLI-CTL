@@ -20,7 +20,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is the module's view of a transaction.
@@ -111,8 +110,8 @@ func (m *Module) Ops() []module.OpDef {
 	sys := func(_ context.Context, _ module.Caller, p any) (module.Resource, error) {
 		return module.NamedResource(module.Setting, paramKey(p)), nil
 	}
-	self := schema.ActionMeta{Mode: schema.ModeSelf}
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	self := api.OpMeta{Mode: api.ModeSelf}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
 		{Op: api.OpSettingCatalog, Meta: self, Effect: module.Read, Resource: own, Handler: m.catalogOp},
 		{Op: api.OpSettingShow, Meta: self, Effect: module.Read, Resource: own, Handler: m.show},

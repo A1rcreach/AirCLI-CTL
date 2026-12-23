@@ -7,11 +7,10 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
-	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 type streamTestNode struct {
@@ -41,10 +40,10 @@ func TestRemoteStreamGuardFastPathNoRedundantDescribe(t *testing.T) {
 		rev: 1,
 		grants: []port.AccessGrant{{
 			ID: "g1", Account: "alice", Source: port.GrantDirect,
-			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceLogs)}, Fields: schema.AllFields()}},
+			Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpServiceLogs)}, Fields: dpol.AllFields()}},
 		}},
 	}
-	pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
+	pdp := &authz.PDP{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
 	node := &streamTestNode{
 		local: "hub",
 		desc:  api.NodeDescribed{Kind: module.Service, Name: "web", Service: map[string]string{"name": "web"}},
@@ -58,7 +57,7 @@ func TestRemoteStreamGuardFastPathNoRedundantDescribe(t *testing.T) {
 		},
 	}
 	d := &Dispatcher{
-		Ops:      map[api.Op]module.OpDef{api.OpServiceLogs: {Op: api.OpServiceLogs, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read}},
+		Ops:      map[api.Op]module.OpDef{api.OpServiceLogs: {Op: api.OpServiceLogs, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Read}},
 		PDP:      pdp,
 		Audit:    &memAudit{},
 		Contract: "fp",
@@ -90,10 +89,10 @@ func TestRemoteStreamGuardRevisionChangeContinuesAndRevokes(t *testing.T) {
 			rev: 1,
 			grants: []port.AccessGrant{{
 				ID: "g1", Account: "alice", Source: port.GrantDirect,
-				Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceLogs)}, Fields: schema.AllFields()}},
+				Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpServiceLogs)}, Fields: dpol.AllFields()}},
 			}},
 		}
-		pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
+		pdp := &authz.PDP{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
 		node := &streamTestNode{
 			local: "hub",
 			desc:  api.NodeDescribed{Kind: module.Service, Name: "web", Service: map[string]string{"name": "web"}},
@@ -113,7 +112,7 @@ func TestRemoteStreamGuardRevisionChangeContinuesAndRevokes(t *testing.T) {
 				return api.Response{ID: req.ID, OK: true, Result: json.RawMessage(`{"lines":[]}`)}
 			},
 		}
-		d := &Dispatcher{Ops: map[api.Op]module.OpDef{api.OpServiceLogs: {Op: api.OpServiceLogs, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read}}, PDP: pdp, Audit: &memAudit{}, Contract: "fp", Node: node}
+		d := &Dispatcher{Ops: map[api.Op]module.OpDef{api.OpServiceLogs: {Op: api.OpServiceLogs, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Read}}, PDP: pdp, Audit: &memAudit{}, Contract: "fp", Node: node}
 		var frames []api.Response
 		d.Dispatch(context.Background(), module.Caller{User: "alice", Via: "cli"}, "req-2", api.Request{
 			ID: "2", Op: api.OpServiceLogs, Params: json.RawMessage(`{"name":"web"}`), NodeID: "spoke-1",
@@ -137,10 +136,10 @@ func TestRemoteStreamGuardRevisionChangeContinuesAndRevokes(t *testing.T) {
 			rev: 1,
 			grants: []port.AccessGrant{{
 				ID: "g1", Account: "alice", Source: port.GrantDirect,
-				Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceLogs)}, Fields: schema.AllFields()}},
+				Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpServiceLogs)}, Fields: dpol.AllFields()}},
 			}},
 		}
-		pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
+		pdp := &authz.PDP{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
 		node := &streamTestNode{
 			local: "hub",
 			desc:  api.NodeDescribed{Kind: module.Service, Name: "web", Service: map[string]string{"name": "web"}},
@@ -157,7 +156,7 @@ func TestRemoteStreamGuardRevisionChangeContinuesAndRevokes(t *testing.T) {
 				return api.Response{ID: req.ID, OK: true}
 			},
 		}
-		d := &Dispatcher{Ops: map[api.Op]module.OpDef{api.OpServiceLogs: {Op: api.OpServiceLogs, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read}}, PDP: pdp, Audit: &memAudit{}, Contract: "fp", Node: node}
+		d := &Dispatcher{Ops: map[api.Op]module.OpDef{api.OpServiceLogs: {Op: api.OpServiceLogs, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Read}}, PDP: pdp, Audit: &memAudit{}, Contract: "fp", Node: node}
 		var frames []api.Response
 		d.Dispatch(context.Background(), module.Caller{User: "alice", Via: "cli"}, "req-3", api.Request{
 			ID: "3", Op: api.OpServiceLogs, Params: json.RawMessage(`{"name":"web"}`), NodeID: "spoke-1",
@@ -179,11 +178,11 @@ func TestRemoteSessionGuardFastPathAndRevoke(t *testing.T) {
 		rev: 1,
 		grants: []port.AccessGrant{{
 			ID: "g1", Account: "alice", Source: port.GrantDirect,
-			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpSessionExec)}, Fields: schema.AllFields()}},
+			Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpSessionExec)}, Fields: dpol.AllFields()}},
 		}},
 	}
-	sessOps := map[api.Op]module.OpDef{api.OpSessionExec: {Op: api.OpSessionExec, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Write}}
-	pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(sessOps)}
+	sessOps := map[api.Op]module.OpDef{api.OpSessionExec: {Op: api.OpSessionExec, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Write}}
+	pdp := &authz.PDP{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(sessOps)}
 	// Synchronize mutations with hub frame delivery so -race sees a clean happens-before.
 	nextStep := make(chan struct{})
 	spokeDone := make(chan struct{})

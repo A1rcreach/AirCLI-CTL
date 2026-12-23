@@ -14,7 +14,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Machine reads what the host agent has.
@@ -46,7 +45,7 @@ func (m *Module) Name() string { return "runtime" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	sys := module.SystemResource
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return append([]module.OpDef{
 		{Op: api.OpRuntimeList, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.list},
 		{Op: api.OpRuntimeStart, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sys, Handler: m.start},

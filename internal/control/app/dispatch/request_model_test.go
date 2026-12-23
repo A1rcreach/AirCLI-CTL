@@ -8,15 +8,17 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/air-kit/go/authz/expr"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
-	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
+
+func eqStrCond(ref, val string) dpol.Cond {
+	return dpol.Cond{Eq: &dpol.Cmp{Left: dpol.Expr{Ref: ref}, Right: dpol.Expr{Str: &val}}}
+}
 
 type panicPDP struct{}
 
@@ -55,7 +57,7 @@ func (n *recNode) DropPlan(context.Context, string, string) error { return nil }
 
 func showOp(rev *int64, loads *int, ran *string, stamped *int64) module.OpDef {
 	return module.OpDef{
-		Op: api.OpHostUserShow, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read,
+		Op: api.OpHostUserShow, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Read,
 		Resource: func(_ context.Context, _ module.Caller, params any) (module.Resource, error) {
 			if loads != nil {
 				*loads++
@@ -82,7 +84,7 @@ func showOp(rev *int64, loads *int, ran *string, stamped *int64) module.OpDef {
 func allowShow() port.AccessGrant {
 	return port.AccessGrant{
 		ID: "g-show", Account: "alice", Source: port.GrantDirect,
-		Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpHostUserShow)}, Fields: schema.AllFields()}},
+		Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpHostUserShow)}, Fields: dpol.AllFields()}},
 	}
 }
 
@@ -130,12 +132,12 @@ func TestDecideSharedByAsk(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dec, res, _, err := d.DecideAsk(context.Background(), caller, "", string(api.OpHostUserShow), params, raw, true)
+	ex, err := d.Explain(context.Background(), caller, "", string(api.OpHostUserShow), params, raw)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dec.Allow != got.Decision.Allow || dec.Rule != got.Decision.Rule || res.ID != got.Resource.ID {
-		t.Fatalf("DecideAsk %+v vs Decide %+v", dec, got.Decision)
+	if ex.Decision.Allow != got.Decision.Allow || ex.Decision.Rule != got.Decision.Rule || ex.Resource.ID != got.Resource.ID {
+		t.Fatalf("Explain %+v vs Decide %+v", ex.Decision, got.Decision)
 	}
 }
 
@@ -284,12 +286,12 @@ func TestAccessCheckNodeIDUsesRemoteFacts(t *testing.T) {
 		Ops: map[api.Op]module.OpDef{api.OpHostUserShow: showOp(nil, nil, nil, nil)},
 		PDP: newTestPDP(&fakeClock{now: 100}, allowShow()), Node: node,
 	}
-	dec, res, _, err := d.DecideAsk(context.Background(), module.Caller{User: "alice", Via: "cli"}, "spoke-1", string(api.OpHostUserShow), &api.NameParams{Name: "alice"}, json.RawMessage(`{"name":"alice"}`), true)
+	ex, err := d.Explain(context.Background(), module.Caller{User: "alice", Via: "cli"}, "spoke-1", string(api.OpHostUserShow), &api.NameParams{Name: "alice"}, json.RawMessage(`{"name":"alice"}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !dec.Allow || res.ID != "alice" || res.Revision != 2 {
-		t.Fatalf("check on spoke facts %+v %+v", dec, res)
+	if !ex.Decision.Allow || ex.Resource.ID != "alice" || ex.Resource.Revision != 2 {
+		t.Fatalf("check on spoke facts %+v %+v", ex.Decision, ex.Resource)
 	}
 }
 
@@ -329,7 +331,7 @@ func (n *scriptedNode) DropPlan(_ context.Context, _ string, id string) error {
 
 func testPlanOpDef(handler module.Handler) module.OpDef {
 	return module.OpDef{
-		Op: api.OpReconcilePlan, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read,
+		Op: api.OpReconcilePlan, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Read,
 		Resource: func(context.Context, module.Caller, any) (module.Resource, error) {
 			r := module.KindResource(module.Service)
 			r.SetStates()
@@ -353,7 +355,7 @@ func testPlanOpDef(handler module.Handler) module.OpDef {
 
 func testStatusOpDef() module.OpDef {
 	return module.OpDef{
-		Op: api.OpReconcileStatus, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read,
+		Op: api.OpReconcileStatus, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Read,
 		Resource: func(context.Context, module.Caller, any) (module.Resource, error) {
 			r := module.KindResource(module.Service)
 			r.SetStates()
@@ -423,16 +425,16 @@ func TestRemoteUnnamedPlanSingleDescribeAndShowMap(t *testing.T) {
 	}
 	pdp := newTestPDP(&fakeClock{now: 100}, port.AccessGrant{
 		ID: "g-pub", Account: "alice", Source: port.GrantDirect,
-		Rules: []spi.Rule{
-			{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}, Fields: schema.AllFields()},
-			{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceShow), string(api.OpReconcileApply)}, When: []expr.Cond{expr.Eq("resource.name", "pub-svc")}, Fields: schema.AllFields()},
+		Rules: []dpol.Rule{
+			{Effect: dpol.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}, Fields: dpol.AllFields()},
+			{Effect: dpol.EffectAllow, Actions: []string{string(api.OpServiceShow), string(api.OpReconcileApply)}, When: []dpol.Cond{eqStrCond("resource.name", "pub-svc")}, Fields: dpol.AllFields()},
 		},
 	})
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{
 			api.OpReconcilePlan:  testPlanOpDef(nil),
-			api.OpServiceShow:    {Op: api.OpServiceShow, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read},
-			api.OpReconcileApply: {Op: api.OpReconcileApply, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Write},
+			api.OpServiceShow:    {Op: api.OpServiceShow, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Read},
+			api.OpReconcileApply: {Op: api.OpReconcileApply, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Write},
 		},
 		PDP: pdp, Audit: &memAudit{}, Contract: "fp", Node: node,
 	}
@@ -464,7 +466,7 @@ func TestRemoteUnnamedPlanSingleDescribeAndShowMap(t *testing.T) {
 func TestRemoteEmptyPlanAndStatusNoDescribeError(t *testing.T) {
 	pdp := newTestPDP(&fakeClock{now: 100}, port.AccessGrant{
 		ID: "g-all", Account: "alice", Source: port.GrantDirect,
-		Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus), string(api.OpServiceShow)}, Fields: schema.AllFields()}},
+		Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus), string(api.OpServiceShow)}, Fields: dpol.AllFields()}},
 	})
 	for _, tc := range []struct {
 		op   api.Op
@@ -481,7 +483,7 @@ func TestRemoteEmptyPlanAndStatusNoDescribeError(t *testing.T) {
 			Ops: map[api.Op]module.OpDef{
 				api.OpReconcilePlan:   testPlanOpDef(nil),
 				api.OpReconcileStatus: testStatusOpDef(),
-				api.OpServiceShow:     {Op: api.OpServiceShow, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read},
+				api.OpServiceShow:     {Op: api.OpServiceShow, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Read},
 			},
 			PDP: pdp, Audit: &memAudit{}, Contract: "fp", Node: node,
 		}
@@ -500,10 +502,10 @@ func TestRemotePlanConcurrentApplyRevokeDropsPlan(t *testing.T) {
 		rev: 1,
 		grants: []port.AccessGrant{{
 			ID: "g-admin", Account: "alice", Source: port.GrantDirect,
-			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpServiceShow), string(api.OpReconcileApply)}, Fields: schema.AllFields()}},
+			Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpServiceShow), string(api.OpReconcileApply)}, Fields: dpol.AllFields()}},
 		}},
 	}
-	pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
+	pdp := &authz.PDP{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
 	node := &scriptedNode{
 		local: "hub",
 		desc: api.NodeDescribed{
@@ -516,7 +518,7 @@ func TestRemotePlanConcurrentApplyRevokeDropsPlan(t *testing.T) {
 		repo.rev = 2
 		repo.grants = []port.AccessGrant{{
 			ID: "g-no-apply", Account: "alice", Source: port.GrantDirect,
-			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpServiceShow)}, Fields: schema.AllFields()}},
+			Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpServiceShow)}, Fields: dpol.AllFields()}},
 		}}
 		raw, _ := json.Marshal(api.PlanResult{
 			ID: "p-issued", ExpiresAt: 999, Digest: "dig",
@@ -527,8 +529,8 @@ func TestRemotePlanConcurrentApplyRevokeDropsPlan(t *testing.T) {
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{
 			api.OpReconcilePlan:  testPlanOpDef(nil),
-			api.OpServiceShow:    {Op: api.OpServiceShow, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read},
-			api.OpReconcileApply: {Op: api.OpReconcileApply, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Write},
+			api.OpServiceShow:    {Op: api.OpServiceShow, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Read},
+			api.OpReconcileApply: {Op: api.OpReconcileApply, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Write},
 		},
 		PDP: pdp, Audit: &memAudit{}, Contract: "fp", Node: node,
 	}
@@ -582,13 +584,13 @@ func TestFollowUpRejectsNamelessAndStillRevokesNamed(t *testing.T) {
 		rev: 1,
 		grants: []port.AccessGrant{{
 			ID: "g1", Account: "alice", Source: port.GrantDirect,
-			Rules: []spi.Rule{
-				{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}, Fields: schema.AllFields()},
-				{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceShow)}, When: []expr.Cond{expr.Eq("resource.name", "pub-svc")}, Fields: schema.AllFields()},
+			Rules: []dpol.Rule{
+				{Effect: dpol.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}, Fields: dpol.AllFields()},
+				{Effect: dpol.EffectAllow, Actions: []string{string(api.OpServiceShow)}, When: []dpol.Cond{eqStrCond("resource.name", "pub-svc")}, Fields: dpol.AllFields()},
 			},
 		}},
 	}
-	pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
+	pdp := &authz.PDP{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
 	node := &scriptedNode{
 		local: "hub",
 		desc: api.NodeDescribed{
@@ -599,8 +601,8 @@ func TestFollowUpRejectsNamelessAndStillRevokesNamed(t *testing.T) {
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{
 			api.OpReconcilePlan:  testPlanOpDef(nil),
-			api.OpServiceShow:    {Op: api.OpServiceShow, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Read},
-			api.OpReconcileApply: {Op: api.OpReconcileApply, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Write},
+			api.OpServiceShow:    {Op: api.OpServiceShow, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Read},
+			api.OpReconcileApply: {Op: api.OpReconcileApply, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Write},
 		},
 		PDP: pdp, Audit: &memAudit{}, Contract: "fp", Node: node,
 	}
@@ -614,7 +616,7 @@ func TestFollowUpRejectsNamelessAndStillRevokesNamed(t *testing.T) {
 	repo.rev = 2
 	repo.grants = []port.AccessGrant{{
 		ID: "g2", Account: "alice", Source: port.GrantDirect,
-		Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}, Fields: schema.AllFields()}},
+		Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}, Fields: dpol.AllFields()}},
 	}}
 	if _, err := d.Decide(context.Background(), caller, "spoke-1", string(api.OpReconcilePlan), params, raw); err == nil || fault.KindOf(err) != fault.NotFound {
 		t.Fatalf("expected NotFound when named service became hidden, got %v", err)

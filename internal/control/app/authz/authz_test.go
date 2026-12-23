@@ -7,13 +7,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/A1rcreach/air-kit/go/authz/expr"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
-	"github.com/A1rcreach/air-kit/go/authz/spi"
-
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
@@ -64,20 +61,26 @@ func (f *fakeRepo) AttrsOf(account string) (map[string]string, error) {
 	return f.attrs[account], nil
 }
 
-type staticMetas map[string]schema.ActionMeta
+type staticMetas map[string]api.OpMeta
 
-func (m staticMetas) OpMetas(context.Context) (map[string]schema.ActionMeta, error) { return m, nil }
+func (m staticMetas) OpMetas(context.Context) (map[string]api.OpMeta, error) { return m, nil }
 
 func testMetas() staticMetas {
 	return staticMetas{
-		"service.list":    {Name: "service.list", Mode: schema.ModeAuthorized, Collection: true, ItemAction: "service.show"},
-		"service.show":    {Name: "service.show", Mode: schema.ModeAuthorized, DeclaredFields: []string{"name", "state"}},
-		"service.restart": {Name: "service.restart", Mode: schema.ModeAuthorized},
-		"system.health":   {Name: "system.health", Mode: schema.ModeAnonymous},
-		"identity.whoami": {Name: "identity.whoami", Mode: schema.ModeSelf},
-		"cert.renew":      {Name: "cert.renew", Mode: schema.ModeInternal},
-		"account.show":    {Name: "account.show", Mode: schema.ModeAuthorized, AllowedRelations: []string{"owner"}},
+		"service.list":    {Mode: api.ModeAuthorized},
+		"service.show":    {Mode: api.ModeAuthorized},
+		"service.restart": {Mode: api.ModeAuthorized},
+		"system.health":   {Mode: api.ModeAnonymous},
+		"identity.whoami": {Mode: api.ModeSelf},
+		"cert.renew":      {Mode: api.ModeInternal},
+		"account.show":    {Mode: api.ModeAuthorized, OwnerRelation: true},
 	}
+}
+
+func strPtr(s string) *string { return &s }
+
+func eqStr(ref, val string) dpol.Cond {
+	return dpol.Cond{Eq: &dpol.Cmp{Left: dpol.Expr{Ref: ref}, Right: dpol.Expr{Str: strPtr(val)}}}
 }
 
 func TestSnapshotDecideRoleAndLocalNode(t *testing.T) {
@@ -94,15 +97,16 @@ func TestSnapshotDecideRoleAndLocalNode(t *testing.T) {
 			"ops": {
 				Role:    "ops",
 				Version: 3,
-				Rules: []spi.Rule{{
-					Effect:  spi.EffectAllow,
+				Rules: []dpol.Rule{{
+					Effect:  dpol.EffectAllow,
 					Actions: []string{"service.restart"},
-					When:    []expr.Cond{expr.Eq("context.node", "local")}, Fields: schema.AllFields(),
+					When:    []dpol.Cond{eqStr("context.node", "local")},
+					Fields:  dpol.AllFields(),
 				}},
 			},
 		},
 	}
-	p := &Policy{
+	p := &PDP{
 		Store:     repo,
 		Clock:     clk,
 		Metas:     testMetas(),
@@ -130,7 +134,7 @@ func TestSnapshotRefusalStates(t *testing.T) {
 			"off": {User: "off", Disabled: true},
 		},
 	}
-	p := &Policy{Store: repo, Clock: &fakeClock{t: time.Unix(1000, 0)}, Metas: testMetas()}
+	p := &PDP{Store: repo, Clock: &fakeClock{t: time.Unix(1000, 0)}, Metas: testMetas()}
 	for _, tc := range []struct {
 		user string
 		want string
@@ -163,11 +167,11 @@ func TestStillValidFastPathAndTransition(t *testing.T) {
 				Account:  "bob",
 				Source:   port.GrantTemporary,
 				NotAfter: 1060,
-				Rules:    []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"service.show"}, Fields: schema.AllFields()}},
+				Rules:    []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{"service.show"}, Fields: dpol.AllFields()}},
 			}},
 		},
 	}
-	p := &Policy{Store: repo, Clock: clk, Metas: testMetas()}
+	p := &PDP{Store: repo, Clock: clk, Metas: testMetas()}
 	caller := module.Caller{User: "bob", Via: "cli"}
 	req := DecideRequest{Op: api.OpServiceShow, Resource: module.NamedResource(module.Service, "web")}
 	snap := p.Snapshot(context.Background(), caller)
@@ -175,13 +179,11 @@ func TestStillValidFastPathAndTransition(t *testing.T) {
 		t.Fatalf("nextTransition = %d, want 1060", snap.NextTransitionAt())
 	}
 
-	// Within window and same revision -> O(1) fast path, changed == false.
 	nextSnap, dec, changed, err := p.StillValid(context.Background(), snap, req)
 	if err != nil || changed || !dec.Allow {
 		t.Fatalf("fast path: changed=%v dec=%+v err=%v", changed, dec, err)
 	}
 
-	// Advance past expiry -> withdrawn!
 	clk.t = time.Unix(1060, 0)
 	_, dec, changed, err = p.StillValid(context.Background(), nextSnap, req)
 	if err == nil || !changed || dec.Allow {
@@ -198,7 +200,7 @@ func TestTokenScopesAttenuationAndDelegation(t *testing.T) {
 			"alice": {{ID: "g-adm", Account: "alice", Source: port.GrantRole, Role: port.RoleAdmin}},
 		},
 	}
-	p := &Policy{Store: repo, Clock: clk, Metas: testMetas(), LocalNode: func() string { return "hub-1" }}
+	p := &PDP{Store: repo, Clock: clk, Metas: testMetas(), LocalNode: func() string { return "hub-1" }}
 	caller := module.Caller{
 		User: "alice",
 		Via:  "token",
@@ -210,35 +212,30 @@ func TestTokenScopesAttenuationAndDelegation(t *testing.T) {
 	}
 	snap := p.Snapshot(context.Background(), caller)
 
-	// Allowed on matching service & node.
 	if d := snap.Decide(DecideRequest{Op: api.OpServiceShow, Resource: module.NamedResource(module.Service, "api"), NodeID: "hub-1", NodeLocal: true}); !d.Allow {
 		t.Fatalf("expected allowed, got %+v", d)
 	}
-	// Denied on different service.
 	if d := snap.Decide(DecideRequest{Op: api.OpServiceShow, Resource: module.NamedResource(module.Service, "db"), NodeID: "hub-1", NodeLocal: true}); d.Allow || d.ReasonCode != ReasonDenied {
 		t.Fatalf("expected denied for other service, got %+v", d)
 	}
-	// Delegation beyond token scope must fail.
-	err := p.AuthorizeGrantInTx(context.Background(), repo, caller, []spi.Rule{
-		{Effect: spi.EffectAllow, Actions: []string{"service.restart"}, Fields: schema.AllFields()},
-	}, expr.Window{}, testMetas())
-	if err == nil {
+	if err := p.AuthorizeGrantInTx(context.Background(), repo, caller, []dpol.Rule{
+		{Effect: dpol.EffectAllow, Actions: []string{"service.restart"}, Fields: dpol.AllFields()},
+	}, dpol.Window{}, testMetas()); err == nil {
 		t.Fatal("expected delegation escalation beyond token scope to fail")
 	}
-	// Root without token scopes can delegate anything.
-	if err := p.AuthorizeGrantInTx(context.Background(), repo, module.Caller{User: did.Root, Via: "cli"}, []spi.Rule{
-		{Effect: spi.EffectAllow, Actions: []string{"service.restart"}, Fields: schema.AllFields()},
-	}, expr.Window{}, testMetas()); err != nil {
+	if err := p.AuthorizeGrantInTx(context.Background(), repo, module.Caller{User: did.Root, Via: "cli"}, []dpol.Rule{
+		{Effect: dpol.EffectAllow, Actions: []string{"service.restart"}, Fields: dpol.AllFields()},
+	}, dpol.Window{}, testMetas()); err != nil {
 		t.Fatalf("root delegation failed: %v", err)
 	}
 }
 
 type countingMetas struct {
 	calls int
-	m     map[string]schema.ActionMeta
+	m     map[string]api.OpMeta
 }
 
-func (c *countingMetas) OpMetas(context.Context) (map[string]schema.ActionMeta, error) {
+func (c *countingMetas) OpMetas(context.Context) (map[string]api.OpMeta, error) {
 	c.calls++
 	return c.m, nil
 }
@@ -275,12 +272,12 @@ func TestSingletonEngineFieldsAndSingleCurrentQuery(t *testing.T) {
 				"viewer": {
 					Role:    "viewer",
 					Version: 1,
-					Rules:   []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"service.show"}, Fields: schema.SomeFields("name")}},
+					Rules:   []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{"service.show"}, Fields: dpol.SomeFields("name")}},
 				},
 			},
 		},
 	}
-	p := &Policy{
+	p := &PDP{
 		Store: repo,
 		Clock: clk,
 		Metas: cm,
@@ -307,15 +304,15 @@ func TestSingletonEngineFieldsAndSingleCurrentQuery(t *testing.T) {
 		t.Fatalf("Fields called %d times, want 1 (singleton engine)", fieldsCalls)
 	}
 	if repo.currentCalls != 3 {
-		t.Fatalf("Repo.Current called %d times across 3 snapshots, want 3 (1 per snapshot, no double query)", repo.currentCalls)
+		t.Fatalf("Repo.Current called %d times across 3 snapshots, want 3", repo.currentCalls)
 	}
 }
 
 func TestTokenScopesDelegationPreventsCrossKindAndStillValidBlocksEmptyNode(t *testing.T) {
 	clk := &fakeClock{t: time.Unix(1000, 0)}
 	metas := testMetas()
-	metas["node.show"] = schema.ActionMeta{Name: "node.show", Mode: schema.ModeAuthorized, Effect: schema.EffectRead}
-	metas["system.status"] = schema.ActionMeta{Name: "system.status", Mode: schema.ModeAuthorized, Effect: schema.EffectRead}
+	metas["node.show"] = api.OpMeta{Mode: api.ModeAuthorized}
+	metas["system.status"] = api.OpMeta{Mode: api.ModeAuthorized}
 	repo := &fakeRepo{
 		rev:      1,
 		accounts: map[string]port.Account{"alice": {User: "alice"}},
@@ -323,9 +320,8 @@ func TestTokenScopesDelegationPreventsCrossKindAndStillValidBlocksEmptyNode(t *t
 			"alice": {{ID: "g-adm", Account: "alice", Source: port.GrantRole, Role: port.RoleAdmin}},
 		},
 	}
-	p := &Policy{Store: repo, Clock: clk, Metas: testMetasMap(metas), LocalNode: func() string { return "hub-1" }}
+	p := &PDP{Store: repo, Clock: clk, Metas: testMetasMap(metas), LocalNode: func() string { return "hub-1" }}
 
-	// 1. Service-scoped token must NOT delegate node.show with resource.name == "api" (cross-kind escalation).
 	svcTok := module.Caller{
 		User: "alice",
 		Via:  "token",
@@ -334,22 +330,20 @@ func TestTokenScopesDelegationPreventsCrossKindAndStillValidBlocksEmptyNode(t *t
 			Services: []string{"api"},
 		},
 	}
-	if err := p.AuthorizeGrantInTx(context.Background(), repo, svcTok, []spi.Rule{
-		{Effect: spi.EffectAllow, Actions: []string{"node.show"}, When: []expr.Cond{expr.Eq("resource.name", "api")}, Fields: schema.AllFields()},
-	}, expr.Window{}, metas); err == nil {
+	if err := p.AuthorizeGrantInTx(context.Background(), repo, svcTok, []dpol.Rule{
+		{Effect: dpol.EffectAllow, Actions: []string{"node.show"}, When: []dpol.Cond{eqStr("resource.name", "api")}, Fields: dpol.AllFields()},
+	}, dpol.Window{}, metas); err == nil {
 		t.Fatal("service-scoped token delegated node.show without resource.kind==service")
 	}
-	// Delegating service.show with explicit resource.kind=="service" && resource.name=="api" succeeds.
-	if err := p.AuthorizeGrantInTx(context.Background(), repo, svcTok, []spi.Rule{
-		{Effect: spi.EffectAllow, Actions: []string{"service.show"}, When: []expr.Cond{
-			expr.Eq("resource.kind", module.Service),
-			expr.Eq("resource.name", "api"),
-		}, Fields: schema.AllFields()},
-	}, expr.Window{}, metas); err != nil {
+	if err := p.AuthorizeGrantInTx(context.Background(), repo, svcTok, []dpol.Rule{
+		{Effect: dpol.EffectAllow, Actions: []string{"service.show"}, When: []dpol.Cond{
+			eqStr("resource.kind", module.Service),
+			eqStr("resource.name", "api"),
+		}, Fields: dpol.AllFields()},
+	}, dpol.Window{}, metas); err != nil {
 		t.Fatalf("service-scoped token valid delegation failed: %v", err)
 	}
 
-	// 2. Node-scoped token calling StillValid on empty-node hub-global op must fail closed.
 	nodeTok := module.Caller{
 		User: "alice",
 		Via:  "token",
@@ -373,24 +367,51 @@ func TestTokenScopesDelegationPreventsCrossKindAndStillValidBlocksEmptyNode(t *t
 func TestStillValidInternalPrincipalChecksAllowlist(t *testing.T) {
 	clk := &fakeClock{t: time.Unix(1000, 0)}
 	metas := testMetas()
-	metas[string(api.OpCertRenew)] = schema.ActionMeta{Name: string(api.OpCertRenew), Mode: schema.ModeInternal, Effect: schema.EffectWrite}
+	metas[string(api.OpCertRenew)] = api.OpMeta{Mode: api.ModeInternal}
 	repo := &fakeRepo{rev: 1}
-	p := &Policy{Store: repo, Clock: clk, Metas: testMetasMap(metas)}
+	p := &PDP{Store: repo, Clock: clk, Metas: testMetasMap(metas)}
 	caller := module.InternalCaller(module.RenewPrincipal)
 	snap := p.Snapshot(context.Background(), caller)
 
-	// Allowed op for RenewPrincipal passes StillValid.
 	_, dec, changed, err := p.StillValid(context.Background(), snap, DecideRequest{Op: api.OpCertRenew})
 	if err != nil || changed || !dec.Allow {
 		t.Fatalf("expected RenewPrincipal allowed on cert.renew, got changed=%v dec=%+v err=%v", changed, dec, err)
 	}
-	// Disallowed op for RenewPrincipal is denied by StillValid (no blind Allow shortcut).
 	_, dec, changed, err = p.StillValid(context.Background(), snap, DecideRequest{Op: api.OpServiceShow})
 	if err == nil || !changed || dec.Allow {
 		t.Fatalf("expected RenewPrincipal denied on service.show, got changed=%v dec=%+v err=%v", changed, dec, err)
 	}
 }
 
-type testMetasMap map[string]schema.ActionMeta
+func TestCollectionAllowsNodeScopedToken(t *testing.T) {
+	clk := &fakeClock{t: time.Unix(1000, 0)}
+	repo := &fakeRepo{
+		rev:      1,
+		accounts: map[string]port.Account{"alice": {User: "alice"}},
+		grants: map[string][]port.AccessGrant{
+			"alice": {{ID: "g-adm", Account: "alice", Source: port.GrantRole, Role: port.RoleAdmin}},
+		},
+	}
+	p := &PDP{Store: repo, Clock: clk, Metas: testMetas(), LocalNode: func() string { return "hub-1" }}
+	nodeTok := module.Caller{
+		User: "alice",
+		Via:  "token",
+		TokenScopes: &module.TokenScopes{
+			Ops:   []string{"service.list", "service.show"},
+			Nodes: []string{"hub-1"},
+		},
+	}
+	snap := p.Snapshot(context.Background(), nodeTok)
+	d := snap.Decide(DecideRequest{
+		Op:         api.OpServiceList,
+		Resource:   module.KindResource(module.Service),
+		Collection: true,
+	})
+	if !d.Allow {
+		t.Fatalf("collection request with node-scoped token should open for per-item filtering, got %+v", d)
+	}
+}
 
-func (m testMetasMap) OpMetas(context.Context) (map[string]schema.ActionMeta, error) { return m, nil }
+type testMetasMap map[string]api.OpMeta
+
+func (m testMetasMap) OpMetas(context.Context) (map[string]api.OpMeta, error) { return m, nil }

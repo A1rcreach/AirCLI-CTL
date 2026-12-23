@@ -28,7 +28,6 @@ import (
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is the module's view of a transaction.
@@ -88,7 +87,7 @@ func (m *Module) Name() string { return "gateway" }
 // Ops is the module's operation table. Deleting a site and applying can
 // take the console itself away: they are critical-confirmed.
 func (m *Module) Ops() []module.OpDef {
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
 		{Op: api.OpGatewaySiteList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site), Handler: m.list, Items: siteItems()},
 		{Op: api.OpGatewaySiteSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.Site, func(p *api.GatewaySiteSetParams) string { return p.Site.Name }), Handler: m.set},

@@ -9,7 +9,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 func (m *Module) sessionOps() []module.OpDef {
@@ -36,8 +35,8 @@ func (m *Module) sessionOps() []module.OpDef {
 		u := params.(*api.SessionRevokeAllParams).Account
 		return module.OwnedResource(module.Session, u, u), nil
 	}
-	ownMeta := schema.ActionMeta{Mode: schema.ModeAuthorized, AllowedRelations: []string{"owner"}}
-	authMeta := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	ownMeta := api.OpMeta{Mode: api.ModeAuthorized, OwnerRelation: true}
+	authMeta := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
 		{Op: api.OpIdentitySessionList, Meta: ownMeta, Effect: module.Read, Resource: owner, Handler: m.sessionList},
 		{Op: api.OpIdentitySessionRevoke, Meta: ownMeta, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: of, Handler: m.sessionRevoke},

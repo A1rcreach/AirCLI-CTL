@@ -8,11 +8,14 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/air-kit/go/authz/expr"
 	"github.com/A1rcreach/air-kit/go/authz/schema"
 	"github.com/A1rcreach/air-kit/go/authz/spi"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
 // Stable machine-readable reason codes carried in audit logs, API decisions,
@@ -50,6 +53,12 @@ var ReasonCodes = []string{
 	ReasonAutoCorrect, ReasonAutoDiscover, ReasonSecretRotated, ReasonInternalOp,
 }
 
+// RuleMatchesOp reports whether an air-kit rule action pattern matches op,
+// honoring ExplicitOnly protection against prefix wildcards.
+func RuleMatchesOp(pattern, op string, explicitOnly bool) bool {
+	return schema.MatchPattern(pattern, op, explicitOnly)
+}
+
 // condCheckOpts configures air-kit/go/authz/expr validation for AirCLI-CTL:
 // context.node is an opaque identifier so prefix and ordering operators are forbidden.
 var condCheckOpts = expr.CheckOptions{
@@ -57,10 +66,21 @@ var condCheckOpts = expr.CheckOptions{
 }
 
 // RuleDigest returns the hex sha256 digest of the canonical rules JSON.
-func RuleDigest(rules []spi.Rule) string {
-	b, _ := json.Marshal(spi.CanonicalRules(rules))
+func RuleDigest(rules []dpol.Rule) string {
+	b, _ := json.Marshal(spi.CanonicalRules(toKitRules(rules)))
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])
+}
+
+// CanonicalRules returns rules in deterministic canonical form.
+func CanonicalRules(rules []dpol.Rule) []dpol.Rule {
+	return fromKitRules(spi.CanonicalRules(toKitRules(rules)))
+}
+
+// DiffRules computes added and removed rules between have and want.
+func DiffRules(have, want []dpol.Rule) (added, removed []dpol.Rule) {
+	a, r := spi.Diff(toKitRules(have), toKitRules(want))
+	return fromKitRules(a), fromKitRules(r)
 }
 
 // memberTemplateOps is the managed template of the built-in role member:
@@ -92,32 +112,16 @@ var memberHostUserFields = []string{
 	"deny", "sudo_deny", "keys_deny", "groups",
 }
 
-// memberTelemetryCoreFields are the core Sentinel fields granted to the
-// built-in member role; detail fields (mounts, nics, PSI, sockets, FDs)
-// require an explicit grant or admin role.
-var memberTelemetryCoreFields = []string{
-	"node_id", "ts", "online",
-	"cpu_percent", "cpu_user_pct", "cpu_system_pct", "cpu_iowait_pct", "cpu_steal_pct", "cpu_irq_pct",
-	"load1", "load5", "load15",
-	"mem_used_bytes", "mem_total_bytes", "mem_available_bytes", "mem_cached_bytes", "mem_buffers_bytes",
-	"swap_used_bytes", "swap_total_bytes",
-	"disk_used_bytes", "disk_total_bytes", "disk_mount", "disk_inode_used_pct",
-	"net_rx_bps", "net_tx_bps", "net_rx_total_bytes", "net_tx_total_bytes",
-	"uptime_sec", "static",
-}
-
 // MemberTemplate is the managed template of the built-in role member.
-func MemberTemplate() []spi.Rule {
-	return spi.CanonicalRules([]spi.Rule{
+func MemberTemplate() []dpol.Rule {
+	return fromKitRules(spi.CanonicalRules([]spi.Rule{
 		spi.Allow(schema.AllFields(), memberTemplateOps...),
 		spi.Allow(schema.SomeFields(memberHostUserFields...), "host_user.show"),
-		spi.Allow(schema.SomeFields(memberTelemetryCoreFields...), "node.telemetry.latest", "node.telemetry.stream"),
-	})
+		spi.Allow(schema.SomeFields(api.TelemetryCoreFields...), "node.telemetry.latest", "node.telemetry.stream"),
+	}))
 }
 
-// AdminTemplate is the locked template of the built-in role admin: every
-// delegable operation of metas, listed explicitly.
-func AdminTemplate(metas map[string]schema.ActionMeta) []spi.Rule {
+func adminTemplateKit(metas map[string]schema.ActionMeta) []spi.Rule {
 	var ops []string
 	for op, m := range metas {
 		if m.Delegable() {
@@ -134,9 +138,27 @@ func AdminTemplate(metas map[string]schema.ActionMeta) []spi.Rule {
 	return spi.CanonicalRules(rules)
 }
 
+// AdminTemplate is the locked template of the built-in role admin: every
+// delegable operation of metas, listed explicitly.
+func AdminTemplate(metas map[string]api.OpMeta) []dpol.Rule {
+	kitMetas, ok := toKitMetas(metas)
+	if !ok {
+		return nil
+	}
+	return fromKitRules(adminTemplateKit(kitMetas))
+}
+
 // CheckRules validates rules against the operation metadata table and declared
-// result-field table using air-kit/go/authz's schema & expr validators.
-func CheckRules(metas map[string]schema.ActionMeta, rules []spi.Rule, fields map[string][]string) error {
+// result-field table using air-kit's schema & expr validators.
+func CheckRules(metas map[string]api.OpMeta, rules []dpol.Rule, fields map[string][]string) error {
+	kitMetas, ok := toKitMetas(metas)
+	if !ok {
+		return fault.User(fault.Internal, "err.detail.access.authorization_metadata_unavailable", nil, "invalid authorization metadata")
+	}
+	return checkRulesKit(kitMetas, toKitRules(rules), fields)
+}
+
+func checkRulesKit(metas map[string]schema.ActionMeta, rules []spi.Rule, fields map[string][]string) error {
 	if len(rules) > port.MaxRules {
 		return fault.User(fault.Invalid, "err.detail.access.role_too_many_rules", map[string]string{"max": fmt.Sprint(port.MaxRules)}, "at most %d rules", port.MaxRules)
 	}
@@ -169,7 +191,7 @@ func CheckRules(metas map[string]schema.ActionMeta, rules []spi.Rule, fields map
 			if len(fieldNames) > 0 && fields != nil {
 				if reg == nil {
 					var err error
-					reg, err = BuildRegistry(metas, fields)
+					reg, err = buildRegistry(metas, fields)
 					if err != nil {
 						return fault.User(fault.Invalid, "err.detail.access.rule_d_w", map[string]string{"n": n}, "rule %d: %v", i+1, err)
 					}
@@ -222,9 +244,7 @@ func checkOp(metas map[string]schema.ActionMeta, op string) error {
 	return nil
 }
 
-// NormalizeLocalNode rewrites literal "local" comparisons against context.node
-// to localID so rules written against "local" match the node's actual ID.
-func NormalizeLocalNode(rules []spi.Rule, localID string) []spi.Rule {
+func normalizeLocalNode(rules []spi.Rule, localID string) []spi.Rule {
 	if localID == "" || localID == "local" || len(rules) == 0 {
 		return rules
 	}
@@ -293,9 +313,7 @@ func normLocalCmp(c *expr.Cmp, localID string) *expr.Cmp {
 	return &cp
 }
 
-// BuildRegistry builds an air-kit schema.Registry from AirCLI-CTL's OpMeta and
-// optional declared result-field tables.
-func BuildRegistry(metas map[string]schema.ActionMeta, fields map[string][]string) (*schema.Registry, error) {
+func buildRegistry(metas map[string]schema.ActionMeta, fields map[string][]string) (*schema.Registry, error) {
 	reg := schema.NewRegistry()
 	for op, m := range metas {
 		am := m
@@ -312,4 +330,27 @@ func BuildRegistry(metas map[string]schema.ActionMeta, fields map[string][]strin
 		}
 	}
 	return reg, nil
+}
+
+// RuleBook adapts this package's pure-boundary rule functions into a value
+// implementing policy.RuleEngine without leaking authz or air-kit imports.
+type RuleBook struct{}
+
+func (RuleBook) CheckRules(metas map[string]api.OpMeta, rules []dpol.Rule, fields map[string][]string) error {
+	return CheckRules(metas, rules, fields)
+}
+func (RuleBook) CanonicalRules(rules []dpol.Rule) []dpol.Rule {
+	return CanonicalRules(rules)
+}
+func (RuleBook) RuleDigest(rules []dpol.Rule) string {
+	return RuleDigest(rules)
+}
+func (RuleBook) DiffRules(have, want []dpol.Rule) (added, removed []dpol.Rule) {
+	return DiffRules(have, want)
+}
+func (RuleBook) MemberTemplate() []dpol.Rule {
+	return MemberTemplate()
+}
+func (RuleBook) AdminTemplate(metas map[string]api.OpMeta) []dpol.Rule {
+	return AdminTemplate(metas)
 }

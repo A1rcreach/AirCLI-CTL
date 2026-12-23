@@ -9,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -39,8 +38,8 @@ func templateKey(digest string) string { return "access.template.member:" + dige
 // the decision and the end), and a pending one whose template user was
 // reset to since is adopted.
 func (m *Module) CheckTemplate(ctx context.Context) error {
-	rules := authz.MemberTemplate()
-	d := authz.RuleDigest(rules)
+	rules := m.Engine.MemberTemplate()
+	d := m.Engine.RuleDigest(rules)
 	var n port.TemplateNotice
 	var cur port.RoleVersion
 	if err := m.Store.Read(ctx, func(tx Repo) error {
@@ -157,7 +156,7 @@ func (m *Module) templateDismiss(c *module.Call) (any, error) {
 // adoptTx adopts a pending notice of the managed template inside the
 // reset's transaction; adopted reports whether there was one.
 func (m *Module) adoptTx(tx Repo, by string) (adopted bool, err error) {
-	err = m.decideTx(tx, authz.RuleDigest(authz.MemberTemplate()), port.TemplateAdopted, by)
+	err = m.decideTx(tx, m.Engine.RuleDigest(m.Engine.MemberTemplate()), port.TemplateAdopted, by)
 	if fault.KindOf(err) == fault.Conflict {
 		return false, nil // no pending notice of this template: nothing to adopt
 	}

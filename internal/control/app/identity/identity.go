@@ -20,7 +20,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Repo is the identity module's persistence view: accounts, groups, attributes,
@@ -250,9 +249,9 @@ func (m *Module) Ops() []module.OpDef {
 		return module.OwnedResource(module.Account, p.Account, p.Account), nil
 	}
 	local := module.Write
-	anon := schema.ActionMeta{Mode: schema.ModeAnonymous}
-	self := schema.ActionMeta{Mode: schema.ModeSelf}
-	owner := schema.ActionMeta{Mode: schema.ModeAuthorized, AllowedRelations: []string{"owner"}}
+	anon := api.OpMeta{Mode: api.ModeAnonymous}
+	self := api.OpMeta{Mode: api.ModeSelf}
+	owner := api.OpMeta{Mode: api.ModeAuthorized, OwnerRelation: true}
 	ops := []module.OpDef{
 		{Op: api.OpIdentityWhoami, Meta: self, Effect: module.Read, Resource: module.NoResource, Handler: m.whoami},
 		{Op: api.OpIdentityLogin, Meta: anon, Effect: local, Confirm: api.ConfirmStandard, Resource: module.NoResource, Handler: m.login},

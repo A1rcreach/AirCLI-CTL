@@ -8,7 +8,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Module answers queries over the authorization audit: the control
@@ -24,7 +23,7 @@ func (m *Module) Name() string { return "audit.authz" }
 // Ops is the module's operation table.
 func (m *Module) Ops() []module.OpDef {
 	sys := module.SystemResource
-	auth := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
 		{Op: api.OpAuditAuthzList, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.list},
 		{Op: api.OpAuditAuthzVerify, Meta: auth, Effect: module.Read, Resource: sys, Handler: m.verify},

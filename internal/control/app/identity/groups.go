@@ -5,11 +5,10 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 func (m *Module) groupOps() []module.OpDef {
-	admin := schema.ActionMeta{Mode: schema.ModeAuthorized}
+	admin := api.OpMeta{Mode: api.ModeAuthorized}
 	sys, w, r := module.SystemResource, module.Write, module.Read
 	named := module.Named(module.Account, func(p *api.AccountAttrSetParams) string { return p.Name })
 	listed := module.Named(module.Account, func(p *api.AccountAttrListParams) string { return p.Name })

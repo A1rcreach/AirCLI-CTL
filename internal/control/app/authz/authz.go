@@ -1,10 +1,9 @@
-// Package authz is the control plane's sole Policy Decision Point (PDP),
-// built as a thin AirCreach domain adapter over github.com/A1rcreach/air-kit/go/authz.
+// Package authz is the control plane's sole Policy Decision Point (PDP) and
+// the sole anti-corruption layer over github.com/A1rcreach/air-kit/go/authz.
 //
-// All generic authorization semantics — orthogonal ActionMeta, Kleene-K3
-// typed conditions, Multi-AttrSets, Deny-Overrides, immutable action-indexed
-// Snapshots, O(1) StillValid fast paths, capability Attenuations, and
-// polynomial-time delegation proofs — are delegated to air-kit/go/authz.Engine.
+// No other package in AirCLI-CTL may import air-kit/go/authz*. Every caller
+// speaks AirCLI-CTL's own types (api.OpMeta, api.FieldSet, module.Resource,
+// control/domain/policy.Rule); this package translates at the boundary.
 package authz
 
 import (
@@ -24,6 +23,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	did "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/identity"
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
@@ -42,12 +42,13 @@ type Repo interface {
 
 // OpMetas provides the orthogonal authorization metadata of every operation.
 type OpMetas interface {
-	OpMetas(ctx context.Context) (map[string]schema.ActionMeta, error)
+	OpMetas(ctx context.Context) (map[string]api.OpMeta, error)
 }
 
-// Policy is the control plane's sole PDP over ctl.db, backed by a singleton
-// immutable air-kit/go/authz.Engine initialized once via Init or lazy sync.Once.
-type Policy struct {
+// PDP is the control plane's sole Policy Decision Point over ctl.db, backed by
+// a singleton immutable air-kit/go/authz.Engine initialized once via Init or
+// lazy sync.Once.
+type PDP struct {
 	Store     port.UnitOfWork[Repo]
 	Clock     clock.Clock
 	Metas     OpMetas
@@ -60,7 +61,7 @@ type Policy struct {
 	initErr error
 }
 
-func (p *Policy) localNodeID() string {
+func (p *PDP) localNodeID() string {
 	if p.LocalNode != nil {
 		if id := p.LocalNode(); id != "" {
 			return id
@@ -103,16 +104,21 @@ func canonicalNodes(nodes []string, local string) []string {
 // Init eagerly compiles and caches the schema.Registry and immutable
 // air-kit/go/authz.Engine. Safe to call during startup; if omitted (e.g. in
 // unit tests), ensureInit compiles once lazily on first use.
-func (p *Policy) Init(ctx context.Context) error {
+func (p *PDP) Init(ctx context.Context) error {
 	_, _, err := p.ensureInit(ctx)
 	return err
 }
 
-func (p *Policy) ensureInit(ctx context.Context) (*kitauthz.Engine, map[string]schema.ActionMeta, error) {
+func (p *PDP) ensureInit(ctx context.Context) (*kitauthz.Engine, map[string]schema.ActionMeta, error) {
 	p.once.Do(func() {
-		metas, err := p.loadMetas(ctx)
+		rawMetas, err := p.loadMetas(ctx)
 		if err != nil {
 			p.initErr = err
+			return
+		}
+		metas, ok := toKitMetas(rawMetas)
+		if !ok {
+			p.initErr = fault.User(fault.Internal, "err.detail.access.authorization_metadata_unavailable", nil, "invalid authorization metadata")
 			return
 		}
 		eng, err := p.buildEngine(metas)
@@ -126,12 +132,12 @@ func (p *Policy) ensureInit(ctx context.Context) (*kitauthz.Engine, map[string]s
 	return p.eng, p.metas, p.initErr
 }
 
-func (p *Policy) buildEngine(metas map[string]schema.ActionMeta) (*kitauthz.Engine, error) {
+func (p *PDP) buildEngine(metas map[string]schema.ActionMeta) (*kitauthz.Engine, error) {
 	var fields map[string][]string
 	if p.Fields != nil {
 		fields = p.Fields()
 	}
-	reg, err := BuildRegistry(metas, fields)
+	reg, err := buildRegistry(metas, fields)
 	if err != nil {
 		return nil, err
 	}
@@ -155,7 +161,7 @@ func (p *Policy) buildEngine(metas map[string]schema.ActionMeta) (*kitauthz.Engi
 	return kitauthz.New(opts...)
 }
 
-func (p *Policy) loadMetas(ctx context.Context) (map[string]schema.ActionMeta, error) {
+func (p *PDP) loadMetas(ctx context.Context) (map[string]api.OpMeta, error) {
 	if p.Metas == nil {
 		return nil, nil
 	}
@@ -163,7 +169,7 @@ func (p *Policy) loadMetas(ctx context.Context) (map[string]schema.ActionMeta, e
 }
 
 // Revision returns the current authorization revision from the backing store.
-func (p *Policy) Revision(ctx context.Context) (int64, error) {
+func (p *PDP) Revision(ctx context.Context) (int64, error) {
 	var n int64
 	err := p.Store.Read(ctx, func(r Repo) (err error) { n, err = r.AuthzRevision(); return })
 	return n, err
@@ -172,18 +178,18 @@ func (p *Policy) Revision(ctx context.Context) (int64, error) {
 // DecideRequest is a single authorization question evaluated by a Snapshot.
 type DecideRequest struct {
 	Op         api.Op
-	Meta       schema.ActionMeta
+	Meta       api.OpMeta
 	Resource   module.Resource
 	NodeID     string
 	NodeLocal  bool
 	Collection bool
 	// ItemOp optionally names the per-item read op that may open a collection.
 	ItemOp   api.Op
-	ItemMeta schema.ActionMeta
+	ItemMeta api.OpMeta
 }
 
 // Snapshot is the immutable authorization state of one caller captured in a
-// single read transaction by air-kit/go/authz.Engine.
+// single read transaction by the underlying policy engine.
 type Snapshot struct {
 	engine      *kitauthz.Engine
 	inner       *kitauthz.Snapshot
@@ -213,7 +219,7 @@ func (s Snapshot) IsAdmin() bool {
 func (s Snapshot) NextTransitionAt() int64 { return s.inner.NextTransitionAt() }
 
 // Snapshot reads everything a decision for c depends on in one read transaction.
-func (p *Policy) Snapshot(ctx context.Context, c module.Caller) Snapshot {
+func (p *PDP) Snapshot(ctx context.Context, c module.Caller) Snapshot {
 	localNode := p.localNodeID()
 	eng, metas, err := p.ensureInit(ctx)
 	if err != nil {
@@ -257,9 +263,17 @@ func toKitSubject(c module.Caller, localNode string) kitauthz.Subject {
 	return subj
 }
 
+// nodeScopeBlocked fails closed when a node-scoped token targets an op with no
+// execution node, except when Collection is true and the PEP will filter each
+// returned item against context.node via the same PDP snapshot.
 func (s Snapshot) nodeScopeBlocked(req DecideRequest) bool {
-	return s.caller.TokenScopes != nil && len(s.caller.TokenScopes.Nodes) > 0 &&
-		canonicalNode(req.NodeID, s.localNodeID, req.NodeLocal) == ""
+	if s.caller.TokenScopes == nil || len(s.caller.TokenScopes.Nodes) == 0 {
+		return false
+	}
+	if req.Collection {
+		return false
+	}
+	return canonicalNode(req.NodeID, s.localNodeID, req.NodeLocal) == ""
 }
 
 func (s Snapshot) toKitRequest(req DecideRequest) kitauthz.Request {
@@ -276,7 +290,7 @@ func (s Snapshot) toKitRequest(req DecideRequest) kitauthz.Request {
 	}
 	return kitauthz.Request{
 		Action:     string(req.Op),
-		Resource:   req.Resource.Resource,
+		Resource:   toKitResource(req.Resource),
 		Context:    kitauthz.Context{Attrs: attrs},
 		Collection: req.Collection,
 		ItemAction: string(req.ItemOp),
@@ -293,7 +307,7 @@ func (s Snapshot) Decide(req DecideRequest) module.Decision {
 			ReasonCode: ReasonAuthzUnavailable,
 		}
 	}
-	// Hub-global ops have empty node: a node-scoped token must fail closed.
+	// Hub-global non-collection ops have empty node: a node-scoped token must fail closed.
 	if s.nodeScopeBlocked(req) {
 		return s.tokenDeniedDecision()
 	}
@@ -346,7 +360,7 @@ func (s Snapshot) mapDecision(req DecideRequest, dec kitauthz.Decision) module.D
 		Roles:     roles,
 		Revision:  dec.Revision,
 		ExpiresAt: dec.ValidUntil,
-		Fields:    dec.Fields,
+		Fields:    fromKitFieldSet(dec.Fields),
 	}
 	switch dec.Reason {
 	case audit.ReasonAnonymousAllowed:
@@ -412,14 +426,16 @@ func (s Snapshot) classifyImplicitDeny(req DecideRequest) string {
 	if s.caller.Internal() != "" {
 		return ReasonInternalOp
 	}
-	meta := req.Meta
+	mode := req.Meta.Mode
+	allowsOwner := req.Meta.AllowsRelation("owner")
 	if m, ok := s.metas[string(req.Op)]; ok {
-		meta = m
+		mode = m.Mode.String()
+		allowsOwner = m.AllowsRelation("owner")
 	}
-	if meta.Mode == schema.ModeInternal {
+	if mode == api.ModeInternal {
 		return ReasonInternalOnly
 	}
-	if meta.AllowsRelation("owner") && req.Resource.Owner != "" && req.Resource.Owner != s.caller.User && len(s.inner.GrantIDs()) == 0 {
+	if allowsOwner && req.Resource.Owner != "" && req.Resource.Owner != s.caller.User && len(s.inner.GrantIDs()) == 0 {
 		return ReasonNotOwner
 	}
 	if len(s.inner.GrantIDs()) == 0 {
@@ -478,10 +494,10 @@ func mapTrace(trace audit.DecisionTrace, caller module.Caller) []api.Text {
 	return out
 }
 
-// StillValid re-checks an active stream/session decision via air-kit/go/authz's
-// O(1) revision/transition fast path. changed is true whenever re-evaluation
-// rebuilt the snapshot or withdrew authorization.
-func (p *Policy) StillValid(ctx context.Context, snap Snapshot, req DecideRequest) (Snapshot, module.Decision, bool, error) {
+// StillValid re-checks an active stream/session decision via the engine's O(1)
+// revision/transition fast path. changed is true whenever re-evaluation rebuilt
+// the snapshot or withdrew authorization.
+func (p *PDP) StillValid(ctx context.Context, snap Snapshot, req DecideRequest) (Snapshot, module.Decision, bool, error) {
 	if snap.loadErr || snap.engine == nil || snap.inner == nil {
 		return snap, module.Decision{Rule: "builtin/deny", Detail: "authorization data unreadable", ReasonCode: ReasonAuthzUnavailable}, true,
 			api.ErrorText(api.CodeDenied, api.Detail("err.detail.access.permission_withdrawn", "op", fmt.Sprint(req.Op)), fmt.Sprintf("%s: the permission was withdrawn: authorization data unreadable", req.Op))
@@ -504,13 +520,17 @@ func (p *Policy) StillValid(ctx context.Context, snap Snapshot, req DecideReques
 
 // AuthorizeGrantInTx validates inside the caller's write transaction that
 // caller holds every permission in rules for targetWindow without escalating
-// past either active grants or API TokenScopes, via air-kit/go/authz.
-func (p *Policy) AuthorizeGrantInTx(ctx context.Context, r Repo, caller module.Caller, rules []spi.Rule, targetWindow expr.Window, metas map[string]schema.ActionMeta) error {
+// past either active grants or API TokenScopes.
+func (p *PDP) AuthorizeGrantInTx(ctx context.Context, r Repo, caller module.Caller, rules []dpol.Rule, targetWindow dpol.Window, metas map[string]api.OpMeta) error {
 	if caller.User == did.Root && caller.TokenScopes == nil {
 		return nil
 	}
 	if metas == nil {
 		return fault.User(fault.Internal, "err.detail.access.authorization_metadata_unavailable", nil, "authorization metadata unavailable")
+	}
+	kitMetas, ok := toKitMetas(metas)
+	if !ok {
+		return fault.User(fault.Internal, "err.detail.access.authorization_metadata_unavailable", nil, "invalid authorization metadata")
 	}
 	var (
 		eng *kitauthz.Engine
@@ -519,17 +539,17 @@ func (p *Policy) AuthorizeGrantInTx(ctx context.Context, r Repo, caller module.C
 	if p.Metas != nil {
 		eng, _, err = p.ensureInit(ctx)
 	} else {
-		eng, err = p.buildEngine(metas)
+		eng, err = p.buildEngine(kitMetas)
 	}
 	if err != nil {
 		return fault.User(fault.Internal, "err.detail.access.authorization_metadata_unavailable", nil, "authorization metadata unavailable")
 	}
 	localNode := p.localNodeID()
-	view := &repoReadView{r: r, metas: metas, localNode: localNode}
+	view := &repoReadView{r: r, metas: kitMetas, localNode: localNode}
 	subj := toKitSubject(caller, localNode)
 	delReq := kitauthz.DelegationRequest{
-		Rules:  NormalizeLocalNode(rules, localNode),
-		Window: targetWindow,
+		Rules:  normalizeLocalNode(toKitRules(rules), localNode),
+		Window: toKitWindow(targetWindow),
 	}
 	if err := eng.AuthorizeDelegationInTx(ctx, view, subj, delReq); err != nil {
 		return fault.User(fault.Denied, "err.detail.access.cannot_delegate", map[string]string{"detail": err.Error()}, "%v", err)
@@ -539,7 +559,7 @@ func (p *Policy) AuthorizeGrantInTx(ctx context.Context, r Repo, caller module.C
 
 // Summary returns the caller's currently active role names and admin status
 // directly from the PDP snapshot.
-func (p *Policy) Summary(ctx context.Context, caller module.Caller) (roles []string, admin bool, err error) {
+func (p *PDP) Summary(ctx context.Context, caller module.Caller) (roles []string, admin bool, err error) {
 	snap := p.Snapshot(ctx, caller)
 	if snap.loadErr || snap.inner == nil {
 		return nil, false, fault.User(fault.Denied, "err.detail.access.authz_unavailable", nil, "authorization data unreadable")
@@ -699,7 +719,7 @@ func (v *repoReadView) GrantsOf(_ context.Context, _, subjectID string) ([]spi.G
 		out = append(out, spi.Grant{
 			ID:        g.Label(),
 			Source:    spi.GrantDirect,
-			Rules:     NormalizeLocalNode(g.Rules, v.localNode),
+			Rules:     normalizeLocalNode(toKitRules(g.Rules), v.localNode),
 			NotBefore: g.NotBefore,
 			NotAfter:  g.NotAfter,
 		})
@@ -718,7 +738,7 @@ func (v *repoReadView) RoleVersions(_ context.Context, _ string, roles []string)
 			out = append(out, spi.RoleVersion{
 				Role:    port.RoleAdmin,
 				Version: 1,
-				Rules:   AdminTemplate(v.metas),
+				Rules:   adminTemplateKit(v.metas),
 			})
 			continue
 		}
@@ -735,7 +755,7 @@ func (v *repoReadView) RoleVersions(_ context.Context, _ string, roles []string)
 		out = append(out, spi.RoleVersion{
 			Role:    rv.Role,
 			Version: rv.Version,
-			Rules:   NormalizeLocalNode(rv.Rules, v.localNode),
+			Rules:   normalizeLocalNode(toKitRules(rv.Rules), v.localNode),
 		})
 	}
 	return out, nil

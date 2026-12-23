@@ -1,7 +1,7 @@
 // Package module is the base of the control plane's use-case modules
-// (L4.0): the operation table entry (OpDef: class, effect, confirmation
-// tier, resource loader, handler), one authorized invocation (Call) and
-// the environment every module gets (Env).
+// (L4.0): the operation table entry (OpDef: authorization mode, effect,
+// confirmation tier, resource loader, handler), one authorized invocation
+// (Call) and the environment every module gets (Env).
 package module
 
 import (
@@ -19,8 +19,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
-	"github.com/A1rcreach/air-kit/go/authz"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Effect says whether an operation changes state.
@@ -116,11 +114,6 @@ func InternalCaller(principal string) Caller {
 // Internal is the caller's internal principal ("" for every account and
 // every entry).
 func (c Caller) Internal() string { return c.internal }
-
-// Subject is the caller identity as air-kit authz sees it.
-func (c Caller) Subject() authz.Subject {
-	return authz.Subject{ID: c.User}
-}
 
 // Grant is the authorization a call runs under.
 type Grant struct {
@@ -218,7 +211,7 @@ type ResourceLoader func(ctx context.Context, c Caller, params any) (Resource, e
 
 // NoResource is the loader of operations about nothing in particular.
 func NoResource(context.Context, Caller, any) (Resource, error) {
-	return Resource{Resource: authz.Resource{Type: None}}, nil
+	return EmptyResource(), nil
 }
 
 // SystemResource is the loader of host-wide operations.
@@ -244,26 +237,18 @@ func Kind(kind string) ResourceLoader {
 	}
 }
 
-// OpMetaOf converts a wire api.OpMeta into an air-kit schema.ActionMeta.
-func OpMetaOf(op api.Op, m api.OpMeta) (schema.ActionMeta, bool) {
-	mode, ok := schema.ParseAuthMode(m.Mode)
-	if !ok {
-		return schema.ActionMeta{}, false
+// MatchOpPattern reports whether pattern (exact op or prefix ending in ".*")
+// matches op.
+func MatchOpPattern(pattern, op string) bool {
+	if prefix, ok := strings.CutSuffix(pattern, "*"); ok {
+		return strings.HasSuffix(prefix, ".") && strings.HasPrefix(op, prefix)
 	}
-	meta := schema.ActionMeta{
-		Name:         string(op),
-		Mode:         mode,
-		ExplicitOnly: m.ExplicitOnly,
-	}
-	if m.OwnerRelation {
-		meta.AllowedRelations = []string{"owner"}
-	}
-	return meta, true
+	return pattern == op
 }
 
 func matchesAnyPattern(patterns []string, op string) bool {
 	for _, pat := range patterns {
-		if schema.MatchPattern(pat, op, false) {
+		if MatchOpPattern(pat, op) {
 			return true
 		}
 	}
@@ -273,7 +258,7 @@ func matchesAnyPattern(patterns []string, op string) bool {
 // OpDef is one entry of the operation table.
 type OpDef struct {
 	Op       api.Op
-	Meta     schema.ActionMeta
+	Meta     api.OpMeta
 	Effect   Effect
 	Confirm  api.Confirm
 	Resource ResourceLoader
@@ -288,11 +273,12 @@ type OpDef struct {
 
 // ListItems declares how a list result is filtered after the handler.
 type ListItems struct {
-	Op    api.Op
-	Kind  string
-	Owner bool
-	Names func(any) []string
-	Keep  func(any, func(string) bool) any
+	Op       api.Op
+	Kind     string
+	Owner    bool
+	Names    func(any) []string
+	Keep     func(any, func(string) bool) any
+	ItemName func(any) string
 	// LoadFacts optionally batch-loads authoritative policy.Resource facts for
 	// the handler result items using ctx (single read transaction, O(1) DB txns).
 	LoadFacts func(ctx context.Context, res any) ([]ItemFact, error)

@@ -7,11 +7,10 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
-	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 func strPtr(s string) *string { return &s }
@@ -107,7 +106,7 @@ func TestIdentityGroupAndAttrLifecycle(t *testing.T) {
 		Account: "worker",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{{
-			Effect: string(spi.EffectAllow),
+			Effect: string(dpol.EffectAllow),
 			Ops:    []string{string(api.OpServiceList)},
 			When: []api.Cond{{
 				Contains: &api.Cmp{
@@ -125,7 +124,7 @@ func TestIdentityGroupAndAttrLifecycle(t *testing.T) {
 	caller := module.Caller{User: "worker", Via: "cli"}
 	req := authz.DecideRequest{
 		Op:         api.OpServiceList,
-		Meta:       schema.ActionMeta{Mode: schema.ModeAuthorized},
+		Meta:       api.OpMeta{Mode: api.ModeAuthorized},
 		Resource:   module.KindResource(module.Service),
 		Collection: true,
 	}
@@ -182,7 +181,7 @@ func TestIdentityGroupAndAttrLifecycle(t *testing.T) {
 		Account: "worker",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{{
-			Effect: string(spi.EffectAllow),
+			Effect: string(dpol.EffectAllow),
 			Ops:    []string{string(api.OpRuntimeList)},
 			When: []api.Cond{{
 				Eq: &api.Cmp{

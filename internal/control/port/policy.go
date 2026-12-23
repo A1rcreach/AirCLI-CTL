@@ -3,8 +3,7 @@ package port
 import (
 	"fmt"
 
-	"github.com/A1rcreach/air-kit/go/authz/expr"
-	"github.com/A1rcreach/air-kit/go/authz/spi"
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 )
 
 // Built-in roles: admin is locked (expanded from authz.AdminTemplate); member
@@ -40,7 +39,7 @@ const (
 type RoleVersion struct {
 	Role           string
 	Version        int64
-	Rules          []spi.Rule
+	Rules          []dpol.Rule
 	Digest         string
 	Source         string
 	TemplateDigest string
@@ -64,7 +63,7 @@ type AccessGrant struct {
 	Account   string
 	Source    string
 	Role      string
-	Rules     []spi.Rule
+	Rules     []dpol.Rule
 	NotBefore int64
 	NotAfter  int64
 	CreatedBy string
@@ -72,8 +71,8 @@ type AccessGrant struct {
 }
 
 // Window returns the grant's validity interval.
-func (g AccessGrant) Window() expr.Window {
-	return expr.Window{NotBefore: g.NotBefore, NotAfter: g.NotAfter}
+func (g AccessGrant) Window() dpol.Window {
+	return dpol.Window{NotBefore: g.NotBefore, NotAfter: g.NotAfter}
 }
 
 // Active reports whether g is active at unix timestamp now.

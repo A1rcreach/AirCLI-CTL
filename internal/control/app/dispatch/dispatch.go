@@ -23,7 +23,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 // Auditor appends audit records.
@@ -127,7 +126,7 @@ func (d *Dispatcher) IsRemoteOp(op api.Op, nodeID string) bool { return d.isRemo
 
 // Facts returns the OpMeta and Resource facts of op on nodeID.
 // It loads the same resource Decide uses and does not authorize.
-func (d *Dispatcher) Facts(ctx context.Context, caller module.Caller, nodeID string, op api.Op, params any, raw json.RawMessage) (schema.ActionMeta, module.Resource, error) {
+func (d *Dispatcher) Facts(ctx context.Context, caller module.Caller, nodeID string, op api.Op, params any, raw json.RawMessage) (api.OpMeta, module.Resource, error) {
 	meta, res, _, err := d.loadFacts(ctx, caller, nodeID, string(op), params, raw)
 	return meta, res, err
 }
@@ -170,7 +169,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 	}
 	def, local := d.Ops[req.Op]
 	var params any
-	var meta schema.ActionMeta
+	var meta api.OpMeta
 	var res module.Resource
 	var decideErr error
 	var snap authz.Snapshot
@@ -294,7 +293,7 @@ func (d *Dispatcher) Dispatch(ctx context.Context, caller module.Caller, request
 }
 
 func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID string, req api.Request, def module.OpDef, local bool,
-	meta schema.ActionMeta, snap authz.Snapshot, params any, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
+	meta api.OpMeta, snap authz.Snapshot, params any, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
 	guard := d.newStreamGuard(ctx, caller, req, meta, snap, params, grant)
 	scopeRes := grant.Resource
 	if d.isRemoteNode(req.Op, req.NodeID) {
@@ -303,6 +302,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			return
 		}
 		var revoked error
+		initialFields := grant.Decision.Fields
 		acting := actingControl(caller, grant.Decision, grant.Resource.Revision)
 		acting.Control.Adopt = grant.Hub.Adopt
 		acting.Control.Apply = grant.Hub.Apply
@@ -350,7 +350,9 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 				err = derr
 			}
 		}
-		if err == nil {
+		// Avoid redundant double-cropping when Spoke already projected with the
+		// identical FieldSet and no Hub-side post-filtering mutated the payload.
+		if err == nil && !guard.Fields().Equal(initialFields) {
 			cropped, cerr := cropRaw(last.Result, guard.Fields())
 			if cerr != nil {
 				err = cerr
@@ -418,6 +420,15 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 	emit := func(res any) error {
 		if err := guard.Recheck(); err != nil {
 			return err
+		}
+		if def.Items != nil && def.Items.ItemName != nil {
+			keep, err := d.allowStreamItem(ctx, caller, req.NodeID, guard.snap, def, res)
+			if err != nil {
+				return err
+			}
+			if !keep {
+				return nil
+			}
 		}
 		if err := api.Ops[req.Op].Conforms(req.Op, res); err != nil {
 			return err
@@ -518,7 +529,7 @@ func (d *Dispatcher) result(ctx context.Context, intent audit.Record, outcome, d
 	return nil
 }
 
-func (d *Dispatcher) filterRemoteList(ctx context.Context, caller module.Caller, req api.Request, def module.OpDef, meta schema.ActionMeta, params any, raw json.RawMessage, snap authz.Snapshot, scopeRes module.Resource, grant module.Grant) (json.RawMessage, error) {
+func (d *Dispatcher) filterRemoteList(ctx context.Context, caller module.Caller, req api.Request, def module.OpDef, meta api.OpMeta, params any, raw json.RawMessage, snap authz.Snapshot, scopeRes module.Resource, grant module.Grant) (json.RawMessage, error) {
 	spec := api.Ops[req.Op]
 	if spec.Result == nil {
 		return raw, api.ErrorText(api.CodeInternal, api.Detail("err.detail.ctl.s_has_no_result_type", "value", fmt.Sprint(req.Op)), fmt.Sprintf("%s has no result type", req.Op))
@@ -540,7 +551,7 @@ func (d *Dispatcher) filterRemoteList(ctx context.Context, caller module.Caller,
 	return out, nil
 }
 
-func (d *Dispatcher) runRemoteSession(ctx context.Context, caller module.Caller, requestID string, req api.Request, meta schema.ActionMeta, snap authz.Snapshot, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
+func (d *Dispatcher) runRemoteSession(ctx context.Context, caller module.Caller, requestID string, req api.Request, meta api.OpMeta, snap authz.Snapshot, grant module.Grant, intent audit.Record, send func(api.Response) bool) {
 	guard := d.newStreamGuard(ctx, caller, req, meta, snap, nil, grant)
 	fwd := api.Request{ID: req.ID, Op: req.Op, Params: req.Params, NodeID: req.NodeID, Acting: actingControl(caller, grant.Decision, grant.Resource.Revision)}
 	st, err := d.Node.OpenSession(ctx, req.NodeID, fwd)
@@ -583,7 +594,7 @@ func (d *Dispatcher) runRemoteSession(ctx context.Context, caller module.Caller,
 			break
 		}
 		resp.ID, resp.RequestID = req.ID, requestID
-		if resp.OK && resp.More {
+		if resp.OK {
 			gated, gerr := guard.GateRaw(resp)
 			if gerr != nil {
 				last = api.Response{ID: req.ID, Error: module.APIError(gerr), RequestID: requestID}

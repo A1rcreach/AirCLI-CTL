@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -122,7 +123,8 @@ func assembleControl(ctx context.Context, cfg ctlserver.Config, db *ctlsqlite.DB
 		BackupBlobs:     newBackupBlobStoreFactory(clock.System{}, gen),
 		BackupCodec:     &backupfmt.Codec{IDs: gen},
 		RecoveryCodec:   &backupfmt.RecoveryCodec{IDs: gen},
-		HubSnapshotter:  ctlHubSnapshotter{db: db, dbPath: installLayout().ControlDB(), cfgPath: installLayout().CTLServiceConfig()},
+		HubSnapshotter:  ctlHubSnapshotter{db: db, dbPath: installLayout().ControlDB(), cfgPath: installLayout().CTLServiceConfig(), tmpDir: filepath.Join(filepath.Dir(installLayout().ControlDB()), "backup-tmp")},
+		BackupTempDir:   filepath.Join(filepath.Dir(installLayout().ControlDB()), "backup-tmp"),
 		MasterKeyReader: credDirMasterKeyReader{dir: os.Getenv("CREDENTIALS_DIRECTORY"), ids: gen},
 		CTL: api.ControlSettings{Configured: true, SessionTTLSeconds: cfg.SessionTTL, ReadOnly: cfg.ReadOnly != nil && *cfg.ReadOnly,
 			ChannelMode: cfg.Agent.Mode, OIDCIssuer: cfg.OIDCIssuer, RemoteCLIListen: remoteListen(cfg), RemoteCLISessionTTL: int(remoteTTL / time.Second)}})

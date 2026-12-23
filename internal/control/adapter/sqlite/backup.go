@@ -4,9 +4,12 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
 )
 
 func (t *txn) BackupStartupState() (dbackup.StartupState, error) {
@@ -535,13 +538,32 @@ func (t *txn) ListActiveBackupRuns() ([]dbackup.Run, error) {
 	return out, rows.Err()
 }
 
-func (t *txn) UpdateBackupRunState(id, leaseToken string, state dbackup.RunState, startedAt, finishedAt *int64, bytesWritten int64, errCode, errDetail string) (bool, error) {
+func (t *txn) TransitionBackupRun(id, leaseToken string, ev dbackup.RunEvent, patch port.RunPatch) (bool, error) {
+	tr, err := dbackup.ResolveRunTransition(ev)
+	if err != nil {
+		return false, err
+	}
+	placeholders := make([]string, len(tr.From))
+	args := make([]any, 0, 8+len(tr.From))
+	args = append(args,
+		string(tr.To),
+		nullInt64(patch.StartedAt),
+		nullInt64(patch.FinishedAt),
+		patch.BytesWritten,
+		patch.ErrorCode,
+		redact.Line(patch.ErrorDetail),
+		id,
+		leaseToken,
+	)
+	for i, s := range tr.From {
+		placeholders[i] = "?"
+		args = append(args, string(s))
+	}
 	n, err := t.exec(`
 		UPDATE backup_runs
 		SET state=?, started_at=COALESCE(?, started_at), finished_at=COALESCE(?, finished_at),
 		    bytes_written=?, error_code=?, error_detail=?
-		WHERE id=? AND lease_token=?
-	`, string(state), nullInt64(startedAt), nullInt64(finishedAt), bytesWritten, errCode, errDetail, id, leaseToken)
+		WHERE id=? AND lease_token=? AND state IN (`+strings.Join(placeholders, ",")+")", args...)
 	return n == 1, err
 }
 
@@ -761,15 +783,23 @@ func (t *txn) ListBackupSnapshots(policyID string, includeDeleted bool) ([]dback
 	return out, rows.Err()
 }
 
-func (t *txn) UpdateBackupSnapshotVerify(id string, state dbackup.VerifyState, verifiedAt int64) error {
-	n, err := t.exec(`UPDATE backup_snapshots SET verify_state=?, verified_at=? WHERE id=?`, string(state), verifiedAt, id)
+func (t *txn) TransitionBackupSnapshotVerify(id string, to dbackup.VerifyState, verifiedAt int64) (bool, error) {
+	preds, err := dbackup.ValidVerifyPredecessors(to)
 	if err != nil {
-		return err
+		return false, err
 	}
-	if n == 0 {
-		return fault.New(fault.NotFound, "backup snapshot %q not found", id)
+	placeholders := make([]string, len(preds))
+	args := make([]any, 0, 3+len(preds))
+	args = append(args, string(to), verifiedAt, id)
+	for i, s := range preds {
+		placeholders[i] = "?"
+		args = append(args, string(s))
 	}
-	return nil
+	n, err := t.exec(
+		`UPDATE backup_snapshots SET verify_state=?, verified_at=? WHERE id=? AND deleted_at IS NULL AND verify_state IN (`+strings.Join(placeholders, ",")+")",
+		args...,
+	)
+	return n == 1, err
 }
 
 func (t *txn) SetBackupSnapshotPinned(id string, pinned bool) error {

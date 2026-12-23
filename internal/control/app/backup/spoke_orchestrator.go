@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -110,7 +111,7 @@ func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy,
 		CreatedAt:    now,
 	}
 
-	if err := m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+	if err := m.writeCleanup(func(r port.BackupRepo) error {
 		if err := r.InsertBackupRun(run); err != nil {
 			return err
 		}
@@ -142,8 +143,8 @@ func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy,
 	if !m.trackInflightStart(runID, cancel) {
 		cancel()
 		fin := m.Clock.Now().Unix()
-		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
-			_, _ = r.UpdateBackupRunState(runID, leaseToken, dbackup.RunCancelled, nil, &fin, 0, "stopping", "backup module is stopping")
+		_ = m.writeCleanup(func(r port.BackupRepo) error {
+			_, _ = r.TransitionBackupRun(runID, leaseToken, dbackup.EventCancel, runPatch(nil, &fin, 0, "stopping", "backup module is stopping"))
 			return r.ReleaseBackupLease(p.ID, leaseToken)
 		})
 		return dbackup.Run{}, fault.New(fault.Conflict, "backup module is stopping")
@@ -201,7 +202,7 @@ func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy,
 				return
 			case <-t.C:
 				until := m.Clock.Now().Unix() + int64(leaseDuration.Seconds())
-				_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+				_ = m.writeCleanup(func(r port.BackupRepo) error {
 					_, err := r.RenewBackupLease(p.ID, leaseToken, until)
 					return err
 				})
@@ -224,8 +225,8 @@ func (m *Module) cancelSpokeWorkEntry(runID string) {
 	}
 	if entry.kind == dn.WorkBackupRun {
 		fin := m.Clock.Now().Unix()
-		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
-			_, _ = r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, dbackup.RunCancelled, nil, &fin, 0, "cancelled", "backup run cancelled")
+		_ = m.writeCleanup(func(r port.BackupRepo) error {
+			_, _ = r.TransitionBackupRun(entry.run.ID, entry.run.LeaseToken, dbackup.EventCancel, runPatch(nil, &fin, 0, "cancelled", "backup run cancelled"))
 			return r.ReleaseBackupLease(entry.policy.ID, entry.run.LeaseToken)
 		})
 	}
@@ -246,16 +247,18 @@ func (m *Module) failSpokeWorkTimeout(runID, code, detail string) {
 	if entry.kind == dn.WorkBackupRun {
 		fin := m.Clock.Now().Unix()
 		consecutive := 0
-		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
-			_, _ = r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, dbackup.RunFailed, nil, &fin, 0, code, detail)
+		_ = m.writeCleanup(func(r port.BackupRepo) error {
+			_, _ = r.TransitionBackupRun(entry.run.ID, entry.run.LeaseToken, dbackup.EventFail, runPatch(nil, &fin, 0, code, detail))
 			if cur, ok, err := r.GetBackupPolicy(entry.policy.ID); err == nil && ok {
 				consecutive = cur.ConsecutiveFailures + 1
 				_ = r.UpdateBackupPolicyAfterRun(cur.ID, fin, cur.NextRunAt, consecutive, cur.ChainHeadSHA256, fin)
 			}
 			return r.ReleaseBackupLease(entry.policy.ID, entry.run.LeaseToken)
 		})
-		m.emitRunFailed(context.Background(), entry.policy, entry.target, consecutive, code, detail)
-		m.recordAudit(context.Background(), "backup-spoke", "system", "backup.run.finish", entry.run.ID, "failed", code,
+		cctx, cancel := cleanupContext(dbCommitTimeout)
+		defer cancel()
+		m.emitRunFailed(cctx, entry.policy, entry.target, consecutive, code, detail)
+		m.recordAudit(cctx, "backup-spoke", "system", "backup.run.finish", entry.run.ID, "failed", code,
 			formatAuditDetail("policy=%s node=%s err=%s", entry.policy.Name, entry.nodeID, detail))
 	}
 	entry.finish(fault.New(fault.ServiceFailed, "%s: %s", code, detail))
@@ -418,7 +421,7 @@ func (m *Module) HandleBackupGrant(ctx context.Context, nodeID, runID, kind stri
 	if entry.kind == dn.WorkBackupRun {
 		startUnix := m.Clock.Now().Unix()
 		if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
-			_, err := r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, dbackup.RunRunning, &startUnix, nil, 0, "", "")
+			_, err := r.TransitionBackupRun(entry.run.ID, entry.run.LeaseToken, dbackup.EventStart, runPatch(&startUnix, nil, 0, "", ""))
 			return err
 		}); err != nil {
 			clear(targetKey)
@@ -495,12 +498,16 @@ func (m *Module) completeHubRelayBackup(ctx context.Context, entry *spokeWorkEnt
 
 	cap, err := m.authorizeHubTarget(entry.target, scopeHubRelay{})
 	if err != nil {
-		_ = m.finalizeSpokeBackupFailure(context.Background(), entry, "failed", "target_open_failed", err.Error())
+		cctx, cancel := cleanupContext(dbCommitTimeout)
+		defer cancel()
+		_ = m.finalizeSpokeBackupFailure(cctx, entry, "failed", "target_open_failed", err.Error())
 		return err
 	}
 	bs, err := m.openTargetStore(runCtx, cap)
 	if err != nil {
-		_ = m.finalizeSpokeBackupFailure(context.Background(), entry, "failed", "target_open_failed", err.Error())
+		cctx, cancel := cleanupContext(dbCommitTimeout)
+		defer cancel()
+		_ = m.finalizeSpokeBackupFailure(cctx, entry, "failed", "target_open_failed", err.Error())
 		return err
 	}
 
@@ -532,7 +539,9 @@ func (m *Module) completeHubRelayBackup(ctx context.Context, entry *spokeWorkEnt
 		if errors.Is(pullErr, context.Canceled) {
 			phase = "cancelled"
 		}
-		_ = m.finalizeSpokeBackupFailure(context.Background(), entry, phase, "relay_pull_failed", pullErr.Error())
+		cctx, cancel := cleanupContext(dbCommitTimeout)
+		defer cancel()
+		_ = m.finalizeSpokeBackupFailure(cctx, entry, phase, "relay_pull_failed", pullErr.Error())
 		return pullErr
 	}
 	if putErr != nil {
@@ -540,7 +549,9 @@ func (m *Module) completeHubRelayBackup(ctx context.Context, entry *spokeWorkEnt
 		if errors.Is(putErr, context.Canceled) {
 			phase = "cancelled"
 		}
-		_ = m.finalizeSpokeBackupFailure(context.Background(), entry, phase, "upload_failed", putErr.Error())
+		cctx, cancel := cleanupContext(dbCommitTimeout)
+		defer cancel()
+		_ = m.finalizeSpokeBackupFailure(cctx, entry, phase, "upload_failed", putErr.Error())
 		return putErr
 	}
 
@@ -569,12 +580,16 @@ func (m *Module) completeHubRelayBackup(ctx context.Context, entry *spokeWorkEnt
 	}
 	manifestBytes, manifestSHA, err := m.Codec.MarshalManifest(manifest)
 	if err != nil {
-		_ = m.finalizeSpokeBackupFailure(context.Background(), entry, "failed", "manifest_marshal_failed", err.Error())
+		cctx, cancel := cleanupContext(dbCommitTimeout)
+		defer cancel()
+		_ = m.finalizeSpokeBackupFailure(cctx, entry, "failed", "manifest_marshal_failed", err.Error())
 		return err
 	}
 	if _, err := bs.PutStream(runCtx, entry.manifestKey, bytes.NewReader(manifestBytes), putOpts); err != nil {
-		_ = bs.Delete(context.Background(), entry.objectKey)
-		_ = m.finalizeSpokeBackupFailure(context.Background(), entry, "failed", "manifest_upload_failed", err.Error())
+		_ = m.deleteBlobBounded(bs, entry.objectKey)
+		cctx, cancel := cleanupContext(dbCommitTimeout)
+		defer cancel()
+		_ = m.finalizeSpokeBackupFailure(cctx, entry, "failed", "manifest_upload_failed", err.Error())
 		return err
 	}
 
@@ -607,8 +622,8 @@ func (m *Module) finalizeSpokeBackupSuccess(ctx context.Context, entry *spokeWor
 		snap.PrevManifestSHA256 = hashchain.Genesis
 	}
 
-	err := m.Store.Write(context.Background(), func(r port.BackupRepo) error {
-		updated, err := r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, dbackup.RunSucceeded, nil, &fin, cipherBytes, "", "")
+	err := m.writeCleanup(func(r port.BackupRepo) error {
+		updated, err := r.TransitionBackupRun(entry.run.ID, entry.run.LeaseToken, dbackup.EventSucceed, runPatch(nil, &fin, cipherBytes, "", ""))
 		if err != nil {
 			return err
 		}
@@ -660,7 +675,7 @@ func (m *Module) finalizeSpokeBackupSuccess(ctx context.Context, entry *spokeWor
 					formatAuditDetail("target=%s err=%v", entry.target.ID, cerr))
 			}
 		}
-		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+		_ = m.writeCleanup(func(r port.BackupRepo) error {
 			return r.ReleaseBackupLease(entry.policy.ID, entry.run.LeaseToken)
 		})
 	} else {
@@ -680,8 +695,8 @@ func (m *Module) abandonSpokeBackupCommit(entry *spokeWorkEntry, cause error) {
 		fin := m.Clock.Now().Unix()
 		detail := redact.Line(cause.Error())
 		consecutive := 0
-		if werr := m.Store.Write(context.Background(), func(r port.BackupRepo) error {
-			_, _ = r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, dbackup.RunFailed, nil, &fin, 0, "commit_failed", detail)
+		if werr := m.writeCleanup(func(r port.BackupRepo) error {
+			_, _ = r.TransitionBackupRun(entry.run.ID, entry.run.LeaseToken, dbackup.EventFail, runPatch(nil, &fin, 0, "commit_failed", detail))
 			if cur, ok, err := r.GetBackupPolicy(entry.policy.ID); err == nil && ok {
 				consecutive = cur.ConsecutiveFailures + 1
 				_ = r.UpdateBackupPolicyAfterRun(cur.ID, fin, cur.NextRunAt, consecutive, cur.ChainHeadSHA256, fin)
@@ -694,9 +709,13 @@ func (m *Module) abandonSpokeBackupCommit(entry *spokeWorkEntry, cause error) {
 				"error", redact.Line(werr.Error()),
 			)
 		}
-		m.emitRunFailed(context.Background(), entry.policy, entry.target, consecutive, "commit_failed", detail)
+		cctx, cancel := cleanupContext(dbCommitTimeout)
+		defer cancel()
+		m.emitRunFailed(cctx, entry.policy, entry.target, consecutive, "commit_failed", detail)
 	}
-	m.recordAudit(context.Background(), "backup-spoke", "system", "backup.run.finish", entry.run.ID, "error", "commit_failed",
+	actx, acancel := cleanupContext(dbCommitTimeout)
+	defer acancel()
+	m.recordAudit(actx, "backup-spoke", "system", "backup.run.finish", entry.run.ID, "error", "commit_failed",
 		formatAuditDetail("policy=%s node=%s lease_lost=%t err=%v", entry.policy.Name, entry.nodeID, leaseLost, cause))
 
 	if entry.target.TransferMode != dbackup.TransferHubRelay || m.Blobs == nil {
@@ -705,7 +724,7 @@ func (m *Module) abandonSpokeBackupCommit(entry *spokeWorkEntry, cause error) {
 	// Only hub_relay uploads are performed by the Hub itself. Never delete an
 	// object that a snapshot row (this run's or any other) already references.
 	recorded := map[string]bool{}
-	if rerr := m.Store.Read(context.Background(), func(r port.BackupRepo) error {
+	if rerr := m.readCleanup(func(r port.BackupRepo) error {
 		snaps, err := r.ListBackupSnapshots(entry.policy.ID, true)
 		if err != nil {
 			return err
@@ -736,7 +755,9 @@ func (m *Module) abandonSpokeBackupCommit(entry *spokeWorkEntry, cause error) {
 		)
 		return
 	}
-	store, oerr := m.openTargetStore(context.Background(), cap)
+	bctx, bcancel := cleanupContext(blobCleanupTimeout)
+	defer bcancel()
+	store, oerr := m.openTargetStore(bctx, cap)
 	if oerr != nil {
 		slog.Warn("backup spoke commit-failure rollback skipped: open target store failed",
 			"event", "commit_rollback_open_failed",
@@ -750,7 +771,7 @@ func (m *Module) abandonSpokeBackupCommit(entry *spokeWorkEntry, cause error) {
 		if key == "" || recorded[key] {
 			continue
 		}
-		if derr := store.Delete(context.Background(), key); derr != nil {
+		if derr := m.deleteBlobBounded(store, key); derr != nil {
 			slog.Warn("backup spoke commit-failure rollback delete failed",
 				"event", "commit_rollback_delete_failed",
 				"run_id", entry.run.ID,
@@ -768,15 +789,17 @@ func (m *Module) finalizeSpokeBackupFailure(ctx context.Context, entry *spokeWor
 
 	fin := m.Clock.Now().Unix()
 	st := dbackup.RunFailed
+	ev := dbackup.EventFail
 	if phase == "cancelled" {
 		st = dbackup.RunCancelled
+		ev = dbackup.EventCancel
 		if errCode == "" {
 			errCode = "cancelled"
 		}
 	}
 	consecutive := 0
-	_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
-		_, _ = r.UpdateBackupRunState(entry.run.ID, entry.run.LeaseToken, st, nil, &fin, 0, errCode, errDetail)
+	_ = m.writeCleanup(func(r port.BackupRepo) error {
+		_, _ = r.TransitionBackupRun(entry.run.ID, entry.run.LeaseToken, ev, runPatch(nil, &fin, 0, errCode, errDetail))
 		if st == dbackup.RunFailed {
 			if cur, ok, err := r.GetBackupPolicy(entry.policy.ID); err == nil && ok {
 				consecutive = cur.ConsecutiveFailures + 1
@@ -1091,8 +1114,8 @@ func (m *Module) runLocalServiceBackup(ctx context.Context, pol dbackup.Policy, 
 
 	failLocal := func(code string, err error) (port.ServiceBackupResult, error) {
 		fin := m.Clock.Now().Unix()
-		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
-			_, _ = r.UpdateBackupRunState(runID, leaseToken, dbackup.RunFailed, nil, &fin, 0, code, err.Error())
+		_ = m.writeCleanup(func(r port.BackupRepo) error {
+			_, _ = r.TransitionBackupRun(runID, leaseToken, dbackup.EventFail, runPatch(nil, &fin, 0, code, err.Error()))
 			return r.ReleaseBackupLease(pol.ID, leaseToken)
 		})
 		return port.ServiceBackupResult{}, err
@@ -1167,11 +1190,11 @@ func (m *Module) runLocalServiceBackup(ctx context.Context, pol dbackup.Policy, 
 	}
 	manifestBytes, manifestSHA, err := m.Codec.MarshalManifest(manifest)
 	if err != nil {
-		_ = bs.Delete(context.Background(), objectKey)
+		_ = m.deleteBlobBounded(bs, objectKey)
 		return failLocal("manifest_marshal_failed", err)
 	}
 	if _, err := bs.PutStream(ctx, manifestKey, bytes.NewReader(manifestBytes), putOpts); err != nil {
-		_ = bs.Delete(context.Background(), objectKey)
+		_ = m.deleteBlobBounded(bs, objectKey)
 		return failLocal("manifest_upload_failed", err)
 	}
 
@@ -1191,8 +1214,8 @@ func (m *Module) runLocalServiceBackup(ctx context.Context, pol dbackup.Policy, 
 		VerifyState:        dbackup.VerifyUnverified,
 		CreatedAt:          fin,
 	}
-	if err := m.Store.Write(context.Background(), func(r port.BackupRepo) error {
-		if _, err := r.UpdateBackupRunState(runID, leaseToken, dbackup.RunSucceeded, nil, &fin, encRes.CiphertextBytes, "", ""); err != nil {
+	if err := m.writeCleanup(func(r port.BackupRepo) error {
+		if _, err := r.TransitionBackupRun(runID, leaseToken, dbackup.EventSucceed, runPatch(nil, &fin, encRes.CiphertextBytes, "", "")); err != nil {
 			return err
 		}
 		if err := r.InsertBackupSnapshot(snap); err != nil {
@@ -1306,8 +1329,12 @@ func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreR
 	}
 	defer rc.Close()
 
+	tmpDir, err := m.hubTempDir()
+	if err != nil {
+		return port.ServiceRestoreResult{}, err
+	}
 	// Decrypt + AEAD-verify into a restricted temp file BEFORE touching live data.
-	plainPath, err := decryptServiceACBKToTemp(m.Codec, rc, targetKey, m.hubTempDir())
+	plainPath, err := decryptServiceACBKToTemp(m.Codec, rc, targetKey, tmpDir)
 	if err != nil {
 		return port.ServiceRestoreResult{}, fault.New(fault.SafetyCheck, "acbk decrypt failed: %v", err)
 	}
@@ -1340,13 +1367,16 @@ func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreR
 // hubTempDir returns the directory that gcLocalTempDir sweeps for stale Hub
 // staging residuals: the Hub snapshotter's temp dir when wired, otherwise the
 // system temp dir (which is also the production snapshotter's own fallback).
-func (m *Module) hubTempDir() string {
+func (m *Module) hubTempDir() (string, error) {
 	if m.Hub != nil {
-		if dir := m.Hub.TempDir(); dir != "" {
-			return dir
+		if dir := strings.TrimSpace(m.Hub.TempDir()); dir != "" {
+			return dir, nil
 		}
 	}
-	return os.TempDir()
+	if dir := strings.TrimSpace(m.TempDir); dir != "" {
+		return dir, nil
+	}
+	return "", fault.New(fault.Internal, "hub backup temp directory is not configured")
 }
 
 func decryptServiceACBKToTemp(codec port.BackupCodec, r io.Reader, targetKey []byte, tempDir string) (string, error) {

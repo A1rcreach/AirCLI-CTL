@@ -70,10 +70,17 @@ func (m *Module) Stop() {
 	m.stopped = true
 	cancel := m.baseCancel
 	done := m.loopDone
+	runCancels := make([]context.CancelFunc, 0, len(m.runCancels))
+	for _, rc := range m.runCancels {
+		runCancels = append(runCancels, rc)
+	}
 	m.mu.Unlock()
 
 	if cancel != nil {
 		cancel()
+	}
+	for _, rc := range runCancels {
+		rc()
 	}
 	if done != nil {
 		<-done

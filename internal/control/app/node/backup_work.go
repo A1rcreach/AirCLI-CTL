@@ -19,6 +19,7 @@ import (
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
@@ -73,13 +74,16 @@ func (m *Module) unregisterRelayFile(token string) relayFileEntry {
 	return e
 }
 
-func (m *Module) backupTempDir() string {
-	if m.BackupTempDir != "" {
-		dir := m.BackupTempDir
-		m.relayCleanupOnce.Do(func() { m.cleanupRelayTempDir(dir) })
-		return dir
+func (m *Module) backupTempDir() (string, error) {
+	dir := strings.TrimSpace(m.BackupTempDir)
+	if dir == "" {
+		return "", fault.New(fault.Internal, "node backup temp directory is not configured")
 	}
-	return os.TempDir()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", fmt.Errorf("prepare backup temp dir: %w", err)
+	}
+	m.relayCleanupOnce.Do(func() { m.cleanupRelayTempDir(dir) })
+	return dir, nil
 }
 
 // handleFetchBackupRelay serves an encrypted ACBK temp file to the Hub over
@@ -126,7 +130,12 @@ func (m *Module) handlePushBackupRestore(_ context.Context, st net.Conn, hdr Blo
 		_ = api.WriteFrame(st, BlobAck{Error: "invalid blob size"})
 		return
 	}
-	tmp, err := os.CreateTemp(m.backupTempDir(), "acbk-restore-*.tmp")
+	tmpDir, err := m.backupTempDir()
+	if err != nil {
+		_ = api.WriteFrame(st, BlobAck{Error: err.Error()})
+		return
+	}
+	tmp, err := os.CreateTemp(tmpDir, "acbk-restore-*.tmp")
 	if err != nil {
 		_ = api.WriteFrame(st, BlobAck{Error: err.Error()})
 		return
@@ -352,7 +361,11 @@ func (m *Module) executeBackupRun(ctx context.Context, peer SessionPeer, nodeID 
 		if grant.TargetSecretBase64 != "" || grant.TargetConfigJSON != "" {
 			return reportFail("credential_isolation_violation", errors.New("hub_relay grant must not carry external target credentials"))
 		}
-		tmp, err := os.CreateTemp(m.backupTempDir(), "acbk-relay-*.tmp")
+		tmpDir, err := m.backupTempDir()
+		if err != nil {
+			return reportFail("temp_dir_unconfigured", err)
+		}
+		tmp, err := os.CreateTemp(tmpDir, "acbk-relay-*.tmp")
 		if err != nil {
 			return reportFail("temp_file_failed", err)
 		}
@@ -497,8 +510,12 @@ func (m *Module) executeBackupRestore(ctx context.Context, peer SessionPeer, nod
 	}
 	defer cipherStream.Close()
 
+	tmpDir, terr := m.backupTempDir()
+	if terr != nil {
+		return reportFail("temp_dir_unconfigured", terr)
+	}
 	// Decrypt + AEAD-verify into a restricted temp file BEFORE touching live data.
-	plainPath, derr := decryptSpokeACBKToTemp(m.BackupCodec, cipherStream, targetKey, m.backupTempDir())
+	plainPath, derr := decryptSpokeACBKToTemp(m.BackupCodec, cipherStream, targetKey, tmpDir)
 	if derr != nil {
 		return reportFail("decode_failed", derr)
 	}

@@ -77,8 +77,8 @@ func (m *Module) startPolicyRunAsync(ctx context.Context, p dbackup.Policy, tg d
 	if !m.trackInflightStart(runID, cancel) {
 		cancel()
 		fin := m.Clock.Now().Unix()
-		_ = m.Store.Write(context.WithoutCancel(ctx), func(r port.BackupRepo) error {
-			_, _ = r.UpdateBackupRunState(runID, leaseToken, dbackup.RunCancelled, nil, &fin, 0, "stopping", "backup module is stopping")
+		_ = m.writeCleanup(func(r port.BackupRepo) error {
+			_, _ = r.TransitionBackupRun(runID, leaseToken, dbackup.EventCancel, runPatch(nil, &fin, 0, "stopping", "backup module is stopping"))
 			return r.ReleaseBackupLease(p.ID, leaseToken)
 		})
 		return dbackup.Run{}, fault.New(fault.Conflict, "backup module is stopping")
@@ -104,7 +104,7 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 
 	startUnix := m.Clock.Now().Unix()
 	_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
-		_, err := r.UpdateBackupRunState(run.ID, run.LeaseToken, dbackup.RunRunning, &startUnix, nil, 0, "", "")
+		_, err := r.TransitionBackupRun(run.ID, run.LeaseToken, dbackup.EventStart, runPatch(&startUnix, nil, 0, "", ""))
 		return err
 	})
 
@@ -124,7 +124,7 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 				return
 			case <-t.C:
 				until := m.Clock.Now().Unix() + int64(leaseDuration.Seconds())
-				_ = m.Store.Write(context.WithoutCancel(ctx), func(r port.BackupRepo) error {
+				_ = m.writeCleanup(func(r port.BackupRepo) error {
 					_, err := r.RenewBackupLease(p.ID, run.LeaseToken, until)
 					return err
 				})
@@ -137,8 +137,10 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		runRollbacks()
 		fin := m.Clock.Now().Unix()
 		st := dbackup.RunFailed
+		ev := dbackup.EventFail
 		if errors.Is(err, context.Canceled) {
 			st = dbackup.RunCancelled
+			ev = dbackup.EventCancel
 			code = "cancelled"
 		}
 		detail := ""
@@ -146,8 +148,8 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 			detail = err.Error()
 		}
 		consecutive := 0
-		_ = m.Store.Write(context.WithoutCancel(ctx), func(r port.BackupRepo) error {
-			_, _ = r.UpdateBackupRunState(run.ID, run.LeaseToken, st, nil, &fin, 0, code, detail)
+		_ = m.writeCleanup(func(r port.BackupRepo) error {
+			_, _ = r.TransitionBackupRun(run.ID, run.LeaseToken, ev, runPatch(nil, &fin, 0, code, detail))
 			if st == dbackup.RunFailed {
 				if cur, ok, _ := r.GetBackupPolicy(p.ID); ok {
 					consecutive = cur.ConsecutiveFailures + 1
@@ -197,7 +199,12 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		failRun("preflight_failed", err)
 		return
 	}
-	avail, err := m.Hub.AvailableBytes(m.Hub.TempDir())
+	tmpDir, err := m.hubTempDir()
+	if err != nil {
+		failRun("temp_dir_unconfigured", err)
+		return
+	}
+	avail, err := m.Hub.AvailableBytes(tmpDir)
 	if err != nil {
 		failRun("preflight_failed", err)
 		return
@@ -209,7 +216,7 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 	}
 
 	// 2. Snapshot ctl.db via VACUUM INTO.
-	snapPath := filepath.Join(m.Hub.TempDir(), fmt.Sprintf("ctl-snap-%s.db", run.ID))
+	snapPath := filepath.Join(tmpDir, fmt.Sprintf("ctl-snap-%s.db", run.ID))
 	rollbacks = append(rollbacks, func() { _ = os.Remove(snapPath) })
 	if err := m.Hub.Snapshot(ctx, snapPath); err != nil {
 		failRun("snapshot_failed", err)
@@ -296,7 +303,7 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		return
 	}
 	// Immediately register rollback for uploaded .acbk so any subsequent failure cleans up remote orphans.
-	rollbacks = append(rollbacks, func() { _ = store.Delete(context.WithoutCancel(ctx), objectKey) })
+	rollbacks = append(rollbacks, func() { _ = m.deleteBlobBounded(store, objectKey) })
 	if tarErr != nil {
 		failRun("tar_failed", tarErr)
 		return
@@ -338,7 +345,7 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		failRun(classifyBlobErrorCode(err), err)
 		return
 	}
-	rollbacks = append(rollbacks, func() { _ = store.Delete(context.WithoutCancel(ctx), manifestKey) })
+	rollbacks = append(rollbacks, func() { _ = m.deleteBlobBounded(store, manifestKey) })
 
 	finUnix := m.Clock.Now().Unix()
 	recFP := recKey.Fingerprint
@@ -361,8 +368,8 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 
 	_ = os.Remove(snapPath)
 
-	if err := m.Store.Write(context.WithoutCancel(ctx), func(r port.BackupRepo) error {
-		ok, err := r.UpdateBackupRunState(run.ID, run.LeaseToken, dbackup.RunSucceeded, nil, &finUnix, encOut.res.CiphertextBytes, "", "")
+	if err := m.writeCleanup(func(r port.BackupRepo) error {
+		ok, err := r.TransitionBackupRun(run.ID, run.LeaseToken, dbackup.EventSucceed, runPatch(nil, &finUnix, encOut.res.CiphertextBytes, "", ""))
 		if err != nil {
 			return err
 		}
@@ -392,7 +399,7 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 	m.applyRetention(ctx, p, tg, store, prefix, dbInfo.InstallationID)
 
 	stopRenew()
-	_ = m.Store.Write(context.WithoutCancel(ctx), func(r port.BackupRepo) error {
+	_ = m.writeCleanup(func(r port.BackupRepo) error {
 		return r.ReleaseBackupLease(p.ID, run.LeaseToken)
 	})
 }

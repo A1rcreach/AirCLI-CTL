@@ -101,21 +101,27 @@ func (m *Module) recordAudit(ctx context.Context, actor, via, op, target, outcom
 		Code:      code,
 		Detail:    redact.Line(detail),
 	}
-	_, _ = m.Audit.Append(context.WithoutCancel(ctx), rec)
+	cctx, cancel := cleanupContext(dbCommitTimeout)
+	defer cancel()
+	_, _ = m.Audit.Append(cctx, rec)
 }
 
 func (m *Module) emitAlert(ctx context.Context, enabled bool, sig dn.AlertSignal) {
 	if m.Notifier == nil || !enabled {
 		return
 	}
-	_ = m.Notifier.Emit(context.WithoutCancel(ctx), sig)
+	cctx, cancel := cleanupContext(dbCommitTimeout)
+	defer cancel()
+	_ = m.Notifier.Emit(cctx, sig)
 }
 
 func (m *Module) resolveAlert(ctx context.Context, dedupeKey string) {
 	if m.Notifier == nil || dedupeKey == "" {
 		return
 	}
-	_ = m.Notifier.Emit(context.WithoutCancel(ctx), dn.ResolveSignal(dedupeKey))
+	cctx, cancel := cleanupContext(dbCommitTimeout)
+	defer cancel()
+	_ = m.Notifier.Emit(cctx, dn.ResolveSignal(dedupeKey))
 }
 
 func backupRunFailedKey(policyID string) string { return api.TopicBackupRunFailed + ":" + policyID }

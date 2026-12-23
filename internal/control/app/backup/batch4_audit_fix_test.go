@@ -123,12 +123,16 @@ func TestVerifyAnchorMonotonicAndSameSecondAndTargetIsolated(t *testing.T) {
 		t.Fatalf("ChainAnchorSHA256 = %q, want %q", got, s2.ManifestSHA256)
 	}
 
-	// Now replay recordVerifyOutcome using stale pol (anchor=Genesis) and older snap s2:
-	// DB anchor is already s2.ManifestSHA256 so it MUST NOT regress.
+	// Deleted snapshot s2 must be rejected by TransitionBackupSnapshotVerify (deleted_at IS NULL).
 	stalePol := pol
 	stalePol.ChainAnchorSHA256 = hashchain.Genesis
-	if _, err := m.recordVerifyOutcome(ctx, stalePol, tgNew, s2, dbackup.VerifyIntegrity, nil); err != nil {
-		t.Fatalf("stale recordVerifyOutcome: %v", err)
+	if _, err := m.recordVerifyOutcome(ctx, stalePol, tgNew, s2, dbackup.VerifyIntegrity, nil); err == nil {
+		t.Fatal("expected recordVerifyOutcome on deleted snapshot s2 to be rejected")
+	}
+	// Replay recordVerifyOutcome using stale pol (anchor=Genesis) and alive snap s3:
+	// DB anchor is already s2.ManifestSHA256 so it MUST NOT regress.
+	if _, err := m.recordVerifyOutcome(ctx, stalePol, tgNew, s3, dbackup.VerifyIntegrity, nil); err != nil {
+		t.Fatalf("stale recordVerifyOutcome on alive s3: %v", err)
 	}
 	if got := repo.policies["p-1"].ChainAnchorSHA256; got != s2.ManifestSHA256 {
 		t.Fatalf("ChainAnchorSHA256 regressed to %q, want %q", got, s2.ManifestSHA256)

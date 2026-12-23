@@ -354,6 +354,16 @@ type HubSnapshotter interface {
 }
 
 // BackupRepo is the persistence port for backup tables.
+// RunPatch holds optional column updates applied atomically during
+// BackupRepo.TransitionBackupRun.
+type RunPatch struct {
+	StartedAt    *int64
+	FinishedAt   *int64
+	BytesWritten int64
+	ErrorCode    string
+	ErrorDetail  string
+}
+
 type BackupRepo interface {
 	BackupStartupState() (dbackup.StartupState, error)
 	InstallationID() (string, error)
@@ -386,7 +396,7 @@ type BackupRepo interface {
 	GetBackupRun(id string) (dbackup.Run, bool, error)
 	ListBackupRuns(policyID string, limit int) ([]dbackup.Run, error)
 	ListActiveBackupRuns() ([]dbackup.Run, error)
-	UpdateBackupRunState(id, leaseToken string, state dbackup.RunState, startedAt, finishedAt *int64, bytesWritten int64, errCode, errDetail string) (bool, error)
+	TransitionBackupRun(id, leaseToken string, ev dbackup.RunEvent, patch RunPatch) (bool, error)
 	RequestBackupRunCancel(id string) (bool, error)
 	RecoverAllInflightBackupRuns(now int64) ([]dbackup.Run, error)
 	RecoverOrphanBackupRuns(now int64) ([]dbackup.Run, error)
@@ -398,7 +408,7 @@ type BackupRepo interface {
 	InsertBackupSnapshot(s dbackup.Snapshot) error
 	GetBackupSnapshot(id string) (dbackup.Snapshot, bool, error)
 	ListBackupSnapshots(policyID string, includeDeleted bool) ([]dbackup.Snapshot, error)
-	UpdateBackupSnapshotVerify(id string, state dbackup.VerifyState, verifiedAt int64) error
+	TransitionBackupSnapshotVerify(id string, to dbackup.VerifyState, verifiedAt int64) (bool, error)
 	SetBackupSnapshotPinned(id string, pinned bool) error
 	MarkBackupSnapshotDeleted(id string, deletedAt int64, tombstoneKey string) error
 	ClearBackupSnapshotTombstone(id string) error

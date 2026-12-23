@@ -54,6 +54,7 @@ type Module struct {
 	Relay       port.NodeStreamRelay
 	HostStream  port.HostBackupStreamer
 	LocalNodeID func() string
+	TempDir     string
 	Notifier    module.Notifier
 	Audit       Auditor
 
@@ -1406,8 +1407,12 @@ func (m *Module) snapshotDrillReport(c *module.Call) (any, error) {
 		if !ok || cur.DeletedAt != nil {
 			return fault.New(fault.NotFound, "backup snapshot %q not found", p.ID)
 		}
-		if err := r.UpdateBackupSnapshotVerify(p.ID, next, now); err != nil {
+		updated, err := r.TransitionBackupSnapshotVerify(p.ID, next, now)
+		if err != nil {
 			return err
+		}
+		if !updated {
+			return fault.New(fault.Conflict, "snapshot %q cannot transition verify_state from %s to %s", p.ID, cur.VerifyState, next)
 		}
 		pol, _, _ = r.GetBackupPolicy(cur.PolicyID)
 		tg, _, _ = r.GetBackupTarget(cur.TargetID)

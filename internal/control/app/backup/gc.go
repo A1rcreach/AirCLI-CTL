@@ -179,7 +179,9 @@ func (m *Module) runGC(ctx context.Context) {
 
 	// 3. Clean stale local Hub backup staging directories when no Hub run is active.
 	if !hubBusy {
-		m.gcLocalTempDir(ctx, m.hubTempDir(), now)
+		if dir, err := m.hubTempDir(); err == nil {
+			m.gcLocalTempDir(ctx, dir, now)
+		}
 	}
 }
 
@@ -264,7 +266,7 @@ func (m *Module) gcPrunedTombstones(ctx context.Context, p dbackup.Policy, tg db
 			return
 		}
 		if err := store.Delete(ctx, *s.TombstoneKey); err == nil {
-			if cerr := m.Store.Write(context.WithoutCancel(ctx), func(r port.BackupRepo) error {
+			if cerr := m.writeCleanup(func(r port.BackupRepo) error {
 				return r.ClearBackupSnapshotTombstone(s.ID)
 			}); cerr != nil {
 				slog.Warn("backup gc clear tombstone key failed",

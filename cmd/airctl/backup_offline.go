@@ -149,10 +149,7 @@ func (h ctlHubSnapshotter) AvailableBytes(dir string) (int64, error) {
 func (h ctlHubSnapshotter) ServiceConfigPath() string { return h.cfgPath }
 
 func (h ctlHubSnapshotter) TempDir() string {
-	if h.tmpDir != "" {
-		return h.tmpDir
-	}
-	return os.TempDir()
+	return h.tmpDir
 }
 
 func (h ctlHubSnapshotter) VerifySnapshotDB(ctx context.Context, dbPath string) (port.HubDBInfo, error) {

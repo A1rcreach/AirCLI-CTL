@@ -14,7 +14,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
-	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
 )
 
 // verifySnapshotIntegrity performs Hub-side ciphertext integrity verification
@@ -283,8 +282,12 @@ func (m *Module) recordVerifyOutcome(ctx context.Context, pol dbackup.Policy, tg
 	}
 	newAnchor := ""
 	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
-		if err := r.UpdateBackupSnapshotVerify(snap.ID, next, now); err != nil {
+		updated, err := r.TransitionBackupSnapshotVerify(snap.ID, next, now)
+		if err != nil {
 			return err
+		}
+		if !updated {
+			return fault.New(fault.Conflict, "snapshot %q verify state changed concurrently", snap.ID)
 		}
 		if next != dbackup.VerifyIntegrity && next != dbackup.VerifyRestore {
 			return nil
@@ -373,7 +376,7 @@ func (m *Module) startPolicyVerifyAsync(ctx context.Context, p dbackup.Policy, t
 		acquired = ok
 		if !ok {
 			fin := nowUnix
-			_, _ = r.UpdateBackupRunState(run.ID, leaseTok, dbackup.RunCancelled, run.StartedAt, &fin, 0, "conflict", "another run holds policy lease")
+			_, _ = r.TransitionBackupRun(run.ID, leaseTok, dbackup.EventCancel, runPatch(run.StartedAt, &fin, 0, "conflict", "another run holds policy lease"))
 		}
 		return nil
 	}); err != nil {
@@ -387,8 +390,8 @@ func (m *Module) startPolicyVerifyAsync(ctx context.Context, p dbackup.Policy, t
 	if !m.trackInflightStart(run.ID, cancel) {
 		cancel()
 		fin := m.Clock.Now().Unix()
-		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
-			_, _ = r.UpdateBackupRunState(run.ID, leaseTok, dbackup.RunCancelled, run.StartedAt, &fin, 0, "cancelled", "backup module is shutting down")
+		_ = m.writeCleanup(func(r port.BackupRepo) error {
+			_, _ = r.TransitionBackupRun(run.ID, leaseTok, dbackup.EventCancel, runPatch(run.StartedAt, &fin, 0, "cancelled", "backup module is shutting down"))
 			return r.ReleaseBackupLease(p.ID, leaseTok)
 		})
 		return dbackup.Run{}, fault.New(fault.Conflict, "backup module is shutting down")
@@ -414,7 +417,7 @@ func (m *Module) executePolicyVerify(ctx context.Context, p dbackup.Policy, tg d
 			case <-ctx.Done():
 				return
 			case <-ticker.C:
-				_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
+				_ = m.writeCleanup(func(r port.BackupRepo) error {
 					_, err := r.RenewBackupLease(p.ID, run.LeaseToken, m.Clock.Now().Add(leaseDuration).Unix())
 					return err
 				})
@@ -424,14 +427,9 @@ func (m *Module) executePolicyVerify(ctx context.Context, p dbackup.Policy, tg d
 	defer close(renewDone)
 
 	finish := func(ev dbackup.RunEvent, errCode, errDetail string) {
-		nextState, err := dbackup.TransitionRun(dbackup.RunRunning, ev)
-		if err != nil {
-			nextState = dbackup.RunFailed
-		}
 		fin := m.Clock.Now().Unix()
-		safeDetail := redact.Line(errDetail)
-		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
-			_, _ = r.UpdateBackupRunState(run.ID, run.LeaseToken, nextState, run.StartedAt, &fin, 0, errCode, safeDetail)
+		_ = m.writeCleanup(func(r port.BackupRepo) error {
+			_, _ = r.TransitionBackupRun(run.ID, run.LeaseToken, ev, runPatch(run.StartedAt, &fin, 0, errCode, errDetail))
 			return r.ReleaseBackupLease(p.ID, run.LeaseToken)
 		})
 	}

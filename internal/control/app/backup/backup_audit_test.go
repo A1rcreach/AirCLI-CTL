@@ -9,6 +9,8 @@ import (
 	"iter"
 	"log/slog"
 	"os"
+	"maps"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -20,6 +22,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
 )
 
 type fakeClock struct {
@@ -90,7 +93,18 @@ func (f *fakeRepo) Read(_ context.Context, fn func(port.BackupRepo) error) error
 func (f *fakeRepo) Write(_ context.Context, fn func(port.BackupRepo) error) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	return fn(f)
+	runsSnap := maps.Clone(f.runs)
+	snapsSnap := maps.Clone(f.snapshots)
+	polsSnap := maps.Clone(f.policies)
+	leasesSnap := maps.Clone(f.leases)
+	if err := fn(f); err != nil {
+		f.runs = runsSnap
+		f.snapshots = snapsSnap
+		f.policies = polsSnap
+		f.leases = leasesSnap
+		return err
+	}
+	return nil
 }
 
 func (f *fakeRepo) BackupStartupState() (dbackup.StartupState, error) {
@@ -208,17 +222,24 @@ func (f *fakeRepo) ListActiveBackupRuns() ([]dbackup.Run, error) {
 	}
 	return out, nil
 }
-func (f *fakeRepo) UpdateBackupRunState(id, leaseToken string, state dbackup.RunState, startedAt, finishedAt *int64, bw int64, code, detail string) (bool, error) {
+func (f *fakeRepo) TransitionBackupRun(id, leaseToken string, ev dbackup.RunEvent, patch port.RunPatch) (bool, error) {
+	tr, err := dbackup.ResolveRunTransition(ev)
+	if err != nil {
+		return false, err
+	}
 	r, ok := f.runs[id]
-	if !ok || r.LeaseToken != leaseToken {
+	if !ok || r.LeaseToken != leaseToken || !slices.Contains(tr.From, r.State) {
 		return false, nil
 	}
-	r.State, r.BytesWritten, r.ErrorCode, r.ErrorDetail = state, bw, code, detail
-	if startedAt != nil {
-		r.StartedAt = startedAt
+	r.State = tr.To
+	r.BytesWritten = patch.BytesWritten
+	r.ErrorCode = patch.ErrorCode
+	r.ErrorDetail = redact.Line(patch.ErrorDetail)
+	if patch.StartedAt != nil {
+		r.StartedAt = patch.StartedAt
 	}
-	if finishedAt != nil {
-		r.FinishedAt = finishedAt
+	if patch.FinishedAt != nil {
+		r.FinishedAt = patch.FinishedAt
 	}
 	f.runs[id] = r
 	return true, nil
@@ -307,13 +328,19 @@ func (f *fakeRepo) ListBackupSnapshots(policyID string, includeDeleted bool) ([]
 	}
 	return out, nil
 }
-func (f *fakeRepo) UpdateBackupSnapshotVerify(id string, state dbackup.VerifyState, verifiedAt int64) error {
-	if s, ok := f.snapshots[id]; ok {
-		s.VerifyState = state
-		s.VerifiedAt = &verifiedAt
-		f.snapshots[id] = s
+func (f *fakeRepo) TransitionBackupSnapshotVerify(id string, to dbackup.VerifyState, verifiedAt int64) (bool, error) {
+	preds, err := dbackup.ValidVerifyPredecessors(to)
+	if err != nil {
+		return false, err
 	}
-	return nil
+	s, ok := f.snapshots[id]
+	if !ok || s.DeletedAt != nil || !slices.Contains(preds, s.VerifyState) {
+		return false, nil
+	}
+	s.VerifyState = to
+	s.VerifiedAt = &verifiedAt
+	f.snapshots[id] = s
+	return true, nil
 }
 func (f *fakeRepo) SetBackupSnapshotPinned(_ string, _ bool) error { return nil }
 func (f *fakeRepo) MarkBackupSnapshotDeleted(id string, deletedAt int64, tombstoneKey string) error {

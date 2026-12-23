@@ -135,9 +135,10 @@ func TestSpokeBackupWorkHubRelayAndTempCleanup(t *testing.T) {
 	t.Parallel()
 	host := &fakeHostBackupStreamer{data: []byte("tar-data-from-spoke")}
 	m := &Module{
-		Env:         module.Env{Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}},
-		HostBackup:  host,
-		BackupCodec: fakeSpokeCodec{},
+		Env:           module.Env{Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}},
+		HostBackup:    host,
+		BackupCodec:   fakeSpokeCodec{},
+		BackupTempDir: t.TempDir(),
 	}
 
 	targetKey := bytes.Repeat([]byte{0x55}, 32)
@@ -302,7 +303,11 @@ func TestSpokeRestoreRejectsTamperedBeforeHostWrite(t *testing.T) {
 	tampered := []byte("tampered-acbk-stream")
 
 	// Stage via backupTempDir (which also runs one-time orphan GC).
-	staged := filepath.Join(m.backupTempDir(), "staged-tamper.acbk")
+	tmpDir, err := m.backupTempDir()
+	if err != nil {
+		t.Fatalf("backupTempDir: %v", err)
+	}
+	staged := filepath.Join(tmpDir, "staged-tamper.acbk")
 	if err := os.WriteFile(staged, tampered, 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -343,4 +348,12 @@ func (c partialFailBackupCodec) DecodeServiceStream(r io.Reader, w io.Writer, _ 
 	_, _ = io.Copy(io.Discard, r)
 	_, _ = w.Write([]byte("partial-plaintext-before-tag-failure"))
 	return port.ServiceDecodeResult{}, c.err
+}
+
+func TestBackupTempDirFailsFastWhenUnconfigured(t *testing.T) {
+	t.Parallel()
+	m := &Module{}
+	if dir, err := m.backupTempDir(); err == nil || dir != "" {
+		t.Fatalf("backupTempDir() = (%q, %v), want error and empty dir", dir, err)
+	}
 }

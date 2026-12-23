@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"log/slog"
 	"reflect"
 	"sort"
@@ -136,6 +137,7 @@ type Deps struct {
 	RecoveryCodec   port.RecoveryKeyCodec
 	HubSnapshotter  port.HubSnapshotter
 	MasterKeyReader port.MasterKeySnapshotReader
+	BackupTempDir   string
 }
 
 // App is the assembled control plane.
@@ -1003,6 +1005,17 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 	backupMod.Relay = router
 	backupMod.LocalNodeID = router.LocalID
 	nodeMod.BackupBridge = backupMod
+	backupTmpDir := strings.TrimSpace(d.BackupTempDir)
+	if backupTmpDir == "" && d.HubSnapshotter != nil {
+		backupTmpDir = strings.TrimSpace(d.HubSnapshotter.TempDir())
+	}
+	if backupTmpDir != "" {
+		if err := os.MkdirAll(backupTmpDir, 0o700); err != nil {
+			return nil, fmt.Errorf("prepare backup temp dir: %w", err)
+		}
+		backupMod.TempDir = backupTmpDir
+		nodeMod.BackupTempDir = backupTmpDir
+	}
 	nodeMod.BackupBlobs = d.BackupBlobs
 	nodeMod.BackupCodec = d.BackupCodec
 	if hs, ok := d.Daemon.(port.HostBackupStreamer); ok {

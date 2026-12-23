@@ -41,7 +41,7 @@ type Control struct {
 	Rule             string   `json:"rule"`
 	ReasonCode       string   `json:"reason_code"`
 	Detail           string   `json:"detail"`
-	Scope            []string `json:"scope,omitempty"`
+	Scope            FieldSet `json:"scope"`
 	AuthzRevision    int64    `json:"authz_revision,omitempty"`
 	ResourceRevision int64    `json:"resource_revision,omitempty"`
 	// Adopt is Hub's service.adopt decision for service.create when an
@@ -64,9 +64,9 @@ type Grant struct {
 	// reason_codes); Detail says it in English for logs and errors.
 	ReasonCode string `json:"reason_code"`
 	Detail     string `json:"detail"`
-	// Fields are the result fields the allow grants; empty means every
-	// field the operation declares. The control service crops the reply.
-	Fields []string `json:"fields,omitempty"`
+	// Fields is the explicit result-field projection the allow grants.
+	// The control service crops the reply.
+	Fields FieldSet `json:"fields"`
 	// Revision is the target's revision state.target reported: the
 	// host agent refuses a write when the target has changed since.
 	Revision int64 `json:"revision,omitempty"`

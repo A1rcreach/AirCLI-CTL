@@ -1026,7 +1026,8 @@ type RoleRule struct {
 	Effect string   `json:"effect"`
 	Ops    []string `json:"ops"`
 	When   []Cond   `json:"when,omitempty"`
-	Fields []string `json:"fields,omitempty"`
+	// Fields is the explicit result-field projection; required on the wire.
+	Fields FieldSet `json:"fields"`
 }
 
 // AccessGrantCreateParams writes a role, direct, or temporary grant.
@@ -2114,9 +2115,8 @@ type AccessDecision struct {
 	// AuthzRevision the authorization revision the decision was made on.
 	Roles         []string `json:"roles"`
 	AuthzRevision int64    `json:"authz_revision"`
-	// Fields are the result fields the allow grants; empty means every
-	// field the operation declares.
-	Fields []string `json:"fields,omitempty"`
+	// Fields is the explicit result-field projection the allow grants.
+	Fields FieldSet `json:"fields"`
 }
 
 type AccessExplainResult struct {

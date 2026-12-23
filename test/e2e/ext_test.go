@@ -255,7 +255,7 @@ func TestExtensionClasses(t *testing.T) {
 	if n == 0 {
 		t.Fatal("no extension operations")
 	}
-	rule := spi.Rule{Effect: spi.EffectAllow, Actions: []string{"service.ext.docker.*"}, When: []expr.Cond{expr.Eq("resource.name", "web")}}
+	rule := spi.Rule{Effect: spi.EffectAllow, Actions: []string{"service.ext.docker.*"}, When: []expr.Cond{expr.Eq("resource.name", "web")}, Fields: schema.AllFields()}
 	if err := authz.CheckRules(metas, []spi.Rule{rule}, nil); err != nil {
 		t.Fatalf("a wildcard of extension writes: %v", err)
 	}

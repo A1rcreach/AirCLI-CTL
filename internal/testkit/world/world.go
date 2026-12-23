@@ -680,6 +680,7 @@ func (w *World) Permit(role string, ops ...string) {
 		When: []api.Cond{
 			{Eq: &api.Cmp{Left: api.Expr{Ref: "resource.plain"}, Right: api.Expr{Str: &plainTrue}}},
 		},
+		Fields: api.AllFields(),
 	}
 	var cur api.AccessRoleResult
 	if err := w.As("alice", api.OpAccessRoleShow, api.NameParams{Name: role}, &cur); Code(err) == api.CodeNotFound {

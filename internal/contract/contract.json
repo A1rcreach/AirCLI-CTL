@@ -6850,12 +6850,10 @@
    {
     "name": "fields",
     "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
+     "kind": "ref",
+     "ref": "FieldSet"
     },
-    "optional": true
+    "optional": false
    }
   ],
   "AccessExplainParams": [
@@ -11876,6 +11874,25 @@
     "optional": false
    }
   ],
+  "FieldSet": [
+   {
+    "name": "all",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "list",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   }
+  ],
   "GatewayPlacedCert": [
    {
     "name": "name",
@@ -16431,12 +16448,10 @@
    {
     "name": "fields",
     "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
+     "kind": "ref",
+     "ref": "FieldSet"
     },
-    "optional": true
+    "optional": false
    }
   ],
   "RoleVersion": [

@@ -37,8 +37,8 @@ func TestAuthzRevisionMovesWithEveryAuthzChange(t *testing.T) {
 			t.Errorf("%s: revision %d -> %d", what, before, after)
 		}
 	}
-	step("role create", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "ops2", Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}}}}, true)
-	step("role edit", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "ops2", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"group.list"}}}}, true)
+	step("role create", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "ops2", Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}, Fields: api.AllFields()}}}, true)
+	step("role edit", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "ops2", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"group.list"}, Fields: api.AllFields()}}}, true)
 	step("role rollback", api.OpAccessRoleRollback, api.AccessRoleRollbackParams{Name: "ops2", To: 1, ExpectVersion: 2}, true)
 	var gr api.AccessGrantResult
 	before := revision(t, w)
@@ -63,14 +63,14 @@ func TestRevokedStreamDisconnects(t *testing.T) {
 	installPlain(t, w, "web") // something for bob's stream to start with
 	_, _, done := w.Follow("bob", api.OpSystemEvents, api.EventsParams{Follow: true})
 	// an unrelated authorization change keeps the stream
-	w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "other", Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}}}}, nil)
+	w.Must("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "other", Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}, Fields: api.AllFields()}}}, nil)
 	select {
 	case err := <-done:
 		t.Fatalf("an unrelated change ended the stream: %v", err)
 	case <-time.After(300 * time.Millisecond):
 	}
 	r := roleShow(t, w, "member")
-	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: r.Role.Version, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}}}}, nil)
+	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: r.Role.Version, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}, Fields: api.AllFields()}}}, nil)
 	w.Must("alice", api.OpServiceRestart, api.NameParams{Name: "web"}, nil) // the next event
 	select {
 	case err := <-done:

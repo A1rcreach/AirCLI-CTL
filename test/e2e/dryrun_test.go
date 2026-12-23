@@ -23,7 +23,7 @@ func TestDryRunWritesNothing(t *testing.T) {
 	rev := revision(t, w)
 	cur := roleShow(t, w, "member").Role.Version
 	var v api.AccessRoleVersionResult
-	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}}}, DryRun: true}, &v)
+	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"host_user.list"}, Fields: api.AllFields()}}, DryRun: true}, &v)
 	if !v.DryRun || v.Version != cur+1 || len(v.Change.Removed) == 0 {
 		t.Fatalf("edit preview %+v", v)
 	}
@@ -85,7 +85,7 @@ func TestDiffImpactCount(t *testing.T) {
 	cur := roleShow(t, w, "member").Role.Version
 	var v api.AccessRoleVersionResult
 	w.Must("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{
-		{Effect: "allow", Ops: []string{"host_user.list"}}, {Effect: "allow", Ops: []string{"service.restart"}, When: []api.Cond{condEq("resource.name", "web")}}}}, &v)
+		{Effect: "allow", Ops: []string{"host_user.list"}, Fields: api.AllFields()}, {Effect: "allow", Ops: []string{"service.restart"}, When: []api.Cond{condEq("resource.name", "web")}, Fields: api.AllFields()}}}, &v)
 	if v.DryRun || v.Change.Accounts != int64(holders) || holders == 0 {
 		t.Fatalf("accounts %d, holders %d", v.Change.Accounts, holders)
 	}
@@ -117,8 +117,8 @@ func TestNoEscalation(t *testing.T) {
 		op     api.Op
 		params any
 	}{
-		{api.OpAccessRoleCreate, api.AccessRoleParams{Name: "mine", Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"service.restart"}}}}},
-		{api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"service.uninstall"}}}, DryRun: true}},
+		{api.OpAccessRoleCreate, api.AccessRoleParams{Name: "mine", Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"service.restart"}, Fields: api.AllFields()}}}},
+		{api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "member", ExpectVersion: cur, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"service.uninstall"}, Fields: api.AllFields()}}, DryRun: true}},
 		{api.OpAccessGrantCreate, api.AccessGrantCreateParams{Account: "bob", Source: "role", Role: "admin"}},
 		{api.OpIdentityAccountCreate, api.AccountCreateParams{Name: "bob2"}},
 	}

@@ -60,7 +60,7 @@ func TestSelfOpsNeverInRoles(t *testing.T) {
 			continue
 		}
 		n++
-		if err := authz.CheckRules(metas, []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{op}}}, nil); err == nil {
+		if err := authz.CheckRules(metas, []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{op}, Fields: schema.AllFields()}}, nil); err == nil {
 			t.Errorf("self operation %s can be part of a role", op)
 		}
 		if m.Delegable() {
@@ -123,7 +123,7 @@ func TestAuthorizedOpsMayEnterARole(t *testing.T) {
 		t.Fatal("no authorized operation in the table")
 	}
 	for _, op := range ops {
-		if err := authz.CheckRules(metas, []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{op}}}, nil); err != nil {
+		if err := authz.CheckRules(metas, []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{op}, Fields: schema.AllFields()}}, nil); err != nil {
 			t.Errorf("%s cannot be part of a role: %v", op, err)
 		}
 	}
@@ -149,7 +149,7 @@ func TestExplicitOnlyNotMatchedByWildcard(t *testing.T) {
 			store.AddGrant("", "bob", spi.Grant{
 				ID:     "g1",
 				Source: spi.GrantDirect,
-				Rules:  []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{wc}}},
+				Rules:  []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{wc}, Fields: schema.AllFields()}},
 			})
 			eng, err := kitauthz.New(kitauthz.WithRegistry(reg), kitauthz.WithTransactor(store))
 			if err != nil {
@@ -212,12 +212,12 @@ func TestInternalNeverInAnyRole(t *testing.T) {
 func neverGranted(t *testing.T, reg *schema.Registry, metas map[string]schema.ActionMeta, op string) {
 	t.Helper()
 	when := []expr.Cond{expr.Eq("resource.name", "web")}
-	for _, r := range []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{op}}, {Effect: spi.EffectAllow, Actions: []string{op}, When: when}} {
+	for _, r := range []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{op}, Fields: schema.AllFields()}, {Effect: spi.EffectAllow, Actions: []string{op}, When: when, Fields: schema.AllFields()}} {
 		if err := authz.CheckRules(metas, []spi.Rule{r}, nil); err == nil {
 			t.Errorf("%s (mode %s) can be part of a role: %+v", op, metas[op].Mode, r)
 		}
 	}
-	forged := []spi.Rule{{Effect: spi.EffectAllow, Actions: append([]string{op}, wildcards(op)...)}}
+	forged := []spi.Rule{{Effect: spi.EffectAllow, Actions: append([]string{op}, wildcards(op)...), Fields: schema.AllFields()}}
 	store := authztest.NewMemoryStore()
 	store.SetPrincipal(spi.PrincipalRecord{ID: "bob", Status: spi.StatusActive})
 	store.SetRole("", "forged", forged...)

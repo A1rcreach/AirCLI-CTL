@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 22,
-      "loc": 9476
+      "loc": 9477
     },
     {
       "level": 0,
@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 15,
-      "loc": 9080
+      "loc": 9226
     },
     {
       "level": 1,
@@ -86,7 +86,7 @@
       ],
       "z": 360,
       "packages": 48,
-      "loc": 39026
+      "loc": 39057
     },
     {
       "level": 5,
@@ -285,8 +285,8 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 7319,
-      "testLoc": 345,
+      "loc": 7465,
+      "testLoc": 399,
       "files": [
         {
           "name": "access.go",
@@ -331,6 +331,10 @@
         {
           "name": "extengine.go",
           "loc": 110
+        },
+        {
+          "name": "fieldset.go",
+          "loc": 146
         },
         {
           "name": "forward.go",
@@ -1441,7 +1445,7 @@
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
       "loc": 4210,
-      "testLoc": 1176,
+      "testLoc": 1177,
       "files": [
         {
           "name": "account.go",
@@ -1641,7 +1645,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package authz is the control plane's sole Policy Decision Point (PDP), built as a thin AirCreach domain adapter over github.com/A1rcreach/air-kit/go/authz.",
-      "loc": 1039,
+      "loc": 1041,
       "testLoc": 396,
       "files": [
         {
@@ -1650,7 +1654,7 @@
         },
         {
           "name": "rules.go",
-          "loc": 296
+          "loc": 298
         }
       ],
       "external": [
@@ -1752,7 +1756,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the host agent with the grant) and write the audit result.",
-      "loc": 1610,
+      "loc": 1609,
       "testLoc": 1250,
       "files": [
         {
@@ -1769,7 +1773,7 @@
         },
         {
           "name": "execute.go",
-          "loc": 176
+          "loc": 175
         },
         {
           "name": "guard.go",
@@ -1985,7 +1989,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package module is the base of the control plane's use-case modules (L4.0): the operation table entry (OpDef: class, effect, confirmation tier, resource loader, handler), one authorized invocation (Call) and the environment every module gets (Env).",
-      "loc": 916,
+      "loc": 946,
       "testLoc": 47,
       "files": [
         {
@@ -2003,6 +2007,10 @@
         {
           "name": "fault.go",
           "loc": 40
+        },
+        {
+          "name": "fields.go",
+          "loc": 30
         },
         {
           "name": "items.go",
@@ -2241,7 +2249,7 @@
       "module": "control/app",
       "doc": "Package policy owns the access policy: roles, their immutable versions, and all access grants (role, direct, temporary).",
       "loc": 901,
-      "testLoc": 70,
+      "testLoc": 71,
       "files": [
         {
           "name": "policy.go",
@@ -5316,7 +5324,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package world runs the complete system in-process: the host agent (real store, journal and wire protocol, every module, on top of the in-memory fakes) and the control service's control plane in front of it (ctl.db, ctl.sock, the link).",
-      "loc": 935,
+      "loc": 936,
       "testLoc": 0,
       "files": [
         {
@@ -5329,7 +5337,7 @@
         },
         {
           "name": "world.go",
-          "loc": 719
+          "loc": 720
         }
       ],
       "imports": 33,
@@ -8691,8 +8699,8 @@
   ],
   "stats": {
     "packages": 170,
-    "loc": 101703,
-    "testLoc": 28112,
+    "loc": 101881,
+    "testLoc": 28168,
     "edges": 783,
     "violations": 0,
     "unassigned": 0

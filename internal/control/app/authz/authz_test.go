@@ -97,7 +97,7 @@ func TestSnapshotDecideRoleAndLocalNode(t *testing.T) {
 				Rules: []spi.Rule{{
 					Effect:  spi.EffectAllow,
 					Actions: []string{"service.restart"},
-					When:    []expr.Cond{expr.Eq("context.node", "local")},
+					When:    []expr.Cond{expr.Eq("context.node", "local")}, Fields: schema.AllFields(),
 				}},
 			},
 		},
@@ -163,7 +163,7 @@ func TestStillValidFastPathAndTransition(t *testing.T) {
 				Account:  "bob",
 				Source:   port.GrantTemporary,
 				NotAfter: 1060,
-				Rules:    []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"service.show"}}},
+				Rules:    []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"service.show"}, Fields: schema.AllFields()}},
 			}},
 		},
 	}
@@ -220,14 +220,14 @@ func TestTokenScopesAttenuationAndDelegation(t *testing.T) {
 	}
 	// Delegation beyond token scope must fail.
 	err := p.AuthorizeGrantInTx(context.Background(), repo, caller, []spi.Rule{
-		{Effect: spi.EffectAllow, Actions: []string{"service.restart"}},
+		{Effect: spi.EffectAllow, Actions: []string{"service.restart"}, Fields: schema.AllFields()},
 	}, expr.Window{}, testMetas())
 	if err == nil {
 		t.Fatal("expected delegation escalation beyond token scope to fail")
 	}
 	// Root without token scopes can delegate anything.
 	if err := p.AuthorizeGrantInTx(context.Background(), repo, module.Caller{User: did.Root, Via: "cli"}, []spi.Rule{
-		{Effect: spi.EffectAllow, Actions: []string{"service.restart"}},
+		{Effect: spi.EffectAllow, Actions: []string{"service.restart"}, Fields: schema.AllFields()},
 	}, expr.Window{}, testMetas()); err != nil {
 		t.Fatalf("root delegation failed: %v", err)
 	}
@@ -275,7 +275,7 @@ func TestSingletonEngineFieldsAndSingleCurrentQuery(t *testing.T) {
 				"viewer": {
 					Role:    "viewer",
 					Version: 1,
-					Rules:   []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"service.show"}, Fields: []string{"name"}}},
+					Rules:   []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"service.show"}, Fields: schema.SomeFields("name")}},
 				},
 			},
 		},
@@ -335,7 +335,7 @@ func TestTokenScopesDelegationPreventsCrossKindAndStillValidBlocksEmptyNode(t *t
 		},
 	}
 	if err := p.AuthorizeGrantInTx(context.Background(), repo, svcTok, []spi.Rule{
-		{Effect: spi.EffectAllow, Actions: []string{"node.show"}, When: []expr.Cond{expr.Eq("resource.name", "api")}},
+		{Effect: spi.EffectAllow, Actions: []string{"node.show"}, When: []expr.Cond{expr.Eq("resource.name", "api")}, Fields: schema.AllFields()},
 	}, expr.Window{}, metas); err == nil {
 		t.Fatal("service-scoped token delegated node.show without resource.kind==service")
 	}
@@ -344,7 +344,7 @@ func TestTokenScopesDelegationPreventsCrossKindAndStillValidBlocksEmptyNode(t *t
 		{Effect: spi.EffectAllow, Actions: []string{"service.show"}, When: []expr.Cond{
 			expr.Eq("resource.kind", module.Service),
 			expr.Eq("resource.name", "api"),
-		}},
+		}, Fields: schema.AllFields()},
 	}, expr.Window{}, metas); err != nil {
 		t.Fatalf("service-scoped token valid delegation failed: %v", err)
 	}

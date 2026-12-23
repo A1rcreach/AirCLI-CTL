@@ -146,7 +146,7 @@ func TestSelfOpNeverPermitted(t *testing.T) {
 	w := world.New(t)
 	_ = w.As("alice", api.OpAccessRoleCreate, api.AccessRoleParams{Name: "r"}, nil)
 	for _, op := range []string{"identity.whoami", "notify.list", "access.check", "identity.totp.begin"} {
-		err := w.As("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "r", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{op}}}}, nil)
+		err := w.As("alice", api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "r", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{op}, Fields: api.AllFields()}}}, nil)
 		if world.Code(err) != api.CodeInvalid {
 			t.Errorf("%s: %v", op, err)
 		}
@@ -165,7 +165,7 @@ func TestAdminImmutable(t *testing.T) {
 		if err := w.As(as, api.OpAccessRoleDelete, api.NameParams{Name: "admin"}, nil); world.Code(err) != api.CodeInvalid {
 			t.Errorf("%s deleted admin: %v", as, err)
 		}
-		if err := w.As(as, api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "admin", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"service.stop"}}}}, nil); world.Code(err) != api.CodeInvalid {
+		if err := w.As(as, api.OpAccessRoleEdit, api.AccessRoleEditParams{Name: "admin", ExpectVersion: 1, Rules: []api.RoleRule{{Effect: "allow", Ops: []string{"service.stop"}, Fields: api.AllFields()}}}, nil); world.Code(err) != api.CodeInvalid {
 			t.Errorf("%s added a rule to admin: %v", as, err)
 		}
 		if err := w.As(as, api.OpAccessRoleRollback, api.AccessRoleRollbackParams{Name: "admin", To: 1, ExpectVersion: 2}, nil); world.Code(err) != api.CodeInvalid {

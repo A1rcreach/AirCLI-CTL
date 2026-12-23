@@ -114,7 +114,7 @@ func TestIdentityGroupAndAttrLifecycle(t *testing.T) {
 					Left:  api.Expr{Ref: "subject.groups"},
 					Right: api.Expr{Str: strPtr("ops")},
 				},
-			}},
+			}}, Fields: api.AllFields(),
 		}},
 	}, nil)
 
@@ -189,7 +189,7 @@ func TestIdentityGroupAndAttrLifecycle(t *testing.T) {
 					Left:  api.Expr{Ref: "subject.team"},
 					Right: api.Expr{Str: strPtr("sre")},
 				},
-			}},
+			}}, Fields: api.AllFields(),
 		}},
 	}, nil)
 	var rt api.RuntimeListResult

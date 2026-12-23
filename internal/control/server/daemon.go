@@ -59,7 +59,7 @@ func (d *Daemon) Forward(_ context.Context, c module.Caller, dec module.Decision
 		return api.Response{}, unavailable(err)
 	}
 	defer cl.Close()
-	g := api.Grant{Rule: dec.Rule, ReasonCode: dec.ReasonCode, Detail: dec.Detail, Fields: dec.Fields.Slice(), Revision: revision}
+	g := api.Grant{Rule: dec.Rule, ReasonCode: dec.ReasonCode, Detail: dec.Detail, Fields: module.FieldsAPI(dec.Fields), Revision: revision}
 	params := req.Params
 	if len(params) == 0 {
 		params = json.RawMessage("{}")

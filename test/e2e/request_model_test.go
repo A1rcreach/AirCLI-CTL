@@ -111,8 +111,8 @@ func TestReconcileNamedHiddenMatchesMissingAcrossExecCheckExplain(t *testing.T) 
 		Account: "ops-pub",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: string(spi.EffectAllow), Ops: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus)}},
-			{Effect: string(spi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.name", "pub-svc")}},
+			{Effect: string(spi.EffectAllow), Ops: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus)}, Fields: api.AllFields()},
+			{Effect: string(spi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.name", "pub-svc")}, Fields: api.AllFields()},
 		},
 	}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "ops-pub", Password: "a-very-long-password-11"}, nil)

@@ -162,7 +162,7 @@ func roleAPI(r port.Role) api.Role {
 func rulesAPI(rs []spi.Rule) []api.RoleRule {
 	out := []api.RoleRule{}
 	for _, r := range rs {
-		rr := api.RoleRule{Effect: string(r.Effect), Ops: r.Actions, Fields: r.Fields}
+		rr := api.RoleRule{Effect: string(r.Effect), Ops: r.Actions, Fields: module.FieldsAPI(r.Fields)}
 		for _, c := range r.When {
 			rr.When = append(rr.When, condAPI(c))
 		}
@@ -307,7 +307,7 @@ func inAPI(c *expr.InCmp) *api.InCmp {
 }
 
 func ruleFromAPI(r api.RoleRule) spi.Rule {
-	out := spi.Rule{Effect: spi.Effect(r.Effect), Actions: slices.Clone(r.Ops), Fields: slices.Clone(r.Fields)}
+	out := spi.Rule{Effect: spi.Effect(r.Effect), Actions: slices.Clone(r.Ops), Fields: module.FieldsSchema(r.Fields)}
 	for _, c := range r.When {
 		out.When = append(out.When, condFromAPI(c))
 	}

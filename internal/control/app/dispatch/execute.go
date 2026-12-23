@@ -9,7 +9,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
-	"github.com/A1rcreach/air-kit/go/authz/schema"
 )
 
 func callerOfControl(a api.Acting) module.Caller {
@@ -19,14 +18,14 @@ func callerOfControl(a api.Acting) module.Caller {
 func grantOfControl(c api.Control) module.Decision {
 	return module.Decision{
 		Allow: c.Allow, Rule: c.Rule, ReasonCode: c.ReasonCode, Detail: c.Detail,
-		Revision: c.AuthzRevision, Fields: schema.FieldSetFromRule(c.Scope),
+		Revision: c.AuthzRevision, Fields: module.FieldsSchema(c.Scope),
 	}
 }
 
 func controlOf(dec module.Decision, resourceRev int64) *api.Control {
 	return &api.Control{
 		Allow: dec.Allow, Rule: dec.Rule, ReasonCode: dec.ReasonCode, Detail: dec.Detail,
-		Scope: dec.Fields.Slice(), AuthzRevision: dec.Revision, ResourceRevision: resourceRev,
+		Scope: module.FieldsAPI(dec.Fields), AuthzRevision: dec.Revision, ResourceRevision: resourceRev,
 	}
 }
 

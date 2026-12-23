@@ -247,12 +247,12 @@ func TestStreamRefreshesFieldsOnTempGrantExpiry(t *testing.T) {
 	pdp := newTestPDP(clk,
 		port.AccessGrant{
 			ID: "direct-narrow", Account: "alice", Source: port.GrantDirect,
-			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"system.events"}, Fields: []string{"kind"}}},
+			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"system.events"}, Fields: schema.SomeFields("kind")}},
 		},
 		port.AccessGrant{
 			ID: "temp-wide", Account: "alice", Source: port.GrantTemporary,
 			NotBefore: 100, NotAfter: 150,
-			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"system.events"}, Fields: []string{"kind", "subject"}}},
+			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{"system.events"}, Fields: schema.SomeFields("kind", "subject")}},
 		},
 	)
 	d := &Dispatcher{
@@ -316,7 +316,7 @@ func TestNoOpenRemoteUnclaimedItemsPreserved(t *testing.T) {
 	pdp := newTestPDP(&fakeClock{now: 100},
 		port.AccessGrant{
 			ID: "g1", Account: "alice", Source: port.GrantDirect,
-			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceCandidates)}}},
+			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceCandidates)}, Fields: schema.AllFields()}},
 		},
 	)
 	d := &Dispatcher{

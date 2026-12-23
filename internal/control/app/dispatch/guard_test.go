@@ -41,7 +41,7 @@ func TestRemoteStreamGuardFastPathNoRedundantDescribe(t *testing.T) {
 		rev: 1,
 		grants: []port.AccessGrant{{
 			ID: "g1", Account: "alice", Source: port.GrantDirect,
-			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceLogs)}}},
+			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceLogs)}, Fields: schema.AllFields()}},
 		}},
 	}
 	pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
@@ -90,7 +90,7 @@ func TestRemoteStreamGuardRevisionChangeContinuesAndRevokes(t *testing.T) {
 			rev: 1,
 			grants: []port.AccessGrant{{
 				ID: "g1", Account: "alice", Source: port.GrantDirect,
-				Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceLogs)}}},
+				Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceLogs)}, Fields: schema.AllFields()}},
 			}},
 		}
 		pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
@@ -137,7 +137,7 @@ func TestRemoteStreamGuardRevisionChangeContinuesAndRevokes(t *testing.T) {
 			rev: 1,
 			grants: []port.AccessGrant{{
 				ID: "g1", Account: "alice", Source: port.GrantDirect,
-				Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceLogs)}}},
+				Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceLogs)}, Fields: schema.AllFields()}},
 			}},
 		}
 		pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
@@ -179,7 +179,7 @@ func TestRemoteSessionGuardFastPathAndRevoke(t *testing.T) {
 		rev: 1,
 		grants: []port.AccessGrant{{
 			ID: "g1", Account: "alice", Source: port.GrantDirect,
-			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpSessionExec)}}},
+			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpSessionExec)}, Fields: schema.AllFields()}},
 		}},
 	}
 	sessOps := map[api.Op]module.OpDef{api.OpSessionExec: {Op: api.OpSessionExec, Meta: schema.ActionMeta{Mode: schema.ModeAuthorized}, Effect: module.Write}}

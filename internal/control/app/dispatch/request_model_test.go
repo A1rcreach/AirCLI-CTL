@@ -82,7 +82,7 @@ func showOp(rev *int64, loads *int, ran *string, stamped *int64) module.OpDef {
 func allowShow() port.AccessGrant {
 	return port.AccessGrant{
 		ID: "g-show", Account: "alice", Source: port.GrantDirect,
-		Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpHostUserShow)}}},
+		Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpHostUserShow)}, Fields: schema.AllFields()}},
 	}
 }
 
@@ -202,7 +202,7 @@ func TestSpokeExecuteDoesNotAuthorize(t *testing.T) {
 	var last api.Response
 	d.Execute(context.Background(), "req-x", api.Request{
 		ID: "1", Op: api.OpHostUserShow, Params: []byte(`{"name":"alice"}`),
-		Acting: &api.Acting{Account: "bob", Control: &api.Control{Allow: true, ResourceRevision: 11, Scope: []string{"name", "kind", "groups"}}},
+		Acting: &api.Acting{Account: "bob", Control: &api.Control{Allow: true, ResourceRevision: 11, Scope: api.SomeFields("name", "kind", "groups")}},
 	}, func(r api.Response) bool { last = r; return true })
 	if !last.OK {
 		t.Fatalf("execute %+v", last)
@@ -424,8 +424,8 @@ func TestRemoteUnnamedPlanSingleDescribeAndShowMap(t *testing.T) {
 	pdp := newTestPDP(&fakeClock{now: 100}, port.AccessGrant{
 		ID: "g-pub", Account: "alice", Source: port.GrantDirect,
 		Rules: []spi.Rule{
-			{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}},
-			{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceShow), string(api.OpReconcileApply)}, When: []expr.Cond{expr.Eq("resource.name", "pub-svc")}},
+			{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}, Fields: schema.AllFields()},
+			{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceShow), string(api.OpReconcileApply)}, When: []expr.Cond{expr.Eq("resource.name", "pub-svc")}, Fields: schema.AllFields()},
 		},
 	})
 	d := &Dispatcher{
@@ -464,7 +464,7 @@ func TestRemoteUnnamedPlanSingleDescribeAndShowMap(t *testing.T) {
 func TestRemoteEmptyPlanAndStatusNoDescribeError(t *testing.T) {
 	pdp := newTestPDP(&fakeClock{now: 100}, port.AccessGrant{
 		ID: "g-all", Account: "alice", Source: port.GrantDirect,
-		Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus), string(api.OpServiceShow)}}},
+		Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus), string(api.OpServiceShow)}, Fields: schema.AllFields()}},
 	})
 	for _, tc := range []struct {
 		op   api.Op
@@ -500,7 +500,7 @@ func TestRemotePlanConcurrentApplyRevokeDropsPlan(t *testing.T) {
 		rev: 1,
 		grants: []port.AccessGrant{{
 			ID: "g-admin", Account: "alice", Source: port.GrantDirect,
-			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpServiceShow), string(api.OpReconcileApply)}}},
+			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpServiceShow), string(api.OpReconcileApply)}, Fields: schema.AllFields()}},
 		}},
 	}
 	pdp := &authz.Policy{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
@@ -516,7 +516,7 @@ func TestRemotePlanConcurrentApplyRevokeDropsPlan(t *testing.T) {
 		repo.rev = 2
 		repo.grants = []port.AccessGrant{{
 			ID: "g-no-apply", Account: "alice", Source: port.GrantDirect,
-			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpServiceShow)}}},
+			Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpServiceShow)}, Fields: schema.AllFields()}},
 		}}
 		raw, _ := json.Marshal(api.PlanResult{
 			ID: "p-issued", ExpiresAt: 999, Digest: "dig",
@@ -583,8 +583,8 @@ func TestFollowUpRejectsNamelessAndStillRevokesNamed(t *testing.T) {
 		grants: []port.AccessGrant{{
 			ID: "g1", Account: "alice", Source: port.GrantDirect,
 			Rules: []spi.Rule{
-				{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}},
-				{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceShow)}, When: []expr.Cond{expr.Eq("resource.name", "pub-svc")}},
+				{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}, Fields: schema.AllFields()},
+				{Effect: spi.EffectAllow, Actions: []string{string(api.OpServiceShow)}, When: []expr.Cond{expr.Eq("resource.name", "pub-svc")}, Fields: schema.AllFields()},
 			},
 		}},
 	}
@@ -614,7 +614,7 @@ func TestFollowUpRejectsNamelessAndStillRevokesNamed(t *testing.T) {
 	repo.rev = 2
 	repo.grants = []port.AccessGrant{{
 		ID: "g2", Account: "alice", Source: port.GrantDirect,
-		Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}}},
+		Rules: []spi.Rule{{Effect: spi.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}, Fields: schema.AllFields()}},
 	}}
 	if _, err := d.Decide(context.Background(), caller, "spoke-1", string(api.OpReconcilePlan), params, raw); err == nil || fault.KindOf(err) != fault.NotFound {
 		t.Fatalf("expected NotFound when named service became hidden, got %v", err)

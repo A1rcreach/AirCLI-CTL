@@ -218,7 +218,7 @@ func (m *Module) explain(c *module.Call) (any, error) {
 			ReasonCode:    dec.ReasonCode,
 			Roles:         dec.Roles,
 			AuthzRevision: dec.Revision,
-			Fields:        dec.Fields.Slice(),
+			Fields:        module.FieldsAPI(dec.Fields),
 		},
 		Trace: trace,
 	}, nil

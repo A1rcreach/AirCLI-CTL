@@ -37,7 +37,7 @@ func TestGrantCreateAndRoleCreateUseAuthorizeGrantInTx(t *testing.T) {
 		NotAfter:  notAfter,
 		Rules: []api.RoleRule{{
 			Effect: string(authzspi.EffectAllow),
-			Ops:    []string{string(api.OpAccessGrantCreate), string(api.OpAccessRoleCreate), string(api.OpServiceList), string(api.OpServiceRestart)},
+			Ops:    []string{string(api.OpAccessGrantCreate), string(api.OpAccessRoleCreate), string(api.OpServiceList), string(api.OpServiceRestart)}, Fields: api.AllFields(),
 		}},
 	}, nil)
 
@@ -47,7 +47,7 @@ func TestGrantCreateAndRoleCreateUseAuthorizeGrantInTx(t *testing.T) {
 	if err := webCall(w, delWeb, api.OpAccessGrantCreate, api.AccessGrantCreateParams{
 		Account: "target",
 		Source:  port.GrantDirect,
-		Rules:   []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}}},
+		Rules:   []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}, Fields: api.AllFields()}},
 	}, nil); err == nil || err.Code != api.CodeDenied {
 		t.Fatalf("temporary grant holder minted permanent direct grant: %v", err)
 	}
@@ -55,7 +55,7 @@ func TestGrantCreateAndRoleCreateUseAuthorizeGrantInTx(t *testing.T) {
 	// 1b. Temporary holder cannot mint a permanent custom role
 	if err := webCall(w, delWeb, api.OpAccessRoleCreate, api.AccessRoleParams{
 		Name:  "laundered",
-		Rules: []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}}},
+		Rules: []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}, Fields: api.AllFields()}},
 	}, nil); err == nil || err.Code != api.CodeDenied {
 		t.Fatalf("temporary grant holder created permanent role: %v", err)
 	}
@@ -66,7 +66,7 @@ func TestGrantCreateAndRoleCreateUseAuthorizeGrantInTx(t *testing.T) {
 		Source:    port.GrantTemporary,
 		NotBefore: now,
 		NotAfter:  notAfter + 600,
-		Rules:     []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}}},
+		Rules:     []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}, Fields: api.AllFields()}},
 	}, nil); err == nil || err.Code != api.CodeDenied {
 		t.Fatalf("temporary grant holder extended NotAfter: %v", err)
 	}
@@ -78,7 +78,7 @@ func TestGrantCreateAndRoleCreateUseAuthorizeGrantInTx(t *testing.T) {
 		Source:    port.GrantTemporary,
 		NotBefore: now,
 		NotAfter:  notAfter - 60,
-		Rules:     []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}}},
+		Rules:     []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}, Fields: api.AllFields()}},
 	}, &created); err != nil {
 		t.Fatalf("narrower temporary grant failed: %v", err)
 	}
@@ -101,7 +101,7 @@ func TestGrantCreateAndRoleCreateUseAuthorizeGrantInTx(t *testing.T) {
 		Source:    port.GrantTemporary,
 		NotBefore: now,
 		NotAfter:  notAfter - 60,
-		Rules:     []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceRestart)}}},
+		Rules:     []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceRestart)}, Fields: api.AllFields()}},
 	}, nil); err == nil || err.Code != api.CodeDenied {
 		t.Fatalf("scoped API token delegated op outside its scope: %v", err)
 	}
@@ -111,7 +111,7 @@ func TestGrantCreateAndRoleCreateUseAuthorizeGrantInTx(t *testing.T) {
 		Source:    port.GrantTemporary,
 		NotBefore: now,
 		NotAfter:  notAfter - 60,
-		Rules:     []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}}},
+		Rules:     []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}, Fields: api.AllFields()}},
 	}, nil); err != nil {
 		t.Fatalf("scoped API token delegating within scope failed: %v", err)
 	}
@@ -143,8 +143,8 @@ func TestSystemStatusFiltersUnauthorizedPorts(t *testing.T) {
 		Account: "narrow",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpSystemStatus)}},
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.name", "public-svc")}},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpSystemStatus)}, Fields: api.AllFields()},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.name", "public-svc")}, Fields: api.AllFields()},
 		},
 	}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "narrow", Password: "a-very-long-password-2"}, nil)
@@ -190,11 +190,11 @@ func TestNodeScopedTokenDelegationAllowsDefaultLocalCall(t *testing.T) {
 		Account: "delegator",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpAccessGrantCreate)}},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpAccessGrantCreate)}, Fields: api.AllFields()},
 			{
 				Effect: string(authzspi.EffectAllow),
 				Ops:    []string{string(api.OpServiceList)},
-				When:   []api.Cond{condIn("context.node", "local")},
+				When:   []api.Cond{condIn("context.node", "local")}, Fields: api.AllFields(),
 			},
 		},
 	}, nil)
@@ -222,7 +222,7 @@ func TestNodeScopedTokenDelegationAllowsDefaultLocalCall(t *testing.T) {
 		Rules: []api.RoleRule{{
 			Effect: string(authzspi.EffectAllow),
 			Ops:    []string{string(api.OpServiceList)},
-			When:   []api.Cond{condIn("context.node", "local")},
+			When:   []api.Cond{condIn("context.node", "local")}, Fields: api.AllFields(),
 		}},
 	}, nil); world.Code(err) != api.CodeDenied {
 		t.Fatalf("expected node-scoped token to be denied Hub-global access.grant.create, got %v", err)
@@ -235,7 +235,7 @@ func TestNodeScopedTokenDelegationAllowsDefaultLocalCall(t *testing.T) {
 		Rules: []api.RoleRule{{
 			Effect: string(authzspi.EffectAllow),
 			Ops:    []string{string(api.OpServiceList)},
-			When:   []api.Cond{condIn("context.node", "local")},
+			When:   []api.Cond{condIn("context.node", "local")}, Fields: api.AllFields(),
 		}},
 	}, nil); err != nil {
 		t.Fatalf("delegated grant create for local node: %v", err)
@@ -248,7 +248,7 @@ func TestNodeScopedTokenDelegationAllowsDefaultLocalCall(t *testing.T) {
 	if err := webCall(w, delegatorWeb, api.OpAccessGrantCreate, api.AccessGrantCreateParams{
 		Account: "carol",
 		Source:  port.GrantDirect,
-		Rules:   []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}}},
+		Rules:   []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}, Fields: api.AllFields()}},
 	}, nil); err == nil {
 		t.Fatal("expected unrestricted grant delegation to be refused")
 	}
@@ -264,7 +264,7 @@ func TestPolicySweepExpiredBumpsRevision(t *testing.T) {
 		Source:    port.GrantTemporary,
 		NotBefore: 1,
 		NotAfter:  10, // already expired relative to real clock
-		Rules:     []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}}},
+		Rules:     []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}, Fields: api.AllFields()}},
 	}, nil)
 	revBefore := revision(t, w)
 	deleted, err := w.CTL.Policy.SweepExpired(context.Background())
@@ -327,8 +327,8 @@ func TestSystemStatusDockerPortAttributionAndDedupe(t *testing.T) {
 		Account: "viewer",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpSystemStatus)}},
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.name", "pub-ctr")}},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpSystemStatus)}, Fields: api.AllFields()},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.name", "pub-ctr")}, Fields: api.AllFields()},
 		},
 	}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "viewer", Password: "a-very-long-password-5"}, nil)
@@ -384,16 +384,16 @@ func TestLocalListStatusAndShowShareFullServiceFacts(t *testing.T) {
 		Account: "hardening-only",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList), string(api.OpSystemStatus)}},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList), string(api.OpSystemStatus)}, Fields: api.AllFields()},
 			{
 				Effect: string(authzspi.EffectAllow),
 				Ops:    []string{string(api.OpServiceShow)},
-				When:   []api.Cond{condEq("resource.hardening", "strict")},
+				When:   []api.Cond{condEq("resource.hardening", "strict")}, Fields: api.AllFields(),
 			},
 			{
 				Effect: string(authzspi.EffectDeny),
 				Ops:    []string{string(api.OpServiceShow)},
-				When:   []api.Cond{condEq("resource.hardening", "relaxed")},
+				When:   []api.Cond{condEq("resource.hardening", "relaxed")}, Fields: api.AllFields(),
 			},
 		},
 	}, nil)
@@ -465,11 +465,11 @@ func TestCanAdoptUsesFullProposedFacts(t *testing.T) {
 		Account: "adopter",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceCreate)}},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceCreate)}, Fields: api.AllFields()},
 			{
 				Effect: string(authzspi.EffectAllow),
 				Ops:    []string{string(api.OpServiceAdopt)},
-				When:   []api.Cond{condEq("resource.plain", "true")},
+				When:   []api.Cond{condEq("resource.plain", "true")}, Fields: api.AllFields(),
 			},
 		},
 	}, nil)
@@ -520,8 +520,8 @@ func TestSystemStatusZeroAndAllVisibleNeverLeakUnownedPorts(t *testing.T) {
 		Account: "viewer",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpSystemStatus)}},
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceShow)}},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpSystemStatus)}, Fields: api.AllFields()},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, Fields: api.AllFields()},
 		},
 	}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "viewer", Password: "a-very-long-password-8"}, nil)
@@ -608,7 +608,7 @@ func TestCandidatesAndDiscoveryExplicitOnlyAndFiltering(t *testing.T) {
 	w.Must("alice", api.OpAccessGrantCreate, api.AccessGrantCreateParams{
 		Account: "wild",
 		Source:  port.GrantDirect,
-		Rules:   []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{"service.*"}}},
+		Rules:   []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{"service.*"}, Fields: api.AllFields()}},
 	}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "wild", Password: "a-very-long-password-9"}, nil)
 	_, wildWeb := login(t, w, "wild", "a-very-long-password-9")
@@ -656,8 +656,8 @@ func TestCandidatesAndDiscoveryExplicitOnlyAndFiltering(t *testing.T) {
 		Account: "auditor",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceCandidates), string(api.OpServiceDiscoveryPending)}},
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.name", "pub-svc")}},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceCandidates), string(api.OpServiceDiscoveryPending)}, Fields: api.AllFields()},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.name", "pub-svc")}, Fields: api.AllFields()},
 		},
 	}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "auditor", Password: "a-very-long-password-10"}, nil)
@@ -707,8 +707,8 @@ func TestReconcilePlanStatusDigestAndTokenScopes(t *testing.T) {
 		Account: "ops-pub",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus)}},
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceShow), string(api.OpReconcileApply)}, When: []api.Cond{condEq("resource.name", "pub-svc")}},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus)}, Fields: api.AllFields()},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceShow), string(api.OpReconcileApply)}, When: []api.Cond{condEq("resource.name", "pub-svc")}, Fields: api.AllFields()},
 		},
 	}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "ops-pub", Password: "a-very-long-password-11"}, nil)
@@ -793,9 +793,9 @@ func TestLocalListStatusAndShowRunUserFacts(t *testing.T) {
 		Account: "runuser-viewer",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList), string(api.OpSystemStatus)}},
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.run_user", "ops")}},
-			{Effect: string(authzspi.EffectDeny), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.run_user", "bob")}},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList), string(api.OpSystemStatus)}, Fields: api.AllFields()},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.run_user", "ops")}, Fields: api.AllFields()},
+			{Effect: string(authzspi.EffectDeny), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.run_user", "bob")}, Fields: api.AllFields()},
 		},
 	}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "runuser-viewer", Password: "a-very-long-password-12"}, nil)
@@ -869,8 +869,8 @@ func TestSystemStatusKubeHolderVerification(t *testing.T) {
 		Account: "kube-viewer",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpSystemStatus)}},
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.name", "pub-kube")}},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpSystemStatus)}, Fields: api.AllFields()},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceShow)}, When: []api.Cond{condEq("resource.name", "pub-kube")}, Fields: api.AllFields()},
 		},
 	}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "kube-viewer", Password: "a-very-long-password-13"}, nil)
@@ -907,12 +907,12 @@ func TestHubEnableDisableReenableLocalAliasAndUUID(t *testing.T) {
 	w.Must("alice", api.OpAccessGrantCreate, api.AccessGrantCreateParams{
 		Account: "local-user",
 		Source:  port.GrantDirect,
-		Rules:   []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}, When: []api.Cond{condEq("context.node", "local")}}},
+		Rules:   []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}, When: []api.Cond{condEq("context.node", "local")}, Fields: api.AllFields()}},
 	}, nil)
 	w.Must("alice", api.OpAccessGrantCreate, api.AccessGrantCreateParams{
 		Account: "uuid-user",
 		Source:  port.GrantDirect,
-		Rules:   []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}, When: []api.Cond{condEq("context.node", st1.NodeID)}}},
+		Rules:   []api.RoleRule{{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceList)}, When: []api.Cond{condEq("context.node", st1.NodeID)}, Fields: api.AllFields()}},
 	}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "local-user", Password: "a-very-long-password-14"}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "uuid-user", Password: "a-very-long-password-15"}, nil)
@@ -971,8 +971,8 @@ func TestReconcileApplyDenyAnyService(t *testing.T) {
 		Account: "deny-secret",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpReconcilePlan), string(api.OpReconcileApply), string(api.OpServiceShow)}},
-			{Effect: string(authzspi.EffectDeny), Ops: []string{string(api.OpReconcileApply)}, When: []api.Cond{condEq("resource.name", "secret-svc")}},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpReconcilePlan), string(api.OpReconcileApply), string(api.OpServiceShow)}, Fields: api.AllFields()},
+			{Effect: string(authzspi.EffectDeny), Ops: []string{string(api.OpReconcileApply)}, When: []api.Cond{condEq("resource.name", "secret-svc")}, Fields: api.AllFields()},
 		},
 	}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "deny-secret", Password: "a-very-long-password-16"}, nil)
@@ -1028,8 +1028,8 @@ func TestServiceUpdateDenySeesExistingAndProposed(t *testing.T) {
 		Account: "updater",
 		Source:  port.GrantDirect,
 		Rules: []api.RoleRule{
-			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceUpdate), string(api.OpServiceShow)}},
-			{Effect: string(authzspi.EffectDeny), Ops: []string{string(api.OpServiceUpdate)}, When: []api.Cond{condEq("resource.plain", "false")}},
+			{Effect: string(authzspi.EffectAllow), Ops: []string{string(api.OpServiceUpdate), string(api.OpServiceShow)}, Fields: api.AllFields()},
+			{Effect: string(authzspi.EffectDeny), Ops: []string{string(api.OpServiceUpdate)}, When: []api.Cond{condEq("resource.plain", "false")}, Fields: api.AllFields()},
 		},
 	}, nil)
 	w.Must("root", api.OpIdentityPasswd, api.PasswdParams{Account: "updater", Password: "a-very-long-password-17"}, nil)

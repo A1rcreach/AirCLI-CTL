@@ -5,13 +5,14 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/air-kit/go/authz/schema"
 	"github.com/A1rcreach/air-kit/go/authz/spi"
 )
 
 func TestDiffOps(t *testing.T) {
 	t.Parallel()
-	have := []spi.Rule{{Actions: []string{"a.list", "a.show"}}}
-	want := []spi.Rule{{Actions: []string{"a.show", "a.edit"}}}
+	have := []spi.Rule{{Actions: []string{"a.list", "a.show"}, Fields: schema.AllFields()}}
+	want := []spi.Rule{{Actions: []string{"a.show", "a.edit"}, Fields: schema.AllFields()}}
 	added, dropped := diffOps(have, want)
 	if !reflect.DeepEqual(added, []string{"a.edit"}) || !reflect.DeepEqual(dropped, []string{"a.list"}) {
 		t.Fatalf("added=%v dropped=%v", added, dropped)
@@ -36,7 +37,7 @@ func TestRuleFromAPIRoundTrip(t *testing.T) {
 				},
 			}},
 		}},
-		Fields: []string{"name", "ports"},
+		Fields: api.SomeFields("name", "ports"),
 	}
 	rule := ruleFromAPI(in)
 	if len(rule.Actions) != 1 || rule.Actions[0] != "service.show" {
@@ -49,10 +50,10 @@ func TestRuleFromAPIRoundTrip(t *testing.T) {
 		t.Fatalf("when: %#v", rule.When)
 	}
 	back := rulesAPI([]spi.Rule{rule})
-	if len(back) != 1 || back[0].Ops[0] != "service.show" || back[0].Fields[0] != "name" {
+	if len(back) != 1 || back[0].Ops[0] != "service.show" || !back[0].Fields.Equal(api.SomeFields("name", "ports")) {
 		t.Fatalf("back: %#v", back)
 	}
-	deny := ruleFromAPI(api.RoleRule{Ops: []string{"x"}, Effect: string(spi.EffectDeny)})
+	deny := ruleFromAPI(api.RoleRule{Ops: []string{"x"}, Effect: string(spi.EffectDeny), Fields: api.AllFields()})
 	if deny.Effect != spi.EffectDeny || len(deny.When) != 0 {
 		t.Fatalf("deny: %#v", deny)
 	}
@@ -61,8 +62,8 @@ func TestRuleFromAPIRoundTrip(t *testing.T) {
 func TestChangeUsesDiff(t *testing.T) {
 	t.Parallel()
 	m := &Module{}
-	have := []spi.Rule{{Actions: []string{"a"}, Effect: spi.EffectAllow}}
-	want := []spi.Rule{{Actions: []string{"a", "b"}, Effect: spi.EffectAllow}}
+	have := []spi.Rule{{Actions: []string{"a"}, Effect: spi.EffectAllow, Fields: schema.AllFields()}}
+	want := []spi.Rule{{Actions: []string{"a", "b"}, Effect: spi.EffectAllow, Fields: schema.AllFields()}}
 	c := m.Change(have, want, 3)
 	if c.Accounts != 3 || len(c.Added) != 1 || len(c.Removed) != 0 {
 		t.Fatalf("%+v", c)

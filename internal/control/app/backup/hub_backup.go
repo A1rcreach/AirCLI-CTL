@@ -232,7 +232,12 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 	defer clear(masterRaw)
 
 	// Open target BlobStore outside any DB write tx.
-	store, err := m.openTargetStore(ctx, tg)
+	cap, err := m.authorizeHubTarget(tg, scopeHubSelf{})
+	if err != nil {
+		failRun(classifyBlobErrorCode(err), err)
+		return
+	}
+	store, err := m.openTargetStore(ctx, cap)
 	if err != nil {
 		failRun(classifyBlobErrorCode(err), err)
 		return
@@ -573,22 +578,6 @@ func writeHubTar(w io.Writer, dbPath, serviceCfgPath string, anchor port.AuditAn
 		return err
 	}
 	return tw.Close()
-}
-
-func (m *Module) openTargetStore(ctx context.Context, tg dbackup.Target) (port.BlobStore, error) {
-	var sec []byte
-	if tg.Kind != dbackup.TargetFilesystem {
-		if len(tg.SecretSealed) == 0 {
-			return nil, fmt.Errorf("%w: target %q missing sealed secret", port.ErrBlobPermanent, tg.Name)
-		}
-		var err error
-		sec, err = m.Sealer.Open(port.Binding{Table: "backup_targets", Row: tg.ID, Purpose: "backup-target-secret"}, tg.SecretSealed)
-		if err != nil {
-			return nil, fmt.Errorf("%w: open target secret: %v", port.ErrBlobPermanent, err)
-		}
-		defer clear(sec)
-	}
-	return m.Blobs.Open(ctx, tg, sec)
 }
 
 func classifyBlobErrorCode(err error) string {

@@ -2,6 +2,7 @@ package backup
 
 import (
 	"context"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"os"
@@ -58,17 +59,15 @@ func (m *Module) runGC(ctx context.Context) {
 	}
 	policyByID := make(map[string]dbackup.Policy, len(policies))
 	enabledTargets := map[string]dbackup.Target{}
+	boundPolicies := map[string][]dbackup.Policy{}
 	for _, p := range policies {
 		policyByID[p.ID] = p
 		if !p.Enabled {
 			continue
 		}
 		if tg, ok := targetByID[p.TargetID]; ok && tg.Enabled {
-			if isSpokeLocalTarget(tg) {
-				// Spoke-local filesystem: Hub-side GC must not touch (or probe) it.
-				continue
-			}
 			enabledTargets[tg.ID] = tg
+			boundPolicies[tg.ID] = append(boundPolicies[tg.ID], p)
 		}
 	}
 
@@ -101,7 +100,16 @@ func (m *Module) runGC(ctx context.Context) {
 		if err != nil {
 			continue
 		}
-		store, err := m.openTargetStore(ctx, tg)
+		cap, err := m.authorizeHubTarget(tg, scopeProbe{bound: boundPolicies[tg.ID]})
+		if errors.Is(err, ErrSpokeLocalTarget) {
+			continue
+		}
+		if err != nil {
+			m.emitGCFailed(ctx, tg, true, err)
+			m.recordAudit(ctx, "backup-gc", "system", "backup.gc", tg.ID, "error", "gc_open_failed", err.Error())
+			continue
+		}
+		store, err := m.openTargetStore(ctx, cap)
 		if err != nil {
 			m.emitGCFailed(ctx, tg, true, err)
 			m.recordAudit(ctx, "backup-gc", "system", "backup.gc", tg.ID, "error", "gc_open_failed", err.Error())
@@ -243,7 +251,11 @@ func (m *Module) gcPrunedTombstones(ctx context.Context, p dbackup.Policy, tg db
 	if len(stale) == 0 {
 		return
 	}
-	store, err := m.openTargetStore(ctx, tg)
+	cap, err := m.authorizeHubTarget(tg, scopePolicy{pol: p})
+	if err != nil {
+		return
+	}
+	store, err := m.openTargetStore(ctx, cap)
 	if err != nil {
 		return
 	}

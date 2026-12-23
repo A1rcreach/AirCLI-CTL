@@ -493,7 +493,12 @@ func (m *Module) completeHubRelayBackup(ctx context.Context, entry *spokeWorkEnt
 		defer cancel()
 	}
 
-	bs, err := m.openTargetStore(runCtx, entry.target)
+	cap, err := m.authorizeHubTarget(entry.target, scopeHubRelay{})
+	if err != nil {
+		_ = m.finalizeSpokeBackupFailure(context.Background(), entry, "failed", "target_open_failed", err.Error())
+		return err
+	}
+	bs, err := m.openTargetStore(runCtx, cap)
 	if err != nil {
 		_ = m.finalizeSpokeBackupFailure(context.Background(), entry, "failed", "target_open_failed", err.Error())
 		return err
@@ -630,8 +635,8 @@ func (m *Module) finalizeSpokeBackupSuccess(ctx context.Context, entry *spokeWor
 				)
 				m.recordAudit(ctx, "backup-retention", "system", "backup.retention.prepare", entry.policy.ID, "error", "retention_prefix_failed",
 					formatAuditDetail("target=%s err=%v", entry.target.ID, perr))
-			} else if !isSpokeLocalTarget(entry.target) {
-				store, serr := m.openTargetStore(ctx, entry.target)
+			} else if cap, cerr := m.authorizeHubTarget(entry.target, scopePolicy{pol: entry.policy}); cerr == nil {
+				store, serr := m.openTargetStore(ctx, cap)
 				if serr != nil {
 					slog.Warn("backup spoke retention skipped: open target store failed",
 						"event", "retention_open_failed",
@@ -644,6 +649,15 @@ func (m *Module) finalizeSpokeBackupSuccess(ctx context.Context, entry *spokeWor
 				} else {
 					m.applyRetention(ctx, entry.policy, entry.target, store, prefix, entry.installationID)
 				}
+			} else if !errors.Is(cerr, ErrSpokeLocalTarget) {
+				slog.Warn("backup spoke retention skipped: target access denied",
+					"event", "retention_open_failed",
+					"policy_id", entry.policy.ID,
+					"target_id", entry.target.ID,
+					"error", redact.Line(cerr.Error()),
+				)
+				m.recordAudit(ctx, "backup-retention", "system", "backup.retention.prepare", entry.policy.ID, "error", "retention_open_failed",
+					formatAuditDetail("target=%s err=%v", entry.target.ID, cerr))
 			}
 		}
 		_ = m.Store.Write(context.Background(), func(r port.BackupRepo) error {
@@ -654,14 +668,6 @@ func (m *Module) finalizeSpokeBackupSuccess(ctx context.Context, entry *spokeWor
 	}
 	entry.finish(err)
 	return err
-}
-
-// isSpokeLocalTarget reports whether tg is a filesystem target written directly
-// by the Spoke node onto its own local disk. Such paths are meaningless (or,
-// worse, collide with same-named Hub directories) on the Hub, so Hub-side
-// maintenance must never open them.
-func isSpokeLocalTarget(tg dbackup.Target) bool {
-	return tg.Kind == dbackup.TargetFilesystem && tg.TransferMode == dbackup.TransferDirect
 }
 
 // abandonSpokeBackupCommit converges a Spoke run whose success commit failed:
@@ -720,7 +726,17 @@ func (m *Module) abandonSpokeBackupCommit(entry *spokeWorkEntry, cause error) {
 		)
 		return
 	}
-	store, oerr := m.openTargetStore(context.Background(), entry.target)
+	cap, cerr := m.authorizeHubTarget(entry.target, scopeHubRelay{})
+	if cerr != nil {
+		slog.Warn("backup spoke commit-failure rollback skipped: target access denied",
+			"event", "commit_rollback_open_failed",
+			"run_id", entry.run.ID,
+			"target_id", entry.target.ID,
+			"error", redact.Line(cerr.Error()),
+		)
+		return
+	}
+	store, oerr := m.openTargetStore(context.Background(), cap)
 	if oerr != nil {
 		slog.Warn("backup spoke commit-failure rollback skipped: open target store failed",
 			"event", "commit_rollback_open_failed",
@@ -837,7 +853,11 @@ func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName 
 		if m.Relay == nil {
 			return "", nil, fault.New(fault.Internal, "node stream relay not configured")
 		}
-		bs, err := m.openTargetStore(ctx, tg)
+		cap, err := m.authorizeHubTarget(tg, scopeHubRelay{})
+		if err != nil {
+			return "", nil, err
+		}
+		bs, err := m.openTargetStore(ctx, cap)
 		if err != nil {
 			return "", nil, err
 		}
@@ -1023,7 +1043,11 @@ func (m *Module) runLocalServiceBackup(ctx context.Context, pol dbackup.Policy, 
 	}
 	defer clear(targetKey)
 
-	bs, err := m.openTargetStore(ctx, tg)
+	cap, err := m.authorizeHubTarget(tg, scopeHubSelf{})
+	if err != nil {
+		return port.ServiceBackupResult{}, err
+	}
+	bs, err := m.openTargetStore(ctx, cap)
 	if err != nil {
 		return port.ServiceBackupResult{}, err
 	}
@@ -1268,7 +1292,11 @@ func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreR
 	}
 	defer clear(targetKey)
 
-	bs, err := m.openTargetStore(ctx, tg)
+	cap, err := m.authorizeHubTarget(tg, scopeHubSelf{})
+	if err != nil {
+		return port.ServiceRestoreResult{}, err
+	}
+	bs, err := m.openTargetStore(ctx, cap)
 	if err != nil {
 		return port.ServiceRestoreResult{}, err
 	}

@@ -7,6 +7,7 @@ package backup
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"encoding/json"
 	"strings"
 	"sync"
@@ -492,10 +493,23 @@ func (m *Module) targetProbe(c *module.Call) (any, error) {
 	p := c.Params.(*api.BackupIDParams)
 	var tg dbackup.Target
 	var ok bool
+	var bound []dbackup.Policy
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
 		var err error
 		tg, ok, err = r.GetBackupTarget(p.ID)
-		return err
+		if err != nil || !ok {
+			return err
+		}
+		allPols, err := r.ListBackupPolicies()
+		if err != nil {
+			return err
+		}
+		for _, pol := range allPols {
+			if pol.TargetID == tg.ID {
+				bound = append(bound, pol)
+			}
+		}
+		return nil
 	}); err != nil {
 		return nil, err
 	}
@@ -505,7 +519,14 @@ func (m *Module) targetProbe(c *module.Call) (any, error) {
 	if m.Blobs == nil {
 		return nil, fault.New(fault.Internal, "blobstore factory not configured")
 	}
-	store, err := m.openTargetStore(ctx, tg)
+	cap, err := m.authorizeHubTarget(tg, scopeProbe{bound: bound})
+	if errors.Is(err, ErrSpokeLocalTarget) {
+		return nil, err
+	}
+	if err != nil {
+		return nil, err
+	}
+	store, err := m.openTargetStore(ctx, cap)
 	now := m.Clock.Now().Unix()
 	if err != nil {
 		_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
@@ -1314,6 +1335,8 @@ func (m *Module) snapshotDelete(c *module.Call) (any, error) {
 	ctx := c.Ctx
 	p := c.Params.(*api.BackupIDParams)
 	var snap dbackup.Snapshot
+	var pol dbackup.Policy
+	var polOK bool
 	var tg dbackup.Target
 	var instID string
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
@@ -1329,6 +1352,10 @@ func (m *Module) snapshotDelete(c *module.Call) (any, error) {
 		if snap.Pinned {
 			return fault.New(fault.Conflict, "pinned snapshot %q cannot be deleted until unpinned", p.ID)
 		}
+		pol, polOK, err = r.GetBackupPolicy(snap.PolicyID)
+		if err != nil {
+			return err
+		}
 		tg, ok, err = r.GetBackupTarget(snap.TargetID)
 		if err != nil || !ok {
 			return fault.New(fault.NotFound, "backup target %q not found", snap.TargetID)
@@ -1338,11 +1365,19 @@ func (m *Module) snapshotDelete(c *module.Call) (any, error) {
 	}); err != nil {
 		return nil, err
 	}
+	var scope hubAccessScope = scopeProbe{}
+	if polOK {
+		scope = scopePolicy{pol: pol}
+	}
+	cap, err := m.authorizeHubTarget(tg, scope)
+	if err != nil {
+		return nil, err
+	}
 	prefix, err := dbackup.TargetPrefix(tg)
 	if err != nil {
 		return nil, err
 	}
-	store, err := m.openTargetStore(ctx, tg)
+	store, err := m.openTargetStore(ctx, cap)
 	if err != nil {
 		return nil, err
 	}

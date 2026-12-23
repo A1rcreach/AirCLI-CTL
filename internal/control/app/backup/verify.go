@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"time"
 
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
@@ -56,7 +58,14 @@ func (m *Module) verifySnapshotIntegrity(ctx context.Context, snapshotID string)
 		return dbackup.Snapshot{}, err
 	}
 
-	store, err := m.openTargetStore(ctx, tg)
+	cap, err := m.authorizeHubTarget(tg, scopePolicy{pol: pol})
+	if errors.Is(err, ErrSpokeLocalTarget) {
+		return snap, err
+	}
+	if err != nil {
+		return m.recordVerifyOutcome(ctx, pol, tg, snap, dbackup.VerifyFailed, err)
+	}
+	store, err := m.openTargetStore(ctx, cap)
 	if err != nil {
 		return m.recordVerifyOutcome(ctx, pol, tg, snap, dbackup.VerifyFailed, err)
 	}
@@ -315,6 +324,14 @@ func (m *Module) recordVerifyOutcome(ctx context.Context, pol dbackup.Policy, tg
 // startPolicyVerifyAsync launches a scheduled background ciphertext integrity
 // verification run for the latest alive snapshot of policy p.
 func (m *Module) startPolicyVerifyAsync(ctx context.Context, p dbackup.Policy, tg dbackup.Target, scheduledFor *int64) (dbackup.Run, error) {
+	if _, err := m.authorizeHubTarget(tg, scopePolicy{pol: p}); errors.Is(err, ErrSpokeLocalTarget) {
+		slog.Info("backup periodic verify skipped for spoke-local target",
+			"event", "verify_skipped_spoke_local",
+			"policy_id", p.ID,
+			"target_id", tg.ID,
+		)
+		return dbackup.Run{}, err
+	}
 	now := m.Clock.Now()
 	nowUnix := now.Unix()
 	runID := m.IDs.New()
@@ -438,6 +455,16 @@ func (m *Module) executePolicyVerify(ctx context.Context, p dbackup.Policy, tg d
 	if _, err := m.verifySnapshotIntegrity(ctx, latest.ID); err != nil {
 		if ctx.Err() != nil {
 			finish(dbackup.EventCancel, "cancelled", ctx.Err().Error())
+			return
+		}
+		if errors.Is(err, ErrSpokeLocalTarget) {
+			slog.Info("backup periodic verify skipped for spoke-local target",
+				"event", "verify_skipped_spoke_local",
+				"policy_id", p.ID,
+				"target_id", tg.ID,
+				"snapshot_id", latest.ID,
+			)
+			finish(dbackup.EventSucceed, "", "")
 			return
 		}
 		finish(dbackup.EventFail, "verify_failed", err.Error())

@@ -25,7 +25,7 @@
 2. **依赖倒置**：L4 在 L2 声明需要什么，L3 实现；L4 不能 import L3。端口按消费方拆分（`Directory`/`UserAdmin`/`GroupAdmin`/`Sudoers`，`UnitControl`/`UnitObserver`/`TransientRunner`），组合根才持有完整的 `spi.Accounts`、`spi.Units`。机器原语的接口在 L2 `internal/spi`（见 `daemon-spi.md`），存储接口在 L2 `internal/port`。
 3. **模块契约**：每个用例模块声明 `module.Contract`（拥有的仓库、依赖、提供、发出/订阅的事件来源）和 op 表 `[]module.OpDef`（授权元数据 `OpMeta`、效果、恢复器、资源载入器、处理函数）。`app/wiring` 只按这些声明装配：拓扑排序，缺失/重复提供者、依赖环、仓库重复拥有、无人发出的订阅都是启动错误（有测试）。
 4. **作用域化的工作单元**：模块只拿到 `port.UnitOfWork[R]` / `journal.Scope[R]`，`R` 是它自己拥有的仓库；看不到 `port.Tx` 和 `port.Store`（archtest 规则 `unit-of-work`）。跨模块的原子提交用 `journal.Change`（命令对象）：例如删除服务时一并删除审批、轮换 secret 时一并重新交付服务。
-5. **账号授权只在控制服务，主机代理只有 `Decide`**：控制服务的 `control/app/dispatch` 对每个账号请求经 `control/app/authz` 授权一次（授权元数据来自 op 表，`policy.OpMeta`）；主机代理不认账号，`app/dispatch.Decide` 只接受两种调用方：本机 root（`local-root`）和经内部通道认证的控制服务（`control-service`），后者转发账号请求时带控制服务的授权结论 `acting.grant`。模块拿到的 `module.Call.Grant` 只是这个结论的证明，自己不判断角色。
+5. **账号授权只在控制服务，主机代理只有 `Decide`**：控制服务的 `control/app/dispatch` 对每个账号请求经 `control/app/authz`（`authz.PDP`，全仓唯一 `air-kit` 防腐层）授权一次（授权元数据来自 op 表，`api.OpMeta`）；主机代理不认账号，`app/dispatch.Decide` 只接受两种调用方：本机 root（`local-root`）和经内部通道认证的控制服务（`control-service`），后者转发账号请求时带控制服务的授权结论 `acting.grant`。模块拿到的 `module.Call.Grant` 只是这个结论的证明，自己不判断角色。
 6. **journal 是通用的**：操作状态机 + 显式状态转换表；撤销步骤是不透明的 `Step{Kind, Payload}`，由各模块注册补偿器；journal 不 import 任何领域包。"需要入 journal ⇔ 有恢复器"由类型保证（`Effect == Journaled` 才允许 `Recover`）。
 7. **事件总线独立**：`app/event` 是带类型的观察者总线；每个模块拿到的发布器只能发自己声明的来源（越界即 panic），订阅按 `Contract.Subscribes` 接到模块的 `On`。
 8. **错误种类与错误码分离**：适配器和模块只返回 `fault` 种类，`AIR-*` 码只在 `api` 里定义、只在分派处映射（archtest 规则 `error-code`）。
@@ -92,11 +92,11 @@ root（机器侧请求）── airctl ─────────────�
 | 控制面 L1 领域 | `internal/control/domain/*`（`account` 主机用户资格、`audit` 审计链、`cert`、`discovery`、`firewall`、`jit`、`node`、`oidc`、`policy`、`reconcile`、`service`、`setting`、`sso`、`timer`） | `control/domain`、`fault` |
 | 控制面 L2 端口 | `internal/control/port` | `control/domain`、`fault` |
 | 控制面 L3b 适配器 | `internal/control/adapter/*`（`acme`、`argon2id`、`caddy`、`channel/email`、`channel/webhook`、`masterkey`、`procsup`、`signkey`、`sqlite`） | `control/port`、`control/domain`、`primitive`、`fault`、`sandbox` |
-| 控制面 L4.0 底座 | `internal/control/app/module`（`OpDef`、`Call`、`Caller`、`Effect`） | `api`、`control/domain`、`control/port`、`fault` |
-| 控制面 L4.1 用例 | `internal/control/app/*`（`account`、`audit`、`authz`、`cert`、`discovery`、`events`、`feed`、`gateway`、`identity`、`jit`、`machine`、`monitor`、`node`、`notify`、`plugin`、`policy`、`reconcile`、`secret`、`service`、`setting`、`settings`、`sshd`、`sshkey`、`sso`、`telemetry`）：账号请求唯一的授权求值器 `authz` 和全部业务模块 | 上一行 + `control/app/module` |
-| 控制面 L4.2 分派 | `internal/control/app/dispatch`：严格解码 → `Decide` 授权一次 → 审计 intent（写不进即拒绝，读也一样）→ 本机执行或把 `Acting.Control` 送给 Spoke `Execute` → 审计 result | 同 L4.1 用例 |
-| 控制面 L4.3 装配 | `internal/control/app/wiring`：拼 op 表、按模块收窄事务（`View`） | L4.1 用例 + `control/app/*` |
-| 控制面入口 | `internal/control/server` | `api`、`apiclient`、`control/*`、`primitive`、`fault` |
+| 控制面 L4.0 底座 | `internal/control/app/module`（`OpDef`、`Call`、`Caller`、`Effect`、`Resource`、`Decision`）与 `internal/control/app/authz`（`PDP`：全仓库唯一 import `air-kit/go/authz/*` 的防腐层） | `api`、`control/domain`、`control/port`、`fault`（仅 `authz` 另可 `air-kit/go/authz/*`） |
+| 控制面 L4.1 用例 | `internal/control/app/*`（`account`、`audit`、`cert`、`discovery`、`events`、`feed`、`gateway`、`identity`、`jit`、`machine`、`monitor`、`node`、`notify`、`plugin`、`policy`、`reconcile`、`secret`、`service`、`setting`、`sshd`、`sshkey`、`sso`、`telemetry`）：全部业务用例模块（零 `air-kit` 依赖；`access` 为 `dispatch` 的只读查询薄壳，不直接依赖 `authz`） | 上一行 + `control/app/module` |
+| 控制面 L4.2 分派 | `internal/control/app/dispatch`：严格解码 → `Decide` 授权一次（含单快照 `Capabilities` / `CheckBatch` / `ExplainAsk`）→ 审计 intent（写不进即拒绝，读也一样）→ 本机执行或把 `Acting.Control` 送给 Spoke `Execute` → 审计 result | 同 L4.1 用例 + `control/app/authz` |
+| 控制面 L4.3 装配 | `internal/control/app/wiring`：拼 op 表、按模块收窄事务（`View`）、契约模式自检 | L4.1 用例 + `control/app/*` |
+| 控制面入口（L6 Sub 2） | `internal/control/server`：因依赖 `internal/apiclient`（L6 Sub 0）留在 L6 Sub 2；SSE 统一经 `serveSSE`；遥测与 Top N 经内部通道订阅本机主机代理 `state.host.telemetry` / `state.host.top` | `api`、`apiclient`、`control/*`、`primitive`、`fault` |
 
 两面之间只共享 `internal/api`（内部通道契约）、`internal/runtimes`（运行时描述表）、`internal/fault` 和 `internal/primitive/*`。archtest 规则 `control-imports`（控制面 import 了 `internal/{app,domain,port,adapter,daemon,spi,host}`）与 `daemon-imports`（数据面 import 了 `internal/control`）各报一种违规；控制面的领域与端口同样受纯度规则约束。组合根 `cmd/airctl` 可以同时组装两面。
 
@@ -114,7 +114,7 @@ root（机器侧请求）── airctl ─────────────�
 | L4.2 分派 | `app/dispatch` | 解码 → 载入资源 → `Decide` → exec_log 意图 → 处理 → exec_log 结果；账号请求的授权结论来自控制服务（`acting.grant`） | api、domain、port、fault、app/module |
 | L4.3 装配 | `app/wiring` | 按 Contract 拓扑装配、op 表自检、Scheduler（恢复、补结算、exec_log 同步、后台循环） | api、domain、port、fault、app/* |
 
-主机代理里没有授权求值器，也不解析账号：`Decide` 只认 root 和控制服务内部通道。控制面（`internal/control/app/*`）按同样的子层组织（见 2.1a）：`control/app/authz` 在 L4.1，`control/app/dispatch` 是 L4.2，`control/app/wiring` 是 L4.3。
+主机代理里没有授权求值器，也不解析账号：`Decide` 只认 root 和控制服务内部通道。控制面（`internal/control/app/*`）按同样的子层组织（见 2.1a）：`control/app/authz` 在 L4.0（唯一 `air-kit` 防腐层），`control/app/dispatch` 是 L4.2，`control/app/wiring` 是 L4.3。
 ### 2.3 层表与 archtest 规则
 
 层表唯一来源 `internal/archtest/layers.go`（最长前缀匹配），`archtest` 与 `tools/archgraph` 都只读它。
@@ -123,12 +123,12 @@ root（机器侧请求）── airctl ─────────────�
 |---|---|
 | `layer` | 层表；未登记的包即违规 |
 | `exec` | `os/exec` 只在 `primitive/execx`、testkit、`test/`、`tools/` |
-| `thirdparty` | godbus 只在 `primitive/dbusx`（和 testkit），modernc 只在两面的 `adapter/sqlite`（和 `test`），x/sys 只在原语、daemon、cli，cobra 只在 cli、cmd；`api` 只用标准库 |
-| `pure` | L1/L2 不 import os/net/syscall/sql/第三方 |
+| `thirdparty` | godbus 只在 `primitive/dbusx`（和 testkit），modernc 只在两面的 `adapter/sqlite`（和 `test`），x/sys 只在原语、daemon、cli，cobra 只在 cli、cmd，`air-kit/go/authz` 只在 `control/app/authz`；`api` 只用标准库 |
+| `pure` | L1/L2 不 import os/net/syscall/sql/第三方（无任何 `air-kit` 例外） |
 | `clock` | 生产代码只有 `primitive/clock` 调用 `time.Now`/`Since`/`Until` |
 | `unit-of-work` | L4.1 模块不得引用 `port.Tx`、`port.Store`（只拿 `port.UnitOfWork`、`journal.Scope`） |
 | `read-only` | `app/monitor` 不得引用任何会改变主机的 SPI 接口 |
-| `policy-entry` | 只有 `control/app/authz` 可调用 `Evaluate`（账号请求的授权求值只在控制服务） |
+| `policy-entry` | 只有 `control/app/authz` 可调用 `Decide` 底层引擎（账号请求的授权求值只在控制服务唯一 PDP） |
 | `error-code` | `AIR-*` 字面量只在 `internal/api` |
 | `systemctl` / `shell` | 禁止 `systemctl` 字符串、`sh -c`/`bash -c`、shell + `-c` 的 argv |
 | `secret-literal` | `secret://` 只在 `internal/secretref` |

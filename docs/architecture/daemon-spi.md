@@ -71,9 +71,9 @@ flowchart TD
 archtest（`internal/archtest`）的规则，每条在 `testdata/bad` 有反例、在 `testdata/good` 有正例（`TestCheckerCatchesViolations`、`TestCheckerAllowsPermitted`）：
 
 1. **`spi-imports`**：`internal/spi` 只 import `internal/fault` 和 `internal/primitive/*`；层表另外限定 `internal/host/*` 只 import `spi`、`primitive/*`、`fault` 和 `validate`。
-2. **`spi-neutral`**：`internal/spi` 声明的名字（类型、字段、方法、函数、常量、变量）不得含业务词：`Service`、`Gateway`、`Secret`、`Policy`、`Role`、`Grant`、`Site`、`Cert`、`Notif`、`Audit`、`Monitor`、`Finding`、`Spec`、`Revision`、`Session`、`Identity`、`Tenant`、`Airctl`、`Business`。
+2. **`spi-neutral`**：`internal/spi` 声明的名字（类型、字段、方法、函数、常量、变量）不得含业务词：`Service`、`Gateway`、`Secret`、`Policy`、`Role`、`Grant`、`Site`、`Cert`、`Notif`、`Audit`、`Monitor`、`Finding`、`Spec`、`Revision`、`Session`、`Identity`、`Tenant`、`Airctl`、`Business`、`Sentinel`。
 3. **`spi-callers`**：只有组合根 `cmd`、测试世界 `internal/testkit/world`、验收测试 `test` 和 `host` 包自己的测试能 import `internal/host/*`；其余代码只经 `internal/spi` 的接口用机器。
-4. **`creds-open`**：`Creds.Open` 只能在内部通道 CA（`app/linkca`）、证书落位（`app/placement`）、`host/creds` 与 `testkit/hostfake` 里调用。
+4. **`creds-open`**：`Creds.Open` 只能在内部通道 CA（`app/linkca`）、证书落位（`app/placement`）、长任务（`app/task`）、`host/creds` 与 `testkit/hostfake` 里调用。
 5. **评审口径**：要往 SPI 加原语时，先回答 2.1 的判断标准；答不上来就放到控制服务。
 
 ### 2.4 错误语义
@@ -112,6 +112,7 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `KeyGen` | `Generate`：生成密钥对，私钥不出 root 目录 | `host/sshkeygen` | `ssh.keys.generate` 记撤销步骤 |
 | `TreeWatcher`、`TreeScanner` | `Watch`；`Items`、`Walk`、`Lstat`：监视和有界遍历目录树 | `host/fswatch` | `fs_items`、`fs_scans`（`app/monitor`） |
 | `Packages` | `Installed` | `host/packages` | 只读；安装经 `Units.RunTransient` |
+| `HostMetricsSampler`、`HostCapabilityProber`、`HostProcessTop` | 多频主机指标流采样（static/fast/slow/cap 经 `state.host.telemetry` 扇出推送给控制服务）、P2 硬件与运行时能力探测、按需 Top N 进程采样（`state.host.top`）；控制服务进程不直接触碰 `/proc`、sysfs、D-Bus 或 docker.sock | `host/metrics`、`host/metrics/probes`（复用 `spi.UnitObserver` 与配置的 Docker socket） | 只读 |
 | `Anchor` | `Write(AnchorRecord)`：把 exec_log 链头写进 journald | `host/journald` | — |
 
 接口的完整签名和注释在 `internal/spi` 的源码里（`go doc ./internal/spi`）。

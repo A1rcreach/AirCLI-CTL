@@ -87,6 +87,8 @@
 | `state.ext` | internal |  | `{runtime, name, service, params, credential}` |
 | `state.ext.task` | internal |  | `{op_id}` |
 | `state.host` | internal |  | `{}` |
+| `state.host.telemetry` | internal | 流 | `{interval_ms}` |
+| `state.host.top` | internal |  | `{limit}` |
 | `state.logs` | internal |  | `{service, tail, since, cursor}` |
 | `state.object` | internal |  | `{ref}` |
 | `state.owned` | internal |  | `{}` |
@@ -222,7 +224,9 @@
 | `node.sync.list` | authorized |  | `{}` |
 | `node.sync.show` | authorized |  | `{id}` |
 | `node.telemetry.latest` | authorized |  | `{}` |
-| `node.telemetry.series` | authorized |  | `{node_id, since}` |
+| `node.telemetry.series` | authorized |  | `{node_id, since, until}` |
+| `node.telemetry.stream` | authorized | 流式 | `{node_id}` |
+| `node.telemetry.top` | authorized |  | `{node_id, limit}` |
 | `node.telemetry.traffic` | authorized |  | `{month}` |
 | `node.token.create` | authorized | 写 | `{kind, label, expires_in, uses}` |
 | `node.token.list` | authorized |  | `{}` |

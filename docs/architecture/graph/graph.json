@@ -9,8 +9,8 @@
         "测试与工具"
       ],
       "z": -90,
-      "packages": 21,
-      "loc": 9408
+      "packages": 22,
+      "loc": 9476
     },
     {
       "level": 0,
@@ -971,7 +971,7 @@
       "module": "app/sshd",
       "doc": "Package sshd is the host agent's sshd machine module: the internal read state.sshd (what airctl's drop-in holds and what sshd runs with) and the intent sshd.fragment.apply, which installs a drop-in the control service rendered after checking it against the safety floor, runs sshd -t and reloads ssh; a failure or a crash restores the old drop-in.",
       "loc": 132,
-      "testLoc": 0,
+      "testLoc": 36,
       "files": [
         {
           "name": "sshd.go",
@@ -1023,7 +1023,7 @@
       "module": "app/task",
       "doc": "Package task runs the long extension tasks (an image pull) the way the receipt-first operations run: ext.start answers with a receipt once the task is promised (module.Promise), the task runs after the reply, and its outcome is the event service.ext.done or service.ext.failed (data the receipt's operation id).",
       "loc": 251,
-      "testLoc": 0,
+      "testLoc": 35,
       "files": [
         {
           "name": "task.go",
@@ -1092,7 +1092,7 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 97.7,
+      "x": 99,
       "y": 0,
       "z": -90
     },
@@ -1127,7 +1127,7 @@
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
       "loc": 4500,
-      "testLoc": 582,
+      "testLoc": 653,
       "files": [
         {
           "name": "access.go",
@@ -1720,7 +1720,7 @@
       "module": "control/app",
       "doc": "Package discovery is the control service's automatic registration, the three stages of control/domain/discovery run against the world:",
       "loc": 553,
-      "testLoc": 0,
+      "testLoc": 37,
       "files": [
         {
           "name": "discovery.go",
@@ -2036,7 +2036,7 @@
       "module": "control/app",
       "doc": "Package monitor is the control plane's monitoring.",
       "loc": 715,
-      "testLoc": 0,
+      "testLoc": 36,
       "files": [
         {
           "name": "alerts.go",
@@ -2354,7 +2354,7 @@
       "module": "control/app",
       "doc": "Package secret is the control service's secret module.",
       "loc": 498,
-      "testLoc": 0,
+      "testLoc": 58,
       "files": [
         {
           "name": "change.go",
@@ -3834,7 +3834,7 @@
       "module": "host",
       "doc": "Package nftables renders and atomically applies allowlist-based nftables policies with anti-lockout safety floors and a 60-second local auto-rollback timer if the caller does not confirm connectivity.",
       "loc": 183,
-      "testLoc": 67,
+      "testLoc": 72,
       "files": [
         {
           "name": "nftables.go",
@@ -4937,8 +4937,8 @@
       ],
       "imports": 2,
       "importedBy": 0,
-      "x": 82.2,
-      "y": 52.8,
+      "x": 83.3,
+      "y": 53.5,
       "z": -90
     },
     {
@@ -4981,8 +4981,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": 94.6,
-      "y": 88.9,
+      "x": 99.1,
+      "y": 90,
       "z": -90
     },
     {
@@ -5003,8 +5003,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 86,
-      "y": 118.1,
+      "x": 91.4,
+      "y": 119,
       "z": -90
     },
     {
@@ -5025,8 +5025,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 63,
-      "y": 138,
+      "x": 70.1,
+      "y": 140.3,
       "z": -90
     },
     {
@@ -5047,8 +5047,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -13.9,
-      "y": 96.7,
+      "x": -14.1,
+      "y": 98,
       "z": -90
     },
     {
@@ -5085,8 +5085,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 32.9,
-      "y": 142.3,
+      "x": 41.1,
+      "y": 148,
       "z": -90
     },
     {
@@ -5107,8 +5107,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -64,
-      "y": 73.9,
+      "x": -64.8,
+      "y": 74.8,
       "z": -90
     },
     {
@@ -5133,8 +5133,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 5.2,
-      "y": 129.7,
+      "x": 12.1,
+      "y": 140.3,
       "z": -90
     },
     {
@@ -5155,8 +5155,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -93.8,
-      "y": 27.5,
+      "x": -95,
+      "y": 27.9,
       "z": -90
     },
     {
@@ -5180,8 +5180,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -11.2,
-      "y": 104.1,
+      "x": -9.1,
+      "y": 119,
       "z": -90
     },
     {
@@ -5238,8 +5238,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -11.2,
-      "y": 73.7,
+      "x": -16.9,
+      "y": 90,
       "z": -90
     },
     {
@@ -5260,8 +5260,8 @@
       ],
       "imports": 6,
       "importedBy": 0,
-      "x": 5.2,
-      "y": 48.1,
+      "x": -9.1,
+      "y": 61,
       "z": -90
     },
     {
@@ -5282,8 +5282,30 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 32.9,
-      "y": 35.4,
+      "x": 12.1,
+      "y": 39.8,
+      "z": -90
+    },
+    {
+      "id": "internal/testkit/wait",
+      "layer": "测试与工具",
+      "level": -1,
+      "sub": 0,
+      "group": "testkit",
+      "module": "testkit",
+      "doc": "Package wait is shared test polling: wait until a condition holds, wait until a counter settles, or assert a value stays put for a window.",
+      "loc": 68,
+      "testLoc": 32,
+      "files": [
+        {
+          "name": "wait.go",
+          "loc": 68
+        }
+      ],
+      "imports": 0,
+      "importedBy": 0,
+      "x": 41.1,
+      "y": 32,
       "z": -90
     },
     {
@@ -5312,7 +5334,7 @@
       ],
       "imports": 33,
       "importedBy": 0,
-      "x": 63,
+      "x": 70.1,
       "y": 39.8,
       "z": -90
     },
@@ -5337,8 +5359,8 @@
       ],
       "imports": 0,
       "importedBy": 0,
-      "x": 86,
-      "y": 59.7,
+      "x": 91.4,
+      "y": 61,
       "z": -90
     },
     {
@@ -5436,8 +5458,8 @@
       ],
       "imports": 7,
       "importedBy": 0,
-      "x": -93.8,
-      "y": -27.5,
+      "x": -95,
+      "y": -27.9,
       "z": -90
     },
     {
@@ -5462,8 +5484,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -64,
-      "y": -73.9,
+      "x": -64.8,
+      "y": -74.8,
       "z": -90
     },
     {
@@ -5484,8 +5506,8 @@
       ],
       "imports": 0,
       "importedBy": 0,
-      "x": -13.9,
-      "y": -96.7,
+      "x": -14.1,
+      "y": -98,
       "z": -90
     },
     {
@@ -5506,8 +5528,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": 40.6,
-      "y": -88.9,
+      "x": 41.1,
+      "y": -90,
       "z": -90
     },
     {
@@ -5528,8 +5550,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": 82.2,
-      "y": -52.8,
+      "x": 83.3,
+      "y": -53.5,
       "z": -90
     }
   ],
@@ -8668,9 +8690,9 @@
     }
   ],
   "stats": {
-    "packages": 169,
-    "loc": 101635,
-    "testLoc": 27802,
+    "packages": 170,
+    "loc": 101703,
+    "testLoc": 28112,
     "edges": 783,
     "violations": 0,
     "unassigned": 0

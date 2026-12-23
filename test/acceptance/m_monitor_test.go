@@ -7,6 +7,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -51,13 +53,9 @@ func TestM_1_MonitorItemsFindingsAndCheck(t *testing.T) {
 	if err := os.Mkdir(stray, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	start := time.Now()
-	for !hasItem(category(monitorItems(t), "unregistered"), stray) {
-		if time.Since(start) > 2*time.Second {
-			t.Fatalf("%s not listed within 2s", stray)
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+	wait.EventuallyWithin(t, stray+" listed", 2*time.Second, func() bool {
+		return hasItem(category(monitorItems(t), "unregistered"), stray)
+	})
 	if err := os.Symlink("/etc/shadow", link); err != nil {
 		t.Fatal(err)
 	}

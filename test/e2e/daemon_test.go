@@ -3,6 +3,7 @@ package e2e_test
 import (
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"net"
 	"os"
 	"testing"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/daemon"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/world"
 )
 
@@ -95,46 +97,65 @@ func TestDaemonOversizeFrameAudited(t *testing.T) {
 	if _, err := c.Read(make([]byte, 1)); err == nil {
 		t.Fatal("connection should be closed")
 	}
-	deadline := time.Now().Add(2 * time.Second)
-	for {
-		recs := w.ExecAudit("root", api.AuditQuery{Limit: 20})
-		for _, a := range recs {
+	wait.Eventually(t, "invalid audit recorded", func() bool {
+		for _, a := range w.ExecAudit("root", api.AuditQuery{Limit: 20}) {
 			if a.Decision == "invalid" {
-				return
+				return true
 			}
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("no invalid audit among %+v", recs)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return false
+	})
 }
 
 func TestDaemonHangUpEndsEventsWait(t *testing.T) {
 	t.Parallel()
 	w := startRealPeerWorld(t)
+	// RealPeer resolves as CTLService → connection limit is MaxDelegate.
 	fetch, _ := json.Marshal(api.EventsFetchParams{Since: 1 << 40, WaitMs: 20000})
 	var conns []net.Conn
 	for i := 0; i < daemon.MaxDelegate; i++ {
-		c := dialDaemon(t, w)
+		c, err := net.Dial("unix", w.Sock())
+		if err != nil {
+			t.Fatal(err)
+		}
 		if err := api.WriteFrame(c, api.Request{ID: "f", Op: api.OpEventsFetch, Params: fetch}); err != nil {
 			t.Fatal(err)
 		}
 		conns = append(conns, c)
 	}
-	time.Sleep(100 * time.Millisecond)
+	t.Cleanup(func() {
+		for _, c := range conns {
+			_ = c.Close()
+		}
+	})
+	// Do not probe with an extra dial: a successful health probe steals a slot
+	// and can make a still-admitting events.fetch get Denied instead of holding.
+	// Observe "waits entered" by every conn still blocking on read (replaces Sleep).
+	wait.EventuallyWithin(t, "events.fetch waits entered", 5*time.Second, func() bool {
+		for _, c := range conns {
+			_ = c.SetReadDeadline(time.Now().Add(20 * time.Millisecond))
+			_, err := c.Read(make([]byte, 1))
+			_ = c.SetReadDeadline(time.Time{})
+			if err == nil {
+				return false
+			}
+			var netErr net.Error
+			if !errors.As(err, &netErr) || !netErr.Timeout() {
+				return false
+			}
+		}
+		return true
+	})
 	for _, c := range conns {
-		c.Close()
+		_ = c.Close()
 	}
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		r, err := daemonRoundTrip(t, dialDaemon(t, w), daemonHealthReq("after"))
-		if err == nil && r.OK {
-			return
+	wait.EventuallyWithin(t, "slots freed after hang-up", 5*time.Second, func() bool {
+		c, err := net.Dial("unix", w.Sock())
+		if err != nil {
+			return false
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("the slots of hung-up waits are still taken: %+v %v", r, err)
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
+		defer c.Close()
+		r, err := daemonRoundTrip(t, c, daemonHealthReq("after"))
+		return err == nil && r.OK
+	})
 }

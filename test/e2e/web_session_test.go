@@ -3,6 +3,7 @@ package e2e_test
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/world"
 	"net/http"
 	"net/http/httptest"
@@ -251,11 +252,8 @@ func TestWebExecSession(t *testing.T) {
 // waitClosed waits for the n-th closed session with the summary part.
 func waitClosed(t *testing.T, w *world.World, n int, part string) {
 	t.Helper()
-	for range 500 {
-		if res := closed(w); len(res) == n && strings.Contains(res[n-1], part) {
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-	t.Fatalf("session %d not closed with %q: %q", n, part, closed(w))
+	wait.EventuallyWithin(t, "session closed", 10*time.Second, func() bool {
+		res := closed(w)
+		return len(res) == n && strings.Contains(res[n-1], part)
+	})
 }

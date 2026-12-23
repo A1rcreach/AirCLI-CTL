@@ -28,6 +28,7 @@ func TestOutboxFetchWaits(t *testing.T) {
 		t.Fatalf("fetch without wait: %v %v", none, err)
 	}
 	go func() {
+		// Real delay so the WaitMs fetch is already blocked before the event lands.
 		time.Sleep(50 * time.Millisecond)
 		w.App.Scheduler.Daemon.Publish(context.Background(), "agent.test", "outbox", "")
 	}()

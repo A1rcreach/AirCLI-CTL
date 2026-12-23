@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -96,7 +98,8 @@ func restartCTLService() {
 // ctlAnswers waits up to 10 s for the control service to answer a frame on
 // its local socket.
 func ctlAnswers() bool {
-	for i := 0; i < 100; i++ {
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
 		if c, err := net.DialTimeout("unix", ctlSock, time.Second); err == nil {
 			_ = c.SetDeadline(time.Now().Add(2 * time.Second))
 			err = api.WriteFrame(c, api.Request{ID: "up", Op: "no.such"})
@@ -108,7 +111,7 @@ func ctlAnswers() bool {
 				return true
 			}
 		}
-		time.Sleep(100 * time.Millisecond)
+		time.Sleep(wait.DefaultPoll)
 	}
 	return false
 }
@@ -159,21 +162,15 @@ func TestCTLServiceMasterKeyFromInstall(t *testing.T) {
 		t.Fatal(err)
 	}
 	_, _ = m.Restart(ctx, ctlServiceUnit)
-	refused := false
-	for i := 0; i < 100 && !refused; i++ {
+	// RestartSec=2s: refused start is failed, auto-restart after non-zero, or inactive after a few probes.
+	start := time.Now()
+	wait.EventuallyWithin(t, "ctl refuses without master key", 10*time.Second, func() bool {
 		st, _ := m.Status(ctx, ctlServiceUnit)
-		// the unit restarts on failure (RestartSec=2s): a refused start is a
-		// failed unit, or one waiting to restart after its main process
-		// exited non-zero
-		refused = st.ActiveState == "failed" ||
+		probes := int(time.Since(start) / wait.DefaultPoll)
+		return st.ActiveState == "failed" ||
 			(st.ActiveState == "activating" && st.SubState == "auto-restart" && st.ExecMainStatus != 0) ||
-			(st.ActiveState == "inactive" && i > 10)
-		time.Sleep(100 * time.Millisecond)
-	}
-	if !refused {
-		st, _ := m.Status(ctx, ctlServiceUnit)
-		t.Fatalf("the control service runs without its master key: %+v", st)
-	}
+			(st.ActiveState == "inactive" && probes > 10)
+	})
 	if out, _ := sh("journalctl", "-u", ctlServiceUnit, "-o", "cat", "--no-pager", "-n", "50"); !strings.Contains(out, "master key: CREDENTIALS_DIRECTORY is not set") {
 		t.Errorf("no refusal reason in the journal:\n%s", out)
 	}

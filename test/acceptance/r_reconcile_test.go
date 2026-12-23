@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 )
 
 // R-*: desired vs actual state against real systemd. The control service
@@ -50,24 +51,18 @@ func driftOf(r api.PlanResult, svc string) map[string]api.DriftItem {
 
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	for i := 0; i < 100; i++ {
-		if cond() {
-			return
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for %s", what)
+	wait.EventuallyWithin(t, what, 20*time.Second, cond)
 }
 
-// stays asserts cond holds for longer than one loop interval.
+// stays asserts cond holds across a real observation window (not a condition-to-true wait).
 func stays(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	for i := 0; i < 25; i++ {
-		if !cond() {
-			t.Fatalf("%s changed", what)
+	wait.Stable(t, what, func() int {
+		if cond() {
+			return 0
 		}
-		time.Sleep(200 * time.Millisecond)
-	}
+		return 1
+	}, 0, 5*time.Second)
 }
 
 // allEvents lists every recorded event, oldest first: the newest page,

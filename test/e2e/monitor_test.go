@@ -2,6 +2,7 @@ package e2e_test
 
 import (
 	"context"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/world"
 	"sort"
 	"strings"
@@ -211,23 +212,18 @@ func TestMonitorTreeEventsAndOverflow(t *testing.T) {
 	done := make(chan struct{})
 	go func() { m.Run(ctx); close(done) }()
 	defer func() { cancel(); <-done }()
-	wait := func(want string) {
+	waitPath := func(want string) {
 		t.Helper()
-		deadline := time.Now().Add(2 * time.Second)
-		for time.Now().Before(deadline) {
-			if strings.Contains(paths(col(items(t, w), "unregistered")), want) {
-				return
-			}
-			time.Sleep(20 * time.Millisecond)
-		}
-		t.Fatalf("%s not listed within 2s", want)
+		wait.EventuallyWithin(t, want+" listed", 2*time.Second, func() bool {
+			return strings.Contains(paths(col(items(t, w), "unregistered")), want)
+		})
 	}
 	_ = w.Files.EnsureDir(world.Root+"/services/c", layout.ServiceMode, 0, 0)
 	w.Watcher.C <- spi.TreeEvent{Path: world.Root + "/services/c", Op: spi.TreeCreate}
-	wait("services/c")
+	waitPath("services/c")
 	_ = w.Files.EnsureDir(world.Root+"/services/d", layout.ServiceMode, 0, 0)
 	w.Watcher.C <- spi.TreeEvent{Path: world.Root, Op: spi.TreeOverflow}
-	wait("services/d")
+	waitPath("services/d")
 }
 
 // Monitor acceptance 4: an fd outside the service is an external

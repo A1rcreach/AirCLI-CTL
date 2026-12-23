@@ -14,6 +14,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 )
 
 // freePort is a loopback TCP port nobody listens on now.
@@ -49,13 +50,14 @@ func start(t *testing.T, name string, args ...string) {
 // waitListening waits until addr accepts connections.
 func waitListening(t *testing.T, addr string) {
 	t.Helper()
-	for end := time.Now().Add(15 * time.Second); time.Now().Before(end); time.Sleep(100 * time.Millisecond) {
-		if c, err := net.DialTimeout("tcp", addr, time.Second); err == nil {
-			c.Close()
-			return
+	wait.EventuallyWithin(t, "listening on "+addr, 15*time.Second, func() bool {
+		c, err := net.DialTimeout("tcp", addr, time.Second)
+		if err != nil {
+			return false
 		}
-	}
-	t.Fatalf("nothing listens on %s", addr)
+		_ = c.Close()
+		return true
+	})
 }
 
 // T-09 (R-CLI-SSH): the remote CLI entry listens on loopback only; a

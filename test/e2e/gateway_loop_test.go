@@ -2,6 +2,7 @@ package e2e_test
 
 import (
 	"context"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/world"
 	"log/slog"
 	"strings"
@@ -55,51 +56,6 @@ func reportReady(w *world.World) {
 	}
 }
 
-func eventually(t *testing.T, what string, ok func() bool) {
-	t.Helper()
-	for i := 0; i < 1000; i++ {
-		if ok() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("never: %s", what)
-}
-
-// settle waits until get() stops changing for quiet, then returns the value.
-func settle(t *testing.T, what string, get func() int, quiet time.Duration) int {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	last := get()
-	quietUntil := time.Now().Add(quiet)
-	for time.Now().Before(deadline) {
-		time.Sleep(10 * time.Millisecond)
-		n := get()
-		if n != last {
-			last = n
-			quietUntil = time.Now().Add(quiet)
-			continue
-		}
-		if time.Now().After(quietUntil) {
-			return last
-		}
-	}
-	t.Fatalf("never settled: %s (last %d)", what, last)
-	return 0
-}
-
-// stable asserts get() stays at want for the whole window.
-func stable(t *testing.T, what string, get func() int, want int, window time.Duration) {
-	t.Helper()
-	deadline := time.Now().Add(window)
-	for time.Now().Before(deadline) {
-		if n := get(); n != want {
-			t.Fatalf("%s: got %d, want stable %d", what, n, want)
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-}
-
 // servesWeb reports whether the gateway runs the web site with its
 // certificate placed.
 func servesWeb(t *testing.T, w *world.World) bool {
@@ -115,15 +71,15 @@ func TestPlacementFollowsGatewayProcess(t *testing.T) {
 	w := world.New(t)
 	withCertSite(t, w)
 	runLoop(t, w, 20*time.Millisecond)
-	eventually(t, "certificate import placed", func() bool { return servesWeb(t, w) })
-	_ = settle(t, "certificate import pass", func() int { return w.Gateway.Admin().Loads() }, 100*time.Millisecond)
+	wait.Eventually(t, "certificate import placed", func() bool { return servesWeb(t, w) })
+	_ = wait.Settle(t, "certificate import pass", func() int { return w.Gateway.Admin().Loads() }, 100*time.Millisecond)
 	restartGateway(t, w)
-	eventually(t, "sites placed after the restart", func() bool { return servesWeb(t, w) })
+	wait.Eventually(t, "sites placed after the restart", func() bool { return servesWeb(t, w) })
 	loads := w.Gateway.Admin().Loads()
 	for range 3 {
 		reportReady(w)
 	}
-	stable(t, "placement triggered itself", func() int { return w.Gateway.Admin().Loads() }, loads, 150*time.Millisecond)
+	wait.Stable(t, "placement triggered itself", func() int { return w.Gateway.Admin().Loads() }, loads, 150*time.Millisecond)
 }
 
 // Events within the debounce merge into one pass.
@@ -132,7 +88,7 @@ func TestPlacementDebounceMerges(t *testing.T) {
 	w := world.New(t)
 	withCertSite(t, w)
 	runLoop(t, w, 120*time.Millisecond)
-	_ = settle(t, "start pass idle", func() int { return w.Gateway.Admin().Loads() }, 120*time.Millisecond)
+	_ = wait.Settle(t, "start pass idle", func() int { return w.Gateway.Admin().Loads() }, 120*time.Millisecond)
 	for range 3 {
 		restartGateway(t, w)
 	}
@@ -145,8 +101,8 @@ func TestPlacementDebounceMerges(t *testing.T) {
 		}()
 	}
 	wg.Wait()
-	eventually(t, "one load after the burst", func() bool { return w.Gateway.Admin().Loads() >= 1 })
-	stable(t, "one load for the burst", func() int { return w.Gateway.Admin().Loads() }, 1, 200*time.Millisecond)
+	wait.Eventually(t, "one load after the burst", func() bool { return w.Gateway.Admin().Loads() >= 1 })
+	wait.Stable(t, "one load for the burst", func() int { return w.Gateway.Admin().Loads() }, 1, 200*time.Millisecond)
 }
 
 // A referenced certificate installed again is placed without an apply:
@@ -158,7 +114,7 @@ func TestPlacementAfterCertInstall(t *testing.T) {
 	runLoop(t, w, 20*time.Millisecond)
 	before := placedFiles(t, w)
 	importCert(t, w, "web", []string{"web.example.org"})
-	eventually(t, "the new certificate placed", func() bool {
+	wait.Eventually(t, "the new certificate placed", func() bool {
 		l := placedFiles(t, w)
 		return len(l) == 2 && l[0] != before[0] && servesWeb(t, w)
 	})
@@ -179,20 +135,22 @@ func TestPlacementFailureBacksOff(t *testing.T) {
 	}
 	_, f := runLoop(t, w, 10*time.Millisecond)
 	restartGateway(t, w)
-	eventually(t, "a failed pass", func() bool { return f.n.Load() >= 1 })
+	wait.Eventually(t, "a failed pass", func() bool { return f.n.Load() >= 1 })
 	n := f.n.Load()
 	for range 20 {
 		reportReady(w)
-		time.Sleep(20 * time.Millisecond)
 	}
+	// Backoff allows at most one extra attempt; then the count must hold.
+	wait.Eventually(t, "at most one backoff attempt", func() bool { return f.n.Load() >= n })
 	if f.n.Load() > n+1 {
 		t.Fatalf("%d attempts within the backoff", f.n.Load()-n)
 	}
+	wait.Stable(t, "backoff holds attempts", func() int { return int(f.n.Load()) }, int(f.n.Load()), 200*time.Millisecond)
 	if err := w.Files.WriteFile(key, saved, 0o600, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "placed after the backoff", func() bool { return servesWeb(t, w) })
-	eventually(t, "the recovery reported", func() bool { return ctlEventCount(t, w, api.EventGatewayPlacementRecovered) == 1 })
+	wait.Eventually(t, "placed after the backoff", func() bool { return servesWeb(t, w) })
+	wait.Eventually(t, "the recovery reported", func() bool { return ctlEventCount(t, w, api.EventGatewayPlacementRecovered) == 1 })
 	if ctlEventCount(t, w, api.EventGatewayPlacementFailed) < 1 {
 		t.Fatal("no placement_failed event")
 	}

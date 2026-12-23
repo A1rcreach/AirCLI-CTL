@@ -10,6 +10,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -192,15 +194,10 @@ func TestSEC_H1_RunAsApprovals(t *testing.T) {
 	ok(t, "adm1", "service", "run-as", "grant", "h1", "--user", "svch1", "--group", "ops", "--reason", "again", "--yes")
 	ok(t, "adm1", "service", "install", "h1", "--yes")
 	var ps string
-	for i := 0; i < 50; i++ {
-		if ps = must("ps", "-eo", "user:20,args"); strings.Contains(ps, "svch1                /usr/bin/sleep 1000") {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	if !strings.Contains(ps, "svch1                /usr/bin/sleep 1000") {
-		t.Fatalf("h1 not running as svch1:\n%s", ps)
-	}
+	wait.EventuallyWithin(t, "h1 running as svch1", 5*time.Second, func() bool {
+		ps = must("ps", "-eo", "user:20,args")
+		return strings.Contains(ps, "svch1                /usr/bin/sleep 1000")
+	})
 	deny(t, api.CodeDenied, "alice", "service", "stop", "h1", "--yes")
 	deny(t, api.CodeConflict, "adm1", "service", "run-as", "revoke", "h1", "--yes") // installed
 }
@@ -260,13 +257,10 @@ func TestSEC_M3_SecretsInUnitsAndLogs(t *testing.T) {
 	deny(t, api.CodeDenied, "alice", "service", "unit", "m3")
 	ok(t, "adm1", "service", "unit", "m3")
 	var logs api.LogsResult
-	for i := 0; i < 50; i++ {
+	wait.EventuallyWithin(t, "redacted log line", 5*time.Second, func() bool {
 		logs = decode[api.LogsResult](t, ok(t, "alice", "service", "logs", "m3"))
-		if strings.Contains(logText(logs), "***") {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
+		return strings.Contains(logText(logs), "***")
+	})
 	all := logText(logs)
 	if strings.Contains(all, "s3cr3t") || !strings.Contains(all, "***") {
 		t.Fatalf("logs not redacted: %q", all)

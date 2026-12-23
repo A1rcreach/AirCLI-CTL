@@ -6,9 +6,12 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 )
 
 func TestRenderAndAutoRollback(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var scripts []string
 	mgr := &Manager{
@@ -25,13 +28,14 @@ func TestRenderAndAutoRollback(t *testing.T) {
 	if err := mgr.Apply(context.Background(), rules, FloorConfig{SSHPort: 22, HubPort: 9443}); err != nil {
 		t.Fatal(err)
 	}
-	time.Sleep(100 * time.Millisecond)
+	wait.EventuallyWithin(t, "apply + auto-rollback scripts", time.Second, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(scripts) == 2
+	})
 
 	mu.Lock()
 	defer mu.Unlock()
-	if len(scripts) != 2 {
-		t.Fatalf("expected apply + rollback, got %d scripts", len(scripts))
-	}
 	if !strings.Contains(scripts[0], "tcp dport 443 accept") || !strings.Contains(scripts[0], "tcp dport 9443 accept") {
 		t.Fatalf("unexpected apply script:\n%s", scripts[0])
 	}
@@ -41,6 +45,7 @@ func TestRenderAndAutoRollback(t *testing.T) {
 }
 
 func TestConfirmPreventsRollback(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var count int
 	mgr := &Manager{
@@ -58,10 +63,10 @@ func TestConfirmPreventsRollback(t *testing.T) {
 	if !mgr.Confirm() {
 		t.Fatal("Confirm returned false")
 	}
-	time.Sleep(90 * time.Millisecond)
-	mu.Lock()
-	defer mu.Unlock()
-	if count != 1 {
-		t.Fatalf("expected only 1 apply after Confirm, got %d", count)
-	}
+	// Observe past the confirm window: count must stay at the single apply.
+	wait.Stable(t, "no rollback after Confirm", func() int {
+		mu.Lock()
+		defer mu.Unlock()
+		return count
+	}, 1, 90*time.Millisecond)
 }

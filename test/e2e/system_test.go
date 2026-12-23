@@ -1,6 +1,7 @@
 package e2e_test
 
 import (
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/world"
 	"slices"
 	"testing"
@@ -9,16 +10,9 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
-// waitFor polls cond (the restart follows the reply in the background).
 func waitFor(t *testing.T, what string, cond func() bool) {
 	t.Helper()
-	for i := 0; i < 200; i++ {
-		if cond() {
-			return
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for %s", what)
+	wait.EventuallyWithin(t, what, 2*time.Second, cond)
 }
 
 // system.control.restart: the receipt (a committed journal operation) comes

@@ -20,6 +20,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 )
 
 // S-*: secrets against real systemd-creds and LoadCredentialEncrypted=.
@@ -44,11 +45,12 @@ func credHelper(out string) int {
 // waitOr is waitFor with a diagnosis on timeout.
 func waitOr(t *testing.T, what string, cond func() bool, diag func() string) {
 	t.Helper()
-	for i := 0; i < 100; i++ {
+	deadline := time.Now().Add(20 * time.Second)
+	for time.Now().Before(deadline) {
 		if cond() {
 			return
 		}
-		time.Sleep(200 * time.Millisecond)
+		time.Sleep(wait.DefaultPoll)
 	}
 	t.Fatalf("timed out waiting for %s\n%s", what, diag())
 }
@@ -181,7 +183,7 @@ func TestS_1_SecretDeliveredRotatedNeverLeaked(t *testing.T) {
 	if exists(root + "/.airctl/secrets/services/sec") {
 		t.Fatal("secret directory left behind")
 	}
-	time.Sleep(time.Second) // let journald flush
+	time.Sleep(time.Second) // real journald flush window before scanning logs for secret material
 	for _, v := range []string{first, second} {
 		if l := scanFor(t, v, outs); len(l) > 0 {
 			t.Fatalf("secret value found in %v", l)

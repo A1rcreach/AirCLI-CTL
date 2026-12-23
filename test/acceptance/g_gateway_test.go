@@ -14,6 +14,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakecaddy"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 )
 
 // The gateway of the acceptance config: the control service's child. The
@@ -62,14 +63,10 @@ func gatewayRunning(t *testing.T) api.GatewayStatusResult {
 func gatewayRunningWhere(t *testing.T, what string, cond func(api.GatewayStatusResult) bool) api.GatewayStatusResult {
 	t.Helper()
 	var st api.GatewayStatusResult
-	for i := 0; i < 200; i++ {
+	wait.EventuallyWithin(t, "gateway "+what, 20*time.Second, func() bool {
 		st = gwRunningStatus()
-		if st.Phase == "running" && st.PID != 0 && exists(filepath.Join(gwGenDir(st.Generation), "admin.sock")) && cond(st) {
-			return st
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	t.Fatalf("the gateway has no %s: %+v", what, st)
+		return st.Phase == "running" && st.PID != 0 && exists(filepath.Join(gwGenDir(st.Generation), "admin.sock")) && cond(st)
+	})
 	return st
 }
 

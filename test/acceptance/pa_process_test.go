@@ -15,6 +15,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/procfs"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 )
 
 // nohupStart starts /usr/bin/sleep marker as ops in dir the way a person
@@ -52,17 +53,18 @@ func nohupStart(t *testing.T, dir, marker string) spi.ProcessID {
 		t.Fatal(err)
 	}
 	pf := &procfs.Proc{}
-	for i := 0; i < 100; i++ {
+	var id spi.ProcessID
+	wait.EventuallyWithin(t, "sleep "+marker+" adoptable", 5*time.Second, func() bool {
 		ps, _ := pf.Processes()
 		for _, x := range ps {
 			if argv, _ := pf.Cmdline(x.PID); slices.Equal(argv, []string{"/usr/bin/sleep", marker}) {
-				return spi.ProcessID{PID: x.PID, Start: x.Start}
+				id = spi.ProcessID{PID: x.PID, Start: x.Start}
+				return true
 			}
 		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("sleep %s did not start", marker)
-	return spi.ProcessID{}
+		return false
+	})
+	return id
 }
 
 // alive reports whether the process still runs (and is not a zombie
@@ -89,16 +91,12 @@ func killExact(id spi.ProcessID) {
 func waitAdoptable(t *testing.T, pid uint32) {
 	t.Helper()
 	var last api.CandidatesResult
-	for i := 0; i < 150; i++ {
+	wait.EventuallyWithin(t, "process offered", 150*time.Second, func() bool {
 		last = decode[api.CandidatesResult](t, ok(t, "adm1", "service", "candidates"))
-		if slices.ContainsFunc(last.Candidates, func(c api.Candidate) bool {
+		return slices.ContainsFunc(last.Candidates, func(c api.Candidate) bool {
 			return c.Process != nil && c.Process.Process.PID == pid && c.Blocked.Key == ""
-		}) {
-			return
-		}
-		time.Sleep(time.Second)
-	}
-	t.Fatalf("process %d not offered: %+v", pid, last)
+		})
+	})
 }
 
 // PA-1: a process started by hand with nohup in its service directory

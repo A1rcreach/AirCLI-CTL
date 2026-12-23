@@ -15,6 +15,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 )
 
 func createDemo(t *testing.T, name string) {
@@ -96,15 +97,10 @@ func TestF_SVC_8_Contract(t *testing.T) {
 	// host agent's events for the reinstall and the enable trigger a pass (the
 	// fallback period is minutes, so converging here proves the trigger)
 	var rs api.ReconcileStatusResult
-	for i := 0; i < 50; i++ {
-		if rs = decode[api.ReconcileStatusResult](t, ok(t, "bob", "reconcile", "status", "ct")); rs.Drifted == 0 {
-			break
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	if rs.Drifted != 0 {
-		t.Fatalf("drift after enable: %+v", rs)
-	}
+	wait.EventuallyWithin(t, "ct drift cleared after enable", 10*time.Second, func() bool {
+		rs = decode[api.ReconcileStatusResult](t, ok(t, "bob", "reconcile", "status", "ct"))
+		return rs.Drifted == 0
+	})
 	ok(t, "alice", "service", "stop", "ct", "--yes")
 	ok(t, "alice", "service", "uninstall", "ct", "--yes")
 	if st, err := units(t).Status(context.Background(), "ct.service"); err == nil && st.LoadState != "not-found" {
@@ -233,14 +229,10 @@ func TestF_SVC_7_Logs(t *testing.T) {
 	ok(t, "alice", "service", "create", "lg", "--exec", "/bin/sh", "--exec", "-c",
 		"--exec", "echo hello-from-lg; exec sleep infinity", "--yes")
 	ok(t, "alice", "service", "install", "lg", "--yes")
-	for i := 0; i < 50; i++ {
+	wait.EventuallyWithin(t, "log line hello-from-lg", 5*time.Second, func() bool {
 		l := decode[api.LogsResult](t, ok(t, "bob", "service", "logs", "lg"))
-		if strings.Contains(logText(l), "hello-from-lg") {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	t.Fatal("log line not found")
+		return strings.Contains(logText(l), "hello-from-lg")
+	})
 }
 
 func TestF_USR_1_2_Users(t *testing.T) {
@@ -387,6 +379,7 @@ func TestF_EVT_1_Follow(t *testing.T) {
 	go func() { _ = follow.Wait(); _ = w.Close() }()
 	// closing the reader ends the copy into the pipe, so Wait returns
 	defer func() { cancel(); _ = out.Close(); _ = follow.Wait() }()
+	// Real delay so the follow stream is attached before the stop event is published.
 	time.Sleep(500 * time.Millisecond)
 	ok(t, "alice", "service", "stop", "ev", "--yes")
 	sc := bufio.NewScanner(out)

@@ -3,6 +3,7 @@ package e2e_test
 import (
 	"encoding/json"
 	"errors"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/world"
 	"strings"
 	"testing"
@@ -138,17 +139,10 @@ func TestDockerExecSession(t *testing.T) {
 	if err == nil {
 		t.Fatal("a hung-up session answered")
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
+	wait.EventuallyWithin(t, "hang-up closed", 10*time.Second, func() bool {
 		res := closed(w)
-		if len(res) == 3 && strings.Contains(res[2], "ended client") {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("hang-up not closed: %q", res)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+		return len(res) == 3 && strings.Contains(res[2], "ended client")
+	})
 	// not a docker service, no command, a stopped container
 	if _, _, err := session(t, w, "alice", api.ExecParams{Name: "web", Cmd: nil}); world.Code(err) != api.CodeInvalid {
 		t.Fatalf("no command: %v", err)

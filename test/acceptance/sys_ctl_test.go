@@ -9,6 +9,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 )
 
 // restartedAfterReceipt checks a receipt-first restart: the receipt names
@@ -19,14 +20,10 @@ func restartedAfterReceipt(t *testing.T, units spi.UnitObserver, unit string, be
 	if r.OpID == "" || r.Unit != unit || (r.Text.Key != "result.system.restart" && r.Text.Key != "result.system.rekey_sealed" && r.Text.Key != "result.system.rekey_promoted") {
 		t.Fatalf("receipt %+v", r)
 	}
-	for i := 0; i < 100; i++ {
+	wait.EventuallyWithin(t, unit+" restarted", 10*time.Second, func() bool {
 		st, _ := units.Status(context.Background(), unit)
-		if st.ActiveState == "active" && st.MainPID != 0 && st.MainPID != before {
-			return
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	t.Fatalf("%s was not restarted (main pid still %d)", unit, before)
+		return st.ActiveState == "active" && st.MainPID != 0 && st.MainPID != before
+	})
 }
 
 // SYS-CTL: system control restart answers with the receipt, then the real

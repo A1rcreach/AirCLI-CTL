@@ -2,6 +2,7 @@ package e2e_test
 
 import (
 	"encoding/json"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/world"
 	"slices"
 	"sort"
@@ -175,15 +176,12 @@ func TestDockerManaged(t *testing.T) {
 // waitTask waits for a long extension task to end.
 func waitTask(t *testing.T, w *world.World, op string) api.ExtTaskResult {
 	t.Helper()
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		var r api.ExtTaskResult
+	var r api.ExtTaskResult
+	wait.EventuallyWithin(t, "ext task ended", 10*time.Second, func() bool {
 		w.Must("alice", api.OpRuntimeExtTask, api.ExtTaskParams{OpID: op}, &r)
-		if r.State != api.TaskRunning || time.Now().After(deadline) {
-			return r
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return r.State != api.TaskRunning
+	})
+	return r
 }
 
 // An image pull is a long task, receipt first: its registry credential

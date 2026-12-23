@@ -2,6 +2,11 @@
 
 package acceptance
 
+// Real-time Sleep windows in this file (kept on purpose):
+// - brief sleeps after start/stop of units so journald / systemd settle before the next assertion
+// - waitDaemon covers "daemon is up"; remaining short Sleeps are observation gaps between
+//   crash injection and the first poll, not condition substitutes.
+
 import (
 	"bytes"
 	"context"
@@ -15,6 +20,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
@@ -409,14 +415,10 @@ func userExists(u string) bool { _, err := sh("id", u); return err == nil }
 func waitDaemon(t *testing.T) {
 	t.Helper()
 	m := units(t)
-	for i := 0; i < 100; i++ {
+	wait.EventuallyWithin(t, "daemon came back", 20*time.Second, func() bool {
 		_ = m.ResetFailed(context.Background(), "airctld.service")
-		if as("adm1", "health").Code == 0 {
-			return
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	t.Fatal("daemon did not come back")
+		return as("adm1", "health").Code == 0
+	})
 }
 
 func lastOpState(t *testing.T, op api.Op) string {

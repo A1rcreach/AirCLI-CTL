@@ -111,7 +111,7 @@ func (m *Module) HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportPa
 
 		// 5. Process fingerprinted state items.
 		for _, it := range p.States {
-			if !p.IsSnapshot && it.Seq <= cur.LastStateSeq {
+			if !p.IsSnapshot && it.Seq <= cur.LastStateSeq && !isOverflowRealignment(cur, it) {
 				continue // duplicate seq
 			}
 			if reason := validateSpokeStateItem(it); reason != "" {
@@ -465,4 +465,21 @@ func validateSpokeEventItem(ev api.NodeNotifyEventItem) string {
 		return "item exceeds 8 KiB"
 	}
 	return ""
+}
+
+// isOverflowRealignment reports whether an incremental synthetic
+// notify.spoke.overflow item at or below the Hub watermark must still be
+// applied because the Hub's recorded overflow state disagrees with it. A
+// snapshot watermark is the max seq of the firing rows it carried and may pass
+// an overflow transition that was never delivered. Overflow seqs are monotonic
+// within a Spoke epoch, so the Spoke only ever re-sends its latest transition
+// and applying it is idempotent.
+func isOverflowRealignment(cur dn.NodeCursorRecord, it api.NodeNotifyStateItem) bool {
+	if it.Topic != "notify.spoke.overflow" {
+		return false
+	}
+	if it.State == string(dn.StateResolved) {
+		return cur.OverflowActive
+	}
+	return !cur.OverflowActive && it.State == string(dn.StateFiring)
 }

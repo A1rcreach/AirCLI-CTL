@@ -23,6 +23,9 @@ type BackoffConfig struct {
 
 const maxDuration = time.Duration(math.MaxInt64)
 
+// maxDurationFloat is 2^63, the smallest float64 that does not fit in an int64.
+const maxDurationFloat = 0x1p63
+
 // Delay returns the wait duration for zero-based attempt (0 = first retry).
 // jitterSample must be in [0, 1); callers supply deterministic or externally
 // seeded values.
@@ -60,7 +63,10 @@ func (c BackoffConfig) Delay(attempt int, jitterSample float64) time.Duration {
 		scaled := float64(d) * factor
 		if scaled <= 0 {
 			d = 0
-		} else if scaled >= float64(capDur) {
+		} else if scaled >= float64(capDur) || scaled >= maxDurationFloat {
+			// float64(math.MaxInt64) rounds up to 2^63, so a jittered value in
+			// [MaxInt64, 2^63) would slip past the capDur check and convert to a
+			// negative Duration. Clamp anything >= 2^63 explicitly.
 			d = capDur
 		} else {
 			d = time.Duration(scaled)

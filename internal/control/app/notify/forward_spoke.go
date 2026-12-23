@@ -316,6 +316,59 @@ func (m *Module) ensureSpokeCapacityLocked(tx Repo, meta *dn.ForwardMeta, isActi
 	return nil
 }
 
+// overflowAlignment is the synthetic notify.spoke.overflow transition that still
+// needs to be delivered to the Hub, if any.
+type overflowAlignment struct {
+	seq   int64
+	state dn.SignalState
+}
+
+// pendingOverflowAlignment returns the synthetic overflow transition that the Hub
+// has not yet acknowledged: a pending resolve (quiet period elapsed and
+// OverflowResolveSeq allocated) or a pending firing. ok=false when nothing is
+// outstanding. Pure read: never allocates a resolve seq.
+func pendingOverflowAlignment(meta dn.ForwardMeta, now int64) (overflowAlignment, bool) {
+	if !meta.OverflowActive {
+		return overflowAlignment{}, false
+	}
+	if now-meta.OverflowLastAt >= dn.ForwardOverflowQuietSec {
+		if meta.OverflowResolveSeq > 0 && meta.OverflowResolveSeq > meta.AckedStateSeq {
+			return overflowAlignment{seq: meta.OverflowResolveSeq, state: dn.StateResolved}, true
+		}
+		return overflowAlignment{}, false
+	}
+	if meta.OverflowSeq > meta.AckedStateSeq {
+		return overflowAlignment{seq: meta.OverflowSeq, state: dn.StateFiring}, true
+	}
+	return overflowAlignment{}, false
+}
+
+// prepareSnapshotOverflowAlignment is evaluated on the final snapshot page. The
+// synthetic overflow lives only in notify_forward_meta (never in
+// notify_forward_active), so a snapshot built from firing rows alone would let
+// the Hub watermark jump past an unacknowledged overflow firing/resolve. When
+// the quiet period elapsed but no resolve seq exists yet, one is allocated here
+// so the resolve travels inside the snapshot itself. The meta row is persisted
+// only when a seq was allocated.
+func prepareSnapshotOverflowAlignment(meta *dn.ForwardMeta, now int64) (overflowAlignment, bool) {
+	if meta.OverflowActive && meta.OverflowResolveSeq == 0 &&
+		now-meta.OverflowLastAt >= dn.ForwardOverflowQuietSec {
+		meta.NextStateSeq++
+		meta.OverflowResolveSeq = meta.NextStateSeq
+		return pendingOverflowAlignment(*meta, now)
+	}
+	return pendingOverflowAlignment(*meta, now)
+}
+
+// settleOverflowAfterAck clears OverflowActive once the Hub acknowledged the
+// pending resolve seq.
+func settleOverflowAfterAck(meta *dn.ForwardMeta) {
+	if meta.OverflowActive && meta.OverflowResolveSeq > 0 && meta.AckedStateSeq >= meta.OverflowResolveSeq {
+		meta.OverflowActive = false
+		meta.OverflowResolveSeq = 0
+	}
+}
+
 // FlushToHub pushes pending incremental state/event batches (or multi-page keyset
 // snapshots on epoch mismatch) from Spoke to Hub.
 func (m *Module) FlushToHub(ctx context.Context, reporter SpokeReporter) error {
@@ -471,6 +524,9 @@ func (m *Module) runKeysetSnapshot(ctx context.Context, reporter SpokeReporter, 
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		var carried overflowAlignment
+		var carriedOK bool
+		var carriedItem *api.NodeNotifyStateItem
 		var page []dn.ForwardActiveRecord
 		if err := m.Store.Read(ctx, func(tx Repo) error {
 			var err error
@@ -480,6 +536,28 @@ func (m *Module) runKeysetSnapshot(ctx context.Context, reporter SpokeReporter, 
 			return err
 		}
 		done := len(page) < dn.MaxReportBatchItems
+		if done {
+			// Final page doubles as the overflow state-alignment carrier: it holds at
+			// most MaxReportBatchItems-1 rows, so one synthetic item always fits
+			// within the 100-item batch limit and no wire field changes.
+			if err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
+				meta, err := m.ensureForwardMeta(tx)
+				if err != nil {
+					return err
+				}
+				before := meta.OverflowResolveSeq
+				carried, carriedOK = prepareSnapshotOverflowAlignment(&meta, now)
+				if carriedOK {
+					carriedItem = buildOverflowItem(meta, carried.state, carried.seq, now)
+				}
+				if meta.OverflowResolveSeq != before {
+					return tx.ForwardMetaPut(meta)
+				}
+				return nil
+			}); err != nil {
+				return err
+			}
+		}
 		req := api.NodeNotifyReportParams{
 			SpokeEpoch:   spokeEpoch,
 			HubEpoch:     hubEpoch,
@@ -491,6 +569,9 @@ func (m *Module) runKeysetSnapshot(ctx context.Context, reporter SpokeReporter, 
 		for _, r := range page {
 			req.States = append(req.States, activeToWire(r))
 			afterFP = r.Fingerprint
+		}
+		if carriedItem != nil {
+			req.States = append(req.States, *carriedItem)
 		}
 		res, err := reporter.NotifyReport(ctx, req)
 		if err != nil {
@@ -507,12 +588,23 @@ func (m *Module) runKeysetSnapshot(ctx context.Context, reporter SpokeReporter, 
 					return err
 				}
 				meta.HubEpoch = res.HubEpoch
-				if res.AckedStateSeq > meta.AckedStateSeq {
-					meta.AckedStateSeq = res.AckedStateSeq
+				watermark := res.AckedStateSeq
+				// Never acknowledge past a synthetic overflow transition that the Hub
+				// did not receive in this snapshot (e.g. overflow changed mid-snapshot).
+				// Such transitions keep state_seq > AckedStateSeq and are re-sent by
+				// the incremental path; the Hub applies overflow items regardless of
+				// its watermark (see HandleSpokeReport).
+				if pend, ok := pendingOverflowAlignment(meta, now); ok &&
+					!(carriedOK && carried == pend) && watermark >= pend.seq {
+					watermark = pend.seq - 1
+				}
+				if watermark > meta.AckedStateSeq {
+					meta.AckedStateSeq = watermark
 				}
 				if err := tx.ForwardActiveAck(meta.AckedStateSeq, nil, now); err != nil {
 					return err
 				}
+				settleOverflowAfterAck(&meta)
 				return tx.ForwardMetaPut(meta)
 			})
 		}
@@ -544,10 +636,7 @@ func (m *Module) applyIncrementalAck(ctx context.Context, res api.NodeNotifyRepo
 				return err
 			}
 		}
-		if meta.OverflowActive && meta.OverflowResolveSeq > 0 && meta.AckedStateSeq >= meta.OverflowResolveSeq {
-			meta.OverflowActive = false
-			meta.OverflowResolveSeq = 0
-		}
+		settleOverflowAfterAck(&meta)
 		if res.AckedEventSeq > meta.AckedEventSeq {
 			meta.AckedEventSeq = res.AckedEventSeq
 			if err := tx.ForwardEventDeleteUpTo(meta.AckedEventSeq); err != nil {

@@ -191,3 +191,120 @@ func TestRetryDo(t *testing.T) {
 		t.Fatalf("expected context.Canceled, got %v", err)
 	}
 }
+
+// P2: a probe from an earlier half-open round must not release or settle the
+// probe slot of a newer round.
+func TestKeyedBreakerStaleProbeGeneration(t *testing.T) {
+	newHalfOpen := func(t *testing.T) (*KeyedBreaker[string], *BreakerProbe[string], time.Time) {
+		br := NewKeyedBreaker[string](BreakerConfig{FailureThreshold: 1, OpenDuration: 10 * time.Second, HalfOpenProbes: 1})
+		t0 := time.Unix(3000, 0)
+		p, _ := br.Allow("ch", t0)
+		p.Failure(t0)
+		if br.State("ch", t0) != StateOpen {
+			t.Fatalf("expected open")
+		}
+		t1 := t0.Add(10 * time.Second)
+		old, ok := br.Allow("ch", t1)
+		if !ok {
+			t.Fatalf("expected first-round probe")
+		}
+		return br, old, t1
+	}
+	// Move from the first half-open round into a second one while old stays unsettled.
+	nextRound := func(t *testing.T, br *KeyedBreaker[string], t1 time.Time) (*BreakerProbe[string], time.Time) {
+		br.RecordSuccess("ch") // closes round 1 out-of-band
+		br.RecordFailure("ch", t1)
+		t2 := t1.Add(10 * time.Second)
+		cur, ok := br.Allow("ch", t2)
+		if !ok {
+			t.Fatalf("expected second-round probe")
+		}
+		return cur, t2
+	}
+
+	t.Run("stale release", func(t *testing.T) {
+		br, old, t1 := newHalfOpen(t)
+		_, t2 := nextRound(t, br, t1)
+		old.Release()
+		if _, ok := br.Allow("ch", t2); ok {
+			t.Fatalf("stale probe release freed the new round's slot")
+		}
+	})
+	t.Run("stale success", func(t *testing.T) {
+		br, old, t1 := newHalfOpen(t)
+		cur, t2 := nextRound(t, br, t1)
+		old.Success()
+		if br.State("ch", t2) != StateHalfOpen {
+			t.Fatalf("stale probe success closed circuit, state=%v", br.State("ch", t2))
+		}
+		cur.Success()
+		if br.State("ch", t2) != StateClosed {
+			t.Fatalf("current probe success should close, state=%v", br.State("ch", t2))
+		}
+	})
+	t.Run("stale failure", func(t *testing.T) {
+		br, old, t1 := newHalfOpen(t)
+		cur, t2 := nextRound(t, br, t1)
+		old.Failure(t2)
+		if br.State("ch", t2) != StateHalfOpen {
+			t.Fatalf("stale probe failure re-opened circuit, state=%v", br.State("ch", t2))
+		}
+		cur.Release()
+		if _, ok := br.Allow("ch", t2); !ok {
+			t.Fatalf("current probe release should free slot")
+		}
+	})
+	t.Run("same round release still works", func(t *testing.T) {
+		br, old, t1 := newHalfOpen(t)
+		old.Release()
+		if _, ok := br.Allow("ch", t1); !ok {
+			t.Fatalf("same-round release should free slot")
+		}
+	})
+}
+
+// P2: closed-state outcomes stay effective across half-open generations.
+func TestKeyedBreakerClosedCallsUnaffectedByGeneration(t *testing.T) {
+	br := NewKeyedBreaker[string](BreakerConfig{FailureThreshold: 1, OpenDuration: time.Second})
+	now := time.Unix(4000, 0)
+	for range 3 {
+		p, _ := br.Allow("k", now)
+		p.Failure(now)
+		now = now.Add(time.Second)
+		q, ok := br.Allow("k", now)
+		if !ok {
+			t.Fatalf("probe expected")
+		}
+		q.Success()
+		if br.State("k", now) != StateClosed {
+			t.Fatalf("expected closed")
+		}
+	}
+	p, ok := br.Allow("k", now)
+	if !ok {
+		t.Fatalf("closed should allow")
+	}
+	p.Failure(now)
+	if br.State("k", now) != StateOpen {
+		t.Fatalf("closed-state failure after generations should open")
+	}
+}
+
+// P2: jitter near MaxInt64 with Max <= 0 must never yield a negative delay.
+func TestBackoffUnboundedJitterNeverNegative(t *testing.T) {
+	for _, jf := range []float64{0.001, 0.01, 0.1, 0.25, 0.5, 1} {
+		for _, maxD := range []time.Duration{0, -1} {
+			cfg := BackoffConfig{Base: time.Duration(math.MaxInt64), Max: maxD, JitterFraction: jf}
+			for i := 0; i <= 2000; i++ {
+				s := float64(i) / 2000
+				if d := cfg.Delay(0, s); d < 0 || (d == 0 && s > 0) {
+					t.Fatalf("jf=%v max=%v sample=%v: delay %v <= 0", jf, maxD, s, d)
+				}
+			}
+			cfg.Base = time.Second
+			if d := cfg.Delay(200, 0.4999); d <= 0 {
+				t.Fatalf("huge attempt jf=%v: delay %v <= 0", jf, d)
+			}
+		}
+	}
+}

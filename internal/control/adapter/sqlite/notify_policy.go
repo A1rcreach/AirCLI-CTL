@@ -388,11 +388,14 @@ func parseDeliveryCursor(c string) (int64, string, bool) {
 		return 0, "", false
 	}
 	ts, err := strconv.ParseInt(tsStr, 10, 64)
-	if err != nil {
+	if err != nil || ts < 0 || len(id) > maxDeliveryCursorIDLen {
 		return 0, "", false
 	}
 	return ts, id, true
 }
+
+// maxDeliveryCursorIDLen bounds the id part of a "<created_at>:<id>" cursor.
+const maxDeliveryCursorIDLen = 128
 
 func (t *txn) GetDelivery(id string) (notify.DeliveryRecord, bool, error) {
 	var d notify.DeliveryRecord

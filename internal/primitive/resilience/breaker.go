@@ -47,7 +47,11 @@ type breakerEntry[K comparable] struct {
 	failures         int
 	openedAt         time.Time
 	halfOpenInFlight int
-	elem             *list.Element
+	// generation increments on every Open -> HalfOpen transition so that probes
+	// from an earlier half-open round can never settle or release slots that
+	// belong to a newer round.
+	generation uint64
+	elem       *list.Element
 }
 
 // BreakerProbe tracks one permitted attempt's lifecycle. Callers should always
@@ -57,6 +61,7 @@ type BreakerProbe[K comparable] struct {
 	b       *KeyedBreaker[K]
 	key     K
 	isProbe bool
+	gen     uint64
 	settled atomic.Bool
 }
 
@@ -66,7 +71,7 @@ func (p *BreakerProbe[K]) Success() {
 		return
 	}
 	if p.settled.CompareAndSwap(false, true) {
-		p.b.RecordSuccess(p.key)
+		p.b.recordSuccess(p.key, p.gen, p.isProbe)
 	}
 }
 
@@ -76,7 +81,7 @@ func (p *BreakerProbe[K]) Failure(now time.Time) {
 		return
 	}
 	if p.settled.CompareAndSwap(false, true) {
-		p.b.RecordFailure(p.key, now)
+		p.b.recordFailure(p.key, now, p.gen, p.isProbe)
 	}
 }
 
@@ -87,7 +92,7 @@ func (p *BreakerProbe[K]) Release() {
 		return
 	}
 	if p.settled.CompareAndSwap(false, true) {
-		p.b.ReleaseProbe(p.key)
+		p.b.releaseProbe(p.key, p.gen)
 	}
 }
 
@@ -130,18 +135,19 @@ func (b *KeyedBreaker[K]) Allow(key K, now time.Time) (*BreakerProbe[K], bool) {
 	ent := b.getOrCreateLocked(key)
 	switch ent.state {
 	case StateClosed:
-		return &BreakerProbe[K]{b: b, key: key, isProbe: false}, true
+		return &BreakerProbe[K]{b: b, key: key, isProbe: false, gen: ent.generation}, true
 	case StateOpen:
 		if now.Sub(ent.openedAt) >= b.cfg.OpenDuration {
 			ent.state = StateHalfOpen
+			ent.generation++
 			ent.halfOpenInFlight = 1
-			return &BreakerProbe[K]{b: b, key: key, isProbe: true}, true
+			return &BreakerProbe[K]{b: b, key: key, isProbe: true, gen: ent.generation}, true
 		}
 		return nil, false
 	case StateHalfOpen:
 		if ent.halfOpenInFlight < b.cfg.HalfOpenProbes {
 			ent.halfOpenInFlight++
-			return &BreakerProbe[K]{b: b, key: key, isProbe: true}, true
+			return &BreakerProbe[K]{b: b, key: key, isProbe: true, gen: ent.generation}, true
 		}
 		return nil, false
 	default:
@@ -150,11 +156,25 @@ func (b *KeyedBreaker[K]) Allow(key K, now time.Time) (*BreakerProbe[K], bool) {
 }
 
 // ReleaseProbe returns a half-open probe slot without changing the circuit
-// state (allowing subsequent attempts to probe).
+// state (allowing subsequent attempts to probe). Prefer BreakerProbe.Release,
+// which ignores probes that belong to an earlier half-open round.
 func (b *KeyedBreaker[K]) ReleaseProbe(key K) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.releaseProbeLocked(key)
+}
 
+func (b *KeyedBreaker[K]) releaseProbe(key K, gen uint64) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if ent, ok := b.items[key]; !ok || ent.generation != gen {
+		return
+	}
+	b.releaseProbeLocked(key)
+}
+
+func (b *KeyedBreaker[K]) releaseProbeLocked(key K) {
 	ent, ok := b.items[key]
 	if !ok {
 		return
@@ -168,7 +188,24 @@ func (b *KeyedBreaker[K]) ReleaseProbe(key K) {
 func (b *KeyedBreaker[K]) RecordSuccess(key K) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.recordSuccessLocked(key)
+}
 
+// recordSuccess applies a probe outcome; a half-open probe from an earlier
+// round (generation mismatch) is ignored. Closed-state calls are never stale.
+func (b *KeyedBreaker[K]) recordSuccess(key K, gen uint64, isProbe bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if isProbe {
+		if ent, ok := b.items[key]; !ok || ent.generation != gen {
+			return
+		}
+	}
+	b.recordSuccessLocked(key)
+}
+
+func (b *KeyedBreaker[K]) recordSuccessLocked(key K) {
 	ent, ok := b.items[key]
 	if !ok {
 		return
@@ -183,6 +220,24 @@ func (b *KeyedBreaker[K]) RecordSuccess(key K) {
 func (b *KeyedBreaker[K]) RecordFailure(key K, now time.Time) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	b.recordFailureLocked(key, now)
+}
+
+// recordFailure applies a probe failure; a half-open probe from an earlier
+// round (generation mismatch) is ignored.
+func (b *KeyedBreaker[K]) recordFailure(key K, now time.Time, gen uint64, isProbe bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	if isProbe {
+		if ent, ok := b.items[key]; !ok || ent.generation != gen {
+			return
+		}
+	}
+	b.recordFailureLocked(key, now)
+}
+
+func (b *KeyedBreaker[K]) recordFailureLocked(key K, now time.Time) {
 
 	ent := b.getOrCreateLocked(key)
 	switch ent.state {

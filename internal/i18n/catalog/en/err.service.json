@@ -61,7 +61,6 @@
   "err.detail.service.environment_value_of_s_too_long": "Environment value of {value} too long",
   "err.detail.service.exec_argv_0_absolute_relative_service": "Exec argv[0] must be absolute or relative to the service directory",
   "err.detail.service.exec_argv_1_64_arguments": "Exec argv must have 1..64 arguments",
-  "err.detail.service.exec_params": "Exec takes exec parameters, not {type}",
   "err.detail.service.exec_runs_session_cli_connection_web": "Exec runs only as a session (a CLI connection or the web session channel)",
   "err.detail.service.exec_secret_arg": "Exec argument {index} passes a secret on the command line; use credentials",
   "err.detail.service.expect_dir": "Service {name}: directory {dir} is not a clean absolute path ending in the service's name",

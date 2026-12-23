@@ -134,7 +134,9 @@ func (m *Module) Router() *NodeRouter {
 				return ""
 			}
 			var id string
-			_ = m.Store.Read(context.Background(), func(r Repo) error {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = m.Store.Read(ctx, func(r Repo) error {
 				if h, err := r.HubGet(); err == nil {
 					id = h.NodeID
 				}

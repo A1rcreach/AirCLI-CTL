@@ -227,7 +227,9 @@ func (h *Hub) IngestEnvelope(env api.HostMetricsEnvelope) {
 	h.mu.Unlock()
 	if onlineRecovered != nil && h.Alert != nil {
 		if alertCtx == nil {
-			alertCtx = context.Background()
+			var cancel context.CancelFunc
+			alertCtx, cancel = context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
 		}
 		h.Alert(alertCtx, *onlineRecovered)
 	}

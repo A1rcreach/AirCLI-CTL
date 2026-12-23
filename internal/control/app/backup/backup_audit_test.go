@@ -8,8 +8,8 @@ import (
 	"io"
 	"iter"
 	"log/slog"
-	"os"
 	"maps"
+	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -769,11 +769,11 @@ func TestTargetUpdateAndPolicyUpdateInvariants(t *testing.T) {
 	updRes, err := mod.targetUpdate(module.TypedCall[api.BackupTargetUpdateParams]{Call: &module.Call{
 		Ctx: context.Background(),
 	}, Params: &api.BackupTargetUpdateParams{
-			ID: "t1", Name: "s3-1", Config: json.RawMessage(`{"endpoint":"https://s3.example.com","bucket":"b2","region":"us-east-1","prefix":"","addressing":"path"}`),
-			SecretAction: "replace", Secret: json.RawMessage(`{"access_key_id":"AKIA2","secret_access_key":"SEC2"}`),
-			TransferMode: "hub_relay", NetworkScope: "public", ConditionalCreate: "required",
-			RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: true,
-		},
+		ID: "t1", Name: "s3-1", Config: json.RawMessage(`{"endpoint":"https://s3.example.com","bucket":"b2","region":"us-east-1","prefix":"","addressing":"path"}`),
+		SecretAction: "replace", Secret: json.RawMessage(`{"access_key_id":"AKIA2","secret_access_key":"SEC2"}`),
+		TransferMode: "hub_relay", NetworkScope: "public", ConditionalCreate: "required",
+		RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: true,
+	},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -794,11 +794,11 @@ func TestTargetUpdateAndPolicyUpdateInvariants(t *testing.T) {
 	if _, err := mod.policyUpdate(module.TypedCall[api.BackupPolicyUpdateParams]{Call: &module.Call{
 		Ctx: context.Background(),
 	}, Params: &api.BackupPolicyUpdateParams{
-			ID: "p1", Name: "hub-p", SourceSpec: json.RawMessage(`{}`), TargetID: "t2",
-			ScheduleExpr: "@daily", Timezone: "UTC", MisfirePolicy: "skip",
-			Retention:        json.RawMessage(repo.policies["p1"].RetentionJSON),
-			RestoreDrillDays: &drill, FailureAlertThreshold: &thresh, Enabled: &enFalse,
-		},
+		ID: "p1", Name: "hub-p", SourceSpec: json.RawMessage(`{}`), TargetID: "t2",
+		ScheduleExpr: "@daily", Timezone: "UTC", MisfirePolicy: "skip",
+		Retention:        json.RawMessage(repo.policies["p1"].RetentionJSON),
+		RestoreDrillDays: &drill, FailureAlertThreshold: &thresh, Enabled: &enFalse,
+	},
 	}); err != nil {
 		t.Fatal(err)
 	}

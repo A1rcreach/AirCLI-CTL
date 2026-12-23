@@ -189,7 +189,6 @@ func (t *txn) DeleteBackupTarget(id string) error {
 	return nil
 }
 
-
 const policyCols = `id, name, source_kind, node_id, source_spec_json, target_id,
 	schedule_expr, timezone, misfire_policy, retention_json, verify_schedule_expr,
 	restore_drill_days, failure_alert_threshold, enabled, next_run_at, next_verify_at,

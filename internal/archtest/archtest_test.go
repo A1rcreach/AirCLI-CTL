@@ -74,6 +74,9 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"internal/daemon/world_test.go:world-layer":                false, // unit test imports internal/testkit/world
 		"internal/testkit/hostfake/world.go:testkit-world":         false, // testkit subpackage imports world
 		"internal/api/legacy_test.go:no-legacy-brand":              false, // legacy brand fixture name in test
+		"internal/control/app/x/notempdir.go:no-os-tempdir":        false, // os.TempDir() in control-plane module
+		"internal/control/app/x/bgctx.go:bounded-bg-context":       false, // bare context.Background() passed to external/store I/O
+		"internal/control/app/x/rawparams.go:typed-handler-params": false, // raw .Params.(*api.X) assertion in control-plane module
 	}
 	for _, x := range v {
 		k := x.File + ":" + x.Rule

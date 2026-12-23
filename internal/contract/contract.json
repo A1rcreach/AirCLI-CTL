@@ -37924,19 +37924,6 @@
    }
   },
   {
-   "key": "err.detail.service.exec_params",
-   "params": [
-    {
-     "name": "type",
-     "kind": "text"
-    }
-   ],
-   "text": {
-    "en": "Exec takes exec parameters, not {type}",
-    "zh-CN": "exec 只接受 exec 参数，收到的是 {type}"
-   }
-  },
-  {
    "key": "err.detail.service.exec_runs_session_cli_connection_web",
    "params": [],
    "text": {

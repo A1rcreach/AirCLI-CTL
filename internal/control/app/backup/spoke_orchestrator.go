@@ -26,7 +26,6 @@ var (
 	_ port.ServiceBackupRunner = (*Module)(nil)
 )
 
-
 // spokeRegistry owns active Spoke work entries and per-run cancel functions.
 // Never acquired while holding schedulerState.mu or pendingKeyStore.mu.
 type spokeRegistry struct {
@@ -130,22 +129,6 @@ func (r *spokeRegistry) markGranted(e *spokeWorkEntry) (int, bool) {
 	e.grantCount++
 	e.granted = true
 	return e.grantCount, e.grantCount > 1
-}
-
-func (r *spokeRegistry) pendingWork(nodeID string, encode func(*spokeWorkEntry) (port.BackupWorkItem, bool)) []port.BackupWorkItem {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	var out []port.BackupWorkItem
-	for _, e := range r.work {
-		if e.nodeID != nodeID || e.dispatched || e.ctx.Err() != nil {
-			continue
-		}
-		if item, ok := encode(e); ok {
-			e.dispatched = true
-			out = append(out, item)
-		}
-	}
-	return out
 }
 
 type spokeWorkEntry struct {
@@ -1435,4 +1418,3 @@ func (m *Module) hubTempDir() (string, error) {
 	}
 	return "", fault.New(fault.Internal, "hub backup temp directory is not configured")
 }
-

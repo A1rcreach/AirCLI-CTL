@@ -61,7 +61,6 @@
   "err.detail.service.environment_value_of_s_too_long": "{value} 的环境变量值过长",
   "err.detail.service.exec_argv_0_absolute_relative_service": "exec argv[0] 必须是绝对路径或相对服务目录",
   "err.detail.service.exec_argv_1_64_arguments": "exec argv 必须有 1..64 个参数",
-  "err.detail.service.exec_params": "exec 只接受 exec 参数，收到的是 {type}",
   "err.detail.service.exec_runs_session_cli_connection_web": "exec 只能作为会话运行（CLI 连接或网页会话通道）",
   "err.detail.service.exec_secret_arg": "exec 参数 {index} 在命令行传递了秘密；请改用凭据",
   "err.detail.service.expect_dir": "服务 {name}：目录 {dir} 不是以服务名结尾的干净绝对路径",

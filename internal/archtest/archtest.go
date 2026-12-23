@@ -209,7 +209,7 @@ func Check(root string) ([]Violation, error) {
 		if err != nil {
 			return err
 		}
-		out = append(out, checkFile(rel, f)...)
+		out = append(out, checkFile(rel, fset, f)...)
 		if gatewayNeutral(rel) {
 			src, err := os.ReadFile(p)
 			if err != nil {
@@ -261,7 +261,7 @@ func gatewayNeutral(rel string) bool {
 	return false
 }
 
-func checkFile(rel string, f *ast.File) []Violation {
+func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 	var out []Violation
 	add := func(rule, msg string) { out = append(out, Violation{rel, rule, msg}) }
 	isTest := strings.HasSuffix(rel, "_test.go")
@@ -360,15 +360,28 @@ func checkFile(rel string, f *ast.File) []Violation {
 	}
 	imports := map[*ast.BasicLit]bool{}
 	layoutName := "" // the name this file imports internal/domain/layout as
+	osAlias := ""
+	ctxAlias := ""
+	apiAlias := ""
 	for _, im := range f.Imports {
 		imports[im.Path] = true
-		if ip, _ := strconv.Unquote(im.Path.Value); ip == Module+"/internal/domain/layout" {
-			layoutName = "layout"
-			if im.Name != nil {
-				layoutName = im.Name.Name
-			}
+		ip, _ := strconv.Unquote(im.Path.Value)
+		alias := path.Base(ip)
+		if im.Name != nil {
+			alias = im.Name.Name
+		}
+		switch ip {
+		case Module + "/internal/domain/layout":
+			layoutName = alias
+		case "os":
+			osAlias = alias
+		case "context":
+			ctxAlias = alias
+		case Module + "/internal/api":
+			apiAlias = alias
 		}
 	}
+	isControlApp := strings.HasPrefix(pkg, "internal/control/app/") && !isTest
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.Ident:
@@ -403,6 +416,12 @@ func checkFile(rel string, f *ast.File) []Violation {
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "spi" && slices.Contains(readOnly[pkg], x.Sel.Name) {
 				add("read-only", pkg+" only observes; it may not reference spi."+x.Sel.Name)
 			}
+			if isControlApp && osAlias != "" {
+				if id, ok := x.X.(*ast.Ident); ok && id.Name == osAlias && x.Sel.Name == "TempDir" {
+					line := fset.Position(x.Pos()).Line
+					add("no-os-tempdir", fmt.Sprintf("line %d: os.TempDir() is forbidden in control-plane modules; inject a controlled 0700 directory via wiring", line))
+				}
+			}
 		case *ast.CallExpr:
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && pkg != "internal/control/app/authz" && !isTest {
 				if sel.Sel.Name == "AuthorizeDelegation" || sel.Sel.Name == "AuthorizeDelegationInTx" || sel.Sel.Name == "DecideBatch" {
@@ -416,6 +435,23 @@ func checkFile(rel string, f *ast.File) []Violation {
 			}
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Open" && credsValue(sel.X) && !credsOpeners[pkg] && !credsOpeners[pkg+"/"+path.Base(rel)] {
 				add("creds-open", "only internal/app/linkca (the link CA key), internal/app/placement (the site keys) and internal/app/task (a long task's registry credential) open a sealed credential (spi.Creds.Open)")
+			}
+			if isControlApp && ctxAlias != "" {
+				if sel, ok := x.Fun.(*ast.SelectorExpr); ok && isExternalIOReceiver(sel.X) {
+					for _, arg := range x.Args {
+						if isContextBackgroundCall(arg, ctxAlias) {
+							line := fset.Position(arg.Pos()).Line
+							add("bounded-bg-context", fmt.Sprintf("line %d: bare context.Background() passed to %s.%s; use a bounded timeout context (e.g. cleanupContext / context.WithTimeout)", line, exprTailName(sel.X), sel.Sel.Name))
+						}
+					}
+				}
+			}
+		case *ast.TypeAssertExpr:
+			if isControlApp && apiAlias != "" {
+				if typeName := rawAPIParamsAssert(x, apiAlias); typeName != "" {
+					line := fset.Position(x.Pos()).Line
+					add("typed-handler-params", fmt.Sprintf("line %d: raw .Params.(*%s.%s) type assertion is forbidden; register handler via module.Typed / TypedHandler", line, apiAlias, typeName))
+				}
 			}
 		case *ast.FuncDecl:
 			if (pkg == "internal/port" || pkg == "internal/spi" || strings.HasPrefix(pkg, "internal/port/") || pkg == "internal/control/port" || strings.HasPrefix(pkg, "internal/control/port/")) && !isTest && x.Body != nil &&
@@ -588,4 +624,71 @@ func declaredNames(f *ast.File) []string {
 		}
 	}
 	return out
+}
+
+// isContextBackgroundCall reports whether e is a direct context.Background() call.
+func isContextBackgroundCall(e ast.Expr, ctxAlias string) bool {
+	call, ok := e.(*ast.CallExpr)
+	if !ok || len(call.Args) != 0 {
+		return false
+	}
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Background" {
+		return false
+	}
+	id, ok := sel.X.(*ast.Ident)
+	return ok && id.Name == ctxAlias
+}
+
+// exprTailName extracts the trailing identifier of a receiver expression
+// (e.g. "Store" from m.Store, "bs" from bs).
+func exprTailName(e ast.Expr) string {
+	switch x := e.(type) {
+	case *ast.Ident:
+		return x.Name
+	case *ast.SelectorExpr:
+		return x.Sel.Name
+	}
+	return ""
+}
+
+// isExternalIOReceiver reports whether e names a store, blob store, relay,
+// sender, or notifier receiver whose methods perform persistence or remote I/O
+// and therefore must never receive a bare unbounded context.Background().
+func isExternalIOReceiver(e ast.Expr) bool {
+	name := strings.ToLower(exprTailName(e))
+	if name == "" {
+		return false
+	}
+	if name == "bs" || name == "st" {
+		return true
+	}
+	for _, kw := range []string{"store", "blob", "relay", "sender", "notifier"} {
+		if strings.Contains(name, kw) {
+			return true
+		}
+	}
+	return false
+}
+
+// rawAPIParamsAssert reports the api type name when x is a raw
+// <expr>.Params.(*<apiAlias>.<Type>) type assertion.
+func rawAPIParamsAssert(x *ast.TypeAssertExpr, apiAlias string) string {
+	sel, ok := x.X.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "Params" {
+		return ""
+	}
+	star, ok := x.Type.(*ast.StarExpr)
+	if !ok {
+		return ""
+	}
+	tsel, ok := star.X.(*ast.SelectorExpr)
+	if !ok {
+		return ""
+	}
+	id, ok := tsel.X.(*ast.Ident)
+	if !ok || id.Name != apiAlias {
+		return ""
+	}
+	return tsel.Sel.Name
 }

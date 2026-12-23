@@ -381,11 +381,11 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 	if _, err := m.policyUpdate(module.TypedCall[api.BackupPolicyUpdateParams]{Call: &module.Call{
 		Ctx: ctx,
 	}, Params: &api.BackupPolicyUpdateParams{
-			ID: "p-1", Name: "pol", SourceSpec: json.RawMessage(`{}`), TargetID: "tg-2",
-			ScheduleExpr: "0 2 * * *", Timezone: "UTC", MisfirePolicy: string(dbackup.MisfireSkip),
-			Retention:        json.RawMessage(`{"keep_last":2,"min_keep":1}`),
-			RestoreDrillDays: &drillZero, FailureAlertThreshold: &threshOne, Enabled: &enabledTrue,
-		},
+		ID: "p-1", Name: "pol", SourceSpec: json.RawMessage(`{}`), TargetID: "tg-2",
+		ScheduleExpr: "0 2 * * *", Timezone: "UTC", MisfirePolicy: string(dbackup.MisfireSkip),
+		Retention:        json.RawMessage(`{"keep_last":2,"min_keep":1}`),
+		RestoreDrillDays: &drillZero, FailureAlertThreshold: &threshOne, Enabled: &enabledTrue,
+	},
 	}); err != nil {
 		t.Fatalf("policyUpdate switch target: %v", err)
 	}
@@ -405,11 +405,11 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 	if _, err := m.targetUpdate(module.TypedCall[api.BackupTargetUpdateParams]{Call: &module.Call{
 		Ctx: ctx,
 	}, Params: &api.BackupTargetUpdateParams{
-			ID: "tg-2", Name: "t2", Config: json.RawMessage(`{"path":"/tmp/t2"}`),
-			TransferMode: string(dbackup.TransferHubRelay), NetworkScope: string(dbackup.NetworkPublic),
-			ConditionalCreate: string(dbackup.ConditionalRequired), RetentionLock: json.RawMessage(`{"mode":"none"}`),
-			SecretAction: "keep", Enabled: enabledFalse,
-		},
+		ID: "tg-2", Name: "t2", Config: json.RawMessage(`{"path":"/tmp/t2"}`),
+		TransferMode: string(dbackup.TransferHubRelay), NetworkScope: string(dbackup.NetworkPublic),
+		ConditionalCreate: string(dbackup.ConditionalRequired), RetentionLock: json.RawMessage(`{"mode":"none"}`),
+		SecretAction: "keep", Enabled: enabledFalse,
+	},
 	}); err != nil {
 		t.Fatalf("targetUpdate disable tg-2: %v", err)
 	}
@@ -508,11 +508,11 @@ func TestApplyRetentionRunsInsidePolicyLease(t *testing.T) {
 	})
 
 	m := &Module{
-		Store:     repo,
-		Clock:     clk,
-		IDs:       ids.Random{Clock: clk},
-		Blobs:     bs,
-		Codec:     chainCodec{},
+		Store:  repo,
+		Clock:  clk,
+		IDs:    ids.Random{Clock: clk},
+		Blobs:  bs,
+		Codec:  chainCodec{},
 		spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}},
 	}
 	entry := &spokeWorkEntry{
@@ -550,9 +550,9 @@ func TestStartPolicyVerifyAsyncShutdownCancelsRunAndReleasesLease(t *testing.T) 
 
 	// Mark module as stopped so trackInflightStart returns false.
 	m := &Module{
-		Store:   repo,
-		Clock:   clk,
-		IDs:     ids.Random{Clock: clk},
+		Store: repo,
+		Clock: clk,
+		IDs:   ids.Random{Clock: clk},
 		sched: schedulerState{stopped: true},
 	}
 

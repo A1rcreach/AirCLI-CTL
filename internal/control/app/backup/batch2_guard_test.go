@@ -92,7 +92,9 @@ func (s *slowDeleteBlobStore) Delete(ctx context.Context, _ string) error {
 func (s *slowDeleteBlobStore) ListIncompleteUploads(_ context.Context, _ string) ([]port.IncompleteUpload, error) {
 	return nil, nil
 }
-func (s *slowDeleteBlobStore) AbortUpload(_ context.Context, _ port.IncompleteUpload) error { return nil }
+func (s *slowDeleteBlobStore) AbortUpload(_ context.Context, _ port.IncompleteUpload) error {
+	return nil
+}
 func (s *slowDeleteBlobStore) Probe(_ context.Context) (port.ProbeReport, error) {
 	return port.ProbeReport{Reachable: true}, nil
 }

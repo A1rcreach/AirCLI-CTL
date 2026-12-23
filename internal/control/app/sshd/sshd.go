@@ -46,7 +46,9 @@ func (m *Module) Ops() []module.OpDef {
 	}
 }
 
-func (m *Module) show(c module.TypedCall[api.Empty]) (api.SshdResult, error) { return m.State.SshdState(c.Ctx) }
+func (m *Module) show(c module.TypedCall[api.Empty]) (api.SshdResult, error) {
+	return m.State.SshdState(c.Ctx)
+}
 
 func (m *Module) set(c module.TypedCall[api.SshdSetParams]) (any, error) {
 	p := c.Params

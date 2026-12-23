@@ -548,4 +548,3 @@ func (m *Module) executeBackupRestore(ctx context.Context, peer SessionPeer, nod
 		SnapshotID: meta.SnapshotID,
 	})
 }
-

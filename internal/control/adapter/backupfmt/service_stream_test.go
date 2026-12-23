@@ -2,9 +2,9 @@ package backupfmt_test
 
 import (
 	"bytes"
-	"strings"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/backupfmt"

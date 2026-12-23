@@ -28,7 +28,7 @@ func TestBackupTransitionStateGuards(t *testing.T) {
 	if err := db.Write(ctx, func(r port.Tx) error {
 		if err := r.InsertBackupTarget(dbackup.Target{
 			ID: tgID, Name: "t1", Kind: dbackup.TargetS3,
-			ConfigJSON: `{"endpoint":"https://s3.example.com","region":"us-east-1","bucket":"b","prefix":"p","addressing":"path"}`,
+			ConfigJSON:   `{"endpoint":"https://s3.example.com","region":"us-east-1","bucket":"b","prefix":"p","addressing":"path"}`,
 			SecretSealed: []byte("sealed"), TransferMode: dbackup.TransferDirect, NetworkScope: dbackup.NetworkPublic,
 			ConditionalCreate: dbackup.ConditionalRequired, RetentionLockJSON: `{"mode":"none"}`,
 			Enabled: true, ProbeState: dbackup.ProbeUnprobed, CreatedBy: "admin", CreatedAt: now, UpdatedAt: now,

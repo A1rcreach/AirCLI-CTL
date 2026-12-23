@@ -357,7 +357,7 @@ func (w *World) startCTL() {
 		ctlClock = w.Opts.Clock
 	}
 	ctl, err := ctlwiring.Build(ctlwiring.Deps{Store: w.CTLDB, Clock: ctlClock, IDs: ids.Random{Clock: clock.System{}}, Passwords: plainPasswords{}, LoginDecoy: "plain:decoy",
-		Sealer: w.MasterKey, BackupCodec: &backupfmt.Codec{IDs: ids.Random{Clock: clock.System{}}}, BackupBlobs: worldBlobFactory(ctlClock, ids.Random{Clock: clock.System{}}), KeyGen: hostfake.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, ChannelSenders: w.Opts.ChannelSenders,
+		Sealer: w.MasterKey, BackupCodec: &backupfmt.Codec{IDs: ids.Random{Clock: clock.System{}}}, BackupBlobs: worldBlobFactory(ctlClock, ids.Random{Clock: clock.System{}}), BackupTempDir: filepath.Join(filepath.Dir(w.DBPath), "backup-tmp"), KeyGen: hostfake.SigningKeys{}, Hosts: hosts{w.Accounts}, Daemon: &ctlserver.Daemon{Link: ctlserver.UnixLink{Socket: w.link}}, ChannelSenders: w.Opts.ChannelSenders,
 		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), ServiceUID: w.ctl.UID, Sessions: identity.Sessions{TTL: time.Hour, RemoteTTL: time.Hour},
 		OIDCIssuer: OIDCIssuer, Console: dgateway.Console{Socket: ConsoleSocket},
 		Gateway: &ctlcaddy.Runtime{Attempts: 3, Pause: 20 * time.Millisecond}, GatewayProcess: w.Gateway, ACME: acme, ACMEDirectory: acmeDir, CTL: api.ControlSettings{Configured: true, SessionTTLSeconds: 3600, ChannelMode: "unix", OIDCIssuer: OIDCIssuer}})

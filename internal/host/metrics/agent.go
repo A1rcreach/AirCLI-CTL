@@ -1,4 +1,4 @@
-// Package sentinel implements the Sentinel host-side telemetry agent,
+// Package metrics implements the Sentinel host-side telemetry agent,
 // collecting Static, Fast (P0), and Slow (P1) frames using monotonic clocks
 // and explicit presence semantics (missing/unbaselined readings stay nil).
 package metrics

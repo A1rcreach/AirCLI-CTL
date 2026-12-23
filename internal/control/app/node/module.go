@@ -41,8 +41,8 @@ type Module struct {
 	SessionStream func(ctx context.Context, st net.Conn)
 	// Telemetry receives real-time telemetry frames pushed on StreamTelemetry (0x02).
 	Telemetry TelemetrySink
-	// RunSentinel runs the host Sentinel agent loop, pushing typed Envelope JSON frames to emit.
-	RunSentinel func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error
+	// RunHostMetrics runs the host Sentinel agent loop, pushing typed Envelope JSON frames to emit.
+	RunHostMetrics func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error
 	// OnLocalTelemetryChange is notified when hub/spoke mode changes so the local
 	// telemetry lane immediately reconciles (and rekeys when switching between
 	// standalone and hub) its active node identity.

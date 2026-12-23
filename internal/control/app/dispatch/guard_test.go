@@ -7,9 +7,9 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 

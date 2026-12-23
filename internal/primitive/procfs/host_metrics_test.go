@@ -2,7 +2,7 @@ package procfs
 
 import "testing"
 
-func TestParseSentinelPrimitives(t *testing.T) {
+func TestParseHostMetricsPrimitives(t *testing.T) {
 	mounts := ParseProcMounts(
 		"/dev/sda1 / ext4 rw,relatime 0 0\n" +
 			"tmpfs /run tmpfs rw 0 0\n" +

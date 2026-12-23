@@ -41,7 +41,7 @@ func (e *PlanEscalator) applySudoers(ctx context.Context, action, nodeID, hostUs
 	if err := e.checkTarget(nodeID); err != nil {
 		return err
 	}
-	payload, err := json.Marshal(api.HostSudoers{Present: present})
+	payload, err := json.Marshal(api.HostSudoers{Present: present, Slot: "jit"})
 	if err != nil {
 		return err
 	}

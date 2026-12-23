@@ -5499,7 +5499,7 @@
    },
    "result": {
     "kind": "ref",
-    "ref": "SentinelEnvelope"
+    "ref": "HostMetricsEnvelope"
    }
   },
   "state.host.top": {
@@ -12507,6 +12507,43 @@
     "optional": false
    }
   ],
+  "HostMetricsEnvelope": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "ts",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "data",
+    "type": {
+     "kind": "unknown"
+    },
+    "optional": false
+   }
+  ],
   "HostUserFact": [
    {
     "name": "name",
@@ -18426,43 +18463,6 @@
     "name": "created_at",
     "type": {
      "kind": "integer"
-    },
-    "optional": false
-   }
-  ],
-  "SentinelEnvelope": [
-   {
-    "name": "node_id",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "kind",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "seq",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "ts",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "data",
-    "type": {
-     "kind": "unknown"
     },
     "optional": false
    }

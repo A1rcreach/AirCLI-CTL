@@ -444,7 +444,7 @@ var Ops = withExtensions(map[Op]Spec{
 	OpExtStart:              {New: p[ExtCall](), Resource: Target{Kind: ResourceSystem}, Result: res[OpResult]()},
 	OpStateExtTask:          {New: p[ExtTaskParams](), Resource: Target{Kind: ResourceSystem}, Result: res[ExtTaskResult]()},
 	OpStateHost:             {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateHostResult]()},
-	OpStateHostTelemetry:    {New: p[StateHostTelemetryParams](), Stream: true, Resource: Target{Kind: ResourceSystem}, Result: res[SentinelEnvelope]()},
+	OpStateHostTelemetry:    {New: p[StateHostTelemetryParams](), Stream: true, Resource: Target{Kind: ResourceSystem}, Result: res[HostMetricsEnvelope]()},
 	OpStateHostTop:          {New: p[StateHostTopParams](), Resource: Target{Kind: ResourceSystem}, Result: res[NodeTelemetryTopResult]()},
 	OpStateRoots:            {New: p[Empty](), Resource: Target{Kind: ResourceSystem}, Result: res[StateRootsResult]()},
 	OpStateBackupRead:       {New: p[StateBackupReadParams](), Resource: Target{Kind: ResourceSystem}, Result: res[StateBackupReadResult]()},

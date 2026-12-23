@@ -35,7 +35,7 @@ func TestAlertConcurrentMultiDimNoMaskingAndForDebounceAndRecovery(t *testing.T)
 				{Mount: "/data", FS: "xfs", UsedBytes: diskUsed, TotalBytes: 100},
 			},
 		})
-		h.IngestEnvelope(api.SentinelEnvelope{NodeID: "n1", Kind: "slow", TS: ts, Data: slowRaw})
+		h.IngestEnvelope(api.HostMetricsEnvelope{NodeID: "n1", Kind: "slow", TS: ts, Data: slowRaw})
 		capRaw, _ := json.Marshal(api.NodeTelemetryCapabilities{
 			Systemd: &api.NodeTelemetrySystemdCap{
 				NodeTelemetryCapabilityState: api.NodeTelemetryCapabilityState{Status: "ready", ObservedAt: ts},
@@ -46,7 +46,7 @@ func TestAlertConcurrentMultiDimNoMaskingAndForDebounceAndRecovery(t *testing.T)
 				Disks:                        []api.NodeTelemetrySMARTDisk{{Device: "nvme0", Healthy: &smartHealthy}},
 			},
 		})
-		h.IngestEnvelope(api.SentinelEnvelope{NodeID: "n1", Kind: "cap", TS: ts, Data: capRaw})
+		h.IngestEnvelope(api.HostMetricsEnvelope{NodeID: "n1", Kind: "cap", TS: ts, Data: capRaw})
 	}
 
 	// 1. T=0: transient spike (CPU=98, /data=97%, inode=96%, failed=1, SMART=unhealthy)

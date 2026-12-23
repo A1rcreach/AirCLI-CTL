@@ -226,7 +226,7 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 			})
 		}()
 	}
-	if !localHub && s.Module.RunSentinel != nil {
+	if !localHub && s.Module.RunHostMetrics != nil {
 		peerWG.Add(1)
 		go func() {
 			defer peerWG.Done()
@@ -287,7 +287,7 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 }
 
 func (s *SpokeLoop) pushTelemetryLoop(ctx context.Context, mp MuxPeer, interval time.Duration) {
-	if mp == nil || s.Module.RunSentinel == nil {
+	if mp == nil || s.Module.RunHostMetrics == nil {
 		return
 	}
 	var st net.Conn
@@ -296,7 +296,7 @@ func (s *SpokeLoop) pushTelemetryLoop(ctx context.Context, mp MuxPeer, interval 
 			_ = st.Close()
 		}
 	}()
-	_ = s.Module.RunSentinel(ctx, interval, func(raw []byte) error {
+	_ = s.Module.RunHostMetrics(ctx, interval, func(raw []byte) error {
 		if len(raw) == 0 {
 			return nil
 		}

@@ -101,9 +101,9 @@ var (
 	TelemetryAllFields = append(slices.Clone(TelemetryCoreFields), TelemetryDetailFields...)
 )
 
-// SentinelEnvelope is the unified wire frame pushed by Sentinel agents on both
+// HostMetricsEnvelope is the unified wire frame pushed by Sentinel agents on both
 // local in-process and remote Spoke tunnel lanes.
-type SentinelEnvelope struct {
+type HostMetricsEnvelope struct {
 	NodeID string          `json:"node_id,omitempty"`
 	Kind   string          `json:"kind"`
 	Seq    uint64          `json:"seq"`

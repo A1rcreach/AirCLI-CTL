@@ -43,14 +43,14 @@ var readOnly = map[string][]string{"internal/app/monitor": {"Backend", "Backends
 var thirdParty = map[string][]string{
 	"github.com/A1rcreach/air-kit/go/authz": {"internal/control/app/authz"},
 	"github.com/godbus/dbus":                {"internal/primitive/dbusx", "internal/testkit"},
-	"modernc.org/sqlite":         {"internal/adapter/sqlite", "internal/control/adapter/sqlite", "internal/primitive/sqlmigrate", "internal/primitive/sqliteopen", "test"},
-	"golang.org/x/crypto/argon2": {"internal/control/adapter/argon2id"},
-	"golang.org/x/crypto/acme":   {"internal/control/adapter/acme"},
-	"golang.org/x/sys/unix":      {"internal/primitive", "internal/sandbox", "internal/daemon", "internal/cli" /* terminal echo */},
-	"github.com/spf13/cobra":     {"internal/cli", "cmd"},
-	"github.com/coder/websocket": {"internal/primitive/websocket", "internal/testkit/wsdial"},
-	"github.com/hashicorp/yamux": {"internal/primitive/mux"},
-	"gopkg.in/yaml.v3":           {"internal/primitive/composeyaml"},
+	"modernc.org/sqlite":                    {"internal/adapter/sqlite", "internal/control/adapter/sqlite", "internal/primitive/sqlmigrate", "internal/primitive/sqliteopen", "test"},
+	"golang.org/x/crypto/argon2":            {"internal/control/adapter/argon2id"},
+	"golang.org/x/crypto/acme":              {"internal/control/adapter/acme"},
+	"golang.org/x/sys/unix":                 {"internal/primitive", "internal/sandbox", "internal/daemon", "internal/cli" /* terminal echo */},
+	"github.com/spf13/cobra":                {"internal/cli", "cmd"},
+	"github.com/coder/websocket":            {"internal/primitive/websocket", "internal/testkit/wsdial"},
+	"github.com/hashicorp/yamux":            {"internal/primitive/mux"},
+	"gopkg.in/yaml.v3":                      {"internal/primitive/composeyaml"},
 }
 
 // internalCallers is the one package that may construct each internal

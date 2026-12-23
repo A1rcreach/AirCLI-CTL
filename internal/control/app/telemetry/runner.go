@@ -100,11 +100,20 @@ func (h *Hub) Step(ctx context.Context) {
 			traffics = append(traffics, pendingTraffic{nodeID: id, rxTot: *ns.lastRxTot, txTot: *ns.lastTxTot})
 		}
 		if curBucket10m > 0 && ns.last10mBucket != curBucket10m {
-			prev10m := curBucket10m - 600
-			if ns.last10mBucket > 0 && prev10m >= 0 {
-				aggs10m = append(aggs10m, pending10m{nodeID: id, bucket10m: prev10m})
+			if ns.last10mBucket > 0 && curBucket10m > ns.last10mBucket {
+				// Enqueue all completed 10m buckets (capped at 24h = 144 buckets against large clock jumps).
+				start := ns.last10mBucket
+				if minStart := curBucket10m - 144*600; start < minStart {
+					start = minStart
+				}
+				for b := start; b < curBucket10m; b += 600 {
+					ns.enqueue10mBucket(b)
+				}
 			}
 			ns.last10mBucket = curBucket10m
+		}
+		for _, b := range ns.ready10mBuckets {
+			aggs10m = append(aggs10m, pending10m{nodeID: id, bucket10m: b})
 		}
 	}
 	if now > 0 && (h.lastPruneAt == 0 || now-h.lastPruneAt >= pruneEverySec) {
@@ -172,6 +181,12 @@ func (h *Hub) Step(ctx context.Context) {
 			flushedByNode[r.NodeID] = r.BucketTS
 		}
 	}
+	flushed10mByNode := map[string]int64{}
+	for _, a := range aggs10m {
+		if a.bucket10m > flushed10mByNode[a.nodeID] {
+			flushed10mByNode[a.nodeID] = a.bucket10m
+		}
+	}
 	flushedTraffic := make(map[string]pendingTraffic, len(traffics))
 	for _, tr := range traffics {
 		flushedTraffic[tr.nodeID] = tr
@@ -192,6 +207,23 @@ func (h *Hub) Step(ctx context.Context) {
 			ns.readyRollups = nil
 		} else {
 			ns.readyRollups = kept
+		}
+	}
+	for id, max10m := range flushed10mByNode {
+		ns, ok := h.nodes[id]
+		if !ok || len(ns.ready10mBuckets) == 0 {
+			continue
+		}
+		kept := ns.ready10mBuckets[:0]
+		for _, b := range ns.ready10mBuckets {
+			if b > max10m {
+				kept = append(kept, b)
+			}
+		}
+		if len(kept) == 0 {
+			ns.ready10mBuckets = nil
+		} else {
+			ns.ready10mBuckets = kept
 		}
 	}
 	for id, tr := range flushedTraffic {

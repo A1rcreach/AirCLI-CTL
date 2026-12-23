@@ -119,7 +119,7 @@ type Deps struct {
 	Console        dgw.Console
 	Gateway        port.Gateway
 	GatewayProcess port.GatewayProcess
-	RunSentinel    func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error
+	RunHostMetrics func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error
 	SampleTop      func(ctx context.Context, limit int) (api.NodeTelemetryTopResult, error)
 }
 
@@ -228,7 +228,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				r.provide("notify.channels", d.Channels)
 				r.provide("gateway.adapter", d.Gateway)
 				r.provide("acme.client", d.ACME)
-				r.provide("host.metrics.stream", d.RunSentinel)
+				r.provide("host.metrics.stream", d.RunHostMetrics)
 				return nil
 			},
 		},
@@ -802,14 +802,14 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				ssoMod := need[*sso.Module](r, "sso.ticket-keys")
 				sink := need[telemetrySinkBundle](r, "node.telemetry.sink")
 				m := &node.Module{
-					Env:         env,
-					Store:       View(st, func(tx port.Tx) port.NodeRepo { return tx }),
-					Sealer:      d.Sealer,
-					SSOKeys:     ssoMod.PublicTicketKeys,
-					SyncSSOKeys: ssoMod.SyncVerifyKeys,
-					RunSentinel: need[func(context.Context, time.Duration, func([]byte) error) error](r, "host.metrics.stream"),
-					Inventory:   need[node.InventorySource](r, "service.inventory.read"),
-					Telemetry:   sink.ingest,
+					Env:                    env,
+					Store:                  View(st, func(tx port.Tx) port.NodeRepo { return tx }),
+					Sealer:                 d.Sealer,
+					SSOKeys:                ssoMod.PublicTicketKeys,
+					SyncSSOKeys:            ssoMod.SyncVerifyKeys,
+					RunHostMetrics:         need[func(context.Context, time.Duration, func([]byte) error) error](r, "host.metrics.stream"),
+					Inventory:              need[node.InventorySource](r, "service.inventory.read"),
+					Telemetry:              sink.ingest,
 					OnLocalTelemetryChange: sink.reconcile,
 					Portable: &node.ControlPortable{
 						Clock:   need[clock.Clock](r, "clock"),

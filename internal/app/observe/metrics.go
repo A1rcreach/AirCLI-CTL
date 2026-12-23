@@ -17,8 +17,8 @@ import (
 // are never corrupted and rapid unsub→resub never starves new subscribers.
 type metricsFanout struct {
 	mu       sync.Mutex
-	subs     map[chan api.SentinelEnvelope]struct{}
-	last     map[string]api.SentinelEnvelope
+	subs     map[chan api.HostMetricsEnvelope]struct{}
+	last     map[string]api.HostMetricsEnvelope
 	gen      uint64
 	cancel   context.CancelFunc
 	interval time.Duration
@@ -35,7 +35,7 @@ func (f *metricsFanout) startLocked(sampler spi.HostMetricsSampler, interval tim
 	f.cancel = cancel
 	go func() {
 		_ = sampler.Run(ctx, interval, metricsSinkFunc(func(_ context.Context, frame spi.HostMetricsFrame) error {
-			env := api.SentinelEnvelope{
+			env := api.HostMetricsEnvelope{
 				NodeID: frame.NodeID,
 				Kind:   string(frame.Kind),
 				Seq:    frame.Seq,
@@ -66,12 +66,12 @@ func (f *metricsFanout) startLocked(sampler spi.HostMetricsSampler, interval tim
 	}()
 }
 
-func (f *metricsFanout) subscribe(sampler spi.HostMetricsSampler, interval time.Duration) (ch chan api.SentinelEnvelope, replay []api.SentinelEnvelope, unsub func()) {
-	ch = make(chan api.SentinelEnvelope, 64)
+func (f *metricsFanout) subscribe(sampler spi.HostMetricsSampler, interval time.Duration) (ch chan api.HostMetricsEnvelope, replay []api.HostMetricsEnvelope, unsub func()) {
+	ch = make(chan api.HostMetricsEnvelope, 64)
 	f.mu.Lock()
 	if f.subs == nil {
-		f.subs = map[chan api.SentinelEnvelope]struct{}{}
-		f.last = map[string]api.SentinelEnvelope{}
+		f.subs = map[chan api.HostMetricsEnvelope]struct{}{}
+		f.last = map[string]api.HostMetricsEnvelope{}
 	}
 	f.subs[ch] = struct{}{}
 	for _, k := range []string{"static", "fast", "slow", "cap"} {
@@ -92,7 +92,7 @@ func (f *metricsFanout) subscribe(sampler spi.HostMetricsSampler, interval time.
 			f.cancel = nil
 			f.interval = 0
 			f.gen++
-			f.last = map[string]api.SentinelEnvelope{}
+			f.last = map[string]api.HostMetricsEnvelope{}
 		}
 		f.mu.Unlock()
 	}
@@ -123,7 +123,7 @@ func (m *Module) hostTelemetry(c *module.Call) (any, error) {
 	for {
 		select {
 		case <-c.Ctx.Done():
-			return api.SentinelEnvelope{}, nil
+			return api.HostMetricsEnvelope{}, nil
 		case env := <-ch:
 			if err := c.Emit(env); err != nil {
 				return nil, err

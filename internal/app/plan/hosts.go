@@ -123,6 +123,9 @@ func (h *Hosts) Check(s api.Step) error {
 		if err := decodeStrict(s.Payload, &p); err != nil {
 			return fault.User(fault.Invalid, "err.detail.plan.payload", nil, "host.sudoers.put: %v", err)
 		}
+		if _, err := sudoersDropIn(s.Target, p.Slot); err != nil {
+			return err
+		}
 		return machine.CheckHostUserName(s.Target, h.OpsUser)
 	}
 }
@@ -153,7 +156,7 @@ func (h *Hosts) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.
 		if err := decodeStrict(s.Payload, &p); err != nil {
 			return nil, err
 		}
-		return nil, h.sudoers(ctx, op, s.Target, p.Present)
+		return nil, h.sudoers(ctx, op, s.Target, p.Slot, p.Present)
 	}
 }
 
@@ -285,7 +288,22 @@ func (h *Hosts) member(ctx context.Context, op *journal.Op, group string, p api.
 	return h.Groups.RemoveMember(ctx, group, p.User)
 }
 
-func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name string, present bool) error {
+func sudoersDropIn(user, slot string) (string, error) {
+	switch slot {
+	case "":
+		return user, nil
+	case "jit":
+		return "jit-" + user, nil
+	default:
+		return "", fault.User(fault.Invalid, "err.detail.plan.payload", nil, "host.sudoers.put: unsupported slot %q", slot)
+	}
+}
+
+func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name, slot string, present bool) error {
+	dropIn, err := sudoersDropIn(name, slot)
+	if err != nil {
+		return err
+	}
 	if present {
 		u, err := h.Directory.User(name)
 		if err != nil {
@@ -295,7 +313,7 @@ func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name string, presen
 			return fault.User(fault.SafetyCheck, "err.detail.plan.user_login_account_sudo", map[string]string{"user": fmt.Sprint(name)}, "user %s is not a login account; no sudo", name)
 		}
 	}
-	restore, err := op.BackupFile(h.Sudoers.SudoersPath(name))
+	restore, err := op.BackupFile(h.Sudoers.SudoersPath(dropIn))
 	if err != nil {
 		return err
 	}
@@ -303,9 +321,9 @@ func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name string, presen
 		return err
 	}
 	if present {
-		return h.Sudoers.WriteSudoers(ctx, name, []byte(name+" ALL=(ALL) NOPASSWD:ALL\n"))
+		return h.Sudoers.WriteSudoers(ctx, dropIn, []byte(name+" ALL=(ALL) NOPASSWD:ALL\n"))
 	}
-	return h.Sudoers.RemoveSudoers(name)
+	return h.Sudoers.RemoveSudoers(dropIn)
 }
 
 func (h *Hosts) isMember(group, user string) bool {

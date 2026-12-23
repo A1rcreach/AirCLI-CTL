@@ -36,20 +36,21 @@ func (r *seriesRing) all() []api.TelemetrySeriesPoint {
 }
 
 type nodeState struct {
-	nodeID        string
-	ring          *seriesRing
-	static        *api.NodeTelemetryStatic
-	fast          *api.NodeTelemetryFast
-	slow          *api.NodeTelemetrySlow
-	caps          *api.NodeTelemetryCapabilities
-	lastSeen      int64
-	alerts        *nodeAlertMachine
-	curAcc        *minuteAccumulator
-	readyRollups  []port.TelemetryRollupRow
-	last10mBucket int64
-	lastRxTot     *uint64
-	lastTxTot     *uint64
-	trafficDirty  bool
+	nodeID          string
+	ring            *seriesRing
+	static          *api.NodeTelemetryStatic
+	fast            *api.NodeTelemetryFast
+	slow            *api.NodeTelemetrySlow
+	caps            *api.NodeTelemetryCapabilities
+	lastSeen        int64
+	alerts          *nodeAlertMachine
+	curAcc          *minuteAccumulator
+	readyRollups    []port.TelemetryRollupRow
+	ready10mBuckets []int64
+	last10mBucket   int64
+	lastRxTot       *uint64
+	lastTxTot       *uint64
+	trafficDirty    bool
 }
 
 func (ns *nodeState) snapshot(nowUnix int64) api.NodeTelemetrySnapshot {
@@ -229,4 +230,13 @@ func rollupRowToPoint(r port.TelemetryRollupRow) api.TelemetrySeriesPoint {
 		PSICPUAvg:       r.PSICPUAvg,
 		PSIIOAvg:        r.PSIIOAvg,
 	}
+}
+
+func (ns *nodeState) enqueue10mBucket(bucket10m int64) {
+	for _, existing := range ns.ready10mBuckets {
+		if existing == bucket10m {
+			return
+		}
+	}
+	ns.ready10mBuckets = append(ns.ready10mBuckets, bucket10m)
 }

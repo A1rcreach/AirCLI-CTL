@@ -126,6 +126,8 @@
 | `airctl node sync show ID [flags]` |  | show a sync job (admin) |
 | `airctl node telemetry latest [flags]` |  | show latest host telemetry for all reporting nodes |
 | `airctl node telemetry series NODE [flags]` | --since | show recent telemetry series for a node |
+| `airctl node telemetry stream [NODE] [flags]` |  | stream live host telemetry snapshots (all visible nodes or one NODE) |
+| `airctl node telemetry top NODE [flags]` | --limit | show on-demand Top N processes by CPU and memory for a node |
 | `airctl node telemetry traffic [flags]` | --month | show monthly cumulative network traffic per node |
 | `airctl node token create [flags]` | --expires-in --kind --label --uses --yes | create a join token (admin) |
 | `airctl node token list [flags]` |  | list join tokens (admin) |

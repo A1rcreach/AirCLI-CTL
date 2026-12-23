@@ -4,8 +4,8 @@ import (
 	"slices"
 	"testing"
 
-	dwiring "github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	dwiring "github.com/A1rcreach/AirCLI-CTL/internal/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
@@ -176,11 +176,6 @@ func TestInternalNeverInAnyRole(t *testing.T) {
 		} {
 			if err := authz.CheckRules(metas, []dpol.Rule{r}, nil); err == nil {
 				t.Errorf("%s (mode %s) can be part of a role: %+v", op, metas[op].Mode, r)
-			}
-		}
-		for _, wc := range wildcards(op) {
-			if authz.RuleMatchesOp(wc, op, metas[op].ExplicitOnly) {
-				t.Logf("note: wildcard %s syntax matches %s; runtime ModeInternal check blocks it", wc, op)
 			}
 		}
 		for _, r := range authz.MemberTemplate() {

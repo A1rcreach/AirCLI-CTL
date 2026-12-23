@@ -2,6 +2,7 @@ package jit
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -169,5 +170,43 @@ func TestJITRevokeDisconnectListAndValidation(t *testing.T) {
 	}
 	if errors.Is(err, context.Canceled) {
 		t.Fatal("unexpected canceled error")
+	}
+}
+
+type recordingPlanLink struct {
+	plans []api.Plan
+}
+
+func (l *recordingPlanLink) Apply(_ context.Context, p api.Plan) (api.PlanStatus, error) {
+	l.plans = append(l.plans, p)
+	return api.PlanStatus{Key: p.Key, State: "committed"}, nil
+}
+
+func TestPlanEscalatorUsesIsolatedJITSlot(t *testing.T) {
+	link := &recordingPlanLink{}
+	esc := &PlanEscalator{
+		Link:    link,
+		IsLocal: func(nodeID string) bool { return nodeID == "local" },
+	}
+	if err := esc.GrantSudo(context.Background(), "local", "carol", 300); err != nil {
+		t.Fatalf("GrantSudo: %v", err)
+	}
+	if err := esc.RevokeSudo(context.Background(), "local", "carol"); err != nil {
+		t.Fatalf("RevokeSudo: %v", err)
+	}
+	if len(link.plans) != 2 {
+		t.Fatalf("expected 2 plans, got %d", len(link.plans))
+	}
+	for i, wantPresent := range []bool{true, false} {
+		if len(link.plans[i].Steps) != 1 || link.plans[i].Steps[0].Intent != api.IntentHostSudoersPut {
+			t.Fatalf("plan %d unexpected steps: %+v", i, link.plans[i].Steps)
+		}
+		var payload api.HostSudoers
+		if err := json.Unmarshal(link.plans[i].Steps[0].Payload, &payload); err != nil {
+			t.Fatalf("plan %d decode payload: %v", i, err)
+		}
+		if payload.Slot != "jit" || payload.Present != wantPresent {
+			t.Fatalf("plan %d payload=%+v, want slot=jit present=%v", i, payload, wantPresent)
+		}
 	}
 }

@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -300,7 +301,51 @@ func (e *env) nodeCmd() *cobra.Command {
 			})
 		}}
 	telTraffic.Flags().StringVar(&telMonth, "month", "", "YYYY-MM month (default current UTC month)")
-	telemetry := group("telemetry", "real-time host telemetry and monthly traffic", telLatest, telSeries, telTraffic)
+	var topLimit int
+	telTop := &cobra.Command{Use: "top NODE", Short: "show on-demand Top N processes by CPU and memory for a node", Args: cobra.ExactArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			var r api.NodeTelemetryTopResult
+			return e.call(api.OpNodeTelemetryTop, api.NodeTelemetryTopParams{NodeID: a[0], Limit: topLimit}, &r, func() {
+				var rows [][]string
+				for _, p := range r.ByCPU {
+					rows = append(rows, []string{"cpu", strconv.Itoa(p.PID), p.Comm, p.State, fmt.Sprintf("%.1f%%", p.CPUPct), fmt.Sprint(p.RSSBytes), p.ServiceName})
+				}
+				for _, p := range r.ByMem {
+					rows = append(rows, []string{"mem", strconv.Itoa(p.PID), p.Comm, p.State, fmt.Sprintf("%.1f%%", p.CPUPct), fmt.Sprint(p.RSSBytes), p.ServiceName})
+				}
+				e.table("cli.table.node.telemetry.top", rows)
+			})
+		}}
+	telTop.Flags().IntVar(&topLimit, "limit", 10, "maximum processes per ranking")
+	telStream := &cobra.Command{Use: "stream [NODE]", Short: "stream live host telemetry snapshots (all visible nodes or one NODE)", Args: cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			var nodeID string
+			if len(a) == 1 {
+				nodeID = a[0]
+			}
+			c, env, err := e.connect(api.OpNodeTelemetryStream, true)
+			if err != nil {
+				return err
+			}
+			defer c.Close()
+			return c.StreamAs(env, api.OpNodeTelemetryStream, api.NodeTelemetryStreamParams{NodeID: nodeID}, func(raw json.RawMessage, _ bool) error {
+				if e.json {
+					_, err := fmt.Fprintf(e.out, "%s\n", raw)
+					return err
+				}
+				var snap api.NodeTelemetrySnapshot
+				if err := json.Unmarshal(raw, &snap); err != nil {
+					return err
+				}
+				_, err := fmt.Fprintf(e.out, "%d %s cpu=%s mem=%s net=%s\n",
+					snap.TimestampUnix, snap.NodeID,
+					fmtPct(snap.CPUPercent),
+					fmtU64Pair(snap.MemUsedBytes, snap.MemTotalBytes),
+					fmtRatePair(snap.NetRxBytesPerSec, snap.NetTxBytesPerSec))
+				return err
+			})
+		}}
+	telemetry := group("telemetry", "real-time host telemetry and monthly traffic", telLatest, telSeries, telTraffic, telTop, telStream)
 
 	return group("node", "multi-node hub directory, join tokens, desired state, sync and restore",
 		hub, token, join, enroll, leave, list, show, rename, revoke, labels, desired, sync, restore, telemetry)

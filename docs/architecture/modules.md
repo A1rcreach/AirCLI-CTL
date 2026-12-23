@@ -1570,7 +1570,7 @@ docs/architecture/
 ## 17. 多节点、遥测与临时提权（node / telemetry / jit）
 
 - **多节点联邦（`control/app/node`、`control/domain/node`）**：控制服务支持启用 Hub 模式，颁发一次性或可复用 join token；远端节点经 TLS 1.3 mTLS 节点会话（`control/server/nodesession.go`）接入并定期上报库存快照（`node.inventory.report`）与心跳；支持 Ed25519 签名的期望状态分发（`node.desired.*`）、跨节点配置同步（`node.sync.*`）与跨节点服务归档恢复（`node.restore.*`）。
-- **实时遥测与 Prometheus 指标（`control/app/telemetry`、`control/server/metrics.go`）**：Hub 对各节点上报的 CPU、负载、内存、交换分区、磁盘、网络速率及累计流量维护 450 点内存环形缓冲（约 15 分钟 @ 2s），并按分钟聚合写入 `node_telemetry_1m` 与按月写入 `node_traffic_monthly`；支持向前端推送实时遥测 SSE 流（`/api/nodes/telemetry/stream`）及按配置独立监听只读 Prometheus `/metrics` 端点；支持离线与阈值告警通知。
+- **实时遥测与 Prometheus 指标（`control/app/telemetry`、`control/server/metrics.go`）**：Hub 对各节点上报的 CPU、负载、内存、交换分区、磁盘、网络速率及累计流量维护 450 点内存环形缓冲（约 15 分钟 @ 2s），并按分钟/10 分钟双级聚合写入 `telemetry_rollup_1m` / `telemetry_rollup_10m` 与按月写入 `telemetry_traffic_monthly`；支持向前端推送实时遥测 SSE 流（`/api/nodes/telemetry/stream`）及按配置独立监听只读 Prometheus `/metrics` 端点；支持离线与阈值告警通知。
 - **临时提权（`control/app/jit`、`control/domain/jit`）**：管理员可针对特定节点的主机用户申请有严格 TTL 上限的临时提权授权（`jit.grant.request`、`jit.grant.list`、`jit.grant.revoke`），后台巡检定时回收过期授权，全生命周期记录审计链。
 
 ---

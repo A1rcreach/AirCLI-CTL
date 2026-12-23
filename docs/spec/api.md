@@ -87,7 +87,7 @@
 | `state.ext` | internal |  | `{runtime, name, service, params, credential}` |
 | `state.ext.task` | internal |  | `{op_id}` |
 | `state.host` | internal |  | `{}` |
-| `state.host.telemetry` | internal | 流 | `{interval_ms}` |
+| `state.host.telemetry` | internal | 流式 | `{interval_ms}` |
 | `state.host.top` | internal |  | `{limit}` |
 | `state.logs` | internal |  | `{service, tail, since, cursor}` |
 | `state.object` | internal |  | `{ref}` |

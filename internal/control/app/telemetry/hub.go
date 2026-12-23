@@ -52,20 +52,20 @@ var (
 
 // Hub coordinates Sentinel live state, persistence, alerting, and RPC/SSE queries.
 type Hub struct {
-	capacity       int
-	Clock          clock.Clock
-	Store          port.UnitOfWork[port.TelemetryRepo]
-	Alert          func(ctx context.Context, nodeID, topic, severity, key string, args map[string]any)
+	capacity        int
+	Clock           clock.Clock
+	Store           port.UnitOfWork[port.TelemetryRepo]
+	Alert           func(ctx context.Context, nodeID, topic, severity, key string, args map[string]any)
 	RunLocal        func(ctx context.Context, interval time.Duration, emit func(raw []byte) error) error
 	SkipLocalStream bool
 	LocalIdentity   func(ctx context.Context) (LocalTarget, error)
-	SampleTop      func(ctx context.Context, limit int) (api.NodeTelemetryTopResult, error)
-	SampleInterval time.Duration
-	AlertPolicy    AlertPolicy
+	SampleTop       func(ctx context.Context, limit int) (api.NodeTelemetryTopResult, error)
+	SampleInterval  time.Duration
+	AlertPolicy     AlertPolicy
 
 	// Keep a hub lifecycle context so synchronous alert dispatch cancels cleanly on shutdown.
-	alertCtx context.Context
-	localMu  sync.Mutex
+	alertCtx    context.Context
+	localMu     sync.Mutex
 	mu          sync.RWMutex
 	localNodeID string
 	nodes       map[string]*nodeState
@@ -126,12 +126,12 @@ func (h *Hub) getOrCreateLocked(nodeID string) *nodeState {
 	return ns
 }
 
-// Ingest decodes one raw JSON SentinelEnvelope from nodeID and updates state.
+// Ingest decodes one raw JSON HostMetricsEnvelope from nodeID and updates state.
 func (h *Hub) Ingest(_ context.Context, nodeID string, raw []byte) {
 	if nodeID == "" || len(raw) == 0 {
 		return
 	}
-	var env api.SentinelEnvelope
+	var env api.HostMetricsEnvelope
 	if err := json.Unmarshal(raw, &env); err != nil || env.Kind == "" {
 		return
 	}
@@ -142,10 +142,10 @@ func (h *Hub) Ingest(_ context.Context, nodeID string, raw []byte) {
 	h.IngestEnvelope(env)
 }
 
-// IngestEnvelope applies one typed SentinelEnvelope to node state and broadcasts
+// IngestEnvelope applies one typed HostMetricsEnvelope to node state and broadcasts
 // updated live snapshots. Recovery alerts dispatch after unlocking h.mu to avoid
 // lock contention while preserving causal ordering with Step().
-func (h *Hub) IngestEnvelope(env api.SentinelEnvelope) {
+func (h *Hub) IngestEnvelope(env api.HostMetricsEnvelope) {
 	if env.NodeID == "" || env.Kind == "" {
 		return
 	}

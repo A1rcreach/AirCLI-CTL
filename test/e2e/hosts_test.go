@@ -77,3 +77,56 @@ func TestUserDeleteThroughPlan(t *testing.T) {
 		t.Fatalf("second delete: %v", err)
 	}
 }
+
+// JIT temporary escalation uses an isolated sudoers drop-in (/etc/sudoers.d/airctl-jit-<user>)
+// so permanent sudo (/etc/sudoers.d/airctl-<user>) and JIT grants never clobber each other.
+func TestHostSudoersJITSlotIsolation(t *testing.T) {
+	t.Parallel()
+	w := world.New(t)
+	w.Must("alice", api.OpHostUserCreate, api.UserCreateParams{Name: "carol", Kind: "human"}, nil)
+
+	// Invalid slot is rejected at plan check time.
+	bad := unitPlan("ctl:host-sudo-bad-slot", hostStep(api.IntentHostSudoersPut, "carol", api.HostSudoers{Present: true, Slot: "../evil"}))
+	if got := world.Code(w.Daemon(api.OpPlanApply, bad, nil)); got != api.CodeInvalid {
+		t.Fatalf("invalid slot code=%s, want %s", got, api.CodeInvalid)
+	}
+
+	// 1. Grant permanent sudo to carol.
+	w.Must("alice", api.OpHostUserSudoGrant, api.NameParams{Name: "carol"}, nil)
+	permPath := w.Accounts.SudoersPath("carol")
+	jitPath := w.Accounts.SudoersPath("jit-carol")
+	permContent, _, err := w.Files.ReadFile(permPath, 1<<16)
+	if err != nil {
+		t.Fatalf("permanent sudoers drop-in missing after grant: %v", err)
+	}
+
+	// 2. Grant and revoke JIT sudo for carol: permanent drop-in must remain intact.
+	var g api.JITGrantInfo
+	w.Must("alice", api.OpJITGrantRequest, api.JITGrantRequestParams{
+		NodeID: "local", HostUser: "carol", Reason: "debug", TTLSeconds: 300,
+	}, &g)
+	if _, _, err := w.Files.ReadFile(jitPath, 1<<16); err != nil {
+		t.Fatalf("jit sudoers drop-in missing after grant: %v", err)
+	}
+	w.Must("alice", api.OpJITGrantRevoke, api.JITGrantRevokeParams{ID: g.ID}, nil)
+	if _, _, err := w.Files.ReadFile(jitPath, 1<<16); err == nil {
+		t.Fatalf("jit sudoers drop-in still exists after revoke")
+	}
+	gotPerm, _, err := w.Files.ReadFile(permPath, 1<<16)
+	if err != nil || string(gotPerm) != string(permContent) {
+		t.Fatalf("permanent sudoers drop-in damaged after JIT revoke: got=%q want=%q err=%v", gotPerm, permContent, err)
+	}
+
+	// 3. Grant JIT again, then revoke permanent sudo: JIT drop-in must remain intact while permanent drop-in is removed.
+	var g2 api.JITGrantInfo
+	w.Must("alice", api.OpJITGrantRequest, api.JITGrantRequestParams{
+		NodeID: "local", HostUser: "carol", Reason: "debug-2", TTLSeconds: 300,
+	}, &g2)
+	w.Must("alice", api.OpHostUserSudoRevoke, api.NameParams{Name: "carol"}, nil)
+	if _, _, err := w.Files.ReadFile(permPath, 1<<16); err == nil {
+		t.Fatalf("permanent sudoers drop-in still exists after permanent revoke")
+	}
+	if _, _, err := w.Files.ReadFile(jitPath, 1<<16); err != nil {
+		t.Fatalf("jit sudoers drop-in was deleted by permanent sudo revoke: %v", err)
+	}
+}

@@ -352,9 +352,12 @@ type HostMember struct {
 
 // HostSudoers is the payload of host.sudoers.put (target: the user): the
 // user's sudoers drop-in is written (Present; its one line is fixed by
-// the host agent) or removed.
+// the host agent) or removed. Slot selects an isolated drop-in namespace:
+// "" manages the permanent drop-in (/etc/sudoers.d/airctl-<user>);
+// "jit" manages the temporary JIT drop-in (/etc/sudoers.d/airctl-jit-<user>).
 type HostSudoers struct {
-	Present bool `json:"present"`
+	Present bool   `json:"present"`
+	Slot    string `json:"slot,omitempty"`
 }
 
 // SSHKeysDelta is the payload of ssh.keys.apply (target: the user; expect:

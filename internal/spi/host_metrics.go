@@ -203,12 +203,12 @@ type HostCapabilities struct {
 // HostProcessTopEntry is one process row from on-demand Top N sampling.
 // By design it never carries cmdline or environ.
 type HostProcessTopEntry struct {
-	PID         int
-	Comm        string
-	State       string
-	CPUPct      float64
-	RSSBytes    uint64
-	UnitName    string
+	PID      int
+	Comm     string
+	State    string
+	CPUPct   float64
+	RSSBytes uint64
+	UnitName string
 }
 
 // HostCapabilityProber collects low-frequency capability-driven observations.

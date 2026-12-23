@@ -192,7 +192,7 @@ func (s *memTelemetryStore) RekeyTelemetryNode(fromID, toID string) error {
 func f64p(v float64) *float64 { return &v }
 func u64p(v uint64) *uint64   { return &v }
 
-func makeFastEnv(nodeID string, ts int64, cpu float64, memUsed, memTotal, rxTot, txTot uint64) api.SentinelEnvelope {
+func makeFastEnv(nodeID string, ts int64, cpu float64, memUsed, memTotal, rxTot, txTot uint64) api.HostMetricsEnvelope {
 	raw, _ := json.Marshal(api.NodeTelemetryFast{
 		CPUPercent:      f64p(cpu),
 		MemUsedBytes:    u64p(memUsed),
@@ -200,7 +200,7 @@ func makeFastEnv(nodeID string, ts int64, cpu float64, memUsed, memTotal, rxTot,
 		NetRxTotalBytes: u64p(rxTot),
 		NetTxTotalBytes: u64p(txTot),
 	})
-	return api.SentinelEnvelope{NodeID: nodeID, Kind: "fast", TS: ts, Data: raw}
+	return api.HostMetricsEnvelope{NodeID: nodeID, Kind: "fast", TS: ts, Data: raw}
 }
 
 func TestTrueMinuteAccumulatorAvgMaxAndDualTierRouting(t *testing.T) {
@@ -281,7 +281,7 @@ func TestLocalRekeyPreservesAllStateAndRetryOnWriteError(t *testing.T) {
 			NodeTelemetryCapabilityState: api.NodeTelemetryCapabilityState{Status: "ready", ObservedAt: base.Unix()},
 		},
 	})
-	h.IngestEnvelope(api.SentinelEnvelope{NodeID: LocalNodeID, Kind: "cap", TS: base.Unix(), Data: capRaw})
+	h.IngestEnvelope(api.HostMetricsEnvelope{NodeID: LocalNodeID, Kind: "cap", TS: base.Unix(), Data: capRaw})
 	h.IngestEnvelope(makeFastEnv("hub-uuid", base.Unix()-5, 10, 50, 400, 1, 2))
 	h.ReconcileLocal(ctx, LocalNodeID, "hub-uuid")
 
@@ -327,5 +327,45 @@ func TestOfflineAndThresholdAlerts(t *testing.T) {
 	h.Step(context.Background())
 	if len(topics) != 2 || topics[1] != "node.offline" {
 		t.Fatalf("expected node.offline alert, got %v", topics)
+	}
+}
+
+func TestRollup10mRetriesAfterStoreFailure(t *testing.T) {
+	// 1700001000 is aligned to a 10m boundary (2833335 * 600).
+	base := time.Unix(1700001000, 0)
+	clk := &fakeClock{t: base}
+	store := newMemStore()
+	h := NewHub(10)
+	h.Clock = clk
+	h.Store = store
+	ctx := context.Background()
+
+	// Seed node state inside bucket [base, base+600) and flush its 1m rollup.
+	h.IngestEnvelope(makeFastEnv("n1", base.Unix()+10, 40, 100, 400, 10, 20))
+	h.IngestEnvelope(makeFastEnv("n1", base.Unix()+20, 60, 100, 400, 20, 40))
+	clk.Set(base.Add(65 * time.Second))
+	h.Step(ctx)
+	if len(store.rollups1m) != 1 || len(store.rollups10m) != 0 {
+		t.Fatalf("expected 1m=1 10m=0 before 10m boundary, got 1m=%d 10m=%d", len(store.rollups1m), len(store.rollups10m))
+	}
+
+	// Cross 10m boundary while DB write fails: 10m bucket must be queued, not dropped.
+	store.failWrite = errors.New("disk busy")
+	clk.Set(base.Add(605 * time.Second))
+	h.Step(ctx)
+	if len(store.rollups10m) != 0 {
+		t.Fatalf("expected 0 10m rollups during DB failure, got %d", len(store.rollups10m))
+	}
+
+	// DB recovers within the same 10m window: next Step must persist the failed 10m bucket.
+	store.failWrite = nil
+	clk.Set(base.Add(610 * time.Second))
+	h.Step(ctx)
+	if len(store.rollups10m) != 1 {
+		t.Fatalf("expected failed 10m bucket to retry and persist, got %d", len(store.rollups10m))
+	}
+	r := store.rollups10m[0]
+	if r.BucketTS != base.Unix() || r.SampleCount != 2 || r.CPUAvg == nil || math.Abs(*r.CPUAvg-50) > 1e-6 {
+		t.Fatalf("unexpected retried 10m rollup: %+v", r)
 	}
 }

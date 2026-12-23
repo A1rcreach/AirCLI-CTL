@@ -536,6 +536,7 @@ var Ops = withExtensions(map[Op]Spec{
 	OpNodeRestoreList:     {New: p[Empty](), Resource: Target{Kind: ResourceNode}, Result: res[NodeRestoreListResult]()},
 	OpNodeRestoreCancel:   {New: p[NodeRestoreCancelParams](), Resource: Target{Kind: ResourceNode, Field: "id"}, Result: res[OpResult]()},
 	OpNodeWorkReport:      {New: p[NodeWorkReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[OpResult]()},
+	OpNodeNotifyReport:    {New: p[NodeNotifyReportParams](), Resource: Target{Kind: ResourceNode, Field: "node_id"}, Result: res[NodeNotifyReportResult]()},
 	OpNodeEnroll:          {New: p[NodeEnrollParams](), Sensitive: true, Resource: Target{Kind: ResourceNode}, Result: res[NodeEnrollResult]()},
 	OpNodeDescribe:        {New: p[NodeDescribeParams](), Result: res[NodeDescribed]()},
 
@@ -2595,10 +2596,75 @@ type NotifyKindSummary struct {
 
 // NotifyPipelineStatusResult reports the Hub notification delivery pipeline state.
 type NotifyPipelineStatusResult struct {
-	QueueByState  map[string]int64    `json:"queue_by_state"`
-	DeadCount     int64               `json:"dead_count"`
-	ActiveSignals int64               `json:"active_signals"`
-	Kinds         []NotifyKindSummary `json:"kinds"`
+	QueueByState       map[string]int64    `json:"queue_by_state"`
+	DeadCount          int64               `json:"dead_count"`
+	ActiveSignals      int64               `json:"active_signals"`
+	SpokeLagMax        int64               `json:"spoke_lag_max"`
+	SpokeOverflowNodes int64               `json:"spoke_overflow_nodes"`
+	Kinds              []NotifyKindSummary `json:"kinds"`
+}
+
+// NodeNotifyStateItem is one coalesced fingerprint state transition reported by a Spoke.
+type NodeNotifyStateItem struct {
+	Seq            int64             `json:"seq"`
+	Fingerprint    string            `json:"fingerprint"`
+	Topic          string            `json:"topic"`
+	Scope          string            `json:"scope,omitempty"`
+	Severity       string            `json:"severity"`
+	State          string            `json:"state"`
+	Transient      bool              `json:"transient,omitempty"`
+	RepeatCount    int               `json:"repeat_count,omitempty"`
+	FlapCount      int               `json:"flap_count,omitempty"`
+	FirstFiredAt   int64             `json:"first_fired_at,omitempty"`
+	LastFiredAt    int64             `json:"last_fired_at,omitempty"`
+	LastResolvedAt int64             `json:"last_resolved_at,omitempty"`
+	Subject        string            `json:"subject,omitempty"`
+	Title          Text              `json:"title"`
+	Body           Text              `json:"body,omitempty"`
+	Labels         map[string]string `json:"labels,omitempty"`
+	OccurredAt     int64             `json:"occurred_at"`
+}
+
+// NodeNotifyEventItem is one fingerprint-less one-shot event reported by a Spoke.
+type NodeNotifyEventItem struct {
+	Seq        int64             `json:"seq"`
+	Topic      string            `json:"topic"`
+	Scope      string            `json:"scope,omitempty"`
+	Severity   string            `json:"severity"`
+	Subject    string            `json:"subject,omitempty"`
+	Title      Text              `json:"title"`
+	Body       Text              `json:"body,omitempty"`
+	Labels     map[string]string `json:"labels,omitempty"`
+	OccurredAt int64             `json:"occurred_at"`
+}
+
+// NodeNotifyReportParams carries a Spoke->Hub notification forwarding batch or snapshot page.
+type NodeNotifyReportParams struct {
+	NodeID       string                `json:"node_id,omitempty"`
+	SpokeEpoch   string                `json:"spoke_epoch"`
+	HubEpoch     string                `json:"hub_epoch,omitempty"`
+	SnapshotID   string                `json:"snapshot_id,omitempty"`
+	SnapshotDone bool                  `json:"snapshot_done,omitempty"`
+	IsSnapshot   bool                  `json:"is_snapshot,omitempty"`
+	States       []NodeNotifyStateItem `json:"states,omitempty"`
+	Events       []NodeNotifyEventItem `json:"events,omitempty"`
+}
+
+// NodeNotifyRejected identifies a single rejected item so the Spoke advances past poison pills.
+type NodeNotifyRejected struct {
+	Seq    int64  `json:"seq"`
+	Stream string `json:"stream"` // "state" | "event"
+	Reason string `json:"reason"`
+}
+
+// NodeNotifyReportResult acknowledges a Spoke->Hub notification batch.
+type NodeNotifyReportResult struct {
+	HubEpoch         string               `json:"hub_epoch"`
+	SnapshotRequired bool                 `json:"snapshot_required,omitempty"`
+	AckedStateSeq    int64                `json:"acked_state_seq"`
+	AckedEventSeq    int64                `json:"acked_event_seq"`
+	RejectedSeqs     []NodeNotifyRejected `json:"rejected_seqs,omitempty"`
+	RetryAfterMS     int64                `json:"retry_after_ms,omitempty"`
 }
 
 // StateAccountsResult is the reply to state.accounts: every local user

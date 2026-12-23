@@ -326,11 +326,15 @@ func (m *Module) pipelineStatus(c *module.Call) (any, error) {
 	m.ensureInit()
 	var stats dn.PipelineStats
 	var channels []dn.Channel
+	var lagMax, overflowNodes int64
 	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		var err error
 		stats, err = tx.PipelineStatus()
 		if err == nil {
 			channels, err = tx.ListChannels()
+		}
+		if err == nil {
+			lagMax, overflowNodes, err = tx.SpokeMetricsSummary()
 		}
 		return err
 	}); err != nil {
@@ -338,9 +342,11 @@ func (m *Module) pipelineStatus(c *module.Call) (any, error) {
 	}
 
 	res := api.NotifyPipelineStatusResult{
-		QueueByState:  map[string]int64{},
-		DeadCount:     stats.DeadCount,
-		ActiveSignals: stats.ActiveSignals,
+		QueueByState:       map[string]int64{},
+		DeadCount:          stats.DeadCount,
+		ActiveSignals:      stats.ActiveSignals,
+		SpokeLagMax:        lagMax,
+		SpokeOverflowNodes: overflowNodes,
 	}
 	for st, cnt := range stats.QueueByState {
 		res.QueueByState[string(st)] = cnt

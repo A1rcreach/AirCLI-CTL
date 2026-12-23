@@ -9,6 +9,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
@@ -16,6 +17,18 @@ import (
 type Repo = port.NodeRepo
 
 // Module is the multi-node hub/spoke use-case module.
+// NotifyForwardReceiver handles Hub-side Spoke alert ingestion and node revoke/leave hooks.
+type NotifyForwardReceiver interface {
+	HandleSpokeReport(ctx context.Context, p api.NodeNotifyReportParams) (api.NodeNotifyReportResult, error)
+	OnNodeRevoked(ctx context.Context, nodeID string) error
+	OnSpokeLeave(ctx context.Context) error
+}
+
+// NotifyForwardSource flushes buffered Spoke alerts to the Hub over a SessionPeer.
+type NotifyForwardSource interface {
+	FlushToHub(ctx context.Context, peer SessionPeer) error
+}
+
 type Module struct {
 	Env        module.Env
 	Store      port.UnitOfWork[Repo]
@@ -53,6 +66,10 @@ type Module struct {
 	SyncSSOKeys func(ctx context.Context, keys []port.SSOVerifyKey) error
 	// Target loads the authorization metadata and facts of an operation on this node.
 	Target func(ctx context.Context, caller module.Caller, op api.Op, raw json.RawMessage) (api.OpMeta, module.Resource, error)
+	// NotifyForward handles Hub-side Spoke notification batches and revoke/leave lifecycle.
+	NotifyForward NotifyForwardReceiver
+	// NotifyForwardSource flushes coalesced Spoke notifications to the Hub (only when !localHub).
+	NotifyForwardSource NotifyForwardSource
 
 	tunnelInit sync.Once
 	startOnce  sync.Once
@@ -188,9 +205,26 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpNodeRestoreList, Meta: auth, Effect: module.Read, Resource: kind, Handler: m.restoreList},
 		{Op: api.OpNodeRestoreCancel, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: resCancel, Handler: m.restoreCancel},
 		{Op: api.OpNodeWorkReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.workReport},
+		{Op: api.OpNodeNotifyReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: kind, Handler: m.notifyReport},
 		{Op: api.OpNodeEnroll, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind, Handler: m.enroll},
 		{Op: api.OpNodeDescribe, Meta: internal, Effect: module.Read, Resource: module.NoResource, Handler: m.describe},
 	}
+}
+
+// IsSpokeMode reports whether this host is enrolled as a Spoke (mode == HubSpoke).
+func (m *Module) IsSpokeMode(ctx context.Context) bool {
+	if m.Store == nil {
+		return false
+	}
+	var spoke bool
+	_ = m.Store.Read(ctx, func(r Repo) error {
+		h, err := m.hubGet(r)
+		if err == nil {
+			spoke = h.Mode != dn.HubOn && h.HubEndpoint != "" && h.NodeID != ""
+		}
+		return nil
+	})
+	return spoke
 }
 
 func (m *Module) describe(c *module.Call) (any, error) {

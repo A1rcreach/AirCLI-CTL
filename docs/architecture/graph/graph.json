@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 18,
-      "loc": 10425
+      "loc": 10492
     },
     {
       "level": 1,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 27,
-      "loc": 9386
+      "loc": 9504
     },
     {
       "level": 2,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 3129
+      "loc": 3159
     },
     {
       "level": 3,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 51,
-      "loc": 24552
+      "loc": 25048
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 48,
-      "loc": 42119
+      "loc": 43365
     },
     {
       "level": 5,
@@ -106,7 +106,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 8252
+      "loc": 8280
     },
     {
       "level": 7,
@@ -283,7 +283,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 7958,
+      "loc": 8025,
       "testLoc": 399,
       "files": [
         {
@@ -364,7 +364,7 @@
         },
         {
           "name": "node.go",
-          "loc": 429
+          "loc": 430
         },
         {
           "name": "object.go",
@@ -380,7 +380,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 2685
+          "loc": 2751
         },
         {
           "name": "plan.go",
@@ -1136,7 +1136,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 4663,
+      "loc": 4675,
       "testLoc": 653,
       "files": [
         {
@@ -1181,7 +1181,7 @@
         },
         {
           "name": "notify.go",
-          "loc": 199
+          "loc": 211
         },
         {
           "name": "reconcile.go",
@@ -1406,7 +1406,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 4850,
+      "loc": 5346,
       "testLoc": 1225,
       "files": [
         {
@@ -1451,7 +1451,11 @@
         },
         {
           "name": "notify.go",
-          "loc": 608
+          "loc": 623
+        },
+        {
+          "name": "notify_forward.go",
+          "loc": 429
         },
         {
           "name": "policy.go",
@@ -1475,7 +1479,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 671
+          "loc": 723
         },
         {
           "name": "sshkey.go",
@@ -2033,8 +2037,8 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "loc": 4620,
-      "testLoc": 1791,
+      "loc": 4712,
+      "testLoc": 1925,
       "files": [
         {
           "name": "ca_pub.go",
@@ -2082,11 +2086,11 @@
         },
         {
           "name": "module.go",
-          "loc": 226
+          "loc": 260
         },
         {
           "name": "nodes.go",
-          "loc": 342
+          "loc": 351
         },
         {
           "name": "portable_control.go",
@@ -2106,11 +2110,11 @@
         },
         {
           "name": "session.go",
-          "loc": 250
+          "loc": 262
         },
         {
           "name": "spoke.go",
-          "loc": 373
+          "loc": 410
         },
         {
           "name": "sync.go",
@@ -2129,7 +2133,7 @@
           "loc": 160
         }
       ],
-      "imports": 11,
+      "imports": 12,
       "importedBy": 4,
       "x": 76.5,
       "y": -23.5,
@@ -2143,16 +2147,24 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package notify owns the durable notification inbox, alert signal state, grouping, and outbound channel delivery outbox.",
-      "loc": 1138,
-      "testLoc": 518,
+      "loc": 2276,
+      "testLoc": 521,
       "files": [
         {
           "name": "channels.go",
-          "loc": 372
+          "loc": 378
+        },
+        {
+          "name": "forward_hub.go",
+          "loc": 484
+        },
+        {
+          "name": "forward_spoke.go",
+          "loc": 610
         },
         {
           "name": "module.go",
-          "loc": 503
+          "loc": 541
         },
         {
           "name": "pipeline.go",
@@ -2575,7 +2587,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 1364,
+      "loc": 1380,
       "testLoc": 215,
       "files": [
         {
@@ -2584,7 +2596,7 @@
         },
         {
           "name": "build.go",
-          "loc": 1051
+          "loc": 1067
         },
         {
           "name": "opmeta.go",
@@ -2873,12 +2885,16 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package notify is the notification model: what producers hand in (Draft), who it is for (Audience) and the rules a draft must satisfy.",
-      "loc": 518,
+      "loc": 636,
       "testLoc": 46,
       "files": [
         {
           "name": "alert.go",
-          "loc": 366
+          "loc": 370
+        },
+        {
+          "name": "forward.go",
+          "loc": 114
         },
         {
           "name": "notify.go",
@@ -3141,7 +3157,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 1417,
+      "loc": 1447,
       "testLoc": 40,
       "files": [
         {
@@ -3198,7 +3214,7 @@
         },
         {
           "name": "notify.go",
-          "loc": 92
+          "loc": 122
         },
         {
           "name": "pending.go",
@@ -3263,7 +3279,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 3385,
+      "loc": 3401,
       "testLoc": 1976,
       "files": [
         {
@@ -3292,11 +3308,11 @@
         },
         {
           "name": "metrics.go",
-          "loc": 204
+          "loc": 212
         },
         {
           "name": "nodesession.go",
-          "loc": 631
+          "loc": 639
         },
         {
           "name": "remote.go",
@@ -4644,7 +4660,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 4,
+      "importedBy": 5,
       "x": 40.6,
       "y": 151.1,
       "z": 36
@@ -7397,6 +7413,10 @@
     },
     {
       "from": "internal/control/app/node",
+      "to": "internal/primitive/resilience"
+    },
+    {
+      "from": "internal/control/app/node",
       "to": "internal/primitive/sha256hex"
     },
     {
@@ -8878,9 +8898,9 @@
   ],
   "stats": {
     "packages": 176,
-    "loc": 110019,
-    "testLoc": 29829,
-    "edges": 801,
+    "loc": 112004,
+    "testLoc": 29966,
+    "edges": 802,
     "violations": 0,
     "unassigned": 0
   }

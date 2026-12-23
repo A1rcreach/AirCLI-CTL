@@ -39,8 +39,9 @@ const (
 	OpNodeRestoreList   Op = "node.restore.list"
 	OpNodeRestoreCancel Op = "node.restore.cancel"
 
-	OpNodeWorkReport Op = "node.session.work.report"
-	OpNodeEnroll     Op = "node.enroll"
+	OpNodeWorkReport   Op = "node.session.work.report"
+	OpNodeNotifyReport Op = "node.session.notify.report"
+	OpNodeEnroll       Op = "node.enroll"
 	// OpNodeDescribe returns the facts of an operation on this
 	// node. Only the Hub asks, over the node tunnel, before it authorizes.
 	OpNodeDescribe Op = "node.describe"

@@ -89,4 +89,34 @@ type NotificationRepo interface {
 	CancelDelivery(id, leaseToken, reason string, now int64) (bool, error)
 	RecordAttempt(a notify.DeliveryAttempt) error
 	PipelineStatus() (notify.PipelineStats, error)
+
+	// Spoke dual-layer state-coalescing forward outbox (3 tables)
+	ForwardMetaGet() (notify.ForwardMeta, bool, error)
+	ForwardMetaPut(m notify.ForwardMeta) error
+	ForwardActiveGet(fp string) (notify.ForwardActiveRecord, bool, error)
+	ForwardActivePut(r notify.ForwardActiveRecord) error
+	ForwardActiveDelete(fp string) error
+	ForwardActiveListPending(afterSeq int64, limit int) ([]notify.ForwardActiveRecord, error)
+	ForwardActiveListSnapshot(afterFP string, limit int) ([]notify.ForwardActiveRecord, error)
+	ForwardActiveStats() (count int, totalBytes int64, err error)
+	ForwardActiveEvictOne() (fp, topic string, evicted bool, err error)
+	ForwardActiveAck(maxSeq int64, rejected map[int64]bool, now int64) error
+	ForwardActivePruneResolved(before int64) (int64, error)
+	ForwardEventInsert(r notify.ForwardEventRecord) (int64, error)
+	ForwardEventListPending(afterSeq int64, limit int) ([]notify.ForwardEventRecord, error)
+	ForwardEventStats() (count int, totalBytes int64, err error)
+	ForwardEventEvictOne() (topic string, evicted bool, err error)
+	ForwardEventDeleteUpTo(seq int64) error
+	ForwardEventDeleteSeqs(seqs []int64) error
+	ForwardWipeAll() error
+
+	// Hub spoke-report receiver (meta epoch, node auth in same tx, node cursors)
+	MetaGet(key string) (string, bool, error)
+	MetaSet(key, val string) error
+	NodeAuthInfo(nodeID string) (status string, labels map[string]string, exists bool, err error)
+	NodeCursorGet(nodeID string) (notify.NodeCursorRecord, bool, error)
+	NodeCursorPut(c notify.NodeCursorRecord) error
+	NodeCursorDelete(nodeID string) error
+	ResolveNodeSignals(nodeID string, now int64) (int64, error)
+	SpokeMetricsSummary() (lagMax int64, overflowNodes int64, err error)
 }

@@ -305,6 +305,9 @@ func newParams(op api.Op, raw json.RawMessage) (any, error) {
 	case api.OpNodeWorkReport:
 		var p api.NodeWorkReportParams
 		return &p, api.DecodeStrict(raw, &p)
+	case api.OpNodeNotifyReport:
+		var p api.NodeNotifyReportParams
+		return &p, api.DecodeStrict(raw, &p)
 	default:
 		return nil, api.ErrorText(api.CodeDenied, api.Detail("err.detail.node.unsupported_session_op", "op", fmt.Sprint(op)), fmt.Sprintf("unsupported session op %s", op))
 	}
@@ -471,6 +474,11 @@ func (p *MuxSessionPeer) DesiredAck(ctx context.Context, params api.NodeDesiredA
 
 func (p *MuxSessionPeer) InventoryReport(ctx context.Context, params api.NodeInventoryReportParams) error {
 	return p.call(ctx, api.OpNodeInventoryReport, params, &api.OpResult{})
+}
+
+func (p *MuxSessionPeer) NotifyReport(ctx context.Context, params api.NodeNotifyReportParams) (api.NodeNotifyReportResult, error) {
+	var out api.NodeNotifyReportResult
+	return out, p.call(ctx, api.OpNodeNotifyReport, params, &out)
 }
 
 func (p *MuxSessionPeer) OpenStream(kind dn.StreamKind) (net.Conn, error) {

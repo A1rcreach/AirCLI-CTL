@@ -52,5 +52,9 @@
   "notify.service.drifted.body": "{drift}",
   "notify.service.drifted.title": "{service} drifted from its desired state",
   "notify.service.redelivery_failed.body": "{error}. The service keeps the previous version; the re-delivery is retried (every {every:duration} at the latest).",
-  "notify.service.redelivery_failed.title": "Re-delivering secret {secret} version {version} to service {service} failed"
+  "notify.service.redelivery_failed.title": "Re-delivering secret {secret} version {version} to service {service} failed",
+  "notify.spoke.abuse.body": "Node {node} submitted {count} rejected notification items with forbidden scope or reserved topics.",
+  "notify.spoke.abuse.title": "Spoke {node} sent forbidden notification items",
+  "notify.spoke.overflow.body": "Dropped {dropped} notifications (by topic: {topics}; top fingerprints: {top}).",
+  "notify.spoke.overflow.title": "Spoke notification outbox overflowed ({dropped} dropped)"
 }

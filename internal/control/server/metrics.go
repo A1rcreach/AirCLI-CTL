@@ -201,4 +201,12 @@ func writeNotifyMetrics(w http.ResponseWriter, snap notify.MetricsSnapshot) {
 	for _, o := range origins {
 		fmt.Fprintf(w, "airctl_notify_signals_total{origin=%q} %d\n", o, snap.SignalsByOrigin[o])
 	}
+
+	fmt.Fprintln(w, "# HELP airctl_notify_spoke_lag_max Maximum estimated Spoke notification lag across enrolled nodes.")
+	fmt.Fprintln(w, "# TYPE airctl_notify_spoke_lag_max gauge")
+	fmt.Fprintf(w, "airctl_notify_spoke_lag_max %d\n", snap.SpokeLagMax)
+
+	fmt.Fprintln(w, "# HELP airctl_notify_spoke_overflow_nodes Number of enrolled Spoke nodes currently reporting notification outbox overflow.")
+	fmt.Fprintln(w, "# TYPE airctl_notify_spoke_overflow_nodes gauge")
+	fmt.Fprintf(w, "airctl_notify_spoke_overflow_nodes %d\n", snap.SpokeOverflowNodes)
 }

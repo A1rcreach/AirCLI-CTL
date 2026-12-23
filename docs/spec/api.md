@@ -217,6 +217,7 @@
 | `node.restore.show` | authorized |  | `{id}` |
 | `node.revoke` | authorized | 写 | `{id}` |
 | `node.session.heartbeat` | internal | 写 | `{node_id, applied_generation, capabilities}` |
+| `node.session.notify.report` | internal | 写 | `{node_id, spoke_epoch, hub_epoch, snapshot_id, snapshot_done, is_snapshot, states, events}` |
 | `node.session.work.report` | internal | 写 | `{node_id, work_id, ok, error, payload_json, payload_sha256, chunk_index, chunk_total}` |
 | `node.show` | authorized |  | `{id}` |
 | `node.sync.cancel` | authorized | 写 | `{id}` |

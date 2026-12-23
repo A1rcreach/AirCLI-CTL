@@ -326,14 +326,14 @@ func (t *txn) DeleteChannel(id string) (bool, error) {
 
 // ---- Signals & Groups ----
 
-const sigCols = `id,origin,node_id,topic,severity,state,fingerprint,dedupe_key,subject,title_json,body_json,labels_json,occurred_at,received_at,resolved_at,repeat_count,flap_count`
+const sigCols = `id,origin,node_id,topic,severity,state,fingerprint,dedupe_key,subject,title_json,body_json,labels_json,occurred_at,received_at,resolved_at,repeat_count,flap_count,spoke_epoch,first_fired_at,last_resolved_at`
 
 func scanSignal(sc interface{ Scan(...any) error }) (notify.SignalRecord, error) {
 	var s notify.SignalRecord
 	var origin, sev, state, titleJSON, bodyJSON, labelsJSON string
 	err := sc.Scan(&s.ID, &origin, &s.NodeID, &s.Topic, &sev, &state, &s.Fingerprint, &s.DedupeKey,
 		&s.Subject, &titleJSON, &bodyJSON, &labelsJSON, &s.OccurredAt, &s.ReceivedAt, &s.ResolvedAt,
-		&s.RepeatCount, &s.FlapCount)
+		&s.RepeatCount, &s.FlapCount, &s.SpokeEpoch, &s.FirstFiredAt, &s.LastResolvedAt)
 	if err != nil {
 		return s, err
 	}
@@ -378,14 +378,29 @@ func (t *txn) UpsertSignal(s notify.SignalRecord) (notify.SignalRecord, bool, er
 			cur.OccurredAt = s.OccurredAt
 			cur.ReceivedAt = s.ReceivedAt
 			cur.ResolvedAt = 0
-			cur.RepeatCount++
-			if wasResolved {
+			if s.RepeatCount > cur.RepeatCount {
+				cur.RepeatCount = s.RepeatCount
+			} else {
+				cur.RepeatCount++
+			}
+			if s.FlapCount > cur.FlapCount {
+				cur.FlapCount = s.FlapCount
+			} else if wasResolved {
 				cur.FlapCount++
 			}
-			_, err = t.exec(`UPDATE notify_signals SET origin=?,node_id=?,topic=?,severity=?,state='firing',dedupe_key=?,subject=?,title_json=?,body_json=?,labels_json=?,occurred_at=?,received_at=?,resolved_at=0,repeat_count=?,flap_count=? WHERE id=?`,
-				string(cur.Origin), cur.NodeID, cur.Topic, string(cur.Severity), cur.DedupeKey, cur.Subject,
+			if s.SpokeEpoch != "" {
+				cur.SpokeEpoch = s.SpokeEpoch
+			}
+			if s.FirstFiredAt > 0 && cur.FirstFiredAt == 0 {
+				cur.FirstFiredAt = s.FirstFiredAt
+			}
+			if s.LastResolvedAt > 0 {
+				cur.LastResolvedAt = s.LastResolvedAt
+			}
+			_, err = t.exec(`UPDATE notify_signals SET origin=?,node_id=?,topic=?,severity=?,state=?,dedupe_key=?,subject=?,title_json=?,body_json=?,labels_json=?,occurred_at=?,received_at=?,resolved_at=?,repeat_count=?,flap_count=?,spoke_epoch=?,first_fired_at=?,last_resolved_at=? WHERE id=?`,
+				string(cur.Origin), cur.NodeID, cur.Topic, string(cur.Severity), string(s.State), cur.DedupeKey, cur.Subject,
 				textJSON(cur.Title), textJSON(cur.Body), signalLabelsJSON(cur.Labels), cur.OccurredAt, cur.ReceivedAt,
-				cur.RepeatCount, cur.FlapCount, cur.ID)
+				s.ResolvedAt, cur.RepeatCount, cur.FlapCount, cur.SpokeEpoch, cur.FirstFiredAt, cur.LastResolvedAt, cur.ID)
 			return cur, wasResolved, err
 		}
 		if !errors.Is(err, sql.ErrNoRows) {
@@ -395,10 +410,10 @@ func (t *txn) UpsertSignal(s notify.SignalRecord) (notify.SignalRecord, bool, er
 	if s.RepeatCount <= 0 {
 		s.RepeatCount = 1
 	}
-	_, err := t.exec(`INSERT INTO notify_signals(`+sigCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+	_, err := t.exec(`INSERT INTO notify_signals(`+sigCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
 		s.ID, string(s.Origin), s.NodeID, s.Topic, string(s.Severity), string(s.State), s.Fingerprint, s.DedupeKey,
 		s.Subject, textJSON(s.Title), textJSON(s.Body), signalLabelsJSON(s.Labels), s.OccurredAt, s.ReceivedAt,
-		s.ResolvedAt, s.RepeatCount, s.FlapCount)
+		s.ResolvedAt, s.RepeatCount, s.FlapCount, s.SpokeEpoch, s.FirstFiredAt, s.LastResolvedAt)
 	return s, true, err
 }
 

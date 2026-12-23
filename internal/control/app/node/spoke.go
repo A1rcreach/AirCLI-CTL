@@ -15,6 +15,7 @@ import (
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/platsign"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/resilience"
 )
 
 // SessionPeer is the hub connection used by a spoke loop.
@@ -23,6 +24,7 @@ type SessionPeer interface {
 	WorkReport(ctx context.Context, p api.NodeWorkReportParams) error
 	DesiredAck(ctx context.Context, p api.NodeDesiredAckParams) error
 	InventoryReport(ctx context.Context, p api.NodeInventoryReportParams) error
+	NotifyReport(ctx context.Context, p api.NodeNotifyReportParams) (api.NodeNotifyReportResult, error)
 	Close() error
 }
 
@@ -68,6 +70,14 @@ func (p *inprocPeer) InventoryReport(ctx context.Context, params api.NodeInvento
 	return err
 }
 
+func (p *inprocPeer) NotifyReport(ctx context.Context, params api.NodeNotifyReportParams) (api.NodeNotifyReportResult, error) {
+	out, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeNotifyReport, &params)
+	if err != nil {
+		return api.NodeNotifyReportResult{}, err
+	}
+	return out.(api.NodeNotifyReportResult), nil
+}
+
 func (p *inprocPeer) Close() error { return nil }
 
 // SpokeLoop is the node→hub session: persistent mTLS yamux tunnel, control
@@ -75,14 +85,31 @@ func (p *inprocPeer) Close() error { return nil }
 // When this host is the Hub, it drives the local directory node in-process
 // via InprocTunnel without mTLS loopback.
 type SpokeLoop struct {
-	Module   *Module
-	Dial     DialFunc
-	Caps     []string
-	MinSleep time.Duration
-	MaxSleep time.Duration
+	Module       *Module
+	Dial         DialFunc
+	Caps         []string
+	MinSleep     time.Duration
+	MaxSleep     time.Duration
+	JitterSample func() float64
+	Sleep        func(ctx context.Context, d time.Duration) error
 }
 
-// Run until ctx is cancelled. Reconnects with exponential backoff on failure.
+func (s *SpokeLoop) nextJitter() float64 {
+	if s.JitterSample != nil {
+		return s.JitterSample()
+	}
+	if s.Module != nil && s.Module.Env.IDs != nil {
+		b := s.Module.Env.IDs.Secret(2)
+		if len(b) == 2 {
+			v := (uint16(b[0]) << 8) | uint16(b[1])
+			return float64(v) / 65536.0
+		}
+	}
+	return 0.5
+}
+
+// Run until ctx is cancelled. Reconnects with jittered exponential backoff via
+// internal/primitive/resilience.BackoffConfig.
 func (s *SpokeLoop) Run(ctx context.Context) error {
 	if s.MinSleep <= 0 {
 		s.MinSleep = time.Second
@@ -90,7 +117,12 @@ func (s *SpokeLoop) Run(ctx context.Context) error {
 	if s.MaxSleep <= 0 {
 		s.MaxSleep = 30 * time.Second
 	}
-	backoff := s.MinSleep
+	cfg := resilience.BackoffConfig{
+		Base:           s.MinSleep,
+		Max:            s.MaxSleep,
+		JitterFraction: 0.25,
+	}
+	attempt := 0
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -100,19 +132,21 @@ func (s *SpokeLoop) Run(ctx context.Context) error {
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			backoff = s.MinSleep
+			attempt = 0
+			continue
+		}
+		wait := cfg.Delay(attempt, s.nextJitter())
+		attempt++
+		if s.Sleep != nil {
+			if serr := s.Sleep(ctx, wait); serr != nil {
+				return serr
+			}
 			continue
 		}
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
-		case <-time.After(backoff):
-			if backoff < s.MaxSleep {
-				backoff *= 2
-				if backoff > s.MaxSleep {
-					backoff = s.MaxSleep
-				}
-			}
+		case <-time.After(wait):
 		}
 	}
 }
@@ -242,6 +276,9 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 			return err
 		}
 		s.Module.PushInventory(sctx, peer, nodeID)
+		if !localHub && s.Module.NotifyForwardSource != nil {
+			_ = s.Module.NotifyForwardSource.FlushToHub(sctx, peer)
+		}
 		hb, err := peer.Heartbeat(sctx, api.NodeHeartbeatParams{NodeID: nodeID, AppliedGen: appliedGen, Capabilities: s.Caps})
 		if err != nil {
 			return err

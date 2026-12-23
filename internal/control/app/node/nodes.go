@@ -116,9 +116,15 @@ func (m *Module) leave(c *module.Call) (any, error) {
 	}
 	if kicked != "" {
 		m.Registry().Kick(kicked)
+		if m.NotifyForward != nil {
+			_ = m.NotifyForward.OnNodeRevoked(c.Ctx, kicked)
+		}
 	}
 	if spokeLeft {
 		m.stopSpoke()
+		if m.NotifyForward != nil {
+			_ = m.NotifyForward.OnSpokeLeave(c.Ctx)
+		}
 		m.notifyLocalTelemetryChange(c.Ctx, "", dn.LocalNodeID)
 	}
 	return api.OpResult{}, nil
@@ -312,6 +318,9 @@ func (m *Module) revoke(c *module.Call) (any, error) {
 		return nil, err
 	}
 	m.Registry().Kick(p.ID)
+	if m.NotifyForward != nil {
+		_ = m.NotifyForward.OnNodeRevoked(c.Ctx, p.ID)
+	}
 	return api.OpResult{}, nil
 }
 

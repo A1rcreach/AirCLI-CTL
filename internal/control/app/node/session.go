@@ -39,6 +39,10 @@ func (m *Module) SessionCall(ctx context.Context, nodeID string, op api.Op, para
 		p := params.(*api.NodeWorkReportParams)
 		p.NodeID = nodeID
 		return m.workReport(&module.Call{Ctx: ctx, Params: p})
+	case api.OpNodeNotifyReport:
+		p := params.(*api.NodeNotifyReportParams)
+		p.NodeID = nodeID
+		return m.notifyReport(&module.Call{Ctx: ctx, Params: p})
 	case api.OpNodeJoin:
 		return m.join(&module.Call{Ctx: ctx, Params: params})
 	default:
@@ -247,4 +251,12 @@ func (m *Module) workReport(c *module.Call) (any, error) {
 		return nil, err
 	}
 	return api.OpResult{}, nil
+}
+
+func (m *Module) notifyReport(c *module.Call) (any, error) {
+	p := c.Params.(*api.NodeNotifyReportParams)
+	if m.NotifyForward == nil {
+		return nil, fault.New(fault.Internal, "notification forwarding is not wired")
+	}
+	return m.NotifyForward.HandleSpokeReport(c.Ctx, *p)
 }

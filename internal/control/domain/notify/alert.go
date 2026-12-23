@@ -33,6 +33,7 @@ type AlertSignal struct {
 	Origin      SignalOrigin
 	NodeID      string
 	Topic       string
+	Scope       string
 	Severity    Severity
 	State       SignalState
 	Fingerprint string
@@ -284,23 +285,26 @@ const (
 
 // SignalRecord is a persisted row in notify_signals.
 type SignalRecord struct {
-	ID          string
-	Origin      SignalOrigin
-	NodeID      string
-	Topic       string
-	Severity    Severity
-	State       SignalState
-	Fingerprint string
-	DedupeKey   string
-	Subject     string
-	Title       Text
-	Body        Text
-	Labels      map[string]string
-	OccurredAt  int64
-	ReceivedAt  int64
-	ResolvedAt  int64
-	RepeatCount int
-	FlapCount   int
+	ID             string
+	Origin         SignalOrigin
+	NodeID         string
+	Topic          string
+	Severity       Severity
+	State          SignalState
+	Fingerprint    string
+	DedupeKey      string
+	Subject        string
+	Title          Text
+	Body           Text
+	Labels         map[string]string
+	OccurredAt     int64
+	ReceivedAt     int64
+	ResolvedAt     int64
+	RepeatCount    int
+	FlapCount      int
+	SpokeEpoch     string
+	FirstFiredAt   int64
+	LastResolvedAt int64
 }
 
 // DeliveryRecord is a persisted row in notify_deliveries.

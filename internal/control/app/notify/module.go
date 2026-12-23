@@ -46,11 +46,13 @@ type Members interface {
 
 // MetricsSnapshot is the bounded-cardinality OpenMetrics projection exported by /metrics.
 type MetricsSnapshot struct {
-	QueueByState    map[string]int64
-	DeadCount       int64
-	Deliveries      map[[2]string]int64 // [kind, outcome] -> count
-	CircuitState    map[string]int      // kind -> max breaker state (0=closed, 1=half_open, 2=open)
-	SignalsByOrigin map[string]int64    // origin -> count
+	QueueByState       map[string]int64
+	DeadCount          int64
+	Deliveries         map[[2]string]int64 // [kind, outcome] -> count
+	CircuitState       map[string]int      // kind -> max breaker state (0=closed, 1=half_open, 2=open)
+	SignalsByOrigin    map[string]int64
+	SpokeLagMax        int64
+	SpokeOverflowNodes int64 // origin -> count
 }
 
 // Module is the notify use-case module.
@@ -63,14 +65,24 @@ type Module struct {
 	Senders map[dn.ChannelKind]port.ChannelSender
 	Log     *slog.Logger
 
+	// IsSpokeMode reports whether this control service is running as a Spoke (!isLocal).
+	// When true, Emit buffers local signals into the 3-table Spoke forward outbox.
+	IsSpokeMode func(ctx context.Context) bool
+
 	// Optional overrides for deterministic tests.
 	GroupWait time.Duration
 
-	initOnce    sync.Once
-	breaker     *resilience.KeyedBreaker[string]
-	sendLimiter *resilience.KeyedLimiter[string]
-	testLimiter *resilience.KeyedLimiter[string]
-	inflight    sync.Map
+	initOnce           sync.Once
+	breaker            *resilience.KeyedBreaker[string]
+	sendLimiter        *resilience.KeyedLimiter[string]
+	testLimiter        *resilience.KeyedLimiter[string]
+	spokeLimiter       *resilience.KeyedLimiter[string]
+	spokeGlobalLimiter *resilience.KeyedLimiter[string]
+	inflight           sync.Map
+	quotaMu            sync.Mutex
+	topicQuota         map[string][]int64
+	abuseMu            sync.Mutex
+	spokeAbuse         map[string]int
 
 	metricsMu      sync.Mutex
 	deliveryCounts map[[2]string]int64
@@ -103,6 +115,17 @@ func (m *Module) ensureInit() {
 			Burst:   3,
 			MaxKeys: 512,
 			IdleTTL: 30 * time.Minute,
+		})
+		m.spokeLimiter = resilience.NewKeyedLimiter[string](resilience.LimiterConfig{
+			Rate:    5,
+			Burst:   100,
+			MaxKeys: 2048,
+			IdleTTL: 30 * time.Minute,
+		})
+		m.spokeGlobalLimiter = resilience.NewKeyedLimiter[string](resilience.LimiterConfig{
+			Rate:    500,
+			Burst:   1000,
+			MaxKeys: 8,
 		})
 		m.deliveryCounts = map[[2]string]int64{}
 		m.signalCounts = map[string]int64{}
@@ -180,7 +203,11 @@ func (m *Module) Emit(ctx context.Context, sig dn.AlertSignal) error {
 	m.recordSignalMetric(origin)
 
 	if state == dn.StateResolved {
-		return m.emitResolved(ctx, sig, fp, now)
+		err := m.emitResolved(ctx, sig, fp, now)
+		if err == nil && m.IsSpokeMode != nil && m.IsSpokeMode(ctx) {
+			_ = m.BufferForSpoke(ctx, sig)
+		}
+		return err
 	}
 
 	occurredAt := sig.OccurredAt
@@ -276,6 +303,11 @@ func (m *Module) Emit(ctx context.Context, sig dn.AlertSignal) error {
 	if err != nil {
 		m.log().Error("alert signal not stored", "topic", sig.Topic, "err", err)
 		return err
+	}
+
+	// When running as a Spoke (!isLocal), coalesce into the 3-table forward outbox.
+	if m.IsSpokeMode != nil && m.IsSpokeMode(ctx) {
+		_ = m.BufferForSpoke(ctx, sig)
 	}
 
 	// If GroupWait == 0, opportunistically kick the delivery worker outside the write tx.
@@ -471,14 +503,20 @@ func (m *Module) NotifyMetrics(ctx context.Context) MetricsSnapshot {
 	if m.Store != nil {
 		var stats dn.PipelineStats
 		var channels []dn.Channel
+		var lagMax, overflowNodes int64
 		_ = m.Store.Read(ctx, func(tx Repo) error {
 			var err error
 			stats, err = tx.PipelineStatus()
 			if err == nil {
 				channels, err = tx.ListChannels()
 			}
+			if err == nil {
+				lagMax, overflowNodes, err = tx.SpokeMetricsSummary()
+			}
 			return err
 		})
+		snap.SpokeLagMax = lagMax
+		snap.SpokeOverflowNodes = overflowNodes
 		for st, cnt := range stats.QueueByState {
 			snap.QueueByState[string(st)] = cnt
 		}

@@ -65,6 +65,15 @@ type telemetrySinkBundle struct {
 type nodeDirReader interface {
 	NodeDisplayName(ctx context.Context, nodeID string) string
 	LocalTelemetryTarget(ctx context.Context) (nodeID string, active bool, err error)
+	IsSpokeMode(ctx context.Context) bool
+}
+
+type notifyForwardSourceAdapter struct {
+	mod *notify.Module
+}
+
+func (a notifyForwardSourceAdapter) FlushToHub(ctx context.Context, peer node.SessionPeer) error {
+	return a.mod.FlushToHub(ctx, peer)
 }
 
 type restoreConfirmSlot struct {
@@ -401,20 +410,25 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 		{
 			contract: module.Contract{
 				Name:     "notify",
-				Provides: []string{"notifications.send"},
-				Requires: []string{"notification.repository", "sealer", "policy.members", "notify.senders", "policy.pdp", "clock", "ids"},
+				Provides: []string{"notifications.send", "notifications.forward", "notifications.forward.source"},
+				Requires: []string{"notification.repository", "sealer", "policy.members", "notify.senders", "policy.pdp", "node.directory.read", "clock", "ids"},
 			},
 			build: func(r *registry) any {
 				az := need[*authz.PDP](r, "policy.pdp")
+				dir := need[nodeDirReader](r, "node.directory.read")
 				m := &notify.Module{
-					Env:     env,
-					Store:   need[port.UnitOfWork[notify.Repo]](r, "notification.repository"),
-					Sealer:  need[port.Sealer](r, "sealer"),
-					Members: need[*policy.Module](r, "policy.members"),
-					Summary: az.Summary,
-					Senders: need[map[dnotify.ChannelKind]port.ChannelSender](r, "notify.senders"),
-					Log:     d.Log,
+					Env:         env,
+					Store:       need[port.UnitOfWork[notify.Repo]](r, "notification.repository"),
+					Sealer:      need[port.Sealer](r, "sealer"),
+					Members:     need[*policy.Module](r, "policy.members"),
+					Summary:     az.Summary,
+					Senders:     need[map[dnotify.ChannelKind]port.ChannelSender](r, "notify.senders"),
+					IsSpokeMode: dir.IsSpokeMode,
+					Log:         d.Log,
 				}
+				r.provide("notifications.send", m)
+				r.provide("notifications.forward", node.NotifyForwardReceiver(m))
+				r.provide("notifications.forward.source", node.NotifyForwardSource(notifyForwardSourceAdapter{mod: m}))
 				return m
 			},
 		},
@@ -808,7 +822,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				Name:     "node",
 				Owns:     []string{"node.directory", "node.tokens", "node.desired", "node.sync-jobs", "node.restore-jobs", "node.platform-keys"},
 				Provides: []string{"node.operations"},
-				Requires: []string{"control.store", "clock", "ids", "host.metrics.stream", "service.inventory.read", "node.telemetry.sink", "sso.ticket-keys", "policy.roles", "setting.values", "gateway.operations"},
+				Requires: []string{"control.store", "clock", "ids", "host.metrics.stream", "service.inventory.read", "node.telemetry.sink", "sso.ticket-keys", "policy.roles", "setting.values", "gateway.operations", "notifications.forward", "notifications.forward.source"},
 			},
 			build: func(r *registry) any {
 				st := need[port.Store](r, "control.store")
@@ -824,6 +838,8 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 					Inventory:              need[node.InventorySource](r, "service.inventory.read"),
 					Telemetry:              sink.ingest,
 					OnLocalTelemetryChange: sink.reconcile,
+					NotifyForward:          need[node.NotifyForwardReceiver](r, "notifications.forward"),
+					NotifyForwardSource:    need[node.NotifyForwardSource](r, "notifications.forward.source"),
 					Portable: &node.ControlPortable{
 						Clock:   need[clock.Clock](r, "clock"),
 						Policy:  View(st, func(tx port.Tx) port.PolicyRepo { return tx }),

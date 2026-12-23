@@ -2067,6 +2067,25 @@
     "ref": "NodeHeartbeatResult"
    }
   },
+  "node.session.notify.report": {
+   "mode": "internal",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeNotifyReportParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "NodeNotifyReportResult"
+   }
+  },
   "node.session.work.report": {
    "mode": "internal",
    "effect": "write",
@@ -14876,6 +14895,339 @@
     "optional": false
    }
   ],
+  "NodeNotifyEventItem": [
+   {
+    "name": "seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "topic",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "scope",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "severity",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "subject",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "title",
+    "type": {
+     "kind": "ref",
+     "ref": "Text"
+    },
+    "optional": false
+   },
+   {
+    "name": "body",
+    "type": {
+     "kind": "ref",
+     "ref": "Text"
+    },
+    "optional": true
+   },
+   {
+    "name": "labels",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "occurred_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "NodeNotifyRejected": [
+   {
+    "name": "seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "stream",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "NodeNotifyReportParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "spoke_epoch",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "hub_epoch",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "snapshot_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "snapshot_done",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "is_snapshot",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "states",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeNotifyStateItem"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "events",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeNotifyEventItem"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "NodeNotifyReportResult": [
+   {
+    "name": "hub_epoch",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "snapshot_required",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "acked_state_seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "acked_event_seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "rejected_seqs",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeNotifyRejected"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "retry_after_ms",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "NodeNotifyStateItem": [
+   {
+    "name": "seq",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "fingerprint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "topic",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "scope",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "severity",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "transient",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "repeat_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "flap_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "first_fired_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "last_fired_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "last_resolved_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "subject",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "title",
+    "type": {
+     "kind": "ref",
+     "ref": "Text"
+    },
+    "optional": false
+   },
+   {
+    "name": "body",
+    "type": {
+     "kind": "ref",
+     "ref": "Text"
+    },
+    "optional": true
+   },
+   {
+    "name": "labels",
+    "type": {
+     "kind": "map",
+     "elem": {
+      "kind": "string"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "occurred_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
   "NodeRenameParams": [
    {
     "name": "id",
@@ -17238,6 +17590,20 @@
    },
    {
     "name": "active_signals",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "spoke_lag_max",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "spoke_overflow_nodes",
     "type": {
      "kind": "integer"
     },
@@ -38611,6 +38977,70 @@
    "text": {
     "en": "Re-delivering secret {secret} version {version} to service {service} failed",
     "zh-CN": "向服务 {service} 重新投递密钥 {secret} 第 {version} 版失败"
+   }
+  },
+  {
+   "key": "notify.spoke.abuse.body",
+   "params": [
+    {
+     "name": "count",
+     "kind": "text"
+    },
+    {
+     "name": "node",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Node {node} submitted {count} rejected notification items with forbidden scope or reserved topics.",
+    "zh-CN": "节点 {node} 提交了 {count} 条携带禁止作用域或保留主题的告警，已被拒绝。"
+   }
+  },
+  {
+   "key": "notify.spoke.abuse.title",
+   "params": [
+    {
+     "name": "node",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Spoke {node} sent forbidden notification items",
+    "zh-CN": "Spoke 节点 {node} 发送了非法告警条目"
+   }
+  },
+  {
+   "key": "notify.spoke.overflow.body",
+   "params": [
+    {
+     "name": "dropped",
+     "kind": "text"
+    },
+    {
+     "name": "top",
+     "kind": "text"
+    },
+    {
+     "name": "topics",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Dropped {dropped} notifications (by topic: {topics}; top fingerprints: {top}).",
+    "zh-CN": "已丢弃 {dropped} 条告警（按主题：{topics}；高频指纹：{top}）。"
+   }
+  },
+  {
+   "key": "notify.spoke.overflow.title",
+   "params": [
+    {
+     "name": "dropped",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Spoke notification outbox overflowed ({dropped} dropped)",
+    "zh-CN": "Spoke 告警出站队列溢出（已丢弃 {dropped} 条）"
    }
   },
   {

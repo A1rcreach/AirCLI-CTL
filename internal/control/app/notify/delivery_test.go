@@ -62,6 +62,7 @@ func (fakeSealer) Open(b port.Binding, ct []byte) ([]byte, error) {
 }
 
 type memStore struct {
+	port.NotificationRepo
 	mu         sync.Mutex
 	nextNotif  int64
 	notifs     map[int64]dn.Notification
@@ -516,3 +517,5 @@ func TestTransientFiringResolvedAbsorbedBeforeSend(t *testing.T) {
 		t.Fatalf("transient resolved signal should have been absorbed with 0 sends, got %d", snd.calls)
 	}
 }
+
+func (s *memStore) SpokeMetricsSummary() (int64, int64, error) { return 0, 0, nil }

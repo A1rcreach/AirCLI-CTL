@@ -33,7 +33,7 @@ var opNames = map[api.Op]bool{api.OpNotifyReadAll: true,
 	api.OpServiceRedeliver:     true,
 	api.OpServiceDiscoverySync: true,
 	// the node session protocol: an enrolled node reports to its hub
-	api.OpNodeHeartbeat: true, api.OpNodeInventoryReport: true, api.OpNodeDesiredGet: true, api.OpNodeDesiredAck: true, api.OpNodeWorkReport: true, api.OpNodeDescribe: true,
+	api.OpNodeHeartbeat: true, api.OpNodeInventoryReport: true, api.OpNodeDesiredGet: true, api.OpNodeDesiredAck: true, api.OpNodeWorkReport: true, api.OpNodeDescribe: true, api.OpNodeNotifyReport: true,
 	// the control service asks for the promotion after resealing at its start
 	api.OpSystemControlRekeyPromote: true}
 

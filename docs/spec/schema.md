@@ -320,7 +320,10 @@ CREATE TABLE notify_signals(
   received_at INTEGER NOT NULL,
   resolved_at INTEGER NOT NULL DEFAULT 0,
   repeat_count INTEGER NOT NULL DEFAULT 1,
-  flap_count INTEGER NOT NULL DEFAULT 0);
+  flap_count INTEGER NOT NULL DEFAULT 0,
+  spoke_epoch TEXT NOT NULL DEFAULT '',
+  first_fired_at INTEGER NOT NULL DEFAULT 0,
+  last_resolved_at INTEGER NOT NULL DEFAULT 0);
 CREATE UNIQUE INDEX notify_signals_fp ON notify_signals(fingerprint) WHERE fingerprint <> '';
 CREATE INDEX notify_signals_active ON notify_signals(state, node_id);
 CREATE TABLE notify_groups(
@@ -356,6 +359,55 @@ CREATE TABLE notify_delivery_attempts(
   latency_ms INTEGER NOT NULL DEFAULT 0,
   at INTEGER NOT NULL);
 CREATE INDEX notify_delivery_attempts_del ON notify_delivery_attempts(delivery_id, attempt);
+CREATE TABLE notify_forward_active(
+  fingerprint TEXT PRIMARY KEY,
+  state TEXT NOT NULL CHECK(state IN ('firing','resolved')),
+  acked_state TEXT NOT NULL DEFAULT 'none' CHECK(acked_state IN ('none','firing','resolved')),
+  state_seq INTEGER NOT NULL DEFAULT 0,
+  severity TEXT NOT NULL CHECK(severity IN ('info','warning','error','critical')),
+  topic TEXT NOT NULL,
+  scope TEXT NOT NULL DEFAULT '',
+  repeat_count INTEGER NOT NULL DEFAULT 1,
+  flap_count INTEGER NOT NULL DEFAULT 0,
+  first_fired_at INTEGER NOT NULL DEFAULT 0,
+  last_fired_at INTEGER NOT NULL DEFAULT 0,
+  last_resolved_at INTEGER NOT NULL DEFAULT 0,
+  payload_json TEXT NOT NULL,
+  updated_at INTEGER NOT NULL,
+  resolved_at INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX notify_forward_active_seq ON notify_forward_active(state_seq);
+CREATE INDEX notify_forward_active_state ON notify_forward_active(state, fingerprint);
+CREATE TABLE notify_forward_events(
+  event_seq INTEGER PRIMARY KEY,
+  severity TEXT NOT NULL CHECK(severity IN ('info','warning','error','critical')),
+  topic TEXT NOT NULL,
+  scope TEXT NOT NULL DEFAULT '',
+  payload_json TEXT NOT NULL,
+  created_at INTEGER NOT NULL);
+CREATE TABLE notify_forward_meta(
+  id INTEGER PRIMARY KEY CHECK(id=1),
+  spoke_epoch TEXT NOT NULL,
+  hub_epoch TEXT NOT NULL DEFAULT '',
+  acked_state_seq INTEGER NOT NULL DEFAULT 0,
+  acked_event_seq INTEGER NOT NULL DEFAULT 0,
+  next_state_seq         INTEGER NOT NULL DEFAULT 0,
+  next_event_seq         INTEGER NOT NULL DEFAULT 0,
+  overflow_dropped INTEGER NOT NULL DEFAULT 0,
+  overflow_by_topic_json TEXT NOT NULL DEFAULT '{}',
+  overflow_top_fp_json TEXT NOT NULL DEFAULT '{}',
+  overflow_last_at INTEGER NOT NULL DEFAULT 0,
+  overflow_active INTEGER NOT NULL DEFAULT 0,
+  overflow_seq INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE notify_node_cursors(
+  node_id TEXT PRIMARY KEY,
+  spoke_epoch TEXT NOT NULL DEFAULT '',
+  last_state_seq INTEGER NOT NULL DEFAULT 0,
+  last_event_seq INTEGER NOT NULL DEFAULT 0,
+  last_snapshot_id TEXT NOT NULL DEFAULT '',
+  snapshot_in_progress INTEGER NOT NULL DEFAULT 0,
+  overflow_active INTEGER NOT NULL DEFAULT 0,
+  lag_estimate INTEGER NOT NULL DEFAULT 0,
+  updated_at INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_by TEXT NOT NULL, updated_at INTEGER NOT NULL);
 CREATE TABLE account_settings(account TEXT NOT NULL REFERENCES identity_accounts(account) ON DELETE CASCADE,
   key TEXT NOT NULL, value TEXT NOT NULL, updated_at INTEGER NOT NULL, PRIMARY KEY(account, key));

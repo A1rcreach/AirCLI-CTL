@@ -620,6 +620,13 @@ func (p *inprocTestPeer) InventoryReport(ctx context.Context, params api.NodeInv
 	return err
 }
 
+func (p *inprocTestPeer) NotifyReport(ctx context.Context, params api.NodeNotifyReportParams) (api.NodeNotifyReportResult, error) {
+	out, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeNotifyReport, &params)
+	if err != nil {
+		return api.NodeNotifyReportResult{}, err
+	}
+	return out.(api.NodeNotifyReportResult), nil
+}
 func (p *inprocTestPeer) Close() error { return nil }
 
 func driveNode(t *testing.T, hub, local *nodemod.Module, nodeID string) error {

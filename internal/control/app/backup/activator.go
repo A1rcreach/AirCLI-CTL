@@ -39,7 +39,7 @@ func (m *Module) Start(ctx context.Context) error {
 	if st.HasOrphans {
 		now := m.Clock.Now().Unix()
 		if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
-			_, err := r.RecoverOrphanBackupRuns(now)
+			_, err := r.RecoverAllInflightBackupRuns(now)
 			return err
 		}); err != nil {
 			return err
@@ -47,6 +47,7 @@ func (m *Module) Start(ctx context.Context) error {
 	}
 
 	m.mu.Lock()
+	m.stopped = false
 	m.baseCtx, m.baseCancel = context.WithCancel(ctx)
 	m.enabledCount = st.EnabledCount
 	if st.EnabledCount > 0 {
@@ -59,6 +60,7 @@ func (m *Module) Start(ctx context.Context) error {
 // Stop cancels any active scheduler goroutine and waits for it to exit.
 func (m *Module) Stop() {
 	m.mu.Lock()
+	m.stopped = true
 	cancel := m.baseCancel
 	done := m.loopDone
 	m.mu.Unlock()
@@ -107,6 +109,9 @@ func (m *Module) reconcileActivation(ctx context.Context) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.enabledCount = st.EnabledCount
+	if m.stopped {
+		return
+	}
 	switch {
 	case m.enabledCount > 0:
 		if !m.loopRunning {
@@ -128,8 +133,17 @@ func (m *Module) reconcileActivation(ctx context.Context) {
 	}
 }
 
+func (m *Module) finishLoopLocked(done chan struct{}) {
+	if m.loopDone == done {
+		m.loopRunning = false
+		if m.enabledCount == 0 && m.inflight == 0 {
+			m.lcState = stateDormant
+		}
+	}
+}
+
 func (m *Module) startLoopLocked() {
-	if m.loopRunning {
+	if m.loopRunning || m.stopped {
 		return
 	}
 	m.lcState = stateActive
@@ -141,14 +155,11 @@ func (m *Module) startLoopLocked() {
 	go func() {
 		defer func() {
 			m.mu.Lock()
-			m.loopRunning = false
-			if m.enabledCount == 0 && m.inflight == 0 {
-				m.lcState = stateDormant
-			}
+			m.finishLoopLocked(done)
 			m.mu.Unlock()
 			close(done)
 		}()
-		m.schedulerLoop(loopCtx)
+		m.schedulerLoop(loopCtx, done)
 	}()
 }
 
@@ -162,8 +173,12 @@ func (m *Module) signalWakeLocked() {
 	}
 }
 
-func (m *Module) trackInflightStart(runID string, cancel context.CancelFunc) {
+func (m *Module) trackInflightStart(runID string, cancel context.CancelFunc) bool {
 	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.stopped {
+		return false
+	}
 	m.inflight++
 	if m.lcState == stateDormant {
 		m.lcState = stateActive
@@ -172,8 +187,8 @@ func (m *Module) trackInflightStart(runID string, cancel context.CancelFunc) {
 		m.runCancels = map[string]context.CancelFunc{}
 	}
 	m.runCancels[runID] = cancel
-	m.mu.Unlock()
 	m.inflightWG.Add(1)
+	return true
 }
 
 func (m *Module) trackInflightEnd(runID string) {
@@ -188,24 +203,29 @@ func (m *Module) trackInflightEnd(runID string) {
 	m.inflightWG.Done()
 }
 
-func (m *Module) schedulerLoop(ctx context.Context) {
+func (m *Module) schedulerLoop(ctx context.Context, done chan struct{}) {
 	for {
 		m.mu.Lock()
-		draining := m.lcState == stateDraining && m.enabledCount == 0 && m.inflight == 0
-		wakeCh := m.wakeCh
-		m.mu.Unlock()
-		if draining {
+		if m.stopped || (m.lcState == stateDraining && m.enabledCount == 0 && m.inflight == 0) {
+			m.finishLoopLocked(done)
+			m.mu.Unlock()
 			return
 		}
+		wakeCh := m.wakeCh
+		m.mu.Unlock()
 
 		nextWake, err := m.tickScheduled(ctx)
 		if err != nil && ctx.Err() != nil {
+			m.mu.Lock()
+			m.finishLoopLocked(done)
+			m.mu.Unlock()
 			return
 		}
 
-		// Re-check draining after tick.
+		// Re-check draining after tick under the same lock that clears loopRunning.
 		m.mu.Lock()
-		if m.enabledCount == 0 && m.inflight == 0 {
+		if m.stopped || (m.enabledCount == 0 && m.inflight == 0) {
+			m.finishLoopLocked(done)
 			m.mu.Unlock()
 			return
 		}
@@ -225,6 +245,9 @@ func (m *Module) schedulerLoop(ctx context.Context) {
 		select {
 		case <-ctx.Done():
 			timer.Stop()
+			m.mu.Lock()
+			m.finishLoopLocked(done)
+			m.mu.Unlock()
 			return
 		case <-wakeCh:
 			timer.Stop()
@@ -234,6 +257,12 @@ func (m *Module) schedulerLoop(ctx context.Context) {
 }
 
 func (m *Module) tickScheduled(ctx context.Context) (time.Time, error) {
+	// Periodically reap expired leases (leased_until <= now) so stuck runs never wedge a policy.
+	_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
+		_, err := r.RecoverOrphanBackupRuns(m.Clock.Now().Unix())
+		return err
+	})
+
 	var policies []dbackup.Policy
 	targets := map[string]dbackup.Target{}
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {

@@ -8,8 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
@@ -71,7 +73,15 @@ func (m *Module) startPolicyRunAsync(ctx context.Context, p dbackup.Policy, tg d
 	m.mu.Unlock()
 
 	runCtx, cancel := context.WithCancel(parent)
-	m.trackInflightStart(runID, cancel)
+	if !m.trackInflightStart(runID, cancel) {
+		cancel()
+		fin := m.Clock.Now().Unix()
+		_ = m.Store.Write(context.WithoutCancel(ctx), func(r port.BackupRepo) error {
+			_, _ = r.UpdateBackupRunState(runID, leaseToken, dbackup.RunCancelled, nil, &fin, 0, "stopping", "backup module is stopping")
+			return r.ReleaseBackupLease(p.ID, leaseToken)
+		})
+		return dbackup.Run{}, fault.New(fault.Conflict, "backup module is stopping")
+	}
 	go func() {
 		defer m.trackInflightEnd(runID)
 		defer cancel()
@@ -99,6 +109,9 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 
 	// Lease renewal ticker while this run is in flight.
 	renewDone := make(chan struct{})
+	var closeRenewOnce sync.Once
+	stopRenew := func() { closeRenewOnce.Do(func() { close(renewDone) }) }
+	defer stopRenew()
 	go func() {
 		t := time.NewTicker(leaseRenewEvery)
 		defer t.Stop()
@@ -119,7 +132,7 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 	}()
 
 	failRun := func(code string, err error) {
-		close(renewDone)
+		stopRenew()
 		runRollbacks()
 		fin := m.Clock.Now().Unix()
 		st := dbackup.RunFailed
@@ -269,13 +282,13 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		failRun(classifyBlobErrorCode(putErr), putErr)
 		return
 	}
+	// Immediately register rollback for uploaded .acbk so any subsequent failure cleans up remote orphans.
+	rollbacks = append(rollbacks, func() { _ = store.Delete(context.WithoutCancel(ctx), objectKey) })
 	if tarErr != nil {
-		_ = store.Delete(context.WithoutCancel(ctx), objectKey)
 		failRun("tar_failed", tarErr)
 		return
 	}
 	if encOut.err != nil {
-		_ = store.Delete(context.WithoutCancel(ctx), objectKey)
 		failRun("encode_failed", encOut.err)
 		return
 	}
@@ -312,6 +325,7 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		failRun(classifyBlobErrorCode(err), err)
 		return
 	}
+	rollbacks = append(rollbacks, func() { _ = store.Delete(context.WithoutCancel(ctx), manifestKey) })
 
 	finUnix := m.Clock.Now().Unix()
 	recFP := recKey.Fingerprint
@@ -332,7 +346,7 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		CreatedAt:          createdAt,
 	}
 
-	close(renewDone)
+	stopRenew()
 	_ = os.Remove(snapPath)
 
 	if err := m.Store.Write(context.WithoutCancel(ctx), func(r port.BackupRepo) error {
@@ -353,8 +367,11 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		}
 		return r.ReleaseBackupLease(p.ID, run.LeaseToken)
 	}); err != nil {
+		failRun("commit_failed", err)
 		return
 	}
+	// DB commit succeeded; discard remote object rollbacks.
+	rollbacks = nil
 
 	// 7. Retain: evaluate retention and execute atomic deletion order.
 	m.applyRetention(ctx, p, tg, store, prefix, dbInfo.InstallationID)
@@ -382,7 +399,31 @@ func (m *Module) applyRetention(ctx context.Context, p dbackup.Policy, tg dbacku
 		return
 	}
 	for _, s := range dec.Delete {
-		_ = m.deleteSnapshotAtomic(ctx, store, s, prefix, installationID, "retention")
+		err := m.deleteSnapshotAtomic(ctx, store, s, prefix, installationID, "retention")
+		if err == nil {
+			continue
+		}
+		if errors.Is(err, port.ErrBlobLocked) {
+			slog.Warn("backup retention blocked by object lock",
+				"event", "retention_blocked",
+				"policy_id", p.ID,
+				"policy_name", p.Name,
+				"target_id", tg.ID,
+				"snapshot_id", s.ID,
+				"object_key", s.ObjectKey,
+				"error", err,
+			)
+			continue
+		}
+		slog.Warn("backup retention delete failed",
+			"event", "retention_delete_failed",
+			"policy_id", p.ID,
+			"policy_name", p.Name,
+			"target_id", tg.ID,
+			"snapshot_id", s.ID,
+			"object_key", s.ObjectKey,
+			"error", err,
+		)
 	}
 }
 

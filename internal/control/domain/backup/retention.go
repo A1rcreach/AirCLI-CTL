@@ -123,27 +123,9 @@ func Evaluate[T Item](items []T, now time.Time, p RetentionPolicy, loc *time.Loc
 		return fmt.Sprintf("%04d", t.Year())
 	})
 
-	// 3. MaxAgeDays: items younger than MaxAgeDays are not pruned by age,
-	// unless already outside KeepLast/GFS (Wait: spec says MaxAgeDays > 0 means
-	// items older than MaxAgeDays and not kept by rules 1-2 enter deletion;
-	// items within MaxAgeDays are kept only if rule 1-2 kept them OR if no GFS
-	// rule is configured? No — spec rule 3: "MaxAgeDays > 0 时，超过年龄且未被上述规则保留的快照进入候选删除".
-	// When MaxAgeDays > 0, items NOT older than MaxAgeDays are also kept if
-	// no GFS/KeepLast cap wants to delete them? Let's be precise:
-	// standard GFS keeps items matching KeepLast or GFS buckets; MaxAgeDays
-	// additionally prunes items older than MaxAgeDays? Wait: if KeepLast=1 and
-	// MaxAgeDays=0, everything beyond KeepLast+GFS is deleted. If MaxAgeDays>0,
-	// anything beyond KeepLast+GFS AND older than MaxAgeDays is deleted, OR
-	// anything older than MaxAgeDays not in KeepLast/GFS is deleted. Either way
-	// keeping items strictly matching rules 1-2 + protections satisfies all invariants,
-	// and when MaxAgeDays > 0 we additionally keep items whose age <= MaxAgeDays
-	// ONLY when no GFS bucket was requested? No: let's keep the exact clean rule:
-	// Rules 1 & 2 mark kept; if MaxAgeDays > 0, any item with age > MaxAgeDays
-	// that was NOT marked by 1-2 is deleted (which is already !kept[i]).
-	// Wait: what if someone sets KeepLast=1, Hourly=0..Yearly=0, MaxAgeDays=30?
-	// They expect snapshots within 30 days to be KEPT and older than 30 days deleted!
-	// Let's handle that cleanly: if MaxAgeDays > 0, items with now.Sub(created) <= MaxAgeDays*24h
-	// are kept, and items older than MaxAgeDays are kept only if matched by KeepLast/GFS!
+	// 3. MaxAgeDays (spec 12.1 rule 3): when MaxAgeDays > 0, only snapshots
+	// strictly older than MaxAgeDays and not already retained by KeepLast/GFS
+	// enter candidate deletion; snapshots within MaxAgeDays are retained.
 	if p.MaxAgeDays > 0 {
 		cutoff := now.Add(-time.Duration(p.MaxAgeDays) * 24 * time.Hour)
 		for i, it := range sorted {

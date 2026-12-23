@@ -280,23 +280,19 @@ func DecodeHubStream(r io.Reader, w io.Writer, recoverySeed []byte) (HubDecodeRe
 // ciphertext SHA-256 and byte count without needing any decryption key.
 func (c *Codec) VerifyCiphertextStream(r io.Reader) (port.ACBKHeader, string, string, int64, error) {
 	ch := sha256.New()
-	var total int64
-	tr := io.TeeReader(r, &countingHashWriter{w: io.Discard, h: ch, n: 0})
-	// Track exact bytes via a small wrapper.
 	cr := &countReader{r: r, h: ch}
-	_ = tr
 
 	hdr, headerDigest, err := readAndValidateHeader(cr)
 	if err != nil {
 		return port.ACBKHeader{}, "", "", 0, err
 	}
+	headerEnd := cr.n
 	if _, err := io.Copy(io.Discard, cr); err != nil {
 		return port.ACBKHeader{}, "", "", 0, err
 	}
-	total = cr.n
-	// Must have at least one AEAD tag (16 bytes) after the header.
-	minCipher := int64(9) + int64(aeadstream.TagSize)
-	if total < minCipher {
+	total := cr.n
+	// Must have at least one AEAD tag (16 bytes) of ciphertext after prefix + header.
+	if total-headerEnd < int64(aeadstream.TagSize) {
 		return port.ACBKHeader{}, "", "", 0, errors.New("acbk: truncated ciphertext stream")
 	}
 	return hdr, hex.EncodeToString(headerDigest), hex.EncodeToString(ch.Sum(nil)), total, nil
@@ -484,7 +480,10 @@ func openRecoveryEnvelope(env port.ACBKEnvelope, recoverySeed, aad []byte) (dek,
 		return nil, nil, "", fmt.Errorf("acbk: invalid recovery seed: %w", err)
 	}
 	recPub := priv.PublicKey().Bytes()
-	if env.RecipientFP != "" && env.RecipientFP != Fingerprint(recPub) {
+	if env.RecipientFP == "" {
+		return nil, nil, "", errors.New("acbk: envelope missing recipient_fp")
+	}
+	if env.RecipientFP != Fingerprint(recPub) {
 		return nil, nil, "", fmt.Errorf("acbk: recovery key fingerprint %s does not match envelope recipient %s", Fingerprint(recPub), env.RecipientFP)
 	}
 	ephPubBytes, err := base64.StdEncoding.DecodeString(env.EphPub)
@@ -540,6 +539,11 @@ func openRecoveryEnvelope(env port.ACBKEnvelope, recoverySeed, aad []byte) (dek,
 		clear(dek)
 		return nil, nil, "", errors.New("acbk: invalid ctl_master in envelope")
 	}
+	if ep.MasterKeyID == "" {
+		clear(dek)
+		clear(masterRaw)
+		return nil, nil, "", errors.New("acbk: envelope missing master_key_id")
+	}
 	return dek, masterRaw, ep.MasterKeyID, nil
 }
 
@@ -569,7 +573,7 @@ func UnmarshalManifest(raw []byte) (port.ACBKManifest, error) {
 	if err := jsonstrict.Decode(raw, &m); err != nil {
 		return port.ACBKManifest{}, fmt.Errorf("acbk: manifest: %w", err)
 	}
-	if m.SnapshotID == "" || m.PolicyID == "" || m.ObjectKey == "" || m.HeaderSHA256 == "" || m.PayloadSHA256 == "" || m.CiphertextSHA256 == "" || m.CiphertextBytes <= 0 {
+	if m.SnapshotID == "" || m.PolicyID == "" || m.ObjectKey == "" || m.HeaderSHA256 == "" || m.PayloadSHA256 == "" || m.CiphertextSHA256 == "" || m.CiphertextBytes <= 0 || m.PrevManifestSHA256 == "" {
 		return port.ACBKManifest{}, errors.New("acbk: manifest missing required fields")
 	}
 	return m, nil

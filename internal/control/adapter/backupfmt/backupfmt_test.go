@@ -171,3 +171,78 @@ func TestACBKHubStreamRoundtripAndTamper(t *testing.T) {
 		}
 	}
 }
+
+func TestVerifyCiphertextStreamRejectsHeaderOnlyTruncation(t *testing.T) {
+	idGen := ids.Random{}
+	rec := &RecoveryCodec{IDs: idGen}
+	_, pub, fp, err := rec.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	codec := &Codec{IDs: idGen}
+	var full bytes.Buffer
+	_, err = codec.EncodeHubStream(&full, bytes.NewReader([]byte("hello backup")), port.HubEncodeParams{
+		SnapshotID:     "snap-trunc",
+		PolicyID:       "pol-1",
+		CreatedAt:      1700000000,
+		InstallationID: "inst-1",
+		SchemaIdentity: "schema-1",
+		AuditAnchor:    port.AuditAnchor{Seq: 1, Hash: "abc"},
+		RecoveryPub:    pub,
+		RecoveryFP:     fp,
+		MasterKeyRaw:   bytes.Repeat([]byte{0x42}, 32),
+		MasterKeyID:    "mk-1",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := full.Bytes()
+	// Prefix is 5 bytes magic+ver + 4 bytes header len.
+	hdrLen := int(binary.BigEndian.Uint32(raw[5:9]))
+	headerOnly := raw[:9+hdrLen]
+	if _, _, _, _, err := codec.VerifyCiphertextStream(bytes.NewReader(headerOnly)); err == nil {
+		t.Fatal("expected VerifyCiphertextStream to reject 0-byte ciphertext after valid header")
+	}
+	shortCipher := raw[:9+hdrLen+15]
+	if _, _, _, _, err := codec.VerifyCiphertextStream(bytes.NewReader(shortCipher)); err == nil {
+		t.Fatal("expected VerifyCiphertextStream to reject <16-byte ciphertext after valid header")
+	}
+}
+
+func TestOpenRecoveryEnvelopeAndManifestRequiredFields(t *testing.T) {
+	idGen := ids.Random{}
+	rec := &RecoveryCodec{IDs: idGen}
+	seed, pub, _, err := rec.Generate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Missing RecipientFP must be rejected.
+	if _, _, _, err := openRecoveryEnvelope(port.ACBKEnvelope{Kind: "recovery_x25519"}, seed, []byte("aad")); err == nil || !strings.Contains(err.Error(), "recipient_fp") {
+		t.Fatalf("expected missing recipient_fp error, got %v", err)
+	}
+	// Missing MasterKeyID inside encrypted envelope must be rejected.
+	codec := &Codec{IDs: idGen}
+	env, err := codec.sealRecoveryEnvelope(pub, Fingerprint(pub), bytes.Repeat([]byte{0x11}, 32), bytes.Repeat([]byte{0x22}, 32), "", []byte("aad"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := openRecoveryEnvelope(env, seed, []byte("aad")); err == nil || !strings.Contains(err.Error(), "master_key_id") {
+		t.Fatalf("expected missing master_key_id error, got %v", err)
+	}
+	// Missing PrevManifestSHA256 in manifest must be rejected.
+	raw, _, err := MarshalManifest(port.ACBKManifest{
+		SnapshotID:       "s1",
+		PolicyID:         "p1",
+		ObjectKey:        "k1",
+		HeaderSHA256:     "h1",
+		PayloadSHA256:    "p1",
+		CiphertextSHA256: "c1",
+		CiphertextBytes:  100,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := UnmarshalManifest(raw); err == nil {
+		t.Fatal("expected UnmarshalManifest to reject empty prev_manifest_sha256")
+	}
+}

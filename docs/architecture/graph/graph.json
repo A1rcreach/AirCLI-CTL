@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 28,
-      "loc": 10996
+      "loc": 10978
     },
     {
       "level": 2,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 3458
+      "loc": 3459
     },
     {
       "level": 3,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 59,
-      "loc": 30560
+      "loc": 30769
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 46844
+      "loc": 46994
     },
     {
       "level": 5,
@@ -116,7 +116,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 2909
+      "loc": 3075
     }
   ],
   "nodes": [
@@ -128,8 +128,8 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 2764,
-      "testLoc": 1502,
+      "loc": 2930,
+      "testLoc": 1657,
       "files": [
         {
           "name": "admin.go",
@@ -141,7 +141,7 @@
         },
         {
           "name": "backup_offline.go",
-          "loc": 701
+          "loc": 867
         },
         {
           "name": "bootstrap.go",
@@ -1330,12 +1330,12 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package backupfmt implements the self-contained ACBK encrypted backup container, manifest/tombstone serialization, and offline X25519 Recovery Key carriers (Bech32, 24-word BIP-39 mnemonic, and Argon2id passphrase wrap).",
-      "loc": 1302,
-      "testLoc": 173,
+      "loc": 1306,
+      "testLoc": 248,
       "files": [
         {
           "name": "acbk.go",
-          "loc": 590
+          "loc": 594
         },
         {
           "name": "bech32.go",
@@ -1413,12 +1413,12 @@
       "group": "control",
       "module": "control/adapter/blobstore",
       "doc": "Package s3 implements port.BlobStore over S3-compatible object storage (AWS S3, Cloudflare R2, MinIO) using internal/primitive/sigv4 and netguard.",
-      "loc": 590,
-      "testLoc": 187,
+      "loc": 600,
+      "testLoc": 276,
       "files": [
         {
           "name": "s3.go",
-          "loc": 590
+          "loc": 600
         }
       ],
       "imports": 6,
@@ -1435,12 +1435,12 @@
       "group": "control",
       "module": "control/adapter/blobstore",
       "doc": "Package sftp implements port.BlobStore over SSH/SFTP using golang.org/x/crypto/ssh with mandatory Host Key Pinning, netguard dialing, atomic staged writes, and negotiated fsync@openssh.com durability.",
-      "loc": 843,
-      "testLoc": 301,
+      "loc": 991,
+      "testLoc": 446,
       "files": [
         {
           "name": "sftp.go",
-          "loc": 843
+          "loc": 991
         }
       ],
       "external": [
@@ -1600,8 +1600,8 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 6794,
-      "testLoc": 1225,
+      "loc": 6841,
+      "testLoc": 1346,
       "files": [
         {
           "name": "account.go",
@@ -1613,7 +1613,7 @@
         },
         {
           "name": "backup.go",
-          "loc": 747
+          "loc": 794
         },
         {
           "name": "cert.go",
@@ -1884,20 +1884,20 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package backup implements the declarative backup scheduler, Hub self-backup pipeline, target/policy/snapshot/recovery-key management, and ciphertext integrity verification.",
-      "loc": 2287,
-      "testLoc": 0,
+      "loc": 2437,
+      "testLoc": 720,
       "files": [
         {
           "name": "activator.go",
-          "loc": 357
+          "loc": 386
         },
         {
           "name": "hub_backup.go",
-          "loc": 511
+          "loc": 552
         },
         {
           "name": "module.go",
-          "loc": 1309
+          "loc": 1389
         },
         {
           "name": "verify.go",
@@ -2939,12 +2939,12 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package backup holds the pure domain model, validation rules, run/verify state transitions, and retention evaluation for AirCreach declarative backups.",
-      "loc": 945,
-      "testLoc": 168,
+      "loc": 927,
+      "testLoc": 196,
       "files": [
         {
           "name": "retention.go",
-          "loc": 191
+          "loc": 173
         },
         {
           "name": "state.go",
@@ -3461,7 +3461,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 1746,
+      "loc": 1747,
       "testLoc": 40,
       "files": [
         {
@@ -3474,7 +3474,7 @@
         },
         {
           "name": "backup.go",
-          "loc": 248
+          "loc": 249
         },
         {
           "name": "cert.go",
@@ -9543,8 +9543,8 @@
   ],
   "stats": {
     "packages": 189,
-    "loc": 126268,
-    "testLoc": 32704,
+    "loc": 126776,
+    "testLoc": 34037,
     "edges": 869,
     "violations": 0,
     "unassigned": 0

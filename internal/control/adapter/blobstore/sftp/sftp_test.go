@@ -96,6 +96,10 @@ func serveSSHConn(conn net.Conn, cfg *ssh.ServerConfig, root string) {
 
 func serveSFTP(rw io.ReadWriter, root string) {
 	files := map[string]*os.File{}
+	dirs := map[string]struct {
+		path string
+		done bool
+	}{}
 	var nextH int
 	send := func(typ byte, body []byte) {
 		var hdr [5]byte
@@ -202,12 +206,65 @@ func serveSFTP(rw io.ReadWriter, root string) {
 			out := binary.BigEndian.AppendUint32(nil, id)
 			out = appendStr(out, string(buf[:rn]))
 			send(fxpData, out)
+		case fxpOpenDir:
+			p, _, _ := readStr(rest)
+			if st, err := os.Stat(p); err != nil || !st.IsDir() {
+				sendStatus(id, fxNoSuchFile, "not a dir")
+				continue
+			}
+			nextH++
+			hk := fmt.Sprintf("d%d", nextH)
+			dirs[hk] = struct {
+				path string
+				done bool
+			}{path: p}
+			out := binary.BigEndian.AppendUint32(nil, id)
+			out = appendStr(out, hk)
+			send(fxpHandle, out)
+		case fxpReadDir:
+			hk, _, _ := readStr(rest)
+			d, ok := dirs[hk]
+			if !ok || d.done {
+				sendStatus(id, fxEOF, "eof")
+				continue
+			}
+			d.done = true
+			dirs[hk] = d
+			entries, err := os.ReadDir(d.path)
+			if err != nil {
+				sendStatus(id, fxFailure, err.Error())
+				continue
+			}
+			out := binary.BigEndian.AppendUint32(nil, id)
+			out = binary.BigEndian.AppendUint32(out, uint32(len(entries)))
+			for _, ent := range entries {
+				info, _ := ent.Info()
+				out = appendStr(out, ent.Name())
+				out = appendStr(out, ent.Name())
+				out = binary.BigEndian.AppendUint32(out, attrSize|attrPerms|attrModTim)
+				var sz uint64
+				var mt uint32
+				mode := uint32(0o100600)
+				if info != nil {
+					sz = uint64(info.Size())
+					mt = uint32(info.ModTime().Unix())
+					if info.IsDir() {
+						mode = 0o040700
+					}
+				}
+				out = binary.BigEndian.AppendUint64(out, sz)
+				out = binary.BigEndian.AppendUint32(out, mode)
+				out = binary.BigEndian.AppendUint32(out, mt)
+				out = binary.BigEndian.AppendUint32(out, mt)
+			}
+			send(fxpName, out)
 		case fxpClose:
 			hk, _, _ := readStr(rest)
 			if f, ok := files[hk]; ok {
 				_ = f.Close()
 				delete(files, hk)
 			}
+			delete(dirs, hk)
 			sendStatus(id, fxOK, "ok")
 		case fxpExtended:
 			ext, n, _ := readStr(rest)
@@ -297,5 +354,93 @@ func TestSFTPHostKeyPinningAndAtomicPut(t *testing.T) {
 	}
 	if err := st.Delete(ctx, "pol/snap1.acbk"); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestParseAttrsUIDGIDBoundsAndExtended(t *testing.T) {
+	// Truncated uidgid must return error instead of advancing past buffer.
+	shortUID := make([]byte, 8) // 4 flags + only 4 bytes instead of 8
+	binary.BigEndian.PutUint32(shortUID[:4], attrUIDGID)
+	if _, _, err := parseAttrs(shortUID); err == nil {
+		t.Fatal("expected error for truncated uidgid")
+	}
+
+	// Valid size + uidgid + extended attributes must advance offset accurately.
+	var b []byte
+	b = binary.BigEndian.AppendUint32(b, attrSize|attrUIDGID|attrExtended)
+	b = binary.BigEndian.AppendUint64(b, 12345)
+	b = binary.BigEndian.AppendUint32(b, 1000)
+	b = binary.BigEndian.AppendUint32(b, 1000)
+	b = binary.BigEndian.AppendUint32(b, 1) // 1 extended pair
+	b = appendStr(b, "ext-key")
+	b = appendStr(b, "ext-val")
+	a, n, err := parseAttrs(b)
+	if err != nil {
+		t.Fatalf("parseAttrs failed: %v", err)
+	}
+	if a.size != 12345 || n != len(b) {
+		t.Fatalf("got size=%d n=%d want size=12345 n=%d", a.size, n, len(b))
+	}
+}
+
+func TestClassifyRenameStatus(t *testing.T) {
+	if err := classifyRenameStatus(fxPermissionDenied, "permission denied"); !errors.Is(err, port.ErrBlobPermanent) {
+		t.Fatalf("permission denied: got %v want ErrBlobPermanent", err)
+	}
+	if err := classifyRenameStatus(fxNoSpaceOnFilesystem, "no space"); !errors.Is(err, port.ErrBlobTransient) {
+		t.Fatalf("no space: got %v want ErrBlobTransient", err)
+	}
+	if err := classifyRenameStatus(fxFailure, "No space left on device"); !errors.Is(err, port.ErrBlobTransient) {
+		t.Fatalf("failure no space: got %v want ErrBlobTransient", err)
+	}
+	if err := classifyRenameStatus(fxFileAlreadyExists, "exists"); !errors.Is(err, port.ErrBlobPrecondition) {
+		t.Fatalf("already exists: got %v want ErrBlobPrecondition", err)
+	}
+	if err := classifyRenameStatus(fxFailure, "Failure"); !errors.Is(err, port.ErrBlobPrecondition) {
+		t.Fatalf("generic failure: got %v want ErrBlobPrecondition", err)
+	}
+}
+
+func TestListIncompleteUploadsFindsPartFiles(t *testing.T) {
+	root := t.TempDir()
+	host, portNum, hostFP, closeFn := startTestSFTPServer(t, root)
+	defer closeFn()
+
+	sub := filepath.Join(root, "hub", "pol-1")
+	if err := os.MkdirAll(sub, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	orphan := filepath.Join(sub, partPrefix+"deadbeef")
+	if err := os.WriteFile(orphan, []byte("partial"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	normal := filepath.Join(sub, "snap-1.acbk")
+	if err := os.WriteFile(normal, []byte("done"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	tg := dbackup.Target{
+		Kind:              dbackup.TargetSFTP,
+		ConfigJSON:        fmt.Sprintf(`{"host":%q,"port":%d,"username":"backup","path":%q,"prefix":"","host_key_pins":[%q],"auth":"password"}`, host, portNum, root, hostFP),
+		NetworkScope:      dbackup.NetworkPrivateAllowed,
+		ConditionalCreate: dbackup.ConditionalRequired,
+		RetentionLockJSON: `{"mode":"none"}`,
+	}
+	st, err := Open(tg, []byte(`{"auth":"password","password":"secret-pw"}`), ids.Random{}, Options{AllowLoopback: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ups, err := st.ListIncompleteUploads(context.Background(), "hub/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(ups) != 1 || ups[0].Key != "hub/pol-1/"+partPrefix+"deadbeef" {
+		t.Fatalf("unexpected incomplete uploads: %+v", ups)
+	}
+	if err := st.AbortUpload(context.Background(), ups[0]); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
+		t.Fatalf("expected orphan part file deleted, stat err=%v", err)
 	}
 }

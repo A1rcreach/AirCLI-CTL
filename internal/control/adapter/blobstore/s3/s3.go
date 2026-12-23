@@ -5,7 +5,9 @@ package s3
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/xml"
 	"errors"
@@ -227,6 +229,10 @@ func (s *Store) PutStream(ctx context.Context, key string, r io.Reader, opts por
 	// Fits in a single PutObject.
 	if errors.Is(readErr, io.EOF) || errors.Is(readErr, io.ErrUnexpectedEOF) {
 		hdrs := s.lockHeaders(opts)
+		if s.lockCfg.Mode == "s3_object_lock" {
+			md5Sum := md5.Sum(firstBuf)
+			hdrs["Content-MD5"] = base64.StdEncoding.EncodeToString(md5Sum[:])
+		}
 		if opts.CreateOnly && s.cond == dbackup.ConditionalRequired {
 			hdrs["If-None-Match"] = "*"
 		}
@@ -554,8 +560,12 @@ func (s *Store) Probe(ctx context.Context) (port.ProbeReport, error) {
 	if s.cfg.Prefix != "" {
 		probeKey = s.cfg.Prefix + "/" + probeKey
 	}
-	// First write.
-	resp, err := s.doSigned(ctx, http.MethodPut, probeKey, nil, []byte("probe-1"), map[string]string{"If-None-Match": "*"})
+	// First write (omit If-None-Match when target declared conditional_create=unsupported).
+	var firstHdrs map[string]string
+	if s.cond != dbackup.ConditionalUnsupported {
+		firstHdrs = map[string]string{"If-None-Match": "*"}
+	}
+	resp, err := s.doSigned(ctx, http.MethodPut, probeKey, nil, []byte("probe-1"), firstHdrs)
 	if err != nil {
 		return port.ProbeReport{Reachable: false, Detail: err.Error()}, err
 	}

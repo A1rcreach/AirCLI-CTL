@@ -3,6 +3,8 @@ package s3
 import (
 	"bytes"
 	"context"
+	"crypto/md5"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -183,5 +185,92 @@ func TestS3StoreMultipartConditionalAndR2Lock(t *testing.T) {
 	srv.mu.Unlock()
 	if _, err := st.Probe(ctx); !errors.Is(err, port.ErrBlobPrecondition) {
 		t.Fatalf("expected probe failure when server ignores If-None-Match, got %v", err)
+	}
+}
+
+func TestPutObjectWithObjectLockSendsContentMD5(t *testing.T) {
+	var gotMD5, gotLockMode string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut {
+			gotMD5 = r.Header.Get("Content-MD5")
+			gotLockMode = r.Header.Get("x-amz-object-lock-mode")
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.Header().Set("ETag", "\"etag1\"")
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	tg := dbackup.Target{
+		Kind:              dbackup.TargetS3,
+		ConfigJSON:        fmt.Sprintf(`{"endpoint":%q,"bucket":"testbucket","region":"us-east-1","prefix":"","addressing":"path"}`, srv.URL),
+		NetworkScope:      dbackup.NetworkPrivateAllowed,
+		ConditionalCreate: dbackup.ConditionalRequired,
+		RetentionLockJSON: `{"mode":"s3_object_lock","lock_mode":"governance","days":7}`,
+	}
+	sec := []byte(`{"access_key_id":"AKIA","secret_access_key":"SECRET"}`)
+	st, err := Open(tg, sec, clock.System{}, ids.Random{Clock: clock.System{}}, Options{AllowLoopback: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	payload := []byte("locked-backup-payload")
+	if _, err := st.PutStream(context.Background(), "snap.acbk", bytes.NewReader(payload), port.PutOptions{CreateOnly: true}); err != nil {
+		t.Fatal(err)
+	}
+	sum := md5.Sum(payload)
+	wantMD5 := base64.StdEncoding.EncodeToString(sum[:])
+	if gotMD5 != wantMD5 {
+		t.Fatalf("Content-MD5=%q want %q", gotMD5, wantMD5)
+	}
+	if gotLockMode != "GOVERNANCE" {
+		t.Fatalf("lock mode=%q want GOVERNANCE", gotLockMode)
+	}
+}
+
+func TestProbeOmitsIfNoneMatchWhenConditionalUnsupported(t *testing.T) {
+	var putCount int
+	var firstIfNone string
+	var deletedKey string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPut:
+			putCount++
+			if putCount == 1 {
+				firstIfNone = r.Header.Get("If-None-Match")
+			}
+			_, _ = io.Copy(io.Discard, r.Body)
+			w.WriteHeader(http.StatusOK)
+		case http.MethodDelete:
+			deletedKey = r.URL.Path
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	}))
+	defer srv.Close()
+
+	tg := dbackup.Target{
+		Kind:              dbackup.TargetS3,
+		ConfigJSON:        fmt.Sprintf(`{"endpoint":%q,"bucket":"testbucket","region":"us-east-1","prefix":"","addressing":"path"}`, srv.URL),
+		NetworkScope:      dbackup.NetworkPrivateAllowed,
+		ConditionalCreate: dbackup.ConditionalUnsupported,
+		RetentionLockJSON: `{"mode":"none"}`,
+	}
+	sec := []byte(`{"access_key_id":"AKIA","secret_access_key":"SECRET"}`)
+	st, err := Open(tg, sec, clock.System{}, ids.Random{Clock: clock.System{}}, Options{AllowLoopback: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep, err := st.Probe(context.Background())
+	if err != nil || !rep.Reachable {
+		t.Fatalf("Probe failed: rep=%+v err=%v", rep, err)
+	}
+	if firstIfNone != "" {
+		t.Fatalf("first probe PUT must omit If-None-Match when conditional_create=unsupported, got %q", firstIfNone)
+	}
+	if deletedKey == "" {
+		t.Fatal("expected probe object to be cleaned up")
 	}
 }

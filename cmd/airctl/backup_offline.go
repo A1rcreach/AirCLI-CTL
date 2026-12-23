@@ -4,6 +4,8 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -266,19 +268,48 @@ func attachBackupOfflineCommands(root *cobra.Command) {
 }
 
 type restoreHubOptions struct {
-	FromDir          string
-	SnapshotID       string
-	LatestVerified   bool
-	RecoveryKeyFile  string
-	RecoveryKeyStdin bool
-	MnemonicStdin    bool
-	PassphraseFile   string
-	TargetDB         string
-	ReplaceExisting  bool
-	ConfirmReplace   string
-	NewMasterKeyOut  string
-	DrillOnly        bool
-	Stdin            io.Reader
+	FromDir              string
+	SnapshotID           string
+	LatestVerified       bool
+	RecoveryKeyFile      string
+	RecoveryKeyStdin     bool
+	MnemonicStdin        bool
+	PassphraseFile       string
+	TargetDB             string
+	ReplaceExisting      bool
+	ConfirmReplace       string
+	NewMasterKeyOut      string
+	DrillOnly            bool
+	Stdin                io.Reader
+	MaxDecompressedBytes int64
+}
+
+const defaultMaxRestoreTarBytes int64 = 16 << 30 // 16 GiB
+
+type restoreCountingReader struct {
+	r io.Reader
+	n *int64
+}
+
+func (c *restoreCountingReader) Read(p []byte) (int, error) {
+	n, err := c.r.Read(p)
+	*c.n += int64(n)
+	return n, err
+}
+
+type limitedWriter struct {
+	w     io.Writer
+	max   int64
+	total int64
+}
+
+func (l *limitedWriter) Write(p []byte) (int, error) {
+	if l.total+int64(len(p)) > l.max {
+		return 0, fmt.Errorf("decompressed snapshot exceeds maximum allowed size (%d bytes)", l.max)
+	}
+	n, err := l.w.Write(p)
+	l.total += int64(n)
+	return n, err
 }
 
 type restoreHubReport struct {
@@ -297,6 +328,9 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 	}
 	if !opts.DrillOnly && opts.TargetDB == "" {
 		return restoreHubReport{}, errors.New("--target-db is required unless --drill-only is set")
+	}
+	if !opts.DrillOnly && strings.TrimSpace(opts.NewMasterKeyOut) == "" {
+		return restoreHubReport{}, errors.New("--new-master-key-out is required unless --drill-only is set")
 	}
 
 	// Read recovery key material (never via CLI plaintext flag).
@@ -391,51 +425,106 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 	}
 	defer rc.Close()
 
-	var tarBuf bytes.Buffer
-	decRes, err := backupfmt.DecodeHubStream(rc, &tarBuf, seed)
-	if err != nil {
-		return restoreHubReport{}, fmt.Errorf("decrypt snapshot: %w", err)
-	}
-	defer clear(decRes.MasterKeyRaw)
-
-	if decRes.PayloadSHA256 != manifest.PayloadSHA256 {
-		return restoreHubReport{}, fmt.Errorf("payload sha256 mismatch: got %s want %s", decRes.PayloadSHA256, manifest.PayloadSHA256)
+	maxDecomp := opts.MaxDecompressedBytes
+	if maxDecomp <= 0 {
+		maxDecomp = defaultMaxRestoreTarBytes
 	}
 
-	// Extract ctl.db and audit-anchor.json into sandboxDir.
+	cipherHash := sha256.New()
+	var cipherBytes int64
+	cipherReader := &restoreCountingReader{r: io.TeeReader(rc, cipherHash), n: &cipherBytes}
+
+	pr, pw := io.Pipe()
+	type decodeOut struct {
+		res backupfmt.HubDecodeResult
+		err error
+	}
+	decCh := make(chan decodeOut, 1)
+	go func() {
+		lw := &limitedWriter{w: pw, max: maxDecomp}
+		res, derr := backupfmt.DecodeHubStream(cipherReader, lw, seed)
+		_ = pw.CloseWithError(derr)
+		decCh <- decodeOut{res: res, err: derr}
+	}()
+
+	// Stream-extract ctl.db and audit-anchor.json directly into sandboxDir.
 	sandboxDB := filepath.Join(sandboxDir, "ctl.db")
 	var tarAnchor *port.AuditAnchor
-	tr := tar.NewReader(&tarBuf)
+	var tarErr error
+	tr := tar.NewReader(pr)
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
-			return restoreHubReport{}, fmt.Errorf("read snapshot tar: %w", err)
+			tarErr = fmt.Errorf("read snapshot tar: %w", err)
+			break
 		}
 		switch hdr.Name {
 		case "ctl.db":
 			f, err := os.OpenFile(sandboxDB, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 			if err != nil {
-				return restoreHubReport{}, err
+				tarErr = err
+				break
 			}
 			_, cerr := io.Copy(f, tr)
-			_ = f.Close()
+			serr := f.Close()
 			if cerr != nil {
-				return restoreHubReport{}, cerr
+				tarErr = cerr
+			} else if serr != nil {
+				tarErr = serr
 			}
 		case "audit-anchor.json":
 			b, err := io.ReadAll(io.LimitReader(tr, 64*1024))
 			if err != nil {
-				return restoreHubReport{}, err
+				tarErr = err
+				break
 			}
 			var a port.AuditAnchor
 			if err := json.Unmarshal(b, &a); err != nil {
-				return restoreHubReport{}, err
+				tarErr = err
+				break
 			}
 			tarAnchor = &a
 		}
+		if tarErr != nil {
+			break
+		}
+	}
+	if tarErr != nil {
+		_ = pr.CloseWithError(tarErr)
+	} else {
+		_, _ = io.Copy(io.Discard, pr)
+		_ = pr.Close()
+	}
+
+	decOut := <-decCh
+	decRes := decOut.res
+	defer clear(decRes.MasterKeyRaw)
+	if decOut.err != nil {
+		return restoreHubReport{}, fmt.Errorf("decrypt snapshot: %w", decOut.err)
+	}
+	if tarErr != nil {
+		return restoreHubReport{}, tarErr
+	}
+	_, _ = io.Copy(io.Discard, cipherReader)
+
+	if decRes.Header.SnapshotID != manifest.SnapshotID {
+		return restoreHubReport{}, fmt.Errorf("snapshot id mismatch: header=%s manifest=%s", decRes.Header.SnapshotID, manifest.SnapshotID)
+	}
+	if decRes.HeaderSHA256 != manifest.HeaderSHA256 {
+		return restoreHubReport{}, fmt.Errorf("header sha256 mismatch: got %s want %s", decRes.HeaderSHA256, manifest.HeaderSHA256)
+	}
+	gotCipherSHA := hex.EncodeToString(cipherHash.Sum(nil))
+	if gotCipherSHA != manifest.CiphertextSHA256 {
+		return restoreHubReport{}, fmt.Errorf("ciphertext sha256 mismatch: got %s want %s", gotCipherSHA, manifest.CiphertextSHA256)
+	}
+	if cipherBytes != manifest.CiphertextBytes {
+		return restoreHubReport{}, fmt.Errorf("ciphertext bytes mismatch: got %d want %d", cipherBytes, manifest.CiphertextBytes)
+	}
+	if decRes.PayloadSHA256 != manifest.PayloadSHA256 {
+		return restoreHubReport{}, fmt.Errorf("payload sha256 mismatch: got %s want %s", decRes.PayloadSHA256, manifest.PayloadSHA256)
 	}
 
 	// Verify sandbox DB integrity, schema identity, and audit chain.
@@ -520,29 +609,19 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 		return restoreHubReport{}, err
 	}
 
-	// Write new ctl-master raw bytes if requested (mode 0600).
-	if opts.NewMasterKeyOut != "" {
-		if err := os.WriteFile(opts.NewMasterKeyOut, newRaw, 0o600); err != nil {
-			return restoreHubReport{}, fmt.Errorf("write new master key: %w", err)
-		}
-	}
-
-	// Atomically move restored DB to target path with 0600 permissions.
+	// Atomically stream restored DB to target path with 0600 permissions,
+	// clearing stale SQLite WAL/SHM sidecars before swapping the DB into place.
 	targetDir := filepath.Dir(opts.TargetDB)
 	if err := os.MkdirAll(targetDir, 0o700); err != nil {
 		return restoreHubReport{}, err
 	}
-	data, err := os.ReadFile(sandboxDB)
-	if err != nil {
-		return restoreHubReport{}, err
+	if err := atomicCopyFile(sandboxDB, opts.TargetDB, 0o600, true); err != nil {
+		return restoreHubReport{}, fmt.Errorf("install restored database: %w", err)
 	}
-	tmpDst := opts.TargetDB + ".restore-tmp"
-	if err := os.WriteFile(tmpDst, data, 0o600); err != nil {
-		return restoreHubReport{}, err
-	}
-	if err := os.Rename(tmpDst, opts.TargetDB); err != nil {
-		_ = os.Remove(tmpDst)
-		return restoreHubReport{}, err
+
+	// Only after DB is atomically in place, atomically write new ctl-master (0600).
+	if err := atomicWriteFile(opts.NewMasterKeyOut, newRaw, 0o600); err != nil {
+		return restoreHubReport{}, fmt.Errorf("write new master key: %w", err)
 	}
 
 	rep.NewMasterKeyID = newKey.ID()
@@ -550,9 +629,96 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 	return rep, nil
 }
 
+func atomicCopyFile(srcPath, dstPath string, mode os.FileMode, removeSQLiteSidecars bool) error {
+	src, err := os.Open(srcPath)
+	if err != nil {
+		return err
+	}
+	defer src.Close()
+
+	dstDir := filepath.Dir(dstPath)
+	tmp, err := os.CreateTemp(dstDir, ".restore-db-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := io.Copy(tmp, src); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if removeSQLiteSidecars {
+		for _, suffix := range []string{"-wal", "-shm"} {
+			if err := os.Remove(dstPath + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return fmt.Errorf("remove stale sidecar %s: %w", dstPath+suffix, err)
+			}
+		}
+	}
+	if err := os.Rename(tmpPath, dstPath); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
+func atomicWriteFile(dstPath string, data []byte, mode os.FileMode) error {
+	dstDir := filepath.Dir(dstPath)
+	if err := os.MkdirAll(dstDir, 0o700); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(dstDir, ".restore-key-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := tmp.Chmod(mode); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, dstPath); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
 func loadRecoverySeed(keyFile string, fromStdin bool, passFile string, stdin io.Reader) ([]byte, error) {
 	var raw []byte
 	var err error
+	defer func() { clear(raw) }()
 	switch {
 	case keyFile != "":
 		raw, err = os.ReadFile(keyFile)
@@ -606,7 +772,7 @@ func offlineRestoreHubCmd() *cobra.Command {
 	c.Flags().StringVar(&opts.TargetDB, "target-db", installLayout().ControlDB(), "destination ctl.db path")
 	c.Flags().BoolVar(&opts.ReplaceExisting, "replace-existing", false, "allow replacing a non-empty target ctl.db")
 	c.Flags().StringVar(&opts.ConfirmReplace, "confirm-replace", "", "confirmation phrase ("+replaceConfirmPhrase+") required with --replace-existing")
-	c.Flags().StringVar(&opts.NewMasterKeyOut, "new-master-key-out", "", "optional 0600 output path for regenerated ctl-master bytes")
+	c.Flags().StringVar(&opts.NewMasterKeyOut, "new-master-key-out", "", "0600 output path for regenerated ctl-master bytes (required unless --drill-only)")
 	c.Flags().BoolVar(&opts.DrillOnly, "drill-only", false, "decrypt and verify in an isolated sandbox without writing target-db")
 	_ = c.MarkFlagRequired("from")
 	return c

@@ -23,6 +23,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
+const (
+	pendingKeyTTL  = 15 * time.Minute
+	maxPendingKeys = 16
+)
+
 type pendingRecoveryKey struct {
 	id          string
 	pub         []byte
@@ -46,6 +51,7 @@ type Module struct {
 	MasterKeys port.MasterKeySnapshotReader
 
 	mu           sync.Mutex
+	stopped      bool
 	lcState      lifecycleState
 	enabledCount int
 	inflight     int
@@ -327,71 +333,115 @@ func (m *Module) targetUpdate(c *module.Call) (any, error) {
 	if p.SecretAction != string(dbackup.SecretKeep) && p.SecretAction != string(dbackup.SecretReplace) {
 		return nil, fault.New(fault.Invalid, "secret_action must be 'keep' or 'replace'")
 	}
-	var cur dbackup.Target
-	var ok bool
-	var linked []dbackup.Policy
+
+	// Read target kind first so secret validation and Sealer.Seal run outside SQLite write tx.
+	var initial dbackup.Target
+	var found bool
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
 		var err error
-		cur, ok, err = r.GetBackupTarget(p.ID)
-		if err != nil || !ok {
-			return err
-		}
-		linked, err = r.ListBackupPoliciesByTarget(p.ID)
+		initial, found, err = r.GetBackupTarget(p.ID)
 		return err
 	}); err != nil {
 		return nil, err
 	}
-	if !ok {
+	if !found {
 		return nil, fault.New(fault.NotFound, "backup target %q not found", p.ID)
 	}
 
-	cur.Name = strings.TrimSpace(p.Name)
-	cur.ConfigJSON = string(p.Config)
-	cur.TransferMode = dbackup.TransferMode(p.TransferMode)
-	cur.NetworkScope = dbackup.NetworkScope(p.NetworkScope)
-	cur.ConditionalCreate = dbackup.ConditionalCreate(p.ConditionalCreate)
-	cur.RetentionLockJSON = string(p.RetentionLock)
-	cur.Enabled = p.Enabled
-	cur.UpdatedAt = m.Clock.Now().Unix()
-
-	if err := dbackup.ValidateTarget(cur); err != nil {
-		return nil, err
-	}
-	// Check lateral-movement isolation if transfer_mode changed to direct.
-	if len(linked) > 1 && cur.TransferMode == dbackup.TransferDirect {
-		kinds := make([]dbackup.SourceKind, len(linked))
-		for i, lp := range linked {
-			kinds[i] = lp.SourceKind
-		}
-		for i, k := range kinds {
-			others := append(append([]dbackup.SourceKind(nil), kinds[:i]...), kinds[i+1:]...)
-			if err := dbackup.ValidateTargetSharing(cur.TransferMode, k, others); err != nil {
-				return nil, err
-			}
-		}
-	}
-
+	var newSealed []byte
 	if p.SecretAction == string(dbackup.SecretReplace) {
-		if cur.Kind == dbackup.TargetFilesystem {
+		if initial.Kind == dbackup.TargetFilesystem {
 			return nil, fault.New(fault.Invalid, "filesystem target has no secret to replace")
 		}
 		if len(p.Secret) == 0 {
 			return nil, fault.New(fault.Invalid, "secret is required when secret_action is 'replace'")
 		}
-		sealed, err := m.Sealer.Seal(port.Binding{Table: "backup_targets", Row: cur.ID, Purpose: "backup-target-secret"}, p.Secret)
+		switch initial.Kind {
+		case dbackup.TargetS3:
+			if _, err := dbackup.ParseS3Secret(p.Secret); err != nil {
+				return nil, err
+			}
+		case dbackup.TargetSFTP:
+			scfg, err := dbackup.ParseSFTPConfig(string(p.Config))
+			if err != nil {
+				return nil, err
+			}
+			if _, err := dbackup.ParseSFTPSecret(p.Secret, scfg.Auth); err != nil {
+				return nil, err
+			}
+		}
+		var err error
+		newSealed, err = m.Sealer.Seal(port.Binding{Table: "backup_targets", Row: initial.ID, Purpose: "backup-target-secret"}, p.Secret)
 		if err != nil {
 			return nil, err
 		}
-		cur.SecretSealed = sealed
 	}
 
+	var updated dbackup.Target
 	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
-		return r.UpdateBackupTarget(cur)
+		cur, ok, err := r.GetBackupTarget(p.ID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fault.New(fault.NotFound, "backup target %q not found", p.ID)
+		}
+		needReprobe := cur.ConfigJSON != string(p.Config) ||
+			cur.NetworkScope != dbackup.NetworkScope(p.NetworkScope) ||
+			cur.TransferMode != dbackup.TransferMode(p.TransferMode) ||
+			cur.ConditionalCreate != dbackup.ConditionalCreate(p.ConditionalCreate) ||
+			cur.RetentionLockJSON != string(p.RetentionLock) ||
+			p.SecretAction == string(dbackup.SecretReplace)
+
+		cur.Name = strings.TrimSpace(p.Name)
+		cur.ConfigJSON = string(p.Config)
+		cur.TransferMode = dbackup.TransferMode(p.TransferMode)
+		cur.NetworkScope = dbackup.NetworkScope(p.NetworkScope)
+		cur.ConditionalCreate = dbackup.ConditionalCreate(p.ConditionalCreate)
+		cur.RetentionLockJSON = string(p.RetentionLock)
+		cur.Enabled = p.Enabled
+		cur.UpdatedAt = m.Clock.Now().Unix()
+		if p.SecretAction == string(dbackup.SecretReplace) {
+			cur.SecretSealed = newSealed
+		}
+		if needReprobe {
+			cur.ProbeState = dbackup.ProbeUnprobed
+			cur.ProbeDetail = ""
+			cur.ProbedAt = nil
+		}
+		if err := dbackup.ValidateTarget(cur); err != nil {
+			return err
+		}
+
+		// Check lateral-movement isolation atomically inside the write transaction.
+		if cur.TransferMode == dbackup.TransferDirect {
+			linked, err := r.ListBackupPoliciesByTarget(cur.ID)
+			if err != nil {
+				return err
+			}
+			if len(linked) > 1 {
+				kinds := make([]dbackup.SourceKind, len(linked))
+				for i, lp := range linked {
+					kinds[i] = lp.SourceKind
+				}
+				for i, k := range kinds {
+					others := append(append([]dbackup.SourceKind(nil), kinds[:i]...), kinds[i+1:]...)
+					if err := dbackup.ValidateTargetSharing(cur.TransferMode, k, others); err != nil {
+						return err
+					}
+				}
+			}
+		}
+		if err := r.UpdateBackupTarget(cur); err != nil {
+			return err
+		}
+		updated = cur
+		return nil
 	}); err != nil {
 		return nil, err
 	}
 	m.reconcileActivation(ctx)
-	return targetToAPI(cur), nil
+	return targetToAPI(updated), nil
 }
 
 func (m *Module) targetDelete(c *module.Call) (any, error) {
@@ -552,7 +602,6 @@ func (m *Module) startRecoveryCeremony(ctx context.Context, c *module.Call, isRo
 		if m.RecCodec == nil {
 			return nil, fault.New(fault.Internal, "recovery key codec not configured")
 		}
-		// Compute fingerprint via Generate? No, use a helper; let's compute directly:
 		fp = fingerprintPub(pub)
 	} else {
 		if m.RecCodec == nil {
@@ -579,10 +628,12 @@ func (m *Module) startRecoveryCeremony(ctx context.Context, c *module.Call, isRo
 
 	pendingID := m.IDs.New()
 	confirmCode := fp[len(fp)-8:]
+	nowUnix := m.Clock.Now().Unix()
 	m.mu.Lock()
 	if m.pendingKeys == nil {
 		m.pendingKeys = map[string]pendingRecoveryKey{}
 	}
+	m.prunePendingKeysLocked(nowUnix, true)
 	m.pendingKeys[pendingID] = pendingRecoveryKey{
 		id:          m.IDs.New(),
 		pub:         pub,
@@ -590,7 +641,7 @@ func (m *Module) startRecoveryCeremony(ctx context.Context, c *module.Call, isRo
 		confirmCode: confirmCode,
 		isRotate:    isRotate,
 		createdBy:   c.Caller.User,
-		createdAt:   m.Clock.Now().Unix(),
+		createdAt:   nowUnix,
 	}
 	m.mu.Unlock()
 
@@ -607,10 +658,36 @@ func (m *Module) startRecoveryCeremony(ctx context.Context, c *module.Call, isRo
 	return res, nil
 }
 
+func (m *Module) prunePendingKeysLocked(nowUnix int64, makeRoom bool) {
+	ttlSec := int64(pendingKeyTTL.Seconds())
+	for k, v := range m.pendingKeys {
+		if nowUnix-v.createdAt > ttlSec {
+			delete(m.pendingKeys, k)
+		}
+	}
+	if !makeRoom {
+		return
+	}
+	for len(m.pendingKeys) >= maxPendingKeys {
+		var oldestKey string
+		var oldestTS int64
+		first := true
+		for k, v := range m.pendingKeys {
+			if first || v.createdAt < oldestTS {
+				oldestKey = k
+				oldestTS = v.createdAt
+				first = false
+			}
+		}
+		delete(m.pendingKeys, oldestKey)
+	}
+}
+
 func (m *Module) recoveryKeyConfirm(c *module.Call) (any, error) {
 	ctx := c.Ctx
 	p := c.Params.(*api.BackupRecoveryKeyConfirmParams)
 	m.mu.Lock()
+	m.prunePendingKeysLocked(m.Clock.Now().Unix(), false)
 	pend, ok := m.pendingKeys[p.PendingID]
 	m.mu.Unlock()
 	if !ok {
@@ -772,6 +849,9 @@ func (m *Module) policyUpdate(c *module.Call) (any, error) {
 		}
 		if !ok {
 			return fault.New(fault.NotFound, "backup policy %q not found", p.ID)
+		}
+		if cur.TargetID != p.TargetID {
+			cur.ChainHeadSHA256 = ""
 		}
 		cur.Name = strings.TrimSpace(p.Name)
 		cur.SourceSpecJSON = string(p.SourceSpec)

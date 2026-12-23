@@ -309,3 +309,158 @@ func TestEndToEndHubSelfBackupVerifyAndOfflineRestore(t *testing.T) {
 		t.Fatal("expected Dormant & 0 goroutines after disable")
 	}
 }
+
+func TestRestoreHubRequiresNewMasterKeyOutCleansWALSHMAndVerifiesManifest(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	_ = os.Chmod(root, 0o700)
+	dbDir := filepath.Join(root, "db")
+	_ = os.MkdirAll(dbDir, 0o700)
+	dbPath := filepath.Join(dbDir, "ctl.db")
+	credDir := filepath.Join(root, "creds")
+	_ = os.MkdirAll(credDir, 0o700)
+	tmpDir := filepath.Join(root, "tmp")
+	_ = os.MkdirAll(tmpDir, 0o700)
+	targetDir := filepath.Join(root, "backups")
+	_ = os.MkdirAll(targetDir, 0o700)
+
+	idGen := ids.Random{Clock: clock.System{}}
+	oldMasterRaw := idGen.Secret(masterkey.Size)
+	_ = os.WriteFile(filepath.Join(credDir, api.CTLMasterKey), oldMasterRaw, 0o600)
+	oldMaster, err := masterkey.New(oldMasterRaw, idGen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := ctlsqlite.Open(dbPath, oldMaster.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	mod := &backup.Module{
+		Store:      ctlwiring.View(db, func(tx port.Tx) port.BackupRepo { return tx }),
+		Sealer:     oldMaster,
+		Clock:      clock.System{},
+		IDs:        idGen,
+		Blobs:      newBackupBlobStoreFactory(clock.System{}, idGen),
+		Codec:      &backupfmt.Codec{IDs: idGen},
+		RecCodec:   &backupfmt.RecoveryCodec{IDs: idGen},
+		Hub:        ctlHubSnapshotter{db: db, dbPath: dbPath, tmpDir: tmpDir},
+		MasterKeys: credDirMasterKeyReader{dir: credDir, ids: idGen},
+	}
+	if err := mod.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer mod.Stop()
+
+	initRes := callBackupOp(t, mod, api.OpBackupRecoveryKeyInit, &api.BackupRecoveryKeyInitParams{Format: "bech32"}).(api.BackupRecoveryKeyInitResult)
+	callBackupOp(t, mod, api.OpBackupRecoveryKeyConfirm, &api.BackupRecoveryKeyConfirmParams{
+		PendingID: initRes.PendingID,
+		Code:      initRes.Fingerprint[len(initRes.Fingerprint)-8:],
+	})
+	fsTg := callBackupOp(t, mod, api.OpBackupTargetCreate, &api.BackupTargetCreateParams{
+		Name: "fs", Kind: "filesystem", Config: json.RawMessage(`{"path":"` + targetDir + `","prefix":"hub"}`),
+		TransferMode: "hub_relay", NetworkScope: "public", ConditionalCreate: "required",
+		RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: true,
+	}).(api.BackupTargetInfo)
+	enTrue, drill, thresh := true, 30, 3
+	pol := callBackupOp(t, mod, api.OpBackupPolicyCreate, &api.BackupPolicyCreateParams{
+		Name: "hub-p", SourceKind: "hub_control", SourceSpec: json.RawMessage(`{}`), TargetID: fsTg.ID,
+		ScheduleExpr: "@daily", Timezone: "UTC", MisfirePolicy: "skip",
+		Retention:        json.RawMessage(`{"keep_last":5,"hourly":0,"daily":0,"weekly":0,"monthly":0,"yearly":0,"max_age_days":0,"min_keep":1}`),
+		RestoreDrillDays: &drill, FailureAlertThreshold: &thresh, Enabled: &enTrue,
+	}).(api.BackupPolicyInfo)
+	run := callBackupOp(t, mod, api.OpBackupRunStart, &api.BackupRunStartParams{PolicyID: pol.ID}).(api.BackupRunInfo)
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		r := callBackupOp(t, mod, api.OpBackupRunShow, &api.BackupIDParams{ID: run.ID}).(api.BackupRunInfo)
+		if r.State != "pending" && r.State != "running" {
+			if r.State != "succeeded" {
+				t.Fatalf("backup failed: %+v", r)
+			}
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	snaps := callBackupOp(t, mod, api.OpBackupSnapshotList, &api.BackupSnapshotListParams{PolicyID: pol.ID}).(api.BackupSnapshotListResult)
+	snapID := snaps.Snapshots[0].ID
+
+	// P0 #1: non-drill restore without --new-master-key-out must fail closed.
+	dstDir := filepath.Join(root, "dst")
+	_ = os.MkdirAll(dstDir, 0o700)
+	dstDB := filepath.Join(dstDir, "ctl.db")
+	if _, err := runRestoreHub(ctx, restoreHubOptions{
+		FromDir:          targetDir,
+		SnapshotID:       snapID,
+		RecoveryKeyStdin: true,
+		TargetDB:         dstDB,
+		Stdin:            bytes.NewBufferString(initRes.Carrier),
+	}); err == nil || !strings.Contains(err.Error(), "--new-master-key-out") {
+		t.Fatalf("expected --new-master-key-out fail-closed error, got %v", err)
+	}
+
+	// P1 #6: MaxDecompressedBytes limit rejects oversized tar stream.
+	if _, err := runRestoreHub(ctx, restoreHubOptions{
+		FromDir:              targetDir,
+		SnapshotID:           snapID,
+		RecoveryKeyStdin:     true,
+		DrillOnly:            true,
+		MaxDecompressedBytes: 1024,
+		Stdin:                bytes.NewBufferString(initRes.Carrier),
+	}); err == nil || !strings.Contains(err.Error(), "maximum allowed size") {
+		t.Fatalf("expected decompressed size limit error, got %v", err)
+	}
+
+	// P0 #1: stale -wal/-shm sidecars are removed when replacing existing DB.
+	_ = os.WriteFile(dstDB, []byte("old-db"), 0o600)
+	_ = os.WriteFile(dstDB+"-wal", []byte("stale-wal"), 0o600)
+	_ = os.WriteFile(dstDB+"-shm", []byte("stale-shm"), 0o600)
+	newKeyPath := filepath.Join(dstDir, "ctl-master.new")
+	if _, err := runRestoreHub(ctx, restoreHubOptions{
+		FromDir:          targetDir,
+		SnapshotID:       snapID,
+		RecoveryKeyStdin: true,
+		TargetDB:         dstDB,
+		ReplaceExisting:  true,
+		ConfirmReplace:   replaceConfirmPhrase,
+		NewMasterKeyOut:  newKeyPath,
+		Stdin:            bytes.NewBufferString(initRes.Carrier),
+	}); err != nil {
+		t.Fatalf("restore failed: %v", err)
+	}
+	if _, err := os.Stat(dstDB + "-wal"); !os.IsNotExist(err) {
+		t.Fatalf("expected stale -wal removed, err=%v", err)
+	}
+	if _, err := os.Stat(dstDB + "-shm"); !os.IsNotExist(err) {
+		t.Fatalf("expected stale -shm removed, err=%v", err)
+	}
+	if info, err := os.Stat(newKeyPath); err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("expected 0600 new master key file, info=%v err=%v", info, err)
+	}
+
+	// P1 #6: tampered manifest ciphertext_sha256 must be rejected.
+	var manPath string
+	_ = filepath.WalkDir(targetDir, func(p string, d os.DirEntry, err error) error {
+		if err == nil && strings.HasSuffix(p, ".manifest.json") {
+			manPath = p
+		}
+		return nil
+	})
+	rawMan, err := os.ReadFile(manPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var m port.ACBKManifest
+	_ = json.Unmarshal(rawMan, &m)
+	m.CiphertextSHA256 = strings.Repeat("0", 64)
+	tampered, _ := json.Marshal(m)
+	_ = os.WriteFile(manPath, tampered, 0o600)
+	if _, err := runRestoreHub(ctx, restoreHubOptions{
+		FromDir:          targetDir,
+		SnapshotID:       snapID,
+		RecoveryKeyStdin: true,
+		DrillOnly:        true,
+		Stdin:            bytes.NewBufferString(initRes.Carrier),
+	}); err == nil || !strings.Contains(err.Error(), "ciphertext sha256 mismatch") {
+		t.Fatalf("expected ciphertext sha256 mismatch, got %v", err)
+	}
+}

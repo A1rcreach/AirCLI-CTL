@@ -55,15 +55,24 @@ const (
 	fxfTrunc = 0x00000010
 	fxfExcl  = 0x00000020
 
-	fxOK               = 0
-	fxEOF              = 1
-	fxNoSuchFile       = 2
-	fxPermissionDenied = 3
-	fxFailure          = 4
+	fxOK                  = 0
+	fxEOF                 = 1
+	fxNoSuchFile          = 2
+	fxPermissionDenied    = 3
+	fxFailure             = 4
+	fxBadMessage          = 5
+	fxNoConnection        = 6
+	fxConnectionLost      = 7
+	fxOpUnsupported       = 8
+	fxFileAlreadyExists   = 11
+	fxNoSpaceOnFilesystem = 14
+	fxQuotaExceeded       = 15
 
-	attrSize   = 0x00000001
-	attrPerms  = 0x00000004
-	attrModTim = 0x00000008
+	attrSize     = 0x00000001
+	attrUIDGID   = 0x00000002
+	attrPerms    = 0x00000004
+	attrModTim   = 0x00000008
+	attrExtended = 0x80000000
 
 	fsyncExtName = "fsync@openssh.com"
 	maxPacket    = 16 * 1024 * 1024
@@ -301,7 +310,10 @@ func parseAttrs(b []byte) (fileAttrs, int, error) {
 		a.size = int64(binary.BigEndian.Uint64(b[off : off+8]))
 		off += 8
 	}
-	if flags&0x00000002 != 0 { // uidgid
+	if flags&attrUIDGID != 0 {
+		if off+8 > len(b) {
+			return a, 0, errors.New("short attr uidgid")
+		}
 		off += 8
 	}
 	if flags&attrPerms != 0 {
@@ -318,6 +330,25 @@ func parseAttrs(b []byte) (fileAttrs, int, error) {
 		}
 		a.mtime = int64(binary.BigEndian.Uint32(b[off+4 : off+8]))
 		off += 8
+	}
+	if flags&attrExtended != 0 {
+		if off+4 > len(b) {
+			return a, 0, errors.New("short attr extended count")
+		}
+		extCount := binary.BigEndian.Uint32(b[off : off+4])
+		off += 4
+		for i := uint32(0); i < extCount; i++ {
+			_, n1, ok := readStr(b[off:])
+			if !ok {
+				return a, 0, errors.New("short attr extended key")
+			}
+			off += n1
+			_, n2, ok := readStr(b[off:])
+			if !ok {
+				return a, 0, errors.New("short attr extended value")
+			}
+			off += n2
+		}
 	}
 	return a, off, nil
 }
@@ -470,9 +501,31 @@ func (sc *session) rename(oldPath, newPath string) error {
 		return err
 	}
 	if code, msg := parseStatus(body); code != fxOK {
-		return fmt.Errorf("%w: sftp rename (%d): %s", port.ErrBlobPrecondition, code, msg)
+		return classifyRenameStatus(code, msg)
 	}
 	return nil
+}
+
+func classifyRenameStatus(code uint32, msg string) error {
+	switch code {
+	case fxFileAlreadyExists:
+		return fmt.Errorf("%w: sftp rename (%d): %s", port.ErrBlobPrecondition, code, msg)
+	case fxPermissionDenied, fxNoSuchFile, fxBadMessage, fxOpUnsupported:
+		return fmt.Errorf("%w: sftp rename (%d): %s", port.ErrBlobPermanent, code, msg)
+	case fxNoConnection, fxConnectionLost, fxNoSpaceOnFilesystem, fxQuotaExceeded:
+		return fmt.Errorf("%w: sftp rename (%d): %s", port.ErrBlobTransient, code, msg)
+	case fxFailure:
+		low := strings.ToLower(msg)
+		if strings.Contains(low, "no space") || strings.Contains(low, "disk full") ||
+			strings.Contains(low, "quota") || strings.Contains(low, "input/output") ||
+			strings.Contains(low, "i/o error") {
+			return fmt.Errorf("%w: sftp rename (%d): %s", port.ErrBlobTransient, code, msg)
+		}
+		// OpenSSH SFTP reports SSH_FX_FAILURE when renaming onto an existing path.
+		return fmt.Errorf("%w: sftp rename (%d): %s", port.ErrBlobPrecondition, code, msg)
+	default:
+		return fmt.Errorf("%w: sftp rename (%d): %s", port.ErrBlobTransient, code, msg)
+	}
 }
 
 func (sc *session) remove(remote string) error {
@@ -811,8 +864,103 @@ func (s *Store) Delete(ctx context.Context, key string) error {
 	return sc.remove(remote)
 }
 
-func (s *Store) ListIncompleteUploads(_ context.Context, _ string) ([]port.IncompleteUpload, error) {
-	return nil, nil
+func (s *Store) ListIncompleteUploads(ctx context.Context, prefix string) ([]port.IncompleteUpload, error) {
+	sc, err := s.dial(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer sc.close()
+
+	var out []port.IncompleteUpload
+	var walk func(remoteDir, rel string) error
+	walk = func(remoteDir, rel string) error {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		id := sc.reqID.Add(1)
+		p := binary.BigEndian.AppendUint32(nil, id)
+		p = appendStr(p, remoteDir)
+		if err := sc.sendPacket(fxpOpenDir, p); err != nil {
+			return err
+		}
+		typ, body, err := sc.recvPacket()
+		if err != nil {
+			return err
+		}
+		if typ == fxpStatus {
+			return nil
+		}
+		handle, _, ok := readStr(body[4:])
+		if !ok {
+			return nil
+		}
+		defer func() { _ = sc.closeHandle(handle) }()
+		for {
+			rid := sc.reqID.Add(1)
+			rp := binary.BigEndian.AppendUint32(nil, rid)
+			rp = appendStr(rp, handle)
+			if err := sc.sendPacket(fxpReadDir, rp); err != nil {
+				return err
+			}
+			rtyp, rbody, err := sc.recvPacket()
+			if err != nil {
+				return err
+			}
+			if rtyp == fxpStatus {
+				return nil
+			}
+			if rtyp != fxpName || len(rbody) < 8 {
+				return nil
+			}
+			count := int(binary.BigEndian.Uint32(rbody[4:8]))
+			off := 8
+			for i := 0; i < count && off < len(rbody); i++ {
+				name, n1, ok := readStr(rbody[off:])
+				if !ok {
+					break
+				}
+				off += n1
+				_, n2, ok := readStr(rbody[off:])
+				if !ok {
+					break
+				}
+				off += n2
+				attrs, n3, err := parseAttrs(rbody[off:])
+				if err != nil {
+					break
+				}
+				off += n3
+				if name == "." || name == ".." {
+					continue
+				}
+				childRel := name
+				if rel != "" {
+					childRel = rel + "/" + name
+				}
+				if attrs.isDir {
+					if err := walk(path.Join(remoteDir, name), childRel); err != nil {
+						return err
+					}
+					continue
+				}
+				if !strings.HasPrefix(name, partPrefix) {
+					continue
+				}
+				if prefix != "" && !strings.HasPrefix(childRel, prefix) {
+					continue
+				}
+				out = append(out, port.IncompleteUpload{
+					Key:         childRel,
+					UploadID:    name,
+					InitiatedAt: time.Unix(attrs.mtime, 0),
+				})
+			}
+		}
+	}
+	if err := walk(s.cfg.Path, ""); err != nil {
+		return nil, err
+	}
+	return out, nil
 }
 
 func (s *Store) AbortUpload(ctx context.Context, u port.IncompleteUpload) error {

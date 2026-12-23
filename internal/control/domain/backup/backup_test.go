@@ -166,3 +166,31 @@ func TestRetentionProperties(t *testing.T) {
 		}
 	}
 }
+
+func TestRetentionMaxAgeDaysSemantics(t *testing.T) {
+	now := time.Date(2026, 6, 1, 12, 0, 0, 0, time.UTC)
+	items := []Snapshot{
+		{ID: "newest", CreatedAt: now.Add(-1 * time.Hour).Unix()},
+		{ID: "young-5d", CreatedAt: now.Add(-5 * 24 * time.Hour).Unix()},
+		{ID: "young-29d", CreatedAt: now.Add(-29 * 24 * time.Hour).Unix()},
+		{ID: "old-35d", CreatedAt: now.Add(-35 * 24 * time.Hour).Unix()},
+		{ID: "old-60d", CreatedAt: now.Add(-60 * 24 * time.Hour).Unix()},
+	}
+	// KeepLast=1, MaxAgeDays=30: snapshots within 30 days are retained; snapshots > 30 days outside KeepLast/GFS are deleted.
+	dec, err := Evaluate(items, now, RetentionPolicy{KeepLast: 1, MaxAgeDays: 30, MinKeep: 1}, time.UTC)
+	if err != nil {
+		t.Fatal(err)
+	}
+	kept := map[string]bool{}
+	for _, s := range dec.Keep {
+		kept[s.ID] = true
+	}
+	for _, wantKept := range []string{"newest", "young-5d", "young-29d"} {
+		if !kept[wantKept] {
+			t.Fatalf("expected %s to be kept, decision=%+v", wantKept, dec)
+		}
+	}
+	if len(dec.Delete) != 2 {
+		t.Fatalf("expected 2 old snapshots deleted, got %+v", dec.Delete)
+	}
+}

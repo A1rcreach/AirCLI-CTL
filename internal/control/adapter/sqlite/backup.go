@@ -17,7 +17,7 @@ func (t *txn) BackupStartupState() (dbackup.StartupState, error) {
 			(SELECT COUNT(*) FROM backup_policies p
 			 JOIN backup_targets tg ON tg.id = p.target_id
 			 WHERE p.enabled = 1 AND tg.enabled = 1),
-			EXISTS(SELECT 1 FROM backup_runs WHERE state IN ('pending', 'running'))
+			EXISTS(SELECT 1 FROM backup_runs WHERE state IN ('pending', 'running')) OR EXISTS(SELECT 1 FROM backup_leases)
 	`).Scan(&st.EnabledCount, &hasOrphans)
 	st.HasOrphans = hasOrphans != 0
 	return st, err
@@ -351,12 +351,12 @@ func (t *txn) UpdateBackupPolicy(p dbackup.Policy) error {
 		SET name=?, source_spec_json=?, target_id=?, schedule_expr=?, timezone=?,
 		    misfire_policy=?, retention_json=?, verify_schedule_expr=?,
 		    restore_drill_days=?, failure_alert_threshold=?, enabled=?,
-		    next_run_at=?, next_verify_at=?, updated_at=?
+		    next_run_at=?, next_verify_at=?, chain_head_sha256=?, updated_at=?
 		WHERE id=?
 	`, p.Name, p.SourceSpecJSON, p.TargetID, p.ScheduleExpr, p.Timezone,
 		string(p.MisfirePolicy), p.RetentionJSON, nullString(p.VerifyScheduleExpr),
 		p.RestoreDrillDays, p.FailureAlertThreshold, enabled,
-		nullInt64(p.NextRunAt), nullInt64(p.NextVerifyAt), p.UpdatedAt, p.ID)
+		nullInt64(p.NextRunAt), nullInt64(p.NextVerifyAt), p.ChainHeadSHA256, p.UpdatedAt, p.ID)
 	if isUniqueConstraint(err) {
 		return fault.New(fault.Conflict, "backup policy %q conflicts with an existing policy", p.Name)
 	}
@@ -527,6 +527,50 @@ func (t *txn) RequestBackupRunCancel(id string) (bool, error) {
 	return n == 1, err
 }
 
+// RecoverAllInflightBackupRuns unconditionally reaps every local pending/running
+// backup run and clears all leases. Used on single-instance Hub startup so a fast
+// restart (< leaseDuration) never leaves a policy lease deadlocked.
+func (t *txn) RecoverAllInflightBackupRuns(now int64) ([]dbackup.Run, error) {
+	rows, err := t.tx.Query(`
+		SELECT ` + runCols + `
+		FROM backup_runs
+		WHERE state IN ('pending', 'running')
+	`)
+	if err != nil {
+		return nil, err
+	}
+	var orphans []dbackup.Run
+	for rows.Next() {
+		r, err := scanBackupRun(rows.Scan)
+		if err != nil {
+			rows.Close()
+			return nil, err
+		}
+		orphans = append(orphans, r)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	for i := range orphans {
+		if _, err := t.tx.Exec(`
+			UPDATE backup_runs SET state='interrupted', finished_at=?, error_code='interrupted', error_detail='recovered after restart'
+			WHERE id=?
+		`, now, orphans[i].ID); err != nil {
+			return nil, err
+		}
+		orphans[i].State = dbackup.RunInterrupted
+		v := now
+		orphans[i].FinishedAt = &v
+	}
+	if _, err := t.tx.Exec(`DELETE FROM backup_leases`); err != nil {
+		return nil, err
+	}
+	return orphans, nil
+}
+
+// RecoverOrphanBackupRuns reaps pending/running runs whose lease is missing or
+// expired (leased_until <= now) and deletes any expired leases.
 func (t *txn) RecoverOrphanBackupRuns(now int64) ([]dbackup.Run, error) {
 	rows, err := t.tx.Query(`
 		SELECT r.id, r.policy_id, r.policy_name, r.node_id, r.trigger_kind, r.scheduled_for,
@@ -554,7 +598,7 @@ func (t *txn) RecoverOrphanBackupRuns(now int64) ([]dbackup.Run, error) {
 	}
 	for i := range orphans {
 		if _, err := t.tx.Exec(`
-			UPDATE backup_runs SET state='interrupted', finished_at=?, error_code='interrupted', error_detail='recovered after crash'
+			UPDATE backup_runs SET state='interrupted', finished_at=?, error_code='interrupted', error_detail='recovered after lease expiry'
 			WHERE id=?
 		`, now, orphans[i].ID); err != nil {
 			return nil, err
@@ -565,6 +609,9 @@ func (t *txn) RecoverOrphanBackupRuns(now int64) ([]dbackup.Run, error) {
 		orphans[i].State = dbackup.RunInterrupted
 		v := now
 		orphans[i].FinishedAt = &v
+	}
+	if _, err := t.tx.Exec(`DELETE FROM backup_leases WHERE leased_until <= ?`, now); err != nil {
+		return nil, err
 	}
 	return orphans, nil
 }

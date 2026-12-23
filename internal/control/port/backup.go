@@ -233,6 +233,7 @@ type BackupRepo interface {
 	ListBackupRuns(policyID string, limit int) ([]dbackup.Run, error)
 	UpdateBackupRunState(id, leaseToken string, state dbackup.RunState, startedAt, finishedAt *int64, bytesWritten int64, errCode, errDetail string) (bool, error)
 	RequestBackupRunCancel(id string) (bool, error)
+	RecoverAllInflightBackupRuns(now int64) ([]dbackup.Run, error)
 	RecoverOrphanBackupRuns(now int64) ([]dbackup.Run, error)
 
 	AcquireBackupLease(l dbackup.Lease) (bool, error)

@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 18,
-      "loc": 10857
+      "loc": 10918
     },
     {
       "level": 1,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 54,
-      "loc": 26094
+      "loc": 26097
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 48,
-      "loc": 44406
+      "loc": 44512
     },
     {
       "level": 5,
@@ -1458,7 +1458,7 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 5906,
+      "loc": 5909,
       "testLoc": 1225,
       "files": [
         {
@@ -1511,7 +1511,7 @@
         },
         {
           "name": "notify_policy.go",
-          "loc": 452
+          "loc": 455
         },
         {
           "name": "policy.go",
@@ -2225,7 +2225,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package notify owns the durable notification inbox, alert signal state, grouping, and outbound channel delivery outbox.",
-      "loc": 3317,
+      "loc": 3423,
       "testLoc": 550,
       "files": [
         {
@@ -2238,11 +2238,11 @@
         },
         {
           "name": "forward_hub.go",
-          "loc": 468
+          "loc": 485
         },
         {
           "name": "forward_spoke.go",
-          "loc": 628
+          "loc": 717
         },
         {
           "name": "module.go",
@@ -4729,16 +4729,16 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package resilience provides pure-logic reliability primitives: deterministic jittered exponential backoff, Retry-After parsing, bounded keyed token-bucket rate limiters, keyed half-open circuit breakers, and bounded retry loops.",
-      "loc": 534,
-      "testLoc": 193,
+      "loc": 595,
+      "testLoc": 310,
       "files": [
         {
           "name": "backoff.go",
-          "loc": 129
+          "loc": 135
         },
         {
           "name": "breaker.go",
-          "loc": 247
+          "loc": 302
         },
         {
           "name": "limiter.go",
@@ -9064,8 +9064,8 @@
   ],
   "stats": {
     "packages": 179,
-    "loc": 115440,
-    "testLoc": 30673,
+    "loc": 115610,
+    "testLoc": 30790,
     "edges": 821,
     "violations": 0,
     "unassigned": 0

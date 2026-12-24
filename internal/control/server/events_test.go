@@ -32,7 +32,7 @@ func TestEventsStream(t *testing.T) {
 			mu.Unlock()
 			batch := func(es ...api.Event) bool {
 				b, _ := json.Marshal(es)
-				return send(api.Response{ID: req.ID, OK: true, Result: b})
+				return send(api.Response{ID: req.ID, OK: true, More: true, Result: b})
 			}
 			if batch() && batch(api.Event{Seq: 7, Kind: api.EventServicePhaseChanged, Subject: "web", Data: "{}"}, api.Event{Seq: 8, Kind: "service.drifted", Subject: "web"}) {
 				<-ctx.Done()

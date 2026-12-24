@@ -139,7 +139,7 @@ func TestTelemetryStreamRouteEnforcesDispatcherAuthz(t *testing.T) {
 	// 3. Authorized -> opens SSE and streams cropped JSON frame
 	s.Dispatch = func(_ context.Context, _ module.Caller, rid string, _ api.Request, send func(api.Response) bool) {
 		raw, _ := json.Marshal(map[string]any{"node_id": "n1", "ts": 123, "online": true, "cpu_percent": 12.5})
-		send(api.Response{RequestID: rid, Result: raw})
+		send(api.Response{RequestID: rid, More: true, Result: raw})
 	}
 	req3 := httptest.NewRequest(http.MethodGet, "http://example.com/api/nodes/telemetry/stream?node=n1", nil)
 	req3.Header.Set("Authorization", "Bearer valid")

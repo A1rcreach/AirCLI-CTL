@@ -337,7 +337,9 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		if err == nil && last.OK && req.Op == api.OpReconcilePlan {
 			spokePlanID = planIDOf(last.Result)
 		}
-		if err == nil && local && def.Items != nil && last.OK {
+		// A stream's terminal response ends the stream; its frames were each
+		// authorized as they were emitted, so it is not a list result.
+		if err == nil && local && def.Items != nil && last.OK && !api.Ops[req.Op].Stream {
 			filtered, ferr := d.filterRemoteList(ctx, caller, req, def, meta, params, last.Result, snap, scopeRes, grant)
 			if ferr != nil {
 				err = ferr
@@ -465,7 +467,11 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 	if err == nil {
 		err = api.Ops[req.Op].Conforms(req.Op, res)
 	}
-	if err == nil {
+	// A stream delivers its data through Emit, where every frame is
+	// authorized (streamGuard, allowStreamItem). What the handler returns
+	// when the stream ends (client gone, ctx cancelled, source closed) is
+	// only the terminal response, never a list result to post-filter.
+	if err == nil && !api.Ops[req.Op].Stream {
 		res, err = d.filterList(ctx, caller, req.NodeID, def, meta, params, res, snap, scopeRes, grant)
 	}
 	if localPlanID != "" && (err != nil || planIDOfValue(res) == "") && d.DropPlan != nil {

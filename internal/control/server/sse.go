@@ -69,6 +69,12 @@ func (s *Server) serveSSE(w http.ResponseWriter, r *http.Request, req api.Reques
 	var refused *api.Error
 	var rid string
 	s.Dispatch(ctx, caller, s.NewID(), req, func(resp api.Response) bool {
+		if resp.OK && !resp.More {
+			// The terminal response of a stream (more:false) only ends it; SSE
+			// ends by closing. Its result is the handler's end value (a zero
+			// snapshot for node.telemetry.stream), not a frame to deliver.
+			return true
+		}
 		if resp.Error != nil {
 			mu.Lock()
 			if !open {

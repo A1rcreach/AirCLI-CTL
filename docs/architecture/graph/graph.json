@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 29,
-      "loc": 11425
+      "loc": 11520
     },
     {
       "level": 2,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 52180
+      "loc": 52246
     },
     {
       "level": 5,
@@ -2054,8 +2054,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package dispatch is the control plane's single exit for every request: decode strictly, decide authorization once, write the audit intent (refusing the request when it cannot be written), run the handler (or forward the request to the host agent with the grant) and write the audit result.",
-      "loc": 1816,
-      "testLoc": 1445,
+      "loc": 1851,
+      "testLoc": 1623,
       "files": [
         {
           "name": "crop.go",
@@ -2067,11 +2067,11 @@
         },
         {
           "name": "dispatch.go",
-          "loc": 647
+          "loc": 678
         },
         {
           "name": "execute.go",
-          "loc": 175
+          "loc": 179
         },
         {
           "name": "guard.go",
@@ -2086,7 +2086,7 @@
           "loc": 118
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 1,
       "x": 219.3,
       "y": 119.2,
@@ -2276,7 +2276,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package module is the base of the control plane's use-case modules (L4.0): the operation table entry (OpDef: authorization mode, effect, confirmation tier, resource loader, handler), one authorized invocation (Call) and the environment every module gets (Env).",
-      "loc": 1026,
+      "loc": 1101,
       "testLoc": 177,
       "files": [
         {
@@ -2296,12 +2296,16 @@
           "loc": 40
         },
         {
+          "name": "hostcap.go",
+          "loc": 71
+        },
+        {
           "name": "items.go",
           "loc": 102
         },
         {
           "name": "module.go",
-          "loc": 497
+          "loc": 501
         },
         {
           "name": "resource.go",
@@ -2312,7 +2316,7 @@
           "loc": 71
         }
       ],
-      "imports": 8,
+      "imports": 9,
       "importedBy": 33,
       "x": 78.6,
       "y": 17,
@@ -2363,8 +2367,8 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "loc": 5469,
-      "testLoc": 2536,
+      "loc": 5448,
+      "testLoc": 2575,
       "files": [
         {
           "name": "backup_work.go",
@@ -2396,11 +2400,11 @@
         },
         {
           "name": "host_capabilities.go",
-          "loc": 172
+          "loc": 153
         },
         {
           "name": "hub_local.go",
-          "loc": 314
+          "loc": 309
         },
         {
           "name": "hub_ops.go",
@@ -2416,7 +2420,7 @@
         },
         {
           "name": "module.go",
-          "loc": 277
+          "loc": 280
         },
         {
           "name": "nodes.go",
@@ -2629,19 +2633,19 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package runtimes is the control service's runtime module: which service runtimes the machine has and how available each is (runtime.list), starting an installed but stopped engine through a plan (runtime.start), and the Docker engine's inventory beside containers (runtime.docker.inventory), and the runtime-scope extensions of the operation contract (runtime.ext.\u003cruntime\u003e.\u003cname\u003e, ext.go).",
-      "loc": 254,
-      "testLoc": 33,
+      "loc": 221,
+      "testLoc": 48,
       "files": [
         {
           "name": "ext.go",
-          "loc": 133
+          "loc": 127
         },
         {
           "name": "runtimes.go",
-          "loc": 121
+          "loc": 94
         }
       ],
-      "imports": 7,
+      "imports": 6,
       "importedBy": 1,
       "x": 165.6,
       "y": -133.7,
@@ -2685,8 +2689,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the control service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege grants, kept in ctl.db.",
-      "loc": 4416,
-      "testLoc": 800,
+      "loc": 4420,
+      "testLoc": 842,
       "files": [
         {
           "name": "adopter.go",
@@ -2694,7 +2698,7 @@
         },
         {
           "name": "backup.go",
-          "loc": 178
+          "loc": 175
         },
         {
           "name": "change.go",
@@ -2702,11 +2706,11 @@
         },
         {
           "name": "compose.go",
-          "loc": 203
+          "loc": 197
         },
         {
           "name": "credentials.go",
-          "loc": 223
+          "loc": 220
         },
         {
           "name": "discovered.go",
@@ -2722,7 +2726,7 @@
         },
         {
           "name": "ext.go",
-          "loc": 204
+          "loc": 195
         },
         {
           "name": "facts.go",
@@ -2734,7 +2738,7 @@
         },
         {
           "name": "hostcap.go",
-          "loc": 39
+          "loc": 78
         },
         {
           "name": "kube.go",
@@ -2742,7 +2746,7 @@
         },
         {
           "name": "lifecycle.go",
-          "loc": 461
+          "loc": 446
         },
         {
           "name": "list.go",
@@ -2750,7 +2754,7 @@
         },
         {
           "name": "module.go",
-          "loc": 575
+          "loc": 576
         },
         {
           "name": "process.go",
@@ -2773,7 +2777,7 @@
           "loc": 542
         }
       ],
-      "imports": 18,
+      "imports": 17,
       "importedBy": 1,
       "x": 219.3,
       "y": -139.3,
@@ -2937,8 +2941,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 1474,
-      "testLoc": 357,
+      "loc": 1480,
+      "testLoc": 444,
       "files": [
         {
           "name": "assemble.go",
@@ -2946,7 +2950,7 @@
         },
         {
           "name": "build.go",
-          "loc": 1128
+          "loc": 1134
         },
         {
           "name": "opmeta.go",
@@ -3156,13 +3160,17 @@
       "sub": 1,
       "group": "control",
       "module": "control/domain",
-      "doc": "Package hostcap is the host-capability domain: observed abilities of a managed server (what runtimes and later host-level agents it can use).",
-      "loc": 178,
-      "testLoc": 100,
+      "doc": "Package hostcap is the host-capability domain: observed abilities of a managed server (runtime engines and future host-level agents such as telemetry or backup helpers).",
+      "loc": 273,
+      "testLoc": 138,
       "files": [
         {
           "name": "hostcap.go",
-          "loc": 178
+          "loc": 250
+        },
+        {
+          "name": "runtime_catalog.go",
+          "loc": 23
         }
       ],
       "imports": 2,
@@ -7954,6 +7962,10 @@
     },
     {
       "from": "internal/control/app/dispatch",
+      "to": "internal/control/domain/hostcap"
+    },
+    {
+      "from": "internal/control/app/dispatch",
       "to": "internal/control/port"
     },
     {
@@ -8139,6 +8151,10 @@
     {
       "from": "internal/control/app/module",
       "to": "internal/control/domain/account"
+    },
+    {
+      "from": "internal/control/app/module",
+      "to": "internal/control/domain/hostcap"
     },
     {
       "from": "internal/control/app/module",
@@ -8386,10 +8402,6 @@
     },
     {
       "from": "internal/control/app/runtimes",
-      "to": "internal/control/domain/hostcap"
-    },
-    {
-      "from": "internal/control/app/runtimes",
       "to": "internal/control/port"
     },
     {
@@ -8451,10 +8463,6 @@
     {
       "from": "internal/control/app/service",
       "to": "internal/control/domain/discovery"
-    },
-    {
-      "from": "internal/control/app/service",
-      "to": "internal/control/domain/hostcap"
     },
     {
       "from": "internal/control/app/service",
@@ -9835,8 +9843,8 @@
   ],
   "stats": {
     "packages": 193,
-    "loc": 133982,
-    "testLoc": 42328,
+    "loc": 134143,
+    "testLoc": 42727,
     "edges": 892,
     "violations": 0,
     "unassigned": 0

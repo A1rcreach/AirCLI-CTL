@@ -239,7 +239,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				r.provide("clock", d.Clock)
 				r.provide("ids", d.IDs)
 				r.provide("machine.link", d.Daemon)
-				hostCaps := node.RuntimeListHostCapabilities{}
+				hostCaps := module.RuntimeListCapabilitySource{}
 				if d.Daemon != nil {
 					daemon := d.Daemon
 					hostCaps.List = daemon.Runtimes
@@ -851,7 +851,8 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 					SyncSSOKeys:            ssoMod.SyncVerifyKeys,
 					RunHostMetrics:         need[func(context.Context, time.Duration, func([]byte) error) error](r, "host.metrics.stream"),
 					Inventory:              need[node.InventorySource](r, "service.inventory.read"),
-					HostCapabilities:       need[node.HostCapabilitiesSource](r, "host.capabilities.read"),
+					HostCapabilities:       need[module.HostCapabilitySource](r, "host.capabilities.read"),
+					Log:                    d.Log,
 					Telemetry:              sink.ingest,
 					OnLocalTelemetryChange: sink.reconcile,
 					NotifyForward:          need[node.NotifyForwardReceiver](r, "notifications.forward"),
@@ -941,8 +942,13 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 		Pending: View(d.Store, func(tx port.Tx) port.PendingRepo { return tx }),
 		Clock:   d.Clock,
 	}
+	var dispHostCaps module.HostCapabilitySource
+	if d.Daemon != nil {
+		dispHostCaps = module.RuntimeListCapabilitySource{List: d.Daemon.Runtimes}
+	}
 	disp := &dispatch.Dispatcher{
 		Daemon:      d.Daemon,
+		HostCaps:    dispHostCaps,
 		WebReadOnly: d.CTL.ReadOnly,
 		Contract:    contract.Fingerprint,
 		Log:         d.Log,

@@ -299,7 +299,7 @@ func (s *SpokeLoop) drivePeer(ctx context.Context, peer SessionPeer, nodeID, caP
 			return err
 		}
 		s.Module.PushInventory(sctx, peer, nodeID)
-		s.Module.PushHostCapabilities(sctx, peer, nodeID)
+		_ = s.Module.PushHostCapabilities(sctx, peer, nodeID)
 		if !localHub && s.Module.NotifyForwardSource != nil {
 			_ = s.Module.NotifyForwardSource.FlushToHub(sctx, peer)
 		}

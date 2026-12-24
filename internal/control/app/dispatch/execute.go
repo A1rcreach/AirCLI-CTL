@@ -156,7 +156,11 @@ func (d *Dispatcher) runLocal(ctx context.Context, caller module.Caller, request
 			return api.ReadSessionInput(raw)
 		}
 	}
-	res, err := d.safe(def.Handler, call)
+	var res any
+	var err error
+	if err = d.checkHostCap(def, call); err == nil {
+		res, err = d.safe(def.Handler, call)
+	}
 	if a, ok := res.(module.Audited); ok {
 		res = a.Result
 	}

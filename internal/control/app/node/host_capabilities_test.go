@@ -1,9 +1,12 @@
 package node_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -23,7 +26,7 @@ type stubHostCaps struct {
 	err  error
 }
 
-func (s stubHostCaps) NodeHostCapabilities(context.Context) (hostcap.Snapshot, error) {
+func (s stubHostCaps) HostCapabilities(context.Context) (hostcap.Snapshot, error) {
 	return s.snap, s.err
 }
 
@@ -73,10 +76,10 @@ func TestHostCapabilitiesReportCachedOnDirectory(t *testing.T) {
 	if !ok || docker.State != hostcap.StateStopped {
 		t.Fatalf("docker capability: ok=%v %+v", ok, docker)
 	}
-	if err := hostcap.RequireReady(snap, runtimes.Systemd); err != nil {
+	if err := hostcap.DefaultCatalog().RequireReady(snap, runtimes.Systemd); err != nil {
 		t.Fatalf("systemd should be ready: %v", err)
 	}
-	if err := hostcap.RequireReady(snap, runtimes.Docker); err == nil {
+	if err := hostcap.DefaultCatalog().RequireReady(snap, runtimes.Docker); err == nil {
 		t.Fatal("docker stopped must fail RequireReady")
 	}
 
@@ -124,7 +127,7 @@ func TestPushHostCapabilitiesIgnoresGenerationFailure(t *testing.T) {
 }
 
 func TestSnapshotFromRuntimeListProjectsProbe(t *testing.T) {
-	snap := nodemod.SnapshotFromRuntimeList(api.RuntimeListResult{Runtimes: map[string]api.RuntimeStatus{
+	snap := module.SnapshotFromRuntimeList(api.RuntimeListResult{Runtimes: map[string]api.RuntimeStatus{
 		runtimes.Systemd: {State: hostcap.StateReady, Version: "255"},
 		runtimes.Docker:  {State: hostcap.StateReady, Flavor: "podman", Endpoint: "unix:///run/podman.sock"},
 	}})
@@ -140,9 +143,9 @@ func TestSnapshotFromRuntimeListProjectsProbe(t *testing.T) {
 	}
 }
 
-func TestRuntimeListHostCapabilitiesNilList(t *testing.T) {
-	var s nodemod.RuntimeListHostCapabilities
-	_, err := s.NodeHostCapabilities(context.Background())
+func TestRuntimeListCapabilitySourceNilList(t *testing.T) {
+	var s module.RuntimeListCapabilitySource
+	_, err := s.HostCapabilities(context.Background())
 	if err == nil {
 		t.Fatal("nil List must fail closed, not return an empty snapshot")
 	}
@@ -191,4 +194,40 @@ func TestEncodeHostCapabilitiesRequiresSource(t *testing.T) {
 	if len(info.HostCapabilities) != 0 || info.HostCapabilitiesAsOf != 0 {
 		t.Fatalf("unwired source must not invent a fresh observation: %+v", info)
 	}
+}
+
+func TestPushHostCapabilitiesReturnsAndLogsError(t *testing.T) {
+	var logBuf bytes.Buffer
+	mod := &nodemod.Module{
+		HostCapabilities: stubHostCaps{err: errors.New("probe boom")},
+		Log:              slog.New(slog.NewTextHandler(&logBuf, nil)),
+	}
+	err := mod.PushHostCapabilities(context.Background(), failingCapPeer{}, "node-1")
+	if err == nil {
+		t.Fatal("PushHostCapabilities must return probe error for caller observability")
+	}
+	if !strings.Contains(logBuf.String(), "host capabilities probe failed") {
+		t.Fatalf("expected structured warning log on probe failure, got %q", logBuf.String())
+	}
+
+	logBuf.Reset()
+	mod.HostCapabilities = stubHostCaps{snap: hostcap.Snapshot{Capabilities: []hostcap.Capability{
+		{Kind: runtimes.Systemd, State: hostcap.StateReady},
+	}}}
+	err = mod.PushHostCapabilities(context.Background(), failingCapPeer{reportErr: errors.New("hub down")}, "node-1")
+	if err == nil {
+		t.Fatal("PushHostCapabilities must return report error when hub rejects report")
+	}
+	if !strings.Contains(logBuf.String(), "host capabilities report failed") {
+		t.Fatalf("expected structured warning log on report failure, got %q", logBuf.String())
+	}
+}
+
+type failingCapPeer struct {
+	nodemod.SessionPeer
+	reportErr error
+}
+
+func (p failingCapPeer) HostCapabilitiesReport(context.Context, api.NodeHostCapabilitiesReportParams) error {
+	return p.reportErr
 }

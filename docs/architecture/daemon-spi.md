@@ -112,7 +112,7 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `KeyGen` | `Generate`：生成密钥对，私钥不出 root 目录 | `host/sshkeygen` | `ssh.keys.generate` 记撤销步骤 |
 | `TreeWatcher`、`TreeScanner` | `Watch`；`Items`、`Walk`、`Lstat`：监视和有界遍历目录树 | `host/fswatch` | `fs_items`、`fs_scans`（`app/monitor`） |
 | `Packages` | `Installed` | `host/packages` | 只读；安装经 `Units.RunTransient` |
-| `HostMetricsSampler`、`HostCapabilityProber`、`HostProcessTop` | 多频主机指标流采样（static/fast/slow/cap 经 `state.host.telemetry` 扇出推送给控制服务）、P2 硬件与运行时能力探测、按需 Top N 进程采样（`state.host.top`）；控制服务进程不直接触碰 `/proc`、sysfs、D-Bus 或 docker.sock | `host/metrics`、`host/metrics/probes`（复用 `spi.UnitObserver` 与配置的 Docker socket） | 只读 |
+| `HostMetricsSampler`、`HostTelemetryProber`、`HostProcessTop` | 多频主机指标流采样（static/fast/slow/cap 经 `state.host.telemetry` 扇出推送给控制服务）、P2 硬件与运行时能力探测、按需 Top N 进程采样（`state.host.top`）；控制服务进程不直接触碰 `/proc`、sysfs、D-Bus 或 docker.sock | `host/metrics`、`host/metrics/probes`（复用 `spi.UnitObserver` 与配置的 Docker socket） | 只读 |
 | `Anchor` | `Write(AnchorRecord)`：把 exec_log 链头写进 journald | `host/journald` | — |
 
 接口的完整签名和注释在 `internal/spi` 的源码里（`go doc ./internal/spi`）。

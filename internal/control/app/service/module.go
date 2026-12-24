@@ -21,6 +21,7 @@ import (
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
 
@@ -135,20 +136,20 @@ func (m *Module) Ops() []module.OpDef {
 	standard, critical := api.ConfirmStandard, api.ConfirmCritical
 	return append([]module.OpDef{
 		module.Typed(module.OpDef{Op: api.OpServiceCreate, Meta: auth, Effect: w, Confirm: standard, Resource: module.TypedResourceLoader(m.createResource)}, m.create),
-		module.Typed(module.OpDef{Op: api.OpServiceRedeliver, Meta: internal, Effect: w, Confirm: standard, Resource: module.TypedResourceLoader(m.redeliverResource)}, m.redeliverOne),
+		module.Typed(module.OpDef{Op: api.OpServiceRedeliver, Meta: internal, Effect: w, Confirm: standard, Resource: module.TypedResourceLoader(m.redeliverResource), HostCap: module.TypedHostCap(m.redeliverRuntimeHostCap)}, m.redeliverOne),
 		module.Typed(module.OpDef{Op: api.OpServiceDiscoverySync, Meta: internal, Effect: w, Confirm: standard, Resource: one}, m.syncDiscovered),
 		module.Typed(module.OpDef{Op: api.OpServiceUpdate, Meta: auth, Effect: w, Confirm: standard, Resource: module.TypedResourceLoader(m.updateResource)}, m.update),
 		module.Typed(module.OpDef{Op: api.OpServiceDesiredStateSet, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.setDesired),
 		module.Typed(module.OpDef{Op: api.OpServiceDelete, Meta: auth, Effect: w, Confirm: critical, Resource: one}, m.delete),
-		module.Typed(module.OpDef{Op: api.OpServiceInstall, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.install),
-		module.Typed(module.OpDef{Op: api.OpServiceStart, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceStart)),
-		module.Typed(module.OpDef{Op: api.OpServiceStop, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceStop)),
-		module.Typed(module.OpDef{Op: api.OpServiceRestart, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceRestart)),
-		module.Typed(module.OpDef{Op: api.OpServiceReload, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceReload)),
-		module.Typed(module.OpDef{Op: api.OpServiceEnable, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceEnable)),
-		module.Typed(module.OpDef{Op: api.OpServiceDisable, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceDisable)),
-		module.Typed(module.OpDef{Op: api.OpServiceUninstall, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.uninstall),
-		module.Typed(module.OpDef{Op: api.OpServiceBackup, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.backup),
+		module.Typed(module.OpDef{Op: api.OpServiceInstall, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.installRuntimeHostCap}, m.install),
+		module.Typed(module.OpDef{Op: api.OpServiceStart, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.lifecycle(api.OpServiceStart)),
+		module.Typed(module.OpDef{Op: api.OpServiceStop, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.lifecycle(api.OpServiceStop)),
+		module.Typed(module.OpDef{Op: api.OpServiceRestart, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.lifecycle(api.OpServiceRestart)),
+		module.Typed(module.OpDef{Op: api.OpServiceReload, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.lifecycle(api.OpServiceReload)),
+		module.Typed(module.OpDef{Op: api.OpServiceEnable, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.lifecycle(api.OpServiceEnable)),
+		module.Typed(module.OpDef{Op: api.OpServiceDisable, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.lifecycle(api.OpServiceDisable)),
+		module.Typed(module.OpDef{Op: api.OpServiceUninstall, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.uninstall),
+		module.Typed(module.OpDef{Op: api.OpServiceBackup, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: m.backupRuntimeHostCap}, m.backup),
 		module.Typed(module.OpDef{Op: api.OpServiceList, Meta: auth, Effect: r, Resource: none, ListFilter: m.serviceItems()}, m.list),
 		module.Typed(module.OpDef{Op: api.OpServiceShow, Meta: auth, Effect: r, Resource: one, Fields: []string{"id", "info", "spec", "monitor", "plain", "grants", "artifact_digest", "stale", "expected"}}, m.show),
 		module.Typed(module.OpDef{Op: api.OpServiceExport, Meta: auth, Effect: r, Resource: one}, m.export),
@@ -165,12 +166,12 @@ func (m *Module) Ops() []module.OpDef {
 		module.Typed(module.OpDef{Op: api.OpServiceSandboxGrant, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.grantSandbox),
 		module.Typed(module.OpDef{Op: api.OpServiceSandboxRevoke, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.revoke(svc.GrantSandbox)),
 		module.Typed(module.OpDef{Op: api.OpSystemStatus, Meta: auth, Effect: r, Resource: none, ListFilter: m.statusItems()}, m.statusAll),
-		module.Typed(module.OpDef{Op: api.OpServiceRestore, Meta: auth, Effect: w, Confirm: critical, Resource: one}, m.restore),
+		module.Typed(module.OpDef{Op: api.OpServiceRestore, Meta: auth, Effect: w, Confirm: critical, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.restore),
 		module.Typed(module.OpDef{Op: api.OpServiceTemplateList, Meta: auth, Effect: r, Resource: none}, m.templateList),
 		module.Typed(module.OpDef{Op: api.OpServiceComposeHistory, Meta: auth, Effect: r, Resource: one}, m.composeHistory),
 		module.Typed(module.OpDef{Op: api.OpServiceComposeShow, Meta: auth, Effect: r, Resource: one}, m.composeShow),
-		module.Typed(module.OpDef{Op: api.OpServiceComposeImport, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.composeImport),
-		module.Typed(module.OpDef{Op: api.OpServiceComposeSet, Meta: auth, Effect: w, Confirm: critical, Resource: one}, m.composeSet),
+		module.Typed(module.OpDef{Op: api.OpServiceComposeImport, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: module.RequireHostCap(runtimes.Docker)}, m.composeImport),
+		module.Typed(module.OpDef{Op: api.OpServiceComposeSet, Meta: auth, Effect: w, Confirm: critical, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.composeSet),
 	}, m.extOps()...)
 }
 

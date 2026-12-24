@@ -42,13 +42,13 @@ type Collector struct {
 	KubeProbe     KubeProbeFunc
 
 	// Injectable hooks for deterministic unit testing
-	ProbeSystemdFn func(ctx context.Context, now int64) *spi.SystemdCapability
-	ProbeDockerFn  func(ctx context.Context, now int64) *spi.DockerCapability
-	ProbeGPUFn     func(ctx context.Context, now int64) *spi.GPUCapability
-	ProbeSMARTFn   func(ctx context.Context, now int64) *spi.SMARTCapability
+	ProbeSystemdFn func(ctx context.Context, now int64) *spi.SystemdProbe
+	ProbeDockerFn  func(ctx context.Context, now int64) *spi.DockerProbe
+	ProbeGPUFn     func(ctx context.Context, now int64) *spi.GPUProbe
+	ProbeSMARTFn   func(ctx context.Context, now int64) *spi.SMARTProbe
 
 	smartMu     sync.Mutex
-	smartCached *spi.SMARTCapability
+	smartCached *spi.SMARTProbe
 	smartAt     time.Time
 }
 
@@ -61,11 +61,11 @@ func (c *Collector) now() time.Time {
 
 // Collect gathers all P2 capabilities, reusing the cached SMART observation
 // until SMARTInterval elapses so physical disks are not woken frequently.
-func (c *Collector) Collect(ctx context.Context) spi.HostCapabilities {
+func (c *Collector) Collect(ctx context.Context) spi.HostTelemetryProbes {
 	nowT := c.now()
 	now := nowT.Unix()
 
-	return spi.HostCapabilities{
+	return spi.HostTelemetryProbes{
 		Systemd: c.probeSystemd(ctx, now),
 		Docker:  c.probeDocker(ctx, now),
 		Kube:    c.probeKube(ctx, now),
@@ -76,21 +76,21 @@ func (c *Collector) Collect(ctx context.Context) spi.HostCapabilities {
 	}
 }
 
-func (c *Collector) probeSystemd(ctx context.Context, now int64) *spi.SystemdCapability {
+func (c *Collector) probeSystemd(ctx context.Context, now int64) *spi.SystemdProbe {
 	if c.ProbeSystemdFn != nil {
 		return c.ProbeSystemdFn(ctx, now)
 	}
 	if c.Units == nil {
-		return &spi.SystemdCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapUnsupported, ObservedAt: now, Note: "systemd observer unavailable"},
+		return &spi.SystemdProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeUnsupported, ObservedAt: now, Note: "systemd observer unavailable"},
 		}
 	}
 	pctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	units, err := c.Units.List(pctx, "*.service")
 	if err != nil {
-		return &spi.SystemdCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapDegraded, ObservedAt: now, Note: err.Error()},
+		return &spi.SystemdProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeDegraded, ObservedAt: now, Note: err.Error()},
 		}
 	}
 	var failed []string
@@ -103,14 +103,14 @@ func (c *Collector) probeSystemd(ctx context.Context, now int64) *spi.SystemdCap
 	if len(listed) > maxFailedUnitsListed {
 		listed = listed[:maxFailedUnitsListed]
 	}
-	return &spi.SystemdCapability{
-		CapabilityState: spi.CapabilityState{Status: spi.CapReady, ObservedAt: now},
-		FailedCount:     len(failed),
-		FailedUnits:     listed,
+	return &spi.SystemdProbe{
+		ProbeState:  spi.ProbeState{Status: spi.ProbeReady, ObservedAt: now},
+		FailedCount: len(failed),
+		FailedUnits: listed,
 	}
 }
 
-func (c *Collector) probeDocker(ctx context.Context, now int64) *spi.DockerCapability {
+func (c *Collector) probeDocker(ctx context.Context, now int64) *spi.DockerProbe {
 	if c.ProbeDockerFn != nil {
 		return c.ProbeDockerFn(ctx, now)
 	}
@@ -120,37 +120,37 @@ func (c *Collector) probeDocker(ctx context.Context, now int64) *spi.DockerCapab
 	}
 	if _, err := os.Stat(sock); err != nil {
 		if errors.Is(err, os.ErrPermission) {
-			return &spi.DockerCapability{
-				CapabilityState: spi.CapabilityState{Status: spi.CapUnprivileged, ObservedAt: now, Note: "docker socket permission denied"},
+			return &spi.DockerProbe{
+				ProbeState: spi.ProbeState{Status: spi.ProbeUnprivileged, ObservedAt: now, Note: "docker socket permission denied"},
 			}
 		}
-		return &spi.DockerCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapUnsupported, ObservedAt: now},
+		return &spi.DockerProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeUnsupported, ObservedAt: now},
 		}
 	}
 	client := unixhttp.Client{Socket: sock, Timeout: 2 * time.Second, Limit: 2 << 20}
 	resp, err := client.Do(ctx, "GET", "/containers/json?all=1", "", nil)
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) || strings.Contains(strings.ToLower(err.Error()), "permission denied") {
-			return &spi.DockerCapability{
-				CapabilityState: spi.CapabilityState{Status: spi.CapUnprivileged, ObservedAt: now, Note: "docker socket permission denied"},
+			return &spi.DockerProbe{
+				ProbeState: spi.ProbeState{Status: spi.ProbeUnprivileged, ObservedAt: now, Note: "docker socket permission denied"},
 			}
 		}
-		return &spi.DockerCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapDegraded, ObservedAt: now, Note: err.Error()},
+		return &spi.DockerProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeDegraded, ObservedAt: now, Note: err.Error()},
 		}
 	}
 	if !resp.OK() {
-		return &spi.DockerCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapDegraded, ObservedAt: now, Note: "docker api non-2xx"},
+		return &spi.DockerProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeDegraded, ObservedAt: now, Note: "docker api non-2xx"},
 		}
 	}
 	var list []struct {
 		State string `json:"State"`
 	}
 	if err := json.Unmarshal(resp.Body, &list); err != nil {
-		return &spi.DockerCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapDegraded, ObservedAt: now, Note: "docker api decode error"},
+		return &spi.DockerProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeDegraded, ObservedAt: now, Note: "docker api decode error"},
 		}
 	}
 	var running, stopped int
@@ -161,43 +161,43 @@ func (c *Collector) probeDocker(ctx context.Context, now int64) *spi.DockerCapab
 			stopped++
 		}
 	}
-	return &spi.DockerCapability{
-		CapabilityState: spi.CapabilityState{Status: spi.CapReady, ObservedAt: now},
-		Running:         running,
-		Stopped:         stopped,
-		Total:           len(list),
+	return &spi.DockerProbe{
+		ProbeState: spi.ProbeState{Status: spi.ProbeReady, ObservedAt: now},
+		Running:    running,
+		Stopped:    stopped,
+		Total:      len(list),
 	}
 }
 
-func (c *Collector) probeKube(ctx context.Context, now int64) *spi.KubeCapability {
+func (c *Collector) probeKube(ctx context.Context, now int64) *spi.KubeProbe {
 	if c.KubeProbe == nil {
-		return &spi.KubeCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapUnsupported, ObservedAt: now},
+		return &spi.KubeProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeUnsupported, ObservedAt: now},
 		}
 	}
 	ready, pods, supported, err := c.KubeProbe(ctx)
 	if !supported {
-		return &spi.KubeCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapUnsupported, ObservedAt: now},
+		return &spi.KubeProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeUnsupported, ObservedAt: now},
 		}
 	}
 	if err != nil {
-		return &spi.KubeCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapDegraded, ObservedAt: now, Note: err.Error()},
+		return &spi.KubeProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeDegraded, ObservedAt: now, Note: err.Error()},
 		}
 	}
-	return &spi.KubeCapability{
-		CapabilityState: spi.CapabilityState{Status: spi.CapReady, ObservedAt: now},
-		NodeReady:       &ready,
-		PodCount:        &pods,
+	return &spi.KubeProbe{
+		ProbeState: spi.ProbeState{Status: spi.ProbeReady, ObservedAt: now},
+		NodeReady:  &ready,
+		PodCount:   &pods,
 	}
 }
 
-func (c *Collector) probeThermal(now int64) *spi.ThermalCapability {
+func (c *Collector) probeThermal(now int64) *spi.ThermalProbe {
 	sensors := sysfs.ReadTemperatures(c.SysfsRoot)
 	if len(sensors) == 0 {
-		return &spi.ThermalCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapUnsupported, ObservedAt: now},
+		return &spi.ThermalProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeUnsupported, ObservedAt: now},
 		}
 	}
 	var maxTemp float64
@@ -210,15 +210,15 @@ func (c *Collector) probeThermal(now int64) *spi.ThermalCapability {
 			hotName = s.Name
 		}
 	}
-	return &spi.ThermalCapability{
-		CapabilityState: spi.CapabilityState{Status: spi.CapReady, ObservedAt: now},
-		MaxTempC:        &maxTemp,
-		HotSensor:       hotName,
-		Sensors:         out,
+	return &spi.ThermalProbe{
+		ProbeState: spi.ProbeState{Status: spi.ProbeReady, ObservedAt: now},
+		MaxTempC:   &maxTemp,
+		HotSensor:  hotName,
+		Sensors:    out,
 	}
 }
 
-func (c *Collector) probeGPU(ctx context.Context, now int64) *spi.GPUCapability {
+func (c *Collector) probeGPU(ctx context.Context, now int64) *spi.GPUProbe {
 	if c.ProbeGPUFn != nil {
 		return c.ProbeGPUFn(ctx, now)
 	}
@@ -234,15 +234,15 @@ func (c *Collector) probeGPU(ctx context.Context, now int64) *spi.GPUCapability 
 				"--format=csv,noheader,nounits",
 			}, execx.Options{Timeout: 3 * time.Second})
 			if err != nil {
-				return &spi.GPUCapability{
-					CapabilityState: spi.CapabilityState{Status: spi.CapDegraded, ObservedAt: now, Note: "nvidia-smi failed"},
+				return &spi.GPUProbe{
+					ProbeState: spi.ProbeState{Status: spi.ProbeDegraded, ObservedAt: now, Note: "nvidia-smi failed"},
 				}
 			}
 			devs := parseNvidiaSMI(string(res.Stdout))
 			if len(devs) > 0 {
-				return &spi.GPUCapability{
-					CapabilityState: spi.CapabilityState{Status: spi.CapReady, ObservedAt: now},
-					Devices:         devs,
+				return &spi.GPUProbe{
+					ProbeState: spi.ProbeState{Status: spi.ProbeReady, ObservedAt: now},
+					Devices:    devs,
 				}
 			}
 		}
@@ -250,8 +250,8 @@ func (c *Collector) probeGPU(ctx context.Context, now int64) *spi.GPUCapability 
 	// 2. Generic DRM sysfs (AMD/Intel)
 	drm := sysfs.ReadDRMGPUs(c.SysfsRoot)
 	if len(drm) == 0 {
-		return &spi.GPUCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapUnsupported, ObservedAt: now},
+		return &spi.GPUProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeUnsupported, ObservedAt: now},
 		}
 	}
 	devs := make([]spi.GPUDevice, 0, len(drm))
@@ -264,9 +264,9 @@ func (c *Collector) probeGPU(ctx context.Context, now int64) *spi.GPUCapability 
 			TempC:         g.TempC,
 		})
 	}
-	return &spi.GPUCapability{
-		CapabilityState: spi.CapabilityState{Status: spi.CapReady, ObservedAt: now},
-		Devices:         devs,
+	return &spi.GPUProbe{
+		ProbeState: spi.ProbeState{Status: spi.ProbeReady, ObservedAt: now},
+		Devices:    devs,
 	}
 }
 
@@ -301,7 +301,7 @@ func parseNvidiaSMI(raw string) []spi.GPUDevice {
 	return out
 }
 
-func (c *Collector) probeSMARTCached(ctx context.Context, nowT time.Time) *spi.SMARTCapability {
+func (c *Collector) probeSMARTCached(ctx context.Context, nowT time.Time) *spi.SMARTProbe {
 	interval := c.SMARTInterval
 	if interval <= 0 {
 		interval = defaultSMARTInterval
@@ -322,7 +322,7 @@ func (c *Collector) probeSMARTCached(ctx context.Context, nowT time.Time) *spi.S
 	return fresh
 }
 
-func (c *Collector) probeSMART(ctx context.Context, now int64) *spi.SMARTCapability {
+func (c *Collector) probeSMART(ctx context.Context, now int64) *spi.SMARTProbe {
 	if c.ProbeSMARTFn != nil {
 		return c.ProbeSMARTFn(ctx, now)
 	}
@@ -330,11 +330,11 @@ func (c *Collector) probeSMART(ctx context.Context, now int64) *spi.SMARTCapabil
 	nvmes := sysfs.ReadNVMeDevices(c.SysfsRoot)
 	if len(nvmes) > 0 {
 		disks := make([]spi.SMARTDisk, 0, len(nvmes))
-		status := spi.CapReady
+		status := spi.ProbeReady
 		for _, n := range nvmes {
 			h := n.Healthy
 			if !h {
-				status = spi.CapDegraded
+				status = spi.ProbeDegraded
 			}
 			disks = append(disks, spi.SMARTDisk{
 				Device:  n.Name,
@@ -344,17 +344,17 @@ func (c *Collector) probeSMART(ctx context.Context, now int64) *spi.SMARTCapabil
 				State:   n.State,
 			})
 		}
-		return &spi.SMARTCapability{
-			CapabilityState: spi.CapabilityState{Status: status, ObservedAt: now},
-			Disks:           disks,
+		return &spi.SMARTProbe{
+			ProbeState: spi.ProbeState{Status: status, ObservedAt: now},
+			Disks:      disks,
 		}
 	}
 
 	// 2. Check for physical SATA/SAS disks; if none (cloud VPS/container), report unsupported.
 	phys := findPhysicalSATA()
 	if len(phys) == 0 {
-		return &spi.SMARTCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapUnsupported, ObservedAt: now},
+		return &spi.SMARTProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeUnsupported, ObservedAt: now},
 		}
 	}
 	smartBin := ""
@@ -365,8 +365,8 @@ func (c *Collector) probeSMART(ctx context.Context, now int64) *spi.SMARTCapabil
 		}
 	}
 	if smartBin == "" {
-		return &spi.SMARTCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapUnsupported, ObservedAt: now, Note: "smartctl not installed"},
+		return &spi.SMARTProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeUnsupported, ObservedAt: now, Note: "smartctl not installed"},
 		}
 	}
 
@@ -407,18 +407,18 @@ func (c *Collector) probeSMART(ctx context.Context, now int64) *spi.SMARTCapabil
 		}
 	}
 	if len(disks) > 0 {
-		return &spi.SMARTCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapReady, ObservedAt: now},
-			Disks:           disks,
+		return &spi.SMARTProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeReady, ObservedAt: now},
+			Disks:      disks,
 		}
 	}
 	if unpriv {
-		return &spi.SMARTCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapUnprivileged, ObservedAt: now, Note: "disk SMART requires read privilege"},
+		return &spi.SMARTProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeUnprivileged, ObservedAt: now, Note: "disk SMART requires read privilege"},
 		}
 	}
-	return &spi.SMARTCapability{
-		CapabilityState: spi.CapabilityState{Status: spi.CapUnsupported, ObservedAt: now},
+	return &spi.SMARTProbe{
+		ProbeState: spi.ProbeState{Status: spi.ProbeUnsupported, ObservedAt: now},
 	}
 }
 
@@ -441,11 +441,11 @@ func findPhysicalSATA() []string {
 	return out
 }
 
-func (c *Collector) probePower(now int64) *spi.PowerCapability {
+func (c *Collector) probePower(now int64) *spi.PowerProbe {
 	ps := sysfs.ReadPowerSupplies(c.SysfsRoot)
 	if len(ps) == 0 {
-		return &spi.PowerCapability{
-			CapabilityState: spi.CapabilityState{Status: spi.CapUnsupported, ObservedAt: now},
+		return &spi.PowerProbe{
+			ProbeState: spi.ProbeState{Status: spi.ProbeUnsupported, ObservedAt: now},
 		}
 	}
 	onBat := false
@@ -458,9 +458,9 @@ func (c *Collector) probePower(now int64) *spi.PowerCapability {
 			capPct = p.CapacityPct
 		}
 	}
-	return &spi.PowerCapability{
-		CapabilityState: spi.CapabilityState{Status: spi.CapReady, ObservedAt: now},
-		OnBattery:       &onBat,
-		CapacityPct:     capPct,
+	return &spi.PowerProbe{
+		ProbeState:  spi.ProbeState{Status: spi.ProbeReady, ObservedAt: now},
+		OnBattery:   &onBat,
+		CapacityPct: capPct,
 	}
 }

@@ -89,9 +89,6 @@ func (m *Module) composeImport(c module.TypedCall[api.ComposeImportParams]) (any
 	if _, err := m.composeService(c.Call, p.Name); err != nil {
 		return nil, err
 	}
-	if err := m.requireHostCapabilityReady(c.Ctx, api.RuntimeDocker); err != nil {
-		return nil, err
-	}
 	params, _ := json.Marshal(api.ExtServiceParams{Name: p.Name})
 	a, err := m.Machine.Ext(c.Ctx, api.ExtCall{Runtime: api.RuntimeDocker, Name: api.ExtDockerComposeFiles, Service: p.Name, Params: params})
 	if err != nil {
@@ -147,9 +144,6 @@ func (m *Module) composeSet(c module.TypedCall[api.ComposeSetParams]) (any, erro
 		return nil, fault.User(fault.Conflict, "err.detail.service.service_external_compose_project_registered_read", map[string]string{"service": fmt.Sprint(p.Name)}, "service %s is an external compose project (registered): read-only; adopt it to write its file", p.Name)
 	}
 	if err := stale(c.Call, rec); err != nil {
-		return nil, err
-	}
-	if err := m.requireRecordHostCapabilityReady(c.Ctx, rec); err != nil {
 		return nil, err
 	}
 	var cur port.ComposeVersion

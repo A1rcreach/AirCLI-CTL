@@ -30,40 +30,40 @@ func TestProbesTriStateAndSMARTCaching(t *testing.T) {
 		SysfsRoot:     root,
 		DockerSocket:  filepath.Join(root, "missing-docker.sock"),
 		SMARTInterval: 10 * time.Minute,
-		ProbeSystemdFn: func(_ context.Context, now int64) *spi.SystemdCapability {
-			return &spi.SystemdCapability{
-				CapabilityState: spi.CapabilityState{Status: spi.CapReady, ObservedAt: now},
-				FailedCount:     1,
-				FailedUnits:     []string{"airctl-demo.service"},
+		ProbeSystemdFn: func(_ context.Context, now int64) *spi.SystemdProbe {
+			return &spi.SystemdProbe{
+				ProbeState:  spi.ProbeState{Status: spi.ProbeReady, ObservedAt: now},
+				FailedCount: 1,
+				FailedUnits: []string{"airctl-demo.service"},
 			}
 		},
-		ProbeGPUFn: func(_ context.Context, now int64) *spi.GPUCapability {
-			return &spi.GPUCapability{
-				CapabilityState: spi.CapabilityState{Status: spi.CapUnsupported, ObservedAt: now},
+		ProbeGPUFn: func(_ context.Context, now int64) *spi.GPUProbe {
+			return &spi.GPUProbe{
+				ProbeState: spi.ProbeState{Status: spi.ProbeUnsupported, ObservedAt: now},
 			}
 		},
-		ProbeSMARTFn: func(_ context.Context, now int64) *spi.SMARTCapability {
+		ProbeSMARTFn: func(_ context.Context, now int64) *spi.SMARTProbe {
 			smartCalls++
-			return &spi.SMARTCapability{
-				CapabilityState: spi.CapabilityState{Status: spi.CapUnprivileged, ObservedAt: now, Note: "no cap_sys_rawio"},
+			return &spi.SMARTProbe{
+				ProbeState: spi.ProbeState{Status: spi.ProbeUnprivileged, ObservedAt: now, Note: "no cap_sys_rawio"},
 			}
 		},
 	}
 
 	caps1 := c.Collect(context.Background())
-	if caps1.Systemd == nil || caps1.Systemd.Status != spi.CapReady || caps1.Systemd.FailedCount != 1 {
+	if caps1.Systemd == nil || caps1.Systemd.Status != spi.ProbeReady || caps1.Systemd.FailedCount != 1 {
 		t.Fatalf("unexpected systemd cap: %+v", caps1.Systemd)
 	}
-	if caps1.Docker == nil || caps1.Docker.Status != spi.CapUnsupported {
+	if caps1.Docker == nil || caps1.Docker.Status != spi.ProbeUnsupported {
 		t.Fatalf("expected docker unsupported on missing socket, got %+v", caps1.Docker)
 	}
-	if caps1.SMART == nil || caps1.SMART.Status != spi.CapUnprivileged {
+	if caps1.SMART == nil || caps1.SMART.Status != spi.ProbeUnprivileged {
 		t.Fatalf("expected smart unprivileged, got %+v", caps1.SMART)
 	}
-	if caps1.Thermal == nil || caps1.Thermal.Status != spi.CapUnsupported {
+	if caps1.Thermal == nil || caps1.Thermal.Status != spi.ProbeUnsupported {
 		t.Fatalf("expected thermal unsupported on empty hwmon, got %+v", caps1.Thermal)
 	}
-	if caps1.Power == nil || caps1.Power.Status != spi.CapUnsupported {
+	if caps1.Power == nil || caps1.Power.Status != spi.ProbeUnsupported {
 		t.Fatalf("expected power unsupported, got %+v", caps1.Power)
 	}
 	if smartCalls != 1 {

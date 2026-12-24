@@ -109,38 +109,38 @@ type HostSlowMetrics struct {
 	ClockSynced      *bool             `json:"clock_synced,omitempty"`
 }
 
-// CapabilityStatus describes the observed readiness of a hardware/runtime probe.
-type CapabilityStatus string
+// ProbeStatus describes the observed readiness of a hardware/runtime probe.
+type ProbeStatus string
 
 const (
-	CapReady        CapabilityStatus = "ready"
-	CapUnprivileged CapabilityStatus = "unprivileged"
-	CapUnsupported  CapabilityStatus = "unsupported"
-	CapDegraded     CapabilityStatus = "degraded"
+	ProbeReady        ProbeStatus = "ready"
+	ProbeUnprivileged ProbeStatus = "unprivileged"
+	ProbeUnsupported  ProbeStatus = "unsupported"
+	ProbeDegraded     ProbeStatus = "degraded"
 )
 
-// CapabilityState records the observation status and timestamp of one probe.
-type CapabilityState struct {
-	Status     CapabilityStatus `json:"status"`
-	ObservedAt int64            `json:"observed_at"`
-	Note       string           `json:"note,omitempty"`
+// ProbeState records the observation status and timestamp of one probe.
+type ProbeState struct {
+	Status     ProbeStatus `json:"status"`
+	ObservedAt int64       `json:"observed_at"`
+	Note       string      `json:"note,omitempty"`
 }
 
-type SystemdCapability struct {
-	CapabilityState
+type SystemdProbe struct {
+	ProbeState
 	FailedCount int      `json:"failed_count"`
 	FailedUnits []string `json:"failed_units,omitempty"`
 }
 
-type DockerCapability struct {
-	CapabilityState
+type DockerProbe struct {
+	ProbeState
 	Running int `json:"running"`
 	Stopped int `json:"stopped"`
 	Total   int `json:"total"`
 }
 
-type KubeCapability struct {
-	CapabilityState
+type KubeProbe struct {
+	ProbeState
 	NodeReady *bool `json:"node_ready,omitempty"`
 	PodCount  *int  `json:"pod_count,omitempty"`
 }
@@ -150,8 +150,8 @@ type ThermalReading struct {
 	TempC float64 `json:"temp_c"`
 }
 
-type ThermalCapability struct {
-	CapabilityState
+type ThermalProbe struct {
+	ProbeState
 	MaxTempC  *float64         `json:"max_temp_c,omitempty"`
 	HotSensor string           `json:"hot_sensor,omitempty"`
 	Sensors   []ThermalReading `json:"sensors,omitempty"`
@@ -165,8 +165,8 @@ type GPUDevice struct {
 	TempC         *float64 `json:"temp_c,omitempty"`
 }
 
-type GPUCapability struct {
-	CapabilityState
+type GPUProbe struct {
+	ProbeState
 	Devices []GPUDevice `json:"devices,omitempty"`
 }
 
@@ -178,26 +178,26 @@ type SMARTDisk struct {
 	State   string   `json:"state,omitempty"`
 }
 
-type SMARTCapability struct {
-	CapabilityState
+type SMARTProbe struct {
+	ProbeState
 	Disks []SMARTDisk `json:"disks,omitempty"`
 }
 
-type PowerCapability struct {
-	CapabilityState
+type PowerProbe struct {
+	ProbeState
 	OnBattery   *bool `json:"on_battery,omitempty"`
 	CapacityPct *int  `json:"capacity_pct,omitempty"`
 }
 
-// HostCapabilities holds low-frequency capability-driven host observations.
-type HostCapabilities struct {
-	Systemd *SystemdCapability `json:"systemd,omitempty"`
-	Docker  *DockerCapability  `json:"docker,omitempty"`
-	Kube    *KubeCapability    `json:"kube,omitempty"`
-	Thermal *ThermalCapability `json:"thermal,omitempty"`
-	GPU     *GPUCapability     `json:"gpu,omitempty"`
-	SMART   *SMARTCapability   `json:"smart,omitempty"`
-	Power   *PowerCapability   `json:"power,omitempty"`
+// HostTelemetryProbes holds low-frequency capability-driven host observations.
+type HostTelemetryProbes struct {
+	Systemd *SystemdProbe `json:"systemd,omitempty"`
+	Docker  *DockerProbe  `json:"docker,omitempty"`
+	Kube    *KubeProbe    `json:"kube,omitempty"`
+	Thermal *ThermalProbe `json:"thermal,omitempty"`
+	GPU     *GPUProbe     `json:"gpu,omitempty"`
+	SMART   *SMARTProbe   `json:"smart,omitempty"`
+	Power   *PowerProbe   `json:"power,omitempty"`
 }
 
 // HostProcessTopEntry is one process row from on-demand Top N sampling.
@@ -211,9 +211,9 @@ type HostProcessTopEntry struct {
 	UnitName string
 }
 
-// HostCapabilityProber collects low-frequency capability-driven observations.
-type HostCapabilityProber interface {
-	Collect(ctx context.Context) HostCapabilities
+// HostTelemetryProber collects low-frequency capability-driven observations.
+type HostTelemetryProber interface {
+	Collect(ctx context.Context) HostTelemetryProbes
 }
 
 // HostMetricsSink receives typed metrics frames from a HostMetricsSampler.

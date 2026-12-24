@@ -13,7 +13,6 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/hostcap"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
@@ -51,7 +50,7 @@ func (m *Module) Ops() []module.OpDef {
 	return append([]module.OpDef{
 		module.Typed(module.OpDef{Op: api.OpRuntimeList, Meta: auth, Effect: module.Read, Resource: sys}, m.list),
 		module.Typed(module.OpDef{Op: api.OpRuntimeStart, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: sys}, m.start),
-		module.Typed(module.OpDef{Op: api.OpRuntimeDockerInventory, Meta: auth, Effect: module.Read, Resource: sys}, m.dockerInventory),
+		module.Typed(module.OpDef{Op: api.OpRuntimeDockerInventory, Meta: auth, Effect: module.Read, Resource: sys, HostCap: module.RequireHostCap(runtimes.Docker)}, m.dockerInventory),
 	}, m.extOps()...)
 }
 
@@ -91,31 +90,5 @@ func reason(st api.RuntimeStatus) string {
 }
 
 func (m *Module) dockerInventory(c module.TypedCall[api.Empty]) (any, error) {
-	if err := m.requireHostCapabilityReady(c.Ctx, runtimes.Docker); err != nil {
-		return nil, err
-	}
 	return m.Machine.DockerInventory(c.Ctx)
-}
-
-// requireHostCapabilityReady checks the live probe on the target server
-// (NodeLocal ops already execute there). Declaration lives on the runtime
-// table; this is the per-call gate, not a module-startup check.
-func (m *Module) requireHostCapabilityReady(ctx context.Context, kind string) error {
-	rs, err := m.Machine.Runtimes(ctx)
-	if err != nil {
-		return err
-	}
-	return hostcap.RequireReady(snapshotFromRuntimeList(rs), kind)
-}
-
-func snapshotFromRuntimeList(rs api.RuntimeListResult) hostcap.Snapshot {
-	byKind := make(map[string]hostcap.Probe, len(rs.Runtimes))
-	for kind, st := range rs.Runtimes {
-		byKind[kind] = hostcap.Probe{
-			State: st.State, Version: st.Version,
-			Endpoint: st.Endpoint, Flavor: st.Flavor,
-			ReasonKey: st.Reason.Key, ReasonArgs: st.Reason.Args,
-		}
-	}
-	return hostcap.SnapshotFromProbes(byKind)
 }

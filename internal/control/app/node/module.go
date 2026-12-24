@@ -3,6 +3,7 @@ package node
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net"
 	"sync"
 	"time"
@@ -41,7 +42,9 @@ type Module struct {
 	// Inventory builds the non-authoritative directory snapshot pushed each heartbeat.
 	Inventory InventorySource
 	// HostCapabilities builds the live host-capability snapshot pushed each heartbeat.
-	HostCapabilities HostCapabilitiesSource
+	HostCapabilities module.HostCapabilitySource
+	// Log receives structured warnings for non-fatal background failures (e.g. capability push).
+	Log *slog.Logger
 	// Sealer seals node/platform private keys at rest under the control master key.
 	Sealer port.Sealer
 	// Tunnels tracks active multiplexed tunnels to Spokes (lazy-initialized if nil).

@@ -12,43 +12,6 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
 
-// HostCapabilitiesSource supplies the local live host-capability snapshot.
-// Production wires Machine.Runtimes (host agent probe); tests may inject a stub.
-type HostCapabilitiesSource interface {
-	NodeHostCapabilities(ctx context.Context) (hostcap.Snapshot, error)
-}
-
-// RuntimeListHostCapabilities adapts api.RuntimeListResult into a Snapshot.
-type RuntimeListHostCapabilities struct {
-	List func(ctx context.Context) (api.RuntimeListResult, error)
-}
-
-// NodeHostCapabilities implements HostCapabilitiesSource.
-func (s RuntimeListHostCapabilities) NodeHostCapabilities(ctx context.Context) (hostcap.Snapshot, error) {
-	if s.List == nil {
-		return hostcap.Snapshot{}, fault.New(fault.Internal, "host capabilities probe is not wired")
-	}
-	list, err := s.List(ctx)
-	if err != nil {
-		return hostcap.Snapshot{}, err
-	}
-	return SnapshotFromRuntimeList(list), nil
-}
-
-// SnapshotFromRuntimeList adapts a live runtime.list result into the host
-// capability snapshot via hostcap.SnapshotFromProbes.
-func SnapshotFromRuntimeList(list api.RuntimeListResult) hostcap.Snapshot {
-	byKind := make(map[string]hostcap.Probe, len(list.Runtimes))
-	for kind, st := range list.Runtimes {
-		byKind[kind] = hostcap.Probe{
-			State: st.State, Version: st.Version,
-			Endpoint: st.Endpoint, Flavor: st.Flavor,
-			ReasonKey: st.Reason.Key, ReasonArgs: st.Reason.Args,
-		}
-	}
-	return hostcap.SnapshotFromProbes(byKind)
-}
-
 // DecodeHostCapabilitiesJSON parses a cached snapshot JSON.
 func DecodeHostCapabilitiesJSON(raw string) (hostcap.Snapshot, error) {
 	if raw == "" {
@@ -108,30 +71,48 @@ func hostCapabilitiesFromNode(n dn.Node, now int64) ([]api.HostCapability, int64
 	return out, n.HostCapabilitiesAsOf, hostcap.Stale(n.HostCapabilitiesAsOf, now)
 }
 
-func (m *Module) encodeHostCapabilitiesJSON(ctx context.Context) (string, error) {
+func (m *Module) liveHostCapabilities(ctx context.Context) (hostcap.Snapshot, error) {
 	if m == nil || m.HostCapabilities == nil {
-		return "", fault.New(fault.Internal, "host capabilities source is not wired")
+		return hostcap.Snapshot{}, fault.New(fault.Internal, "host capabilities source is not wired")
 	}
-	snap, err := m.HostCapabilities.NodeHostCapabilities(ctx)
+	snap, err := m.HostCapabilities.HostCapabilities(ctx)
 	if err != nil {
-		return "", err
+		return hostcap.Snapshot{}, err
 	}
-	return encodeHostCapabilitiesJSON(snap)
+	snap.Capabilities = hostcap.DefaultCatalog().Order(snap.Capabilities)
+	return snap, nil
 }
 
-// PushHostCapabilities reports the local live snapshot to the hub. Generation
-// or report failures are ignored: heartbeat and work delivery must continue.
-func (m *Module) PushHostCapabilities(ctx context.Context, peer SessionPeer, nodeID string) {
+// PushHostCapabilities reports the local live snapshot to the hub. Failures
+// are logged and returned so callers can observe them while keeping heartbeat
+// and work delivery running.
+func (m *Module) PushHostCapabilities(ctx context.Context, peer SessionPeer, nodeID string) error {
 	if m == nil || peer == nil || nodeID == "" {
-		return
+		return nil
 	}
-	raw, err := m.encodeHostCapabilitiesJSON(ctx)
-	if err != nil || raw == "" {
-		return
+	snap, err := m.liveHostCapabilities(ctx)
+	if err != nil {
+		if m.Log != nil {
+			m.Log.Warn("host capabilities probe failed", "node_id", nodeID, "err", err)
+		}
+		return err
 	}
-	_ = peer.HostCapabilitiesReport(ctx, api.NodeHostCapabilitiesReportParams{
+	raw, err := encodeHostCapabilitiesJSON(snap)
+	if err != nil {
+		if m.Log != nil {
+			m.Log.Warn("host capabilities encode failed", "node_id", nodeID, "err", err)
+		}
+		return err
+	}
+	if err := peer.HostCapabilitiesReport(ctx, api.NodeHostCapabilitiesReportParams{
 		NodeID: nodeID, HostCapabilitiesJSON: raw,
-	})
+	}); err != nil {
+		if m.Log != nil {
+			m.Log.Warn("host capabilities report failed", "node_id", nodeID, "err", err)
+		}
+		return err
+	}
+	return nil
 }
 
 func (m *Module) hostCapabilitiesReport(c module.TypedCall[api.NodeHostCapabilitiesReportParams]) (any, error) {
@@ -144,7 +125,7 @@ func (m *Module) hostCapabilitiesReport(c module.TypedCall[api.NodeHostCapabilit
 		return nil, err
 	}
 	// Re-encode in canonical ordered form so the cache is stable.
-	snap.Capabilities = hostcap.OrderByRuntimeTable(snap.Capabilities)
+	snap.Capabilities = hostcap.DefaultCatalog().Order(snap.Capabilities)
 	raw, err := encodeHostCapabilitiesJSON(snap)
 	if err != nil {
 		return nil, err

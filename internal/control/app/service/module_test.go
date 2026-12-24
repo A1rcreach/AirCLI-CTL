@@ -200,7 +200,7 @@ type machine struct {
 	// hostRoots, when set, replace the default roots state.host answers.
 	hostRoots []api.ServiceRoot
 	// runtimes, when set, replaces the default all-ready probe used by
-	// requireHostCapabilityReady in module tests.
+	// host-capability probing in module tests.
 	runtimes *api.RuntimeListResult
 }
 

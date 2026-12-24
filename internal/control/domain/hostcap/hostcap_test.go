@@ -19,22 +19,58 @@ func TestStale(t *testing.T) {
 	}
 }
 
-func TestRequireReady(t *testing.T) {
+func TestCatalogValidation(t *testing.T) {
+	if _, err := hostcap.NewCatalog(hostcap.Descriptor{Kind: "", Domain: hostcap.DomainRuntime}); err == nil {
+		t.Fatal("empty kind must fail")
+	}
+	if _, err := hostcap.NewCatalog(
+		hostcap.Descriptor{Kind: "docker", Domain: hostcap.DomainRuntime},
+		hostcap.Descriptor{Kind: "docker", Domain: hostcap.DomainRuntime},
+	); err == nil {
+		t.Fatal("duplicate kind must fail")
+	}
+}
+
+func TestCatalogRequireReady(t *testing.T) {
+	cat := hostcap.DefaultCatalog()
 	snap := hostcap.Snapshot{Capabilities: []hostcap.Capability{
 		{Kind: runtimes.Docker, State: hostcap.StateStopped},
 		{Kind: runtimes.Systemd, State: hostcap.StateReady},
 	}}
-	if err := hostcap.RequireReady(snap, runtimes.Systemd); err != nil {
+	if err := cat.RequireReady(snap, runtimes.Systemd); err != nil {
 		t.Fatalf("systemd ready: %v", err)
 	}
-	if err := hostcap.RequireReady(snap, runtimes.Docker); err == nil {
+	if err := cat.RequireReady(snap, runtimes.Docker); err == nil {
 		t.Fatal("docker stopped must fail")
 	}
-	if err := hostcap.RequireReady(snap, "nope"); err == nil {
+	if err := cat.RequireReady(snap, "nope"); err == nil {
 		t.Fatal("unknown kind must fail")
 	}
-	if err := hostcap.RequireReady(hostcap.Snapshot{}, runtimes.Kube); err == nil {
+	if err := cat.RequireReady(hostcap.Snapshot{}, runtimes.Kube); err == nil {
 		t.Fatal("absent kind must fail")
+	}
+}
+
+func TestCatalogExtensibilityNonRuntimeDomain(t *testing.T) {
+	cat, err := hostcap.DefaultCatalog().With(
+		hostcap.Descriptor{Kind: "backup.agent", Domain: hostcap.DomainBackup},
+		hostcap.Descriptor{Kind: "telemetry.smart", Domain: hostcap.DomainTelemetry},
+	)
+	if err != nil {
+		t.Fatalf("With: %v", err)
+	}
+	if hostcap.DefaultCatalog().Known("backup.agent") {
+		t.Fatal("With must not mutate DefaultCatalog")
+	}
+	snap := cat.Project(map[string]hostcap.Probe{
+		runtimes.Systemd: {State: hostcap.StateReady},
+		"backup.agent":   {State: hostcap.StateReady, Version: "1.0"},
+	})
+	if err := cat.RequireReady(snap, "backup.agent"); err != nil {
+		t.Fatalf("backup.agent ready: %v", err)
+	}
+	if err := cat.RequireReady(snap, "telemetry.smart"); err == nil {
+		t.Fatal("unprobed telemetry.smart must default to not_installed and fail RequireReady")
 	}
 }
 
@@ -64,13 +100,15 @@ func TestValidateReport(t *testing.T) {
 	}
 }
 
-func TestOrderByRuntimeTable(t *testing.T) {
-	got := hostcap.OrderByRuntimeTable([]hostcap.Capability{
+func TestCatalogOrder(t *testing.T) {
+	cat := hostcap.DefaultCatalog()
+	got := cat.Order([]hostcap.Capability{
+		{Kind: "backup.agent", State: hostcap.StateReady},
 		{Kind: runtimes.Kube, State: hostcap.StateReady},
 		{Kind: runtimes.Systemd, State: hostcap.StateReady},
 		{Kind: runtimes.Docker, State: hostcap.StateReady},
 	})
-	want := runtimes.Kinds()
+	want := append(runtimes.Kinds(), "backup.agent")
 	if len(got) != len(want) {
 		t.Fatalf("len=%d want %d", len(got), len(want))
 	}
@@ -81,8 +119,8 @@ func TestOrderByRuntimeTable(t *testing.T) {
 	}
 }
 
-func TestSnapshotFromProbes(t *testing.T) {
-	snap := hostcap.SnapshotFromProbes(map[string]hostcap.Probe{
+func TestCatalogProject(t *testing.T) {
+	snap := hostcap.DefaultCatalog().Project(map[string]hostcap.Probe{
 		runtimes.Systemd: {State: hostcap.StateReady, Version: "255"},
 		runtimes.Docker:  {State: hostcap.StateStopped, Flavor: "podman"},
 	})

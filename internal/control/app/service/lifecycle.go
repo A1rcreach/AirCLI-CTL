@@ -140,15 +140,9 @@ func (m *Module) install(c module.TypedCall[api.NameParams]) (any, error) {
 	case rec.Origin == svc.OriginRegistered:
 		return nil, fault.User(fault.Conflict, "err.detail.service.service_registration_installed", map[string]string{"service": fmt.Sprint(name)}, "service %s is a registration and cannot be installed", name)
 	case managedContainer(rec):
-		if err := m.requireRecordHostCapabilityReady(c.Ctx, rec); err != nil {
-			return nil, err
-		}
 		return m.installContainer(c.Call, rec)
 	case !rec.Renders():
 		return nil, fault.User(fault.Conflict, "err.detail.service.is_a_container_aircreach_install", map[string]string{"service": fmt.Sprint(name)}, "service %s is a container: AirCreach installs nothing on it", name)
-	}
-	if err := m.requireRecordHostCapabilityReady(c.Ctx, rec); err != nil {
-		return nil, err
 	}
 	if err := safe(rec); err != nil {
 		return nil, err
@@ -276,9 +270,6 @@ func (m *Module) lifecycle(which api.Op) func(module.TypedCall[api.NameParams]) 
 		if err := lifecycleError(rec); err != nil {
 			return nil, err
 		}
-		if err := m.requireHostCapabilityReady(c.Ctx, string(rec.Spec.Runtime.Kind)); err != nil {
-			return nil, err
-		}
 		verb := strings.TrimPrefix(string(which), "service.")
 		before, err := m.observe(c.Ctx, name, false)
 		if err != nil {
@@ -356,9 +347,6 @@ func (m *Module) uninstall(c module.TypedCall[api.ServiceUninstallParams]) (any,
 	if err := stale(c.Call, rec); err != nil {
 		return nil, err
 	}
-	if err := m.requireRecordHostCapabilityReady(c.Ctx, rec); err != nil {
-		return nil, err
-	}
 	if managedContainer(rec) {
 		return m.uninstallContainer(c.Call, rec, p)
 	}
@@ -426,9 +414,6 @@ func (m *Module) backup(c module.TypedCall[api.ServiceBackupParams]) (any, error
 		return nil, err
 	}
 	if d := rec.Spec.Runtime.Docker; d != nil {
-		if err := m.requireRecordHostCapabilityReady(c.Ctx, rec); err != nil {
-			return nil, err
-		}
 		return m.backupContainer(c.Call, rec, p)
 	}
 	if len(p.Mounts) > 0 {

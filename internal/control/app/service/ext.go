@@ -23,7 +23,7 @@ func (m *Module) extOps() []module.OpDef {
 		if d.PlanOnly || d.Scope != api.ExtScopeService {
 			continue
 		}
-		def := module.OpDef{Op: d.Op(), Meta: auth, Effect: module.Read, Resource: m.resource}
+		def := module.OpDef{Op: d.Op(), Meta: auth, Effect: module.Read, Resource: m.resource, HostCap: module.RequireHostCap(d.Runtime)}
 		switch {
 		case d.Write() && d.Danger == api.DangerHigh:
 			def.Effect, def.Confirm = module.Write, api.ConfirmCritical
@@ -82,9 +82,6 @@ func (m *Module) ext(d api.ExtDescriptor) module.Handler {
 		}
 		if string(rec.Spec.Runtime.Kind) != d.Runtime {
 			return nil, fault.User(fault.Unsupported, "err.detail.service.service_service_extension", map[string]string{"service": fmt.Sprint(name), "kind": fmt.Sprint(rec.Spec.Runtime.Kind), "extension": fmt.Sprint(d.Name), "runtime": fmt.Sprint(d.Runtime)}, "service %s is a %s service; %s is an extension of %s", name, rec.Spec.Runtime.Kind, d.Name, d.Runtime)
-		}
-		if err := m.requireHostCapabilityReady(c.Ctx, d.Runtime); err != nil {
-			return nil, err
 		}
 
 		if err := extError(rec, d); err != nil {
@@ -147,9 +144,6 @@ func (m *Module) extSession(d api.ExtDescriptor) func(module.TypedCall[api.ExecP
 		if string(rec.Spec.Runtime.Kind) != d.Runtime {
 			return nil, fault.User(fault.Unsupported, "err.detail.service.service_service_extension", map[string]string{"service": fmt.Sprint(name), "kind": fmt.Sprint(rec.Spec.Runtime.Kind), "extension": fmt.Sprint(d.Name), "runtime": fmt.Sprint(d.Runtime)}, "service %s is a %s service; %s is an extension of %s", name, rec.Spec.Runtime.Kind, d.Name, d.Runtime)
 		}
-		if err := m.requireHostCapabilityReady(c.Ctx, d.Runtime); err != nil {
-			return nil, err
-		}
 		// a session changes no spec: drift or adoption state do not hold it
 		return m.session(c.Call, name, c.Params)
 	}
@@ -165,9 +159,6 @@ func (m *Module) extKubeScale(d api.ExtDescriptor) func(module.TypedCall[api.Ext
 		}
 		if string(rec.Spec.Runtime.Kind) != d.Runtime {
 			return nil, fault.User(fault.Unsupported, "err.detail.service.service_service_extension", map[string]string{"service": fmt.Sprint(name), "kind": fmt.Sprint(rec.Spec.Runtime.Kind), "extension": fmt.Sprint(d.Name), "runtime": fmt.Sprint(d.Runtime)}, "service %s is a %s service; %s is an extension of %s", name, rec.Spec.Runtime.Kind, d.Name, d.Runtime)
-		}
-		if err := m.requireHostCapabilityReady(c.Ctx, d.Runtime); err != nil {
-			return nil, err
 		}
 		if err := extError(rec, d); err != nil {
 			return nil, err

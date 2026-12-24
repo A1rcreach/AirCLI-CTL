@@ -1,7 +1,8 @@
 // Package hostcap is the host-capability domain: observed abilities of a
-// managed server (what runtimes and later host-level agents it can use).
-// Authority stays on the node via live probe; the hub only caches a
-// snapshot with an observation time, the same way it caches inventory.
+// managed server (runtime engines and future host-level agents such as
+// telemetry or backup helpers). Authority stays on the node via live probe;
+// the hub only caches a snapshot with an observation time, the same way it
+// caches inventory.
 package hostcap
 
 import (
@@ -9,7 +10,6 @@ import (
 	"slices"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
 
 // Observed states for one host capability. Aligned with spi.RuntimeStatus
@@ -28,6 +28,88 @@ const CacheTTLSec int64 = 300
 // MaxEntries caps how many capabilities one report may carry.
 const MaxEntries = 64
 
+// Domain classifies which subsystem owns a declared host capability kind.
+type Domain string
+
+const (
+	DomainRuntime   Domain = "runtime"
+	DomainTelemetry Domain = "telemetry"
+	DomainBackup    Domain = "backup"
+)
+
+// Descriptor declares one recognized host capability kind in a Catalog.
+type Descriptor struct {
+	Kind   string
+	Domain Domain
+}
+
+// Catalog is an immutable, ordered set of declared host capability descriptors.
+// Its order defines canonical projection, display, and cache-encoding order.
+type Catalog struct {
+	order  []Descriptor
+	byKind map[string]Descriptor
+}
+
+// NewCatalog validates and builds an immutable Catalog from descriptors.
+func NewCatalog(descs ...Descriptor) (Catalog, error) {
+	order := make([]Descriptor, 0, len(descs))
+	byKind := make(map[string]Descriptor, len(descs))
+	for _, d := range descs {
+		if d.Kind == "" {
+			return Catalog{}, fault.New(fault.Invalid, "host capability descriptor kind required")
+		}
+		if _, dup := byKind[d.Kind]; dup {
+			return Catalog{}, fault.New(fault.Invalid, "duplicate host capability descriptor kind %q", d.Kind)
+		}
+		order = append(order, d)
+		byKind[d.Kind] = d
+	}
+	return Catalog{order: order, byKind: byKind}, nil
+}
+
+// MustCatalog builds a Catalog and panics if the static declarations are invalid.
+func MustCatalog(descs ...Descriptor) Catalog {
+	c, err := NewCatalog(descs...)
+	if err != nil {
+		panic(err)
+	}
+	return c
+}
+
+// With returns a new Catalog extended with extra descriptors without mutating c.
+func (c Catalog) With(extra ...Descriptor) (Catalog, error) {
+	combined := make([]Descriptor, 0, len(c.order)+len(extra))
+	combined = append(combined, c.order...)
+	combined = append(combined, extra...)
+	return NewCatalog(combined...)
+}
+
+// Descriptors returns a copy of the declared descriptors in canonical order.
+func (c Catalog) Descriptors() []Descriptor {
+	return slices.Clone(c.order)
+}
+
+// Kinds returns the declared capability kinds in canonical order.
+func (c Catalog) Kinds() []string {
+	out := make([]string, len(c.order))
+	for i, d := range c.order {
+		out[i] = d.Kind
+	}
+	return out
+}
+
+// Of returns the descriptor for kind if declared in c.
+func (c Catalog) Of(kind string) (Descriptor, bool) {
+	d, ok := c.byKind[kind]
+	return d, ok
+}
+
+// Known reports whether kind is declared in c.
+func (c Catalog) Known(kind string) bool {
+	_, ok := c.byKind[kind]
+	return ok
+}
+
 // Capability is one observed host-level ability on a server.
 type Capability struct {
 	Kind       string
@@ -45,8 +127,9 @@ type Snapshot struct {
 	Capabilities []Capability
 }
 
-// Probe is one engine's live observation fields used to project a Capability.
-// Callers convert wire/API status into Probe so this package stays free of api.
+// Probe is one capability's live observation fields used to project a
+// Capability. Callers convert wire/API status into Probe so this package
+// stays free of api.
 type Probe struct {
 	State      string
 	Version    string
@@ -56,31 +139,61 @@ type Probe struct {
 	ReasonArgs map[string]string
 }
 
-// SnapshotFromProbes projects every HostCapability kind from the runtime
-// table. Kinds missing from byKind become not_installed. This is the single
+// Project projects every descriptor in c from byKind. Declared kinds missing
+// from byKind (or with an empty state) become not_installed. This is the single
 // projection of a live probe into a Snapshot.
-func SnapshotFromProbes(byKind map[string]Probe) Snapshot {
-	caps := make([]Capability, 0, len(runtimes.All))
-	for _, d := range runtimes.All {
-		if !d.HostCapability {
-			continue
-		}
+func (c Catalog) Project(byKind map[string]Probe) Snapshot {
+	caps := make([]Capability, 0, len(c.order))
+	for _, d := range c.order {
 		st, ok := byKind[d.Kind]
 		if !ok {
 			caps = append(caps, Capability{Kind: d.Kind, State: StateNotInstalled})
 			continue
 		}
-		c := Capability{
+		capItem := Capability{
 			Kind: d.Kind, State: st.State, Version: st.Version,
 			Endpoint: st.Endpoint, Flavor: st.Flavor,
 			ReasonKey: st.ReasonKey, ReasonArgs: st.ReasonArgs,
 		}
-		if c.State == "" {
-			c.State = StateNotInstalled
+		if capItem.State == "" {
+			capItem.State = StateNotInstalled
 		}
-		caps = append(caps, c)
+		caps = append(caps, capItem)
 	}
 	return Snapshot{Capabilities: caps}
+}
+
+// Order sorts capabilities into c's canonical order, preserving any additional
+// open-namespace capabilities afterward in their original relative order.
+func (c Catalog) Order(caps []Capability) []Capability {
+	out := make([]Capability, 0, len(caps))
+	for _, d := range c.order {
+		if item, ok := sliceOf(caps, d.Kind); ok {
+			out = append(out, item)
+		}
+	}
+	for _, item := range caps {
+		if !c.Known(item.Kind) {
+			out = append(out, item)
+		}
+	}
+	return out
+}
+
+// RequireReady fails when kind is not declared in c or when snap does not show
+// it ready. Unknown kinds are rejected so callers cannot bypass the catalog.
+func (c Catalog) RequireReady(snap Snapshot, kind string) error {
+	if !c.Known(kind) {
+		return fault.User(fault.NotFound, "err.detail.runtime.missing", map[string]string{"runtime": fmt.Sprint(kind)}, "capability %q is not a declared host capability", kind)
+	}
+	item, ok := OfKind(snap, kind)
+	if !ok {
+		return fault.User(fault.Unsupported, "err.detail.host.capability_absent", map[string]string{"runtime": fmt.Sprint(kind)}, "host capability %s has not been observed", kind)
+	}
+	if item.State != StateReady {
+		return fault.User(fault.Unsupported, "err.detail.host.capability_not_ready", map[string]string{"runtime": fmt.Sprint(kind), "state": fmt.Sprint(item.State)}, "host capability %s is %s; ready is required", kind, item.State)
+	}
+	return nil
 }
 
 // ValidState reports whether s is a known observation state.
@@ -93,40 +206,20 @@ func ValidState(s string) bool {
 }
 
 // Stale reports whether a cached snapshot with asOf is expired at now.
-// asOf 0 (never reported) is always stale.
+// asOf <= 0 (never reported) is always stale.
 func Stale(asOf, now int64) bool {
 	return asOf <= 0 || now-asOf > CacheTTLSec
 }
 
 // OfKind returns the capability for kind, if present.
 func OfKind(snap Snapshot, kind string) (Capability, bool) {
-	for _, c := range snap.Capabilities {
-		if c.Kind == kind {
-			return c, true
-		}
-	}
-	return Capability{}, false
-}
-
-// RequireReady fails when kind is a declared host capability and the
-// snapshot does not show it ready. Unknown kinds that are not host
-// capabilities are rejected so callers cannot bypass the table.
-func RequireReady(snap Snapshot, kind string) error {
-	d, ok := runtimes.Of(kind)
-	if !ok || !d.HostCapability {
-		return fault.User(fault.NotFound, "err.detail.runtime.missing", map[string]string{"runtime": fmt.Sprint(kind)}, "runtime %q is not a host capability", kind)
-	}
-	c, ok := OfKind(snap, kind)
-	if !ok {
-		return fault.User(fault.Unsupported, "err.detail.host.capability_absent", map[string]string{"runtime": fmt.Sprint(kind)}, "host capability %s has not been observed", kind)
-	}
-	if c.State != StateReady {
-		return fault.User(fault.Unsupported, "err.detail.host.capability_not_ready", map[string]string{"runtime": fmt.Sprint(kind), "state": fmt.Sprint(c.State)}, "host capability %s is %s; ready is required", kind, c.State)
-	}
-	return nil
+	return sliceOf(snap.Capabilities, kind)
 }
 
 // ValidateReport checks a pushed snapshot before the hub caches it.
+// Kind is an open namespace so future host agents (telemetry, backup) may
+// report additional kinds without changing this gate; Catalog.RequireReady
+// still refuses undeclared kinds.
 func ValidateReport(snap Snapshot) error {
 	if len(snap.Capabilities) > MaxEntries {
 		return fault.User(fault.Invalid, "err.detail.node.too_many_capabilities", nil, "too many capabilities")
@@ -143,29 +236,8 @@ func ValidateReport(snap Snapshot) error {
 		if !ValidState(c.State) {
 			return fault.User(fault.Invalid, "err.detail.host.capability_state", map[string]string{"state": fmt.Sprint(c.State)}, "unknown capability state %s", c.State)
 		}
-		// Kind is an open namespace: runtime engines are declared on the
-		// runtimes table; later host agents (telemetry probes, backup
-		// helpers) may report additional kinds without changing this gate.
-		// RequireReady still refuses kinds that are not HostCapability runtimes.
 	}
 	return nil
-}
-
-// OrderByRuntimeTable sorts capabilities into internal/runtimes display order.
-func OrderByRuntimeTable(caps []Capability) []Capability {
-	order := runtimes.Kinds()
-	out := make([]Capability, 0, len(caps))
-	for _, kind := range order {
-		if c, ok := sliceOf(caps, kind); ok {
-			out = append(out, c)
-		}
-	}
-	for _, c := range caps {
-		if !slices.Contains(order, c.Kind) {
-			out = append(out, c)
-		}
-	}
-	return out
 }
 
 func sliceOf(caps []Capability, kind string) (Capability, bool) {

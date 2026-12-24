@@ -275,6 +275,10 @@ type OpDef struct {
 	// StreamFilter, when set on a streaming op, authorizes each emitted frame
 	// before it is sent to the caller.
 	StreamFilter *StreamFilter
+	// HostCap, when non-nil, declares the host capability that must be ready
+	// on the target execution node before Handler runs. Enforced uniformly by
+	// the dispatcher for both local (Hub/standalone) and Spoke execution.
+	HostCap HostCapRequirement
 }
 
 // ItemScopeOf returns the operation's item-level authorization scope and

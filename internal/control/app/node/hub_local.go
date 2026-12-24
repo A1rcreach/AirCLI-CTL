@@ -155,20 +155,15 @@ func (m *Module) localNodeView(ctx context.Context, st dn.HubState, now int64) (
 	caps := []api.HostCapability{}
 	var capsAsOf int64
 	capsStale := false
-	if raw, err := m.encodeHostCapabilitiesJSON(ctx); err != nil {
-		// Observation failed: empty list must not look like a fresh empty probe.
+	if snap, err := m.liveHostCapabilities(ctx); err != nil {
+		// Observation failed or unwired: empty list must not look like a fresh probe.
 		capsStale = true
-	} else if raw != "" {
-		snap, err := DecodeHostCapabilitiesJSON(raw)
-		if err != nil {
-			capsStale = true
-		} else {
-			caps = make([]api.HostCapability, 0, len(snap.Capabilities))
-			for _, c := range snap.Capabilities {
-				caps = append(caps, toAPIHostCapability(c))
-			}
-			capsAsOf = now
+	} else {
+		caps = make([]api.HostCapability, 0, len(snap.Capabilities))
+		for _, c := range snap.Capabilities {
+			caps = append(caps, toAPIHostCapability(c))
 		}
+		capsAsOf = now
 	}
 	return api.NodeInfo{
 		ID:                    dn.LocalNodeID,

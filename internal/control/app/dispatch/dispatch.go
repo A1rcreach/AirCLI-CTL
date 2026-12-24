@@ -20,6 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/hostcap"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
@@ -72,6 +73,9 @@ type Dispatcher struct {
 	Daemon   Daemon
 	Services Services
 	Node     NodeForwarder
+	// HostCaps supplies the live host-capability snapshot on this execution node
+	// for operations declaring OpDef.HostCap.
+	HostCaps module.HostCapabilitySource
 	// DropPlan deletes a stored reconcile plan after a failed request or
 	// authorization change that withdrew plan issuance.
 	DropPlan func(id string)
@@ -462,7 +466,11 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			return api.ReadSessionInput(raw)
 		}
 	}
-	res, err := d.safe(def.Handler, call)
+	var res any
+	var err error
+	if err = d.checkHostCap(def, call); err == nil {
+		res, err = d.safe(def.Handler, call)
+	}
 	detail := ""
 	if a, ok := res.(module.Audited); ok {
 		res, detail = a.Result, a.Detail
@@ -502,6 +510,29 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		}
 	}
 	send(last)
+}
+
+// checkHostCap enforces an operation's declarative OpDef.HostCap gate against
+// the live host-capability probe on this execution node.
+func (d *Dispatcher) checkHostCap(def module.OpDef, call *module.Call) error {
+	if def.HostCap == nil {
+		return nil
+	}
+	kind, err := def.HostCap(call.Ctx, call)
+	if err != nil {
+		return err
+	}
+	if kind == "" {
+		return nil
+	}
+	if d.HostCaps == nil {
+		return fault.New(fault.Internal, "host capabilities source is not wired")
+	}
+	snap, err := d.HostCaps.HostCapabilities(call.Ctx)
+	if err != nil {
+		return err
+	}
+	return hostcap.DefaultCatalog().RequireReady(snap, kind)
 }
 
 func (d *Dispatcher) safe(h module.Handler, c *module.Call) (res any, err error) {

@@ -4,7 +4,7 @@ import ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 
 // uiItems are the interface's own items (research-frontend-settings §6.1).
 var uiItems = []ds.Desc{
-	{Key: "ui.theme", Scope: ds.Account, Kind: ds.Enum, Values: []string{"system", "dark", "light", "glass"}, Default: `"dark"`, Category: ds.Appearance, Order: 10},
+	{Key: "ui.theme", Scope: ds.Account, Kind: ds.Enum, Values: []string{"system", "dark", "light", "glass", "violet", "slate"}, Default: `"dark"`, Category: ds.Appearance, Order: 10},
 	{Key: "ui.density", Scope: ds.Account, Kind: ds.Enum, Values: []string{"comfortable", "compact"}, Default: `"comfortable"`, Category: ds.Appearance, Order: 20},
 	// scales rem: keeps frames steadier than the browser's zoom
 	{Key: "ui.font_scale", Scope: ds.Account, Kind: ds.Int, Min: 90, Max: 125, Step: 5, Default: "100", Category: ds.Appearance, Order: 30},

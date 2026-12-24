@@ -422,6 +422,10 @@ func TestNodeShowLocalStandaloneAndHubAlias(t *testing.T) {
 	if got.Node.HostCapabilities == nil {
 		t.Fatalf("capabilities should be non-nil slice")
 	}
+	// Module under test has no HostCapabilities source: must not look fresh-empty.
+	if !got.Node.HostCapabilitiesStale || got.Node.HostCapabilitiesAsOf != 0 {
+		t.Fatalf("unwired host capabilities must be stale with as_of=0, got stale=%v as_of=%d", got.Node.HostCapabilitiesStale, got.Node.HostCapabilitiesAsOf)
+	}
 	list, err := call(api.OpNodeList, "admin", &api.Empty{})
 	if err != nil {
 		t.Fatal(err)

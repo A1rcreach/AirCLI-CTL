@@ -149,6 +149,9 @@ func (m *Module) composeSet(c module.TypedCall[api.ComposeSetParams]) (any, erro
 	if err := stale(c.Call, rec); err != nil {
 		return nil, err
 	}
+	if err := m.requireRecordHostCapabilityReady(c.Ctx, rec); err != nil {
+		return nil, err
+	}
 	var cur port.ComposeVersion
 	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
 		vs, err := tx.ComposeVersions(p.Name)

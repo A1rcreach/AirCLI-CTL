@@ -187,6 +187,9 @@ func references(s svc.Spec, secret string) bool {
 
 func (m *Module) redeliver(c *module.Call, rec svc.Record, r port.Redelivery) (any, error) {
 	secret := r.Secret
+	if err := m.requireRecordHostCapabilityReady(c.Ctx, rec); err != nil {
+		return nil, err
+	}
 	art, delivered, err := m.render(c.Ctx, rec.Spec)
 	if err != nil {
 		return nil, err

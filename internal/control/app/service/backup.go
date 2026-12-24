@@ -77,6 +77,9 @@ func (m *Module) restore(c module.TypedCall[api.ServiceRestoreParams]) (any, err
 	if err := stale(c.Call, rec); err != nil {
 		return nil, err
 	}
+	if err := m.requireRecordHostCapabilityReady(c.Ctx, rec); err != nil {
+		return nil, err
+	}
 	if p.SnapshotID == "" {
 		return nil, fault.User(fault.Invalid, "err.detail.service.snapshot_id_required", nil, "snapshot_id is required")
 	}

@@ -5,7 +5,14 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/hostcap"
+	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 )
+
+// requireRecordHostCapabilityReady checks the live probe for the service's
+// own runtime kind on the target server.
+func (m *Module) requireRecordHostCapabilityReady(ctx context.Context, rec svc.Record) error {
+	return m.requireHostCapabilityReady(ctx, string(rec.Spec.Runtime.Kind))
+}
 
 // requireHostCapabilityReady checks the live probe on the target server
 // (NodeLocal ops already execute there). Declaration is the runtime kind on

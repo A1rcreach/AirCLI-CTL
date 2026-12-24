@@ -109,13 +109,12 @@ func hostCapabilitiesFromNode(n dn.Node, now int64) ([]api.HostCapability, int64
 }
 
 func (m *Module) encodeHostCapabilitiesJSON(ctx context.Context) (string, error) {
-	snap := hostcap.Snapshot{Capabilities: []hostcap.Capability{}}
-	if m != nil && m.HostCapabilities != nil {
-		got, err := m.HostCapabilities.NodeHostCapabilities(ctx)
-		if err != nil {
-			return "", err
-		}
-		snap = got
+	if m == nil || m.HostCapabilities == nil {
+		return "", fault.New(fault.Internal, "host capabilities source is not wired")
+	}
+	snap, err := m.HostCapabilities.NodeHostCapabilities(ctx)
+	if err != nil {
+		return "", err
 	}
 	return encodeHostCapabilitiesJSON(snap)
 }

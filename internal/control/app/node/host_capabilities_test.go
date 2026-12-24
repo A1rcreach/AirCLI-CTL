@@ -171,3 +171,24 @@ func TestLocalNodeViewMarksCapabilitiesStaleOnProbeFailure(t *testing.T) {
 		t.Fatalf("failed observation must leave as_of=0, got %d", info.HostCapabilitiesAsOf)
 	}
 }
+
+func TestEncodeHostCapabilitiesRequiresSource(t *testing.T) {
+	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
+	hub := &nodemod.Module{
+		Env:   module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}},
+		Store: nodekit.NewStore(),
+		// HostCapabilities intentionally unset: must not look like a fresh empty probe.
+	}
+	call := nodekit.Caller(t, hub)
+	got, err := call(api.OpNodeShow, "admin", &api.NodeShowParams{ID: dn.LocalNodeID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := got.(api.NodeShowResult).Node
+	if !info.HostCapabilitiesStale {
+		t.Fatalf("unwired host capabilities source must mark stale, got %+v", info)
+	}
+	if len(info.HostCapabilities) != 0 || info.HostCapabilitiesAsOf != 0 {
+		t.Fatalf("unwired source must not invent a fresh observation: %+v", info)
+	}
+}

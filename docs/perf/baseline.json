@@ -1,0 +1,184 @@
+{
+  "schema_version": 1,
+  "captured_at": "2026-12-24T00:38:00-05:00",
+  "environment": {
+    "go_version": "go1.27.3",
+    "goos": "linux",
+    "goarch": "amd64",
+    "cpu": "Intel(R) Xeon(R) Processor",
+    "gomaxprocs": 8
+  },
+  "commands": [
+    "go test -run='^$' -bench='^(BenchmarkACBK|BenchmarkBIP39|BenchmarkLargeManifest)' -benchtime=500ms ./internal/control/adapter/backupfmt",
+    "go test -run='^$' -bench='^BenchmarkArgon2idWrapPassphrase$' -benchtime=3x ./internal/control/adapter/backupfmt",
+    "go test -run='^$' -bench=. -benchtime=500ms ./internal/control/app/telemetry ./internal/control/adapter/sqlite ./internal/control/app/authz ./internal/control/app/notify"
+  ],
+  "regression_policy": {
+    "tool": "benchstat",
+    "consecutive_runs_required": 2,
+    "max_ns_per_op_delta_pct": 15,
+    "max_allocs_per_op_delta_pct": 10
+  },
+  "benchmarks": [
+    {
+      "category": "acbk_stream",
+      "pkg": "internal/control/adapter/backupfmt",
+      "name": "BenchmarkACBK1MiB/Encode-8",
+      "iterations": 274,
+      "ns_per_op": 1862980,
+      "mb_per_s": 562.85,
+      "bytes_per_op": 18577039,
+      "allocs_per_op": 303
+    },
+    {
+      "category": "acbk_stream",
+      "pkg": "internal/control/adapter/backupfmt",
+      "name": "BenchmarkACBK1MiB/Decode-8",
+      "iterations": 416,
+      "ns_per_op": 1351289,
+      "mb_per_s": 775.98,
+      "bytes_per_op": 8962642,
+      "allocs_per_op": 286
+    },
+    {
+      "category": "acbk_stream",
+      "pkg": "internal/control/adapter/backupfmt",
+      "name": "BenchmarkACBK16MiB/Encode-8",
+      "iterations": 32,
+      "ns_per_op": 17331793,
+      "mb_per_s": 968,
+      "bytes_per_op": 18580646,
+      "allocs_per_op": 304
+    },
+    {
+      "category": "acbk_stream",
+      "pkg": "internal/control/adapter/backupfmt",
+      "name": "BenchmarkACBK16MiB/Decode-8",
+      "iterations": 39,
+      "ns_per_op": 13665305,
+      "mb_per_s": 1227.72,
+      "bytes_per_op": 8960858,
+      "allocs_per_op": 283
+    },
+    {
+      "category": "kdf_bip39",
+      "pkg": "internal/control/adapter/backupfmt",
+      "name": "BenchmarkBIP39MnemonicRoundTrip-8",
+      "iterations": 320818,
+      "ns_per_op": 1897,
+      "bytes_per_op": 576,
+      "allocs_per_op": 3
+    },
+    {
+      "category": "kdf_argon2id",
+      "pkg": "internal/control/adapter/backupfmt",
+      "name": "BenchmarkArgon2idWrapPassphrase-8",
+      "iterations": 3,
+      "ns_per_op": 75834693,
+      "bytes_per_op": 67115432,
+      "allocs_per_op": 58
+    },
+    {
+      "category": "manifest_json",
+      "pkg": "internal/control/adapter/backupfmt",
+      "name": "BenchmarkLargeManifestBatchJSON/Marshal500-8",
+      "iterations": 1647,
+      "ns_per_op": 354558,
+      "mb_per_s": 723.44,
+      "bytes_per_op": 267362,
+      "allocs_per_op": 3
+    },
+    {
+      "category": "manifest_json",
+      "pkg": "internal/control/adapter/backupfmt",
+      "name": "BenchmarkLargeManifestBatchJSON/Unmarshal500-8",
+      "iterations": 718,
+      "ns_per_op": 817661,
+      "mb_per_s": 313.7,
+      "bytes_per_op": 320580,
+      "allocs_per_op": 2974
+    },
+    {
+      "category": "telemetry",
+      "pkg": "internal/control/app/telemetry",
+      "name": "BenchmarkTelemetryIngestAndAggregate/IngestRawJSON-8",
+      "iterations": 218473,
+      "ns_per_op": 2593,
+      "mb_per_s": 80.2,
+      "bytes_per_op": 448,
+      "allocs_per_op": 9
+    },
+    {
+      "category": "telemetry",
+      "pkg": "internal/control/app/telemetry",
+      "name": "BenchmarkTelemetryIngestAndAggregate/AllLatest16Nodes-8",
+      "iterations": 160334,
+      "ns_per_op": 3751,
+      "bytes_per_op": 8152,
+      "allocs_per_op": 20
+    },
+    {
+      "category": "sqlite",
+      "pkg": "internal/control/adapter/sqlite",
+      "name": "BenchmarkSQLiteBackupOps/BatchTx50Runs-8",
+      "iterations": 465,
+      "ns_per_op": 1342206,
+      "bytes_per_op": 62231,
+      "allocs_per_op": 1311
+    },
+    {
+      "category": "sqlite",
+      "pkg": "internal/control/adapter/sqlite",
+      "name": "BenchmarkSQLiteBackupOps/KeysetPaginationRuns-8",
+      "iterations": 3434,
+      "ns_per_op": 149355,
+      "bytes_per_op": 60871,
+      "allocs_per_op": 1114
+    },
+    {
+      "category": "sqlite",
+      "pkg": "internal/control/adapter/sqlite",
+      "name": "BenchmarkSQLiteBackupOps/ExpiryScanGrants-8",
+      "iterations": 38263,
+      "ns_per_op": 15529,
+      "bytes_per_op": 688,
+      "allocs_per_op": 17
+    },
+    {
+      "category": "authz",
+      "pkg": "internal/control/app/authz",
+      "name": "BenchmarkAuthzDecision/SingleDecision-8",
+      "iterations": 1113357,
+      "ns_per_op": 560.8,
+      "bytes_per_op": 720,
+      "allocs_per_op": 5
+    },
+    {
+      "category": "authz",
+      "pkg": "internal/control/app/authz",
+      "name": "BenchmarkAuthzDecision/BatchDecision64-8",
+      "iterations": 16504,
+      "ns_per_op": 36328,
+      "bytes_per_op": 46080,
+      "allocs_per_op": 320
+    },
+    {
+      "category": "notify",
+      "pkg": "internal/control/app/notify",
+      "name": "BenchmarkNotifyPipeline/EmitBurst64-8",
+      "iterations": 2707,
+      "ns_per_op": 192278,
+      "bytes_per_op": 212057,
+      "allocs_per_op": 1070
+    },
+    {
+      "category": "notify",
+      "pkg": "internal/control/app/notify",
+      "name": "BenchmarkNotifyPipeline/SpokeBufferAndOverflow32-8",
+      "iterations": 189,
+      "ns_per_op": 2991847,
+      "bytes_per_op": 231493,
+      "allocs_per_op": 5344
+    }
+  ]
+}

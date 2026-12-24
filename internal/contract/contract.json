@@ -2352,6 +2352,25 @@
     "ref": "NodeEnrollResult"
    }
   },
+  "node.host_capabilities.report": {
+   "mode": "internal",
+   "effect": "write",
+   "confirm": "standard",
+   "stream": false,
+   "sensitive": false,
+   "resource": {
+    "kind": "node",
+    "field": "node_id"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "NodeHostCapabilitiesReportParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
   "node.hub.disable": {
    "mode": "authorized",
    "effect": "write",
@@ -7855,7 +7874,8 @@
     "managed",
     "adopted"
    ],
-   "artifact": true
+   "artifact": true,
+   "host_capability": true
   },
   {
    "kind": "docker",
@@ -7865,7 +7885,8 @@
    "home_origins": [
     "managed"
    ],
-   "artifact": false
+   "artifact": false,
+   "host_capability": true
   },
   {
    "kind": "kube",
@@ -7875,7 +7896,8 @@
    "home_origins": [
     "managed"
    ],
-   "artifact": false
+   "artifact": false,
+   "host_capability": true
   }
  ],
  "types": {
@@ -14873,6 +14895,51 @@
     "optional": false
    }
   ],
+  "HostCapability": [
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "version",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "endpoint",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "flavor",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "reason",
+    "type": {
+     "kind": "ref",
+     "ref": "Text"
+    },
+    "optional": true
+   }
+  ],
   "HostGroupFact": [
    {
     "name": "name",
@@ -17060,16 +17127,6 @@
      "kind": "integer"
     },
     "optional": false
-   },
-   {
-    "name": "capabilities",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": false
    }
   ],
   "NodeHeartbeatResult": [
@@ -17105,6 +17162,22 @@
      }
     },
     "optional": true
+   }
+  ],
+  "NodeHostCapabilitiesReportParams": [
+   {
+    "name": "node_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "host_capabilities_json",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
    }
   ],
   "NodeHubEnableParams": [
@@ -17256,12 +17329,27 @@
     "optional": false
    },
    {
-    "name": "capabilities",
+    "name": "host_capabilities",
     "type": {
      "kind": "array",
      "elem": {
-      "kind": "string"
+      "kind": "ref",
+      "ref": "HostCapability"
      }
+    },
+    "optional": false
+   },
+   {
+    "name": "host_capabilities_as_of",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "host_capabilities_stale",
+    "type": {
+     "kind": "boolean"
     },
     "optional": false
    }
@@ -31039,6 +31127,78 @@
    "text": {
     "en": "The builtin service root {root} stays managed",
     "zh-CN": "内置服务根 {root} 保持受管"
+   }
+  },
+  {
+   "key": "err.detail.host.capabilities_json",
+   "params": [],
+   "text": {
+    "en": "Host capabilities JSON is invalid",
+    "zh-CN": "宿主能力 JSON 无效"
+   }
+  },
+  {
+   "key": "err.detail.host.capability_absent",
+   "params": [
+    {
+     "name": "runtime",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Host capability {runtime} has not been observed",
+    "zh-CN": "尚未观测到宿主能力 {runtime}"
+   }
+  },
+  {
+   "key": "err.detail.host.capability_kind_duplicate",
+   "params": [
+    {
+     "name": "runtime",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Duplicate capability kind {runtime}",
+    "zh-CN": "重复的能力种类 {runtime}"
+   }
+  },
+  {
+   "key": "err.detail.host.capability_kind_required",
+   "params": [],
+   "text": {
+    "en": "Capability kind required",
+    "zh-CN": "需要能力种类"
+   }
+  },
+  {
+   "key": "err.detail.host.capability_not_ready",
+   "params": [
+    {
+     "name": "runtime",
+     "kind": "text"
+    },
+    {
+     "name": "state",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Host capability {runtime} is {state}; ready is required",
+    "zh-CN": "宿主能力 {runtime} 处于 {state}，需要 ready"
+   }
+  },
+  {
+   "key": "err.detail.host.capability_state",
+   "params": [
+    {
+     "name": "state",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Unknown capability state {state}",
+    "zh-CN": "未知的能力状态 {state}"
    }
   },
   {

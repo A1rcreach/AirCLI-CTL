@@ -40,6 +40,8 @@ type Module struct {
 	OutboundDial DialFunc
 	// Inventory builds the non-authoritative directory snapshot pushed each heartbeat.
 	Inventory InventorySource
+	// HostCapabilities builds the live host-capability snapshot pushed each heartbeat.
+	HostCapabilities HostCapabilitiesSource
 	// Sealer seals node/platform private keys at rest under the control master key.
 	Sealer port.Sealer
 	// Tunnels tracks active multiplexed tunnels to Spokes (lazy-initialized if nil).
@@ -205,6 +207,7 @@ func (m *Module) Ops() []module.OpDef {
 		module.Typed(module.OpDef{Op: api.OpNodeRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: revokeID}, m.revoke),
 		module.Typed(module.OpDef{Op: api.OpNodeHeartbeat, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: hbID}, m.heartbeat),
 		module.Typed(module.OpDef{Op: api.OpNodeInventoryReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: invID}, m.inventoryReport),
+		module.Typed(module.OpDef{Op: api.OpNodeHostCapabilitiesReport, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: invID}, m.hostCapabilitiesReport),
 		module.Typed(module.OpDef{Op: api.OpNodeDesiredSubmit, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: desNode}, m.desiredSubmit),
 		module.Typed(module.OpDef{Op: api.OpNodeDesiredGet, Meta: internal, Effect: module.Read, Resource: desGet}, m.desiredGet),
 		module.Typed(module.OpDef{Op: api.OpNodeDesiredAck, Meta: internal, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: desAck}, m.desiredAck),

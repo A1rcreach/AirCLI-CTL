@@ -59,6 +59,9 @@ func (m *Module) extOps() []module.OpDef {
 // service.ext with the runtime as target.
 func (m *Module) ext(d api.ExtDescriptor) module.Handler {
 	return func(c *module.Call) (any, error) {
+		if err := m.requireHostCapabilityReady(c.Ctx, d.Runtime); err != nil {
+			return nil, err
+		}
 		params, err := json.Marshal(c.Params)
 		if err != nil {
 			return nil, err
@@ -108,6 +111,9 @@ func (m *Module) current(ctx context.Context, ref string) (*api.SecretVersion, e
 
 func (m *Module) extImagePull(d api.ExtDescriptor) func(module.TypedCall[api.ExtImagePullParams]) (api.OpResult, error) {
 	return func(c module.TypedCall[api.ExtImagePullParams]) (api.OpResult, error) {
+		if err := m.requireHostCapabilityReady(c.Ctx, d.Runtime); err != nil {
+			return api.OpResult{}, err
+		}
 		params, err := json.Marshal(c.Params)
 		if err != nil {
 			return api.OpResult{}, err

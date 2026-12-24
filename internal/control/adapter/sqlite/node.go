@@ -63,35 +63,19 @@ func parseLabels(raw string) (map[string]string, error) {
 	return out, jsonstrict.Decode([]byte(raw), &out)
 }
 
-func capsJSON(c []string) (string, error) {
-	if c == nil {
-		c = []string{}
-	}
-	b, err := json.Marshal(c)
-	return string(b), err
-}
-
-func parseCaps(raw string) ([]string, error) {
-	var out []string
-	return out, jsonstrict.Decode([]byte(raw), &out)
-}
-
-const nodeCols = "id, name, labels, status, cert_fp, prev_cert_fp, public_key, joined_at, last_seen, offline_after, applied_gen, pending_gen, inventory_json, inventory_as_of, capabilities"
+const nodeCols = "id, name, labels, status, cert_fp, prev_cert_fp, public_key, joined_at, last_seen, offline_after, applied_gen, pending_gen, inventory_json, inventory_as_of, host_capabilities_json, host_capabilities_as_of"
 
 func scanNode(s rowScanner) (node.Node, error) {
 	var n node.Node
-	var labels, caps string
+	var labels string
 	var status string
 	err := s.Scan(&n.ID, &n.Name, &labels, &status, &n.CertFP, &n.PrevCertFP, &n.PublicKey, &n.JoinedAt, &n.LastSeen, &n.OfflineAfter,
-		&n.AppliedGen, &n.PendingGen, &n.InventoryJSON, &n.InventoryAsOf, &caps)
+		&n.AppliedGen, &n.PendingGen, &n.InventoryJSON, &n.InventoryAsOf, &n.HostCapabilitiesJSON, &n.HostCapabilitiesAsOf)
 	if err != nil {
 		return node.Node{}, err
 	}
 	n.Status = node.Status(status)
 	if n.Labels, err = parseLabels(labels); err != nil {
-		return node.Node{}, err
-	}
-	if n.Capabilities, err = parseCaps(caps); err != nil {
 		return node.Node{}, err
 	}
 	return n, nil
@@ -110,13 +94,9 @@ func (t *txn) NodePut(n node.Node) error {
 	if err != nil {
 		return err
 	}
-	caps, err := capsJSON(n.Capabilities)
-	if err != nil {
-		return err
-	}
-	_, err = t.tx.Exec("INSERT INTO nodes("+nodeCols+") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, labels=excluded.labels, status=excluded.status, cert_fp=excluded.cert_fp, prev_cert_fp=excluded.prev_cert_fp, public_key=excluded.public_key, joined_at=excluded.joined_at, last_seen=excluded.last_seen, offline_after=excluded.offline_after, applied_gen=excluded.applied_gen, pending_gen=excluded.pending_gen, inventory_json=excluded.inventory_json, inventory_as_of=excluded.inventory_as_of, capabilities=excluded.capabilities",
+	_, err = t.tx.Exec("INSERT INTO nodes("+nodeCols+") VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET name=excluded.name, labels=excluded.labels, status=excluded.status, cert_fp=excluded.cert_fp, prev_cert_fp=excluded.prev_cert_fp, public_key=excluded.public_key, joined_at=excluded.joined_at, last_seen=excluded.last_seen, offline_after=excluded.offline_after, applied_gen=excluded.applied_gen, pending_gen=excluded.pending_gen, inventory_json=excluded.inventory_json, inventory_as_of=excluded.inventory_as_of, host_capabilities_json=excluded.host_capabilities_json, host_capabilities_as_of=excluded.host_capabilities_as_of",
 		n.ID, n.Name, labels, string(n.Status), n.CertFP, n.PrevCertFP, n.PublicKey, n.JoinedAt, n.LastSeen, n.OfflineAfter,
-		n.AppliedGen, n.PendingGen, n.InventoryJSON, n.InventoryAsOf, caps)
+		n.AppliedGen, n.PendingGen, n.InventoryJSON, n.InventoryAsOf, n.HostCapabilitiesJSON, n.HostCapabilitiesAsOf)
 	return err
 }
 

@@ -25,6 +25,8 @@ func (m *Module) SessionCall(ctx context.Context, nodeID string, op api.Op, para
 		return callSession(ctx, params, func(p *api.NodeHeartbeatParams) { p.NodeID = nodeID }, m.heartbeat)
 	case api.OpNodeInventoryReport:
 		return callSession(ctx, params, func(p *api.NodeInventoryReportParams) { p.NodeID = nodeID }, m.inventoryReport)
+	case api.OpNodeHostCapabilitiesReport:
+		return callSession(ctx, params, func(p *api.NodeHostCapabilitiesReportParams) { p.NodeID = nodeID }, m.hostCapabilitiesReport)
 	case api.OpNodeDesiredGet:
 		return callSession(ctx, params, func(p *api.NodeDesiredGetParams) { p.NodeID = nodeID }, m.desiredGet)
 	case api.OpNodeDesiredAck:
@@ -78,12 +80,8 @@ func (m *Module) heartbeat(c module.TypedCall[api.NodeHeartbeatParams]) (any, er
 		if n.Status == dn.StatusRevoked {
 			return fault.User(fault.Denied, "err.detail.node.revoked", nil, "node revoked")
 		}
-		if len(p.Capabilities) > dn.MaxCapabilities {
-			return fault.User(fault.Invalid, "err.detail.node.too_many_capabilities", nil, "too many capabilities")
-		}
 		dn.HeartbeatAdvance(&n, now, st.OfflineSec)
 		n.AppliedGen = p.AppliedGen
-		n.Capabilities = append([]string(nil), p.Capabilities...)
 		pending = n.PendingGen
 		if err := r.NodePut(n); err != nil {
 			return err

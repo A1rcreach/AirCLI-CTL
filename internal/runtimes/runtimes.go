@@ -47,13 +47,18 @@ type Descriptor struct {
 	// Artifact: airctl renders an artifact (a unit, a drop-in) for a
 	// managed or adopted service there.
 	Artifact bool `json:"artifact"`
+	// HostCapability marks this runtime kind as an observed ability of the
+	// managed server itself (not a property of a service root). Submodules
+	// that need the engine declare this kind and check it on the target
+	// server; module startup does not.
+	HostCapability bool `json:"host_capability"`
 }
 
 // All are the runtimes, in display order.
 var All = []Descriptor{
-	{Kind: Systemd, HasEnabled: true, Plain: true, HomeOrigins: []string{OriginManaged, OriginAdopted}, Artifact: true},
-	{Kind: Docker, NoEnabled: "a container has no enabled state (its restart policy decides)", HomeOrigins: []string{OriginManaged}},
-	{Kind: Kube, NoEnabled: "a Kubernetes workload has no enabled state (it runs while it exists)", HomeOrigins: []string{OriginManaged}},
+	{Kind: Systemd, HasEnabled: true, Plain: true, HomeOrigins: []string{OriginManaged, OriginAdopted}, Artifact: true, HostCapability: true},
+	{Kind: Docker, NoEnabled: "a container has no enabled state (its restart policy decides)", HomeOrigins: []string{OriginManaged}, HostCapability: true},
+	{Kind: Kube, NoEnabled: "a Kubernetes workload has no enabled state (it runs while it exists)", HomeOrigins: []string{OriginManaged}, HostCapability: true},
 }
 
 // Origins lists the origins.

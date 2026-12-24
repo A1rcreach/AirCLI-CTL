@@ -76,7 +76,7 @@ func TestSessionTLSHeartbeatAndReconnect(t *testing.T) {
 	}
 
 	peer := dial()
-	hb, err := peer.Heartbeat(ctx, api.NodeHeartbeatParams{NodeID: jr.NodeID, Capabilities: []string{"tls"}})
+	hb, err := peer.Heartbeat(ctx, api.NodeHeartbeatParams{NodeID: jr.NodeID})
 	if err != nil {
 		t.Fatal(err)
 	}

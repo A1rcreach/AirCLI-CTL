@@ -620,6 +620,11 @@ func (p *inprocTestPeer) InventoryReport(ctx context.Context, params api.NodeInv
 	return err
 }
 
+func (p *inprocTestPeer) HostCapabilitiesReport(ctx context.Context, params api.NodeHostCapabilitiesReportParams) error {
+	_, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeHostCapabilitiesReport, &params)
+	return err
+}
+
 func (p *inprocTestPeer) NotifyReport(ctx context.Context, params api.NodeNotifyReportParams) (api.NodeNotifyReportResult, error) {
 	out, err := p.Hub.SessionCall(ctx, p.NodeID, api.OpNodeNotifyReport, &params)
 	if err != nil {
@@ -663,6 +668,7 @@ func driveNode(t *testing.T, hub, local *nodemod.Module, nodeID string) error {
 		})
 	}
 	local.PushInventory(context.Background(), peer, nodeID)
+	local.PushHostCapabilities(context.Background(), peer, nodeID)
 	hb, err := peer.Heartbeat(context.Background(), api.NodeHeartbeatParams{NodeID: nodeID, AppliedGen: applied})
 	if err != nil {
 		return err

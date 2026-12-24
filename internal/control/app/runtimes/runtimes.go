@@ -13,7 +13,9 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/hostcap"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
 
 // Machine reads what the host agent has.
@@ -89,5 +91,43 @@ func reason(st api.RuntimeStatus) string {
 }
 
 func (m *Module) dockerInventory(c module.TypedCall[api.Empty]) (any, error) {
+	if err := m.requireHostCapabilityReady(c.Ctx, runtimes.Docker); err != nil {
+		return nil, err
+	}
 	return m.Machine.DockerInventory(c.Ctx)
+}
+
+// requireHostCapabilityReady checks the live probe on the target server
+// (NodeLocal ops already execute there). Declaration lives on the runtime
+// table; this is the per-call gate, not a module-startup check.
+func (m *Module) requireHostCapabilityReady(ctx context.Context, kind string) error {
+	rs, err := m.Machine.Runtimes(ctx)
+	if err != nil {
+		return err
+	}
+	return hostcap.RequireReady(snapshotFromRuntimeList(rs), kind)
+}
+
+func snapshotFromRuntimeList(rs api.RuntimeListResult) hostcap.Snapshot {
+	caps := make([]hostcap.Capability, 0, len(runtimes.All))
+	for _, d := range runtimes.All {
+		if !d.HostCapability {
+			continue
+		}
+		st, ok := rs.Runtimes[d.Kind]
+		if !ok {
+			caps = append(caps, hostcap.Capability{Kind: d.Kind, State: hostcap.StateNotInstalled})
+			continue
+		}
+		c := hostcap.Capability{
+			Kind: d.Kind, State: st.State, Version: st.Version,
+			Endpoint: st.Endpoint, Flavor: st.Flavor,
+			ReasonKey: st.Reason.Key, ReasonArgs: st.Reason.Args,
+		}
+		if c.State == "" {
+			c.State = hostcap.StateNotInstalled
+		}
+		caps = append(caps, c)
+	}
+	return hostcap.Snapshot{Capabilities: caps}
 }

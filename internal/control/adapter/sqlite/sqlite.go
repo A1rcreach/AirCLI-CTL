@@ -463,7 +463,8 @@ CREATE TABLE nodes(
   pending_gen INTEGER NOT NULL DEFAULT 0,
   inventory_json TEXT NOT NULL DEFAULT '',
   inventory_as_of INTEGER NOT NULL DEFAULT 0,
-  capabilities TEXT NOT NULL DEFAULT '[]');
+  host_capabilities_json TEXT NOT NULL DEFAULT '',
+  host_capabilities_as_of INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE node_tokens(
   id TEXT PRIMARY KEY,
   kind TEXT NOT NULL CHECK(kind IN ('once','reusable')),

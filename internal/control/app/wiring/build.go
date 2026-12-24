@@ -232,13 +232,19 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 		{
 			contract: module.Contract{
 				Name:     "control.adapters",
-				Provides: []string{"control.store", "clock", "ids", "machine.link", "host.directory", "passwords", "sealer", "signing.keys", "notify.senders", "gateway.adapter", "acme.client", "host.metrics.stream"},
+				Provides: []string{"control.store", "clock", "ids", "machine.link", "host.capabilities.read", "host.directory", "passwords", "sealer", "signing.keys", "notify.senders", "gateway.adapter", "acme.client", "host.metrics.stream"},
 			},
 			build: func(r *registry) any {
 				r.provide("control.store", d.Store)
 				r.provide("clock", d.Clock)
 				r.provide("ids", d.IDs)
 				r.provide("machine.link", d.Daemon)
+				hostCaps := node.RuntimeListHostCapabilities{}
+				if d.Daemon != nil {
+					daemon := d.Daemon
+					hostCaps.List = daemon.Runtimes
+				}
+				r.provide("host.capabilities.read", hostCaps)
 				r.provide("host.directory", d.Hosts)
 				r.provide("passwords", d.Passwords)
 				r.provide("sealer", d.Sealer)
@@ -831,7 +837,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				Name:     "node",
 				Owns:     []string{"node.directory", "node.tokens", "node.desired", "node.sync-jobs", "node.restore-jobs", "node.platform-keys"},
 				Provides: []string{"node.operations"},
-				Requires: []string{"control.store", "clock", "ids", "host.metrics.stream", "service.inventory.read", "node.telemetry.sink", "sso.ticket-keys", "policy.roles", "setting.values", "gateway.operations", "notifications.forward", "notifications.forward.source"},
+				Requires: []string{"control.store", "clock", "ids", "host.metrics.stream", "service.inventory.read", "host.capabilities.read", "node.telemetry.sink", "sso.ticket-keys", "policy.roles", "setting.values", "gateway.operations", "notifications.forward", "notifications.forward.source"},
 			},
 			build: func(r *registry) any {
 				st := need[port.Store](r, "control.store")
@@ -845,6 +851,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 					SyncSSOKeys:            ssoMod.SyncVerifyKeys,
 					RunHostMetrics:         need[func(context.Context, time.Duration, func([]byte) error) error](r, "host.metrics.stream"),
 					Inventory:              need[node.InventorySource](r, "service.inventory.read"),
+					HostCapabilities:       need[node.HostCapabilitiesSource](r, "host.capabilities.read"),
 					Telemetry:              sink.ingest,
 					OnLocalTelemetryChange: sink.reconcile,
 					NotifyForward:          need[node.NotifyForwardReceiver](r, "notifications.forward"),

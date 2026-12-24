@@ -112,7 +112,7 @@ func TestMuxTunnelOpRPCRoutingBlobAndRevokeKick(t *testing.T) {
 		})
 	}()
 
-	welcome, err := peer.Hello(ctx, nodemod.ControlHello{NodeID: jr.NodeID, Capabilities: []string{"docker"}})
+	welcome, err := peer.Hello(ctx, nodemod.ControlHello{NodeID: jr.NodeID})
 	if err != nil {
 		t.Fatalf("Hello: %v", err)
 	}

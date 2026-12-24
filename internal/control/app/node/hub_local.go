@@ -152,16 +152,32 @@ func (m *Module) localNodeView(ctx context.Context, st dn.HubState, now int64) (
 		inv = raw
 		invAsOf = now
 	}
+	var caps []api.HostCapability
+	var capsAsOf int64
+	if raw, err := m.encodeHostCapabilitiesJSON(ctx); err == nil && raw != "" {
+		if snap, err := DecodeHostCapabilitiesJSON(raw); err == nil {
+			caps = make([]api.HostCapability, 0, len(snap.Capabilities))
+			for _, c := range snap.Capabilities {
+				caps = append(caps, toAPIHostCapability(c))
+			}
+			capsAsOf = now
+		}
+	}
+	if caps == nil {
+		caps = []api.HostCapability{}
+	}
 	return api.NodeInfo{
-		ID:             dn.LocalNodeID,
-		Name:           resolveLocalName(st.LocalName),
-		Labels:         mergeLocalLabels(st.LocalLabels, role),
-		Status:         string(dn.StatusOnline),
-		JoinedAt:       m.localJoinedAt(st, now),
-		LastSeen:       now,
-		InventoryAsOf:  invAsOf,
-		InventoryStale: false,
-		Capabilities:   []string{},
+		ID:                    dn.LocalNodeID,
+		Name:                  resolveLocalName(st.LocalName),
+		Labels:                mergeLocalLabels(st.LocalLabels, role),
+		Status:                string(dn.StatusOnline),
+		JoinedAt:              m.localJoinedAt(st, now),
+		LastSeen:              now,
+		InventoryAsOf:         invAsOf,
+		InventoryStale:        false,
+		HostCapabilities:      caps,
+		HostCapabilitiesAsOf:  capsAsOf,
+		HostCapabilitiesStale: false,
 	}, inv
 }
 
@@ -228,7 +244,6 @@ func (m *Module) ensureLocalHubNode(r Repo, st *dn.HubState, now int64) error {
 		ID: id, Name: name, Labels: mergeLocalLabels(st.LocalLabels, "hub"),
 		Status: dn.StatusOnline, CertFP: certFP, PublicKey: pubHex,
 		JoinedAt: st.LocalJoinedAt, LastSeen: now, OfflineAfter: now + int64(off),
-		Capabilities: []string{},
 	}
 	return r.NodePut(n)
 }

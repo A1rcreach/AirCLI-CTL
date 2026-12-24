@@ -419,7 +419,7 @@ func TestNodeShowLocalStandaloneAndHubAlias(t *testing.T) {
 	if got.Node.InventoryAsOf == 0 || got.InventoryJSON == "" {
 		t.Fatalf("standalone local host should report real inventory, got as_of=%d json=%q", got.Node.InventoryAsOf, got.InventoryJSON)
 	}
-	if got.Node.Capabilities == nil {
+	if got.Node.HostCapabilities == nil {
 		t.Fatalf("capabilities should be non-nil slice")
 	}
 	list, err := call(api.OpNodeList, "admin", &api.Empty{})

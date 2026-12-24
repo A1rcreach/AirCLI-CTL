@@ -123,10 +123,9 @@ func (r *TunnelRegistry) OnlineIDs() []string {
 
 // ControlHello is the first frame sent by a Spoke on StreamControl (0x01).
 type ControlHello struct {
-	NodeID       string   `json:"node_id"`
-	AgentVersion string   `json:"agent_version,omitempty"`
-	Capabilities []string `json:"capabilities,omitempty"`
-	AppliedGen   int64    `json:"applied_gen,omitempty"`
+	NodeID       string `json:"node_id"`
+	AgentVersion string `json:"agent_version,omitempty"`
+	AppliedGen   int64  `json:"applied_gen,omitempty"`
 }
 
 // ControlWelcome is the Hub's reply to ControlHello on StreamControl (0x01).

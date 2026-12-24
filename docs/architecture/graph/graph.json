@@ -9,8 +9,8 @@
         "测试与工具"
       ],
       "z": -90,
-      "packages": 22,
-      "loc": 9684
+      "packages": 24,
+      "loc": 11278
     },
     {
       "level": 0,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 59,
-      "loc": 30236
+      "loc": 30251
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 50792
+      "loc": 50866
     },
     {
       "level": 5,
@@ -1096,12 +1096,12 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 1020,
-      "testLoc": 654,
+      "loc": 1663,
+      "testLoc": 890,
       "files": [
         {
           "name": "archtest.go",
-          "loc": 727
+          "loc": 657
         },
         {
           "name": "layers.go",
@@ -1110,11 +1110,15 @@
         {
           "name": "sealed.go",
           "loc": 112
+        },
+        {
+          "name": "semantic.go",
+          "loc": 713
         }
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 99,
+      "x": 101.5,
       "y": 0,
       "z": -90
     },
@@ -1356,7 +1360,7 @@
         "golang.org/x/crypto/chacha20poly1305"
       ],
       "imports": 5,
-      "importedBy": 2,
+      "importedBy": 3,
       "x": -244,
       "y": 262.1,
       "z": 282
@@ -1600,8 +1604,8 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 6055,
-      "testLoc": 1915,
+      "loc": 6070,
+      "testLoc": 2031,
       "files": [
         {
           "name": "account.go",
@@ -1613,7 +1617,7 @@
         },
         {
           "name": "backup.go",
-          "loc": 659
+          "loc": 674
         },
         {
           "name": "cert.go",
@@ -1708,7 +1712,7 @@
         "modernc.org/sqlite"
       ],
       "imports": 22,
-      "importedBy": 3,
+      "importedBy": 4,
       "x": -271.7,
       "y": 149.5,
       "z": 282
@@ -1888,12 +1892,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package backup implements the declarative backup scheduler, Hub self-backup pipeline, target/policy/snapshot/recovery-key management, and ciphertext integrity verification.",
-      "loc": 5511,
-      "testLoc": 4017,
+      "loc": 5573,
+      "testLoc": 4126,
       "files": [
         {
           "name": "activator.go",
-          "loc": 526
+          "loc": 560
         },
         {
           "name": "cleanup_ctx.go",
@@ -1905,11 +1909,11 @@
         },
         {
           "name": "hub_backup.go",
-          "loc": 600
+          "loc": 609
         },
         {
           "name": "module.go",
-          "loc": 1477
+          "loc": 1487
         },
         {
           "name": "observability.go",
@@ -1929,7 +1933,7 @@
         },
         {
           "name": "verify.go",
-          "loc": 474
+          "loc": 483
         }
       ],
       "imports": 14,
@@ -2108,7 +2112,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package gateway is the control service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db and makes them what the gateway runs.",
-      "loc": 794,
+      "loc": 801,
       "testLoc": 75,
       "files": [
         {
@@ -2121,7 +2125,7 @@
         },
         {
           "name": "loop.go",
-          "loc": 189
+          "loc": 194
         },
         {
           "name": "settings.go",
@@ -2129,7 +2133,7 @@
         },
         {
           "name": "upgrade.go",
-          "loc": 74
+          "loc": 76
         }
       ],
       "imports": 9,
@@ -2327,7 +2331,7 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "loc": 5266,
+      "loc": 5271,
       "testLoc": 2219,
       "files": [
         {
@@ -2388,7 +2392,7 @@
         },
         {
           "name": "restore_ops.go",
-          "loc": 145
+          "loc": 150
         },
         {
           "name": "restore_transfer.go",
@@ -2996,7 +3000,7 @@
         }
       ],
       "imports": 3,
-      "importedBy": 11,
+      "importedBy": 12,
       "x": 191.9,
       "y": 101.2,
       "z": 102
@@ -3208,7 +3212,7 @@
         }
       ],
       "imports": 2,
-      "importedBy": 7,
+      "importedBy": 8,
       "x": 21.3,
       "y": 62.3,
       "z": 102
@@ -3610,7 +3614,7 @@
         }
       ],
       "imports": 12,
-      "importedBy": 48,
+      "importedBy": 49,
       "x": 30,
       "y": 0,
       "z": 180
@@ -4708,7 +4712,7 @@
         }
       ],
       "imports": 1,
-      "importedBy": 22,
+      "importedBy": 23,
       "x": 108.6,
       "y": 102.4,
       "z": 270
@@ -5510,8 +5514,8 @@
       ],
       "imports": 2,
       "importedBy": 0,
-      "x": 83.3,
-      "y": 53.5,
+      "x": 85.4,
+      "y": 54.9,
       "z": -90
     },
     {
@@ -5537,6 +5541,40 @@
       "z": 84
     },
     {
+      "id": "internal/testkit/backupkit",
+      "layer": "测试与工具",
+      "level": -1,
+      "sub": 0,
+      "group": "testkit",
+      "module": "testkit",
+      "doc": "Package backupkit provides real-SQLite backup stores, real ACBK codecs, shared in-memory BlobStores, and port contract test suites for backup tests.",
+      "loc": 909,
+      "testLoc": 34,
+      "files": [
+        {
+          "name": "blobstore.go",
+          "loc": 195
+        },
+        {
+          "name": "codec.go",
+          "loc": 97
+        },
+        {
+          "name": "contract.go",
+          "loc": 218
+        },
+        {
+          "name": "store.go",
+          "loc": 399
+        }
+      ],
+      "imports": 7,
+      "importedBy": 0,
+      "x": 108.2,
+      "y": 92.4,
+      "z": -90
+    },
+    {
       "id": "internal/testkit/ctlstore",
       "layer": "测试与工具",
       "level": -1,
@@ -5553,9 +5591,9 @@
         }
       ],
       "imports": 3,
-      "importedBy": 1,
-      "x": 99.1,
-      "y": 90,
+      "importedBy": 2,
+      "x": 101.6,
+      "y": 121,
       "z": -90
     },
     {
@@ -5576,8 +5614,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 91.4,
-      "y": 119,
+      "x": 83.3,
+      "y": 144,
       "z": -90
     },
     {
@@ -5598,8 +5636,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 70.1,
-      "y": 140.3,
+      "x": 56.9,
+      "y": 156.7,
       "z": -90
     },
     {
@@ -5620,8 +5658,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -14.1,
-      "y": 98,
+      "x": -14.5,
+      "y": 100.5,
       "z": -90
     },
     {
@@ -5658,8 +5696,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 41.1,
-      "y": 148,
+      "x": 27.5,
+      "y": 156.7,
       "z": -90
     },
     {
@@ -5680,8 +5718,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -64.8,
-      "y": 74.8,
+      "x": -66.5,
+      "y": 76.7,
       "z": -90
     },
     {
@@ -5706,8 +5744,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 12.1,
-      "y": 140.3,
+      "x": 1,
+      "y": 144,
       "z": -90
     },
     {
@@ -5728,8 +5766,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -95,
-      "y": 27.9,
+      "x": -97.4,
+      "y": 28.6,
       "z": -90
     },
     {
@@ -5753,8 +5791,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -9.1,
-      "y": 119,
+      "x": -17.3,
+      "y": 121,
       "z": -90
     },
     {
@@ -5811,8 +5849,30 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -16.9,
-      "y": 90,
+      "x": -23.8,
+      "y": 92.4,
+      "z": -90
+    },
+    {
+      "id": "internal/testkit/leak",
+      "layer": "测试与工具",
+      "level": -1,
+      "sub": 0,
+      "group": "testkit",
+      "module": "testkit",
+      "doc": "Package leak provides deterministic goroutine baseline checking for tests.",
+      "loc": 42,
+      "testLoc": 12,
+      "files": [
+        {
+          "name": "leak.go",
+          "loc": 42
+        }
+      ],
+      "imports": 0,
+      "importedBy": 0,
+      "x": -17.3,
+      "y": 63.7,
       "z": -90
     },
     {
@@ -5833,8 +5893,8 @@
       ],
       "imports": 6,
       "importedBy": 0,
-      "x": -9.1,
-      "y": 61,
+      "x": 1,
+      "y": 40.8,
       "z": -90
     },
     {
@@ -5855,8 +5915,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 12.1,
-      "y": 39.8,
+      "x": 27.5,
+      "y": 28,
       "z": -90
     },
     {
@@ -5877,8 +5937,8 @@
       ],
       "imports": 0,
       "importedBy": 0,
-      "x": 41.1,
-      "y": 32,
+      "x": 56.9,
+      "y": 28,
       "z": -90
     },
     {
@@ -5907,8 +5967,8 @@
       ],
       "imports": 38,
       "importedBy": 0,
-      "x": 70.1,
-      "y": 39.8,
+      "x": 83.3,
+      "y": 40.8,
       "z": -90
     },
     {
@@ -5932,8 +5992,8 @@
       ],
       "imports": 0,
       "importedBy": 0,
-      "x": 91.4,
-      "y": 61,
+      "x": 101.6,
+      "y": 63.7,
       "z": -90
     },
     {
@@ -6028,8 +6088,8 @@
       ],
       "imports": 7,
       "importedBy": 0,
-      "x": -95,
-      "y": -27.9,
+      "x": -97.4,
+      "y": -28.6,
       "z": -90
     },
     {
@@ -6054,8 +6114,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": -64.8,
-      "y": -74.8,
+      "x": -66.5,
+      "y": -76.7,
       "z": -90
     },
     {
@@ -6076,8 +6136,8 @@
       ],
       "imports": 0,
       "importedBy": 0,
-      "x": -14.1,
-      "y": -98,
+      "x": -14.5,
+      "y": -100.5,
       "z": -90
     },
     {
@@ -6098,8 +6158,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": 41.1,
-      "y": -90,
+      "x": 42.2,
+      "y": -92.4,
       "z": -90
     },
     {
@@ -6120,8 +6180,8 @@
       ],
       "imports": 1,
       "importedBy": 0,
-      "x": 83.3,
-      "y": -53.5,
+      "x": 85.4,
+      "y": -54.9,
       "z": -90
     }
   ],
@@ -9371,6 +9431,34 @@
       "to": "internal/fault"
     },
     {
+      "from": "internal/testkit/backupkit",
+      "to": "internal/control/adapter/backupfmt"
+    },
+    {
+      "from": "internal/testkit/backupkit",
+      "to": "internal/control/adapter/sqlite"
+    },
+    {
+      "from": "internal/testkit/backupkit",
+      "to": "internal/control/domain/backup"
+    },
+    {
+      "from": "internal/testkit/backupkit",
+      "to": "internal/control/domain/node"
+    },
+    {
+      "from": "internal/testkit/backupkit",
+      "to": "internal/control/port"
+    },
+    {
+      "from": "internal/testkit/backupkit",
+      "to": "internal/primitive/ids"
+    },
+    {
+      "from": "internal/testkit/backupkit",
+      "to": "internal/testkit/ctlstore"
+    },
+    {
       "from": "internal/testkit/ctlstore",
       "to": "internal/control/adapter/sqlite"
     },
@@ -9652,10 +9740,10 @@
     }
   ],
   "stats": {
-    "packages": 190,
-    "loc": 130782,
-    "testLoc": 39367,
-    "edges": 881,
+    "packages": 192,
+    "loc": 132465,
+    "testLoc": 39874,
+    "edges": 888,
     "violations": 0,
     "unassigned": 0
   }

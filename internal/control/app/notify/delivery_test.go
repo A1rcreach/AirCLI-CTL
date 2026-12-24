@@ -2,6 +2,7 @@ package notify
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sync"
@@ -347,10 +348,10 @@ func TestChannelCRUDWriteOnlySecretAndRateLimitedTest(t *testing.T) {
 	raw, err := m.channelCreate(module.TypedCall[api.NotifyChannelCreateParams]{
 		Call: &module.Call{Ctx: context.Background()},
 		Params: &api.NotifyChannelCreateParams{
-			Name:          "ops-hook",
-			Kind:          "webhook",
-			URL:           "https://hooks.example.com/alert",
-			SigningSecret: "my-secret",
+			Name:   "ops-hook",
+			Kind:   "webhook",
+			Config: json.RawMessage(`{"url":"https://hooks.example.com/alert"}`),
+			Secret: json.RawMessage(`{"signing_secret":"my-secret"}`),
 		},
 	})
 	if err != nil {
@@ -361,7 +362,21 @@ func TestChannelCRUDWriteOnlySecretAndRateLimitedTest(t *testing.T) {
 		t.Fatalf("expected HasSecret=true Enabled=true, got %+v", info)
 	}
 
-	// Update with empty SigningSecret must preserve the existing sealed secret.
+	// Empty Kind or empty Config must be rejected (zero legacy fallback).
+	if _, err := m.channelCreate(module.TypedCall[api.NotifyChannelCreateParams]{
+		Call:   &module.Call{Ctx: context.Background()},
+		Params: &api.NotifyChannelCreateParams{Name: "no-kind", Config: json.RawMessage(`{"url":"https://hooks.example.com/a"}`)},
+	}); err == nil {
+		t.Fatalf("expected error when Kind is omitted")
+	}
+	if _, err := m.channelCreate(module.TypedCall[api.NotifyChannelCreateParams]{
+		Call:   &module.Call{Ctx: context.Background()},
+		Params: &api.NotifyChannelCreateParams{Name: "no-cfg", Kind: "webhook"},
+	}); err == nil {
+		t.Fatalf("expected error when Config is omitted")
+	}
+
+	// Update with empty Secret must preserve the existing sealed secret.
 	rawUpd, err := m.channelUpdate(module.TypedCall[api.NotifyChannelUpdateParams]{
 		Call: &module.Call{Ctx: context.Background()},
 		Params: &api.NotifyChannelUpdateParams{

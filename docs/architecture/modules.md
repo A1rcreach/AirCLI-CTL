@@ -299,7 +299,7 @@ func Render(s service.Spec, o Options) (DropIn, error)     // <unit>.d/50-airctl
 - 一个快照：`control/app/authz` 在一个读事务里读 `meta.authz_revision`、账号行（不存在或停用 → 拒绝）、账号的角色名与授予，角色授予再读这些角色的生效版本，丢掉过期授予，结论带上该版本号（`Decision.Revision`）。控制面会话令牌与 `actl_` 作用域 API 令牌只认账号名。
 - 一次判定：入口、列表项、流重判、权限事实都调用同一个 `Decide`。它先装载该节点真实资源，再在一份快照上求值，集合请求走集合形状，最后与调用方令牌范围求交。修订变化后的流重判也走这一次判定。
 - 长连接：分发器在每条流式消息前再走 `Decide`，不再允许则以 `AIR-DENIED` 结束流；仍允许时用新决定的 `Fields` 继续裁剪。远端会话由 Hub `Decide` 后把 `Acting.Control` 送给 Spoke `Execute`。
-- 列表：集合由 `OpDef.Items.OpensCollection()` 识别（`Items != nil && !Items.NoOpen`），不看操作名后缀，分发器与 `access.Module`（`capabilities`/`check`/`explain`）共用同一谓词。`system.status`、`reconcile.plan`、`reconcile.status` 与 `*.list` 在未点名资源上按同一集合形状求值：选择器不要求命中某一个名字，`when`、拒绝和字段仍匹配。集合操作未允许且不是显式拒绝时，再用对应读操作的集合形状打开集合。`service.candidates` 与 `service.discovery.pending` 标记 `ExplicitOnly: true` 与 `NoOpen: true`：须按名字授予，也不得由 `service.show` 打开集合；返回后未认领项保留，已认领/已注册/重名冲突（`RuleTaken`）项必须通过 `service.show` 完整事实判定（自定义 `Keep` 保证本地与远端全未认领场景一致）。`service.register`、`service.adopt`、`service.discovery.run` 与 `service.discovery.ignore` 同样标记 `ExplicitOnly`：它们处理尚未纳入目录的对象或发现面，不属于已登记服务的操作家族。处理函数返回后，分派对每一项用对应读操作的完整权威事实再判一次（本机通过 `ListItems.LoadFacts(ctx, res)` 单次读事务批量加载，绝不从 wire DTO 拼凑残缺属性；并发删除的记录静默跳过 fail-closed，存储/主机读错则整单失败）。`reconcile.plan` / `reconcile.status` 点名无权查看的服务时返回与不存在一致的 `NotFound` 错误（防存在性与 `Conflict` 探测）；`reconcile.plan` 若发生裁剪则同步重算 `drifted`/`executable` 并清空 `digest` 与 `id`。
+- 列表：集合由 `OpDef.ItemScopeOf()` 识别（`ListFilter` 或 `StreamFilter` 声明且 `!NoOpen`；两者正交，流式操作仅允许 `StreamFilter`，列表操作仅允许 `ListFilter`），不看操作名后缀，分发器与 `access.Module`（`capabilities`/`check`/`explain`）共用同一谓词。`system.status`、`reconcile.plan`、`reconcile.status` 与 `*.list` 在未点名资源上按同一集合形状求值：选择器不要求命中某一个名字，`when`、拒绝和字段仍匹配。集合操作未允许且不是显式拒绝时，再用对应读操作的集合形状打开集合。`service.candidates` 与 `service.discovery.pending` 标记 `ExplicitOnly: true` 与 `NoOpen: true`：须按名字授予，也不得由 `service.show` 打开集合；返回后未认领项保留，已认领/已注册/重名冲突（`RuleTaken`）项必须通过 `service.show` 完整事实判定（自定义 `Keep` 保证本地与远端全未认领场景一致）。`service.register`、`service.adopt`、`service.discovery.run` 与 `service.discovery.ignore` 同样标记 `ExplicitOnly`：它们处理尚未纳入目录的对象或发现面，不属于已登记服务的操作家族。处理函数返回后，分派对每一项用对应读操作的完整权威事实再判一次（本机通过 `ListFilter.LoadFacts(ctx, res)` 单次读事务批量加载，绝不从 wire DTO 拼凑残缺属性；并发删除的记录静默跳过 fail-closed，存储/主机读错则整单失败）。`reconcile.plan` / `reconcile.status` 点名无权查看的服务时返回与不存在一致的 `NotFound` 错误（防存在性与 `Conflict` 探测）；`reconcile.plan` 若发生裁剪则同步重算 `drifted`/`executable` 并清空 `digest` 与 `id`。
 - 令牌范围：`ops` 与角色规则使用同一套前缀通配（`service.*`）。`nodes` 只匹配请求执行节点，不把 `node.show` 的资源名当成执行节点。`ops` / `nodes` / `services` 任一轴非空且当前请求给不出该轴目标时拒绝。多服务非集合资源（`reconcile.apply` 与 `reconcile.plan` 跟进 `reconcile.apply`）逐一校验 `AttrSets` 中每个服务的 `name` 是否都在 `services` 轴内。集合打开时服务轴留给逐项判定。
 - 条件算子：`context.node` 是不透明节点标识，只允许 `eq`/`ne`/`in`/`exists` 精确算子。`CheckCond` 在写期静态拒绝 `prefix`/`lt`/`gt`/`le`/`ge`；历史遗留非法规则在 `ruleFits` 与 `evalWith` 中按效果 fail-closed（`allow` 不匹配且不开集合，`deny` 视为命中拒绝）。
 - 远端节点：只有节点本地操作可带远端节点。节点本地是 `host_user.*`、`group.*`、`sshkey.*`、`sshd.*`、`service.*`、`runtime.*`、`secret.*`、`gateway.*`、`reconcile.*`、`system.status`、`system.config.show`、`system.events`、`system.health`、`system.control.restart`、`system.control.rekey`、`system.control.rekey.promote`、`cert.list`、`cert.show`、`cert.import`、`cert.delete`、`cert.renew`、`cert.acme`，以及主机代理操作。Hub 全局操作（`identity.*`、`sso.*`、`jit.*`、`access.*`、`audit.authz.*`、`notify.*`、`setting.*`、`node.*`、`cert.channel.*`、`cert.remote_cli.*`）即使带了远端节点也留在 Hub。节点本地操作由 Hub 的 `Decide` 经 `StreamDescribe` 向目标节点取事实，按具名资源授权一次，再把 `Acting.Control` 转发。账号调用 `node.describe` 直接按 Internal 拒绝。Spoke 的 `Execute` 只执行 Hub 的决定，不按账号重判、不过滤列表、不重判流；处理函数的 `Caller` 是 `Acting` 里的账号。权限事实的节点与随后真实请求的执行节点相同。在节点授权模型中，`"local"` 是跨 standalone 与 Hub 开关持久指向本机的规范节点别名；而具体 Hub UUID 绑定到当次 Hub 实例身份（`node.hub.disable` 销毁实例并重置节点 ID，与 Spoke 退群重加语义一致）。
@@ -648,7 +648,7 @@ type SecretRepo interface {
 
 ### 6.1 职责
 
-给人看的收件箱，在控制服务。生产者（reconcile、monitor、secret、cert、gateway、service 的重投递、policy 的预置模板检查、telemetry 告警）交草稿；通知存 ctl.db、按受众投递到已启用的**通道**。首个通道是收件箱本身（已读/未读按账号记录），账号经 API、CLI 和网页控制台查看与标记；外发通道支持 `webhooks`（`control/adapter/webhook`），`email` 只占通道槽、尚未实现。
+给人看的收件箱，在控制服务。生产者（reconcile、monitor、secret、cert、gateway、service 的重投递、policy 的预置模板检查、telemetry 告警）交草稿；通知存 ctl.db、按受众投递到已启用的**通道**。首个通道是收件箱本身（已读/未读按账号记录），账号经 API、CLI 和网页控制台查看与标记；外发通道已完整支持四种适配器：`webhook`（`control/adapter/webhook`）、`slack`（`control/adapter/slack`）、`telegram`（`control/adapter/telegram`）与 `smtp`（`control/adapter/smtp`），由统一管道负责路由、静默、抑制、熔断、重试与死信队列。
 
 主机代理的模块也能产生通知：主机代理的 `module.Notifier` 把草稿作为 `notify.drafted` 事件写进发件箱，控制服务的读取器（§7.9）把它交给收件箱（每个事件键只入库一次）。
 
@@ -722,7 +722,7 @@ ctl.db `notifications`、`notification_reads`、`notification_events`（每个�
 ### 6.6 依赖规则
 
 - 生产者只依赖 `module.Notifier`（各自进程的那一个）；`control/app/notify` 不 import 任何生产者模块。
-- 通道由组合根按控制服务配置构造：`webhooks` 列表启用外发投递，每条带 `locale`（`zh-CN` 或 `en`，缺省 `en`），组合根注入对应目录的 `Translate`；未注入则拒绝投递。配置启用 `email` 时控制服务启动失败并提示未实现。
+- 外发通道通过 `notify.channel.*` 在控制服务持久化配置（`kind` + `config` + 写只读加密 `secret`），组合根注入四类 `port.ChannelSender`（`webhook` / `slack` / `telegram` / `smtp`）与多语言目录渲染器。
 - 通知内容不得含秘密：`Draft.Validate` 拒绝看起来带着秘密的文本。
 
 ### 6.7 验收标准
@@ -730,7 +730,7 @@ ctl.db `notifications`、`notification_reads`、`notification_events`（每个�
 1. 生产一条 `admins` 受众通知：admin A、admin B 都看到未读；A 标已读后 A 的 `notify.count` 未读 -1，B 不变。
 2. 普通用户 U 看不到 `admins` 受众通知；`notify.read` 传入该 ID → 影响行数 0（不报错，不泄露存在性）。
 3. 去重：同 DedupeKey 连续 Notify 50 次 → 1 行，`count=50`；已读后再次 Notify → 重新变未读。
-4. `email` 通道在配置里启用 → 控制服务启动失败，说明未实现。
+4. 外发通道配置或密文校验失败（非法 URL、缺失必填凭据等）→ 创建/更新阶段即以 `AIR-INVALID` 拒绝，且通道故障永不阻塞业务生产者。
 5. CLI `notify list --json` 输出与 `notify.list` 响应一致；`notify read --all` 后 `count` 未读为 0。
 7. 通道 Deliver 失败（假通道返回错误）→ 通知仍入库，生产者调用不返回错误；投递失败只记日志（不发事件）。
 
@@ -973,116 +973,29 @@ airctl 自带的服务分两层管理：
 - 只有两层的分派器写审计；用例模块不直接写。exec_log 的记录器是 `app/audit`（`Provides audit.recorder`），控制服务的是 `control/app/audit.Log`。
 - 验收：`TestExecLogFailureRefusesAll`、`TestSettleOpenIntents`、`TestSyncToJournaldAtLeastOnce`、`TestCTLAuditFailureRefuses`、`TestCTLStoreAuditFailureRefuses`、`TestWriteOpsAudited`、`TestSEC_AUD_TamperEvidentChain`（篡改定位、记录进 journald）、`TestSEC_AUD_AuthorizationChain`、崩溃套件的补结算检查。
 
-## 10. 规划（未实现）：备份（backup）
+## 10. 定时备份（backup）
 
 ### 10.1 职责
 
-- 主机代理在空闲时定期给 SQLite 做一份**单文件快照**，加密后存本地目录；按保留策略清理。
-- 手动触发（`backup.create`）；恢复（`admin restore`）只在主机代理停止时进行。
-- 与现有 `service.backup` 无关：`service.backup` 是"把某个服务目录打包"，属于服务模块；本节的备份只针对 airctl 自己的控制面状态（数据库与加密凭据文件）。`architecture.md` §5 原来的"不做自动/定时备份"据此更新。
-
-快照方式：`VACUUM INTO`（`adapter/sqlite` 已有 `DB.Snapshot(dst)`），不用在线备份 API。理由：一条 SQL，得到一致且已压缩的单文件，不依赖驱动的内部接口。注意：数据库只开一个连接（`SetMaxOpenConns(1)`），所以快照期间所有读写都会排队，必须在数据库不大、系统空闲时做（几十 MB 以内是毫秒到秒级），并且只持有这一步，不把加密和拷贝放进去。
+控制面声明式加密定时备份模块（`internal/control/app/backup`），严格遵循 opt-in 原则：未启用任何策略时保持 `dormant`，零后台 goroutine、零定时器、零 SQLite 轮询；有启用策略时进入 `active`。覆盖：
+- **Hub 控制面自备份**（`hub_control`）：离线一致快照 `ctl.db` 与主密钥元数据，按恢复密钥（X25519 公钥信封）打包为 ACBK 流式加密归档。
+- **服务备份与恢复**（`service_docker` / `service_systemd_dir`）：本机或远端 Spoke（支持 `direct` 直传与 `hub_relay` 经 Hub 中继，`hub_relay` 模式下外部目标凭据永不下发 Spoke）。
+- **目标管理与探测**（`filesystem` / `s3` / `sftp`）、**恢复密钥仪式**（init / rotate / confirm）、**GFS + count + age 保留策略与 GC**、**密文完整性校验与恢复演练回报**。
 
 ### 10.2 层与包
 
-| 层 | 包 | 内容 |
+| 层 | 包 | 职责 |
 |---|---|---|
-| L1 | `domain/backup` | `Meta`（id、created_at、大小、sha256、来源 scheduled/manual、环境、instance_id）、`Retention`（`KeepLast`、`KeepDays`）与纯函数 `Select(metas, now) → 待删集合`、ID 格式 |
-| L2 | `port` | `StoreSnapshot`（`Snapshot(ctx, dst string) error`，`adapter/sqlite` 的 `*DB` 实现）；`BackupSink`（`Put/Get/List/Delete`）；复用 `Creds`、`Clock`、`Files`；新增 `IDs` |
-| L3a | `primitive/seal` | 流式 AES-256-GCM 分块加密/解密（只用标准库 `crypto`；分块带序号与结束标记，防截断与重排） |
-| L3b | `adapter/backupsink/local` | 本地目录 `<root>/.airctl/backups/database/`（root 0700）；先写 `.partial`、`fsync` 再 `rename` |
-| L4.0 | `app/journal` | 新增提供 `journal.gate`：`Hold(ctx) (release func(), error)`——新的 `Begin` 等待，在途操作结束后返回 |
-| L4.1 | `app/backup` | 模块与本地用例 `Restore` |
-| L4.3 | `app/wiring` | Scheduler 增加备份循环 |
-| L6/根 | `cli`、`cmd/airctl admin` | `airctl backup …`；`airctl admin restore` |
+| L0 纯原语 | `primitive/{aeadstream,keyset,schedule,sigv4}` | 流式 AEAD 分块加解密、恢复密钥编解码、五段 cron 与 IANA DST 调度、S3 请求签名 |
+| L1 领域 | `control/domain/backup` | 策略/目标/运行/快照/租约模型、校验规则、状态机、GFS 保留求值 |
+| L2 端口 | `control/port`（`BackupRepo`、`BlobStore`、`BackupCodec`、`RecoveryKeyCodec`、`BackupNodeBridge`、`ServiceBackupRunner`、`MetricsCollector`） | 存储、对象存储、ACBK 编解码、节点桥接与指标采集契约 |
+| L3b 适配器 | `control/adapter/{backupfmt,blobstore,sqlite}` | ACBK 容器编解码、Filesystem/S3/SFTP 对象存储实现、SQLite 持久化 |
+| L4.1 用例 | `control/app/backup` | 模块装配（`module.go`）、最小依赖服务切片（`targets.go` / `policies.go` / `recovery.go` / `runs_snapshots.go`）、Spoke 编排与策略管线（`spoke_registry.go` / `spoke_backup.go` / `spoke_restore.go`）、本地/远端对称路由（`service_router.go`）、调度激活（`activator.go`）、校验与 GC（`verify.go` / `gc.go`） |
 
-加密为什么是"数据密钥 + 信封"：`systemd-creds` 的单个凭据有大小上限（约 1 MiB，需在目标机实测），数据库会超过。做法：每份备份随机生成 32 字节数据密钥，用 `seal` 加密备份内容，再用 `spi.Creds.Encrypt`（主机密钥绑定，与 secret 模块同一套）把数据密钥包起来放进文件头。没有任何新的密钥管理。
+### 10.3 Contract、op 与数据表
 
-### 10.3 流程（定期）
-
-1. Scheduler 的备份循环每 `backup.interval_hours`（默认 24）触发；首次在启动后 10 分钟。
-2. **等空闲**：`journal.gate.Hold`，最多等 `gate_timeout_seconds`（默认 10）；等不到就推迟 5 分钟再试，最多 6 次，仍不行发一条 `warning` 通知。门只在快照这一步持有。
-3. `Snapshot` 到 `<root>/.airctl/tmp/backup-<id>.db`（0600）；释放门；对快照跑 `PRAGMA integrity_check`，不为 `ok` 则放弃并告警。
-4. 打包为一个 `tar` 流（标准库）：`airctl.db`、`secrets/<name>/<N>.cred`（全部凭据密文，否则恢复后 `secret_versions` 会指向不存在的文件）、`manifest.json`（每项的 sha256）；用 `seal` 加密写入 sink 的 `.partial`，成功后重命名为 `<id>.airbak`，同时写不含秘密的 `<id>.meta.json`。
-5. 回读校验（解开文件头、核对 sha256）；删除 scratch 文件。
-6. 保留策略 `Select`：保留最近 `keep_last`（默认 7）份，以及 `keep_days`（默认 30）天内每天最新的一份；永不删除最新一份。
-7. 发 `backup.completed` 事件；失败连续 1 次发 `warning`、连续 3 次发 `error` 通知给管理员。
-
-文件格式要点（不带任何版本号）：魔数 `AIRBAK`；头部是 JSON（`algo`、`chunk_bytes`、`wrapped_key`、`created_at`、`env`、`instance_id`）；之后是分块密文。
-
-备份的**登记簿就是目录本身**（文件名 + `.meta.json`），不在数据库里建表：恢复会整体替换数据库，记录在库里的话，恢复之后新备份的记录会凭空消失。
-
-**异地恢复**（可选，默认关）：`backup.recovery_recipient` 填一个 X25519 公钥（`crypto/ecdh`）时，数据密钥另外用它封一份放进文件头，私钥离线保管；不配置时，备份只能在同一台主机恢复（主机密钥丢了，secret 的 `.cred` 文件本来也就丢了）。这一项是否纳入第一批实现，见开放点。
-
-### 10.4 Contract、op 与 CLI
-
-```go
-var Contract = module.Contract{
-	Module:   "backup",
-	Owns:     nil, // 没有表
-	Requires: []module.Name{"journal.gate", "secret.credfiles", "notify.notifier"},
-	Provides: []module.Name{"backup.status"},
-	Emits:    []string{"backup"},
-}
-```
-
-`secret.credfiles` 是 secret 模块新增的只读提供：列出每个凭据版本的路径与密文摘要。
-
-| op | 类别 | 效果 | 资源 | 说明 |
-|---|---|---|---|---|
-| `backup.create` | authorized | Local | system | 立即做一份；模块内互斥，同一时刻只有一个备份在跑；残留的 `.partial` 与 scratch 文件由启动清扫处理 |
-| `backup.show` | authorized | Read | backup | 一份的元数据 |
-| `backup.verify` | authorized | Read | backup | 解密、核对 manifest 的 sha256、对其中的数据库跑 `integrity_check` |
-| `backup.prune` | authorized | Local | system | 立即按保留策略清理；`dry_run` 只列出 |
-
-`domain/access` 增加资源种类 `Backup`（`object` 为备份 ID）。写 op 照 §9 先记意图。
-
-```
-airctl backup create [--note TEXT]
-airctl backup list | show ID | verify ID
-airctl backup prune [--dry-run]
-airctl admin restore (ID | --file PATH) [--force] [--discard-unfinished] [--start]     # 本地、root、主机代理必须已停止
-```
-
-### 10.5 恢复（`admin restore`，本地用例，不是 op）
-
-为什么不是 op，也不做"维护模式"：数据库文件被主机代理打开着，运行中替换会让它继续写旧文件；让主机代理进入维护模式再换文件，等于要做一套"关闭数据库再重开"的机制，收益只是少停几秒。所以：**主机代理必须已停止**。
-
-步骤：
-1. 前置：必须是 root；`airctld.socket` 和 `airctld.service` 都不在运行（经 D-Bus 查询；先停 socket，否则 socket 激活会在恢复中途拉起主机代理）。有 `--stop` 时由命令停掉它们。
-2. 解开备份（需要同一主机的密钥，否则明确报错）、核对 manifest、解出到 scratch、`integrity_check`。
-3. 核对备份里的 `instance_id` 与 `environment`：与当前库的不一致时拒绝，`--force` 才继续（防止把 staging 的备份恢复到 prod，见 §12.6）。
-4. **journal 的交互**：备份是在 journal 门里做的，所以备份里没有未完成的操作，启动时的 `Scheduler.Recover` 无事可做。反过来要看**当前**库：若有未完成操作（主机代理在操作中途崩溃），恢复会丢掉这些记录而它们的副作用还留在主机上——默认拒绝，`--discard-unfinished` 才继续，并把这些操作 ID 写进 journald。
-5. 把当前的 `airctl.db`、`-wal`、`-shm` 移到 `<root>/.airctl/backups/database/pre-restore-<UTC 时间>/`（保留，不受保留策略清理，由管理员手动删除），再把恢复出的数据库原子 `rename` 到位（0600）。凭据文件：缺少或摘要不同的放回；不删除备份之外的文件（孤儿由启动清扫处理）。
-6. 写标记文件 `<root>/.airctl/data/host/restored.json`（备份 ID、恢复前后的审计链头），并写 journald 一条。
-7. 下次主机代理启动时：读标记，追加一条审计（`actor=internal:restore`）并给管理员发 `warning` 通知"数据库已恢复到 <时间>"，然后删掉标记。
-8. 局限（文档与命令输出都要写明）：恢复只把**控制面**带回过去；主机上的 unit、账号、文件不变。恢复后 reconcile 与 monitor 会把差异显示为偏差/发现，用 `airctl reconcile plan` 查看。审计链会回退，journald 里更靠后的锚点就是"发生过回退"的外部证据。
-
-### 10.6 数据模型与配置
-
-没有新表。目录 `<root>/.airctl/backups/database/`（`Layout.DatabaseBackups()`，root 0700）。配置段（环境差异见 §12）：
-
-```json
-"backup": {
-  "enabled": true,
-  "interval_hours": 24,
-  "keep_last": 7,
-  "keep_days": 30,
-  "gate_timeout_seconds": 10,
-  "recovery_recipient": ""
-}
-```
-
-### 10.7 依赖规则与验收标准
-
-- 依赖：`app/backup` 只用 `port.StoreSnapshot`、`BackupSink`、`Creds`、`Files`、`Clock`、`IDs` 与契约声明的三个提供；`primitive/seal` 只 import 标准库与 `fault`。
-- 验收：
-  1. 往返：备份 → 恢复到另一个空目录 → 数据库内容逐表一致；凭据文件摘要一致。
-  2. 篡改任意一个字节、截断、调换分块顺序，`backup.verify` 与恢复都失败。
-  3. 门：备份期间发起的写 op 等到快照结束再开始；有在途 op 时备份不会越过门。
-  4. 保留策略 `Select` 的表驱动测试（含"永不删最新一份""刚好边界"）。
-  5. 主机代理在运行时 `admin restore` 拒绝；`--force` 缺失时环境/instance 不一致拒绝；恢复后启动能追加审计与通知。
-  6. 备份文件里搜不到数据库明文片段（扫描测试，与 secret 的"秘密不出现"扫描同类）。
+- **Contract**：`name: "backup"`；拥有表 `backup_recovery_keys`、`backup_targets`、`backup_policies`、`backup_runs`、`backup_snapshots`、`backup_leases`；提供 `backup.module`，实现 `port.MetricsCollector`（导出 `aircreach_backup_*` 指标）。
+- **op 家族**：`backup.status`、`backup.target.*`、`backup.recovery_key.*`、`backup.policy.*`、`backup.run.*`、`backup.snapshot.*`（完整签名见 `docs/spec/api.md`）。
 
 ---
 

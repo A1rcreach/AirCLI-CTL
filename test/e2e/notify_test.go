@@ -2,6 +2,7 @@ package e2e_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/world"
 	"strings"
@@ -129,9 +130,9 @@ func TestNotifyChannelFailure(t *testing.T) {
 	})
 	var chInfo api.NotifyChannelInfo
 	w.Must("alice", api.OpNotifyChannelCreate, api.NotifyChannelCreateParams{
-		Name: "ops-hook",
-		Kind: "webhook",
-		URL:  "https://hooks.example.com/alert",
+		Name:   "ops-hook",
+		Kind:   "webhook",
+		Config: json.RawMessage(`{"url":"https://hooks.example.com/alert"}`),
 	}, &chInfo)
 	var rtInfo api.NotifyRouteInfo
 	w.Must("alice", api.OpNotifyRouteCreate, api.NotifyRouteCreateParams{

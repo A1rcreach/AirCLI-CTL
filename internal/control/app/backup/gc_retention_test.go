@@ -260,18 +260,20 @@ func TestApplyRetentionRunsInsidePolicyLease(t *testing.T) {
 		IDs:    ids.Random{Clock: clk},
 		Blobs:  bs,
 		Codec:  newRealCodec(),
-		spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}},
+		spokes: spokeRegistry{work: map[string]spokeWork{}},
 	}
-	entry := &spokeWorkEntry{
-		id:             run.ID,
-		snapshotID:     "s-new",
-		objectKey:      "k-new.acbk",
-		manifestKey:    "k-new.manifest.json",
-		policy:         pol,
-		target:         tg,
-		run:            run,
-		nodeID:         "node-1",
-		installationID: "inst-test",
+	entry := &workEntry[backupWork]{
+		id:     run.ID,
+		nodeID: "node-1",
+		payload: backupWork{
+			snapshotID:     "s-new",
+			objectKey:      "k-new.acbk",
+			manifestKey:    "k-new.manifest.json",
+			policy:         pol,
+			target:         tg,
+			run:            run,
+			installationID: "inst-test",
+		},
 	}
 	m.spokes.putWork(entry.id, entry)
 

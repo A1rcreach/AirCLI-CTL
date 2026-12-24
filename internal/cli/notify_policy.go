@@ -10,25 +10,26 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 )
 
-func parseCredentialStdin(kind, raw string) (json.RawMessage, string) {
+func parseCredentialStdin(kind, raw string) json.RawMessage {
 	if raw == "" {
-		return nil, ""
+		return nil
 	}
 	if strings.HasPrefix(raw, "{") && json.Valid([]byte(raw)) {
-		return json.RawMessage(raw), ""
+		return json.RawMessage(raw)
 	}
 	switch kind {
 	case "slack":
 		b, _ := json.Marshal(map[string]string{"webhook_url": raw})
-		return b, ""
+		return b
 	case "telegram":
 		b, _ := json.Marshal(map[string]string{"bot_token": raw})
-		return b, ""
+		return b
 	case "smtp":
 		b, _ := json.Marshal(map[string]string{"password": raw})
-		return b, ""
+		return b
 	default:
-		return nil, raw
+		b, _ := json.Marshal(map[string]string{"signing_secret": raw})
+		return b
 	}
 }
 

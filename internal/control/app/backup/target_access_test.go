@@ -99,7 +99,7 @@ func TestTargetAccessHubLocalFilesystemDirectAllowed(t *testing.T) {
 		Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: &hostfake.Sealer{},
 		Blobs: fac, Codec: fakeCodec{},
 		LocalNodeID: func() string { return hubNode },
-		spokes:      spokeRegistry{work: map[string]*spokeWorkEntry{}},
+		spokes:      spokeRegistry{work: map[string]spokeWork{}},
 	}
 
 	// GC cleans both stale part and tombstone on Hub-local filesystem+direct.
@@ -112,7 +112,7 @@ func TestTargetAccessHubLocalFilesystemDirectAllowed(t *testing.T) {
 	}
 
 	// targetProbe succeeds on Hub-local filesystem+direct.
-	res, err := m.targetProbe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: tg.ID}})
+	res, err := m.targets().probe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: tg.ID}})
 	if err != nil {
 		t.Fatalf("targetProbe on Hub-local target failed: %v", err)
 	}
@@ -131,7 +131,7 @@ func TestTargetAccessHubLocalFilesystemDirectAllowed(t *testing.T) {
 	}
 
 	// snapshotDelete succeeds on Hub-local filesystem+direct.
-	if _, err := m.snapshotDelete(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "s-live"}}); err != nil {
+	if _, err := m.snapshots().delete(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "s-live"}}); err != nil {
 		t.Fatalf("snapshotDelete on Hub-local target failed: %v", err)
 	}
 	if _, err := os.Stat(delObjAbs); !os.IsNotExist(err) {
@@ -153,10 +153,13 @@ func TestTargetAccessHubLocalFilesystemDirectAllowed(t *testing.T) {
 		ManifestSHA256: "m-ret-old", PrevManifestSHA256: "m2", CreatedAt: now.Add(-time.Hour).Unix(),
 	})
 	run := seedSpokeRun(t, repo, pol, "run-hub-ret", "tok-hub-ret", now, dbackup.RunRunning)
-	entry := &spokeWorkEntry{
-		id: run.ID, snapshotID: "s-ret-new", objectKey: "inst-test/ret-new.acbk",
-		manifestKey: "inst-test/ret-new.manifest.json", policy: pol, target: tg, run: run,
-		nodeID: hubNode, installationID: "inst-test", doneCh: make(chan error, 1),
+	entry := &workEntry[backupWork]{
+		id: run.ID, nodeID: hubNode, doneCh: make(chan error, 1),
+		payload: backupWork{
+			snapshotID: "s-ret-new", objectKey: "inst-test/ret-new.acbk",
+			manifestKey: "inst-test/ret-new.manifest.json", policy: pol, target: tg, run: run,
+			installationID: "inst-test",
+		},
 	}
 	m.spokes.putWork(entry.id, entry)
 	if err := m.finalizeSpokeBackupSuccess(ctx, entry, "m-ret-new", "cipher-new", 64); err != nil {
@@ -223,7 +226,7 @@ func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 		Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: &hostfake.Sealer{},
 		Blobs: fac, Codec: fakeCodec{}, Notifier: notifier,
 		LocalNodeID: func() string { return hubNode },
-		spokes:      spokeRegistry{work: map[string]*spokeWorkEntry{}},
+		spokes:      spokeRegistry{work: map[string]spokeWork{}},
 	}
 
 	// 1. runGC skips completely.
@@ -245,7 +248,7 @@ func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 	}
 
 	// 4. snapshotDelete returns fault.Conflict without deleting DB row or Hub file.
-	if _, err := m.snapshotDelete(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "s-live"}}); !errors.Is(err, ErrSpokeLocalTarget) || !errors.Is(err, fault.Conflict) {
+	if _, err := m.snapshots().delete(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "s-live"}}); !errors.Is(err, ErrSpokeLocalTarget) || !errors.Is(err, fault.Conflict) {
 		t.Fatalf("snapshotDelete err = %v, want ErrSpokeLocalTarget (Conflict)", err)
 	}
 	if repo.MustGetSnapshot(t, "s-live").DeletedAt != nil {
@@ -253,7 +256,7 @@ func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 	}
 
 	// 5. targetProbe returns fault.Conflict without mutating ProbeState or alerting.
-	if _, err := m.targetProbe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: tg.ID}}); !errors.Is(err, ErrSpokeLocalTarget) || !errors.Is(err, fault.Conflict) {
+	if _, err := m.targets().probe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: tg.ID}}); !errors.Is(err, ErrSpokeLocalTarget) || !errors.Is(err, fault.Conflict) {
 		t.Fatalf("targetProbe err = %v, want ErrSpokeLocalTarget (Conflict)", err)
 	}
 	if gotTg := repo.MustGetTarget(t, tg.ID); gotTg.ProbeState != dbackup.ProbeUnprobed {
@@ -262,10 +265,13 @@ func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 
 	// 6. finalizeSpokeBackupSuccess skips retention on Spoke-local target.
 	run := seedSpokeRun(t, repo, pol, "run-spoke", "tok-spoke", now, dbackup.RunRunning)
-	entry := &spokeWorkEntry{
-		id: run.ID, snapshotID: "s-new", objectKey: "inst-test/new.acbk",
-		manifestKey: "inst-test/new.manifest.json", policy: pol, target: tg, run: run,
-		nodeID: spokeNode, installationID: "inst-test", doneCh: make(chan error, 1),
+	entry := &workEntry[backupWork]{
+		id: run.ID, nodeID: spokeNode, doneCh: make(chan error, 1),
+		payload: backupWork{
+			snapshotID: "s-new", objectKey: "inst-test/new.acbk",
+			manifestKey: "inst-test/new.manifest.json", policy: pol, target: tg, run: run,
+			installationID: "inst-test",
+		},
 	}
 	m.spokes.putWork(entry.id, entry)
 	if err := m.finalizeSpokeBackupSuccess(ctx, entry, "m3", "cipher-3", 64); err != nil {
@@ -304,7 +310,7 @@ func TestTargetAccessUnboundFilesystemDirectDefaultDeny(t *testing.T) {
 		LocalNodeID: func() string { return "hub-1" },
 	}
 
-	if _, err := m.targetProbe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: tg.ID}}); !errors.Is(err, ErrSpokeLocalTarget) || !errors.Is(err, fault.Conflict) {
+	if _, err := m.targets().probe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: tg.ID}}); !errors.Is(err, ErrSpokeLocalTarget) || !errors.Is(err, fault.Conflict) {
 		t.Fatalf("unbound filesystem+direct targetProbe err = %v, want ErrSpokeLocalTarget (Conflict)", err)
 	}
 	if _, err := m.authorizeHubTarget(tg, scopeHubRelay{}); !errors.Is(err, ErrSpokeLocalTarget) {

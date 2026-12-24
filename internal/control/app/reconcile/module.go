@@ -98,14 +98,14 @@ func (m *Module) Name() string { return "reconcile" }
 func (m *Module) Ops() []module.OpDef {
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
-		module.Typed(module.OpDef{Op: api.OpReconcilePlan, Meta: auth, Effect: module.Read, Resource: module.TypedResourceLoader(m.planScopeResource), Items: m.planItems()}, m.plan),
-		module.Typed(module.OpDef{Op: api.OpReconcileStatus, Meta: auth, Effect: module.Read, Resource: module.TypedResourceLoader(m.statusScopeResource), Items: m.statusItems()}, m.status),
+		module.Typed(module.OpDef{Op: api.OpReconcilePlan, Meta: auth, Effect: module.Read, Resource: module.TypedResourceLoader(m.planScopeResource), ListFilter: m.planItems()}, m.plan),
+		module.Typed(module.OpDef{Op: api.OpReconcileStatus, Meta: auth, Effect: module.Read, Resource: module.TypedResourceLoader(m.statusScopeResource), ListFilter: m.statusItems()}, m.status),
 		module.Typed(module.OpDef{Op: api.OpReconcileApply, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.TypedResourceLoader(m.planResource)}, m.apply),
 		module.Typed(module.OpDef{Op: api.OpReconcileCorrect, Meta: api.OpMeta{Mode: api.ModeInternal}, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.TypedResourceLoader(correctResource)}, m.autoCorrect),
 	}
 }
 
-func (m *Module) planItems() *module.ListItems {
+func (m *Module) planItems() *module.ListFilter {
 	return module.FieldItems(
 		api.OpServiceShow,
 		module.Service,
@@ -136,7 +136,7 @@ func (m *Module) planItems() *module.ListItems {
 	)
 }
 
-func (m *Module) statusItems() *module.ListItems {
+func (m *Module) statusItems() *module.ListFilter {
 	return module.FieldItems(
 		api.OpServiceShow,
 		module.Service,

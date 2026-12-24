@@ -301,6 +301,15 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 			d.runRemoteSession(ctx, caller, requestID, req, meta, snap, grant, intent, send)
 			return
 		}
+		if api.Ops[req.Op].Stream && def.StreamFilter != nil {
+			err := fault.User(fault.Denied, "err.detail.dispatch.s_s", map[string]string{
+				"op":     fmt.Sprint(req.Op),
+				"detail": "forwarded streaming operation with per-item filter is not supported",
+			}, "%s: forwarded streaming operation with per-item filter is not supported", req.Op)
+			_ = d.result(ctx, intent, "", "", 0, err)
+			send(api.Response{ID: req.ID, Error: module.APIError(err), RequestID: requestID})
+			return
+		}
 		var revoked error
 		initialFields := grant.Decision.Fields
 		acting := actingControl(caller, grant.Decision, grant.Resource.Revision)
@@ -337,9 +346,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		if err == nil && last.OK && req.Op == api.OpReconcilePlan {
 			spokePlanID = planIDOf(last.Result)
 		}
-		// A stream's terminal response ends the stream; its frames were each
-		// authorized as they were emitted, so it is not a list result.
-		if err == nil && local && def.Items != nil && last.OK && !api.Ops[req.Op].Stream {
+		if err == nil && local && def.ListFilter != nil && last.OK {
 			filtered, ferr := d.filterRemoteList(ctx, caller, req, def, meta, params, last.Result, snap, scopeRes, grant)
 			if ferr != nil {
 				err = ferr
@@ -423,7 +430,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 		if err := guard.Recheck(); err != nil {
 			return err
 		}
-		if def.Items != nil && def.Items.ItemName != nil {
+		if def.StreamFilter != nil {
 			keep, err := d.allowStreamItem(ctx, caller, req.NodeID, guard.snap, def, res)
 			if err != nil {
 				return err
@@ -467,11 +474,7 @@ func (d *Dispatcher) run(ctx context.Context, caller module.Caller, requestID st
 	if err == nil {
 		err = api.Ops[req.Op].Conforms(req.Op, res)
 	}
-	// A stream delivers its data through Emit, where every frame is
-	// authorized (streamGuard, allowStreamItem). What the handler returns
-	// when the stream ends (client gone, ctx cancelled, source closed) is
-	// only the terminal response, never a list result to post-filter.
-	if err == nil && !api.Ops[req.Op].Stream {
+	if err == nil && def.ListFilter != nil {
 		res, err = d.filterList(ctx, caller, req.NodeID, def, meta, params, res, snap, scopeRes, grant)
 	}
 	if localPlanID != "" && (err != nil || planIDOfValue(res) == "") && d.DropPlan != nil {

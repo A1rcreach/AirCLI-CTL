@@ -374,7 +374,7 @@ op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `sy
 
 | 概念 | 目录 / 包 | 主要类型 | op 前缀 | CLI | 事件来源 |
 |---|---|---|---|---|---|
-| 定时自动备份（控制面） | `domain/backup`、`app/backup`、`primitive/seal`、`adapter/backupsink/*` | `backup.Meta`、`port.StoreSnapshot`、`port.BackupSink` | `backup.*` | `airctl backup` | `backup` |
+| 定时自动备份（控制面） | `control/domain/backup`、`control/app/backup`、`primitive/{aeadstream,keyset,schedule,sigv4}`、`control/adapter/{backupfmt,blobstore}` | `port.BackupRepo`、`port.BlobStore`、`port.BackupCodec` | `backup.*` | `airctl backup` | `backup` |
 | 内部指标聚合 | `domain/metric`、`app/metrics` | `metric.Registry`、`metric.Desc` | `metrics.*` | `airctl metrics` | — |
 | 插件（网页扩展点） | `control/app/plugin`、`internal/webui/plugin` | `plugin.Manifest` | `plugin.*` | `airctl plugin` | `plugin` |
 
@@ -399,7 +399,8 @@ internal/
   port/                     L2 存储端口
   spi/                      L2 SPI（机器原语接口）；spitest/ 是契约测试
   primitive/                L3a 原语
-    activation/ clock/ dbusx/ dirwalk/ execx/ fsx/ hashchain/ ids/ inotify/ jsonstrict/（L0 纯原语） membership/（L0 纯规则） peercred/ periodic/ pidfd/ platsign/ procfs/ redact/ retry/ sha256hex/ sqliteopen/ sqlmigrate/ sqlwhere/ tlsbundle/ unixhttp/ websocket/
+    L0 纯原语：aeadstream/ hashchain/ jsonstrict/ keyset/ matcher/ membership/ redact/ resilience/ schedule/ sha256hex/ sigv4/ tmpl/
+    L3a 运行时原语：activation/ clock/ composeyaml/ dbusx/ dirwalk/ execx/ fsx/ ids/ inotify/ mux/ netguard/ peercred/ periodic/ pidfd/ platsign/ procfs/ sdnotify/ sqliteopen/ sqlmigrate/ sqlwhere/ sysfs/ tlsbundle/ unixhttp/ websocket/
   sandbox/                  L3a 沙箱（Landlock；airctl sandbox-exec）
   host/                     L3b SPI 默认实现（按技术命名）
     creds/ docker/ files/ fswatch/ journald/ kube/ nftables/ packages/ passwd/ proc/ sshd/ sshkeygen/ systemd/ useras/
@@ -409,7 +410,7 @@ internal/
     audit/ install/ layout/ linkca/ monitor/ observe/ outbox/ owned/ plan/ registry/ sshd/ system/ task/     L4.1 用例模块
     dispatch/               L4.2 分派（Decide）
     wiring/                 L4.3 装配 + Scheduler
-  control/                  控制面（控制服务）：domain/ port/ adapter/ app/{account, audit, authz, cert, discovery, events, feed, gateway, identity, jit, machine, module, monitor, node, notify, plugin, policy, reconcile, secret, service, setting, settings, sshd, sshkey, sso, telemetry, dispatch, wiring} server/；与数据面互不 import
+  control/                  控制面（控制服务）：domain/ port/ adapter/{acme, argon2id, backupfmt, blobstore, caddy, masterkey, procsup, signkey, slack, smtp, sqlite, telegram, webhook} app/{access, account, audit, authz, backup, cert, discovery, events, feed, gateway, identity, jit, machine, module, monitor, node, notify, plugin, policy, reconcile, runtimes, secret, service, setting, sshd, sshkey, sso, telemetry, dispatch, wiring} server/；与数据面互不 import
   daemon/                   L5
   apiclient/ cli/           L6
   archtest/ testkit/        测试支撑（testkit/hostfake 是 SPI 的测试替身）
@@ -425,10 +426,9 @@ tools/websync/              把 AirCLI-Web 的构建输出核对契约指纹后�
 
 ```
 internal/
-  domain/{backup,metric,config}/        L1：定时备份元数据与保留策略、指标模型、环境规则
-  primitive/seal/                       L3a：流式 AES-256-GCM
-  adapter/{backupsink/local,environ}/   L3b：本地备份目标、环境变量读取
-  app/{backup,metrics}/                 L4.1：定时备份与指标聚合模块
+  domain/{metric,config}/               L1：统一指标模型、环境规则
+  adapter/environ/                      L3b：环境变量读取
+  app/metrics/                          L4.1：统一内部指标聚合模块
   webui/plugin/                         L6：插件宿主
 deploy/config/{dev,staging,prod}.json   随仓库发布的配置模板
 scripts/docs.sh                         渲染架构文档站（mdBook）
@@ -436,15 +436,14 @@ scripts/docs.sh                         渲染架构文档站（mdBook）
 
 ---
 
-## 10. 规划（未实现）：后续演进能力（定时备份、内部指标聚合、环境隔离）
+## 10. 规划（未实现）：后续演进能力（内部指标聚合、环境隔离）
 
-> 状态：**设计，未实现**。控制服务加密快照备份（`airctl admin backup` / `restore`）及节点 Prometheus `/metrics` 端点均已实现；本节记录尚未落地的定时备份编排、统一内部指标与多环境配置文件隔离设计。
+> 状态：**设计，未实现**。声明式加密定时备份（`control/app/backup`，见 `modules.md` §10）、控制服务离线快照（`airctl admin backup` / `restore`）及节点/模块 Prometheus `/metrics` 端点（`port.MetricsCollector`）均已实现；本节记录尚未落地的统一内部指标聚合与多环境配置文件隔离设计。
 
 ### 10.1 总表
 
 | 能力 | 层与包 | 依赖的接口（端口 / 模块提供） | 新增 op | 数据 |
 |---|---|---|---|---|
-| 定时自动备份 | L1 `domain/backup`；L2 `StoreSnapshot`、`BackupSink`；L3a `primitive/seal`；L3b `adapter/backupsink/*`；L4.1 `app/backup` | `journal.gate`、`secret.credfiles`、`notify.notifier`、`spi.Creds`、`spi.Files` | `backup.create/list/show/verify/prune` | 无表；文件在 `<state>/db-backups/` |
 | 内部指标聚合 | L1 `domain/metric`；L4.1 `app/metrics`；L4.2 分派器推送；L5 `daemon.MetricsServer` | 各模块的只读提供（`journal.stats`、`audit.chain`、`service.drifted`、`service.catalog`、`monitor.stats`、`backup.status`、`secret.catalog`） | `metrics.show` | 无（内存） |
 | 环境隔离 | L1 `domain/config`；L2 `port.Environ`；L3b `adapter/environ`；组合根解析 | `spi.Files`、`port.Environ` | 无（`system.status` 增加 `environment`） | `meta.environment`；文件 `config.<env>.json` |
 
@@ -452,15 +451,12 @@ scripts/docs.sh                         渲染架构文档站（mdBook）
 
 | 名字 | 层 | 说明 |
 |---|---|---|
-| `port.StoreSnapshot` | L2 | 数据库一致快照 |
-| `port.BackupSink` | L2 | 备份目标：`Put/Get/List/Delete` |
 | `port.Environ` | L2 | 读环境变量 |
 | `journal.gate` | L4.0 提供 | `Hold(ctx)`：新操作等待、在途操作结束 |
-| `secret.credfiles`、`secret.catalog`、`monitor.stats`、`backup.status` | L4.1 提供 | 只读查询，供定时备份与内部指标使用 |
+| `secret.credfiles`、`secret.catalog`、`monitor.stats`、`backup.status` | L4.1 提供 | 只读查询，供内部指标聚合使用 |
 
 ### 10.3 几个贯穿的决定
 
-- **定时备份不进数据库**：恢复会替换整个库，备份登记簿只能落在备份目录本身；恢复需在进程停止时执行。
 - **环境是组合根的事**：用例模块不感知环境；环境与数据库绑定，不一致时拒绝启动。
 
 ---

@@ -31,7 +31,7 @@ func TestSnapshotDrillReportRejectsIllegalPredecessor(t *testing.T) {
 	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}}
 
 	for _, id := range []string{"s-unv", "s-fail"} {
-		_, err := m.snapshotDrillReport(module.TypedCall[api.BackupSnapshotDrillReportParams]{Call: &module.Call{
+		_, err := m.snapshots().drillReport(module.TypedCall[api.BackupSnapshotDrillReportParams]{Call: &module.Call{
 			Ctx:    ctx,
 			Caller: module.Caller{User: "admin"},
 		}, Params: &api.BackupSnapshotDrillReportParams{ID: id, Passed: true}})
@@ -47,7 +47,7 @@ func TestSnapshotDrillReportRejectsIllegalPredecessor(t *testing.T) {
 	}
 
 	// Legal transition: verified_integrity -> verified_restore succeeds.
-	if _, err := m.snapshotDrillReport(module.TypedCall[api.BackupSnapshotDrillReportParams]{Call: &module.Call{
+	if _, err := m.snapshots().drillReport(module.TypedCall[api.BackupSnapshotDrillReportParams]{Call: &module.Call{
 		Ctx:    ctx,
 		Caller: module.Caller{User: "admin"},
 	},

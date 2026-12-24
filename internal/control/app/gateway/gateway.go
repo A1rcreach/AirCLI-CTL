@@ -89,7 +89,7 @@ func (m *Module) Name() string { return "gateway" }
 func (m *Module) Ops() []module.OpDef {
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	return []module.OpDef{
-		module.Typed(module.OpDef{Op: api.OpGatewaySiteList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site), Items: siteItems()}, m.list),
+		module.Typed(module.OpDef{Op: api.OpGatewaySiteList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Site), ListFilter: siteItems()}, m.list),
 		module.Typed(module.OpDef{Op: api.OpGatewaySiteSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.Site, func(p *api.GatewaySiteSetParams) string { return p.Site.Name })}, m.set),
 		module.Typed(module.OpDef{Op: api.OpGatewaySiteDelete, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(module.Site, func(p *api.NameParams) string { return p.Name })}, m.del),
 		module.Typed(module.OpDef{Op: api.OpGatewayApply, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Kind(module.Site)}, m.apply),
@@ -275,7 +275,7 @@ func (m *Module) status(c module.TypedCall[api.Empty]) (any, error) {
 	return res, nil
 }
 
-func siteItems() *module.ListItems {
+func siteItems() *module.ListFilter {
 	return module.FieldItems(
 		api.OpGatewaySiteList,
 		module.Site,

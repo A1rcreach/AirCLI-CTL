@@ -83,7 +83,7 @@ func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
 		module.Typed(module.OpDef{Op: api.OpSecretSet, Meta: auth, Effect: w, Confirm: standard, Resource: resource}, m.set),
 		module.Typed(module.OpDef{Op: api.OpSecretRotate, Meta: auth, Effect: w, Confirm: standard, Resource: resource}, m.rotate),
-		module.Typed(module.OpDef{Op: api.OpSecretList, Meta: auth, Effect: module.Read, Resource: module.NoResource, Items: secretItems()}, m.list),
+		module.Typed(module.OpDef{Op: api.OpSecretList, Meta: auth, Effect: module.Read, Resource: module.NoResource, ListFilter: secretItems()}, m.list),
 		module.Typed(module.OpDef{Op: api.OpSecretShow, Meta: auth, Effect: module.Read, Resource: resource}, m.show),
 		module.Typed(module.OpDef{Op: api.OpSecretDelete, Meta: auth, Effect: w, Confirm: critical, Resource: resource}, m.delete),
 		module.Typed(module.OpDef{Op: api.OpSecretPrune, Meta: auth, Effect: w, Confirm: critical, Resource: resource}, m.prune),
@@ -219,7 +219,7 @@ func plural(n int, one string) string {
 	return fmt.Sprintf("%d %ss", n, one)
 }
 
-func secretItems() *module.ListItems {
+func secretItems() *module.ListFilter {
 	return module.FieldItems(
 		api.OpSecretShow,
 		module.Secret,

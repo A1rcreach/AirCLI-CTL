@@ -43,7 +43,7 @@ func TestRunLocalServiceBackupRedactsErrorDetail(t *testing.T) {
 		Codec:      fakeCodec{},
 		HostStream: failingHostStreamer{err: errors.New("token=secret-xyz-123\nsecond-line")},
 	}
-	_, err := m.runLocalServiceBackup(ctx, pol, tg, "inst-test", dbackup.SourceSpec{ServiceName: "nginx"})
+	_, err := localServiceBackupDriver{m: m}.Execute(ctx, resolvedServiceBackup{policy: pol, target: tg, installationID: "inst-test", spec: dbackup.SourceSpec{ServiceName: "nginx"}})
 	if err == nil {
 		t.Fatal("expected runLocalServiceBackup to fail")
 	}
@@ -88,12 +88,15 @@ func TestFinalizeSpokeCommitFailureConvergesRunAndRollsBackRelayObjects(t *testi
 
 	m := &Module{
 		Store: failStore, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: &hostfake.Sealer{}, Blobs: fakeBlobFactory{store: bs}, Codec: fakeCodec{},
-		spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}},
+		spokes: spokeRegistry{work: map[string]spokeWork{}},
 	}
-	entry := &spokeWorkEntry{
-		id: run.ID, snapshotID: "s-new", objectKey: "p/inst-test/pol-relay/new.acbk",
-		manifestKey: "p/inst-test/pol-relay/new.manifest.json", policy: pol, target: tg, run: run,
-		nodeID: node, installationID: "inst-test", doneCh: make(chan error, 1),
+	entry := &workEntry[backupWork]{
+		id: run.ID, nodeID: node, doneCh: make(chan error, 1),
+		payload: backupWork{
+			snapshotID: "s-new", objectKey: "p/inst-test/pol-relay/new.acbk",
+			manifestKey: "p/inst-test/pol-relay/new.manifest.json", policy: pol, target: tg, run: run,
+			installationID: "inst-test",
+		},
 	}
 	m.spokes.putWork(entry.id, entry)
 
@@ -108,10 +111,10 @@ func TestFinalizeSpokeCommitFailureConvergesRunAndRollsBackRelayObjects(t *testi
 	if repo.HasLease(t, pol.ID) {
 		t.Fatal("expected policy lease released after commit failure")
 	}
-	if _, ok := bs.objs[entry.objectKey]; ok {
+	if _, ok := bs.objs[entry.payload.objectKey]; ok {
 		t.Fatal("expected uploaded .acbk rolled back")
 	}
-	if _, ok := bs.objs[entry.manifestKey]; ok {
+	if _, ok := bs.objs[entry.payload.manifestKey]; ok {
 		t.Fatal("expected uploaded manifest rolled back")
 	}
 	if _, ok := bs.objs["p/old.acbk"]; !ok {
@@ -153,11 +156,14 @@ func TestFinalizeSpokeCommitLeaseLostDoesNotClobberNewOwner(t *testing.T) {
 	bs.objs["k-new.manifest.json"] = []byte("manifest")
 	m := &Module{
 		Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: &hostfake.Sealer{}, Blobs: fakeBlobFactory{store: bs}, Codec: fakeCodec{},
-		spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}},
+		spokes: spokeRegistry{work: map[string]spokeWork{}},
 	}
-	entry := &spokeWorkEntry{
-		id: run.ID, snapshotID: "s-new", objectKey: "k-new.acbk", manifestKey: "k-new.manifest.json",
-		policy: pol, target: tg, run: run, nodeID: node, installationID: "inst-test",
+	entry := &workEntry[backupWork]{
+		id: run.ID, nodeID: node,
+		payload: backupWork{
+			snapshotID: "s-new", objectKey: "k-new.acbk", manifestKey: "k-new.manifest.json",
+			policy: pol, target: tg, run: run, installationID: "inst-test",
+		},
 	}
 	err := m.finalizeSpokeBackupSuccess(ctx, entry, "sha-new", "cipher-new", 128)
 	if err == nil {
@@ -190,8 +196,8 @@ func TestFinalizeSpokeCommitFailureDirectModeKeepsSpokeObjects(t *testing.T) {
 	run := seedSpokeRun(t, repo, pol, "run-1", "tok-1", clk.Now(), dbackup.RunRunning)
 	bs := newMemBlobStore()
 	bs.objs["k.acbk"] = []byte("cipher")
-	m := &Module{Store: failStore, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: &hostfake.Sealer{}, Blobs: fakeBlobFactory{store: bs}, Codec: fakeCodec{}, spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}}}
-	entry := &spokeWorkEntry{id: run.ID, snapshotID: "s-new", objectKey: "k.acbk", manifestKey: "k.manifest.json", policy: pol, target: tg, run: run, nodeID: node}
+	m := &Module{Store: failStore, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: &hostfake.Sealer{}, Blobs: fakeBlobFactory{store: bs}, Codec: fakeCodec{}, spokes: spokeRegistry{work: map[string]spokeWork{}}}
+	entry := &workEntry[backupWork]{id: run.ID, nodeID: node, payload: backupWork{snapshotID: "s-new", objectKey: "k.acbk", manifestKey: "k.manifest.json", policy: pol, target: tg, run: run}}
 	_ = m.finalizeSpokeBackupSuccess(ctx, entry, "sha", "cipher", 6)
 	if _, ok := bs.objs["k.acbk"]; !ok {
 		t.Fatal("direct-mode object written by the Spoke must not be deleted by the Hub")
@@ -213,11 +219,14 @@ func TestFinalizeSpokeSuccessSkipsRetentionOnSpokeLocalTarget(t *testing.T) {
 	run := seedSpokeRun(t, repo, pol, "run-1", "tok-1", clk.Now(), dbackup.RunRunning)
 	fac := &fsDirFactory{}
 	aud := &recordingAuditor{}
-	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Blobs: fac, Codec: newRealCodec(), Audit: aud, spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}}}
-	entry := &spokeWorkEntry{
-		id: run.ID, snapshotID: "s-new", objectKey: "inst-test/pol-local/snapshots/new.acbk",
-		manifestKey: "inst-test/pol-local/manifests/new.manifest.json", policy: pol, target: tg, run: run,
-		nodeID: "spoke-1", installationID: "inst-test",
+	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Blobs: fac, Codec: newRealCodec(), Audit: aud, spokes: spokeRegistry{work: map[string]spokeWork{}}}
+	entry := &workEntry[backupWork]{
+		id: run.ID, nodeID: "spoke-1",
+		payload: backupWork{
+			snapshotID: "s-new", objectKey: "inst-test/pol-local/snapshots/new.acbk",
+			manifestKey: "inst-test/pol-local/manifests/new.manifest.json", policy: pol, target: tg, run: run,
+			installationID: "inst-test",
+		},
 	}
 	m.spokes.putWork(entry.id, entry)
 	if err := m.finalizeSpokeBackupSuccess(ctx, entry, "sha-new", "cipher-new", 64); err != nil {
@@ -323,7 +332,7 @@ func TestRunServiceRestoreCancelIsolatedPerRestore(t *testing.T) {
 		defer mod.spokes.mu.Unlock()
 		out := map[string]bool{}
 		for id, e := range mod.spokes.work {
-			if e.kind == dnode.WorkBackupRestore {
+			if e.workKind() == dnode.WorkBackupRestore {
 				out[id] = true
 			}
 		}
@@ -724,7 +733,7 @@ func TestSpokeLeaseHardTimeoutReleasesLease(t *testing.T) {
 		spokeWorkHardTimeout = prev
 		t.Fatalf("start: %v", err)
 	}
-	entry, _ := mod.spokes.getWork(run.ID)
+	entry, _ := getTypedWork[backupWork](&mod.spokes, run.ID)
 	if entry == nil {
 		spokeWorkHardTimeout = prev
 		t.Fatal("missing spoke work entry")

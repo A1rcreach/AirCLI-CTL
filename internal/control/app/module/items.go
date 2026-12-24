@@ -13,11 +13,10 @@ type ItemFact struct {
 	Resource Resource
 }
 
-// SliceItems builds a ListItems projection for handlers returning []Item.
-func SliceItems[Item any](op api.Op, kind string, nameOf func(Item) string) *ListItems {
-	return &ListItems{
-		Op:   op,
-		Kind: kind,
+// SliceItems builds a ListFilter projection for handlers returning []Item.
+func SliceItems[Item any](op api.Op, kind string, nameOf func(Item) string) *ListFilter {
+	return &ListFilter{
+		ItemScope: ItemScope{Op: op, Kind: kind},
 		Names: func(res any) []string {
 			items, _ := res.([]Item)
 			names := make([]string, 0, len(items))
@@ -39,11 +38,10 @@ func SliceItems[Item any](op api.Op, kind string, nameOf func(Item) string) *Lis
 	}
 }
 
-// StreamItems builds a ListItems filter for streaming handlers emitting one Item per frame.
-func StreamItems[Item any](op api.Op, kind string, nameOf func(Item) string) *ListItems {
-	return &ListItems{
-		Op:   op,
-		Kind: kind,
+// StreamItems builds a StreamFilter for streaming handlers emitting one Item per frame.
+func StreamItems[Item any](op api.Op, kind string, nameOf func(Item) string) *StreamFilter {
+	return &StreamFilter{
+		ItemScope: ItemScope{Op: op, Kind: kind},
 		ItemName: func(v any) string {
 			it, ok := v.(Item)
 			if !ok {
@@ -54,12 +52,11 @@ func StreamItems[Item any](op api.Op, kind string, nameOf func(Item) string) *Li
 	}
 }
 
-// FieldItems builds a ListItems projection for handlers returning a struct Res
+// FieldItems builds a ListFilter projection for handlers returning a struct Res
 // containing a slice field of Item.
-func FieldItems[Res any, Item any](op api.Op, kind string, get func(Res) []Item, set func(Res, []Item) Res, nameOf func(Item) string) *ListItems {
-	return &ListItems{
-		Op:   op,
-		Kind: kind,
+func FieldItems[Res any, Item any](op api.Op, kind string, get func(Res) []Item, set func(Res, []Item) Res, nameOf func(Item) string) *ListFilter {
+	return &ListFilter{
+		ItemScope: ItemScope{Op: op, Kind: kind},
 		Names: func(res any) []string {
 			r, _ := res.(Res)
 			items := get(r)
@@ -83,14 +80,14 @@ func FieldItems[Res any, Item any](op api.Op, kind string, get func(Res) []Item,
 	}
 }
 
-// FieldItemsWithFacts builds a ListItems projection that batch-loads
+// FieldItemsWithFacts builds a ListFilter projection that batch-loads
 // authoritative Resource facts for result items with ctx in O(1) DB
 // transactions rather than reconstructing facts from wire DTOs.
-func FieldItemsWithFacts[Res any, Item any](op api.Op, kind string, get func(Res) []Item, set func(Res, []Item) Res, nameOf func(Item) string, load func(ctx context.Context, items []Item) ([]ItemFact, error)) *ListItems {
-	li := FieldItems(op, kind, get, set, nameOf)
-	li.LoadFacts = func(ctx context.Context, res any) ([]ItemFact, error) {
+func FieldItemsWithFacts[Res any, Item any](op api.Op, kind string, get func(Res) []Item, set func(Res, []Item) Res, nameOf func(Item) string, load func(ctx context.Context, items []Item) ([]ItemFact, error)) *ListFilter {
+	lf := FieldItems(op, kind, get, set, nameOf)
+	lf.LoadFacts = func(ctx context.Context, res any) ([]ItemFact, error) {
 		r, _ := res.(Res)
 		return load(ctx, get(r))
 	}
-	return li
+	return lf
 }

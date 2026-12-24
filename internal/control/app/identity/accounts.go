@@ -30,7 +30,7 @@ func (m *Module) accountOps() []module.OpDef {
 	auth := api.OpMeta{Mode: api.ModeAuthorized}
 	local, standard, critical := module.Write, api.ConfirmStandard, api.ConfirmCritical
 	return []module.OpDef{
-		module.Typed(module.OpDef{Op: api.OpIdentityAccountList, Meta: auth, Effect: module.Read, Resource: module.SystemResource, Items: accountItems()}, m.accountList),
+		module.Typed(module.OpDef{Op: api.OpIdentityAccountList, Meta: auth, Effect: module.Read, Resource: module.SystemResource, ListFilter: accountItems()}, m.accountList),
 		module.Typed(module.OpDef{Op: api.OpIdentityAccountCreate, Meta: auth, Effect: local, Confirm: standard, Resource: named}, m.accountCreate),
 		module.Typed(module.OpDef{Op: api.OpIdentityAccountDelete, Meta: auth, Effect: local, Confirm: critical, Resource: named}, m.change(true, func(a *port.Account) error { return errDelete })),
 		module.Typed(module.OpDef{Op: api.OpIdentityAccountDisable, Meta: auth, Effect: local, Confirm: critical, Resource: named}, m.change(true, func(a *port.Account) error { a.Disabled = true; return nil })),
@@ -164,6 +164,6 @@ func (m *Module) bind(c module.TypedCall[api.AccountBindParams]) (any, error) {
 	return m.applyChange(c.Call, false, func(a *port.Account) error { a.HostUser, a.HostUID = name, uid; return nil })
 }
 
-func accountItems() *module.ListItems {
+func accountItems() *module.ListFilter {
 	return module.SliceItems(api.OpIdentityAccountList, module.Account, func(a api.AccountInfo) string { return a.Name })
 }

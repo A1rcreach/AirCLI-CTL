@@ -19804,49 +19804,11 @@
     "optional": true
    },
    {
-    "name": "url",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "locale",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "headers",
-    "type": {
-     "kind": "map",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": true
-   },
-   {
-    "name": "payload_template",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "signing_secret",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
     "name": "config",
     "type": {
      "kind": "unknown"
     },
-    "optional": true
+    "optional": false
    },
    {
     "name": "secret",
@@ -19895,42 +19857,11 @@
     "optional": false
    },
    {
-    "name": "url",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "locale",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "headers",
-    "type": {
-     "kind": "map",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": true
-   },
-   {
-    "name": "payload_template",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
     "name": "config",
     "type": {
      "kind": "unknown"
     },
-    "optional": true
+    "optional": false
    },
    {
     "name": "has_secret",
@@ -20014,44 +19945,6 @@
    },
    {
     "name": "state",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "url",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "locale",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "headers",
-    "type": {
-     "kind": "map",
-     "elem": {
-      "kind": "string"
-     }
-    },
-    "optional": true
-   },
-   {
-    "name": "payload_template",
-    "type": {
-     "kind": "string"
-    },
-    "optional": true
-   },
-   {
-    "name": "signing_secret",
     "type": {
      "kind": "string"
     },

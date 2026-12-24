@@ -55,7 +55,7 @@ func TestConcurrencyMultiSpokeReportsAndLeaseContention(t *testing.T) {
 		Codec:    fakeCodec{},
 		RecCodec: fakeRecCodec{},
 		TempDir:  t.TempDir(),
-		spokes:   spokeRegistry{work: map[string]*spokeWorkEntry{}},
+		spokes:   spokeRegistry{work: map[string]spokeWork{}},
 	}
 	defer mod.Stop()
 
@@ -125,14 +125,15 @@ func TestConcurrencyMultiSpokeReportsAndLeaseContention(t *testing.T) {
 				}
 
 				mod.spokes.mu.Lock()
-				mod.spokes.work[runID] = &spokeWorkEntry{
+				mod.spokes.work[runID] = &workEntry[backupWork]{
 					id:     runID,
-					kind:   dnode.WorkBackupRun,
 					nodeID: spokeID,
 					ctx:    ctx,
-					policy: dbackup.Policy{ID: polID, TargetID: tg.ID},
-					target: tg,
-					run:    dbackup.Run{ID: runID, PolicyID: &polID, LeaseToken: tok},
+					payload: backupWork{
+						policy: dbackup.Policy{ID: polID, TargetID: tg.ID},
+						target: tg,
+						run:    dbackup.Run{ID: runID, PolicyID: &polID, LeaseToken: tok},
+					},
 				}
 				mod.spokes.mu.Unlock()
 
@@ -172,7 +173,7 @@ func TestConcurrencyRunStartCancelAndStop(t *testing.T) {
 			IDs:     ids.Random{Clock: clk},
 			Sealer:  &hostfake.Sealer{},
 			TempDir: t.TempDir(),
-			spokes:  spokeRegistry{work: map[string]*spokeWorkEntry{}},
+			spokes:  spokeRegistry{work: map[string]spokeWork{}},
 		}
 		var wg sync.WaitGroup
 		entered := make(chan struct{}, concWorkers)
@@ -230,7 +231,7 @@ func TestConcurrencyGCInterleavedWithActiveRuns(t *testing.T) {
 		Blobs:   fakeBlobFactory{store: bs},
 		Codec:   fakeCodec{},
 		TempDir: t.TempDir(),
-		spokes:  spokeRegistry{work: map[string]*spokeWorkEntry{}},
+		spokes:  spokeRegistry{work: map[string]spokeWork{}},
 	}
 	defer mod.Stop()
 
@@ -255,7 +256,7 @@ func TestConcurrencyGCInterleavedWithActiveRuns(t *testing.T) {
 					mod.trackInflightEnd(id)
 				}
 				cancel()
-				_, _ = mod.recoveryKeyInit(module.TypedCall[api.BackupRecoveryKeyInitParams]{Call: &module.Call{Ctx: ctx, Caller: module.Caller{User: "admin"}}, Params: &api.BackupRecoveryKeyInitParams{Format: "bech32"}})
+				_, _ = mod.recovery().init(module.TypedCall[api.BackupRecoveryKeyInitParams]{Call: &module.Call{Ctx: ctx, Caller: module.Caller{User: "admin"}}, Params: &api.BackupRecoveryKeyInitParams{Format: "bech32"}})
 			}
 		}(w)
 	}

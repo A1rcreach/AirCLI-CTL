@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/backup"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 )
 
@@ -19,12 +19,14 @@ type stubMetricsSource struct {
 
 func (s stubMetricsSource) AllLatest() map[string]api.NodeTelemetrySnapshot { return s.data }
 
-type stubBackupMetricsSource struct{ snap backup.MetricsSnapshot }
+type stubCollector struct{ fams []port.MetricFamily }
 
-func (s stubBackupMetricsSource) BackupMetrics(context.Context) backup.MetricsSnapshot { return s.snap }
+func (s stubCollector) CollectMetrics(context.Context) []port.MetricFamily { return s.fams }
 
 func TestNewMetricsHandlerBackupDormantVsActive(t *testing.T) {
-	hDormant := NewMetricsHandler(nil, nil, stubBackupMetricsSource{snap: backup.MetricsSnapshot{Active: false}})
+	hDormant := NewMetricsHandler(nil, stubCollector{fams: []port.MetricFamily{
+		{Name: "aircreach_backup_activation", Help: "Whether the backup scheduler is active (1) or dormant (0).", Kind: port.MetricGauge, Samples: []port.MetricSample{{Value: 0}}},
+	}})
 	rec := httptest.NewRecorder()
 	hDormant.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
 	body := rec.Body.String()
@@ -35,8 +37,13 @@ func TestNewMetricsHandlerBackupDormantVsActive(t *testing.T) {
 		t.Fatalf("dormant must not export failure/snapshot metrics:\n%s", body)
 	}
 
-	hActive := NewMetricsHandler(nil, nil, stubBackupMetricsSource{snap: backup.MetricsSnapshot{
-		Active: true, EnabledPolicies: 2, SnapshotsTotal: 5, VerifiedSnapshots: 4, RetentionBlockedTotal: 1, GCAbortedTotal: 3,
+	hActive := NewMetricsHandler(nil, stubCollector{fams: []port.MetricFamily{
+		{Name: "aircreach_backup_activation", Help: "Whether the backup scheduler is active (1) or dormant (0).", Kind: port.MetricGauge, Samples: []port.MetricSample{{Value: 1}}},
+		{Name: "aircreach_backup_enabled_policies", Help: "Number of enabled backup policies on enabled targets.", Kind: port.MetricGauge, Samples: []port.MetricSample{{Value: 2}}},
+		{Name: "aircreach_backup_snapshots_total", Help: "Current number of alive backup snapshots.", Kind: port.MetricGauge, Samples: []port.MetricSample{{Value: 5}}},
+		{Name: "aircreach_backup_verified_snapshots_total", Help: "Current number of verified backup snapshots.", Kind: port.MetricGauge, Samples: []port.MetricSample{{Value: 4}}},
+		{Name: "aircreach_backup_retention_blocked_total", Help: "Cumulative snapshots whose retention delete was blocked by object lock.", Kind: port.MetricCounter, Samples: []port.MetricSample{{Value: 1}}},
+		{Name: "aircreach_backup_gc_aborted_total", Help: "Cumulative expired incomplete uploads aborted by backup GC.", Kind: port.MetricCounter, Samples: []port.MetricSample{{Value: 3}}},
 	}})
 	rec2 := httptest.NewRecorder()
 	hActive.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/metrics", nil))
@@ -72,7 +79,7 @@ func TestNewMetricsHandlerSkipsOfflineAndNil(t *testing.T) {
 			Online:     false,
 			CPUPercent: &cpu,
 		},
-	}}, nil, nil)
+	}})
 
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))

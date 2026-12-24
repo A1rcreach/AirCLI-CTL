@@ -295,6 +295,9 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 		if target == pkg {
 			continue
 		}
+		if rel == "internal/control/server/metrics.go" && strings.HasPrefix(target, "internal/control/app/") {
+			add("metrics-dip", "internal/control/server/metrics.go must not import "+target+"; depend on internal/control/port.MetricsCollector instead")
+		}
 		if under(target, []string{"internal/testkit/world"}) {
 			if under(pkg, []string{"internal/testkit"}) && pkg != "internal/testkit/world" {
 				add("testkit-world", pkg+" must not import "+target+": internal/testkit subpackages must not depend on internal/testkit/world")

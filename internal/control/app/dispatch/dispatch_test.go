@@ -318,10 +318,12 @@ func TestNoOpenRemoteUnclaimedItemsPreserved(t *testing.T) {
 				Meta:     api.OpMeta{Mode: api.ModeAuthorized, ExplicitOnly: true},
 				Effect:   module.Read,
 				Resource: module.NoResource,
-				Items: &module.ListItems{
-					Op:     api.OpServiceShow,
-					Kind:   module.Service,
-					NoOpen: true,
+				ListFilter: &module.ListFilter{
+					ItemScope: module.ItemScope{
+						Op:     api.OpServiceShow,
+						Kind:   module.Service,
+						NoOpen: true,
+					},
 					Names: func(res any) []string {
 						r := res.(api.CandidatesResult)
 						var names []string

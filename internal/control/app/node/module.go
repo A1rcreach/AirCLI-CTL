@@ -198,7 +198,7 @@ func (m *Module) Ops() []module.OpDef {
 		module.Typed(module.OpDef{Op: api.OpNodeTokenRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: tokenID}, m.tokenRevoke),
 		module.Typed(module.OpDef{Op: api.OpNodeJoin, Meta: internal, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.join),
 		module.Typed(module.OpDef{Op: api.OpNodeLeave, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: kind}, m.leave),
-		module.Typed(module.OpDef{Op: api.OpNodeList, Meta: auth, Effect: module.Read, Resource: kind, Items: nodeItems()}, m.list),
+		module.Typed(module.OpDef{Op: api.OpNodeList, Meta: auth, Effect: module.Read, Resource: kind, ListFilter: nodeItems()}, m.list),
 		module.Typed(module.OpDef{Op: api.OpNodeShow, Meta: auth, Effect: module.Read, Resource: nodeID}, m.show),
 		module.Typed(module.OpDef{Op: api.OpNodeRename, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: renameID}, m.rename),
 		module.Typed(module.OpDef{Op: api.OpNodeLabelsSet, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: labelsID}, m.labelsSet),
@@ -263,7 +263,7 @@ func (m *Module) rand() idReader { return idReader{ids: m.Env.IDs} }
 
 func (m *Module) now() int64 { return m.Env.Clock.Now().Unix() }
 
-func nodeItems() *module.ListItems {
+func nodeItems() *module.ListFilter {
 	return module.FieldItems(
 		api.OpNodeShow,
 		module.Node,

@@ -11,8 +11,8 @@
              airctl ctl-service（airctl.service，非特权专用账号，持 ctl.db）
                ├─ control/server：HTTP/WebSocket/SSE、mTLS 节点会话、SSO/OIDC、Prometheus /metrics
                ├─ control/app/dispatch + authz：唯一账号授权求值与授权审计链（audit）
-               ├─ control/app/*：service、reconcile、secret、policy、identity、sso、jit、node、telemetry、gateway、cert、notify、setting
-               └─ control/adapter/*：SQLite、Caddy 子进程监督（Landlock 沙箱）、ACME、Argon2id、Webhook/Email 通道
+               ├─ control/app/*：access、account、audit、backup、cert、discovery、events、feed、gateway、identity、jit、machine、monitor、node、notify、plugin、policy、reconcile、runtimes、secret、service、setting、sshd、sshkey、sso、telemetry
+               └─ control/adapter/*：SQLite、Caddy 子进程监督（Landlock 沙箱）、ACME、Argon2id、Webhook/Slack/Telegram/SMTP 通道、ACBK 编解码（backupfmt）与对象存储（blobstore）
                                                         │ 内部通道（/run/airctl/api.sock 或 mTLS），root 机器侧操作可直连 api.sock
                                                         ▼
              airctld（airctld.service，root，systemd socket 激活，常驻，Type=notify）
@@ -35,13 +35,13 @@
 
 | 层级 | 包路径 | 允许依赖（internal） |
 |---|---|---|
-| L0 契约与共享规则 | `internal/api`、`internal/contract`、`internal/fault`、`internal/i18n`、`internal/runtimes`、`internal/validate`、`internal/secretref`、`internal/authkeys`、`internal/sshdconf`、`internal/trustpath`、`internal/primitive/{membership,redact,hashchain,sha256hex}` | 仅标准库及 `fault`/`validate` 等指定 L0 包 |
+| L0 契约与共享规则 | `internal/api`、`internal/contract`、`internal/fault`、`internal/i18n`、`internal/runtimes`、`internal/validate`、`internal/secretref`、`internal/authkeys`、`internal/sshdconf`、`internal/trustpath`、`internal/primitive/{aeadstream,hashchain,jsonstrict,keyset,matcher,membership,redact,resilience,schedule,sha256hex,sigv4,tmpl}` | 仅标准库及 `fault`/`validate` 等指定 L0 包 |
 | L1 领域（纯） | 数据面 `internal/domain/*`；控制面 `internal/control/domain/*` | 同面 `domain` 与 L0；禁止 `os`/`net`/`syscall`/`database/sql` |
 | L2 端口与 SPI | `internal/port`、`internal/spi`、`internal/control/port` | 同面 `domain`、L0（`spi` 仅 `fault` 与 `primitive/*`） |
-| L3a 原语与沙箱 | `internal/primitive/*`（`activation`、`clock`、`dbusx`、`dirwalk`、`execx`、`fsx`、`ids`、`inotify`、`peercred`、`periodic`、`pidfd`、`platsign`、`procfs`、`retry`、`sqliteopen`、`sqlmigrate`、`sqlwhere`、`tlsbundle`、`unixhttp`、`websocket`；L0 纯原语另有 `jsonstrict`、`hashchain`、`sha256hex`、`redact`、`membership`）、`internal/sandbox` | `fault`（`x/sys/unix` 仅限原语与特定入口） |
-| L3b 适配器与主机实现 | 数据面 `internal/adapter/{sqlite,snapshot}` 与 `internal/host/{creds,docker,files,fswatch,journald,kube,nftables,packages,passwd,proc,sshd,sshkeygen,systemd,useras}`；控制面 `internal/control/adapter/{acme,argon2id,caddy,channel,masterkey,procsup,signkey,sqlite}` | 同面 `port`/`spi`、`domain`、`primitive`、`fault`；兄弟适配器互不引用 |
-| L4.0 应用底座 | 数据面 `internal/app/{module,journal,event,placement}`；控制面 `internal/control/app/module` | 见 `layers.go` |
-| L4.1 用例模块 | 数据面 `internal/app/{audit,install,layout,linkca,monitor,observe,outbox,owned,plan,registry,sshd,system,task}`；控制面 `internal/control/app/{account,audit,authz,cert,discovery,events,feed,gateway,identity,jit,machine,monitor,node,notify,plugin,policy,reconcile,secret,service,setting,settings,sshd,sshkey,sso,telemetry}` | 同面 `api`、`domain`、`port`、`fault`、底座（同级模块互不直接 import，经契约协作；控制面与数据面互不 import） |
+| L3a 原语与沙箱 | `internal/primitive/*`（`activation`、`clock`、`composeyaml`、`dbusx`、`dirwalk`、`execx`、`fsx`、`ids`、`inotify`、`mux`、`netguard`、`peercred`、`periodic`、`pidfd`、`platsign`、`procfs`、`sdnotify`、`sqliteopen`、`sqlmigrate`、`sqlwhere`、`sysfs`、`tlsbundle`、`unixhttp`、`websocket`；L0 纯原语见上）、`internal/sandbox` | `fault`（`x/sys/unix` 仅限原语与特定入口） |
+| L3b 适配器与主机实现 | 数据面 `internal/adapter/{sqlite,snapshot}` 与 `internal/host/{creds,docker,files,fswatch,journald,kube,nftables,packages,passwd,proc,sshd,sshkeygen,systemd,useras}`；控制面 `internal/control/adapter/{acme,argon2id,backupfmt,blobstore,caddy,masterkey,procsup,signkey,slack,smtp,sqlite,telegram,webhook}` | 同面 `port`/`spi`、`domain`、`primitive`、`fault`；兄弟适配器互不引用 |
+| L4.0 应用底座 | 数据面 `internal/app/{module,journal,event,placement}`；控制面 `internal/control/app/{module,authz}` | 见 `layers.go` |
+| L4.1 用例模块 | 数据面 `internal/app/{audit,install,layout,linkca,monitor,observe,outbox,owned,plan,registry,sshd,system,task}`；控制面 `internal/control/app/{access,account,audit,backup,cert,discovery,events,feed,gateway,identity,jit,machine,monitor,node,notify,plugin,policy,reconcile,runtimes,secret,service,setting,sshd,sshkey,sso,telemetry}` | 同面 `api`、`domain`、`port`、`fault`、底座（同级模块互不直接 import，经契约协作；控制面与数据面互不 import） |
 | L4.2 分派 | `internal/app/dispatch`、`internal/control/app/dispatch` | 同面 `api`、`domain`、`port`、`fault`、用例 |
 | L4.3 装配 | `internal/app/wiring`、`internal/control/app/wiring` | 同面 `api`、`domain`、`port`、`fault`、`app/*` |
 | L5 / 入口 | `internal/daemon`、`internal/control/server` | 各自平面 `api`、`dispatch`、`wiring`（`server` 另含 `apiclient`） |
@@ -65,7 +65,8 @@
 | `secret` / `cert` / `gateway` | 基于 `systemd-creds` 的服务凭据加密交付（`LoadCredentialEncrypted` 与 `__credexec`）及轮换；ACME 与导入证书管理；由控制服务监督并经 Landlock 沙箱隔离的 Caddy 子进程与证书动态落位。 |
 | `identity` / `policy` / `sso` / `jit` | 控制台账号（密码 + TOTP）、Scoped API Token、不可变角色版本与授权求值；隔离的业务域 SSO 账号与 OIDC IdP；面向多节点的限时 JIT 提权授权。 |
 | `node` / `telemetry` | Hub/Spoke mTLS 联邦、节点注册与心跳、Signed Desired State、跨节点可移植对象同步、跨节点服务归档恢复、实时主机遥测（环形缓冲 + SSE + Prometheus `/metrics`）及月度流量统计。 |
-| `monitor` / `notify` / `audit` | 浅层 `inotify` + 周期性只读目录与端口巡检（符号链接逃逸、全局可写、未登记、外部依赖）；多受众站内收件箱与 Webhook 外发；双层 SHA-256 审计链与 `journald` 定期锚定。 |
+| `monitor` / `notify` / `audit` | 浅层 `inotify` + 周期性只读目录与端口巡检（符号链接逃逸、全局可写、未登记、外部依赖）；多受众站内收件箱与 Webhook/Slack/Telegram/SMTP 外发管道；双层 SHA-256 审计链与 `journald` 定期锚定。 |
+| `backup` | 声明式 opt-in 加密定时备份（Hub 自备份与 Spoke direct / hub_relay 服务备份恢复、恢复密钥仪式、GFS 保留与密文完整性校验）。 |
 | `account` / `sshkey` / `sshd` / `system` / `install` | 主机用户/组按该节点 daemon 现场直管（`host_users` 只记创建痕迹）、SSH 公钥由管理员点名用户管理、sshd 白名单片段、受控 apt 安装、主机 `nftables` 防火墙及 `admin install/uninstall/rollback/doctor/backup/restore`。 |
 
 ## 测试体系

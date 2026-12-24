@@ -206,3 +206,162 @@ func TestParseRejectsInvalid(t *testing.T) {
 		t.Fatalf("nil loc Next = %v, want ErrInvalidLocation", err)
 	}
 }
+
+// TestSharedCrossRepoVectors locks the exact boundary matrix mirrored in
+// AirCLI-Web/src/primitive/schedule so backend execution and frontend preview
+// never drift silently.
+func TestSharedCrossRepoVectors(t *testing.T) {
+	type nextVector struct {
+		name      string
+		expr      string
+		tz        string
+		afterUTC  string
+		wantUTC   string // empty when expectErr != nil
+		expectErr error
+	}
+	vectors := []nextVector{
+		{
+			name:     "macro_hourly",
+			expr:     "@hourly",
+			tz:       "UTC",
+			afterUTC: "2026-05-01T10:00:01Z",
+			wantUTC:  "2026-05-01T11:00:00Z",
+		},
+		{
+			name:     "macro_daily",
+			expr:     "@daily",
+			tz:       "UTC",
+			afterUTC: "2026-05-01T00:00:00Z",
+			wantUTC:  "2026-05-02T00:00:00Z",
+		},
+		{
+			name:     "macro_weekly",
+			expr:     "@weekly",
+			tz:       "UTC",
+			afterUTC: "2026-05-03T00:00:00Z",
+			wantUTC:  "2026-05-10T00:00:00Z",
+		},
+		{
+			name:     "macro_monthly",
+			expr:     "@monthly",
+			tz:       "UTC",
+			afterUTC: "2026-01-31T23:59:00Z",
+			wantUTC:  "2026-02-01T00:00:00Z",
+		},
+		{
+			name:     "dom_dow_union_sunday_first",
+			expr:     "0 12 15 * 7",
+			tz:       "UTC",
+			afterUTC: "2026-01-10T00:00:00Z",
+			wantUTC:  "2026-01-11T12:00:00Z",
+		},
+		{
+			name:     "dom_dow_union_dom_second",
+			expr:     "0 12 15 * 7",
+			tz:       "UTC",
+			afterUTC: "2026-01-11T12:00:00Z",
+			wantUTC:  "2026-01-15T12:00:00Z",
+		},
+		{
+			name:     "leap_day_feb_29",
+			expr:     "0 0 29 FEB *",
+			tz:       "UTC",
+			afterUTC: "2026-01-01T00:00:00Z",
+			wantUTC:  "2028-02-29T00:00:00Z",
+		},
+		{
+			name:      "impossible_feb_31",
+			expr:      "0 0 31 2 *",
+			tz:        "UTC",
+			afterUTC:  "2026-01-01T00:00:00Z",
+			expectErr: ErrNoMatch,
+		},
+		{
+			name:     "dst_ny_spring_forward_skip_nonexistent",
+			expr:     "30 2 * * *",
+			tz:       "America/New_York",
+			afterUTC: "2026-03-08T06:00:00Z", // 2026-03-08 01:00 EST
+			wantUTC:  "2026-03-09T06:30:00Z", // 2026-03-09 02:30 EDT (Mar 8 02:30 skipped)
+		},
+		{
+			name:     "dst_ny_fall_back_first_occurrence",
+			expr:     "30 1 * * *",
+			tz:       "America/New_York",
+			afterUTC: "2026-11-01T04:00:00Z", // 2026-11-01 00:00 EDT
+			wantUTC:  "2026-11-01T05:30:00Z", // 2026-11-01 01:30 EDT (first occurrence)
+		},
+		{
+			name:     "dst_ny_fall_back_no_double_fire",
+			expr:     "30 1 * * *",
+			tz:       "America/New_York",
+			afterUTC: "2026-11-01T05:30:00Z", // 2026-11-01 01:30 EDT
+			wantUTC:  "2026-11-02T06:30:00Z", // 2026-11-02 01:30 EST (next day)
+		},
+		{
+			name:      "invalid_empty",
+			expr:      "",
+			tz:        "UTC",
+			afterUTC:  "2026-01-01T00:00:00Z",
+			expectErr: ErrInvalidExpr,
+		},
+		{
+			name:      "invalid_macro_yearly",
+			expr:      "@yearly",
+			tz:        "UTC",
+			afterUTC:  "2026-01-01T00:00:00Z",
+			expectErr: ErrInvalidExpr,
+		},
+		{
+			name:      "invalid_six_fields",
+			expr:      "* * * * * *",
+			tz:        "UTC",
+			afterUTC:  "2026-01-01T00:00:00Z",
+			expectErr: ErrInvalidExpr,
+		},
+		{
+			name:      "invalid_step_zero",
+			expr:      "*/0 * * * *",
+			tz:        "UTC",
+			afterUTC:  "2026-01-01T00:00:00Z",
+			expectErr: ErrInvalidExpr,
+		},
+		{
+			name:      "invalid_dow_8",
+			expr:      "* * * * 8",
+			tz:        "UTC",
+			afterUTC:  "2026-01-01T00:00:00Z",
+			expectErr: ErrInvalidExpr,
+		},
+	}
+
+	for _, tc := range vectors {
+		t.Run(tc.name, func(t *testing.T) {
+			loc := mustLoc(t, tc.tz)
+			after, err := time.Parse(time.RFC3339, tc.afterUTC)
+			if err != nil {
+				t.Fatalf("parse afterUTC: %v", err)
+			}
+			spec, err := Parse(tc.expr)
+			if err != nil {
+				if !errors.Is(err, tc.expectErr) {
+					t.Fatalf("Parse(%q) err = %v, want %v", tc.expr, err, tc.expectErr)
+				}
+				return
+			}
+			got, err := spec.Next(after.In(loc), loc)
+			if tc.expectErr != nil {
+				if !errors.Is(err, tc.expectErr) {
+					t.Fatalf("Next(%q) err = %v, want %v", tc.expr, err, tc.expectErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("Next(%q) unexpected err: %v", tc.expr, err)
+			}
+			gotUTC := got.UTC().Format(time.RFC3339)
+			if gotUTC != tc.wantUTC {
+				t.Fatalf("Next(%q, %s, %s) = %s, want %s", tc.expr, tc.tz, tc.afterUTC, gotUTC, tc.wantUTC)
+			}
+		})
+	}
+}

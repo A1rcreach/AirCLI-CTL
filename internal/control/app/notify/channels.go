@@ -26,25 +26,12 @@ func channelToAPI(ch dn.Channel) api.NotifyChannelInfo {
 	if raw, err := json.Marshal(ch.Config); err == nil {
 		info.Config = raw
 	}
-	switch cfg := ch.Config.(type) {
-	case dn.WebhookConfig:
-		info.URL = cfg.URL
-		info.Locale = cfg.Locale
-		info.Headers = cfg.Headers
-		info.PayloadTemplate = cfg.PayloadTemplate
-	case dn.SlackConfig:
-		info.Locale = cfg.Locale
-	case dn.TelegramConfig:
-		info.Locale = cfg.Locale
-	case dn.SMTPConfig:
-		info.Locale = cfg.Locale
-	}
 	return info
 }
 
-func (m *Module) sealChannelSecret(kind dn.ChannelKind, channelID string, signingSecret string, secretJSON json.RawMessage) ([]byte, error) {
+func (m *Module) sealChannelSecret(kind dn.ChannelKind, channelID string, secretJSON json.RawMessage) ([]byte, error) {
 	raw := strings.TrimSpace(string(secretJSON))
-	if kind == dn.ChannelWebhook && raw == "" && signingSecret == "" {
+	if kind == dn.ChannelWebhook && raw == "" {
 		return nil, nil
 	}
 	if kind == dn.ChannelSMTP && raw == "" {
@@ -61,12 +48,8 @@ func (m *Module) sealChannelSecret(kind dn.ChannelKind, channelID string, signin
 	switch kind {
 	case dn.ChannelWebhook:
 		var sec dn.WebhookSecret
-		if raw != "" {
-			if err := json.Unmarshal([]byte(raw), &sec); err != nil {
-				return nil, fault.New(fault.Invalid, "invalid webhook secret: %s", err.Error())
-			}
-		} else {
-			sec.SigningSecret = signingSecret
+		if err := json.Unmarshal([]byte(raw), &sec); err != nil {
+			return nil, fault.New(fault.Invalid, "invalid webhook secret: %s", err.Error())
 		}
 		if sec.SigningSecret == "" {
 			return nil, nil
@@ -154,40 +137,21 @@ func (m *Module) channelCreate(c module.TypedCall[api.NotifyChannelCreateParams]
 	}
 	kind := dn.ChannelKind(strings.TrimSpace(p.Kind))
 	if kind == "" {
-		kind = dn.ChannelWebhook
+		return nil, fault.New(fault.Invalid, "channel kind is required")
 	}
-	var cfg dn.ChannelConfig
-	var err error
-	if len(p.Config) > 0 {
-		cfg, err = dn.ParseChannelConfig(kind, string(p.Config))
-		if err != nil {
-			return nil, fault.New(fault.Invalid, "%s", err.Error())
-		}
-		if err := cfg.Validate(); err != nil {
-			return nil, fault.New(fault.Invalid, "%s", err.Error())
-		}
-	} else {
-		switch kind {
-		case dn.ChannelWebhook:
-			wc := dn.WebhookConfig{
-				URL:             strings.TrimSpace(p.URL),
-				Locale:          strings.TrimSpace(p.Locale),
-				Headers:         p.Headers,
-				PayloadTemplate: p.PayloadTemplate,
-			}
-			if err := wc.Validate(); err != nil {
-				return nil, fault.New(fault.Invalid, "%s", err.Error())
-			}
-			cfg = wc
-		case dn.ChannelSlack:
-			cfg = dn.SlackConfig{Locale: strings.TrimSpace(p.Locale)}
-		default:
-			return nil, fault.New(fault.Invalid, "config JSON is required for channel kind %q", kind)
-		}
+	if len(p.Config) == 0 {
+		return nil, fault.New(fault.Invalid, "config JSON is required for channel kind %q", kind)
+	}
+	cfg, err := dn.ParseChannelConfig(kind, string(p.Config))
+	if err != nil {
+		return nil, fault.New(fault.Invalid, "%s", err.Error())
+	}
+	if err := cfg.Validate(); err != nil {
+		return nil, fault.New(fault.Invalid, "%s", err.Error())
 	}
 
 	id := m.newID()
-	sealed, err := m.sealChannelSecret(kind, id, p.SigningSecret, p.Secret)
+	sealed, err := m.sealChannelSecret(kind, id, p.Secret)
 	if err != nil {
 		return nil, err
 	}
@@ -294,31 +258,11 @@ func (m *Module) channelUpdate(c module.TypedCall[api.NotifyChannelUpdateParams]
 			return nil, fault.New(fault.Invalid, "%s", err.Error())
 		}
 		cur.Config = newCfg
-	} else {
-		switch cfg := cur.Config.(type) {
-		case dn.WebhookConfig:
-			if strings.TrimSpace(p.URL) != "" {
-				cfg.URL = strings.TrimSpace(p.URL)
-			}
-			if p.Locale != "" {
-				cfg.Locale = strings.TrimSpace(p.Locale)
-			}
-			if p.Headers != nil {
-				cfg.Headers = p.Headers
-			}
-			if p.PayloadTemplate != "" {
-				cfg.PayloadTemplate = p.PayloadTemplate
-			}
-			if err := cfg.Validate(); err != nil {
-				return nil, fault.New(fault.Invalid, "%s", err.Error())
-			}
-			cur.Config = cfg
-		}
 	}
 
 	// Write-only secret semantics: empty secret preserves existing sealed bytes.
-	if p.SigningSecret != "" || len(p.Secret) > 0 {
-		sealed, err := m.sealChannelSecret(cur.Kind, cur.ID, p.SigningSecret, p.Secret)
+	if len(p.Secret) > 0 {
+		sealed, err := m.sealChannelSecret(cur.Kind, cur.ID, p.Secret)
 		if err != nil {
 			return nil, err
 		}

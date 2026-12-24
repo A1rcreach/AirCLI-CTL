@@ -98,10 +98,10 @@ func (h *Hub) Ops() []module.OpDef {
 	streamResource := module.Named(module.Node, func(p *api.NodeTelemetryStreamParams) string { return p.NodeID })
 	topResource := module.Named(module.Node, func(p *api.NodeTelemetryTopParams) string { return p.NodeID })
 	return []module.OpDef{
-		module.Typed(module.OpDef{Op: api.OpNodeTelemetryLatest, Meta: auth, Effect: module.Read, Resource: kind, Fields: slices.Clone(AllFields), Items: latestItems}, h.opLatest),
+		module.Typed(module.OpDef{Op: api.OpNodeTelemetryLatest, Meta: auth, Effect: module.Read, Resource: kind, Fields: slices.Clone(AllFields), ListFilter: latestItems}, h.opLatest),
 		module.Typed(module.OpDef{Op: api.OpNodeTelemetrySeries, Meta: auth, Effect: module.Read, Resource: seriesResource}, h.opSeries),
-		module.Typed(module.OpDef{Op: api.OpNodeTelemetryTraffic, Meta: auth, Effect: module.Read, Resource: kind, Items: trafficItems}, h.opTraffic),
-		module.Typed(module.OpDef{Op: api.OpNodeTelemetryStream, Meta: auth, Effect: module.Read, Resource: streamResource, Fields: slices.Clone(AllFields), Items: streamItems}, h.opStream),
+		module.Typed(module.OpDef{Op: api.OpNodeTelemetryTraffic, Meta: auth, Effect: module.Read, Resource: kind, ListFilter: trafficItems}, h.opTraffic),
+		module.Typed(module.OpDef{Op: api.OpNodeTelemetryStream, Meta: auth, Effect: module.Read, Resource: streamResource, Fields: slices.Clone(AllFields), StreamFilter: streamItems}, h.opStream),
 		module.Typed(module.OpDef{Op: api.OpNodeTelemetryTop, Meta: auth, Effect: module.Read, Resource: topResource}, h.opTop),
 	}
 }

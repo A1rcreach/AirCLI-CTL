@@ -165,12 +165,12 @@
 | `airctl node token create [flags]` | --expires-in --kind --label --uses --yes | create a join token (admin) |
 | `airctl node token list [flags]` |  | list join tokens (admin) |
 | `airctl node token revoke ID [flags]` | --yes | revoke a join token (admin) |
-| `airctl notify channel create [flags]` | --config-json --credential-stdin --disabled --kind --locale --name --url | create a notification delivery channel |
+| `airctl notify channel create [flags]` | --config-json --credential-stdin --disabled --kind --name | create a notification delivery channel |
 | `airctl notify channel delete ID [flags]` |  | delete a notification delivery channel |
 | `airctl notify channel get ID [flags]` |  | show one notification delivery channel |
 | `airctl notify channel list [flags]` |  | list notification delivery channels |
 | `airctl notify channel test ID [flags]` |  | send a test notification to a channel |
-| `airctl notify channel update ID [flags]` | --config-json --credential-stdin --kind --locale --name --state --url | update a notification delivery channel |
+| `airctl notify channel update ID [flags]` | --config-json --credential-stdin --kind --name --state | update a notification delivery channel |
 | `airctl notify count [flags]` |  | how many notifications (and unread) |
 | `airctl notify delivery discard ID... [flags]` | --reason | discard dead or queued deliveries (max 100) |
 | `airctl notify delivery get ID [flags]` |  | show delivery detail and attempt timeline |

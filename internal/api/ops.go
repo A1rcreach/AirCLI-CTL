@@ -2622,47 +2622,33 @@ type NotifyChannelIDParams struct {
 
 // NotifyChannelCreateParams creates a notification delivery channel.
 type NotifyChannelCreateParams struct {
-	Name            string            `json:"name" audit:"keep"`
-	Kind            string            `json:"kind" audit:"keep"`
-	Disabled        bool              `json:"disabled,omitempty" audit:"keep"`
-	URL             string            `json:"url,omitempty" audit:"keep"`
-	Locale          string            `json:"locale,omitempty" audit:"keep"`
-	Headers         map[string]string `json:"headers,omitempty" audit:"drop"`
-	PayloadTemplate string            `json:"payload_template,omitempty" audit:"keep"`
-	SigningSecret   string            `json:"signing_secret,omitempty" audit:"drop"`
-	Config          json.RawMessage   `json:"config,omitempty" audit:"keep"`
-	Secret          json.RawMessage   `json:"secret,omitempty" audit:"drop"`
+	Name     string          `json:"name" audit:"keep"`
+	Kind     string          `json:"kind" audit:"keep"`
+	Disabled bool            `json:"disabled,omitempty" audit:"keep"`
+	Config   json.RawMessage `json:"config" audit:"keep"`
+	Secret   json.RawMessage `json:"secret,omitempty" audit:"drop"`
 }
 
 // NotifyChannelUpdateParams updates a notification delivery channel.
-// An empty SigningSecret preserves the existing sealed secret.
+// An empty Secret preserves the existing sealed secret.
 type NotifyChannelUpdateParams struct {
-	ID              string            `json:"id" audit:"keep"`
-	Name            string            `json:"name,omitempty" audit:"keep"`
-	State           string            `json:"state,omitempty" audit:"keep"`
-	URL             string            `json:"url,omitempty" audit:"keep"`
-	Locale          string            `json:"locale,omitempty" audit:"keep"`
-	Headers         map[string]string `json:"headers,omitempty" audit:"drop"`
-	PayloadTemplate string            `json:"payload_template,omitempty" audit:"keep"`
-	SigningSecret   string            `json:"signing_secret,omitempty" audit:"drop"`
-	Config          json.RawMessage   `json:"config,omitempty" audit:"keep"`
-	Secret          json.RawMessage   `json:"secret,omitempty" audit:"drop"`
+	ID     string          `json:"id" audit:"keep"`
+	Name   string          `json:"name,omitempty" audit:"keep"`
+	State  string          `json:"state,omitempty" audit:"keep"`
+	Config json.RawMessage `json:"config,omitempty" audit:"keep"`
+	Secret json.RawMessage `json:"secret,omitempty" audit:"drop"`
 }
 
 // NotifyChannelInfo is the read projection of a notification channel (write-only secrets).
 type NotifyChannelInfo struct {
-	ID              string            `json:"id"`
-	Name            string            `json:"name"`
-	Kind            string            `json:"kind"`
-	Enabled         bool              `json:"enabled"`
-	URL             string            `json:"url,omitempty"`
-	Locale          string            `json:"locale,omitempty"`
-	Headers         map[string]string `json:"headers,omitempty"`
-	PayloadTemplate string            `json:"payload_template,omitempty"`
-	Config          json.RawMessage   `json:"config,omitempty"`
-	HasSecret       bool              `json:"has_secret"`
-	CreatedAt       int64             `json:"created_at"`
-	UpdatedAt       int64             `json:"updated_at"`
+	ID        string          `json:"id"`
+	Name      string          `json:"name"`
+	Kind      string          `json:"kind"`
+	Enabled   bool            `json:"enabled"`
+	Config    json.RawMessage `json:"config"`
+	HasSecret bool            `json:"has_secret"`
+	CreatedAt int64           `json:"created_at"`
+	UpdatedAt int64           `json:"updated_at"`
 }
 
 // NotifyChannelListResult lists configured notification channels.

@@ -145,13 +145,13 @@ func (m *Module) Ops() []module.OpDef {
 		module.Typed(module.OpDef{Op: api.OpServiceDisable, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.lifecycle(api.OpServiceDisable)),
 		module.Typed(module.OpDef{Op: api.OpServiceUninstall, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.uninstall),
 		module.Typed(module.OpDef{Op: api.OpServiceBackup, Meta: auth, Effect: w, Confirm: standard, Resource: one}, m.backup),
-		module.Typed(module.OpDef{Op: api.OpServiceList, Meta: auth, Effect: r, Resource: none, Items: m.serviceItems()}, m.list),
+		module.Typed(module.OpDef{Op: api.OpServiceList, Meta: auth, Effect: r, Resource: none, ListFilter: m.serviceItems()}, m.list),
 		module.Typed(module.OpDef{Op: api.OpServiceShow, Meta: auth, Effect: r, Resource: one, Fields: []string{"id", "info", "spec", "monitor", "plain", "grants", "artifact_digest", "stale", "expected"}}, m.show),
 		module.Typed(module.OpDef{Op: api.OpServiceExport, Meta: auth, Effect: r, Resource: one}, m.export),
 		module.Typed(module.OpDef{Op: api.OpServiceStatus, Meta: auth, Effect: r, Resource: one}, m.status),
 		module.Typed(module.OpDef{Op: api.OpServiceLogs, Meta: auth, Effect: r, Resource: one}, m.logs),
 		module.Typed(module.OpDef{Op: api.OpServiceStats, Meta: auth, Effect: r, Resource: one}, m.stats),
-		module.Typed(module.OpDef{Op: api.OpServiceCandidates, Meta: explicit, Effect: r, Resource: none, Items: m.candidateItems()}, m.candidates),
+		module.Typed(module.OpDef{Op: api.OpServiceCandidates, Meta: explicit, Effect: r, Resource: none, ListFilter: m.candidateItems()}, m.candidates),
 		module.Typed(module.OpDef{Op: api.OpServiceBuiltinList, Meta: auth, Effect: r, Resource: none}, m.builtinList),
 		module.Typed(module.OpDef{Op: api.OpServiceUnit, Meta: auth, Effect: r, Resource: one}, m.unit),
 		module.Typed(module.OpDef{Op: api.OpServiceAdopt, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.adopt),
@@ -160,7 +160,7 @@ func (m *Module) Ops() []module.OpDef {
 		module.Typed(module.OpDef{Op: api.OpServiceRunAsRevoke, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.revoke(svc.GrantRunAs)),
 		module.Typed(module.OpDef{Op: api.OpServiceSandboxGrant, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.grantSandbox),
 		module.Typed(module.OpDef{Op: api.OpServiceSandboxRevoke, Meta: explicit, Effect: w, Confirm: critical, Resource: one}, m.revoke(svc.GrantSandbox)),
-		module.Typed(module.OpDef{Op: api.OpSystemStatus, Meta: auth, Effect: r, Resource: none, Items: m.statusItems()}, m.statusAll),
+		module.Typed(module.OpDef{Op: api.OpSystemStatus, Meta: auth, Effect: r, Resource: none, ListFilter: m.statusItems()}, m.statusAll),
 		module.Typed(module.OpDef{Op: api.OpServiceRestore, Meta: auth, Effect: w, Confirm: critical, Resource: one}, m.restore),
 		module.Typed(module.OpDef{Op: api.OpServiceTemplateList, Meta: auth, Effect: r, Resource: none}, m.templateList),
 		module.Typed(module.OpDef{Op: api.OpServiceComposeHistory, Meta: auth, Effect: r, Resource: one}, m.composeHistory),
@@ -486,11 +486,13 @@ func (m *Module) loadServiceFacts(ctx context.Context, infos []api.ServiceInfo) 
 	return m.ServiceFacts(ctx, names)
 }
 
-func (m *Module) candidateItems() *module.ListItems {
-	return &module.ListItems{
-		Op:     api.OpServiceShow,
-		Kind:   module.Service,
-		NoOpen: true,
+func (m *Module) candidateItems() *module.ListFilter {
+	return &module.ListFilter{
+		ItemScope: module.ItemScope{
+			Op:     api.OpServiceShow,
+			Kind:   module.Service,
+			NoOpen: true,
+		},
 		Names: func(res any) []string {
 			r, _ := res.(api.CandidatesResult)
 			var names []string
@@ -527,7 +529,7 @@ func (m *Module) candidateItems() *module.ListItems {
 	}
 }
 
-func (m *Module) serviceItems() *module.ListItems {
+func (m *Module) serviceItems() *module.ListFilter {
 	return module.FieldItemsWithFacts(
 		api.OpServiceShow,
 		module.Service,
@@ -541,7 +543,7 @@ func (m *Module) serviceItems() *module.ListItems {
 	)
 }
 
-func (m *Module) statusItems() *module.ListItems {
+func (m *Module) statusItems() *module.ListFilter {
 	return module.FieldItemsWithFacts(
 		api.OpServiceShow,
 		module.Service,

@@ -121,7 +121,7 @@ func TestCancelRequestedBeforeRegisterCancelConvergesHubRun(t *testing.T) {
 
 	// Cancel arrives before registerCancel: SQLite records cancel_requested=1,
 	// while spokes.cancelRun finds no entry yet.
-	if _, err := m.runCancel(module.TypedCall[api.BackupIDParams]{
+	if _, err := m.runs().cancel(module.TypedCall[api.BackupIDParams]{
 		Call:   &module.Call{Ctx: context.Background()},
 		Params: &api.BackupIDParams{ID: runID},
 	}); err != nil {
@@ -222,7 +222,7 @@ func TestCancelRequestedBeforeRegisterCancelConvergesSpokeRun(t *testing.T) {
 		t.Fatal("startSpokePolicyRunAsync never reached AfterBeginInflight")
 	}
 
-	if _, err := m.runCancel(module.TypedCall[api.BackupIDParams]{
+	if _, err := m.runs().cancel(module.TypedCall[api.BackupIDParams]{
 		Call:   &module.Call{Ctx: context.Background()},
 		Params: &api.BackupIDParams{ID: runID},
 	}); err != nil {
@@ -295,7 +295,7 @@ func TestCancelRequestedBeforeRegisterCancelConvergesVerifyRun(t *testing.T) {
 		t.Fatal("startPolicyVerifyAsync never reached AfterBeginInflight")
 	}
 
-	if _, err := m.runCancel(module.TypedCall[api.BackupIDParams]{
+	if _, err := m.runs().cancel(module.TypedCall[api.BackupIDParams]{
 		Call:   &module.Call{Ctx: context.Background()},
 		Params: &api.BackupIDParams{ID: runID},
 	}); err != nil {
@@ -354,7 +354,7 @@ func TestRunCancelTerminalStateReturnsConflict(t *testing.T) {
 		}); err != nil {
 			t.Fatal(err)
 		}
-		_, err := m.runCancel(module.TypedCall[api.BackupIDParams]{
+		_, err := m.runs().cancel(module.TypedCall[api.BackupIDParams]{
 			Call:   &module.Call{Ctx: context.Background()},
 			Params: &api.BackupIDParams{ID: tc.id},
 		})

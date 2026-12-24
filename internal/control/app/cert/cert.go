@@ -99,7 +99,7 @@ func (m *Module) Ops() []module.OpDef {
 		module.Typed(module.OpDef{Op: api.OpCertRemoteCLIList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.RemoteCLICert)}, m.remoteList),
 		module.Typed(module.OpDef{Op: api.OpCertRemoteCLIIssue, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.RemoteCLICert, func(p *api.CertRemoteIssueParams) string { return p.Name })}, m.remoteIssue),
 		module.Typed(module.OpDef{Op: api.OpCertRemoteCLIRevoke, Meta: auth, Effect: module.Write, Confirm: api.ConfirmCritical, Resource: module.Named(module.RemoteCLICert, func(p *api.CertRemoteRevokeParams) string { return p.Name })}, m.remoteRevoke),
-		module.Typed(module.OpDef{Op: api.OpCertList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Cert), Items: certItems()}, m.siteList),
+		module.Typed(module.OpDef{Op: api.OpCertList, Meta: auth, Effect: module.Read, Resource: module.Kind(module.Cert), ListFilter: certItems()}, m.siteList),
 		module.Typed(module.OpDef{Op: api.OpCertShow, Meta: auth, Effect: module.Read, Resource: certName}, m.siteShow),
 		module.Typed(module.OpDef{Op: api.OpCertImport, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.Cert, func(p *api.CertImportParams) string { return p.Name })}, m.siteImport),
 		module.Typed(module.OpDef{Op: api.OpCertACME, Meta: auth, Effect: module.Write, Confirm: api.ConfirmStandard, Resource: module.Named(module.Cert, func(p *api.CertACMEParams) string { return p.Name })}, m.siteACME),
@@ -108,7 +108,7 @@ func (m *Module) Ops() []module.OpDef {
 	}
 }
 
-func certItems() *module.ListItems {
+func certItems() *module.ListFilter {
 	return module.FieldItems(
 		api.OpCertShow,
 		module.Cert,

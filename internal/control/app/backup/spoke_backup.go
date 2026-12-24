@@ -72,18 +72,25 @@ func pipeTransfer(
 	consume func(context.Context, *io.PipeReader) error,
 ) pipeOutcome {
 	pr, pw := io.Pipe()
+	prodCtx, cancelProd := context.WithCancel(ctx)
+	defer cancelProd()
 	prodErrCh := make(chan error, 1)
 	go func() {
-		err := produce(ctx, pw)
+		err := produce(prodCtx, pw)
 		_ = pw.CloseWithError(err)
 		prodErrCh <- err
 	}()
 	consErr := consume(ctx, pr)
 	_ = pr.Close()
+	// Consumer failure closes the read end; cancel the producer sub-context so it
+	// does not keep writing into a broken pipe until its own ctx expires.
+	if consErr != nil {
+		cancelProd()
+	}
 	prodErr := <-prodErrCh
 
 	switch {
-	case consErr != nil && (prodErr == nil || errors.Is(prodErr, io.ErrClosedPipe)):
+	case consErr != nil && (prodErr == nil || errors.Is(prodErr, io.ErrClosedPipe) || errors.Is(prodErr, context.Canceled)):
 		return pipeOutcome{Side: pipeConsumerFailed, Err: consErr}
 	case prodErr != nil:
 		return pipeOutcome{Side: pipeProducerFailed, Err: prodErr}
@@ -145,16 +152,20 @@ func (m *Module) buildPutOptions(tg dbackup.Target) port.PutOptions {
 	return putOpts
 }
 
-func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy, tg dbackup.Target, trigger dbackup.TriggerKind, scheduledFor *int64, sourceSpecOverride string) (dbackup.Run, error) {
+// startSpokePolicyRunAsync inserts the run, registers inflight tracking, and
+// returns the run together with its completion channel so callers never need a
+// secondary getTypedWork lookup (eliminates the TOCTOU window between putWork
+// and a later registry read).
+func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy, tg dbackup.Target, trigger dbackup.TriggerKind, scheduledFor *int64, sourceSpecOverride string) (dbackup.Run, <-chan error, error) {
 	if p.NodeID == nil || *p.NodeID == "" {
-		return dbackup.Run{}, fault.New(fault.Invalid, "spoke policy %q missing node_id", p.Name)
+		return dbackup.Run{}, nil, fault.New(fault.Invalid, "spoke policy %q missing node_id", p.Name)
 	}
 	if len(tg.TargetKeySealed) == 0 {
-		return dbackup.Run{}, fault.New(fault.Conflict, "target %q has no target_key_sealed", tg.Name)
+		return dbackup.Run{}, nil, fault.New(fault.Conflict, "target %q has no target_key_sealed", tg.Name)
 	}
 	nodeID := *p.NodeID
 	if m.Relay != nil && !m.Relay.IsNodeOnline(nodeID) {
-		return dbackup.Run{}, fault.New(fault.ServiceFailed, "spoke node %q is offline", nodeID)
+		return dbackup.Run{}, nil, fault.New(fault.ServiceFailed, "spoke node %q is offline", nodeID)
 	}
 
 	var instID string
@@ -163,12 +174,12 @@ func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy,
 		instID, err = r.InstallationID()
 		return err
 	}); err != nil {
-		return dbackup.Run{}, err
+		return dbackup.Run{}, nil, err
 	}
 
 	prefix, err := dbackup.TargetPrefix(tg)
 	if err != nil {
-		return dbackup.Run{}, err
+		return dbackup.Run{}, nil, err
 	}
 
 	now := m.Clock.Now().Unix()
@@ -206,7 +217,7 @@ func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy,
 		}
 		return nil
 	}); err != nil {
-		return dbackup.Run{}, err
+		return dbackup.Run{}, nil, err
 	}
 
 	parent := m.sched.baseContext()
@@ -218,7 +229,7 @@ func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy,
 			_, _ = r.TransitionBackupRun(runID, leaseToken, dbackup.EventCancel, runPatch(nil, &fin, 0, "stopping", "backup module is stopping"))
 			return r.ReleaseBackupLease(p.ID, leaseToken)
 		})
-		return dbackup.Run{}, fault.New(fault.Conflict, "backup module is stopping")
+		return dbackup.Run{}, nil, fault.New(fault.Conflict, "backup module is stopping")
 	}
 
 	renewDone := make(chan struct{})
@@ -278,7 +289,7 @@ func (m *Module) startSpokePolicyRunAsync(ctx context.Context, p dbackup.Policy,
 		}
 	}()
 
-	return run, nil
+	return run, entry.doneCh, nil
 }
 
 func (m *Module) cancelSpokeWorkEntry(runID string) {

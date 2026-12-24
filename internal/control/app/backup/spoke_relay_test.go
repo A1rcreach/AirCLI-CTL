@@ -442,7 +442,7 @@ func TestSpokeHubRelayZeroCredentialsAndRestore(t *testing.T) {
 	repo.MustInsertTarget(t, tg)
 	repo.MustInsertPolicy(t, pol)
 
-	run, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
+	run, _, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
 	if err != nil {
 		t.Fatalf("startSpokePolicyRunAsync: %v", err)
 	}
@@ -569,7 +569,7 @@ func TestSpokeDirectModeAndCancel(t *testing.T) {
 	repo.MustInsertPolicy(t, pol)
 
 	// 1. Direct run succeeds.
-	run, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
+	run, _, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
 	if err != nil {
 		t.Fatalf("startSpokePolicyRunAsync: %v", err)
 	}
@@ -600,7 +600,7 @@ func TestSpokeDirectModeAndCancel(t *testing.T) {
 	}
 
 	// 2. Direct run cancelled releases lease and marks run cancelled.
-	run2, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
+	run2, _, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
 	if err != nil {
 		t.Fatalf("startSpokePolicyRunAsync(2): %v", err)
 	}
@@ -728,7 +728,7 @@ func TestSpokeLeaseHardTimeoutReleasesLease(t *testing.T) {
 	prev := spokeWorkHardTimeout
 	spokeWorkHardTimeout = 80 * time.Millisecond
 
-	run, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
+	run, _, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
 	if err != nil {
 		spokeWorkHardTimeout = prev
 		t.Fatalf("start: %v", err)
@@ -779,7 +779,7 @@ func TestSpokeDispatchResetAllowsReclaim(t *testing.T) {
 	repo.MustInsertTarget(t, tg)
 	repo.MustInsertPolicy(t, pol)
 
-	run, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
+	run, _, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
 	if err != nil {
 		t.Fatalf("start: %v", err)
 	}

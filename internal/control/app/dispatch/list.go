@@ -40,15 +40,15 @@ func (d *Dispatcher) decideReq(op api.Op, meta api.OpMeta, res module.Resource, 
 	if req.Collection {
 		if def, ok := d.Ops[op]; ok {
 			if _, has := def.ItemScopeOf(); has {
-			itemOp := itemOpOf(def)
-			if itemOp != op {
-				req.ItemOp = itemOp
-				if itemDef, local := d.Ops[itemOp]; local {
-					req.ItemMeta = itemDef.Meta
-				} else {
-					req.ItemMeta = meta
+				itemOp := itemOpOf(def)
+				if itemOp != op {
+					req.ItemOp = itemOp
+					if itemDef, local := d.Ops[itemOp]; local {
+						req.ItemMeta = itemDef.Meta
+					} else {
+						req.ItemMeta = meta
+					}
 				}
-			}
 			}
 		}
 	}

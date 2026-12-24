@@ -29,8 +29,8 @@ type backupWork struct {
 	installationID     string
 }
 
-func (backupWork) isWorkPayload()          {}
-func (backupWork) workKind() dn.WorkKind   { return dn.WorkBackupRun }
+func (backupWork) isWorkPayload()        {}
+func (backupWork) workKind() dn.WorkKind { return dn.WorkBackupRun }
 
 type restoreWork struct {
 	snapshotID     string
@@ -46,8 +46,8 @@ type restoreWork struct {
 	relayToken     string // hub_relay restore staging token (≠ id)
 }
 
-func (restoreWork) isWorkPayload()          {}
-func (restoreWork) workKind() dn.WorkKind   { return dn.WorkBackupRestore }
+func (restoreWork) isWorkPayload()        {}
+func (restoreWork) workKind() dn.WorkKind { return dn.WorkBackupRestore }
 
 // workEntry is the typed runtime handle for one active Spoke work item.
 type workEntry[T workPayload] struct {
@@ -65,13 +65,13 @@ type workEntry[T workPayload] struct {
 	payload    T
 }
 
-func (e *workEntry[T]) workID() string          { return e.id }
-func (e *workEntry[T]) workNodeID() string      { return e.nodeID }
-func (e *workEntry[T]) workKind() dn.WorkKind   { return e.payload.workKind() }
+func (e *workEntry[T]) workID() string           { return e.id }
+func (e *workEntry[T]) workNodeID() string       { return e.nodeID }
+func (e *workEntry[T]) workKind() dn.WorkKind    { return e.payload.workKind() }
 func (e *workEntry[T]) workCtx() context.Context { return e.ctx }
-func (e *workEntry[T]) isDispatched() bool      { return e.dispatched }
-func (e *workEntry[T]) setDispatched(v bool)    { e.dispatched = v }
-func (e *workEntry[T]) isGranted() bool         { return e.granted }
+func (e *workEntry[T]) isDispatched() bool       { return e.dispatched }
+func (e *workEntry[T]) setDispatched(v bool)     { e.dispatched = v }
+func (e *workEntry[T]) isGranted() bool          { return e.granted }
 func (e *workEntry[T]) cancelWork() {
 	if e.cancel != nil {
 		e.cancel()

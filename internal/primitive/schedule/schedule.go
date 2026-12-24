@@ -6,16 +6,16 @@
 //   - Frontend: AirCLI-Web/src/primitive/schedule (preview-only mirror)
 //
 // Both implementations MUST preserve identical semantics across:
-//   1. Supported macros: @hourly, @daily, @weekly, @monthly (only these four).
-//   2. Standard 5-field cron (minute, hour, dom, month, dow; 0 and 7 = Sunday).
-//   3. Vixie-cron DOM+DOW union (OR) semantics when both fields are restricted.
-//   4. Calendar validity: leap day (Feb 29) advances to next leap year;
-//      impossible dates (e.g. Feb 31) fail with ErrNoMatch.
-//   5. IANA DST semantics: spring-forward non-existent local wall times are
-//      skipped (never shifted); fall-back ambiguous local wall times fire once
-//      on the first occurrence (earlier UTC offset / DST).
-//   6. Any semantic change here MUST update TestSharedCrossRepoVectors and the
-//      mirror vector table in AirCLI-Web/src/primitive/schedule.
+//  1. Supported macros: @hourly, @daily, @weekly, @monthly (only these four).
+//  2. Standard 5-field cron (minute, hour, dom, month, dow; 0 and 7 = Sunday).
+//  3. Vixie-cron DOM+DOW union (OR) semantics when both fields are restricted.
+//  4. Calendar validity: leap day (Feb 29) advances to next leap year;
+//     impossible dates (e.g. Feb 31) fail with ErrNoMatch.
+//  5. IANA DST semantics: spring-forward non-existent local wall times are
+//     skipped (never shifted); fall-back ambiguous local wall times fire once
+//     on the first occurrence (earlier UTC offset / DST).
+//  6. Any semantic change here MUST update TestSharedCrossRepoVectors and the
+//     mirror vector table in AirCLI-Web/src/primitive/schedule.
 package schedule
 
 import (

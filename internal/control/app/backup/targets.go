@@ -17,20 +17,20 @@ import (
 // targetService owns backup target CRUD and synchronous probing. It has no
 // access to scheduler, spoke, or recovery-key concurrency domains.
 type targetService struct {
-	store                   port.UnitOfWork[port.BackupRepo]
-	sealer                  port.Sealer
-	clock                   clock.Clock
-	ids                     ids.IDs
-	blobs                   port.BlobStoreFactory
-	authorizeTarget         func(dbackup.Target, hubAccessScope) (hubTargetCap, error)
-	openTarget              func(context.Context, hubTargetCap) (port.BlobStore, error)
-	activation              func() dbackup.ActivationState
-	hasEnabledBoundPolicy   func(context.Context, string) bool
-	recordAudit             func(ctx context.Context, actor, via, op, target, outcome, code, detail string)
-	resolveTargetAlerts     func(ctx context.Context, targetID string, onlyUnreachable bool)
-	emitTargetUnreachable   func(ctx context.Context, tg dbackup.Target, active bool, detail string)
-	resolveTargetUnreach    func(ctx context.Context, targetID string)
-	reconcileActivation     func(context.Context)
+	store                 port.UnitOfWork[port.BackupRepo]
+	sealer                port.Sealer
+	clock                 clock.Clock
+	ids                   ids.IDs
+	blobs                 port.BlobStoreFactory
+	authorizeTarget       func(dbackup.Target, hubAccessScope) (hubTargetCap, error)
+	openTarget            func(context.Context, hubTargetCap) (port.BlobStore, error)
+	activation            func() dbackup.ActivationState
+	hasEnabledBoundPolicy func(context.Context, string) bool
+	recordAudit           func(ctx context.Context, actor, via, op, target, outcome, code, detail string)
+	resolveTargetAlerts   func(ctx context.Context, targetID string, onlyUnreachable bool)
+	emitTargetUnreachable func(ctx context.Context, tg dbackup.Target, active bool, detail string)
+	resolveTargetUnreach  func(ctx context.Context, targetID string)
+	reconcileActivation   func(context.Context)
 }
 
 func (s targetService) list(c module.TypedCall[api.Empty]) (any, error) {

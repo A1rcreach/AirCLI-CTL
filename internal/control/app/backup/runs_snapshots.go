@@ -91,16 +91,16 @@ func (s runService) show(c module.TypedCall[api.BackupIDParams]) (any, error) {
 // snapshotService owns snapshot listing, inspection, pinning, verification,
 // deletion, and restore-drill reporting.
 type snapshotService struct {
-	store                   port.UnitOfWork[port.BackupRepo]
-	clock                   clock.Clock
-	verifyIntegrity         func(context.Context, string) (dbackup.Snapshot, error)
-	authorizeTarget         func(dbackup.Target, hubAccessScope) (hubTargetCap, error)
-	openTarget              func(context.Context, hubTargetCap) (port.BlobStore, error)
-	deleteSnapshotAtomic    func(context.Context, port.BlobStore, dbackup.Snapshot, string, string, string) error
-	resolveRestoreDrill     func(context.Context, string)
-	resolveVerifyFailed     func(context.Context, string)
-	emitVerifyFailed        func(context.Context, dbackup.Policy, dbackup.Target, string, error)
-	recordAudit             func(ctx context.Context, actor, via, op, target, outcome, code, detail string)
+	store                port.UnitOfWork[port.BackupRepo]
+	clock                clock.Clock
+	verifyIntegrity      func(context.Context, string) (dbackup.Snapshot, error)
+	authorizeTarget      func(dbackup.Target, hubAccessScope) (hubTargetCap, error)
+	openTarget           func(context.Context, hubTargetCap) (port.BlobStore, error)
+	deleteSnapshotAtomic func(context.Context, port.BlobStore, dbackup.Snapshot, string, string, string) error
+	resolveRestoreDrill  func(context.Context, string)
+	resolveVerifyFailed  func(context.Context, string)
+	emitVerifyFailed     func(context.Context, dbackup.Policy, dbackup.Target, string, error)
+	recordAudit          func(ctx context.Context, actor, via, op, target, outcome, code, detail string)
 }
 
 func (s snapshotService) list(c module.TypedCall[api.BackupSnapshotListParams]) (any, error) {

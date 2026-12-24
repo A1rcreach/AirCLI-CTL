@@ -99,8 +99,21 @@ func useCase(pkg string) bool {
 	return ok && l.Level == 4 && l.Sub == 1
 }
 
+// isPure reports L1/L2 domain purity (port/spi/domain): no OS/net, no wall
+// clock, and no third-party imports.
 func isPure(pkg string) bool {
 	return under(pkg, []string{"internal/port", "internal/spi", "internal/domain", "internal/control/port", "internal/control/domain"})
+}
+
+// isPurePrimitive reports L0 PurePrimitives purity: no OS/net/filesystem and no
+// wall clock. Third-party imports remain gated by the thirdParty allowlist
+// (e.g. aeadstream may use golang.org/x/crypto/chacha20poly1305).
+func isPurePrimitive(pkg string) bool {
+	return under(pkg, PurePrimitives)
+}
+
+func isPureLogic(pkg string) bool {
+	return isPure(pkg) || isPurePrimitive(pkg)
 }
 
 // dataPlane are the trees of the host agent (the root machine side); the
@@ -278,10 +291,10 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 		if ip == "os/exec" && pkg != "internal/primitive/execx" && !devTool(pkg) {
 			add("exec", "os/exec may only be imported by internal/primitive/execx (and dev tools); tests and test support start processes through execx too")
 		}
-		if isPure(pkg) && !isTest {
+		if isPureLogic(pkg) && !isTest {
 			if pureForbidden[ip] || strings.HasPrefix(ip, "golang.org/x/sys") {
-				add("pure", pkg+" (L1/L2) must not import "+ip)
-			} else if isThirdParty(ip) && !strings.HasPrefix(ip, Module+"/") {
+				add("pure", pkg+" must not import "+ip)
+			} else if isPure(pkg) && isThirdParty(ip) && !strings.HasPrefix(ip, Module+"/") {
 				add("pure", pkg+" (L1/L2) must not import third-party "+ip)
 			}
 		}
@@ -362,6 +375,9 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 	osAlias := ""
 	ctxAlias := ""
 	apiAlias := ""
+	timeAlias := ""
+	portAlias := ""
+	spiAlias := ""
 	for _, im := range f.Imports {
 		imports[im.Path] = true
 		ip, _ := strconv.Unquote(im.Path.Value)
@@ -378,6 +394,12 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 			ctxAlias = alias
 		case Module + "/internal/api":
 			apiAlias = alias
+		case "time":
+			timeAlias = alias
+		case Module + "/internal/port", Module + "/internal/control/port":
+			portAlias = alias
+		case Module + "/internal/spi":
+			spiAlias = alias
 		}
 	}
 	isControlApp := strings.HasPrefix(pkg, "internal/control/app/") && !isTest
@@ -413,19 +435,19 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 					}
 				}
 			}
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == "time" && x.Sel.Name == "Now" && isPure(pkg) && !isTest {
-				add("pure", "L1/L2 must not read the clock (time.Now); inject clock.Clock")
+			if id, ok := x.X.(*ast.Ident); ok && timeAlias != "" && timeAlias != "." && timeAlias != "_" && id.Name == timeAlias && x.Sel.Name == "Now" && isPureLogic(pkg) && !isTest {
+				add("pure", "pure logic packages must not read the clock (time.Now); inject clock.Clock")
 			}
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == "time" && clockReads[x.Sel.Name] && production && pkg != "internal/primitive/clock" {
+			if id, ok := x.X.(*ast.Ident); ok && timeAlias != "" && timeAlias != "." && timeAlias != "_" && id.Name == timeAlias && clockReads[x.Sel.Name] && production && pkg != "internal/primitive/clock" {
 				add("clock", "time."+x.Sel.Name+" reads the clock; inject clock.Clock (only internal/primitive/clock calls time.Now)")
 			}
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == "port" && (x.Sel.Name == "Tx" || x.Sel.Name == "Store") && useCase(pkg) && !isTest {
+			if id, ok := x.X.(*ast.Ident); ok && portAlias != "" && portAlias != "." && portAlias != "_" && id.Name == portAlias && (x.Sel.Name == "Tx" || x.Sel.Name == "Store") && useCase(pkg) && !isTest {
 				add("unit-of-work", pkg+" sees only its own repositories (port.UnitOfWork[R], journal.Scope[R]), not port."+x.Sel.Name)
 			}
 			if id, ok := x.X.(*ast.Ident); ok && layoutName != "" && id.Name == layoutName && rootBootstrap[x.Sel.Name] && production && !rootBootstrappers[pkg] {
 				add("root-bootstrap", pkg+" must not name layout."+x.Sel.Name+": the fresh install's service roots are the bootstrap's (app/layout, app/install); read the configured roots (port.RootCatalog, layout.Catalog)")
 			}
-			if id, ok := x.X.(*ast.Ident); ok && id.Name == "spi" && slices.Contains(readOnly[pkg], x.Sel.Name) {
+			if id, ok := x.X.(*ast.Ident); ok && spiAlias != "" && spiAlias != "." && spiAlias != "_" && id.Name == spiAlias && slices.Contains(readOnly[pkg], x.Sel.Name) {
 				add("read-only", pkg+" only observes; it may not reference spi."+x.Sel.Name)
 			}
 		case *ast.CallExpr:

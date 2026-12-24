@@ -239,16 +239,12 @@ type spokeServiceBackupDriver struct{ m *Module }
 func (d spokeServiceBackupDriver) Execute(ctx context.Context, in resolvedServiceBackup) (port.ServiceBackupResult, error) {
 	m := d.m
 	specBytes, _ := json.Marshal(in.spec)
-	run, err := m.startSpokePolicyRunAsync(ctx, in.policy, in.target, dbackup.TriggerManual, nil, string(specBytes))
+	run, doneCh, err := m.startSpokePolicyRunAsync(ctx, in.policy, in.target, dbackup.TriggerManual, nil, string(specBytes))
 	if err != nil {
 		return port.ServiceBackupResult{}, err
 	}
-	entry, ok := getTypedWork[backupWork](&m.spokes, run.ID)
-	if !ok {
-		return port.ServiceBackupResult{}, fault.New(fault.Internal, "spoke backup run %q disappeared", run.ID)
-	}
 	select {
-	case err := <-entry.doneCh:
+	case err := <-doneCh:
 		if err != nil {
 			return port.ServiceBackupResult{}, err
 		}
@@ -487,8 +483,9 @@ func (m *Module) RunServiceRestore(ctx context.Context, req port.ServiceRestoreR
 }
 
 // hubTempDir returns the directory that gcLocalTempDir sweeps for stale Hub
-// staging residuals: the Hub snapshotter's temp dir when wired, otherwise the
-// system temp dir (which is also the production snapshotter's own fallback).
+// staging residuals. It uses the Hub snapshotter's temp dir when wired, otherwise
+// Module.TempDir. Per the no-os-tempdir rule it never falls back to os.TempDir;
+// a missing configuration is an internal error.
 func (m *Module) hubTempDir() (string, error) {
 	if m.Hub != nil {
 		if dir := strings.TrimSpace(m.Hub.TempDir()); dir != "" {

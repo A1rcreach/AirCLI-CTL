@@ -94,7 +94,23 @@ func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName 
 		}
 	}
 
-	rctx, cancel := context.WithCancel(ctx)
+	// Work context is rooted in the module baseContext so Module.Stop cancels it.
+	// Caller cancellation is linked via AfterFunc so request-scoped aborts still
+	// converge the registry and doneCh without a leaked watcher.
+	parent := m.sched.baseContext()
+	rctx, cancel := context.WithCancel(parent)
+	var stopCaller func() bool
+	if ctx != nil {
+		stopCaller = context.AfterFunc(ctx, cancel)
+	}
+	if !m.trackInflightStart(restoreID, cancel) {
+		cancel()
+		if stopCaller != nil {
+			stopCaller()
+		}
+		return "", nil, fault.New(fault.Conflict, "backup module is stopping")
+	}
+
 	entry := &workEntry[restoreWork]{
 		id:        restoreID,
 		nodeID:    nodeID,
@@ -119,14 +135,29 @@ func (m *Module) StartSpokeRestore(ctx context.Context, snapshotID, serviceName 
 	m.spokes.putWork(restoreID, entry)
 
 	go func() {
+		defer m.trackInflightEnd(restoreID)
+		defer cancel()
+		if stopCaller != nil {
+			defer stopCaller()
+		}
 		hard := time.NewTimer(spokeWorkHardTimeout)
 		defer hard.Stop()
 		select {
 		case <-entry.ctx.Done():
-			return
+			// Stop, caller abort, or report-path cancelWork: remove registry entry
+			// and unblock waiters. takeWork is exclusive with handleSpokeRestoreReport
+			// and the Execute ctx.Done path; finishOnce makes double-finish safe.
+			if cur, ok := m.spokes.takeWork(restoreID); ok {
+				err := context.Canceled
+				if ctx != nil && ctx.Err() != nil {
+					err = ctx.Err()
+				} else if entry.ctx.Err() != nil {
+					err = entry.ctx.Err()
+				}
+				cur.finish(err)
+			}
 		case <-hard.C:
-			cur, ok := m.spokes.takeWork(restoreID)
-			if ok {
+			if cur, ok := m.spokes.takeWork(restoreID); ok {
 				cur.cancelWork()
 				cur.finish(fault.New(fault.ServiceFailed, "spoke_timeout: spoke restore exceeded hard timeout"))
 			}

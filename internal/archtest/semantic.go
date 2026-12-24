@@ -394,8 +394,7 @@ func checkNoOSTempDir(fset *token.FileSet, f *ast.File, osAlias string, add func
 	})
 
 	// Check os.CreateTemp / os.MkdirTemp with empty dir (literal or local const/var).
-	var checkBlock func(body *ast.BlockStmt, inherited map[string]bool)
-	checkBlock = func(body *ast.BlockStmt, inherited map[string]bool) {
+	checkBlock := func(body *ast.BlockStmt, inherited map[string]bool) {
 		if body == nil {
 			return
 		}

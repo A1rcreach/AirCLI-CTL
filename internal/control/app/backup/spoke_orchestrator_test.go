@@ -283,7 +283,8 @@ func TestSpokeDirectModeAndCancel(t *testing.T) {
 		t.Fatalf("startSpokePolicyRunAsync(2): %v", err)
 	}
 	mod.cancelSpokeWorkEntry(run2.ID)
-	got2 := repo.MustGetRun(t, run2.ID); ok := true
+	got2 := repo.MustGetRun(t, run2.ID)
+	ok := true
 	if !ok || got2.State != dbackup.RunCancelled {
 		t.Fatalf("expected run2 cancelled, got ok=%v state=%q", ok, got2.State)
 	}
@@ -469,7 +470,8 @@ func TestSpokeLeaseHardTimeoutReleasesLease(t *testing.T) {
 	if waitErr == nil {
 		t.Fatal("expected timeout error on doneCh")
 	}
-	got := repo.MustGetRun(t, run.ID); ok := true
+	got := repo.MustGetRun(t, run.ID)
+	ok := true
 	if !ok || got.State != dbackup.RunFailed || got.ErrorCode != "spoke_timeout" {
 		t.Fatalf("expected spoke_timeout failure, got ok=%v %+v", ok, got)
 	}

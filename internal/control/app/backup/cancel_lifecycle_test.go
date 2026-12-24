@@ -189,7 +189,7 @@ func TestCancelRequestedBeforeRegisterCancelConvergesSpokeRun(t *testing.T) {
 		NetworkScope: dbackup.NetworkPublic, ConditionalCreate: dbackup.ConditionalRequired,
 		RetentionLockJSON: `{"mode":"none"}`, Enabled: true, ProbeState: dbackup.ProbePassed,
 		TargetKeySealed: []byte("sealed-target-key"),
-		CreatedBy: "admin", CreatedAt: 1, UpdatedAt: 1,
+		CreatedBy:       "admin", CreatedAt: 1, UpdatedAt: 1,
 	}
 	pol := dbackup.Policy{
 		ID: "pol-spoke", Name: "spoke-pol", SourceKind: dbackup.SourceHostPaths,

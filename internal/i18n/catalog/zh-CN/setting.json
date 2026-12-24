@@ -172,6 +172,7 @@
   "setting.ui.theme.v.light": "浅色",
   "setting.ui.theme.v.violet": "紫暗",
   "setting.ui.theme.v.slate": "冷灰暗",
+  "setting.ui.theme.v.lumen": "曜光",
   "setting.ui.theme.v.system": "跟随系统",
   "setting.ui.time_format.help": "时间的写法。",
   "setting.ui.time_format.title": "时间格式",

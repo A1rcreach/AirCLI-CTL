@@ -172,6 +172,7 @@
   "setting.ui.theme.v.light": "Light",
   "setting.ui.theme.v.violet": "Violet",
   "setting.ui.theme.v.slate": "Slate",
+  "setting.ui.theme.v.lumen": "Lumen",
   "setting.ui.theme.v.system": "Follow the system",
   "setting.ui.time_format.help": "How times are written.",
   "setting.ui.time_format.title": "Time format",

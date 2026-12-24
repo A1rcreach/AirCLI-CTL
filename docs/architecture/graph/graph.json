@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 52153
+      "loc": 52180
     },
     {
       "level": 5,
@@ -2363,8 +2363,8 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "loc": 5470,
-      "testLoc": 2511,
+      "loc": 5469,
+      "testLoc": 2536,
       "files": [
         {
           "name": "backup_work.go",
@@ -2396,7 +2396,7 @@
         },
         {
           "name": "host_capabilities.go",
-          "loc": 173
+          "loc": 172
         },
         {
           "name": "hub_local.go",
@@ -2685,7 +2685,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the control service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege grants, kept in ctl.db.",
-      "loc": 4388,
+      "loc": 4416,
       "testLoc": 800,
       "files": [
         {
@@ -2694,7 +2694,7 @@
         },
         {
           "name": "backup.go",
-          "loc": 175
+          "loc": 178
         },
         {
           "name": "change.go",
@@ -2702,11 +2702,11 @@
         },
         {
           "name": "compose.go",
-          "loc": 200
+          "loc": 203
         },
         {
           "name": "credentials.go",
-          "loc": 220
+          "loc": 223
         },
         {
           "name": "discovered.go",
@@ -2734,7 +2734,7 @@
         },
         {
           "name": "hostcap.go",
-          "loc": 32
+          "loc": 39
         },
         {
           "name": "kube.go",
@@ -2742,7 +2742,7 @@
         },
         {
           "name": "lifecycle.go",
-          "loc": 449
+          "loc": 461
         },
         {
           "name": "list.go",
@@ -9835,8 +9835,8 @@
   ],
   "stats": {
     "packages": 193,
-    "loc": 133955,
-    "testLoc": 42303,
+    "loc": 133982,
+    "testLoc": 42328,
     "edges": 892,
     "violations": 0,
     "unassigned": 0

@@ -3,15 +3,13 @@ package node
 import (
 	"context"
 	"encoding/json"
-
 	"fmt"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/hostcap"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-
-	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 )
 
 // HostCapabilitiesSource supplies the local live host-capability snapshot.
@@ -28,7 +26,7 @@ type RuntimeListHostCapabilities struct {
 // NodeHostCapabilities implements HostCapabilitiesSource.
 func (s RuntimeListHostCapabilities) NodeHostCapabilities(ctx context.Context) (hostcap.Snapshot, error) {
 	if s.List == nil {
-		return hostcap.Snapshot{Capabilities: []hostcap.Capability{}}, nil
+		return hostcap.Snapshot{}, fault.New(fault.Internal, "host capabilities probe is not wired")
 	}
 	list, err := s.List(ctx)
 	if err != nil {
@@ -37,31 +35,18 @@ func (s RuntimeListHostCapabilities) NodeHostCapabilities(ctx context.Context) (
 	return SnapshotFromRuntimeList(list), nil
 }
 
-// SnapshotFromRuntimeList projects a live runtime probe into the host
-// capability snapshot. Only kinds declared HostCapability in the runtime
-// table are included, in table order.
+// SnapshotFromRuntimeList adapts a live runtime.list result into the host
+// capability snapshot via hostcap.SnapshotFromProbes.
 func SnapshotFromRuntimeList(list api.RuntimeListResult) hostcap.Snapshot {
-	caps := make([]hostcap.Capability, 0, len(runtimes.All))
-	for _, d := range runtimes.All {
-		if !d.HostCapability {
-			continue
-		}
-		st, ok := list.Runtimes[d.Kind]
-		if !ok {
-			caps = append(caps, hostcap.Capability{Kind: d.Kind, State: hostcap.StateNotInstalled})
-			continue
-		}
-		c := hostcap.Capability{
-			Kind: d.Kind, State: st.State, Version: st.Version,
+	byKind := make(map[string]hostcap.Probe, len(list.Runtimes))
+	for kind, st := range list.Runtimes {
+		byKind[kind] = hostcap.Probe{
+			State: st.State, Version: st.Version,
 			Endpoint: st.Endpoint, Flavor: st.Flavor,
 			ReasonKey: st.Reason.Key, ReasonArgs: st.Reason.Args,
 		}
-		if c.State == "" {
-			c.State = hostcap.StateNotInstalled
-		}
-		caps = append(caps, c)
 	}
-	return hostcap.Snapshot{Capabilities: caps}
+	return hostcap.SnapshotFromProbes(byKind)
 }
 
 // DecodeHostCapabilitiesJSON parses a cached snapshot JSON.

@@ -11,6 +11,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	nodemod "github.com/A1rcreach/AirCLI-CTL/internal/control/app/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/hostcap"
+	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
@@ -136,5 +137,37 @@ func TestSnapshotFromRuntimeListProjectsProbe(t *testing.T) {
 	}
 	if _, err := json.Marshal(snap); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRuntimeListHostCapabilitiesNilList(t *testing.T) {
+	var s nodemod.RuntimeListHostCapabilities
+	_, err := s.NodeHostCapabilities(context.Background())
+	if err == nil {
+		t.Fatal("nil List must fail closed, not return an empty snapshot")
+	}
+}
+
+func TestLocalNodeViewMarksCapabilitiesStaleOnProbeFailure(t *testing.T) {
+	idgen := ids.Random{Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}}
+	hub := &nodemod.Module{
+		Env:              module.Env{IDs: idgen, Clock: fixedClock{t: time.Unix(1_700_000_000, 0)}},
+		Store:            nodekit.NewStore(),
+		HostCapabilities: stubHostCaps{err: errors.New("probe failed")},
+	}
+	call := nodekit.Caller(t, hub)
+	got, err := call(api.OpNodeShow, "admin", &api.NodeShowParams{ID: dn.LocalNodeID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	info := got.(api.NodeShowResult).Node
+	if !info.HostCapabilitiesStale {
+		t.Fatalf("probe failure must mark host_capabilities_stale, got %+v", info)
+	}
+	if len(info.HostCapabilities) != 0 {
+		t.Fatalf("probe failure must not invent capabilities, got %+v", info.HostCapabilities)
+	}
+	if info.HostCapabilitiesAsOf != 0 {
+		t.Fatalf("failed observation must leave as_of=0, got %d", info.HostCapabilitiesAsOf)
 	}
 }

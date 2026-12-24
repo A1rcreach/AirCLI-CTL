@@ -45,6 +45,44 @@ type Snapshot struct {
 	Capabilities []Capability
 }
 
+// Probe is one engine's live observation fields used to project a Capability.
+// Callers convert wire/API status into Probe so this package stays free of api.
+type Probe struct {
+	State      string
+	Version    string
+	Endpoint   string
+	Flavor     string
+	ReasonKey  string
+	ReasonArgs map[string]string
+}
+
+// SnapshotFromProbes projects every HostCapability kind from the runtime
+// table. Kinds missing from byKind become not_installed. This is the single
+// projection of a live probe into a Snapshot.
+func SnapshotFromProbes(byKind map[string]Probe) Snapshot {
+	caps := make([]Capability, 0, len(runtimes.All))
+	for _, d := range runtimes.All {
+		if !d.HostCapability {
+			continue
+		}
+		st, ok := byKind[d.Kind]
+		if !ok {
+			caps = append(caps, Capability{Kind: d.Kind, State: StateNotInstalled})
+			continue
+		}
+		c := Capability{
+			Kind: d.Kind, State: st.State, Version: st.Version,
+			Endpoint: st.Endpoint, Flavor: st.Flavor,
+			ReasonKey: st.ReasonKey, ReasonArgs: st.ReasonArgs,
+		}
+		if c.State == "" {
+			c.State = StateNotInstalled
+		}
+		caps = append(caps, c)
+	}
+	return Snapshot{Capabilities: caps}
+}
+
 // ValidState reports whether s is a known observation state.
 func ValidState(s string) bool {
 	switch s {

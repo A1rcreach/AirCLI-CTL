@@ -270,6 +270,9 @@ func (m *Module) lifecycle(which api.Op) func(module.TypedCall[api.NameParams]) 
 		if err := lifecycleError(rec); err != nil {
 			return nil, err
 		}
+		if err := m.requireHostCapabilityReady(c.Ctx, string(rec.Spec.Runtime.Kind)); err != nil {
+			return nil, err
+		}
 		verb := strings.TrimPrefix(string(which), "service.")
 		before, err := m.observe(c.Ctx, name, false)
 		if err != nil {

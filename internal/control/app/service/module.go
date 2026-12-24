@@ -55,6 +55,10 @@ type Machine interface {
 	Object(ctx context.Context, p api.StateObjectParams) (api.StateObjectResult, error)
 	Process(ctx context.Context, p api.StateProcessParams) (api.ProcessSnapshot, error)
 	Ext(ctx context.Context, p api.ExtCall) (api.ExtAnswer, error)
+	// Runtimes is the live host-capability probe (state.runtimes); used to
+	// RequireReady before service-scope extensions and lifecycle acts that
+	// need the service's runtime engine on the target server.
+	Runtimes(ctx context.Context) (api.RuntimeListResult, error)
 	// Host is the host agent's fixed layout (state.host; the Machine may
 	// keep it).
 	Host(ctx context.Context) (api.StateHostResult, error)

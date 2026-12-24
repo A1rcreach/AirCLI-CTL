@@ -109,25 +109,13 @@ func (m *Module) requireHostCapabilityReady(ctx context.Context, kind string) er
 }
 
 func snapshotFromRuntimeList(rs api.RuntimeListResult) hostcap.Snapshot {
-	caps := make([]hostcap.Capability, 0, len(runtimes.All))
-	for _, d := range runtimes.All {
-		if !d.HostCapability {
-			continue
-		}
-		st, ok := rs.Runtimes[d.Kind]
-		if !ok {
-			caps = append(caps, hostcap.Capability{Kind: d.Kind, State: hostcap.StateNotInstalled})
-			continue
-		}
-		c := hostcap.Capability{
-			Kind: d.Kind, State: st.State, Version: st.Version,
+	byKind := make(map[string]hostcap.Probe, len(rs.Runtimes))
+	for kind, st := range rs.Runtimes {
+		byKind[kind] = hostcap.Probe{
+			State: st.State, Version: st.Version,
 			Endpoint: st.Endpoint, Flavor: st.Flavor,
 			ReasonKey: st.Reason.Key, ReasonArgs: st.Reason.Args,
 		}
-		if c.State == "" {
-			c.State = hostcap.StateNotInstalled
-		}
-		caps = append(caps, c)
 	}
-	return hostcap.Snapshot{Capabilities: caps}
+	return hostcap.SnapshotFromProbes(byKind)
 }

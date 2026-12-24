@@ -199,6 +199,9 @@ type machine struct {
 	units map[string]bool
 	// hostRoots, when set, replace the default roots state.host answers.
 	hostRoots []api.ServiceRoot
+	// runtimes, when set, replaces the default all-ready probe used by
+	// requireHostCapabilityReady in module tests.
+	runtimes *api.RuntimeListResult
 }
 
 func (m *machine) ServiceState(_ context.Context, p api.StateServiceParams) (api.StateServiceResult, error) {
@@ -273,6 +276,17 @@ func (m *machine) Process(context.Context, api.StateProcessParams) (api.ProcessS
 
 func (m *machine) Ext(context.Context, api.ExtCall) (api.ExtAnswer, error) {
 	return api.ExtAnswer{}, fault.User(fault.Unsupported, "err.detail.service.module_tests_extensions", nil, "the module tests have no extensions")
+}
+
+func (m *machine) Runtimes(context.Context) (api.RuntimeListResult, error) {
+	if m.runtimes != nil {
+		return *m.runtimes, nil
+	}
+	return api.RuntimeListResult{Runtimes: map[string]api.RuntimeStatus{
+		"systemd": {State: "ready"},
+		"docker":  {State: "ready"},
+		"kube":    {State: "ready"},
+	}}, nil
 }
 
 func (m *machine) Object(context.Context, api.StateObjectParams) (api.StateObjectResult, error) {

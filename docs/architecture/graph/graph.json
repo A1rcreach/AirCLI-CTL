@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 29,
-      "loc": 11387
+      "loc": 11425
     },
     {
       "level": 2,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 52125
+      "loc": 52153
     },
     {
       "level": 5,
@@ -2363,8 +2363,8 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "loc": 5481,
-      "testLoc": 2478,
+      "loc": 5470,
+      "testLoc": 2511,
       "files": [
         {
           "name": "backup_work.go",
@@ -2396,11 +2396,11 @@
         },
         {
           "name": "host_capabilities.go",
-          "loc": 188
+          "loc": 173
         },
         {
           "name": "hub_local.go",
-          "loc": 310
+          "loc": 314
         },
         {
           "name": "hub_ops.go",
@@ -2463,7 +2463,7 @@
           "loc": 160
         }
       ],
-      "imports": 15,
+      "imports": 14,
       "importedBy": 4,
       "x": 78.6,
       "y": -37.1,
@@ -2629,7 +2629,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package runtimes is the control service's runtime module: which service runtimes the machine has and how available each is (runtime.list), starting an installed but stopped engine through a plan (runtime.start), and the Docker engine's inventory beside containers (runtime.docker.inventory), and the runtime-scope extensions of the operation contract (runtime.ext.\u003cruntime\u003e.\u003cname\u003e, ext.go).",
-      "loc": 266,
+      "loc": 254,
       "testLoc": 33,
       "files": [
         {
@@ -2638,7 +2638,7 @@
         },
         {
           "name": "runtimes.go",
-          "loc": 133
+          "loc": 121
         }
       ],
       "imports": 7,
@@ -2685,8 +2685,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the control service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege grants, kept in ctl.db.",
-      "loc": 4337,
-      "testLoc": 758,
+      "loc": 4388,
+      "testLoc": 800,
       "files": [
         {
           "name": "adopter.go",
@@ -2702,7 +2702,7 @@
         },
         {
           "name": "compose.go",
-          "loc": 197
+          "loc": 200
         },
         {
           "name": "credentials.go",
@@ -2722,7 +2722,7 @@
         },
         {
           "name": "ext.go",
-          "loc": 195
+          "loc": 204
         },
         {
           "name": "facts.go",
@@ -2733,12 +2733,16 @@
           "loc": 141
         },
         {
+          "name": "hostcap.go",
+          "loc": 32
+        },
+        {
           "name": "kube.go",
           "loc": 130
         },
         {
           "name": "lifecycle.go",
-          "loc": 446
+          "loc": 449
         },
         {
           "name": "list.go",
@@ -2746,7 +2750,7 @@
         },
         {
           "name": "module.go",
-          "loc": 571
+          "loc": 575
         },
         {
           "name": "process.go",
@@ -2769,7 +2773,7 @@
           "loc": 542
         }
       ],
-      "imports": 17,
+      "imports": 18,
       "importedBy": 1,
       "x": 219.3,
       "y": -139.3,
@@ -3153,16 +3157,16 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package hostcap is the host-capability domain: observed abilities of a managed server (what runtimes and later host-level agents it can use).",
-      "loc": 140,
-      "testLoc": 82,
+      "loc": 178,
+      "testLoc": 100,
       "files": [
         {
           "name": "hostcap.go",
-          "loc": 140
+          "loc": 178
         }
       ],
       "imports": 2,
-      "importedBy": 2,
+      "importedBy": 3,
       "x": 77.2,
       "y": 139,
       "z": 102
@@ -5436,7 +5440,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 13,
+      "importedBy": 12,
       "x": 0,
       "y": 0,
       "z": 108
@@ -8257,10 +8261,6 @@
       "to": "internal/primitive/sha256hex"
     },
     {
-      "from": "internal/control/app/node",
-      "to": "internal/runtimes"
-    },
-    {
       "from": "internal/control/app/notify",
       "to": "internal/api"
     },
@@ -8451,6 +8451,10 @@
     {
       "from": "internal/control/app/service",
       "to": "internal/control/domain/discovery"
+    },
+    {
+      "from": "internal/control/app/service",
+      "to": "internal/control/domain/hostcap"
     },
     {
       "from": "internal/control/app/service",
@@ -9831,8 +9835,8 @@
   ],
   "stats": {
     "packages": 193,
-    "loc": 133889,
-    "testLoc": 42210,
+    "loc": 133955,
+    "testLoc": 42303,
     "edges": 892,
     "violations": 0,
     "unassigned": 0

@@ -80,3 +80,21 @@ func TestOrderByRuntimeTable(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotFromProbes(t *testing.T) {
+	snap := hostcap.SnapshotFromProbes(map[string]hostcap.Probe{
+		runtimes.Systemd: {State: hostcap.StateReady, Version: "255"},
+		runtimes.Docker:  {State: hostcap.StateStopped, Flavor: "podman"},
+	})
+	if len(snap.Capabilities) != 3 {
+		t.Fatalf("want all host-capability kinds, got %+v", snap.Capabilities)
+	}
+	kube, ok := hostcap.OfKind(snap, runtimes.Kube)
+	if !ok || kube.State != hostcap.StateNotInstalled {
+		t.Fatalf("missing kube must be not_installed: %+v", kube)
+	}
+	docker, _ := hostcap.OfKind(snap, runtimes.Docker)
+	if docker.State != hostcap.StateStopped || docker.Flavor != "podman" {
+		t.Fatalf("docker probe: %+v", docker)
+	}
+}

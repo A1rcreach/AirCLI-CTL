@@ -19,9 +19,10 @@ import (
 // MaxFailBackoff, so a gateway in a restart loop never makes a retry
 // storm; a success resets it.
 const (
-	Debounce       = time.Second
-	FailBackoff    = 2 * time.Second
-	MaxFailBackoff = 5 * time.Minute
+	Debounce                = time.Second
+	FailBackoff             = 2 * time.Second
+	MaxFailBackoff          = 5 * time.Minute
+	supervisorReportTimeout = 10 * time.Second
 )
 
 // Run is the placement loop, until ctx ends. A pass converges the
@@ -55,7 +56,9 @@ func (m *Module) Run(ctx context.Context) {
 // Started is the supervisor's report that generation gen (process pid)
 // of the gateway is ready: an event, and a pass for it.
 func (m *Module) Started(gen uint64, pid int) {
-	m.publish(context.Background(), api.EventGatewayProcessStarted, "gateway", strconv.FormatUint(gen, 10))
+	ctx, cancel := context.WithTimeout(context.Background(), supervisorReportTimeout)
+	defer cancel()
+	m.publish(ctx, api.EventGatewayProcessStarted, "gateway", strconv.FormatUint(gen, 10))
 	m.logger().Info("gateway process ready", "generation", gen, "pid", pid)
 	m.kick(false)
 }
@@ -64,7 +67,8 @@ func (m *Module) Started(gen uint64, pid int) {
 // (the supervisor starts the next one after its backoff): an event and
 // the administrators' notification.
 func (m *Module) Exited(gen uint64, pid int, status string) {
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), supervisorReportTimeout)
+	defer cancel()
 	m.publish(ctx, api.EventGatewayProcessExited, "gateway", status)
 	m.logger().Error("gateway process ended", "generation", gen, "pid", pid, "status", status)
 	m.notify(ctx, api.EventGatewayProcessExited, dn.Error, "generation", strconv.FormatInt(int64(gen), 10), "pid", strconv.Itoa(pid), "status", status,
@@ -76,7 +80,8 @@ func (m *Module) Exited(gen uint64, pid int, status string) {
 // notification naming the cause (a kernel without the sandbox among
 // them: the program never runs unconfined).
 func (m *Module) Failed(gen uint64, err error, retry time.Duration) {
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), supervisorReportTimeout)
+	defer cancel()
 	m.publish(ctx, api.EventGatewayProcessFailed, "gateway", kindOf(err))
 	m.logger().Error("gateway process failed", "generation", gen, "err", err, "retry_after", retry)
 	m.notify(ctx, api.EventGatewayProcessFailed, dn.Error, "error", err.Error(), "retry", api.DurationArg(retry))

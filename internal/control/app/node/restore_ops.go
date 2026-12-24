@@ -4,12 +4,15 @@ import (
 	"context"
 	"encoding/hex"
 	"fmt"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 )
+
+const restoreRelayTimeout = 30 * time.Minute
 
 func (m *Module) restoreCreate(c module.TypedCall[api.NodeRestoreCreateParams]) (any, error) {
 	p := c.Params
@@ -81,7 +84,9 @@ func (m *Module) restoreCreate(c module.TypedCall[api.NodeRestoreCreateParams]) 
 		if _, okDst := m.Registry().Get(job.TargetNodeID); okDst {
 			id := job.ID
 			go func() {
-				_ = m.RelayRestore(context.Background(), id)
+				ctx, cancel := context.WithTimeout(context.Background(), restoreRelayTimeout)
+				defer cancel()
+				_ = m.RelayRestore(ctx, id)
 			}()
 		}
 	}

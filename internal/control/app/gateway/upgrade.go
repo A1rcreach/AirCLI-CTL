@@ -57,7 +57,8 @@ func (m *Module) Gate(ctx context.Context, g port.GatewayGeneration, commit func
 // took over from old after the program's file was replaced: an event and
 // the administrators' notification (info).
 func (m *Module) Upgraded(old, gen uint64, pid int) {
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), supervisorReportTimeout)
+	defer cancel()
 	m.publish(ctx, api.EventGatewayUpgraded, "gateway", fmt.Sprintf("%d->%d", old, gen))
 	m.logger().Info("gateway upgraded", "old", old, "generation", gen, "pid", pid)
 	m.notify(ctx, api.EventGatewayUpgraded, dn.Info, "generation", fmt.Sprint(gen), "pid", fmt.Sprint(pid), "old", fmt.Sprint(old))
@@ -67,7 +68,8 @@ func (m *Module) Upgraded(old, gen uint64, pid int) {
 // take over (it was stopped): an event and the administrators'
 // notification; old keeps serving, and the same file is not tried again.
 func (m *Module) UpgradeFailed(old, gen uint64, err error) {
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), supervisorReportTimeout)
+	defer cancel()
 	m.publish(ctx, api.EventGatewayUpgradeFailed, "gateway", kindOf(err))
 	m.logger().Error("gateway upgrade failed", "old", old, "generation", gen, "err", err)
 	m.notify(ctx, api.EventGatewayUpgradeFailed, dn.Error, "error", err.Error(), "old", fmt.Sprint(old))

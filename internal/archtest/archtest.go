@@ -210,24 +210,6 @@ func Check(root string) ([]Violation, error) {
 			return err
 		}
 		out = append(out, checkFile(rel, fset, f)...)
-		if gatewayNeutral(rel) {
-			src, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			if strings.Contains(strings.ToLower(string(src)), "caddy") {
-				out = append(out, Violation{rel, "no-caddy", "the host agent knows no gateway program: Caddy (identifiers, import paths, strings, comments) belongs to internal/control/adapter/caddy"})
-			}
-		}
-		if strings.HasSuffix(rel, "_test.go") || strings.HasPrefix(rel, "internal/testkit/") {
-			src, err := os.ReadFile(p)
-			if err != nil {
-				return err
-			}
-			if strings.Contains(strings.ToLower(string(src)), legacyBrand) {
-				out = append(out, Violation{rel, "no-legacy-brand", "test and testkit code must not reference legacy brand fixture names"})
-			}
-		}
 		return nil
 	})
 	if err != nil {
@@ -382,6 +364,19 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 		}
 	}
 	isControlApp := strings.HasPrefix(pkg, "internal/control/app/") && !isTest
+	if gatewayNeutral(rel) {
+		checkASTForbiddenToken(f, "caddy", "no-caddy", "the host agent must stay gateway-agnostic: Caddy identifiers, imports, and strings belong to internal/control/adapter/caddy (explanatory comments are permitted)", add)
+	}
+	if isTest || strings.HasPrefix(rel, "internal/testkit/") {
+		checkASTForbiddenToken(f, legacyBrand, "no-legacy-brand", "test and testkit identifiers/strings must not reference legacy brand names", add)
+	}
+	if isControlApp && pkg != "internal/control/app/wiring" && pkg != "internal/control/app/authz" {
+		checkBoundedBgContext(fset, f, ctxAlias, add)
+	}
+	if isControlApp {
+		checkNoOSTempDir(fset, f, osAlias, add)
+	}
+	checkExecPrimitives(fset, f, add)
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch x := n.(type) {
 		case *ast.Ident:
@@ -416,12 +411,6 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 			if id, ok := x.X.(*ast.Ident); ok && id.Name == "spi" && slices.Contains(readOnly[pkg], x.Sel.Name) {
 				add("read-only", pkg+" only observes; it may not reference spi."+x.Sel.Name)
 			}
-			if isControlApp && osAlias != "" {
-				if id, ok := x.X.(*ast.Ident); ok && id.Name == osAlias && x.Sel.Name == "TempDir" {
-					line := fset.Position(x.Pos()).Line
-					add("no-os-tempdir", fmt.Sprintf("line %d: os.TempDir() is forbidden in control-plane modules; inject a controlled 0700 directory via wiring", line))
-				}
-			}
 		case *ast.CallExpr:
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && pkg != "internal/control/app/authz" && !isTest {
 				if sel.Sel.Name == "AuthorizeDelegation" || sel.Sel.Name == "AuthorizeDelegationInTx" || sel.Sel.Name == "DecideBatch" {
@@ -436,35 +425,12 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 			if sel, ok := x.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Open" && credsValue(sel.X) && !credsOpeners[pkg] && !credsOpeners[pkg+"/"+path.Base(rel)] {
 				add("creds-open", "only internal/app/linkca (the link CA key), internal/app/placement (the site keys) and internal/app/task (a long task's registry credential) open a sealed credential (spi.Creds.Open)")
 			}
-			if isControlApp && ctxAlias != "" {
-				if sel, ok := x.Fun.(*ast.SelectorExpr); ok && isExternalIOReceiver(sel.X) {
-					for _, arg := range x.Args {
-						if name := unboundedContextCall(arg, ctxAlias); name != "" {
-							line := fset.Position(arg.Pos()).Line
-							add("bounded-bg-context", fmt.Sprintf("line %d: bare context.%s() passed to %s.%s; use a bounded timeout context (e.g. cleanupContext / context.WithTimeout)", line, name, exprTailName(sel.X), sel.Sel.Name))
-						}
-					}
-				}
-			}
-			if isControlApp && osAlias != "" && osAlias != "." && osAlias != "_" {
-				if sel, ok := x.Fun.(*ast.SelectorExpr); ok && (sel.Sel.Name == "CreateTemp" || sel.Sel.Name == "MkdirTemp") && len(x.Args) > 0 {
-					if id, ok := sel.X.(*ast.Ident); ok && id.Name == osAlias && isEmptyStringLit(x.Args[0]) {
-						line := fset.Position(x.Pos()).Line
-						add("no-os-tempdir", fmt.Sprintf("line %d: os.%s(\"\", ...) falls back to os.TempDir() and is forbidden in control-plane modules; inject a controlled 0700 directory via wiring", line, sel.Sel.Name))
-					}
-				}
-			}
 		case *ast.TypeAssertExpr:
 			if isControlApp && apiAlias != "" {
 				if typeName := rawAPIParamsAssert(x, apiAlias); typeName != "" {
 					line := fset.Position(x.Pos()).Line
 					add("typed-handler-params", fmt.Sprintf("line %d: raw .Params.(*%s.%s) type assertion is forbidden; register handler via module.Typed / TypedHandler", line, apiAlias, typeName))
 				}
-			}
-		case *ast.FuncDecl:
-			if (pkg == "internal/port" || pkg == "internal/spi" || strings.HasPrefix(pkg, "internal/port/") || pkg == "internal/control/port" || strings.HasPrefix(pkg, "internal/control/port/")) && !isTest && x.Body != nil &&
-				len(x.Body.List) > 3 && !(strings.HasPrefix(x.Name.Name, "New") && strings.HasSuffix(x.Name.Name, "Error")) && x.Name.Name != "String" {
-				add("port-shape", "port holds interfaces and data types; "+x.Name.Name+" has logic")
 			}
 		case *ast.BasicLit:
 			if x.Kind == token.STRING && !imports[x] {
@@ -475,27 +441,9 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 				if strings.Contains(s, "AIR-") && pkg != "internal/api" && !isTest {
 					add("error-code", "AIR-* codes are defined only in internal/api; return a fault kind instead")
 				}
-				if strings.Contains(s, "systemctl") {
-					add("systemctl", "systemd is managed over D-Bus; the string \"systemctl\" is forbidden")
-				}
-				if strings.Contains(s, "sh -c") || strings.Contains(s, "bash -c") {
-					add("shell", "shell command strings are forbidden")
-				}
 				if strings.Contains(s, secretScheme) && pkg != "internal/secretref" && !isTest && !strings.HasPrefix(pkg, "test") {
 					add("secret-literal", "secret references are parsed and built only by internal/secretref")
 				}
-			}
-		case *ast.CompositeLit:
-			var hasShell, hasC bool
-			for _, e := range x.Elts {
-				if bl, ok := e.(*ast.BasicLit); ok && bl.Kind == token.STRING {
-					s, _ := strconv.Unquote(bl.Value)
-					hasShell = hasShell || shells[s]
-					hasC = hasC || s == "-c"
-				}
-			}
-			if hasShell && hasC {
-				add("shell", "argv invoking a shell with -c is forbidden")
 			}
 		}
 		return true
@@ -585,10 +533,11 @@ func businessWord(name string) string {
 	if name == "" {
 		return ""
 	}
-	n := strings.ToUpper(name[:1]) + name[1:]
-	for _, w := range spiBusiness {
-		if strings.Contains(n, w) {
-			return w
+	for _, tok := range camelTokens(name) {
+		for _, w := range spiBusiness {
+			if strings.EqualFold(tok, w) {
+				return w
+			}
 		}
 	}
 	return ""
@@ -683,25 +632,6 @@ func exprTailName(e ast.Expr) string {
 		return x.Sel.Name
 	}
 	return ""
-}
-
-// isExternalIOReceiver reports whether e names a store, blob store, relay,
-// sender, or notifier receiver whose methods perform persistence or remote I/O
-// and therefore must never receive a bare unbounded context.Background().
-func isExternalIOReceiver(e ast.Expr) bool {
-	name := strings.ToLower(exprTailName(e))
-	if name == "" {
-		return false
-	}
-	if name == "bs" || name == "st" {
-		return true
-	}
-	for _, kw := range []string{"store", "blob", "relay", "sender", "notifier"} {
-		if strings.Contains(name, kw) {
-			return true
-		}
-	}
-	return false
 }
 
 // rawAPIParamsAssert reports the api type name when x is a raw

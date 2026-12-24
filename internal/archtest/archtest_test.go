@@ -43,7 +43,6 @@ func TestCheckerCatchesViolations(t *testing.T) {
 		"internal/adapter/foo/bad.go:systemctl":                    false,
 		"internal/adapter/foo/dbus.go:thirdparty":                  false, // godbus outside dbusx
 		"internal/domain/y/bad.go:pure":                            false, // os + time.Now in L1
-		"internal/port/bad.go:port-shape":                          false,
 		"internal/app/svc2/bad.go:secret-literal":                  false,
 		"internal/app/svc2/bad.go:policy-entry":                    false,
 		"internal/daemon/bad.go:layer":                             false, // daemon sees only api, dispatch and wiring

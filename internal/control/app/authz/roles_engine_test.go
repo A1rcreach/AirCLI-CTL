@@ -9,10 +9,10 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 // loadContractMetas reads the full operation metadata table (daemon + control

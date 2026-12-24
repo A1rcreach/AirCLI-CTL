@@ -9,10 +9,10 @@ import (
 	"testing"
 	"time"
 
-	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
-	dnode "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
+	dnode "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/backupkit"
@@ -47,15 +47,15 @@ func TestConcurrencyMultiSpokeReportsAndLeaseContention(t *testing.T) {
 	repo.MustInsertTarget(t, tg)
 
 	mod := &Module{
-		Store:   repo,
-		Clock:   clk,
-		IDs:     ids.Random{Clock: clk},
-		Sealer:  &hostfake.Sealer{},
-		Blobs:   fakeBlobFactory{store: bs},
+		Store:    repo,
+		Clock:    clk,
+		IDs:      ids.Random{Clock: clk},
+		Sealer:   &hostfake.Sealer{},
+		Blobs:    fakeBlobFactory{store: bs},
 		Codec:    fakeCodec{},
 		RecCodec: fakeRecCodec{},
-		TempDir: t.TempDir(),
-		spokes:  spokeRegistry{work: map[string]*spokeWorkEntry{}},
+		TempDir:  t.TempDir(),
+		spokes:   spokeRegistry{work: map[string]*spokeWorkEntry{}},
 	}
 	defer mod.Stop()
 

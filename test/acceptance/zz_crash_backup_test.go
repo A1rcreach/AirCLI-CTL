@@ -145,7 +145,9 @@ func TestCR_CTLBackupCrash(t *testing.T) {
 						q("backup", "policy", "create", "--file", policySpecFor(targetIDByName(t, targetName)))
 					}
 				},
-				args:   func(t *testing.T) []string { return []string{"backup", "policy", "delete", policyIDByName(t, policyName)} },
+				args: func(t *testing.T) []string {
+					return []string{"backup", "policy", "delete", policyIDByName(t, policyName)}
+				},
 				exists: func(t *testing.T) bool { return policyIDByName(t, policyName) != "" },
 				wantIf: false,
 			},
@@ -160,7 +162,9 @@ func TestCR_CTLBackupCrash(t *testing.T) {
 						q("backup", "target", "create", "--file", targetSpec)
 					}
 				},
-				args:   func(t *testing.T) []string { return []string{"backup", "target", "delete", targetIDByName(t, targetName)} },
+				args: func(t *testing.T) []string {
+					return []string{"backup", "target", "delete", targetIDByName(t, targetName)}
+				},
 				exists: func(t *testing.T) bool { return targetIDByName(t, targetName) != "" },
 				wantIf: false,
 			},

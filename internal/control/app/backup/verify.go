@@ -436,12 +436,21 @@ func (m *Module) executePolicyVerify(ctx context.Context, p dbackup.Policy, tg d
 		})
 	}
 
+	if err := ctx.Err(); err != nil {
+		finish(dbackup.EventCancel, "cancelled", err.Error())
+		return
+	}
+
 	var snaps []dbackup.Snapshot
 	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
 		var err error
 		snaps, err = r.ListBackupSnapshots(p.ID, false)
 		return err
 	}); err != nil {
+		if ctx.Err() != nil {
+			finish(dbackup.EventCancel, "cancelled", ctx.Err().Error())
+			return
+		}
 		finish(dbackup.EventFail, "verify_read_failed", err.Error())
 		return
 	}

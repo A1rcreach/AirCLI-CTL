@@ -298,20 +298,54 @@ func (m *Module) reconcileActivation(ctx context.Context) {
 	m.sched.reconcile(st.EnabledCount, m.schedulerLoop)
 }
 
+// LifecycleObserver provides optional, zero-overhead coordination points for
+// deterministic concurrency verification of inflight registration and
+// cancellation reconciliation. Nil in production.
+type LifecycleObserver interface {
+	AfterBeginInflight(runID string)
+}
+
 func (m *Module) trackInflightStart(runID string, cancel context.CancelFunc) bool {
 	if !m.sched.beginInflight() {
 		return false
 	}
-	if testAfterBeginInflight != nil {
-		testAfterBeginInflight()
+	if m.Observer != nil {
+		m.Observer.AfterBeginInflight(runID)
 	}
 	m.spokes.registerCancel(runID, cancel)
+	m.reconcileCancelRequested(runID, cancel)
 	return true
 }
 
-// testAfterBeginInflight, when non-nil (tests only), runs between beginInflight
-// and registerCancel to deterministically reproduce a Stop interleaving.
-var testAfterBeginInflight func()
+// reconcileCancelRequested closes the in-process race window between inserting
+// a pending/running row in SQLite and registering its cancel func in spokes:
+// runCancel writes cancel_requested=1 BEFORE calling spokes.cancelRun, while
+// trackInflightStart calls spokes.registerCancel BEFORE reading cancel_requested.
+// By store-load ordering, at least one side observes the other and cancels.
+func (m *Module) reconcileCancelRequested(runID string, cancel context.CancelFunc) {
+	if m.Store == nil || cancel == nil {
+		return
+	}
+	var cancelRequested bool
+	if err := m.readCleanup(func(r port.BackupRepo) error {
+		run, ok, err := r.GetBackupRun(runID)
+		if err != nil || !ok {
+			return err
+		}
+		cancelRequested = run.CancelRequested
+		return nil
+	}); err != nil {
+		slog.Warn("backup cancel reconciliation read failed",
+			"event", "cancel_reconcile_read_failed",
+			"run_id", runID,
+			"error", redact.Line(err.Error()),
+		)
+		return
+	}
+	if cancelRequested {
+		cancel()
+	}
+}
 
 func (m *Module) trackInflightEnd(runID string) {
 	m.spokes.deleteCancel(runID)

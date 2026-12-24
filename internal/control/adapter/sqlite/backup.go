@@ -456,24 +456,35 @@ func (t *txn) RequestBackupRunCancel(id string) (bool, error) {
 	return n == 1, err
 }
 
+func reapBackupRunState(cancelRequested bool, reason string) (dbackup.RunState, string, string) {
+	if cancelRequested {
+		return dbackup.RunCancelled, "cancelled", "cancelled before " + reason
+	}
+	return dbackup.RunInterrupted, "interrupted", "recovered after " + reason
+}
+
 // RecoverAllInflightBackupRuns unconditionally reaps every local pending/running
 // backup run and clears all leases. Used on single-instance Hub startup so a fast
-// restart (< leaseDuration) never leaves a policy lease deadlocked.
+// restart (< leaseDuration) never leaves a policy lease deadlocked. Runs with
+// cancel_requested=1 converge honestly to cancelled; others become interrupted.
 func (t *txn) RecoverAllInflightBackupRuns(now int64) ([]dbackup.Run, error) {
 	orphans, err := queryAll(t.tx, scanBackupRun, `SELECT `+runCols+` FROM backup_runs WHERE state IN ('pending', 'running')`)
 	if err != nil {
 		return nil, err
 	}
 	for i := range orphans {
+		state, code, detail := reapBackupRunState(orphans[i].CancelRequested, "restart")
 		if _, err := t.tx.Exec(`
-			UPDATE backup_runs SET state='interrupted', finished_at=?, error_code='interrupted', error_detail='recovered after restart'
+			UPDATE backup_runs SET state=?, finished_at=?, error_code=?, error_detail=?
 			WHERE id=?
-		`, now, orphans[i].ID); err != nil {
+		`, string(state), now, code, detail, orphans[i].ID); err != nil {
 			return nil, err
 		}
-		orphans[i].State = dbackup.RunInterrupted
+		orphans[i].State = state
 		v := now
 		orphans[i].FinishedAt = &v
+		orphans[i].ErrorCode = code
+		orphans[i].ErrorDetail = detail
 	}
 	if _, err := t.tx.Exec(`DELETE FROM backup_leases`); err != nil {
 		return nil, err
@@ -482,7 +493,8 @@ func (t *txn) RecoverAllInflightBackupRuns(now int64) ([]dbackup.Run, error) {
 }
 
 // RecoverOrphanBackupRuns reaps pending/running runs whose lease is missing or
-// expired (leased_until <= now) and deletes any expired leases.
+// expired (leased_until <= now) and deletes any expired leases. Runs with
+// cancel_requested=1 converge honestly to cancelled; others become interrupted.
 func (t *txn) RecoverOrphanBackupRuns(now int64) ([]dbackup.Run, error) {
 	orphans, err := queryAll(t.tx, scanBackupRun, `
 		SELECT r.id, r.policy_id, r.policy_name, r.node_id, r.trigger_kind, r.scheduled_for,
@@ -496,18 +508,21 @@ func (t *txn) RecoverOrphanBackupRuns(now int64) ([]dbackup.Run, error) {
 		return nil, err
 	}
 	for i := range orphans {
+		state, code, detail := reapBackupRunState(orphans[i].CancelRequested, "lease expiry")
 		if _, err := t.tx.Exec(`
-			UPDATE backup_runs SET state='interrupted', finished_at=?, error_code='interrupted', error_detail='recovered after lease expiry'
+			UPDATE backup_runs SET state=?, finished_at=?, error_code=?, error_detail=?
 			WHERE id=?
-		`, now, orphans[i].ID); err != nil {
+		`, string(state), now, code, detail, orphans[i].ID); err != nil {
 			return nil, err
 		}
 		if _, err := t.tx.Exec(`DELETE FROM backup_leases WHERE run_id=?`, orphans[i].ID); err != nil {
 			return nil, err
 		}
-		orphans[i].State = dbackup.RunInterrupted
+		orphans[i].State = state
 		v := now
 		orphans[i].FinishedAt = &v
+		orphans[i].ErrorCode = code
+		orphans[i].ErrorDetail = detail
 	}
 	if _, err := t.tx.Exec(`DELETE FROM backup_leases WHERE leased_until <= ?`, now); err != nil {
 		return nil, err

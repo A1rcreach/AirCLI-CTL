@@ -97,35 +97,10 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		}
 	}
 
-	startUnix := m.Clock.Now().Unix()
-	_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
-		_, err := r.TransitionBackupRun(run.ID, run.LeaseToken, dbackup.EventStart, runPatch(&startUnix, nil, 0, "", ""))
-		return err
-	})
-
-	// Lease renewal ticker while this run is in flight.
 	renewDone := make(chan struct{})
 	var closeRenewOnce sync.Once
 	stopRenew := func() { closeRenewOnce.Do(func() { close(renewDone) }) }
 	defer stopRenew()
-	go func() {
-		t := time.NewTicker(leaseRenewEvery)
-		defer t.Stop()
-		for {
-			select {
-			case <-ctx.Done():
-				return
-			case <-renewDone:
-				return
-			case <-t.C:
-				until := m.Clock.Now().Unix() + int64(leaseDuration.Seconds())
-				_ = m.writeCleanup(func(r port.BackupRepo) error {
-					_, err := r.RenewBackupLease(p.ID, run.LeaseToken, until)
-					return err
-				})
-			}
-		}
-	}()
 
 	failRun := func(code string, err error) {
 		stopRenew()
@@ -159,6 +134,40 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		m.recordAudit(ctx, "backup-hub", "system", "backup.run.finish", run.ID, string(st), code,
 			formatAuditDetail("policy=%s trigger=%s err=%s", p.Name, run.TriggerKind, detail))
 	}
+
+	// Fast-path: if cancellation was requested before execution began (e.g.
+	// reconciled in trackInflightStart), transition directly to cancelled
+	// without spawning a renewal goroutine or performing I/O.
+	if err := ctx.Err(); err != nil {
+		failRun("cancelled", err)
+		return
+	}
+
+	startUnix := m.Clock.Now().Unix()
+	_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
+		_, err := r.TransitionBackupRun(run.ID, run.LeaseToken, dbackup.EventStart, runPatch(&startUnix, nil, 0, "", ""))
+		return err
+	})
+
+	// Lease renewal ticker while this run is in flight.
+	go func() {
+		t := time.NewTicker(leaseRenewEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-renewDone:
+				return
+			case <-t.C:
+				until := m.Clock.Now().Unix() + int64(leaseDuration.Seconds())
+				_ = m.writeCleanup(func(r port.BackupRepo) error {
+					_, err := r.RenewBackupLease(p.ID, run.LeaseToken, until)
+					return err
+				})
+			}
+		}
+	}()
 
 	// 1. Preflight: Recovery Key active, statfs >= 2.5 * (ctl.db + wal).
 	var recKey dbackup.RecoveryKey

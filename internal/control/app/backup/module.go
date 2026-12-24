@@ -46,6 +46,7 @@ type Module struct {
 	TempDir     string
 	Notifier    module.Notifier
 	Audit       Auditor
+	Observer    LifecycleObserver
 
 	retentionBlockedTotal atomic.Int64
 	gcAbortedTotal        atomic.Int64

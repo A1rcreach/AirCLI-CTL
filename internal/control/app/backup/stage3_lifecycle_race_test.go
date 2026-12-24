@@ -52,11 +52,10 @@ func TestStage3StopBetweenBeginInflightAndRegisterCancel(t *testing.T) {
 
 	entered := make(chan struct{})
 	release := make(chan struct{})
-	testAfterBeginInflight = func() {
+	m.Observer = observerFunc(func(string) {
 		close(entered)
 		<-release
-	}
-	t.Cleanup(func() { testAfterBeginInflight = nil })
+	})
 
 	// Detached parent (as verify did via WithoutCancel): only the registered
 	// cancel can stop this run, so baseCancel cannot mask a missed registration.
@@ -188,9 +187,13 @@ type gateReadStore struct {
 	once    sync.Once
 }
 
+type observerFunc func(runID string)
+
+func (f observerFunc) AfterBeginInflight(runID string) { f(runID) }
+
 func (g *gateReadStore) Read(ctx context.Context, fn func(port.BackupRepo) error) error {
 	blocked := false
-	if ctx.Done() != nil {
+	if _, hasDeadline := ctx.Deadline(); !hasDeadline && ctx.Done() != nil {
 		g.once.Do(func() { blocked = true })
 	}
 	if blocked {

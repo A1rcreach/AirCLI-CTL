@@ -8,6 +8,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"log/slog"
 	"errors"
 	"strings"
 	"sync/atomic"
@@ -47,6 +48,7 @@ type Module struct {
 	Notifier    module.Notifier
 	Audit       Auditor
 	Observer    LifecycleObserver
+	Logger      *slog.Logger
 
 	retentionBlockedTotal atomic.Int64
 	gcAbortedTotal        atomic.Int64
@@ -61,6 +63,13 @@ type Module struct {
 }
 
 var _ module.Module = (*Module)(nil)
+
+func (m *Module) logger() *slog.Logger {
+	if m.Logger != nil {
+		return m.Logger
+	}
+	return slog.Default()
+}
 
 // Name implements module.Module.
 func (m *Module) Name() string { return "backup" }

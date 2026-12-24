@@ -17,12 +17,13 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/backupkit"
 )
 
 func TestVerifyRejectsEmptyPrevManifest(t *testing.T) {
 	ctx := context.Background()
 	clk := &fakeClock{now: time.Unix(1766700000, 0)}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	bs := newRichBlobStore()
 	notif := &recordingNotifier{}
 	aud := &recordingAuditor{}
@@ -33,17 +34,17 @@ func TestVerifyRejectsEmptyPrevManifest(t *testing.T) {
 		ConditionalCreate: dbackup.ConditionalRequired, RetentionLockJSON: `{"mode":"none"}`,
 		Enabled: true,
 	}
-	_ = repo.InsertBackupTarget(tg)
+	repo.MustInsertTarget(t, tg)
 	pol := dbackup.Policy{
 		ID: "p-1", Name: "pol", SourceKind: dbackup.SourceHubControl, TargetID: "tg-1",
 		ScheduleExpr: "0 2 * * *", Timezone: "UTC", MisfirePolicy: dbackup.MisfireSkip,
 		RetentionJSON: `{"keep_last":2,"min_keep":1}`, FailureAlertThreshold: 1, Enabled: true,
 	}
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertPolicy(t, pol)
 
 	// Tampered snapshot whose PrevManifestSHA256 is empty string "" instead of Genesis.
 	bad := putTestSnapshot(t, bs, repo, "p-1", "tg-1", "s-empty-prev", "", 1766700100)
-	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Blobs: bs, Codec: chainCodec{}, Notifier: notif, Audit: aud}
+	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Blobs: bs, Codec: newRealCodec(), Notifier: notif, Audit: aud}
 
 	got, err := m.verifySnapshotIntegrity(ctx, bad.ID)
 	if err == nil {
@@ -57,7 +58,7 @@ func TestVerifyRejectsEmptyPrevManifest(t *testing.T) {
 func TestVerifyAnchorMonotonicAndSameSecondAndTargetIsolated(t *testing.T) {
 	ctx := context.Background()
 	clk := &fakeClock{now: time.Unix(1766700000, 0)}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	bs := newRichBlobStore()
 
 	tgOld := dbackup.Target{
@@ -72,15 +73,15 @@ func TestVerifyAnchorMonotonicAndSameSecondAndTargetIsolated(t *testing.T) {
 		ConditionalCreate: dbackup.ConditionalRequired, RetentionLockJSON: `{"mode":"none"}`,
 		Enabled: true,
 	}
-	_ = repo.InsertBackupTarget(tgOld)
-	_ = repo.InsertBackupTarget(tgNew)
+	repo.MustInsertTarget(t, tgOld)
+	repo.MustInsertTarget(t, tgNew)
 
 	pol := dbackup.Policy{
 		ID: "p-1", Name: "pol", SourceKind: dbackup.SourceHubControl, TargetID: "tg-new",
 		ScheduleExpr: "0 2 * * *", Timezone: "UTC", MisfirePolicy: dbackup.MisfireSkip,
 		RetentionJSON: `{"keep_last":2,"min_keep":1}`, FailureAlertThreshold: 1, Enabled: true,
 	}
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertPolicy(t, pol)
 
 	// Old target snapshot created earlier must NOT pollute tg-new's anchor.
 	_ = putTestSnapshot(t, bs, repo, "p-1", "tg-old", "s-old-target", hashchain.Genesis, 1766600000)
@@ -89,13 +90,13 @@ func TestVerifyAnchorMonotonicAndSameSecondAndTargetIsolated(t *testing.T) {
 	s1 := putTestSnapshot(t, bs, repo, "p-1", "tg-new", "s1", hashchain.Genesis, 1766700100)
 	s2 := putTestSnapshot(t, bs, repo, "p-1", "tg-new", "s2", s1.ManifestSHA256, 1766700100)
 
-	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Blobs: bs, Codec: chainCodec{}}
+	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Blobs: bs, Codec: newRealCodec()}
 
 	if _, err := m.verifySnapshotIntegrity(ctx, s2.ID); err != nil {
 		t.Fatalf("verify s2: %v", err)
 	}
 	// Oldest alive snapshot on tg-new is s1 (whose prev is Genesis), NEVER s2 (whose prev is s1).
-	if got := repo.policies["p-1"].ChainAnchorSHA256; got != hashchain.Genesis {
+	if got := repo.MustGetPolicy(t, "p-1").ChainAnchorSHA256; got != hashchain.Genesis {
 		t.Fatalf("ChainAnchorSHA256 = %q, want Genesis %q (must select s1, not s2)", got, hashchain.Genesis)
 	}
 
@@ -106,7 +107,7 @@ func TestVerifyAnchorMonotonicAndSameSecondAndTargetIsolated(t *testing.T) {
 	if _, err := m.verifySnapshotIntegrity(ctx, s2.ID); err != nil {
 		t.Fatalf("verify s2 after deleting s1: %v", err)
 	}
-	if got := repo.policies["p-1"].ChainAnchorSHA256; got != s1.ManifestSHA256 {
+	if got := repo.MustGetPolicy(t, "p-1").ChainAnchorSHA256; got != s1.ManifestSHA256 {
 		t.Fatalf("ChainAnchorSHA256 = %q, want %q", got, s1.ManifestSHA256)
 	}
 
@@ -119,7 +120,7 @@ func TestVerifyAnchorMonotonicAndSameSecondAndTargetIsolated(t *testing.T) {
 	if _, err := m.verifySnapshotIntegrity(ctx, s3.ID); err != nil {
 		t.Fatalf("verify s3: %v", err)
 	}
-	if got := repo.policies["p-1"].ChainAnchorSHA256; got != s2.ManifestSHA256 {
+	if got := repo.MustGetPolicy(t, "p-1").ChainAnchorSHA256; got != s2.ManifestSHA256 {
 		t.Fatalf("ChainAnchorSHA256 = %q, want %q", got, s2.ManifestSHA256)
 	}
 
@@ -134,7 +135,7 @@ func TestVerifyAnchorMonotonicAndSameSecondAndTargetIsolated(t *testing.T) {
 	if _, err := m.recordVerifyOutcome(ctx, stalePol, tgNew, s3, dbackup.VerifyIntegrity, nil); err != nil {
 		t.Fatalf("stale recordVerifyOutcome on alive s3: %v", err)
 	}
-	if got := repo.policies["p-1"].ChainAnchorSHA256; got != s2.ManifestSHA256 {
+	if got := repo.MustGetPolicy(t, "p-1").ChainAnchorSHA256; got != s2.ManifestSHA256 {
 		t.Fatalf("ChainAnchorSHA256 regressed to %q, want %q", got, s2.ManifestSHA256)
 	}
 }
@@ -142,7 +143,7 @@ func TestVerifyAnchorMonotonicAndSameSecondAndTargetIsolated(t *testing.T) {
 func TestGCPrunedTombstonesBrokenChainAbortsAndSecondGCNoDuplicateDelete(t *testing.T) {
 	ctx := context.Background()
 	clk := &fakeClock{now: time.Unix(1766700000, 0)}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	bs := newRichBlobStore()
 	aud := &recordingAuditor{}
 
@@ -152,33 +153,33 @@ func TestGCPrunedTombstonesBrokenChainAbortsAndSecondGCNoDuplicateDelete(t *test
 		ConditionalCreate: dbackup.ConditionalRequired, RetentionLockJSON: `{"mode":"none"}`,
 		Enabled: true,
 	}
-	_ = repo.InsertBackupTarget(tg)
+	repo.MustInsertTarget(t, tg)
 	pol := dbackup.Policy{
 		ID: "p-1", Name: "pol", SourceKind: dbackup.SourceHubControl, TargetID: "tg-1",
 		ScheduleExpr: "0 2 * * *", Timezone: "UTC", MisfirePolicy: dbackup.MisfireSkip,
 		RetentionJSON: `{"keep_last":1,"min_keep":1}`, FailureAlertThreshold: 1, Enabled: true,
 	}
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertPolicy(t, pol)
 
 	s1 := putTestSnapshot(t, bs, repo, "p-1", "tg-1", "s1", hashchain.Genesis, 1766700100)
 	s2 := putTestSnapshot(t, bs, repo, "p-1", "tg-1", "s2", s1.ManifestSHA256, 1766700200)
 	s3 := putTestSnapshot(t, bs, repo, "p-1", "tg-1", "s3", s2.ManifestSHA256, 1766700300)
 
-	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Blobs: bs, Codec: chainCodec{}, Audit: aud}
+	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Blobs: bs, Codec: newRealCodec(), Audit: aud}
 	if err := m.deleteSnapshotAtomic(ctx, bs, s1, "", "inst-test", "retention"); err != nil {
 		t.Fatalf("delete s1: %v", err)
 	}
 	if err := m.deleteSnapshotAtomic(ctx, bs, s2, "", "inst-test", "retention"); err != nil {
 		t.Fatalf("delete s2: %v", err)
 	}
-	tomb1Key := *repo.snapshots[s1.ID].TombstoneKey
-	tomb2Key := *repo.snapshots[s2.ID].TombstoneKey
+	tomb1Key := *repo.MustGetSnapshot(t, s1.ID).TombstoneKey
+	tomb2Key := *repo.MustGetSnapshot(t, s2.ID).TombstoneKey
 
 	// 1. Broken chain (ChainHead points to nonexistent manifest): MUST NOT delete any tombstone.
-	p := repo.policies["p-1"]
+	p := repo.MustGetPolicy(t, "p-1")
 	p.ChainHeadSHA256 = "deadbeef-missing-head"
 	p.ChainAnchorSHA256 = s1.ManifestSHA256
-	repo.policies["p-1"] = p
+	repo.MustUpdatePolicy(t, p)
 
 	m.gcPrunedTombstones(ctx, p, tg)
 	if _, found, _ := bs.Head(ctx, tomb1Key); !found {
@@ -191,7 +192,7 @@ func TestGCPrunedTombstonesBrokenChainAbortsAndSecondGCNoDuplicateDelete(t *test
 	// 2. Valid chain (head=s3 -> s2 -> anchor=s1): tomb2 is needed, tomb1 is older than anchor and pruned once.
 	p.ChainHeadSHA256 = s3.ManifestSHA256
 	p.ChainAnchorSHA256 = s1.ManifestSHA256
-	repo.policies["p-1"] = p
+	repo.MustUpdatePolicy(t, p)
 	bs.deleteOrder = nil
 
 	m.gcPrunedTombstones(ctx, p, tg)
@@ -201,7 +202,7 @@ func TestGCPrunedTombstonesBrokenChainAbortsAndSecondGCNoDuplicateDelete(t *test
 	if _, found, _ := bs.Head(ctx, tomb2Key); !found {
 		t.Fatal("expected tomb2 preserved because it is between head and anchor")
 	}
-	if repo.snapshots[s1.ID].TombstoneKey != nil {
+	if repo.MustGetSnapshot(t, s1.ID).TombstoneKey != nil {
 		t.Fatal("expected s1.TombstoneKey cleared in DB after GC delete")
 	}
 	if len(bs.deleteOrder) != 1 || bs.deleteOrder[0] != tomb1Key {
@@ -238,7 +239,7 @@ func TestGCProtectsActiveRunAndRecursiveTempDirMtime(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	clk := &fakeClock{now: now}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	bs := newRichBlobStore()
 
 	tg := dbackup.Target{
@@ -247,30 +248,30 @@ func TestGCProtectsActiveRunAndRecursiveTempDirMtime(t *testing.T) {
 		ConditionalCreate: dbackup.ConditionalRequired, RetentionLockJSON: `{"mode":"none"}`,
 		Enabled: true,
 	}
-	_ = repo.InsertBackupTarget(tg)
+	repo.MustInsertTarget(t, tg)
 	pol := dbackup.Policy{
 		ID: "p-1", Name: "pol", SourceKind: dbackup.SourceHubControl, TargetID: "tg-1",
 		ScheduleExpr: "0 2 * * *", Timezone: "UTC", MisfirePolicy: dbackup.MisfireSkip,
 		RetentionJSON: `{"keep_last":1,"min_keep":1}`, FailureAlertThreshold: 1, Enabled: true,
 	}
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertPolicy(t, pol)
 
 	// Insert 205 completed runs + 1 active running run on p-1.
 	pid := pol.ID
 	for i := range 205 {
-		_ = repo.InsertBackupRun(dbackup.Run{
+		repo.MustInsertRun(t, dbackup.Run{
 			ID: "done-" + ids.Random{Clock: clk}.New(), PolicyID: &pid, State: dbackup.RunSucceeded,
 			CreatedAt: now.Add(-time.Duration(i+1) * time.Minute).Unix(),
 		})
 	}
-	_ = repo.InsertBackupRun(dbackup.Run{
+	repo.MustInsertRun(t, dbackup.Run{
 		ID: "active-run", PolicyID: &pid, State: dbackup.RunRunning, CreatedAt: now.Add(-3 * time.Hour).Unix(),
 	})
 
 	bs.incomplete = []port.IncompleteUpload{
 		{Key: "inst-test/p-1/snapshots/in-flight.acbk", UploadID: "up-active", InitiatedAt: now.Add(-2 * time.Hour)},
 	}
-	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Blobs: bs, Codec: chainCodec{}}
+	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Blobs: bs, Codec: newRealCodec()}
 	m.runGC(ctx)
 	if len(bs.aborted) != 0 {
 		t.Fatalf("expected active run to protect target uploads from abort, got aborted=%+v", bs.aborted)
@@ -311,7 +312,7 @@ func (f *failingProbeBlobStore) Probe(_ context.Context) (port.ProbeReport, erro
 func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 	ctx := context.Background()
 	clk := &fakeClock{now: time.Unix(1766700000, 0)}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	notif := &recordingNotifier{}
 	bs := &failingProbeBlobStore{richBlobStore: newRichBlobStore(), probeErr: errors.New("connection refused")}
 
@@ -336,8 +337,8 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 		ConditionalCreate: dbackup.ConditionalRequired, RetentionLockJSON: `{"mode":"none"}`,
 		Enabled: true,
 	}
-	_ = repo.InsertBackupTarget(tg1)
-	_ = repo.InsertBackupTarget(tg2)
+	repo.MustInsertTarget(t, tg1)
+	repo.MustInsertTarget(t, tg2)
 
 	// 1. targetProbe on tg-1 with NO enabled bound policies -> MUST NOT emit backup.target.unreachable.
 	if _, err := m.targetProbe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "tg-1"}}); err != nil {
@@ -350,7 +351,7 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 	}
 
 	// Bind an enabled policy to tg-1 (and set active recovery key for policyUpdate prereq).
-	_ = repo.InsertRecoveryKey(dbackup.RecoveryKey{
+	repo.MustInsertRecoveryKey(t, dbackup.RecoveryKey{
 		ID: "rk-1", Fingerprint: "fp-1", PubX25519: make([]byte, 32), Active: true, CreatedAt: clk.Now().Unix(),
 	})
 	pol := dbackup.Policy{
@@ -358,7 +359,7 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 		ScheduleExpr: "0 2 * * *", Timezone: "UTC", MisfirePolicy: dbackup.MisfireSkip,
 		RetentionJSON: `{"keep_last":2,"min_keep":1}`, RestoreDrillDays: 0, FailureAlertThreshold: 1, Enabled: true,
 	}
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertPolicy(t, pol)
 
 	// 2. targetProbe on tg-1 with enabled bound policy -> emits backup.target.unreachable.
 	if _, err := m.targetProbe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "tg-1"}}); err != nil {
@@ -467,7 +468,7 @@ func (l *leaseObservingBlobStore) Delete(ctx context.Context, key string) error 
 func TestApplyRetentionRunsInsidePolicyLease(t *testing.T) {
 	ctx := context.Background()
 	clk := &fakeClock{now: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 
 	tg := dbackup.Target{
 		ID: "tg-1", Name: "t1", Kind: dbackup.TargetFilesystem, ConfigJSON: `{"path":"/tmp"}`,
@@ -475,20 +476,20 @@ func TestApplyRetentionRunsInsidePolicyLease(t *testing.T) {
 		ConditionalCreate: dbackup.ConditionalRequired, RetentionLockJSON: `{"mode":"none"}`,
 		Enabled: true,
 	}
-	_ = repo.InsertBackupTarget(tg)
+	repo.MustInsertTarget(t, tg)
 	pol := dbackup.Policy{
 		ID: "p-1", Name: "spoke-pol", SourceKind: dbackup.SourceHostPaths, TargetID: "tg-1",
 		ScheduleExpr: "0 2 * * *", Timezone: "UTC", MisfirePolicy: dbackup.MisfireSkip,
 		RetentionJSON: `{"keep_last":1,"min_keep":1}`, FailureAlertThreshold: 1, Enabled: true,
 	}
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertPolicy(t, pol)
 
 	base := newRichBlobStore()
 	leaseHeldDuringDelete := false
 	bs := &leaseObservingBlobStore{
 		richBlobStore: base,
 		onDelete: func(key string) {
-			if _, ok := repo.leases[pol.ID]; ok {
+			if repo.HasLease(t, pol.ID) {
 				leaseHeldDuringDelete = true
 			}
 		},
@@ -502,8 +503,8 @@ func TestApplyRetentionRunsInsidePolicyLease(t *testing.T) {
 		ID: "run-1", PolicyID: &pid, PolicyName: pol.Name, State: dbackup.RunRunning,
 		LeaseToken: "tok-1", CreatedAt: clk.Now().Unix(),
 	}
-	_ = repo.InsertBackupRun(run)
-	_, _ = repo.AcquireBackupLease(dbackup.Lease{
+	repo.MustInsertRun(t, run)
+	repo.MustAcquireLease(t, dbackup.Lease{
 		PolicyID: pol.ID, RunID: run.ID, LeaseToken: run.LeaseToken, LeasedUntil: clk.Now().Add(2 * time.Minute).Unix(),
 	})
 
@@ -512,7 +513,7 @@ func TestApplyRetentionRunsInsidePolicyLease(t *testing.T) {
 		Clock:  clk,
 		IDs:    ids.Random{Clock: clk},
 		Blobs:  bs,
-		Codec:  chainCodec{},
+		Codec:  newRealCodec(),
 		spokes: spokeRegistry{work: map[string]*spokeWorkEntry{}},
 	}
 	entry := &spokeWorkEntry{
@@ -534,7 +535,7 @@ func TestApplyRetentionRunsInsidePolicyLease(t *testing.T) {
 	if !leaseHeldDuringDelete {
 		t.Fatal("expected policy lease to be held during applyRetention store.Delete")
 	}
-	if _, stillHeld := repo.leases[pol.ID]; stillHeld {
+	if repo.HasLease(t, pol.ID) {
 		t.Fatal("expected policy lease to be released after applyRetention completes")
 	}
 }
@@ -542,11 +543,11 @@ func TestApplyRetentionRunsInsidePolicyLease(t *testing.T) {
 func TestStartPolicyVerifyAsyncShutdownCancelsRunAndReleasesLease(t *testing.T) {
 	ctx := context.Background()
 	clk := &fakeClock{now: time.Unix(1766700000, 0)}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	tg := dbackup.Target{ID: "tg-1", Name: "t1", Enabled: true}
 	pol := dbackup.Policy{ID: "p-1", Name: "pol", TargetID: "tg-1", Enabled: true}
-	_ = repo.InsertBackupTarget(tg)
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertTarget(t, tg)
+	repo.MustInsertPolicy(t, pol)
 
 	// Mark module as stopped so trackInflightStart returns false.
 	m := &Module{
@@ -560,13 +561,14 @@ func TestStartPolicyVerifyAsyncShutdownCancelsRunAndReleasesLease(t *testing.T) 
 	if err == nil {
 		t.Fatal("expected error when starting verify during shutdown")
 	}
-	if len(repo.leases) != 0 {
-		t.Fatalf("expected lease released on shutdown race, got %+v", repo.leases)
+	if repo.HasLease(t, pol.ID) {
+		t.Fatal("expected lease released on shutdown race")
 	}
-	if len(repo.runs) != 1 {
-		t.Fatalf("expected 1 run record, got %d", len(repo.runs))
+	runs := repo.ListRuns(t, pol.ID)
+	if len(runs) != 1 {
+		t.Fatalf("expected 1 run record, got %d", len(runs))
 	}
-	for _, r := range repo.runs {
+	for _, r := range runs {
 		if r.State != dbackup.RunCancelled {
 			t.Fatalf("run state = %s, want %s (must not leave dangling running row)", r.State, dbackup.RunCancelled)
 		}

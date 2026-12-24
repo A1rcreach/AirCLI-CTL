@@ -15,6 +15,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/backupkit"
 )
 
 func makeDirectFSTarget(id, dir string, nodeID *string) dbackup.Target {
@@ -38,7 +39,7 @@ func TestTargetAccessHubLocalFilesystemDirectAllowed(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	clk := &fakeClock{now: now}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	dir := t.TempDir()
 	hubNode := "hub-node-1"
 
@@ -50,11 +51,12 @@ func TestTargetAccessHubLocalFilesystemDirectAllowed(t *testing.T) {
 		RetentionJSON: `{"keep_last":1,"min_keep":1}`, FailureAlertThreshold: 1, Enabled: true,
 		ChainHeadSHA256: "m2", ChainAnchorSHA256: "m2",
 	}
-	_ = repo.InsertBackupTarget(tg)
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertTarget(t, tg)
+	repo.MustInsertPolicy(t, pol)
 
 	// 1. Expired incomplete upload + pruned tombstone on Hub-local filesystem+direct -> MUST be cleaned by runGC.
-	partRel := filepath.Join("inst-test", localPartPrefix+"old")
+	instID := repo.InstallationID(t)
+	partRel := filepath.Join(instID, localPartPrefix+"old")
 	partAbs := filepath.Join(dir, partRel)
 	if err := os.MkdirAll(filepath.Dir(partAbs), 0o700); err != nil {
 		t.Fatal(err)
@@ -65,31 +67,31 @@ func TestTargetAccessHubLocalFilesystemDirectAllowed(t *testing.T) {
 	oldTime := now.Add(-3 * time.Hour)
 	_ = os.Chtimes(partAbs, oldTime, oldTime)
 
-	tombRel := filepath.Join("inst-test", "tomb-1.json")
+	tombRel := filepath.Join(instID, "tomb-1.json")
 	tombAbs := filepath.Join(dir, tombRel)
 	if err := os.WriteFile(tombAbs, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	delAt := oldTime.Unix()
 	tombKey := filepath.ToSlash(tombRel)
-	repo.snapshots["s-old-tomb"] = dbackup.Snapshot{
+	repo.MustInsertSnapshot(t, dbackup.Snapshot{
 		ID: "s-old-tomb", PolicyID: pol.ID, TargetID: tg.ID,
 		ObjectKey: "inst-test/old.acbk", ManifestKey: "inst-test/old.manifest.json",
 		ManifestSHA256: "m1", PrevManifestSHA256: hashchain.Genesis,
 		DeletedAt: &delAt, TombstoneKey: &tombKey, CreatedAt: oldTime.Unix(),
-	}
+	})
 	// Live snapshot on disk for snapshotDelete & retention tests.
-	delObjRel := filepath.Join("inst-test", "live.acbk")
+	delObjRel := filepath.Join(instID, "live.acbk")
 	delObjAbs := filepath.Join(dir, delObjRel)
 	if err := os.WriteFile(delObjAbs, []byte("cipher-live"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	repo.snapshots["s-live"] = dbackup.Snapshot{
+	repo.MustInsertSnapshot(t, dbackup.Snapshot{
 		ID: "s-live", PolicyID: pol.ID, TargetID: tg.ID,
 		ObjectKey: filepath.ToSlash(delObjRel), ManifestKey: "inst-test/live.manifest.json",
 		ManifestSHA256: "m2", PrevManifestSHA256: "m1",
 		VerifyState: dbackup.VerifyUnverified, CreatedAt: now.Unix(),
-	}
+	})
 
 	fac := &fsDirFactory{}
 	m := &Module{
@@ -134,22 +136,22 @@ func TestTargetAccessHubLocalFilesystemDirectAllowed(t *testing.T) {
 	if _, err := os.Stat(delObjAbs); !os.IsNotExist(err) {
 		t.Fatalf("expected Hub-local snapshot object deleted, stat err = %v", err)
 	}
-	if repo.snapshots["s-live"].DeletedAt == nil {
+	if repo.MustGetSnapshot(t, "s-live").DeletedAt == nil {
 		t.Fatal("expected snapshot marked deleted in repo")
 	}
 
 	// finalizeSpokeBackupSuccess retention opens Hub-local filesystem+direct and prunes older snapshots.
-	oldRetRel := filepath.Join("inst-test", "ret-old.acbk")
+	oldRetRel := filepath.Join(instID, "ret-old.acbk")
 	oldRetAbs := filepath.Join(dir, oldRetRel)
 	if err := os.WriteFile(oldRetAbs, []byte("old-ret"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	repo.snapshots["s-ret-old"] = dbackup.Snapshot{
+	repo.MustInsertSnapshot(t, dbackup.Snapshot{
 		ID: "s-ret-old", PolicyID: pol.ID, TargetID: tg.ID,
 		ObjectKey: filepath.ToSlash(oldRetRel), ManifestKey: "inst-test/ret-old.manifest.json",
 		ManifestSHA256: "m-ret-old", PrevManifestSHA256: "m2", CreatedAt: now.Add(-time.Hour).Unix(),
-	}
-	run := seedSpokeRun(repo, pol, "run-hub-ret", "tok-hub-ret", now, dbackup.RunRunning)
+	})
+	run := seedSpokeRun(t, repo, pol, "run-hub-ret", "tok-hub-ret", now, dbackup.RunRunning)
 	entry := &spokeWorkEntry{
 		id: run.ID, snapshotID: "s-ret-new", objectKey: "inst-test/ret-new.acbk",
 		manifestKey: "inst-test/ret-new.manifest.json", policy: pol, target: tg, run: run,
@@ -168,7 +170,7 @@ func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	clk := &fakeClock{now: now}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	// Same path happens to exist on the Hub with precious files that MUST NOT be touched!
 	dir := t.TempDir()
 	spokeNode := "spoke-remote-1"
@@ -182,8 +184,8 @@ func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 		RetentionJSON: `{"keep_last":1,"min_keep":1}`, FailureAlertThreshold: 1, Enabled: true,
 		ChainHeadSHA256: "m2", ChainAnchorSHA256: "m2",
 	}
-	_ = repo.InsertBackupTarget(tg)
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertTarget(t, tg)
+	repo.MustInsertPolicy(t, pol)
 
 	// Place files on Hub at the colliding path.
 	partAbs := filepath.Join(dir, "inst-test", localPartPrefix+"colliding")
@@ -201,18 +203,18 @@ func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 	}
 	delAt := now.Add(-3 * time.Hour).Unix()
 	tombKey := "inst-test/tomb-spoke.json"
-	repo.snapshots["s-tomb"] = dbackup.Snapshot{
+	repo.MustInsertSnapshot(t, dbackup.Snapshot{
 		ID: "s-tomb", PolicyID: pol.ID, TargetID: tg.ID,
 		ObjectKey: "inst-test/old.acbk", ManifestKey: "inst-test/old.manifest.json",
 		ManifestSHA256: "m1", PrevManifestSHA256: hashchain.Genesis,
 		DeletedAt: &delAt, TombstoneKey: &tombKey, CreatedAt: delAt,
-	}
-	repo.snapshots["s-live"] = dbackup.Snapshot{
+	})
+	repo.MustInsertSnapshot(t, dbackup.Snapshot{
 		ID: "s-live", PolicyID: pol.ID, TargetID: tg.ID,
 		ObjectKey: "inst-test/snap.acbk", ManifestKey: "inst-test/snap.manifest.json",
 		ManifestSHA256: "m2", PrevManifestSHA256: "m1",
 		VerifyState: dbackup.VerifyUnverified, CreatedAt: now.Unix(),
-	}
+	})
 
 	fac := &fsDirFactory{}
 	notifier := &recordingNotifier{}
@@ -231,8 +233,9 @@ func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 	if !errors.Is(err, ErrSpokeLocalTarget) || !errors.Is(err, fault.Conflict) {
 		t.Fatalf("verifySnapshotIntegrity err = %v, want ErrSpokeLocalTarget (Conflict)", err)
 	}
-	if gotSnap.VerifyState != dbackup.VerifyUnverified || repo.snapshots["s-live"].VerifyState != dbackup.VerifyUnverified {
-		t.Fatalf("verify_state polluted: got %q repo %q", gotSnap.VerifyState, repo.snapshots["s-live"].VerifyState)
+	liveSnap := repo.MustGetSnapshot(t, "s-live")
+	if gotSnap.VerifyState != dbackup.VerifyUnverified || liveSnap.VerifyState != dbackup.VerifyUnverified {
+		t.Fatalf("verify_state polluted: got %q repo %q", gotSnap.VerifyState, liveSnap.VerifyState)
 	}
 
 	// 3. startPolicyVerifyAsync rejects with ErrSpokeLocalTarget without creating a failed run.
@@ -244,7 +247,7 @@ func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 	if _, err := m.snapshotDelete(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: "s-live"}}); !errors.Is(err, ErrSpokeLocalTarget) || !errors.Is(err, fault.Conflict) {
 		t.Fatalf("snapshotDelete err = %v, want ErrSpokeLocalTarget (Conflict)", err)
 	}
-	if repo.snapshots["s-live"].DeletedAt != nil {
+	if repo.MustGetSnapshot(t, "s-live").DeletedAt != nil {
 		t.Fatal("snapshotDelete must not mark spoke-local snapshot deleted")
 	}
 
@@ -252,12 +255,12 @@ func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 	if _, err := m.targetProbe(module.TypedCall[api.BackupIDParams]{Call: &module.Call{Ctx: ctx}, Params: &api.BackupIDParams{ID: tg.ID}}); !errors.Is(err, ErrSpokeLocalTarget) || !errors.Is(err, fault.Conflict) {
 		t.Fatalf("targetProbe err = %v, want ErrSpokeLocalTarget (Conflict)", err)
 	}
-	if repo.targets[tg.ID].ProbeState != dbackup.ProbeUnprobed {
-		t.Fatalf("targetProbe mutated ProbeState to %q", repo.targets[tg.ID].ProbeState)
+	if gotTg := repo.MustGetTarget(t, tg.ID); gotTg.ProbeState != dbackup.ProbeUnprobed {
+		t.Fatalf("targetProbe mutated ProbeState to %q", gotTg.ProbeState)
 	}
 
 	// 6. finalizeSpokeBackupSuccess skips retention on Spoke-local target.
-	run := seedSpokeRun(repo, pol, "run-spoke", "tok-spoke", now, dbackup.RunRunning)
+	run := seedSpokeRun(t, repo, pol, "run-spoke", "tok-spoke", now, dbackup.RunRunning)
 	entry := &spokeWorkEntry{
 		id: run.ID, snapshotID: "s-new", objectKey: "inst-test/new.acbk",
 		manifestKey: "inst-test/new.manifest.json", policy: pol, target: tg, run: run,
@@ -287,11 +290,11 @@ func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 func TestTargetAccessUnboundFilesystemDirectDefaultDeny(t *testing.T) {
 	ctx := context.Background()
 	clk := &fakeClock{now: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	dir := t.TempDir()
 	local := "local"
 	tg := makeDirectFSTarget("tg-unbound", dir, &local)
-	_ = repo.InsertBackupTarget(tg)
+	repo.MustInsertTarget(t, tg)
 
 	fac := &fsDirFactory{}
 	m := &Module{

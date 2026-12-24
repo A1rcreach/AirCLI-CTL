@@ -13,23 +13,13 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
-	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/ctlstore"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/backupkit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/leak"
 )
 
-type sqliteBackupView struct{ store port.Store }
-
-func (v sqliteBackupView) Read(ctx context.Context, fn func(port.BackupRepo) error) error {
-	return v.store.Read(ctx, func(tx port.Tx) error { return fn(tx) })
-}
-
-func (v sqliteBackupView) Write(ctx context.Context, fn func(port.BackupRepo) error) error {
-	return v.store.Write(ctx, func(tx port.Tx) error { return fn(tx) })
-}
-
-func newRealSQLiteBackupModule(t *testing.T) (*Module, sqliteBackupView, *fakeClock) {
+func newRealSQLiteBackupModule(t *testing.T) (*Module, *backupkit.SQLiteStore, *fakeClock) {
 	t.Helper()
-	db := ctlstore.New(t, "test")
-	store := sqliteBackupView{store: db}
+	store := backupkit.NewSQLiteStore(t)
 	clk := &fakeClock{now: time.Unix(1766700000, 0)}
 	m := &Module{
 		Store:   store,
@@ -65,16 +55,7 @@ func waitRunTerminal(t *testing.T, store port.UnitOfWork[port.BackupRepo], runID
 
 func assertGoroutinesConverge(t *testing.T, baseline int) {
 	t.Helper()
-	deadline := time.Now().Add(3 * time.Second)
-	for {
-		if runtime.NumGoroutine() <= baseline {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("goroutine leak: baseline=%d current=%d", baseline, runtime.NumGoroutine())
-		}
-		runtime.Gosched()
-	}
+	leak.AssertConverged(t, baseline, leak.DefaultTimeout)
 }
 
 func seedTargetAndPolicy(t *testing.T, store port.UnitOfWork[port.BackupRepo], tg dbackup.Target, pol dbackup.Policy) {
@@ -197,7 +178,7 @@ func TestCancelRequestedBeforeRegisterCancelConvergesSpokeRun(t *testing.T) {
 	baseG := runtime.NumGoroutine()
 
 	nodeID := "node-1"
-	if err := store.store.Write(context.Background(), func(tx port.Tx) error {
+	if err := store.DB.Write(context.Background(), func(tx port.Tx) error {
 		return tx.NodePut(dn.Node{ID: nodeID, Name: nodeID, Status: dn.StatusOnline, CertFP: "fp-1", PublicKey: "pk-1"})
 	}); err != nil {
 		t.Fatal(err)
@@ -385,7 +366,7 @@ func TestRunCancelTerminalStateReturnsConflict(t *testing.T) {
 func TestStartRecoveryHonorsCancelRequested(t *testing.T) {
 	m, store, _ := newRealSQLiteBackupModule(t)
 	nodeID := "node-rec"
-	if err := store.store.Write(context.Background(), func(tx port.Tx) error {
+	if err := store.DB.Write(context.Background(), func(tx port.Tx) error {
 		return tx.NodePut(dn.Node{ID: nodeID, Name: nodeID, Status: dn.StatusOnline, CertFP: "fp-rec", PublicKey: "pk-rec"})
 	}); err != nil {
 		t.Fatal(err)

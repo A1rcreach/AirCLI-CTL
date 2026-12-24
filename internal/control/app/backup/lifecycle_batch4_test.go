@@ -5,7 +5,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"io"
 	"iter"
@@ -25,6 +24,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/backupkit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 type recordingNotifier struct {
@@ -170,100 +171,21 @@ func (s *richBlobStore) Probe(_ context.Context) (port.ProbeReport, error) {
 	return port.ProbeReport{Reachable: true}, nil
 }
 
-type chainCodec struct{ fakeCodec }
-
-func (chainCodec) VerifyCiphertextStream(r io.Reader) (port.ACBKHeader, string, string, int64, error) {
-	raw, err := io.ReadAll(r)
-	if err != nil {
-		return port.ACBKHeader{}, "", "", 0, err
-	}
-	if len(raw) < 20 {
-		return port.ACBKHeader{}, "", "", 0, fmt.Errorf("truncated ciphertext")
-	}
-	idx := bytes.IndexByte(raw, '\n')
-	if idx <= 0 {
-		return port.ACBKHeader{}, "", "", 0, fmt.Errorf("invalid header framing")
-	}
-	var hdr port.ACBKHeader
-	if err := json.Unmarshal(raw[:idx], &hdr); err != nil {
-		return port.ACBKHeader{}, "", "", 0, err
-	}
-	hsum := sha256.Sum256(raw[:idx])
-	csum := sha256.Sum256(raw)
-	return hdr, hex.EncodeToString(hsum[:]), hex.EncodeToString(csum[:]), int64(len(raw)), nil
+func newRealCodec() port.BackupCodec {
+	return backupkit.NewCodec(&hostfake.IDs{})
 }
 
-func (chainCodec) MarshalManifest(m port.ACBKManifest) ([]byte, string, error) {
-	raw, err := json.Marshal(m)
-	if err != nil {
-		return nil, "", err
-	}
-	sum := sha256.Sum256(raw)
-	return raw, hex.EncodeToString(sum[:]), nil
-}
-
-func (chainCodec) UnmarshalManifest(raw []byte) (port.ACBKManifest, error) {
-	var m port.ACBKManifest
-	return m, json.Unmarshal(raw, &m)
-}
-
-func (chainCodec) MarshalTombstone(t port.ACBKTombstone) ([]byte, error) { return json.Marshal(t) }
-func (chainCodec) UnmarshalTombstone(raw []byte) (port.ACBKTombstone, error) {
-	var t port.ACBKTombstone
-	return t, json.Unmarshal(raw, &t)
-}
-
-func putTestSnapshot(t *testing.T, bs *richBlobStore, repo *fakeRepo, polID, tgID, snapID, prevSHA string, createdAt int64) dbackup.Snapshot {
+func putTestSnapshot(t *testing.T, bs *richBlobStore, repo *backupkit.SQLiteStore, polID, tgID, snapID, prevSHA string, createdAt int64) dbackup.Snapshot {
 	t.Helper()
-	objKey, manKey, _ := dbackup.ObjectKeys("", "inst-test", polID, snapID, createdAt)
-	hdrBytes, _ := json.Marshal(port.ACBKHeader{SnapshotID: snapID, PolicyID: polID, Format: "ACBK"})
-	hsum := sha256.Sum256(hdrBytes)
-	headerSHA := hex.EncodeToString(hsum[:])
-	wire := append(append([]byte{}, hdrBytes...), '\n')
-	wire = append(wire, []byte("encrypted-aead-frames-payload-"+snapID)...)
-	csum := sha256.Sum256(wire)
-	cipherSHA := hex.EncodeToString(csum[:])
-
-	_, _ = bs.PutStream(context.Background(), objKey, bytes.NewReader(wire), port.PutOptions{})
-	man := port.ACBKManifest{
-		SnapshotID:         snapID,
-		PolicyID:           polID,
-		ObjectKey:          objKey,
-		HeaderSHA256:       headerSHA,
-		PayloadSHA256:      cipherSHA,
-		CiphertextSHA256:   cipherSHA,
-		CiphertextBytes:    int64(len(wire)),
-		CreatedAt:          createdAt,
-		PrevManifestSHA256: prevSHA,
-	}
-	manBytes, _ := json.Marshal(man)
-	msum := sha256.Sum256(manBytes)
-	manSHA := hex.EncodeToString(msum[:])
-	_, _ = bs.PutStream(context.Background(), manKey, bytes.NewReader(manBytes), port.PutOptions{})
-
-	snap := dbackup.Snapshot{
-		ID:                 snapID,
-		PolicyID:           polID,
-		TargetID:           tgID,
-		RunID:              "run-" + snapID,
-		ObjectKey:          objKey,
-		ManifestKey:        manKey,
-		ManifestSHA256:     manSHA,
-		PrevManifestSHA256: prevSHA,
-		CiphertextSHA256:   cipherSHA,
-		CiphertextBytes:    int64(len(wire)),
-		EnvelopeKind:       dbackup.EnvelopeTargetKey,
-		VerifyState:        dbackup.VerifyUnverified,
-		CreatedAt:          createdAt,
-	}
-	_ = repo.InsertBackupSnapshot(snap)
+	snap := backupkit.WriteACBKSnapshot(t, bs, newRealCodec(), &hostfake.IDs{}, polID, tgID, snapID, prevSHA, createdAt)
+	repo.MustInsertSnapshot(t, snap)
 	return snap
 }
 
 func TestBatch4VerifyManifestChainTombstonesAndChainAnchor(t *testing.T) {
 	ctx := context.Background()
 	clk := &fakeClock{now: time.Unix(1766600000, 0)}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	bs := newRichBlobStore()
 	notif := &recordingNotifier{}
 	aud := &recordingAuditor{}
@@ -274,7 +196,7 @@ func TestBatch4VerifyManifestChainTombstonesAndChainAnchor(t *testing.T) {
 		ConditionalCreate: dbackup.ConditionalRequired, RetentionLockJSON: `{"mode":"none"}`,
 		Enabled: true,
 	}
-	_ = repo.InsertBackupTarget(tg)
+	repo.MustInsertTarget(t, tg)
 
 	verifyExpr := "0 3 * * *"
 	pol := dbackup.Policy{
@@ -283,14 +205,14 @@ func TestBatch4VerifyManifestChainTombstonesAndChainAnchor(t *testing.T) {
 		RetentionJSON: `{"keep_last":2,"min_keep":1}`, VerifyScheduleExpr: &verifyExpr,
 		RestoreDrillDays: 30, FailureAlertThreshold: 2, Enabled: true,
 	}
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertPolicy(t, pol)
 
 	m := &Module{
 		Store:    repo,
 		Clock:    clk,
 		IDs:      ids.Random{Clock: clk},
 		Blobs:    bs,
-		Codec:    chainCodec{},
+		Codec:    newRealCodec(),
 		Notifier: notif,
 		Audit:    aud,
 	}
@@ -298,9 +220,9 @@ func TestBatch4VerifyManifestChainTombstonesAndChainAnchor(t *testing.T) {
 	s1 := putTestSnapshot(t, bs, repo, "p-1", "tg-1", "s1", hashchain.Genesis, 1766500100)
 	s2 := putTestSnapshot(t, bs, repo, "p-1", "tg-1", "s2", s1.ManifestSHA256, 1766500200)
 	s3 := putTestSnapshot(t, bs, repo, "p-1", "tg-1", "s3", s2.ManifestSHA256, 1766500300)
-	p := repo.policies["p-1"]
+	p := repo.MustGetPolicy(t, "p-1")
 	p.ChainHeadSHA256 = s3.ManifestSHA256
-	repo.policies["p-1"] = p
+	repo.MustUpdatePolicy(t, p)
 
 	if err := m.deleteSnapshotAtomic(ctx, bs, s1, "", "inst-test", "retention"); err != nil {
 		t.Fatalf("deleteSnapshotAtomic(s1): %v", err)
@@ -313,8 +235,8 @@ func TestBatch4VerifyManifestChainTombstonesAndChainAnchor(t *testing.T) {
 	if got.VerifyState != dbackup.VerifyIntegrity {
 		t.Fatalf("verify state = %s, want verified_integrity", got.VerifyState)
 	}
-	if repo.policies["p-1"].ChainAnchorSHA256 != s1.ManifestSHA256 {
-		t.Fatalf("chain_anchor_sha256 = %q, want %q", repo.policies["p-1"].ChainAnchorSHA256, s1.ManifestSHA256)
+	if got := repo.MustGetPolicy(t, "p-1").ChainAnchorSHA256; got != s1.ManifestSHA256 {
+		t.Fatalf("chain_anchor_sha256 = %q, want %q", got, s1.ManifestSHA256)
 	}
 
 	// Tamper predecessor manifest -> verify_failed + alert + audit.
@@ -346,7 +268,7 @@ func TestBatch4VerifyManifestChainTombstonesAndChainAnchor(t *testing.T) {
 func TestBatch4RetentionLockedEmitsAlertAuditAndContinues(t *testing.T) {
 	ctx := context.Background()
 	clk := &fakeClock{now: time.Unix(1766600000, 0)}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	bs := newRichBlobStore()
 	notif := &recordingNotifier{}
 	aud := &recordingAuditor{}
@@ -357,20 +279,20 @@ func TestBatch4RetentionLockedEmitsAlertAuditAndContinues(t *testing.T) {
 		ConditionalCreate: dbackup.ConditionalRequired, RetentionLockJSON: `{"mode":"none"}`,
 		Enabled: true,
 	}
-	_ = repo.InsertBackupTarget(tg)
+	repo.MustInsertTarget(t, tg)
 	pol := dbackup.Policy{
 		ID: "p-1", Name: "ret-pol", SourceKind: dbackup.SourceHubControl, TargetID: "tg-1",
 		ScheduleExpr: "0 2 * * *", Timezone: "UTC", MisfirePolicy: dbackup.MisfireSkip,
 		RetentionJSON: `{"keep_last":1,"min_keep":1}`, RestoreDrillDays: 0, FailureAlertThreshold: 1, Enabled: true,
 	}
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertPolicy(t, pol)
 
 	m := &Module{
 		Store:    repo,
 		Clock:    clk,
 		IDs:      ids.Random{Clock: clk},
 		Blobs:    bs,
-		Codec:    chainCodec{},
+		Codec:    newRealCodec(),
 		Notifier: notif,
 		Audit:    aud,
 	}
@@ -382,16 +304,17 @@ func TestBatch4RetentionLockedEmitsAlertAuditAndContinues(t *testing.T) {
 
 	m.applyRetention(ctx, pol, tg, bs, "", "inst-test")
 
-	if repo.snapshots[s1.ID].DeletedAt != nil {
+	if repo.MustGetSnapshot(t, s1.ID).DeletedAt != nil {
 		t.Fatal("locked snapshot s1 must remain alive in DB")
 	}
 	if _, found, _ := bs.Head(ctx, s1.ManifestKey); !found {
 		t.Fatal("locked snapshot s1 manifest must NOT be deleted")
 	}
-	if repo.snapshots[s2.ID].DeletedAt == nil || repo.snapshots[s2.ID].TombstoneKey == nil {
+	gotS2 := repo.MustGetSnapshot(t, s2.ID)
+	if gotS2.DeletedAt == nil || gotS2.TombstoneKey == nil {
 		t.Fatal("unlocked snapshot s2 must be marked deleted with tombstone")
 	}
-	if _, found, _ := bs.Head(ctx, *repo.snapshots[s2.ID].TombstoneKey); !found {
+	if _, found, _ := bs.Head(ctx, *gotS2.TombstoneKey); !found {
 		t.Fatal("tombstone for s2 must exist in blobstore")
 	}
 	if m.retentionBlockedTotal.Load() != 1 {
@@ -428,7 +351,7 @@ func TestBatch4GCAbortsExpiredUploadsSkipsFreshAndCleansOldTombstones(t *testing
 	ctx := context.Background()
 	now := time.Unix(1766600000, 0)
 	clk := &fakeClock{now: now}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	bs := newRichBlobStore()
 	aud := &recordingAuditor{}
 	tmpDir := t.TempDir()
@@ -447,17 +370,18 @@ func TestBatch4GCAbortsExpiredUploadsSkipsFreshAndCleansOldTombstones(t *testing
 		ConditionalCreate: dbackup.ConditionalRequired, RetentionLockJSON: `{"mode":"none"}`,
 		Enabled: true,
 	}
-	_ = repo.InsertBackupTarget(tg)
+	repo.MustInsertTarget(t, tg)
 	pol := dbackup.Policy{
 		ID: "p-1", Name: "pol", SourceKind: dbackup.SourceHubControl, TargetID: "tg-1",
 		ScheduleExpr: "0 2 * * *", Timezone: "UTC", MisfirePolicy: dbackup.MisfireSkip,
 		RetentionJSON: `{"keep_last":1,"min_keep":1}`, RestoreDrillDays: 0, FailureAlertThreshold: 1, Enabled: true,
 	}
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertPolicy(t, pol)
 
+	instID := repo.InstallationID(t)
 	bs.incomplete = []port.IncompleteUpload{
-		{Key: "inst-test/p-1/snapshots/old.acbk", UploadID: "up-old", InitiatedAt: now.Add(-2 * time.Hour)},
-		{Key: "inst-test/p-1/snapshots/fresh.acbk", UploadID: "up-fresh", InitiatedAt: now.Add(-10 * time.Minute)},
+		{Key: instID + "/p-1/snapshots/old.acbk", UploadID: "up-old", InitiatedAt: now.Add(-2 * time.Hour)},
+		{Key: instID + "/p-1/snapshots/fresh.acbk", UploadID: "up-fresh", InitiatedAt: now.Add(-10 * time.Minute)},
 	}
 
 	s1 := putTestSnapshot(t, bs, repo, "p-1", "tg-1", "s1", hashchain.Genesis, 1766500100)
@@ -467,19 +391,19 @@ func TestBatch4GCAbortsExpiredUploadsSkipsFreshAndCleansOldTombstones(t *testing
 		Clock: clk,
 		IDs:   ids.Random{Clock: clk},
 		Blobs: bs,
-		Codec: chainCodec{},
+		Codec: newRealCodec(),
 		Hub:   fakeTempHub{dir: tmpDir},
 		Audit: aud,
 	}
 	if err := m.deleteSnapshotAtomic(ctx, bs, s1, "", "inst-test", "retention"); err != nil {
 		t.Fatalf("delete s1: %v", err)
 	}
-	p := repo.policies["p-1"]
+	p := repo.MustGetPolicy(t, "p-1")
 	p.ChainHeadSHA256 = s2.ManifestSHA256
 	p.ChainAnchorSHA256 = s1.ManifestSHA256
-	repo.policies["p-1"] = p
+	repo.MustUpdatePolicy(t, p)
 
-	tombKey := *repo.snapshots[s1.ID].TombstoneKey
+	tombKey := *repo.MustGetSnapshot(t, s1.ID).TombstoneKey
 	m.runGC(ctx)
 
 	if len(bs.aborted) != 1 || bs.aborted[0].UploadID != "up-old" {
@@ -494,8 +418,8 @@ func TestBatch4GCAbortsExpiredUploadsSkipsFreshAndCleansOldTombstones(t *testing
 	if _, err := os.Stat(freshDir); err != nil {
 		t.Fatalf("expected fresh temp dir preserved, err=%v", err)
 	}
-	if repo.snapshots[s1.ID].TombstoneKey != nil {
-		t.Fatalf("expected tombstone_key cleared in DB after GC, got %v", *repo.snapshots[s1.ID].TombstoneKey)
+	if gotS1 := repo.MustGetSnapshot(t, s1.ID); gotS1.TombstoneKey != nil {
+		t.Fatalf("expected tombstone_key cleared in DB after GC, got %v", *gotS1.TombstoneKey)
 	}
 	if _, found, _ := bs.Head(ctx, tombKey); found {
 		t.Fatal("expected tombstone older than chain_anchor_sha256 to be cleaned by GC")
@@ -505,7 +429,7 @@ func TestBatch4GCAbortsExpiredUploadsSkipsFreshAndCleansOldTombstones(t *testing
 func TestBatch4DormantZeroNoiseAndDisableResolvesAlerts(t *testing.T) {
 	ctx := context.Background()
 	clk := &fakeClock{now: time.Unix(1766600000, 0)}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	notif := &recordingNotifier{}
 	m := &Module{
 		Store:    repo,
@@ -532,13 +456,13 @@ func TestBatch4DormantZeroNoiseAndDisableResolvesAlerts(t *testing.T) {
 		t.Fatalf("expected 0 alerts emitted while disabled/dormant, got %+v", notif.snapshot())
 	}
 
-	_ = repo.InsertBackupTarget(dbackup.Target{
+	repo.MustInsertTarget(t, dbackup.Target{
 		ID: "tg-on", Name: "t-on", Kind: dbackup.TargetFilesystem, ConfigJSON: `{"path":"/tmp"}`,
 		TransferMode: dbackup.TransferHubRelay, NetworkScope: dbackup.NetworkPublic,
 		ConditionalCreate: dbackup.ConditionalRequired, RetentionLockJSON: `{"mode":"none"}`,
 		Enabled: true,
 	})
-	_ = repo.InsertBackupPolicy(dbackup.Policy{
+	repo.MustInsertPolicy(t, dbackup.Policy{
 		ID: "p-on", Name: "on", SourceKind: dbackup.SourceHubControl, TargetID: "tg-on",
 		ScheduleExpr: "0 2 * * *", Timezone: "UTC", MisfirePolicy: dbackup.MisfireSkip,
 		RetentionJSON: `{"keep_last":1,"min_keep":1}`, FailureAlertThreshold: 1, Enabled: true,
@@ -571,7 +495,7 @@ func TestBatch4ScheduledVerifyTriggerAndCompletion(t *testing.T) {
 	ctx := context.Background()
 	now := time.Unix(1766600000, 0)
 	clk := &fakeClock{now: now}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	bs := newRichBlobStore()
 	notif := &recordingNotifier{}
 	aud := &recordingAuditor{}
@@ -582,7 +506,7 @@ func TestBatch4ScheduledVerifyTriggerAndCompletion(t *testing.T) {
 		ConditionalCreate: dbackup.ConditionalRequired, RetentionLockJSON: `{"mode":"none"}`,
 		Enabled: true,
 	}
-	_ = repo.InsertBackupTarget(tg)
+	repo.MustInsertTarget(t, tg)
 
 	futureRun := now.Add(2 * time.Hour).Unix()
 	dueVerify := now.Add(-10 * time.Second).Unix()
@@ -594,19 +518,19 @@ func TestBatch4ScheduledVerifyTriggerAndCompletion(t *testing.T) {
 		RestoreDrillDays: 30, FailureAlertThreshold: 2, Enabled: true,
 		NextRunAt: &futureRun, NextVerifyAt: &dueVerify,
 	}
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertPolicy(t, pol)
 
 	s1 := putTestSnapshot(t, bs, repo, "p-v", "tg-1", "s1", hashchain.Genesis, 1766500100)
-	p := repo.policies["p-v"]
+	p := repo.MustGetPolicy(t, "p-v")
 	p.ChainHeadSHA256 = s1.ManifestSHA256
-	repo.policies["p-v"] = p
+	repo.MustUpdatePolicy(t, p)
 
 	m := &Module{
 		Store:    repo,
 		Clock:    clk,
 		IDs:      ids.Random{Clock: clk},
 		Blobs:    bs,
-		Codec:    chainCodec{},
+		Codec:    newRealCodec(),
 		Notifier: notif,
 		Audit:    aud,
 	}
@@ -616,19 +540,22 @@ func TestBatch4ScheduledVerifyTriggerAndCompletion(t *testing.T) {
 	}
 	m.sched.inflightWG.Wait()
 
-	if repo.snapshots[s1.ID].VerifyState != dbackup.VerifyIntegrity {
-		t.Fatalf("scheduled verify state = %s, want verified_integrity", repo.snapshots[s1.ID].VerifyState)
+	gotS1 := repo.MustGetSnapshot(t, s1.ID)
+	if gotS1.VerifyState != dbackup.VerifyIntegrity {
+		t.Fatalf("scheduled verify state = %s, want verified_integrity", gotS1.VerifyState)
 	}
-	if repo.policies["p-v"].NextVerifyAt == nil || *repo.policies["p-v"].NextVerifyAt <= now.Unix() {
-		t.Fatalf("expected NextVerifyAt advanced to future, got %v", repo.policies["p-v"].NextVerifyAt)
+	gotPV := repo.MustGetPolicy(t, "p-v")
+	if gotPV.NextVerifyAt == nil || *gotPV.NextVerifyAt <= now.Unix() {
+		t.Fatalf("expected NextVerifyAt advanced to future, got %v", gotPV.NextVerifyAt)
 	}
 	foundVerifyRun := false
-	for _, r := range repo.runs {
+	runs := repo.ListRuns(t, "p-v")
+	for _, r := range runs {
 		if r.TriggerKind == dbackup.TriggerVerify && r.State == dbackup.RunSucceeded {
 			foundVerifyRun = true
 		}
 	}
 	if !foundVerifyRun {
-		t.Fatalf("expected succeeded TriggerVerify run, got %+v", repo.runs)
+		t.Fatalf("expected succeeded TriggerVerify run, got %+v", runs)
 	}
 }

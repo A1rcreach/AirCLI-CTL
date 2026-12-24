@@ -15,17 +15,19 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/backupkit"
 )
 
 func TestSnapshotDrillReportRejectsIllegalPredecessor(t *testing.T) {
 	ctx := context.Background()
 	clk := &fakeClock{now: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
+	repo.MustInsertTarget(t, dbackup.Target{ID: "tg-1", Name: "t1", Enabled: true})
 	pol := dbackup.Policy{ID: "pol-1", Name: "p1", TargetID: "tg-1"}
-	_ = repo.InsertBackupPolicy(pol)
-	repo.snapshots["s-unv"] = dbackup.Snapshot{ID: "s-unv", PolicyID: "pol-1", TargetID: "tg-1", VerifyState: dbackup.VerifyUnverified}
-	repo.snapshots["s-fail"] = dbackup.Snapshot{ID: "s-fail", PolicyID: "pol-1", TargetID: "tg-1", VerifyState: dbackup.VerifyFailed}
-	repo.snapshots["s-int"] = dbackup.Snapshot{ID: "s-int", PolicyID: "pol-1", TargetID: "tg-1", VerifyState: dbackup.VerifyIntegrity}
+	repo.MustInsertPolicy(t, pol)
+	repo.MustInsertSnapshot(t, dbackup.Snapshot{ID: "s-unv", PolicyID: "pol-1", TargetID: "tg-1", VerifyState: dbackup.VerifyUnverified})
+	repo.MustInsertSnapshot(t, dbackup.Snapshot{ID: "s-fail", PolicyID: "pol-1", TargetID: "tg-1", VerifyState: dbackup.VerifyFailed})
+	repo.MustInsertSnapshot(t, dbackup.Snapshot{ID: "s-int", PolicyID: "pol-1", TargetID: "tg-1", VerifyState: dbackup.VerifyIntegrity})
 
 	m := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}}
 
@@ -38,11 +40,11 @@ func TestSnapshotDrillReportRejectsIllegalPredecessor(t *testing.T) {
 			t.Fatalf("snapshotDrillReport(%s, passed=true) err = %v, want fault.Conflict", id, err)
 		}
 	}
-	if repo.snapshots["s-unv"].VerifyState != dbackup.VerifyUnverified {
-		t.Fatalf("s-unv mutated to %s", repo.snapshots["s-unv"].VerifyState)
+	if got := repo.MustGetSnapshot(t, "s-unv"); got.VerifyState != dbackup.VerifyUnverified {
+		t.Fatalf("s-unv mutated to %s", got.VerifyState)
 	}
-	if repo.snapshots["s-fail"].VerifyState != dbackup.VerifyFailed {
-		t.Fatalf("s-fail mutated to %s", repo.snapshots["s-fail"].VerifyState)
+	if got := repo.MustGetSnapshot(t, "s-fail"); got.VerifyState != dbackup.VerifyFailed {
+		t.Fatalf("s-fail mutated to %s", got.VerifyState)
 	}
 
 	// Legal transition: verified_integrity -> verified_restore succeeds.
@@ -54,8 +56,8 @@ func TestSnapshotDrillReportRejectsIllegalPredecessor(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("snapshotDrillReport(s-int, passed=true) failed: %v", err)
 	}
-	if repo.snapshots["s-int"].VerifyState != dbackup.VerifyRestore {
-		t.Fatalf("s-int state = %s, want verified_restore", repo.snapshots["s-int"].VerifyState)
+	if got := repo.MustGetSnapshot(t, "s-int"); got.VerifyState != dbackup.VerifyRestore {
+		t.Fatalf("s-int state = %s, want verified_restore", got.VerifyState)
 	}
 }
 
@@ -148,15 +150,15 @@ func (f failingHostStreamer) StreamRestore(_ context.Context, _ port.HostRestore
 func TestRunLocalServiceBackupRedactsErrorDetail(t *testing.T) {
 	ctx := context.Background()
 	clk := &fakeClock{now: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	tg := relayTarget("tg-s3")
 	tg.TargetKeySealed = []byte("sealed:tkey")
 	pol := dbackup.Policy{
 		ID: "pol-local", Name: "local-svc", SourceKind: dbackup.SourceServiceDocker,
 		TargetID: tg.ID, Enabled: true,
 	}
-	_ = repo.InsertBackupTarget(tg)
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertTarget(t, tg)
+	repo.MustInsertPolicy(t, pol)
 
 	m := &Module{
 		Store:      repo,
@@ -171,10 +173,11 @@ func TestRunLocalServiceBackupRedactsErrorDetail(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected runLocalServiceBackup to fail")
 	}
-	if len(repo.runs) != 1 {
-		t.Fatalf("expected 1 run row, got %d", len(repo.runs))
+	runs := repo.ListRuns(t, pol.ID)
+	if len(runs) != 1 {
+		t.Fatalf("expected 1 run row, got %d", len(runs))
 	}
-	for _, r := range repo.runs {
+	for _, r := range runs {
 		if r.State != dbackup.RunFailed {
 			t.Fatalf("run.State = %s, want failed", r.State)
 		}

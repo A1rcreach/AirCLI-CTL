@@ -469,7 +469,7 @@ func (m *Module) applyRetention(ctx context.Context, p dbackup.Policy, tg dbacku
 		if errors.Is(err, port.ErrBlobLocked) {
 			blocked++
 			m.retentionBlockedTotal.Add(1)
-			slog.Warn("backup retention blocked by object lock",
+			m.logger().Warn("backup retention blocked by object lock",
 				"event", "retention_blocked",
 				"policy_id", p.ID,
 				"policy_name", p.Name,
@@ -483,7 +483,7 @@ func (m *Module) applyRetention(ctx context.Context, p dbackup.Policy, tg dbacku
 				formatAuditDetail("policy=%s target=%s err=%v", p.Name, tg.ID, err))
 			continue
 		}
-		slog.Warn("backup retention delete failed",
+		m.logger().Warn("backup retention delete failed",
 			"event", "retention_delete_failed",
 			"policy_id", p.ID,
 			"policy_name", p.Name,

@@ -18,6 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/backupkit"
 )
 
 type fakeRelay struct {
@@ -61,10 +62,10 @@ func (r *fakeRelay) PushRestoreBlob(_ context.Context, _, _, token, _ string, _ 
 	return int64(len(data)), hex.EncodeToString(h[:]), nil
 }
 
-func newSpokeMod(t *testing.T) (*Module, *fakeRepo, *memBlobStore, *fakeRelay) {
+func newSpokeMod(t *testing.T) (*Module, *backupkit.SQLiteStore, *memBlobStore, *fakeRelay) {
 	t.Helper()
 	clk := &fakeClock{now: time.Unix(1798000000, 0).UTC()}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	bs := newMemBlobStore()
 	relay := &fakeRelay{
 		online:     map[string]bool{"spoke-1": true},
@@ -116,8 +117,8 @@ func TestSpokeHubRelayZeroCredentialsAndRestore(t *testing.T) {
 		FailureAlertThreshold: 1,
 		Enabled:               true,
 	}
-	repo.targets[tg.ID] = tg
-	repo.policies[pol.ID] = pol
+	repo.MustInsertTarget(t, tg)
+	repo.MustInsertPolicy(t, pol)
 
 	run, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
 	if err != nil {
@@ -166,7 +167,7 @@ func TestSpokeHubRelayZeroCredentialsAndRestore(t *testing.T) {
 		t.Fatalf("expected 1 PullBackupBlob call, got %d", relay.pullCalls)
 	}
 
-	snaps, _ := repo.ListBackupSnapshots(pol.ID, false)
+	snaps := repo.ListSnapshots(t, pol.ID, false)
 	if len(snaps) != 1 || snaps[0].ID != grant.SnapshotID {
 		t.Fatalf("expected 1 committed snapshot, got %+v", snaps)
 	}
@@ -242,8 +243,8 @@ func TestSpokeDirectModeAndCancel(t *testing.T) {
 		FailureAlertThreshold: 1,
 		Enabled:               true,
 	}
-	repo.targets[tg.ID] = tg
-	repo.policies[pol.ID] = pol
+	repo.MustInsertTarget(t, tg)
+	repo.MustInsertPolicy(t, pol)
 
 	// 1. Direct run succeeds.
 	run, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
@@ -271,7 +272,7 @@ func TestSpokeDirectModeAndCancel(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("HandleBackupReport(succeeded): %v", err)
 	}
-	snaps, _ := repo.ListBackupSnapshots(pol.ID, false)
+	snaps := repo.ListSnapshots(t, pol.ID, false)
 	if len(snaps) != 1 || snaps[0].CiphertextBytes != 1024 {
 		t.Fatalf("expected 1 direct snapshot, got %+v", snaps)
 	}
@@ -282,11 +283,11 @@ func TestSpokeDirectModeAndCancel(t *testing.T) {
 		t.Fatalf("startSpokePolicyRunAsync(2): %v", err)
 	}
 	mod.cancelSpokeWorkEntry(run2.ID)
-	got2, ok, _ := repo.GetBackupRun(run2.ID)
+	got2 := repo.MustGetRun(t, run2.ID); ok := true
 	if !ok || got2.State != dbackup.RunCancelled {
 		t.Fatalf("expected run2 cancelled, got ok=%v state=%q", ok, got2.State)
 	}
-	if _, leased := repo.leases[pol.ID]; leased {
+	if repo.HasLease(t, pol.ID) {
 		t.Fatalf("expected lease to be released after cancel")
 	}
 
@@ -370,15 +371,13 @@ func TestRunServiceRestoreRoutesToSpoke(t *testing.T) {
 		ScheduleExpr: "@daily", Timezone: "UTC", MisfirePolicy: dbackup.MisfireSkip,
 		RetentionJSON: `{"keep_last":1,"min_keep":1}`, Enabled: true,
 	}
-	repo.targets[tg.ID] = tg
-	repo.policies[pol.ID] = pol
-	repo.mu.Lock()
-	repo.snapshots["snap-remote"] = dbackup.Snapshot{
+	repo.MustInsertTarget(t, tg)
+	repo.MustInsertPolicy(t, pol)
+	repo.MustInsertSnapshot(t, dbackup.Snapshot{
 		ID: "snap-remote", PolicyID: pol.ID, TargetID: tg.ID, RunID: "run-x",
 		ObjectKey: "p/inst/pol/snap.acbk", ManifestKey: "p/inst/pol/snap.manifest.json",
 		CiphertextSHA256: "abc", CiphertextBytes: 3, CreatedAt: 1,
-	}
-	repo.mu.Unlock()
+	})
 	bs.objs["p/inst/pol/snap.acbk"] = []byte("cipher")
 
 	done := make(chan struct{})
@@ -447,8 +446,8 @@ func TestSpokeLeaseHardTimeoutReleasesLease(t *testing.T) {
 		ScheduleExpr: "@daily", Timezone: "UTC", MisfirePolicy: dbackup.MisfireSkip,
 		RetentionJSON: `{"keep_last":1,"min_keep":1}`, Enabled: true,
 	}
-	repo.targets[tg.ID] = tg
-	repo.policies[pol.ID] = pol
+	repo.MustInsertTarget(t, tg)
+	repo.MustInsertPolicy(t, pol)
 
 	prev := spokeWorkHardTimeout
 	spokeWorkHardTimeout = 80 * time.Millisecond
@@ -468,11 +467,11 @@ func TestSpokeLeaseHardTimeoutReleasesLease(t *testing.T) {
 	if waitErr == nil {
 		t.Fatal("expected timeout error on doneCh")
 	}
-	got, ok, _ := repo.GetBackupRun(run.ID)
+	got := repo.MustGetRun(t, run.ID); ok := true
 	if !ok || got.State != dbackup.RunFailed || got.ErrorCode != "spoke_timeout" {
 		t.Fatalf("expected spoke_timeout failure, got ok=%v %+v", ok, got)
 	}
-	if _, leased := repo.leases[pol.ID]; leased {
+	if repo.HasLease(t, pol.ID) {
 		t.Fatalf("lease must be released after hard timeout")
 	}
 }
@@ -500,8 +499,8 @@ func TestSpokeDispatchResetAllowsReclaim(t *testing.T) {
 		ScheduleExpr: "@daily", Timezone: "UTC", MisfirePolicy: dbackup.MisfireSkip,
 		RetentionJSON: `{"keep_last":1,"min_keep":1}`, Enabled: true,
 	}
-	repo.targets[tg.ID] = tg
-	repo.policies[pol.ID] = pol
+	repo.MustInsertTarget(t, tg)
+	repo.MustInsertPolicy(t, pol)
 
 	run, err := mod.startSpokePolicyRunAsync(ctx, pol, tg, dbackup.TriggerManual, nil, pol.SourceSpecJSON)
 	if err != nil {
@@ -558,15 +557,13 @@ func TestRunServiceRestoreRejectsTamperedBeforeHostWrite(t *testing.T) {
 		ScheduleExpr: "@daily", Timezone: "UTC", MisfirePolicy: dbackup.MisfireSkip,
 		RetentionJSON: `{"keep_last":1,"min_keep":1}`, Enabled: true,
 	}
-	repo.targets[tg.ID] = tg
-	repo.policies[pol.ID] = pol
-	repo.mu.Lock()
-	repo.snapshots["snap-t"] = dbackup.Snapshot{
+	repo.MustInsertTarget(t, tg)
+	repo.MustInsertPolicy(t, pol)
+	repo.MustInsertSnapshot(t, dbackup.Snapshot{
 		ID: "snap-t", PolicyID: pol.ID, TargetID: tg.ID, RunID: "run-t",
 		ObjectKey: "p/x.acbk", ManifestKey: "p/x.manifest.json",
 		CiphertextSHA256: "x", CiphertextBytes: 8, CreatedAt: 1,
-	}
-	repo.mu.Unlock()
+	})
 	bs.objs["p/x.acbk"] = []byte("tampered")
 
 	_, err := mod.RunServiceRestore(ctx, port.ServiceRestoreRequest{

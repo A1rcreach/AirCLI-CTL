@@ -10,6 +10,7 @@ import (
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/backupkit"
 )
 
 const stage3Wait = 5 * time.Second
@@ -45,7 +46,7 @@ func waitSpokesStopped(t *testing.T, m *Module) {
 // registration must cancel the run immediately, and Stop must not block in
 // waitInflight.
 func TestStage3StopBetweenBeginInflightAndRegisterCancel(t *testing.T) {
-	m := &Module{Store: newFakeRepo()}
+	m := &Module{Store: backupkit.NewSQLiteStore(t)}
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +109,7 @@ func TestStage3StopBetweenBeginInflightAndRegisterCancel(t *testing.T) {
 // P1-2: Stop() before Start() closes the registry as well; a run tracked in
 // that state is rejected by beginInflight, and the caller cancels it.
 func TestStage3StopBeforeStartRejectsTracking(t *testing.T) {
-	m := &Module{Store: newFakeRepo()}
+	m := &Module{Store: backupkit.NewSQLiteStore(t)}
 	m.Stop()
 	_, cancel := context.WithCancel(context.Background())
 	if m.trackInflightStart("pre-start", cancel) {
@@ -140,7 +141,7 @@ func TestStage3StopBeforeStartRejectsTracking(t *testing.T) {
 // normally; they are not killed by the previous lifecycle's stopped flag, and
 // the next Stop() still cancels them.
 func TestStage3RestartRegistersCancelsWithoutSpuriousCancel(t *testing.T) {
-	m := &Module{Store: newFakeRepo()}
+	m := &Module{Store: backupkit.NewSQLiteStore(t)}
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -208,11 +209,11 @@ func (g *gateReadStore) Read(ctx context.Context, fn func(port.BackupRepo) error
 // Module.Stop() cancels it and the verify goroutine (and Stop) converge.
 func TestStage3VerifyRunContextCancelledByStop(t *testing.T) {
 	clk := &fakeClock{now: time.Unix(1766700000, 0)}
-	repo := newFakeRepo()
+	repo := backupkit.NewSQLiteStore(t)
 	tg := dbackup.Target{ID: "tg-1", Name: "t1", Enabled: true}
 	pol := dbackup.Policy{ID: "p-1", Name: "pol", TargetID: "tg-1", Enabled: true}
-	_ = repo.InsertBackupTarget(tg)
-	_ = repo.InsertBackupPolicy(pol)
+	repo.MustInsertTarget(t, tg)
+	repo.MustInsertPolicy(t, pol)
 
 	gate := &gateReadStore{UnitOfWork: repo, entered: make(chan context.Context, 1)}
 	m := &Module{Store: gate, Clock: clk, IDs: ids.Random{Clock: clk}}

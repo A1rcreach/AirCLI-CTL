@@ -85,9 +85,12 @@ func TestSchedulerLoopExitNoTOCTOUAndStopInflightNoRace(t *testing.T) {
 		t.Fatal("scheduler loop died while enabledCount > 0 (TOCTOU)")
 	}
 
-	// Stress trackInflightStart concurrently with Stop().
+	// Stress trackInflightStart concurrently with Stop() using deterministic barriers.
+	const workers = 16
+	started := make(chan struct{}, workers)
+	release := make(chan struct{})
 	var wg sync.WaitGroup
-	for i := 0; i < 16; i++ {
+	for i := 0; i < workers; i++ {
 		wg.Add(1)
 		go func(n int) {
 			defer wg.Done()
@@ -95,12 +98,21 @@ func TestSchedulerLoopExitNoTOCTOUAndStopInflightNoRace(t *testing.T) {
 			defer cancel()
 			id := "r-" + string(rune('a'+n))
 			if mod.trackInflightStart(id, cancel) {
-				time.Sleep(time.Millisecond)
+				started <- struct{}{}
+				<-release
 				mod.trackInflightEnd(id)
 			}
 		}(i)
 	}
-	mod.Stop()
+	// Wait for at least one worker to enter inflight before stopping, then release all.
+	<-started
+	doneStop := make(chan struct{})
+	go func() {
+		mod.Stop()
+		close(doneStop)
+	}()
+	close(release)
+	<-doneStop
 	wg.Wait()
 
 	// After Stop(), trackInflightStart must reject new runs.

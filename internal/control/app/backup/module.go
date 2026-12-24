@@ -330,11 +330,13 @@ func (m *Module) targetCreate(c module.TypedCall[api.BackupTargetCreateParams]) 
 		tg.TargetKeySealed = sealedTK
 	}
 
+	module.Crashpoint("ctl.backup:before-commit")
 	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
 		return r.InsertBackupTarget(tg)
 	}); err != nil {
 		return nil, err
 	}
+	module.Crashpoint("ctl.backup:after")
 	if tg.NetworkScope == dbackup.NetworkPrivateAllowed {
 		m.recordAudit(ctx, c.Caller.User, "api", "backup.target.private_allowed", tg.ID, "ok", "",
 			formatAuditDetail("target=%s kind=%s network_scope=private_allowed", tg.Name, tg.Kind))
@@ -470,11 +472,13 @@ func (m *Module) targetUpdate(c module.TypedCall[api.BackupTargetUpdateParams]) 
 func (m *Module) targetDelete(c module.TypedCall[api.BackupIDParams]) (any, error) {
 	ctx := c.Ctx
 	p := c.Params
+	module.Crashpoint("ctl.backup:before-commit")
 	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
 		return r.DeleteBackupTarget(p.ID)
 	}); err != nil {
 		return nil, err
 	}
+	module.Crashpoint("ctl.backup:after")
 	m.resolveTargetAlerts(ctx, p.ID, false)
 	m.reconcileActivation(ctx)
 	return api.OpResult{}, nil
@@ -849,10 +853,12 @@ func (m *Module) policyCreate(c module.TypedCall[api.BackupPolicyCreateParams]) 
 				pol.NextVerifyAt = &nv
 			}
 		}
+		module.Crashpoint("ctl.backup:before-commit")
 		return r.InsertBackupPolicy(pol)
 	}); err != nil {
 		return nil, err
 	}
+	module.Crashpoint("ctl.backup:after")
 	m.reconcileActivation(ctx)
 	return policyToAPI(pol), nil
 }
@@ -1052,11 +1058,13 @@ func (m *Module) policyDelete(c module.TypedCall[api.BackupIDParams]) (any, erro
 		}
 		return nil
 	})
+	module.Crashpoint("ctl.backup:before-commit")
 	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
 		return r.DeleteBackupPolicy(p.ID)
 	}); err != nil {
 		return nil, err
 	}
+	module.Crashpoint("ctl.backup:after")
 	m.resolvePolicyAlerts(ctx, p.ID, targetID)
 	m.reconcileActivation(ctx)
 	return api.OpResult{}, nil
@@ -1162,6 +1170,7 @@ func (m *Module) runCancel(c module.TypedCall[api.BackupIDParams]) (any, error) 
 	ctx := c.Ctx
 	p := c.Params
 	var updated bool
+	module.Crashpoint("ctl.backup:before-commit")
 	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
 		var err error
 		updated, err = r.RequestBackupRunCancel(p.ID)
@@ -1169,6 +1178,7 @@ func (m *Module) runCancel(c module.TypedCall[api.BackupIDParams]) (any, error) 
 	}); err != nil {
 		return nil, err
 	}
+	module.Crashpoint("ctl.backup:after")
 	if !updated {
 		return nil, fault.New(fault.Conflict, "backup run %q is not active", p.ID)
 	}

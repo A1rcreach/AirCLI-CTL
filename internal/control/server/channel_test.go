@@ -263,6 +263,7 @@ func TestSessionChannelSignedOut(t *testing.T) {
 	dial2 := channelServer(t, s2)
 	c, _, _ = dial2(nil)
 	_ = c.Send(execRequest())
+	// Real-clock wait (> 2× KeepAlive=20ms) proving an idle session stays open while the bearer stays valid.
 	time.Sleep(50 * time.Millisecond)
 	valid.Store(false)
 	if code, reason, err := c.Closed(); err != nil || code != websocket.ClosePolicy || reason != ReasonSessionSignedOut {

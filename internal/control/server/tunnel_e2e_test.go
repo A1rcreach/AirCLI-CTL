@@ -20,6 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/nodekit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 )
 
 type memArchives struct {
@@ -119,19 +120,13 @@ func TestMuxTunnelOpRPCRoutingBlobAndRevokeKick(t *testing.T) {
 		t.Fatal("freshly issued 30-day cert should not need renewal")
 	}
 
-	// Wait briefly for Hub's TunnelRegistry to register the session.
+	// Wait for Hub's TunnelRegistry to register the session.
 	router := hub.Router()
 	var resp api.Response
-	for range 50 {
+	wait.Eventually(t, "tunnel session registered", func() bool {
 		resp = router.ForwardOp(ctx, jr.NodeID, api.Request{ID: "rpc1", Op: api.OpServiceList}, nil)
-		if resp.OK {
-			break
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	if !resp.OK {
-		t.Fatalf("ForwardOp failed: %+v", resp.Error)
-	}
+		return resp.OK
+	})
 
 	// Test end-to-end StreamBlob transfer (stage_restore + SHA-256 verification).
 	payload := bytes.Repeat([]byte("airctl-blob-stream-"), 1024)

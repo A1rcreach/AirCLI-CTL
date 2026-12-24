@@ -18,6 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/backupkit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 )
 
 func TestRunLocalServiceBackupRedactsErrorDetail(t *testing.T) {
@@ -329,17 +330,17 @@ func TestRunServiceRestoreCancelIsolatedPerRestore(t *testing.T) {
 		return out
 	}
 	waitNew := func(known map[string]bool) string {
-		deadline := time.Now().Add(3 * time.Second)
-		for time.Now().Before(deadline) {
+		var found string
+		wait.Eventually(t, "restore work queued", func() bool {
 			for id := range restoreIDs() {
 				if !known[id] {
-					return id
+					found = id
+					return true
 				}
 			}
-			time.Sleep(5 * time.Millisecond)
-		}
-		t.Fatal("timed out waiting for restore work")
-		return ""
+			return false
+		})
+		return found
 	}
 
 	ctxA, cancelA := context.WithCancel(context.Background())
@@ -650,28 +651,26 @@ func TestRunServiceRestoreRoutesToSpoke(t *testing.T) {
 	go func() {
 		defer close(done)
 		// Simulate Spoke: wait for pending work, grant, report success.
-		deadline := time.Now().Add(3 * time.Second)
-		for time.Now().Before(deadline) {
+		var jobID string
+		wait.Eventually(t, "spoke restore work pending", func() bool {
 			items, _ := mod.PendingBackupWork(ctx, spokeID)
 			for _, it := range items {
-				if it.Kind != string(dnode.WorkBackupRestore) {
-					continue
+				if it.Kind == string(dnode.WorkBackupRestore) {
+					jobID = it.JobID
+					return true
 				}
-				_, err := mod.HandleBackupGrant(ctx, spokeID, it.JobID, string(dnode.WorkBackupRestore))
-				if err != nil {
-					t.Errorf("grant: %v", err)
-					return
-				}
-				if err := mod.HandleBackupReport(ctx, spokeID, port.BackupNodeReport{
-					RunID: it.JobID, Kind: string(dnode.WorkBackupRestore), Phase: "succeeded",
-				}); err != nil {
-					t.Errorf("report: %v", err)
-				}
-				return
 			}
-			time.Sleep(10 * time.Millisecond)
+			return false
+		})
+		if _, err := mod.HandleBackupGrant(ctx, spokeID, jobID, string(dnode.WorkBackupRestore)); err != nil {
+			t.Errorf("grant: %v", err)
+			return
 		}
-		t.Errorf("timed out waiting for spoke restore work")
+		if err := mod.HandleBackupReport(ctx, spokeID, port.BackupNodeReport{
+			RunID: jobID, Kind: string(dnode.WorkBackupRestore), Phase: "succeeded",
+		}); err != nil {
+			t.Errorf("report: %v", err)
+		}
 	}()
 
 	res, err := mod.RunServiceRestore(ctx, port.ServiceRestoreRequest{

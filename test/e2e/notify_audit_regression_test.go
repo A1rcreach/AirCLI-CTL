@@ -323,7 +323,10 @@ func TestAudit_FingerprintlessEventsExcludedFromActiveCapAndPruned(t *testing.T)
 		Severity: dn.Error, State: dn.StateFiring, Fingerprint: "fp-real",
 		Subject: "sda", Title: rawText("disk"), Audience: dn.Audience{Kind: dn.Admins},
 	})
-	statusRes, _ := callNotify(t, h.hubMod, api.OpNotifyPipelineStatus, &api.Empty{})
+	statusRes, err := callNotify(t, h.hubMod, api.OpNotifyPipelineStatus, &api.Empty{})
+	if err != nil {
+		t.Fatalf("notify.pipeline.status: %v", err)
+	}
 	if got := statusRes.(api.NotifyPipelineStatusResult).ActiveSignals; got != 1 {
 		t.Fatalf("PipelineStatus ActiveSignals = %d, want 1", got)
 	}
@@ -519,7 +522,10 @@ func TestAudit_EscalationReArmsAndTransientAbsorptionWorksAfterResolve(t *testin
 		t.Fatal(err)
 	}
 	escID := chEsc.(api.NotifyChannelInfo).ID
-	listRes, _ := callNotify(t, h.hubMod, api.OpNotifyChannelList, &api.Empty{})
+	listRes, err := callNotify(t, h.hubMod, api.OpNotifyChannelList, &api.Empty{})
+	if err != nil {
+		t.Fatalf("notify.channel.list: %v", err)
+	}
 	var primaryID string
 	for _, c := range listRes.(api.NotifyChannelListResult).Channels {
 		if c.ID != escID {
@@ -631,7 +637,10 @@ func TestAudit_CustomGroupByCancelsBySignalIDAndPreservesSiblingEscalation(t *te
 	h := newForwardHarness(t, "node-gb")
 	ctx := context.Background()
 
-	listRes, _ := callNotify(t, h.hubMod, api.OpNotifyChannelList, &api.Empty{})
+	listRes, err := callNotify(t, h.hubMod, api.OpNotifyChannelList, &api.Empty{})
+	if err != nil {
+		t.Fatalf("notify.channel.list: %v", err)
+	}
 	chID := listRes.(api.NotifyChannelListResult).Channels[0].ID
 	if _, err := callNotify(t, h.hubMod, api.OpNotifyRouteCreate, &api.NotifyRouteCreateParams{
 		Name: "group-by-topic", Priority: 1,

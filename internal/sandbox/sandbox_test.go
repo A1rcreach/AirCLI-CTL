@@ -56,7 +56,7 @@ func confined(t *testing.T, p Policy, argv ...string) (string, int) {
 
 func TestEnterConfinesTheProgram(t *testing.T) {
 	if ABI() < 1 {
-		t.Skip("no Landlock on this kernel: Enter refuses (TestEnterFailsClosed)")
+		t.Skip("no Landlock on this kernel: Enter refuses (see TestHandledFollowsTheABI)")
 	}
 	dir := t.TempDir()
 	in, out := filepath.Join(dir, "in"), filepath.Join(dir, "out")

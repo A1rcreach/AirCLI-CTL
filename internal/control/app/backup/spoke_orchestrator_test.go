@@ -396,9 +396,11 @@ func TestRunServiceRestoreRoutesToSpoke(t *testing.T) {
 					t.Errorf("grant: %v", err)
 					return
 				}
-				_ = mod.HandleBackupReport(ctx, spokeID, port.BackupNodeReport{
+				if err := mod.HandleBackupReport(ctx, spokeID, port.BackupNodeReport{
 					RunID: it.JobID, Kind: string(dn.WorkBackupRestore), Phase: "succeeded",
-				})
+				}); err != nil {
+					t.Errorf("report: %v", err)
+				}
 				return
 			}
 			time.Sleep(10 * time.Millisecond)

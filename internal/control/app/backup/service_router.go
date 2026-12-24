@@ -144,7 +144,7 @@ func (d localServiceBackupDriver) Execute(ctx context.Context, in resolvedServic
 	putOpts := m.buildPutOptions(tg)
 
 	var encRes port.HubEncodeResult
-	encErr, putErr := pipeTransfer(
+	outcome := pipeTransfer(
 		ctx,
 		func(_ context.Context, pw *io.PipeWriter) error {
 			var eerr error
@@ -164,11 +164,11 @@ func (d localServiceBackupDriver) Execute(ctx context.Context, in resolvedServic
 			return err
 		},
 	)
-	if encErr != nil {
-		return failLocal("encode_failed", encErr)
-	}
-	if putErr != nil {
-		return failLocal("upload_failed", putErr)
+	switch outcome.Side {
+	case pipeProducerFailed:
+		return failLocal("encode_failed", outcome.Err)
+	case pipeConsumerFailed:
+		return failLocal("upload_failed", outcome.Err)
 	}
 
 	prevSHA := pol.ChainHeadSHA256

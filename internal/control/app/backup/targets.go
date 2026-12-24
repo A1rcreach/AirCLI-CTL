@@ -103,6 +103,14 @@ func (s targetService) create(c module.TypedCall[api.BackupTargetCreateParams]) 
 		}
 		tg.SecretSealed = sealed
 	}
+	// Persist the canonical encoding, not the client's raw subset (I-14).
+	var err error
+	if tg.ConfigJSON, err = dbackup.CanonicalTargetConfig(tg.Kind, tg.ConfigJSON); err != nil {
+		return nil, err
+	}
+	if tg.RetentionLockJSON, err = dbackup.CanonicalRetentionLock(tg.RetentionLockJSON, tg.Kind); err != nil {
+		return nil, err
+	}
 
 	if p.GenerateTargetKey {
 		tk := s.ids.Secret(32)
@@ -188,19 +196,29 @@ func (s targetService) update(c module.TypedCall[api.BackupTargetUpdateParams]) 
 		if !ok {
 			return fault.New(fault.NotFound, "backup target %q not found", p.ID)
 		}
-		needReprobe := cur.ConfigJSON != string(p.Config) ||
+		// Compare canonical encodings so that a semantically identical but
+		// differently spelled config (e.g. omitted prefix) does not reprobe.
+		newConfig, err := dbackup.CanonicalTargetConfig(cur.Kind, string(p.Config))
+		if err != nil {
+			return err
+		}
+		newLock, err := dbackup.CanonicalRetentionLock(string(p.RetentionLock), cur.Kind)
+		if err != nil {
+			return err
+		}
+		needReprobe := cur.ConfigJSON != newConfig ||
 			cur.NetworkScope != dbackup.NetworkScope(p.NetworkScope) ||
 			cur.TransferMode != dbackup.TransferMode(p.TransferMode) ||
 			cur.ConditionalCreate != dbackup.ConditionalCreate(p.ConditionalCreate) ||
-			cur.RetentionLockJSON != string(p.RetentionLock) ||
+			cur.RetentionLockJSON != newLock ||
 			p.SecretAction == string(dbackup.SecretReplace)
 
 		cur.Name = strings.TrimSpace(p.Name)
-		cur.ConfigJSON = string(p.Config)
+		cur.ConfigJSON = newConfig
 		cur.TransferMode = dbackup.TransferMode(p.TransferMode)
 		cur.NetworkScope = dbackup.NetworkScope(p.NetworkScope)
 		cur.ConditionalCreate = dbackup.ConditionalCreate(p.ConditionalCreate)
-		cur.RetentionLockJSON = string(p.RetentionLock)
+		cur.RetentionLockJSON = newLock
 		cur.Enabled = p.Enabled
 		cur.UpdatedAt = s.clock.Now().Unix()
 		if p.SecretAction == string(dbackup.SecretReplace) {

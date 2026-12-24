@@ -12,6 +12,11 @@ import (
 
 func (m *Module) handleSpokeRestoreReport(entry *workEntry[restoreWork], rep port.BackupNodeReport) error {
 	m.spokes.deleteWork(entry.id)
+	// Every report for a restore is terminal: release the hard-timeout monitor
+	// goroutine, which only exits on entry.ctx.Done(). cancelWork takes no lock
+	// and context cancellation is idempotent, so racing the timeout path or the
+	// caller's ctx.Done path is harmless.
+	defer entry.cancelWork()
 
 	if rep.Phase == "succeeded" {
 		entry.finish(nil)

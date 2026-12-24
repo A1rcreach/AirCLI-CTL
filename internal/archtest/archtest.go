@@ -243,6 +243,14 @@ func gatewayNeutral(rel string) bool {
 	return false
 }
 
+// serverAppImports is the closed set of control/app packages the transport
+// package internal/control/server is allowed to import from production files.
+var serverAppImports = map[string]bool{
+	"internal/control/app/module": true,
+	"internal/control/app/node":   true,
+	"internal/control/app/sso":    true,
+}
+
 func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 	var out []Violation
 	add := func(rule, msg string) { out = append(out, Violation{rel, rule, msg}) }
@@ -295,8 +303,14 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 		if target == pkg {
 			continue
 		}
-		if rel == "internal/control/server/metrics.go" && strings.HasPrefix(target, "internal/control/app/") {
-			add("metrics-dip", "internal/control/server/metrics.go must not import "+target+"; depend on internal/control/port.MetricsCollector instead")
+		// metrics-dip is package-wide (not tied to the file name metrics.go): the
+		// transport package may only reach the dispatch runtime (app/module), the
+		// node session protocol (app/node) and the SSO flow (app/sso). Business
+		// modules such as app/backup and app/notify are observed only through
+		// internal/control/port interfaces (e.g. port.MetricsCollector), so a
+		// renamed or newly added server file cannot reintroduce the dependency.
+		if pkg == "internal/control/server" && !isTest && strings.HasPrefix(target, "internal/control/app/") && !serverAppImports[target] {
+			add("metrics-dip", "internal/control/server must not import "+target+"; it may import only app/module, app/node and app/sso, and must depend on internal/control/port interfaces (e.g. port.MetricsCollector) for business modules")
 		}
 		if under(target, []string{"internal/testkit/world"}) {
 			if under(pkg, []string{"internal/testkit"}) && pkg != "internal/testkit/world" {

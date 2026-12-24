@@ -73,6 +73,14 @@ func (s policyService) create(c module.TypedCall[api.BackupPolicyCreateParams]) 
 	if err := dbackup.ValidatePolicy(pol); err != nil {
 		return nil, err
 	}
+	// Persist canonical encodings so omitted optional fields are stored explicitly (I-14).
+	var err error
+	if pol.RetentionJSON, err = dbackup.CanonicalRetentionPolicy(pol.RetentionJSON); err != nil {
+		return nil, err
+	}
+	if pol.SourceSpecJSON, err = dbackup.CanonicalSourceSpec(pol.SourceKind, pol.SourceSpecJSON); err != nil {
+		return nil, err
+	}
 
 	if err := s.store.Write(ctx, func(r port.BackupRepo) error {
 		tg, ok, err := r.GetBackupTarget(pol.TargetID)
@@ -161,6 +169,13 @@ func (s policyService) update(c module.TypedCall[api.BackupPolicyUpdateParams]) 
 		cur.Enabled = *p.Enabled
 		cur.UpdatedAt = nowUnix
 		if err := dbackup.ValidatePolicy(cur); err != nil {
+			return err
+		}
+		// Persist canonical encodings so omitted optional fields are stored explicitly (I-14).
+		if cur.RetentionJSON, err = dbackup.CanonicalRetentionPolicy(cur.RetentionJSON); err != nil {
+			return err
+		}
+		if cur.SourceSpecJSON, err = dbackup.CanonicalSourceSpec(cur.SourceKind, cur.SourceSpecJSON); err != nil {
 			return err
 		}
 		tg, ok, err := r.GetBackupTarget(cur.TargetID)

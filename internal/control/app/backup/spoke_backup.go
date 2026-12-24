@@ -40,14 +40,37 @@ func withRunScope(callerCtx, entryCtx context.Context, fn func(context.Context) 
 	return fn(runCtx)
 }
 
+// pipeSide identifies which end of a pipeTransfer failed first.
+type pipeSide int
+
+const (
+	pipeOK pipeSide = iota
+	pipeProducerFailed
+	pipeConsumerFailed
+)
+
+// pipeOutcome is the resolved result of a pipeTransfer. The causal failure is
+// already attributed, so callers switch on Side instead of re-deriving which
+// of the two raw errors is the root cause.
+type pipeOutcome struct {
+	Side pipeSide
+	Err  error
+}
+
 // pipeTransfer brackets a streaming io.Pipe between a producer goroutine and
 // a consumer on the current goroutine, ensuring bidirectional close and
-// deterministic error collection.
+// deterministic error attribution.
+//
+// Attribution rule: when the consumer fails first it closes the read end, so
+// the producer observes io.ErrClosedPipe. That echo is not a producer failure;
+// the consumer error is the root cause and is reported as pipeConsumerFailed.
+// Otherwise any producer error is the root cause (the consumer then observes
+// it through the pipe), and a consumer-only error is reported as such.
 func pipeTransfer(
 	ctx context.Context,
 	produce func(context.Context, *io.PipeWriter) error,
 	consume func(context.Context, *io.PipeReader) error,
-) (prodErr, consErr error) {
+) pipeOutcome {
 	pr, pw := io.Pipe()
 	prodErrCh := make(chan error, 1)
 	go func() {
@@ -55,10 +78,18 @@ func pipeTransfer(
 		_ = pw.CloseWithError(err)
 		prodErrCh <- err
 	}()
-	consErr = consume(ctx, pr)
+	consErr := consume(ctx, pr)
 	_ = pr.Close()
-	prodErr = <-prodErrCh
-	return prodErr, consErr
+	prodErr := <-prodErrCh
+
+	switch {
+	case consErr != nil && (prodErr == nil || errors.Is(prodErr, io.ErrClosedPipe)):
+		return pipeOutcome{Side: pipeConsumerFailed, Err: consErr}
+	case prodErr != nil:
+		return pipeOutcome{Side: pipeProducerFailed, Err: prodErr}
+	default:
+		return pipeOutcome{Side: pipeOK}
+	}
 }
 
 // TransferStrategy encapsulates transfer-mode-specific completion semantics
@@ -525,7 +556,7 @@ func (m *Module) completeHubRelayBackup(ctx context.Context, entry *workEntry[ba
 			pulledSHA   string
 			meta        port.ObjectMeta
 		)
-		pullErr, putErr := pipeTransfer(
+		outcome := pipeTransfer(
 			runCtx,
 			func(pctx context.Context, pw *io.PipeWriter) error {
 				n, sha, perr := m.Relay.PullBackupBlob(pctx, entry.nodeID, entry.id, rep.RelayToken, rep.CiphertextSHA256, pw)
@@ -539,11 +570,11 @@ func (m *Module) completeHubRelayBackup(ctx context.Context, entry *workEntry[ba
 				return err
 			},
 		)
-		if pullErr != nil {
-			return failWith(phaseFor(pullErr), "relay_pull_failed", pullErr)
-		}
-		if putErr != nil {
-			return failWith(phaseFor(putErr), "upload_failed", putErr)
+		switch outcome.Side {
+		case pipeProducerFailed:
+			return failWith(phaseFor(outcome.Err), "relay_pull_failed", outcome.Err)
+		case pipeConsumerFailed:
+			return failWith(phaseFor(outcome.Err), "upload_failed", outcome.Err)
 		}
 
 		cipherBytes := meta.Size

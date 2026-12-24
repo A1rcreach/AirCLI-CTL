@@ -298,6 +298,20 @@ func TestSharedCrossRepoVectors(t *testing.T) {
 			wantUTC:  "2026-11-02T06:30:00Z", // 2026-11-02 01:30 EST (next day)
 		},
 		{
+			name:     "dst_ny_fall_back_after_first_in_window",
+			expr:     "30 1 * * *",
+			tz:       "America/New_York",
+			afterUTC: "2026-11-01T05:31:00Z", // 2026-11-01 01:31 EDT (first 01:30 already fired)
+			wantUTC:  "2026-11-02T06:30:00Z", // 2026-11-02 01:30 EST (repeated 01:30 EST is skipped)
+		},
+		{
+			name:     "dst_ny_fall_back_second_window_minute",
+			expr:     "30 1 * * *",
+			tz:       "America/New_York",
+			afterUTC: "2026-11-01T06:15:00Z", // 2026-11-01 01:15 EST (inside the repeated hour)
+			wantUTC:  "2026-11-02T06:30:00Z", // 2026-11-02 01:30 EST (repeated 01:30 EST is skipped)
+		},
+		{
 			name:      "invalid_empty",
 			expr:      "",
 			tz:        "UTC",

@@ -16,6 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/backupkit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 func makeDirectFSTarget(id, dir string, nodeID *string) dbackup.Target {
@@ -38,7 +39,7 @@ func makeDirectFSTarget(id, dir string, nodeID *string) dbackup.Target {
 func TestTargetAccessHubLocalFilesystemDirectAllowed(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
-	clk := &fakeClock{now: now}
+	clk := hostfake.NewClock(now)
 	repo := backupkit.NewSQLiteStore(t)
 	dir := t.TempDir()
 	hubNode := "hub-node-1"
@@ -95,7 +96,7 @@ func TestTargetAccessHubLocalFilesystemDirectAllowed(t *testing.T) {
 
 	fac := &fsDirFactory{}
 	m := &Module{
-		Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: fakeSealer{},
+		Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: &hostfake.Sealer{},
 		Blobs: fac, Codec: fakeCodec{},
 		LocalNodeID: func() string { return hubNode },
 		spokes:      spokeRegistry{work: map[string]*spokeWorkEntry{}},
@@ -169,7 +170,7 @@ func TestTargetAccessHubLocalFilesystemDirectAllowed(t *testing.T) {
 func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 	ctx := context.Background()
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
-	clk := &fakeClock{now: now}
+	clk := hostfake.NewClock(now)
 	repo := backupkit.NewSQLiteStore(t)
 	// Same path happens to exist on the Hub with precious files that MUST NOT be touched!
 	dir := t.TempDir()
@@ -219,7 +220,7 @@ func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 	fac := &fsDirFactory{}
 	notifier := &recordingNotifier{}
 	m := &Module{
-		Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: fakeSealer{},
+		Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: &hostfake.Sealer{},
 		Blobs: fac, Codec: fakeCodec{}, Notifier: notifier,
 		LocalNodeID: func() string { return hubNode },
 		spokes:      spokeRegistry{work: map[string]*spokeWorkEntry{}},
@@ -289,7 +290,7 @@ func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 
 func TestTargetAccessUnboundFilesystemDirectDefaultDeny(t *testing.T) {
 	ctx := context.Background()
-	clk := &fakeClock{now: time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)}
+	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
 	dir := t.TempDir()
 	local := "local"
@@ -298,7 +299,7 @@ func TestTargetAccessUnboundFilesystemDirectDefaultDeny(t *testing.T) {
 
 	fac := &fsDirFactory{}
 	m := &Module{
-		Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: fakeSealer{},
+		Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, Sealer: &hostfake.Sealer{},
 		Blobs: fac, Codec: fakeCodec{},
 		LocalNodeID: func() string { return "hub-1" },
 	}

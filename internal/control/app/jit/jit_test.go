@@ -13,12 +13,8 @@ import (
 	djit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/jit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
-
-type fakeClock struct{ t time.Time }
-
-func (c *fakeClock) Now() time.Time          { return c.t }
-func (c *fakeClock) Advance(d time.Duration) { c.t = c.t.Add(d) }
 
 type memJITRepo struct {
 	mu     sync.Mutex
@@ -80,7 +76,7 @@ func (e *fakeEscalator) RevokeSudo(context.Context, string, string) error {
 }
 
 func TestJITGrantAndExpirySweep(t *testing.T) {
-	clk := &fakeClock{t: time.Unix(1700000000, 0)}
+	clk := hostfake.NewClock(time.Unix(1700000000, 0))
 	esc := &fakeEscalator{}
 	repo := &memJITRepo{}
 	m := &Module{
@@ -108,7 +104,7 @@ func TestJITGrantAndExpirySweep(t *testing.T) {
 }
 
 func TestJITRevokeDisconnectListAndValidation(t *testing.T) {
-	clk := &fakeClock{t: time.Unix(1700000000, 0)}
+	clk := hostfake.NewClock(time.Unix(1700000000, 0))
 	esc := &fakeEscalator{}
 	repo := &memJITRepo{}
 	m := &Module{

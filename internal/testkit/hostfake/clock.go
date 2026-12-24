@@ -15,6 +15,9 @@ type Clock struct {
 // Start is the instant a zero Clock reports.
 var Start = time.Date(2026, 12, 11, 12, 0, 0, 0, time.UTC)
 
+// NewClock returns a Clock initialized to t.
+func NewClock(t time.Time) *Clock { return &Clock{now: t} }
+
 // Now returns the clock's time.
 func (c *Clock) Now() time.Time {
 	c.mu.Lock()

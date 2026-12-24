@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -79,7 +80,7 @@ func TestEngineInternalOpsNeverGranted(t *testing.T) {
 	res := module.WithAttrs(module.Service, "web", map[string]string{
 		"kind": module.Service, "name": "web", "home": "plain", "plain": "true",
 	})
-	clk := &fakeClock{t: time.Unix(1000, 0)}
+	clk := hostfake.NewClock(time.Unix(1000, 0))
 
 	for _, op := range internalOps {
 		for _, r := range []dpol.Rule{
@@ -145,7 +146,7 @@ func TestEngineExplicitOnlyNotMatchedByWildcard(t *testing.T) {
 		t.Fatal("expected at least one ExplicitOnly operation")
 	}
 
-	clk := &fakeClock{t: time.Unix(1000, 0)}
+	clk := hostfake.NewClock(time.Unix(1000, 0))
 	for _, op := range explicitOps {
 		// 1. All prefix wildcards + "*" must NOT grant an ExplicitOnly op.
 		wildRepo := &fakeRepo{

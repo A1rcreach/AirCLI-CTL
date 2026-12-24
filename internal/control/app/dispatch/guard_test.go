@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"net"
 	"testing"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
@@ -43,7 +45,7 @@ func TestRemoteStreamGuardFastPathNoRedundantDescribe(t *testing.T) {
 			Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpServiceLogs)}, Fields: dpol.AllFields()}},
 		}},
 	}
-	pdp := &authz.PDP{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
+	pdp := &authz.PDP{Store: repo, Clock: hostfake.NewClock(time.Unix(100, 0)), Metas: testOpMetas(nil)}
 	node := &streamTestNode{
 		local: "hub",
 		desc:  api.NodeDescribed{Kind: module.Service, Name: "web", Service: map[string]string{"name": "web"}},
@@ -92,7 +94,7 @@ func TestRemoteStreamGuardRevisionChangeContinuesAndRevokes(t *testing.T) {
 				Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpServiceLogs)}, Fields: dpol.AllFields()}},
 			}},
 		}
-		pdp := &authz.PDP{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
+		pdp := &authz.PDP{Store: repo, Clock: hostfake.NewClock(time.Unix(100, 0)), Metas: testOpMetas(nil)}
 		node := &streamTestNode{
 			local: "hub",
 			desc:  api.NodeDescribed{Kind: module.Service, Name: "web", Service: map[string]string{"name": "web"}},
@@ -139,7 +141,7 @@ func TestRemoteStreamGuardRevisionChangeContinuesAndRevokes(t *testing.T) {
 				Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpServiceLogs)}, Fields: dpol.AllFields()}},
 			}},
 		}
-		pdp := &authz.PDP{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
+		pdp := &authz.PDP{Store: repo, Clock: hostfake.NewClock(time.Unix(100, 0)), Metas: testOpMetas(nil)}
 		node := &streamTestNode{
 			local: "hub",
 			desc:  api.NodeDescribed{Kind: module.Service, Name: "web", Service: map[string]string{"name": "web"}},
@@ -182,7 +184,7 @@ func TestRemoteSessionGuardFastPathAndRevoke(t *testing.T) {
 		}},
 	}
 	sessOps := map[api.Op]module.OpDef{api.OpSessionExec: {Op: api.OpSessionExec, Meta: api.OpMeta{Mode: api.ModeAuthorized}, Effect: module.Write}}
-	pdp := &authz.PDP{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(sessOps)}
+	pdp := &authz.PDP{Store: repo, Clock: hostfake.NewClock(time.Unix(100, 0)), Metas: testOpMetas(sessOps)}
 	// Synchronize mutations with hub frame delivery so -race sees a clean happens-before.
 	nextStep := make(chan struct{})
 	spokeDone := make(chan struct{})

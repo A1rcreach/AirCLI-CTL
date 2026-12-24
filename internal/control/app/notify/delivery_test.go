@@ -1,7 +1,6 @@
 package notify
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -13,24 +12,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
-
-type fakeClock struct {
-	mu  sync.Mutex
-	now time.Time
-}
-
-func (c *fakeClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.now
-}
-
-func (c *fakeClock) Advance(d time.Duration) {
-	c.mu.Lock()
-	c.now = c.now.Add(d)
-	c.mu.Unlock()
-}
 
 type fakeIDs struct {
 	mu sync.Mutex
@@ -46,20 +29,6 @@ func (g *fakeIDs) New() string {
 
 func (g *fakeIDs) Token() string       { return g.New() }
 func (g *fakeIDs) Secret(n int) []byte { return make([]byte, n) }
-
-type fakeSealer struct{}
-
-func (fakeSealer) Seal(b port.Binding, pt []byte) ([]byte, error) {
-	return append(b.AdditionalData(), pt...), nil
-}
-
-func (fakeSealer) Open(b port.Binding, ct []byte) ([]byte, error) {
-	ad := b.AdditionalData()
-	if !bytes.HasPrefix(ct, ad) {
-		return nil, errors.New("binding mismatch")
-	}
-	return ct[len(ad):], nil
-}
 
 type memStore struct {
 	port.NotificationRepo
@@ -365,13 +334,13 @@ func (s *stubSender) Send(_ context.Context, _ dn.Channel, _ []byte, msg dn.Deli
 }
 
 func TestChannelCRUDWriteOnlySecretAndRateLimitedTest(t *testing.T) {
-	clk := &fakeClock{now: time.Unix(1766480000, 0)}
+	clk := hostfake.NewClock(time.Unix(1766480000, 0))
 	st := newMemStore()
 	snd := &stubSender{}
 	m := &Module{
 		Env:     module.Env{Clock: clk, IDs: &fakeIDs{}},
 		Store:   st,
-		Sealer:  fakeSealer{},
+		Sealer:  &hostfake.Sealer{},
 		Senders: map[dn.ChannelKind]port.ChannelSender{dn.ChannelWebhook: snd},
 	}
 
@@ -420,13 +389,13 @@ func TestChannelCRUDWriteOnlySecretAndRateLimitedTest(t *testing.T) {
 }
 
 func TestDeliveryDisabledChannelCancelsAndDeadLetterAntiLoop(t *testing.T) {
-	clk := &fakeClock{now: time.Unix(1766480000, 0)}
+	clk := hostfake.NewClock(time.Unix(1766480000, 0))
 	st := newMemStore()
 	snd := &stubSender{err: &dn.DeliveryError{StatusCode: 400, Permanent: true, Err: errors.New("bad request")}}
 	m := &Module{
 		Env:     module.Env{Clock: clk, IDs: &fakeIDs{}},
 		Store:   st,
-		Sealer:  fakeSealer{},
+		Sealer:  &hostfake.Sealer{},
 		Senders: map[dn.ChannelKind]port.ChannelSender{dn.ChannelWebhook: snd},
 	}
 
@@ -492,13 +461,13 @@ func TestDeliveryDisabledChannelCancelsAndDeadLetterAntiLoop(t *testing.T) {
 }
 
 func TestTransientFiringResolvedAbsorbedBeforeSend(t *testing.T) {
-	clk := &fakeClock{now: time.Unix(1766480000, 0)}
+	clk := hostfake.NewClock(time.Unix(1766480000, 0))
 	st := newMemStore()
 	snd := &stubSender{}
 	m := &Module{
 		Env:       module.Env{Clock: clk, IDs: &fakeIDs{}},
 		Store:     st,
-		Sealer:    fakeSealer{},
+		Sealer:    &hostfake.Sealer{},
 		Senders:   map[dn.ChannelKind]port.ChannelSender{dn.ChannelWebhook: snd},
 		GroupWait: 30 * time.Second,
 	}

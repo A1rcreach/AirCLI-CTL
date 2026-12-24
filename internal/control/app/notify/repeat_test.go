@@ -10,6 +10,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/matcher"
 )
 
@@ -170,9 +171,9 @@ func (s *repeatMemStore) ResolveEmptyGroup(groupKey string, now int64) error {
 	return nil
 }
 
-func setupRepeatHarness(t *testing.T, repeatSec int) (*Module, *repeatMemStore, *fakeClock, *stubSender) {
+func setupRepeatHarness(t *testing.T, repeatSec int) (*Module, *repeatMemStore, *hostfake.Clock, *stubSender) {
 	t.Helper()
-	clk := &fakeClock{now: time.Unix(1766500000, 0)}
+	clk := hostfake.NewClock(time.Unix(1766500000, 0))
 	st := newRepeatMemStore()
 	snd := &stubSender{}
 	_ = st.CreateChannel(dn.Channel{
@@ -190,7 +191,7 @@ func setupRepeatHarness(t *testing.T, repeatSec int) (*Module, *repeatMemStore, 
 	m := &Module{
 		Env:     module.Env{Clock: clk, IDs: &fakeIDs{}},
 		Store:   st,
-		Sealer:  fakeSealer{},
+		Sealer:  &hostfake.Sealer{},
 		Senders: map[dn.ChannelKind]port.ChannelSender{dn.ChannelWebhook: snd},
 	}
 	return m, st, clk, snd

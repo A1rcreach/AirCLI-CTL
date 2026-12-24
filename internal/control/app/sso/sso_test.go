@@ -22,26 +22,13 @@ import (
 	dsso "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/sso"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
-
-type fixedClock struct{ t time.Time }
-
-func (c fixedClock) Now() time.Time           { return c.t }
-func (c *fixedClock) Advance(d time.Duration) { c.t = c.t.Add(d) }
 
 type fakePasswords struct{}
 
 func (fakePasswords) Hash(pw string) (string, error) { return "hash:" + pw, nil }
 func (fakePasswords) Verify(hash, pw string) bool    { return hash == "hash:"+pw }
-
-type fakeSealer struct{}
-
-func (fakeSealer) Seal(_ port.Binding, p []byte) ([]byte, error) {
-	return append([]byte(nil), p...), nil
-}
-func (fakeSealer) Open(_ port.Binding, s []byte) ([]byte, error) {
-	return append([]byte(nil), s...), nil
-}
 
 type fakeKeyGen struct{}
 
@@ -218,14 +205,14 @@ func (r *memSSORepo) PruneSSOOIDC(now, graceSeconds int64) (int64, error) {
 	return n, nil
 }
 
-func newTestModule(clk *fixedClock) (*Module, *memSSORepo) {
+func newTestModule(clk *hostfake.Clock) (*Module, *memSSORepo) {
 	repo := newMemSSORepo()
 	idgen := ids.Random{Clock: clk}
 	m := &Module{
 		Env:       module.Env{Clock: clk, IDs: idgen},
 		Store:     repo,
 		Passwords: fakePasswords{},
-		Sealer:    fakeSealer{},
+		Sealer:    &hostfake.Sealer{},
 		KeyGen:    fakeKeyGen{},
 		Issuer:    "https://ctl.example",
 	}
@@ -233,7 +220,7 @@ func newTestModule(clk *fixedClock) (*Module, *memSSORepo) {
 }
 
 func TestSSOLoginTicketKeyRotationAndOfflineVerify(t *testing.T) {
-	clk := &fixedClock{t: time.Unix(1700000000, 0)}
+	clk := hostfake.NewClock(time.Unix(1700000000, 0))
 	m, _ := newTestModule(clk)
 	ctx := context.Background()
 
@@ -298,7 +285,7 @@ func TestSSOLoginTicketKeyRotationAndOfflineVerify(t *testing.T) {
 }
 
 func TestSSOLoginLockout(t *testing.T) {
-	clk := &fixedClock{t: time.Unix(1700000000, 0)}
+	clk := hostfake.NewClock(time.Unix(1700000000, 0))
 	m, _ := newTestModule(clk)
 	ctx := context.Background()
 
@@ -320,7 +307,7 @@ func TestSSOLoginLockout(t *testing.T) {
 }
 
 func TestSSOOIDCPKCEAndUserInfo(t *testing.T) {
-	clk := &fixedClock{t: time.Unix(1700000000, 0)}
+	clk := hostfake.NewClock(time.Unix(1700000000, 0))
 	m, repo := newTestModule(clk)
 	ctx := context.Background()
 

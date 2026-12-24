@@ -13,11 +13,8 @@ import (
 	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
-
-type fakeClock struct{ t time.Time }
-
-func (c *fakeClock) Now() time.Time { return c.t }
 
 type fakeRepo struct {
 	rev      int64
@@ -84,7 +81,7 @@ func eqStr(ref, val string) dpol.Cond {
 }
 
 func TestSnapshotDecideRoleAndLocalNode(t *testing.T) {
-	clk := &fakeClock{t: time.Unix(1000, 0)}
+	clk := hostfake.NewClock(time.Unix(1000, 0))
 	repo := &fakeRepo{
 		rev: 7,
 		accounts: map[string]port.Account{
@@ -134,7 +131,7 @@ func TestSnapshotRefusalStates(t *testing.T) {
 			"off": {User: "off", Disabled: true},
 		},
 	}
-	p := &PDP{Store: repo, Clock: &fakeClock{t: time.Unix(1000, 0)}, Metas: testMetas()}
+	p := &PDP{Store: repo, Clock: hostfake.NewClock(time.Unix(1000, 0)), Metas: testMetas()}
 	for _, tc := range []struct {
 		user string
 		want string
@@ -157,7 +154,7 @@ func TestSnapshotRefusalStates(t *testing.T) {
 }
 
 func TestStillValidFastPathAndTransition(t *testing.T) {
-	clk := &fakeClock{t: time.Unix(1000, 0)}
+	clk := hostfake.NewClock(time.Unix(1000, 0))
 	repo := &fakeRepo{
 		rev:      5,
 		accounts: map[string]port.Account{"bob": {User: "bob"}},
@@ -184,7 +181,7 @@ func TestStillValidFastPathAndTransition(t *testing.T) {
 		t.Fatalf("fast path: changed=%v dec=%+v err=%v", changed, dec, err)
 	}
 
-	clk.t = time.Unix(1060, 0)
+	clk.Set(time.Unix(1060, 0))
 	_, dec, changed, err = p.StillValid(context.Background(), nextSnap, req)
 	if err == nil || !changed || dec.Allow {
 		t.Fatalf("after expiry: expected denied, got changed=%v dec=%+v err=%v", changed, dec, err)
@@ -192,7 +189,7 @@ func TestStillValidFastPathAndTransition(t *testing.T) {
 }
 
 func TestTokenScopesAttenuationAndDelegation(t *testing.T) {
-	clk := &fakeClock{t: time.Unix(1000, 0)}
+	clk := hostfake.NewClock(time.Unix(1000, 0))
 	repo := &fakeRepo{
 		rev:      1,
 		accounts: map[string]port.Account{"alice": {User: "alice"}},
@@ -258,7 +255,7 @@ func (r *countingRepo) Current(roles []string) ([]port.RoleVersion, error) {
 }
 
 func TestSingletonEngineFieldsAndSingleCurrentQuery(t *testing.T) {
-	clk := &fakeClock{t: time.Unix(1000, 0)}
+	clk := hostfake.NewClock(time.Unix(1000, 0))
 	cm := &countingMetas{m: testMetas()}
 	fieldsCalls := 0
 	repo := &countingRepo{
@@ -309,7 +306,7 @@ func TestSingletonEngineFieldsAndSingleCurrentQuery(t *testing.T) {
 }
 
 func TestTokenScopesDelegationPreventsCrossKindAndStillValidBlocksEmptyNode(t *testing.T) {
-	clk := &fakeClock{t: time.Unix(1000, 0)}
+	clk := hostfake.NewClock(time.Unix(1000, 0))
 	metas := testMetas()
 	metas["node.show"] = api.OpMeta{Mode: api.ModeAuthorized}
 	metas["system.status"] = api.OpMeta{Mode: api.ModeAuthorized}
@@ -365,7 +362,7 @@ func TestTokenScopesDelegationPreventsCrossKindAndStillValidBlocksEmptyNode(t *t
 }
 
 func TestStillValidInternalPrincipalChecksAllowlist(t *testing.T) {
-	clk := &fakeClock{t: time.Unix(1000, 0)}
+	clk := hostfake.NewClock(time.Unix(1000, 0))
 	metas := testMetas()
 	metas[string(api.OpCertRenew)] = api.OpMeta{Mode: api.ModeInternal}
 	repo := &fakeRepo{rev: 1}
@@ -384,7 +381,7 @@ func TestStillValidInternalPrincipalChecksAllowlist(t *testing.T) {
 }
 
 func TestCollectionAllowsNodeScopedToken(t *testing.T) {
-	clk := &fakeClock{t: time.Unix(1000, 0)}
+	clk := hostfake.NewClock(time.Unix(1000, 0))
 	repo := &fakeRepo{
 		rev:      1,
 		accounts: map[string]port.Account{"alice": {User: "alice"}},

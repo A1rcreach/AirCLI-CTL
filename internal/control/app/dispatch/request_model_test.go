@@ -6,8 +6,10 @@ import (
 	"net"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
@@ -91,7 +93,7 @@ func allowShow() port.AccessGrant {
 func TestClientActingRefused(t *testing.T) {
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{api.OpHostUserShow: showOp(nil, nil, nil, nil)},
-		PDP: newTestPDP(&fakeClock{now: 100}, allowShow()), Audit: &memAudit{}, Contract: "fp",
+		PDP: newTestPDP(hostfake.NewClock(time.Unix(100, 0)), allowShow()), Audit: &memAudit{}, Contract: "fp",
 	}
 	res, records := run(d, module.Caller{User: "alice", Via: "cli"}, api.Request{
 		ID: "1", Op: api.OpHostUserShow, Params: []byte(`{"name":"alice"}`),
@@ -123,7 +125,7 @@ func TestDescribeLocalFactsOnly(t *testing.T) {
 func TestDecideSharedByAsk(t *testing.T) {
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{api.OpHostUserShow: showOp(nil, nil, nil, nil)},
-		PDP: newTestPDP(&fakeClock{now: 100}, allowShow()), Audit: &memAudit{},
+		PDP: newTestPDP(hostfake.NewClock(time.Unix(100, 0)), allowShow()), Audit: &memAudit{},
 	}
 	caller := module.Caller{User: "alice", Via: "cli"}
 	params := &api.NameParams{Name: "alice"}
@@ -145,7 +147,7 @@ func TestLocalAndRemoteSameVerdict(t *testing.T) {
 	rev := int64(4)
 	local := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{api.OpHostUserShow: showOp(&rev, nil, nil, nil)},
-		PDP: newTestPDP(&fakeClock{now: 100}, allowShow()), Audit: &memAudit{},
+		PDP: newTestPDP(hostfake.NewClock(time.Unix(100, 0)), allowShow()), Audit: &memAudit{},
 	}
 	node := &recNode{local: "hub", desc: api.NodeDescribed{
 		Kind: module.HostUser, Name: "alice", Revision: 4,
@@ -182,7 +184,7 @@ func TestHubLocalStampsDescribeRevision(t *testing.T) {
 	}
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{api.OpHostUserShow: op},
-		PDP: newTestPDP(&fakeClock{now: 100}, allowShow()), Audit: &memAudit{}, Contract: "fp",
+		PDP: newTestPDP(hostfake.NewClock(time.Unix(100, 0)), allowShow()), Audit: &memAudit{}, Contract: "fp",
 	}
 	res, _ := run(d, module.Caller{User: "alice", Via: "cli"}, api.Request{ID: "1", Op: api.OpHostUserShow, Params: []byte(`{"name":"alice"}`)})
 	if !res.OK {
@@ -224,7 +226,7 @@ func TestHubAuditAndSpokeActing(t *testing.T) {
 	}}
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{api.OpHostUserShow: showOp(&rev, nil, nil, nil)},
-		PDP: newTestPDP(&fakeClock{now: 100}, allowShow()), Audit: &memAudit{}, Contract: "fp", Node: node,
+		PDP: newTestPDP(hostfake.NewClock(time.Unix(100, 0)), allowShow()), Audit: &memAudit{}, Contract: "fp", Node: node,
 	}
 	res, records := run(d, module.Caller{User: "alice", Via: "cli"}, api.Request{
 		ID: "1", Op: api.OpHostUserShow, Params: []byte(`{"name":"alice"}`), NodeID: "spoke-1",
@@ -259,7 +261,7 @@ func TestNodeOfflineWritesHubFailure(t *testing.T) {
 	node := &recNode{local: "hub", descErr: api.ErrorText(api.CodeUnavailable, api.Detail("err.detail.node.offline", "node", "spoke-1"), "node spoke-1 is offline")}
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{api.OpHostUserShow: showOp(nil, nil, nil, nil)},
-		PDP: newTestPDP(&fakeClock{now: 100}, allowShow()), Audit: &memAudit{}, Contract: "fp", Node: node,
+		PDP: newTestPDP(hostfake.NewClock(time.Unix(100, 0)), allowShow()), Audit: &memAudit{}, Contract: "fp", Node: node,
 	}
 	res, records := run(d, module.Caller{User: "alice", Via: "cli"}, api.Request{
 		ID: "1", Op: api.OpHostUserShow, Params: []byte(`{"name":"alice"}`), NodeID: "spoke-1",
@@ -284,7 +286,7 @@ func TestAccessCheckNodeIDUsesRemoteFacts(t *testing.T) {
 	}}
 	d := &Dispatcher{
 		Ops: map[api.Op]module.OpDef{api.OpHostUserShow: showOp(nil, nil, nil, nil)},
-		PDP: newTestPDP(&fakeClock{now: 100}, allowShow()), Node: node,
+		PDP: newTestPDP(hostfake.NewClock(time.Unix(100, 0)), allowShow()), Node: node,
 	}
 	ex, err := d.Explain(context.Background(), module.Caller{User: "alice", Via: "cli"}, "spoke-1", string(api.OpHostUserShow), &api.NameParams{Name: "alice"}, json.RawMessage(`{"name":"alice"}`))
 	if err != nil {
@@ -423,7 +425,7 @@ func TestRemoteUnnamedPlanSingleDescribeAndShowMap(t *testing.T) {
 			return api.Response{ID: req.ID, OK: true, Result: raw}
 		},
 	}
-	pdp := newTestPDP(&fakeClock{now: 100}, port.AccessGrant{
+	pdp := newTestPDP(hostfake.NewClock(time.Unix(100, 0)), port.AccessGrant{
 		ID: "g-pub", Account: "alice", Source: port.GrantDirect,
 		Rules: []dpol.Rule{
 			{Effect: dpol.EffectAllow, Actions: []string{string(api.OpReconcilePlan)}, Fields: dpol.AllFields()},
@@ -464,7 +466,7 @@ func TestRemoteUnnamedPlanSingleDescribeAndShowMap(t *testing.T) {
 }
 
 func TestRemoteEmptyPlanAndStatusNoDescribeError(t *testing.T) {
-	pdp := newTestPDP(&fakeClock{now: 100}, port.AccessGrant{
+	pdp := newTestPDP(hostfake.NewClock(time.Unix(100, 0)), port.AccessGrant{
 		ID: "g-all", Account: "alice", Source: port.GrantDirect,
 		Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpReconcileStatus), string(api.OpServiceShow)}, Fields: dpol.AllFields()}},
 	})
@@ -505,7 +507,7 @@ func TestRemotePlanConcurrentApplyRevokeDropsPlan(t *testing.T) {
 			Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpReconcilePlan), string(api.OpServiceShow), string(api.OpReconcileApply)}, Fields: dpol.AllFields()}},
 		}},
 	}
-	pdp := &authz.PDP{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
+	pdp := &authz.PDP{Store: repo, Clock: hostfake.NewClock(time.Unix(100, 0)), Metas: testOpMetas(nil)}
 	node := &scriptedNode{
 		local: "hub",
 		desc: api.NodeDescribed{
@@ -590,7 +592,7 @@ func TestFollowUpRejectsNamelessAndStillRevokesNamed(t *testing.T) {
 			},
 		}},
 	}
-	pdp := &authz.PDP{Store: repo, Clock: &fakeClock{now: 100}, Metas: testOpMetas(nil)}
+	pdp := &authz.PDP{Store: repo, Clock: hostfake.NewClock(time.Unix(100, 0)), Metas: testOpMetas(nil)}
 	node := &scriptedNode{
 		local: "hub",
 		desc: api.NodeDescribed{

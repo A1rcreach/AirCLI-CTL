@@ -12,24 +12,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
-
-type fakeClock struct {
-	mu sync.Mutex
-	t  time.Time
-}
-
-func (c *fakeClock) Now() time.Time {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.t
-}
-
-func (c *fakeClock) Set(t time.Time) {
-	c.mu.Lock()
-	c.t = t
-	c.mu.Unlock()
-}
 
 type memTelemetryStore struct {
 	mu          sync.Mutex
@@ -205,7 +189,7 @@ func makeFastEnv(nodeID string, ts int64, cpu float64, memUsed, memTotal, rxTot,
 
 func TestTrueMinuteAccumulatorAvgMaxAndDualTierRouting(t *testing.T) {
 	base := time.Unix(1700000400, 0) // aligned to 600s (10m)
-	clk := &fakeClock{t: base}
+	clk := hostfake.NewClock(base)
 	store := newMemStore()
 	h := NewHub(10)
 	h.Clock = clk
@@ -268,7 +252,7 @@ func TestTrueMinuteAccumulatorAvgMaxAndDualTierRouting(t *testing.T) {
 
 func TestLocalRekeyPreservesAllStateAndRetryOnWriteError(t *testing.T) {
 	base := time.Unix(1700001000, 0)
-	clk := &fakeClock{t: base}
+	clk := hostfake.NewClock(base)
 	store := newMemStore()
 	h := NewHub(10)
 	h.Clock = clk
@@ -308,7 +292,7 @@ func TestLocalRekeyPreservesAllStateAndRetryOnWriteError(t *testing.T) {
 }
 
 func TestOfflineAndThresholdAlerts(t *testing.T) {
-	clk := &fakeClock{t: time.Unix(1700002000, 0)}
+	clk := hostfake.NewClock(time.Unix(1700002000, 0))
 	h := NewHub(10)
 	h.Clock = clk
 	h.AlertPolicy.ForSec = 0
@@ -334,7 +318,7 @@ func TestOfflineAndThresholdAlerts(t *testing.T) {
 func TestRollup10mRetriesAfterStoreFailure(t *testing.T) {
 	// 1700001000 is aligned to a 10m boundary (2833335 * 600).
 	base := time.Unix(1700001000, 0)
-	clk := &fakeClock{t: base}
+	clk := hostfake.NewClock(base)
 	store := newMemStore()
 	h := NewHub(10)
 	h.Clock = clk

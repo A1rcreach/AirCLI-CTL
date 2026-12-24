@@ -14,13 +14,14 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/backupkit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/leak"
 )
 
-func newRealSQLiteBackupModule(t *testing.T) (*Module, *backupkit.SQLiteStore, *fakeClock) {
+func newRealSQLiteBackupModule(t *testing.T) (*Module, *backupkit.SQLiteStore, *hostfake.Clock) {
 	t.Helper()
 	store := backupkit.NewSQLiteStore(t)
-	clk := &fakeClock{now: time.Unix(1766700000, 0)}
+	clk := hostfake.NewClock(time.Unix(1766700000, 0))
 	m := &Module{
 		Store:   store,
 		Clock:   clk,

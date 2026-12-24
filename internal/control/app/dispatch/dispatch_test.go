@@ -15,6 +15,7 @@ import (
 	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 type memAudit struct{ records []audit.Record }
@@ -23,10 +24,6 @@ func (a *memAudit) Append(_ context.Context, r audit.Record) (int64, error) {
 	a.records = append(a.records, r)
 	return int64(len(a.records)), nil
 }
-
-type fakeClock struct{ now int64 }
-
-func (c *fakeClock) Now() time.Time { return time.Unix(c.now, 0) }
 
 type fakeAuthzRepo struct {
 	rev    int64
@@ -73,7 +70,7 @@ func (m testOpMetas) OpMetas(context.Context) (map[string]api.OpMeta, error) {
 	return out, nil
 }
 
-func newTestPDP(clk *fakeClock, grants ...port.AccessGrant) *authz.PDP {
+func newTestPDP(clk *hostfake.Clock, grants ...port.AccessGrant) *authz.PDP {
 	return &authz.PDP{
 		Store: &fakeAuthzRepo{rev: 1, grants: grants},
 		Clock: clk,
@@ -102,7 +99,7 @@ func TestSensitiveLoginProjectionDropsPassword(t *testing.T) {
 				},
 			},
 		},
-		PDP: newTestPDP(&fakeClock{now: 100}), Audit: &memAudit{}, Contract: "fp",
+		PDP: newTestPDP(hostfake.NewClock(time.Unix(100, 0))), Audit: &memAudit{}, Contract: "fp",
 	}
 	raw := []byte(`{"account":"alice","password":"hunter2","totp":"123456"}`)
 	res, records := run(d, module.Caller{Via: "web"}, api.Request{ID: "1", Op: api.OpIdentityLogin, Params: raw})
@@ -141,7 +138,7 @@ func TestSensitiveDenyKeepsProjection(t *testing.T) {
 				Handler: func(*module.Call) (any, error) { t.Fatal("handler must not run"); return nil, nil },
 			},
 		},
-		PDP: newTestPDP(&fakeClock{now: 100}), Audit: &memAudit{}, Contract: "fp",
+		PDP: newTestPDP(hostfake.NewClock(time.Unix(100, 0))), Audit: &memAudit{}, Contract: "fp",
 	}
 	res, records := run(d, module.Caller{User: "alice", Via: "cli"}, api.Request{
 		ID: "1", Op: api.OpIdentityPasswd, Params: []byte(`{"account":"bob","password":"pw"}`),
@@ -178,7 +175,7 @@ func TestContractMismatchStillProjectsSensitiveParams(t *testing.T) {
 				Handler: func(*module.Call) (any, error) { t.Fatal("must not run"); return nil, nil },
 			},
 		},
-		PDP: newTestPDP(&fakeClock{now: 100}), Audit: &memAudit{}, Contract: "expected-fp",
+		PDP: newTestPDP(hostfake.NewClock(time.Unix(100, 0))), Audit: &memAudit{}, Contract: "expected-fp",
 	}
 	res, records := run(d, module.Caller{User: "alice", Via: "web"}, api.Request{
 		ID: "1", Op: api.OpIdentityPasswd, Params: []byte(`{"account":"alice","password":"new-secret"}`),
@@ -213,7 +210,7 @@ func TestNonSensitiveHashesRawParams(t *testing.T) {
 				Handler:  func(*module.Call) (any, error) { return api.WhoamiResult{Account: "alice"}, nil },
 			},
 		},
-		PDP: newTestPDP(&fakeClock{now: 100}), Audit: &memAudit{}, Contract: "fp",
+		PDP: newTestPDP(hostfake.NewClock(time.Unix(100, 0))), Audit: &memAudit{}, Contract: "fp",
 	}
 	params := json.RawMessage(`{}`)
 	res, records := run(d, module.Caller{User: "alice", Via: "cli"}, api.Request{ID: "1", Op: api.OpIdentityWhoami, Params: params})
@@ -238,7 +235,7 @@ func TestNonSensitiveHashesRawParams(t *testing.T) {
 // grant expires mid-stream without advancing authz_revision, still() refreshes
 // grant.Decision so emitted frames are cropped to the narrower remaining Fields.
 func TestStreamRefreshesFieldsOnTempGrantExpiry(t *testing.T) {
-	clk := &fakeClock{now: 100}
+	clk := hostfake.NewClock(time.Unix(100, 0))
 	pdp := newTestPDP(clk,
 		port.AccessGrant{
 			ID: "direct-narrow", Account: "alice", Source: port.GrantDirect,
@@ -263,7 +260,7 @@ func TestStreamRefreshesFieldsOnTempGrantExpiry(t *testing.T) {
 						return nil, err
 					}
 					// Advance clock past temp-wide NotAfter=150 (same authz_revision=1!)
-					clk.now = 160
+					clk.Set(time.Unix(160, 0))
 					// Second emit at t=160: must refresh Decision to ["kind"] only
 					if err := c.Emit([]api.Event{{Kind: "b", Subject: "secret-2"}}); err != nil {
 						return nil, err
@@ -308,7 +305,7 @@ func (f fakeNodeForwarder) OpenSession(context.Context, string, api.Request) (ne
 func (f fakeNodeForwarder) DropPlan(context.Context, string, string) error { return nil }
 
 func TestNoOpenRemoteUnclaimedItemsPreserved(t *testing.T) {
-	pdp := newTestPDP(&fakeClock{now: 100},
+	pdp := newTestPDP(hostfake.NewClock(time.Unix(100, 0)),
 		port.AccessGrant{
 			ID: "g1", Account: "alice", Source: port.GrantDirect,
 			Rules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{string(api.OpServiceCandidates)}, Fields: dpol.AllFields()}},

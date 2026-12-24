@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"reflect"
 	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -12,7 +14,7 @@ import (
 )
 
 func TestAlertConcurrentMultiDimNoMaskingAndForDebounceAndRecovery(t *testing.T) {
-	clk := &fakeClock{t: time.Unix(1700010000, 0)}
+	clk := hostfake.NewClock(time.Unix(1700010000, 0))
 	h := NewHub(10)
 	h.Clock = clk
 
@@ -116,7 +118,7 @@ func TestAlertConcurrentMultiDimNoMaskingAndForDebounceAndRecovery(t *testing.T)
 }
 
 func TestOnlineStateMachineHysteresisAndRecovery(t *testing.T) {
-	clk := &fakeClock{t: time.Unix(1700020000, 0)}
+	clk := hostfake.NewClock(time.Unix(1700020000, 0))
 	h := NewHub(10)
 	h.Clock = clk
 	var topics []string
@@ -165,7 +167,7 @@ func TestOpTopExcludesCmdlineEnvironAndWorks(t *testing.T) {
 	}
 
 	h := NewHub(10)
-	h.Clock = &fakeClock{t: time.Unix(1700030000, 0)}
+	h.Clock = hostfake.NewClock(time.Unix(1700030000, 0))
 	h.SampleTop = func(_ context.Context, limit int) (api.NodeTelemetryTopResult, error) {
 		return api.NodeTelemetryTopResult{
 			ByCPU: []api.NodeTelemetryProcess{{PID: 42, Comm: "airctl", State: "S", CPUPct: 2.5, RSSBytes: 1024, ServiceName: "web"}},

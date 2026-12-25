@@ -114,3 +114,57 @@ func TestSSEKeepAliveRevocationEmitsErrorFrame(t *testing.T) {
 		t.Fatalf("expected AIR-DENIED error frame on bearer revocation, got %q", body)
 	}
 }
+
+func TestSSEPreOpenDecodeFailureReturnsNon200(t *testing.T) {
+	s := &Server{
+		AllowedHosts: []string{"example.com"},
+		NewID:        func() string { return "req-bad-decode" },
+		Bearer: func(context.Context, string, string, string) (module.Caller, error) {
+			return module.Caller{User: "bob", Via: "web"}, nil
+		},
+		Dispatch: func(_ context.Context, _ module.Caller, rid string, _ api.Request, send func(api.Response) bool) {
+			send(api.Response{RequestID: rid, OK: true, More: true, Result: json.RawMessage("not-valid-json")})
+		},
+	}
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/api/nodes/telemetry/stream", nil)
+	req.Header.Set("Authorization", "Bearer valid")
+	rec := httptest.NewRecorder()
+	s.ServeHTTP(rec, req)
+	if rec.Code == http.StatusOK {
+		t.Fatalf("expected non-200 status on pre-open decode failure, got 200 with body %q", rec.Body.String())
+	}
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500; body = %q", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), string(api.CodeInternal)) {
+		t.Fatalf("expected AIR-INTERNAL JSON error body, got %q", rec.Body.String())
+	}
+}
+
+func TestSSEPreOpenEncodeFailureReturnsNon200(t *testing.T) {
+	s := &Server{
+		AllowedHosts: []string{"example.com"},
+		NewID:        func() string { return "req-bad-encode" },
+		Bearer: func(context.Context, string, string, string) (module.Caller, error) {
+			return module.Caller{User: "bob", Via: "web"}, nil
+		},
+		Dispatch: func(_ context.Context, _ module.Caller, rid string, _ api.Request, send func(api.Response) bool) {
+			send(api.Response{RequestID: rid, OK: true, More: true, Result: json.RawMessage("{}")})
+		},
+	}
+	req := httptest.NewRequest(http.MethodGet, "http://example.com/api/test-sse", nil)
+	req.Header.Set("Authorization", "Bearer valid")
+	rec := httptest.NewRecorder()
+	serveSSE(s, rec, req, api.Request{Op: "test.sse"}, func(json.RawMessage) ([]Frame[any], bool) {
+		return []Frame[any]{{Kind: FrameKind("invalid")}}, true
+	})
+	if rec.Code == http.StatusOK {
+		t.Fatalf("expected non-200 status on pre-open encode failure, got 200 with body %q", rec.Body.String())
+	}
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want 500; body = %q", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), string(api.CodeInternal)) {
+		t.Fatalf("expected AIR-INTERNAL JSON error body, got %q", rec.Body.String())
+	}
+}

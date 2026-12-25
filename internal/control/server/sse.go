@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"sync"
@@ -115,6 +116,8 @@ func serveSSE[T any](s *Server, w http.ResponseWriter, r *http.Request, req api.
 	var mu sync.Mutex
 	open := false
 	terminalSent := false
+	var refused *api.Error
+	var rid string
 
 	openLocked := func() {
 		if open {
@@ -153,6 +156,25 @@ func serveSSE[T any](s *Server, w http.ResponseWriter, r *http.Request, req api.
 		_ = writeLocked(raw)
 	}
 
+	// failStream handles any server-side failure: before headers are flushed it
+	// records refused so serveSSE answers with a non-200 JSON error; after the
+	// stream is open it emits a terminal "event: error" SSE frame.
+	failStream := func(apiErr *api.Error, reqID string) {
+		mu.Lock()
+		started := open
+		if !started && refused == nil {
+			refused, rid = apiErr, reqID
+		}
+		mu.Unlock()
+		if started {
+			var err error = apiErr
+			if reqID != "" {
+				err = fmt.Errorf("%w (request %s)", apiErr, reqID)
+			}
+			writeErrorFrame(err, reqID)
+		}
+	}
+
 	var wg sync.WaitGroup
 	defer wg.Wait()
 	defer cancel()
@@ -171,7 +193,11 @@ func serveSSE[T any](s *Server, w http.ResponseWriter, r *http.Request, req api.
 				return
 			case <-t.C:
 				if _, err := s.Bearer(ctx, token, did.CTLService, via); err != nil {
-					writeErrorFrame(err, "")
+					var ae *api.Error
+					if !errors.As(err, &ae) {
+						ae = api.ErrorText(api.CodeDenied, api.DetailOf(api.CodeDenied), err.Error())
+					}
+					failStream(ae, "")
 					cancel()
 					return
 				}
@@ -190,28 +216,15 @@ func serveSSE[T any](s *Server, w http.ResponseWriter, r *http.Request, req api.
 		}
 	}()
 
-	var refused *api.Error
-	var rid string
 	s.Dispatch(ctx, caller, s.NewID(), req, func(resp api.Response) bool {
 		if resp.Error != nil {
-			mu.Lock()
-			started := open
-			if !started {
-				refused, rid = resp.Error, resp.RequestID
-			}
-			mu.Unlock()
-			if started {
-				var err error = resp.Error
-				if resp.RequestID != "" {
-					err = fmt.Errorf("%w (request %s)", resp.Error, resp.RequestID)
-				}
-				writeErrorFrame(err, resp.RequestID)
-			}
+			failStream(resp.Error, resp.RequestID)
 			return false
 		}
 		if resp.OK && !resp.More {
 			raw, encErr := DoneFrame[T]().Encode()
 			if encErr != nil {
+				failStream(api.ErrorText(api.CodeInternal, api.DetailOf(api.CodeInternal), "sse encode error"), resp.RequestID)
 				return false
 			}
 			mu.Lock()
@@ -225,7 +238,7 @@ func serveSSE[T any](s *Server, w http.ResponseWriter, r *http.Request, req api.
 		}
 		frames, ok := decode(resp.Result)
 		if !ok {
-			writeErrorFrame(api.ErrorText(api.CodeInternal, api.DetailOf(api.CodeInternal), "sse decode error"), resp.RequestID)
+			failStream(api.ErrorText(api.CodeInternal, api.DetailOf(api.CodeInternal), "sse decode error"), resp.RequestID)
 			return false
 		}
 		if len(frames) == 0 {
@@ -241,7 +254,7 @@ func serveSSE[T any](s *Server, w http.ResponseWriter, r *http.Request, req api.
 		for _, f := range frames {
 			enc, encErr := f.Encode()
 			if encErr != nil {
-				writeErrorFrame(api.ErrorText(api.CodeInternal, api.DetailOf(api.CodeInternal), "sse encode error"), resp.RequestID)
+				failStream(api.ErrorText(api.CodeInternal, api.DetailOf(api.CodeInternal), "sse encode error"), resp.RequestID)
 				return false
 			}
 			batch.Write(enc)

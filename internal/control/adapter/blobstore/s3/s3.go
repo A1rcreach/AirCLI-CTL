@@ -461,7 +461,11 @@ func (s *Store) List(ctx context.Context, prefix string) iter.Seq2[port.ObjectMe
 			body, rerr := bounded.ReadAll(resp.Body, 4*1024*1024)
 			_ = resp.Body.Close()
 			if rerr != nil {
-				yield(port.ObjectMeta{}, fmt.Errorf("%w: read list xml: %v", port.ErrBlobPermanent, rerr))
+				if errors.Is(rerr, bounded.ErrLimitExceeded) {
+					yield(port.ObjectMeta{}, fmt.Errorf("%w: read list xml: %w", port.ErrBlobPermanent, rerr))
+				} else {
+					yield(port.ObjectMeta{}, fmt.Errorf("read list xml: %w", rerr))
+				}
 				return
 			}
 			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -528,7 +532,10 @@ func (s *Store) ListIncompleteUploads(ctx context.Context, prefix string) ([]por
 	body, rerr := bounded.ReadAll(resp.Body, 2*1024*1024)
 	_ = resp.Body.Close()
 	if rerr != nil {
-		return nil, fmt.Errorf("%w: read uploads xml: %v", port.ErrBlobPermanent, rerr)
+		if errors.Is(rerr, bounded.ErrLimitExceeded) {
+			return nil, fmt.Errorf("%w: read uploads xml: %w", port.ErrBlobPermanent, rerr)
+		}
+		return nil, fmt.Errorf("read uploads xml: %w", rerr)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, classifyHTTPError(resp.StatusCode, body, false)

@@ -274,3 +274,110 @@ func TestProbeOmitsIfNoneMatchWhenConditionalUnsupported(t *testing.T) {
 		t.Fatal("expected probe object to be cleaned up")
 	}
 }
+
+func TestListReadErrorClassification(t *testing.T) {
+	newStore := func(url string) *Store {
+		t.Helper()
+		tg := dbackup.Target{
+			Kind:              dbackup.TargetS3,
+			ConfigJSON:        fmt.Sprintf(`{"endpoint":%q,"bucket":"testbucket","region":"us-east-1","prefix":"","addressing":"path"}`, url),
+			NetworkScope:      dbackup.NetworkPrivateAllowed,
+			ConditionalCreate: dbackup.ConditionalUnsupported,
+			RetentionLockJSON: `{"mode":"none"}`,
+		}
+		sec := []byte(`{"access_key_id":"AKIA","secret_access_key":"SECRET"}`)
+		st, err := Open(tg, sec, clock.System{}, ids.Random{Clock: clock.System{}}, Options{AllowLoopback: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+
+	t.Run("List limit exceeded is permanent", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(bytes.Repeat([]byte("a"), 4*1024*1024+16))
+		}))
+		defer srv.Close()
+		st := newStore(srv.URL)
+		var gotErr error
+		for _, err := range st.List(context.Background(), "") {
+			if err != nil {
+				gotErr = err
+				break
+			}
+		}
+		if !errors.Is(gotErr, port.ErrBlobPermanent) {
+			t.Fatalf("expected ErrBlobPermanent on >4MiB list xml, got %v", gotErr)
+		}
+	})
+
+	t.Run("List transient EOF is retryable", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				t.Fatal("hijack unsupported")
+			}
+			conn, rw, err := hj.Hijack()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = rw.WriteString("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n<ListBucketResult>")
+			_ = rw.Flush()
+			_ = conn.Close()
+		}))
+		defer srv.Close()
+		st := newStore(srv.URL)
+		var gotErr error
+		for _, err := range st.List(context.Background(), "") {
+			if err != nil {
+				gotErr = err
+				break
+			}
+		}
+		if gotErr == nil {
+			t.Fatal("expected read error on truncated TCP response")
+		}
+		if errors.Is(gotErr, port.ErrBlobPermanent) {
+			t.Fatalf("transient read error must NOT be ErrBlobPermanent, got %v", gotErr)
+		}
+	})
+
+	t.Run("ListIncompleteUploads limit exceeded is permanent", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(bytes.Repeat([]byte("a"), 2*1024*1024+16))
+		}))
+		defer srv.Close()
+		st := newStore(srv.URL)
+		_, gotErr := st.ListIncompleteUploads(context.Background(), "")
+		if !errors.Is(gotErr, port.ErrBlobPermanent) {
+			t.Fatalf("expected ErrBlobPermanent on >2MiB uploads xml, got %v", gotErr)
+		}
+	})
+
+	t.Run("ListIncompleteUploads transient EOF is retryable", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hj, ok := w.(http.Hijacker)
+			if !ok {
+				t.Fatal("hijack unsupported")
+			}
+			conn, rw, err := hj.Hijack()
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, _ = rw.WriteString("HTTP/1.1 200 OK\r\nContent-Length: 1000\r\n\r\n<ListMultipartUploadsResult>")
+			_ = rw.Flush()
+			_ = conn.Close()
+		}))
+		defer srv.Close()
+		st := newStore(srv.URL)
+		_, gotErr := st.ListIncompleteUploads(context.Background(), "")
+		if gotErr == nil {
+			t.Fatal("expected read error on truncated TCP response")
+		}
+		if errors.Is(gotErr, port.ErrBlobPermanent) {
+			t.Fatalf("transient read error must NOT be ErrBlobPermanent, got %v", gotErr)
+		}
+	})
+}

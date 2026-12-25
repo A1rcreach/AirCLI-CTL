@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 61,
-      "loc": 32576
+      "loc": 32725
     },
     {
       "level": 4,
@@ -106,7 +106,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 9636
+      "loc": 9649
     },
     {
       "level": 7,
@@ -1421,12 +1421,12 @@
       "group": "control",
       "module": "control/adapter/blobstore",
       "doc": "Package s3 implements port.BlobStore over S3-compatible object storage (AWS S3, Cloudflare R2, MinIO) using internal/primitive/sigv4 and netguard.",
-      "loc": 608,
-      "testLoc": 276,
+      "loc": 615,
+      "testLoc": 383,
       "files": [
         {
           "name": "s3.go",
-          "loc": 608
+          "loc": 615
         }
       ],
       "imports": 7,
@@ -3761,8 +3761,8 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 3607,
-      "testLoc": 2179,
+      "loc": 3620,
+      "testLoc": 2233,
       "files": [
         {
           "name": "channel.go",
@@ -3806,7 +3806,7 @@
         },
         {
           "name": "sse.go",
-          "loc": 267
+          "loc": 280
         },
         {
           "name": "sso.go",
@@ -4247,8 +4247,8 @@
       "group": "host",
       "module": "host",
       "doc": "Package kube is the Kubernetes runtime: Deployments, StatefulSets and DaemonSets of the host agent's cluster are services (adopted, never created), through the cluster's REST API with the administrator's kubeconfig (a client certificate or a static token; never client-go, never kubectl, never an exec plugin).",
-      "loc": 2530,
-      "testLoc": 543,
+      "loc": 2672,
+      "testLoc": 766,
       "files": [
         {
           "name": "api.go",
@@ -4272,7 +4272,7 @@
         },
         {
           "name": "logs.go",
-          "loc": 204
+          "loc": 346
         },
         {
           "name": "paths.go",
@@ -4291,7 +4291,7 @@
           "loc": 267
         }
       ],
-      "imports": 7,
+      "imports": 6,
       "importedBy": 2,
       "x": -80.1,
       "y": -302.6,
@@ -4693,7 +4693,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 7,
+      "importedBy": 6,
       "x": 161.8,
       "y": 246.1,
       "z": 36
@@ -9688,10 +9688,6 @@
     },
     {
       "from": "internal/host/kube",
-      "to": "internal/primitive/bounded"
-    },
-    {
-      "from": "internal/host/kube",
       "to": "internal/primitive/clock"
     },
     {
@@ -10285,9 +10281,9 @@
   ],
   "stats": {
     "packages": 201,
-    "loc": 143837,
-    "testLoc": 52731,
-    "edges": 943,
+    "loc": 143999,
+    "testLoc": 53115,
+    "edges": 942,
     "violations": 0,
     "unassigned": 0
   }

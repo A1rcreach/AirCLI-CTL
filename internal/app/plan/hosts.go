@@ -12,6 +12,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -33,12 +34,46 @@ type Hosts struct {
 
 // Undo kinds of the host machine module.
 const (
-	undoHostUserDelete   = "plan.host.user-delete"   // payload: user name
-	undoHostUserShell    = "plan.host.user-shell"    // payload: hostShell
-	undoHostGroupDelete  = "plan.host.group-delete"  // payload: group name
-	undoHostMemberRemove = "plan.host.member-remove" // payload: membership
-	undoHostMemberAdd    = "plan.host.member-add"    // payload: membership
+	undoHostUserDelete     = "plan.host.user-delete"     // payload: user name
+	undoHostUserShell      = "plan.host.user-shell"      // payload: hostShell
+	undoHostGroupDelete    = "plan.host.group-delete"    // payload: group name
+	undoHostMemberRemove   = "plan.host.member-remove"   // payload: membership
+	undoHostMemberAdd      = "plan.host.member-add"      // payload: membership
+	undoHostSudoersRestore = "plan.host.sudoers-restore" // payload: sudoersRestore
 )
+
+// sudoersRestore is the undo of a host.sudoers.put step: the drop-in state
+// captured before the step. Compensation goes through the Sudoers adapter,
+// which holds the same lock as writes, removals and conditional removals,
+// so a rollback can never interleave with the expiry sweep.
+type sudoersRestore struct {
+	Name    string `json:"name"`
+	Present bool   `json:"present"`
+	Backup  string `json:"backup,omitempty"`
+	SHA256  string `json:"sha256,omitempty"`
+	Mode    uint32 `json:"mode,omitempty"`
+	UID     int    `json:"uid,omitempty"`
+	GID     int    `json:"gid,omitempty"`
+}
+
+// backupSudoers captures dropIn through the Sudoers adapter and stores the
+// content in the operation's backup directory. The returned step restores
+// that state (or removes the drop-in when it was absent).
+func (h *Hosts) backupSudoers(op *journal.Op, dropIn string) (journal.Step, error) {
+	snap, err := h.Sudoers.CaptureSudoers(dropIn)
+	if err != nil {
+		return journal.Step{}, err
+	}
+	r := sudoersRestore{Name: dropIn, Present: snap.Present, Mode: snap.Mode, UID: snap.UID, GID: snap.GID}
+	if snap.Present {
+		b, err := op.SaveBackup(dropIn, snap.Content)
+		if err != nil {
+			return journal.Step{}, err
+		}
+		r.Backup, r.SHA256 = b, sha256hex.Sum(snap.Content)
+	}
+	return journal.NewStep(undoHostSudoersRestore, r), nil
+}
 
 type membership struct {
 	Group string `json:"group"`
@@ -368,7 +403,7 @@ func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name, slot string, 
 			return fault.User(fault.SafetyCheck, "err.detail.plan.user_login_account_sudo", map[string]string{"user": fmt.Sprint(name)}, "user %s is not a login account; no sudo", name)
 		}
 	}
-	restore, err := op.BackupFile(h.Sudoers.SudoersPath(dropIn))
+	restore, err := h.backupSudoers(op, dropIn)
 	if err != nil {
 		return err
 	}
@@ -393,6 +428,17 @@ func (h *Hosts) isMember(group, user string) bool {
 // RegisterCompensators registers the host undo kinds. Each checks the
 // live state first, so running it twice is harmless.
 func (h *Hosts) RegisterCompensators(j *journal.Journal) {
+	journal.Compensate(j, undoHostSudoersRestore, func(_ context.Context, r sudoersRestore) error {
+		snap := spi.SudoersSnapshot{Present: r.Present, Mode: r.Mode, UID: r.UID, GID: r.GID}
+		if r.Present {
+			data, err := j.ReadBackup(r.Backup, r.SHA256)
+			if err != nil {
+				return err
+			}
+			snap.Content = data
+		}
+		return h.Sudoers.RestoreSudoers(r.Name, snap)
+	})
 	journal.Compensate(j, undoHostUserDelete, func(ctx context.Context, name string) error {
 		if _, err := h.Directory.User(name); errors.Is(err, fault.NotFound) {
 			return nil

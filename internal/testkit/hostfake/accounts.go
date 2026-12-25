@@ -25,7 +25,11 @@ type Accounts struct {
 	Users_    map[string]spi.User
 	Groups_   map[string]*spi.Group
 	FS        *Files // sudoers drop-ins live here
-	nextUID   uint32
+	// BeforeSudoersUnlink, when set, runs inside RemoveSudoersIf after the
+	// drop decision and before the unlink, while sudoersMu is held. Tests
+	// use it to hold the conditional delete open.
+	BeforeSudoersUnlink func(name string)
+	nextUID             uint32
 }
 
 // NewAccounts creates root, ops (uid 1000) and a sudo group.
@@ -298,10 +302,38 @@ func (a *Accounts) RemoveSudoersIf(name string, drop func([]byte) bool) (bool, e
 	if drop == nil || !drop(b) {
 		return false, nil
 	}
+	if a.BeforeSudoersUnlink != nil {
+		a.BeforeSudoersUnlink(name)
+	}
 	if err := a.FS.Remove(a.SudoersPath(name)); err != nil {
 		return false, err
 	}
 	return true, nil
+}
+
+// CaptureSudoers reads the drop-in with its mode and owner under sudoersMu.
+func (a *Accounts) CaptureSudoers(name string) (spi.SudoersSnapshot, error) {
+	a.sudoersMu.Lock()
+	defer a.sudoersMu.Unlock()
+	b, fi, err := a.FS.ReadFile(a.SudoersPath(name), 1<<20)
+	if errors.Is(err, os.ErrNotExist) {
+		return spi.SudoersSnapshot{}, nil
+	}
+	if err != nil {
+		return spi.SudoersSnapshot{}, err
+	}
+	return spi.SudoersSnapshot{Present: true, Content: b, Mode: fi.Mode, UID: int(fi.UID), GID: int(fi.GID)}, nil
+}
+
+// RestoreSudoers puts a captured drop-in back exactly (content, mode, owner)
+// or removes it when it was absent, under sudoersMu.
+func (a *Accounts) RestoreSudoers(name string, snap spi.SudoersSnapshot) error {
+	a.sudoersMu.Lock()
+	defer a.sudoersMu.Unlock()
+	if !snap.Present {
+		return a.FS.Remove(a.SudoersPath(name))
+	}
+	return a.FS.WriteFile(a.SudoersPath(name), snap.Content, snap.Mode, snap.UID, snap.GID)
 }
 
 // ListJITSudoers lists JIT drop-in names ("jit-<user>").

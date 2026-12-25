@@ -70,6 +70,23 @@ type Sudoers interface {
 	// removes name only when it is still present and drop reports true for
 	// the content read under that serialization.
 	RemoveSudoersIf(name string, drop func(content []byte) bool) (removed bool, err error)
+	// CaptureSudoers reads a drop-in with its mode and owner while sudoers
+	// mutations are excluded, so a later restore can put back exactly the
+	// state observed.
+	CaptureSudoers(name string) (SudoersSnapshot, error)
+	// RestoreSudoers puts a captured state back (content, mode, uid, gid),
+	// or removes the drop-in when the snapshot was absent. It serializes
+	// with every other sudoers mutation, journal compensation included.
+	RestoreSudoers(name string, snap SudoersSnapshot) error
+}
+
+// SudoersSnapshot is a managed drop-in as it was at capture time.
+type SudoersSnapshot struct {
+	Present bool
+	Content []byte
+	Mode    uint32
+	UID     int
+	GID     int
 }
 
 // Accounts is everything the host account adapter implements; only the

@@ -36,8 +36,7 @@ type Escalator interface {
 type BindingAliveFunc func(ctx context.Context, b djit.Binding) (bool, error)
 
 // AccountActiveFunc reports whether the account still exists and is enabled.
-// Root is active without a directory row. A nil func skips the account check
-// and is only for unit tests; production always injects it.
+// Root is active without a directory row. A nil func fails closed.
 type AccountActiveFunc func(ctx context.Context, account string) (bool, error)
 
 // Module manages time-bounded JIT escalation grants.
@@ -55,7 +54,7 @@ type Module struct {
 	// still exists. Nil fails closed: those bindings are treated as gone.
 	BindingAlive BindingAliveFunc
 	// AccountActive reports whether the grant's account is still enabled.
-	// Nil skips the account check (unit tests of grant paths).
+	// Nil fails closed: grants are treated as belonging to an inactive account.
 	AccountActive AccountActiveFunc
 	// BootID identifies this process. Operator bindings issued by another
 	// boot are orphans even if the same account requests a new grant.
@@ -402,7 +401,7 @@ func (m *Module) bindingAlive(ctx context.Context, g djit.Grant) (bool, error) {
 
 func (m *Module) accountActive(ctx context.Context, account string) (bool, error) {
 	if m.AccountActive == nil {
-		return true, nil
+		return false, nil
 	}
 	return m.AccountActive(ctx, account)
 }

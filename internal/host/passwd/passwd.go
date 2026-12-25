@@ -27,6 +27,9 @@ import (
 // SudoersPrefix names airctl-managed drop-ins (/etc/sudoers.d/airctl-NAME).
 const SudoersPrefix = "airctl-"
 
+// maxSudoersDropIn bounds a captured drop-in.
+const maxSudoersDropIn = 1 << 20
+
 // System is the live account database.
 type System struct {
 	Etc       string // "/etc" (tests may point elsewhere for reads)
@@ -301,6 +304,36 @@ func (s *System) RemoveSudoers(name string) error {
 		return nil
 	}
 	return err
+}
+
+// CaptureSudoers reads the drop-in with its mode and owner under sudoersMu.
+func (s *System) CaptureSudoers(name string) (spi.SudoersSnapshot, error) {
+	s.sudoersMu.Lock()
+	defer s.sudoersMu.Unlock()
+	b, st, err := fsx.ReadFileAt(s.sudoersPath(name), maxSudoersDropIn)
+	if fsx.IsNotExist(err) {
+		return spi.SudoersSnapshot{}, nil
+	}
+	if err != nil {
+		return spi.SudoersSnapshot{}, err
+	}
+	return spi.SudoersSnapshot{Present: true, Content: b, Mode: st.Mode & 0o7777, UID: int(st.Uid), GID: int(st.Gid)}, nil
+}
+
+// RestoreSudoers puts a captured drop-in back exactly (content, mode, owner)
+// or removes it when it was absent, under sudoersMu. Unlike WriteSudoers it
+// does not run visudo: the content is a state that was already installed.
+func (s *System) RestoreSudoers(name string, snap spi.SudoersSnapshot) error {
+	s.sudoersMu.Lock()
+	defer s.sudoersMu.Unlock()
+	if !snap.Present {
+		err := fsx.RemoveAt(s.sudoersPath(name))
+		if fsx.IsNotExist(err) {
+			return nil
+		}
+		return err
+	}
+	return fsx.WriteFileAt(s.sudoersPath(name), snap.Content, snap.Mode, snap.UID, snap.GID)
 }
 
 // ListJITSudoers lists airctl-managed JIT drop-in names ("jit-<user>").

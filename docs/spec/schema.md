@@ -85,7 +85,7 @@ spec JSON 里的期望状态：
 
 ## 控制服务库 `ctl.db`
 
-位置 `<root>/.airctl/data/control/ctl.db`（默认 `/aircreach/.airctl/data/control/ctl.db`），属主为控制服务账号、权限 `0600`，所在目录由 `admin install` 创建并作为控制服务 unit 唯一的 `ReadWritePaths`（`0700`），仅由控制服务打开。敏感凭据与业务 SSO 的 OIDC 签名私钥使用控制服务主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master:<密文路径>` 交付）逐条 AES-256-GCM 加密后存储（如 `sso_oidc_keys.sealed`、`sso_keys.priv_sealed`、`node_hub.node_key_sealed`、`node_platform_keys.priv_sealed`），附加认证数据绑定表名、主键与算法；会话、API 令牌、授权码与客户端密钥仅存储 SHA-256 摘要。`event_cursor` 记录控制服务读取主机代理发件箱的位置（经内部通道 `events.fetch` 长轮询取件）；`event_stream` 为合并后的事件流：主机代理的机器事件按原序号复制写入（`source='agent'`，`source_seq` 唯一，复制与游标推进在同一事务内完成以防重放重复），控制服务业务事件在业务提交后追加（`source='control'`）；`system.events` 与 `airctl events --follow` 均读取该表。DDL 定义于 `internal/control/adapter/sqlite/sqlite.go`。
+位置 `<root>/.airctl/data/control/ctl.db`（默认 `/aircreach/.airctl/data/control/ctl.db`），属主为控制服务账号、权限 `0600`，所在目录由 `admin install` 创建并作为控制服务 unit 唯一的 `ReadWritePaths`（`0700`），仅由控制服务打开。敏感凭据与业务 SSO 的 OIDC 签名私钥使用控制服务主密钥（systemd-creds 封存、`LoadCredentialEncrypted=ctl-master:<密文路径>` 交付）逐条 AES-256-GCM 加密后存储（如 `sso_oidc_keys.sealed`、`sso_keys.priv_sealed`、`node_hub.node_key_sealed`、`node_platform_keys.priv_sealed`），附加认证数据绑定表名、行主键与用途（`port.Binding`，其中 `sso_oidc_keys` 用途取算法列 `alg`，其余列为固定用途字面量）；会话、API 令牌、授权码与客户端密钥仅存储 SHA-256 摘要。`event_cursor` 记录控制服务读取主机代理发件箱的位置（经内部通道 `events.fetch` 长轮询取件）；`event_stream` 为合并后的事件流：主机代理的机器事件按原序号复制写入（`source='agent'`，`source_seq` 唯一，复制与游标推进在同一事务内完成以防重放重复），控制服务业务事件在业务提交后追加（`source='control'`）；`system.events` 与 `airctl events --follow` 均读取该表。DDL 定义于 `internal/control/adapter/sqlite/sqlite.go`。
 
 <!-- schema:ctl:begin -->
 ```sql

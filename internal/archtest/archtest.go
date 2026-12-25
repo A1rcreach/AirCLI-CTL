@@ -1,5 +1,5 @@
 // Package archtest enforces the layering rules of the code base by parsing
-// Go sources (and docs/architecture for the version rule). It is used from
+// Go sources (and docs/architecture, docs/spec for the version rule). It is used from
 // tests (see archtest_test.go). The layer table lives in layers.go and is
 // shared with tools/archgraph; docs/architecture/architecture.md §2
 // explains it.
@@ -208,7 +208,12 @@ func HasVersionMarker(s string) bool {
 }
 
 // VersionDocDirs are documentation trees held to the version rule.
-var VersionDocDirs = []string{"docs/architecture"}
+var VersionDocDirs = []string{"docs/architecture", "docs/spec"}
+
+// thirdPartyDocImport matches third-party Go module import paths with a
+// semantic import version suffix (e.g. github.com/godbus/dbus/v5), which are
+// exempt in docs just as third-party imports are exempt in Go source.
+var thirdPartyDocImport = regexp.MustCompile(`[a-z0-9-]+(?:\.[a-z0-9-]+)+(?:/[A-Za-z0-9._-]+)+/v[0-9]+\b`)
 
 const secretScheme = "secret:" + "//"
 
@@ -593,7 +598,7 @@ func checkDocs(root string) ([]Violation, error) {
 			}
 			rel, _ := filepath.Rel(root, p)
 			for i, line := range strings.Split(string(b), "\n") {
-				if HasVersionMarker(line) {
+				if HasVersionMarker(thirdPartyDocImport.ReplaceAllString(line, "")) {
 					out = append(out, Violation{filepath.ToSlash(rel), "version", fmt.Sprintf("line %d: version marker in %q", i+1, strings.TrimSpace(line))})
 				}
 			}

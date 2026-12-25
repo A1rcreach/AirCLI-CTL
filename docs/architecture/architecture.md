@@ -4,10 +4,14 @@
 >
 > 配套文档：
 > - `daemon-spi.md`：主机代理的 SPI、默认实现 `host`、控制服务与主机代理之间的请求格式；
-> - `modules.md`：各模块的职责、op、验收标准；
+> - `primitives.md`：L0/L3a 基础原语清单与跨模块语义不变量；
+> - `modules.md`：各模块设计索引（按领域拆分于 `docs/architecture/modules/`）；
+> - `roadmap.md`：尚未落地的后续规划（未实现）；
 > - `schema.md`：两个库的 SQLite schema、API 操作表、CLI 命令面；
 > - `docs/spec/`：线协议、CLI、schema、systemd D-Bus 的规格与验收清单；
-> - `docs/operations/units.md`：自有 systemd unit 名与 `units` 配置。
+> - `docs/operations/units.md`：自有 systemd unit 名与 `units` 配置；
+> - `docs/operations/testing.md`：测试架构、`scripts/check.sh` 调度与耗时优化规范；
+> - `docs/README.md`：全仓文档中心导航。
 >
 > 文档约定：描述尚未实现的设计时，整节放在标题含“规划（未实现）”的小节里；其余内容均为当前代码事实。`tools/doccheck` 核对文档里的错误码、op、事件、配置键、unit 名、包路径和限定标识符，只跳过“规划（未实现）”小节里的名字和路径（错误码与 unit 名照样核对），历史变更记录文档（`docs/operations/manual-migration.md`）仅核对错误码。
 >
@@ -123,7 +127,7 @@ root（机器侧请求）── airctl ─────────────�
 |---|---|
 | `layer` | 层表；未登记的包即违规 |
 | `exec` | `os/exec` 只在 `primitive/execx`、testkit、`test/`、`tools/` |
-| `thirdparty` | godbus 只在 `primitive/dbusx`（和 testkit），modernc 只在两面的 `adapter/sqlite`（和 `test`），x/sys 只在原语、daemon、cli，cobra 只在 cli、cmd，`air-kit/go/authz` 只在 `control/app/authz`；`api` 只用标准库 |
+| `thirdparty` | 第三方库按白名单收口：godbus 只在 `primitive/dbusx`（与 testkit），modernc 只在两面 `adapter/sqlite`、`primitive/sqlmigrate`、`primitive/sqliteopen`（与 `test`），x/sys 只在原语、sandbox、daemon、cli，cobra 只在 cli、cmd，`air-kit/go/authz` 只在 `control/app/authz`，加密/SFTP/ACME/WebSocket/yamux/YAML 各自限定在对应原语或适配器；`api` 只用标准库 |
 | `pure` | L1/L2 不 import os/net/syscall/sql/第三方（无任何 `air-kit` 例外） |
 | `clock` | 生产代码只有 `primitive/clock` 调用 `time.Now`/`Since`/`Until` |
 | `unit-of-work` | L4.1 模块不得引用 `port.Tx`、`port.Store`（只拿 `port.UnitOfWork`、`journal.Scope`） |
@@ -140,7 +144,12 @@ root（机器侧请求）── airctl ─────────────�
 | `creds-open` | `Creds.Open` 只在 `app/linkca`、`app/placement`、`app/task`、`host/creds`、`testkit/hostfake` |
 | `no-caddy` | 主机代理代码（`internal/app`、`internal/host`、`internal/daemon`、`internal/spi`、`internal/port`、`internal/domain`、`cmd/airctl/daemon.go`）的标识符、导入路径、字符串和注释里不出现网关程序名（不分大小写）；`testkit/fakecaddy` 与验收 harness 不受限 |
 | `control-imports` / `daemon-imports` | 控制面与数据面互不 import（2.1a） |
-| `version` | 标识符、字符串、注释、`docs/architecture` 里不得出现版本标记 |
+| `sealed` | 全仓 `port.Binding` 须为带键字面量且 `(Table, Purpose)` 注册于 `port.SealedColumns`，拦空字段、无键位置字面量、跨文件类型别名与事后赋值 |
+| `bounded-bg-context` | 覆盖 `internal/control/app/*`、`internal/app/*`、`internal/control/server`：禁止向外部/存储 I/O 直接传入无界 `context.Background()` / `context.TODO()` |
+| `no-os-tempdir` | 覆盖 `internal/control/app/*`、`internal/app/*`、`internal/control/server`：禁止调用 `os.TempDir()` 或空目录 `os.CreateTemp` / `os.MkdirTemp` |
+| `typed-handler-params` | 禁止控制面模块手写裸 `.Params.(*api.X)` 类型断言 |
+| `world-layer` / `testkit-world` / `no-legacy-brand` | 单测不依赖 `testkit/world`，testkit 子包不反向依赖 `world`，测试夹具不残留旧品牌名 |
+| `version` | 标识符、字符串、注释、`docs/architecture` 与 `docs/spec` 里不得出现版本标记（Go 第三方模块导入路径与 Kubernetes REST 路径白名单除外） |
 
 #### 2.3.1 规划（未实现）：规则
 
@@ -277,14 +286,21 @@ app/dispatch.Handle（主机代理）
 | `app/outbox` | `events.fetch`、`events.ack` | events（发件箱） |
 | `app/audit` | `audit.exec.*` | exec_log |
 | `control/app/audit`（控制服务） | `audit.authz.*` | ctl.db audit |
+| `control/app/backup`（控制服务） | `backup.*` | ctl.db backup_* |
+| `control/app/node`（控制服务） | `node.*` | ctl.db nodes、node_* |
+| `control/app/telemetry`（控制服务） | `node.telemetry.*` | ctl.db telemetry_* |
+| `control/app/jit`（控制服务） | `jit.*` | ctl.db jit_grants |
+| `control/app/sso`（控制服务） | `sso.*` | ctl.db sso_* |
+| `control/app/machine`（控制服务） | 主机与防火墙编排（`firewall.*`、`control/domain/firewall`） | —（经主机代理 `host/nftables`） |
+| `control/app/discovery`（控制服务） | `discovery.*` | ctl.db discovery_* |
+| `app/task`（主机代理） | 后台长任务执行与终态查询 | task_outcomes |
 
-op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `system.` 下（`airctl status` → `system.status`）。`internal/cli` 的测试遍历 cobra 命令树核对两边；例外见 `internal/cli/ops_test.go` 的 `opNames`：`notify.read_all`（`notify read --all`）、协议端点，以及三个内部主体各自的操作 `cert.renew`、`reconcile.correct`、`service.redeliver`（类别 `Internal`，没有命令）。
+op 名规则：op 名就是 CLI 路径，"-" 写作 "_"，顶层命令归在 `system.` 下（`airctl status` → `system.status`）。`internal/cli` 的测试遍历 cobra 命令树核对两边；例外见 `internal/cli/ops_test.go` 的 `opNames`：`notify.read_all`（`notify read --all`）、协议端点，以及内部主体操作（`RenewPrincipal`、`ReconcilePrincipal`、`RotationPrincipal`、`DiscoveryPrincipal`，对应 `cert.renew`、`reconcile.correct`、`service.redeliver` 等，类别 `Internal`，没有 CLI 命令）。
 
 ### 3.1 规划（未实现）：模块
 
 | 模块（包） | op 前缀 | 拥有的表 |
 |---|---|---|
-| `app/backup` | `backup.*` | —（备份文件登记在目录里） |
 | `app/metrics` | `metrics.*` | — |
 | `app/plugin` | `plugin.*` | plugins |
 

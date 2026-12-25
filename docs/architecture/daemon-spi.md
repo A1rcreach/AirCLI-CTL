@@ -104,7 +104,7 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `Units` = `UnitControl` + `UnitObserver` + `TransientRunner` | 经 D-Bus 启停、重启、重新加载（`Reload`）、启用、禁用、`DaemonReload`、查状态（含 `CanReload`、`LoadError` 与资源计数）、列出、监视；`RunTransient` 跑完一个临时单元、`StartTransient` 起一个长期运行的临时单元（进程交接回滚时拉起原进程） | `host/systemd` | 由用到它的执行器记撤销步骤 |
 | `UnitFiles` | `Dir`、`DropInPath`、`Read`、`Write`、`Remove`、`Verify`、`Logs(unit, LogQuery)`：airctl 的 drop-in 与底座 unit；日志按游标、起始时间或末尾行数读（`journalctl -o json`，有行数与字节上限） | `host/systemd` | 撤销步骤 + owned |
 | `Backends` / `Backend`（+ 可选 `Stats`、`Watcher`、`Starter`、`DockerInventory`） | `For(kind)`、`All`；`Observer` 部分（`Kind`、`Observe(Ref)` 原生状态，`Observers` 是只读视图，监控只拿到它）加 `Probe`（运行时状态）、`Describe`（每个动作与读取现在能不能做、为什么不能）、`Discover`（可收养的对象）、`Logs`、`Act(Ref, Action)`；`spi.Inverse` 给出动作的撤销动作；可选：`Stats` 采样，`Watch` 变化提示（通道在订阅结束时关闭），`Start`/`Stop` 启停运行时自己的引擎，`Images`/`Networks`/`Volumes`；集合是 `spi.BackendSet` | `host/systemd`（`systemd`）、`host/docker`（`docker`，`Act` 只做 start/stop/restart，reload 与 enable/disable 不支持；容器不在时 `Observe` 按名字查，名字下现在是别的对象就在 `Observation.Replaced` 给出它的 ID）、`host/kube`（`kube`，集群 REST API；`Act` 只做 start/stop/restart，DaemonSet 没有副本数，start/stop 不支持） | `Act` 由 `service.*` 生命周期执行器先记撤销步骤再调用；`Start` 由 `runtime.start` 执行器记撤销步骤（停止）后调用；其余只读 |
-| `Extension`（`Backend` 的可选部分） | `ExtRead`、`ExtUndoOf`、`ExtAct`（返回换上的对象 `*Ref`）、`ExtUndo`、`ExtDone`、`ExtLong`（长任务，带进度回调与凭据）：运行时专有操作按名字实现，名字与类型由 `api.Extensions` 声明（modules.md §1.9），`r *Ref` 为空表示运行时作用域 | `host/docker`（pause/unpause/kill/top/logs.export/logs.clear/remove/purge/recreate/create；df、image.pull/tag/remove/prune）、`host/kube`（scale、rollout.undo；pods、related、hpa、history） | 写由 `service.ext` 执行器先记 `ExtUndoOf` 再 `ExtAct`；长任务由 `app/task` 跑，日志在 `state/tasks` |
+| `Extension`（`Backend` 的可选部分） | `ExtRead`、`ExtUndoOf`、`ExtAct`（返回换上的对象 `*Ref`）、`ExtUndo`、`ExtDone`、`ExtLong`（长任务，带进度回调与凭据）：运行时专有操作按名字实现，名字与类型由 `api.Extensions` 声明（modules.md §1.9），`r *Ref` 为空表示运行时作用域 | `host/docker`（pause/unpause/kill/top/logs.export/logs.clear/remove/purge/recreate/create；df、image.pull/tag/remove/prune）、`host/kube`（scale、rollout.undo；pods、related、hpa、history） | 写由 `service.ext` 执行器先记 `ExtUndoOf` 再 `ExtAct`；长任务由 `app/task` 跑，终态结果落盘于 `task_outcomes` 表（唯一真相源），日志在 `<root>/.airctl/data/host/tasks/` |
 | `Processes`、`Ports`、`Signaler` | `Process`、`Listeners`、`All`（带 PPID、start、存活时间、comm、cgroup）、`Paths`、`Snapshot`（argv、cwd、fd 1/2、环境变量名）、`Environ`（只在主机代理内、核对 start）；`Listening`；`Stop`（pidfd，按 PID+start，SIGTERM 后 SIGKILL） | `host/proc`（`primitive/procfs`、`primitive/pidfd`） | 只读；`Stop` 由 `process.stop` 先记撤销再调用 |
 | `Accounts` = `Directory` + `UserAdmin` + `GroupAdmin` + `Sudoers` | 查 passwd 和 group，建删主机用户和组，改 shell，增减组成员，写删 sudoers drop-in | `host/passwd` | 撤销步骤 + owned |
 | `Creds` | `Encrypt`、`Check`、`Open`、`KeyMode`：systemd-creds，明文只走 stdin 和 stdout | `host/creds` | 密文文件经 `Files` 记 |
@@ -165,7 +165,7 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 
 ---
 
-## 6. SPI 和 8 张表
+## 6. SPI 和 10 张表
 
 ### 6.1 谁写哪张表
 
@@ -178,6 +178,8 @@ SPI 实现一律不碰数据库；“记账”说明 SPI 之上的模块为这�
 | `exec_log` | `app/dispatch` 调 `app/audit`：执行前写意图，写不进就拒绝；执行后写结果；带哈希链，链头定期经 `Anchor` 写进 journald | 不碰 |
 | `events` | `app/event` 记录、`app/outbox` 交给控制服务：操作提交、unit 状态变化、owned 偏差、扫描发现的变化；控制服务带游标来取，确认后游标前移 | 不碰 |
 | `fs_items`、`fs_scans` | `app/monitor`，数据来自 `TreeWatcher`、`TreeScanner`、`Observers`（实现了 `PathReporter` 的观察器报告的挂载） | 不碰 |
+| `task_outcomes` | `app/task`：长任务终态结果（唯一真相源，无磁盘 `end` 文件回退） | 不碰 |
+| `outbox` | `app/outbox`：经 `internal/primitive/outbox` 管理的事务性异步发件箱中继记录 | 不碰 |
 
 ### 6.2 每个原语对应的表
 

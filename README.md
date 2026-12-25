@@ -87,7 +87,9 @@ scripts/harness-test.sh   # L4 真机验收：在独立命名空间真实 system
 ## 文档索引
 
 - [ARCHITECTURE.md](ARCHITECTURE.md)：当前架构总览（双面进程模型、分层依赖规则与安全边界）。
-- [docs/architecture/architecture.md](docs/architecture/architecture.md)、[modules.md](docs/architecture/modules.md)、[schema.md](docs/architecture/schema.md)、[daemon-spi.md](docs/architecture/daemon-spi.md)：系统架构总纲、各业务模块设计、存储边界与主机 SPI 协议。
+- [docs/README.md](docs/README.md)：文档中心总导航。
+- [docs/architecture/architecture.md](docs/architecture/architecture.md)、[primitives.md](docs/architecture/primitives.md)、[modules.md](docs/architecture/modules.md)、[schema.md](docs/architecture/schema.md)、[daemon-spi.md](docs/architecture/daemon-spi.md)：系统架构总纲、基础原语、各业务模块设计、存储边界与主机 SPI 协议。
+- [docs/operations/testing.md](docs/operations/testing.md)、[units.md](docs/operations/units.md)：测试架构与耗时优化指南、自有 systemd unit 说明。
 - [docs/spec/](docs/spec/README.md)：CLI 命令树（[cli.md](docs/spec/cli.md)）、线协议与操作表（[api.md](docs/spec/api.md)）、SQLite DDL（[schema.md](docs/spec/schema.md)）、systemd D-Bus 接口清单（[systemd-dbus.md](docs/spec/systemd-dbus.md)）及验收场景清单（[acceptance.md](docs/spec/acceptance.md)）。
 - [docs/operations/units.md](docs/operations/units.md)：自有 systemd unit 名、`units` 配置与默认名。
 - [docs/operations/manual-migration.md](docs/operations/manual-migration.md)：从 Python 版手动部署迁移的操作手册。

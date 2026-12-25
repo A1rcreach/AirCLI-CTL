@@ -1,6 +1,6 @@
 # 架构速览（Go 版）
 
-详细架构总纲参见 [docs/architecture/architecture.md](docs/architecture/architecture.md)（模块契约 §2.4、术语表 §8、目录树 §9；各模块设计参见 [modules.md](docs/architecture/modules.md)，存储边界参见 [schema.md](docs/architecture/schema.md)）；自有 systemd unit 名见 [docs/operations/units.md](docs/operations/units.md)；线协议、操作表、命令树、DDL 与验收场景清单见 [docs/spec/](docs/spec/README.md)。规划中尚未实现的能力统一标注在 `docs/architecture/architecture.md` 的“规划（未实现）”章节内；本文仅描述**现有代码**结构，所有包依赖与分层规则均由 `internal/archtest` 在 `go test` 中强制校验。
+全仓文档导航参见 [docs/README.md](docs/README.md)；详细架构总纲参见 [docs/architecture/architecture.md](docs/architecture/architecture.md)（模块契约 §2.4、术语表 §8、目录树 §9；基础原语见 [primitives.md](docs/architecture/primitives.md)，各模块设计见 [modules.md](docs/architecture/modules.md)，存储边界见 [schema.md](docs/architecture/schema.md)）；自有 systemd unit 与测试架构分别见 [docs/operations/units.md](docs/operations/units.md) 与 [docs/operations/testing.md](docs/operations/testing.md)；线协议、操作表、命令树、DDL 与验收场景清单见 [docs/spec/](docs/spec/README.md)。尚未落地的演进设计统一收拢在 [docs/architecture/roadmap.md](docs/architecture/roadmap.md) 及“规划（未实现）”章节内；本文仅描述**现有代码**结构，所有包依赖与分层规则均由 `internal/archtest` 在 `go test` 中强制校验。
 
 ## 进程与信任边界
 

@@ -16,10 +16,12 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/backupkit"
 )
 
 type fakeHostBackupStreamer struct {
@@ -387,5 +389,73 @@ func TestBackupTempDirFailsFastWhenUnconfigured(t *testing.T) {
 	m := &Module{}
 	if dir, err := m.backupTempDir(); err == nil || dir != "" {
 		t.Fatalf("backupTempDir() = (%q, %v), want error and empty dir", dir, err)
+	}
+}
+
+type nonAtomicFactory struct {
+	store port.BlobStore
+	opens int
+}
+
+func (f *nonAtomicFactory) Open(context.Context, dbackup.Target, []byte) (port.BlobStore, error) {
+	f.opens++
+	return f.store, nil
+}
+
+type nonAtomicStore struct {
+	port.BlobStore
+	puts int
+}
+
+func (s *nonAtomicStore) Capabilities() port.BlobCapabilities {
+	return port.BlobCapabilities{AtomicCreateOnly: false}
+}
+
+func (s *nonAtomicStore) PutStream(ctx context.Context, key string, r io.Reader, opts port.PutOptions) (port.ObjectMeta, error) {
+	s.puts++
+	return s.BlobStore.PutStream(ctx, key, r, opts)
+}
+
+func TestSpokeDirectBackupRejectsNonAtomicCreateOnlyBeforeUpload(t *testing.T) {
+	t.Parallel()
+	inner := backupkit.NewMemBlobStore()
+	store := &nonAtomicStore{BlobStore: inner}
+	factory := &nonAtomicFactory{store: store}
+	host := &fakeHostBackupStreamer{data: []byte("tar-data")}
+	m := &Module{
+		Env:         module.Env{Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}},
+		HostBackup:  host,
+		BackupCodec: fakeSpokeCodec{},
+		BackupBlobs: factory,
+	}
+	targetKey := bytes.Repeat([]byte{0x55}, 32)
+	peer := &fakeBackupPeer{
+		grant: api.NodeBackupGrantResult{
+			RunID:                   "run-direct",
+			SnapshotID:              "snap-1",
+			PolicyID:                "pol-1",
+			SourceKind:              "host_paths",
+			SourceSpecJSON:          `{"paths":["/etc/app"]}`,
+			TransferMode:            "direct",
+			TargetKind:              "sftp",
+			TargetConditionalCreate: "required",
+			TargetKeyBase64:         base64.StdEncoding.EncodeToString(targetKey),
+			InstallationID:          "inst-1",
+			ObjectKey:               "p/snap.acbk",
+			ManifestKey:             "p/snap.manifest.json",
+		},
+	}
+	meta, _ := json.Marshal(dn.BackupRunWorkMeta{RunID: "run-direct", SnapshotID: "snap-1", PolicyID: "pol-1", SourceKind: "host_paths", TransferMode: "direct"})
+	err := m.ExecuteBackupWork(context.Background(), peer, "spoke-1", api.NodeWorkItem{
+		ID: "run-direct:backup.run:spoke-1", Kind: string(dn.WorkBackupRun), JobID: "run-direct", MetaJSON: string(meta),
+	})
+	if !errors.Is(err, port.ErrBlobPermanent) {
+		t.Fatalf("ExecuteBackupWork = %v, want ErrBlobPermanent", err)
+	}
+	if store.puts != 0 {
+		t.Fatalf("PutStream called %d times, want 0", store.puts)
+	}
+	if len(peer.reports) != 1 || peer.reports[0].Phase != "failed" || peer.reports[0].ErrorCode != "upload_failed" {
+		t.Fatalf("reports = %+v, want one failed upload_failed report", peer.reports)
 	}
 }

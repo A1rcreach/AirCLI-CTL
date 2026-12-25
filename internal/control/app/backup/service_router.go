@@ -267,6 +267,10 @@ func (m *Module) executeLocalHostBackup(
 	if err != nil {
 		return failLocal(classifyBlobErrorCode(err), err)
 	}
+	putOpts := m.buildPutOptions(tg)
+	if err := port.CheckCreateOnly(bs, putOpts); err != nil {
+		return failLocal(classifyBlobErrorCode(err), err)
+	}
 
 	hostStream, err := m.HostStream.StreamBackup(ctx, port.HostBackupStreamRequest{
 		SourceKind:  string(pol.SourceKind),
@@ -286,11 +290,6 @@ func (m *Module) executeLocalHostBackup(
 	now := m.Clock.Now().Unix()
 	snapshotID := m.IDs.New()
 	objectKey, manifestKey, _ := dbackup.ObjectKeys(prefix, instID, pol.ID, snapshotID, now)
-	putOpts := m.buildPutOptions(tg)
-	if err := checkCreateOnlyCapability(bs, putOpts); err != nil {
-		return port.ServiceBackupResult{}, err
-	}
-
 	var encRes port.HubEncodeResult
 	outcome := pipeTransfer(
 		ctx,

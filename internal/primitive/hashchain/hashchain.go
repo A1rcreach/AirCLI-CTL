@@ -34,6 +34,7 @@ type Verifier struct {
 	count   int64
 	lastSeq int64
 	badSeq  int64
+	broken  bool
 }
 
 // NewVerifier returns a Verifier positioned at Genesis (seq 0).
@@ -59,23 +60,27 @@ func (v *Verifier) LastSeq() int64 { return v.lastSeq }
 // BadSeq returns the first bad seq encountered, or 0 when the chain holds.
 func (v *Verifier) BadSeq() int64 { return v.badSeq }
 
-// OK reports whether every link fed so far is intact.
-func (v *Verifier) OK() bool { return v.badSeq == 0 }
+// OK reports whether every link fed so far is intact. A malformed link whose
+// seq is 0 is still a failure: OK is driven by the explicit broken flag, not
+// by badSeq being nonzero.
+func (v *Verifier) OK() bool { return !v.broken }
 
-// Result returns the first bad seq (0 if intact) and the head hash before it.
-func (v *Verifier) Result() (badSeq int64, head string) {
-	return v.badSeq, v.Head()
+// Result returns the first bad seq (the offending link's seq, which may be 0),
+// the head hash before it, and whether the chain holds.
+func (v *Verifier) Result() (badSeq int64, head string, ok bool) {
+	return v.badSeq, v.Head(), !v.broken
 }
 
 // Feed verifies one next link in seq order. Once a link fails verification,
 // Feed becomes sticky and returns false without advancing state.
 func (v *Verifier) Feed(l Link) bool {
-	if v.badSeq != 0 {
+	if v.broken {
 		return false
 	}
 	prev := v.Head()
 	v.count++
 	if l.Seq != v.lastSeq+1 || l.Prev != prev || l.Recomputed != l.Hash {
+		v.broken = true
 		v.badSeq = l.Seq
 		return false
 	}
@@ -94,9 +99,10 @@ func (v *Verifier) FeedAll(links []Link) bool {
 	return true
 }
 
-// Verify checks links in seq order; it returns the first bad seq (0 when
-// the chain holds) and the head hash before it.
-func Verify(links []Link) (badSeq int64, head string) {
+// Verify checks links in seq order; it returns the first bad seq, the head
+// hash before it, and whether the chain holds. ok is false even when the
+// offending link carries seq 0.
+func Verify(links []Link) (badSeq int64, head string, ok bool) {
 	v := NewVerifier()
 	v.FeedAll(links)
 	return v.Result()

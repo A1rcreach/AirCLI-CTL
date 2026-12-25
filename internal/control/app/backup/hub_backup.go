@@ -262,6 +262,11 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		failRun(classifyBlobErrorCode(err), err)
 		return
 	}
+	putOpts := m.buildPutOptions(tg)
+	if err := port.CheckCreateOnly(store, putOpts); err != nil {
+		failRun(classifyBlobErrorCode(err), err)
+		return
+	}
 
 	prefix, err := dbackup.TargetPrefix(tg)
 	if err != nil {
@@ -305,15 +310,6 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 		encCh <- encOutcome{res: res, err: err}
 	}()
 
-	putOpts := m.buildPutOptions(tg)
-	if capErr := checkCreateOnlyCapability(store, putOpts); capErr != nil {
-		_ = encR.Close()
-		_ = tarR.Close()
-		<-tarErrCh
-		<-encCh
-		failRun(classifyBlobErrorCode(capErr), capErr)
-		return
-	}
 	putMeta, putErr := store.PutStream(ctx, objectKey, encR, putOpts)
 	_ = encR.Close()
 	_ = tarR.Close()

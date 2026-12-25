@@ -3,6 +3,7 @@ package port
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"iter"
 	"time"
@@ -65,6 +66,17 @@ type ProbeReport struct {
 	ObjectLockSupported        bool
 	FsyncSupported             bool
 	Detail                     string
+}
+
+// CheckCreateOnly rejects a CreateOnly write when the backend cannot enforce
+// it atomically. Callers that require atomic conditional create must invoke
+// this before starting the upload stream. Best-effort CreateOnly on a
+// non-atomic backend remains available when the caller does not set CreateOnly.
+func CheckCreateOnly(store BlobStore, opts PutOptions) error {
+	if opts.CreateOnly && !store.Capabilities().AtomicCreateOnly {
+		return fmt.Errorf("%w: target backend does not support atomic conditional create (set conditional_create=unsupported to allow best-effort writes)", ErrBlobPermanent)
+	}
+	return nil
 }
 
 // BlobStore is the target storage port implemented by s3, sftp, and filesystem.

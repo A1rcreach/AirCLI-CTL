@@ -57,7 +57,7 @@ func ComputeHash(e Entry) string {
 var Genesis = hashchain.Genesis
 
 // Verify checks a chain in seq order; it returns the first bad seq (0 if ok).
-func Verify(entries []Entry) (badSeq int64, head string) {
+func Verify(entries []Entry) (badSeq int64, head string, ok bool) {
 	links := make([]hashchain.Link, len(entries))
 	for i, x := range entries {
 		links[i] = hashchain.Link{Seq: x.Seq, Prev: x.PrevHash, Hash: x.Hash, Recomputed: ComputeHash(x)}

@@ -69,7 +69,11 @@ func TestAuditChainDetectsTampering(t *testing.T) {
 		var bad int64
 		db.Read(ctx, func(tx port.Tx) error {
 			all, err := tx.AllAudit()
-			bad, _ = audit.Verify(all)
+			var ok bool
+			bad, _, ok = audit.Verify(all)
+			if !ok && bad == 0 {
+				bad = -1 // broken at seq 0 must not look intact
+			}
 			return err
 		})
 		return bad

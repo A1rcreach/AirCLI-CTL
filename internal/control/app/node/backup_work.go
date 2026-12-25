@@ -300,6 +300,9 @@ func (m *Module) executeBackupRun(ctx context.Context, peer SessionPeer, nodeID 
 				RetainUntil: time.Unix(m.now(), 0).UTC().Add(time.Duration(lockCfg.Days) * 24 * time.Hour),
 			}
 		}
+		if err := port.CheckCreateOnly(bs, putOpts); err != nil {
+			return reportFail("upload_failed", err)
+		}
 
 		pr, pw := io.Pipe()
 		var encRes port.HubEncodeResult

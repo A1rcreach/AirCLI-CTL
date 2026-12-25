@@ -61,7 +61,7 @@ func ComputeHash(r Record) string {
 
 // Verify checks a chain in seq order; it returns the first bad seq (0 if
 // the chain holds) and the head hash.
-func Verify(rs []Record) (badSeq int64, head string) {
+func Verify(rs []Record) (badSeq int64, head string, ok bool) {
 	links := make([]hashchain.Link, len(rs))
 	for i, x := range rs {
 		links[i] = hashchain.Link{Seq: x.Seq, Prev: x.PrevHash, Hash: x.Hash, Recomputed: ComputeHash(x)}

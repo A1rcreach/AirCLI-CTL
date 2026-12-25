@@ -511,14 +511,14 @@ func (nonAtomicBlobStore) Capabilities() port.BlobCapabilities {
 
 func TestCheckCreateOnlyCapabilityRejectsNonAtomicBackend(t *testing.T) {
 	nonAtomic := nonAtomicBlobStore{}
-	if err := checkCreateOnlyCapability(nonAtomic, port.PutOptions{CreateOnly: true}); !errors.Is(err, port.ErrBlobPermanent) {
+	if err := port.CheckCreateOnly(nonAtomic, port.PutOptions{CreateOnly: true}); !errors.Is(err, port.ErrBlobPermanent) {
 		t.Fatalf("CreateOnly=true on non-atomic backend = %v, want ErrBlobPermanent", err)
 	}
-	if err := checkCreateOnlyCapability(nonAtomic, port.PutOptions{CreateOnly: false}); err != nil {
+	if err := port.CheckCreateOnly(nonAtomic, port.PutOptions{CreateOnly: false}); err != nil {
 		t.Fatalf("CreateOnly=false on non-atomic backend = %v, want nil", err)
 	}
 	atomic := &recordingOptsBlobStore{}
-	if err := checkCreateOnlyCapability(atomic, port.PutOptions{CreateOnly: true}); err != nil {
+	if err := port.CheckCreateOnly(atomic, port.PutOptions{CreateOnly: true}); err != nil {
 		t.Fatalf("CreateOnly=true on atomic backend = %v, want nil", err)
 	}
 }

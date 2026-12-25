@@ -203,7 +203,7 @@ func (m *Module) Verify(ctx context.Context) (api.AuditVerifyResult, error) {
 				Hash:       e.Hash,
 				Recomputed: audit.ComputeHash(e),
 			}) {
-				bad, head := v.Result()
+				bad, head, _ := v.Result()
 				return api.AuditVerifyResult{
 					Records: v.Count(),
 					OK:      false,
@@ -217,7 +217,17 @@ func (m *Module) Verify(ctx context.Context) (api.AuditVerifyResult, error) {
 			break
 		}
 	}
-	return api.AuditVerifyResult{Records: v.Count(), OK: true, Head: v.Head(), Text: api.Result("result.audit.intact")}, nil
+	bad, head, ok := v.Result()
+	if !ok {
+		return api.AuditVerifyResult{
+			Records: v.Count(),
+			OK:      false,
+			BadSeq:  bad,
+			Head:    head,
+			Text:    api.Result("result.audit.broken", "seq", fmt.Sprint(bad)),
+		}, nil
+	}
+	return api.AuditVerifyResult{Records: v.Count(), OK: true, Head: head, Text: api.Result("result.audit.intact")}, nil
 }
 
 func (m *Module) verify(c *module.Call) (any, error) { return m.Verify(c.Ctx) }

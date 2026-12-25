@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -879,5 +880,67 @@ func TestDecryptServiceACBKToTempCleansOnFailure(t *testing.T) {
 	}
 	if count(after) > count(before) {
 		t.Fatalf("temp plaintext leaked after failed decode")
+	}
+}
+
+type countingHostStreamer struct {
+	calls int
+}
+
+func (c *countingHostStreamer) StreamBackup(_ context.Context, _ port.HostBackupStreamRequest) (io.ReadCloser, error) {
+	c.calls++
+	return io.NopCloser(bytes.NewReader([]byte("tar"))), nil
+}
+
+func (c *countingHostStreamer) StreamRestore(_ context.Context, _ port.HostRestoreStreamRequest, _ io.Reader) (string, error) {
+	return "", nil
+}
+
+func TestLocalHostBackupNonAtomicCreateOnlyFailsRunAndReleasesLease(t *testing.T) {
+	ctx := context.Background()
+	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
+	repo := backupkit.NewSQLiteStore(t)
+	tg := relayTarget("tg-sftp")
+	tg.ConditionalCreate = dbackup.ConditionalRequired
+	tg.TargetKeySealed = sealTargetKey("tg-sftp", []byte("tkey"))
+	pol := dbackup.Policy{
+		ID: "pol-nonatomic", Name: "local-nonatomic", SourceKind: dbackup.SourceServiceDocker,
+		TargetID: tg.ID, Enabled: true,
+	}
+	repo.MustInsertTarget(t, tg)
+	repo.MustInsertPolicy(t, pol)
+
+	host := &countingHostStreamer{}
+	m := &Module{
+		Store:      repo,
+		Clock:      clk,
+		IDs:        ids.Random{Clock: clk},
+		Sealer:     &hostfake.Sealer{},
+		Blobs:      fakeBlobFactory{store: nonAtomicBlobStore{BlobStore: newMemBlobStore()}},
+		Codec:      fakeCodec{},
+		HostStream: host,
+	}
+	_, err := localServiceBackupDriver{m: m}.Execute(ctx, resolvedServiceBackup{policy: pol, target: tg, installationID: "inst-test", spec: dbackup.SourceSpec{ServiceName: "nginx"}})
+	if !errors.Is(err, port.ErrBlobPermanent) {
+		t.Fatalf("Execute err = %v, want ErrBlobPermanent", err)
+	}
+	if host.calls != 0 {
+		t.Fatalf("host stream started %d times before capability rejection", host.calls)
+	}
+	runs := repo.ListRuns(t, pol.ID)
+	if len(runs) != 1 {
+		t.Fatalf("runs = %d, want 1", len(runs))
+	}
+	if runs[0].State == dbackup.RunRunning || runs[0].State != dbackup.RunFailed {
+		t.Fatalf("run.State = %s, want failed", runs[0].State)
+	}
+	if runs[0].ErrorCode == "" {
+		t.Fatal("failed run missing error code")
+	}
+	if repo.HasLease(t, pol.ID) {
+		t.Fatal("policy lease leaked after capability rejection")
+	}
+	if p := repo.MustGetPolicy(t, pol.ID); p.ConsecutiveFailures != 1 {
+		t.Fatalf("consecutive failures = %d, want 1", p.ConsecutiveFailures)
 	}
 }

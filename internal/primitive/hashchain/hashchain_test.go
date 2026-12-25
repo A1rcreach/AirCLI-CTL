@@ -21,9 +21,9 @@ func TestVerifierEmptyChain(t *testing.T) {
 	if !v.OK() || v.Count() != 0 || v.LastSeq() != 0 || v.Head() != Genesis {
 		t.Fatalf("zero verifier unexpected state: ok=%v count=%d last=%d head=%q", v.OK(), v.Count(), v.LastSeq(), v.Head())
 	}
-	bad, head := v.Result()
-	if bad != 0 || head != Genesis {
-		t.Fatalf("empty Result() = (%d, %q), want (0, Genesis)", bad, head)
+	bad, head, ok := v.Result()
+	if bad != 0 || head != Genesis || !ok {
+		t.Fatalf("empty Result() = (%d, %q, %v), want (0, Genesis, true)", bad, head, ok)
 	}
 }
 
@@ -54,8 +54,8 @@ func TestVerifierDetectsTamperBreakAndGap(t *testing.T) {
 		if v.FeedAll(links) {
 			t.Fatal("expected FeedAll to fail on tampered record")
 		}
-		bad, head := v.Result()
-		if bad != 3 || head != links[1].Hash || v.Count() != 3 {
+		bad, head, ok := v.Result()
+		if bad != 3 || head != links[1].Hash || ok || v.Count() != 3 {
 			t.Fatalf("got bad=%d head=%q count=%d, want 3, %q, 3", bad, head, v.Count(), links[1].Hash)
 		}
 		// Sticky failure: subsequent feeds must not advance state.
@@ -67,8 +67,8 @@ func TestVerifierDetectsTamperBreakAndGap(t *testing.T) {
 	t.Run("broken prev_hash", func(t *testing.T) {
 		links := makeChain(4)
 		links[3].Prev = Genesis
-		bad, head := Verify(links)
-		if bad != 4 || head != links[2].Hash {
+		bad, head, ok := Verify(links)
+		if bad != 4 || head != links[2].Hash || ok {
 			t.Fatalf("Verify = (%d, %q), want (4, %q)", bad, head, links[2].Hash)
 		}
 	})
@@ -91,9 +91,32 @@ func TestVerifierDetectsTamperBreakAndGap(t *testing.T) {
 	t.Run("first link seq != 1", func(t *testing.T) {
 		links := makeChain(2)
 		links[0].Seq = 2
-		bad, head := Verify(links)
-		if bad != 2 || head != Genesis {
+		bad, head, ok := Verify(links)
+		if bad != 2 || head != Genesis || ok {
 			t.Fatalf("Verify = (%d, %q), want (2, Genesis)", bad, head)
 		}
 	})
+}
+
+func TestVerifierSeqZeroIsStickyFailure(t *testing.T) {
+	links := makeChain(2)
+	links[0].Seq = 0
+	v := NewVerifier()
+	if v.Feed(links[0]) {
+		t.Fatal("seq 0 must fail verification")
+	}
+	if v.OK() {
+		t.Fatal("OK() = true after malformed seq 0")
+	}
+	bad, head, ok := v.Result()
+	if ok || bad != 0 || head != Genesis {
+		t.Fatalf("Result() = (%d, %q, %v), want (0, Genesis, false)", bad, head, ok)
+	}
+	if v.Feed(links[1]) || v.OK() || v.Count() != 1 {
+		t.Fatalf("failure was not sticky: ok=%v count=%d", v.OK(), v.Count())
+	}
+	_, _, ok = Verify([]Link{links[0]})
+	if ok {
+		t.Fatal("Verify must report a seq 0 link as broken")
+	}
 }

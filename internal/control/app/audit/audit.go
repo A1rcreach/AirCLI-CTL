@@ -76,13 +76,13 @@ func (l *Log) Committed(ctx context.Context, requestID string) (port.Commit, err
 // VerifyChain checks the whole chain in bounded chunks using a streaming
 // hashchain.Verifier and returns the inspected record count, the first bad
 // seq (0 when intact), and the head hash before it.
-func (l *Log) VerifyChain(ctx context.Context) (count, badSeq int64, head string, err error) {
+func (l *Log) VerifyChain(ctx context.Context) (count, badSeq int64, head string, ok bool, err error) {
 	const chunkSize = 1000
 	v := hashchain.NewVerifier()
 	for {
 		rs, err := l.List(ctx, v.LastSeq(), chunkSize)
 		if err != nil {
-			return 0, 0, "", err
+			return 0, 0, "", false, err
 		}
 		if len(rs) == 0 {
 			break
@@ -94,25 +94,25 @@ func (l *Log) VerifyChain(ctx context.Context) (count, badSeq int64, head string
 				Hash:       r.Hash,
 				Recomputed: audit.ComputeHash(r),
 			}) {
-				bad, h := v.Result()
-				return v.Count(), bad, h, nil
+				bad, h, ok := v.Result()
+				return v.Count(), bad, h, ok, nil
 			}
 		}
 		if len(rs) < chunkSize {
 			break
 		}
 	}
-	bad, h := v.Result()
-	return v.Count(), bad, h, nil
+	bad, h, ok := v.Result()
+	return v.Count(), bad, h, ok, nil
 }
 
 // Verify checks the whole chain in bounded chunks.
 func (l *Log) Verify(ctx context.Context) (head string, err error) {
-	_, bad, h, err := l.VerifyChain(ctx)
+	_, bad, h, ok, err := l.VerifyChain(ctx)
 	if err != nil {
 		return "", err
 	}
-	if bad != 0 {
+	if !ok {
 		return h, fault.User(fault.Internal, "err.detail.audit.chain_broken_at_seq", map[string]string{"seq": fmt.Sprint(bad)}, "audit chain broken at seq %d", bad)
 	}
 	return h, nil

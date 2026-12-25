@@ -112,13 +112,13 @@ func (m *Module) deliverConfirm(ctx context.Context, p dn.PendingRestoreConfirm,
 			if st.NodeID != "" && st.NodeID != j.TargetNodeID {
 				return fault.User(fault.Denied, "err.detail.node.local_node_restore_target", nil, "local node is not the restore target")
 			}
-			rep := &api.NodeWorkReportParams{NodeID: reportNode, WorkID: workID(p.JobID, "confirm", reportNode), OK: p.OK, Error: p.Error}
+			rep := &api.NodeWorkReportParams{NodeID: reportNode, JobID: p.JobID, Kind: string(dn.WorkRestoreConfirm), OK: p.OK, Error: p.Error}
 			return m.onRestoreConfirmReport(r, j, rep, m.now())
 		})
 	}
 	payload, _ := json.Marshal(confirmPayload{Service: p.Service, Archive: p.Archive, ContentSHA256: p.ContentSHA256})
 	rep := api.NodeWorkReportParams{
-		NodeID: p.NodeID, WorkID: workID(p.JobID, "confirm", p.NodeID),
+		NodeID: p.NodeID, JobID: p.JobID, Kind: string(dn.WorkRestoreConfirm),
 		OK: p.OK, Error: p.Error, PayloadJSON: string(payload),
 	}
 	if peer != nil {

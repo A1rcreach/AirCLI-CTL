@@ -254,14 +254,14 @@ func RemoteName(name string) string { return "airctl-remote-" + name }
 // CAPEM is the CA certificate (PEM).
 func (c *CA) CAPEM() string { return string(pemBlock("CERTIFICATE", c.der)) }
 
-// sign makes a certificate for pub under tmpl's subject and usage and
-// records it as the next generation of link, revoking the ones before.
-// The record is written before anything else: a certificate the record
-// does not know is never valid. The caller holds mu.
-func (c *CA) sign(link string, tmpl *x509.Certificate, pub any, life time.Duration) (Issued, []byte, error) {
+// prepareSign creates a certificate for pub under tmpl's subject and usage and
+// computes the next issued.json record list without writing issued.json yet.
+// The caller holds mu and must commit nextRecs via c.save only after all
+// private-key/bundle artifacts are durably written.
+func (c *CA) prepareSign(link string, tmpl *x509.Certificate, pub any, life time.Duration) (Issued, []byte, []Issued, error) {
 	recs, err := c.records()
 	if err != nil {
-		return Issued{}, nil, err
+		return Issued{}, nil, nil, err
 	}
 	now := c.Clock.Now()
 	tmpl.SerialNumber = c.serial()
@@ -269,7 +269,7 @@ func (c *CA) sign(link string, tmpl *x509.Certificate, pub any, life time.Durati
 	tmpl.KeyUsage = x509.KeyUsageDigitalSignature
 	der, err := x509.CreateCertificate(random{c.IDs}, tmpl, c.cert, pub, c.key)
 	if err != nil {
-		return Issued{}, nil, err
+		return Issued{}, nil, nil, err
 	}
 	gen := 1
 	for j := range recs {
@@ -281,7 +281,17 @@ func (c *CA) sign(link string, tmpl *x509.Certificate, pub any, life time.Durati
 		}
 	}
 	rec := Issued{Link: link, Generation: gen, Serial: tmpl.SerialNumber.Text(16), NotAfter: tmpl.NotAfter.Unix(), Cert: string(pemBlock("CERTIFICATE", der))}
-	if err := c.save(append(recs, rec)); err != nil {
+	return rec, der, append(recs, rec), nil
+}
+
+// sign signs and immediately persists issued.json (used for remote CSRs whose
+// private keys never leave the remote host). The caller holds mu.
+func (c *CA) sign(link string, tmpl *x509.Certificate, pub any, life time.Duration) (Issued, []byte, error) {
+	rec, der, nextRecs, err := c.prepareSign(link, tmpl, pub, life)
+	if err != nil {
+		return Issued{}, nil, err
+	}
+	if err := c.save(nextRecs); err != nil {
 		return Issued{}, nil, err
 	}
 	return rec, der, nil
@@ -290,9 +300,10 @@ func (c *CA) sign(link string, tmpl *x509.Certificate, pub any, life time.Durati
 // Issue makes the next certificate of link with a fresh key and revokes
 // the ones before it: a client certificate (named ClientName(link)), or
 // with server the certificate of a listener named serverName. The bundle
-// (certificate, its key, the CA certificate, PEM) goes to file, root:gid
-// 0640, in one atomic write: its holder re-reads it for every connection.
-// The key exists only in that file.
+// (certificate, its key, the CA certificate, PEM) is written and fsynced to
+// file FIRST; issued.json is atomically replaced only after the bundle write
+// succeeds, so a write failure never leaves issued.json pointing at a missing
+// private key or revoking the previous valid certificate.
 func (c *CA) Issue(link, file string, gid int, server bool, serverName string) (Issued, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -306,7 +317,7 @@ func (c *CA) Issue(link, file string, gid int, server bool, serverName string) (
 		tmpl = &x509.Certificate{Subject: pkix.Name{CommonName: serverName}, DNSNames: []string{serverName}, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 		life = EntryLifetime
 	}
-	rec, der, err := c.sign(link, tmpl, &k.PublicKey, life)
+	rec, der, nextRecs, err := c.prepareSign(link, tmpl, &k.PublicKey, life)
 	if err != nil {
 		return Issued{}, err
 	}
@@ -318,6 +329,9 @@ func (c *CA) Issue(link, file string, gid int, server bool, serverName string) (
 	clear(kder)
 	defer clear(bundle)
 	if err := c.Files.WriteFile(file, bundle, 0o640, 0, gid); err != nil {
+		return Issued{}, err
+	}
+	if err := c.save(nextRecs); err != nil {
 		return Issued{}, err
 	}
 	return rec, nil

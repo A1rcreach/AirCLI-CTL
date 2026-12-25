@@ -254,6 +254,8 @@ type NodeHeartbeatResult struct {
 type NodeWorkReportParams struct {
 	NodeID        string `json:"node_id"`
 	WorkID        string `json:"work_id"`
+	JobID         string `json:"job_id,omitempty"`
+	Kind          string `json:"kind,omitempty"`
 	OK            bool   `json:"ok"`
 	Error         string `json:"error"`
 	PayloadJSON   string `json:"payload_json"`

@@ -1,10 +1,13 @@
 package cli
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/atomicfs"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/spf13/cobra"
 )
@@ -156,17 +159,49 @@ func (e *env) backupRecoveryKeyCmd() *cobra.Command {
 			if err := e.confirm("cli.confirm.backup.recovery_key.init", nil); err != nil {
 				return err
 			}
-			return e.call(api.OpBackupRecoveryKeyInit, api.BackupRecoveryKeyInitParams{Format: initFormat}, &r, func() {
-				if initOut != "" && r.Carrier != "" {
-					if err := os.WriteFile(initOut, []byte(r.Carrier+"\n"), 0o600); err != nil {
-						fmt.Fprintf(e.out, "failed to write %s: %v\n", initOut, err)
-						return
+			if initOut == "" {
+				return e.call(api.OpBackupRecoveryKeyInit, api.BackupRecoveryKeyInitParams{Format: initFormat}, &r, func() {
+					fmt.Fprintf(e.out, "pending_id=%s fingerprint=%s\n%s\n", r.PendingID, r.Fingerprint, r.Carrier)
+				})
+			}
+			type initOutcome struct {
+				raw json.RawMessage
+				res api.BackupRecoveryKeyInitResult
+			}
+			out, err := (atomicfs.Ceremony[*atomicfs.FileSlot, initOutcome]{
+				Stage: func(context.Context) (*atomicfs.FileSlot, error) {
+					return atomicfs.ReserveSlot(initOut, 0o600)
+				},
+				Commit: func(_ context.Context, slot *atomicfs.FileSlot) (initOutcome, error) {
+					raw, err := e.fetch(api.OpBackupRecoveryKeyInit, api.BackupRecoveryKeyInitParams{Format: initFormat}, &r)
+					if err != nil {
+						return initOutcome{}, err
 					}
-					fmt.Fprintf(e.out, "pending_id=%s fingerprint=%s carrier_file=%s\n", r.PendingID, r.Fingerprint, initOut)
-					return
-				}
-				fmt.Fprintf(e.out, "pending_id=%s fingerprint=%s\n%s\n", r.PendingID, r.Fingerprint, r.Carrier)
-			})
+					if r.Carrier != "" {
+						if err := slot.Commit([]byte(r.Carrier + "\n")); err != nil {
+							return initOutcome{}, fmt.Errorf("remote recovery key init succeeded (pending_id=%s fingerprint=%s), but writing carrier file %s failed: %w", r.PendingID, r.Fingerprint, initOut, err)
+						}
+					} else {
+						_ = slot.Abort()
+					}
+					return initOutcome{raw: raw, res: r}, nil
+				},
+				Compensate: func(_ context.Context, slot *atomicfs.FileSlot, _ error) error {
+					return slot.Abort()
+				},
+			}).Run(context.Background())
+			if err != nil {
+				return err
+			}
+			if e.json {
+				return e.printJSON(out.raw)
+			}
+			if out.res.Carrier != "" {
+				fmt.Fprintf(e.out, "pending_id=%s fingerprint=%s carrier_file=%s\n", out.res.PendingID, out.res.Fingerprint, initOut)
+				return nil
+			}
+			fmt.Fprintf(e.out, "pending_id=%s fingerprint=%s\n", out.res.PendingID, out.res.Fingerprint)
+			return nil
 		},
 	}
 	initCmd.Flags().StringVar(&initFormat, "format", "bech32", "carrier format: bech32 or mnemonic")

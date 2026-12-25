@@ -14,13 +14,20 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 )
 
-func (m *Module) onSyncExtractReport(r Repo, jobID string, p *api.NodeWorkReportParams, now int64) error {
+func (m *Module) onSyncExtractReport(r Repo, st dn.HubState, jobID string, p *api.NodeWorkReportParams, now int64) error {
 	j, ok, err := r.SyncGet(jobID)
 	if err != nil {
 		return err
 	}
 	if !ok {
 		return fault.User(fault.NotFound, "err.detail.node.sync_not_found", map[string]string{"sync": fmt.Sprint(jobID)}, "sync %s not found", jobID)
+	}
+	src := j.SourceNodeID
+	if src == "" {
+		src = st.NodeID
+	}
+	if p.NodeID != src {
+		return fault.User(fault.Denied, "err.detail.node.work_lease_owner_mismatch", nil, "extract report node_id does not match sync source")
 	}
 	if terminal(j.Phase) {
 		return nil
@@ -48,6 +55,16 @@ func (m *Module) onSyncExtractReport(r Repo, jobID string, p *api.NodeWorkReport
 }
 
 func (m *Module) onSyncApplyReport(r Repo, j dn.SyncJob, p *api.NodeWorkReportParams, now int64) error {
+	isTarget := false
+	for _, tid := range j.Targets {
+		if tid == p.NodeID {
+			isTarget = true
+			break
+		}
+	}
+	if !isTarget {
+		return fault.User(fault.Denied, "err.detail.node.work_lease_owner_mismatch", nil, "apply report node_id is not a sync target")
+	}
 	if terminal(j.Phase) {
 		return nil
 	}

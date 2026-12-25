@@ -28,6 +28,7 @@ import (
 	daudit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/atomicfs"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
@@ -401,6 +402,9 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 
 	// Fail-closed check before writing if not drill-only.
 	if !opts.DrillOnly {
+		if err := atomicfs.CheckNoCollision(opts.TargetDB, opts.NewMasterKeyOut); err != nil {
+			return restoreHubReport{}, fmt.Errorf("target database and new master key paths collide: %w", err)
+		}
 		if st, err := os.Stat(opts.TargetDB); err == nil && st.Size() > 0 {
 			if !opts.ReplaceExisting || opts.ConfirmReplace != replaceConfirmPhrase {
 				return restoreHubReport{}, fmt.Errorf("target database %s exists and is non-empty; pass --replace-existing and --confirm-replace %s to overwrite", opts.TargetDB, replaceConfirmPhrase)
@@ -606,110 +610,108 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 		return restoreHubReport{}, err
 	}
 
-	// Atomically stream restored DB to target path with 0600 permissions,
-	// clearing stale SQLite WAL/SHM sidecars before swapping the DB into place.
-	targetDir := filepath.Dir(opts.TargetDB)
-	if err := os.MkdirAll(targetDir, 0o700); err != nil {
+	// Stage -> Verify (reverse self-check) -> Commit -> Compensate ceremony.
+	type stagedRestore struct {
+		dbStage  string
+		keyStage string
+	}
+	if _, err := (atomicfs.Ceremony[stagedRestore, struct{}]{
+		Stage: func(context.Context) (stagedRestore, error) {
+			targetDir := filepath.Dir(opts.TargetDB)
+			if err := os.MkdirAll(targetDir, 0o700); err != nil {
+				return stagedRestore{}, err
+			}
+			keyDir := filepath.Dir(opts.NewMasterKeyOut)
+			if err := os.MkdirAll(keyDir, 0o700); err != nil {
+				return stagedRestore{}, err
+			}
+			if err := atomicfs.CheckNoCollision(opts.TargetDB, opts.NewMasterKeyOut); err != nil {
+				return stagedRestore{}, fmt.Errorf("target database and new master key paths collide: %w", err)
+			}
+			keyStage := filepath.Join(keyDir, fmt.Sprintf(".ctl-master-%s.stage", newKey.ID()))
+			dbStage := filepath.Join(targetDir, fmt.Sprintf(".ctl-db-%s.stage", newKey.ID()))
+			if err := atomicfs.WriteFile(keyStage, newRaw, 0o600); err != nil {
+				return stagedRestore{}, fmt.Errorf("stage new master key: %w", err)
+			}
+			if err := atomicfs.CopyFile(sandboxDB, dbStage, 0o600); err != nil {
+				_ = os.Remove(keyStage)
+				return stagedRestore{}, fmt.Errorf("stage restored database: %w", err)
+			}
+			return stagedRestore{dbStage: dbStage, keyStage: keyStage}, nil
+		},
+		Verify: func(vctx context.Context, st stagedRestore) error {
+			// Reverse self-check: prove the staged master key file on disk
+			// unseals the staged database before replacing either live target.
+			verifyRaw, err := os.ReadFile(st.keyStage)
+			if err != nil {
+				return fmt.Errorf("reverse self-check read staged master key: %w", err)
+			}
+			defer clear(verifyRaw)
+			verifyKey, err := masterkey.New(verifyRaw, idGen)
+			if err != nil {
+				return fmt.Errorf("reverse self-check parse staged master key: %w", err)
+			}
+			if verifyKey.ID() != newKey.ID() {
+				return fmt.Errorf("reverse self-check master key id mismatch: got %s, want %s", verifyKey.ID(), newKey.ID())
+			}
+			vdb, err := ctlsqlite.Open(st.dbStage, verifyKey.ID())
+			if err != nil {
+				return fmt.Errorf("reverse self-check open staged database: %w", err)
+			}
+			var gotInstallID string
+			readErr := vdb.Read(vctx, func(tx port.Tx) error {
+				var rerr error
+				gotInstallID, rerr = tx.InstallationID()
+				return rerr
+			})
+			closeErr := vdb.Close()
+			_ = os.Remove(st.dbStage + "-wal")
+			_ = os.Remove(st.dbStage + "-shm")
+			if readErr != nil {
+				return fmt.Errorf("reverse self-check read staged database: %w", readErr)
+			}
+			if closeErr != nil {
+				return fmt.Errorf("reverse self-check close staged database: %w", closeErr)
+			}
+			if gotInstallID != dbInfo.InstallationID {
+				return fmt.Errorf("reverse self-check installation_id mismatch: got %q, want %q", gotInstallID, dbInfo.InstallationID)
+			}
+			return nil
+		},
+		Commit: func(_ context.Context, st stagedRestore) (struct{}, error) {
+			for _, suffix := range []string{"-wal", "-shm"} {
+				if err := os.Remove(opts.TargetDB + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return struct{}{}, fmt.Errorf("remove stale sidecar %s: %w", opts.TargetDB+suffix, err)
+				}
+			}
+			if err := os.Rename(st.keyStage, opts.NewMasterKeyOut); err != nil {
+				return struct{}{}, fmt.Errorf("publish new master key: %w", err)
+			}
+			if err := atomicfs.SyncDir(filepath.Dir(opts.NewMasterKeyOut)); err != nil {
+				return struct{}{}, fmt.Errorf("sync master key directory: %w", err)
+			}
+			if err := os.Rename(st.dbStage, opts.TargetDB); err != nil {
+				return struct{}{}, fmt.Errorf("publish restored database: %w", err)
+			}
+			if err := atomicfs.SyncDir(filepath.Dir(opts.TargetDB)); err != nil {
+				return struct{}{}, fmt.Errorf("sync database directory: %w", err)
+			}
+			return struct{}{}, nil
+		},
+		Compensate: func(_ context.Context, st stagedRestore, _ error) error {
+			_ = os.Remove(st.keyStage)
+			_ = os.Remove(st.dbStage)
+			_ = os.Remove(st.dbStage + "-wal")
+			_ = os.Remove(st.dbStage + "-shm")
+			return nil
+		},
+	}).Run(ctx); err != nil {
 		return restoreHubReport{}, err
-	}
-	if err := atomicCopyFile(sandboxDB, opts.TargetDB, 0o600, true); err != nil {
-		return restoreHubReport{}, fmt.Errorf("install restored database: %w", err)
-	}
-
-	// Only after DB is atomically in place, atomically write new ctl-master (0600).
-	if err := atomicWriteFile(opts.NewMasterKeyOut, newRaw, 0o600); err != nil {
-		return restoreHubReport{}, fmt.Errorf("write new master key: %w", err)
 	}
 
 	rep.NewMasterKeyID = newKey.ID()
 	rep.AuditSeq = seq
 	return rep, nil
-}
-
-func atomicCopyFile(srcPath, dstPath string, mode os.FileMode, removeSQLiteSidecars bool) error {
-	src, err := os.Open(srcPath)
-	if err != nil {
-		return err
-	}
-	defer src.Close()
-
-	dstDir := filepath.Dir(dstPath)
-	tmp, err := os.CreateTemp(dstDir, ".restore-db-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if err := tmp.Chmod(mode); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := io.Copy(tmp, src); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if removeSQLiteSidecars {
-		for _, suffix := range []string{"-wal", "-shm"} {
-			if err := os.Remove(dstPath + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return fmt.Errorf("remove stale sidecar %s: %w", dstPath+suffix, err)
-			}
-		}
-	}
-	if err := os.Rename(tmpPath, dstPath); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
-}
-
-func atomicWriteFile(dstPath string, data []byte, mode os.FileMode) error {
-	dstDir := filepath.Dir(dstPath)
-	if err := os.MkdirAll(dstDir, 0o700); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dstDir, ".restore-key-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if err := tmp.Chmod(mode); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, dstPath); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
 }
 
 func loadRecoverySeed(keyFile string, fromStdin bool, passFile string, stdin io.Reader) ([]byte, error) {

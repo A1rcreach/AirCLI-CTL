@@ -26,10 +26,47 @@ import (
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/atomicfs"
 )
 
 // Dir is where the contract lives, relative to the repository root.
 const Dir = "internal/contract"
+
+func writeAllAtomic(root string, js, ts, opmeta []byte) error {
+	targets := []struct {
+		path string
+		data []byte
+	}{
+		{filepath.Join(root, Dir, "contract.json"), js},
+		{filepath.Join(root, Dir, "contract.ts"), ts},
+		{filepath.Join(root, "internal/api/opmeta_gen.go"), opmeta},
+	}
+	slots := make([]*atomicfs.FileSlot, 0, len(targets))
+	abortAll := func() {
+		for _, s := range slots {
+			_ = s.Abort()
+		}
+	}
+	for _, t := range targets {
+		if len(t.data) == 0 {
+			abortAll()
+			return fmt.Errorf("empty generated artifact for %s", t.path)
+		}
+		s, err := atomicfs.ReserveSlot(t.path, 0o644)
+		if err != nil {
+			abortAll()
+			return err
+		}
+		slots = append(slots, s)
+	}
+	for i, s := range slots {
+		if err := s.Commit(targets[i].data); err != nil {
+			abortAll()
+			return err
+		}
+	}
+	return nil
+}
 
 func main() {
 	root := flag.String("root", ".", "repository root")
@@ -38,12 +75,7 @@ func main() {
 	if err == nil {
 		var js, ts []byte
 		if js, ts, err = Generate(in); err == nil {
-			if err = os.WriteFile(filepath.Join(*root, Dir, "contract.json"), js, 0o644); err == nil {
-				err = os.WriteFile(filepath.Join(*root, Dir, "contract.ts"), ts, 0o644)
-			}
-			if err == nil {
-				err = os.WriteFile(filepath.Join(*root, "internal/api/opmeta_gen.go"), GenerateOpMeta(in), 0o644)
-			}
+			err = writeAllAtomic(*root, js, ts, GenerateOpMeta(in))
 		}
 	}
 	if err != nil {

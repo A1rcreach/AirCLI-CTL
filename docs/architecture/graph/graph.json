@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 24,
-      "loc": 11322
+      "loc": 11392
     },
     {
       "level": 0,
@@ -28,8 +28,8 @@
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 23,
-      "loc": 13363
+      "packages": 26,
+      "loc": 13983
     },
     {
       "level": 1,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 29,
-      "loc": 11596
+      "loc": 11597
     },
     {
       "level": 2,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 3705
+      "loc": 3738
     },
     {
       "level": 3,
@@ -65,8 +65,8 @@
         "控制面 L3b 适配器"
       ],
       "z": 270,
-      "packages": 59,
-      "loc": 30312
+      "packages": 61,
+      "loc": 31409
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 53561
+      "loc": 53770
     },
     {
       "level": 5,
@@ -94,7 +94,7 @@
       ],
       "z": 450,
       "packages": 1,
-      "loc": 447
+      "loc": 482
     },
     {
       "level": 6,
@@ -106,7 +106,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 9139
+      "loc": 9336
     },
     {
       "level": 7,
@@ -116,7 +116,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 3071
+      "loc": 3092
     }
   ],
   "nodes": [
@@ -128,8 +128,8 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 2926,
-      "testLoc": 1659,
+      "loc": 2947,
+      "testLoc": 1781,
       "files": [
         {
           "name": "admin.go",
@@ -137,11 +137,11 @@
         },
         {
           "name": "backup.go",
-          "loc": 258
+          "loc": 277
         },
         {
           "name": "backup_offline.go",
-          "loc": 864
+          "loc": 866
         },
         {
           "name": "bootstrap.go",
@@ -195,7 +195,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 74,
+      "imports": 76,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -231,18 +231,18 @@
       "group": "adapter",
       "module": "adapter/snapshot",
       "doc": "Package snapshot implements port.Snapshots on the host filesystem: a manifest per snapshot plus content blobs, captured and restored fd by fd without following symlinks.",
-      "loc": 256,
-      "testLoc": 0,
+      "loc": 289,
+      "testLoc": 55,
       "files": [
         {
           "name": "snapshot.go",
-          "loc": 256
+          "loc": 289
         }
       ],
-      "imports": 4,
+      "imports": 6,
       "importedBy": 1,
-      "x": 322.4,
-      "y": 136.3,
+      "x": 337.1,
+      "y": 142.5,
       "z": 282
     },
     {
@@ -275,8 +275,8 @@
       ],
       "imports": 11,
       "importedBy": 3,
-      "x": 43.1,
-      "y": 347.3,
+      "x": 45.1,
+      "y": 363.2,
       "z": 282
     },
     {
@@ -287,7 +287,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 8852,
+      "loc": 8887,
       "testLoc": 428,
       "files": [
         {
@@ -372,7 +372,7 @@
         },
         {
           "name": "node.go",
-          "loc": 503
+          "loc": 505
         },
         {
           "name": "notify_policy.go",
@@ -440,7 +440,7 @@
         },
         {
           "name": "telemetry_cap.go",
-          "loc": 105
+          "loc": 138
         },
         {
           "name": "text.go",
@@ -564,12 +564,12 @@
       "group": "app",
       "module": "app/install",
       "doc": "Package install is the local host use case behind `airctl admin install|uninstall|rollback` (not an API operation).",
-      "loc": 1695,
+      "loc": 1655,
       "testLoc": 1104,
       "files": [
         {
           "name": "config.go",
-          "loc": 518
+          "loc": 478
         },
         {
           "name": "errors.go",
@@ -658,8 +658,8 @@
       "group": "app",
       "module": "app/linkca",
       "doc": "Package linkca is the host agent's link CA, the root of trust of the mutual TLS links (D-13): it keeps the CA (the certificate in the clear, the private key sealed with systemd-creds and opened only here, archtest rule creds-open), issues and revokes the client certificates of the links and makes the host agent's server certificate.",
-      "loc": 617,
-      "testLoc": 149,
+      "loc": 631,
+      "testLoc": 195,
       "files": [
         {
           "name": "link.go",
@@ -667,7 +667,7 @@
         },
         {
           "name": "linkca.go",
-          "loc": 521
+          "loc": 535
         }
       ],
       "imports": 7,
@@ -877,13 +877,13 @@
       "sub": 0,
       "group": "app",
       "module": "app/placement",
-      "doc": "Package placement is the host agent's certificate placement: it writes a certificate chain and the private key the host agent keeps sealed to a target under one configured root, nothing else.",
-      "loc": 246,
-      "testLoc": 164,
+      "doc": "Package placement is the host agent's certificate placement: it writes a certificate chain and the private key the host agent keeps sealed to an immutable content-addressed generation directory (\u003ctarget\u003e.gen-\u003cfp[:12]\u003e/) under one configured root.",
+      "loc": 269,
+      "testLoc": 168,
       "files": [
         {
           "name": "placement.go",
-          "loc": 246
+          "loc": 269
         }
       ],
       "imports": 3,
@@ -1096,7 +1096,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 1704,
+      "loc": 1710,
       "testLoc": 890,
       "files": [
         {
@@ -1105,7 +1105,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 183
+          "loc": 189
         },
         {
           "name": "sealed.go",
@@ -1140,8 +1140,8 @@
       ],
       "imports": 3,
       "importedBy": 3,
-      "x": -287.6,
-      "y": 263.4,
+      "x": -305.3,
+      "y": 279.6,
       "z": 72
     },
     {
@@ -1152,8 +1152,8 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 5543,
-      "testLoc": 716,
+      "loc": 5740,
+      "testLoc": 719,
       "files": [
         {
           "name": "access.go",
@@ -1165,7 +1165,7 @@
         },
         {
           "name": "backup_hub.go",
-          "loc": 467
+          "loc": 502
         },
         {
           "name": "cert.go",
@@ -1173,11 +1173,11 @@
         },
         {
           "name": "commands.go",
-          "loc": 954
+          "loc": 1005
         },
         {
           "name": "compose.go",
-          "loc": 77
+          "loc": 187
         },
         {
           "name": "exec.go",
@@ -1229,7 +1229,7 @@
         },
         {
           "name": "service.go",
-          "loc": 633
+          "loc": 634
         },
         {
           "name": "setting.go",
@@ -1244,7 +1244,7 @@
         "github.com/spf13/cobra",
         "golang.org/x/sys/unix"
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 1,
       "x": 70,
       "y": 29.6,
@@ -1297,8 +1297,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": -217.2,
-      "y": 211,
+      "x": -230,
+      "y": 220.7,
       "z": 282
     },
     {
@@ -1322,8 +1322,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -224.3,
-      "y": 239.8,
+      "x": -237.1,
+      "y": 249.5,
       "z": 282
     },
     {
@@ -1361,8 +1361,8 @@
       ],
       "imports": 5,
       "importedBy": 3,
-      "x": -244,
-      "y": 262.1,
+      "x": -256.8,
+      "y": 271.7,
       "z": 282
     },
     {
@@ -1383,8 +1383,8 @@
       ],
       "imports": 4,
       "importedBy": 2,
-      "x": -271.7,
-      "y": 272.6,
+      "x": -284.5,
+      "y": 282.2,
       "z": 282
     },
     {
@@ -1405,8 +1405,8 @@
       ],
       "imports": 4,
       "importedBy": 2,
-      "x": -300.4,
-      "y": -136.3,
+      "x": -315.1,
+      "y": -142.5,
       "z": 282
     },
     {
@@ -1427,8 +1427,8 @@
       ],
       "imports": 6,
       "importedBy": 1,
-      "x": -333.4,
-      "y": -117.2,
+      "x": -348.1,
+      "y": -123.5,
       "z": 282
     },
     {
@@ -1452,8 +1452,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -333.4,
-      "y": -155.3,
+      "x": -348.1,
+      "y": -161.6,
       "z": 282
     },
     {
@@ -1482,8 +1482,8 @@
       ],
       "imports": 8,
       "importedBy": 2,
-      "x": -301.2,
-      "y": 269,
+      "x": -314,
+      "y": 278.7,
       "z": 282
     },
     {
@@ -1504,8 +1504,8 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": -325.6,
-      "y": 252.1,
+      "x": -338.4,
+      "y": 261.8,
       "z": 282
     },
     {
@@ -1526,8 +1526,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -339.4,
-      "y": 225.9,
+      "x": -352.2,
+      "y": 235.5,
       "z": 282
     },
     {
@@ -1548,8 +1548,8 @@
       ],
       "imports": 2,
       "importedBy": 2,
-      "x": -339.4,
-      "y": 196.2,
+      "x": -352.2,
+      "y": 205.8,
       "z": 282
     },
     {
@@ -1570,8 +1570,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -325.6,
-      "y": 169.9,
+      "x": -338.4,
+      "y": 179.6,
       "z": 282
     },
     {
@@ -1592,8 +1592,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -301.2,
-      "y": 153.1,
+      "x": -314,
+      "y": 162.7,
       "z": 282
     },
     {
@@ -1713,8 +1713,8 @@
       ],
       "imports": 23,
       "importedBy": 4,
-      "x": -271.7,
-      "y": 149.5,
+      "x": -284.5,
+      "y": 159.1,
       "z": 282
     },
     {
@@ -1735,8 +1735,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -244,
-      "y": 160,
+      "x": -256.8,
+      "y": 169.7,
       "z": 282
     },
     {
@@ -1757,8 +1757,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -224.3,
-      "y": 182.2,
+      "x": -237.1,
+      "y": 191.9,
       "z": 282
     },
     {
@@ -1892,8 +1892,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package backup implements the declarative backup scheduler, Hub self-backup pipeline, target/policy/snapshot/recovery-key management, and ciphertext integrity verification.",
-      "loc": 6455,
-      "testLoc": 5204,
+      "loc": 6461,
+      "testLoc": 5295,
       "files": [
         {
           "name": "activator.go",
@@ -1965,7 +1965,7 @@
         },
         {
           "name": "targets.go",
-          "loc": 372
+          "loc": 378
         },
         {
           "name": "verify.go",
@@ -2148,12 +2148,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package gateway is the control service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db and makes them what the gateway runs.",
-      "loc": 1204,
+      "loc": 1202,
       "testLoc": 365,
       "files": [
         {
           "name": "configver.go",
-          "loc": 281
+          "loc": 279
         },
         {
           "name": "converge.go",
@@ -2236,8 +2236,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package jit implements time-bounded Just-In-Time privilege escalation grants and automatic expiry revocation.",
-      "loc": 362,
-      "testLoc": 208,
+      "loc": 371,
+      "testLoc": 271,
       "files": [
         {
           "name": "escalator.go",
@@ -2245,7 +2245,7 @@
         },
         {
           "name": "module.go",
-          "loc": 279
+          "loc": 288
         }
       ],
       "imports": 7,
@@ -2375,8 +2375,8 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "loc": 5448,
-      "testLoc": 2575,
+      "loc": 5629,
+      "testLoc": 2797,
       "files": [
         {
           "name": "backup_work.go",
@@ -2412,7 +2412,7 @@
         },
         {
           "name": "hub_local.go",
-          "loc": 309
+          "loc": 332
         },
         {
           "name": "hub_ops.go",
@@ -2428,7 +2428,7 @@
         },
         {
           "name": "module.go",
-          "loc": 280
+          "loc": 282
         },
         {
           "name": "nodes.go",
@@ -2452,7 +2452,7 @@
         },
         {
           "name": "session.go",
-          "loc": 341
+          "loc": 379
         },
         {
           "name": "spoke.go",
@@ -2472,10 +2472,14 @@
         },
         {
           "name": "work_apply.go",
-          "loc": 160
+          "loc": 177
+        },
+        {
+          "name": "work_lease.go",
+          "loc": 101
         }
       ],
-      "imports": 14,
+      "imports": 15,
       "importedBy": 4,
       "x": 78.6,
       "y": -37.1,
@@ -2697,7 +2701,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the control service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege grants, kept in ctl.db.",
-      "loc": 4910,
+      "loc": 4909,
       "testLoc": 1016,
       "files": [
         {
@@ -2718,7 +2722,7 @@
         },
         {
           "name": "configver.go",
-          "loc": 377
+          "loc": 376
         },
         {
           "name": "credentials.go",
@@ -2911,8 +2915,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package telemetry implements the Sentinel real-time host telemetry hub: unified envelope ingestion, in-memory live state and ring buffer (store.go), streaming 1m/10m rollups and traffic accounting (accumulator.go, runner.go), offline/threshold alerting (alert.go), and authorized RPC/SSE queries.",
-      "loc": 1749,
-      "testLoc": 952,
+      "loc": 1767,
+      "testLoc": 1026,
       "files": [
         {
           "name": "accumulator.go",
@@ -2920,7 +2924,7 @@
         },
         {
           "name": "alert.go",
-          "loc": 254
+          "loc": 272
         },
         {
           "name": "hostcap.go",
@@ -2957,7 +2961,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 1495,
+      "loc": 1496,
       "testLoc": 580,
       "files": [
         {
@@ -2966,7 +2970,7 @@
         },
         {
           "name": "build.go",
-          "loc": 1149
+          "loc": 1150
         },
         {
           "name": "opmeta.go",
@@ -3297,7 +3301,7 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package node is the multi-node domain: hub directory, join tokens, signed desired envelopes, sync jobs and cross-node restore jobs.",
-      "loc": 606,
+      "loc": 607,
       "testLoc": 85,
       "files": [
         {
@@ -3314,7 +3318,7 @@
         },
         {
           "name": "work.go",
-          "loc": 160
+          "loc": 161
         }
       ],
       "imports": 2,
@@ -3807,8 +3811,8 @@
       "group": "daemon",
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
-      "loc": 447,
-      "testLoc": 338,
+      "loc": 482,
+      "testLoc": 399,
       "files": [
         {
           "name": "admission.go",
@@ -3820,14 +3824,14 @@
         },
         {
           "name": "transport.go",
-          "loc": 61
+          "loc": 96
         },
         {
           "name": "watchdog.go",
           "loc": 61
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 2,
       "x": 0,
       "y": 0,
@@ -4067,8 +4071,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": 26.9,
-      "y": -347.3,
+      "x": 24.9,
+      "y": -363.2,
       "z": 282
     },
     {
@@ -4133,8 +4137,8 @@
       ],
       "imports": 11,
       "importedBy": 2,
-      "x": 20.8,
-      "y": -318.9,
+      "x": 18.8,
+      "y": -334.7,
       "z": 282
     },
     {
@@ -4163,8 +4167,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 3.7,
-      "y": -295.3,
+      "x": 1.7,
+      "y": -311.2,
       "z": 282
     },
     {
@@ -4189,8 +4193,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": -21.5,
-      "y": -280.8,
+      "x": -23.5,
+      "y": -296.6,
       "z": 282
     },
     {
@@ -4211,8 +4215,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -50.5,
-      "y": -277.7,
+      "x": -52.4,
+      "y": -293.6,
       "z": 282
     },
     {
@@ -4269,8 +4273,8 @@
       ],
       "imports": 5,
       "importedBy": 2,
-      "x": -78.1,
-      "y": -286.7,
+      "x": -80.1,
+      "y": -302.6,
       "z": 282
     },
     {
@@ -4291,8 +4295,8 @@
       ],
       "imports": 3,
       "importedBy": 1,
-      "x": -99.8,
-      "y": -306.2,
+      "x": -101.8,
+      "y": -322.1,
       "z": 282
     },
     {
@@ -4302,19 +4306,19 @@
       "sub": 1,
       "group": "host",
       "module": "host/metrics",
-      "doc": "Package probes implements capability-driven P2 Sentinel probes: systemd (D-Bus), Docker (Engine API unix socket), Kubernetes (injected), thermal/power (sysfs), GPU (nvidia-smi via execx or DRM sysfs), and privilege-free SMART/NVMe health.",
-      "loc": 466,
-      "testLoc": 93,
+      "doc": "Package probes implements capability-driven P2 Sentinel probes: systemd (D-Bus), Docker (Engine API unix socket), Kubernetes (injected), thermal/power (sysfs), GPU (nvidia-smi via execx or DRM sysfs), SMART/NVMe health + wear, mdraid (/proc/mdstat + sysfs), and ZFS (zpool via execx).",
+      "loc": 785,
+      "testLoc": 413,
       "files": [
         {
           "name": "probes.go",
-          "loc": 466
+          "loc": 785
         }
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": 279.2,
-      "y": -211,
+      "x": 292,
+      "y": -220.7,
       "z": 282
     },
     {
@@ -4325,18 +4329,18 @@
       "group": "host",
       "module": "host",
       "doc": "Package nftables renders and atomically applies allowlist-based nftables policies with anti-lockout safety floors and a 60-second local auto-rollback timer if the caller does not confirm connectivity.",
-      "loc": 183,
-      "testLoc": 72,
+      "loc": 178,
+      "testLoc": 147,
       "files": [
         {
           "name": "nftables.go",
-          "loc": 183
+          "loc": 178
         }
       ],
-      "imports": 2,
+      "imports": 3,
       "importedBy": 0,
-      "x": -111.6,
-      "y": -332.8,
+      "x": -113.6,
+      "y": -348.7,
       "z": 282
     },
     {
@@ -4357,8 +4361,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": -111.6,
-      "y": -361.9,
+      "x": -113.6,
+      "y": -377.8,
       "z": 282
     },
     {
@@ -4379,8 +4383,8 @@
       ],
       "imports": 5,
       "importedBy": 1,
-      "x": -99.8,
-      "y": -388.5,
+      "x": -101.8,
+      "y": -404.4,
       "z": 282
     },
     {
@@ -4401,8 +4405,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": -78.1,
-      "y": -408,
+      "x": -80.1,
+      "y": -423.8,
       "z": 282
     },
     {
@@ -4423,8 +4427,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -50.5,
-      "y": -416.9,
+      "x": -52.4,
+      "y": -432.8,
       "z": 282
     },
     {
@@ -4445,8 +4449,8 @@
       ],
       "imports": 2,
       "importedBy": 1,
-      "x": -21.5,
-      "y": -413.9,
+      "x": -23.5,
+      "y": -429.8,
       "z": 282
     },
     {
@@ -4487,8 +4491,8 @@
       ],
       "imports": 9,
       "importedBy": 2,
-      "x": 3.7,
-      "y": -399.4,
+      "x": 1.7,
+      "y": -415.2,
       "z": 282
     },
     {
@@ -4509,8 +4513,8 @@
       ],
       "imports": 4,
       "importedBy": 1,
-      "x": 20.8,
-      "y": -375.8,
+      "x": 18.8,
+      "y": -391.7,
       "z": 282
     },
     {
@@ -4598,7 +4602,7 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 242,
+      "x": 258,
       "y": 0,
       "z": 270
     },
@@ -4623,8 +4627,52 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 139.5,
-      "y": 199.5,
+      "x": 155.9,
+      "y": 210.6,
+      "z": 36
+    },
+    {
+      "id": "internal/primitive/atomicfs",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package atomicfs provides durable atomic filesystem publication primitives (temp write + fsync + parent-dir fsync + single rename + cleanup on failure) and a generic stage -\u003e verify -\u003e commit -\u003e compensate Ceremony primitive.",
+      "loc": 431,
+      "testLoc": 125,
+      "files": [
+        {
+          "name": "atomicfs.go",
+          "loc": 431
+        }
+      ],
+      "imports": 0,
+      "importedBy": 4,
+      "x": 254.7,
+      "y": 27.3,
+      "z": 270
+    },
+    {
+      "id": "internal/primitive/bounded",
+      "layer": "L0 纯原语",
+      "level": 0,
+      "sub": 3,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package bounded enforces hard upper bounds on io.Reader streams without silent truncation.",
+      "loc": 108,
+      "testLoc": 53,
+      "files": [
+        {
+          "name": "bounded.go",
+          "loc": 108
+        }
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": 150.3,
+      "y": 239,
       "z": 36
     },
     {
@@ -4649,8 +4697,8 @@
       ],
       "imports": 2,
       "importedBy": 3,
-      "x": 132.4,
-      "y": 228.3,
+      "x": 134.2,
+      "y": 263,
       "z": 36
     },
     {
@@ -4670,9 +4718,9 @@
         }
       ],
       "imports": 0,
-      "importedBy": 32,
-      "x": 238.4,
-      "y": 27.4,
+      "importedBy": 33,
+      "x": 244.9,
+      "y": 53,
       "z": 270
     },
     {
@@ -4696,8 +4744,8 @@
       ],
       "imports": 1,
       "importedBy": 1,
-      "x": 227.8,
-      "y": 53,
+      "x": 229.3,
+      "y": 75.6,
       "z": 270
     },
     {
@@ -4721,8 +4769,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 211,
-      "y": 75,
+      "x": 208.8,
+      "y": 93.8,
       "z": 270
     },
     {
@@ -4746,8 +4794,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 189,
-      "y": 91.8,
+      "x": 184.4,
+      "y": 106.6,
       "z": 270
     },
     {
@@ -4768,8 +4816,33 @@
       ],
       "imports": 1,
       "importedBy": 13,
-      "x": 163.4,
-      "y": 102.4,
+      "x": 157.7,
+      "y": 113.2,
+      "z": 270
+    },
+    {
+      "id": "internal/primitive/flock",
+      "layer": "L3a 原语",
+      "level": 3,
+      "sub": 0,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package flock provides non-blocking exclusive advisory file locks via flock(2).",
+      "loc": 69,
+      "testLoc": 30,
+      "files": [
+        {
+          "name": "flock.go",
+          "loc": 69
+        }
+      ],
+      "external": [
+        "golang.org/x/sys/unix"
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": 130.3,
+      "y": 113.2,
       "z": 270
     },
     {
@@ -4805,9 +4878,31 @@
       ],
       "imports": 1,
       "importedBy": 10,
-      "x": 136,
-      "y": 106,
+      "x": 103.6,
+      "y": 106.6,
       "z": 270
+    },
+    {
+      "id": "internal/primitive/genguard",
+      "layer": "L0 纯原语",
+      "level": 0,
+      "sub": 3,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package genguard provides a monotonic generation guard that serializes state transitions and rejects stale asynchronous callbacks (such as delayed rollback timers) from earlier generations.",
+      "loc": 67,
+      "testLoc": 63,
+      "files": [
+        {
+          "name": "genguard.go",
+          "loc": 67
+        }
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": 110.2,
+      "y": 279,
+      "z": 36
     },
     {
       "id": "internal/primitive/hashchain",
@@ -4827,8 +4922,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": 112.8,
-      "y": 250.5,
+      "x": 81.9,
+      "y": 284.6,
       "z": 36
     },
     {
@@ -4848,9 +4943,9 @@
         }
       ],
       "imports": 1,
-      "importedBy": 23,
-      "x": 108.6,
-      "y": 102.4,
+      "importedBy": 24,
+      "x": 79.2,
+      "y": 93.8,
       "z": 270
     },
     {
@@ -4874,8 +4969,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 83,
-      "y": 91.8,
+      "x": 58.7,
+      "y": 75.6,
       "z": 270
     },
     {
@@ -4885,19 +4980,19 @@
       "sub": 3,
       "group": "primitive",
       "module": "primitive",
-      "doc": "Package jsonstrict decodes JSON of the current model: unknown fields, trailing data and empty input are errors.",
-      "loc": 48,
-      "testLoc": 67,
+      "doc": "Package jsonstrict decodes JSON of the current model: unknown fields, duplicate keys at any nesting depth (including after Unicode escape decoding), trailing data and empty input are errors.",
+      "loc": 175,
+      "testLoc": 110,
       "files": [
         {
           "name": "decode.go",
-          "loc": 48
+          "loc": 175
         }
       ],
       "imports": 0,
       "importedBy": 32,
-      "x": 85,
-      "y": 261,
+      "x": 53.6,
+      "y": 279,
       "z": 36
     },
     {
@@ -4918,8 +5013,30 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 55.6,
-      "y": 257.4,
+      "x": 29.6,
+      "y": 263,
+      "z": 36
+    },
+    {
+      "id": "internal/primitive/lease",
+      "layer": "L0 纯原语",
+      "level": 0,
+      "sub": 3,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package lease provides a generic, concurrency-safe lease state machine: Pending -\u003e Active -\u003e Revoking -\u003e Revoked | Expired.",
+      "loc": 283,
+      "testLoc": 97,
+      "files": [
+        {
+          "name": "lease.go",
+          "loc": 283
+        }
+      ],
+      "imports": 0,
+      "importedBy": 1,
+      "x": 13.5,
+      "y": 239,
       "z": 36
     },
     {
@@ -4940,8 +5057,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 31.1,
-      "y": 240.6,
+      "x": 7.9,
+      "y": 210.6,
       "z": 36
     },
     {
@@ -4962,8 +5079,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 17.3,
-      "y": 214.3,
+      "x": 13.5,
+      "y": 182.3,
       "z": 36
     },
     {
@@ -4987,8 +5104,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 61,
-      "y": 75,
+      "x": 43.1,
+      "y": 53,
       "z": 270
     },
     {
@@ -5009,8 +5126,8 @@
       ],
       "imports": 0,
       "importedBy": 6,
-      "x": 44.2,
-      "y": 53,
+      "x": 33.3,
+      "y": 27.3,
       "z": 270
     },
     {
@@ -5034,8 +5151,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 33.6,
-      "y": 27.4,
+      "x": 30,
+      "y": -0,
       "z": 270
     },
     {
@@ -5056,8 +5173,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 30,
-      "y": 0,
+      "x": 33.3,
+      "y": -27.3,
       "z": 270
     },
     {
@@ -5081,8 +5198,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 33.6,
-      "y": -27.4,
+      "x": 43.1,
+      "y": -53,
       "z": 270
     },
     {
@@ -5103,8 +5220,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 44.2,
-      "y": -53,
+      "x": 58.7,
+      "y": -75.6,
       "z": 270
     },
     {
@@ -5140,8 +5257,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 61,
-      "y": -75,
+      "x": 79.2,
+      "y": -93.8,
       "z": 270
     },
     {
@@ -5162,8 +5279,8 @@
       ],
       "imports": 0,
       "importedBy": 7,
-      "x": 17.3,
-      "y": 184.6,
+      "x": 29.6,
+      "y": 158.3,
       "z": 36
     },
     {
@@ -5196,8 +5313,8 @@
       ],
       "imports": 0,
       "importedBy": 6,
-      "x": 31.1,
-      "y": 158.3,
+      "x": 53.6,
+      "y": 142.3,
       "z": 36
     },
     {
@@ -5218,8 +5335,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 55.6,
-      "y": 141.5,
+      "x": 81.9,
+      "y": 136.6,
       "z": 36
     },
     {
@@ -5240,8 +5357,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 83,
-      "y": -91.8,
+      "x": 103.6,
+      "y": -106.6,
       "z": 270
     },
     {
@@ -5262,8 +5379,8 @@
       ],
       "imports": 0,
       "importedBy": 30,
-      "x": 85,
-      "y": 137.9,
+      "x": 110.2,
+      "y": 142.3,
       "z": 36
     },
     {
@@ -5284,8 +5401,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 112.8,
-      "y": 148.4,
+      "x": 134.2,
+      "y": 158.3,
       "z": 36
     },
     {
@@ -5309,8 +5426,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 108.6,
-      "y": -102.4,
+      "x": 130.3,
+      "y": -113.2,
       "z": 270
     },
     {
@@ -5334,8 +5451,8 @@
       ],
       "imports": 1,
       "importedBy": 2,
-      "x": 136,
-      "y": -106,
+      "x": 157.7,
+      "y": -113.2,
       "z": 270
     },
     {
@@ -5356,8 +5473,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 163.4,
-      "y": -102.4,
+      "x": 184.4,
+      "y": -106.6,
       "z": 270
     },
     {
@@ -5367,19 +5484,23 @@
       "sub": 0,
       "group": "primitive",
       "module": "primitive",
-      "doc": "Package sysfs provides stateless, privilege-free readers for Linux /sys/class hardware telemetry (hwmon, thermal_zone, nvme, drm, power_supply).",
-      "loc": 225,
-      "testLoc": 59,
+      "doc": "Package sysfs provides stateless, privilege-free readers for Linux /sys and /proc hardware telemetry (hwmon, thermal_zone, nvme, drm, power_supply, mdraid).",
+      "loc": 475,
+      "testLoc": 137,
       "files": [
         {
+          "name": "mdraid.go",
+          "loc": 221
+        },
+        {
           "name": "sysfs.go",
-          "loc": 225
+          "loc": 254
         }
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 189,
-      "y": -91.8,
+      "x": 208.8,
+      "y": -93.8,
       "z": 270
     },
     {
@@ -5400,8 +5521,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 211,
-      "y": -75,
+      "x": 229.3,
+      "y": -75.6,
       "z": 270
     },
     {
@@ -5422,8 +5543,8 @@
       ],
       "imports": 0,
       "importedBy": 5,
-      "x": 132.4,
-      "y": 170.6,
+      "x": 150.3,
+      "y": 182.3,
       "z": 36
     },
     {
@@ -5448,7 +5569,7 @@
       ],
       "imports": 0,
       "importedBy": 4,
-      "x": 227.8,
+      "x": 244.9,
       "y": -53,
       "z": 270
     },
@@ -5473,8 +5594,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 238.4,
-      "y": -27.4,
+      "x": 254.7,
+      "y": -27.3,
       "z": 270
     },
     {
@@ -5528,7 +5649,7 @@
       ],
       "imports": 3,
       "importedBy": 2,
-      "x": -136,
+      "x": -144,
       "y": 0,
       "z": 270
     },
@@ -5550,8 +5671,8 @@
       ],
       "imports": 1,
       "importedBy": 7,
-      "x": -146.5,
-      "y": 320.1,
+      "x": -156.5,
+      "y": 341.9,
       "z": 60
     },
     {
@@ -5562,7 +5683,7 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the host agent's service provider interface: the only way it touches the machine.",
-      "loc": 1452,
+      "loc": 1485,
       "testLoc": 0,
       "files": [
         {
@@ -5599,7 +5720,7 @@
         },
         {
           "name": "host_metrics.go",
-          "loc": 232
+          "loc": 265
         },
         {
           "name": "kube.go",
@@ -5672,8 +5793,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -403.3,
-      "y": 143.4,
+      "x": -425.9,
+      "y": 151.4,
       "z": 84
     },
     {
@@ -5939,7 +6060,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1690,
+      "loc": 1704,
       "testLoc": 21,
       "files": [
         {
@@ -5960,7 +6081,7 @@
         },
         {
           "name": "files.go",
-          "loc": 308
+          "loc": 322
         },
         {
           "name": "host.go",
@@ -6150,8 +6271,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -465.2,
-      "y": -27.2,
+      "x": -489.2,
+      "y": -28.6,
       "z": 96
     },
     {
@@ -6163,7 +6284,7 @@
       "module": "validate",
       "doc": "Package validate holds pure input validation rules shared by the domain.",
       "loc": 381,
-      "testLoc": 94,
+      "testLoc": 174,
       "files": [
         {
           "name": "account.go",
@@ -6176,8 +6297,8 @@
       ],
       "imports": 1,
       "importedBy": 33,
-      "x": -9.2,
-      "y": 313.9,
+      "x": -9.9,
+      "y": 337.9,
       "z": 48
     },
     {
@@ -6210,19 +6331,19 @@
       "group": "tools",
       "module": "tools/apigen",
       "doc": "Command apigen generates the API contract from the code: every operation's name, policy class, effect, confirmation tier, resource, framing, params and result structure, the error codes, the reason words and the setting items.",
-      "loc": 596,
+      "loc": 628,
       "testLoc": 142,
       "files": [
         {
           "name": "main.go",
-          "loc": 454
+          "loc": 486
         },
         {
           "name": "ts.go",
           "loc": 142
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 0,
       "x": -97.4,
       "y": -28.6,
@@ -6284,12 +6405,12 @@
       "group": "tools",
       "module": "tools/redactgen",
       "doc": "Command redactgen generates the structured audit projections from audit tags on API types.",
-      "loc": 183,
+      "loc": 190,
       "testLoc": 22,
       "files": [
         {
           "name": "main.go",
-          "loc": 183
+          "loc": 190
         }
       ],
       "imports": 1,
@@ -6306,15 +6427,15 @@
       "group": "tools",
       "module": "tools/websync",
       "doc": "Command websync puts the AirCLI-Web build output into internal/webui/site, which the airctl binary embeds and the control service serves as the console.",
-      "loc": 88,
+      "loc": 99,
       "testLoc": 56,
       "files": [
         {
           "name": "main.go",
-          "loc": 88
+          "loc": 99
         }
       ],
-      "imports": 1,
+      "imports": 2,
       "importedBy": 0,
       "x": 85.4,
       "y": -54.9,
@@ -6572,6 +6693,14 @@
     },
     {
       "from": "cmd/airctl",
+      "to": "internal/primitive/atomicfs"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/primitive/bounded"
+    },
+    {
+      "from": "cmd/airctl",
       "to": "internal/primitive/clock"
     },
     {
@@ -6628,7 +6757,15 @@
     },
     {
       "from": "internal/adapter/snapshot",
+      "to": "internal/primitive/clock"
+    },
+    {
+      "from": "internal/adapter/snapshot",
       "to": "internal/primitive/fsx"
+    },
+    {
+      "from": "internal/adapter/snapshot",
+      "to": "internal/primitive/ids"
     },
     {
       "from": "internal/adapter/snapshot",
@@ -7437,6 +7574,10 @@
     {
       "from": "internal/cli",
       "to": "internal/i18n"
+    },
+    {
+      "from": "internal/cli",
+      "to": "internal/primitive/atomicfs"
     },
     {
       "from": "internal/cli",
@@ -8332,6 +8473,10 @@
     },
     {
       "from": "internal/control/app/node",
+      "to": "internal/primitive/lease"
+    },
+    {
+      "from": "internal/control/app/node",
       "to": "internal/primitive/platsign"
     },
     {
@@ -9184,6 +9329,10 @@
     },
     {
       "from": "internal/daemon",
+      "to": "internal/primitive/flock"
+    },
+    {
+      "from": "internal/daemon",
       "to": "internal/primitive/peercred"
     },
     {
@@ -9429,6 +9578,10 @@
     {
       "from": "internal/host/nftables",
       "to": "internal/primitive/execx"
+    },
+    {
+      "from": "internal/host/nftables",
+      "to": "internal/primitive/genguard"
     },
     {
       "from": "internal/host/packages",
@@ -9915,6 +10068,10 @@
       "to": "internal/i18n"
     },
     {
+      "from": "tools/apigen",
+      "to": "internal/primitive/atomicfs"
+    },
+    {
       "from": "tools/archgraph",
       "to": "internal/archtest"
     },
@@ -9925,13 +10082,17 @@
     {
       "from": "tools/websync",
       "to": "internal/contract"
+    },
+    {
+      "from": "tools/websync",
+      "to": "internal/primitive/atomicfs"
     }
   ],
   "stats": {
-    "packages": 194,
-    "loc": 136516,
-    "testLoc": 44315,
-    "edges": 901,
+    "packages": 199,
+    "loc": 138799,
+    "testLoc": 46020,
+    "edges": 911,
     "violations": 0,
     "unassigned": 0
   }

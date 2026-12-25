@@ -84,6 +84,8 @@ type Module struct {
 	BackupTempDir string
 
 	tunnelInit       sync.Once
+	workLeaseOnce    sync.Once
+	workLeases       *WorkLeaseManager
 	relayMu          sync.Mutex
 	relayFiles       map[string]relayFileEntry
 	relayCleanupOnce sync.Once

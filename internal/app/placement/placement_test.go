@@ -72,14 +72,14 @@ func TestPlaceWritesBothFilesAtomically(t *testing.T) {
 	if err := fs.EnsureDir(root, 0o700, 990, 991); err != nil {
 		t.Fatal(err)
 	}
-	if err := fs.WriteFile(root+"/site-1.key.tmp", []byte("torn"), 0o600, 0, 0); err != nil {
-		t.Fatal(err)
-	}
 	got, err := p.Place(context.Background(), root+"/site-1", m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Chain != root+"/site-1.crt" || got.Key != root+"/site-1.key" || len(got.Fingerprint) != 64 {
+	genName := "site-1.gen-" + got.Fingerprint[:12]
+	wantChain := root + "/" + genName + "/tls.crt"
+	wantKey := root + "/" + genName + "/tls.key"
+	if got.Chain != wantChain || got.Key != wantKey || len(got.Fingerprint) != 64 {
 		t.Fatalf("placed %+v", got)
 	}
 	for _, f := range []string{got.Chain, got.Key} {
@@ -89,8 +89,8 @@ func TestPlaceWritesBothFilesAtomically(t *testing.T) {
 		}
 	}
 	names, _ := fs.List(root)
-	if !slices.Equal(names, []string{"site-1.crt", "site-1.key"}) {
-		t.Fatalf("root holds %v (no .tmp may remain)", names)
+	if !slices.Equal(names, []string{genName}) {
+		t.Fatalf("root holds %v, want [%s] (no .tmp may remain)", names, genName)
 	}
 	st, _ := fs.Stat(root)
 	if st.Mode != 0o700 || st.UID != 990 {
@@ -140,19 +140,23 @@ func TestPlaceWithoutTheRootsParentFails(t *testing.T) {
 
 func TestPruneKeepsOnlyTheNamedTargets(t *testing.T) {
 	p, fs, m := setup(t)
+	var fp string
 	for _, n := range []string{"site-1", "site-2"} {
-		if _, err := p.Place(context.Background(), root+"/"+n, m); err != nil {
+		got, err := p.Place(context.Background(), root+"/"+n, m)
+		if err != nil {
 			t.Fatal(err)
 		}
+		fp = got.Fingerprint
 	}
-	_ = fs.WriteFile(root+"/site-1.crt.tmp", []byte("x"), 0o600, 0, 0)
+	_ = fs.WriteFile(root+"/site-1.gen-"+fp[:12]+".tmp", []byte("x"), 0o600, 0, 0)
 	_ = fs.WriteFile(root+"/notes.txt", []byte("x"), 0o600, 0, 0)
 	removed, err := p.Prune(context.Background(), []string{root + "/site-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(removed, []string{root + "/site-1.crt.tmp", root + "/site-2.crt", root + "/site-2.key"}) {
-		t.Fatalf("removed %v", removed)
+	wantRemoved := []string{root + "/site-1.gen-" + fp[:12] + ".tmp", root + "/site-2.gen-" + fp[:12]}
+	if !slices.Equal(removed, wantRemoved) {
+		t.Fatalf("removed %v, want %v", removed, wantRemoved)
 	}
 	if _, err := p.Prune(context.Background(), []string{"/etc/x"}); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("keep outside the root: %v", err)

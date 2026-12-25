@@ -114,7 +114,7 @@ func LoadInstalled(fs spi.Files, file string) (Installed, bool, error) {
 // ParseInstalled strictly decodes an applied record: one JSON object,
 // no unknown or repeated fields, every required field set.
 func ParseInstalled(b []byte) (Installed, error) {
-	keys, err := topLevelKeys(b)
+	keys, err := jsonstrict.ObjectKeys(b)
 	if err != nil {
 		return Installed{}, err
 	}

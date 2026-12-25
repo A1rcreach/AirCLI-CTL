@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/bounded"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/spf13/cobra"
@@ -219,11 +220,20 @@ func restoreEncryptedBackup(inPath string, pass []byte, destDir string) error {
 		return err
 	}
 	defer gz.Close()
-	tr := tar.NewReader(gz)
+	return restoreTarArchive(gz, destDir, 256<<20)
+}
+
+func restoreTarArchive(r io.Reader, destDir string, maxEntryBytes int64) error {
 	if err := os.MkdirAll(destDir, 0o700); err != nil {
 		return err
 	}
-	destClean := filepath.Clean(destDir)
+	root, err := os.OpenRoot(destDir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+
+	tr := tar.NewReader(r)
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -232,6 +242,9 @@ func restoreEncryptedBackup(inPath string, pass []byte, destDir string) error {
 		if err != nil {
 			return err
 		}
+		if hdr.Typeflag != tar.TypeReg {
+			return fmt.Errorf("unsafe backup entry %q: unsupported tar type %q", hdr.Name, hdr.Typeflag)
+		}
 		if strings.Contains(hdr.Name, "\\") || strings.HasPrefix(hdr.Name, "/") {
 			return fmt.Errorf("unsafe backup entry %q", hdr.Name)
 		}
@@ -239,19 +252,25 @@ func restoreEncryptedBackup(inPath string, pass []byte, destDir string) error {
 		if rel == "." || rel == ".." || filepath.IsAbs(rel) || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return fmt.Errorf("unsafe backup entry %q", hdr.Name)
 		}
-		target := filepath.Join(destClean, rel)
-		if !strings.HasPrefix(target, destClean+string(filepath.Separator)) {
-			return fmt.Errorf("unsafe backup entry %q", hdr.Name)
-		}
-		data, err := io.ReadAll(io.LimitReader(tr, 256<<20))
+		data, err := bounded.ReadAll(tr, maxEntryBytes)
 		if err != nil {
-			return err
+			return fmt.Errorf("read backup entry %q: %w", hdr.Name, err)
 		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-			return err
+		if dir := filepath.Dir(rel); dir != "." {
+			if err := root.MkdirAll(dir, 0o700); err != nil {
+				return fmt.Errorf("mkdir %q: %w", dir, err)
+			}
 		}
-		if err := os.WriteFile(target, data, 0o600); err != nil {
-			return err
+		f, err := root.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+		if err != nil {
+			return fmt.Errorf("open %q: %w", rel, err)
+		}
+		if _, werr := f.Write(data); werr != nil {
+			_ = f.Close()
+			return fmt.Errorf("write %q: %w", rel, werr)
+		}
+		if cerr := f.Close(); cerr != nil {
+			return fmt.Errorf("close %q: %w", rel, cerr)
 		}
 	}
 	return nil

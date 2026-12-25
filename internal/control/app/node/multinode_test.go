@@ -548,7 +548,7 @@ func TestRestoreCancelAbortClearsPartialAndLateApplyRearms(t *testing.T) {
 func peerWorkReportConfirm(t *testing.T, hub *nodemod.Module, nodeID, jobID string, ok bool, errMsg string) error {
 	t.Helper()
 	_, err := hub.SessionCall(context.Background(), nodeID, api.OpNodeWorkReport, &api.NodeWorkReportParams{
-		NodeID: nodeID, WorkID: jobID + ":confirm:" + nodeID, OK: ok, Error: errMsg,
+		NodeID: nodeID, JobID: jobID, Kind: string(dn.WorkRestoreConfirm), OK: ok, Error: errMsg,
 	})
 	return err
 }

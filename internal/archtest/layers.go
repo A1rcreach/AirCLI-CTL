@@ -44,6 +44,9 @@ var PurePrimitives = []string{
 	"internal/primitive/aeadstream",
 	"internal/primitive/keyset",
 	"internal/primitive/cfgver",
+	"internal/primitive/bounded",
+	"internal/primitive/lease",
+	"internal/primitive/genguard",
 }
 
 func withPure(base ...string) []string {
@@ -75,6 +78,9 @@ var Layers = []Layer{
 	{"internal/primitive/aeadstream", 0, 3, "L0 纯原语", nil},
 	{"internal/primitive/keyset", 0, 3, "L0 纯原语", nil},
 	{"internal/primitive/cfgver", 0, 3, "L0 纯原语", []string{"internal/primitive/redact", "internal/primitive/sha256hex"}},
+	{"internal/primitive/bounded", 0, 3, "L0 纯原语", nil},
+	{"internal/primitive/lease", 0, 3, "L0 纯原语", nil},
+	{"internal/primitive/genguard", 0, 3, "L0 纯原语", nil},
 	// the input rules both planes hold the wire's values to (names, paths,
 	// text) and the syntax of secret references (pure leaves)
 	{"internal/validate", 0, 4, "L0 输入规则", []string{"internal/fault"}},
@@ -119,7 +125,7 @@ var Layers = []Layer{
 	{"internal/app/wiring", 4, 3, "L4.3 装配", []string{"internal/runtimes", "internal/api", "internal/domain", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app"}},
 
 	// L5 entry
-	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/domain/access", "internal/primitive/peercred", "internal/primitive/activation", "internal/primitive/sdnotify", "internal/app/dispatch", "internal/app/wiring"}},
+	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/domain/access", "internal/primitive/peercred", "internal/primitive/activation", "internal/primitive/sdnotify", "internal/primitive/flock", "internal/app/dispatch", "internal/app/wiring"}},
 
 	// The control plane (the control service, airctl.service): the same stack
 	// in its own tree. It holds the business data and decides; it reaches
@@ -140,7 +146,7 @@ var Layers = []Layer{
 	{"internal/apiclient", 6, 0, "L6 客户端", []string{"internal/api"}},
 	// the web console's build output the control service serves (cmd hands it over)
 	{"internal/webui", 6, 3, "L6 网页控制台产物", nil},
-	{"internal/cli", 6, 1, "L6 客户端", []string{"internal/runtimes", "internal/api", "internal/apiclient", "internal/i18n", "internal/primitive/tlsbundle", "internal/primitive/jsonstrict"}},
+	{"internal/cli", 6, 1, "L6 客户端", []string{"internal/runtimes", "internal/api", "internal/apiclient", "internal/i18n", "internal/primitive/tlsbundle", "internal/primitive/jsonstrict", "internal/primitive/atomicfs"}},
 
 	// composition root and the process entries it runs (__credexec, …)
 	{"cmd", RootLevel, 0, "组合根", []string{"internal", "cmd"}},
@@ -151,8 +157,8 @@ var Layers = []Layer{
 	{"internal/archtest", SupportLevel, 0, "测试与工具", nil},
 	{"test", SupportLevel, 0, "测试与工具", []string{"internal"}},
 	{"tools/doccheck", SupportLevel, 0, "测试与工具", []string{"internal/api", "internal/app/install", "internal/control/server"}},
-	{"tools/apigen", SupportLevel, 0, "测试与工具", []string{"internal/runtimes", "internal/api", "internal/contract", "internal/app/wiring", "internal/control/app/module", "internal/control/app/wiring", "internal/control/app/authz", "internal/control/domain/service", "internal/domain/access", "internal/i18n"}},
-	{"tools/websync", SupportLevel, 0, "测试与工具", []string{"internal/contract"}},
+	{"tools/apigen", SupportLevel, 0, "测试与工具", []string{"internal/primitive/atomicfs", "internal/runtimes", "internal/api", "internal/contract", "internal/app/wiring", "internal/control/app/module", "internal/control/app/wiring", "internal/control/app/authz", "internal/control/domain/service", "internal/domain/access", "internal/i18n"}},
+	{"tools/websync", SupportLevel, 0, "测试与工具", []string{"internal/contract", "internal/primitive/atomicfs"}},
 	{"tools/redactgen", SupportLevel, 0, "测试与工具", []string{"internal/api"}},
 	{"tools", SupportLevel, 0, "测试与工具", []string{"internal/archtest"}},
 }

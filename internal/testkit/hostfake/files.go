@@ -166,7 +166,7 @@ func (f *Files) OpenCreate(abs string, mode uint32, uid, gid int) (io.WriteClose
 	return &writer{f: f, abs: abs, e: f.M[abs]}, nil
 }
 
-// Rename renames.
+// Rename renames a file or directory (moving all descendants when from is a directory).
 func (f *Files) Rename(from, to string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -176,6 +176,20 @@ func (f *Files) Rename(from, to string) error {
 	}
 	delete(f.M, from)
 	f.M[to] = e
+	if e.info.IsDir {
+		prefix := from + "/"
+		var moved []string
+		for p := range f.M {
+			if strings.HasPrefix(p, prefix) {
+				moved = append(moved, p)
+			}
+		}
+		for _, p := range moved {
+			ce := f.M[p]
+			delete(f.M, p)
+			f.M[to+strings.TrimPrefix(p, from)] = ce
+		}
+	}
 	return nil
 }
 

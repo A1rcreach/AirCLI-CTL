@@ -226,7 +226,7 @@ func runDaemon(configPath, listen string) error {
 	// database closes: deferred calls run in reverse)
 	defer a.core.Scheduler.Flush(context.WithoutCancel(ctx))
 	defer a.core.Scheduler.Wait()
-	var ln *net.UnixListener
+	var ln net.Listener
 	if listen != "" {
 		ln, err = daemon.Listen(listen, 0o666)
 	} else {

@@ -8,11 +8,11 @@ import (
 	"fmt"
 	"net/netip"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/genguard"
 )
 
 const DefaultConfirmWindow = 60 * time.Second
@@ -113,7 +113,7 @@ type Manager struct {
 	ConfirmWindow time.Duration
 	RunNFT        func(ctx context.Context, script string) error
 
-	mu         sync.Mutex
+	guard      genguard.Guard
 	active     string
 	pending    string
 	timer      *time.Timer
@@ -128,56 +128,51 @@ func (m *Manager) applyScript(ctx context.Context, script string) error {
 	return err
 }
 
-// Apply renders and applies rules, arming a local rollback timer to restore the
-// previous ruleset unless Confirm is called within ConfirmWindow (default 60s).
+// Apply renders and applies rules, arming a generation-guarded rollback timer
+// to restore the previous ruleset unless Confirm is called within ConfirmWindow.
 func (m *Manager) Apply(ctx context.Context, rules []Rule, floor FloorConfig) error {
 	script, err := Render(rules, floor)
 	if err != nil {
-		return err
-	}
-	if err := m.applyScript(ctx, script); err != nil {
 		return err
 	}
 	win := m.ConfirmWindow
 	if win <= 0 {
 		win = DefaultConfirmWindow
 	}
-	m.mu.Lock()
-	if m.timer != nil {
-		m.timer.Stop()
-	}
-	prev := m.active
-	m.pending = script
-	m.timer = time.AfterFunc(win, func() {
-		m.mu.Lock()
-		if m.pending != script {
-			m.mu.Unlock()
-			return
+	_, err = m.guard.Advance(func(gen uint64) error {
+		if err := m.applyScript(ctx, script); err != nil {
+			return err
 		}
-		m.pending = ""
-		m.rollbacked++
-		m.mu.Unlock()
-		if prev == "" {
-			prev = "delete table inet airctl\n"
+		if m.timer != nil {
+			m.timer.Stop()
 		}
-		_ = m.applyScript(context.Background(), prev)
+		prev := m.active
+		m.pending = script
+		m.timer = time.AfterFunc(win, func() {
+			m.guard.RunIfCurrent(gen, func() {
+				m.pending = ""
+				m.timer = nil
+				m.rollbacked++
+				restore := prev
+				if restore == "" {
+					restore = "delete table inet airctl\n"
+				}
+				_ = m.applyScript(context.Background(), restore)
+			})
+		})
+		return nil
 	})
-	m.mu.Unlock()
-	return nil
+	return err
 }
 
 // Confirm commits the pending ruleset and cancels the auto-rollback timer.
 func (m *Manager) Confirm() bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if m.pending == "" {
-		return false
-	}
-	if m.timer != nil {
-		m.timer.Stop()
-		m.timer = nil
-	}
-	m.active = m.pending
-	m.pending = ""
-	return true
+	return m.guard.Commit(func(uint64) {
+		if m.timer != nil {
+			m.timer.Stop()
+			m.timer = nil
+		}
+		m.active = m.pending
+		m.pending = ""
+	})
 }

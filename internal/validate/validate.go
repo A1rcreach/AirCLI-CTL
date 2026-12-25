@@ -97,7 +97,7 @@ func ContainerID(s string) error {
 
 // kubeNameRe is a Kubernetes object name: a DNS subdomain (RFC 1123:
 // lowercase labels joined by dots, at most 253 characters).
-var kubeNameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
+var kubeNameRe = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 
 // KubeName validates a Kubernetes namespace or object name.
 func KubeName(s, what string) error {

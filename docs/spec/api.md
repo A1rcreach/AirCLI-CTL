@@ -253,7 +253,7 @@
 | `node.session.backup.report` | internal | 写 | `{node_id, run_id, kind, phase, relay_token, snapshot_id, object_key, manifest_key, header_sha256, payload_sha256, manifest_sha256, prev_manifest_sha256, ciphertext_sha256, ciphertext_bytes, error_code, error_detail}` |
 | `node.session.heartbeat` | internal | 写 | `{node_id, applied_generation}` |
 | `node.session.notify.report` | internal | 写 | `{node_id, spoke_epoch, hub_epoch, snapshot_id, snapshot_done, is_snapshot, lag_estimate, states, events, overflow}` |
-| `node.session.work.report` | internal | 写 | `{node_id, work_id, ok, error, payload_json, payload_sha256, chunk_index, chunk_total}` |
+| `node.session.work.report` | internal | 写 | `{node_id, work_id, job_id, kind, ok, error, payload_json, payload_sha256, chunk_index, chunk_total}` |
 | `node.show` | authorized |  | `{id}` |
 | `node.sync.cancel` | authorized | 写 | `{id}` |
 | `node.sync.create` | authorized | 写 | `{source_node_id, targets, objects, conflict}` |

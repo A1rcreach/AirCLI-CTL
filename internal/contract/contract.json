@@ -20482,6 +20482,20 @@
     "optional": false
    },
    {
+    "name": "job_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
     "name": "ok",
     "type": {
      "kind": "boolean"
@@ -36803,6 +36817,14 @@
    "text": {
     "en": "Uses must be \u003e= 0",
     "zh-CN": "uses 必须 \u003e= 0"
+   }
+  },
+  {
+   "key": "err.detail.node.work_lease_owner_mismatch",
+   "params": [],
+   "text": {
+    "en": "Work lease owner mismatch",
+    "zh-CN": "工作租约归属节点不匹配"
    }
   },
   {

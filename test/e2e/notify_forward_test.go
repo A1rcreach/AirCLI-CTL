@@ -6,8 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"os"
-	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -22,6 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/ctlstore"
 )
 
 type stepClock struct {
@@ -86,21 +85,8 @@ type forwardHarness struct {
 
 func newForwardHarness(t *testing.T, nodeID string) *forwardHarness {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "db")
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	hubPath := filepath.Join(dir, "hub.db")
-	hubDB, err := sqlite.Open(hubPath, "k1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = hubDB.Close() })
-	spokeDB, err := sqlite.Open(filepath.Join(dir, "spoke.db"), "k1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = spokeDB.Close() })
+	hubDB, hubPath := ctlstore.NewPath(t, "k1")
+	spokeDB := ctlstore.New(t, "k1")
 
 	hubClk := &stepClock{t: time.Unix(1_750_000_000, 0)}
 	spokeClk := &stepClock{t: time.Unix(1_750_000_000, 0)}

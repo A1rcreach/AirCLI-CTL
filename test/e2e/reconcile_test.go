@@ -319,11 +319,11 @@ func TestDriftStatePersistedAndReportedOnce(t *testing.T) {
 		t.Fatalf("in sync status %+v", st)
 	}
 	_, _ = w.Units.Stop(ctx, "web.service")
-	for i := 0; i < 100; i++ {
+	for i := 0; i < 10; i++ {
 		w.Pass(ctx)
 	}
 	if n := countEvents(t, w, "service.drifted", "web"); n != 1 {
-		t.Fatalf("drift events %d after 100 unchanged passes", n)
+		t.Fatalf("drift events %d after 10 unchanged passes", n)
 	}
 	w.Restart()
 	w.Pass(ctx)

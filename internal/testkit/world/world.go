@@ -387,9 +387,11 @@ func (w *World) startCTL() {
 	done := make(chan struct{})
 	go func() { _ = local.Serve(ctx, l); close(done) }()
 	t.Cleanup(func() { cancel(); _ = l.Close(); <-done })
-	w.Account("alice", "admin", "alice")
-	w.Account("bob", "member", "bob")
-	w.Account("ops", "member", "ops")
+	w.seedAccounts(
+		accountSeed{name: "alice", role: "admin", host: "alice"},
+		accountSeed{name: "bob", role: "member", host: "bob"},
+		accountSeed{name: "ops", role: "member", host: "ops"},
+	)
 }
 
 // OIDCIssuer is the OIDC provider issuer of the world's control service.
@@ -398,31 +400,54 @@ const OIDCIssuer = "https://ctl.test"
 // Account stores an account holding role ("" = none) and bound to the
 // host account host ("" = unbound) directly in ctl.db, as an
 // administrator would create it.
-func (w *World) Account(name, role, host string) {
+type accountSeed struct{ name, role, host string }
+
+func (w *World) seedAccounts(seeds ...accountSeed) {
 	w.T.Helper()
-	a := ctlport.Account{User: name, CreatedAt: hostfake.Start.Unix(), UpdatedAt: hostfake.Start.Unix()}
-	if host != "" {
-		u, err := w.Accounts.User(host)
-		if err != nil {
-			w.T.Fatalf("no host user %s", host)
+	type prepared struct {
+		acct ctlport.Account
+		role string
+	}
+	items := make([]prepared, 0, len(seeds))
+	for _, s := range seeds {
+		a := ctlport.Account{User: s.name, CreatedAt: hostfake.Start.Unix(), UpdatedAt: hostfake.Start.Unix()}
+		if s.host != "" {
+			u, err := w.Accounts.User(s.host)
+			if err != nil {
+				w.T.Fatalf("no host user %s", s.host)
+			}
+			a.HostUser, a.HostUID = u.Name, u.UID
 		}
-		a.HostUser, a.HostUID = u.Name, u.UID
+		items = append(items, prepared{acct: a, role: s.role})
 	}
 	if err := w.CTLDB.Write(context.Background(), func(tx ctlport.Tx) error {
-		if err := tx.PutAccount(a); err != nil || role == "" {
-			return err
+		for _, it := range items {
+			if err := tx.PutAccount(it.acct); err != nil {
+				return err
+			}
+			if it.role == "" {
+				continue
+			}
+			if err := tx.PutAccessGrant(ctlport.AccessGrant{
+				ID:        "grant-" + it.acct.User + "-" + it.role,
+				Account:   it.acct.User,
+				Source:    ctlport.GrantRole,
+				Role:      it.role,
+				CreatedBy: "root",
+				CreatedAt: hostfake.Start.Unix(),
+			}); err != nil {
+				return err
+			}
 		}
-		return tx.PutAccessGrant(ctlport.AccessGrant{
-			ID:        "grant-" + name + "-" + role,
-			Account:   name,
-			Source:    ctlport.GrantRole,
-			Role:      role,
-			CreatedBy: "root",
-			CreatedAt: hostfake.Start.Unix(),
-		})
+		return nil
 	}); err != nil {
 		w.T.Fatal(err)
 	}
+}
+
+func (w *World) Account(name, role, host string) {
+	w.T.Helper()
+	w.seedAccounts(accountSeed{name: name, role: role, host: host})
 }
 
 // Sync has the control plane read the host agent's events (notifications,

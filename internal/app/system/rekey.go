@@ -183,13 +183,13 @@ func (p promised) Outcomes(work json.RawMessage) []string { return p.m.restart()
 
 // Interrupted: after a rekey or its promotion the master key rotation
 // waits for the restart.
-func (p promised) Interrupted(ctx context.Context, work json.RawMessage, receipt string) {
+func (p promised) Interrupted(ctx context.Context, work json.RawMessage, receipt string) error {
 	r := p.m.restart()
 	var op api.Op
 	if jsonstrict.Decode(work, &op) == nil && (op == api.OpSystemControlRekey || op == api.OpSystemControlRekeyPromote) {
 		r.Unfinished = api.NotifyBody(api.EventControlRestartFailed) + "_rekey"
 	}
-	r.Interrupted(ctx, work, receipt)
+	return r.Interrupted(ctx, work, receipt)
 }
 
 func (m *Module) restart() module.SelfRestart {

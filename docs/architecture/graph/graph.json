@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 24,
-      "loc": 12042
+      "loc": 12054
     },
     {
       "level": 0,
@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 29,
-      "loc": 14808
+      "loc": 14880
     },
     {
       "level": 1,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 3905
+      "loc": 3917
     },
     {
       "level": 3,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 61,
-      "loc": 32725
+      "loc": 32830
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 55730
+      "loc": 55775
     },
     {
       "level": 5,
@@ -106,7 +106,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 9649
+      "loc": 9650
     },
     {
       "level": 7,
@@ -491,15 +491,15 @@
       "group": "app",
       "module": "app/audit",
       "doc": "Package audit keeps the host agent's execution log (exec_log): the dispatcher writes an intent record before a request runs (a request whose intent cannot be written is refused) and a result record after.",
-      "loc": 290,
+      "loc": 292,
       "testLoc": 148,
       "files": [
         {
           "name": "audit.go",
-          "loc": 290
+          "loc": 292
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 1,
       "x": 189.7,
       "y": 80.2,
@@ -688,7 +688,7 @@
       "group": "app",
       "module": "app/module",
       "doc": "Package module holds what every application module shares: the call context (with its authorization Grant), the operation table entry (OpDef), the contract a module declares to the composition root (Contract), and the small interfaces modules collaborate through.",
-      "loc": 718,
+      "loc": 720,
       "testLoc": 43,
       "files": [
         {
@@ -717,7 +717,7 @@
         },
         {
           "name": "promise.go",
-          "loc": 117
+          "loc": 118
         },
         {
           "name": "request.go",
@@ -725,7 +725,7 @@
         },
         {
           "name": "restart.go",
-          "loc": 74
+          "loc": 75
         },
         {
           "name": "roots.go",
@@ -1048,12 +1048,12 @@
       "group": "app",
       "module": "app/task",
       "doc": "Package task runs the long extension tasks (an image pull) the way the receipt-first operations run: ext.start answers with a receipt once the task is promised (module.Promise), the task runs after the reply, and its outcome is the event service.ext.done or service.ext.failed (data the receipt's operation id).",
-      "loc": 409,
-      "testLoc": 500,
+      "loc": 412,
+      "testLoc": 554,
       "files": [
         {
           "name": "task.go",
-          "loc": 409
+          "loc": 412
         }
       ],
       "imports": 12,
@@ -1284,12 +1284,12 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package acme is the control service's ACME client (port.ACME) over golang.org/x/crypto/acme (the only package allowed to import it): it registers the account and turns a certificate request into a chain by the RFC 8555 order flow with HTTP-01 challenges.",
-      "loc": 202,
+      "loc": 214,
       "testLoc": 63,
       "files": [
         {
           "name": "acme.go",
-          "loc": 126
+          "loc": 138
         },
         {
           "name": "dns01.go",
@@ -1377,12 +1377,12 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package blobstore provides composable BlobStore middlewares (integrity, resilience, metrics) and the target-kind factory.",
-      "loc": 368,
+      "loc": 378,
       "testLoc": 0,
       "files": [
         {
           "name": "middleware.go",
-          "loc": 368
+          "loc": 378
         }
       ],
       "imports": 4,
@@ -1399,12 +1399,12 @@
       "group": "control",
       "module": "control/adapter/blobstore",
       "doc": "Package filesystem implements port.BlobStore over an explicit local or mounted directory using fsx openat2 descriptors (no symlink following, no path traversal, atomic create-only commits).",
-      "loc": 342,
+      "loc": 347,
       "testLoc": 89,
       "files": [
         {
           "name": "filesystem.go",
-          "loc": 342
+          "loc": 347
         }
       ],
       "imports": 4,
@@ -1421,12 +1421,12 @@
       "group": "control",
       "module": "control/adapter/blobstore",
       "doc": "Package s3 implements port.BlobStore over S3-compatible object storage (AWS S3, Cloudflare R2, MinIO) using internal/primitive/sigv4 and netguard.",
-      "loc": 615,
-      "testLoc": 383,
+      "loc": 650,
+      "testLoc": 463,
       "files": [
         {
           "name": "s3.go",
-          "loc": 615
+          "loc": 650
         }
       ],
       "imports": 7,
@@ -1443,12 +1443,12 @@
       "group": "control",
       "module": "control/adapter/blobstore",
       "doc": "Package sftp implements port.BlobStore over SSH/SFTP using golang.org/x/crypto/ssh with mandatory Host Key Pinning, netguard dialing, atomic staged writes, and negotiated fsync@openssh.com durability.",
-      "loc": 991,
-      "testLoc": 446,
+      "loc": 995,
+      "testLoc": 449,
       "files": [
         {
           "name": "sftp.go",
-          "loc": 991
+          "loc": 995
         }
       ],
       "external": [
@@ -1837,16 +1837,16 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package audit writes and reads the control service's audit chain.",
-      "loc": 205,
+      "loc": 222,
       "testLoc": 0,
       "files": [
         {
           "name": "audit.go",
-          "loc": 101
+          "loc": 119
         },
         {
           "name": "module.go",
-          "loc": 91
+          "loc": 90
         },
         {
           "name": "settings.go",
@@ -1904,8 +1904,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package backup implements the declarative backup scheduler, Hub self-backup pipeline, target/policy/snapshot/recovery-key management, and ciphertext integrity verification.",
-      "loc": 6461,
-      "testLoc": 5298,
+      "loc": 6482,
+      "testLoc": 5344,
       "files": [
         {
           "name": "activator.go",
@@ -1933,7 +1933,7 @@
         },
         {
           "name": "hub_backup.go",
-          "loc": 619
+          "loc": 627
         },
         {
           "name": "module.go",
@@ -1957,11 +1957,11 @@
         },
         {
           "name": "service_router.go",
-          "loc": 680
+          "loc": 683
         },
         {
           "name": "spoke_backup.go",
-          "loc": 845
+          "loc": 855
         },
         {
           "name": "spoke_registry.go",
@@ -3631,7 +3631,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 2019,
+      "loc": 2031,
       "testLoc": 40,
       "files": [
         {
@@ -3644,7 +3644,7 @@
         },
         {
           "name": "backup.go",
-          "loc": 416
+          "loc": 428
         },
         {
           "name": "cert.go",
@@ -3761,7 +3761,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 3620,
+      "loc": 3621,
       "testLoc": 2233,
       "files": [
         {
@@ -3806,7 +3806,7 @@
         },
         {
           "name": "sse.go",
-          "loc": 280
+          "loc": 281
         },
         {
           "name": "sso.go",
@@ -4248,7 +4248,7 @@
       "module": "host",
       "doc": "Package kube is the Kubernetes runtime: Deployments, StatefulSets and DaemonSets of the host agent's cluster are services (adopted, never created), through the cluster's REST API with the administrator's kubeconfig (a client certificate or a static token; never client-go, never kubectl, never an exec plugin).",
       "loc": 2672,
-      "testLoc": 826,
+      "testLoc": 841,
       "files": [
         {
           "name": "api.go",
@@ -4394,7 +4394,7 @@
       "module": "host",
       "doc": "Package passwd implements spi.Accounts over /etc/passwd, /etc/group and the shadow-utils commands (argv only, via execx).",
       "loc": 678,
-      "testLoc": 260,
+      "testLoc": 331,
       "files": [
         {
           "name": "passwd.go",
@@ -4898,12 +4898,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package fsx is the fd-based filesystem layer.",
-      "loc": 975,
+      "loc": 1001,
       "testLoc": 139,
       "files": [
         {
           "name": "fsx.go",
-          "loc": 654
+          "loc": 680
         },
         {
           "name": "lstat.go",
@@ -4957,16 +4957,16 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package hashchain is the tamper-evident chain both audit logs use (the host agent's exec_log and the control service's authorization audit): each record's hash is sha256(prev_hash || canonical JSON of the record), the first record's prev_hash is Genesis, and seqs follow without gaps.",
-      "loc": 40,
-      "testLoc": 21,
+      "loc": 103,
+      "testLoc": 99,
       "files": [
         {
           "name": "hashchain.go",
-          "loc": 40
+          "loc": 103
         }
       ],
       "imports": 1,
-      "importedBy": 6,
+      "importedBy": 7,
       "x": 79.1,
       "y": 307.5,
       "z": 36
@@ -5183,12 +5183,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package outbox implements a domain-agnostic transactional outbox relay primitive: state machine, single-source error classification (transient vs permanent), deterministic exponential backoff, lease fencing, bounded batch claiming without head-of-line blocking, and symmetric shutdown.",
-      "loc": 352,
-      "testLoc": 334,
+      "loc": 354,
+      "testLoc": 378,
       "files": [
         {
           "name": "outbox.go",
-          "loc": 352
+          "loc": 354
         }
       ],
       "imports": 3,
@@ -5299,8 +5299,8 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package procfs is the /proc primitive: it reads process identities and TCP listening sockets with their owning processes.",
-      "loc": 1444,
-      "testLoc": 296,
+      "loc": 1457,
+      "testLoc": 320,
       "files": [
         {
           "name": "host.go",
@@ -5316,7 +5316,7 @@
         },
         {
           "name": "top.go",
-          "loc": 182
+          "loc": 195
         }
       ],
       "external": [
@@ -5358,12 +5358,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package registry provides a generic, duplicate-rejecting key-value registry with deterministic ordering and concurrency-safe read access.",
-      "loc": 226,
-      "testLoc": 98,
+      "loc": 229,
+      "testLoc": 138,
       "files": [
         {
           "name": "registry.go",
-          "loc": 226
+          "loc": 229
         }
       ],
       "imports": 0,
@@ -5480,12 +5480,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package sigv4 implements AWS request signing using the standard library.",
-      "loc": 368,
+      "loc": 372,
       "testLoc": 143,
       "files": [
         {
           "name": "sigv4.go",
-          "loc": 368
+          "loc": 372
         }
       ],
       "imports": 0,
@@ -5894,12 +5894,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package backupkit provides real-SQLite backup stores, real ACBK codecs, shared in-memory BlobStores, and port contract test suites for backup tests.",
-      "loc": 909,
+      "loc": 914,
       "testLoc": 34,
       "files": [
         {
           "name": "blobstore.go",
-          "loc": 195
+          "loc": 200
         },
         {
           "name": "codec.go",
@@ -6149,7 +6149,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 2127,
+      "loc": 2134,
       "testLoc": 77,
       "files": [
         {
@@ -6170,7 +6170,7 @@
         },
         {
           "name": "files.go",
-          "loc": 359
+          "loc": 366
         },
         {
           "name": "host.go",
@@ -6947,6 +6947,10 @@
     {
       "from": "internal/app/audit",
       "to": "internal/port"
+    },
+    {
+      "from": "internal/app/audit",
+      "to": "internal/primitive/hashchain"
     },
     {
       "from": "internal/app/audit",
@@ -10319,9 +10323,9 @@
   ],
   "stats": {
     "packages": 202,
-    "loc": 144453,
-    "testLoc": 53771,
-    "edges": 946,
+    "loc": 144700,
+    "testLoc": 54226,
+    "edges": 947,
     "violations": 0,
     "unassigned": 0
   }

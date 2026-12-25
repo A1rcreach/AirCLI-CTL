@@ -117,6 +117,13 @@ func (f *Files) Stat(abs string) (spi.FileInfo, error) {
 	return e.info, nil
 }
 
+// Lstat reports file metadata without following a final symlink (Files does
+// not model symlinks, so this matches Stat while aligning callers with
+// production os.Lstat semantics).
+func (f *Files) Lstat(abs string) (spi.FileInfo, error) {
+	return f.Stat(abs)
+}
+
 // WriteFile writes.
 func (f *Files) WriteFile(abs string, data []byte, mode uint32, uid, gid int) error {
 	f.mu.Lock()

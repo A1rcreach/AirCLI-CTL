@@ -15,6 +15,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/cursor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/fakekube"
 )
@@ -309,5 +310,19 @@ func TestLogsMultiPodOneOverMaxPodLogPreservesHealthyPod(t *testing.T) {
 	}
 	if !sawNoisy || !sawHealthy {
 		t.Fatalf("expected logs from both pods, sawNoisy=%v sawHealthy=%v", sawNoisy, sawHealthy)
+	}
+}
+
+func TestSkipSameNanoOverflowAndZeroGuards(t *testing.T) {
+	lines := []logLine{{text: "a"}, {text: "b"}, {text: "c"}}
+	if got := skipSameNano(lines, cursor.Token{Seq: 0, Key: "e-deadbeef"}); got != 0 {
+		t.Fatalf("Seq=0 -> %d, want 0", got)
+	}
+	// MaxUint64 cast to int would overflow to -1 if not guarded before minIdx computation.
+	if got := skipSameNano(lines, cursor.Token{Seq: ^uint64(0), Key: "e-" + lineKey("a")}); got != len(lines) {
+		t.Fatalf("Seq=MaxUint64 -> %d, want %d", got, len(lines))
+	}
+	if got := skipSameNano(lines, cursor.Token{Seq: uint64(len(lines)) + 5, Key: "t-" + lineKey("a")}); got != len(lines) {
+		t.Fatalf("Seq>len -> %d, want %d", got, len(lines))
 	}
 }

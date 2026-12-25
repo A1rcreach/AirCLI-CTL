@@ -331,4 +331,48 @@ func TestRelayFailurePaths(t *testing.T) {
 			t.Fatal("Relay.Run did not exit promptly after context cancel")
 		}
 	})
+
+	t.Run("shutdown deadline preserves attempt while handler timeout still retries", func(t *testing.T) {
+		t.Parallel()
+		st := newMemStore()
+		var seq atomic.Int64
+		relay := NewRelay(Config{
+			Store: st,
+			Now:   func() time.Time { return time.Unix(4000, 0) },
+			NewID: func() string { return fmt.Sprintf("id-%d", seq.Add(1)) },
+		})
+
+		// Case 1: relay ctx expires with DeadlineExceeded -> preserve leased state, no retry burned.
+		relay.Register("deadline-shutdown", func(hctx context.Context, _ Record) error {
+			<-hctx.Done()
+			return hctx.Err()
+		})
+		rec1 := NewRecord("r-dl-shut", "deadline-shutdown", "k-dl-shut", "{}", 4000)
+		rec1.Attempts = 1
+		rec1.MaxAttempts = 3
+		st.enqueue(rec1)
+		dlCtx, cancel := context.WithDeadline(ctx, time.Now().Add(5*time.Millisecond))
+		defer cancel()
+		if _, err := relay.ProcessOnce(dlCtx); err != nil {
+			t.Fatalf("ProcessOnce with deadline ctx: %v", err)
+		}
+		if got := st.get("r-dl-shut"); got.State != StateLeased || got.Attempts != 1 {
+			t.Fatalf("shutdown deadline should preserve leased/attempts=1, got %+v", got)
+		}
+
+		// Case 2: relay ctx is alive, handler itself returns context.DeadlineExceeded -> retry IS burned.
+		relay.Register("handler-timeout", func(_ context.Context, _ Record) error {
+			return context.DeadlineExceeded
+		})
+		rec2 := NewRecord("r-h-to", "handler-timeout", "k-h-to", "{}", 4000)
+		rec2.Attempts = 1
+		rec2.MaxAttempts = 3
+		st.enqueue(rec2)
+		if _, err := relay.ProcessOnce(ctx); err != nil {
+			t.Fatalf("ProcessOnce with handler timeout: %v", err)
+		}
+		if got := st.get("r-h-to"); got.State != StatePending || got.Attempts != 2 {
+			t.Fatalf("handler timeout should increment attempts to 2, got %+v", got)
+		}
+	})
 }

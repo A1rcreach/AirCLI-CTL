@@ -47,6 +47,17 @@ type IncompleteUpload struct {
 	InitiatedAt time.Time
 }
 
+// BlobCapabilities declares static, protocol-level guarantees of a BlobStore
+// implementation (distinct from ProbeReport, which tests live reachability).
+type BlobCapabilities struct {
+	// AtomicCreateOnly is true only when PutStream(..., PutOptions{CreateOnly: true})
+	// is enforced atomically by the underlying storage protocol (e.g., S3
+	// If-None-Match: * or POSIX renameat2(RENAME_NOREPLACE)). Backends whose
+	// CreateOnly relies on non-atomic stat+rename (such as SFTP) MUST report
+	// false rather than pretending to be atomic.
+	AtomicCreateOnly bool
+}
+
 // ProbeReport summarizes a synchronous target connectivity and capability check.
 type ProbeReport struct {
 	Reachable                  bool
@@ -58,6 +69,7 @@ type ProbeReport struct {
 
 // BlobStore is the target storage port implemented by s3, sftp, and filesystem.
 type BlobStore interface {
+	Capabilities() BlobCapabilities
 	PutStream(ctx context.Context, key string, r io.Reader, opts PutOptions) (ObjectMeta, error)
 	GetStream(ctx context.Context, key string) (io.ReadCloser, ObjectMeta, error)
 	Head(ctx context.Context, key string) (meta ObjectMeta, found bool, err error)

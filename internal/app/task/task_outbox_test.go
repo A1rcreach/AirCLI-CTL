@@ -447,6 +447,60 @@ func TestTaskExistsIOErrorNotFoldedToNotFound(t *testing.T) {
 	}
 }
 
+type failReadOutcomeStore struct {
+	port.UnitOfWork[Repo]
+	readErr error
+}
+
+func (f failReadOutcomeStore) Read(_ context.Context, _ func(Repo) error) error {
+	return f.readErr
+}
+
+func TestInterruptedPropagatesOutcomeReadError(t *testing.T) {
+	ctx := context.Background()
+	dbErr := errors.New("sqlite busy")
+	m := &Module{
+		Env:   module.Env{Layout: layout.Layout{Root: "/srv/airctl"}},
+		Store: failReadOutcomeStore{readErr: dbErr},
+	}
+	err := m.Promised().Interrupted(ctx, json.RawMessage(`{}`), "t-err")
+	if !errors.Is(err, dbErr) {
+		t.Fatalf("Interrupted() = %v, want %v", err, dbErr)
+	}
+}
+
+func TestFinishSyncsEndFileWithCommittedDBOutcome(t *testing.T) {
+	ctx := context.Background()
+	db := teststore.Open(t, filepath.Join(t.TempDir(), "host.db"))
+
+	fs := hostfake.NewFiles("/srv/airctl/.airctl/data/host/tasks")
+	m := &Module{
+		Env: module.Env{
+			Layout: layout.Layout{Root: "/srv/airctl"},
+			Clock:  clock.System{},
+			IDs:    ids.Random{Clock: clock.System{}},
+		},
+		Files: fs,
+		Store: taskUOW{store: db},
+	}
+	// First terminal outcome wins in DB: TaskDone.
+	if err := m.finish(ctx, "t-race", "docker pull", nil); err != nil {
+		t.Fatalf("first finish: %v", err)
+	}
+	// Second competing call attempts to finish as TaskFailed; DB keeps TaskDone,
+	// so the synced end file MUST also reflect TaskDone (not "failed: ...").
+	if err := m.finish(ctx, "t-race", "docker pull", errors.New("late failure")); err != nil {
+		t.Fatalf("second finish: %v", err)
+	}
+	endBytes, _, err := fs.ReadFile(m.endPath("t-race"), 1024)
+	if err != nil {
+		t.Fatalf("read end file: %v", err)
+	}
+	if string(endBytes) != "done" {
+		t.Fatalf("end file = %q, want %q (committed DB outcome)", string(endBytes), "done")
+	}
+}
+
 type readyExtBackend struct {
 	spi.Backend
 	spi.Extension

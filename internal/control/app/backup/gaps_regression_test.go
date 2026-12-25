@@ -37,6 +37,10 @@ func newRecordingOptsBlobStore() *recordingOptsBlobStore {
 	}
 }
 
+func (s *recordingOptsBlobStore) Capabilities() port.BlobCapabilities {
+	return port.BlobCapabilities{AtomicCreateOnly: true}
+}
+
 func (s *recordingOptsBlobStore) Probe(ctx context.Context) (port.ProbeReport, error) {
 	if s.probeFn != nil {
 		return s.probeFn(ctx)
@@ -494,5 +498,27 @@ func TestRunStartHostCapMatrix(t *testing.T) {
 	got, err := mod.runStartHostCap(context.Background(), nil, &api.BackupRunStartParams{PolicyID: "does-not-exist"})
 	if err != nil || got != "" {
 		t.Fatalf("missing policy: got (%q, %v), want empty/nil", got, err)
+	}
+}
+
+type nonAtomicBlobStore struct {
+	port.BlobStore
+}
+
+func (nonAtomicBlobStore) Capabilities() port.BlobCapabilities {
+	return port.BlobCapabilities{AtomicCreateOnly: false}
+}
+
+func TestCheckCreateOnlyCapabilityRejectsNonAtomicBackend(t *testing.T) {
+	nonAtomic := nonAtomicBlobStore{}
+	if err := checkCreateOnlyCapability(nonAtomic, port.PutOptions{CreateOnly: true}); !errors.Is(err, port.ErrBlobPermanent) {
+		t.Fatalf("CreateOnly=true on non-atomic backend = %v, want ErrBlobPermanent", err)
+	}
+	if err := checkCreateOnlyCapability(nonAtomic, port.PutOptions{CreateOnly: false}); err != nil {
+		t.Fatalf("CreateOnly=false on non-atomic backend = %v, want nil", err)
+	}
+	atomic := &recordingOptsBlobStore{}
+	if err := checkCreateOnlyCapability(atomic, port.PutOptions{CreateOnly: true}); err != nil {
+		t.Fatalf("CreateOnly=true on atomic backend = %v, want nil", err)
 	}
 }

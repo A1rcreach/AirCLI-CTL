@@ -333,9 +333,12 @@ func TestSFTPHostKeyPinningAndAtomicPut(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if st.Capabilities().AtomicCreateOnly {
+		t.Fatal("sftp must report AtomicCreateOnly=false")
+	}
 	rep, err := st.Probe(ctx)
-	if err != nil || !rep.Reachable || !rep.ConditionalCreateSupported || !rep.FsyncSupported {
-		t.Fatalf("probe = (%+v, %v)", rep, err)
+	if err != nil || !rep.Reachable || rep.ConditionalCreateSupported || !rep.FsyncSupported {
+		t.Fatalf("probe = (%+v, %v), want Reachable=true ConditionalCreateSupported=false FsyncSupported=true", rep, err)
 	}
 	if _, err := st.PutStream(ctx, "pol/snap1.acbk", bytes.NewReader([]byte("sftp-payload")), port.PutOptions{CreateOnly: true}); err != nil {
 		t.Fatalf("put: %v", err)

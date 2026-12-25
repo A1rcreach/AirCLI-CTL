@@ -242,14 +242,14 @@ func filterAfterCursor(all []logLine, cur cursor.Token) []logLine {
 
 func skipSameNano(same []logLine, cur cursor.Token) int {
 	n := len(same)
-	fallback := int(cur.Seq)
+	if cur.Seq == 0 {
+		return 0
+	}
 	if cur.Seq > uint64(n) {
-		fallback = n
+		return n
 	}
+	fallback := int(cur.Seq)
 	minIdx := int(cur.Seq) - 1
-	if minIdx < 0 {
-		minIdx = 0
-	}
 	if want, ok := strings.CutPrefix(cur.Key, "t-"); ok {
 		for i := n - 1; i >= minIdx; i-- {
 			if lineKey(same[i].text) == want {

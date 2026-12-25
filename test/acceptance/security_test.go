@@ -143,7 +143,7 @@ func TestSEC_C5_KeyAddWritesExactlyOneKey(t *testing.T) {
 	live := readFile(t, ak)
 	ok(t, "alice", "sshkey", "add", "alice", "--key", keyB, "--name", "b", "--yes")
 	after := readFile(t, ak)
-	if !strings.HasPrefix(after, strings.TrimRight(live, "\n")) && !strings.Contains(after, "own@x") {
+	if !strings.HasPrefix(after, strings.TrimRight(live, "\n")) || !strings.Contains(after, "own@x") {
 		t.Fatalf("live content lost:\n%s", after)
 	}
 	if strings.Count(after, "AAAAIEzQ3") != 1 {

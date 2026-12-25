@@ -381,3 +381,83 @@ func TestListReadErrorClassification(t *testing.T) {
 		}
 	})
 }
+
+func TestS3ListIncompleteUploadsPagination(t *testing.T) {
+	newStore := func(url string) *Store {
+		t.Helper()
+		tg := dbackup.Target{
+			ID: "t-pg", Name: "pg", Kind: dbackup.TargetS3,
+			ConfigJSON:        fmt.Sprintf(`{"endpoint":%q,"bucket":"b","region":"us-east-1","addressing":"path"}`, url),
+			TransferMode:      dbackup.TransferHubRelay,
+			NetworkScope:      dbackup.NetworkPublic,
+			ConditionalCreate: dbackup.ConditionalRequired,
+			RetentionLockJSON: `{"mode":"none"}`,
+		}
+		sec := []byte(`{"access_key_id":"AKIA","secret_access_key":"SECRET"}`)
+		st, err := Open(tg, sec, clock.System{}, ids.Random{Clock: clock.System{}}, Options{AllowLoopback: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+
+	t.Run("multi-page follows key-marker and upload-id-marker", func(t *testing.T) {
+		var calls int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls++
+			q := r.URL.Query()
+			switch calls {
+			case 1:
+				if q.Get("key-marker") != "" || q.Get("upload-id-marker") != "" {
+					t.Errorf("page 1 unexpected markers: %v", q)
+				}
+				_, _ = w.Write([]byte(`<ListMultipartUploadsResult><IsTruncated>true</IsTruncated><NextKeyMarker>k1</NextKeyMarker><NextUploadIdMarker>u1</NextUploadIdMarker><Upload><Key>k1</Key><UploadId>u1</UploadId><Initiated>2026-01-01T00:00:00Z</Initiated></Upload></ListMultipartUploadsResult>`))
+			case 2:
+				if q.Get("key-marker") != "k1" || q.Get("upload-id-marker") != "u1" {
+					t.Errorf("page 2 markers = (%q, %q), want (k1, u1)", q.Get("key-marker"), q.Get("upload-id-marker"))
+				}
+				_, _ = w.Write([]byte(`<ListMultipartUploadsResult><IsTruncated>false</IsTruncated><Upload><Key>k2</Key><UploadId>u2</UploadId><Initiated>2026-01-02T00:00:00Z</Initiated></Upload></ListMultipartUploadsResult>`))
+			default:
+				t.Errorf("unexpected extra page %d", calls)
+			}
+		}))
+		defer srv.Close()
+		st := newStore(srv.URL)
+		got, err := st.ListIncompleteUploads(context.Background(), "k")
+		if err != nil {
+			t.Fatalf("ListIncompleteUploads: %v", err)
+		}
+		if len(got) != 2 || got[0].UploadID != "u1" || got[1].UploadID != "u2" || calls != 2 {
+			t.Fatalf("got=%+v calls=%d, want 2 uploads in 2 calls", got, calls)
+		}
+	})
+
+	t.Run("empty page returns nil slice without error", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			_, _ = w.Write([]byte(`<ListMultipartUploadsResult><IsTruncated>false</IsTruncated></ListMultipartUploadsResult>`))
+		}))
+		defer srv.Close()
+		st := newStore(srv.URL)
+		got, err := st.ListIncompleteUploads(context.Background(), "")
+		if err != nil || len(got) != 0 {
+			t.Fatalf("empty ListIncompleteUploads = (%+v, %v)", got, err)
+		}
+	})
+
+	t.Run("stalled marker returns ErrBlobPermanent instead of looping", func(t *testing.T) {
+		var calls int
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			calls++
+			_, _ = w.Write([]byte(`<ListMultipartUploadsResult><IsTruncated>true</IsTruncated><NextKeyMarker>same</NextKeyMarker><NextUploadIdMarker>u-same</NextUploadIdMarker></ListMultipartUploadsResult>`))
+		}))
+		defer srv.Close()
+		st := newStore(srv.URL)
+		_, err := st.ListIncompleteUploads(context.Background(), "")
+		if !errors.Is(err, port.ErrBlobPermanent) {
+			t.Fatalf("expected ErrBlobPermanent on stalled marker, got %v", err)
+		}
+		if calls != 2 {
+			t.Fatalf("expected stall detection on 2nd page, got %d calls", calls)
+		}
+	})
+}

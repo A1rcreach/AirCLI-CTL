@@ -404,7 +404,7 @@ func (s *System) removeWitnessUnlocked(name, token string) error {
 	if err := checkSudoersWitnessID(name, token); err != nil {
 		return err
 	}
-	err := fsx.RemoveAt(s.sudoersWitnessPath(name, token))
+	err := fsx.RemoveAtSync(s.sudoersWitnessPath(name, token))
 	if fsx.IsNotExist(err) {
 		return nil
 	}

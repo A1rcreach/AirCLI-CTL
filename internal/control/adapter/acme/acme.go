@@ -11,6 +11,7 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -25,6 +26,15 @@ type Client struct {
 	HTTP *http.Client
 	// DNS01 optionally provisions _acme-challenge TXT records for wildcard/dns-01 orders.
 	DNS01 port.DNS01Provider
+	// Log receives structured warnings such as DNS-01 cleanup failures (nil: slog.Default()).
+	Log *slog.Logger
+}
+
+func (c Client) log() *slog.Logger {
+	if c.Log != nil {
+		return c.Log
+	}
+	return slog.Default()
 }
 
 func (c Client) client(dir string, key crypto.Signer, kid string) *xacme.Client {
@@ -88,7 +98,9 @@ func (c Client) Issue(ctx context.Context, dir string, key crypto.Signer, kid st
 			if err == nil {
 				_, err = cl.WaitAuthorization(ctx, z.URI)
 			}
-			_ = c.DNS01.CleanUp(context.WithoutCancel(ctx), z.Identifier.Value, txt)
+			if cleanErr := c.DNS01.CleanUp(context.WithoutCancel(ctx), z.Identifier.Value, txt); cleanErr != nil {
+				c.log().Warn("acme dns-01 cleanup failed", "domain", z.Identifier.Value, "err", cleanErr)
+			}
 			if err != nil {
 				return "", fmt.Errorf("acme dns-01 challenge for %s: %w", z.Identifier.Value, err)
 			}

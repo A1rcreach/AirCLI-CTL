@@ -104,7 +104,7 @@ func checkSealed(root string) ([]Violation, error) {
 // plus whether bare Binding refers to port.Binding (dot import or inside
 // internal/control/port). Blank imports (_) bind no identifier and are ignored.
 func resolveSealedPortImports(f *ast.File, rel string) (aliases map[string]bool, bareAllowed bool) {
-	if strings.HasPrefix(rel, "internal/control/port/") {
+	if path.Dir(rel) == "internal/control/port" {
 		bareAllowed = true
 	}
 	for _, imp := range f.Imports {

@@ -233,6 +233,10 @@ func canonicalizeQuery(rawQuery string) string {
 	return b.String()
 }
 
+// percentDecodeQuery decodes application/x-www-form-urlencoded query parts
+// (from url.Values.Encode, where '+' represents space) before canonicalizeQuery
+// re-encodes them per RFC 3986 (spaces as %20). Invalid '%' sequences are kept
+// verbatim rather than failing so signing matches the raw wire query.
 func percentDecodeQuery(s string) string {
 	var b strings.Builder
 	b.Grow(len(s))

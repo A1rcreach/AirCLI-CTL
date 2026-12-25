@@ -96,3 +96,43 @@ func TestOpenRegistryConcurrencyAndFreeze(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestOpenRegistryConcurrentRegisterGetAndFreeze(t *testing.T) {
+	r := registry.NewOpen[int, int]()
+	var wg sync.WaitGroup
+	// Concurrent readers while writers and Freeze run.
+	for range 8 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range 200 {
+				_, _ = r.Get(i % 64)
+				_ = r.Len()
+				_ = r.Keys()
+				_ = r.Values()
+				for range r.All() {
+				}
+			}
+		}()
+	}
+	// Concurrent writers.
+	for w := range 4 {
+		wg.Add(1)
+		go func(base int) {
+			defer wg.Done()
+			for i := range 16 {
+				_ = r.Register(base*16+i, i)
+			}
+		}(w)
+	}
+	// Concurrent Freeze.
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		r.Freeze()
+	}()
+	wg.Wait()
+	if err := r.Register(9999, 1); !errors.Is(err, registry.ErrFrozen) {
+		t.Fatalf("Register after concurrent Freeze = %v, want ErrFrozen", err)
+	}
+}

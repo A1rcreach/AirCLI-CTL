@@ -188,7 +188,15 @@ func TestOneDecision(t *testing.T) {
 		w := world.New(t)
 		w.Must("alice", api.OpIdentityAccountDisable, api.NameParams{Name: "bob"}, nil)
 		var res api.AccessCheckResult
-		if err := w.As("bob", api.OpAccessCheck, api.AccessCheckParams{Items: []api.AccessCheckItem{{Op: string(api.OpServiceList)}}}, &res); err == nil {
+		err := w.As("bob", api.OpAccessCheck, api.AccessCheckParams{Items: []api.AccessCheckItem{{Op: string(api.OpServiceList)}}}, &res)
+		if err != nil {
+			if c := world.Code(err); c != api.CodeDenied {
+				t.Fatalf("disabled account error code = %s, want %s (%v)", c, api.CodeDenied, err)
+			}
+		} else {
+			if len(res.Results) != 1 {
+				t.Fatalf("disabled account results len = %d, want 1", len(res.Results))
+			}
 			for _, v := range res.Results {
 				if v.Allow {
 					t.Errorf("a disabled account allowed: %+v", v)

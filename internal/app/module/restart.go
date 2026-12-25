@@ -63,7 +63,7 @@ func (r SelfRestart) Outcomes(json.RawMessage) []string {
 // Interrupted reports a restart a crash stopped after its receipt: it
 // never ran, the unit runs as before; the notification says what waits
 // for it and how to restart by hand (Promised).
-func (r SelfRestart) Interrupted(ctx context.Context, _ json.RawMessage, opID string) {
+func (r SelfRestart) Interrupted(ctx context.Context, _ json.RawMessage, opID string) error {
 	key := api.NotifyBody(r.RestartFailed) + "_interrupted"
 	if r.Unfinished != "" {
 		key = r.Unfinished
@@ -71,4 +71,5 @@ func (r SelfRestart) Interrupted(ctx context.Context, _ json.RawMessage, opID st
 	r.Env.Events.Publish(ctx, event.Kind(r.RestartFailed), r.Unit, opID)
 	r.Env.Notify(ctx, api.NotifyDraft{Topic: r.RestartFailed, Severity: api.NotifyError, Subject: r.Unit, Title: api.T(api.NotifyTitle(r.RestartFailed), "unit", r.Unit),
 		Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, Body: api.T(key, "unit", r.Unit, "op", opID, "retry", r.Retry)})
+	return nil
 }

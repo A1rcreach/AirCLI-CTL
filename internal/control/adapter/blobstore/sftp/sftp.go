@@ -967,6 +967,12 @@ func (s *Store) AbortUpload(ctx context.Context, u port.IncompleteUpload) error 
 	return s.Delete(ctx, u.Key)
 }
 
+// Capabilities reports SFTP's protocol-level guarantees: stat+rename is
+// best-effort and not atomic under concurrent writers, so AtomicCreateOnly is false.
+func (s *Store) Capabilities() port.BlobCapabilities {
+	return port.BlobCapabilities{AtomicCreateOnly: false}
+}
+
 func (s *Store) Probe(ctx context.Context) (port.ProbeReport, error) {
 	sc, err := s.dial(ctx)
 	if err != nil {
@@ -976,16 +982,14 @@ func (s *Store) Probe(ctx context.Context) (port.ProbeReport, error) {
 	sc.close()
 
 	probeKey := ".probe/" + s.ids.Token()[:16]
-	if _, err := s.PutStream(ctx, probeKey, bytes.NewReader([]byte("probe")), port.PutOptions{CreateOnly: true}); err != nil {
+	if _, err := s.PutStream(ctx, probeKey, bytes.NewReader([]byte("probe")), port.PutOptions{CreateOnly: false}); err != nil {
 		return port.ProbeReport{Reachable: false, Detail: err.Error()}, err
 	}
 	defer func() { _ = s.Delete(ctx, probeKey) }()
-	_, err = s.PutStream(ctx, probeKey, bytes.NewReader([]byte("probe2")), port.PutOptions{CreateOnly: true})
-	condOK := errors.Is(err, port.ErrBlobPrecondition)
 	return port.ProbeReport{
 		Reachable:                  true,
-		ConditionalCreateSupported: condOK,
+		ConditionalCreateSupported: s.Capabilities().AtomicCreateOnly,
 		FsyncSupported:             hasFsync,
-		Detail:                     "sftp target verified",
+		Detail:                     "sftp target verified (atomic conditional create unsupported by SFTP)",
 	}, nil
 }

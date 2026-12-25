@@ -12,6 +12,6 @@
 - **硬件级探针已落地**：`mdraid`（原生 `/proc/mdstat` + sysfs）、`ZFS`（`zpool` via `execx`，零多余 exec 快路径）、GPU 功耗（NVIDIA `power.draw` + AMD DRM `hwmon` µW→W）与 NVMe 已用寿命百分比（`smartctl -j` `percentage_used` + 无权限/缺失显式降级标记）均已补齐并接入告警状态机；开发机基准实测单次采集约 22 µs / 4.36 KB（静默无硬件）与 52 µs / 11.9 KB（合成四类硬件）。
 - **待真机复测**：对照原预算红线在配备真实物理 RAID/ZFS/GPU/NVMe 的目标生产主机上复测 CPU、内存与带宽占用。
 
-## 3. 前端导航拆分待拍板（`AirCLI-Web`）
+## 3. 前端导航拆分（`AirCLI-Web`）
 
-- **P2 主机接入（`/governance/enroll`）**：工具栏胶囊 Tab「主机名录 / 接入向导 / 加入令牌」是否拆分为独立治理侧栏项（若认定属于同一接入流程则保留 Tab）。
+- ~~**P2 主机接入（`/governance/enroll`）**~~：已于 `AirCLI-Web` `a31692a9` 完成并归档，当前无待拍板前端导航条目。

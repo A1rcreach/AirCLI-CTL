@@ -306,6 +306,14 @@ func (m *Module) executeHubBackup(ctx context.Context, p dbackup.Policy, tg dbac
 	}()
 
 	putOpts := m.buildPutOptions(tg)
+	if capErr := checkCreateOnlyCapability(store, putOpts); capErr != nil {
+		_ = encR.Close()
+		_ = tarR.Close()
+		<-tarErrCh
+		<-encCh
+		failRun(classifyBlobErrorCode(capErr), capErr)
+		return
+	}
 	putMeta, putErr := store.PutStream(ctx, objectKey, encR, putOpts)
 	_ = encR.Close()
 	_ = tarR.Close()

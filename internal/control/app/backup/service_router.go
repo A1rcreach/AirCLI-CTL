@@ -287,6 +287,9 @@ func (m *Module) executeLocalHostBackup(
 	snapshotID := m.IDs.New()
 	objectKey, manifestKey, _ := dbackup.ObjectKeys(prefix, instID, pol.ID, snapshotID, now)
 	putOpts := m.buildPutOptions(tg)
+	if err := checkCreateOnlyCapability(bs, putOpts); err != nil {
+		return port.ServiceBackupResult{}, err
+	}
 
 	var encRes port.HubEncodeResult
 	outcome := pipeTransfer(

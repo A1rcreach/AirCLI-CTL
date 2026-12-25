@@ -30,8 +30,10 @@ type Promised interface {
 	// Outcomes are the event kinds reporting the work's outcome; their
 	// data is the receipt's operation id.
 	Outcomes(work json.RawMessage) []string
-	// Interrupted reports work a crash stopped after its receipt.
-	Interrupted(ctx context.Context, work json.RawMessage, receipt string)
+	// Interrupted reports work a crash stopped after its receipt. Returning a
+	// non-nil error leaves the promise unsettled so recovery never silently
+	// swallows persistence/read failures.
+	Interrupted(ctx context.Context, work json.RawMessage, receipt string) error
 }
 
 // promise is the plan of a PromiseType operation.
@@ -93,8 +95,7 @@ func (p Promises) settle(ctx context.Context, op port.Operation) error {
 	if err != nil || receipt.State != journal.Committed || p.reported(ctx, pr.Receipt, owner.Outcomes(pr.Work)) {
 		return nil
 	}
-	owner.Interrupted(ctx, pr.Work, pr.Receipt)
-	return nil
+	return owner.Interrupted(ctx, pr.Work, pr.Receipt)
 }
 
 // reported tells whether an outcome event of receipt opID is recorded.

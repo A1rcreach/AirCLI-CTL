@@ -392,7 +392,7 @@ func (a *Accounts) witnessExistsUnlocked(name, token string) (bool, error) {
 	if err := checkSudoersWitnessID(name, token); err != nil {
 		return false, err
 	}
-	_, err := a.FS.Stat(sudoersWitnessPath(name, token))
+	_, err := a.FS.Lstat(sudoersWitnessPath(name, token))
 	if err == nil {
 		return true, nil
 	}

@@ -258,3 +258,74 @@ func TestSudoersClearRevertRenamesWitnessKeepingMode(t *testing.T) {
 		t.Fatalf("clear revert resurrected deleted grant: %v", err)
 	}
 }
+
+func TestRevertSudoersMatchedRestoreWithWitness(t *testing.T) {
+	dir := t.TempDir()
+	sudoersDir := filepath.Join(dir, "sudoers.d")
+	if err := os.MkdirAll(sudoersDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &System{Etc: dir}
+	beforeContent := []byte("alice ALL=(ALL) NOPASSWD:/usr/bin/id\n")
+	afterContent := []byte("alice ALL=(ALL) NOPASSWD:ALL\n")
+	if err := os.WriteFile(s.SudoersPath("alice"), afterContent, 0o440); err != nil {
+		t.Fatal(err)
+	}
+	// Seed a witness file for tokAlice alongside the live matched drop-in.
+	if err := os.WriteFile(s.sudoersWitnessPath("alice", tokAlice), afterContent, 0o440); err != nil {
+		t.Fatal(err)
+	}
+	before := spi.SudoersSnapshot{
+		Present: true,
+		Content: beforeContent,
+		Mode:    0o440,
+		UID:     os.Getuid(),
+		GID:     os.Getgid(),
+	}
+	now := func() (int64, error) { return 200, nil }
+	err := s.RevertSudoers("alice", tokAlice, before, func([]byte, int64) bool { return true }, true, sha256hex.Sum(afterContent), 0, now)
+	if err != nil {
+		t.Fatalf("RevertSudoers(matched+restore+witness): %v", err)
+	}
+	got, err := os.ReadFile(s.SudoersPath("alice"))
+	if err != nil || string(got) != string(beforeContent) {
+		t.Fatalf("live drop-in = %q (err=%v), want %q", got, err, beforeContent)
+	}
+	if ws, err := s.ListSudoersWitnesses(); err != nil || len(ws) != 0 {
+		t.Fatalf("witness must be atomically consumed on matched+restore+witness, got %+v err=%v", ws, err)
+	}
+}
+
+func TestRevertSudoersClearWithExpiredBefore(t *testing.T) {
+	dir := t.TempDir()
+	sudoersDir := filepath.Join(dir, "sudoers.d")
+	if err := os.MkdirAll(sudoersDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &System{Etc: dir}
+	orig := []byte("alice ALL=(ALL) NOPASSWD:ALL\n")
+	if err := os.WriteFile(s.SudoersPath("alice"), orig, 0o440); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClearSudoersIfMatch("alice", spi.SudoersExpect{Present: true, SHA256: sha256hex.Sum(orig)}, tokAlice); err != nil {
+		t.Fatal(err)
+	}
+	before := spi.SudoersSnapshot{
+		Present: true,
+		Content: orig,
+		Mode:    0o440,
+		UID:     os.Getuid(),
+		GID:     os.Getgid(),
+	}
+	now := func() (int64, error) { return 500, nil }
+	// shouldRestoreBefore returns false -> before has expired, must NOT resurrect live drop-in and MUST remove witness.
+	if err := s.RevertSudoers("alice", tokAlice, before, func([]byte, int64) bool { return false }, false, "", 0, now); err != nil {
+		t.Fatalf("RevertSudoers(clear+expired before): %v", err)
+	}
+	if _, err := os.Lstat(s.SudoersPath("alice")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("expired before must not be resurrected, lstat err=%v", err)
+	}
+	if ws, err := s.ListSudoersWitnesses(); err != nil || len(ws) != 0 {
+		t.Fatalf("witness must be removed when clear reverts expired before, got %+v err=%v", ws, err)
+	}
+}

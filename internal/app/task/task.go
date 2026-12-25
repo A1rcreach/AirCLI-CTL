@@ -252,14 +252,15 @@ func (m *Module) finish(ctx context.Context, id, subject string, runErr error) e
 	}
 	now := m.Env.Now().Unix()
 	rec := outbox.NewRecord(m.Env.IDs.New(), TopicTaskEvent, "task:terminal:"+id, string(payload), now)
+	committed := port.TaskOutcome{TaskID: id, State: state, Error: errMsg, UpdatedAt: now}
 	if err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
-		if err := tx.PutTaskOutcome(port.TaskOutcome{
-			TaskID:    id,
-			State:     state,
-			Error:     errMsg,
-			UpdatedAt: now,
-		}); err != nil {
+		if err := tx.PutTaskOutcome(committed); err != nil {
 			return err
+		}
+		if got, found, err := tx.GetTaskOutcome(id); err != nil {
+			return err
+		} else if found {
+			committed = got
 		}
 		return tx.EnqueueOutbox(rec)
 	}); err != nil {
@@ -268,7 +269,7 @@ func (m *Module) finish(ctx context.Context, id, subject string, runErr error) e
 	if m.Outbox != nil {
 		m.Outbox.Wake()
 	}
-	m.syncEndFile(id, state, errMsg)
+	m.syncEndFile(id, committed.State, committed.Error)
 	return nil
 }
 
@@ -375,7 +376,7 @@ func (p promised) Outcomes(json.RawMessage) []string {
 // committed terminal outcome (e.g. crash between DB commit and outbox
 // delivery), recovery preserves that truth, syncs the end file, and wakes the
 // outbox relay instead of overwriting it with failed.
-func (p promised) Interrupted(ctx context.Context, raw json.RawMessage, receipt string) {
+func (p promised) Interrupted(ctx context.Context, raw json.RawMessage, receipt string) error {
 	if p.m.Store != nil {
 		var outcome port.TaskOutcome
 		var found bool
@@ -385,14 +386,14 @@ func (p promised) Interrupted(ctx context.Context, raw json.RawMessage, receipt 
 			return err
 		}); err != nil {
 			p.m.log().Error("task interrupted: read committed outcome failed", "task", receipt, "err", err)
-			return
+			return fmt.Errorf("read committed task outcome %s: %w", receipt, err)
 		}
 		if found {
 			p.m.syncEndFile(receipt, outcome.State, outcome.Error)
 			if p.m.Outbox != nil {
 				p.m.Outbox.Wake()
 			}
-			return
+			return nil
 		}
 	}
 	var w work
@@ -400,10 +401,12 @@ func (p promised) Interrupted(ctx context.Context, raw json.RawMessage, receipt 
 	if p.m.Store == nil {
 		if err := p.m.Files.EnsureDir(p.m.taskDir(receipt), 0o700, 0, 0); err != nil {
 			p.m.log().Error("task interrupted: ensure dir failed", "task", receipt, "err", err)
-			return
+			return fmt.Errorf("ensure task dir %s: %w", receipt, err)
 		}
 	}
 	if err := p.m.finish(ctx, receipt, w.Call.Runtime+" "+w.Call.Name, errors.New("the host agent stopped before the task ended")); err != nil {
 		p.m.log().Error("task interrupted: persist terminal failed", "task", receipt, "err", err)
+		return err
 	}
+	return nil
 }

@@ -325,6 +325,11 @@ func (s *Store) AbortUpload(ctx context.Context, u port.IncompleteUpload) error 
 	return s.Delete(ctx, u.Key)
 }
 
+// Capabilities reports filesystem's atomic RenameNoReplace guarantee.
+func (s *Store) Capabilities() port.BlobCapabilities {
+	return port.BlobCapabilities{AtomicCreateOnly: true}
+}
+
 func (s *Store) Probe(ctx context.Context) (port.ProbeReport, error) {
 	probeKey := ".probe/" + s.ids.Token()[:16]
 	if _, err := s.PutStream(ctx, probeKey, bytes.NewReader([]byte("probe")), port.PutOptions{CreateOnly: true}); err != nil {

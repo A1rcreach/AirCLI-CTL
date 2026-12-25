@@ -164,6 +164,7 @@ func serveSSE[T any](s *Server, w http.ResponseWriter, r *http.Request, req api.
 		started := open
 		if !started && refused == nil {
 			refused, rid = apiErr, reqID
+			terminalSent = true
 		}
 		mu.Unlock()
 		if started {
@@ -269,7 +270,7 @@ func serveSSE[T any](s *Server, w http.ResponseWriter, r *http.Request, req api.
 	})
 	cancel()
 	wg.Wait()
-	if refused != nil {
+	if refused != nil && !open {
 		var err error = refused
 		if rid != "" {
 			err = fmt.Errorf("%w (request %s)", refused, rid)

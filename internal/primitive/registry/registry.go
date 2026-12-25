@@ -9,6 +9,7 @@ import (
 	"iter"
 	"slices"
 	"sync"
+	"sync/atomic"
 )
 
 var (
@@ -35,7 +36,7 @@ type Registry[K comparable, V any] struct {
 	mu     sync.RWMutex
 	items  map[K]V
 	order  []K
-	frozen bool
+	frozen atomic.Bool
 }
 
 // New constructs a frozen Registry from entries, returning ErrDuplicate if any
@@ -50,7 +51,9 @@ func New[K comparable, V any](entries ...Entry[K, V]) (*Registry[K, V], error) {
 		items[e.Key] = e.Value
 		order = append(order, e.Key)
 	}
-	return &Registry[K, V]{items: items, order: order, frozen: true}, nil
+	r := &Registry[K, V]{items: items, order: order}
+	r.frozen.Store(true)
+	return r, nil
 }
 
 // MustNew constructs a frozen Registry from entries and panics on duplicate keys.
@@ -72,7 +75,7 @@ func NewOpen[K comparable, V any]() *Registry[K, V] {
 func (r *Registry[K, V]) Register(k K, v V) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.frozen {
+	if r.frozen.Load() {
 		return fmt.Errorf("%w: %v", ErrFrozen, k)
 	}
 	if _, dup := r.items[k]; dup {
@@ -93,7 +96,7 @@ func (r *Registry[K, V]) MustRegister(k K, v V) {
 // Freeze seals an open Registry against further Register calls.
 func (r *Registry[K, V]) Freeze() {
 	r.mu.Lock()
-	r.frozen = true
+	r.frozen.Store(true)
 	r.mu.Unlock()
 }
 
@@ -103,7 +106,7 @@ func (r *Registry[K, V]) Get(k K) (V, bool) {
 		var zero V
 		return zero, false
 	}
-	if r.frozen {
+	if r.frozen.Load() {
 		v, ok := r.items[k]
 		return v, ok
 	}
@@ -133,7 +136,7 @@ func (r *Registry[K, V]) Len() int {
 	if r == nil {
 		return 0
 	}
-	if r.frozen {
+	if r.frozen.Load() {
 		return len(r.items)
 	}
 	r.mu.RLock()
@@ -147,7 +150,7 @@ func (r *Registry[K, V]) Keys() []K {
 	if r == nil {
 		return nil
 	}
-	if r.frozen {
+	if r.frozen.Load() {
 		return slices.Clone(r.order)
 	}
 	r.mu.RLock()
@@ -161,7 +164,7 @@ func (r *Registry[K, V]) Values() []V {
 	if r == nil {
 		return nil
 	}
-	if r.frozen {
+	if r.frozen.Load() {
 		out := make([]V, 0, len(r.order))
 		for _, k := range r.order {
 			out = append(out, r.items[k])
@@ -184,7 +187,7 @@ func (r *Registry[K, V]) All() iter.Seq2[K, V] {
 		if r == nil {
 			return
 		}
-		if r.frozen {
+		if r.frozen.Load() {
 			for _, k := range r.order {
 				if !yield(k, r.items[k]) {
 					return

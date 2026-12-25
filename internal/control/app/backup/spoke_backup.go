@@ -152,6 +152,13 @@ func (m *Module) buildPutOptions(tg dbackup.Target) port.PutOptions {
 	return putOpts
 }
 
+func checkCreateOnlyCapability(store port.BlobStore, opts port.PutOptions) error {
+	if opts.CreateOnly && !store.Capabilities().AtomicCreateOnly {
+		return fmt.Errorf("%w: target backend does not support atomic conditional create (set conditional_create=unsupported to allow best-effort writes)", port.ErrBlobPermanent)
+	}
+	return nil
+}
+
 // startSpokePolicyRunAsync inserts the run, registers inflight tracking, and
 // returns the run together with its completion channel so callers never need a
 // secondary getTypedWork lookup (eliminates the TOCTOU window between putWork
@@ -562,6 +569,9 @@ func (m *Module) completeHubRelayBackup(ctx context.Context, entry *workEntry[ba
 		}
 
 		putOpts := m.buildPutOptions(entry.payload.target)
+		if err := checkCreateOnlyCapability(bs, putOpts); err != nil {
+			return failWith("failed", "upload_failed", err)
+		}
 		var (
 			pulledBytes int64
 			pulledSHA   string

@@ -22,6 +22,7 @@ import (
 
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/bounded"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/netguard"
@@ -457,8 +458,12 @@ func (s *Store) List(ctx context.Context, prefix string) iter.Seq2[port.ObjectMe
 				yield(port.ObjectMeta{}, err)
 				return
 			}
-			body, _ := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
+			body, rerr := bounded.ReadAll(resp.Body, 4*1024*1024)
 			_ = resp.Body.Close()
+			if rerr != nil {
+				yield(port.ObjectMeta{}, fmt.Errorf("%w: read list xml: %v", port.ErrBlobPermanent, rerr))
+				return
+			}
 			if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 				yield(port.ObjectMeta{}, classifyHTTPError(resp.StatusCode, body, false))
 				return
@@ -520,8 +525,11 @@ func (s *Store) ListIncompleteUploads(ctx context.Context, prefix string) ([]por
 	if err != nil {
 		return nil, err
 	}
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 2*1024*1024))
+	body, rerr := bounded.ReadAll(resp.Body, 2*1024*1024)
 	_ = resp.Body.Close()
+	if rerr != nil {
+		return nil, fmt.Errorf("%w: read uploads xml: %v", port.ErrBlobPermanent, rerr)
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		return nil, classifyHTTPError(resp.StatusCode, body, false)
 	}

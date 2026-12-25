@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/bounded"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -656,6 +657,11 @@ func (b *Backend) ExtDone(ctx context.Context, r *spi.Ref, name string, params [
 	return false, nil
 }
 
+// maxPullProgressBytes bounds the NDJSON progress stream returned by Docker's
+// /images/create pull endpoint. Exceeding this bound fails with bounded.ErrLimitExceeded
+// instead of silently truncating to io.EOF.
+var maxPullProgressBytes int64 = 64 << 20
+
 // ExtLong runs an image pull: POST /images/create, with the registry
 // credential ("user:password") in X-Registry-Auth for this request
 // only; each progress message is a line.
@@ -693,7 +699,7 @@ func (b *Backend) ExtLong(ctx context.Context, name string, params, secret []byt
 		return err
 	}
 	defer res.Body.Close()
-	d := json.NewDecoder(io.LimitReader(res.Body, 64<<20))
+	d := json.NewDecoder(bounded.NewReader(res.Body, maxPullProgressBytes))
 	for {
 		var m struct {
 			Status   string `json:"status"`

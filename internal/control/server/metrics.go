@@ -54,11 +54,13 @@ func (s *Server) telemetryStreamRoute(w http.ResponseWriter, r *http.Request) bo
 		Contract: r.URL.Query().Get("contract"),
 		NodeID:   nodeID,
 	}
-	s.serveSSE(w, r, req, func(raw json.RawMessage) ([]byte, bool) {
+	serveSSE[json.RawMessage](s, w, r, req, func(raw json.RawMessage) ([]Frame[json.RawMessage], bool) {
 		if len(raw) == 0 || string(raw) == "null" {
-			return []byte(": open\n\n"), true
+			return nil, true
 		}
-		return []byte(fmt.Sprintf("event: telemetry\ndata: %s\n\n", raw)), true
+		f := DataFrame(raw)
+		f.Event = "telemetry"
+		return []Frame[json.RawMessage]{f}, true
 	})
 	return true
 }

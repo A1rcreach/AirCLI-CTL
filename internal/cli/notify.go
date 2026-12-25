@@ -3,7 +3,6 @@ package cli
 import (
 	"encoding/json"
 	"fmt"
-	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +10,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/bounded"
 )
 
 func ids(args []string) ([]int64, error) {
@@ -117,7 +117,7 @@ func (e *env) notifyCmd() *cobra.Command {
 				cp.Config = json.RawMessage(cpConfigJSON)
 			}
 			if credStdin {
-				b, err := io.ReadAll(io.LimitReader(e.in, 8192))
+				b, err := bounded.ReadAll(e.in, 8192)
 				if err != nil {
 					return err
 				}
@@ -166,7 +166,7 @@ func (e *env) notifyCmd() *cobra.Command {
 				up.Config = json.RawMessage(upConfigJSON)
 			}
 			if upCredStdin {
-				b, err := io.ReadAll(io.LimitReader(e.in, 8192))
+				b, err := bounded.ReadAll(e.in, 8192)
 				if err != nil {
 					return err
 				}

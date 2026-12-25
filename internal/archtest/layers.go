@@ -48,6 +48,7 @@ var PurePrimitives = []string{
 	"internal/primitive/lease",
 	"internal/primitive/genguard",
 	"internal/primitive/outbox",
+	"internal/primitive/cursor",
 }
 
 func withPure(base ...string) []string {
@@ -83,6 +84,7 @@ var Layers = []Layer{
 	{"internal/primitive/lease", 0, 3, "L0 纯原语", nil},
 	{"internal/primitive/genguard", 0, 3, "L0 纯原语", nil},
 	{"internal/primitive/outbox", 0, 3, "L0 纯原语", []string{"internal/fault", "internal/primitive/resilience"}},
+	{"internal/primitive/cursor", 0, 3, "L0 纯原语", nil},
 	// the input rules both planes hold the wire's values to (names, paths,
 	// text) and the syntax of secret references (pure leaves)
 	{"internal/validate", 0, 4, "L0 输入规则", []string{"internal/fault"}},
@@ -148,7 +150,7 @@ var Layers = []Layer{
 	{"internal/apiclient", 6, 0, "L6 客户端", []string{"internal/api"}},
 	// the web console's build output the control service serves (cmd hands it over)
 	{"internal/webui", 6, 3, "L6 网页控制台产物", nil},
-	{"internal/cli", 6, 1, "L6 客户端", []string{"internal/runtimes", "internal/api", "internal/apiclient", "internal/i18n", "internal/primitive/tlsbundle", "internal/primitive/jsonstrict", "internal/primitive/atomicfs"}},
+	{"internal/cli", 6, 1, "L6 客户端", []string{"internal/runtimes", "internal/api", "internal/apiclient", "internal/i18n", "internal/primitive/tlsbundle", "internal/primitive/jsonstrict", "internal/primitive/atomicfs", "internal/primitive/bounded"}},
 
 	// composition root and the process entries it runs (__credexec, …)
 	{"cmd", RootLevel, 0, "组合根", []string{"internal", "cmd"}},

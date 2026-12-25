@@ -2,10 +2,8 @@ package server
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -53,19 +51,20 @@ func (s *Server) events(w http.ResponseWriter, r *http.Request) {
 		Contract: r.URL.Query().Get("contract"),
 		NodeID:   r.URL.Query().Get("node"),
 	}
-	s.serveSSE(w, r, req, func(raw json.RawMessage) ([]byte, bool) {
+	serveSSE[api.Event](s, w, r, req, func(raw json.RawMessage) ([]Frame[api.Event], bool) {
 		var es []api.Event
 		if err := json.Unmarshal(raw, &es); err != nil {
 			return nil, false
 		}
 		if len(es) == 0 {
-			return []byte(": open\n\n"), true
+			return nil, true
 		}
-		var b strings.Builder
+		frames := make([]Frame[api.Event], 0, len(es))
 		for _, e := range es {
-			eb, _ := json.Marshal(e)
-			fmt.Fprintf(&b, "id: %d\ndata: %s\n\n", e.Seq, eb)
+			f := DataFrame(e)
+			f.ID = strconv.FormatInt(e.Seq, 10)
+			frames = append(frames, f)
 		}
-		return []byte(b.String()), true
+		return frames, true
 	})
 }

@@ -2,10 +2,12 @@
 package apiclient
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -26,8 +28,9 @@ func (e *UnavailableError) Error() string { return "airctl daemon unavailable: "
 
 // Client is one connection.
 type Client struct {
-	c   net.Conn
-	seq atomic.Int64
+	c        net.Conn
+	seq      atomic.Int64
+	poisoned atomic.Bool
 }
 
 // Dial connects to the host agent socket.
@@ -44,7 +47,18 @@ func Dial(path string) (*Client, error) {
 func Wrap(c net.Conn) *Client { return &Client{c: c} }
 
 // Close closes the connection.
-func (c *Client) Close() error { return c.c.Close() }
+func (c *Client) Close() error {
+	c.poisoned.Store(true)
+	return c.c.Close()
+}
+
+// poison closes the underlying connection and permanently marks the client
+// unusable so an aborted or desynchronized stream can never pollute a
+// subsequent request on the same connection.
+func (c *Client) poison() {
+	c.poisoned.Store(true)
+	_ = c.c.Close()
+}
 
 // Call performs a request and decodes the result into out (may be nil).
 func (c *Client) Call(op api.Op, params any, out any) error {
@@ -59,6 +73,13 @@ func (c *Client) Call(op api.Op, params any, out any) error {
 // Stream performs a request and calls fn for each response.
 func (c *Client) Stream(op api.Op, params any, fn func(raw json.RawMessage, more bool) error) error {
 	return c.StreamAs(Envelope{}, op, params, fn)
+}
+
+// StreamContext performs a request with cancellation and calls fn for each response.
+// If ctx is canceled before the stream completes naturally, the underlying
+// connection is closed and poisoned immediately.
+func (c *Client) StreamContext(ctx context.Context, op api.Op, params any, fn func(raw json.RawMessage, more bool) error) error {
+	return c.StreamAsContext(ctx, Envelope{}, op, params, fn)
 }
 
 // Envelope is what a delegated request adds to the frame: the
@@ -85,7 +106,12 @@ func (c *Client) CallAs(env Envelope, op api.Op, params any, out any) error {
 
 // StreamAs is Stream with an envelope.
 func (c *Client) StreamAs(env Envelope, op api.Op, params any, fn func(raw json.RawMessage, more bool) error) error {
-	return c.exchange(env, op, params, nil, fn)
+	return c.exchange(context.Background(), env, op, params, nil, fn)
+}
+
+// StreamAsContext is StreamAs with context cancellation.
+func (c *Client) StreamAsContext(ctx context.Context, env Envelope, op api.Op, params any, fn func(raw json.RawMessage, more bool) error) error {
+	return c.exchange(ctx, env, op, params, nil, fn)
 }
 
 // SessionAs runs a session operation (api.Spec.Session) on this
@@ -94,10 +120,17 @@ func (c *Client) StreamAs(env Envelope, op api.Op, params any, fn func(raw json.
 // the final one. A source error ends the session: the connection closes
 // and the host side sees the hang-up.
 func (c *Client) SessionAs(env Envelope, op api.Op, params any, source func() (api.SessionInput, error), fn func(raw json.RawMessage, more bool) error) error {
-	return c.exchange(env, op, params, source, fn)
+	return c.exchange(context.Background(), env, op, params, source, fn)
 }
 
-func (c *Client) exchange(env Envelope, op api.Op, params any, source func() (api.SessionInput, error), fn func(raw json.RawMessage, more bool) error) error {
+func (c *Client) exchange(ctx context.Context, env Envelope, op api.Op, params any, source func() (api.SessionInput, error), fn func(raw json.RawMessage, more bool) error) error {
+	if c.poisoned.Load() {
+		return &UnavailableError{Err: net.ErrClosed}
+	}
+	if ctx != nil && ctx.Err() != nil {
+		c.poison()
+		return ctx.Err()
+	}
 	if params == nil {
 		params = api.Empty{}
 	}
@@ -105,8 +138,29 @@ func (c *Client) exchange(env Envelope, op api.Op, params any, source func() (ap
 	if err != nil {
 		return err
 	}
+	if ctx != nil && ctx.Done() != nil {
+		done := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			select {
+			case <-done:
+			case <-ctx.Done():
+				c.poison()
+			}
+		}()
+		defer func() {
+			close(done)
+			wg.Wait()
+		}()
+	}
 	id := strconv.FormatInt(c.seq.Add(1), 10)
 	if err := api.WriteFrame(c.c, api.Request{ID: id, Op: op, Params: pb, Token: env.Token, Via: env.Via, Acting: env.Acting, NodeID: env.NodeID}); err != nil {
+		c.poison()
+		if ctx != nil && ctx.Err() != nil {
+			return ctx.Err()
+		}
 		return &UnavailableError{err}
 	}
 	if source != nil {
@@ -114,7 +168,7 @@ func (c *Client) exchange(env Envelope, op api.Op, params any, source func() (ap
 			for {
 				in, err := source()
 				if err != nil {
-					_ = c.c.Close()
+					c.poison()
 					return
 				}
 				if api.WriteFrame(c.c, api.SessionInputFrame(id, in)) != nil {
@@ -126,21 +180,31 @@ func (c *Client) exchange(env Envelope, op api.Op, params any, source func() (ap
 	for {
 		raw, err := api.ReadFrame(c.c)
 		if err != nil {
+			c.poison()
+			if ctx != nil && ctx.Err() != nil {
+				return ctx.Err()
+			}
 			return &UnavailableError{fmt.Errorf("connection closed: %w", err)}
 		}
 		var resp api.Response
 		if err := json.Unmarshal(raw, &resp); err != nil {
+			c.poison()
 			return err
 		}
 		if resp.ID == "" && resp.Error != nil {
 			// the connection was refused before any request was read
 			// (an unbound uid, too many connections)
+			c.poison()
 			return resp.Error
 		}
 		if resp.ID != id {
+			c.poison()
 			return fmt.Errorf("response id mismatch")
 		}
 		if !resp.OK {
+			if resp.More {
+				c.poison()
+			}
 			if resp.Error == nil {
 				return api.ErrorText(api.CodeInternal, api.Detail("err.detail.internal"), "malformed error response")
 			}
@@ -151,6 +215,11 @@ func (c *Client) exchange(env Envelope, op api.Op, params any, source func() (ap
 			return resp.Error
 		}
 		if err := fn(resp.Result, resp.More); err != nil {
+			if resp.More {
+				// Server has not finished streaming; close and poison the
+				// connection so leftover frames can never leak into a later call.
+				c.poison()
+			}
 			return err
 		}
 		if !resp.More {
@@ -161,14 +230,21 @@ func (c *Client) exchange(env Envelope, op api.Op, params any, source func() (ap
 
 // Raw sends an arbitrary frame (used by abuse tests) and returns the reply.
 func (c *Client) Raw(frame any) (api.Response, error) {
+	if c.poisoned.Load() {
+		return api.Response{}, &UnavailableError{Err: net.ErrClosed}
+	}
 	if err := api.WriteFrame(c.c, frame); err != nil {
+		c.poison()
 		return api.Response{}, err
 	}
 	raw, err := api.ReadFrame(c.c)
 	if err != nil {
+		c.poison()
 		return api.Response{}, err
 	}
 	var resp api.Response
-	err = json.Unmarshal(raw, &resp)
+	if err = json.Unmarshal(raw, &resp); err != nil {
+		c.poison()
+	}
 	return resp, err
 }

@@ -29,6 +29,7 @@ import (
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/atomicfs"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/bounded"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/hashchain"
@@ -361,7 +362,7 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 		if err != nil {
 			return restoreHubReport{}, err
 		}
-		raw, rerr := io.ReadAll(io.LimitReader(rc, 128*1024))
+		raw, rerr := bounded.ReadAll(rc, 128*1024)
 		_ = rc.Close()
 		if rerr != nil {
 			return restoreHubReport{}, rerr
@@ -391,7 +392,7 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 	if err != nil {
 		return restoreHubReport{}, err
 	}
-	mraw, err := io.ReadAll(io.LimitReader(mrc, 128*1024))
+	mraw, err := bounded.ReadAll(mrc, 128*1024)
 	_ = mrc.Close()
 	if err != nil {
 		return restoreHubReport{}, err
@@ -478,7 +479,7 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 				tarErr = serr
 			}
 		case "audit-anchor.json":
-			b, err := io.ReadAll(io.LimitReader(tr, 64*1024))
+			b, err := bounded.ReadAll(tr, 64*1024)
 			if err != nil {
 				tarErr = err
 				break
@@ -890,7 +891,7 @@ func loadRecoverySeed(keyFile string, fromStdin bool, passFile string, stdin io.
 		if stdin == nil {
 			stdin = os.Stdin
 		}
-		raw, err = io.ReadAll(io.LimitReader(stdin, 64*1024))
+		raw, err = bounded.ReadAll(stdin, 64*1024)
 	default:
 		return nil, errors.New("one of --recovery-key-file, --recovery-key-stdin, or --mnemonic-stdin is required")
 	}

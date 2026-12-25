@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 	"io"
 	"iter"
 	"os"
@@ -167,27 +168,16 @@ func TestHubLocalNonControlPolicyRunsLocallyViaStartPolicyRunAsync(t *testing.T)
 		t.Fatalf("startPolicyRunAsync for hub-local service_docker failed: %v", err)
 	}
 
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	wait.Eventually(t, "hub-local backup run succeeded", func() bool {
 		got := repo.MustGetRun(t, run.ID)
-		if got.State == dbackup.RunSucceeded {
-			break
-		}
 		if got.State == dbackup.RunFailed || got.State == dbackup.RunCancelled {
 			t.Fatalf("hub-local run unexpectedly ended in %s: %s %s", got.State, got.ErrorCode, got.ErrorDetail)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	gotRun := repo.MustGetRun(t, run.ID)
-	if gotRun.State != dbackup.RunSucceeded {
-		t.Fatalf("run state = %s, want succeeded", gotRun.State)
-	}
-	for time.Now().Before(deadline) && repo.HasLease(t, pol.ID) {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if repo.HasLease(t, pol.ID) {
-		t.Fatal("policy lease must be released after hub-local run succeeds")
-	}
+		return got.State == dbackup.RunSucceeded
+	})
+	wait.Eventually(t, "policy lease released after hub-local run", func() bool {
+		return !repo.HasLease(t, pol.ID)
+	})
 	var snaps []dbackup.Snapshot
 	_ = repo.Read(context.Background(), func(r port.BackupRepo) error {
 		snaps, err = r.ListBackupSnapshots(pol.ID, false)
@@ -269,17 +259,13 @@ func TestHubBackupHonorsRetentionLockAndConditionalCreateOptions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("startPolicyRunAsync: %v", err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) {
+	wait.Eventually(t, "hub backup run succeeded", func() bool {
 		got := repo.MustGetRun(t, run.ID)
-		if got.State == dbackup.RunSucceeded {
-			break
-		}
 		if got.State == dbackup.RunFailed {
 			t.Fatalf("hub backup failed: %s %s", got.ErrorCode, got.ErrorDetail)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return got.State == dbackup.RunSucceeded
+	})
 
 	blobs.mu.Lock()
 	defer blobs.mu.Unlock()

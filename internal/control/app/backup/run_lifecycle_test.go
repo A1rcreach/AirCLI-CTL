@@ -172,7 +172,6 @@ func TestExecuteHubBackupRollsBackRemoteObjectsOnCommitFailure(t *testing.T) {
 }
 
 func TestStopConvergesBoundedWhenBlobDeleteHangs(t *testing.T) {
-	t.Parallel()
 	origBlobTimeout := blobCleanupTimeout
 	blobCleanupTimeout = 80 * time.Millisecond
 	t.Cleanup(func() { blobCleanupTimeout = origBlobTimeout })

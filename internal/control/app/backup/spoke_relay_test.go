@@ -709,7 +709,6 @@ func TestRunServiceRestoreRoutesToSpoke(t *testing.T) {
 }
 
 func TestSpokeLeaseHardTimeoutReleasesLease(t *testing.T) {
-	t.Parallel()
 	mod, repo, _, _ := newSpokeMod(t)
 	ctx := context.Background()
 	spokeID := "spoke-1"

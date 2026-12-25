@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/backupfmt"
@@ -22,6 +21,8 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/ctlstore"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/wait"
 )
 
 func callBackupOp(t *testing.T, m *backup.Module, op api.Op, params any) any {
@@ -48,9 +49,7 @@ func TestEndToEndHubSelfBackupVerifyAndOfflineRestore(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	_ = os.Chmod(root, 0o700)
-	dbDir := filepath.Join(root, "db")
-	_ = os.MkdirAll(dbDir, 0o700)
-	dbPath := filepath.Join(dbDir, "ctl.db")
+
 	credDir := filepath.Join(root, "creds")
 	_ = os.MkdirAll(credDir, 0o700)
 	tmpDir := filepath.Join(root, "tmp")
@@ -67,11 +66,7 @@ func TestEndToEndHubSelfBackupVerifyAndOfflineRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := ctlsqlite.Open(dbPath, oldMaster.ID())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db, dbPath := ctlstore.NewPath(t, oldMaster.ID())
 
 	var origInstallID string
 	_ = db.Read(ctx, func(tx port.Tx) error {
@@ -187,18 +182,7 @@ func TestEndToEndHubSelfBackupVerifyAndOfflineRestore(t *testing.T) {
 
 	// 4. Execute Hub self-backup and verify ciphertext integrity.
 	run := callBackupOp(t, mod, api.OpBackupRunStart, &api.BackupRunStartParams{PolicyID: pol.ID}).(api.BackupRunInfo)
-	deadline := time.Now().Add(10 * time.Second)
-	var finalRun api.BackupRunInfo
-	for time.Now().Before(deadline) {
-		finalRun = callBackupOp(t, mod, api.OpBackupRunShow, &api.BackupIDParams{ID: run.ID}).(api.BackupRunInfo)
-		if finalRun.State != "pending" && finalRun.State != "running" {
-			break
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
-	if finalRun.State != "succeeded" {
-		t.Fatalf("hub backup failed: state=%s code=%s detail=%s", finalRun.State, finalRun.ErrorCode, finalRun.ErrorDetail)
-	}
+	waitBackupRunSucceeded(t, mod, run.ID)
 
 	snaps := callBackupOp(t, mod, api.OpBackupSnapshotList, &api.BackupSnapshotListParams{PolicyID: pol.ID}).(api.BackupSnapshotListResult)
 	if len(snaps.Snapshots) != 1 {
@@ -303,13 +287,9 @@ func TestEndToEndHubSelfBackupVerifyAndOfflineRestore(t *testing.T) {
 
 	// Disable policy -> Draining -> Dormant with 0 goroutines.
 	callBackupOp(t, mod, api.OpBackupPolicyDisable, &api.BackupIDParams{ID: pol.ID})
-	deadline = time.Now().Add(5 * time.Second)
-	for time.Now().Before(deadline) && mod.GoroutineActive() {
-		time.Sleep(20 * time.Millisecond)
-	}
-	if mod.GoroutineActive() || mod.Activation() != dbackup.ActivationDormant {
-		t.Fatal("expected Dormant & 0 goroutines after disable")
-	}
+	wait.Eventually(t, "scheduler dormant with 0 goroutines", func() bool {
+		return !mod.GoroutineActive() && mod.Activation() == dbackup.ActivationDormant
+	})
 }
 
 func TestRestoreHubRequiresNewMasterKeyOutCleansWALSHMAndVerifiesManifest(t *testing.T) {
@@ -317,9 +297,7 @@ func TestRestoreHubRequiresNewMasterKeyOutCleansWALSHMAndVerifiesManifest(t *tes
 	ctx := context.Background()
 	root := t.TempDir()
 	_ = os.Chmod(root, 0o700)
-	dbDir := filepath.Join(root, "db")
-	_ = os.MkdirAll(dbDir, 0o700)
-	dbPath := filepath.Join(dbDir, "ctl.db")
+
 	credDir := filepath.Join(root, "creds")
 	_ = os.MkdirAll(credDir, 0o700)
 	tmpDir := filepath.Join(root, "tmp")
@@ -334,11 +312,7 @@ func TestRestoreHubRequiresNewMasterKeyOutCleansWALSHMAndVerifiesManifest(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := ctlsqlite.Open(dbPath, oldMaster.ID())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db, dbPath := ctlstore.NewPath(t, oldMaster.ID())
 
 	mod := &backup.Module{
 		Store:      ctlwiring.View(db, func(tx port.Tx) port.BackupRepo { return tx }),
@@ -374,16 +348,7 @@ func TestRestoreHubRequiresNewMasterKeyOutCleansWALSHMAndVerifiesManifest(t *tes
 		RestoreDrillDays: &drill, FailureAlertThreshold: &thresh, Enabled: &enTrue,
 	}).(api.BackupPolicyInfo)
 	run := callBackupOp(t, mod, api.OpBackupRunStart, &api.BackupRunStartParams{PolicyID: pol.ID}).(api.BackupRunInfo)
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
-		r := callBackupOp(t, mod, api.OpBackupRunShow, &api.BackupIDParams{ID: run.ID}).(api.BackupRunInfo)
-		if r.State != "pending" && r.State != "running" {
-			if r.State != "succeeded" {
-				t.Fatalf("backup failed: %+v", r)
-			}
-			break
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitBackupRunSucceeded(t, mod, run.ID)
 	snaps := callBackupOp(t, mod, api.OpBackupSnapshotList, &api.BackupSnapshotListParams{PolicyID: pol.ID}).(api.BackupSnapshotListResult)
 	snapID := snaps.Snapshots[0].ID
 
@@ -473,9 +438,7 @@ func TestRestoreHubCommitFaultInjectionAndRealAEADVerify(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	_ = os.Chmod(root, 0o700)
-	dbDir := filepath.Join(root, "db")
-	_ = os.MkdirAll(dbDir, 0o700)
-	dbPath := filepath.Join(dbDir, "ctl.db")
+
 	credDir := filepath.Join(root, "creds")
 	_ = os.MkdirAll(credDir, 0o700)
 	tmpDir := filepath.Join(root, "tmp")
@@ -492,11 +455,7 @@ func TestRestoreHubCommitFaultInjectionAndRealAEADVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := ctlsqlite.Open(dbPath, oldMaster.ID())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db, dbPath := ctlstore.NewPath(t, oldMaster.ID())
 
 	mod := &backup.Module{
 		Store:      ctlwiring.View(db, func(tx port.Tx) port.BackupRepo { return tx }),
@@ -565,17 +524,7 @@ func TestRestoreHubCommitFaultInjectionAndRealAEADVerify(t *testing.T) {
 	}).(api.BackupPolicyInfo)
 
 	run := callBackupOp(t, mod, api.OpBackupRunStart, &api.BackupRunStartParams{PolicyID: pol.ID}).(api.BackupRunInfo)
-	deadline := time.Now().Add(10 * time.Second)
-	for time.Now().Before(deadline) {
-		r := callBackupOp(t, mod, api.OpBackupRunShow, &api.BackupIDParams{ID: run.ID}).(api.BackupRunInfo)
-		if r.State == "succeeded" {
-			break
-		}
-		if r.State == "failed" || r.State == "cancelled" {
-			t.Fatalf("backup run failed: %+v", r)
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
+	waitBackupRunSucceeded(t, mod, run.ID)
 	snaps := callBackupOp(t, mod, api.OpBackupSnapshotList, &api.BackupSnapshotListParams{PolicyID: pol.ID}).(api.BackupSnapshotListResult)
 	if len(snaps.Snapshots) != 1 {
 		t.Fatalf("expected 1 snapshot, got %d", len(snaps.Snapshots))
@@ -699,9 +648,7 @@ func TestRestoreHubSidecarStashAndPrevKeyCleanup(t *testing.T) {
 	ctx := context.Background()
 	root := t.TempDir()
 	_ = os.Chmod(root, 0o700)
-	dbDir := filepath.Join(root, "db")
-	_ = os.MkdirAll(dbDir, 0o700)
-	dbPath := filepath.Join(dbDir, "ctl.db")
+
 	credDir := filepath.Join(root, "creds")
 	_ = os.MkdirAll(credDir, 0o700)
 	tmpDir := filepath.Join(root, "tmp")
@@ -717,11 +664,7 @@ func TestRestoreHubSidecarStashAndPrevKeyCleanup(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	db, err := ctlsqlite.Open(dbPath, oldMaster.ID())
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer db.Close()
+	db, dbPath := ctlstore.NewPath(t, oldMaster.ID())
 	mod := &backup.Module{
 		Store:      ctlwiring.View(db, func(tx port.Tx) port.BackupRepo { return tx }),
 		Sealer:     oldMaster,
@@ -753,16 +696,7 @@ func TestRestoreHubSidecarStashAndPrevKeyCleanup(t *testing.T) {
 		RestoreDrillDays: &drill, FailureAlertThreshold: &thresh, Enabled: &enTrue,
 	}).(api.BackupPolicyInfo)
 	run := callBackupOp(t, mod, api.OpBackupRunStart, &api.BackupRunStartParams{PolicyID: pol.ID}).(api.BackupRunInfo)
-	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
-		r := callBackupOp(t, mod, api.OpBackupRunShow, &api.BackupIDParams{ID: run.ID}).(api.BackupRunInfo)
-		if r.State == "succeeded" {
-			break
-		}
-		if r.State == "failed" || r.State == "cancelled" {
-			t.Fatalf("backup run failed: %+v", r)
-		}
-		time.Sleep(25 * time.Millisecond)
-	}
+	waitBackupRunSucceeded(t, mod, run.ID)
 	snaps := callBackupOp(t, mod, api.OpBackupSnapshotList, &api.BackupSnapshotListParams{PolicyID: pol.ID}).(api.BackupSnapshotListResult)
 	snapID := snaps.Snapshots[0].ID
 
@@ -872,4 +806,15 @@ func TestRestoreHubSidecarStashAndPrevKeyCleanup(t *testing.T) {
 	if !stage || !prev {
 		t.Fatalf("expected keyStage and prevKey preserved, stage=%v prev=%v", stage, prev)
 	}
+}
+
+func waitBackupRunSucceeded(t *testing.T, mod *backup.Module, runID string) {
+	t.Helper()
+	wait.Eventually(t, "hub backup run "+runID+" succeeded", func() bool {
+		r := callBackupOp(t, mod, api.OpBackupRunShow, &api.BackupIDParams{ID: runID}).(api.BackupRunInfo)
+		if r.State == "failed" || r.State == "cancelled" {
+			t.Fatalf("backup run %s ended in %s: code=%s detail=%s", runID, r.State, r.ErrorCode, r.ErrorDetail)
+		}
+		return r.State == "succeeded"
+	})
 }

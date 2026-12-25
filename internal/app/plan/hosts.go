@@ -12,6 +12,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/account"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -19,15 +20,19 @@ import (
 
 // Hosts is the machine module of host accounts: host.user.ensure,
 // host.user.remove, host.group.ensure, host.group.remove,
-// host.group.member and host.sudoers.put. Each step records its undo
-// before acting; removing a user (with its home) or a group cannot be
-// undone, so those intents are irreversible: a plan holds such a step
-// alone, and recovery commits it when the account is already gone.
+// host.group.member and host.sudoers.put. Most steps record undo before
+// acting; host.sudoers.put captures and mutates under one sudoers lock
+// then persists undo (with immediate compensate if that persist fails),
+// so an expiry sweep cannot race the snapshot. Removing a user (with its
+// home) or a group cannot be undone, so those intents are irreversible:
+// a plan holds such a step alone, and recovery commits it when the
+// account is already gone.
 type Hosts struct {
 	Directory spi.Directory
 	Users     spi.UserAdmin
 	Groups    spi.GroupAdmin
 	Sudoers   spi.Sudoers
+	Clock     clock.Clock
 	OpsUser   string
 	OpsGroup  string
 }
@@ -42,37 +47,51 @@ const (
 	undoHostSudoersRestore = "plan.host.sudoers-restore" // payload: sudoersRestore
 )
 
-// sudoersRestore is the undo of a host.sudoers.put step: the drop-in state
-// captured before the step. Compensation goes through the Sudoers adapter,
-// which holds the same lock as writes, removals and conditional removals,
-// so a rollback can never interleave with the expiry sweep.
+// sudoersRestore is the undo of a host.sudoers.put step: the prior drop-in
+// state plus the after-state fingerprint the step caused. Compensation is
+// conditional — RevertSudoers only acts when the live content still matches
+// AfterPresent/AfterSHA256, or when an expired after was already swept
+// away (AfterExpiresAt) — and never reinstates an already-expired JIT.
 type sudoersRestore struct {
-	Name    string `json:"name"`
-	Present bool   `json:"present"`
-	Backup  string `json:"backup,omitempty"`
-	SHA256  string `json:"sha256,omitempty"`
-	Mode    uint32 `json:"mode,omitempty"`
-	UID     int    `json:"uid,omitempty"`
-	GID     int    `json:"gid,omitempty"`
+	Name           string `json:"name"`
+	Present        bool   `json:"present"`
+	Backup         string `json:"backup,omitempty"`
+	SHA256         string `json:"sha256,omitempty"`
+	Mode           uint32 `json:"mode,omitempty"`
+	UID            int    `json:"uid,omitempty"`
+	GID            int    `json:"gid,omitempty"`
+	AfterPresent   bool   `json:"after_present"`
+	AfterSHA256    string `json:"after_sha256,omitempty"`
+	AfterExpiresAt int64  `json:"after_expires_at,omitempty"`
 }
 
-// backupSudoers captures dropIn through the Sudoers adapter and stores the
-// content in the operation's backup directory. The returned step restores
-// that state (or removes the drop-in when it was absent).
-func (h *Hosts) backupSudoers(op *journal.Op, dropIn string) (journal.Step, error) {
-	snap, err := h.Sudoers.CaptureSudoers(dropIn)
-	if err != nil {
-		return journal.Step{}, err
-	}
-	r := sudoersRestore{Name: dropIn, Present: snap.Present, Mode: snap.Mode, UID: snap.UID, GID: snap.GID}
-	if snap.Present {
-		b, err := op.SaveBackup(dropIn, snap.Content)
+// sudoersUndoStep stores the prior snapshot (and after fingerprint) as a
+// journal undo step. before.Content must still be available when Present.
+func (h *Hosts) sudoersUndoStep(op *journal.Op, dropIn string, before spi.SudoersSnapshot, afterPresent bool, after []byte) (journal.Step, error) {
+	r := h.sudoersRestoreFrom(before, dropIn, afterPresent, after)
+	if before.Present {
+		b, err := op.SaveBackup(dropIn, before.Content)
 		if err != nil {
 			return journal.Step{}, err
 		}
-		r.Backup, r.SHA256 = b, sha256hex.Sum(snap.Content)
+		r.Backup, r.SHA256 = b, sha256hex.Sum(before.Content)
 	}
 	return journal.NewStep(undoHostSudoersRestore, r), nil
+}
+
+// revertSudoers applies the conditional compensation for one undo payload.
+func (h *Hosts) revertSudoers(r sudoersRestore, beforeContent []byte, now int64) error {
+	snap := spi.SudoersSnapshot{Present: r.Present, Content: beforeContent, Mode: r.Mode, UID: r.UID, GID: r.GID}
+	restoreBefore := r.Present && !jitSudoersExpired(beforeContent, now)
+	return h.Sudoers.RevertSudoers(r.Name, snap, restoreBefore, r.AfterPresent, r.AfterSHA256, r.AfterExpiresAt, now)
+}
+
+// jitSudoersExpired reports whether content is a JIT drop-in whose deadline
+// has already passed at now. Permanent drop-ins (no expiry header) are never
+// expired.
+func jitSudoersExpired(content []byte, now int64) bool {
+	exp, ok := ParseJITSudoersExpiry(content)
+	return ok && now >= exp
 }
 
 type membership struct {
@@ -403,21 +422,51 @@ func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name, slot string, 
 			return fault.User(fault.SafetyCheck, "err.detail.plan.user_login_account_sudo", map[string]string{"user": fmt.Sprint(name)}, "user %s is not a login account; no sudo", name)
 		}
 	}
-	restore, err := h.backupSudoers(op, dropIn)
-	if err != nil {
-		return err
-	}
-	if err := op.Undo(ctx, restore); err != nil {
-		return err
-	}
+	var after []byte
+	var before spi.SudoersSnapshot
 	if present {
 		content := name + " ALL=(ALL) NOPASSWD:ALL\n"
 		if slot == "jit" {
 			content = fmt.Sprintf("%s%d\n%s", JITSudoersExpiryPrefix, expiresAt, content)
 		}
-		return h.Sudoers.WriteSudoers(ctx, dropIn, []byte(content))
+		after = []byte(content)
+		before, err = h.Sudoers.ReplaceSudoers(ctx, dropIn, after)
+	} else {
+		before, err = h.Sudoers.ClearSudoers(dropIn)
 	}
-	return h.Sudoers.RemoveSudoers(dropIn)
+	if err != nil {
+		return err
+	}
+	// Capture and mutation already ran under one lock. Persist undo next;
+	// if that fails, compensate immediately so the grant does not stick.
+	restore, err := h.sudoersUndoStep(op, dropIn, before, present, after)
+	if err != nil {
+		_ = h.revertSudoers(h.sudoersRestoreFrom(before, dropIn, present, after), before.Content, h.nowUnix())
+		return err
+	}
+	if err := op.Undo(ctx, restore); err != nil {
+		_ = h.revertSudoers(h.sudoersRestoreFrom(before, dropIn, present, after), before.Content, h.nowUnix())
+		return err
+	}
+	return nil
+}
+
+func (h *Hosts) sudoersRestoreFrom(before spi.SudoersSnapshot, dropIn string, afterPresent bool, after []byte) sudoersRestore {
+	r := sudoersRestore{
+		Name: dropIn, Present: before.Present, Mode: before.Mode, UID: before.UID, GID: before.GID,
+		AfterPresent: afterPresent,
+	}
+	if afterPresent {
+		r.AfterSHA256 = sha256hex.Sum(after)
+		if exp, ok := ParseJITSudoersExpiry(after); ok {
+			r.AfterExpiresAt = exp
+		}
+	}
+	return r
+}
+
+func (h *Hosts) nowUnix() int64 {
+	return h.Clock.Now().Unix()
 }
 
 func (h *Hosts) isMember(group, user string) bool {
@@ -429,15 +478,15 @@ func (h *Hosts) isMember(group, user string) bool {
 // live state first, so running it twice is harmless.
 func (h *Hosts) RegisterCompensators(j *journal.Journal) {
 	journal.Compensate(j, undoHostSudoersRestore, func(_ context.Context, r sudoersRestore) error {
-		snap := spi.SudoersSnapshot{Present: r.Present, Mode: r.Mode, UID: r.UID, GID: r.GID}
+		var content []byte
 		if r.Present {
 			data, err := j.ReadBackup(r.Backup, r.SHA256)
 			if err != nil {
 				return err
 			}
-			snap.Content = data
+			content = data
 		}
-		return h.Sudoers.RestoreSudoers(r.Name, snap)
+		return h.revertSudoers(r, content, h.nowUnix())
 	})
 	journal.Compensate(j, undoHostUserDelete, func(ctx context.Context, name string) error {
 		if _, err := h.Directory.User(name); errors.Is(err, fault.NotFound) {

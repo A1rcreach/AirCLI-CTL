@@ -135,7 +135,7 @@ func Build(d Deps) (*App, error) {
 		return e
 	}
 	siteCerts := &plan.SiteCerts{Creds: d.Creds, Files: d.Files, Layout: d.Layout, Clock: d.Clock, IDs: d.IDs}
-	hostsExec := &plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup}
+	hostsExec := &plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, Clock: d.Clock, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup}
 	var placer system.Placement
 	if d.PlacementRoot != "" {
 		placer = &placement.Placer{Root: d.PlacementRoot, User: d.PlacementUser, Directory: d.Accounts, Files: d.Files, Creds: d.Creds, Keys: siteCerts}
@@ -193,7 +193,7 @@ func Build(d Deps) (*App, error) {
 					&plan.LinkCA{CA: certAuthority(d.LinkCA), CTL: ctlLink(d.Links)},
 					siteCerts,
 					&plan.Keys{Directory: d.Accounts, Dropped: d.Dropped, Files: d.Files, KeyGen: d.KeyGen, Layout: d.Layout, OpsUser: d.OpsUser},
-					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
+					&plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, Clock: d.Clock, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup},
 					&plan.DropIns{Files: d.Files, UnitFiles: d.UnitFiles, Units: d.Units, Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Root: d.Layout.Root, Roots: need[port.RootCatalog](r, "layout.roots"), OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Protected: protected(d.DaemonUnit, d.AgentSocket, d.GatewayHTTPSocket, d.GatewayHTTPSSocket, d.ControlUnit), Privileged: d.PrivilegedServices},
 					&plan.Services{Store: scope(d.Store, func(tx port.Tx) port.RegistryRepo { return tx }), Files: d.Files, Dropped: d.Dropped,
 						Directory: d.Accounts, Layout: d.Layout, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup, Clock: d.Clock, Privileged: d.PrivilegedServices, Protected: protected(d.DaemonUnit, d.AgentSocket, d.GatewayHTTPSocket, d.GatewayHTTPSSocket, d.ControlUnit),

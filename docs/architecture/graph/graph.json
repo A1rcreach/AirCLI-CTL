@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 24,
-      "loc": 11499
+      "loc": 11591
     },
     {
       "level": 0,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 3756
+      "loc": 3781
     },
     {
       "level": 3,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 61,
-      "loc": 31885
+      "loc": 31965
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 54743
+      "loc": 54836
     },
     {
       "level": 5,
@@ -116,7 +116,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 3389
+      "loc": 3388
     }
   ],
   "nodes": [
@@ -128,7 +128,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 3244,
+      "loc": 3243,
       "testLoc": 2365,
       "files": [
         {
@@ -157,7 +157,7 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 365
+          "loc": 364
         },
         {
           "name": "daemon.go",
@@ -747,7 +747,7 @@
       "module": "app/monitor",
       "doc": "Package monitor is the read-only watch over the service roots: it lists what lives in them and attributes every entry and every runtime object (domain/discovery: registered, covered, explained by a pending object, unregistered), discovers external path dependencies, reports each scan's findings to the control plane (event monitor.scanned; control/app/monitor keeps them) and runs post-deploy health checks.",
       "loc": 1057,
-      "testLoc": 151,
+      "testLoc": 202,
       "files": [
         {
           "name": "check.go",
@@ -900,8 +900,8 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the control service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3274,
-      "testLoc": 245,
+      "loc": 3369,
+      "testLoc": 527,
       "files": [
         {
           "name": "creds.go",
@@ -917,7 +917,7 @@
         },
         {
           "name": "hosts.go",
-          "loc": 423
+          "loc": 518
         },
         {
           "name": "keys.go",
@@ -1605,7 +1605,7 @@
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
       "loc": 6436,
-      "testLoc": 2545,
+      "testLoc": 2578,
       "files": [
         {
           "name": "account.go",
@@ -2195,7 +2195,7 @@
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
       "loc": 1349,
-      "testLoc": 690,
+      "testLoc": 718,
       "files": [
         {
           "name": "accounts.go",
@@ -2240,8 +2240,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package jit implements time-bounded Just-In-Time privilege escalation grants governed by the generic Lease[Scope] state machine (Pending -\u003e Active -\u003e Revoking -\u003e Revoked/Expired), with explicit compensation, session binding, and background reconciliation.",
-      "loc": 773,
-      "testLoc": 808,
+      "loc": 771,
+      "testLoc": 851,
       "files": [
         {
           "name": "bridge.go",
@@ -2257,7 +2257,7 @@
         },
         {
           "name": "module.go",
-          "loc": 597
+          "loc": 595
         }
       ],
       "imports": 8,
@@ -4385,15 +4385,15 @@
       "group": "host",
       "module": "host",
       "doc": "Package passwd implements spi.Accounts over /etc/passwd, /etc/group and the shadow-utils commands (argv only, via execx).",
-      "loc": 358,
+      "loc": 438,
       "testLoc": 32,
       "files": [
         {
           "name": "passwd.go",
-          "loc": 358
+          "loc": 438
         }
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 1,
       "x": -101.8,
       "y": -404.4,
@@ -5393,7 +5393,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 30,
+      "importedBy": 32,
       "x": 110.2,
       "y": 142.3,
       "z": 36
@@ -5698,12 +5698,12 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the host agent's service provider interface: the only way it touches the machine.",
-      "loc": 1494,
+      "loc": 1519,
       "testLoc": 0,
       "files": [
         {
           "name": "accounts.go",
-          "loc": 83
+          "loc": 108
         },
         {
           "name": "anchor.go",
@@ -6075,12 +6075,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1771,
+      "loc": 1863,
       "testLoc": 77,
       "files": [
         {
           "name": "accounts.go",
-          "loc": 320
+          "loc": 412
         },
         {
           "name": "clock.go",
@@ -6119,7 +6119,7 @@
           "loc": 511
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 1,
       "x": -23.8,
       "y": 92.4,
@@ -9648,6 +9648,10 @@
     },
     {
       "from": "internal/host/passwd",
+      "to": "internal/primitive/sha256hex"
+    },
+    {
+      "from": "internal/host/passwd",
       "to": "internal/spi"
     },
     {
@@ -9900,6 +9904,10 @@
     },
     {
       "from": "internal/testkit/hostfake",
+      "to": "internal/primitive/sha256hex"
+    },
+    {
+      "from": "internal/testkit/hostfake",
       "to": "internal/spi"
     },
     {
@@ -10141,9 +10149,9 @@
   ],
   "stats": {
     "packages": 199,
-    "loc": 140931,
-    "testLoc": 48791,
-    "edges": 920,
+    "loc": 141220,
+    "testLoc": 49228,
+    "edges": 922,
     "violations": 0,
     "unassigned": 0
   }

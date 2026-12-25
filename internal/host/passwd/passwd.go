@@ -20,6 +20,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/execx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -282,6 +283,32 @@ func (s *System) sudoersPath(name string) string {
 func (s *System) WriteSudoers(ctx context.Context, name string, content []byte) error {
 	s.sudoersMu.Lock()
 	defer s.sudoersMu.Unlock()
+	return s.writeSudoersUnlocked(ctx, name, content)
+}
+
+// RemoveSudoers removes the drop-in (missing is fine).
+func (s *System) RemoveSudoers(name string) error {
+	s.sudoersMu.Lock()
+	defer s.sudoersMu.Unlock()
+	return s.removeSudoersUnlocked(name)
+}
+
+// captureSudoersUnlocked reads the drop-in with its mode and owner. The
+// caller must hold sudoersMu.
+func (s *System) captureSudoersUnlocked(name string) (spi.SudoersSnapshot, error) {
+	b, st, err := fsx.ReadFileAt(s.sudoersPath(name), maxSudoersDropIn)
+	if fsx.IsNotExist(err) {
+		return spi.SudoersSnapshot{}, nil
+	}
+	if err != nil {
+		return spi.SudoersSnapshot{}, err
+	}
+	return spi.SudoersSnapshot{Present: true, Content: b, Mode: st.Mode & 0o7777, UID: int(st.Uid), GID: int(st.Gid)}, nil
+}
+
+// writeSudoersUnlocked validates and installs content as root:root 0440.
+// The caller must hold sudoersMu.
+func (s *System) writeSudoersUnlocked(ctx context.Context, name string, content []byte) error {
 	if _, err := execx.Run(ctx, []string{"/usr/sbin/visudo", "-cq", "-f", "-"}, execx.Options{Stdin: content, Timeout: time.Minute}); err != nil {
 		return fmt.Errorf("visudo rejected drop-in: %w", err)
 	}
@@ -295,10 +322,8 @@ func (s *System) WriteSudoers(ctx context.Context, name string, content []byte) 
 	return nil
 }
 
-// RemoveSudoers removes the drop-in (missing is fine).
-func (s *System) RemoveSudoers(name string) error {
-	s.sudoersMu.Lock()
-	defer s.sudoersMu.Unlock()
+// removeSudoersUnlocked removes the drop-in (missing is fine). Caller holds sudoersMu.
+func (s *System) removeSudoersUnlocked(name string) error {
 	err := fsx.RemoveAt(s.sudoersPath(name))
 	if fsx.IsNotExist(err) {
 		return nil
@@ -306,34 +331,56 @@ func (s *System) RemoveSudoers(name string) error {
 	return err
 }
 
-// CaptureSudoers reads the drop-in with its mode and owner under sudoersMu.
-func (s *System) CaptureSudoers(name string) (spi.SudoersSnapshot, error) {
+// ReplaceSudoers captures the prior drop-in and installs content under one
+// hold of sudoersMu.
+func (s *System) ReplaceSudoers(ctx context.Context, name string, content []byte) (spi.SudoersSnapshot, error) {
 	s.sudoersMu.Lock()
 	defer s.sudoersMu.Unlock()
-	b, st, err := fsx.ReadFileAt(s.sudoersPath(name), maxSudoersDropIn)
-	if fsx.IsNotExist(err) {
-		return spi.SudoersSnapshot{}, nil
-	}
+	before, err := s.captureSudoersUnlocked(name)
 	if err != nil {
 		return spi.SudoersSnapshot{}, err
 	}
-	return spi.SudoersSnapshot{Present: true, Content: b, Mode: st.Mode & 0o7777, UID: int(st.Uid), GID: int(st.Gid)}, nil
+	if err := s.writeSudoersUnlocked(ctx, name, content); err != nil {
+		return spi.SudoersSnapshot{}, err
+	}
+	return before, nil
 }
 
-// RestoreSudoers puts a captured drop-in back exactly (content, mode, owner)
-// or removes it when it was absent, under sudoersMu. Unlike WriteSudoers it
-// does not run visudo: the content is a state that was already installed.
-func (s *System) RestoreSudoers(name string, snap spi.SudoersSnapshot) error {
+// ClearSudoers captures the prior drop-in and removes it under one hold of
+// sudoersMu.
+func (s *System) ClearSudoers(name string) (spi.SudoersSnapshot, error) {
 	s.sudoersMu.Lock()
 	defer s.sudoersMu.Unlock()
-	if !snap.Present {
-		err := fsx.RemoveAt(s.sudoersPath(name))
-		if fsx.IsNotExist(err) {
-			return nil
-		}
+	before, err := s.captureSudoersUnlocked(name)
+	if err != nil {
+		return spi.SudoersSnapshot{}, err
+	}
+	if err := s.removeSudoersUnlocked(name); err != nil {
+		return spi.SudoersSnapshot{}, err
+	}
+	return before, nil
+}
+
+// RevertSudoers undoes a Replace/Clear when the live drop-in still matches
+// the after-state, or when an expired after was already swept away. When
+// restoreBefore is false it removes instead of writing the snapshot back.
+func (s *System) RevertSudoers(name string, before spi.SudoersSnapshot, restoreBefore bool, afterPresent bool, afterSHA256 string, afterExpiresAt int64, now int64) error {
+	s.sudoersMu.Lock()
+	defer s.sudoersMu.Unlock()
+	cur, err := s.captureSudoersUnlocked(name)
+	if err != nil {
 		return err
 	}
-	return fsx.WriteFileAt(s.sudoersPath(name), snap.Content, snap.Mode, snap.UID, snap.GID)
+	matched := (!afterPresent && !cur.Present) ||
+		(afterPresent && cur.Present && sha256hex.Sum(cur.Content) == afterSHA256)
+	sweptExpiredAfter := afterPresent && !cur.Present && afterExpiresAt > 0 && now >= afterExpiresAt
+	if !matched && !sweptExpiredAfter {
+		return nil
+	}
+	if !before.Present || !restoreBefore {
+		return s.removeSudoersUnlocked(name)
+	}
+	return fsx.WriteFileAt(s.sudoersPath(name), before.Content, before.Mode, before.UID, before.GID)
 }
 
 // ListJITSudoers lists airctl-managed JIT drop-in names ("jit-<user>").

@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -29,7 +30,16 @@ type Accounts struct {
 	// drop decision and before the unlink, while sudoersMu is held. Tests
 	// use it to hold the conditional delete open.
 	BeforeSudoersUnlink func(name string)
-	nextUID             uint32
+	// BeforeSudoersRevertAttempt runs at the start of RevertSudoers, before
+	// sudoersMu is taken. Tests use it to observe that a rollback has
+	// entered the adapter while a sweep still holds the lock.
+	BeforeSudoersRevertAttempt func(name string)
+	// AfterSudoersCaptureInReplace runs inside ReplaceSudoers/ClearSudoers
+	// after the prior snapshot is taken and before the mutation, while
+	// sudoersMu is held. Tests that need to observe the critical section
+	// can block here; they must not call other sudoers methods (deadlock).
+	AfterSudoersCaptureInReplace func(name string)
+	nextUID                      uint32
 }
 
 // NewAccounts creates root, ops (uid 1000) and a sudo group.
@@ -311,10 +321,7 @@ func (a *Accounts) RemoveSudoersIf(name string, drop func([]byte) bool) (bool, e
 	return true, nil
 }
 
-// CaptureSudoers reads the drop-in with its mode and owner under sudoersMu.
-func (a *Accounts) CaptureSudoers(name string) (spi.SudoersSnapshot, error) {
-	a.sudoersMu.Lock()
-	defer a.sudoersMu.Unlock()
+func (a *Accounts) captureSudoersUnlocked(name string) (spi.SudoersSnapshot, error) {
 	b, fi, err := a.FS.ReadFile(a.SudoersPath(name), 1<<20)
 	if errors.Is(err, os.ErrNotExist) {
 		return spi.SudoersSnapshot{}, nil
@@ -325,15 +332,68 @@ func (a *Accounts) CaptureSudoers(name string) (spi.SudoersSnapshot, error) {
 	return spi.SudoersSnapshot{Present: true, Content: b, Mode: fi.Mode, UID: int(fi.UID), GID: int(fi.GID)}, nil
 }
 
-// RestoreSudoers puts a captured drop-in back exactly (content, mode, owner)
-// or removes it when it was absent, under sudoersMu.
-func (a *Accounts) RestoreSudoers(name string, snap spi.SudoersSnapshot) error {
+// ReplaceSudoers captures the prior drop-in and installs content under one
+// hold of sudoersMu.
+func (a *Accounts) ReplaceSudoers(ctx context.Context, name string, content []byte) (spi.SudoersSnapshot, error) {
 	a.sudoersMu.Lock()
 	defer a.sudoersMu.Unlock()
-	if !snap.Present {
-		return a.FS.Remove(a.SudoersPath(name))
+	before, err := a.captureSudoersUnlocked(name)
+	if err != nil {
+		return spi.SudoersSnapshot{}, err
 	}
-	return a.FS.WriteFile(a.SudoersPath(name), snap.Content, snap.Mode, snap.UID, snap.GID)
+	if a.AfterSudoersCaptureInReplace != nil {
+		a.AfterSudoersCaptureInReplace(name)
+	}
+	if err := a.FS.WriteFile(a.SudoersPath(name), content, 0o440, 0, 0); err != nil {
+		return spi.SudoersSnapshot{}, err
+	}
+	return before, nil
+}
+
+// ClearSudoers captures the prior drop-in and removes it under one hold of
+// sudoersMu.
+func (a *Accounts) ClearSudoers(name string) (spi.SudoersSnapshot, error) {
+	a.sudoersMu.Lock()
+	defer a.sudoersMu.Unlock()
+	before, err := a.captureSudoersUnlocked(name)
+	if err != nil {
+		return spi.SudoersSnapshot{}, err
+	}
+	if a.AfterSudoersCaptureInReplace != nil {
+		a.AfterSudoersCaptureInReplace(name)
+	}
+	if err := a.FS.Remove(a.SudoersPath(name)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return spi.SudoersSnapshot{}, err
+	}
+	return before, nil
+}
+
+// RevertSudoers undoes a Replace/Clear when the live drop-in still matches
+// the after-state, or when an expired after was already swept away.
+func (a *Accounts) RevertSudoers(name string, before spi.SudoersSnapshot, restoreBefore bool, afterPresent bool, afterSHA256 string, afterExpiresAt int64, now int64) error {
+	if a.BeforeSudoersRevertAttempt != nil {
+		a.BeforeSudoersRevertAttempt(name)
+	}
+	a.sudoersMu.Lock()
+	defer a.sudoersMu.Unlock()
+	cur, err := a.captureSudoersUnlocked(name)
+	if err != nil {
+		return err
+	}
+	matched := (!afterPresent && !cur.Present) ||
+		(afterPresent && cur.Present && sha256hex.Sum(cur.Content) == afterSHA256)
+	sweptExpiredAfter := afterPresent && !cur.Present && afterExpiresAt > 0 && now >= afterExpiresAt
+	if !matched && !sweptExpiredAfter {
+		return nil
+	}
+	if !before.Present || !restoreBefore {
+		err := a.FS.Remove(a.SudoersPath(name))
+		if errors.Is(err, os.ErrNotExist) {
+			return nil
+		}
+		return err
+	}
+	return a.FS.WriteFile(a.SudoersPath(name), before.Content, before.Mode, before.UID, before.GID)
 }
 
 // ListJITSudoers lists JIT drop-in names ("jit-<user>").

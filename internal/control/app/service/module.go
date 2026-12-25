@@ -29,7 +29,7 @@ import (
 // the pending changes it finishes.
 type Repo interface {
 	port.ServiceRepo
-	port.ComposeRepo
+	port.ConfigVersionRepo
 	port.PendingRepo
 	port.EventRepo
 	// GetSecret reads the current version of a credential's secret
@@ -171,7 +171,12 @@ func (m *Module) Ops() []module.OpDef {
 		module.Typed(module.OpDef{Op: api.OpServiceComposeHistory, Meta: auth, Effect: r, Resource: one}, m.composeHistory),
 		module.Typed(module.OpDef{Op: api.OpServiceComposeShow, Meta: auth, Effect: r, Resource: one}, m.composeShow),
 		module.Typed(module.OpDef{Op: api.OpServiceComposeImport, Meta: auth, Effect: w, Confirm: standard, Resource: one, HostCap: module.RequireHostCap(runtimes.Docker)}, m.composeImport),
+		module.Typed(module.OpDef{Op: api.OpServiceComposePreview, Meta: auth, Effect: r, Resource: one}, m.composePreview),
 		module.Typed(module.OpDef{Op: api.OpServiceComposeSet, Meta: auth, Effect: w, Confirm: critical, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.composeSet),
+		module.Typed(module.OpDef{Op: api.OpServiceUnitHistory, Meta: auth, Effect: r, Resource: one}, m.unitHistory),
+		module.Typed(module.OpDef{Op: api.OpServiceUnitShow, Meta: auth, Effect: r, Resource: one}, m.unitShow),
+		module.Typed(module.OpDef{Op: api.OpServiceUnitPreview, Meta: auth, Effect: r, Resource: one}, m.unitPreview),
+		module.Typed(module.OpDef{Op: api.OpServiceUnitApply, Meta: auth, Effect: w, Confirm: critical, Resource: one, HostCap: m.serviceRuntimeHostCap}, m.unitApply),
 	}, m.extOps()...)
 }
 
@@ -196,7 +201,15 @@ func targetName(params any) string {
 		return p.Name
 	case *api.ExecParams:
 		return p.Name
-	case *api.ComposeShowParams:
+	case *api.ServiceConfigHistoryParams:
+		return p.Name
+	case *api.ServiceConfigShowParams:
+		return p.Name
+	case *api.ComposePreviewParams:
+		return p.Name
+	case *api.UnitPreviewParams:
+		return p.Name
+	case *api.UnitApplyParams:
 		return p.Name
 	case *api.ServiceBackupParams:
 		return p.Name

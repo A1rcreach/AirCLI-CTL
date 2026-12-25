@@ -1291,11 +1291,91 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "Empty"
+    "ref": "GatewayApplyParams"
    },
    "result": {
     "kind": "ref",
     "ref": "OpResult"
+   }
+  },
+  "gateway.history": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "site",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "GatewayHistoryParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ConfigHistoryResult"
+   }
+  },
+  "gateway.preview": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "site",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "GatewayPreviewParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ConfigDiffPlan"
+   }
+  },
+  "gateway.rollback": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "site",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "GatewayRollbackParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "gateway.show": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "site",
+    "field": ""
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "GatewayShowParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ConfigVersionResult"
    }
   },
   "gateway.site.delete": {
@@ -4352,11 +4432,11 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "NameParams"
+    "ref": "ServiceConfigHistoryParams"
    },
    "result": {
     "kind": "ref",
-    "ref": "ComposeHistoryResult"
+    "ref": "ConfigHistoryResult"
    }
   },
   "service.compose.import": {
@@ -4377,6 +4457,26 @@
    "result": {
     "kind": "ref",
     "ref": "ComposeImportResult"
+   }
+  },
+  "service.compose.preview": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ComposePreviewParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ConfigDiffPlan"
    }
   },
   "service.compose.set": {
@@ -4412,11 +4512,11 @@
    },
    "params": {
     "kind": "ref",
-    "ref": "ComposeShowParams"
+    "ref": "ServiceConfigShowParams"
    },
    "result": {
     "kind": "ref",
-    "ref": "ComposeVersionResult"
+    "ref": "ConfigVersionResult"
    }
   },
   "service.create": {
@@ -5736,6 +5836,86 @@
    "result": {
     "kind": "ref",
     "ref": "UnitTextResult"
+   }
+  },
+  "service.unit.apply": {
+   "mode": "authorized",
+   "effect": "write",
+   "confirm": "critical",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "UnitApplyParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "OpResult"
+   }
+  },
+  "service.unit.history": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceConfigHistoryParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ConfigHistoryResult"
+   }
+  },
+  "service.unit.preview": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "UnitPreviewParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ConfigDiffPlan"
+   }
+  },
+  "service.unit.show": {
+   "mode": "authorized",
+   "effect": "read",
+   "confirm": "none",
+   "stream": false,
+   "sensitive": false,
+   "node_local": true,
+   "resource": {
+    "kind": "service",
+    "field": "name"
+   },
+   "params": {
+    "kind": "ref",
+    "ref": "ServiceConfigShowParams"
+   },
+   "result": {
+    "kind": "ref",
+    "ref": "ConfigVersionResult"
    }
   },
   "service.update": {
@@ -11373,19 +11553,6 @@
     "optional": false
    }
   ],
-  "ComposeHistoryResult": [
-   {
-    "name": "versions",
-    "type": {
-     "kind": "array",
-     "elem": {
-      "kind": "ref",
-      "ref": "ComposeVersionInfo"
-     }
-    },
-    "optional": false
-   }
-  ],
   "ComposeImportParams": [
    {
     "name": "name",
@@ -11409,7 +11576,7 @@
      "kind": "array",
      "elem": {
       "kind": "ref",
-      "ref": "ComposeVersionInfo"
+      "ref": "ConfigVersionInfo"
      }
     },
     "optional": false
@@ -11559,6 +11726,29 @@
     "optional": false
    }
   ],
+  "ComposePreviewParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "text",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
   "ComposeSetParams": [
    {
     "name": "name",
@@ -11582,11 +11772,18 @@
     "optional": false
    },
    {
-    "name": "expect_version",
+    "name": "expect_revision",
     "type": {
      "kind": "integer"
     },
     "optional": false
+   },
+   {
+    "name": "expect_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    },
    {
     "name": "note",
@@ -11594,145 +11791,6 @@
      "kind": "string"
     },
     "optional": true
-   }
-  ],
-  "ComposeShowParams": [
-   {
-    "name": "name",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "version",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": true
-   }
-  ],
-  "ComposeVersionInfo": [
-   {
-    "name": "version",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "path",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "sha256",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "size",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "source",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "author",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "note",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "created_at",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   }
-  ],
-  "ComposeVersionResult": [
-   {
-    "name": "version",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "path",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "sha256",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "size",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "source",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "author",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "note",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
-   },
-   {
-    "name": "created_at",
-    "type": {
-     "kind": "integer"
-    },
-    "optional": false
-   },
-   {
-    "name": "text",
-    "type": {
-     "kind": "string"
-    },
-    "optional": false
    }
   ],
   "Cond": [
@@ -11852,6 +11910,407 @@
      "ref": "InCmp"
     },
     "optional": true
+   }
+  ],
+  "ConfigDiffHunk": [
+   {
+    "name": "old_start",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "old_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "new_start",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "new_count",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "lines",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ConfigDiffLine"
+     }
+    },
+    "optional": false
+   }
+  ],
+  "ConfigDiffLine": [
+   {
+    "name": "kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "text",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ConfigDiffPlan": [
+   {
+    "name": "domain",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "expected_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "expected_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "proposed_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "changed",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "added",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "removed",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "truncated",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": true
+   },
+   {
+    "name": "redacted_lines",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "unified_diff",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "hunks",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ConfigDiffHunk"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "risk_level",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "issues",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ConfigValidationIssue"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "stateless",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   }
+  ],
+  "ConfigHistoryResult": [
+   {
+    "name": "domain",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "versions",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "ConfigVersionInfo"
+     }
+    },
+    "optional": false
+   },
+   {
+    "name": "total",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "has_more",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "next_before",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "ConfigValidationIssue": [
+   {
+    "name": "severity",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "code",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "message",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   }
+  ],
+  "ConfigVersionInfo": [
+   {
+    "name": "domain",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "size",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "author",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   }
+  ],
+  "ConfigVersionResult": [
+   {
+    "name": "domain",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "target",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "size",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "source",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "author",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "created_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "text",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
    }
   ],
   "ControlSettings": [
@@ -14551,6 +15010,45 @@
     "optional": true
    }
   ],
+  "GatewayApplyParams": [
+   {
+    "name": "expect_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "expect_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "GatewayHistoryParams": [
+   {
+    "name": "before_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "limit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
   "GatewayPlacedCert": [
    {
     "name": "name",
@@ -14588,6 +15086,56 @@
     "optional": true
    }
   ],
+  "GatewayPreviewParams": [
+   {
+    "name": "sites",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "GatewaySite"
+     }
+    },
+    "optional": true
+   },
+   {
+    "name": "rollback_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "GatewayRollbackParams": [
+   {
+    "name": "target_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
   "GatewayRoute": [
    {
     "name": "path",
@@ -14602,6 +15150,15 @@
      "kind": "string"
     },
     "optional": false
+   }
+  ],
+  "GatewayShowParams": [
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
    }
   ],
   "GatewaySite": [
@@ -23181,6 +23738,52 @@
     "optional": true
    }
   ],
+  "ServiceConfigHistoryParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "path",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "before_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "limit",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "ServiceConfigShowParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
   "ServiceCreateParams": [
    {
     "name": "name",
@@ -25985,6 +26588,36 @@
     "optional": true
    }
   ],
+  "UnitApplyParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_revision",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "expect_sha256",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
   "UnitFact": [
    {
     "name": "unit",
@@ -26030,6 +26663,30 @@
    },
    {
     "name": "main_pid",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   }
+  ],
+  "UnitPreviewParams": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "spec",
+    "type": {
+     "kind": "ref",
+     "ref": "ServiceSpec"
+    },
+    "optional": true
+   },
+   {
+    "name": "rollback_revision",
     "type": {
      "kind": "integer"
     },
@@ -28149,6 +28806,19 @@
    "text": {
     "en": "The command failed",
     "zh-CN": "命令执行失败"
+   }
+  },
+  {
+   "key": "err.detail.config.unsupported_domain",
+   "params": [
+    {
+     "name": "domain",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Unsupported configuration versioning domain {domain}",
+    "zh-CN": "不支持的配置版本域 {domain}"
    }
   },
   {
@@ -30497,6 +31167,23 @@
    }
   },
   {
+   "key": "err.detail.gateway.config_version_conflict",
+   "params": [
+    {
+     "name": "expect",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Gateway configuration version conflict: current revision is {version}, expected {expect}",
+    "zh-CN": "网关配置版本冲突：当前版本为 {version}，预期为 {expect}"
+   }
+  },
+  {
    "key": "err.detail.gateway.configuration_line_uses_the_plac",
    "params": [
     {
@@ -30700,6 +31387,22 @@
    "text": {
     "en": "Host {host} is served by both {both} and {value}",
     "zh-CN": "主机 {host} 同时由 {both} 和 {value} 提供"
+   }
+  },
+  {
+   "key": "err.detail.gateway.invalid_revision",
+   "params": [],
+   "text": {
+    "en": "Invalid gateway configuration revision",
+    "zh-CN": "无效的网关配置版本号"
+   }
+  },
+  {
+   "key": "err.detail.gateway.invalid_snapshot",
+   "params": [],
+   "text": {
+    "en": "Invalid gateway configuration snapshot",
+    "zh-CN": "无效的网关配置快照"
    }
   },
   {
@@ -37606,6 +38309,27 @@
    "text": {
     "en": "Compose version {version}",
     "zh-CN": "compose 版本 {version}"
+   }
+  },
+  {
+   "key": "err.detail.service.config_version_conflict",
+   "params": [
+    {
+     "name": "expect",
+     "kind": "text"
+    },
+    {
+     "name": "target",
+     "kind": "text"
+    },
+    {
+     "name": "version",
+     "kind": "text"
+    }
+   ],
+   "text": {
+    "en": "Configuration version conflict for {target}: current revision is {version}, expected {expect}",
+    "zh-CN": "{target} 配置版本冲突：当前版本为 {version}，预期为 {expect}"
    }
   },
   {

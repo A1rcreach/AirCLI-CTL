@@ -177,7 +177,11 @@
 | `cert.remote_cli.revoke` | authorized | 写 | `{name, reason}` |
 | `cert.renew` | internal | 写 | `{name}` |
 | `cert.show` | authorized |  | `{name}` |
-| `gateway.apply` | authorized | 写 | `{}` |
+| `gateway.apply` | authorized | 写 | `{expect_revision, expect_sha256, note}` |
+| `gateway.history` | authorized |  | `{before_revision, limit}` |
+| `gateway.preview` | authorized |  | `{sites, rollback_revision}` |
+| `gateway.rollback` | authorized | 写 | `{target_revision, expect_revision, expect_sha256, note}` |
+| `gateway.show` | authorized |  | `{revision}` |
 | `gateway.site.delete` | authorized | 写 | `{name}` |
 | `gateway.site.list` | authorized |  | `{}` |
 | `gateway.site.set` | authorized | 写 | `{site}` |
@@ -325,10 +329,11 @@
 | `service.backup` | authorized | 写 | `{name, policy_id, mounts}` |
 | `service.builtin.list` | authorized |  | `{}` |
 | `service.candidates` | authorized |  | `{}` |
-| `service.compose.history` | authorized |  | `{name}` |
+| `service.compose.history` | authorized |  | `{name, path, before_revision, limit}` |
 | `service.compose.import` | authorized | 写 | `{name, note}` |
-| `service.compose.set` | authorized | 写 | `{name, path, text, expect_version, note}` |
-| `service.compose.show` | authorized |  | `{name, version}` |
+| `service.compose.preview` | authorized |  | `{name, path, text}` |
+| `service.compose.set` | authorized | 写 | `{name, path, text, expect_revision, expect_sha256, note}` |
+| `service.compose.show` | authorized |  | `{name, revision}` |
 | `service.create` | authorized | 写 | `{name, home, group, description, runtime, listen_ports, desired, depends_on, monitor}` |
 | `service.delete` | authorized | 写 | `{name}` |
 | `service.desired_state.set` | authorized | 写 | `{name, desired}` |
@@ -388,6 +393,10 @@
 | `service.template.list` | authorized |  | `{}` |
 | `service.uninstall` | authorized | 写 | `{name, restart}` |
 | `service.unit` | authorized |  | `{name}` |
+| `service.unit.apply` | authorized | 写 | `{name, expect_revision, expect_sha256, note}` |
+| `service.unit.history` | authorized |  | `{name, path, before_revision, limit}` |
+| `service.unit.preview` | authorized |  | `{name, spec, rollback_revision}` |
+| `service.unit.show` | authorized |  | `{name, revision}` |
 | `service.update` | authorized | 写 | `{spec, monitor, revision}` |
 | `setting.catalog` | self |  | `{digest}` |
 | `setting.lock.clear` | authorized | 写 | `{key}` |

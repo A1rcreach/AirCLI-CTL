@@ -189,17 +189,19 @@ CREATE TABLE service_grants(
   reason TEXT NOT NULL,
   granted_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(service, kind));
-CREATE TABLE compose_versions(
-  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
-  version INTEGER NOT NULL CHECK(version > 0),
-  path TEXT NOT NULL,
+CREATE TABLE config_versions(
+  domain TEXT NOT NULL CHECK(domain IN ('compose','systemd_unit','gateway')),
+  target TEXT NOT NULL,
+  revision INTEGER NOT NULL CHECK(revision > 0),
+  path TEXT NOT NULL DEFAULT '',
   text TEXT NOT NULL,
   sha256 TEXT NOT NULL,
-  source TEXT NOT NULL CHECK(source IN ('import','set')),
+  source TEXT NOT NULL CHECK(source IN ('import','set','install','apply','rollback')),
   author TEXT NOT NULL,
   note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
-  PRIMARY KEY(service, version));
+  PRIMARY KEY(domain, target, revision));
+CREATE INDEX config_versions_target_path ON config_versions(domain, target, path, revision DESC);
 CREATE TABLE secrets(
   name TEXT PRIMARY KEY,
   current INTEGER NOT NULL,

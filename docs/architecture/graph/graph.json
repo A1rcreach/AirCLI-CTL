@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 24,
-      "loc": 11320
+      "loc": 11322
     },
     {
       "level": 0,
@@ -28,8 +28,8 @@
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 22,
-      "loc": 12483
+      "packages": 23,
+      "loc": 13363
     },
     {
       "level": 1,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 29,
-      "loc": 11544
+      "loc": 11596
     },
     {
       "level": 2,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 3685
+      "loc": 3705
     },
     {
       "level": 3,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 59,
-      "loc": 30232
+      "loc": 30312
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 52668
+      "loc": 53561
     },
     {
       "level": 5,
@@ -287,7 +287,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 8687,
+      "loc": 8852,
       "testLoc": 428,
       "files": [
         {
@@ -311,8 +311,8 @@
           "loc": 18
         },
         {
-          "name": "composever.go",
-          "loc": 73
+          "name": "configver.go",
+          "loc": 184
         },
         {
           "name": "confirm.go",
@@ -348,7 +348,7 @@
         },
         {
           "name": "gateway.go",
-          "loc": 75
+          "loc": 120
         },
         {
           "name": "identity.go",
@@ -392,7 +392,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 2844
+          "loc": 2853
         },
         {
           "name": "plan.go",
@@ -1096,7 +1096,7 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 1702,
+      "loc": 1704,
       "testLoc": 890,
       "files": [
         {
@@ -1105,7 +1105,7 @@
         },
         {
           "name": "layers.go",
-          "loc": 181
+          "loc": 183
         },
         {
           "name": "sealed.go",
@@ -1140,8 +1140,8 @@
       ],
       "imports": 3,
       "importedBy": 3,
-      "x": -281.7,
-      "y": 258,
+      "x": -287.6,
+      "y": 263.4,
       "z": 72
     },
     {
@@ -1604,8 +1604,8 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 6051,
-      "testLoc": 2154,
+      "loc": 6131,
+      "testLoc": 2268,
       "files": [
         {
           "name": "account.go",
@@ -1624,8 +1624,8 @@
           "loc": 60
         },
         {
-          "name": "compose.go",
-          "loc": 57
+          "name": "configver.go",
+          "loc": 132
         },
         {
           "name": "discovery.go",
@@ -1681,7 +1681,7 @@
         },
         {
           "name": "service.go",
-          "loc": 185
+          "loc": 188
         },
         {
           "name": "setting.go",
@@ -1689,7 +1689,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 889
+          "loc": 891
         },
         {
           "name": "sshkey.go",
@@ -1711,7 +1711,7 @@
       "external": [
         "modernc.org/sqlite"
       ],
-      "imports": 22,
+      "imports": 23,
       "importedBy": 4,
       "x": -271.7,
       "y": 149.5,
@@ -2148,16 +2148,20 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package gateway is the control service's gateway module: it stores the sites (host names, routes, upstreams) in ctl.db and makes them what the gateway runs.",
-      "loc": 801,
-      "testLoc": 75,
+      "loc": 1204,
+      "testLoc": 365,
       "files": [
         {
+          "name": "configver.go",
+          "loc": 281
+        },
+        {
           "name": "converge.go",
-          "loc": 231
+          "loc": 334
         },
         {
           "name": "gateway.go",
-          "loc": 289
+          "loc": 308
         },
         {
           "name": "loop.go",
@@ -2172,7 +2176,7 @@
           "loc": 76
         }
       ],
-      "imports": 9,
+      "imports": 11,
       "importedBy": 2,
       "x": 140.8,
       "y": 102.5,
@@ -2693,8 +2697,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package service is the control service's service module: the contracts of managed services, adoptions of external units and registrations, with their privilege grants, kept in ctl.db.",
-      "loc": 4420,
-      "testLoc": 842,
+      "loc": 4910,
+      "testLoc": 1016,
       "files": [
         {
           "name": "adopter.go",
@@ -2706,15 +2710,19 @@
         },
         {
           "name": "change.go",
-          "loc": 254
+          "loc": 283
         },
         {
           "name": "compose.go",
-          "loc": 197
+          "loc": 266
+        },
+        {
+          "name": "configver.go",
+          "loc": 377
         },
         {
           "name": "credentials.go",
-          "loc": 220
+          "loc": 221
         },
         {
           "name": "discovered.go",
@@ -2750,7 +2758,7 @@
         },
         {
           "name": "lifecycle.go",
-          "loc": 446
+          "loc": 447
         },
         {
           "name": "list.go",
@@ -2758,7 +2766,7 @@
         },
         {
           "name": "module.go",
-          "loc": 576
+          "loc": 589
         },
         {
           "name": "process.go",
@@ -2781,7 +2789,7 @@
           "loc": 542
         }
       ],
-      "imports": 17,
+      "imports": 18,
       "importedBy": 1,
       "x": 219.3,
       "y": -139.3,
@@ -2950,7 +2958,7 @@
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
       "loc": 1495,
-      "testLoc": 576,
+      "testLoc": 580,
       "files": [
         {
           "name": "assemble.go",
@@ -3147,15 +3155,15 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package gateway is the pure gateway model: sites (host names served by the gateway module), their routes and upstreams, and the console route to the control service.",
-      "loc": 189,
+      "loc": 241,
       "testLoc": 0,
       "files": [
         {
           "name": "gateway.go",
-          "loc": 189
+          "loc": 241
         }
       ],
-      "imports": 1,
+      "imports": 2,
       "importedBy": 9,
       "x": 103.9,
       "y": 146.8,
@@ -3599,7 +3607,7 @@
       "group": "control",
       "module": "control",
       "doc": "Package port holds the control plane's ports: interfaces and data types only.",
-      "loc": 1956,
+      "loc": 1976,
       "testLoc": 40,
       "files": [
         {
@@ -3619,8 +3627,8 @@
           "loc": 15
         },
         {
-          "name": "compose.go",
-          "loc": 30
+          "name": "configver.go",
+          "loc": 50
         },
         {
           "name": "discovery.go",
@@ -4615,8 +4623,34 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 134.1,
-      "y": 195.7,
+      "x": 139.5,
+      "y": 199.5,
+      "z": 36
+    },
+    {
+      "id": "internal/primitive/cfgver",
+      "layer": "L0 纯原语",
+      "level": 0,
+      "sub": 3,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package cfgver provides pure, deterministic primitives for immutable configuration version history, dry-run diff plans, plaintext secret/env sanitization, backend-authoritative risk scoring, bounded pagination, and optimistic-lock checks across the service (compose, systemd_unit) and gateway configuration domains.",
+      "loc": 715,
+      "testLoc": 130,
+      "files": [
+        {
+          "name": "cfgver.go",
+          "loc": 438
+        },
+        {
+          "name": "diff.go",
+          "loc": 277
+        }
+      ],
+      "imports": 2,
+      "importedBy": 3,
+      "x": 132.4,
+      "y": 228.3,
       "z": 36
     },
     {
@@ -4793,8 +4827,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": 126.3,
-      "y": 224.7,
+      "x": 112.8,
+      "y": 250.5,
       "z": 36
     },
     {
@@ -4861,9 +4895,9 @@
         }
       ],
       "imports": 0,
-      "importedBy": 31,
-      "x": 105.1,
-      "y": 246,
+      "importedBy": 32,
+      "x": 85,
+      "y": 261,
       "z": 36
     },
     {
@@ -4884,8 +4918,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 76.1,
-      "y": 253.7,
+      "x": 55.6,
+      "y": 257.4,
       "z": 36
     },
     {
@@ -4906,8 +4940,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 47.1,
-      "y": 246,
+      "x": 31.1,
+      "y": 240.6,
       "z": 36
     },
     {
@@ -4928,8 +4962,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 25.9,
-      "y": 224.7,
+      "x": 17.3,
+      "y": 214.3,
       "z": 36
     },
     {
@@ -5127,9 +5161,9 @@
         }
       ],
       "imports": 0,
-      "importedBy": 6,
-      "x": 18.1,
-      "y": 195.7,
+      "importedBy": 7,
+      "x": 17.3,
+      "y": 184.6,
       "z": 36
     },
     {
@@ -5162,8 +5196,8 @@
       ],
       "imports": 0,
       "importedBy": 6,
-      "x": 25.9,
-      "y": 166.7,
+      "x": 31.1,
+      "y": 158.3,
       "z": 36
     },
     {
@@ -5184,8 +5218,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 47.1,
-      "y": 145.5,
+      "x": 55.6,
+      "y": 141.5,
       "z": 36
     },
     {
@@ -5227,9 +5261,9 @@
         }
       ],
       "imports": 0,
-      "importedBy": 29,
-      "x": 76.1,
-      "y": 137.7,
+      "importedBy": 30,
+      "x": 85,
+      "y": 137.9,
       "z": 36
     },
     {
@@ -5250,8 +5284,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 105.1,
-      "y": 145.5,
+      "x": 112.8,
+      "y": 148.4,
       "z": 36
     },
     {
@@ -5388,8 +5422,8 @@
       ],
       "imports": 0,
       "importedBy": 5,
-      "x": 126.3,
-      "y": 166.7,
+      "x": 132.4,
+      "y": 170.6,
       "z": 36
     },
     {
@@ -5516,8 +5550,8 @@
       ],
       "imports": 1,
       "importedBy": 7,
-      "x": -143.2,
-      "y": 312.8,
+      "x": -146.5,
+      "y": 320.1,
       "z": 60
     },
     {
@@ -5638,8 +5672,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -395.7,
-      "y": 140.7,
+      "x": -403.3,
+      "y": 143.4,
       "z": 84
     },
     {
@@ -6116,8 +6150,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -457.2,
-      "y": -26.7,
+      "x": -465.2,
+      "y": -27.2,
       "z": 96
     },
     {
@@ -6141,9 +6175,9 @@
         }
       ],
       "imports": 1,
-      "importedBy": 32,
-      "x": -8.9,
-      "y": 305.9,
+      "importedBy": 33,
+      "x": -9.2,
+      "y": 313.9,
       "z": 48
     },
     {
@@ -7662,6 +7696,10 @@
     },
     {
       "from": "internal/control/adapter/sqlite",
+      "to": "internal/primitive/cfgver"
+    },
+    {
+      "from": "internal/control/adapter/sqlite",
       "to": "internal/primitive/ids"
     },
     {
@@ -8070,7 +8108,15 @@
     },
     {
       "from": "internal/control/app/gateway",
+      "to": "internal/primitive/cfgver"
+    },
+    {
+      "from": "internal/control/app/gateway",
       "to": "internal/primitive/sha256hex"
+    },
+    {
+      "from": "internal/control/app/gateway",
+      "to": "internal/validate"
     },
     {
       "from": "internal/control/app/identity",
@@ -8518,6 +8564,10 @@
     },
     {
       "from": "internal/control/app/service",
+      "to": "internal/primitive/cfgver"
+    },
+    {
+      "from": "internal/control/app/service",
       "to": "internal/primitive/jsonstrict"
     },
     {
@@ -8875,6 +8925,10 @@
     {
       "from": "internal/control/domain/gateway",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/domain/gateway",
+      "to": "internal/primitive/jsonstrict"
     },
     {
       "from": "internal/control/domain/hostcap",
@@ -9501,6 +9555,14 @@
       "to": "internal/domain/monitor"
     },
     {
+      "from": "internal/primitive/cfgver",
+      "to": "internal/primitive/redact"
+    },
+    {
+      "from": "internal/primitive/cfgver",
+      "to": "internal/primitive/sha256hex"
+    },
+    {
       "from": "internal/primitive/composeyaml",
       "to": "internal/fault"
     },
@@ -9866,10 +9928,10 @@
     }
   ],
   "stats": {
-    "packages": 193,
-    "loc": 134589,
-    "testLoc": 43603,
-    "edges": 894,
+    "packages": 194,
+    "loc": 136516,
+    "testLoc": 44315,
+    "edges": 901,
     "violations": 0,
     "unassigned": 0
   }

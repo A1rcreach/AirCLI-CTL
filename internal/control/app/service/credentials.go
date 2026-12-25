@@ -210,7 +210,8 @@ func (m *Module) redeliver(c *module.Call, rec svc.Record, r port.Redelivery) (a
 		next := rec
 		next.ArtifactDigest = art.Digest
 		next.Delivered = delivered
-		_, err = m.putDone(c, next, rec.Revision, &r, event{api.EventServiceRedelivered, rec.Name(), redelivery(r)}, nil, after)
+		cv := m.sanitizedUnitVersion(rec.Name(), art.Unit, art.Text, api.ConfigSourceApply, c.Caller.User, "credential redeliver")
+		_, err = m.putWithVersion(c, next, rec.Revision, &r, &cv, nil, "", event{api.EventServiceRedelivered, rec.Name(), redelivery(r)}, nil, after)
 		return err
 	}()
 	if err != nil {

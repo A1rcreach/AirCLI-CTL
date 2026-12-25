@@ -134,17 +134,19 @@ CREATE TABLE service_grants(
   reason TEXT NOT NULL,
   granted_by TEXT NOT NULL, created_at INTEGER NOT NULL,
   PRIMARY KEY(service, kind));
-CREATE TABLE compose_versions(
-  service TEXT NOT NULL REFERENCES services(name) ON DELETE CASCADE,
-  version INTEGER NOT NULL CHECK(version > 0),
-  path TEXT NOT NULL,
+CREATE TABLE config_versions(
+  domain TEXT NOT NULL CHECK(domain IN ('compose','systemd_unit','gateway')),
+  target TEXT NOT NULL,
+  revision INTEGER NOT NULL CHECK(revision > 0),
+  path TEXT NOT NULL DEFAULT '',
   text TEXT NOT NULL,
   sha256 TEXT NOT NULL,
-  source TEXT NOT NULL CHECK(source IN ('import','set')),
+  source TEXT NOT NULL CHECK(source IN ('import','set','install','apply','rollback')),
   author TEXT NOT NULL,
   note TEXT NOT NULL DEFAULT '',
   created_at INTEGER NOT NULL,
-  PRIMARY KEY(service, version));
+  PRIMARY KEY(domain, target, revision));
+CREATE INDEX config_versions_target_path ON config_versions(domain, target, path, revision DESC);
 CREATE TABLE secrets(
   name TEXT PRIMARY KEY,
   current INTEGER NOT NULL,
@@ -760,7 +762,7 @@ CREATE TABLE backup_leases(
 `
 
 // Tables are the tables of a fresh CTL database, in creation order.
-var Tables = []string{"meta", "identity_accounts", "identity_groups", "identity_group_members", "identity_account_attrs", "identity_sessions", "identity_api_tokens", "access_roles", "access_role_versions", "access_grants", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "compose_versions",
+var Tables = []string{"meta", "identity_accounts", "identity_groups", "identity_group_members", "identity_account_attrs", "identity_sessions", "identity_api_tokens", "access_roles", "access_role_versions", "access_grants", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "config_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
 	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notify_channels", "notify_signals", "notify_groups", "notify_deliveries", "notify_delivery_attempts", "notify_forward_active", "notify_forward_events", "notify_forward_meta", "notify_routes", "notify_silences", "notify_inhibit_rules", "notify_node_cursors", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "telemetry_rollup_1m", "telemetry_rollup_10m", "telemetry_traffic_monthly", "backup_recovery_keys", "backup_targets", "backup_policies", "backup_runs", "backup_snapshots", "backup_leases"}
 

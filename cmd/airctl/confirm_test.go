@@ -24,6 +24,7 @@ var writeInputs = map[string][]string{
 	"cert channel revoke":       {"--serial", "ab", "--reason", "x"}, "cert remote-cli revoke": {"--reason", "x"},
 	"sshkey add": {"--key", "ssh-ed25519 AAAA x"}, "sshkey rotate": {"--key", "ssh-ed25519 AAAA x"}, "notify read": {"1"}, "notify unread": {"1"},
 	"service register":            {"--unit", "x.service"},
+	"gateway rollback":            {"--target-revision", "1"},
 	"service compose set":         {"--file", "/dev/null", "--path", "/srv/shop/compose.yaml"},
 	"service adopt":               {"--container", "x"},
 	"service backup":              {"--policy", "p1"},

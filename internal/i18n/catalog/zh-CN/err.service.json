@@ -1,4 +1,5 @@
 {
+  "err.detail.config.unsupported_domain": "不支持的配置版本域 {domain}",
   "err.detail.service.actual_state_changed_since_plan_made": "自计划 {plan} 生成后实际状态已变化（摘要 {digest}，现在 {now}）；未做任何更改，请重新运行 reconcile plan",
   "err.detail.service.adopt_dry_run_first_send_back": "请先以 dry_run 收养并回传预览",
   "err.detail.service.adopt_needs_created_yet_installed_managed": "收养需要已创建尚未安装的受管 systemd 服务 {service}（请先 service create）",
@@ -32,6 +33,7 @@
   "err.detail.service.compose_project_registered_adopted_aircreach_bri": "compose 项目只能登记或收养：AirCreach 不会拉起项目",
   "err.detail.service.compose_project_service_names_project": "compose 项目服务只命名其项目",
   "err.detail.service.compose_version": "compose 版本 {version}",
+  "err.detail.service.config_version_conflict": "{target} 配置版本冲突：当前版本为 {version}，预期为 {expect}",
   "err.detail.service.container_adoption_names_docker_container": "容器收养需要指定 docker 容器",
   "err.detail.service.container_declares_run_identity_image_decides": "容器不声明运行身份（由镜像决定）",
   "err.detail.service.container_env_secret": "环境变量 {name} 看起来像秘密；容器不能通过环境接收秘密",

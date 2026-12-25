@@ -372,7 +372,58 @@ func (e *env) gatewayCmd() *cobra.Command {
 				}
 			})
 		}}
-	return group("gateway", "gateway module: sites, their configuration and the gateway program", group("site", "gateway sites", list, set, del), apply, status)
+	var gwHistBefore, gwHistLimit int
+	gwHistory := &cobra.Command{Use: "history", Short: "recorded immutable applied gateway revisions", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.ConfigHistoryResult
+			return e.call(api.OpGatewayHistory, api.GatewayHistoryParams{BeforeRevision: gwHistBefore, Limit: gwHistLimit}, &r, func() {
+				e.printConfigHistory(r)
+			})
+		}}
+	gwHistory.Flags().IntVar(&gwHistBefore, "before-revision", 0, "cursor: list revisions strictly older than this")
+	gwHistory.Flags().IntVar(&gwHistLimit, "limit", 0, "maximum revisions to return")
+
+	gwShow := &cobra.Command{Use: "show [REVISION]", Short: "canonical text of one gateway revision (default: newest)", Args: cobra.MaximumNArgs(1),
+		RunE: func(_ *cobra.Command, a []string) error {
+			p := api.GatewayShowParams{}
+			if len(a) == 1 {
+				n, err := strconv.Atoi(a[0])
+				if err != nil || n < 1 {
+					return usagek("cli.usage.compose_version", map[string]string{"value": a[0]})
+				}
+				p.Revision = n
+			}
+			var r api.ConfigVersionResult
+			return e.call(api.OpGatewayShow, p, &r, func() {
+				e.say("cli.status.compose.version", map[string]string{"version": strconv.Itoa(r.Revision), "path": "gateway", "source": r.Source, "author": r.Author, "text": r.Text})
+			})
+		}}
+
+	var gwPrevRb int
+	gwPreview := &cobra.Command{Use: "preview", Short: "dry-run diff plan for staged gateway sites", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			var r api.ConfigDiffPlan
+			return e.call(api.OpGatewayPreview, api.GatewayPreviewParams{RollbackRevision: gwPrevRb}, &r, func() {
+				e.printConfigDiffPlan(r)
+			})
+		}}
+	gwPreview.Flags().IntVar(&gwPrevRb, "rollback-revision", 0, "preview rollback to a historical revision")
+
+	var gwRbTarget, gwRbExpect int
+	var gwRbSHA, gwRbNote string
+	gwRollback := e.yesFlag(&cobra.Command{Use: "rollback", Short: "restore a historical gateway revision with optimistic locking (admin)", Args: cobra.NoArgs,
+		RunE: func(*cobra.Command, []string) error {
+			return e.write(api.OpGatewayRollback, api.GatewayRollbackParams{
+				TargetRevision: gwRbTarget, ExpectRevision: gwRbExpect, ExpectSHA256: gwRbSHA, Note: gwRbNote,
+			}, "cli.confirm.gateway.apply", nil)
+		}})
+	gwRollback.Flags().IntVar(&gwRbTarget, "target-revision", 0, "historical revision to restore")
+	gwRollback.Flags().IntVar(&gwRbExpect, "expect-revision", 0, "expected current gateway revision")
+	gwRollback.Flags().StringVar(&gwRbSHA, "expect-sha256", "", "optional sha256 digest of expected current revision")
+	gwRollback.Flags().StringVar(&gwRbNote, "note", "", "audit note for this rollback")
+	_ = gwRollback.MarkFlagRequired("target-revision")
+
+	return group("gateway", "gateway module: sites, their configuration and the gateway program", group("site", "gateway sites", list, set, del), apply, status, gwHistory, gwShow, gwPreview, gwRollback)
 }
 
 func (e *env) aptCmd() *cobra.Command {

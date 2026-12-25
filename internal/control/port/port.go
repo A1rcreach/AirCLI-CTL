@@ -36,7 +36,7 @@ type Tx interface {
 	EventRepo
 	DriftRepo
 	ServiceRepo
-	ComposeRepo
+	ConfigVersionRepo
 	PendingRepo
 	HostAccountRepo
 	SSHKeyRepo

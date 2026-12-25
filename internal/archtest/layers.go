@@ -43,6 +43,7 @@ var PurePrimitives = []string{
 	"internal/primitive/sigv4",
 	"internal/primitive/aeadstream",
 	"internal/primitive/keyset",
+	"internal/primitive/cfgver",
 }
 
 func withPure(base ...string) []string {
@@ -73,6 +74,7 @@ var Layers = []Layer{
 	{"internal/primitive/sigv4", 0, 3, "L0 纯原语", nil},
 	{"internal/primitive/aeadstream", 0, 3, "L0 纯原语", nil},
 	{"internal/primitive/keyset", 0, 3, "L0 纯原语", nil},
+	{"internal/primitive/cfgver", 0, 3, "L0 纯原语", []string{"internal/primitive/redact", "internal/primitive/sha256hex"}},
 	// the input rules both planes hold the wire's values to (names, paths,
 	// text) and the syntax of secret references (pure leaves)
 	{"internal/validate", 0, 4, "L0 输入规则", []string{"internal/fault"}},

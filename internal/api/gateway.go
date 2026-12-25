@@ -15,6 +15,14 @@ const (
 	// OpGatewayStatus shows the gateway process (the control service's
 	// child) and the placed certificates.
 	OpGatewayStatus Op = "gateway.status"
+	// OpGatewayHistory lists immutable applied gateway configuration revisions.
+	OpGatewayHistory Op = "gateway.history"
+	// OpGatewayShow reads one immutable gateway configuration snapshot.
+	OpGatewayShow Op = "gateway.show"
+	// OpGatewayPreview dry-runs a gateway configuration diff plan.
+	OpGatewayPreview Op = "gateway.preview"
+	// OpGatewayRollback restores a historical gateway configuration revision with optimistic locking.
+	OpGatewayRollback Op = "gateway.rollback"
 )
 
 // GatewayStatusResult is the gateway's process as the control service
@@ -72,4 +80,41 @@ type GatewaySiteSetParams struct {
 // GatewaySiteListResult lists the stored sites by name.
 type GatewaySiteListResult struct {
 	Sites []GatewaySite `json:"sites"`
+}
+
+// GatewayHistoryParams lists bounded immutable gateway configuration revisions.
+type GatewayHistoryParams struct {
+	BeforeRevision int `json:"before_revision,omitempty"`
+	Limit          int `json:"limit,omitempty"`
+}
+
+// GatewayShowParams reads one immutable gateway configuration snapshot (0: newest).
+type GatewayShowParams struct {
+	Revision int `json:"revision,omitempty"`
+}
+
+// GatewayPreviewParams dry-runs a gateway configuration diff plan:
+// - default (Sites == nil && RollbackRevision == 0): staged gateway_sites vs last applied config
+// - Sites != nil: proposed Sites vs last applied config
+// - RollbackRevision > 0: historical revision vs last applied config
+type GatewayPreviewParams struct {
+	Sites            *[]GatewaySite `json:"sites,omitempty"`
+	RollbackRevision int            `json:"rollback_revision,omitempty"`
+}
+
+// GatewayApplyParams makes staged gateway_sites effective, optionally enforcing
+// optimistic concurrency control against the latest applied gateway revision.
+type GatewayApplyParams struct {
+	ExpectRevision *int   `json:"expect_revision,omitempty"`
+	ExpectSHA256   string `json:"expect_sha256,omitempty"`
+	Note           string `json:"note,omitempty"`
+}
+
+// GatewayRollbackParams restores a historical gateway revision as the live
+// configuration and records a new immutable rollback revision.
+type GatewayRollbackParams struct {
+	TargetRevision int    `json:"target_revision"`
+	ExpectRevision int    `json:"expect_revision"`
+	ExpectSHA256   string `json:"expect_sha256,omitempty"`
+	Note           string `json:"note,omitempty"`
 }

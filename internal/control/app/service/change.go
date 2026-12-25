@@ -11,6 +11,7 @@ import (
 	svc "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/service"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/cfgver"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
@@ -28,12 +29,14 @@ type change struct {
 	// object its daemon registration names once the plan committed (an
 	// extension that replaced the container).
 	Bind string `json:"bind,omitempty"`
-	// Compose is the compose version the change records once its plan
-	// committed (service.compose.set), numbered then.
-	Compose *port.ComposeVersion `json:"compose,omitempty"`
-	Event   string               `json:"event"`
-	Subject string               `json:"subject"`
-	Data    string               `json:"data"`
+	// ConfigVersion is the immutable sanitized configuration version the change
+	// records once its plan committed (compose or systemd_unit), numbered then.
+	ConfigVersion        *port.ConfigVersion `json:"config_version,omitempty"`
+	ExpectConfigRevision *int                `json:"expect_config_revision,omitempty"`
+	ExpectConfigSHA256   string              `json:"expect_config_sha256,omitempty"`
+	Event                string              `json:"event"`
+	Subject              string              `json:"subject"`
+	Data                 string              `json:"data"`
 }
 
 // Finish commits a pending change after its plan committed, and deletes
@@ -76,8 +79,21 @@ func (m *Module) Finish(ctx context.Context, requestID string, _ []byte) error {
 		if err != nil {
 			return err
 		}
-		if v := ch.Compose; v != nil {
-			if _, err := tx.AddComposeVersion(*v); err != nil {
+		if v := ch.ConfigVersion; v != nil {
+			if ch.ExpectConfigRevision != nil || ch.ExpectConfigSHA256 != "" {
+				cur, _, err := tx.LatestConfigVersion(v.Domain, v.Target, v.Path)
+				if err != nil {
+					return err
+				}
+				expRev := -1
+				if ch.ExpectConfigRevision != nil {
+					expRev = *ch.ExpectConfigRevision
+				}
+				if mismatch := cfgver.CheckLock(cur.Revision, cur.SHA256, expRev, ch.ExpectConfigSHA256); mismatch != nil {
+					return fmt.Errorf("%w: %v", fault.Conflict, mismatch)
+				}
+			}
+			if _, err := tx.AddConfigVersion(*v); err != nil {
 				return err
 			}
 		}
@@ -146,6 +162,12 @@ func (m *Module) put(c *module.Call, rec svc.Record, expect int64, ev event, bef
 
 // putDone is put that also completes the queued re-delivery done.
 func (m *Module) putDone(c *module.Call, rec svc.Record, expect int64, done *port.Redelivery, ev event, before, after []api.Step) (api.PlanStatus, error) {
+	return m.putWithVersion(c, rec, expect, done, nil, nil, "", ev, before, after)
+}
+
+// putWithVersion commits rec, optional redelivery completion, and optional
+// immutable ConfigVersion atomically in Finish.
+func (m *Module) putWithVersion(c *module.Call, rec svc.Record, expect int64, done *port.Redelivery, cv *port.ConfigVersion, expectCfgRev *int, expectCfgSHA string, ev event, before, after []api.Step) (api.PlanStatus, error) {
 	if err := rec.Monitor.Check(); err != nil {
 		return api.PlanStatus{}, err
 	}
@@ -161,7 +183,14 @@ func (m *Module) putDone(c *module.Call, rec svc.Record, expect int64, done *por
 	stored := rec
 	stored.Revision = expect // PutService sets expect+1
 	steps := append(append(append([]api.Step{}, before...), reg), after...)
-	ch := change{Record: &stored, Expect: expect, Redelivered: done}
+	ch := change{
+		Record:               &stored,
+		Expect:               expect,
+		Redelivered:          done,
+		ConfigVersion:        cv,
+		ExpectConfigRevision: expectCfgRev,
+		ExpectConfigSHA256:   expectCfgSHA,
+	}
 	if managedContainer(rec) {
 		ch.Bind = rec.Name()
 	}

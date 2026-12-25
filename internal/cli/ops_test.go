@@ -60,6 +60,9 @@ func TestCommandsMatchOperations(t *testing.T) {
 		for _, k := range c.Commands() {
 			p := append(append([]string{}, path...), k.Name())
 			if k.HasSubCommands() {
+				if op := opOf(p); api.Ops[op].New != nil {
+					seen[op] = true
+				}
 				walk(k, p)
 				continue
 			}

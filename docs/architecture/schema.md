@@ -9,7 +9,7 @@ AirCreach 采用双进程、双数据库隔离架构，主机代理（`airctld`�
 | 数据库 | 所属进程 | 路径与权限 | 职责范围 |
 |---|---|---|---|
 | `airctl.db` | 主机代理（`airctld`） | `<root>/.airctl/data/host/airctl.db`（`root:root 0600`，目录 `0700`） | 机器侧事实与执行记录：`services`（机器注册表）、`fs_items` / `fs_scans`（只读目录监控）、`operations`（journal 事务日志）、`exec_log`（执行审计哈希链）、`owned`（托管对象台账）、`events`（机器侧事件发件箱）。 |
-| `ctl.db` | 控制服务（`airctl.service`） | `<root>/.airctl/data/control/ctl.db`（`<ctl>:<ctl> 0600`，目录 `0700`） | 控制面业务与治理数据：控制台账号与会话（`identity_*`）、授权角色与版本（`access_*`）、业务单点登录与 OIDC（`sso_*`）、JIT 临时提权（`jit_grants`）、多节点目录与遥测（`node_*`、`nodes`）、服务完整契约与审批（`services`、`service_grants`、`compose_versions`）、主机用户与组的创建痕迹（`host_users`、`host_groups`）、SSH 密钥元数据（`sshkeys`）、密钥元数据（`secrets*`、`certs`、`acme_accounts`）、网关站点（`gateway_*`）、发现与告警（`monitor_*`、`discovery_*`）、通知与设置（`notifications*`、`settings*`、`setting_policies`）、授权审计链（`audit`）及合并事件流（`event_stream`）。主机用户权威是该节点 daemon 现场。 |
+| `ctl.db` | 控制服务（`airctl.service`） | `<root>/.airctl/data/control/ctl.db`（`<ctl>:<ctl> 0600`，目录 `0700`） | 控制面业务与治理数据：控制台账号与会话（`identity_*`）、授权角色与版本（`access_*`）、业务单点登录与 OIDC（`sso_*`）、JIT 临时提权（`jit_grants`）、多节点目录与遥测（`node_*`、`nodes`）、服务完整契约与审批（`services`、`service_grants`、`config_versions`）、主机用户与组的创建痕迹（`host_users`、`host_groups`）、SSH 密钥元数据（`sshkeys`）、密钥元数据（`secrets*`、`certs`、`acme_accounts`）、网关站点（`gateway_*`）、发现与告警（`monitor_*`、`discovery_*`）、通知与设置（`notifications*`、`settings*`、`setting_policies`）、授权审计链（`audit`）及合并事件流（`event_stream`）。主机用户权威是该节点 daemon 现场。 |
 
 ## 2. 事务、审计与迁移机制
 

@@ -8,6 +8,8 @@
 package gateway
 
 import (
+	"cmp"
+	"encoding/json"
 	"fmt"
 	"net/netip"
 	"path"
@@ -16,6 +18,7 @@ import (
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
 )
 
 // Site is one set of host names with its routes.
@@ -186,4 +189,53 @@ func (c Config) usesConsole() bool {
 		}
 	}
 	return false
+}
+
+// CanonicalText renders sites as deterministic, normalized, pretty-printed
+// JSON for immutable config versioning and diffing. Sites are sorted by Name;
+// each site's Hosts and Routes are copied and sorted so equivalent site sets
+// produce identical text and SHA-256 digests.
+func CanonicalText(sites []Site) string {
+	norm := make([]Site, len(sites))
+	for i, s := range sites {
+		cp := Site{
+			Name:   s.Name,
+			Hosts:  append([]string(nil), s.Hosts...),
+			Cert:   s.Cert,
+			Routes: make([]Route, len(s.Routes)),
+		}
+		if cp.Hosts == nil {
+			cp.Hosts = []string{}
+		}
+		slices.Sort(cp.Hosts)
+		for j, r := range s.Routes {
+			rc := Route{Path: r.Path, Upstream: r.Upstream}
+			if r.Auth != nil {
+				groups := append([]string(nil), r.Auth.Groups...)
+				slices.Sort(groups)
+				rc.Auth = &RouteAuth{Required: r.Auth.Required, Groups: groups}
+			}
+			cp.Routes[j] = rc
+		}
+		slices.SortFunc(cp.Routes, func(a, b Route) int { return cmp.Compare(a.Path, b.Path) })
+		norm[i] = cp
+	}
+	slices.SortFunc(norm, func(a, b Site) int { return cmp.Compare(a.Name, b.Name) })
+	b, _ := json.MarshalIndent(norm, "", "  ")
+	return string(b) + "\n"
+}
+
+// ParseCanonical decodes a CanonicalText snapshot back into validated sites.
+func ParseCanonical(text string) ([]Site, error) {
+	var sites []Site
+	if err := jsonstrict.Decode([]byte(text), &sites); err != nil {
+		return nil, fault.User(fault.Invalid, "err.detail.gateway.invalid_snapshot", nil, "invalid gateway configuration snapshot: %v", err)
+	}
+	if sites == nil {
+		sites = []Site{}
+	}
+	if err := ValidateSites(sites); err != nil {
+		return nil, err
+	}
+	return sites, nil
 }

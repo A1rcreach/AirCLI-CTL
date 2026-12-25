@@ -10,6 +10,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -151,7 +152,11 @@ func TestTaskOutboxAtomicPersistenceAndRecovery(t *testing.T) {
 		t.Fatalf("expected TaskDone, got %+v", res)
 	}
 
-	// 2. End-file write failure must NOT be ignored and must NOT enqueue event.
+	// 2. End-file write failure AFTER SQLite commit must NOT roll back truth:
+	// state.ext.task still reads TaskDone from task_outcomes and outbox delivers normally.
+	if err := fs.EnsureDir("/srv/airctl/.airctl/data/host/tasks/t2", 0o700, 0, 0); err != nil {
+		t.Fatal(err)
+	}
 	writeBoom := errors.New("enospc writing end file")
 	mWriteFail := &Module{
 		Env:    m.Env,
@@ -159,14 +164,21 @@ func TestTaskOutboxAtomicPersistenceAndRecovery(t *testing.T) {
 		Outbox: relay,
 		Files:  &failFiles{Files: fs, writeErr: writeBoom},
 	}
-	if err := mWriteFail.finish(ctx, "t2", "docker pull", nil); !errors.Is(err, writeBoom) {
-		t.Fatalf("expected %v, got %v", writeBoom, err)
+	if err := mWriteFail.finish(ctx, "t2", "docker pull", nil); err != nil {
+		t.Fatalf("finish after DB commit should succeed even when end-file sync fails, got %v", err)
 	}
 	if _, err := relay.ProcessOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(pub.events) != 1 {
-		t.Fatalf("failed end-file write must not publish event, got %+v", pub.events)
+	if len(pub.events) != 2 || pub.events[1].Kind != api.EventServiceExtDone || pub.events[1].Data != "t2" {
+		t.Fatalf("expected outbox to deliver t2 done event despite end-file write failure, got %+v", pub.events)
+	}
+	resT2Any, err := mWriteFail.read(&module.Call{Ctx: ctx, Params: &api.ExtTaskParams{OpID: "t2"}})
+	if err != nil {
+		t.Fatalf("read t2: %v", err)
+	}
+	if resT2 := resT2Any.(api.ExtTaskResult); resT2.State != api.TaskDone || resT2.Error != "" {
+		t.Fatalf("expected TaskDone from task_outcomes when end file failed to write, got %+v", resT2)
 	}
 
 	// 3. SQLite tx failure must NOT publish event.
@@ -186,8 +198,216 @@ func TestTaskOutboxAtomicPersistenceAndRecovery(t *testing.T) {
 	if _, err := relay.ProcessOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if len(pub.events) != 1 {
+	if len(pub.events) != 2 {
 		t.Fatalf("rolled-back tx must not publish event, got %+v", pub.events)
+	}
+}
+
+type emptyEventLog struct{}
+
+func (emptyEventLog) Since(context.Context, int64, int) ([]port.Event, error) { return nil, nil }
+
+func (readyExtBackend) ExtLong(context.Context, string, []byte, []byte, func(string)) error {
+	return nil
+}
+
+func TestTaskCrashRecoveryAfterCommitBeforeOutboxDeliveryNoSplitBrain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := teststore.Open(t, filepath.Join(t.TempDir(), "airctl.db"))
+	clk := clock.System{}
+	idGen := ids.Random{Clock: clk}
+	pub := &spyPublisher{}
+	fs := hostfake.NewFiles("/srv/airctl/.airctl/data/host/tasks", "/srv/airctl/.airctl/data/host/backups")
+	relay := outbox.NewRelay(outbox.Config{
+		Store: sqliteOutboxStore{store: st},
+		Now:   clk.Now,
+		NewID: idGen.New,
+	})
+	j := journal.New(st, fs, "/srv/airctl/.airctl/data/host/backups", clk, idGen)
+	jScope := journal.NewScope(j, func(port.Tx) struct{} { return struct{}{} })
+
+	m := &Module{
+		Env:      module.Env{Layout: layout.Layout{Root: "/srv/airctl"}, Clock: clk, IDs: idGen, Events: pub},
+		Store:    taskUOW{store: st},
+		Outbox:   relay,
+		Journal:  jScope,
+		Backends: staticBackends{b: readyExtBackend{}},
+		Files:    fs,
+	}
+	m.RegisterOutbox(relay)
+	j.Recoverer(string(api.OpExtStart), journal.Recoverer{})
+	j.Recoverer(module.PromiseType, module.Promises{
+		Journal: jScope,
+		Log:     emptyEventLog{},
+		Owners:  map[string]module.Promised{Owner: m.Promised()},
+	}.Recoverer())
+
+	// 1. Start task -> opens committed ext.start receipt + open receipt.after promise.
+	recAny, err := m.start(&module.Call{
+		Ctx: ctx,
+		Params: &api.ExtCall{
+			Runtime: "docker",
+			Name:    "image.pull",
+			Params:  json.RawMessage(`{"image":"alpine:latest"}`),
+		},
+	})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	receiptID := recAny.(module.Receipt).Result.(api.OpResult).OpID
+
+	// 2. Task finishes and commits done + outbox event, then crashes BEFORE outbox delivers
+	// and BEFORE module.Keep commits the receipt.after promise.
+	if err := m.finish(ctx, receiptID, "docker image.pull", nil); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	// PutTaskOutcome must also reject any direct overwrite of an already-committed terminal state.
+	if err := st.Write(ctx, func(tx port.Tx) error {
+		return tx.PutTaskOutcome(port.TaskOutcome{
+			TaskID:    receiptID,
+			State:     api.TaskFailed,
+			Error:     "should not overwrite",
+			UpdatedAt: clk.Now().Unix() + 1,
+		})
+	}); err != nil {
+		t.Fatalf("PutTaskOutcome overwrite attempt: %v", err)
+	}
+
+	// 3. Restart: Journal.Recover runs before Outbox.ProcessOnce, triggering task.promised.Interrupted.
+	if _, err := j.Recover(ctx); err != nil {
+		t.Fatalf("Journal.Recover: %v", err)
+	}
+
+	// 4. Outbox delivers after recovery.
+	if _, err := relay.ProcessOnce(ctx); err != nil {
+		t.Fatalf("ProcessOnce: %v", err)
+	}
+
+	// Assert zero split-brain across task_outcomes, end file, state.ext.task, and published events.
+	var outcome port.TaskOutcome
+	var found bool
+	if err := st.Read(ctx, func(tx port.Tx) error {
+		var err error
+		outcome, found, err = tx.GetTaskOutcome(receiptID)
+		return err
+	}); err != nil {
+		t.Fatalf("GetTaskOutcome: %v", err)
+	}
+	if !found || outcome.State != api.TaskDone || outcome.Error != "" {
+		t.Fatalf("task_outcomes corrupted by recovery: found=%v outcome=%+v", found, outcome)
+	}
+
+	endBytes, _, err := fs.ReadFile(m.endPath(receiptID), 64<<10)
+	if err != nil {
+		t.Fatalf("read end file: %v", err)
+	}
+	if string(endBytes) != "done" {
+		t.Fatalf("end file corrupted by recovery: got %q, want %q", string(endBytes), "done")
+	}
+
+	resAny, err := m.read(&module.Call{Ctx: ctx, Params: &api.ExtTaskParams{OpID: receiptID}})
+	if err != nil {
+		t.Fatalf("state.ext.task read: %v", err)
+	}
+	if res := resAny.(api.ExtTaskResult); res.State != api.TaskDone || res.Error != "" {
+		t.Fatalf("state.ext.task returned %+v, want TaskDone", res)
+	}
+
+	if len(pub.events) != 1 || pub.events[0].Kind != api.EventServiceExtDone || pub.events[0].Data != receiptID {
+		t.Fatalf("published events mismatch: %+v", pub.events)
+	}
+}
+
+func TestTaskRunDBFailureLeavesPromiseOpen(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := teststore.Open(t, filepath.Join(t.TempDir(), "airctl.db"))
+	clk := clock.System{}
+	idGen := ids.Random{Clock: clk}
+	pub := &spyPublisher{}
+	fs := hostfake.NewFiles("/srv/airctl/.airctl/data/host/tasks", "/srv/airctl/.airctl/data/host/backups")
+	relay := outbox.NewRelay(outbox.Config{
+		Store: sqliteOutboxStore{store: st},
+		Now:   clk.Now,
+		NewID: idGen.New,
+	})
+	j := journal.New(st, fs, "/srv/airctl/.airctl/data/host/backups", clk, idGen)
+	jScope := journal.NewScope(j, func(port.Tx) struct{} { return struct{}{} })
+
+	dbBoom := errors.New("sqlite write failed during finish")
+	m := &Module{
+		Env:      module.Env{Layout: layout.Layout{Root: "/srv/airctl"}, Clock: clk, IDs: idGen, Events: pub},
+		Store:    failWriteUOW{base: taskUOW{store: st}, err: dbBoom},
+		Outbox:   relay,
+		Journal:  jScope,
+		Backends: staticBackends{b: readyExtBackend{}},
+		Files:    fs,
+	}
+	m.RegisterOutbox(relay)
+	j.Recoverer(string(api.OpExtStart), journal.Recoverer{})
+	j.Recoverer(module.PromiseType, module.Promises{
+		Journal: jScope,
+		Log:     emptyEventLog{},
+		Owners:  map[string]module.Promised{Owner: m.Promised()},
+	}.Recoverer())
+
+	recAny, err := m.start(&module.Call{
+		Ctx: ctx,
+		Params: &api.ExtCall{
+			Runtime: "docker",
+			Name:    "image.pull",
+			Params:  json.RawMessage(`{"image":"alpine:latest"}`),
+		},
+	})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	rec := recAny.(module.Receipt)
+	receiptID := rec.Result.(api.OpResult).OpID
+
+	// Run receipt.Then (module.Keep -> m.run -> m.finish fails on DB write).
+	rec.Then(ctx)
+
+	// Promise must remain open (NOT committed) so crash recovery can settle it.
+	var promises []port.Operation
+	if err := st.Read(ctx, func(tx port.Tx) error {
+		ops, err := tx.UnfinishedOps()
+		if err != nil {
+			return err
+		}
+		for _, op := range ops {
+			if op.Type == module.PromiseType {
+				promises = append(promises, op)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("ListOpenOperations: %v", err)
+	}
+	if len(promises) != 1 {
+		t.Fatalf("expected promise to remain open after DB write failure, got %d open promises", len(promises))
+	}
+	if promises[0].State == journal.Committed {
+		t.Fatalf("promise must not be committed after DB write failure: %+v", promises[0])
+	}
+
+	// No terminal event may be published and no task_outcome committed.
+	if _, err := relay.ProcessOnce(ctx); err != nil {
+		t.Fatalf("ProcessOnce: %v", err)
+	}
+	if len(pub.events) != 0 {
+		t.Fatalf("expected no published events after DB write failure, got %+v", pub.events)
+	}
+	var found bool
+	if err := st.Read(ctx, func(tx port.Tx) error {
+		_, found, err = tx.GetTaskOutcome(receiptID)
+		return err
+	}); err != nil {
+		t.Fatalf("GetTaskOutcome: %v", err)
+	}
+	if found {
+		t.Fatalf("expected no task_outcome after DB write failure")
 	}
 }
 

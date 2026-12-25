@@ -8,9 +8,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/outbox"
 )
 
+// PutTaskOutcome records a task's first terminal outcome immutably.
+// Subsequent attempts (e.g. crash recovery) never overwrite an already committed outcome.
 func (t *txn) PutTaskOutcome(o port.TaskOutcome) error {
 	_, err := t.exec(`INSERT INTO task_outcomes(task_id,state,error,updated_at) VALUES(?,?,?,?)
-		ON CONFLICT(task_id) DO UPDATE SET state=excluded.state, error=excluded.error, updated_at=excluded.updated_at`,
+		ON CONFLICT(task_id) DO NOTHING`,
 		o.TaskID, o.State, o.Error, o.UpdatedAt)
 	return err
 }

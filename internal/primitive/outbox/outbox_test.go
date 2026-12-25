@@ -252,6 +252,62 @@ func TestRelayFailurePaths(t *testing.T) {
 		}
 	})
 
+	t.Run("graceful shutdown cancel on last attempt preserves lease without marking dead", func(t *testing.T) {
+		t.Parallel()
+		st := newMemStore()
+		now := time.Unix(2500, 0)
+		rec := NewRecord("r-cancel", "test.topic", "k-cancel", "payload", now.Unix())
+		rec.MaxAttempts = 3
+		rec.Attempts = 2 // last attempt before max_attempts
+		st.enqueue(rec)
+
+		var seq atomic.Int64
+		relay := NewRelay(Config{
+			Store: st,
+			Now:   func() time.Time { return now },
+			NewID: func() string { return fmt.Sprintf("id-%d", seq.Add(1)) },
+		})
+
+		runCtx, cancel := context.WithCancel(ctx)
+		var mode atomic.Int32
+		relay.Register("test.topic", func(hctx context.Context, _ Record) error {
+			if mode.Load() == 0 {
+				cancel()
+				return hctx.Err()
+			}
+			return nil
+		})
+
+		if _, err := relay.ProcessOnce(runCtx); err != nil && !errors.Is(err, context.Canceled) {
+			t.Fatalf("ProcessOnce during cancel: %v", err)
+		}
+		got := st.get("r-cancel")
+		if got.State != StateLeased {
+			t.Fatalf("expected record to remain leased after graceful cancel, got %s (attempts=%d)", got.State, got.Attempts)
+		}
+		if got.Attempts != 2 {
+			t.Fatalf("expected attempts to remain 2 after graceful cancel, got %d", got.Attempts)
+		}
+
+		// Startup recovery resets leased -> pending, and next attempt delivers successfully.
+		recovered, err := relay.Recover(ctx)
+		if err != nil || recovered != 1 {
+			t.Fatalf("Recover = (%d, %v), want (1, nil)", recovered, err)
+		}
+		if got := st.get("r-cancel"); got.State != StatePending || got.Attempts != 2 {
+			t.Fatalf("expected pending with attempts=2 after Recover, got %+v", got)
+		}
+
+		mode.Store(1)
+		n, err := relay.ProcessOnce(ctx)
+		if err != nil || n != 1 {
+			t.Fatalf("ProcessOnce after recovery = (%d, %v), want (1, nil)", n, err)
+		}
+		if got := st.get("r-cancel"); got.State != StateSent {
+			t.Fatalf("expected sent after recovery delivery, got %+v", got)
+		}
+	})
+
 	t.Run("symmetric shutdown on context cancel", func(t *testing.T) {
 		t.Parallel()
 		st := newMemStore()

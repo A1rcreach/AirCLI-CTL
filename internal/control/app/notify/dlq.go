@@ -15,8 +15,6 @@ import (
 const (
 	// TopicDLQReplayed is enqueued atomically with DLQ replay state transitions.
 	TopicDLQReplayed = "notify.dlq.replayed"
-	// TopicDLQDiscarded is enqueued atomically with DLQ discard state transitions.
-	TopicDLQDiscarded = "notify.dlq.discarded"
 )
 
 type dlqOutboxPayload struct {
@@ -26,15 +24,12 @@ type dlqOutboxPayload struct {
 	Reason     string `json:"reason,omitempty"`
 }
 
-// RegisterOutbox binds durable DLQ replay/discard post-commit actions to relay r.
+// RegisterOutbox binds durable DLQ replay post-commit actions to relay r.
 func (m *Module) RegisterOutbox(r *outbox.Relay) {
 	r.Register(TopicDLQReplayed, func(_ context.Context, _ outbox.Record) error {
 		if m.GroupWait <= 0 {
 			m.wakeWorker()
 		}
-		return nil
-	})
-	r.Register(TopicDLQDiscarded, func(_ context.Context, _ outbox.Record) error {
 		return nil
 	})
 }
@@ -209,7 +204,6 @@ func (m *Module) deliveryDiscard(c module.TypedCall[api.NotifyDeliveryBatchParam
 	}
 	now := m.Env.Now().Unix()
 	outcomes := make([]api.NotifyDeliveryBatchOutcome, 0, len(p.IDs))
-	var discardedAny bool
 
 	if err := m.Store.Write(c.Ctx, func(tx Repo) error {
 		for _, id := range p.IDs {
@@ -221,9 +215,8 @@ func (m *Module) deliveryDiscard(c module.TypedCall[api.NotifyDeliveryBatchParam
 				outcomes = append(outcomes, api.NotifyDeliveryBatchOutcome{ID: id, Status: "skipped", Reason: "not found or already terminal"})
 				continue
 			}
-			attemptID := m.newID()
 			if err := tx.RecordAttempt(dn.DeliveryAttempt{
-				ID:         attemptID,
+				ID:         m.newID(),
 				DeliveryID: id,
 				Attempt:    0,
 				Outcome:    "discarded",
@@ -232,22 +225,11 @@ func (m *Module) deliveryDiscard(c module.TypedCall[api.NotifyDeliveryBatchParam
 			}); err != nil {
 				return err
 			}
-			raw, err := json.Marshal(dlqOutboxPayload{DeliveryID: id, AttemptID: attemptID, Actor: c.Caller.User, Reason: p.Reason})
-			if err != nil {
-				return err
-			}
-			if err := tx.EnqueueOutbox(outbox.NewRecord(m.newID(), TopicDLQDiscarded, "notify:dlq:discard:"+attemptID, string(raw), now)); err != nil {
-				return err
-			}
-			discardedAny = true
 			outcomes = append(outcomes, api.NotifyDeliveryBatchOutcome{ID: id, Status: "discarded"})
 		}
 		return nil
 	}); err != nil {
 		return nil, err
-	}
-	if discardedAny && m.Outbox != nil {
-		m.Outbox.Wake()
 	}
 	return api.NotifyDeliveryBatchResult{Outcomes: outcomes}, nil
 }

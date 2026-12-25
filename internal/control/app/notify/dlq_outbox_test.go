@@ -190,7 +190,7 @@ func TestDLQReplayAndDiscardPropagateRecordAttemptErrorAndEnqueueOutbox(t *testi
 		}
 	})
 
-	t.Run("happy path Replay and Discard commit outbox records atomically", func(t *testing.T) {
+	t.Run("happy path Replay enqueues outbox and Discard persists state without no-op outbox", func(t *testing.T) {
 		t.Parallel()
 		st := ctlstore.New(t, "k1")
 		seedDeadDelivery(t, st, "del-3")
@@ -228,9 +228,21 @@ func TestDLQReplayAndDiscardPropagateRecordAttemptErrorAndEnqueueOutbox(t *testi
 			t.Fatalf("deliveryDiscard: %v", err)
 		}
 
+		// Only Replay enqueues an outbox record (TopicDLQReplayed); Discard has no downstream outbox consumer.
 		n, err := relay.ProcessOnce(ctx)
-		if err != nil || n != 2 {
-			t.Fatalf("expected 2 outbox records processed, got (%d, %v)", n, err)
+		if err != nil || n != 1 {
+			t.Fatalf("expected 1 outbox record processed (replay only), got (%d, %v)", n, err)
+		}
+		var rec dn.DeliveryRecord
+		if err := st.Read(ctx, func(tx port.Tx) error {
+			var err error
+			rec, _, err = tx.GetDelivery("del-4")
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if rec.State != dn.DeliveryCancelled {
+			t.Fatalf("expected del-4 to be discarded, got %s", rec.State)
 		}
 	})
 }

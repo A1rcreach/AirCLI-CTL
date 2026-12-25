@@ -293,6 +293,12 @@ func (r *Relay) dispatchOne(ctx context.Context, rec Record, leaseToken string) 
 		return r.store.MarkOutboxDead(context.WithoutCancel(ctx), rec.ID, leaseToken, rec.Attempts+1, fmt.Sprintf("no handler registered for topic %q", rec.Topic), now)
 	}
 	err := h(ctx, rec)
+	if err != nil && ctx.Err() != nil && errors.Is(err, context.Canceled) {
+		// Graceful shutdown cancelled the handler: preserve the leased state
+		// without burning a retry attempt or marking dead; startup Recover()
+		// resets leased records back to pending immediately.
+		return nil
+	}
 	doneNow := r.now().Unix()
 	if err == nil {
 		return r.store.MarkOutboxSent(context.WithoutCancel(ctx), rec.ID, leaseToken, doneNow)

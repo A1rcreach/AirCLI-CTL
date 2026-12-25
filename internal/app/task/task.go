@@ -100,7 +100,7 @@ func (m *Module) Ops() []module.OpDef {
 	link := access.OpMeta{Mode: access.ModeInternal}
 	return []module.OpDef{
 		{Op: api.OpExtStart, Meta: link, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.start},
-		{Op: api.OpStateExtTask, Meta: link, Effect: module.Read, Resource: module.SystemResource, Handler: m.read},
+		module.ReadOp(api.OpStateExtTask, link, module.SystemResource, m.read),
 	}
 }
 
@@ -189,7 +189,7 @@ func (m *Module) start(c *module.Call) (any, error) {
 	}
 	id := op.ID()
 	return module.Receipt{Result: api.OpResult{OpID: id, Text: api.Result("result.task.started", "subject", subject, "id", id)},
-		Then: module.Keep(promise, string(api.OpExtStart), func(ctx context.Context) { m.run(ctx, id, *p) })}, nil
+		Then: module.Keep(promise, string(api.OpExtStart), func(ctx context.Context) error { return m.run(ctx, id, *p) })}, nil
 }
 
 func (m *Module) credPath(cr api.SecretVersion) string {
@@ -197,31 +197,50 @@ func (m *Module) credPath(cr api.SecretVersion) string {
 }
 
 // run performs the task and durably records its outcome + terminal event.
-func (m *Module) run(ctx context.Context, id string, p api.ExtCall) {
+// Returning a non-nil error leaves the receipt promise open for crash recovery.
+func (m *Module) run(ctx context.Context, id string, p api.ExtCall) error {
 	err := m.perform(ctx, id, p)
 	subject := p.Runtime + " " + p.Name
 	if ferr := m.finish(ctx, id, subject, err); ferr != nil {
 		m.log().Error("task terminal persistence failed", "task", id, "subject", subject, "err", ferr)
+		return ferr
+	}
+	return nil
+}
+
+func taskEndBody(state, errMsg string) string {
+	if state == api.TaskDone {
+		return "done"
+	}
+	return "failed: " + errMsg
+}
+
+func (m *Module) syncEndFile(id, state, errMsg string) {
+	if err := m.Files.EnsureDir(m.taskDir(id), 0o700, 0, 0); err != nil {
+		m.log().Warn("sync task end file: ensure dir failed after db commit", "task", id, "err", err)
+		return
+	}
+	if err := m.Files.WriteFile(m.endPath(id), []byte(taskEndBody(state, errMsg)), 0o600, 0, 0); err != nil {
+		m.log().Warn("sync task end file failed after db commit", "task", id, "err", err)
 	}
 }
 
-// finish writes the terminal end file (never ignoring I/O errors) and atomically
-// persists the durable task outcome + outbox event in one SQLite transaction.
+// finish atomically persists the durable task outcome + outbox event in one
+// SQLite transaction (the single source of truth), then best-effort syncs the
+// legacy end file on disk without rolling back committed truth.
 func (m *Module) finish(ctx context.Context, id, subject string, runErr error) error {
 	state := api.TaskDone
 	errMsg := ""
-	endBody := "done"
 	kind := api.EventServiceExtDone
 	if runErr != nil {
 		state = api.TaskFailed
 		errMsg = runErr.Error()
-		endBody = "failed: " + errMsg
 		kind = api.EventServiceExtFailed
 	}
-	if err := m.Files.WriteFile(m.endPath(id), []byte(endBody), 0o600, 0, 0); err != nil {
-		return fmt.Errorf("write task end file %s: %w", id, err)
-	}
 	if m.Store == nil {
+		if err := m.Files.WriteFile(m.endPath(id), []byte(taskEndBody(state, errMsg)), 0o600, 0, 0); err != nil {
+			return fmt.Errorf("write task end file %s: %w", id, err)
+		}
 		if m.Env.Events != nil {
 			m.Env.Events.Publish(ctx, event.Kind(kind), subject, id)
 		}
@@ -249,6 +268,7 @@ func (m *Module) finish(ctx context.Context, id, subject string, runErr error) e
 	if m.Outbox != nil {
 		m.Outbox.Wake()
 	}
+	m.syncEndFile(id, state, errMsg)
 	return nil
 }
 
@@ -351,13 +371,37 @@ func (p promised) Outcomes(json.RawMessage) []string {
 }
 
 // Interrupted reports a task the host agent stopped before it ended: failed,
-// whatever part of it the engine finished stays.
+// whatever part of it the engine finished stays. If SQLite already holds a
+// committed terminal outcome (e.g. crash between DB commit and outbox
+// delivery), recovery preserves that truth, syncs the end file, and wakes the
+// outbox relay instead of overwriting it with failed.
 func (p promised) Interrupted(ctx context.Context, raw json.RawMessage, receipt string) {
+	if p.m.Store != nil {
+		var outcome port.TaskOutcome
+		var found bool
+		if err := p.m.Store.Read(ctx, func(tx Repo) error {
+			var err error
+			outcome, found, err = tx.GetTaskOutcome(receipt)
+			return err
+		}); err != nil {
+			p.m.log().Error("task interrupted: read committed outcome failed", "task", receipt, "err", err)
+			return
+		}
+		if found {
+			p.m.syncEndFile(receipt, outcome.State, outcome.Error)
+			if p.m.Outbox != nil {
+				p.m.Outbox.Wake()
+			}
+			return
+		}
+	}
 	var w work
 	_ = jsonstrict.Decode(raw, &w)
-	if err := p.m.Files.EnsureDir(p.m.taskDir(receipt), 0o700, 0, 0); err != nil {
-		p.m.log().Error("task interrupted: ensure dir failed", "task", receipt, "err", err)
-		return
+	if p.m.Store == nil {
+		if err := p.m.Files.EnsureDir(p.m.taskDir(receipt), 0o700, 0, 0); err != nil {
+			p.m.log().Error("task interrupted: ensure dir failed", "task", receipt, "err", err)
+			return
+		}
 	}
 	if err := p.m.finish(ctx, receipt, w.Call.Runtime+" "+w.Call.Name, errors.New("the host agent stopped before the task ended")); err != nil {
 		p.m.log().Error("task interrupted: persist terminal failed", "task", receipt, "err", err)

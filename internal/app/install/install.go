@@ -684,12 +684,25 @@ func (in *Installer) Rollback(ctx context.Context, id string) (*port.Manifest, e
 	var disableErrs []error
 	for _, u := range in.rollbackStop(m) {
 		st, stErr := in.Units.Status(ctx, u)
-		if stErr == nil && st.LoadState != "not-found" && st.ActiveState != "inactive" {
+		if stErr != nil {
+			if fault.KindOf(stErr) == fault.NotFound || st.LoadState == "not-found" {
+				continue
+			}
+			disableErrs = append(disableErrs, fmt.Errorf("status %s: %w", u, stErr))
+			if _, err := in.Units.Stop(ctx, u); err != nil {
+				return m, errors.Join(append(disableErrs, err)...)
+			}
+			if err := in.Units.Disable(ctx, u); err != nil {
+				disableErrs = append(disableErrs, fmt.Errorf("disable %s: %w", u, err))
+			}
+			continue
+		}
+		if st.LoadState != "not-found" && st.ActiveState != "inactive" {
 			if _, err := in.Units.Stop(ctx, u); err != nil {
 				return m, errors.Join(append(disableErrs, err)...)
 			}
 		}
-		if stErr == nil && st.LoadState != "not-found" {
+		if st.LoadState != "not-found" {
 			if err := in.Units.Disable(ctx, u); err != nil {
 				disableErrs = append(disableErrs, fmt.Errorf("disable %s: %w", u, err))
 			}

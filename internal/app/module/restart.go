@@ -36,13 +36,13 @@ type SelfRestart struct {
 }
 
 // After is the restart to run once the reply is out.
-func (r SelfRestart) After(opID string) func(ctx context.Context) {
+func (r SelfRestart) After(opID string) func(ctx context.Context) error {
 	env := r.Env
-	return func(ctx context.Context) {
+	return func(ctx context.Context) error {
 		res, err := r.Units.Restart(ctx, r.Unit)
 		if err == nil && res == "done" {
 			env.Events.Publish(ctx, event.Kind(r.Restarted), r.Unit, opID)
-			return
+			return nil
 		}
 		reason := string(res)
 		if err != nil {
@@ -51,6 +51,7 @@ func (r SelfRestart) After(opID string) func(ctx context.Context) {
 		env.Events.Publish(ctx, event.Kind(r.RestartFailed), r.Unit, opID)
 		env.Notify(ctx, api.NotifyDraft{Topic: r.RestartFailed, Severity: api.NotifyError, Subject: r.Unit, Title: api.T(api.NotifyTitle(r.RestartFailed), "unit", r.Unit),
 			Audience: api.NotifyAudience{Kind: api.NotifyAdmins}, Body: api.T(api.NotifyBody(r.RestartFailed), "unit", r.Unit, "op", opID, "reason", reason)})
+		return nil
 	}
 }
 

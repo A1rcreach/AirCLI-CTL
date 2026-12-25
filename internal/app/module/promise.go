@@ -51,13 +51,16 @@ func Promise(ctx context.Context, j journal.Scope[struct{}], receipt *journal.Op
 	return j.Begin(ctx, PromiseType, subject, uid, promise{Receipt: receipt.ID(), Owner: owner, Work: raw}, nil)
 }
 
-// Keep is the Then of a receipt: the work, then the promise closes. A
-// failed commit leaves it to recovery, which finds the outcome reported
-// and reports nothing again.
-func Keep(promised *journal.Op, op string, work func(ctx context.Context)) func(ctx context.Context) {
+// Keep is the Then of a receipt: the work, then the promise closes only
+// when work durably persisted its outcome (returned nil). If work fails
+// to persist its outcome or Commit fails, the promise stays open so crash
+// recovery settles it.
+func Keep(promised *journal.Op, op string, work func(ctx context.Context) error) func(ctx context.Context) {
 	return func(ctx context.Context) {
 		journal.Crashpoint(op, AfterReceipt)
-		work(ctx)
+		if err := work(ctx); err != nil {
+			return
+		}
 		_ = promised.Commit(ctx)
 	}
 }

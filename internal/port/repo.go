@@ -186,6 +186,7 @@ type TaskOutcome struct {
 }
 
 // TaskRepo stores durable task terminal states alongside outbox events.
+// PutTaskOutcome is first-terminal-wins (immutable once written).
 type TaskRepo interface {
 	PutTaskOutcome(o TaskOutcome) error
 	GetTaskOutcome(taskID string) (TaskOutcome, bool, error)

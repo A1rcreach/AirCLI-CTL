@@ -529,7 +529,22 @@ func (a *Accounts) ClearSudoersIfMatch(name string, expected spi.SudoersExpect, 
 	return a.isolateSudoersUnlocked(name, token)
 }
 
-// RevertSudoers undoes the step identified by token. Mirrors passwd.System.
+// publishBeforeViaWitnessUnlocked mirrors passwd.System: rewrite token's
+// witness with before, then rename it onto the live drop-in.
+func (a *Accounts) publishBeforeViaWitnessUnlocked(name, token string, before spi.SudoersSnapshot) error {
+	if err := checkSudoersWitnessID(name, token); err != nil {
+		return err
+	}
+	if err := a.FS.WriteFile(sudoersWitnessPath(name, token), before.Content, before.Mode, before.UID, before.GID); err != nil {
+		return err
+	}
+	return a.FS.Rename(sudoersWitnessPath(name, token), a.SudoersPath(name))
+}
+
+// RevertSudoers undoes the step identified by token. Mirrors passwd.System:
+// before is published either with no witness present or by renaming this
+// token's witness onto the live drop-in, never by writing live and then
+// removing the witness.
 func (a *Accounts) RevertSudoers(name, token string, before spi.SudoersSnapshot, shouldRestoreBefore func(before []byte, now int64) bool, afterPresent bool, afterSHA256 string, afterExpiresAt int64, now spi.SudoersNow) error {
 	if a.BeforeSudoersRevertAttempt != nil {
 		a.BeforeSudoersRevertAttempt(name)
@@ -556,24 +571,27 @@ func (a *Accounts) RevertSudoers(name, token string, before spi.SudoersSnapshot,
 	}
 	restore := before.Present && shouldRestoreBefore != nil && shouldRestoreBefore(before.Content, n)
 	if afterPresent {
-		liveAfter := cur.Present && sha256hex.Sum(cur.Content) == afterSHA256
+		matched := cur.Present && sha256hex.Sum(cur.Content) == afterSHA256
 		swept := !cur.Present && witness && afterExpiresAt > 0 && n >= afterExpiresAt
-		if !liveAfter && !swept {
+		switch {
+		case matched && restore && witness:
+			return a.publishBeforeViaWitnessUnlocked(name, token, before)
+		case matched && restore:
+			return a.FS.WriteFile(a.SudoersPath(name), before.Content, before.Mode, before.UID, before.GID)
+		case matched:
 			if witness {
-				return a.removeWitnessUnlocked(name, token)
+				if err := a.removeWitnessUnlocked(name, token); err != nil {
+					return err
+				}
 			}
-			return nil
-		}
-		if restore {
-			if err := a.FS.WriteFile(a.SudoersPath(name), before.Content, before.Mode, before.UID, before.GID); err != nil {
-				return err
-			}
-		} else if cur.Present {
 			if err := a.FS.Remove(a.SudoersPath(name)); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return err
 			}
-		}
-		if witness {
+			return nil
+		case swept && restore:
+			return a.publishBeforeViaWitnessUnlocked(name, token, before)
+		case witness:
+			// swept && !restore, or neither matched nor swept.
 			return a.removeWitnessUnlocked(name, token)
 		}
 		return nil
@@ -582,9 +600,9 @@ func (a *Accounts) RevertSudoers(name, token string, before spi.SudoersSnapshot,
 		return nil
 	}
 	if !cur.Present && restore {
-		if err := a.FS.WriteFile(a.SudoersPath(name), before.Content, before.Mode, before.UID, before.GID); err != nil {
-			return err
-		}
+		// The witness was renamed from the live drop-in by
+		// ClearSudoersIfMatch and still holds before exactly.
+		return a.FS.Rename(sudoersWitnessPath(name, token), a.SudoersPath(name))
 	}
 	return a.removeWitnessUnlocked(name, token)
 }

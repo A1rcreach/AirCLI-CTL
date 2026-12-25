@@ -72,3 +72,33 @@ func TestParseSudoersOpTokenOrder(t *testing.T) {
 		t.Fatal("missing token accepted")
 	}
 }
+
+func TestParseSudoersOpTokenSkipsInvalidLine(t *testing.T) {
+	tok := "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+	got, ok := ParseSudoersOpToken([]byte(SudoersOpPrefix + "not-a-token\n" + SudoersOpPrefix + tok + "\nops ALL=(ALL) NOPASSWD:ALL\n"))
+	if !ok || got != tok {
+		t.Fatalf("later valid token not found: %q ok=%v", got, ok)
+	}
+	if _, ok := ParseSudoersOpToken([]byte(SudoersOpPrefix + "bad\n" + SudoersOpPrefix + "ALSO-BAD\n")); ok {
+		t.Fatal("invalid tokens accepted")
+	}
+	upper := "CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC"
+	if _, ok := ParseSudoersOpToken([]byte(SudoersOpPrefix + upper + "\n")); ok {
+		t.Fatal("uppercase token accepted")
+	}
+}
+
+func TestParseJITSudoersExpiryStrictDecimal(t *testing.T) {
+	for _, bad := range []string{"123abc", "0x10", "0", "-5", "+5", "", "12 3", "99999999999999999999"} {
+		if ts, ok := ParseJITSudoersExpiry([]byte(JITSudoersExpiryPrefix + bad + "\nops ALL=(ALL) NOPASSWD:ALL\n")); ok {
+			t.Fatalf("accepted %q as %d", bad, ts)
+		}
+	}
+	if ts, ok := ParseJITSudoersExpiry([]byte(JITSudoersExpiryPrefix + "  1700000120  \n")); !ok || ts != 1700000120 {
+		t.Fatalf("decimal: %d ok=%v", ts, ok)
+	}
+	content := JITSudoersExpiryPrefix + "123abc\n" + JITSudoersExpiryPrefix + "0x10\n" + JITSudoersExpiryPrefix + "1700000120\n"
+	if ts, ok := ParseJITSudoersExpiry([]byte(content)); !ok || ts != 1700000120 {
+		t.Fatalf("later valid expiry not found: %d ok=%v", ts, ok)
+	}
+}

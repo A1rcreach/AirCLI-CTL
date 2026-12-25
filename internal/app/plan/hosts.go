@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -379,14 +380,34 @@ const JITSudoersExpiryPrefix = "# airctl-jit-expires-at: "
 // drop-in's metadata header. Used by SweepExpiredJIT on the host agent.
 func ParseJITSudoersExpiry(content []byte) (int64, bool) {
 	for line := range strings.SplitSeq(string(content), "\n") {
-		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), JITSudoersExpiryPrefix); ok {
-			var ts int64
-			if _, err := fmt.Sscanf(strings.TrimSpace(rest), "%d", &ts); err == nil && ts > 0 {
-				return ts, true
-			}
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), JITSudoersExpiryPrefix)
+		if !ok {
+			continue
+		}
+		rest = strings.TrimSpace(rest)
+		if !decimalDigits(rest) {
+			continue
+		}
+		ts, err := strconv.ParseInt(rest, 10, 64)
+		if err == nil && ts > 0 {
+			return ts, true
 		}
 	}
 	return 0, false
+}
+
+// decimalDigits reports whether s is a non-empty run of ASCII digits, so
+// signs, base prefixes and trailing garbage are rejected.
+func decimalDigits(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, c := range s {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // SudoersOpPrefix marks the operation token written at the top of a
@@ -405,7 +426,6 @@ func ParseSudoersOpToken(content []byte) (string, bool) {
 		if validSudoersToken(tok) {
 			return tok, true
 		}
-		return "", false
 	}
 	return "", false
 }

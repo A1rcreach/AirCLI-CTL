@@ -496,7 +496,41 @@ func (s *System) ClearSudoersIfMatch(name string, expected spi.SudoersExpect, to
 	return s.isolateSudoersUnlocked(name, token)
 }
 
+// renameWitnessToLiveUnlocked renames token's witness onto the live
+// drop-in (replacing it) and fsyncs the directory. One POSIX rename both
+// publishes the witness content as the live file and destroys the witness,
+// so no crash can leave "before published, witness still present".
+// Caller holds sudoersMu.
+func (s *System) renameWitnessToLiveUnlocked(name, token string) error {
+	if err := checkSudoersWitnessID(name, token); err != nil {
+		return err
+	}
+	d, err := fsx.OpenDir(s.sudoersDir())
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Rename(sudoersWitnessFile(name, token), SudoersPrefix+name)
+}
+
+// publishBeforeViaWitnessUnlocked writes before into token's witness
+// (atomic temp-file replace) and then renames the witness onto the live
+// drop-in. Caller holds sudoersMu.
+func (s *System) publishBeforeViaWitnessUnlocked(name, token string, before spi.SudoersSnapshot) error {
+	if err := checkSudoersWitnessID(name, token); err != nil {
+		return err
+	}
+	if err := fsx.WriteFileAt(s.sudoersWitnessPath(name, token), before.Content, before.Mode, before.UID, before.GID); err != nil {
+		return err
+	}
+	return s.renameWitnessToLiveUnlocked(name, token)
+}
+
 // RevertSudoers undoes the step identified by token. See spi.Sudoers.
+// Every path that publishes before does so either with no witness present
+// (single atomic WriteFileAt of the live file) or by renaming this token's
+// witness onto the live file, so before is never on disk while the witness
+// that would authorize publishing it again still exists.
 func (s *System) RevertSudoers(name, token string, before spi.SudoersSnapshot, shouldRestoreBefore func(before []byte, now int64) bool, afterPresent bool, afterSHA256 string, afterExpiresAt int64, now spi.SudoersNow) error {
 	if err := checkSudoersWitnessID(name, token); err != nil {
 		return err
@@ -520,24 +554,24 @@ func (s *System) RevertSudoers(name, token string, before spi.SudoersSnapshot, s
 	}
 	restore := before.Present && shouldRestoreBefore != nil && shouldRestoreBefore(before.Content, n)
 	if afterPresent {
-		liveAfter := cur.Present && sha256hex.Sum(cur.Content) == afterSHA256
+		matched := cur.Present && sha256hex.Sum(cur.Content) == afterSHA256
 		swept := !cur.Present && witness && afterExpiresAt > 0 && n >= afterExpiresAt
-		if !liveAfter && !swept {
+		switch {
+		case matched && restore && witness:
+			return s.publishBeforeViaWitnessUnlocked(name, token, before)
+		case matched && restore:
+			return fsx.WriteFileAt(s.sudoersPath(name), before.Content, before.Mode, before.UID, before.GID)
+		case matched:
 			if witness {
-				return s.removeWitnessUnlocked(name, token)
+				if err := s.removeWitnessUnlocked(name, token); err != nil {
+					return err
+				}
 			}
-			return nil
-		}
-		if restore {
-			if err := fsx.WriteFileAt(s.sudoersPath(name), before.Content, before.Mode, before.UID, before.GID); err != nil {
-				return err
-			}
-		} else if cur.Present {
-			if err := s.removeSudoersUnlocked(name); err != nil {
-				return err
-			}
-		}
-		if witness {
+			return s.removeSudoersUnlocked(name)
+		case swept && restore:
+			return s.publishBeforeViaWitnessUnlocked(name, token, before)
+		case witness:
+			// swept && !restore, or neither matched nor swept.
 			return s.removeWitnessUnlocked(name, token)
 		}
 		return nil
@@ -546,9 +580,9 @@ func (s *System) RevertSudoers(name, token string, before spi.SudoersSnapshot, s
 		return nil
 	}
 	if !cur.Present && restore {
-		if err := fsx.WriteFileAt(s.sudoersPath(name), before.Content, before.Mode, before.UID, before.GID); err != nil {
-			return err
-		}
+		// The witness was renamed from the live drop-in by
+		// ClearSudoersIfMatch and still holds before exactly.
+		return s.renameWitnessToLiveUnlocked(name, token)
 	}
 	return s.removeWitnessUnlocked(name, token)
 }

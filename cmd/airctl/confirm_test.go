@@ -57,6 +57,7 @@ var fileInputs = map[string]bool{"cert import": true, "access role edit": true, 
 // connects (no daemon or remote listener is there to answer). No command
 // asks to type the operation's name.
 func TestEveryWriteOpPromptsYN(t *testing.T) {
+	t.Parallel()
 	app, err := ctlwiring.Build(ctlwiring.Deps{LoginDecoy: "test"})
 	if err != nil {
 		t.Fatal(err)

@@ -10,6 +10,7 @@ import (
 )
 
 func TestJITGrantPersistenceAndExpiryQuery(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := context.Background()
 
@@ -75,6 +76,7 @@ func TestJITGrantPersistenceAndExpiryQuery(t *testing.T) {
 }
 
 func TestSSOAccountAndSessionCascade(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := context.Background()
 

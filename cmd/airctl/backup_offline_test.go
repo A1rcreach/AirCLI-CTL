@@ -44,6 +44,7 @@ func callBackupOp(t *testing.T, m *backup.Module, op api.Op, params any) any {
 }
 
 func TestEndToEndHubSelfBackupVerifyAndOfflineRestore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	_ = os.Chmod(root, 0o700)
@@ -312,6 +313,7 @@ func TestEndToEndHubSelfBackupVerifyAndOfflineRestore(t *testing.T) {
 }
 
 func TestRestoreHubRequiresNewMasterKeyOutCleansWALSHMAndVerifiesManifest(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	_ = os.Chmod(root, 0o700)
@@ -467,6 +469,7 @@ func TestRestoreHubRequiresNewMasterKeyOutCleansWALSHMAndVerifiesManifest(t *tes
 }
 
 func TestRestoreHubCommitFaultInjectionAndRealAEADVerify(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	_ = os.Chmod(root, 0o700)
@@ -692,6 +695,7 @@ func TestRestoreHubCommitFaultInjectionAndRealAEADVerify(t *testing.T) {
 }
 
 func TestRestoreHubSidecarStashAndPrevKeyCleanup(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	root := t.TempDir()
 	_ = os.Chmod(root, 0o700)

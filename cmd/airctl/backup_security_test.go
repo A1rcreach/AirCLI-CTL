@@ -24,6 +24,7 @@ func buildTar(t *testing.T, fn func(*tar.Writer)) []byte {
 }
 
 func TestRestoreTarArchiveRejectsSymlinkHardlinkEscapeAndOversize(t *testing.T) {
+	t.Parallel()
 	t.Run("reject symlink entry", func(t *testing.T) {
 		raw := buildTar(t, func(tw *tar.Writer) {
 			_ = tw.WriteHeader(&tar.Header{
@@ -95,6 +96,7 @@ func TestRestoreTarArchiveRejectsSymlinkHardlinkEscapeAndOversize(t *testing.T) 
 }
 
 func TestRestoreHubRejectsSymlinkAndHardlinkCollision(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "ctl.db")
 	if err := os.WriteFile(dbPath, []byte("original-db"), 0o600); err != nil {

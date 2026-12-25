@@ -35,6 +35,7 @@ import (
 )
 
 func TestCatalogKeysReachable(t *testing.T) {
+	t.Parallel()
 	root := filepath.Join("..", "..")
 	used := map[string]bool{}
 	add := func(keys ...string) {

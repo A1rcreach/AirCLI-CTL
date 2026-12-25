@@ -13,6 +13,7 @@ import (
 )
 
 func TestNotifyForwardCorruptJSONErrors(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := context.Background()
 
@@ -49,6 +50,7 @@ func TestNotifyForwardCorruptJSONErrors(t *testing.T) {
 }
 
 func TestNotifyPolicyCorruptJSONErrors(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := context.Background()
 
@@ -91,6 +93,7 @@ func TestNotifyPolicyCorruptJSONErrors(t *testing.T) {
 }
 
 func TestTelemetryUint64OverflowAndCorruptRejection(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := context.Background()
 
@@ -163,6 +166,7 @@ func TestTelemetryUint64OverflowAndCorruptRejection(t *testing.T) {
 }
 
 func TestMonitorScanBatchMetadataIntegrity(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := context.Background()
 
@@ -255,6 +259,7 @@ func TestMonitorScanBatchMetadataIntegrity(t *testing.T) {
 }
 
 func TestDecodeUint64FromFloatRejectsTwoToSixtyThree(t *testing.T) {
+	t.Parallel()
 	// float64(MaxInt64) rounds to 2^63; the old ">" check accepted it.
 	n := sql.Null[float64]{V: float64(math.MaxInt64), Valid: true}
 	if _, err := DecodeUint64FromFloat(n); err == nil {
@@ -267,6 +272,7 @@ func TestDecodeUint64FromFloatRejectsTwoToSixtyThree(t *testing.T) {
 }
 
 func TestJSONColScanNilClearsValue(t *testing.T) {
+	t.Parallel()
 	col := JSONCol[map[string]string]{Val: map[string]string{"k": "v"}, Empty: "{}"}
 	if err := col.Scan(nil); err != nil {
 		t.Fatal(err)

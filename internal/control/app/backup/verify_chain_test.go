@@ -18,6 +18,7 @@ import (
 )
 
 func TestSnapshotDrillReportRejectsIllegalPredecessor(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
@@ -61,6 +62,7 @@ func TestSnapshotDrillReportRejectsIllegalPredecessor(t *testing.T) {
 }
 
 func TestVerifyRejectsEmptyPrevManifest(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Unix(1766700000, 0))
 	repo := backupkit.NewSQLiteStore(t)
@@ -96,6 +98,7 @@ func TestVerifyRejectsEmptyPrevManifest(t *testing.T) {
 }
 
 func TestVerifyAnchorMonotonicAndSameSecondAndTargetIsolated(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Unix(1766700000, 0))
 	repo := backupkit.NewSQLiteStore(t)
@@ -181,6 +184,7 @@ func TestVerifyAnchorMonotonicAndSameSecondAndTargetIsolated(t *testing.T) {
 }
 
 func TestVerifyManifestChainTombstonesAndChainAnchor(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Unix(1766600000, 0))
 	repo := backupkit.NewSQLiteStore(t)
@@ -264,6 +268,7 @@ func TestVerifyManifestChainTombstonesAndChainAnchor(t *testing.T) {
 }
 
 func TestScheduledVerifyTriggerAndCompletion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Unix(1766600000, 0)
 	clk := hostfake.NewClock(now)

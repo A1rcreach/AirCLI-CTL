@@ -29,6 +29,7 @@ func (r *errAccountRepo) PutAccount(port.Account) error {
 }
 
 func TestAccountCreateDoesNotFoldStorageError(t *testing.T) {
+	t.Parallel()
 	dbErr := errors.New("sqlite read error")
 	repo := &errAccountRepo{accountErr: dbErr}
 	clk := hostfake.NewClock(time.Unix(1700000000, 0))

@@ -31,6 +31,7 @@ func tables(t *testing.T, s *DB) []string {
 // A fresh database has exactly the CTL tables; reopening it keeps the data
 // (the schema is created once, never rebuilt).
 func TestCTLSchemaFresh(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "airctl")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -103,6 +104,7 @@ func TestCTLSchemaFresh(t *testing.T) {
 
 // An existing database whose stamp or structure is not current must fail closed on Open.
 func TestCTLSchemaRefusesOldVersion(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "airctl")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -122,6 +124,7 @@ func TestCTLSchemaRefusesOldVersion(t *testing.T) {
 }
 
 func TestCTLSchemaRefusesMissingTrigger(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "airctl")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -141,6 +144,7 @@ func TestCTLSchemaRefusesMissingTrigger(t *testing.T) {
 }
 
 func TestCTLSchemaRefusesForeignFile(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "airctl")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -162,6 +166,7 @@ func TestCTLSchemaRefusesForeignFile(t *testing.T) {
 // The schema's transaction records the master key ID; a reopened
 // database keeps the recorded one; no ID creates no database.
 func TestCTLSchemaRecordsKeyID(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "airctl")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -192,6 +197,7 @@ func TestCTLSchemaRecordsKeyID(t *testing.T) {
 
 // A ctl.db stamped 2 is refused: the current stamp is 3.
 func TestCTLSchema2Refused(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join(t.TempDir(), "airctl")
 	if err := os.Mkdir(dir, 0o700); err != nil {
 		t.Fatal(err)
@@ -212,6 +218,7 @@ func TestCTLSchema2Refused(t *testing.T) {
 
 // The database refuses a directory or file others can read.
 func TestCTLDatabasePrivate(t *testing.T) {
+	t.Parallel()
 	open := filepath.Join(t.TempDir(), "open")
 	if err := os.Mkdir(open, 0o755); err != nil {
 		t.Fatal(err)

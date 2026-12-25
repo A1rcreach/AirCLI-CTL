@@ -76,6 +76,7 @@ func seedTargetAndPolicy(t *testing.T, store port.UnitOfWork[port.BackupRepo], t
 // reconcileCancelRequested observes cancel_requested=1 in SQLite and immediately
 // cancels the run so Hub backup converges to cancelled and releases its lease.
 func TestCancelRequestedBeforeRegisterCancelConvergesHubRun(t *testing.T) {
+	t.Parallel()
 	m, store, _ := newRealSQLiteBackupModule(t)
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -172,6 +173,7 @@ func TestCancelRequestedBeforeRegisterCancelConvergesHubRun(t *testing.T) {
 // cancelled before registerCancel => never dispatched via PendingBackupWork,
 // converges to cancelled, lease released.
 func TestCancelRequestedBeforeRegisterCancelConvergesSpokeRun(t *testing.T) {
+	t.Parallel()
 	m, store, _ := newRealSQLiteBackupModule(t)
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -253,6 +255,7 @@ func TestCancelRequestedBeforeRegisterCancelConvergesSpokeRun(t *testing.T) {
 
 // Same deterministic window for periodic verify runs: converges to cancelled (not failed).
 func TestCancelRequestedBeforeRegisterCancelConvergesVerifyRun(t *testing.T) {
+	t.Parallel()
 	m, store, _ := newRealSQLiteBackupModule(t)
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -317,6 +320,7 @@ func TestCancelRequestedBeforeRegisterCancelConvergesVerifyRun(t *testing.T) {
 }
 
 func TestRunCancelTerminalStateReturnsConflict(t *testing.T) {
+	t.Parallel()
 	m, store, _ := newRealSQLiteBackupModule(t)
 	tg := dbackup.Target{
 		ID: "tg-term", Name: "term-fs", Kind: dbackup.TargetFilesystem,
@@ -365,6 +369,7 @@ func TestRunCancelTerminalStateReturnsConflict(t *testing.T) {
 }
 
 func TestStartRecoveryHonorsCancelRequested(t *testing.T) {
+	t.Parallel()
 	m, store, _ := newRealSQLiteBackupModule(t)
 	nodeID := "node-rec"
 	if err := store.DB.Write(context.Background(), func(tx port.Tx) error {

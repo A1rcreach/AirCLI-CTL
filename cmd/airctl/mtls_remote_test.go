@@ -27,6 +27,7 @@ import (
 // it is revoked; no certificate, or the shared-secret strategy on a
 // non-loopback address, is refused.
 func TestRemoteEntryMutualTLS(t *testing.T) {
+	t.Parallel()
 	fs := hostfake.NewFiles("/secrets", "/aircreach/.airctl/secrets/channels")
 	ca := newCA(t, fs, "/secrets/linkca")
 	entry := &linkca.Link{CA: ca, Name: api.ChannelRemote, File: "/aircreach/.airctl/secrets/channels/remote.pem", GID: 900, Server: true, ServerName: api.RemoteServerName}

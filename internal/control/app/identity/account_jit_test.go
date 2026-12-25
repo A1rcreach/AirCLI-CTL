@@ -9,6 +9,7 @@ import (
 )
 
 func TestDisableAndDeleteNotifyAccountEnded(t *testing.T) {
+	t.Parallel()
 	m, _ := newModule(t)
 	ctx := context.Background()
 	var ended []string

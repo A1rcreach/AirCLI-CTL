@@ -34,6 +34,7 @@ func leafOf(t *testing.T, fs *hostfake.Files, file string) *x509.Certificate {
 // leaked entry key can impersonate the entry for at most 24 hours. The
 // CTL link's client certificate keeps its own lifetime.
 func TestRemoteEntryCertificateIsShortLived(t *testing.T) {
+	t.Parallel()
 	clk := &hostfake.Clock{}
 	clk.Set(time.Date(2026, 12, 12, 0, 0, 0, 0, time.UTC))
 	fs := hostfake.NewFiles("/secrets", "/aircreach/.airctl/secrets/channels")

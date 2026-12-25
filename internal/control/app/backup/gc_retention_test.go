@@ -22,6 +22,7 @@ import (
 
 // P1 #5: applyRetention logs structured retention_blocked when BlobStore returns ErrBlobLocked.
 func TestApplyRetentionLogsRetentionBlockedOnErrBlobLocked(t *testing.T) {
+	t.Parallel()
 	repo := backupkit.NewSQLiteStore(t)
 	blob := newMemBlobStore()
 	blob.deleteErr = port.ErrBlobLocked
@@ -56,6 +57,7 @@ func TestApplyRetentionLogsRetentionBlockedOnErrBlobLocked(t *testing.T) {
 }
 
 func TestGCPrunedTombstonesBrokenChainAbortsAndSecondGCNoDuplicateDelete(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Unix(1766700000, 0))
 	repo := backupkit.NewSQLiteStore(t)
@@ -151,6 +153,7 @@ func TestGCPrunedTombstonesBrokenChainAbortsAndSecondGCNoDuplicateDelete(t *test
 }
 
 func TestGCProtectsActiveRunAndRecursiveTempDirMtime(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	clk := hostfake.NewClock(now)
@@ -212,6 +215,7 @@ func TestGCProtectsActiveRunAndRecursiveTempDirMtime(t *testing.T) {
 }
 
 func TestApplyRetentionRunsInsidePolicyLease(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
@@ -290,6 +294,7 @@ func TestApplyRetentionRunsInsidePolicyLease(t *testing.T) {
 
 // P1-2: Hub GC must skip filesystem+direct targets entirely.
 func TestRunGCSkipsSpokeLocalFilesystemDirectTarget(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
@@ -322,6 +327,7 @@ func TestRunGCSkipsSpokeLocalFilesystemDirectTarget(t *testing.T) {
 }
 
 func TestRetentionLockedEmitsAlertAuditAndContinues(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Unix(1766600000, 0))
 	repo := backupkit.NewSQLiteStore(t)
@@ -397,6 +403,7 @@ func TestRetentionLockedEmitsAlertAuditAndContinues(t *testing.T) {
 }
 
 func TestGCAbortsExpiredUploadsSkipsFreshAndCleansOldTombstones(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Unix(1766600000, 0)
 	clk := hostfake.NewClock(now)

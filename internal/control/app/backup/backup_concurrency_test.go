@@ -24,6 +24,7 @@ import (
 // multi-Spoke PendingBackupWork / HandleBackupGrant / HandleBackupReport calls
 // alongside lease contention against a real SQLite store.
 func TestConcurrencyMultiSpokeReportsAndLeaseContention(t *testing.T) {
+	t.Parallel()
 	leak.Check(t)
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 24, 1, 0, 0, 0, time.UTC))
@@ -162,6 +163,7 @@ func TestConcurrencyMultiSpokeReportsAndLeaseContention(t *testing.T) {
 // TestConcurrencyRunStartCancelAndStop exercises concurrent trackInflightStart,
 // cancel dispatch, and Stop convergence with zero leaked goroutines.
 func TestConcurrencyRunStartCancelAndStop(t *testing.T) {
+	t.Parallel()
 	leak.Check(t)
 	clk := hostfake.NewClock(time.Date(2026, 12, 24, 1, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
@@ -213,6 +215,7 @@ func TestConcurrencyRunStartCancelAndStop(t *testing.T) {
 // TestConcurrencyGCInterleavedWithActiveRuns runs runGC concurrently with
 // active inflight run tracking and recovery key cache writes/evictions.
 func TestConcurrencyGCInterleavedWithActiveRuns(t *testing.T) {
+	t.Parallel()
 	leak.Check(t)
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 24, 1, 0, 0, 0, time.UTC))

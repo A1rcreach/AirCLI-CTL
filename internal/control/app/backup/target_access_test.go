@@ -37,6 +37,7 @@ func makeDirectFSTarget(id, dir string, nodeID *string) dbackup.Target {
 }
 
 func TestTargetAccessHubLocalFilesystemDirectAllowed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	clk := hostfake.NewClock(now)
@@ -171,6 +172,7 @@ func TestTargetAccessHubLocalFilesystemDirectAllowed(t *testing.T) {
 }
 
 func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC)
 	clk := hostfake.NewClock(now)
@@ -295,6 +297,7 @@ func TestTargetAccessRemoteSpokeFilesystemDirectSealed(t *testing.T) {
 }
 
 func TestTargetAccessUnboundFilesystemDirectDefaultDeny(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)

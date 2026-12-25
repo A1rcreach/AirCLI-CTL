@@ -17,6 +17,7 @@ import (
 )
 
 func TestEncryptedBackupAndRestore(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	rootDir := filepath.Join(dir, "aircreach")
 	l := layout.Layout{Root: rootDir}
@@ -70,6 +71,7 @@ func TestEncryptedBackupAndRestore(t *testing.T) {
 }
 
 func TestReadPassphraseValidation(t *testing.T) {
+	t.Parallel()
 	if _, err := readPassphrase(""); err == nil {
 		t.Fatal("expected error when passphrase path is empty")
 	}
@@ -92,6 +94,7 @@ func TestReadPassphraseValidation(t *testing.T) {
 }
 
 func TestRestoreRejectsMalformedHeaderAndUnsafeEntries(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	pass := []byte("correct-horse-battery-staple")
 	badHeader := filepath.Join(dir, "bad.enc")
@@ -151,6 +154,7 @@ func TestRestoreRejectsMalformedHeaderAndUnsafeEntries(t *testing.T) {
 }
 
 func TestRestoreTarArchiveBoundedSecurityAndLimits(t *testing.T) {
+	t.Parallel()
 	makeTar := func(entries []struct {
 		hdr  tar.Header
 		body []byte
@@ -269,6 +273,7 @@ func TestRestoreTarArchiveBoundedSecurityAndLimits(t *testing.T) {
 }
 
 func TestRestoreTarArchiveBoundedCleansUpOnFailure(t *testing.T) {
+	t.Parallel()
 	build := func(second tar.Header) *bytes.Buffer {
 		var buf bytes.Buffer
 		tw := tar.NewWriter(&buf)

@@ -14,6 +14,7 @@ import (
 // one before as previous, an unchanged one keeps its previous, and a
 // certificate no longer used is forgotten.
 func TestGatewayAppliedKeepsThePreviousPlacement(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := context.Background()
 	ref := func(n string) port.GatewayCertRef {

@@ -53,6 +53,7 @@ func cliTableDoc(root *cobra.Command) string {
 // The command table in docs/spec/cli.md is the command tree. Regenerate
 // it with: AIRCTL_WRITE_DOC=1 go test ./cmd/airctl -run TestCLIDocMatchesCommands
 func TestCLIDocMatchesCommands(t *testing.T) {
+	t.Parallel()
 	root := cli.NewRoot(&bytes.Buffer{}, strings.NewReader(""), "en")
 	addLocalCommands(root)
 	want := cliTableDoc(root)

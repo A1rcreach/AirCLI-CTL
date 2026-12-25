@@ -12,6 +12,7 @@ import (
 )
 
 func TestSQLiteBackupChainAnchorAndNotifyRepeats(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dir := t.TempDir()
 	_ = os.Chmod(dir, 0o700)
@@ -117,14 +118,9 @@ func TestSQLiteBackupChainAnchorAndNotifyRepeats(t *testing.T) {
 }
 
 func TestSQLiteListActiveBackupRunsAndClearTombstone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	dir := t.TempDir()
-	_ = os.Chmod(dir, 0o700)
-	db, err := Open(filepath.Join(dir, "ctl.db"), "mk-1")
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	defer db.Close()
+	db := openTestDB(t, "mk-1")
 
 	if err := db.Write(ctx, func(tx port.Tx) error {
 		if err := tx.InsertBackupTarget(dbackup.Target{
@@ -208,14 +204,9 @@ func TestSQLiteListActiveBackupRunsAndClearTombstone(t *testing.T) {
 }
 
 func TestSQLiteListDueRepeatsCursorPaginationAndUpdateInterval(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
-	dir := t.TempDir()
-	_ = os.Chmod(dir, 0o700)
-	db, err := Open(filepath.Join(dir, "ctl.db"), "mk-1")
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	defer db.Close()
+	db := openTestDB(t, "mk-1")
 
 	if err := db.Write(ctx, func(tx port.Tx) error {
 		for i := range 65 {

@@ -2,22 +2,12 @@ package sqlite
 
 import (
 	"database/sql"
-	"os"
-	"path/filepath"
 	"testing"
 )
 
 func openScanTestDB(t *testing.T) *sql.DB {
 	t.Helper()
-	dir := t.TempDir()
-	if err := os.Chmod(dir, 0o700); err != nil {
-		t.Fatalf("chmod: %v", err)
-	}
-	s, err := Open(filepath.Join(dir, "scan.db"), "mk-test")
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
+	s := openTestDB(t, "mk-test")
 	if _, err := s.db.Exec("CREATE TABLE scan_items (id INTEGER PRIMARY KEY, name TEXT, score REAL, count INTEGER)"); err != nil {
 		t.Fatalf("create table: %v", err)
 	}
@@ -25,6 +15,7 @@ func openScanTestDB(t *testing.T) *sql.DB {
 }
 
 func TestQuerySeqEarlyBreakAndQueryAll(t *testing.T) {
+	t.Parallel()
 	db := openScanTestDB(t)
 	tx, err := db.Begin()
 	if err != nil {
@@ -63,6 +54,7 @@ func TestQuerySeqEarlyBreakAndQueryAll(t *testing.T) {
 }
 
 func TestQueryOneNoRowsAndRealError(t *testing.T) {
+	t.Parallel()
 	db := openScanTestDB(t)
 	tx, err := db.Begin()
 	if err != nil {
@@ -91,6 +83,7 @@ func TestQueryOneNoRowsAndRealError(t *testing.T) {
 }
 
 func TestNullValAndPtrOfRoundTrip(t *testing.T) {
+	t.Parallel()
 	db := openScanTestDB(t)
 	tx, err := db.Begin()
 	if err != nil {

@@ -19,6 +19,7 @@ import (
 
 // P1 #2: Fast restart (< 120s) unconditionally reaps active leases, and tickScheduled reaps expired leases.
 func TestFastRestartReapsActiveLeaseAndTickReapsExpiredLease(t *testing.T) {
+	t.Parallel()
 	repo := backupkit.NewSQLiteStore(t)
 	clk := hostfake.NewClock(time.Unix(1000, 0))
 	pid := "pol-1"
@@ -53,6 +54,7 @@ func TestFastRestartReapsActiveLeaseAndTickReapsExpiredLease(t *testing.T) {
 
 // P1 #3: Concurrent Stop() vs trackInflightStart never panics, and rapid enable/disable leaves no dead scheduler.
 func TestSchedulerLoopExitNoTOCTOUAndStopInflightNoRace(t *testing.T) {
+	t.Parallel()
 	repo := backupkit.NewSQLiteStore(t)
 	clk := clock.System{}
 	mod := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}}
@@ -125,6 +127,7 @@ func TestSchedulerLoopExitNoTOCTOUAndStopInflightNoRace(t *testing.T) {
 
 // P1 #4: DB commit failure rolls back uploaded .acbk and .manifest.json, marks commit_failed, releases lease.
 func TestExecuteHubBackupRollsBackRemoteObjectsOnCommitFailure(t *testing.T) {
+	t.Parallel()
 	repo := backupkit.NewSQLiteStore(t)
 	failStore := &failInsertSnapStore{SQLiteStore: repo}
 	repo.MustInsertRecoveryKey(t, dbackup.RecoveryKey{ID: "rk1", Fingerprint: strings.Repeat("f", 64), PubX25519: bytes.Repeat([]byte{0x22}, 32), Active: true})
@@ -169,6 +172,7 @@ func TestExecuteHubBackupRollsBackRemoteObjectsOnCommitFailure(t *testing.T) {
 }
 
 func TestStopConvergesBoundedWhenBlobDeleteHangs(t *testing.T) {
+	t.Parallel()
 	origBlobTimeout := blobCleanupTimeout
 	blobCleanupTimeout = 80 * time.Millisecond
 	t.Cleanup(func() { blobCleanupTimeout = origBlobTimeout })
@@ -206,6 +210,7 @@ func TestStopConvergesBoundedWhenBlobDeleteHangs(t *testing.T) {
 }
 
 func TestHubTempDirFailsFastWhenUnconfigured(t *testing.T) {
+	t.Parallel()
 	m := &Module{}
 	if dir, err := m.hubTempDir(); err == nil || dir != "" {
 		t.Fatalf("hubTempDir() = (%q, %v), want error and empty dir", dir, err)
@@ -218,6 +223,7 @@ func TestHubTempDirFailsFastWhenUnconfigured(t *testing.T) {
 }
 
 func TestStartPolicyVerifyAsyncShutdownCancelsRunAndReleasesLease(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Unix(1766700000, 0))
 	repo := backupkit.NewSQLiteStore(t)
@@ -260,6 +266,7 @@ func TestStartPolicyVerifyAsyncShutdownCancelsRunAndReleasesLease(t *testing.T) 
 // registration must cancel the run immediately, and Stop must not block in
 // waitInflight.
 func TestStopBetweenBeginInflightAndRegisterCancel(t *testing.T) {
+	t.Parallel()
 	m := &Module{Store: backupkit.NewSQLiteStore(t)}
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -323,6 +330,7 @@ func TestStopBetweenBeginInflightAndRegisterCancel(t *testing.T) {
 // P1-2: Stop() before Start() closes the registry as well; a run tracked in
 // that state is rejected by beginInflight, and the caller cancels it.
 func TestStopBeforeStartRejectsTracking(t *testing.T) {
+	t.Parallel()
 	m := &Module{Store: backupkit.NewSQLiteStore(t)}
 	m.Stop()
 	_, cancel := context.WithCancel(context.Background())
@@ -355,6 +363,7 @@ func TestStopBeforeStartRejectsTracking(t *testing.T) {
 // normally; they are not killed by the previous lifecycle's stopped flag, and
 // the next Stop() still cancels them.
 func TestRestartRegistersCancelsWithoutSpuriousCancel(t *testing.T) {
+	t.Parallel()
 	m := &Module{Store: backupkit.NewSQLiteStore(t)}
 	if err := m.Start(context.Background()); err != nil {
 		t.Fatal(err)
@@ -397,6 +406,7 @@ func TestRestartRegistersCancelsWithoutSpuriousCancel(t *testing.T) {
 // P1-2: the verify run context derives from the module lifecycle context, so
 // Module.Stop() cancels it and the verify goroutine (and Stop) converge.
 func TestVerifyRunContextCancelledByStop(t *testing.T) {
+	t.Parallel()
 	clk := hostfake.NewClock(time.Unix(1766700000, 0))
 	repo := backupkit.NewSQLiteStore(t)
 	tg := dbackup.Target{ID: "tg-1", Name: "t1", Enabled: true}

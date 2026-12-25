@@ -16,6 +16,7 @@ import (
 // I-05: a terminal restore report releases the hard-timeout monitor by
 // cancelling the restore work context.
 func TestSpokeRestoreReportCancelsWorkContext(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []string{"succeeded", "failed"} {
 		t.Run(phase, func(t *testing.T) {
 			mod, repo, _, _ := newSpokeMod(t)
@@ -51,6 +52,7 @@ func TestSpokeRestoreReportCancelsWorkContext(t *testing.T) {
 // I-05: when the consumer fails first, the producer's io.ErrClosedPipe echo is
 // not reported as the root cause.
 func TestPipeTransferAttributesConsumerFailure(t *testing.T) {
+	t.Parallel()
 	uploadErr := errors.New("upload rejected")
 	out := pipeTransfer(context.Background(),
 		func(_ context.Context, pw *io.PipeWriter) error {
@@ -84,6 +86,7 @@ func TestPipeTransferAttributesConsumerFailure(t *testing.T) {
 // Consumer failure must cancel the producer sub-context so produce observes
 // context.Canceled instead of spinning on a broken pipe forever.
 func TestPipeTransferCancelsProducerOnConsumerFailure(t *testing.T) {
+	t.Parallel()
 	var sawCancel atomic.Bool
 	uploadErr := errors.New("upload rejected")
 	out := pipeTransfer(context.Background(),
@@ -112,6 +115,7 @@ func TestPipeTransferCancelsProducerOnConsumerFailure(t *testing.T) {
 // StartSpokeRestore must register inflight tracking so Module.Stop waits and
 // converges the spokes registry + doneCh (no orphan monitor / hung waiter).
 func TestStartSpokeRestoreStopConvergesInflight(t *testing.T) {
+	t.Parallel()
 	mod, repo, _, _ := newSpokeMod(t)
 	clk := mod.Clock.(*hostfake.Clock)
 	_, _, _, _ = spokeLocalFixture(t, repo, clk)

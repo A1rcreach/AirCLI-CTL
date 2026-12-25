@@ -18,6 +18,7 @@ import (
 // Target create/update must state enabled explicitly, like policy create/update:
 // an omitted (or null) enabled is rejected instead of silently meaning false.
 func TestBackupTargetEnabledIsRequired(t *testing.T) {
+	t.Parallel()
 	repo := backupkit.NewSQLiteStore(t)
 	clk := hostfake.NewClock(time.Unix(30000, 0))
 	mod := &Module{Store: repo, Sealer: &hostfake.Sealer{}, Clock: clk, IDs: ids.Random{Clock: clk}}

@@ -11,6 +11,7 @@ import (
 )
 
 func TestClosedStoreErrorIsTyped(t *testing.T) {
+	t.Parallel()
 	dir := t.TempDir()
 	if err := os.Chmod(dir, 0o700); err != nil {
 		t.Fatal(err)

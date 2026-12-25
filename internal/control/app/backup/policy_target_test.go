@@ -19,6 +19,7 @@ import (
 
 // P1 #10: pendingKeys TTL expiry (15m) and capacity cap (16).
 func TestPendingRecoveryKeysTTLExpiryAndCapacityEviction(t *testing.T) {
+	t.Parallel()
 	repo := backupkit.NewSQLiteStore(t)
 	clk := hostfake.NewClock(time.Unix(10000, 0))
 	mod := &Module{Store: repo, Clock: clk, IDs: ids.Random{Clock: clk}, RecCodec: fakeRecCodec{}}
@@ -68,6 +69,7 @@ func TestPendingRecoveryKeysTTLExpiryAndCapacityEviction(t *testing.T) {
 
 // P2 #11 & #12: targetUpdate validates replaced secret & resets probe_state; policyUpdate resets chain_head_sha256 on TargetID switch.
 func TestTargetUpdateAndPolicyUpdateInvariants(t *testing.T) {
+	t.Parallel()
 	repo := backupkit.NewSQLiteStore(t)
 	clk := hostfake.NewClock(time.Unix(20000, 0))
 	mod := &Module{Store: repo, Sealer: &hostfake.Sealer{}, Clock: clk, IDs: ids.Random{Clock: clk}}
@@ -155,6 +157,7 @@ func TestTargetUpdateAndPolicyUpdateInvariants(t *testing.T) {
 }
 
 func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Unix(1766700000, 0))
 	repo := backupkit.NewSQLiteStore(t)
@@ -295,6 +298,7 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 }
 
 func TestDormantZeroNoiseAndDisableResolvesAlerts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Unix(1766600000, 0))
 	repo := backupkit.NewSQLiteStore(t)

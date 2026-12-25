@@ -109,6 +109,7 @@ func (f fixedBlobFactory) Open(_ context.Context, _ dbackup.Target, _ []byte) (p
 // locally via startPolicyRunAsync (used by backup.run.start and the scheduler)
 // instead of being misrouted to startSpokePolicyRunAsync.
 func TestHubLocalNonControlPolicyRunsLocallyViaStartPolicyRunAsync(t *testing.T) {
+	t.Parallel()
 	mod, repo, blobs, relay := newSpokeMod(t)
 	// Relay reports no remote spokes online; Hub-local execution must NOT depend on relay.
 	relay.online = map[string]bool{}
@@ -206,6 +207,7 @@ func TestHubLocalNonControlPolicyRunsLocallyViaStartPolicyRunAsync(t *testing.T)
 // Regression 2: Hub self-backup must pass buildPutOptions(tg) (including S3 Object Lock
 // Retention and ConditionalCreate) to BOTH .acbk and .manifest.json uploads.
 func TestHubBackupHonorsRetentionLockAndConditionalCreateOptions(t *testing.T) {
+	t.Parallel()
 	mod, repo, _, _ := newSpokeMod(t)
 	blobs := newRecordingOptsBlobStore()
 	tmpDir := t.TempDir()
@@ -297,6 +299,7 @@ func TestHubBackupHonorsRetentionLockAndConditionalCreateOptions(t *testing.T) {
 // Regression 3: finalizeSpokeBackupSuccess must re-read the current policy row
 // instead of overwriting NextRunAt with the stale value captured at run start.
 func TestSpokeSuccessPreservesUpdatedNextRunAt(t *testing.T) {
+	t.Parallel()
 	mod, repo, _, relay := newSpokeMod(t)
 	relay.online["node-1"] = true
 	if err := mod.Start(context.Background()); err != nil {
@@ -353,6 +356,7 @@ func TestSpokeSuccessPreservesUpdatedNextRunAt(t *testing.T) {
 // Regression 4: gcLocalTempDir must remove stale ctl-snap-*.db residuals left
 // by crashed Hub self-backups while sparing fresh ones.
 func TestGCLocalTempDirCleansStaleCtlSnapResiduals(t *testing.T) {
+	t.Parallel()
 	clk := hostfake.NewClock(time.Unix(1_700_010_000, 0))
 	tmpDir := t.TempDir()
 	staleSnap := filepath.Join(tmpDir, "ctl-snap-crashed-1.db")
@@ -392,6 +396,7 @@ func TestGCLocalTempDirCleansStaleCtlSnapResiduals(t *testing.T) {
 // Regression 5: target.probe must redact sensitive/multiline error details before
 // persisting probe_detail or returning it to callers.
 func TestTargetProbeRedactsProbeDetail(t *testing.T) {
+	t.Parallel()
 	mod, repo, _, _ := newSpokeMod(t)
 	blobs := newRecordingOptsBlobStore()
 	blobs.probeFn = func(context.Context) (port.ProbeReport, error) {
@@ -426,6 +431,7 @@ func TestTargetProbeRedactsProbeDetail(t *testing.T) {
 // service_docker policies, returning "" for hub_control, service_systemd_dir,
 // host_paths, remote Spoke policies, and missing policies.
 func TestRunStartHostCapMatrix(t *testing.T) {
+	t.Parallel()
 	repo := backupkit.NewSQLiteStore(t)
 	repo.MustInsertTarget(t, dbackup.Target{ID: "tg-1", Name: "t1", Enabled: true})
 
@@ -510,6 +516,7 @@ func (nonAtomicBlobStore) Capabilities() port.BlobCapabilities {
 }
 
 func TestCheckCreateOnlyCapabilityRejectsNonAtomicBackend(t *testing.T) {
+	t.Parallel()
 	nonAtomic := nonAtomicBlobStore{}
 	if err := port.CheckCreateOnly(nonAtomic, port.PutOptions{CreateOnly: true}); !errors.Is(err, port.ErrBlobPermanent) {
 		t.Fatalf("CreateOnly=true on non-atomic backend = %v, want ErrBlobPermanent", err)

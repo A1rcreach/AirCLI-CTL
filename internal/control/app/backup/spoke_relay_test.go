@@ -23,6 +23,7 @@ import (
 )
 
 func TestRunLocalServiceBackupRedactsErrorDetail(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
@@ -65,6 +66,7 @@ func TestRunLocalServiceBackupRedactsErrorDetail(t *testing.T) {
 // P1-1: a failed success-commit on a hub_relay Spoke run must converge the run
 // to failed, release the lease and roll back the objects this run uploaded.
 func TestFinalizeSpokeCommitFailureConvergesRunAndRollsBackRelayObjects(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
@@ -140,6 +142,7 @@ func TestFinalizeSpokeCommitFailureConvergesRunAndRollsBackRelayObjects(t *testi
 // P1-1: losing the lease (Conflict) must not overwrite the run or release a
 // lease now owned by someone else, but hub_relay orphans are still rolled back.
 func TestFinalizeSpokeCommitLeaseLostDoesNotClobberNewOwner(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
@@ -184,6 +187,7 @@ func TestFinalizeSpokeCommitLeaseLostDoesNotClobberNewOwner(t *testing.T) {
 // direct-mode uploads are written by the Spoke; the Hub must not delete them on
 // commit failure (it may not even be able to reach the Spoke-local path).
 func TestFinalizeSpokeCommitFailureDirectModeKeepsSpokeObjects(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
@@ -213,6 +217,7 @@ func TestFinalizeSpokeCommitFailureDirectModeKeepsSpokeObjects(t *testing.T) {
 
 // P1-2: retention after a Spoke success must not open a filesystem+direct target on the Hub.
 func TestFinalizeSpokeSuccessSkipsRetentionOnSpokeLocalTarget(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)
@@ -255,6 +260,7 @@ func TestFinalizeSpokeSuccessSkipsRetentionOnSpokeLocalTarget(t *testing.T) {
 
 // P2-2: decrypted service plaintext must land in the Hub temp dir that GC sweeps.
 func TestLocalServiceRestorePlaintextLandsInHubTempDir(t *testing.T) {
+	t.Parallel()
 	mod, repo, bs, _ := newSpokeMod(t)
 	hubDir := t.TempDir()
 	mod.Hub = fakeHub{tmpDir: hubDir}
@@ -318,6 +324,7 @@ func TestLocalServiceRestorePlaintextLandsInHubTempDir(t *testing.T) {
 // P2-3: cancelling one of two concurrent restores of the same snapshot must
 // only remove that restore's spokeWork entry.
 func TestRunServiceRestoreCancelIsolatedPerRestore(t *testing.T) {
+	t.Parallel()
 	mod, repo, bs, _ := newSpokeMod(t)
 	spokeID := "spoke-1"
 	tg := relayTarget("tg-r")
@@ -702,6 +709,7 @@ func TestRunServiceRestoreRoutesToSpoke(t *testing.T) {
 }
 
 func TestSpokeLeaseHardTimeoutReleasesLease(t *testing.T) {
+	t.Parallel()
 	mod, repo, _, _ := newSpokeMod(t)
 	ctx := context.Background()
 	spokeID := "spoke-1"
@@ -897,6 +905,7 @@ func (c *countingHostStreamer) StreamRestore(_ context.Context, _ port.HostResto
 }
 
 func TestLocalHostBackupNonAtomicCreateOnlyFailsRunAndReleasesLease(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Date(2026, 12, 23, 12, 0, 0, 0, time.UTC))
 	repo := backupkit.NewSQLiteStore(t)

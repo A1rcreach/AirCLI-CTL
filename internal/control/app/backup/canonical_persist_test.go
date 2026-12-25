@@ -22,6 +22,7 @@ func canonCall() *module.Call {
 // I-14: targets and policies persist the canonical JSON encoding, so fields the
 // client omitted (prefix, retention buckets) are read back explicitly.
 func TestCreateAndUpdatePersistCanonicalBackupJSON(t *testing.T) {
+	t.Parallel()
 	repo := backupkit.NewSQLiteStore(t)
 	clk := hostfake.NewClock(time.Unix(30000, 0))
 	mod := &Module{Store: repo, Sealer: &hostfake.Sealer{}, Clock: clk, IDs: ids.Random{Clock: clk}}

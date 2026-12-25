@@ -15,6 +15,7 @@ import (
 // lifetime and presents the token; with no remote listener configured
 // (no remote lifetime) it signs nobody in.
 func TestRemoteCLI(t *testing.T) {
+	t.Parallel()
 	m, _ := newModule(t)
 	ctx := context.Background()
 	remote := module.Caller{Delegate: did.RemoteCLI, Via: ViaRemote}

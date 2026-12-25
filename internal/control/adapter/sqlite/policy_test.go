@@ -2,8 +2,6 @@ package sqlite
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -15,19 +13,11 @@ import (
 
 func fresh(t *testing.T) *DB {
 	t.Helper()
-	dir := filepath.Join(t.TempDir(), "airctl")
-	if err := os.Mkdir(dir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	s, err := Open(filepath.Join(dir, "ctl.db"), "k1", Seed{MemberRules: []dpol.Rule{{Effect: dpol.EffectAllow, Actions: []string{"system.status"}, Fields: dpol.AllFields()}}, MemberDigest: "seed-member-digest"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = s.Close() })
-	return s
+	return openFreshSeededDB(t)
 }
 
 func TestFreshDBHasNoCustomRoles(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	if err := s.Read(context.Background(), func(tx port.Tx) error {
 		roles, err := tx.ListRoles()
@@ -53,6 +43,7 @@ func TestFreshDBHasNoCustomRoles(t *testing.T) {
 }
 
 func TestVersionsImmutable(t *testing.T) {
+	t.Parallel()
 	rt := reflect.TypeFor[port.PolicyRepo]()
 	for i := 0; i < rt.NumMethod(); i++ {
 		n := rt.Method(i).Name
@@ -116,6 +107,7 @@ func TestVersionsImmutable(t *testing.T) {
 }
 
 func TestRoleGrantsAndCascade(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := context.Background()
 	if err := s.Write(ctx, func(tx port.Tx) error {
@@ -164,6 +156,7 @@ func TestRoleGrantsAndCascade(t *testing.T) {
 }
 
 func TestDeleteExpiredGrantsBumpsRevision(t *testing.T) {
+	t.Parallel()
 	s := fresh(t)
 	ctx := context.Background()
 	var revBefore, revAfter int64

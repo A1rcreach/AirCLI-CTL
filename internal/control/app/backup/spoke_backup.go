@@ -613,6 +613,7 @@ func (m *Module) completeHubRelayBackup(ctx context.Context, entry *workEntry[ba
 		}
 		manifestBytes, manifestSHA, err := m.Codec.MarshalManifest(manifest)
 		if err != nil {
+			_ = m.deleteBlobBounded(bs, entry.payload.objectKey)
 			return failWith("failed", "manifest_marshal_failed", err)
 		}
 		if _, err := bs.PutStream(runCtx, entry.payload.manifestKey, bytes.NewReader(manifestBytes), putOpts); err != nil {
@@ -658,7 +659,12 @@ func (m *Module) finalizeSpokeBackupSuccess(ctx context.Context, entry *workEntr
 		if err := r.InsertBackupSnapshot(snap); err != nil {
 			return err
 		}
-		return r.UpdateBackupPolicyAfterRun(entry.payload.policy.ID, fin, entry.payload.policy.NextRunAt, 0, manifestSHA, fin)
+		if cur, found, err := r.GetBackupPolicy(entry.payload.policy.ID); err != nil {
+			return err
+		} else if found {
+			return r.UpdateBackupPolicyAfterRun(entry.payload.policy.ID, fin, cur.NextRunAt, 0, manifestSHA, fin)
+		}
+		return nil
 	})
 	if err == nil {
 		m.resolveRunAlerts(ctx, entry.payload.policy.ID, entry.payload.target.ID)

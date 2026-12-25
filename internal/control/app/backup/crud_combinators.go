@@ -19,12 +19,17 @@ func authRead[P any](op api.Op, fn func(module.TypedCall[P]) (any, error)) modul
 }
 
 func authWrite[P any](op api.Op, fn func(module.TypedCall[P]) (any, error)) module.OpDef {
+	return authWriteWithHostCap(op, nil, fn)
+}
+
+func authWriteWithHostCap[P any](op api.Op, hc module.HostCapRequirement, fn func(module.TypedCall[P]) (any, error)) module.OpDef {
 	return module.Typed(module.OpDef{
 		Op:       op,
 		Meta:     api.OpMeta{Mode: api.ModeAuthorized},
 		Effect:   module.Write,
 		Confirm:  api.ConfirmStandard,
 		Resource: module.Kind(module.System),
+		HostCap:  hc,
 	}, fn)
 }
 

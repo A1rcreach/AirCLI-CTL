@@ -171,7 +171,7 @@ func (m *Module) Ops() []module.OpDef {
 		authWrite(api.OpBackupPolicyDisable, pol.disable),
 		authCritical(api.OpBackupPolicyDelete, pol.delete),
 		authRead(api.OpBackupPolicyPreview, pol.preview),
-		authWrite(api.OpBackupRunStart, rn.start),
+		authWriteWithHostCap(api.OpBackupRunStart, module.TypedHostCap(m.runStartHostCap), rn.start),
 		authWrite(api.OpBackupRunCancel, rn.cancel),
 		authRead(api.OpBackupRunList, rn.list),
 		authRead(api.OpBackupRunShow, rn.show),

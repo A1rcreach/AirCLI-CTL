@@ -140,7 +140,7 @@ func (m *Module) runGC(ctx context.Context) {
 					"target_id", tg.ID,
 					"key", u.Key,
 					"upload_id", u.UploadID,
-					"error", err,
+					"error", redact.Line(err.Error()),
 				)
 				m.emitGCFailed(ctx, tg, true, err)
 				m.recordAudit(ctx, "backup-gc", "system", "backup.gc.abort_upload", tg.ID, "error", "gc_abort_failed",
@@ -328,5 +328,7 @@ func latestTreeModTime(root string, fallback time.Time) time.Time {
 // SIGKILLed process may leave in the Hub temp dir: hub_control staging
 // directories and decrypted service restore plaintext files.
 func isHubLocalTempResidual(name string) bool {
-	return strings.HasPrefix(name, "hub-backup-") || strings.HasPrefix(name, "acbk-plain-")
+	return strings.HasPrefix(name, "hub-backup-") ||
+		strings.HasPrefix(name, "ctl-snap-") ||
+		strings.HasPrefix(name, "acbk-plain-")
 }

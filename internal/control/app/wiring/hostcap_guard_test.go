@@ -15,11 +15,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
-// hostCapExempt lists runtime.* and service.* operations that intentionally do
-// not declare OpDef.HostCap, together with the architectural reason.
-// Every other runtime.* and service.* operation must declare OpDef.HostCap so
-// host-engine readiness is enforced declaratively by the dispatcher rather than
-// by hand-written checks scattered across handlers.
+// hostCapExempt lists runtime.*, service.*, and backup.* operations that
+// intentionally do not declare OpDef.HostCap, together with the architectural
+// reason. Every other runtime.*, service.*, and backup.* operation must declare
+// OpDef.HostCap so host-engine readiness is enforced declaratively by the
+// dispatcher rather than by hand-written checks scattered across handlers.
 var hostCapExempt = map[api.Op]string{
 	// Runtime probing & engine startup itself
 	api.OpRuntimeList:    "is the live host-capability probe itself",
@@ -59,6 +59,37 @@ var hostCapExempt = map[api.Op]string{
 	api.OpServiceMonitorCatalog:  "reads static monitor metric catalog",
 	api.OpServiceMonitorFindings: "reads monitor findings from control-plane store",
 	api.OpServiceMonitorQuery:    "queries stored monitor time-series samples",
+
+	// Backup control-plane / BlobStore operations (pure Go, no local runtime engine required)
+	api.OpBackupStatus:              "reads control-plane backup status summary",
+	api.OpBackupTargetList:          "lists backup target records from control-plane store",
+	api.OpBackupTargetShow:          "reads backup target record from control-plane store",
+	api.OpBackupTargetCreate:        "writes backup target record to control-plane store",
+	api.OpBackupTargetUpdate:        "updates backup target record in control-plane store",
+	api.OpBackupTargetDelete:        "deletes backup target record from control-plane store",
+	api.OpBackupTargetProbe:         "probes external/local BlobStore connectivity without runtime engine",
+	api.OpBackupRecoveryKeyStatus:   "reads offline recovery key status from control-plane store",
+	api.OpBackupRecoveryKeyInit:     "initiates offline recovery key ceremony in control-plane",
+	api.OpBackupRecoveryKeyRotate:   "initiates offline recovery key rotation ceremony in control-plane",
+	api.OpBackupRecoveryKeyConfirm:  "confirms offline recovery key ceremony in control-plane store",
+	api.OpBackupPolicyList:          "lists backup policy records from control-plane store",
+	api.OpBackupPolicyShow:          "reads backup policy record from control-plane store",
+	api.OpBackupPolicyCreate:        "writes backup policy record to control-plane store",
+	api.OpBackupPolicyUpdate:        "updates backup policy record in control-plane store",
+	api.OpBackupPolicyEnable:        "enables backup policy in control-plane store",
+	api.OpBackupPolicyDisable:       "disables backup policy in control-plane store",
+	api.OpBackupPolicyDelete:        "deletes backup policy record from control-plane store",
+	api.OpBackupPolicyPreview:       "computes pure schedule/retention preview without runtime engine",
+	api.OpBackupRunCancel:           "cancels an in-flight backup run in control-plane",
+	api.OpBackupRunList:             "lists backup run history from control-plane store",
+	api.OpBackupRunShow:             "reads backup run record from control-plane store",
+	api.OpBackupSnapshotList:        "lists backup snapshot records from control-plane store",
+	api.OpBackupSnapshotShow:        "reads backup snapshot record from control-plane store",
+	api.OpBackupSnapshotVerify:      "verifies ACBK ciphertext & manifest integrity via BlobStore",
+	api.OpBackupSnapshotPin:         "pins backup snapshot in control-plane store",
+	api.OpBackupSnapshotUnpin:       "unpins backup snapshot in control-plane store",
+	api.OpBackupSnapshotDelete:      "deletes snapshot blob/manifest via BlobStore and records tombstone",
+	api.OpBackupSnapshotDrillReport: "records offline restore drill result in control-plane store",
 }
 
 func TestHostCapGuard(t *testing.T) {
@@ -69,7 +100,7 @@ func TestHostCapGuard(t *testing.T) {
 
 	for op, def := range app.Dispatcher.Ops {
 		name := string(op)
-		if !strings.HasPrefix(name, "runtime.") && !strings.HasPrefix(name, "service.") {
+		if !strings.HasPrefix(name, "runtime.") && !strings.HasPrefix(name, "service.") && !strings.HasPrefix(name, "backup.") {
 			continue
 		}
 		reason, exempt := hostCapExempt[op]

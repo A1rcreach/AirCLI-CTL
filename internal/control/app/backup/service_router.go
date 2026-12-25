@@ -4,10 +4,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
 	"strings"
+	"sync"
+	"time"
 
 	dbackup "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/backup"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
@@ -54,53 +57,65 @@ type resolvedServiceBackup struct {
 	spec           dbackup.SourceSpec
 }
 
-type localServiceBackupDriver struct{ m *Module }
+type localBackupOutcome struct {
+	res port.ServiceBackupResult
+	err error
+}
 
-func (d localServiceBackupDriver) Execute(ctx context.Context, in resolvedServiceBackup) (port.ServiceBackupResult, error) {
-	m := d.m
-	pol, tg, instID, spec := in.policy, in.target, in.installationID, in.spec
+// startLocalHostBackupAsync runs a Hub-local non-hub_control policy
+// (service_docker, service_systemd_dir, host_paths) through the unified async
+// lifecycle: lease acquisition + periodic renewal, inflight/cancel tracking,
+// reverse remote-object rollback on failure, fresh policy NextRunAt commit,
+// alert/audit convergence, and post-commit retention.
+func (m *Module) startLocalHostBackupAsync(
+	ctx context.Context,
+	p dbackup.Policy,
+	tg dbackup.Target,
+	trigger dbackup.TriggerKind,
+	scheduledFor *int64,
+	spec dbackup.SourceSpec,
+) (dbackup.Run, <-chan localBackupOutcome, error) {
+	if !tg.Enabled {
+		return dbackup.Run{}, nil, fault.New(fault.Conflict, "backup target %q is disabled", tg.Name)
+	}
+	if m.HostStream == nil {
+		return dbackup.Run{}, nil, fault.New(fault.Internal, "host backup streamer is not configured")
+	}
+	if len(tg.TargetKeySealed) == 0 {
+		return dbackup.Run{}, nil, fault.New(fault.Conflict, "backup target %q has no target_key_sealed", tg.Name)
+	}
 
-	prefix, err := dbackup.TargetPrefix(tg)
-	if err != nil {
-		return port.ServiceBackupResult{}, err
-	}
-	targetKey, err := m.Sealer.Open(port.Binding{Table: "backup_targets", Row: tg.ID, Purpose: "backup-target-key"}, tg.TargetKeySealed)
-	if err != nil {
-		return port.ServiceBackupResult{}, fmt.Errorf("open target_key_sealed: %w", err)
-	}
-	defer clear(targetKey)
-
-	cap, err := m.authorizeHubTarget(tg, scopeHubSelf{})
-	if err != nil {
-		return port.ServiceBackupResult{}, err
-	}
-	bs, err := m.openTargetStore(ctx, cap)
-	if err != nil {
-		return port.ServiceBackupResult{}, err
+	var instID string
+	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
+		var err error
+		instID, err = r.InstallationID()
+		return err
+	}); err != nil {
+		return dbackup.Run{}, nil, err
 	}
 
 	now := m.Clock.Now().Unix()
 	runID := m.IDs.New()
-	snapshotID := m.IDs.New()
 	leaseToken := m.IDs.Token()
-	pid := pol.ID
+	pid := p.ID
 	run := dbackup.Run{
-		ID:          runID,
-		PolicyID:    &pid,
-		PolicyName:  pol.Name,
-		NodeID:      pol.NodeID,
-		TriggerKind: dbackup.TriggerManual,
-		State:       dbackup.RunRunning,
-		LeaseToken:  leaseToken,
-		StartedAt:   &now,
-		CreatedAt:   now,
+		ID:           runID,
+		PolicyID:     &pid,
+		PolicyName:   p.Name,
+		NodeID:       p.NodeID,
+		TriggerKind:  trigger,
+		ScheduledFor: scheduledFor,
+		State:        dbackup.RunPending,
+		LeaseToken:   leaseToken,
+		CreatedAt:    now,
 	}
+
 	if err := m.Store.Write(ctx, func(r port.BackupRepo) error {
 		if err := r.InsertBackupRun(run); err != nil {
 			return err
 		}
 		ok, err := r.AcquireBackupLease(dbackup.Lease{
-			PolicyID:    pol.ID,
+			PolicyID:    p.ID,
 			RunID:       runID,
 			LeaseToken:  leaseToken,
 			LeasedUntil: now + int64(leaseDuration.Seconds()),
@@ -109,20 +124,148 @@ func (d localServiceBackupDriver) Execute(ctx context.Context, in resolvedServic
 			return err
 		}
 		if !ok {
-			return fault.New(fault.Conflict, "policy %q already has an active run", pol.Name)
+			return fault.New(fault.Conflict, "policy %q already has an active run", p.Name)
 		}
 		return nil
 	}); err != nil {
+		return dbackup.Run{}, nil, err
+	}
+
+	parent := m.sched.baseContext()
+	runCtx, cancel := context.WithCancel(parent)
+	if !m.trackInflightStart(runID, cancel) {
+		cancel()
+		fin := m.Clock.Now().Unix()
+		_ = m.writeCleanup(func(r port.BackupRepo) error {
+			_, _ = r.TransitionBackupRun(runID, leaseToken, dbackup.EventCancel, runPatch(nil, &fin, 0, "stopping", "backup module is stopping"))
+			return r.ReleaseBackupLease(p.ID, leaseToken)
+		})
+		return dbackup.Run{}, nil, fault.New(fault.Conflict, "backup module is stopping")
+	}
+
+	doneCh := make(chan localBackupOutcome, 1)
+	go func() {
+		defer m.trackInflightEnd(runID)
+		defer cancel()
+		res, err := m.executeLocalHostBackup(runCtx, p, tg, run, instID, spec)
+		doneCh <- localBackupOutcome{res: res, err: err}
+		close(doneCh)
+	}()
+	return run, doneCh, nil
+}
+
+func (m *Module) executeLocalHostBackup(
+	ctx context.Context,
+	pol dbackup.Policy,
+	tg dbackup.Target,
+	run dbackup.Run,
+	instID string,
+	spec dbackup.SourceSpec,
+) (port.ServiceBackupResult, error) {
+	var rollbacks []func()
+	runRollbacks := func() {
+		for i := len(rollbacks) - 1; i >= 0; i-- {
+			rollbacks[i]()
+		}
+	}
+
+	renewDone := make(chan struct{})
+	var closeRenewOnce sync.Once
+	stopRenew := func() { closeRenewOnce.Do(func() { close(renewDone) }) }
+	defer stopRenew()
+
+	failLocal := func(code string, err error) (port.ServiceBackupResult, error) {
+		stopRenew()
+		runRollbacks()
+		fin := m.Clock.Now().Unix()
+		st := dbackup.RunFailed
+		ev := dbackup.EventFail
+		if errors.Is(err, context.Canceled) {
+			st = dbackup.RunCancelled
+			ev = dbackup.EventCancel
+			code = "cancelled"
+		}
+		detail := ""
+		if err != nil {
+			detail = err.Error()
+		}
+		consecutive := 0
+		_ = m.writeCleanup(func(r port.BackupRepo) error {
+			_, _ = r.TransitionBackupRun(run.ID, run.LeaseToken, ev, runPatch(nil, &fin, 0, code, detail))
+			if st == dbackup.RunFailed {
+				if cur, ok, _ := r.GetBackupPolicy(pol.ID); ok {
+					consecutive = cur.ConsecutiveFailures + 1
+					_ = r.UpdateBackupPolicyAfterRun(pol.ID, fin, cur.NextRunAt, consecutive, cur.ChainHeadSHA256, fin)
+				}
+			}
+			return r.ReleaseBackupLease(pol.ID, run.LeaseToken)
+		})
+		if st == dbackup.RunFailed {
+			m.emitRunFailed(ctx, pol, tg, consecutive, code, detail)
+		}
+		m.recordAudit(ctx, "backup-local", "system", "backup.run.finish", run.ID, string(st), code,
+			formatAuditDetail("policy=%s trigger=%s err=%s", pol.Name, run.TriggerKind, detail))
 		return port.ServiceBackupResult{}, err
 	}
 
-	failLocal := func(code string, err error) (port.ServiceBackupResult, error) {
-		fin := m.Clock.Now().Unix()
-		_ = m.writeCleanup(func(r port.BackupRepo) error {
-			_, _ = r.TransitionBackupRun(runID, leaseToken, dbackup.EventFail, runPatch(nil, &fin, 0, code, err.Error()))
-			return r.ReleaseBackupLease(pol.ID, leaseToken)
-		})
-		return port.ServiceBackupResult{}, err
+	if err := ctx.Err(); err != nil {
+		return failLocal("cancelled", err)
+	}
+
+	startUnix := m.Clock.Now().Unix()
+	_ = m.Store.Write(ctx, func(r port.BackupRepo) error {
+		_, err := r.TransitionBackupRun(run.ID, run.LeaseToken, dbackup.EventStart, runPatch(&startUnix, nil, 0, "", ""))
+		return err
+	})
+
+	go func() {
+		t := time.NewTicker(leaseRenewEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-renewDone:
+				return
+			case <-t.C:
+				until := m.Clock.Now().Unix() + int64(leaseDuration.Seconds())
+				_ = m.writeCleanup(func(r port.BackupRepo) error {
+					_, err := r.RenewBackupLease(pol.ID, run.LeaseToken, until)
+					return err
+				})
+			}
+		}
+	}()
+
+	var chainHead string
+	if err := m.Store.Read(ctx, func(r port.BackupRepo) error {
+		if cur, ok, err := r.GetBackupPolicy(pol.ID); err != nil {
+			return err
+		} else if ok {
+			chainHead = cur.ChainHeadSHA256
+		}
+		return nil
+	}); err != nil {
+		return failLocal("preflight_failed", err)
+	}
+
+	prefix, err := dbackup.TargetPrefix(tg)
+	if err != nil {
+		return failLocal("invalid_target", err)
+	}
+	targetKey, err := m.Sealer.Open(port.Binding{Table: "backup_targets", Row: tg.ID, Purpose: "backup-target-key"}, tg.TargetKeySealed)
+	if err != nil {
+		return failLocal("target_key_failed", fmt.Errorf("open target_key_sealed: %w", err))
+	}
+	defer clear(targetKey)
+
+	cap, err := m.authorizeHubTarget(tg, scopePolicy{pol: pol})
+	if err != nil {
+		return failLocal(classifyBlobErrorCode(err), err)
+	}
+	bs, err := m.openTargetStore(ctx, cap)
+	if err != nil {
+		return failLocal(classifyBlobErrorCode(err), err)
 	}
 
 	hostStream, err := m.HostStream.StreamBackup(ctx, port.HostBackupStreamRequest{
@@ -140,6 +283,8 @@ func (d localServiceBackupDriver) Execute(ctx context.Context, in resolvedServic
 	if pol.NodeID != nil && *pol.NodeID != "" {
 		nodeID = *pol.NodeID
 	}
+	now := m.Clock.Now().Unix()
+	snapshotID := m.IDs.New()
 	objectKey, manifestKey, _ := dbackup.ObjectKeys(prefix, instID, pol.ID, snapshotID, now)
 	putOpts := m.buildPutOptions(tg)
 
@@ -170,8 +315,9 @@ func (d localServiceBackupDriver) Execute(ctx context.Context, in resolvedServic
 	case pipeConsumerFailed:
 		return failLocal("upload_failed", outcome.Err)
 	}
+	rollbacks = append(rollbacks, func() { _ = m.deleteBlobBounded(bs, objectKey) })
 
-	prevSHA := pol.ChainHeadSHA256
+	prevSHA := chainHead
 	if prevSHA == "" {
 		prevSHA = hashchain.Genesis
 	}
@@ -188,20 +334,19 @@ func (d localServiceBackupDriver) Execute(ctx context.Context, in resolvedServic
 	}
 	manifestBytes, manifestSHA, err := m.Codec.MarshalManifest(manifest)
 	if err != nil {
-		_ = m.deleteBlobBounded(bs, objectKey)
 		return failLocal("manifest_marshal_failed", err)
 	}
 	if _, err := bs.PutStream(ctx, manifestKey, bytes.NewReader(manifestBytes), putOpts); err != nil {
-		_ = m.deleteBlobBounded(bs, objectKey)
 		return failLocal("manifest_upload_failed", err)
 	}
+	rollbacks = append(rollbacks, func() { _ = m.deleteBlobBounded(bs, manifestKey) })
 
 	fin := m.Clock.Now().Unix()
 	snap := dbackup.Snapshot{
 		ID:                 snapshotID,
 		PolicyID:           pol.ID,
 		TargetID:           tg.ID,
-		RunID:              runID,
+		RunID:              run.ID,
 		ObjectKey:          objectKey,
 		ManifestKey:        manifestKey,
 		ManifestSHA256:     manifestSHA,
@@ -213,25 +358,61 @@ func (d localServiceBackupDriver) Execute(ctx context.Context, in resolvedServic
 		CreatedAt:          fin,
 	}
 	if err := m.writeCleanup(func(r port.BackupRepo) error {
-		if _, err := r.TransitionBackupRun(runID, leaseToken, dbackup.EventSucceed, runPatch(nil, &fin, encRes.CiphertextBytes, "", "")); err != nil {
+		ok, err := r.TransitionBackupRun(run.ID, run.LeaseToken, dbackup.EventSucceed, runPatch(nil, &fin, encRes.CiphertextBytes, "", ""))
+		if err != nil {
 			return err
+		}
+		if !ok {
+			return errors.New("backup lease lost before commit")
 		}
 		if err := r.InsertBackupSnapshot(snap); err != nil {
 			return err
 		}
-		if err := r.UpdateBackupPolicyAfterRun(pol.ID, fin, pol.NextRunAt, 0, manifestSHA, fin); err != nil {
+		if cur, found, err := r.GetBackupPolicy(pol.ID); err != nil {
 			return err
+		} else if found {
+			if err := r.UpdateBackupPolicyAfterRun(pol.ID, fin, cur.NextRunAt, 0, manifestSHA, fin); err != nil {
+				return err
+			}
 		}
-		return r.ReleaseBackupLease(pol.ID, leaseToken)
+		return nil
 	}); err != nil {
 		return failLocal("commit_failed", err)
 	}
+	rollbacks = nil
+	m.resolveRunAlerts(ctx, pol.ID, tg.ID)
+	m.recordAudit(ctx, "backup-local", "system", "backup.run.finish", run.ID, "ok", "",
+		formatAuditDetail("policy=%s snapshot=%s bytes=%d", pol.Name, snap.ID, encRes.CiphertextBytes))
+
+	m.applyRetention(ctx, pol, tg, bs, prefix, instID)
+
+	stopRenew()
+	_ = m.writeCleanup(func(r port.BackupRepo) error {
+		return r.ReleaseBackupLease(pol.ID, run.LeaseToken)
+	})
 	return port.ServiceBackupResult{
-		RunID:           runID,
+		RunID:           run.ID,
 		SnapshotID:      snapshotID,
 		ObjectKey:       objectKey,
 		CiphertextBytes: encRes.CiphertextBytes,
 	}, nil
+}
+
+type localServiceBackupDriver struct{ m *Module }
+
+func (d localServiceBackupDriver) Execute(ctx context.Context, in resolvedServiceBackup) (port.ServiceBackupResult, error) {
+	m := d.m
+	run, doneCh, err := m.startLocalHostBackupAsync(ctx, in.policy, in.target, dbackup.TriggerManual, nil, in.spec)
+	if err != nil {
+		return port.ServiceBackupResult{}, err
+	}
+	select {
+	case out := <-doneCh:
+		return out.res, out.err
+	case <-ctx.Done():
+		m.spokes.cancelRun(run.ID)
+		return port.ServiceBackupResult{}, ctx.Err()
+	}
 }
 
 type spokeServiceBackupDriver struct{ m *Module }

@@ -12,6 +12,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/redact"
 )
 
 // targetService owns backup target CRUD and synchronous probing. It has no
@@ -328,25 +329,26 @@ func (s targetService) probe(c module.TypedCall[api.BackupIDParams]) (any, error
 	store, err := s.openTarget(ctx, cap)
 	now := s.clock.Now().Unix()
 	if err != nil {
+		detail := redact.Line(err.Error())
 		_ = s.store.Write(ctx, func(r port.BackupRepo) error {
-			return r.UpdateBackupTargetProbe(tg.ID, dbackup.ProbeFailed, err.Error(), now)
+			return r.UpdateBackupTargetProbe(tg.ID, dbackup.ProbeFailed, detail, now)
 		})
-		s.emitTargetUnreachable(ctx, tg, tg.Enabled && s.activation() == dbackup.ActivationActive && s.hasEnabledBoundPolicy(ctx, tg.ID), err.Error())
+		s.emitTargetUnreachable(ctx, tg, tg.Enabled && s.activation() == dbackup.ActivationActive && s.hasEnabledBoundPolicy(ctx, tg.ID), detail)
 		return api.BackupTargetProbeResult{
 			TargetID:   tg.ID,
 			Reachable:  false,
 			ProbeState: string(dbackup.ProbeFailed),
-			Detail:     err.Error(),
+			Detail:     detail,
 			ProbedAt:   now,
 		}, nil
 	}
 	rep, perr := store.Probe(ctx)
 	state := dbackup.ProbePassed
-	detail := rep.Detail
+	detail := redact.Line(rep.Detail)
 	if perr != nil {
 		state = dbackup.ProbeFailed
 		if detail == "" {
-			detail = perr.Error()
+			detail = redact.Line(perr.Error())
 		}
 	}
 	_ = s.store.Write(ctx, func(r port.BackupRepo) error {

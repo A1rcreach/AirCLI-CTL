@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 52427
+      "loc": 52668
     },
     {
       "level": 5,
@@ -1892,8 +1892,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package backup implements the declarative backup scheduler, Hub self-backup pipeline, target/policy/snapshot/recovery-key management, and ciphertext integrity verification.",
-      "loc": 6214,
-      "testLoc": 4709,
+      "loc": 6455,
+      "testLoc": 5204,
       "files": [
         {
           "name": "activator.go",
@@ -1909,15 +1909,19 @@
         },
         {
           "name": "crud_combinators.go",
-          "loc": 112
+          "loc": 117
         },
         {
           "name": "gc.go",
-          "loc": 332
+          "loc": 334
+        },
+        {
+          "name": "hostcap.go",
+          "loc": 36
         },
         {
           "name": "hub_backup.go",
-          "loc": 610
+          "loc": 619
         },
         {
           "name": "module.go",
@@ -1941,11 +1945,11 @@
         },
         {
           "name": "service_router.go",
-          "loc": 499
+          "loc": 680
         },
         {
           "name": "spoke_backup.go",
-          "loc": 839
+          "loc": 845
         },
         {
           "name": "spoke_registry.go",
@@ -1961,14 +1965,14 @@
         },
         {
           "name": "targets.go",
-          "loc": 370
+          "loc": 372
         },
         {
           "name": "verify.go",
           "loc": 483
         }
       ],
-      "imports": 14,
+      "imports": 15,
       "importedBy": 1,
       "x": 292.7,
       "y": 86.6,
@@ -2946,7 +2950,7 @@
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
       "loc": 1495,
-      "testLoc": 545,
+      "testLoc": 576,
       "files": [
         {
           "name": "assemble.go",
@@ -5460,7 +5464,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 12,
+      "importedBy": 13,
       "x": 0,
       "y": 0,
       "z": 108
@@ -7881,6 +7885,10 @@
       "to": "internal/primitive/sha256hex"
     },
     {
+      "from": "internal/control/app/backup",
+      "to": "internal/runtimes"
+    },
+    {
       "from": "internal/control/app/cert",
       "to": "internal/api"
     },
@@ -9859,9 +9867,9 @@
   ],
   "stats": {
     "packages": 193,
-    "loc": 134348,
-    "testLoc": 43077,
-    "edges": 893,
+    "loc": 134589,
+    "testLoc": 43603,
+    "edges": 894,
     "violations": 0,
     "unassigned": 0
   }

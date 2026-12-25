@@ -43,7 +43,7 @@ func newWorkLeaseManager() *WorkLeaseManager {
 func (w *WorkLeaseManager) IssueOrRefresh(owner, jobID string, kind dn.WorkKind, now time.Time, newID func() string) (lease.Lease[WorkScope], error) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.store.PurgeExpired(now)
+	w.purgeExpiredLocked(now)
 
 	key := workLeaseKey{Owner: owner, JobID: jobID, Kind: kind}
 	exp := now.Add(workLeaseTTL)
@@ -61,6 +61,23 @@ func (w *WorkLeaseManager) IssueOrRefresh(owner, jobID string, kind dn.WorkKind,
 	}
 	w.byKey[key] = l.LeaseID
 	return l, nil
+}
+
+// PurgeExpired removes expired leases from the store and prunes stale byKey index entries.
+func (w *WorkLeaseManager) PurgeExpired(now time.Time) int {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.purgeExpiredLocked(now)
+}
+
+func (w *WorkLeaseManager) purgeExpiredLocked(now time.Time) int {
+	n := w.store.PurgeExpired(now)
+	for k, id := range w.byKey {
+		if _, ok := w.store.Get(id, now); !ok {
+			delete(w.byKey, k)
+		}
+	}
+	return n
 }
 
 // VerifyOwner validates that leaseID exists, is Active at now, and belongs to callerNodeID.

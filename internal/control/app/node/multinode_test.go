@@ -219,7 +219,15 @@ func TestRestoreRequiresRemapsAndTargetResult(t *testing.T) {
 	if err := hub.RelayRestore(context.Background(), job2.ID); err != nil {
 		t.Fatal(err)
 	}
-	show2, _ := call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: job2.ID})
+	deadline := time.Now().Add(2 * time.Second)
+	var show2 any
+	for {
+		show2, _ = call(api.OpNodeRestoreShow, "admin", &api.NodeRestoreShowParams{ID: job2.ID})
+		if show2.(api.NodeRestoreJob).Phase == "failed" || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	if show2.(api.NodeRestoreJob).Phase != "failed" {
 		t.Fatalf("want failed %+v", show2)
 	}
@@ -438,6 +446,12 @@ func TestFlushConfirmHubRejectDoesNotBlockSessionOrOthers(t *testing.T) {
 	if showOK.(api.NodeRestoreJob).Phase == "succeeded" || len(showOK.(api.NodeRestoreJob).TargetResults) == 0 || showOK.(api.NodeRestoreJob).TargetResults[0].Phase != "staged" {
 		t.Fatalf("want okID staged got %+v", showOK)
 	}
+
+	// Detach tunnels before creating fresh so no background RelayRestore can race to stage fresh.
+	srcTun.Close()
+	dstTun.Close()
+	hub.Registry().Unregister(srcID, srcTun)
+	hub.Registry().Unregister(dstID, dstTun)
 
 	// Queue: temporary reject (confirm before stage on a fresh job) + confirm for staged okID + permanent NotFound.
 	fresh, err := call(api.OpNodeRestoreCreate, "admin", &api.NodeRestoreCreateParams{

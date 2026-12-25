@@ -553,4 +553,4 @@
   - 写 `<target>.key` 与 `<target>.crt`：各自 `.tmp`（独占创建、fsync）后原子 rename，再 fsync 目录；目录 0700、文件 0600，属控制服务账号（主机代理配置 `web.delegate_user`）。
   - 回复：两个文件的路径与叶子证书 DER 的 sha256；控制服务核对它等于自己算的指纹。
   - 错误：目标不在根下或名字不合规、链与引用不符 `AIR-INVALID`；引用的私钥不存在、根目录的上级（控制服务的运行目录）不存在 `AIR-NOT-FOUND`；没有配置 `placement` `AIR-UNSUPPORTED`。
-- `system.cert.prune {keep: [target…]}` → `{removed: [path…]}`：删除落位根目录下目标不在 `keep` 里的 `.crt`/`.key` 和所有残留 `.tmp`；根目录不存在时返回空列表。主机代理不做别的引用检查。
+- `system.cert.prune {keep: [genDir…]}` → `{removed: [path…]}`：按精确代次目录（`<target>.gen-<fp[:12]>`）保留，删除落位根目录下不在 `keep` 里的历史代次目录（含明文私钥）和所有残留 `.tmp`；根目录不存在时返回空列表。主机代理不做别的引用检查。

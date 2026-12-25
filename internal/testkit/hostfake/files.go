@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
@@ -166,13 +167,37 @@ func (f *Files) OpenCreate(abs string, mode uint32, uid, gid int) (io.WriteClose
 	return &writer{f: f, abs: abs, e: f.M[abs]}, nil
 }
 
-// Rename renames a file or directory (moving all descendants when from is a directory).
+// Rename renames a file or directory within the same parent directory,
+// matching POSIX and internal/host/files semantics: refuses cross-directory
+// renames, refuses overwriting a non-empty directory (ENOTEMPTY), and refuses
+// file/directory type mismatches (ENOTDIR / EISDIR).
 func (f *Files) Rename(from, to string) error {
+	if path.Dir(from) != path.Dir(to) {
+		return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EXDEV}
+	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	e, ok := f.M[from]
 	if !ok {
 		return notExist(from)
+	}
+	if from == to {
+		return nil
+	}
+	if dst, hasDst := f.M[to]; hasDst {
+		switch {
+		case e.info.IsDir && !dst.info.IsDir:
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.ENOTDIR}
+		case !e.info.IsDir && dst.info.IsDir:
+			return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EISDIR}
+		case e.info.IsDir && dst.info.IsDir:
+			dstPrefix := to + "/"
+			for p := range f.M {
+				if strings.HasPrefix(p, dstPrefix) {
+					return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.ENOTEMPTY}
+				}
+			}
+		}
 	}
 	delete(f.M, from)
 	f.M[to] = e

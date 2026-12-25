@@ -123,3 +123,69 @@ func TestStageDirSwap(t *testing.T) {
 		t.Fatalf("new.txt mismatch: %q %v", b, err)
 	}
 }
+
+func TestSwapDirAtomicExchangeAndDanglingSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "active")
+
+	// 1. Publish when target does not exist.
+	sd1, err := NewStageDir(dir, "stage1-", 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sd1.Path(), "v.txt"), []byte("first"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := sd1.SwapDir(target); err != nil {
+		t.Fatalf("first SwapDir: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(target, "v.txt")); err != nil || string(b) != "first" {
+		t.Fatalf("first read = %q %v", string(b), err)
+	}
+
+	// 2. Replace existing directory via RENAME_EXCHANGE.
+	sd2, err := NewStageDir(dir, "stage2-", 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage2Path := sd2.Path()
+	if err := os.WriteFile(filepath.Join(stage2Path, "v.txt"), []byte("second"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := sd2.SwapDir(target); err != nil {
+		t.Fatalf("second SwapDir: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(target, "v.txt")); err != nil || string(b) != "second" {
+		t.Fatalf("second read = %q %v", string(b), err)
+	}
+	if _, err := os.Lstat(stage2Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("swapped-out old dir at %s should be removed, err=%v", stage2Path, err)
+	}
+
+	// 3. Replace a dangling symlink (os.Lstat detects it, RENAME_EXCHANGE replaces it cleanly).
+	dangling := filepath.Join(dir, "dangling")
+	if err := os.Symlink(filepath.Join(dir, "does-not-exist"), dangling); err != nil {
+		t.Fatal(err)
+	}
+	sd3, err := NewStageDir(dir, "stage3-", 0o700)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stage3Path := sd3.Path()
+	if err := os.WriteFile(filepath.Join(stage3Path, "ok.txt"), []byte("real"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := sd3.SwapDir(dangling); err != nil {
+		t.Fatalf("SwapDir over dangling symlink: %v", err)
+	}
+	fi, err := os.Lstat(dangling)
+	if err != nil || !fi.IsDir() {
+		t.Fatalf("expected real directory at %s, fi=%v err=%v", dangling, fi, err)
+	}
+	if b, err := os.ReadFile(filepath.Join(dangling, "ok.txt")); err != nil || string(b) != "real" {
+		t.Fatalf("ok.txt = %q %v", string(b), err)
+	}
+	if _, err := os.Lstat(stage3Path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("swapped-out symlink at %s should be removed, err=%v", stage3Path, err)
+	}
+}

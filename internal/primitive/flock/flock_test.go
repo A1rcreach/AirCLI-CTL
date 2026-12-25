@@ -2,7 +2,9 @@ package flock
 
 import (
 	"errors"
+	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -27,4 +29,23 @@ func TestTryLockExclusive(t *testing.T) {
 		t.Fatalf("re-lock after unlock failed: %v", err)
 	}
 	_ = l2.Unlock()
+}
+
+func TestTryLockRefusesSymlink(t *testing.T) {
+	dir := t.TempDir()
+	realFile := filepath.Join(dir, "real.lock")
+	if err := os.WriteFile(realFile, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	linkPath := filepath.Join(dir, "sym.lock")
+	if err := os.Symlink(realFile, linkPath); err != nil {
+		t.Fatal(err)
+	}
+	l, err := TryLock(linkPath, 0o600)
+	if l != nil {
+		_ = l.Unlock()
+	}
+	if !errors.Is(err, syscall.ELOOP) {
+		t.Fatalf("TryLock on symlink err = %v, want ELOOP", err)
+	}
 }

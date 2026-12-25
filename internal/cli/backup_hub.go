@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/atomicfs"
@@ -168,11 +170,20 @@ func (e *env) backupRecoveryKeyCmd() *cobra.Command {
 				raw json.RawMessage
 				res api.BackupRecoveryKeyInitResult
 			}
+			ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+			defer stop()
 			out, err := (atomicfs.Ceremony[*atomicfs.FileSlot, initOutcome]{
-				Stage: func(context.Context) (*atomicfs.FileSlot, error) {
+				Stage: func(c context.Context) (*atomicfs.FileSlot, error) {
+					if err := c.Err(); err != nil {
+						return nil, err
+					}
 					return atomicfs.ReserveSlot(initOut, 0o600)
 				},
-				Commit: func(_ context.Context, slot *atomicfs.FileSlot) (initOutcome, error) {
+				Commit: func(c context.Context, slot *atomicfs.FileSlot) (initOutcome, error) {
+					defer func() { _ = slot.Abort() }()
+					if err := c.Err(); err != nil {
+						return initOutcome{}, err
+					}
 					raw, err := e.fetch(api.OpBackupRecoveryKeyInit, api.BackupRecoveryKeyInitParams{Format: initFormat}, &r)
 					if err != nil {
 						return initOutcome{}, err
@@ -181,15 +192,13 @@ func (e *env) backupRecoveryKeyCmd() *cobra.Command {
 						if err := slot.Commit([]byte(r.Carrier + "\n")); err != nil {
 							return initOutcome{}, fmt.Errorf("remote recovery key init succeeded (pending_id=%s fingerprint=%s), but writing carrier file %s failed: %w", r.PendingID, r.Fingerprint, initOut, err)
 						}
-					} else {
-						_ = slot.Abort()
 					}
 					return initOutcome{raw: raw, res: r}, nil
 				},
 				Compensate: func(_ context.Context, slot *atomicfs.FileSlot, _ error) error {
 					return slot.Abort()
 				},
-			}).Run(context.Background())
+			}).Run(ctx)
 			if err != nil {
 				return err
 			}

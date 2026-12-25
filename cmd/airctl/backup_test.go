@@ -148,3 +148,121 @@ func TestRestoreRejectsMalformedHeaderAndUnsafeEntries(t *testing.T) {
 		}
 	}
 }
+
+func TestRestoreTarArchiveBoundedSecurityAndLimits(t *testing.T) {
+	makeTar := func(entries []struct {
+		hdr  tar.Header
+		body []byte
+	}) *bytes.Buffer {
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		for _, e := range entries {
+			h := e.hdr
+			if h.Typeflag == 0 {
+				h.Typeflag = tar.TypeReg
+			}
+			if h.Typeflag == tar.TypeReg {
+				h.Size = int64(len(e.body))
+			}
+			if h.Mode == 0 {
+				h.Mode = 0o600
+			}
+			if err := tw.WriteHeader(&h); err != nil {
+				t.Fatal(err)
+			}
+			if h.Typeflag == tar.TypeReg && len(e.body) > 0 {
+				if _, err := tw.Write(e.body); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return &buf
+	}
+
+	// 1. Valid TypeDir + TypeReg succeeds.
+	t.Run("valid dir and files", func(t *testing.T) {
+		buf := makeTar([]struct {
+			hdr  tar.Header
+			body []byte
+		}{
+			{hdr: tar.Header{Name: "sub/", Typeflag: tar.TypeDir, Mode: 0o700}},
+			{hdr: tar.Header{Name: "sub/a.txt", Typeflag: tar.TypeReg}, body: []byte("hello")},
+		})
+		dest := filepath.Join(t.TempDir(), "out")
+		if err := restoreTarArchiveBounded(buf, dest, 1024, 2048, 10); err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		got, err := os.ReadFile(filepath.Join(dest, "sub", "a.txt"))
+		if err != nil || string(got) != "hello" {
+			t.Fatalf("read restored file: %q err=%v", string(got), err)
+		}
+	})
+
+	// 2. Total decompressed bytes limit enforced.
+	t.Run("total bytes limit exceeded", func(t *testing.T) {
+		buf := makeTar([]struct {
+			hdr  tar.Header
+			body []byte
+		}{
+			{hdr: tar.Header{Name: "a.bin"}, body: bytes.Repeat([]byte("a"), 60)},
+			{hdr: tar.Header{Name: "b.bin"}, body: bytes.Repeat([]byte("b"), 60)},
+		})
+		err := restoreTarArchiveBounded(buf, filepath.Join(t.TempDir(), "out"), 100, 100, 10)
+		if err == nil || !strings.Contains(err.Error(), "total decompressed bytes") {
+			t.Fatalf("expected total bytes limit error, got %v", err)
+		}
+	})
+
+	// 3. Entry count limit enforced.
+	t.Run("entry count limit exceeded", func(t *testing.T) {
+		buf := makeTar([]struct {
+			hdr  tar.Header
+			body []byte
+		}{
+			{hdr: tar.Header{Name: "1.txt"}, body: []byte("1")},
+			{hdr: tar.Header{Name: "2.txt"}, body: []byte("2")},
+			{hdr: tar.Header{Name: "3.txt"}, body: []byte("3")},
+		})
+		err := restoreTarArchiveBounded(buf, filepath.Join(t.TempDir(), "out"), 1024, 4096, 2)
+		if err == nil || !strings.Contains(err.Error(), "maximum entry count") {
+			t.Fatalf("expected entry count limit error, got %v", err)
+		}
+	})
+
+	// 4. Duplicate file entry rejected.
+	t.Run("duplicate entry rejected", func(t *testing.T) {
+		buf := makeTar([]struct {
+			hdr  tar.Header
+			body []byte
+		}{
+			{hdr: tar.Header{Name: "dup.txt"}, body: []byte("first")},
+			{hdr: tar.Header{Name: "dup.txt"}, body: []byte("second")},
+		})
+		err := restoreTarArchiveBounded(buf, filepath.Join(t.TempDir(), "out"), 1024, 4096, 10)
+		if err == nil || !strings.Contains(err.Error(), "duplicate backup entry") {
+			t.Fatalf("expected duplicate entry error, got %v", err)
+		}
+	})
+
+	// 5. Symlink, hardlink, and path traversal rejected.
+	t.Run("symlink hardlink and escape rejected", func(t *testing.T) {
+		cases := []tar.Header{
+			{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"},
+			{Name: "hlink", Typeflag: tar.TypeLink, Linkname: "a.txt"},
+			{Name: "../escape", Typeflag: tar.TypeDir},
+		}
+		for _, h := range cases {
+			buf := makeTar([]struct {
+				hdr  tar.Header
+				body []byte
+			}{{hdr: h}})
+			err := restoreTarArchiveBounded(buf, filepath.Join(t.TempDir(), "out"), 1024, 4096, 10)
+			if err == nil || !strings.Contains(err.Error(), "unsafe backup entry") {
+				t.Fatalf("header %+v: expected unsafe backup entry error, got %v", h, err)
+			}
+		}
+	})
+}

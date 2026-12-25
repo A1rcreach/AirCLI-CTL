@@ -280,6 +280,7 @@ type restoreHubOptions struct {
 	DrillOnly            bool
 	Stdin                io.Reader
 	MaxDecompressedBytes int64
+	renameFile           func(oldpath, newpath string) error
 }
 
 const defaultMaxRestoreTarBytes int64 = 16 << 30 // 16 GiB
@@ -611,37 +612,44 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 	}
 
 	// Stage -> Verify (reverse self-check) -> Commit -> Compensate ceremony.
-	type stagedRestore struct {
-		dbStage  string
-		keyStage string
+	renameFn := opts.renameFile
+	if renameFn == nil {
+		renameFn = os.Rename
 	}
-	if _, err := (atomicfs.Ceremony[stagedRestore, struct{}]{
-		Stage: func(context.Context) (stagedRestore, error) {
+	type stagedRestore struct {
+		dbStage     string
+		keyStage    string
+		prevKey     string
+		dbPublished bool
+	}
+	if _, err := (atomicfs.Ceremony[*stagedRestore, struct{}]{
+		Stage: func(context.Context) (*stagedRestore, error) {
 			targetDir := filepath.Dir(opts.TargetDB)
 			if err := os.MkdirAll(targetDir, 0o700); err != nil {
-				return stagedRestore{}, err
+				return nil, err
 			}
 			keyDir := filepath.Dir(opts.NewMasterKeyOut)
 			if err := os.MkdirAll(keyDir, 0o700); err != nil {
-				return stagedRestore{}, err
+				return nil, err
 			}
 			if err := atomicfs.CheckNoCollision(opts.TargetDB, opts.NewMasterKeyOut); err != nil {
-				return stagedRestore{}, fmt.Errorf("target database and new master key paths collide: %w", err)
+				return nil, fmt.Errorf("target database and new master key paths collide: %w", err)
 			}
 			keyStage := filepath.Join(keyDir, fmt.Sprintf(".ctl-master-%s.stage", newKey.ID()))
 			dbStage := filepath.Join(targetDir, fmt.Sprintf(".ctl-db-%s.stage", newKey.ID()))
 			if err := atomicfs.WriteFile(keyStage, newRaw, 0o600); err != nil {
-				return stagedRestore{}, fmt.Errorf("stage new master key: %w", err)
+				return nil, fmt.Errorf("stage new master key: %w", err)
 			}
 			if err := atomicfs.CopyFile(sandboxDB, dbStage, 0o600); err != nil {
 				_ = os.Remove(keyStage)
-				return stagedRestore{}, fmt.Errorf("stage restored database: %w", err)
+				return nil, fmt.Errorf("stage restored database: %w", err)
 			}
-			return stagedRestore{dbStage: dbStage, keyStage: keyStage}, nil
+			return &stagedRestore{dbStage: dbStage, keyStage: keyStage}, nil
 		},
-		Verify: func(vctx context.Context, st stagedRestore) error {
+		Verify: func(vctx context.Context, st *stagedRestore) error {
 			// Reverse self-check: prove the staged master key file on disk
-			// unseals the staged database before replacing either live target.
+			// actually AEAD-unseals the staged database's sealed columns
+			// before replacing either live target.
 			verifyRaw, err := os.ReadFile(st.keyStage)
 			if err != nil {
 				return fmt.Errorf("reverse self-check read staged master key: %w", err)
@@ -658,11 +666,31 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 			if err != nil {
 				return fmt.Errorf("reverse self-check open staged database: %w", err)
 			}
-			var gotInstallID string
+			var gotInstallID, gotMasterKeyID string
+			var sealedCount int
 			readErr := vdb.Read(vctx, func(tx port.Tx) error {
 				var rerr error
 				gotInstallID, rerr = tx.InstallationID()
-				return rerr
+				if rerr != nil {
+					return rerr
+				}
+				gotMasterKeyID, rerr = tx.MasterKeyID()
+				if rerr != nil {
+					return rerr
+				}
+				recs, rerr := tx.SealedRecords()
+				if rerr != nil {
+					return fmt.Errorf("list sealed records: %w", rerr)
+				}
+				sealedCount = len(recs)
+				for _, rec := range recs {
+					plain, oerr := verifyKey.Open(rec.Binding, rec.Sealed)
+					if oerr != nil {
+						return fmt.Errorf("unseal %s.%s[%s]: %w", rec.Binding.Table, rec.Column, rec.Binding.Row, oerr)
+					}
+					clear(plain)
+				}
+				return nil
 			})
 			closeErr := vdb.Close()
 			_ = os.Remove(st.dbStage + "-wal")
@@ -676,33 +704,77 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 			if gotInstallID != dbInfo.InstallationID {
 				return fmt.Errorf("reverse self-check installation_id mismatch: got %q, want %q", gotInstallID, dbInfo.InstallationID)
 			}
+			if gotMasterKeyID != verifyKey.ID() {
+				return fmt.Errorf("reverse self-check stored master_key_id mismatch: got %q, want %q", gotMasterKeyID, verifyKey.ID())
+			}
+			if sealedCount == 0 {
+				probeBinding := port.Binding{Table: "backup_targets", Row: "_verify-probe", Purpose: "backup-target-secret"}
+				ct, serr := verifyKey.Seal(probeBinding, []byte("ok"))
+				if serr != nil {
+					return fmt.Errorf("reverse self-check key seal probe: %w", serr)
+				}
+				pt, oerr := verifyKey.Open(probeBinding, ct)
+				if oerr != nil {
+					return fmt.Errorf("reverse self-check key open probe: %w", oerr)
+				}
+				ok := string(pt) == "ok"
+				clear(pt)
+				if !ok {
+					return errors.New("reverse self-check key round-trip probe mismatch")
+				}
+			}
 			return nil
 		},
-		Commit: func(_ context.Context, st stagedRestore) (struct{}, error) {
+		Commit: func(_ context.Context, st *stagedRestore) (struct{}, error) {
+			// 1. If a live master key already exists, preserve an immutable sibling backup first.
+			if _, err := os.Stat(opts.NewMasterKeyOut); err == nil {
+				prevKey := filepath.Join(filepath.Dir(opts.NewMasterKeyOut), fmt.Sprintf(".ctl-master.prev-%s", idGen.New()))
+				if err := atomicfs.CopyFile(opts.NewMasterKeyOut, prevKey, 0o600); err != nil {
+					return struct{}{}, fmt.Errorf("backup existing master key: %w", err)
+				}
+				if err := atomicfs.SyncDir(filepath.Dir(opts.NewMasterKeyOut)); err != nil {
+					return struct{}{}, fmt.Errorf("sync master key directory after backup: %w", err)
+				}
+				st.prevKey = prevKey
+			} else if !errors.Is(err, os.ErrNotExist) {
+				return struct{}{}, fmt.Errorf("stat existing master key: %w", err)
+			}
+			// 2. keyStage is already fsynced on disk (staged in Stage and verified in Verify).
+			// 3. Remove stale WAL/SHM and publish TargetDB BEFORE touching live NewMasterKeyOut.
 			for _, suffix := range []string{"-wal", "-shm"} {
 				if err := os.Remove(opts.TargetDB + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
 					return struct{}{}, fmt.Errorf("remove stale sidecar %s: %w", opts.TargetDB+suffix, err)
 				}
 			}
-			if err := os.Rename(st.keyStage, opts.NewMasterKeyOut); err != nil {
-				return struct{}{}, fmt.Errorf("publish new master key: %w", err)
+			if err := renameFn(st.dbStage, opts.TargetDB); err != nil {
+				return struct{}{}, fmt.Errorf("publish restored database: %w", err)
+			}
+			st.dbPublished = true
+			if err := atomicfs.SyncDir(filepath.Dir(opts.TargetDB)); err != nil {
+				return struct{}{}, fmt.Errorf("sync database directory (restored database is live at %s; recoverable new master key preserved at %s): %w", opts.TargetDB, st.keyStage, err)
+			}
+			// 4. Only after TargetDB is live, replace NewMasterKeyOut.
+			if err := renameFn(st.keyStage, opts.NewMasterKeyOut); err != nil {
+				return struct{}{}, fmt.Errorf("publish new master key (restored database is live at %s; recoverable new master key preserved at %s): %w", opts.TargetDB, st.keyStage, err)
 			}
 			if err := atomicfs.SyncDir(filepath.Dir(opts.NewMasterKeyOut)); err != nil {
 				return struct{}{}, fmt.Errorf("sync master key directory: %w", err)
 			}
-			if err := os.Rename(st.dbStage, opts.TargetDB); err != nil {
-				return struct{}{}, fmt.Errorf("publish restored database: %w", err)
-			}
-			if err := atomicfs.SyncDir(filepath.Dir(opts.TargetDB)); err != nil {
-				return struct{}{}, fmt.Errorf("sync database directory: %w", err)
-			}
 			return struct{}{}, nil
 		},
-		Compensate: func(_ context.Context, st stagedRestore, _ error) error {
-			_ = os.Remove(st.keyStage)
-			_ = os.Remove(st.dbStage)
+		Compensate: func(_ context.Context, st *stagedRestore, _ error) error {
 			_ = os.Remove(st.dbStage + "-wal")
 			_ = os.Remove(st.dbStage + "-shm")
+			if st.dbPublished {
+				// TargetDB already holds the restored DB sealed with newKey:
+				// NEVER delete keyStage or prevKey so recovery is always possible.
+				return nil
+			}
+			_ = os.Remove(st.keyStage)
+			_ = os.Remove(st.dbStage)
+			if st.prevKey != "" {
+				_ = os.Remove(st.prevKey)
+			}
 			return nil
 		},
 	}).Run(ctx); err != nil {

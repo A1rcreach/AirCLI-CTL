@@ -37,6 +37,7 @@ type CertMaterial struct {
 
 // Placed is the outcome of a placement.
 type Placed struct {
+	Dir         string // <target>.gen-<fp[:12]>
 	Chain       string // <target>.gen-<fp[:12]>/tls.crt
 	Key         string // <target>.gen-<fp[:12]>/tls.key
 	Fingerprint string // sha256 (hex) of the leaf certificate's DER
@@ -69,7 +70,30 @@ const (
 )
 
 // targetName is the last element of a target: no dot first, no slash.
-var targetName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+var (
+	targetName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}$`)
+	genDirName = regexp.MustCompile(`^[a-z0-9][a-z0-9_-]{0,63}\.gen-[0-9a-f]{12}$`)
+)
+
+// GenDir returns the immutable generation directory path for target and leaf fingerprint.
+func GenDir(target, fingerprint string) string {
+	if len(fingerprint) > 12 {
+		fingerprint = fingerprint[:12]
+	}
+	return target + genMarker + fingerprint
+}
+
+// checkGenDir checks that genDir is <Root>/<name>.gen-<12hex>: absolute,
+// normalized, no "..", directly under the root.
+func (p *Placer) checkGenDir(genDir string) error {
+	if !strings.HasPrefix(genDir, "/") || path.Clean(genDir) != genDir || strings.Contains(genDir, "..") {
+		return fault.User(fault.Invalid, "err.detail.cert.placement_target_normalized_absolute_path", map[string]string{"target": fmt.Sprint(genDir)}, "placement generation dir %q: not a normalized absolute path", genDir)
+	}
+	if path.Dir(genDir) != p.Root || !genDirName.MatchString(path.Base(genDir)) {
+		return fault.User(fault.Invalid, "err.detail.cert.placement_target_name_lowercase_letters_digits", map[string]string{"target": fmt.Sprint(genDir), "value": fmt.Sprint(p.Root)}, "placement generation dir %q: must be %s/<name>.gen-<12hex>", genDir, p.Root)
+	}
+	return nil
+}
 
 // checkTarget checks that target is <Root>/<name>: absolute, normalized, no
 // "..", directly under the root. Symlinks are refused when the files are
@@ -125,8 +149,9 @@ func (p *Placer) Place(ctx context.Context, target string, m CertMaterial) (Plac
 	}
 
 	fp := sha256hex.Sum(leafCert.Raw)
-	genDir := target + genMarker + fp[:12]
+	genDir := GenDir(target, fp)
 	out := Placed{
+		Dir:         genDir,
 		Chain:       path.Join(genDir, fileChain),
 		Key:         path.Join(genDir, fileKey),
 		Fingerprint: fp,
@@ -175,11 +200,12 @@ func (p *Placer) Place(ctx context.Context, target string, m CertMaterial) (Plac
 }
 
 // Prune removes every placed generation directory (and every leftover .tmp)
-// under the root whose target is not in keep; it returns what it removed.
+// under the root not in keep (exact active generation directory paths, e.g.
+// Placed.Dir); it returns what it removed.
 func (p *Placer) Prune(ctx context.Context, keep []string) ([]string, error) {
 	kept := map[string]bool{}
 	for _, k := range keep {
-		if err := p.checkTarget(k); err != nil {
+		if err := p.checkGenDir(k); err != nil {
 			return nil, err
 		}
 		kept[k] = true
@@ -201,11 +227,10 @@ func (p *Placer) Prune(ctx context.Context, keep []string) ([]string, error) {
 			removed = append(removed, f)
 			continue
 		}
-		base, _, ok := strings.Cut(n, genMarker)
-		if !ok {
+		if !strings.Contains(n, genMarker) {
 			continue
 		}
-		if kept[path.Join(p.Root, base)] {
+		if kept[f] {
 			continue
 		}
 		if err := p.Files.RemoveTree(f); err != nil {

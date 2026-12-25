@@ -138,31 +138,81 @@ func TestPlaceWithoutTheRootsParentFails(t *testing.T) {
 	}
 }
 
-func TestPruneKeepsOnlyTheNamedTargets(t *testing.T) {
+func TestPruneKeepsOnlyTheNamedGenerationDirs(t *testing.T) {
 	p, fs, m := setup(t)
-	var fp string
-	for _, n := range []string{"site-1", "site-2"} {
-		got, err := p.Place(context.Background(), root+"/"+n, m)
-		if err != nil {
-			t.Fatal(err)
-		}
-		fp = got.Fingerprint
-	}
-	_ = fs.WriteFile(root+"/site-1.gen-"+fp[:12]+".tmp", []byte("x"), 0o600, 0, 0)
-	_ = fs.WriteFile(root+"/notes.txt", []byte("x"), 0o600, 0, 0)
-	removed, err := p.Prune(context.Background(), []string{root + "/site-1"})
+	got1, err := p.Place(context.Background(), root+"/site-1", m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	wantRemoved := []string{root + "/site-1.gen-" + fp[:12] + ".tmp", root + "/site-2.gen-" + fp[:12]}
+	got2, err := p.Place(context.Background(), root+"/site-2", m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = fs.WriteFile(got1.Dir+".tmp", []byte("x"), 0o600, 0, 0)
+	_ = fs.WriteFile(root+"/notes.txt", []byte("x"), 0o600, 0, 0)
+	removed, err := p.Prune(context.Background(), []string{got1.Dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantRemoved := []string{got1.Dir + ".tmp", got2.Dir}
 	if !slices.Equal(removed, wantRemoved) {
 		t.Fatalf("removed %v, want %v", removed, wantRemoved)
 	}
 	if _, err := p.Prune(context.Background(), []string{"/etc/x"}); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("keep outside the root: %v", err)
 	}
+	if _, err := p.Prune(context.Background(), []string{root + "/site-1"}); fault.KindOf(err) != fault.Invalid {
+		t.Fatalf("bare target without generation suffix must be rejected: %v", err)
+	}
 	p.Root = "/run/stopped/certs"
 	if removed, err := p.Prune(context.Background(), nil); err != nil || len(removed) != 0 {
 		t.Fatalf("prune without a root: %v %v", removed, err)
+	}
+}
+
+func TestPruneRemovesSupersededGenerationForSameTarget(t *testing.T) {
+	fs := hostfake.NewFiles("/run/gw")
+	creds := &hostfake.Creds{}
+	mA, cipherA := material(t, creds)
+	mB, cipherB := material(t, creds)
+	p := &Placer{
+		Root:      root,
+		User:      "gw",
+		Directory: directory{},
+		Files:     fs,
+		Creds:     creds,
+		Keys:      keys{mA.Key: cipherA, mB.Key: cipherB},
+	}
+
+	genA, err := p.Place(context.Background(), root+"/site-1", mA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	genB, err := p.Place(context.Background(), root+"/site-1", mB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if genA.Dir == genB.Dir {
+		t.Fatalf("expected distinct generation dirs for distinct certs: %s", genA.Dir)
+	}
+
+	removed, err := p.Prune(context.Background(), []string{genB.Dir})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(removed, []string{genA.Dir}) {
+		t.Fatalf("removed %v, want [%s]", removed, genA.Dir)
+	}
+	if ok, _ := fs.Exists(genA.Dir); ok {
+		t.Fatalf("superseded generation dir %s still exists", genA.Dir)
+	}
+	if ok, _ := fs.Exists(genA.Key); ok {
+		t.Fatalf("superseded plaintext private key %s still exists", genA.Key)
+	}
+	if ok, _ := fs.Exists(genB.Key); !ok {
+		t.Fatalf("active generation key %s missing after prune", genB.Key)
+	}
+	if ok, _ := fs.Exists(genB.Chain); !ok {
+		t.Fatalf("active generation chain %s missing after prune", genB.Chain)
 	}
 }

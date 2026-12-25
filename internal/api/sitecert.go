@@ -113,7 +113,7 @@ type CertPlaceResult struct {
 	Fingerprint string `json:"fingerprint"`
 }
 
-// CertPruneParams lists the targets to keep.
+// CertPruneParams lists the active generation directories (<target>.gen-<fp[:12]>) to keep.
 type CertPruneParams struct {
 	Keep []string `json:"keep"`
 }

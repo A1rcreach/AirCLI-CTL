@@ -177,6 +177,9 @@ func TestHubLocalNonControlPolicyRunsLocallyViaStartPolicyRunAsync(t *testing.T)
 	if gotRun.State != dbackup.RunSucceeded {
 		t.Fatalf("run state = %s, want succeeded", gotRun.State)
 	}
+	for time.Now().Before(deadline) && repo.HasLease(t, pol.ID) {
+		time.Sleep(10 * time.Millisecond)
+	}
 	if repo.HasLease(t, pol.ID) {
 		t.Fatal("policy lease must be released after hub-local run succeeds")
 	}

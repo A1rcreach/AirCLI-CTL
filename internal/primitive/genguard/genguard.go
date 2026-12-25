@@ -65,3 +65,16 @@ func (g *Guard) Generation() uint64 {
 	defer g.mu.Unlock()
 	return g.gen
 }
+
+// Cancel invalidates any pending generation (advancing the generation counter
+// so any in-flight asynchronous callback holding an earlier generation will
+// observe a mismatch) and runs fn under the guard.
+func (g *Guard) Cancel(fn func(gen uint64)) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.gen++
+	g.pending = false
+	if fn != nil {
+		fn(g.gen)
+	}
+}

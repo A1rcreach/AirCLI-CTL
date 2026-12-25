@@ -4,12 +4,14 @@ import (
 	"context"
 	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -107,12 +109,16 @@ func dialSock(t *testing.T, sock string) net.Conn {
 
 func roundTrip(t *testing.T, c net.Conn, req any) (api.Response, error) {
 	t.Helper()
-	if err := api.WriteFrame(c, req); err != nil {
-		return api.Response{}, err
+	writeErr := api.WriteFrame(c, req)
+	if writeErr != nil && !errors.Is(writeErr, syscall.EPIPE) && !errors.Is(writeErr, syscall.ECONNRESET) {
+		return api.Response{}, writeErr
 	}
 	_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
 	raw, err := api.ReadFrame(c)
 	if err != nil {
+		if writeErr != nil {
+			return api.Response{}, writeErr
+		}
 		return api.Response{}, err
 	}
 	var r api.Response

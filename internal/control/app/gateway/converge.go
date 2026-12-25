@@ -295,8 +295,8 @@ func certNames(sites []dgw.Site) []string {
 func targets(ps []port.GatewayPlaced) []string {
 	out := []string{}
 	for _, p := range ps {
-		if p.Current.Target != "" {
-			out = append(out, p.Current.Target)
+		if p.Current.Target != "" && len(p.Current.LeafFingerprint) >= 12 {
+			out = append(out, p.Current.Target+".gen-"+p.Current.LeafFingerprint[:12])
 		}
 	}
 	return out

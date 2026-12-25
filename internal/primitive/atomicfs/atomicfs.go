@@ -11,6 +11,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+
+	"golang.org/x/sys/unix"
 )
 
 // SyncDir flushes directory metadata to durable storage.
@@ -339,9 +341,11 @@ func (d *StageDir) Publish(target string) error {
 	return SyncDir(filepath.Dir(target))
 }
 
-// SwapDir fsyncs the staging tree and replaces an existing directory target by
-// moving target to a sibling backup, moving the stage dir into target, syncing
-// the parent, and removing the backup. If publishing fails, target is restored.
+// SwapDir fsyncs the staging tree and atomically replaces target. When target
+// does not exist (checked via os.Lstat so dangling symlinks are detected), a
+// single os.Rename publishes it; when target already exists, Linux
+// renameat2(RENAME_EXCHANGE) swaps stage and target with zero gap window, then
+// syncs the parent directory and removes the swapped-out old entry.
 func (d *StageDir) SwapDir(target string) error {
 	if d.done {
 		return errors.New("atomicfs: stage dir already finalized")
@@ -351,31 +355,27 @@ func (d *StageDir) SwapDir(target string) error {
 		return err
 	}
 	parent := filepath.Dir(target)
-	backup := filepath.Join(parent, "."+filepath.Base(target)+".old-"+filepath.Base(d.path))
-	hasOld := false
-	if _, err := os.Stat(target); err == nil {
-		if err := os.Rename(target, backup); err != nil {
+	_, lerr := os.Lstat(target)
+	if errors.Is(lerr, os.ErrNotExist) {
+		if err := os.Rename(d.path, target); err != nil {
 			_ = d.Abort()
 			return err
 		}
-		hasOld = true
-	} else if !errors.Is(err, os.ErrNotExist) {
-		_ = d.Abort()
-		return err
+		d.done = true
+		return SyncDir(parent)
 	}
-	if err := os.Rename(d.path, target); err != nil {
-		if hasOld {
-			_ = os.Rename(backup, target)
-		}
+	if lerr != nil {
 		_ = d.Abort()
-		return err
+		return lerr
+	}
+	if err := unix.Renameat2(unix.AT_FDCWD, d.path, unix.AT_FDCWD, target, unix.RENAME_EXCHANGE); err != nil {
+		_ = d.Abort()
+		return fmt.Errorf("atomicfs: swap dir %s -> %s: %w", d.path, target, err)
 	}
 	d.done = true
 	syncErr := SyncDir(parent)
-	if hasOld {
-		_ = os.RemoveAll(backup)
-		_ = SyncDir(parent)
-	}
+	_ = os.RemoveAll(d.path)
+	_ = SyncDir(parent)
 	return syncErr
 }
 

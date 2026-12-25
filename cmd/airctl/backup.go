@@ -223,7 +223,17 @@ func restoreEncryptedBackup(inPath string, pass []byte, destDir string) error {
 	return restoreTarArchive(gz, destDir, 256<<20)
 }
 
+const (
+	defaultMaxBackupEntryBytes int64 = 256 << 20 // 256 MiB
+	defaultMaxBackupTotalBytes int64 = 4 << 30   // 4 GiB
+	defaultMaxBackupEntries          = 100_000
+)
+
 func restoreTarArchive(r io.Reader, destDir string, maxEntryBytes int64) error {
+	return restoreTarArchiveBounded(r, destDir, maxEntryBytes, defaultMaxBackupTotalBytes, defaultMaxBackupEntries)
+}
+
+func restoreTarArchiveBounded(r io.Reader, destDir string, maxEntryBytes, maxTotalBytes int64, maxEntries int) error {
 	if err := os.MkdirAll(destDir, 0o700); err != nil {
 		return err
 	}
@@ -234,6 +244,9 @@ func restoreTarArchive(r io.Reader, destDir string, maxEntryBytes int64) error {
 	defer root.Close()
 
 	tr := tar.NewReader(r)
+	seenFiles := make(map[string]struct{})
+	var entries int
+	var totalBytes int64
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -242,35 +255,66 @@ func restoreTarArchive(r io.Reader, destDir string, maxEntryBytes int64) error {
 		if err != nil {
 			return err
 		}
-		if hdr.Typeflag != tar.TypeReg {
-			return fmt.Errorf("unsafe backup entry %q: unsupported tar type %q", hdr.Name, hdr.Typeflag)
+		entries++
+		if entries > maxEntries {
+			return fmt.Errorf("backup archive exceeds maximum entry count (%d)", maxEntries)
 		}
-		if strings.Contains(hdr.Name, "\\") || strings.HasPrefix(hdr.Name, "/") {
+		if hdr.Name == "" || strings.ContainsRune(hdr.Name, '\x00') || strings.Contains(hdr.Name, "\\") || strings.HasPrefix(hdr.Name, "/") {
 			return fmt.Errorf("unsafe backup entry %q", hdr.Name)
 		}
 		rel := filepath.Clean(filepath.FromSlash(hdr.Name))
-		if rel == "." || rel == ".." || filepath.IsAbs(rel) || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		if rel == ".." || filepath.IsAbs(rel) || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
 			return fmt.Errorf("unsafe backup entry %q", hdr.Name)
 		}
-		data, err := bounded.ReadAll(tr, maxEntryBytes)
-		if err != nil {
-			return fmt.Errorf("read backup entry %q: %w", hdr.Name, err)
-		}
-		if dir := filepath.Dir(rel); dir != "." {
-			if err := root.MkdirAll(dir, 0o700); err != nil {
-				return fmt.Errorf("mkdir %q: %w", dir, err)
+		switch hdr.Typeflag {
+		case tar.TypeDir:
+			if rel == "." {
+				continue
 			}
-		}
-		f, err := root.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
-		if err != nil {
-			return fmt.Errorf("open %q: %w", rel, err)
-		}
-		if _, werr := f.Write(data); werr != nil {
-			_ = f.Close()
-			return fmt.Errorf("write %q: %w", rel, werr)
-		}
-		if cerr := f.Close(); cerr != nil {
-			return fmt.Errorf("close %q: %w", rel, cerr)
+			if err := root.MkdirAll(rel, 0o700); err != nil {
+				return fmt.Errorf("mkdir %q: %w", rel, err)
+			}
+			continue
+		case tar.TypeReg:
+			if rel == "." {
+				return fmt.Errorf("unsafe backup entry %q", hdr.Name)
+			}
+			if _, dup := seenFiles[rel]; dup {
+				return fmt.Errorf("duplicate backup entry %q", rel)
+			}
+			seenFiles[rel] = struct{}{}
+			if dir := filepath.Dir(rel); dir != "." {
+				if err := root.MkdirAll(dir, 0o700); err != nil {
+					return fmt.Errorf("mkdir %q: %w", dir, err)
+				}
+			}
+			remaining := maxTotalBytes - totalBytes
+			if remaining < 0 {
+				remaining = 0
+			}
+			limit := maxEntryBytes
+			if remaining < limit {
+				limit = remaining
+			}
+			f, err := root.OpenFile(rel, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+			if err != nil {
+				return fmt.Errorf("open %q: %w", rel, err)
+			}
+			n, cerr := bounded.Copy(f, tr, limit)
+			closeErr := f.Close()
+			if cerr != nil {
+				_ = root.Remove(rel)
+				if errors.Is(cerr, bounded.ErrLimitExceeded) && remaining < maxEntryBytes {
+					return fmt.Errorf("backup archive exceeds maximum total decompressed bytes (%d): %w", maxTotalBytes, cerr)
+				}
+				return fmt.Errorf("read backup entry %q: %w", hdr.Name, cerr)
+			}
+			if closeErr != nil {
+				return fmt.Errorf("close %q: %w", rel, closeErr)
+			}
+			totalBytes += n
+		default:
+			return fmt.Errorf("unsafe backup entry %q: unsupported tar type %q", hdr.Name, hdr.Typeflag)
 		}
 	}
 	return nil

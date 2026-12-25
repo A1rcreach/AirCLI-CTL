@@ -10,6 +10,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -41,16 +42,33 @@ func writeAllAtomic(root string, js, ts, opmeta []byte) error {
 		{filepath.Join(root, Dir, "contract.ts"), ts},
 		{filepath.Join(root, "internal/api/opmeta_gen.go"), opmeta},
 	}
+	type backup struct {
+		existed bool
+		data    []byte
+		mode    os.FileMode
+	}
+	backups := make([]backup, len(targets))
 	slots := make([]*atomicfs.FileSlot, 0, len(targets))
 	abortAll := func() {
 		for _, s := range slots {
 			_ = s.Abort()
 		}
 	}
-	for _, t := range targets {
+	for i, t := range targets {
 		if len(t.data) == 0 {
 			abortAll()
 			return fmt.Errorf("empty generated artifact for %s", t.path)
+		}
+		if info, err := os.Stat(t.path); err == nil {
+			orig, rerr := os.ReadFile(t.path)
+			if rerr != nil {
+				abortAll()
+				return fmt.Errorf("backup %s: %w", t.path, rerr)
+			}
+			backups[i] = backup{existed: true, data: orig, mode: info.Mode().Perm()}
+		} else if !errors.Is(err, os.ErrNotExist) {
+			abortAll()
+			return fmt.Errorf("stat %s: %w", t.path, err)
 		}
 		s, err := atomicfs.ReserveSlot(t.path, 0o644)
 		if err != nil {
@@ -59,11 +77,29 @@ func writeAllAtomic(root string, js, ts, opmeta []byte) error {
 		}
 		slots = append(slots, s)
 	}
+	committed := make([]int, 0, len(slots))
 	for i, s := range slots {
 		if err := s.Commit(targets[i].data); err != nil {
 			abortAll()
-			return err
+			var compErrs []error
+			for j := len(committed) - 1; j >= 0; j-- {
+				idx := committed[j]
+				b := backups[idx]
+				if b.existed {
+					mode := b.mode
+					if mode == 0 {
+						mode = 0o644
+					}
+					if rerr := atomicfs.WriteFile(targets[idx].path, b.data, mode); rerr != nil {
+						compErrs = append(compErrs, fmt.Errorf("restore %s: %w", targets[idx].path, rerr))
+					}
+				} else if rerr := os.Remove(targets[idx].path); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+					compErrs = append(compErrs, fmt.Errorf("remove %s: %w", targets[idx].path, rerr))
+				}
+			}
+			return errors.Join(append([]error{err}, compErrs...)...)
 		}
+		committed = append(committed, i)
 	}
 	return nil
 }

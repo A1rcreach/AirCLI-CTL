@@ -328,11 +328,28 @@ func (c *CA) Issue(link, file string, gid int, server bool, serverName string) (
 	bundle := append(append(pemBlock("CERTIFICATE", der), pemBlock("EC PRIVATE KEY", kder)...), pemBlock("CERTIFICATE", c.der)...)
 	clear(kder)
 	defer clear(bundle)
+	var prevBundle []byte
+	var prevInfo spi.FileInfo
+	hadPrev := false
+	if oldBytes, oldInfo, readErr := c.Files.ReadFile(file, 1<<20); readErr == nil {
+		prevBundle = oldBytes
+		prevInfo = oldInfo
+		hadPrev = true
+		defer clear(prevBundle)
+	} else if !errors.Is(readErr, fs.ErrNotExist) {
+		return Issued{}, readErr
+	}
 	if err := c.Files.WriteFile(file, bundle, 0o640, 0, gid); err != nil {
 		return Issued{}, err
 	}
 	if err := c.save(nextRecs); err != nil {
-		return Issued{}, err
+		var compErr error
+		if hadPrev {
+			compErr = c.Files.WriteFile(file, prevBundle, prevInfo.Mode, int(prevInfo.UID), int(prevInfo.GID))
+		} else {
+			compErr = c.Files.Remove(file)
+		}
+		return Issued{}, errors.Join(err, compErr)
 	}
 	return rec, nil
 }

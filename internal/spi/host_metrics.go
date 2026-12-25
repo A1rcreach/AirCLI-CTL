@@ -163,6 +163,7 @@ type GPUDevice struct {
 	MemUsedBytes  *uint64  `json:"mem_used_bytes,omitempty"`
 	MemTotalBytes *uint64  `json:"mem_total_bytes,omitempty"`
 	TempC         *float64 `json:"temp_c,omitempty"`
+	PowerW        *float64 `json:"power_w,omitempty"`
 }
 
 type GPUProbe struct {
@@ -175,6 +176,7 @@ type SMARTDisk struct {
 	Model   string   `json:"model,omitempty"`
 	Healthy *bool    `json:"healthy,omitempty"`
 	TempC   *float64 `json:"temp_c,omitempty"`
+	WearPct *int     `json:"wear_pct,omitempty"`
 	State   string   `json:"state,omitempty"`
 }
 
@@ -189,6 +191,35 @@ type PowerProbe struct {
 	CapacityPct *int  `json:"capacity_pct,omitempty"`
 }
 
+type RAIDArray struct {
+	Name       string `json:"name"`
+	Level      string `json:"level,omitempty"`
+	State      string `json:"state"`
+	Degraded   bool   `json:"degraded"`
+	Failed     int    `json:"failed,omitempty"`
+	SyncAction string `json:"sync_action,omitempty"`
+}
+
+type RAIDProbe struct {
+	ProbeState
+	Arrays []RAIDArray `json:"arrays,omitempty"`
+}
+
+type ZFSPool struct {
+	Name       string  `json:"name"`
+	Health     string  `json:"health"`
+	Degraded   bool    `json:"degraded"`
+	SizeBytes  *uint64 `json:"size_bytes,omitempty"`
+	AllocBytes *uint64 `json:"alloc_bytes,omitempty"`
+	FreeBytes  *uint64 `json:"free_bytes,omitempty"`
+	FragPct    *int    `json:"frag_pct,omitempty"`
+}
+
+type ZFSProbe struct {
+	ProbeState
+	Pools []ZFSPool `json:"pools,omitempty"`
+}
+
 // HostTelemetryProbes holds low-frequency capability-driven host observations.
 type HostTelemetryProbes struct {
 	Systemd *SystemdProbe `json:"systemd,omitempty"`
@@ -198,6 +229,8 @@ type HostTelemetryProbes struct {
 	GPU     *GPUProbe     `json:"gpu,omitempty"`
 	SMART   *SMARTProbe   `json:"smart,omitempty"`
 	Power   *PowerProbe   `json:"power,omitempty"`
+	RAID    *RAIDProbe    `json:"raid,omitempty"`
+	ZFS     *ZFSProbe     `json:"zfs,omitempty"`
 }
 
 // HostProcessTopEntry is one process row from on-demand Top N sampling.

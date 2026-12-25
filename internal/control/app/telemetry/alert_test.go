@@ -221,3 +221,77 @@ func TestSentinelFireResolveRefireStableFingerprintAndCritical(t *testing.T) {
 		t.Fatalf("refire = %+v", ev3)
 	}
 }
+
+func TestSentinelRAIDAndZFSDegradedAlertsAndWireRoundTrip(t *testing.T) {
+	m := newNodeAlertMachine()
+	pol := DefaultAlertPolicy()
+	pol.ForSec = 0
+	pol.RecoverForSec = 0
+	pol.CooldownSec = 0
+
+	powerW := 245.5
+	wearPct := 12
+	capRaw, err := json.Marshal(api.NodeTelemetryCapabilities{
+		GPU: &api.NodeTelemetryGPUCap{
+			NodeTelemetryCapabilityState: api.NodeTelemetryCapabilityState{Status: "ready", ObservedAt: 100},
+			Devices:                      []api.NodeTelemetryGPUDevice{{Name: "RTX 4090", PowerW: &powerW}},
+		},
+		SMART: &api.NodeTelemetrySMARTCap{
+			NodeTelemetryCapabilityState: api.NodeTelemetryCapabilityState{Status: "ready", ObservedAt: 100},
+			Disks:                        []api.NodeTelemetrySMARTDisk{{Device: "nvme0", WearPct: &wearPct}},
+		},
+		RAID: &api.NodeTelemetryRAIDCap{
+			NodeTelemetryCapabilityState: api.NodeTelemetryCapabilityState{Status: "degraded", ObservedAt: 100},
+			Arrays:                       []api.NodeTelemetryRAIDArray{{Name: "md0", Level: "raid1", State: "active", Degraded: true, Failed: 1}},
+		},
+		ZFS: &api.NodeTelemetryZFSCap{
+			NodeTelemetryCapabilityState: api.NodeTelemetryCapabilityState{Status: "degraded", ObservedAt: 100},
+			Pools:                        []api.NodeTelemetryZFSPool{{Name: "tank", Health: "DEGRADED", Degraded: true}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	h := NewHub(10)
+	h.Clock = hostfake.NewClock(time.Unix(100, 0))
+	h.IngestEnvelope(api.HostMetricsEnvelope{NodeID: "n1", Kind: "cap", TS: 100, Data: capRaw})
+	snap, ok := h.Latest("n1")
+	if !ok || snap.Capabilities == nil {
+		t.Fatalf("expected snapshot with capabilities, got ok=%v %+v", ok, snap)
+	}
+	caps := snap.Capabilities
+	if caps.GPU == nil || len(caps.GPU.Devices) != 1 || caps.GPU.Devices[0].PowerW == nil || *caps.GPU.Devices[0].PowerW != 245.5 {
+		t.Fatalf("gpu power lost in hub ingest: %+v", caps.GPU)
+	}
+	if caps.SMART == nil || len(caps.SMART.Disks) != 1 || caps.SMART.Disks[0].WearPct == nil || *caps.SMART.Disks[0].WearPct != 12 {
+		t.Fatalf("nvme wear lost in hub ingest: %+v", caps.SMART)
+	}
+
+	evs := m.evaluate("n1", 100, 100, snap, pol)
+	if len(evs) != 2 {
+		t.Fatalf("expected 2 critical alerts (raid + zfs), got %+v", evs)
+	}
+	fps := map[string]bool{}
+	for _, ev := range evs {
+		if ev.State != "firing" || ev.Severity != "critical" {
+			t.Fatalf("unexpected alert: %+v", ev)
+		}
+		fps[ev.Fingerprint] = true
+	}
+	if !fps["sentinel:n1:raid:md0"] || !fps["sentinel:n1:zfs:tank"] {
+		t.Fatalf("missing expected fingerprints: %+v", fps)
+	}
+
+	// Recover both RAID and ZFS
+	okSnap := api.NodeTelemetrySnapshot{
+		Capabilities: &api.NodeTelemetryCapabilities{
+			RAID: &api.NodeTelemetryRAIDCap{Arrays: []api.NodeTelemetryRAIDArray{{Name: "md0", State: "clean", Degraded: false}}},
+			ZFS:  &api.NodeTelemetryZFSCap{Pools: []api.NodeTelemetryZFSPool{{Name: "tank", Health: "ONLINE", Degraded: false}}},
+		},
+	}
+	resEvs := m.evaluate("n1", 110, 110, okSnap, pol)
+	if len(resEvs) != 2 || resEvs[0].State != "resolved" || resEvs[1].State != "resolved" {
+		t.Fatalf("expected 2 resolved alerts, got %+v", resEvs)
+	}
+}

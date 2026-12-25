@@ -19012,6 +19012,22 @@
      "ref": "NodeTelemetryPowerCap"
     },
     "optional": true
+   },
+   {
+    "name": "raid",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeTelemetryRAIDCap"
+    },
+    "optional": true
+   },
+   {
+    "name": "zfs",
+    "type": {
+     "kind": "ref",
+     "ref": "NodeTelemetryZFSCap"
+    },
+    "optional": true
    }
   ],
   "NodeTelemetryDockerCap": [
@@ -19123,6 +19139,13 @@
    },
    {
     "name": "temp_c",
+    "type": {
+     "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "power_w",
     "type": {
      "kind": "number"
     },
@@ -19335,6 +19358,84 @@
     "optional": true
    }
   ],
+  "NodeTelemetryRAIDArray": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "level",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "state",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "degraded",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "failed",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "sync_action",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryRAIDCap": [
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "observed_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "arrays",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTelemetryRAIDArray"
+     }
+    },
+    "optional": true
+   }
+  ],
   "NodeTelemetrySMARTCap": [
    {
     "name": "status",
@@ -19395,6 +19496,13 @@
     "name": "temp_c",
     "type": {
      "kind": "number"
+    },
+    "optional": true
+   },
+   {
+    "name": "wear_pct",
+    "type": {
+     "kind": "integer"
     },
     "optional": true
    },
@@ -20027,6 +20135,91 @@
     "name": "month",
     "type": {
      "kind": "string"
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryZFSCap": [
+   {
+    "name": "status",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "observed_at",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": false
+   },
+   {
+    "name": "note",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
+   },
+   {
+    "name": "pools",
+    "type": {
+     "kind": "array",
+     "elem": {
+      "kind": "ref",
+      "ref": "NodeTelemetryZFSPool"
+     }
+    },
+    "optional": true
+   }
+  ],
+  "NodeTelemetryZFSPool": [
+   {
+    "name": "name",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "health",
+    "type": {
+     "kind": "string"
+    },
+    "optional": false
+   },
+   {
+    "name": "degraded",
+    "type": {
+     "kind": "boolean"
+    },
+    "optional": false
+   },
+   {
+    "name": "size_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "alloc_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "free_bytes",
+    "type": {
+     "kind": "integer"
+    },
+    "optional": true
+   },
+   {
+    "name": "frag_pct",
+    "type": {
+     "kind": "integer"
     },
     "optional": true
    }

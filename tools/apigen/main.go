@@ -82,8 +82,12 @@ func writeAllAtomic(root string, js, ts, opmeta []byte) error {
 		if err := s.Commit(targets[i].data); err != nil {
 			abortAll()
 			var compErrs []error
-			for j := len(committed) - 1; j >= 0; j-- {
-				idx := committed[j]
+			// The failing slot may itself have been renamed into place before
+			// its directory sync failed, so roll it back too (restoring the
+			// previous bytes is idempotent, removing a never-published target is a no-op).
+			rollback := append(committed[:len(committed):len(committed)], i)
+			for j := len(rollback) - 1; j >= 0; j-- {
+				idx := rollback[j]
 				b := backups[idx]
 				if b.existed {
 					mode := b.mode

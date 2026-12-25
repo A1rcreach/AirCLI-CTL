@@ -343,6 +343,15 @@ func (c *CA) Issue(link, file string, gid int, server bool, serverName string) (
 		return Issued{}, err
 	}
 	if err := c.save(nextRecs); err != nil {
+		// WriteFile may fail after the rename (directory fsync), in which case
+		// issued.json already holds nextRecs and the new bundle must stay.
+		persisted, checkErr := c.issuedIs(nextRecs)
+		if checkErr != nil {
+			return Issued{}, errors.Join(err, fmt.Errorf("verify issued record after failed save (bundle %s left unchanged): %w", file, checkErr))
+		}
+		if persisted {
+			return Issued{}, fmt.Errorf("issued record persisted but save did not complete durably (new bundle kept at %s): %w", file, err)
+		}
 		var compErr error
 		if hadPrev {
 			compErr = c.Files.WriteFile(file, prevBundle, prevInfo.Mode, int(prevInfo.UID), int(prevInfo.GID))
@@ -352,6 +361,22 @@ func (c *CA) Issue(link, file string, gid int, server bool, serverName string) (
 		return Issued{}, errors.Join(err, compErr)
 	}
 	return rec, nil
+}
+
+// issuedIs reports whether issued.json on disk holds exactly recs; the caller holds mu.
+func (c *CA) issuedIs(recs []Issued) (bool, error) {
+	want, err := json.Marshal(recs)
+	if err != nil {
+		return false, err
+	}
+	raw, _, err := c.Files.ReadFile(c.IssuedPath(), 1<<22)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return bytes.Equal(raw, want), nil
 }
 
 // SignRemote signs a remote host's request as the next certificate of

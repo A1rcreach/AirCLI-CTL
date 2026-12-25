@@ -616,12 +616,6 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 	if renameFn == nil {
 		renameFn = os.Rename
 	}
-	type stagedRestore struct {
-		dbStage     string
-		keyStage    string
-		prevKey     string
-		dbPublished bool
-	}
 	if _, err := (atomicfs.Ceremony[*stagedRestore, struct{}]{
 		Stage: func(context.Context) (*stagedRestore, error) {
 			targetDir := filepath.Dir(opts.TargetDB)
@@ -740,27 +734,54 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 				return struct{}{}, fmt.Errorf("stat existing master key: %w", err)
 			}
 			// 2. keyStage is already fsynced on disk (staged in Stage and verified in Verify).
-			// 3. Remove stale WAL/SHM and publish TargetDB BEFORE touching live NewMasterKeyOut.
+			// 3. Move existing WAL/SHM sidecars aside (never delete them before the DB is
+			// published) and publish TargetDB BEFORE touching live NewMasterKeyOut.
+			dbDir := filepath.Dir(opts.TargetDB)
 			for _, suffix := range []string{"-wal", "-shm"} {
-				if err := os.Remove(opts.TargetDB + suffix); err != nil && !errors.Is(err, os.ErrNotExist) {
-					return struct{}{}, fmt.Errorf("remove stale sidecar %s: %w", opts.TargetDB+suffix, err)
+				orig := opts.TargetDB + suffix
+				if _, err := os.Lstat(orig); errors.Is(err, os.ErrNotExist) {
+					continue
+				} else if err != nil {
+					return struct{}{}, errors.Join(fmt.Errorf("stat sidecar %s: %w", orig, err), st.restoreSidecars())
+				}
+				staged := filepath.Join(dbDir, fmt.Sprintf(".%s.prev-%s", strings.TrimPrefix(suffix, "-"), idGen.New()))
+				if err := os.Rename(orig, staged); err != nil {
+					return struct{}{}, errors.Join(fmt.Errorf("stash sidecar %s: %w", orig, err), st.restoreSidecars())
+				}
+				st.sidecars = append(st.sidecars, stashedSidecar{orig: orig, staged: staged})
+			}
+			if len(st.sidecars) > 0 {
+				if err := atomicfs.SyncDir(dbDir); err != nil {
+					return struct{}{}, errors.Join(fmt.Errorf("sync database directory after stashing sidecars: %w", err), st.restoreSidecars())
 				}
 			}
 			if err := renameFn(st.dbStage, opts.TargetDB); err != nil {
-				return struct{}{}, fmt.Errorf("publish restored database: %w", err)
+				return struct{}{}, errors.Join(fmt.Errorf("publish restored database: %w", err), st.restoreSidecars())
 			}
 			st.dbPublished = true
-			if err := atomicfs.SyncDir(filepath.Dir(opts.TargetDB)); err != nil {
-				return struct{}{}, fmt.Errorf("sync database directory (restored database is live at %s; recoverable new master key preserved at %s): %w", opts.TargetDB, st.keyStage, err)
+			// The restored DB is live: the old sidecars must never be replayed onto it.
+			sidecarErr := st.dropSidecars()
+			if err := atomicfs.SyncDir(dbDir); err != nil {
+				return struct{}{}, errors.Join(fmt.Errorf("sync database directory (restored database is live at %s; %s): %w", opts.TargetDB, st.recoveryHint(), err), sidecarErr)
 			}
 			// 4. Only after TargetDB is live, replace NewMasterKeyOut.
 			if err := renameFn(st.keyStage, opts.NewMasterKeyOut); err != nil {
-				return struct{}{}, fmt.Errorf("publish new master key (restored database is live at %s; recoverable new master key preserved at %s): %w", opts.TargetDB, st.keyStage, err)
+				return struct{}{}, errors.Join(fmt.Errorf("publish new master key (restored database is live at %s; %s): %w", opts.TargetDB, st.recoveryHint(), err), sidecarErr)
 			}
 			if err := atomicfs.SyncDir(filepath.Dir(opts.NewMasterKeyOut)); err != nil {
-				return struct{}{}, fmt.Errorf("sync master key directory: %w", err)
+				return struct{}{}, errors.Join(fmt.Errorf("sync master key directory (restored database is live at %s; %s): %w", opts.TargetDB, st.recoveryHint(), err), sidecarErr)
 			}
-			return struct{}{}, nil
+			// 5. Commit fully succeeded: drop the old master key backup.
+			if st.prevKey != "" {
+				if err := os.Remove(st.prevKey); err != nil && !errors.Is(err, os.ErrNotExist) {
+					return struct{}{}, errors.Join(fmt.Errorf("remove old master key backup %s: %w", st.prevKey, err), sidecarErr)
+				}
+				st.prevKey = ""
+				if err := atomicfs.SyncDir(filepath.Dir(opts.NewMasterKeyOut)); err != nil {
+					return struct{}{}, errors.Join(fmt.Errorf("sync master key directory after removing old master key backup: %w", err), sidecarErr)
+				}
+			}
+			return struct{}{}, sidecarErr
 		},
 		Compensate: func(_ context.Context, st *stagedRestore, _ error) error {
 			_ = os.Remove(st.dbStage + "-wal")
@@ -768,13 +789,15 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 			if st.dbPublished {
 				// TargetDB already holds the restored DB sealed with newKey:
 				// NEVER delete keyStage or prevKey so recovery is always possible.
-				return nil
+				return st.dropSidecars()
 			}
 			_ = os.Remove(st.keyStage)
 			_ = os.Remove(st.dbStage)
 			if st.prevKey != "" {
 				_ = os.Remove(st.prevKey)
 			}
+			// Sidecars were restored by Commit on the failure path; if that
+			// rollback failed they stay stashed for manual recovery.
 			return nil
 		},
 	}).Run(ctx); err != nil {
@@ -784,6 +807,76 @@ func runRestoreHub(ctx context.Context, opts restoreHubOptions) (restoreHubRepor
 	rep.NewMasterKeyID = newKey.ID()
 	rep.AuditSeq = seq
 	return rep, nil
+}
+
+// stagedRestore tracks the files of one offline restore commit.
+type stagedRestore struct {
+	dbStage     string
+	keyStage    string
+	prevKey     string
+	dbPublished bool
+	sidecars    []stashedSidecar
+}
+
+// stashedSidecar is a live TargetDB WAL/SHM sidecar moved aside before the
+// restored database is published, so a failed publish can put it back.
+type stashedSidecar struct {
+	orig   string
+	staged string
+}
+
+// restoreSidecars renames every stashed sidecar back to its original path and
+// syncs the directories involved. Stashed entries that could not be restored
+// stay recorded so they are not mistaken for garbage.
+func (st *stagedRestore) restoreSidecars() error {
+	var errs []error
+	var left []stashedSidecar
+	dirs := map[string]struct{}{}
+	for _, sc := range st.sidecars {
+		if err := os.Rename(sc.staged, sc.orig); err != nil {
+			errs = append(errs, fmt.Errorf("restore sidecar %s from %s: %w", sc.orig, sc.staged, err))
+			left = append(left, sc)
+			continue
+		}
+		dirs[filepath.Dir(sc.orig)] = struct{}{}
+	}
+	st.sidecars = left
+	for d := range dirs {
+		if err := atomicfs.SyncDir(d); err != nil {
+			errs = append(errs, fmt.Errorf("sync directory %s after restoring sidecars: %w", d, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// dropSidecars deletes stashed old sidecars after the restored DB is live.
+func (st *stagedRestore) dropSidecars() error {
+	var errs []error
+	dirs := map[string]struct{}{}
+	for _, sc := range st.sidecars {
+		if err := os.Remove(sc.staged); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("remove stashed sidecar %s: %w", sc.staged, err))
+			continue
+		}
+		dirs[filepath.Dir(sc.staged)] = struct{}{}
+	}
+	st.sidecars = nil
+	for d := range dirs {
+		if err := atomicfs.SyncDir(d); err != nil {
+			errs = append(errs, fmt.Errorf("sync directory %s after removing stashed sidecars: %w", d, err))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// recoveryHint names the files kept for manual recovery after the restored DB
+// went live but the new master key was not durably published.
+func (st *stagedRestore) recoveryHint() string {
+	hint := "recoverable new master key preserved at " + st.keyStage
+	if st.prevKey != "" {
+		hint += "; previous master key backup preserved at " + st.prevKey
+	}
+	return hint
 }
 
 func loadRecoverySeed(keyFile string, fromStdin bool, passFile string, stdin io.Reader) ([]byte, error) {

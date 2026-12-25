@@ -4,6 +4,9 @@ import (
 	"errors"
 	"syscall"
 	"testing"
+
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 )
 
 func TestFilesRenameSemantics(t *testing.T) {
@@ -23,8 +26,10 @@ func TestFilesRenameSemantics(t *testing.T) {
 	}
 
 	// 1. Cross-parent rename rejected.
-	if err := fs.Rename("/a/f1", "/b/f1"); !errors.Is(err, syscall.EXDEV) {
-		t.Fatalf("cross-parent rename err = %v, want EXDEV", err)
+	err := fs.Rename("/a/f1", "/b/f1")
+	var unsafeErr *fsx.UnsafeError
+	if !errors.Is(err, fault.SafetyCheck) || !errors.As(err, &unsafeErr) {
+		t.Fatalf("cross-parent rename err = %v, want *fsx.UnsafeError matching fault.SafetyCheck like internal/host/files", err)
 	}
 	// 2. Dir over file rejected with ENOTDIR.
 	if err := fs.Rename("/a/d1", "/a/f1"); !errors.Is(err, syscall.ENOTDIR) {

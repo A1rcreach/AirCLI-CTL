@@ -12,6 +12,7 @@ import (
 	"syscall"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/fsx"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -173,7 +174,7 @@ func (f *Files) OpenCreate(abs string, mode uint32, uid, gid int) (io.WriteClose
 // file/directory type mismatches (ENOTDIR / EISDIR).
 func (f *Files) Rename(from, to string) error {
 	if path.Dir(from) != path.Dir(to) {
-		return &os.LinkError{Op: "rename", Old: from, New: to, Err: syscall.EXDEV}
+		return &fsx.UnsafeError{Path: to, Msg: "rename across directories"}
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()

@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 24,
-      "loc": 11392
+      "loc": 11458
     },
     {
       "level": 0,
@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 26,
-      "loc": 13983
+      "loc": 13996
     },
     {
       "level": 1,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 61,
-      "loc": 31409
+      "loc": 31486
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 53770
+      "loc": 53854
     },
     {
       "level": 5,
@@ -106,7 +106,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 9336
+      "loc": 9345
     },
     {
       "level": 7,
@@ -116,7 +116,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 3092
+      "loc": 3365
     }
   ],
   "nodes": [
@@ -128,8 +128,8 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 2947,
-      "testLoc": 1781,
+      "loc": 3220,
+      "testLoc": 2365,
       "files": [
         {
           "name": "admin.go",
@@ -137,11 +137,11 @@
         },
         {
           "name": "backup.go",
-          "loc": 277
+          "loc": 385
         },
         {
           "name": "backup_offline.go",
-          "loc": 866
+          "loc": 1031
         },
         {
           "name": "bootstrap.go",
@@ -658,8 +658,8 @@
       "group": "app",
       "module": "app/linkca",
       "doc": "Package linkca is the host agent's link CA, the root of trust of the mutual TLS links (D-13): it keeps the CA (the certificate in the clear, the private key sealed with systemd-creds and opened only here, archtest rule creds-open), issues and revokes the client certificates of the links and makes the host agent's server certificate.",
-      "loc": 631,
-      "testLoc": 195,
+      "loc": 673,
+      "testLoc": 315,
       "files": [
         {
           "name": "link.go",
@@ -667,7 +667,7 @@
         },
         {
           "name": "linkca.go",
-          "loc": 535
+          "loc": 577
         }
       ],
       "imports": 7,
@@ -878,12 +878,12 @@
       "group": "app",
       "module": "app/placement",
       "doc": "Package placement is the host agent's certificate placement: it writes a certificate chain and the private key the host agent keeps sealed to an immutable content-addressed generation directory (\u003ctarget\u003e.gen-\u003cfp[:12]\u003e/) under one configured root.",
-      "loc": 269,
-      "testLoc": 168,
+      "loc": 294,
+      "testLoc": 218,
       "files": [
         {
           "name": "placement.go",
-          "loc": 269
+          "loc": 294
         }
       ],
       "imports": 3,
@@ -1152,7 +1152,7 @@
       "group": "cli",
       "module": "cli",
       "doc": "Package cli is the thin airctl client: parse flags, send one API request, render the result.",
-      "loc": 5740,
+      "loc": 5749,
       "testLoc": 719,
       "files": [
         {
@@ -1165,7 +1165,7 @@
         },
         {
           "name": "backup_hub.go",
-          "loc": 502
+          "loc": 511
         },
         {
           "name": "cert.go",
@@ -1893,7 +1893,7 @@
       "module": "control/app",
       "doc": "Package backup implements the declarative backup scheduler, Hub self-backup pipeline, target/policy/snapshot/recovery-key management, and ciphertext integrity verification.",
       "loc": 6461,
-      "testLoc": 5295,
+      "testLoc": 5298,
       "files": [
         {
           "name": "activator.go",
@@ -2375,8 +2375,8 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "loc": 5629,
-      "testLoc": 2797,
+      "loc": 5646,
+      "testLoc": 2846,
       "files": [
         {
           "name": "backup_work.go",
@@ -2476,7 +2476,7 @@
         },
         {
           "name": "work_lease.go",
-          "loc": 101
+          "loc": 118
         }
       ],
       "imports": 15,
@@ -3812,7 +3812,7 @@
       "module": "daemon",
       "doc": "Package daemon is the airctld transport: socket activation, kernel peer credentials and request framing.",
       "loc": 482,
-      "testLoc": 399,
+      "testLoc": 405,
       "files": [
         {
           "name": "admission.go",
@@ -4329,12 +4329,12 @@
       "group": "host",
       "module": "host",
       "doc": "Package nftables renders and atomically applies allowlist-based nftables policies with anti-lockout safety floors and a 60-second local auto-rollback timer if the caller does not confirm connectivity.",
-      "loc": 178,
-      "testLoc": 147,
+      "loc": 254,
+      "testLoc": 224,
       "files": [
         {
           "name": "nftables.go",
-          "loc": 178
+          "loc": 254
         }
       ],
       "imports": 3,
@@ -4639,13 +4639,16 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package atomicfs provides durable atomic filesystem publication primitives (temp write + fsync + parent-dir fsync + single rename + cleanup on failure) and a generic stage -\u003e verify -\u003e commit -\u003e compensate Ceremony primitive.",
-      "loc": 431,
-      "testLoc": 125,
+      "loc": 432,
+      "testLoc": 274,
       "files": [
         {
           "name": "atomicfs.go",
-          "loc": 431
+          "loc": 432
         }
+      ],
+      "external": [
+        "golang.org/x/sys/unix"
       ],
       "imports": 0,
       "importedBy": 4,
@@ -4829,7 +4832,7 @@
       "module": "primitive",
       "doc": "Package flock provides non-blocking exclusive advisory file locks via flock(2).",
       "loc": 69,
-      "testLoc": 30,
+      "testLoc": 51,
       "files": [
         {
           "name": "flock.go",
@@ -4877,7 +4880,7 @@
         "golang.org/x/sys/unix"
       ],
       "imports": 1,
-      "importedBy": 10,
+      "importedBy": 11,
       "x": 103.6,
       "y": 106.6,
       "z": 270
@@ -4890,12 +4893,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package genguard provides a monotonic generation guard that serializes state transitions and rejects stale asynchronous callbacks (such as delayed rollback timers) from earlier generations.",
-      "loc": 67,
+      "loc": 80,
       "testLoc": 63,
       "files": [
         {
           "name": "genguard.go",
-          "loc": 67
+          "loc": 80
         }
       ],
       "imports": 0,
@@ -6060,8 +6063,8 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1704,
-      "testLoc": 21,
+      "loc": 1730,
+      "testLoc": 77,
       "files": [
         {
           "name": "accounts.go",
@@ -6081,7 +6084,7 @@
         },
         {
           "name": "files.go",
-          "loc": 322
+          "loc": 348
         },
         {
           "name": "host.go",
@@ -6104,7 +6107,7 @@
           "loc": 511
         }
       ],
-      "imports": 6,
+      "imports": 7,
       "importedBy": 1,
       "x": -23.8,
       "y": 92.4,
@@ -6331,12 +6334,12 @@
       "group": "tools",
       "module": "tools/apigen",
       "doc": "Command apigen generates the API contract from the code: every operation's name, policy class, effect, confirmation tier, resource, framing, params and result structure, the error codes, the reason words and the setting items.",
-      "loc": 628,
-      "testLoc": 142,
+      "loc": 668,
+      "testLoc": 196,
       "files": [
         {
           "name": "main.go",
-          "loc": 486
+          "loc": 526
         },
         {
           "name": "ts.go",
@@ -9849,6 +9852,10 @@
     },
     {
       "from": "internal/testkit/hostfake",
+      "to": "internal/primitive/fsx"
+    },
+    {
+      "from": "internal/testkit/hostfake",
       "to": "internal/spi"
     },
     {
@@ -10090,9 +10097,9 @@
   ],
   "stats": {
     "packages": 199,
-    "loc": 138799,
-    "testLoc": 46020,
-    "edges": 911,
+    "loc": 139321,
+    "testLoc": 47189,
+    "edges": 912,
     "violations": 0,
     "unassigned": 0
   }

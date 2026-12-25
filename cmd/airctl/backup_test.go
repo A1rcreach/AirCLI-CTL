@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"crypto/aes"
 	"crypto/cipher"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -263,6 +264,66 @@ func TestRestoreTarArchiveBoundedSecurityAndLimits(t *testing.T) {
 			if err == nil || !strings.Contains(err.Error(), "unsafe backup entry") {
 				t.Fatalf("header %+v: expected unsafe backup entry error, got %v", h, err)
 			}
+		}
+	})
+}
+
+func TestRestoreTarArchiveBoundedCleansUpOnFailure(t *testing.T) {
+	build := func(second tar.Header) *bytes.Buffer {
+		var buf bytes.Buffer
+		tw := tar.NewWriter(&buf)
+		body := []byte("first")
+		if err := tw.WriteHeader(&tar.Header{Name: "sub/deep/first.txt", Mode: 0o600, Size: int64(len(body)), Typeflag: tar.TypeReg}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := tw.Write(body); err != nil {
+			t.Fatal(err)
+		}
+		if err := tw.WriteHeader(&second); err != nil {
+			t.Fatal(err)
+		}
+		if err := tw.Close(); err != nil {
+			t.Fatal(err)
+		}
+		return &buf
+	}
+	bad := tar.Header{Name: "link", Typeflag: tar.TypeSymlink, Linkname: "/etc/passwd"}
+
+	t.Run("dest created by restore is removed", func(t *testing.T) {
+		dest := filepath.Join(t.TempDir(), "out")
+		if err := restoreTarArchiveBounded(build(bad), dest, 1024, 4096, 10); err == nil {
+			t.Fatal("expected error for symlink entry")
+		}
+		if _, err := os.Lstat(dest); !errors.Is(err, os.ErrNotExist) {
+			t.Fatalf("destDir created by failed restore should be removed, err=%v", err)
+		}
+	})
+
+	t.Run("pre-existing dest keeps only its own content", func(t *testing.T) {
+		dest := t.TempDir()
+		if err := os.WriteFile(filepath.Join(dest, "keep.txt"), []byte("keep"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Mkdir(filepath.Join(dest, "sub"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := restoreTarArchiveBounded(build(bad), dest, 1024, 4096, 10); err == nil {
+			t.Fatal("expected error for symlink entry")
+		}
+		ents, err := os.ReadDir(dest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var names []string
+		for _, e := range ents {
+			names = append(names, e.Name())
+		}
+		if strings.Join(names, ",") != "keep.txt,sub" {
+			t.Fatalf("destDir after failed restore = %v, want [keep.txt sub]", names)
+		}
+		sub, _ := os.ReadDir(filepath.Join(dest, "sub"))
+		if len(sub) != 0 {
+			t.Fatalf("pre-existing sub dir should be empty again, got %v", sub)
 		}
 	})
 }

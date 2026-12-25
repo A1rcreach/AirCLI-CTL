@@ -3,7 +3,10 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -138,5 +141,56 @@ func TestFingerprintFollowsContent(t *testing.T) {
 	in.Ops[api.OpServiceRestart] = Op{Meta: o.Meta, Spec: api.Spec{New: o.Spec.New}}
 	if _, _, err := Generate(in); err == nil {
 		t.Fatal("an operation without a result type must be refused")
+	}
+}
+
+// TestWriteAllAtomicRollsBackFilePublishedBeforeSyncFailure runs
+// writeAllAtomic in a child process under a ptrace syscall tracer that fails
+// the directory fsync right after contract.ts is renamed into place, so
+// slot.Commit reports an error for a file that is already published.
+func TestWriteAllAtomicRollsBackFilePublishedBeforeSyncFailure(t *testing.T) {
+	if os.Getenv("APIGEN_ROLLBACK_CHILD") == "1" {
+		root := os.Getenv("APIGEN_ROLLBACK_ROOT")
+		if err := writeAllAtomic(root, []byte("new-json"), []byte("new-ts"), []byte("new-opmeta")); err == nil {
+			fmt.Fprintln(os.Stderr, "child: writeAllAtomic unexpectedly succeeded")
+			os.Exit(3)
+		}
+		os.Exit(0)
+	}
+	root := filepath.Join(t.TempDir(), "root")
+	files := map[string]string{
+		filepath.Join(root, Dir, "contract.json"):         "old-json",
+		filepath.Join(root, Dir, "contract.ts"):           "old-ts",
+		filepath.Join(root, "internal/api/opmeta_gen.go"): "old-opmeta",
+	}
+	for p, c := range files {
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(c), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Build the child without -race: the race runtime's SIGURG preemption
+	// makes ptrace syscall-stop pairing unreliable.
+	child := filepath.Join(t.TempDir(), "apigen.test")
+	if out, err := exec.Command("go", "test", "-c", "-o", child, ".").CombinedOutput(); err != nil {
+		t.Fatalf("build child test binary: %v\n%s", err, out)
+	}
+	cmd := exec.Command("python3", "testdata/fail_dirsync_after_rename.py", "contract.ts",
+		child, "-test.run=^TestWriteAllAtomicRollsBackFilePublishedBeforeSyncFailure$")
+	cmd.Env = append(os.Environ(), "APIGEN_ROLLBACK_CHILD=1", "APIGEN_ROLLBACK_ROOT="+root)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("traced child failed: %v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "injected=True") {
+		t.Fatalf("directory sync failure was not injected:\n%s", out)
+	}
+	for p, want := range files {
+		got, rerr := os.ReadFile(p)
+		if rerr != nil || string(got) != want {
+			t.Errorf("%s = %q (%v), want rolled back to %q\ntracer output: %s", p, got, rerr, want, out)
+		}
 	}
 }

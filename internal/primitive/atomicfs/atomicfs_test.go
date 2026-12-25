@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -187,5 +188,87 @@ func TestSwapDirAtomicExchangeAndDanglingSymlink(t *testing.T) {
 	}
 	if _, err := os.Lstat(stage3Path); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("swapped-out symlink at %s should be removed, err=%v", stage3Path, err)
+	}
+}
+
+func TestSwapDirReportsSwappedOutCleanupFailure(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root bypasses directory write permissions")
+	}
+	dir := t.TempDir()
+	target := filepath.Join(dir, "active")
+	if err := os.MkdirAll(filepath.Join(target, "locked"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(target, "locked", "old.txt"), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	// Make the old tree refuse unlinking so removing the swapped-out entry fails.
+	if err := os.Chmod(filepath.Join(target, "locked"), 0o555); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(target, "locked"), 0o755) })
+
+	st, err := NewStageDir(dir, "stage-", 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stagePath := st.Path()
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(stagePath, "locked"), 0o755) })
+	if err := os.WriteFile(filepath.Join(stagePath, "new.txt"), []byte("new"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err = st.SwapDir(target)
+	if err == nil {
+		t.Fatal("SwapDir swallowed the failure to remove the swapped-out old directory")
+	}
+	if b, rerr := os.ReadFile(filepath.Join(target, "new.txt")); rerr != nil || string(b) != "new" {
+		t.Fatalf("new content should be live after exchange: %q %v", b, rerr)
+	}
+}
+
+func TestSwapDirPublishesNewTargetAndLeavesNoStage(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "fresh")
+	st, err := NewStageDir(dir, "stage-", 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stagePath := st.Path()
+	if err := os.WriteFile(filepath.Join(stagePath, "a.txt"), []byte("a"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SwapDir(target); err != nil {
+		t.Fatalf("SwapDir onto missing target: %v", err)
+	}
+	if _, err := os.Lstat(stagePath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("stage path should be gone, err=%v", err)
+	}
+	if err := st.SwapDir(filepath.Join(dir, "again")); err == nil {
+		t.Fatal("SwapDir after publish should fail")
+	}
+	// An empty pre-existing directory is replaced, not silently kept.
+	empty := filepath.Join(dir, "empty")
+	if err := os.Mkdir(empty, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	st2, err := NewStageDir(dir, "stage-", 0o755)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(st2.Path(), "b.txt"), []byte("b"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := st2.SwapDir(empty); err != nil {
+		t.Fatalf("SwapDir onto empty dir: %v", err)
+	}
+	if b, err := os.ReadFile(filepath.Join(empty, "b.txt")); err != nil || string(b) != "b" {
+		t.Fatalf("empty dir not replaced: %q %v", b, err)
+	}
+	ents, _ := os.ReadDir(dir)
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), "stage-") {
+			t.Fatalf("leftover stage dir %s", e.Name())
+		}
 	}
 }

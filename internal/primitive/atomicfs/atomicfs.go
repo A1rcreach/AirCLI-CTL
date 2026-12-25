@@ -341,11 +341,13 @@ func (d *StageDir) Publish(target string) error {
 	return SyncDir(filepath.Dir(target))
 }
 
-// SwapDir fsyncs the staging tree and atomically replaces target. When target
-// does not exist (checked via os.Lstat so dangling symlinks are detected), a
-// single os.Rename publishes it; when target already exists, Linux
-// renameat2(RENAME_EXCHANGE) swaps stage and target with zero gap window, then
-// syncs the parent directory and removes the swapped-out old entry.
+// SwapDir fsyncs the staging tree and atomically replaces target. It first
+// tries Linux renameat2(RENAME_NOREPLACE), which publishes the stage when
+// nothing exists at target; if target exists (including a dangling symlink)
+// the kernel reports EEXIST and renameat2(RENAME_EXCHANGE) swaps stage and
+// target with zero gap window. Deciding inside the rename syscalls leaves no
+// check-then-rename window. Afterwards the parent directory is synced and the
+// swapped-out old entry is removed; cleanup failures are returned.
 func (d *StageDir) SwapDir(target string) error {
 	if d.done {
 		return errors.New("atomicfs: stage dir already finalized")
@@ -355,18 +357,14 @@ func (d *StageDir) SwapDir(target string) error {
 		return err
 	}
 	parent := filepath.Dir(target)
-	_, lerr := os.Lstat(target)
-	if errors.Is(lerr, os.ErrNotExist) {
-		if err := os.Rename(d.path, target); err != nil {
-			_ = d.Abort()
-			return err
-		}
+	err := unix.Renameat2(unix.AT_FDCWD, d.path, unix.AT_FDCWD, target, unix.RENAME_NOREPLACE)
+	if err == nil {
 		d.done = true
 		return SyncDir(parent)
 	}
-	if lerr != nil {
+	if !errors.Is(err, unix.EEXIST) {
 		_ = d.Abort()
-		return lerr
+		return fmt.Errorf("atomicfs: publish dir %s -> %s: %w", d.path, target, err)
 	}
 	if err := unix.Renameat2(unix.AT_FDCWD, d.path, unix.AT_FDCWD, target, unix.RENAME_EXCHANGE); err != nil {
 		_ = d.Abort()
@@ -374,9 +372,12 @@ func (d *StageDir) SwapDir(target string) error {
 	}
 	d.done = true
 	syncErr := SyncDir(parent)
-	_ = os.RemoveAll(d.path)
-	_ = SyncDir(parent)
-	return syncErr
+	rmErr := os.RemoveAll(d.path)
+	var sync2Err error
+	if rmErr == nil {
+		sync2Err = SyncDir(parent)
+	}
+	return errors.Join(syncErr, rmErr, sync2Err)
 }
 
 // Abort removes the staging directory if it has not been published.

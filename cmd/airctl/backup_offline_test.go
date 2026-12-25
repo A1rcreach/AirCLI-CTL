@@ -690,3 +690,182 @@ func TestRestoreHubCommitFaultInjectionAndRealAEADVerify(t *testing.T) {
 		t.Fatalf("preserved stageKey failed to unseal restored DB row: plain=%q err=%v", string(plain), err)
 	}
 }
+
+func TestRestoreHubSidecarStashAndPrevKeyCleanup(t *testing.T) {
+	ctx := context.Background()
+	root := t.TempDir()
+	_ = os.Chmod(root, 0o700)
+	dbDir := filepath.Join(root, "db")
+	_ = os.MkdirAll(dbDir, 0o700)
+	dbPath := filepath.Join(dbDir, "ctl.db")
+	credDir := filepath.Join(root, "creds")
+	_ = os.MkdirAll(credDir, 0o700)
+	tmpDir := filepath.Join(root, "tmp")
+	_ = os.MkdirAll(tmpDir, 0o700)
+	targetDir := filepath.Join(root, "backups")
+	_ = os.MkdirAll(targetDir, 0o700)
+	idGen := ids.Random{Clock: clock.System{}}
+	oldRaw := idGen.Secret(masterkey.Size)
+	if err := os.WriteFile(filepath.Join(credDir, api.CTLMasterKey), oldRaw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	oldMaster, err := masterkey.New(oldRaw, idGen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := ctlsqlite.Open(dbPath, oldMaster.ID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	mod := &backup.Module{
+		Store:      ctlwiring.View(db, func(tx port.Tx) port.BackupRepo { return tx }),
+		Sealer:     oldMaster,
+		Clock:      clock.System{},
+		IDs:        idGen,
+		Blobs:      newBackupBlobStoreFactory(clock.System{}, idGen),
+		Codec:      &backupfmt.Codec{IDs: idGen},
+		RecCodec:   &backupfmt.RecoveryCodec{IDs: idGen},
+		Hub:        ctlHubSnapshotter{db: db, dbPath: dbPath, tmpDir: tmpDir},
+		MasterKeys: credDirMasterKeyReader{dir: credDir, ids: idGen},
+	}
+	if err := mod.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	defer mod.Stop()
+	initRes := callBackupOp(t, mod, api.OpBackupRecoveryKeyInit, &api.BackupRecoveryKeyInitParams{Format: "mnemonic"}).(api.BackupRecoveryKeyInitResult)
+	callBackupOp(t, mod, api.OpBackupRecoveryKeyConfirm, &api.BackupRecoveryKeyConfirmParams{PendingID: initRes.PendingID, Code: initRes.Fingerprint[len(initRes.Fingerprint)-8:]})
+	fsTg := callBackupOp(t, mod, api.OpBackupTargetCreate, &api.BackupTargetCreateParams{
+		Name: "local-fs-sidecar", Kind: "filesystem",
+		Config:       json.RawMessage(`{"path":"` + targetDir + `","prefix":"hub"}`),
+		TransferMode: "hub_relay", NetworkScope: "public", ConditionalCreate: "required",
+		RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: ptrOf(true),
+	}).(api.BackupTargetInfo)
+	enTrue, drill, thresh := true, 30, 3
+	pol := callBackupOp(t, mod, api.OpBackupPolicyCreate, &api.BackupPolicyCreateParams{
+		Name: "hub-sidecar-pol", SourceKind: "hub_control", SourceSpec: json.RawMessage(`{}`), TargetID: fsTg.ID,
+		ScheduleExpr: "@daily", Timezone: "UTC", MisfirePolicy: "skip",
+		Retention:        json.RawMessage(`{"keep_last":5,"hourly":0,"daily":7,"weekly":0,"monthly":0,"yearly":0,"max_age_days":0,"min_keep":1}`),
+		RestoreDrillDays: &drill, FailureAlertThreshold: &thresh, Enabled: &enTrue,
+	}).(api.BackupPolicyInfo)
+	run := callBackupOp(t, mod, api.OpBackupRunStart, &api.BackupRunStartParams{PolicyID: pol.ID}).(api.BackupRunInfo)
+	for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); {
+		r := callBackupOp(t, mod, api.OpBackupRunShow, &api.BackupIDParams{ID: run.ID}).(api.BackupRunInfo)
+		if r.State == "succeeded" {
+			break
+		}
+		if r.State == "failed" || r.State == "cancelled" {
+			t.Fatalf("backup run failed: %+v", r)
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	snaps := callBackupOp(t, mod, api.OpBackupSnapshotList, &api.BackupSnapshotListParams{PolicyID: pol.ID}).(api.BackupSnapshotListResult)
+	snapID := snaps.Snapshots[0].ID
+
+	setup := func(name string) (string, string, string) {
+		d := filepath.Join(root, name)
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		liveDB := filepath.Join(d, "ctl.db")
+		liveKey := filepath.Join(d, "ctl-master")
+		for p, c := range map[string]string{liveDB: "old-db", liveDB + "-wal": "wal-bytes-that-matter", liveDB + "-shm": "shm-bytes", liveKey: "old-live-key"} {
+			if err := os.WriteFile(p, []byte(c), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return d, liveDB, liveKey
+	}
+	leftovers := func(d string) []string {
+		ents, _ := os.ReadDir(d)
+		var out []string
+		for _, e := range ents {
+			if strings.Contains(e.Name(), ".prev-") || strings.Contains(e.Name(), ".stage") {
+				out = append(out, e.Name())
+			}
+		}
+		return out
+	}
+	opts := func(liveDB, liveKey string) restoreHubOptions {
+		return restoreHubOptions{
+			FromDir: targetDir, SnapshotID: snapID, MnemonicStdin: true,
+			TargetDB: liveDB, ReplaceExisting: true, ConfirmReplace: replaceConfirmPhrase,
+			NewMasterKeyOut: liveKey, Stdin: bytes.NewBufferString(initRes.Carrier),
+		}
+	}
+
+	// (a) DB publish fails: WAL/SHM restored byte-for-byte, old key untouched, no staged leftovers.
+	dA, dbA, keyA := setup("sidecar-a")
+	oA := opts(dbA, keyA)
+	oA.renameFile = func(oldpath, newpath string) error {
+		if newpath == dbA {
+			if _, err := os.Lstat(dbA + "-wal"); err == nil {
+				t.Error("WAL sidecar should be stashed aside before the DB rename")
+			}
+			return errors.New("injected db rename failure")
+		}
+		return os.Rename(oldpath, newpath)
+	}
+	if _, err := runRestoreHub(ctx, oA); err == nil || !strings.Contains(err.Error(), "injected db rename failure") {
+		t.Fatalf("expected injected db rename failure, got %v", err)
+	}
+	for p, want := range map[string]string{dbA: "old-db", dbA + "-wal": "wal-bytes-that-matter", dbA + "-shm": "shm-bytes", keyA: "old-live-key"} {
+		got, err := os.ReadFile(p)
+		if err != nil || string(got) != want {
+			t.Fatalf("%s after failed DB publish = %q, %v; want %q", p, got, err, want)
+		}
+	}
+	if l := leftovers(dA); len(l) != 0 {
+		t.Fatalf("leftovers after failed DB publish: %v", l)
+	}
+
+	// (b) Full success: no .ctl-master.prev-* and no stashed sidecars remain.
+	dB, dbB, keyB := setup("sidecar-b")
+	if _, err := runRestoreHub(ctx, opts(dbB, keyB)); err != nil {
+		t.Fatalf("restore failed: %v", err)
+	}
+	if l := leftovers(dB); len(l) != 0 {
+		t.Fatalf("leftovers after successful commit: %v", l)
+	}
+	if got, _ := os.ReadFile(keyB); string(got) == "old-live-key" {
+		t.Fatal("new master key was not published")
+	}
+	for _, suffix := range []string{"-wal", "-shm"} {
+		if got, err := os.ReadFile(dbB + suffix); err == nil && (string(got) == "wal-bytes-that-matter" || string(got) == "shm-bytes") {
+			t.Fatalf("old sidecar %s survived successful publish", dbB+suffix)
+		}
+	}
+
+	// (c) Key publish fails after DB publish: keyStage and .ctl-master.prev-* kept, old sidecars dropped.
+	dC, dbC, keyC := setup("sidecar-c")
+	oC := opts(dbC, keyC)
+	oC.renameFile = func(oldpath, newpath string) error {
+		if newpath == keyC {
+			return errors.New("injected key rename failure")
+		}
+		return os.Rename(oldpath, newpath)
+	}
+	_, err = runRestoreHub(ctx, oC)
+	if err == nil || !strings.Contains(err.Error(), "recoverable new master key preserved at") || !strings.Contains(err.Error(), "previous master key backup preserved at") {
+		t.Fatalf("expected recoverable paths in error, got %v", err)
+	}
+	var stage, prev bool
+	ents, _ := os.ReadDir(dC)
+	for _, e := range ents {
+		if strings.HasPrefix(e.Name(), ".ctl-master-") && strings.HasSuffix(e.Name(), ".stage") {
+			stage = true
+		}
+		if strings.HasPrefix(e.Name(), ".ctl-master.prev-") {
+			prev = true
+			if got, _ := os.ReadFile(filepath.Join(dC, e.Name())); string(got) != "old-live-key" {
+				t.Fatalf("prev key backup content = %q", got)
+			}
+		}
+		if strings.HasPrefix(e.Name(), ".wal.prev-") || strings.HasPrefix(e.Name(), ".shm.prev-") || strings.Contains(e.Name(), ".ctl-db-") {
+			t.Fatalf("unexpected leftover after key publish failure: %s", e.Name())
+		}
+	}
+	if !stage || !prev {
+		t.Fatalf("expected keyStage and prevKey preserved, stage=%v prev=%v", stage, prev)
+	}
+}

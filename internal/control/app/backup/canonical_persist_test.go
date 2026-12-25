@@ -29,7 +29,7 @@ func TestCreateAndUpdatePersistCanonicalBackupJSON(t *testing.T) {
 	res, err := mod.targets().create(module.TypedCall[api.BackupTargetCreateParams]{Call: canonCall(), Params: &api.BackupTargetCreateParams{
 		Name: "fs-min", Kind: "filesystem", Config: json.RawMessage(`{"path":"/tmp/x"}`),
 		TransferMode: "hub_relay", NetworkScope: "public", ConditionalCreate: "required",
-		RetentionLock: json.RawMessage(`{ "mode" : "none" }`), Enabled: true,
+		RetentionLock: json.RawMessage(`{ "mode" : "none" }`), Enabled: ptrOf(true),
 	}})
 	if err != nil {
 		t.Fatalf("create filesystem target: %v", err)
@@ -52,7 +52,7 @@ func TestCreateAndUpdatePersistCanonicalBackupJSON(t *testing.T) {
 		Config:       json.RawMessage(`{"host":"bk.example.com","port":22,"username":"bk","path":"/srv/bk","host_key_pins":["SHA256:abc"],"auth":"password"}`),
 		Secret:       json.RawMessage(`{"auth":"password","password":"pw"}`),
 		TransferMode: "hub_relay", NetworkScope: "public", ConditionalCreate: "unsupported",
-		RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: true,
+		RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: ptrOf(true),
 	}})
 	if err != nil {
 		t.Fatalf("create sftp target: %v", err)
@@ -74,7 +74,7 @@ func TestCreateAndUpdatePersistCanonicalBackupJSON(t *testing.T) {
 	ures, err := mod.targets().update(module.TypedCall[api.BackupTargetUpdateParams]{Call: canonCall(), Params: &api.BackupTargetUpdateParams{
 		ID: fsID, Name: "fs-min", Config: json.RawMessage(`{"path": "/tmp/x"}`), SecretAction: "keep",
 		TransferMode: "hub_relay", NetworkScope: "public", ConditionalCreate: "required",
-		RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: true,
+		RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: ptrOf(true),
 	}})
 	if err != nil {
 		t.Fatalf("update filesystem target: %v", err)

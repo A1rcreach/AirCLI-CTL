@@ -65,7 +65,7 @@ func TestCR_CTLBackupCrash(t *testing.T) {
 		NetworkScope:      "public",
 		ConditionalCreate: "required",
 		RetentionLock:     json.RawMessage(`{"mode":"none"}`),
-		Enabled:           false,
+		Enabled:           ptrOf(false),
 	})
 
 	enFalse := false

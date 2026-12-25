@@ -105,7 +105,7 @@ func TestTargetUpdateAndPolicyUpdateInvariants(t *testing.T) {
 			ID: "t1", Name: "s3-1", Config: json.RawMessage(t1Cfg),
 			SecretAction: "replace", Secret: json.RawMessage(`{"access_key_id":""}`),
 			TransferMode: "hub_relay", NetworkScope: "public", ConditionalCreate: "required",
-			RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: true,
+			RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: ptrOf(true),
 		},
 	}); err == nil {
 		t.Fatal("expected invalid S3 secret to be rejected on replace")
@@ -118,7 +118,7 @@ func TestTargetUpdateAndPolicyUpdateInvariants(t *testing.T) {
 		ID: "t1", Name: "s3-1", Config: json.RawMessage(`{"endpoint":"https://s3.example.com","bucket":"b2","region":"us-east-1","prefix":"","addressing":"path"}`),
 		SecretAction: "replace", Secret: json.RawMessage(`{"access_key_id":"AKIA2","secret_access_key":"SEC2"}`),
 		TransferMode: "hub_relay", NetworkScope: "public", ConditionalCreate: "required",
-		RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: true,
+		RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: ptrOf(true),
 	},
 	})
 	if err != nil {
@@ -254,7 +254,7 @@ func TestTargetAlertLifecycleAndProbeGuard(t *testing.T) {
 		ID: "tg-2", Name: "t2", Config: json.RawMessage(`{"path":"/tmp/t2"}`),
 		TransferMode: string(dbackup.TransferHubRelay), NetworkScope: string(dbackup.NetworkPublic),
 		ConditionalCreate: string(dbackup.ConditionalRequired), RetentionLock: json.RawMessage(`{"mode":"none"}`),
-		SecretAction: "keep", Enabled: enabledFalse,
+		SecretAction: "keep", Enabled: &enabledFalse,
 	},
 	}); err != nil {
 		t.Fatalf("targetUpdate disable tg-2: %v", err)

@@ -136,7 +136,7 @@ func TestEndToEndHubSelfBackupVerifyAndOfflineRestore(t *testing.T) {
 		NetworkScope:      "public",
 		ConditionalCreate: "required",
 		RetentionLock:     json.RawMessage(`{"mode":"none"}`),
-		Enabled:           true,
+		Enabled:           ptrOf(true),
 	}).(api.BackupTargetInfo)
 
 	s3Tg := callBackupOp(t, mod, api.OpBackupTargetCreate, &api.BackupTargetCreateParams{
@@ -149,7 +149,7 @@ func TestEndToEndHubSelfBackupVerifyAndOfflineRestore(t *testing.T) {
 		NetworkScope:      "public",
 		ConditionalCreate: "required",
 		RetentionLock:     json.RawMessage(`{"mode":"none"}`),
-		Enabled:           false,
+		Enabled:           ptrOf(false),
 	}).(api.BackupTargetInfo)
 
 	// Target probe does not wake scheduler when no policy enabled.
@@ -361,7 +361,7 @@ func TestRestoreHubRequiresNewMasterKeyOutCleansWALSHMAndVerifiesManifest(t *tes
 	fsTg := callBackupOp(t, mod, api.OpBackupTargetCreate, &api.BackupTargetCreateParams{
 		Name: "fs", Kind: "filesystem", Config: json.RawMessage(`{"path":"` + targetDir + `","prefix":"hub"}`),
 		TransferMode: "hub_relay", NetworkScope: "public", ConditionalCreate: "required",
-		RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: true,
+		RetentionLock: json.RawMessage(`{"mode":"none"}`), Enabled: ptrOf(true),
 	}).(api.BackupTargetInfo)
 	enTrue, drill, thresh := true, 30, 3
 	pol := callBackupOp(t, mod, api.OpBackupPolicyCreate, &api.BackupPolicyCreateParams{

@@ -771,8 +771,9 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 			build: func(r *registry) any {
 				dir := need[nodeDirReader](r, "node.directory.read")
 				return &jit.Module{
-					Env:   env,
-					Store: View(need[port.Store](r, "control.store"), func(tx port.Tx) jit.Repo { return tx }),
+					Env:         env,
+					Store:       View(need[port.Store](r, "control.store"), func(tx port.Tx) jit.Repo { return tx }),
+					RequireNode: need[*node.Module](r, "node.directory.read").RequireKnownNode,
 					Escalator: &jit.PlanEscalator{
 						Link:  need[machine.Link](r, "machine.link"),
 						Clock: need[clock.Clock](r, "clock"),

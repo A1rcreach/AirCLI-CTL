@@ -171,6 +171,13 @@ func validateType(t reflect.Type) error {
 }
 
 func safeProjectionType(t reflect.Type) bool {
+	if t.Kind() == reflect.Pointer {
+		// A pointer to a scalar keeps presence (nil vs value) without nesting.
+		t = t.Elem()
+		if t.Kind() == reflect.Pointer {
+			return false
+		}
+	}
 	switch t.Kind() {
 	case reflect.Bool, reflect.String, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Float32, reflect.Float64:

@@ -75,14 +75,26 @@ func (e *fakeEscalator) RevokeSudo(context.Context, string, string) error {
 	return nil
 }
 
+// knownNodes is a directory stub: "n1" and "n2" are enrolled nodes.
+func knownNodes(_ context.Context, nodeID string) error {
+	switch nodeID {
+	case "", "local", "n1", "n2":
+		return nil
+	case "revoked-node":
+		return fault.User(fault.Denied, "err.detail.node.revoked", nil, "node revoked")
+	}
+	return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "node", "name": nodeID}, "node %s not found", nodeID)
+}
+
 func TestJITGrantAndExpirySweep(t *testing.T) {
 	clk := hostfake.NewClock(time.Unix(1700000000, 0))
 	esc := &fakeEscalator{}
 	repo := &memJITRepo{}
 	m := &Module{
-		Env:       module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
-		Store:     repo,
-		Escalator: esc,
+		Env:         module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
+		Store:       repo,
+		Escalator:   esc,
+		RequireNode: knownNodes,
 	}
 
 	ctx := context.Background()
@@ -108,9 +120,10 @@ func TestJITRevokeDisconnectListAndValidation(t *testing.T) {
 	esc := &fakeEscalator{}
 	repo := &memJITRepo{}
 	m := &Module{
-		Env:       module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
-		Store:     repo,
-		Escalator: esc,
+		Env:         module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
+		Store:       repo,
+		Escalator:   esc,
+		RequireNode: knownNodes,
 	}
 	ctx := context.Background()
 
@@ -204,5 +217,55 @@ func TestPlanEscalatorUsesIsolatedJITSlot(t *testing.T) {
 		if payload.Slot != "jit" || payload.Present != wantPresent {
 			t.Fatalf("plan %d payload=%+v, want slot=jit present=%v", i, payload, wantPresent)
 		}
+	}
+}
+
+func TestJITRequestGrantValidatesTargetNode(t *testing.T) {
+	clk := hostfake.NewClock(time.Unix(1700000000, 0))
+	esc := &fakeEscalator{}
+	repo := &memJITRepo{}
+	m := &Module{
+		Env:         module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
+		Store:       repo,
+		Escalator:   esc,
+		RequireNode: knownNodes,
+	}
+	ctx := context.Background()
+
+	for _, id := range []string{"ghost-node", "*", "n1 "} {
+		if _, err := m.RequestGrant(ctx, id, "alice", "ops", "unknown node", 120); fault.KindOf(err) != fault.NotFound {
+			t.Fatalf("unknown node %q err=%v, want NotFound", id, err)
+		}
+	}
+	if _, err := m.RequestGrant(ctx, "revoked-node", "alice", "ops", "revoked", 120); fault.KindOf(err) != fault.Denied {
+		t.Fatalf("revoked node err=%v, want Denied", err)
+	}
+	if len(repo.grants) != 0 || esc.granted != 0 {
+		t.Fatalf("rejected requests must not persist or escalate: grants=%d escalations=%d", len(repo.grants), esc.granted)
+	}
+
+	// The op entry point enforces the same check.
+	_, err := m.opRequest(module.TypedCall[api.JITGrantRequestParams]{
+		Call:   &module.Call{Ctx: ctx, Caller: module.Caller{User: "alice"}},
+		Params: &api.JITGrantRequestParams{NodeID: "ghost-node", HostUser: "ops", TTLSeconds: 120},
+	})
+	if fault.KindOf(err) != fault.NotFound {
+		t.Fatalf("opRequest unknown node err=%v, want NotFound", err)
+	}
+
+	for _, id := range []string{"local", "n1", "n2"} {
+		g, err := m.RequestGrant(ctx, id, "alice", "ops", "ok", 120)
+		if err != nil || g.NodeID != id || g.State != djit.StateActive {
+			t.Fatalf("known node %q: %+v %v", id, g, err)
+		}
+	}
+	if len(repo.grants) != 3 || esc.granted != 3 {
+		t.Fatalf("known nodes: grants=%d escalations=%d, want 3/3", len(repo.grants), esc.granted)
+	}
+
+	// Fail closed when the directory check is not wired.
+	unwired := &Module{Env: m.Env, Store: &memJITRepo{}, Escalator: &fakeEscalator{}}
+	if _, err := unwired.RequestGrant(ctx, "local", "alice", "ops", "unwired", 120); fault.KindOf(err) != fault.Unsupported {
+		t.Fatalf("nil RequireNode err=%v, want Unsupported", err)
 	}
 }

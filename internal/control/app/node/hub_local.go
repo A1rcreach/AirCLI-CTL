@@ -282,6 +282,29 @@ func (m *Module) NodeDisplayName(ctx context.Context, nodeID string) string {
 	return nodeID
 }
 
+// RequireKnownNode rejects a node id that names neither this host nor a
+// directory node. The "local" alias (and the empty id) always denotes this
+// host; the Hub's own directory id and enrolled nodes must exist in the
+// directory, and a revoked node is refused.
+func (m *Module) RequireKnownNode(ctx context.Context, nodeID string) error {
+	if nodeID == "" || nodeID == dn.LocalNodeID {
+		return nil
+	}
+	return m.Store.Read(ctx, func(r Repo) error {
+		n, ok, err := r.NodeGet(nodeID)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "node", "name": fmt.Sprint(nodeID)}, "node %s not found", nodeID)
+		}
+		if n.Status == dn.StatusRevoked {
+			return fault.User(fault.Denied, "err.detail.node.revoked", nil, "node revoked")
+		}
+		return nil
+	})
+}
+
 // LocalTelemetryTarget returns the node_id under which the local control-plane
 // host should record telemetry and whether the local lane is active:
 //   - HubOn:  (st.NodeID, true) — local host is the Hub's directory node

@@ -52,6 +52,9 @@ func (s targetService) show(c module.TypedCall[api.BackupIDParams]) (any, error)
 func (s targetService) create(c module.TypedCall[api.BackupTargetCreateParams]) (any, error) {
 	ctx := c.Ctx
 	p := c.Params
+	if p.Enabled == nil {
+		return nil, fault.New(fault.Invalid, "enabled is required")
+	}
 	now := s.clock.Now().Unix()
 	id := s.ids.New()
 	var nodeID *string
@@ -70,7 +73,7 @@ func (s targetService) create(c module.TypedCall[api.BackupTargetCreateParams]) 
 		NetworkScope:      dbackup.NetworkScope(p.NetworkScope),
 		ConditionalCreate: dbackup.ConditionalCreate(p.ConditionalCreate),
 		RetentionLockJSON: string(p.RetentionLock),
-		Enabled:           p.Enabled,
+		Enabled:           *p.Enabled,
 		ProbeState:        dbackup.ProbeUnprobed,
 		CreatedBy:         c.Caller.User,
 		CreatedAt:         now,
@@ -141,6 +144,9 @@ func (s targetService) create(c module.TypedCall[api.BackupTargetCreateParams]) 
 func (s targetService) update(c module.TypedCall[api.BackupTargetUpdateParams]) (any, error) {
 	ctx := c.Ctx
 	p := c.Params
+	if p.Enabled == nil {
+		return nil, fault.New(fault.Invalid, "enabled is required")
+	}
 	if p.SecretAction != string(dbackup.SecretKeep) && p.SecretAction != string(dbackup.SecretReplace) {
 		return nil, fault.New(fault.Invalid, "secret_action must be 'keep' or 'replace'")
 	}
@@ -220,7 +226,7 @@ func (s targetService) update(c module.TypedCall[api.BackupTargetUpdateParams]) 
 		cur.NetworkScope = dbackup.NetworkScope(p.NetworkScope)
 		cur.ConditionalCreate = dbackup.ConditionalCreate(p.ConditionalCreate)
 		cur.RetentionLockJSON = newLock
-		cur.Enabled = p.Enabled
+		cur.Enabled = *p.Enabled
 		cur.UpdatedAt = s.clock.Now().Unix()
 		if p.SecretAction == string(dbackup.SecretReplace) {
 			cur.SecretSealed = newSealed

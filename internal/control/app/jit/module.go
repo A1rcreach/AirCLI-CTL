@@ -29,7 +29,10 @@ type Module struct {
 	Env       module.Env
 	Store     port.UnitOfWork[Repo]
 	Escalator Escalator
-	mu        sync.Mutex
+	// RequireNode rejects a node id that names neither this host nor a known
+	// directory node. A nil RequireNode fails closed.
+	RequireNode func(ctx context.Context, nodeID string) error
+	mu          sync.Mutex
 }
 
 func (m *Module) Name() string { return "jit" }
@@ -88,6 +91,12 @@ func (m *Module) RequestGrant(ctx context.Context, nodeID, account, hostUser, re
 	}
 	ttl, err := djit.ValidateTTL(ttlSeconds)
 	if err != nil {
+		return djit.Grant{}, err
+	}
+	if m.RequireNode == nil {
+		return djit.Grant{}, fault.User(fault.Unsupported, "err.detail.unsupported", nil, "node directory unavailable for JIT grant")
+	}
+	if err := m.RequireNode(ctx, nodeID); err != nil {
 		return djit.Grant{}, err
 	}
 	m.mu.Lock()

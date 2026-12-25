@@ -32,7 +32,7 @@ func setupBackupTargetAndPolicy(t *testing.T, w *world.World, targetDir, svcName
 		NetworkScope:      "private_allowed",
 		ConditionalCreate: "required",
 		RetentionLock:     json.RawMessage(`{"mode":"none"}`),
-		Enabled:           true,
+		Enabled:           ptrOf(true),
 	}, &tRes)
 
 	srcJSON, _ := json.Marshal(map[string]any{"service_name": svcName})

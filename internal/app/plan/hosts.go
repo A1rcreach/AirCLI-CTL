@@ -2,6 +2,7 @@ package plan
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -13,6 +14,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/sha256hex"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -34,8 +36,12 @@ type Hosts struct {
 	Groups    spi.GroupAdmin
 	Sudoers   spi.Sudoers
 	Clock     clock.Clock
-	OpsUser   string
-	OpsGroup  string
+	IDs       ids.IDs
+	// Journal lists unfinished operations so the expiry sweep can keep a
+	// witness that an open sudoers step still needs for rollback.
+	Journal  *journal.Journal
+	OpsUser  string
+	OpsGroup string
 }
 
 // Undo kinds of the host machine module.
@@ -64,12 +70,14 @@ type sudoersRestore struct {
 	AfterPresent   bool   `json:"after_present"`
 	AfterSHA256    string `json:"after_sha256,omitempty"`
 	AfterExpiresAt int64  `json:"after_expires_at,omitempty"`
+	Token          string `json:"token"`
 }
 
 // sudoersUndoStep stores the prior snapshot (and after fingerprint) as a
 // journal undo step. before.Content must still be available when Present.
-func (h *Hosts) sudoersUndoStep(op *journal.Op, dropIn string, before spi.SudoersSnapshot, afterPresent bool, after []byte) (journal.Step, error) {
+func (h *Hosts) sudoersUndoStep(op *journal.Op, dropIn string, before spi.SudoersSnapshot, afterPresent bool, after []byte, token string) (journal.Step, error) {
 	r := h.sudoersRestoreFrom(before, dropIn, afterPresent, after)
+	r.Token = token
 	if before.Present {
 		b, err := op.SaveBackup(dropIn, before.Content)
 		if err != nil {
@@ -82,13 +90,13 @@ func (h *Hosts) sudoersUndoStep(op *journal.Op, dropIn string, before spi.Sudoer
 
 // revertSudoers applies the conditional compensation for one undo payload.
 func (h *Hosts) revertSudoers(r sudoersRestore, beforeContent []byte) error {
-	now, err := h.nowUnix()
-	if err != nil {
+	if _, err := h.nowUnix(); err != nil {
 		return err
 	}
 	snap := spi.SudoersSnapshot{Present: r.Present, Content: beforeContent, Mode: r.Mode, UID: r.UID, GID: r.GID}
-	restoreBefore := r.Present && !jitSudoersExpired(beforeContent, now)
-	return h.Sudoers.RevertSudoers(r.Name, snap, restoreBefore, r.AfterPresent, r.AfterSHA256, r.AfterExpiresAt, now)
+	return h.Sudoers.RevertSudoers(r.Name, r.Token, snap, func(before []byte, now int64) bool {
+		return r.Present && !jitSudoersExpired(before, now)
+	}, r.AfterPresent, r.AfterSHA256, r.AfterExpiresAt, h.nowUnix)
 }
 
 // jitSudoersExpired reports whether content is a JIT drop-in whose deadline
@@ -381,6 +389,64 @@ func ParseJITSudoersExpiry(content []byte) (int64, bool) {
 	return 0, false
 }
 
+// SudoersOpPrefix marks the operation token written at the top of a
+// drop-in installed by host.sudoers.put.
+const SudoersOpPrefix = "# airctl-op: "
+
+// ParseSudoersOpToken extracts the operation token comment. It scans every
+// line, so it is independent of the order of the expiry header.
+func ParseSudoersOpToken(content []byte) (string, bool) {
+	for line := range strings.SplitSeq(string(content), "\n") {
+		rest, ok := strings.CutPrefix(strings.TrimSpace(line), SudoersOpPrefix)
+		if !ok {
+			continue
+		}
+		tok := strings.TrimSpace(rest)
+		if validSudoersToken(tok) {
+			return tok, true
+		}
+		return "", false
+	}
+	return "", false
+}
+
+func validSudoersToken(token string) bool {
+	if len(token) != 64 {
+		return false
+	}
+	for _, c := range token {
+		if (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') {
+			continue
+		}
+		return false
+	}
+	return true
+}
+
+func (h *Hosts) unfinishedSudoersTokens(ctx context.Context) (map[string]struct{}, error) {
+	if h.Journal == nil {
+		return nil, fmt.Errorf("jit sudoers sweep: journal unavailable")
+	}
+	steps, err := h.Journal.UnfinishedUndo(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]struct{}{}
+	for _, step := range steps {
+		if step.Kind != undoHostSudoersRestore {
+			continue
+		}
+		var r sudoersRestore
+		if err := json.Unmarshal(step.Payload, &r); err != nil {
+			return nil, fmt.Errorf("jit sudoers sweep: decode undo: %w", err)
+		}
+		if r.Token != "" {
+			out[r.Token] = struct{}{}
+		}
+	}
+	return out, nil
+}
+
 func (h *Hosts) SweepExpiredJIT(ctx context.Context, now int64) (int, error) {
 	if h == nil || h.Sudoers == nil {
 		return 0, fmt.Errorf("jit sudoers sweep: sudoers store unavailable")
@@ -388,6 +454,16 @@ func (h *Hosts) SweepExpiredJIT(ctx context.Context, now int64) (int, error) {
 	names, err := h.Sudoers.ListJITSudoers()
 	if err != nil {
 		return 0, err
+	}
+	var unfinished map[string]struct{}
+	var unfinishedErr error
+	unfinishedLoaded := false
+	load := func() (map[string]struct{}, error) {
+		if !unfinishedLoaded {
+			unfinished, unfinishedErr = h.unfinishedSudoersTokens(ctx)
+			unfinishedLoaded = true
+		}
+		return unfinished, unfinishedErr
 	}
 	removed := 0
 	var errs []error
@@ -398,6 +474,17 @@ func (h *Hosts) SweepExpiredJIT(ctx context.Context, now int64) (int, error) {
 		ok, err := h.Sudoers.RemoveSudoersIf(name, func(content []byte) bool {
 			exp, parsed := ParseJITSudoersExpiry(content)
 			return parsed && now >= exp
+		}, func(content []byte) (string, bool, error) {
+			tok, parsed := ParseSudoersOpToken(content)
+			if !parsed {
+				return "", false, nil
+			}
+			set, err := load()
+			if err != nil {
+				return "", false, err
+			}
+			_, keep := set[tok]
+			return tok, keep, nil
 		})
 		if err != nil {
 			errs = append(errs, fmt.Errorf("remove %s: %w", name, err))
@@ -407,7 +494,37 @@ func (h *Hosts) SweepExpiredJIT(ctx context.Context, now int64) (int, error) {
 			removed++
 		}
 	}
+	if err := h.pruneSudoersWitnesses(ctx, load); err != nil {
+		errs = append(errs, err)
+	}
 	return removed, errors.Join(errs...)
+}
+
+func (h *Hosts) pruneSudoersWitnesses(ctx context.Context, load func() (map[string]struct{}, error)) error {
+	witnesses, err := h.Sudoers.ListSudoersWitnesses()
+	if err != nil {
+		return err
+	}
+	if len(witnesses) == 0 {
+		return nil
+	}
+	set, err := load()
+	if err != nil {
+		return err
+	}
+	var errs []error
+	for _, w := range witnesses {
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		if _, keep := set[w.Token]; keep {
+			continue
+		}
+		if err := h.Sudoers.RemoveSudoersWitness(w.Name, w.Token); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
 }
 
 func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name, slot string, present bool, expiresAt int64) error {
@@ -434,17 +551,24 @@ func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name, slot string, 
 	if err != nil {
 		return err
 	}
+	if h.IDs == nil {
+		return fault.New(fault.Internal, "plan.Hosts: ids is required")
+	}
+	token := h.IDs.Token()
+	if !validSudoersToken(token) {
+		return fault.New(fault.Internal, "plan.Hosts: sudoers token is invalid")
+	}
 	var after []byte
 	if present {
-		content := name + " ALL=(ALL) NOPASSWD:ALL\n"
+		content := SudoersOpPrefix + token + "\n" + name + " ALL=(ALL) NOPASSWD:ALL\n"
 		if slot == "jit" {
-			content = fmt.Sprintf("%s%d\n%s", JITSudoersExpiryPrefix, expiresAt, content)
+			content = SudoersOpPrefix + token + "\n" + fmt.Sprintf("%s%d\n", JITSudoersExpiryPrefix, expiresAt) + name + " ALL=(ALL) NOPASSWD:ALL\n"
 		}
 		after = []byte(content)
 	}
 	// Persist undo BEFORE touching disk so a crash after the CAS mutation
 	// still has its journal record for recovery.
-	restore, err := h.sudoersUndoStep(op, dropIn, before, present, after)
+	restore, err := h.sudoersUndoStep(op, dropIn, before, present, after, token)
 	if err != nil {
 		return err
 	}
@@ -456,14 +580,11 @@ func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name, slot string, 
 		expected.SHA256 = sha256hex.Sum(before.Content)
 	}
 	if present {
-		now, err := h.nowUnix()
-		if err != nil {
-			return err
-		}
-		restoreBeforeOnFail := before.Present && !jitSudoersExpired(before.Content, now)
-		return h.Sudoers.ReplaceSudoersIfMatch(ctx, dropIn, expected, restoreBeforeOnFail, after)
+		return h.Sudoers.ReplaceSudoersIfMatch(ctx, dropIn, expected, after, func(cur []byte, now int64) bool {
+			return before.Present && !jitSudoersExpired(cur, now)
+		}, h.nowUnix)
 	}
-	return h.Sudoers.ClearSudoersIfMatch(dropIn, expected)
+	return h.Sudoers.ClearSudoersIfMatch(dropIn, expected, token)
 }
 
 func (h *Hosts) sudoersRestoreFrom(before spi.SudoersSnapshot, dropIn string, afterPresent bool, after []byte) sudoersRestore {
@@ -495,6 +616,12 @@ func (h *Hosts) isMember(group, user string) bool {
 // RegisterCompensators registers the host undo kinds. Each checks the
 // live state first, so running it twice is harmless.
 func (h *Hosts) RegisterCompensators(j *journal.Journal) {
+	journal.Finalize(j, undoHostSudoersRestore, func(_ context.Context, r sudoersRestore) error {
+		if r.Token == "" {
+			return nil
+		}
+		return h.Sudoers.RemoveSudoersWitness(r.Name, r.Token)
+	})
 	journal.Compensate(j, undoHostSudoersRestore, func(_ context.Context, r sudoersRestore) error {
 		var content []byte
 		if r.Present {

@@ -48,3 +48,27 @@ func TestParseJITSudoersExpiry(t *testing.T) {
 		t.Fatalf("got %d ok=%v", ts, ok)
 	}
 }
+
+func TestParseSudoersOpTokenOrder(t *testing.T) {
+	tok := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	cases := [][]byte{
+		[]byte(SudoersOpPrefix + tok + "\n" + JITSudoersExpiryPrefix + "1700000120\nops ALL=(ALL) NOPASSWD:ALL\n"),
+		[]byte(JITSudoersExpiryPrefix + "1700000120\n" + SudoersOpPrefix + tok + "\nops ALL=(ALL) NOPASSWD:ALL\n"),
+	}
+	for _, c := range cases {
+		got, ok := ParseSudoersOpToken(c)
+		if !ok || got != tok {
+			t.Fatalf("token %q ok=%v in %q", got, ok, c)
+		}
+		exp, ok := ParseJITSudoersExpiry(c)
+		if !ok || exp != 1700000120 {
+			t.Fatalf("expiry %d ok=%v in %q", exp, ok, c)
+		}
+	}
+	if _, ok := ParseSudoersOpToken([]byte(SudoersOpPrefix + "bad/token\n")); ok {
+		t.Fatal("invalid token accepted")
+	}
+	if _, ok := ParseSudoersOpToken([]byte("ops ALL=(ALL) NOPASSWD:ALL\n")); ok {
+		t.Fatal("missing token accepted")
+	}
+}

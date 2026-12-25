@@ -37,6 +37,8 @@ func TestParse(t *testing.T) {
 	}
 }
 
+const tokAlice = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
 func TestSudoersCASConflictAndClear(t *testing.T) {
 	dir := t.TempDir()
 	sudoersDir := filepath.Join(dir, "sudoers.d")
@@ -62,7 +64,7 @@ func TestSudoersCASConflictAndClear(t *testing.T) {
 	}
 
 	// ReplaceSudoersIfMatch with stale expectation returns fault.Conflict without touching disk.
-	err = s.ReplaceSudoersIfMatch(context.Background(), "alice", spi.SudoersExpect{Present: false}, true, []byte("other\n"))
+	err = s.ReplaceSudoersIfMatch(context.Background(), "alice", spi.SudoersExpect{Present: false}, []byte("other\n"), nil, func() (int64, error) { return 1, nil })
 	if !errors.Is(err, fault.Conflict) {
 		t.Fatalf("expected fault.Conflict, got %v", err)
 	}
@@ -72,16 +74,86 @@ func TestSudoersCASConflictAndClear(t *testing.T) {
 	}
 
 	// ClearSudoersIfMatch with wrong SHA returns fault.Conflict.
-	err = s.ClearSudoersIfMatch("alice", spi.SudoersExpect{Present: true, SHA256: "wrong"})
+	err = s.ClearSudoersIfMatch("alice", spi.SudoersExpect{Present: true, SHA256: "wrong"}, tokAlice)
 	if !errors.Is(err, fault.Conflict) {
 		t.Fatalf("expected fault.Conflict on clear mismatch, got %v", err)
 	}
 
 	// ClearSudoersIfMatch with matching SHA removes the file.
-	if err := s.ClearSudoersIfMatch("alice", spi.SudoersExpect{Present: true, SHA256: sha256hex.Sum(orig)}); err != nil {
+	if err := s.ClearSudoersIfMatch("alice", spi.SudoersExpect{Present: true, SHA256: sha256hex.Sum(orig)}, tokAlice); err != nil {
 		t.Fatalf("clear with matching SHA failed: %v", err)
 	}
 	if _, err := os.Stat(s.SudoersPath("alice")); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("expected drop-in removed, stat err=%v", err)
+	}
+}
+
+func TestSudoersWitnessLifecycle(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "sudoers.d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s := &System{Etc: dir}
+	orig := []byte("alice ALL=(ALL) NOPASSWD:ALL\n")
+	if err := os.WriteFile(s.SudoersPath("alice"), orig, 0o440); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ClearSudoersIfMatch("alice", spi.SudoersExpect{Present: true, SHA256: sha256hex.Sum(orig)}, tokAlice); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.SudoersPath("alice")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("live file should be isolated: %v", err)
+	}
+	ws, err := s.ListSudoersWitnesses()
+	if err != nil || len(ws) != 1 || ws[0].Name != "alice" || ws[0].Token != tokAlice {
+		t.Fatalf("witness list: %+v %v", ws, err)
+	}
+	now := func() (int64, error) { return 100, nil }
+	before := spi.SudoersSnapshot{Present: true, Content: orig, Mode: 0o440, UID: os.Getuid(), GID: os.Getgid()}
+	if err := s.RevertSudoers("alice", tokAlice, before, func([]byte, int64) bool { return true }, false, "", 0, now); err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(s.SudoersPath("alice"))
+	if err != nil || string(got) != string(orig) {
+		t.Fatalf("restore from witness: %q %v", got, err)
+	}
+	ws, err = s.ListSudoersWitnesses()
+	if err != nil || len(ws) != 0 {
+		t.Fatalf("witness should be removed: %+v %v", ws, err)
+	}
+
+	// No witness: clear revert must not recreate a deleted grant.
+	if err := os.Remove(s.SudoersPath("alice")); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RevertSudoers("alice", tokAlice, before, func([]byte, int64) bool { return true }, false, "", 0, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(s.SudoersPath("alice")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("revert without witness recreated grant: %v", err)
+	}
+}
+
+func TestSudoersWitnessRejectsBadIDs(t *testing.T) {
+	s := &System{Etc: t.TempDir()}
+	for _, tc := range [][2]string{{"../x", tokAlice}, {"alice", "short"}, {"al.ice", tokAlice}, {"alice", tokAlice + "/"}} {
+		if err := s.ClearSudoersIfMatch(tc[0], spi.SudoersExpect{}, tc[1]); err == nil {
+			t.Fatalf("accepted bad id %q %q", tc[0], tc[1])
+		}
+		if err := s.RemoveSudoersWitness(tc[0], tc[1]); err == nil {
+			t.Fatalf("remove accepted bad id %q %q", tc[0], tc[1])
+		}
+	}
+}
+
+func TestParseSudoersWitnessFile(t *testing.T) {
+	name, tok, ok := ParseSudoersWitnessFile(".airctl-undo-jit-alice-" + tokAlice)
+	if !ok || name != "jit-alice" || tok != tokAlice {
+		t.Fatalf("parse: %q %q %v", name, tok, ok)
+	}
+	for _, bad := range []string{"airctl-alice", ".airctl-undo-alice-short", ".airctl-undo-../x-" + tokAlice, ".airctl-undo--" + tokAlice} {
+		if _, _, ok := ParseSudoersWitnessFile(bad); ok {
+			t.Fatalf("accepted %q", bad)
+		}
 	}
 }

@@ -164,13 +164,14 @@ type Journal struct {
 	ids          ids.IDs
 	recoverers   map[string]Recoverer
 	compensators map[string]Compensator
+	finalizers   map[string]Compensator
 }
 
 // New builds a journal over store, keeping backups under backupRoot. It
 // registers the file compensators it owns itself (see files.go).
 func New(store port.Store, files spi.Files, backupRoot string, clock clock.Clock, ids ids.IDs) *Journal {
 	j := &Journal{store: store, files: files, backupRoot: backupRoot, clock: clock, ids: ids,
-		recoverers: map[string]Recoverer{}, compensators: map[string]Compensator{}}
+		recoverers: map[string]Recoverer{}, compensators: map[string]Compensator{}, finalizers: map[string]Compensator{}}
 	j.registerFiles()
 	return j
 }
@@ -353,14 +354,61 @@ func (o *Op) Applied(ctx context.Context) error {
 	return nil
 }
 
+// Finalize registers a best-effort cleanup for kind, run after the
+// operation that recorded the step has committed. It is not an undo:
+// rollback never calls it. Registering a kind twice panics.
+func Finalize[P any](j *Journal, kind string, fn func(ctx context.Context, p P) error) {
+	if _, dup := j.finalizers[kind]; dup {
+		panic("journal: finalizer registered twice: " + kind)
+	}
+	j.finalizers[kind] = func(ctx context.Context, raw json.RawMessage) error {
+		var p P
+		if err := jsonstrict.Decode(raw, &p); err != nil {
+			return fmt.Errorf("decode %s payload: %w", kind, err)
+		}
+		return fn(ctx, p)
+	}
+}
+
 // Commit finishes the operation; the changes commit atomically with the
-// state change.
+// state change. Finalizers run afterwards and cannot fail the commit.
 func (o *Op) Commit(ctx context.Context, changes ...Change) error {
 	if err := o.advance(ctx, Committed, changes...); err != nil {
 		return err
 	}
 	o.pruneBackups()
+	o.runFinalizers(ctx)
 	return nil
+}
+
+func (o *Op) runFinalizers(ctx context.Context) {
+	for _, step := range o.undo {
+		if f, ok := o.j.finalizers[step.Kind]; ok {
+			_ = f(ctx, step.Payload)
+		}
+	}
+}
+
+// UnfinishedUndo returns the undo steps of every operation that is not
+// committed or rolled back. A decode failure is returned to the caller.
+func (j *Journal) UnfinishedUndo(ctx context.Context) ([]Step, error) {
+	var ops []port.Operation
+	if err := j.store.Read(ctx, func(tx port.Tx) error {
+		var err error
+		ops, err = tx.UnfinishedOps()
+		return err
+	}); err != nil {
+		return nil, err
+	}
+	var out []Step
+	for _, rec := range ops {
+		var steps []Step
+		if err := jsonstrict.Decode([]byte(rec.Undo), &steps); err != nil {
+			return nil, fmt.Errorf("journal: operation %s undo: %w", rec.ID, err)
+		}
+		out = append(out, steps...)
+	}
+	return out, nil
 }
 
 // Abort replays undo in reverse and records rolled_back. It returns cause

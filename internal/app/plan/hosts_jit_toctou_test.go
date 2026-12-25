@@ -32,7 +32,6 @@ type sudoersRollbackFixture struct {
 	h       *Hosts
 	op      *journal.Op
 	renewed []byte
-	expired []byte
 }
 
 func newSudoersRollbackFixture(t *testing.T) *sudoersRollbackFixture {
@@ -44,7 +43,6 @@ func newSudoersRollbackFixture(t *testing.T) *sudoersRollbackFixture {
 	now := time.Now()
 	clk := hostfake.NewClock(now)
 	renewed := []byte(fmt.Sprintf("%s%d\nalice ALL=(ALL) NOPASSWD:ALL\n", JITSudoersExpiryPrefix, now.Unix()+3600))
-	expired := []byte(fmt.Sprintf("%s%d\nalice ALL=(ALL) NOPASSWD:ALL\n", JITSudoersExpiryPrefix, now.Unix()-60))
 	if err := acc.SeedSudoers("jit-alice", renewed); err != nil {
 		t.Fatal(err)
 	}
@@ -52,7 +50,7 @@ func newSudoersRollbackFixture(t *testing.T) *sudoersRollbackFixture {
 		t.Fatal(err)
 	}
 	j := journal.New(teststore.New(t), fs, "/var/lib/airctl/backups", clk, &hostfake.IDs{})
-	h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, OpsUser: "ops", OpsGroup: "ops"}
+	h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, IDs: &hostfake.IDs{}, Journal: j, OpsUser: "ops", OpsGroup: "ops"}
 	h.RegisterCompensators(j)
 	scope := journal.NewScope(j, func(tx port.Tx) port.Tx { return tx })
 	j.Recoverer("test.sudoers", journal.Recoverer{})
@@ -66,10 +64,14 @@ func newSudoersRollbackFixture(t *testing.T) *sudoersRollbackFixture {
 	if _, err := h.Run(ctx, op, step); err != nil {
 		t.Fatal(err)
 	}
-	if got, _, _ := acc.ReadSudoers("jit-alice"); !bytes.Equal(got, expired) {
+	got, _, _ := acc.ReadSudoers("jit-alice")
+	if exp, ok := ParseJITSudoersExpiry(got); !ok || exp != now.Unix()-60 {
 		t.Fatalf("step did not install expired content: %q", got)
 	}
-	return &sudoersRollbackFixture{fs: fs, acc: acc, clk: clk, h: h, op: op, renewed: renewed, expired: expired}
+	if _, ok := ParseSudoersOpToken(got); !ok {
+		t.Fatalf("step did not stamp an operation token: %q", got)
+	}
+	return &sudoersRollbackFixture{fs: fs, acc: acc, clk: clk, h: h, op: op, renewed: renewed}
 }
 
 // TestSudoersRollbackIsSerializedWithConditionalDelete holds the expiry
@@ -164,7 +166,7 @@ func TestSudoersRollbackRemovesDropInAbsentBeforeStep(t *testing.T) {
 	acc.AddUser("alice")
 	clk := hostfake.NewClock(time.Now())
 	j := journal.New(teststore.New(t), fs, "/var/lib/airctl/backups", clk, &hostfake.IDs{})
-	h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, OpsUser: "ops", OpsGroup: "ops"}
+	h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, IDs: &hostfake.IDs{}, Journal: j, OpsUser: "ops", OpsGroup: "ops"}
 	h.RegisterCompensators(j)
 	scope := journal.NewScope(j, func(tx port.Tx) port.Tx { return tx })
 	j.Recoverer("test.sudoers", journal.Recoverer{})
@@ -199,7 +201,7 @@ func TestSudoersSweepBetweenCaptureAndWriteRejectedByCAS(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := journal.New(teststore.New(t), fs, "/var/lib/airctl/backups", clk, &hostfake.IDs{})
-	h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, OpsUser: "ops", OpsGroup: "ops"}
+	h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, IDs: &hostfake.IDs{}, Journal: j, OpsUser: "ops", OpsGroup: "ops"}
 	h.RegisterCompensators(j)
 	scope := journal.NewScope(j, func(tx port.Tx) port.Tx { return tx })
 	j.Recoverer("test.sudoers", journal.Recoverer{})
@@ -263,7 +265,7 @@ func TestSudoersRollbackDoesNotReinstateExpiredBefore(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := journal.New(teststore.New(t), fs, "/var/lib/airctl/backups", clk, &hostfake.IDs{})
-	h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, OpsUser: "ops", OpsGroup: "ops"}
+	h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, IDs: &hostfake.IDs{}, Journal: j, OpsUser: "ops", OpsGroup: "ops"}
 	h.RegisterCompensators(j)
 	scope := journal.NewScope(j, func(tx port.Tx) port.Tx { return tx })
 	j.Recoverer("test.sudoers", journal.Recoverer{})
@@ -326,7 +328,7 @@ func TestSudoersPostInstallFailureRestoresValidBefore(t *testing.T) {
 			return fmt.Errorf("simulated visudo -cq failure")
 		}
 		j := journal.New(teststore.New(t), fs, "/var/lib/airctl/backups", clk, &hostfake.IDs{})
-		h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, OpsUser: "ops", OpsGroup: "ops"}
+		h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, IDs: &hostfake.IDs{}, Journal: j, OpsUser: "ops", OpsGroup: "ops"}
 		h.RegisterCompensators(j)
 		scope := journal.NewScope(j, func(tx port.Tx) port.Tx { return tx })
 		j.Recoverer("test.sudoers", journal.Recoverer{})
@@ -376,7 +378,7 @@ func TestSudoersPostInstallFailureRestoresValidBefore(t *testing.T) {
 			return fmt.Errorf("simulated visudo -cq failure")
 		}
 		j := journal.New(teststore.New(t), fs, "/var/lib/airctl/backups", clk, &hostfake.IDs{})
-		h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, OpsUser: "ops", OpsGroup: "ops"}
+		h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, IDs: &hostfake.IDs{}, Journal: j, OpsUser: "ops", OpsGroup: "ops"}
 		h.RegisterCompensators(j)
 		scope := journal.NewScope(j, func(tx port.Tx) port.Tx { return tx })
 		j.Recoverer("test.sudoers", journal.Recoverer{})
@@ -421,7 +423,7 @@ func TestSudoersPostInstallFailureRestoresValidBefore(t *testing.T) {
 			return fmt.Errorf("simulated visudo -cq failure")
 		}
 		j := journal.New(teststore.New(t), fs, "/var/lib/airctl/backups", clk, &hostfake.IDs{})
-		h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, OpsUser: "ops", OpsGroup: "ops"}
+		h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, IDs: &hostfake.IDs{}, Journal: j, OpsUser: "ops", OpsGroup: "ops"}
 		h.RegisterCompensators(j)
 		scope := journal.NewScope(j, func(tx port.Tx) port.Tx { return tx })
 		j.Recoverer("test.sudoers", journal.Recoverer{})
@@ -467,7 +469,7 @@ func TestSudoersRollbackIsNoOpWhenWriteNeverRan(t *testing.T) {
 		t.Fatal(err)
 	}
 	j := journal.New(teststore.New(t), fs, "/var/lib/airctl/backups", clk, &hostfake.IDs{})
-	h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, OpsUser: "ops", OpsGroup: "ops"}
+	h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, IDs: &hostfake.IDs{}, Journal: j, OpsUser: "ops", OpsGroup: "ops"}
 	h.RegisterCompensators(j)
 	scope := journal.NewScope(j, func(tx port.Tx) port.Tx { return tx })
 	j.Recoverer("test.sudoers", journal.Recoverer{})
@@ -481,7 +483,7 @@ func TestSudoersRollbackIsNoOpWhenWriteNeverRan(t *testing.T) {
 		t.Fatal(err)
 	}
 	plannedAfter := []byte("alice ALL=(ALL) NOPASSWD:ALL\n")
-	undoStep, err := h.sudoersUndoStep(op, "alice", before, true, plannedAfter)
+	undoStep, err := h.sudoersUndoStep(op, "alice", before, true, plannedAfter, (&hostfake.IDs{}).Token())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -512,7 +514,7 @@ func TestSudoersNilClockReturnsError(t *testing.T) {
 	acc.AddUser("alice")
 	clk := hostfake.NewClock(time.Now())
 	j := journal.New(teststore.New(t), fs, "/var/lib/airctl/backups", clk, &hostfake.IDs{})
-	h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: nil, OpsUser: "ops", OpsGroup: "ops"}
+	h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: nil, IDs: &hostfake.IDs{}, Journal: j, OpsUser: "ops", OpsGroup: "ops"}
 	h.RegisterCompensators(j)
 	scope := journal.NewScope(j, func(tx port.Tx) port.Tx { return tx })
 	j.Recoverer("test.sudoers", journal.Recoverer{})
@@ -544,7 +546,7 @@ func TestSudoersRollbackDoesNotOverwriteLaterGrant(t *testing.T) {
 	now := time.Now()
 	clk := hostfake.NewClock(now)
 	j := journal.New(teststore.New(t), fs, "/var/lib/airctl/backups", clk, &hostfake.IDs{})
-	h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, OpsUser: "ops", OpsGroup: "ops"}
+	h := &Hosts{Directory: acc, Users: acc, Groups: acc, Sudoers: acc, Clock: clk, IDs: &hostfake.IDs{}, Journal: j, OpsUser: "ops", OpsGroup: "ops"}
 	h.RegisterCompensators(j)
 	scope := journal.NewScope(j, func(tx port.Tx) port.Tx { return tx })
 	j.Recoverer("test.sudoers", journal.Recoverer{})

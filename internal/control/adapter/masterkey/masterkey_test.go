@@ -110,3 +110,27 @@ func TestKeyIDDerived(t *testing.T) {
 		t.Fatal("the ID reveals the key")
 	}
 }
+
+func TestSealAndOpenRejectEmptyBinding(t *testing.T) {
+	k, err := New(bytes.Repeat([]byte{5}, Size), tokens{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	valid := port.Binding{Table: "sso_oidc_keys", Row: "k1", Purpose: "EdDSA"}
+	sealed, err := k.Seal(valid, []byte("secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, bad := range []port.Binding{
+		{},
+		{Table: "", Row: "k1", Purpose: "EdDSA"},
+		{Table: "sso_oidc_keys", Row: "k1", Purpose: ""},
+	} {
+		if _, err := k.Seal(bad, []byte("secret")); err == nil {
+			t.Errorf("Seal accepted invalid binding %+v", bad)
+		}
+		if _, err := k.Open(bad, sealed); err == nil {
+			t.Errorf("Open accepted invalid binding %+v", bad)
+		}
+	}
+}

@@ -590,3 +590,49 @@ type staticBackends struct {
 
 func (s staticBackends) For(spi.RuntimeKind) (spi.Backend, error) { return s.b, nil }
 func (s staticBackends) Kinds() []spi.RuntimeKind                 { return []spi.RuntimeKind{spi.RuntimeDocker} }
+
+func TestTaskStartRejectsNilStore(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	st := teststore.Open(t, filepath.Join(t.TempDir(), "airctl.db"))
+	clk := clock.System{}
+	idGen := ids.Random{Clock: clk}
+	fs := hostfake.NewFiles("/srv/airctl/.airctl/data/host/backups")
+	j := journal.New(st, fs, "/srv/airctl/.airctl/data/host/backups", clk, idGen)
+	jScope := journal.NewScope(j, func(port.Tx) struct{} { return struct{}{} })
+
+	m := &Module{
+		Env:      module.Env{Layout: layout.Layout{Root: "/srv/airctl"}, Clock: clk, IDs: idGen, Events: &spyPublisher{}},
+		Store:    nil,
+		Journal:  jScope,
+		Backends: staticBackends{b: readyExtBackend{}},
+		Files:    fs,
+	}
+
+	if _, err := m.start(&module.Call{
+		Ctx: ctx,
+		Params: &api.ExtCall{
+			Runtime: "docker",
+			Name:    "image.pull",
+			Params:  json.RawMessage(`{"image":"alpine:latest"}`),
+		},
+	}); err == nil {
+		t.Fatal("start with nil Store succeeded, want error")
+	}
+
+	// Verify no journal op was opened and task directory was not created.
+	var openCount int
+	if err := st.Read(ctx, func(tx port.Tx) error {
+		ops, err := tx.OpenIntents()
+		openCount = len(ops)
+		return err
+	}); err != nil {
+		t.Fatalf("OpenIntents: %v", err)
+	}
+	if openCount != 0 {
+		t.Fatalf("nil Store must not open journal ops, got %d", openCount)
+	}
+	if exists, err := fs.Exists(m.dir()); err != nil || exists {
+		t.Fatalf("nil Store must not create task dir: exists=%v err=%v", exists, err)
+	}
+}

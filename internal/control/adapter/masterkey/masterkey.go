@@ -93,6 +93,9 @@ func LoadNext(dir, name string, ids ids.IDs) (*Key, error) {
 // Seal encrypts plaintext bound to b: a random nonce, then the
 // ciphertext.
 func (k *Key) Seal(b port.Binding, plaintext []byte) ([]byte, error) {
+	if b.Table == "" || b.Purpose == "" {
+		return nil, errors.New("master key: binding requires non-empty table and purpose")
+	}
 	// a fresh random token (hex) gives the nonce
 	tok, err := hex.DecodeString(k.ids.Token())
 	if err != nil || len(tok) < k.aead.NonceSize() {
@@ -104,6 +107,9 @@ func (k *Key) Seal(b port.Binding, plaintext []byte) ([]byte, error) {
 
 // Open decrypts a record sealed by Seal under the same binding.
 func (k *Key) Open(b port.Binding, sealed []byte) ([]byte, error) {
+	if b.Table == "" || b.Purpose == "" {
+		return nil, errors.New("master key: binding requires non-empty table and purpose")
+	}
 	n := k.aead.NonceSize()
 	if len(sealed) < n {
 		return nil, errors.New("master key: sealed record too short")

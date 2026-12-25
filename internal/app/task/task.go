@@ -120,6 +120,9 @@ func (m *Module) logPath(op string) string { return path.Join(m.taskDir(op), "lo
 // ready runtime, the credential's file), opens the receipt's operation
 // and its promise, and answers; the task runs after the reply.
 func (m *Module) start(c *module.Call) (any, error) {
+	if m.Store == nil {
+		return nil, errors.New("task store not configured")
+	}
 	p := c.Params.(*api.ExtCall)
 	d, ok := api.Extension(p.Runtime, p.Name)
 	if !ok || !d.Long {

@@ -36,7 +36,15 @@ func checkSealed(root string) ([]Violation, error) {
 	fset := token.NewFileSet()
 	registered := parseSealedRegistry(fset, filepath.Join(root, sealedRegistry))
 
-	var out []Violation
+	type parsedSealedFile struct {
+		rel         string
+		file        *ast.File
+		aliases     map[string]bool
+		bareAllowed bool
+	}
+	byDir := map[string][]parsedSealedFile{}
+	var dirs []string
+
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -58,45 +66,94 @@ func checkSealed(root string) ([]Violation, error) {
 			return err
 		}
 		aliases, bareAllowed := resolveSealedPortImports(f, rel)
-		if len(aliases) == 0 && !bareAllowed {
-			return nil
+		dir := path.Dir(rel)
+		if _, seen := byDir[dir]; !seen {
+			dirs = append(dirs, dir)
 		}
-		localTypes := collectBindingTypeAliases(f, aliases, bareAllowed)
-		isBinding := func(e ast.Expr) bool {
-			return isBindingType(e, aliases, bareAllowed, localTypes)
-		}
-		bindingVars := collectBindingVars(f, isBinding)
-
-		ast.Inspect(f, func(n ast.Node) bool {
-			switch node := n.(type) {
-			case *ast.CompositeLit:
-				if !isBinding(node.Type) {
-					return true
-				}
-				if v, bad := validateBindingLiteral(rel, node, registered); bad {
-					out = append(out, v)
-				}
-			case *ast.AssignStmt:
-				if rel == sealedRegistryConsumer {
-					return true
-				}
-				for _, lhs := range node.Lhs {
-					sel, ok := lhs.(*ast.SelectorExpr)
-					if !ok || (sel.Sel.Name != "Table" && sel.Sel.Name != "Purpose") {
-						continue
-					}
-					if id, ok := sel.X.(*ast.Ident); ok && bindingVars[id.Name] {
-						out = append(out, Violation{rel, "sealed", "Binding." + sel.Sel.Name + " must be set in a keyed composite literal, not mutated via assignment"})
-					} else if inner, ok := sel.X.(*ast.SelectorExpr); ok && inner.Sel.Name == "Binding" {
-						out = append(out, Violation{rel, "sealed", "Binding." + sel.Sel.Name + " must be set in a keyed composite literal, not mutated via assignment"})
-					}
-				}
-			}
-			return true
+		byDir[dir] = append(byDir[dir], parsedSealedFile{
+			rel:         rel,
+			file:        f,
+			aliases:     aliases,
+			bareAllowed: bareAllowed,
 		})
 		return nil
 	})
-	return out, err
+	if err != nil {
+		return nil, err
+	}
+
+	var out []Violation
+	for _, dir := range dirs {
+		files := byDir[dir]
+		// Collect package-scoped type aliases transitively across all files in
+		// the directory so fileB.go constructing B{...} (where fileA.go defines
+		// type B = port.Binding) is caught even if fileB.go does not import port.
+		pkgTypes := map[string]bool{}
+		type fileSpec struct {
+			pf   parsedSealedFile
+			spec *ast.TypeSpec
+		}
+		var specs []fileSpec
+		for _, pf := range files {
+			ast.Inspect(pf.file, func(n ast.Node) bool {
+				if ts, ok := n.(*ast.TypeSpec); ok {
+					specs = append(specs, fileSpec{pf: pf, spec: ts})
+				}
+				return true
+			})
+		}
+		for changed := true; changed; {
+			changed = false
+			for _, fs := range specs {
+				if pkgTypes[fs.spec.Name.Name] {
+					continue
+				}
+				if isBindingType(fs.spec.Type, fs.pf.aliases, fs.pf.bareAllowed, pkgTypes) {
+					pkgTypes[fs.spec.Name.Name] = true
+					changed = true
+				}
+			}
+		}
+
+		for _, pf := range files {
+			if len(pf.aliases) == 0 && !pf.bareAllowed && len(pkgTypes) == 0 {
+				continue
+			}
+			isBinding := func(e ast.Expr) bool {
+				return isBindingType(e, pf.aliases, pf.bareAllowed, pkgTypes)
+			}
+			bindingVars := collectBindingVars(pf.file, isBinding)
+
+			ast.Inspect(pf.file, func(n ast.Node) bool {
+				switch node := n.(type) {
+				case *ast.CompositeLit:
+					if !isBinding(node.Type) {
+						return true
+					}
+					if v, bad := validateBindingLiteral(pf.rel, node, registered); bad {
+						out = append(out, v)
+					}
+				case *ast.AssignStmt:
+					if pf.rel == sealedRegistryConsumer {
+						return true
+					}
+					for _, lhs := range node.Lhs {
+						sel, ok := lhs.(*ast.SelectorExpr)
+						if !ok || (sel.Sel.Name != "Table" && sel.Sel.Name != "Purpose") {
+							continue
+						}
+						if id, ok := sel.X.(*ast.Ident); ok && bindingVars[id.Name] {
+							out = append(out, Violation{pf.rel, "sealed", "Binding." + sel.Sel.Name + " must be set in a keyed composite literal, not mutated via assignment"})
+						} else if inner, ok := sel.X.(*ast.SelectorExpr); ok && inner.Sel.Name == "Binding" {
+							out = append(out, Violation{pf.rel, "sealed", "Binding." + sel.Sel.Name + " must be set in a keyed composite literal, not mutated via assignment"})
+						}
+					}
+				}
+				return true
+			})
+		}
+	}
+	return out, nil
 }
 
 func parseSealedRegistry(fset *token.FileSet, path string) map[string]sealedTableSpec {
@@ -227,32 +284,6 @@ func validateBindingLiteral(rel string, cl *ast.CompositeLit, registered map[str
 		return Violation{rel, "sealed", "purpose " + purposeLit + " is not registered for table " + tableLit + " in port.SealedColumns: a master key rotation would not reseal it"}, true
 	}
 	return Violation{}, false
-}
-
-// collectBindingTypeAliases finds local type aliases (type B = port.Binding)
-// and defined types (type B port.Binding) transitively within f.
-func collectBindingTypeAliases(f *ast.File, aliases map[string]bool, bareAllowed bool) map[string]bool {
-	localTypes := map[string]bool{}
-	var specs []*ast.TypeSpec
-	ast.Inspect(f, func(n ast.Node) bool {
-		if ts, ok := n.(*ast.TypeSpec); ok {
-			specs = append(specs, ts)
-		}
-		return true
-	})
-	for changed := true; changed; {
-		changed = false
-		for _, ts := range specs {
-			if localTypes[ts.Name.Name] {
-				continue
-			}
-			if isBindingType(ts.Type, aliases, bareAllowed, localTypes) {
-				localTypes[ts.Name.Name] = true
-				changed = true
-			}
-		}
-	}
-	return localTypes
 }
 
 // collectBindingVars collects identifier names in f declared or initialized as

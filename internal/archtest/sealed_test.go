@@ -123,6 +123,18 @@ type myBinding = port.Binding
 var _ = myBinding{Table: "unregistered_type_alias", Row: "1", Purpose: "p"}
 `)
 
+	// 10b. Negative sample: cross-file same-package type alias bypass (fileB does not import port).
+	writeSampleFile(t, root, "internal/control/app/badcrossalias/alias.go", `package badcrossalias
+
+import "github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+
+type crossBinding = port.Binding
+`)
+	writeSampleFile(t, root, "internal/control/app/badcrossalias/use.go", `package badcrossalias
+
+var _ = crossBinding{Table: "unregistered_cross_alias", Row: "1", Purpose: "p"}
+`)
+
 	// 11. Positive sample: registered (Table, Purpose) via arbitrary alias is allowed.
 	writeSampleFile(t, root, "internal/control/app/goodalias/good.go", `package goodalias
 
@@ -176,6 +188,7 @@ var _ = Binding{Table: "local_only", Purpose: "local"}
 		"internal/control/app/baddynpurpose/bad.go": "static Purpose",
 		"internal/control/app/badassign/bad.go":     "mutated via assignment",
 		"internal/control/app/badtypealias/bad.go":  "unregistered_type_alias",
+		"internal/control/app/badcrossalias/use.go": "unregistered_cross_alias",
 	}
 	for f, substr := range wantBad {
 		msg, ok := byFile[f]

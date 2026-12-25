@@ -278,19 +278,11 @@ func (s *System) sudoersPath(name string) string {
 	return path.Join(s.etc(), "sudoers.d", SudoersPrefix+name)
 }
 
-// WriteSudoers validates content with visudo (on a private temp file) and
-// installs it atomically as root:root 0440.
-func (s *System) WriteSudoers(ctx context.Context, name string, content []byte) error {
+// CaptureSudoers reads the drop-in with its mode and owner under sudoersMu.
+func (s *System) CaptureSudoers(name string) (spi.SudoersSnapshot, error) {
 	s.sudoersMu.Lock()
 	defer s.sudoersMu.Unlock()
-	return s.writeSudoersUnlocked(ctx, name, content)
-}
-
-// RemoveSudoers removes the drop-in (missing is fine).
-func (s *System) RemoveSudoers(name string) error {
-	s.sudoersMu.Lock()
-	defer s.sudoersMu.Unlock()
-	return s.removeSudoersUnlocked(name)
+	return s.captureSudoersUnlocked(name)
 }
 
 // captureSudoersUnlocked reads the drop-in with its mode and owner. The
@@ -306,20 +298,14 @@ func (s *System) captureSudoersUnlocked(name string) (spi.SudoersSnapshot, error
 	return spi.SudoersSnapshot{Present: true, Content: b, Mode: st.Mode & 0o7777, UID: int(st.Uid), GID: int(st.Gid)}, nil
 }
 
-// writeSudoersUnlocked validates and installs content as root:root 0440.
-// The caller must hold sudoersMu.
-func (s *System) writeSudoersUnlocked(ctx context.Context, name string, content []byte) error {
-	if _, err := execx.Run(ctx, []string{"/usr/sbin/visudo", "-cq", "-f", "-"}, execx.Options{Stdin: content, Timeout: time.Minute}); err != nil {
-		return fmt.Errorf("visudo rejected drop-in: %w", err)
+func sudoersMatches(cur spi.SudoersSnapshot, exp spi.SudoersExpect) bool {
+	if cur.Present != exp.Present {
+		return false
 	}
-	if err := fsx.WriteFileAt(s.sudoersPath(name), content, 0o440, 0, 0); err != nil {
-		return err
+	if !exp.Present {
+		return true
 	}
-	if _, err := execx.Run(ctx, []string{"/usr/sbin/visudo", "-cq"}, execx.Options{Timeout: time.Minute}); err != nil {
-		_ = fsx.RemoveAt(s.sudoersPath(name))
-		return fmt.Errorf("visudo -c failed after install (drop-in removed): %w", err)
-	}
-	return nil
+	return sha256hex.Sum(cur.Content) == exp.SHA256
 }
 
 // removeSudoersUnlocked removes the drop-in (missing is fine). Caller holds sudoersMu.
@@ -331,34 +317,54 @@ func (s *System) removeSudoersUnlocked(name string) error {
 	return err
 }
 
-// ReplaceSudoers captures the prior drop-in and installs content under one
-// hold of sudoersMu.
-func (s *System) ReplaceSudoers(ctx context.Context, name string, content []byte) (spi.SudoersSnapshot, error) {
+// ReplaceSudoersIfMatch validates content and installs it atomically as
+// root:root 0440 under sudoersMu only when the live drop-in still matches
+// expected. If post-install visudo -cq fails, it restores the prior snapshot
+// when cur.Present && restoreBeforeOnFail, otherwise removes the bad file.
+func (s *System) ReplaceSudoersIfMatch(ctx context.Context, name string, expected spi.SudoersExpect, restoreBeforeOnFail bool, content []byte) error {
 	s.sudoersMu.Lock()
 	defer s.sudoersMu.Unlock()
-	before, err := s.captureSudoersUnlocked(name)
+	cur, err := s.captureSudoersUnlocked(name)
 	if err != nil {
-		return spi.SudoersSnapshot{}, err
+		return err
 	}
-	if err := s.writeSudoersUnlocked(ctx, name, content); err != nil {
-		return spi.SudoersSnapshot{}, err
+	if !sudoersMatches(cur, expected) {
+		return fault.New(fault.Conflict, "sudoers %s changed before mutation", name)
 	}
-	return before, nil
+	if _, err := execx.Run(ctx, []string{"/usr/sbin/visudo", "-cq", "-f", "-"}, execx.Options{Stdin: content, Timeout: time.Minute}); err != nil {
+		return fmt.Errorf("visudo rejected drop-in: %w", err)
+	}
+	if err := fsx.WriteFileAt(s.sudoersPath(name), content, 0o440, 0, 0); err != nil {
+		return err
+	}
+	if _, err := execx.Run(ctx, []string{"/usr/sbin/visudo", "-cq"}, execx.Options{Timeout: time.Minute}); err != nil {
+		if cur.Present && restoreBeforeOnFail {
+			if rerr := fsx.WriteFileAt(s.sudoersPath(name), cur.Content, cur.Mode, cur.UID, cur.GID); rerr != nil {
+				return fmt.Errorf("visudo -c failed after install: %w", errors.Join(err, fmt.Errorf("restore prior drop-in: %w", rerr)))
+			}
+			return fmt.Errorf("visudo -c failed after install (prior drop-in restored): %w", err)
+		}
+		if rerr := s.removeSudoersUnlocked(name); rerr != nil {
+			return fmt.Errorf("visudo -c failed after install: %w", errors.Join(err, fmt.Errorf("remove bad drop-in: %w", rerr)))
+		}
+		return fmt.Errorf("visudo -c failed after install (drop-in removed): %w", err)
+	}
+	return nil
 }
 
-// ClearSudoers captures the prior drop-in and removes it under one hold of
-// sudoersMu.
-func (s *System) ClearSudoers(name string) (spi.SudoersSnapshot, error) {
+// ClearSudoersIfMatch removes the drop-in under sudoersMu only when the live
+// drop-in still matches expected.
+func (s *System) ClearSudoersIfMatch(name string, expected spi.SudoersExpect) error {
 	s.sudoersMu.Lock()
 	defer s.sudoersMu.Unlock()
-	before, err := s.captureSudoersUnlocked(name)
+	cur, err := s.captureSudoersUnlocked(name)
 	if err != nil {
-		return spi.SudoersSnapshot{}, err
+		return err
 	}
-	if err := s.removeSudoersUnlocked(name); err != nil {
-		return spi.SudoersSnapshot{}, err
+	if !sudoersMatches(cur, expected) {
+		return fault.New(fault.Conflict, "sudoers %s changed before clear", name)
 	}
-	return before, nil
+	return s.removeSudoersUnlocked(name)
 }
 
 // RevertSudoers undoes a Replace/Clear when the live drop-in still matches
@@ -405,15 +411,6 @@ func (s *System) ListJITSudoers() ([]string, error) {
 		}
 	}
 	return out, nil
-}
-
-// ReadSudoers reads a managed drop-in. present is false when it does not exist.
-func (s *System) ReadSudoers(name string) ([]byte, bool, error) {
-	b, err := os.ReadFile(s.sudoersPath(name))
-	if errors.Is(err, os.ErrNotExist) {
-		return nil, false, nil
-	}
-	return b, err == nil, err
 }
 
 // RemoveSudoersIf removes name only if it is still present and drop accepts

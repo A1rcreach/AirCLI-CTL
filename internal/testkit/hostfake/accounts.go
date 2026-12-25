@@ -34,12 +34,17 @@ type Accounts struct {
 	// sudoersMu is taken. Tests use it to observe that a rollback has
 	// entered the adapter while a sweep still holds the lock.
 	BeforeSudoersRevertAttempt func(name string)
-	// AfterSudoersCaptureInReplace runs inside ReplaceSudoers/ClearSudoers
-	// after the prior snapshot is taken and before the mutation, while
-	// sudoersMu is held. Tests that need to observe the critical section
-	// can block here; they must not call other sudoers methods (deadlock).
-	AfterSudoersCaptureInReplace func(name string)
-	nextUID                      uint32
+	// AfterSudoersCapture runs at the end of CaptureSudoers after sudoersMu
+	// is released. Tests use it to interleave a sweep or concurrent write
+	// between CaptureSudoers and ReplaceSudoersIfMatch/ClearSudoersIfMatch.
+	AfterSudoersCapture func(name string)
+	// ValidateSudoersPreInstall simulates pre-install visudo -cq -f -
+	// validation failure before disk is touched.
+	ValidateSudoersPreInstall func(name string, content []byte) error
+	// ValidateSudoersPostInstall simulates post-install visudo -cq
+	// validation failure while sudoersMu is still held.
+	ValidateSudoersPostInstall func(name string, content []byte) error
+	nextUID                    uint32
 }
 
 // NewAccounts creates root, ops (uid 1000) and a sudo group.
@@ -286,18 +291,11 @@ func (a *Accounts) ReadSudoers(name string) ([]byte, bool, error) {
 	return b, err == nil, err
 }
 
-// WriteSudoers writes a drop-in.
-func (a *Accounts) WriteSudoers(ctx context.Context, name string, content []byte) error {
+// SeedSudoers writes a drop-in directly for test fixture setup.
+func (a *Accounts) SeedSudoers(name string, content []byte) error {
 	a.sudoersMu.Lock()
 	defer a.sudoersMu.Unlock()
 	return a.FS.WriteFile(a.SudoersPath(name), content, 0o440, 0, 0)
-}
-
-// RemoveSudoers removes a drop-in.
-func (a *Accounts) RemoveSudoers(name string) error {
-	a.sudoersMu.Lock()
-	defer a.sudoersMu.Unlock()
-	return a.FS.Remove(a.SudoersPath(name))
 }
 
 // RemoveSudoersIf removes name only if it is still present and drop accepts
@@ -321,6 +319,20 @@ func (a *Accounts) RemoveSudoersIf(name string, drop func([]byte) bool) (bool, e
 	return true, nil
 }
 
+// CaptureSudoers reads the drop-in with its mode and owner under sudoersMu.
+func (a *Accounts) CaptureSudoers(name string) (spi.SudoersSnapshot, error) {
+	a.sudoersMu.Lock()
+	snap, err := a.captureSudoersUnlocked(name)
+	a.sudoersMu.Unlock()
+	if err != nil {
+		return spi.SudoersSnapshot{}, err
+	}
+	if a.AfterSudoersCapture != nil {
+		a.AfterSudoersCapture(name)
+	}
+	return snap, nil
+}
+
 func (a *Accounts) captureSudoersUnlocked(name string) (spi.SudoersSnapshot, error) {
 	b, fi, err := a.FS.ReadFile(a.SudoersPath(name), 1<<20)
 	if errors.Is(err, os.ErrNotExist) {
@@ -332,40 +344,70 @@ func (a *Accounts) captureSudoersUnlocked(name string) (spi.SudoersSnapshot, err
 	return spi.SudoersSnapshot{Present: true, Content: b, Mode: fi.Mode, UID: int(fi.UID), GID: int(fi.GID)}, nil
 }
 
-// ReplaceSudoers captures the prior drop-in and installs content under one
-// hold of sudoersMu.
-func (a *Accounts) ReplaceSudoers(ctx context.Context, name string, content []byte) (spi.SudoersSnapshot, error) {
-	a.sudoersMu.Lock()
-	defer a.sudoersMu.Unlock()
-	before, err := a.captureSudoersUnlocked(name)
-	if err != nil {
-		return spi.SudoersSnapshot{}, err
+func sudoersMatches(cur spi.SudoersSnapshot, exp spi.SudoersExpect) bool {
+	if cur.Present != exp.Present {
+		return false
 	}
-	if a.AfterSudoersCaptureInReplace != nil {
-		a.AfterSudoersCaptureInReplace(name)
+	if !exp.Present {
+		return true
 	}
-	if err := a.FS.WriteFile(a.SudoersPath(name), content, 0o440, 0, 0); err != nil {
-		return spi.SudoersSnapshot{}, err
-	}
-	return before, nil
+	return sha256hex.Sum(cur.Content) == exp.SHA256
 }
 
-// ClearSudoers captures the prior drop-in and removes it under one hold of
-// sudoersMu.
-func (a *Accounts) ClearSudoers(name string) (spi.SudoersSnapshot, error) {
+// ReplaceSudoersIfMatch validates content and installs it atomically as
+// root:root 0440 under sudoersMu only when the live drop-in still matches
+// expected. Mirrors passwd.System.ReplaceSudoersIfMatch.
+func (a *Accounts) ReplaceSudoersIfMatch(_ context.Context, name string, expected spi.SudoersExpect, restoreBeforeOnFail bool, content []byte) error {
 	a.sudoersMu.Lock()
 	defer a.sudoersMu.Unlock()
-	before, err := a.captureSudoersUnlocked(name)
+	cur, err := a.captureSudoersUnlocked(name)
 	if err != nil {
-		return spi.SudoersSnapshot{}, err
+		return err
 	}
-	if a.AfterSudoersCaptureInReplace != nil {
-		a.AfterSudoersCaptureInReplace(name)
+	if !sudoersMatches(cur, expected) {
+		return fault.New(fault.Conflict, "sudoers %s changed before mutation", name)
+	}
+	if a.ValidateSudoersPreInstall != nil {
+		if err := a.ValidateSudoersPreInstall(name, content); err != nil {
+			return fmt.Errorf("visudo rejected drop-in: %w", err)
+		}
+	}
+	if err := a.FS.WriteFile(a.SudoersPath(name), content, 0o440, 0, 0); err != nil {
+		return err
+	}
+	if a.ValidateSudoersPostInstall != nil {
+		if err := a.ValidateSudoersPostInstall(name, content); err != nil {
+			if cur.Present && restoreBeforeOnFail {
+				if rerr := a.FS.WriteFile(a.SudoersPath(name), cur.Content, cur.Mode, cur.UID, cur.GID); rerr != nil {
+					return fmt.Errorf("visudo -c failed after install: %w", errors.Join(err, fmt.Errorf("restore prior drop-in: %w", rerr)))
+				}
+				return fmt.Errorf("visudo -c failed after install (prior drop-in restored): %w", err)
+			}
+			if rerr := a.FS.Remove(a.SudoersPath(name)); rerr != nil && !errors.Is(rerr, os.ErrNotExist) {
+				return fmt.Errorf("visudo -c failed after install: %w", errors.Join(err, fmt.Errorf("remove bad drop-in: %w", rerr)))
+			}
+			return fmt.Errorf("visudo -c failed after install (drop-in removed): %w", err)
+		}
+	}
+	return nil
+}
+
+// ClearSudoersIfMatch removes the drop-in under sudoersMu only when the live
+// drop-in still matches expected.
+func (a *Accounts) ClearSudoersIfMatch(name string, expected spi.SudoersExpect) error {
+	a.sudoersMu.Lock()
+	defer a.sudoersMu.Unlock()
+	cur, err := a.captureSudoersUnlocked(name)
+	if err != nil {
+		return err
+	}
+	if !sudoersMatches(cur, expected) {
+		return fault.New(fault.Conflict, "sudoers %s changed before clear", name)
 	}
 	if err := a.FS.Remove(a.SudoersPath(name)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return spi.SudoersSnapshot{}, err
+		return err
 	}
-	return before, nil
+	return nil
 }
 
 // RevertSudoers undoes a Replace/Clear when the live drop-in still matches

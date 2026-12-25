@@ -59,32 +59,37 @@ type GroupAdmin interface {
 // Sudoers manages the per-user sudoers drop-ins airctl owns.
 type Sudoers interface {
 	SudoersPath(name string) string
-	WriteSudoers(ctx context.Context, name string, content []byte) error
-	RemoveSudoers(name string) error
 	// ListJITSudoers returns drop-in names of the form "jit-<user>" (the
-	// argument to SudoersPath / RemoveSudoers).
+	// argument to SudoersPath / RemoveSudoersIf).
 	ListJITSudoers() ([]string, error)
-	// ReadSudoers reads a managed drop-in. present is false when it does not exist.
-	ReadSudoers(name string) (content []byte, present bool, err error)
-	// RemoveSudoersIf serializes with WriteSudoers and RemoveSudoers, then
-	// removes name only when it is still present and drop reports true for
-	// the content read under that serialization.
+	// CaptureSudoers reads a managed drop-in and its mode/owner under the
+	// sudoers lock.
+	CaptureSudoers(name string) (SudoersSnapshot, error)
+	// RemoveSudoersIf serializes with all sudoers mutations, then removes
+	// name only when it is still present and drop reports true for the
+	// content read under that serialization.
 	RemoveSudoersIf(name string, drop func(content []byte) bool) (removed bool, err error)
-	// ReplaceSudoers captures the prior drop-in and installs content under
-	// one hold of the sudoers lock, so an expiry sweep cannot delete between
-	// the snapshot and the write. The returned snapshot is the exact prior
-	// state for journal compensation.
-	ReplaceSudoers(ctx context.Context, name string, content []byte) (before SudoersSnapshot, err error)
-	// ClearSudoers captures the prior drop-in and removes it under one hold
-	// of the sudoers lock (missing is fine).
-	ClearSudoers(name string) (before SudoersSnapshot, err error)
-	// RevertSudoers undoes a ReplaceSudoers/ClearSudoers when the live
-	// drop-in still matches the after-state the step caused (afterPresent /
-	// afterSHA256), or when that after-state was an expired JIT that the
-	// expiry sweep already removed (afterExpiresAt > 0 && now >= afterExpiresAt
-	// and the file is absent). When restoreBefore is false the drop-in is
-	// removed instead of restoring (prior snapshot already expired). Does
-	// not overwrite a later grant whose content differs from after.
+	// ReplaceSudoersIfMatch validates content and installs it atomically
+	// under the sudoers lock only when the live drop-in still matches
+	// expected. On mismatch it leaves disk untouched and returns a
+	// fault.Conflict error. If post-install validation fails while the lock
+	// is still held: when restoreBeforeOnFail is true and the prior drop-in
+	// was present, the prior snapshot (content, mode, uid, gid) is written
+	// back; otherwise the newly installed file is removed. Any error during
+	// that recovery is joined into the returned error.
+	ReplaceSudoersIfMatch(ctx context.Context, name string, expected SudoersExpect, restoreBeforeOnFail bool, content []byte) error
+	// ClearSudoersIfMatch removes name under the sudoers lock only when the
+	// live drop-in still matches expected. On mismatch it leaves disk
+	// untouched and returns a fault.Conflict error.
+	ClearSudoersIfMatch(name string, expected SudoersExpect) error
+	// RevertSudoers undoes a ReplaceSudoersIfMatch/ClearSudoersIfMatch when
+	// the live drop-in still matches the after-state the step caused
+	// (afterPresent / afterSHA256), or when that after-state was an expired
+	// JIT that the expiry sweep already removed (afterExpiresAt > 0 && now
+	// >= afterExpiresAt and the file is absent). When restoreBefore is false
+	// the drop-in is removed instead of restoring (prior snapshot already
+	// expired). Does not overwrite a later grant whose content differs from
+	// after.
 	RevertSudoers(name string, before SudoersSnapshot, restoreBefore bool, afterPresent bool, afterSHA256 string, afterExpiresAt int64, now int64) error
 }
 
@@ -95,6 +100,13 @@ type SudoersSnapshot struct {
 	Mode    uint32
 	UID     int
 	GID     int
+}
+
+// SudoersExpect identifies the exact prior drop-in state required by a CAS
+// mutation before touching disk.
+type SudoersExpect struct {
+	Present bool
+	SHA256  string // required when Present is true
 }
 
 // Accounts is everything the host account adapter implements; only the

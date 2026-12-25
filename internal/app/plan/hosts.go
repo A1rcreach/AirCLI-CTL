@@ -20,13 +20,14 @@ import (
 
 // Hosts is the machine module of host accounts: host.user.ensure,
 // host.user.remove, host.group.ensure, host.group.remove,
-// host.group.member and host.sudoers.put. Most steps record undo before
-// acting; host.sudoers.put captures and mutates under one sudoers lock
-// then persists undo (with immediate compensate if that persist fails),
-// so an expiry sweep cannot race the snapshot. Removing a user (with its
-// home) or a group cannot be undone, so those intents are irreversible:
-// a plan holds such a step alone, and recovery commits it when the
-// account is already gone.
+// host.group.member and host.sudoers.put. Every reversible step records
+// its undo before touching host state; host.sudoers.put captures the prior
+// snapshot under the sudoers lock, persists undo to the journal, then
+// mutates via strict CAS under the sudoers lock so neither crashes nor
+// concurrent sweeps can leave stale or resurrected privileges. Removing a
+// user (with its home) or a group cannot be undone, so those intents are
+// irreversible: a plan holds such a step alone, and recovery commits it
+// when the account is already gone.
 type Hosts struct {
 	Directory spi.Directory
 	Users     spi.UserAdmin
@@ -80,7 +81,11 @@ func (h *Hosts) sudoersUndoStep(op *journal.Op, dropIn string, before spi.Sudoer
 }
 
 // revertSudoers applies the conditional compensation for one undo payload.
-func (h *Hosts) revertSudoers(r sudoersRestore, beforeContent []byte, now int64) error {
+func (h *Hosts) revertSudoers(r sudoersRestore, beforeContent []byte) error {
+	now, err := h.nowUnix()
+	if err != nil {
+		return err
+	}
 	snap := spi.SudoersSnapshot{Present: r.Present, Content: beforeContent, Mode: r.Mode, UID: r.UID, GID: r.GID}
 	restoreBefore := r.Present && !jitSudoersExpired(beforeContent, now)
 	return h.Sudoers.RevertSudoers(r.Name, snap, restoreBefore, r.AfterPresent, r.AfterSHA256, r.AfterExpiresAt, now)
@@ -406,6 +411,9 @@ func (h *Hosts) SweepExpiredJIT(ctx context.Context, now int64) (int, error) {
 }
 
 func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name, slot string, present bool, expiresAt int64) error {
+	if _, err := h.nowUnix(); err != nil {
+		return err
+	}
 	dropIn, err := sudoersDropIn(name, slot)
 	if err != nil {
 		return err
@@ -422,33 +430,40 @@ func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name, slot string, 
 			return fault.User(fault.SafetyCheck, "err.detail.plan.user_login_account_sudo", map[string]string{"user": fmt.Sprint(name)}, "user %s is not a login account; no sudo", name)
 		}
 	}
+	before, err := h.Sudoers.CaptureSudoers(dropIn)
+	if err != nil {
+		return err
+	}
 	var after []byte
-	var before spi.SudoersSnapshot
 	if present {
 		content := name + " ALL=(ALL) NOPASSWD:ALL\n"
 		if slot == "jit" {
 			content = fmt.Sprintf("%s%d\n%s", JITSudoersExpiryPrefix, expiresAt, content)
 		}
 		after = []byte(content)
-		before, err = h.Sudoers.ReplaceSudoers(ctx, dropIn, after)
-	} else {
-		before, err = h.Sudoers.ClearSudoers(dropIn)
 	}
-	if err != nil {
-		return err
-	}
-	// Capture and mutation already ran under one lock. Persist undo next;
-	// if that fails, compensate immediately so the grant does not stick.
+	// Persist undo BEFORE touching disk so a crash after the CAS mutation
+	// still has its journal record for recovery.
 	restore, err := h.sudoersUndoStep(op, dropIn, before, present, after)
 	if err != nil {
-		_ = h.revertSudoers(h.sudoersRestoreFrom(before, dropIn, present, after), before.Content, h.nowUnix())
 		return err
 	}
 	if err := op.Undo(ctx, restore); err != nil {
-		_ = h.revertSudoers(h.sudoersRestoreFrom(before, dropIn, present, after), before.Content, h.nowUnix())
 		return err
 	}
-	return nil
+	expected := spi.SudoersExpect{Present: before.Present}
+	if before.Present {
+		expected.SHA256 = sha256hex.Sum(before.Content)
+	}
+	if present {
+		now, err := h.nowUnix()
+		if err != nil {
+			return err
+		}
+		restoreBeforeOnFail := before.Present && !jitSudoersExpired(before.Content, now)
+		return h.Sudoers.ReplaceSudoersIfMatch(ctx, dropIn, expected, restoreBeforeOnFail, after)
+	}
+	return h.Sudoers.ClearSudoersIfMatch(dropIn, expected)
 }
 
 func (h *Hosts) sudoersRestoreFrom(before spi.SudoersSnapshot, dropIn string, afterPresent bool, after []byte) sudoersRestore {
@@ -465,8 +480,11 @@ func (h *Hosts) sudoersRestoreFrom(before spi.SudoersSnapshot, dropIn string, af
 	return r
 }
 
-func (h *Hosts) nowUnix() int64 {
-	return h.Clock.Now().Unix()
+func (h *Hosts) nowUnix() (int64, error) {
+	if h == nil || h.Clock == nil {
+		return 0, fault.New(fault.Internal, "plan.Hosts: clock is required")
+	}
+	return h.Clock.Now().Unix(), nil
 }
 
 func (h *Hosts) isMember(group, user string) bool {
@@ -486,7 +504,7 @@ func (h *Hosts) RegisterCompensators(j *journal.Journal) {
 			}
 			content = data
 		}
-		return h.revertSudoers(r, content, h.nowUnix())
+		return h.revertSudoers(r, content)
 	})
 	journal.Compensate(j, undoHostUserDelete, func(ctx context.Context, name string) error {
 		if _, err := h.Directory.User(name); errors.Is(err, fault.NotFound) {

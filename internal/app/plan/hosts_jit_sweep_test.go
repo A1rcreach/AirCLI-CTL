@@ -17,10 +17,10 @@ func TestSweepExpiredJITRemovesPastDeadline(t *testing.T) {
 
 	alive := fmt.Sprintf("%s%d\nops ALL=(ALL) NOPASSWD:ALL\n", JITSudoersExpiryPrefix, time.Now().Add(time.Hour).Unix())
 	expired := fmt.Sprintf("%s%d\nops ALL=(ALL) NOPASSWD:ALL\n", JITSudoersExpiryPrefix, time.Now().Add(-time.Minute).Unix())
-	if err := acc.WriteSudoers(ctx, "jit-alice", []byte(alive)); err != nil {
+	if err := acc.SeedSudoers("jit-alice", []byte(alive)); err != nil {
 		t.Fatal(err)
 	}
-	if err := acc.WriteSudoers(ctx, "jit-bob", []byte(expired)); err != nil {
+	if err := acc.SeedSudoers("jit-bob", []byte(expired)); err != nil {
 		t.Fatal(err)
 	}
 

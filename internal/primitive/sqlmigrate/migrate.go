@@ -12,6 +12,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"fmt"
+	"sync"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	_ "modernc.org/sqlite"
@@ -100,7 +101,19 @@ func emptyDatabase(ctx context.Context, db *sql.DB) (bool, error) {
 	return n == 0 && ver == 0, nil
 }
 
+// schemaObjectsCache memoizes the deterministic sqlite_master objects produced
+// by applying a schema string to a fresh in-memory SQLite database. Schema SQL
+// strings are compile-time constants; caching avoids re-parsing and executing
+// full DDL on every Open/Require/SchemaIdentity call.
+var schemaObjectsCache sync.Map // map[string][]masterObject
+
 func schemaObjects(ctx context.Context, schema string) ([]masterObject, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if cached, ok := schemaObjectsCache.Load(schema); ok {
+		return cached.([]masterObject), nil
+	}
 	mem, err := sql.Open("sqlite", ":memory:")
 	if err != nil {
 		return nil, fmt.Errorf("sqlmigrate: open reference schema: %w", err)
@@ -113,7 +126,12 @@ func schemaObjects(ctx context.Context, schema string) ([]masterObject, error) {
 	if _, err := mem.ExecContext(ctx, schema); err != nil {
 		return nil, fmt.Errorf("sqlmigrate: apply reference schema: %w", err)
 	}
-	return readObjects(ctx, mem)
+	objs, err := readObjects(ctx, mem)
+	if err != nil {
+		return nil, err
+	}
+	schemaObjectsCache.Store(schema, objs)
+	return objs, nil
 }
 
 func readObjects(ctx context.Context, db *sql.DB) ([]masterObject, error) {

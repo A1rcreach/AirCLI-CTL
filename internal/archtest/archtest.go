@@ -15,10 +15,12 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 // Module is the module path.
@@ -186,8 +188,24 @@ var versionMarker = regexp.MustCompile(`(^|[^A-Za-z0-9])[vV][0-9]+($|[^A-Za-z0-9
 // group/version paths (they are the cluster's wire paths, not ours).
 var versionPaths = map[string]bool{"internal/host/kube/paths.go": true}
 
+// hasVersionDigit is an O(n) zero-allocation prefilter for versionMarker: every
+// branch of versionMarker requires 'v' or 'V' immediately followed by an ASCII digit.
+func hasVersionDigit(s string) bool {
+	for i := 0; i+1 < len(s); i++ {
+		if (s[i] == 'v' || s[i] == 'V') && s[i+1] >= '0' && s[i+1] <= '9' {
+			return true
+		}
+	}
+	return false
+}
+
 // HasVersionMarker reports whether s contains a version marker.
-func HasVersionMarker(s string) bool { return versionMarker.MatchString(s) }
+func HasVersionMarker(s string) bool {
+	if !hasVersionDigit(s) {
+		return false
+	}
+	return versionMarker.MatchString(s)
+}
 
 // VersionDocDirs are documentation trees held to the version rule.
 var VersionDocDirs = []string{"docs/architecture"}
@@ -198,8 +216,11 @@ const legacyBrand = "kom" + "ari"
 
 // Check scans every Go file under root (a module root) and returns violations.
 func Check(root string) ([]Violation, error) {
-	var out []Violation
-	fset := token.NewFileSet()
+	type target struct {
+		path string
+		rel  string
+	}
+	var targets []target
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -218,25 +239,87 @@ func Check(root string) ([]Violation, error) {
 		if !strings.HasPrefix(rel, "internal/") && !strings.HasPrefix(rel, "cmd/") && !strings.HasPrefix(rel, "test/") && !strings.HasPrefix(rel, "tools/") {
 			return nil
 		}
-		f, err := parser.ParseFile(fset, p, nil, parser.ParseComments)
-		if err != nil {
-			return err
-		}
-		out = append(out, checkFile(rel, fset, f)...)
+		targets = append(targets, target{path: p, rel: rel})
 		return nil
 	})
 	if err != nil {
 		return nil, err
 	}
-	sealed, err := checkSealed(root)
-	if err != nil {
-		return nil, err
+
+	var (
+		sealed    []Violation
+		sealedErr error
+		docs      []Violation
+		docsErr   error
+		auxWG     sync.WaitGroup
+	)
+	auxWG.Add(2)
+	go func() {
+		defer auxWG.Done()
+		sealed, sealedErr = checkSealed(root)
+	}()
+	go func() {
+		defer auxWG.Done()
+		docs, docsErr = checkDocs(root)
+	}()
+
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 1 {
+		workers = 1
+	}
+	if workers > len(targets) && len(targets) > 0 {
+		workers = len(targets)
+	}
+	jobs := make(chan target, len(targets))
+	for _, t := range targets {
+		jobs <- t
+	}
+	close(jobs)
+
+	var (
+		mu       sync.Mutex
+		out      []Violation
+		firstErr error
+		wg       sync.WaitGroup
+	)
+	for range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			fset := token.NewFileSet()
+			var local []Violation
+			for t := range jobs {
+				f, parseErr := parser.ParseFile(fset, t.path, nil, parser.ParseComments)
+				if parseErr != nil {
+					mu.Lock()
+					if firstErr == nil {
+						firstErr = parseErr
+					}
+					mu.Unlock()
+					return
+				}
+				local = append(local, checkFile(t.rel, fset, f)...)
+			}
+			if len(local) > 0 {
+				mu.Lock()
+				out = append(out, local...)
+				mu.Unlock()
+			}
+		}()
+	}
+	wg.Wait()
+	auxWG.Wait()
+
+	if firstErr != nil {
+		return nil, firstErr
+	}
+	if sealedErr != nil {
+		return nil, sealedErr
 	}
 	out = append(out, sealed...)
-	docs, err := checkDocs(root)
 	out = append(out, docs...)
 	sort.Slice(out, func(i, j int) bool { return out[i].String() < out[j].String() })
-	return out, err
+	return out, docsErr
 }
 
 // gatewayNeutral reports whether rel is daemon code, which must not name

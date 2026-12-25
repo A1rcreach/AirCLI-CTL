@@ -1,6 +1,7 @@
 package cert
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/x509"
@@ -16,7 +17,15 @@ import (
 	dcert "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/cert"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
+
+const acmePendingPrefix = "pending:"
+
+func isPendingACMEAccount(kid string) bool {
+	return kid == "" || strings.HasPrefix(kid, acmePendingPrefix)
+}
 
 // ACME is how the module orders certificates: the client, the directory
 // and contact from the control service's configuration (acme), the master
@@ -27,6 +36,7 @@ type ACME struct {
 	Contact    []string
 	Sealer     port.Sealer
 	Challenges *Challenges
+	regMu      sync.Mutex
 }
 
 // Challenges are the HTTP-01 key authorizations of the orders in
@@ -67,9 +77,56 @@ func acmeBinding(dir string) port.Binding {
 	return port.Binding{Table: "acme_accounts", Row: dir, Purpose: "acme-account"}
 }
 
-// account is the directory's account key and record (new: not stored
-// yet; the request's one write transaction stores it).
-func (m *Module) account(c *module.Call) (*ecdsa.PrivateKey, port.ACMEAccount, bool, error) {
+func (m *Module) openACMEKey(dir string, sealed []byte) (*ecdsa.PrivateKey, error) {
+	der, err := m.ACME.Sealer.Open(acmeBinding(dir), sealed)
+	if err != nil {
+		return nil, err
+	}
+	defer clear(der)
+	k, err := x509.ParsePKCS8PrivateKey(der)
+	if err != nil {
+		return nil, err
+	}
+	ek, ok := k.(*ecdsa.PrivateKey)
+	if !ok {
+		return nil, fault.User(fault.Internal, "err.detail.cert.acme_account_key_ecdsa", nil, "the ACME account key is not ECDSA")
+	}
+	return ek, nil
+}
+
+func (m *Module) newACMEIntentID() (string, error) {
+	gen := m.Env.IDs
+	if gen == nil {
+		clk := m.Env.Clock
+		if clk == nil {
+			clk = clock.System{}
+		}
+		gen = ids.Random{Clock: clk}
+	}
+	id := gen.New()
+	if id == "" {
+		return "", fault.User(fault.Internal, "err.detail.internal", nil, "empty ACME ceremony intent id")
+	}
+	return id, nil
+}
+
+// account runs the ACME registration Ceremony:
+//  1. Read existing record. If confirmed, unseal and return it.
+//  2. If absent, generate & seal the key and persist a local unique intent
+//     placeholder ("pending:<id>") BEFORE calling the remote ACME directory.
+//     If an existing pending intent is found (re-entry after an interrupted
+//     registration or failed backfill), unseal and reuse that exact key so
+//     RFC 8555 registration is idempotent and never orphans a remote account.
+//  3. Call remote ACME Register. On failure of a fresh intent, explicitly
+//     compensate by deleting the pending placeholder (leaving it intact on
+//     re-entry so recovery remains possible).
+//  4. Backfill the confirmed KID into durable storage. If backfill fails, the
+//     sealed key stays durably preserved under the pending placeholder for
+//     idempotent retry.
+func (m *Module) account(c *module.Call) (*ecdsa.PrivateKey, port.ACMEAccount, error) {
+	m.ACME.regMu.Lock()
+	defer m.ACME.regMu.Unlock()
+
 	dir := m.ACME.Directory
 	var a port.ACMEAccount
 	found := false
@@ -83,42 +140,85 @@ func (m *Module) account(c *module.Call) (*ecdsa.PrivateKey, port.ACMEAccount, b
 		return err
 	})
 	if err != nil {
-		return nil, a, false, err
+		return nil, port.ACMEAccount{}, err
 	}
+	if found && !isPendingACMEAccount(a.KID) {
+		ek, err := m.openACMEKey(dir, a.Sealed)
+		if err != nil {
+			return nil, port.ACMEAccount{}, err
+		}
+		return ek, a, nil
+	}
+
+	var ek *ecdsa.PrivateKey
+	var pending port.ACMEAccount
+	freshIntent := false
 	if found {
-		der, err := m.ACME.Sealer.Open(acmeBinding(dir), a.Sealed)
+		// Re-entry: reuse the durably stored sealed key from the pending intent.
+		ek, err = m.openACMEKey(dir, a.Sealed)
 		if err != nil {
-			return nil, a, false, err
+			return nil, port.ACMEAccount{}, err
 		}
-		defer clear(der)
-		k, err := x509.ParsePKCS8PrivateKey(der)
+		pending = a
+	} else {
+		// Phase 1: Generate key, seal it, and persist local unique intent first.
+		ek, err = ecdsa.GenerateKey(elliptic.P256(), nil)
 		if err != nil {
-			return nil, a, false, err
+			return nil, port.ACMEAccount{}, err
 		}
-		ek, ok := k.(*ecdsa.PrivateKey)
-		if !ok {
-			return nil, a, false, fault.User(fault.Internal, "err.detail.cert.acme_account_key_ecdsa", nil, "the ACME account key is not ECDSA")
+		der, err := x509.MarshalPKCS8PrivateKey(ek)
+		if err != nil {
+			return nil, port.ACMEAccount{}, err
 		}
-		return ek, a, false, nil
+		sealed, sealErr := m.ACME.Sealer.Seal(acmeBinding(dir), der)
+		clear(der)
+		if sealErr != nil {
+			return nil, port.ACMEAccount{}, sealErr
+		}
+		intentID, err := m.newACMEIntentID()
+		if err != nil {
+			return nil, port.ACMEAccount{}, err
+		}
+		pending = port.ACMEAccount{
+			Directory: dir,
+			KID:       acmePendingPrefix + intentID,
+			Sealed:    sealed,
+			CreatedAt: m.Env.Now().Unix(),
+		}
+		if err := m.Store.Write(port.Detached(c.Ctx), func(r Repo) error {
+			return r.PutACMEAccount(pending)
+		}); err != nil {
+			return nil, port.ACMEAccount{}, err
+		}
+		freshIntent = true
 	}
-	k, err := ecdsa.GenerateKey(elliptic.P256(), nil)
+
+	// Phase 2: Remote ACME registration.
+	kid, err := m.ACME.Client.Register(c.Ctx, dir, ek, m.ACME.Contact)
 	if err != nil {
-		return nil, a, false, err
+		if freshIntent {
+			// Explicit compensation: remove the fresh pending placeholder.
+			// If cleanup fails, the placeholder remains safely retryable.
+			_ = m.Store.Write(port.Detached(context.WithoutCancel(c.Ctx)), func(r Repo) error {
+				return r.DeleteACMEAccount(dir)
+			})
+		}
+		return nil, port.ACMEAccount{}, fault.User(fault.CommandFailed, "err.detail.cert.acme_register", map[string]string{"detail": err.Error()}, "ACME register: %v", err)
 	}
-	kid, err := m.ACME.Client.Register(c.Ctx, dir, k, m.ACME.Contact)
-	if err != nil {
-		return nil, a, false, fault.User(fault.CommandFailed, "err.detail.cert.acme_register", map[string]string{"detail": err.Error()}, "ACME register: %v", err)
+	if isPendingACMEAccount(kid) {
+		return nil, port.ACMEAccount{}, fault.User(fault.CommandFailed, "err.detail.cert.acme_register", map[string]string{"detail": "empty or invalid account KID"}, "ACME register returned invalid KID %q", kid)
 	}
-	der, err := x509.MarshalPKCS8PrivateKey(k)
-	if err != nil {
-		return nil, a, false, err
+
+	// Phase 3: Backfill confirmed KID. On failure, keep the pending row so the
+	// sealed key is never lost and a retry recovers the exact remote account.
+	confirmed := pending
+	confirmed.KID = kid
+	if err := m.Store.Write(port.Detached(context.WithoutCancel(c.Ctx)), func(r Repo) error {
+		return r.PutACMEAccount(confirmed)
+	}); err != nil {
+		return nil, port.ACMEAccount{}, fmt.Errorf("confirm ACME account %s: %w", dir, err)
 	}
-	defer clear(der)
-	sealed, err := m.ACME.Sealer.Seal(acmeBinding(dir), der)
-	if err != nil {
-		return nil, a, false, err
-	}
-	return k, port.ACMEAccount{Directory: dir, KID: kid, Sealed: sealed, CreatedAt: m.Env.Now().Unix()}, true, nil
+	return ek, confirmed, nil
 }
 
 // siteACME orders a certificate (source acme) for the given names.
@@ -128,58 +228,52 @@ func (m *Module) siteACME(c module.TypedCall[api.CertACMEParams]) (any, error) {
 }
 
 // order orders name's certificate for domains: the host agent makes the key
-// (memory only) and the request, the ACME client orders and answers the
-// challenges, and the chain is installed with that key in the request's
-// one plan; the record (and a newly registered account) is its pending
-// change, applied when the plan commits.
-func (m *Module) order(c *module.Call, name string, domains []string) (any, error) {
+// and CSR (private key stays on the host agent), the control service runs
+// the ACME order and answers HTTP-01 challenges, and commits the issued chain.
+func (m *Module) order(c *module.Call, name string, domains []string) (api.CertResult, error) {
 	if m.ACME.Client == nil || m.ACME.Directory == "" {
-		return nil, fault.User(fault.Unsupported, "err.detail.cert.no_acme_directory_configured_ctl_service", nil, "no ACME directory configured (ctl-service acme.directory)")
+		return api.CertResult{}, fault.User(fault.Unsupported, "err.detail.cert.no_acme_directory_configured_ctl_service", nil, "no ACME directory is configured in ctl-service")
 	}
 	if err := validName(name); err != nil {
-		return nil, err
+		return api.CertResult{}, err
 	}
 	if err := api.CheckCertDomains(domains); err != nil {
-		return nil, err
+		return api.CertResult{}, err
 	}
 	cur, _, err := m.siteCurrent(c, name)
 	if err != nil {
-		return nil, err
+		return api.CertResult{}, err
 	}
-	key, acct, newAcct, err := m.account(c)
+	key, acct, err := m.account(c)
 	if err != nil {
-		return nil, err
+		return api.CertResult{}, err
 	}
 	kg, err := m.Machine.CertKeygen(c.Ctx, name, domains)
 	if err != nil {
-		return nil, err
+		return api.CertResult{}, err
 	}
 	b, _ := pem.Decode([]byte(kg.CSR))
 	if b == nil || b.Type != "CERTIFICATE REQUEST" {
-		return nil, fault.User(fault.Internal, "err.detail.cert.host_agent_s_certificate_request_pem", nil, "the host agent's certificate request is not PEM")
+		return api.CertResult{}, fault.User(fault.Internal, "err.detail.cert.host_agent_s_certificate_request_pem", nil, "the host agent's certificate request is not PEM")
 	}
 	chain, err := m.ACME.Client.Issue(c.Ctx, m.ACME.Directory, key, acct.KID, domains, b.Bytes, m.ACME.Challenges)
 	if err != nil {
-		return nil, fault.User(fault.CommandFailed, "err.detail.cert.acme_issue", map[string]string{"detail": err.Error()}, "ACME issue: %v", err)
+		return api.CertResult{}, fault.User(fault.CommandFailed, "err.detail.cert.acme_issue", map[string]string{"detail": err.Error()}, "ACME issue: %v", err)
 	}
 	rec, err := parseChain(name, dcert.SourceACME, chain)
 	if err != nil {
-		return nil, err
+		return api.CertResult{}, err
 	}
 	if !slices.Equal(slices.Sorted(slices.Values(rec.Domains)), slices.Sorted(slices.Values(domains))) {
-		return nil, fault.User(fault.Invalid, "err.detail.cert.issued_certificate_names_ordered", map[string]string{"names": fmt.Sprint(strings.Join(rec.Domains, " ")), "ordered": fmt.Sprint(strings.Join(domains, " "))}, "the issued certificate names %s, not the ordered %s", strings.Join(rec.Domains, " "), strings.Join(domains, " "))
+		return api.CertResult{}, fault.User(fault.Invalid, "err.detail.cert.issued_certificate_names_ordered", map[string]string{"names": fmt.Sprint(strings.Join(rec.Domains, " ")), "ordered": fmt.Sprint(strings.Join(domains, " "))}, "the issued certificate names %s, not the ordered %s", strings.Join(rec.Domains, " "), strings.Join(domains, " "))
 	}
 	payload, err := json.Marshal(api.CertInstall{Chain: chain, Handle: kg.Handle})
 	if err != nil {
-		return nil, err
+		return api.CertResult{}, err
 	}
-	ch := change{Put: &rec}
-	if newAcct {
-		ch.Account = &acct
-	}
-	st, err := m.commit(c, ch, name, api.Step{Intent: api.IntentCertInstall, Target: name, Expect: cur.Digest(), Payload: payload})
+	st, err := m.commit(c, change{Put: &rec}, name, api.Step{Intent: api.IntentCertInstall, Target: name, Expect: cur.Digest(), Payload: payload})
 	if err != nil {
-		return nil, err
+		return api.CertResult{}, err
 	}
 	return api.CertResult{OpID: st.OpID, Cert: siteAPI(rec, false)}, nil
 }

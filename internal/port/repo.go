@@ -116,9 +116,9 @@ type OpRepo interface {
 	InsertOp(op Operation) error
 	UpdateOp(op Operation) error
 	GetOp(id string) (Operation, error)
-	// OpByKey finds the operation a plan's idempotency key started
-	// (fault.NotFound when there is none).
-	OpByKey(key string) (Operation, error)
+	// OpByKey finds the operation a plan's idempotency key started.
+	// Returns (zero, false, nil) when no operation matches.
+	OpByKey(key string) (Operation, bool, error)
 	UnfinishedOps() ([]Operation, error)
 	CountOps() (OpCounts, error)
 }

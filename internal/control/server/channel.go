@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/url"
 	"time"
@@ -122,7 +123,22 @@ func (s *Server) sessionChannel(w http.ResponseWriter, r *http.Request) {
 		}
 		return m, nil
 	})
-	s.Dispatch(rctx, caller, s.NewID(), req, reply)
+	sessionID := s.NewID()
+	nodeID := r.Header.Get(NodeHeader)
+	if s.OnSessionDisconnect != nil {
+		defer func() {
+			revCtx, revCancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer revCancel()
+			if err := s.OnSessionDisconnect(revCtx, nodeID, caller.User, sessionID); err != nil {
+				log := s.Log
+				if log == nil {
+					log = slog.Default()
+				}
+				log.Error("session disconnect revoke failed", "account", caller.User, "node_id", nodeID, "session_id", sessionID, "err", err)
+			}
+		}()
+	}
+	s.Dispatch(rctx, caller, sessionID, req, reply)
 	_ = c.Close(websocket.CloseNormal, "")
 }
 

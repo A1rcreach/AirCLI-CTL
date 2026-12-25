@@ -13,8 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
-
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
@@ -102,7 +100,7 @@ func TestCertACMEIssue(t *testing.T) {
 
 // The host agent restarting while an order is in flight loses the staged key:
 // cert.install answers AIR-NOT-FOUND, and the control service keeps no record
-// of the certificate (nor of the account it registered) and the host agent no
+// of the certificate and the host agent no
 // file. The keygen read is the CTL link's alone, and the host agent's journal
 // keeps its name and fingerprint (never the handle).
 func TestCertACMERestartLosesTheKey(t *testing.T) {
@@ -119,11 +117,19 @@ func TestCertACMERestartLosesTheKey(t *testing.T) {
 	if err := w.As("alice", api.OpCertShow, api.NameParams{Name: "web"}, nil); world.Code(err) != api.CodeNotFound {
 		t.Fatalf("a record after the failed order: %v", err)
 	}
+	// The ACME registration ceremony commits the registered account durably
+	// before ordering so a failed order never orphans the remote ACME account.
 	if err := w.CTLDB.Read(context.Background(), func(tx port.Tx) error {
-		_, err := tx.GetACMEAccount(w.ACME.Directory())
-		return err
-	}); fault.KindOf(err) != fault.NotFound {
-		t.Fatalf("the account of the failed order was stored: %v", err)
+		acct, err := tx.GetACMEAccount(w.ACME.Directory())
+		if err != nil {
+			return err
+		}
+		if acct.KID == "" || strings.HasPrefix(acct.KID, "pending:") {
+			t.Fatalf("expected confirmed ACME account KID, got %q", acct.KID)
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("the registered ACME account was lost after failed order: %v", err)
 	}
 	for f := range w.Files.M {
 		if strings.Contains(f, "/secrets/certs/web") && !strings.HasSuffix(f, "/secrets/certs/web") {

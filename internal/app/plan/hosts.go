@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
@@ -126,6 +127,9 @@ func (h *Hosts) Check(s api.Step) error {
 		if _, err := sudoersDropIn(s.Target, p.Slot); err != nil {
 			return err
 		}
+		if p.Slot == "jit" && p.Present && p.ExpiresAt <= 0 {
+			return fault.User(fault.Invalid, "err.detail.plan.payload", nil, "host.sudoers.put: jit slot requires positive expires_at")
+		}
 		return machine.CheckHostUserName(s.Target, h.OpsUser)
 	}
 }
@@ -156,7 +160,7 @@ func (h *Hosts) Run(ctx context.Context, op *journal.Op, s api.Step) ([]machine.
 		if err := decodeStrict(s.Payload, &p); err != nil {
 			return nil, err
 		}
-		return nil, h.sudoers(ctx, op, s.Target, p.Slot, p.Present)
+		return nil, h.sudoers(ctx, op, s.Target, p.Slot, p.Present, p.ExpiresAt)
 	}
 }
 
@@ -299,10 +303,31 @@ func sudoersDropIn(user, slot string) (string, error) {
 	}
 }
 
-func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name, slot string, present bool) error {
+// JITSudoersExpiryPrefix is the metadata comment header written into temporary
+// JIT sudoers drop-ins so expiry is self-describing and verifiable on the host.
+const JITSudoersExpiryPrefix = "# airctl-jit-expires-at: "
+
+// ParseJITSudoersExpiry extracts the unix expiry timestamp from a JIT sudoers
+// drop-in's metadata header.
+func ParseJITSudoersExpiry(content []byte) (int64, bool) {
+	for line := range strings.SplitSeq(string(content), "\n") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), JITSudoersExpiryPrefix); ok {
+			var ts int64
+			if _, err := fmt.Sscanf(strings.TrimSpace(rest), "%d", &ts); err == nil && ts > 0 {
+				return ts, true
+			}
+		}
+	}
+	return 0, false
+}
+
+func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name, slot string, present bool, expiresAt int64) error {
 	dropIn, err := sudoersDropIn(name, slot)
 	if err != nil {
 		return err
+	}
+	if present && slot == "jit" && expiresAt <= 0 {
+		return fault.User(fault.Invalid, "err.detail.plan.payload", nil, "host.sudoers.put: jit slot requires positive expires_at")
 	}
 	if present {
 		u, err := h.Directory.User(name)
@@ -321,7 +346,11 @@ func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name, slot string, 
 		return err
 	}
 	if present {
-		return h.Sudoers.WriteSudoers(ctx, dropIn, []byte(name+" ALL=(ALL) NOPASSWD:ALL\n"))
+		content := name + " ALL=(ALL) NOPASSWD:ALL\n"
+		if slot == "jit" {
+			content = fmt.Sprintf("%s%d\n%s", JITSudoersExpiryPrefix, expiresAt, content)
+		}
+		return h.Sudoers.WriteSudoers(ctx, dropIn, []byte(content))
 	}
 	return h.Sudoers.RemoveSudoers(dropIn)
 }

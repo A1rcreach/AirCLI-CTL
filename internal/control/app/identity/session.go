@@ -51,7 +51,7 @@ func (m *Module) sessionList(c module.TypedCall[api.SessionListParams]) (any, er
 	}
 	var ss []port.Session
 	if err := m.Store.Read(c.Ctx, func(r Repo) error {
-		if _, err := r.Account(u); err != nil {
+		if _, err := requireAccount(r, u); err != nil {
 			return err
 		}
 		var err error
@@ -90,7 +90,7 @@ func (m *Module) sessionRevokeAll(c module.TypedCall[api.SessionRevokeAllParams]
 	}
 	var n int64
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
-		if _, err := r.Account(u); err != nil {
+		if _, err := requireAccount(r, u); err != nil {
 			return err
 		}
 		var err error

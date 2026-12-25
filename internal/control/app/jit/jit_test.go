@@ -13,12 +13,14 @@ import (
 	djit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/jit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/lease"
 	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 type memJITRepo struct {
-	mu     sync.Mutex
-	grants map[string]djit.Grant
+	mu          sync.Mutex
+	grants      map[string]djit.Grant
+	failPutWhen func(g djit.Grant) error
 }
 
 func (r *memJITRepo) Read(_ context.Context, fn func(Repo) error) error {
@@ -36,6 +38,11 @@ func (r *memJITRepo) JITGrantGet(id string) (djit.Grant, bool, error) {
 	return g, ok, nil
 }
 func (r *memJITRepo) JITGrantPut(g djit.Grant) error {
+	if r.failPutWhen != nil {
+		if err := r.failPutWhen(g); err != nil {
+			return err
+		}
+	}
 	if r.grants == nil {
 		r.grants = map[string]djit.Grant{}
 	}
@@ -60,17 +67,41 @@ func (r *memJITRepo) JITGrantExpired(now int64) ([]djit.Grant, error) {
 	}
 	return out, nil
 }
-
-type fakeEscalator struct {
-	granted int
-	revoked int
+func (r *memJITRepo) JITGrantNeedsReconcile(now int64) ([]djit.Grant, error) {
+	var out []djit.Grant
+	for _, g := range r.grants {
+		if g.NeedsReconcile(now) {
+			out = append(out, g)
+		}
+	}
+	return out, nil
 }
 
-func (e *fakeEscalator) GrantSudo(context.Context, string, string, int) error {
+type fakeEscalator struct {
+	mu         sync.Mutex
+	granted    int
+	revoked    int
+	lastExpiry time.Time
+	grantErr   error
+	revokeErr  error
+}
+
+func (e *fakeEscalator) GrantSudo(_ context.Context, _, _ string, expiresAt time.Time) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.grantErr != nil {
+		return e.grantErr
+	}
 	e.granted++
+	e.lastExpiry = expiresAt
 	return nil
 }
 func (e *fakeEscalator) RevokeSudo(context.Context, string, string) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.revokeErr != nil {
+		return e.revokeErr
+	}
 	e.revoked++
 	return nil
 }
@@ -101,6 +132,9 @@ func TestJITGrantAndExpirySweep(t *testing.T) {
 	g, err := m.RequestGrant(ctx, "n1", "alice", "ops", "emergency debug", 120)
 	if err != nil || g.State != djit.StateActive || esc.granted != 1 {
 		t.Fatalf("RequestGrant: %+v %v", g, err)
+	}
+	if esc.lastExpiry.Unix() != 1700000120 {
+		t.Fatalf("expected expiresAt 1700000120, got %d", esc.lastExpiry.Unix())
 	}
 	if n, err := m.SweepExpired(ctx); err != nil || n != 0 {
 		t.Fatalf("early sweep: %d %v", n, err)
@@ -143,7 +177,6 @@ func TestJITRevokeDisconnectListAndValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// opList filters by node_id and returns all matching grants.
 	res, err := m.opList(module.TypedCall[api.JITGrantListParams]{Call: &module.Call{Ctx: ctx}, Params: &api.JITGrantListParams{NodeID: "n1"}})
 	if err != nil {
 		t.Fatal(err)
@@ -153,8 +186,6 @@ func TestJITRevokeDisconnectListAndValidation(t *testing.T) {
 		t.Fatalf("opList=%+v err=%v", res, err)
 	}
 
-	// RevokeGrant transitions active -> revoked and defers host RevokeSudo while
-	// another active grant (g2) still holds ("n1", "ops").
 	if err := m.RevokeGrant(ctx, "missing-id"); fault.KindOf(err) != fault.NotFound {
 		t.Fatalf("missing RevokeGrant err=%v, want NotFound", err)
 	}
@@ -169,16 +200,112 @@ func TestJITRevokeDisconnectListAndValidation(t *testing.T) {
 		t.Fatalf("g1 state=%+v", got1)
 	}
 
-	// RevokeOnDisconnect revokes bob's last active grant on ("n1", "ops") and calls RevokeSudo once.
-	if err := m.RevokeOnDisconnect(ctx, "n1", "bob"); err != nil {
+	// RevokeBySession revokes bob's last active grant on ("n1", "ops") and calls RevokeSudo once.
+	if err := m.RevokeBySession(ctx, "n1", "bob", "sess-1"); err != nil {
 		t.Fatal(err)
 	}
 	got2, _, _ := repo.JITGrantGet(g2.ID)
 	if got2.State != djit.StateRevoked || esc.revoked != 1 {
 		t.Fatalf("g2 after disconnect: %+v revoked=%d", got2, esc.revoked)
 	}
-	if errors.Is(err, context.Canceled) {
-		t.Fatal("unexpected canceled error")
+}
+
+func TestJITActivateFailureTriggersCompensationAndReconcile(t *testing.T) {
+	clk := hostfake.NewClock(time.Unix(1700000000, 0))
+	dbErr := errors.New("sqlite busy on activate")
+	revokeErr := errors.New("host agent unreachable")
+	esc := &fakeEscalator{revokeErr: revokeErr}
+	repo := &memJITRepo{
+		failPutWhen: func(g djit.Grant) error {
+			if g.State == djit.StateActive {
+				return dbErr
+			}
+			return nil
+		},
+	}
+	m := &Module{
+		Env:         module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
+		Store:       repo,
+		Escalator:   esc,
+		RequireNode: knownNodes,
+	}
+
+	ctx := context.Background()
+	_, err := m.RequestGrant(ctx, "n1", "alice", "ops", "incident", 120)
+	if err == nil {
+		t.Fatal("expected error when DB activation and compensation revoke fail")
+	}
+	if !errors.Is(err, dbErr) || !errors.Is(err, revokeErr) {
+		t.Fatalf("compensation error must not be swallowed; got: %v", err)
+	}
+	if esc.granted != 1 || esc.revoked != 0 {
+		t.Fatalf("unexpected escalator counts: granted=%d revoked=%d", esc.granted, esc.revoked)
+	}
+
+	// Lease must remain in StateRevoking in both DB and lease.Store for reconciliation.
+	pending := m.leaseStore().PendingRevokes()
+	if len(pending) != 1 || pending[0].State != lease.StateRevoking {
+		t.Fatalf("expected 1 pending revoke in lease store, got %+v", pending)
+	}
+	got, ok, _ := repo.JITGrantGet(pending[0].LeaseID)
+	if !ok || got.State != djit.StateRevoking {
+		t.Fatalf("expected DB grant in revoking state, got %+v (ok=%v)", got, ok)
+	}
+
+	// First sweep while host is still unreachable returns error and keeps revoking.
+	if n, err := m.SweepExpired(ctx); n != 0 || !errors.Is(err, revokeErr) {
+		t.Fatalf("sweep while host down: n=%d err=%v", n, err)
+	}
+
+	// Once host recovers, SweepExpired finishes revocation and transitions to revoked.
+	esc.revokeErr = nil
+	if n, err := m.SweepExpired(ctx); err != nil || n != 1 || esc.revoked != 1 {
+		t.Fatalf("reconcile after recovery: n=%d revoked=%d err=%v", n, esc.revoked, err)
+	}
+	got, _, _ = repo.JITGrantGet(pending[0].LeaseID)
+	if got.State != djit.StateRevoked {
+		t.Fatalf("expected DB grant revoked after reconcile, got %+v", got)
+	}
+	if rem := m.leaseStore().PendingRevokes(); len(rem) != 0 {
+		t.Fatalf("expected 0 pending revokes after reconcile, got %+v", rem)
+	}
+}
+
+func TestJITRevokeBySessionPropagatesFailureAndReconciles(t *testing.T) {
+	clk := hostfake.NewClock(time.Unix(1700000000, 0))
+	esc := &fakeEscalator{}
+	repo := &memJITRepo{}
+	m := &Module{
+		Env:         module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
+		Store:       repo,
+		Escalator:   esc,
+		RequireNode: knownNodes,
+	}
+	ctx := context.Background()
+	g, err := m.RequestGrant(ctx, "n1", "alice", "ops", "debug", 120)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	revokeErr := errors.New("disconnect host error")
+	esc.revokeErr = revokeErr
+	err = m.RevokeBySession(ctx, "", "alice", "sess-42")
+	if !errors.Is(err, revokeErr) {
+		t.Fatalf("RevokeBySession must propagate error, got %v", err)
+	}
+	got, _, _ := repo.JITGrantGet(g.ID)
+	if got.State != djit.StateRevoking {
+		t.Fatalf("expected revoking state after failed disconnect revoke, got %+v", got)
+	}
+
+	// Background sweep retries once host recovers.
+	esc.revokeErr = nil
+	if n, err := m.SweepExpired(ctx); err != nil || n != 1 || esc.revoked != 1 {
+		t.Fatalf("sweep after disconnect failure: n=%d revoked=%d err=%v", n, esc.revoked, err)
+	}
+	got, _, _ = repo.JITGrantGet(g.ID)
+	if got.State != djit.StateRevoked {
+		t.Fatalf("expected revoked after sweep, got %+v", got)
 	}
 }
 
@@ -191,13 +318,19 @@ func (l *recordingPlanLink) Apply(_ context.Context, p api.Plan) (api.PlanStatus
 	return api.PlanStatus{Key: p.Key, State: "committed"}, nil
 }
 
-func TestPlanEscalatorUsesIsolatedJITSlot(t *testing.T) {
+func TestPlanEscalatorUsesIsolatedJITSlotWithExplicitExpiry(t *testing.T) {
 	link := &recordingPlanLink{}
 	esc := &PlanEscalator{
 		Link:    link,
 		IsLocal: func(nodeID string) bool { return nodeID == "local" },
 	}
-	if err := esc.GrantSudo(context.Background(), "local", "carol", 300); err != nil {
+	// Zero expiresAt must be rejected.
+	if err := esc.GrantSudo(context.Background(), "local", "carol", time.Time{}); fault.KindOf(err) != fault.Invalid {
+		t.Fatalf("zero expiresAt err=%v, want Invalid", err)
+	}
+
+	exp := time.Unix(1700000300, 0)
+	if err := esc.GrantSudo(context.Background(), "local", "carol", exp); err != nil {
 		t.Fatalf("GrantSudo: %v", err)
 	}
 	if err := esc.RevokeSudo(context.Background(), "local", "carol"); err != nil {
@@ -216,6 +349,9 @@ func TestPlanEscalatorUsesIsolatedJITSlot(t *testing.T) {
 		}
 		if payload.Slot != "jit" || payload.Present != wantPresent {
 			t.Fatalf("plan %d payload=%+v, want slot=jit present=%v", i, payload, wantPresent)
+		}
+		if wantPresent && payload.ExpiresAt != exp.Unix() {
+			t.Fatalf("plan %d expires_at=%d, want %d", i, payload.ExpiresAt, exp.Unix())
 		}
 	}
 }
@@ -244,7 +380,6 @@ func TestJITRequestGrantValidatesTargetNode(t *testing.T) {
 		t.Fatalf("rejected requests must not persist or escalate: grants=%d escalations=%d", len(repo.grants), esc.granted)
 	}
 
-	// The op entry point enforces the same check.
 	_, err := m.opRequest(module.TypedCall[api.JITGrantRequestParams]{
 		Call:   &module.Call{Ctx: ctx, Caller: module.Caller{User: "alice"}},
 		Params: &api.JITGrantRequestParams{NodeID: "ghost-node", HostUser: "ops", TTLSeconds: 120},
@@ -263,7 +398,6 @@ func TestJITRequestGrantValidatesTargetNode(t *testing.T) {
 		t.Fatalf("known nodes: grants=%d escalations=%d, want 3/3", len(repo.grants), esc.granted)
 	}
 
-	// Fail closed when the directory check is not wired.
 	unwired := &Module{Env: m.Env, Store: &memJITRepo{}, Escalator: &fakeEscalator{}}
 	if _, err := unwired.RequestGrant(ctx, "local", "alice", "ops", "unwired", 120); fault.KindOf(err) != fault.Unsupported {
 		t.Fatalf("nil RequireNode err=%v, want Unsupported", err)

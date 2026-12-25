@@ -92,9 +92,8 @@ const Kind = "cert"
 // The plan's commit applies it (Finish), so a control service that dies
 // between the two applies it when it settles the request.
 type change struct {
-	Put     *dcert.Cert       `json:"put,omitempty"`
-	Account *port.ACMEAccount `json:"account,omitempty"`
-	Delete  string            `json:"delete,omitempty"`
+	Put    *dcert.Cert `json:"put,omitempty"`
+	Delete string      `json:"delete,omitempty"`
 }
 
 // commit sends the request's plan and commits ch once it is committed.
@@ -120,11 +119,6 @@ func (m *Module) Finish(ctx context.Context, requestID string, data []byte) erro
 			return nil
 		} else if err != nil {
 			return err
-		}
-		if ch.Account != nil {
-			if err := r.PutACMEAccount(*ch.Account); err != nil {
-				return err
-			}
 		}
 		if ch.Put != nil {
 			if err := r.PutCert(*ch.Put, m.Env.Now().Unix()); err != nil {

@@ -132,7 +132,7 @@ func (m *Module) Lookup(ctx context.Context, name string) (module.Caller, error)
 	if err := did.ValidName(name, "account"); err != nil {
 		return module.Caller{}, err
 	}
-	a, err := m.account(ctx, func(r Repo) (port.Account, error) { return r.Account(name) })
+	a, err := m.account(ctx, func(r Repo) (port.Account, error) { return requireAccount(r, name) })
 	if err != nil {
 		return module.Caller{}, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(name)}, "account %s does not exist", name)
 	}
@@ -141,7 +141,7 @@ func (m *Module) Lookup(ctx context.Context, name string) (module.Caller, error)
 
 func (m *Module) usable(ctx context.Context, name string) (port.Account, error) {
 	var a port.Account
-	err := m.Store.Read(ctx, func(r Repo) error { var err error; a, err = r.Account(name); return err })
+	err := m.Store.Read(ctx, func(r Repo) error { var err error; a, err = requireAccount(r, name); return err })
 	if err != nil || a.Disabled {
 		return a, fault.User(fault.Denied, "err.detail.identity.cannot_sign_in", map[string]string{"name": fmt.Sprint(name)}, "%s cannot sign in", name)
 	}
@@ -183,7 +183,7 @@ func (m *Module) sessionAccount(ctx context.Context, token string) (port.Account
 		if sessErr != nil || sess.ExpiresAt <= now {
 			return nil
 		}
-		a, accErr = r.Account(sess.User)
+		a, accErr = requireAccount(r, sess.User)
 		return nil
 	})
 	if err != nil {
@@ -318,7 +318,7 @@ func (m *Module) login(c module.TypedCall[api.LoginParams]) (any, error) {
 			return nil, err
 		}
 		err = m.Store.Write(c.Ctx, func(r Repo) error {
-			cur, err := r.Account(p.Account)
+			cur, err := requireAccount(r, p.Account)
 			if err != nil {
 				return err
 			}
@@ -343,7 +343,7 @@ func (m *Module) login(c module.TypedCall[api.LoginParams]) (any, error) {
 	s := port.Session{TokenSHA256: tokenHash(token), ID: m.Env.IDs.New(), User: p.Account, Via: c.Caller.Via, CreatedAt: now.Unix(), LastSeenAt: now.Unix(),
 		ExpiresAt: now.Unix() + int64(ttl/time.Second)}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
-		cur, err := r.Account(p.Account)
+		cur, err := requireAccount(r, p.Account)
 		if err != nil {
 			return err
 		}
@@ -393,7 +393,7 @@ func (m *Module) lockout(ctx context.Context) (did.Lockout, error) {
 
 func (m *Module) ownAccount(c *module.Call) (port.Account, error) {
 	var a port.Account
-	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(c.Caller.User); return err })
+	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = requireAccount(r, c.Caller.User); return err })
 	if errors.Is(err, fault.NotFound) {
 		return a, fault.User(fault.Conflict, "err.detail.identity.account_account_store", map[string]string{"name": fmt.Sprint(c.Caller.User)}, "%s is not an account of the account store", c.Caller.User)
 	}
@@ -453,7 +453,7 @@ func (m *Module) totpConfirm(c module.TypedCall[api.TOTPCodeParams]) (any, error
 func (m *Module) totpDisable(c module.TypedCall[api.TOTPDisableParams]) (any, error) {
 	p := c.Params
 	var a port.Account
-	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = r.Account(p.Account); return err })
+	err := m.Store.Read(c.Ctx, func(r Repo) error { var err error; a, err = requireAccount(r, p.Account); return err })
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +507,7 @@ func (m *Module) passwd(c module.TypedCall[api.PasswdParams]) (any, error) {
 		return nil, err
 	}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
-		a, err := r.Account(p.Account)
+		a, err := requireAccount(r, p.Account)
 		if err != nil {
 			return err
 		}

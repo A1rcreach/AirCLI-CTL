@@ -281,3 +281,77 @@ func (s *Store[T]) List(now time.Time) []Lease[T] {
 	}
 	return out
 }
+
+// Load inserts or replaces a lease record as-is (for hydrating from durable storage).
+func (s *Store[T]) Load(l Lease[T]) error {
+	if l.LeaseID == "" || l.OwnerIdentity == "" {
+		return ErrInvalidLease
+	}
+	if l.State == "" {
+		l.State = StatePending
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.leases[l.LeaseID] = l
+	return nil
+}
+
+// Delete removes a lease from the in-memory store (e.g., when durable Pending
+// registration failed before any external side effect occurred).
+func (s *Store[T]) Delete(id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.leases, id)
+}
+
+// ForceTransition moves lease id to state to according to CanTransition without
+// rejecting due to wall-clock expiry. Use this during revocation/reconciliation
+// when an expired lease still requires external cleanup before reaching a
+// terminal state.
+func (s *Store[T]) ForceTransition(id string, to State) (Lease[T], error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	l, ok := s.leases[id]
+	if !ok {
+		return Lease[T]{}, fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	if l.State == to {
+		return l, nil
+	}
+	if !l.CanTransition(to) {
+		return Lease[T]{}, fmt.Errorf("%w: %s -> %s", ErrInvalidTransition, l.State, to)
+	}
+	l.State = to
+	s.leases[id] = l
+	return l, nil
+}
+
+// ByOwner returns a snapshot of all leases owned by owner with their effective
+// state at now.
+func (s *Store[T]) ByOwner(owner string, now time.Time) []Lease[T] {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []Lease[T]
+	for _, l := range s.leases {
+		if l.OwnerIdentity != owner {
+			continue
+		}
+		l.State = l.EffectiveState(now)
+		out = append(out, l)
+	}
+	return out
+}
+
+// PendingRevokes returns all leases currently in StateRevoking (raw state,
+// regardless of expiry) that still require external cleanup.
+func (s *Store[T]) PendingRevokes() []Lease[T] {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	var out []Lease[T]
+	for _, l := range s.leases {
+		if l.State == StateRevoking {
+			out = append(out, l)
+		}
+	}
+	return out
+}

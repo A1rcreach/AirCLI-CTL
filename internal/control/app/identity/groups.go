@@ -83,7 +83,7 @@ func (m *Module) groupMemberAdd(c module.TypedCall[api.IdentityGroupMemberParams
 		return nil, err
 	}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
-		if _, err := r.Account(p.Account); err != nil {
+		if _, err := requireAccount(r, p.Account); err != nil {
 			return err
 		}
 		return r.AddGroupMember(p.Group, p.Account)
@@ -102,7 +102,7 @@ func (m *Module) groupMemberRemove(c module.TypedCall[api.IdentityGroupMemberPar
 		return nil, err
 	}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
-		if _, err := r.Account(p.Account); err != nil {
+		if _, err := requireAccount(r, p.Account); err != nil {
 			return err
 		}
 		return r.RemoveGroupMember(p.Group, p.Account)
@@ -124,7 +124,7 @@ func (m *Module) attrSet(c module.TypedCall[api.AccountAttrSetParams]) (any, err
 		return nil, err
 	}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
-		if _, err := r.Account(p.Name); err != nil {
+		if _, err := requireAccount(r, p.Name); err != nil {
 			return err
 		}
 		return r.SetAccountAttr(p.Name, p.Key, p.Value)
@@ -141,7 +141,7 @@ func (m *Module) attrList(c module.TypedCall[api.AccountAttrListParams]) (any, e
 	}
 	out := []api.AccountAttr{}
 	err := m.Store.Read(c.Ctx, func(r Repo) error {
-		if _, err := r.Account(p.Name); err != nil {
+		if _, err := requireAccount(r, p.Name); err != nil {
 			return err
 		}
 		as, err := r.ListAccountAttrs(p.Name)

@@ -42,3 +42,14 @@ func (t *txn) JITGrantExpired(now int64) ([]jit.Grant, error) {
 	}
 	return out, nil
 }
+
+func (t *txn) JITGrantNeedsReconcile(now int64) ([]jit.Grant, error) {
+	out, err := queryAll(t.tx, scanJITGrant, `SELECT `+jitGrantCols+` FROM jit_grants WHERE state IN ('pending','revoking') OR (state='active' AND expires_at <= ?)`, now)
+	if err != nil {
+		return nil, err
+	}
+	if out == nil {
+		return []jit.Grant{}, nil
+	}
+	return out, nil
+}

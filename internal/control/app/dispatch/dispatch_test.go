@@ -33,11 +33,13 @@ type fakeAuthzRepo struct {
 func (r *fakeAuthzRepo) Read(_ context.Context, fn func(authz.Repo) error) error  { return fn(r) }
 func (r *fakeAuthzRepo) Write(_ context.Context, fn func(authz.Repo) error) error { return fn(r) }
 func (r *fakeAuthzRepo) AuthzRevision() (int64, error)                            { return r.rev, nil }
-func (r *fakeAuthzRepo) Account(u string) (port.Account, error)                   { return port.Account{User: u}, nil }
-func (r *fakeAuthzRepo) GrantsOf(string) ([]port.AccessGrant, error)              { return r.grants, nil }
-func (r *fakeAuthzRepo) Current([]string) ([]port.RoleVersion, error)             { return nil, nil }
-func (r *fakeAuthzRepo) GroupsOf(string) ([]string, error)                        { return nil, nil }
-func (r *fakeAuthzRepo) AttrsOf(string) (map[string]string, error)                { return nil, nil }
+func (r *fakeAuthzRepo) Account(u string) (port.Account, bool, error) {
+	return port.Account{User: u}, true, nil
+}
+func (r *fakeAuthzRepo) GrantsOf(string) ([]port.AccessGrant, error)  { return r.grants, nil }
+func (r *fakeAuthzRepo) Current([]string) ([]port.RoleVersion, error) { return nil, nil }
+func (r *fakeAuthzRepo) GroupsOf(string) ([]string, error)            { return nil, nil }
+func (r *fakeAuthzRepo) AttrsOf(string) (map[string]string, error)    { return nil, nil }
 
 type testOpMetas map[api.Op]module.OpDef
 

@@ -9,6 +9,7 @@ package dirwalk
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path"
 	"time"
@@ -152,6 +153,9 @@ func Walk(ctx context.Context, dir string, l Limits, skip func(string) bool, fn 
 	}
 	w := &walker{ctx: ctx, l: l, skip: skip, fn: fn, dev: uint64(st.Dev), complete: true}
 	err = w.dir(fd, dir, 1)
+	if err == nil && len(w.errs) > 0 {
+		err = errors.Join(w.errs...)
+	}
 	return w.complete && err == nil, err
 }
 
@@ -164,6 +168,7 @@ type walker struct {
 	n        int
 	complete bool
 	halted   bool
+	errs     []error
 }
 
 // stopped reports whether the stop signal fired (it stays fired).
@@ -184,7 +189,9 @@ func (w *walker) dir(fd int, p string, depth int) error {
 	defer unix.Close(fd)
 	es, err := children(fd, p)
 	if err != nil {
-		return nil // unreadable directory: its entries are simply not seen
+		w.complete = false
+		w.errs = append(w.errs, fmt.Errorf("read dir %s: %w", p, err))
+		return nil
 	}
 	for _, e := range es {
 		if err := w.ctx.Err(); err != nil {
@@ -207,7 +214,9 @@ func (w *walker) dir(fd int, p string, depth int) error {
 		}
 		sub, err := openSub(fd, p, path.Base(e.Path))
 		if err != nil {
-			continue // replaced by a symlink or a mount since the lstat
+			w.complete = false
+			w.errs = append(w.errs, fmt.Errorf("open subdir %s: %w", e.Path, err))
+			continue
 		}
 		if err := w.dir(sub, e.Path, depth+1); err != nil {
 			return err

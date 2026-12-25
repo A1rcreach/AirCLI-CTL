@@ -41522,14 +41522,6 @@
    }
   },
   {
-   "key": "err.detail.service.spec_required",
-   "params": [],
-   "text": {
-    "en": "A service spec is required",
-    "zh-CN": "需要服务规格"
-   }
-  },
-  {
    "key": "err.detail.service.step_must_not_be_negative",
    "params": [],
    "text": {

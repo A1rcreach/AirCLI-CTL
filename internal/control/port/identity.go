@@ -45,7 +45,7 @@ type Account struct {
 // (owned exclusively by PolicyRepo).
 type IdentityRepo interface {
 	// Account returns an account (ErrNotFound if none).
-	Account(user string) (Account, error)
+	Account(user string) (Account, bool, error)
 	// AccountByHostUID returns the account bound to a host uid
 	// (ErrNotFound if none).
 	AccountByHostUID(uid uint32) (Account, error)

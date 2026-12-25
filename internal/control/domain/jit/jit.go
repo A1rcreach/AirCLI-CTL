@@ -5,14 +5,19 @@ package jit
 
 import (
 	"fmt"
+	"time"
+
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/lease"
 )
 
-// Grant lifecycle states.
+// Grant lifecycle states (unified with internal/primitive/lease).
 const (
-	StateActive  = "active"
-	StateRevoked = "revoked"
-	StateExpired = "expired"
+	StatePending  = string(lease.StatePending)
+	StateActive   = string(lease.StateActive)
+	StateRevoking = string(lease.StateRevoking)
+	StateRevoked  = string(lease.StateRevoked)
+	StateExpired  = string(lease.StateExpired)
 )
 
 // TTL bounds (seconds).
@@ -21,6 +26,15 @@ const (
 	DefaultTTLSeconds = 900
 	MaxTTLSeconds     = 3600
 )
+
+// Scope is the typed lease payload for a JIT privilege escalation grant.
+type Scope struct {
+	NodeID     string
+	HostUser   string
+	Reason     string
+	TTLSeconds int
+	GrantedAt  int64
+}
 
 // Grant represents one time-bounded temporary sudo/privilege escalation grant.
 type Grant struct {
@@ -34,6 +48,23 @@ type Grant struct {
 	GrantedAt  int64  `json:"granted_at"`
 	ExpiresAt  int64  `json:"expires_at"`
 	RevokedAt  int64  `json:"revoked_at,omitempty"`
+}
+
+// ToLease projects Grant into the generic Lease[Scope] state machine.
+func (g Grant) ToLease() lease.Lease[Scope] {
+	return lease.Lease[Scope]{
+		LeaseID:       g.ID,
+		OwnerIdentity: g.Account,
+		ExpiresAt:     time.Unix(g.ExpiresAt, 0),
+		State:         lease.State(g.State),
+		Scope: Scope{
+			NodeID:     g.NodeID,
+			HostUser:   g.HostUser,
+			Reason:     g.Reason,
+			TTLSeconds: g.TTLSeconds,
+			GrantedAt:  g.GrantedAt,
+		},
+	}
 }
 
 // ValidateTTL clamps/validates a requested TTL in seconds.
@@ -50,4 +81,15 @@ func ValidateTTL(ttl int) (int, error) {
 // IsExpired reports whether an active grant has passed its deadline at now.
 func (g Grant) IsExpired(now int64) bool {
 	return g.State == StateActive && now >= g.ExpiresAt
+}
+
+// IsTerminal reports whether the grant is in a terminal state.
+func (g Grant) IsTerminal() bool {
+	return g.State == StateRevoked || g.State == StateExpired
+}
+
+// NeedsReconcile reports whether the grant requires background reconciliation:
+// an expired active grant, a grant stuck in revoking, or an orphaned pending grant.
+func (g Grant) NeedsReconcile(now int64) bool {
+	return g.State == StatePending || g.State == StateRevoking || g.IsExpired(now)
 }

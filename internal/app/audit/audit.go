@@ -34,7 +34,7 @@ var Contract = module.Contract{
 // journal's operations to settle open intents.
 type Repo interface {
 	port.AuditRepo
-	OpByKey(key string) (port.Operation, error)
+	OpByKey(key string) (port.Operation, bool, error)
 }
 
 // SyncEvery is how often new records are sent to journald.
@@ -128,11 +128,11 @@ func planOp(r Repo, in audit.Entry) (port.Operation, bool, error) {
 	if body.Op != api.OpPlanApply || body.Params.Key == "" {
 		return port.Operation{}, false, fmt.Errorf("plan.apply audit body is not a plan.apply document")
 	}
-	op, err := r.OpByKey(body.Params.Key)
+	op, found, err := r.OpByKey(body.Params.Key)
 	if err != nil {
-		return port.Operation{}, false, nil
+		return port.Operation{}, false, err
 	}
-	return op, true, nil
+	return op, found, nil
 }
 
 // PlanSeq is the seq of the audit record of the plan.apply request that

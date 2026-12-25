@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"log/slog"
 	"mime"
 	"net/http"
 	"regexp"
@@ -72,6 +73,11 @@ type Server struct {
 	Challenge func(token string) (string, bool)
 	// Site is the web console's files (webui.Site); nil serves none.
 	Site fs.FS
+	// OnSessionDisconnect is invoked when a web session channel closes so
+	// session-scoped JIT privilege grants are symmetrically revoked.
+	OnSessionDisconnect func(ctx context.Context, nodeID, account, sessionID string) error
+	// Log records server lifecycle errors (such as failed disconnect revokes).
+	Log *slog.Logger
 }
 
 // ACMEChallengePrefix is the only path the gateway forwards from port 80.

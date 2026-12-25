@@ -222,13 +222,13 @@ func (j *Journal) beginKeyed(ctx context.Context, key, typ, subject string, uid 
 	o := &Op{j: j, rec: port.Operation{ID: j.ids.New(), Key: key, Type: typ, Subject: subject, State: Planned, Plan: string(pb), Undo: "[]", PrincipalUID: uid, CreatedAt: now, UpdatedAt: now}}
 	err = j.store.Write(ctx, func(tx port.Tx) error {
 		if key != "" {
-			got, err := tx.OpByKey(key)
-			if err == nil {
+			got, found, err := tx.OpByKey(key)
+			if err != nil {
+				return err
+			}
+			if found {
 				prior = &got
 				return nil
-			}
-			if !errors.Is(err, fault.NotFound) {
-				return err
 			}
 		}
 		if check != nil {
@@ -265,9 +265,16 @@ func (s Scope[R]) ByKey(ctx context.Context, key string) (port.Operation, error)
 func (j *Journal) ByKey(ctx context.Context, key string) (port.Operation, error) {
 	var op port.Operation
 	err := j.store.Read(ctx, func(tx port.Tx) error {
+		var found bool
 		var err error
-		op, err = tx.OpByKey(key)
-		return err
+		op, found, err = tx.OpByKey(key)
+		if err != nil {
+			return err
+		}
+		if !found {
+			return fault.NotFound
+		}
+		return nil
 	})
 	return op, err
 }

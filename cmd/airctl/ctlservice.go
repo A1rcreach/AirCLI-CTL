@@ -314,6 +314,13 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 		Challenge:    ctl.Challenges.Answer,
 		Site:         webui.Site(),
 		SSO:          ctl.SSO,
+		Log:          log,
+		OnSessionDisconnect: func(ctx context.Context, nodeID, account, sessionID string) error {
+			if ctl.JIT == nil {
+				return nil
+			}
+			return ctl.JIT.RevokeBySession(ctx, nodeID, account, sessionID)
+		},
 	}
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
 	bg.Add(1)

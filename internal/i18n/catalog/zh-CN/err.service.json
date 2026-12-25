@@ -247,7 +247,6 @@
   "err.detail.service.service_systemd_service_archive_service_director": "服务 {service} 是 systemd 服务：其归档就是服务目录（没有挂载）",
   "err.detail.service.service_unit_unit_change": "服务 {service} 的单元是 {unit}；单元不能更改",
   "err.detail.service.service_units_whose_names_start_airctl": "只能收养名字不以 “airctl” 开头的.service 单元",
-  "err.detail.service.spec_required": "需要服务规格",
   "err.detail.service.step_must_not_be_negative": "step 不能为负",
   "err.detail.service.step_no_expect": "服务步骤不带 expect",
   "err.detail.service.stored_contract_unsafe": "服务 {name} 的已存契约不安全；请先用 service update 修正",

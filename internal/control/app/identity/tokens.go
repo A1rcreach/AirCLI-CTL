@@ -132,7 +132,7 @@ func (m *Module) bearerAPIToken(ctx context.Context, token, delegate, via string
 		if tokErr != nil || tok.RevokedAt > 0 || (tok.ExpiresAt > 0 && tok.ExpiresAt <= now) {
 			return nil
 		}
-		a, accErr = r.Account(tok.Account)
+		a, accErr = requireAccount(r, tok.Account)
 		return nil
 	})
 	if err != nil {

@@ -1,7 +1,6 @@
 package sqlite
 
 import (
-	"encoding/json"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
@@ -21,13 +20,18 @@ func (t *txn) ForwardMetaGet() (notify.ForwardMeta, bool, error) {
 			return m, err
 		}
 		m.OverflowActive = active != 0
-		m.OverflowByTopic = map[string]int64{}
-		m.OverflowTopFP = map[string]int64{}
-		if byTopicJSON != "" && byTopicJSON != "{}" {
-			_ = json.Unmarshal([]byte(byTopicJSON), &m.OverflowByTopic)
+		var err error
+		if m.OverflowByTopic, err = DecodeJSON(byTopicJSON, map[string]int64{}); err != nil {
+			return m, err
 		}
-		if topFPJSON != "" && topFPJSON != "{}" {
-			_ = json.Unmarshal([]byte(topFPJSON), &m.OverflowTopFP)
+		if m.OverflowByTopic == nil {
+			m.OverflowByTopic = map[string]int64{}
+		}
+		if m.OverflowTopFP, err = DecodeJSON(topFPJSON, map[string]int64{}); err != nil {
+			return m, err
+		}
+		if m.OverflowTopFP == nil {
+			m.OverflowTopFP = map[string]int64{}
 		}
 		return m, nil
 	}, `SELECT spoke_epoch,hub_epoch,acked_state_seq,acked_event_seq,acked_overflow_seq,next_state_seq,next_event_seq,
@@ -36,19 +40,15 @@ func (t *txn) ForwardMetaGet() (notify.ForwardMeta, bool, error) {
 }
 
 func (t *txn) ForwardMetaPut(m notify.ForwardMeta) error {
-	byTopic := "{}"
-	if len(m.OverflowByTopic) > 0 {
-		if b, err := json.Marshal(m.OverflowByTopic); err == nil {
-			byTopic = string(b)
-		}
+	byTopic, err := EncodeJSON(m.OverflowByTopic, "{}")
+	if err != nil {
+		return err
 	}
-	topFP := "{}"
-	if len(m.OverflowTopFP) > 0 {
-		if b, err := json.Marshal(m.OverflowTopFP); err == nil {
-			topFP = string(b)
-		}
+	topFP, err := EncodeJSON(m.OverflowTopFP, "{}")
+	if err != nil {
+		return err
 	}
-	_, err := t.exec(`INSERT INTO notify_forward_meta(id,spoke_epoch,hub_epoch,acked_state_seq,acked_event_seq,acked_overflow_seq,next_state_seq,next_event_seq,
+	_, err = t.exec(`INSERT INTO notify_forward_meta(id,spoke_epoch,hub_epoch,acked_state_seq,acked_event_seq,acked_overflow_seq,next_state_seq,next_event_seq,
 		overflow_dropped,overflow_by_topic_json,overflow_top_fp_json,overflow_last_at,overflow_active,overflow_seq)
 		VALUES(1,?,?,?,?,?,?,?,?,?,?,?,?,?)
 		ON CONFLICT(id) DO UPDATE SET
@@ -318,9 +318,12 @@ func (t *txn) NodeAuthInfo(nodeID string) (string, map[string]string, bool, erro
 		if err := r.Scan(&status, &rawLabels); err != nil {
 			return authInfo{}, err
 		}
-		labels := map[string]string{}
-		if rawLabels != "" && rawLabels != "{}" {
-			_ = json.Unmarshal([]byte(rawLabels), &labels)
+		labels, err := DecodeJSON(rawLabels, map[string]string{})
+		if err != nil {
+			return authInfo{}, err
+		}
+		if labels == nil {
+			labels = map[string]string{}
 		}
 		return authInfo{status: status, labels: labels}, nil
 	}, `SELECT status, labels FROM nodes WHERE id=?`, nodeID)

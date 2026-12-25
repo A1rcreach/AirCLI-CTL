@@ -24,15 +24,8 @@ func scanAccount(sc rowScanner) (port.Account, error) {
 	return a, err
 }
 
-func (t *txn) Account(user string) (port.Account, error) {
-	a, ok, err := queryOne(t.tx, scanAccount, `SELECT `+accountCols+` FROM identity_accounts WHERE account=?`, user)
-	if err != nil {
-		return a, err
-	}
-	if !ok {
-		return a, fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": user}, "account %s does not exist", user)
-	}
-	return a, nil
+func (t *txn) Account(user string) (port.Account, bool, error) {
+	return queryOne(t.tx, scanAccount, `SELECT `+accountCols+` FROM identity_accounts WHERE account=?`, user)
 }
 
 func (t *txn) AccountByHostUID(uid uint32) (port.Account, error) {

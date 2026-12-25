@@ -2,6 +2,8 @@ package service
 
 import (
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -18,15 +20,42 @@ type RestoreRemap struct {
 	PortTo     int
 }
 
-// ApplyRestoreRemaps rewrites s in place: run identity, bind sources, and published
-// host ports according to remaps. Missing required identity fields are refused.
-func ApplyRestoreRemaps(s *Spec, remaps []RestoreRemap) error {
-	if s == nil {
-		return fault.User(fault.Invalid, "err.detail.service.spec_required", nil, "spec required")
+func cloneSpec(s Spec) Spec {
+	out := s
+	out.ListenPorts = slices.Clone(s.ListenPorts)
+	out.DependsOn = slices.Clone(s.DependsOn)
+	if s.Runtime.Docker != nil {
+		d := *s.Runtime.Docker
+		d.Command = slices.Clone(d.Command)
+		d.Env = maps.Clone(d.Env)
+		d.Ports = slices.Clone(d.Ports)
+		d.Mounts = slices.Clone(d.Mounts)
+		out.Runtime.Docker = &d
 	}
+	if s.Runtime.Systemd != nil {
+		sys := *s.Runtime.Systemd
+		sys.Exec.Argv = slices.Clone(sys.Exec.Argv)
+		sys.Exec.Env = maps.Clone(sys.Exec.Env)
+		sys.Exec.EnvPaths = maps.Clone(sys.Exec.EnvPaths)
+		sys.Unit.ReadWritePaths = slices.Clone(sys.Unit.ReadWritePaths)
+		sys.Credentials = slices.Clone(sys.Credentials)
+		out.Runtime.Systemd = &sys
+	}
+	if s.Runtime.Kube != nil {
+		k := *s.Runtime.Kube
+		out.Runtime.Kube = &k
+	}
+	return out
+}
+
+// ApplyRestoreRemaps is a pure transformation returning a deep-copied Spec with
+// run identity, bind sources, and published host ports rewritten according to
+// remaps. The input Spec is never mutated on either success or failure.
+func ApplyRestoreRemaps(s Spec, remaps []RestoreRemap) (Spec, error) {
 	if len(remaps) == 0 {
-		return fault.User(fault.Invalid, "err.detail.node.restore_requires_remaps", nil, "restore requires remaps (run_as_user and run_as_group)")
+		return Spec{}, fault.User(fault.Invalid, "err.detail.node.restore_requires_remaps", nil, "restore requires remaps (run_as_user and run_as_group)")
 	}
+	next := cloneSpec(s)
 	user, group := "", ""
 	for i, r := range remaps {
 		if u := strings.TrimSpace(r.RunAsUser); u != "" {
@@ -37,32 +66,32 @@ func ApplyRestoreRemaps(s *Spec, remaps []RestoreRemap) error {
 		}
 		if r.PathFrom != "" || r.PathTo != "" {
 			if r.PathFrom == "" || r.PathTo == "" {
-				return fault.User(fault.Invalid, "err.detail.service.remap_path_pair", map[string]string{"index": fmt.Sprint(i)}, "remap[%d]: path_from and path_to required together", i)
+				return Spec{}, fault.User(fault.Invalid, "err.detail.service.remap_path_pair", map[string]string{"index": fmt.Sprint(i)}, "remap[%d]: path_from and path_to required together", i)
 			}
-			if err := remapPaths(s, r.PathFrom, r.PathTo); err != nil {
-				return err
+			if err := remapPaths(&next, r.PathFrom, r.PathTo); err != nil {
+				return Spec{}, err
 			}
 		}
 		if r.PortFrom != 0 || r.PortTo != 0 {
 			if r.PortFrom == 0 || r.PortTo == 0 {
-				return fault.User(fault.Invalid, "err.detail.service.remap_port_pair", map[string]string{"index": fmt.Sprint(i)}, "remap[%d]: port_from and port_to required together", i)
+				return Spec{}, fault.User(fault.Invalid, "err.detail.service.remap_port_pair", map[string]string{"index": fmt.Sprint(i)}, "remap[%d]: port_from and port_to required together", i)
 			}
 			if r.PortTo < 1 || r.PortTo > 65535 {
-				return fault.User(fault.Invalid, "err.detail.service.remap_port_range", map[string]string{"index": fmt.Sprint(i)}, "remap[%d]: port_to out of range", i)
+				return Spec{}, fault.User(fault.Invalid, "err.detail.service.remap_port_range", map[string]string{"index": fmt.Sprint(i)}, "remap[%d]: port_to out of range", i)
 			}
-			if err := remapPorts(s, r.PortFrom, r.PortTo); err != nil {
-				return err
+			if err := remapPorts(&next, r.PortFrom, r.PortTo); err != nil {
+				return Spec{}, err
 			}
 		}
 	}
 	if user == "" {
-		return fault.User(fault.Invalid, "err.detail.node.restore_requires_run_as_user", nil, "restore requires run_as_user in remaps")
+		return Spec{}, fault.User(fault.Invalid, "err.detail.node.restore_requires_run_as_user", nil, "restore requires run_as_user in remaps")
 	}
 	if group == "" {
-		return fault.User(fault.Invalid, "err.detail.node.restore_requires_run_as_group", nil, "restore requires run_as_group in remaps")
+		return Spec{}, fault.User(fault.Invalid, "err.detail.node.restore_requires_run_as_group", nil, "restore requires run_as_group in remaps")
 	}
-	applyRunIdentity(s, user, group)
-	return nil
+	applyRunIdentity(&next, user, group)
+	return next, nil
 }
 
 func applyRunIdentity(s *Spec, user, group string) {

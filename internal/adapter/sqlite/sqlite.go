@@ -186,8 +186,15 @@ func (t *txn) GetOp(id string) (port.Operation, error) {
 	return scanOp(t.tx.QueryRow(`SELECT `+opCols+` FROM operations WHERE id=?`, id))
 }
 
-func (t *txn) OpByKey(key string) (port.Operation, error) {
-	return scanOp(t.tx.QueryRow(`SELECT `+opCols+` FROM operations WHERE idem_key=? AND idem_key<>''`, key))
+func (t *txn) OpByKey(key string) (port.Operation, bool, error) {
+	op, err := scanOp(t.tx.QueryRow(`SELECT `+opCols+` FROM operations WHERE idem_key=? AND idem_key<>''`, key))
+	if errors.Is(err, fault.NotFound) {
+		return port.Operation{}, false, nil
+	}
+	if err != nil {
+		return port.Operation{}, false, err
+	}
+	return op, true, nil
 }
 
 func (t *txn) UnfinishedOps() ([]port.Operation, error) {

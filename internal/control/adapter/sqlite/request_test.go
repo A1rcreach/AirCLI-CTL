@@ -57,7 +57,7 @@ func TestRequestOneWrite(t *testing.T) {
 		t.Fatalf("second write: %v", err)
 	}
 	_ = s.Read(context.Background(), func(tx port.Tx) error {
-		if _, err := tx.Account("b"); fault.KindOf(err) != fault.NotFound {
+		if _, found, err := tx.Account("b"); err != nil || found {
 			t.Errorf("the refused write stored b: %v", err)
 		}
 		return nil
@@ -104,7 +104,7 @@ func TestCommitWithRecordsOutcome(t *testing.T) {
 	var a port.Account
 	_ = s.Read(context.Background(), func(tx port.Tx) error {
 		c, _ = tx.Committed("r1")
-		a, _ = tx.Account("a")
+		a, _, _ = tx.Account("a")
 		return nil
 	})
 	if !c.Done || c.Kind != string(fault.Denied) || c.Reason != bad.Error() || a.Failures != 1 {

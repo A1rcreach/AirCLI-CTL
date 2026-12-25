@@ -635,7 +635,7 @@ CREATE TABLE jit_grants(
   account TEXT NOT NULL,
   host_user TEXT NOT NULL,
   reason TEXT NOT NULL DEFAULT '',
-  state TEXT NOT NULL CHECK(state IN ('active','revoked','expired')),
+  state TEXT NOT NULL CHECK(state IN ('pending','active','revoking','revoked','expired')),
   ttl_seconds INTEGER NOT NULL,
   granted_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,

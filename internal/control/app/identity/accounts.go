@@ -42,6 +42,21 @@ func (m *Module) accountOps() []module.OpDef {
 
 var errDelete = errors.New("delete")
 
+func missingAccount(name string) error {
+	return fault.User(fault.NotFound, "err.detail.identity.missing", map[string]string{"kind": "account", "name": fmt.Sprint(name)}, "account %s does not exist", name)
+}
+
+func requireAccount(r Repo, name string) (port.Account, error) {
+	a, found, err := r.Account(name)
+	if err != nil {
+		return port.Account{}, err
+	}
+	if !found {
+		return port.Account{}, missingAccount(name)
+	}
+	return a, nil
+}
+
 func accountName(n string) error {
 	if err := did.ValidName(n, "account"); err != nil {
 		return err
@@ -112,7 +127,11 @@ func (m *Module) accountCreate(c module.TypedCall[api.AccountCreateParams]) (any
 	now := m.Env.Now().Unix()
 	a := port.Account{User: p.Name, Note: p.Note, CreatedAt: now, UpdatedAt: now}
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
-		if _, err := r.Account(p.Name); err == nil {
+		_, found, err := r.Account(p.Name)
+		if err != nil {
+			return err
+		}
+		if found {
 			return fault.User(fault.Conflict, "err.detail.identity.account_exists", map[string]string{"account": fmt.Sprint(p.Name)}, "account %s exists", p.Name)
 		}
 		return r.PutAccount(a)
@@ -131,7 +150,7 @@ func (m *Module) change(revoke bool, f func(a *port.Account) error) func(module.
 func (m *Module) applyChange(c *module.Call, revoke bool, f func(a *port.Account) error) (any, error) {
 	name := c.Grant.Resource.ID
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
-		a, err := r.Account(name)
+		a, err := requireAccount(r, name)
 		if err != nil {
 			return err
 		}

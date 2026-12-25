@@ -8,7 +8,6 @@ package authz
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -33,7 +32,7 @@ import (
 // status, groups, attributes, grants, and active role versions.
 type Repo interface {
 	AuthzRevision() (int64, error)
-	Account(user string) (port.Account, error)
+	Account(user string) (port.Account, bool, error)
 	GrantsOf(account string) ([]port.AccessGrant, error)
 	Current(roles []string) ([]port.RoleVersion, error)
 	GroupsOf(account string) ([]string, error)
@@ -618,12 +617,12 @@ func (v *repoReadView) GetPrincipal(_ context.Context, _, subjectID string) (spi
 			Attrs:      map[string]string{"user": did.Root},
 		}, nil
 	}
-	a, err := v.r.Account(subjectID)
+	a, found, err := v.r.Account(subjectID)
 	switch {
-	case errors.Is(err, fault.NotFound):
-		return spi.PrincipalRecord{ID: subjectID, Status: spi.StatusDeleted}, nil
 	case err != nil:
 		return spi.PrincipalRecord{}, err
+	case !found:
+		return spi.PrincipalRecord{ID: subjectID, Status: spi.StatusDeleted}, nil
 	case a.Disabled:
 		return spi.PrincipalRecord{ID: subjectID, Status: spi.StatusDisabled}, nil
 	}

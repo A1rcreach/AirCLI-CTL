@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
@@ -111,12 +112,27 @@ func (t *txn) PutScanSummary(s port.ScanSummary) (bool, error) {
 }
 
 func (t *txn) scanReady(scanID string, chunks int) (bool, error) {
-	if chunks <= 0 {
-		return true, nil
+	if chunks < 0 {
+		return false, nil
 	}
-	var n int
-	err := t.tx.QueryRow(`SELECT COUNT(*) FROM monitor_scan_chunks WHERE scan_id=?`, scanID).Scan(&n)
-	return n >= chunks, err
+	type chunkMeta struct{ idx, total int }
+	rows, err := queryAll(t.tx, func(r rowScanner) (chunkMeta, error) {
+		var m chunkMeta
+		err := r.Scan(&m.idx, &m.total)
+		return m, err
+	}, `SELECT idx, total FROM monitor_scan_chunks WHERE scan_id=? ORDER BY idx ASC`, scanID)
+	if err != nil {
+		return false, err
+	}
+	if len(rows) != chunks {
+		return false, nil
+	}
+	for i, m := range rows {
+		if m.idx != i || m.total != chunks {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 func (t *txn) TakeScanReport(scanID string) (port.ScanSummary, []byte, bool, error) {
@@ -144,6 +160,9 @@ func (t *txn) TakeScanReport(scanID string) (port.ScanSummary, []byte, bool, err
 			return s, nil, false, err
 		}
 		all = append(all, part...)
+	}
+	if s.FindingCount >= 0 && len(all) != s.FindingCount {
+		return s, nil, false, fmt.Errorf("monitor scan %s finding count mismatch: chunks=%d summary=%d", scanID, len(all), s.FindingCount)
 	}
 	out, err := json.Marshal(all)
 	if err != nil {

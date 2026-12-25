@@ -95,3 +95,27 @@ func TestLeaseExpiryAndConsume(t *testing.T) {
 		t.Fatalf("expected exactly 1 consume win, got %d", wins)
 	}
 }
+
+func TestLeaseReconcileHelpers(t *testing.T) {
+	now := time.Date(2026, 12, 25, 3, 0, 0, 0, time.UTC)
+	st := NewStore[sampleScope]()
+	if _, err := st.IssueActive("l1", "alice", now.Add(10*time.Second), sampleScope{JobID: "j1"}); err != nil {
+		t.Fatal(err)
+	}
+	// Even after wall-clock expiry, ForceTransition allows Active -> Revoking -> Expired.
+	if _, err := st.ForceTransition("l1", StateRevoking); err != nil {
+		t.Fatalf("ForceTransition to revoking: %v", err)
+	}
+	if p := st.PendingRevokes(); len(p) != 1 || p[0].LeaseID != "l1" {
+		t.Fatalf("PendingRevokes=%+v, want [l1]", p)
+	}
+	if owned := st.ByOwner("alice", now); len(owned) != 1 || owned[0].LeaseID != "l1" {
+		t.Fatalf("ByOwner=%+v, want [l1]", owned)
+	}
+	if _, err := st.ForceTransition("l1", StateExpired); err != nil {
+		t.Fatalf("ForceTransition to expired: %v", err)
+	}
+	if p := st.PendingRevokes(); len(p) != 0 {
+		t.Fatalf("PendingRevokes after terminal=%+v, want empty", p)
+	}
+}

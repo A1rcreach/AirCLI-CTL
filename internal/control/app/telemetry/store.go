@@ -152,6 +152,82 @@ func (ns *nodeState) fastToSeriesPoint(ts int64, f *api.NodeTelemetryFast) api.T
 	return p
 }
 
+// rekeyNodeState is the single pure merge primitive that migrates all fields
+// of src into dst under node ID toID. When dst is nil, a fresh nodeState is
+// created so both dst-absent and dst-present rekeys run the exact same logic
+// (guaranteeing readyRollups[i].NodeID and every other field stay in sync).
+func rekeyNodeState(src, dst *nodeState, toID string, ringCap int) *nodeState {
+	if dst == nil {
+		if ringCap <= 0 {
+			ringCap = defaultRingCapacity
+		}
+		dst = &nodeState{
+			nodeID: toID,
+			ring:   newSeriesRing(ringCap),
+		}
+	} else {
+		dst.nodeID = toID
+		if dst.ring == nil {
+			if ringCap <= 0 {
+				ringCap = defaultRingCapacity
+			}
+			dst.ring = newSeriesRing(ringCap)
+		}
+	}
+	if src == nil {
+		return dst
+	}
+	if src.ring != nil {
+		for _, p := range src.ring.all() {
+			dst.ring.push(p)
+		}
+	}
+	if dst.static == nil {
+		dst.static = src.static
+	}
+	if dst.fast == nil {
+		dst.fast = src.fast
+	}
+	if dst.slow == nil {
+		dst.slow = src.slow
+	}
+	if dst.caps == nil {
+		dst.caps = src.caps
+	}
+	if dst.alerts == nil {
+		dst.alerts = src.alerts
+	}
+	if dst.curAcc == nil {
+		dst.curAcc = src.curAcc
+	}
+	if src.lastSeen > dst.lastSeen {
+		dst.lastSeen = src.lastSeen
+	}
+	if dst.last10mBucket == 0 {
+		dst.last10mBucket = src.last10mBucket
+	}
+	if src.trafficDirty && !dst.trafficDirty {
+		dst.lastRxTot = src.lastRxTot
+		dst.lastTxTot = src.lastTxTot
+		dst.trafficDirty = true
+	} else {
+		if dst.lastRxTot == nil {
+			dst.lastRxTot = src.lastRxTot
+		}
+		if dst.lastTxTot == nil {
+			dst.lastTxTot = src.lastTxTot
+		}
+	}
+	for _, r := range src.readyRollups {
+		r.NodeID = toID
+		dst.enqueueRollup(r)
+	}
+	for _, b := range src.ready10mBuckets {
+		dst.enqueue10mBucket(b)
+	}
+	return dst
+}
+
 // rekeyMemoryLocked merges all live state from fromID into toID without
 // dropping capabilities, alert state, in-flight accumulators, or dirty traffic.
 func (h *Hub) rekeyMemoryLocked(fromID, toID string) {
@@ -162,51 +238,7 @@ func (h *Hub) rekeyMemoryLocked(fromID, toID string) {
 	if !ok {
 		return
 	}
-	dstNS, dstOK := h.nodes[toID]
-	if !dstOK {
-		oldNS.nodeID = toID
-		h.nodes[toID] = oldNS
-	} else {
-		for _, p := range oldNS.ring.all() {
-			dstNS.ring.push(p)
-		}
-		if dstNS.static == nil {
-			dstNS.static = oldNS.static
-		}
-		if dstNS.fast == nil {
-			dstNS.fast = oldNS.fast
-		}
-		if dstNS.slow == nil {
-			dstNS.slow = oldNS.slow
-		}
-		if dstNS.caps == nil {
-			dstNS.caps = oldNS.caps
-		}
-		if dstNS.alerts == nil {
-			dstNS.alerts = oldNS.alerts
-		}
-		if dstNS.curAcc == nil {
-			dstNS.curAcc = oldNS.curAcc
-		}
-		if oldNS.lastSeen > dstNS.lastSeen {
-			dstNS.lastSeen = oldNS.lastSeen
-		}
-		if dstNS.last10mBucket == 0 {
-			dstNS.last10mBucket = oldNS.last10mBucket
-		}
-		if oldNS.trafficDirty && !dstNS.trafficDirty {
-			dstNS.lastRxTot = oldNS.lastRxTot
-			dstNS.lastTxTot = oldNS.lastTxTot
-			dstNS.trafficDirty = true
-		}
-		for _, r := range oldNS.readyRollups {
-			r.NodeID = toID
-			dstNS.enqueueRollup(r)
-		}
-		for _, b := range oldNS.ready10mBuckets {
-			dstNS.enqueue10mBucket(b)
-		}
-	}
+	h.nodes[toID] = rekeyNodeState(oldNS, h.nodes[toID], toID, h.capacity)
 	delete(h.nodes, fromID)
 }
 

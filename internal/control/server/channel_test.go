@@ -299,3 +299,53 @@ func TestSessionChannelBounds(t *testing.T) {
 		t.Fatalf("binary %d %q %v", code, reason, err)
 	}
 }
+
+func TestSessionChannelDisconnectInvokesRevokeHook(t *testing.T) {
+	var (
+		mu      sync.Mutex
+		called  int
+		gotNode string
+		gotAcct string
+		gotSess string
+	)
+	done := make(chan struct{})
+	s := &Server{
+		AllowedHosts: []string{"ctl.example"},
+		Bearer:       bearer,
+		NewID:        func() string { return "sess-disconnect-1" },
+		Dispatch: func(_ context.Context, _ module.Caller, _ string, req api.Request, reply func(api.Response) bool) {
+			reply(api.Response{ID: req.ID, OK: true})
+		},
+		OnSessionDisconnect: func(_ context.Context, nodeID, account, sessionID string) error {
+			mu.Lock()
+			called++
+			gotNode, gotAcct, gotSess = nodeID, account, sessionID
+			mu.Unlock()
+			close(done)
+			return nil
+		},
+	}
+	c, _, _ := channelServer(t, s)(map[string]string{NodeHeader: "node-7"})
+	if c == nil {
+		t.Fatal("no channel")
+	}
+	if err := c.Send(execRequest()); err != nil {
+		t.Fatalf("send: %v", err)
+	}
+	var resp api.Response
+	if err := c.Message(&resp); err != nil {
+		t.Fatalf("message: %v", err)
+	}
+	_, _, _ = c.Closed()
+
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("OnSessionDisconnect was not invoked on session channel close")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if called != 1 || gotNode != "node-7" || gotAcct != "acct:t" || gotSess != "sess-disconnect-1" {
+		t.Fatalf("disconnect hook mismatch: called=%d node=%q acct=%q sess=%q", called, gotNode, gotAcct, gotSess)
+	}
+}

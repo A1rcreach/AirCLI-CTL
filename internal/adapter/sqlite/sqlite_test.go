@@ -109,7 +109,7 @@ func TestDaemonSchemaTables(t *testing.T) {
 		}
 		got = append(got, n)
 	}
-	want := "events,exec_log,fs_items,fs_scans,meta,operations,owned,services"
+	want := "events,exec_log,fs_items,fs_scans,meta,operations,outbox,owned,services,task_outcomes"
 	if g := strings.Join(got, ","); g != want {
 		t.Fatalf("daemon tables %s, want %s", g, want)
 	}

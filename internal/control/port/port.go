@@ -8,6 +8,7 @@ import (
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/outbox"
 )
 
 // ErrStoreClosed is returned by the control store after Close.
@@ -56,6 +57,7 @@ type Tx interface {
 	MonitorRepo
 	DiscoveryRepo
 	BackupRepo
+	OutboxRepo
 }
 
 // CursorRepo keeps how far the control service has read a stream of the
@@ -154,4 +156,19 @@ type AuditFilter struct {
 	Until     int64
 	Before    int64
 	Limit     int
+}
+
+// OutboxEnqueueRepo writes an outbox record inside a module's own write transaction.
+type OutboxEnqueueRepo interface {
+	EnqueueOutbox(rec outbox.Record) error
+}
+
+// OutboxRepo stores transactional outbox records in ctl.db.
+type OutboxRepo interface {
+	OutboxEnqueueRepo
+	ClaimDueOutbox(now int64, leaseToken string, leaseUntil int64, limit int) ([]outbox.Record, error)
+	MarkOutboxSent(id, leaseToken string, now int64) error
+	MarkOutboxRetry(id, leaseToken string, attempts int, nextAttemptAt int64, lastErr string, now int64) error
+	MarkOutboxDead(id, leaseToken string, attempts int, lastErr string, now int64) error
+	ResetLeasedOutbox(now int64) (int64, error)
 }

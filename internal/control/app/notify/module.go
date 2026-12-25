@@ -18,6 +18,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/i18n"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/outbox"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/periodic"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/resilience"
 )
@@ -59,6 +60,7 @@ type MetricsSnapshot struct {
 type Module struct {
 	Env     module.Env
 	Store   port.UnitOfWork[Repo]
+	Outbox  *outbox.Relay
 	Sealer  port.Sealer
 	Members Members
 	Summary func(ctx context.Context, caller module.Caller) (roles []string, admin bool, err error)

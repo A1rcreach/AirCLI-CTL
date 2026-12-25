@@ -15,16 +15,20 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"os"
 	"path"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/event"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/access"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/outbox"
 	"github.com/A1rcreach/AirCLI-CTL/internal/secretref"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
@@ -43,13 +47,53 @@ const (
 	MaxLogLines = 500
 )
 
+// TopicTaskEvent is the outbox topic for durable task terminal events.
+const TopicTaskEvent = "task.event"
+
+type taskEventPayload struct {
+	Kind    string `json:"kind"`
+	Subject string `json:"subject"`
+	Data    string `json:"data"`
+}
+
+// Repo is the transactional persistence slice owned by task terminal state + outbox.
+type Repo interface {
+	port.TaskRepo
+	port.OutboxRepo
+}
+
 // Module is the long task module.
 type Module struct {
 	Env      module.Env
+	Store    port.UnitOfWork[Repo]
+	Outbox   *outbox.Relay
 	Journal  journal.Scope[struct{}]
 	Backends spi.Backends
 	Files    spi.Files
 	Creds    spi.Creds
+	Log      *slog.Logger
+}
+
+func (m *Module) log() *slog.Logger {
+	if m.Log != nil {
+		return m.Log
+	}
+	return slog.Default()
+}
+
+// RegisterOutbox binds durable task terminal event delivery to relay r.
+func (m *Module) RegisterOutbox(r *outbox.Relay) {
+	r.Register(TopicTaskEvent, func(ctx context.Context, rec outbox.Record) error {
+		var p taskEventPayload
+		if err := jsonstrict.Decode([]byte(rec.Payload), &p); err != nil {
+			return outbox.Permanent(err)
+		}
+		if m.Env.Events == nil {
+			return outbox.Permanent(errors.New("task event publisher not configured"))
+		}
+		m.Env.Events.Publish(ctx, event.Kind(p.Kind), p.Subject, p.Data)
+		return nil
+	})
 }
 
 func (m *Module) Ops() []module.OpDef {
@@ -104,7 +148,11 @@ func (m *Module) start(c *module.Call) (any, error) {
 		if err := secretref.ValidName(cr.Name); err != nil || cr.Version < 1 {
 			return nil, fault.User(fault.Invalid, "err.detail.host.credential_version", map[string]string{"credential": fmt.Sprint(cr.Name), "version": fmt.Sprint(cr.Version)}, "credential %q version %d", cr.Name, cr.Version)
 		}
-		if ok, err := m.Files.Exists(m.credPath(*cr)); err != nil || !ok {
+		ok, err := m.Files.Exists(m.credPath(*cr))
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			return nil, err
+		}
+		if !ok || err != nil {
 			return nil, fault.User(fault.NotFound, "err.detail.secret.secret_version_machine", map[string]string{"secret": fmt.Sprint(cr.Name), "version": fmt.Sprint(cr.Version)}, "secret %s version %d is not on this machine", cr.Name, cr.Version)
 		}
 	}
@@ -148,17 +196,60 @@ func (m *Module) credPath(cr api.SecretVersion) string {
 	return secretref.VersionPath(m.Env.Layout.ServiceSecrets(), secretref.Ref{Name: cr.Name}, cr.Version)
 }
 
-// run performs the task and reports its outcome.
+// run performs the task and durably records its outcome + terminal event.
 func (m *Module) run(ctx context.Context, id string, p api.ExtCall) {
 	err := m.perform(ctx, id, p)
 	subject := p.Runtime + " " + p.Name
-	if err != nil {
-		_ = m.Files.WriteFile(m.endPath(id), []byte("failed: "+err.Error()), 0o600, 0, 0)
-		m.Env.Events.Publish(ctx, api.EventServiceExtFailed, subject, id)
-		return
+	if ferr := m.finish(ctx, id, subject, err); ferr != nil {
+		m.log().Error("task terminal persistence failed", "task", id, "subject", subject, "err", ferr)
 	}
-	_ = m.Files.WriteFile(m.endPath(id), []byte("done"), 0o600, 0, 0)
-	m.Env.Events.Publish(ctx, api.EventServiceExtDone, subject, id)
+}
+
+// finish writes the terminal end file (never ignoring I/O errors) and atomically
+// persists the durable task outcome + outbox event in one SQLite transaction.
+func (m *Module) finish(ctx context.Context, id, subject string, runErr error) error {
+	state := api.TaskDone
+	errMsg := ""
+	endBody := "done"
+	kind := api.EventServiceExtDone
+	if runErr != nil {
+		state = api.TaskFailed
+		errMsg = runErr.Error()
+		endBody = "failed: " + errMsg
+		kind = api.EventServiceExtFailed
+	}
+	if err := m.Files.WriteFile(m.endPath(id), []byte(endBody), 0o600, 0, 0); err != nil {
+		return fmt.Errorf("write task end file %s: %w", id, err)
+	}
+	if m.Store == nil {
+		if m.Env.Events != nil {
+			m.Env.Events.Publish(ctx, event.Kind(kind), subject, id)
+		}
+		return nil
+	}
+	payload, err := json.Marshal(taskEventPayload{Kind: string(kind), Subject: subject, Data: id})
+	if err != nil {
+		return err
+	}
+	now := m.Env.Now().Unix()
+	rec := outbox.NewRecord(m.Env.IDs.New(), TopicTaskEvent, "task:terminal:"+id, string(payload), now)
+	if err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
+		if err := tx.PutTaskOutcome(port.TaskOutcome{
+			TaskID:    id,
+			State:     state,
+			Error:     errMsg,
+			UpdatedAt: now,
+		}); err != nil {
+			return err
+		}
+		return tx.EnqueueOutbox(rec)
+	}); err != nil {
+		return fmt.Errorf("persist task terminal state %s: %w", id, err)
+	}
+	if m.Outbox != nil {
+		m.Outbox.Wake()
+	}
+	return nil
 }
 
 func (m *Module) perform(ctx context.Context, id string, p api.ExtCall) error {
@@ -204,7 +295,11 @@ func (m *Module) read(c *module.Call) (any, error) {
 	if err := validate.Label(id, "operation id"); err != nil {
 		return nil, err
 	}
-	if ok, err := m.Files.Exists(m.taskDir(id)); err != nil || !ok {
+	ok, err := m.Files.Exists(m.taskDir(id))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return nil, err
+	}
+	if !ok || err != nil {
 		return nil, fault.User(fault.NotFound, "err.detail.host.no_task", map[string]string{"task": fmt.Sprint(id)}, "no task %s", id)
 	}
 	log, _, err := m.Files.ReadFile(m.logPath(id), MaxLog+1)
@@ -217,6 +312,21 @@ func (m *Module) read(c *module.Call) (any, error) {
 	}
 	if len(res.Log) > MaxLogLines {
 		res.Log = res.Log[len(res.Log)-MaxLogLines:]
+	}
+	if m.Store != nil {
+		var outcome port.TaskOutcome
+		var found bool
+		if err := m.Store.Read(c.Ctx, func(tx Repo) error {
+			var err error
+			outcome, found, err = tx.GetTaskOutcome(id)
+			return err
+		}); err != nil {
+			return nil, err
+		}
+		if found {
+			res.State, res.Error = outcome.State, outcome.Error
+			return res, nil
+		}
 	}
 	end, _, err := m.Files.ReadFile(m.endPath(id), 64<<10)
 	switch {
@@ -245,7 +355,11 @@ func (p promised) Outcomes(json.RawMessage) []string {
 func (p promised) Interrupted(ctx context.Context, raw json.RawMessage, receipt string) {
 	var w work
 	_ = jsonstrict.Decode(raw, &w)
-	_ = p.m.Files.EnsureDir(p.m.taskDir(receipt), 0o700, 0, 0)
-	_ = p.m.Files.WriteFile(p.m.endPath(receipt), []byte("failed: the host agent stopped before the task ended"), 0o600, 0, 0)
-	p.m.Env.Events.Publish(ctx, api.EventServiceExtFailed, w.Call.Runtime+" "+w.Call.Name, receipt)
+	if err := p.m.Files.EnsureDir(p.m.taskDir(receipt), 0o700, 0, 0); err != nil {
+		p.m.log().Error("task interrupted: ensure dir failed", "task", receipt, "err", err)
+		return
+	}
+	if err := p.m.finish(ctx, receipt, w.Call.Runtime+" "+w.Call.Name, errors.New("the host agent stopped before the task ended")); err != nil {
+		p.m.log().Error("task interrupted: persist terminal failed", "task", receipt, "err", err)
+	}
 }

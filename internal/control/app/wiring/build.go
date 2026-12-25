@@ -53,6 +53,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/outbox"
 )
 
 type policyGrantAuthorizer struct{ pdp *authz.PDP }
@@ -163,6 +164,7 @@ type App struct {
 	Telemetry    *telemetry.Hub
 	JIT          *jit.Module
 	Backup       *backup.Module
+	Outbox       *outbox.Relay
 	link         machine.Link
 	finish       map[string]module.Finisher
 	log          *slog.Logger
@@ -224,7 +226,7 @@ func Build(d Deps) (*App, error) {
 	return assemble(d, true)
 }
 
-func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, planner *machine.Planner, disp *dispatch.Dispatcher) []part {
+func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, planner *machine.Planner, disp *dispatch.Dispatcher, ctlOutbox *outbox.Relay) []part {
 	env := module.Env{Clock: d.Clock, IDs: d.IDs}
 	// Late-binding hook slot breaks the single runtime callback edge
 	// (service restore confirm -> node.Module) while keeping construction a strict DAG.
@@ -436,6 +438,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				m := &notify.Module{
 					Env:         env,
 					Store:       need[port.UnitOfWork[notify.Repo]](r, "notification.repository"),
+					Outbox:      ctlOutbox,
 					Sealer:      need[port.Sealer](r, "sealer"),
 					Members:     need[*policy.Module](r, "policy.members"),
 					Summary:     az.Summary,
@@ -525,6 +528,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				return monitor.New(&monitor.Module{
 					Env:       env,
 					Store:     View(need[port.Store](r, "control.store"), func(tx port.Tx) monitor.Repo { return tx }),
+					Outbox:    ctlOutbox,
 					Notifier:  need[*notify.Module](r, "notifications.send"),
 					Events:    need[*events.Log](r, "events.publisher"),
 					Values:    need[*setting.Module](r, "setting.values"),
@@ -1005,7 +1009,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 // controlContracts derives the declared capability graph directly from parts
 // so contracts and runtime assembly share a single source of truth.
 func controlContracts() []module.Contract {
-	parts := controlPartsWith(Deps{}, &opMetas{}, &cert.Challenges{}, &machine.Planner{}, &dispatch.Dispatcher{})
+	parts := controlPartsWith(Deps{}, &opMetas{}, &cert.Challenges{}, &machine.Planner{}, &dispatch.Dispatcher{}, nil)
 	out := make([]module.Contract, len(parts))
 	for i, p := range parts {
 		out[i] = p.contract
@@ -1031,7 +1035,16 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 		Log:         d.Log,
 	}
 
-	parts := controlPartsWith(d, metas, challenges, planner, disp)
+	var ctlOutbox *outbox.Relay
+	if d.Store != nil && d.Clock != nil && d.IDs != nil {
+		ctlOutbox = outbox.NewRelay(outbox.Config{
+			Store: ctlOutboxStore{store: d.Store},
+			Now:   d.Clock.Now,
+			NewID: d.IDs.New,
+			Log:   d.Log,
+		})
+	}
+	parts := controlPartsWith(d, metas, challenges, planner, disp, ctlOutbox)
 	reg, err := assembleParts(parts)
 	if err != nil {
 		return nil, err
@@ -1039,6 +1052,9 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 	disp.HostCaps = need[module.HostCapabilitySource](reg, "host.capabilities.read")
 
 	note := partOf[*notify.Module](reg, "notify")
+	if ctlOutbox != nil {
+		note.RegisterOutbox(ctlOutbox)
+	}
 
 	id := partOf[*identity.Module](reg, "identity")
 	ssoMod := partOf[*sso.Module](reg, "sso")
@@ -1057,6 +1073,9 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 	rec := partOf[*reconcile.Module](reg, "reconcile")
 	gw := partOf[*gateway.Module](reg, "gateway")
 	mon := partOf[*monitor.Module](reg, "monitor")
+	if ctlOutbox != nil {
+		mon.RegisterOutbox(ctlOutbox)
+	}
 	certs := partOf[*cert.Module](reg, "cert")
 	pluginModule := partOf[*plugin.Module](reg, "plugin")
 	nodeMod := partOf[*node.Module](reg, "node")
@@ -1165,7 +1184,7 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 			secret.Kind: secrets, cert.Kind: certs, cert.KindRevoke: certs.Revocations(),
 		},
 		Redeliveries: svcs, Discovery: disc, log: d.Log,
-		Monitor: mon, Node: nodeMod, SSO: ssoMod, Telemetry: telemHub, JIT: jitMod, Backup: backupMod,
+		Monitor: mon, Node: nodeMod, SSO: ssoMod, Telemetry: telemHub, JIT: jitMod, Backup: backupMod, Outbox: ctlOutbox,
 	}, nil
 }
 
@@ -1226,4 +1245,42 @@ func completeWith(ops map[api.Op]module.OpDef, checkContractOpMeta bool) error {
 
 func noResource(l module.ResourceLoader) bool {
 	return reflect.ValueOf(l).Pointer() == reflect.ValueOf(module.NoResource).Pointer()
+}
+
+type ctlOutboxStore struct{ store port.Store }
+
+func (s ctlOutboxStore) ClaimDueOutbox(ctx context.Context, now int64, leaseToken string, leaseUntil int64, limit int) ([]outbox.Record, error) {
+	var out []outbox.Record
+	err := s.store.Write(ctx, func(tx port.Tx) error {
+		var err error
+		out, err = tx.ClaimDueOutbox(now, leaseToken, leaseUntil, limit)
+		return err
+	})
+	return out, err
+}
+
+func (s ctlOutboxStore) MarkOutboxSent(ctx context.Context, id, leaseToken string, now int64) error {
+	return s.store.Write(ctx, func(tx port.Tx) error { return tx.MarkOutboxSent(id, leaseToken, now) })
+}
+
+func (s ctlOutboxStore) MarkOutboxRetry(ctx context.Context, id, leaseToken string, attempts int, nextAttemptAt int64, lastErr string, now int64) error {
+	return s.store.Write(ctx, func(tx port.Tx) error {
+		return tx.MarkOutboxRetry(id, leaseToken, attempts, nextAttemptAt, lastErr, now)
+	})
+}
+
+func (s ctlOutboxStore) MarkOutboxDead(ctx context.Context, id, leaseToken string, attempts int, lastErr string, now int64) error {
+	return s.store.Write(ctx, func(tx port.Tx) error {
+		return tx.MarkOutboxDead(id, leaseToken, attempts, lastErr, now)
+	})
+}
+
+func (s ctlOutboxStore) ResetLeasedOutbox(ctx context.Context, now int64) (int64, error) {
+	var n int64
+	err := s.store.Write(ctx, func(tx port.Tx) error {
+		var err error
+		n, err = tx.ResetLeasedOutbox(now)
+		return err
+	})
+	return n, err
 }

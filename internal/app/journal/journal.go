@@ -381,6 +381,33 @@ func (o *Op) Commit(ctx context.Context, changes ...Change) error {
 	return nil
 }
 
+// Finish advances the operation sequentially through any remaining
+// non-terminal states (Planned → Prepared → Applied → Committed). If any
+// transition fails, Finish returns immediately without evaluating later
+// transitions (in particular, Commit is never attempted after Prepared or
+// Applied fails).
+func (o *Op) Finish(ctx context.Context, changes ...Change) error {
+	switch State(o.rec.State) {
+	case Planned:
+		if err := o.Prepared(ctx); err != nil {
+			return err
+		}
+		if err := o.Applied(ctx); err != nil {
+			return err
+		}
+		return o.Commit(ctx, changes...)
+	case Prepared:
+		if err := o.Applied(ctx); err != nil {
+			return err
+		}
+		return o.Commit(ctx, changes...)
+	case Applied:
+		return o.Commit(ctx, changes...)
+	default:
+		return fmt.Errorf("journal: cannot finish operation %s from state %s", o.rec.ID, o.rec.State)
+	}
+}
+
 func (o *Op) runFinalizers(ctx context.Context) {
 	for _, step := range o.undo {
 		if f, ok := o.j.finalizers[step.Kind]; ok {

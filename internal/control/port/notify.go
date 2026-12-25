@@ -99,6 +99,7 @@ type NotificationRepo interface {
 	CompleteDelivery(id, leaseToken string, state notify.DeliveryState, lastErr string, nextAttemptAt int64, attempt int, now int64) (bool, error)
 	CancelDelivery(id, leaseToken, reason string, now int64) (bool, error)
 	RecordAttempt(a notify.DeliveryAttempt) error
+	OutboxEnqueueRepo
 	PipelineStatus() (notify.PipelineStats, error)
 
 	// Spoke dual-layer state-coalescing forward outbox (3 tables)

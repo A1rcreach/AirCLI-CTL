@@ -37,6 +37,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
+	poutbox "github.com/A1rcreach/AirCLI-CTL/internal/primitive/outbox"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -123,6 +124,15 @@ func Build(d Deps) (*App, error) {
 		d.Log = slog.Default()
 	}
 	bus := event.NewBus(scope(d.Store, func(tx port.Tx) port.EventRepo { return tx }), d.Clock, d.Log)
+	var hostOutbox *poutbox.Relay
+	if d.Store != nil && d.Clock != nil && d.IDs != nil {
+		hostOutbox = poutbox.NewRelay(poutbox.Config{
+			Store: hostOutboxStore{store: d.Store},
+			Now:   d.Clock.Now,
+			NewID: d.IDs.New,
+			Log:   d.Log,
+		})
+	}
 	j := journal.New(d.Store, d.Files, d.Layout.OperationBackups(), d.Clock, d.IDs)
 	// env gives a module the shared settings and a publisher limited to
 	// the event sources its contract declares.
@@ -202,7 +212,7 @@ func Build(d Deps) (*App, error) {
 			return m
 		}},
 		{task.Contract, func(r *registry) any {
-			return &task.Module{Env: env(task.Contract, r), Journal: journal.NewScope(j, nothing), Backends: d.Backends, Files: d.Files, Creds: d.Creds}
+			return &task.Module{Env: env(task.Contract, r), Store: scope(d.Store, func(tx port.Tx) task.Repo { return tx }), Outbox: hostOutbox, Journal: journal.NewScope(j, nothing), Backends: d.Backends, Files: d.Files, Creds: d.Creds, Log: d.Log}
 		}},
 		{system.Contract, func(r *registry) any {
 			return &system.Module{Env: env(system.Contract, r), Journal: journal.NewScope(j, nothing), Units: d.Units,
@@ -221,7 +231,7 @@ func Build(d Deps) (*App, error) {
 	if err := checkContracts(parts); err != nil {
 		return nil, err
 	}
-	disp := &dispatch.Dispatcher{Resolver: dispatch.Peers{CTLUID: d.CTLUID, CTLUser: d.CTLUser}, Audit: built["audit"].(*audit.Module), Clock: d.Clock, IDs: d.IDs, Log: d.Log}
+	disp := &dispatch.Dispatcher{Resolver: dispatch.Peers{CTLUID: d.CTLUID, CTLUser: d.CTLUser}, Audit: built["audit"].(*audit.Module), Clock: d.Clock, IDs: d.IDs, Log: d.Log, HostWrites: module.NewHostWriteFactory(j)}
 	defs, err := tables(opTables(parts, built)...)
 	if err != nil {
 		return nil, err
@@ -239,9 +249,13 @@ func Build(d Deps) (*App, error) {
 	// the work a receipt promised (the control service's restart, a long task)
 	j.Recoverer(module.PromiseType, module.Promises{Journal: journal.NewScope(j, nothing), Log: bus,
 		Owners: map[string]module.Promised{system.Owner: built["system"].(*system.Module).Promised(), task.Owner: built["task"].(*task.Module).Promised()}}.Recoverer())
+	planExecutors := map[any]bool{}
+	for _, e := range built["plan"].(*plan.Module).Executors {
+		planExecutors[e] = true
+	}
 	for _, p := range parts {
 		v := built[p.contract.Module]
-		if c, ok := v.(compensating); ok {
+		if c, ok := v.(compensating); ok && !planExecutors[v] {
 			c.RegisterCompensators(j)
 		}
 		if len(p.contract.Subscribes) > 0 {
@@ -250,7 +264,10 @@ func Build(d Deps) (*App, error) {
 	}
 	built["layout"].(*applayout.Module).Changed = built["monitor"].(*monitor.Module).RootsChanged
 	reg := built["registry"].(*svcregistry.Registry)
-	sched := &Scheduler{Log: d.Log, Journal: j, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
+	if hostOutbox != nil {
+		built["task"].(*task.Module).RegisterOutbox(hostOutbox)
+	}
+	sched := &Scheduler{Log: d.Log, Journal: j, Outbox: hostOutbox, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
 		Watched: reg.WatchedUnits, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
 		Daemon: bus.For("agent"), Owned: built["owned"].(*owned.Module), Observe: built["observe"].(*observe.Module),
 		JITSudoers: hostsExec, Now: func() int64 { return d.Clock.Now().Unix() }}
@@ -452,4 +469,42 @@ func channelCerts(links map[string]*linkca.Link) map[string]system.ChannelCert {
 // noResource reports whether l is module.NoResource.
 func noResource(l module.ResourceLoader) bool {
 	return reflect.ValueOf(l).Pointer() == reflect.ValueOf(module.NoResource).Pointer()
+}
+
+type hostOutboxStore struct{ store port.Store }
+
+func (s hostOutboxStore) ClaimDueOutbox(ctx context.Context, now int64, leaseToken string, leaseUntil int64, limit int) ([]poutbox.Record, error) {
+	var out []poutbox.Record
+	err := s.store.Write(ctx, func(tx port.Tx) error {
+		var err error
+		out, err = tx.ClaimDueOutbox(now, leaseToken, leaseUntil, limit)
+		return err
+	})
+	return out, err
+}
+
+func (s hostOutboxStore) MarkOutboxSent(ctx context.Context, id, leaseToken string, now int64) error {
+	return s.store.Write(ctx, func(tx port.Tx) error { return tx.MarkOutboxSent(id, leaseToken, now) })
+}
+
+func (s hostOutboxStore) MarkOutboxRetry(ctx context.Context, id, leaseToken string, attempts int, nextAttemptAt int64, lastErr string, now int64) error {
+	return s.store.Write(ctx, func(tx port.Tx) error {
+		return tx.MarkOutboxRetry(id, leaseToken, attempts, nextAttemptAt, lastErr, now)
+	})
+}
+
+func (s hostOutboxStore) MarkOutboxDead(ctx context.Context, id, leaseToken string, attempts int, lastErr string, now int64) error {
+	return s.store.Write(ctx, func(tx port.Tx) error {
+		return tx.MarkOutboxDead(id, leaseToken, attempts, lastErr, now)
+	})
+}
+
+func (s hostOutboxStore) ResetLeasedOutbox(ctx context.Context, now int64) (int64, error) {
+	var n int64
+	err := s.store.Write(ctx, func(tx port.Tx) error {
+		var err error
+		n, err = tx.ResetLeasedOutbox(now)
+		return err
+	})
+	return n, err
 }

@@ -6,6 +6,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/layout"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/monitor"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/outbox"
 )
 
 // Operation is one journal entry.
@@ -72,6 +73,8 @@ type Tx interface {
 	AuditRepo
 	EventRepo
 	OwnedRepo
+	TaskRepo
+	OutboxRepo
 }
 
 // StoredItem is a monitor item with its bookkeeping.
@@ -172,4 +175,28 @@ type AuditFilter struct {
 	Until     int64
 	Before    int64
 	Limit     int
+}
+
+// TaskOutcome is the durable terminal state of a long extension task.
+type TaskOutcome struct {
+	TaskID    string
+	State     string
+	Error     string
+	UpdatedAt int64
+}
+
+// TaskRepo stores durable task terminal states alongside outbox events.
+type TaskRepo interface {
+	PutTaskOutcome(o TaskOutcome) error
+	GetTaskOutcome(taskID string) (TaskOutcome, bool, error)
+}
+
+// OutboxRepo stores transactional outbox records in the host agent database.
+type OutboxRepo interface {
+	EnqueueOutbox(rec outbox.Record) error
+	ClaimDueOutbox(now int64, leaseToken string, leaseUntil int64, limit int) ([]outbox.Record, error)
+	MarkOutboxSent(id, leaseToken string, now int64) error
+	MarkOutboxRetry(id, leaseToken string, attempts int, nextAttemptAt int64, lastErr string, now int64) error
+	MarkOutboxDead(id, leaseToken string, attempts int, lastErr string, now int64) error
+	ResetLeasedOutbox(now int64) (int64, error)
 }

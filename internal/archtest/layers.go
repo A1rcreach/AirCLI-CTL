@@ -47,6 +47,7 @@ var PurePrimitives = []string{
 	"internal/primitive/bounded",
 	"internal/primitive/lease",
 	"internal/primitive/genguard",
+	"internal/primitive/outbox",
 }
 
 func withPure(base ...string) []string {
@@ -81,6 +82,7 @@ var Layers = []Layer{
 	{"internal/primitive/bounded", 0, 3, "L0 纯原语", nil},
 	{"internal/primitive/lease", 0, 3, "L0 纯原语", nil},
 	{"internal/primitive/genguard", 0, 3, "L0 纯原语", nil},
+	{"internal/primitive/outbox", 0, 3, "L0 纯原语", []string{"internal/fault", "internal/primitive/resilience"}},
 	// the input rules both planes hold the wire's values to (names, paths,
 	// text) and the syntax of secret references (pure leaves)
 	{"internal/validate", 0, 4, "L0 输入规则", []string{"internal/fault"}},
@@ -96,7 +98,7 @@ var Layers = []Layer{
 	{"internal/domain", 1, 1, "L1 领域", withPure("internal/runtimes", "internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys")},
 
 	// L2 ports (interfaces + data types only)
-	{"internal/port", 2, 0, "L2 端口", []string{"internal/runtimes", "internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
+	{"internal/port", 2, 0, "L2 端口", []string{"internal/runtimes", "internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/outbox"}},
 	{"internal/spi/spitest", SupportLevel, 0, "测试与工具", []string{"internal/spi", "internal/fault"}},
 	{"internal/spi", 2, 0, "L2 SPI", []string{"internal/fault"}},
 
@@ -122,7 +124,7 @@ var Layers = []Layer{
 	{"internal/app/placement", 4, 0, "L4.0 底座", []string{"internal/primitive/sha256hex", "internal/spi", "internal/fault"}},
 	{"internal/app", 4, 1, "L4.1 用例模块", withPure("internal/runtimes", "internal/api", "internal/sshdconf", "internal/domain", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app/module", "internal/app/journal", "internal/app/event", "internal/app/placement")},
 	{"internal/app/dispatch", 4, 2, "L4.2 分派", []string{"internal/runtimes", "internal/primitive/sha256hex", "internal/api", "internal/domain", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app/module"}},
-	{"internal/app/wiring", 4, 3, "L4.3 装配", []string{"internal/runtimes", "internal/api", "internal/domain", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app"}},
+	{"internal/app/wiring", 4, 3, "L4.3 装配", []string{"internal/runtimes", "internal/api", "internal/domain", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/primitive/outbox", "internal/spi", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app"}},
 
 	// L5 entry
 	{"internal/daemon", 5, 0, "L5 入口", []string{"internal/api", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/domain/access", "internal/primitive/peercred", "internal/primitive/activation", "internal/primitive/sdnotify", "internal/primitive/flock", "internal/app/dispatch", "internal/app/wiring"}},
@@ -133,13 +135,13 @@ var Layers = []Layer{
 	// share only internal/api, internal/fault and internal/primitive, and
 	// never import each other (rules control-imports and daemon-imports).
 	{"internal/control/domain", 1, 1, "控制面 L1 领域", withPure("internal/runtimes", "internal/control/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys")},
-	{"internal/control/port", 2, 0, "控制面 L2 端口", []string{"internal/runtimes", "internal/control/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
+	{"internal/control/port", 2, 0, "控制面 L2 端口", []string{"internal/runtimes", "internal/control/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/outbox"}},
 	{"internal/control/adapter", 3, 1, "控制面 L3b 适配器", []string{"internal/runtimes", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/control/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/sandbox"}},
 	{"internal/control/app/module", 4, 0, "控制面 L4.0 底座", []string{"internal/runtimes", "internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/primitive/jsonstrict", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 	{"internal/control/app/authz", 4, 0, "控制面 L4.0 授权底座", []string{"internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/fault", "internal/control/app/module"}},
 	{"internal/control/app", 4, 1, "控制面 L4.1 用例", withPure("internal/runtimes", "internal/api", "internal/sshdconf", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app/module", "internal/primitive/periodic", "internal/primitive/platsign", "internal/i18n")},
 	{"internal/control/app/dispatch", 4, 2, "控制面 L4.2 分派", []string{"internal/runtimes", "internal/primitive/sha256hex", "internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app/module", "internal/control/app/authz"}},
-	{"internal/control/app/wiring", 4, 3, "控制面 L4.3 装配", []string{"internal/runtimes", "internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app", "internal/contract"}},
+	{"internal/control/app/wiring", 4, 3, "控制面 L4.3 装配", []string{"internal/runtimes", "internal/api", "internal/control/domain", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/primitive/outbox", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/control/app", "internal/contract"}},
 	{"internal/control/server", 6, 2, "控制面入口", []string{"internal/runtimes", "internal/api", "internal/contract", "internal/apiclient", "internal/control/app", "internal/control/port", "internal/primitive/clock", "internal/primitive/ids", "internal/control/domain", "internal/primitive", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys"}},
 
 	// L6 clients

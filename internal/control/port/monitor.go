@@ -76,4 +76,20 @@ type MonitorRepo interface {
 	TakeScanReport(scanID string) (summary ScanSummary, findingsJSON []byte, ok bool, err error)
 
 	SeriesRepo
+
+	PutFiringAlert(a FiringAlert) error
+	DeleteFiringAlert(alertKey string) error
+	ListFiringAlerts() ([]FiringAlert, error)
+	OutboxEnqueueRepo
+}
+
+// FiringAlert is the durable firing state of one monitor alert rule in ctl.db.
+type FiringAlert struct {
+	AlertKey    string
+	ServiceID   string
+	ServiceName string
+	RuleJSON    string
+	Measure     float64
+	Since       int64
+	UpdatedAt   int64
 }

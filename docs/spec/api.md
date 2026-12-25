@@ -90,7 +90,7 @@
 | `state.object` | internal |  | `{ref}` |
 | `state.owned` | internal |  | `{}` |
 | `state.process` | internal |  | `{process, env}` |
-| `state.restore.stream` | internal | 本地写 流式 | `{source_kind, service_name, mounts, create}` |
+| `state.restore.stream` | internal | 写（journal） 流式 | `{source_kind, service_name, mounts, create}` |
 | `state.roots` | internal |  | `{}` |
 | `state.runtimes` | internal |  | `{}` |
 | `state.service` | internal |  | `{names, artifacts}` |

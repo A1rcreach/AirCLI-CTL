@@ -764,12 +764,36 @@ CREATE TABLE backup_leases(
   run_id TEXT NOT NULL UNIQUE REFERENCES backup_runs(id) ON DELETE CASCADE,
   lease_token TEXT NOT NULL,
   leased_until INTEGER NOT NULL);
+CREATE TABLE monitor_firing_alerts(
+  alert_key TEXT PRIMARY KEY,
+  service_id TEXT NOT NULL,
+  service_name TEXT NOT NULL,
+  rule_json TEXT NOT NULL,
+  measure REAL NOT NULL,
+  since INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX monitor_firing_alerts_service ON monitor_firing_alerts(service_id);
+CREATE TABLE ctl_outbox(
+  id TEXT PRIMARY KEY,
+  topic TEXT NOT NULL,
+  dedupe_key TEXT NOT NULL UNIQUE,
+  payload TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('pending','leased','sent','dead')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 10,
+  next_attempt_at INTEGER NOT NULL DEFAULT 0,
+  lease_token TEXT NOT NULL DEFAULT '',
+  lease_until INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX ctl_outbox_due ON ctl_outbox(state, next_attempt_at, lease_until, created_at);
 `
 
 // Tables are the tables of a fresh CTL database, in creation order.
 var Tables = []string{"meta", "identity_accounts", "identity_groups", "identity_group_members", "identity_account_attrs", "identity_sessions", "identity_api_tokens", "access_roles", "access_role_versions", "access_grants", "services", "discovery_ignored", "discovery_seen", "discovery_missing", "service_grants", "config_versions",
 	"secrets", "secret_versions", "secret_bindings", "secret_redeliveries", "host_users", "host_groups", "sshkeys", "gateway_sites", "gateway_applied", "gateway_placed", "certs", "acme_accounts",
-	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notify_channels", "notify_signals", "notify_groups", "notify_deliveries", "notify_delivery_attempts", "notify_forward_active", "notify_forward_events", "notify_forward_meta", "notify_routes", "notify_silences", "notify_inhibit_rules", "notify_node_cursors", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "telemetry_rollup_1m", "telemetry_rollup_10m", "telemetry_traffic_monthly", "backup_recovery_keys", "backup_targets", "backup_policies", "backup_runs", "backup_snapshots", "backup_leases"}
+	"monitor_findings", "monitor_complete_scans", "monitor_scan_summaries", "monitor_scan_chunks", "monitor_points", "access_template", "notifications", "notification_events", "notification_reads", "notify_channels", "notify_signals", "notify_groups", "notify_deliveries", "notify_delivery_attempts", "notify_forward_active", "notify_forward_events", "notify_forward_meta", "notify_routes", "notify_silences", "notify_inhibit_rules", "notify_node_cursors", "settings", "account_settings", "setting_policies", "audit", "event_cursor", "event_stream", "request_commits", "plan_pending", "reconcile_drift", "node_hub", "node_platform_keys", "nodes", "node_tokens", "node_desired", "node_sync_jobs", "node_restore_jobs", "node_pending_confirms", "sso_accounts", "sso_sessions", "sso_keys", "sso_verify_keys", "sso_oidc_keys", "sso_oidc_clients", "sso_oidc_codes", "jit_grants", "telemetry_rollup_1m", "telemetry_rollup_10m", "telemetry_traffic_monthly", "backup_recovery_keys", "backup_targets", "backup_policies", "backup_runs", "backup_snapshots", "backup_leases", "monitor_firing_alerts", "ctl_outbox"}
 
 // DB is the control service's database with separated write and read pools.
 type DB struct {

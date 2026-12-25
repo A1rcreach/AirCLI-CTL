@@ -63,6 +63,9 @@ type Dispatcher struct {
 	// MaxPerRepresented bounds the requests in flight for one represented
 	// user across all delegate connections (0 = 4).
 	MaxPerRepresented int
+	// HostWrites provisions the Journaled capability handle for host-write
+	// operations (Read and Local operations never receive one).
+	HostWrites module.HostWriteFactory
 
 	defs    map[api.Op]module.OpDef
 	writeMu sync.Mutex // serializes journaled use cases
@@ -381,6 +384,9 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 		runCtx = context.WithoutCancel(ctx)
 	}
 	call := &module.Call{Ctx: runCtx, Subject: s, Grant: access.Grant{Decision: dec, Resource: r.Resource}, Params: params, Emit: emit, Recv: recv}
+	if def.Effect == module.Journaled && d.HostWrites != nil {
+		call.HostWrite = d.HostWrites(op, s.UID, func(id string) { call.OpID = id })
+	}
 	// the intent is written before anything runs: no record, no request
 	intent := d.entry(ctx, s, op, raw, dec, "allow", nil, "")
 	intent.Phase = audit.Intent
@@ -398,6 +404,9 @@ func (d *Dispatcher) run(ctx context.Context, s access.Subject, op api.Op, param
 		defer d.writeMu.Unlock()
 	}
 	res, err := d.safeCall(op, def.Handler, call)
+	if err == nil && def.Effect == module.Journaled && d.HostWrites != nil && call.OpID == "" && !call.HostWrite.Used() {
+		err = fault.User(fault.Internal, "err.detail.internal", nil, "journaled operation %s completed without recording a journal op", op)
+	}
 	if err == nil {
 		answer := res
 		if rc, ok := res.(module.Receipt); ok {

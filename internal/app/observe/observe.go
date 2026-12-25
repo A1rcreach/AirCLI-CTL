@@ -100,7 +100,7 @@ type Module struct {
 }
 
 func (m *Module) Ops() []module.OpDef {
-	link, r, w, sys := access.OpMeta{Mode: access.ModeInternal}, module.Read, module.Local, module.SystemResource
+	link, r, sys := access.OpMeta{Mode: access.ModeInternal}, module.Read, module.SystemResource
 	return []module.OpDef{
 		{Op: api.OpStateService, Meta: link, Effect: r, Resource: sys, Handler: m.state},
 		{Op: api.OpStateUnits, Meta: link, Effect: r, Resource: sys, Handler: m.units},
@@ -121,7 +121,7 @@ func (m *Module) Ops() []module.OpDef {
 		{Op: api.OpStateAccounts, Meta: link, Effect: r, Resource: sys, Handler: m.accounts},
 		{Op: api.OpStateAuthKeys, Meta: link, Effect: r, Resource: sys, Handler: m.authKeys},
 		{Op: api.OpStateBackupStream, Meta: link, Effect: r, Resource: sys, Handler: m.backupStream},
-		{Op: api.OpStateRestoreStream, Meta: link, Effect: w, Resource: sys, Handler: m.restoreStream},
+		module.HostWriteOp(api.OpStateRestoreStream, link, restoreStreamRecoverer, sys, m.restoreStream),
 	}
 }
 

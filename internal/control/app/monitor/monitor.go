@@ -27,6 +27,7 @@ import (
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/outbox"
 )
 
 type Repo = port.MonitorRepo
@@ -41,6 +42,7 @@ type SettingReader interface {
 type Module struct {
 	Env      module.Env
 	Store    port.UnitOfWork[Repo]
+	Outbox   *outbox.Relay
 	Notifier Notifier
 	Events   Events
 	Values   SettingReader

@@ -16,6 +16,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/monitor"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/observe"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/owned"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/outbox"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -28,6 +29,7 @@ type JITSudoersSweep interface {
 type Scheduler struct {
 	Log     *slog.Logger
 	Journal *journal.Journal
+	Outbox  *outbox.Relay
 	Events  *event.Bus
 	Audit   *audit.Module
 	Units   spi.UnitObserver
@@ -95,6 +97,9 @@ func (s *Scheduler) Start(ctx context.Context) {
 	spawn(func() { s.Monitor.Run(ctx) })
 	spawn(func() { s.Observe.Run(ctx, observe.ProbeEvery) })
 	s.Observe.Watch(ctx)
+	if s.Outbox != nil {
+		spawn(func() { s.Outbox.Run(ctx) })
+	}
 	if s.JITSudoers != nil {
 		spawn(func() { s.runJITSudoersSweep(ctx) })
 	}

@@ -62,6 +62,15 @@ CREATE TABLE owned(path TEXT PRIMARY KEY, kind TEXT NOT NULL, service TEXT NOT N
   updated_at INTEGER NOT NULL);
 CREATE TABLE events(seq INTEGER PRIMARY KEY AUTOINCREMENT, ts INTEGER NOT NULL, kind TEXT NOT NULL,
   subject TEXT NOT NULL, data TEXT NOT NULL);
+CREATE TABLE task_outcomes(task_id TEXT PRIMARY KEY, state TEXT NOT NULL, error TEXT NOT NULL DEFAULT '',
+  updated_at INTEGER NOT NULL);
+CREATE TABLE outbox(id TEXT PRIMARY KEY, topic TEXT NOT NULL, dedupe_key TEXT NOT NULL UNIQUE,
+  payload TEXT NOT NULL, state TEXT NOT NULL CHECK(state IN ('pending','leased','sent','dead')),
+  attempts INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL DEFAULT 10,
+  next_attempt_at INTEGER NOT NULL DEFAULT 0, lease_token TEXT NOT NULL DEFAULT '',
+  lease_until INTEGER NOT NULL DEFAULT 0, last_error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL);
+CREATE INDEX outbox_due ON outbox(state, next_attempt_at, lease_until, created_at);
 ```
 <!-- schema:daemon:end -->
 
@@ -818,6 +827,30 @@ CREATE TABLE backup_leases(
   run_id TEXT NOT NULL UNIQUE REFERENCES backup_runs(id) ON DELETE CASCADE,
   lease_token TEXT NOT NULL,
   leased_until INTEGER NOT NULL);
+CREATE TABLE monitor_firing_alerts(
+  alert_key TEXT PRIMARY KEY,
+  service_id TEXT NOT NULL,
+  service_name TEXT NOT NULL,
+  rule_json TEXT NOT NULL,
+  measure REAL NOT NULL,
+  since INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX monitor_firing_alerts_service ON monitor_firing_alerts(service_id);
+CREATE TABLE ctl_outbox(
+  id TEXT PRIMARY KEY,
+  topic TEXT NOT NULL,
+  dedupe_key TEXT NOT NULL UNIQUE,
+  payload TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('pending','leased','sent','dead')),
+  attempts INTEGER NOT NULL DEFAULT 0,
+  max_attempts INTEGER NOT NULL DEFAULT 10,
+  next_attempt_at INTEGER NOT NULL DEFAULT 0,
+  lease_token TEXT NOT NULL DEFAULT '',
+  lease_until INTEGER NOT NULL DEFAULT 0,
+  last_error TEXT NOT NULL DEFAULT '',
+  created_at INTEGER NOT NULL,
+  updated_at INTEGER NOT NULL);
+CREATE INDEX ctl_outbox_due ON ctl_outbox(state, next_attempt_at, lease_until, created_at);
 
 ```
 <!-- schema:ctl:end -->

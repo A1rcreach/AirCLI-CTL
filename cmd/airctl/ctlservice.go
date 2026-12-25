@@ -105,6 +105,9 @@ func startCommonLoops(ctx context.Context, ctl *ctlwiring.App, log *slog.Logger)
 	spawn(func() { ctl.Cert.Run(ctx) })
 	spawn(func() { ctl.Redeliveries.Run(ctx) })
 	spawn(func() { ctl.Monitor.Run(ctx) })
+	if ctl.Outbox != nil {
+		spawn(func() { ctl.Outbox.Run(ctx) })
+	}
 	return &bg, spawn, nil
 }
 

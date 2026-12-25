@@ -10,9 +10,11 @@ import (
 	"path"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/app/journal"
 	"github.com/A1rcreach/AirCLI-CTL/internal/app/module"
 	"github.com/A1rcreach/AirCLI-CTL/internal/domain/machine"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 	"github.com/A1rcreach/AirCLI-CTL/internal/validate"
 )
@@ -164,12 +166,43 @@ func (m *Module) backupStream(c *module.Call) (any, error) {
 	}, nil
 }
 
+type restorePlan struct {
+	SourceKind  string `json:"source_kind"`
+	ServiceName string `json:"service_name,omitempty"`
+}
+
+func restoreSubject(p *api.StateRestoreStreamParams) string {
+	if p.ServiceName != "" {
+		return p.SourceKind + ":" + p.ServiceName
+	}
+	return p.SourceKind
+}
+
+// restoreStreamRecoverer settles a state.restore.stream left unfinished by a
+// crash: if it reached Applied the restore finished and commits; otherwise it
+// was interrupted mid-stream and is marked rolled_back for operator visibility.
+var restoreStreamRecoverer = journal.Recoverer{
+	Verify: func(_ context.Context, op port.Operation) (bool, journal.Change, error) {
+		return op.State == string(journal.Applied), journal.Change{}, nil
+	},
+}
+
 // restoreStream reads a decrypted tar stream via session.input frames and
 // restores it into a docker container, systemd service dir, or whitelisted host_paths.
-func (m *Module) restoreStream(c *module.Call) (any, error) {
+func (m *Module) restoreStream(c *module.Call, hw *module.HostWriteCap) (any, error) {
 	p := c.Params.(*api.StateRestoreStreamParams)
 	if c.Recv == nil {
 		return nil, fault.User(fault.Internal, "err.detail.internal", nil, "state.restore.stream requires session input")
+	}
+	op, err := hw.Begin(c.Ctx, restoreSubject(p), restorePlan{
+		SourceKind:  p.SourceKind,
+		ServiceName: p.ServiceName,
+	})
+	if err != nil {
+		return nil, err
+	}
+	if err := op.Prepared(c.Ctx); err != nil {
+		return nil, op.Abort(c.Ctx, err)
 	}
 	pr, pw := io.Pipe()
 	var totalBytes int64
@@ -257,10 +290,13 @@ func (m *Module) restoreStream(c *module.Call) (any, error) {
 	_ = pr.CloseWithError(rerr)
 	recvErr := <-readErrCh
 	if rerr != nil {
-		return nil, rerr
+		return nil, op.Abort(c.Ctx, rerr)
 	}
 	if recvErr != nil {
-		return nil, recvErr
+		return nil, op.Abort(c.Ctx, recvErr)
+	}
+	if err := op.Finish(c.Ctx); err != nil {
+		return nil, err
 	}
 	return api.StateRestoreStreamResult{
 		Bytes:          totalBytes,

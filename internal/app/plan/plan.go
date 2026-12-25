@@ -110,8 +110,7 @@ func irreversible(e Executor, s api.Step) (Finality, bool) {
 // confirmation was asked upstream, on the business operation.
 func (m *Module) Ops() []module.OpDef {
 	return []module.OpDef{
-		{Op: api.OpPlanApply, Meta: access.OpMeta{Mode: access.ModeInternal}, Effect: module.Journaled, Resource: module.SystemResource, Handler: m.apply,
-			Recover: journal.Recoverer{Verify: m.verify}},
+		module.HostWriteOp(api.OpPlanApply, access.OpMeta{Mode: access.ModeInternal}, journal.Recoverer{Verify: m.verify}, module.SystemResource, m.apply),
 	}
 }
 
@@ -120,7 +119,7 @@ func Status(op port.Operation) api.PlanStatus {
 	return api.PlanStatus{Key: op.Key, OpID: op.ID, State: op.State, Error: op.Error}
 }
 
-func (m *Module) apply(c *module.Call) (any, error) {
+func (m *Module) apply(c *module.Call, hw *module.HostWriteCap) (any, error) {
 	p := c.Params.(*api.Plan)
 	by, err := m.check(p)
 	if err != nil {
@@ -130,7 +129,7 @@ func (m *Module) apply(c *module.Call) (any, error) {
 	if err != nil {
 		return nil, fault.User(fault.Internal, "err.detail.plan.redaction_projection_unavailable", nil, "plan redaction projection unavailable")
 	}
-	op, prior, err := m.Journal.BeginKeyed(c.Ctx, p.Key, string(api.OpPlanApply), p.Subject, c.Subject.UID, safePlan, nil)
+	op, prior, err := hw.BeginKeyed(c.Ctx, p.Key, p.Subject, safePlan)
 	if err != nil {
 		return nil, err
 	}

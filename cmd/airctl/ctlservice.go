@@ -113,8 +113,7 @@ func startLocalSocket(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.
 	if err != nil {
 		return err
 	}
-	// Local CLI grants bind to sticky cli-op:<user>; connection close does
-	// not revoke (TTL / explicit revoke / restart reconcile).
+	// Local CLI grants bind to the operator account; connection close does not revoke.
 	local := &ctlserver.Local{Resolve: ctl.Identity, Dispatch: ctl.Dispatcher.Dispatch, NewID: ids.Random{Clock: clock.System{}}.New, Log: log}
 	go func() { <-ctx.Done(); _ = ll.Close() }()
 	spawn(func() {
@@ -131,6 +130,12 @@ func runSpoke(ctx context.Context, stop context.CancelFunc, cmd *cobra.Command, 
 		return err
 	}
 	defer bg.Wait()
+	if ctl.JIT != nil {
+		if _, err := ctl.JIT.SweepExpired(ctx); err != nil {
+			log.Warn("jit startup reconcile", "err", err)
+		}
+		spawn(func() { ctl.JIT.Run(ctx) })
+	}
 	if err := startLocalSocket(ctx, cfg, ctl, spawn, log); err != nil {
 		stop()
 		return err
@@ -277,6 +282,9 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 		spawn(func() { ctl.Telemetry.Run(ctx) })
 	}
 	if ctl.JIT != nil {
+		if _, err := ctl.JIT.SweepExpired(ctx); err != nil {
+			log.Warn("jit startup reconcile", "err", err)
+		}
 		spawn(func() { ctl.JIT.Run(ctx) })
 	}
 	if ctl.Backup != nil {
@@ -322,7 +330,7 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 			if ctl.JIT == nil {
 				return nil
 			}
-			return jitapp.Bridge{Module: ctl.JIT, Live: ctl.JIT.Live}
+			return jitapp.Bridge{Module: ctl.JIT, Live: ctl.JIT.Live, Stopping: func() bool { return ctx.Err() != nil }}
 		}(),
 	}
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}

@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 
 	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -585,9 +586,11 @@ CREATE TABLE jit_grants(
   granted_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
   revoked_at INTEGER NOT NULL DEFAULT 0,
-  session_id TEXT NOT NULL DEFAULT '');
+  session_id TEXT NOT NULL DEFAULT '',
+  binding_kind TEXT NOT NULL DEFAULT '',
+  binding_epoch TEXT NOT NULL DEFAULT '');
 CREATE INDEX jit_grants_exp ON jit_grants(state, expires_at);
-CREATE INDEX jit_grants_session ON jit_grants(session_id, state);
+CREATE INDEX jit_grants_session ON jit_grants(binding_kind, session_id, state);
 CREATE TABLE telemetry_rollup_1m(
   node_id TEXT NOT NULL,
   bucket_ts INTEGER NOT NULL,
@@ -770,8 +773,9 @@ var Tables = []string{"meta", "identity_accounts", "identity_groups", "identity_
 
 // DB is the control service's database with separated write and read pools.
 type DB struct {
-	db *sql.DB
-	ro *sql.DB
+	db     *sql.DB
+	ro     *sql.DB
+	closed atomic.Bool
 }
 
 // Open opens the database at path, creating it when the directory has
@@ -847,6 +851,7 @@ func private(p string, dir bool) error {
 
 // Close closes the database.
 func (s *DB) Close() error {
+	s.closed.Store(true)
 	var err1 error
 	if s.ro != nil && s.ro != s.db {
 		err1 = s.ro.Close()

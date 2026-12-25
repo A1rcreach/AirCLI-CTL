@@ -15773,6 +15773,13 @@
      "kind": "string"
     },
     "optional": true
+   },
+   {
+    "name": "binding_kind",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    }
   ],
   "JITGrantListParams": [

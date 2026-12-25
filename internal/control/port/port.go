@@ -4,10 +4,15 @@ package port
 
 import (
 	"context"
+	"errors"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/audit"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/reconcile"
 )
+
+// ErrStoreClosed is returned by the control store after Close.
+// Callers match it with errors.Is; they must not inspect driver error text.
+var ErrStoreClosed = errors.New("control store closed")
 
 // Store runs transactions on the control service's database. Write runs fn in
 // one write transaction (committed when fn returns nil).

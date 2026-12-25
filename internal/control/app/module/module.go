@@ -54,6 +54,9 @@ type Caller struct {
 	// TokenScopes optionally restricts a Scoped API Token (actl_...) to
 	// subsets of operations, nodes, and services, intersected with grants.
 	TokenScopes *TokenScopes
+	// TokenID is the scoped API token id when the request authenticated
+	// with one (empty otherwise). JIT binds HTTP token callers to it.
+	TokenID string
 	// internal is the internal principal (InternalCaller); no entry can
 	// set it: the field is unexported and archtest allows InternalCaller
 	// only in the background code that needs it.

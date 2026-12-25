@@ -64,6 +64,12 @@ type Sudoers interface {
 	// ListJITSudoers returns drop-in names of the form "jit-<user>" (the
 	// argument to SudoersPath / RemoveSudoers).
 	ListJITSudoers() ([]string, error)
+	// ReadSudoers reads a managed drop-in. present is false when it does not exist.
+	ReadSudoers(name string) (content []byte, present bool, err error)
+	// RemoveSudoersIf serializes with WriteSudoers and RemoveSudoers, then
+	// removes name only when it is still present and drop reports true for
+	// the content read under that serialization.
+	RemoveSudoersIf(name string, drop func(content []byte) bool) (removed bool, err error)
 }
 
 // Accounts is everything the host account adapter implements; only the

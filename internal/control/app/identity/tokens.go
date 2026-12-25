@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -119,6 +120,11 @@ func (m *Module) tokenRevoke(c module.TypedCall[api.APITokenRevokeParams]) (any,
 	}); err != nil {
 		return nil, err
 	}
+	if m.OnTokenEnded != nil {
+		if err := m.OnTokenEnded(port.Detached(c.Ctx), id); err != nil {
+			slog.Error("jit revoke after api token revoke failed", "token_id", id, "err", err)
+		}
+	}
 	return api.OpResult{Text: api.Result("result.identity.token_revoked", "id", id)}, nil
 }
 
@@ -153,5 +159,6 @@ func (m *Module) bearerAPIToken(ctx context.Context, token, delegate, via string
 	c := callerOf(a)
 	c.Delegate, c.Via = delegate, via
 	c.TokenScopes = &module.TokenScopes{Ops: tok.Ops, Nodes: append([]string{}, tok.Nodes...), Services: tok.Services}
+	c.TokenID = tok.ID
 	return c, nil
 }

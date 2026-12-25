@@ -129,8 +129,17 @@ func TestRekeyNodeStateFieldCompleteness(t *testing.T) {
 	if dstNil.fast == nil || dstNil.fast.Load1 == nil || *dstNil.fast.Load1 != 0.5 {
 		t.Fatalf("fast not migrated: %+v", dstNil.fast)
 	}
-	if len(dstNil.readyRollups) != 1 || dstNil.readyRollups[0].NodeID != "new-node" {
+	if len(dstNil.readyRollups) != 1 || dstNil.readyRollups[0].NodeID != "new-node" || dstNil.readyRollups[0].SampleCount != 2 || dstNil.readyRollups[0].BucketTS != 1700000000 {
 		t.Fatalf("readyRollups not rekeyed: %+v", dstNil.readyRollups)
+	}
+	if dstNil.ring == nil {
+		t.Fatal("ring missing after rekey")
+	}
+	if pts := dstNil.ring.all(); len(pts) != 1 || pts[0].TimestampUnix != 1700000000 || pts[0].SampleCount != 1 {
+		t.Fatalf("ring content not copied: %+v", pts)
+	}
+	if len(dstNil.ready10mBuckets) != 1 || dstNil.ready10mBuckets[0] != 1700000000 {
+		t.Fatalf("ready10mBuckets not copied: %+v", dstNil.ready10mBuckets)
 	}
 	if dstNil.lastRxTot == nil || *dstNil.lastRxTot != 1000 || dstNil.lastTxTot == nil || *dstNil.lastTxTot != 2000 {
 		t.Fatalf("traffic totals not migrated")
@@ -168,6 +177,18 @@ func TestRekeyNodeStateFieldCompleteness(t *testing.T) {
 	}
 	if merged.lastSeen != src.lastSeen {
 		t.Fatalf("merge lastSeen=%d want %d", merged.lastSeen, src.lastSeen)
+	}
+	if merged.ring == nil {
+		t.Fatal("merge ring missing")
+	}
+	if pts := merged.ring.all(); len(pts) != 1 || pts[0].TimestampUnix != 1700000000 || pts[0].SampleCount != 1 {
+		t.Fatalf("merge did not copy ring content: %+v", pts)
+	}
+	if len(merged.readyRollups) != 1 || merged.readyRollups[0].NodeID != "new-node" || merged.readyRollups[0].SampleCount != 2 {
+		t.Fatalf("merge readyRollups: %+v", merged.readyRollups)
+	}
+	if len(merged.ready10mBuckets) != 1 || merged.ready10mBuckets[0] != 1700000000 {
+		t.Fatalf("merge ready10mBuckets: %+v", merged.ready10mBuckets)
 	}
 	mv := reflect.ValueOf(*merged)
 	for i := range st.NumField() {

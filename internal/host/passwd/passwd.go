@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -28,7 +29,8 @@ const SudoersPrefix = "airctl-"
 
 // System is the live account database.
 type System struct {
-	Etc string // "/etc" (tests may point elsewhere for reads)
+	Etc       string // "/etc" (tests may point elsewhere for reads)
+	sudoersMu sync.Mutex
 }
 
 var (
@@ -275,6 +277,8 @@ func (s *System) sudoersPath(name string) string {
 // WriteSudoers validates content with visudo (on a private temp file) and
 // installs it atomically as root:root 0440.
 func (s *System) WriteSudoers(ctx context.Context, name string, content []byte) error {
+	s.sudoersMu.Lock()
+	defer s.sudoersMu.Unlock()
 	if _, err := execx.Run(ctx, []string{"/usr/sbin/visudo", "-cq", "-f", "-"}, execx.Options{Stdin: content, Timeout: time.Minute}); err != nil {
 		return fmt.Errorf("visudo rejected drop-in: %w", err)
 	}
@@ -290,6 +294,8 @@ func (s *System) WriteSudoers(ctx context.Context, name string, content []byte) 
 
 // RemoveSudoers removes the drop-in (missing is fine).
 func (s *System) RemoveSudoers(name string) error {
+	s.sudoersMu.Lock()
+	defer s.sudoersMu.Unlock()
 	err := fsx.RemoveAt(s.sudoersPath(name))
 	if fsx.IsNotExist(err) {
 		return nil
@@ -321,7 +327,32 @@ func (s *System) ListJITSudoers() ([]string, error) {
 	return out, nil
 }
 
-// ReadSudoers reads a managed drop-in's contents (missing → os.ErrNotExist).
-func (s *System) ReadSudoers(name string) ([]byte, error) {
-	return os.ReadFile(s.sudoersPath(name))
+// ReadSudoers reads a managed drop-in. present is false when it does not exist.
+func (s *System) ReadSudoers(name string) ([]byte, bool, error) {
+	b, err := os.ReadFile(s.sudoersPath(name))
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	return b, err == nil, err
+}
+
+// RemoveSudoersIf removes name only if it is still present and drop accepts
+// the content read while sudoers mutations are excluded.
+func (s *System) RemoveSudoersIf(name string, drop func([]byte) bool) (bool, error) {
+	s.sudoersMu.Lock()
+	defer s.sudoersMu.Unlock()
+	b, err := os.ReadFile(s.sudoersPath(name))
+	if errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if drop == nil || !drop(b) {
+		return false, nil
+	}
+	if err := fsx.RemoveAt(s.sudoersPath(name)); err != nil && !fsx.IsNotExist(err) {
+		return false, err
+	}
+	return true, nil
 }

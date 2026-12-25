@@ -76,7 +76,7 @@ type Server struct {
 	// Sessions binds each web session channel to a transport session for JIT
 	// (same SessionLifecycle remote CLI uses). Login-session revoke is
 	// handled separately via identity OnSessionsEnded. Local CLI does not
-	// use transport End — see cli-op sticky binding.
+	// use transport End — operator bindings are not transport sessions.
 	Sessions SessionLifecycle
 	// Log records server lifecycle errors (such as failed disconnect revokes).
 	Log *slog.Logger

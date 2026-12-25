@@ -32,8 +32,8 @@ type Dispatch func(ctx context.Context, caller module.Caller, requestID string, 
 // CLI and web session channels: Enter registers the session as alive; End
 // revokes grants bound to it. Local CLI deliberately does not use this —
 // short RPC connections have no long session to hang elevation on. Local
-// grants bind to sticky cli-op:<user> and are reclaimed only by TTL,
-// explicit revoke, and process-restart reconcile (not disconnect).
+// grants bind to the operator account and are reclaimed by TTL,
+// explicit revoke, account disable/delete, and process-restart reconcile.
 type SessionLifecycle interface {
 	Enter(sessionID string) (leave func())
 	End(ctx context.Context, sessionID string) error

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
@@ -180,6 +181,12 @@ func (m *Module) applyChange(c *module.Call, revoke bool, f func(a *port.Account
 		return nil, err
 	}
 	m.notifySessionsEnded(port.Detached(c.Ctx), ended)
+	if revoke && m.OnAccountEnded != nil {
+		if err := m.OnAccountEnded(port.Detached(c.Ctx), name); err != nil {
+			// Account is already disabled or deleted; sweep reclaims remaining grants.
+			slog.Error("jit revoke after account disable or delete failed", "account", name, "err", err)
+		}
+	}
 	return api.OpResult{Text: api.Result("result.identity.account_updated", "name", name)}, nil
 }
 

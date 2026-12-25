@@ -44,6 +44,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/sso"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/telemetry"
 	dgw "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/gateway"
+	djit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/jit"
 	dn "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/node"
 	dnotify "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/notify"
 	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
@@ -779,23 +780,61 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 					Store:       View(st, func(tx port.Tx) jit.Repo { return tx }),
 					RequireNode: need[*node.Module](r, "node.directory.read").RequireKnownNode,
 					Live:        live,
-					SessionAlive: func(ctx context.Context, sessionID string) (bool, error) {
-						if live.Has(sessionID) {
+					BindingAlive: func(ctx context.Context, b djit.Binding) (bool, error) {
+						switch b.Kind {
+						case djit.BindingLogin:
+							var sess port.Session
+							err := st.Read(ctx, func(tx port.Tx) error {
+								var e error
+								sess, e = tx.SessionByID(b.ID)
+								return e
+							})
+							if err != nil {
+								if fault.KindOf(err) == fault.NotFound {
+									return false, nil
+								}
+								return false, err
+							}
+							return sess.ExpiresAt > clk.Now().Unix(), nil
+						case djit.BindingToken:
+							var tok port.APIToken
+							err := st.Read(ctx, func(tx port.Tx) error {
+								var e error
+								tok, e = tx.APITokenByID(b.ID)
+								return e
+							})
+							if err != nil {
+								if fault.KindOf(err) == fault.NotFound {
+									return false, nil
+								}
+								return false, err
+							}
+							if tok.RevokedAt > 0 {
+								return false, nil
+							}
+							if tok.ExpiresAt > 0 && tok.ExpiresAt <= clk.Now().Unix() {
+								return false, nil
+							}
+							return true, nil
+						default:
+							return false, nil
+						}
+					},
+					AccountActive: func(ctx context.Context, account string) (bool, error) {
+						if account == "root" {
 							return true, nil
 						}
-						var sess port.Session
+						var a port.Account
+						var ok bool
 						err := st.Read(ctx, func(tx port.Tx) error {
 							var e error
-							sess, e = tx.SessionByID(sessionID)
+							a, ok, e = tx.Account(account)
 							return e
 						})
 						if err != nil {
-							if fault.KindOf(err) == fault.NotFound {
-								return false, nil
-							}
 							return false, err
 						}
-						return sess.ExpiresAt > clk.Now().Unix(), nil
+						return ok && !a.Disabled, nil
 					},
 					Escalator: &jit.PlanEscalator{
 						Link:  need[machine.Link](r, "machine.link"),
@@ -1104,11 +1143,17 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 		id.OnSessionsEnded = func(ctx context.Context, sessionIDs []string) error {
 			var errs []error
 			for _, sid := range sessionIDs {
-				if err := jitMod.RevokeBySession(ctx, sid); err != nil {
+				if err := jitMod.RevokeBinding(ctx, djit.BindingLogin, sid); err != nil {
 					errs = append(errs, err)
 				}
 			}
 			return errors.Join(errs...)
+		}
+		id.OnAccountEnded = func(ctx context.Context, account string) error {
+			return jitMod.RevokeByAccount(ctx, account)
+		}
+		id.OnTokenEnded = func(ctx context.Context, tokenID string) error {
+			return jitMod.RevokeBinding(ctx, djit.BindingToken, tokenID)
 		}
 	}
 	return &App{

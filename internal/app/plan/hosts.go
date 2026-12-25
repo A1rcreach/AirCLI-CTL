@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"slices"
 	"strings"
 
@@ -323,46 +322,11 @@ func ParseJITSudoersExpiry(content []byte) (int64, bool) {
 	return 0, false
 }
 
-// jitSudoersReader is the optional read side of Sudoers used by SweepExpiredJIT.
-// hostfake returns ([]byte, bool, error); passwd returns ([]byte, error).
-type jitSudoersReader interface {
-	ListJITSudoers() ([]string, error)
-	ReadSudoers(name string) ([]byte, error)
-}
-
-type jitSudoersReaderOK interface {
-	ListJITSudoers() ([]string, error)
-	ReadSudoers(name string) ([]byte, bool, error)
-}
-
-// SweepExpiredJIT removes JIT sudoers drop-ins whose embedded expiry has
-// passed. It is the host-side counterpart of control-plane SweepExpired:
-// control-plane downtime must not leave host privileges past TTL.
 func (h *Hosts) SweepExpiredJIT(ctx context.Context, now int64) (int, error) {
 	if h == nil || h.Sudoers == nil {
-		return 0, nil
+		return 0, fmt.Errorf("jit sudoers sweep: sudoers store unavailable")
 	}
-	read := func(name string) ([]byte, error) {
-		if r, ok := h.Sudoers.(jitSudoersReader); ok {
-			return r.ReadSudoers(name)
-		}
-		if r, ok := h.Sudoers.(jitSudoersReaderOK); ok {
-			b, present, err := r.ReadSudoers(name)
-			if err != nil {
-				return nil, err
-			}
-			if !present {
-				return nil, os.ErrNotExist
-			}
-			return b, nil
-		}
-		return nil, fmt.Errorf("sudoers reader unavailable")
-	}
-	lister, ok := h.Sudoers.(interface{ ListJITSudoers() ([]string, error) })
-	if !ok {
-		return 0, nil
-	}
-	names, err := lister.ListJITSudoers()
+	names, err := h.Sudoers.ListJITSudoers()
 	if err != nil {
 		return 0, err
 	}
@@ -372,26 +336,17 @@ func (h *Hosts) SweepExpiredJIT(ctx context.Context, now int64) (int, error) {
 		if ctx.Err() != nil {
 			return removed, ctx.Err()
 		}
-		content, err := read(name)
+		ok, err := h.Sudoers.RemoveSudoersIf(name, func(content []byte) bool {
+			exp, parsed := ParseJITSudoersExpiry(content)
+			return parsed && now >= exp
+		})
 		if err != nil {
-			if errors.Is(err, os.ErrNotExist) {
-				continue
-			}
-			errs = append(errs, fmt.Errorf("read %s: %w", name, err))
-			continue
-		}
-		exp, ok := ParseJITSudoersExpiry(content)
-		if !ok {
-			continue
-		}
-		if now < exp {
-			continue
-		}
-		if err := h.Sudoers.RemoveSudoers(name); err != nil {
 			errs = append(errs, fmt.Errorf("remove %s: %w", name, err))
 			continue
 		}
-		removed++
+		if ok {
+			removed++
+		}
 	}
 	return removed, errors.Join(errs...)
 }

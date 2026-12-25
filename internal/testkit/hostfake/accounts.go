@@ -20,11 +20,12 @@ import (
 
 // Accounts is an in-memory passwd/group.
 type Accounts struct {
-	mu      sync.Mutex
-	Users_  map[string]spi.User
-	Groups_ map[string]*spi.Group
-	FS      *Files // sudoers drop-ins live here
-	nextUID uint32
+	mu        sync.Mutex
+	sudoersMu sync.Mutex
+	Users_    map[string]spi.User
+	Groups_   map[string]*spi.Group
+	FS        *Files // sudoers drop-ins live here
+	nextUID   uint32
 }
 
 // NewAccounts creates root, ops (uid 1000) and a sudo group.
@@ -273,11 +274,35 @@ func (a *Accounts) ReadSudoers(name string) ([]byte, bool, error) {
 
 // WriteSudoers writes a drop-in.
 func (a *Accounts) WriteSudoers(ctx context.Context, name string, content []byte) error {
+	a.sudoersMu.Lock()
+	defer a.sudoersMu.Unlock()
 	return a.FS.WriteFile(a.SudoersPath(name), content, 0o440, 0, 0)
 }
 
 // RemoveSudoers removes a drop-in.
-func (a *Accounts) RemoveSudoers(name string) error { return a.FS.Remove(a.SudoersPath(name)) }
+func (a *Accounts) RemoveSudoers(name string) error {
+	a.sudoersMu.Lock()
+	defer a.sudoersMu.Unlock()
+	return a.FS.Remove(a.SudoersPath(name))
+}
+
+// RemoveSudoersIf removes name only if it is still present and drop accepts
+// the content read while sudoers mutations are excluded.
+func (a *Accounts) RemoveSudoersIf(name string, drop func([]byte) bool) (bool, error) {
+	a.sudoersMu.Lock()
+	defer a.sudoersMu.Unlock()
+	b, present, err := a.ReadSudoers(name)
+	if err != nil || !present {
+		return false, err
+	}
+	if drop == nil || !drop(b) {
+		return false, nil
+	}
+	if err := a.FS.Remove(a.SudoersPath(name)); err != nil {
+		return false, err
+	}
+	return true, nil
+}
 
 // ListJITSudoers lists JIT drop-in names ("jit-<user>").
 func (a *Accounts) ListJITSudoers() ([]string, error) {

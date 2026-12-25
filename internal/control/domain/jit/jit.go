@@ -27,33 +27,71 @@ const (
 	MaxTTLSeconds     = 3600
 )
 
+// Binding kinds. Stored beside the binding id; sweep rules follow the kind,
+// never a string prefix inside the id.
+const (
+	BindingLogin     = "login"
+	BindingOperator  = "operator"
+	BindingTransport = "transport"
+	BindingToken     = "token"
+)
+
+// Binding is what a grant is attached to.
+//
+//   - login: a persisted login session (web / remote CLI). Ends with that session.
+//   - operator: a local-CLI account. Short RPC connections are not a session;
+//     the grant lives until TTL, explicit revoke, account disable/delete, or
+//     until the control process that issued it is gone (Epoch != current boot).
+//   - transport: an ephemeral connection (web channel, remote without login).
+//   - token: a scoped API token used over HTTP, which has no login session.
+//     Alive while that token is unrevoked and unexpired and its account is enabled.
+type Binding struct {
+	Kind  string
+	ID    string
+	Epoch string
+}
+
+func (b Binding) Valid() bool {
+	switch b.Kind {
+	case BindingLogin, BindingOperator, BindingTransport, BindingToken:
+		return b.ID != ""
+	}
+	return false
+}
+
 // Scope is the typed lease payload for a JIT privilege escalation grant.
 type Scope struct {
-	NodeID     string
-	HostUser   string
-	Reason     string
-	TTLSeconds int
-	GrantedAt  int64
-	SessionID  string
+	NodeID       string
+	HostUser     string
+	Reason       string
+	TTLSeconds   int
+	GrantedAt    int64
+	SessionID    string
+	BindingKind  string
+	BindingEpoch string
 }
 
 // Grant represents one time-bounded temporary sudo/privilege escalation grant.
-// SessionID is the initiating session the grant is bound to: a transport
-// connection session (CLI local/remote) or a persisted login session (web).
-// When that session ends — or is gone after a process restart — the grant
-// must enter revoking and be reclaimed.
+// BindingKind + SessionID identify the binding. BindingEpoch is the issuing
+// process boot id for operator bindings and empty otherwise.
 type Grant struct {
-	ID         string `json:"id"`
-	NodeID     string `json:"node_id"`
-	Account    string `json:"account"`
-	HostUser   string `json:"host_user"`
-	Reason     string `json:"reason"`
-	State      string `json:"state"`
-	TTLSeconds int    `json:"ttl_seconds"`
-	GrantedAt  int64  `json:"granted_at"`
-	ExpiresAt  int64  `json:"expires_at"`
-	RevokedAt  int64  `json:"revoked_at,omitempty"`
-	SessionID  string `json:"session_id"`
+	ID           string `json:"id"`
+	NodeID       string `json:"node_id"`
+	Account      string `json:"account"`
+	HostUser     string `json:"host_user"`
+	Reason       string `json:"reason"`
+	State        string `json:"state"`
+	TTLSeconds   int    `json:"ttl_seconds"`
+	GrantedAt    int64  `json:"granted_at"`
+	ExpiresAt    int64  `json:"expires_at"`
+	RevokedAt    int64  `json:"revoked_at,omitempty"`
+	SessionID    string `json:"session_id"`
+	BindingKind  string `json:"binding_kind"`
+	BindingEpoch string `json:"binding_epoch,omitempty"`
+}
+
+func (g Grant) Binding() Binding {
+	return Binding{Kind: g.BindingKind, ID: g.SessionID, Epoch: g.BindingEpoch}
 }
 
 // ToLease projects Grant into the generic Lease[Scope] state machine.
@@ -64,12 +102,14 @@ func (g Grant) ToLease() lease.Lease[Scope] {
 		ExpiresAt:     time.Unix(g.ExpiresAt, 0),
 		State:         lease.State(g.State),
 		Scope: Scope{
-			NodeID:     g.NodeID,
-			HostUser:   g.HostUser,
-			Reason:     g.Reason,
-			TTLSeconds: g.TTLSeconds,
-			GrantedAt:  g.GrantedAt,
-			SessionID:  g.SessionID,
+			NodeID:       g.NodeID,
+			HostUser:     g.HostUser,
+			Reason:       g.Reason,
+			TTLSeconds:   g.TTLSeconds,
+			GrantedAt:    g.GrantedAt,
+			SessionID:    g.SessionID,
+			BindingKind:  g.BindingKind,
+			BindingEpoch: g.BindingEpoch,
 		},
 	}
 }
@@ -97,7 +137,7 @@ func (g Grant) IsTerminal() bool {
 
 // NeedsReconcile reports whether the grant requires background reconciliation:
 // an expired active grant, a grant stuck in revoking, or an orphaned pending grant.
-// Session-orphan reclaim is decided by the module against SessionAlive.
+// Session-orphan reclaim is decided by the module against binding liveness.
 func (g Grant) NeedsReconcile(now int64) bool {
 	return g.State == StatePending || g.State == StateRevoking || g.IsExpired(now)
 }

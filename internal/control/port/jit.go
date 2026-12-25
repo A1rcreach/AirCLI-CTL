@@ -9,6 +9,6 @@ type JITRepo interface {
 	JITGrantList(nodeID string) ([]jit.Grant, error)
 	// JITGrantNeedsReconcile returns grants in pending/revoking states as well
 	// as active grants whose expires_at <= now. Session-orphan reclaim is
-	// decided by the JIT module against SessionAlive, not by this query.
+	// decided by the JIT module against binding liveness, not by this query.
 	JITGrantNeedsReconcile(now int64) ([]jit.Grant, error)
 }

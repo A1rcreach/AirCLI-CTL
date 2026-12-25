@@ -9,6 +9,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"regexp"
 	"strings"
 	"time"
@@ -67,6 +68,12 @@ type Module struct {
 	// session.revoke, session.revoke_all, account disable) so session-bound
 	// JIT grants are reclaimed. Nil skips the hook.
 	OnSessionsEnded func(ctx context.Context, sessionIDs []string) error
+	// OnAccountEnded is invoked after an account is disabled or deleted so
+	// every JIT grant of that account, including operator bindings, is revoked.
+	OnAccountEnded func(ctx context.Context, account string) error
+	// OnTokenEnded is invoked after an API token is revoked so grants bound
+	// to that token are reclaimed.
+	OnTokenEnded func(ctx context.Context, tokenID string) error
 }
 
 // The real reasons of a failed login: recorded in the audit result
@@ -138,9 +145,6 @@ func (m *Module) Lookup(ctx context.Context, name string) (module.Caller, error)
 	}
 	a, err := m.account(ctx, func(r Repo) (port.Account, error) { return requireAccount(r, name) })
 	if err != nil {
-		if fault.KindOf(err) == fault.NotFound {
-			return module.Caller{}, err
-		}
 		return module.Caller{}, err
 	}
 	return callerOf(a), nil
@@ -498,9 +502,9 @@ func (m *Module) notifySessionsEnded(ctx context.Context, sessionIDs []string) {
 		return
 	}
 	if err := m.OnSessionsEnded(ctx, sessionIDs); err != nil {
-		// Best-effort: grants stay non-terminal and startup/periodic sweep
-		// reclaims them once the login session is gone.
-		_ = err
+		// Grants stay non-terminal. The login session is already gone, so
+		// the periodic sweep reclaims them.
+		slog.Error("jit revoke after login session end failed", "sessions", len(sessionIDs), "err", err)
 	}
 }
 

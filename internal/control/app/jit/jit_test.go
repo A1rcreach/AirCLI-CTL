@@ -11,6 +11,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
 	djit "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/jit"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/lease"
@@ -113,14 +114,15 @@ func TestJITGrantAndExpirySweep(t *testing.T) {
 	esc := &fakeEscalator{}
 	repo := &memJITRepo{}
 	m := &Module{
-		Env:         module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
-		Store:       repo,
-		Escalator:   esc,
-		RequireNode: knownNodes,
+		Env:          module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
+		Store:        repo,
+		Escalator:    esc,
+		BindingAlive: func(context.Context, djit.Binding) (bool, error) { return true, nil },
+		RequireNode:  knownNodes,
 	}
 
 	ctx := context.Background()
-	g, err := m.RequestGrant(ctx, "n1", "alice", "ops", "emergency debug", "sess-alice", 120)
+	g, err := m.RequestGrant(ctx, "n1", "alice", "ops", "emergency debug", djit.Binding{Kind: djit.BindingLogin, ID: "sess-alice"}, 120)
 	if err != nil || g.State != djit.StateActive || esc.granted != 1 {
 		t.Fatalf("RequestGrant: %+v %v", g, err)
 	}
@@ -145,25 +147,26 @@ func TestJITRevokeDisconnectListAndValidation(t *testing.T) {
 	esc := &fakeEscalator{}
 	repo := &memJITRepo{}
 	m := &Module{
-		Env:         module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
-		Store:       repo,
-		Escalator:   esc,
-		RequireNode: knownNodes,
+		Env:          module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
+		Store:        repo,
+		Escalator:    esc,
+		BindingAlive: func(context.Context, djit.Binding) (bool, error) { return true, nil },
+		RequireNode:  knownNodes,
 	}
 	ctx := context.Background()
 
-	if _, err := m.RequestGrant(ctx, "", "alice", "ops", "missing node", "sess-alice", 120); fault.KindOf(err) != fault.Invalid {
+	if _, err := m.RequestGrant(ctx, "", "alice", "ops", "missing node", djit.Binding{Kind: djit.BindingLogin, ID: "sess-alice"}, 120); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("empty node_id err=%v, want Invalid", err)
 	}
-	if _, err := m.RequestGrant(ctx, "n1", "alice", "ops", "bad ttl", "sess-alice", -1); fault.KindOf(err) != fault.Invalid {
+	if _, err := m.RequestGrant(ctx, "n1", "alice", "ops", "bad ttl", djit.Binding{Kind: djit.BindingLogin, ID: "sess-alice"}, -1); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("negative ttl err=%v, want Invalid", err)
 	}
 
-	g1, err := m.RequestGrant(ctx, "n1", "alice", "ops", "debug", "sess-alice", 120)
+	g1, err := m.RequestGrant(ctx, "n1", "alice", "ops", "debug", djit.Binding{Kind: djit.BindingLogin, ID: "sess-alice"}, 120)
 	if err != nil {
 		t.Fatal(err)
 	}
-	g2, err := m.RequestGrant(ctx, "n1", "bob", "ops", "debug2", "sess-bob", 120)
+	g2, err := m.RequestGrant(ctx, "n1", "bob", "ops", "debug2", djit.Binding{Kind: djit.BindingLogin, ID: "sess-bob"}, 120)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +195,7 @@ func TestJITRevokeDisconnectListAndValidation(t *testing.T) {
 	}
 
 	// RevokeBySession revokes only grants bound to bob's session and calls RevokeSudo once.
-	if err := m.RevokeBySession(ctx, "sess-bob"); err != nil {
+	if err := m.RevokeBinding(ctx, djit.BindingLogin, "sess-bob"); err != nil {
 		t.Fatal(err)
 	}
 	got2, _, _ := repo.JITGrantGet(g2.ID)
@@ -215,14 +218,15 @@ func TestJITActivateFailureTriggersCompensationAndReconcile(t *testing.T) {
 		},
 	}
 	m := &Module{
-		Env:         module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
-		Store:       repo,
-		Escalator:   esc,
-		RequireNode: knownNodes,
+		Env:          module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
+		Store:        repo,
+		Escalator:    esc,
+		BindingAlive: func(context.Context, djit.Binding) (bool, error) { return true, nil },
+		RequireNode:  knownNodes,
 	}
 
 	ctx := context.Background()
-	_, err := m.RequestGrant(ctx, "n1", "alice", "ops", "incident", "sess-alice", 120)
+	_, err := m.RequestGrant(ctx, "n1", "alice", "ops", "incident", djit.Binding{Kind: djit.BindingLogin, ID: "sess-alice"}, 120)
 	if err == nil {
 		t.Fatal("expected error when DB activation and compensation revoke fail")
 	}
@@ -267,20 +271,21 @@ func TestJITRevokeBySessionPropagatesFailureAndReconciles(t *testing.T) {
 	esc := &fakeEscalator{}
 	repo := &memJITRepo{}
 	m := &Module{
-		Env:         module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
-		Store:       repo,
-		Escalator:   esc,
-		RequireNode: knownNodes,
+		Env:          module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
+		Store:        repo,
+		Escalator:    esc,
+		BindingAlive: func(context.Context, djit.Binding) (bool, error) { return true, nil },
+		RequireNode:  knownNodes,
 	}
 	ctx := context.Background()
-	g, err := m.RequestGrant(ctx, "n1", "alice", "ops", "debug", "sess-alice", 120)
+	g, err := m.RequestGrant(ctx, "n1", "alice", "ops", "debug", djit.Binding{Kind: djit.BindingLogin, ID: "sess-alice"}, 120)
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	revokeErr := errors.New("disconnect host error")
 	esc.revokeErr = revokeErr
-	err = m.RevokeBySession(ctx, "sess-alice")
+	err = m.RevokeBinding(ctx, djit.BindingLogin, "sess-alice")
 	if !errors.Is(err, revokeErr) {
 		t.Fatalf("RevokeBySession must propagate error, got %v", err)
 	}
@@ -352,19 +357,20 @@ func TestJITRequestGrantValidatesTargetNode(t *testing.T) {
 	esc := &fakeEscalator{}
 	repo := &memJITRepo{}
 	m := &Module{
-		Env:         module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
-		Store:       repo,
-		Escalator:   esc,
-		RequireNode: knownNodes,
+		Env:          module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
+		Store:        repo,
+		Escalator:    esc,
+		BindingAlive: func(context.Context, djit.Binding) (bool, error) { return true, nil },
+		RequireNode:  knownNodes,
 	}
 	ctx := context.Background()
 
 	for _, id := range []string{"ghost-node", "*", "n1 "} {
-		if _, err := m.RequestGrant(ctx, id, "alice", "ops", "unknown node", "sess-alice", 120); fault.KindOf(err) != fault.NotFound {
+		if _, err := m.RequestGrant(ctx, id, "alice", "ops", "unknown node", djit.Binding{Kind: djit.BindingLogin, ID: "sess-alice"}, 120); fault.KindOf(err) != fault.NotFound {
 			t.Fatalf("unknown node %q err=%v, want NotFound", id, err)
 		}
 	}
-	if _, err := m.RequestGrant(ctx, "revoked-node", "alice", "ops", "revoked", "sess-alice", 120); fault.KindOf(err) != fault.Denied {
+	if _, err := m.RequestGrant(ctx, "revoked-node", "alice", "ops", "revoked", djit.Binding{Kind: djit.BindingLogin, ID: "sess-alice"}, 120); fault.KindOf(err) != fault.Denied {
 		t.Fatalf("revoked node err=%v, want Denied", err)
 	}
 	if len(repo.grants) != 0 || esc.granted != 0 {
@@ -380,7 +386,7 @@ func TestJITRequestGrantValidatesTargetNode(t *testing.T) {
 	}
 
 	for _, id := range []string{"local", "n1", "n2"} {
-		g, err := m.RequestGrant(ctx, id, "alice", "ops", "ok", "sess-alice", 120)
+		g, err := m.RequestGrant(ctx, id, "alice", "ops", "ok", djit.Binding{Kind: djit.BindingLogin, ID: "sess-alice"}, 120)
 		if err != nil || g.NodeID != id || g.State != djit.StateActive {
 			t.Fatalf("known node %q: %+v %v", id, g, err)
 		}
@@ -390,7 +396,7 @@ func TestJITRequestGrantValidatesTargetNode(t *testing.T) {
 	}
 
 	unwired := &Module{Env: m.Env, Store: &memJITRepo{}, Escalator: &fakeEscalator{}}
-	if _, err := unwired.RequestGrant(ctx, "local", "alice", "ops", "unwired", "sess-alice", 120); fault.KindOf(err) != fault.Unsupported {
+	if _, err := unwired.RequestGrant(ctx, "local", "alice", "ops", "unwired", djit.Binding{Kind: djit.BindingLogin, ID: "sess-alice"}, 120); fault.KindOf(err) != fault.Unsupported {
 		t.Fatalf("nil RequireNode err=%v, want Unsupported", err)
 	}
 }
@@ -404,17 +410,17 @@ func TestJITRevokeBySessionIsSessionScoped(t *testing.T) {
 		Store: repo, Escalator: esc,
 		RequireNode:  func(context.Context, string) error { return nil },
 		Live:         &LiveSessions{},
-		SessionAlive: func(context.Context, string) (bool, error) { return true, nil },
+		BindingAlive: func(context.Context, djit.Binding) (bool, error) { return true, nil },
 	}
-	g1, err := m.RequestGrant(ctx, "n1", "alice", "ops", "a", "sess-1", 120)
+	g1, err := m.RequestGrant(ctx, "n1", "alice", "ops", "a", djit.Binding{Kind: djit.BindingLogin, ID: "sess-1"}, 120)
 	if err != nil {
 		t.Fatal(err)
 	}
-	g2, err := m.RequestGrant(ctx, "n1", "alice", "ops", "b", "sess-2", 120)
+	g2, err := m.RequestGrant(ctx, "n1", "alice", "ops", "b", djit.Binding{Kind: djit.BindingLogin, ID: "sess-2"}, 120)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := m.RevokeBySession(ctx, "sess-1"); err != nil {
+	if err := m.RevokeBinding(ctx, djit.BindingLogin, "sess-1"); err != nil {
 		t.Fatal(err)
 	}
 	var got1, got2 djit.Grant
@@ -445,7 +451,7 @@ func TestJITSweepReclaimsSessionOrphansOnRestart(t *testing.T) {
 		Store: repo, Escalator: esc,
 		RequireNode:  func(context.Context, string) error { return nil },
 		Live:         &LiveSessions{},
-		SessionAlive: func(context.Context, string) (bool, error) { return false, nil },
+		BindingAlive: func(context.Context, djit.Binding) (bool, error) { return false, nil },
 	}
 	g := djit.Grant{
 		ID: "orphan-1", NodeID: "n1", Account: "alice", HostUser: "ops",
@@ -483,9 +489,10 @@ func TestJITGrantSudoFailureEntersRevoking(t *testing.T) {
 	m := &Module{
 		Env:   module.Env{Clock: hostfake.NewClock(time.Unix(1700000000, 0)), IDs: &hostfake.IDs{}},
 		Store: repo, Escalator: esc,
-		RequireNode: func(context.Context, string) error { return nil },
+		BindingAlive: func(context.Context, djit.Binding) (bool, error) { return true, nil },
+		RequireNode:  func(context.Context, string) error { return nil },
 	}
-	_, err := m.RequestGrant(ctx, "n1", "alice", "ops", "x", "sess-a", 120)
+	_, err := m.RequestGrant(ctx, "n1", "alice", "ops", "x", djit.Binding{Kind: djit.BindingLogin, ID: "sess-a"}, 120)
 	if err == nil {
 		t.Fatal("expected grant error")
 	}
@@ -504,9 +511,10 @@ func TestJITBindingSessionRequired(t *testing.T) {
 	m := &Module{
 		Env:   module.Env{Clock: hostfake.NewClock(time.Unix(1700000000, 0)), IDs: &hostfake.IDs{}},
 		Store: &memJITRepo{grants: map[string]djit.Grant{}}, Escalator: &fakeEscalator{},
-		RequireNode: func(context.Context, string) error { return nil },
+		BindingAlive: func(context.Context, djit.Binding) (bool, error) { return true, nil },
+		RequireNode:  func(context.Context, string) error { return nil },
 	}
-	if _, err := m.RequestGrant(ctx, "n1", "alice", "ops", "x", "", 120); fault.KindOf(err) != fault.Invalid {
+	if _, err := m.RequestGrant(ctx, "n1", "alice", "ops", "x", djit.Binding{}, 120); fault.KindOf(err) != fault.Invalid {
 		t.Fatalf("empty session must be refused, got %v", err)
 	}
 	ctx = module.WithTransportSession(ctx, "transport-1")
@@ -519,25 +527,20 @@ func TestJITBindingSessionRequired(t *testing.T) {
 	}
 }
 
-// TestJITLocalCLIStickyReclaimSemantics documents product semantics for local
-// CLI elevation: operator-bound cli-op:<user>, NOT disconnect-revoke.
-// Reclaim conditions that MUST work: TTL, explicit revoke, restart reconcile.
-// Connection close / transport End must NOT revoke cli-op grants.
-func TestJITLocalCLIStickyReclaimSemantics(t *testing.T) {
+// TestJITLocalCLIOperatorBinding: local CLI binds kind operator and the account
+// id, not a prefixed string. Connection close does not revoke it.
+func TestJITLocalCLIOperatorBinding(t *testing.T) {
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Unix(1700000000, 0))
 	repo := &memJITRepo{grants: map[string]djit.Grant{}}
-	esc := &fakeEscalator{}
-	live := &LiveSessions{}
 	m := &Module{
 		Env:   module.Env{Clock: clk, IDs: &hostfake.IDs{}},
-		Store: repo, Escalator: esc,
+		Store: repo, Escalator: &fakeEscalator{},
+		BindingAlive: func(context.Context, djit.Binding) (bool, error) { return true, nil },
 		RequireNode:  func(context.Context, string) error { return nil },
-		Live:         live,
-		SessionAlive: nil, // rely on Live.Has for sticky; login path unused here
+		Live:         &LiveSessions{},
+		BootID:       "boot-a",
 	}
-
-	// Via=cli binds to cli-op:<user>, even when a transport id is present.
 	tctx := module.WithTransportSession(ctx, "transport-should-not-bind")
 	c := module.TypedCall[api.JITGrantRequestParams]{
 		Call:   &module.Call{Ctx: tctx, Caller: module.Caller{User: "alice", Via: "cli"}},
@@ -547,57 +550,40 @@ func TestJITLocalCLIStickyReclaimSemantics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("local CLI grant: %v", err)
 	}
-	info, ok := res.(api.JITGrantInfo)
-	if !ok {
-		t.Fatalf("unexpected result %T", res)
-	}
+	info := res.(api.JITGrantInfo)
 	got, _, _ := repo.JITGrantGet(info.ID)
-	if got.SessionID != "cli-op:alice" {
-		t.Fatalf("local CLI must bind cli-op:alice, got %q", got.SessionID)
+	if got.BindingKind != djit.BindingOperator || got.SessionID != "alice" || got.BindingEpoch != "boot-a" {
+		t.Fatalf("local CLI binding = kind %q id %q epoch %q", got.BindingKind, got.SessionID, got.BindingEpoch)
 	}
-	if !live.Has("cli-op:alice") {
-		t.Fatal("GrantSudo must EnterSticky cli-op:alice")
-	}
-
-	// Transport Leave must not clear sticky (short RPC close is not revoke).
-	leave := live.Enter("transport-should-not-bind")
-	leave()
-	if !live.Has("cli-op:alice") {
-		t.Fatal("sticky must survive transport Leave")
-	}
-
-	// Transport End / RevokeBySession(transport) must not touch cli-op grant.
-	if err := m.RevokeBySession(ctx, "transport-should-not-bind"); err != nil {
+	if err := m.RevokeBinding(ctx, djit.BindingTransport, "transport-should-not-bind"); err != nil {
 		t.Fatal(err)
 	}
 	got, _, _ = repo.JITGrantGet(info.ID)
 	if got.State != djit.StateActive {
-		t.Fatalf("transport End must not revoke cli-op grant, state=%s", got.State)
+		t.Fatalf("transport End must not revoke operator grant, state=%s", got.State)
 	}
-
-	// Explicit revoke works.
-	if err := m.RevokeGrant(ctx, info.ID); err != nil {
+	if _, err := m.SweepExpired(ctx); err != nil {
 		t.Fatal(err)
 	}
 	got, _, _ = repo.JITGrantGet(info.ID)
-	if got.State != djit.StateRevoked {
-		t.Fatalf("explicit revoke want revoked, got %s", got.State)
+	if got.State != djit.StateActive {
+		t.Fatalf("same-boot operator grant must survive sweep, state=%s", got.State)
+	}
+	if err := m.RevokeGrant(ctx, info.ID); err != nil {
+		t.Fatal(err)
 	}
 }
 
-func TestJITLocalCLIStickyRestartReconcile(t *testing.T) {
+func TestJITOperatorRestartRaceDoesNotRevivePreviousBoot(t *testing.T) {
 	ctx := context.Background()
 	clk := hostfake.NewClock(time.Unix(1700000000, 0))
 	repo := &memJITRepo{grants: map[string]djit.Grant{}}
 	esc := &fakeEscalator{}
-
-	// Process A: grant with sticky live.
-	liveA := &LiveSessions{}
+	gen := &hostfake.IDs{}
 	mA := &Module{
-		Env:   module.Env{Clock: clk, IDs: &hostfake.IDs{}},
-		Store: repo, Escalator: esc,
-		RequireNode: func(context.Context, string) error { return nil },
-		Live:        liveA,
+		Env: module.Env{Clock: clk, IDs: gen}, Store: repo, Escalator: esc,
+		BindingAlive: func(context.Context, djit.Binding) (bool, error) { return true, nil },
+		RequireNode:  func(context.Context, string) error { return nil }, BootID: "boot-a",
 	}
 	c := module.TypedCall[api.JITGrantRequestParams]{
 		Call:   &module.Call{Ctx: ctx, Caller: module.Caller{User: "bob", Via: "cli"}},
@@ -607,27 +593,32 @@ func TestJITLocalCLIStickyRestartReconcile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	id := res.(api.JITGrantInfo).ID
+	oldID := res.(api.JITGrantInfo).ID
 
-	// Process B: empty Live (restart) → sessionAlive false → sweep reclaims.
-	liveB := &LiveSessions{}
+	// New process, same operator requests again BEFORE the startup sweep.
 	mB := &Module{
-		Env:   module.Env{Clock: clk, IDs: &hostfake.IDs{}},
-		Store: repo, Escalator: esc,
-		RequireNode:  func(context.Context, string) error { return nil },
-		Live:         liveB,
-		SessionAlive: func(context.Context, string) (bool, error) { return false, nil },
+		Env: module.Env{Clock: clk, IDs: gen}, Store: repo, Escalator: esc,
+		RequireNode: func(context.Context, string) error { return nil }, BootID: "boot-b",
 	}
+	res, err = mB.opRequest(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	newID := res.(api.JITGrantInfo).ID
 	n, err := mB.SweepExpired(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if n != 1 {
-		t.Fatalf("restart sweep count=%d want 1", n)
+		t.Fatalf("sweep count=%d want 1 (previous boot only)", n)
 	}
-	got, _, _ := repo.JITGrantGet(id)
-	if got.State != djit.StateRevoked && got.State != djit.StateExpired {
-		t.Fatalf("restart reconcile want terminal, got %s", got.State)
+	old, _, _ := repo.JITGrantGet(oldID)
+	fresh, _, _ := repo.JITGrantGet(newID)
+	if !old.IsTerminal() {
+		t.Fatalf("previous boot operator grant survived, state=%s", old.State)
+	}
+	if fresh.State != djit.StateActive {
+		t.Fatalf("current boot operator grant revoked, state=%s", fresh.State)
 	}
 }
 
@@ -640,8 +631,9 @@ func TestJITLocalCLITTLExpiry(t *testing.T) {
 	m := &Module{
 		Env:   module.Env{Clock: clk, IDs: &hostfake.IDs{}},
 		Store: repo, Escalator: esc,
-		RequireNode: func(context.Context, string) error { return nil },
-		Live:        live,
+		BindingAlive: func(context.Context, djit.Binding) (bool, error) { return true, nil },
+		RequireNode:  func(context.Context, string) error { return nil },
+		Live:         live,
 	}
 	c := module.TypedCall[api.JITGrantRequestParams]{
 		Call:   &module.Call{Ctx: ctx, Caller: module.Caller{User: "carol", Via: "cli"}},
@@ -675,8 +667,9 @@ func TestJITLoginSessionEndDoesNotCrossSessions(t *testing.T) {
 	m := &Module{
 		Env:   module.Env{Clock: clk, IDs: &hostfake.IDs{}},
 		Store: repo, Escalator: esc,
-		RequireNode: func(context.Context, string) error { return nil },
-		Live:        &LiveSessions{},
+		BindingAlive: func(context.Context, djit.Binding) (bool, error) { return true, nil },
+		RequireNode:  func(context.Context, string) error { return nil },
+		Live:         &LiveSessions{},
 	}
 
 	// Web/remote style: Caller.Session wins over Via and transport.
@@ -704,10 +697,10 @@ func TestJITLoginSessionEndDoesNotCrossSessions(t *testing.T) {
 	}
 
 	// Ending login-a must not revoke login-b; transport End must not revoke either.
-	if err := m.RevokeBySession(ctx, "login-a"); err != nil {
+	if err := m.RevokeBinding(ctx, djit.BindingLogin, "login-a"); err != nil {
 		t.Fatal(err)
 	}
-	if err := m.RevokeBySession(ctx, "ws-1"); err != nil {
+	if err := m.RevokeBinding(ctx, djit.BindingTransport, "ws-1"); err != nil {
 		t.Fatal(err)
 	}
 	ga, _, _ = repo.JITGrantGet(idA)
@@ -720,21 +713,96 @@ func TestJITLoginSessionEndDoesNotCrossSessions(t *testing.T) {
 	}
 }
 
-func TestBridgeEndIgnoresClosedStore(t *testing.T) {
-	b := Bridge{Module: &Module{
+func TestBridgeEndClosedStoreOnlyIgnoredWhileStopping(t *testing.T) {
+	m := &Module{
 		Env:   module.Env{Clock: hostfake.NewClock(time.Unix(1700000000, 0)), IDs: &hostfake.IDs{}},
 		Store: closedStore{},
-	}}
+	}
+	if err := (Bridge{Module: m}).End(context.Background(), "any"); !errors.Is(err, port.ErrStoreClosed) {
+		t.Fatalf("closed store outside shutdown must be returned, got %v", err)
+	}
+	b := Bridge{Module: m, Stopping: func() bool { return true }}
 	if err := b.End(context.Background(), "any"); err != nil {
-		t.Fatalf("closed store during End must be ignored, got %v", err)
+		t.Fatalf("closed store during shutdown must be ignored, got %v", err)
+	}
+	text := Bridge{Module: m, Stopping: func() bool { return true }}
+	m.Store = textClosed{}
+	if err := text.End(context.Background(), "any"); err == nil {
+		t.Fatal("error text must not be treated as a closed store")
+	}
+}
+
+func TestJITAPITokenBindingAndNilLookupFailsClosed(t *testing.T) {
+	ctx := context.Background()
+	repo := &memJITRepo{grants: map[string]djit.Grant{}}
+	m := &Module{
+		Env:   module.Env{Clock: hostfake.NewClock(time.Unix(1700000000, 0)), IDs: &hostfake.IDs{}},
+		Store: repo, Escalator: &fakeEscalator{},
+		RequireNode: func(context.Context, string) error { return nil },
+	}
+	c := module.TypedCall[api.JITGrantRequestParams]{
+		Call:   &module.Call{Ctx: ctx, Caller: module.Caller{User: "alice", Via: "web", TokenID: "tok-1"}},
+		Params: &api.JITGrantRequestParams{NodeID: "n1", HostUser: "ops", TTLSeconds: 120},
+	}
+	res, err := m.opRequest(c)
+	if err != nil {
+		t.Fatalf("api token caller must bind: %v", err)
+	}
+	id := res.(api.JITGrantInfo).ID
+	got, _, _ := repo.JITGrantGet(id)
+	if got.BindingKind != djit.BindingToken || got.SessionID != "tok-1" {
+		t.Fatalf("token binding = %q %q", got.BindingKind, got.SessionID)
+	}
+	if _, err := m.SweepExpired(ctx); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ = repo.JITGrantGet(id)
+	if !got.IsTerminal() {
+		t.Fatalf("nil BindingAlive must fail closed, state=%s", got.State)
+	}
+}
+
+func TestJITAccountDisableRevokesOperatorGrant(t *testing.T) {
+	ctx := context.Background()
+	repo := &memJITRepo{grants: map[string]djit.Grant{}}
+	m := &Module{
+		Env:   module.Env{Clock: hostfake.NewClock(time.Unix(1700000000, 0)), IDs: &hostfake.IDs{}},
+		Store: repo, Escalator: &fakeEscalator{},
+		BindingAlive: func(context.Context, djit.Binding) (bool, error) { return true, nil },
+		RequireNode:  func(context.Context, string) error { return nil }, BootID: "boot-a",
+	}
+	c := module.TypedCall[api.JITGrantRequestParams]{
+		Call:   &module.Call{Ctx: ctx, Caller: module.Caller{User: "dana", Via: "cli"}},
+		Params: &api.JITGrantRequestParams{NodeID: "n1", HostUser: "ops", TTLSeconds: 900},
+	}
+	res, err := m.opRequest(c)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := res.(api.JITGrantInfo).ID
+	if err := m.RevokeByAccount(ctx, "dana"); err != nil {
+		t.Fatal(err)
+	}
+	got, _, _ := repo.JITGrantGet(id)
+	if got.State != djit.StateRevoked {
+		t.Fatalf("account revoke want revoked, got %s", got.State)
 	}
 }
 
 type closedStore struct{}
 
 func (closedStore) Read(context.Context, func(Repo) error) error {
-	return errors.New("sql: database is closed")
+	return port.ErrStoreClosed
 }
 func (closedStore) Write(context.Context, func(Repo) error) error {
+	return port.ErrStoreClosed
+}
+
+type textClosed struct{}
+
+func (textClosed) Read(context.Context, func(Repo) error) error {
+	return errors.New("sql: database is closed")
+}
+func (textClosed) Write(context.Context, func(Repo) error) error {
 	return errors.New("sql: database is closed")
 }

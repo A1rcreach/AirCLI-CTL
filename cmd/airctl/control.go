@@ -155,7 +155,7 @@ func serveRemote(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.App, 
 	go func() { <-ctx.Done(); _ = l.Close() }()
 	var sessions ctlserver.SessionLifecycle
 	if ctl.JIT != nil {
-		sessions = jitapp.Bridge{Module: ctl.JIT, Live: ctl.JIT.Live}
+		sessions = jitapp.Bridge{Module: ctl.JIT, Live: ctl.JIT.Live, Stopping: func() bool { return ctx.Err() != nil }}
 	}
 	r := &ctlserver.Remote{Admission: adm, Bearer: ctl.Identity.Bearer, Dispatch: ctl.Dispatcher.Dispatch,
 		NewID: ids.Random{Clock: clock.System{}}.New, Sessions: sessions, Log: log}

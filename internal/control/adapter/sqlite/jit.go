@@ -2,11 +2,11 @@ package sqlite
 
 import "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/jit"
 
-const jitGrantCols = `id,node_id,account,host_user,reason,state,ttl_seconds,granted_at,expires_at,revoked_at,session_id`
+const jitGrantCols = `id,node_id,account,host_user,reason,state,ttl_seconds,granted_at,expires_at,revoked_at,session_id,binding_kind,binding_epoch`
 
 func scanJITGrant(r rowScanner) (jit.Grant, error) {
 	var g jit.Grant
-	err := r.Scan(&g.ID, &g.NodeID, &g.Account, &g.HostUser, &g.Reason, &g.State, &g.TTLSeconds, &g.GrantedAt, &g.ExpiresAt, &g.RevokedAt, &g.SessionID)
+	err := r.Scan(&g.ID, &g.NodeID, &g.Account, &g.HostUser, &g.Reason, &g.State, &g.TTLSeconds, &g.GrantedAt, &g.ExpiresAt, &g.RevokedAt, &g.SessionID, &g.BindingKind, &g.BindingEpoch)
 	return g, err
 }
 
@@ -15,9 +15,9 @@ func (t *txn) JITGrantGet(id string) (jit.Grant, bool, error) {
 }
 
 func (t *txn) JITGrantPut(g jit.Grant) error {
-	_, err := t.exec(`INSERT INTO jit_grants(`+jitGrantCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?)
-  ON CONFLICT(id) DO UPDATE SET state=excluded.state, revoked_at=excluded.revoked_at, session_id=excluded.session_id`,
-		g.ID, g.NodeID, g.Account, g.HostUser, g.Reason, g.State, g.TTLSeconds, g.GrantedAt, g.ExpiresAt, g.RevokedAt, g.SessionID)
+	_, err := t.exec(`INSERT INTO jit_grants(`+jitGrantCols+`) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)
+  ON CONFLICT(id) DO UPDATE SET state=excluded.state, revoked_at=excluded.revoked_at, session_id=excluded.session_id, binding_kind=excluded.binding_kind, binding_epoch=excluded.binding_epoch`,
+		g.ID, g.NodeID, g.Account, g.HostUser, g.Reason, g.State, g.TTLSeconds, g.GrantedAt, g.ExpiresAt, g.RevokedAt, g.SessionID, g.BindingKind, g.BindingEpoch)
 	return err
 }
 

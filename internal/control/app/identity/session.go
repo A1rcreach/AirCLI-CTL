@@ -80,6 +80,7 @@ func (m *Module) sessionRevoke(c module.TypedCall[api.SessionRevokeParams]) (any
 	if err := m.Store.Write(c.Ctx, func(r Repo) error { return r.RevokeSession(id) }); err != nil {
 		return nil, err
 	}
+	m.notifySessionsEnded(port.Detached(c.Ctx), []string{id})
 	return api.OpResult{Text: api.Result("result.identity.session_revoked", "id", id)}, nil
 }
 
@@ -89,15 +90,23 @@ func (m *Module) sessionRevokeAll(c module.TypedCall[api.SessionRevokeAllParams]
 		return nil, fault.User(fault.Invalid, "err.detail.identity.name_the_account_user", nil, "name the account (user)")
 	}
 	var n int64
+	var ended []string
 	if err := m.Store.Write(c.Ctx, func(r Repo) error {
 		if _, err := requireAccount(r, u); err != nil {
 			return err
 		}
-		var err error
+		ss, err := r.ListSessions(u)
+		if err != nil {
+			return err
+		}
+		for _, s := range ss {
+			ended = append(ended, s.ID)
+		}
 		n, err = r.DeleteSessionsOf(u)
 		return err
 	}); err != nil {
 		return nil, err
 	}
+	m.notifySessionsEnded(port.Detached(c.Ctx), ended)
 	return api.OpResult{Text: api.Result("result.identity.sessions_revoked", "n", fmt.Sprint(n), "account", u), Detail: map[string]any{"revoked": n}}, nil
 }

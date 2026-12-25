@@ -215,7 +215,12 @@ func (w *walker) dir(fd int, p string, depth int) error {
 		sub, err := openSub(fd, p, path.Base(e.Path))
 		if err != nil {
 			w.complete = false
-			w.errs = append(w.errs, fmt.Errorf("open subdir %s: %w", e.Path, err))
+			// Directory replaced by a symlink / vanished between lstat and
+			// openat2 is a normal race under RESOLVE_NO_SYMLINKS — mark
+			// incomplete but do not report as a walk failure.
+			if !isBenignWalkRace(err) {
+				w.errs = append(w.errs, fmt.Errorf("open subdir %s: %w", e.Path, err))
+			}
 			continue
 		}
 		if err := w.dir(sub, e.Path, depth+1); err != nil {
@@ -223,4 +228,16 @@ func (w *walker) dir(fd int, p string, depth int) error {
 		}
 	}
 	return nil
+}
+
+// isBenignWalkRace reports concurrent tree mutations that openSub is expected
+// to refuse (symlink swap, vanish, type change) under RESOLVE_NO_SYMLINKS.
+func isBenignWalkRace(err error) bool {
+	var pe *os.PathError
+	if errors.As(err, &pe) {
+		err = pe.Err
+	}
+	return errors.Is(err, unix.ENOENT) || errors.Is(err, unix.ENOTDIR) ||
+		errors.Is(err, unix.ELOOP) || errors.Is(err, unix.EXDEV) ||
+		errors.Is(err, os.ErrNotExist)
 }

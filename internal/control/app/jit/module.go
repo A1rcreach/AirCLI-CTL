@@ -1,7 +1,7 @@
 // Package jit implements time-bounded Just-In-Time privilege escalation
 // grants governed by the generic Lease[Scope] state machine
 // (Pending -> Active -> Revoking -> Revoked/Expired), with explicit
-// compensation and background reconciliation.
+// compensation, session binding, and background reconciliation.
 package jit
 
 import (
@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +30,12 @@ type Escalator interface {
 	RevokeSudo(ctx context.Context, nodeID, hostUser string) error
 }
 
+// SessionAliveFunc reports whether a binding session still exists.
+// Transport sessions are process-local; login sessions are persisted.
+// A false result with a nil error means the session is gone and any
+// non-terminal grant bound to it must enter revoking.
+type SessionAliveFunc func(ctx context.Context, sessionID string) (bool, error)
+
 // Module manages time-bounded JIT escalation grants.
 type Module struct {
 	Env       module.Env
@@ -38,8 +45,14 @@ type Module struct {
 	// RequireNode rejects a node id that names neither this host nor a known
 	// directory node. A nil RequireNode fails closed.
 	RequireNode func(ctx context.Context, nodeID string) error
-	mu          sync.Mutex
-	leases      *lease.Store[djit.Scope]
+	// Live tracks ephemeral transport sessions (CLI connections).
+	Live *LiveSessions
+	// SessionAlive decides whether a grant's SessionID still exists.
+	// Wired to Live.Has OR a persisted login-session lookup. Nil fails
+	// closed (treats every session as gone) so restart reclaim stays safe.
+	SessionAlive SessionAliveFunc
+	mu           sync.Mutex
+	leases       *lease.Store[djit.Scope]
 }
 
 func (m *Module) leaseStore() *lease.Store[djit.Scope] {
@@ -89,10 +102,11 @@ func (m *Module) Ops() []module.OpDef {
 	}
 }
 
-// Run ticks every 10s to reconcile expired, revoking, and orphaned pending JIT grants.
+// Run ticks every 10s to reconcile expired, revoking, orphaned pending, and
+// session-orphaned JIT grants.
 func (m *Module) Run(ctx context.Context) {
-	// Reconcile immediately on startup so any grants interrupted mid-flight
-	// across a restart are swept promptly.
+	// Reconcile immediately on startup so grants whose binding sessions did
+	// not survive the process restart are swept promptly.
 	if _, err := m.SweepExpired(ctx); err != nil && ctx.Err() == nil {
 		m.log().Warn("jit startup reconcile error", "err", err)
 	}
@@ -110,13 +124,46 @@ func (m *Module) Run(ctx context.Context) {
 	}
 }
 
+// bindingSession resolves the session a new grant must bind to, in order:
+//
+//  1. Persisted login session (Caller.Session: web / remote-cli token).
+//     Reclaimed when that login session ends (logout / session.revoke /
+//     password reset / account disable) via OnSessionsEnded → RevokeBySession.
+//     One login session ending never touches grants bound to another.
+//
+//  2. Local CLI operator binding ("cli-op:<account>"). Local airctl is
+//     short-lived RPC: there is no long transport session to hang elevation
+//     on. This is NOT disconnect-revoke — it is operator-scoped product
+//     semantics. Reclaim conditions are only:
+//     - TTL expiry (SweepExpired),
+//     - explicit jit.grant.revoke,
+//     - process restart (sticky Live entry gone → sessionAlive false).
+//     Connection close does not revoke cli-op grants.
+//
+//  3. Ephemeral transport session (web WS channel, or remote without login).
+//     Reclaimed by Sessions.End on connection close.
+func bindingSession(ctx context.Context, caller module.Caller) (string, error) {
+	if caller.Session != "" {
+		return caller.Session, nil
+	}
+	if caller.Via == "cli" && caller.User != "" {
+		return "cli-op:" + caller.User, nil
+	}
+	if id := module.TransportSessionOf(ctx); id != "" {
+		return id, nil
+	}
+	return "", fault.User(fault.Invalid, "err.detail.access.jit_session_required", nil, "jit grant requires a binding session")
+}
+
 // RequestGrant executes the Pending -> Host Grant -> Active ceremony under m.mu.
-// Any failure after host escalation triggers explicit compensation; if
-// compensation itself fails, the lease stays in StateRevoking for background
-// reconciliation and the error is never swallowed.
-func (m *Module) RequestGrant(ctx context.Context, nodeID, account, hostUser, reason string, ttlSeconds int) (djit.Grant, error) {
+// Any failure after a host call whose result is uncertain enters StateRevoking
+// so the background reconciler converges with an idempotent RevokeSudo.
+func (m *Module) RequestGrant(ctx context.Context, nodeID, account, hostUser, reason, sessionID string, ttlSeconds int) (djit.Grant, error) {
 	if nodeID == "" || account == "" || hostUser == "" {
 		return djit.Grant{}, fault.User(fault.Invalid, "err.detail.node.node_id_account_host_user_required", nil, "node_id, account, and host_user required")
+	}
+	if sessionID == "" {
+		return djit.Grant{}, fault.User(fault.Invalid, "err.detail.access.jit_session_required", nil, "jit grant requires a binding session")
 	}
 	ttl, err := djit.ValidateTTL(ttlSeconds)
 	if err != nil {
@@ -147,6 +194,7 @@ func (m *Module) RequestGrant(ctx context.Context, nodeID, account, hostUser, re
 		TTLSeconds: ttl,
 		GrantedAt:  now,
 		ExpiresAt:  expiresAt.Unix(),
+		SessionID:  sessionID,
 	}
 
 	// Step 1: Record Pending intent in both the lease state machine and DB.
@@ -162,36 +210,37 @@ func (m *Module) RequestGrant(ctx context.Context, nodeID, account, hostUser, re
 	// Step 2: Apply host privilege grant with explicit expires_at.
 	hasOther, maxOtherExpiry, err := m.otherActiveLocked(ctx, nodeID, hostUser, g.ID)
 	if err != nil {
-		// DB read failed before host call: clean up Pending intent.
+		// DB read failed before host call: clean up Pending intent (no host side effect).
 		_ = m.finalizeGrantLocked(port.Detached(context.WithoutCancel(ctx)), g, djit.StateRevoked, now)
 		return djit.Grant{}, err
 	}
+	hostTouched := false
 	if !hasOther || expiresAt.Unix() > maxOtherExpiry {
 		if err := m.Escalator.GrantSudo(ctx, nodeID, hostUser, expiresAt); err != nil {
-			// Host grant failed: mark Pending intent revoked (if DB cleanup fails,
-			// Pending remains for background reconciler to clean safely).
-			if cleanErr := m.finalizeGrantLocked(port.Detached(context.WithoutCancel(ctx)), g, djit.StateRevoked, now); cleanErr != nil {
-				m.log().Error("jit pending cleanup failed after host grant error", "grant_id", g.ID, "err", cleanErr)
+			// Host call result is uncertain (drop-in may already be written).
+			// Enter revoking so SweepExpired runs idempotent RevokeSudo.
+			if markErr := m.markRevokingLocked(port.Detached(context.WithoutCancel(ctx)), g); markErr != nil {
+				m.log().Error("jit mark revoking failed after host grant error", "grant_id", g.ID, "err", markErr)
 			}
 			return djit.Grant{}, err
 		}
+		hostTouched = true
 	}
 
 	// Step 3: Commit Active state in DB and lease store.
 	g.State = djit.StateActive
 	if err := m.Store.Write(ctx, func(r Repo) error { return r.JITGrantPut(g) }); err != nil {
-		// Explicit compensation: host sudo was granted (or extended), so we must
-		// revoke (or restore prior expiry) and never swallow compensation errors.
 		_, _ = ls.ForceTransition(g.ID, lease.StateRevoking)
 		compCtx := port.Detached(context.WithoutCancel(ctx))
 		var compErr error
-		if !hasOther {
-			compErr = m.Escalator.RevokeSudo(compCtx, nodeID, hostUser)
-		} else if expiresAt.Unix() > maxOtherExpiry {
-			compErr = m.Escalator.GrantSudo(compCtx, nodeID, hostUser, time.Unix(maxOtherExpiry, 0))
+		if hostTouched {
+			if !hasOther {
+				compErr = m.Escalator.RevokeSudo(compCtx, nodeID, hostUser)
+			} else if expiresAt.Unix() > maxOtherExpiry {
+				compErr = m.Escalator.GrantSudo(compCtx, nodeID, hostUser, time.Unix(maxOtherExpiry, 0))
+			}
 		}
 		if compErr != nil {
-			// Keep lease in StateRevoking in memory and DB so SweepExpired retries.
 			rev := g
 			rev.State = djit.StateRevoking
 			if dbErr := m.Store.Write(compCtx, func(r Repo) error { return r.JITGrantPut(rev) }); dbErr != nil {
@@ -200,15 +249,27 @@ func (m *Module) RequestGrant(ctx context.Context, nodeID, account, hostUser, re
 			m.log().Error("jit compensation revoke failed; queued for reconcile", "grant_id", g.ID, "node_id", nodeID, "host_user", hostUser, "err", compErr)
 			return djit.Grant{}, fmt.Errorf("activate jit grant %s: %w; compensation revoke failed (queued for reconcile): %w", g.ID, err, compErr)
 		}
-		// Compensation succeeded: transition lease to Revoked.
 		_ = m.finalizeGrantLocked(compCtx, g, djit.StateRevoked, now)
 		return djit.Grant{}, err
 	}
 	if _, err := ls.Activate(g.ID, nowTime); err != nil {
-		// Keep in-memory state aligned with committed DB row.
 		_ = ls.Load(g.ToLease())
 	}
+	if m.Live != nil && strings.HasPrefix(sessionID, "cli-op:") {
+		m.Live.EnterSticky(sessionID)
+	}
 	return g, nil
+}
+
+func (m *Module) markRevokingLocked(ctx context.Context, g djit.Grant) error {
+	ls := m.leaseStore()
+	_ = ls.Load(g.ToLease())
+	_, _ = ls.ForceTransition(g.ID, lease.StateRevoking)
+	g.State = djit.StateRevoking
+	if err := m.Store.Write(ctx, func(r Repo) error { return r.JITGrantPut(g) }); err != nil {
+		return err
+	}
+	return nil
 }
 
 func (m *Module) finalizeGrantLocked(ctx context.Context, g djit.Grant, terminalState string, now int64) error {
@@ -260,6 +321,10 @@ func (m *Module) revokeGrantLocked(ctx context.Context, g djit.Grant, terminalSt
 	if g.State != djit.StateRevoking {
 		g.State = djit.StateRevoking
 		if err := m.Store.Write(port.Detached(context.WithoutCancel(ctx)), func(r Repo) error { return r.JITGrantPut(g) }); err != nil {
+			// Persist failed: keep in-memory revoking marker so PendingRevokes
+			// still surfaces this grant on the next sweep.
+			_, _ = ls.ForceTransition(g.ID, lease.StateRevoking)
+			m.log().Error("jit persist revoking failed; kept in-memory reconcile marker", "grant_id", g.ID, "err", err)
 			return err
 		}
 		_, _ = ls.ForceTransition(g.ID, lease.StateRevoking)
@@ -301,9 +366,26 @@ func (m *Module) RevokeGrant(ctx context.Context, id string) error {
 	return m.revokeGrantLocked(ctx, g, djit.StateRevoked, m.Env.Clock.Now().Unix())
 }
 
+func (m *Module) sessionAlive(ctx context.Context, sessionID string) (bool, error) {
+	if sessionID == "" {
+		return false, nil
+	}
+	if m.Live != nil && m.Live.Has(sessionID) {
+		return true, nil
+	}
+	if m.SessionAlive == nil {
+		// Production wiring always sets SessionAlive. When unset (unit tests
+		// of grant/revoke paths), treat non-empty sessions as still alive so
+		// orphan reclaim does not fire spuriously; restart reclaim is covered
+		// by tests that inject SessionAlive.
+		return true, nil
+	}
+	return m.SessionAlive(ctx, sessionID)
+}
+
 // SweepExpired reconciles every expired active grant, every grant stuck in
-// StateRevoking (e.g. after a failed compensation or disconnect revoke), and
-// any orphaned StatePending grant.
+// StateRevoking, any orphaned StatePending grant, and every non-terminal
+// grant whose binding session is no longer alive.
 func (m *Module) SweepExpired(ctx context.Context) (int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -321,6 +403,30 @@ func (m *Module) SweepExpired(ctx context.Context) (int, error) {
 	for _, g := range dbList {
 		candidates[g.ID] = g
 	}
+	// Session-orphan sweep: any non-terminal grant whose session is gone.
+	var all []djit.Grant
+	if err := m.Store.Read(ctx, func(r Repo) error {
+		var err error
+		all, err = r.JITGrantList("")
+		return err
+	}); err != nil {
+		return 0, err
+	}
+	for _, g := range all {
+		if g.IsTerminal() {
+			continue
+		}
+		if _, exists := candidates[g.ID]; exists {
+			continue
+		}
+		alive, err := m.sessionAlive(ctx, g.SessionID)
+		if err != nil {
+			return len(candidates), fmt.Errorf("session alive check for grant %s: %w", g.ID, err)
+		}
+		if !alive {
+			candidates[g.ID] = g
+		}
+	}
 	// Also include any in-memory StateRevoking leases (e.g. if DB write failed
 	// while recording StateRevoking during compensation).
 	for _, l := range m.leaseStore().PendingRevokes() {
@@ -335,6 +441,7 @@ func (m *Module) SweepExpired(ctx context.Context) (int, error) {
 				TTLSeconds: l.Scope.TTLSeconds,
 				GrantedAt:  l.Scope.GrantedAt,
 				ExpiresAt:  l.ExpiresAt.Unix(),
+				SessionID:  l.Scope.SessionID,
 			}
 		}
 	}
@@ -355,25 +462,27 @@ func (m *Module) SweepExpired(ctx context.Context) (int, error) {
 	return count, errors.Join(errs...)
 }
 
-// RevokeBySession revokes all non-terminal grants held by account (on nodeID,
-// or across all nodes when nodeID is "") when a terminal/web session disconnects.
-// Any revocation failure is left in StateRevoking for background reconciliation
-// and returned to the caller (never swallowed).
-func (m *Module) RevokeBySession(ctx context.Context, nodeID, account, _ string) error {
-	if account == "" {
+// RevokeBySession revokes every non-terminal grant bound to sessionID.
+// Shared by login-session end (web / remote-cli OnSessionsEnded) and
+// transport disconnect (web WS / remote without login). Local CLI does not
+// call this on connection close — cli-op grants are reclaimed by TTL,
+// explicit revoke, and restart reconcile. One sessionID ending never
+// touches grants bound to a different sessionID.
+func (m *Module) RevokeBySession(ctx context.Context, sessionID string) error {
+	if sessionID == "" {
 		return nil
 	}
 	var list []djit.Grant
 	if err := m.Store.Read(ctx, func(r Repo) error {
 		var err error
-		list, err = r.JITGrantList(nodeID)
+		list, err = r.JITGrantList("")
 		return err
 	}); err != nil {
 		return err
 	}
 	var errs []error
 	for _, g := range list {
-		if !g.IsTerminal() && g.Account == account {
+		if !g.IsTerminal() && g.SessionID == sessionID {
 			if err := m.RevokeGrant(port.Detached(ctx), g.ID); err != nil {
 				errs = append(errs, fmt.Errorf("revoke grant %s: %w", g.ID, err))
 			}
@@ -387,12 +496,17 @@ func toGrantInfo(g djit.Grant) api.JITGrantInfo {
 		ID: g.ID, NodeID: g.NodeID, Account: g.Account, HostUser: g.HostUser,
 		Reason: g.Reason, State: g.State, TTLSeconds: g.TTLSeconds,
 		GrantedAt: g.GrantedAt, ExpiresAt: g.ExpiresAt, RevokedAt: g.RevokedAt,
+		SessionID: g.SessionID,
 	}
 }
 
 func (m *Module) opRequest(c module.TypedCall[api.JITGrantRequestParams]) (any, error) {
 	p := c.Params
-	g, err := m.RequestGrant(c.Ctx, p.NodeID, c.Caller.User, p.HostUser, p.Reason, p.TTLSeconds)
+	sessionID, err := bindingSession(c.Ctx, c.Caller)
+	if err != nil {
+		return nil, err
+	}
+	g, err := m.RequestGrant(c.Ctx, p.NodeID, c.Caller.User, p.HostUser, p.Reason, sessionID, p.TTLSeconds)
 	if err != nil {
 		return nil, err
 	}

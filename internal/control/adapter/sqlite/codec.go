@@ -64,6 +64,8 @@ func (c *JSONCol[T]) Scan(src any) error {
 	var raw string
 	switch v := src.(type) {
 	case nil:
+		var zero T
+		c.Val = zero
 		return nil
 	case string:
 		raw = v
@@ -137,10 +139,16 @@ func DecodeUint64FromFloat(n sql.Null[float64]) (*uint64, error) {
 	if math.IsNaN(n.V) || math.IsInf(n.V, 0) || n.V < 0 {
 		return nil, fmt.Errorf("%w: invalid float %v", ErrUint64Corrupt, n.V)
 	}
-	if n.V > float64(math.MaxInt64) {
+	// float64(MaxInt64) rounds to 2^63, so a strict ">" check would accept
+	// 2^63 and return an overflowing uint64 with a nil error. Reject any
+	// value that is not strictly below that float.
+	if n.V >= float64(math.MaxInt64) {
 		return nil, fmt.Errorf("%w: float %v", ErrUint64Overflow, n.V)
 	}
 	v := uint64(n.V + 0.5)
+	if v > math.MaxInt64 {
+		return nil, fmt.Errorf("%w: float %v", ErrUint64Overflow, n.V)
+	}
 	return &v, nil
 }
 

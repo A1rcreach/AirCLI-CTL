@@ -149,12 +149,20 @@ func (m *Module) change(revoke bool, f func(a *port.Account) error) func(module.
 
 func (m *Module) applyChange(c *module.Call, revoke bool, f func(a *port.Account) error) (any, error) {
 	name := c.Grant.Resource.ID
+	var ended []string
 	err := m.Store.Write(c.Ctx, func(r Repo) error {
 		a, err := requireAccount(r, name)
 		if err != nil {
 			return err
 		}
 		if revoke {
+			ss, err := r.ListSessions(name)
+			if err != nil {
+				return err
+			}
+			for _, s := range ss {
+				ended = append(ended, s.ID)
+			}
 			if _, err := r.DeleteSessionsOf(name); err != nil {
 				return err
 			}
@@ -171,6 +179,7 @@ func (m *Module) applyChange(c *module.Call, revoke bool, f func(a *port.Account
 	if err != nil {
 		return nil, err
 	}
+	m.notifySessionsEnded(port.Detached(c.Ctx), ended)
 	return api.OpResult{Text: api.Result("result.identity.account_updated", "name", name)}, nil
 }
 

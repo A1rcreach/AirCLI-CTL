@@ -135,6 +135,7 @@ func Build(d Deps) (*App, error) {
 		return e
 	}
 	siteCerts := &plan.SiteCerts{Creds: d.Creds, Files: d.Files, Layout: d.Layout, Clock: d.Clock, IDs: d.IDs}
+	hostsExec := &plan.Hosts{Directory: d.Accounts, Users: d.Accounts, Groups: d.Accounts, Sudoers: d.Accounts, OpsUser: d.OpsUser, OpsGroup: d.OpsGroup}
 	var placer system.Placement
 	if d.PlacementRoot != "" {
 		placer = &placement.Placer{Root: d.PlacementRoot, User: d.PlacementUser, Directory: d.Accounts, Files: d.Files, Creds: d.Creds, Keys: siteCerts}
@@ -251,7 +252,8 @@ func Build(d Deps) (*App, error) {
 	reg := built["registry"].(*svcregistry.Registry)
 	sched := &Scheduler{Log: d.Log, Journal: j, Events: bus, Audit: built["audit"].(*audit.Module), Units: d.Units,
 		Watched: reg.WatchedUnits, Monitor: built["monitor"].(*monitor.Module), Notify: notices{bus.For("notify")},
-		Daemon: bus.For("agent"), Owned: built["owned"].(*owned.Module), Observe: built["observe"].(*observe.Module)}
+		Daemon: bus.For("agent"), Owned: built["owned"].(*owned.Module), Observe: built["observe"].(*observe.Module),
+		JITSudoers: hostsExec, Now: func() int64 { return d.Clock.Now().Unix() }}
 	return &App{Ops: defs, Dispatcher: disp, Scheduler: sched, Journal: j, Intents: built["plan"].(*plan.Module).Intents()}, nil
 }
 

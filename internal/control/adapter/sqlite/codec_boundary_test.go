@@ -2,6 +2,7 @@ package sqlite
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"math"
 	"testing"
@@ -250,5 +251,27 @@ func TestMonitorScanBatchMetadataIntegrity(t *testing.T) {
 		return err
 	}); err != nil || !gotOK {
 		t.Fatalf("TakeScanReport valid scan: ok=%v err=%v", gotOK, err)
+	}
+}
+
+func TestDecodeUint64FromFloatRejectsTwoToSixtyThree(t *testing.T) {
+	// float64(MaxInt64) rounds to 2^63; the old ">" check accepted it.
+	n := sql.Null[float64]{V: float64(math.MaxInt64), Valid: true}
+	if _, err := DecodeUint64FromFloat(n); err == nil {
+		t.Fatal("expected overflow for float64(MaxInt64) (== 2^63)")
+	}
+	n.V = 9223372036854775808.0 // exact 2^63
+	if _, err := DecodeUint64FromFloat(n); err == nil {
+		t.Fatal("expected overflow for 2^63")
+	}
+}
+
+func TestJSONColScanNilClearsValue(t *testing.T) {
+	col := JSONCol[map[string]string]{Val: map[string]string{"k": "v"}, Empty: "{}"}
+	if err := col.Scan(nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(col.Val) != 0 {
+		t.Fatalf("Scan(nil) must clear value, got %#v", col.Val)
 	}
 }

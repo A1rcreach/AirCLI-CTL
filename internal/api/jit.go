@@ -33,4 +33,5 @@ type JITGrantInfo struct {
 	GrantedAt  int64  `json:"granted_at"`
 	ExpiresAt  int64  `json:"expires_at"`
 	RevokedAt  int64  `json:"revoked_at,omitempty"`
+	SessionID  string `json:"session_id,omitempty"`
 }

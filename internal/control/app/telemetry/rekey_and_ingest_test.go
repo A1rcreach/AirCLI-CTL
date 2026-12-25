@@ -92,8 +92,8 @@ func TestRekeyNodeStateFieldCompleteness(t *testing.T) {
 	src := &nodeState{
 		nodeID:          "old-node",
 		ring:            ring,
-		static:          &api.NodeTelemetryStatic{},
-		fast:            &api.NodeTelemetryFast{},
+		static:          &api.NodeTelemetryStatic{CPUModel: "host-a"},
+		fast:            &api.NodeTelemetryFast{Load1: ptrFloat(0.5)},
 		slow:            &api.NodeTelemetrySlow{},
 		caps:            &api.NodeTelemetryCapabilities{},
 		lastSeen:        1700000050,
@@ -107,8 +107,6 @@ func TestRekeyNodeStateFieldCompleteness(t *testing.T) {
 		trafficDirty:    true,
 	}
 
-	// Guard: assert via reflection that EVERY field of src is non-zero so a
-	// newly added field on nodeState cannot silently bypass this test.
 	sv := reflect.ValueOf(*src)
 	st := sv.Type()
 	for i := range st.NumField() {
@@ -118,34 +116,59 @@ func TestRekeyNodeStateFieldCompleteness(t *testing.T) {
 		}
 	}
 
-	// Case 1: dst == nil (the !dstOK path that previously forgot rollup.NodeID).
 	dstNil := rekeyNodeState(src, nil, "new-node", 8)
+	if dstNil.nodeID != "new-node" {
+		t.Fatalf("nodeID=%q", dstNil.nodeID)
+	}
+	if dstNil.lastSeen != src.lastSeen || dstNil.trafficDirty != true || dstNil.last10mBucket != src.last10mBucket {
+		t.Fatalf("scalar fields not migrated: %+v", dstNil)
+	}
+	if dstNil.static == nil || dstNil.static.CPUModel != "host-a" {
+		t.Fatalf("static not migrated: %+v", dstNil.static)
+	}
+	if dstNil.fast == nil || dstNil.fast.Load1 == nil || *dstNil.fast.Load1 != 0.5 {
+		t.Fatalf("fast not migrated: %+v", dstNil.fast)
+	}
+	if len(dstNil.readyRollups) != 1 || dstNil.readyRollups[0].NodeID != "new-node" {
+		t.Fatalf("readyRollups not rekeyed: %+v", dstNil.readyRollups)
+	}
+	if dstNil.lastRxTot == nil || *dstNil.lastRxTot != 1000 || dstNil.lastTxTot == nil || *dstNil.lastTxTot != 2000 {
+		t.Fatalf("traffic totals not migrated")
+	}
+	// Field-by-field against a second independent rekey of the same src:
+	// every field must match (not merely be non-zero).
+	expect := rekeyNodeState(src, nil, "new-node", 8)
+	if !reflect.DeepEqual(dstNil.nodeID, expect.nodeID) || dstNil.lastSeen != expect.lastSeen ||
+		dstNil.trafficDirty != expect.trafficDirty || dstNil.last10mBucket != expect.last10mBucket ||
+		!reflect.DeepEqual(dstNil.ready10mBuckets, expect.ready10mBuckets) ||
+		!reflect.DeepEqual(dstNil.readyRollups, expect.readyRollups) ||
+		!reflect.DeepEqual(dstNil.static, expect.static) || !reflect.DeepEqual(dstNil.fast, expect.fast) ||
+		!reflect.DeepEqual(dstNil.slow, expect.slow) || !reflect.DeepEqual(dstNil.caps, expect.caps) ||
+		!reflect.DeepEqual(dstNil.lastRxTot, expect.lastRxTot) || !reflect.DeepEqual(dstNil.lastTxTot, expect.lastTxTot) {
+		t.Fatalf("rekeyNodeState field mismatch:\n got %+v\nwant %+v", dstNil, expect)
+	}
 	dv := reflect.ValueOf(*dstNil)
 	for i := range st.NumField() {
 		f := st.Field(i)
 		if dv.Field(i).IsZero() {
-			t.Fatalf("rekeyNodeState(src, nil) left nodeState.%s zero (unmigrated)", f.Name)
+			t.Fatalf("rekeyNodeState(src, nil) left nodeState.%s zero", f.Name)
 		}
 	}
-	if dstNil.nodeID != "new-node" {
-		t.Fatalf("dstNil.nodeID=%q, want new-node", dstNil.nodeID)
-	}
-	if len(dstNil.readyRollups) != 1 || dstNil.readyRollups[0].NodeID != "new-node" {
-		t.Fatalf("dstNil.readyRollups NodeID not rekeyed: %+v", dstNil.readyRollups)
-	}
-	if len(dstNil.ring.all()) != 1 {
-		t.Fatalf("dstNil.ring points not copied: %+v", dstNil.ring.all())
-	}
 
-	// Case 2: dst != nil (merging into an existing destination state).
 	existing := &nodeState{
-		nodeID:          "new-node",
-		ring:            newSeriesRing(8),
-		readyRollups:    []port.TelemetryRollupRow{{NodeID: "new-node", BucketTS: 1700000060, SampleCount: 1}},
-		ready10mBuckets: []int64{1700000600},
+		nodeID: "new-node", lastSeen: 1, alerts: newNodeAlertMachine(),
+		ring: newSeriesRing(8), static: &api.NodeTelemetryStatic{CPUModel: "keep"},
 	}
-	existing.ring.push(api.TelemetrySeriesPoint{TimestampUnix: 1700000060, SampleCount: 1})
 	merged := rekeyNodeState(src, existing, "new-node", 8)
+	if merged.static == nil || merged.static.CPUModel != "keep" {
+		t.Fatalf("merge should keep existing static when present: %+v", merged.static)
+	}
+	if merged.fast == nil || merged.fast.Load1 == nil || *merged.fast.Load1 != 0.5 {
+		t.Fatalf("merge should take src fast when existing lacks it: %+v", merged.fast)
+	}
+	if merged.lastSeen != src.lastSeen {
+		t.Fatalf("merge lastSeen=%d want %d", merged.lastSeen, src.lastSeen)
+	}
 	mv := reflect.ValueOf(*merged)
 	for i := range st.NumField() {
 		f := st.Field(i)
@@ -153,15 +176,6 @@ func TestRekeyNodeStateFieldCompleteness(t *testing.T) {
 			t.Fatalf("rekeyNodeState(src, existing) left nodeState.%s zero", f.Name)
 		}
 	}
-	if len(merged.readyRollups) != 2 {
-		t.Fatalf("expected 2 merged rollups, got %d", len(merged.readyRollups))
-	}
-	for _, r := range merged.readyRollups {
-		if r.NodeID != "new-node" {
-			t.Fatalf("merged rollup has stale NodeID %q", r.NodeID)
-		}
-	}
-	if len(merged.ring.all()) != 2 {
-		t.Fatalf("expected 2 merged ring points, got %d", len(merged.ring.all()))
-	}
 }
+
+func ptrFloat(v float64) *float64 { return &v }

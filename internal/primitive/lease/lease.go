@@ -326,22 +326,6 @@ func (s *Store[T]) ForceTransition(id string, to State) (Lease[T], error) {
 	return l, nil
 }
 
-// ByOwner returns a snapshot of all leases owned by owner with their effective
-// state at now.
-func (s *Store[T]) ByOwner(owner string, now time.Time) []Lease[T] {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	var out []Lease[T]
-	for _, l := range s.leases {
-		if l.OwnerIdentity != owner {
-			continue
-		}
-		l.State = l.EffectiveState(now)
-		out = append(out, l)
-	}
-	return out
-}
-
 // PendingRevokes returns all leases currently in StateRevoking (raw state,
 // regardless of expiry) that still require external cleanup.
 func (s *Store[T]) PendingRevokes() []Lease[T] {

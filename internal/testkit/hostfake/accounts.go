@@ -10,6 +10,7 @@ import (
 	"os"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
@@ -277,3 +278,18 @@ func (a *Accounts) WriteSudoers(ctx context.Context, name string, content []byte
 
 // RemoveSudoers removes a drop-in.
 func (a *Accounts) RemoveSudoers(name string) error { return a.FS.Remove(a.SudoersPath(name)) }
+
+// ListJITSudoers lists JIT drop-in names ("jit-<user>").
+func (a *Accounts) ListJITSudoers() ([]string, error) {
+	prefix := "/etc/sudoers.d/airctl-jit-"
+	var out []string
+	if a.FS == nil {
+		return nil, nil
+	}
+	for _, p := range a.FS.Paths() {
+		if strings.HasPrefix(p, prefix) {
+			out = append(out, "jit-"+strings.TrimPrefix(p, prefix))
+		}
+	}
+	return out, nil
+}

@@ -150,7 +150,7 @@ func (h *Hub) Ingest(_ context.Context, nodeID string, raw []byte) {
 // advancing lastSeen or firing online recovery so malformed frames never
 // fabricate a live/online node state.
 func (h *Hub) IngestEnvelope(env api.HostMetricsEnvelope) {
-	if env.NodeID == "" || env.Kind == "" || len(env.Data) == 0 {
+	if env.NodeID == "" || env.Kind == "" || len(env.Data) == 0 || string(env.Data) == "null" {
 		return
 	}
 	var (

@@ -161,7 +161,10 @@ func (t *txn) TakeScanReport(scanID string) (port.ScanSummary, []byte, bool, err
 		}
 		all = append(all, part...)
 	}
-	if s.FindingCount >= 0 && len(all) != s.FindingCount {
+	if s.FindingCount < 0 {
+		return s, nil, false, fmt.Errorf("monitor scan %s finding count is negative: %d", scanID, s.FindingCount)
+	}
+	if len(all) != s.FindingCount {
 		return s, nil, false, fmt.Errorf("monitor scan %s finding count mismatch: chunks=%d summary=%d", scanID, len(all), s.FindingCount)
 	}
 	out, err := json.Marshal(all)

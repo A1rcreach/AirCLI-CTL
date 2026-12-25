@@ -7,7 +7,10 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"encoding/pem"
+	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
@@ -196,12 +199,15 @@ func (m *Module) account(c *module.Call) (*ecdsa.PrivateKey, port.ACMEAccount, e
 	// Phase 2: Remote ACME registration.
 	kid, err := m.ACME.Client.Register(c.Ctx, dir, ek, m.ACME.Contact)
 	if err != nil {
-		if freshIntent {
-			// Explicit compensation: remove the fresh pending placeholder.
-			// If cleanup fails, the placeholder remains safely retryable.
-			_ = m.Store.Write(port.Detached(context.WithoutCancel(c.Ctx)), func(r Repo) error {
+		if freshIntent && acmeRegisterPermanent(err) {
+			// Only delete on a clear permanent refusal. Timeouts, network
+			// errors and 5xx leave the pending row so the sealed key is
+			// reused and the remote account (if created) is not orphaned.
+			if delErr := m.Store.Write(port.Detached(context.WithoutCancel(c.Ctx)), func(r Repo) error {
 				return r.DeleteACMEAccount(dir)
-			})
+			}); delErr != nil {
+				return nil, port.ACMEAccount{}, fmt.Errorf("ACME register: %w; pending cleanup failed (retryable): %w", err, delErr)
+			}
 		}
 		return nil, port.ACMEAccount{}, fault.User(fault.CommandFailed, "err.detail.cert.acme_register", map[string]string{"detail": err.Error()}, "ACME register: %v", err)
 	}
@@ -219,6 +225,37 @@ func (m *Module) account(c *module.Call) (*ecdsa.PrivateKey, port.ACMEAccount, e
 		return nil, port.ACMEAccount{}, fmt.Errorf("confirm ACME account %s: %w", dir, err)
 	}
 	return ek, confirmed, nil
+}
+
+// acmeRegisterPermanent reports whether err is a clear permanent refusal
+// from the ACME server (4xx other than 429). Transient failures (timeout,
+// network, 5xx, 429) must keep the pending local key.
+func acmeRegisterPermanent(err error) bool {
+	if err == nil {
+		return false
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return false
+	}
+	var urlErr *url.Error
+	if errors.As(err, &urlErr) {
+		return false
+	}
+	msg := strings.ToLower(err.Error())
+	for _, soft := range []string{"timeout", "temporary", "connection reset", "connection refused", "i/o timeout", "tls handshake", "429", "503", "502", "500", "504"} {
+		if strings.Contains(msg, soft) {
+			return false
+		}
+	}
+	// Explicit ACME client/account refusals (malformed contact, unauthorized, etc.).
+	for _, hard := range []string{"400", "401", "403", "404", "malformed", "unauthorized", "rejected", "forbidden", "unsupported"} {
+		if strings.Contains(msg, hard) {
+			return true
+		}
+	}
+	// Default: uncertain → keep pending.
+	return false
 }
 
 // siteACME orders a certificate (source acme) for the given names.

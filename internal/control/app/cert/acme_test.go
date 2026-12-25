@@ -168,11 +168,37 @@ func TestACMEAccountCeremonyIntentBackfillFailureAndReentrantRecovery(t *testing
 	}
 }
 
-func TestACMEAccountCeremonyCompensatesOnRemoteRegisterFailure(t *testing.T) {
+func TestACMEAccountCeremonyKeepsPendingOnTransientRegisterFailure(t *testing.T) {
 	clk := hostfake.NewClock(time.Unix(1700000000, 0))
 	dir := "https://acme.example/directory"
 	repo := &fakeACMERepo{}
-	client := &fakeACMEClient{registerErr: errors.New("rate limited")}
+	client := &fakeACMEClient{registerErr: errors.New("i/o timeout")}
+	m := &Module{
+		Env:   module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
+		Store: repo,
+		ACME: ACME{
+			Client:    client,
+			Directory: dir,
+			Sealer:    noopSealer{},
+		},
+	}
+
+	if _, _, err := m.account(&module.Call{Ctx: context.Background()}); fault.KindOf(err) != fault.CommandFailed {
+		t.Fatalf("register failure err=%v, want CommandFailed", err)
+	}
+	if len(repo.deleted) != 0 {
+		t.Fatalf("transient failure must keep pending intent, deleted=%v", repo.deleted)
+	}
+	if _, exists := repo.accounts[dir]; !exists {
+		t.Fatal("pending intent must remain after transient register failure")
+	}
+}
+
+func TestACMEAccountCeremonyDeletesPendingOnPermanentRegisterFailure(t *testing.T) {
+	clk := hostfake.NewClock(time.Unix(1700000000, 0))
+	dir := "https://acme.example/directory"
+	repo := &fakeACMERepo{}
+	client := &fakeACMEClient{registerErr: errors.New("acme: unauthorized 403 forbidden")}
 	m := &Module{
 		Env:   module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
 		Store: repo,
@@ -187,9 +213,6 @@ func TestACMEAccountCeremonyCompensatesOnRemoteRegisterFailure(t *testing.T) {
 		t.Fatalf("register failure err=%v, want CommandFailed", err)
 	}
 	if len(repo.deleted) != 1 || repo.deleted[0] != dir {
-		t.Fatalf("expected fresh pending intent to be compensated/deleted, deleted=%v", repo.deleted)
-	}
-	if _, exists := repo.accounts[dir]; exists {
-		t.Fatal("pending intent remained after fresh register failure compensation")
+		t.Fatalf("permanent refusal must delete pending intent, deleted=%v", repo.deleted)
 	}
 }

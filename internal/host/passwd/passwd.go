@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -294,4 +295,33 @@ func (s *System) RemoveSudoers(name string) error {
 		return nil
 	}
 	return err
+}
+
+// ListJITSudoers lists airctl-managed JIT drop-in names ("jit-<user>").
+func (s *System) ListJITSudoers() ([]string, error) {
+	dir := path.Join(s.etc(), "sudoers.d")
+	ents, err := os.ReadDir(dir)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	prefix := SudoersPrefix + "jit-"
+	var out []string
+	for _, e := range ents {
+		if e.IsDir() {
+			continue
+		}
+		name := e.Name()
+		if strings.HasPrefix(name, prefix) {
+			out = append(out, strings.TrimPrefix(name, SudoersPrefix))
+		}
+	}
+	return out, nil
+}
+
+// ReadSudoers reads a managed drop-in's contents (missing → os.ErrNotExist).
+func (s *System) ReadSudoers(name string) ([]byte, error) {
+	return os.ReadFile(s.sudoersPath(name))
 }

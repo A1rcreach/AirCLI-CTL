@@ -49,6 +49,7 @@ import (
 	dpol "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/policy"
 	ds "github.com/A1rcreach/AirCLI-CTL/internal/control/domain/setting"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
+	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 )
@@ -770,13 +771,35 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 			},
 			build: func(r *registry) any {
 				dir := need[nodeDirReader](r, "node.directory.read")
+				st := need[port.Store](r, "control.store")
+				live := &jit.LiveSessions{}
+				clk := need[clock.Clock](r, "clock")
 				return &jit.Module{
 					Env:         env,
-					Store:       View(need[port.Store](r, "control.store"), func(tx port.Tx) jit.Repo { return tx }),
+					Store:       View(st, func(tx port.Tx) jit.Repo { return tx }),
 					RequireNode: need[*node.Module](r, "node.directory.read").RequireKnownNode,
+					Live:        live,
+					SessionAlive: func(ctx context.Context, sessionID string) (bool, error) {
+						if live.Has(sessionID) {
+							return true, nil
+						}
+						var sess port.Session
+						err := st.Read(ctx, func(tx port.Tx) error {
+							var e error
+							sess, e = tx.SessionByID(sessionID)
+							return e
+						})
+						if err != nil {
+							if fault.KindOf(err) == fault.NotFound {
+								return false, nil
+							}
+							return false, err
+						}
+						return sess.ExpiresAt > clk.Now().Unix(), nil
+					},
 					Escalator: &jit.PlanEscalator{
 						Link:  need[machine.Link](r, "machine.link"),
-						Clock: need[clock.Clock](r, "clock"),
+						Clock: clk,
 						IDs:   need[ids.IDs](r, "ids"),
 						IsLocal: func(nodeID string) bool {
 							if nodeID == "" || nodeID == dn.LocalNodeID {
@@ -1076,6 +1099,17 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 	handlers := feed.Handlers(note, rec, mon)
 	if err := feed.ValidateHandlers(handlers, feed.ConsumedEvents(rec.Kinds())); err != nil {
 		return nil, err
+	}
+	if id != nil && jitMod != nil {
+		id.OnSessionsEnded = func(ctx context.Context, sessionIDs []string) error {
+			var errs []error
+			for _, sid := range sessionIDs {
+				if err := jitMod.RevokeBySession(ctx, sid); err != nil {
+					errs = append(errs, err)
+				}
+			}
+			return errors.Join(errs...)
+		}
 	}
 	return &App{
 		Dispatcher: disp, Identity: id, Policy: pol, Notify: note, Feed: rd,

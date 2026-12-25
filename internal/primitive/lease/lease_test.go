@@ -109,9 +109,6 @@ func TestLeaseReconcileHelpers(t *testing.T) {
 	if p := st.PendingRevokes(); len(p) != 1 || p[0].LeaseID != "l1" {
 		t.Fatalf("PendingRevokes=%+v, want [l1]", p)
 	}
-	if owned := st.ByOwner("alice", now); len(owned) != 1 || owned[0].LeaseID != "l1" {
-		t.Fatalf("ByOwner=%+v, want [l1]", owned)
-	}
 	if _, err := st.ForceTransition("l1", StateExpired); err != nil {
 		t.Fatalf("ForceTransition to expired: %v", err)
 	}

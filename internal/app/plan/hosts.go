@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 
@@ -304,11 +305,12 @@ func sudoersDropIn(user, slot string) (string, error) {
 }
 
 // JITSudoersExpiryPrefix is the metadata comment header written into temporary
-// JIT sudoers drop-ins so expiry is self-describing and verifiable on the host.
+// JIT sudoers drop-ins. The host-agent SweepExpiredJIT reads it to reclaim
+// drop-ins after their deadline even when the control plane is down.
 const JITSudoersExpiryPrefix = "# airctl-jit-expires-at: "
 
 // ParseJITSudoersExpiry extracts the unix expiry timestamp from a JIT sudoers
-// drop-in's metadata header.
+// drop-in's metadata header. Used by SweepExpiredJIT on the host agent.
 func ParseJITSudoersExpiry(content []byte) (int64, bool) {
 	for line := range strings.SplitSeq(string(content), "\n") {
 		if rest, ok := strings.CutPrefix(strings.TrimSpace(line), JITSudoersExpiryPrefix); ok {
@@ -319,6 +321,79 @@ func ParseJITSudoersExpiry(content []byte) (int64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// jitSudoersReader is the optional read side of Sudoers used by SweepExpiredJIT.
+// hostfake returns ([]byte, bool, error); passwd returns ([]byte, error).
+type jitSudoersReader interface {
+	ListJITSudoers() ([]string, error)
+	ReadSudoers(name string) ([]byte, error)
+}
+
+type jitSudoersReaderOK interface {
+	ListJITSudoers() ([]string, error)
+	ReadSudoers(name string) ([]byte, bool, error)
+}
+
+// SweepExpiredJIT removes JIT sudoers drop-ins whose embedded expiry has
+// passed. It is the host-side counterpart of control-plane SweepExpired:
+// control-plane downtime must not leave host privileges past TTL.
+func (h *Hosts) SweepExpiredJIT(ctx context.Context, now int64) (int, error) {
+	if h == nil || h.Sudoers == nil {
+		return 0, nil
+	}
+	read := func(name string) ([]byte, error) {
+		if r, ok := h.Sudoers.(jitSudoersReader); ok {
+			return r.ReadSudoers(name)
+		}
+		if r, ok := h.Sudoers.(jitSudoersReaderOK); ok {
+			b, present, err := r.ReadSudoers(name)
+			if err != nil {
+				return nil, err
+			}
+			if !present {
+				return nil, os.ErrNotExist
+			}
+			return b, nil
+		}
+		return nil, fmt.Errorf("sudoers reader unavailable")
+	}
+	lister, ok := h.Sudoers.(interface{ ListJITSudoers() ([]string, error) })
+	if !ok {
+		return 0, nil
+	}
+	names, err := lister.ListJITSudoers()
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	var errs []error
+	for _, name := range names {
+		if ctx.Err() != nil {
+			return removed, ctx.Err()
+		}
+		content, err := read(name)
+		if err != nil {
+			if errors.Is(err, os.ErrNotExist) {
+				continue
+			}
+			errs = append(errs, fmt.Errorf("read %s: %w", name, err))
+			continue
+		}
+		exp, ok := ParseJITSudoersExpiry(content)
+		if !ok {
+			continue
+		}
+		if now < exp {
+			continue
+		}
+		if err := h.Sudoers.RemoveSudoers(name); err != nil {
+			errs = append(errs, fmt.Errorf("remove %s: %w", name, err))
+			continue
+		}
+		removed++
+	}
+	return removed, errors.Join(errs...)
 }
 
 func (h *Hosts) sudoers(ctx context.Context, op *journal.Op, name, slot string, present bool, expiresAt int64) error {

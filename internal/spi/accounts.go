@@ -61,6 +61,9 @@ type Sudoers interface {
 	SudoersPath(name string) string
 	WriteSudoers(ctx context.Context, name string, content []byte) error
 	RemoveSudoers(name string) error
+	// ListJITSudoers returns drop-in names of the form "jit-<user>" (the
+	// argument to SudoersPath / RemoveSudoers).
+	ListJITSudoers() ([]string, error)
 }
 
 // Accounts is everything the host account adapter implements; only the

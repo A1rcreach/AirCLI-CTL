@@ -11,6 +11,7 @@
   "err.detail.access.grant_exists": "Grant {grant} exists",
   "err.detail.access.is_a_built_in_role": "{name} is a built-in role",
   "err.detail.access.jit_grant_not_found": "Jit grant {grant} not found",
+  "err.detail.access.jit_session_required": "A JIT grant requires a binding session",
   "err.detail.access.jit_ttl_between_seconds": "Jit ttl must be between {between} and {value} seconds",
   "err.detail.access.managed_template_already": "The managed template {template} is already {already} (by {value})",
   "err.detail.access.not_after_must_be_after_not": "Not_after must be after not_before",

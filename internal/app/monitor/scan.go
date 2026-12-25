@@ -212,6 +212,10 @@ func (m *Module) Scan(ctx context.Context, scope discovery.Scope) (api.MonitorSc
 			}
 			m.log().Warn("monitor: walk", "item", it.Path, "err", err)
 			it.Truncated = true
+			info.Complete = false
+			if info.Error == "" {
+				info.Error = err.Error()
+			}
 			continue
 		}
 		// one deep tree truncates its item only; a walk that spent the

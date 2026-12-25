@@ -30,7 +30,12 @@ type Remote struct {
 	Bearer    Bearer
 	Dispatch  Dispatch
 	NewID     func() string
-	Log       *slog.Logger
+	// Sessions binds each connection to a transport session for JIT.
+	// Login-bound grants (Bearer → Caller.Session) are revoked only via
+	// identity OnSessionsEnded for that login sessionID; transport End
+	// does not touch them.
+	Sessions SessionLifecycle
+	Log      *slog.Logger
 }
 
 // RemoteAdmission admits a remote CLI connection and returns the
@@ -139,6 +144,24 @@ func (s *Remote) conn(ctx context.Context, raw net.Conn) {
 		return
 	}
 	defer c.Close()
+
+	sessionID := ""
+	if s.NewID != nil {
+		sessionID = s.NewID()
+	}
+	if sessionID != "" && s.Sessions != nil {
+		leave := s.Sessions.Enter(sessionID)
+		defer leave()
+		defer func() {
+			endCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+			defer cancel()
+			if err := s.Sessions.End(endCtx, sessionID); err != nil {
+				s.Log.Error("remote session end revoke failed", "session_id", sessionID, "err", err)
+			}
+		}()
+		ctx = module.WithTransportSession(ctx, sessionID)
+	}
+
 	for {
 		frame, err := api.ReadFrame(c)
 		if err != nil {

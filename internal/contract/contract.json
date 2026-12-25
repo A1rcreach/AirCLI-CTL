@@ -15766,6 +15766,13 @@
      "kind": "integer"
     },
     "optional": true
+   },
+   {
+    "name": "session_id",
+    "type": {
+     "kind": "string"
+    },
+    "optional": true
    }
   ],
   "JITGrantListParams": [
@@ -27913,6 +27920,14 @@
    "text": {
     "en": "Jit grant {grant} not found",
     "zh-CN": "找不到即时授权 {grant}"
+   }
+  },
+  {
+   "key": "err.detail.access.jit_session_required",
+   "params": [],
+   "text": {
+    "en": "A JIT grant requires a binding session",
+    "zh-CN": "即时授权需要绑定会话"
    }
   },
   {

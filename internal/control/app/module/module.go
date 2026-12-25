@@ -186,6 +186,22 @@ func NodeOf(ctx context.Context) string {
 	return id
 }
 
+type transportSessionKey struct{}
+
+// WithTransportSession binds ctx to a connection-scoped session id (CLI
+// local/remote sockets, and any other long-lived transport). JIT grants
+// issued on that connection record this id and are revoked when it ends.
+func WithTransportSession(ctx context.Context, sessionID string) context.Context {
+	return context.WithValue(ctx, transportSessionKey{}, sessionID)
+}
+
+// TransportSessionOf is the connection session WithTransportSession gave
+// ctx, or "".
+func TransportSessionOf(ctx context.Context) string {
+	id, _ := ctx.Value(transportSessionKey{}).(string)
+	return id
+}
+
 // HubDecision is Hub's precomputed follow-up authorization carried on
 // Grant into both local execution and Spoke Execute. Handlers consume it;
 // they do not ask the PDP again.

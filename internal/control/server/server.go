@@ -73,9 +73,11 @@ type Server struct {
 	Challenge func(token string) (string, bool)
 	// Site is the web console's files (webui.Site); nil serves none.
 	Site fs.FS
-	// OnSessionDisconnect is invoked when a web session channel closes so
-	// session-scoped JIT privilege grants are symmetrically revoked.
-	OnSessionDisconnect func(ctx context.Context, nodeID, account, sessionID string) error
+	// Sessions binds each web session channel to a transport session for JIT
+	// (same SessionLifecycle remote CLI uses). Login-session revoke is
+	// handled separately via identity OnSessionsEnded. Local CLI does not
+	// use transport End — see cli-op sticky binding.
+	Sessions SessionLifecycle
 	// Log records server lifecycle errors (such as failed disconnect revokes).
 	Log *slog.Logger
 }

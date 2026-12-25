@@ -16,12 +16,12 @@ func TestJITGrantPersistenceAndExpiryQuery(t *testing.T) {
 	g1 := jit.Grant{
 		ID: "jit-1", NodeID: "node-a", Account: "alice", HostUser: "ops",
 		Reason: "incident", State: jit.StateActive, TTLSeconds: 300,
-		GrantedAt: 1000, ExpiresAt: 1300,
+		GrantedAt: 1000, ExpiresAt: 1300, SessionID: "sess-a",
 	}
 	g2 := jit.Grant{
 		ID: "jit-2", NodeID: "node-b", Account: "bob", HostUser: "ops",
 		Reason: "deploy", State: jit.StateActive, TTLSeconds: 600,
-		GrantedAt: 1100, ExpiresAt: 1700,
+		GrantedAt: 1100, ExpiresAt: 1700, SessionID: "sess-b",
 	}
 	if err := s.Write(ctx, func(tx port.Tx) error {
 		if err := tx.JITGrantPut(g1); err != nil {
@@ -34,7 +34,7 @@ func TestJITGrantPersistenceAndExpiryQuery(t *testing.T) {
 
 	var got jit.Grant
 	var ok bool
-	var listA, expired []jit.Grant
+	var listA, needs []jit.Grant
 	if err := s.Read(ctx, func(tx port.Tx) error {
 		var err error
 		got, ok, err = tx.JITGrantGet("jit-1")
@@ -45,16 +45,16 @@ func TestJITGrantPersistenceAndExpiryQuery(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		expired, err = tx.JITGrantExpired(1400)
+		needs, err = tx.JITGrantNeedsReconcile(1400)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !ok || got.Account != "alice" || len(listA) != 1 || listA[0].ID != "jit-1" {
+	if !ok || got.Account != "alice" || got.SessionID != "sess-a" || len(listA) != 1 || listA[0].ID != "jit-1" {
 		t.Fatalf("get/list mismatch: ok=%v got=%+v listA=%+v", ok, got, listA)
 	}
-	if len(expired) != 1 || expired[0].ID != "jit-1" {
-		t.Fatalf("expired at 1400: %+v", expired)
+	if len(needs) != 1 || needs[0].ID != "jit-1" {
+		t.Fatalf("needs reconcile at 1400: %+v", needs)
 	}
 
 	g1.State = jit.StateRevoked
@@ -64,13 +64,13 @@ func TestJITGrantPersistenceAndExpiryQuery(t *testing.T) {
 	}
 	if err := s.Read(ctx, func(tx port.Tx) error {
 		var err error
-		expired, err = tx.JITGrantExpired(1400)
+		needs, err = tx.JITGrantNeedsReconcile(1400)
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if len(expired) != 0 {
-		t.Fatalf("revoked grant still returned as active expired: %+v", expired)
+	if len(needs) != 0 {
+		t.Fatalf("revoked grant still returned as needing reconcile: %+v", needs)
 	}
 }
 

@@ -17,6 +17,7 @@ import (
 
 	ctlsqlite "github.com/A1rcreach/AirCLI-CTL/internal/control/adapter/sqlite"
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/authz"
+	jitapp "github.com/A1rcreach/AirCLI-CTL/internal/control/app/jit"
 	ctlwiring "github.com/A1rcreach/AirCLI-CTL/internal/control/app/wiring"
 	ctlserver "github.com/A1rcreach/AirCLI-CTL/internal/control/server"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
@@ -112,7 +113,9 @@ func startLocalSocket(ctx context.Context, cfg ctlserver.Config, ctl *ctlwiring.
 	if err != nil {
 		return err
 	}
-	local := &ctlserver.Local{Resolve: ctl.Identity, Dispatch: ctl.Dispatcher.Dispatch, NewID: ids.Random{Clock: clock.System{}}.New}
+	// Local CLI grants bind to sticky cli-op:<user>; connection close does
+	// not revoke (TTL / explicit revoke / restart reconcile).
+	local := &ctlserver.Local{Resolve: ctl.Identity, Dispatch: ctl.Dispatcher.Dispatch, NewID: ids.Random{Clock: clock.System{}}.New, Log: log}
 	go func() { <-ctx.Done(); _ = ll.Close() }()
 	spawn(func() {
 		if err := local.Serve(ctx, ll); err != nil {
@@ -315,12 +318,12 @@ func runFullServer(ctx context.Context, stop context.CancelFunc, cmd *cobra.Comm
 		Site:         webui.Site(),
 		SSO:          ctl.SSO,
 		Log:          log,
-		OnSessionDisconnect: func(ctx context.Context, nodeID, account, sessionID string) error {
+		Sessions: func() ctlserver.SessionLifecycle {
 			if ctl.JIT == nil {
 				return nil
 			}
-			return ctl.JIT.RevokeBySession(ctx, nodeID, account, sessionID)
-		},
+			return jitapp.Bridge{Module: ctl.JIT, Live: ctl.JIT.Live}
+		}(),
 	}
 	hs := &http.Server{Handler: srv, ReadHeaderTimeout: 10 * time.Second, MaxHeaderBytes: 64 << 10}
 	bg.Add(1)

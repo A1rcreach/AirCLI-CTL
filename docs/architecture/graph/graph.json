@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 24,
-      "loc": 11458
+      "loc": 11475
     },
     {
       "level": 0,
@@ -29,7 +29,7 @@
       ],
       "z": 0,
       "packages": 26,
-      "loc": 14071
+      "loc": 14056
     },
     {
       "level": 1,
@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 29,
-      "loc": 11668
+      "loc": 11676
     },
     {
       "level": 2,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 3742
+      "loc": 3745
     },
     {
       "level": 3,
@@ -66,7 +66,7 @@
       ],
       "z": 270,
       "packages": 61,
-      "loc": 31793
+      "loc": 31843
     },
     {
       "level": 4,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 54190
+      "loc": 54623
     },
     {
       "level": 5,
@@ -106,7 +106,7 @@
       ],
       "z": 540,
       "packages": 4,
-      "loc": 9367
+      "loc": 9421
     },
     {
       "level": 7,
@@ -116,7 +116,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 3372
+      "loc": 3382
     }
   ],
   "nodes": [
@@ -128,7 +128,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 3227,
+      "loc": 3237,
       "testLoc": 2365,
       "files": [
         {
@@ -149,7 +149,7 @@
         },
         {
           "name": "control.go",
-          "loc": 174
+          "loc": 179
         },
         {
           "name": "credexec.go",
@@ -157,7 +157,7 @@
         },
         {
           "name": "ctlservice.go",
-          "loc": 353
+          "loc": 358
         },
         {
           "name": "daemon.go",
@@ -195,7 +195,7 @@
       "external": [
         "github.com/spf13/cobra"
       ],
-      "imports": 76,
+      "imports": 77,
       "importedBy": 0,
       "x": 18,
       "y": 0,
@@ -287,7 +287,7 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 8888,
+      "loc": 8889,
       "testLoc": 428,
       "files": [
         {
@@ -356,7 +356,7 @@
         },
         {
           "name": "jit.go",
-          "loc": 36
+          "loc": 37
         },
         {
           "name": "link.go",
@@ -746,7 +746,7 @@
       "group": "app",
       "module": "app/monitor",
       "doc": "Package monitor is the read-only watch over the service roots: it lists what lives in them and attributes every entry and every runtime object (domain/discovery: registered, covered, explained by a pending object, unregistered), discovers external path dependencies, reports each scan's findings to the control plane (event monitor.scanned; control/app/monitor keeps them) and runs post-deploy health checks.",
-      "loc": 1053,
+      "loc": 1057,
       "testLoc": 151,
       "files": [
         {
@@ -767,7 +767,7 @@
         },
         {
           "name": "scan.go",
-          "loc": 521
+          "loc": 525
         }
       ],
       "imports": 12,
@@ -900,8 +900,8 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the control service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3244,
-      "testLoc": 195,
+      "loc": 3319,
+      "testLoc": 245,
       "files": [
         {
           "name": "creds.go",
@@ -917,7 +917,7 @@
         },
         {
           "name": "hosts.go",
-          "loc": 393
+          "loc": 468
         },
         {
           "name": "keys.go",
@@ -1066,7 +1066,7 @@
       "group": "app",
       "module": "app/wiring",
       "doc": "Package wiring is the composition root (L4.3).",
-      "loc": 679,
+      "loc": 724,
       "testLoc": 316,
       "files": [
         {
@@ -1075,11 +1075,11 @@
         },
         {
           "name": "scheduler.go",
-          "loc": 100
+          "loc": 143
         },
         {
           "name": "wiring.go",
-          "loc": 453
+          "loc": 455
         }
       ],
       "imports": 24,
@@ -1604,8 +1604,8 @@
       "group": "control",
       "module": "control/adapter",
       "doc": "Package sqlite is the control service's own database (modernc.org/sqlite, pure Go): every business table — accounts, sessions, roles and their versions, OIDC, audit, full service specs, grants, credential and SSH key metadata, gateway sites, monitor findings, notifications, settings and the event cursor.",
-      "loc": 6422,
-      "testLoc": 2522,
+      "loc": 6424,
+      "testLoc": 2545,
       "files": [
         {
           "name": "account.go",
@@ -1625,7 +1625,7 @@
         },
         {
           "name": "codec.go",
-          "loc": 174
+          "loc": 182
         },
         {
           "name": "configver.go",
@@ -1645,11 +1645,11 @@
         },
         {
           "name": "jit.go",
-          "loc": 55
+          "loc": 44
         },
         {
           "name": "monitor.go",
-          "loc": 231
+          "loc": 234
         },
         {
           "name": "node.go",
@@ -1693,7 +1693,7 @@
         },
         {
           "name": "sqlite.go",
-          "loc": 891
+          "loc": 893
         },
         {
           "name": "sshkey.go",
@@ -1990,12 +1990,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package cert is the control service's certificate module.",
-      "loc": 1167,
-      "testLoc": 232,
+      "loc": 1204,
+      "testLoc": 255,
       "files": [
         {
           "name": "acme.go",
-          "loc": 279
+          "loc": 316
         },
         {
           "name": "cert.go",
@@ -2194,12 +2194,12 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package identity answers \"who is asking\".",
-      "loc": 1268,
+      "loc": 1331,
       "testLoc": 690,
       "files": [
         {
           "name": "accounts.go",
-          "loc": 188
+          "loc": 197
         },
         {
           "name": "groups.go",
@@ -2207,7 +2207,7 @@
         },
         {
           "name": "identity.go",
-          "loc": 524
+          "loc": 569
         },
         {
           "name": "rekey.go",
@@ -2215,7 +2215,7 @@
         },
         {
           "name": "session.go",
-          "loc": 103
+          "loc": 112
         },
         {
           "name": "settings.go",
@@ -2239,21 +2239,29 @@
       "sub": 1,
       "group": "control",
       "module": "control/app",
-      "doc": "Package jit implements time-bounded Just-In-Time privilege escalation grants governed by the generic Lease[Scope] state machine (Pending -\u003e Active -\u003e Revoking -\u003e Revoked/Expired), with explicit compensation and background reconciliation.",
-      "loc": 513,
-      "testLoc": 405,
+      "doc": "Package jit implements time-bounded Just-In-Time privilege escalation grants governed by the generic Lease[Scope] state machine (Pending -\u003e Active -\u003e Revoking -\u003e Revoked/Expired), with explicit compensation, session binding, and background reconciliation.",
+      "loc": 672,
+      "testLoc": 521,
       "files": [
+        {
+          "name": "bridge.go",
+          "loc": 26
+        },
         {
           "name": "escalator.go",
           "loc": 88
         },
         {
+          "name": "live.go",
+          "loc": 44
+        },
+        {
           "name": "module.go",
-          "loc": 425
+          "loc": 514
         }
       ],
       "imports": 8,
-      "importedBy": 1,
+      "importedBy": 2,
       "x": 100.6,
       "y": 66.4,
       "z": 372
@@ -2288,7 +2296,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package module is the base of the control plane's use-case modules (L4.0): the operation table entry (OpDef: authorization mode, effect, confirmation tier, resource loader, handler), one authorized invocation (Call) and the environment every module gets (Env).",
-      "loc": 1160,
+      "loc": 1176,
       "testLoc": 177,
       "files": [
         {
@@ -2317,7 +2325,7 @@
         },
         {
           "name": "module.go",
-          "loc": 501
+          "loc": 517
         },
         {
           "name": "resource.go",
@@ -2920,7 +2928,7 @@
       "module": "control/app",
       "doc": "Package telemetry implements the Sentinel real-time host telemetry hub: unified envelope ingestion, in-memory live state and ring buffer (store.go), streaming 1m/10m rollups and traffic accounting (accumulator.go, runner.go), offline/threshold alerting (alert.go), and authorized RPC/SSE queries.",
       "loc": 1819,
-      "testLoc": 1193,
+      "testLoc": 1207,
       "files": [
         {
           "name": "accumulator.go",
@@ -2965,7 +2973,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 1496,
+      "loc": 1530,
       "testLoc": 580,
       "files": [
         {
@@ -2974,7 +2982,7 @@
         },
         {
           "name": "build.go",
-          "loc": 1150
+          "loc": 1184
         },
         {
           "name": "opmeta.go",
@@ -2989,7 +2997,7 @@
           "loc": 67
         }
       ],
-      "imports": 39,
+      "imports": 40,
       "importedBy": 3,
       "x": 332.9,
       "y": -37.1,
@@ -3244,13 +3252,13 @@
       "sub": 1,
       "group": "control",
       "module": "control/domain",
-      "doc": "Package jit implements time-bounded Just-In-Time privilege escalation grants for host terminal sessions, with mandatory TTL bounds and automatic revocation on expiry.",
-      "loc": 95,
+      "doc": "Package jit implements time-bounded Just-In-Time privilege escalation grants for host terminal sessions, with mandatory TTL bounds and automatic revocation on expiry or when the binding session disappears.",
+      "loc": 103,
       "testLoc": 0,
       "files": [
         {
           "name": "jit.go",
-          "loc": 95
+          "loc": 103
         }
       ],
       "imports": 2,
@@ -3466,7 +3474,7 @@
       "module": "control/domain",
       "doc": "Package service is the service contract: who a service is, as whom and how it runs, what airctl watches about it and which state it should be in.",
       "loc": 1619,
-      "testLoc": 448,
+      "testLoc": 495,
       "files": [
         {
           "name": "desired.go",
@@ -3745,12 +3753,12 @@
       "group": "control",
       "module": "control",
       "doc": "Package server is the control service (airctl ctl-service): the HTTP service the web console talks to.",
-      "loc": 3414,
-      "testLoc": 2097,
+      "loc": 3468,
+      "testLoc": 2107,
       "files": [
         {
           "name": "channel.go",
-          "loc": 232
+          "loc": 234
         },
         {
           "name": "config.go",
@@ -3770,7 +3778,7 @@
         },
         {
           "name": "local.go",
-          "loc": 114
+          "loc": 145
         },
         {
           "name": "metrics.go",
@@ -3782,11 +3790,11 @@
         },
         {
           "name": "remote.go",
-          "loc": 187
+          "loc": 207
         },
         {
           "name": "server.go",
-          "loc": 377
+          "loc": 378
         },
         {
           "name": "sse.go",
@@ -4052,7 +4060,7 @@
         }
       ],
       "imports": 0,
-      "importedBy": 82,
+      "importedBy": 83,
       "x": 38,
       "y": 0,
       "z": 0
@@ -4377,12 +4385,12 @@
       "group": "host",
       "module": "host",
       "doc": "Package passwd implements spi.Accounts over /etc/passwd, /etc/group and the shadow-utils commands (argv only, via execx).",
-      "loc": 297,
+      "loc": 328,
       "testLoc": 32,
       "files": [
         {
           "name": "passwd.go",
-          "loc": 297
+          "loc": 328
         }
       ],
       "imports": 5,
@@ -4788,12 +4796,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package dirwalk is the read-only directory primitive of the monitor: it lists and walks trees with lstat/readlink only.",
-      "loc": 226,
+      "loc": 243,
       "testLoc": 48,
       "files": [
         {
           "name": "dirwalk.go",
-          "loc": 226
+          "loc": 243
         }
       ],
       "external": [
@@ -5032,12 +5040,12 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package lease provides a generic, concurrency-safe lease state machine: Pending -\u003e Active -\u003e Revoking -\u003e Revoked | Expired.",
-      "loc": 357,
-      "testLoc": 121,
+      "loc": 341,
+      "testLoc": 118,
       "files": [
         {
           "name": "lease.go",
-          "loc": 357
+          "loc": 341
         }
       ],
       "imports": 0,
@@ -5690,12 +5698,12 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the host agent's service provider interface: the only way it touches the machine.",
-      "loc": 1485,
+      "loc": 1488,
       "testLoc": 0,
       "files": [
         {
           "name": "accounts.go",
-          "loc": 74
+          "loc": 77
         },
         {
           "name": "anchor.go",
@@ -6067,12 +6075,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 1730,
+      "loc": 1747,
       "testLoc": 77,
       "files": [
         {
           "name": "accounts.go",
-          "loc": 279
+          "loc": 296
         },
         {
           "name": "clock.go",
@@ -6573,6 +6581,10 @@
     {
       "from": "cmd/airctl",
       "to": "internal/control/app/identity"
+    },
+    {
+      "from": "cmd/airctl",
+      "to": "internal/control/app/jit"
     },
     {
       "from": "cmd/airctl",
@@ -9036,6 +9048,10 @@
     },
     {
       "from": "internal/control/app/wiring",
+      "to": "internal/fault"
+    },
+    {
+      "from": "internal/control/app/wiring",
       "to": "internal/primitive/clock"
     },
     {
@@ -10121,9 +10137,9 @@
   ],
   "stats": {
     "packages": 199,
-    "loc": 140143,
-    "testLoc": 48203,
-    "edges": 917,
+    "loc": 140703,
+    "testLoc": 48483,
+    "edges": 919,
     "violations": 0,
     "unassigned": 0
   }

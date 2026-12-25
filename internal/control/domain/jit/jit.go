@@ -1,6 +1,6 @@
 // Package jit implements time-bounded Just-In-Time privilege escalation
 // grants for host terminal sessions, with mandatory TTL bounds and automatic
-// revocation on expiry.
+// revocation on expiry or when the binding session disappears.
 package jit
 
 import (
@@ -34,9 +34,14 @@ type Scope struct {
 	Reason     string
 	TTLSeconds int
 	GrantedAt  int64
+	SessionID  string
 }
 
 // Grant represents one time-bounded temporary sudo/privilege escalation grant.
+// SessionID is the initiating session the grant is bound to: a transport
+// connection session (CLI local/remote) or a persisted login session (web).
+// When that session ends — or is gone after a process restart — the grant
+// must enter revoking and be reclaimed.
 type Grant struct {
 	ID         string `json:"id"`
 	NodeID     string `json:"node_id"`
@@ -48,6 +53,7 @@ type Grant struct {
 	GrantedAt  int64  `json:"granted_at"`
 	ExpiresAt  int64  `json:"expires_at"`
 	RevokedAt  int64  `json:"revoked_at,omitempty"`
+	SessionID  string `json:"session_id"`
 }
 
 // ToLease projects Grant into the generic Lease[Scope] state machine.
@@ -63,6 +69,7 @@ func (g Grant) ToLease() lease.Lease[Scope] {
 			Reason:     g.Reason,
 			TTLSeconds: g.TTLSeconds,
 			GrantedAt:  g.GrantedAt,
+			SessionID:  g.SessionID,
 		},
 	}
 }
@@ -90,6 +97,7 @@ func (g Grant) IsTerminal() bool {
 
 // NeedsReconcile reports whether the grant requires background reconciliation:
 // an expired active grant, a grant stuck in revoking, or an orphaned pending grant.
+// Session-orphan reclaim is decided by the module against SessionAlive.
 func (g Grant) NeedsReconcile(now int64) bool {
 	return g.State == StatePending || g.State == StateRevoking || g.IsExpired(now)
 }

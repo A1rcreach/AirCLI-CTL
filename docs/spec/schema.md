@@ -639,8 +639,10 @@ CREATE TABLE jit_grants(
   ttl_seconds INTEGER NOT NULL,
   granted_at INTEGER NOT NULL,
   expires_at INTEGER NOT NULL,
-  revoked_at INTEGER NOT NULL DEFAULT 0);
+  revoked_at INTEGER NOT NULL DEFAULT 0,
+  session_id TEXT NOT NULL DEFAULT '');
 CREATE INDEX jit_grants_exp ON jit_grants(state, expires_at);
+CREATE INDEX jit_grants_session ON jit_grants(session_id, state);
 CREATE TABLE telemetry_rollup_1m(
   node_id TEXT NOT NULL,
   bucket_ts INTEGER NOT NULL,

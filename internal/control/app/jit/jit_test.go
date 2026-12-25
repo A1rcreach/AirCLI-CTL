@@ -849,3 +849,36 @@ func TestJITNilAccountActiveFailsClosed(t *testing.T) {
 		t.Fatalf("nil AccountActive must fail closed, state=%s", got.State)
 	}
 }
+
+func TestSweepExpiredPurgesTerminalInMemoryLeases(t *testing.T) {
+	clk := hostfake.NewClock(time.Unix(1700000000, 0))
+	esc := &fakeEscalator{}
+	repo := &memJITRepo{}
+	m := &Module{
+		Env:           module.Env{Clock: clk, IDs: ids.Random{Clock: clk}},
+		Store:         repo,
+		Escalator:     esc,
+		BindingAlive:  func(context.Context, djit.Binding) (bool, error) { return true, nil },
+		RequireNode:   knownNodes,
+		AccountActive: allAccountsActive,
+	}
+	ctx := context.Background()
+	g1, err := m.RequestGrant(ctx, "n1", "alice", "ops", "task1", djit.Binding{Kind: djit.BindingLogin, ID: "s1"}, 60)
+	if err != nil {
+		t.Fatal(err)
+	}
+	g2, err := m.RequestGrant(ctx, "n1", "bob", "ops", "task2", djit.Binding{Kind: djit.BindingLogin, ID: "s2"}, 600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := m.RevokeGrant(ctx, g2.ID); err != nil {
+		t.Fatal(err)
+	}
+	clk.Advance(120 * time.Second)
+	if n, err := m.SweepExpired(ctx); err != nil || n != 1 {
+		t.Fatalf("SweepExpired = (%d, %v), want (1, nil) for %s", n, err, g1.ID)
+	}
+	if rem := m.leaseStore().List(clk.Now()); len(rem) != 0 {
+		t.Fatalf("expected all terminal/expired leases purged from memory, got %+v", rem)
+	}
+}

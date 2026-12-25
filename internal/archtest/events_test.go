@@ -163,7 +163,7 @@ func published(t *testing.T, root, dir string, consts map[string]string) (map[st
 				}
 				ast.Inspect(fn.Body, func(x ast.Node) bool {
 					if cl, ok := x.(*ast.CompositeLit); ok {
-						if id, ok := cl.Type.(*ast.Ident); ok && id.Name == "event" {
+						if id, ok := cl.Type.(*ast.Ident); ok && (id.Name == "event" || id.Name == "taskEventPayload") {
 							for _, e := range cl.Elts {
 								if kv, ok := e.(*ast.KeyValueExpr); ok {
 									e = kv.Value

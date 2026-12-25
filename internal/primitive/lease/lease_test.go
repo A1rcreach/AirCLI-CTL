@@ -116,3 +116,36 @@ func TestLeaseReconcileHelpers(t *testing.T) {
 		t.Fatalf("PendingRevokes after terminal=%+v, want empty", p)
 	}
 }
+
+func TestPurgeExpiredPreservesRevokingLeases(t *testing.T) {
+	st := NewStore[string]()
+	now := time.Unix(1700000000, 0)
+	if _, err := st.IssueActive("l-revoking", "alice", now.Add(10*time.Second), "s1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.ForceTransition("l-revoking", StateRevoking); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.IssueActive("l-done", "bob", now.Add(10*time.Second), "s2"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.Revoke("l-done", now); err != nil {
+		t.Fatal(err)
+	}
+	if n := st.PurgeExpired(now.Add(60 * time.Second)); n != 1 {
+		t.Fatalf("PurgeExpired = %d, want 1", n)
+	}
+	pending := st.PendingRevokes()
+	if len(pending) != 1 || pending[0].LeaseID != "l-revoking" {
+		t.Fatalf("PendingRevokes = %+v, want [l-revoking]", pending)
+	}
+	if _, err := st.ForceTransition("l-revoking", StateExpired); err != nil {
+		t.Fatal(err)
+	}
+	if n := st.PurgeExpired(now.Add(60 * time.Second)); n != 1 {
+		t.Fatalf("PurgeExpired after terminal = %d, want 1", n)
+	}
+	if rem := st.List(now.Add(60 * time.Second)); len(rem) != 0 {
+		t.Fatalf("expected empty store after purge, got %+v", rem)
+	}
+}

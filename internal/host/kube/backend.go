@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/url"
 	"os"
 	"slices"
@@ -35,10 +36,18 @@ type Backend struct {
 	// another machine (runtimes.kube.allow_remote).
 	AllowRemote bool
 	Clock       clock.Clock
+	Log         *slog.Logger
 
 	mu     sync.Mutex
 	key    string // the kubeconfig the client was made from: path and change time
 	client *client
+}
+
+func (b *Backend) log() *slog.Logger {
+	if b.Log != nil {
+		return b.Log
+	}
+	return slog.Default()
 }
 
 var (

@@ -80,7 +80,10 @@ func (b *Backend) Logs(ctx context.Context, r spi.Ref, q spi.LogQuery) (spi.LogC
 		}
 		params.Set("tailLines", strconv.Itoa(tail))
 	}
-	if q.MaxBytes > 0 && !hasCursor {
+	// Only forward limitBytes to the apiserver in tail mode (!hasCursor && Since<=0):
+	// forward pagination enforces MaxBytes locally so an oversized first line is not
+	// mid-line truncated before cursor advancement.
+	if q.MaxBytes > 0 && !hasCursor && q.Since <= 0 {
 		params.Set("limitBytes", strconv.Itoa(q.MaxBytes))
 	}
 	var all []logLine
@@ -134,6 +137,15 @@ func (b *Backend) Logs(ctx context.Context, r spi.Ref, q spi.LogQuery) (spi.LogC
 	var lines []logLine
 	if hasCursor {
 		lines = filterAfterCursor(all, cur)
+		if truncated && len(lines) == 0 {
+			b.log().Warn("kube pod log cursor stalled: response truncated at maxPodLog within a single sinceTime second",
+				"namespace", k.Namespace,
+				"kind", k.Kind,
+				"name", k.Name,
+				"since_time", params.Get("sinceTime"),
+				"max_pod_log_bytes", maxPodLog,
+			)
+		}
 	} else {
 		lines = all
 	}

@@ -461,3 +461,55 @@ func TestS3ListIncompleteUploadsPagination(t *testing.T) {
 		}
 	})
 }
+
+func TestS3CapabilitiesAndCreateOnlyFailClosed(t *testing.T) {
+	var hits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	baseTarget := dbackup.Target{
+		ID:                "t-cap",
+		Name:              "s3-cap",
+		Kind:              dbackup.TargetS3,
+		ConfigJSON:        fmt.Sprintf(`{"endpoint":%q,"region":"us-east-1","bucket":"b","addressing":"path"}`, srv.URL),
+		TransferMode:      dbackup.TransferHubRelay,
+		NetworkScope:      dbackup.NetworkPublic,
+		RetentionLockJSON: `{"mode":"none"}`,
+	}
+	sec := []byte(`{"access_key_id":"ak","secret_access_key":"sk"}`)
+
+	reqTarget := baseTarget
+	reqTarget.ConditionalCreate = dbackup.ConditionalRequired
+	reqStore, err := Open(reqTarget, sec, clock.System{}, ids.Random{}, Options{AllowLoopback: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !reqStore.Capabilities().AtomicCreateOnly {
+		t.Fatal("ConditionalRequired S3 target must report AtomicCreateOnly=true")
+	}
+
+	unsupTarget := baseTarget
+	unsupTarget.ConditionalCreate = dbackup.ConditionalUnsupported
+	unsupStore, err := Open(unsupTarget, sec, clock.System{}, ids.Random{}, Options{AllowLoopback: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unsupStore.Capabilities().AtomicCreateOnly {
+		t.Fatal("ConditionalUnsupported S3 target must report AtomicCreateOnly=false")
+	}
+	if _, err := unsupStore.PutStream(context.Background(), "k1", bytes.NewReader([]byte("data")), port.PutOptions{CreateOnly: true}); !errors.Is(err, port.ErrBlobPermanent) {
+		t.Fatalf("PutStream(CreateOnly=true) on ConditionalUnsupported = %v, want ErrBlobPermanent", err)
+	}
+	if hits != 0 {
+		t.Fatalf("rejected CreateOnly must fail closed before any HTTP request, got %d requests", hits)
+	}
+	if _, err := unsupStore.PutStream(context.Background(), "k1", bytes.NewReader([]byte("data")), port.PutOptions{CreateOnly: false}); err != nil {
+		t.Fatalf("PutStream(CreateOnly=false) on ConditionalUnsupported failed: %v", err)
+	}
+	if hits != 1 {
+		t.Fatalf("expected 1 HTTP PUT for CreateOnly=false, got %d", hits)
+	}
+}

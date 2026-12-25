@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"path"
 	"path/filepath"
 	"testing"
 
@@ -152,12 +153,11 @@ func TestTaskOutboxAtomicPersistenceAndRecovery(t *testing.T) {
 		t.Fatalf("expected TaskDone, got %+v", res)
 	}
 
-	// 2. End-file write failure AFTER SQLite commit must NOT roll back truth:
-	// state.ext.task still reads TaskDone from task_outcomes and outbox delivers normally.
+	// 2. finish writes exclusively to SQLite (never writes a disk end file).
 	if err := fs.EnsureDir("/srv/airctl/.airctl/data/host/tasks/t2", 0o700, 0, 0); err != nil {
 		t.Fatal(err)
 	}
-	writeBoom := errors.New("enospc writing end file")
+	writeBoom := errors.New("unexpected disk write in finish")
 	mWriteFail := &Module{
 		Env:    m.Env,
 		Store:  m.Store,
@@ -165,20 +165,23 @@ func TestTaskOutboxAtomicPersistenceAndRecovery(t *testing.T) {
 		Files:  &failFiles{Files: fs, writeErr: writeBoom},
 	}
 	if err := mWriteFail.finish(ctx, "t2", "docker pull", nil); err != nil {
-		t.Fatalf("finish after DB commit should succeed even when end-file sync fails, got %v", err)
+		t.Fatalf("finish must not touch disk files: %v", err)
+	}
+	if exists, err := fs.Exists(path.Join(m.taskDir("t2"), "end")); err != nil || exists {
+		t.Fatalf("legacy end file must not be created: exists=%v err=%v", exists, err)
 	}
 	if _, err := relay.ProcessOnce(ctx); err != nil {
 		t.Fatal(err)
 	}
 	if len(pub.events) != 2 || pub.events[1].Kind != api.EventServiceExtDone || pub.events[1].Data != "t2" {
-		t.Fatalf("expected outbox to deliver t2 done event despite end-file write failure, got %+v", pub.events)
+		t.Fatalf("expected outbox to deliver t2 done event, got %+v", pub.events)
 	}
 	resT2Any, err := mWriteFail.read(&module.Call{Ctx: ctx, Params: &api.ExtTaskParams{OpID: "t2"}})
 	if err != nil {
 		t.Fatalf("read t2: %v", err)
 	}
 	if resT2 := resT2Any.(api.ExtTaskResult); resT2.State != api.TaskDone || resT2.Error != "" {
-		t.Fatalf("expected TaskDone from task_outcomes when end file failed to write, got %+v", resT2)
+		t.Fatalf("expected TaskDone from task_outcomes, got %+v", resT2)
 	}
 
 	// 3. SQLite tx failure must NOT publish event.
@@ -284,7 +287,7 @@ func TestTaskCrashRecoveryAfterCommitBeforeOutboxDeliveryNoSplitBrain(t *testing
 		t.Fatalf("ProcessOnce: %v", err)
 	}
 
-	// Assert zero split-brain across task_outcomes, end file, state.ext.task, and published events.
+	// Assert zero split-brain across task_outcomes, state.ext.task, and published events.
 	var outcome port.TaskOutcome
 	var found bool
 	if err := st.Read(ctx, func(tx port.Tx) error {
@@ -297,13 +300,8 @@ func TestTaskCrashRecoveryAfterCommitBeforeOutboxDeliveryNoSplitBrain(t *testing
 	if !found || outcome.State != api.TaskDone || outcome.Error != "" {
 		t.Fatalf("task_outcomes corrupted by recovery: found=%v outcome=%+v", found, outcome)
 	}
-
-	endBytes, _, err := fs.ReadFile(m.endPath(receiptID), 64<<10)
-	if err != nil {
-		t.Fatalf("read end file: %v", err)
-	}
-	if string(endBytes) != "done" {
-		t.Fatalf("end file corrupted by recovery: got %q, want %q", string(endBytes), "done")
+	if exists, err := fs.Exists(path.Join(m.taskDir(receiptID), "end")); err != nil || exists {
+		t.Fatalf("recovery must not create legacy end file: exists=%v err=%v", exists, err)
 	}
 
 	resAny, err := m.read(&module.Call{Ctx: ctx, Params: &api.ExtTaskParams{OpID: receiptID}})
@@ -416,8 +414,10 @@ func TestTaskExistsIOErrorNotFoldedToNotFound(t *testing.T) {
 	ctx := context.Background()
 	fs := hostfake.NewFiles("/srv/airctl")
 	permErr := &os.PathError{Op: "stat", Path: "/srv/airctl/.airctl/data/host/tasks/t1", Err: os.ErrPermission}
+	db := teststore.Open(t, filepath.Join(t.TempDir(), "host.db"))
 	m := &Module{
 		Env:      module.Env{Layout: layout.Layout{Root: "/srv/airctl"}},
+		Store:    taskUOW{store: db},
 		Files:    &failFiles{Files: fs, existsErr: permErr},
 		Backends: staticBackends{b: readyExtBackend{}},
 	}
@@ -469,11 +469,14 @@ func TestInterruptedPropagatesOutcomeReadError(t *testing.T) {
 	}
 }
 
-func TestFinishSyncsEndFileWithCommittedDBOutcome(t *testing.T) {
+func TestFinishPreservesFirstCommittedDBOutcome(t *testing.T) {
 	ctx := context.Background()
 	db := teststore.Open(t, filepath.Join(t.TempDir(), "host.db"))
 
 	fs := hostfake.NewFiles("/srv/airctl/.airctl/data/host/tasks")
+	if err := fs.EnsureDir("/srv/airctl/.airctl/data/host/tasks/t-race", 0o700, 0, 0); err != nil {
+		t.Fatal(err)
+	}
 	m := &Module{
 		Env: module.Env{
 			Layout: layout.Layout{Root: "/srv/airctl"},
@@ -487,17 +490,87 @@ func TestFinishSyncsEndFileWithCommittedDBOutcome(t *testing.T) {
 	if err := m.finish(ctx, "t-race", "docker pull", nil); err != nil {
 		t.Fatalf("first finish: %v", err)
 	}
-	// Second competing call attempts to finish as TaskFailed; DB keeps TaskDone,
-	// so the synced end file MUST also reflect TaskDone (not "failed: ...").
+	// Second competing call attempts to finish as TaskFailed; DB keeps TaskDone.
 	if err := m.finish(ctx, "t-race", "docker pull", errors.New("late failure")); err != nil {
 		t.Fatalf("second finish: %v", err)
 	}
-	endBytes, _, err := fs.ReadFile(m.endPath("t-race"), 1024)
+	resAny, err := m.read(&module.Call{Ctx: ctx, Params: &api.ExtTaskParams{OpID: "t-race"}})
 	if err != nil {
-		t.Fatalf("read end file: %v", err)
+		t.Fatalf("read: %v", err)
 	}
-	if string(endBytes) != "done" {
-		t.Fatalf("end file = %q, want %q (committed DB outcome)", string(endBytes), "done")
+	if res := resAny.(api.ExtTaskResult); res.State != api.TaskDone || res.Error != "" {
+		t.Fatalf("read = %+v, want TaskDone (first committed DB outcome)", res)
+	}
+}
+
+func TestTaskReadIgnoresLegacyEndFileOnDisk(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	db := teststore.Open(t, filepath.Join(t.TempDir(), "host.db"))
+	fs := hostfake.NewFiles("/srv/airctl/.airctl/data/host/tasks")
+	m := &Module{
+		Env: module.Env{
+			Layout: layout.Layout{Root: "/srv/airctl"},
+			Clock:  clock.System{},
+			IDs:    ids.Random{Clock: clock.System{}},
+		},
+		Files: fs,
+		Store: taskUOW{store: db},
+	}
+	if err := fs.EnsureDir(m.taskDir("t-legacy"), 0o700, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	// Plant a stray legacy end file on disk while SQLite has no row.
+	if err := fs.WriteFile(path.Join(m.taskDir("t-legacy"), "end"), []byte("done"), 0o600, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	resAny, err := m.read(&module.Call{Ctx: ctx, Params: &api.ExtTaskParams{OpID: "t-legacy"}})
+	if err != nil {
+		t.Fatalf("read: %v", err)
+	}
+	if res := resAny.(api.ExtTaskResult); res.State != api.TaskRunning {
+		t.Fatalf("read must ignore legacy disk end file and return TaskRunning, got %+v", res)
+	}
+	// Once SQLite records TaskFailed, read must return TaskFailed despite disk end="done".
+	if err := m.finish(ctx, "t-legacy", "docker pull", errors.New("pull boom")); err != nil {
+		t.Fatalf("finish: %v", err)
+	}
+	resAny, err = m.read(&module.Call{Ctx: ctx, Params: &api.ExtTaskParams{OpID: "t-legacy"}})
+	if err != nil {
+		t.Fatalf("read after finish: %v", err)
+	}
+	if res := resAny.(api.ExtTaskResult); res.State != api.TaskFailed || res.Error != "pull boom" {
+		t.Fatalf("read = %+v, want TaskFailed/pull boom from SQLite", res)
+	}
+}
+
+func TestTaskStoreNilFailsClosed(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	fs := hostfake.NewFiles("/srv/airctl/.airctl/data/host/tasks")
+	m := &Module{
+		Env: module.Env{
+			Layout: layout.Layout{Root: "/srv/airctl"},
+			Clock:  clock.System{},
+			IDs:    ids.Random{Clock: clock.System{}},
+		},
+		Files: fs,
+		Store: nil,
+	}
+	if err := fs.EnsureDir(m.taskDir("t-nil"), 0o700, 0, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.finish(ctx, "t-nil", "docker pull", nil); err == nil {
+		t.Fatal("finish with nil Store must fail closed")
+	}
+	if exists, err := fs.Exists(path.Join(m.taskDir("t-nil"), "end")); err != nil || exists {
+		t.Fatalf("finish with nil Store must not write end file: exists=%v err=%v", exists, err)
+	}
+	if _, err := m.read(&module.Call{Ctx: ctx, Params: &api.ExtTaskParams{OpID: "t-nil"}}); err == nil {
+		t.Fatal("read with nil Store must fail closed")
+	}
+	if err := m.Promised().Interrupted(ctx, nil, "t-nil"); err == nil {
+		t.Fatal("Interrupted with nil Store must fail closed")
 	}
 }
 

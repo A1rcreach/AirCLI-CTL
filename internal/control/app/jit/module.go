@@ -492,6 +492,7 @@ func (m *Module) SweepExpired(ctx context.Context) (int, error) {
 		}
 		count++
 	}
+	m.leaseStore().PurgeExpired(time.Unix(now, 0))
 	return count, errors.Join(errs...)
 }
 

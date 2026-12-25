@@ -20,7 +20,16 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+type sftpTestHooks struct {
+	openDirStatus func(dir string) (uint32, string, bool)
+	readDirStatus func(dir string) (uint32, string, bool)
+}
+
 func startTestSFTPServer(t *testing.T, root string) (host string, portNum int, hostFP string, closeFn func()) {
+	return startTestSFTPServerWithHooks(t, root, sftpTestHooks{})
+}
+
+func startTestSFTPServerWithHooks(t *testing.T, root string, hooks sftpTestHooks) (host string, portNum int, hostFP string, closeFn func()) {
 	t.Helper()
 	seed := ids.Random{}.Secret(ed25519.SeedSize)
 	priv := ed25519.NewKeyFromSeed(seed)
@@ -51,7 +60,7 @@ func startTestSFTPServer(t *testing.T, root string) (host string, portNum int, h
 			if err != nil {
 				return
 			}
-			go serveSSHConn(conn, cfg, root)
+			go serveSSHConn(conn, cfg, root, hooks)
 		}
 	}()
 
@@ -60,7 +69,7 @@ func startTestSFTPServer(t *testing.T, root string) (host string, portNum int, h
 	return h, pn, hostFP, func() { _ = ln.Close() }
 }
 
-func serveSSHConn(conn net.Conn, cfg *ssh.ServerConfig, root string) {
+func serveSSHConn(conn net.Conn, cfg *ssh.ServerConfig, root string, hooks sftpTestHooks) {
 	defer conn.Close()
 	sc, chans, reqs, err := ssh.NewServerConn(conn, cfg)
 	if err != nil {
@@ -84,7 +93,7 @@ func serveSSHConn(conn net.Conn, cfg *ssh.ServerConfig, root string) {
 					sub, _, _ := readStr(req.Payload)
 					if sub == "sftp" {
 						_ = req.Reply(true, nil)
-						serveSFTP(ch, root)
+						serveSFTP(ch, root, hooks)
 						return
 					}
 				}
@@ -94,7 +103,7 @@ func serveSSHConn(conn net.Conn, cfg *ssh.ServerConfig, root string) {
 	}
 }
 
-func serveSFTP(rw io.ReadWriter, root string) {
+func serveSFTP(rw io.ReadWriter, root string, hooks sftpTestHooks) {
 	files := map[string]*os.File{}
 	dirs := map[string]struct {
 		path string
@@ -208,6 +217,12 @@ func serveSFTP(rw io.ReadWriter, root string) {
 			send(fxpData, out)
 		case fxpOpenDir:
 			p, _, _ := readStr(rest)
+			if hooks.openDirStatus != nil {
+				if code, msg, ok := hooks.openDirStatus(p); ok {
+					sendStatus(id, code, msg)
+					continue
+				}
+			}
 			if st, err := os.Stat(p); err != nil || !st.IsDir() {
 				sendStatus(id, fxNoSuchFile, "not a dir")
 				continue
@@ -227,6 +242,12 @@ func serveSFTP(rw io.ReadWriter, root string) {
 			if !ok || d.done {
 				sendStatus(id, fxEOF, "eof")
 				continue
+			}
+			if hooks.readDirStatus != nil {
+				if code, msg, inject := hooks.readDirStatus(d.path); inject {
+					sendStatus(id, code, msg)
+					continue
+				}
 			}
 			d.done = true
 			dirs[hk] = d
@@ -340,11 +361,14 @@ func TestSFTPHostKeyPinningAndAtomicPut(t *testing.T) {
 	if err != nil || !rep.Reachable || rep.ConditionalCreateSupported || !rep.FsyncSupported {
 		t.Fatalf("probe = (%+v, %v), want Reachable=true ConditionalCreateSupported=false FsyncSupported=true", rep, err)
 	}
-	if _, err := st.PutStream(ctx, "pol/snap1.acbk", bytes.NewReader([]byte("sftp-payload")), port.PutOptions{CreateOnly: true}); err != nil {
-		t.Fatalf("put: %v", err)
+	if _, err := st.PutStream(ctx, "pol/snap1.acbk", bytes.NewReader([]byte("sftp-payload")), port.PutOptions{CreateOnly: true}); !errors.Is(err, port.ErrBlobPermanent) {
+		t.Fatalf("CreateOnly on SFTP must fail closed with ErrBlobPermanent, got %v", err)
 	}
-	if _, err := st.PutStream(ctx, "pol/snap1.acbk", bytes.NewReader([]byte("dup")), port.PutOptions{CreateOnly: true}); !errors.Is(err, port.ErrBlobPrecondition) {
-		t.Fatalf("expected ErrBlobPrecondition, got %v", err)
+	if _, found, err := st.Head(ctx, "pol/snap1.acbk"); err != nil || found {
+		t.Fatalf("rejected CreateOnly must not create object: found=%v err=%v", found, err)
+	}
+	if _, err := st.PutStream(ctx, "pol/snap1.acbk", bytes.NewReader([]byte("sftp-payload")), port.PutOptions{CreateOnly: false}); err != nil {
+		t.Fatalf("put (CreateOnly=false): %v", err)
 	}
 	rc, _, err := st.GetStream(ctx, "pol/snap1.acbk")
 	if err != nil {
@@ -445,5 +469,80 @@ func TestListIncompleteUploadsFindsPartFiles(t *testing.T) {
 	}
 	if _, err := os.Stat(orphan); !os.IsNotExist(err) {
 		t.Fatalf("expected orphan part file deleted, stat err=%v", err)
+	}
+}
+
+func TestSFTPListAndListIncompletePropagateStatusErrors(t *testing.T) {
+	ctx := context.Background()
+	sec := []byte(`{"auth":"password","password":"secret-pw"}`)
+
+	cases := []struct {
+		name    string
+		hooks   sftpTestHooks
+		wantErr error
+	}{
+		{
+			name: "opendir permission denied",
+			hooks: sftpTestHooks{
+				openDirStatus: func(string) (uint32, string, bool) { return fxPermissionDenied, "access denied", true },
+			},
+			wantErr: port.ErrBlobPermanent,
+		},
+		{
+			name: "opendir generic failure",
+			hooks: sftpTestHooks{
+				openDirStatus: func(string) (uint32, string, bool) { return fxFailure, "i/o failure", true },
+			},
+			wantErr: port.ErrBlobTransient,
+		},
+		{
+			name: "readdir permission denied",
+			hooks: sftpTestHooks{
+				readDirStatus: func(string) (uint32, string, bool) { return fxPermissionDenied, "read denied", true },
+			},
+			wantErr: port.ErrBlobPermanent,
+		},
+		{
+			name: "readdir generic failure",
+			hooks: sftpTestHooks{
+				readDirStatus: func(string) (uint32, string, bool) { return fxFailure, "disk io error", true },
+			},
+			wantErr: port.ErrBlobTransient,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			root := t.TempDir()
+			host, portNum, hostFP, stop := startTestSFTPServerWithHooks(t, root, tc.hooks)
+			defer stop()
+
+			tg := dbackup.Target{
+				Kind:              dbackup.TargetSFTP,
+				ConfigJSON:        fmt.Sprintf(`{"host":%q,"port":%d,"username":"backup","path":%q,"prefix":"","host_key_pins":[%q],"auth":"password"}`, host, portNum, root, hostFP),
+				NetworkScope:      dbackup.NetworkPrivateAllowed,
+				ConditionalCreate: dbackup.ConditionalUnsupported,
+				RetentionLockJSON: `{"mode":"none"}`,
+			}
+			st, err := Open(tg, sec, ids.Random{}, Options{AllowLoopback: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			var listErr error
+			for _, err := range st.List(ctx, "") {
+				if err != nil {
+					listErr = err
+					break
+				}
+			}
+			if !errors.Is(listErr, tc.wantErr) {
+				t.Fatalf("List err = %v, want %v", listErr, tc.wantErr)
+			}
+
+			if _, err := st.ListIncompleteUploads(ctx, ""); !errors.Is(err, tc.wantErr) {
+				t.Fatalf("ListIncompleteUploads err = %v, want %v", err, tc.wantErr)
+			}
+		})
 	}
 }

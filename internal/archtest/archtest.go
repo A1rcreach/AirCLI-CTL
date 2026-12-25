@@ -403,16 +403,17 @@ func checkFile(rel string, fset *token.FileSet, f *ast.File) []Violation {
 		}
 	}
 	isControlApp := strings.HasPrefix(pkg, "internal/control/app/") && !isTest
+	isAppOrServer := (isControlApp || strings.HasPrefix(pkg, "internal/app/") || pkg == "internal/control/server") && !isTest
 	if gatewayNeutral(rel) {
 		checkASTForbiddenToken(f, "caddy", "no-caddy", "the host agent must stay gateway-agnostic: Caddy identifiers, imports, and strings belong to internal/control/adapter/caddy (explanatory comments are permitted)", add)
 	}
 	if isTest || strings.HasPrefix(rel, "internal/testkit/") {
 		checkASTForbiddenToken(f, legacyBrand, "no-legacy-brand", "test and testkit identifiers/strings must not reference legacy brand names", add)
 	}
-	if isControlApp && pkg != "internal/control/app/wiring" && pkg != "internal/control/app/authz" {
+	if isAppOrServer && pkg != "internal/control/app/wiring" && pkg != "internal/app/wiring" && pkg != "internal/control/app/authz" {
 		checkBoundedBgContext(fset, f, ctxAlias, add)
 	}
-	if isControlApp {
+	if isAppOrServer {
 		checkNoOSTempDir(fset, f, osAlias, add)
 	}
 	checkExecPrimitives(fset, f, add)

@@ -169,17 +169,34 @@ func RunBlobStoreContract(t *testing.T, newStore func(t *testing.T) port.BlobSto
 		key := "inst-1/pol-1/snap-1.acbk"
 		payload := []byte("hello-acbk-blob-contract")
 
-		meta, err := bs.PutStream(ctx, key, bytes.NewReader(payload), port.PutOptions{CreateOnly: true})
-		if err != nil {
-			t.Fatalf("PutStream(CreateOnly): %v", err)
-		}
-		if meta.Size != int64(len(payload)) {
-			t.Fatalf("meta.Size = %d, want %d", meta.Size, len(payload))
-		}
+		if bs.Capabilities().AtomicCreateOnly {
+			meta, err := bs.PutStream(ctx, key, bytes.NewReader(payload), port.PutOptions{CreateOnly: true})
+			if err != nil {
+				t.Fatalf("PutStream(CreateOnly): %v", err)
+			}
+			if meta.Size != int64(len(payload)) {
+				t.Fatalf("meta.Size = %d, want %d", meta.Size, len(payload))
+			}
 
-		// Duplicate CreateOnly must fail with ErrBlobPrecondition.
-		if _, err := bs.PutStream(ctx, key, bytes.NewReader(payload), port.PutOptions{CreateOnly: true}); !errors.Is(err, port.ErrBlobPrecondition) {
-			t.Fatalf("duplicate CreateOnly err = %v, want ErrBlobPrecondition", err)
+			// Duplicate CreateOnly must fail with ErrBlobPrecondition.
+			if _, err := bs.PutStream(ctx, key, bytes.NewReader(payload), port.PutOptions{CreateOnly: true}); !errors.Is(err, port.ErrBlobPrecondition) {
+				t.Fatalf("duplicate CreateOnly err = %v, want ErrBlobPrecondition", err)
+			}
+		} else {
+			// Non-atomic backends must fail closed on CreateOnly instead of falling back to non-atomic writes.
+			if _, err := bs.PutStream(ctx, key, bytes.NewReader(payload), port.PutOptions{CreateOnly: true}); !errors.Is(err, port.ErrBlobPermanent) {
+				t.Fatalf("non-atomic PutStream(CreateOnly) err = %v, want ErrBlobPermanent", err)
+			}
+			if _, found, err := bs.Head(ctx, key); err != nil || found {
+				t.Fatalf("Head after rejected CreateOnly = (found=%v, err=%v), want false", found, err)
+			}
+			meta, err := bs.PutStream(ctx, key, bytes.NewReader(payload), port.PutOptions{CreateOnly: false})
+			if err != nil {
+				t.Fatalf("PutStream(CreateOnly=false): %v", err)
+			}
+			if meta.Size != int64(len(payload)) {
+				t.Fatalf("meta.Size = %d, want %d", meta.Size, len(payload))
+			}
 		}
 
 		hm, found, err := bs.Head(ctx, key)

@@ -255,12 +255,16 @@ func (s *Store[T]) Consume(id, caller string, now time.Time) (Lease[T], error) {
 }
 
 // PurgeExpired removes leases that are expired or terminal at now and returns
-// the number of removed entries.
+// the number of removed entries. Leases in StateRevoking are preserved until
+// external cleanup transitions them to a terminal state.
 func (s *Store[T]) PurgeExpired(now time.Time) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	removed := 0
 	for id, l := range s.leases {
+		if l.State == StateRevoking {
+			continue
+		}
 		eff := l.EffectiveState(now)
 		if eff == StateExpired || eff == StateRevoked {
 			delete(s.leases, id)

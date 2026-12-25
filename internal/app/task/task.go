@@ -111,13 +111,10 @@ type work struct {
 
 func (m *Module) dir() string { return m.Env.Layout.Tasks() }
 
-// taskDir is a task's directory, made with its receipt: its log and,
-// once it ended, its end.
+// taskDir is a task's directory, made with its receipt: its log.
 func (m *Module) taskDir(op string) string { return path.Join(m.dir(), op) }
 
 func (m *Module) logPath(op string) string { return path.Join(m.taskDir(op), "log") }
-
-func (m *Module) endPath(op string) string { return path.Join(m.taskDir(op), "end") }
 
 // start checks the call (a long task of the contract, its params, a
 // ready runtime, the credential's file), opens the receipt's operation
@@ -208,27 +205,12 @@ func (m *Module) run(ctx context.Context, id string, p api.ExtCall) error {
 	return nil
 }
 
-func taskEndBody(state, errMsg string) string {
-	if state == api.TaskDone {
-		return "done"
-	}
-	return "failed: " + errMsg
-}
-
-func (m *Module) syncEndFile(id, state, errMsg string) {
-	if err := m.Files.EnsureDir(m.taskDir(id), 0o700, 0, 0); err != nil {
-		m.log().Warn("sync task end file: ensure dir failed after db commit", "task", id, "err", err)
-		return
-	}
-	if err := m.Files.WriteFile(m.endPath(id), []byte(taskEndBody(state, errMsg)), 0o600, 0, 0); err != nil {
-		m.log().Warn("sync task end file failed after db commit", "task", id, "err", err)
-	}
-}
-
 // finish atomically persists the durable task outcome + outbox event in one
-// SQLite transaction (the single source of truth), then best-effort syncs the
-// legacy end file on disk without rolling back committed truth.
+// SQLite transaction (the single source of truth).
 func (m *Module) finish(ctx context.Context, id, subject string, runErr error) error {
+	if m.Store == nil {
+		return errors.New("task store not configured")
+	}
 	state := api.TaskDone
 	errMsg := ""
 	kind := api.EventServiceExtDone
@@ -237,30 +219,16 @@ func (m *Module) finish(ctx context.Context, id, subject string, runErr error) e
 		errMsg = runErr.Error()
 		kind = api.EventServiceExtFailed
 	}
-	if m.Store == nil {
-		if err := m.Files.WriteFile(m.endPath(id), []byte(taskEndBody(state, errMsg)), 0o600, 0, 0); err != nil {
-			return fmt.Errorf("write task end file %s: %w", id, err)
-		}
-		if m.Env.Events != nil {
-			m.Env.Events.Publish(ctx, event.Kind(kind), subject, id)
-		}
-		return nil
-	}
 	payload, err := json.Marshal(taskEventPayload{Kind: string(kind), Subject: subject, Data: id})
 	if err != nil {
 		return err
 	}
 	now := m.Env.Now().Unix()
 	rec := outbox.NewRecord(m.Env.IDs.New(), TopicTaskEvent, "task:terminal:"+id, string(payload), now)
-	committed := port.TaskOutcome{TaskID: id, State: state, Error: errMsg, UpdatedAt: now}
+	outcome := port.TaskOutcome{TaskID: id, State: state, Error: errMsg, UpdatedAt: now}
 	if err := m.Store.Write(context.WithoutCancel(ctx), func(tx Repo) error {
-		if err := tx.PutTaskOutcome(committed); err != nil {
+		if err := tx.PutTaskOutcome(outcome); err != nil {
 			return err
-		}
-		if got, found, err := tx.GetTaskOutcome(id); err != nil {
-			return err
-		} else if found {
-			committed = got
 		}
 		return tx.EnqueueOutbox(rec)
 	}); err != nil {
@@ -269,7 +237,6 @@ func (m *Module) finish(ctx context.Context, id, subject string, runErr error) e
 	if m.Outbox != nil {
 		m.Outbox.Wake()
 	}
-	m.syncEndFile(id, committed.State, committed.Error)
 	return nil
 }
 
@@ -309,9 +276,12 @@ func (m *Module) perform(ctx context.Context, id string, p api.ExtCall) error {
 	return x.ExtLong(ctx, p.Name, p.Params, secret, progress)
 }
 
-// read answers a task's state and the last lines of its log: running
-// while it has no end, done or failed after.
+// read answers a task's state (from SQLite task_outcomes) and the last lines
+// of its log: running while no terminal outcome is recorded, done or failed after.
 func (m *Module) read(c *module.Call) (any, error) {
+	if m.Store == nil {
+		return nil, errors.New("task store not configured")
+	}
 	id := c.Params.(*api.ExtTaskParams).OpID
 	if err := validate.Label(id, "operation id"); err != nil {
 		return nil, err
@@ -334,30 +304,17 @@ func (m *Module) read(c *module.Call) (any, error) {
 	if len(res.Log) > MaxLogLines {
 		res.Log = res.Log[len(res.Log)-MaxLogLines:]
 	}
-	if m.Store != nil {
-		var outcome port.TaskOutcome
-		var found bool
-		if err := m.Store.Read(c.Ctx, func(tx Repo) error {
-			var err error
-			outcome, found, err = tx.GetTaskOutcome(id)
-			return err
-		}); err != nil {
-			return nil, err
-		}
-		if found {
-			res.State, res.Error = outcome.State, outcome.Error
-			return res, nil
-		}
-	}
-	end, _, err := m.Files.ReadFile(m.endPath(id), 64<<10)
-	switch {
-	case errors.Is(err, fault.NotFound) || errors.Is(err, os.ErrNotExist):
-	case err != nil:
+	var outcome port.TaskOutcome
+	var found bool
+	if err := m.Store.Read(c.Ctx, func(tx Repo) error {
+		var err error
+		outcome, found, err = tx.GetTaskOutcome(id)
+		return err
+	}); err != nil {
 		return nil, err
-	case string(end) == "done":
-		res.State = api.TaskDone
-	default:
-		res.State, res.Error = api.TaskFailed, strings.TrimPrefix(string(end), "failed: ")
+	}
+	if found {
+		res.State, res.Error = outcome.State, outcome.Error
 	}
 	return res, nil
 }
@@ -374,36 +331,29 @@ func (p promised) Outcomes(json.RawMessage) []string {
 // Interrupted reports a task the host agent stopped before it ended: failed,
 // whatever part of it the engine finished stays. If SQLite already holds a
 // committed terminal outcome (e.g. crash between DB commit and outbox
-// delivery), recovery preserves that truth, syncs the end file, and wakes the
-// outbox relay instead of overwriting it with failed.
+// delivery), recovery preserves that truth and wakes the outbox relay instead
+// of overwriting it with failed.
 func (p promised) Interrupted(ctx context.Context, raw json.RawMessage, receipt string) error {
-	if p.m.Store != nil {
-		var outcome port.TaskOutcome
-		var found bool
-		if err := p.m.Store.Read(ctx, func(tx Repo) error {
-			var err error
-			outcome, found, err = tx.GetTaskOutcome(receipt)
-			return err
-		}); err != nil {
-			p.m.log().Error("task interrupted: read committed outcome failed", "task", receipt, "err", err)
-			return fmt.Errorf("read committed task outcome %s: %w", receipt, err)
+	if p.m.Store == nil {
+		return errors.New("task store not configured")
+	}
+	var found bool
+	if err := p.m.Store.Read(ctx, func(tx Repo) error {
+		var err error
+		_, found, err = tx.GetTaskOutcome(receipt)
+		return err
+	}); err != nil {
+		p.m.log().Error("task interrupted: read committed outcome failed", "task", receipt, "err", err)
+		return fmt.Errorf("read committed task outcome %s: %w", receipt, err)
+	}
+	if found {
+		if p.m.Outbox != nil {
+			p.m.Outbox.Wake()
 		}
-		if found {
-			p.m.syncEndFile(receipt, outcome.State, outcome.Error)
-			if p.m.Outbox != nil {
-				p.m.Outbox.Wake()
-			}
-			return nil
-		}
+		return nil
 	}
 	var w work
 	_ = jsonstrict.Decode(raw, &w)
-	if p.m.Store == nil {
-		if err := p.m.Files.EnsureDir(p.m.taskDir(receipt), 0o700, 0, 0); err != nil {
-			p.m.log().Error("task interrupted: ensure dir failed", "task", receipt, "err", err)
-			return fmt.Errorf("ensure task dir %s: %w", receipt, err)
-		}
-	}
 	if err := p.m.finish(ctx, receipt, w.Call.Runtime+" "+w.Call.Name, errors.New("the host agent stopped before the task ended")); err != nil {
 		p.m.log().Error("task interrupted: persist terminal failed", "task", receipt, "err", err)
 		return err

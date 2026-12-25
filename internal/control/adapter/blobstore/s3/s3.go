@@ -218,12 +218,8 @@ func (s *Store) lockHeaders(opts port.PutOptions) map[string]string {
 }
 
 func (s *Store) PutStream(ctx context.Context, key string, r io.Reader, opts port.PutOptions) (port.ObjectMeta, error) {
-	if opts.CreateOnly && s.cond == dbackup.ConditionalUnsupported {
-		if _, found, err := s.Head(ctx, key); err != nil {
-			return port.ObjectMeta{}, err
-		} else if found {
-			return port.ObjectMeta{}, fmt.Errorf("%w: object %q already exists", port.ErrBlobPrecondition, key)
-		}
+	if err := port.CheckCreateOnly(s, opts); err != nil {
+		return port.ObjectMeta{}, err
 	}
 
 	firstBuf := make([]byte, s.partSize)
@@ -240,7 +236,7 @@ func (s *Store) PutStream(ctx context.Context, key string, r io.Reader, opts por
 			md5Sum := md5.Sum(firstBuf)
 			hdrs["Content-MD5"] = base64.StdEncoding.EncodeToString(md5Sum[:])
 		}
-		if opts.CreateOnly && s.cond == dbackup.ConditionalRequired {
+		if opts.CreateOnly {
 			hdrs["If-None-Match"] = "*"
 		}
 		resp, err := s.doSigned(ctx, http.MethodPut, key, nil, firstBuf, hdrs)
@@ -370,7 +366,7 @@ func (s *Store) putMultipart(ctx context.Context, key string, firstBuf []byte, r
 		return port.ObjectMeta{}, err
 	}
 	compHdrs := map[string]string{"Content-Type": "application/xml"}
-	if opts.CreateOnly && s.cond == dbackup.ConditionalRequired {
+	if opts.CreateOnly {
 		compHdrs["If-None-Match"] = "*"
 	}
 	compQ := url.Values{"uploadId": {uploadID}}
@@ -601,8 +597,10 @@ func (s *Store) AbortUpload(ctx context.Context, u port.IncompleteUpload) error 
 }
 
 // Capabilities reports S3's protocol-level guarantees (If-None-Match: *).
+// Targets configured with conditional_create=unsupported cannot enforce atomic
+// conditional create.
 func (s *Store) Capabilities() port.BlobCapabilities {
-	return port.BlobCapabilities{AtomicCreateOnly: true}
+	return port.BlobCapabilities{AtomicCreateOnly: s.cond != dbackup.ConditionalUnsupported}
 }
 
 func (s *Store) Probe(ctx context.Context) (port.ProbeReport, error) {

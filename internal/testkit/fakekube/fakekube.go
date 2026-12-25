@@ -23,6 +23,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
@@ -816,10 +817,32 @@ func (s *Server) log(rw http.ResponseWriter, r *http.Request, ns, podName string
 	} else if n, err := strconv.Atoi(q.Get("tailLines")); err == nil && n < len(lines) {
 		lines = lines[len(lines)-n:]
 	}
+	limitBytes := 0
+	if lb := q.Get("limitBytes"); lb != "" {
+		n, err := strconv.Atoi(lb)
+		if err != nil || n < 0 {
+			fail(rw, 400, "BadRequest", "invalid limitBytes")
+			return
+		}
+		limitBytes = n
+	}
 	sort.SliceStable(lines, func(i, j int) bool { return lines[i].At.Before(lines[j].At) })
 	rw.Header().Set("Content-Type", "text/plain")
+	var written int
 	for _, l := range lines {
-		fmt.Fprintf(rw, "%s %s\n", l.At.UTC().Format(time.RFC3339Nano), l.Text)
+		line := fmt.Sprintf("%s %s\n", l.At.UTC().Format(time.RFC3339Nano), l.Text)
+		if limitBytes > 0 {
+			rem := limitBytes - written
+			if rem <= 0 {
+				break
+			}
+			if len(line) > rem {
+				_, _ = io.WriteString(rw, line[:rem])
+				break
+			}
+		}
+		n, _ := io.WriteString(rw, line)
+		written += n
 	}
 }
 

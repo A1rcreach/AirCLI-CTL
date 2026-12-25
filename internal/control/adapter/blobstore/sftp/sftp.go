@@ -557,6 +557,9 @@ func (s *Store) remotePath(key string) (string, error) {
 }
 
 func (s *Store) PutStream(ctx context.Context, key string, r io.Reader, opts port.PutOptions) (port.ObjectMeta, error) {
+	if err := port.CheckCreateOnly(s, opts); err != nil {
+		return port.ObjectMeta{}, err
+	}
 	remote, err := s.remotePath(key)
 	if err != nil {
 		return port.ObjectMeta{}, err
@@ -570,13 +573,6 @@ func (s *Store) PutStream(ctx context.Context, key string, r io.Reader, opts por
 	dir := path.Dir(remote)
 	if err := sc.mkdirAll(dir); err != nil {
 		return port.ObjectMeta{}, err
-	}
-	if opts.CreateOnly {
-		if _, found, err := sc.stat(remote); err != nil {
-			return port.ObjectMeta{}, err
-		} else if found {
-			return port.ObjectMeta{}, fmt.Errorf("%w: sftp object %q already exists", port.ErrBlobPrecondition, key)
-		}
 	}
 
 	tmpPath := path.Join(dir, partPrefix+s.ids.Token()[:16])
@@ -633,17 +629,6 @@ func (s *Store) PutStream(ctx context.Context, key string, r io.Reader, opts por
 		_ = sc.remove(tmpPath)
 		cleanup = false
 		return port.ObjectMeta{}, err
-	}
-	if opts.CreateOnly {
-		if _, found, err := sc.stat(remote); err != nil {
-			_ = sc.remove(tmpPath)
-			cleanup = false
-			return port.ObjectMeta{}, err
-		} else if found {
-			_ = sc.remove(tmpPath)
-			cleanup = false
-			return port.ObjectMeta{}, fmt.Errorf("%w: sftp object %q already exists", port.ErrBlobPrecondition, key)
-		}
 	}
 	if err := sc.rename(tmpPath, remote); err != nil {
 		_ = sc.remove(tmpPath)
@@ -781,11 +766,21 @@ func (s *Store) List(ctx context.Context, prefix string) iter.Seq2[port.ObjectMe
 				return false
 			}
 			if typ == fxpStatus {
-				return true
+				code, msg := parseStatus(body)
+				if code == fxNoSuchFile {
+					return true
+				}
+				yield(port.ObjectMeta{}, classifyDirStatus("opendir", remoteDir, code, msg))
+				return false
+			}
+			if typ != fxpHandle || len(body) < 4 {
+				yield(port.ObjectMeta{}, fmt.Errorf("%w: sftp opendir %q: unexpected packet type %d", port.ErrBlobTransient, remoteDir, typ))
+				return false
 			}
 			handle, _, ok := readStr(body[4:])
 			if !ok {
-				return true
+				yield(port.ObjectMeta{}, fmt.Errorf("%w: sftp opendir %q: malformed handle", port.ErrBlobTransient, remoteDir))
+				return false
 			}
 			defer func() { _ = sc.closeHandle(handle) }()
 			for {
@@ -802,10 +797,16 @@ func (s *Store) List(ctx context.Context, prefix string) iter.Seq2[port.ObjectMe
 					return false
 				}
 				if rtyp == fxpStatus {
-					return true
+					code, msg := parseStatus(rbody)
+					if code == fxEOF {
+						return true
+					}
+					yield(port.ObjectMeta{}, classifyDirStatus("readdir", remoteDir, code, msg))
+					return false
 				}
 				if rtyp != fxpName || len(rbody) < 8 {
-					return true
+					yield(port.ObjectMeta{}, fmt.Errorf("%w: sftp readdir %q: unexpected packet type %d", port.ErrBlobTransient, remoteDir, rtyp))
+					return false
 				}
 				count := int(binary.BigEndian.Uint32(rbody[4:8]))
 				off := 8
@@ -888,11 +889,18 @@ func (s *Store) ListIncompleteUploads(ctx context.Context, prefix string) ([]por
 			return err
 		}
 		if typ == fxpStatus {
-			return nil
+			code, msg := parseStatus(body)
+			if code == fxNoSuchFile {
+				return nil
+			}
+			return classifyDirStatus("opendir", remoteDir, code, msg)
+		}
+		if typ != fxpHandle || len(body) < 4 {
+			return fmt.Errorf("%w: sftp opendir %q: unexpected packet type %d", port.ErrBlobTransient, remoteDir, typ)
 		}
 		handle, _, ok := readStr(body[4:])
 		if !ok {
-			return nil
+			return fmt.Errorf("%w: sftp opendir %q: malformed handle", port.ErrBlobTransient, remoteDir)
 		}
 		defer func() { _ = sc.closeHandle(handle) }()
 		for {
@@ -907,10 +915,14 @@ func (s *Store) ListIncompleteUploads(ctx context.Context, prefix string) ([]por
 				return err
 			}
 			if rtyp == fxpStatus {
-				return nil
+				code, msg := parseStatus(rbody)
+				if code == fxEOF {
+					return nil
+				}
+				return classifyDirStatus("readdir", remoteDir, code, msg)
 			}
 			if rtyp != fxpName || len(rbody) < 8 {
-				return nil
+				return fmt.Errorf("%w: sftp readdir %q: unexpected packet type %d", port.ErrBlobTransient, remoteDir, rtyp)
 			}
 			count := int(binary.BigEndian.Uint32(rbody[4:8]))
 			off := 8
@@ -967,8 +979,18 @@ func (s *Store) AbortUpload(ctx context.Context, u port.IncompleteUpload) error 
 	return s.Delete(ctx, u.Key)
 }
 
-// Capabilities reports SFTP's protocol-level guarantees: stat+rename is
-// best-effort and not atomic under concurrent writers, so AtomicCreateOnly is false.
+func classifyDirStatus(op, remoteDir string, code uint32, msg string) error {
+	switch code {
+	case fxPermissionDenied, fxNoSuchFile, fxBadMessage, fxOpUnsupported:
+		return fmt.Errorf("%w: sftp %s %q (%d): %s", port.ErrBlobPermanent, op, remoteDir, code, msg)
+	default:
+		return fmt.Errorf("%w: sftp %s %q (%d): %s", port.ErrBlobTransient, op, remoteDir, code, msg)
+	}
+}
+
+// Capabilities reports SFTP's protocol-level guarantees: the SFTP protocol has
+// no atomic create-only primitive, so AtomicCreateOnly is false and PutStream
+// fails closed on PutOptions{CreateOnly: true}.
 func (s *Store) Capabilities() port.BlobCapabilities {
 	return port.BlobCapabilities{AtomicCreateOnly: false}
 }

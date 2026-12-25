@@ -1,11 +1,13 @@
 package kube
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -324,5 +326,66 @@ func TestSkipSameNanoOverflowAndZeroGuards(t *testing.T) {
 	}
 	if got := skipSameNano(lines, cursor.Token{Seq: uint64(len(lines)) + 5, Key: "t-" + lineKey("a")}); got != len(lines) {
 		t.Fatalf("Seq>len -> %d, want %d", got, len(lines))
+	}
+}
+
+func TestFakeKubeHonorsLimitBytes(t *testing.T) {
+	ctx := context.Background()
+	s, b := serve(t, state())
+	base := time.Unix(1796112000, 0).UTC()
+	s.Update("deployment", "default", "web", func(w *fakekube.Workload) {
+		w.Replicas = 1
+		w.Logs = []fakekube.LogEntry{
+			{At: base, Text: strings.Repeat("a", 80)},
+			{At: base.Add(time.Second), Text: strings.Repeat("b", 80)},
+			{At: base.Add(2 * time.Second), Text: strings.Repeat("c", 80)},
+		}
+	})
+	chunk, err := b.Logs(ctx, ref("deployment", "default", "web", 1), spi.LogQuery{Tail: 10, MaxBytes: 120})
+	if err != nil {
+		t.Fatalf("Logs with MaxBytes: %v", err)
+	}
+	if len(chunk.Lines) != 1 || !strings.Contains(chunk.Lines[0].Text, strings.Repeat("a", 80)) {
+		t.Fatalf("expected only first line under limitBytes=120, got %+v", chunk.Lines)
+	}
+}
+
+func TestLogsCursorStallOverMaxPodLogSingleSecondEmitsWarn(t *testing.T) {
+	ctx := context.Background()
+	s, b := serve(t, state())
+	var logBuf bytes.Buffer
+	b.Log = slog.New(slog.NewTextHandler(&logBuf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+
+	base := time.Unix(1796112000, 0).UTC()
+	bigText := strings.Repeat("x", 4096)
+	entries := make([]fakekube.LogEntry, 0, 1100)
+	for i := 0; i < 1100; i++ {
+		entries = append(entries, fakekube.LogEntry{
+			At:   base.Add(time.Duration(i) * time.Microsecond),
+			Text: bigText,
+		})
+	}
+	s.Update("deployment", "default", "web", func(w *fakekube.Workload) {
+		w.Replicas = 1
+		w.Logs = entries
+	})
+	web := ref("deployment", "default", "web", 1)
+
+	p1, err := b.Logs(ctx, web, spi.LogQuery{Since: base.Unix(), MaxLines: 2000})
+	if err != nil {
+		t.Fatalf("page 1: %v", err)
+	}
+	if !p1.Cut || len(p1.Lines) == 0 {
+		t.Fatalf("expected truncated first page, got cut=%v lines=%d", p1.Cut, len(p1.Lines))
+	}
+	p2, err := b.Logs(ctx, web, spi.LogQuery{Cursor: p1.Cursor})
+	if err != nil {
+		t.Fatalf("page 2: %v", err)
+	}
+	if !p2.Cut || len(p2.Lines) != 0 {
+		t.Fatalf("expected stalled empty truncated page 2, got cut=%v lines=%d", p2.Cut, len(p2.Lines))
+	}
+	if !strings.Contains(logBuf.String(), "kube pod log cursor stalled") {
+		t.Fatalf("expected Warn log on single-second >4MiB cursor stall, got %q", logBuf.String())
 	}
 }

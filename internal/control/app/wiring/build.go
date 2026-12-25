@@ -232,7 +232,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 		{
 			contract: module.Contract{
 				Name:     "control.adapters",
-				Provides: []string{"control.store", "clock", "ids", "machine.link", "host.capabilities.read", "host.directory", "passwords", "sealer", "signing.keys", "notify.senders", "gateway.adapter", "acme.client", "host.metrics.stream"},
+				Provides: []string{"control.store", "clock", "ids", "machine.link", "host.capabilities.runtime", "host.directory", "passwords", "sealer", "signing.keys", "notify.senders", "gateway.adapter", "acme.client", "host.metrics.stream"},
 			},
 			build: func(r *registry) any {
 				r.provide("control.store", d.Store)
@@ -244,7 +244,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 					daemon := d.Daemon
 					hostCaps.List = daemon.Runtimes
 				}
-				r.provide("host.capabilities.read", hostCaps)
+				r.provide("host.capabilities.runtime", module.HostCapabilityProber(hostCaps))
 				r.provide("host.directory", d.Hosts)
 				r.provide("passwords", d.Passwords)
 				r.provide("sealer", d.Sealer)
@@ -681,7 +681,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 			contract: module.Contract{
 				Name:     "telemetry",
 				Owns:     []string{"node.telemetry"},
-				Provides: []string{"node.telemetry", "node.telemetry.sink"},
+				Provides: []string{"node.telemetry", "node.telemetry.sink", "host.capabilities.telemetry"},
 				Requires: []string{"control.store", "clock", "host.metrics.stream", "node.directory.read", "notifications.send"},
 			},
 			build: func(r *registry) any {
@@ -690,6 +690,7 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				note := need[*notify.Module](r, "notifications.send")
 				h := telemetry.NewHub(0)
 				h.Clock = need[clock.Clock](r, "clock")
+				h.Log = d.Log
 				if st != nil {
 					h.Store = View(st, func(tx port.Tx) port.TelemetryRepo { return tx })
 				}
@@ -739,7 +740,25 @@ func controlPartsWith(d Deps, metas *opMetas, challenges *cert.Challenges, plann
 				}
 				r.provide("node.telemetry", h)
 				r.provide("node.telemetry.sink", telemetrySinkBundle{ingest: h.Ingest, reconcile: h.ReconcileLocal})
+				r.provide("host.capabilities.telemetry", module.HostCapabilityProber(h))
 				return h
+			},
+		},
+		{
+			contract: module.Contract{
+				Name:     "host.capabilities",
+				Provides: []string{"host.capabilities.read"},
+				Requires: []string{"host.capabilities.runtime", "host.capabilities.telemetry"},
+			},
+			build: func(r *registry) any {
+				src := module.CompositeHostCapabilitySource{
+					Probers: []module.HostCapabilityProber{
+						need[module.HostCapabilityProber](r, "host.capabilities.runtime"),
+						need[module.HostCapabilityProber](r, "host.capabilities.telemetry"),
+					},
+				}
+				r.provide("host.capabilities.read", module.HostCapabilitySource(src))
+				return src
 			},
 		},
 		{
@@ -942,13 +961,8 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 		Pending: View(d.Store, func(tx port.Tx) port.PendingRepo { return tx }),
 		Clock:   d.Clock,
 	}
-	var dispHostCaps module.HostCapabilitySource
-	if d.Daemon != nil {
-		dispHostCaps = module.RuntimeListCapabilitySource{List: d.Daemon.Runtimes}
-	}
 	disp := &dispatch.Dispatcher{
 		Daemon:      d.Daemon,
-		HostCaps:    dispHostCaps,
 		WebReadOnly: d.CTL.ReadOnly,
 		Contract:    contract.Fingerprint,
 		Log:         d.Log,
@@ -959,6 +973,7 @@ func assemble(d Deps, checkContractModes bool) (*App, error) {
 	if err != nil {
 		return nil, err
 	}
+	disp.HostCaps = need[module.HostCapabilitySource](reg, "host.capabilities.read")
 
 	note := partOf[*notify.Module](reg, "notify")
 

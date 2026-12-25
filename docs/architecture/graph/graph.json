@@ -40,7 +40,7 @@
       ],
       "z": 90,
       "packages": 29,
-      "loc": 11520
+      "loc": 11544
     },
     {
       "level": 2,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 52246
+      "loc": 52427
     },
     {
       "level": 5,
@@ -2276,7 +2276,7 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package module is the base of the control plane's use-case modules (L4.0): the operation table entry (OpDef: authorization mode, effect, confirmation tier, resource loader, handler), one authorized invocation (Call) and the environment every module gets (Env).",
-      "loc": 1101,
+      "loc": 1160,
       "testLoc": 177,
       "files": [
         {
@@ -2297,7 +2297,7 @@
         },
         {
           "name": "hostcap.go",
-          "loc": 71
+          "loc": 130
         },
         {
           "name": "items.go",
@@ -2899,8 +2899,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package telemetry implements the Sentinel real-time host telemetry hub: unified envelope ingestion, in-memory live state and ring buffer (store.go), streaming 1m/10m rollups and traffic accounting (accumulator.go, runner.go), offline/threshold alerting (alert.go), and authorized RPC/SSE queries.",
-      "loc": 1642,
-      "testLoc": 729,
+      "loc": 1749,
+      "testLoc": 952,
       "files": [
         {
           "name": "accumulator.go",
@@ -2911,8 +2911,12 @@
           "loc": 254
         },
         {
+          "name": "hostcap.go",
+          "loc": 50
+        },
+        {
           "name": "hub.go",
-          "loc": 534
+          "loc": 542
         },
         {
           "name": "observability.go",
@@ -2920,14 +2924,14 @@
         },
         {
           "name": "runner.go",
-          "loc": 239
+          "loc": 265
         },
         {
           "name": "store.go",
-          "loc": 242
+          "loc": 265
         }
       ],
-      "imports": 5,
+      "imports": 6,
       "importedBy": 1,
       "x": 324.5,
       "y": -62.9,
@@ -2941,8 +2945,8 @@
       "group": "control",
       "module": "control/app",
       "doc": "Package wiring assembles the control plane's modules into one operation table.",
-      "loc": 1480,
-      "testLoc": 444,
+      "loc": 1495,
+      "testLoc": 545,
       "files": [
         {
           "name": "assemble.go",
@@ -2950,7 +2954,7 @@
         },
         {
           "name": "build.go",
-          "loc": 1134
+          "loc": 1149
         },
         {
           "name": "opmeta.go",
@@ -3161,20 +3165,28 @@
       "group": "control",
       "module": "control/domain",
       "doc": "Package hostcap is the host-capability domain: observed abilities of a managed server (runtime engines and future host-level agents such as telemetry or backup helpers).",
-      "loc": 273,
-      "testLoc": 138,
+      "loc": 297,
+      "testLoc": 164,
       "files": [
+        {
+          "name": "catalog.go",
+          "loc": 19
+        },
         {
           "name": "hostcap.go",
           "loc": 250
         },
         {
           "name": "runtime_catalog.go",
-          "loc": 23
+          "loc": 15
+        },
+        {
+          "name": "telemetry_catalog.go",
+          "loc": 13
         }
       ],
       "imports": 2,
-      "importedBy": 3,
+      "importedBy": 4,
       "x": 77.2,
       "y": 139,
       "z": 102
@@ -8634,6 +8646,10 @@
     },
     {
       "from": "internal/control/app/telemetry",
+      "to": "internal/control/domain/hostcap"
+    },
+    {
+      "from": "internal/control/app/telemetry",
       "to": "internal/control/port"
     },
     {
@@ -9843,9 +9859,9 @@
   ],
   "stats": {
     "packages": 193,
-    "loc": 134143,
-    "testLoc": 42727,
-    "edges": 892,
+    "loc": 134348,
+    "testLoc": 43077,
+    "edges": 893,
     "violations": 0,
     "unassigned": 0
   }

@@ -2,8 +2,6 @@ package hostcap
 
 import "github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
 
-var defaultCatalog = MustCatalog(RuntimeDescriptors()...)
-
 // RuntimeDescriptors builds the host capability descriptors contributed by
 // the runtime table (internal/runtimes).
 func RuntimeDescriptors() []Descriptor {
@@ -14,10 +12,4 @@ func RuntimeDescriptors() []Descriptor {
 		}
 	}
 	return out
-}
-
-// DefaultCatalog returns the control plane's default immutable host capability
-// catalog, seeded from declared contributors (currently runtime engines).
-func DefaultCatalog() Catalog {
-	return defaultCatalog
 }

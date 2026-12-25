@@ -131,8 +131,8 @@ func TestSnapshotFromRuntimeListProjectsProbe(t *testing.T) {
 		runtimes.Systemd: {State: hostcap.StateReady, Version: "255"},
 		runtimes.Docker:  {State: hostcap.StateReady, Flavor: "podman", Endpoint: "unix:///run/podman.sock"},
 	}})
-	if len(snap.Capabilities) != 3 {
-		t.Fatalf("want all table host capabilities, got %+v", snap.Capabilities)
+	if len(snap.Capabilities) != len(hostcap.DefaultCatalog().Descriptors()) {
+		t.Fatalf("want all catalog host capabilities (%d), got %+v", len(hostcap.DefaultCatalog().Descriptors()), snap.Capabilities)
 	}
 	kube, ok := hostcap.OfKind(snap, runtimes.Kube)
 	if !ok || kube.State != hostcap.StateNotInstalled {

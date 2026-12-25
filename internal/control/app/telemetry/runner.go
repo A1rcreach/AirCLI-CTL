@@ -36,14 +36,21 @@ func (h *Hub) Run(ctx context.Context) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_ = h.RunLocal(ctx, interval, func(raw []byte) error {
+			if err := h.RunLocal(ctx, interval, func(raw []byte) error {
 				nodeID := h.resolveLocalTarget(ctx)
 				if nodeID == "" {
 					return nil
 				}
 				h.Ingest(ctx, nodeID, raw)
 				return nil
-			})
+			}); err != nil && ctx.Err() == nil {
+				h.mu.Lock()
+				h.localStreamErr = err
+				h.mu.Unlock()
+				if h.Log != nil {
+					h.Log.Warn("local telemetry stream exited", "err", err)
+				}
+			}
 		}()
 	}
 
@@ -90,7 +97,7 @@ func (h *Hub) Step(ctx context.Context) {
 		alerts = append(alerts, ns.alerts.evaluate(id, now, ns.lastSeen, ns.snapshot(now), h.AlertPolicy)...)
 
 		if ns.curAcc != nil && curBucket1m > ns.curAcc.bucketTS {
-			ns.readyRollups = append(ns.readyRollups, ns.curAcc.toRow(id))
+			ns.enqueueRollup(ns.curAcc.toRow(id))
 			ns.curAcc = nil
 		}
 		if len(ns.readyRollups) > 0 {
@@ -130,7 +137,9 @@ func (h *Hub) Step(ctx context.Context) {
 	if h.Store == nil || (len(rollups) == 0 && len(traffics) == 0 && len(aggs10m) == 0 && !doPrune) {
 		return
 	}
+	var pruneMore bool
 	err := h.Store.Write(ctx, func(r port.TelemetryRepo) error {
+		pruneMore = false
 		for _, row := range rollups {
 			if err := r.UpsertRollup1m(row); err != nil {
 				return err
@@ -153,25 +162,42 @@ func (h *Hub) Step(ctx context.Context) {
 			}
 		}
 		if doPrune && now > retention1mSec {
-			if _, err := r.PruneRollup1m(now-retention1mSec, pruneBatchLimit); err != nil {
+			n, err := r.PruneRollup1m(now-retention1mSec, pruneBatchLimit)
+			if err != nil {
 				return err
+			}
+			if n >= pruneBatchLimit {
+				pruneMore = true
 			}
 		}
 		if doPrune && now > retention10mSec {
-			if _, err := r.PruneRollup10m(now-retention10mSec, pruneBatchLimit); err != nil {
+			n, err := r.PruneRollup10m(now-retention10mSec, pruneBatchLimit)
+			if err != nil {
 				return err
+			}
+			if n >= pruneBatchLimit {
+				pruneMore = true
 			}
 		}
 		return nil
 	})
 	if err != nil {
 		// Retain unpersisted rollups and dirty traffic flags for the next Step retry.
+		if h.Log != nil {
+			h.Log.Warn("telemetry persist failed", "err", err)
+		}
 		if doPrune {
 			h.mu.Lock()
 			h.lastPruneAt = 0
 			h.mu.Unlock()
 		}
 		return
+	}
+	if pruneMore {
+		// More expired rows remain; continue draining on the next Step instead of waiting an hour.
+		h.mu.Lock()
+		h.lastPruneAt = 0
+		h.mu.Unlock()
 	}
 
 	// Acknowledge only the exact rows/samples that committed successfully.

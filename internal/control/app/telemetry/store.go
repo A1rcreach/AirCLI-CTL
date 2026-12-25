@@ -5,6 +5,11 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/control/port"
 )
 
+const (
+	maxPendingRollups    = 2880 // 48h of 1m buckets, matching retention1mSec
+	maxPending10mBuckets = 144  // 24h of 10m buckets
+)
+
 type seriesRing struct {
 	buf  []api.TelemetrySeriesPoint
 	head int
@@ -196,7 +201,10 @@ func (h *Hub) rekeyMemoryLocked(fromID, toID string) {
 		}
 		for _, r := range oldNS.readyRollups {
 			r.NodeID = toID
-			dstNS.readyRollups = append(dstNS.readyRollups, r)
+			dstNS.enqueueRollup(r)
+		}
+		for _, b := range oldNS.ready10mBuckets {
+			dstNS.enqueue10mBucket(b)
 		}
 	}
 	delete(h.nodes, fromID)
@@ -232,6 +240,16 @@ func rollupRowToPoint(r port.TelemetryRollupRow) api.TelemetrySeriesPoint {
 	}
 }
 
+func (ns *nodeState) enqueueRollup(row port.TelemetryRollupRow) {
+	ns.readyRollups = append(ns.readyRollups, row)
+	if len(ns.readyRollups) > maxPendingRollups {
+		drop := len(ns.readyRollups) - maxPendingRollups
+		copy(ns.readyRollups, ns.readyRollups[drop:])
+		clear(ns.readyRollups[maxPendingRollups:])
+		ns.readyRollups = ns.readyRollups[:maxPendingRollups]
+	}
+}
+
 func (ns *nodeState) enqueue10mBucket(bucket10m int64) {
 	for _, existing := range ns.ready10mBuckets {
 		if existing == bucket10m {
@@ -239,4 +257,9 @@ func (ns *nodeState) enqueue10mBucket(bucket10m int64) {
 		}
 	}
 	ns.ready10mBuckets = append(ns.ready10mBuckets, bucket10m)
+	if len(ns.ready10mBuckets) > maxPending10mBuckets {
+		drop := len(ns.ready10mBuckets) - maxPending10mBuckets
+		copy(ns.ready10mBuckets, ns.ready10mBuckets[drop:])
+		ns.ready10mBuckets = ns.ready10mBuckets[:maxPending10mBuckets]
+	}
 }

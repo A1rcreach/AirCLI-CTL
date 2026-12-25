@@ -7,6 +7,7 @@ package telemetry
 import (
 	"context"
 	"encoding/json"
+	"log/slog"
 	"slices"
 	"sort"
 	"sync"
@@ -62,15 +63,17 @@ type Hub struct {
 	SampleTop       func(ctx context.Context, limit int) (api.NodeTelemetryTopResult, error)
 	SampleInterval  time.Duration
 	AlertPolicy     AlertPolicy
+	Log             *slog.Logger
 
 	// Keep a hub lifecycle context so synchronous alert dispatch cancels cleanly on shutdown.
-	alertCtx    context.Context
-	localMu     sync.Mutex
-	mu          sync.RWMutex
-	localNodeID string
-	nodes       map[string]*nodeState
-	subs        map[chan api.NodeTelemetrySnapshot]struct{}
-	lastPruneAt int64
+	alertCtx       context.Context
+	localMu        sync.Mutex
+	mu             sync.RWMutex
+	localNodeID    string
+	localStreamErr error
+	nodes          map[string]*nodeState
+	subs           map[chan api.NodeTelemetrySnapshot]struct{}
+	lastPruneAt    int64
 }
 
 // NewHub creates a telemetry Hub with the given per-node ring capacity (default 450).
@@ -158,6 +161,9 @@ func (h *Hub) IngestEnvelope(env api.HostMetricsEnvelope) {
 	h.mu.Lock()
 	ns := h.getOrCreateLocked(env.NodeID)
 	ns.lastSeen = ts
+	if env.NodeID == h.localNodeID || (h.localNodeID == "" && env.NodeID == LocalNodeID) {
+		h.localStreamErr = nil
+	}
 	var onlineRecovered *AlertEvent
 	if ns.alerts != nil {
 		onlineRecovered = ns.alerts.onSample(env.NodeID, h.AlertPolicy)
@@ -167,7 +173,7 @@ func (h *Hub) IngestEnvelope(env api.HostMetricsEnvelope) {
 		if ns.curAcc == nil {
 			ns.curAcc = newMinuteAccumulator(bucket)
 		} else if bucket > ns.curAcc.bucketTS {
-			ns.readyRollups = append(ns.readyRollups, ns.curAcc.toRow(env.NodeID))
+			ns.enqueueRollup(ns.curAcc.toRow(env.NodeID))
 			ns.curAcc = newMinuteAccumulator(bucket)
 		}
 	}
@@ -252,9 +258,11 @@ func (h *Hub) rekeyStore(ctx context.Context, fromID, toID string) {
 	if h.Store == nil || fromID == "" || toID == "" || fromID == toID {
 		return
 	}
-	_ = h.Store.Write(ctx, func(r port.TelemetryRepo) error {
+	if err := h.Store.Write(ctx, func(r port.TelemetryRepo) error {
 		return r.RekeyTelemetryNode(fromID, toID)
-	})
+	}); err != nil && h.Log != nil {
+		h.Log.Warn("telemetry rekey failed", "from", fromID, "to", toID, "err", err)
+	}
 }
 
 func (h *Hub) reconcileLocalIdentity(ctx context.Context, nextID string) {

@@ -1,10 +1,18 @@
 package wiring
 
 import (
+	"context"
+	"encoding/json"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/api"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/module"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/app/telemetry"
+	"github.com/A1rcreach/AirCLI-CTL/internal/control/domain/hostcap"
+	"github.com/A1rcreach/AirCLI-CTL/internal/runtimes"
+	"github.com/A1rcreach/AirCLI-CTL/internal/testkit/hostfake"
 )
 
 // hostCapExempt lists runtime.* and service.* operations that intentionally do
@@ -83,5 +91,98 @@ func TestHostCapGuard(t *testing.T) {
 		if _, ok := app.Dispatcher.Ops[op]; !ok {
 			t.Errorf("hostCapExempt contains unregistered op %s; remove stale exemption", op)
 		}
+	}
+}
+
+type stubRuntimeDaemon struct {
+	Daemon
+	runtimes map[string]api.RuntimeStatus
+}
+
+func (s stubRuntimeDaemon) Runtimes(context.Context) (api.RuntimeListResult, error) {
+	return api.RuntimeListResult{Runtimes: s.runtimes}, nil
+}
+
+// TestHostCapCatalogMultiDomainAndWiredProbers guards that:
+//  1. DefaultCatalog() carries more than one capability domain (runtime + telemetry),
+//     proving open-namespace extensibility without core special-casing.
+//  2. Every descriptor declared in DefaultCatalog() is genuinely probed by the
+//     wired CompositeHostCapabilitySource shared between Dispatcher and Node.
+//  3. CompositeHostCapabilitySource fails closed on overlapping prober kinds.
+func TestHostCapCatalogMultiDomainAndWiredProbers(t *testing.T) {
+	cat := hostcap.DefaultCatalog()
+	domains := map[hostcap.Domain]int{}
+	for _, d := range cat.Descriptors() {
+		domains[d.Domain]++
+	}
+	if len(domains) < 2 || domains[hostcap.DomainRuntime] == 0 || domains[hostcap.DomainTelemetry] == 0 {
+		t.Fatalf("DefaultCatalog must declare both runtime and telemetry domains, got %+v", domains)
+	}
+
+	clk := hostfake.NewClock(time.Unix(1_700_000_000, 0))
+	daemon := stubRuntimeDaemon{
+		runtimes: map[string]api.RuntimeStatus{
+			runtimes.Systemd: {State: hostcap.StateReady, Version: "256"},
+			runtimes.Docker:  {State: hostcap.StateStopped},
+			runtimes.Kube:    {State: hostcap.StateNotInstalled},
+		},
+	}
+	app, err := Build(Deps{
+		LoginDecoy: "test",
+		Clock:      clk,
+		Daemon:     daemon,
+		RunHostMetrics: func(ctx context.Context, _ time.Duration, _ func([]byte) error) error {
+			<-ctx.Done()
+			return ctx.Err()
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if app.Dispatcher.HostCaps == nil {
+		t.Fatal("Dispatcher.HostCaps must be wired")
+	}
+
+	// Ingest a fresh local Sentinel sample so telemetry.sentinel observes ready.
+	cpu := 18.0
+	raw, _ := json.Marshal(api.NodeTelemetryFast{CPUPercent: &cpu})
+	app.Telemetry.IngestEnvelope(api.HostMetricsEnvelope{
+		NodeID: telemetry.LocalNodeID,
+		Kind:   "fast",
+		TS:     clk.Now().Unix(),
+		Data:   raw,
+	})
+
+	snap, err := app.Dispatcher.HostCaps.HostCapabilities(context.Background())
+	if err != nil {
+		t.Fatalf("HostCapabilities: %v", err)
+	}
+	if len(snap.Capabilities) != len(cat.Descriptors()) {
+		t.Fatalf("probed %d capabilities, want %d (%+v)", len(snap.Capabilities), len(cat.Descriptors()), snap.Capabilities)
+	}
+	tel, ok := hostcap.OfKind(snap, hostcap.TelemetrySentinel)
+	if !ok || tel.State != hostcap.StateReady {
+		t.Fatalf("wired telemetry.sentinel=%+v ok=%v want ready", tel, ok)
+	}
+	if err := cat.RequireReady(snap, hostcap.TelemetrySentinel); err != nil {
+		t.Fatalf("RequireReady(telemetry.sentinel): %v", err)
+	}
+	if err := cat.RequireReady(snap, runtimes.Systemd); err != nil {
+		t.Fatalf("RequireReady(systemd): %v", err)
+	}
+
+	// Overlapping probers must fail closed.
+	dup := module.CompositeHostCapabilitySource{
+		Probers: []module.HostCapabilityProber{
+			module.HostCapabilityProberFunc(func(context.Context) (map[string]hostcap.Probe, error) {
+				return map[string]hostcap.Probe{hostcap.TelemetrySentinel: {State: hostcap.StateReady}}, nil
+			}),
+			module.HostCapabilityProberFunc(func(context.Context) (map[string]hostcap.Probe, error) {
+				return map[string]hostcap.Probe{hostcap.TelemetrySentinel: {State: hostcap.StateStopped}}, nil
+			}),
+		},
+	}
+	if _, err := dup.HostCapabilities(context.Background()); err == nil {
+		t.Fatal("CompositeHostCapabilitySource must fail closed on duplicate kind")
 	}
 }

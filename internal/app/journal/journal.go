@@ -22,6 +22,7 @@ import (
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/clock"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/ids"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/jsonstrict"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/registry"
 	"github.com/A1rcreach/AirCLI-CTL/internal/spi"
 )
 
@@ -82,16 +83,13 @@ type Compensator func(ctx context.Context, payload json.RawMessage) error
 // Compensate registers the typed compensator for kind (at wiring time).
 // Registering a kind twice is a wiring bug and panics.
 func Compensate[P any](j *Journal, kind string, fn func(ctx context.Context, p P) error) {
-	if _, dup := j.compensators[kind]; dup {
-		panic("journal: compensator registered twice: " + kind)
-	}
-	j.compensators[kind] = func(ctx context.Context, raw json.RawMessage) error {
+	j.compensators.MustRegister(kind, func(ctx context.Context, raw json.RawMessage) error {
 		var p P
 		if err := jsonstrict.Decode(raw, &p); err != nil {
 			return fmt.Errorf("decode %s payload: %w", kind, err)
 		}
 		return fn(ctx, p)
-	}
+	})
 }
 
 // Change is a database change deferred to an operation's commit. It is
@@ -162,16 +160,16 @@ type Journal struct {
 	backupRoot   string // layout.OperationBackups
 	clock        clock.Clock
 	ids          ids.IDs
-	recoverers   map[string]Recoverer
-	compensators map[string]Compensator
-	finalizers   map[string]Compensator
+	recoverers   *registry.Registry[string, Recoverer]
+	compensators *registry.Registry[string, Compensator]
+	finalizers   *registry.Registry[string, Compensator]
 }
 
 // New builds a journal over store, keeping backups under backupRoot. It
 // registers the file compensators it owns itself (see files.go).
 func New(store port.Store, files spi.Files, backupRoot string, clock clock.Clock, ids ids.IDs) *Journal {
 	j := &Journal{store: store, files: files, backupRoot: backupRoot, clock: clock, ids: ids,
-		recoverers: map[string]Recoverer{}, compensators: map[string]Compensator{}, finalizers: map[string]Compensator{}}
+		recoverers: registry.NewOpen[string, Recoverer](), compensators: registry.NewOpen[string, Compensator](), finalizers: registry.NewOpen[string, Compensator]()}
 	j.registerFiles()
 	return j
 }
@@ -179,10 +177,7 @@ func New(store port.Store, files spi.Files, backupRoot string, clock clock.Clock
 // Recoverer registers the recoverer of operation type typ. Every journaled
 // operation type needs one; Begin refuses types without.
 func (j *Journal) Recoverer(typ string, r Recoverer) {
-	if _, dup := j.recoverers[typ]; dup {
-		panic("journal: recoverer registered twice: " + typ)
-	}
-	j.recoverers[typ] = r
+	j.recoverers.MustRegister(typ, r)
 }
 
 // Op is one running operation.
@@ -211,7 +206,7 @@ func (j *Journal) begin(ctx context.Context, typ, subject string, uid uint32, pl
 // transaction, and the key is unique in the table, so two plans under one
 // key never both run.
 func (j *Journal) beginKeyed(ctx context.Context, key, typ, subject string, uid uint32, plan any, check func(port.Tx) error) (*Op, *port.Operation, error) {
-	if _, ok := j.recoverers[typ]; !ok {
+	if !j.recoverers.Has(typ) {
 		return nil, nil, fmt.Errorf("operation type %s has no recoverer", typ)
 	}
 	pb, err := json.Marshal(plan)
@@ -358,16 +353,13 @@ func (o *Op) Applied(ctx context.Context) error {
 // operation that recorded the step has committed. It is not an undo:
 // rollback never calls it. Registering a kind twice panics.
 func Finalize[P any](j *Journal, kind string, fn func(ctx context.Context, p P) error) {
-	if _, dup := j.finalizers[kind]; dup {
-		panic("journal: finalizer registered twice: " + kind)
-	}
-	j.finalizers[kind] = func(ctx context.Context, raw json.RawMessage) error {
+	j.finalizers.MustRegister(kind, func(ctx context.Context, raw json.RawMessage) error {
 		var p P
 		if err := jsonstrict.Decode(raw, &p); err != nil {
 			return fmt.Errorf("decode %s payload: %w", kind, err)
 		}
 		return fn(ctx, p)
-	}
+	})
 }
 
 // Commit finishes the operation; the changes commit atomically with the
@@ -410,7 +402,7 @@ func (o *Op) Finish(ctx context.Context, changes ...Change) error {
 
 func (o *Op) runFinalizers(ctx context.Context) {
 	for _, step := range o.undo {
-		if f, ok := o.j.finalizers[step.Kind]; ok {
+		if f, ok := o.j.finalizers.Get(step.Kind); ok {
 			_ = f(ctx, step.Payload)
 		}
 	}
@@ -477,7 +469,7 @@ func (o *Op) rollback(ctx context.Context, cause error) (undoErr, saveErr error)
 func (j *Journal) replay(ctx context.Context, steps []Step) error {
 	var errs []error
 	for i := len(steps) - 1; i >= 0; i-- {
-		c, ok := j.compensators[steps[i].Kind]
+		c, ok := j.compensators.Get(steps[i].Kind)
 		if !ok {
 			errs = append(errs, fmt.Errorf("%s: no compensator registered", steps[i].Kind))
 			continue
@@ -533,7 +525,8 @@ func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 	}
 	var settle []port.Operation
 	for _, rec := range ops {
-		if j.recoverers[rec.Type].Settle != nil {
+		r, _ := j.recoverers.Get(rec.Type)
+		if r.Settle != nil {
 			settle = append(settle, rec)
 			continue
 		}
@@ -542,7 +535,7 @@ func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 			rep.Failed = append(rep.Failed, rec.ID)
 			continue
 		}
-		r := j.recoverers[rec.Type]
+		// r already fetched above
 		if r.Verify != nil && rec.State != string(Planned) && rec.State != string(RollbackFailed) {
 			done, commit, err := r.Verify(ctx, rec)
 			if err != nil {
@@ -565,7 +558,8 @@ func (j *Journal) Recover(ctx context.Context) (RecoveryReport, error) {
 		rep.RolledBack = append(rep.RolledBack, rec.ID)
 	}
 	for _, rec := range settle {
-		if err := j.recoverers[rec.Type].Settle(ctx, rec); err != nil {
+		r, _ := j.recoverers.Get(rec.Type)
+		if err := r.Settle(ctx, rec); err != nil {
 			rep.Failed = append(rep.Failed, rec.ID)
 			continue
 		}

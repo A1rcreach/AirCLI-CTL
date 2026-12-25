@@ -10,7 +10,7 @@
       ],
       "z": -90,
       "packages": 24,
-      "loc": 11848
+      "loc": 12042
     },
     {
       "level": 0,
@@ -28,8 +28,8 @@
         "L0 错误种类"
       ],
       "z": 0,
-      "packages": 28,
-      "loc": 14559
+      "packages": 29,
+      "loc": 14808
     },
     {
       "level": 1,
@@ -52,7 +52,7 @@
       ],
       "z": 180,
       "packages": 3,
-      "loc": 3887
+      "loc": 3905
     },
     {
       "level": 3,
@@ -84,7 +84,7 @@
       ],
       "z": 360,
       "packages": 49,
-      "loc": 55741
+      "loc": 55730
     },
     {
       "level": 5,
@@ -116,7 +116,7 @@
       ],
       "z": 630,
       "packages": 2,
-      "loc": 3392
+      "loc": 3396
     }
   ],
   "nodes": [
@@ -128,7 +128,7 @@
       "group": "cmd",
       "module": "cmd/airctl",
       "doc": "Command airctl is the client CLI and (hidden) the airctld daemon.",
-      "loc": 3247,
+      "loc": 3251,
       "testLoc": 2365,
       "files": [
         {
@@ -161,7 +161,7 @@
         },
         {
           "name": "daemon.go",
-          "loc": 423
+          "loc": 427
         },
         {
           "name": "doctor.go",
@@ -291,12 +291,12 @@
       "group": "api",
       "module": "api",
       "doc": "Package api is the contract shared by the airctl client and the airctld daemon: framing, request/response envelopes, operation names, typed params and error codes.",
-      "loc": 8890,
-      "testLoc": 428,
+      "loc": 8921,
+      "testLoc": 507,
       "files": [
         {
           "name": "access.go",
-          "loc": 92
+          "loc": 97
         },
         {
           "name": "accesstemplate.go",
@@ -396,7 +396,7 @@
         },
         {
           "name": "ops.go",
-          "loc": 2853
+          "loc": 2856
         },
         {
           "name": "plan.go",
@@ -404,7 +404,7 @@
         },
         {
           "name": "plane.go",
-          "loc": 83
+          "loc": 106
         },
         {
           "name": "redacted_generated.go",
@@ -606,7 +606,7 @@
       "group": "app",
       "module": "app/journal",
       "doc": "Package journal is the operation state machine that makes every write use case recoverable after a crash:",
-      "loc": 707,
+      "loc": 701,
       "testLoc": 379,
       "files": [
         {
@@ -623,10 +623,10 @@
         },
         {
           "name": "journal.go",
-          "loc": 595
+          "loc": 589
         }
       ],
-      "imports": 7,
+      "imports": 8,
       "importedBy": 8,
       "x": 0,
       "y": 38,
@@ -904,7 +904,7 @@
       "group": "app",
       "module": "app/plan",
       "doc": "Package plan runs the control service's plans: an ordered list of machine intents under an idempotency key, executed as one journaled operation — every step or none.",
-      "loc": 3533,
+      "loc": 3528,
       "testLoc": 1441,
       "files": [
         {
@@ -937,7 +937,7 @@
         },
         {
           "name": "plan.go",
-          "loc": 231
+          "loc": 226
         },
         {
           "name": "processes.go",
@@ -960,7 +960,7 @@
           "loc": 632
         }
       ],
-      "imports": 19,
+      "imports": 20,
       "importedBy": 1,
       "x": -136.1,
       "y": -154.6,
@@ -1100,8 +1100,8 @@
       "group": "archtest",
       "module": "archtest",
       "doc": "Package archtest enforces the layering rules of the code base by parsing Go sources (and docs/architecture for the version rule).",
-      "loc": 1714,
-      "testLoc": 890,
+      "loc": 1759,
+      "testLoc": 999,
       "files": [
         {
           "name": "archtest.go",
@@ -1109,11 +1109,11 @@
         },
         {
           "name": "layers.go",
-          "loc": 193
+          "loc": 195
         },
         {
           "name": "sealed.go",
-          "loc": 112
+          "loc": 155
         },
         {
           "name": "semantic.go",
@@ -1144,8 +1144,8 @@
       ],
       "imports": 3,
       "importedBy": 3,
-      "x": -317.1,
-      "y": 290.4,
+      "x": -323,
+      "y": 295.9,
       "z": 72
     },
     {
@@ -1469,7 +1469,7 @@
       "module": "control/adapter",
       "doc": "Package caddy is the control service's gateway adapter for Caddy (port.Gateway): it renders the gateway model into a Caddyfile, checks and loads it through Caddy's admin API on its unix socket and checks that Caddy serves the placed certificates.",
       "loc": 834,
-      "testLoc": 552,
+      "testLoc": 720,
       "files": [
         {
           "name": "caddy.go",
@@ -4248,7 +4248,7 @@
       "module": "host",
       "doc": "Package kube is the Kubernetes runtime: Deployments, StatefulSets and DaemonSets of the host agent's cluster are services (adopted, never created), through the cluster's REST API with the administrator's kubeconfig (a client certificate or a static token; never client-go, never kubectl, never an exec plugin).",
       "loc": 2672,
-      "testLoc": 766,
+      "testLoc": 826,
       "files": [
         {
           "name": "api.go",
@@ -4647,8 +4647,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 166.8,
-      "y": 218.1,
+      "x": 172.2,
+      "y": 221.8,
       "z": 36
     },
     {
@@ -4694,8 +4694,8 @@
       ],
       "imports": 0,
       "importedBy": 6,
-      "x": 161.8,
-      "y": 246.1,
+      "x": 167.6,
+      "y": 249.7,
       "z": 36
     },
     {
@@ -4720,8 +4720,8 @@
       ],
       "imports": 2,
       "importedBy": 3,
-      "x": 147.6,
-      "y": 270.8,
+      "x": 154.1,
+      "y": 274.6,
       "z": 36
     },
     {
@@ -4789,8 +4789,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 125.8,
-      "y": 289.1,
+      "x": 133.3,
+      "y": 293.8,
       "z": 36
     },
     {
@@ -4945,8 +4945,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 99,
-      "y": 298.9,
+      "x": 107.4,
+      "y": 305.2,
       "z": 36
     },
     {
@@ -4967,8 +4967,8 @@
       ],
       "imports": 1,
       "importedBy": 6,
-      "x": 70.6,
-      "y": 298.9,
+      "x": 79.1,
+      "y": 307.5,
       "z": 36
     },
     {
@@ -5036,8 +5036,8 @@
       ],
       "imports": 0,
       "importedBy": 33,
-      "x": 43.8,
-      "y": 289.1,
+      "x": 51.7,
+      "y": 300.6,
       "z": 36
     },
     {
@@ -5058,8 +5058,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 22,
-      "y": 270.8,
+      "x": 28,
+      "y": 285.1,
       "z": 36
     },
     {
@@ -5080,8 +5080,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 7.7,
-      "y": 246.1,
+      "x": 10.6,
+      "y": 262.8,
       "z": 36
     },
     {
@@ -5102,8 +5102,8 @@
       ],
       "imports": 0,
       "importedBy": 3,
-      "x": 2.8,
-      "y": 218.1,
+      "x": 1.4,
+      "y": 236,
       "z": 36
     },
     {
@@ -5124,8 +5124,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 7.7,
-      "y": 190.1,
+      "x": 1.4,
+      "y": 207.7,
       "z": 36
     },
     {
@@ -5183,18 +5183,18 @@
       "group": "primitive",
       "module": "primitive",
       "doc": "Package outbox implements a domain-agnostic transactional outbox relay primitive: state machine, single-source error classification (transient vs permanent), deterministic exponential backoff, lease fencing, bounded batch claiming without head-of-line blocking, and symmetric shutdown.",
-      "loc": 360,
+      "loc": 352,
       "testLoc": 334,
       "files": [
         {
           "name": "outbox.go",
-          "loc": 360
+          "loc": 352
         }
       ],
-      "imports": 2,
+      "imports": 3,
       "importedBy": 9,
-      "x": 22,
-      "y": 165.4,
+      "x": 10.6,
+      "y": 180.9,
       "z": 36
     },
     {
@@ -5346,8 +5346,30 @@
       ],
       "imports": 0,
       "importedBy": 7,
-      "x": 43.8,
-      "y": 147.1,
+      "x": 28,
+      "y": 158.6,
+      "z": 36
+    },
+    {
+      "id": "internal/primitive/registry",
+      "layer": "L0 纯原语",
+      "level": 0,
+      "sub": 3,
+      "group": "primitive",
+      "module": "primitive",
+      "doc": "Package registry provides a generic, duplicate-rejecting key-value registry with deterministic ordering and concurrency-safe read access.",
+      "loc": 226,
+      "testLoc": 98,
+      "files": [
+        {
+          "name": "registry.go",
+          "loc": 226
+        }
+      ],
+      "imports": 0,
+      "importedBy": 4,
+      "x": 51.7,
+      "y": 143.1,
       "z": 36
     },
     {
@@ -5380,8 +5402,8 @@
       ],
       "imports": 0,
       "importedBy": 7,
-      "x": 70.6,
-      "y": 137.3,
+      "x": 79.1,
+      "y": 136.1,
       "z": 36
     },
     {
@@ -5402,8 +5424,8 @@
       ],
       "imports": 0,
       "importedBy": 2,
-      "x": 99,
-      "y": 137.3,
+      "x": 107.4,
+      "y": 138.5,
       "z": 36
     },
     {
@@ -5446,8 +5468,8 @@
       ],
       "imports": 0,
       "importedBy": 32,
-      "x": 125.8,
-      "y": 147.1,
+      "x": 133.3,
+      "y": 149.8,
       "z": 36
     },
     {
@@ -5468,8 +5490,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": 147.6,
-      "y": 165.4,
+      "x": 154.1,
+      "y": 169,
       "z": 36
     },
     {
@@ -5610,8 +5632,8 @@
       ],
       "imports": 0,
       "importedBy": 5,
-      "x": 161.8,
-      "y": 190.1,
+      "x": 167.6,
+      "y": 193.9,
       "z": 36
     },
     {
@@ -5738,8 +5760,8 @@
       ],
       "imports": 1,
       "importedBy": 7,
-      "x": -163.1,
-      "y": 356.4,
+      "x": -166.5,
+      "y": 363.7,
       "z": 60
     },
     {
@@ -5750,8 +5772,8 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spi (L2) is the host agent's service provider interface: the only way it touches the machine.",
-      "loc": 1563,
-      "testLoc": 0,
+      "loc": 1581,
+      "testLoc": 36,
       "files": [
         {
           "name": "accounts.go",
@@ -5763,7 +5785,7 @@
         },
         {
           "name": "backend.go",
-          "loc": 474
+          "loc": 492
         },
         {
           "name": "creds.go",
@@ -5810,7 +5832,7 @@
           "loc": 79
         }
       ],
-      "imports": 1,
+      "imports": 2,
       "importedBy": 33,
       "x": -15,
       "y": -26,
@@ -5824,7 +5846,7 @@
       "group": "spi",
       "module": "spi",
       "doc": "Package spitest is the SPI's contract: suites every implementation of an interface passes, the default ones (internal/host/*) and the test doubles (internal/testkit/hostfake) alike, so a test that runs on the fake means the same on the machine.",
-      "loc": 239,
+      "loc": 312,
       "testLoc": 0,
       "files": [
         {
@@ -5833,7 +5855,7 @@
         },
         {
           "name": "spitest.go",
-          "loc": 170
+          "loc": 243
         }
       ],
       "imports": 2,
@@ -5860,8 +5882,8 @@
       ],
       "imports": 1,
       "importedBy": 3,
-      "x": -441,
-      "y": 156.8,
+      "x": -448.5,
+      "y": 159.5,
       "z": 84
     },
     {
@@ -5950,12 +5972,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakecaddy is a stand-in for the caddy program in tests: the harness points the control service's gateway.program at the airctl-fakecaddy binary built from cmd/airctl-fakecaddy, and the control service runs it like caddy, as its sandboxed child (\"run --config FILE --adapter caddyfile\", the listeners inherited as descriptors 3, 4 and 5).",
-      "loc": 454,
+      "loc": 467,
       "testLoc": 191,
       "files": [
         {
           "name": "fakecaddy.go",
-          "loc": 454
+          "loc": 467
         }
       ],
       "imports": 1,
@@ -6054,12 +6076,12 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakekube is a Kubernetes API server stand-in for tests: the subset of the REST API airctl uses (version; Deployments, StatefulSets and DaemonSets with list, get, watch, patch — merge, strategic merge as a merge, JSON patch test/replace — and the scale subresource; ReplicaSets and ControllerRevisions as revisions; pods with logs; HorizontalPodAutoscalers; Services; Ingresses; pod metrics) over TLS on a loopback port, with a client certificate it issues and a kubeconfig it writes.",
-      "loc": 979,
-      "testLoc": 25,
+      "loc": 985,
+      "testLoc": 81,
       "files": [
         {
           "name": "fakekube.go",
-          "loc": 919
+          "loc": 925
         },
         {
           "name": "run.go",
@@ -6127,7 +6149,7 @@
       "group": "testkit",
       "module": "testkit",
       "doc": "Package fakes provides in-memory implementations of the application ports for fast unit tests of use cases.",
-      "loc": 2116,
+      "loc": 2127,
       "testLoc": 77,
       "files": [
         {
@@ -6148,7 +6170,7 @@
         },
         {
           "name": "files.go",
-          "loc": 348
+          "loc": 359
         },
         {
           "name": "host.go",
@@ -6338,8 +6360,8 @@
       ],
       "imports": 0,
       "importedBy": 1,
-      "x": -505.1,
-      "y": -29.5,
+      "x": -513.1,
+      "y": -30,
       "z": 96
     },
     {
@@ -6364,8 +6386,8 @@
       ],
       "imports": 1,
       "importedBy": 33,
-      "x": -10.3,
-      "y": 353.8,
+      "x": -10.6,
+      "y": 361.8,
       "z": 48
     },
     {
@@ -6398,12 +6420,12 @@
       "group": "tools",
       "module": "tools/apigen",
       "doc": "Command apigen generates the API contract from the code: every operation's name, policy class, effect, confirmation tier, resource, framing, params and result structure, the error codes, the reason words and the setting items.",
-      "loc": 668,
-      "testLoc": 196,
+      "loc": 714,
+      "testLoc": 246,
       "files": [
         {
           "name": "main.go",
-          "loc": 526
+          "loc": 572
         },
         {
           "name": "ts.go",
@@ -7044,6 +7066,10 @@
     },
     {
       "from": "internal/app/journal",
+      "to": "internal/primitive/registry"
+    },
+    {
+      "from": "internal/app/journal",
       "to": "internal/primitive/sha256hex"
     },
     {
@@ -7365,6 +7391,10 @@
     {
       "from": "internal/app/plan",
       "to": "internal/primitive/jsonstrict"
+    },
+    {
+      "from": "internal/app/plan",
+      "to": "internal/primitive/registry"
     },
     {
       "from": "internal/app/plan",
@@ -9916,6 +9946,10 @@
     },
     {
       "from": "internal/primitive/outbox",
+      "to": "internal/primitive/registry"
+    },
+    {
+      "from": "internal/primitive/outbox",
       "to": "internal/primitive/resilience"
     },
     {
@@ -9941,6 +9975,10 @@
     {
       "from": "internal/spi",
       "to": "internal/fault"
+    },
+    {
+      "from": "internal/spi",
+      "to": "internal/primitive/registry"
     },
     {
       "from": "internal/spi/spitest",
@@ -10280,10 +10318,10 @@
     }
   ],
   "stats": {
-    "packages": 201,
-    "loc": 143999,
-    "testLoc": 53115,
-    "edges": 942,
+    "packages": 202,
+    "loc": 144453,
+    "testLoc": 53771,
+    "edges": 946,
     "violations": 0,
     "unassigned": 0
   }

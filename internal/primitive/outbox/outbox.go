@@ -12,11 +12,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"sync"
 	"sync/atomic"
 	"time"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/registry"
 	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/resilience"
 )
 
@@ -162,8 +162,7 @@ type Relay struct {
 	maxBatchesPerPass int
 	backoff           resilience.BackoffConfig
 
-	mu       sync.RWMutex
-	handlers map[string]Handler
+	handlers *registry.Registry[string, Handler]
 
 	wakeCh    chan struct{}
 	jitterSeq atomic.Uint64
@@ -209,7 +208,7 @@ func NewRelay(cfg Config) *Relay {
 		batchSize:         batch,
 		maxBatchesPerPass: maxBatches,
 		backoff:           backoff,
-		handlers:          map[string]Handler{},
+		handlers:          registry.NewOpen[string, Handler](),
 		wakeCh:            make(chan struct{}, 1),
 	}
 }
@@ -219,12 +218,7 @@ func (r *Relay) Register(topic string, h Handler) {
 	if topic == "" || h == nil {
 		panic("outbox: topic and handler must be non-empty")
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if _, exists := r.handlers[topic]; exists {
-		panic("outbox: handler registered twice for topic: " + topic)
-	}
-	r.handlers[topic] = h
+	r.handlers.MustRegister(topic, h)
 }
 
 // Wake nudges Run to poll immediately without blocking callers.
@@ -284,9 +278,7 @@ func (r *Relay) ProcessOnce(ctx context.Context) (int, error) {
 }
 
 func (r *Relay) dispatchOne(ctx context.Context, rec Record, leaseToken string) error {
-	r.mu.RLock()
-	h, ok := r.handlers[rec.Topic]
-	r.mu.RUnlock()
+	h, ok := r.handlers.Get(rec.Topic)
 
 	now := r.now().Unix()
 	if !ok {

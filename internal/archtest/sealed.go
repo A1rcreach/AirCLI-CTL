@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"path"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -12,6 +13,10 @@ import (
 
 // sealedRegistry is the file declaring port.SealedColumns.
 const sealedRegistry = "internal/control/port/sealer.go"
+
+// sealedPortPkg is the full import path of the control port package that
+// defines Binding.
+const sealedPortPkg = Module + "/internal/control/port"
 
 // checkSealed is rule sealed: every port.Binding written in production
 // code names its table as a string literal registered in
@@ -60,9 +65,13 @@ func checkSealed(root string) ([]Violation, error) {
 		if err != nil {
 			return err
 		}
+		aliases, bareAllowed := resolveSealedPortImports(f, rel)
+		if len(aliases) == 0 && !bareAllowed {
+			return nil
+		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			cl, ok := n.(*ast.CompositeLit)
-			if !ok || !isBindingType(cl.Type) {
+			if !ok || !isBindingType(cl.Type, aliases, bareAllowed) {
 				return true
 			}
 			table := ""
@@ -90,14 +99,48 @@ func checkSealed(root string) ([]Violation, error) {
 	return out, err
 }
 
-// isBindingType reports Binding or <pkg>.Binding.
-func isBindingType(e ast.Expr) bool {
+// resolveSealedPortImports inspects f's actual import paths (via
+// strconv.Unquote) and returns all local identifiers bound to sealedPortPkg,
+// plus whether bare Binding refers to port.Binding (dot import or inside
+// internal/control/port). Blank imports (_) bind no identifier and are ignored.
+func resolveSealedPortImports(f *ast.File, rel string) (aliases map[string]bool, bareAllowed bool) {
+	if strings.HasPrefix(rel, "internal/control/port/") {
+		bareAllowed = true
+	}
+	for _, imp := range f.Imports {
+		importPath, err := strconv.Unquote(imp.Path.Value)
+		if err != nil || importPath != sealedPortPkg {
+			continue
+		}
+		switch {
+		case imp.Name == nil:
+			if aliases == nil {
+				aliases = map[string]bool{}
+			}
+			aliases[path.Base(importPath)] = true
+		case imp.Name.Name == "_":
+			// Blank import binds no identifier.
+		case imp.Name.Name == ".":
+			bareAllowed = true
+		default:
+			if aliases == nil {
+				aliases = map[string]bool{}
+			}
+			aliases[imp.Name.Name] = true
+		}
+	}
+	return aliases, bareAllowed
+}
+
+// isBindingType reports whether e names port.Binding using the file's resolved
+// import bindings.
+func isBindingType(e ast.Expr, aliases map[string]bool, bareAllowed bool) bool {
 	switch t := e.(type) {
 	case *ast.Ident:
-		return t.Name == "Binding"
+		return bareAllowed && t.Name == "Binding"
 	case *ast.SelectorExpr:
 		id, ok := t.X.(*ast.Ident)
-		return ok && t.Sel.Name == "Binding" && strings.HasSuffix(id.Name, "port")
+		return ok && t.Sel.Name == "Binding" && aliases[id.Name]
 	}
 	return false
 }

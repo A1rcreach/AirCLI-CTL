@@ -278,7 +278,7 @@ func (w *World) start() {
 	app, err := wiring.Build(wiring.Deps{
 		Layout: w.Layout, OpsUser: "ops", OpsGroup: "ops", Clock: clock.System{}, IDs: ids.Random{Clock: clock.System{}}, Log: log,
 		Store: db, Files: w.Files, Units: w.Units, Accounts: w.Accounts, UnitFiles: w.UnitFiles,
-		Backends: spi.NewBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles, Protected: []string{ownUnits.Agent, ownUnits.AgentSocket, ownUnits.GatewayHTTP, ownUnits.GatewayHTTPS, ControlUnit}, Clock: clock.System{}},
+		Backends: spi.MustBackendSet(&systemd.Backend{Units: w.Units, UnitFiles: w.UnitFiles, Protected: []string{ownUnits.Agent, ownUnits.AgentSocket, ownUnits.GatewayHTTP, ownUnits.GatewayHTTPS, ControlUnit}, Clock: clock.System{}},
 			&docker.Backend{Socket: w.DockerSocket, DaemonJSON: w.DaemonJSON, Units: w.Units, Files: w.Files, Clock: clock.System{}, Archives: w.DockerArchives},
 			&kube.Backend{Kubeconfig: w.Kubeconfig, Clock: clock.System{}}),
 		Dropped: w.Dropped, KeyGen: &hostfake.KeyGen{FS: w.Files}, Ports: w.Ports, Procs: w.Procs, Signal: w.Procs,

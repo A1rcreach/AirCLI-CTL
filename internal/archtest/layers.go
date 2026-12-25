@@ -49,6 +49,7 @@ var PurePrimitives = []string{
 	"internal/primitive/genguard",
 	"internal/primitive/outbox",
 	"internal/primitive/cursor",
+	"internal/primitive/registry",
 }
 
 func withPure(base ...string) []string {
@@ -83,8 +84,9 @@ var Layers = []Layer{
 	{"internal/primitive/bounded", 0, 3, "L0 纯原语", nil},
 	{"internal/primitive/lease", 0, 3, "L0 纯原语", nil},
 	{"internal/primitive/genguard", 0, 3, "L0 纯原语", nil},
-	{"internal/primitive/outbox", 0, 3, "L0 纯原语", []string{"internal/fault", "internal/primitive/resilience"}},
+	{"internal/primitive/outbox", 0, 3, "L0 纯原语", []string{"internal/fault", "internal/primitive/resilience", "internal/primitive/registry"}},
 	{"internal/primitive/cursor", 0, 3, "L0 纯原语", nil},
+	{"internal/primitive/registry", 0, 3, "L0 纯原语", nil},
 	// the input rules both planes hold the wire's values to (names, paths,
 	// text) and the syntax of secret references (pure leaves)
 	{"internal/validate", 0, 4, "L0 输入规则", []string{"internal/fault"}},
@@ -102,7 +104,7 @@ var Layers = []Layer{
 	// L2 ports (interfaces + data types only)
 	{"internal/port", 2, 0, "L2 端口", []string{"internal/runtimes", "internal/domain", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/primitive/outbox"}},
 	{"internal/spi/spitest", SupportLevel, 0, "测试与工具", []string{"internal/spi", "internal/fault"}},
-	{"internal/spi", 2, 0, "L2 SPI", []string{"internal/fault"}},
+	{"internal/spi", 2, 0, "L2 SPI", []string{"internal/fault", "internal/primitive/registry"}},
 
 	// L3a primitives; L3b: host/* implements the SPI, adapter/* the ports
 	// (store, clock, ids, snapshots); neither imports another of its kind
@@ -121,7 +123,7 @@ var Layers = []Layer{
 	// L4 application. L4.0 is the base every module stands on; modules see
 	// neither dispatch, wiring nor each other.
 	{"internal/app/module", 4, 0, "L4.0 底座", []string{"internal/runtimes", "internal/api", "internal/domain", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/primitive/jsonstrict", "internal/spi", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app/event", "internal/app/journal"}},
-	{"internal/app/journal", 4, 0, "L4.0 底座", []string{"internal/primitive/sha256hex", "internal/primitive/jsonstrict", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/fault"}},
+	{"internal/app/journal", 4, 0, "L4.0 底座", []string{"internal/primitive/sha256hex", "internal/primitive/jsonstrict", "internal/primitive/registry", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/fault"}},
 	{"internal/app/event", 4, 0, "L4.0 底座", []string{"internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/fault"}},
 	{"internal/app/placement", 4, 0, "L4.0 底座", []string{"internal/primitive/sha256hex", "internal/spi", "internal/fault"}},
 	{"internal/app", 4, 1, "L4.1 用例模块", withPure("internal/runtimes", "internal/api", "internal/sshdconf", "internal/domain", "internal/port", "internal/primitive/clock", "internal/primitive/ids", "internal/spi", "internal/fault", "internal/validate", "internal/secretref", "internal/authkeys", "internal/app/module", "internal/app/journal", "internal/app/event", "internal/app/placement")},

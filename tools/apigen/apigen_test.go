@@ -138,6 +138,56 @@ func TestFingerprintFollowsContent(t *testing.T) {
 	if fingerprint(base) == fingerprint(changed) {
 		t.Fatal("changing a confirmation tier must change the fingerprint")
 	}
+	// Verify Spec.Session, Spec.Plane, Spec.Locality, Effect, and wire Envelopes
+	// all contribute to contract.Fingerprint.
+	cases := []struct {
+		name   string
+		mutate func(*Input)
+	}{
+		{"Spec.Session", func(in *Input) {
+			o := in.Ops[api.OpServiceRestart]
+			o.Spec.Session = !o.Spec.Session
+			in.Ops[api.OpServiceRestart] = o
+		}},
+		{"Spec.Plane", func(in *Input) {
+			o := in.Ops[api.OpServiceRestart]
+			o.Spec.Plane = api.PlaneHost
+			in.Ops[api.OpServiceRestart] = o
+		}},
+		{"Spec.Locality", func(in *Input) {
+			o := in.Ops[api.OpServiceRestart]
+			o.Spec.Locality = api.LocalityHubGlobal
+			in.Ops[api.OpServiceRestart] = o
+		}},
+		{"Effect", func(in *Input) {
+			o := in.Ops[api.OpServiceRestart]
+			o.Effect = string(api.EffectRead)
+			in.Ops[api.OpServiceRestart] = o
+		}},
+		{"Envelope field", func(in *Input) {
+			type extraRequest struct {
+				api.Request
+				TraceID string `json:"trace_id,omitempty"`
+			}
+			in.Envelopes["request"] = reflect.TypeFor[extraRequest]()
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			in2, err := collect()
+			if err != nil {
+				t.Fatal(err)
+			}
+			tc.mutate(&in2)
+			mut, _, err := Generate(in2)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if fingerprint(base) == fingerprint(mut) {
+				t.Fatalf("changing %s must change contract.Fingerprint", tc.name)
+			}
+		})
+	}
 	in.Ops[api.OpServiceRestart] = Op{Meta: o.Meta, Spec: api.Spec{New: o.Spec.New}}
 	if _, _, err := Generate(in); err == nil {
 		t.Fatal("an operation without a result type must be refused")

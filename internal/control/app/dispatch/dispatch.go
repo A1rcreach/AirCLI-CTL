@@ -100,14 +100,14 @@ func actingControl(c module.Caller, dec module.Decision, resourceRev int64) *api
 
 // rule is how the web treats op: its confirmation tier (the definition's
 // for the control service's operations, the operation table's for the
-// host agent's) and whether the read-only mode refuses it (a write; for a
-// daemon operation, one with a confirmation tier).
+// host agent's) and whether the read-only mode refuses it (a write, from
+// the authoritative module definition or api.Spec.Effect).
 func (d *Dispatcher) rule(op api.Op) (api.Confirm, bool) {
 	if def, ok := d.Ops[op]; ok {
 		return def.Confirm, def.Effect == module.Write
 	}
-	c := api.Ops[op].Confirm
-	return c, c != api.ConfirmNone
+	spec := api.Ops[op]
+	return spec.Confirm, spec.Effect == api.EffectWrite
 }
 
 // Rule returns the web confirmation tier and whether op is a write.

@@ -29,11 +29,8 @@ func wantRule(w *world.World, op api.Op) (api.Effect, api.ConfirmTier) {
 		}
 		return api.EffectRead, d.Confirm.Tier()
 	}
-	c := api.Ops[op].Confirm
-	if c != api.ConfirmNone {
-		return api.EffectWrite, c.Tier()
-	}
-	return api.EffectRead, c.Tier()
+	spec := api.Ops[op]
+	return spec.Effect, spec.Confirm.Tier()
 }
 
 func capabilities(t *testing.T, w *world.World, user string) api.CapabilitiesResult {

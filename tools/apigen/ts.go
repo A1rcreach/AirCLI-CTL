@@ -65,8 +65,8 @@ func typescript(doc Doc, fp string) []byte {
 			fb, _ := json.Marshal(o.Fields)
 			fieldsJSON = string(fb)
 		}
-		fmt.Fprintf(&b, "  %q: { mode: %q, owner_relation: %t, explicit_only: %t, fields: %s, effect: %q, confirm: %q, stream: %t, sensitive: %t, node_local: %t, resource: { kind: %q, field: %q } },\n",
-			op, o.Mode, o.OwnerRelation, o.ExplicitOnly, fieldsJSON, o.Effect, o.Confirm, o.Stream, o.Sensitive, o.NodeLocal, o.Resource.Kind, o.Resource.Field)
+		fmt.Fprintf(&b, "  %q: { plane: %q, mode: %q, owner_relation: %t, explicit_only: %t, fields: %s, effect: %q, confirm: %q, stream: %t, session: %t, sensitive: %t, node_local: %t, resource: { kind: %q, field: %q } },\n",
+			op, o.Plane, o.Mode, o.OwnerRelation, o.ExplicitOnly, fieldsJSON, o.Effect, o.Confirm, o.Stream, o.Session, o.Sensitive, o.NodeLocal, o.Resource.Kind, o.Resource.Field)
 	}
 	b.WriteString("} as const;\n\n")
 	settings, _ := json.MarshalIndent(doc.Settings, "", "  ")

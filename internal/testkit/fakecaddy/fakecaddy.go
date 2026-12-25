@@ -244,6 +244,7 @@ func (a *Admin) serve(conf string) error {
 		}
 		return nil, fmt.Errorf("no site for %q", h.ServerName)
 	}}
+	var started []int
 	start := func(fd int, secure bool) error {
 		if a.served[fd] != nil {
 			return nil
@@ -270,16 +271,27 @@ func (a *Admin) serve(conf string) error {
 			a.served = map[int]*http.Server{}
 		}
 		a.served[fd] = srv
+		started = append(started, fd)
 		go func() { _ = srv.Serve(l) }()
 		return nil
 	}
+	rollback := func() {
+		for _, fd := range started {
+			if srv := a.served[fd]; srv != nil {
+				_ = srv.Close()
+				delete(a.served, fd)
+			}
+		}
+	}
 	for _, fd := range tlsFDs {
 		if err := start(fd, true); err != nil {
+			rollback()
 			return err
 		}
 	}
 	for _, fd := range plainFDs {
 		if err := start(fd, false); err != nil {
+			rollback()
 			return err
 		}
 	}
@@ -443,11 +455,12 @@ func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		a.mu.Lock()
 		defer a.mu.Unlock()
+		if err := a.serve(string(b)); err != nil {
+			http.Error(w, "loading new config: "+err.Error(), http.StatusInternalServerError)
+			return
+		}
 		a.current, a.certs = string(b), certs
 		a.loads++
-		if err := a.serve(a.current); err != nil {
-			http.Error(w, "loading new config: "+err.Error(), http.StatusInternalServerError)
-		}
 	default:
 		http.NotFound(w, r)
 	}

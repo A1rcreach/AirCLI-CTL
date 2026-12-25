@@ -244,15 +244,20 @@ func (s *Server) Update(kind, ns, name string, f func(w *Workload)) {
 	}
 }
 
-// ExpireWatches ends every open watch with 410 Gone.
+// ExpireWatches ends every open watch with 410 Gone without holding s.mu
+// across channel sends, preventing lock-order deadlocks on full buffers.
 func (s *Server) ExpireWatches() {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	for _, w := range s.watches {
-		w <- watchEvent{Kind: "GONE"}
+	ws := s.watches
+	s.watches = nil
+	s.mu.Unlock()
+	for _, w := range ws {
+		select {
+		case w <- watchEvent{Kind: "GONE"}:
+		default:
+		}
 		close(w)
 	}
-	s.watches = nil
 }
 
 // Watches is the number of open watches.
@@ -844,6 +849,7 @@ func (s *Server) watch(rw http.ResponseWriter, r *http.Request, kind string) {
 		for i, x := range s.watches {
 			if x == c {
 				s.watches = append(s.watches[:i], s.watches[i+1:]...)
+				break
 			}
 		}
 		s.mu.Unlock()

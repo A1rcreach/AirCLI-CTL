@@ -3,11 +3,10 @@ package spi
 import (
 	"context"
 	"fmt"
-	"maps"
-	"slices"
 	"strings"
 
 	"github.com/A1rcreach/AirCLI-CTL/internal/fault"
+	"github.com/A1rcreach/AirCLI-CTL/internal/primitive/registry"
 )
 
 // RuntimeKind names a runtime services live in.
@@ -428,33 +427,53 @@ type Backends interface {
 	All() []Backend
 }
 
-// BackendSet is the backends by kind, as the composition root picks them.
-type BackendSet map[RuntimeKind]Backend
+// BackendSet is an immutable set of runtime backends indexed by RuntimeKind.
+type BackendSet struct {
+	reg *registry.Registry[RuntimeKind, Backend]
+}
 
-var _ Backends = BackendSet(nil)
+var _ Backends = (*BackendSet)(nil)
 
-// NewBackendSet indexes bs by their kind.
-func NewBackendSet(bs ...Backend) BackendSet {
-	s := BackendSet{}
+// NewBackendSet indexes bs by their kind, rejecting duplicate runtime kinds.
+func NewBackendSet(bs ...Backend) (*BackendSet, error) {
+	entries := make([]registry.Entry[RuntimeKind, Backend], 0, len(bs))
 	for _, b := range bs {
-		s[b.Kind()] = b
+		if b == nil {
+			return nil, fmt.Errorf("spi: nil backend")
+		}
+		entries = append(entries, registry.Entry[RuntimeKind, Backend]{Key: b.Kind(), Value: b})
+	}
+	reg, err := registry.New(entries...)
+	if err != nil {
+		return nil, fmt.Errorf("spi: %w", err)
+	}
+	return &BackendSet{reg: reg}, nil
+}
+
+// MustBackendSet builds a BackendSet and panics on duplicate kinds or nil entries.
+func MustBackendSet(bs ...Backend) *BackendSet {
+	s, err := NewBackendSet(bs...)
+	if err != nil {
+		panic(err)
 	}
 	return s
 }
 
 // For returns the backend of kind k; an unknown kind is unsupported.
-func (s BackendSet) For(k RuntimeKind) (Backend, error) {
-	if b, ok := s[k]; ok {
-		return b, nil
+func (s *BackendSet) For(k RuntimeKind) (Backend, error) {
+	if s != nil {
+		if b, ok := s.reg.Get(k); ok {
+			return b, nil
+		}
 	}
 	return nil, fault.User(fault.Unsupported, "err.detail.runtime.runtime_available_host", map[string]string{"runtime": fmt.Sprint(k)}, "runtime %q is not available on this host", k)
 }
 
 // Observer returns the backend of kind k as an observer.
-func (s BackendSet) Observer(k RuntimeKind) (Observer, error) { return s.For(k) }
+func (s *BackendSet) Observer(k RuntimeKind) (Observer, error) { return s.For(k) }
 
 // Discoverers lists the backends as discoverers, sorted by kind.
-func (s BackendSet) Discoverers() []Discoverer {
+func (s *BackendSet) Discoverers() []Discoverer {
 	out := []Discoverer{}
 	for _, b := range s.All() {
 		out = append(out, b)
@@ -462,13 +481,12 @@ func (s BackendSet) Discoverers() []Discoverer {
 	return out
 }
 
-var _ Discoverers = BackendSet(nil)
+var _ Discoverers = (*BackendSet)(nil)
 
 // All lists the backends sorted by kind.
-func (s BackendSet) All() []Backend {
-	out := make([]Backend, 0, len(s))
-	for _, k := range slices.Sorted(maps.Keys(s)) {
-		out = append(out, s[k])
+func (s *BackendSet) All() []Backend {
+	if s == nil || s.reg == nil {
+		return []Backend{}
 	}
-	return out
+	return registry.SortedValues(s.reg)
 }
